@@ -106,15 +106,17 @@ function buildSelectorHostDOM(hostEl, equippedIds) {
   const titleWrap = document.createElement('div');
   titleWrap.className = 'ks-selector-title-wrap';
 
-  const badge = document.createElement('span');
-  badge.className = 'ks-selector-kicker';
-  badge.textContent = 'SYSTEM WSPARCIA BOJOWEGO';
+  if (!isCompact) {
+    const badge = document.createElement('span');
+    badge.className = 'ks-selector-kicker';
+    badge.textContent = 'SYSTEM WSPARCIA BOJOWEGO';
+    titleWrap.appendChild(badge);
+  }
 
   const title = document.createElement('h3');
   title.className = 'ks-selector-title';
-  title.textContent = 'SERIE ZABÓJSTW (WYBIERZ DO 3)';
+  title.textContent = isCompact ? 'SERIE ZABÓJSTW' : 'SERIE ZABÓJSTW (WYBIERZ DO 3)';
 
-  titleWrap.appendChild(badge);
   titleWrap.appendChild(title);
 
   const counterPill = document.createElement('span');
@@ -210,8 +212,8 @@ function buildSelectorHostDOM(hostEl, equippedIds) {
     card.dataset.streakId = ks.id;
     setAccentVar(card, ks.accent || '#00e5ff');
     card.title = isEquipped
-      ? `Odznacz ${ks.name}`
-      : `Wybierz ${ks.name} (${formatFragCount(ks.killsRequired)})`;
+      ? `Odznacz ${ks.name} — ${ks.desc}`
+      : `Wybierz ${ks.name} (${formatFragCount(ks.killsRequired)}) — ${ks.desc}`;
 
     const topRow = document.createElement('div');
     topRow.className = 'ks-card-top';
@@ -285,6 +287,11 @@ export function renderKillstreakSelectors() {
     if (hostEl) {
       buildSelectorHostDOM(hostEl, equippedIds);
     }
+  }
+
+  const tabCountEl = document.getElementById('briefing-ks-tab-count');
+  if (tabCountEl) {
+    tabCountEl.textContent = `${equippedIds.length}/${MAX_EQUIPPED_KILLSTREAKS}`;
   }
 }
 

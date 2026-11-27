@@ -93,12 +93,12 @@ function resetMatchmakingUiButtons() {
   const briefingStatus = document.getElementById('briefing-matchmake-status');
   if (briefingStatus) {
     briefingStatus.style.color = '#38bdf8';
-    briefingStatus.textContent = 'Gotowy do połączenia z serwerem modern-military.onrender.com';
+    briefingStatus.textContent = '';
   }
   const launchBtn = document.getElementById('btn-arena-launch');
   const btnText = launchBtn ? launchBtn.querySelector('.btn-text') : null;
   if (btnText) {
-    btnText.textContent = '▶ SZUKAJ MECZU ONLINE';
+    btnText.textContent = '▶ SZUKAJ MECZU';
   }
 }
 
@@ -113,28 +113,28 @@ function updateBriefingServerIndicator(status) {
       dot.style.background = '#eab308';
       dot.style.boxShadow = '0 0 6px #eab308';
     }
-    if (txt) txt.textContent = 'SERWER: NAWIĄZYWANIE POŁĄCZENIA...';
+    if (txt) txt.textContent = 'ŁĄCZENIE...';
   } else if (status === 'online') {
     if (dot) {
       dot.className = 'mp-status-dot dot-green';
       dot.style.background = '#22c55e';
       dot.style.boxShadow = '0 0 6px #22c55e';
     }
-    if (txt) txt.textContent = 'SERWER DEDYKOWANY: ONLINE (FRANKFURT)';
+    if (txt) txt.textContent = 'SERWER: ONLINE';
   } else if (status === 'error') {
     if (dot) {
       dot.className = 'mp-status-dot';
       dot.style.background = '#ef4444';
       dot.style.boxShadow = '0 0 6px #ef4444';
     }
-    if (txt) txt.textContent = 'SERWER: BŁĄD / UŚPIONY (RENDER)';
+    if (txt) txt.textContent = 'SERWER: OFFLINE';
   } else {
     if (dot) {
       dot.className = 'mp-status-dot dot-green';
       dot.style.background = '#22c55e';
       dot.style.boxShadow = '0 0 6px #22c55e';
     }
-    if (txt) txt.textContent = 'SERWER DEDYKOWANY: GOTOWY (FRANKFURT)';
+    if (txt) txt.textContent = 'SERWER GOTOWY';
   }
 }
 
@@ -174,7 +174,7 @@ export function handleWsConnectionFailure(errorMessage) {
   const briefingStatus = document.getElementById('briefing-matchmake-status');
   if (briefingStatus) {
     briefingStatus.style.color = '#f87171';
-    briefingStatus.innerHTML = `<span style="font-weight: 800; color: #f87171;">BŁĄD POŁĄCZENIA:</span> ${errorMessage || 'Serwer w chmurze jest uśpiony lub niedostępny.'}<br><span style="color: #94a3b8; font-size: 10px;">Wskazówka: Możesz zagrać natychmiast ze znajomym przez Kod Pokoju P2P (poniżej) lub spróbować ponownie.</span>`;
+    briefingStatus.textContent = errorMessage || 'Serwer niedostępny — spróbuj ponownie lub użyj zakładki ZE ZNAJOMYM.';
   }
 
   const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
@@ -234,16 +234,16 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
   const briefingStatus = document.getElementById('briefing-matchmake-status');
   if (briefingStatus) {
     briefingStatus.style.color = '#38bdf8';
-    briefingStatus.textContent = 'Łączenie z serwerem i szukanie graczy [1/6]...';
+    briefingStatus.textContent = 'Łączenie z serwerem...';
   }
   const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
   if (briefingMmBtn) {
-    briefingMmBtn.textContent = 'ANULUJ SZUKANIE MECZU...';
+    briefingMmBtn.textContent = 'ANULUJ SZUKANIE...';
   }
   const launchBtn = document.getElementById('btn-arena-launch');
   const btnText = launchBtn ? launchBtn.querySelector('.btn-text') : null;
   if (btnText) {
-    btnText.textContent = 'SZUKANIE MECZU ONLINE...';
+    btnText.textContent = 'ANULUJ SZUKANIE...';
   }
 
   // 1. HTTP Wake-up ping (Render free tier usypia kontenery - zapytanie HTTP budzi maszynę)
@@ -587,7 +587,7 @@ function handleServerMessage(rawData) {
 
         if (briefingStatus) {
           briefingStatus.style.color = '#4ade80';
-          briefingStatus.innerHTML = `<span style="font-weight: 800; color: #4ade80;">ZNALEZIONO GRACZY!</span> [${wsState.playersCount}/${wsState.maxPlayers}] + ${matchBotCount} BOTÓW<br><span style="color: #38bdf8;">Desant na arenę za 1.2s...</span>`;
+          briefingStatus.textContent = `ZNALEZIONO GRACZY [${wsState.playersCount}/${wsState.maxPlayers}] — wejście za 1.2s...`;
         }
         if (briefingMmBtn) {
           briefingMmBtn.textContent = 'DESANT ZA CHWILĘ...';
@@ -616,13 +616,13 @@ function handleServerMessage(rawData) {
 
         if (briefingStatus) {
           briefingStatus.style.color = '#38bdf8';
-          briefingStatus.innerHTML = `<span style="font-weight: 800; color: #38bdf8;">OTWARTY POKÓJ: ${msg.roomId} [1/${wsState.maxPlayers}]</span><br><span style="color: #fbbf24;">Boty (${matchBotCount}) uzupełniają skład — inni gracze dołączą w trakcie gry.</span>`;
+          briefingStatus.textContent = `Pokój ${msg.roomId} [1/${wsState.maxPlayers}] + ${matchBotCount} botów — start za chwilę...`;
         }
         if (briefingMmBtn) {
-          briefingMmBtn.textContent = '▶ WEJDŹ DO BITWY (OTWARTY POKÓJ)';
+          briefingMmBtn.textContent = '▶ WEJDŹ DO BITWY';
         }
         if (btnText) {
-          btnText.textContent = '▶ WEJDŹ DO BITWY (1/6 + BOTY)';
+          btnText.textContent = '▶ WEJDŹ DO BITWY';
         }
         if (mmBtn) {
           mmBtn.textContent = '▶ WEJDŹ DO BITWY (OTWARTY POKÓJ)';
@@ -669,7 +669,7 @@ function handleServerMessage(rawData) {
         const briefingStatus = document.getElementById('briefing-matchmake-status');
         if (briefingStatus) {
           briefingStatus.style.color = '#4ade80';
-          briefingStatus.innerHTML = `<span style="font-weight: 800; color: #4ade80;">${msg.player.name} DOŁĄCZYŁ!</span> [${wsState.playersCount}/${wsState.maxPlayers}]<br><span style="color: #38bdf8;">Desant na arenę za 1.2s...</span>`;
+          briefingStatus.textContent = `${msg.player.name} dołączył [${wsState.playersCount}/${wsState.maxPlayers}] — wejście za 1.2s...`;
         }
         const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
         if (briefingMmBtn) {

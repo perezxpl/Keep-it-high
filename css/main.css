@@ -2319,6 +2319,17 @@ button, .dev-btn {
   text-transform: uppercase;
 }
 
+.briefing-server-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+}
+
 .briefing-mode-tabs {
   display: flex;
   gap: 4px;
@@ -2516,11 +2527,11 @@ button, .dev-btn {
 
 .briefing-preview-frame {
   width: 100%;
-  height: 84px;
+  height: 132px;
   position: relative;
   border-radius: 8px;
   overflow: hidden;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   border: 1.5px solid rgba(0, 229, 255, 0.4);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(0, 0, 0, 0.5);
   background: #090e17;
@@ -2576,16 +2587,15 @@ button, .dev-btn {
 
 .briefing-arena-desc {
   font-family: 'Rajdhani', sans-serif;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #94a3b8;
   line-height: 1.25;
-  margin-bottom: 4px;
-  height: 28px;
+  margin-bottom: 6px;
+  white-space: nowrap;
   overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .carousel-dots-row {
@@ -2644,11 +2654,93 @@ button, .dev-btn {
   transform: scale(1.05);
 }
 
-/* KROK 2: Prawy panel - parametry bitwy */
+/* Prawy panel - zakładki i parametry bitwy */
 .briefing-col-options {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
+  min-width: 0;
+}
+
+.briefing-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.briefing-panel-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  color: #94a3b8;
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.briefing-panel-tab:hover {
+  color: #e2e8f0;
+  border-color: rgba(0, 229, 255, 0.45);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.briefing-panel-tab.active {
+  color: #00e5ff;
+  border-color: #00e5ff;
+  background: rgba(0, 229, 255, 0.16);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.25);
+}
+
+.briefing-tab-badge {
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.briefing-panel-tab.active .briefing-tab-badge {
+  background: rgba(0, 229, 255, 0.25);
+  color: #e0f2fe;
+}
+
+.briefing-tab-pane {
+  display: none;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.briefing-tab-pane.active {
+  display: flex;
+  animation: fadeIn 0.16s ease;
+}
+
+.briefing-p2p-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.briefing-mp-bots-box {
+  padding: 8px 10px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
 }
 
 .briefing-options-panel {
@@ -2656,25 +2748,27 @@ button, .dev-btn {
   background: rgba(10, 15, 29, 0.88);
   border: 1.5px solid rgba(0, 229, 255, 0.3);
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
   flex: 1;
 }
 
 .briefing-map-opts {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
 }
 
 .briefing-opt-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 8px;
   text-align: left;
 }
 
@@ -3081,7 +3175,49 @@ button, .dev-btn {
   z-index: 30;
 }
 
+.briefing-footer-status {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #38bdf8;
+}
+
+.briefing-footer-status:empty {
+  display: none;
+}
+
+.ks-selector-briefing .ks-cards-grid.is-compact {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.ks-selector-briefing .ks-selector-header {
+  gap: 6px;
+}
+
+.ks-selector-briefing .ks-selector-title {
+  font-size: 11px;
+}
+
+.ks-selector-briefing .ks-slot-pill {
+  min-height: 34px;
+  padding: 4px 7px;
+}
+
+#btn-arena-back {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 #btn-arena-launch {
+  width: auto;
+  min-width: 210px;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-family: 'Orbitron', sans-serif;
   font-size: 13.5px;
   font-weight: 800;
@@ -3139,10 +3275,9 @@ button, .dev-btn {
 @media (max-height: 640px) {
   .briefing-header { margin-bottom: 4px; padding-bottom: 4px; }
   .briefing-title { font-size: 16px; }
-  .briefing-preview-frame { height: 65px; }
-  .carousel-arrow-btn { height: 50px; }
-  .briefing-op-card { padding: 5px 8px; }
-  .briefing-op-card .op-desc { display: none; }
+  .briefing-preview-frame { height: 96px; }
+  .carousel-arrow-btn { height: 64px; }
+  .briefing-op-card { padding: 6px 10px; }
 }
 
 @media (max-width: 680px) and (min-height: 521px) {
@@ -3162,8 +3297,11 @@ button, .dev-btn {
   }
   .briefing-columns-layout { grid-template-columns: 1fr; gap: 10px; }
   .briefing-operator-grid { grid-template-columns: 1fr; }
+  .briefing-opt-row { grid-template-columns: 1fr; gap: 3px; }
   .carousel-arrow-btn { height: 90px; }
-  .briefing-preview-frame { height: 110px; }
+  .briefing-preview-frame { height: 118px; }
+  .briefing-footer { flex-wrap: wrap; }
+  .briefing-footer-status { order: -1; flex-basis: 100%; }
 }
 
 @media (max-height: 520px) {
@@ -3329,6 +3467,14 @@ button, .dev-btn {
     font-size: 10.5px;
     letter-spacing: 1px;
   }
+  .briefing-server-pill {
+    padding: 3px 8px;
+    gap: 5px;
+  }
+  .briefing-panel-tab {
+    padding: 4px 6px;
+    font-size: 9px;
+  }
   .briefing-mode-tabs {
     padding: 3px;
     gap: 4px;
@@ -3379,7 +3525,7 @@ button, .dev-btn {
     border-radius: 6px;
   }
   .briefing-preview-frame {
-    height: 64px;
+    height: 66px;
     margin-bottom: 3px;
     border-radius: 6px;
   }
@@ -3418,11 +3564,12 @@ button, .dev-btn {
     gap: 4px;
   }
   .briefing-opt-row {
-    gap: 2px;
+    grid-template-columns: 68px 1fr;
+    gap: 5px;
   }
   .opt-label {
-    font-size: 10px;
-    letter-spacing: 0.5px;
+    font-size: 9px;
+    letter-spacing: 0.4px;
     font-weight: 800;
   }
   .opt-val-badge {
@@ -3433,10 +3580,10 @@ button, .dev-btn {
     gap: 4px;
   }
   .briefing-toggle-btn {
-    padding: 4px 8px;
-    font-size: 11px;
+    padding: 2px 5px;
+    font-size: 10px;
     font-weight: 700;
-    min-height: 28px;
+    min-height: 23px;
     border-radius: 5px;
   }
   .briefing-note-row {

@@ -287,8 +287,8 @@ export const uiManager = {
       badge: 'SEKTOR 02',
       counter: 'MAPA 1 / 4',
       name: 'TOKSYCZNA RAFINERIA',
-      tag: 'DEATHMATCH 5 MIN',
-      desc: 'Ciężki przemysłowy kompleks, centralny wentylator i okresowe zrzuty żrącego kwasu.',
+      tag: 'DEATHMATCH',
+      desc: 'Rafineria z wentylatorem i zrzutami kwasu',
       img: './assets/arena2_preview.png?v=clean_no_hud'
     },
     {
@@ -297,7 +297,7 @@ export const uiManager = {
       counter: 'MAPA 2 / 4',
       name: 'TAJEMNICZA DŻUNGLA',
       tag: 'ARENA TAKTYCZNA',
-      desc: 'Gęsta roślinność, organiczne platformy i starcia na zróżnicowanych wysokościach.',
+      desc: 'Dżungla nocą, mosty i platformy w koronach drzew',
       img: './assets/arena3_preview.svg?v=v221_nocturnal_jungle_preview'
     },
     {
@@ -305,8 +305,8 @@ export const uiManager = {
       badge: 'SEKTOR 04',
       counter: 'MAPA 3 / 4',
       name: 'OBSIDIAN CALDERA',
-      tag: 'MAGMA // GEJZERY TERMICZNE',
-      desc: 'KRATER WULKANICZNY // ERUPCJE GAZU I LAWY // BAZALTOWE RAMPY // JEZIORO MAGMY NA DNIE',
+      tag: 'WULKAN',
+      desc: 'Wulkaniczny krater z gejzerami i jeziorem magmy',
       img: './assets/arena4_preview.svg?v=v410_obsidian_caldera'
     },
     {
@@ -314,8 +314,8 @@ export const uiManager = {
       badge: 'SEKTOR 05',
       counter: 'MAPA 4 / 4',
       name: 'PREFABRYKATOR ORBITALNY',
-      tag: 'DYNAMICZNA WIEŻA // ZMIAŻDŻENIE',
-      desc: 'SPADAJĄCE KONTENERY // DETONACJA LINII // UCIECZKA W GÓRĘ // SURVIVAL DM',
+      tag: 'WIEŻA',
+      desc: 'Rosnąca wieża kontenerów i detonacje linii',
       img: './assets/arena5_preview.svg?v=v1_prefab_tower'
     }
   ],
@@ -970,14 +970,30 @@ export const uiManager = {
         const isSearching = (ws && (ws.status === 'searching' || ws.status === 'connecting'));
         const isP2P = (typeof window !== 'undefined' && window.networkState && window.networkState.status === 'connected');
         if (isSearching) {
-          btnText.textContent = 'SZUKANIE MECZU ONLINE...';
+          btnText.textContent = 'ANULUJ SZUKANIE...';
         } else if (isMatched || isP2P) {
-          btnText.textContent = '▶ WEJDŹ DO BITWY (START)';
+          btnText.textContent = '▶ WEJDŹ DO BITWY';
         } else {
-          btnText.textContent = '▶ SZUKAJ MECZU ONLINE';
+          btnText.textContent = '▶ SZUKAJ MECZU';
         }
       }
     }
+  },
+
+  switchBriefingTab(tabId = 'match') {
+    const valid = (tabId === 'streaks' || tabId === 'p2p') ? tabId : 'match';
+    document.querySelectorAll('#briefing-panel-tabs .briefing-panel-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.briefingTab === valid);
+    });
+    const paneMap = {
+      match: 'briefing-pane-match',
+      streaks: 'briefing-pane-streaks',
+      p2p: 'briefing-pane-p2p'
+    };
+    Object.entries(paneMap).forEach(([key, elId]) => {
+      const pane = document.getElementById(elId);
+      if (pane) pane.classList.toggle('active', key === valid);
+    });
   },
 
   selectBriefingOperator(classId) {
@@ -1102,7 +1118,7 @@ export const uiManager = {
 
     // 2. Drużyna (ukrywana w trybie FFA)
     document.querySelectorAll('.dm-team-select-row, #dm-team-select-row').forEach(row => {
-      row.style.display = (curMode === DEATHMATCH_MODES.FFA) ? 'none' : 'flex';
+      row.style.display = (curMode === DEATHMATCH_MODES.FFA) ? 'none' : '';
     });
     document.querySelectorAll('.dm-team-note-row, #dm-team-note-row').forEach(row => {
       row.style.display = (curMode === DEATHMATCH_MODES.FFA) ? 'none' : 'block';
@@ -1128,17 +1144,15 @@ export const uiManager = {
       btn.classList.toggle('active', val === curDuration);
     });
 
-    // 6. Wygaszanie / deaktywacja powiązanych wierszy w zależności od warunku zwycięstwa
+    // 6. Ukrywanie zbędnych wierszy w zależności od warunku zwycięstwa
     const isTimeOnly = (curWinCond === WIN_CONDITIONS.TIME);
     const isFragsOnly = (curWinCond === WIN_CONDITIONS.FRAGS);
 
     document.querySelectorAll('.dm-frag-limit-row').forEach(row => {
-      row.style.opacity = isTimeOnly ? '0.35' : '1.0';
-      row.style.pointerEvents = isTimeOnly ? 'none' : 'auto';
+      row.style.display = isTimeOnly ? 'none' : '';
     });
     document.querySelectorAll('.dm-duration-row').forEach(row => {
-      row.style.opacity = isFragsOnly ? '0.35' : '1.0';
-      row.style.pointerEvents = isFragsOnly ? 'none' : 'auto';
+      row.style.display = isFragsOnly ? 'none' : '';
     });
 
     // 6.5. Tryb Zombie w Odprawie Taktycznej
@@ -1673,35 +1687,21 @@ export const uiManager = {
     this.syncBotActiveUI();
 
     // -------------------------------------------------------------------------
-    // ZINTEGROWANY MULTIPLAYER WEBRTC W ODPRAWIE TAKTYCZNEJ
+    // ZAKŁADKI PRAWEGO PANELU ODPRAWY (MECZ / SERIE / ZE ZNAJOMYM)
     // -------------------------------------------------------------------------
-    const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
-    if (briefingMmBtn) {
-      briefingMmBtn.addEventListener('click', () => {
+    document.querySelectorAll('#briefing-panel-tabs .briefing-panel-tab').forEach(tabBtn => {
+      tabBtn.addEventListener('mouseenter', () => playUiHover());
+      tabBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         playUiClick();
-        const ws = (typeof window !== 'undefined' && window.wsState);
-        if (ws && (ws.status === 'matched' || ws.status === 'in_game')) {
-          if (typeof window.enterMultiplayerMatch === 'function') {
-            window.enterMultiplayerMatch();
-          } else if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
-            window.setGameState('PLAYING');
-          }
-          return;
-        }
-        if (ws && (ws.status === 'searching' || ws.status === 'connecting')) {
-          if (typeof window.cancelDedicatedMatchmaking === 'function') {
-            window.cancelDedicatedMatchmaking();
-          }
-        } else {
-          const currentArena = this.briefingArenas[this.currentBriefingIndex];
-          const arenaId = currentArena ? currentArena.id : 'ARENA_2';
-          const matchMode = (deathmatchConfig.mode === 'FFA') ? 'FFA' : 'TEAMS';
-          if (typeof window.startDedicatedMatchmaking === 'function') {
-            window.startDedicatedMatchmaking(window.player?.name || 'Operator', { arenaId, mode: matchMode });
-          }
-        }
+        const targetTab = tabBtn.dataset.briefingTab || 'match';
+        this.switchBriefingTab(targetTab);
       });
-    }
+    });
+
+    // -------------------------------------------------------------------------
+    // ZINTEGROWANY MULTIPLAYER P2P W ODPRAWIE TAKTYCZNEJ
+    // -------------------------------------------------------------------------
 
     const subtabHostBtn = document.getElementById('briefing-subtab-host');
     const subtabJoinBtn = document.getElementById('briefing-subtab-join');
