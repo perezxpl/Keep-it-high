@@ -923,7 +923,7 @@ export function broadcastMpRoster() {
   setBotCount(totalBots);
   applyTeamVisuals(networkState.isHost);
   balanceBotClasses(player, getActiveBots());
-  refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+  refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
   if (typeof window !== 'undefined' && typeof window.syncMpRosterUI === 'function') {
     window.syncMpRosterUI();
   }
@@ -997,7 +997,7 @@ export function handleNetworkData(data, senderPeerId = null) {
       }
       applyTeamVisuals(false);
       balanceBotClasses(player, getActiveBots());
-      refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+      refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       if (typeof window !== 'undefined' && typeof window.syncMpRosterUI === 'function') {
         window.syncMpRosterUI();
       }
@@ -1042,14 +1042,14 @@ export function handleNetworkData(data, senderPeerId = null) {
 
     case 'peer_joined': {
       getOrCreateRemotePlayer(data.peerId, data.slotIndex, data.name, data.team);
-      refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+      refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       triggerCombatFeedBanner('SYSTEM', `${data.name || 'NOWY GRACZ'} DOŁĄCZYŁ DO BITWY`);
       break;
     }
 
     case 'peer_left': {
       removeRemotePlayer(data.peerId);
-      refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+      refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       triggerCombatFeedBanner('SYSTEM', 'GRACZ OPUSCIŁ GRE');
       break;
     }
@@ -1311,7 +1311,7 @@ export function handleNetworkData(data, senderPeerId = null) {
       }
       applyTeamVisuals(false);
       balanceBotClasses(player, getActiveBots());
-      refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+      refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       if (typeof window !== 'undefined' && typeof window.syncMpRosterUI === 'function') {
         window.syncMpRosterUI();
       }
@@ -1331,7 +1331,7 @@ export function handleNetworkData(data, senderPeerId = null) {
         setBotCount(data.count, { isRemote: true });
         syncMpBotUI(data.count);
         balanceBotClasses(player, getActiveBots());
-        refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+        refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       }
       break;
     }
@@ -1345,7 +1345,7 @@ export function handleNetworkData(data, senderPeerId = null) {
         setBotCount(remoteBots.length, { isRemote: true });
         syncMpBotUI(remoteBots.length);
         balanceBotClasses(player, getActiveBots());
-        refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+        refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       }
 
       const localBots = getActiveBots();
@@ -1719,6 +1719,9 @@ export function handleNetworkData(data, senderPeerId = null) {
     }
 
     case 'return_to_lobby': {
+      if (wsState && wsState.connected) {
+        wsState.status = 'matched';
+      }
       if (typeof window !== 'undefined' && typeof window.concludeMatchAndReturnToLobby === 'function') {
         window.concludeMatchAndReturnToLobby({ isRemoteTrigger: true });
       }
@@ -1931,7 +1934,7 @@ function setupConnection(conn, isHost) {
 
     applyTeamVisuals(isHost);
     syncMpBotUI(getMpBotCount());
-    refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+    refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
 
     startPingLoop();
     initHeartbeatWorker();
@@ -1960,7 +1963,7 @@ function setupConnection(conn, isHost) {
       clientConnections.delete(conn.peer);
       removeRemotePlayer(conn.peer);
       broadcastNetworkPacket({ type: 'peer_left', peerId: conn.peer });
-      refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+      refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       if (clientConnections.size > 0) {
         updateUIStatus('connected', `Mecz [${clientConnections.size + 1}/${MAX_MATCH_PLAYERS} graczy]`);
         return;
@@ -2151,7 +2154,7 @@ export function disconnectNetwork() {
   setBotEnabled(getStoredBotEnabled(), { skipStorage: true });
   setBotCount(spCount);
   balanceBotClasses(player, getActiveBots());
-  refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+  refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
   syncMpBotUI(getMpBotCount());
 
   updateUIStatus('disconnected', 'Rozłączono / Offline');
@@ -2177,7 +2180,7 @@ function handleDisconnect(reason) {
   setBotEnabled(getStoredBotEnabled(), { skipStorage: true });
   setBotCount(spCount);
   balanceBotClasses(player, getActiveBots());
-  refreshDeathmatchParticipants(player, getActiveBots(), remotePlayer);
+  refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
   syncMpBotUI(getMpBotCount());
 
   updateUIStatus('disconnected', reason || 'Rozłączono');

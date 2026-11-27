@@ -4,8 +4,10 @@
 // =============================================================================
 
 import { networkState } from './network.js';
-import { wsState, startDedicatedMatchmaking, cancelDedicatedMatchmaking, enterMultiplayerMatch } from './networkWebSocket.js';
+import { wsState, startDedicatedMatchmaking, cancelDedicatedMatchmaking, enterMultiplayerMatch, sendWsPacket } from './networkWebSocket.js';
 import { getMpBotCount, getMpBotLayoutDescription } from './bot.js';
+import { activeArenaId } from './obstacles.js';
+import { deathmatchConfig } from './deathmatch/index.js';
 import {
   mpMatchConfig,
   applyMpPreset,
@@ -193,10 +195,22 @@ export function sendChatMessage(text) {
   if (!text || !text.trim()) return;
   text = text.trim();
 
-  const myName = networkState.isHost ? 'P1 (TY)' : (networkState.isConnected ? 'P2 (TY)' : 'TY');
-  const myColor = networkState.isHost ? '#00e5ff' : '#f97316';
+  const isWs = !!(wsState && wsState.connected);
+  const myName = isWs
+    ? (window.player?.name || `Gracz ${(wsState.slotIndex || 0) + 1}`)
+    : (networkState.isHost ? 'P1 (TY)' : (networkState.isConnected ? 'P2 (TY)' : 'TY'));
+  const myColor = isWs
+    ? ((wsState.team === 'ORANGE') ? '#f97316' : '#00e5ff')
+    : (networkState.isHost ? '#00e5ff' : '#f97316');
 
-  if (networkState.conn && networkState.isConnected) {
+  if (isWs) {
+    sendWsPacket({
+      type: 'chat_message',
+      text,
+      sender: myName,
+      color: myColor
+    });
+  } else if (networkState.conn && networkState.isConnected) {
     try {
       networkState.conn.send({
         type: 'chat_msg',
@@ -209,7 +223,7 @@ export function sendChatMessage(text) {
     }
   }
 
-  addChatMessageToUI(myName, text, myColor);
+  addChatMessageToUI(isWs ? `${myName} (TY)` : myName, text, myColor);
 }
 
 export function openChat() {
@@ -588,7 +602,12 @@ export function initNetworkUI(handlers = {}) {
         updateUIStatus('disconnected', 'Matchmaking anulowany');
       } else {
         const customUrl = mmServerInput ? mmServerInput.value.trim() : null;
-        startDedicatedMatchmaking(window.player?.name || 'Operator', { serverUrl: customUrl || undefined });
+        const matchMode = (deathmatchConfig?.mode === 'FFA' || mpMatchConfig?.mode === 'FFA') ? 'FFA' : 'TEAMS';
+        startDedicatedMatchmaking(window.player?.name || 'Operator', {
+          arenaId: activeArenaId || 'ARENA_2',
+          mode: matchMode,
+          serverUrl: customUrl || undefined
+        });
         mmBtn.textContent = 'ANULUJ SZUKANIE MECZU...';
         mmBtn.classList.add('mp-btn-searching');
         if (mmStatus) {

@@ -93,7 +93,7 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
     return null;
   }
 
-  const assignedSlot = (slotIndex >= 1 && slotIndex <= 5) ? slotIndex : (currentActiveCount + 1);
+  const assignedSlot = (typeof slotIndex === 'number' && slotIndex >= 0 && slotIndex <= 5) ? slotIndex : (currentActiveCount + 1);
   const defaultTeam = (assignedSlot <= 2) ? 'CYAN' : 'ORANGE';
   const effectiveTeam = team || defaultTeam;
   const effectiveName = name || `Gracz ${assignedSlot + 1}`;

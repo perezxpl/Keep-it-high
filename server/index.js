@@ -11,18 +11,91 @@ const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS_PER_MATCH = 6;
 const DROPPABLE_RELAY_TYPES = new Set(['p_state', 'bots_state', 'b_state', 'zombies_state']);
 const SERVER_DROPPABLE_BUFFER_THRESHOLD = 2048;
+const HEARTBEAT_INTERVAL_MS = 15000;
 
 // Rejestr aktywnych pokojow meczowych: key = roomId, value = Room
 const rooms = new Map();
 let nextRoomSeq = 1;
 
 /**
+ * Normalizuje identyfikatory aren ('arena-2', 'ARENA_2', itp.) do kanonicznej postaci serwerowej
+ */
+function normalizeServerArenaId(rawId) {
+  if (!rawId) return 'ARENA_2';
+  const cleaned = String(rawId).trim().toLowerCase().replace(/[-_]/g, '');
+  if (
+    cleaned === '3' || cleaned === 'arena3' || cleaned === 'foundry' ||
+    cleaned === 'jungle' || cleaned === 'junglearena' || cleaned === 'dzungla' ||
+    cleaned === 'militarnadzungla' || cleaned === 'aerorefinery' || cleaned === 'skydistrict'
+  ) {
+    return 'ARENA_3';
+  }
+  if (
+    cleaned === '4' || cleaned === 'arena4' || cleaned === 'obsidian' ||
+    cleaned === 'caldera' || cleaned === 'obsidiancaldera' || cleaned === 'krater' ||
+    cleaned === 'wulkan' || cleaned === 'magma' || cleaned === 'ares' ||
+    cleaned === 'spacestation' || cleaned === 'armoredtrain' || cleaned === 'train'
+  ) {
+    return 'ARENA_4';
+  }
+  if (
+    cleaned === '5' || cleaned === 'arena5' || cleaned === 'prefab' ||
+    cleaned === 'prefabtower' || cleaned === 'prefabrykator' || cleaned === 'tetris' ||
+    cleaned === 'tower' || cleaned === 'sektor5' || cleaned === 'sektor05' || cleaned === 'sector05'
+  ) {
+    return 'ARENA_5';
+  }
+  return 'ARENA_2';
+}
+
+/**
+ * Usuwa z pokoju nieaktywne / zamkniete polaczenia, zeby martwe gniazda nie blokowaly slotow
+ */
+function pruneDeadSockets() {
+  for (const [roomId, r] of rooms.entries()) {
+    let removedAny = false;
+    let removedHost = false;
+    for (const [sId, p] of r.players.entries()) {
+      if (!p.ws || p.ws.readyState !== WebSocket.OPEN) {
+        if (p.isHost) removedHost = true;
+        r.players.delete(sId);
+        removedAny = true;
+      }
+    }
+    if (r.count === 0) {
+      rooms.delete(roomId);
+      continue;
+    }
+    if (removedAny) {
+      let newHostId = null;
+      if (removedHost) {
+        const nextHost = r.players.values().next().value;
+        if (nextHost) {
+          nextHost.isHost = true;
+          newHostId = nextHost.id;
+        }
+      }
+      const botFill = r.computeBotFillAllocation();
+      r.broadcast({
+        type: 'PLAYER_LEFT',
+        senderId: null,
+        newHostId,
+        playersCount: r.count,
+        maxPlayers: MAX_PLAYERS_PER_MATCH,
+        botCount: botFill.totalBots,
+        botTeams: botFill.botTeams
+      });
+    }
+  }
+}
+
+/**
  * Struktura pokoju meczowego dla maksymalnie 6 graczy
  */
 class GameRoom {
-  constructor(id, arenaId = 'arena-2', mode = 'TEAMS') {
+  constructor(id, arenaId = 'ARENA_2', mode = 'TEAMS') {
     this.id = id;
-    this.arenaId = arenaId;
+    this.arenaId = normalizeServerArenaId(arenaId);
     this.mode = mode;
     this.maxPlayers = MAX_PLAYERS_PER_MATCH;
     this.players = new Map(); // key = socketId, value = PlayerEntry
@@ -172,12 +245,31 @@ const server = http.createServer((req, res) => {
 // -----------------------------------------------------------------------------
 const wss = new WebSocketServer({ server });
 
+const heartbeatInterval = setInterval(() => {
+  for (const client of wss.clients) {
+    if (client.isAlive === false) {
+      try { client.terminate(); } catch (_) {}
+      continue;
+    }
+    client.isAlive = false;
+    try { client.ping(); } catch (_) {}
+  }
+}, HEARTBEAT_INTERVAL_MS);
+if (typeof heartbeatInterval.unref === 'function') {
+  heartbeatInterval.unref();
+}
+wss.on('close', () => clearInterval(heartbeatInterval));
+
 wss.on('connection', (ws) => {
   const socketId = 'p_' + Math.random().toString(36).substring(2, 9);
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
   let currentRoom = null;
   let currentSlot = -1;
 
   ws.on('message', (raw) => {
+    ws.isAlive = true;
     let msg;
     try {
       msg = JSON.parse(raw);
@@ -190,24 +282,58 @@ wss.on('connection', (ws) => {
     switch (msg.type) {
       // 1. ZADANIE DOSTEPNEGO MECZU (MATCHMAKING)
       case 'MATCHMAKE': {
-        const preferredArena = msg.preferredArena || 'arena-2';
+        if (currentRoom) {
+          cleanupPlayer();
+        }
+        pruneDeadSockets();
+
+        const preferredArena = normalizeServerArenaId(msg.preferredArena || 'ARENA_2');
         const mode = msg.mode === 'FFA' ? 'FFA' : 'TEAMS';
+        const requestedRoomId = (typeof msg.roomId === 'string' && msg.roomId.trim()) ? msg.roomId.trim() : null;
         const playerName = (typeof msg.name === 'string' && msg.name.trim().length > 0)
           ? msg.name.trim().substring(0, 20)
           : `Gracz ${Math.floor(Math.random() * 900 + 100)}`;
         const classId = msg.classId || 'STRIKER';
 
-        // Szukaj otwartego pokoju z wolnym miejscem (< 6 graczy) - preferuj ten sam tryb i arene
+        // Szukaj otwartego pokoju z wolnym miejscem (< 6 graczy)
         let room = null;
-        for (const r of rooms.values()) {
-          if (r.mode === mode && r.arenaId === preferredArena && !r.isFull && r.status !== 'CLOSED') {
-            room = r;
-            break;
+        if (requestedRoomId && rooms.has(requestedRoomId)) {
+          const candidate = rooms.get(requestedRoomId);
+          if (candidate && !candidate.isFull && candidate.status !== 'CLOSED') {
+            room = candidate;
           }
         }
+        // Priorytet 1: ten sam tryb + ta sama znormalizowana arena (najpierw pokoje z aktywnymi graczami)
         if (!room) {
           for (const r of rooms.values()) {
-            if (r.mode === mode && !r.isFull && r.status !== 'CLOSED') {
+            if (r.mode === mode && normalizeServerArenaId(r.arenaId) === preferredArena && !r.isFull && r.status !== 'CLOSED' && r.count > 0) {
+              room = r;
+              break;
+            }
+          }
+        }
+        // Priorytet 2: ten sam tryb (dowolna arena, aktywne pokoje)
+        if (!room) {
+          for (const r of rooms.values()) {
+            if (r.mode === mode && !r.isFull && r.status !== 'CLOSED' && r.count > 0) {
+              room = r;
+              break;
+            }
+          }
+        }
+        // Priorytet 3: dowolny otwarty pokoj z graczami (zapobiega rozdzieleniu znajomych przy roznym TDM/FFA)
+        if (!room) {
+          for (const r of rooms.values()) {
+            if (!r.isFull && r.status !== 'CLOSED' && r.count > 0) {
+              room = r;
+              break;
+            }
+          }
+        }
+        // Priorytet 4: dowolny otwarty pokoj
+        if (!room) {
+          for (const r of rooms.values()) {
+            if (!r.isFull && r.status !== 'CLOSED') {
               room = r;
               break;
             }
@@ -226,7 +352,8 @@ wss.on('connection', (ws) => {
           room.zombieMode = !!msg.zombieMode;
         }
 
-        const slotIndex = room.findBalancedSlot(mode);
+        const effectiveMode = room.mode || mode;
+        const slotIndex = room.findBalancedSlot(effectiveMode);
         if (slotIndex === -1) {
           ws.send(JSON.stringify({
             type: 'ROOM_FULL',
@@ -237,7 +364,7 @@ wss.on('connection', (ws) => {
 
         const isHost = (room.count === 0);
         // Sloty 0, 1, 2 to Team Alpha (CYAN), Sloty 3, 4, 5 to Team Beta (ORANGE)
-        const team = (mode === 'FFA')
+        const team = (effectiveMode === 'FFA')
           ? `FFA_${slotIndex + 1}`
           : (slotIndex < 3 ? 'CYAN' : 'ORANGE');
 
@@ -384,11 +511,12 @@ wss.on('connection', (ws) => {
         if (!currentRoom) return;
         if (msg.type === 'start_game') {
           currentRoom.status = 'PLAYING';
-          if (msg.arenaId) currentRoom.arenaId = msg.arenaId;
+          if (msg.arenaId) currentRoom.arenaId = normalizeServerArenaId(msg.arenaId);
           if (typeof msg.zombieMode === 'boolean') currentRoom.zombieMode = msg.zombieMode;
         }
         currentRoom.broadcast({
           ...msg,
+          arenaId: currentRoom.arenaId,
           senderId: socketId,
           slotIndex: currentSlot
         }, socketId);
@@ -399,13 +527,14 @@ wss.on('connection', (ws) => {
       case 'arena_sw': {
         if (!currentRoom) return;
         if (msg.arenaId) {
-          currentRoom.arenaId = msg.arenaId;
+          currentRoom.arenaId = normalizeServerArenaId(msg.arenaId);
         }
         if (typeof msg.zombieMode === 'boolean') {
           currentRoom.zombieMode = msg.zombieMode;
         }
         currentRoom.broadcast({
           ...msg,
+          arenaId: currentRoom.arenaId,
           senderId: socketId,
           slotIndex: currentSlot
         }, socketId);
@@ -437,14 +566,17 @@ wss.on('connection', (ws) => {
       }
 
       // 9. CZAT TEKSTOWY W GRZE
-      case 'chat_message': {
+      case 'chat_message':
+      case 'chat_msg': {
         if (!currentRoom) return;
         currentRoom.broadcast({
           type: 'chat_message',
           sender: msg.sender || `Gracz ${currentSlot + 1}`,
+          senderId: socketId,
           senderSlot: currentSlot,
+          color: msg.color || null,
           text: msg.text || ''
-        });
+        }, socketId);
         break;
       }
 
@@ -475,12 +607,25 @@ wss.on('connection', (ws) => {
 
   function cleanupPlayer() {
     if (currentRoom) {
+      const leavingPlayer = currentRoom.players.get(socketId);
+      const wasHost = !!leavingPlayer?.isHost;
       currentRoom.players.delete(socketId);
+
+      let newHostId = null;
+      if (wasHost && currentRoom.count > 0) {
+        const nextHost = currentRoom.players.values().next().value;
+        if (nextHost) {
+          nextHost.isHost = true;
+          newHostId = nextHost.id;
+        }
+      }
+
       const botFill = currentRoom.computeBotFillAllocation();
       currentRoom.broadcast({
         type: 'PLAYER_LEFT',
         senderId: socketId,
         slotIndex: currentSlot,
+        newHostId,
         playersCount: currentRoom.count,
         maxPlayers: MAX_PLAYERS_PER_MATCH,
         botCount: botFill.totalBots,

@@ -35,8 +35,20 @@ export function initDeathmatch(player, botOrBots, remotePlayer) {
     return;
   }
   deathmatchState.active = true;
-  const isMulti = (remotePlayer && remotePlayer.active);
-  if (isMulti && mpMatchConfig) {
+  const ws = (typeof window !== 'undefined' && window.wsState?.connected) ? window.wsState : null;
+  const rPlayersResolved = Array.isArray(remotePlayer)
+    ? remotePlayer
+    : ((typeof getActiveRemotePlayers === 'function')
+        ? getActiveRemotePlayers()
+        : (remotePlayer && remotePlayer.active ? [remotePlayer] : []));
+  const isMulti = rPlayersResolved.length > 0 || (remotePlayer && remotePlayer.active);
+
+  if (ws) {
+    deathmatchState.mode = (ws.mode === 'FFA') ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM;
+    deathmatchState.playerTeam = (deathmatchState.mode === DEATHMATCH_MODES.FFA)
+      ? 'FFA_PLAYER'
+      : (ws.team || player?.team || TEAMS.CYAN);
+  } else if (isMulti && mpMatchConfig) {
     deathmatchState.mode = (mpMatchConfig.mode === 'FFA') ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM;
     deathmatchState.playerTeam = player?.team || (mpMatchConfig.hostTeam || TEAMS.CYAN);
   } else {
@@ -142,9 +154,7 @@ export function initDeathmatch(player, botOrBots, remotePlayer) {
     });
   });
 
-  const rPlayers = Array.isArray(remotePlayer)
-    ? remotePlayer
-    : (remotePlayer && remotePlayer.active ? [remotePlayer] : ((typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : []));
+  const rPlayers = rPlayersResolved;
 
   rPlayers.forEach((rp, idx) => {
     if (!rp || !rp.active) return;
@@ -175,6 +185,13 @@ export function initDeathmatch(player, botOrBots, remotePlayer) {
  */
 export function refreshDeathmatchParticipants(player, botOrBots, remotePlayer) {
   if (!deathmatchState.active) return;
+  const ws = (typeof window !== 'undefined' && window.wsState?.connected) ? window.wsState : null;
+  if (ws) {
+    deathmatchState.mode = (ws.mode === 'FFA') ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM;
+    if (deathmatchState.mode !== DEATHMATCH_MODES.FFA && ws.team) {
+      deathmatchState.playerTeam = ws.team;
+    }
+  }
   const isFFA = (deathmatchState.mode === DEATHMATCH_MODES.FFA);
   if (player) {
     player.team = isFFA ? 'FFA_PLAYER' : deathmatchState.playerTeam;
@@ -241,7 +258,9 @@ export function refreshDeathmatchParticipants(player, botOrBots, remotePlayer) {
 
   const rPlayers = Array.isArray(remotePlayer)
     ? remotePlayer
-    : (remotePlayer && remotePlayer.active ? [remotePlayer] : ((typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : []));
+    : ((typeof getActiveRemotePlayers === 'function')
+        ? getActiveRemotePlayers()
+        : (remotePlayer && remotePlayer.active ? [remotePlayer] : []));
 
   rPlayers.forEach((rp, idx) => {
     if (!rp || !rp.active) return;

@@ -544,6 +544,7 @@ if (typeof world !== 'undefined' && world) {
 function isLocalClientPlayer(playerObj) {
   if (!playerObj) return false;
   if (playerObj.team === 'ORANGE') return true;
+  if (playerObj.team === 'CYAN') return false;
   if (typeof window !== 'undefined') {
     if (typeof window.isMatchClient === 'function' && window.isMatchClient()) return true;
     if (window.wsState && window.wsState.connected && !window.wsState.isHost) return true;

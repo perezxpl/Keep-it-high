@@ -15,7 +15,7 @@ import { getActiveBots, setBotCount, setBotEnabled } from './bot.js';
 import { player } from './player.js';
 import { getLocalPlayerCustomVisuals } from './player/hair.js';
 import { switchArena, activeArenaId } from './obstacles.js';
-import { refreshDeathmatchParticipants } from './deathmatch/index.js';
+import { refreshDeathmatchParticipants, setDeathmatchMode, DEATHMATCH_MODES } from './deathmatch/index.js';
 import { triggerCombatFeedBanner } from './ui/combatFeed.js';
 import { addChatMessageToUI, updatePingUI } from './networkUI.js';
 import { playUiClick } from './audio/index.js';
@@ -30,6 +30,7 @@ export const wsState = {
   roomId: null,
   slotIndex: 0,
   team: 'CYAN',
+  mode: 'TEAMS',
   isHost: false,
   playersCount: 1,
   maxPlayers: MAX_MATCH_PLAYERS,
@@ -49,6 +50,7 @@ export const DEFAULT_PRODUCTION_SERVER_URL = 'wss://modern-military.onrender.com
 let wsWakeupTimeout = null;
 let wsConnectionTimeout = null;
 let wsLaunchTimeout = null;
+let wsRetryTimeout = null;
 let wsAbortController = null;
 
 function clearWsTimers() {
@@ -64,9 +66,39 @@ function clearWsTimers() {
     clearTimeout(wsLaunchTimeout);
     wsLaunchTimeout = null;
   }
+  if (wsRetryTimeout) {
+    clearTimeout(wsRetryTimeout);
+    wsRetryTimeout = null;
+  }
   if (wsAbortController) {
     try { wsAbortController.abort(); } catch (_) {}
     wsAbortController = null;
+  }
+}
+
+function resetMatchmakingUiButtons() {
+  const mmBtn = document.getElementById('mp-matchmake-btn');
+  if (mmBtn) {
+    mmBtn.textContent = 'SZUKAJ MECZU (MATCHMAKING)';
+    mmBtn.classList.remove('mp-btn-searching');
+  }
+  const mmStatus = document.getElementById('mp-matchmake-status');
+  if (mmStatus) {
+    mmStatus.style.display = 'none';
+  }
+  const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
+  if (briefingMmBtn) {
+    briefingMmBtn.textContent = '▶ SZUKAJ MECZU ONLINE';
+  }
+  const briefingStatus = document.getElementById('briefing-matchmake-status');
+  if (briefingStatus) {
+    briefingStatus.style.color = '#38bdf8';
+    briefingStatus.textContent = 'Gotowy do połączenia z serwerem modern-military.onrender.com';
+  }
+  const launchBtn = document.getElementById('btn-arena-launch');
+  const btnText = launchBtn ? launchBtn.querySelector('.btn-text') : null;
+  if (btnText) {
+    btnText.textContent = '▶ SZUKAJ MECZU ONLINE';
   }
 }
 
@@ -187,11 +219,13 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
   const url = options.serverUrl || getDefaultServerUrl();
   wsState.serverUrl = url;
   wsState.status = 'connecting';
-  wsState.arenaId = options.arenaId || activeArenaId || 'arena-2';
+  wsState.arenaId = options.arenaId || activeArenaId || 'ARENA_2';
+  wsState.mode = options.mode === 'FFA' ? 'FFA' : 'TEAMS';
 
   if (wsState.socket) {
-    try { wsState.socket.close(); } catch (_) {}
+    const prevSocket = wsState.socket;
     wsState.socket = null;
+    try { prevSocket.close(); } catch (_) {}
   }
 
   updateBriefingServerIndicator('connecting');
@@ -235,77 +269,120 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
       const bStatus = document.getElementById('briefing-matchmake-status');
       if (bStatus) {
         bStatus.style.color = '#fbbf24';
-        bStatus.textContent = 'Wybudzanie serwera w chmurze (Render free tier, ok. 25-35s)... Proszę czekać...';
+        bStatus.textContent = 'Wybudzanie serwera w chmurze (Render free tier, ok. 25-45s)... Proszę czekać...';
       }
     }
   }, 3500);
 
-  // 3. Timeout połączenia po 38 sekundach
+  // 3. Timeout połączenia po 55 sekundach (bezpieczny zapas na zimny start Render)
+  const connectDeadline = Date.now() + 55000;
   wsConnectionTimeout = setTimeout(() => {
     if (wsState.status === 'connecting') {
-      handleWsConnectionFailure('Przekroczono czas oczekiwania na serwer w chmurze (38s). Serwer może być przeciążony.');
+      handleWsConnectionFailure('Przekroczono czas oczekiwania na serwer w chmurze (55s). Serwer może być przeciążony.');
     }
-  }, 38000);
+  }, 55000);
 
-  // 4. Inicjalizacja właściwego gniazda WebSocket
-  try {
-    const ws = new WebSocket(url);
-    wsState.socket = ws;
-
-    ws.onopen = () => {
-      clearWsTimers();
-      wsState.connected = true;
-      wsState.status = 'searching';
-
-      updateBriefingServerIndicator('online');
-
-      const bStatus = document.getElementById('briefing-matchmake-status');
-      if (bStatus) {
-        bStatus.style.color = '#38bdf8';
-        bStatus.textContent = 'Połączono z serwerem! Wyszukiwanie otwartego pokoju...';
-      }
-
-      // Wysłanie zapytania o wolny mecz (max 6 osób)
-      const currentVisuals = { ...(getLocalPlayerCustomVisuals() || {}), ...(player.customVisuals || {}) };
-      ws.send(JSON.stringify({
-        type: 'MATCHMAKE',
-        name: playerName || player.name || 'Operator',
-        preferredArena: options.arenaId || activeArenaId || 'arena-2',
-        mode: options.mode || 'TEAMS',
-        classId: player.currentClass?.id || player.classId || 'STRIKER',
-        customVisuals: currentVisuals,
-        zombieMode: isZombieModeActive()
-      }));
-
-      startWsPingLoop();
-    };
-
-    ws.onmessage = (event) => {
-      handleServerMessage(event.data);
-    };
-
-    ws.onclose = () => {
-      if (wsState.status === 'connecting' || wsState.status === 'searching') {
-        handleWsConnectionFailure('Połączenie z serwerem zostało zamknięte przed znalezieniem graczy.');
-      } else {
-        wsState.connected = false;
-        wsState.socketId = null;
-        wsState.status = 'disconnected';
-        wsState.roomId = null;
-        updateBriefingServerIndicator('idle');
-      }
-    };
-
-    ws.onerror = (err) => {
-      console.warn('[WS CLIENT] Błąd połączenia z serwerem dedykowanym:', err);
-      if (wsState.status === 'connecting' || wsState.status === 'searching') {
-        handleWsConnectionFailure('Nie udało się połączyć z serwerem w chmurze (serwer uśpiony lub offline).');
-      }
-    };
-  } catch (e) {
-    console.warn('[WS CLIENT] Nie udało się zainicjalizować WebSocket:', e);
-    handleWsConnectionFailure('Błąd inicjalizacji klienta WebSocket.');
+  let requestedRoomId = options.roomId || null;
+  if (!requestedRoomId && typeof window !== 'undefined' && window.location) {
+    try {
+      requestedRoomId = new URLSearchParams(window.location.search).get('serverRoom') || null;
+    } catch (_) {}
   }
+
+  // 4. Inicjalizacja właściwego gniazda WebSocket z automatycznym ponawianiem przy wybudzaniu
+  const openSocket = () => {
+    if (wsState.status !== 'connecting') return;
+    try {
+      const ws = new WebSocket(url);
+      wsState.socket = ws;
+
+      ws.onopen = () => {
+        if (wsState.socket !== ws) return;
+        clearWsTimers();
+        wsState.connected = true;
+        wsState.status = 'searching';
+
+        updateBriefingServerIndicator('online');
+
+        const bStatus = document.getElementById('briefing-matchmake-status');
+        if (bStatus) {
+          bStatus.style.color = '#38bdf8';
+          bStatus.textContent = 'Połączono z serwerem! Wyszukiwanie otwartego pokoju...';
+        }
+
+        // Wysłanie zapytania o wolny mecz (max 6 osób)
+        const currentVisuals = { ...(getLocalPlayerCustomVisuals() || {}), ...(player.customVisuals || {}) };
+        ws.send(JSON.stringify({
+          type: 'MATCHMAKE',
+          name: playerName || player.name || 'Operator',
+          preferredArena: options.arenaId || activeArenaId || 'ARENA_2',
+          mode: wsState.mode,
+          ...(requestedRoomId ? { roomId: requestedRoomId } : {}),
+          classId: player.currentClass?.id || player.classId || 'STRIKER',
+          customVisuals: currentVisuals,
+          zombieMode: isZombieModeActive()
+        }));
+
+        startWsPingLoop();
+      };
+
+      ws.onmessage = (event) => {
+        if (wsState.socket !== ws) return;
+        handleServerMessage(event.data);
+      };
+
+      ws.onclose = () => {
+        if (wsState.socket !== ws) return;
+        if (wsState.status === 'connecting') {
+          if (!options.noRetry && Date.now() < connectDeadline - 3000) {
+            const bStatus = document.getElementById('briefing-matchmake-status');
+            if (bStatus) {
+              bStatus.style.color = '#fbbf24';
+              bStatus.textContent = 'Serwer się uruchamia... Ponawianie połączenia WebSocket...';
+            }
+            wsRetryTimeout = setTimeout(() => {
+              if (wsState.status === 'connecting' && wsState.socket === ws) {
+                openSocket();
+              }
+            }, 2500);
+            return;
+          }
+          handleWsConnectionFailure('Połączenie z serwerem zostało zamknięte przed nawiązaniem sesji.');
+        } else if (wsState.status === 'searching') {
+          handleWsConnectionFailure('Połączenie z serwerem zostało zamknięte przed znalezieniem graczy.');
+        } else {
+          const wasInRoom = (wsState.status === 'matched' || wsState.status === 'in_game');
+          clearWsTimers();
+          wsState.connected = false;
+          wsState.socketId = null;
+          wsState.status = 'disconnected';
+          wsState.roomId = null;
+          wsState.botTeams = null;
+          if (wsState.socket === ws) wsState.socket = null;
+          clearAllRemotePlayers();
+          clearNetworkQueue();
+          updateBriefingServerIndicator('idle');
+          resetMatchmakingUiButtons();
+          if (wasInRoom) {
+            triggerCombatFeedBanner('SYSTEM', 'UTRACONO POŁĄCZENIE Z SERWEREM');
+          }
+        }
+      };
+
+      ws.onerror = (err) => {
+        if (wsState.socket !== ws) return;
+        console.warn('[WS CLIENT] Błąd połączenia z serwerem dedykowanym:', err);
+        if (wsState.status === 'searching') {
+          handleWsConnectionFailure('Nie udało się połączyć z serwerem w chmurze (serwer uśpiony lub offline).');
+        }
+      };
+    } catch (e) {
+      console.warn('[WS CLIENT] Nie udało się zainicjalizować WebSocket:', e);
+      handleWsConnectionFailure('Błąd inicjalizacji klienta WebSocket.');
+    }
+  };
+
+  openSocket();
 }
 
 /**
@@ -314,11 +391,15 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
 export function cancelDedicatedMatchmaking() {
   clearWsTimers();
 
-  if (wsState.socket && wsState.connected) {
-    try {
-      wsState.socket.send(JSON.stringify({ type: 'LEAVE_MATCH' }));
-      wsState.socket.close();
-    } catch (_) {}
+  if (wsState.socket) {
+    const oldSocket = wsState.socket;
+    wsState.socket = null;
+    if (wsState.connected) {
+      try {
+        oldSocket.send(JSON.stringify({ type: 'LEAVE_MATCH' }));
+      } catch (_) {}
+    }
+    try { oldSocket.close(); } catch (_) {}
   }
   wsState.connected = false;
   wsState.socketId = null;
@@ -330,30 +411,7 @@ export function cancelDedicatedMatchmaking() {
   clearNetworkQueue();
 
   updateBriefingServerIndicator('idle');
-
-  const mmBtn = document.getElementById('mp-matchmake-btn');
-  if (mmBtn) {
-    mmBtn.textContent = 'SZUKAJ MECZU (MATCHMAKING)';
-    mmBtn.classList.remove('mp-btn-searching');
-  }
-  const mmStatus = document.getElementById('mp-matchmake-status');
-  if (mmStatus) {
-    mmStatus.style.display = 'none';
-  }
-  const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
-  if (briefingMmBtn) {
-    briefingMmBtn.textContent = '▶ SZUKAJ MECZU (GRAJ ONLINE)';
-  }
-  const briefingStatus = document.getElementById('briefing-matchmake-status');
-  if (briefingStatus) {
-    briefingStatus.style.color = '#38bdf8';
-    briefingStatus.textContent = 'Gotowy do połączenia z serwerem modern-military.onrender.com';
-  }
-  const launchBtn = document.getElementById('btn-arena-launch');
-  const btnText = launchBtn ? launchBtn.querySelector('.btn-text') : null;
-  if (btnText) {
-    btnText.textContent = '▶ SZUKAJ MECZU ONLINE';
-  }
+  resetMatchmakingUiButtons();
 }
 
 /**
@@ -376,8 +434,11 @@ export function enterMultiplayerMatch(options = {}) {
     modal.classList.add('mp-modal-hidden');
   }
 
-  // 2. Przełączenie areny jeśli inna niż bieżąca
-  const targetArena = options.arenaId || wsState.arenaId || activeArenaId || 'arena-2';
+  // 2. Przełączenie areny jeśli inna niż bieżąca (gość zawsze dostosowuje się do areny pokoju)
+  const targetArena = (wsState.connected && !wsState.isHost && wsState.arenaId)
+    ? wsState.arenaId
+    : (options.arenaId || wsState.arenaId || activeArenaId || 'ARENA_2');
+  wsState.arenaId = targetArena;
   if (typeof switchArena === 'function') {
     switchArena(targetArena, player);
   }
@@ -443,15 +504,33 @@ function handleServerMessage(rawData) {
   switch (msg.type) {
     // 1. DOLACZONO DO MECZU (MATCH JOINED)
     case 'MATCH_JOINED': {
+      clearWsTimers();
+      clearAllRemotePlayers();
+      clearNetworkQueue();
+
       wsState.status = 'matched';
       wsState.socketId = msg.yourId || null;
       wsState.roomId = msg.roomId;
       wsState.slotIndex = msg.slotIndex;
       wsState.team = msg.team;
+      wsState.mode = msg.mode === 'FFA' ? 'FFA' : 'TEAMS';
       wsState.isHost = !!msg.isHost;
       wsState.playersCount = msg.playersCount || 1;
       wsState.maxPlayers = msg.maxPlayers || MAX_MATCH_PLAYERS;
-      wsState.arenaId = msg.arenaId || activeArenaId;
+      wsState.arenaId = msg.arenaId || activeArenaId || 'ARENA_2';
+
+      // Synchronizacja trybu pokoju (TDM / FFA) z serwerem
+      if (typeof setDeathmatchMode === 'function') {
+        setDeathmatchMode(wsState.mode === 'FFA' ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM);
+      }
+      if (typeof window !== 'undefined' && window.uiManager) {
+        if (window.uiManager.settings) {
+          window.uiManager.settings.deathmatchMode = wsState.mode === 'FFA' ? 'FFA' : 'TDM';
+        }
+        if (typeof window.uiManager.syncDeathmatchUI === 'function') {
+          window.uiManager.syncDeathmatchUI();
+        }
+      }
 
       // Przypisanie wlasnej druzyny i wyzerowanie ewentualnego stanu intro
       if (player) {
@@ -459,9 +538,17 @@ function handleServerMessage(rawData) {
         player.isIntro = false;
       }
 
-      // Przypisanie areny wyznaczonej przez serwer
+      // Przypisanie areny wyznaczonej przez serwer i synchronizacja karuzeli UI
       if (msg.arenaId && msg.arenaId !== activeArenaId) {
         switchArena(msg.arenaId, player);
+      }
+      if (typeof window !== 'undefined' && window.uiManager) {
+        if (typeof window.uiManager.updateArenaSelectUI === 'function' && msg.arenaId) {
+          window.uiManager.updateArenaSelectUI(msg.arenaId);
+        }
+        if (typeof window.uiManager.updateMpArenaUI === 'function' && msg.arenaId) {
+          window.uiManager.updateMpArenaUI(msg.arenaId);
+        }
       }
 
       // Synchronizacja trybu zombie z serwerem/hostem
@@ -472,7 +559,7 @@ function handleServerMessage(rawData) {
       // Rejestracja istniejacych graczy w pokoju
       if (Array.isArray(msg.players)) {
         for (const p of msg.players) {
-          if (p.id !== wsState.socketId && p.slotIndex !== wsState.slotIndex) {
+          if (p.id && p.id !== wsState.socketId) {
             getOrCreateRemotePlayer(p.id, p.slotIndex, p.name, p.team, p.customVisuals, p.classId);
           }
         }
@@ -519,7 +606,7 @@ function handleServerMessage(rawData) {
 
         wsLaunchTimeout = setTimeout(() => {
           if (wsState.status === 'matched') {
-            enterMultiplayerMatch({ arenaId: msg.arenaId });
+            enterMultiplayerMatch({ arenaId: wsState.arenaId });
           }
         }, 1200);
 
@@ -548,7 +635,7 @@ function handleServerMessage(rawData) {
 
         wsLaunchTimeout = setTimeout(() => {
           if (wsState.status === 'matched') {
-            enterMultiplayerMatch({ arenaId: msg.arenaId });
+            enterMultiplayerMatch({ arenaId: wsState.arenaId });
           }
         }, 2000);
       }
@@ -572,12 +659,17 @@ function handleServerMessage(rawData) {
       if (typeof playUiClick === 'function') playUiClick();
 
       const isCurrentlyPlaying = (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'PLAYING' || window.gameState === 'PLAYING'));
+      const roomArena = wsState.arenaId || activeArenaId || 'ARENA_2';
       if (!isCurrentlyPlaying) {
         // Jeśli jesteśmy w lobby / odprawie -> startujemy desant dla obu graczy!
+        if (wsLaunchTimeout) {
+          clearTimeout(wsLaunchTimeout);
+          wsLaunchTimeout = null;
+        }
         const briefingStatus = document.getElementById('briefing-matchmake-status');
         if (briefingStatus) {
           briefingStatus.style.color = '#4ade80';
-          briefingStatus.innerHTML = `<span style="font-weight: 800; color: #4ade80;">${msg.player.name} DOŁĄCZYŁ!</span> [${wsState.playersCount}/${wsState.maxPlayers}]<br><span style="color: #38bdf8;">Desant na arenę za 1.5s...</span>`;
+          briefingStatus.innerHTML = `<span style="font-weight: 800; color: #4ade80;">${msg.player.name} DOŁĄCZYŁ!</span> [${wsState.playersCount}/${wsState.maxPlayers}]<br><span style="color: #38bdf8;">Desant na arenę za 1.2s...</span>`;
         }
         const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
         if (briefingMmBtn) {
@@ -593,20 +685,22 @@ function handleServerMessage(rawData) {
         if (wsState.isHost) {
           sendWsPacket({
             type: 'start_game',
-            arenaId: activeArenaId,
+            arenaId: roomArena,
             zombieMode: isZombieModeActive()
           });
         }
 
         wsLaunchTimeout = setTimeout(() => {
-          enterMultiplayerMatch({ arenaId: activeArenaId });
+          if (wsState.status === 'matched') {
+            enterMultiplayerMatch({ arenaId: roomArena });
+          }
         }, 1200);
       } else {
         // Jeśli host już gra, wyślij komendę wejścia nowemu graczowi
         if (wsState.isHost) {
           sendWsPacket({
             type: 'start_game',
-            arenaId: activeArenaId,
+            arenaId: roomArena,
             zombieMode: isZombieModeActive()
           });
         }
@@ -645,23 +739,36 @@ function handleServerMessage(rawData) {
       if (typeof msg.zombieMode === 'boolean' && !wsState.isHost) {
         setZombieModeActive(msg.zombieMode);
       }
-      if (msg.arenaId && msg.arenaId !== activeArenaId) {
-        switchArena(msg.arenaId, player);
+      if (msg.arenaId) {
+        wsState.arenaId = msg.arenaId;
       }
-      enterMultiplayerMatch({ arenaId: msg.arenaId || activeArenaId });
+      const isAlreadyPlaying = (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'PLAYING' || window.gameState === 'PLAYING'));
+      if (isAlreadyPlaying && wsState.status === 'in_game') {
+        break;
+      }
+      enterMultiplayerMatch({ arenaId: msg.arenaId || wsState.arenaId || activeArenaId });
       break;
     }
 
     // 3. GRACZ OPUSCIL POKOJ (PLAYER LEFT)
     case 'PLAYER_LEFT': {
-      removeRemotePlayer(msg.senderId);
+      if (msg.senderId) {
+        removeRemotePlayer(msg.senderId);
+      }
       wsState.playersCount = msg.playersCount || Math.max(1, wsState.playersCount - 1);
+      if (msg.newHostId && wsState.socketId && msg.newHostId === wsState.socketId) {
+        wsState.isHost = true;
+        triggerCombatFeedBanner('SYSTEM', 'ZOSTAŁEŚ HOSTEM POKOJU');
+      }
       if (typeof msg.botCount === 'number') {
         wsState.botTeams = Array.isArray(msg.botTeams) ? msg.botTeams : null;
         setBotCount(msg.botCount, { isRemote: true, skipStorage: true, botTeams: wsState.botTeams });
         setBotEnabled(msg.botCount > 0, { isRemote: true, skipStorage: true });
       }
       refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
+      if (wsState.isHost && typeof window !== 'undefined' && typeof window.sendDeathmatchSync === 'function' && typeof window.deathmatchState !== 'undefined') {
+        window.sendDeathmatchSync(window.deathmatchState);
+      }
       triggerCombatFeedBanner('SYSTEM', `GRACZ OPUSCIL GRE [${wsState.playersCount}/${wsState.maxPlayers}]`);
       break;
     }
@@ -683,7 +790,9 @@ function handleServerMessage(rawData) {
 
     // 9. WIADOMOSC CZATU
     case 'chat_message': {
-      addChatMessageToUI(msg.sender, msg.text, msg.senderSlot === wsState.slotIndex);
+      const isMine = (msg.senderId && wsState.socketId && msg.senderId === wsState.socketId) || (msg.senderSlot === wsState.slotIndex);
+      const chatColor = msg.color || (isMine ? '#00e5ff' : '#f97316');
+      addChatMessageToUI(msg.sender || 'GRACZ', msg.text || '', chatColor);
       break;
     }
 

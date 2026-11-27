@@ -41,7 +41,7 @@ import { extinguishCombatant } from './weapons/flamethrower.js';
 import { evaluateSpawnSafety, findDynamicSafeSpawns } from './player/spawnSafety.js';
 import { initPlayerLoadout, initArmoryUI, openArmory, closeArmory } from './loadout/index.js';
 import {
-  remotePlayer, networkState, initNetwork, sendPlayerState, sendShootEvent,
+  remotePlayer, networkState, wsState, initNetwork, disconnectNetwork, sendPlayerState, sendShootEvent,
   sendObstacleAdd, sendObstacleRemove, sendObstacleClear, sendObstacleUndo,
   sendArenaSwitch, updateRemotePlayer, sendBotsState, updateRemoteBots, sendReturnToLobby,
   isChatActive, openChat, closeChat, updateCursorVisibility, getActiveRemotePlayers,
@@ -381,11 +381,16 @@ export function concludeMatchAndReturnToLobby(options = {}) {
   resetPickups();
   startRound();
 
-  // 2. Obsługa trybu sieciowego P2P
-  const netState = (typeof window !== 'undefined' && window.networkState) ? window.networkState : null;
-  const isMultiplayer = !!(netState && netState.isConnected);
+  // 2. Obsługa trybu sieciowego P2P oraz dedykowanego serwera WebSocket
+  const isWsMultiplayer = !!(wsState && wsState.connected);
+  const isP2PMultiplayer = !!(networkState && networkState.isConnected);
+  const isMultiplayer = isWsMultiplayer || isP2PMultiplayer;
 
-  if (isMultiplayer && !options.isRemoteTrigger && netState.isHost) {
+  if (isWsMultiplayer) {
+    wsState.status = 'matched';
+  }
+
+  if (isMultiplayer && !options.isRemoteTrigger && isMatchHost()) {
     if (typeof sendReturnToLobby === 'function') {
       sendReturnToLobby();
     }
@@ -1466,6 +1471,9 @@ if (typeof window !== 'undefined') {
       setGameState('CLASS_SELECT');
     },
     onReturnToMenu: () => {
+      if (typeof disconnectNetwork === 'function') {
+        disconnectNetwork();
+      }
       startRound();
       setGameState('MENU');
     },
@@ -1484,7 +1492,10 @@ if (typeof window !== 'undefined') {
         else if (cond === 'TIME') goalText = `   CZAS: ${mins} MIN`;
         else goalText = `   CEL: ${frags} FRAGOW / ${mins} MIN`;
       }
-      return `ARENA: ${arenaName.toUpperCase()}   KLASA: ${player.currentClass?.name || 'STRIKER'}${goalText}`;
+      const roomText = (wsState && wsState.connected && wsState.roomId)
+        ? `   POKÓJ: ${String(wsState.roomId).toUpperCase()} [${wsState.playersCount || 1}/${wsState.maxPlayers || 6}]`
+        : '';
+      return `ARENA: ${arenaName.toUpperCase()}   KLASA: ${player.currentClass?.name || 'STRIKER'}${goalText}${roomText}`;
     }
   });
 

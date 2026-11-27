@@ -1468,6 +1468,10 @@ export const uiManager = {
           handleNextArena();
           return;
         } else if (e.key === 'Enter') {
+          const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+          if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+            return;
+          }
           e.preventDefault();
           const launchBtn = document.getElementById('btn-arena-launch');
           if (launchBtn) launchBtn.click();
@@ -1792,6 +1796,12 @@ export const uiManager = {
           e.stopPropagation();
         }
         playUiClick();
+        const ws = (typeof window !== 'undefined' && window.wsState);
+        if (ws && (ws.status === 'connecting' || ws.status === 'searching')) {
+          if (typeof window.cancelDedicatedMatchmaking === 'function') {
+            window.cancelDedicatedMatchmaking();
+          }
+        }
         if (this.callbacks && typeof this.callbacks.onBackToMenu === 'function') {
           this.callbacks.onBackToMenu();
         } else if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
@@ -1799,8 +1809,7 @@ export const uiManager = {
         }
       };
       arenaBackBtn.addEventListener('mouseenter', () => playUiHover());
-      arenaBackBtn.addEventListener('click', handleBack);
-      arenaBackBtn.addEventListener('touchend', handleBack);
+      bindQuickTap(arenaBackBtn, handleBack);
     }
 
     // KROK 3: Wybór operatora w odprawie taktycznej
@@ -1831,8 +1840,9 @@ export const uiManager = {
         const ws = (typeof window !== 'undefined' && window.wsState);
         // Jeśli już dopasowano do otwartego pokoju online lub jesteśmy w grze
         if (ws && (ws.status === 'matched' || ws.status === 'in_game')) {
+          const targetArena = (ws.connected && !ws.isHost && ws.arenaId) ? ws.arenaId : arenaId;
           if (typeof window.enterMultiplayerMatch === 'function') {
-            window.enterMultiplayerMatch({ arenaId });
+            window.enterMultiplayerMatch({ arenaId: targetArena });
           } else if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
             window.setGameState('PLAYING');
           }
@@ -1869,8 +1879,7 @@ export const uiManager = {
       };
 
       launchMatchBtn.addEventListener('mouseenter', () => playUiHover());
-      launchMatchBtn.addEventListener('click', handleLaunch);
-      launchMatchBtn.addEventListener('touchend', handleLaunch);
+      bindQuickTap(launchMatchBtn, handleLaunch);
     }
 
     // MENU GŁÓWNE: Przycisk "ROZPOCZNIJ ROZGRYWKĘ"
