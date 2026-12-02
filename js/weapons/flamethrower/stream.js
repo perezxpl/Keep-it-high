@@ -1,0 +1,444 @@
+// =============================================================================
+// WEAPONS/FLAMETHROWER/STREAM.JS - Strumień ognia w locie i główna pętla update
+// =============================================================================
+
+import { checkRayObstacleCollision, obstacles } from '../../obstacles.js';
+import { spawnBloodSpurt } from '../../world.js';
+import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../../deathmatch/index.js';
+import { getActiveArena } from '../../arenas/index.js';
+import { GROUND_Y } from '../../world/state.js';
+import { getRiverbankGroundY } from '../../arenas/arena3/state.js';
+import {
+  FLAME_CELL_SIZE,
+  FLAME_ROW_STREAM,
+  getFlameSpritesheet,
+  activeFlameStreams,
+  activeSurfaceFires,
+  activeImpactSplashes,
+  activeFuelGlobs,
+  getSegmentAABBHitT
+} from './state.js';
+import {
+  igniteCombatant,
+  handleZombieFireDeath,
+  handleFireDeath,
+  updateBurningCombatants
+} from './burn.js';
+import {
+  spawnBurningFuelGlob,
+  spawnImpactSplash,
+  spawnSurfaceFire
+} from './surfaceFire.js';
+
+/**
+ * Klasa pojedynczej cząstki strumienia ognia (Flying Flame Particle)
+ */
+export class FlameParticle {
+  constructor(shooter, startX, startY, angle, speed, weapon = null, options = {}) {
+    this.shooter = shooter;
+    this.shooterId = shooter ? (shooter.id || (shooter.isBot ? `bot_${shooter.botIndex}` : 'player')) : 'p_default';
+    this.team = shooter?.team || (shooter?.isBot ? 'BOT' : (shooter?.isRemote ? 'P2' : 'P1'));
+    this.x = startX;
+    this.y = startY;
+    this.prevX = startX;
+    this.prevY = startY;
+    this.angle = angle;
+    this.baseSpeed = speed || 19.5;
+    this.vx = Math.cos(angle) * this.baseSpeed + (shooter?.vx || 0) * 0.16;
+    this.vy = Math.sin(angle) * this.baseSpeed + (shooter?.vy || 0) * 0.16;
+
+    this.isSpine = options.isSpine ?? false;
+
+    this.curlSpeed = (Math.random() - 0.5) * 0.055;
+    this.rotOffset = (Math.random() - 0.5) * 0.22;
+    this.rot = this.angle + this.rotOffset;
+    this.turbulenceSeed = Math.random() * 100;
+
+    if (this.isSpine) {
+      this.life = 34 + Math.floor(Math.random() * 4);
+      this.startRadius = 4.5;
+      this.drag = 0.965;
+    } else {
+      this.life = 30 + Math.floor(Math.random() * 6);
+      this.startRadius = 5.5;
+      this.drag = 0.958;
+    }
+
+    this.radius = this.startRadius;
+    this.maxLife = this.life;
+    this.damage = weapon?.damage || 4;
+    this.dead = false;
+    this.hitCombatants = new Set();
+    this.hitBarrels = new Set();
+  }
+
+  update(groundY, platforms, customObs, combatants, ball) {
+    if (this.dead) return false;
+
+    this.prevX = this.x;
+    this.prevY = this.y;
+
+    this.life--;
+    if (this.life <= 0) {
+      this.dead = true;
+      return false;
+    }
+
+    const progress = 1.0 - (this.life / this.maxLife);
+
+    // 1. Fizyka lotu: gwałtowny wyrzut z wyhamowaniem i unoszeniem termicznym
+    this.vx *= this.drag;
+    this.vy *= this.drag;
+
+    if (progress < 0.55) {
+      this.vy += 0.05;
+    } else {
+      this.vy -= 0.065;
+      this.vx += Math.sin(this.life * 0.35 + this.turbulenceSeed) * 0.10;
+    }
+
+    this.x += this.vx;
+    this.y += this.vy;
+    this.angle = Math.atan2(this.vy, this.vx);
+
+    this.rotOffset += this.curlSpeed * progress;
+    this.rot = this.angle + this.rotOffset;
+
+    this.radius = this.startRadius + Math.pow(progress, 0.9) * (this.isSpine ? 18 : 23);
+
+    const obs = customObs || obstacles;
+    let mapHit = checkRayObstacleCollision(this.prevX, this.prevY, this.x, this.y, groundY, obs, null);
+
+    const activeArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+    if (!mapHit && activeArena && typeof activeArena.onBulletHit === 'function') {
+      const dummyHit = {
+        x: this.x,
+        y: this.y,
+        prevX: this.prevX,
+        prevY: this.prevY,
+        vx: this.vx,
+        vy: this.vy,
+        damage: this.damage,
+        shooter: this.shooter,
+        isFire: true
+      };
+      if (activeArena.onBulletHit(dummyHit)) {
+        mapHit = {
+          hit: true,
+          t: 0.5,
+          x: this.x,
+          y: this.y,
+          nx: -Math.sign(this.vx || 1),
+          ny: 0
+        };
+      }
+    }
+
+    const maxT = mapHit ? mapHit.t : 1.0;
+
+    // 2A. Kolizja strumienia ognia z beczkami
+    const hazBarrels = (typeof window !== 'undefined' && Array.isArray(window.hazardsBarrels)) ? window.hazardsBarrels : null;
+    if (hazBarrels && hazBarrels.length > 0) {
+      const rPad = Math.min(7, this.radius * 0.35);
+      for (let bi = 0; bi < hazBarrels.length; bi++) {
+        const bar = hazBarrels[bi];
+        if (!bar || bar.isDead || this.hitBarrels.has(bar)) continue;
+        const barT = getSegmentAABBHitT(this.prevX, this.prevY, this.x, this.y, bar.x - rPad, bar.y - rPad, bar.x + bar.w + rPad, bar.y + bar.h + rPad);
+        if (barT !== null && barT <= maxT) {
+          this.hitBarrels.add(bar);
+          const hitX = this.prevX + (this.x - this.prevX) * barT;
+          const hitY = this.prevY + (this.y - this.prevY) * barT;
+          if (typeof window.damageBarrel === 'function') {
+            window.damageBarrel(bar, Math.max(3, Math.round(this.damage * 0.9)), this.shooter, this.vx * 0.15, this.vy * 0.15);
+          }
+          if (typeof window.igniteBarrel === 'function') {
+            window.igniteBarrel(bar, this.shooter, 2.2);
+          }
+          spawnImpactSplash(hitX, hitY, -Math.sign(this.vx || 1), -0.4);
+          this.life -= 10;
+        }
+      }
+    }
+
+    // 2. Kolizje z postaciami (Gracze, boty i zombie)
+    const targets = Array.isArray(combatants) ? combatants : [];
+    const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
+      (deathmatchState && deathmatchState.mode === 'FFA') ||
+      (deathmatchConfig && deathmatchConfig.mode === 'FFA');
+
+    for (const ch of targets) {
+      if (!ch || ch === this.shooter) continue;
+      const isLyingZombie = !!(ch.isZombie && ch.isDead && ch.hasHead && !ch.decapitated);
+      if (ch.isZombie) {
+        if (ch.isDead && !isLyingZombie) continue;
+      } else {
+        if (ch.isDead) continue;
+        if (ch.isBot && !ch.active) continue;
+      }
+      if (!isFFA && !ch.isZombie && this.shooter && this.shooter.team && ch.team && this.shooter.team === ch.team) continue;
+      if (!ch.isZombie && ch.spawnProtectionTimer && ch.spawnProtectionTimer > 0) continue;
+      if (this.hitCombatants.has(ch)) continue;
+
+      const hitW = ch.w || 24;
+      const hitH = ch.h || 70;
+      let chLeft = ch.x;
+      let chRight = ch.x + hitW;
+      let chTop = ch.y - 20;
+      let chBottom = ch.y + hitH;
+
+      if (ch.isProne || ch.staggerTimer > 0 || isLyingZombie || (ch.isZombie && ch.isCrawling)) {
+        chTop = ch.y + hitH - (ch.isCrawling ? 20 : 24);
+        chBottom = ch.y + hitH + 2;
+        chLeft = ch.x - (ch.facing === 1 ? 14 : 38);
+        chRight = ch.x + hitW + (ch.facing === 1 ? 38 : 14);
+      } else if (ch.isZombie && ch.riseTimer > 0) {
+        chTop = ch.y + hitH - 52;
+        chBottom = ch.y + hitH;
+      } else if (ch.isCrouching) {
+        chTop = ch.y + 12;
+      }
+
+      const hitT = getSegmentAABBHitT(this.prevX, this.prevY, this.x, this.y, chLeft, chTop, chRight, chBottom);
+      if (hitT !== null && hitT <= maxT) {
+        const losHit = checkRayObstacleCollision(this.prevX, this.prevY, ch.x + hitW * 0.5, ch.y + hitH * 0.45, groundY, obs, null);
+        if (losHit && losHit.t < 0.92) {
+          continue;
+        }
+
+        this.hitCombatants.add(ch);
+
+        if (isLyingZombie) {
+          ch.downedHp = (ch.downedHp !== undefined ? ch.downedHp : 60) - this.damage * 1.5;
+          igniteCombatant(ch, this.shooter, 120, {
+            intensity: 0.38,
+            additiveIntensity: 0.14,
+            additiveDuration: 26,
+            maxDuration: 265,
+            maxIntensity: 1.0
+          });
+          if (ch.downedHp <= 0) {
+            handleZombieFireDeath(ch, this.shooter, groundY, true);
+          }
+        } else {
+          ch.hp = Math.max(0, (ch.hp !== undefined ? ch.hp : 100) - this.damage);
+          ch.lastAttacker = this.shooter;
+          ch.lastAttackerTimer = 240;
+
+          igniteCombatant(ch, this.shooter, 120, {
+            intensity: 0.36,
+            additiveIntensity: 0.14,
+            additiveDuration: 26,
+            maxDuration: 265,
+            maxIntensity: 1.0
+          });
+
+          ch.vx += this.vx * 0.035;
+
+          if (Math.random() < 0.35) {
+            spawnBloodSpurt(ch.x + hitW * 0.5, ch.y + hitH * 0.4, this.vx * 0.2, -1.2, 4, 0.7);
+          }
+
+          if (ch.hp <= 0) {
+            if (ch.isZombie) {
+              handleZombieFireDeath(ch, this.shooter, groundY, false);
+            } else if (!ch.isDead && !ch.isAcidDying) {
+              handleFireDeath(ch, this.shooter, groundY);
+            }
+          }
+        }
+
+        this.life -= 8;
+      }
+    }
+
+    // 4. Uderzenie w powierzchnię (Ziemia, platformy, przeszkody solidne)
+    if (mapHit) {
+      this.x = mapHit.x;
+      this.y = mapHit.y;
+      this.dead = true;
+
+      if (mapHit.source === 'acid_pool') {
+        return false;
+      }
+
+      const isWall = Math.abs(mapHit.nx || 0) > 0.6;
+      const customW = 26 + Math.random() * 12;
+      const customLife = 180 + Math.floor(Math.random() * 70);
+      const customIntensity = 0.65 + Math.random() * 0.55;
+
+      spawnSurfaceFire(mapHit.x, mapHit.y, mapHit.nx || 0, mapHit.ny || -1, this.shooter, this.team, customW, customLife, customIntensity);
+      spawnImpactSplash(mapHit.x, mapHit.y, mapHit.nx || 0, mapHit.ny || -1);
+
+      if (isWall && Math.random() < 0.50) {
+        spawnBurningFuelGlob(
+          mapHit.x + (mapHit.nx || 0) * 2,
+          mapHit.y,
+          (mapHit.nx || 0) * 1.2 + (Math.random() - 0.5) * 0.4,
+          0.8 + Math.random() * 0.6,
+          this.shooter,
+          this.team,
+          0.65 + Math.random() * 0.45
+        );
+      }
+      return false;
+    }
+
+    // Uderzenie w podłoże terenu
+    let effectiveGroundY = groundY;
+    let groundNx = 0;
+    let groundNy = -1;
+
+    const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+    const isA3 = (curArena?.id === 'arena-3');
+    if (isA3 && typeof getRiverbankGroundY === 'function') {
+      const terrY = getRiverbankGroundY(this.x);
+      const inRiverZone = (this.x >= 1650 && this.x <= 2750);
+      const inWater = (inRiverZone && this.y >= 1305) || (!inRiverZone && terrY >= 1345 && this.y >= 1345);
+      if (inWater) {
+        this.dead = true;
+        return false;
+      }
+      effectiveGroundY = terrY;
+      const slope = (getRiverbankGroundY(this.x + 4) - getRiverbankGroundY(this.x - 4)) / 8;
+      const sLen = Math.hypot(slope, 1);
+      groundNx = slope / sLen;
+      groundNy = -1 / sLen;
+    }
+
+    if (this.y >= effectiveGroundY - 4) {
+      this.y = effectiveGroundY - 1;
+      this.dead = true;
+      const customW = 28 + Math.random() * 12;
+      const customLife = 180 + Math.floor(Math.random() * 70);
+      const customIntensity = 0.70 + Math.random() * 0.50;
+      spawnSurfaceFire(this.x, effectiveGroundY, groundNx, groundNy, this.shooter, this.team, customW, customLife, customIntensity);
+      spawnImpactSplash(this.x, effectiveGroundY, groundNx, groundNy);
+      return false;
+    }
+
+    return true;
+  }
+
+  draw(ctx) {
+    if (this.dead || !ctx) return;
+    const sheet = getFlameSpritesheet();
+    const progress = Math.max(0, Math.min(1.0, 1.0 - (this.life / this.maxLife)));
+    const frameIdx = Math.min(7, Math.floor(progress * 8));
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+
+    const drawSize = this.radius * 2.0;
+    const endAlpha = Math.pow(this.life / this.maxLife, 0.65);
+
+    if (sheet && sheet.complete && sheet.naturalWidth > 0) {
+      const sx = frameIdx * FLAME_CELL_SIZE;
+      const sy = FLAME_ROW_STREAM * FLAME_CELL_SIZE;
+      ctx.globalAlpha = Math.min(0.95, endAlpha * 1.05);
+      ctx.drawImage(sheet, sx, sy, FLAME_CELL_SIZE, FLAME_CELL_SIZE, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+    } else {
+      ctx.globalAlpha = Math.min(0.95, endAlpha);
+      ctx.fillStyle = progress > 0.70 ? '#78350f' : (progress > 0.45 ? '#dc2626' : (progress > 0.25 ? '#ea580c' : '#f97316'));
+      ctx.beginPath();
+      ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (progress < 0.35) {
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, 0, this.radius * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * Wystrzelenie strumienia płomieni z miotacza ognia
+ */
+export function spawnFlamethrowerStream(shooter, muzzleX, muzzleY, theta, weapon) {
+  if (!shooter) return;
+
+  while (activeFlameStreams.length > 90) {
+    activeFlameStreams.shift();
+  }
+
+  const effectiveGroundY = (typeof shooter.groundY === 'number' && shooter.groundY > 0)
+    ? shooter.groundY
+    : (typeof GROUND_Y === 'number' && GROUND_Y > 0 ? GROUND_Y : 500);
+
+  const chestX = shooter.x + (shooter.w || 24) * 0.5;
+  const chestY = shooter.y + (shooter.h || 70) * 0.35;
+  const clearanceHit = checkRayObstacleCollision(chestX, chestY, muzzleX, muzzleY, effectiveGroundY, obstacles, null);
+  if (clearanceHit) {
+    spawnSurfaceFire(clearanceHit.x, clearanceHit.y, clearanceHit.nx || 0, clearanceHit.ny || -1, shooter, shooter.team);
+    spawnImpactSplash(clearanceHit.x, clearanceHit.y, clearanceHit.nx || 0, clearanceHit.ny || -1);
+    return;
+  }
+
+  shooter._lastFlameMuzzle = { x: muzzleX, y: muzzleY, timer: 6 };
+
+  const spread = weapon?.spread || 0.055;
+  const baseSpd = weapon?.bulletSpeed || 19.5;
+
+  const spineAngle = theta + (Math.random() - 0.5) * (spread * 0.35);
+  const spineSpd = baseSpd * (0.97 + Math.random() * 0.08);
+  const pSpine = new FlameParticle(shooter, muzzleX, muzzleY, spineAngle, spineSpd, weapon, { isSpine: true });
+  activeFlameStreams.push(pSpine);
+
+  const billowAngle = theta + (Math.random() - 0.5) * (spread * 1.15);
+  const billowSpd = baseSpd * (0.88 + Math.random() * 0.16);
+  const pBillow = new FlameParticle(shooter, muzzleX, muzzleY, billowAngle, billowSpd, weapon, { isSpine: false });
+  activeFlameStreams.push(pBillow);
+}
+
+/**
+ * Główna pętla aktualizacji strumienia ognia i rozlanego ognia
+ */
+export function updateFlamethrower(groundY, platforms, customObs, combatants, ball) {
+  for (let i = activeFlameStreams.length - 1; i >= 0; i--) {
+    const p = activeFlameStreams[i];
+    const alive = p.update(groundY, platforms, customObs, combatants, ball);
+    if (!alive || p.dead) {
+      activeFlameStreams.splice(i, 1);
+    }
+  }
+
+  for (let i = activeImpactSplashes.length - 1; i >= 0; i--) {
+    const splash = activeImpactSplashes[i];
+    const alive = splash.update();
+    if (!alive || splash.dead) {
+      activeImpactSplashes.splice(i, 1);
+    }
+  }
+
+  for (let i = activeFuelGlobs.length - 1; i >= 0; i--) {
+    const glob = activeFuelGlobs[i];
+    const alive = glob.update(groundY, platforms, customObs);
+    if (!alive || glob.dead) {
+      activeFuelGlobs.splice(i, 1);
+    }
+  }
+
+  for (let i = activeSurfaceFires.length - 1; i >= 0; i--) {
+    const fire = activeSurfaceFires[i];
+    const alive = fire.update(combatants, ball, groundY, customObs);
+    if (!alive || fire.dead) {
+      activeSurfaceFires.splice(i, 1);
+    }
+  }
+
+  const targets = Array.isArray(combatants) ? combatants : [];
+  for (const ch of targets) {
+    if (ch && ch._lastFlameMuzzle && ch._lastFlameMuzzle.timer > 0) {
+      ch._lastFlameMuzzle.timer--;
+    }
+  }
+  if (typeof window !== 'undefined' && window.player && window.player._lastFlameMuzzle && window.player._lastFlameMuzzle.timer > 0) {
+    window.player._lastFlameMuzzle.timer--;
+  }
+
+  updateBurningCombatants(targets, groundY);
+}

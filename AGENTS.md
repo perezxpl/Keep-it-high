@@ -65,7 +65,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 ### Uzbrojenie i Pociski (`js/weapons/`, `js/weapons.js`, `js/projectiles.js`)
 - `js/weapons/transform.js` — katalog uzbrojenia (`WEAPONS`), chwyty 2D (IK rąk, cięcia wręcz), balistyka i odrzut.
 - `js/weapons/renderer.js`, `bulletRenderer.js` — renderowanie broni, smug, łusek i celownika laserowego.
-- `js/weapons/rocket.js`, `flamethrower.js`, `molotov.js`, `armorBallistics.js` — rakiety RPG-7, miotacz ognia, Mołotow i balistyka pancerza.
+- `js/weapons/rocket.js`, `flamethrower.js` (fasada dla `js/weapons/flamethrower/`: `state.js`, `burn.js`, `surfaceFire.js`, `surfaceRenderer.js`, `stream.js`, `renderer.js`), `molotov.js`, `armorBallistics.js` — rakiety RPG-7, miotacz ognia, Mołotow i balistyka pancerza.
 - `js/weapons.js` — wystrzeliwanie (`shootWeapon`), walka wręcz (`executeMeleeAttack`), pętla pocisków (`updateBullets`), przeładowanie (`reloadWeapon`).
 - `js/projectiles.js` — granaty taktyczne, eksplozje i trajektorie rzutów.
 
