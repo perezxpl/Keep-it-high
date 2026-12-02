@@ -1,0 +1,568 @@
+// =========================================================================
+// PLAYER/RENDERER/POSETARGETS.JS - DOCELOWE POZY KONCZYN, IK BRONI I RZUTU
+// =========================================================================
+
+import { getArmAnglesForTarget, lerp, lerpAngle } from '../ik.js';
+import { getBiomechanicFootTrajectory } from '../locomotion.js';
+import { getSpartanKickTargets, getProneIKTargets } from '../actions.js';
+import { getRagdollRenderPose } from '../death.js';
+import { getWeaponHoldTransform } from '../../weapons.js';
+
+// Statyczny bufor zwracany synchronicznie bez alokacji w petli 60 FPS
+const _poseOut = {
+  footFrontX: 0,
+  footFrontY: 0,
+  footFrontAnkle: 0,
+  footBackX: 0,
+  footBackY: 0,
+  footBackAnkle: 0,
+  frontSwing: 0.05,
+  frontElbow: 0.32,
+  backSwing: -0.03,
+  backElbow: 0.26,
+  hipX: 0,
+  hipY: 0,
+  hasActiveWeapon: false,
+  weaponHold: null
+};
+
+/**
+ * Oblicza surowe docelowe wspolrzedne stop, katy ramion oraz kinematyke broni i rzutu.
+ * Zapisuje wynik do wspoldzielonego bufora _poseOut (zero alokacji na klatke).
+ */
+export function resolveBasePoseTargets(
+  p, centerX, hipX, hipY, floorY, plantFloorY, standingY, speed, isGrounded,
+  currentFacingDir, isRightLimbForeground, cosYaw, sinYaw, isArmedThrowableIdle
+) {
+  let rawFootBackTargetX, rawFootBackTargetY, rawFootBackAnkle;
+  let rawFootFrontTargetX, rawFootFrontTargetY, rawFootFrontAnkle;
+  let rawFrontSwing = 0.05, rawFrontElbow = 0.32;
+  let rawBackSwing = -0.03, rawBackElbow = 0.26;
+
+  if (p.isDead) {
+    if (p.isZombie) {
+      const fDir = (p.facing >= 0 ? 1 : -1);
+      const twitchOffset = (p.twitch || 0);
+      hipX = centerX;
+      hipY = plantFloorY - 5 + twitchOffset;
+      p.torsoTilt = 1.52 * fDir;
+      p.headPitch = 0.2;
+
+      rawFootFrontTargetX = hipX - 22 * fDir;
+      rawFootFrontTargetY = plantFloorY - 2;
+      rawFootFrontAnkle = 0.3 * fDir;
+
+      rawFootBackTargetX = hipX - 28 * fDir;
+      rawFootBackTargetY = plantFloorY - 2;
+      rawFootBackAnkle = 0.2 * fDir;
+
+      rawFrontSwing = 0.4;
+      rawFrontElbow = 0.15;
+      rawBackSwing = 0.2;
+      rawBackElbow = 0.15;
+    } else {
+      const ragPose = getRagdollRenderPose(p, standingY);
+      hipX = ragPose.hipX;
+      hipY = ragPose.hipY;
+      p.torsoTilt = ragPose.torsoTilt;
+      p.headPitch = ragPose.headPitch;
+
+      rawFootFrontTargetX = ragPose.footFrontX;
+      rawFootFrontTargetY = ragPose.footFrontY;
+      rawFootFrontAnkle = ragPose.footFrontAnkle;
+
+      rawFootBackTargetX = ragPose.footBackX;
+      rawFootBackTargetY = ragPose.footBackY;
+      rawFootBackAnkle = ragPose.footBackAnkle;
+
+      rawFrontSwing = ragPose.armFrontSwing;
+      rawFrontElbow = ragPose.armFrontElbow;
+      rawBackSwing = ragPose.armBackSwing;
+      rawBackElbow = ragPose.armBackElbow;
+    }
+  } else if (p.isZombie && p.riseTimer > 0) {
+    const progress = Math.max(0, Math.min(1, 1 - (p.riseTimer / 1.4)));
+    const fDir = (p.facing >= 0 ? 1 : -1);
+    const riseTilt = (1 - progress) * 1.52 * fDir + progress * (0.22 * fDir);
+    hipX = centerX;
+    hipY = (plantFloorY - 5) * (1 - progress) + (plantFloorY - 48.3) * progress;
+    p.torsoTilt = riseTilt;
+    p.headPitch = 0.3 * (1 - progress) + 0.15 * progress;
+
+    rawFootFrontTargetX = hipX + (progress * 4 - (1 - progress) * 20) * fDir;
+    rawFootFrontTargetY = plantFloorY;
+    rawFootFrontAnkle = 0;
+
+    rawFootBackTargetX = hipX + (progress * (-6) - (1 - progress) * 26) * fDir;
+    rawFootBackTargetY = plantFloorY;
+    rawFootBackAnkle = 0;
+
+    rawFrontSwing = (1 - progress) * 0.65 + progress * 0.22;
+    rawFrontElbow = (1 - progress) * 0.20 + progress * 0.36;
+    rawBackSwing = (1 - progress) * 0.45 + progress * 0.12;
+    rawBackElbow = (1 - progress) * 0.20 + progress * 0.32;
+  } else if (p.isZombie && p.isCrawling && !p.isDead) {
+    const fDir = (p.facing >= 0 ? 1 : -1);
+    const crawlPhase = p.crawlPhase || 0;
+
+    p.torsoTilt = (1.32 + Math.sin(crawlPhase * 2) * 0.035) * fDir;
+    p.headPitch = -0.32 + Math.sin(crawlPhase) * 0.05;
+
+    hipX = centerX - 8 * fDir;
+    hipY = plantFloorY - 3.5;
+
+    rawFootFrontTargetX = hipX - 22 * fDir;
+    rawFootFrontTargetY = plantFloorY - 1;
+    rawFootFrontAnkle = 0.25 * fDir;
+
+    rawFootBackTargetX = hipX - 26 * fDir;
+    rawFootBackTargetY = plantFloorY - 1;
+    rawFootBackAnkle = 0.20 * fDir;
+
+    const armCycleFront = Math.sin(crawlPhase);
+    const armCycleBack = Math.sin(crawlPhase + Math.PI);
+
+    rawFrontSwing = 1.35 + armCycleFront * 0.45;
+    rawFrontElbow = 0.35 + Math.max(0, -armCycleFront) * 0.40;
+
+    rawBackSwing = 1.35 + armCycleBack * 0.45;
+    rawBackElbow = 0.35 + Math.max(0, -armCycleBack) * 0.40;
+  } else if (p.isZombie) {
+    const fDir = (p.facing >= 0 ? 1 : -1);
+    p.torsoTilt = 0.08 * fDir;
+    p.headPitch = 0.15;
+    const walkAnim = p.walkAnim || 0;
+    const isMoving = speed > 0.4;
+    const stride = Math.sin(walkAnim) * 13;
+    const lift = Math.max(0, Math.cos(walkAnim)) * 7;
+
+    rawFootFrontTargetX = hipX + (isMoving ? stride : 4) * fDir;
+    rawFootFrontTargetY = plantFloorY - (isMoving && stride > 0 ? lift : 0);
+    rawFootFrontAnkle = (isMoving && stride > 0 ? 0.25 * fDir : 0);
+
+    rawFootBackTargetX = hipX - (isMoving ? stride : 6) * fDir;
+    rawFootBackTargetY = plantFloorY - (isMoving && stride < 0 ? lift : 0);
+    rawFootBackAnkle = (isMoving && stride < 0 ? 0.25 * fDir : 0);
+
+    const walkSwing = isMoving ? Math.sin(walkAnim) * 0.32 : Math.sin((typeof performance !== 'undefined' ? performance.now() * 0.003 : 0)) * 0.06;
+    rawFrontSwing = 0.08 + walkSwing;
+    rawFrontElbow = 0.36 + Math.max(0, walkSwing) * 0.18;
+    rawBackSwing  = -0.05 - walkSwing;
+    rawBackElbow  = 0.32 + Math.max(0, -walkSwing) * 0.18;
+  } else if (p.staggerTimer > 0) {
+    rawFootFrontTargetX = hipX + (28 * p.facing);
+    rawFootFrontTargetY = floorY - 2;
+    rawFootFrontAnkle = 0.10 * p.facing;
+
+    rawFootBackTargetX = hipX + (22 * p.facing);
+    rawFootBackTargetY = floorY - 3;
+    rawFootBackAnkle = 0.20 * p.facing;
+
+    rawFrontSwing = -1.25;
+    rawFrontElbow = 0.85;
+    rawBackSwing = -1.50;
+    rawBackElbow = 0.20;
+  } else if (p.isGroundSlamming) {
+    rawFootFrontTargetX = hipX + 6 * p.facing;
+    rawFootFrontTargetY = hipY + 54;
+    rawFootFrontAnkle = 0.35 * p.facing;
+
+    rawFootBackTargetX = hipX - 6 * p.facing;
+    rawFootBackTargetY = hipY + 52;
+    rawFootBackAnkle = 0.30 * p.facing;
+
+    rawFrontSwing = -0.75;
+    rawFrontElbow = 0.95;
+    rawBackSwing = 0.65;
+    rawBackElbow = 0.85;
+  } else if (p.kickMode === 'SPARTAN' && p.kickState !== 'IDLE') {
+    const targets = getSpartanKickTargets(p.spartanTimer || 0, p.spartanDuration || 22, hipX, hipY, p.facing, plantFloorY);
+    const isFrontKicking = (p.kickLeg === 'front');
+
+    if (isFrontKicking) {
+      rawFootFrontTargetX = targets.kicking.x;
+      rawFootFrontTargetY = targets.kicking.y;
+      rawFootFrontAnkle = targets.kicking.ankle;
+
+      rawFootBackTargetX = targets.support.x;
+      rawFootBackTargetY = targets.support.y;
+      rawFootBackAnkle = targets.support.ankle;
+    } else {
+      rawFootBackTargetX = targets.kicking.x;
+      rawFootBackTargetY = targets.kicking.y;
+      rawFootBackAnkle = targets.kicking.ankle;
+
+      rawFootFrontTargetX = targets.support.x;
+      rawFootFrontTargetY = targets.support.y;
+      rawFootFrontAnkle = targets.support.ankle;
+    }
+
+    const t = p.spartanTimer || 0;
+    if (t <= 4) {
+      rawFrontSwing = -0.35;
+      rawFrontElbow = 1.10;
+      rawBackSwing = 0.40;
+      rawBackElbow = 0.80;
+    } else if (t <= 15) {
+      rawFrontSwing = -0.75;
+      rawFrontElbow = 0.50;
+      rawBackSwing = -0.80;
+      rawBackElbow = 0.60;
+    } else {
+      const w = Math.min(1.0, (t - 15) / 7);
+      rawFrontSwing = lerp(-0.75, 0.0, w);
+      rawFrontElbow = lerp(0.50, 0.35, w);
+      rawBackSwing = lerp(-0.80, 0.0, w);
+      rawBackElbow = lerp(0.60, 0.30, w);
+    }
+  } else if (p.isProne) {
+    const isCrawling = speed > 0.08;
+    const crawlP = p.crawlPhase || 0;
+    const proneTargets = getProneIKTargets(crawlP, isCrawling, hipX, plantFloorY, p.facing);
+
+    rawFootFrontTargetX = proneTargets.front.x;
+    rawFootFrontTargetY = proneTargets.front.y;
+    rawFootFrontAnkle = proneTargets.front.ankle;
+
+    rawFootBackTargetX = proneTargets.back.x;
+    rawFootBackTargetY = proneTargets.back.y;
+    rawFootBackAnkle = proneTargets.back.ankle;
+
+    rawFrontSwing = proneTargets.frontArm.swing;
+    rawFrontElbow = proneTargets.frontArm.elbow;
+    rawBackSwing = proneTargets.backArm.swing;
+    rawBackElbow = proneTargets.backArm.elbow;
+  } else if (isGrounded && p.isJumpCharging && speed < 0.8) {
+    rawFootFrontTargetX = hipX + (4 * p.facing);
+    rawFootFrontTargetY = plantFloorY;
+    rawFootFrontAnkle = 0.08 * p.facing;
+
+    rawFootBackTargetX = hipX - (4 * p.facing);
+    rawFootBackTargetY = plantFloorY;
+    rawFootBackAnkle = -0.08 * p.facing;
+
+    rawFrontSwing = -0.55 * p.jumpChargePower;
+    rawFrontElbow = 0.85 + 0.35 * p.jumpChargePower;
+    rawBackSwing = -0.65 * p.jumpChargePower;
+    rawBackElbow = 0.85 + 0.35 * p.jumpChargePower;
+  } else if (p.isJumping || !isGrounded || Math.abs(p.vy) > 1.2 || p.vy > 100) {
+    if (p.jumpTakeoffTimer > 0) {
+      const maxLegReach = (p.thighLen || 25) + (p.shinLen || 24) + 7.5;
+      const launchFloor = (p.jumpLaunchFloorY !== undefined && p.jumpLaunchFloorY > 0)
+        ? (p.jumpLaunchFloorY - 3.5)
+        : plantFloorY;
+      const contactY = Math.min(launchFloor, hipY + maxLegReach);
+      const isExtended = (hipY + maxLegReach) <= launchFloor;
+      const isStandstill = (p.jumpLaunchSpeed !== undefined ? p.jumpLaunchSpeed : speed) <= 0.8;
+
+      if (isStandstill) {
+        rawFootFrontTargetX = hipX + (4.0 * p.facing);
+        rawFootFrontTargetY = contactY;
+        rawFootFrontAnkle = (isExtended ? 0.45 : 0.65) * p.facing;
+
+        rawFootBackTargetX = hipX - (4.0 * p.facing);
+        rawFootBackTargetY = contactY;
+        rawFootBackAnkle = (isExtended ? 0.40 : 0.60) * p.facing;
+
+        rawFrontSwing = -0.58;
+        rawFrontElbow = 0.70;
+        rawBackSwing = -0.58;
+        rawBackElbow = 0.70;
+      } else {
+        rawFootBackTargetX = hipX - (16.0 * p.facing);
+        rawFootBackTargetY = contactY;
+        rawFootBackAnkle = -0.58 * p.facing;
+
+        const maxTakeoff = p.jumpTakeoffMax || 8;
+        const uTakeoff = 1.0 - (p.jumpTakeoffTimer / maxTakeoff);
+        const leadProg = Math.sin(uTakeoff * Math.PI * 0.5);
+
+        rawFootFrontTargetX = hipX + (14.0 + leadProg * 8.0) * p.facing;
+        rawFootFrontTargetY = hipY + lerp(22.0, 11.0, leadProg);
+        rawFootFrontAnkle = 0.38 * p.facing;
+
+        rawFrontSwing = -0.72;
+        rawFrontElbow = 0.80;
+        rawBackSwing = 0.60;
+        rawBackElbow = 0.60;
+      }
+    } else {
+      const vyVal = (typeof p.vy === 'number' && p.vy < 90) ? p.vy : 1.0;
+      const rawRise = Math.max(0, Math.min(1, (-vyVal + 0.6) / 4.2));
+      const riseBlend = p.isJetpacking ? Math.max(0.28, rawRise * 0.85) : rawRise;
+      const curTilt = (p.pose && typeof p.pose.torsoTilt === 'number') ? p.pose.torsoTilt : (p.torsoTilt || 0);
+      const flightTrailX = -Math.sin(curTilt) * 17.5 - Math.max(-5.5, Math.min(5.5, (p.vx || 0) * 0.55));
+
+      rawFootFrontTargetX = hipX + lerp(3, 10, riseBlend) * p.facing + flightTrailX;
+      rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend);
+      rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35;
+
+      rawFootBackTargetX = hipX + lerp(-3, -7, riseBlend) * p.facing + flightTrailX;
+      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend);
+      rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35;
+
+      rawFrontSwing = lerp(-0.15, -0.35, riseBlend);
+      rawFrontElbow = lerp(0.45, 0.75, riseBlend);
+      rawBackSwing = lerp(0.15, 0.35, riseBlend);
+      rawBackElbow = lerp(0.45, 0.65, riseBlend);
+    }
+  } else if (p.gaitMode === 'CROUCH') {
+    const braceW = (p.shootPoseWeight || 0);
+    rawFootFrontTargetX = hipX + (lerp(6, 12, braceW) * p.facing);
+    rawFootFrontTargetY = plantFloorY - 6.5;
+    rawFootFrontAnkle = 0.50 * p.facing;
+    rawFootBackTargetX = hipX - (lerp(8, 14, braceW) * p.facing);
+    rawFootBackTargetY = plantFloorY - 7.0;
+    rawFootBackAnkle = 0.60 * p.facing;
+
+    rawFrontSwing = 0.12;
+    rawFrontElbow = 0.55;
+    rawBackSwing = -0.12;
+    rawBackElbow = 0.55;
+  } else if (isGrounded && p.isJumpCharging && speed < 0.8) {
+    const cp = (p.jumpChargePower || 0);
+    const frontOffset = (7 + cp * 10) * p.facing;
+    const backOffset = (-7 - cp * 10) * p.facing;
+
+    rawFootFrontTargetX = hipX + frontOffset;
+    rawFootFrontTargetY = plantFloorY;
+    rawFootFrontAnkle = (0.08 + cp * 0.20) * p.facing;
+
+    rawFootBackTargetX = hipX + backOffset;
+    rawFootBackTargetY = plantFloorY;
+    rawFootBackAnkle = (-0.08 - cp * 0.20) * p.facing;
+
+    rawFrontSwing = -0.12 - cp * 0.30;
+    rawFrontElbow = 0.60 + cp * 0.40;
+    rawBackSwing = 0.12 + cp * 0.30;
+    rawBackElbow = 0.60 + cp * 0.40;
+  } else if (p.gaitMode === 'IDLE') {
+    let braceW = (p.shootPoseWeight || 0);
+    if (p.meleeState) {
+      braceW = Math.max(braceW, 0.85);
+    }
+    const frontOffset = lerp(3, 16, braceW) * p.facing;
+    const backOffset = lerp(-3, -15, braceW) * p.facing;
+
+    rawFootFrontTargetX = hipX + frontOffset;
+    rawFootFrontTargetY = plantFloorY;
+    rawFootFrontAnkle = lerp(0, 0.06, braceW) * p.facing;
+
+    rawFootBackTargetX = hipX + backOffset;
+    rawFootBackTargetY = plantFloorY;
+    rawFootBackAnkle = lerp(0, -0.14, braceW) * p.facing;
+
+    const breathe = Math.sin(performance.now() * 0.003) * 0.03;
+    rawFrontSwing = 0.05 + breathe;
+    rawFrontElbow = 0.35;
+    rawBackSwing = -0.05 - breathe;
+    rawBackElbow = 0.30;
+  } else {
+    const legBackTraj = getBiomechanicFootTrajectory(p.stridePhase + Math.PI, p.gaitMode, speed, p);
+    const legFrontTraj = getBiomechanicFootTrajectory(p.stridePhase, p.gaitMode, speed, p);
+
+    rawFootBackTargetX = hipX + (legBackTraj.lx * p.facing);
+    rawFootBackTargetY = plantFloorY + legBackTraj.ly;
+    rawFootBackAnkle = legBackTraj.ankle * p.facing;
+
+    rawFootFrontTargetX = hipX + (legFrontTraj.lx * p.facing);
+    rawFootFrontTargetY = plantFloorY + legFrontTraj.ly;
+    rawFootFrontAnkle = legFrontTraj.ankle * p.facing;
+
+    const armPhase = Math.sin(p.stridePhase);
+
+    if (p.gaitMode === 'CROUCH_WALK') {
+      rawFrontSwing = -armPhase * 0.28;
+      rawBackSwing = armPhase * 0.28;
+      rawFrontElbow = 0.85;
+      rawBackElbow = 0.85;
+    } else if (p.gaitMode === 'WALK') {
+      rawFrontSwing = -armPhase * 0.38;
+      rawBackSwing = armPhase * 0.38;
+      rawFrontElbow = 0.32 + Math.max(0, -armPhase) * 0.16;
+      rawBackElbow = 0.32 + Math.max(0, armPhase) * 0.16;
+    } else if (p.gaitMode === 'JOG') {
+      rawFrontSwing = -armPhase * 0.75;
+      rawBackSwing = armPhase * 0.75;
+      rawFrontElbow = 1.05 + Math.max(0, -armPhase) * 0.22;
+      rawBackElbow = 1.05 + Math.max(0, armPhase) * 0.22;
+    } else if (p.gaitMode === 'SPRINT') {
+      rawFrontSwing = -armPhase * 1.68 - 0.10;
+      rawBackSwing = armPhase * 1.68 - 0.10;
+      rawFrontElbow = 1.48 + Math.max(0, -armPhase) * 0.36 + Math.max(0, armPhase) * 0.15;
+      rawBackElbow = 1.48 + Math.max(0, armPhase) * 0.36 + Math.max(0, -armPhase) * 0.15;
+    }
+
+    if (isGrounded && p.isJumpCharging) {
+      rawFrontSwing -= p.jumpChargePower * 0.40;
+      rawBackSwing -= p.jumpChargePower * 0.40;
+      rawFrontElbow += p.jumpChargePower * 0.25;
+      rawBackElbow += p.jumpChargePower * 0.25;
+    }
+  }
+
+  const hWeight = (typeof p.holsterWeight === 'number') ? p.holsterWeight : (p.isHolstered ? 1.0 : 0.0);
+  const hasActiveWeapon = !!(p.currentWeapon && hWeight < 0.99 && !p.isDead && !(p.staggerTimer > 0) && !(p.throwAnim && p.throwAnim.active) && !isArmedThrowableIdle && !p.isZombie);
+  let weaponHold = null;
+
+  if (hasActiveWeapon) {
+    weaponHold = getWeaponHoldTransform(p);
+    const hold = weaponHold;
+
+    const tiltWep = p.pose?.torsoTilt || p.torsoTilt || 0;
+    const cosTWep = Math.cos(tiltWep);
+    const sinTWep = Math.sin(tiltWep);
+    const shTiltWep = p.pose?.shoulderTilt || 0;
+
+    const shOffsetHorizWep = p.isProne
+      ? ((-cosYaw * 0.35) - (sinYaw * 4.5))
+      : ((cosYaw * 1.6) - (sinYaw * 4.6));
+    const lyBaseWep = p.isProne ? -19.5 : -24.0;
+    const lyRightWep = lyBaseWep - (shTiltWep * 7.5 * cosYaw);
+    const lyLeftWep = lyBaseWep + (shTiltWep * 7.5 * cosYaw);
+
+    const shRightX = hipX + (shOffsetHorizWep * cosTWep - lyRightWep * sinTWep);
+    const shRightY = hipY + (shOffsetHorizWep * sinTWep + lyRightWep * cosTWep);
+
+    const tacticalLeadSh = (1.8 * cosYaw);
+    const shLeftX = hipX + ((-shOffsetHorizWep + tacticalLeadSh) * cosTWep - lyLeftWep * sinTWep);
+    const shLeftY = hipY + ((-shOffsetHorizWep + tacticalLeadSh) * sinTWep + lyLeftWep * cosTWep);
+
+    const rightArmRelX = (hold.rightHandTarget.x - shRightX) * currentFacingDir;
+    const rightArmRelY = hold.rightHandTarget.y - shRightY;
+
+    const leftArmRelX = (hold.leftHandTarget.x - shLeftX) * currentFacingDir;
+    const leftArmRelY = hold.leftHandTarget.y - shLeftY;
+
+    const armRight = getArmAnglesForTarget(rightArmRelX, rightArmRelY, p.upperArmLen, p.forearmLen, 1);
+    const armLeft = getArmAnglesForTarget(leftArmRelX, leftArmRelY, p.upperArmLen, p.forearmLen, 1);
+
+    if (hWeight > 0.01) {
+      rawFrontSwing = lerpAngle(armRight.swing, rawFrontSwing, hWeight);
+      rawFrontElbow = lerpAngle(armRight.elbow, rawFrontElbow, hWeight);
+      rawBackSwing = lerpAngle(armLeft.swing, rawBackSwing, hWeight);
+      rawBackElbow = lerpAngle(armLeft.elbow, rawBackElbow, hWeight);
+    } else {
+      rawFrontSwing = armRight.swing;
+      rawFrontElbow = armRight.elbow;
+      rawBackSwing = armLeft.swing;
+      rawBackElbow = armLeft.elbow;
+    }
+  }
+
+  // PROCEDURALNA KINEMATYKA TRZYMANIA I RZUTU BRONIA MIOTANA (GRANAT / MOLOTOW)
+  if (isArmedThrowableIdle && !(p.throwAnim && p.throwAnim.active)) {
+    const idleSwing = 0.42;
+    const idleElbow = 1.08;
+    if (isRightLimbForeground) {
+      rawFrontSwing = idleSwing;
+      rawFrontElbow = idleElbow;
+      rawBackSwing = lerp(rawBackSwing, -0.18, 0.75);
+      rawBackElbow = lerp(rawBackElbow, 0.45, 0.75);
+    } else {
+      rawBackSwing = idleSwing;
+      rawBackElbow = idleElbow;
+      rawFrontSwing = lerp(rawFrontSwing, -0.18, 0.75);
+      rawFrontElbow = lerp(rawFrontElbow, 0.45, 0.75);
+    }
+  } else if (p.throwAnim && p.throwAnim.active) {
+    const tAnim = p.throwAnim;
+    const facingDir = p.facing || 1;
+    const handBaseX = p.x + p.w / 2;
+    const handBaseY = p.y + p.h * 0.38;
+    const targetX = (typeof tAnim.targetX === 'number' && !isNaN(tAnim.targetX)) ? tAnim.targetX : (handBaseX + facingDir * 120);
+    const targetY = (typeof tAnim.targetY === 'number' && !isNaN(tAnim.targetY)) ? tAnim.targetY : (handBaseY - 60);
+    const localAimAngle = Math.atan2(targetY - handBaseY, (targetX - handBaseX) * facingDir);
+
+    let throwSwing = 0, throwElbow = 0;
+    let guideSwing = 0, guideElbow = 0;
+
+    const windupSwing = Math.max(-2.35, Math.min(-1.82, -2.05 + localAimAngle * 0.16));
+    const windupElbow = -0.78;
+    const windupTorsoTilt = -0.15;
+    const windupShoulderTilt = -0.11;
+    const releaseOverhandSwing = -(Math.PI * 1.5) - localAimAngle;
+    const followOverhandSwing = releaseOverhandSwing - 0.45;
+
+    if (tAnim.phase === 'WINDUP') {
+      const uWindup = Math.min(1.0, (tAnim.timer || 0) / (tAnim.windupDuration || 6));
+      const wEase = Math.max(0.45, uWindup);
+      throwSwing = lerpAngle(rawFrontSwing, windupSwing, wEase);
+      throwElbow = lerp(rawFrontElbow, windupElbow, wEase);
+
+      const pointSwing = 1.10 + localAimAngle * 0.55;
+      guideSwing = lerpAngle(rawBackSwing, pointSwing, wEase);
+      guideElbow = 0.30;
+
+      p.torsoTilt = lerp(p.torsoTilt || 0, windupTorsoTilt * facingDir, wEase);
+      if (p.pose) {
+        p.pose.torsoTilt = p.torsoTilt;
+        p.pose.shoulderTilt = windupShoulderTilt;
+      }
+    } else if (tAnim.phase === 'THROW') {
+      const dur = tAnim.throwDuration || 5;
+      const uT = Math.min(1.0, (tAnim.timer || 0) / dur);
+
+      if (uT < 0.45) {
+        const uApex = uT / 0.45;
+        throwSwing = lerp(windupSwing, releaseOverhandSwing, uApex);
+        throwElbow = lerp(windupElbow, 0.22, uApex);
+        guideSwing = lerp(1.10, -0.55, uApex);
+        guideElbow = lerp(0.30, 0.85, uApex);
+        p.torsoTilt = lerp(windupTorsoTilt, 0.35, uApex) * facingDir;
+        if (p.pose) p.pose.shoulderTilt = lerp(windupShoulderTilt, 0.20, uApex);
+      } else {
+        const uFollow = (uT - 0.45) / 0.55;
+        throwSwing = lerp(releaseOverhandSwing, followOverhandSwing, uFollow);
+        throwElbow = lerp(0.22, 0.45, uFollow);
+        guideSwing = -0.55;
+        guideElbow = 0.85;
+        p.torsoTilt = 0.35 * facingDir;
+        if (p.pose) p.pose.shoulderTilt = 0.20;
+      }
+      if (p.pose) p.pose.torsoTilt = p.torsoTilt;
+    } else if (tAnim.phase === 'RECOVERY') {
+      const uRec = Math.min(1.0, (tAnim.timer || 0) / (tAnim.recoveryDuration || 8));
+      const normFollow = Math.atan2(Math.sin(followOverhandSwing), Math.cos(followOverhandSwing));
+
+      throwSwing = lerp(normFollow, 0.05, uRec);
+      throwElbow = lerp(0.45, 0.35, uRec);
+      guideSwing = lerp(-0.55, -0.05, uRec);
+      guideElbow = lerp(0.85, 0.28, uRec);
+
+      p.torsoTilt = lerp(0.35, 0, uRec) * facingDir;
+      if (p.pose) {
+        p.pose.torsoTilt = p.torsoTilt;
+        p.pose.shoulderTilt = lerp(0.20, 0, uRec);
+      }
+    }
+
+    if (isRightLimbForeground) {
+      rawFrontSwing = throwSwing;
+      rawFrontElbow = throwElbow;
+      rawBackSwing = guideSwing;
+      rawBackElbow = guideElbow;
+    } else {
+      rawBackSwing = throwSwing;
+      rawBackElbow = throwElbow;
+      rawFrontSwing = guideSwing;
+      rawFrontElbow = guideElbow;
+    }
+  }
+
+  _poseOut.footFrontX = rawFootFrontTargetX;
+  _poseOut.footFrontY = rawFootFrontTargetY;
+  _poseOut.footFrontAnkle = rawFootFrontAnkle;
+  _poseOut.footBackX = rawFootBackTargetX;
+  _poseOut.footBackY = rawFootBackTargetY;
+  _poseOut.footBackAnkle = rawFootBackAnkle;
+  _poseOut.frontSwing = rawFrontSwing;
+  _poseOut.frontElbow = rawFrontElbow;
+  _poseOut.backSwing = rawBackSwing;
+  _poseOut.backElbow = rawBackElbow;
+  _poseOut.hipX = hipX;
+  _poseOut.hipY = hipY;
+  _poseOut.hasActiveWeapon = hasActiveWeapon;
+  _poseOut.weaponHold = weaponHold;
+  return _poseOut;
+}
