@@ -1,5 +1,5 @@
 // scripts/generate_minigun_wav.js
-// Procedural synthesis of authentic M134 Minigun audio samples (44.1kHz 16-bit PCM WAV)
+// Legacy procedural M134 Minigun one-shot PCM generator (encode outputs via ffmpeg to weapon_minigun_1.mp3 / _2.mp3)
 // Characteristics: High-velocity supersonic air shear (buzzsaw tear), 6-bolt rotary cam follower click, tight 65Hz chamber punch, motor whine overtone.
 import fs from 'node:fs';
 import path from 'node:path';

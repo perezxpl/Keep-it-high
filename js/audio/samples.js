@@ -1,5 +1,5 @@
 // =============================================================================
-// JS/AUDIO/SAMPLES.JS - ŁADOWANIE ZEWNĘTRZNYCH PLIKÓW AUDIO (WAV/OGG/MP3)
+// JS/AUDIO/SAMPLES.JS - ŁADOWANIE ZEWNĘTRZNYCH PLIKÓW AUDIO (MP3 / WAV)
 // Obsługuje manifest assets/audio/manifest.json oraz automatyczny fallback do syntezy
 // =============================================================================
 

@@ -1,7 +1,7 @@
 // scripts/generate_minigun_audio.js
 // Procedural synthesis of authentic, deep, gut-shaking M134 Minigun audio assets:
-// 1. assets/audio/minigun_loop.wav - Seamless continuous Gatling roar (60 Hz cyclic rate, deep sub-bass, blended supersonic shear)
-// 2. assets/audio/weapon_minigun_1.wav & _2.wav - Deep, punchy low-frequency discrete shots for fallbacks/tests
+// 1. assets/audio/minigun_loop.wav - Seamless continuous Gatling roar (22050 Hz 16-bit mono PCM WAV)
+// 2. assets/audio/weapon_minigun_1 & _2 - Discrete fallback shots (encode generated PCM WAV via ffmpeg to .mp3)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
