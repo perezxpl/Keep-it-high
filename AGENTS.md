@@ -90,7 +90,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 ### AI, Boty, Zombie i Sieć (`js/bot.js`, `js/botNavigation.js`, `js/zombie/`, `js/network*.js`)
 - `js/bot.js`, `js/botNavigation.js` — profile i klasy botów, logika walki oraz uwalnianie spod przeszkód i konstrukcji.
 - `js/zombie/` — `state.js`, `logic.js`, `renderer.js`, `network.js`, `index.js`.
-- `js/network.js`, `js/networkMatch.js`, `js/networkUI.js` — P2P WebRTC (PeerJS), składy drużyn, lobby, czat i synchronizacja.
+- `js/network.js` (fasada dla `js/network/`: `state.js`, `senders.js`, `combatSync.js`, `peerSession.js`, `handlers.js`), `js/networkMatch.js`, `js/networkPlayers.js`, `js/networkQueue.js`, `js/networkUI.js`, `js/networkWebSocket.js` — P2P WebRTC (PeerJS), WebSocket, składy drużyn, lobby, czat i synchronizacja.
 
 ### Świat, Kamera, UI, Progresja, Killstreaks, Callouts, Audio i Narzędzia
 - `js/world/`, `js/world.js`, `js/camera.js`, `js/particles.js`, `js/background.js` — świat, kamera, cząsteczki, teren, gore.
