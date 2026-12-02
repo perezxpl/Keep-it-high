@@ -1,0 +1,371 @@
+/* =========================================================================
+   MENU GŁÓWNE: CENTRUM DOWODZENIA (WYŚRODKOWANA KONSOLA BOJOWA)
+   ========================================================================= */
+
+/* Główna wyśrodkowana konsola dowodzenia */
+.menu-center-hub,
+#menu-columns-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(8, 14, 26, 0.86) 0%, rgba(4, 7, 14, 0.94) 100%);
+  border: 1.5px solid rgba(0, 229, 255, 0.36);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7), 0 0 24px rgba(0, 229, 255, 0.12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding: 18px 22px;
+  pointer-events: auto;
+  z-index: 25;
+  animation: hubFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes hubFadeIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* 1. SEKCJA NAGŁÓWKA: TYTUŁ I CALLSIGN OPERATORA */
+.hub-header-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.hub-title {
+  font-family: 'Orbitron', sans-serif;
+  font-size: clamp(20px, 2.5vw, 26px);
+  font-weight: 900;
+  letter-spacing: 3px;
+  margin: 0;
+  line-height: 1.1;
+  background: linear-gradient(135deg, #ffffff 0%, #38bdf8 45%, #00e5ff 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 16px rgba(0, 229, 255, 0.35));
+}
+
+.hub-callsign-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.hub-callsign-row .operator-callsign-box {
+  margin-bottom: 0;
+  min-height: 36px;
+  padding: 4px 10px;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  border-radius: 6px;
+  flex: 1;
+}
+
+.hub-callsign-row .callsign-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #00e5ff;
+  letter-spacing: 1px;
+}
+
+.hub-callsign-row .callsign-input {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hub-callsign-row .player-card-tool-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #94a3b8;
+  font-size: 9.5px;
+  font-family: 'Orbitron', monospace;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.hub-callsign-row .player-card-tool-btn:hover {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.6);
+  background: rgba(239, 68, 68, 0.15);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.3);
+}
+
+/* 2. KLIKALNY WIERSZ STOPNIA WOJSKOWEGO I PASKIEM XP */
+.hub-rank-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(2, 6, 23, 0.6);
+  border: 1px solid rgba(0, 229, 255, 0.2);
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.hub-rank-box:hover {
+  background: rgba(0, 229, 255, 0.08);
+  border-color: rgba(0, 229, 255, 0.45);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.2);
+}
+
+.hub-rank-box .rank-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.deck-ranks-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(0, 229, 255, 0.12);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: 4px;
+  color: #00e5ff;
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  padding: 5px 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.deck-ranks-btn:hover {
+  background: rgba(0, 229, 255, 0.25);
+  border-color: #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.4);
+}
+
+.deck-ranks-btn .ranks-tile-arrow {
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* 3. GŁÓWNY PRZYCISK STARTU GRY */
+.hub-play-section {
+  width: 100%;
+}
+
+.hub-hero-play-btn {
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: linear-gradient(135deg, #00e5ff 0%, #0284c7 100%);
+  color: #020617;
+  border: none;
+  border-radius: 10px;
+  box-shadow: 0 0 24px rgba(0, 229, 255, 0.45), inset 0 0 12px rgba(255, 255, 255, 0.3);
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  user-select: none;
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+}
+
+.hub-hero-play-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 36px rgba(0, 229, 255, 0.75), inset 0 0 16px rgba(255, 255, 255, 0.45);
+}
+
+.hub-hero-play-btn:active {
+  transform: translateY(0);
+}
+
+.hub-hero-play-btn .deck-hero-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-hero-play-btn .deck-hero-icon {
+  font-size: 15px;
+  color: #020617;
+  line-height: 1;
+}
+
+.hub-hero-play-btn .btn-hero-title {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 15px;
+  letter-spacing: 2px;
+  font-weight: 900;
+  color: #020617;
+  line-height: 1.1;
+}
+
+.hub-hero-play-btn .btn-hero-sub {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: #042f2e;
+  opacity: 0.9;
+  text-transform: uppercase;
+}
+
+/* 4. PRZYCISKI NAWIGACJI (ZBROJOWNIA, KREATOR, USTAWIENIA) */
+.hub-actions-section {
+  width: 100%;
+}
+
+.hub-actions-section .deck-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.deck-tile-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(0, 229, 255, 0.24);
+  border-radius: 8px;
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
+  text-align: center;
+  min-height: 58px;
+  user-select: none;
+}
+
+.deck-tile-btn:hover {
+  background: rgba(0, 229, 255, 0.16);
+  border-color: #00e5ff;
+  transform: translateY(-2px);
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.32);
+}
+
+.deck-tile-btn:active {
+  transform: translateY(0);
+}
+
+.deck-tile-icon-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(0, 229, 255, 0.1);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  color: #00e5ff;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.deck-tile-btn:hover .deck-tile-icon-box {
+  background: rgba(0, 229, 255, 0.25);
+  border-color: #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.4);
+}
+
+.deck-tile-label-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.deck-tile-label-col .btn-text {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #ffffff;
+  line-height: 1;
+}
+
+.deck-tile-label-col .deck-tile-sub {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+/* 5. KARTA STATYSTYK BOJOWYCH */
+.hub-stats-section {
+  width: 100%;
+}
+
+.player-stats-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.stat-pill-mini {
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 5px;
+  padding: 3px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transition: all 0.2s ease;
+}
+
+.stat-pill-mini:hover {
+  border-color: rgba(0, 229, 255, 0.4);
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.stat-mini-lbl {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.5px;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.stat-mini-val {
+  font-family: 'Orbitron', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+

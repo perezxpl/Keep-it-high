@@ -2,18 +2,29 @@
 // SCRIPTS/VERIFY-SYNTAX.JS - AUTOMATYCZNA KOMPLEKSOWA WERYFIKACJA KODU
 // 1. Składnia ECMAScript (SourceTextModule - brak zduplikowanych deklaracji)
 // 2. Poprawność importów i eksportów (Module Linking - brak nieistniejących symboli)
-// 3. Spójność mapy importów w index.html (importmap)
-// 4. Brak emotikonów w git diff (ZERO EMOJIS)
+// 2.5. Wykonanie startowe gry w V8 (Runtime Evaluation)
+// 3. Brak emotikonów w git diff (ZERO EMOJIS)
+// 4. Twardy limit rozmiaru plików .js/.css/.html (MAX_LINES = 1500 + LEGACY_CAPS)
 // =============================================================================
 
 import vm from 'node:vm';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+if (typeof vm.SourceTextModule !== 'function') {
+  const reexec = spawnSync(
+    process.execPath,
+    ['--experimental-vm-modules', __filename, ...process.argv.slice(2)],
+    { stdio: 'inherit' }
+  );
+  process.exit(reexec.status ?? 1);
+}
+
 const rootDir = path.resolve(__dirname, '..');
 const jsDir = path.join(rootDir, 'js');
 
@@ -364,10 +375,81 @@ try {
   }
 } catch (e) {}
 
+// -----------------------------------------------------------------------------
+// 4. Twardy limit rozmiaru plikow .js, .css i .html (MAX_LINES + LEGACY_CAPS)
+// -----------------------------------------------------------------------------
+console.log('\n--- 4. Weryfikacja limitu 1500 linii (JS / CSS / HTML) ---');
+const MAX_LINES = 1500;
+const LEGACY_CAPS = {
+  'js/uiManager.js': 3691,
+  'js/arenas/arena3/renderer.js': 3141,
+  'js/weapons/flamethrower.js': 2833,
+  'js/player/limbs.js': 2359,
+  'js/player/renderer.js': 2283,
+  'js/projectiles.js': 2230,
+  'js/network.js': 2222,
+  'js/weapons/renderer.js': 2187,
+  'js/weapons.js': 2142,
+  'js/weapons/transform.js': 2078,
+  'js/arenas/arena3/state.js': 2011,
+  'js/arenas/arena5/physics.js': 1983,
+  'js/ui/hudCanvas.js': 1977,
+  'js/arenas/arena2/renderer.js': 1859,
+  'js/particles.js': 1770,
+  'index.html': 1663,
+  'js/zombie/logic.js': 1591,
+  'js/obstacles/renderer.js': 1580,
+  'js/main.js': 1536
+};
+
+const IGNORED_DIRS = new Set(['node_modules', '.codegraph', 'reports', 'assets', '.git']);
+const checkedLineFiles = [];
+
+function scanSourceFilesForLineLimit(dir) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (IGNORED_DIRS.has(entry.name)) continue;
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      scanSourceFilesForLineLimit(fullPath);
+    } else if (entry.isFile() && /\.(js|css|html)$/i.test(entry.name)) {
+      checkedLineFiles.push(fullPath);
+    }
+  }
+}
+
+function countFileLines(content) {
+  if (!content) return 0;
+  const lines = content.split(/\r?\n/);
+  if (lines.length > 1 && lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+  return lines.length;
+}
+
+scanSourceFilesForLineLimit(rootDir);
+
+let lineLimitErrors = 0;
+for (const filePath of checkedLineFiles) {
+  const rel = path.relative(rootDir, filePath).replace(/\\/g, '/');
+  const content = fs.readFileSync(filePath, 'utf8');
+  const lineCount = countFileLines(content);
+  const cap = Object.prototype.hasOwnProperty.call(LEGACY_CAPS, rel) ? LEGACY_CAPS[rel] : MAX_LINES;
+  if (lineCount > cap) {
+    console.error(`[LINE LIMIT ERROR] ${rel}: ${lineCount} linii (limit: ${cap})`);
+    hasErrors = true;
+    lineLimitErrors++;
+  }
+}
+
+if (lineLimitErrors === 0) {
+  console.log(`Sprawdzono limit linii w ${checkedLineFiles.length} plikach JS/CSS/HTML (OK).`);
+}
+
 if (hasErrors) {
   console.error('\n[BLAD] Weryfikacja zakonczona niepowodzeniem! Popraw powyzsze bledy przed commitem.');
   process.exit(1);
 } else {
-  console.log('\n[SUKCES] Kod przeszedl pelna weryfikacje (skladnia, importy/eksporty, zero emotikonow).');
+  console.log('\n[SUKCES] Kod przeszedl pelna weryfikacje (skladnia, importy/eksporty, zero emotikonow, limit linii).');
   process.exit(0);
 }

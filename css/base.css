@@ -1,0 +1,293 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #090c10;
+  font-family: monospace;
+}
+
+#game-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: none;
+}
+
+#game-container.cursor-visible,
+#game-container.cursor-visible canvas {
+  cursor: default !important;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: none;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform;
+}
+
+#dev-menu, #dev-menu *, #multi-panel, #multi-panel * {
+  cursor: default !important;
+  pointer-events: auto !important;
+}
+
+#dev-panel-container,
+#dev-panel-container *,
+#mp-modal,
+#mp-modal *,
+#game-chat:not(.chat-hidden),
+#game-chat:not(.chat-hidden) * {
+  cursor: default !important;
+  pointer-events: auto !important;
+}
+
+#game-chat.chat-hidden,
+#game-chat.chat-hidden * {
+  pointer-events: none !important;
+}
+
+input[type="text"], textarea {
+  cursor: text !important;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+button, .dev-btn {
+  cursor: pointer !important;
+}
+
+.mp-action-btn, .mp-top-btn, .mp-close-btn, .mp-sub-btn, .chat-top-btn, #chat-send-btn, #chat-close-btn {
+  cursor: pointer !important;
+}
+
+#rotate-device {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at center, #1e293b, #090c10);
+  color: #fff;
+  z-index: 1000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+}
+
+.rotate-icon {
+  font-size: 56px;
+  margin-bottom: 16px;
+  animation: phoneRotate 2s ease-in-out infinite;
+  filter: drop-shadow(0 0 16px rgba(0, 229, 255, 0.6));
+}
+
+@keyframes phoneRotate {
+  0%, 15% { transform: rotate(0deg); }
+  45%, 70% { transform: rotate(-90deg); }
+  90%, 100% { transform: rotate(0deg); }
+}
+
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at center, #111827, #090c10);
+  color: #00e5ff;
+  z-index: 998;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: monospace;
+  font-size: 15px;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+
+.loading-spinner {
+  width: 48px;
+  height: 48px;
+  border: 3.5px solid rgba(0, 229, 255, 0.18);
+  border-top-color: #00e5ff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-bottom: 16px;
+  box-shadow: 0 0 20px rgba(0, 229, 255, 0.25);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (orientation: portrait) {
+  #rotate-device {
+    display: flex;
+  }
+}
+
+/* Dev / Admin Panel - Pływający kontener pod górną krawędzią ekranu */
+#dev-panel-container {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  left: auto;
+  max-width: calc(100vw - 32px);
+  z-index: 100;
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap; /* Pozwala na przełamanie do nowej linii na smartfonie */
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: default;
+}
+
+#dev-panel-container.dev-panel-mobile {
+  top: 5px;
+  left: 88px;
+  right: auto;
+  max-width: calc(100vw - 96px);
+  flex-direction: row;
+}
+
+@media (max-width: 767px) {
+  #dev-panel-container:not([data-user-dragged="1"]) {
+    top: 5px;
+    left: 88px;
+    right: auto;
+    max-width: calc(100vw - 96px);
+    flex-direction: row;
+  }
+}
+
+#dev-toggle-btn {
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  color: #00e5ff;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition: all 0.18s ease;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  touch-action: none;
+}
+
+#dev-toggle-btn:hover,
+#dev-toggle-btn.active {
+  background: rgba(0, 229, 255, 0.25);
+  border-color: #00e5ff;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.5);
+}
+
+#dev-menu {
+  display: flex;
+  flex-wrap: wrap; /* Przyciski ładnie zejdą w dół jeśli braknie miejsca z boku */
+  align-items: center;
+  gap: 5px;
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+#dev-menu.dev-menu-hidden {
+  display: none;
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+.dev-btn {
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-family: monospace;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.dev-btn:hover {
+  transform: translateY(-1px);
+}
+
+.dev-btn:active {
+  transform: scale(0.95);
+}
+
+/* Oczyszczone kolory podświetleń */
+.dev-btn[data-meters="0"]:hover {
+  border-color: #4caf50;
+  color: #4caf50;
+  background: rgba(76, 175, 80, 0.16);
+  box-shadow: 0 0 10px rgba(76, 175, 80, 0.35);
+}
+
+/* Kolory klas postaci */
+.dev-btn[data-class="PLAYMAKER"]:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.dev-btn[data-class="ENFORCER"]:hover {
+  border-color: #ef4444;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.16);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.35);
+}
+
+.dev-btn[data-class="AERO"]:hover {
+  border-color: #10b981;
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+}
+
+.dev-btn[data-class="SWEEPER"]:hover {
+  border-color: #f59e0b;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.16);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+}
+
+#dev-bot-toggle-btn:hover {
+  border-color: #c084fc;
+  color: #ffffff;
+  background: rgba(168, 85, 247, 0.25);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.45);
+}
+

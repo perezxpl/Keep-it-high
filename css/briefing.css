@@ -1,0 +1,1394 @@
+/* =========================================================================
+   ODPRAWA TAKTYCZNA (KREATOR ROZGRYWKI Z KARUZELĄ POJEDYNCZEJ MAPY)
+   ========================================================================= */
+#main-menu-overlay.in-arena-select {
+  padding: 8px 12px;
+}
+
+#main-menu-overlay.in-arena-select .menu-container {
+  max-height: calc(100vh - 16px);
+  height: 100%;
+  overflow: hidden;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+#main-menu-overlay.in-arena-select #menu-main-view {
+  display: none !important;
+}
+
+.briefing-container {
+  width: 100%;
+  max-width: 960px;
+  height: 100%;
+  max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  animation: fadeInScale 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.briefing-header {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(0, 229, 255, 0.25);
+  padding-bottom: 6px;
+  box-sizing: border-box;
+}
+
+.briefing-title-group {
+  text-align: left;
+}
+
+.briefing-title {
+  font-family: 'Orbitron', sans-serif;
+  font-size: clamp(16px, 2.2vw, 22px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  margin: 0;
+  background: linear-gradient(135deg, #ffffff 0%, #38bdf8 50%, #00e5ff 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 16px rgba(0, 229, 255, 0.35));
+}
+
+.briefing-subtitle {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 1.5px;
+  margin: 1px 0 0 0;
+  text-transform: uppercase;
+}
+
+.briefing-server-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+}
+
+.briefing-mode-tabs {
+  display: flex;
+  gap: 4px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 3px;
+  flex-shrink: 0;
+}
+
+.briefing-tab-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.briefing-tab-btn.active {
+  background: rgba(0, 229, 255, 0.2);
+  color: #00e5ff;
+  border: 1px solid #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
+}
+
+/* Scrollowalna strefa środkowa odprawy taktycznej */
+.briefing-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.briefing-scroll-body::-webkit-scrollbar {
+  width: 5px;
+}
+.briefing-scroll-body::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 3px;
+}
+.briefing-scroll-body::-webkit-scrollbar-thumb {
+  background: rgba(0, 229, 255, 0.4);
+  border-radius: 3px;
+}
+
+/* Numerowane etykiety kroków (KROK 1, 2, 3) */
+.briefing-step-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #38bdf8;
+  letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  text-transform: uppercase;
+}
+
+.briefing-step-label .step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  background: rgba(0, 229, 255, 0.18);
+  border: 1px solid #00e5ff;
+  color: #00e5ff;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.briefing-columns-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  align-items: stretch;
+}
+
+/* KROK 1: Karuzela wyboru mapy */
+.briefing-col-carousel {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+}
+
+.briefing-carousel-card {
+  position: relative;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(0, 229, 255, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 0 16px rgba(0, 229, 255, 0.05);
+  transition: all 0.22s ease;
+  flex: 1;
+}
+
+.carousel-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.carousel-arrow-btn {
+  width: 34px;
+  min-width: 34px;
+  height: 70px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1.5px solid rgba(0, 229, 255, 0.35);
+  color: #00e5ff;
+  font-size: 22px;
+  font-family: 'Orbitron', monospace;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.carousel-arrow-btn:hover {
+  background: rgba(0, 229, 255, 0.2);
+  border-color: #00e5ff;
+  color: #ffffff;
+  transform: scale(1.04);
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.4);
+}
+
+.carousel-arrow-btn:active {
+  transform: scale(0.96);
+  background: rgba(0, 229, 255, 0.35);
+}
+
+.carousel-active-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.carousel-badge-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 5px;
+}
+
+.briefing-badge {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 2px 8px;
+  background: rgba(0, 229, 255, 0.15);
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  border-radius: 8px;
+  color: #00e5ff;
+}
+
+.briefing-counter {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #94a3b8;
+}
+
+.briefing-preview-frame {
+  width: 100%;
+  height: 132px;
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 8px;
+  border: 1.5px solid rgba(0, 229, 255, 0.4);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(0, 0, 0, 0.5);
+  background: #090e17;
+}
+
+.briefing-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), filter 0.3s ease;
+  filter: brightness(1.0) contrast(1.05);
+}
+
+.briefing-preview-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.12) 50%, rgba(15, 23, 42, 0.72) 100%);
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 4px 6px;
+}
+
+.briefing-tag {
+  font-family: 'Orbitron', monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #00e5ff;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(0, 229, 255, 0.4);
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-shadow: 0 0 6px rgba(0, 229, 255, 0.5);
+}
+
+.briefing-arena-name {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.8px;
+  margin-bottom: 2px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+.briefing-arena-desc {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  line-height: 1.25;
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.carousel-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.carousel-dot {
+  width: 20px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.carousel-dot:hover {
+  background: rgba(0, 229, 255, 0.5);
+}
+
+.carousel-dot.active {
+  background: #00e5ff;
+  box-shadow: 0 0 8px #00e5ff;
+  width: 30px;
+}
+
+/* Podgląd mapy w karcie multiplayer */
+.mp-arena-preview-container {
+  width: 100%;
+  height: 60px;
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 4px 0 6px 0;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  background: #090e17;
+}
+
+.mp-arena-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 65%;
+  display: block;
+  transition: transform 0.25s ease;
+}
+
+.mp-arena-card:hover .mp-arena-preview-img,
+.mp-arena-card.active .mp-arena-preview-img {
+  transform: scale(1.05);
+}
+
+/* Prawy panel - zakładki i parametry bitwy */
+.briefing-col-options {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.briefing-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.briefing-panel-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  color: #94a3b8;
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.briefing-panel-tab:hover {
+  color: #e2e8f0;
+  border-color: rgba(0, 229, 255, 0.45);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.briefing-panel-tab.active {
+  color: #00e5ff;
+  border-color: #00e5ff;
+  background: rgba(0, 229, 255, 0.16);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.25);
+}
+
+.briefing-tab-badge {
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.briefing-panel-tab.active .briefing-tab-badge {
+  background: rgba(0, 229, 255, 0.25);
+  color: #e0f2fe;
+}
+
+.briefing-tab-pane {
+  display: none;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.briefing-tab-pane.active {
+  display: flex;
+  animation: fadeIn 0.16s ease;
+}
+
+.briefing-p2p-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.briefing-mp-bots-box {
+  padding: 8px 10px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
+}
+
+.briefing-options-panel {
+  width: 100%;
+  background: rgba(10, 15, 29, 0.88);
+  border: 1.5px solid rgba(0, 229, 255, 0.3);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+}
+
+.briefing-map-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+}
+
+.briefing-opt-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.opt-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.opt-val-badge {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 4px 8px;
+  background: rgba(0, 229, 255, 0.1);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  border-radius: 6px;
+  color: #00e5ff;
+}
+
+.briefing-toggle-group {
+  display: flex;
+  gap: 5px;
+  width: 100%;
+}
+
+.briefing-toggle-btn {
+  flex: 1;
+  padding: 5px 6px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  text-align: center;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.briefing-toggle-btn:hover {
+  background: rgba(0, 229, 255, 0.12);
+  border-color: rgba(0, 229, 255, 0.5);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.briefing-toggle-btn.active {
+  background: rgba(0, 229, 255, 0.22);
+  border-color: #00e5ff;
+  color: #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.35);
+  font-weight: 800;
+}
+
+.briefing-toggle-btn.team-cyan.active {
+  background: rgba(0, 229, 255, 0.25);
+  border-color: #00e5ff;
+  color: #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.4);
+}
+
+.briefing-toggle-btn.team-orange.active {
+  background: rgba(249, 115, 22, 0.25);
+  border-color: #f97316;
+  color: #f97316;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.4);
+}
+
+.briefing-note-row {
+  margin-top: -2px;
+}
+
+.briefing-hint-note {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+/* Moduł Multiplayer w Odprawie */
+.briefing-multi-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.briefing-multi-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.briefing-mp-status-text {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #94a3b8;
+  flex: 1;
+}
+
+.briefing-multi-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+}
+
+.briefing-subtab-btn {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.briefing-subtab-btn.active {
+  background: rgba(0, 229, 255, 0.18);
+  border-color: #00e5ff;
+  color: #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.25);
+}
+
+.briefing-subtab-pane {
+  width: 100%;
+  animation: fadeIn 0.2s ease;
+}
+
+/* =========================================================================
+   KROK 3: WYBÓR OPERATORA (KLASY POSTACI) W ODPRAWIE TAKTYCZNEJ
+   ========================================================================= */
+.briefing-operator-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.briefing-operator-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.briefing-op-card {
+  position: relative;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+}
+
+/* 1. Klasa RAPTOR (Lekka - Szmaragd / Limonka #10b981 / #84cc16) */
+.briefing-op-card[data-op-class="RAPTOR"]:hover,
+.briefing-op-card.op-card-raptor:hover {
+  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(16, 185, 129, 0.6);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.22);
+}
+
+.briefing-op-card[data-op-class="RAPTOR"].active,
+.briefing-op-card.op-card-raptor.active {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.15) 0%, rgba(15, 23, 42, 0.98) 100%);
+  border: 2px solid #10b981;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.45), inset 0 0 10px rgba(16, 185, 129, 0.15);
+}
+
+.briefing-op-card[data-op-class="RAPTOR"].active .op-name,
+.briefing-op-card.op-card-raptor.active .op-name {
+  color: #a7f3d0;
+  text-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+}
+
+.briefing-op-card[data-op-class="RAPTOR"] .op-status-tag,
+.briefing-op-card.op-card-raptor .op-status-tag {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.18);
+  border-color: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.35);
+}
+
+/* 2. Klasa STRIKER (Średnia - Klasyczny Cyjan Bojowy #00e5ff) */
+.briefing-op-card[data-op-class="STRIKER"]:hover,
+.briefing-op-card.op-card-striker:hover {
+  background: rgba(0, 229, 255, 0.08);
+  border-color: rgba(0, 229, 255, 0.6);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(0, 229, 255, 0.22);
+}
+
+.briefing-op-card[data-op-class="STRIKER"].active,
+.briefing-op-card.op-card-striker.active {
+  background: linear-gradient(180deg, rgba(0, 229, 255, 0.15) 0%, rgba(15, 23, 42, 0.98) 100%);
+  border: 2px solid #00e5ff;
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.45), inset 0 0 10px rgba(0, 229, 255, 0.15);
+}
+
+.briefing-op-card[data-op-class="STRIKER"].active .op-name,
+.briefing-op-card.op-card-striker.active .op-name {
+  color: #e0f2fe;
+  text-shadow: 0 0 8px rgba(0, 229, 255, 0.5);
+}
+
+.briefing-op-card[data-op-class="STRIKER"] .op-status-tag,
+.briefing-op-card.op-card-striker .op-status-tag {
+  color: #00e5ff;
+  background: rgba(0, 229, 255, 0.18);
+  border-color: #00e5ff;
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
+}
+
+/* 3. Klasa ENFORCER (Ciężka - Tytanowy Pomarańcz / Czerwień #f97316 / #ef4444) */
+.briefing-op-card[data-op-class="ENFORCER"]:hover,
+.briefing-op-card.op-card-enforcer:hover {
+  background: rgba(249, 115, 22, 0.08);
+  border-color: rgba(249, 115, 22, 0.6);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.22);
+}
+
+.briefing-op-card[data-op-class="ENFORCER"].active,
+.briefing-op-card.op-card-enforcer.active {
+  background: linear-gradient(180deg, rgba(249, 115, 22, 0.15) 0%, rgba(15, 23, 42, 0.98) 100%);
+  border: 2px solid #f97316;
+  box-shadow: 0 0 16px rgba(249, 115, 22, 0.45), inset 0 0 10px rgba(249, 115, 22, 0.15);
+}
+
+.briefing-op-card[data-op-class="ENFORCER"].active .op-name,
+.briefing-op-card.op-card-enforcer.active .op-name {
+  color: #ffedd5;
+  text-shadow: 0 0 8px rgba(249, 115, 22, 0.5);
+}
+
+.briefing-op-card[data-op-class="ENFORCER"] .op-status-tag,
+.briefing-op-card.op-card-enforcer .op-status-tag {
+  color: #f97316;
+  background: rgba(249, 115, 22, 0.18);
+  border-color: #f97316;
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.35);
+}
+
+.op-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2px;
+  width: 100%;
+}
+
+.op-badge {
+  font-family: 'Orbitron', monospace;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.op-badge-raptor,
+.op-badge-green {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.op-badge-striker,
+.op-badge-blue {
+  background: rgba(0, 229, 255, 0.15);
+  color: #00e5ff;
+  border: 1px solid rgba(0, 229, 255, 0.4);
+}
+
+.op-badge-enforcer,
+.op-badge-red {
+  background: rgba(249, 115, 22, 0.15);
+  color: #f97316;
+  border: 1px solid rgba(249, 115, 22, 0.4);
+}
+
+.op-hp {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #facc15;
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  border-radius: 4px;
+  padding: 1.5px 5px;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.op-name {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.8px;
+}
+
+.op-attr {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.text-raptor,
+.text-emerald {
+  color: #34d399 !important;
+}
+
+.text-striker,
+.text-sky {
+  color: #38bdf8 !important;
+}
+
+.text-enforcer,
+.text-rose {
+  color: #fb923c !important;
+}
+
+.op-desc {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+
+.op-status-tag {
+  display: none;
+  position: absolute;
+  bottom: 6px;
+  right: 8px;
+  font-family: 'Orbitron', monospace;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  border: 1px solid;
+  border-radius: 3px;
+  padding: 1.5px 5px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.briefing-op-card.active .op-status-tag {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* =========================================================================
+   KROK 4: STOPKA ODPRAWY - ZAWSZE WIDOCZNA (STICKY)
+   ========================================================================= */
+.briefing-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-top: auto;
+  padding: 8px 12px;
+  border-top: 1.5px solid rgba(0, 229, 255, 0.35);
+  background: rgba(10, 15, 29, 0.98);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.6);
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+}
+
+.briefing-footer-status {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #38bdf8;
+}
+
+.briefing-footer-status:empty {
+  display: none;
+}
+
+.ks-selector-briefing .ks-cards-grid.is-compact {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.ks-selector-briefing .ks-selector-header {
+  gap: 6px;
+}
+
+.ks-selector-briefing .ks-selector-title {
+  font-size: 11px;
+}
+
+.ks-selector-briefing .ks-slot-pill {
+  min-height: 34px;
+  padding: 4px 7px;
+}
+
+#btn-arena-back {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+#btn-arena-launch {
+  width: auto;
+  min-width: 210px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: 'Orbitron', sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  padding: 10px 24px;
+  min-height: 42px;
+  background: linear-gradient(135deg, rgba(0, 229, 255, 0.3) 0%, rgba(6, 182, 212, 0.4) 100%);
+  border: 1.5px solid #00e5ff;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.4);
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+#btn-arena-launch:hover {
+  background: linear-gradient(135deg, rgba(0, 229, 255, 0.5) 0%, rgba(6, 182, 212, 0.6) 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 0 24px rgba(0, 229, 255, 0.65);
+}
+
+#btn-arena-launch:active {
+  transform: scale(0.98);
+}
+
+.btn-back {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 10px 24px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-back:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(0, 229, 255, 0.6);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4), 0 0 10px rgba(0, 229, 255, 0.2);
+}
+
+@media (max-height: 640px) {
+  .briefing-header { margin-bottom: 4px; padding-bottom: 4px; }
+  .briefing-title { font-size: 16px; }
+  .briefing-preview-frame { height: 96px; }
+  .carousel-arrow-btn { height: 64px; }
+  .briefing-op-card { padding: 6px 10px; }
+}
+
+@media (max-width: 680px) and (min-height: 521px) {
+  .menu-center-hub,
+  #menu-columns-layout {
+    max-width: 95%;
+    padding: 14px 14px;
+    gap: 10px;
+  }
+  .hub-title {
+    font-size: 18px;
+  }
+  .deck-top-bar {
+    top: 8px;
+    left: 10px;
+    right: 10px;
+  }
+  .briefing-columns-layout { grid-template-columns: 1fr; gap: 10px; }
+  .briefing-operator-grid { grid-template-columns: 1fr; }
+  .briefing-opt-row { grid-template-columns: 1fr; gap: 3px; }
+  .carousel-arrow-btn { height: 90px; }
+  .briefing-preview-frame { height: 118px; }
+  .briefing-footer { flex-wrap: wrap; }
+  .briefing-footer-status { order: -1; flex-basis: 100%; }
+}
+
+@media (max-height: 520px) {
+  #main-menu-overlay {
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+  }
+  #menu-main-view {
+    padding: 6px;
+    justify-content: center;
+  }
+  .deck-top-bar {
+    top: 4px;
+    left: 10px;
+    right: 10px;
+    padding: 0;
+  }
+  .deck-brand-pill {
+    padding: 2px 8px;
+    gap: 6px;
+  }
+  .feed-status-text {
+    font-size: 8px;
+  }
+  .deck-brand-tag {
+    font-size: 8px;
+    padding-left: 6px;
+  }
+  .menu-sound-toggle-btn {
+    padding: 2px 8px;
+    font-size: 8.5px;
+    min-height: 24px;
+  }
+  .menu-center-hub,
+  #menu-columns-layout {
+    max-width: 480px;
+    padding: 8px 14px;
+    gap: 6px;
+    border-radius: 10px;
+    margin-top: 18px;
+  }
+  .hub-title {
+    font-size: 14px;
+    letter-spacing: 1.5px;
+  }
+  .hub-callsign-row .operator-callsign-box {
+    min-height: 26px;
+    padding: 2px 6px;
+  }
+  .hub-callsign-row .callsign-label {
+    font-size: 8px;
+  }
+  .hub-callsign-row .callsign-input {
+    font-size: 11px;
+  }
+  .hub-callsign-row .player-card-tool-btn {
+    min-height: 26px;
+    padding: 2px 6px;
+    font-size: 8px;
+  }
+  .hub-rank-box {
+    padding: 3px 6px;
+    gap: 6px;
+  }
+  .rank-badge-shield {
+    width: 22px;
+    height: 22px;
+  }
+  .rank-name {
+    font-size: 10px;
+  }
+  .rank-tier-badge {
+    font-size: 8px;
+    padding: 1px 4px;
+  }
+  .rank-xp-current {
+    font-size: 8.5px;
+  }
+  .rank-progress-bar-bg {
+    height: 3px;
+    margin-top: 1px;
+  }
+  .rank-progress-meta-row {
+    margin-top: 1px;
+    gap: 4px;
+  }
+  .rank-next-badge, .rank-missing-xp {
+    font-size: 8px;
+  }
+  .deck-ranks-btn {
+    padding: 2px 6px;
+    font-size: 8px;
+  }
+  .hub-hero-play-btn {
+    min-height: 40px;
+    padding: 4px 10px;
+    gap: 1px;
+    border-radius: 8px;
+  }
+  .hub-hero-play-btn .btn-hero-title {
+    font-size: 11px;
+    letter-spacing: 1px;
+  }
+  .hub-hero-play-btn .btn-hero-sub {
+    display: none;
+  }
+  .deck-tile-btn {
+    min-height: 38px;
+    padding: 3px;
+    gap: 2px;
+    border-radius: 6px;
+  }
+  .deck-tile-icon-box {
+    width: 18px;
+    height: 18px;
+  }
+  .deck-tile-icon-box svg {
+    width: 11px;
+    height: 11px;
+  }
+  .deck-tile-label-col .btn-text {
+    font-size: 8.5px;
+    letter-spacing: 0.5px;
+  }
+  .deck-tile-label-col .deck-tile-sub {
+    display: none;
+  }
+  .player-stats-compact-grid {
+    gap: 2px;
+  }
+  .stat-pill-mini {
+    padding: 1px 3px;
+    border-radius: 4px;
+    gap: 1px;
+  }
+  .stat-mini-lbl {
+    font-size: 7px;
+  }
+  .stat-mini-val {
+    font-size: 9px;
+  }
+  #main-menu-overlay.in-arena-select {
+    padding: 4px 8px;
+  }
+  #main-menu-overlay.in-arena-select .menu-container {
+    max-height: calc(100vh - 8px);
+    padding: 0;
+  }
+  .briefing-container {
+    max-height: calc(100vh - 8px);
+  }
+  .briefing-header {
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+  }
+  .briefing-title {
+    font-size: 15px;
+    letter-spacing: 1px;
+    font-weight: 900;
+  }
+  .briefing-subtitle {
+    font-size: 10.5px;
+    letter-spacing: 1px;
+  }
+  .briefing-server-pill {
+    padding: 3px 8px;
+    gap: 5px;
+  }
+  .briefing-panel-tab {
+    padding: 4px 6px;
+    font-size: 9px;
+  }
+  .briefing-mode-tabs {
+    padding: 3px;
+    gap: 4px;
+  }
+  .briefing-tab-btn {
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    min-height: 28px;
+  }
+  .briefing-scroll-body {
+    gap: 6px;
+    padding-right: 4px;
+    overflow-y: auto;
+  }
+  .briefing-step-label {
+    font-size: 11px;
+    font-weight: 800;
+    margin-bottom: 3px;
+    gap: 6px;
+  }
+  .briefing-step-label .step-num {
+    width: 18px;
+    height: 18px;
+    font-size: 11px;
+    font-weight: 900;
+  }
+  .briefing-columns-layout {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .briefing-carousel-card {
+    padding: 6px 8px;
+    border-radius: 8px;
+  }
+  .carousel-badge-bar {
+    margin-bottom: 3px;
+  }
+  .briefing-badge, .briefing-counter {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+  .carousel-arrow-btn {
+    height: 60px;
+    width: 32px;
+    min-width: 32px;
+    font-size: 22px;
+    border-radius: 6px;
+  }
+  .briefing-preview-frame {
+    height: 66px;
+    margin-bottom: 3px;
+    border-radius: 6px;
+  }
+  .briefing-tag {
+    font-size: 9.5px;
+    padding: 2px 6px;
+  }
+  .briefing-arena-name {
+    font-size: 13px;
+    font-weight: 800;
+    margin-bottom: 2px;
+  }
+  .briefing-arena-desc {
+    font-size: 10.5px;
+    line-height: 1.2;
+    margin-bottom: 2px;
+  }
+  .carousel-dots-row {
+    margin-top: 2px;
+    gap: 4px;
+  }
+  .carousel-dot {
+    width: 14px;
+    height: 4px;
+  }
+  .carousel-dot.active {
+    width: 24px;
+  }
+  .briefing-options-panel {
+    min-height: unset;
+    padding: 6px 8px;
+    border-radius: 8px;
+    gap: 4px;
+  }
+  .briefing-map-opts {
+    gap: 4px;
+  }
+  .briefing-opt-row {
+    grid-template-columns: 68px 1fr;
+    gap: 5px;
+  }
+  .opt-label {
+    font-size: 9px;
+    letter-spacing: 0.4px;
+    font-weight: 800;
+  }
+  .opt-val-badge {
+    font-size: 10.5px;
+    padding: 2px 6px;
+  }
+  .briefing-toggle-group {
+    gap: 4px;
+  }
+  .briefing-toggle-btn {
+    padding: 2px 5px;
+    font-size: 10px;
+    font-weight: 700;
+    min-height: 23px;
+    border-radius: 5px;
+  }
+  .briefing-note-row {
+    display: none;
+  }
+  .briefing-operator-section {
+    gap: 3px;
+  }
+  .briefing-operator-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .briefing-op-card {
+    padding: 6px 8px;
+    border-radius: 6px;
+    gap: 2px;
+  }
+  .op-badge {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+  .op-hp {
+    font-size: 10px;
+    padding: 1px 5px;
+  }
+  .op-name {
+    font-size: 12.5px;
+    font-weight: 800;
+  }
+  .op-attr {
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .briefing-op-card .op-desc {
+    display: none;
+  }
+  .op-status-tag {
+    font-size: 9px;
+    padding: 2px 5px;
+    bottom: 3px;
+    right: 5px;
+  }
+  .briefing-footer {
+    margin-top: 6px;
+    padding-top: 6px;
+    gap: 10px;
+  }
+  .briefing-footer .ui-btn {
+    padding: 7px 14px;
+    font-size: 12px;
+    min-height: 38px;
+    font-weight: 800;
+  }
+}
+
