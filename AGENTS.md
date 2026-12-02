@@ -75,7 +75,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 ### Areny (`js/arenas/`)
 - `js/arenas/index.js` — rejestr i przełączanie aren (`getActiveArena`).
 - `js/arenas/arena2/` — Arena 2 (Toksyczna Rafineria / Sektor X).
-- `js/arenas/arena3/` — Arena 3 (Tajemnicza Dżungla).
+- `js/arenas/arena3/` — Arena 3 (Tajemnicza Dżungla): `state.js`, `background.js`, `destruction.js`, `weatheredAssets.js`, `rubbleRenderer.js`, `terrainRenderer.js`, `towersRenderer.js`, `rampsRenderer.js`, `bridgeRenderer.js` i koordynator `renderer.js`.
 - `js/arenas/arena4/` i `js/arenas/arena4.js` — Arena 4 (Obsidian Caldera).
 - `js/arenas/arena5/` — Arena 5 (Prefabrykator Orbitalny / Sektor 05).
 
