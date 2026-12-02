@@ -26,7 +26,7 @@ import {
   igniteCombatant
 } from './flamethrower.js';
 
-export const MOLOTOV_SPRITE_PATH = './assets/weapons/molotov.png?v=v492_molotov_cocktail_spritesheet';
+export const MOLOTOV_SPRITE_PATH = './assets/weapons/molotov.webp?v=v492_molotov_cocktail_spritesheet';
 let _molotovSprite = null;
 
 export function getMolotovSprite() {

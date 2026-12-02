@@ -35,6 +35,50 @@ function applyGainLevels() {
   }
 }
 
+function isContextSuspendedOrInterrupted(ctx) {
+  return !!ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted');
+}
+
+function configureAudioSession() {
+  if (audioState.audioSessionConfigured) return;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.audioSession && 'type' in navigator.audioSession) {
+      navigator.audioSession.type = 'playback';
+      audioState.audioSessionConfigured = true;
+    }
+  } catch (_) {}
+}
+
+function resumeAudioContext(ctx) {
+  if (!ctx) return;
+  configureAudioSession();
+  if (!isContextSuspendedOrInterrupted(ctx)) return;
+  try {
+    const p = ctx.resume?.();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+  } catch (_) {}
+}
+
+function playSilentUnlockBuffer(ctx) {
+  if (!ctx || audioState.silentUnlockDone) return;
+  if (typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function') return;
+  try {
+    // Jednoprobkowy cichy bufor wybudza sprzetowy tor audio na iOS Safari podczas pierwszego gestu
+    const sampleRate = Math.max(8000, Math.min(96000, ctx.sampleRate || 22050));
+    const buffer = ctx.createBuffer(1, 1, sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    src.onended = () => {
+      try { src.disconnect(); } catch (_) {}
+    };
+    src.start(0);
+    audioState.silentUnlockDone = true;
+  } catch (_) {}
+}
+
 export function ensureAudioContext() {
   if (typeof window === 'undefined') return null;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -42,6 +86,7 @@ export function ensureAudioContext() {
 
   if (!audioState.ctx) {
     try {
+      configureAudioSession();
       const ctx = new AudioCtx();
       const masterGain = ctx.createGain();
       const compressor = ctx.createDynamicsCompressor();
@@ -68,6 +113,19 @@ export function ensureAudioContext() {
       audioState.uiGain = uiGain;
       audioState.musicGain = musicGain;
 
+      if (typeof ctx.addEventListener === 'function') {
+        ctx.addEventListener('statechange', () => {
+          if (ctx.state === 'interrupted') {
+            audioState.silentUnlockDone = false;
+          } else if (ctx.state === 'running') {
+            applyGainLevels();
+            if (audioState.manifestLoaded) {
+              preloadConfiguredSamples();
+            }
+          }
+        });
+      }
+
       applyGainLevels();
 
       if (!audioState.manifestLoaded && !audioState.manifestLoading) {
@@ -88,11 +146,22 @@ function unlockAudioFromGesture() {
   const ctx = ensureAudioContext();
   if (!ctx) return;
 
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
-  }
+  resumeAudioContext(ctx);
+  playSilentUnlockBuffer(ctx);
   if (!audioState.manifestLoaded && !audioState.manifestLoading) {
     loadAudioManifest();
+  }
+}
+
+function handleVisibilityResume() {
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (!audioState.hasUserGesture) return;
+  const ctx = audioState.ctx;
+  if (!ctx) return;
+
+  if (isContextSuspendedOrInterrupted(ctx)) {
+    resumeAudioContext(ctx);
+    playSilentUnlockBuffer(ctx);
   }
 }
 
@@ -101,10 +170,12 @@ function bindUnlockListeners() {
   if (audioState.unlockListenersBound) return;
   audioState.unlockListenersBound = true;
 
-  const events = ['pointerdown', 'mousedown', 'keydown', 'touchstart'];
+  const events = ['pointerdown', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown'];
   for (const evt of events) {
-    window.addEventListener(evt, unlockAudioFromGesture, { passive: true });
+    window.addEventListener?.(evt, unlockAudioFromGesture, { passive: true });
   }
+  document.addEventListener?.('visibilitychange', handleVisibilityResume);
+  window.addEventListener?.('pageshow', handleVisibilityResume);
 }
 
 export function initAudio() {
@@ -263,11 +334,12 @@ export function playSound(soundId, opts = {}) {
 
   const ctx = ensureAudioContext();
   if (!ctx) return false;
-  if (ctx.state === 'suspended') {
+  if (isContextSuspendedOrInterrupted(ctx)) {
     if (audioState.hasUserGesture) {
-      ctx.resume().catch(() => {});
+      resumeAudioContext(ctx);
+      playSilentUnlockBuffer(ctx);
     }
-    if (ctx.state === 'suspended') return false;
+    if (isContextSuspendedOrInterrupted(ctx)) return false;
   }
 
   const nowMs = getNowMs();

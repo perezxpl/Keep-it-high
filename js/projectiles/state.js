@@ -5,7 +5,7 @@
 import { camera } from '../world.js';
 import { registerArenaResetCallback } from '../obstacles.js';
 
-const GRENADE_SPRITE_PATH = './assets/weapons/grenade.png?v=v257_m67_grenade_gameplay_sprite';
+const GRENADE_SPRITE_PATH = './assets/weapons/grenade.webp?v=v257_m67_grenade_gameplay_sprite';
 let _grenadeSprite = null;
 
 export function getGrenadeSprite() {
@@ -20,7 +20,7 @@ if (typeof window !== 'undefined') {
   getGrenadeSprite();
 }
 
-const AXE_SPRITE_PATH = './assets/weapons/axe.png?v=v256_modular_melee_weapons';
+const AXE_SPRITE_PATH = './assets/weapons/axe.webp?v=v256_modular_melee_weapons';
 let _axeSprite = null;
 
 export function getAxeSprite() {

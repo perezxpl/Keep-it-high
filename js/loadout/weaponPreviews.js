@@ -84,22 +84,20 @@ function drawTacticalBackdrop(ctx, w, h, weaponId) {
 // =========================================================================
 
 const WEAPON_SPRITE_PATHS = {
-  AK47: './assets/weapons/ak47.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  SHOTGUN: './assets/weapons/shotgun.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  SNIPER: './assets/weapons/sniper.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  GLOCK: './assets/weapons/glock.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  REVOLVER: './assets/weapons/revolver.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  SAWED_OFF: './assets/weapons/sawed_off.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  RPG7: './assets/weapons/rpg7.png?v=v330_rpg7_rocket_launcher_secondary',
-  FLAMETHROWER: './assets/weapons/flamethrower.png?v=v444_flamethrower',
-  MINIGUN: './assets/weapons/minigun.png?v=v515_minigun_hd_sprite_and_ammo_belt',
-  KNIFE: './assets/weapons/knife.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  MACHETE: './assets/weapons/machete.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  AXE: './assets/weapons/axe.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  GRENADE: './assets/weapons/grenade.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  MOLOTOV: './assets/weapons/molotov.png?v=v492_molotov_cocktail',
-  SMOKE: './assets/weapons/smoke.png?v=v252_fix_picker_weapons_narrowing_and_card_height',
-  FLASH: './assets/weapons/flash.png?v=v252_fix_picker_weapons_narrowing_and_card_height'
+  AK47: './assets/weapons/ak47.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  SHOTGUN: './assets/weapons/shotgun.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  SNIPER: './assets/weapons/sniper.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  GLOCK: './assets/weapons/glock.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  REVOLVER: './assets/weapons/revolver.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  SAWED_OFF: './assets/weapons/sawed_off.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  RPG7: './assets/weapons/rpg7.webp?v=v330_rpg7_rocket_launcher_secondary',
+  FLAMETHROWER: './assets/weapons/flamethrower.webp?v=v444_flamethrower',
+  MINIGUN: './assets/weapons/minigun.webp?v=v515_minigun_hd_sprite_and_ammo_belt',
+  KNIFE: './assets/weapons/knife.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  MACHETE: './assets/weapons/machete.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  AXE: './assets/weapons/axe.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  GRENADE: './assets/weapons/grenade.webp?v=v252_fix_picker_weapons_narrowing_and_card_height',
+  MOLOTOV: './assets/weapons/molotov.webp?v=v492_molotov_cocktail'
 };
 
 const _spriteCache = {};

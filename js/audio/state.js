@@ -110,6 +110,8 @@ export const audioState = {
   noiseBuffer: null,
   unlockListenersBound: false,
   hasUserGesture: false,
+  silentUnlockDone: false,
+  audioSessionConfigured: false,
   initialized: false,
 
   // Synchronizowane ustawienia użytkownika z uiManager

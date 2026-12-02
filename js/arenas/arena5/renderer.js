@@ -308,7 +308,7 @@ export function getCellOuterEdges(cell) {
 /**
  * Rysuje wszystkie ułożone klocki w wieży z wyrazistym obrysem figur i frustum cullingiem
  */
-export const BLOCK_SPRITESHEET_URL = './assets/arena5_blocks_spritesheet.png?v=v518_arena5_blocks_spritesheet';
+export const BLOCK_SPRITESHEET_URL = './assets/arena5_blocks_spritesheet.webp?v=v518_arena5_blocks_spritesheet';
 const BLOCK_SPRITE_CELL = 200;
 const BLOCK_ROW_MAP = {
   STEEL: 0,

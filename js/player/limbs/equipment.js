@@ -4,7 +4,7 @@
 
 import { getJetpackFlamePalette, drawJetpackThrustPlume } from '../jetpack.js';
 
-const GRENADE_SPRITE_PATH = './assets/weapons/grenade.png?v=v257_m67_grenade_gameplay_sprite';
+const GRENADE_SPRITE_PATH = './assets/weapons/grenade.webp?v=v257_m67_grenade_gameplay_sprite';
 let _handheldGrenadeSprite = null;
 
 function getHandheldGrenadeSprite() {
@@ -19,7 +19,7 @@ if (typeof window !== 'undefined') {
   getHandheldGrenadeSprite();
 }
 
-const AXE_SPRITE_PATH = './assets/weapons/axe.png?v=v256_modular_melee_weapons';
+const AXE_SPRITE_PATH = './assets/weapons/axe.webp?v=v256_modular_melee_weapons';
 let _handheldAxeSprite = null;
 
 function getHandheldAxeSprite() {

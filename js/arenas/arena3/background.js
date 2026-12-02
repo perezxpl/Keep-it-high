@@ -51,7 +51,7 @@ function ensureWarshipSpriteSheet() {
   if (!_warshipLoadStarted) {
     _warshipLoadStarted = true;
     const img = new Image();
-    img.src = 'assets/arena3_warship_sheet.png';
+    img.src = 'assets/arena3_warship_sheet.webp';
     img.onload = () => {
       try {
         const w = WARSHIP_CELL_W;

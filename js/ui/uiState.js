@@ -100,7 +100,7 @@ export const BRIEFING_ARENAS = [
     name: 'TOKSYCZNA RAFINERIA',
     tag: 'DEATHMATCH',
     desc: 'Rafineria z wentylatorem i zrzutami kwasu',
-    img: './assets/arena2_preview.png?v=clean_no_hud'
+    img: './assets/arena2_preview.webp?v=clean_no_hud'
   },
   {
     id: 'ARENA_3',

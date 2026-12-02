@@ -6,7 +6,7 @@
 import { CONFIG } from './config.js';
 import { camera, getCanvasLogicalWidth, getCanvasLogicalHeight } from './camera.js';
 
-const FLAMETHROWER_CANISTER_PATH = './assets/weapons/flamethrower_canister.png?v=v487_flamethrower_modular_reload';
+const FLAMETHROWER_CANISTER_PATH = './assets/weapons/flamethrower_canister.webp?v=v487_flamethrower_modular_reload';
 let _droppedCanisterFallbackImg = null;
 
 function getDroppedCanisterSprite() {

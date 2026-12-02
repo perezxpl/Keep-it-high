@@ -3,7 +3,7 @@
 // Współdzielony przez drony bojowe, transport zrzutów i dostawę wieżyczki.
 // =============================================================================
 
-export const SENTRY_SHEET_URL = './assets/sentry_turret_sheet.png?v=v543_sentry_minigun_and_ship_drones';
+export const SENTRY_SHEET_URL = './assets/sentry_turret_sheet.webp?v=v543_sentry_minigun_and_ship_drones';
 
 export const SENTRY_SHEET_RECTS = {
   tripod: { x: 8, y: 22, w: 368, h: 482 },

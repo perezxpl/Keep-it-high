@@ -64,6 +64,22 @@ export function resolveSampleConfig(soundId) {
   return null;
 }
 
+function decodeAudioDataCompat(ctx, arrayBuf) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const ok = (buf) => { if (!settled) { settled = true; resolve(buf); } };
+    const fail = (err) => { if (!settled) { settled = true; reject(err); } };
+    try {
+      const maybePromise = ctx.decodeAudioData(arrayBuf, ok, fail);
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise.then(ok, fail);
+      }
+    } catch (err) {
+      fail(err);
+    }
+  });
+}
+
 export function loadAndDecodeSampleUrl(url) {
   if (!url || audioState.failedUrls.has(url)) return Promise.resolve(null);
   if (audioState.decodedBuffers.has(url)) {
@@ -81,7 +97,7 @@ export function loadAndDecodeSampleUrl(url) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.arrayBuffer();
     })
-    .then((arrayBuf) => audioState.ctx.decodeAudioData(arrayBuf))
+    .then((arrayBuf) => decodeAudioDataCompat(audioState.ctx, arrayBuf))
     .then((decoded) => {
       audioState.decodedBuffers.set(url, decoded);
       audioState.loadingUrls.delete(url);
