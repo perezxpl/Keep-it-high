@@ -67,7 +67,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/weapons/renderer.js`, `bulletRenderer.js` — renderowanie broni, smug, łusek i celownika laserowego.
 - `js/weapons/rocket.js`, `flamethrower.js` (fasada dla `js/weapons/flamethrower/`: `state.js`, `burn.js`, `surfaceFire.js`, `surfaceRenderer.js`, `stream.js`, `renderer.js`), `molotov.js`, `armorBallistics.js` — rakiety RPG-7, miotacz ognia, Mołotow i balistyka pancerza.
 - `js/weapons.js` — wystrzeliwanie (`shootWeapon`), walka wręcz (`executeMeleeAttack`), pętla pocisków (`updateBullets`), przeładowanie (`reloadWeapon`).
-- `js/projectiles.js` — granaty taktyczne, eksplozje i trajektorie rzutów.
+- `js/projectiles.js` (fasada i pętla dla `js/projectiles/`: `state.js`, `effects.js`, `explosion.js`, `grenade.js`, `tomahawk.js`) — granaty taktyczne, tomahawk, eksplozje i niszczenie terenu.
 
 ### Ekwipunek i Zestawy Bojowe (`js/loadout/`)
 - `js/loadout/state.js`, `logic.js`, `armoryUI.js`, `weaponPreviews.js`, `index.js` — sloty i kieszenie, szybkie przełączanie, interfejs Zbrojowni i podgląd uzbrojenia.
