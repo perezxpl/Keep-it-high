@@ -381,7 +381,6 @@ try {
 console.log('\n--- 4. Weryfikacja limitu 1500 linii (JS / CSS / HTML) ---');
 const MAX_LINES = 1500;
 const LEGACY_CAPS = {
-  'js/player/limbs.js': 2359,
   'js/player/renderer.js': 2283,
   'js/projectiles.js': 2230,
   'js/network.js': 2222,

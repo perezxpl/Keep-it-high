@@ -54,7 +54,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/player/death.js` — fizyka ragdolla, śmierć i rozczłonkowanie.
 - `js/player/renderer.js` — główny potok rysowania sylwetki gracza (`drawPlayer`).
 - `js/player/marker.js` — taktyczny wskaźnik nad głową lokalnego gracza.
-- `js/player/limbs.js`, `armor.js`, `hair.js`, `facialHair.js`, `headgear.js`, `mask.js`, `neck.js`, `torso.js`, `pants.js`, `shoes.js`, `holsters.js`, `jetpack.js`, `juggernaut.js`, `spawnSafety.js` — części ciała, kosmetyka, ekwipunek wizualny i bezpieczeństwo spawnu.
+- `js/player/limbs.js` (fasada dla `js/player/limbs/`: `wounds.js`, `equipment.js`, `arms.js`, `legs.js`), `armor.js`, `hair.js`, `facialHair.js`, `headgear.js`, `mask.js`, `neck.js`, `torso.js`, `pants.js`, `shoes.js`, `holsters.js`, `jetpack.js`, `juggernaut.js`, `spawnSafety.js` — części ciała, rany, kosmetyka, ekwipunek wizualny i bezpieczeństwo spawnu.
 
 ### Klasy Postaci (`js/classes/`)
 - `js/classes/index.js` — rejestr klas (`CLASSES`, `CLASS_LIST`, `DEFAULT_CLASS`).

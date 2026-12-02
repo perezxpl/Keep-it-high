@@ -1,0 +1,535 @@
+// =========================================================================
+// PLAYER/LIMBS/EQUIPMENT.JS - PRZEDMIOTY W DLONI, PLATE CARRIER I JETPACK
+// =========================================================================
+
+import { getJetpackFlamePalette, drawJetpackThrustPlume } from '../jetpack.js';
+
+const GRENADE_SPRITE_PATH = './assets/weapons/grenade.png?v=v257_m67_grenade_gameplay_sprite';
+let _handheldGrenadeSprite = null;
+
+function getHandheldGrenadeSprite() {
+  if (_handheldGrenadeSprite) return _handheldGrenadeSprite;
+  if (typeof Image === 'undefined') return null;
+  _handheldGrenadeSprite = new Image();
+  _handheldGrenadeSprite.src = GRENADE_SPRITE_PATH;
+  return _handheldGrenadeSprite;
+}
+
+if (typeof window !== 'undefined') {
+  getHandheldGrenadeSprite();
+}
+
+const AXE_SPRITE_PATH = './assets/weapons/axe.png?v=v256_modular_melee_weapons';
+let _handheldAxeSprite = null;
+
+function getHandheldAxeSprite() {
+  if (_handheldAxeSprite) return _handheldAxeSprite;
+  if (typeof Image === 'undefined') return null;
+  _handheldAxeSprite = new Image();
+  _handheldAxeSprite.src = AXE_SPRITE_PATH;
+  return _handheldAxeSprite;
+}
+
+if (typeof window !== 'undefined') {
+  getHandheldAxeSprite();
+}
+
+/**
+ * Rysuje toporek taktyczny trzymany w dloni przed rzutem
+ */
+export function drawHandheldTomahawk(ctx, x, y, scale = 1.0, facing = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale * (facing < 0 ? -1 : 1));
+  ctx.rotate(-1.35);
+
+  const img = getHandheldAxeSprite();
+  if (img && img.complete && img.naturalWidth > 0) {
+    const s = 19.5 / 1115;
+    const pivotSpriteX = 330.0;
+    const pivotSpriteY = 206.0;
+    ctx.scale(s, s);
+    ctx.translate(-pivotSpriteX, -pivotSpriteY);
+    ctx.drawImage(img, 0, 0);
+  } else {
+    ctx.fillStyle = '#27272a';
+    ctx.fillRect(-5.0, -1.5, 16.0, 2.4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(10.0, -6.5);
+    ctx.lineTo(14.5, -5.0);
+    ctx.lineTo(13.0, 6.0);
+    ctx.lineTo(8.5, 4.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Rysuje uzbrojony granat w dloni rzucajacej (z pulsujaca dioda zapalnika i lyzka)
+ */
+export function drawHandheldGrenade(ctx, x, y, scale = 1.0, cookRatio = 0, facing = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale * (facing < 0 ? -1 : 1));
+  ctx.rotate(0.25);
+
+  const img = getHandheldGrenadeSprite();
+  if (img && img.complete && img.naturalWidth > 0) {
+    // Skalowanie granatu M67 dokladnie w dloni postaci (centrowany w zacisnietej piesci)
+    const s = 0.013;
+    ctx.save();
+    ctx.scale(s, s);
+    ctx.drawImage(img, -335, -490);
+    ctx.restore();
+
+    // Pulsujaca dioda LED uzbrojonego zapalnika (Pulsing Armed LED)
+    const blinkSpeed = 0.015 + cookRatio * 0.045;
+    const pulse = 0.6 + 0.4 * Math.sin(performance.now() * blinkSpeed);
+    ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(0.4, -5.8, 1.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0.4, -5.8, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Korpus granatu - fasetowany, ciemno-stalowy aero-kanister (fallback)
+    const gGrad = ctx.createLinearGradient(-3.5, -4, 3.5, 4);
+    gGrad.addColorStop(0.0, '#334155');
+    gGrad.addColorStop(0.4, '#1e293b');
+    gGrad.addColorStop(1.0, '#0f172a');
+
+    ctx.fillStyle = gGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 3.6, 4.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(-3.0, -1.6); ctx.lineTo(3.0, -1.6);
+    ctx.moveTo(-3.4, 0);    ctx.lineTo(3.4, 0);
+    ctx.moveTo(-3.0, 1.6);  ctx.lineTo(3.0, 1.6);
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(-1.4, -5.8, 2.8, 1.8);
+
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(1.0, -5.6);
+    ctx.quadraticCurveTo(3.2, -4.2, 2.6, -1.0);
+    ctx.stroke();
+
+    const blinkSpeed = 0.015 + cookRatio * 0.045;
+    const pulse = 0.6 + 0.4 * Math.sin(performance.now() * blinkSpeed);
+    ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(0, -1.0, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, -1.0, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Rysuje nakladana kamizelke kuloodporna / Plate Carrier PMC (warstwa modularna)
+ */
+export function drawPlateCarrierOverlay(ctx, p, v, absCos, absSin, cosYaw, isLookingAway, shoulderHalfW, waistHalfW, waistY) {
+  const vestBaseCol = isLookingAway ? (v.jerseyBack1 || '#18181b') : (v.jerseyFront1 || '#27272a');
+  let vestFill;
+  if ((p && p.isZombie) || (v && v.isZombieVisuals)) {
+    vestFill = vestBaseCol;
+  } else {
+    const vestGrad = ctx.createLinearGradient(-shoulderHalfW, 0, shoulderHalfW, 0);
+    const vestLightCol = isLookingAway ? (v.jerseyBack0 || '#27272a') : (v.jerseyFront2 || '#3f3f46');
+    const vestDarkCol = isLookingAway ? (v.jerseyBack2 || '#09090b') : (v.jerseyFront0 || '#18181b');
+    vestGrad.addColorStop(0.0, vestDarkCol);
+    vestGrad.addColorStop(0.35, vestBaseCol);
+    vestGrad.addColorStop(0.75, vestLightCol);
+    vestGrad.addColorStop(1.0, vestDarkCol);
+    vestFill = vestGrad;
+  }
+
+  const strapLeftX = -shoulderHalfW * 0.48;
+  const strapRightX = shoulderHalfW * 0.48;
+  const scoopCenterX = !isLookingAway ? (cosYaw * 1.0) : (-absSin * 0.8);
+  const scoopCenterY = !isLookingAway ? -21.5 : -23.2;
+
+  // Glowny korpus plate carriera
+  ctx.beginPath();
+  ctx.moveTo(-waistHalfW, waistY);
+  ctx.lineTo(-shoulderHalfW, -24.4);
+  ctx.lineTo(strapLeftX, -24.4);
+  ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, strapRightX, -24.4);
+  ctx.lineTo(shoulderHalfW, -24.4);
+  ctx.lineTo(waistHalfW, waistY);
+  ctx.quadraticCurveTo(0, waistY + 0.8, -waistHalfW, waistY);
+  ctx.closePath();
+  ctx.fillStyle = vestFill;
+  ctx.fill();
+
+  ctx.strokeStyle = '#09090b';
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  // Pasy nosne i tasmy MOLLE (Modular Lightweight Load-carrying Equipment)
+  const plateW = Math.min(shoulderHalfW, waistHalfW) * 1.5;
+  const molleCol = 'rgba(0, 0, 0, 0.45)';
+  const molleStitch = 'rgba(255, 255, 255, 0.15)';
+
+  // Pas piersiowy MOLLE 1
+  ctx.fillStyle = molleCol;
+  ctx.fillRect(-plateW * 0.45, -17.0, plateW * 0.9, 1.8);
+  ctx.fillStyle = molleStitch;
+  ctx.fillRect(-plateW * 0.15, -17.0, 0.8, 1.8);
+  ctx.fillRect(plateW * 0.15, -17.0, 0.8, 1.8);
+
+  // Pas brzuszny MOLLE 2
+  ctx.fillStyle = molleCol;
+  ctx.fillRect(-plateW * 0.48, -12.5, plateW * 0.96, 1.8);
+  ctx.fillStyle = molleStitch;
+  ctx.fillRect(-plateW * 0.18, -12.5, 0.8, 1.8);
+  ctx.fillRect(plateW * 0.18, -12.5, 0.8, 1.8);
+
+  // Pas dolny MOLLE 3
+  ctx.fillStyle = molleCol;
+  ctx.fillRect(-plateW * 0.50, -8.0, plateW * 1.0, 1.8);
+  ctx.fillStyle = molleStitch;
+  ctx.fillRect(-plateW * 0.20, -8.0, 0.8, 1.8);
+  ctx.fillRect(plateW * 0.20, -8.0, 0.8, 1.8);
+
+  // Panel rzepu taktycznego / Velcro Morale Patch na klatce piersiowej
+  if (!isLookingAway && absCos > 0.25) {
+    const patchX = (cosYaw * 2.0) - (plateW * 0.32);
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(patchX, -20.2, plateW * 0.64, 2.4);
+    ctx.strokeStyle = '#3f3f46';
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(patchX, -20.2, plateW * 0.64, 2.4);
+  }
+}
+
+/**
+ * Zwraca pozycje dyszy jetpacka w przestrzeni swiata postaci
+ */
+export function getJetpackNozzlePos(p) {
+  const hipX = p.x + p.w / 2;
+  const hipY = p.y + p.h - 40 + (p.pelvisY || 0);
+  const facingDir = (p.facing === 'left' || p.facing === -1) ? -1 : 1;
+  const tilt = (p.pose && p.pose.torsoTilt !== undefined)
+    ? p.pose.torsoTilt
+    : (p.torsoTilt || 0);
+
+  // Wektor dyszy w lokalnym ukladzie tulowia (na plecach postaci, u wylotu dyszy):
+  const localX = -facingDir * 7.5;
+  const localY = 2.5;
+
+  const cosA = Math.cos(tilt);
+  const sinA = Math.sin(tilt);
+
+  return {
+    x: hipX + (localX * cosA - localY * sinA),
+    y: hipY + (localX * sinA + localY * cosA),
+    angle: tilt + Math.PI / 2
+  };
+}
+
+/**
+ * Rysuje plecak odrzutowy (Jetpack) z paskami, dyszami, plomieniem i 4-segmentowym wskaznikiem paliwa LED
+ */
+export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, waistHalfW, shoulderHalfW, v = {}) {
+  // Klasy Striker (Rocket Boots) i Enforcer (Modul Skoku) nie nosza plecaka odrzutowego na plecach
+  if ((p.currentClass?.id === 'STRIKER' || p.currentClass?.id === 'ENFORCER') && !v.forceJetpackBackpack) {
+    return;
+  }
+
+  const isFiring = !!p.isJetpacking;
+  const isHost = (p.team === 'CYAN' || (!p.team && (p.isLocal !== false)));
+  const defaultCol = isHost ? '#00e5ff' : '#f97316';
+  const flameCol = v.jetpackColor || p.customVisuals?.jetpackColor || defaultCol;
+  const flamePal = getJetpackFlamePalette(flameCol);
+  const themeColor = flamePal.base;
+
+  const maxJet = p.jetMax || 100;
+  const curJet = Math.max(0, p.jetFuel ?? 0);
+  const jetRatio = Math.max(0, Math.min(1, curJet / maxJet));
+
+  // Segmentowy wskaznik paliwa (4 segmenty LED w stylu retro / sci-fi)
+  const isLowFuel = curJet > 0 && jetRatio < 0.20;
+  const timeNow = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const blinkLow = !isLowFuel || (Math.floor(timeNow / 150) % 2 === 0);
+
+  const getSegmentColor = (idx) => {
+    if (idx === 0) return isLowFuel ? '#ef4444' : (jetRatio < 0.35 ? '#f59e0b' : themeColor);
+    if (idx === 1) return (jetRatio < 0.50 ? '#f59e0b' : themeColor);
+    return themeColor;
+  };
+
+  const isSegmentLit = (idx) => {
+    if (idx === 0) return curJet > 0.01 && blinkLow;
+    if (idx === 1) return jetRatio >= 0.25;
+    if (idx === 2) return jetRatio >= 0.50;
+    if (idx === 3) return jetRatio >= 0.75;
+    return false;
+  };
+
+  ctx.save();
+
+  if (isLookingAway) {
+    // Widok z tylu (obie dysze i korpus plecaka widoczny centralnie na plecach)
+    const packW = 14;
+    const packH = 20;
+    const packX = -packW / 2;
+    const packY = -22;
+
+    const plateGrad = ctx.createLinearGradient(packX, 0, packX + packW, 0);
+    plateGrad.addColorStop(0.0, '#1e293b');
+    plateGrad.addColorStop(0.5, '#334155');
+    plateGrad.addColorStop(1.0, '#1e293b');
+    ctx.fillStyle = plateGrad;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(packX, packY, packW, packH, 3);
+    else ctx.rect(packX, packY, packW, packH);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dwa zbiorniki paliwa (lewy i prawy cylinder)
+    const tankW = 5.2;
+    const tankH = 18;
+    for (const tx of [-5.5, 0.3]) {
+      const tankGrad = ctx.createLinearGradient(tx, 0, tx + tankW, 0);
+      tankGrad.addColorStop(0.0, '#0f172a');
+      tankGrad.addColorStop(0.4, '#475569');
+      tankGrad.addColorStop(0.8, '#64748b');
+      tankGrad.addColorStop(1.0, '#1e293b');
+      ctx.fillStyle = tankGrad;
+      ctx.fillRect(tx, packY + 1, tankW, tankH);
+      ctx.strokeRect(tx, packY + 1, tankW, tankH);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(tx + 1, packY - 1.5, tankW - 2, 2.5);
+
+      const nzX = tx + 0.4;
+      const nzY = packY + tankH;
+      const nzW = tankW - 0.8;
+      const nzH = 4.5;
+
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(nzX + 0.6, nzY);
+      ctx.lineTo(nzX + nzW - 0.6, nzY);
+      ctx.lineTo(nzX + nzW + 0.8, nzY + nzH);
+      ctx.lineTo(nzX - 0.8, nzY + nzH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      if (isFiring) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(nzX, nzY + nzH - 1.5, nzW, 2.0);
+
+        drawJetpackThrustPlume(
+          ctx,
+          nzX + nzW * 0.5,
+          nzY + nzH,
+          nzW,
+          Math.PI / 2,
+          p.jetpackPower || 1.0,
+          flamePal,
+          { length: 13.0 }
+        );
+      }
+    }
+
+    // WSKAZNIK STANU PALIWA: 4 SEGMENTY LED W CENTRALNEJ KIESZENI
+    const panelW = 4.0;
+    const panelH = 14.5;
+    const panelX = -panelW / 2;
+    const panelY = packY + 2.8;
+
+    ctx.fillStyle = '#050811';
+    ctx.fillRect(panelX, panelY, panelW, panelH);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(panelX, panelY, panelW, panelH);
+
+    const segW = 2.8;
+    const segH = 2.2;
+    const segX = -segW / 2;
+    const segOffsets = [10.5, 7.5, 4.5, 1.5];
+
+    for (let i = 0; i < 4; i++) {
+      const sY = panelY + segOffsets[i];
+      const lit = isSegmentLit(i);
+
+      if (lit) {
+        const segCol = getSegmentColor(i);
+        ctx.fillStyle = segCol;
+        ctx.fillRect(segX, sY, segW, segH);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(segX + 0.5, sY + 0.5, segW - 1.0, segH - 1.0);
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(segX, sY, segW, segH);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.4;
+        ctx.strokeRect(segX, sY, segW, segH);
+      }
+    }
+  } else {
+    // Widok z boku / profilu (plecak przylegajacy do plecow)
+    const backSign = -facingDir;
+    const packW = 7.5;
+    const packH = 20;
+    const packTopY = -22;
+    const packBottomY = packTopY + packH;
+    const anchorX = backSign * (waistHalfW * 0.85);
+    const outerX = anchorX + backSign * packW;
+    const leftX = Math.min(anchorX, outerX);
+    const rightX = Math.max(anchorX, outerX);
+
+    // 1. Paski montazowe / uprzaz taktyczna
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(anchorX, packTopY + 2);
+    ctx.lineTo(facingDir * (shoulderHalfW * 0.4), packTopY + 3);
+    ctx.moveTo(anchorX, 0);
+    ctx.lineTo(facingDir * (waistHalfW * 0.3), 1);
+    ctx.stroke();
+
+    // 2. Glowny korpus zbiornika jetpacka
+    const tankGrad = ctx.createLinearGradient(leftX, 0, rightX, 0);
+    if (facingDir > 0) {
+      tankGrad.addColorStop(0.0, '#0f172a');
+      tankGrad.addColorStop(0.35, '#334155');
+      tankGrad.addColorStop(0.70, '#475569');
+      tankGrad.addColorStop(1.0, '#1e293b');
+    } else {
+      tankGrad.addColorStop(0.0, '#1e293b');
+      tankGrad.addColorStop(0.30, '#475569');
+      tankGrad.addColorStop(0.65, '#334155');
+      tankGrad.addColorStop(1.0, '#0f172a');
+    }
+
+    ctx.fillStyle = tankGrad;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(leftX, packTopY, packW, packH, [3, 3, 2, 2]);
+    } else {
+      ctx.rect(leftX, packTopY, packW, packH);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(leftX + 1.2, packTopY - 2.0, packW - 2.4, 2.5);
+    ctx.strokeRect(leftX + 1.2, packTopY - 2.0, packW - 2.4, 2.5);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(leftX, packTopY + 6, packW, 1.8);
+    ctx.fillRect(leftX, packTopY + 13, packW, 1.8);
+
+    // WSKAZNIK STANU PALIWA: 4 SEGMENTY LED W PROFILU PLECAKA
+    const panelW = 3.0;
+    const panelH = 14.5;
+    const panelX = (facingDir > 0 ? leftX + 0.6 : rightX - panelW - 0.6);
+    const panelY = packTopY + 2.8;
+
+    ctx.fillStyle = '#050811';
+    ctx.fillRect(panelX, panelY, panelW, panelH);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(panelX, panelY, panelW, panelH);
+
+    const segW = 2.0;
+    const segH = 2.2;
+    const segX = panelX + (panelW - segW) / 2;
+    const segOffsets = [10.5, 7.5, 4.5, 1.5];
+
+    for (let i = 0; i < 4; i++) {
+      const sY = panelY + segOffsets[i];
+      const lit = isSegmentLit(i);
+
+      if (lit) {
+        const segCol = getSegmentColor(i);
+        ctx.fillStyle = segCol;
+        ctx.fillRect(segX, sY, segW, segH);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(segX + 0.4, sY + 0.4, segW - 0.8, segH - 0.8);
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(segX, sY, segW, segH);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.4;
+        ctx.strokeRect(segX, sY, segW, segH);
+      }
+    }
+
+    // 3. Stozkowa dysza wylotowa (nozzle) u dolu plecaka
+    const nzCenterX = (leftX + rightX) / 2;
+    const nzTopY = packBottomY;
+    const nzH = 4.5;
+    const throatW = 4.2;
+    const mouthW = 6.4;
+
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(nzCenterX - throatW / 2, nzTopY);
+    ctx.lineTo(nzCenterX + throatW / 2, nzTopY);
+    ctx.lineTo(nzCenterX + mouthW / 2, nzTopY + nzH);
+    ctx.lineTo(nzCenterX - mouthW / 2, nzTopY + nzH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(nzCenterX - mouthW / 2, nzTopY + nzH);
+    ctx.lineTo(nzCenterX + mouthW / 2, nzTopY + nzH);
+    ctx.stroke();
+
+    if (isFiring) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(nzCenterX, nzTopY + nzH, mouthW * 0.42, 1.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawJetpackThrustPlume(
+        ctx,
+        nzCenterX,
+        nzTopY + nzH,
+        mouthW,
+        Math.PI / 2,
+        p.jetpackPower || 1.0,
+        flamePal,
+        { length: 15.0 }
+      );
+    }
+  }
+
+  ctx.restore();
+}

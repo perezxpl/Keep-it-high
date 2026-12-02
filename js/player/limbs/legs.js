@@ -1,0 +1,665 @@
+// =========================================================================
+// PLAYER/LIMBS/LEGS.JS - RENDEROWANIE NOG 2.5D IK, SPODNI, BUTOW I KABUR
+// =========================================================================
+
+import { solve2BoneIK, lerpAngle } from '../ik.js';
+import { DEFAULT_VISUALS } from '../hair.js';
+import { isPantsShorts, getPantsCamoType, getPantsPalette } from '../pants.js';
+import { getCamoPattern, drawCamoSplotches } from '../torso.js';
+import { drawBootCollarOverPants, drawFootwear } from '../shoes.js';
+import { drawRightThighPistolHolster, drawLeftThighMeleeSheath } from '../holsters.js';
+import {
+  drawJuggernautThighArmor,
+  drawJuggernautShinArmor
+} from '../juggernaut.js';
+import { drawThighWounds, drawShinWounds } from './wounds.js';
+
+/**
+ * Renderuje cala noge z 2-kostnym IK (udo, lydka, spodnie/spodenki, rany, kabury, pancerz i but)
+ */
+export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, ankleRot, facing, colorThigh, colorShin, colorBoot, isFront, visuals, playerRef = null, legSide = 'right') {
+  const v = visuals || DEFAULT_VISUALS;
+  const isZombie = Boolean((playerRef && playerRef.isZombie) || (v && v.isZombieVisuals));
+
+  if (isZombie && (!playerRef?.riseTimer || playerRef.riseTimer <= 0) && !playerRef?.isDead) {
+    if (playerRef) {
+      playerRef.isCrouching = false;
+      playerRef.crouching = false;
+      playerRef.crouchBlend = 0;
+      playerRef.crouchFactor = 0;
+      playerRef.crouchTimer = 0;
+      playerRef.crouchToggled = false;
+      playerRef.crouchHoldTimer = 0;
+      playerRef.rollTimer = 0;
+      playerRef.isProne = false;
+      playerRef.staggerTimer = 0;
+      if (playerRef.keys) playerRef.keys.down = false;
+    }
+  }
+
+  // Zabezpieczenie dlugosci kosci i wspolrzednych IK (w tym dla Zombie)
+  l1 = (typeof l1 === 'number' && !isNaN(l1) && l1 > 0) ? l1 : (playerRef?.thighLen || playerRef?.body?.thighLen || 25);
+  l2 = (typeof l2 === 'number' && !isNaN(l2) && l2 > 0) ? l2 : (playerRef?.shinLen || playerRef?.body?.shinLen || 24);
+  if (isNaN(targetFootX) || isNaN(targetFootY)) {
+    targetFootX = hipX;
+    targetFootY = hipY + l1 + l2 - 4;
+  }
+
+  const baseMuscle = v.muscleMult || 1.0;
+  const isJuggernaut = Boolean(playerRef && playerRef.isJuggernaut && !isZombie);
+  const muscle = isJuggernaut ? Math.max(baseMuscle * 1.28, 1.38) : baseMuscle;
+  const isSculpted = !!v.sculptedMuscles;
+  const isFrontLeg = !!isFront;
+
+  const legMaxHp = playerRef ? (playerRef.maxHp || 100) : 100;
+  const legCurHp = playerRef ? Math.max(0, playerRef.hp ?? 100) : legMaxHp;
+  const legDmgRatio = (playerRef && (playerRef.isDead || playerRef.isZombie)) ? 1.0 : Math.max(0, Math.min(1.0, 1.0 - (legCurHp / legMaxHp)));
+
+  const isSpecialKickOrProne = !!(playerRef && (
+    playerRef.isProne ||
+    (playerRef.kickMode === 'SPARTAN' && playerRef.kickState !== 'IDLE') ||
+    playerRef.kickState === 'SWING' ||
+    (playerRef.jumpTakeoffTimer > 0 && (playerRef.jumpLaunchSpeed || 0) > 0.8)
+  ));
+
+  const safeFootY = isSpecialKickOrProne ? targetFootY : Math.max(hipY + 6, targetFootY);
+  if (playerRef && playerRef.isProne && !playerRef.isDead) {
+    // Projekcja 2.5D w lezeniu: skrot perspektywiczny uda i lydki przy podciaganiu kolana
+    const dProne = Math.hypot(targetFootX - hipX, safeFootY - hipY);
+    const desiredTotalL = Math.min(l1 + l2, Math.sqrt(dProne * dProne + 32));
+    const proneScale = Math.max(0.62, desiredTotalL / Math.max(1, l1 + l2));
+    l1 = l1 * proneScale;
+    l2 = l2 * proneScale;
+  }
+  const ik = solve2BoneIK(hipX, hipY, targetFootX, safeFootY, l1, l2, facing, -1, isSpecialKickOrProne);
+  const thighAng = Math.atan2(ik.kneeY - hipY, ik.kneeX - hipX);
+  const shinAng = Math.atan2(ik.footY - ik.kneeY, ik.footX - ik.kneeX);
+
+  ctx.save();
+
+  // UDO - BOJOWKI CARGO PMC
+  ctx.save();
+  ctx.translate(hipX, hipY);
+  ctx.rotate(thighAng);
+  if (facing < 0) ctx.scale(1, -1);
+
+  const thighHalfH = 4.15 * muscle;
+  const pantsStyle = v.pantsStyle || 'cargo_long';
+  const pantsColor = v.pantsColor || (isFrontLeg ? v.legThighFront : v.legThighBack) || '#18181b';
+  const pantsCamo = getPantsCamoType(pantsStyle);
+  const pantsPal = getPantsPalette(pantsColor);
+  const isShorts = isPantsShorts(pantsStyle);
+  const shoesStyle = v.shoesStyle || 'combat_boots';
+  const shoesColor = v.shoesColor || colorBoot || v.bootColor || '#18181b';
+
+  if (isShorts) {
+    // 1. KROTKIE SPODENKI BOJOWKI
+    const shortsEnd = l1 * 0.90;
+    const shortsCuffHalfW = thighHalfH * 1.15;
+
+    let skinFill;
+    if (isZombie) {
+      skinFill = v.skinMid || '#4a5d4e';
+    } else {
+      const skinGrad = ctx.createLinearGradient(0, -3.2 * muscle, 0, 3.2 * muscle);
+      if (isFrontLeg) {
+        skinGrad.addColorStop(0.0, v.skinLight);
+        skinGrad.addColorStop(0.42, v.skinMid);
+        skinGrad.addColorStop(1.0, v.skinDark);
+      } else {
+        skinGrad.addColorStop(0.0, v.skinMid);
+        skinGrad.addColorStop(0.45, v.skinBack);
+        skinGrad.addColorStop(1.0, v.skinDark);
+      }
+      skinFill = skinGrad;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(shortsEnd - 2.5, -2.8 * muscle);
+    ctx.lineTo(l1, -2.6 * muscle);
+    ctx.lineTo(l1, 2.4 * muscle);
+    ctx.lineTo(shortsEnd - 2.5, 2.6 * muscle);
+    ctx.closePath();
+    ctx.fillStyle = skinFill;
+    ctx.fill();
+
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(shortsEnd - 0.5, -2.8 * muscle);
+    ctx.lineTo(l1, -2.6 * muscle);
+    ctx.moveTo(l1, 2.4 * muscle);
+    ctx.lineTo(shortsEnd - 0.5, 2.6 * muscle);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(shortsEnd, 0, 1.6, shortsCuffHalfW, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const traceShorts = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, thighHalfH);
+      ctx.quadraticCurveTo(-thighHalfH * 0.42, 0, 0, -thighHalfH);
+      ctx.bezierCurveTo(
+        l1 * 0.28, -thighHalfH * 1.06,
+        l1 * 0.65, -shortsCuffHalfW * 1.02,
+        shortsEnd, -shortsCuffHalfW
+      );
+      ctx.lineTo(shortsEnd, shortsCuffHalfW);
+      ctx.bezierCurveTo(
+        l1 * 0.65, shortsCuffHalfW * 1.02,
+        l1 * 0.28, thighHalfH * 1.04,
+        0, thighHalfH
+      );
+      ctx.closePath();
+    };
+
+    traceShorts();
+
+    if (pantsCamo) {
+      const pat = getCamoPattern(pantsCamo, ctx);
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fill();
+      } else {
+        ctx.save();
+        ctx.clip();
+        drawCamoSplotches(ctx, pantsCamo, 0, -shortsCuffHalfW * 1.05, shortsEnd, shortsCuffHalfW * 1.05);
+        ctx.restore();
+        traceShorts();
+      }
+    } else {
+      if (isZombie) {
+        ctx.fillStyle = pantsPal.base || '#27272a';
+      } else {
+        const pantsGrad = ctx.createLinearGradient(0, -shortsCuffHalfW, 0, shortsCuffHalfW);
+        pantsGrad.addColorStop(0.0, pantsPal.light);
+        pantsGrad.addColorStop(0.4, pantsPal.base);
+        pantsGrad.addColorStop(1.0, pantsPal.dark);
+        ctx.fillStyle = pantsGrad;
+      }
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(3.2, -thighHalfH * 1.01);
+    ctx.bezierCurveTo(
+      l1 * 0.28, -thighHalfH * 1.06,
+      l1 * 0.65, -shortsCuffHalfW * 1.02,
+      shortsEnd, -shortsCuffHalfW
+    );
+    ctx.lineTo(shortsEnd, shortsCuffHalfW);
+    ctx.bezierCurveTo(
+      l1 * 0.65, shortsCuffHalfW * 1.02,
+      l1 * 0.28, thighHalfH * 1.04,
+      3.4, thighHalfH * 0.96
+    );
+    ctx.stroke();
+
+    const hemX = shortsEnd - 2.4;
+    ctx.fillStyle = isFrontLeg ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.16)';
+    ctx.fillRect(hemX, -shortsCuffHalfW + 0.3, 2.4, shortsCuffHalfW * 2 - 0.6);
+
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(hemX, -shortsCuffHalfW + 0.3);
+    ctx.lineTo(hemX, shortsCuffHalfW - 0.3);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(hemX + 1.2, -shortsCuffHalfW + 0.6);
+    ctx.lineTo(hemX + 1.2, shortsCuffHalfW - 0.6);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(l1 * 0.14, -thighHalfH * 0.52);
+    ctx.quadraticCurveTo(l1 * 0.22, -thighHalfH * 0.08, l1 * 0.18, thighHalfH * 0.42);
+    ctx.moveTo(l1 * 0.45, shortsCuffHalfW * 0.50);
+    ctx.quadraticCurveTo(l1 * 0.55, shortsCuffHalfW * 0.18, shortsEnd - 3.2, shortsCuffHalfW * 0.35);
+    ctx.stroke();
+
+    const pocketX = l1 * 0.22;
+    const pocketW = l1 * 0.46;
+    const pocketH = thighHalfH * 0.78;
+
+    ctx.fillStyle = pantsCamo ? 'rgba(0, 0, 0, 0.22)' : (isFrontLeg ? pantsPal.base : pantsPal.dark);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(pocketX, -pocketH, pocketW, pocketH * 1.9, 0.8);
+    else ctx.rect(pocketX, -pocketH, pocketW, pocketH * 1.9);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+
+    ctx.fillStyle = pantsCamo ? 'rgba(0, 0, 0, 0.32)' : (isFrontLeg ? pantsPal.dark : '#09090b');
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(pocketX - 0.4, -pocketH - 1.2, pocketW + 0.8, 2.4, 0.6);
+    else ctx.rect(pocketX - 0.4, -pocketH - 1.2, pocketW + 0.8, 2.4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+  } else {
+    // 2. DLUGIE BOJOWKI CARGO (cargo_long, camo_light_long, camo_dark_long)
+    const traceThigh = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, thighHalfH);
+      ctx.quadraticCurveTo(-thighHalfH * 0.42, 0, 0, -thighHalfH);
+      ctx.bezierCurveTo(
+        l1 * 0.32, -thighHalfH * 1.06,
+        l1 * 0.68, -thighHalfH * 1.00,
+        l1 - 2.2, -thighHalfH * 0.82
+      );
+      ctx.quadraticCurveTo(l1 - 0.6, -thighHalfH * 0.65, l1, -3.2 * muscle);
+      ctx.lineTo(l1, 3.0 * muscle);
+      ctx.quadraticCurveTo(l1 - 1.0, thighHalfH * 0.75, l1 - 2.8, thighHalfH * 0.90);
+      ctx.bezierCurveTo(
+        l1 * 0.65, thighHalfH * 1.04,
+        l1 * 0.28, thighHalfH * 0.96,
+        0, thighHalfH
+      );
+      ctx.closePath();
+    };
+
+    traceThigh();
+
+    if (pantsCamo) {
+      const pat = getCamoPattern(pantsCamo, ctx);
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fill();
+      } else {
+        ctx.save();
+        ctx.clip();
+        drawCamoSplotches(ctx, pantsCamo, 0, -thighHalfH * 1.05, l1, thighHalfH * 1.05);
+        ctx.restore();
+        traceThigh();
+      }
+    } else {
+      if (isZombie) {
+        ctx.fillStyle = pantsPal.base || '#27272a';
+      } else {
+        const pantsGrad = ctx.createLinearGradient(0, -thighHalfH, 0, thighHalfH);
+        pantsGrad.addColorStop(0.0, pantsPal.light);
+        pantsGrad.addColorStop(0.4, pantsPal.base);
+        pantsGrad.addColorStop(1.0, pantsPal.dark);
+        ctx.fillStyle = pantsGrad;
+      }
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(3.2, -thighHalfH * 1.01);
+    ctx.bezierCurveTo(
+      l1 * 0.42, -thighHalfH * 1.06,
+      l1 * 0.70, -thighHalfH * 1.00,
+      l1 - 2.2, -thighHalfH * 0.82
+    );
+    ctx.quadraticCurveTo(l1 - 0.6, -thighHalfH * 0.65, l1, -3.2 * muscle);
+    ctx.moveTo(l1, 3.0 * muscle);
+    ctx.quadraticCurveTo(l1 - 1.0, thighHalfH * 0.75, l1 - 2.8, thighHalfH * 0.90);
+    ctx.bezierCurveTo(
+      l1 * 0.68, thighHalfH * 1.04,
+      l1 * 0.36, thighHalfH * 0.98,
+      3.4, thighHalfH * 0.96
+    );
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(l1 * 0.14, -thighHalfH * 0.55);
+    ctx.quadraticCurveTo(l1 * 0.22, -thighHalfH * 0.08, l1 * 0.18, thighHalfH * 0.42);
+    ctx.moveTo(l1 * 0.76, thighHalfH * 0.72);
+    ctx.quadraticCurveTo(l1 * 0.84, thighHalfH * 0.20, l1 * 0.90, -thighHalfH * 0.25);
+    ctx.moveTo(l1 * 0.85, thighHalfH * 0.62);
+    ctx.quadraticCurveTo(l1 * 0.91, thighHalfH * 0.25, l1 * 0.95, -0.5);
+    ctx.stroke();
+
+    const pocketX = l1 * 0.24;
+    const pocketW = l1 * 0.48;
+    const pocketH = thighHalfH * 0.80;
+
+    ctx.fillStyle = pantsCamo ? 'rgba(0, 0, 0, 0.22)' : (isFrontLeg ? pantsPal.base : pantsPal.dark);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(pocketX, -pocketH, pocketW, pocketH * 1.9, 0.8);
+    else ctx.rect(pocketX, -pocketH, pocketW, pocketH * 1.9);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+
+    ctx.fillStyle = pantsCamo ? 'rgba(0, 0, 0, 0.32)' : (isFrontLeg ? pantsPal.dark : '#09090b');
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(pocketX - 0.4, -pocketH - 1.2, pocketW + 0.8, 2.4, 0.6);
+    else ctx.rect(pocketX - 0.4, -pocketH - 1.2, pocketW + 0.8, 2.4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+  }
+
+  // Rany postrzalowe i rozdarcia bojowek na udzie
+  drawThighWounds(ctx, l1, thighHalfH, legDmgRatio, isFrontLeg);
+
+  if (isJuggernaut) {
+    drawJuggernautThighArmor(ctx, l1, thighHalfH, isFrontLeg);
+  }
+
+  // Wyposazenie taktyczne na udach
+  if (playerRef) {
+    if (legSide === 'right') {
+      drawRightThighPistolHolster(ctx, playerRef, l1, thighHalfH, facing, v, isFrontLeg);
+    } else if (legSide === 'left') {
+      drawLeftThighMeleeSheath(ctx, playerRef, l1, thighHalfH, facing, v, isFrontLeg);
+    }
+  }
+
+  ctx.restore();
+
+  // LYDKA, BOJOWKI I NAKOLANNIK TAKTYCZNY
+  ctx.save();
+  ctx.translate(ik.kneeX, ik.kneeY);
+  ctx.rotate(shinAng);
+  if (facing < 0) ctx.scale(1, -1);
+
+  const baseCalf = isSculpted ? 4.7 : 4.5;
+  const calfBulge = baseCalf * muscle;
+  const achillesHalfW = 2.35 * muscle;
+
+  if (isShorts) {
+    const kneeR = 2.8 * muscle;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, kneeR * 0.85, 0, Math.PI * 2);
+    ctx.fillStyle = isFrontLeg ? v.skinMid : v.skinBack;
+    ctx.fill();
+
+    let calfFill;
+    if (isZombie) {
+      calfFill = v.skinMid || '#4a5d4e';
+    } else {
+      const calfGrad = ctx.createLinearGradient(0, -calfBulge, 0, calfBulge);
+      if (isFrontLeg) {
+        calfGrad.addColorStop(0.0, v.skinLight);
+        calfGrad.addColorStop(0.40, v.skinMid);
+        calfGrad.addColorStop(1.0, v.skinDark);
+      } else {
+        calfGrad.addColorStop(0.0, v.skinMid);
+        calfGrad.addColorStop(0.45, v.skinBack);
+        calfGrad.addColorStop(1.0, v.skinDark);
+      }
+      calfFill = calfGrad;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(0, -kneeR * 0.85);
+    ctx.quadraticCurveTo(l2 * 0.35, -kneeR * 0.90, l2 - 3.2, -achillesHalfW);
+    ctx.lineTo(l2 - 3.2, achillesHalfW);
+    ctx.quadraticCurveTo(l2 * 0.65, achillesHalfW * 1.15, l2 * 0.35, calfBulge * 1.05);
+    ctx.quadraticCurveTo(l2 * 0.12, calfBulge * 0.85, 0, kneeR * 0.85);
+    ctx.closePath();
+
+    ctx.fillStyle = calfFill;
+    ctx.fill();
+
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(0, -kneeR * 0.85);
+    ctx.quadraticCurveTo(l2 * 0.35, -kneeR * 0.90, l2 - 3.2, -achillesHalfW);
+    ctx.moveTo(l2 - 3.2, achillesHalfW);
+    ctx.quadraticCurveTo(l2 * 0.65, achillesHalfW * 1.15, l2 * 0.35, calfBulge * 1.05);
+    ctx.quadraticCurveTo(l2 * 0.12, calfBulge * 0.85, 0, kneeR * 0.85);
+    ctx.stroke();
+
+    if (isFrontLeg) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(kneeR * 0.6, -kneeR * 0.4);
+      ctx.lineTo(l2 * 0.55, -achillesHalfW * 0.7);
+      ctx.stroke();
+    }
+  } else {
+    const blouseEnd = l2 - 4.2;
+
+    const kneeCapR = 3.3 * muscle;
+    ctx.beginPath();
+    ctx.arc(0, 0, kneeCapR, 0, Math.PI * 2);
+    if (pantsCamo) {
+      const pat = getCamoPattern(pantsCamo, ctx);
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fill();
+      } else {
+        ctx.save();
+        ctx.clip();
+        drawCamoSplotches(ctx, pantsCamo, -kneeCapR, -kneeCapR, kneeCapR, kneeCapR);
+        ctx.restore();
+      }
+    } else {
+      if (isZombie) {
+        ctx.fillStyle = pantsPal.base || '#27272a';
+      } else {
+        const kneeGrad = ctx.createLinearGradient(0, -kneeCapR, 0, kneeCapR);
+        kneeGrad.addColorStop(0.0, pantsPal.light);
+        kneeGrad.addColorStop(0.5, pantsPal.base);
+        kneeGrad.addColorStop(1.0, pantsPal.dark);
+        ctx.fillStyle = kneeGrad;
+      }
+      ctx.fill();
+    }
+
+    const traceShinPants = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, -3.2 * muscle);
+      ctx.quadraticCurveTo(1.8, -3.75 * muscle, 2.8, -3.6 * muscle);
+      ctx.bezierCurveTo(
+        l2 * 0.30, -3.4 * muscle,
+        l2 * 0.62, -3.6 * muscle,
+        blouseEnd - 1.6, -achillesHalfW * 1.42
+      );
+      ctx.quadraticCurveTo(blouseEnd + 0.6, -achillesHalfW * 1.15, blouseEnd, -achillesHalfW * 0.85);
+      ctx.quadraticCurveTo(blouseEnd + 0.8, 0, blouseEnd, achillesHalfW * 0.92);
+      ctx.quadraticCurveTo(blouseEnd + 0.5, achillesHalfW * 1.38, blouseEnd - 2.2, achillesHalfW * 1.45);
+      ctx.bezierCurveTo(
+        l2 * 0.58, calfBulge * 0.98,
+        l2 * 0.28, calfBulge * 1.05,
+        0, 3.0 * muscle
+      );
+      ctx.closePath();
+    };
+
+    traceShinPants();
+
+    if (pantsCamo) {
+      const pat = getCamoPattern(pantsCamo, ctx);
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fill();
+      } else {
+        ctx.save();
+        ctx.clip();
+        drawCamoSplotches(ctx, pantsCamo, 0, -calfBulge * 1.05, blouseEnd, calfBulge * 1.05);
+        ctx.restore();
+        traceShinPants();
+      }
+    } else {
+      if (isZombie) {
+        ctx.fillStyle = pantsPal.base || '#27272a';
+      } else {
+        const pantsShinGrad = ctx.createLinearGradient(0, -4.8 * muscle, 0, 4.4 * muscle);
+        pantsShinGrad.addColorStop(0.0, pantsPal.light);
+        pantsShinGrad.addColorStop(0.5, pantsPal.base);
+        pantsShinGrad.addColorStop(1.0, pantsPal.dark);
+        ctx.fillStyle = pantsShinGrad;
+      }
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(0, -3.2 * muscle);
+    ctx.quadraticCurveTo(1.8, -3.75 * muscle, 2.8, -3.6 * muscle);
+    ctx.bezierCurveTo(
+      l2 * 0.30, -3.4 * muscle,
+      l2 * 0.62, -3.6 * muscle,
+      blouseEnd - 1.6, -achillesHalfW * 1.42
+    );
+    ctx.quadraticCurveTo(blouseEnd + 0.6, -achillesHalfW * 1.15, blouseEnd, -achillesHalfW * 0.85);
+    ctx.quadraticCurveTo(blouseEnd + 0.8, 0, blouseEnd, achillesHalfW * 0.92);
+    ctx.quadraticCurveTo(blouseEnd + 0.5, achillesHalfW * 1.38, blouseEnd - 2.2, achillesHalfW * 1.45);
+    ctx.moveTo(blouseEnd - 2.2, achillesHalfW * 1.45);
+    ctx.bezierCurveTo(
+      l2 * 0.58, calfBulge * 0.98,
+      l2 * 0.28, calfBulge * 1.05,
+      0, 3.0 * muscle
+    );
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(blouseEnd - 3.6, -achillesHalfW * 0.95);
+    ctx.quadraticCurveTo(blouseEnd - 1.4, 0.2, blouseEnd - 3.0, achillesHalfW * 1.10);
+    ctx.moveTo(blouseEnd - 1.8, -achillesHalfW * 0.85);
+    ctx.quadraticCurveTo(blouseEnd - 0.3, 0.0, blouseEnd - 1.4, achillesHalfW * 0.95);
+    ctx.stroke();
+
+    if (isFrontLeg) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(0.6, -2.4 * muscle);
+      ctx.quadraticCurveTo(2.0, -2.7 * muscle, 3.4, -2.3 * muscle);
+      ctx.moveTo(l2 * 0.22, -2.2 * muscle);
+      ctx.quadraticCurveTo(l2 * 0.52, -2.5 * muscle, blouseEnd - 2.2, -achillesHalfW * 0.95);
+      ctx.stroke();
+    }
+  }
+
+  // Rany na lydce / uszkodzenia tkaniny
+  drawShinWounds(ctx, l2, calfBulge, legDmgRatio, isFrontLeg);
+
+  if (isJuggernaut) {
+    drawJuggernautShinArmor(ctx, l2, calfBulge, achillesHalfW, isFrontLeg);
+  }
+
+  // Cholewka buta rysowana NA wierzchu nogawki (wyzsze buty zakrywaja dol spodni)
+  drawBootCollarOverPants(ctx, shoesStyle, shoesColor, isFrontLeg, muscle, l2, achillesHalfW, v, facing);
+
+  ctx.restore();
+
+  // WOJSKOWY BUT TAKTYCZNY (MILITARY COMBAT BOOT)
+  const shinDx = (ik.footX - ik.kneeX) * facing;
+  const shinDy = ik.footY - ik.kneeY;
+  const localShinAng = Math.atan2(shinDy, shinDx);
+
+  const isSpecialKick = playerRef && (playerRef.kickState === 'SWING' || playerRef.isCharging);
+
+  let targetEffAnkle = ankleRot;
+  let targetFlex = 0;
+
+  if (playerRef && playerRef.isDead) {
+    targetEffAnkle = ankleRot;
+    targetFlex = 0;
+  } else if (playerRef && playerRef.isProne) {
+    targetEffAnkle = ankleRot;
+    const ankleMag = Math.abs(ankleRot);
+    targetFlex = Math.max(0.45, Math.min(0.95, (ankleMag - 0.85) * 1.35));
+  } else if (isSpecialKick && Math.abs(ankleRot) > 1.1) {
+    targetEffAnkle = ankleRot;
+    targetFlex = 0;
+  } else {
+    const shinPerp = localShinAng - Math.PI / 2;
+    const heelToBall = shinPerp + (ankleRot * facing * 0.28);
+    targetEffAnkle = heelToBall * facing;
+
+    if (heelToBall > 0.02) {
+      const t = Math.min(1.0, (heelToBall - 0.02) / 0.85);
+      targetFlex = (0.5 - 0.5 * Math.cos(t * Math.PI)) * 1.25;
+    }
+  }
+
+  const pose = playerRef ? playerRef.pose : {};
+  const flexProp = isFrontLeg ? 'flexFront' : 'flexBack';
+  const effProp = isFrontLeg ? 'effAnkleFront' : 'effAnkleBack';
+
+  if (pose[flexProp] === undefined) pose[flexProp] = targetFlex;
+  if (pose[effProp] === undefined) pose[effProp] = targetEffAnkle;
+
+  let flexSmooth = 0.24;
+  let ankleSmooth = 0.28;
+  if (playerRef && playerRef.isDead) {
+    flexSmooth = 0.85;
+    ankleSmooth = 0.85;
+  } else if (isSpecialKick) {
+    flexSmooth = 0.45;
+    ankleSmooth = 0.55;
+  }
+
+  pose[flexProp] += (targetFlex - pose[flexProp]) * flexSmooth;
+  pose[effProp] = lerpAngle(pose[effProp], targetEffAnkle, ankleSmooth);
+
+  const effAnkle = pose[effProp];
+
+  ctx.save();
+  ctx.translate(ik.footX, ik.footY);
+  ctx.rotate(effAnkle);
+  ctx.scale(facing, 1);
+
+  drawFootwear(ctx, shoesStyle, shoesColor, isFrontLeg, muscle, isSculpted, v);
+
+  ctx.restore();
+  ctx.restore();
+
+  return ik;
+}
+
+/**
+ * Rysuje wylacznie przednia noge (uzywane m.in. w kolejnosc warstw nad bronia/kabura)
+ */
+export function drawFrontLegOnly(ctx, GROUND_Y, p) {
+  if (!p || p.dismembered?.legFront) return;
+
+  const hipX = (p.x + p.w / 2) + p.lastHipShiftX;
+  const hipY = p.y + p.h - 40 + (p.pelvisY !== undefined ? p.pelvisY : -11.8);
+
+  const v = p._cachedVisuals || p.currentClass?.visuals || DEFAULT_VISUALS;
+  v.jetFuel = p.jetFuel;
+  v.jetMax = p.jetMax;
+  if (p.currentClass?.id === 'STRIKER') {
+    v.hasRocketBoots = true;
+  }
+
+  renderIKLeg(
+    ctx,
+    hipX + (2 * p.facing),
+    hipY,
+    p.lastFootFrontX,
+    p.lastFootFrontY,
+    p.thighLen,
+    p.shinLen,
+    p.lastFootFrontAnkle,
+    p.facing,
+    v.jerseyStripe,
+    v.jerseyStripe,
+    v.bootColor,
+    true,
+    v,
+    p,
+    'right'
+  );
+}
