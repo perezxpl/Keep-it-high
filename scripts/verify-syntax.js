@@ -395,7 +395,7 @@ const LEGACY_CAPS = {
   'js/main.js': 1536
 };
 
-const IGNORED_DIRS = new Set(['node_modules', '.codegraph', 'reports', 'assets', '.git']);
+const IGNORED_DIRS = new Set(['node_modules', '.codegraph', 'reports', 'assets', '.git', 'dist']);
 const checkedLineFiles = [];
 
 function scanSourceFilesForLineLimit(dir) {

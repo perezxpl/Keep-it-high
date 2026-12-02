@@ -4,3 +4,4 @@ server/node_modules/
 Thumbs.db
 reports/*.png
 .codegraph/
+dist/

@@ -4,12 +4,15 @@
   "description": "Keep-it-high 2D physics combat arena",
   "type": "module",
   "scripts": {
+    "build": "node scripts/build-static.mjs",
     "verify": "node --experimental-vm-modules scripts/verify-syntax.js",
+    "test:ci": "node scripts/test-arena2-collisions-fire.js && node scripts/test-arena3-bridge-destruction.js && node scripts/test-arena3-towers.js && node scripts/test-hazards-physics.js && node scripts/test-headshot-callouts.js && node scripts/test-kill-scoring-backfill.js && node scripts/test-respawn-safety.js && node scripts/test-weapon-swap-prompt.js",
     "playtest": "node scripts/ai-playtest.js",
     "playtest:a5": "node scripts/ai-playtest.js --arena=arena-5 --duration=25",
     "playtest:a3": "node scripts/ai-playtest.js --arena=arena-3 --duration=25"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "playwright": "^1.57.0"
   }
 }

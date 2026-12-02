@@ -146,3 +146,10 @@ npm run playtest:a3
 ```
 Opcje CLI: `--arena=arena-5|arena-3|arena-4`, `--duration=25`, `--bots=5`, `--headless=true|false`, `--port=8000`.
 Watchdog monitoruje: `TELEPORT_ANOMALY`, `BLOCK_PENETRATION`, `FALLING_BLOCK_GLITCH`, `SURFACE_JITTER`, `BLOCK_STATE_DESYNC`, `FRAME_STUTTER` (> 28 ms) i zapisuje raport do `reports/latest-playtest.md` oraz `reports/latest-playtest.json`. Po zmianach w fizyce lub renderowaniu uruchom test i usuń wykryte anomalie przed zakończeniem zadania.
+
+## 8. Build Produkcyjny (`esbuild`) i Bramka CI (`.github/workflows/static.yml`)
+- **Praca lokalna bez zmian**: lokalnie gra uruchamia się bezpośrednio ze źródłowego `index.html`, `js/main.js` i `css/*.css` (bez żadnego etapu budowania).
+- **Komendy CI / produkcyjne**:
+  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/`.
+  - `npm run build` — generuje produkcyjny katalog `dist/` (`scripts/build-static.mjs` + `esbuild` dla 1 paczki JS i 1 paczki CSS + kopia `assets/`).
+- Katalog `dist/` jest objęty `.gitignore` i ignorowany przez `scripts/verify-syntax.js`; generuje się go wyłącznie automatycznie w CI przed publikacją GitHub Pages lub lokalnie na żądanie.
