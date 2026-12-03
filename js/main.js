@@ -24,7 +24,7 @@ import {
   drawGrenadeTrajectory, isCeilingBlockingStand
 } from './player.js';
 import { updateProjectiles, drawProjectiles } from './projectiles.js';
-import { renderArenaBackground, renderArenaForeground, getActiveArena, DEBUG_COLLIDERS, drawDebugColliders, isDebugCollidersEnabled } from './renderer.js';
+import { renderArenaBackground, renderArenaForeground, getActiveArena, DEBUG_COLLIDERS, drawDebugColliders, isDebugCollidersEnabled, drawArenaOverscrollMaskAndFrame } from './renderer.js';
 import {
   obstacles, checkObstacleCollisions, checkPlayerPlatformLanding, drawObstacles, resetObstacles,
   updateProceduralObstacles, updateProceduralBirds, switchArena, activeArenaId,
@@ -848,15 +848,11 @@ function draw() {
     return;
   }
 
-  if (!isGameLive) {
-    if (ctx) {
-      ctx.save();
-      ctx.fillStyle = '#050810';
-      ctx.fillRect(0, 0, (canvas && canvas.width) ? canvas.width : W, (canvas && canvas.height) ? canvas.height : H);
-      ctx.restore();
-    }
-    return;
+  if (ctx) {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
   }
+  if (!isGameLive) return;
 
   beginSection('bg');
   renderArenaBackground(ctx, camera);
@@ -1136,6 +1132,7 @@ function draw() {
 
   drawShockwaves(ctx, camera);
   drawLighting(ctx, camera, activeArenaId);
+  drawArenaOverscrollMaskAndFrame(ctx, camera, activeArenaId);
   endSection('fx_lighting');
 
   ctx.restore();

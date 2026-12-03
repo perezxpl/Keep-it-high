@@ -71,6 +71,9 @@ const {
   isTouchCameraActive,
   getMobileThumbSafeMetrics,
   getArenaCameraProfile,
+  getArenaVisualBounds,
+  computeArenaOverscrollState,
+  drawArenaOverscrollMaskAndFrame,
   worldToScreen,
   screenToWorld
 } = await import('../js/camera.js');
@@ -275,5 +278,129 @@ assert.strictEqual(isPlayerCulledByCamera(edgePlayer, camera), false, 'Gracz prz
 const projBounds = getProjectileViewBounds({ canvas: { width: 844 } }, 100);
 assert.ok(Math.abs(projBounds.viewLeft - (camera.x - 100)) < 1e-6, 'getProjectileViewBounds.viewLeft musi uwzgledniac ujemne camera.x');
 assert.ok(Math.abs(projBounds.viewRight - (camera.x + (844 / camera.zoom) + 100)) < 1e-6, 'getProjectileViewBounds.viewRight musi uwzgledniac zoom i camera.x');
+
+// =========================================================================
+// TEST 4: getArenaVisualBounds oraz globalna maska overscrollu (#000000 + ramka)
+// =========================================================================
+function createMockDrawCtx() {
+  const ops = { fillRects: [], strokes: [], colors: [], gradients: [] };
+  let _fillStyle = '#000000';
+  let _strokeStyle = '#000000';
+  return {
+    ops,
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    set fillStyle(v) { _fillStyle = v; },
+    get fillStyle() { return _fillStyle; },
+    set strokeStyle(v) { _strokeStyle = v; },
+    get strokeStyle() { return _strokeStyle; },
+    lineWidth: 1,
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    shadowBlur: 0,
+    createLinearGradient(x0, y0, x1, y1) {
+      const g = { x0, y0, x1, y1, stops: [] };
+      g.addColorStop = (off, col) => g.stops.push({ off, col });
+      ops.gradients.push(g);
+      return g;
+    },
+    fillRect(x, y, w, h) {
+      ops.fillRects.push({ x, y, w, h, fill: _fillStyle });
+      if (typeof _fillStyle === 'string') ops.colors.push(_fillStyle);
+    },
+    stroke() {
+      ops.strokes.push({ strokeStyle: _strokeStyle, lineWidth: this.lineWidth });
+    }
+  };
+}
+
+// 4a. Dokładne granice dla Aren 2-5
+arena5State.currentFloorY = 1200;
+arena5State.recyclerY = 1600;
+assert.deepStrictEqual(getArenaVisualBounds('ARENA_2'), { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 1600 });
+assert.deepStrictEqual(getArenaVisualBounds('ARENA_3'), { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 });
+assert.deepStrictEqual(getArenaVisualBounds('ARENA_4'), { key: 'ARENA_4', left: 0, right: 3800, top: 0, bottom: 1500 });
+assert.deepStrictEqual(getArenaVisualBounds('ARENA_5'), { key: 'ARENA_5', left: 0, right: 1600, top: null, bottom: 1224 });
+
+// Arena 5 z podniesiona wieza i aktywnym utylizatorem nie obcina utylizatora
+arena5State.currentFloorY = 700;
+arena5State.recyclerY = 780;
+const a5RaisedBounds = getArenaVisualBounds('ARENA_5');
+assert.ok(a5RaisedBounds.bottom >= 816, `Arena 5 z podniesiona wieza musi obejmowac utylizator (bottom=${a5RaisedBounds.bottom})`);
+arena5State.currentFloorY = 1200;
+arena5State.recyclerY = 1600;
+
+// 4b. Desktop (1920x1080): zero overscrollu i zero operacji rysowania maski na wszystkich 4 arenach
+for (const arena of ARENA_SCENARIOS) {
+  setViewport(1920, 1080, false);
+  setCameraArenaId(arena.id);
+  setCameraGroundY(arena.groundY);
+  const p = { x: 120, y: arena.floorY, w: 24, h: 70, vx: 0, vy: 0, facing: 1, isDead: false };
+  updateCamera(p, null);
+  const st = computeArenaOverscrollState(camera, arena.id);
+  assert.strictEqual(st.hasAnyOverscroll, false, `Desktop ${arena.id}: brak overscrollu dla maski`);
+  const dCtx = createMockDrawCtx();
+  drawArenaOverscrollMaskAndFrame(dCtx, camera, arena.id);
+  assert.strictEqual(dCtx.ops.fillRects.length, 0, `Desktop ${arena.id}: maska nie rysuje zadnych prostokatow`);
+  assert.strictEqual(dCtx.ops.strokes.length, 0, `Desktop ${arena.id}: ramka nie rysuje linii na desktopie`);
+}
+
+// 4c. Mobile (844x390 i 667x375): maska #000000 dokladnie poza granicami, bez zakrycia gracza
+for (const vp of MOBILE_VIEWPORTS) {
+  for (const arena of ARENA_SCENARIOS) {
+    setViewport(vp.width, vp.height, true);
+    setCameraArenaId(arena.id);
+    setCameraGroundY(arena.groundY);
+    const profile = getArenaCameraProfile(arena.id);
+    const bounds = getArenaVisualBounds(arena.id);
+
+    // Scenariusz lewej sciany oraz prawej sciany (przy podlodze/dole)
+    for (const edgeCase of [
+      { label: 'lewa-krawedz', x: profile.minX, y: arena.floorY },
+      { label: 'prawa-krawedz', x: profile.maxX - 24, y: arena.floorY }
+    ]) {
+      camera._initialized = false;
+      const p = { x: edgeCase.x, y: edgeCase.y, w: 24, h: 70, vx: 0, vy: 0, facing: 1, isDead: false };
+      updateCamera(p, null);
+      const st = computeArenaOverscrollState(camera, arena.id);
+      assert.strictEqual(st.hasAnyOverscroll, true, `${arena.id}@${vp.width}x${vp.height} ${edgeCase.label}: oczekiwano aktywnego overscrollu`);
+
+      if (edgeCase.label === 'lewa-krawedz') {
+        assert.ok(st.overscrollLeft && st.leftMaskRect, `${arena.id} ${edgeCase.label}: brak lewej maski`);
+        assert.ok(st.leftMaskRect.x <= camera.x, 'Lewa maska musi siegac co najmniej do lewej krawedzi kamery');
+        assert.ok(st.leftMaskRect.x + st.leftMaskRect.w >= bounds.left, 'Lewa maska musi pokrywac obszar do x=bounds.left');
+      } else {
+        assert.ok(st.overscrollRight && st.rightMaskRect, `${arena.id} ${edgeCase.label}: brak prawej maski`);
+        assert.ok(st.rightMaskRect.x <= bounds.right, 'Prawa maska musi zaczynac sie przy x=bounds.right');
+        assert.ok(st.rightMaskRect.x + st.rightMaskRect.w >= camera.x + camera.viewWidth, 'Prawa maska musi siegac za prawa krawedz kamery');
+      }
+
+      if (camera.y + camera.viewHeight > bounds.bottom + (0.25 / camera.zoom)) {
+        assert.ok(st.overscrollBottom && st.bottomMaskRect, `${arena.id} ${edgeCase.label}: brak dolnej maski`);
+        assert.ok(st.bottomMaskRect.y <= bounds.bottom, 'Dolna maska musi zaczynac sie przy y=bounds.bottom');
+        assert.ok(st.bottomMaskRect.y + st.bottomMaskRect.h >= camera.y + camera.viewHeight, 'Dolna maska musi pokrywac dol ekranu');
+      }
+
+      // Weryfikacja, ze zadna maska nie zaslania wnetrza/pozycji ekranowej gracza (margines 1px stykowej ramki)
+      const pScreenCenter = worldToScreen(p.x + p.w * 0.5, p.y + p.h * 0.5, camera);
+      const maskRects = [st.leftMaskRect, st.rightMaskRect, st.bottomMaskRect, st.topMaskRect].filter(Boolean);
+      for (const mr of maskRects) {
+        const mTL = worldToScreen(mr.x, mr.y, camera);
+        const mBR = worldToScreen(mr.x + mr.w, mr.y + mr.h, camera);
+        const insideMask = pScreenCenter.x >= mTL.x && pScreenCenter.x <= mBR.x && pScreenCenter.y >= mTL.y && pScreenCenter.y <= mBR.y;
+        assert.strictEqual(insideMask, false, `${arena.id}@${vp.width}x${vp.height} ${edgeCase.label}: maska nie moze zaslaniac gracza`);
+      }
+
+      const mCtx = createMockDrawCtx();
+      drawArenaOverscrollMaskAndFrame(mCtx, camera, arena.id);
+      assert.ok(mCtx.ops.colors.includes('#000000'), `${arena.id} ${edgeCase.label}: maska musi uzywac czystej czerni #000000`);
+      assert.ok(mCtx.ops.gradients.length >= 1, `${arena.id} ${edgeCase.label}: musi rysowac subtelna winiete przy granicy`);
+      assert.ok(mCtx.ops.strokes.length === 1 && mCtx.ops.strokes[0].strokeStyle === 'rgba(148, 163, 184, 0.28)', `${arena.id} ${edgeCase.label}: musi rysowac stonowana ramke granicy`);
+    }
+  }
+}
 
 console.log('TEST-MOBILE-CAMERA-SAFEZONE PASSED');

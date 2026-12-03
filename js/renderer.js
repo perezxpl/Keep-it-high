@@ -80,7 +80,9 @@ export {
   devZoomLevel,
   setDevZoom,
   triggerScreenShake,
-  shakeImpulse
+  shakeImpulse,
+  getArenaVisualBounds,
+  drawArenaOverscrollMaskAndFrame
 } from './camera.js';
 
 export {

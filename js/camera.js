@@ -1200,3 +1200,154 @@ export function updateMenuCamera() {
   camera.shakeX = 0;
   camera.shakeY = 0;
 }
+
+/**
+ * Zwraca dokładne logiczno-wizualne granice aktywnej areny w przestrzeni świata.
+ * Spójne z computeEffectiveCameraBounds oraz dolnymi elementami (kwas, rzeka, magma, dno szybu).
+ */
+export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
+  const key = normalizeCameraArenaKey(arenaId);
+  if (key === 'ARENA_5') {
+    const a5FloorY = (arena5State && typeof arena5State.currentFloorY === 'number')
+      ? arena5State.currentFloorY
+      : (typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number'
+        ? window.arena5State.currentFloorY
+        : 1200);
+    const recyclerVisible = (arena5State && typeof arena5State.recyclerY === 'number' && arena5State.recyclerY < 1200);
+    const bottom = recyclerVisible
+      ? Math.max(a5FloorY + 24, arena5State.recyclerY + 36)
+      : (a5FloorY + 24);
+    return { key: 'ARENA_5', left: 0, right: 1600, top: null, bottom };
+  }
+  if (key === 'ARENA_4') {
+    return { key: 'ARENA_4', left: 0, right: 3800, top: 0, bottom: 1500 };
+  }
+  if (key === 'ARENA_3') {
+    return { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 };
+  }
+  return { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 1600 };
+}
+
+/**
+ * Wylicza stan aktywnego overscrollu i prostokąty czarnej maski w przestrzeni świata.
+ */
+export function computeArenaOverscrollState(
+  cam = camera,
+  arenaId = getCameraArenaId(),
+  canvasW = getCanvasLogicalWidth(),
+  canvasH = getCanvasLogicalHeight()
+) {
+  const bounds = getArenaVisualBounds(arenaId);
+  const zoom = (cam && typeof cam.zoom === 'number' && cam.zoom > 0) ? cam.zoom : 1;
+  const viewWidth = (cam && typeof cam.viewWidth === 'number' && cam.viewWidth > 0) ? cam.viewWidth : (canvasW / zoom);
+  const viewHeight = (cam && typeof cam.viewHeight === 'number' && cam.viewHeight > 0) ? cam.viewHeight : (canvasH / zoom);
+  const camX = ((cam && typeof cam.x === 'number') ? cam.x : 0) + ((cam && typeof cam.shakeX === 'number') ? cam.shakeX : 0);
+  const camY = ((cam && typeof cam.y === 'number') ? cam.y : 0) + ((cam && typeof cam.shakeY === 'number') ? cam.shakeY : 0);
+
+  const eps = 0.25 / zoom;
+  const overscrollLeft = camX < (bounds.left - eps);
+  const overscrollRight = (camX + viewWidth) > (bounds.right + eps);
+  const overscrollBottom = (camY + viewHeight) > (bounds.bottom + eps);
+  const overscrollTop = (bounds.top !== null && typeof bounds.top === 'number') && (camY < (bounds.top - eps));
+  const hasAnyOverscroll = overscrollLeft || overscrollRight || overscrollTop || overscrollBottom;
+
+  const pad = Math.max(500, viewWidth, viewHeight);
+  // 0.5px ekranowego zachodzenia pod 2px ramkę krawędziową + nakładanie w narożnikach przeciw 1px prześwitom przy ułamkowym zoomie
+  const overlap = 0.5 / zoom;
+  const outerLeft = Math.min(camX - pad, bounds.left - pad);
+  const outerRight = Math.max(camX + viewWidth + pad, bounds.right + pad);
+  const outerTop = Math.min(camY - pad, (bounds.top !== null ? bounds.top : camY) - pad);
+  const outerBottom = Math.max(camY + viewHeight + pad, bounds.bottom + pad);
+
+  return {
+    bounds,
+    zoom,
+    camX,
+    camY,
+    viewWidth,
+    viewHeight,
+    overscrollLeft,
+    overscrollRight,
+    overscrollTop,
+    overscrollBottom,
+    hasAnyOverscroll,
+    overlap,
+    leftMaskRect: overscrollLeft
+      ? { x: outerLeft, y: outerTop, w: (bounds.left + overlap) - outerLeft, h: outerBottom - outerTop }
+      : null,
+    rightMaskRect: overscrollRight
+      ? { x: bounds.right - overlap, y: outerTop, w: outerRight - (bounds.right - overlap), h: outerBottom - outerTop }
+      : null,
+    bottomMaskRect: overscrollBottom
+      ? { x: outerLeft, y: bounds.bottom - overlap, w: outerRight - outerLeft, h: outerBottom - (bounds.bottom - overlap) }
+      : null,
+    topMaskRect: overscrollTop
+      ? { x: outerLeft, y: outerTop, w: outerRight - outerLeft, h: (bounds.top + overlap) - outerTop }
+      : null
+  };
+}
+
+/**
+ * Rysuje wspólną czarną maskę (#000000) poza granicami areny oraz subtelną taktyczną ramkę z winietą.
+ * Wywoływana w przestrzeni świata po zakończeniu rysowania świata/oświetlenia, a przed HUD-em.
+ * Na desktopie bez overscrollu zwraca natychmiast bez żadnego wpływu na obraz.
+ */
+export function drawArenaOverscrollMaskAndFrame(ctx, cam = camera, arenaId = getCameraArenaId()) {
+  if (!ctx) return;
+  const state = computeArenaOverscrollState(cam, arenaId);
+  if (!state.hasAnyOverscroll) return;
+
+  const { bounds, zoom, camX, camY, viewWidth, viewHeight } = state;
+  const visLeft = Math.max(bounds.left, camX);
+  const visRight = Math.min(bounds.right, camX + viewWidth);
+  const visTop = (bounds.top !== null) ? Math.max(bounds.top, camY) : camY;
+  const visBottom = Math.min(bounds.bottom, camY + viewHeight);
+  const vignetteDepth = 20 / zoom;
+
+  ctx.save();
+  ctx.globalAlpha = 1.0;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.shadowBlur = 0;
+
+  // 1. Jednolita czerń (#000000) poza prostokątem areny (z 1px nakładaniem przeciw prześwitom przy ułamkowym zoomie)
+  ctx.fillStyle = '#000000';
+  for (const r of [state.leftMaskRect, state.rightMaskRect, state.bottomMaskRect, state.topMaskRect]) {
+    if (r && r.w > 0 && r.h > 0) {
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+    }
+  }
+
+  // 2. Wewnętrzna subtelna winieta (20px ekranowe do środka) i linia krawędziowa (2px ekranowe)
+  const edges = [];
+  if (state.overscrollLeft && visBottom > visTop) {
+    edges.push({ gx0: bounds.left, gy0: 0, gx1: bounds.left + vignetteDepth, gy1: 0, rx: bounds.left, ry: visTop, rw: vignetteDepth, rh: visBottom - visTop, lx1: bounds.left, ly1: visTop, lx2: bounds.left, ly2: visBottom });
+  }
+  if (state.overscrollRight && visBottom > visTop) {
+    edges.push({ gx0: bounds.right, gy0: 0, gx1: bounds.right - vignetteDepth, gy1: 0, rx: bounds.right - vignetteDepth, ry: visTop, rw: vignetteDepth, rh: visBottom - visTop, lx1: bounds.right, ly1: visTop, lx2: bounds.right, ly2: visBottom });
+  }
+  if (state.overscrollBottom && visRight > visLeft) {
+    edges.push({ gx0: 0, gy0: bounds.bottom, gx1: 0, gy1: bounds.bottom - vignetteDepth, rx: visLeft, ry: bounds.bottom - vignetteDepth, rw: visRight - visLeft, rh: vignetteDepth, lx1: visLeft, ly1: bounds.bottom, lx2: visRight, ly2: bounds.bottom });
+  }
+  if (state.overscrollTop && visRight > visLeft) {
+    edges.push({ gx0: 0, gy0: bounds.top, gx1: 0, gy1: bounds.top + vignetteDepth, rx: visLeft, ry: bounds.top, rw: visRight - visLeft, rh: vignetteDepth, lx1: visLeft, ly1: bounds.top, lx2: visRight, ly2: bounds.top });
+  }
+
+  for (const edge of edges) {
+    const grad = ctx.createLinearGradient(edge.gx0, edge.gy0, edge.gx1, edge.gy1);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(edge.rx, edge.ry, edge.rw, edge.rh);
+  }
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.lineWidth = 2 / zoom;
+  ctx.beginPath();
+  for (const edge of edges) {
+    ctx.moveTo(edge.lx1, edge.ly1);
+    ctx.lineTo(edge.lx2, edge.ly2);
+  }
+  ctx.stroke();
+
+  ctx.restore();
+}

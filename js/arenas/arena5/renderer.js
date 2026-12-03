@@ -957,12 +957,10 @@ function drawBottomRecycler(ctx, camera) {
 
   // Czerwona poświata dolnej strefy śmierci (bez createLinearGradient)
   const pulse = 0.75 + 0.25 * Math.sin(performance.now() * 0.02);
-  const viewHeight = camera.viewHeight || (1080 / (camera.zoom || 0.75));
-  const fillDepth = Math.max(110, (camera.y + viewHeight + 120) - bottomY);
   ctx.fillStyle = `rgba(220, 38, 38, ${0.32 * pulse})`;
   ctx.fillRect(camera.x - 50, bottomY - 40, viewWidth + 100, 70);
   ctx.fillStyle = 'rgba(153, 27, 27, 0.92)';
-  ctx.fillRect(camera.x - 50, bottomY + 10, viewWidth + 100, fillDepth);
+  ctx.fillRect(camera.x - 50, bottomY + 10, viewWidth + 100, 110);
 
   // Zębate laserowe linie mielenia
   ctx.strokeStyle = `rgba(254, 202, 202, ${pulse})`;

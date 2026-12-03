@@ -9,7 +9,6 @@ import {
   getRightOvalPoints,
   drawBasaltRiverCliff,
   drawRiverWaterZone,
-  drawArena3EdgeOverscroll,
   resetTerrainRenderCache
 } from './terrainRenderer.js';
 import {
@@ -88,7 +87,6 @@ export function drawArena3Foreground(ctx, camera) {
 
   // WARSTWA 3: STREFA WODY - RZEKA I GŁĘBIA ŚMIERTELNA
   drawRiverWaterZone(ctx, camL, camR);
-  drawArena3EdgeOverscroll(ctx, camL, camR, camB);
 
   // WARSTWA 4: POMOSTY, KŁADKI RAMP, GNIAZDA OBSERWACYJNE I LINY NOŚNE
   drawGentleBridgeApproach(ctx, true, camL, camR, camT, camB);
