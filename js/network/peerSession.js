@@ -176,6 +176,12 @@ function setupConnection(conn, isHost) {
         player.facing = spawns.host.facing;
       }
       const isA2 = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
+      const clientSpawnPayload = spawns.client
+        ? {
+            ...spawns.client,
+            relY: Math.round((GROUND_Y - spawns.client.y) * 10) / 10
+          }
+        : null;
 
       conn.send({
         type: 'init_sync',
@@ -195,13 +201,14 @@ function setupConnection(conn, isHost) {
         acidState: isA2 && typeof ACID_SURGE_SYSTEM !== 'undefined' ? {
           state: ACID_SURGE_SYSTEM.state,
           timer: Math.round(ACID_SURGE_SYSTEM.timer * 10) / 10,
-          currentY: Math.round(ACID_SURGE_SYSTEM.currentY)
+          currentY: Math.round(ACID_SURGE_SYSTEM.currentY),
+          relCurrentY: Math.round((GROUND_Y - ACID_SURGE_SYSTEM.currentY) * 10) / 10
         } : null,
         zombieMode: isZombieModeActive(),
         a3State: (typeof window !== 'undefined' && typeof window.serializeArena3State === 'function') ? window.serializeArena3State() : null,
         a4State: (typeof window !== 'undefined' && typeof window.serializeArena4State === 'function') ? window.serializeArena4State() : null,
         a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
-        clientSpawn: spawns.client
+        clientSpawn: clientSpawnPayload
       });
 
       broadcastNetworkPacket({

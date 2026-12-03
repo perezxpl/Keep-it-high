@@ -121,11 +121,12 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
     yaw: initialYaw,
     targetYaw: initialYaw,
     shootPoseWeight: 0,
-    gaitMode: 'run',
+    gaitMode: 'IDLE',
     targetX: startX,
     targetY: initialGroundY - 70,
     groundY: initialGroundY,
     currentGroundY: initialGroundY,
+    targetGroundY: initialGroundY,
     hasReceivedState: false,
     stridePhase: 0,
     isJetpacking: false,
@@ -248,8 +249,22 @@ export function updateAllRemotePlayers(groundY) {
   for (const rp of activeList) {
     if (!rp || !rp.active) continue;
 
-    if (typeof rp.groundY !== 'number') rp.groundY = groundY;
-    if (typeof rp.currentGroundY !== 'number') rp.currentGroundY = rp.groundY;
+    const refGroundY = (typeof groundY === 'number' && !Number.isNaN(groundY) && groundY > 0) ? groundY : GROUND_Y;
+    if (typeof rp._relGroundY === 'number' && !Number.isNaN(rp._relGroundY) && typeof refGroundY === 'number') {
+      rp.groundY = refGroundY - rp._relGroundY;
+    } else if (typeof rp.groundY !== 'number' || rp.groundY <= 0) {
+      rp.groundY = refGroundY;
+    }
+
+    if (typeof rp._relY === 'number' && !Number.isNaN(rp._relY) && typeof refGroundY === 'number') {
+      rp.targetY = refGroundY - rp._relY;
+    }
+    if (typeof rp._relCurrentGroundY === 'number' && !Number.isNaN(rp._relCurrentGroundY) && typeof refGroundY === 'number') {
+      rp.targetGroundY = refGroundY - rp._relCurrentGroundY;
+    }
+    if (typeof rp._relAimY === 'number' && !Number.isNaN(rp._relAimY) && typeof refGroundY === 'number') {
+      rp.aimY = refGroundY - rp._relAimY;
+    }
 
     // Spadek timerow animacji i wystrzalu
     if (rp.shootCooldown > 0) rp.shootCooldown--;
@@ -261,6 +276,12 @@ export function updateAllRemotePlayers(groundY) {
     if (rp.juggernautDeployAnim > 0) rp.juggernautDeployAnim = Math.max(0, rp.juggernautDeployAnim - 0.018);
 
     // Plynna interpolacja pozycji (lerp)
+    const effColH = (rp.staggerTimer > 0) ? 15 : ((rp.isProne) ? (rp.hitboxHeight || 26) : (rp.h || 70));
+    if (typeof rp._lastColH === 'number' && rp._lastColH !== effColH && rp.onGround && rp.hasReceivedState) {
+      rp.y -= (effColH - rp._lastColH);
+    }
+    rp._lastColH = effColH;
+
     const targetX = (typeof rp.targetX === 'number') ? rp.targetX : rp.x;
     const targetY = (typeof rp.targetY === 'number') ? rp.targetY : rp.y;
     const dx = targetX - rp.x;
@@ -277,12 +298,28 @@ export function updateAllRemotePlayers(groundY) {
       // Pierwsza klatka lub duzy przeskok (respawn / teleport / catch-up)
       rp.x = targetX;
       rp.y = targetY;
+      if (rp.targetGroundY !== undefined) {
+        rp.currentGroundY = rp.targetGroundY;
+      } else {
+        rp.currentGroundY = rp.onGround ? (rp.y + effColH) : null;
+      }
+      if (rp.pose && dist > 130) {
+        rp.pose.initialized = false;
+      }
       rp.burnTimer = 0;
       rp.burnIntensity = 0;
       rp.burnAttacker = null;
     } else {
       rp.x += dx * 0.65;
       rp.y += dy * 0.65;
+      if (rp.onGround && !rp.isJumping) {
+        const groundOffsetFromTop = (typeof rp.targetGroundY === 'number' && typeof targetY === 'number')
+          ? (rp.targetGroundY - targetY)
+          : effColH;
+        rp.currentGroundY = rp.y + groundOffsetFromTop;
+      } else {
+        rp.currentGroundY = null;
+      }
     }
 
     // Obrot i orientacja sylwetki (yaw) - plynna interpolacja katowa
@@ -307,7 +344,7 @@ export function updateAllRemotePlayers(groundY) {
     if (typeof rp.shootPoseWeight !== 'number') rp.shootPoseWeight = targetPoseWeight;
     else rp.shootPoseWeight += (targetPoseWeight - rp.shootPoseWeight) * 0.25;
 
-    if (!rp.gaitMode) rp.gaitMode = 'run';
+    if (!rp.gaitMode) rp.gaitMode = Math.abs(rp.vx || 0) > 0.1 ? 'JOG' : 'IDLE';
 
     // Animacja biegu / cyklu chodu
     const rSpeed = Math.abs(rp.vx || 0);
@@ -356,6 +393,14 @@ export function updateAllRemotePlayers(groundY) {
       remotePlayer.isJetpacking = firstActive.isJetpacking;
       remotePlayer.onGround = firstActive.onGround;
       remotePlayer.currentGroundY = firstActive.currentGroundY;
+      remotePlayer.groundY = firstActive.groundY;
+      remotePlayer.h = firstActive.h;
+      remotePlayer.w = firstActive.w;
+      remotePlayer.hitboxHeight = firstActive.hitboxHeight;
+      remotePlayer.pelvisY = firstActive.pelvisY;
+      remotePlayer.gaitMode = firstActive.gaitMode;
+      remotePlayer.staggerTimer = firstActive.staggerTimer;
+      remotePlayer.staggerLanded = firstActive.staggerLanded;
       remotePlayer.shootPoseTimer = firstActive.shootPoseTimer;
       remotePlayer.muzzleFlashTimer = firstActive.muzzleFlashTimer;
       remotePlayer.weaponKickback = firstActive.weaponKickback;

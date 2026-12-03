@@ -126,3 +126,38 @@ export function resolveRemoteSender(senderId) {
   const active = getActiveRemotePlayers();
   return active[0] || remotePlayer;
 }
+
+/**
+ * Koduje wspolrzedna Y jako wzgledna wysokosc względem lokalnego GROUND_Y
+ * (dodatnia = ponad podłogą, ujemna = poniżej).
+ */
+export function encodeNetworkY(worldY, baseGroundY = 1000) {
+  if (typeof worldY !== 'number' || Number.isNaN(worldY)) return undefined;
+  const refGround = (typeof baseGroundY === 'number' && !Number.isNaN(baseGroundY) && baseGroundY > 0) ? baseGroundY : 1000;
+  return Math.round((refGround - worldY) * 10) / 10;
+}
+
+/**
+ * Dekoduje wspolrzedna Y z pakietu sieciowego z priorytetem dla relY (wzgledem lokalnego GROUND_Y),
+ * dzieki czemu pozycja pionowa jest w 100% niezalezna od rozdzielczosci i GROUND_Y nadawcy/odbiorcy.
+ */
+export function decodeNetworkY(rawY, relY, baseGroundY = 1000) {
+  const refGround = (typeof baseGroundY === 'number' && !Number.isNaN(baseGroundY) && baseGroundY > 0) ? baseGroundY : 1000;
+  if (typeof relY === 'number' && !Number.isNaN(relY)) {
+    return refGround - relY;
+  }
+  return (typeof rawY === 'number' && !Number.isNaN(rawY)) ? rawY : undefined;
+}
+
+/**
+ * Zwraca efektywna wysokosc kolizyjna postaci uzywana do wyznaczenia pozycji stop (y + colH).
+ */
+export function resolveEffectiveCollisionHeight(entity) {
+  if (!entity) return 70;
+  if (entity.isZombie && !entity.isDead) {
+    return entity.isCrawling ? (entity.h || 26) : 70;
+  }
+  if (entity.staggerTimer > 0) return 15;
+  if (entity.isProne) return entity.hitboxHeight || 26;
+  return entity.h || 70;
+}

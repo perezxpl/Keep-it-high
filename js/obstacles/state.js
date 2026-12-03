@@ -872,13 +872,22 @@ export function switchArena(arenaId, playerObj, botObj) {
     if (playerObj) {
       const isClient = isLocalClientPlayer(playerObj);
       const spawnIdx = isClient ? 1 : 0;
+      const pHeight = playerObj.h || 70;
+      const rawSpawnY = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].y : 350;
       playerObj.x = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].x : (isClient ? 3470 : 520);
-      playerObj.y = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].y : 390;
+      playerObj.y = rawSpawnY - (pHeight - 70);
+      playerObj.prevX = playerObj.x;
+      playerObj.prevY = playerObj.y;
+      playerObj.oldX = playerObj.x;
+      playerObj.oldY = playerObj.y;
       playerObj.vx = 0;
       playerObj.vy = 0;
       playerObj.facing = isClient ? -1 : 1;
       playerObj.isJumping = false;
       playerObj.isDead = false;
+      playerObj.onGround = true;
+      playerObj.groundY = 1350;
+      playerObj.currentGroundY = playerObj.y + pHeight;
       playerObj.hp = playerObj.maxHp || 100;
       playerObj.respawnTimer = 0;
       restorePlayerArmoryLoadout(playerObj);
@@ -893,6 +902,7 @@ export function switchArena(arenaId, playerObj, botObj) {
       b.active = true;
       b.isHolstered = false;
       b.holsterWeight = 0;
+      const bHeight = b.h || 70;
       const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
         (deathmatchState && deathmatchState.mode === 'FFA') ||
         (deathmatchConfig && deathmatchConfig.mode === 'FFA');
@@ -902,20 +912,27 @@ export function switchArena(arenaId, playerObj, botObj) {
         const spawnIdx = ((idx + 1) % (currentArena.spawns.length - 1)) + 1;
         s = currentArena.spawns[spawnIdx] || currentArena.spawns[1];
         b.x = s.x;
-        b.y = s.y;
+        b.y = s.y - (bHeight - 70);
         b.facing = s.facing || (b.x < 2000 ? 1 : -1);
       } else {
         s = isCyan
-          ? ((currentArena.spawns && currentArena.spawns[0]) || { x: 520, y: 390, facing: 1 })
-          : ((currentArena.spawns && currentArena.spawns[1]) || { x: 3080, y: 390, facing: -1 });
+          ? ((currentArena.spawns && currentArena.spawns[0]) || { x: 520, y: 350, facing: 1 })
+          : ((currentArena.spawns && currentArena.spawns[1]) || { x: 3080, y: 350, facing: -1 });
         b.x = s.x + (isCyan ? ((Math.floor(idx / 2) + 1) * 60) : -((Math.floor(idx / 2) + 1) * 60));
-        b.y = s.y;
+        b.y = s.y - (bHeight - 70);
         b.facing = s.facing || (isCyan ? 1 : -1);
       }
+      b.prevX = b.x;
+      b.prevY = b.y;
+      b.oldX = b.x;
+      b.oldY = b.y;
       b.vx = 0;
       b.vy = 0;
       b.isJumping = false;
       b.isDead = false;
+      b.onGround = true;
+      b.groundY = 1350;
+      b.currentGroundY = b.y + bHeight;
       b.hp = b.maxHp || 100;
       b.respawnTimer = 0;
       b.ragdoll = null;

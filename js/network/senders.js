@@ -17,7 +17,8 @@ import {
   broadcastNetworkPacket,
   isNetworkActive,
   isMatchHost,
-  isMatchActive
+  isMatchActive,
+  encodeNetworkY
 } from './state.js';
 
 export function sendPlayerState(localPlayer) {
@@ -48,13 +49,27 @@ export function sendPlayerState(localPlayer) {
     }
   }
 
+  const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
+  const curGroundY = (typeof localPlayer.currentGroundY === 'number' && !Number.isNaN(localPlayer.currentGroundY))
+    ? Math.round(localPlayer.currentGroundY * 10) / 10
+    : null;
+  const relCurGroundY = (curGroundY !== null)
+    ? encodeNetworkY(curGroundY, refGroundY)
+    : null;
+  const basePlayerGroundY = (typeof localPlayer.groundY === 'number' && !Number.isNaN(localPlayer.groundY) && localPlayer.groundY > 0)
+    ? Math.round(localPlayer.groundY * 10) / 10
+    : undefined;
+  const relBaseGroundY = (basePlayerGroundY !== undefined)
+    ? encodeNetworkY(basePlayerGroundY, refGroundY)
+    : undefined;
+
   try {
     broadcastNetworkPacket({
       type: 'p_state',
       seq: networkState._pStateSeq,
       x: Math.round(localPlayer.x * 10) / 10,
       y: Math.round(localPlayer.y * 10) / 10,
-      relY: Math.round((GROUND_Y - localPlayer.y) * 10) / 10,
+      relY: encodeNetworkY(localPlayer.y, refGroundY),
       vx: Math.round(localPlayer.vx * 10) / 10,
       vy: Math.round(localPlayer.vy * 10) / 10,
       facing: localPlayer.facing,
@@ -67,7 +82,7 @@ export function sendPlayerState(localPlayer) {
       stridePhase: (typeof localPlayer.stridePhase === 'number') ? Math.round(localPlayer.stridePhase * 100) / 100 : 0,
       aimX: Math.round(localPlayer.aimX),
       aimY: Math.round(localPlayer.aimY),
-      relAimY: Math.round((GROUND_Y - localPlayer.aimY) * 10) / 10,
+      relAimY: encodeNetworkY(localPlayer.aimY, refGroundY),
       aimAngle: Math.round((localPlayer.aimAngle || 0) * 100) / 100,
       isJumping: !!localPlayer.isJumping,
       isCrouching: !!localPlayer.isCrouching,
@@ -77,7 +92,13 @@ export function sendPlayerState(localPlayer) {
       isRunning: !!localPlayer.isRunning,
       isAiming: !!localPlayer.isAiming,
       onGround: !!localPlayer.onGround,
-      currentGroundY: (typeof localPlayer.currentGroundY === 'number') ? Math.round(localPlayer.currentGroundY * 10) / 10 : undefined,
+      currentGroundY: curGroundY,
+      relCurrentGroundY: relCurGroundY,
+      groundY: basePlayerGroundY,
+      relGroundY: relBaseGroundY,
+      h: (typeof localPlayer.h === 'number' && localPlayer.h > 0) ? Math.round(localPlayer.h * 10) / 10 : undefined,
+      hitboxHeight: (typeof localPlayer.hitboxHeight === 'number' && localPlayer.hitboxHeight > 0) ? Math.round(localPlayer.hitboxHeight * 10) / 10 : undefined,
+      pelvisY: (typeof localPlayer.pelvisY === 'number' && !Number.isNaN(localPlayer.pelvisY)) ? Math.round(localPlayer.pelvisY * 100) / 100 : -11.8,
       isKickCharging: !!localPlayer.isKickCharging,
       kickCharge: Math.round((localPlayer.kickCharge || 0) * 100) / 100,
       hp: localPlayer.hp,
@@ -100,7 +121,7 @@ export function sendPlayerState(localPlayer) {
       jetFuel: Math.round(localPlayer.jetFuel || 0),
       burnTimer: Math.max(0, Math.round(localPlayer.burnTimer || 0)),
       burnIntensity: Math.round((localPlayer.burnIntensity || 0) * 100) / 100,
-      gaitMode: localPlayer.gaitMode || 'run'
+      gaitMode: localPlayer.gaitMode || 'IDLE'
     });
   } catch (e) {
     console.warn('[P2P] Send player state error:', e);
@@ -184,40 +205,62 @@ export function sendBotsState(activeBotsList) {
   if (now - (networkState.lastBotsStateSent || 0) < minInterval) return;
   networkState.lastBotsStateSent = now;
 
+  const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
   try {
     broadcastNetworkPacket({
       type: 'bots_state',
-      bots: activeBotsList.map((b, idx) => ({
-        idx,
-        id: b.id,
-        x: Math.round(b.x * 10) / 10,
-        y: Math.round(b.y * 10) / 10,
-        relY: Math.round((GROUND_Y - b.y) * 10) / 10,
-        vx: Math.round((b.vx || 0) * 10) / 10,
-        vy: Math.round((b.vy || 0) * 10) / 10,
-        facing: b.facing || 1,
-        aimX: Math.round(b.aimX || 0),
-        aimY: Math.round(b.aimY || 0),
-        relAimY: Math.round((GROUND_Y - (b.aimY || 0)) * 10) / 10,
-        aimAngle: Math.round((b.aimAngle || 0) * 100) / 100,
-        isJumping: !!b.isJumping,
-        isProne: !!b.isProne,
-        isRunning: !!b.isRunning,
-        isJetpacking: !!b.isJetpacking,
-        hp: (typeof b.hp === 'number') ? b.hp : 100,
-        maxHp: b.maxHp || 100,
-        hasVest: !!b.hasVest,
-        vestHp: Math.round(b.vestHp || 0),
-        vestMaxHp: Math.round(b.vestMaxHp || 60),
-        hasHelmet: !!b.hasHelmet,
-        helmetHits: Math.max(0, Math.round(b.helmetHits ?? 0)),
-        isJuggernaut: !!b.isJuggernaut,
-        isDead: !!b.isDead,
-        selectedClass: b.selectedClass || b.currentClass?.id || 'STRIKER',
-        currentWeaponId: b.currentWeapon ? b.currentWeapon.id : 'AK47',
-        team: b.team || 'ORANGE',
-        name: b.name
-      }))
+      bots: activeBotsList.map((b, idx) => {
+        const curBotGroundY = (typeof b.currentGroundY === 'number' && !Number.isNaN(b.currentGroundY))
+          ? Math.round(b.currentGroundY * 10) / 10
+          : null;
+        const baseBotGroundY = (typeof b.groundY === 'number' && !Number.isNaN(b.groundY) && b.groundY > 0)
+          ? Math.round(b.groundY * 10) / 10
+          : undefined;
+        return {
+          idx,
+          id: b.id,
+          x: Math.round(b.x * 10) / 10,
+          y: Math.round(b.y * 10) / 10,
+          relY: encodeNetworkY(b.y, refGroundY),
+          vx: Math.round((b.vx || 0) * 10) / 10,
+          vy: Math.round((b.vy || 0) * 10) / 10,
+          facing: b.facing || 1,
+          aimX: Math.round(b.aimX || 0),
+          aimY: Math.round(b.aimY || 0),
+          relAimY: encodeNetworkY(b.aimY || 0, refGroundY),
+          aimAngle: Math.round((b.aimAngle || 0) * 100) / 100,
+          isJumping: !!b.isJumping,
+          isCrouching: !!b.isCrouching,
+          isProne: !!b.isProne,
+          staggerTimer: b.staggerTimer || 0,
+          staggerLanded: !!b.staggerLanded,
+          onGround: !!b.onGround,
+          currentGroundY: curBotGroundY,
+          relCurrentGroundY: curBotGroundY !== null ? encodeNetworkY(curBotGroundY, refGroundY) : null,
+          groundY: baseBotGroundY,
+          relGroundY: baseBotGroundY !== undefined ? encodeNetworkY(baseBotGroundY, refGroundY) : undefined,
+          h: (typeof b.h === 'number' && b.h > 0) ? Math.round(b.h * 10) / 10 : undefined,
+          hitboxHeight: (typeof b.hitboxHeight === 'number' && b.hitboxHeight > 0) ? Math.round(b.hitboxHeight * 10) / 10 : undefined,
+          pelvisY: (typeof b.pelvisY === 'number' && !Number.isNaN(b.pelvisY)) ? Math.round(b.pelvisY * 100) / 100 : -11.8,
+          torsoTilt: (typeof b.torsoTilt === 'number') ? Math.round(b.torsoTilt * 100) / 100 : 0,
+          gaitMode: b.gaitMode || 'IDLE',
+          isRunning: !!b.isRunning,
+          isJetpacking: !!b.isJetpacking,
+          hp: (typeof b.hp === 'number') ? b.hp : 100,
+          maxHp: b.maxHp || 100,
+          hasVest: !!b.hasVest,
+          vestHp: Math.round(b.vestHp || 0),
+          vestMaxHp: Math.round(b.vestMaxHp || 60),
+          hasHelmet: !!b.hasHelmet,
+          helmetHits: Math.max(0, Math.round(b.helmetHits ?? 0)),
+          isJuggernaut: !!b.isJuggernaut,
+          isDead: !!b.isDead,
+          selectedClass: b.selectedClass || b.currentClass?.id || 'STRIKER',
+          currentWeaponId: b.currentWeapon ? b.currentWeapon.id : 'AK47',
+          team: b.team || 'ORANGE',
+          name: b.name
+        };
+      })
     });
   } catch (e) { }
 }
@@ -312,12 +355,14 @@ export function sendDeathmatchSync(dmState) {
 
 export function sendAcidSurgeSync(acidState) {
   if (!isMatchHost() || !isMatchActive()) return;
+  const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
   try {
     broadcastNetworkPacket({
       type: 'acid_sync',
       state: acidState.state,
       timer: Math.round(acidState.timer * 10) / 10,
-      currentY: Math.round(acidState.currentY)
+      currentY: Math.round(acidState.currentY),
+      relCurrentY: encodeNetworkY(acidState.currentY, refGroundY)
     });
   } catch (_) {}
 }

@@ -798,7 +798,7 @@ function update() {
     // Klient w grze sieciowej: odbiera autorytatywne pozycje botów od Hosta
     updateRemoteBots(activeBots, effectiveGroundY);
     for (const b of activeBots) {
-      checkPlayerPlatformLanding(b, effectiveGroundY);
+      if (!b._hasNetGroundState) checkPlayerPlatformLanding(b, effectiveGroundY);
     }
   }
 

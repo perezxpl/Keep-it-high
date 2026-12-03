@@ -31,7 +31,7 @@ export function smoothAndFinalizePose(
     p.pose = { initialized: false };
   }
   const pose = p.pose;
-  if (!pose.initialized || Math.abs(targets.footFrontX - pose.footFrontX) > 150) {
+  if (!pose.initialized || Math.abs(targets.footFrontX - pose.footFrontX) > 150 || Math.abs(targets.footFrontY - pose.footFrontY) > 150) {
     pose.footFrontX = targets.footFrontX;
     pose.footFrontY = targets.footFrontY;
     pose.footFrontAnkle = targets.footFrontAnkle;

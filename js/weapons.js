@@ -1594,7 +1594,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
 
         const sendRicochetDmg = (typeof window !== 'undefined' && window.sendDamageEvent) ? window.sendDamageEvent : null;
         if (isNetConnected && typeof sendRicochetDmg === 'function') {
-          const relY = (typeof groundY === 'number') ? (groundY - hitPtY) : ((typeof GROUND_Y === 'number') ? (GROUND_Y - hitPtY) : 0);
+          const relY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? (GROUND_Y - hitPtY) : ((typeof groundY === 'number') ? (groundY - hitPtY) : 0);
           if (closestChar.isRemote) {
             sendRicochetDmg({
               target: 'player',
@@ -1749,7 +1749,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
             isTorsoShot,
             hitX: hitPtX,
             hitY: hitPtY,
-            relHitY: (typeof groundY === 'number') ? (groundY - hitPtY) : ((typeof GROUND_Y === 'number') ? (GROUND_Y - hitPtY) : 0),
+            relHitY: ((typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : (typeof groundY === 'number' ? groundY : hitPtY)) - hitPtY,
             weaponId: b.weaponId,
             bulletId: b.bulletId || null,
             shotBurstId: b.shotBurstId || null
@@ -1763,7 +1763,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
             isTorsoShot,
             hitX: hitPtX,
             hitY: hitPtY,
-            relHitY: (typeof groundY === 'number') ? (groundY - hitPtY) : ((typeof GROUND_Y === 'number') ? (GROUND_Y - hitPtY) : 0),
+            relHitY: ((typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : (typeof groundY === 'number' ? groundY : hitPtY)) - hitPtY,
             weaponId: b.weaponId,
             bulletId: b.bulletId || null
           });
@@ -1781,7 +1781,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
               isTorsoShot,
               hitX: hitPtX,
               hitY: hitPtY,
-              relHitY: (typeof groundY === 'number') ? (groundY - hitPtY) : ((typeof GROUND_Y === 'number') ? (GROUND_Y - hitPtY) : 0),
+              relHitY: ((typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : (typeof groundY === 'number' ? groundY : hitPtY)) - hitPtY,
               weaponId: b.weaponId,
               bulletId: b.bulletId || null,
               shotBurstId: b.shotBurstId || null

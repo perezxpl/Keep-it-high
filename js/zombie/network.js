@@ -5,7 +5,9 @@
 // =========================================================================
 
 import { zombieState, ZOMBIE_CONFIG, isZombieModeActive, setZombieModeActive, createZombieInstance } from './state.js';
+import { GROUND_Y } from '../world.js';
 import { isMatchHost, isMatchClient, isMatchActive, broadcastNetworkPacket, sendDamageEvent } from '../network.js';
+import { encodeNetworkY, decodeNetworkY } from '../network/state.js';
 import { wsState } from '../networkWebSocket.js';
 
 let lastZombiesSyncTime = 0;
@@ -16,14 +18,17 @@ let lastZombiesSyncTime = 0;
 export function serializeZombiesState() {
   if (!zombieState.enabled) return null;
 
+  const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
   const zombiesData = [];
   for (let i = 0; i < zombieState.zombies.length; i++) {
     const z = zombieState.zombies[i];
     if (!z || z.isDissolved) continue;
+    const zGroundY = Math.round((z.groundY || (z.y + (z.h || 70))) * 10) / 10;
     zombiesData.push({
       id: z.id,
       x: Math.round(z.x * 10) / 10,
       y: Math.round(z.y * 10) / 10,
+      relY: encodeNetworkY(z.y, refGroundY),
       vx: Math.round((z.vx || 0) * 10) / 10,
       vy: Math.round((z.vy || 0) * 10) / 10,
       facing: z.facing || 1,
@@ -47,7 +52,9 @@ export function serializeZombiesState() {
       legHp: Math.round(z.legHp !== undefined ? z.legHp : 40),
       reviveTimer: Math.round((z.reviveTimer || 0) * 100) / 100,
       downedHp: Math.round(z.downedHp !== undefined ? z.downedHp : 60),
-      groundY: Math.round((z.groundY || (z.y + (z.h || 70))) * 10) / 10,
+      groundY: zGroundY,
+      relGroundY: encodeNetworkY(zGroundY, refGroundY),
+      onGround: !!z.onGround,
       dismembered: z.dismembered ? {
         armFront: !!z.dismembered.armFront,
         armBack: !!z.dismembered.armBack,
@@ -65,12 +72,15 @@ export function serializeZombiesState() {
   for (let i = 0; i < zombieState.corpses.length; i++) {
     const c = zombieState.corpses[i];
     if (!c || c.decapitated || !c.hasHead) continue;
+    const cFeetY = Math.round((c.feetY || (c.y + 70)) * 10) / 10;
     corpsesData.push({
       id: c.id,
       x: Math.round(c.x * 10) / 10,
       y: Math.round(c.y * 10) / 10,
+      relY: encodeNetworkY(c.y, refGroundY),
       centerX: Math.round((c.centerX || c.x) * 10) / 10,
-      feetY: Math.round((c.feetY || (c.y + 70)) * 10) / 10,
+      feetY: cFeetY,
+      relFeetY: encodeNetworkY(cFeetY, refGroundY),
       facing: c.facing || 1,
       timer: Math.round((c.timer || 0) * 100) / 100,
       twitch: Math.round((c.twitch || 0) * 10) / 10,
@@ -115,6 +125,8 @@ export function sendZombiesState() {
 export function applyRemoteZombiesState(data) {
   if (!data || !isZombieModeActive()) return;
 
+  const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
+
   // 1. Synchronizacja aktywnych zombie
   if (Array.isArray(data.zombies)) {
     const serverZombieIds = new Set();
@@ -122,9 +134,11 @@ export function applyRemoteZombiesState(data) {
     for (const rz of data.zombies) {
       serverZombieIds.add(rz.id);
       let localZ = zombieState.zombies.find(z => z.id === rz.id);
+      const rzY = decodeNetworkY(rz.y, rz.relY, refGroundY);
+      const rzGroundY = decodeNetworkY(rz.groundY, rz.relGroundY, refGroundY);
 
       if (!localZ) {
-        localZ = createZombieInstance(rz.x, rz.y, rz.facing, {
+        localZ = createZombieInstance(rz.x, rzY, rz.facing, {
           id: rz.id,
           name: rz.name,
           originalName: rz.originalName,
@@ -133,7 +147,7 @@ export function applyRemoteZombiesState(data) {
           rawCoords: true
         });
         localZ.targetX = rz.x;
-        localZ.targetY = rz.y;
+        localZ.targetY = rzY;
         localZ.vx = rz.vx;
         localZ.vy = rz.vy;
         localZ.facing = rz.facing || 1;
@@ -161,7 +175,8 @@ export function applyRemoteZombiesState(data) {
         localZ.decayTimer = rz.decayTimer;
         localZ.reviveTimer = rz.reviveTimer !== undefined ? rz.reviveTimer : 0;
         localZ.downedHp = rz.downedHp !== undefined ? rz.downedHp : 60;
-        localZ.groundY = rz.groundY !== undefined ? rz.groundY : (rz.y + (rz.isCrawling ? 26 : 70));
+        localZ.groundY = rzGroundY !== undefined ? rzGroundY : (rzY + (rz.isCrawling ? 26 : 70));
+        if (rz.onGround !== undefined) localZ.onGround = !!rz.onGround;
         localZ.isReaching = !!rz.isReaching;
         localZ.reachBlend = rz.reachBlend || 0;
         localZ.reachAngle = rz.reachAngle || 0;
@@ -185,7 +200,7 @@ export function applyRemoteZombiesState(data) {
         zombieState.zombies.push(localZ);
       } else {
         localZ.targetX = rz.x;
-        localZ.targetY = rz.y;
+        localZ.targetY = rzY;
         localZ.vx = rz.vx;
         localZ.vy = rz.vy;
         if (localZ.facing !== rz.facing) {
@@ -215,7 +230,8 @@ export function applyRemoteZombiesState(data) {
         localZ.decayTimer = rz.decayTimer;
         localZ.reviveTimer = rz.reviveTimer !== undefined ? rz.reviveTimer : 0;
         localZ.downedHp = rz.downedHp !== undefined ? rz.downedHp : 60;
-        localZ.groundY = rz.groundY !== undefined ? rz.groundY : (rz.y + (rz.isCrawling ? 26 : 70));
+        localZ.groundY = rzGroundY !== undefined ? rzGroundY : (rzY + (rz.isCrawling ? 26 : 70));
+        if (rz.onGround !== undefined) localZ.onGround = !!rz.onGround;
         localZ.isReaching = !!rz.isReaching;
         localZ.reachBlend = rz.reachBlend || 0;
         localZ.reachAngle = rz.reachAngle || 0;
@@ -265,6 +281,8 @@ export function applyRemoteZombiesState(data) {
     for (const rc of data.corpses) {
       serverCorpseIds.add(rc.id);
       let localC = zombieState.corpses.find(c => c.id === rc.id);
+      const rcY = decodeNetworkY(rc.y, rc.relY, refGroundY);
+      const rcFeetY = decodeNetworkY(rc.feetY, rc.relFeetY, refGroundY);
 
       if (!localC) {
         zombieState.corpses.push({
@@ -278,9 +296,9 @@ export function applyRemoteZombiesState(data) {
           hasHead: true,
           decapitated: false,
           x: rc.x,
-          y: rc.y,
+          y: rcY,
           centerX: rc.centerX,
-          feetY: rc.feetY,
+          feetY: rcFeetY,
           w: 24,
           h: 70,
           vx: 0,
@@ -298,9 +316,9 @@ export function applyRemoteZombiesState(data) {
         localC.timer = rc.timer;
         localC.twitch = rc.twitch;
         localC.x = rc.x;
-        localC.y = rc.y;
+        localC.y = rcY;
         localC.centerX = rc.centerX;
-        localC.feetY = rc.feetY;
+        localC.feetY = rcFeetY;
         localC.facing = rc.facing;
       }
     }

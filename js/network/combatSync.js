@@ -38,7 +38,8 @@ import {
   broadcastNetworkPacket,
   isMatchHost,
   getLocalNetworkId,
-  resolveRemoteSender
+  resolveRemoteSender,
+  resolveEffectiveCollisionHeight
 } from './state.js';
 import { sendKillBroadcast } from './senders.js';
 
@@ -398,16 +399,36 @@ export function applyRemoteBotDamage(data, senderPeerId = null) {
 
 export function updateRemoteBots(activeBots, groundY) {
   if (!Array.isArray(activeBots) || activeBots.length === 0) return;
+  const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
   for (const b of activeBots) {
     if (!b.active) continue;
-    b.groundY = groundY;
-    b.currentGroundY = groundY;
+    if (typeof b._relGroundY === 'number' && !Number.isNaN(b._relGroundY)) {
+      b.groundY = refGroundY - b._relGroundY;
+    } else if (typeof b.groundY !== 'number' || b.groundY <= 0) {
+      b.groundY = groundY;
+    }
+    if (typeof b._relY === 'number' && !Number.isNaN(b._relY)) {
+      b.targetY = refGroundY - b._relY;
+    }
+    if (typeof b._relCurrentGroundY === 'number' && !Number.isNaN(b._relCurrentGroundY)) {
+      b.targetGroundY = refGroundY - b._relCurrentGroundY;
+    }
+    if (typeof b._relAimY === 'number' && !Number.isNaN(b._relAimY)) {
+      b.aimY = refGroundY - b._relAimY;
+    }
+
     if (b.shootCooldown > 0) b.shootCooldown--;
     if (b.shootPoseTimer > 0) b.shootPoseTimer--;
     if (b.muzzleFlashTimer > 0) b.muzzleFlashTimer--;
     if (b.weaponKickback > 0.05) b.weaponKickback *= 0.65; else b.weaponKickback = 0;
     if (b.muzzleRise > 0.005) b.muzzleRise *= 0.72; else b.muzzleRise = 0;
     if (b.pumpTimer > 0) b.pumpTimer--;
+
+    const effColH = resolveEffectiveCollisionHeight(b);
+    if (typeof b._lastColH === 'number' && b._lastColH !== effColH && b.onGround && b.hasReceivedState) {
+      b.y -= (effColH - b._lastColH);
+    }
+    b._lastColH = effColH;
 
     if (typeof b.targetX === 'number' && typeof b.targetY === 'number') {
       const dx = b.targetX - b.x;
@@ -416,9 +437,25 @@ export function updateRemoteBots(activeBots, groundY) {
       if (dist > 180) {
         b.x = b.targetX;
         b.y = b.targetY;
+        if (b.targetGroundY !== undefined) {
+          b.currentGroundY = b.targetGroundY;
+        } else {
+          b.currentGroundY = b.onGround ? (b.y + effColH) : null;
+        }
+        if (b.pose) b.pose.initialized = false;
       } else {
         b.x += dx * 0.45;
         b.y += dy * 0.45;
+        if (b._hasNetGroundState) {
+          if (b.onGround && !b.isJumping) {
+            const groundOffsetFromTop = (typeof b.targetGroundY === 'number')
+              ? (b.targetGroundY - b.targetY)
+              : effColH;
+            b.currentGroundY = b.y + groundOffsetFromTop;
+          } else {
+            b.currentGroundY = null;
+          }
+        }
       }
     }
 
