@@ -11,24 +11,127 @@ let _cameraCanvas = null;
 let _cameraGroundY = null;
 let _cameraArenaId = 'ARENA_2';
 let _cachedIsMobile = null;
+let _cachedMobileSignature = '';
+
+function getMobileDetectionSignature() {
+  if (typeof window === 'undefined') return 'node';
+  const touchFlag = (typeof window.isTouchDevice === 'boolean') ? window.isTouchDevice : !!isTouchDevice;
+  const search = (window.location && window.location.search) ? window.location.search : '';
+  return `${window.innerWidth || 0}x${window.innerHeight || 0}:${touchFlag ? 1 : 0}:${search}`;
+}
 
 export function isMobileDevice(forceRefresh = false) {
   if (typeof window === 'undefined') return false;
-  if (_cachedIsMobile !== null && !forceRefresh) return _cachedIsMobile;
+  const sig = getMobileDetectionSignature();
+  if (_cachedIsMobile !== null && !forceRefresh && _cachedMobileSignature === sig) {
+    return _cachedIsMobile;
+  }
 
-  if (window.location && (new URLSearchParams(window.location.search).has('mobile') || new URLSearchParams(window.location.search).has('touch'))) {
+  let urlMobile = false;
+  try {
+    if (window.location && window.location.search) {
+      const sp = new URLSearchParams(window.location.search);
+      urlMobile = sp.has('mobile') || sp.has('touch');
+    }
+  } catch (_) {}
+
+  if (urlMobile) {
     _cachedIsMobile = true;
+    _cachedMobileSignature = sig;
     return true;
   }
 
+  const touchFlag = (typeof window.isTouchDevice === 'boolean') ? window.isTouchDevice : !!isTouchDevice;
   const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '');
   const isSmallScreen = (window.innerWidth <= 850) || (window.innerHeight <= 520);
   const isPureTouch = (typeof window.matchMedia === 'function') &&
     window.matchMedia('(pointer: coarse)').matches &&
     !window.matchMedia('(pointer: fine)').matches;
 
-  _cachedIsMobile = isMobileUA || (isTouchDevice && isSmallScreen) || isPureTouch;
+  _cachedIsMobile = isMobileUA || (touchFlag && isSmallScreen) || isPureTouch;
+  _cachedMobileSignature = sig;
   return _cachedIsMobile;
+}
+
+/**
+ * Zwraca true wylacznie wtedy, gdy aktywny jest tryb mobilny / sterowanie dotykowe (z widocznymi drazkami).
+ * Na desktopie (mysz/klawiatura/pad bez aktywnego touch UI) zawsze zwraca false.
+ */
+export function isTouchCameraActive() {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.location && window.location.search) {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.has('mobile') || sp.has('touch')) return true;
+    }
+  } catch (_) {}
+
+  const touchFlag = (typeof window.isTouchDevice === 'boolean') ? window.isTouchDevice : !!isTouchDevice;
+  if (!touchFlag) return false;
+
+  const sticksActive = Boolean((window.leftStick && window.leftStick.active) || (window.rightStick && window.rightStick.active));
+  return isMobileDevice() || sticksActive;
+}
+
+/**
+ * Wylicza bezpieczne strefy kciukow i marginesy overscrollu w oparciu o geometrie drazkow z js/mobileControls.js.
+ */
+export function getMobileThumbSafeMetrics(canvasWidth, canvasHeight, zoom = 0.5) {
+  const W = Math.max(320, canvasWidth || 844);
+  const H = Math.max(240, canvasHeight || 390);
+  const safeZoom = Math.max(0.25, zoom || 0.5);
+  const viewWidth = W / safeZoom;
+  const viewHeight = H / safeZoom;
+
+  const leftBaseX = Math.round(Math.min(135, Math.max(95, W * 0.14)));
+  const leftBaseY = Math.round(H - Math.min(135, Math.max(95, H * 0.28)));
+  const leftR = 55;
+
+  const rightBaseX = Math.round(W - Math.min(135, Math.max(95, W * 0.14)));
+  const rightBaseY = Math.round(H - Math.min(135, Math.max(95, H * 0.28)));
+  const rightR = 58;
+
+  const bottomMargin = Math.max(40, Math.min(52, Math.round(H * 0.09)));
+  const btnSpacing = Math.max(54, Math.min(60, Math.round(H * 0.125)));
+  const firearmCenterY = Math.round(Math.round(H - bottomMargin) - 2 * btnSpacing);
+  const firearmTopY = firearmCenterY - 26;
+
+  const padScreen = 14;
+  const leftThumbMaxX = leftBaseX + leftR + padScreen;
+  const rightStickMinX = rightBaseX - rightR - padScreen;
+  const rightClusterMinX = rightBaseX - 84 - 26 - padScreen;
+  const rightSafeMinX = Math.min(rightStickMinX, rightBaseX - 84 - 26 - 6);
+  const thumbTopY = Math.min(leftBaseY - leftR, rightBaseY - rightR, firearmTopY) - 10;
+
+  // Bezpieczny margines boczny w swiecie: ok. 21-28% kadru (zaleznie od rozmiaru ekranu),
+  // zeby cala sylwetka postaci przy scianie miescila sie obok drazkow i kieszeni broni
+  const maxAllowedSide = viewWidth * 0.42;
+  const safePadLeftWorld = Math.min(maxAllowedSide, Math.max(viewWidth * 0.21, (leftThumbMaxX + 10) / safeZoom));
+  const safePadRightWorld = Math.min(maxAllowedSide, Math.max(viewWidth * 0.21, ((W - rightSafeMinX) + 8) / safeZoom));
+  const safePadBottomWorld = (H - thumbTopY) / safeZoom;
+
+  const overscrollLeftWorld = safePadLeftWorld;
+  const overscrollRightWorld = safePadRightWorld;
+  const overscrollBottomWorld = Math.max(viewHeight * 0.24, Math.min(viewHeight * 0.26, viewHeight * 0.25));
+
+  return {
+    leftBaseX,
+    leftBaseY,
+    leftR,
+    rightBaseX,
+    rightBaseY,
+    rightR,
+    leftThumbMaxX,
+    rightStickMinX,
+    rightClusterMinX,
+    thumbTopY,
+    safePadLeftWorld,
+    safePadRightWorld,
+    safePadBottomWorld,
+    overscrollLeftWorld,
+    overscrollRightWorld,
+    overscrollBottomWorld
+  };
 }
 
 let _cachedCamX = null;
@@ -215,6 +318,12 @@ export function calculateArena5Zoom(canvasWidth, canvasHeight, isMobile = isMobi
   const h = canvasHeight || 1080;
   const widthFillZoom = w / 1600;
   if (isMobile) {
+    // Na bardzo niskich ekranach smartfonow w poziomie (np. 844x390) pilnujemy min. ~840px szybu w pionie,
+    // aby zmiescic bezpieczna przestrzen ponad strefami kciukow i czytelny widok spadajacych klockow.
+    if (w > h && h <= 430) {
+      const lowLandscapeCap = Math.max(0.41, h / 840);
+      return Math.round(Math.max(0.35, Math.min(1.8, Math.min(widthFillZoom, lowLandscapeCap))) * 1000) / 1000;
+    }
     return Math.round(Math.max(0.35, Math.min(1.8, widthFillZoom)) * 1000) / 1000;
   }
   // Na bardzo szerokich monitorach (21:9 / 32:9) pilnujemy min. ~900px wysokości szybu w pionie
@@ -254,10 +363,12 @@ export function calculateOptimalBaseZoom(canvasWidth, canvasHeight, isMobile, ar
     // Proporcjonalne dopasowanie dla smartfonów (16:9..20:9) i tabletów (4:3..16:10)
     const minDim = Math.min(w, h);
     const t = Math.max(0, Math.min(1, (minDim - 380) / 380));
+    const isLowLandscape = (w > h && h <= 430);
+    const baseTargetH = isLowLandscape ? 860 : 780;
     const targetWorldW = 1660 + t * 440; // 1660 -> 2100
-    const targetWorldH = 780 + t * 520;  // 780 -> 1300
+    const targetWorldH = baseTargetH + t * (1300 - baseTargetH);
     const zoomByAspect = Math.min(w / targetWorldW, h / targetWorldH);
-    const minReadable = (w < h) ? 0.36 : 0.45;
+    const minReadable = (w < h) ? 0.36 : (isLowLandscape ? 0.42 : 0.45);
     baseZoom = Math.max(minReadable, Math.min(0.66, zoomByAspect));
   } else {
     // Złoty standard 16:9: 1920x1080 -> 0.75 (2560 x 1440 px w świecie)
@@ -492,6 +603,72 @@ export const world = {
   }
 };
 
+export function computeEffectiveCameraBounds(profile, canvasWidth, canvasHeight, viewWidth, viewHeight, zoom, groundFloor, a5FloorY, a5MinCam, isTouchCam) {
+  const arenaWidth = profile.width;
+  if (!isTouchCam) {
+    let minCamX, maxCamX;
+    if (viewWidth < arenaWidth && !profile.isVerticalTower) {
+      minCamX = profile.minX;
+      maxCamX = profile.maxX - viewWidth;
+    } else if (viewWidth >= arenaWidth) {
+      minCamX = (profile.minX + profile.maxX - viewWidth) * 0.5;
+      maxCamX = minCamX;
+    } else {
+      minCamX = profile.minX;
+      maxCamX = profile.minX;
+    }
+
+    let minCamY = profile.getMinCamY(viewHeight, groundFloor);
+    const maxCamY = (profile.isVerticalTower && a5MinCam !== null && typeof a5MinCam === 'number')
+      ? a5MinCam
+      : profile.getMaxCamY(viewHeight, groundFloor, a5FloorY);
+    if (maxCamY < minCamY) minCamY = maxCamY;
+
+    return {
+      minCamX,
+      maxCamX,
+      minCamY,
+      maxCamY,
+      thumbMetrics: null,
+      isCenteredX: (profile.isVerticalTower || viewWidth >= arenaWidth)
+    };
+  }
+
+  const thumbMetrics = getMobileThumbSafeMetrics(canvasWidth, canvasHeight, zoom);
+  const extLeft = profile.minX - thumbMetrics.overscrollLeftWorld;
+  const extRight = profile.maxX + thumbMetrics.overscrollRightWorld;
+
+  let minCamX, maxCamX;
+  let isCenteredX = false;
+  if (viewWidth < (extRight - extLeft)) {
+    minCamX = extLeft;
+    maxCamX = extRight - viewWidth;
+  } else {
+    minCamX = (profile.minX + profile.maxX - viewWidth) * 0.5;
+    maxCamX = minCamX;
+    isCenteredX = true;
+  }
+
+  let minCamY = profile.getMinCamY(viewHeight, groundFloor);
+  const baseMaxCamY = (profile.isVerticalTower && a5MinCam !== null && typeof a5MinCam === 'number')
+    ? a5MinCam
+    : profile.getMaxCamY(viewHeight, groundFloor, a5FloorY);
+  const overscrollBottom = profile.isVerticalTower
+    ? Math.max(viewHeight * 0.45, thumbMetrics.safePadBottomWorld + 45)
+    : thumbMetrics.overscrollBottomWorld;
+  const maxCamY = baseMaxCamY + overscrollBottom;
+  if (maxCamY < minCamY) minCamY = maxCamY;
+
+  return {
+    minCamX,
+    maxCamX,
+    minCamY,
+    maxCamY,
+    thumbMetrics,
+    isCenteredX
+  };
+}
+
 function clampHorizontalCamera(cam, arenaLeft, arenaRight, viewWidth, isVerticalTower) {
   const arenaWidth = arenaRight - arenaLeft;
   if (viewWidth < arenaWidth && !isVerticalTower) {
@@ -515,6 +692,7 @@ export function clampCamera(cam = camera) {
   const canvasWidth = getCanvasLogicalWidth();
   const canvasHeight = getCanvasLogicalHeight();
   const isMobile = isMobileDevice();
+  const isTouchCam = isTouchCameraActive();
   const minZoom = computeArenaMinZoom(profile, canvasWidth, canvasHeight, isMobile);
 
   if (cam.zoom < minZoom) cam.zoom = minZoom;
@@ -526,8 +704,6 @@ export function clampCamera(cam = camera) {
   cam.viewWidth = viewWidth;
   cam.viewHeight = viewHeight;
 
-  clampHorizontalCamera(cam, profile.minX, profile.maxX, viewWidth, profile.isVerticalTower);
-
   const groundFloor = getCameraGroundY();
   const a5FloorY = (arena5State && typeof arena5State.currentFloorY === 'number')
     ? arena5State.currentFloorY
@@ -536,14 +712,15 @@ export function clampCamera(cam = camera) {
     ? arena5State.minCameraY
     : (typeof window !== 'undefined' ? window.arena5State?.minCameraY : null);
 
-  let minCamY = profile.getMinCamY(viewHeight, groundFloor);
-  const maxCamY = (profile.isVerticalTower && a5MinCam !== null && typeof a5MinCam === 'number')
-    ? a5MinCam
-    : profile.getMaxCamY(viewHeight, groundFloor, a5FloorY);
-  if (maxCamY < minCamY) minCamY = maxCamY;
+  const bounds = computeEffectiveCameraBounds(
+    profile, canvasWidth, canvasHeight, viewWidth, viewHeight, cam.zoom,
+    groundFloor, a5FloorY, a5MinCam, isTouchCam
+  );
 
-  cam.y = Math.max(minCamY, Math.min(cam.y, maxCamY));
-  cam.targetY = Math.max(minCamY, Math.min(cam.targetY, maxCamY));
+  cam.x = Math.max(bounds.minCamX, Math.min(cam.x, bounds.maxCamX));
+  cam.targetX = Math.max(bounds.minCamX, Math.min(cam.targetX, bounds.maxCamX));
+  cam.y = Math.max(bounds.minCamY, Math.min(cam.y, bounds.maxCamY));
+  cam.targetY = Math.max(bounds.minCamY, Math.min(cam.targetY, bounds.maxCamY));
 }
 
 function computeSmallScreenFactor(canvasWidth, canvasHeight, baseZoom, isMobile) {
@@ -600,6 +777,7 @@ export function updateCamera(player, ball, options = {}) {
   const canvasWidth = getCanvasLogicalWidth();
   const canvasHeight = getCanvasLogicalHeight();
   const isMobile = isMobileDevice();
+  const isTouchCam = isTouchCameraActive();
   const minZoom = computeArenaMinZoom(profile, canvasWidth, canvasHeight, isMobile);
 
   const curWeapon = player?.currentWeapon || null;
@@ -633,7 +811,7 @@ export function updateCamera(player, ball, options = {}) {
   const gp = (typeof window !== 'undefined' && window.gamepadState && window.gamepadState.connected) ? window.gamepadState : null;
   const hasActiveTouchStick = !!(rs && rs.active && typeof rs.power === 'number' && rs.power > 0.05);
   const hasActiveGamepadStick = !!(gp && gp.rightStick && gp.rightStick.magnitude > 0.18);
-  const mouseMetrics = (!isMobile && !hasActiveGamepadStick) ? getScreenNormalizedMouse(canvasWidth, canvasHeight) : null;
+  const mouseMetrics = (!isMobile && !isTouchCam && !hasActiveGamepadStick) ? getScreenNormalizedMouse(canvasWidth, canvasHeight) : null;
 
   let rawAimZoom = 0;
   if (CONFIG.CAMERA_AIM_LEAD_ENABLED !== false && !disableAimLead && player && !player.isDead && !isNonThrownMelee && smallScreenFactor > 0) {
@@ -693,7 +871,11 @@ export function updateCamera(player, ball, options = {}) {
     camera.targetZoom = Math.max(minZoom, Math.max(readabilityFloor, desiredZoom));
   }
 
-  camera.zoom += (camera.targetZoom - camera.zoom) * (camera.smoothZoom || 0.04);
+  if (!camera._initialized) {
+    camera.zoom = camera.targetZoom;
+  } else {
+    camera.zoom += (camera.targetZoom - camera.zoom) * (camera.smoothZoom || 0.04);
+  }
   if (camera.zoom < minZoom) {
     camera.zoom = minZoom;
   }
@@ -722,7 +904,7 @@ export function updateCamera(player, ball, options = {}) {
         : Math.min(viewHeight * downwardRatio, downwardMaxPx);
       aimLeadX = rx * mag * maxLeadX;
       aimLeadY = ry * mag * maxLeadY;
-    } else if (isMobile) {
+    } else if (isMobile || isTouchCam) {
       if (hasActiveTouchStick) {
         const mobileRatioX = isSniperActive ? 0.26 : 0.20;
         const maxLeadX = Math.min(viewWidth * mobileRatioX, (CONFIG.CAMERA_AIM_MOBILE_MAX_LEAD_X || 340) * (isSniperActive ? 1.35 : 1.0));
@@ -764,44 +946,53 @@ export function updateCamera(player, ball, options = {}) {
   const rawVelLead = targetVx * (isMobile ? 3.5 : 4.5);
   const lookAhead = Math.max(-maxVelLead, Math.min(maxVelLead, rawVelLead));
 
+  const a5FloorY = (arena5State && typeof arena5State.currentFloorY === 'number')
+    ? arena5State.currentFloorY
+    : (typeof window !== 'undefined' ? (window.arena5State?.currentFloorY ?? 1200) : 1200);
+  const a5MinCam = (arena5State && typeof arena5State.minCameraY === 'number')
+    ? arena5State.minCameraY
+    : (typeof window !== 'undefined' ? window.arena5State?.minCameraY : null);
+
+  const effBounds = computeEffectiveCameraBounds(
+    profile, canvasWidth, canvasHeight, viewWidth, viewHeight, camera.zoom,
+    groundFloor, a5FloorY, a5MinCam, isTouchCam
+  );
+  const { minCamX, maxCamX, minCamY, maxCamY, thumbMetrics, isCenteredX } = effBounds;
+
   let targetCamX;
   if (killstreakState && killstreakState.mortarTargeting) {
     const focusX = (typeof killstreakState.mortarCameraX === 'number' && !isNaN(killstreakState.mortarCameraX))
       ? killstreakState.mortarCameraX
       : ((typeof killstreakState.mortarTargetX === 'number' && !isNaN(killstreakState.mortarTargetX)) ? killstreakState.mortarTargetX : (targetX || 600));
-    targetCamX = focusX - (viewWidth / 2);
-    if (viewWidth < arenaWidth) {
-      targetCamX = Math.max(ARENA_LEFT, Math.min(targetCamX, ARENA_RIGHT - viewWidth));
-    } else {
-      targetCamX = (ARENA_LEFT + ARENA_RIGHT - viewWidth) * 0.5;
-    }
-  } else if (profile.isVerticalTower || viewWidth >= arenaWidth) {
-    targetCamX = (viewWidth >= arenaWidth) ? (ARENA_LEFT + ARENA_RIGHT - viewWidth) * 0.5 : ARENA_LEFT;
+    targetCamX = Math.max(minCamX, Math.min(focusX - (viewWidth / 2), maxCamX));
+  } else if (isCenteredX) {
+    targetCamX = minCamX;
   } else {
     targetCamX = (targetX + lookAhead + aimLeadX) - (viewWidth / 2);
-    targetCamX = Math.max(ARENA_LEFT, Math.min(targetCamX, ARENA_RIGHT - viewWidth));
+    targetCamX = Math.max(minCamX, Math.min(targetCamX, maxCamX));
   }
 
   // Dynamiczna kotwica wysokościowa (Altitude-Based Vertical Framing)
+  // W trybie dotykowym postac jest przesunieta wyzej (~42-45% wysokosci ekranu), poza dolne strefy kciukow.
   const targetY = rawTargetY;
-  const elevDelta = isMobile ? profile.elevAnchorDeltaMobile : profile.elevAnchorDeltaPC;
-  const verticalAnchor = 0.65 - (elev * elevDelta);
-  let targetCamY = (targetY + aimLeadY) - (viewHeight * verticalAnchor);
-
-  const a5FloorY = (arena5State && typeof arena5State.currentFloorY === 'number')
-    ? arena5State.currentFloorY
-    : (typeof window !== 'undefined' ? (window.arena5State?.currentFloorY ?? 1200) : 1200);
-
-  if (profile.isVerticalTower) {
-    const floorCamY = a5FloorY - viewHeight;
-    const pCenterY = (player && !player.isDead) ? (player.y + (player.h ? player.h / 2 : 35)) : targetY;
-    const playerTargetCamY = (pCenterY + aimLeadY) - (viewHeight * 0.55);
-    targetCamY = Math.max(-100000, Math.min(floorCamY, playerTargetCamY));
+  const targetHalfH = (target && target.h) ? (target.h * 0.5) : 35;
+  let targetCamY;
+  if (isTouchCam) {
+    const mobileAnchor = 0.43 - (elev * 0.08);
+    const pCenterTargetY = rawTargetY + targetHalfH;
+    targetCamY = (pCenterTargetY + aimLeadY) - (viewHeight * mobileAnchor);
+  } else {
+    const elevDelta = isMobile ? profile.elevAnchorDeltaMobile : profile.elevAnchorDeltaPC;
+    const verticalAnchor = 0.65 - (elev * elevDelta);
+    targetCamY = (targetY + aimLeadY) - (viewHeight * verticalAnchor);
+    if (profile.isVerticalTower) {
+      const floorCamY = a5FloorY - viewHeight;
+      const pCenterY = (player && !player.isDead) ? (player.y + (player.h ? player.h / 2 : 35)) : targetY;
+      const playerTargetCamY = (pCenterY + aimLeadY) - (viewHeight * 0.55);
+      targetCamY = Math.max(-100000, Math.min(floorCamY, playerTargetCamY));
+    }
   }
 
-  let minCamY = profile.getMinCamY(viewHeight, groundFloor);
-  const maxCamY = profile.getMaxCamY(viewHeight, groundFloor, a5FloorY);
-  if (maxCamY < minCamY) minCamY = maxCamY;
   targetCamY = Math.max(minCamY, Math.min(targetCamY, maxCamY));
 
   if (killstreakState && killstreakState.mortarTargeting) {
@@ -811,19 +1002,25 @@ export function updateCamera(player, ball, options = {}) {
     targetCamY = Math.max(minCamY, Math.min(targetCamY, maxCamY));
   }
 
-  // ZABEZPIECZENIE CELU KAMERY (Target Player Box)
+  // ZABEZPIECZENIE CELU KAMERY (Target Player Box + ochrona przed look-ahead w strefe kciukow)
   if (focusEntity && !focusEntity.isDead && (!killstreakState || !killstreakState.mortarTargeting)) {
-    const pY = focusEntity.y + (focusEntity.h ? focusEntity.h / 2 : 35);
+    const halfW = focusEntity.w ? (focusEntity.w * 0.5) : 12;
+    const halfH = focusEntity.h ? (focusEntity.h * 0.5) : 35;
+    const pX = focusEntity.x + halfW;
+    const pY = focusEntity.y + halfH;
     const topMarginRatio = profile.isVerticalTower ? profile.safeMarginTopRatio : (profile.safeMarginTopRatio - (elev * 0.04));
     const safeMarginTop = Math.max(isMobile ? 55 : 68, viewHeight * topMarginRatio);
-    const safeMarginBottom = Math.max(profile.safeMarginBottomMin, viewHeight * profile.safeMarginBottomRatio);
+    const safeMarginBottom = isTouchCam
+      ? Math.max(profile.safeMarginBottomMin, thumbMetrics.safePadBottomWorld + halfH + 8)
+      : Math.max(profile.safeMarginBottomMin, viewHeight * profile.safeMarginBottomRatio);
 
     targetCamY = Math.max(pY - viewHeight + safeMarginBottom, Math.min(targetCamY, pY - safeMarginTop));
-    if (profile.isVerticalTower || viewWidth >= arenaWidth) {
-      targetCamX = (viewWidth >= arenaWidth) ? (ARENA_LEFT + ARENA_RIGHT - viewWidth) * 0.5 : ARENA_LEFT;
-    } else {
-      targetCamX = Math.max(ARENA_LEFT, Math.min(targetCamX, ARENA_RIGHT - viewWidth));
+    if (isTouchCam && !isCenteredX) {
+      const safeMarginLeft = thumbMetrics.safePadLeftWorld + halfW;
+      const safeMarginRight = thumbMetrics.safePadRightWorld + halfW;
+      targetCamX = Math.max(pX - viewWidth + safeMarginRight, Math.min(targetCamX, pX - safeMarginLeft));
     }
+    targetCamX = Math.max(minCamX, Math.min(targetCamX, maxCamX));
     targetCamY = Math.max(minCamY, Math.min(targetCamY, maxCamY));
   }
 
@@ -859,34 +1056,33 @@ export function updateCamera(player, ball, options = {}) {
     camera.y += (targetCamY - camera.y) * lerpSpeed;
   }
 
-  // ŻELAZNA GWARANCJA: Gracz FIZYCZNIE ZAWSZE w kadrze (Hard Player Boundary)
+  // ŻELAZNA GWARANCJA: Gracz FIZYCZNIE ZAWSZE w bezpiecznej strefie kadru (Hard Player Boundary)
   if (focusEntity && !focusEntity.isDead && (!killstreakState || !killstreakState.mortarTargeting)) {
-    const pX = focusEntity.x + (focusEntity.w ? focusEntity.w / 2 : 12);
-    const pY = focusEntity.y + (focusEntity.h ? focusEntity.h / 2 : 35);
-    const hardPadX = Math.max(60, viewWidth * 0.10);
+    const halfW = focusEntity.w ? (focusEntity.w * 0.5) : 12;
+    const halfH = focusEntity.h ? (focusEntity.h * 0.5) : 35;
+    const pX = focusEntity.x + halfW;
+    const pY = focusEntity.y + halfH;
+    const hardPadLeft = isTouchCam ? (thumbMetrics.safePadLeftWorld + halfW) : Math.max(60, viewWidth * 0.10);
+    const hardPadRight = isTouchCam ? (thumbMetrics.safePadRightWorld + halfW) : Math.max(60, viewWidth * 0.10);
     const hardPadTop = Math.max(isMobile ? 50 : 60, viewHeight * 0.16);
-    const hardPadBottom = Math.max(60, viewHeight * 0.12);
+    const hardPadBottom = isTouchCam
+      ? Math.max(60, thumbMetrics.safePadBottomWorld + halfH + 4)
+      : Math.max(60, viewHeight * 0.12);
 
-    if (profile.isVerticalTower) {
-      camera.x = (viewWidth >= arenaWidth) ? (ARENA_LEFT + ARENA_RIGHT - viewWidth) * 0.5 : ARENA_LEFT;
-      if (pY < camera.y + hardPadTop) {
-        camera.y = pY - hardPadTop;
-      } else if (pY > camera.y + viewHeight - hardPadBottom) {
-        const floorCamY = a5FloorY - viewHeight;
-        camera.y = Math.min(floorCamY, pY - viewHeight + hardPadBottom);
+    if (!isCenteredX) {
+      if (pX < camera.x + hardPadLeft) {
+        camera.x = pX - hardPadLeft;
+      } else if (pX > camera.x + viewWidth - hardPadRight) {
+        camera.x = pX - viewWidth + hardPadRight;
       }
     } else {
-      if (pX < camera.x + hardPadX) {
-        camera.x = pX - hardPadX;
-      } else if (pX > camera.x + viewWidth - hardPadX) {
-        camera.x = pX - viewWidth + hardPadX;
-      }
+      camera.x = minCamX;
+    }
 
-      if (pY < camera.y + hardPadTop) {
-        camera.y = pY - hardPadTop;
-      } else if (pY > camera.y + viewHeight - hardPadBottom) {
-        camera.y = pY - viewHeight + hardPadBottom;
-      }
+    if (pY < camera.y + hardPadTop) {
+      camera.y = pY - hardPadTop;
+    } else if (pY > camera.y + viewHeight - hardPadBottom) {
+      camera.y = Math.min(maxCamY, pY - viewHeight + hardPadBottom);
     }
   }
 
@@ -895,8 +1091,8 @@ export function updateCamera(player, ball, options = {}) {
     if (_cachedCamY !== null) camera.y = _cachedCamY;
   }
 
-  // Końcowy clamping w granicach areny
-  clampHorizontalCamera(camera, ARENA_LEFT, ARENA_RIGHT, viewWidth, profile.isVerticalTower);
+  // Końcowy clamping w efektywnych granicach areny (desktop: twarde brzegi, mobile: z overscrollem)
+  camera.x = Math.max(minCamX, Math.min(camera.x, maxCamX));
   camera.y = Math.max(minCamY, Math.min(camera.y, maxCamY));
 }
 

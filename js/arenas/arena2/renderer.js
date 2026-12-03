@@ -477,28 +477,25 @@ export function drawArena2Geometry(ctx, camera) {
   ctx.globalCompositeOperation = 'source-over';
   const time = performance.now() * 0.001;
 
-  // DYNAMICZNE WYLICZENIE DOLNEJ KRAWĘDZI WIDOKU KAMERY
-  const canvasH = (ctx.canvas && ctx.canvas.height) || (typeof window !== 'undefined' ? window.innerHeight : 1080);
+  // DYNAMICZNE WYLICZENIE ZAKRESU WIDOKU KAMERY (Z OVERSCROLLEM MOBILNYM)
+  const canvasW = (typeof getCanvasLogicalWidth === 'function' ? getCanvasLogicalWidth() : 0) || (ctx.canvas && ctx.canvas.width) || 1920;
+  const canvasH = (typeof getCanvasLogicalHeight === 'function' ? getCanvasLogicalHeight() : 0) || (ctx.canvas && ctx.canvas.height) || 1080;
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
-  const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
-  const viewBottomY = camY + (canvasH / camZoom) + 400;
-  const BOTTOM_Y = Math.max(1450, viewBottomY);
-
-  // -----------------------------------------------------------------------
-  // 0. ABSOLUTNY, W 100% KRYJĄCY MONOLITYCZNY PODKŁAD POD CAŁĄ ARENĄ
-  // Zero widocznego tła od dynamicznego poziomu kwasu w dół
-  // -----------------------------------------------------------------------
-  const curAcidY = Math.floor((typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 1440);
-  ctx.fillStyle = '#010403';
-  ctx.fillRect(-200, curAcidY - 10, 4400, (BOTTOM_Y - curAcidY) + 210);
-
-  // -----------------------------------------------------------------------
-  // OBLICZENIE ZAKRESU WIDOKU KAMERY (VIEWPORT CULLING DLA 60 FPS)
-  // -----------------------------------------------------------------------
-  const canvasW = (ctx.canvas && ctx.canvas.width) || (typeof window !== 'undefined' ? window.innerWidth : 1920);
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
+  const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
   const viewLeft = camX - 100;
   const viewRight = camX + (canvasW / camZoom) + 100;
+  const BOTTOM_Y = Math.max(1450, camY + (canvasH / camZoom) + 400);
+
+  // MONOLITYCZNY PODKŁAD POD KWASEM ORAZ PANCERNE FILARY GRANICZNE (X = 0 i X = 4000)
+  const curAcidY = Math.floor((typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 1440);
+  const bgLeft = Math.min(-400, Math.floor(viewLeft - 100));
+  const bgRight = Math.max(4400, Math.ceil(viewRight + 100));
+  ctx.fillStyle = '#010403';
+  ctx.fillRect(bgLeft, curAcidY - 10, bgRight - bgLeft, (BOTTOM_Y - curAcidY) + 210);
+  ctx.fillStyle = '#0f172a';
+  if (viewLeft < 10) { ctx.fillRect(-28, 0, 28, curAcidY + 60); ctx.fillStyle = '#1e293b'; ctx.fillRect(-2, 0, 2, curAcidY + 60); ctx.fillStyle = '#0f172a'; }
+  if (viewRight > 3990) { ctx.fillRect(4000, 0, 28, curAcidY + 60); ctx.fillStyle = '#1e293b'; ctx.fillRect(4000, 0, 2, curAcidY + 60); }
 
   // -----------------------------------------------------------------------
   // 2. SUFITOWE MAGISTRALE I BELKI TECHNICZNE (Y: 150-180)
@@ -653,13 +650,10 @@ export function drawAcidLevel(ctx, currentY, bottomY = 1600, camera) {
   // Viewport-aware horizontal range (brak liczenia niewidocznych fal)
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
-  const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;
+  const canvasW = (typeof getCanvasLogicalWidth === 'function' ? getCanvasLogicalWidth() : 0) || (ctx.canvas && ctx.canvas.width) || 1920;
   const step = 20;
-
-  const rawLeft = Math.max(0, Math.floor((camX - 60) / step) * step);
-  const rawRight = Math.min(4000, Math.ceil((camX + canvasW / camZoom + 60) / step) * step);
-  const startX = (rawRight > rawLeft && rawLeft >= 0 && rawRight <= 4000) ? rawLeft : 0;
-  const endX = (rawRight > rawLeft && rawLeft >= 0 && rawRight <= 4000) ? rawRight : 4000;
+  const startX = Math.floor((camX - 100) / step) * step;
+  const endX = Math.ceil((camX + canvasW / camZoom + 100) / step) * step;
 
   // 1. Wypełnienie kwasu
   ctx.fillStyle = acidGrad;

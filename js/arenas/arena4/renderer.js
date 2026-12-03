@@ -134,11 +134,11 @@ export function drawCalderaBackground(ctx, camera, bgCanvas, calderaCanvas, anim
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, canvasW, canvasH);
 
-  // 2. Dymiące tło krateru z bufora z paralaksą (0.22x prędkości kamery)
+  // 2. Dymiące tło krateru z bufora z paralaksą (0.22x prędkości kamery, bez odrywania lewej krawędzi przy overscrollu)
   if (bgCanvas) {
     ctx.save();
-    const bgDrawX = -camX * 0.22;
-    const bgDrawY = -camY * 0.12;
+    const bgDrawX = Math.min(0, -camX * 0.22);
+    const bgDrawY = Math.min(0, -camY * 0.12);
     ctx.drawImage(bgCanvas, bgDrawX, bgDrawY, 3800, 1500);
     ctx.restore();
   }
@@ -231,8 +231,8 @@ export function drawDynamicCracksGlow(ctx, animTime) {
  * Wielowarstwowe jezioro magmy, dryfujące kry, erupcje gejzerów i cząsteczki
  */
 export function drawCalderaForeground(ctx, camera, animTime, geysers, crusts, embers, magmaSplashes) {
-  // 1. Wielowarstwowe wrzące jezioro magmy na dnie (y: 1380..1500)
-  drawMultiLayerMagmaLake(ctx, animTime, crusts);
+  // 1. Wielowarstwowe wrzące jezioro magmy na dnie (y: 1380..bottomY, pełny zakres overscrollu)
+  drawMultiLayerMagmaLake(ctx, animTime, crusts, camera);
 
   // 2. Aktywne gejzery termiczne (trójwarstwowy słup ognia i gazu na X: 1300 i X: 2500)
   drawThreeLayerGeysers(ctx, animTime, geysers);
@@ -249,35 +249,41 @@ export function drawCalderaForeground(ctx, camera, animTime, geysers, crusts, em
  * D. Rozżarzona linia wierzchołkowa w trybie 'lighter'
  * E. Ciepła poświata odbita na podstawach kolumn i platform
  */
-export function drawMultiLayerMagmaLake(ctx, t, crusts = []) {
+export function drawMultiLayerMagmaLake(ctx, t, crusts = [], camera = null) {
   ctx.save();
 
-  const totalW = ARENA_4_WIDTH;
+  const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
+  const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
+  const viewW = (camera && typeof camera.viewWidth === 'number') ? camera.viewWidth : 1920;
+  const viewH = (camera && typeof camera.viewHeight === 'number') ? camera.viewHeight : 1080;
+  const startX = Math.min(0, Math.floor((camX - 150) / 100) * 100);
+  const endX = Math.max(ARENA_4_WIDTH, Math.ceil((camX + viewW + 150) / 100) * 100);
+  const bottomY = Math.max(1500, Math.ceil(camY + viewH + 150));
 
   // -------------------------------------------------------------------------
   // A. WARSTWA GŁĘBOKA: Ciemna purpura i gęsta lawa bazowa
   // -------------------------------------------------------------------------
-  const deepGrad = ctx.createLinearGradient(0, 1370, 0, 1500);
+  const deepGrad = ctx.createLinearGradient(0, 1370, 0, bottomY);
   deepGrad.addColorStop(0.00, '#661414');
   deepGrad.addColorStop(0.35, '#3b0a0a');
   deepGrad.addColorStop(1.00, '#1a0303');
   ctx.fillStyle = deepGrad;
 
   ctx.beginPath();
-  ctx.moveTo(0, 1500);
-  ctx.lineTo(0, 1386);
-  for (let x = 0; x <= totalW; x += 100) {
+  ctx.moveTo(startX, bottomY);
+  ctx.lineTo(startX, 1386);
+  for (let x = startX; x <= endX; x += 100) {
     const waveY = 1386 + Math.sin(x * 0.006 + t * 2.2) * 7 + Math.cos(x * 0.012 - t * 1.6) * 5;
     ctx.lineTo(x, waveY);
   }
-  ctx.lineTo(totalW, 1500);
+  ctx.lineTo(endX, bottomY);
   ctx.closePath();
   ctx.fill();
 
   // -------------------------------------------------------------------------
   // B. WARSTWA PŁYNNA: Płynący strumień magmy
   // -------------------------------------------------------------------------
-  const flowGrad = ctx.createLinearGradient(0, 1380, 0, 1460);
+  const flowGrad = ctx.createLinearGradient(0, 1380, 0, Math.max(1460, bottomY));
   flowGrad.addColorStop(0.00, '#ea580c');
   flowGrad.addColorStop(0.30, '#dc2626');
   flowGrad.addColorStop(0.70, '#991b1b');
@@ -285,13 +291,13 @@ export function drawMultiLayerMagmaLake(ctx, t, crusts = []) {
   ctx.fillStyle = flowGrad;
 
   ctx.beginPath();
-  ctx.moveTo(0, 1500);
-  ctx.lineTo(0, 1391);
-  for (let x = 0; x <= totalW; x += 70) {
+  ctx.moveTo(startX, bottomY);
+  ctx.lineTo(startX, 1391);
+  for (let x = startX; x <= endX; x += 70) {
     const waveY = 1391 + Math.sin(x * 0.008 + t * 2.8) * 10 + Math.cos(x * 0.015 - t * 2.1) * 6;
     ctx.lineTo(x, waveY);
   }
-  ctx.lineTo(totalW, 1500);
+  ctx.lineTo(endX, bottomY);
   ctx.closePath();
   ctx.fill();
 
@@ -337,27 +343,21 @@ export function drawMultiLayerMagmaLake(ctx, t, crusts = []) {
   // -------------------------------------------------------------------------
   ctx.globalCompositeOperation = 'lighter';
 
-  // Szeroki żar pomarańczowy
-  ctx.strokeStyle = 'rgba(249, 115, 22, 0.70)';
-  ctx.lineWidth = 6.0;
-  ctx.beginPath();
-  for (let x = 0; x <= totalW; x += 50) {
-    const waveY = 1391 + Math.sin(x * 0.008 + t * 2.8) * 10 + Math.cos(x * 0.015 - t * 2.1) * 6;
-    if (x === 0) ctx.moveTo(x, waveY);
-    else ctx.lineTo(x, waveY);
+  const ridgePasses = [
+    { strokeStyle: 'rgba(249, 115, 22, 0.70)', lineWidth: 6.0 },
+    { strokeStyle: 'rgba(254, 240, 138, 0.95)', lineWidth: 2.2 }
+  ];
+  for (let pIdx = 0; pIdx < ridgePasses.length; pIdx++) {
+    ctx.strokeStyle = ridgePasses[pIdx].strokeStyle;
+    ctx.lineWidth = ridgePasses[pIdx].lineWidth;
+    ctx.beginPath();
+    for (let x = startX; x <= endX; x += 50) {
+      const waveY = 1391 + Math.sin(x * 0.008 + t * 2.8) * 10 + Math.cos(x * 0.015 - t * 2.1) * 6;
+      if (x === startX) ctx.moveTo(x, waveY);
+      else ctx.lineTo(x, waveY);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
-
-  // Wewnętrzny gorący rdzeń biało-żółty
-  ctx.strokeStyle = 'rgba(254, 240, 138, 0.95)';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  for (let x = 0; x <= totalW; x += 50) {
-    const waveY = 1391 + Math.sin(x * 0.008 + t * 2.8) * 10 + Math.cos(x * 0.015 - t * 2.1) * 6;
-    if (x === 0) ctx.moveTo(x, waveY);
-    else ctx.lineTo(x, waveY);
-  }
-  ctx.stroke();
 
   // E. Poświata termiczna rzucana od spodu na podstawy kolumn bazaltowych
   for (const pillarBaseX of [1120, 1940]) {

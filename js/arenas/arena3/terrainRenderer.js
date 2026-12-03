@@ -683,9 +683,102 @@ export function drawRiverWaterZone(ctx, camL, camR) {
   ctx.restore();
 }
 
+let _cachedCliffExtGrad = null;
+
+function drawOuterCliffExtension(ctx, x0, x1, bottomY) {
+  if (x1 <= x0) return;
+  if (!_cachedCliffExtGrad) {
+    _cachedCliffExtGrad = ctx.createLinearGradient(0, 1200, 0, 1400);
+    _cachedCliffExtGrad.addColorStop(0.00, '#131c26');
+    _cachedCliffExtGrad.addColorStop(0.20, '#0e161f');
+    _cachedCliffExtGrad.addColorStop(0.55, '#090e13');
+    _cachedCliffExtGrad.addColorStop(1.00, '#04070a');
+  }
+  const midBottom = Math.min(1400, bottomY);
+  if (midBottom > 1200) {
+    ctx.fillStyle = _cachedCliffExtGrad;
+    ctx.fillRect(x0, 1200, x1 - x0, midBottom - 1200);
+  }
+  if (bottomY > 1400) {
+    ctx.fillStyle = '#04070a';
+    ctx.fillRect(x0, 1400, x1 - x0, bottomY - 1400);
+  }
+
+  // Ciagla warstwa murawy na poziomie gruntu Y = 1200
+  ctx.strokeStyle = '#0a160d';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(x0, 1200);
+  ctx.lineTo(x1, 1200);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#142d1b';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(x0, 1199);
+  ctx.lineTo(x1, 1199);
+  ctx.stroke();
+}
+
+/**
+ * Wypelnia krawedzie poza 0..4400 oraz ponizej Y = 1400 przy mobilnym overscrollu kamery.
+ */
+export function drawArena3EdgeOverscroll(ctx, camL, camR, camB) {
+  const bottomY = Math.max(1450, Math.ceil(camB || 1450));
+  ctx.save();
+
+  if (camL < 2) {
+    drawOuterCliffExtension(ctx, Math.floor(camL - 60), 2, bottomY);
+    // Dyskretny bazaltowy slupek graniczny przy X = 0
+    ctx.fillStyle = '#141d26';
+    ctx.fillRect(-14, 1142, 14, 58);
+    ctx.fillStyle = '#263342';
+    ctx.fillRect(-2, 1142, 2, 58);
+  }
+
+  if (camR > 4398) {
+    drawOuterCliffExtension(ctx, 4398, Math.ceil(camR + 60), bottomY);
+    // Dyskretny bazaltowy slupek graniczny przy X = 4400
+    ctx.fillStyle = '#141d26';
+    ctx.fillRect(4400, 1142, 14, 58);
+    ctx.fillStyle = '#263342';
+    ctx.fillRect(4400, 1142, 2, 58);
+  }
+
+  if (bottomY > 1400) {
+    // Przedluzenie glebi skalnej pod lewym i prawym brzegiem
+    if (camL < 1750) {
+      const lStart = Math.max(0, Math.floor(camL));
+      const lEnd = Math.min(1750, Math.ceil(camR));
+      if (lEnd > lStart) {
+        ctx.fillStyle = '#04070a';
+        ctx.fillRect(lStart, 1399, lEnd - lStart, bottomY - 1399);
+      }
+    }
+    if (camR > 2650) {
+      const rStart = Math.max(2650, Math.floor(camL));
+      const rEnd = Math.min(4400, Math.ceil(camR));
+      if (rEnd > rStart) {
+        ctx.fillStyle = '#04070a';
+        ctx.fillRect(rStart, 1399, rEnd - rStart, bottomY - 1399);
+      }
+    }
+    // Przedluzenie glebi wody pod rzeka (X: 1600..2800)
+    const wStart = Math.max(1600, Math.floor(camL));
+    const wEnd = Math.min(2800, Math.ceil(camR));
+    if (wEnd > wStart) {
+      ctx.fillStyle = 'rgba(3, 14, 34, 0.98)';
+      ctx.fillRect(wStart, 1399, wEnd - wStart, bottomY - 1399);
+    }
+  }
+
+  ctx.restore();
+}
+
 export function resetTerrainRenderCache() {
   _leftCliffCache = null;
   _rightCliffCache = null;
   _cachedLeftOvalPoints = null;
   _cachedRightOvalPoints = null;
+  _cachedCliffExtGrad = null;
 }
