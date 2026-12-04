@@ -4,15 +4,22 @@
 // Standard: Zero emojis, modularyzacja ES, wysoka wydajnosc interpolacji 60 FPS.
 // =============================================================================
 
+import { CONFIG } from './config.js';
 import { createPlayerInstance, setPlayerClass, getJetpackNozzlePos } from './player.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
 import { WEAPONS } from './weapons.js';
 import { spawnDroppedWeapon } from './pickup/index.js';
 import { extinguishCombatant } from './weapons/flamethrower.js';
 import { getActiveArena } from './arenas/index.js';
+import { ARENA_PLATFORMS, getPlatformBounds, getPlatformSurfaceY } from './obstacles.js';
 import { GROUND_Y, spawnJetpackSparks, spawnBloodDrip, spawnBloodFountain } from './world.js';
 import { getJetpackFlamePalette } from './player/jetpack.js';
 import { resolveRankBadgeInfo } from './progression.js';
+import {
+  resetRemoteInterpolationBuffer,
+  sampleRemoteSnapshotState,
+  applyRemoteSampleToPlayer
+} from './network/interpolation.js';
 
 export const MAX_MATCH_PLAYERS = 6;
 export const MAX_REMOTE_PLAYERS = 5;
@@ -192,6 +199,7 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
   }
 
   remotePlayers.set(id, newPlayer);
+  resetRemoteInterpolationBuffer(newPlayer, false);
 
   // Synchronizacja z legacy remotePlayer jesli to pierwszy zdalny gracz
   if (remotePlayers.size === 1) {
@@ -425,6 +433,7 @@ export function triggerRemotePlayerDeathRagdoll(rp, options = {}) {
  */
 export function resetRemotePlayerRespawnState(rp, spawnOpts = {}) {
   if (!rp) return;
+  resetRemoteInterpolationBuffer(rp, true);
   rp.isDead = false;
   rp._droppedWeaponThisDeath = false;
   rp._ragdollDeathActive = false;
@@ -502,13 +511,36 @@ export function resetRemotePlayerRespawnState(rp, spawnOpts = {}) {
   }
 }
 
+function resolveRemoteFloorSurfaceY(x, feetY, fallbackGroundY) {
+  let floorY = fallbackGroundY;
+  if (!Array.isArray(ARENA_PLATFORMS) || typeof x !== 'number') return floorY;
+  for (const plat of ARENA_PLATFORMS) {
+    if (!plat || plat.isWall || plat.solid === false || plat.isPlatform === false) continue;
+    if (plat.isCrossbar || plat.isCeiling || plat.isHanging || plat.id?.startsWith('ceil_') || plat.id?.startsWith('crossbar')) continue;
+    const bnds = (typeof getPlatformBounds === 'function')
+      ? getPlatformBounds(plat)
+      : { minX: plat.x || 0, maxX: (plat.x || 0) + (plat.w || 0) };
+    if (x >= bnds.minX - 4 && x <= bnds.maxX + 4) {
+      const topY = (typeof getPlatformSurfaceY === 'function')
+        ? getPlatformSurfaceY(plat, x, fallbackGroundY)
+        : plat.y;
+      if (typeof topY === 'number' && !Number.isNaN(topY) && topY >= feetY - 12 && topY < floorY) {
+        floorY = topY;
+      }
+    }
+  }
+  return floorY;
+}
+
 /**
  * Aktualizacja i interpolacja pozycji wszystkich aktywnych zdalnych graczy w klatce update()
  * @param {number} groundY - Wysokosc odniesienia GROUND_Y do dekodowania relY
  * @param {number|null} [physicsGroundY] - Efektywna wysokosc dna aktywnej areny dla kolizji ragdolla
+ * @param {number|null} [now] - Opcjonalny znacznik czasu ms (do deterministycznych testow)
  */
-export function updateAllRemotePlayers(groundY, physicsGroundY = null) {
+export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = null) {
   const activeList = getActiveRemotePlayers();
+  const sampleNow = (typeof now === 'number' && Number.isFinite(now)) ? now : Date.now();
   const refGroundYGlobal = (typeof groundY === 'number' && !Number.isNaN(groundY) && groundY > 0) ? groundY : GROUND_Y;
   const effectiveRagdollGroundY = (typeof physicsGroundY === 'number' && !Number.isNaN(physicsGroundY) && physicsGroundY > 0)
     ? physicsGroundY
@@ -562,16 +594,6 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null) {
       continue;
     }
 
-    if (typeof rp._relY === 'number' && !Number.isNaN(rp._relY) && typeof refGroundY === 'number') {
-      rp.targetY = refGroundY - rp._relY;
-    }
-    if (typeof rp._relCurrentGroundY === 'number' && !Number.isNaN(rp._relCurrentGroundY) && typeof refGroundY === 'number') {
-      rp.targetGroundY = refGroundY - rp._relCurrentGroundY;
-    }
-    if (typeof rp._relAimY === 'number' && !Number.isNaN(rp._relAimY) && typeof refGroundY === 'number') {
-      rp.aimY = refGroundY - rp._relAimY;
-    }
-
     // Spadek timerow animacji i wystrzalu
     if (rp.shootCooldown > 0) rp.shootCooldown--;
     if (rp.shootPoseTimer > 0) rp.shootPoseTimer--;
@@ -581,44 +603,68 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null) {
     if (rp.pumpTimer > 0) rp.pumpTimer--;
     if (rp.juggernautDeployAnim > 0) rp.juggernautDeployAnim = Math.max(0, rp.juggernautDeployAnim - 0.018);
 
-    // Plynna interpolacja pozycji (lerp)
-    const effColH = (rp.staggerTimer > 0) ? 15 : ((rp.isProne) ? (rp.hitboxHeight || 26) : (rp.h || 70));
-    if (typeof rp._lastColH === 'number' && rp._lastColH !== effColH && rp.onGround && rp.hasReceivedState) {
-      rp.y -= (effColH - rp._lastColH);
-    }
-    rp._lastColH = effColH;
+    // Probkowanie bufora migawek (interpolacja z adaptacyjnym opoznieniem oraz ograniczona predykcja)
+    const sample = sampleRemoteSnapshotState(rp, {
+      now: sampleNow,
+      refGroundY,
+      physicsGroundY: effectiveRagdollGroundY,
+      gravity: CONFIG.GRAVITY || 0.38,
+      resolveFloorY: resolveRemoteFloorSurfaceY
+    });
 
-    const targetX = (typeof rp.targetX === 'number') ? rp.targetX : rp.x;
-    const targetY = (typeof rp.targetY === 'number') ? rp.targetY : rp.y;
-    const dx = targetX - rp.x;
-    const dy = targetY - rp.y;
-    const dist = Math.hypot(dx, dy);
-
-    if (!rp.hasReceivedState || dist > 130) {
-      // Pierwsza klatka lub duzy przeskok (respawn / teleport / catch-up)
-      rp.x = targetX;
-      rp.y = targetY;
-      if (rp.targetGroundY !== undefined) {
-        rp.currentGroundY = rp.targetGroundY;
-      } else {
-        rp.currentGroundY = rp.onGround ? (rp.y + effColH) : null;
-      }
-      if (rp.pose && dist > 130) {
-        rp.pose.initialized = false;
-      }
-      rp.burnTimer = 0;
-      rp.burnIntensity = 0;
-      rp.burnAttacker = null;
+    if (sample) {
+      applyRemoteSampleToPlayer(rp, sample, WEAPONS);
+      rp.hasReceivedState = true;
+      const effColH = (rp.staggerTimer > 0) ? 15 : ((rp.isProne) ? (rp.hitboxHeight || 26) : (rp.h || 70));
+      rp._lastColH = effColH;
     } else {
-      rp.x += dx * 0.65;
-      rp.y += dy * 0.65;
-      if (rp.onGround && !rp.isJumping) {
-        const groundOffsetFromTop = (typeof rp.targetGroundY === 'number' && typeof targetY === 'number')
-          ? (rp.targetGroundY - targetY)
-          : effColH;
-        rp.currentGroundY = rp.y + groundOffsetFromTop;
+      if (typeof rp._relY === 'number' && !Number.isNaN(rp._relY) && typeof refGroundY === 'number') {
+        rp.targetY = refGroundY - rp._relY;
+      }
+      if (typeof rp._relCurrentGroundY === 'number' && !Number.isNaN(rp._relCurrentGroundY) && typeof refGroundY === 'number') {
+        rp.targetGroundY = refGroundY - rp._relCurrentGroundY;
+      }
+      if (typeof rp._relAimY === 'number' && !Number.isNaN(rp._relAimY) && typeof refGroundY === 'number') {
+        rp.aimY = refGroundY - rp._relAimY;
+      }
+
+      const effColH = (rp.staggerTimer > 0) ? 15 : ((rp.isProne) ? (rp.hitboxHeight || 26) : (rp.h || 70));
+      if (typeof rp._lastColH === 'number' && rp._lastColH !== effColH && rp.onGround && rp.hasReceivedState) {
+        rp.y -= (effColH - rp._lastColH);
+      }
+      rp._lastColH = effColH;
+
+      const targetX = (typeof rp.targetX === 'number') ? rp.targetX : rp.x;
+      const targetY = (typeof rp.targetY === 'number') ? rp.targetY : rp.y;
+      const dx = targetX - rp.x;
+      const dy = targetY - rp.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (!rp.hasReceivedState || dist > 260) {
+        rp.x = targetX;
+        rp.y = targetY;
+        if (rp.targetGroundY !== undefined) {
+          rp.currentGroundY = rp.targetGroundY;
+        } else {
+          rp.currentGroundY = rp.onGround ? (rp.y + effColH) : null;
+        }
+        if (rp.pose && dist > 260) {
+          rp.pose.initialized = false;
+        }
+        rp.burnTimer = 0;
+        rp.burnIntensity = 0;
+        rp.burnAttacker = null;
       } else {
-        rp.currentGroundY = null;
+        rp.x += dx * 0.65;
+        rp.y += dy * 0.65;
+        if (rp.onGround && !rp.isJumping) {
+          const groundOffsetFromTop = (typeof rp.targetGroundY === 'number' && typeof targetY === 'number')
+            ? (rp.targetGroundY - targetY)
+            : effColH;
+          rp.currentGroundY = rp.y + groundOffsetFromTop;
+        } else {
+          rp.currentGroundY = null;
+        }
       }
     }
 
@@ -631,7 +677,7 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null) {
     }
     if (typeof rp.yaw !== 'number') {
       rp.yaw = targetYaw;
-    } else {
+    } else if (!sample) {
       let dyaw = targetYaw - rp.yaw;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
@@ -642,15 +688,17 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null) {
     const isAimingOrShooting = (rp.shootPoseTimer > 0 || Math.abs((rp.aimX || 0) - rp.x) > 10);
     const targetPoseWeight = isAimingOrShooting ? 1 : 0;
     if (typeof rp.shootPoseWeight !== 'number') rp.shootPoseWeight = targetPoseWeight;
-    else rp.shootPoseWeight += (targetPoseWeight - rp.shootPoseWeight) * 0.25;
+    else if (!sample || rp.shootPoseTimer > 0) {
+      rp.shootPoseWeight += (targetPoseWeight - rp.shootPoseWeight) * 0.25;
+    }
 
     if (!rp.gaitMode) rp.gaitMode = Math.abs(rp.vx || 0) > 0.1 ? 'JOG' : 'IDLE';
 
-    // Animacja biegu / cyklu chodu
+    // Animacja biegu / cyklu chodu (gdy migawka nie dostarcza stridePhase)
     const rSpeed = Math.abs(rp.vx || 0);
     if (rp.isRunning || rSpeed > 0.1) {
       rp.animTimer = (rp.animTimer || 0) + 0.22;
-      if (!rp.isJumping) {
+      if (!rp.isJumping && (!sample || typeof sample.stridePhase !== 'number')) {
         rp.stridePhase = (rp.stridePhase || 0) + rSpeed * 0.04;
       }
     }

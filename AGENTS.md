@@ -91,7 +91,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 ### AI, Boty, Zombie i Sieć (`js/bot.js`, `js/botNavigation.js`, `js/zombie/`, `js/network*.js`)
 - `js/bot.js`, `js/botNavigation.js` — profile i klasy botów, logika walki oraz uwalnianie spod przeszkód i konstrukcji.
 - `js/zombie/` — `state.js`, `logic.js`, `renderer.js`, `network.js`, `index.js`.
-- `js/network.js` (fasada dla `js/network/`: `state.js`, `senders.js`, `combatSync.js`, `peerSession.js`, `handlers.js`, `backfill.js`), `js/networkMatch.js`, `js/networkPlayers.js`, `js/networkQueue.js`, `js/networkUI.js`, `js/networkWebSocket.js` — P2P WebRTC (PeerJS), WebSocket (kody pokoi, matchmaking, Join-in-Progress), backfill botów, lobby i synchronizacja.
+- `js/network.js` (fasada dla `js/network/`: `state.js`, `senders.js`, `combatSync.js`, `peerSession.js`, `handlers.js`, `backfill.js`, `ping.js`, `interpolation.js`), `js/networkMatch.js`, `js/networkPlayers.js`, `js/networkQueue.js`, `js/networkUI.js`, `js/networkWebSocket.js` — P2P WebRTC (PeerJS), WebSocket (kody pokoi, matchmaking, Join-in-Progress, RTT ping), bufor interpolacji migawek i predykcji, backfill botów, lobby i synchronizacja.
 
 ### Świat, Kamera, UI, Progresja, Killstreaks, Callouts, Audio i Narzędzia
 - `js/world/`, `js/world.js`, `js/camera.js`, `js/particles.js`, `js/background.js` — świat, kamera, cząsteczki, teren, gore.
@@ -151,6 +151,6 @@ Watchdog monitoruje: `TELEPORT_ANOMALY`, `BLOCK_PENETRATION`, `FALLING_BLOCK_GLI
 ## 8. Build Produkcyjny (`esbuild`) i Bramka CI (`.github/workflows/static.yml`)
 - **Praca lokalna bez zmian**: lokalnie gra uruchamia się bezpośrednio ze źródłowego `index.html`, `js/main.js` i `css/*.css` (bez żadnego etapu budowania).
 - **Komendy CI / produkcyjne**:
-  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/` (w tym `scripts/test-pause-menu-loadout.js`).
+  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/` (w tym `scripts/test-pause-menu-loadout.js`, `scripts/test-mp-interpolation-prediction.js`, `scripts/test-weapon-drops-physics.js`).
   - `npm run build` — generuje produkcyjny katalog `dist/` (`scripts/build-static.mjs` + `esbuild` dla 1 paczki JS i 1 paczki CSS + kopia `assets/`).
 - Katalog `dist/` jest objęty `.gitignore` i ignorowany przez `scripts/verify-syntax.js`; generuje się go wyłącznie automatycznie w CI przed publikacją GitHub Pages lub lokalnie na żądanie.

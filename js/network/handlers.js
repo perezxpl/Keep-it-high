@@ -44,6 +44,12 @@ import {
   handleKillstreakEventPacket
 } from './combatSync.js';
 import { disconnectNetwork } from './peerSession.js';
+import {
+  resetRemoteInterpolationBuffer,
+  pushRemoteSnapshot,
+  sampleRemoteSnapshotState,
+  applyRemoteSampleToPlayer
+} from './interpolation.js';
 
 function updateDevArenaButtonUI(arenaId) {
   const btn = document.getElementById('dev-arena-btn');
@@ -83,6 +89,9 @@ export function handleNetworkData(data, senderPeerId = null) {
         if (typeof window !== 'undefined' && window.uiManager && typeof window.uiManager.updateMpArenaUI === 'function') {
           window.uiManager.updateMpArenaUI(data.arenaId);
         }
+        for (const existingRp of getActiveRemotePlayers()) {
+          resetRemoteInterpolationBuffer(existingRp, false);
+        }
       }
       if (data.customObstacles) {
         setCustomObstacles(data.customObstacles);
@@ -120,7 +129,10 @@ export function handleNetworkData(data, senderPeerId = null) {
             hp.rankId || null,
             hp.rankXp
           );
-          if (rpHost) applyRemoteRankMetadata(rpHost, hp.rankId, hp.rankXp);
+          if (rpHost) {
+            resetRemoteInterpolationBuffer(rpHost, false);
+            applyRemoteRankMetadata(rpHost, hp.rankId, hp.rankXp);
+          }
         } else if (remotePlayer && remotePlayer.active) {
           if (hp.name) remotePlayer.name = hp.name;
           if (hp.team) remotePlayer.team = hp.team;
@@ -235,6 +247,8 @@ export function handleNetworkData(data, senderPeerId = null) {
       );
       if (!targetRp) break;
 
+      const pktNow = (typeof data._receiptTime === 'number' && Number.isFinite(data._receiptTime)) ? data._receiptTime : Date.now();
+
       if (typeof data.seq === 'number') {
         if (typeof targetRp._lastSeq === 'number' && data.seq <= targetRp._lastSeq && (targetRp._lastSeq - data.seq) < 300) {
           break;
@@ -242,14 +256,14 @@ export function handleNetworkData(data, senderPeerId = null) {
         targetRp._lastSeq = data.seq;
       }
 
-      let forceSnap = false;
+      let forceSnap = Boolean(data.isRespawn);
       if (typeof data.serverTs === 'number') {
         const sampleOffset = Date.now() - data.serverTs;
         if (typeof networkState._minServerOffset !== 'number' || sampleOffset < networkState._minServerOffset) {
           networkState._minServerOffset = sampleOffset;
         }
         const ageMs = sampleOffset - networkState._minServerOffset;
-        if (ageMs > 120) forceSnap = true;
+        if (ageMs > 250) forceSnap = true;
       }
 
       const wasDead = !!targetRp.isDead;
@@ -328,12 +342,25 @@ export function handleNetworkData(data, senderPeerId = null) {
         break;
       }
 
+      const wepId = data.currentWeaponId || data.weaponId;
+      const resolvedWeapon = (wepId && WEAPONS[wepId]) ? WEAPONS[wepId] : targetRp.currentWeapon;
+      const hasRelCurGround = (typeof data.relCurrentGroundY === 'number' && !Number.isNaN(data.relCurrentGroundY));
+      const hasRawCurGround = (typeof data.currentGroundY === 'number' && !Number.isNaN(data.currentGroundY));
+      let decodedCurGroundY = null;
+      if (hasRelCurGround || hasRawCurGround) {
+        decodedCurGroundY = decodeNetworkY(data.currentGroundY, data.relCurrentGroundY, refGroundY);
+      } else if (!(data.onGround === false || data.relCurrentGroundY === null || data.currentGroundY === null)) {
+        if (data.onGround && typeof decodedTargetY === 'number') {
+          decodedCurGroundY = decodedTargetY + resolveEffectiveCollisionHeight(targetRp);
+        }
+      }
+
+      // Aktualizacja metadanymi stanu zdrowia, pancerza i odniesienia pionowego
       targetRp.targetX = data.x;
       targetRp._relY = (typeof data.relY === 'number' && !Number.isNaN(data.relY)) ? data.relY : undefined;
       if (typeof decodedTargetY === 'number') {
         targetRp.targetY = decodedTargetY;
       }
-
       if (typeof data.relGroundY === 'number' && !Number.isNaN(data.relGroundY)) {
         targetRp._relGroundY = data.relGroundY;
         targetRp.groundY = refGroundY - data.relGroundY;
@@ -343,63 +370,12 @@ export function handleNetworkData(data, senderPeerId = null) {
       } else if (typeof targetRp.groundY !== 'number' || targetRp.groundY <= 0) {
         targetRp.groundY = refGroundY;
       }
+      targetRp._relCurrentGroundY = hasRelCurGround ? data.relCurrentGroundY : undefined;
+      targetRp.targetGroundY = decodedCurGroundY;
+      targetRp._relAimY = (typeof data.relAimY === 'number' && !Number.isNaN(data.relAimY)) ? data.relAimY : undefined;
 
-      if (data.onGround !== undefined) {
-        targetRp.onGround = !!data.onGround;
-        targetRp._hasNetGroundState = true;
-      }
       if (typeof data.h === 'number' && data.h > 0) targetRp.h = data.h;
       if (typeof data.hitboxHeight === 'number' && data.hitboxHeight > 0) targetRp.hitboxHeight = data.hitboxHeight;
-      if (typeof data.pelvisY === 'number' && !Number.isNaN(data.pelvisY)) targetRp.pelvisY = data.pelvisY;
-
-      targetRp.isJumping = !!data.isJumping;
-      if (data.isCrouching !== undefined) targetRp.isCrouching = !!data.isCrouching;
-      if (data.isProne !== undefined) targetRp.isProne = !!data.isProne;
-      if (data.staggerTimer !== undefined) targetRp.staggerTimer = data.staggerTimer;
-      if (data.staggerLanded !== undefined) targetRp.staggerLanded = !!data.staggerLanded;
-
-      const hasRelCurGround = (typeof data.relCurrentGroundY === 'number' && !Number.isNaN(data.relCurrentGroundY));
-      const hasRawCurGround = (typeof data.currentGroundY === 'number' && !Number.isNaN(data.currentGroundY));
-      if (hasRelCurGround || hasRawCurGround) {
-        targetRp._relCurrentGroundY = hasRelCurGround ? data.relCurrentGroundY : undefined;
-        targetRp.targetGroundY = decodeNetworkY(data.currentGroundY, data.relCurrentGroundY, refGroundY);
-      } else if (data.onGround === false || data.relCurrentGroundY === null || data.currentGroundY === null) {
-        targetRp._relCurrentGroundY = undefined;
-        targetRp.targetGroundY = null;
-        targetRp.currentGroundY = null;
-      } else if (targetRp.onGround && typeof targetRp.targetY === 'number') {
-        targetRp._relCurrentGroundY = undefined;
-        targetRp.targetGroundY = targetRp.targetY + resolveEffectiveCollisionHeight(targetRp);
-      }
-
-      targetRp.vx = data.vx;
-      targetRp.vy = data.vy;
-      targetRp.facing = data.facing;
-      if (typeof data.yaw === 'number') {
-        targetRp.targetYaw = data.yaw;
-        if (typeof targetRp.yaw !== 'number') targetRp.yaw = data.yaw;
-      } else if (typeof data.targetYaw === 'number') {
-        targetRp.targetYaw = data.targetYaw;
-        if (typeof targetRp.yaw !== 'number') targetRp.yaw = data.targetYaw;
-      } else {
-        targetRp.targetYaw = (data.facing < 0 ? Math.PI : 0);
-      }
-      if (typeof data.headPitch === 'number') targetRp.headPitch = data.headPitch;
-      if (typeof data.torsoTilt === 'number') targetRp.torsoTilt = data.torsoTilt;
-      if (typeof data.shootPoseWeight === 'number') targetRp.shootPoseWeight = data.shootPoseWeight;
-      if (typeof data.holsterWeight === 'number') targetRp.holsterWeight = data.holsterWeight;
-      if (typeof data.stridePhase === 'number') targetRp.stridePhase = data.stridePhase;
-      targetRp.aimX = data.aimX;
-      targetRp._relAimY = (typeof data.relAimY === 'number' && !Number.isNaN(data.relAimY)) ? data.relAimY : undefined;
-      const decodedAimY = decodeNetworkY(data.aimY, data.relAimY, refGroundY);
-      if (typeof decodedAimY === 'number') {
-        targetRp.aimY = decodedAimY;
-      }
-      targetRp.aimAngle = data.aimAngle;
-      targetRp.isRunning = !!data.isRunning;
-      if (data.isAiming !== undefined) targetRp.isAiming = !!data.isAiming;
-      targetRp.isKickCharging = !!data.isKickCharging;
-      targetRp.kickCharge = data.kickCharge;
       targetRp.hp = data.hp;
       targetRp.maxHp = data.maxHp;
       if (data.hasVest !== undefined) {
@@ -410,30 +386,20 @@ export function handleNetworkData(data, senderPeerId = null) {
         targetRp.hasHelmet = !!data.hasHelmet;
         if (targetRp.visuals) targetRp.visuals.hasHelmet = !!data.hasHelmet;
       }
-      if (data.helmetHits !== undefined) {
-        targetRp.helmetHits = data.helmetHits;
-      }
-      if (data.vestHp !== undefined) {
-        targetRp.vestHp = data.vestHp;
-      }
-      if (data.vestMaxHp !== undefined) {
-        targetRp.vestMaxHp = data.vestMaxHp;
-      }
-      if (data.isJuggernaut !== undefined) {
-        targetRp.isJuggernaut = !!data.isJuggernaut;
-      }
+      if (data.helmetHits !== undefined) targetRp.helmetHits = data.helmetHits;
+      if (data.vestHp !== undefined) targetRp.vestHp = data.vestHp;
+      if (data.vestMaxHp !== undefined) targetRp.vestMaxHp = data.vestMaxHp;
+      if (data.isJuggernaut !== undefined) targetRp.isJuggernaut = !!data.isJuggernaut;
+      if (data.jetFuel !== undefined) targetRp.jetFuel = data.jetFuel;
 
-      if (wasDead && !incomingDead) {
-        // Czysty respawn zdalnego gracza (koniec ragdolla i reset pozy startowej)
-        resetRemotePlayerRespawnState(targetRp, {
-          x: targetRp.targetX,
-          y: targetRp.targetY,
-          onGround: data.onGround !== undefined ? !!data.onGround : true,
-          currentGroundY: targetRp.targetGroundY
-        });
-        targetRp.hasReceivedState = true;
-      } else if (!wasDead && incomingDead) {
+      if (!wasDead && incomingDead) {
         // Bezpieczny fallback wyzwalajacy ragdolla, gdy p_state z isDead:true dotrze przed kill_event
+        resetRemoteInterpolationBuffer(targetRp, true);
+        if (resolvedWeapon) targetRp.currentWeapon = resolvedWeapon;
+        if (data.isHolstered !== undefined) targetRp.isHolstered = !!data.isHolstered;
+        targetRp.vx = data.vx;
+        targetRp.vy = data.vy;
+        targetRp.facing = data.facing;
         if (!targetRp.hasReceivedState && typeof targetRp.targetX === 'number' && typeof targetRp.targetY === 'number') {
           targetRp.x = targetRp.targetX;
           targetRp.y = targetRp.targetY;
@@ -453,45 +419,41 @@ export function handleNetworkData(data, senderPeerId = null) {
           decapitated: !!data.decapitated,
           groundY: resolveRemotePhysicsGroundY(refGroundY)
         });
+        break;
+      }
+
+      if (wasDead && !incomingDead) {
+        // Czysty respawn zdalnego gracza: twarde czyszczenie bufora i przeskok na nowa pozycje
+        resetRemotePlayerRespawnState(targetRp, {
+          x: targetRp.targetX,
+          y: targetRp.targetY,
+          onGround: data.onGround !== undefined ? !!data.onGround : true,
+          currentGroundY: targetRp.targetGroundY
+        });
+        forceSnap = true;
       } else {
-        targetRp.isDead = incomingDead;
-        if (targetRp.isDead) {
-          targetRp.burnTimer = 0;
-          targetRp.burnIntensity = 0;
-        } else {
-          if (typeof data.burnTimer === 'number') targetRp.burnTimer = data.burnTimer;
-          if (typeof data.burnIntensity === 'number') targetRp.burnIntensity = data.burnIntensity;
-        }
+        targetRp.isDead = false;
+        if (typeof data.burnTimer === 'number') targetRp.burnTimer = data.burnTimer;
+        if (typeof data.burnIntensity === 'number') targetRp.burnIntensity = data.burnIntensity;
       }
 
-      targetRp.isJetpacking = targetRp.isDead ? false : !!data.isJetpacking;
-      targetRp.jetFuel = data.jetFuel;
-      if (data.gaitMode !== undefined) {
-        targetRp.gaitMode = data.gaitMode;
-      } else if (targetRp.isCrouching) {
-        targetRp.gaitMode = Math.abs(targetRp.vx || 0) > 0.1 ? 'CROUCH_WALK' : 'CROUCH';
-      } else if (Math.abs(targetRp.vx || 0) < 0.1) {
-        targetRp.gaitMode = 'IDLE';
-      }
+      const wasUninitialized = !targetRp.hasReceivedState;
+      const snapRes = pushRemoteSnapshot(
+        targetRp,
+        { ...data, currentWeapon: resolvedWeapon },
+        { now: pktNow, forceSnap: forceSnap || wasUninitialized }
+      );
+      if (!snapRes.accepted) break;
 
-      if (!targetRp.isDead && (!targetRp.hasReceivedState || forceSnap)) {
-        targetRp.x = targetRp.targetX;
-        targetRp.y = targetRp.targetY;
-        if (targetRp.targetGroundY !== undefined) {
-          targetRp.currentGroundY = targetRp.targetGroundY;
+      if (snapRes.snapped) {
+        const snapSample = sampleRemoteSnapshotState(targetRp, { now: pktNow, refGroundY });
+        if (snapSample) {
+          applyRemoteSampleToPlayer(targetRp, snapSample, WEAPONS);
         }
-        if (targetRp.pose) {
+        if (targetRp.pose && !wasUninitialized) {
           targetRp.pose.initialized = false;
         }
         targetRp.hasReceivedState = true;
-      }
-
-      const wepId = data.currentWeaponId || data.weaponId;
-      if (wepId && WEAPONS[wepId]) {
-        targetRp.currentWeapon = WEAPONS[wepId];
-      }
-      if (data.isHolstered !== undefined) {
-        targetRp.isHolstered = !!data.isHolstered;
       }
       break;
     }
