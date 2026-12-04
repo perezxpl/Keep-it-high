@@ -15,7 +15,8 @@ import { getRiverbankGroundY, getSafeArena3Spawn, getSafeSurfaceBelow } from '..
 import { deathmatchState } from '../deathmatch/state.js';
 import { clearPlayerThrownTomahawks } from '../projectiles.js';
 import { spawnDroppedWeapon } from '../pickup/index.js';
-import { restorePlayerArmoryLoadout } from '../loadout/index.js';
+import { restorePlayerArmoryLoadout, applyPendingMatchLoadoutOnRespawn } from '../loadout/index.js';
+import { setPlayerClass } from './state.js';
 import { onCharacterRespawnCorpse } from '../zombie/index.js';
 import { clearJuggernautMode } from './juggernaut.js';
 
@@ -537,13 +538,13 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
     player.reloadTimer = 0;
     player.emptyAmmoAlert = 0;
 
-    // Przywrócenie początkowego uzbrojenia wybranego w zbrojowni po śmierci
+    // Przywrócenie początkowego uzbrojenia (lub nałożenie oczekującego zestawu z menu pauzy) przy odrodzeniu
     if (player.isBot) {
       if (player.classType === 'AERO') player.currentWeapon = WEAPONS.SNIPER;
       else if (player.classType === 'STRIKER') player.currentWeapon = WEAPONS.SHOTGUN;
       else player.currentWeapon = WEAPONS.AK47;
     } else {
-      restorePlayerArmoryLoadout(player);
+      applyPendingMatchLoadoutOnRespawn(player, { setPlayerClass });
     }
 
     player.hasHead = true;

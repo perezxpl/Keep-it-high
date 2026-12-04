@@ -156,6 +156,7 @@
       "./js/ui/hudCanvas.js": "./js/ui/hudCanvas.js?v=v540_cod_killstreak_loadout_selector",
       "./js/ui/lobbyHub.js": "./js/ui/lobbyHub.js?v=v547_stage2_matchmaking_backfill",
       "./js/ui/mobileTopHud.js": "./js/ui/mobileTopHud.js?v=v540_cod_killstreak_loadout_selector",
+      "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v551_tactical_pause_hub",
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v388_military_rank_spritesheet",
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v388_military_rank_spritesheet",
       "./js/uiManager.js": "./js/uiManager.js?v=v540_cod_killstreak_loadout_selector",
@@ -189,6 +190,7 @@
   <link rel="stylesheet" href="./css/settings.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/creator.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/pause-mp.css?v=v540_cod_killstreak_loadout_selector">
+  <link rel="stylesheet" href="./css/pause-menu.css?v=v551_tactical_pause_hub">
   <link rel="stylesheet" href="./css/ranks.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/armory.css?v=v540_cod_killstreak_loadout_selector">
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -1385,61 +1387,8 @@
         </div>
       </div>
 
-      <!-- 3. OKNO PAUZY (MENU TAKTYCZNE // GRA NA ŻYWO) -->
-      <div id="pause-overlay" class="ui-view-overlay" style="display: none;">
-        <div class="pause-modal-box">
-          <div class="pause-header">
-            <div class="pause-badge">GRA W TOKU // ONLINE</div>
-            <h2 class="pause-title">MENU TAKTYCZNE</h2>
-            <div class="pause-arena-info" id="pause-match-info">ARENA 1: NEONOWE MIASTO</div>
-          </div>
-
-          <!-- Kompaktowa karta rangi i progresu XP w menu pauzy -->
-          <div class="pause-rank-card" id="pause-rank-card">
-            <div class="pause-rank-badge-shield">
-              <div class="rank-badge-sprite pause-badge rank-sprite-SZEREGOWY" id="pause-rank-icon"></div>
-            </div>
-            <div class="pause-rank-info-wrap">
-              <div class="pause-rank-top">
-                <span class="pause-rank-name" id="pause-rank-name">SZEREGOWY</span>
-                <span class="pause-rank-xp" id="pause-rank-xp">0 / 400 XP</span>
-              </div>
-              <div class="pause-rank-bar-bg">
-                <div class="pause-rank-bar-fill" id="pause-rank-bar-fill" style="width: 0%;"></div>
-              </div>
-              <div class="pause-rank-meta">
-                <span class="pause-rank-next" id="pause-rank-next">NASTĘPNY: STARSZY SZEREGOWY</span>
-                <span class="pause-rank-reward" id="pause-rank-reward">NAGRODA: KAMUFLAŻ BRONI</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="pause-menu-actions">
-            <button id="pause-btn-resume" class="ui-btn ui-btn-primary" type="button">
-              <span class="btn-text">POWRÓT DO WALKI</span>
-              <span class="btn-badge">[ESC]</span>
-            </button>
-
-            <button id="pause-btn-armory" class="ui-btn ui-btn-secondary" type="button">
-              <span class="btn-text">ZBROJOWNIA</span>
-            </button>
-
-            <button id="pause-btn-class" class="ui-btn ui-btn-secondary" type="button">
-              <span class="btn-text">ZMIEŃ KLASĘ POSTACI</span>
-            </button>
-
-            <button id="pause-btn-settings" class="ui-btn ui-btn-secondary" type="button">
-              <span class="btn-text">USTAWIENIA</span>
-            </button>
-
-            <button id="pause-btn-menu" class="ui-btn ui-btn-danger" type="button">
-              <span class="btn-text">MENU GŁÓWNE</span>
-            </button>
-          </div>
-
-          <div class="pause-footer-hint">Naciśnij [ESC] lub [P] aby natychmiast wrócić do walki</div>
-        </div>
-      </div>
+      <!-- 3. OKNO PAUZY (3-ZAKŁADKOWY TACTICAL PAUSE HUB // RENDEROWANY DYNAMICZNIE PRZEZ PAUSEMENU.JS) -->
+      <div id="pause-overlay" class="ui-view-overlay" style="display: none;"></div>
     </div>
 
     <!-- Minimalistyczny przycisk pauzy na ekranie gry (HUD - wersja dotykowa) -->

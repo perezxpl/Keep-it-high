@@ -33,7 +33,8 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `css/briefing.css` — Odprawa Taktyczna (karuzela map, opcje bitwy, karty operatorów, stopka, media queries).
 - `css/settings.css` — uniwersalne przyciski `.ui-btn*` i okno Ustawień.
 - `css/creator.css` — okno Kreatora Postaci.
-- `css/pause-mp.css` — okno Pauzy, przycisk pauzy HUD, karty wyboru areny/botów i roster MP.
+- `css/pause-mp.css` — kontener pauzy, przycisk pauzy HUD, karty wyboru areny/botów i roster MP.
+- `css/pause-menu.css` — 3-zakładkowe Taktyczne Menu Pauzy (`Tactical Pause Hub`) oraz responsywność mobile landscape.
 - `css/ranks.css` — modal Stopni Wojskowych i Premii XP.
 - `css/armory.css` — Zbrojownia i selektor nagród za serie zabójstw.
 
@@ -94,7 +95,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 
 ### Świat, Kamera, UI, Progresja, Killstreaks, Callouts, Audio i Narzędzia
 - `js/world/`, `js/world.js`, `js/camera.js`, `js/particles.js`, `js/background.js` — świat, kamera, cząsteczki, teren, gore.
-- `js/ui/` (`hudCanvas.js`, `mobileTopHud.js`, `combatFeed.js`, `classSelectModal.js`, `rankBadges.js`, `rankHud.js`, `uiState.js`, `ranksUI.js`, `settingsUI.js`, `briefingUI.js`, `creatorTiles.js`, `creatorUI.js`, `screenRouter.js`) oraz fasada `js/uiManager.js`.
+- `js/ui/` (`hudCanvas.js`, `mobileTopHud.js`, `combatFeed.js`, `classSelectModal.js`, `rankBadges.js`, `rankHud.js`, `uiState.js`, `ranksUI.js`, `settingsUI.js`, `briefingUI.js`, `lobbyHub.js`, `pauseMenu.js`, `creatorTiles.js`, `creatorUI.js`, `screenRouter.js`) oraz fasada `js/uiManager.js`.
 - `js/progression.js` — rangi wojskowe, XP i statystyki w `localStorage`.
 - `js/killstreaks/` — `state.js`, `carePackage.js`, `supportStrikes.js`, `sentryGun.js`, `logic.js`, `renderer.js`, `index.js`.
 - `js/callouts/` — `state.js`, `logic.js`, `renderer.js`, `index.js` (medale bojowe i dymki).
@@ -150,6 +151,6 @@ Watchdog monitoruje: `TELEPORT_ANOMALY`, `BLOCK_PENETRATION`, `FALLING_BLOCK_GLI
 ## 8. Build Produkcyjny (`esbuild`) i Bramka CI (`.github/workflows/static.yml`)
 - **Praca lokalna bez zmian**: lokalnie gra uruchamia się bezpośrednio ze źródłowego `index.html`, `js/main.js` i `css/*.css` (bez żadnego etapu budowania).
 - **Komendy CI / produkcyjne**:
-  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/`.
+  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/` (w tym `scripts/test-pause-menu-loadout.js`).
   - `npm run build` — generuje produkcyjny katalog `dist/` (`scripts/build-static.mjs` + `esbuild` dla 1 paczki JS i 1 paczki CSS + kopia `assets/`).
 - Katalog `dist/` jest objęty `.gitignore` i ignorowany przez `scripts/verify-syntax.js`; generuje się go wyłącznie automatycznie w CI przed publikacją GitHub Pages lub lokalnie na żądanie.

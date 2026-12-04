@@ -10,6 +10,7 @@ import { updateMenuRankDisplay, closeRanksModal } from './ranksUI.js';
 import { saveSettings, applySettings, syncFormControls } from './settingsUI.js';
 import { syncBriefingUI, selectBriefingOperator, updateMainMenuOperatorPreview } from './briefingUI.js';
 import { initLobbyHub, syncLobbyHubUI, openLobbyTab, restoreEmbeddedModalsIfNeeded } from './lobbyHub.js';
+import { onEnterPausedState, onLeavePausedState, initPauseMenu } from './pauseMenu.js';
 import { ensureLobbyServerProbe, stopLobbyPingProbe } from '../networkWebSocket.js';
 import { isNetworkActive } from '../network/state.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
@@ -48,6 +49,9 @@ export function syncUI(ui, gameState) {
   }
   if (gameState !== 'ARENA_SELECT') {
     restoreEmbeddedModalsIfNeeded();
+  }
+  if (gameState !== 'PAUSED') {
+    onLeavePausedState();
   }
   if (gameState === 'PLAYING') closeRanksModal();
   stopCreatorPreview(ui);
@@ -141,13 +145,7 @@ export function syncUI(ui, gameState) {
       if (pauseEl) pauseEl.style.display = 'flex';
       if (hudPauseBtn) hudPauseBtn.style.display = 'none';
       if (devPanel) devPanel.style.display = 'flex';
-
-      {
-        const matchInfoEl = document.getElementById('pause-match-info');
-        if (matchInfoEl && ui.callbacks && typeof ui.callbacks.getMatchInfo === 'function') {
-          matchInfoEl.textContent = ui.callbacks.getMatchInfo();
-        }
-      }
+      onEnterPausedState(ui);
       break;
   }
 }
@@ -233,26 +231,9 @@ export function bindMenuAndPauseDOM(ui) {
     });
   });
 
-  // HUD & Menu pauzy
+  // HUD & Menu pauzy (3-zakładkowy Tactical Pause Hub)
   bindCallbackBtn('hud-pause-btn', 'onPause', playUiPause);
-  bindCallbackBtn('pause-btn-resume', 'onResume', playUiResume);
-
-  const pauseOverlay = document.getElementById('pause-overlay');
-  if (pauseOverlay) {
-    pauseOverlay.addEventListener('click', (e) => {
-      if (e.target === pauseOverlay) {
-        playUiResume();
-        if (ui.callbacks && typeof ui.callbacks.onResume === 'function') {
-          ui.callbacks.onResume();
-        }
-      }
-    });
-  }
-
-  bindCallbackBtn('pause-btn-armory', 'onOpenArmory');
-  bindCallbackBtn('pause-btn-class', 'onChangeClass');
-  bindCallbackBtn('pause-btn-settings', 'onOpenSettings');
-  bindCallbackBtn('pause-btn-menu', 'onReturnToMenu');
+  initPauseMenu(ui);
 }
 
 export function bindArmoryDOM(ui) {

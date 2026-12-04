@@ -103,6 +103,96 @@ export function initPlayerLoadout(p) {
   }
 }
 
+export const VALID_LOADOUT_CLASSES = ['RAPTOR', 'STRIKER', 'ENFORCER'];
+export const VALID_SLOT0_WEAPONS = ['AK47', 'SHOTGUN', 'SNIPER', 'FLAMETHROWER', 'MINIGUN'];
+export const VALID_SLOT1_WEAPONS = ['GLOCK', 'REVOLVER', 'SAWED_OFF', 'RPG7'];
+export const VALID_SLOT2_WEAPONS = ['KNIFE', 'MACHETE', 'AXE'];
+export const VALID_THROWABLES = ['GRENADE', 'MOLOTOV'];
+
+export function normalizeLoadoutClassId(rawClassId) {
+  const clean = String(rawClassId || 'STRIKER').trim().toUpperCase();
+  if (clean === 'AERO' || clean === 'RAPTOR') return 'RAPTOR';
+  if (clean === 'ENFORCER') return 'ENFORCER';
+  return 'STRIKER';
+}
+
+export function normalizeLoadoutSlots(rawSlots = [], fallbackSlots = ['AK47', 'GLOCK', 'KNIFE']) {
+  const s0 = VALID_SLOT0_WEAPONS.includes(rawSlots[0]) ? rawSlots[0] : (VALID_SLOT0_WEAPONS.includes(fallbackSlots[0]) ? fallbackSlots[0] : 'AK47');
+  const s1 = VALID_SLOT1_WEAPONS.includes(rawSlots[1]) ? rawSlots[1] : (VALID_SLOT1_WEAPONS.includes(fallbackSlots[1]) ? fallbackSlots[1] : 'GLOCK');
+  const s2 = VALID_SLOT2_WEAPONS.includes(rawSlots[2]) ? rawSlots[2] : (VALID_SLOT2_WEAPONS.includes(fallbackSlots[2]) ? fallbackSlots[2] : 'KNIFE');
+  return [s0, s1, s2];
+}
+
+export function normalizeThrowableId(rawId) {
+  return rawId === 'MOLOTOV' ? 'MOLOTOV' : 'GRENADE';
+}
+
+/**
+ * Zwraca kompletny, zwalidowany opis zestawu oczekujacego na nastepny respawn.
+ */
+export function createPendingLoadoutSpec(p, partial = {}) {
+  const stored = getStoredLoadout();
+  const prevPending = p?.pendingMatchLoadout || null;
+  const baseClassId = normalizeLoadoutClassId(
+    partial.classId || prevPending?.classId || p?.currentClass?.id || p?.selectedClass || 'STRIKER'
+  );
+  const baseSlots = normalizeLoadoutSlots(
+    prevPending?.slots || p?.armoryLoadout?.pocket1?.slots || p?.loadout?.pocket1?.slots || stored.pocket1.slots,
+    stored.pocket1.slots
+  );
+  const rawInputSlots = Array.isArray(partial.slots)
+    ? partial.slots
+    : [
+        partial.slot0 ?? partial.primaryWeaponId ?? baseSlots[0],
+        partial.slot1 ?? partial.secondaryWeaponId ?? baseSlots[1],
+        partial.slot2 ?? partial.meleeWeaponId ?? baseSlots[2]
+      ];
+  const slots = normalizeLoadoutSlots(rawInputSlots, baseSlots);
+  const baseThrow = prevPending?.throwableId || p?.armoryLoadout?.pocket2?.throwables?.[0] || p?.loadout?.pocket2?.throwables?.[0] || stored.pocket2?.throwables?.[0] || 'GRENADE';
+  const throwableId = normalizeThrowableId(partial.throwableId ?? partial.throwable ?? baseThrow);
+
+  return {
+    classId: baseClassId,
+    slots,
+    throwableId,
+    updatedAt: Date.now()
+  };
+}
+
+/**
+ * Zapisuje nowy wybor klasy i/lub uzbrojenia jako zestaw oczekujacy do zastosowania po nastepnym respawnie.
+ * NIE modyfikuje zywej postaci (klasy, HP, hitboxa ani broni w rece).
+ */
+export function setPendingMatchLoadout(p, partial = {}) {
+  if (!p) return null;
+  const spec = createPendingLoadoutSpec(p, partial);
+  p.pendingMatchLoadout = spec;
+
+  // Aktualizujemy zestaw Zbrojowni oraz localStorage pod przyszly respawn, nie zmieniajac aktywnego p.loadout / p.currentWeapon
+  const armoryPayload = {
+    pocket1: {
+      slots: [...spec.slots],
+      activeSlotIndex: 0
+    },
+    pocket2: {
+      throwables: [spec.throwableId],
+      activeThrowableIndex: 0
+    },
+    previousSlotIndex: 1
+  };
+  p.armoryLoadout = armoryPayload;
+  saveStoredLoadout(armoryPayload);
+  return spec;
+}
+
+export function getPendingMatchLoadout(p) {
+  return p?.pendingMatchLoadout || null;
+}
+
+export function clearPendingMatchLoadout(p) {
+  if (p) p.pendingMatchLoadout = null;
+}
+
 /**
  * Przywraca poczatkowe uzbrojenie wybrane w zbrojowni (wywolywane po smierci / respawnie)
  */
@@ -146,4 +236,65 @@ export function restorePlayerArmoryLoadout(p) {
     p.throwAnim.active = false;
     p.throwAnim.aiming = false;
   }
+}
+
+/**
+ * Aplikuje oczekujacy zestaw klasy i uzbrojenia w momencie respawnu gracza.
+ * Gdy brak pendingMatchLoadout, przywraca biezace uzbrojenie ze zbrojowni.
+ */
+export function applyPendingMatchLoadoutOnRespawn(p, hooks = {}) {
+  if (!p) return false;
+  const pending = p.pendingMatchLoadout;
+  if (!pending) {
+    restorePlayerArmoryLoadout(p);
+    return false;
+  }
+
+  const classId = normalizeLoadoutClassId(pending.classId);
+  const slots = normalizeLoadoutSlots(pending.slots);
+  const throwableId = normalizeThrowableId(pending.throwableId);
+
+  const armoryPayload = {
+    pocket1: {
+      slots: [...slots],
+      activeSlotIndex: 0
+    },
+    pocket2: {
+      throwables: [throwableId],
+      activeThrowableIndex: 0
+    },
+    previousSlotIndex: 1
+  };
+  p.armoryLoadout = armoryPayload;
+  saveStoredLoadout(armoryPayload);
+
+  const setClassFn = typeof hooks.setPlayerClass === 'function'
+    ? hooks.setPlayerClass
+    : ((typeof window !== 'undefined' && typeof window.setPlayerClass === 'function') ? window.setPlayerClass : null);
+
+  if (setClassFn) {
+    setClassFn(classId, p);
+  }
+  if (typeof hooks.applyAppearanceForClass === 'function') {
+    hooks.applyAppearanceForClass(classId, p);
+  }
+
+  p.isCrouching = false;
+  p.isProne = false;
+  p.state = 'STAND';
+  p.hitboxHeight = p.h || 70;
+  p.maxHp = p.currentClass?.stats?.maxHp || p.currentClass?.stats?.hp || p.maxHp || 100;
+  p.hp = p.maxHp;
+
+  restorePlayerArmoryLoadout(p);
+  p.pendingMatchLoadout = null;
+
+  const syncNetFn = typeof hooks.sendPlayerState === 'function'
+    ? hooks.sendPlayerState
+    : ((typeof window !== 'undefined' && typeof window.sendPlayerState === 'function') ? window.sendPlayerState : null);
+  if (syncNetFn) {
+    try { syncNetFn(p); } catch (_) {}
+  }
+
+  return true;
 }

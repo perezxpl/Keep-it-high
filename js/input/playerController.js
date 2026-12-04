@@ -54,8 +54,17 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   if (isMenuOverlayActive) {
     player.isShooting = false;
     player.isAiming = false;
+    player.isJetpacking = false;
     mouseState.lmbDown = false;
     mouseState.rmbDown = false;
+    keys.left = false;
+    keys.right = false;
+    keys.up = false;
+    keys.down = false;
+    if (leftStick) {
+      leftStick.active = false;
+      leftStick.isJetpacking = false;
+    }
     return;
   }
 
