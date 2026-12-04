@@ -143,7 +143,7 @@ export function drawGentleApproachStilts(ctx, isLeft, camL, camR, camT, camB) {
       if (sCtx) {
         sCtx.save();
         sCtx.translate(-(rx1 - 20), -830);
-        renderGentleApproachStiltsVectors(sCtx, isLeft, rampBlocks, camL, camR, camT, camB);
+        renderGentleApproachStiltsVectors(sCtx, isLeft, rampBlocks, rx1 - 40, rx2 + 40, -1000, 3000);
         sCtx.restore();
       }
       if (isLeft) _cachedLeftStiltsCanvas = stiltsCanvas;
@@ -337,7 +337,7 @@ export function drawGentleBridgeApproach(ctx, isLeft, camL, camR, camT, camB) {
       if (dCtx) {
         dCtx.save();
         dCtx.translate(-(rx1 - 20), -820);
-        renderGentleBridgeApproachVectors(dCtx, isLeft, rampBlocks, camL, camR, camT, camB);
+        renderGentleBridgeApproachVectors(dCtx, isLeft, rampBlocks, rx1 - 40, rx2 + 40, -1000, 3000);
         dCtx.restore();
       }
       if (isLeft) _cachedLeftApproachDeckCanvas = deckCanvas;

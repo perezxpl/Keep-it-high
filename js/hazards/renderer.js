@@ -159,16 +159,50 @@ function drawDynamicFuseSparks(ctx, b, w, h) {
 }
 
 /**
- * Rysuje pojedynczą beczkę ze sprite sheetu z pełną obsługą kąta i stanów zniszczenia
+ * Rysuje awaryjną sylwetkę wektorową beczki zanim SVG załaduje się do bufora GPU
+ */
+function drawFallbackBarrelVector(ctx, typeKey, w, h) {
+  const halfW = w * 0.5;
+  const halfH = h * 0.5;
+  const bodyColors = {
+    EXPLOSIVE: '#dc2626',
+    TOXIC: '#16a34a',
+    CRYO: '#0284c7',
+    ORDNANCE: '#52525b'
+  };
+  ctx.fillStyle = bodyColors[typeKey] || '#dc2626';
+  ctx.fillRect(-halfW, -halfH, w, h);
+  ctx.strokeStyle = '#09090b';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(-halfW, -halfH, w, h);
+
+  // Obręcze stalowe i pas ostrzegawczy
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(-halfW - 1, -halfH, w + 2, 3);
+  ctx.fillRect(-halfW - 1, halfH - 3, w + 2, 3);
+  ctx.fillRect(-halfW - 0.5, -halfH + h * 0.30, w + 1, 2.5);
+  ctx.fillRect(-halfW - 0.5, -halfH + h * 0.66, w + 1, 2.5);
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(-halfW + 3, -3.5, w - 6, 7);
+}
+
+/**
+ * Rysuje pojedynczą beczkę ze sprite sheetu z pełną obsługą kąta, izolacji stanu Canvas i stanów zniszczenia
  */
 function drawSingleBarrel(ctx, b) {
-  const w = b.w;
-  const h = b.h;
+  if (!ctx || !b) return;
+  const w = b.w || 26;
+  const h = b.h || 38;
   const typeKey = (b.type || 'EXPLOSIVE').toUpperCase();
   const rowIndex = BARREL_ROW_MAP[typeKey] ?? 0;
   const colIndex = getBarrelStateColumn(b);
 
   ctx.save();
+  ctx.globalAlpha = 1.0;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
   ctx.translate(b.x + w * 0.5, b.y + h * 0.5);
 
   if (b.angle) {
@@ -176,7 +210,8 @@ function drawSingleBarrel(ctx, b) {
   }
 
   const spriteSource = getBarrelSpritesheet();
-  const canDrawSprite = (_isLoaded || (spriteSource && (spriteSource.naturalWidth > 0 || spriteSource.width > 0))) && spriteSource;
+  const canDrawSprite = !!(_isLoaded && spriteSource && (spriteSource.naturalWidth > 0 || spriteSource.width > 0)) ||
+    !!(spriteSource && spriteSource.width > 0 && spriteSource.height > 0 && !(typeof HTMLImageElement !== 'undefined' && spriteSource instanceof HTMLImageElement && !spriteSource.complete));
 
   if (canDrawSprite) {
     const sx = colIndex * SPRITE_CELL_W;
@@ -189,6 +224,8 @@ function drawSingleBarrel(ctx, b) {
       sx, sy, SPRITE_CELL_W, SPRITE_CELL_H,
       -drawW * 0.5, -drawH * 0.5, drawW, drawH
     );
+  } else {
+    drawFallbackBarrelVector(ctx, typeKey, w, h);
   }
 
   // Dynamiczne cząsteczki i snopy iskier dla stanu krytycznego (lont) lub podpalenia
@@ -272,13 +309,32 @@ function drawAcidPools(ctx, viewLeft, viewRight, viewTop, viewBottom) {
 }
 
 /**
- * Główna procedura renderowania zagrożeń na świecie gry z pełnym cullingiem 2D
+ * Główna procedura renderowania zagrożeń na świecie gry z pełnym cullingiem 2D i izolacją stanu Canvas
  */
 export function drawHazards(ctx, camera) {
-  const viewLeft = camera.x - 120;
-  const viewRight = camera.x + (camera.viewWidth || (window.innerWidth / (camera.zoom || 0.6))) + 120;
-  const viewTop = camera.y - 120;
-  const viewBottom = camera.y + (camera.viewHeight || (window.innerHeight / (camera.zoom || 0.6))) + 120;
+  if (!ctx) return;
+  const zoom = (camera && typeof camera.zoom === 'number' && camera.zoom > 0) ? camera.zoom : 0.6;
+  const fallbackW = (typeof window !== 'undefined' && window.innerWidth)
+    ? window.innerWidth
+    : ((ctx.canvas && (ctx.canvas.clientWidth || ctx.canvas.width)) || 1280);
+  const fallbackH = (typeof window !== 'undefined' && window.innerHeight)
+    ? window.innerHeight
+    : ((ctx.canvas && (ctx.canvas.clientHeight || ctx.canvas.height)) || 720);
+  const viewW = (camera && typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (fallbackW / zoom);
+  const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (fallbackH / zoom);
+  const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
+  const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
+
+  const viewLeft = camX - 120;
+  const viewRight = camX + viewW + 120;
+  const viewTop = camY - 120;
+  const viewBottom = camY + viewH + 120;
+
+  ctx.save();
+  ctx.globalAlpha = 1.0;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
 
   // 1. Kałuże kwasu na podłożu (renderowane pod beczkami)
   drawAcidPools(ctx, viewLeft, viewRight, viewTop, viewBottom);
@@ -287,9 +343,14 @@ export function drawHazards(ctx, camera) {
   const barrels = hazardsState.barrels;
   for (let i = 0; i < barrels.length; i++) {
     const b = barrels[i];
-    if (b.x + b.w < viewLeft || b.x > viewRight || b.y + b.h < viewTop || b.y > viewBottom) continue;
+    if (!b || b.isDead) continue;
+    const bw = b.w || 26;
+    const bh = b.h || 38;
+    if (b.x + bw < viewLeft || b.x > viewRight || b.y + bh < viewTop || b.y > viewBottom) continue;
     drawSingleBarrel(ctx, b);
   }
+
+  ctx.restore();
 }
 
 // Inicjalizacja przy ładowaniu modułu w przeglądarce

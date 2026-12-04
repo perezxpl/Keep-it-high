@@ -100,7 +100,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
   }
 
   // 2. Platformy areny i klocki
-  const a5Plats = (typeof window !== 'undefined' && window.arena5State?.platforms) ? window.arena5State.platforms : null;
+  const a5Plats = (isA5 && typeof window !== 'undefined' && window.arena5State?.platforms) ? window.arena5State.platforms : null;
   const platformList = a5Plats ? [...ARENA_PLATFORMS, ...a5Plats] : ARENA_PLATFORMS;
 
   if (Array.isArray(platformList)) {
@@ -192,7 +192,7 @@ export function getValidBarrelSpawnSurfaceY(midX, testY, groundY, arenaId) {
     if (midX > 750 && midX < 3650) {
       return null;
     }
-    if (midX < 220 || midX > 4180) {
+    if (midX < 235 || midX > 4165) {
       return null;
     }
   }
@@ -232,7 +232,7 @@ export function getValidBarrelSpawnSurfaceY(midX, testY, groundY, arenaId) {
   }
 
   // 4. Weryfikacja braku zniszczenia i zakazanych typów na platformie
-  const a5Plats = (typeof window !== 'undefined' && window.arena5State?.platforms)
+  const a5Plats = (isA5 && typeof window !== 'undefined' && window.arena5State?.platforms)
     ? window.arena5State.platforms
     : null;
   const platformList = a5Plats ? [...ARENA_PLATFORMS, ...a5Plats] : ARENA_PLATFORMS;
@@ -272,7 +272,7 @@ export function getAcidPoolSupportBounds(centerX, surfaceY, maxRadius, groundY, 
   const isA3 = (normKey === 'arena-3' || normKey === 'arena-foundry');
   const isA5 = (normKey === 'arena-5' || normKey === 'prefab-tower');
 
-  const a5Plats = (typeof window !== 'undefined' && window.arena5State?.platforms) ? window.arena5State.platforms : null;
+  const a5Plats = (isA5 && typeof window !== 'undefined' && window.arena5State?.platforms) ? window.arena5State.platforms : null;
   const platformList = a5Plats ? [...ARENA_PLATFORMS, ...a5Plats] : ARENA_PLATFORMS;
 
   let matchedPlatform = null;
@@ -457,8 +457,15 @@ export function resolveBarrelWallCollisions(b, groundY, combatants = []) {
   const bBottom = b.y + b.h;
   const bMidX = b.x + b.w * 0.5;
 
-  // 1. Sprawdzanie platform ARENA_PLATFORMS i a5Plats
-  const a5Plats = (typeof window !== 'undefined' && window.arena5State?.platforms) ? window.arena5State.platforms : null;
+  // 1. Sprawdzanie platform ARENA_PLATFORMS i (wyłącznie dla Areny 5) a5Plats
+  const curArenaKey = (typeof getActiveArena === 'function')
+    ? getActiveArena()?.id
+    : (typeof window !== 'undefined' ? window.activeArenaId : null);
+  const normArenaKey = String(curArenaKey || '').toLowerCase().replace(/_/g, '-');
+  const isA3 = (normArenaKey === 'arena-3' || normArenaKey === 'arena-foundry');
+  const isA5 = (normArenaKey === 'arena-5' || normArenaKey === 'prefab-tower');
+
+  const a5Plats = (isA5 && typeof window !== 'undefined' && window.arena5State?.platforms) ? window.arena5State.platforms : null;
   const platformList = a5Plats ? [...ARENA_PLATFORMS, ...a5Plats] : ARENA_PLATFORMS;
 
   for (let i = 0; i < platformList.length; i++) {
@@ -467,9 +474,8 @@ export function resolveBarrelWallCollisions(b, groundY, combatants = []) {
     if (plat.isDropThrough || plat.dropThrough || plat.type === 'catwalk' || plat.isSlope || plat.oneWay === true) continue;
     if (plat.isFalling || plat.isStilt || plat.isDecorative || plat.isRope || plat.type === 'stilt' || plat.type === 'rope' || plat.isRampBlock || plat.isBridgeBlock) continue;
     if (plat.type === 'metal_ramp_left' || plat.type === 'metal_ramp_right' || plat.isRamp) continue;
+    if (!isA5 && (plat.isA5Block || plat.id === 'a5_base_floor' || plat.id === 'a5_wall_left' || plat.id === 'a5_wall_right')) continue;
 
-    const curArenaKey = (typeof getActiveArena === 'function') ? getActiveArena()?.id : null;
-    const isA3 = (curArenaKey === 'arena-3' || curArenaKey === 'arena-foundry');
     if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
 
     const topY = (plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0));
@@ -549,8 +555,8 @@ export function resolveBarrelWallCollisions(b, groundY, combatants = []) {
     }
   }
 
-  // 3. Klocki wiezy Areny 5 (100x100)
-  const a5 = (typeof window !== 'undefined' && window.arena5State?.gridRows) ? window.arena5State : null;
+  // 3. Klocki wiezy Areny 5 (100x100) — wyłącznie gdy Arena 5 jest aktywna
+  const a5 = (isA5 && typeof window !== 'undefined' && window.arena5State?.gridRows) ? window.arena5State : null;
   if (a5) {
     const colLeft = Math.max(0, Math.floor((b.x - 20) / 100));
     const colRight = Math.min(9, Math.floor((b.x + b.w + 20) / 100));
@@ -1135,7 +1141,7 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
 
     // Odbicia od granic mapy
     const minX = curArena?.bounds?.minX ?? 0;
-    const maxX = curArena?.bounds?.maxX ?? 3800;
+    const maxX = curArena?.bounds?.maxX ?? curArena?.width ?? 3800;
     if (b.x < minX + 8) {
       b.x = minX + 8;
       b.vx = Math.abs(b.vx) * 0.5;
@@ -1146,7 +1152,8 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
 
     // Detekcja zmiażdżenia przez spadające ciężkie bloki lub suwnicę (Squash)
     let squashed = false;
-    const a5 = (typeof window !== 'undefined' && window.arena5State) ? window.arena5State : null;
+    const isA5Squash = (arenaId === 'arena-5' || arenaId === 'prefab-tower');
+    const a5 = (isA5Squash && typeof window !== 'undefined' && window.arena5State) ? window.arena5State : null;
     if (a5) {
       if (a5.crane && a5.crane.y !== undefined) {
         const crane = a5.crane;
@@ -1211,27 +1218,50 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
       const isDeadHuman = !!(!c.isZombie && c.isDead);
       if (isDeadHuman) continue;
 
-      const cH = isLyingZombie ? 24 : (c.h || 70);
+      const cColH = isLyingZombie ? 24 : ((c.staggerTimer > 0) ? 15 : ((c.isProne) ? (c.hitboxHeight || 26) : (c.h || 70)));
       const cLeft = c.x;
       const cRight = c.x + cW;
-      const cBottom = c.y + (c.h || 70);
-      const cTop = cBottom - cH;
+      const cBottom = c.y + (isLyingZombie ? (c.h || 70) : cColH);
+      const cTop = cBottom - cColH;
+      const prevCBottom = cBottom - (c.vy || 0);
 
-      const marginX = Math.max(2, Math.abs(b.vx) * 0.5);
-      const marginY = Math.max(2, Math.abs(b.vy) * 0.5);
-      const overlapX = (bRight + marginX >= cLeft && bLeft - marginX <= cRight);
-      const overlapY = (bBottom + marginY >= cTop && bTop - marginY <= cBottom);
-
-      if (overlapX && overlapY) {
-        // Tylko jeśli beczka została wykopana Spartan Kickiem i pędzi na cel:
-        if (b.isKicked && bSpeed >= 4.0) {
+      // 1. Wykopana beczka pędząca poziomo: detonacja przy trafieniu w korpus postaci
+      if (b.isKicked && bSpeed >= 4.0) {
+        const marginX = Math.max(2, Math.abs(b.vx) * 0.5);
+        const marginY = Math.max(2, Math.abs(b.vy) * 0.5);
+        if (bRight + marginX >= cLeft && bLeft - marginX <= cRight && bBottom + marginY >= cTop && bTop - marginY <= cBottom) {
           detonateBarrel(b, combatants, groundY);
           barrelDetonated = true;
           break;
         }
+      }
 
-        // Zwykły kontakt fizyczny postaci z beczką (bieg, chód, stanie):
-        // NIGDY nie wybucha, NIGDY nie zadaje obrażeń beczce ani graczowi!
+      if (!isLyingZombie) {
+        // 2. Bezpieczne lądowanie i stanie na wierzchu beczki (skok nad/na beczkę bez wypychania w bok)
+        const onTopHoriz = (cRight > bLeft + 3 && cLeft < bRight - 3);
+        const isTopLanding = onTopHoriz && ((c.vy || 0) >= 0 || c.onGround) &&
+          prevCBottom <= bTop + Math.max(12, Math.abs(c.vy || 0) + 6) &&
+          cBottom >= bTop - 2;
+
+        if (isTopLanding) {
+          c.y = bTop - cColH;
+          if (c.vy > 0) c.vy = 0;
+          c.onGround = true;
+          c.isJumping = false;
+          c.currentGroundY = bTop;
+          c.lastGroundedFloorY = bTop;
+          c.coyoteTimer = 8;
+          c._standingOnBarrel = b;
+          continue;
+        }
+      }
+
+      // 3. Zwykły kontakt boczny postaci z beczką (bieg, chód): wyłącznie gdy korpus rzeczywiście pokrywa się pionowo z beczką
+      const marginX = Math.max(2, Math.abs(b.vx) * 0.5);
+      const horizOverlap = (bRight + marginX >= cLeft && bLeft - marginX <= cRight);
+      const bodyVertOverlap = (cBottom > bTop + 6 && cTop < bBottom - 4);
+
+      if (horizOverlap && bodyVertOverlap) {
         const cMidX = cLeft + cW * 0.5;
         const cVx = c.vx || 0;
         const pushDir = (cMidX < midX) ? 1 : -1;

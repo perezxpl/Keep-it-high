@@ -177,7 +177,9 @@ console.log('--- TEST 4: Dynamiczne podloze dla kaluzy kwasu (opadanie i znikani
 
 console.log('--- TEST 5: Zmiażdżenie z góry (Squash) ---');
 {
+  setActiveArena('arena-5');
   resetHazardsState();
+  hazardsState.currentArenaId = 'arena-5';
   const barrel = createBarrelInstance({ type: 'EXPLOSIVE', x: 500, y: 700 });
   barrel.onGround = true;
   hazardsState.barrels.push(barrel);
@@ -190,12 +192,15 @@ console.log('--- TEST 5: Zmiażdżenie z góry (Squash) ---');
   updateHazards(1 / 60, [], 738);
   assert.strictEqual(barrel.isDead, true, 'Beczka musi zdetonowac przy zmiazdzeniu przez suwnice/klocek');
   globalThis.arena5State = null;
+  setActiveArena('arena-2');
   console.log('PASS: Beczka prawidlowo ulega detonacji przy zmiazdzeniu (Squash).');
 }
 
 console.log('--- TEST 6: Calkowity brak airdropu i respawnu beczek w trakcie meczu ---');
 {
+  setActiveArena('arena-2');
   resetHazardsState();
+  hazardsState.currentArenaId = 'arena-2';
   hazardsState.barrels.push(createBarrelInstance({ type: 'EXPLOSIVE', x: 500, y: 700 }));
 
   // Proba airdropu w trakcie meczu musi zostac calkowicie zablokowana (zwraca false)

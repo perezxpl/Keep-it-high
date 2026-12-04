@@ -1077,10 +1077,6 @@ function draw() {
   drawZombieSystem(ctx, camera);
   endSection('fx_zombies');
 
-  beginSection('fx_hazards');
-  drawHazards(ctx, camera);
-  endSection('fx_hazards');
-
   beginSection('fx_misc');
 
   drawBurningEffects(ctx, [player, ...activeBots, ...activeRemotePlayers, ...(typeof getActiveZombies === 'function' ? getActiveZombies() : [])], null);
@@ -1124,6 +1120,10 @@ function draw() {
   beginSection('fg');
   renderArenaForeground(ctx, camera);
   endSection('fg');
+
+  beginSection('fx_hazards');
+  drawHazards(ctx, camera);
+  endSection('fx_hazards');
 
   beginSection('fx_lighting');
   const isDebugCol = (typeof isDebugCollidersEnabled === 'function') ? isDebugCollidersEnabled() : DEBUG_COLLIDERS;

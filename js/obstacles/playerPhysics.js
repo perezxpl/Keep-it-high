@@ -24,6 +24,7 @@ import {
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { killByHazard } from '../arenas/arena4.js';
 import { executeEnforcerGroundSlamImpact } from '../classes/enforcer.js';
+import { hazardsState } from '../hazards/state.js';
 
 // =========================================================================
 // OBSŁUGA LĄDOWANIA I ZESKOKU (DROP-THROUGH)
@@ -550,6 +551,31 @@ export function checkPlayerPlatformLanding(p, groundY) {
       }
     }
   }
+
+  // Wsparcie stania i lądowania na wierzchu aktywnych beczek (zapobiega przelatywaniu w dół lub zrzucaniu w bok)
+  let standingBarrel = null;
+  const activeBarrels = (hazardsState && Array.isArray(hazardsState.barrels)) ? hazardsState.barrels : null;
+  if (activeBarrels && activeBarrels.length > 0 && !(p.dropThroughTimer > 0)) {
+    for (let bi = 0; bi < activeBarrels.length; bi++) {
+      const bar = activeBarrels[bi];
+      if (!bar || bar.isDead) continue;
+      const bw = bar.w || 26;
+      const barLeft = bar.x;
+      const barRight = bar.x + bw;
+      const barTop = bar.y;
+      if (centerX >= barLeft - 4 && centerX <= barRight + 4) {
+        const isAirLand = p.vy >= 0 && prevBottom <= barTop + Math.max(14, p.vy + 6) && feetY >= barTop - 2 && p.y < barTop + (bar.h || 38);
+        const isKeepStand = p._standingOnBarrel === bar && !p.isJumping && Math.abs(feetY - barTop) <= 18;
+        if ((isAirLand || isKeepStand) && (landedSurface === null || barTop < landedSurface)) {
+          landedSurface = barTop;
+          landedSlope = 0;
+          landedPlatform = { id: bar.id, x: bar.x, y: bar.y, w: bw, h: bar.h || 38, isBarrelPlatform: true, solid: true, isPlatform: true };
+          standingBarrel = bar;
+        }
+      }
+    }
+  }
+  p._standingOnBarrel = standingBarrel;
 
   if (landedSurface !== null) {
     const impactVy = p.vy;
