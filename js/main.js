@@ -396,7 +396,8 @@ export function concludeMatchAndReturnToLobby(options = {}) {
     }
   }
 
-  // 3. Przełączenie do widoku lobby (ODPRAWA TAKTYCZNA ONLINE)
+  // 3. Przełączenie do widoku Lobby Hub (pokój lub szybki mecz)
+  if (typeof window.openLobbyTab === 'function') window.openLobbyTab((networkState?.isConnected || networkState?.roomId) ? 'room' : 'quick');
   setGameState('ARENA_SELECT');
 
   if (typeof syncMpRosterUI === 'function') {
@@ -1502,13 +1503,10 @@ if (typeof window !== 'undefined') {
     const urlParams = new URLSearchParams(window.location.search);
     const autostartClass = urlParams.get('class') || urlParams.get('autostart');
     const isAiTest = urlParams.get('aiTest') === '1' || urlParams.has('aiTest');
-    if (autostartClass) {
-      selectPlayerClass(CLASSES[String(autostartClass).toUpperCase()] || CLASSES.STRIKER);
-    } else if (isAiTest) {
-      selectPlayerClass(CLASSES.STRIKER);
-    } else {
-      setGameState('MENU');
-    }
+    if (autostartClass) selectPlayerClass(CLASSES[String(autostartClass).toUpperCase()] || CLASSES.STRIKER);
+    else if (isAiTest) selectPlayerClass(CLASSES.STRIKER);
+    else if (urlParams.get('room') || urlParams.get('join')) setGameState('ARENA_SELECT');
+    else setGameState('MENU');
     if (isAiTest && typeof checkAndInitAutoPlaytest === 'function') {
       checkAndInitAutoPlaytest();
     }

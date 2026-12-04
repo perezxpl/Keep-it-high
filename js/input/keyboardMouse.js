@@ -238,9 +238,12 @@ export function initKeyboardMouseHandlers({
       return;
     }
 
-    // Obsługa klawiszy w Menu Głównym (Start: Spacja / Enter otwiera wybór areny)
+    const activeTag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    const isTypingInInput = (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || !!(e.target && e.target.isContentEditable));
+
+    // Obsługa klawiszy w Menu Głównym (Start: Spacja / Enter otwiera Lobby Hub)
     if (GAME_STATE.current === 'MENU') {
-      if (e.code === 'Space' || e.code === 'Enter') {
+      if (!isTypingInInput && (e.code === 'Space' || e.code === 'Enter')) {
         e.preventDefault();
         playUiClick();
         setGameState('ARENA_SELECT');
@@ -249,46 +252,9 @@ export function initKeyboardMouseHandlers({
       return; // Blokada pozostałych klawiszy gry w Menu
     }
 
-    // Obsługa klawiszy na ekranie wyboru areny (1-4 wybiera arenę, Spacja / Enter zatwierdza aktywną)
+    // Obsługa klawiszy w Lobby Hub (blokada klawiszy rozgrywki podczas konfiguracji)
     if (GAME_STATE.current === 'ARENA_SELECT') {
-      if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
-        e.preventDefault();
-        playUiClick();
-        if (typeof window.switchArena === 'function') window.switchArena('ARENA_2');
-        setGameState('CLASS_SELECT');
-        return;
-      }
-      if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
-        e.preventDefault();
-        playUiClick();
-        if (typeof window.switchArena === 'function') window.switchArena('ARENA_3');
-        setGameState('CLASS_SELECT');
-        return;
-      }
-      if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
-        e.preventDefault();
-        playUiClick();
-        if (typeof window.switchArena === 'function') window.switchArena('ARENA_4');
-        setGameState('CLASS_SELECT');
-        return;
-      }
-      if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4') {
-        e.preventDefault();
-        playUiClick();
-        if (typeof window.switchArena === 'function') window.switchArena('ARENA_5');
-        setGameState('CLASS_SELECT');
-        return;
-      }
-      if (e.code === 'Space' || e.code === 'Enter') {
-        e.preventDefault();
-        playUiClick();
-        const activeCard = document.querySelector('#screen-arena-select .arena-card.active');
-        const chosenArena = activeCard?.dataset?.arena || window.activeArenaId || 'ARENA_2';
-        if (typeof window.switchArena === 'function') window.switchArena(chosenArena);
-        setGameState('CLASS_SELECT');
-        return;
-      }
-      return; // Blokada pozostałych klawiszy gry na ekranie wyboru areny
+      return;
     }
 
     // Blokada klawiszy gry gdy gra jest wstrzymana, w ustawieniach lub w kreatorze

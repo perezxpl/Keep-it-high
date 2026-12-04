@@ -148,6 +148,7 @@
       "./js/ui/classSelectModal.js": "./js/ui/classSelectModal.js?v=v457_fix_fire_blur_and_zombie_ghost_hitbox",
       "./js/ui/combatFeed.js": "./js/ui/combatFeed.js?v=v457_fix_fire_blur_and_zombie_ghost_hitbox",
       "./js/ui/hudCanvas.js": "./js/ui/hudCanvas.js?v=v540_cod_killstreak_loadout_selector",
+      "./js/ui/lobbyHub.js": "./js/ui/lobbyHub.js?v=v546_lobby_hub",
       "./js/ui/mobileTopHud.js": "./js/ui/mobileTopHud.js?v=v540_cod_killstreak_loadout_selector",
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v388_military_rank_spritesheet",
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v388_military_rank_spritesheet",
@@ -178,6 +179,7 @@
   <link rel="stylesheet" href="./css/menu.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/menu-hub.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/briefing.css?v=v540_cod_killstreak_loadout_selector">
+  <link rel="stylesheet" href="./css/lobby-hub.css?v=v546_lobby_hub">
   <link rel="stylesheet" href="./css/settings.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/creator.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/pause-mp.css?v=v540_cod_killstreak_loadout_selector">
@@ -735,12 +737,12 @@
 
               <!-- C. GŁÓWNY PRZYCISK STARTU GRY -->
               <div class="hub-play-section">
-                <button id="menu-btn-play" class="ui-btn ui-btn-primary deck-hero-play-btn hub-hero-play-btn" type="button" title="Rozpocznij odprawę i mecz online">
+                <button id="menu-btn-play" class="ui-btn ui-btn-primary deck-hero-play-btn hub-hero-play-btn" type="button" title="Przejdź do głównego Lobby Hub">
                   <div class="deck-hero-content">
-                    <span class="deck-hero-icon">▶</span>
-                    <span class="btn-hero-title">GRAJ ONLINE</span>
+                    <span class="deck-hero-icon">&#9654;</span>
+                    <span class="btn-hero-title">GRAJ</span>
                   </div>
-                  <span class="btn-hero-sub">RYWALIZACJA DO 6 GRACZY + BOTY AI</span>
+                  <span class="btn-hero-sub">SZYBKI MECZ • POKÓJ ZE ZNAJOMYM • ZBROJOWNIA • KREATOR</span>
                 </button>
               </div>
 
@@ -828,223 +830,8 @@
             </div>
           </div>
 
-          <!-- WIDOK 2: ODPRAWA -->
-          <div id="screen-arena-select" class="briefing-container hidden">
-            <!-- Pasek nagłówka odprawy -->
-            <div class="briefing-header">
-              <div class="briefing-title-group">
-                <h2 class="briefing-title">ODPRAWA</h2>
-              </div>
-
-              <div class="briefing-server-pill">
-                <span class="mp-status-dot dot-green" id="briefing-mp-status-dot"></span>
-                <span id="briefing-mp-status-text" class="briefing-mp-status-text">SERWER GOTOWY</span>
-                <span id="briefing-mp-ping-tag" class="mp-ping-tag" style="display: none;">0 ms</span>
-              </div>
-            </div>
-
-            <!-- Główna strefa odprawy -->
-            <div class="briefing-scroll-body" id="briefing-scroll-body">
-              <div class="briefing-columns-layout">
-                <!-- Lewa kolumna: ARENA -->
-                <div class="briefing-col-carousel">
-                  <div class="briefing-step-label">ARENA</div>
-                  <div class="briefing-carousel-card">
-                    <div class="carousel-nav-row">
-                      <button type="button" class="carousel-arrow-btn" id="briefing-arena-prev" title="Poprzednia mapa (←)">‹</button>
-
-                      <div class="carousel-active-view" id="briefing-arena-card">
-                        <div class="briefing-preview-frame">
-                          <img src="./assets/arena2_preview.webp?v=clean_no_hud" alt="Podgląd Areny" class="briefing-preview-img" id="briefing-arena-img">
-                        </div>
-                        <div class="briefing-arena-name" id="briefing-arena-name">TOKSYCZNA RAFINERIA</div>
-                        <div class="briefing-arena-desc" id="briefing-arena-desc">Rafineria z wentylatorem i zrzutami kwasu</div>
-                      </div>
-
-                      <button type="button" class="carousel-arrow-btn" id="briefing-arena-next" title="Następna mapa (→)">›</button>
-                    </div>
-
-                    <!-- Kropki paginacji karuzeli -->
-                    <div class="carousel-dots-row" id="briefing-carousel-dots">
-                      <button type="button" class="carousel-dot active" data-index="0" title="Toksyczna Rafineria"></button>
-                      <button type="button" class="carousel-dot" data-index="1" title="Tajemnicza Dżungla"></button>
-                      <button type="button" class="carousel-dot" data-index="2" title="Obsidian Caldera"></button>
-                      <button type="button" class="carousel-dot" data-index="3" title="Prefabrykator Orbitalny"></button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Prawa kolumna: ZAKŁADKI (MECZ / SERIE / ZE ZNAJOMYM) -->
-                <div class="briefing-col-options">
-                  <div class="briefing-panel-tabs" id="briefing-panel-tabs">
-                    <button type="button" class="briefing-panel-tab active" data-briefing-tab="match" id="briefing-tab-match">MECZ</button>
-                    <button type="button" class="briefing-panel-tab" data-briefing-tab="streaks" id="briefing-tab-streaks">
-                      SERIE <span class="briefing-tab-badge" id="briefing-ks-tab-count">0/3</span>
-                    </button>
-                    <button type="button" class="briefing-panel-tab" data-briefing-tab="p2p" id="briefing-tab-p2p">ZE ZNAJOMYM</button>
-                  </div>
-
-                  <div class="briefing-options-panel active" id="briefing-panel-online">
-                    <!-- ZAKŁADKA 1: ZASADY MECZU -->
-                    <div class="briefing-tab-pane active" id="briefing-pane-match">
-                      <div class="briefing-map-opts active" id="briefing-battle-rules">
-                        <div class="briefing-opt-row">
-                          <span class="opt-label">TRYB</span>
-                          <div class="briefing-toggle-group dm-mode-toggle-group" id="dm-mode-toggle-group">
-                            <button type="button" class="briefing-toggle-btn active" data-dm-mode="TDM">DRUŻYNOWY</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-mode="FFA">KAŻDY NA KAŻDEGO</button>
-                          </div>
-                        </div>
-
-                        <div class="briefing-opt-row dm-team-select-row" id="dm-team-select-row">
-                          <span class="opt-label">DRUŻYNA</span>
-                          <div class="briefing-toggle-group dm-team-toggle-group" id="dm-team-toggle-group">
-                            <button type="button" class="briefing-toggle-btn team-cyan active" data-dm-team="CYAN">NIEBIESCY</button>
-                            <button type="button" class="briefing-toggle-btn team-orange" data-dm-team="ORANGE">POMARAŃCZOWI</button>
-                          </div>
-                        </div>
-
-                        <div class="briefing-opt-row">
-                          <span class="opt-label">KONIEC</span>
-                          <div class="briefing-toggle-group dm-wincond-toggle-group">
-                            <button type="button" class="briefing-toggle-btn active" data-dm-win-cond="BOTH">CZAS LUB FRAGI</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-win-cond="FRAGS">TYLKO FRAGI</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-win-cond="TIME">TYLKO CZAS</button>
-                          </div>
-                        </div>
-
-                        <div class="briefing-opt-row dm-frag-limit-row">
-                          <span class="opt-label">FRAGI</span>
-                          <div class="briefing-toggle-group dm-frag-limit-toggle-group">
-                            <button type="button" class="briefing-toggle-btn" data-dm-frag-limit="10">10</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-frag-limit="15">15</button>
-                            <button type="button" class="briefing-toggle-btn active" data-dm-frag-limit="25">25</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-frag-limit="40">40</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-frag-limit="50">50</button>
-                          </div>
-                        </div>
-
-                        <div class="briefing-opt-row dm-duration-row">
-                          <span class="opt-label">CZAS</span>
-                          <div class="briefing-toggle-group dm-duration-toggle-group">
-                            <button type="button" class="briefing-toggle-btn" data-dm-duration="180">3 MIN</button>
-                            <button type="button" class="briefing-toggle-btn active" data-dm-duration="300">5 MIN</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-duration="420">7 MIN</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-duration="600">10 MIN</button>
-                            <button type="button" class="briefing-toggle-btn" data-dm-duration="900">15 MIN</button>
-                          </div>
-                        </div>
-
-                        <div class="briefing-opt-row">
-                          <span class="opt-label">BOTY</span>
-                          <div class="briefing-toggle-group dm-diff-toggle-group" id="dm-diff-toggle-group">
-                            <button type="button" class="briefing-toggle-btn" data-bot-diff="easy">ŁATWE</button>
-                            <button type="button" class="briefing-toggle-btn active" data-bot-diff="medium">ŚREDNIE</button>
-                            <button type="button" class="briefing-toggle-btn" data-bot-diff="hard">TRUDNE</button>
-                          </div>
-                        </div>
-
-                        <div class="briefing-opt-row briefing-zombie-row">
-                          <span class="opt-label">ZOMBIE</span>
-                          <div class="briefing-toggle-group dm-zombie-toggle-group">
-                            <button type="button" class="briefing-toggle-btn active" data-zombie-val="off">WYŁĄCZONY</button>
-                            <button type="button" class="briefing-toggle-btn" data-zombie-val="on" style="color: #4ade80; border-color: rgba(34, 197, 94, 0.45);">PLAGA ZOMBIE</button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- ZAKŁADKA 2: SERIE ZABÓJSTW -->
-                    <div class="briefing-tab-pane" id="briefing-pane-streaks">
-                      <div id="briefing-killstreak-loadout-host" class="ks-selector-section ks-selector-briefing ks-selector-compact"></div>
-                    </div>
-
-                    <!-- ZAKŁADKA 3: GRA PRYWATNA P2P -->
-                    <div class="briefing-tab-pane" id="briefing-pane-p2p">
-                      <div class="briefing-p2p-box">
-                        <div class="briefing-mp-bots-box">
-                          <div class="opt-label" style="margin-bottom: 4px;">SKŁAD POKOJU</div>
-                          <div class="mp-roster-presets-row" id="briefing-mp-roster-presets">
-                            <button type="button" class="mp-preset-btn mp-preset-btn-sm" data-mp-preset="COOP">KOOP</button>
-                            <button type="button" class="mp-preset-btn mp-preset-btn-sm" data-mp-preset="DUEL_1V1">1v1</button>
-                            <button type="button" class="mp-preset-btn mp-preset-btn-sm active" data-mp-preset="VERSUS_2V2">2v2</button>
-                            <button type="button" class="mp-preset-btn mp-preset-btn-sm" data-mp-preset="VERSUS_3V3">3v3</button>
-                            <button type="button" class="mp-preset-btn mp-preset-btn-sm" data-mp-preset="VERSUS_4V4">4v4</button>
-                            <button type="button" class="mp-preset-btn mp-preset-btn-sm" data-mp-preset="FFA">FFA</button>
-                          </div>
-                          <div class="mp-roster-summary-bar" id="briefing-mp-roster-summary-bar" style="margin-top: 6px; font-size: 10px;">BITWA 2v2: ALPHA [CYAN] VS BETA [ORANGE]</div>
-                        </div>
-
-                        <div class="briefing-multi-tabs">
-                          <button type="button" class="briefing-subtab-btn active" id="briefing-subtab-host">STWÓRZ POKÓJ</button>
-                          <button type="button" class="briefing-subtab-btn" id="briefing-subtab-join">DOŁĄCZ KODEM</button>
-                        </div>
-
-                        <div id="briefing-mp-host-view" class="briefing-subtab-pane active">
-                          <div id="briefing-mp-host-create-row">
-                            <button id="briefing-mp-host-btn" class="ui-btn ui-btn-cyan" type="button" style="width: 100%; font-size: 12px; padding: 8px;">Utwórz pokój prywatny</button>
-                          </div>
-                          <div id="briefing-mp-host-info" style="display: none;">
-                            <div class="mp-code-container">
-                              <span class="mp-code-label">KOD:</span>
-                              <span class="mp-code-val" id="briefing-mp-code-val">------</span>
-                              <button id="briefing-mp-copy-code" class="mp-sub-btn" type="button">Kopiuj</button>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div id="briefing-mp-join-view" class="briefing-subtab-pane" style="display: none;">
-                          <div class="mp-join-row">
-                            <input type="text" id="briefing-mp-join-input" class="mp-text-input" placeholder="Wklej kod pokoju..." autocomplete="off" spellcheck="false" />
-                            <button id="briefing-mp-join-btn" class="ui-btn ui-btn-orange" type="button">Połącz</button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- OPERATOR -->
-              <div class="briefing-operator-section">
-                <div class="briefing-step-label">OPERATOR</div>
-                <div class="briefing-operator-grid" id="briefing-operator-grid">
-                  <button type="button" class="briefing-op-card op-card-raptor" data-op-class="RAPTOR" title="Raptor: wysoka mobilność i plecak odrzutowy">
-                    <div class="op-card-header">
-                      <span class="op-name">RAPTOR</span>
-                      <span class="op-hp">85 HP</span>
-                    </div>
-                    <div class="op-attr text-raptor text-emerald">Plecak odrzutowy • Zwiadowca</div>
-                  </button>
-
-                  <button type="button" class="briefing-op-card op-card-striker active" data-op-class="STRIKER" title="Striker: turbo buty i wyważone statystyki">
-                    <div class="op-card-header">
-                      <span class="op-name">STRIKER</span>
-                      <span class="op-hp">100 HP</span>
-                    </div>
-                    <div class="op-attr text-striker text-sky">Turbo buty • Szturmowiec</div>
-                  </button>
-
-                  <button type="button" class="briefing-op-card op-card-enforcer" data-op-class="ENFORCER" title="Enforcer: tłoki kinetyczne i Spartan Kick">
-                    <div class="op-card-header">
-                      <span class="op-name">ENFORCER</span>
-                      <span class="op-hp">140 HP</span>
-                    </div>
-                    <div class="op-attr text-enforcer text-rose">Tłoki &amp; Spartan Kick • Kolos</div>
-                  </button>
-                </div>
-              </div>
-            </div> <!-- Koniec briefing-scroll-body -->
-
-            <!-- Stopka odprawy -->
-            <div class="briefing-footer">
-              <button id="btn-arena-back" class="ui-btn ui-btn-secondary" type="button">‹ POWRÓT</button>
-              <div id="briefing-matchmake-status" class="briefing-footer-status"></div>
-              <button id="btn-arena-launch" class="ui-btn ui-btn-primary ui-btn-large" type="button">
-                <span class="btn-text">▶ SZUKAJ MECZU</span>
-              </button>
-            </div>
-          </div>
+          <!-- WIDOK 2: LOBBY HUB (4 ZAKŁADKI - RENDEROWANE DYNAMICZNIE PRZEZ LOBBYHUB.JS) -->
+          <div id="screen-arena-select" class="lobby-hub-shell hidden"></div>
         </div>
       </div>
 

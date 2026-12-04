@@ -123,6 +123,9 @@ export function applyAppearance(ui, classId = ui.activeCreatorClass) {
       window.player._hairImpulse = 1.0;
     }
   }
+  if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
+    window.refreshLobbyHeroPreview();
+  }
 }
 
 export function applyAppearanceForClass(ui, classId, targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {

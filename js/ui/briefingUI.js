@@ -155,6 +155,9 @@ export function selectBriefingOperator(ui, classId) {
   }
   applyAppearanceForClass(ui, classId);
   updateMainMenuOperatorPreview(ui);
+  if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
+    window.refreshLobbyHeroPreview();
+  }
 }
 
 export function updateMainMenuOperatorPreview(ui) {
@@ -358,28 +361,25 @@ export function bindBriefingDOM(ui) {
     }
 
     if (isArenaSelectOpen && !isRanksOpen) {
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        handlePrevArena();
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
         return;
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        handleNextArena();
-        return;
-      } else if (e.key === 'Enter') {
-        const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
-        if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
-          return;
+      }
+      if (e.key === 'Enter') {
+        const quickPane = document.getElementById('lobby-pane-quick');
+        if (quickPane && quickPane.classList.contains('active')) {
+          e.preventDefault();
+          const launchBtn = document.getElementById('btn-arena-launch');
+          if (launchBtn) launchBtn.click();
         }
-        e.preventDefault();
-        const launchBtn = document.getElementById('btn-arena-launch');
-        if (launchBtn) launchBtn.click();
         return;
       }
     }
 
     const menuMainView = document.getElementById('menu-main-view');
     if (menuEl && menuEl.style.display !== 'none' && menuMainView && menuMainView.style.display !== 'none' && !isRanksOpen && !isArenaSelectOpen) {
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'Enter') {
         const playBtn = document.getElementById('menu-btn-play');
         if (playBtn) playBtn.click();
@@ -645,57 +645,4 @@ export function bindBriefingDOM(ui) {
       }
     });
   });
-
-  const launchMatchBtn = document.getElementById('btn-arena-launch');
-  if (launchMatchBtn) {
-    const handleLaunch = (e) => {
-      if (e) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      playUiClick();
-      const currentArena = ui.briefingArenas[ui.currentBriefingIndex];
-      const arenaId = currentArena ? currentArena.id : 'ARENA_2';
-      const matchMode = (deathmatchConfig.mode === 'FFA') ? 'FFA' : 'TEAMS';
-
-      const ws = (typeof window !== 'undefined' && window.wsState);
-      if (ws && (ws.status === 'matched' || ws.status === 'in_game')) {
-        const targetArena = (ws.connected && !ws.isHost && ws.arenaId) ? ws.arenaId : arenaId;
-        if (typeof window.enterMultiplayerMatch === 'function') {
-          window.enterMultiplayerMatch({ arenaId: targetArena });
-        } else if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
-          window.setGameState('PLAYING');
-        }
-        return;
-      }
-
-      const isP2PConnected = (typeof window !== 'undefined' && window.networkState && window.networkState.status === 'connected');
-      if (isP2PConnected) {
-        if (typeof window !== 'undefined' && window.networkState && window.networkState.conn) {
-          try { window.networkState.conn.send({ type: 'start_game' }); } catch (_) {}
-        }
-        if (typeof window !== 'undefined' && typeof window.startRound === 'function') {
-          window.startRound();
-        }
-        if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
-          window.setGameState('PLAYING');
-        }
-        return;
-      }
-
-      if (ws && (ws.status === 'searching' || ws.status === 'connecting')) {
-        if (typeof window.cancelDedicatedMatchmaking === 'function') {
-          window.cancelDedicatedMatchmaking();
-        }
-        return;
-      }
-
-      if (typeof window.startDedicatedMatchmaking === 'function') {
-        window.startDedicatedMatchmaking(window.player?.name || 'Operator', { arenaId, mode: matchMode });
-      }
-    };
-
-    launchMatchBtn.addEventListener('mouseenter', () => playUiHover());
-    bindQuickTap(launchMatchBtn, handleLaunch);
-  }
 }

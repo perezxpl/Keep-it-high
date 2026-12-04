@@ -886,4 +886,7 @@ export function equipArmoryWeapon(slotIndex, weaponId) {
 
   // Płynne zamknięcie okna wyboru i powrót do widoku slotów
   closeSlotPicker();
+  if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
+    window.refreshLobbyHeroPreview();
+  }
 }

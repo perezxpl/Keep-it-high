@@ -9,6 +9,7 @@ import { syncCopyButtonVisibility } from '../dev/mobilePerfMonitor.js';
 import { updateMenuRankDisplay, closeRanksModal } from './ranksUI.js';
 import { saveSettings, applySettings, syncFormControls } from './settingsUI.js';
 import { syncBriefingUI, selectBriefingOperator, updateMainMenuOperatorPreview } from './briefingUI.js';
+import { initLobbyHub, syncLobbyHubUI, openLobbyTab, restoreEmbeddedModalsIfNeeded } from './lobbyHub.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorClassEditor, stopCreatorPreview } from './creatorUI.js';
 
@@ -42,6 +43,9 @@ export function syncUI(ui, gameState) {
   }
   if (menuEl && gameState !== 'ARENA_SELECT') {
     menuEl.classList.remove('in-arena-select');
+  }
+  if (gameState !== 'ARENA_SELECT') {
+    restoreEmbeddedModalsIfNeeded();
   }
   if (gameState === 'PLAYING') closeRanksModal();
   stopCreatorPreview(ui);
@@ -88,11 +92,7 @@ export function syncUI(ui, gameState) {
         const arenaSelectNode = document.getElementById('screen-arena-select');
         if (menuMainView) menuMainView.style.display = 'none';
         if (arenaSelectNode) arenaSelectNode.classList.remove('hidden');
-        if (typeof window !== 'undefined' && window.activeArenaId) {
-          const foundIdx = ui.briefingArenas.findIndex(a => a.id === window.activeArenaId);
-          if (foundIdx !== -1) ui.currentBriefingIndex = foundIdx;
-        }
-        syncBriefingUI(ui);
+        syncLobbyHubUI(ui);
       }
       break;
 
@@ -164,8 +164,35 @@ export function bindMenuAndPauseDOM(ui) {
 
   // Menu główne
   bindCallbackBtn('menu-btn-play', 'onStartGame');
-  bindCallbackBtn('menu-btn-armory', 'onOpenArmory');
-  bindCallbackBtn('menu-btn-creator', 'onOpenCreator');
+
+  const menuArmoryBtn = document.getElementById('menu-btn-armory');
+  if (menuArmoryBtn) {
+    menuArmoryBtn.addEventListener('mouseenter', () => playUiHover());
+    menuArmoryBtn.addEventListener('click', () => {
+      playUiClick();
+      if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
+        window.setGameState('ARENA_SELECT');
+        openLobbyTab('armory');
+      } else if (ui.callbacks && typeof ui.callbacks.onOpenArmory === 'function') {
+        ui.callbacks.onOpenArmory();
+      }
+    });
+  }
+
+  const menuCreatorBtn = document.getElementById('menu-btn-creator');
+  if (menuCreatorBtn) {
+    menuCreatorBtn.addEventListener('mouseenter', () => playUiHover());
+    menuCreatorBtn.addEventListener('click', () => {
+      playUiClick();
+      if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
+        window.setGameState('ARENA_SELECT');
+        openLobbyTab('creator');
+      } else if (ui.callbacks && typeof ui.callbacks.onOpenCreator === 'function') {
+        ui.callbacks.onOpenCreator();
+      }
+    });
+  }
+
   bindCallbackBtn('menu-btn-settings', 'onOpenSettings');
 
   const multiBtn = document.getElementById('menu-btn-multi');

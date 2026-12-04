@@ -100,6 +100,12 @@ import {
   bindMenuAndPauseDOM,
   bindArmoryDOM
 } from './ui/screenRouter.js';
+import {
+  initLobbyHub,
+  syncLobbyHubUI,
+  openLobbyTab,
+  isRoomSessionActive
+} from './ui/lobbyHub.js';
 import { getBotDifficulty, getBotCount, isBotEnabled } from './bot.js';
 
 export {
@@ -167,6 +173,9 @@ export const uiManager = {
 
   // Routing widoków UI i podpinanie DOM
   syncUI(gameState) { return syncUI(this, gameState); },
+  openLobbyTab(tabId = 'quick', options = {}) { return openLobbyTab(tabId, options); },
+  syncLobbyHubUI() { return syncLobbyHubUI(this); },
+  isRoomSessionActive() { return isRoomSessionActive(); },
   bindDOM() {
     bindRanksDOM();
     bindBriefingDOM(this);
@@ -176,6 +185,7 @@ export const uiManager = {
     bindSettingsDOM(this);
     initAllCreatorTiles(this);
     this.initSettingsChips();
+    initLobbyHub(this);
   },
 
   // Kafelki i edytor Kreatora Postaci

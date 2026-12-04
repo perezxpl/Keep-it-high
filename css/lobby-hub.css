@@ -1,0 +1,1080 @@
+/* =========================================================================
+   CSS/LOBBY-HUB.CSS - NOWOCZESNY LOBBY HUB (4 ZAKŁADKI, DESKTOP & MOBILE)
+   Spójny styl Modern Military, Orbitron/Rajdhani, ZERO EMOJIS
+   ========================================================================= */
+
+#main-menu-overlay.in-arena-select {
+  padding: 10px;
+  align-items: center;
+  justify-content: center;
+}
+
+#main-menu-overlay.in-arena-select .menu-container {
+  width: min(96vw, 1180px);
+  max-width: 1180px;
+  height: min(92vh, 720px);
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.lobby-hub-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: linear-gradient(180deg, rgba(8, 14, 26, 0.94) 0%, rgba(4, 8, 16, 0.97) 100%);
+  border: 1.5px solid rgba(0, 229, 255, 0.36);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85), 0 0 28px rgba(0, 229, 255, 0.12);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  overflow: hidden;
+  color: #f8fafc;
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+
+.lobby-hub-shell.hidden {
+  display: none !important;
+}
+
+/* -------------------------------------------------------------------------
+   GÓRNY PASEK NAWIGACJI (TOP BAR)
+   ------------------------------------------------------------------------- */
+.lobby-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(3, 7, 15, 0.94);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.lobby-tabs-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+  max-width: 720px;
+}
+
+.lobby-tab-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  color: #94a3b8;
+  font-family: 'Orbitron', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.18s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.lobby-tab-btn:hover {
+  color: #e2e8f0;
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(15, 23, 42, 0.95);
+}
+
+.lobby-tab-btn.active {
+  color: #020617;
+  background: linear-gradient(135deg, #00e5ff 0%, #38bdf8 100%);
+  border-color: #7dd3fc;
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.35);
+}
+
+.lobby-tab-room-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+  display: none;
+  flex-shrink: 0;
+}
+
+.lobby-tab-room-dot.visible {
+  display: inline-block;
+}
+
+.lobby-top-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lobby-player-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(0, 229, 255, 0.24);
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.lobby-player-pill:hover {
+  border-color: rgba(0, 229, 255, 0.55);
+  background: rgba(15, 23, 42, 0.95);
+}
+
+.lobby-topbar-badge {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.lobby-topbar-id-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.05;
+}
+
+.lobby-topbar-nick {
+  font-family: 'Orbitron', monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lobby-topbar-rank {
+  font-family: 'Rajdhani', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #38bdf8;
+  letter-spacing: 0.4px;
+}
+
+.lobby-tool-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.78);
+  color: #cbd5e1;
+  font-family: 'Orbitron', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.18s ease;
+}
+
+.lobby-tool-btn:hover {
+  color: #ffffff;
+  border-color: rgba(0, 229, 255, 0.5);
+  background: rgba(15, 23, 42, 0.98);
+}
+
+/* -------------------------------------------------------------------------
+   GŁÓWNA PRZESTRZEŃ ROBOCZA LOBBY
+   ------------------------------------------------------------------------- */
+.lobby-main-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 12px 14px;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.lobby-split-layout {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 14px;
+}
+
+.lobby-split-layout.hidden {
+  display: none;
+}
+
+/* Lewa kolumna: podgląd postaci + karta profilu */
+.lobby-hero-col {
+  width: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(10, 17, 32, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 10px;
+  padding: 12px;
+  box-sizing: border-box;
+  min-height: 0;
+}
+
+.lobby-hero-stage {
+  position: relative;
+  flex: 1;
+  min-height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(0, 229, 255, 0.12) 0%, rgba(2, 6, 23, 0.85) 75%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+#lobby-hero-preview-canvas {
+  width: 100%;
+  height: 100%;
+  max-width: 240px;
+  max-height: 260px;
+  display: block;
+}
+
+.lobby-hero-stage-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(2, 6, 23, 0.8);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  color: #38bdf8;
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+}
+
+.lobby-hero-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(2, 6, 23, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+
+.lobby-hero-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lobby-hero-nick {
+  font-family: 'Orbitron', monospace;
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lobby-hero-rank {
+  font-family: 'Rajdhani', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #38bdf8;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lobby-hero-loadout-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: 'Rajdhani', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.lobby-hero-class-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.lobby-op-chip {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.78);
+  color: #94a3b8;
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.lobby-op-chip:hover {
+  color: #f8fafc;
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.lobby-op-chip.active {
+  color: #020617;
+  background: #38bdf8;
+  border-color: #7dd3fc;
+}
+
+/* Prawa kolumna dla Szybki Mecz / Stwórz Pokój */
+.lobby-action-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(10, 17, 32, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-sizing: border-box;
+}
+
+.lobby-tab-pane {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
+}
+
+.lobby-tab-pane.active {
+  display: flex;
+}
+
+.lobby-pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+
+.lobby-pane-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  flex-shrink: 0;
+}
+
+.lobby-footer-status-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lobby-primary-cta {
+  min-width: 210px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 8px;
+  font-family: 'Orbitron', monospace;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.9px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* -------------------------------------------------------------------------
+   ZAKŁADKA 1: SZYBKI MECZ
+   ------------------------------------------------------------------------- */
+.lobby-rotation-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.lobby-rotation-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #e0f2fe;
+  font-family: 'Rajdhani', monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lobby-rotation-tag {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #38bdf8;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 2px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.lobby-section-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
+.lobby-mode-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lobby-mode-card {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.lobby-mode-card:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.lobby-mode-card.active {
+  border-color: #00e5ff;
+  background: linear-gradient(155deg, rgba(0, 229, 255, 0.18) 0%, rgba(15, 23, 42, 0.95) 100%);
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.2);
+}
+
+.lobby-mode-card.mode-zombie.active {
+  border-color: #22c55e;
+  background: linear-gradient(155deg, rgba(34, 197, 94, 0.18) 0%, rgba(15, 23, 42, 0.95) 100%);
+  box-shadow: 0 0 18px rgba(34, 197, 94, 0.2);
+}
+
+.lobby-mode-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+}
+
+.lobby-mode-title {
+  font-family: 'Orbitron', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.lobby-mode-badge {
+  font-family: 'Rajdhani', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(2, 6, 23, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #94a3b8;
+}
+
+.lobby-mode-card.active .lobby-mode-badge {
+  color: #00e5ff;
+  border-color: rgba(0, 229, 255, 0.5);
+}
+
+.lobby-mode-card.mode-zombie.active .lobby-mode-badge {
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.5);
+}
+
+.lobby-mode-desc {
+  font-family: 'Rajdhani', monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+
+.lobby-quick-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lobby-control-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.lobby-control-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+}
+
+.lobby-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lobby-seg-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.85);
+  color: #94a3b8;
+  font-family: 'Rajdhani', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.lobby-seg-btn:hover {
+  color: #f8fafc;
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.lobby-seg-btn.active {
+  color: #020617;
+  background: #38bdf8;
+  border-color: #7dd3fc;
+}
+
+.lobby-seg-btn.team-cyan.active {
+  background: #00e5ff;
+  border-color: #67e8f9;
+}
+
+.lobby-seg-btn.team-orange.active {
+  background: #f97316;
+  border-color: #fdba74;
+}
+
+.lobby-seg-btn.vis-public.active {
+  background: #22c55e;
+  border-color: #86efac;
+}
+
+/* -------------------------------------------------------------------------
+   ZAKŁADKA 2: STWÓRZ POKÓJ & POCZEKALNIA
+   ------------------------------------------------------------------------- */
+.lobby-room-subnav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lobby-submode-switch {
+  display: inline-flex;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  padding: 3px;
+  gap: 4px;
+}
+
+.lobby-submode-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: 'Orbitron', monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lobby-submode-btn.active {
+  background: #00e5ff;
+  color: #020617;
+}
+
+.lobby-arena-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lobby-arena-card {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.lobby-arena-card:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.lobby-arena-card.active {
+  border-color: #00e5ff;
+  background: rgba(14, 116, 144, 0.28);
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.22);
+}
+
+.lobby-arena-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #020617;
+}
+
+.lobby-arena-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lobby-arena-card-title {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-arena-card-sub {
+  font-family: 'Rajdhani', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-room-join-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(249, 115, 22, 0.35);
+}
+
+.lobby-join-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.lobby-code-input {
+  flex: 1;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-family: 'Orbitron', monospace;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.lobby-code-input:focus {
+  outline: none;
+  border-color: #00e5ff;
+}
+
+/* Poczekalnia aktywnego pokoju */
+.lobby-room-waiting-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.68);
+  border: 1px solid rgba(0, 229, 255, 0.34);
+}
+
+.lobby-room-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lobby-room-code-display {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  font-family: 'Orbitron', monospace;
+  font-size: 13px;
+  font-weight: 900;
+  color: #00e5ff;
+}
+
+.lobby-room-players-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lobby-room-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-family: 'Rajdhani', monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lobby-room-player-row.is-local {
+  border-color: rgba(0, 229, 255, 0.45);
+}
+
+.lobby-room-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-family: 'Rajdhani', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.lobby-meta-pill {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+/* -------------------------------------------------------------------------
+   ZAKŁADKI 3 I 4: OSADZONA ZBROJOWNIA I KREATOR POSTACI
+   ------------------------------------------------------------------------- */
+.lobby-full-pane {
+  display: none;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+}
+
+.lobby-full-pane.active {
+  display: flex;
+}
+
+.lobby-embed-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  flex-shrink: 0;
+}
+
+.lobby-embed-mount {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(6, 10, 19, 0.75);
+}
+
+.lobby-embed-mount .armory-modal-box,
+.lobby-embed-mount .creator-modal-box {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.lobby-embed-mount .creator-header .settings-header-actions,
+.lobby-embed-mount .creator-modal-box .settings-footer,
+.lobby-embed-mount .armory-header {
+  display: none;
+}
+
+.lobby-embed-mount .armory-picker-modal {
+  position: relative;
+  inset: auto;
+  height: 100%;
+}
+
+/* -------------------------------------------------------------------------
+   RESPONSYWNOŚĆ MOBILE LANDSCAPE (844x390, 667x375)
+   ------------------------------------------------------------------------- */
+@media (max-width: 920px), (max-height: 520px) {
+  #main-menu-overlay.in-arena-select {
+    padding: 0;
+  }
+
+  #main-menu-overlay.in-arena-select .menu-container {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .lobby-hub-shell {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+  }
+
+  .lobby-top-bar {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .lobby-tabs-nav {
+    gap: 4px;
+  }
+
+  .lobby-tab-btn {
+    height: 30px;
+    font-size: 9.5px;
+    padding: 0 5px;
+    letter-spacing: 0.3px;
+  }
+
+  .lobby-player-pill,
+  .lobby-tool-btn {
+    height: 30px;
+    padding: 0 7px;
+    font-size: 9.5px;
+  }
+
+  .lobby-topbar-id-col {
+    display: none;
+  }
+
+  .lobby-main-body {
+    padding: 6px 8px;
+    gap: 8px;
+  }
+
+  .lobby-split-layout {
+    gap: 8px;
+  }
+
+  .lobby-hero-col {
+    width: 176px;
+    padding: 7px;
+    gap: 6px;
+  }
+
+  .lobby-hero-stage {
+    min-height: 95px;
+  }
+
+  .lobby-hero-profile {
+    padding: 5px 7px;
+    gap: 3px;
+  }
+
+  .lobby-hero-nick {
+    font-size: 11px;
+  }
+
+  .lobby-hero-rank,
+  .lobby-hero-loadout-meta {
+    font-size: 10px;
+  }
+
+  .lobby-op-chip {
+    height: 22px;
+    font-size: 8.5px;
+  }
+
+  .lobby-action-col {
+    padding: 7px 9px;
+  }
+
+  .lobby-tab-pane {
+    gap: 5px;
+  }
+
+  .lobby-pane-scroll {
+    gap: 6px;
+  }
+
+  .lobby-rotation-banner {
+    padding: 4px 8px;
+  }
+
+  .lobby-rotation-left {
+    font-size: 11px;
+  }
+
+  .lobby-mode-cards-grid {
+    gap: 6px;
+  }
+
+  .lobby-mode-card {
+    padding: 7px 8px;
+    gap: 3px;
+  }
+
+  .lobby-mode-title {
+    font-size: 10px;
+  }
+
+  .lobby-mode-desc {
+    font-size: 10.5px;
+    line-height: 1.15;
+  }
+
+  .lobby-quick-controls-grid {
+    gap: 6px;
+  }
+
+  .lobby-control-box {
+    padding: 4px 7px;
+  }
+
+  .lobby-seg-btn {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  .lobby-arena-grid {
+    gap: 5px;
+  }
+
+  .lobby-arena-card {
+    padding: 4px;
+    gap: 3px;
+  }
+
+  .lobby-arena-card-sub {
+    display: none;
+  }
+
+  .lobby-pane-footer {
+    padding-top: 5px;
+  }
+
+  .lobby-primary-cta {
+    min-width: 165px;
+    height: 36px;
+    padding: 0 14px;
+    font-size: 11px;
+  }
+
+  .lobby-embed-toolbar {
+    padding: 4px 8px;
+  }
+}

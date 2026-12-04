@@ -79,6 +79,9 @@ export function updateUIStatus(status, message) {
     if (connectedView) connectedView.style.display = 'none';
     if (pingTag) pingTag.style.display = 'none';
   }
+  if (typeof window !== 'undefined' && typeof window.syncLobbyRoomUI === 'function') {
+    window.syncLobbyRoomUI();
+  }
 }
 
 export function updatePingUI(ping) {
@@ -102,6 +105,9 @@ export function displayHostRoomCode(id) {
   if (hostInit) hostInit.style.display = 'none';
   if (hostInfo) hostInfo.style.display = 'block';
   if (codeVal) codeVal.textContent = id;
+  if (typeof window !== 'undefined' && typeof window.syncLobbyRoomUI === 'function') {
+    window.syncLobbyRoomUI();
+  }
 }
 
 export function openMultiplayerModal() {
@@ -714,16 +720,20 @@ export function initNetworkUI(handlers = {}) {
     });
   }
 
-  // Auto-connect jeśli w URL przekazano ?room=... lub ?join=...
+  // Odczyt parametru ?room=... lub ?join=... (wstepne wypelnienie pola dolaczenia w Lobby Hub)
   try {
     const urlParams = new URLSearchParams(window.location.search);
     const targetRoom = urlParams.get('room') || urlParams.get('join');
-    if (targetRoom && typeof joinRoom === 'function') {
-      openMultiplayerModal();
+    if (targetRoom) {
       if (joinInput) joinInput.value = targetRoom;
-      setTimeout(() => {
-        joinRoom(targetRoom);
-      }, 500);
+      const lobbyJoinInput = document.getElementById('lobby-room-join-input');
+      if (lobbyJoinInput) lobbyJoinInput.value = targetRoom;
+      if (typeof window !== 'undefined' && typeof window.openLobbyTab === 'function') {
+        window.openLobbyTab('room', { roomSubMode: 'join', joinCode: targetRoom });
+      }
+      if (urlParams.get('autojoin') === '1' && typeof joinRoom === 'function') {
+        setTimeout(() => { joinRoom(targetRoom); }, 400);
+      }
     }
   } catch (e) { }
 
