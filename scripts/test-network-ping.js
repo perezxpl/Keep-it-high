@@ -72,14 +72,20 @@ function run() {
   assert.strictEqual(state.pingStatus, 'online');
   assert.strictEqual(recordPingSample(state, Number.NaN, 9000), null);
 
-  console.log('2. Progi kolorow jakosci pingu (< 60, 60..120, > 120, offline)...');
+  console.log('2. Progi kolorow jakosci pingu (< 95, 95..150, > 150, offline)...');
   assert.strictEqual(getPingTier(0, 'online'), 'good');
-  assert.strictEqual(getPingTier(59, 'online'), 'good');
-  assert.strictEqual(getPingTier(60, 'online'), 'warn');
+  assert.strictEqual(getPingTier(60, 'online'), 'good');
+  assert.strictEqual(getPingTier(94, 'online'), 'good');
+  assert.strictEqual(getPingTier(95, 'online'), 'warn');
   assert.strictEqual(getPingTier(120, 'online'), 'warn');
-  assert.strictEqual(getPingTier(121, 'online'), 'bad');
+  assert.strictEqual(getPingTier(150, 'online'), 'warn');
+  assert.strictEqual(getPingTier(151, 'online'), 'bad');
+  assert.strictEqual(getPingTier(240, 'online'), 'bad');
   assert.strictEqual(getPingTier(35, 'offline'), 'offline');
   assert.strictEqual(getPingTier(null, 'online'), 'offline');
+  assert.strictEqual(computeNetworkPingInfo({ pingMs: 92, pingStatus: 'online' }).tier, 'good');
+  assert.strictEqual(computeNetworkPingInfo({ pingMs: 115, pingStatus: 'online' }).tier, 'warn');
+  assert.strictEqual(computeNetworkPingInfo({ pingMs: 170, pingStatus: 'online' }).tier, 'bad');
 
   console.log('3. Timeout PONG (> 7000 ms) oraz reset po rozlaczeniu...');
   assert.strictEqual(checkPingTimeout(state, 8500 + 7000), false, 'Dokladnie 7000 ms nie powinno jeszcze wygaszac');
@@ -104,9 +110,9 @@ function run() {
   assert.ok(desktopCtx.rects[0].x + desktopCtx.rects[0].w <= 1280 - 14);
 
   const mobileCtx = createMockCtx();
-  renderMatchPingBadge(mobileCtx, 844, 390, true, { pingMs: 145, status: 'online', tier: 'bad' });
+  renderMatchPingBadge(mobileCtx, 844, 390, true, { pingMs: 165, status: 'online', tier: 'bad' });
   assert.strictEqual(mobileCtx.texts.length, 1);
-  assert.strictEqual(mobileCtx.texts[0].str, '145 ms');
+  assert.strictEqual(mobileCtx.texts[0].str, '165 ms');
   // Przycisk pauzy mobile zajmuje right: 6px + width: 26px = [812..838], plakietka musi konczyc sie <= 804
   assert.ok(mobileCtx.rects[0].x + mobileCtx.rects[0].w <= 844 - 40, 'Plakietka HUD mobile nie moze nachodzic na przycisk pauzy');
 

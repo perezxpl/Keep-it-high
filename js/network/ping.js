@@ -8,8 +8,8 @@ export const WS_PING_INTERVAL_MS = 2500;
 export const WS_PING_TIMEOUT_MS = 7000;
 export const PING_HISTORY_SIZE = 3;
 
-export const PING_TIER_GOOD_MAX = 59;
-export const PING_TIER_WARN_MAX = 120;
+export const PING_TIER_GOOD_MAX = 94;
+export const PING_TIER_WARN_MAX = 150;
 
 export const PING_PALETTE = {
   good: {
@@ -39,14 +39,14 @@ export const PING_PALETTE = {
 };
 
 /**
- * Zwraca prog jakosciowy pingu ('good' < 60, 'warn' 60..120, 'bad' > 120, 'offline').
+ * Zwraca prog jakosciowy pingu ('good' < 95, 'warn' 95..150, 'bad' > 150, 'offline').
  */
 export function getPingTier(pingMs, status = 'online') {
   if (status !== 'online' || typeof pingMs !== 'number' || !Number.isFinite(pingMs) || pingMs < 0) {
     return 'offline';
   }
-  if (pingMs < 60) return 'good';
-  if (pingMs <= 120) return 'warn';
+  if (pingMs < 95) return 'good';
+  if (pingMs <= 150) return 'warn';
   return 'bad';
 }
 

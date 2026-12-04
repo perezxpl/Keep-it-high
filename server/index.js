@@ -370,9 +370,16 @@ const server = http.createServer((req, res) => {
 });
 
 // -----------------------------------------------------------------------------
-// SERWER WEBSOCKET (Obsluga komunikacji w czasie rzeczywistym)
+// SERWER WEBSOCKET (Obsluga komunikacji w czasie rzeczywistym - low latency)
 // -----------------------------------------------------------------------------
-const wss = new WebSocketServer({ server });
+server.on('upgrade', (req) => {
+  try { req?.socket?.setNoDelay?.(true); } catch (_) {}
+});
+
+const wss = new WebSocketServer({
+  server,
+  perMessageDeflate: false
+});
 
 const heartbeatInterval = setInterval(() => {
   for (const client of wss.clients) {
@@ -390,7 +397,12 @@ if (typeof heartbeatInterval.unref === 'function') {
 }
 wss.on('close', () => clearInterval(heartbeatInterval));
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  try {
+    req?.socket?.setNoDelay?.(true);
+    ws?._socket?.setNoDelay?.(true);
+  } catch (_) {}
+
   const socketId = 'p_' + Math.random().toString(36).substring(2, 9);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
