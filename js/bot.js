@@ -6,7 +6,7 @@ import { createPlayerInstance, updatePlayer, executeReleaseKick, throwTacticalGr
 import { CLASSES } from './classes/index.js';
 import { triggerStrikerAirDash, triggerStrikerGroundDash } from './classes/striker.js';
 import { triggerEnforcerBlastJump, triggerEnforcerGroundSlam } from './classes/enforcer.js';
-import { evaluateBotUnstuck } from './botNavigation.js';
+import { evaluateBotUnstuck, shouldBotJetpackAssistStep } from './botNavigation.js';
 import { START_X, CONFIG } from './config.js';
 import { shootWeapon, updateWeaponState } from './weapons.js';
 import { WEAPONS } from './weapons/transform.js';
@@ -765,6 +765,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     bKeys.jump = false;
     bKeys.jetpack = false;
     botTarget.vx = 0;
+    botTarget.vy = 0;
     botTarget.airVx = 0;
     botTarget.isShooting = false;
     botTarget.isJumping = false;
@@ -1229,7 +1230,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
 
     // C. Wspinaczka ku platformie znajdującej się powyżej (zablokowana pod figurami)
-    if (targetY < botTarget.y - 45 && !isUnderFigure) {
+    if ((targetY < botTarget.y - 45 && !isUnderFigure) || shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)) {
       wantsJetpack = true;
     }
 

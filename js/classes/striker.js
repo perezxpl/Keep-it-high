@@ -40,7 +40,7 @@ export const StrikerClass = {
     sprintMax: 6.6,        // Wolniejszy bieg podstawowy niż Raptor (7.4)
     accel: 0.22,           // Umiarkowane przyspieszenie kroku
     decel: 0.85,
-    jumpForce: 9.8,        // Średni skok z nóg (9.8 vs 11.4 Raptora)
+    jumpForce: Number((9.8 * Math.SQRT1_2).toFixed(4)),        // Zwykły skok pomniejszony o połowę wysokości (9.8 * sqrt(0.5))
     chargeSpeed: 0.045,
     hitReach: 60,
     whiffReach: 90,

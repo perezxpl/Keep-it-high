@@ -393,9 +393,28 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
 
   // Przeskoczenie małego schodka terenu jeśli bot stoi w miejscu i próbuje iść
   if (botTarget.onGround && botTarget._stuckTimer > 18 && (bKeys.left || bKeys.right) && !botTarget.isJumping) {
-    bKeys.up = true;
+    const botClassId = (botTarget.currentClass?.id || '').toUpperCase();
+    if (botClassId === 'ENFORCER' && (botTarget.enforcerBlastCooldown || 0) <= 0) {
+      triggerEnforcerBlastJump(botTarget, (bKeys.right ? 1 : -1) * 0.75, spawnGrass);
+      botTarget.enforcerBlastCooldown = 75;
+    } else {
+      bKeys.up = true;
+    }
     botTarget._stuckTimer = 0;
   }
 
   return false;
+}
+
+export function shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5) {
+  return !!(
+    !isUnderFigure &&
+    isA5 &&
+    botTarget &&
+    bKeys &&
+    (botTarget.isJumping || !botTarget.onGround) &&
+    (bKeys.left || bKeys.right) &&
+    Math.abs(botTarget.vx || 0) < 0.85 &&
+    (botTarget.vy || 0) > -3.5
+  );
 }

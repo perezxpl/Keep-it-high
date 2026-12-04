@@ -12,8 +12,8 @@ export const ARENA_4_DEATH_Y = 1400;
 export const ARENA_4_MAIN_DECK_Y = 1040;
 
 export const CALDERA_SPAWN_POINTS = [
-  { x: 980,  y: 970,  facing: 1,  team: 'CYAN',   label: 'STACJA_ZACHÓD',       isGround: true },
-  { x: 2220, y: 970,  facing: -1, team: 'ORANGE', label: 'STACJA_WSCHÓD',       isGround: true },
+  { x: 1030, y: 970,  facing: 1,  team: 'CYAN',   label: 'STACJA_ZACHÓD',       isGround: true },
+  { x: 2255, y: 970,  facing: -1, team: 'ORANGE', label: 'STACJA_WSCHÓD',       isGround: true },
   { x: 1480, y: 450,  facing: 1,  team: 'CYAN',   label: 'MOST_GÓRNY_ZACHÓD',   isGround: true },
   { x: 1720, y: 450,  facing: -1, team: 'ORANGE', label: 'MOST_GÓRNY_WSCHÓD',   isGround: true },
   { x: 1600, y: 850,  facing: 1,  team: 'CYAN',   label: 'POMOST_POŚREDNI',     isGround: true }

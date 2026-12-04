@@ -9,6 +9,7 @@ import { triggerScreenShake } from '../camera.js';
 import { GROUND_Y, spawnGroundPuff, spawnJetpackSparks } from '../world/state.js';
 import { ARENA_PLATFORMS, getActiveArena, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
+import { arena5State, CELL_SIZE, COLS, SHAFT_LEFT, SHAFT_RIGHT, BASE_FLOOR_Y } from '../arenas/arena5/state.js';
 import { WEAPONS, getWeaponAmmo } from '../weapons/transform.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { killstreakState, setKillstreakNotification, triggerKillstreakUnlockAnim, triggerKillstreakActivateAnim } from './state.js';
@@ -27,13 +28,31 @@ function getKeys() {
 export const activeCarePackages = [];
 export const activeFlares = [];
 
+function isActiveArena5(curArena) {
+  return !!(curArena?.id === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
+}
+
+function hasCrateHorizontalSupport(centerX, crateW, blockLeft, blockRight) {
+  if (blockRight <= blockLeft) return false;
+  if (centerX < blockLeft || centerX > blockRight) return false;
+  const crateLeft = centerX - crateW * 0.5;
+  const crateRight = centerX + crateW * 0.5;
+  const overlap = Math.min(crateRight, blockRight) - Math.max(crateLeft, blockLeft);
+  return overlap >= Math.min(crateW * 0.5, blockRight - blockLeft);
+}
+
 /**
  * Oblicza wysokość powierzchni lądowania (ziemia / platforma) pod danym X
  */
-export function getCarePackageSurfaceY(x) {
+export function getCarePackageSurfaceY(x, options = {}) {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
   const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
+  const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'ARMORED_TRAIN');
+  const isA5 = isActiveArena5(curArena);
+
+  const crateW = (typeof options.crateW === 'number' && options.crateW > 0) ? options.crateW : 38;
+  const fromBottomY = (typeof options.fromBottomY === 'number') ? options.fromBottomY : null;
 
   let groundY = GROUND_Y || 960;
   if (isA2) {
@@ -42,23 +61,114 @@ export function getCarePackageSurfaceY(x) {
       : (curArena?.hazardZoneY ?? 1440);
   } else if (isA3) {
     groundY = (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 1200;
+  } else if (isA4) {
+    groundY = curArena?.deathY ?? 1400;
+  } else if (isA5) {
+    groundY = (typeof arena5State?.currentFloorY === 'number')
+      ? arena5State.currentFloorY
+      : (curArena?.mainDeckY ?? BASE_FLOOR_Y);
   }
 
   let highestY = groundY;
   const plats = ARENA_PLATFORMS || [];
   for (const plat of plats) {
-    if (!plat || plat.solid === false || plat.isWall) continue;
+    if (!plat || plat.solid === false || plat.isWall || plat.intact === false) continue;
+    if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
+    if (plat.cellRef && (plat.cellRef.hp <= 0 || plat.cellRef.isFalling)) continue;
     if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval')) continue;
-    if (x >= plat.x - 12 && x <= plat.x + plat.w + 12) {
-      const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
-        ? getPlatformSurfaceY(plat, x, groundY)
-        : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
-      if (typeof topY === 'number' && !isNaN(topY) && topY < highestY && topY > 80) {
+
+    const blockLeft = plat.x;
+    const blockW = plat.w ?? plat.width ?? 0;
+    const blockRight = blockLeft + blockW;
+    if (!hasCrateHorizontalSupport(x, crateW, blockLeft, blockRight)) continue;
+
+    const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
+      ? getPlatformSurfaceY(plat, x, groundY)
+      : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
+    if (typeof topY === 'number' && !isNaN(topY) && topY > 80) {
+      if (fromBottomY !== null) {
+        if (topY >= fromBottomY - 6 && topY < highestY) {
+          highestY = topY;
+        }
+      } else if (topY < highestY) {
         highestY = topY;
       }
     }
   }
+
+  if (isA5 && arena5State?.gridRows) {
+    const minRow = arena5State.minFloorRow || 0;
+    const maxRow = (arena5State.highestRowIndex || 0) + 4;
+    const col = Math.max(0, Math.min(COLS - 1, Math.floor((x - SHAFT_LEFT) / CELL_SIZE)));
+    for (let r = minRow; r <= maxRow; r++) {
+      const rowData = arena5State.gridRows.get(r);
+      const cell = rowData ? rowData[col] : null;
+      if (!cell || cell.hp <= 0 || cell.isFalling) continue;
+      const cellW = cell.w || CELL_SIZE;
+      if (!hasCrateHorizontalSupport(x, crateW, cell.x, cell.x + cellW)) continue;
+      const topY = cell.y;
+      if (typeof topY === 'number' && !isNaN(topY) && topY > 80) {
+        if (fromBottomY !== null) {
+          if (topY >= fromBottomY - 6 && topY < highestY) {
+            highestY = topY;
+          }
+        } else if (topY < highestY) {
+          highestY = topY;
+        }
+      }
+    }
+  }
+
   return highestY;
+}
+
+function resolveCarePackageSideCollisions(crate, prevBottomY) {
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const isA5 = isActiveArena5(curArena);
+  const blocks = [];
+
+  const plats = ARENA_PLATFORMS || [];
+  for (const plat of plats) {
+    if (!plat || plat.solid === false || plat.isWall || plat.intact === false) continue;
+    if (!plat.isA5Block && !plat.isCover) continue;
+    if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
+    if (plat.cellRef && (plat.cellRef.hp <= 0 || plat.cellRef.isFalling)) continue;
+    const w = plat.w ?? plat.width ?? 0;
+    const h = plat.h ?? plat.height ?? plat.thickness ?? 0;
+    if (w <= 0 || h <= 0 || typeof plat.y !== 'number') continue;
+    blocks.push({ left: plat.x, right: plat.x + w, top: plat.y, bottom: plat.y + h });
+  }
+
+  if (isA5 && arena5State?.gridRows) {
+    const minRow = arena5State.minFloorRow || 0;
+    const maxRow = (arena5State.highestRowIndex || 0) + 4;
+    for (let r = minRow; r <= maxRow; r++) {
+      const rowData = arena5State.gridRows.get(r);
+      if (!rowData) continue;
+      for (let c = 0; c < COLS; c++) {
+        const cell = rowData[c];
+        if (!cell || cell.hp <= 0 || cell.isFalling) continue;
+        const cw = cell.w || CELL_SIZE;
+        const ch = cell.h || CELL_SIZE;
+        blocks.push({ left: cell.x, right: cell.x + cw, top: cell.y, bottom: cell.y + ch });
+      }
+    }
+  }
+
+  for (const blk of blocks) {
+    if (blk.top < prevBottomY - 2 && blk.bottom > crate.y + 2) {
+      const cx = crate.x + crate.w * 0.5;
+      if (cx < blk.left && crate.x + crate.w > blk.left) {
+        crate.x = blk.left - crate.w;
+      } else if (cx > blk.right && crate.x < blk.right) {
+        crate.x = blk.right;
+      }
+    }
+  }
+
+  if (isA5) {
+    crate.x = Math.max(SHAFT_LEFT + 2, Math.min(SHAFT_RIGHT - crate.w - 2, crate.x));
+  }
 }
 
 /**
@@ -76,7 +186,7 @@ export function initCarePackages() {
  */
 export function spawnCarePackage(owner, targetX, options = {}) {
   const safeX = (typeof targetX === 'number' && !isNaN(targetX)) ? targetX : 500;
-  const landingY = getCarePackageSurfaceY(safeX);
+  const landingY = getCarePackageSurfaceY(safeX, { crateW: 38 });
 
   const crateId = options.crateId || `cp_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
@@ -458,15 +568,26 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
     }
 
     if (crate.isFalling) {
+      const prevBottom = crate.y + crate.h;
+      if (crate.parachuteAlpha <= 0.05) {
+        crate.vy = Math.min(12, (crate.vy || 0) + 0.38);
+      }
       crate.y += crate.vy;
       crate.swayTimer += safeDt * 2.8;
 
-      // Sprawdzenie lądowania na podłożu lub platformie
-      const surfaceY = getCarePackageSurfaceY(crate.x + crate.w / 2);
+      resolveCarePackageSideCollisions(crate, prevBottom);
+
+      // Sprawdzenie lądowania na podłożu lub platformie wyłącznie przy podejściu od góry
+      const surfaceY = getCarePackageSurfaceY(crate.x + crate.w / 2, {
+        crateW: crate.w,
+        fromBottomY: prevBottom
+      });
       if (crate.y + crate.h >= surfaceY) {
         crate.y = surfaceY - crate.h;
+        crate.vy = 0;
         crate.isFalling = false;
         crate.isGrounded = true;
+        crate.landingY = surfaceY;
         triggerScreenShake(3.0);
         spawnGroundPuff(crate.x + crate.w / 2, crate.y + crate.h);
 
@@ -479,6 +600,23 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
         }
       }
     } else if (crate.isGrounded) {
+      const supportY = getCarePackageSurfaceY(crate.x + crate.w / 2, {
+        crateW: crate.w,
+        fromBottomY: crate.y + crate.h - 4
+      });
+      if (supportY > crate.y + crate.h + 2) {
+        crate.isGrounded = false;
+        crate.isFalling = true;
+        crate.vy = Math.max(crate.vy || 0, 1.5);
+        crate.landingY = supportY;
+        crate.captureProgress = 0;
+        crate.capturingEntity = null;
+        continue;
+      } else if (Math.abs(supportY - (crate.y + crate.h)) <= 2) {
+        crate.y = supportY - crate.h;
+        crate.landingY = supportY;
+      }
+
       // Wygasanie spadochronu na ziemi
       if (crate.parachuteAlpha > 0) {
         crate.parachuteAlpha = Math.max(0, crate.parachuteAlpha - safeDt * 0.7);

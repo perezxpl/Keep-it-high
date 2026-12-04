@@ -4,6 +4,7 @@
 // =============================================================================
 
 import { findDynamicSafeSpawns } from '../player/spawnSafety.js';
+import { groundEntityAtSafeSpawn } from '../player/spawnGrounder.js';
 import { extinguishCombatant } from '../weapons/flamethrower.js';
 
 function distSqToNearestHuman(botEntity, humanCombatants) {
@@ -130,30 +131,15 @@ export function placeBackfillBotAtSafeSpawn(botEntity, options = {}) {
     }
   }
 
-  if (spawnPt && typeof spawnPt.x === 'number' && typeof spawnPt.y === 'number') {
-    botEntity.x = spawnPt.x;
-    botEntity.y = spawnPt.y - 2;
-    botEntity.facing = spawnPt.facing || 1;
-  } else {
-    botEntity.x = typeof botEntity.x === 'number' ? botEntity.x : 600;
-    botEntity.y = groundY - bh - 2;
-  }
-
-  botEntity.prevX = botEntity.x;
-  botEntity.prevY = botEntity.y;
-  botEntity.oldX = botEntity.x;
-  botEntity.oldY = botEntity.y;
-  botEntity.vx = 0;
-  botEntity.vy = 0;
-  botEntity.airVx = 0;
-  botEntity.knockbackVx = 0;
-  botEntity.knockbackVy = 0;
-  botEntity.onGround = true;
-  botEntity.isJumping = false;
-  botEntity.groundY = groundY;
-  botEntity.currentGroundY = botEntity.y + bh;
-  botEntity.isDead = false;
-  botEntity.hp = botEntity.maxHp || botEntity.currentClass?.stats?.hp || 100;
+  const candidate = spawnPt || {
+    x: typeof botEntity.x === 'number' ? botEntity.x : 600,
+    y: groundY - bh,
+    facing: 1
+  };
+  const plats = (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS))
+    ? window.ARENA_PLATFORMS
+    : (arena?.platforms || []);
+  groundEntityAtSafeSpawn(botEntity, candidate, arena, plats, [], groundY, arena?.spawns || []);
   botEntity.staggerTimer = 0;
   botEntity.isAcidDying = false;
   if (botEntity.acidDeath) botEntity.acidDeath.active = false;

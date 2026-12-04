@@ -78,7 +78,7 @@ export const EnforcerClass = {
     sprintMax: 5.6,
     accel: 0.15,            // Duża bezwładność przy ruszaniu
     decel: 0.88,            // Trudno go wyhamować
-    jumpForce: 9.3,         // Podwyższony zwykły skok (umożliwia wskakiwanie na klocki 100px Areny 5)
+    jumpForce: Number((9.3 * Math.SQRT1_2).toFixed(4)),         // Zwykły skok pomniejszony o połowę wysokości (9.3 * sqrt(0.5))
     chargeSpeed: 0.024,
     hitReach: 64,           // Duży zasięg dzięki długości kończyn
     whiffReach: 94,

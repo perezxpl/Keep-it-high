@@ -815,3 +815,13 @@ export function drawBullets(ctx) {
 
   ctx.restore();
 }
+
+export function clearBulletRendererEffects() {
+  bulletHoles.length = 0;
+  machRings.length = 0;
+  tracerVaporPuffs.length = 0;
+  barrelSmokePuffs.length = 0;
+}
+if (typeof window !== 'undefined') {
+  window.clearBulletRendererEffects = clearBulletRendererEffects;
+}

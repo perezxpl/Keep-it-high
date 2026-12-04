@@ -24,6 +24,9 @@ import {
 import { clearPlayerThrownTomahawks } from '../projectiles/tomahawk.js';
 import { clearBulletCasings, clearExplosionParticles } from '../particles.js';
 import { clearGore } from '../world/gore.js';
+import { clearWorldParticles } from '../world/state.js';
+import { clearBulletRendererEffects } from '../weapons/bulletRenderer.js';
+import { clearBarrelExplosionParticles } from '../obstacles/state.js';
 import { clearLightingState } from '../lighting/state.js';
 import { hazardsState, resetHazardsState } from '../hazards/state.js';
 import { resetPickups } from '../pickup/index.js';
@@ -204,6 +207,9 @@ export function resetCombatantMatchState(entity, options = {}) {
   entity.shootPoseTimer = 0;
   entity.shootPoseWeight = 0;
   entity.muzzleFlashTimer = 0;
+  if (entity.blastBelt && Array.isArray(entity.blastBelt.activeBlasts)) {
+    entity.blastBelt.activeBlasts.length = 0;
+  }
 
   // 5. Ekwipunek bazowy ze Zbrojowni i usuniecie broni / granatow z poprzedniego meczu
   if (!options.preservePendingLoadout) {
@@ -224,6 +230,25 @@ export function resetCombatantMatchState(entity, options = {}) {
       entity._previousFirearm = fallbackWep;
     }
   }
+}
+
+export function clearAllVisualEffects() {
+  if (Array.isArray(bullets)) bullets.length = 0;
+  if (Array.isArray(bulletParticles)) bulletParticles.length = 0;
+  if (Array.isArray(activeProjectiles)) activeProjectiles.length = 0;
+  if (Array.isArray(activeGlassShards)) activeGlassShards.length = 0;
+  clearRubbleParticles();
+  clearExplosionEffects();
+  clearExplosionCraters();
+  clearGrenadeSmokeParticles();
+  clearFlamethrowerState();
+  clearBulletCasings();
+  clearExplosionParticles();
+  clearBulletRendererEffects();
+  clearWorldParticles();
+  clearBarrelExplosionParticles();
+  clearGore();
+  clearLightingState();
 }
 
 /**
@@ -273,19 +298,7 @@ export function resetAllMatchState(context = {}) {
   }
 
   // 2. Czyszczenie pociskow, granatow, ognia, odlamkow i krwawych sladow
-  if (Array.isArray(bullets)) bullets.length = 0;
-  if (Array.isArray(bulletParticles)) bulletParticles.length = 0;
-  if (Array.isArray(activeProjectiles)) activeProjectiles.length = 0;
-  if (Array.isArray(activeGlassShards)) activeGlassShards.length = 0;
-  clearRubbleParticles();
-  clearExplosionEffects();
-  clearExplosionCraters();
-  clearGrenadeSmokeParticles();
-  clearFlamethrowerState();
-  clearBulletCasings();
-  clearExplosionParticles();
-  clearGore();
-  clearLightingState();
+  clearAllVisualEffects();
 
   if (resetHazards) {
     resetHazardsState();
@@ -320,6 +333,9 @@ export function resetAllMatchState(context = {}) {
       }
     }
   }
+
+  // Dodatkowe czyszczenie po resecie postaci/areny, aby zadna resztkowa kropla nie przetrwala
+  clearGore();
 
   if (networkState && typeof networkState === 'object') {
     networkState.lastStateSent = 0;

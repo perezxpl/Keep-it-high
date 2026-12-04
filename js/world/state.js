@@ -559,6 +559,11 @@ export function updateJetpackParticles() {
   }
 }
 
+export function clearWorldParticles() {
+  grassParticles.length = 0;
+  jetpackParticles.length = 0;
+}
+
 export function drawJetpackParticles(ctx) {
   if (jetpackParticles.length === 0) return;
 

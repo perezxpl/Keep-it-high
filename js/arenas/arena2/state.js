@@ -25,8 +25,8 @@ export const ARENA_2_CONFIG = {
     { x: 3470, y: 350,  facing: -1 }, // Platforma B (Góra-Prawo - lustrzane odbicie)
     { x: 540,  y: 1010, facing: 1 },  // Platforma C (Dół-Lewo)
     { x: 3460, y: 1010, facing: -1 }, // Platforma D (Dół-Prawo - lustrzane odbicie)
-    { x: 1250, y: 650,  facing: 1 },  // Kładka Górna-Środkowa Lewa
-    { x: 2750, y: 650,  facing: -1 }, // Kładka Górna-Środkowa Prawa
+    { x: 1250, y: 513,  facing: 1 },  // Rampa Górna-Środkowa Lewa (na powierzchni rampy ~583)
+    { x: 2750, y: 513,  facing: -1 }, // Rampa Górna-Środkowa Prawa (na powierzchni rampy ~583)
     { x: 2000, y: 650,  facing: 1 }   // Hub Centralny
   ]
 };

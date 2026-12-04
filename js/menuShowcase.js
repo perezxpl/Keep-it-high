@@ -49,6 +49,7 @@ import {
   drawGore, 
   drawBloodDecals 
 } from './world/gore.js';
+import { clearAllVisualEffects } from './player/matchReset.js';
 import { 
   updateLighting, 
   drawLighting, 
@@ -428,9 +429,8 @@ export function stopMenuShowcase() {
     setBotCount(menuShowcaseState.savedSettings.botCount, { skipStorage: true });
   } catch (_) {}
 
-  // Wyczyść pociski ze zwiastuna
-  if (Array.isArray(bullets)) bullets.length = 0;
-  if (Array.isArray(activeProjectiles)) activeProjectiles.length = 0;
+  // Wyczyść pociski, krew, plamy i ślady ze zwiastuna
+  clearAllVisualEffects();
   if (camera) {
     camera._initialized = false;
   }

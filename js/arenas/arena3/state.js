@@ -1203,7 +1203,7 @@ export function resetArena3() {
     RIGHT_OVAL_POINTS[RIGHT_OVAL_POINTS.length - 1].y = 1200;
   }
   ARENA_3_CRATERS.length = 0;
-
+  ARENA_3_WATER_SPLASHES.length = 0;
   BRIDGE_SPLINTERS.length = 0;
   STONE_DEBRIS.length = 0;
 }
@@ -1944,7 +1944,7 @@ export function getSafeArena3Spawn(spawn, charH = 72, fallbackTeam = null) {
   if (surfaceY !== null) {
     return {
       x: spawn.x,
-      y: surfaceY - charH - 2,
+      y: surfaceY - charH,
       facing: spawn.facing !== undefined ? spawn.facing : (spawn.x < 2200 ? 1 : -1)
     };
   }
@@ -1956,7 +1956,7 @@ export function getSafeArena3Spawn(spawn, charH = 72, fallbackTeam = null) {
     const safeGroundY = getRiverbankGroundY(safeX);
     return {
       x: safeX,
-      y: safeGroundY - charH - 2,
+      y: safeGroundY - charH,
       facing: isCyan ? 1 : -1
     };
   }

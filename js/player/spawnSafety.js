@@ -14,6 +14,7 @@ import { hasFireHazardInBox } from '../weapons/flamethrower.js';
 import { hazardsState } from '../hazards/state.js';
 import { activeProjectiles } from '../projectiles.js';
 import { activeMortarStrikes } from '../killstreaks/supportStrikes.js';
+import { hasOverheadBlock, hasSpawnBodyCollision } from './spawnGrounder.js';
 
 /**
  * Normalizuje identyfikator aktywnej areny do kanonicznego klucza.
@@ -246,6 +247,15 @@ export function evaluateSpawnSafety(spawn, activeArena, respawningChar = null, g
 
   const landY = supC;
   const landBottomY = Math.max(feetY, landY);
+  const platsForOverlap = getPlatformsForArena(activeArena);
+
+  // 3b. Kontrola kolizji ciala z oslonami/blokami oraz wymaganego przeswitu nad glowa (>= h + 12)
+  if (hasSpawnBodyCollision(candX, landY, charW, charH, platsForOverlap, customObstacles, arenaKey, groundY)) {
+    return { safe: false, lethalSafe: false, penalty: 1e6, adjustedSpawn: null, landY };
+  }
+  if (hasOverheadBlock(candX, landY, charW, charH, platsForOverlap, arenaKey, groundY, 12)) {
+    return { safe: false, lethalSafe: false, penalty: 1e6, adjustedSpawn: null, landY };
+  }
 
   // 4. Strefy śmiertelne specyficzne dla aren (kwas, rzeka, lawa/gejzery, utylizator/suwnica, spąg)
   if (arenaKey === 'ARENA_2') {
@@ -369,7 +379,7 @@ export function evaluateSpawnSafety(spawn, activeArena, respawningChar = null, g
     safe: penalty === 0,
     lethalSafe: true,
     penalty,
-    adjustedSpawn: { x: candX, y: candY, facing },
+    adjustedSpawn: { x: candX, y: landY - charH, facing },
     landY
   };
 }
@@ -395,7 +405,7 @@ export function findDynamicSafeSpawns(activeArena, respawningChar = null, ground
   const testAndPush = (candX, surfaceY, facingHint) => {
     if (typeof surfaceY !== 'number' || Number.isNaN(surfaceY)) return;
     const res = evaluateSpawnSafety(
-      { x: candX, y: surfaceY - charH - 2, facing: facingHint },
+      { x: candX, y: surfaceY - charH, facing: facingHint },
       activeArena,
       respawningChar,
       groundY

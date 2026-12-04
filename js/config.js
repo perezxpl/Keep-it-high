@@ -7,9 +7,11 @@ export const GAME_STATES = {
   ARENA_SELECT: 'ARENA_SELECT'
 };
 
+export const JUMP_VELOCITY_SCALE = Math.SQRT1_2;
+
 export const CONFIG = {
   GRAVITY: 0.38,
-  JUMP_FORCE: 9.8,
+  JUMP_FORCE: Number((9.8 * JUMP_VELOCITY_SCALE).toFixed(4)),
   ACCEL: 0.24,
   DECEL: 0.84,
   CROUCH_SPEED: 1.6,

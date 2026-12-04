@@ -11,9 +11,11 @@ import {
   isGroundAt, resetGroundSegments, resetColliders, JUNGLE_CANYON_PROFILE,
   LEFT_MASSIF_AND_RAMP_PROFILE, CENTRAL_HILL_PROFILE, RIGHT_MASSIF_PROFILE,
   getCaveCeilingY, getCaveCeilingInfo, drawCaveTerrain,
-  LOWER_CAVERN_FLOOR, LOWER_CAVERN_SHELVES, getLowerCavernCeilingY
+  LOWER_CAVERN_FLOOR, LOWER_CAVERN_SHELVES, getLowerCavernCeilingY,
+  clearGore, clearWorldParticles
 } from '../world.js';
-import { clearExplosionParticles } from '../particles.js';
+import { clearExplosionParticles, clearBulletCasings } from '../particles.js';
+import { groundMatchCombatants } from '../player/spawnGrounder.js';
 import { calculateArena5Zoom, getCanvasLogicalWidth, getCanvasLogicalHeight, isMobileDevice } from '../camera.js';
 
 var _arenaResetCallbacks = [];
@@ -36,7 +38,7 @@ import arena3, {
   getSafeArena3Spawn, isArena3SpawnSafe, getSafeSurfaceBelow
 } from '../arenas/arena3.js';
 import { initDeathmatch, resetDeathmatchState, deathmatchState, deathmatchConfig, isDeathmatchFFA } from '../deathmatch/index.js';
-import { balanceBotClasses } from '../bot.js';
+import { balanceBotClasses, getActiveBots } from '../bot.js';
 import { resetPickups } from '../pickup/index.js';
 import { restorePlayerArmoryLoadout } from '../loadout/index.js';
 import { resetZombieState } from '../zombie/index.js';
@@ -467,58 +469,21 @@ export function resetArena() {
     resetGroundSegments();
   }
 
-  if (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3') {
-    if (_activePlayer) {
-      const isClient = isLocalClientPlayer(_activePlayer);
-      const spawnIdx = isClient ? 1 : 0;
-      const rawX = (arena3.spawns && arena3.spawns[spawnIdx]) ? arena3.spawns[spawnIdx].x : (isClient ? 3800 : 600);
-      const rawY = (arena3.spawns && arena3.spawns[spawnIdx]) ? arena3.spawns[spawnIdx].y : (isClient ? 880 : 1130);
-      const safeP = getSafeArena3Spawn({ x: rawX, y: rawY, facing: isClient ? -1 : 1 }, _activePlayer.h || 72, isClient ? 'ORANGE' : 'CYAN');
-      _activePlayer.x = safeP ? safeP.x : rawX;
-      _activePlayer.y = safeP ? safeP.y : rawY;
-      _activePlayer.prevX = _activePlayer.x;
-      _activePlayer.prevY = _activePlayer.y;
-      _activePlayer.oldX = _activePlayer.x;
-      _activePlayer.oldY = _activePlayer.y;
-      _activePlayer.vx = 0;
-      _activePlayer.vy = 0;
-      _activePlayer.airVx = 0;
-      _activePlayer.knockbackVx = 0;
-      _activePlayer.knockbackVy = 0;
-      _activePlayer.facing = isClient ? -1 : 1;
-      _activePlayer.onGround = true;
-      _activePlayer.currentGroundY = _activePlayer.y + (_activePlayer.h || 72);
-      _activePlayer.isIntro = false;
-      _activePlayer.gaitMode = 'IDLE';
-    }
-    const botsList = (typeof window !== 'undefined' && typeof window.getActiveBots === 'function')
+  const curArenaReset = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const resetGroundY = (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER')
+    ? (curArenaReset?.mainDeckY ?? 1200)
+    : ((activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN')
+      ? (curArenaReset?.mainDeckY ?? 1040)
+      : ((activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3') ? 1200 : 1350));
+  const botsListReset = (typeof getActiveBots === 'function')
+    ? getActiveBots()
+    : ((typeof window !== 'undefined' && typeof window.getActiveBots === 'function')
       ? window.getActiveBots()
-      : (_activeBot ? [_activeBot] : []);
-
-    botsList.forEach((b, idx) => {
-      const isCyan = (b.team === 'CYAN');
-      const baseSpawnX = isCyan
-        ? ((arena3.spawns && arena3.spawns[0]) ? arena3.spawns[0].x : 600) + ((Math.floor(idx / 2) + 1) * 60)
-        : ((arena3.spawns && arena3.spawns[1]) ? arena3.spawns[1].x : 3350) - ((Math.floor(idx / 2) + 1) * 60);
-      const baseSpawnY = (arena3.spawns && arena3.spawns[isCyan ? 0 : 1]) ? arena3.spawns[isCyan ? 0 : 1].y : 1130;
-      const safeB = getSafeArena3Spawn({ x: baseSpawnX, y: baseSpawnY, facing: isCyan ? 1 : -1 }, b.h || 72, isCyan ? 'CYAN' : 'ORANGE');
-      b.x = safeB ? safeB.x : baseSpawnX;
-      b.y = safeB ? safeB.y : baseSpawnY;
-      b.prevX = b.x;
-      b.prevY = b.y;
-      b.oldX = b.x;
-      b.oldY = b.y;
-      b.vx = 0;
-      b.vy = 0;
-      b.airVx = 0;
-      b.knockbackVx = 0;
-      b.knockbackVy = 0;
-      b.facing = isCyan ? 1 : -1;
-      b.onGround = true;
-      b.currentGroundY = b.y + (b.h || 72);
-      b.gaitMode = 'IDLE';
-    });
-  }
+      : (_activeBot ? [_activeBot] : []));
+  const isFFAReset = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
+    (deathmatchState && deathmatchState.mode === 'FFA') ||
+    (deathmatchConfig && deathmatchConfig.mode === 'FFA');
+  groundMatchCombatants(curArenaReset, _activePlayer, botsListReset, ARENA_PLATFORMS, customObstacles, resetGroundY, isLocalClientPlayer, isFFAReset);
 }
 
 if (typeof window !== 'undefined') {
@@ -574,6 +539,7 @@ export function switchArena(arenaId, playerObj, botObj) {
   const gravMult = (typeof currentArena?.gravityMultiplier === 'number') ? currentArena.gravityMultiplier : 1.0;
   CONFIG.GRAVITY = 0.38 * gravMult;
   if (playerObj) {
+    _activePlayer = playerObj;
     playerObj.isHolstered = false;
     playerObj.holsterWeight = 0.0;
   }
@@ -620,6 +586,14 @@ export function switchArena(arenaId, playerObj, botObj) {
   if (typeof currentArena?.reset === 'function') {
     currentArena.reset();
   }
+  clearGore();
+  clearWorldParticles();
+  clearBulletCasings();
+  clearExplosionParticles();
+  clearBarrelExplosionParticles();
+  if (typeof window !== 'undefined' && typeof window.clearBulletRendererEffects === 'function') {
+    window.clearBulletRendererEffects();
+  }
 
   const groundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
   const targetBot = botObj || _activeBot;
@@ -636,6 +610,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     return (targetBot && targetBot.active !== false) ? [targetBot] : [];
   };
   const activeBots = getBotsList();
+  const rPlayer = (typeof window !== 'undefined' && window.remotePlayer && window.remotePlayer.active) ? window.remotePlayer : null;
 
   if (activeArenaId === 'ARENA_5') {
     resetDeathmatchState();
@@ -670,51 +645,11 @@ export function switchArena(arenaId, playerObj, botObj) {
       window.camera.targetY = 1200 - vH;
     }
 
-    const spawns = currentArena?.spawns || [];
     const floorY = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : 1200;
-
-    if (playerObj) {
-      const isClient = isLocalClientPlayer(playerObj);
-      const s0 = spawns[isClient ? 2 : 0] || { x: 400, y: floorY - 90 };
-      playerObj.x = s0.x;
-      playerObj.y = s0.y;
-      playerObj.vx = 0;
-      playerObj.vy = 0;
-      playerObj.facing = isClient ? -1 : 1;
-      playerObj.isJumping = false;
-      playerObj.isDead = false;
-      playerObj.hp = playerObj.maxHp || 100;
-      playerObj.respawnTimer = 0;
-      restorePlayerArmoryLoadout(playerObj);
-      playerObj.ragdoll = null;
-      playerObj.gaitMode = 'IDLE';
-      playerObj.onGround = true;
-      playerObj.currentGroundY = floorY;
-    }
-    const rPlayer = (typeof window !== 'undefined' && window.remotePlayer && window.remotePlayer.active) ? window.remotePlayer : null;
-
     initDeathmatch(playerObj, activeBots, rPlayer);
-
-    activeBots.forEach((b, idx) => {
-      b.active = true;
-      b.isHolstered = false;
-      b.holsterWeight = 0;
-      const s = spawns[(idx + 1) % spawns.length] || { x: 800, y: floorY - 90 };
-      b.x = s.x + (idx * 30);
-      b.y = s.y;
-      b.vx = 0;
-      b.vy = 0;
-      b.facing = (idx % 2 === 0) ? -1 : 1;
-      b.isJumping = false;
-      b.isDead = false;
-      b.hp = b.maxHp || 100;
-      b.respawnTimer = 0;
-      b.ragdoll = null;
-      b.gaitMode = 'IDLE';
-      b.onGround = true;
-      b.currentGroundY = floorY;
-    });
     balanceBotClasses(playerObj, activeBots, 'FFA');
+    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, floorY, isLocalClientPlayer, true);
+    if (playerObj) restorePlayerArmoryLoadout(playerObj);
   } else if (activeArenaId === 'ARENA_4') {
     resetDeathmatchState();
     arenaScore.cyan = 0;
@@ -730,61 +665,11 @@ export function switchArena(arenaId, playerObj, botObj) {
 
     const isA4 = (currentArena?.id === 'arena-4' || currentArena?.alias === 'OBSIDIAN_CALDERA' || currentArena?.alias === 'CALDERA' || currentArena?.alias === 'OBSIDIAN' || currentArena?.alias === 'OFFSHORE_RIG' || currentArena?.alias === 'USS_TITAN' || currentArena?.alias === 'TITAN' || currentArena?.alias === 'OIL_RIG_TYPHOON' || currentArena?.alias === 'TYPHOON' || currentArena?.alias === 'ARES_ORBITAL_STATION');
     const deckY = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : (isA4 ? 1040 : 820);
-    if (playerObj) {
-      const isClient = isLocalClientPlayer(playerObj);
-      const spawnIdx = isA4 ? (isClient ? 2 : 1) : (isClient ? 2 : 0);
-      playerObj.x = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].x : (isClient ? 2150 : 1350);
-      playerObj.y = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].y : (deckY - 60);
-      playerObj.vx = 0;
-      playerObj.vy = 0;
-      playerObj.facing = isClient ? -1 : 1;
-      playerObj.isJumping = false;
-      playerObj.isDead = false;
-      playerObj.hp = playerObj.maxHp || 100;
-      playerObj.respawnTimer = 0;
-      restorePlayerArmoryLoadout(playerObj);
-      playerObj.ragdoll = null;
-      playerObj.gaitMode = 'IDLE';
-      playerObj.onGround = true;
-      playerObj.currentGroundY = deckY;
-    }
-    const rPlayer = (typeof window !== 'undefined' && window.remotePlayer && window.remotePlayer.active) ? window.remotePlayer : null;
-
     initDeathmatch(playerObj, activeBots, rPlayer);
-
-    activeBots.forEach((b, idx) => {
-      b.active = true;
-      b.isHolstered = false;
-      b.holsterWeight = 0;
-      const isCyan = (b.team === 'CYAN');
-      let baseSpawnX, baseSpawnY;
-      if (isA4 && Array.isArray(currentArena.spawns) && currentArena.spawns.length >= 4) {
-        const spawnObj = isCyan
-          ? (idx % 2 === 0 ? currentArena.spawns[0] : currentArena.spawns[1])
-          : (idx % 2 === 0 ? currentArena.spawns[3] : currentArena.spawns[2]);
-        baseSpawnX = spawnObj.x;
-        baseSpawnY = spawnObj.y;
-      } else {
-        baseSpawnX = isCyan
-          ? ((currentArena.spawns && currentArena.spawns[0]) ? currentArena.spawns[0].x : 500) + ((Math.floor(idx / 2) + 1) * 70)
-          : ((currentArena.spawns && currentArena.spawns[3]) ? currentArena.spawns[3].x : 1650) - ((Math.floor(idx / 2) + 1) * 70);
-        baseSpawnY = (currentArena.spawns && currentArena.spawns[isCyan ? 0 : 3]) ? currentArena.spawns[isCyan ? 0 : 3].y : (deckY - 50);
-      }
-      b.x = baseSpawnX;
-      b.y = baseSpawnY;
-      b.vx = 0;
-      b.vy = 0;
-      b.facing = isCyan ? 1 : -1;
-      b.isJumping = false;
-      b.isDead = false;
-      b.hp = b.maxHp || 100;
-      b.respawnTimer = 0;
-      b.ragdoll = null;
-      b.gaitMode = 'IDLE';
-      b.onGround = true;
-      b.currentGroundY = deckY;
-    });
     balanceBotClasses(playerObj, activeBots, 'TDM');
+    const isFFA4 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (deathmatchState && deathmatchState.mode === 'FFA');
+    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, deckY, isLocalClientPlayer, isFFA4);
+    if (playerObj) restorePlayerArmoryLoadout(playerObj);
   } else if (activeArenaId === 'ARENA_3') {
     resetDeathmatchState();
     GROUND_BARRICADES.push(...ARENA_FOUNDRY_BARRICADES);
@@ -799,145 +684,19 @@ export function switchArena(arenaId, playerObj, botObj) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     }
 
-    if (playerObj) {
-      const isClient = isLocalClientPlayer(playerObj);
-      const spawnIdx = isClient ? 1 : 0;
-      const rawX = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].x : (isClient ? 3800 : 600);
-      const rawY = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].y : (isClient ? 880 : 1130);
-      const safeP = getSafeArena3Spawn({ x: rawX, y: rawY, facing: isClient ? -1 : 1 }, playerObj.h || 72, isClient ? 'ORANGE' : 'CYAN');
-      playerObj.x = safeP ? safeP.x : rawX;
-      playerObj.y = safeP ? safeP.y : rawY;
-      playerObj.prevX = playerObj.x;
-      playerObj.prevY = playerObj.y;
-      playerObj.oldX = playerObj.x;
-      playerObj.oldY = playerObj.y;
-      playerObj.vx = 0;
-      playerObj.vy = 0;
-      playerObj.airVx = 0;
-      playerObj.knockbackVx = 0;
-      playerObj.knockbackVy = 0;
-      playerObj.facing = isClient ? -1 : 1;
-      playerObj.isJumping = false;
-      playerObj.isDead = false;
-      playerObj.onGround = true;
-      playerObj.currentGroundY = playerObj.y + (playerObj.h || 72);
-      playerObj.hp = playerObj.maxHp || 100;
-      playerObj.respawnTimer = 0;
-      restorePlayerArmoryLoadout(playerObj);
-      playerObj.ragdoll = null;
-      playerObj.gaitMode = 'IDLE';
-    }
-    const rPlayer = (typeof window !== 'undefined' && window.remotePlayer && window.remotePlayer.active) ? window.remotePlayer : null;
-
-    // Inicjalizacja sesji Deathmatch (przypisanie drużyn i zbalansowanie klas) przed ustawieniem współrzędnych
     initDeathmatch(playerObj, activeBots, rPlayer);
-
-    activeBots.forEach((b, idx) => {
-      b.active = true;
-      b.isHolstered = false;
-      b.holsterWeight = 0;
-      const isCyan = (b.team === 'CYAN');
-      const baseSpawnX = isCyan
-        ? ((currentArena.spawns && currentArena.spawns[0]) ? currentArena.spawns[0].x : 600) + ((Math.floor(idx / 2) + 1) * 60)
-        : ((currentArena.spawns && currentArena.spawns[1]) ? currentArena.spawns[1].x : 3350) - ((Math.floor(idx / 2) + 1) * 60);
-      const baseSpawnY = (currentArena.spawns && currentArena.spawns[isCyan ? 0 : 1]) ? currentArena.spawns[isCyan ? 0 : 1].y : 1130;
-      const safeB = getSafeArena3Spawn({ x: baseSpawnX, y: baseSpawnY, facing: isCyan ? 1 : -1 }, b.h || 72, isCyan ? 'CYAN' : 'ORANGE');
-      b.x = safeB ? safeB.x : baseSpawnX;
-      b.y = safeB ? safeB.y : baseSpawnY;
-      b.prevX = b.x;
-      b.prevY = b.y;
-      b.oldX = b.x;
-      b.oldY = b.y;
-      b.vx = 0;
-      b.vy = 0;
-      b.airVx = 0;
-      b.knockbackVx = 0;
-      b.knockbackVy = 0;
-      b.facing = isCyan ? 1 : -1;
-      b.isJumping = false;
-      b.isDead = false;
-      b.onGround = true;
-      b.currentGroundY = b.y + (b.h || 72);
-      b.hp = b.maxHp || 100;
-      b.respawnTimer = 0;
-      b.ragdoll = null;
-      b.gaitMode = 'IDLE';
-    });
+    const isFFA3 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (deathmatchState && deathmatchState.mode === 'FFA');
+    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, 1200, isLocalClientPlayer, isFFA3);
+    if (playerObj) restorePlayerArmoryLoadout(playerObj);
   } else {
     arenaScore.cyan = 0;
     arenaScore.orange = 0;
-
-    const rPlayer = (typeof window !== 'undefined' && window.remotePlayer && window.remotePlayer.active) ? window.remotePlayer : null;
-
-    if (playerObj) {
-      const isClient = isLocalClientPlayer(playerObj);
-      const spawnIdx = isClient ? 1 : 0;
-      const pHeight = playerObj.h || 70;
-      const rawSpawnY = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].y : 350;
-      playerObj.x = (currentArena.spawns && currentArena.spawns[spawnIdx]) ? currentArena.spawns[spawnIdx].x : (isClient ? 3470 : 520);
-      playerObj.y = rawSpawnY - (pHeight - 70);
-      playerObj.prevX = playerObj.x;
-      playerObj.prevY = playerObj.y;
-      playerObj.oldX = playerObj.x;
-      playerObj.oldY = playerObj.y;
-      playerObj.vx = 0;
-      playerObj.vy = 0;
-      playerObj.facing = isClient ? -1 : 1;
-      playerObj.isJumping = false;
-      playerObj.isDead = false;
-      playerObj.onGround = true;
-      playerObj.groundY = 1350;
-      playerObj.currentGroundY = playerObj.y + pHeight;
-      playerObj.hp = playerObj.maxHp || 100;
-      playerObj.respawnTimer = 0;
-      restorePlayerArmoryLoadout(playerObj);
-      playerObj.ragdoll = null;
-      playerObj.gaitMode = 'IDLE';
-    }
-
-    // Inicjalizacja 5-minutowego Deathmatch na Arenie 2 przed kalkulacją spawnów (żeby sojusznicy i wrogowie mieli prawidłowe pozycje)
     initDeathmatch(playerObj, activeBots, rPlayer);
-
-    activeBots.forEach((b, idx) => {
-      b.active = true;
-      b.isHolstered = false;
-      b.holsterWeight = 0;
-      const bHeight = b.h || 70;
-      const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
-        (deathmatchState && deathmatchState.mode === 'FFA') ||
-        (deathmatchConfig && deathmatchConfig.mode === 'FFA');
-      const isCyan = (b.team === 'CYAN');
-      let s;
-      if (isFFA && currentArena.spawns && currentArena.spawns.length > 2) {
-        const spawnIdx = ((idx + 1) % (currentArena.spawns.length - 1)) + 1;
-        s = currentArena.spawns[spawnIdx] || currentArena.spawns[1];
-        b.x = s.x;
-        b.y = s.y - (bHeight - 70);
-        b.facing = s.facing || (b.x < 2000 ? 1 : -1);
-      } else {
-        s = isCyan
-          ? ((currentArena.spawns && currentArena.spawns[0]) || { x: 520, y: 350, facing: 1 })
-          : ((currentArena.spawns && currentArena.spawns[1]) || { x: 3080, y: 350, facing: -1 });
-        b.x = s.x + (isCyan ? ((Math.floor(idx / 2) + 1) * 60) : -((Math.floor(idx / 2) + 1) * 60));
-        b.y = s.y - (bHeight - 70);
-        b.facing = s.facing || (isCyan ? 1 : -1);
-      }
-      b.prevX = b.x;
-      b.prevY = b.y;
-      b.oldX = b.x;
-      b.oldY = b.y;
-      b.vx = 0;
-      b.vy = 0;
-      b.isJumping = false;
-      b.isDead = false;
-      b.onGround = true;
-      b.groundY = 1350;
-      b.currentGroundY = b.y + bHeight;
-      b.hp = b.maxHp || 100;
-      b.respawnTimer = 0;
-      b.ragdoll = null;
-      b.gaitMode = 'IDLE';
-    });
+    const isFFA2 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
+      (deathmatchState && deathmatchState.mode === 'FFA') ||
+      (deathmatchConfig && deathmatchConfig.mode === 'FFA');
+    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, 1350, isLocalClientPlayer, isFFA2);
+    if (playerObj) restorePlayerArmoryLoadout(playerObj);
   }
 
   return activeArenaId;
@@ -1144,6 +903,10 @@ export function getPlatformSurfaceY(plat, px, groundY) {
 // SYSTEM EKSPLOZJI BECZEK I CZĄSTECZEK OGNIOWYCH
 // =========================================================================
 export const barrelExplosionParticles = [];
+
+export function clearBarrelExplosionParticles() {
+  barrelExplosionParticles.length = 0;
+}
 
 export function spawnBarrelExplosion(cx, cy) {
   for (let i = 0; i < 28; i++) {

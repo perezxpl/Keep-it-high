@@ -1391,8 +1391,8 @@ if (typeof window !== 'undefined') {
       setGameState('PLAYING');
     },
     onRestartRound: () => {
-      startRound();
       initDeathmatch(player, (typeof getActiveBots === 'function') ? getActiveBots() : [bot], remotePlayer);
+      startRound();
       setGameState('PLAYING');
     },
     onChangeClass: () => {

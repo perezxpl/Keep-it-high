@@ -29,7 +29,7 @@ export var DEFAULT_STATS = {
   sprintMax: 6.8,
   accel: 0.24,
   decel: 0.84,
-  jumpForce: 9.8,
+  jumpForce: CONFIG.JUMP_FORCE,
   chargeSpeed: 0.035,
   hitReach: 56,
   whiffReach: 88,
@@ -98,7 +98,7 @@ export function mergeClassWithSchema(classDef) {
     w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13
   };
   const baseStats = (typeof DEFAULT_STATS !== 'undefined' && DEFAULT_STATS) ? DEFAULT_STATS : {
-    hp: 100, maxHp: 100, walkMax: 2.2, jogMax: 4.2, sprintMax: 6.8, accel: 0.24, decel: 0.84, jumpForce: 9.8, chargeSpeed: 0.035, hitReach: 56, whiffReach: 88, jetMax: 100, spartanKnockback: 11.0, spartanStagger: 25, spartanDamage: 10, knockback: 1.0, knockbackMultiplier: 1.0, kickCooldown: 0.50
+    hp: 100, maxHp: 100, walkMax: 2.2, jogMax: 4.2, sprintMax: 6.8, accel: 0.24, decel: 0.84, jumpForce: CONFIG.JUMP_FORCE, chargeSpeed: 0.035, hitReach: 56, whiffReach: 88, jetMax: 100, spartanKnockback: 11.0, spartanStagger: 25, spartanDamage: 10, knockback: 1.0, knockbackMultiplier: 1.0, kickCooldown: 0.50
   };
   const baseVisuals = (typeof DEFAULT_VISUALS !== 'undefined' && DEFAULT_VISUALS) ? DEFAULT_VISUALS : {};
   const schema = (typeof DEFAULT_CLASS_SCHEMA !== 'undefined' && DEFAULT_CLASS_SCHEMA) ? DEFAULT_CLASS_SCHEMA : {
@@ -504,11 +504,24 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
 
   const a5State = (typeof window !== 'undefined' && window.arena5State) ? window.arena5State : null;
   const crane = a5State?.crane;
-  const isCraneGround = !!(
+  const feetY = p.y + (p.h || 70);
+  const craneW = (crane?.shape?.w || 1) * 100;
+  const craneH = (crane?.shape?.h || 1) * 100;
+  const isOnCraneFootprint = !!(
     crane?.phase === 'FALLING' &&
-    p.currentGroundY &&
-    Math.abs(p.currentGroundY - (p.y + (p.h || 70))) < 14
+    crane.shape &&
+    p._ridingCrane &&
+    (p.x + (p.w || 26)) > (crane.dropX - 4) &&
+    p.x < (crane.dropX + craneW + 4) &&
+    feetY >= (crane.currentY - 14) &&
+    feetY <= (crane.currentY + craneH + 14)
   );
+  const isCraneGround = !!(
+    isOnCraneFootprint &&
+    p.currentGroundY &&
+    Math.abs(p.currentGroundY - feetY) < 14
+  );
+  p._ridingCrane = false;
   const craneVy = isCraneGround ? (crane.vy || 0) : 0;
   const relVy = (p.vy || 0) - craneVy;
 

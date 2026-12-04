@@ -56,7 +56,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/player/death.js` — fizyka ragdolla, śmierć i rozczłonkowanie.
 - `js/player/renderer.js` (fasada i koordynator `drawPlayer` dla `js/player/renderer/`: `poseTargets.js`, `poseSolver.js`, `head.js`, `body.js`, `overlays.js`) — główny potok rysowania sylwetki gracza.
 - `js/player/marker.js` — taktyczny wskaźnik nad głową lokalnego gracza.
-- `js/player/limbs.js` (fasada dla `js/player/limbs/`: `wounds.js`, `equipment.js`, `arms.js`, `legs.js`), `armor.js`, `hair.js`, `facialHair.js`, `headgear.js`, `mask.js`, `neck.js`, `torso.js`, `pants.js`, `shoes.js`, `holsters.js`, `jetpack.js`, `juggernaut.js`, `spawnSafety.js` — części ciała, rany, kosmetyka, ekwipunek wizualny i bezpieczeństwo spawnu.
+- `js/player/limbs.js` (fasada dla `js/player/limbs/`: `wounds.js`, `equipment.js`, `arms.js`, `legs.js`), `armor.js`, `hair.js`, `facialHair.js`, `headgear.js`, `mask.js`, `neck.js`, `torso.js`, `pants.js`, `shoes.js`, `holsters.js`, `jetpack.js`, `juggernaut.js`, `spawnSafety.js`, `spawnGrounder.js` — części ciała, rany, kosmetyka, ekwipunek wizualny, uziemienie i bezpieczeństwo spawnu.
 
 ### Klasy Postaci (`js/classes/`)
 - `js/classes/index.js` — rejestr klas (`CLASSES`, `CLASS_LIST`, `DEFAULT_CLASS`).
@@ -152,6 +152,6 @@ Watchdog monitoruje: `TELEPORT_ANOMALY`, `BLOCK_PENETRATION`, `FALLING_BLOCK_GLI
 ## 8. Build Produkcyjny (`esbuild`) i Bramka CI (`.github/workflows/static.yml`)
 - **Praca lokalna bez zmian**: lokalnie gra uruchamia się bezpośrednio ze źródłowego `index.html`, `js/main.js` i `css/*.css` (bez żadnego etapu budowania).
 - **Komendy CI / produkcyjne**:
-  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/` (w tym `scripts/test-pause-menu-loadout.js`, `scripts/test-mp-interpolation-prediction.js`, `scripts/test-weapon-drops-physics.js`, `scripts/test-fullscreen-pwa.js`, `scripts/test-match-state-isolation.js`).
+  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/` (w tym `scripts/test-arena5-drop-jump-spawn.js`, `scripts/test-pause-menu-loadout.js`, `scripts/test-mp-interpolation-prediction.js`, `scripts/test-weapon-drops-physics.js`, `scripts/test-fullscreen-pwa.js`, `scripts/test-match-state-isolation.js`).
   - `npm run build` — generuje produkcyjny katalog `dist/` (`scripts/build-static.mjs` + `esbuild` dla 1 paczki JS i 1 paczki CSS + kopia `assets/`).
 - Katalog `dist/` jest objęty `.gitignore` i ignorowany przez `scripts/verify-syntax.js`; generuje się go wyłącznie automatycznie w CI przed publikacją GitHub Pages lub lokalnie na żądanie.

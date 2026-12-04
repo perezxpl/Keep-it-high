@@ -726,6 +726,9 @@ export function initNetworkUI(handlers = {}) {
         try { networkState.conn.send({ type: 'start_game' }); } catch (_) {}
       }
       closeMultiplayerModal();
+      if (typeof window !== 'undefined' && typeof window.startRound === 'function') {
+        window.startRound();
+      }
       if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
         window.setGameState('PLAYING');
       }

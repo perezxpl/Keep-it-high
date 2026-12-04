@@ -15,6 +15,7 @@ import {
   _acidDebrisList,
   _acidSmokeParticles,
   _acidBoilEmitters,
+  _ceilingPipeSparks,
   createAcidSplash,
   spawnAcidSmoke,
   spawnAcidDebris,
@@ -67,6 +68,7 @@ const arena2 = {
     _acidDebrisList.length = 0;
     _acidSmokeParticles.length = 0;
     _acidBoilEmitters.length = 0;
+    _ceilingPipeSparks.length = 0;
     const allPipes = [...ARENA_2_PLATFORMS, ...getActiveHangingPipes()];
     for (let i = 0; i < allPipes.length; i++) {
       const p = allPipes[i];
