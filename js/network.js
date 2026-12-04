@@ -42,7 +42,10 @@ import {
   joinDedicatedRoomByCode,
   setDedicatedRoomVisibility,
   cancelDedicatedMatchmaking,
-  enterMultiplayerMatch
+  enterMultiplayerMatch,
+  getNetworkPingInfo,
+  ensureLobbyServerProbe,
+  stopLobbyPingProbe
 } from './networkWebSocket.js';
 import {
   registerNetworkDataHandler,
@@ -136,6 +139,9 @@ export {
   setDedicatedRoomVisibility,
   cancelDedicatedMatchmaking,
   enterMultiplayerMatch,
+  getNetworkPingInfo,
+  ensureLobbyServerProbe,
+  stopLobbyPingProbe,
   flushNetworkQueue,
   clearNetworkQueue,
   enqueueNetworkPacket,
@@ -191,6 +197,9 @@ if (typeof window !== 'undefined') {
   window.setDedicatedRoomVisibility = setDedicatedRoomVisibility;
   window.cancelDedicatedMatchmaking = cancelDedicatedMatchmaking;
   window.enterMultiplayerMatch = enterMultiplayerMatch;
+  window.getNetworkPingInfo = getNetworkPingInfo;
+  window.ensureLobbyServerProbe = ensureLobbyServerProbe;
+  window.stopLobbyPingProbe = stopLobbyPingProbe;
   window.sendDamageEvent = sendDamageEvent;
   window.sendKillBroadcast = sendKillBroadcast;
   window.sendGrenadeThrow = sendGrenadeThrow;

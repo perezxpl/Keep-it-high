@@ -10,6 +10,8 @@ import { updateMenuRankDisplay, closeRanksModal } from './ranksUI.js';
 import { saveSettings, applySettings, syncFormControls } from './settingsUI.js';
 import { syncBriefingUI, selectBriefingOperator, updateMainMenuOperatorPreview } from './briefingUI.js';
 import { initLobbyHub, syncLobbyHubUI, openLobbyTab, restoreEmbeddedModalsIfNeeded } from './lobbyHub.js';
+import { ensureLobbyServerProbe, stopLobbyPingProbe } from '../networkWebSocket.js';
+import { isNetworkActive } from '../network/state.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorClassEditor, stopCreatorPreview } from './creatorUI.js';
 
@@ -93,6 +95,7 @@ export function syncUI(ui, gameState) {
         if (menuMainView) menuMainView.style.display = 'none';
         if (arenaSelectNode) arenaSelectNode.classList.remove('hidden');
         syncLobbyHubUI(ui);
+        ensureLobbyServerProbe();
       }
       break;
 
@@ -102,6 +105,9 @@ export function syncUI(ui, gameState) {
       break;
 
     case 'PLAYING':
+      if (!isNetworkActive()) {
+        stopLobbyPingProbe({ preservePingState: false });
+      }
       if (hudPauseBtn) {
         const isTouch = (typeof window !== 'undefined' && typeof window.isTouchDevice === 'boolean')
           ? window.isTouchDevice

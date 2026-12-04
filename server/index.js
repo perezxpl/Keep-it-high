@@ -226,6 +226,7 @@ class GameRoom {
         team: p.team,
         classId: p.classId,
         isHost: p.isHost,
+        pingMs: (typeof p.pingMs === 'number' && Number.isFinite(p.pingMs)) ? p.pingMs : null,
         customVisuals: p.customVisuals || null
       });
     }
@@ -469,6 +470,7 @@ wss.on('connection', (ws) => {
       team,
       classId: playerInfo.classId || 'STRIKER',
       isHost,
+      pingMs: null,
       customVisuals: playerInfo.customVisuals || null
     };
 
@@ -960,7 +962,37 @@ wss.on('connection', (ws) => {
         break;
       }
 
-      // 10. PING / PONG
+      // 10. PING / PONG (pomiar RTT oraz opcjonalny zapis pingMs gracza w pokoju)
+      case 'PING': {
+        const room = connState.currentRoom;
+        if (room && room.players.has(socketId) && typeof msg.pingMs === 'number' && Number.isFinite(msg.pingMs)) {
+          const cleanPing = Math.max(0, Math.min(9999, Math.round(msg.pingMs)));
+          const pEntry = room.players.get(socketId);
+          if (pEntry) {
+            const prevPing = pEntry.pingMs;
+            pEntry.pingMs = cleanPing;
+            if (!room.inProgress && (prevPing === null || Math.abs(prevPing - cleanPing) >= 2)) {
+              room.broadcast({
+                type: 'ROOM_UPDATED',
+                roomId: room.id,
+                code: room.code,
+                playersCount: room.count,
+                maxPlayers: room.maxPlayers,
+                players: room.getPlayersSummary()
+              });
+            }
+          }
+        }
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: 'PONG',
+            t: msg.t,
+            serverTime: Date.now()
+          }));
+        }
+        break;
+      }
+
       case 'ping': {
         ws.send(JSON.stringify({ type: 'pong', time: msg.time }));
         break;

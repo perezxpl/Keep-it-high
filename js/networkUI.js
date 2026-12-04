@@ -124,12 +124,13 @@ export function updatePingUI(ping) {
   const pingTag = document.getElementById('mp-ping-tag');
   const livePing = document.getElementById('mp-live-ping');
   const briefingPing = document.getElementById('briefing-mp-ping-tag');
-  const str = `${ping} ms`;
+  const valid = typeof ping === 'number' && Number.isFinite(ping) && ping >= 0;
+  const str = valid ? `${Math.round(ping)} ms` : '--- ms';
   if (pingTag) pingTag.textContent = str;
   if (livePing) livePing.textContent = str;
   if (briefingPing) {
     briefingPing.textContent = str;
-    briefingPing.style.display = 'inline-block';
+    briefingPing.style.display = valid ? 'inline-block' : 'none';
   }
 }
 

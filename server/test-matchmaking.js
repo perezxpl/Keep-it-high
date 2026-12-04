@@ -86,6 +86,19 @@ async function run() {
   };
 
   try {
+    console.log('--- 0. PING/PONG poza pokojem (lekka sonda Lobby Hub) ---');
+    const probeWs = new WebSocket(URL);
+    sockets.push(probeWs);
+    await new Promise((resolve, reject) => {
+      probeWs.on('open', resolve);
+      probeWs.on('error', reject);
+    });
+    const probePongPromise = waitForMessage(probeWs, (m) => m.type === 'PONG');
+    probeWs.send(JSON.stringify({ type: 'PING', t: 123456.5 }));
+    const probePong = await probePongPromise;
+    assert.strictEqual(probePong.t, 123456.5);
+    assert.strictEqual(typeof probePong.serverTime, 'number');
+    probeWs.close();
     console.log('--- 1. CREATE_ROOM (private) + krotki kod bez 0/O/1/I ---');
     const hostPrivate = track(await connectClient({
       type: 'CREATE_ROOM',
@@ -137,6 +150,20 @@ async function run() {
     const [hostUpdated, searcherJoined] = await Promise.all([hostUpdatedPromise, searcherJoinedPromise]);
     assert.strictEqual(hostUpdated.visibility, 'open');
     assert.strictEqual(searcherJoined.roomId, hostPrivate.firstMsg.roomId, 'Kolejka searchOnly powinna trafic do otwartego pokoju');
+
+    console.log('--- 5b. PING z pingMs w pokoju: PONG tylko do nadawcy + ROOM_UPDATED z pingiem gracza ---');
+    const hostPongPromise = waitForMessage(hostPrivate.ws, (m) => m.type === 'PONG' && m.t === 9988);
+    const joinerRoomPingPromise = waitForMessage(
+      codeJoiner.ws,
+      (m) => m.type === 'ROOM_UPDATED' && Array.isArray(m.players) && m.players.some((p) => p.id === hostPrivate.firstMsg.yourId && p.pingMs === 42)
+    );
+    hostPrivate.ws.send(JSON.stringify({ type: 'PING', t: 9988, pingMs: 42 }));
+    const [hostPong, roomPingUpdate] = await Promise.all([hostPongPromise, joinerRoomPingPromise]);
+    assert.strictEqual(hostPong.t, 9988);
+    assert.strictEqual(typeof hostPong.serverTime, 'number');
+    assert.ok(!codeJoiner.messages.some((m) => m.type === 'PONG'), 'PONG nie moze byc rozglaszany do innych graczy w pokoju');
+    const hostSummary = roomPingUpdate.players.find((p) => p.id === hostPrivate.firstMsg.yourId);
+    assert.strictEqual(hostSummary.pingMs, 42);
 
     console.log('--- 6. Join-in-Progress (inProgress: true) + targeted init_sync ---');
     hostPrivate.ws.send(JSON.stringify({ type: 'start_game', arenaId: 'ARENA_3' }));

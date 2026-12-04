@@ -45,8 +45,10 @@ import {
   joinDedicatedRoomByCode,
   setDedicatedRoomVisibility,
   cancelDedicatedMatchmaking,
-  enterMultiplayerMatch
+  enterMultiplayerMatch,
+  getNetworkPingInfo
 } from '../networkWebSocket.js';
+import { getPingTier, formatPingLabel } from '../network/ping.js';
 
 const ROOM_VISIBILITY_KEY = 'kih_lobby_room_visibility_v1';
 
@@ -390,17 +392,22 @@ function renderRoomPlayersList() {
   const isHost = useWs ? !!wsState.isHost : (!networkState.isConnected || networkState.isHost);
 
   const entries = [];
+  const localPing = getNetworkPingInfo().pingMs;
   if (useWs && Array.isArray(wsState.roomPlayers) && wsState.roomPlayers.length > 0) {
     for (const p of wsState.roomPlayers) {
       if (!p) continue;
       const isMe = wsState.socketId && p.id === wsState.socketId;
       const pIsHost = wsState.hostId ? (p.id === wsState.hostId) : (isMe && wsState.isHost);
+      const rawPing = (typeof p.pingMs === 'number' && Number.isFinite(p.pingMs))
+        ? Math.round(p.pingMs)
+        : (isMe ? localPing : null);
       entries.push({
         name: `${String(p.name || 'GRACZ').toUpperCase()}${isMe ? ' [TY]' : ''}`,
         role: pIsHost ? 'HOST' : 'GRACZ',
         team: p.team || 'CYAN',
         classId: String(p.classId || 'STRIKER').toUpperCase(),
-        isLocal: !!isMe
+        isLocal: !!isMe,
+        pingMs: rawPing
       });
     }
   } else {
@@ -409,7 +416,8 @@ function renderRoomPlayersList() {
       role: isHost ? 'HOST' : 'KLIENT',
       team: 'CYAN',
       classId,
-      isLocal: true
+      isLocal: true,
+      pingMs: localPing
     });
     const remotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : [];
     for (const rp of remotes) {
@@ -419,7 +427,8 @@ function renderRoomPlayersList() {
         role: isHost ? 'KLIENT' : 'HOST',
         team: rp.team || 'ORANGE',
         classId: String(rp.currentClass?.id || rp.classId || 'STRIKER').toUpperCase(),
-        isLocal: false
+        isLocal: false,
+        pingMs: null
       });
     }
   }
@@ -436,11 +445,21 @@ function renderRoomPlayersList() {
     row.className = `lobby-room-player-row${p.isLocal ? ' is-local' : ''}`;
     const nameSpan = document.createElement('span');
     nameSpan.textContent = p.name;
+    const rightWrap = document.createElement('span');
+    rightWrap.className = 'lobby-room-player-meta';
     const roleSpan = document.createElement('span');
     roleSpan.style.color = p.role === 'HOST' ? '#00e5ff' : '#38bdf8';
     roleSpan.textContent = `${p.role} · ${p.classId}`;
+    rightWrap.appendChild(roleSpan);
+    if (typeof p.pingMs === 'number' && Number.isFinite(p.pingMs)) {
+      const pingSpan = document.createElement('span');
+      const pTier = getPingTier(p.pingMs, 'online');
+      pingSpan.className = `lobby-room-player-ping tier-${pTier}`;
+      pingSpan.textContent = `${p.pingMs} ms`;
+      rightWrap.appendChild(pingSpan);
+    }
     row.appendChild(nameSpan);
-    row.appendChild(roleSpan);
+    row.appendChild(rightWrap);
     listEl.appendChild(row);
   }
 
@@ -664,6 +683,18 @@ export function syncLobbyHubUI(ui = lobbyHubState._uiRef) {
   }
 
   renderLobbyHeroPreview(ui);
+  syncLobbyPingIndicator();
+}
+
+export function syncLobbyPingIndicator() {
+  const pill = document.getElementById('lobby-topbar-ping');
+  const valEl = document.getElementById('lobby-topbar-ping-val');
+  if (!pill || !valEl) return;
+
+  const info = getNetworkPingInfo();
+  pill.classList.remove('tier-good', 'tier-warn', 'tier-bad', 'tier-offline');
+  pill.classList.add(`tier-${info.tier}`);
+  valEl.textContent = formatPingLabel(info);
 }
 
 export function openLobbyTab(tabId = 'quick', options = {}) {
@@ -698,6 +729,10 @@ function ensureLobbyHubDOM() {
         <button type="button" class="lobby-tab-btn" data-lobby-tab="creator" id="lobby-tab-btn-creator">KREATOR POSTACI</button>
       </nav>
       <div class="lobby-top-tools">
+        <div class="lobby-ping-pill tier-offline" id="lobby-topbar-ping" title="Opoznienie do serwera (RTT WebSocket)">
+          <span class="lobby-ping-dot"></span>
+          <span class="lobby-ping-val" id="lobby-topbar-ping-val">OFFLINE</span>
+        </div>
         <button type="button" class="lobby-player-pill" id="lobby-player-pill" title="Pokaż stopnie wojskowe i statystyki">
           <div class="rank-badge-sprite lobby-topbar-badge rank-sprite-SZEREGOWY" id="lobby-topbar-badge"></div>
           <div class="lobby-topbar-id-col">
@@ -1010,7 +1045,13 @@ export function initLobbyHub(ui) {
   if (typeof window !== 'undefined') {
     window.refreshLobbyHeroPreview = () => renderLobbyHeroPreview(lobbyHubState._uiRef);
     window.syncLobbyRoomUI = () => syncLobbyHubUI(lobbyHubState._uiRef);
-    window.syncLobbyHubRoomState = () => syncLobbyHubUI(lobbyHubState._uiRef);
+    window.syncLobbyHubRoomState = (eventType) => {
+      if (eventType === 'ping') {
+        syncLobbyPingIndicator();
+        return;
+      }
+      syncLobbyHubUI(lobbyHubState._uiRef);
+    };
     window.openLobbyTab = openLobbyTab;
   }
 

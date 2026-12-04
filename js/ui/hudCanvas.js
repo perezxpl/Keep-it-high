@@ -5,14 +5,9 @@
 
 import { isTouchDevice } from '../config.js';
 import { camera, worldToScreen } from '../camera.js';
-import {
-  W,
-  H,
-  weaponButtons,
-  currentFps,
-  updateFps,
-  _worldArenaState
-} from '../world/state.js';
+import { W, H, weaponButtons, currentFps, updateFps, _worldArenaState } from '../world/state.js';
+import { isNetworkActive, getNetworkPingInfo } from '../network.js';
+import { renderMatchPingBadge } from '../network/ping.js';
 import { drawRankHUD } from './rankHud.js';
 import { drawMobileTopLeftHUD } from './mobileTopHud.js';
 import { drawDeathmatchHUD, drawDeathmatchPodium, deathmatchState } from '../deathmatch/index.js';
@@ -1965,6 +1960,9 @@ export function drawHUD(ctx, player, leftStick, btnCluster, rightStick, ball, in
   // =========================================================================
   drawDeathmatchHUD(ctx, W, H, isMobile, player);
   drawDeathmatchPodium(ctx, W, H, isMobile);
+  if (isNetworkActive()) {
+    renderMatchPingBadge(ctx, W, H, isMobile, getNetworkPingInfo());
+  }
 
   ctx.restore();
 

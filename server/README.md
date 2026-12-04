@@ -28,10 +28,11 @@ Serwer czasu rzeczywistego (Node.js + WebSocket) obslugujacy matchmaking `SZYBKI
   - `JOIN_ROOM` (`code` / `roomId`, `name`, `classId`, `customVisuals`) — dolacza do pokoju po kodzie (lub linku `?room=KOD`); zwraca `ROOM_ERROR` (`ROOM_NOT_FOUND`, `ROOM_CLOSED`, `ROOM_FULL`), gdy pokoj nie istnieje, jest zamkniety lub ma 6/6 graczy.
   - `MATCHMAKE` (`preferredArena`, `mode`, `gameMode`, `searchOnly`) — dopasowuje wylacznie pokoje o widocznosci `'open'` (w tym trwajace z flaga `inProgress: true` dla Join-in-Progress). Nigdy nie laczy z pokojami `'private'`. Gdy `searchOnly: true` i brak otwartego pokoju, zwraca `MATCHMAKE_WAITING` i wpisuje gracza do kolejki na wypadek otwarcia pokoju.
   - `SET_ROOM_VISIBILITY` (`visibility`: `'private'|'open'`) — pozwala hostowi przelaczyc widocznosc na zywo i rozglasza `ROOM_UPDATED`.
+  - `PING` (`t`, opcjonalnie `pingMs`: `0..9999`) — lekki pomiar RTT; serwer odpowiada natychmiast tylko nadawcy komunikatem `PONG` (`t`, `serverTime`). Jesli gracz jest w pokoju i przeslal `pingMs`, serwer zapisuje wartosc w `player.pingMs` i dolacza ja w listach graczy (`players`).
   - `start_game`, `return_to_lobby` — ustawiaja flaga `inProgress` na serwerze i sa przekazywane do graczy.
   - `init_sync` (`targetId`) — przy ustawionym `targetId` serwer dostarcza pakiet bezposrednio do dolaczajacego gracza (Join-in-Progress).
 - **Serwer -> Klient:**
-  - `MATCH_JOINED`, `ROOM_UPDATED`, `ROOM_ERROR`, `MATCHMAKE_WAITING`, `PLAYER_JOINED`, `PLAYER_LEFT`, `ROOM_STATUS`.
+  - `MATCH_JOINED`, `ROOM_UPDATED`, `ROOM_ERROR`, `MATCHMAKE_WAITING`, `PLAYER_JOINED`, `PLAYER_LEFT`, `ROOM_STATUS`, `PONG`.
 
 ---
 

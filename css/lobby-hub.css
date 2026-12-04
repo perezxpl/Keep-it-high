@@ -121,6 +121,71 @@
   flex-shrink: 0;
 }
 
+.lobby-ping-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(100, 116, 139, 0.38);
+  background: rgba(15, 23, 42, 0.82);
+  font-family: 'Orbitron', monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #94a3b8;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.lobby-ping-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  flex-shrink: 0;
+}
+
+.lobby-ping-pill.tier-good {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(6, 22, 16, 0.82);
+  color: #86efac;
+}
+.lobby-ping-pill.tier-good .lobby-ping-dot {
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+.lobby-ping-pill.tier-warn {
+  border-color: rgba(234, 179, 8, 0.48);
+  background: rgba(24, 18, 6, 0.82);
+  color: #fde047;
+}
+.lobby-ping-pill.tier-warn .lobby-ping-dot {
+  background: #eab308;
+  box-shadow: 0 0 6px #eab308;
+}
+
+.lobby-ping-pill.tier-bad {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(28, 8, 10, 0.84);
+  color: #fca5a5;
+}
+.lobby-ping-pill.tier-bad .lobby-ping-dot {
+  background: #ef4444;
+  box-shadow: 0 0 6px #ef4444;
+}
+
+.lobby-ping-pill.tier-offline {
+  border-color: rgba(100, 116, 139, 0.38);
+  color: #94a3b8;
+}
+.lobby-ping-pill.tier-offline .lobby-ping-dot {
+  background: #64748b;
+  box-shadow: none;
+}
+
 .lobby-player-pill {
   display: inline-flex;
   align-items: center;
@@ -831,6 +896,26 @@
   border-color: rgba(0, 229, 255, 0.45);
 }
 
+.lobby-room-player-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lobby-room-player-ping {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(2, 6, 23, 0.75);
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  color: #94a3b8;
+}
+.lobby-room-player-ping.tier-good { color: #86efac; border-color: rgba(34, 197, 94, 0.4); }
+.lobby-room-player-ping.tier-warn { color: #fde047; border-color: rgba(234, 179, 8, 0.42); }
+.lobby-room-player-ping.tier-bad { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+
 .lobby-room-meta-strip {
   display: flex;
   flex-wrap: wrap;
@@ -950,10 +1035,17 @@
   }
 
   .lobby-player-pill,
-  .lobby-tool-btn {
+  .lobby-tool-btn,
+  .lobby-ping-pill {
     height: 30px;
     padding: 0 7px;
     font-size: 9.5px;
+    gap: 5px;
+  }
+
+  .lobby-ping-dot {
+    width: 6px;
+    height: 6px;
   }
 
   .lobby-topbar-id-col {
