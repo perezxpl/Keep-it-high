@@ -19,6 +19,7 @@ import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch
 import { camera } from './camera.js';
 import { W, H } from './world/state.js';
 import { getMpBotTeamsList, getTotalMpBotCount, getMpMatchRosterSummary, mpMatchConfig } from './networkMatch.js';
+import { resolveDeterministicBotRank } from './progression.js';
 
 /**
  * Wirtualny kontroler bota przekazywany do silnika fizyki updatePlayer
@@ -99,7 +100,13 @@ export function applyBotClassAndConfig(botTarget, classKey, team = 'ORANGE') {
 
   const botIdx = botTarget.id ? (parseInt(botTarget.id.replace('bot_', ''), 10) - 1) : 0;
   const namePool = BOT_NAMES_BY_CLASS[key] || BOT_NAMES_BY_CLASS.STRIKER;
-  botTarget.name = namePool[Math.abs(botIdx) % namePool.length];
+  const resolvedBotName = (botTarget.name && typeof botTarget.name === 'string' && botTarget.name.trim())
+    ? namePool[Math.abs(botIdx) % namePool.length]
+    : (namePool[Math.abs(botIdx) % namePool.length] || `BOT ${Math.abs(botIdx) + 1}`);
+  botTarget.name = resolvedBotName;
+  const botRank = resolveDeterministicBotRank(botTarget.botIndex ?? botIdx, botTarget.name);
+  botTarget.rankId = botRank.rankId;
+  botTarget.rankIndex = botRank.rankIndex;
 
   if (key === 'RAPTOR') {
     botTarget.currentWeapon = WEAPONS.SNIPER;
@@ -404,6 +411,8 @@ export function createBotInstance(index = 0, isActive = undefined) {
   const profile = BOT_PROFILES[index % BOT_PROFILES.length];
   const botClass = (CLASSES && CLASSES[profile.classKey]) ? CLASSES[profile.classKey] : (CLASSES?.STRIKER || CLASSES?.RAPTOR);
   const instanceKeys = (index === 0) ? botKeys : { left: false, right: false, up: false, down: false, space: false };
+  const initialName = profile.name || `BOT ${index + 1}`;
+  const initialRank = resolveDeterministicBotRank(index, initialName);
 
   const instance = createPlayerInstance({
     isBot: true,
@@ -417,7 +426,9 @@ export function createBotInstance(index = 0, isActive = undefined) {
     h: 70,
     dropThroughTimer: 0,
     currentClass: botClass,
-    name: profile.name,
+    name: initialName,
+    rankId: initialRank.rankId,
+    rankIndex: initialRank.rankIndex,
     id: `bot_${index + 1}`,
     botIndex: index,
 

@@ -21,6 +21,7 @@ import {
   getOrCreateRemotePlayer,
   removeRemotePlayer,
   applyTeamVisualsToRemotePlayer,
+  applyRemoteRankMetadata,
   triggerRemotePlayerDeathRagdoll,
   resetRemotePlayerRespawnState,
   resolveRemotePhysicsGroundY
@@ -105,6 +106,27 @@ export function handleNetworkData(data, senderPeerId = null) {
       if (data.team) {
         player.team = data.team;
       }
+      if (data.hostProfile && typeof data.hostProfile === 'object') {
+        const hp = data.hostProfile;
+        const hostNetId = hp.id || hp.peerId || senderPeerId || null;
+        if (hostNetId && (!wsState?.connected || hostNetId !== wsState.socketId)) {
+          const rpHost = getOrCreateRemotePlayer(
+            hostNetId,
+            typeof hp.slotIndex === 'number' ? hp.slotIndex : 0,
+            hp.name || null,
+            hp.team || null,
+            hp.customVisuals || null,
+            hp.classId || null,
+            hp.rankId || null,
+            hp.rankXp
+          );
+          if (rpHost) applyRemoteRankMetadata(rpHost, hp.rankId, hp.rankXp);
+        } else if (remotePlayer && remotePlayer.active) {
+          if (hp.name) remotePlayer.name = hp.name;
+          if (hp.team) remotePlayer.team = hp.team;
+          applyRemoteRankMetadata(remotePlayer, hp.rankId, hp.rankXp);
+        }
+      }
       applyTeamVisuals(false);
       balanceBotClasses(player, getActiveBots());
       refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
@@ -170,7 +192,16 @@ export function handleNetworkData(data, senderPeerId = null) {
     }
 
     case 'peer_joined': {
-      getOrCreateRemotePlayer(data.peerId, data.slotIndex, data.name, data.team);
+      getOrCreateRemotePlayer(
+        data.peerId,
+        data.slotIndex,
+        data.name,
+        data.team,
+        data.customVisuals || null,
+        data.classId || null,
+        data.rankId || null,
+        data.rankXp
+      );
       refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       triggerCombatFeedBanner('SYSTEM', `${data.name || 'NOWY GRACZ'} DO\u0141\u0104CZY\u0141 DO BITWY`);
       break;
@@ -192,7 +223,16 @@ export function handleNetworkData(data, senderPeerId = null) {
     case 'p_state': {
       const pid = data.senderId || senderPeerId || 'remote_1';
       const slot = (typeof data.slotIndex === 'number') ? data.slotIndex : 1;
-      const targetRp = getOrCreateRemotePlayer(pid, slot, data.name, data.team);
+      const targetRp = getOrCreateRemotePlayer(
+        pid,
+        slot,
+        data.name,
+        data.team,
+        data.customVisuals || null,
+        data.classId || data.selectedClass || null,
+        data.rankId || null,
+        data.rankXp
+      );
       if (!targetRp) break;
 
       if (typeof data.seq === 'number') {
@@ -259,6 +299,11 @@ export function handleNetworkData(data, senderPeerId = null) {
       }
       if (data.name) {
         targetRp.name = data.name;
+      }
+      if (data.rankId !== undefined || data.rankXp !== undefined) {
+        applyRemoteRankMetadata(targetRp, data.rankId, data.rankXp);
+      } else if (!targetRp.rankId) {
+        applyRemoteRankMetadata(targetRp, null, null);
       }
 
       // Gdy zdalny gracz juz nie zyje i kolejne p_state potwierdza smierc:

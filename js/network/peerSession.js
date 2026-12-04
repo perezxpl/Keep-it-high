@@ -20,6 +20,7 @@ import {
 import { refreshDeathmatchParticipants, deathmatchState, TEAMS } from '../deathmatch/index.js';
 import { ACID_SURGE_SYSTEM } from '../arenas/arena2/state.js';
 import { isZombieModeActive } from '../zombie/index.js';
+import { getLocalPlayerRankInfo, getPlayerXP } from '../progression.js';
 import { updateUIStatus, displayHostRoomCode, syncMpBotUI } from '../networkUI.js';
 import { mpMatchConfig, getMpSpawnPositions, getTotalMpBotCount } from '../networkMatch.js';
 import {
@@ -236,6 +237,15 @@ function setupConnection(conn, isHost) {
         a3State: (typeof window !== 'undefined' && typeof window.serializeArena3State === 'function') ? window.serializeArena3State() : null,
         a4State: (typeof window !== 'undefined' && typeof window.serializeArena4State === 'function') ? window.serializeArena4State() : null,
         a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
+        hostProfile: {
+          peerId: networkState.myId || 'host',
+          slotIndex: 0,
+          name: player?.name || 'Host',
+          team: player?.team || 'CYAN',
+          classId: player?.currentClass?.id || 'STRIKER',
+          rankId: getLocalPlayerRankInfo().rankId,
+          rankXp: getPlayerXP()
+        },
         clientSpawn: clientSpawnPayload
       });
 
@@ -257,7 +267,10 @@ function setupConnection(conn, isHost) {
                 peerId: otherPeerId,
                 slotIndex: otherRp.slotIndex,
                 name: otherRp.name,
-                team: otherRp.team
+                team: otherRp.team,
+                classId: otherRp.currentClass?.id || otherRp.classId || 'STRIKER',
+                rankId: otherRp.rankId || 'SZEREGOWY',
+                rankXp: otherRp.rankXp || 0
               });
             } catch (_) {}
           }

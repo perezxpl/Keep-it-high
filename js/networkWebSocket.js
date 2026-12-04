@@ -30,6 +30,7 @@ import { ACID_SURGE_SYSTEM } from './arenas/arena2/state.js';
 import { triggerCombatFeedBanner } from './ui/combatFeed.js';
 import { addChatMessageToUI, updatePingUI } from './networkUI.js';
 import { playUiClick } from './audio/index.js';
+import { getLocalPlayerRankInfo, getPlayerXP } from './progression.js';
 import { isZombieModeActive, setZombieModeActive } from './zombie/index.js';
 import { enqueueNetworkPacket, clearNetworkQueue } from './networkQueue.js';
 import {
@@ -221,14 +222,23 @@ export function getDefaultServerUrl() {
 
 function buildLocalJoinProfile(playerName) {
   const currentVisuals = { ...(getLocalPlayerCustomVisuals() || {}), ...(player?.customVisuals || {}) };
+  const rankInfo = getLocalPlayerRankInfo();
+  const rankXp = getPlayerXP();
+  if (player) {
+    player.rankId = rankInfo.rankId;
+    player.rankIndex = rankInfo.rankIndex;
+  }
   return {
     name: String(playerName || player?.name || 'Operator').trim().slice(0, 20) || 'Operator',
     classId: player?.currentClass?.id || player?.classId || 'STRIKER',
+    rankId: rankInfo.rankId,
+    rankXp,
     customVisuals: currentVisuals
   };
 }
 
 function buildTargetedInitSyncPayload(targetId) {
+  const hostProfile = buildLocalJoinProfile(player?.name);
   const arenaObj = getActiveArena();
   const isA2 = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
   let clientSpawn = null;
@@ -278,6 +288,11 @@ function buildTargetedInitSyncPayload(targetId) {
     a3State: (typeof window !== 'undefined' && typeof window.serializeArena3State === 'function') ? window.serializeArena3State() : null,
     a4State: (typeof window !== 'undefined' && typeof window.serializeArena4State === 'function') ? window.serializeArena4State() : null,
     a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
+    hostProfile: {
+      id: wsState.socketId || null, slotIndex: typeof wsState.slotIndex === 'number' ? wsState.slotIndex : 0,
+      name: hostProfile.name, team: player?.team || 'CYAN', classId: hostProfile.classId,
+      rankId: hostProfile.rankId, rankXp: hostProfile.rankXp, customVisuals: hostProfile.customVisuals
+    },
     clientSpawn
   };
 }
@@ -543,6 +558,8 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
       type: cleanCode ? 'JOIN_ROOM' : 'MATCHMAKE',
       name: profile.name,
       classId: profile.classId,
+      rankId: profile.rankId,
+      rankXp: profile.rankXp,
       customVisuals: profile.customVisuals,
       preferredArena: wsState.arenaId,
       mode: wsState.mode,
@@ -587,6 +604,8 @@ export function startQuickMatchSearch(playerName, options = {}) {
       searchOnly: true,
       name: profile.name,
       classId: profile.classId,
+      rankId: profile.rankId,
+      rankXp: profile.rankXp,
       customVisuals: profile.customVisuals,
       preferredArena,
       mode,
@@ -605,6 +624,8 @@ export function startQuickMatchSearch(playerName, options = {}) {
         type: 'CREATE_ROOM',
         name: freshProfile.name,
         classId: freshProfile.classId,
+        rankId: freshProfile.rankId,
+        rankXp: freshProfile.rankXp,
         customVisuals: freshProfile.customVisuals,
         arenaId: chosenArena,
         mode,
@@ -645,6 +666,8 @@ export function createDedicatedRoom(playerName, options = {}) {
       type: 'CREATE_ROOM',
       name: profile.name,
       classId: profile.classId,
+      rankId: profile.rankId,
+      rankXp: profile.rankXp,
       customVisuals: profile.customVisuals,
       arenaId,
       mode,
@@ -680,6 +703,8 @@ export function joinDedicatedRoomByCode(roomCode, playerName, options = {}) {
       code: cleanCode,
       name: profile.name,
       classId: profile.classId,
+      rankId: profile.rankId,
+      rankXp: profile.rankXp,
       customVisuals: profile.customVisuals
     }));
   });
@@ -1026,7 +1051,7 @@ function handleServerMessage(rawData) {
       if (Array.isArray(msg.players)) {
         for (const p of msg.players) {
           if (p.id && p.id !== wsState.socketId) {
-            getOrCreateRemotePlayer(p.id, p.slotIndex, p.name, p.team, p.customVisuals, p.classId);
+            getOrCreateRemotePlayer(p.id, p.slotIndex, p.name, p.team, p.customVisuals, p.classId, p.rankId, p.rankXp);
           }
         }
       }
@@ -1091,7 +1116,7 @@ function handleServerMessage(rawData) {
     case 'PLAYER_JOINED': {
       if (!msg.player) return;
       if (wsState.socketId && msg.player.id === wsState.socketId) return;
-      getOrCreateRemotePlayer(msg.player.id, msg.player.slotIndex, msg.player.name, msg.player.team, msg.player.customVisuals, msg.player.classId);
+      getOrCreateRemotePlayer(msg.player.id, msg.player.slotIndex, msg.player.name, msg.player.team, msg.player.customVisuals, msg.player.classId, msg.player.rankId, msg.player.rankXp);
       wsState.playersCount = msg.playersCount || (wsState.playersCount + 1);
       if (Array.isArray(wsState.roomPlayers)) {
         const idx = wsState.roomPlayers.findIndex(p => p && p.id === msg.player.id);

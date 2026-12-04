@@ -99,10 +99,12 @@ async function run() {
     assert.strictEqual(probePong.t, 123456.5);
     assert.strictEqual(typeof probePong.serverTime, 'number');
     probeWs.close();
-    console.log('--- 1. CREATE_ROOM (private) + krotki kod bez 0/O/1/I ---');
+    console.log('--- 1. CREATE_ROOM (private) + krotki kod bez 0/O/1/I + synchronizacja rangi ---');
     const hostPrivate = track(await connectClient({
       type: 'CREATE_ROOM',
       name: 'HostPriv',
+      rankId: 'KAPITAN',
+      rankXp: 13500,
       arenaId: 'ARENA_3',
       gameMode: 'tdm',
       visibility: 'private',
@@ -114,6 +116,8 @@ async function run() {
     assert.match(hostPrivate.firstMsg.code, ALLOWED_CODE_RE, 'Kod pokoju musi miec 5 czytelnych znakow');
     assert.strictEqual(hostPrivate.firstMsg.visibility, 'private');
     assert.strictEqual(hostPrivate.firstMsg.botCount, 2);
+    assert.strictEqual(hostPrivate.firstMsg.players[0].rankId, 'KAPITAN');
+    assert.strictEqual(hostPrivate.firstMsg.players[0].rankXp, 13500);
 
     console.log('--- 2. MATCHMAKE (searchOnly) musi ignorowac pokoje prywatne ---');
     const searcher = track(await connectClient({
@@ -133,14 +137,24 @@ async function run() {
     assert.strictEqual(badJoin.firstMsg.type, 'ROOM_ERROR');
     assert.strictEqual(badJoin.firstMsg.errorCode, 'ROOM_NOT_FOUND');
 
-    console.log('--- 4. JOIN_ROOM z malymi literami + spacja normalizuje kod i laczy ---');
+    console.log('--- 4. JOIN_ROOM z malymi literami + spacja normalizuje kod i laczy + ranga gracza ---');
+    const hostSeeJoinerPromise = waitForMessage(hostPrivate.ws, (m) => m.type === 'PLAYER_JOINED' && m.player?.name === 'CodeFriend');
     const codeJoiner = track(await connectClient({
       type: 'JOIN_ROOM',
       code: ` ${hostPrivate.firstMsg.code.toLowerCase()} `,
-      name: 'CodeFriend'
+      name: 'CodeFriend',
+      rankId: 'PULKOWNIK',
+      rankXp: 25400
     }));
     assert.strictEqual(codeJoiner.firstMsg.type, 'MATCH_JOINED');
     assert.strictEqual(codeJoiner.firstMsg.roomId, hostPrivate.firstMsg.roomId);
+    const joinerHostSummary = codeJoiner.firstMsg.players.find((p) => p.name === 'HostPriv');
+    const joinerSelfSummary = codeJoiner.firstMsg.players.find((p) => p.name === 'CodeFriend');
+    assert.strictEqual(joinerHostSummary.rankId, 'KAPITAN');
+    assert.strictEqual(joinerSelfSummary.rankId, 'PULKOWNIK');
+    assert.strictEqual(joinerSelfSummary.rankXp, 25400);
+    const hostSawJoiner = await hostSeeJoinerPromise;
+    assert.strictEqual(hostSawJoiner.player.rankId, 'PULKOWNIK');
 
     console.log('--- 5. SET_ROOM_VISIBILITY (private -> open) wpuszcza kolejke searchOnly ---');
     const searcherJoinedPromise = waitForMessage(searcher.ws, (m) => m.type === 'MATCH_JOINED');

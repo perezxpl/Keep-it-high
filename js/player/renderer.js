@@ -121,6 +121,7 @@ export {
 
 export { drawWeaponSilhouette, drawWeaponSlot, drawEntityHealthBar } from '../ui/hudCanvas.js';
 export { drawGrenadeTrajectory } from './renderer/overlays.js';
+export { drawPlayerNameplate, drawVectorRankInsignia, resolveNameplateAnchor, resolveNameplatePalette } from './renderer/nameplate.js';
 
 /**
  * Orkiestruje pelny potok renderowania postaci 2.5D (gracz, bot, zombie, podglad kreatora/menu)

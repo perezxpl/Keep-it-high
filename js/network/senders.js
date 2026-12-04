@@ -11,6 +11,7 @@ import { isZombieModeActive } from '../zombie/index.js';
 import { mpMatchConfig, getTotalMpBotCount, setMpTeamBots } from '../networkMatch.js';
 import { getActiveRemotePlayers } from '../networkPlayers.js';
 import { wsState } from '../networkWebSocket.js';
+import { getLocalPlayerRankInfo, getPlayerXP } from '../progression.js';
 import {
   networkState,
   applyTeamVisuals,
@@ -130,6 +131,8 @@ export function sendPlayerState(localPlayer) {
       ...(visualsToSend ? { customVisuals: visualsToSend } : {}),
       team: localPlayer.team,
       name: localPlayer.name,
+      rankId: localPlayer.rankId || getLocalPlayerRankInfo().rankId,
+      rankXp: getPlayerXP(),
       currentWeaponId: localPlayer.currentWeapon ? localPlayer.currentWeapon.id : 'AK47',
       isHolstered: !!localPlayer.isHolstered,
       isJetpacking: !!localPlayer.isJetpacking,

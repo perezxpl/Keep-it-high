@@ -23,6 +23,7 @@ import {
   throwTacticalGrenade, prepareGrenadeThrow, releaseGrenadeThrow,
   drawGrenadeTrajectory, isCeilingBlockingStand
 } from './player.js';
+import { drawPlayerNameplate } from './player/renderer/nameplate.js';
 import { updateProjectiles, drawProjectiles } from './projectiles.js';
 import { renderArenaBackground, renderArenaForeground, getActiveArena, DEBUG_COLLIDERS, drawDebugColliders, isDebugCollidersEnabled, drawArenaOverscrollMaskAndFrame } from './renderer.js';
 import {
@@ -58,7 +59,7 @@ import {
 import { uiManager, playUiClick, playUiHover, playUiPause, playUiResume } from './uiManager.js';
 import { initAudio, setAudioGameState, updateAudio } from './audio/index.js';
 import { recordKill, recordDeath } from './progression.js';
-import { updateDeathmatch, resetDeathmatchState, refreshDeathmatchParticipants, deathmatchState } from './deathmatch/index.js';
+import { updateDeathmatch, resetDeathmatchState, refreshDeathmatchParticipants, deathmatchState, isDeathmatchFFA } from './deathmatch/index.js';
 import { initKillstreaks, initKillstreakSelectorUI, updateKillstreaks, drawKillstreakWorld, drawKillstreakHUD, registerKillstreakKill, resetKillstreak } from './killstreaks/index.js';
 import { initPickups, resetPickups, updatePickups, drawPickupsWorld, drawPickupPrompt } from './pickup/index.js';
 import { initLighting, updateLighting, drawLighting, drawShockwaves, drawCinematicVignette } from './lighting/index.js';
@@ -1007,60 +1008,22 @@ function draw() {
   drawPlayer(ctx, GROUND_Y, player);
   drawPlayerMarker(ctx, player);
 
-  const playerTeam = player.team || 'CYAN';
+  const isFfaMatch = (typeof isDeathmatchFFA === 'function' && isDeathmatchFFA()) || (wsState?.connected && wsState.mode === 'FFA');
+  const nameplateOpts = {
+    localPlayer: player,
+    camera,
+    isMobile: isTouchDevice,
+    isFFA: isFfaMatch
+  };
 
   for (const rp of activeRemotePlayers) {
     drawPlayer(ctx, GROUND_Y, rp);
-
-    // Identyfikacja drużynowa: sojusznicy mają zawsze niebieski nick, rywale nie mają nic
-    const remoteTeam = rp.team || (isMatchHost() ? 'ORANGE' : 'CYAN');
-    const isAlly = (remoteTeam === playerTeam);
-
-    if (isAlly) {
-      ctx.save();
-      ctx.font = 'bold 10px Rajdhani, monospace';
-      ctx.textAlign = 'center';
-      const allyColor = '#00e5ff';
-      const allyName = rp.name || 'SOJUSZNIK';
-      ctx.strokeStyle = '#050810';
-      ctx.lineWidth = 2.5;
-      ctx.fillStyle = allyColor;
-      const tagX = rp.head ? rp.head.x : (rp.x + rp.w / 2);
-      const tagY = rp.head ? (rp.head.y - 26) : (rp.y - 28);
-      ctx.strokeText(allyName, tagX, tagY);
-      ctx.fillText(allyName, tagX, tagY);
-      ctx.restore();
-    }
+    drawPlayerNameplate(ctx, rp, nameplateOpts);
   }
-
-  const tagCamL = camera.x - 80;
-  const tagCamR = camera.x + (camera.viewWidth || (window.innerWidth / (camera.zoom || 0.6))) + 80;
-  const tagCamT = camera.y - 80;
-  const tagCamB = camera.y + (camera.viewHeight || (window.innerHeight / (camera.zoom || 0.6))) + 80;
 
   for (const b of activeBots) {
     drawPlayer(ctx, GROUND_Y, b);
-
-    // Identyfikacja drużynowa: sojusznicy mają zawsze niebieski nick, rywale nie mają nic
-    const botTeam = b.team || 'ORANGE';
-    const isAlly = (botTeam === playerTeam);
-
-    if (isAlly) {
-      const botTagX = b.head ? b.head.x : (b.x + b.w / 2);
-      const botTagY = b.head ? (b.head.y - 26) : (b.y - 26);
-      if (botTagX >= tagCamL && botTagX <= tagCamR && botTagY >= tagCamT && botTagY <= tagCamB) {
-        ctx.save();
-        ctx.font = 'bold 10px Rajdhani, monospace';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = '#050810';
-        ctx.lineWidth = 2.5;
-        ctx.fillStyle = '#00e5ff';
-        const allyName = b.name || 'SGT. STRIKER';
-        ctx.strokeText(allyName, botTagX, botTagY);
-        ctx.fillText(allyName, botTagX, botTagY);
-        ctx.restore();
-      }
-    }
+    drawPlayerNameplate(ctx, b, nameplateOpts);
   }
   endSection('players');
 

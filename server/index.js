@@ -225,6 +225,8 @@ class GameRoom {
         name: p.name,
         team: p.team,
         classId: p.classId,
+        rankId: p.rankId || 'SZEREGOWY',
+        rankXp: (typeof p.rankXp === 'number' && Number.isFinite(p.rankXp)) ? p.rankXp : 0,
         isHost: p.isHost,
         pingMs: (typeof p.pingMs === 'number' && Number.isFinite(p.pingMs)) ? p.pingMs : null,
         customVisuals: p.customVisuals || null
@@ -469,6 +471,8 @@ wss.on('connection', (ws) => {
       name: playerInfo.playerName,
       team,
       classId: playerInfo.classId || 'STRIKER',
+      rankId: playerInfo.rankId || 'SZEREGOWY',
+      rankXp: (typeof playerInfo.rankXp === 'number' && Number.isFinite(playerInfo.rankXp)) ? playerInfo.rankXp : 0,
       isHost,
       pingMs: null,
       customVisuals: playerInfo.customVisuals || null
@@ -510,6 +514,8 @@ wss.on('connection', (ws) => {
         name: playerInfo.playerName,
         team,
         classId: playerInfo.classId || 'STRIKER',
+        rankId: playerInfo.rankId || 'SZEREGOWY',
+        rankXp: (typeof playerInfo.rankXp === 'number' && Number.isFinite(playerInfo.rankXp)) ? playerInfo.rankXp : 0,
         isHost,
         customVisuals: playerInfo.customVisuals || null
       },
@@ -564,6 +570,17 @@ wss.on('connection', (ws) => {
         : `Gracz ${Math.floor(Math.random() * 900 + 100)}`
     );
 
+    const sanitizeRankId = (rawRankId) => {
+      if (typeof rawRankId !== 'string') return 'SZEREGOWY';
+      const cleaned = rawRankId.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 24);
+      return cleaned || 'SZEREGOWY';
+    };
+
+    const sanitizeRankXp = (rawXp) => {
+      const n = Number(rawXp);
+      return (Number.isFinite(n) && n >= 0) ? Math.min(10000000, Math.round(n)) : 0;
+    };
+
     switch (msg.type) {
       // 1A. UTWORZENIE NOWEGO POKOJU (STWORZ POKOJ LUB AUTO-OTWARTY POKOJ Z SZYBKIEGO MECZU)
       case 'CREATE_ROOM': {
@@ -594,6 +611,8 @@ wss.on('connection', (ws) => {
         joinPlayerIntoRoom(ws, socketId, connState, room, {
           playerName: sanitizePlayerName(msg.name),
           classId: msg.classId || 'STRIKER',
+          rankId: sanitizeRankId(msg.rankId),
+          rankXp: sanitizeRankXp(msg.rankXp ?? msg.xp),
           customVisuals: msg.customVisuals || null
         });
 
@@ -639,6 +658,8 @@ wss.on('connection', (ws) => {
         joinPlayerIntoRoom(ws, socketId, connState, room, {
           playerName: sanitizePlayerName(msg.name),
           classId: msg.classId || 'STRIKER',
+          rankId: sanitizeRankId(msg.rankId),
+          rankXp: sanitizeRankXp(msg.rankXp ?? msg.xp),
           customVisuals: msg.customVisuals || null
         });
         break;
@@ -680,6 +701,8 @@ wss.on('connection', (ws) => {
         const playerInfo = {
           playerName: sanitizePlayerName(msg.name),
           classId: msg.classId || 'STRIKER',
+          rankId: sanitizeRankId(msg.rankId),
+          rankXp: sanitizeRankXp(msg.rankXp ?? msg.xp),
           customVisuals: msg.customVisuals || null
         };
 

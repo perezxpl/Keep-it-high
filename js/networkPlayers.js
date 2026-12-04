@@ -11,6 +11,7 @@ import { extinguishCombatant } from './weapons/flamethrower.js';
 import { getActiveArena } from './arenas/index.js';
 import { GROUND_Y, spawnJetpackSparks, spawnBloodDrip, spawnBloodFountain } from './world.js';
 import { getJetpackFlamePalette } from './player/jetpack.js';
+import { resolveRankBadgeInfo } from './progression.js';
 
 export const MAX_MATCH_PLAYERS = 6;
 export const MAX_REMOTE_PLAYERS = 5;
@@ -64,6 +65,25 @@ export function getActiveRemotePlayers() {
 }
 
 /**
+ * Zapisuje znormalizowana range i XP na obiekcie zdalnego gracza (z fallbackiem do SZEREGOWY).
+ */
+export function applyRemoteRankMetadata(target, rankId = null, rankXp = null) {
+  if (!target) return null;
+  const info = resolveRankBadgeInfo({
+    rankId: (typeof rankId === 'string' && rankId.trim()) ? rankId : undefined,
+    xp: (typeof rankXp === 'number' && Number.isFinite(rankXp)) ? rankXp : undefined
+  });
+  target.rankId = info.rankId;
+  target.rankIndex = info.rankIndex;
+  if (typeof rankXp === 'number' && Number.isFinite(rankXp)) {
+    target.rankXp = Math.max(0, Math.round(rankXp));
+  } else if (typeof target.rankXp !== 'number') {
+    target.rankXp = 0;
+  }
+  return info;
+}
+
+/**
  * Pobiera lub tworzy instancje zdalnego gracza dla danego ID i slotu
  * @param {string} id - Identyfikator gracza (peerId lub socketId)
  * @param {number} slotIndex - Numer slotu na arenie (1..5)
@@ -71,9 +91,11 @@ export function getActiveRemotePlayers() {
  * @param {string} [team] - Druzyna (CYAN lub ORANGE)
  * @param {Object} [customVisuals] - Niestandardowy wyglad gracza z kreatora
  * @param {string} [classId] - Id klasy postaci gracza
+ * @param {string} [rankId] - Identyfikator rangi wojskowej gracza
+ * @param {number} [rankXp] - Doswiadczenie XP gracza
  * @returns {Object} Instancja gracza
  */
-export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = null, customVisuals = null, classId = null) {
+export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = null, customVisuals = null, classId = null, rankId = null, rankXp = null) {
   if (remotePlayers.has(id)) {
     const existing = remotePlayers.get(id);
     if (name) existing.name = name;
@@ -84,6 +106,11 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
     }
     if (classId && existing.classId !== classId) {
       setPlayerClass(classId, existing);
+    }
+    if ((typeof rankId === 'string' && rankId.trim()) || (typeof rankXp === 'number' && Number.isFinite(rankXp))) {
+      applyRemoteRankMetadata(existing, rankId, rankXp);
+    } else if (!existing.rankId) {
+      applyRemoteRankMetadata(existing, null, null);
     }
     existing.active = true;
     return existing;
@@ -120,6 +147,9 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
     slotIndex: assignedSlot,
     name: effectiveName,
     team: effectiveTeam,
+    rankId: 'SZEREGOWY',
+    rankIndex: 0,
+    rankXp: 0,
     facing: startFacing,
     yaw: initialYaw,
     targetYaw: initialYaw,
@@ -152,6 +182,7 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
   if (classId) {
     setPlayerClass(classId, newPlayer);
   }
+  applyRemoteRankMetadata(newPlayer, rankId, rankXp);
 
   if (customVisuals && typeof customVisuals === 'object' && Object.keys(customVisuals).length > 0) {
     newPlayer.customVisuals = { ...customVisuals };
@@ -169,6 +200,9 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
       slotIndex: assignedSlot,
       name: effectiveName,
       team: effectiveTeam,
+      rankId: newPlayer.rankId,
+      rankIndex: newPlayer.rankIndex,
+      rankXp: newPlayer.rankXp,
       x: newPlayer.x,
       y: newPlayer.y,
       targetX: newPlayer.targetX,

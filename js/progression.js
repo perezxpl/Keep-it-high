@@ -320,8 +320,13 @@ export function notifyXpGained(text, amount, color) {
 }
 
 export function getPlayerXP() {
-  const parsed = parseInt(localStorage.getItem('fragball_xp') || '0', 10);
-  return Number.isFinite(parsed) && !Number.isNaN(parsed) ? parsed : 0;
+  if (typeof localStorage === 'undefined') return 0;
+  try {
+    const parsed = parseInt(localStorage.getItem('fragball_xp') || '0', 10);
+    return Number.isFinite(parsed) && !Number.isNaN(parsed) ? Math.max(0, parsed) : 0;
+  } catch (_) {
+    return 0;
+  }
 }
 
 export function addPlayerXP(amount) {
@@ -369,6 +374,132 @@ export function getRankProgress(xp = getPlayerXP()) {
   const span = next.minXp - current.minXp;
   if (span <= 0) return 1.0;
   return Math.min(1.0, Math.max(0.0, (xp - current.minXp) / span));
+}
+
+const RANK_INSIGNIA_META = {
+  SZEREGOWY: { tierGroup: 'enlisted', tierColor: '#7dd3fc', borderColor: '#38bdf8', insigniaType: 'bars', insigniaCount: 1 },
+  ST_SZEREGOWY: { tierGroup: 'enlisted', tierColor: '#7dd3fc', borderColor: '#00e5ff', insigniaType: 'bars', insigniaCount: 2 },
+  KAPRAL: { tierGroup: 'nco', tierColor: '#fbbf24', borderColor: '#f59e0b', insigniaType: 'chevrons', insigniaCount: 2 },
+  ST_KAPRAL: { tierGroup: 'nco', tierColor: '#fbbf24', borderColor: '#f59e0b', insigniaType: 'chevrons_bar', insigniaCount: 2 },
+  PLUTONOWY: { tierGroup: 'nco', tierColor: '#fbbf24', borderColor: '#f59e0b', insigniaType: 'chevrons', insigniaCount: 3 },
+  SIERZANT: { tierGroup: 'nco', tierColor: '#fde047', borderColor: '#f59e0b', insigniaType: 'chevrons_bar', insigniaCount: 3 },
+  CHORAZY: { tierGroup: 'warrant', tierColor: '#e2e8f0', borderColor: '#67e8f9', insigniaType: 'diamonds', insigniaCount: 1 },
+  PODPORUCZNIK: { tierGroup: 'warrant', tierColor: '#e2e8f0', borderColor: '#67e8f9', insigniaType: 'diamonds', insigniaCount: 2 },
+  KAPITAN: { tierGroup: 'warrant', tierColor: '#ffffff', borderColor: '#38bdf8', insigniaType: 'diamonds', insigniaCount: 3 },
+  MAJOR: { tierGroup: 'command', tierColor: '#facc15', borderColor: '#eab308', insigniaType: 'stars', insigniaCount: 1 },
+  PULKOWNIK: { tierGroup: 'command', tierColor: '#facc15', borderColor: '#f59e0b', insigniaType: 'stars', insigniaCount: 2 },
+  GENERAL: { tierGroup: 'command', tierColor: '#fef08a', borderColor: '#ef4444', insigniaType: 'stars_crown', insigniaCount: 3 }
+};
+
+/**
+ * Czysty helper zwracajacy pelne metadane odznaki rangi dla rankId, indeksu rangi lub XP.
+ * Zachowuje wsteczna kompatybilnosc (brak danych -> Szeregowy o indeksie 0).
+ */
+export function resolveRankBadgeInfo(input = null) {
+  let rankIndex = 0;
+
+  if (typeof input === 'string' && input.trim()) {
+    const cleanId = input.trim().toUpperCase();
+    const found = RANKS.findIndex(r => r.id === cleanId);
+    rankIndex = found >= 0 ? found : 0;
+  } else if (typeof input === 'number' && Number.isFinite(input)) {
+    const matched = getCurrentRank(Math.max(0, input));
+    const found = RANKS.findIndex(r => r.id === matched.id);
+    rankIndex = found >= 0 ? found : 0;
+  } else if (input && typeof input === 'object') {
+    if (typeof input.rankId === 'string' && input.rankId.trim()) {
+      const cleanId = input.rankId.trim().toUpperCase();
+      const found = RANKS.findIndex(r => r.id === cleanId);
+      if (found >= 0) {
+        rankIndex = found;
+      } else if (typeof input.xp === 'number' && Number.isFinite(input.xp)) {
+        const matched = getCurrentRank(Math.max(0, input.xp));
+        const xpIdx = RANKS.findIndex(r => r.id === matched.id);
+        rankIndex = xpIdx >= 0 ? xpIdx : 0;
+      } else if (typeof input.rankXp === 'number' && Number.isFinite(input.rankXp)) {
+        const matched = getCurrentRank(Math.max(0, input.rankXp));
+        const xpIdx = RANKS.findIndex(r => r.id === matched.id);
+        rankIndex = xpIdx >= 0 ? xpIdx : 0;
+      } else if (typeof input.rankIndex === 'number' && Number.isFinite(input.rankIndex)) {
+        rankIndex = Math.max(0, Math.min(RANKS.length - 1, Math.round(input.rankIndex)));
+      }
+    } else if (typeof input.xp === 'number' && Number.isFinite(input.xp)) {
+      const matched = getCurrentRank(Math.max(0, input.xp));
+      const xpIdx = RANKS.findIndex(r => r.id === matched.id);
+      rankIndex = xpIdx >= 0 ? xpIdx : 0;
+    } else if (typeof input.rankXp === 'number' && Number.isFinite(input.rankXp)) {
+      const matched = getCurrentRank(Math.max(0, input.rankXp));
+      const xpIdx = RANKS.findIndex(r => r.id === matched.id);
+      rankIndex = xpIdx >= 0 ? xpIdx : 0;
+    } else if (typeof input.rankIndex === 'number' && Number.isFinite(input.rankIndex)) {
+      rankIndex = Math.max(0, Math.min(RANKS.length - 1, Math.round(input.rankIndex)));
+    }
+  }
+
+  const rankObj = RANKS[rankIndex] || RANKS[0];
+  const meta = RANK_INSIGNIA_META[rankObj.id] || RANK_INSIGNIA_META.SZEREGOWY;
+  return {
+    rankId: rankObj.id,
+    rankIndex,
+    tier: rankObj.tier || (rankIndex + 1),
+    label: rankObj.name,
+    shortLabel: rankObj.short || rankObj.name,
+    tierGroup: meta.tierGroup,
+    tierColor: meta.tierColor,
+    borderColor: meta.borderColor,
+    insigniaType: meta.insigniaType,
+    insigniaCount: meta.insigniaCount
+  };
+}
+
+/**
+ * Zwraca pelna informacje o aktualnej randze lokalnego gracza na bazie XP z localStorage.
+ */
+export function getLocalPlayerRankInfo() {
+  return resolveRankBadgeInfo(getPlayerXP());
+}
+
+const BOT_PREFIX_TO_RANK_ID = {
+  PVT: 'SZEREGOWY',
+  SPEC: 'ST_SZEREGOWY',
+  CPL: 'KAPRAL',
+  STAFF: 'PLUTONOWY',
+  SGT: 'SIERZANT',
+  WO: 'CHORAZY',
+  LT: 'PODPORUCZNIK',
+  CAPT: 'KAPITAN',
+  MAJ: 'MAJOR',
+  COL: 'PULKOWNIK',
+  GEN: 'GENERAL',
+  CHIEF: 'CHORAZY'
+};
+
+const BOT_RANK_POOL = [
+  'SZEREGOWY',
+  'ST_SZEREGOWY',
+  'KAPRAL',
+  'ST_KAPRAL',
+  'PLUTONOWY',
+  'SIERZANT',
+  'CHORAZY',
+  'PODPORUCZNIK',
+  'KAPITAN',
+  'MAJOR',
+  'PULKOWNIK'
+];
+
+/**
+ * Deterministycznie wylicza range bota na podstawie jego stopnia w nazwie lub indeksu.
+ */
+export function resolveDeterministicBotRank(index = 0, name = '') {
+  const upperName = String(name || '').trim().toUpperCase();
+  const prefixMatch = upperName.match(/^([A-Z]+)[.\s]/);
+  if (prefixMatch && BOT_PREFIX_TO_RANK_ID[prefixMatch[1]]) {
+    return resolveRankBadgeInfo(BOT_PREFIX_TO_RANK_ID[prefixMatch[1]]);
+  }
+  const safeIdx = Math.abs(Math.round(Number(index) || 0));
+  const poolId = BOT_RANK_POOL[(safeIdx * 3 + 1) % BOT_RANK_POOL.length];
+  return resolveRankBadgeInfo(poolId);
 }
 
 // =============================================================================
