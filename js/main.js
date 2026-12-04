@@ -57,6 +57,7 @@ import {
   checkRightStickFlickOrTap
 } from './mobileControls.js';
 import { uiManager, playUiClick, playUiHover, playUiPause, playUiResume } from './uiManager.js';
+import { initAutoLandscapeFullscreen } from './ui/fullscreen.js';
 import { initAudio, setAudioGameState, updateAudio } from './audio/index.js';
 import { recordKill, recordDeath } from './progression.js';
 import { updateDeathmatch, resetDeathmatchState, refreshDeathmatchParticipants, deathmatchState, isDeathmatchFFA } from './deathmatch/index.js';
@@ -1369,6 +1370,7 @@ if (typeof window !== 'undefined') {
 
   // Inicjalizacja podsystemu audio (Web Audio API + opcjonalne pliki z assets/audio/)
   initAudio();
+  initAutoLandscapeFullscreen();
 
   // Inicjalizacja interfejsu Menu Głównego, Ustawień oraz Pauzy
   uiManager.init({

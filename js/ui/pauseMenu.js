@@ -27,6 +27,7 @@ import {
 } from '../loadout/index.js';
 import { syncFormControls, switchTab as switchSettingsTab } from './settingsUI.js';
 import { bindQuickTap } from './uiState.js';
+import { toggleFullscreen, syncFullscreenButtonsUI } from './fullscreen.js';
 
 export const PAUSE_TABS = ['scoreboard', 'loadout', 'settings'];
 
@@ -615,6 +616,7 @@ export function openPauseTab(tabId = 'scoreboard', ui = pauseMenuState._uiRef) {
     renderPauseLoadoutTab();
   } else if (validTab === 'settings') {
     mountSettingsIntoPause(ui);
+    syncFullscreenButtonsUI();
   }
   syncPauseLoadoutPendingIndicator();
 }
@@ -648,6 +650,12 @@ export function ensurePauseMenuDOM() {
         <section class="pause-tab-pane active" id="pause-pane-scoreboard"></section>
         <section class="pause-tab-pane" id="pause-pane-loadout"></section>
         <section class="pause-tab-pane" id="pause-pane-settings">
+          <div class="pause-display-bar" id="pause-display-bar">
+            <span class="pause-display-label">TRYB WYŚWIETLANIA EKRANU</span>
+            <button type="button" class="ui-btn ui-btn-secondary pause-fs-btn" id="pause-btn-fullscreen">
+              <span data-fs-label>PEŁNY EKRAN</span>
+            </button>
+          </div>
           <div id="pause-settings-mount" class="pause-settings-mount"></div>
         </section>
       </div>
@@ -678,6 +686,16 @@ export function initPauseMenu(ui) {
       openPauseTab(btn.dataset.pauseTab || 'scoreboard', pauseMenuState._uiRef);
     });
   });
+
+  const pauseFullscreenBtn = document.getElementById('pause-btn-fullscreen');
+  if (pauseFullscreenBtn) {
+    pauseFullscreenBtn.addEventListener('mouseenter', () => playUiHover());
+    bindQuickTap(pauseFullscreenBtn, (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      playUiClick();
+      toggleFullscreen();
+    });
+  }
 
   const resumeBtn = document.getElementById('pause-btn-resume');
   if (resumeBtn) {
@@ -746,6 +764,7 @@ export function onEnterPausedState(ui) {
   }
 
   openPauseTab('scoreboard', ui);
+  syncFullscreenButtonsUI();
 }
 
 export function onLeavePausedState() {

@@ -33,6 +33,7 @@ import { saveSettings, syncFormControls } from './settingsUI.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorClassEditor, stopCreatorPreview } from './creatorUI.js';
 import { selectBriefingOperator, syncDeathmatchUI, updateMainMenuOperatorPreview } from './briefingUI.js';
+import { toggleFullscreen, syncFullscreenButtonsUI } from './fullscreen.js';
 import { networkState } from '../network/state.js';
 import { hostRoom, joinRoom, disconnectNetwork } from '../network/peerSession.js';
 import { getActiveRemotePlayers } from '../networkPlayers.js';
@@ -683,6 +684,7 @@ export function syncLobbyHubUI(ui = lobbyHubState._uiRef) {
   }
 
   renderLobbyHeroPreview(ui);
+  syncFullscreenButtonsUI();
   syncLobbyPingIndicator();
 }
 
@@ -746,6 +748,15 @@ function ensureLobbyHubDOM() {
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
           <span>USTAWIENIA</span>
+        </button>
+        <button type="button" class="lobby-tool-btn" id="lobby-btn-fullscreen" title="Przełącz tryb pełnoekranowy">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+          <span data-fs-label>PEŁNY EKRAN</span>
         </button>
         <button type="button" class="lobby-tool-btn" id="btn-arena-back" title="Powrót do ekranu startowego">START</button>
       </div>
@@ -1107,6 +1118,16 @@ export function initLobbyHub(ui) {
     });
   }
 
+  const fullscreenBtn = document.getElementById('lobby-btn-fullscreen');
+  if (fullscreenBtn) {
+    fullscreenBtn.addEventListener('mouseenter', () => playUiHover());
+    bindQuickTap(fullscreenBtn, (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      playUiClick();
+      toggleFullscreen();
+    });
+  }
+
   const arenaBackBtn = document.getElementById('btn-arena-back');
   if (arenaBackBtn) {
     arenaBackBtn.addEventListener('mouseenter', () => playUiHover());
@@ -1133,6 +1154,7 @@ export function initLobbyHub(ui) {
       playUiClick();
       selectBriefingOperator(ui, cls);
       renderLobbyHeroPreview(ui);
+  syncFullscreenButtonsUI();
     });
   });
 
