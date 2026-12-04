@@ -511,6 +511,43 @@ export function resetRemotePlayerRespawnState(rp, spawnOpts = {}) {
   }
 }
 
+/**
+ * Pelny reset stanu meczowego zdalnego gracza miedzy meczami (pancerz, helm, Juggernaut,
+ * statystyki K/D/PKT, bufor interpolacji oraz stan smierci/efektow).
+ */
+export function resetRemotePlayerMatchState(rp, spawnOpts = {}) {
+  if (!rp) return;
+  resetRemotePlayerRespawnState(rp, spawnOpts);
+  resetRemoteInterpolationBuffer(rp, false);
+
+  rp.isJuggernaut = false;
+  rp.juggernautDeployAnim = 0;
+  rp.hasVest = false;
+  rp.vestHp = 0;
+  rp.vestMaxHp = 60;
+  rp.hasHelmet = false;
+  rp.helmetHits = 0;
+  rp.headshotImmunityTimer = 0;
+  if (rp.visuals && typeof rp.visuals === 'object') {
+    rp.visuals.hasVest = false;
+    rp.visuals.hasHelmet = false;
+  }
+  if (rp.customVisuals && typeof rp.customVisuals === 'object') {
+    rp.customVisuals.hasVest = false;
+    rp.customVisuals.hasHelmet = false;
+  }
+
+  rp.kills = 0;
+  rp.deaths = 0;
+  rp.score = 0;
+  rp.headshots = 0;
+  rp.assists = 0;
+
+  const baseMaxHp = rp.currentClass?.stats?.maxHp || rp.currentClass?.stats?.hp || 100;
+  rp.maxHp = baseMaxHp;
+  rp.hp = baseMaxHp;
+}
+
 function resolveRemoteFloorSurfaceY(x, feetY, fallbackGroundY) {
   let floorY = fallbackGroundY;
   if (!Array.isArray(ARENA_PLATFORMS) || typeof x !== 'number') return floorY;

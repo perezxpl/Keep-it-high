@@ -48,6 +48,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 
 ### Postać Gracza (`js/player/`)
 - `js/player/state.js` — domyślne statystyki, fabryka instancji (`createPlayerInstance`), zmiana klasy (`setPlayerClass`), skok.
+- `js/player/matchReset.js` — centralny reset tymczasowego stanu meczowego (`resetCombatantMatchState`, `resetAllMatchState`).
 - `js/player/index.js` — główna pętla fizyki i cyklu życia postaci w klatce (`updatePlayer`).
 - `js/player/actions.js` — akcje bojowe: kopnięcie Spartan Kick, rzut granatem.
 - `js/player/locomotion.js` — trajektorie stóp, chód, bieg, sprint i kucanie (`evaluateCrouchState`).
@@ -151,6 +152,6 @@ Watchdog monitoruje: `TELEPORT_ANOMALY`, `BLOCK_PENETRATION`, `FALLING_BLOCK_GLI
 ## 8. Build Produkcyjny (`esbuild`) i Bramka CI (`.github/workflows/static.yml`)
 - **Praca lokalna bez zmian**: lokalnie gra uruchamia się bezpośrednio ze źródłowego `index.html`, `js/main.js` i `css/*.css` (bez żadnego etapu budowania).
 - **Komendy CI / produkcyjne**:
-  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/` (w tym `scripts/test-pause-menu-loadout.js`, `scripts/test-mp-interpolation-prediction.js`, `scripts/test-weapon-drops-physics.js`, `scripts/test-fullscreen-pwa.js`).
+  - `npm run test:ci` — uruchamia pakiet czystych testów jednostkowych Node w `scripts/` (w tym `scripts/test-pause-menu-loadout.js`, `scripts/test-mp-interpolation-prediction.js`, `scripts/test-weapon-drops-physics.js`, `scripts/test-fullscreen-pwa.js`, `scripts/test-match-state-isolation.js`).
   - `npm run build` — generuje produkcyjny katalog `dist/` (`scripts/build-static.mjs` + `esbuild` dla 1 paczki JS i 1 paczki CSS + kopia `assets/`).
 - Katalog `dist/` jest objęty `.gitignore` i ignorowany przez `scripts/verify-syntax.js`; generuje się go wyłącznie automatycznie w CI przed publikacją GitHub Pages lub lokalnie na żądanie.

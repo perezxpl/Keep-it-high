@@ -23,6 +23,7 @@ import {
   throwTacticalGrenade, prepareGrenadeThrow, releaseGrenadeThrow,
   drawGrenadeTrajectory, isCeilingBlockingStand
 } from './player.js';
+import { resetAllMatchState } from './player/matchReset.js';
 import { drawPlayerNameplate } from './player/renderer/nameplate.js';
 import { updateProjectiles, drawProjectiles } from './projectiles.js';
 import { renderArenaBackground, renderArenaForeground, getActiveArena, DEBUG_COLLIDERS, drawDebugColliders, isDebugCollidersEnabled, drawArenaOverscrollMaskAndFrame } from './renderer.js';
@@ -46,7 +47,7 @@ import {
   sendObstacleAdd, sendObstacleRemove, sendObstacleClear, sendObstacleUndo,
   sendArenaSwitch, updateRemotePlayer, sendBotsState, updateRemoteBots, sendReturnToLobby,
   isChatActive, openChat, closeChat, updateCursorVisibility, getActiveRemotePlayers,
-  isMatchHost, isMatchClient, isMatchActive
+  resetRemotePlayerMatchState, isMatchHost, isMatchClient, isMatchActive
 } from './network.js';
 import { flushNetworkQueue } from './networkQueue.js';
 import { syncMpRosterUI } from './networkUI.js';
@@ -60,7 +61,7 @@ import { uiManager, playUiClick, playUiHover, playUiPause, playUiResume } from '
 import { initAutoLandscapeFullscreen } from './ui/fullscreen.js';
 import { initAudio, setAudioGameState, updateAudio } from './audio/index.js';
 import { recordKill, recordDeath } from './progression.js';
-import { updateDeathmatch, resetDeathmatchState, refreshDeathmatchParticipants, deathmatchState, isDeathmatchFFA } from './deathmatch/index.js';
+import { initDeathmatch, updateDeathmatch, resetDeathmatchState, refreshDeathmatchParticipants, deathmatchState, isDeathmatchFFA } from './deathmatch/index.js';
 import { initKillstreaks, initKillstreakSelectorUI, updateKillstreaks, drawKillstreakWorld, drawKillstreakHUD, registerKillstreakKill, resetKillstreak } from './killstreaks/index.js';
 import { initPickups, resetPickups, updatePickups, drawPickupsWorld, drawPickupPrompt } from './pickup/index.js';
 import { initLighting, updateLighting, drawLighting, drawShockwaves, drawCinematicVignette } from './lighting/index.js';
@@ -296,72 +297,23 @@ window.shootWeapon = shootWeapon;
 window.WEAPONS = WEAPONS;
 
 export function startRound() {
-  resetArena();
-  if (!isZombieModeActive()) {
-    resetZombieState();
-  }
-  notifyRoundStart();
-  if (player) {
-    player.hp = player.maxHp || player.currentClass?.stats?.hp || 100;
-    player.isDead = false;
-    player._droppedWeaponThisDeath = false;
-    player._calloutDeathRecorded = false;
-    player.killerBulletId = null;
-    player.killedByHeadshot = false;
-    player.ragdoll = null;
-    player.staggerTimer = 0;
-    player.prevX = player.x;
-    player.prevY = player.y;
-    player.oldX = player.x;
-    player.oldY = player.y;
-    player.vx = 0;
-    player.vy = 0;
-    player.airVx = 0;
-    player.knockbackVx = 0;
-    player.knockbackVy = 0;
-    if (player.ammo) {
-      const wepDefaults = {
-        AK47: { currentAmmo: 30, reserveAmmo: 90 },
-        SHOTGUN: { currentAmmo: 8, reserveAmmo: 64 },
-        SNIPER: { currentAmmo: 5, reserveAmmo: 25 },
-        GLOCK: { currentAmmo: 17, reserveAmmo: 68 },
-        REVOLVER: { currentAmmo: 6, reserveAmmo: 36 },
-        SAWED_OFF: { currentAmmo: 2, reserveAmmo: 18 },
-        RPG7: { currentAmmo: 1, reserveAmmo: 3 },
-        FLAMETHROWER: { currentAmmo: 100, reserveAmmo: 200 },
-        MINIGUN: { currentAmmo: 150, reserveAmmo: 300 }
-      };
-      for (const [wepId, def] of Object.entries(wepDefaults)) {
-        if (player.ammo[wepId]) {
-          player.ammo[wepId].currentAmmo = def.currentAmmo;
-          player.ammo[wepId].reserveAmmo = def.reserveAmmo;
-          player.ammo[wepId].isReloading = false;
-          player.ammo[wepId].reloadTimer = 0;
-        }
-      }
-    }
-  }
   const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
-  for (const b of activeBots) {
-    if (b.active) {
-      b.hp = b.maxHp || b.currentClass?.stats?.hp || 100;
-      b.isDead = false;
-      b._droppedWeaponThisDeath = false;
-      b.isAcidDying = false;
-      if (b.acidDeath) b.acidDeath.active = false;
-      b.ragdoll = null;
-      b.staggerTimer = 0;
-      b.respawnTimer = 0;
-      b.prevX = b.x;
-      b.prevY = b.y;
-      b.oldX = b.x;
-      b.oldY = b.y;
-      b.vx = 0;
-      b.vy = 0;
-      b.airVx = 0;
-      b.knockbackVx = 0;
-      b.knockbackVy = 0;
-    }
+  const activeRemotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : [];
+  resetAllMatchState({
+    player,
+    bots: activeBots,
+    remotePlayers: activeRemotes,
+    networkState,
+    resetArenaFn: resetArena,
+    resetRemotePlayerMatchFn: resetRemotePlayerMatchState,
+    resetArena: true,
+    resetDeathmatch: false,
+    resetZombie: true,
+    resetHazards: true
+  });
+  notifyRoundStart();
+  if (typeof isMatchActive === 'function' && isMatchActive() && player) {
+    sendPlayerState(player);
   }
 }
 window.startRound = startRound;
@@ -374,20 +326,32 @@ export function concludeMatchAndReturnToLobby(options = {}) {
   if (isMatchConcluding) return;
   isMatchConcluding = true;
 
-  // 1. Zakończenie rozgrywki i reset wszystkich stanów bitewnych
-  resetDeathmatchState();
-  if (typeof resetKillstreak === 'function') {
-    resetKillstreak();
-  }
-  resetCalloutMatchState();
-  resetPickups();
-  startRound();
+  // 1. Centralny reset wszystkich stanów meczowych (pancerz, killstreaki, ekwipunek, arena, statystyki)
+  const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
+  const activeRemotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : [];
+  resetAllMatchState({
+    player,
+    bots: activeBots,
+    remotePlayers: activeRemotes,
+    networkState,
+    resetArenaFn: resetArena,
+    resetRemotePlayerMatchFn: resetRemotePlayerMatchState,
+    resetArena: true,
+    resetDeathmatch: true,
+    resetZombie: true,
+    forceResetZombie: true,
+    resetHazards: true
+  });
+  notifyRoundStart();
 
   // 2. Obsługa trybu sieciowego P2P oraz dedykowanego serwera WebSocket
   const isWsMultiplayer = !!(wsState && wsState.connected);
   const isP2PMultiplayer = !!(networkState && networkState.isConnected);
   const isMultiplayer = isWsMultiplayer || isP2PMultiplayer;
 
+  if (isMultiplayer && player) {
+    sendPlayerState(player);
+  }
   if (isWsMultiplayer) {
     wsState.status = 'matched';
   }
@@ -1428,16 +1392,31 @@ if (typeof window !== 'undefined') {
     },
     onRestartRound: () => {
       startRound();
+      initDeathmatch(player, (typeof getActiveBots === 'function') ? getActiveBots() : [bot], remotePlayer);
       setGameState('PLAYING');
     },
     onChangeClass: () => {
       setGameState('CLASS_SELECT');
     },
     onReturnToMenu: () => {
+      const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
+      const activeRemotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : [];
+      resetAllMatchState({
+        player,
+        bots: activeBots,
+        remotePlayers: activeRemotes,
+        networkState,
+        resetArenaFn: resetArena,
+        resetRemotePlayerMatchFn: resetRemotePlayerMatchState,
+        resetArena: true,
+        resetDeathmatch: true,
+        resetZombie: true,
+        forceResetZombie: true,
+        resetHazards: true
+      });
       if (typeof disconnectNetwork === 'function') {
         disconnectNetwork();
       }
-      startRound();
       setGameState('MENU');
     },
     getMatchInfo: () => {

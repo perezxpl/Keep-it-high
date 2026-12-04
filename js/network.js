@@ -29,6 +29,7 @@ import {
   applyTeamVisualsToRemotePlayer,
   triggerRemotePlayerDeathRagdoll,
   resetRemotePlayerRespawnState,
+  resetRemotePlayerMatchState,
   resolveRemotePhysicsGroundY,
   MAX_MATCH_PLAYERS,
   MAX_REMOTE_PLAYERS
@@ -127,6 +128,7 @@ export {
   applyTeamVisualsToRemotePlayer,
   triggerRemotePlayerDeathRagdoll,
   resetRemotePlayerRespawnState,
+  resetRemotePlayerMatchState,
   resolveRemotePhysicsGroundY,
   MAX_MATCH_PLAYERS,
   MAX_REMOTE_PLAYERS,

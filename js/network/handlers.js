@@ -24,6 +24,7 @@ import {
   applyRemoteRankMetadata,
   triggerRemotePlayerDeathRagdoll,
   resetRemotePlayerRespawnState,
+  resetRemotePlayerMatchState,
   resolveRemotePhysicsGroundY
 } from '../networkPlayers.js';
 import { wsState } from '../networkWebSocket.js';
@@ -908,7 +909,7 @@ export function handleNetworkData(data, senderPeerId = null) {
     case 'start_game': {
       closeMultiplayerModal();
       for (const rp of getActiveRemotePlayers()) {
-        resetRemotePlayerRespawnState(rp);
+        resetRemotePlayerMatchState(rp);
       }
       if (typeof window !== 'undefined' && typeof window.startRound === 'function') {
         window.startRound();
