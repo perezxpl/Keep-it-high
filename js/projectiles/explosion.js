@@ -198,6 +198,10 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
       const sendDmg = (typeof window !== 'undefined' && window.sendDamageEvent) ? window.sendDamageEvent : null;
       if (typeof sendDmg === 'function' && isNetConnected && shooter && !shooter.isRemote) {
         if (ch.isRemote) {
+          const expImpVxSend = Math.round(Math.max(-18, Math.min(18, normX * impulse * 1.0)) * 100) / 100;
+          const expImpVySend = Math.round(Math.max(-6.5, Math.min(10, normY * impulse * 0.75 - 1.5)) * 100) / 100;
+          ch.lastDamageImpulse = { vx: expImpVxSend, vy: expImpVySend };
+          ch.lastDamageHitPoint = { x: chCenterX, y: chCenterY };
           sendDmg({
             target: 'player',
             targetId: ch.peerId || null,
@@ -207,6 +211,8 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
             hitX: chCenterX,
             hitY: chCenterY,
             relHitY: (typeof groundY === 'number') ? (groundY - chCenterY) : 0,
+            impVx: expImpVxSend,
+            impVy: expImpVySend,
             weaponId: 'GRENADE'
           });
         } else if (ch.isZombie && !isNetHost) {

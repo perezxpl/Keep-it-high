@@ -31,7 +31,13 @@ import {
 } from '../killstreaks/index.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
 import { recordKill } from '../progression.js';
-import { remotePlayers, getActiveRemotePlayers, getOrCreateRemotePlayer } from '../networkPlayers.js';
+import {
+  remotePlayers,
+  getActiveRemotePlayers,
+  getOrCreateRemotePlayer,
+  triggerRemotePlayerDeathRagdoll,
+  resolveRemotePhysicsGroundY
+} from '../networkPlayers.js';
 import { wsState } from '../networkWebSocket.js';
 import {
   networkState,
@@ -39,7 +45,9 @@ import {
   isMatchHost,
   getLocalNetworkId,
   resolveRemoteSender,
-  resolveEffectiveCollisionHeight
+  resolveEffectiveCollisionHeight,
+  encodeNetworkY,
+  decodeNetworkY
 } from './state.js';
 import { sendKillBroadcast } from './senders.js';
 
@@ -91,6 +99,17 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
     triggerScreenShake(isSpartan ? 12 : 5);
 
     if (player.hp <= 0 && !player.isDead) {
+      const kickImpVx = (typeof data.impVx === 'number')
+        ? data.impVx
+        : ((typeof data.vx === 'number') ? Math.max(-18, Math.min(18, data.vx * 0.75)) : attackerFacing * 7.5);
+      const kickImpVy = (typeof data.impVy === 'number')
+        ? data.impVy
+        : ((typeof data.vy === 'number') ? Math.max(-6, Math.min(8, data.vy * 0.6)) : -2.2);
+      player.deathImpulse = { vx: kickImpVx, vy: kickImpVy };
+      player.deathHitPoint = { x: hitPtX, y: hitPtY };
+      player.lastDamageImpulse = player.deathImpulse;
+      player.lastDamageHitPoint = player.deathHitPoint;
+      player._deathEpoch = (player._deathEpoch || 0) + 1;
       player.isDead = true;
       player.killer = attacker;
       player.killerBulletId = null;
@@ -113,6 +132,17 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
         victimTeam: player.team || null,
         victimType: 'PLAYER',
         bulletId: null,
+        weaponId: data.weaponId || 'SPARTAN_KICK',
+        impVx: Math.round(kickImpVx * 100) / 100,
+        impVy: Math.round(kickImpVy * 100) / 100,
+        hitX: Math.round(hitPtX * 10) / 10,
+        hitY: Math.round(hitPtY * 10) / 10,
+        relHitY: encodeNetworkY(hitPtY, GROUND_Y),
+        facing: player.facing || 1,
+        deathEpoch: player._deathEpoch,
+        victimX: Math.round(player.x * 10) / 10,
+        victimY: Math.round(player.y * 10) / 10,
+        relVictimY: encodeNetworkY(player.y, GROUND_Y),
         x: player.x,
         y: player.y - 52
       });
@@ -173,6 +203,12 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
   totalDamage = vestRes.totalDamage;
   vestAbsorbed = vestRes.vestAbsorbed;
 
+  const fallbackImpVx = attackerFacing * (data.weaponId === 'SHOTGUN' || data.weaponId === 'SAWED_OFF' ? 9.5 : 5.5);
+  const resolvedImpVx = (typeof data.impVx === 'number') ? data.impVx : fallbackImpVx;
+  const resolvedImpVy = (typeof data.impVy === 'number') ? data.impVy : (data.isHeadshot ? -1.4 : -0.9);
+  player.lastDamageImpulse = { vx: resolvedImpVx, vy: resolvedImpVy };
+  player.lastDamageHitPoint = { x: hitPtX, y: hitPtY };
+
   player.hp = Math.max(0, (player.hp !== undefined ? player.hp : 100) - totalDamage);
   player.lastAttacker = attacker;
   player.lastAttackerTimer = 240;
@@ -193,6 +229,9 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
 
   if (player.hp <= 0 && !player.isDead) {
     const fatalHeadshot = Boolean(data.isHeadshot && !helmetAbsorbed && !isMeleeStrikeWeapon(data.weaponId));
+    player.deathImpulse = { vx: resolvedImpVx, vy: resolvedImpVy };
+    player.deathHitPoint = { x: hitPtX, y: hitPtY };
+    player._deathEpoch = (player._deathEpoch || 0) + 1;
     player.isDead = true;
     player.killer = attacker;
     player.killerBulletId = data.bulletId || null;
@@ -213,8 +252,21 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
       victimId: myNetId || 'player',
       victimName: localName,
       victimTeam: player.team || null,
+      victimType: 'PLAYER',
       bulletId: data.bulletId || null,
+      weaponId: data.weaponId || null,
       isHeadshot: fatalHeadshot,
+      decapitated: !!player.decapitated,
+      impVx: Math.round(resolvedImpVx * 100) / 100,
+      impVy: Math.round(resolvedImpVy * 100) / 100,
+      hitX: Math.round(hitPtX * 10) / 10,
+      hitY: Math.round(hitPtY * 10) / 10,
+      relHitY: encodeNetworkY(hitPtY, GROUND_Y),
+      facing: player.facing || 1,
+      deathEpoch: player._deathEpoch,
+      victimX: Math.round(player.x * 10) / 10,
+      victimY: Math.round(player.y * 10) / 10,
+      relVictimY: encodeNetworkY(player.y, GROUND_Y),
       x: player.x,
       y: player.y - 52
     });
@@ -485,6 +537,40 @@ export function handleKillEventPacket(data, senderPeerId) {
     (!wsState?.connected && data.killerId === 'remotePlayer' && !remotePlayers.has(data.killerId) && (!isMatchHost() || data.victimId !== 'player'))
   );
 
+  let victimObj = (data.victimId && remotePlayers.has(data.victimId)) ? remotePlayers.get(data.victimId) : null;
+  if (!victimObj && !isVictimMe && data.victimType !== 'BOT' && data.victimType !== 'ZOMBIE') {
+    const fallbackSender = resolveRemoteSender(data.victimId || senderPeerId);
+    if (fallbackSender && fallbackSender.active && !fallbackSender.isBot && !fallbackSender.isZombie) {
+      if (!data.victimId || data.victimId === 'player' || fallbackSender.peerId === data.victimId || (!wsState?.connected && remotePlayers.size <= 1)) {
+        victimObj = fallbackSender;
+      }
+    }
+  }
+
+  if (!isVictimMe && victimObj && !victimObj.isBot && !victimObj.isZombie) {
+    if (!victimObj.hasReceivedState && typeof data.victimX === 'number') {
+      victimObj.x = data.victimX;
+      const decY = decodeNetworkY(data.victimY, data.relVictimY, GROUND_Y);
+      if (typeof decY === 'number') victimObj.y = decY;
+      victimObj.hasReceivedState = true;
+    }
+    victimObj._deathLifeEpoch = victimObj._lastLifeEpoch ?? 0;
+    const deathImp = (typeof data.impVx === 'number')
+      ? { vx: data.impVx, vy: (typeof data.impVy === 'number' ? data.impVy : -1.2) }
+      : (victimObj.lastDamageImpulse || null);
+    const decodedHitY = decodeNetworkY(data.hitY, data.relHitY, GROUND_Y);
+    const deathHitPt = (typeof data.hitX === 'number' && typeof decodedHitY === 'number')
+      ? { x: data.hitX, y: decodedHitY }
+      : (victimObj.lastDamageHitPoint || null);
+    triggerRemotePlayerDeathRagdoll(victimObj, {
+      deathImpulse: deathImp,
+      deathHitPoint: deathHitPt,
+      deathEpoch: data.deathEpoch,
+      decapitated: !!data.decapitated,
+      groundY: resolveRemotePhysicsGroundY(GROUND_Y)
+    });
+  }
+
   if (isVictimMe) {
     resetKillstreak();
     player._calloutDeathRecorded = true;
@@ -502,7 +588,6 @@ export function handleKillEventPacket(data, senderPeerId) {
       killerTeam: data.killerTeam || null
     });
   } else if (isKillerMe) {
-    const victimObj = (data.victimId && remotePlayers.has(data.victimId)) ? remotePlayers.get(data.victimId) : null;
     const resolvedVictimType = data.victimType || (data.isZombie ? 'ZOMBIE' : (victimObj && victimObj.isBot ? 'BOT' : 'PLAYER'));
     recordKill({
       targetType: resolvedVictimType,

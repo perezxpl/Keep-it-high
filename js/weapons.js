@@ -206,6 +206,32 @@ export function startMeleeAttack(shooter, weapon, overrideAngle) {
   }
 }
 
+function dispatchWeaponNetworkDamage(char, payload, isNetConnected, isNetHost, impulse = null) {
+  const sendDmg = (typeof window !== 'undefined' && typeof window.sendDamageEvent === 'function')
+    ? window.sendDamageEvent
+    : null;
+  if (!isNetConnected || !sendDmg || !char) return;
+  if (char.isRemote) {
+    if (impulse) {
+      char.lastDamageImpulse = { vx: impulse.vx, vy: impulse.vy };
+      if (typeof payload.hitX === 'number' && typeof payload.hitY === 'number') {
+        char.lastDamageHitPoint = { x: payload.hitX, y: payload.hitY };
+      }
+    }
+    sendDmg({ target: 'player', targetId: char.peerId || null, ...payload });
+  } else if (char.isZombie && !isNetHost) {
+    sendDmg({ target: 'zombie', zombieId: char.id, ...payload });
+  } else if (char.isBot && !isNetHost) {
+    const activeBots = (typeof window.getActiveBots === 'function')
+      ? window.getActiveBots()
+      : (Array.isArray(window.bots) ? window.bots : []);
+    const bIdx = activeBots.indexOf(char);
+    if (bIdx !== -1) {
+      sendDmg({ target: 'bot', botIdx: bIdx, botId: char.botId || char.id, ...payload });
+    }
+  }
+}
+
 export function executeMeleeAttack(shooter, weapon, overrideAngle) {
   startMeleeAttack(shooter, weapon, overrideAngle);
 }
@@ -516,47 +542,18 @@ function updateMeleeCollision(shooter, ms) {
         }
       }
 
-      if (isNetConnected && typeof window !== 'undefined' && typeof window.sendDamageEvent === 'function') {
-        if (t.isRemote) {
-          window.sendDamageEvent({
-            target: 'player',
-            targetId: t.peerId || null,
-            damage: dmg,
-            isHeadshot,
-            isTorsoShot: !isHeadshot && !isLegshot,
-            hitX,
-            hitY,
-            weaponId: ms.weaponId
-          });
-        } else if (t.isZombie && !isNetHost) {
-          window.sendDamageEvent({
-            target: 'zombie',
-            zombieId: t.id,
-            damage: dmg,
-            isHeadshot,
-            isTorsoShot: !isHeadshot && !isLegshot,
-            hitX,
-            hitY,
-            weaponId: ms.weaponId
-          });
-        } else if (t.isBot && !isNetHost) {
-          const activeBots = (typeof window.getActiveBots === 'function') ? window.getActiveBots() : [];
-          const bIdx = activeBots.indexOf(t);
-          if (bIdx !== -1) {
-            window.sendDamageEvent({
-              target: 'bot',
-              botIdx: bIdx,
-              botId: t.botId || t.id,
-              damage: dmg,
-              isHeadshot,
-              isTorsoShot: !isHeadshot && !isLegshot,
-              hitX,
-              hitY,
-              weaponId: ms.weaponId
-            });
-          }
-        }
-      }
+      const meleeImpVx = Math.round(facing * 6.5 * 100) / 100;
+      const meleeImpVy = (isHeadshot || hitY <= t.y + 24) ? 2.5 : 1.2;
+      dispatchWeaponNetworkDamage(t, {
+        damage: dmg,
+        isHeadshot,
+        isTorsoShot: !isHeadshot && !isLegshot,
+        hitX,
+        hitY,
+        impVx: meleeImpVx,
+        impVy: meleeImpVy,
+        weaponId: ms.weaponId
+      }, isNetConnected, isNetHost, { vx: meleeImpVx, vy: meleeImpVy });
 
       ms.hitTargets.add(t);
       if (!cfg.cleave) {
@@ -1738,57 +1735,28 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
       }
 
       // Synchronizacja zadanych obrażeń w grze sieciowej
-      const sendDmg = (typeof window !== 'undefined' && window.sendDamageEvent) ? window.sendDamageEvent : null;
-      if (isNetConnected && typeof sendDmg === 'function') {
-        if (closestChar.isRemote) {
-          sendDmg({
-            target: 'player',
-            targetId: closestChar.peerId || null,
-            damage: b.damage,
-            isHeadshot,
-            isTorsoShot,
-            hitX: hitPtX,
-            hitY: hitPtY,
-            relHitY: ((typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : (typeof groundY === 'number' ? groundY : hitPtY)) - hitPtY,
-            weaponId: b.weaponId,
-            bulletId: b.bulletId || null,
-            shotBurstId: b.shotBurstId || null
-          });
-        } else if (closestChar.isZombie && !isNetHost) {
-          sendDmg({
-            target: 'zombie',
-            zombieId: closestChar.id,
-            damage: b.damage,
-            isHeadshot,
-            isTorsoShot,
-            hitX: hitPtX,
-            hitY: hitPtY,
-            relHitY: ((typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : (typeof groundY === 'number' ? groundY : hitPtY)) - hitPtY,
-            weaponId: b.weaponId,
-            bulletId: b.bulletId || null
-          });
-        } else if (closestChar.isBot && !isNetHost) {
-          const activeBots = (typeof window !== 'undefined' && typeof window.getActiveBots === 'function')
-            ? window.getActiveBots()
-            : (typeof window !== 'undefined' && Array.isArray(window.bots) ? window.bots : []);
-          const bIdx = activeBots.indexOf(closestChar);
-          if (bIdx !== -1) {
-            sendDmg({
-              target: 'bot',
-              botIdx: bIdx,
-              damage: b.damage,
-              isHeadshot,
-              isTorsoShot,
-              hitX: hitPtX,
-              hitY: hitPtY,
-              relHitY: ((typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : (typeof groundY === 'number' ? groundY : hitPtY)) - hitPtY,
-              weaponId: b.weaponId,
-              bulletId: b.bulletId || null,
-              shotBurstId: b.shotBurstId || null
-            });
-          }
-        }
-      }
+      const isShotgunBullet = (b.weaponId === 'SHOTGUN' || b.weaponId === 'SAWED_OFF');
+      const pushMultBullet = Math.min(2.0, b.ragdollPushMult || (isShotgunBullet ? 1.8 : 0.85));
+      const clampedBulletImpVx = Math.round(Math.max(-13, Math.min(13, b.vx * 0.35 * pushMultBullet)) * 100) / 100;
+      const liftBullet = isShotgunBullet ? -0.8 : 0;
+      const bulletImpVy = Math.round((isLegshot ? (-0.6 + liftBullet * 0.5) : (isHeadshot ? (-1.2 + liftBullet) : (-0.8 + liftBullet))) * 100) / 100;
+      const relHitY = ((typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : (typeof groundY === 'number' ? groundY : hitPtY)) - hitPtY;
+
+      dispatchWeaponNetworkDamage(closestChar, {
+        damage: b.damage,
+        isHeadshot,
+        isTorsoShot,
+        isLegshot: !!isLegshot,
+        hitX: hitPtX,
+        hitY: hitPtY,
+        relHitY,
+        impVx: clampedBulletImpVx,
+        impVy: bulletImpVy,
+        ragdollPushMult: pushMultBullet,
+        weaponId: b.weaponId,
+        bulletId: b.bulletId || null,
+        shotBurstId: b.shotBurstId || null
+      }, isNetConnected, isNetHost, { vx: clampedBulletImpVx, vy: bulletImpVy });
 
       const isShotgun = (b.weaponId === 'SHOTGUN' || b.weaponId === 'SAWED_OFF');
 
@@ -1950,10 +1918,20 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
           };
         }
 
-        if (closestChar.isZombie) {
+        if (closestChar.isZombie || closestChar.isRemote) {
           closestChar.vx = closestChar.deathImpulse ? closestChar.deathImpulse.vx : clampedVx;
           closestChar.vy = closestChar.deathImpulse ? closestChar.deathImpulse.vy : -1.5;
           closestChar.onGround = false;
+          closestChar.isJumping = false;
+          closestChar.isJetpacking = false;
+        }
+        if (closestChar.isRemote) {
+          closestChar._deathTimestamp = Date.now();
+          closestChar._deathOriginX = closestChar.x;
+          closestChar._deathOriginY = closestChar.y;
+          closestChar._deathLifeEpoch = closestChar._lastLifeEpoch ?? 0;
+          closestChar._hasAuthoritativeDeathImpulse = true;
+          closestChar._ragdollDeathActive = false;
         }
 
         // Reset ragdolla wymusza świeżą inicjalizację z aktualnej pozycji

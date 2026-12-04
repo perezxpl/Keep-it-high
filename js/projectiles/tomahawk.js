@@ -370,6 +370,10 @@ export class ThrownTomahawk {
 
             if (isNetConnected && this.shooter && !this.shooter.isRemote && typeof window !== 'undefined' && typeof window.sendDamageEvent === 'function') {
               if (ch.isRemote) {
+                const tomImpVx = Math.round(Math.sign(this.vx || 1) * (isHeadshot ? 7.5 : 5.5) * 100) / 100;
+                const tomImpVy = -1.8;
+                ch.lastDamageImpulse = { vx: tomImpVx, vy: tomImpVy };
+                ch.lastDamageHitPoint = { x: this.x, y: this.y };
                 window.sendDamageEvent({
                   target: 'player',
                   targetId: ch.peerId || null,
@@ -378,6 +382,8 @@ export class ThrownTomahawk {
                   isTorsoShot,
                   hitX: this.x,
                   hitY: this.y,
+                  impVx: tomImpVx,
+                  impVy: tomImpVy,
                   weaponId: 'TOMAHAWK'
                 });
               } else if (ch.isZombie && !isNetHost) {

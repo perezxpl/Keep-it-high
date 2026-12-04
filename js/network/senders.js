@@ -34,8 +34,10 @@ export function sendPlayerState(localPlayer) {
     !localPlayer.isKickCharging
   );
   const minInterval = (wsState && wsState.connected) ? (isIdle ? 100 : 33) : 20;
-  if (now - networkState.lastStateSent < minInterval) return;
+  const deathTransition = (Boolean(localPlayer.isDead) !== Boolean(networkState._lastSentIsDead));
+  if (!deathTransition && (now - networkState.lastStateSent < minInterval)) return;
   networkState.lastStateSent = now;
+  networkState._lastSentIsDead = !!localPlayer.isDead;
   networkState._pStateSeq = (networkState._pStateSeq || 0) + 1;
 
   const activeVisuals = { ...(typeof getLocalPlayerCustomVisuals === 'function' ? getLocalPlayerCustomVisuals() : {}), ...(localPlayer.customVisuals || {}) };
@@ -110,6 +112,19 @@ export function sendPlayerState(localPlayer) {
       vestMaxHp: Math.round(localPlayer.vestMaxHp || 60),
       isJuggernaut: !!localPlayer.isJuggernaut,
       isDead: !!localPlayer.isDead,
+      lifeEpoch: localPlayer._lifeEpoch || 0,
+      deathEpoch: localPlayer._deathEpoch || 0,
+      spawnProtectionTimer: Math.max(0, Math.round(localPlayer.spawnProtectionTimer || 0)),
+      ...(localPlayer.isDead && localPlayer.deathImpulse ? {
+        impVx: Math.round((localPlayer.deathImpulse.vx || 0) * 100) / 100,
+        impVy: Math.round((localPlayer.deathImpulse.vy || 0) * 100) / 100,
+        decapitated: !!localPlayer.decapitated
+      } : {}),
+      ...(localPlayer.isDead && localPlayer.deathHitPoint ? {
+        hitX: Math.round(localPlayer.deathHitPoint.x * 10) / 10,
+        hitY: Math.round(localPlayer.deathHitPoint.y * 10) / 10,
+        relHitY: encodeNetworkY(localPlayer.deathHitPoint.y, refGroundY)
+      } : {}),
       selectedClass: localPlayer.selectedClass || localPlayer.currentClass?.id || 'STRIKER',
       classId: localPlayer.currentClass?.id || localPlayer.selectedClass || 'STRIKER',
       ...(visualsToSend ? { customVisuals: visualsToSend } : {}),

@@ -5,8 +5,11 @@
 // =============================================================================
 
 import { createPlayerInstance, setPlayerClass, getJetpackNozzlePos } from './player.js';
+import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
 import { WEAPONS } from './weapons.js';
-import { GROUND_Y, spawnJetpackSparks } from './world.js';
+import { extinguishCombatant } from './weapons/flamethrower.js';
+import { getActiveArena } from './arenas/index.js';
+import { GROUND_Y, spawnJetpackSparks, spawnBloodDrip, spawnBloodFountain } from './world.js';
 import { getJetpackFlamePalette } from './player/jetpack.js';
 
 export const MAX_MATCH_PLAYERS = 6;
@@ -133,7 +136,17 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
     hp: 100,
     maxHp: 100,
     isDead: false,
-    respawnTimer: 0
+    respawnTimer: 0,
+    _ragdollDeathActive: false,
+    _hasAuthoritativeDeathImpulse: false,
+    _activeDeathEpoch: null,
+    _deathTimestamp: 0,
+    _deathOriginX: null,
+    _deathOriginY: null,
+    _deathLifeEpoch: null,
+    _lastLifeEpoch: 0,
+    lastDamageImpulse: null,
+    lastDamageHitPoint: null
   });
 
   if (classId) {
@@ -240,20 +253,258 @@ export function applyTeamVisualsToRemotePlayer(p, team) {
 }
 
 /**
- * Aktualizacja i interpolacja pozycji wszystkich aktywnych zdalnych graczy w klatce update()
- * @param {number} groundY - Wysokosc podloza aktywnej areny
+ * Wyznacza efektywna wysokosc podloza aktywnej areny dla fizyki ragdolla zdalnych graczy
+ * (niezaleznie od wysokosci viewportu GROUND_Y uzywanej przy dekodowaniu pakietow relY).
  */
-export function updateAllRemotePlayers(groundY) {
+export function resolveRemotePhysicsGroundY(fallbackGroundY = GROUND_Y) {
+  const baseY = (typeof fallbackGroundY === 'number' && !Number.isNaN(fallbackGroundY) && fallbackGroundY > 0)
+    ? fallbackGroundY
+    : 1000;
+  const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+  const aId = curArena?.id || curArena?.alias || '';
+  if (aId === 'arena-2' || aId === 'ARENA_2') return Math.max(baseY, 1600);
+  if (aId === 'arena-3' || aId === 'arena-4') return Math.max(baseY, 1200);
+  if (aId === 'arena-5') {
+    if (typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') {
+      return window.arena5State.currentFloorY;
+    }
+    return Math.max(baseY, 1200);
+  }
+  return baseY;
+}
+
+/**
+ * Uruchamia ragdoll dla zabitego zdalnego gracza (z deduplikacja i impulsem trafienia).
+ */
+export function triggerRemotePlayerDeathRagdoll(rp, options = {}) {
+  if (!rp) return false;
+  const incomingEpoch = (options.deathEpoch !== undefined && options.deathEpoch !== null) ? options.deathEpoch : null;
+
+  if (rp._ragdollDeathActive && rp.ragdoll && !options.force) {
+    // Jesli zgon byl najpierw wykryty fallbackiem (bez impulsu sieciowego),
+    // uzupelnij predkosc ragdolla gdy kill_event dotrze z impulsem w pierwszych klatkach.
+    if (options.deathImpulse && !rp._hasAuthoritativeDeathImpulse && (Date.now() - (rp._deathTimestamp || 0)) < 250) {
+      rp._hasAuthoritativeDeathImpulse = true;
+      rp.deathImpulse = {
+        vx: Number(options.deathImpulse.vx) || 0,
+        vy: Number(options.deathImpulse.vy) || -1.2
+      };
+      if (options.deathHitPoint) {
+        rp.deathHitPoint = { ...options.deathHitPoint };
+      }
+      const impVx = Math.max(-24, Math.min(24, rp.deathImpulse.vx));
+      const impVy = Math.max(-5.5, Math.min(8.0, rp.deathImpulse.vy));
+      const rag = rp.ragdoll;
+      rag.chest.oldX = rag.chest.x - impVx * 0.95;
+      rag.chest.oldY = rag.chest.y - impVy * 0.95;
+      rag.pelvis.oldX = rag.pelvis.x - impVx * 0.65;
+      rag.pelvis.oldY = rag.pelvis.y - impVy * 0.65;
+    }
+    if (options.decapitated && !rp.decapitated) {
+      rp.hasHead = false;
+      rp.decapitated = true;
+      rp.neckFountainTimer = 65;
+    }
+    return false;
+  }
+
+  const physicsGroundY = (typeof options.groundY === 'number' && options.groundY > 0)
+    ? options.groundY
+    : resolveRemotePhysicsGroundY(rp.groundY || GROUND_Y);
+
+  const rawImp = options.deathImpulse
+    || rp.deathImpulse
+    || rp.lastDamageImpulse
+    || {
+        vx: (typeof rp.vx === 'number' && Math.abs(rp.vx) > 0.5) ? (rp.vx * 0.9) : (-(rp.facing || 1) * 4.2),
+        vy: (typeof rp.vy === 'number' && Math.abs(rp.vy) > 0.5) ? Math.min(6, Math.max(-3.5, rp.vy * 0.6 - 1.0)) : -1.4
+      };
+
+  rp.isDead = true;
+  rp.hp = 0;
+  rp.onGround = false;
+  rp.isJumping = false;
+  rp.isJetpacking = false;
+  rp.isRunning = false;
+  rp.isAiming = false;
+  rp.isShooting = false;
+  rp.isCrouching = false;
+  rp.isProne = false;
+  rp.staggerTimer = 0;
+  rp.burnTimer = 0;
+  rp.burnIntensity = 0;
+  rp.burnAttacker = null;
+  rp.respawnTimer = (typeof options.respawnTimer === 'number') ? options.respawnTimer : 180;
+  rp.bleedTimer = 90;
+  rp.isSettled = false;
+
+  if (options.decapitated) {
+    rp.hasHead = false;
+    rp.decapitated = true;
+    rp.neckFountainTimer = 65;
+  }
+
+  rp.deathImpulse = {
+    vx: Number(rawImp.vx) || 0,
+    vy: Number(rawImp.vy) || -1.2
+  };
+  rp._hasAuthoritativeDeathImpulse = Boolean(options.deathImpulse || rp.lastDamageImpulse);
+  rp.deathHitPoint = options.deathHitPoint
+    || rp.deathHitPoint
+    || rp.lastDamageHitPoint
+    || { x: rp.x + (rp.w || 24) * 0.5, y: rp.y + 18 };
+  rp._deathTimestamp = Date.now();
+  rp._deathOriginX = rp.x;
+  rp._deathOriginY = rp.y;
+  if (incomingEpoch !== null) rp._activeDeathEpoch = incomingEpoch;
+  rp._ragdollDeathActive = true;
+  rp.ragdoll = null;
+  initPlayerRagdoll(rp, physicsGroundY);
+  if (rp.pose) {
+    rp.pose.initialized = false;
+  }
+  return true;
+}
+
+/**
+ * Czysto resetuje stan smierci i ragdolla zdalnego gracza przy odrodzeniu lub restarcie rundy.
+ */
+export function resetRemotePlayerRespawnState(rp, spawnOpts = {}) {
+  if (!rp) return;
+  rp.isDead = false;
+  rp._ragdollDeathActive = false;
+  rp._hasAuthoritativeDeathImpulse = false;
+  rp._activeDeathEpoch = null;
+  rp._deathTimestamp = 0;
+  rp._deathOriginX = null;
+  rp._deathOriginY = null;
+  rp._deathLifeEpoch = null;
+  rp.deathInitDone = false;
+  rp.ragdoll = null;
+  rp.deathImpulse = null;
+  rp.deathHitPoint = null;
+  rp.lastDamageImpulse = null;
+  rp.lastDamageHitPoint = null;
+  rp.severedHead = null;
+  rp.hasHead = true;
+  rp.decapitated = false;
+  rp.isGibbed = false;
+  rp.isAcidDying = false;
+  rp.acidDeath = {
+    active: false,
+    timer: 0,
+    maxDuration: 1.2,
+    splashTriggered: false,
+    dissolved: false
+  };
+  rp.bleedTimer = 0;
+  rp.neckFountainTimer = 0;
+  rp.respawnTimer = 0;
+  rp.corpseAngle = 0;
+  rp.corpseRotVel = 0;
+  rp.deathTilt = 0;
+  rp.deathRotVel = 0;
+  rp.isSettled = false;
+  rp.torsoTilt = 0;
+  rp.torsoTiltVel = 0;
+  rp.headBobVel = 0;
+  rp.pelvisY = -11.8;
+  rp.dismembered = {
+    armFront: false,
+    armBack: false,
+    legFront: false,
+    legBack: false
+  };
+  if (typeof extinguishCombatant === 'function') {
+    try { extinguishCombatant(rp); } catch (_) {}
+  }
+
+  if (typeof spawnOpts.x === 'number' && !Number.isNaN(spawnOpts.x)) {
+    rp.x = spawnOpts.x;
+    rp.targetX = spawnOpts.x;
+    rp.prevX = spawnOpts.x;
+    rp.oldX = spawnOpts.x;
+  }
+  if (typeof spawnOpts.y === 'number' && !Number.isNaN(spawnOpts.y)) {
+    rp.y = spawnOpts.y;
+    rp.targetY = spawnOpts.y;
+    rp.prevY = spawnOpts.y;
+    rp.oldY = spawnOpts.y;
+  }
+  rp.vx = 0;
+  rp.vy = 0;
+  if (spawnOpts.onGround !== undefined) {
+    rp.onGround = !!spawnOpts.onGround;
+  }
+  if (typeof spawnOpts.currentGroundY === 'number') {
+    rp.currentGroundY = spawnOpts.currentGroundY;
+    rp.targetGroundY = spawnOpts.currentGroundY;
+  } else if (rp.onGround) {
+    rp.currentGroundY = rp.y + (rp.h || 70);
+  }
+  if (rp.pose) {
+    rp.pose.initialized = false;
+  }
+}
+
+/**
+ * Aktualizacja i interpolacja pozycji wszystkich aktywnych zdalnych graczy w klatce update()
+ * @param {number} groundY - Wysokosc odniesienia GROUND_Y do dekodowania relY
+ * @param {number|null} [physicsGroundY] - Efektywna wysokosc dna aktywnej areny dla kolizji ragdolla
+ */
+export function updateAllRemotePlayers(groundY, physicsGroundY = null) {
   const activeList = getActiveRemotePlayers();
+  const refGroundYGlobal = (typeof groundY === 'number' && !Number.isNaN(groundY) && groundY > 0) ? groundY : GROUND_Y;
+  const effectiveRagdollGroundY = (typeof physicsGroundY === 'number' && !Number.isNaN(physicsGroundY) && physicsGroundY > 0)
+    ? physicsGroundY
+    : resolveRemotePhysicsGroundY(refGroundYGlobal);
 
   for (const rp of activeList) {
     if (!rp || !rp.active) continue;
 
-    const refGroundY = (typeof groundY === 'number' && !Number.isNaN(groundY) && groundY > 0) ? groundY : GROUND_Y;
+    const refGroundY = refGroundYGlobal;
     if (typeof rp._relGroundY === 'number' && !Number.isNaN(rp._relGroundY) && typeof refGroundY === 'number') {
       rp.groundY = refGroundY - rp._relGroundY;
     } else if (typeof rp.groundY !== 'number' || rp.groundY <= 0) {
       rp.groundY = refGroundY;
+    }
+
+    if (rp.isDead) {
+      rp.hp = 0;
+      rp.burnTimer = 0;
+      rp.burnIntensity = 0;
+      rp.burnAttacker = null;
+      rp.isJetpacking = false;
+      rp.isRunning = false;
+      rp.isAiming = false;
+      rp.isShooting = false;
+
+      if (!rp._ragdollDeathActive || !rp.ragdoll) {
+        triggerRemotePlayerDeathRagdoll(rp, { groundY: effectiveRagdollGroundY });
+      }
+      if (rp.respawnTimer > 0) {
+        rp.respawnTimer--;
+      }
+      if (rp.bleedTimer > 0) {
+        rp.bleedTimer--;
+        if (rp.bleedTimer % 2 === 0 && rp.ragdoll) {
+          const woundX = rp.ragdoll.chest.x + (Math.random() * 8 - 4);
+          const woundY = rp.ragdoll.chest.y + (Math.random() * 6 - 3);
+          const pVx = rp.ragdoll.chest.x - rp.ragdoll.chest.oldX;
+          const pVy = rp.ragdoll.chest.y - rp.ragdoll.chest.oldY;
+          spawnBloodDrip(woundX, woundY, pVx * 0.35 + (Math.random() - 0.5) * 1.4, pVy * 0.35 + Math.random() * 1.2, 2);
+        }
+      }
+      if (rp.neckFountainTimer > 0) {
+        rp.neckFountainTimer--;
+        if (rp.neckFountainTimer % 2 === 0) {
+          spawnBloodFountain(rp.x + (rp.w || 24) / 2, rp.y + 14, rp.facing || 1, 4);
+        }
+      }
+      if (!rp.isGibbed && !(rp.acidDeath && (rp.acidDeath.active || rp.acidDeath.dissolved))) {
+        updatePlayerRagdoll(rp, effectiveRagdollGroundY);
+      }
+      continue;
     }
 
     if (typeof rp._relY === 'number' && !Number.isNaN(rp._relY) && typeof refGroundY === 'number') {
@@ -287,12 +538,6 @@ export function updateAllRemotePlayers(groundY) {
     const dx = targetX - rp.x;
     const dy = targetY - rp.y;
     const dist = Math.hypot(dx, dy);
-
-    if (rp.isDead) {
-      rp.burnTimer = 0;
-      rp.burnIntensity = 0;
-      rp.burnAttacker = null;
-    }
 
     if (!rp.hasReceivedState || dist > 130) {
       // Pierwsza klatka lub duzy przeskok (respawn / teleport / catch-up)
@@ -405,6 +650,11 @@ export function updateAllRemotePlayers(groundY) {
       remotePlayer.muzzleFlashTimer = firstActive.muzzleFlashTimer;
       remotePlayer.weaponKickback = firstActive.weaponKickback;
       remotePlayer.muzzleRise = firstActive.muzzleRise;
+      remotePlayer.ragdoll = firstActive.ragdoll;
+      remotePlayer.respawnTimer = firstActive.respawnTimer;
+      remotePlayer.hasHead = firstActive.hasHead;
+      remotePlayer.decapitated = firstActive.decapitated;
+      remotePlayer._ragdollDeathActive = firstActive._ragdollDeathActive;
     }
   }
 }

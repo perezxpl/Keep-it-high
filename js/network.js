@@ -27,6 +27,9 @@ import {
   clearAllRemotePlayers,
   updateAllRemotePlayers,
   applyTeamVisualsToRemotePlayer,
+  triggerRemotePlayerDeathRagdoll,
+  resetRemotePlayerRespawnState,
+  resolveRemotePhysicsGroundY,
   MAX_MATCH_PLAYERS,
   MAX_REMOTE_PLAYERS
 } from './networkPlayers.js';
@@ -119,6 +122,9 @@ export {
   clearAllRemotePlayers,
   updateAllRemotePlayers,
   applyTeamVisualsToRemotePlayer,
+  triggerRemotePlayerDeathRagdoll,
+  resetRemotePlayerRespawnState,
+  resolveRemotePhysicsGroundY,
   MAX_MATCH_PLAYERS,
   MAX_REMOTE_PLAYERS,
   wsState,

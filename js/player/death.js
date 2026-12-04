@@ -104,18 +104,27 @@ export function initPlayerRagdoll(p, groundY) {
   const chestX = hipX + 22 * Math.sin(torsoAngle);
   const chestY = hipY - 22 * Math.cos(torsoAngle);
 
-  // Rzeczywiste współrzędne kończyn z ostatniej klatki animacji
-  const fFX = p.pose?.footFrontX ?? (hipX + 10 * facing);
-  const fFY = p.pose?.footFrontY ?? (hipY + 44);
-  const fBX = p.pose?.footBackX ?? (hipX - 10 * facing);
-  const fBY = p.pose?.footBackY ?? (hipY + 44);
+  // Rzeczywiste współrzędne kończyn z ostatniej klatki animacji (tylko gdy poza jest zainicjalizowana)
+  const hasValidPose = !!(
+    p.pose &&
+    p.pose.initialized &&
+    typeof p.pose.footFrontX === 'number' &&
+    typeof p.pose.footFrontY === 'number' &&
+    Math.hypot(p.pose.footFrontX - hipX, p.pose.footFrontY - hipY) < 120
+  );
+  const fFX = hasValidPose ? p.pose.footFrontX : (hipX + 10 * facing);
+  const fFY = hasValidPose ? p.pose.footFrontY : (hipY + 44);
+  const fBX = (hasValidPose && typeof p.pose.footBackX === 'number') ? p.pose.footBackX : (hipX - 10 * facing);
+  const fBY = (hasValidPose && typeof p.pose.footBackY === 'number') ? p.pose.footBackY : (hipY + 44);
 
   // Pozycje dłoni obliczone z geometrii barków
   const shArmLen = p.upperArmLen + p.forearmLen;
-  const hFX = chestX + Math.sin(p.pose?.armFrontSwing || 0) * shArmLen * facing;
-  const hFY = chestY + Math.cos(p.pose?.armFrontSwing || 0) * shArmLen;
-  const hBX = chestX + Math.sin(p.pose?.armBackSwing || 0) * shArmLen * facing;
-  const hBY = chestY + Math.cos(p.pose?.armBackSwing || 0) * shArmLen;
+  const armFrontSwing = hasValidPose ? (p.pose.armFrontSwing || 0) : 0;
+  const armBackSwing = hasValidPose ? (p.pose.armBackSwing || 0) : 0;
+  const hFX = chestX + Math.sin(armFrontSwing) * shArmLen * facing;
+  const hFY = chestY + Math.cos(armFrontSwing) * shArmLen;
+  const hBX = chestX + Math.sin(armBackSwing) * shArmLen * facing;
+  const hBY = chestY + Math.cos(armBackSwing) * shArmLen;
 
   // Zachowanie pędu postaci + punktowy impuls od kuli/wybuchu
   const baseVx = Math.max(-28, Math.min(28, p.vx || 0));
@@ -459,6 +468,9 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
   if (player.respawnTimer <= 0) {
     onCharacterRespawnCorpse(player, groundY);
     extinguishCombatant(player);
+    player._lifeEpoch = (player._lifeEpoch || 0) + 1;
+    player.lastDamageImpulse = null;
+    player.lastDamageHitPoint = null;
     player.isDead = false;
     player.isSquashed = false;
     player.isCrushed = false;

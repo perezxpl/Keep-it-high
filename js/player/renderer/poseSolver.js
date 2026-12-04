@@ -57,8 +57,8 @@ export function smoothAndFinalizePose(
   if (isStationaryZombieCorpse && pose.isStationaryCorpse && pose._cachedCorpsePlantY === plantFloorY && pose._cachedCorpseCenterX === centerX && pose._cachedFacing === p.facing) {
     // Zachowaj obliczone pozycje konczyn i katy lezacego ciala bez zbednego przeliczania
   } else {
-    let footBlend = (p.isDead || p.isZombie) ? 0.90 : 0.32;
-    let armBlend = (p.isDead || p.isZombie) ? 0.90 : ((p.currentWeapon && !p.isHolstered && !p.isDead) ? 0.98 : 0.28);
+    let footBlend = (p.isDead && p.ragdoll && !p.isZombie) ? 1.0 : ((p.isDead || p.isZombie) ? 0.90 : 0.32);
+    let armBlend = (p.isDead && p.ragdoll && !p.isZombie) ? 1.0 : ((p.isDead || p.isZombie) ? 0.90 : ((p.currentWeapon && !p.isHolstered && !p.isDead) ? 0.98 : 0.28));
 
     if (p.meleeState && !p.isDead) {
       armBlend = 0.96;
@@ -93,7 +93,7 @@ export function smoothAndFinalizePose(
       armBlend = 0.96;
     }
 
-    if (!isGrounded || p.isJumping) {
+    if ((!isGrounded || p.isJumping) && !(p.isDead && p.ragdoll)) {
       const deltaY = (typeof p.vy === 'number' && !isNaN(p.vy)) ? p.vy : 0;
       const deltaX = (typeof p.vx === 'number' && !isNaN(p.vx)) ? p.vx : 0;
       pose.footFrontX += deltaX;

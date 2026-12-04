@@ -47,8 +47,8 @@ export function applyTeamVisuals(isHost) {
 // =============================================================================
 // AKTUALIZACJA I INTERPOLACJA ZDALNYCH GRACZY
 // =============================================================================
-export function updateRemotePlayer(groundY) {
-  updateAllRemotePlayers(groundY);
+export function updateRemotePlayer(groundY, physicsGroundY = null) {
+  updateAllRemotePlayers(groundY, physicsGroundY);
 }
 
 // =============================================================================

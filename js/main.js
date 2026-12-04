@@ -710,7 +710,7 @@ function update() {
 
   const activeRemotePlayers = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : (remotePlayer?.active ? [remotePlayer] : []);
   if (activeRemotePlayers.length > 0) {
-    updateRemotePlayer(GROUND_Y);
+    updateRemotePlayer(GROUND_Y, effectiveGroundY);
     for (const rp of activeRemotePlayers) {
       updateWeaponState(rp);
     }

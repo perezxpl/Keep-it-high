@@ -20,7 +20,10 @@ import {
   getActiveRemotePlayers,
   getOrCreateRemotePlayer,
   removeRemotePlayer,
-  applyTeamVisualsToRemotePlayer
+  applyTeamVisualsToRemotePlayer,
+  triggerRemotePlayerDeathRagdoll,
+  resetRemotePlayerRespawnState,
+  resolveRemotePhysicsGroundY
 } from '../networkPlayers.js';
 import { wsState } from '../networkWebSocket.js';
 import {
@@ -210,7 +213,36 @@ export function handleNetworkData(data, senderPeerId = null) {
       }
 
       const wasDead = !!targetRp.isDead;
+      const incomingDead = !!data.isDead;
       const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;
+      const decodedTargetY = decodeNetworkY(data.y, data.relY, refGroundY);
+
+      if (typeof data.lifeEpoch === 'number') {
+        targetRp._lastLifeEpoch = data.lifeEpoch;
+      }
+
+      // Zabezpieczenie przed spoznionym pakietem p_state (isDead: false) wyslanym tuż przed zgonem
+      if (wasDead && !incomingDead) {
+        let isStaleAlivePacket = false;
+        if (typeof data.lifeEpoch === 'number' && typeof targetRp._deathLifeEpoch === 'number') {
+          isStaleAlivePacket = (data.lifeEpoch <= targetRp._deathLifeEpoch);
+        } else {
+          const elapsedSinceDeath = Date.now() - (targetRp._deathTimestamp || 0);
+          const checkX = (typeof data.x === 'number') ? data.x : targetRp.x;
+          const checkY = (typeof decodedTargetY === 'number') ? decodedTargetY : targetRp.y;
+          const jumpDist = Math.hypot(
+            checkX - (targetRp._deathOriginX ?? targetRp.x),
+            checkY - (targetRp._deathOriginY ?? targetRp.y)
+          );
+          if (elapsedSinceDeath < 600 && !data.isRespawn && !(data.spawnProtectionTimer > 0) && jumpDist < 120) {
+            isStaleAlivePacket = true;
+          }
+        }
+        if (isStaleAlivePacket) {
+          break;
+        }
+      }
+
       const incomingClass = data.classId || data.selectedClass;
       if (incomingClass && targetRp.selectedClass !== incomingClass && targetRp.classId !== incomingClass) {
         setPlayerClass(incomingClass, targetRp);
@@ -218,9 +250,41 @@ export function handleNetworkData(data, senderPeerId = null) {
       }
 
       targetRp.active = true;
+      if (data.customVisuals) {
+        targetRp.customVisuals = { ...(targetRp.customVisuals || {}), ...data.customVisuals };
+        targetRp._visualsDirty = true;
+      }
+      if (data.team) {
+        targetRp.team = data.team;
+      }
+      if (data.name) {
+        targetRp.name = data.name;
+      }
+
+      // Gdy zdalny gracz juz nie zyje i kolejne p_state potwierdza smierc:
+      // nie nadpisuj pozycji ragdolla ani pol interpolacji z sieci.
+      if (wasDead && incomingDead) {
+        targetRp.hp = 0;
+        if (data.decapitated && !targetRp.decapitated) {
+          targetRp.hasHead = false;
+          targetRp.decapitated = true;
+        }
+        if (!targetRp._ragdollDeathActive || !targetRp.ragdoll) {
+          const netImp = (typeof data.impVx === 'number')
+            ? { vx: data.impVx, vy: (typeof data.impVy === 'number' ? data.impVy : -1.2) }
+            : null;
+          triggerRemotePlayerDeathRagdoll(targetRp, {
+            deathImpulse: netImp,
+            deathEpoch: data.deathEpoch,
+            decapitated: !!data.decapitated,
+            groundY: resolveRemotePhysicsGroundY(refGroundY)
+          });
+        }
+        break;
+      }
+
       targetRp.targetX = data.x;
       targetRp._relY = (typeof data.relY === 'number' && !Number.isNaN(data.relY)) ? data.relY : undefined;
-      const decodedTargetY = decodeNetworkY(data.y, data.relY, refGroundY);
       if (typeof decodedTargetY === 'number') {
         targetRp.targetY = decodedTargetY;
       }
@@ -313,15 +377,49 @@ export function handleNetworkData(data, senderPeerId = null) {
       if (data.isJuggernaut !== undefined) {
         targetRp.isJuggernaut = !!data.isJuggernaut;
       }
-      targetRp.isDead = !!data.isDead;
-      if (targetRp.isDead) {
-        targetRp.burnTimer = 0;
-        targetRp.burnIntensity = 0;
+
+      if (wasDead && !incomingDead) {
+        // Czysty respawn zdalnego gracza (koniec ragdolla i reset pozy startowej)
+        resetRemotePlayerRespawnState(targetRp, {
+          x: targetRp.targetX,
+          y: targetRp.targetY,
+          onGround: data.onGround !== undefined ? !!data.onGround : true,
+          currentGroundY: targetRp.targetGroundY
+        });
+        targetRp.hasReceivedState = true;
+      } else if (!wasDead && incomingDead) {
+        // Bezpieczny fallback wyzwalajacy ragdolla, gdy p_state z isDead:true dotrze przed kill_event
+        if (!targetRp.hasReceivedState && typeof targetRp.targetX === 'number' && typeof targetRp.targetY === 'number') {
+          targetRp.x = targetRp.targetX;
+          targetRp.y = targetRp.targetY;
+          targetRp.hasReceivedState = true;
+        }
+        targetRp._deathLifeEpoch = (typeof data.lifeEpoch === 'number') ? data.lifeEpoch : (targetRp._lastLifeEpoch ?? 0);
+        const netImp = (typeof data.impVx === 'number')
+          ? { vx: data.impVx, vy: (typeof data.impVy === 'number' ? data.impVy : -1.2) }
+          : null;
+        const hitPt = (typeof data.hitX === 'number')
+          ? { x: data.hitX, y: decodeNetworkY(data.hitY, data.relHitY, refGroundY) ?? (targetRp.y + 18) }
+          : null;
+        triggerRemotePlayerDeathRagdoll(targetRp, {
+          deathImpulse: netImp,
+          deathHitPoint: hitPt,
+          deathEpoch: data.deathEpoch,
+          decapitated: !!data.decapitated,
+          groundY: resolveRemotePhysicsGroundY(refGroundY)
+        });
       } else {
-        if (typeof data.burnTimer === 'number') targetRp.burnTimer = data.burnTimer;
-        if (typeof data.burnIntensity === 'number') targetRp.burnIntensity = data.burnIntensity;
+        targetRp.isDead = incomingDead;
+        if (targetRp.isDead) {
+          targetRp.burnTimer = 0;
+          targetRp.burnIntensity = 0;
+        } else {
+          if (typeof data.burnTimer === 'number') targetRp.burnTimer = data.burnTimer;
+          if (typeof data.burnIntensity === 'number') targetRp.burnIntensity = data.burnIntensity;
+        }
       }
-      targetRp.isJetpacking = !!data.isJetpacking;
+
+      targetRp.isJetpacking = targetRp.isDead ? false : !!data.isJetpacking;
       targetRp.jetFuel = data.jetFuel;
       if (data.gaitMode !== undefined) {
         targetRp.gaitMode = data.gaitMode;
@@ -330,18 +428,8 @@ export function handleNetworkData(data, senderPeerId = null) {
       } else if (Math.abs(targetRp.vx || 0) < 0.1) {
         targetRp.gaitMode = 'IDLE';
       }
-      if (data.customVisuals) {
-        targetRp.customVisuals = { ...(targetRp.customVisuals || {}), ...data.customVisuals };
-        targetRp._visualsDirty = true;
-      }
-      if (data.team) {
-        targetRp.team = data.team;
-      }
-      if (data.name) {
-        targetRp.name = data.name;
-      }
 
-      if (!targetRp.hasReceivedState || (wasDead && !targetRp.isDead) || forceSnap) {
+      if (!targetRp.isDead && (!targetRp.hasReceivedState || forceSnap)) {
         targetRp.x = targetRp.targetX;
         targetRp.y = targetRp.targetY;
         if (targetRp.targetGroundY !== undefined) {
@@ -812,6 +900,9 @@ export function handleNetworkData(data, senderPeerId = null) {
 
     case 'start_game': {
       closeMultiplayerModal();
+      for (const rp of getActiveRemotePlayers()) {
+        resetRemotePlayerRespawnState(rp);
+      }
       if (typeof window !== 'undefined' && typeof window.startRound === 'function') {
         window.startRound();
       }
