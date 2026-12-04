@@ -82,7 +82,7 @@ export const wsState = {
   serverUrl: null,
   arenaId: null,
   botTeams: null,
-  pendingJiPSnapshot: null
+  pendingJiPSnapshot: null, lastBotsStateReceivedAt: 0, matchEnteredAt: 0
 };
 
 if (typeof window !== 'undefined') {
@@ -784,6 +784,7 @@ export function enterMultiplayerMatch(options = {}) {
 
   wsState.status = 'in_game';
   wsState.inProgress = true;
+  wsState.lastBotsStateReceivedAt = 0; wsState.matchEnteredAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   // 1. Zamknięcie modali
   const modal = document.getElementById('mp-modal');
@@ -797,7 +798,7 @@ export function enterMultiplayerMatch(options = {}) {
     : (options.arenaId || wsState.arenaId || activeArenaId || 'ARENA_2');
   wsState.arenaId = targetArena;
   if (typeof switchArena === 'function') {
-    switchArena(targetArena, player);
+    switchArena(targetArena, player, getActiveBots());
   }
 
   // 3. Uruchomienie rundy

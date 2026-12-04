@@ -323,6 +323,8 @@ export function resetAllMatchState(context = {}) {
 
   if (networkState && typeof networkState === 'object') {
     networkState.lastStateSent = 0;
+    networkState.lastBotsStateReceivedAt = 0;
+    networkState.matchEnteredAt = 0;
     networkState._lastSentIsDead = false;
   }
 }

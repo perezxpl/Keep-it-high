@@ -65,7 +65,9 @@ import {
   isMatchHost,
   isMatchClient,
   isMatchActive,
-  getLocalNetworkId
+  getLocalNetworkId,
+  markBotsStateReceived,
+  shouldClientRunLocalBotFallback
 } from './network/state.js';
 
 import {
@@ -157,6 +159,8 @@ export {
   isMatchClient,
   isMatchActive,
   getLocalNetworkId,
+  markBotsStateReceived,
+  shouldClientRunLocalBotFallback,
   sendPlayerState,
   sendKillstreakEvent,
   sendShootEvent,

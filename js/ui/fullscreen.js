@@ -216,8 +216,8 @@ function disarmGestureFallback() {
   const doc = globalThis.document;
   const fn = fullscreenState._handlers.onFirstGesture;
   try {
-    doc?.removeEventListener?.('pointerdown', fn, { capture: true });
-    doc?.removeEventListener?.('touchstart', fn, { capture: true });
+    doc?.removeEventListener?.('click', fn, { capture: true });
+    doc?.removeEventListener?.('touchend', fn, { capture: true });
   } catch (_) {}
 }
 
@@ -230,8 +230,8 @@ function armGestureFallback() {
   fullscreenState.gestureArmed = true;
   const fn = fullscreenState._handlers.onFirstGesture;
   try {
-    doc.addEventListener('pointerdown', fn, { capture: true, passive: true });
-    doc.addEventListener('touchstart', fn, { capture: true, passive: true });
+    doc.addEventListener('click', fn, { capture: true, passive: true });
+    doc.addEventListener('touchend', fn, { capture: true, passive: true });
   } catch (_) {}
 }
 
@@ -445,14 +445,23 @@ export function initAutoLandscapeFullscreen() {
     syncFullscreenButtonsUI();
   };
   const onFirstGesture = () => {
-    disarmGestureFallback();
     if (!isMobileDevice() || !isLandscapeOrientation() || fullscreenState.userOptedOut || isStandaloneApp()) {
+      disarmGestureFallback();
       return;
     }
-    if (!isFullscreenActive() && isFullscreenSupported()) {
+    if (isFullscreenActive()) {
+      disarmGestureFallback();
+      return;
+    }
+    if (isFullscreenSupported()) {
+      // Nie rozbrajamy nasłuchu przed sukcesem — jeśli requestFullscreen() zostanie odrzucone,
+      // kolejne kliknięcie / tapnięcie w poziomie ponownie podejmie próbę wejścia w pełny ekran.
       enterFullscreen({ auto: true });
     } else if (isIOSBrowser()) {
+      disarmGestureFallback();
       showIOSFullscreenTip(false);
+    } else {
+      disarmGestureFallback();
     }
   };
 

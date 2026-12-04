@@ -690,10 +690,10 @@ export function initPauseMenu(ui) {
   const pauseFullscreenBtn = document.getElementById('pause-btn-fullscreen');
   if (pauseFullscreenBtn) {
     pauseFullscreenBtn.addEventListener('mouseenter', () => playUiHover());
-    bindQuickTap(pauseFullscreenBtn, (e) => {
-      if (e) { e.preventDefault(); e.stopPropagation(); }
-      playUiClick();
+    pauseFullscreenBtn.addEventListener('click', (e) => {
+      if (e) e.stopPropagation();
       toggleFullscreen();
+      playUiClick();
     });
   }
 

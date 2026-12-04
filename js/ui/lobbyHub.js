@@ -1129,10 +1129,10 @@ export function initLobbyHub(ui) {
   const fullscreenBtn = document.getElementById('lobby-btn-fullscreen');
   if (fullscreenBtn) {
     fullscreenBtn.addEventListener('mouseenter', () => playUiHover());
-    bindQuickTap(fullscreenBtn, (e) => {
-      if (e) { e.preventDefault(); e.stopPropagation(); }
-      playUiClick();
+    fullscreenBtn.addEventListener('click', (e) => {
+      if (e) e.stopPropagation();
       toggleFullscreen();
+      playUiClick();
     });
   }
 

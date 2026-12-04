@@ -78,7 +78,9 @@ function createMockEnv(opts = {}) {
     platform: opts.platform || 'Linux armv8l',
     maxTouchPoints: opts.maxTouchPoints ?? 5,
     fsSupported: opts.fsSupported !== undefined ? Boolean(opts.fsSupported) : true,
-    rejectFirstRequest: Boolean(opts.rejectFirstRequest),
+    rejectRemaining: typeof opts.rejectRemaining === 'number'
+      ? opts.rejectRemaining
+      : (opts.rejectFirstRequest ? 1 : 0),
     reqCalls: 0,
     exitCalls: 0,
     resizeEvents: 0
@@ -88,8 +90,8 @@ function createMockEnv(opts = {}) {
   if (state.fsSupported) {
     docRoot.requestFullscreen = () => {
       state.reqCalls++;
-      if (state.rejectFirstRequest) {
-        state.rejectFirstRequest = false;
+      if (state.rejectRemaining > 0) {
+        state.rejectRemaining--;
         return Promise.reject(new Error('Permissions check failed: user gesture required'));
       }
       doc.fullscreenElement = docRoot;
@@ -264,25 +266,33 @@ async function run() {
     assert.ok(html.includes('./js/ui/fullscreen.js'), 'index.html importmap musi rejestrowac ./js/ui/fullscreen.js');
   }
 
-  console.log('--- TEST 2: Obrot pion -> poziom (fallback na pierwszy dotyk) i auto exitFullscreen w pionie ---');
+  console.log('--- TEST 2: Obrot pion -> poziom (trwaly fallback click/touchend) i auto exitFullscreen w pionie ---');
   {
     resetFullscreenControllerForTests();
-    const env = createMockEnv({ landscape: false, rejectFirstRequest: true });
+    const env = createMockEnv({ landscape: false, rejectRemaining: 2 });
     initAutoLandscapeFullscreen();
     assert.strictEqual(env.state.reqCalls, 0);
 
-    // Obrot do poziomu: proba automatyczna odrzucona przez przegladarke -> uzbrojenie pierwszego dotyku
+    // Obrot do poziomu: proba automatyczna odrzucona przez przegladarke -> uzbrojenie click/touchend
     env.emitOrientation(true);
     await flushMicrotasks();
     assert.strictEqual(env.state.reqCalls, 1, 'Obrot do poziomu powinien wywolac probe requestFullscreen');
     assert.strictEqual(isFullscreenActive(), false);
-    assert.strictEqual(fullscreenState.gestureArmed, true, 'Po odrzuceniu requestFullscreen ma uzbroic capture listener dotyku');
+    assert.strictEqual(fullscreenState.gestureArmed, true, 'Po odrzuceniu requestFullscreen ma uzbroic capture listener');
 
-    // Pierwszy dotyk gdziekolwiek w poziomie natychmiast uruchamia fullscreen
-    env.emitDoc('pointerdown');
+    // Pierwsze zdarzenie touchend rowniez odrzucone — listener NIE moze sie rozbroic przed sukcesem
+    env.emitDoc('touchend');
     await flushMicrotasks();
     assert.strictEqual(env.state.reqCalls, 2);
-    assert.strictEqual(isFullscreenActive(), true, 'Pierwsze dotkniecie w poziomie musi wlaczyc pelny ekran');
+    assert.strictEqual(isFullscreenActive(), false);
+    assert.strictEqual(fullscreenState.gestureArmed, true, 'Capture listener musi pozostac uzbrojony po odrzuconej probie');
+
+    // Kolejny click/tap w poziomie skutecznie wlacza pelny ekran i rozbraja listener
+    env.emitDoc('click');
+    await flushMicrotasks();
+    assert.strictEqual(env.state.reqCalls, 3);
+    assert.strictEqual(isFullscreenActive(), true, 'Kolejne klikniecie/tapniecie w poziomie musi wlaczyc pelny ekran');
+    assert.strictEqual(fullscreenState.gestureArmed, false, 'Po wejsciu w pelny ekran capture listener powinien sie rozbroic');
     assert.strictEqual(fullscreenState.autoEnteredFullscreen, true);
     assert.ok(env.state.resizeEvents >= 1, 'fullscreenchange musi wywolac resize dla canvas/camera');
 
@@ -310,7 +320,8 @@ async function run() {
     // Ponowne zdarzenia w poziomie nie wymuszaja juz pelnego ekranu
     const callsBefore = env.state.reqCalls;
     env.emitOrientation(true);
-    env.emitDoc('pointerdown');
+    env.emitDoc('click');
+    env.emitDoc('touchend');
     await flushMicrotasks();
     assert.strictEqual(env.state.reqCalls, callsBefore, 'W tym samym cyklu poziomu userOptedOut musi blokowac auto-fullscreen');
 

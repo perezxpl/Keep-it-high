@@ -27,7 +27,9 @@ export const networkState = {
   statusMsg: 'Offline',
   lastPingSent: 0,
   lastStateSent: 0,
-  lastBotsStateSent: 0
+  lastBotsStateSent: 0,
+  lastBotsStateReceivedAt: 0,
+  matchEnteredAt: 0
 };
 
 export const sessionMeta = {
@@ -160,4 +162,32 @@ export function resolveEffectiveCollisionHeight(entity) {
   if (entity.staggerTimer > 0) return 15;
   if (entity.isProne) return entity.hitboxHeight || 26;
   return entity.h || 70;
+}
+
+export const CLIENT_BOT_SYNC_GRACE_MS = 900;
+export const CLIENT_BOT_SYNC_STALE_MS = 1200;
+
+/**
+ * Zapisuje czas odbioru swiezej migawki bots_state od hosta.
+ */
+export function markBotsStateReceived(now = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  networkState.lastBotsStateReceivedAt = now;
+  if (wsState) wsState.lastBotsStateReceivedAt = now;
+}
+
+/**
+ * Zwraca true, gdy klient sieciowy nie otrzymal bots_state od hosta w oknie laski
+ * lub strumien hosta zamilkl — zapobiega zamrozeniu botow na planszy.
+ */
+export function shouldClientRunLocalBotFallback(now = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  if (!isMatchClient()) return false;
+  const lastRx = Math.max(wsState?.lastBotsStateReceivedAt || 0, networkState.lastBotsStateReceivedAt || 0);
+  if (lastRx > 0) {
+    return (now - lastRx) >= CLIENT_BOT_SYNC_STALE_MS;
+  }
+  const enteredAt = Math.max(wsState?.matchEnteredAt || 0, networkState.matchEnteredAt || 0);
+  if (enteredAt > 0 && (now - enteredAt) < CLIENT_BOT_SYNC_GRACE_MS) {
+    return false;
+  }
+  return true;
 }

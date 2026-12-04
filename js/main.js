@@ -47,7 +47,7 @@ import {
   sendObstacleAdd, sendObstacleRemove, sendObstacleClear, sendObstacleUndo,
   sendArenaSwitch, updateRemotePlayer, sendBotsState, updateRemoteBots, sendReturnToLobby,
   isChatActive, openChat, closeChat, updateCursorVisibility, getActiveRemotePlayers,
-  resetRemotePlayerMatchState, isMatchHost, isMatchClient, isMatchActive
+  resetRemotePlayerMatchState, isMatchHost, isMatchClient, isMatchActive, shouldClientRunLocalBotFallback
 } from './network.js';
 import { flushNetworkQueue } from './networkQueue.js';
 import { syncMpRosterUI } from './networkUI.js';
@@ -753,7 +753,7 @@ function update() {
     window.combatants = combatants;
   }
 
-  if (!isMatchClient()) {
+  if (!isMatchClient() || shouldClientRunLocalBotFallback()) {
     for (const b of activeBots) {
       updateBotBrain(null, player, effectiveGroundY, spawnGrass, b, combatants);
       checkPlayerPlatformLanding(b, effectiveGroundY);

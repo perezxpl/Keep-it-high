@@ -35,7 +35,8 @@ import {
   isMatchHost,
   resolveRemoteSender,
   decodeNetworkY,
-  resolveEffectiveCollisionHeight
+  resolveEffectiveCollisionHeight,
+  markBotsStateReceived
 } from './state.js';
 import { broadcastMpRoster } from './senders.js';
 import {
@@ -609,6 +610,9 @@ export function handleNetworkData(data, senderPeerId = null) {
       if (isMatchHost()) break;
       const remoteBots = data.bots;
       if (!Array.isArray(remoteBots)) break;
+      if (remoteBots.length > 0) {
+        markBotsStateReceived();
+      }
 
       if (botCount !== remoteBots.length) {
         setBotCount(remoteBots.length, { isRemote: true });

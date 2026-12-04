@@ -116,6 +116,7 @@ function pruneDeadSockets() {
         if (nextHost) {
           nextHost.isHost = true;
           r.hostId = nextHost.id;
+          r.lastHostStateAt = Date.now();
           newHostId = nextHost.id;
         }
       }
@@ -153,6 +154,7 @@ class GameRoom {
     this.players = new Map(); // key = socketId, value = PlayerEntry
     this.hostId = null;
     this.created = Date.now();
+    this.lastHostStateAt = 0;
     this.botFillEnabled = (options.botFillEnabled !== undefined) ? !!options.botFillEnabled : true;
     const hasExplicitTargetBots = (typeof options.targetBotCount === 'number' && !Number.isNaN(options.targetBotCount));
     this.targetBotCount = hasExplicitTargetBots
@@ -306,10 +308,17 @@ class GameRoom {
 function findOpenRoomForMatchmake(gameMode, preferredArena) {
   let bestRoom = null;
   let bestScore = -Infinity;
+  const now = Date.now();
   for (const r of rooms.values()) {
     // TWARDA IZOLACJA: pokoje prywatne NIGDY nie trafiaja do Szybkiego meczu
     if (r.visibility !== 'open' || r.isFull || r.status === 'CLOSED') continue;
     if (r.gameMode !== gameMode) continue;
+    // Pomijamy martwe/zamrozone pokoje inProgress, w ktorych host nie wysyla stanu gry
+    if (r.inProgress) {
+      const hostSilentSinceCreate = (r.lastHostStateAt === 0 && (now - r.created) > 8000);
+      const hostSilentMidMatch = (r.lastHostStateAt > 0 && (now - r.lastHostStateAt) > 12000);
+      if (hostSilentSinceCreate || hostSilentMidMatch) continue;
+    }
 
     let score = 0;
     if (r.count > 0) score += 500;
@@ -428,6 +437,7 @@ wss.on('connection', (ws, req) => {
       if (nextHost) {
         nextHost.isHost = true;
         room.hostId = nextHost.id;
+        room.lastHostStateAt = Date.now();
         newHostId = nextHost.id;
       }
     }
@@ -814,6 +824,9 @@ wss.on('connection', (ws, req) => {
       // 2. TRANSMISJA STANU POSTACI (P_STATE RELAY)
       case 'p_state': {
         if (!connState.currentRoom) return;
+        if (connState.currentRoom.hostId === socketId) {
+          connState.currentRoom.lastHostStateAt = Date.now();
+        }
         connState.currentRoom.broadcast({
           ...msg,
           senderId: socketId,
@@ -916,6 +929,9 @@ wss.on('connection', (ws, req) => {
       case 'start_game': {
         const room = connState.currentRoom;
         if (!room) return;
+        if (room.hostId === socketId && msg.type !== 'return_to_lobby') {
+          room.lastHostStateAt = Date.now();
+        }
         if (msg.type === 'start_game') {
           room.inProgress = true;
           room.status = 'PLAYING';
