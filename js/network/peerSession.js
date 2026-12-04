@@ -5,7 +5,9 @@
 import { player } from '../player.js';
 import { customObstacles, activeArenaId } from '../obstacles.js';
 import { GROUND_Y } from '../world.js';
+import { getActiveArena } from '../arenas/index.js';
 import {
+  bots,
   getMpBotCount,
   getActiveBots,
   setBotCount,
@@ -32,6 +34,11 @@ import {
 } from '../networkPlayers.js';
 import { cancelDedicatedMatchmaking } from '../networkWebSocket.js';
 import { enqueueNetworkPacket, clearNetworkQueue } from '../networkQueue.js';
+import {
+  applyHostBotFillOnPlayerJoined,
+  applyHostBotFillOnPlayerLeft
+} from './backfill.js';
+import { sendBotsState } from './senders.js';
 import {
   clientConnections,
   networkState,
@@ -183,13 +190,34 @@ function setupConnection(conn, isHost) {
           }
         : null;
 
+      const totalBotsTarget = getTotalMpBotCount();
+      applyHostBotFillOnPlayerJoined({
+        botsArray: bots,
+        getActiveBots,
+        setBotCount,
+        setBotEnabled,
+        balanceBotClasses,
+        botFillEnabled: totalBotsTarget > 0,
+        targetBotCount: totalBotsTarget > 0 ? totalBotsTarget : 0,
+        maxPlayers: MAX_MATCH_PLAYERS,
+        humanCount: clientConnections.size + 1,
+        mode: mpMatchConfig.mode || 'TEAMS',
+        targetTeam: assignedTeam,
+        localPlayer: player,
+        remotePlayersList: getActiveRemotePlayers(),
+        humanCombatants: [player, ...getActiveRemotePlayers()]
+      });
+      const syncedBotList = getActiveBots();
+      sendBotsState(syncedBotList, { force: true });
+
       conn.send({
         type: 'init_sync',
         arenaId: activeArenaId,
         mpMatchConfig: mpMatchConfig,
         slotIndex: clientSlot,
         team: assignedTeam,
-        botCount: getTotalMpBotCount(),
+        botCount: syncedBotList.length,
+        botTeams: syncedBotList.map(b => b.team || 'ORANGE'),
         botDifficulty: getBotDifficulty(),
         customObstacles: customObstacles,
         deathmatch: {
@@ -270,9 +298,30 @@ function setupConnection(conn, isHost) {
   conn.on('close', () => {
     console.warn('[P2P] WebRTC conn zamkniety dla:', conn.peer);
     if (isHost) {
+      const leftRp = remotePlayers.get(conn.peer);
       clientConnections.delete(conn.peer);
       removeRemotePlayer(conn.peer);
       broadcastNetworkPacket({ type: 'peer_left', peerId: conn.peer });
+      const totalBotsTarget = getTotalMpBotCount();
+      applyHostBotFillOnPlayerLeft({
+        botsArray: bots,
+        getActiveBots,
+        setBotCount,
+        setBotEnabled,
+        balanceBotClasses,
+        botFillEnabled: totalBotsTarget > 0,
+        targetBotCount: totalBotsTarget > 0 ? totalBotsTarget : 0,
+        maxPlayers: MAX_MATCH_PLAYERS,
+        humanCount: clientConnections.size + 1,
+        mode: mpMatchConfig.mode || 'TEAMS',
+        leftTeamHint: leftRp?.team || null,
+        groundY: GROUND_Y,
+        arena: getActiveArena(),
+        localPlayer: player,
+        remotePlayersList: getActiveRemotePlayers(),
+        humanCombatants: [player, ...getActiveRemotePlayers()]
+      });
+      sendBotsState(getActiveBots(), { force: true });
       refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       if (clientConnections.size > 0) {
         updateUIStatus('connected', `Mecz [${clientConnections.size + 1}/${MAX_MATCH_PLAYERS} graczy]`);

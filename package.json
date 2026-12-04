@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/build-static.mjs",
     "verify": "node --experimental-vm-modules scripts/verify-syntax.js",
-    "test:ci": "node scripts/test-arena2-collisions-fire.js && node scripts/test-arena3-bridge-destruction.js && node scripts/test-arena3-towers.js && node scripts/test-hazards-physics.js && node scripts/test-headshot-callouts.js && node scripts/test-kill-scoring-backfill.js && node scripts/test-mp-vertical-sync.js && node scripts/test-respawn-safety.js && node scripts/test-weapon-swap-prompt.js && node scripts/test-mobile-camera-safezone.js",
+    "test:ci": "node scripts/test-arena2-collisions-fire.js && node scripts/test-arena3-bridge-destruction.js && node scripts/test-arena3-towers.js && node scripts/test-hazards-physics.js && node scripts/test-headshot-callouts.js && node scripts/test-kill-scoring-backfill.js && node scripts/test-mp-bot-backfill.js && node scripts/test-mp-vertical-sync.js && node scripts/test-respawn-safety.js && node scripts/test-weapon-swap-prompt.js && node scripts/test-mobile-camera-safezone.js",
     "playtest": "node scripts/ai-playtest.js",
     "playtest:a5": "node scripts/ai-playtest.js --arena=arena-5 --duration=25",
     "playtest:a3": "node scripts/ai-playtest.js --arena=arena-3 --duration=25"

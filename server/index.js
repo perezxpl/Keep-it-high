@@ -1,5 +1,5 @@
 // =============================================================================
-// SERVER/INDEX.JS - DEDYKOWANY SERWER MATCHMAKINGU I SYNCHRONIZACJI
+// SERVER/INDEX.JS - DEDYKOWANY SERWER MATCHMAKINGU, POKOJOW I SYNCHRONIZACJI
 // Architektura: Node.js WebSocket (ws) + HTTP Healthcheck
 // Standard: Zero emojis, limit do 6 graczy na mecz (3v3 / 6 FFA), 60 Hz relay
 // =============================================================================
@@ -13,9 +13,45 @@ const DROPPABLE_RELAY_TYPES = new Set(['p_state', 'bots_state', 'b_state', 'zomb
 const SERVER_DROPPABLE_BUFFER_THRESHOLD = 2048;
 const HEARTBEAT_INTERVAL_MS = 15000;
 
-// Rejestr aktywnych pokojow meczowych: key = roomId, value = Room
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_CODE_LENGTH = 5;
+
+// Rejestr aktywnych pokojow meczowych: key = code (5 znakow), value = GameRoom
 const rooms = new Map();
+// Kolejka graczy oczekujacych na otwarty pokój w Szybkim meczu (okno 3-5s)
+const searchingQueue = new Map();
 let nextRoomSeq = 1;
+
+/**
+ * Normalizuje kod pokoju do wielkich liter bez bialych znakow
+ */
+function normalizeRoomCode(raw) {
+  return String(raw || '').trim().toUpperCase();
+}
+
+/**
+ * Generuje unikalny 5-znakowy kod pokoju bez mylacych znakow (0/O/1/I)
+ */
+function generateUniqueRoomCode() {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    let code = '';
+    for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+      code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  return `R${(nextRoomSeq++).toString(36).toUpperCase().padStart(4, '0')}`;
+}
+
+/**
+ * Normalizuje tryb gry do kanonicznej postaci: 'tdm' | 'ffa' | 'zombie'
+ */
+function normalizeGameMode(rawMode, zombieFlag = false) {
+  const m = String(rawMode || '').trim().toLowerCase();
+  if (m === 'zombie' || zombieFlag === true) return 'zombie';
+  if (m === 'ffa') return 'ffa';
+  return 'tdm';
+}
 
 /**
  * Normalizuje identyfikatory aren ('arena-2', 'ARENA_2', itp.) do kanonicznej postaci serwerowej
@@ -49,9 +85,15 @@ function normalizeServerArenaId(rawId) {
 }
 
 /**
- * Usuwa z pokoju nieaktywne / zamkniete polaczenia, zeby martwe gniazda nie blokowaly slotow
+ * Usuwa nieaktywne / zamkniete gniazda z kolejki szukania oraz z pokojow (eliminuje pokoje-duchy)
  */
 function pruneDeadSockets() {
+  for (const [sId, entry] of searchingQueue.entries()) {
+    if (!entry.ws || entry.ws.readyState !== WebSocket.OPEN) {
+      searchingQueue.delete(sId);
+    }
+  }
+
   for (const [roomId, r] of rooms.entries()) {
     let removedAny = false;
     let removedHost = false;
@@ -63,6 +105,7 @@ function pruneDeadSockets() {
       }
     }
     if (r.count === 0) {
+      r.status = 'CLOSED';
       rooms.delete(roomId);
       continue;
     }
@@ -72,6 +115,7 @@ function pruneDeadSockets() {
         const nextHost = r.players.values().next().value;
         if (nextHost) {
           nextHost.isHost = true;
+          r.hostId = nextHost.id;
           newHostId = nextHost.id;
         }
       }
@@ -81,9 +125,12 @@ function pruneDeadSockets() {
         senderId: null,
         newHostId,
         playersCount: r.count,
-        maxPlayers: MAX_PLAYERS_PER_MATCH,
+        maxPlayers: r.maxPlayers,
         botCount: botFill.totalBots,
-        botTeams: botFill.botTeams
+        botTeams: botFill.botTeams,
+        botFillEnabled: r.botFillEnabled,
+        targetBotCount: r.targetBotCount,
+        inProgress: r.inProgress
       });
     }
   }
@@ -93,16 +140,29 @@ function pruneDeadSockets() {
  * Struktura pokoju meczowego dla maksymalnie 6 graczy
  */
 class GameRoom {
-  constructor(id, arenaId = 'ARENA_2', mode = 'TEAMS') {
+  constructor(id, arenaId = 'ARENA_2', mode = 'TEAMS', options = {}) {
     this.id = id;
+    this.code = id;
     this.arenaId = normalizeServerArenaId(arenaId);
-    this.mode = mode;
-    this.maxPlayers = MAX_PLAYERS_PER_MATCH;
+    this.gameMode = normalizeGameMode(options.gameMode || mode, options.zombieMode);
+    this.mode = (this.gameMode === 'ffa') ? 'FFA' : 'TEAMS';
+    this.visibility = (options.visibility === 'private') ? 'private' : 'open';
+    this.inProgress = !!options.inProgress;
+    this.status = this.inProgress ? 'PLAYING' : 'LOBBY';
+    this.maxPlayers = Math.max(2, Math.min(MAX_PLAYERS_PER_MATCH, parseInt(options.maxPlayers, 10) || MAX_PLAYERS_PER_MATCH));
     this.players = new Map(); // key = socketId, value = PlayerEntry
+    this.hostId = null;
     this.created = Date.now();
-    this.status = 'LOBBY'; // 'LOBBY', 'PLAYING', 'CLOSED'
+    this.botFillEnabled = (options.botFillEnabled !== undefined) ? !!options.botFillEnabled : true;
+    const hasExplicitTargetBots = (typeof options.targetBotCount === 'number' && !Number.isNaN(options.targetBotCount));
+    this.targetBotCount = hasExplicitTargetBots
+      ? Math.max(0, Math.min(this.maxPlayers, Math.round(options.targetBotCount)))
+      : null;
+    this.targetTotalParticipants = hasExplicitTargetBots
+      ? Math.min(this.maxPlayers, 1 + this.targetBotCount)
+      : this.maxPlayers;
     this.botCount = 0;
-    this.zombieMode = false;
+    this.zombieMode = (this.gameMode === 'zombie') || !!options.zombieMode;
   }
 
   get isFull() {
@@ -173,10 +233,48 @@ class GameRoom {
   }
 
   /**
-   * Oblicza liczbe oraz przydzial druzynowy botow uzupelniajacych braki graczy (backfill do 6 miejsc)
+   * Oblicza liczbe oraz przydzial druzynowy botow uzupelniajacych braki graczy (backfill)
    */
   computeBotFillAllocation() {
+    if (!this.botFillEnabled) {
+      this.botCount = 0;
+      return { totalBots: 0, botTeams: [] };
+    }
+
     const humanCount = this.players.size;
+
+    // Tryb z jawna docelowa liczba botow z konfiguracji pokoju
+    if (this.targetBotCount !== null) {
+      const desiredTotal = (this.targetBotCount <= 0)
+        ? 0
+        : Math.max(0, Math.min(this.targetBotCount, this.targetTotalParticipants - humanCount));
+      if (this.mode === 'FFA') {
+        const botTeams = Array.from({ length: desiredTotal }, (_, i) => `FFA_BOT_${i + 1}`);
+        this.botCount = desiredTotal;
+        return { totalBots: desiredTotal, botTeams };
+      }
+
+      let cyanCount = 0;
+      let orangeCount = 0;
+      for (const p of this.players.values()) {
+        if (p.team === 'ORANGE' || p.slotIndex >= 3) orangeCount++;
+        else cyanCount++;
+      }
+      const botTeams = [];
+      for (let i = 0; i < desiredTotal; i++) {
+        if (cyanCount < orangeCount) {
+          botTeams.push('CYAN');
+          cyanCount++;
+        } else {
+          botTeams.push('ORANGE');
+          orangeCount++;
+        }
+      }
+      this.botCount = botTeams.length;
+      return { totalBots: botTeams.length, botTeams };
+    }
+
+    // Domyslny backfill matchmakingu (uzupelnienie do maxPlayers, np. 6 osob / 3v3)
     if (this.mode === 'FFA') {
       const totalBots = Math.max(0, this.maxPlayers - humanCount);
       const botTeams = Array.from({ length: totalBots }, (_, i) => `FFA_BOT_${i + 1}`);
@@ -202,6 +300,29 @@ class GameRoom {
   }
 }
 
+function findOpenRoomForMatchmake(gameMode, preferredArena) {
+  let bestRoom = null;
+  let bestScore = -Infinity;
+  for (const r of rooms.values()) {
+    // TWARDA IZOLACJA: pokoje prywatne NIGDY nie trafiaja do Szybkiego meczu
+    if (r.visibility !== 'open' || r.isFull || r.status === 'CLOSED') continue;
+    if (r.gameMode !== gameMode) continue;
+
+    let score = 0;
+    if (r.count > 0) score += 500;
+    if (r.inProgress) score += 1000;
+    if (normalizeServerArenaId(r.arenaId) === preferredArena) score += 50;
+    // Mniej wolnych miejsc z przewaga zywych graczy jest wyzej oceniane
+    score += r.count * 10;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestRoom = r;
+    }
+  }
+  return bestRoom;
+}
+
 // -----------------------------------------------------------------------------
 // SERWER HTTP (Healthcheck dla platform hostingowych Render / Fly / Railway)
 // -----------------------------------------------------------------------------
@@ -222,9 +343,14 @@ const server = http.createServer((req, res) => {
     totalActivePlayers += r.count;
     roomSummaries.push({
       id: r.id,
+      code: r.code,
+      visibility: r.visibility,
+      gameMode: r.gameMode,
       arenaId: r.arenaId,
       mode: r.mode,
+      inProgress: r.inProgress,
       players: `${r.count}/${r.maxPlayers}`,
+      botCount: r.botCount,
       status: r.status
     });
   }
@@ -254,6 +380,7 @@ const heartbeatInterval = setInterval(() => {
     client.isAlive = false;
     try { client.ping(); } catch (_) {}
   }
+  pruneDeadSockets();
 }, HEARTBEAT_INTERVAL_MS);
 if (typeof heartbeatInterval.unref === 'function') {
   heartbeatInterval.unref();
@@ -265,8 +392,158 @@ wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
 
-  let currentRoom = null;
-  let currentSlot = -1;
+  const connState = {
+    currentRoom: null,
+    currentSlot: -1
+  };
+
+  function cleanupPlayer() {
+    searchingQueue.delete(socketId);
+    const room = connState.currentRoom;
+    const slot = connState.currentSlot;
+    if (!room) return;
+
+    const leavingPlayer = room.players.get(socketId);
+    const wasHost = !!leavingPlayer?.isHost;
+    room.players.delete(socketId);
+
+    let newHostId = null;
+    if (wasHost && room.count > 0) {
+      const nextHost = room.players.values().next().value;
+      if (nextHost) {
+        nextHost.isHost = true;
+        room.hostId = nextHost.id;
+        newHostId = nextHost.id;
+      }
+    }
+
+    const botFill = room.computeBotFillAllocation();
+    room.broadcast({
+      type: 'PLAYER_LEFT',
+      senderId: socketId,
+      slotIndex: slot,
+      leftTeam: leavingPlayer?.team || null,
+      newHostId,
+      playersCount: room.count,
+      maxPlayers: room.maxPlayers,
+      botCount: botFill.totalBots,
+      botTeams: botFill.botTeams,
+      botFillEnabled: room.botFillEnabled,
+      targetBotCount: room.targetBotCount,
+      inProgress: room.inProgress
+    });
+
+    if (room.count === 0) {
+      room.status = 'CLOSED';
+      rooms.delete(room.id);
+    }
+    connState.currentRoom = null;
+    connState.currentSlot = -1;
+  }
+
+  function joinPlayerIntoRoom(targetWs, targetSocketId, targetConnState, room, playerInfo) {
+    const effectiveMode = room.mode || 'TEAMS';
+    const slotIndex = room.findBalancedSlot(effectiveMode);
+    if (slotIndex === -1) {
+      targetWs.send(JSON.stringify({
+        type: 'ROOM_ERROR',
+        errorCode: 'ROOM_FULL',
+        message: 'Pokoj zostal zapelniony. Sprobuj ponownie.'
+      }));
+      return false;
+    }
+
+    const isHost = (room.count === 0);
+    if (isHost) {
+      room.hostId = targetSocketId;
+    }
+    const team = (effectiveMode === 'FFA')
+      ? `FFA_${slotIndex + 1}`
+      : (slotIndex < 3 ? 'CYAN' : 'ORANGE');
+
+    const playerEntry = {
+      id: targetSocketId,
+      ws: targetWs,
+      slotIndex,
+      name: playerInfo.playerName,
+      team,
+      classId: playerInfo.classId || 'STRIKER',
+      isHost,
+      customVisuals: playerInfo.customVisuals || null
+    };
+
+    room.players.set(targetSocketId, playerEntry);
+    targetConnState.currentRoom = room;
+    targetConnState.currentSlot = slotIndex;
+    const botFill = room.computeBotFillAllocation();
+
+    targetWs.send(JSON.stringify({
+      type: 'MATCH_JOINED',
+      yourId: targetSocketId,
+      roomId: room.id,
+      code: room.code,
+      visibility: room.visibility,
+      gameMode: room.gameMode,
+      inProgress: room.inProgress,
+      botFillEnabled: room.botFillEnabled,
+      targetBotCount: room.targetBotCount,
+      slotIndex,
+      team,
+      isHost,
+      arenaId: room.arenaId,
+      mode: room.mode,
+      maxPlayers: room.maxPlayers,
+      playersCount: room.count,
+      players: room.getPlayersSummary(),
+      botCount: botFill.totalBots,
+      botTeams: botFill.botTeams,
+      zombieMode: !!room.zombieMode
+    }));
+
+    room.broadcast({
+      type: 'PLAYER_JOINED',
+      player: {
+        id: targetSocketId,
+        slotIndex,
+        name: playerInfo.playerName,
+        team,
+        classId: playerInfo.classId || 'STRIKER',
+        isHost,
+        customVisuals: playerInfo.customVisuals || null
+      },
+      playersCount: room.count,
+      maxPlayers: room.maxPlayers,
+      botCount: botFill.totalBots,
+      botTeams: botFill.botTeams,
+      botFillEnabled: room.botFillEnabled,
+      targetBotCount: room.targetBotCount,
+      inProgress: room.inProgress,
+      zombieMode: !!room.zombieMode
+    }, targetSocketId);
+
+    if (room.isFull) {
+      room.broadcast({
+        type: 'ROOM_STATUS',
+        status: 'FULL',
+        message: 'Pelny sklad (6/6 graczy)! Mecz gotowy do walki.'
+      });
+    }
+    return true;
+  }
+
+  function drainSearchingQueueIntoRoom(room) {
+    if (!room || room.visibility !== 'open' || room.isFull || room.status === 'CLOSED') return;
+    for (const [qId, qEntry] of Array.from(searchingQueue.entries())) {
+      if (room.isFull) break;
+      if (qEntry.gameMode !== room.gameMode) continue;
+      if (!qEntry.ws || qEntry.ws.readyState !== WebSocket.OPEN) {
+        searchingQueue.delete(qId);
+        continue;
+      }
+      searchingQueue.delete(qId);
+      joinPlayerIntoRoom(qEntry.ws, qEntry.socketId, qEntry.connState, room, qEntry);
+    }
+  }
 
   ws.on('message', (raw) => {
     ws.isAlive = true;
@@ -279,166 +556,231 @@ wss.on('connection', (ws) => {
 
     if (!msg || !msg.type) return;
 
+    const sanitizePlayerName = (rawName) => (
+      (typeof rawName === 'string' && rawName.trim().length > 0)
+        ? rawName.trim().substring(0, 20)
+        : `Gracz ${Math.floor(Math.random() * 900 + 100)}`
+    );
+
     switch (msg.type) {
-      // 1. ZADANIE DOSTEPNEGO MECZU (MATCHMAKING)
-      case 'MATCHMAKE': {
-        if (currentRoom) {
-          cleanupPlayer();
-        }
+      // 1A. UTWORZENIE NOWEGO POKOJU (STWORZ POKOJ LUB AUTO-OTWARTY POKOJ Z SZYBKIEGO MECZU)
+      case 'CREATE_ROOM': {
+        if (connState.currentRoom) cleanupPlayer();
+        searchingQueue.delete(socketId);
         pruneDeadSockets();
 
-        const preferredArena = normalizeServerArenaId(msg.preferredArena || 'ARENA_2');
-        const mode = msg.mode === 'FFA' ? 'FFA' : 'TEAMS';
-        const requestedRoomId = (typeof msg.roomId === 'string' && msg.roomId.trim()) ? msg.roomId.trim() : null;
-        const playerName = (typeof msg.name === 'string' && msg.name.trim().length > 0)
-          ? msg.name.trim().substring(0, 20)
-          : `Gracz ${Math.floor(Math.random() * 900 + 100)}`;
-        const classId = msg.classId || 'STRIKER';
+        const code = generateUniqueRoomCode();
+        const gameMode = normalizeGameMode(msg.gameMode || msg.mode, msg.zombieMode);
+        const arenaId = normalizeServerArenaId(msg.arenaId || msg.preferredArena || 'ARENA_2');
+        const visibility = (msg.visibility === 'private') ? 'private' : 'open';
+        const botFillEnabled = (msg.botFillEnabled !== undefined) ? !!msg.botFillEnabled : true;
+        const targetBotCount = (typeof msg.targetBotCount === 'number' && !Number.isNaN(msg.targetBotCount))
+          ? msg.targetBotCount
+          : null;
+        const inProgress = !!msg.inProgress;
 
-        // Szukaj otwartego pokoju z wolnym miejscem (< 6 graczy)
-        let room = null;
-        if (requestedRoomId && rooms.has(requestedRoomId)) {
-          const candidate = rooms.get(requestedRoomId);
-          if (candidate && !candidate.isFull && candidate.status !== 'CLOSED') {
-            room = candidate;
-          }
-        }
-        // Priorytet 1: ten sam tryb + ta sama znormalizowana arena (najpierw pokoje z aktywnymi graczami)
-        if (!room) {
-          for (const r of rooms.values()) {
-            if (r.mode === mode && normalizeServerArenaId(r.arenaId) === preferredArena && !r.isFull && r.status !== 'CLOSED' && r.count > 0) {
-              room = r;
-              break;
-            }
-          }
-        }
-        // Priorytet 2: ten sam tryb (dowolna arena, aktywne pokoje)
-        if (!room) {
-          for (const r of rooms.values()) {
-            if (r.mode === mode && !r.isFull && r.status !== 'CLOSED' && r.count > 0) {
-              room = r;
-              break;
-            }
-          }
-        }
-        // Priorytet 3: dowolny otwarty pokoj z graczami (zapobiega rozdzieleniu znajomych przy roznym TDM/FFA)
-        if (!room) {
-          for (const r of rooms.values()) {
-            if (!r.isFull && r.status !== 'CLOSED' && r.count > 0) {
-              room = r;
-              break;
-            }
-          }
-        }
-        // Priorytet 4: dowolny otwarty pokoj
-        if (!room) {
-          for (const r of rooms.values()) {
-            if (!r.isFull && r.status !== 'CLOSED') {
-              room = r;
-              break;
-            }
-          }
-        }
+        const room = new GameRoom(code, arenaId, gameMode === 'ffa' ? 'FFA' : 'TEAMS', {
+          gameMode,
+          visibility,
+          botFillEnabled,
+          targetBotCount,
+          inProgress,
+          zombieMode: (gameMode === 'zombie') || !!msg.zombieMode
+        });
+        rooms.set(code, room);
 
-        // Jesli brak otwartego pokoju -> utworz nowy z limitem max 6 graczy
-        if (!room) {
-          const roomId = `match_${nextRoomSeq++}`;
-          room = new GameRoom(roomId, preferredArena, mode);
-          if (msg.zombieMode !== undefined) {
-            room.zombieMode = !!msg.zombieMode;
-          }
-          rooms.set(roomId, room);
-        } else if (msg.zombieMode !== undefined && room.count === 0) {
-          room.zombieMode = !!msg.zombieMode;
-        }
+        joinPlayerIntoRoom(ws, socketId, connState, room, {
+          playerName: sanitizePlayerName(msg.name),
+          classId: msg.classId || 'STRIKER',
+          customVisuals: msg.customVisuals || null
+        });
 
-        const effectiveMode = room.mode || mode;
-        const slotIndex = room.findBalancedSlot(effectiveMode);
-        if (slotIndex === -1) {
+        if (room.visibility === 'open') {
+          drainSearchingQueueIntoRoom(room);
+        }
+        break;
+      }
+
+      // 1B. DOLACZENIE DO POKOJU PRZEZ KROTKI KOD / LINK ?room=KOD
+      case 'JOIN_ROOM': {
+        if (connState.currentRoom) cleanupPlayer();
+        searchingQueue.delete(socketId);
+        pruneDeadSockets();
+
+        const code = normalizeRoomCode(msg.roomCode || msg.code || msg.roomId);
+        if (!code || !rooms.has(code)) {
           ws.send(JSON.stringify({
-            type: 'ROOM_FULL',
-            message: 'Pokoj zostal zapelniony. Sprobuj ponownie.'
+            type: 'ROOM_ERROR',
+            errorCode: 'ROOM_NOT_FOUND',
+            message: `Pokoj "${code || '---'}" nie istnieje lub zostal zamkniety.`
+          }));
+          return;
+        }
+        const room = rooms.get(code);
+        if (!room || room.status === 'CLOSED') {
+          ws.send(JSON.stringify({
+            type: 'ROOM_ERROR',
+            errorCode: 'ROOM_CLOSED',
+            message: 'Pokoj zostal juz zamkniety.'
+          }));
+          return;
+        }
+        if (room.isFull) {
+          ws.send(JSON.stringify({
+            type: 'ROOM_ERROR',
+            errorCode: 'ROOM_FULL',
+            message: `Pokoj ${code} jest pelny (${room.count}/${room.maxPlayers}).`
           }));
           return;
         }
 
-        const isHost = (room.count === 0);
-        // Sloty 0, 1, 2 to Team Alpha (CYAN), Sloty 3, 4, 5 to Team Beta (ORANGE)
-        const team = (effectiveMode === 'FFA')
-          ? `FFA_${slotIndex + 1}`
-          : (slotIndex < 3 ? 'CYAN' : 'ORANGE');
+        joinPlayerIntoRoom(ws, socketId, connState, room, {
+          playerName: sanitizePlayerName(msg.name),
+          classId: msg.classId || 'STRIKER',
+          customVisuals: msg.customVisuals || null
+        });
+        break;
+      }
 
-        const playerEntry = {
-          id: socketId,
-          ws,
-          slotIndex,
-          name: playerName,
-          team,
-          classId,
-          isHost,
+      // 1C. ZMIANA WIDOCZNOSCI POKOJU PRZEZ HOSTA (PRYWATNY <-> OTWARTY)
+      case 'SET_ROOM_VISIBILITY': {
+        const room = connState.currentRoom;
+        if (!room || room.hostId !== socketId) return;
+        room.visibility = (msg.visibility === 'open') ? 'open' : 'private';
+        room.broadcast({
+          type: 'ROOM_UPDATED',
+          roomId: room.id,
+          code: room.code,
+          visibility: room.visibility,
+          inProgress: room.inProgress,
+          arenaId: room.arenaId,
+          mode: room.mode,
+          gameMode: room.gameMode,
+          botFillEnabled: room.botFillEnabled,
+          targetBotCount: room.targetBotCount
+        });
+        if (room.visibility === 'open') {
+          drainSearchingQueueIntoRoom(room);
+        }
+        break;
+      }
+
+      // 1D. SZYBKI MECZ / AUTOMATYCZNY MATCHMAKING
+      case 'MATCHMAKE': {
+        if (connState.currentRoom) cleanupPlayer();
+        searchingQueue.delete(socketId);
+        pruneDeadSockets();
+
+        const preferredArena = normalizeServerArenaId(msg.preferredArena || msg.arenaId || 'ARENA_2');
+        const gameMode = normalizeGameMode(msg.gameMode || msg.mode, msg.zombieMode);
+        const wireMode = (gameMode === 'ffa') ? 'FFA' : 'TEAMS';
+        const requestedRoomId = normalizeRoomCode(msg.roomId);
+        const playerInfo = {
+          playerName: sanitizePlayerName(msg.name),
+          classId: msg.classId || 'STRIKER',
           customVisuals: msg.customVisuals || null
         };
 
-        room.players.set(socketId, playerEntry);
-        currentRoom = room;
-        currentSlot = slotIndex;
-        const botFill = room.computeBotFillAllocation();
-
-        // Potwierdzenie dolaczenia do pokoju
-        ws.send(JSON.stringify({
-          type: 'MATCH_JOINED',
-          yourId: socketId,
-          roomId: room.id,
-          slotIndex,
-          team,
-          isHost,
-          arenaId: room.arenaId,
-          mode: room.mode,
-          maxPlayers: MAX_PLAYERS_PER_MATCH,
-          playersCount: room.count,
-          players: room.getPlayersSummary(),
-          botCount: botFill.totalBots,
-          botTeams: botFill.botTeams,
-          zombieMode: !!room.zombieMode
-        }));
-
-        // Powiadomienie pozostalych graczy w pokoju
-        room.broadcast({
-          type: 'PLAYER_JOINED',
-          player: {
-            id: socketId,
-            slotIndex,
-            name: playerName,
-            team,
-            classId,
-            isHost,
-            customVisuals: msg.customVisuals || null
-          },
-          playersCount: room.count,
-          maxPlayers: MAX_PLAYERS_PER_MATCH,
-          botCount: botFill.totalBots,
-          botTeams: botFill.botTeams,
-          zombieMode: !!room.zombieMode
-        }, socketId);
-
-        // Jesli pokoj osiagnal 6/6 graczy -> oznacz jako pelny i uruchom natychmiastowy start
-        if (room.isFull) {
-          room.broadcast({
-            type: 'ROOM_STATUS',
-            status: 'FULL',
-            message: 'Pelny sklad (6/6 graczy)! Mecz gotowy do walki.'
-          });
+        // Bezposrednie wejscie przez kod (kompatybilnosc wsteczna)
+        if (requestedRoomId) {
+          if (!rooms.has(requestedRoomId)) {
+            if (msg.strictRoomCode) {
+              ws.send(JSON.stringify({
+                type: 'ROOM_ERROR',
+                errorCode: 'ROOM_NOT_FOUND',
+                message: `Pokoj "${requestedRoomId}" nie istnieje.`
+              }));
+              return;
+            }
+          } else {
+            const candidate = rooms.get(requestedRoomId);
+            if (candidate && !candidate.isFull && candidate.status !== 'CLOSED') {
+              joinPlayerIntoRoom(ws, socketId, connState, candidate, playerInfo);
+              return;
+            }
+            ws.send(JSON.stringify({
+              type: 'ROOM_FULL',
+              message: 'Pokoj jest pelny lub zamkniety.'
+            }));
+            return;
+          }
         }
+
+        // Szukaj wylacznie wsrod otwartych pokojow (visibility === 'open') pasujacych do trybu
+        let room = findOpenRoomForMatchmake(gameMode, preferredArena);
+
+        if (room) {
+          joinPlayerIntoRoom(ws, socketId, connState, room, playerInfo);
+          break;
+        }
+
+        // Tryb 4-5s okna szukania w SZYBKIM MECZU (searchOnly: true)
+        if (msg.searchOnly) {
+          // Jesli w kolejce czeka juz inny gracz w tym samym trybie -> lacz ich od razu w otwartym pokoju
+          let waitingPeer = null;
+          for (const [qId, qEntry] of searchingQueue.entries()) {
+            if (qEntry.gameMode === gameMode && qEntry.ws && qEntry.ws.readyState === WebSocket.OPEN) {
+              waitingPeer = qEntry;
+              searchingQueue.delete(qId);
+              break;
+            }
+          }
+
+          if (waitingPeer) {
+            const code = generateUniqueRoomCode();
+            room = new GameRoom(code, waitingPeer.preferredArena || preferredArena, wireMode, {
+              gameMode,
+              visibility: 'open',
+              botFillEnabled: true,
+              inProgress: false
+            });
+            rooms.set(code, room);
+            joinPlayerIntoRoom(waitingPeer.ws, waitingPeer.socketId, waitingPeer.connState, room, waitingPeer);
+            joinPlayerIntoRoom(ws, socketId, connState, room, playerInfo);
+            break;
+          }
+
+          // Brak innych graczy i otwartych pokojow: rejestruj w kolejce i pozwol klientowi odczekac okno 4-5s
+          searchingQueue.set(socketId, {
+            socketId,
+            ws,
+            connState,
+            gameMode,
+            mode: wireMode,
+            preferredArena,
+            ...playerInfo,
+            enqueuedAt: Date.now()
+          });
+          ws.send(JSON.stringify({
+            type: 'MATCHMAKE_WAITING',
+            mode: wireMode,
+            gameMode
+          }));
+          break;
+        }
+
+        // Standardowe wywolanie bez searchOnly (kompatybilne wstecznie): od razu tworzy otwarty pokoj
+        const code = generateUniqueRoomCode();
+        room = new GameRoom(code, preferredArena, wireMode, {
+          gameMode,
+          visibility: 'open',
+          botFillEnabled: (msg.botFillEnabled !== undefined) ? !!msg.botFillEnabled : true,
+          targetBotCount: (typeof msg.targetBotCount === 'number') ? msg.targetBotCount : null,
+          inProgress: !!msg.inProgress,
+          zombieMode: (gameMode === 'zombie') || !!msg.zombieMode
+        });
+        rooms.set(code, room);
+        joinPlayerIntoRoom(ws, socketId, connState, room, playerInfo);
         break;
       }
 
       // 2. TRANSMISJA STANU POSTACI (P_STATE RELAY)
       case 'p_state': {
-        if (!currentRoom) return;
-        currentRoom.broadcast({
+        if (!connState.currentRoom) return;
+        connState.currentRoom.broadcast({
           ...msg,
           senderId: socketId,
-          slotIndex: currentSlot,
+          slotIndex: connState.currentSlot,
           serverTs: Date.now()
         }, socketId);
         break;
@@ -447,22 +789,22 @@ wss.on('connection', (ws) => {
       // 3. WYSTRZAL Z BRONI (SHOOT / SHOOT EVENT)
       case 'shoot':
       case 'shoot_event': {
-        if (!currentRoom) return;
-        currentRoom.broadcast({
+        if (!connState.currentRoom) return;
+        connState.currentRoom.broadcast({
           ...msg,
           senderId: socketId,
-          slotIndex: currentSlot
+          slotIndex: connState.currentSlot
         }, socketId);
         break;
       }
 
       // 4. OBRAZENIA / TRAFIENIE (DAMAGE EVENT)
       case 'deal_dmg': {
-        if (!currentRoom) return;
-        currentRoom.broadcast({
+        if (!connState.currentRoom) return;
+        connState.currentRoom.broadcast({
           ...msg,
           senderId: socketId,
-          slotIndex: currentSlot
+          slotIndex: connState.currentSlot
         }, socketId);
         break;
       }
@@ -470,11 +812,11 @@ wss.on('connection', (ws) => {
       // 5. ELIMINACJA / ZGON (KILL EVENT)
       case 'kill_event':
       case 'killstreak_event': {
-        if (!currentRoom) return;
-        currentRoom.broadcast({
+        if (!connState.currentRoom) return;
+        connState.currentRoom.broadcast({
           ...msg,
           senderId: socketId,
-          slotIndex: currentSlot
+          slotIndex: connState.currentSlot
         }, socketId);
         break;
       }
@@ -482,12 +824,38 @@ wss.on('connection', (ws) => {
       // 6. RZUT GRANATEM LUB TOPORKIEM
       case 'grenade_throw':
       case 'tomahawk_throw': {
-        if (!currentRoom) return;
-        currentRoom.broadcast({
+        if (!connState.currentRoom) return;
+        connState.currentRoom.broadcast({
           ...msg,
           senderId: socketId,
-          slotIndex: currentSlot
+          slotIndex: connState.currentSlot
         }, socketId);
+        break;
+      }
+
+      // 6B. INIT SYNC (JOIN-IN-PROGRESS: PELNY STAN OD HOSTA DO KONKRETNEGO GRACZA)
+      case 'init_sync': {
+        const room = connState.currentRoom;
+        if (!room) return;
+        const payload = {
+          ...msg,
+          arenaId: room.arenaId,
+          visibility: room.visibility,
+          gameMode: room.gameMode,
+          inProgress: room.inProgress,
+          botFillEnabled: room.botFillEnabled,
+          targetBotCount: room.targetBotCount,
+          senderId: socketId,
+          slotIndex: connState.currentSlot
+        };
+        if (msg.targetId && room.players.has(msg.targetId)) {
+          const targetEntry = room.players.get(msg.targetId);
+          if (targetEntry && targetEntry.ws && targetEntry.ws.readyState === WebSocket.OPEN) {
+            try { targetEntry.ws.send(JSON.stringify(payload)); } catch (_) {}
+          }
+        } else {
+          room.broadcast(payload, socketId);
+        }
         break;
       }
 
@@ -507,73 +875,85 @@ wss.on('connection', (ws) => {
       case 'bot_shoot':
       case 'zombies_state':
       case 'zombie_sync':
+      case 'return_to_lobby':
       case 'start_game': {
-        if (!currentRoom) return;
+        const room = connState.currentRoom;
+        if (!room) return;
         if (msg.type === 'start_game') {
-          currentRoom.status = 'PLAYING';
-          if (msg.arenaId) currentRoom.arenaId = normalizeServerArenaId(msg.arenaId);
-          if (typeof msg.zombieMode === 'boolean') currentRoom.zombieMode = msg.zombieMode;
+          room.inProgress = true;
+          room.status = 'PLAYING';
+          if (msg.arenaId) room.arenaId = normalizeServerArenaId(msg.arenaId);
+          if (typeof msg.zombieMode === 'boolean') room.zombieMode = msg.zombieMode;
+        } else if (msg.type === 'return_to_lobby' && room.hostId === socketId) {
+          room.inProgress = false;
+          room.status = 'LOBBY';
         }
-        currentRoom.broadcast({
+        room.broadcast({
           ...msg,
-          arenaId: currentRoom.arenaId,
+          arenaId: room.arenaId,
+          inProgress: room.inProgress,
           senderId: socketId,
-          slotIndex: currentSlot
+          slotIndex: connState.currentSlot
         }, socketId);
         break;
       }
 
       // 7b. SYNCHRONIZACJA ZMIANY ARENY W POKOJU
       case 'arena_sw': {
-        if (!currentRoom) return;
+        const room = connState.currentRoom;
+        if (!room) return;
         if (msg.arenaId) {
-          currentRoom.arenaId = normalizeServerArenaId(msg.arenaId);
+          room.arenaId = normalizeServerArenaId(msg.arenaId);
         }
         if (typeof msg.zombieMode === 'boolean') {
-          currentRoom.zombieMode = msg.zombieMode;
+          room.zombieMode = msg.zombieMode;
         }
-        currentRoom.broadcast({
+        room.broadcast({
           ...msg,
-          arenaId: currentRoom.arenaId,
+          arenaId: room.arenaId,
           senderId: socketId,
-          slotIndex: currentSlot
+          slotIndex: connState.currentSlot
         }, socketId);
         break;
       }
 
       // 7c. PRZELACZNIK TRYBU ZOMBIE
       case 'zombie_toggle': {
-        if (!currentRoom) return;
+        const room = connState.currentRoom;
+        if (!room) return;
         if (typeof msg.zombieMode === 'boolean') {
-          currentRoom.zombieMode = msg.zombieMode;
+          room.zombieMode = msg.zombieMode;
+          room.gameMode = room.zombieMode ? 'zombie' : (room.mode === 'FFA' ? 'ffa' : 'tdm');
         }
-        currentRoom.broadcast({
+        room.broadcast({
           ...msg,
           senderId: socketId,
-          slotIndex: currentSlot
+          slotIndex: connState.currentSlot
         }, socketId);
         break;
       }
 
       // 8. SYNCHRONIZACJA LICZNIKA BOTOW W MECZU
       case 'mp_bot_count': {
-        if (!currentRoom) return;
+        const room = connState.currentRoom;
+        if (!room) return;
         if (typeof msg.count === 'number') {
-          currentRoom.botCount = msg.count;
+          room.botCount = msg.count;
         }
-        currentRoom.broadcast(msg, socketId);
+        room.broadcast(msg, socketId);
         break;
       }
 
       // 9. CZAT TEKSTOWY W GRZE
       case 'chat_message':
       case 'chat_msg': {
-        if (!currentRoom) return;
-        currentRoom.broadcast({
+        const room = connState.currentRoom;
+        if (!room) return;
+        room.broadcast({
           type: 'chat_message',
-          sender: msg.sender || `Gracz ${currentSlot + 1}`,
+          sender: msg.sender || `Gracz ${connState.currentSlot + 1}`,
           senderId: socketId,
-          senderSlot: currentSlot,
+          senderSlot: connState.currentSlot,
           color: msg.color || null,
           text: msg.text || ''
         }, socketId);
@@ -594,51 +974,16 @@ wss.on('connection', (ws) => {
 
       // 12. DOMYSLNY RELAY DLA POZOSTALYCH PAKIETOW GRY
       default: {
-        if (currentRoom) {
+        if (connState.currentRoom) {
           const payload = (msg && typeof msg === 'object')
-            ? { ...msg, senderId: socketId, slotIndex: currentSlot }
+            ? { ...msg, senderId: socketId, slotIndex: connState.currentSlot }
             : msg;
-          currentRoom.broadcast(payload, socketId);
+          connState.currentRoom.broadcast(payload, socketId);
         }
         break;
       }
     }
   });
-
-  function cleanupPlayer() {
-    if (currentRoom) {
-      const leavingPlayer = currentRoom.players.get(socketId);
-      const wasHost = !!leavingPlayer?.isHost;
-      currentRoom.players.delete(socketId);
-
-      let newHostId = null;
-      if (wasHost && currentRoom.count > 0) {
-        const nextHost = currentRoom.players.values().next().value;
-        if (nextHost) {
-          nextHost.isHost = true;
-          newHostId = nextHost.id;
-        }
-      }
-
-      const botFill = currentRoom.computeBotFillAllocation();
-      currentRoom.broadcast({
-        type: 'PLAYER_LEFT',
-        senderId: socketId,
-        slotIndex: currentSlot,
-        newHostId,
-        playersCount: currentRoom.count,
-        maxPlayers: MAX_PLAYERS_PER_MATCH,
-        botCount: botFill.totalBots,
-        botTeams: botFill.botTeams
-      });
-
-      if (currentRoom.count === 0) {
-        rooms.delete(currentRoom.id);
-      }
-      currentRoom = null;
-      currentSlot = -1;
-    }
-  }
 
   ws.on('close', cleanupPlayer);
   ws.on('error', cleanupPlayer);

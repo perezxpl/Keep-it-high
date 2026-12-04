@@ -1,58 +1,201 @@
+// =============================================================================
+// SERVER/TEST-MATCHMAKING.JS - TEST INTEGRACYJNY POKOI, KODOW I MATCHMAKINGU
+// Sprawdza kody pokoi, izolacje prywatnych, SET_ROOM_VISIBILITY, searchOnly,
+// Join-in-Progress, init_sync targetId, limit 6 graczy i cleanup pustych pokoi.
+// =============================================================================
+
+import assert from 'node:assert';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { WebSocket } from 'ws';
 
-const URL = 'ws://localhost:3000';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const TEST_PORT = parseInt(process.env.WS_TEST_PORT || '3036', 10);
+const URL = process.env.WS_TEST_URL || `ws://127.0.0.1:${TEST_PORT}`;
 
-async function connectPlayer(name) {
+const ALLOWED_CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/;
+
+function connectClient(initialPacket) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(URL);
-    ws.on('open', () => {
-      ws.send(JSON.stringify({
-        type: 'MATCHMAKE',
-        name,
-        preferredArena: 'arena-2',
-        mode: 'TEAMS',
-        classId: 'STRIKER'
-      }));
-    });
+    const messages = [];
+    const timer = setTimeout(() => reject(new Error(`Timeout waiting for reply to ${initialPacket?.type}`)), 5000);
     ws.on('message', (raw) => {
-      const msg = JSON.parse(raw);
-      if (msg.type === 'MATCH_JOINED') {
-        resolve({ ws, msg });
+      const msg = JSON.parse(raw.toString());
+      messages.push(msg);
+      if (msg.type === 'MATCH_JOINED' || msg.type === 'ROOM_ERROR' || msg.type === 'MATCHMAKE_WAITING') {
+        clearTimeout(timer);
+        resolve({ ws, firstMsg: msg, messages });
       }
     });
-    ws.on('error', reject);
+    ws.on('open', () => {
+      if (initialPacket) ws.send(JSON.stringify(initialPacket));
+    });
+    ws.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+function waitForMessage(ws, predicate, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timeout waiting for WS message')), timeoutMs);
+    const handler = (raw) => {
+      const msg = JSON.parse(raw.toString());
+      if (predicate(msg)) {
+        clearTimeout(timer);
+        ws.off('message', handler);
+        resolve(msg);
+      }
+    };
+    ws.on('message', handler);
   });
 }
 
 async function run() {
-  console.log('Testing 6 players joining...');
-  const clients = [];
-  for (let i = 1; i <= 6; i++) {
-    const res = await connectPlayer(`Tester_${i}`);
-    clients.push(res);
-    console.log(`Player ${i} joined Room: ${res.msg.roomId}, Slot: ${res.msg.slotIndex}, Team: ${res.msg.team}`);
+  let serverProc = null;
+  if (!process.env.WS_TEST_URL) {
+    serverProc = spawn('node', ['server/index.js'], {
+      cwd: ROOT_DIR,
+      env: { ...process.env, PORT: String(TEST_PORT) },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Server start timeout')), 5000);
+      serverProc.stdout.on('data', (d) => {
+        if (d.toString().includes('nasluchuje')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      serverProc.stderr.on('data', (d) => {
+        const s = d.toString().trim();
+        if (s) console.error('[SRV ERR]', s);
+      });
+    });
   }
 
-  console.log('\nConnecting 7th player (should create Room 2 because Room 1 is full at 6 players)...');
-  const p7 = await connectPlayer('Tester_7');
-  clients.push(p7);
-  console.log(`Player 7 joined Room: ${p7.msg.roomId}, Slot: ${p7.msg.slotIndex}, Team: ${p7.msg.team}`);
+  const sockets = [];
+  const track = (c) => {
+    if (c && c.ws) sockets.push(c.ws);
+    return c;
+  };
 
-  const room1 = clients[0].msg.roomId;
-  const room2 = p7.msg.roomId;
+  try {
+    console.log('--- 1. CREATE_ROOM (private) + krotki kod bez 0/O/1/I ---');
+    const hostPrivate = track(await connectClient({
+      type: 'CREATE_ROOM',
+      name: 'HostPriv',
+      arenaId: 'ARENA_3',
+      gameMode: 'tdm',
+      visibility: 'private',
+      botFillEnabled: true,
+      targetBotCount: 2,
+      inProgress: false
+    }));
+    assert.strictEqual(hostPrivate.firstMsg.type, 'MATCH_JOINED');
+    assert.match(hostPrivate.firstMsg.code, ALLOWED_CODE_RE, 'Kod pokoju musi miec 5 czytelnych znakow');
+    assert.strictEqual(hostPrivate.firstMsg.visibility, 'private');
+    assert.strictEqual(hostPrivate.firstMsg.botCount, 2);
 
-  if (room1 !== room2) {
-    console.log('\nSUCCESS: Room 1 reached cap of 6 players! Player 7 created a new Room 2.');
-  } else {
-    console.error('\nFAILURE: Player 7 joined the same room despite cap of 6!');
-    process.exit(1);
+    console.log('--- 2. MATCHMAKE (searchOnly) musi ignorowac pokoje prywatne ---');
+    const searcher = track(await connectClient({
+      type: 'MATCHMAKE',
+      searchOnly: true,
+      name: 'QuickSearcher',
+      gameMode: 'tdm'
+    }));
+    assert.strictEqual(searcher.firstMsg.type, 'MATCHMAKE_WAITING', 'Szukajacy nie moze wejsc do prywatnego pokoju');
+
+    console.log('--- 3. ROOM_ERROR dla nieistniejacego kodu ---');
+    const badJoin = track(await connectClient({
+      type: 'JOIN_ROOM',
+      code: 'ZZZZ9',
+      name: 'BadJoiner'
+    }));
+    assert.strictEqual(badJoin.firstMsg.type, 'ROOM_ERROR');
+    assert.strictEqual(badJoin.firstMsg.errorCode, 'ROOM_NOT_FOUND');
+
+    console.log('--- 4. JOIN_ROOM z malymi literami + spacja normalizuje kod i laczy ---');
+    const codeJoiner = track(await connectClient({
+      type: 'JOIN_ROOM',
+      code: ` ${hostPrivate.firstMsg.code.toLowerCase()} `,
+      name: 'CodeFriend'
+    }));
+    assert.strictEqual(codeJoiner.firstMsg.type, 'MATCH_JOINED');
+    assert.strictEqual(codeJoiner.firstMsg.roomId, hostPrivate.firstMsg.roomId);
+
+    console.log('--- 5. SET_ROOM_VISIBILITY (private -> open) wpuszcza kolejke searchOnly ---');
+    const searcherJoinedPromise = waitForMessage(searcher.ws, (m) => m.type === 'MATCH_JOINED');
+    const hostUpdatedPromise = waitForMessage(hostPrivate.ws, (m) => m.type === 'ROOM_UPDATED');
+    hostPrivate.ws.send(JSON.stringify({ type: 'SET_ROOM_VISIBILITY', visibility: 'open' }));
+
+    const [hostUpdated, searcherJoined] = await Promise.all([hostUpdatedPromise, searcherJoinedPromise]);
+    assert.strictEqual(hostUpdated.visibility, 'open');
+    assert.strictEqual(searcherJoined.roomId, hostPrivate.firstMsg.roomId, 'Kolejka searchOnly powinna trafic do otwartego pokoju');
+
+    console.log('--- 6. Join-in-Progress (inProgress: true) + targeted init_sync ---');
+    hostPrivate.ws.send(JSON.stringify({ type: 'start_game', arenaId: 'ARENA_3' }));
+    await new Promise((r) => setTimeout(r, 80));
+
+    const jipClient = track(await connectClient({
+      type: 'MATCHMAKE',
+      name: 'LateJoiner',
+      gameMode: 'tdm'
+    }));
+    assert.strictEqual(jipClient.firstMsg.type, 'MATCH_JOINED');
+    assert.strictEqual(jipClient.firstMsg.inProgress, true, 'Pokoj powinien oznaczyc inProgress: true');
+
+    const jipInitPromise = waitForMessage(jipClient.ws, (m) => m.type === 'init_sync');
+    hostPrivate.ws.send(JSON.stringify({
+      type: 'init_sync',
+      targetId: jipClient.firstMsg.yourId,
+      arenaId: 'ARENA_3',
+      inProgress: true,
+      deathmatch: { timeRemaining: 123.5, scoreCyan: 7, scoreOrange: 4 }
+    }));
+    const jipInit = await jipInitPromise;
+    assert.strictEqual(jipInit.deathmatch.scoreCyan, 7);
+    assert.strictEqual(jipInit.targetId, jipClient.firstMsg.yourId);
+    assert.ok(!codeJoiner.messages.some((m) => m.type === 'init_sync' && m.targetId === jipClient.firstMsg.yourId), 'Targeted init_sync nie moze wyciekac do innych graczy');
+
+    console.log('--- 7. Limit 6 graczy w pokoju + ROOM_FULL przy JOIN_ROOM na pelny pokoj ---');
+    const p5 = track(await connectClient({ type: 'JOIN_ROOM', code: hostPrivate.firstMsg.code, name: 'Player5' }));
+    const p6 = track(await connectClient({ type: 'JOIN_ROOM', code: hostPrivate.firstMsg.code, name: 'Player6' }));
+    assert.strictEqual(p5.firstMsg.playersCount, 5);
+    assert.strictEqual(p6.firstMsg.playersCount, 6);
+
+    const p7JoinCode = track(await connectClient({ type: 'JOIN_ROOM', code: hostPrivate.firstMsg.code, name: 'Player7' }));
+    assert.strictEqual(p7JoinCode.firstMsg.type, 'ROOM_ERROR');
+    assert.strictEqual(p7JoinCode.firstMsg.errorCode, 'ROOM_FULL');
+
+    const p7Matchmake = track(await connectClient({ type: 'MATCHMAKE', name: 'OverflowP7', gameMode: 'tdm' }));
+    assert.strictEqual(p7Matchmake.firstMsg.type, 'MATCH_JOINED');
+    assert.notStrictEqual(p7Matchmake.firstMsg.roomId, hostPrivate.firstMsg.roomId, 'Matchmaker musi otworzyc nowy pokoj po osiagnieciu 6/6');
+
+    console.log('--- 8. Ghost room cleanup po zamknieciu wszystkich gniazd ---');
+    const oldCode = hostPrivate.firstMsg.code;
+    for (const s of [hostPrivate.ws, codeJoiner.ws, searcher.ws, jipClient.ws, p5.ws, p6.ws, p7Matchmake.ws]) {
+      try { s.close(); } catch (_) {}
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    const checkGhost = track(await connectClient({ type: 'JOIN_ROOM', code: oldCode, name: 'GhostProbe' }));
+    assert.strictEqual(checkGhost.firstMsg.type, 'ROOM_ERROR');
+    assert.strictEqual(checkGhost.firstMsg.errorCode, 'ROOM_NOT_FOUND', 'Pusty pokoj musi zostac usuniety');
+
+    console.log('\n[SUKCES] Wszystkie testy matchmakingu, kodow pokoi, widocznosci, JiP i limitu 6 graczy przeszly!');
+  } finally {
+    for (const s of sockets) {
+      try { s.close(); } catch (_) {}
+    }
+    if (serverProc) {
+      serverProc.kill();
+    }
   }
-
-  // Cleanup
-  for (const c of clients) {
-    c.ws.close();
-  }
-  process.exit(0);
 }
 
 run().catch((err) => {

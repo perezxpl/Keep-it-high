@@ -32,7 +32,12 @@ import {
 } from './networkPlayers.js';
 import {
   wsState,
+  normalizeRoomCode,
   startDedicatedMatchmaking,
+  startQuickMatchSearch,
+  createDedicatedRoom,
+  joinDedicatedRoomByCode,
+  setDedicatedRoomVisibility,
   cancelDedicatedMatchmaking,
   enterMultiplayerMatch
 } from './networkWebSocket.js';
@@ -117,7 +122,12 @@ export {
   MAX_MATCH_PLAYERS,
   MAX_REMOTE_PLAYERS,
   wsState,
+  normalizeRoomCode,
   startDedicatedMatchmaking,
+  startQuickMatchSearch,
+  createDedicatedRoom,
+  joinDedicatedRoomByCode,
+  setDedicatedRoomVisibility,
   cancelDedicatedMatchmaking,
   enterMultiplayerMatch,
   flushNetworkQueue,
@@ -167,7 +177,12 @@ if (typeof window !== 'undefined') {
   window.remotePlayer = remotePlayer;
   window.remotePlayers = remotePlayers;
   window.wsState = wsState;
+  window.normalizeRoomCode = normalizeRoomCode;
   window.startDedicatedMatchmaking = startDedicatedMatchmaking;
+  window.startQuickMatchSearch = startQuickMatchSearch;
+  window.createDedicatedRoom = createDedicatedRoom;
+  window.joinDedicatedRoomByCode = joinDedicatedRoomByCode;
+  window.setDedicatedRoomVisibility = setDedicatedRoomVisibility;
   window.cancelDedicatedMatchmaking = cancelDedicatedMatchmaking;
   window.enterMultiplayerMatch = enterMultiplayerMatch;
   window.sendDamageEvent = sendDamageEvent;

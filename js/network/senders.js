@@ -198,11 +198,11 @@ export function sendReturnToLobby() {
   }
 }
 
-export function sendBotsState(activeBotsList) {
+export function sendBotsState(activeBotsList, options = {}) {
   if (!isMatchHost() || !isMatchActive()) return;
   const now = performance.now();
   const minInterval = (wsState && wsState.connected) ? 40 : 22;
-  if (now - (networkState.lastBotsStateSent || 0) < minInterval) return;
+  if (!options.force && now - (networkState.lastBotsStateSent || 0) < minInterval) return;
   networkState.lastBotsStateSent = now;
 
   const refGroundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;

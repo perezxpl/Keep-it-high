@@ -36,7 +36,17 @@ import { selectBriefingOperator, syncDeathmatchUI, updateMainMenuOperatorPreview
 import { networkState } from '../network/state.js';
 import { hostRoom, joinRoom, disconnectNetwork } from '../network/peerSession.js';
 import { getActiveRemotePlayers } from '../networkPlayers.js';
-import { wsState, startDedicatedMatchmaking, cancelDedicatedMatchmaking, enterMultiplayerMatch } from '../networkWebSocket.js';
+import {
+  wsState,
+  normalizeRoomCode,
+  startDedicatedMatchmaking,
+  startQuickMatchSearch,
+  createDedicatedRoom,
+  joinDedicatedRoomByCode,
+  setDedicatedRoomVisibility,
+  cancelDedicatedMatchmaking,
+  enterMultiplayerMatch
+} from '../networkWebSocket.js';
 
 const ROOM_VISIBILITY_KEY = 'kih_lobby_room_visibility_v1';
 
@@ -126,9 +136,37 @@ export function pickRandomActiveArenaId() {
   return chosen;
 }
 
+export async function copyTextSafely(text) {
+  const value = String(text || '');
+  if (!value) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch (_) {}
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.contentEditable = 'true';
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch (_) {
+    return false;
+  }
+}
+
 export function isRoomSessionActive() {
   const p2pActive = !!(networkState && (networkState.isConnected || networkState.status === 'hosting' || networkState.status === 'connecting' || networkState.roomId));
-  const wsRoomActive = !!(wsState && wsState.connected && wsState.roomId && lobbyHubState.activeTab === 'room');
+  const wsRoomActive = !!(wsState && wsState.connected && wsState.roomId && !wsState.isQuickMatch);
   return p2pActive || wsRoomActive;
 }
 
@@ -348,30 +386,49 @@ function renderRoomPlayersList() {
   if (!listEl) return;
   const nick = getEffectivePlayerNick();
   const classId = String((lobbyHubState._uiRef && lobbyHubState._uiRef.selectedClassId) || window.player?.currentClass?.id || 'STRIKER').toUpperCase();
-  const isHost = !networkState.isConnected || networkState.isHost;
+  const useWs = !!(wsState && wsState.connected && wsState.roomId);
+  const isHost = useWs ? !!wsState.isHost : (!networkState.isConnected || networkState.isHost);
 
-  const entries = [
-    {
+  const entries = [];
+  if (useWs && Array.isArray(wsState.roomPlayers) && wsState.roomPlayers.length > 0) {
+    for (const p of wsState.roomPlayers) {
+      if (!p) continue;
+      const isMe = wsState.socketId && p.id === wsState.socketId;
+      const pIsHost = wsState.hostId ? (p.id === wsState.hostId) : (isMe && wsState.isHost);
+      entries.push({
+        name: `${String(p.name || 'GRACZ').toUpperCase()}${isMe ? ' [TY]' : ''}`,
+        role: pIsHost ? 'HOST' : 'GRACZ',
+        team: p.team || 'CYAN',
+        classId: String(p.classId || 'STRIKER').toUpperCase(),
+        isLocal: !!isMe
+      });
+    }
+  } else {
+    entries.push({
       name: `${nick.toUpperCase()} [TY]`,
       role: isHost ? 'HOST' : 'KLIENT',
+      team: 'CYAN',
       classId,
       isLocal: true
-    }
-  ];
-
-  const remotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : [];
-  for (const rp of remotes) {
-    if (!rp) continue;
-    entries.push({
-      name: String(rp.name || 'GRACZ').toUpperCase(),
-      role: isHost ? 'KLIENT' : 'HOST',
-      classId: String(rp.currentClass?.id || rp.classId || 'STRIKER').toUpperCase(),
-      isLocal: false
     });
+    const remotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : [];
+    for (const rp of remotes) {
+      if (!rp) continue;
+      entries.push({
+        name: String(rp.name || 'GRACZ').toUpperCase(),
+        role: isHost ? 'KLIENT' : 'HOST',
+        team: rp.team || 'ORANGE',
+        classId: String(rp.currentClass?.id || rp.classId || 'STRIKER').toUpperCase(),
+        isLocal: false
+      });
+    }
   }
 
-  const botActive = isBotEnabled();
+  const botActive = useWs ? (wsState.botFillEnabled !== false && getBotCount() > 0) : isBotEnabled();
   const botCount = botActive ? getBotCount() : 0;
+  const isOpenVis = useWs
+    ? (wsState.visibility === 'open')
+    : (lobbyHubState.roomVisibility === 'public');
 
   listEl.innerHTML = '';
   for (const p of entries) {
@@ -394,7 +451,7 @@ function renderRoomPlayersList() {
   botLbl.textContent = botActive ? `BOTY AI W POKOJU: ${botCount}` : 'BOTY AI: WYLACZONE';
   const botTag = document.createElement('span');
   botTag.style.color = '#64748b';
-  botTag.textContent = lobbyHubState.roomVisibility === 'public' ? 'DOBIERANIE OTWARTE' : 'TYLKO ZAPROSZENIA';
+  botTag.textContent = isOpenVis ? 'DOBIERANIE OTWARTE' : 'TYLKO ZAPROSZENIA';
   botRow.appendChild(botLbl);
   botRow.appendChild(botTag);
   listEl.appendChild(botRow);
@@ -471,6 +528,27 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       joinInput.value = lobbyHubState.pendingRoomCode;
     }
 
+    const joinStatus = document.getElementById('lobby-room-join-status');
+    if (joinStatus) {
+      if (wsState?.roomError) {
+        joinStatus.style.color = '#f87171';
+        joinStatus.textContent = wsState.roomError;
+      } else if (wsState && !wsState.isQuickMatch && (wsState.status === 'connecting' || wsState.status === 'searching')) {
+        joinStatus.style.color = '#38bdf8';
+        joinStatus.textContent = 'Laczenie z serwerem pokoju...';
+      } else {
+        joinStatus.style.color = '';
+        joinStatus.textContent = 'Wpisz kod od znajomego lub otwórz link z parametrem ?room=KOD.';
+      }
+    }
+
+    const createBtn = document.getElementById('lobby-room-create-btn');
+    if (createBtn) {
+      const creating = !!(wsState && !wsState.isQuickMatch && (wsState.status === 'connecting' || wsState.status === 'searching'));
+      createBtn.disabled = creating;
+      createBtn.textContent = creating ? 'TWORZENIE POKOJU...' : 'STWÓRZ POKÓJ';
+    }
+
     document.querySelectorAll('#lobby-room-arenas-grid .lobby-arena-card').forEach((card) => {
       card.classList.toggle('active', card.dataset.roomArena === lobbyHubState.roomArenaId);
     });
@@ -492,25 +570,38 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       btn.classList.toggle('active', parseInt(btn.dataset.roomBotCount, 10) === botCnt);
     });
   } else {
+    const useWs = !!(wsState && wsState.connected && wsState.roomId);
     const codeVal = document.getElementById('lobby-room-code-val');
-    const roomId = networkState.roomId || wsState.roomId || 'REJESTRACJA...';
+    const roomId = (useWs ? (wsState.roomCode || wsState.roomId) : null) || networkState.roomId || 'REJESTRACJA...';
     if (codeVal) codeVal.textContent = roomId;
+
+    const isHost = useWs ? !!wsState.isHost : (!networkState.isConnected || networkState.isHost);
+    const isOpenVis = useWs
+      ? (wsState.visibility === 'open')
+      : (lobbyHubState.roomVisibility === 'public');
 
     const metaStrip = document.getElementById('lobby-room-meta-strip');
     if (metaStrip) {
-      const arenaInfo = ACTIVE_LOBBY_ARENAS.find(a => a.id === normalizeLobbyArenaId(lobbyHubState.roomArenaId)) || ACTIVE_LOBBY_ARENAS[0];
-      const visText = lobbyHubState.roomVisibility === 'public'
-        ? 'OTWARTY (DOBIERA Z SZYBKIEGO MECZU)'
+      const effectiveArena = (useWs && wsState.arenaId) ? wsState.arenaId : lobbyHubState.roomArenaId;
+      const arenaInfo = ACTIVE_LOBBY_ARENAS.find(a => a.id === normalizeLobbyArenaId(effectiveArena)) || ACTIVE_LOBBY_ARENAS[0];
+      const effectiveMode = useWs
+        ? (wsState.gameMode === 'zombie' ? 'ZOMBIE' : (wsState.mode === 'FFA' ? 'FFA' : 'TDM'))
+        : lobbyHubState.roomMode;
+      const visText = isOpenVis
+        ? 'OTWARTY (MATCHMAKING)'
         : 'PRYWATNY (TYLKO KOD / LINK)';
+      const toggleVisHtml = (useWs && isHost)
+        ? `<button type="button" id="lobby-room-live-vis-btn" class="lobby-meta-pill" style="cursor:pointer;border-color:#00e5ff;color:#e0f2fe;">ZMIEN NA: ${isOpenVis ? 'PRYWATNY' : 'OTWARTY'}</button>`
+        : '';
       metaStrip.innerHTML = `
         <span class="lobby-meta-pill">MAPA: ${arenaInfo.name}</span>
-        <span class="lobby-meta-pill">TRYB: ${lobbyHubState.roomMode}</span>
+        <span class="lobby-meta-pill">TRYB: ${effectiveMode}</span>
         <span class="lobby-meta-pill">WIDOCZNOSC: ${visText}</span>
+        ${toggleVisHtml}
       `;
     }
 
     const startBtn = document.getElementById('lobby-room-start-btn');
-    const isHost = !networkState.isConnected || networkState.isHost;
     if (startBtn) {
       startBtn.disabled = !isHost;
       startBtn.textContent = isHost ? 'START MECZU' : 'OCZEKIWANIE NA HOSTA...';
@@ -518,7 +609,7 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
 
     const copyLinkBtn = document.getElementById('lobby-room-copy-link-btn');
     if (copyLinkBtn) {
-      copyLinkBtn.disabled = !(networkState.roomId || wsState.roomId);
+      copyLinkBtn.disabled = !(wsState?.roomCode || wsState?.roomId || networkState.roomId);
     }
 
     renderRoomPlayersList();
@@ -844,7 +935,9 @@ function startQuickMatchFlow(ui) {
   applyLobbyModeToEngine(ui, lobbyHubState.quickMode);
   const chosenArenaId = pickRandomActiveArenaId();
   const classId = (ui && ui.selectedClassId) || window.player?.currentClass?.id || 'STRIKER';
-  const matchMode = (lobbyHubState.quickMode === 'FFA') ? 'FFA' : 'TEAMS';
+  const gameMode = lobbyHubState.quickMode === 'ZOMBIE'
+    ? 'zombie'
+    : (lobbyHubState.quickMode === 'FFA' ? 'ffa' : 'tdm');
 
   if (lobbyHubState.quickSource === 'bots') {
     setBotEnabled(true);
@@ -856,10 +949,10 @@ function startQuickMatchFlow(ui) {
     return;
   }
 
-  // Tryb Online (serwer dedykowany WS)
+  // Tryb Online (serwer dedykowany WS: 3-5s okno + Join-in-Progress + fallback do botow)
   if (wsState && (wsState.status === 'matched' || wsState.status === 'in_game')) {
     const targetArena = (wsState.connected && !wsState.isHost && wsState.arenaId) ? wsState.arenaId : chosenArenaId;
-    enterMultiplayerMatch({ arenaId: targetArena });
+    enterMultiplayerMatch({ arenaId: targetArena, isJoinInProgress: !!(wsState.inProgress && !wsState.isHost) });
     return;
   }
   if (wsState && (wsState.status === 'searching' || wsState.status === 'connecting')) {
@@ -870,13 +963,31 @@ function startQuickMatchFlow(ui) {
   if (typeof window.switchArena === 'function') {
     window.switchArena(chosenArenaId, window.player);
   }
-  startDedicatedMatchmaking(getEffectivePlayerNick(), { arenaId: chosenArenaId, mode: matchMode });
+  startQuickMatchSearch(getEffectivePlayerNick(), {
+    arenaId: chosenArenaId,
+    gameMode,
+    botFillEnabled: true,
+    searchWindowMs: 4500,
+    onOfflineFallback: () => {
+      setBotEnabled(true);
+      if (getBotCount() < 1) setBotCount(lobbyHubState.quickBotCount || 3);
+      if (typeof syncDevBotButtonUI === 'function') syncDevBotButtonUI();
+      const bStatus = document.getElementById('briefing-matchmake-status');
+      if (bStatus) {
+        bStatus.style.color = '#fbbf24';
+        bStatus.textContent = 'Serwer offline — uruchamianie bitwy z botami AI...';
+      }
+      if (ui && ui.callbacks && typeof ui.callbacks.onSelectArena === 'function') {
+        ui.callbacks.onSelectArena(chosenArenaId, classId);
+      }
+    }
+  });
   syncQuickMatchPane(ui);
 }
 
 function startCustomRoomMatch(ui) {
   applyLobbyModeToEngine(ui, lobbyHubState.roomMode);
-  const arenaId = normalizeLobbyArenaId(lobbyHubState.roomArenaId);
+  const arenaId = normalizeLobbyArenaId(wsState?.connected && wsState.arenaId ? wsState.arenaId : lobbyHubState.roomArenaId);
   const classId = (ui && ui.selectedClassId) || window.player?.currentClass?.id || 'STRIKER';
 
   if (networkState && networkState.conn && networkState.isConnected) {
@@ -899,6 +1010,7 @@ export function initLobbyHub(ui) {
   if (typeof window !== 'undefined') {
     window.refreshLobbyHeroPreview = () => renderLobbyHeroPreview(lobbyHubState._uiRef);
     window.syncLobbyRoomUI = () => syncLobbyHubUI(lobbyHubState._uiRef);
+    window.syncLobbyHubRoomState = () => syncLobbyHubUI(lobbyHubState._uiRef);
     window.openLobbyTab = openLobbyTab;
   }
 
@@ -908,17 +1020,18 @@ export function initLobbyHub(ui) {
   }
   lobbyHubState.isBound = true;
 
-  // Odczyt parametru ?room= lub ?join= z URL przy starcie
+  // Odczyt parametru ?room= lub ?join= z URL przy starcie (normalizacja wielkimi literami)
   try {
     if (typeof window !== 'undefined' && window.location) {
       const sp = new URLSearchParams(window.location.search);
-      const urlRoom = sp.get('room') || sp.get('join');
+      const rawUrlRoom = sp.get('room') || sp.get('join');
+      const urlRoom = rawUrlRoom ? normalizeRoomCode(rawUrlRoom) : '';
       if (urlRoom) {
-        lobbyHubState.pendingRoomCode = urlRoom.trim();
+        lobbyHubState.pendingRoomCode = urlRoom;
         lobbyHubState.activeTab = 'room';
         lobbyHubState.roomSubMode = 'join';
         const joinInput = document.getElementById('lobby-room-join-input');
-        if (joinInput) joinInput.value = lobbyHubState.pendingRoomCode;
+        if (joinInput) joinInput.value = urlRoom;
       }
     }
   } catch (_) {}
@@ -1094,6 +1207,21 @@ export function initLobbyHub(ui) {
     });
   });
 
+  const metaStrip = document.getElementById('lobby-room-meta-strip');
+  if (metaStrip) {
+    metaStrip.addEventListener('click', (e) => {
+      const visBtn = e.target && e.target.closest ? e.target.closest('#lobby-room-live-vis-btn') : null;
+      if (!visBtn) return;
+      if (!wsState || !wsState.connected || !wsState.isHost) return;
+      playUiClick();
+      const nextVis = wsState.visibility === 'open' ? 'private' : 'open';
+      lobbyHubState.roomVisibility = nextVis === 'open' ? 'public' : 'private';
+      try { localStorage.setItem(ROOM_VISIBILITY_KEY, lobbyHubState.roomVisibility); } catch (_) {}
+      setDedicatedRoomVisibility(nextVis);
+      syncCreateRoomPane(ui);
+    });
+  }
+
   const createRoomBtn = document.getElementById('lobby-room-create-btn');
   if (createRoomBtn) {
     createRoomBtn.addEventListener('mouseenter', () => playUiHover());
@@ -1101,36 +1229,85 @@ export function initLobbyHub(ui) {
       if (e) { e.preventDefault(); e.stopPropagation(); }
       playUiClick();
       applyLobbyModeToEngine(ui, lobbyHubState.roomMode);
+      const arenaId = normalizeLobbyArenaId(lobbyHubState.roomArenaId);
       if (typeof window.switchArena === 'function') {
-        window.switchArena(lobbyHubState.roomArenaId, window.player);
+        window.switchArena(arenaId, window.player);
       }
-      hostRoom();
+      const gameMode = lobbyHubState.roomMode === 'ZOMBIE'
+        ? 'zombie'
+        : (lobbyHubState.roomMode === 'FFA' ? 'ffa' : 'tdm');
+      const visibility = lobbyHubState.roomVisibility === 'public' ? 'open' : 'private';
+      const botFillEnabled = isBotEnabled();
+      const targetBotCount = botFillEnabled ? getBotCount() : 0;
+      createDedicatedRoom(getEffectivePlayerNick(), {
+        arenaId,
+        gameMode,
+        visibility,
+        botFillEnabled,
+        targetBotCount,
+        inProgress: false,
+        onRoomError: (errMsg) => {
+          const desc = document.querySelector('#lobby-room-create-pane .lobby-mode-desc');
+          if (desc) {
+            desc.style.color = '#f87171';
+            desc.textContent = errMsg;
+          }
+          syncCreateRoomPane(ui);
+        }
+      });
       syncCreateRoomPane(ui);
     });
   }
 
   const joinRoomBtn = document.getElementById('lobby-room-join-btn');
   const joinRoomInput = document.getElementById('lobby-room-join-input');
+  const submitRoomJoin = () => {
+    const rawCode = joinRoomInput ? joinRoomInput.value : '';
+    const code = normalizeRoomCode(rawCode);
+    if (joinRoomInput && code) joinRoomInput.value = code;
+    const statusEl = document.getElementById('lobby-room-join-status');
+    if (!code) {
+      if (statusEl) {
+        statusEl.style.color = '#f87171';
+        statusEl.textContent = 'Wpisz poprawny kod pokoju (4-5 znakow).';
+      }
+      return;
+    }
+    if (statusEl) {
+      statusEl.style.color = '#38bdf8';
+      statusEl.textContent = `Laczenie z pokojem ${code}...`;
+    }
+    joinDedicatedRoomByCode(code, getEffectivePlayerNick(), {
+      onRoomError: (errMsg) => {
+        if (statusEl) {
+          statusEl.style.color = '#f87171';
+          statusEl.textContent = errMsg;
+        }
+        syncCreateRoomPane(ui);
+      }
+    });
+    syncCreateRoomPane(ui);
+  };
   if (joinRoomInput) {
     joinRoomInput.addEventListener('input', () => {
-      lobbyHubState.pendingRoomCode = joinRoomInput.value.trim();
+      const normalized = normalizeRoomCode(joinRoomInput.value);
+      lobbyHubState.pendingRoomCode = normalized;
       const modalJoin = document.getElementById('mp-join-input');
-      if (modalJoin) modalJoin.value = joinRoomInput.value.trim();
+      if (modalJoin) modalJoin.value = normalized;
+    });
+    joinRoomInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        playUiClick();
+        submitRoomJoin();
+      }
     });
   }
   if (joinRoomBtn) {
     joinRoomBtn.addEventListener('mouseenter', () => playUiHover());
     joinRoomBtn.addEventListener('click', () => {
       playUiClick();
-      const code = joinRoomInput ? joinRoomInput.value.trim() : '';
-      const statusEl = document.getElementById('lobby-room-join-status');
-      if (!code) {
-        if (statusEl) statusEl.textContent = 'Wpisz poprawny kod pokoju.';
-        return;
-      }
-      if (statusEl) statusEl.textContent = `Laczenie z pokojem ${code}...`;
-      joinRoom(code);
-      syncCreateRoomPane(ui);
+      submitRoomJoin();
     });
   }
 
@@ -1138,12 +1315,13 @@ export function initLobbyHub(ui) {
   if (copyCodeBtn) {
     copyCodeBtn.addEventListener('click', () => {
       playUiClick();
-      const roomId = networkState.roomId || wsState.roomId;
-      if (roomId && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(roomId).catch(() => {});
+      const roomId = (wsState?.connected && (wsState.roomCode || wsState.roomId)) || networkState.roomId;
+      if (roomId) {
+        copyTextSafely(roomId).then((ok) => {
+          copyCodeBtn.textContent = ok ? 'SKOPIOWANO' : 'BLAD KOPIOWANIA';
+          setTimeout(() => { copyCodeBtn.textContent = 'KOPIUJ KOD'; }, 2000);
+        });
       }
-      copyCodeBtn.textContent = 'SKOPIOWANO';
-      setTimeout(() => { copyCodeBtn.textContent = 'KOPIUJ KOD'; }, 2000);
     });
   }
 
@@ -1151,14 +1329,13 @@ export function initLobbyHub(ui) {
   if (copyLinkBtn) {
     copyLinkBtn.addEventListener('click', () => {
       playUiClick();
-      const roomId = networkState.roomId || wsState.roomId;
+      const roomId = (wsState?.connected && (wsState.roomCode || wsState.roomId)) || networkState.roomId;
       if (roomId) {
-        const shareUrl = `${window.location.origin}${window.location.pathname}?room=${roomId}`;
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          navigator.clipboard.writeText(shareUrl).catch(() => {});
-        }
-        copyLinkBtn.textContent = 'SKOPIOWANO LINK';
-        setTimeout(() => { copyLinkBtn.textContent = 'KOPIUJ LINK'; }, 2200);
+        const shareUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}`;
+        copyTextSafely(shareUrl).then((ok) => {
+          copyLinkBtn.textContent = ok ? 'SKOPIOWANO LINK' : 'BLAD KOPIOWANIA';
+          setTimeout(() => { copyLinkBtn.textContent = 'KOPIUJ LINK'; }, 2200);
+        });
       }
     });
   }
@@ -1191,6 +1368,7 @@ export function initLobbyHub(ui) {
   if (leaveRoomBtn) {
     leaveRoomBtn.addEventListener('click', () => {
       playUiClick();
+      cancelDedicatedMatchmaking();
       disconnectNetwork();
       syncCreateRoomPane(ui);
     });

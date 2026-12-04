@@ -4,7 +4,43 @@
 // =============================================================================
 
 import { networkState } from './network.js';
-import { wsState, startDedicatedMatchmaking, cancelDedicatedMatchmaking, enterMultiplayerMatch, sendWsPacket } from './networkWebSocket.js';
+import {
+  wsState,
+  normalizeRoomCode,
+  startDedicatedMatchmaking,
+  joinDedicatedRoomByCode,
+  cancelDedicatedMatchmaking,
+  enterMultiplayerMatch,
+  sendWsPacket
+} from './networkWebSocket.js';
+
+async function copyTextSafely(text) {
+  const value = String(text || '');
+  if (!value) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch (_) {}
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.contentEditable = 'true';
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch (_) {
+    return false;
+  }
+}
 import { getMpBotCount, getMpBotLayoutDescription } from './bot.js';
 import { activeArenaId } from './obstacles.js';
 import { deathmatchConfig } from './deathmatch/index.js';
@@ -635,11 +671,14 @@ export function initNetworkUI(handlers = {}) {
   const copyLinkBtn = document.getElementById('mp-copy-link-btn');
   if (copyLinkBtn) {
     copyLinkBtn.onclick = () => {
-      if (networkState.roomId) {
-        const url = `${window.location.origin}${window.location.pathname}?room=${networkState.roomId}`;
-        navigator.clipboard.writeText(url).then(() => {
-          copyLinkBtn.textContent = 'LINK SKOPIOWANY';
-          setTimeout(() => { copyLinkBtn.textContent = 'KOPIUJ LINK'; }, 2500);
+      const code = wsState?.roomCode || wsState?.roomId || networkState.roomId;
+      if (code) {
+        const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+        copyTextSafely(url).then((ok) => {
+          if (ok) {
+            copyLinkBtn.textContent = 'LINK SKOPIOWANY';
+            setTimeout(() => { copyLinkBtn.textContent = 'KOPIUJ LINK'; }, 2500);
+          }
         });
       }
     };
@@ -650,11 +689,13 @@ export function initNetworkUI(handlers = {}) {
   const codeVal = document.getElementById('mp-host-code-val');
   if (copyBtn && codeVal) {
     copyBtn.onclick = () => {
-      const code = codeVal.textContent;
-      if (code && navigator.clipboard) {
-        navigator.clipboard.writeText(code).then(() => {
-          copyBtn.textContent = 'SKOPIOWANO!';
-          setTimeout(() => { copyBtn.textContent = 'KOPIUJ KOD'; }, 2000);
+      const code = wsState?.roomCode || wsState?.roomId || codeVal.textContent;
+      if (code) {
+        copyTextSafely(code).then((ok) => {
+          if (ok) {
+            copyBtn.textContent = 'SKOPIOWANO!';
+            setTimeout(() => { copyBtn.textContent = 'KOPIUJ KOD'; }, 2000);
+          }
         });
       }
     };
@@ -723,7 +764,8 @@ export function initNetworkUI(handlers = {}) {
   // Odczyt parametru ?room=... lub ?join=... (wstepne wypelnienie pola dolaczenia w Lobby Hub)
   try {
     const urlParams = new URLSearchParams(window.location.search);
-    const targetRoom = urlParams.get('room') || urlParams.get('join');
+    const rawTarget = urlParams.get('room') || urlParams.get('join');
+    const targetRoom = rawTarget ? normalizeRoomCode(rawTarget) : '';
     if (targetRoom) {
       if (joinInput) joinInput.value = targetRoom;
       const lobbyJoinInput = document.getElementById('lobby-room-join-input');
@@ -731,8 +773,8 @@ export function initNetworkUI(handlers = {}) {
       if (typeof window !== 'undefined' && typeof window.openLobbyTab === 'function') {
         window.openLobbyTab('room', { roomSubMode: 'join', joinCode: targetRoom });
       }
-      if (urlParams.get('autojoin') === '1' && typeof joinRoom === 'function') {
-        setTimeout(() => { joinRoom(targetRoom); }, 400);
+      if (urlParams.get('autojoin') === '1') {
+        setTimeout(() => { joinDedicatedRoomByCode(targetRoom, window.player?.name || 'Operator'); }, 400);
       }
     }
   } catch (e) { }

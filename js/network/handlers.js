@@ -6,8 +6,8 @@ import { player, setPlayerClass } from '../player.js';
 import { WEAPONS, shootWeapon } from '../weapons.js';
 import { customObstacles, obstacles, setCustomObstacles, clearCustomObstacles, undoCustomObstacle, activeArenaId, switchArena, normalizeObstacleType } from '../obstacles.js';
 import { spawnJetpackSparks, GROUND_Y, triggerScreenShake, resize } from '../world.js';
-import { getActiveBots, setBotCount, botCount, balanceBotClasses, setBotDifficulty } from '../bot.js';
-import { refreshDeathmatchParticipants, deathmatchState, TEAMS, finishDeathmatch } from '../deathmatch/index.js';
+import { getActiveBots, setBotCount, setBotEnabled, botCount, balanceBotClasses, setBotDifficulty } from '../bot.js';
+import { refreshDeathmatchParticipants, deathmatchState, TEAMS, DEATHMATCH_PHASES, finishDeathmatch } from '../deathmatch/index.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { ACID_SURGE_SYSTEM, playAcidSurgeSiren } from '../arenas/arena2/state.js';
 import { spawnAeroSuperGrenade, spawnThrownTomahawk, spawnMolotovCocktail } from '../projectiles.js';
@@ -58,6 +58,21 @@ export function handleNetworkData(data, senderPeerId = null) {
 
   switch (data.type) {
     case 'init_sync': {
+      if (data.targetId && wsState?.connected && wsState.socketId && data.targetId !== wsState.socketId) {
+        break;
+      }
+      if (wsState?.connected) {
+        if (data.visibility) wsState.visibility = data.visibility;
+        if (data.gameMode) wsState.gameMode = data.gameMode;
+        if (typeof data.botFillEnabled === 'boolean') wsState.botFillEnabled = data.botFillEnabled;
+        if (data.targetBotCount !== undefined) wsState.targetBotCount = data.targetBotCount;
+        if (Array.isArray(data.botTeams)) wsState.botTeams = data.botTeams;
+        if (data.inProgress) wsState.inProgress = true;
+        const isPlayingNow = (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'PLAYING' || window.gameState === 'PLAYING'));
+        if (!isPlayingNow && data.inProgress) {
+          wsState.pendingJiPSnapshot = data;
+        }
+      }
       if (data.arenaId && data.arenaId !== activeArenaId) {
         switchArena(data.arenaId, player, remotePlayer);
         updateDevArenaButtonUI(data.arenaId);
@@ -73,7 +88,12 @@ export function handleNetworkData(data, senderPeerId = null) {
         saveMpMatchConfig();
       }
       if (data.botCount !== undefined) {
-        setBotCount(data.botCount, { isRemote: true });
+        setBotCount(data.botCount, {
+          isRemote: true,
+          skipStorage: true,
+          botTeams: Array.isArray(data.botTeams) ? data.botTeams : undefined
+        });
+        setBotEnabled(data.botCount > 0, { isRemote: true, skipStorage: true });
         syncMpBotUI(data.botCount);
       }
       if (data.botDifficulty) {
@@ -90,7 +110,14 @@ export function handleNetworkData(data, senderPeerId = null) {
       }
       if (data.deathmatch) {
         deathmatchState.timeRemaining = data.deathmatch.timeRemaining;
+        if (typeof data.deathmatch.elapsedTime === 'number') {
+          deathmatchState.elapsedTime = data.deathmatch.elapsedTime;
+        }
         deathmatchState.mode = data.deathmatch.mode || deathmatchState.mode;
+        if (data.inProgress || data.deathmatch.matchPhase === DEATHMATCH_PHASES.ACTIVE) {
+          deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE;
+          deathmatchState.countdownTimer = 0;
+        }
         deathmatchState.playerTeam = player ? player.team : TEAMS.ORANGE;
         if (deathmatchState.teamScores) {
           deathmatchState.teamScores[TEAMS.CYAN] = data.deathmatch.scoreCyan || 0;
@@ -130,8 +157,8 @@ export function handleNetworkData(data, senderPeerId = null) {
         player.facing = data.clientSpawn.facing || -1;
         player.vx = 0;
         player.vy = 0;
-        player.onGround = false;
-        player.currentGroundY = null;
+        player.onGround = true;
+        player.currentGroundY = player.y + (player.h || 70);
       }
       if (typeof resize === 'function') {
         resize(player);
@@ -800,9 +827,13 @@ export function handleNetworkData(data, senderPeerId = null) {
     case 'return_to_lobby': {
       if (wsState && wsState.connected) {
         wsState.status = 'matched';
+        wsState.inProgress = false;
       }
       if (typeof window !== 'undefined' && typeof window.concludeMatchAndReturnToLobby === 'function') {
         window.concludeMatchAndReturnToLobby({ isRemoteTrigger: true });
+      }
+      if (typeof window !== 'undefined' && typeof window.syncLobbyHubRoomState === 'function') {
+        window.syncLobbyHubRoomState('return_to_lobby');
       }
       break;
     }
