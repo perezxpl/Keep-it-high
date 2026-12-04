@@ -13,7 +13,7 @@ import { keys } from '../input/keyboardMouse.js';
 import { gamepadState } from '../input/gamepad.js';
 import { activeProjectiles, retrieveThrownTomahawk } from '../projectiles.js';
 import { activeCarePackages, awardCarePackageLoot } from '../killstreaks/carePackage.js';
-import { ARENA_PLATFORMS, getPlatformSurfaceY } from '../obstacles.js';
+import { ARENA_PLATFORMS, customObstacles, getPlatformBounds, getPlatformSurfaceInfo } from '../obstacles.js';
 import { GROUND_Y, isGroundAt, _worldPlatforms } from '../world/state.js';
 import { getActiveArena } from '../arenas/index.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
@@ -189,29 +189,114 @@ export function performCarePackageCapture(player, crate) {
   return true;
 }
 
+function resolveArenaKey() {
+  const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+  const aId = curArena?.id || (typeof window !== 'undefined' && window.activeArenaId) || '';
+  if (aId === 'arena-2' || aId === 'ARENA_2' || aId === 'ARENA_2_SECTOR_X' || aId === 'ARENA_2_PANDORA') return 'A2';
+  if (aId === 'arena-3' || aId === 'ARENA_3' || aId === 'ARENA_FOUNDRY') return 'A3';
+  if (aId === 'arena-4' || aId === 'ARENA_4' || aId === 'OBSIDIAN_CALDERA' || aId === 'CALDERA') return 'A4';
+  if (aId === 'arena-5' || aId === 'ARENA_5' || aId === 'PREFAB_TOWER') return 'A5';
+  return 'DEFAULT';
+}
+
+function getActivePlatformsList() {
+  if (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS)) {
+    return window.ARENA_PLATFORMS;
+  }
+  if (Array.isArray(ARENA_PLATFORMS) && ARENA_PLATFORMS.length > 0) {
+    return ARENA_PLATFORMS;
+  }
+  return Array.isArray(_worldPlatforms) ? _worldPlatforms : [];
+}
+
+function hasSolidFloorAt(arenaKey, x) {
+  if (arenaKey === 'A2' || arenaKey === 'A4') return false;
+  if (arenaKey === 'A3') return (x <= 1750 || x >= 2650);
+  if (arenaKey === 'A5') return (x >= -40 && x <= 1640);
+  return (typeof isGroundAt === 'function') ? isGroundAt(x) : true;
+}
+
+function isPlatformSupportValid(plat, arenaKey, activePlats, activeObs) {
+  if (!plat || plat.isDestroyed || plat.destroyed || plat.crumbling || plat.exploded || plat.solid === false || plat.isWall) {
+    return false;
+  }
+  if (plat.isCrossbar || plat.id?.startsWith('crossbar')) return false;
+  if (plat.isCeiling || plat.isHanging || plat.id?.startsWith('ceil_') || plat.id?.startsWith('ceiling')) return false;
+  if (arenaKey === 'A3' && (
+    plat.id === 'ground_left' ||
+    plat.id === 'ground_right' ||
+    plat.id === 'riverbank_left_oval' ||
+    plat.id === 'riverbank_right_oval'
+  )) {
+    return false;
+  }
+  const inPlats = Array.isArray(activePlats) && activePlats.includes(plat);
+  const inObs = Array.isArray(activeObs) && activeObs.includes(plat);
+  return inPlats || inObs;
+}
+
+function resolvePlatformSupportSurface(plat, x, baseGroundY) {
+  if (!plat) return null;
+  const bounds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : null;
+  const minX = (bounds && typeof bounds.minX === 'number')
+    ? bounds.minX
+    : ((plat.x !== undefined) ? plat.x : 0);
+  const maxX = (bounds && typeof bounds.maxX === 'number')
+    ? bounds.maxX
+    : (minX + (plat.w !== undefined ? plat.w : (plat.width || 0)));
+
+  if (x < minX - 4 || x > maxX + 4) return null;
+
+  const info = (typeof getPlatformSurfaceInfo === 'function')
+    ? getPlatformSurfaceInfo(plat, x, baseGroundY)
+    : {
+        surfaceY: (plat.y !== undefined) ? plat.y : (baseGroundY - (plat.relY || 0)),
+        slope: 0,
+        angle: 0
+      };
+  if (!info || typeof info.surfaceY !== 'number' || Number.isNaN(info.surfaceY)) {
+    return null;
+  }
+  return info;
+}
+
+function collectSurfaceCandidates(activePlats, activeObs) {
+  const out = [];
+  if (Array.isArray(activePlats)) {
+    for (let i = 0; i < activePlats.length; i++) out.push(activePlats[i]);
+  }
+  if (Array.isArray(activeObs)) {
+    for (let i = 0; i < activeObs.length; i++) out.push(activeObs[i]);
+  }
+  return out;
+}
+
 /**
  * Oblicza wlasciwa wysokosc podloza dla aktywnej areny pod dana wspolrzedna X
  */
 export function getArenaGroundYAt(x) {
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-  const aId = curArena?.id || (typeof window !== 'undefined' && window.activeArenaId) || '';
+  const arenaKey = resolveArenaKey();
 
-  if (aId === 'arena-3' || aId === 'ARENA_3' || aId === 'ARENA_FOUNDRY') {
+  if (arenaKey === 'A3') {
     return (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 900;
   }
-  if (aId === 'arena-4' || aId === 'ARENA_4' || aId === 'OBSIDIAN_CALDERA' || aId === 'CALDERA') {
+  if (arenaKey === 'A4') {
     return (curArena && typeof curArena.mainDeckY === 'number') ? curArena.mainDeckY : 1040;
   }
-  if (aId === 'arena-5' || aId === 'ARENA_5' || aId === 'PREFAB_TOWER') {
+  if (arenaKey === 'A5') {
+    if (curArena && typeof curArena.mainDeckY === 'number') {
+      return curArena.mainDeckY;
+    }
     if (typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') {
       return window.arena5State.currentFloorY;
     }
-    return (curArena && typeof curArena.mainDeckY === 'number') ? curArena.mainDeckY : 1200;
+    return 1200;
   }
-  if (aId === 'arena-2' || aId === 'ARENA_2' || aId === 'ARENA_2_SECTOR_X' || aId === 'ARENA_2_PANDORA') {
+  if (arenaKey === 'A2') {
     return (typeof curArena?.acidSurge?.currentY === 'number')
       ? (curArena.acidSurge.currentY - 10)
-      : (curArena?.hazardZoneY ?? 1350);
+      : (curArena?.hazardZoneY ?? 1440);
   }
   return GROUND_Y || 1000;
 }
@@ -220,33 +305,23 @@ export function getArenaGroundYAt(x) {
  * Zwraca poziom najblizszej powierzchni pod obiektem (platforma lub podloze areny)
  */
 export function getGroundSurfaceBelow(x, currentY, startY = null) {
-  const activePlats = (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS)) ? window.ARENA_PLATFORMS : _worldPlatforms;
-  const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-  const aId = curArena?.id || (typeof window !== 'undefined' && window.activeArenaId) || '';
-  const isA3 = (aId === 'arena-3' || aId === 'ARENA_3' || aId === 'ARENA_FOUNDRY');
+  const activePlats = getActivePlatformsList();
+  const activeObs = Array.isArray(customObstacles) ? customObstacles : [];
+  const arenaKey = resolveArenaKey();
 
   const baseGroundY = getArenaGroundYAt(x);
-  const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(x) : true;
+  const hasGround = hasSolidFloorAt(arenaKey, x);
   let surfaceY = hasGround ? (baseGroundY - 4) : (baseGroundY + 1200);
 
-  if (Array.isArray(activePlats)) {
-    for (const plat of activePlats) {
-      if (!plat || plat.solid === false || plat.isWall) continue;
-      if (plat.isCrossbar || plat.id?.startsWith('crossbar')) continue;
-      if (plat.isCeiling || plat.isHanging || plat.id?.startsWith('ceil_') || plat.id?.startsWith('ceiling')) continue;
-      if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval')) continue;
-
-      const minX = (plat.x !== undefined) ? plat.x : 0;
-      const maxX = minX + (plat.w || 0);
-      if (x >= minX - 4 && x <= maxX + 4) {
-        const topY = getPlatformSurfaceY(plat, x, baseGroundY);
-        if (typeof topY === 'number' && !isNaN(topY)) {
-          if (typeof startY === 'number' && topY < startY - 10) continue;
-          if (topY >= currentY - 8 && topY < surfaceY) {
-            surfaceY = topY - 4;
-          }
-        }
-      }
+  const candidates = collectSurfaceCandidates(activePlats, activeObs);
+  for (const plat of candidates) {
+    if (!isPlatformSupportValid(plat, arenaKey, activePlats, activeObs)) continue;
+    const surf = resolvePlatformSupportSurface(plat, x, baseGroundY);
+    if (!surf) continue;
+    const isOneWay = Boolean(plat.oneWay || plat.isDropThrough);
+    if (isOneWay && typeof startY === 'number' && surf.surfaceY < startY - 10) continue;
+    if (surf.surfaceY >= currentY - 8 && (surf.surfaceY - 4) < surfaceY) {
+      surfaceY = surf.surfaceY - 4;
     }
   }
 
@@ -260,10 +335,11 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
   const safeDt = (typeof dt === 'number' && dt > 0 && dt < 1) ? dt : (1 / 60);
 
   // 1. Aktualizacja fizyki upuszczonych broni w swiecie
-  const activePlats = (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS)) ? window.ARENA_PLATFORMS : _worldPlatforms;
+  const activePlats = getActivePlatformsList();
+  const activeObs = Array.isArray(customObstacles) ? customObstacles : [];
+  const arenaKey = resolveArenaKey();
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-  const aId = curArena?.id || (typeof window !== 'undefined' && window.activeArenaId) || '';
-  const isA3 = (aId === 'arena-3' || aId === 'ARENA_3' || aId === 'ARENA_FOUNDRY');
+  const surfaceCandidates = collectSurfaceCandidates(activePlats, activeObs);
 
   for (let i = pickupState.droppedWeapons.length - 1; i >= 0; i--) {
     const dw = pickupState.droppedWeapons[i];
@@ -271,22 +347,44 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
 
     if (dw.isGrounded) {
       if (dw.stuckPlatform) {
-        if (dw.stuckPlatform.isDestroyed || dw.stuckPlatform.solid === false || (Array.isArray(activePlats) && !activePlats.includes(dw.stuckPlatform))) {
+        if (!isPlatformSupportValid(dw.stuckPlatform, arenaKey, activePlats, activeObs)) {
           dw.isGrounded = false;
           dw.stuckPlatform = null;
           dw.vy = 1.0;
         } else {
-          // Synchronizacja z poruszajaca sie platforma (np. klocki w Arenie 5)
-          dw.x = dw.stuckPlatform.x + dw.stuckOffsetX;
+          // Synchronizacja z poruszajaca sie, pochyłą lub obracajaca platforma (np. rampy A2/A3/A4, klocki A5)
+          const platX = (dw.stuckPlatform.x !== undefined) ? dw.stuckPlatform.x : 0;
+          if (typeof dw._lastPlatX === 'number' && platX !== dw._lastPlatX) {
+            dw.x = platX + dw.stuckOffsetX;
+          }
+          dw._lastPlatX = platX;
+
           const baseGround = getArenaGroundYAt(dw.x);
-          const platY = (dw.stuckPlatform.y !== undefined) ? dw.stuckPlatform.y : (baseGround - (dw.stuckPlatform.relY || 0));
-          dw.y = platY - 4;
+          const surf = resolvePlatformSupportSurface(dw.stuckPlatform, dw.x, baseGround);
+          if (!surf) {
+            dw.isGrounded = false;
+            dw.stuckPlatform = null;
+            dw.vy = 1.0;
+          } else {
+            const targetY = surf.surfaceY - 4;
+            if (targetY - dw.y > 14) {
+              dw.isGrounded = false;
+              dw.stuckPlatform = null;
+              dw.vy = 1.0;
+            } else {
+              dw.y = targetY;
+              dw.rot = (Math.abs(surf.angle) <= 0.7) ? surf.angle : 0;
+            }
+          }
         }
       } else {
-        const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(dw.x) : true;
-        if (!hasGround) {
+        const hasGround = hasSolidFloorAt(arenaKey, dw.x);
+        const expectedFloorY = getArenaGroundYAt(dw.x) - 4;
+        if (!hasGround || (expectedFloorY - dw.y) > 4) {
           dw.isGrounded = false;
           dw.vy = 1.5;
+        } else {
+          dw.y = expectedFloorY;
         }
       }
     } else {
@@ -300,38 +398,35 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
       dw.rot += dw.vRot;
 
       const baseGroundY = getArenaGroundYAt(dw.x);
-      let slope = 0;
-      if (isA3 && typeof getRiverbankGroundY === 'function') {
-        slope = (getRiverbankGroundY(dw.x + 4) - getRiverbankGroundY(dw.x - 4)) / 8;
+      let riverbankSlope = 0;
+      if (arenaKey === 'A3' && typeof getRiverbankGroundY === 'function') {
+        riverbankSlope = (getRiverbankGroundY(dw.x + 4) - getRiverbankGroundY(dw.x - 4)) / 8;
       }
 
-      const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(dw.x) : true;
+      const hasGround = hasSolidFloorAt(arenaKey, dw.x);
       let landed = false;
       let floorY = hasGround ? (baseGroundY - 4) : (baseGroundY + 1200);
       let hitPlat = null;
+      let hitSurf = null;
 
-      // 1. Detekcja kolizji z platformami (swept collision)
-      if (dw.vy > 0 && Array.isArray(activePlats)) {
+      // 1. Detekcja kolizji z platformami i przeszkodami (swept collision)
+      if (dw.vy > 0) {
         let highestSurfY = null;
-        for (const plat of activePlats) {
-          if (!plat || plat.solid === false || plat.isWall) continue;
-          if (plat.isCrossbar || plat.id?.startsWith('crossbar')) continue;
-          if (plat.isCeiling || plat.isHanging || plat.id?.startsWith('ceil_') || plat.id?.startsWith('ceiling')) continue;
-          if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval')) continue;
+        for (const plat of surfaceCandidates) {
+          if (!isPlatformSupportValid(plat, arenaKey, activePlats, activeObs)) continue;
+          const surf = resolvePlatformSupportSurface(plat, dw.x, baseGroundY);
+          if (!surf) continue;
 
-          const minX = (plat.x !== undefined) ? plat.x : 0;
-          const maxX = minX + (plat.w || 0);
-          if (dw.x >= minX - 4 && dw.x <= maxX + 4) {
-            const topY = getPlatformSurfaceY(plat, dw.x, baseGroundY);
-            if (typeof topY === 'number' && !isNaN(topY)) {
-              if (typeof dw.startY === 'number' && topY < dw.startY - 10) continue;
+          const topY = surf.surfaceY;
+          const isOneWay = Boolean(plat.oneWay || plat.isDropThrough);
+          if (isOneWay && typeof dw.startY === 'number' && topY < dw.startY - 10) continue;
 
-              if (prevY <= topY + 8 && dw.y >= topY - 4) {
-                if (highestSurfY === null || topY < highestSurfY) {
-                  highestSurfY = topY;
-                  hitPlat = plat;
-                }
-              }
+          const underMargin = isOneWay ? 8 : Math.max(12, Math.abs(dw.vy || 0) + 8);
+          if (prevY <= topY + underMargin && dw.y >= topY - 4) {
+            if (highestSurfY === null || topY < highestSurfY) {
+              highestSurfY = topY;
+              hitPlat = plat;
+              hitSurf = surf;
             }
           }
         }
@@ -342,22 +437,25 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
         }
       }
 
-      // 2. Ladowanie na ziemi jesli nie trafiono platformy
-      if (!landed && hasGround) {
-        if (prevY <= baseGroundY + 8 && dw.y >= baseGroundY - 4 && dw.vy > 0) {
+      // 2. Ladowanie na ziemi areny jesli nie trafiono platformy
+      if (!landed && hasGround && dw.vy > 0) {
+        const floorMargin = Math.max(12, Math.abs(dw.vy || 0) + 8);
+        if (prevY <= baseGroundY + floorMargin && dw.y >= baseGroundY - 4) {
           floorY = baseGroundY - 4;
           landed = true;
           hitPlat = null;
+          hitSurf = null;
         }
       }
 
       // 3. Obsluga ladowania i ewentualnego pojedynczego odbicia
       if (landed) {
         dw.y = floorY;
+        const slopeFactor = hitSurf ? (-hitSurf.slope) : riverbankSlope;
         if (Math.abs(dw.vy) > 3.0 && dw.bounces < 1) {
           dw.vy = -Math.min(2.0, dw.vy * 0.25);
           dw.vx *= 0.50;
-          if (Math.abs(slope) > 0.03) dw.vx += slope * 0.30;
+          if (Math.abs(slopeFactor) > 0.03) dw.vx += slopeFactor * 0.30;
           dw.vRot *= 0.35;
           dw.bounces++;
           spawnRicochetSparks(dw.x, floorY, 0, -1, 3);
@@ -366,16 +464,27 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
           dw.vy = 0;
           dw.vx = 0;
           dw.vRot = 0;
-          dw.rot = 0;
           if (hitPlat) {
+            const platX = (hitPlat.x !== undefined) ? hitPlat.x : 0;
             dw.stuckPlatform = hitPlat;
-            dw.stuckOffsetX = dw.x - hitPlat.x;
+            dw.stuckOffsetX = dw.x - platX;
+            dw._lastPlatX = platX;
+            dw.rot = (hitSurf && Math.abs(hitSurf.angle) <= 0.7) ? hitSurf.angle : 0;
+          } else {
+            dw.stuckPlatform = null;
+            dw._lastPlatX = 0;
+            dw.rot = (arenaKey === 'A3' && Math.abs(riverbankSlope) > 0.03)
+              ? Math.max(-0.7, Math.min(0.7, Math.atan(riverbankSlope)))
+              : 0;
           }
         }
       }
     }
 
-    if (dw.life <= 0 || dw.y > getArenaGroundYAt(dw.x) + 800) {
+    const abyssRefY = (arenaKey === 'A4' && typeof curArena?.deathY === 'number')
+      ? curArena.deathY
+      : getArenaGroundYAt(dw.x);
+    if (dw.life <= 0 || dw.y > abyssRefY + 800) {
       pickupState.droppedWeapons.splice(i, 1);
     }
   }

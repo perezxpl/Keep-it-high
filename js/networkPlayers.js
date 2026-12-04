@@ -7,6 +7,7 @@
 import { createPlayerInstance, setPlayerClass, getJetpackNozzlePos } from './player.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
 import { WEAPONS } from './weapons.js';
+import { spawnDroppedWeapon } from './pickup/index.js';
 import { extinguishCombatant } from './weapons/flamethrower.js';
 import { getActiveArena } from './arenas/index.js';
 import { GROUND_Y, spawnJetpackSparks, spawnBloodDrip, spawnBloodFountain } from './world.js';
@@ -394,6 +395,25 @@ export function triggerRemotePlayerDeathRagdoll(rp, options = {}) {
   rp._ragdollDeathActive = true;
   rp.ragdoll = null;
   initPlayerRagdoll(rp, physicsGroundY);
+  if (!rp._droppedWeaponThisDeath) {
+    const wep = rp.currentWeapon || (rp.weaponId ? WEAPONS[rp.weaponId] : null);
+    if (wep) {
+      rp._droppedWeaponThisDeath = true;
+      const dropFacing = rp.facing || 1;
+      const dropVx = (Number(rp.deathImpulse?.vx) || Number(rp.vx) || 0) * 0.35 + dropFacing * 2.0;
+      const dropVy = Number(rp.deathImpulse?.vy) || -3.6;
+      spawnDroppedWeapon(
+        rp.x + (rp.w || 24) * 0.5,
+        rp.y + 24,
+        dropVx,
+        dropVy,
+        wep,
+        dropFacing,
+        null,
+        rp
+      );
+    }
+  }
   if (rp.pose) {
     rp.pose.initialized = false;
   }
@@ -406,6 +426,7 @@ export function triggerRemotePlayerDeathRagdoll(rp, options = {}) {
 export function resetRemotePlayerRespawnState(rp, spawnOpts = {}) {
   if (!rp) return;
   rp.isDead = false;
+  rp._droppedWeaponThisDeath = false;
   rp._ragdollDeathActive = false;
   rp._hasAuthoritativeDeathImpulse = false;
   rp._activeDeathEpoch = null;
