@@ -37,188 +37,45 @@ import {
   applyHostBotFillOnPlayerJoined,
   applyHostBotFillOnPlayerLeft
 } from './network/backfill.js';
+import { resetPingMetrics } from './network/ping.js';
 import {
-  WS_PING_INTERVAL_MS,
-  WS_PING_TIMEOUT_MS,
-  recordPingSample,
-  checkPingTimeout,
-  resetPingMetrics,
-  computeNetworkPingInfo
-} from './network/ping.js';
+  normalizeRoomCode,
+  wsState,
+  DEFAULT_PRODUCTION_SERVER_URL,
+  wsTimers,
+  activeWsCallbacks,
+  setActiveWsCallbacks,
+  resetActiveWsCallbacks,
+  notifyWsUiSync,
+  clearWsTimers,
+  resetMatchmakingUiButtons,
+  updateBriefingServerIndicator,
+  getDefaultServerUrl,
+  sendWsPacket
+} from './network/wsTransport.js';
+import {
+  registerPingUiUpdater,
+  handleServerPongMessage,
+  stopWsPingLoop,
+  startWsPingLoop,
+  getNetworkPingInfo,
+  stopLobbyPingProbe,
+  ensureLobbyServerProbe
+} from './network/wsPingProbe.js';
 
-export function normalizeRoomCode(code) {
-  return String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-}
+registerPingUiUpdater(updatePingUI);
+wsState.maxPlayers = MAX_MATCH_PLAYERS;
 
-export const wsState = {
-  socket: null,
-  socketId: null,
-  connected: false,
-  status: 'disconnected', // 'disconnected', 'connecting', 'searching', 'matched', 'in_game'
-  roomId: null,
-  roomCode: null,
-  visibility: 'open', // 'private' | 'open'
-  gameMode: 'tdm', // 'tdm' | 'ffa' | 'zombie'
-  inProgress: false,
-  botFillEnabled: true,
-  targetBotCount: null,
-  roomPlayers: [],
-  roomError: null,
-  isQuickMatch: false,
-  slotIndex: 0,
-  team: 'CYAN',
-  mode: 'TEAMS',
-  isHost: false,
-  hostId: null,
-  playersCount: 1,
-  maxPlayers: MAX_MATCH_PLAYERS,
-  ping: 0,
-  pingMs: null,
-  pingStatus: 'offline',
-  lastPingSent: 0,
-  lastPingSentAt: 0,
-  lastPongAt: 0,
-  pingHistory: [],
-  serverUrl: null,
-  arenaId: null,
-  botTeams: null,
-  pendingJiPSnapshot: null, lastBotsStateReceivedAt: 0, matchEnteredAt: 0
+export {
+  normalizeRoomCode,
+  wsState,
+  DEFAULT_PRODUCTION_SERVER_URL,
+  getDefaultServerUrl,
+  sendWsPacket,
+  getNetworkPingInfo,
+  stopLobbyPingProbe,
+  ensureLobbyServerProbe
 };
-
-if (typeof window !== 'undefined') {
-  window.wsState = wsState;
-}
-
-export const DEFAULT_PRODUCTION_SERVER_URL = 'wss://modern-military.onrender.com';
-
-let wsWakeupTimeout = null;
-let wsConnectionTimeout = null;
-let wsLaunchTimeout = null;
-let wsQuickSearchTimeout = null;
-let wsRetryTimeout = null;
-let wsAbortController = null;
-let activeWsCallbacks = {
-  onStatusChange: null,
-  onRoomUpdated: null,
-  onRoomError: null,
-  onOfflineFallback: null
-};
-
-function notifyWsUiSync(eventType = 'state') {
-  if (typeof activeWsCallbacks.onStatusChange === 'function') {
-    try { activeWsCallbacks.onStatusChange({ type: eventType, wsState }); } catch (_) {}
-  }
-  if (typeof window !== 'undefined') {
-    if (typeof window.syncLobbyHubRoomState === 'function') {
-      try { window.syncLobbyHubRoomState(eventType); } catch (_) {}
-    }
-    try {
-      window.dispatchEvent(new CustomEvent('kih:ws-state', { detail: { type: eventType } }));
-    } catch (_) {}
-  }
-}
-
-function clearWsTimers() {
-  if (wsWakeupTimeout) {
-    clearTimeout(wsWakeupTimeout);
-    wsWakeupTimeout = null;
-  }
-  if (wsConnectionTimeout) {
-    clearTimeout(wsConnectionTimeout);
-    wsConnectionTimeout = null;
-  }
-  if (wsLaunchTimeout) {
-    clearTimeout(wsLaunchTimeout);
-    wsLaunchTimeout = null;
-  }
-  if (wsQuickSearchTimeout) {
-    clearTimeout(wsQuickSearchTimeout);
-    wsQuickSearchTimeout = null;
-  }
-  if (wsRetryTimeout) {
-    clearTimeout(wsRetryTimeout);
-    wsRetryTimeout = null;
-  }
-  if (wsAbortController) {
-    try { wsAbortController.abort(); } catch (_) {}
-    wsAbortController = null;
-  }
-}
-
-function resetMatchmakingUiButtons() {
-  const mmBtn = document.getElementById('mp-matchmake-btn');
-  if (mmBtn) {
-    mmBtn.textContent = 'SZUKAJ MECZU (MATCHMAKING)';
-    mmBtn.classList.remove('mp-btn-searching');
-  }
-  const mmStatus = document.getElementById('mp-matchmake-status');
-  if (mmStatus) {
-    mmStatus.style.display = 'none';
-  }
-  const briefingMmBtn = document.getElementById('briefing-matchmake-btn');
-  if (briefingMmBtn) {
-    briefingMmBtn.textContent = '▶ SZUKAJ MECZU ONLINE';
-  }
-  const briefingStatus = document.getElementById('briefing-matchmake-status');
-  if (briefingStatus) {
-    briefingStatus.style.color = '#38bdf8';
-    briefingStatus.textContent = '';
-  }
-  const launchBtn = document.getElementById('btn-arena-launch');
-  const btnText = launchBtn ? launchBtn.querySelector('.btn-text') : null;
-  if (btnText) {
-    btnText.textContent = '▶ SZUKAJ MECZU';
-  }
-}
-
-function updateBriefingServerIndicator(status) {
-  const dot = document.getElementById('briefing-mp-status-dot');
-  const txt = document.getElementById('briefing-mp-status-text');
-  if (!dot && !txt) return;
-
-  if (status === 'connecting') {
-    if (dot) {
-      dot.className = 'mp-status-dot';
-      dot.style.background = '#eab308';
-      dot.style.boxShadow = '0 0 6px #eab308';
-    }
-    if (txt) txt.textContent = 'ŁĄCZENIE...';
-  } else if (status === 'online') {
-    if (dot) {
-      dot.className = 'mp-status-dot dot-green';
-      dot.style.background = '#22c55e';
-      dot.style.boxShadow = '0 0 6px #22c55e';
-    }
-    if (txt) txt.textContent = 'SERWER: ONLINE';
-  } else if (status === 'error') {
-    if (dot) {
-      dot.className = 'mp-status-dot';
-      dot.style.background = '#ef4444';
-      dot.style.boxShadow = '0 0 6px #ef4444';
-    }
-    if (txt) txt.textContent = 'SERWER: OFFLINE';
-  } else {
-    if (dot) {
-      dot.className = 'mp-status-dot dot-green';
-      dot.style.background = '#22c55e';
-      dot.style.boxShadow = '0 0 6px #22c55e';
-    }
-    if (txt) txt.textContent = 'SERWER GOTOWY';
-  }
-}
-
-/**
- * Zwraca domyslny adres serwera dedykowanego z fallbackiem na zmienna globalna lub serwer produkcyjny
- */
-export function getDefaultServerUrl() {
-  if (typeof window !== 'undefined' && window.KIH_SERVER_URL) {
-    return window.KIH_SERVER_URL;
-  }
-  if (typeof window !== 'undefined' && window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.USE_LOCAL_WS) {
-    return 'ws://localhost:3000';
-  }
-  return DEFAULT_PRODUCTION_SERVER_URL;
-}
 
 function buildLocalJoinProfile(playerName) {
   const currentVisuals = { ...(getLocalPlayerCustomVisuals() || {}), ...(player?.customVisuals || {}) };
@@ -365,7 +222,7 @@ export function handleWsConnectionFailure(errorMessage) {
   notifyWsUiSync('error');
 
   if (wasQuickMatch && typeof offlineFallbackCb === 'function') {
-    activeWsCallbacks = { onStatusChange: null, onRoomUpdated: null, onRoomError: null, onOfflineFallback: null };
+    resetActiveWsCallbacks();
     try { offlineFallbackCb(wsState.roomError); } catch (_) {}
   }
 }
@@ -375,12 +232,7 @@ function openWsConnectionAndSend(options = {}, onOpenSend) {
   stopLobbyPingProbe({ preservePingState: true });
   stopWsPingLoop(false);
 
-  activeWsCallbacks = {
-    onStatusChange: typeof options.onStatusChange === 'function' ? options.onStatusChange : null,
-    onRoomUpdated: typeof options.onRoomUpdated === 'function' ? options.onRoomUpdated : null,
-    onRoomError: typeof options.onRoomError === 'function' ? options.onRoomError : null,
-    onOfflineFallback: typeof options.onOfflineFallback === 'function' ? options.onOfflineFallback : null
-  };
+  setActiveWsCallbacks(options);
 
   const url = options.serverUrl || getDefaultServerUrl();
   wsState.serverUrl = url;
@@ -415,8 +267,8 @@ function openWsConnectionAndSend(options = {}, onOpenSend) {
   // Wake-up ping (Render free tier usypia kontenery)
   const httpUrl = url.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
   try {
-    wsAbortController = new AbortController();
-    fetch(httpUrl, { method: 'GET', mode: 'cors', cache: 'no-store', signal: wsAbortController.signal })
+    wsTimers.abortController = new AbortController();
+    fetch(httpUrl, { method: 'GET', mode: 'cors', cache: 'no-store', signal: wsTimers.abortController.signal })
       .then(res => {
         if (res.ok && wsState.status === 'connecting') {
           const bStatus = document.getElementById('briefing-matchmake-status');
@@ -429,7 +281,7 @@ function openWsConnectionAndSend(options = {}, onOpenSend) {
       .catch(() => {});
   } catch (_) {}
 
-  wsWakeupTimeout = setTimeout(() => {
+  wsTimers.wakeup = setTimeout(() => {
     if (wsState.status === 'connecting') {
       const bStatus = document.getElementById('briefing-matchmake-status');
       if (bStatus) {
@@ -442,7 +294,7 @@ function openWsConnectionAndSend(options = {}, onOpenSend) {
 
   const connectTimeoutMs = Math.max(2000, Number(options.connectTimeoutMs) || 55000);
   const connectDeadline = Date.now() + connectTimeoutMs;
-  wsConnectionTimeout = setTimeout(() => {
+  wsTimers.connection = setTimeout(() => {
     if (wsState.status === 'connecting') {
       handleWsConnectionFailure('Przekroczono czas oczekiwania na serwer sieciowy.');
     }
@@ -481,7 +333,7 @@ function openWsConnectionAndSend(options = {}, onOpenSend) {
         }
         if (wsState.status === 'connecting') {
           if (!options.noRetry && Date.now() < connectDeadline - 3000) {
-            wsRetryTimeout = setTimeout(() => {
+            wsTimers.retry = setTimeout(() => {
               if (wsState.status === 'connecting' && wsState.socket === ws) {
                 openSocket();
               }
@@ -613,7 +465,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
       zombieMode: gameMode === 'zombie'
     }));
 
-    wsQuickSearchTimeout = setTimeout(() => {
+    wsTimers.quickSearch = setTimeout(() => {
       if (wsState.status !== 'searching' || wsState.socket !== ws || ws.readyState !== WebSocket.OPEN) {
         return;
       }
@@ -732,7 +584,7 @@ export function setDedicatedRoomVisibility(visibility) {
 export function cancelDedicatedMatchmaking() {
   clearWsTimers();
   stopWsPingLoop(true);
-  activeWsCallbacks = { onStatusChange: null, onRoomUpdated: null, onRoomError: null, onOfflineFallback: null };
+  resetActiveWsCallbacks();
 
   if (wsState.socket) {
     const oldSocket = wsState.socket;
@@ -882,25 +734,6 @@ export function enterMultiplayerMatch(options = {}) {
 
 if (typeof window !== 'undefined') {
   window.enterMultiplayerMatch = enterMultiplayerMatch;
-}
-
-/**
- * Wysyla pakiet do serwera dedykowanego
- * @param {Object} packet
- */
-const WS_DROPPABLE_BUFFER_THRESHOLD = 2048;
-
-export function sendWsPacket(packet, options = {}) {
-  if (wsState.socket && wsState.socket.readyState === WebSocket.OPEN) {
-    if (options.droppable && wsState.socket.bufferedAmount > WS_DROPPABLE_BUFFER_THRESHOLD) {
-      return false;
-    }
-    try {
-      wsState.socket.send(JSON.stringify(packet));
-      return true;
-    } catch (_) {}
-  }
-  return false;
 }
 
 /**
@@ -1087,7 +920,7 @@ function handleServerMessage(rawData) {
           briefingStatus.style.color = '#4ade80';
           briefingStatus.textContent = `Polaczono [${wsState.playersCount}/${wsState.maxPlayers}] — wejscie za chwile...`;
         }
-        wsLaunchTimeout = setTimeout(() => {
+        wsTimers.launch = setTimeout(() => {
           if (wsState.status === 'matched') {
             enterMultiplayerMatch({ arenaId: wsState.arenaId });
           }
@@ -1160,9 +993,9 @@ function handleServerMessage(rawData) {
 
       if (!isCurrentlyPlaying) {
         if (wsState.isQuickMatch) {
-          if (wsLaunchTimeout) {
-            clearTimeout(wsLaunchTimeout);
-            wsLaunchTimeout = null;
+          if (wsTimers.launch) {
+            clearTimeout(wsTimers.launch);
+            wsTimers.launch = null;
           }
           if (wsState.isHost) {
             sendWsPacket({
@@ -1171,7 +1004,7 @@ function handleServerMessage(rawData) {
               zombieMode: isZombieModeActive()
             });
           }
-          wsLaunchTimeout = setTimeout(() => {
+          wsTimers.launch = setTimeout(() => {
             if (wsState.status === 'matched') {
               enterMultiplayerMatch({ arenaId: roomArena });
             }
@@ -1308,189 +1141,4 @@ function handleServerMessage(rawData) {
       break;
     }
   }
-}
-
-let wsPingInterval = null;
-let lobbyProbeSocket = null;
-let lobbyProbePingInterval = null;
-let lobbyProbeConnectTimeout = null;
-let lastLobbyProbeAttemptAt = 0;
-
-function sendPingOnSocket(sock) {
-  if (!sock || sock.readyState !== WebSocket.OPEN) return false;
-  const nowPerf = Math.round(performance.now() * 10) / 10;
-  const nowWall = Date.now();
-  wsState.lastPingSent = nowPerf;
-  wsState.lastPingSentAt = nowWall;
-  const payload = { type: 'PING', t: nowPerf };
-  if (wsState.connected && typeof wsState.pingMs === 'number' && Number.isFinite(wsState.pingMs)) {
-    payload.pingMs = wsState.pingMs;
-  }
-  try {
-    sock.send(JSON.stringify(payload));
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
-
-function handleServerPongMessage(msg) {
-  if (!msg) return;
-  const rawT = typeof msg.t === 'number' ? msg.t : msg.time;
-  if (typeof rawT !== 'number' || !Number.isFinite(rawT)) return;
-  const sampleMs = Math.max(0, Math.round(performance.now() - rawT));
-  const smoothed = recordPingSample(wsState, sampleMs, Date.now());
-  if (smoothed !== null) {
-    updatePingUI(smoothed);
-    notifyWsUiSync('ping');
-  }
-}
-
-function stopWsPingLoop(resetState = false) {
-  if (wsPingInterval) {
-    clearInterval(wsPingInterval);
-    wsPingInterval = null;
-  }
-  if (resetState) {
-    resetPingMetrics(wsState, 'offline');
-    updatePingUI(null);
-  }
-}
-
-function startWsPingLoop(targetSocket = wsState.socket) {
-  if (wsPingInterval) clearInterval(wsPingInterval);
-  const sock = targetSocket;
-  if (!sock || sock.readyState !== WebSocket.OPEN) return;
-
-  // Natychmiastowa pierwsza probka po otwarciu polaczenia
-  sendPingOnSocket(sock);
-
-  wsPingInterval = setInterval(() => {
-    const active = wsState.socket;
-    if (active && active === sock && active.readyState === WebSocket.OPEN) {
-      if (checkPingTimeout(wsState, Date.now(), WS_PING_TIMEOUT_MS)) {
-        updatePingUI(null);
-        notifyWsUiSync('ping');
-      }
-      sendPingOnSocket(active);
-    } else {
-      clearInterval(wsPingInterval);
-      wsPingInterval = null;
-    }
-  }, WS_PING_INTERVAL_MS);
-}
-
-/**
- * Zwraca biezacy stan pingu WS dla HUD oraz UI Lobby ({ pingMs, status, tier }).
- */
-export function getNetworkPingInfo() {
-  return computeNetworkPingInfo(wsState);
-}
-
-/**
- * Zatrzymuje lekka sonde Lobby Hub. preservePingState=true zachowuje ostatni pomiar
- * przy przejsciu do prawdziwego polaczenia pokoju / matchmakingu.
- */
-export function stopLobbyPingProbe(options = {}) {
-  const preservePingState = !!options.preservePingState;
-  if (lobbyProbePingInterval) {
-    clearInterval(lobbyProbePingInterval);
-    lobbyProbePingInterval = null;
-  }
-  if (lobbyProbeConnectTimeout) {
-    clearTimeout(lobbyProbeConnectTimeout);
-    lobbyProbeConnectTimeout = null;
-  }
-  if (lobbyProbeSocket) {
-    const s = lobbyProbeSocket;
-    lobbyProbeSocket = null;
-    try { s.close(); } catch (_) {}
-  }
-  if (!preservePingState && !wsState.connected) {
-    resetPingMetrics(wsState, 'offline');
-    updatePingUI(null);
-    notifyWsUiSync('ping');
-  }
-}
-
-/**
- * Otwiera lekkie polaczenie PING/PONG w Lobby Hub (bez wysylania MATCHMAKE
- * i bez ustawiania wsState.connected, dzieki czemu tryb lokalny z botami pozostaje offline).
- */
-export function ensureLobbyServerProbe(options = {}) {
-  if (typeof WebSocket === 'undefined') return;
-  if (wsState.socket && (wsState.socket.readyState === WebSocket.OPEN || wsState.socket.readyState === WebSocket.CONNECTING)) {
-    return;
-  }
-  if (lobbyProbeSocket && (lobbyProbeSocket.readyState === WebSocket.OPEN || lobbyProbeSocket.readyState === WebSocket.CONNECTING)) {
-    return;
-  }
-
-  const now = Date.now();
-  if (!options.force && lastLobbyProbeAttemptAt > 0 && (now - lastLobbyProbeAttemptAt) < 12000) {
-    return;
-  }
-  lastLobbyProbeAttemptAt = now;
-
-  wsState.pingStatus = 'connecting';
-  notifyWsUiSync('ping');
-
-  let sock;
-  try {
-    sock = new WebSocket(getDefaultServerUrl());
-    lobbyProbeSocket = sock;
-  } catch (_) {
-    resetPingMetrics(wsState, 'offline');
-    notifyWsUiSync('ping');
-    return;
-  }
-
-  lobbyProbeConnectTimeout = setTimeout(() => {
-    if (lobbyProbeSocket !== sock) return;
-    if (sock.readyState === WebSocket.CONNECTING) {
-      stopLobbyPingProbe({ preservePingState: false });
-    }
-  }, 6500);
-
-  sock.onopen = () => {
-    if (lobbyProbeSocket !== sock) return;
-    if (lobbyProbeConnectTimeout) {
-      clearTimeout(lobbyProbeConnectTimeout);
-      lobbyProbeConnectTimeout = null;
-    }
-    if (lobbyProbePingInterval) clearInterval(lobbyProbePingInterval);
-    sendPingOnSocket(sock);
-    lobbyProbePingInterval = setInterval(() => {
-      if (lobbyProbeSocket !== sock || sock.readyState !== WebSocket.OPEN) {
-        if (lobbyProbePingInterval) {
-          clearInterval(lobbyProbePingInterval);
-          lobbyProbePingInterval = null;
-        }
-        return;
-      }
-      if (checkPingTimeout(wsState, Date.now(), WS_PING_TIMEOUT_MS)) {
-        notifyWsUiSync('ping');
-      }
-      sendPingOnSocket(sock);
-    }, WS_PING_INTERVAL_MS);
-  };
-
-  sock.onmessage = (event) => {
-    if (lobbyProbeSocket !== sock) return;
-    let msg;
-    try { msg = JSON.parse(event.data); } catch (_) { return; }
-    if (msg && (msg.type === 'PONG' || msg.type === 'pong')) {
-      handleServerPongMessage(msg);
-    }
-  };
-
-  sock.onclose = () => {
-    if (lobbyProbeSocket !== sock) return;
-    stopLobbyPingProbe({ preservePingState: !!wsState.connected });
-  };
-
-  sock.onerror = () => {
-    if (lobbyProbeSocket !== sock) return;
-    stopLobbyPingProbe({ preservePingState: !!wsState.connected });
-  };
 }

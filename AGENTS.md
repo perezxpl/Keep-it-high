@@ -76,8 +76,8 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 
 ### Areny (`js/arenas/`)
 - `js/arenas/index.js` — rejestr i przełączanie aren (`getActiveArena`).
-- `js/arenas/arena2/` — Arena 2 (Toksyczna Rafineria / Sektor X).
-- `js/arenas/arena3/` — Arena 3 (Tajemnicza Dżungla): `state.js`, `background.js`, `destruction.js`, `weatheredAssets.js`, `rubbleRenderer.js`, `terrainRenderer.js`, `towersRenderer.js`, `rampsRenderer.js`, `bridgeRenderer.js` i koordynator `renderer.js`.
+- `js/arenas/arena2/` — Arena 2 (Toksyczna Rafineria / Sektor X: `layout.js`, `state.js`, `renderer.js`, `sewerPipes.js`, `submergedSkeletons.js`).
+- `js/arenas/arena3/` — Arena 3 (Tajemnicza Dżungla): `layout.js`, `destructibles.js`, `state.js`, `background.js`, `destruction.js`, `weatheredAssets.js`, `rubbleRenderer.js`, `terrainRenderer.js`, `towersRenderer.js`, `rampsRenderer.js`, `bridgeRenderer.js` i koordynator `renderer.js`.
 - `js/arenas/arena4/` i `js/arenas/arena4.js` — Arena 4 (Obsidian Caldera).
 - `js/arenas/arena5/` — Arena 5 (Prefabrykator Orbitalny / Sektor 05).
 
@@ -89,14 +89,14 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/lighting/` — `state.js`, `logic.js`, `renderer.js`, `index.js` (dynamiczne światła, fale uderzeniowe, winieta).
 - `js/hazards/` — `state.js`, `logic.js`, `renderer.js`, `index.js`.
 
-### AI, Boty, Zombie i Sieć (`js/bot.js`, `js/botNavigation.js`, `js/zombie/`, `js/network*.js`)
-- `js/bot.js`, `js/botNavigation.js` — profile i klasy botów, logika walki oraz uwalnianie spod przeszkód i konstrukcji.
+### AI, Boty, Zombie i Sieć (`js/bot*.js`, `js/zombie/`, `js/network*.js`)
+- `js/bot.js` (wspierany przez `js/botTargeting.js`, `js/botCombat.js`) i `js/botNavigation.js` — profile i klasy botów, celowanie/strzelanie, walka/umiejętności klasowe oraz uwalnianie spod przeszkód i konstrukcji.
 - `js/zombie/` — `state.js`, `logic.js`, `renderer.js`, `network.js`, `index.js`.
-- `js/network.js` (fasada dla `js/network/`: `state.js`, `senders.js`, `combatSync.js`, `peerSession.js`, `handlers.js`, `backfill.js`, `ping.js`, `interpolation.js`), `js/networkMatch.js`, `js/networkPlayers.js`, `js/networkQueue.js`, `js/networkUI.js`, `js/networkWebSocket.js` — P2P WebRTC (PeerJS), WebSocket (kody pokoi, matchmaking, Join-in-Progress, RTT ping), bufor interpolacji migawek i predykcji, backfill botów, lobby i synchronizacja.
+- `js/network.js` (fasada dla `js/network/`: `state.js`, `senders.js`, `combatSync.js`, `peerSession.js`, `handlers.js`, `backfill.js`, `ping.js`, `interpolation.js`), `js/networkMatch.js`, `js/networkPlayers.js`, `js/networkQueue.js`, `js/networkUI.js`, `js/networkWebSocket.js` (wspierany przez `js/network/wsTransport.js`, `js/network/wsPingProbe.js`) — P2P WebRTC (PeerJS), WebSocket (kody pokoi, matchmaking, Join-in-Progress, RTT ping), bufor interpolacji migawek i predykcji, backfill botów, lobby i synchronizacja.
 
 ### Świat, Kamera, UI, Progresja, Killstreaks, Callouts, Audio i Narzędzia
 - `js/world/`, `js/world.js`, `js/camera.js`, `js/particles.js`, `js/background.js` — świat, kamera, cząsteczki, teren, gore.
-- `js/ui/` (`hudCanvas.js`, `mobileTopHud.js`, `combatFeed.js`, `classSelectModal.js`, `rankBadges.js`, `rankHud.js`, `uiState.js`, `ranksUI.js`, `settingsUI.js`, `briefingUI.js`, `lobbyHub.js`, `pauseMenu.js`, `fullscreen.js`, `creatorTiles.js`, `creatorUI.js`, `screenRouter.js`), `manifest.json` oraz fasada `js/uiManager.js`.
+- `js/ui/` (`hudCanvas.js`, `mobileTopHud.js`, `combatFeed.js`, `classSelectModal.js`, `rankBadges.js`, `rankHud.js`, `uiState.js`, `ranksUI.js`, `settingsUI.js`, `briefingUI.js`, `lobbyTemplate.js`, `lobbyPreview.js`, `lobbyHub.js`, `pauseMenu.js`, `fullscreen.js`, `creatorTiles.js`, `creatorUI.js`, `screenRouter.js`), `manifest.json` oraz fasada `js/uiManager.js`.
 - `js/progression.js` — rangi wojskowe, XP i statystyki w `localStorage`.
 - `js/killstreaks/` — `state.js`, `carePackage.js`, `supportStrikes.js`, `sentryGun.js`, `logic.js`, `renderer.js`, `index.js`.
 - `js/callouts/` — `state.js`, `logic.js`, `renderer.js`, `index.js` (medale bojowe i dymki).

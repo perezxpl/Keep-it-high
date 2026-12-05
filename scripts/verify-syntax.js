@@ -384,7 +384,6 @@ const LEGACY_CAPS = {
   'js/weapons/renderer.js': 2187,
   'js/weapons.js': 2142,
   'js/weapons/transform.js': 2078,
-  'js/arenas/arena3/state.js': 2011,
   'js/arenas/arena5/physics.js': 1983,
   'js/ui/hudCanvas.js': 1977,
   'js/arenas/arena2/renderer.js': 1859,

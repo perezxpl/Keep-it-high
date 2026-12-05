@@ -11,15 +11,39 @@ import { START_X, CONFIG } from './config.js';
 import { shootWeapon, updateWeaponState } from './weapons.js';
 import { WEAPONS } from './weapons/transform.js';
 import { spawnJetpackSparks } from './world.js';
-import { getJetpackFlamePalette } from './player/jetpack.js';
 import { ARENA_PLATFORMS, getActiveArena, activeArenaId, getPlatformSurfaceY } from './obstacles.js';
 import { ARENA_2_CONFIG, ACID_SURGE_SYSTEM } from './arenas/arena2.js';
 import { ARENA_3_BRIDGE_BLOCKS } from './arenas/arena3.js';
-import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/state.js';
-import { camera } from './camera.js';
-import { W, H } from './world/state.js';
+import { deathmatchState } from './deathmatch/state.js';
 import { getMpBotTeamsList, getTotalMpBotCount, getMpMatchRosterSummary, mpMatchConfig } from './networkMatch.js';
 import { resolveDeterministicBotRank } from './progression.js';
+import {
+  BOT_CLASS_PROFILES,
+  BOT_NAMES_BY_CLASS,
+  BOT_PROFILES,
+  BOT_DIFFICULTY_CONFIG,
+  getBotDifficultyConfig,
+  isBotVisibleToPlayer,
+  acquireBotEnemyTarget,
+  selectBotWeaponForRange,
+  updateBotAimAndFire
+} from './botTargeting.js';
+import {
+  tryBotGrenadeThrow,
+  updateBotClassAbilities,
+  updateBotJetpackFlight,
+  updateBotCombatStrafe,
+  tryBotSpartanKick
+} from './botCombat.js';
+
+export {
+  BOT_CLASS_PROFILES,
+  BOT_NAMES_BY_CLASS,
+  BOT_PROFILES,
+  BOT_DIFFICULTY_CONFIG,
+  getBotDifficultyConfig,
+  isBotVisibleToPlayer
+};
 
 /**
  * Wirtualny kontroler bota przekazywany do silnika fizyki updatePlayer
@@ -31,58 +55,6 @@ export const botKeys = {
   down: false,
   space: false
 };
-
-export const BOT_CLASS_PROFILES = {
-  RAPTOR: {
-    name: 'CPL. RAPTOR',
-    get weapon() { return WEAPONS?.SNIPER; },
-    visuals: {
-      headgearStyle: 'boonie',
-      headgearColor: '#283618',
-      torsoStyle: 'short_sleeve',
-      pantsStyle: 'cargo_long',
-      shoesStyle: 'combat_boots'
-    }
-  },
-  STRIKER: {
-    name: 'SGT. STRIKER',
-    get weapon() { return WEAPONS?.AK47; },
-    visuals: {
-      headgearStyle: 'beret',
-      headgearColor: '#1e293b',
-      torsoStyle: 'long_sleeve',
-      pantsStyle: 'cargo_long',
-      shoesStyle: 'combat_boots'
-    }
-  },
-  ENFORCER: {
-    name: 'LT. ENFORCER',
-    get weapon() { return WEAPONS?.SHOTGUN; },
-    visuals: {
-      headgearStyle: 'marcus_bandana',
-      headgearColor: '#18181b',
-      torsoStyle: 'sleeveless',
-      pantsStyle: 'cargo_long',
-      shoesStyle: 'combat_boots'
-    }
-  }
-};
-
-export const BOT_NAMES_BY_CLASS = {
-  RAPTOR: ['CPL. RAPTOR', 'CAPT. RAPTOR', 'WO. RAPTOR', 'PVT. RAPTOR', 'SPEC. RAPTOR'],
-  STRIKER: ['SGT. STRIKER', 'MAJ. STRIKER', 'LT. STRIKER', 'CPL. STRIKER', 'STAFF STRIKER'],
-  ENFORCER: ['LT. ENFORCER', 'COL. ENFORCER', 'GEN. ENFORCER', 'SGT. ENFORCER', 'CHIEF ENFORCER']
-};
-
-export const BOT_PROFILES = [
-  { name: 'SGT. STRIKER', classKey: 'STRIKER', get weapon() { return WEAPONS?.AK47; }, facing: -1, team: 'ORANGE' },
-  { name: 'CPL. RAPTOR', classKey: 'RAPTOR', get weapon() { return WEAPONS?.SNIPER; }, facing: -1, team: 'ORANGE' },
-  { name: 'LT. ENFORCER', classKey: 'ENFORCER', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' },
-  { name: 'PVT. VIPER', classKey: 'STRIKER', get weapon() { return WEAPONS?.AK47; }, facing: -1, team: 'ORANGE' },
-  { name: 'MAJ. TITAN', classKey: 'ENFORCER', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' },
-  { name: 'SPEC. GHOST', classKey: 'RAPTOR', get weapon() { return WEAPONS?.SNIPER; }, facing: -1, team: 'ORANGE' },
-  { name: 'COL. HAVOC', classKey: 'ENFORCER', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' }
-];
 
 /**
  * Konfiguruje klasę, uzbrojenie, wygląd i stopień wojskowy dla instancji bota
@@ -642,103 +614,6 @@ export function getMpBotLayoutDescription(count) {
 }
 
 /**
- * Konfiguracja parametrów 3 poziomów trudności botów:
- * - easy: NOWY, przystępny poziom dla każdego gracza (ludzki czas reakcji ~0.5s-0.75s, duży rozrzut, brak granatów)
- * - medium: dawny poziom ŁATWY (zbalansowany, umiarkowany rozrzut, 3-strzałowe serie)
- * - hard: dawny poziom ŚREDNI (wymagający, taktyczny, bez nieludzkiego 1-klatkowego aimbota)
- */
-export const BOT_DIFFICULTY_CONFIG = {
-  easy: {
-    decisionMin: 28,
-    decisionMax: 44,       // 28-44 klatek (~0.46s - 0.73s reakcji)
-    aimErrorMin: 30,
-    aimErrorMax: 48,       // Duży błąd celowania: ±30° do ±48°
-    aimLerp: 0.055,        // Płynny, powolny ruch celownika
-    grenadeChance: 0.0,    // Brak granatów odłamkowych
-    grenadeCooldown: 30.0,
-    enforcerClimbCooldown: 300,
-    enforcerStompCooldown: 340,
-    strikerAirCooldown: 280,
-    strikerGroundCooldown: 300,
-    akBurstShots: 2,       // Krótkie 2-strzałowe serie z AK-47
-    akBurstPause: 65,      // Długa pauza (~1.1s) pomiędzy seriami
-    shotHesitation: 20,    // Wahanie przed pociągnięciem za spust (~0.33s)
-    kickChance: 0.35,      // Rzadkie kopnięcia w zwarciu
-    kitingEnabled: false   // Raptor nie ucieka wysoko w niebo
-  },
-  medium: {
-    decisionMin: 14,
-    decisionMax: 23,       // 14-23 klatek (~0.23s - 0.38s)
-    aimErrorMin: 16,
-    aimErrorMax: 28,       // Umiarkowany błąd: ±16° do ±28°
-    aimLerp: 0.11,         // Średnia szybkość obrotu broni
-    grenadeChance: 0.05,   // Sporadyczne granaty (5%)
-    grenadeCooldown: 18.0,
-    enforcerClimbCooldown: 190,
-    enforcerStompCooldown: 210,
-    strikerAirCooldown: 170,
-    strikerGroundCooldown: 190,
-    akBurstShots: 3,       // 3-strzałowe serie
-    akBurstPause: 40,      // Średnia pauza (~0.66s)
-    shotHesitation: 9,     // Krótkie wahanie (~0.15s)
-    kickChance: 0.70,
-    kitingEnabled: true
-  },
-  hard: {
-    decisionMin: 6,
-    decisionMax: 11,       // 6-11 klatek (~0.10s - 0.18s)
-    aimErrorMin: 6,
-    aimErrorMax: 14,       // Niewielki błąd: ±6° do ±14°
-    aimLerp: 0.18,         // Szybkie naprowadzanie celownika
-    grenadeChance: 0.16,   // Taktyczne granaty (16%)
-    grenadeCooldown: 12.0,
-    enforcerClimbCooldown: 125,
-    enforcerStompCooldown: 145,
-    strikerAirCooldown: 110,
-    strikerGroundCooldown: 125,
-    akBurstShots: 4,       // Długie 4-strzałowe serie
-    akBurstPause: 25,      // Krótka pauza (~0.4s)
-    shotHesitation: 0,     // Błyskawiczny strzał bez wahania
-    kickChance: 1.0,
-    kitingEnabled: true
-  }
-};
-
-export function getBotDifficultyConfig(botTarget) {
-  if (typeof window !== 'undefined' && window.isMenuShowcase) {
-    return BOT_DIFFICULTY_CONFIG.hard;
-  }
-  const d = botTarget?.difficulty || 'medium';
-  return BOT_DIFFICULTY_CONFIG[d] || BOT_DIFFICULTY_CONFIG.medium;
-}
-
-
-
-/**
- * Sprawdza, czy bot znajduje sie w kadrze kamery gracza (na ekranie z bezpiecznym marginesem)
- * Zgodnie z zasada fair play boty nie moga atakowac gracza z ukrycia / zza krawedzi ekranu.
- */
-export function isBotVisibleToPlayer(botTarget, margin = 24) {
-  if (typeof window !== 'undefined' && window.isMenuShowcase) return true;
-  if (!camera || typeof camera.x !== 'number' || typeof camera.y !== 'number') return true;
-  if (!botTarget || typeof botTarget.x !== 'number' || typeof botTarget.y !== 'number') return false;
-  const zoom = (typeof camera.zoom === 'number' && camera.zoom > 0) ? camera.zoom : 1;
-  const viewW = camera.viewWidth || ((typeof W === 'number' ? W : 1920) / zoom);
-  const viewH = camera.viewHeight || ((typeof H === 'number' ? H : 1080) / zoom);
-  const camL = camera.x - margin;
-  const camR = camera.x + viewW + margin;
-  const camT = camera.y - margin;
-  const camB = camera.y + viewH + margin;
-
-  const botL = botTarget.x;
-  const botR = botTarget.x + (botTarget.w || 24);
-  const botT = botTarget.y;
-  const botB = botTarget.y + (botTarget.h || 70);
-
-  return (botR >= camL && botL <= camR && botB >= camT && botT <= camB);
-}
-
-/**
  * Główna pętla sztucznej inteligencji bota (reakcje, taktyka, celowanie, fizyka)
  */
 export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, botTarget = bot, allCombatants = null) {
@@ -777,50 +652,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     return;
   }
 
-  // Wyszukanie wrogiego celu do ataku (z pamięcią celu na ~14-20 klatek, unikając skanowania O(N^2) co klatkę)
-  const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
-    (typeof deathmatchState !== 'undefined' && deathmatchState.mode === 'FFA') ||
-    (typeof deathmatchConfig !== 'undefined' && deathmatchConfig.mode === 'FFA') ||
-    (typeof window !== 'undefined' && window.deathmatchState?.mode === 'FFA');
-  botTarget._targetScanTimer = (botTarget._targetScanTimer || 0) - 1;
-  let targetEnemy = botTarget._lockedTarget;
-
-  // Walidacja obecnego celu (leżący powalony zombie nadal jest ważnym celem do dobicia w głowę!)
-  const isLockedLyingZombie = !!(targetEnemy && targetEnemy.isZombie && targetEnemy.isDead && targetEnemy.hasHead && !targetEnemy.decapitated);
-  if (!targetEnemy || (targetEnemy.isDead && !isLockedLyingZombie) || (targetEnemy.isBot && !targetEnemy.active && !isLockedLyingZombie) || (!isFFA && !targetEnemy.isZombie && botTarget.team && targetEnemy.team && botTarget.team === targetEnemy.team)) {
-    targetEnemy = null;
-    botTarget._lockedTarget = null;
-    botTarget._targetScanTimer = 0;
-  }
-
-  if (!targetEnemy || botTarget._targetScanTimer <= 0) {
-    botTarget._targetScanTimer = 14 + Math.floor(Math.random() * 8);
-    let closestDist = Infinity;
-    let closestCand = (humanPlayer && !humanPlayer.isDead && (isFFA || !botTarget.team || !humanPlayer.team || botTarget.team !== humanPlayer.team)) ? humanPlayer : null;
-    const botMidX = botTarget.x + botTarget.w / 2;
-    const botMidY = botTarget.y + botTarget.h / 2;
-
-    if (closestCand) {
-      closestDist = Math.hypot((closestCand.x + closestCand.w / 2) - botMidX, (closestCand.y + closestCand.h / 2) - botMidY);
-    }
-
-    if (Array.isArray(allCombatants) && allCombatants.length > 0) {
-      for (let i = 0; i < allCombatants.length; i++) {
-        const c = allCombatants[i];
-        const cIsLyingZombie = !!(c && c.isZombie && c.isDead && c.hasHead && !c.decapitated);
-        if (!c || c === botTarget || (c.isDead && !cIsLyingZombie) || (c.isBot && !c.active && !cIsLyingZombie)) continue;
-        if (!isFFA && !c.isZombie && botTarget.team && c.team && botTarget.team === c.team) continue;
-        const d = Math.hypot((c.x + c.w / 2) - botMidX, (c.y + c.h / 2) - botMidY);
-        if (d < closestDist) {
-          closestDist = d;
-          closestCand = c;
-        }
-      }
-    }
-    targetEnemy = closestCand;
-    botTarget._lockedTarget = targetEnemy;
-  }
-
+  const targetEnemy = acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants);
   const meleeTargets = targetEnemy ? [targetEnemy] : [];
 
   // Obsługa stanu śmierci oraz rozpuszczania w kwasie
@@ -903,54 +735,20 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const isRaptor = (botClassId === 'RAPTOR' || botClassId === 'AERO');
   const diffCfg = getBotDifficultyConfig(botTarget);
 
-  // =========================================================================
   // 1. WYBÓR BRONI NA BAZIE DYSTANSU DO WROGA I KLASY (ARENY BOJOWE 2 i 3)
-  // =========================================================================
   const distToEnemy = targetEnemy ? Math.hypot((targetEnemy.x + targetEnemy.w / 2) - botCenterX, (targetEnemy.y + targetEnemy.h / 2) - botCenterY) : Infinity;
+  selectBotWeaponForRange(botTarget, distToEnemy, { isRaptor, isEnforcer });
 
-  {
-    const curWepId = botTarget.currentWeapon?.id || 'AK47';
-    if (isRaptor) {
-      // Raptor: karabin wyborowy z histerezą (zbliżenie <= 180px -> AK-47, oddalenie >= 250px -> SNIPER)
-      if (curWepId === 'SNIPER' && distToEnemy <= 180) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId !== 'SNIPER' && distToEnemy >= 250) {
-        botTarget.currentWeapon = WEAPONS.SNIPER;
-      }
-    } else if (isEnforcer) {
-      // Enforcer: strzelba w zwarciu (oddalenie >= 300px -> AK-47, zbliżenie <= 220px -> SHOTGUN)
-      if (curWepId === 'SHOTGUN' && distToEnemy >= 300) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId !== 'SHOTGUN' && distToEnemy <= 220) {
-        botTarget.currentWeapon = WEAPONS.SHOTGUN;
-      }
-    } else {
-      // Striker: karabinek uniwersalny (szarża <= 140px -> SHOTGUN, wycofanie >= 210px -> AK-47, daleki dystans > 520px -> SNIPER, powrót < 440px -> AK-47)
-      if (curWepId === 'SHOTGUN' && distToEnemy >= 210) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId === 'SNIPER' && distToEnemy < 440) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId === 'AK47') {
-        if (distToEnemy <= 140) botTarget.currentWeapon = WEAPONS.SHOTGUN;
-        else if (distToEnemy > 520) botTarget.currentWeapon = WEAPONS.SNIPER;
-      }
-    }
-  }
-
-  // Taktyczny rzut granatem odłamkowym
   const isShowcase = (typeof window !== 'undefined' && window.isMenuShowcase);
   const isTargetingHuman = targetEnemy ? (!targetEnemy.isBot || targetEnemy === humanPlayer) : false;
   const canEngageTarget = targetEnemy ? (isShowcase || !isTargetingHuman || isBotVisibleToPlayer(botTarget)) : false;
 
-  if (targetEnemy && !targetEnemy.isDead && (botTarget.grenadeCooldown <= 0)) {
-    if (canEngageTarget && distToEnemy >= 230 && distToEnemy <= 520 && botTarget.decisionTimer <= 1) {
-      const grenadeRoll = Math.random();
-      if (diffCfg.grenadeChance > 0 && grenadeRoll < diffCfg.grenadeChance) {
-        throwTacticalGrenade(botTarget, targetEnemy.x + targetEnemy.w / 2, targetEnemy.y + targetEnemy.h / 2);
-        botTarget.grenadeCooldown = diffCfg.grenadeCooldown;
-      }
-    }
-  }
+  tryBotGrenadeThrow(
+    botTarget,
+    targetEnemy,
+    { canEngageTarget, distToEnemy, diffCfg },
+    { throwTacticalGrenade }
+  );
 
   // =========================================================================
   // 2. CZAS REAKCJI I TAKTYCZNA MASZYNA STANÓW
@@ -1105,382 +903,80 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  // =========================================================================
-  // UMIEJĘTNOŚCI SPECJALNE KLAS:
-  // =========================================================================
+  // UMIEJĘTNOŚCI SPECJALNE KLAS, JETPACK, STRAFE, CELOWANIE, OSTRZAŁ I KOPNIAK
   const isAirborne = botTarget.isJumping || !botTarget.onGround;
-
-  // A. KLASA CIĘŻKA: ENFORCER – KINETIC PISTON LEAP (BLAST JUMP) & GROUND SLAM
-  if (isEnforcer) {
-    if (botTarget.onGround && !botTarget.isJumping && botTarget.enforcerBlastCooldown <= 0) {
-      let shouldBlast = false;
-      let bDirX = 0;
-
-      // 1. Tąpnięcie kinetyczne i fala uderzeniowa w walce wręcz
-      if (targetEnemy && !targetEnemy.isDead && distToEnemy < 100) {
-        shouldBlast = true;
-        bDirX = Math.sign(targetEnemy.x - botCenterX) * 0.6;
-      }
-      // 2. Awaryjna ucieczka przed kwasem / rwącą rzeką
-      else if ((isA2 && botTarget.y > 900) || (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y > 1150)) {
-        shouldBlast = true;
-        bDirX = (botCenterX < 2000 ? 1.0 : -1.0);
-      }
-
-      if (shouldBlast) {
-        triggerEnforcerBlastJump(botTarget, bDirX, spawnGrass);
-        bKeys.up = false;
-        botTarget.enforcerBlastCooldown = diffCfg.enforcerStompCooldown;
-      }
-    } else if (isAirborne && !botTarget.isGroundSlamming && (!botTarget.enforcerGroundSlamCooldown || botTarget.enforcerGroundSlamCooldown <= 0) && (botTarget.vy || 0) > -1.5) {
-      // Tąpnięcie z powietrza (Ground Slam / Meteor Drop) celowane prosto w dół na pozycję wroga
-      if (targetEnemy && !targetEnemy.isDead) {
-        const enemyMidX = targetEnemy.x + (targetEnemy.w || 24) * 0.5;
-        const xDiff = enemyMidX - botCenterX;
-        const yDiff = targetEnemy.y - botTarget.y;
-        if (Math.abs(xDiff) < 42 && yDiff > 50 && yDiff < 320) {
-          botTarget.vx = Math.sign(xDiff) * Math.min(2.0, Math.abs(xDiff) * 0.08);
-          triggerEnforcerGroundSlam(botTarget);
-          botTarget.enforcerGroundSlamCooldown = 180;
-        }
-      }
+  updateBotClassAbilities(
+    botTarget,
+    targetEnemy,
+    bKeys,
+    {
+      isAirborne,
+      isEnforcer,
+      isStriker,
+      botCenterX,
+      botCenterY,
+      distToEnemy,
+      diffCfg,
+      isA2,
+      isA3,
+      currentArenaId,
+      spawnGrass
+    },
+    {
+      triggerEnforcerBlastJump,
+      triggerEnforcerGroundSlam,
+      triggerStrikerAirDash,
+      triggerStrikerGroundDash,
+      getSafeSurfaceBelow
     }
-  }
+  );
 
-  // B. KLASA ŚREDNIA: STRIKER – ROCKET BOOTS (AIR DASH & GROUND DASH)
-  if (isStriker && botTarget.strikerDashCooldown <= 0) {
-    const isAirborneNow = botTarget.isJumping || !botTarget.onGround;
-    const isGroundedNow = botTarget.onGround && !botTarget.isJumping;
+  const acidHazardY = (isA2 && ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number')
+    ? ACID_SURGE_SYSTEM.currentY
+    : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 1440);
 
-    // 1. Air Dash w powietrzu (wymaga >= 50 paliwa)
-    if (isAirborneNow && (botTarget.jetFuel || 0) >= 50) {
-      let triggerAir = false;
-      let nx = 0;
-      let ny = 0;
-
-      // Szarża powietrzna na przeciwnika z rakietowym przyspieszeniem
-      if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 120 && distToEnemy <= 380) {
-        const dxE = (targetEnemy.x + targetEnemy.w / 2) - botCenterX;
-        const dyE = (targetEnemy.y + targetEnemy.h / 2) - botCenterY;
-        const dMag = Math.hypot(dxE, dyE) || 1;
-        nx = dxE / dMag;
-        ny = Math.max(-0.8, Math.min(0.6, dyE / dMag));
-        triggerAir = true;
-      }
-      // Awaryjny doskok do bezpiecznej kładki nad kwasem/wodą/próżnią
-      else {
-        const safeUnder = isAirborneNow ? getSafeSurfaceBelow(botCenterX, botTarget.y + botTarget.h + 8, currentArenaId) : null;
-        if (safeUnder === null && (botTarget.vy || 0) > -1.0) {
-          const isA4 = (currentArenaId === 'ARENA_4' || currentArenaId === 'arena-4' || currentArenaId === 'USS_TITAN' || currentArenaId === 'TITAN' || currentArenaId === 'LOTNISKOWIEC' || currentArenaId === 'OIL_RIG_TYPHOON' || currentArenaId === 'TYPHOON' || currentArenaId === 'TYFON' || currentArenaId === 'OIL_RIG' || currentArenaId === 'SPACE_STATION' || currentArenaId === 'ARES');
-          const centerNavX = isA4 ? 1600 : 2000;
-          nx = (botCenterX < centerNavX ? 1 : -1) * 0.85;
-          ny = -0.52;
-          triggerAir = true;
-        }
-      }
-
-      if (triggerAir) {
-        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - 50);
-        triggerStrikerAirDash(botTarget, nx, ny, 1.0);
-        botTarget.strikerDashCooldown = diffCfg.strikerAirCooldown;
-      }
+  updateBotJetpackFlight(
+    botTarget,
+    targetEnemy,
+    bKeys,
+    {
+      isEnforcer,
+      isRaptor,
+      isAirborne,
+      isA2,
+      isA3,
+      isA5,
+      currentArenaId,
+      botCenterX,
+      targetY,
+      isUnderFigure,
+      distToEnemy,
+      diffCfg,
+      acidHazardY
+    },
+    {
+      shouldBotJetpackAssistStep,
+      getSafeSurfaceBelow,
+      getJetpackNozzlePos,
+      spawnJetpackSparks
     }
-    // 2. Ground Dash na ziemi (dopalacz rakietowy w butach)
-    else if (isGroundedNow && (botTarget.jetFuel || 0) >= 15) {
-      let triggerGround = false;
-      let gDir = 0;
+  );
 
-      if (targetEnemy && !targetEnemy.isDead && distToEnemy > 280) {
-        gDir = Math.sign(targetEnemy.x - botCenterX) || botTarget.facing || 1;
-        triggerGround = true;
-      } else if (targetEnemy && !targetEnemy.isDead && botTarget.hp < 35 && distToEnemy < 180) {
-        gDir = -Math.sign(targetEnemy.x - botCenterX) || -botTarget.facing || -1;
-        triggerGround = true;
-      }
+  updateBotCombatStrafe(botTarget, targetEnemy, bKeys, { distToEnemy });
 
-      if (triggerGround && gDir !== 0) {
-        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - 15);
-        triggerStrikerGroundDash(botTarget, gDir, 'STICK', 1.0);
-        botTarget.strikerDashCooldown = diffCfg.strikerGroundCooldown;
-      }
-    }
-  }
+  updateBotAimAndFire(
+    botTarget,
+    targetEnemy,
+    { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget },
+    { shootWeapon }
+  );
 
-  // =========================================================================
-  // 3. LOT JETPACKIEM I NAPĘD ODRZUTOWY BOTA
-  // =========================================================================
-  let wantsJetpack = false;
-
-  // Enforcer nie posiada jetpacka
-  if (!isEnforcer && isAirborne && (botTarget.jetFuel || 0) > 4) {
-    // A. Awaryjny ciąg ratunkowy przed kwasem (Arena 2)
-    if (isA2) {
-      const hazardY = (ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number')
-        ? ACID_SURGE_SYSTEM.currentY
-        : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 1440);
-      if (botTarget.y + botTarget.h > hazardY - 170) {
-        wantsJetpack = true;
-      }
-    }
-    // B. Awaryjny ciąg ratunkowy przed utonięciem w rzece (Arena 3)
-    else if (isA3) {
-      if (botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y + botTarget.h > 1200) {
-        wantsJetpack = true;
-      }
-    }
-
-    // C. Wspinaczka ku platformie znajdującej się powyżej (zablokowana pod figurami)
-    if ((targetY < botTarget.y - 45 && !isUnderFigure) || shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)) {
-      wantsJetpack = true;
-    }
-
-    // D. Pokonywanie przepaści w powietrzu
-    const safeDirectlyUnder = getSafeSurfaceBelow(botCenterX, botTarget.y + botTarget.h + 8, currentArenaId);
-    if (safeDirectlyUnder === null && (botTarget.vy || 0) > -1.2) {
-      wantsJetpack = true;
-      const isA4 = (currentArenaId === 'ARENA_4' || currentArenaId === 'arena-4' || currentArenaId === 'USS_TITAN' || currentArenaId === 'TITAN' || currentArenaId === 'LOTNISKOWIEC' || currentArenaId === 'OIL_RIG_TYPHOON' || currentArenaId === 'TYPHOON' || currentArenaId === 'TYFON' || currentArenaId === 'OIL_RIG' || currentArenaId === 'SPACE_STATION' || currentArenaId === 'ARES');
-      if (isA4) {
-        // Natychmiast steruj w stronę platformy pokładu (centrum X: 1600), aby nie wpaść do oceanu
-        if (botCenterX > 1650) {
-          bKeys.left = true;
-          bKeys.right = false;
-        } else if (botCenterX < 1550) {
-          bKeys.right = true;
-          bKeys.left = false;
-        }
-      }
-    }
-
-    // E. Klasa Lekka: RAPTOR – Aerial Superiority, Kiting i Hovering
-    if (isRaptor && diffCfg.kitingEnabled !== false) {
-      if (targetEnemy && !targetEnemy.isDead) {
-        // Kiting w zwarciu: ucieczka w górę i w tył przed wrogiem
-        if (distToEnemy < 125 && !isUnderFigure) {
-          bKeys.up = true;
-          wantsJetpack = true;
-          if (targetEnemy.x > botCenterX) {
-            bKeys.left = true;
-            bKeys.right = false;
-          } else {
-            bKeys.right = true;
-            bKeys.left = false;
-          }
-        }
-        // Utrzymywanie przewagi wysokości i zawis
-        else if (botTarget.y > targetEnemy.y - 110 && !isUnderFigure) {
-          wantsJetpack = true;
-        }
-        if (botTarget.y < targetEnemy.y - 60 && (botTarget.vy || 0) > 0.1 && !isUnderFigure) {
-          botTarget.vy = Math.min(botTarget.vy * 0.45, 0.35);
-          wantsJetpack = true;
-        }
-      }
-    }
-  }
-
-  if (wantsJetpack) {
-    botTarget.isJetpacking = true;
-    botTarget.jetpackPower = 1.0;
-    botTarget.vy = Math.max(-6.8, (botTarget.vy || 0) - 0.72);
-    botTarget.jetFuel = Math.max(0, (botTarget.jetFuel || 0) - 0.70);
-
-    const nozzle = getJetpackNozzlePos(botTarget);
-    const flameCol = (botTarget.team === 'CYAN') ? '#00e5ff' : '#f97316';
-    const flameColors = getJetpackFlamePalette(flameCol).particles;
-    spawnJetpackSparks(nozzle.x, nozzle.y, botTarget.facing, 2, flameColors, botTarget.vx || 0, botTarget.vy || 0, nozzle.angle);
-  } else {
-    botTarget.isJetpacking = false;
-    botTarget.jetpackPower = 0;
-  }
-
-  // =========================================================================
-  // 4. STRAFE BOJOWY I ZACHOWANIA TAKTYCZNE
-  // =========================================================================
-  if (targetEnemy && !targetEnemy.isDead) {
-    // W trybie bojowym: taktyczne manewry w zależności od posiadanej broni
-    if (botTarget.idleDecisionTimer <= 0) {
-      botTarget.idleDecisionTimer = Math.floor(Math.random() * 45 + 30);
-      if (botTarget.currentWeapon === WEAPONS.SNIPER) {
-        // Snajper kuca dla stabilizacji celownika laserowego
-        if (distToEnemy > 280 && Math.random() < 0.45) {
-          bKeys.down = true;
-          botTarget.crouchTimer = Math.floor(Math.random() * 35 + 25);
-        }
-      } else if (botTarget.currentWeapon === WEAPONS.AK47) {
-        // Karabinek szturmowy: krótkie serie strafe lewo-prawo
-        botTarget.strafeDir = Math.random() < 0.5 ? -1 : 1;
-        botTarget.strafeTimer = Math.floor(Math.random() * 16 + 10);
-      }
-    }
-
-    if (botTarget.strafeTimer > 0) {
-      if (botTarget.strafeDir > 0) {
-        bKeys.right = true;
-        bKeys.left = false;
-      } else if (botTarget.strafeDir < 0) {
-        bKeys.left = true;
-        bKeys.right = false;
-      }
-    }
-  }
-
-  // =========================================================================
-  // 5. CELOWANIE (WRÓG W WALCE)
-  // =========================================================================
-  let aimTargetX, aimTargetY;
-  if (targetEnemy) {
-    if (canEngageTarget) {
-      const isLyingZombie = !!(targetEnemy.isZombie && (targetEnemy.isDead || (targetEnemy.riseTimer && targetEnemy.riseTimer > 0.4)));
-      const isEnemyDown = ((targetEnemy.staggerTimer > 0) || targetEnemy.isProne || isLyingZombie);
-      const targetFacing = targetEnemy.facing || 1;
-      aimTargetX = isLyingZombie ? (targetEnemy.x + targetEnemy.w / 2 + targetFacing * 18) : (targetEnemy.x + targetEnemy.w / 2);
-      aimTargetY = isLyingZombie ? (targetEnemy.y + (targetEnemy.h || 70) - 8) : (isEnemyDown ? (targetEnemy.y + 8) : (targetEnemy.y + targetEnemy.h / 2));
-    } else {
-      // Bot poza zasiegiem widzenia gracza: patrzy przed siebie w strone marszu
-      const lookDir = Math.sign((targetEnemy.x + targetEnemy.w / 2) - botCenterX) || botTarget.facing || 1;
-      aimTargetX = botCenterX + lookDir * 160;
-      aimTargetY = botCenterY;
-    }
-  } else {
-    aimTargetX = botCenterX + (botTarget.facing || 1) * 160;
-    aimTargetY = botCenterY;
-  }
-
-  const dxAim = aimTargetX - botCenterX;
-  const dyAim = aimTargetY - botCenterY;
-  const baseAngle = Math.atan2(dyAim, dxAim);
-  const finalAimAngle = baseAngle + (botTarget.aimErrorAngle || 0);
-
-  const aimDist = 160;
-  const desiredAimX = botCenterX + Math.cos(finalAimAngle) * aimDist;
-  const desiredAimY = botCenterY + Math.sin(finalAimAngle) * aimDist;
-
-  if (typeof botTarget.aimX !== 'number' || isNaN(botTarget.aimX)) botTarget.aimX = desiredAimX;
-  if (typeof botTarget.aimY !== 'number' || isNaN(botTarget.aimY)) botTarget.aimY = desiredAimY;
-
-  const aimLerp = diffCfg.aimLerp || 0.11;
-  botTarget.aimX += (desiredAimX - botTarget.aimX) * aimLerp;
-  botTarget.aimY += (desiredAimY - botTarget.aimY) * aimLerp;
-
-  // =========================================================================
-  // 6. OSTRZAŁ BOTA
-  // =========================================================================
-  const isLyingZombieTarget = !!(targetEnemy && targetEnemy.isZombie && targetEnemy.isDead && targetEnemy.hasHead && !targetEnemy.decapitated);
-  if (targetEnemy && (!targetEnemy.isDead || isLyingZombieTarget)) {
-    if (canEngageTarget) {
-      const isLyingZombie = !!(targetEnemy.isZombie && (targetEnemy.isDead || (targetEnemy.riseTimer && targetEnemy.riseTimer > 0.4)));
-      const isEnemyDown = ((targetEnemy.staggerTimer > 0) || targetEnemy.isProne || isLyingZombie);
-      const targetFacing = targetEnemy.facing || 1;
-      const enemyCenterX = isLyingZombie ? (targetEnemy.x + targetEnemy.w / 2 + targetFacing * 18) : (targetEnemy.x + targetEnemy.w / 2);
-      const enemyCenterY = isLyingZombie ? (targetEnemy.y + (targetEnemy.h || 70) - 8) : (isEnemyDown ? (targetEnemy.y + 8) : (targetEnemy.y + targetEnemy.h / 2));
-      const shooterOriginY = botTarget.y + 20;
-
-      const angleToEnemy = Math.atan2(enemyCenterY - shooterOriginY, enemyCenterX - botCenterX);
-      const currentAimAngle = Math.atan2(botTarget.aimY - shooterOriginY, botTarget.aimX - botCenterX);
-
-      let angleDiff = Math.abs(currentAimAngle - finalAimAngle);
-      let guardAngle = 0;
-      while (angleDiff > Math.PI && ++guardAngle < 20) angleDiff = Math.abs(angleDiff - Math.PI * 2);
-
-      let directDiff = Math.abs(currentAimAngle - angleToEnemy);
-      let guardDirect = 0;
-      while (directDiff > Math.PI && ++guardDirect < 20) directDiff = Math.abs(directDiff - Math.PI * 2);
-
-      const toleranceRad = (botTarget.currentWeapon === WEAPONS.SNIPER ? 10 : 16) * (Math.PI / 180);
-      const isAimedAtEnemy = (angleDiff <= toleranceRad) || (directDiff <= toleranceRad);
-
-      if (isAimedAtEnemy) {
-        if (!botTarget._aimLocked) {
-          botTarget._aimLocked = true;
-          botTarget.shootHesitationTimer = diffCfg.shotHesitation || 0;
-        }
-
-        const canPullTrigger = (botTarget.shootHesitationTimer <= 0);
-
-        if (canPullTrigger) {
-          botTarget.shootPoseTimer = Math.max(botTarget.shootPoseTimer || 0, 25);
-          if (botTarget.currentWeapon === WEAPONS.AK47) {
-            if (botTarget.burstShotsRemaining > 0) {
-              if (botTarget.shootCooldown <= 0) {
-                shootWeapon(botTarget, botTarget.currentWeapon);
-                botTarget.burstShotsRemaining--;
-                if (botTarget.burstShotsRemaining <= 0) {
-                  botTarget.burstPauseTimer = diffCfg.akBurstPause;
-                }
-              }
-            } else if (botTarget.burstPauseTimer <= 0 && botTarget.shootCooldown <= 0) {
-              botTarget.burstShotsRemaining = diffCfg.akBurstShots;
-              shootWeapon(botTarget, botTarget.currentWeapon);
-              botTarget.burstShotsRemaining--;
-            }
-          } else if (botTarget.currentWeapon === WEAPONS.SHOTGUN) {
-            if (distToEnemy < 180 && botTarget.shootCooldown <= 0) {
-              shootWeapon(botTarget, botTarget.currentWeapon);
-              if (botTarget.difficulty === 'easy') {
-                botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 35);
-              }
-            }
-          } else if (botTarget.currentWeapon === WEAPONS.SNIPER) {
-            if (botTarget.shootCooldown <= 0) {
-              shootWeapon(botTarget, botTarget.currentWeapon);
-              if (botTarget.difficulty === 'easy') {
-                botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 45);
-              }
-            }
-          } else if (botTarget.currentWeapon?.id === 'FLAMETHROWER' || botTarget.currentWeapon?.isFlamethrower) {
-            if (distToEnemy < 260 && botTarget.shootCooldown <= 0) {
-              shootWeapon(botTarget, botTarget.currentWeapon);
-            }
-          } else if (botTarget.currentWeapon?.id === 'MINIGUN') {
-            botTarget.isShooting = true;
-            if (distToEnemy < 380 && botTarget.shootCooldown <= 0) {
-              shootWeapon(botTarget, botTarget.currentWeapon);
-            }
-          } else {
-            if (botTarget.shootCooldown <= 0) {
-              shootWeapon(botTarget, botTarget.currentWeapon);
-            }
-          }
-        }
-      } else {
-        botTarget._aimLocked = false;
-      }
-    } else {
-      // Bot jest poza polem widzenia gracza - nie prowadzi ognia
-      botTarget.isShooting = false;
-      botTarget.burstShotsRemaining = 0;
-      botTarget._aimLocked = false;
-    }
-  }
-
-  // =========================================================================
-  // 7. SPARTAN MELEE KICK
-  // =========================================================================
-  if (targetEnemy && !targetEnemy.isDead) {
-    // Tryb Deathmatch: Spartan Kick wręcz we wroga
-    const isTargetVulnerableToKick = !(targetEnemy.staggerTimer > 0) && !((targetEnemy.staggerImmunityTimer || 0) > 0) && !targetEnemy.isProne;
-    const distToEnemyFromHip = Math.hypot((targetEnemy.x + targetEnemy.w / 2) - hipX, (targetEnemy.y + targetEnemy.h / 2) - hipY);
-    if (distToEnemyFromHip <= hitReach + 20 && isTargetVulnerableToKick) {
-      if (!botTarget.isCharging && botTarget.kickState === 'IDLE' && botTarget.kickCooldown <= 0) {
-        if (Math.random() < (diffCfg.kickChance !== undefined ? diffCfg.kickChance : 0.70)) {
-          botTarget.isCharging = true;
-          botTarget.chargePower = 0;
-          botTarget.chargeTarget = Math.random() * 0.40 + 0.45;
-        }
-      } else if (botTarget.isCharging) {
-        if (botTarget.chargePower >= botTarget.chargeTarget) {
-          executeReleaseKick(botTarget, meleeTargets);
-        }
-      }
-    } else if (botTarget.isCharging) {
-      if (isTargetVulnerableToKick) {
-        executeReleaseKick(botTarget, meleeTargets);
-      } else {
-        botTarget.isCharging = false;
-        botTarget.chargePower = 0;
-      }
-    }
-  }
+  tryBotSpartanKick(
+    botTarget,
+    targetEnemy,
+    { hitReach, hipX, hipY, diffCfg, meleeTargets },
+    { executeReleaseKick }
+  );
 
   // 8. WYWOŁANIE FIZYKI POSTACI
   updatePlayer(bKeys, null, groundY, null, spawnGrass, botTarget, meleeTargets);
