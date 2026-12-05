@@ -25,6 +25,7 @@ import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { killByHazard } from '../arenas/arena4.js';
 import { executeEnforcerGroundSlamImpact } from '../classes/enforcer.js';
 import { hazardsState } from '../hazards/state.js';
+import { resolveAABBvsClosedPolygon } from './polygonCollision.js';
 
 // =========================================================================
 // OBSŁUGA LĄDOWANIA I ZESKOKU (DROP-THROUGH)
@@ -281,8 +282,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
       const platThickness = plat.thickness || plat.h || 20;
       const isA3Ground = isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval');
 
-      // Kolizja sufitowa dla klocków Areny 5 oraz gory z otwartym przelotem (blokada przenikania od dołu)
-      if (((isA5 && plat.isA5Block) || plat.blocksCeiling) && p.vy < 0) {
+      // Kolizja sufitowa dla klocków Areny 5 oraz prostych bryl z flaga blocksCeiling (zamkniete wielokaty rozwiazuje Faza 2)
+      if (((isA5 && plat.isA5Block) || (plat.blocksCeiling && !plat.isClosedPolygon)) && p.vy < 0) {
         const bottomY = topY + platThickness;
         const headY = p.y;
         if (headY <= bottomY && headY >= topY + 12 && feetY > bottomY) {
@@ -343,13 +344,14 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
       if (isLanding) {
         const isDroppedPlat = (plat === p.dropThroughPlatform || (p.dropThroughPlatform && plat.id === p.dropThroughPlatform.id));
+        const isSameVineChain = !!(plat.vineChainId && p.dropThroughPlatform?.vineChainId && plat.vineChainId === p.dropThroughPlatform.vineChainId);
         const isSeamNeighbor = (
           p.dropThroughTimer > 12 &&
           (plat.isDropThrough === true || plat.dropThrough === true) &&
           typeof p._dropThroughOriginY === 'number' &&
           Math.abs(topY - p._dropThroughOriginY) <= 10
         );
-        if (p.dropThroughTimer > 0 && (isDroppedPlat || isSeamNeighbor) && !isFallenDebris) {
+        if (p.dropThroughTimer > 0 && (isDroppedPlat || isSameVineChain || isSeamNeighbor) && !isFallenDebris) {
           continue;
         }
         if (p.onGround && p.currentPlatform === plat) {
@@ -749,7 +751,44 @@ export function checkPlayerPlatformLanding(p, groundY) {
       // Zakaz bocznego wypychania dla terenu, skarp i wielkich bloków podłoża
       if (plat.id === 'ground_left' || plat.id === 'ground_right' ||
           plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' ||
-          plat.isTerrain || (plat.w > 600 && !plat.isWall)) {
+          plat.isTerrain || (plat.w > 600 && !plat.isWall && !plat.isClosedPolygon)) {
+        continue;
+      }
+
+      // A0. Pelne zamkniete wielokaty skalne (np. Gory Alleluja na Arenie 1)
+      if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+        const bnds = getPlatformBounds(plat);
+        const res = resolveAABBvsClosedPolygon(p.x, p.y, p.w || 24, colH, plat.polygon, bnds, {
+          prevBottom,
+          prevTop: p.y - (p.vy || 0),
+          vy: p.vy || 0
+        });
+        if (res && res.hit) {
+          collided = true;
+          if (res.axis === 'x') {
+            p.x += res.dx;
+            if (res.dx < 0) {
+              if (p.vx > 0) p.vx = 0;
+              if (typeof p.airVx === 'number' && p.airVx > 0) p.airVx = 0;
+            } else if (res.dx > 0) {
+              if (p.vx < 0) p.vx = 0;
+              if (typeof p.airVx === 'number' && p.airVx < 0) p.airVx = 0;
+            }
+          } else if (res.axis === 'y') {
+            p.y += res.dy;
+            if (res.dy > 0) {
+              if (p.vy < 0) p.vy = 0.4;
+              if (p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
+                p.rocketBoots.dashing = false;
+              }
+            } else if (res.dy < 0) {
+              if (p.vy > 0) p.vy = 0;
+              p.onGround = true;
+              p.currentPlatform = plat;
+              p.currentGroundY = p.y + colH;
+            }
+          }
+        }
         continue;
       }
 

@@ -86,7 +86,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/deathmatch/state.js`, `logic.js`, `renderer.js`, `index.js` — konfiguracja, warunki zwycięstwa, TDM/FFA, HUD bitwy i podium z nagrodami XP.
 
 ### Przeszkody, Kolizje, Oświetlenie i Zagrożenia (`js/obstacles/`, `js/lighting/`, `js/hazards/`)
-- `js/obstacles/` — `state.js`, `palette.js`, `platforms.js`, `collisions.js`, `renderer.js`, `materials.js`, `procedural.js`.
+- `js/obstacles/` — `state.js`, `palette.js`, `platforms.js`, `collisions.js`, `polygonCollision.js`, `playerPhysics.js`, `raycast.js`, `renderer.js`, `materials.js`, `procedural.js`.
 - `js/lighting/` — `state.js`, `logic.js`, `renderer.js`, `index.js` (dynamiczne światła, fale uderzeniowe, winieta).
 - `js/hazards/` — `state.js`, `logic.js`, `renderer.js`, `index.js`.
 

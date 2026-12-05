@@ -7,6 +7,7 @@
 
 import { arena5State, CELL_SIZE, COLS } from './arenas/arena5/state.js';
 import { ARENA_PLATFORMS, customObstacles } from './obstacles/state.js';
+import { getPolygonVerticalSpanAtX } from './obstacles/polygonCollision.js';
 import { triggerStrikerGroundDash } from './classes/striker.js';
 import { triggerEnforcerBlastJump } from './classes/enforcer.js';
 
@@ -185,22 +186,26 @@ export function getOverheadStructureInfo(botTarget, currentArenaId = '', maxDist
   if (Array.isArray(ARENA_PLATFORMS)) {
     for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
       const plat = ARENA_PLATFORMS[i];
-      if (!plat || plat.solid === false || plat.isDropThrough === true || plat.type === 'catwalk' || plat.type === 'cyber_catwalk') continue;
+      if (!plat || plat.solid === false || plat.isVine || plat.isDropThrough === true || plat.type === 'catwalk' || plat.type === 'cyber_catwalk') continue;
 
       const pLeft = plat.x;
       const pRight = plat.x + plat.w;
       const pH = plat.h || plat.thickness || 24;
-      const pBottom = plat.y + pH;
+      let pBottom = plat.y + pH;
+      if (plat.isClosedPolygon && Array.isArray(plat.polygon) && pRight > botLeft && pLeft < botRight) {
+        const span = getPolygonVerticalSpanAtX(plat.polygon, Math.max(pLeft, Math.min(pRight, botCenterX)));
+        if (span) pBottom = span.maxY;
+      }
 
       if (pRight > botLeft && pLeft < botRight) {
         if (pBottom <= headY + 14 && pBottom >= checkTopLimit && feetY > pBottom) {
           isUnderOverhead = true;
-          if (structureType === 'NONE') structureType = 'ARENA_PLATFORM';
+          if (structureType === 'NONE') structureType = plat.isClosedPolygon ? 'ROCK_OVERHANG' : 'ARENA_PLATFORM';
           if (pBottom > overheadBottomY) {
             overheadBottomY = pBottom;
           }
-          const candLeft = pLeft - bW - 14;
-          const candRight = pRight + 14;
+          const candLeft = pLeft - bW - (plat.isClosedPolygon ? 26 : 14);
+          const candRight = pRight + (plat.isClosedPolygon ? 26 : 14);
           if (candLeft < exitLeftX || exitLeftX === botCenterX - 140) exitLeftX = Math.max(30, candLeft);
           if (candRight > exitRightX || exitRightX === botCenterX + 140) exitRightX = candRight;
         }
@@ -313,10 +318,14 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   // SYTUACJA A: BOT ZNAJDUJE SIĘ POD FIGURĄ LUB SUFITEM
   // -------------------------------------------------------------------------
   if (info.isUnderOverhead) {
-    // 1. Bezwzględne tłumienie skoku i jetpacka w spód figury
-    bKeys.up = false;
-    botTarget.isJetpacking = false;
-    botTarget.jetpackPower = 0;
+    // 1. Tlumienie skoku i jetpacka w spod figury (z zachowaniem zawisu nad otchlania chmur na A1)
+    const isA1 = (currentArenaId === 'arena-1' || currentArenaId === 'ARENA_1' || currentArenaId === 'HALLELUJAH' || currentArenaId === 'HALLELUJAH_MOUNTAINS');
+    const abyssSafeHover = !!(isA1 && (botTarget.y + (botTarget.h || 70) > 3350) && info.clearance > 28);
+    if (!abyssSafeHover) {
+      bKeys.up = false;
+      botTarget.isJetpacking = false;
+      botTarget.jetpackPower = 0;
+    }
 
     // 2. Kalkulacja kierunku ucieczki spod figury
     if (botTarget._overheadEscapeLockTimer > 0) {

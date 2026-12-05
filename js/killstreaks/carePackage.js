@@ -75,7 +75,7 @@ export function getCarePackageSurfaceY(x, options = {}) {
   let highestY = groundY;
   const plats = ARENA_PLATFORMS || [];
   for (const plat of plats) {
-    if (!plat || plat.solid === false || plat.isWall || plat.intact === false) continue;
+    if (!plat || plat.solid === false || plat.isWall || plat.intact === false || plat.isVine) continue;
     if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
     if (plat.cellRef && (plat.cellRef.hp <= 0 || plat.cellRef.isFalling)) continue;
     if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval')) continue;
@@ -132,7 +132,7 @@ function resolveCarePackageSideCollisions(crate, prevBottomY) {
 
   const plats = ARENA_PLATFORMS || [];
   for (const plat of plats) {
-    if (!plat || plat.solid === false || plat.isWall || plat.intact === false) continue;
+    if (!plat || plat.solid === false || plat.isWall || plat.intact === false || plat.isVine) continue;
     if (!plat.isA5Block && !plat.isCover) continue;
     if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
     if (plat.cellRef && (plat.cellRef.hp <= 0 || plat.cellRef.isFalling)) continue;

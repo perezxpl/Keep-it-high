@@ -1,8 +1,8 @@
 // =========================================================================
-// SCRIPTS/TEST-ARENA1.JS - TESTY ETAPU 1 NOWEJ MAPY ARENA_1 (GORY ALLELUJA)
-// Sprawdza rejestracje, 1. pozycje w UI/arenaPool, geometrie 4000x4000,
-// 6 plaskich gor, 5 skosnych lian, przelot Rozerwanej Gory, 10 spawnow
-// (spawnGrounder + evaluateSpawnSafety) oraz Care Package.
+// SCRIPTS/TEST-ARENA1.JS - TESTY GEOMETRII POLIGONOWEJ, KOLIZJI I LIAN ARENA_1
+// Sprawdza rejestracje, 1. pozycje w UI/arenaPool, zamkniete poligony 6 gor,
+// waski przeswit Rozerwanej Gory (110..145 px), pelna kolizje bryl (brak przelotu/przestrzalu),
+// 2..3 ugięte liany bez kolizji z pociskami/granatami/molotovami, 10 spawnow i Care Package.
 // =========================================================================
 
 import assert from 'node:assert';
@@ -51,16 +51,36 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 await import('../js/config.js');
 await import('../js/world.js');
-const { switchArena, ARENA_PLATFORMS, getPlatformSurfaceY } = await import('../js/obstacles.js');
+const {
+  switchArena,
+  ARENA_PLATFORMS,
+  getPlatformSurfaceY,
+  checkPlayerPlatformLanding,
+  checkRayObstacleCollision,
+  hasClearLineOfSight
+} = await import('../js/obstacles.js');
+const {
+  pointInPolygon,
+  getPolygonVerticalSpanAtX,
+  resolveAABBvsClosedPolygon
+} = await import('../js/obstacles/polygonCollision.js');
 const { player } = await import('../js/player/state.js');
 const { ARENAS, getActiveArena, setActiveArena, arena1 } = await import('../js/arenas/index.js');
-const { ARENA_1_CONFIG, ARENA_1_MOUNTAINS, ARENA_1_VINES, ARENA_1_COVERS } = await import('../js/arenas/arena1/layout.js');
+const {
+  ARENA_1_CONFIG,
+  ARENA_1_MOUNTAINS,
+  ARENA_1_VINE_CHAINS,
+  ARENA_1_VINES,
+  ARENA_1_COVERS
+} = await import('../js/arenas/arena1/layout.js');
 const { normalizeCameraArenaKey, getArenaCameraProfile, getArenaVisualBounds } = await import('../js/camera.js');
 const { BRIEFING_ARENAS } = await import('../js/ui/uiState.js');
 const { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId } = await import('../js/ui/lobbyTemplate.js');
 const { groundEntityAtSafeSpawn } = await import('../js/player/spawnGrounder.js');
 const { evaluateSpawnSafety } = await import('../js/player/spawnSafety.js');
 const { getCarePackageSurfaceY } = await import('../js/killstreaks/carePackage.js');
+const { AeroSuperGrenade } = await import('../js/projectiles/grenade.js');
+const { MolotovCocktail } = await import('../js/weapons/molotov.js');
 
 console.log('--- TEST 1: Rejestracja, normalizacja ID (klient/serwer) i 1. pozycja UI/arenaPool ---');
 assert.strictEqual(ARENAS[Object.keys(ARENAS)[0]].id, 'arena-1', 'Pierwszy klucz w ARENAS musi wskazywac na arena-1');
@@ -77,7 +97,6 @@ assert.strictEqual(camProfile.width, 4000);
 assert.strictEqual(camProfile.height, 4000);
 assert.deepStrictEqual(getArenaVisualBounds('ARENA_1'), { key: 'ARENA_1', left: 0, right: 4000, top: 0, bottom: 4000 });
 
-// Normalizacja serwerowa (ekstrakcja funkcji z server/index.js bez odpalania nasluchu WS)
 const serverSrc = read('server/index.js');
 const fnMatch = serverSrc.match(/function normalizeServerArenaId\(rawId\)\s*\{[\s\S]*?\n\}/);
 assert.ok(fnMatch, 'Brak normalizeServerArenaId w server/index.js');
@@ -86,7 +105,6 @@ for (const alias of ['ARENA_1', 'arena-1', '1', 'HALLELUJAH', 'HALLELUJAH_MOUNTA
   assert.strictEqual(normalizeServerArenaId(alias), 'ARENA_1', `Serwer nie znormalizowal ${alias}`);
 }
 
-// 1. pozycja w BRIEFING_ARENAS, ACTIVE_LOBBY_ARENAS, index.html i arenaPool
 assert.strictEqual(BRIEFING_ARENAS[0].id, 'ARENA_1', 'ARENA_1 musi byc 1. w BRIEFING_ARENAS');
 assert.strictEqual(ACTIVE_LOBBY_ARENAS[0].id, 'ARENA_1', 'ARENA_1 musi byc 1. w ACTIVE_LOBBY_ARENAS');
 
@@ -97,7 +115,7 @@ assert.ok(firstMpCardMatch && firstMpCardMatch[1] === 'arena-1', 'Pierwsza karta
 const wsSrc = read('js/networkWebSocket.js');
 assert.ok(/arenaPool\s*=\s*\[\s*'ARENA_1'/.test(wsSrc), 'ARENA_1 musi byc na 1. pozycji arenaPool w js/networkWebSocket.js');
 
-console.log('--- TEST 2: Geometria 4000x4000, 6 plaskich gor, 5 skosnych lian i przelot Rozerwanej Gory ---');
+console.log('--- TEST 2: 6 organicznych gor (zamkniete poligony, nierowne podloza) i waski przeswit Rozerwanej Gory ---');
 assert.strictEqual(arena1.width, 4000);
 assert.strictEqual(arena1.height, 4000);
 assert.deepStrictEqual(ARENA_1_CONFIG.bounds, { minX: 0, maxX: 4000, minY: 0, maxY: 4000 });
@@ -107,32 +125,46 @@ assert.strictEqual(ARENA_1_CONFIG.abyssDeathY, 3860);
 const mountainGroups = new Set(ARENA_1_MOUNTAINS.map(m => m.mountainGroup));
 assert.strictEqual(mountainGroups.size, 6, 'Musi byc dokladnie 6 gor');
 for (const m of ARENA_1_MOUNTAINS) {
+  assert.strictEqual(m.isClosedPolygon, true, `${m.id} musi miec isClosedPolygon: true`);
+  assert.ok(Array.isArray(m.polygon) && m.polygon.length >= 8, `${m.id} musi miec zamkniety wielokat >= 8 wierzcholkow`);
+  assert.ok(Array.isArray(m.surfacePoints) && m.surfacePoints.length >= 4, `${m.id} musi miec wielosegmentowy grzbiet`);
   assert.strictEqual(m.solid, true);
   assert.strictEqual(m.isPlatform, true);
   assert.strictEqual(m.oneWay, false);
-  assert.strictEqual(m.isSlope, undefined, `${m.id} musi miec idealnie plaski szczyt`);
+  const topYs = m.surfacePoints.map(pt => pt.y);
+  const distinctYs = new Set(topYs);
+  assert.ok(distinctYs.size >= 3, `${m.id} grzbiet gorny nie moze byc plaska linia`);
+  assert.ok(Math.max(...topYs) - Math.min(...topYs) >= 20, `${m.id} musi miec pofaldowany profil (>= 20 px roznicy)`);
+  for (let i = 0; i < m.surfacePoints.length - 1; i++) {
+    const a = m.surfacePoints[i];
+    const b = m.surfacePoints[i + 1];
+    const deg = Math.abs(Math.atan2(b.y - a.y, b.x - a.x) * (180 / Math.PI));
+    assert.ok(deg >= 4 && deg <= 20, `${m.id} segment grzbietu ${i} ma nachylenie ${deg.toFixed(1)} deg poza [4, 20]`);
+  }
 }
 
 assert.strictEqual(ARENA_1_COVERS.length, 2, 'Polnocny Szczyt ma 2 omszale glazy (isCover)');
-assert.strictEqual(ARENA_1_VINES.length, 5, 'Musi byc dokladnie 5 skosnych lian');
-for (const v of ARENA_1_VINES) {
-  assert.strictEqual(v.isSlope, true, `${v.id} musi miec isSlope: true`);
-  assert.strictEqual(v.isDropThrough, true, `${v.id} musi miec isDropThrough: true`);
-  assert.strictEqual(v.dropThrough, true, `${v.id} musi miec dropThrough: true`);
-  const angleDeg = Math.abs(Math.atan2(v.endY - v.startY, v.w) * (180 / Math.PI));
-  assert.ok(angleDeg >= 22 && angleDeg <= 35, `${v.id} kat ${angleDeg.toFixed(1)} deg poza [22, 35]`);
-  const midX = v.x + v.w * 0.5;
-  const midY = getPlatformSurfaceY(v, midX, 3860);
-  assert.ok(Math.abs(midY - (v.startY + v.endY) * 0.5) < 1, `${v.id} powierzchnia skosu nie zgadza sie`);
-}
 
-// Rozerwana Gora: przelot >= 260 px i 0 koliderow w srodku
 const tornUp = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_upper');
 const tornLow = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_lower');
 assert.ok(tornUp && tornLow);
-const gapHeight = tornLow.y - (tornUp.y + tornUp.h);
-assert.ok(gapHeight >= 260, `Przelot Rozerwanej Gory musi miec >= 260 px, ma ${gapHeight}`);
-assert.strictEqual(gapHeight, 290);
+let minGap = Infinity;
+let maxGap = -Infinity;
+let sumGap = 0;
+let gapSamples = 0;
+for (let sx = 2240; sx <= 3360; sx += 20) {
+  const upSpan = getPolygonVerticalSpanAtX(tornUp.polygon, sx);
+  const lowSpan = getPolygonVerticalSpanAtX(tornLow.polygon, sx);
+  assert.ok(upSpan && lowSpan, `Brak przekroju Rozerwanej Gory przy X=${sx}`);
+  const gapH = lowSpan.minY - upSpan.maxY;
+  assert.ok(gapH >= 110 && gapH <= 145, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [110, 145])`);
+  if (gapH < minGap) minGap = gapH;
+  if (gapH > maxGap) maxGap = gapH;
+  sumGap += gapH;
+  gapSamples++;
+}
+const avgGap = sumGap / gapSamples;
+console.log(`Przeswit Rozerwanej Gory (X=2240..3360): min=${minGap.toFixed(1)} px, max=${maxGap.toFixed(1)} px, sr=${avgGap.toFixed(1)} px`);
 
 for (const plat of arena1.platforms) {
   if (plat === tornUp || plat === tornLow) continue;
@@ -140,13 +172,99 @@ for (const plat of arena1.platforms) {
   const pRight = plat.x + (plat.w || 0);
   const pTop = plat.y;
   const pBot = plat.y + (plat.h || plat.thickness || 20);
-  const overlapX = pRight > tornUp.x + 2 && pLeft < tornUp.x + tornUp.w - 2;
-  const overlapGapY = pBot > (tornUp.y + tornUp.h + 2) && pTop < (tornLow.y - 2);
+  const overlapX = pRight > tornUp.x + 18 && pLeft < tornUp.x + tornUp.w - 18;
+  const overlapGapY = pBot > 2042 && pTop < 2130;
   assert.ok(!(overlapX && overlapGapY), `Kolidujaca platforma ${plat.id} wewnatrz szczeliny Rozerwanej Gory!`);
 }
 
-console.log('--- TEST 3: Wszystkie 10 spawnow uziemiaja sie bezpiecznie (< 3620) ---');
+console.log('--- TEST 3: Pelny obrys kolizyjny wszystkich 6 gor (brak przelotu jetpackiem i brak przestrzalu) ---');
 switchArena('ARENA_1', player);
+
+for (const m of ARENA_1_MOUNTAINS) {
+  const b = m._polyBounds;
+  const midX = Math.round((b.minX + b.maxX) * 0.5);
+  const vSpan = getPolygonVerticalSpanAtX(m.polygon, midX);
+  assert.ok(vSpan, `${m.id} brak przekroju pionowego przy X=${midX}`);
+
+  const lowerMidY = Math.round(vSpan.minY + (vSpan.maxY - vSpan.minY) * 0.65);
+  assert.strictEqual(pointInPolygon(midX, lowerMidY, m.polygon), true, `${m.id} srodek dolnej czesci musi lezec wewnatrz wielokata`);
+
+  const jetpackProbe = resolveAABBvsClosedPolygon(midX - 12, lowerMidY - 35, 24, 70, m.polygon, b, {
+    prevBottom: lowerMidY + 55,
+    prevTop: lowerMidY - 15,
+    vy: -6
+  });
+  assert.ok(jetpackProbe && jetpackProbe.hit, `${m.id} musi blokowac postac w dolnej polowie skaly (brak przelotu jetpackiem)`);
+
+  const hRay = checkRayObstacleCollision(b.minX - 80, lowerMidY, b.maxX + 80, lowerMidY, 3860, [], null);
+  assert.ok(hRay && hRay.hit, `${m.id} promien poziomy przez dolna polowe skaly musi zostac zablokowany (Y=${lowerMidY})`);
+
+  const vRay = checkRayObstacleCollision(midX, b.maxY + 80, midX, vSpan.minY + 10, 3860, [], null);
+  assert.ok(vRay && vRay.hit, `${m.id} promien pionowy z dolu musi trafic w spod skaly`);
+}
+
+// Test zderzenia gracza lecacego jetpackiem w gore ze spodem Czapy Gornej Rozerwanej Gory oraz chodu po grzbiecie
+const jetTest = { x: 2788, y: 2020, w: 24, h: 70, vx: 0, vy: -8, onGround: false, isJumping: true };
+checkPlayerPlatformLanding(jetTest, 3860);
+assert.ok(jetTest.y >= 2036, `Gracz lecacy w gore w spod Rozerwanej Gory musi zostac wypchniety ponizej sufitu (y=${jetTest.y})`);
+assert.ok(jetTest.vy >= 0, `Predkosc w gore musi zostac wyzerowana (vy=${jetTest.vy})`);
+
+const northPeak = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_north_peak');
+for (let wx = 400; wx <= 1600; wx += 45) {
+  const expectedTop = getPlatformSurfaceY(northPeak, wx + 12, 3860);
+  const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northPeak, currentGroundY: expectedTop };
+  checkPlayerPlatformLanding(walker, 3860);
+  assert.strictEqual(walker.onGround, true, `Chod po grzbiecie Polnocnego Szczytu przy X=${wx} nie moze odrywac`);
+  assert.ok(Math.abs(walker.x - wx) < 0.01, `Chod po pofaldowanym grzbiecie przy X=${wx} nie moze haczyc w osi X (x=${walker.x})`);
+}
+
+console.log('--- TEST 4: 2..3 ugięte liany i calkowity brak kolizji z pociskami/granatami/molotovami ---');
+assert.ok(ARENA_1_VINE_CHAINS.length >= 2 && ARENA_1_VINE_CHAINS.length <= 3, `Liczba polaczen lianowych musi wynosic 2..3, ma ${ARENA_1_VINE_CHAINS.length}`);
+for (const chain of ARENA_1_VINE_CHAINS) {
+  assert.ok(chain.segments.length >= 4 && chain.segments.length <= 6, `${chain.id} musi miec 4..6 segmentow luku`);
+  const midIdx = Math.floor(chain.points.length / 2);
+  const midPt = chain.points[midIdx];
+  const midT = midIdx / chain.segmentCount;
+  const linearMidY = chain.y1 + (chain.y2 - chain.y1) * midT;
+  assert.ok(midPt.y > linearMidY + 20, `${chain.id} musi miec naturalny zwis w dol (mid=${midPt.y} vs lin=${linearMidY})`);
+}
+
+for (const v of ARENA_1_VINES) {
+  assert.strictEqual(v.isSlope, true);
+  assert.strictEqual(v.isDropThrough, true);
+  assert.strictEqual(v.dropThrough, true);
+  assert.strictEqual(v.isVine, true);
+  assert.strictEqual(v.ignoreProjectiles, true);
+  assert.strictEqual(v.passThroughBullets, true);
+  assert.strictEqual(v.blocksBullets, false);
+
+  const midX = (v.x1 + v.x2) * 0.5;
+  const midY = (v.y1 + v.y2) * 0.5;
+  const rayHit = checkRayObstacleCollision(midX, midY - 60, midX, midY + 60, 3860, [], { isBullet: true });
+  assert.strictEqual(rayHit, null, `Pocisk / raycast NIE moze trafiac liany ${v.id}`);
+  assert.strictEqual(hasClearLineOfSight(midX - 16, midY - 35, midX + 16, midY + 35, 3860), true, `LoS NIE moze byc blokowany przez liane ${v.id}`);
+}
+
+// Granat i Molotov przelatujace dokladnie przez srodek segmentu liany
+const sampleVine = ARENA_1_VINES[Math.floor(ARENA_1_VINES.length / 2)];
+const vMidX = (sampleVine.x1 + sampleVine.x2) * 0.5;
+const vMidY = (sampleVine.y1 + sampleVine.y2) * 0.5;
+
+const testGrenade = new AeroSuperGrenade(null, vMidX, vMidY + 40, 1.0, vMidX, vMidY - 8);
+testGrenade.vx = 0;
+testGrenade.vy = 14;
+testGrenade.update(3860, ARENA_PLATFORMS, [], [], null);
+assert.strictEqual(testGrenade.bounces, 0, 'Granat nie moze odbijac sie od liany');
+assert.ok(testGrenade.y > vMidY, 'Granat musi swobodnie przeleciec przez liane');
+
+const testMolotov = new MolotovCocktail(null, vMidX, vMidY + 40, 1.0, vMidX, vMidY - 8);
+testMolotov.vx = 0;
+testMolotov.vy = 14;
+const molAlive = testMolotov.update(3860, ARENA_PLATFORMS, [], [], null);
+assert.strictEqual(molAlive, true, 'Molotov nie moze rozbijac sie o liane');
+assert.strictEqual(testMolotov.detonated, false, 'Molotov musi swobodnie przeleciec przez liane');
+
+console.log('--- TEST 5: Wszystkie 10 spawnow i Care Package na pofaldowanych grzbietach ---');
 assert.strictEqual(ARENA_1_CONFIG.spawns.length, 10, 'Musi byc dokladnie 10 punktow spawnu');
 for (let i = 0; i < ARENA_1_CONFIG.spawns.length; i++) {
   const sp = ARENA_1_CONFIG.spawns[i];
@@ -158,18 +276,17 @@ for (let i = 0; i < ARENA_1_CONFIG.spawns.length; i++) {
   assert.ok(safety.safe, `Spawn ${i} (${sp.label}) nie przeszedl evaluateSpawnSafety`);
 }
 
-// Punkt spawnu nr 9 w przelocie Rozerwanej Gory na Y = 2180
-const gapSpawn = ARENA_1_CONFIG.spawns.find(s => s.label === 'ROZERWANA_GORA_PRZELOT');
-assert.ok(gapSpawn);
-const gapProbe = { w: 28, h: 74, facing: -1, team: 'ORANGE' };
-const gapGrounded = groundEntityAtSafeSpawn(gapProbe, gapSpawn, arena1, ARENA_PLATFORMS, [], 3860, []);
-assert.strictEqual(gapGrounded.surfaceY, 2180, 'Spawn w Rozerwanej Gorze musi stac na Y = 2180');
+const tornSummitSpawn = ARENA_1_CONFIG.spawns.find(s => s.label === 'ROZERWANA_GORA_SZCZYT');
+assert.ok(tornSummitSpawn, 'Brak otwartego spawnu na szczycie Rozerwanej Gory');
+const summitProbe = { w: 28, h: 74, facing: -1, team: 'ORANGE' };
+const summitGrounded = groundEntityAtSafeSpawn(summitProbe, tornSummitSpawn, arena1, ARENA_PLATFORMS, [], 3860, []);
+assert.ok(summitGrounded.surfaceY < 1900, `Spawn Rozerwanej Gory musi stac na otwartej czapie gornej (Y=${summitGrounded.surfaceY}), nie w ciasnej szczelinie`);
 
-console.log('--- TEST 4: Care Package poprawnie wyznacza ladowanie na gorach i nie klinuje sie w szczelinach ---');
-assert.strictEqual(getCarePackageSurfaceY(1000), 880, 'Care Package nad Polnocnym Szczytem musi ladowac na Y = 880');
-assert.strictEqual(getCarePackageSurfaceY(3000), 420, 'Care Package nad Wschodnim Klifem musi ladowac na Y = 420');
-assert.strictEqual(getCarePackageSurfaceY(3450), 1800, 'Care Package w szczelinie wodospadu (3450) przelatuje przez luke Y=420 i laduje na Rozerwanej Gorze (Y=1800)');
-assert.strictEqual(getCarePackageSurfaceY(200, { fromBottomY: 2300 }), 3860, 'Care Package nad otwarta otchlania (200, fromBottomY=2300) spada do abyssDeathY (3860)');
-assert.strictEqual(getCarePackageSurfaceY(2800, { fromBottomY: 1920 }), 2180, 'Care Package zrzucany w szczeline Rozerwanej Gory (fromBottomY: 1920) musi ladowac na Y = 2180');
+assert.ok(Math.abs(getCarePackageSurfaceY(1000) - getPlatformSurfaceY(northPeak, 1000, 3860)) < 0.5, 'Care Package nad Polnocnym Szczytem musi ladowac na grzbiecie');
+const eastCliffLeft = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_east_cliff_left');
+assert.ok(Math.abs(getCarePackageSurfaceY(3000) - getPlatformSurfaceY(eastCliffLeft, 3000, 3860)) < 0.5, 'Care Package nad Wschodnim Klifem musi ladowac na grzbiecie');
+assert.ok(Math.abs(getCarePackageSurfaceY(3450) - getPlatformSurfaceY(tornUp, 3450, 3860)) < 0.5, 'Care Package w szczelinie wodospadu (3450) przelatuje na czape Rozerwanej Gory');
+assert.ok(Math.abs(getCarePackageSurfaceY(2820, { fromBottomY: 2050 }) - getPlatformSurfaceY(tornLow, 2820, 3860)) < 0.5, 'Care Package zrzucany ponizej czapy laduje na podstawie Rozerwanej Gory');
+assert.strictEqual(getCarePackageSurfaceY(200, { fromBottomY: 2500 }), 3860, 'Care Package nad otwarta otchlania spada do abyssDeathY (3860)');
 
-console.log('[OK] test-arena1: rejestracja, geometria 4000x4000, 10 spawnow, 5 lian i Care Package przeszly pomyslnie.');
+console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany bez kolizji z pociskami, 10 spawnow i Care Package zaliczone.');

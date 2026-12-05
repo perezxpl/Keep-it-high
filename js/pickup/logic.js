@@ -279,6 +279,9 @@ export function getArenaGroundYAt(x) {
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
   const arenaKey = resolveArenaKey();
 
+  if (arenaKey === 'A1') {
+    return (curArena && typeof curArena.abyssDeathY === 'number') ? curArena.abyssDeathY : 3860;
+  }
   if (arenaKey === 'A3') {
     return (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 900;
   }

@@ -6,6 +6,7 @@ import { CONFIG, ARENA_LEFT, ARENA_RIGHT } from '../config.js';
 import { getActiveArena } from '../arenas/index.js';
 import { isGroundAt } from '../world.js';
 import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
+import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { spawnRicochetSparks } from '../particles.js';
 import { playSound } from '../audio/index.js';
@@ -209,13 +210,33 @@ export class AeroSuperGrenade {
       curArena.onGrenadeCollision(this);
     }
 
-    // 3. Kolizje z platformami, scianami i pylonami
+    // 3. Kolizje z platformami, scianami i wielokatami skalnymi
     if (Array.isArray(activePlats)) {
       for (const plat of activePlats) {
         if (!plat || plat.solid === false) continue;
+        if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
         if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) {
           continue;
         }
+
+        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null);
+          if (polyHit && polyHit.hit) {
+            this.x += polyHit.nx * polyHit.pen;
+            this.y += polyHit.ny * polyHit.pen;
+            const vDotN = this.vx * polyHit.nx + this.vy * polyHit.ny;
+            if (vDotN < 0) {
+              this.vx = (this.vx - (1 + this.restitution) * vDotN * polyHit.nx) * 0.92;
+              this.vy = (this.vy - (1 + this.restitution) * vDotN * polyHit.ny) * 0.92;
+            }
+            this.vRot *= 0.75;
+            this.bounces++;
+            spawnRicochetSparks(polyHit.hitX, polyHit.hitY, polyHit.nx * 2, polyHit.ny * 2, 5);
+            break;
+          }
+          continue;
+        }
+
         const platX = plat.x;
         const platW = plat.w;
         const thick = plat.h || plat.thickness || 20;

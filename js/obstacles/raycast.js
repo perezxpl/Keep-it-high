@@ -6,6 +6,7 @@
 import { triggerScreenShake } from '../world.js';
 import { getActiveArena } from '../arenas/index.js';
 import { normalizeObstacleType } from './palette.js';
+import { getSegmentPolygonIntersection } from './polygonCollision.js';
 import {
   obstacles,
   customObstacles,
@@ -284,6 +285,12 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
   if (Array.isArray(ARENA_PLATFORMS)) {
     for (const plat of ARENA_PLATFORMS) {
       if (!plat) continue;
+      if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) {
+        continue;
+      }
+      if (plat.blocksBullets === false && !plat.isBridgeBlock && !plat.isRampBlock && !plat.isCanopyBlock && !plat.isSniperSlab && !plat.isTowerBlock && !plat.isA5Block) {
+        continue;
+      }
       if (pureSight && (plat.solid === false || plat.intact === false || plat.destroyed || plat.type === 'water')) {
         continue;
       }
@@ -325,7 +332,20 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
       } else {
         // Jednorazowe zbuforowanie AABB platformy do odrzucania O(1)
         if (plat._minX === undefined) {
-          if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length > 0) {
+          if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+            let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
+            for (let pi = 0; pi < plat.polygon.length; pi++) {
+              const p = plat.polygon[pi];
+              if (p.x < mnx) mnx = p.x;
+              if (p.x > mxx) mxx = p.x;
+              if (p.y < mny) mny = p.y;
+              if (p.y > mxy) mxy = p.y;
+            }
+            plat._minX = mnx;
+            plat._maxX = mxx;
+            plat._minY = mny;
+            plat._maxY = mxy;
+          } else if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length > 0) {
             let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
             for (let pi = 0; pi < plat.surfacePoints.length; pi++) {
               const p = plat.surfacePoints[pi];
@@ -356,6 +376,18 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
 
       // Szybki test odrzucenia AABB promienia względem platformy
       if (rayMaxX < pMinX || rayMinX > pMaxX || rayMaxY < pMinY || rayMinY > pMaxY) {
+        continue;
+      }
+
+      // 0. Zamkniete wielokaty skalne (pelny obrys 1:1 bez przestrzeni przelotowych)
+      if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+        const polyHit = getSegmentPolygonIntersection(x1, y1, x2, y2, plat.polygon, {
+          minX: pMinX,
+          maxX: pMaxX,
+          minY: pMinY,
+          maxY: pMaxY
+        });
+        if (polyHit) recordHit(polyHit, plat.id || 'rock_polygon');
         continue;
       }
 

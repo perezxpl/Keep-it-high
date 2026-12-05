@@ -9,6 +9,7 @@ import { START_X } from '../config.js';
 import { ACID_SURGE_SYSTEM, ARENA_2_COVERS } from '../arenas/arena2/state.js';
 import { getSafeSurfaceBelow, getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { arena5State, CELL_SIZE, COLS, SHAFT_LEFT, SHAFT_RIGHT, BASE_FLOOR_Y } from '../arenas/arena5/state.js';
+import { getPolygonVerticalSpanAtX, resolveAABBvsClosedPolygon } from '../obstacles/polygonCollision.js';
 
 export function normalizeSpawnArenaKeyBase(activeArena) {
   const raw = activeArena?.id || activeArena?.alias || (typeof window !== 'undefined' ? window.activeArenaId : '') || 'ARENA_2';
@@ -96,7 +97,7 @@ export function hasOverheadBlock(candX, surfaceY, entityW, entityH, platforms = 
   if (Array.isArray(platforms)) {
     for (let i = 0; i < platforms.length; i++) {
       const plat = platforms[i];
-      if (!plat || plat.isWall || plat.solid === false || plat.type === 'water' || plat.intact === false) continue;
+      if (!plat || plat.isWall || plat.solid === false || plat.type === 'water' || plat.intact === false || plat.isVine) continue;
       if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
       if (plat.cellRef && (plat.cellRef.hp <= 0 || plat.cellRef.isFalling)) continue;
       const span = getPlatformXSpan(plat);
@@ -105,10 +106,16 @@ export function hasOverheadBlock(candX, surfaceY, entityW, entityH, platforms = 
       const topY = getPlatformTopAtX(plat, sampleX, groundY);
       if (typeof topY !== 'number' || Number.isNaN(topY)) continue;
       if (topY >= surfaceY - 4) continue;
-      const thick = (Array.isArray(plat.surfacePoints) || plat.isSlope || plat.type === 'ramp')
-        ? (plat.thickness || 20)
-        : (plat.h ?? plat.height ?? plat.thickness ?? 20);
-      const bottomY = topY + thick;
+      let bottomY;
+      if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+        const vSpan = getPolygonVerticalSpanAtX(plat.polygon, sampleX);
+        bottomY = vSpan ? vSpan.maxY : (topY + (plat.h ?? plat.thickness ?? 20));
+      } else {
+        const thick = (Array.isArray(plat.surfacePoints) || plat.isSlope || plat.type === 'ramp')
+          ? (plat.thickness || 20)
+          : (plat.h ?? plat.height ?? plat.thickness ?? 20);
+        bottomY = topY + thick;
+      }
       if (bottomY > requiredTopY && bottomY <= surfaceY + 4) {
         return true;
       }
@@ -150,6 +157,11 @@ export function hasSpawnBodyCollision(candX, surfaceY, entityW, entityH, platfor
     for (let i = 0; i < platforms.length; i++) {
       const plat = platforms[i];
       if (!plat || plat.solid === false) continue;
+      if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+        const polyHit = resolveAABBvsClosedPolygon(candX, minY, entityW, entityH - 1, plat.polygon, plat._polyBounds || null, { prevBottom: surfaceY - 1, vy: 0 });
+        if (polyHit && polyHit.hit) return true;
+        continue;
+      }
       if (!plat.isWall && !plat.isCover) continue;
       if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
       const pw = plat.w ?? plat.width ?? 40;
@@ -244,7 +256,7 @@ function getSafeSurfaceAtX(x, refFeetY, arenaKey, activeArena, platforms, ground
   if (Array.isArray(platforms)) {
     for (let i = 0; i < platforms.length; i++) {
       const plat = platforms[i];
-      if (!isPlatformUsable(plat) || plat.isCover) continue;
+      if (!isPlatformUsable(plat) || plat.isCover || plat.isVine) continue;
       const bnds = getPlatformXSpan(plat);
       if (x >= bnds.minX && x <= bnds.maxX) {
         const topY = getPlatformTopAtX(plat, x, groundY);
@@ -389,7 +401,7 @@ export function groundEntityAtSafeSpawn(entity, candidateSpawn, activeArena, pla
   if (Array.isArray(platforms)) {
     for (let i = 0; i < platforms.length; i++) {
       const plat = platforms[i];
-      if (!isPlatformUsable(plat) || plat.isCover) continue;
+      if (!isPlatformUsable(plat) || plat.isCover || plat.isVine) continue;
       const bnds = getPlatformXSpan(plat);
       if (bnds.maxX - bnds.minX < w + 24) continue;
       for (let px = bnds.minX + 24; px <= bnds.maxX - w - 24; px += 90) {

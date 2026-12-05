@@ -8,6 +8,7 @@ import {
   ARENA_1_MOUNTAINS,
   ARENA_1_PLATFORMS,
   ARENA_1_COVERS,
+  ARENA_1_VINE_CHAINS,
   ARENA_1_VINES,
   ARENA_1_WATERFALL,
   ARENA_1_GAP_VINES,
@@ -45,6 +46,7 @@ const arena1 = {
   platforms: ARENA_1_PLATFORMS,
   mountains: ARENA_1_MOUNTAINS,
   covers: ARENA_1_COVERS,
+  vineChains: ARENA_1_VINE_CHAINS,
   vines: ARENA_1_VINES,
   waterfall: ARENA_1_WATERFALL,
   gapVines: ARENA_1_GAP_VINES,
@@ -76,6 +78,7 @@ if (typeof window !== 'undefined') {
   window.ARENA_1_CONFIG = ARENA_1_CONFIG;
   window.ARENA_1_PLATFORMS = ARENA_1_PLATFORMS;
   window.ARENA_1_COVERS = ARENA_1_COVERS;
+  window.ARENA_1_VINE_CHAINS = ARENA_1_VINE_CHAINS;
   window.ARENA_1_VINES = ARENA_1_VINES;
   window.arena1 = arena1;
   window.arena1State = arena1State;

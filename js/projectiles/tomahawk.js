@@ -18,6 +18,7 @@ import {
 import { drawWeaponBloodOverlay } from '../weapons/renderer.js';
 import { DEFAULT_VISUALS } from '../player/hair.js';
 import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
+import { getSegmentPolygonIntersection } from '../obstacles/polygonCollision.js';
 import { isDeathmatchFFA } from '../deathmatch/index.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { isEnforcerPoiseActive } from '../classes/enforcer.js';
@@ -426,12 +427,31 @@ export class ThrownTomahawk {
         }
       }
 
-      // 4. Kolizja z platformami (wbicie w platforme)
+      // 4. Kolizja z platformami (wbicie w platforme / wielokat skalny)
       const activePlats = platforms || ARENA_PLATFORMS;
       if (Array.isArray(activePlats)) {
         for (const plat of activePlats) {
           if (!plat || plat.solid === false) continue;
+          if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
           if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval')) {
+            continue;
+          }
+          if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+            const polyHit = getSegmentPolygonIntersection(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null);
+            if (polyHit && polyHit.hit) {
+              this.state = 'GROUNDED';
+              this.x = polyHit.x;
+              this.y = polyHit.y;
+              this.stickAngle = (this.vx >= 0 ? 0.38 : -0.38);
+              this.vx = 0;
+              this.vy = 0;
+              this.vRot = 0;
+              this.stuckPlatform = plat;
+              this.stuckOffsetX = this.x - plat.x;
+              spawnRicochetSparks(this.x, this.y, polyHit.nx, polyHit.ny, 7);
+              triggerScreenShake(2.5);
+              break;
+            }
             continue;
           }
           const platX = plat.x;

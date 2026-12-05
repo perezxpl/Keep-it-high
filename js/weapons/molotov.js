@@ -8,6 +8,7 @@
 // =========================================================================
 
 import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceInfo } from '../obstacles.js';
+import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
 import { triggerScreenShake } from '../world.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../deathmatch/index.js';
 import { getActiveArena } from '../arenas/index.js';
@@ -286,10 +287,23 @@ export class MolotovCocktail {
       return false;
     }
 
-    // 6. Kolizje z platformami (np. most, konstrukcje stalowe, rampy)
+    // 6. Kolizje z platformami (np. most, konstrukcje stalowe, rampy, wielokaty skalne)
     if (Array.isArray(activePlats)) {
       for (const plat of activePlats) {
         if (!plat || plat.intact === false || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+        if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
+
+        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null);
+          if (polyHit && polyHit.hit) {
+            this.x = polyHit.hitX + polyHit.nx * this.radius;
+            this.y = polyHit.hitY + polyHit.ny * this.radius;
+            this.shatter(this.y + this.radius, activePlats, customObs, combatants, ball, { nx: polyHit.nx, ny: polyHit.ny });
+            return false;
+          }
+          continue;
+        }
+
         const pLeft = plat.x;
         const pRight = plat.x + (plat.w || 0);
         const isSloped = !!(plat.isSlope || Array.isArray(plat.surfacePoints));

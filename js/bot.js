@@ -202,7 +202,7 @@ export function getSafeSurfaceBelow(x, feetY, arenaId = '') {
       const pWidth = plat.width || plat.w || 0;
       if (x >= pLeft - 8 && x <= pLeft + pWidth + 8) {
         let pTopY = (typeof plat.y === 'number') ? plat.y : 2100;
-        if (plat.isSlope && typeof getPlatformSurfaceY === 'function') {
+        if ((plat.isSlope || Array.isArray(plat.surfacePoints)) && typeof getPlatformSurfaceY === 'function') {
           pTopY = getPlatformSurfaceY(plat, x, 3860);
         }
         if (typeof pTopY === 'number' && !isNaN(pTopY) && pTopY >= feetY - 32 && pTopY < closestTopY && pTopY < 3620) {
@@ -779,7 +779,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   // =========================================================================
   // 2. CZAS REAKCJI I TAKTYCZNA MASZYNA STANÓW
   // =========================================================================
-  const targetY = targetEnemy ? targetEnemy.y : (isA2 ? 420 : (isA3 ? 1130 : groundY));
+  const targetY = targetEnemy ? targetEnemy.y : (isA1 ? 1850 : (isA2 ? 420 : (isA3 ? 1130 : groundY)));
   const hitReach = botTarget.currentClass?.stats?.hitReach || 56;
   const hipX = botCenterX;
   const hipY = botTarget.y + botTarget.h - 40 + (botTarget.pelvisY || 0);
@@ -811,7 +811,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
         targetX = targetEnemy.x + targetEnemy.w / 2;
       }
     } else {
-      targetX = isA2 ? 2000 : (isA3 ? 2200 : botCenterX);
+      targetX = isA1 ? 2000 : (isA2 ? 2000 : (isA3 ? 2200 : botCenterX));
     }
     botTarget.lastTargetX = targetX;
     botTarget.lastTargetY = targetY;

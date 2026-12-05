@@ -207,9 +207,18 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     if (safeDirectlyUnder === null && (botTarget.vy || 0) > -1.2) {
       wantsJetpack = true;
       const isA4 = (currentArenaId === 'ARENA_4' || currentArenaId === 'arena-4' || currentArenaId === 'USS_TITAN' || currentArenaId === 'TITAN' || currentArenaId === 'LOTNISKOWIEC' || currentArenaId === 'OIL_RIG_TYPHOON' || currentArenaId === 'TYPHOON' || currentArenaId === 'TYFON' || currentArenaId === 'OIL_RIG' || currentArenaId === 'SPACE_STATION' || currentArenaId === 'ARES');
-      if (isA1) {
-        // Steruj ku najblizszej gorze (lewa strona ku 1150, prawa ku 2800)
-        const targetMountX = (botCenterX < 1800) ? 1150 : 2800;
+      if (isA1 && !isUnderFigure) {
+        // Steruj ku najblizszej z 6 gor Planszy Areny 1, omijajac otchlan chmur
+        const mountCenters = [1090, 2990, 780, 2800, 1160, 3140];
+        let targetMountX = mountCenters[0];
+        let bestDist = Infinity;
+        for (let mi = 0; mi < mountCenters.length; mi++) {
+          const d = Math.abs(botCenterX - mountCenters[mi]);
+          if (d < bestDist) {
+            bestDist = d;
+            targetMountX = mountCenters[mi];
+          }
+        }
         if (botCenterX > targetMountX + 60) {
           bKeys.left = true;
           bKeys.right = false;

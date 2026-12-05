@@ -155,6 +155,7 @@ export class BurningFuelGlob {
     if (!hit && Array.isArray(platforms)) {
       for (const plat of platforms) {
         if (!plat || plat.intact === false || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+        if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
         const pLeft = plat.x;
         const pRight = plat.x + (plat.w || 0);
         if (this.x >= pLeft && this.x <= pRight) {

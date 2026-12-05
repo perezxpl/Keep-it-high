@@ -1,7 +1,7 @@
 // =========================================================================
-// ARENAS/ARENA1/RENDERER.JS - 3-WARSTWOWY RENDERER ETAPU 1 (GORY ALLELUJA)
+// ARENAS/ARENA1/RENDERER.JS - 3-WARSTWOWY RENDERER (GORY ALLELUJA)
 // 1. Dalsze tlo + paralaksa + hook drawArena1BackAirspace (dla statku VTOL)
-// 2. Plan gry: 6 plaskich gor, 5 skosnych lian, wodospad, tylne liany, glazy
+// 2. Plan gry: 6 gor rysowanych 1:1 wg zamknietego polygonu, 3 ugięte liany, wodospad, glazy
 // 3. Pierwszoplanowa kurtyna lian w Rozerwanej Gorze + mgla chmur (PO postaciach)
 // ZERO ctx.shadowBlur, ZERO ctx.filter - Gwarancja 60 FPS
 // =========================================================================
@@ -10,7 +10,7 @@ import {
   ARENA_1_CONFIG,
   ARENA_1_MOUNTAINS,
   ARENA_1_COVERS,
-  ARENA_1_VINES,
+  ARENA_1_VINE_CHAINS,
   ARENA_1_WATERFALL,
   ARENA_1_GAP_VINES,
   arena1State
@@ -58,125 +58,152 @@ function drawDistantSilhouettes(ctx, list, parallaxX, parallaxY, camX, camY, zoo
 }
 
 function drawMountainBody(ctx, m) {
-  const x = m.x;
-  const y = m.y;
-  const w = m.w;
-  const rockD = m.rockDepth || m.h;
-  const botY = y + rockD;
+  const poly = m.polygon;
+  const topPts = m.surfacePoints;
+  const botPts = m.bottomPoints;
+  if (!Array.isArray(poly) || poly.length < 3) return;
 
-  // Ciemna cieniowana bryla skalna ponizej gornej krawedzi
-  const rockGrad = ctx.createLinearGradient(0, y, 0, botY);
+  const bounds = m._polyBounds || { minX: m.x, maxX: m.x + m.w, minY: m.y, maxY: m.y + m.h };
+  const rockGrad = ctx.createLinearGradient(0, bounds.minY, 0, bounds.maxY);
   rockGrad.addColorStop(0.0, '#273445');
   rockGrad.addColorStop(0.45, '#19232f');
   rockGrad.addColorStop(1.0, '#0c131c');
-  ctx.fillStyle = rockGrad;
 
+  // Zwisajace cienkie korzenie ponizej dolnych wierzcholkow (czysty detal wizualny bez kolizji)
+  if (Array.isArray(botPts) && botPts.length >= 2) {
+    const rootCount = m.hasDeepRoots ? 12 : 4;
+    ctx.save();
+    ctx.strokeStyle = m.hasDeepRoots ? '#4b3626' : '#33271e';
+    ctx.lineWidth = m.hasDeepRoots ? 5.5 : 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let r = 0; r < rootCount; r++) {
+      const idx = Math.min(botPts.length - 1, Math.floor((r / Math.max(1, rootCount - 1)) * (botPts.length - 1)));
+      const anchor = botPts[idx];
+      const rx = anchor.x + ((r % 2 === 0 ? -1 : 1) * 14);
+      const startRy = anchor.y - 10;
+      const len = (m.hasDeepRoots ? 175 : 70) + ((r * 37) % (m.hasDeepRoots ? 110 : 50));
+      const sway = Math.sin(r * 1.7) * 24;
+      ctx.moveTo(rx, startRy);
+      ctx.quadraticCurveTo(rx + sway * 0.5, startRy + len * 0.55, rx + sway, startRy + len);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Pelna bryla skalna rysowana 1:1 wg zamknietego konturu kolizyjnego m.polygon
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + w, y);
-  ctx.lineTo(x + w - Math.min(36, w * 0.04), y + m.h * 0.7);
-  ctx.lineTo(x + w * 0.84, y + rockD * 0.68);
-  ctx.lineTo(x + w * 0.66, botY);
-  ctx.lineTo(x + w * 0.48, y + rockD * 0.82);
-  ctx.lineTo(x + w * 0.28, y + rockD * 0.96);
-  ctx.lineTo(x + w * 0.10, y + rockD * 0.62);
-  ctx.lineTo(x + Math.min(28, w * 0.03), y + m.h * 0.72);
+  ctx.moveTo(poly[0].x, poly[0].y);
+  for (let i = 1; i < poly.length; i++) {
+    ctx.lineTo(poly[i].x, poly[i].y);
+  }
   ctx.closePath();
+  ctx.fillStyle = rockGrad;
   ctx.fill();
 
-  ctx.strokeStyle = '#090e15';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Pionowe pasy fasetowania skalnego
+  // Wewnetrzne pasy fasetowania skalnego przyciete dokladnie do wielokata
+  ctx.save();
+  ctx.clip();
   ctx.fillStyle = 'rgba(8, 13, 20, 0.34)';
-  const facets = Math.max(2, Math.floor(w / 260));
+  const spanW = bounds.maxX - bounds.minX;
+  const facets = Math.max(2, Math.floor(spanW / 250));
   for (let f = 1; f < facets; f++) {
-    const fx = x + (w * f) / facets;
+    const fx = bounds.minX + (spanW * f) / facets;
     ctx.beginPath();
-    ctx.moveTo(fx, y + 14);
-    ctx.lineTo(fx + 32, y + 14);
-    ctx.lineTo(fx + 14, y + rockD * 0.74);
-    ctx.lineTo(fx - 12, y + rockD * 0.62);
+    ctx.moveTo(fx, bounds.minY);
+    ctx.lineTo(fx + 36, bounds.minY);
+    ctx.lineTo(fx + 10, bounds.maxY);
+    ctx.lineTo(fx - 22, bounds.maxY);
     ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
 
-  // Zwisajace korzenie ponizej bryly skalnej (szczegolnie bogate w Gorze Korzeni)
-  const rootCount = m.hasDeepRoots ? 11 : 4;
-  ctx.strokeStyle = m.hasDeepRoots ? '#4b3626' : '#33271e';
-  ctx.lineWidth = m.hasDeepRoots ? 6 : 3.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let r = 0; r < rootCount; r++) {
-    const rx = x + w * (0.14 + (r / Math.max(1, rootCount - 1)) * 0.72);
-    const startRy = y + rockD * 0.76;
-    const len = (m.hasDeepRoots ? 185 : 75) + ((r * 37) % (m.hasDeepRoots ? 120 : 55));
-    const sway = Math.sin(r * 1.7) * 26;
-    ctx.moveTo(rx, startRy);
-    ctx.quadraticCurveTo(rx + sway * 0.5, startRy + len * 0.55, rx + sway, startRy + len);
-  }
+  ctx.strokeStyle = '#090e15';
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Idealnie plaska gorna krawedz trawy pokrywajaca sie 1:1 z koliderem AABB [x..x+w, y]
-  ctx.fillStyle = '#15803d';
-  ctx.fillRect(x, y, w, 12);
-  ctx.fillStyle = '#22c55e';
-  ctx.fillRect(x, y, w, 5);
-  ctx.fillStyle = '#86efac';
-  ctx.fillRect(x, y, w, 2);
+  // Pofaldowany grzbiet trawy dokladnie 1:1 wzdluz topPts (surfacePoints)
+  if (Array.isArray(topPts) && topPts.length >= 2) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.strokeStyle = '#15803d';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y + 5);
+    for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i].x, topPts[i].y + 5);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y + 2);
+    for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i].x, topPts[i].y + 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#86efac';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i].x, topPts[i].y);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
-function drawSlopedVine(ctx, vine, time) {
-  const x1 = vine.x1;
-  const y1 = vine.y1;
-  const x2 = vine.x2;
-  const y2 = vine.y2;
+function drawCatenaryVineChain(ctx, chain, time) {
+  const pts = chain?.points;
+  if (!Array.isArray(pts) || pts.length < 2) return;
 
   ctx.save();
-  // Glowny splot liany po prostej kolizyjnej [x1,y1] -> [x2,y2]
-  ctx.strokeStyle = '#1a2e05';
-  ctx.lineWidth = 14;
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Ciemna otulina liany wzdluz segmentow kolizyjnych
+  ctx.strokeStyle = '#1a2e05';
+  ctx.lineWidth = 13;
   ctx.beginPath();
-  ctx.moveTo(x1, y1 + 4);
-  ctx.lineTo(x2, y2 + 4);
+  ctx.moveTo(pts[0].x, pts[0].y + 4);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y + 4);
   ctx.stroke();
 
+  // Glowny splot zielony
   ctx.strokeStyle = '#4d7c0f';
-  ctx.lineWidth = 8;
+  ctx.lineWidth = 7.5;
   ctx.beginPath();
-  ctx.moveTo(x1, y1 + 3);
-  ctx.lineTo(x2, y2 + 3);
+  ctx.moveTo(pts[0].x, pts[0].y + 3);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y + 3);
   ctx.stroke();
 
-  // Jasna linia wierzcholkowa pomagajaca czytac linie chodu 1:1
+  // Czytelna linia wierzcholkowa chodu (1:1 z krzywą lancuchowa)
   ctx.strokeStyle = '#a3e635';
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.stroke();
 
-  // Liscie wzdluz liany
-  const dist = Math.hypot(x2 - x1, y2 - y1);
-  const steps = Math.max(4, Math.floor(dist / 75));
+  // Liscie wzdluz wszystkich segmentow luku
   ctx.fillStyle = '#22c55e';
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const lx = x1 + (x2 - x1) * t;
-    const ly = y1 + (y2 - y1) * t + 6;
-    const leafSway = Math.sin(time * 2.1 + i * 1.4) * 3;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const mx = (a.x + b.x) * 0.5;
+    const my = (a.y + b.y) * 0.5 + 7;
+    const sway = Math.sin(time * 2.1 + i * 1.3 + chain.x1 * 0.01) * 3;
     ctx.beginPath();
-    ctx.ellipse(lx + leafSway, ly + 8, 7, 13, 0.25 * (i % 2 === 0 ? 1 : -1), 0, Math.PI * 2);
+    ctx.ellipse(mx + sway, my + 7, 6.5, 11.5, 0.25 * (i % 2 === 0 ? 1 : -1), 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Wezly zakotwiczenia na koncach
+  // Wezly zakotwiczenia na gorach
+  const endPt = pts[pts.length - 1];
   ctx.fillStyle = '#365314';
   ctx.beginPath();
-  ctx.arc(x1, y1 + 3, 9, 0, Math.PI * 2);
-  ctx.arc(x2, y2 + 3, 9, 0, Math.PI * 2);
+  ctx.arc(pts[0].x, pts[0].y + 3, 8.5, 0, Math.PI * 2);
+  ctx.arc(endPt.x, endPt.y + 3, 8.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -205,7 +232,6 @@ function drawMossyCovers(ctx) {
     ctx.fill();
     ctx.stroke();
 
-    // Mech na gornej krawedzi glazu
     ctx.fillStyle = '#22c55e';
     ctx.fillRect(c.x + c.w * 0.16, c.y, c.w * 0.68, 6);
 
@@ -232,7 +258,6 @@ function drawWaterfall(ctx, time) {
   ctx.fillStyle = grad;
   ctx.fillRect(wf.x + 20, wf.topY + 4, wf.w - 40, wf.bottomY - wf.topY);
 
-  // Animowane strugi piany
   ctx.strokeStyle = 'rgba(240, 249, 255, 0.52)';
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -266,7 +291,7 @@ function drawGapVineSet(ctx, strands, time, isFront) {
 
     if (isFront) {
       ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(v.x - 1, v.topY);
       ctx.quadraticCurveTo(midX - 1, midY, botX - 1, v.bottomY);
@@ -280,7 +305,7 @@ function drawGapVineSet(ctx, strands, time, isFront) {
       const lx = u * u * v.x + 2 * u * t * midX + t * t * botX;
       const ly = u * u * v.topY + 2 * u * t * midY + t * t * v.bottomY;
       ctx.beginPath();
-      ctx.ellipse(lx + (l % 2 === 0 ? 5 : -5), ly, isFront ? 5.5 : 4, isFront ? 9 : 6.5, l % 2 === 0 ? 0.35 : -0.35, 0, Math.PI * 2);
+      ctx.ellipse(lx + (l % 2 === 0 ? 4.5 : -4.5), ly, isFront ? 5 : 3.5, isFront ? 7.5 : 5.5, l % 2 === 0 ? 0.35 : -0.35, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -313,7 +338,6 @@ export function drawArena1Background(ctx, camera) {
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // Lekkie sylwetki dalekich gor w paralaksie
   drawDistantSilhouettes(ctx, FAR_MOUNTAINS_LAYER_1, 0.08, 0.06, camX, camY, zoom, 'rgba(13, 62, 58, 0.45)');
   drawDistantSilhouettes(ctx, FAR_MOUNTAINS_LAYER_2, 0.16, 0.10, camX, camY, zoom, 'rgba(15, 76, 70, 0.58)');
 
@@ -331,12 +355,11 @@ export function drawArena1Background(ctx, camera) {
   for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
     drawMountainBody(ctx, ARENA_1_MOUNTAINS[i]);
   }
-  for (let i = 0; i < ARENA_1_VINES.length; i++) {
-    drawSlopedVine(ctx, ARENA_1_VINES[i], time);
+  for (let i = 0; i < ARENA_1_VINE_CHAINS.length; i++) {
+    drawCatenaryVineChain(ctx, ARENA_1_VINE_CHAINS[i], time);
   }
   drawMossyCovers(ctx);
 
-  // Gesta warstwa turkusowych chmur przy Y >= 3680 w tle
   const fogY = ARENA_1_CONFIG.cloudFogY;
   const cloudGrad = ctx.createLinearGradient(0, fogY - 40, 0, ARENA_1_CONFIG.height);
   cloudGrad.addColorStop(0.0, 'rgba(94, 234, 212, 0)');
@@ -356,7 +379,6 @@ export function drawArena1Foreground(ctx, camera) {
   // WARSTWA 3: PIERWSZOPLANOWA KURTYNA LIAN (PO postaciach, botach i pociskach)
   drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, time, true);
 
-  // Pasma mgly na samym dole otchlani (Y >= 3680)
   const fogY = ARENA_1_CONFIG.cloudFogY;
   ctx.fillStyle = 'rgba(204, 251, 241, 0.34)';
   for (let cx = 180; cx < ARENA_1_CONFIG.width; cx += 420) {
