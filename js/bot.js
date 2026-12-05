@@ -203,7 +203,7 @@ export function getSafeSurfaceBelow(x, feetY, arenaId = '') {
       if (x >= pLeft - 8 && x <= pLeft + pWidth + 8) {
         let pTopY = (typeof plat.y === 'number') ? plat.y : 2100;
         if ((plat.isSlope || Array.isArray(plat.surfacePoints)) && typeof getPlatformSurfaceY === 'function') {
-          pTopY = getPlatformSurfaceY(plat, x, 3860);
+          pTopY = getPlatformSurfaceY(plat, x, 3960);
         }
         if (typeof pTopY === 'number' && !isNaN(pTopY) && pTopY >= feetY - 32 && pTopY < closestTopY && pTopY < 3620) {
           closestTopY = pTopY;

@@ -280,7 +280,7 @@ export function getArenaGroundYAt(x) {
   const arenaKey = resolveArenaKey();
 
   if (arenaKey === 'A1') {
-    return (curArena && typeof curArena.abyssDeathY === 'number') ? curArena.abyssDeathY : 3860;
+    return (curArena && typeof curArena.abyssDeathY === 'number') ? curArena.abyssDeathY : 3960;
   }
   if (arenaKey === 'A3') {
     return (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 900;
@@ -488,7 +488,8 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
     const abyssRefY = (arenaKey === 'A4' && typeof curArena?.deathY === 'number')
       ? curArena.deathY
       : getArenaGroundYAt(dw.x);
-    if (dw.life <= 0 || dw.y > abyssRefY + 800) {
+    const maxAbyssOffset = (arenaKey === 'A1') ? 80 : 800;
+    if (dw.life <= 0 || dw.y > abyssRefY + maxAbyssOffset) {
       pickupState.droppedWeapons.splice(i, 1);
     }
   }

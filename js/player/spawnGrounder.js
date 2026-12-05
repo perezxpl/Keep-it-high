@@ -269,7 +269,7 @@ function getSafeSurfaceAtX(x, refFeetY, arenaKey, activeArena, platforms, ground
   }
 
   if (bestTopY < Infinity) {
-    if (arenaKey === 'ARENA_1' && bestTopY >= ((activeArena?.abyssDeathY ?? 3860) - 180)) return null;
+    if (arenaKey === 'ARENA_1' && bestTopY >= ((activeArena?.cloudFogY ?? 3680) - 60)) return null;
     if (arenaKey === 'ARENA_2' && bestTopY >= getAcidYForArena(activeArena) - 40) return null;
     if (arenaKey === 'ARENA_4' && bestTopY >= ((activeArena?.deathY || 1400) - 80)) return null;
     return { surfaceY: bestTopY, platform: bestPlat };

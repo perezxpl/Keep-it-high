@@ -598,7 +598,7 @@ function update() {
   const isA1Active = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const effectiveGroundY = isA5Active
     ? ((typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') ? window.arena5State.currentFloorY : 1200)
-    : (isA1Active ? 3860 : (isA2Active ? 1600 : (isA3Active ? 1200 : (isA4Active ? 1200 : GROUND_Y))));
+    : (isA1Active ? (currentArena?.abyssDeathY ?? 3960) : (isA2Active ? 1600 : (isA3Active ? 1200 : (isA4Active ? 1200 : GROUND_Y))));
 
   if (consumeHitstop()) {
     updateCamera(player, null);
@@ -841,7 +841,7 @@ function draw() {
   const isArena1Active = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const effectiveDrawGroundY = isArena5Active
     ? ((typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') ? window.arena5State.currentFloorY : 1200)
-    : (isArena1Active ? 3860 : (isArena2Active ? 1600 : (isArena3Active ? 1200 : (isArena4Active ? 1200 : GROUND_Y))));
+    : (isArena1Active ? 3960 : (isArena2Active ? 1600 : (isArena3Active ? 1200 : (isArena4Active ? 1200 : GROUND_Y))));
 
   beginSection('fx_obstacles');
   if (!isArena1Active && !isArena2Active && !isArena3Active && !isArena4Active && !isArena5Active) {

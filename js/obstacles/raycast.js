@@ -249,15 +249,16 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
     }
   }
 
-  // W Arenie 1 (Gory Alleluja) otchlan chmur (y >= 3860) pochlania pociski
+  // W Arenie 1 (Gory Alleluja) otchlan chmur (y >= abyssDeathY) pochlania pociski
   if (isA1) {
-    if (y2 >= 3860) {
-      if (y1 < 3860) {
+    const a1AbyssY = curArenaObj?.abyssDeathY ?? 3960;
+    if (y2 >= a1AbyssY) {
+      if (y1 < a1AbyssY) {
         const dy = y2 - y1;
-        const t = dy !== 0 ? Math.max(0, Math.min(1, (3860 - y1) / dy)) : 0;
-        recordHit({ hit: true, t, x: x1 + (x2 - x1) * t, y: 3860, nx: 0, ny: -1 }, 'cloud_abyss');
+        const t = dy !== 0 ? Math.max(0, Math.min(1, (a1AbyssY - y1) / dy)) : 0;
+        recordHit({ hit: true, t, x: x1 + (x2 - x1) * t, y: a1AbyssY, nx: 0, ny: -1 }, 'cloud_abyss');
       } else {
-        recordHit({ hit: true, t: 0, x: x1, y: 3860, nx: 0, ny: -1 }, 'cloud_abyss');
+        recordHit({ hit: true, t: 0, x: x1, y: a1AbyssY, nx: 0, ny: -1 }, 'cloud_abyss');
       }
     }
   }

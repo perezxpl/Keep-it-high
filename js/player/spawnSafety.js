@@ -129,7 +129,7 @@ export function getSafeFloorYAtX(x, feetRefY, activeArena, groundY = GROUND_Y, m
   }
 
   if (bestTopY < Infinity) {
-    if (arenaKey === 'ARENA_1' && bestTopY >= ((activeArena?.abyssDeathY || 3860) - 180)) return null;
+    if (arenaKey === 'ARENA_1' && bestTopY >= ((activeArena?.cloudFogY || 3680) - 60)) return null;
     if (arenaKey === 'ARENA_2' && bestTopY >= getAcidLevelY(activeArena) - 40) return null;
     if (arenaKey === 'ARENA_4' && bestTopY >= ((activeArena?.deathY || 1400) - 80)) return null;
     return bestTopY;
@@ -261,8 +261,8 @@ export function evaluateSpawnSafety(spawn, activeArena, respawningChar = null, g
 
   // 4. Strefy śmiertelne specyficzne dla aren (kwas, rzeka, lawa/gejzery, utylizator/suwnica, spąg)
   if (arenaKey === 'ARENA_1') {
-    const abyssY = activeArena?.abyssDeathY || 3860;
-    if (landBottomY >= abyssY - 180) {
+    const cloudSafeLimitY = (activeArena?.cloudFogY || 3680) - 60;
+    if (landBottomY >= cloudSafeLimitY) {
       return { safe: false, lethalSafe: false, penalty: 1e6, adjustedSpawn: null, landY };
     }
   } else if (arenaKey === 'ARENA_2') {

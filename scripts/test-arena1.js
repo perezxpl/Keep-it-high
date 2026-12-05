@@ -50,7 +50,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 await import('../js/config.js');
-await import('../js/world.js');
+const { isGroundAt } = await import('../js/world.js');
 const {
   switchArena,
   ARENA_PLATFORMS,
@@ -71,8 +71,30 @@ const {
   ARENA_1_MOUNTAINS,
   ARENA_1_VINE_CHAINS,
   ARENA_1_VINES,
-  ARENA_1_COVERS
+  ARENA_1_COVERS,
+  ARENA_1_GAP_VINES
 } = await import('../js/arenas/arena1/layout.js');
+const {
+  arena1State,
+  resetArena1,
+  updateArena1
+} = await import('../js/arenas/arena1/state.js');
+const {
+  initArena1GeometryCache,
+  getArena1MountainCacheStatus,
+  drawArena1Mountains,
+  drawArena1MossyCovers
+} = await import('../js/arenas/arena1/geometry.js');
+const {
+  drawArena1BackAirspace,
+  drawArena1BackgroundLayers,
+  drawArena1BackClouds,
+  drawArena1WaterfallAndLedge
+} = await import('../js/arenas/arena1/background.js');
+const {
+  drawArena1Background,
+  drawArena1Foreground
+} = await import('../js/arenas/arena1/renderer.js');
 const { normalizeCameraArenaKey, getArenaCameraProfile, getArenaVisualBounds } = await import('../js/camera.js');
 const { BRIEFING_ARENAS } = await import('../js/ui/uiState.js');
 const { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId } = await import('../js/ui/lobbyTemplate.js');
@@ -119,8 +141,11 @@ console.log('--- TEST 2: 6 organicznych gor (zamkniete poligony, nierowne podloz
 assert.strictEqual(arena1.width, 4000);
 assert.strictEqual(arena1.height, 4000);
 assert.deepStrictEqual(ARENA_1_CONFIG.bounds, { minX: 0, maxX: 4000, minY: 0, maxY: 4000 });
+assert.strictEqual(ARENA_1_CONFIG.cloudBackY, 3600);
 assert.strictEqual(ARENA_1_CONFIG.cloudFogY, 3680);
-assert.strictEqual(ARENA_1_CONFIG.abyssDeathY, 3860);
+assert.strictEqual(ARENA_1_CONFIG.cloudPlungeY, 3720);
+assert.strictEqual(ARENA_1_CONFIG.cloudOpaqueY, 3860);
+assert.strictEqual(ARENA_1_CONFIG.abyssDeathY, 3960);
 
 const mountainGroups = new Set(ARENA_1_MOUNTAINS.map(m => m.mountainGroup));
 assert.strictEqual(mountainGroups.size, 6, 'Musi byc dokladnie 6 gor');
@@ -287,6 +312,101 @@ const eastCliffLeft = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_east_cliff_left')
 assert.ok(Math.abs(getCarePackageSurfaceY(3000) - getPlatformSurfaceY(eastCliffLeft, 3000, 3860)) < 0.5, 'Care Package nad Wschodnim Klifem musi ladowac na grzbiecie');
 assert.ok(Math.abs(getCarePackageSurfaceY(3450) - getPlatformSurfaceY(tornUp, 3450, 3860)) < 0.5, 'Care Package w szczelinie wodospadu (3450) przelatuje na czape Rozerwanej Gory');
 assert.ok(Math.abs(getCarePackageSurfaceY(2820, { fromBottomY: 2050 }) - getPlatformSurfaceY(tornLow, 2820, 3860)) < 0.5, 'Care Package zrzucany ponizej czapy laduje na podstawie Rozerwanej Gory');
-assert.strictEqual(getCarePackageSurfaceY(200, { fromBottomY: 2500 }), 3860, 'Care Package nad otwarta otchlania spada do abyssDeathY (3860)');
+assert.strictEqual(getCarePackageSurfaceY(200, { fromBottomY: 2500 }), ARENA_1_CONFIG.abyssDeathY, 'Care Package nad otwarta otchlania spada do abyssDeathY (3960)');
 
-console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany bez kolizji z pociskami, 10 spawnow i Care Package zaliczone.');
+console.log('--- TEST 6: Etap 2 (geometry/background, reaktywne liany, kanapka chmur >=3860 -> smierc 3960) ---');
+assert.strictEqual(typeof initArena1GeometryCache, 'function');
+assert.strictEqual(typeof getArena1MountainCacheStatus, 'function');
+assert.strictEqual(typeof drawArena1Mountains, 'function');
+assert.strictEqual(typeof drawArena1MossyCovers, 'function');
+assert.strictEqual(typeof drawArena1BackAirspace, 'function');
+assert.strictEqual(typeof drawArena1BackgroundLayers, 'function');
+assert.strictEqual(typeof drawArena1BackClouds, 'function');
+assert.strictEqual(typeof drawArena1WaterfallAndLedge, 'function');
+
+// Prog wodospadu we Wschodnim Klifie nie blokuje przelotu na jetpacku (0 koliderow w szczelinie)
+assert.strictEqual(
+  checkRayObstacleCollision(3450, 400, 3450, 750, ARENA_1_CONFIG.abyssDeathY, [], { isBullet: true }),
+  null,
+  'Skalny prog wodospadu w tle nie moze kolidowac w szczelinie (X=3320..3580)'
+);
+
+// Smoke test renderowania 2D na lekkim mocku Context2D (bez bledow i shadowBlur/filter)
+const makeMockGrad = () => ({ addColorStop: () => {} });
+const mockCtx = {
+  canvas: { width: 1920, height: 1080, clientWidth: 1920, clientHeight: 1080 },
+  save: () => {},
+  restore: () => {},
+  scale: () => {},
+  translate: () => {},
+  beginPath: () => {},
+  closePath: () => {},
+  moveTo: () => {},
+  lineTo: () => {},
+  quadraticCurveTo: () => {},
+  ellipse: () => {},
+  arc: () => {},
+  fill: () => {},
+  stroke: () => {},
+  clip: () => {},
+  fillRect: () => {},
+  drawImage: () => {},
+  createLinearGradient: makeMockGrad,
+  createRadialGradient: makeMockGrad
+};
+drawArena1Background(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
+drawArena1Foreground(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
+
+// Reaktywna kurtyna lian w Rozerwanej Gorze: odchylenie przy przejsciu i tlumiony powrot
+resetArena1();
+const strandRef = ARENA_1_GAP_VINES.front[5];
+const gapRunner = {
+  x: strandRef.x - 12,
+  y: (strandRef.topY + strandRef.bottomY) * 0.5 - 35,
+  w: 24,
+  h: 70,
+  vx: 8,
+  vy: 0,
+  isDead: false
+};
+for (let f = 0; f < 6; f++) {
+  updateArena1(1 / 60, [gapRunner]);
+}
+const deflectedOffset = arena1State.gapVineStates.front[5].offsetX;
+assert.ok(deflectedOffset > 1.0, `Przednia liana powinna odchylic sie w kierunku ruchu gracza (offsetX=${deflectedOffset})`);
+for (let f = 0; f < 180; f++) {
+  updateArena1(1 / 60, []);
+}
+const settledOffset = Math.abs(arena1State.gapVineStates.front[5].offsetX);
+assert.ok(settledOffset < 0.5, `Przednia liana powinna tlumic wychylenie po oddaleniu gracza (offsetX=${settledOffset})`);
+
+// Kanapka chmur i brak sztucznej podlogi / przedwczesnej eliminacji przed calkowitym zanikiem
+assert.strictEqual(isGroundAt(200), false, 'Na Arenie 1 pod chmurami nie moze byc stalego gruntu (isGroundAt === false)');
+assert.ok(ARENA_1_CONFIG.abyssDeathY - 74 > ARENA_1_CONFIG.cloudOpaqueY, 'Cala sylwetka (74 px) musi zniknac za przednia warstwa chmur przed smiercia');
+
+resetArena1();
+const faller = {
+  x: 200,
+  y: 3600,
+  w: 24,
+  h: 72,
+  vx: 0,
+  vy: 8,
+  hp: 100,
+  isDead: false
+};
+faller.y = 3730 - 72; // stopy mijaja punkt zanurzenia 3720
+updateArena1(1 / 60, [faller]);
+assert.strictEqual(faller.isDead, false, 'Przy Y=3730 postac dopiero wpada w chmury i musi zyc');
+assert.ok(arena1State.cloudPlunges.length > 0, 'Wpadniecie przy Y~3720 powinno wzbic kleby turkusowej mgly');
+
+faller.y = 3870 - 72; // wchodzi w strefe pelnego krycia 3860
+updateArena1(1 / 60, [faller]);
+assert.strictEqual(faller.isDead, false, 'Przy stopach na Y=3870 postac nadal tonie za chmura');
+
+faller.y = ARENA_1_CONFIG.abyssDeathY - 72; // stopy osiagaja abyssDeathY = 3960
+updateArena1(1 / 60, [faller]);
+assert.strictEqual(faller.isDead, true, 'Na progu abyssDeathY (3960) za chmurami postac zostaje wyeliminowana');
+assert.strictEqual(faller._droppedWeaponThisDeath, true, 'Zgon w chmurach nie zostawia lewitujacej broni na wierzchu chmur');
+
+console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury i Care Package zaliczone.');

@@ -25,13 +25,16 @@ import { clearJuggernautMode } from './juggernaut.js';
  */
 function getSurfaceUnderPoint(x, y, groundY) {
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+  const isA1 = (curArena?.id === 'arena-1');
   const isA3 = (curArena?.id === 'arena-3');
   let baseGroundY = groundY;
   if (isA3 && typeof getRiverbankGroundY === 'function') {
     baseGroundY = getRiverbankGroundY(x);
   }
   const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(x) : true;
-  let floor = (!hasGround && !isA3) ? (groundY + 600) : baseGroundY;
+  let floor = isA1
+    ? ((curArena?.abyssDeathY ?? 3960) + 900)
+    : ((!hasGround && !isA3) ? (groundY + 600) : baseGroundY);
 
   if (Array.isArray(ARENA_PLATFORMS)) {
     for (const plat of ARENA_PLATFORMS) {

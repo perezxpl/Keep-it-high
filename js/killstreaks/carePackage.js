@@ -57,7 +57,7 @@ export function getCarePackageSurfaceY(x, options = {}) {
 
   let groundY = GROUND_Y || 960;
   if (isA1) {
-    groundY = curArena?.abyssDeathY ?? 3860;
+    groundY = curArena?.abyssDeathY ?? 3960;
   } else if (isA2) {
     groundY = (typeof curArena?.acidSurge?.currentY === 'number')
       ? (curArena.acidSurge.currentY - 10)

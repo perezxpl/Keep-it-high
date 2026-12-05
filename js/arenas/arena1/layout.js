@@ -4,6 +4,12 @@
 // Czysty modul lisciowy danych areny (0 importow, 0 cykli, ZERO EMOJIS)
 // =========================================================================
 
+export const ARENA_1_CLOUD_BACK_Y = 3600;
+export const ARENA_1_CLOUD_FOG_Y = 3680;
+export const ARENA_1_CLOUD_PLUNGE_Y = 3720;
+export const ARENA_1_CLOUD_OPAQUE_Y = 3860;
+export const ARENA_1_ABYSS_DEATH_Y = 3960;
+
 export function samplePolylineY(points, x) {
   if (!Array.isArray(points) || points.length === 0) return 2100;
   if (x <= points[0].x) return points[0].y;
@@ -490,8 +496,11 @@ export const ARENA_1_CONFIG = {
   width: 4000,
   height: 4000,
   bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 4000 },
-  cloudFogY: 3680,
-  abyssDeathY: 3860,
+  cloudBackY: ARENA_1_CLOUD_BACK_Y,
+  cloudFogY: ARENA_1_CLOUD_FOG_Y,
+  cloudPlungeY: ARENA_1_CLOUD_PLUNGE_Y,
+  cloudOpaqueY: ARENA_1_CLOUD_OPAQUE_Y,
+  abyssDeathY: ARENA_1_ABYSS_DEATH_Y,
   mainDeckY: 2000,
   spawns: [
     // TDM CYAN (2 punkty na Zachodnim Bastionie)

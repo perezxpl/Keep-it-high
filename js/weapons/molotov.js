@@ -216,7 +216,8 @@ export class MolotovCocktail {
 
     // 2. Otchlan / Kwas toksyczny
     if (isA1) {
-      if (this.y + this.radius >= 3860) {
+      const a1AbyssY = curArena?.abyssDeathY ?? 3960;
+      if (this.y + this.radius >= a1AbyssY) {
         this.detonated = true;
         return false;
       }

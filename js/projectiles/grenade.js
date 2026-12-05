@@ -103,7 +103,8 @@ export class AeroSuperGrenade {
 
     // 2. Odbicie od poziomu terenu / rzeki / kwasu
     if (isA1) {
-      if (this.y + this.radius >= 3860) {
+      const a1AbyssY = curArena?.abyssDeathY ?? 3960;
+      if (this.y + this.radius >= a1AbyssY) {
         this.active = false;
       }
     } else if (isA2) {

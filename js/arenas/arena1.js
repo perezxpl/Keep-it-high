@@ -25,8 +25,14 @@ import {
   drawArena1Foreground,
   drawArena1BackAirspace
 } from './arena1/renderer.js';
+import {
+  initArena1GeometryCache,
+  getArena1MountainCacheStatus
+} from './arena1/geometry.js';
 
 export * from './arena1/state.js';
+export * from './arena1/geometry.js';
+export * from './arena1/background.js';
 export * from './arena1/renderer.js';
 
 const arena1 = {
@@ -37,7 +43,10 @@ const arena1 = {
   width: ARENA_1_CONFIG.width,
   height: ARENA_1_CONFIG.height,
   bounds: ARENA_1_CONFIG.bounds,
+  cloudBackY: ARENA_1_CONFIG.cloudBackY,
   cloudFogY: ARENA_1_CONFIG.cloudFogY,
+  cloudPlungeY: ARENA_1_CONFIG.cloudPlungeY,
+  cloudOpaqueY: ARENA_1_CONFIG.cloudOpaqueY,
   abyssDeathY: ARENA_1_CONFIG.abyssDeathY,
   deathY: ARENA_1_CONFIG.abyssDeathY,
   mainDeckY: ARENA_1_CONFIG.mainDeckY,
@@ -53,6 +62,10 @@ const arena1 = {
   customObjects: [],
   reset() {
     resetArena1();
+    initArena1GeometryCache();
+  },
+  getMountainCacheStatus() {
+    return getArena1MountainCacheStatus();
   },
   update(dt, players) {
     updateArena1(dt, players);

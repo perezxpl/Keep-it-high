@@ -73,7 +73,7 @@ export class BurningFuelGlob {
     const isA3 = curArena?.id === 'arena-3';
     const isA4 = curArena?.id === 'arena-4';
 
-    if (isA1 && this.y >= 3860) {
+    if (isA1 && this.y >= (curArena?.abyssDeathY ?? 3960)) {
       this.dead = true;
       return false;
     }
