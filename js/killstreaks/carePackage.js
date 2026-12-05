@@ -46,6 +46,7 @@ function hasCrateHorizontalSupport(centerX, crateW, blockLeft, blockRight) {
  */
 export function getCarePackageSurfaceY(x, options = {}) {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
   const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
   const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'ARMORED_TRAIN');
@@ -55,7 +56,9 @@ export function getCarePackageSurfaceY(x, options = {}) {
   const fromBottomY = (typeof options.fromBottomY === 'number') ? options.fromBottomY : null;
 
   let groundY = GROUND_Y || 960;
-  if (isA2) {
+  if (isA1) {
+    groundY = curArena?.abyssDeathY ?? 3860;
+  } else if (isA2) {
     groundY = (typeof curArena?.acidSurge?.currentY === 'number')
       ? (curArena.acidSurge.currentY - 10)
       : (curArena?.hazardZoneY ?? 1440);

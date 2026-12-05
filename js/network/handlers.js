@@ -56,13 +56,14 @@ import {
 function updateDevArenaButtonUI(arenaId) {
   const btn = document.getElementById('dev-arena-btn');
   if (!btn) return;
+  const isA1 = (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS');
   const isA3 = (arenaId === 'ARENA_3' || arenaId === 'ARENA_FOUNDRY');
   const isA2 = (arenaId === 'ARENA_2' || arenaId === 'ARENA_2_PANDORA' || arenaId === 'ARENA_2_SECTOR_X');
-  btn.textContent = isA3 ? 'Arena: 3 (D\u017Cungla)' : (isA2 ? 'Arena: 2 (Sektor X)' : 'Arena: 1');
-  btn.style.background = isA3 ? 'linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(234, 179, 8, 0.25))' : (isA2 ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.25), rgba(239, 68, 68, 0.25))' : '');
-  btn.style.borderColor = isA3 ? '#22c55e' : (isA2 ? '#eab308' : '#06b6d4');
-  btn.style.color = isA3 ? '#86efac' : (isA2 ? '#fef08a' : '#22d3ee');
-  btn.style.boxShadow = isA3 ? '0 0 12px rgba(34, 197, 94, 0.45)' : (isA2 ? '0 0 12px rgba(234, 179, 8, 0.55)' : '');
+  btn.textContent = isA1 ? 'Arena: 1 (Alleluja)' : (isA3 ? 'Arena: 3 (D\u017Cungla)' : (isA2 ? 'Arena: 2 (Sektor X)' : 'Arena: 4'));
+  btn.style.background = isA1 ? 'linear-gradient(135deg, rgba(20, 184, 166, 0.28), rgba(56, 189, 248, 0.25))' : (isA3 ? 'linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(234, 179, 8, 0.25))' : (isA2 ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.25), rgba(239, 68, 68, 0.25))' : ''));
+  btn.style.borderColor = isA1 ? '#14b8a6' : (isA3 ? '#22c55e' : (isA2 ? '#eab308' : '#06b6d4'));
+  btn.style.color = isA1 ? '#99f6e4' : (isA3 ? '#86efac' : (isA2 ? '#fef08a' : '#22d3ee'));
+  btn.style.boxShadow = isA1 ? '0 0 12px rgba(20, 184, 166, 0.50)' : (isA3 ? '0 0 12px rgba(34, 197, 94, 0.45)' : (isA2 ? '0 0 12px rgba(234, 179, 8, 0.55)' : ''));
 }
 
 export function handleNetworkData(data, senderPeerId = null) {

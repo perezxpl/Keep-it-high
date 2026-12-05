@@ -52,9 +52,10 @@ export function drawObstacles(ctx, groundY) {
   const viewLeft = (camera && typeof camera.x === 'number') ? camera.x - 100 : -100;
   const viewRight = (camera && typeof camera.x === 'number') ? camera.x + viewW + 100 : 5000;
 
+  const isA1 = (curArenaObj?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA4 = (curArenaObj?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'ARMORED_TRAIN');
 
-  if (!isA4) {
+  if (!isA4 && !isA1) {
     for (const bar of GROUND_BARRICADES) {
       if (!bar) continue;
       const barW = bar.w || bar.size || 60;
@@ -77,6 +78,10 @@ export function drawObstacles(ctx, groundY) {
     }
     if (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X') {
       // W Arenie 2 (Święta Dżungla) cała autorska architektura, świątynia i mosty rysowane są w drawArena2Foreground
+      continue;
+    }
+    if (isA1) {
+      // W Arenie 1 (Gory Alleluja) gory i liany rysowane sa w module arena1
       continue;
     }
     if (isA4) {

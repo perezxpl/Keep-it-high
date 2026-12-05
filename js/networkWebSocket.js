@@ -429,7 +429,7 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
 export function startQuickMatchSearch(playerName, options = {}) {
   const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
   const mode = gameMode === 'ffa' ? 'FFA' : 'TEAMS';
-  const arenaPool = ['ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5'];
+  const arenaPool = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5'];
   const preferredArena = options.arenaId || arenaPool[Math.floor(Math.random() * arenaPool.length)];
   const botFillEnabled = options.botFillEnabled !== false;
   const targetBotCount = typeof options.targetBotCount === 'number' ? options.targetBotCount : null;

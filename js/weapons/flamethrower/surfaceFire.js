@@ -68,9 +68,15 @@ export class BurningFuelGlob {
     }
 
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const isA1 = curArena?.id === 'arena-1';
     const isA2 = curArena?.id === 'arena-2';
     const isA3 = curArena?.id === 'arena-3';
     const isA4 = curArena?.id === 'arena-4';
+
+    if (isA1 && this.y >= 3860) {
+      this.dead = true;
+      return false;
+    }
 
     // 1. Zgaszenie w kwasie lub głębokiej wodzie
     if (isA2) {
@@ -398,6 +404,10 @@ export class SurfaceFire {
     this.animTimer += 0.22;
 
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    if (curArena?.id === 'arena-1' && this.y >= 3860) {
+      this.dead = true;
+      return false;
+    }
     if (curArena?.id === 'arena-2') {
       const acidY = (typeof curArena?.acidSurge?.currentY === 'number') ? curArena.acidSurge.currentY : 1440;
       if (this.y >= acidY) {
@@ -499,13 +509,14 @@ export class SurfaceFire {
       const obs = customObs || obstacles;
       let floorTouchY = null;
 
+      const isA1 = (curArena?.id === 'arena-1');
       const isA2 = (curArena?.id === 'arena-2');
       const isA3 = (curArena?.id === 'arena-3');
       const isA4 = (curArena?.id === 'arena-4');
       if (isA3 && typeof getRiverbankGroundY === 'function') {
         const ry = getRiverbankGroundY(baseFootX);
         if (this.y >= ry - 3 && ry < 1300) floorTouchY = ry;
-      } else if (!isA2 && !isA4 && this.y >= groundY - 3) {
+      } else if (!isA1 && !isA2 && !isA4 && this.y >= groundY - 3) {
         floorTouchY = groundY;
       }
 

@@ -69,7 +69,7 @@ export const lobbyHubState = {
   quickSource: 'online', // 'online' | 'bots'
   quickBotCount: 3,
   roomSubMode: 'create', // 'create' | 'join'
-  roomArenaId: 'ARENA_2',
+  roomArenaId: 'ARENA_1',
   roomMode: 'TDM', // 'TDM' | 'FFA'
   roomVisibility: loadSavedVisibility(), // 'private' | 'public'
   pendingRoomCode: '',

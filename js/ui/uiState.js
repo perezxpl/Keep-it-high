@@ -93,9 +93,18 @@ export const DEFAULT_CLASS_APPEARANCES = {
 
 export const BRIEFING_ARENAS = [
   {
+    id: 'ARENA_1',
+    badge: 'SEKTOR 01',
+    counter: 'MAPA 1 / 5',
+    name: 'GÓRY ALLELUJA',
+    tag: 'WYSOKIE SZCZYTY',
+    desc: 'Wiszące góry ponad chmurami, skośne liany i przelot Rozerwanej Góry',
+    img: './assets/arena1_preview.svg?v=v561_arena1_stage1'
+  },
+  {
     id: 'ARENA_2',
     badge: 'SEKTOR 02',
-    counter: 'MAPA 1 / 4',
+    counter: 'MAPA 2 / 5',
     name: 'TOKSYCZNA RAFINERIA',
     tag: 'DEATHMATCH',
     desc: 'Rafineria z wentylatorem i zrzutami kwasu',
@@ -104,7 +113,7 @@ export const BRIEFING_ARENAS = [
   {
     id: 'ARENA_3',
     badge: 'SEKTOR 03',
-    counter: 'MAPA 2 / 4',
+    counter: 'MAPA 3 / 5',
     name: 'TAJEMNICZA DŻUNGLA',
     tag: 'ARENA TAKTYCZNA',
     desc: 'Dżungla nocą, mosty i platformy w koronach drzew',
@@ -113,7 +122,7 @@ export const BRIEFING_ARENAS = [
   {
     id: 'ARENA_4',
     badge: 'SEKTOR 04',
-    counter: 'MAPA 3 / 4',
+    counter: 'MAPA 4 / 5',
     name: 'OBSIDIAN CALDERA',
     tag: 'WULKAN',
     desc: 'Wulkaniczny krater z gejzerami i jeziorem magmy',
@@ -122,7 +131,7 @@ export const BRIEFING_ARENAS = [
   {
     id: 'ARENA_5',
     badge: 'SEKTOR 05',
-    counter: 'MAPA 4 / 4',
+    counter: 'MAPA 5 / 5',
     name: 'PREFABRYKATOR ORBITALNY',
     tag: 'WIEŻA',
     desc: 'Rosnąca wieża kontenerów i detonacje linii',

@@ -36,6 +36,7 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
     botCenterY,
     distToEnemy,
     diffCfg,
+    isA1,
     isA2,
     isA3,
     currentArenaId,
@@ -60,8 +61,8 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
         shouldBlast = true;
         bDirX = Math.sign(targetEnemy.x - botCenterX) * 0.6;
       }
-      // 2. Awaryjna ucieczka przed kwasem / rwaca rzeka
-      else if ((isA2 && botTarget.y > 900) || (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y > 1150)) {
+      // 2. Awaryjna ucieczka przed kwasem / rwaca rzeka / otchlania chmur
+      else if ((isA2 && botTarget.y > 900) || (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y > 1150) || (isA1 && botTarget.y > 3450)) {
         shouldBlast = true;
         bDirX = (botCenterX < 2000 ? 1.0 : -1.0);
       }
@@ -154,6 +155,7 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     isEnforcer,
     isRaptor,
     isAirborne,
+    isA1,
     isA2,
     isA3,
     isA5,
@@ -188,6 +190,12 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
         wantsJetpack = true;
       }
     }
+    // B2. Awaryjny ciag ratunkowy przed chmurami / otchlania (Arena 1)
+    else if (isA1) {
+      if (botTarget.y + botTarget.h > 3550) {
+        wantsJetpack = true;
+      }
+    }
 
     // C. Wspinaczka ku platformie znajdujacej sie powyzej (zablokowana pod figurami)
     if ((targetY < botTarget.y - 45 && !isUnderFigure) || shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)) {
@@ -199,7 +207,17 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     if (safeDirectlyUnder === null && (botTarget.vy || 0) > -1.2) {
       wantsJetpack = true;
       const isA4 = (currentArenaId === 'ARENA_4' || currentArenaId === 'arena-4' || currentArenaId === 'USS_TITAN' || currentArenaId === 'TITAN' || currentArenaId === 'LOTNISKOWIEC' || currentArenaId === 'OIL_RIG_TYPHOON' || currentArenaId === 'TYPHOON' || currentArenaId === 'TYFON' || currentArenaId === 'OIL_RIG' || currentArenaId === 'SPACE_STATION' || currentArenaId === 'ARES');
-      if (isA4) {
+      if (isA1) {
+        // Steruj ku najblizszej gorze (lewa strona ku 1150, prawa ku 2800)
+        const targetMountX = (botCenterX < 1800) ? 1150 : 2800;
+        if (botCenterX > targetMountX + 60) {
+          bKeys.left = true;
+          bKeys.right = false;
+        } else if (botCenterX < targetMountX - 60) {
+          bKeys.right = true;
+          bKeys.left = false;
+        }
+      } else if (isA4) {
         // Natychmiast steruj w strone platformy pokladu (centrum X: 1600), aby nie wpasc do oceanu
         if (botCenterX > 1650) {
           bKeys.left = true;

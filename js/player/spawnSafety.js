@@ -22,6 +22,7 @@ import { hasOverheadBlock, hasSpawnBodyCollision } from './spawnGrounder.js';
 export function normalizeSpawnArenaKey(activeArena) {
   const raw = activeArena?.id || activeArena?.alias || (typeof window !== 'undefined' ? window.activeArenaId : '') || 'ARENA_2';
   const s = String(raw).toUpperCase();
+  if (s.includes('ARENA_1') || s === 'ARENA-1' || s.includes('HALLELUJAH') || s.includes('ALLELUJA')) return 'ARENA_1';
   if (s.includes('ARENA_2') || s === 'ARENA-2' || s.includes('SECTOR_X') || s.includes('PANDORA')) return 'ARENA_2';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s.includes('JUNGLE') || s.includes('FOUNDRY')) return 'ARENA_3';
   if (s.includes('ARENA_4') || s === 'ARENA-4' || s.includes('CALDERA') || s.includes('OBSIDIAN')) return 'ARENA_4';
@@ -128,13 +129,14 @@ export function getSafeFloorYAtX(x, feetRefY, activeArena, groundY = GROUND_Y, m
   }
 
   if (bestTopY < Infinity) {
+    if (arenaKey === 'ARENA_1' && bestTopY >= ((activeArena?.abyssDeathY || 3860) - 180)) return null;
     if (arenaKey === 'ARENA_2' && bestTopY >= getAcidLevelY(activeArena) - 40) return null;
     if (arenaKey === 'ARENA_4' && bestTopY >= ((activeArena?.deathY || 1400) - 80)) return null;
     return bestTopY;
   }
 
-  // W Arenie 2 i 4 nie ma ciągłego gruntu pod platformami (kwas / jezioro magmy)
-  if (arenaKey === 'ARENA_2' || arenaKey === 'ARENA_4') {
+  // W Arenach 1, 2 i 4 nie ma ciągłego gruntu pod platformami (chmury / kwas / jezioro magmy)
+  if (arenaKey === 'ARENA_1' || arenaKey === 'ARENA_2' || arenaKey === 'ARENA_4') {
     return null;
   }
 
@@ -258,7 +260,12 @@ export function evaluateSpawnSafety(spawn, activeArena, respawningChar = null, g
   }
 
   // 4. Strefy śmiertelne specyficzne dla aren (kwas, rzeka, lawa/gejzery, utylizator/suwnica, spąg)
-  if (arenaKey === 'ARENA_2') {
+  if (arenaKey === 'ARENA_1') {
+    const abyssY = activeArena?.abyssDeathY || 3860;
+    if (landBottomY >= abyssY - 180) {
+      return { safe: false, lethalSafe: false, penalty: 1e6, adjustedSpawn: null, landY };
+    }
+  } else if (arenaKey === 'ARENA_2') {
     const acidY = getAcidLevelY(activeArena);
     if (landBottomY >= acidY - 40) {
       return { safe: false, lethalSafe: false, penalty: 1e6, adjustedSpawn: null, landY };

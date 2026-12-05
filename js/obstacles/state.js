@@ -424,7 +424,18 @@ export function resetArena() {
   }
 
   ARENA_PLATFORMS.length = 0;
-  if (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER') {
+  if (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS') {
+    const curArena = getActiveArena();
+    if (typeof curArena?.reset === 'function') {
+      curArena.reset();
+    }
+    if (curArena && Array.isArray(curArena.platforms)) {
+      ARENA_PLATFORMS.push(...curArena.platforms);
+    }
+    customObstacles.length = 0;
+    obstacles.length = 0;
+    GROUND_BARRICADES.length = 0;
+  } else if (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER') {
     const curArena = getActiveArena();
     ARENA_PLATFORMS.length = 0;
     if (typeof curArena?.reset === 'function') {
@@ -470,11 +481,13 @@ export function resetArena() {
   }
 
   const curArenaReset = typeof getActiveArena === 'function' ? getActiveArena() : null;
-  const resetGroundY = (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER')
-    ? (curArenaReset?.mainDeckY ?? 1200)
-    : ((activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN')
-      ? (curArenaReset?.mainDeckY ?? 1040)
-      : ((activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3') ? 1200 : 1350));
+  const resetGroundY = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS')
+    ? (curArenaReset?.mainDeckY ?? 2100)
+    : ((activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER')
+      ? (curArenaReset?.mainDeckY ?? 1200)
+      : ((activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN')
+        ? (curArenaReset?.mainDeckY ?? 1040)
+        : ((activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3') ? 1200 : 1350)));
   const botsListReset = (typeof getActiveBots === 'function')
     ? getActiveBots()
     : ((typeof window !== 'undefined' && typeof window.getActiveBots === 'function')
@@ -521,7 +534,9 @@ function isLocalClientPlayer(playerObj) {
 export function switchArena(arenaId, playerObj, botObj) {
   setActiveArena(arenaId);
   const currentArena = getActiveArena();
-  if (currentArena.id === 'arena-5' || currentArena.id === 'ARENA_5') {
+  if (currentArena.id === 'arena-1' || currentArena.id === 'ARENA_1') {
+    activeArenaId = 'ARENA_1';
+  } else if (currentArena.id === 'arena-5' || currentArena.id === 'ARENA_5') {
     activeArenaId = 'ARENA_5';
   } else if (currentArena.id === 'arena-4' || currentArena.id === 'ARENA_4') {
     activeArenaId = 'ARENA_4';
@@ -557,7 +572,7 @@ export function switchArena(arenaId, playerObj, botObj) {
   customObstacles.length = 0;
 
   if (currentArena && Array.isArray(currentArena.platforms)) {
-    if (activeArenaId === 'ARENA_5') {
+    if (activeArenaId === 'ARENA_5' || activeArenaId === 'ARENA_1') {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     } else {
       const rawPlats = (activeArenaId === 'ARENA_2' && arenaSnapshot?.arena2Platforms)
@@ -612,7 +627,26 @@ export function switchArena(arenaId, playerObj, botObj) {
   const activeBots = getBotsList();
   const rPlayer = (typeof window !== 'undefined' && window.remotePlayer && window.remotePlayer.active) ? window.remotePlayer : null;
 
-  if (activeArenaId === 'ARENA_5') {
+  if (activeArenaId === 'ARENA_1') {
+    resetDeathmatchState();
+    arenaScore.cyan = 0;
+    arenaScore.orange = 0;
+
+    if (typeof currentArena?.reset === 'function') {
+      currentArena.reset();
+    }
+    ARENA_PLATFORMS.length = 0;
+    if (currentArena && Array.isArray(currentArena.platforms)) {
+      ARENA_PLATFORMS.push(...currentArena.platforms);
+    }
+
+    const deckY = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : 2100;
+    initDeathmatch(playerObj, activeBots, rPlayer);
+    const isFFA1 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (deathmatchState && deathmatchState.mode === 'FFA');
+    balanceBotClasses(playerObj, activeBots, isFFA1 ? 'FFA' : 'TDM');
+    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, deckY, isLocalClientPlayer, isFFA1);
+    if (playerObj) restorePlayerArmoryLoadout(playerObj);
+  } else if (activeArenaId === 'ARENA_5') {
     resetDeathmatchState();
     GROUND_BARRICADES.length = 0;
     customObstacles.length = 0;

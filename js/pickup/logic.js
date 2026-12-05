@@ -192,6 +192,7 @@ export function performCarePackageCapture(player, crate) {
 function resolveArenaKey() {
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
   const aId = curArena?.id || (typeof window !== 'undefined' && window.activeArenaId) || '';
+  if (aId === 'arena-1' || aId === 'ARENA_1' || aId === 'HALLELUJAH_MOUNTAINS') return 'A1';
   if (aId === 'arena-2' || aId === 'ARENA_2' || aId === 'ARENA_2_SECTOR_X' || aId === 'ARENA_2_PANDORA') return 'A2';
   if (aId === 'arena-3' || aId === 'ARENA_3' || aId === 'ARENA_FOUNDRY') return 'A3';
   if (aId === 'arena-4' || aId === 'ARENA_4' || aId === 'OBSIDIAN_CALDERA' || aId === 'CALDERA') return 'A4';
@@ -210,7 +211,7 @@ function getActivePlatformsList() {
 }
 
 function hasSolidFloorAt(arenaKey, x) {
-  if (arenaKey === 'A2' || arenaKey === 'A4') return false;
+  if (arenaKey === 'A1' || arenaKey === 'A2' || arenaKey === 'A4') return false;
   if (arenaKey === 'A3') return (x <= 1750 || x >= 2650);
   if (arenaKey === 'A5') return (x >= -40 && x <= 1640);
   return (typeof isGroundAt === 'function') ? isGroundAt(x) : true;

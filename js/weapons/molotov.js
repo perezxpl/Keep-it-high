@@ -194,6 +194,7 @@ export class MolotovCocktail {
 
     // Granice aktualnej areny
     const curArena = getActiveArena?.();
+    const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
     const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN');
     const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
     const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'ARENA_2_SECTOR_X');
@@ -212,8 +213,13 @@ export class MolotovCocktail {
       return false;
     }
 
-    // 2. Kwas toksyczny (Arena 2)
-    if (isA2) {
+    // 2. Otchlan / Kwas toksyczny
+    if (isA1) {
+      if (this.y + this.radius >= 3860) {
+        this.detonated = true;
+        return false;
+      }
+    } else if (isA2) {
       const acidLevelY = (typeof curArena?.acidSurge?.currentY === 'number')
         ? curArena.acidSurge.currentY
         : (curArena?.hazardZoneY ?? 1440);

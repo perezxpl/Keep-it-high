@@ -177,7 +177,12 @@ const ARENA3_ALIASES = new Set([
 
 const ARENA2_ALIASES = new Set([
   'ARENA_2', 'ARENA-2', '2', 'ARENA_2_PANDORA', 'ARENA_2_SECTOR_X',
-  'SECTOR_X', 'SEKTOR_X', 'PANDORA', 'HALLELUJAH', 'CYBER_STADIUM'
+  'SECTOR_X', 'SEKTOR_X', 'PANDORA', 'CYBER_STADIUM'
+]);
+
+const ARENA1_ALIASES = new Set([
+  'ARENA_1', 'ARENA-1', '1', 'HALLELUJAH', 'HALLELUJAH_MOUNTAINS',
+  'GORY_ALLELUJA', 'ALLELUJA'
 ]);
 
 export function normalizeCameraArenaKey(arenaId) {
@@ -185,6 +190,7 @@ export function normalizeCameraArenaKey(arenaId) {
   if (ARENA5_ALIASES.has(key)) return 'ARENA_5';
   if (ARENA4_ALIASES.has(key)) return 'ARENA_4';
   if (ARENA3_ALIASES.has(key)) return 'ARENA_3';
+  if (ARENA1_ALIASES.has(key)) return 'ARENA_1';
   if (ARENA2_ALIASES.has(key)) return 'ARENA_2';
   return 'ARENA_2';
 }
@@ -279,6 +285,36 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
         targetBottomY: isMobile ? 1380 : 1340,
         targetWorldHeight: isMobile ? 1160 : 1200,
         targetWorldWidth: isMobile ? 2200 : 2280
+      })
+    };
+  }
+
+  if (key === 'ARENA_1') {
+    return {
+      key: 'ARENA_1',
+      minX: 0,
+      maxX: 4000,
+      width: 4000,
+      minY: 0,
+      maxY: 4000,
+      height: 4000,
+      baseFloorY: 2100,
+      isVerticalTower: false,
+      hardBottomY: 4000,
+      lockTopZero: true,
+      minZoomHeightLimit: 1850,
+      elevAnchorDeltaPC: 0.22,
+      elevAnchorDeltaMobile: 0.24,
+      safeMarginTopRatio: 0.20,
+      safeMarginBottomRatio: 0.18,
+      safeMarginBottomMin: 75,
+      getMinCamY: () => 0,
+      getMaxCamY: (viewHeight) => Math.max(0, 4000 - viewHeight),
+      getMenuTarget: (isMobile) => ({
+        centerX: 2000,
+        targetBottomY: isMobile ? 2550 : 2480,
+        targetWorldHeight: isMobile ? 1400 : 1480,
+        targetWorldWidth: isMobile ? 2350 : 2480
       })
     };
   }
@@ -790,7 +826,7 @@ export function updateCamera(player, ball, options = {}) {
   const baseFloorY = profile.baseFloorY;
   const focusEntity = (typeof window !== 'undefined' && window._cameraFocusTarget) ? window._cameraFocusTarget : player;
   const target = focusEntity || ball;
-  const fallbackY = profile.key === 'ARENA_2' ? 910 : (profile.key === 'ARENA_4' ? 1040 : groundFloor - 50);
+  const fallbackY = profile.key === 'ARENA_1' ? 2100 : (profile.key === 'ARENA_2' ? 910 : (profile.key === 'ARENA_4' ? 1040 : groundFloor - 50));
   const rawTargetY = target ? (target.y !== undefined ? target.y : fallbackY) : fallbackY;
   const playerFootY = rawTargetY + (target && target.h ? target.h : 70);
   const altitude = Math.max(0, baseFloorY - playerFootY);
@@ -1224,6 +1260,9 @@ export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
   }
   if (key === 'ARENA_3') {
     return { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 };
+  }
+  if (key === 'ARENA_1') {
+    return { key: 'ARENA_1', left: 0, right: 4000, top: 0, bottom: 4000 };
   }
   return { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 1600 };
 }

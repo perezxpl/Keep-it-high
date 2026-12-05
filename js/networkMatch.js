@@ -352,13 +352,18 @@ export function getMpMatchRosterSummary(cfg = mpMatchConfig) {
  * Oblicza optymalne punkty spawnu dla Hosta, Klienta i botów na podstawie wybranej mapy i drużyn
  */
 export function getMpSpawnPositions(arenaId, cfg = mpMatchConfig, groundY = 800) {
+  const isA1 = (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (arenaId === 'ARENA_2' || arenaId === 'ARENA_2_SECTOR_X' || arenaId === 'ARENA_2_PANDORA');
   const isA3 = (arenaId === 'ARENA_3' || arenaId === 'ARENA_FOUNDRY');
   const isA4 = (arenaId === 'ARENA_4' || arenaId === 'arena-4' || arenaId === 'OIL_RIG_TYPHOON' || arenaId === 'TYPHOON' || arenaId === 'TYFON' || arenaId === 'ARMORED_TRAIN');
 
   // Domyślne współrzędne bazowe (lewa = Team Alpha / Cyan, prawa = Team Beta / Orange)
   let alphaBaseX, betaBaseX, spawnY;
-  if (isA4) {
+  if (isA1) {
+    alphaBaseX = 1120;
+    betaBaseX = 2520;
+    spawnY = 2028;
+  } else if (isA4) {
     alphaBaseX = 800;
     betaBaseX = 1400;
     spawnY = 860;

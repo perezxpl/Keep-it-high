@@ -13,6 +13,7 @@ import { arena5State, CELL_SIZE, COLS, SHAFT_LEFT, SHAFT_RIGHT, BASE_FLOOR_Y } f
 export function normalizeSpawnArenaKeyBase(activeArena) {
   const raw = activeArena?.id || activeArena?.alias || (typeof window !== 'undefined' ? window.activeArenaId : '') || 'ARENA_2';
   const s = String(raw).toUpperCase();
+  if (s.includes('ARENA_1') || s === 'ARENA-1' || s.includes('HALLELUJAH') || s.includes('ALLELUJA')) return 'ARENA_1';
   if (s.includes('ARENA_2') || s === 'ARENA-2' || s.includes('SECTOR_X') || s.includes('PANDORA')) return 'ARENA_2';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s.includes('JUNGLE') || s.includes('FOUNDRY')) return 'ARENA_3';
   if (s.includes('ARENA_4') || s === 'ARENA-4' || s.includes('CALDERA') || s.includes('OBSIDIAN')) return 'ARENA_4';
@@ -256,6 +257,7 @@ function getSafeSurfaceAtX(x, refFeetY, arenaKey, activeArena, platforms, ground
   }
 
   if (bestTopY < Infinity) {
+    if (arenaKey === 'ARENA_1' && bestTopY >= ((activeArena?.abyssDeathY ?? 3860) - 180)) return null;
     if (arenaKey === 'ARENA_2' && bestTopY >= getAcidYForArena(activeArena) - 40) return null;
     if (arenaKey === 'ARENA_4' && bestTopY >= ((activeArena?.deathY || 1400) - 80)) return null;
     return { surfaceY: bestTopY, platform: bestPlat };
@@ -427,7 +429,8 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
   if (playerObj) {
     const isClient = typeof isClientFn === 'function' ? !!isClientFn(playerObj) : false;
     let pIdx = isClient ? 1 : 0;
-    if (arenaKey === 'ARENA_5') pIdx = isClient ? 2 : 0;
+    if (arenaKey === 'ARENA_1') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 0) : (isClient ? 1 : 0);
+    else if (arenaKey === 'ARENA_5') pIdx = isClient ? 2 : 0;
     else if (arenaKey === 'ARENA_4') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 1) : (isClient ? 2 : 0);
     const preferred = spawns[pIdx] || spawns[0] || { x: isClient ? 1200 : 400, y: groundY - (playerObj.h || 70), facing: isClient ? -1 : 1 };
     groundEntityAtSafeSpawn(playerObj, {
@@ -449,7 +452,16 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
     const stepShift = (Math.floor(idx / 2) + 1) * 55;
     let cand = null;
 
-    if (arenaKey === 'ARENA_5') {
+    if (arenaKey === 'ARENA_1') {
+      if (isFFA && spawns.length > 0) {
+        const s = spawns[(idx + 1) % spawns.length] || spawns[0];
+        cand = { x: s.x, y: s.y, facing: s.facing !== undefined ? s.facing : (s.x < 2000 ? 1 : -1) };
+      } else {
+        const s = isCyan ? (spawns[idx % 2 === 0 ? 0 : 1] || spawns[0]) : (spawns[idx % 2 === 0 ? 2 : 3] || spawns[2] || spawns[0]);
+        const shift = (idx >= 2) ? (idx % 2 === 0 ? 36 : -36) : 0;
+        cand = { x: (s?.x ?? 1120) + shift, y: s?.y ?? 2028, facing: isCyan ? 1 : -1 };
+      }
+    } else if (arenaKey === 'ARENA_5') {
       const base = spawns[(idx + 1) % Math.max(1, spawns.length)] || { x: 800, y: (arena5State.currentFloorY || BASE_FLOOR_Y) - (b.h || 70), facing: -1 };
       cand = { x: base.x + ((idx % 2 === 0 ? -1 : 1) * ((idx + 1) * 28)), y: base.y, facing: (idx % 2 === 0) ? -1 : 1 };
     } else if (arenaKey === 'ARENA_4') {

@@ -84,6 +84,8 @@ export const BARREL_CONFIG = {
  * Arena 5 (Tetris) ma pustą tablicę: beczki pojawiają się tam wyłącznie dynamicznie na klockach wieży!
  */
 export const ARENA_BARREL_SPAWNS = {
+  // Arena 1 - Gory Alleluja (Etap 1)
+  'arena-1': [],
   // Arena 2 - Toksyczna Rafineria / Sektor X
   'arena-2': [
     { type: 'TOXIC',     x: 450,  y: 384, id: 'a2_barrel_bastion_a' }, // Bastion Górny A (Lewy)

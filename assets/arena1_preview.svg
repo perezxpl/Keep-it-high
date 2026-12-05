@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 340" width="100%" height="100%">
+  <defs>
+    <linearGradient id="a1SkyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="45%" stop-color="#0f766e"/>
+      <stop offset="82%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#5eead4"/>
+    </linearGradient>
+    <linearGradient id="a1RockGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#27323f"/>
+      <stop offset="50%" stop-color="#1b2430"/>
+      <stop offset="100%" stop-color="#0f1722"/>
+    </linearGradient>
+    <linearGradient id="a1WaterfallGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.9"/>
+      <stop offset="65%" stop-color="#7dd3fc" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#99f6e4" stop-opacity="0.1"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="340" fill="url(#a1SkyGrad)"/>
+
+  <!-- Dalekie gory w paralaksie -->
+  <polygon points="40,120 110,120 95,215 55,215" fill="#134e4a" opacity="0.55"/>
+  <polygon points="220,75 310,75 285,190 240,190" fill="#115e59" opacity="0.5"/>
+  <polygon points="470,95 550,95 525,210 490,210" fill="#134e4a" opacity="0.55"/>
+
+  <!-- Dekoracyjny wodospad -->
+  <rect x="498" y="36" width="39" height="275" fill="url(#a1WaterfallGrad)"/>
+
+  <!-- 5 skosnych lian -->
+  <g stroke="#365314" stroke-width="3.2" stroke-linecap="round">
+    <line x1="300" y1="75" x2="405" y2="36"/>
+    <line x1="300" y1="75" x2="513" y2="153"/>
+    <line x1="69" y1="124" x2="222" y2="75"/>
+    <line x1="153" y1="248" x2="333" y2="185"/>
+    <line x1="270" y1="248" x2="363" y2="282"/>
+  </g>
+
+  <!-- 1. Polnocny Szczyt -->
+  <polygon points="24,75 300,75 280,115 170,130 50,112" fill="url(#a1RockGrad)"/>
+  <rect x="24" y="74" width="276" height="5" fill="#22c55e"/>
+
+  <!-- 2. Wschodni Klif Wodospadowy -->
+  <polygon points="405,36 498,36 485,68 422,64" fill="url(#a1RockGrad)"/>
+  <rect x="405" y="35" width="93" height="5" fill="#22c55e"/>
+  <polygon points="537,36 600,36 600,72 548,65" fill="url(#a1RockGrad)"/>
+  <rect x="537" y="35" width="63" height="5" fill="#22c55e"/>
+
+  <!-- 3. Zachodni Bastion -->
+  <polygon points="0,124 69,124 69,150 144,150 144,178 231,178 212,216 0,216" fill="url(#a1RockGrad)"/>
+  <rect x="0" y="123" width="69" height="4" fill="#22c55e"/>
+  <rect x="0" y="149" width="144" height="4" fill="#22c55e"/>
+  <rect x="0" y="177" width="231" height="5" fill="#22c55e"/>
+
+  <!-- 4. Rozerwana Gora + kurtyna lian w szczelinie -->
+  <g stroke="#15803d" stroke-width="1.6" opacity="0.85">
+    <line x1="335" y1="160" x2="338" y2="186"/>
+    <line x1="365" y1="160" x2="361" y2="186"/>
+    <line x1="398" y1="160" x2="402" y2="186"/>
+    <line x1="435" y1="160" x2="430" y2="186"/>
+    <line x1="472" y1="160" x2="476" y2="186"/>
+    <line x1="504" y1="160" x2="500" y2="186"/>
+  </g>
+  <polygon points="321,153 519,153 510,162 330,162" fill="url(#a1RockGrad)"/>
+  <rect x="321" y="152" width="198" height="4" fill="#22c55e"/>
+  <polygon points="321,185 519,185 492,226 348,224" fill="url(#a1RockGrad)"/>
+  <rect x="321" y="184" width="198" height="4" fill="#22c55e"/>
+
+  <!-- 5. Dolna Gora Korzeni -->
+  <polygon points="72,248 279,248 255,286 105,284" fill="url(#a1RockGrad)"/>
+  <path d="M105,284 L96,315 M145,285 L140,322 M195,285 L202,320 M240,285 L252,314" stroke="#3f2e21" stroke-width="3" fill="none"/>
+  <rect x="72" y="247" width="207" height="5" fill="#22c55e"/>
+
+  <!-- 6. Poludniowo-Wschodni Masyw -->
+  <polygon points="507,241 600,241 600,312 360,312 345,282 423,282 423,260 507,260" fill="url(#a1RockGrad)"/>
+  <rect x="507" y="240" width="93" height="4" fill="#22c55e"/>
+  <rect x="423" y="259" width="177" height="4" fill="#22c55e"/>
+  <rect x="345" y="281" width="255" height="5" fill="#22c55e"/>
+
+  <!-- Warstwa turkusowych chmur na dole -->
+  <g fill="#ccfbf1" opacity="0.72">
+    <ellipse cx="90" cy="332" rx="130" ry="26"/>
+    <ellipse cx="280" cy="326" rx="150" ry="28"/>
+    <ellipse cx="485" cy="330" rx="145" ry="26"/>
+  </g>
+</svg>

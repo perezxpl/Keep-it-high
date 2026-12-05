@@ -64,11 +64,12 @@ export function checkPlayerPlatformLanding(p, groundY) {
   const wasGrounded = !!(p.onGround && !p.isJumping);
 
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA5 = (curArena?.id === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
   const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN');
   const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
   const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
-  const hasNoFloor = isA4 || isA3 || isA2;
+  const hasNoFloor = isA4 || isA3 || isA2 || isA1;
 
   if (wantDrop && p.onGround && p.currentPlatform) {
     const curPlat = p.currentPlatform;
@@ -280,8 +281,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
       const platThickness = plat.thickness || plat.h || 20;
       const isA3Ground = isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval');
 
-      // Kolizja sufitowa dla klocków Areny 5 (blokada przenikania od dołu)
-      if (isA5 && plat.isA5Block && p.vy < 0) {
+      // Kolizja sufitowa dla klocków Areny 5 oraz gory z otwartym przelotem (blokada przenikania od dołu)
+      if (((isA5 && plat.isA5Block) || plat.blocksCeiling) && p.vy < 0) {
         const bottomY = topY + platThickness;
         const headY = p.y;
         if (headY <= bottomY && headY >= topY + 12 && feetY > bottomY) {
@@ -636,10 +637,11 @@ export function checkPlayerPlatformLanding(p, groundY) {
     p.currentPlatform = null;
     p.slopeAngle = 0;
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
     const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN');
     const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
     const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
-    const hasNoFloor = isA4 || isA3 || isA2;
+    const hasNoFloor = isA4 || isA3 || isA2 || isA1;
 
     if (p.inMinecart || p._inCart) {
       // Pasażer w wagoniku kopalnianym stoi stabilnie na podłodze wózka
@@ -936,8 +938,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
     }
   }
 
-  // Wpadnięcie do strefy śmierci poniżej spągu (Arena 4 sterowana przez próżnię, Arena 2 sterowana przez kwas, Arena 5 sterowana przez dolny utylizator)
-  if (!isA4 && !isA2 && !isA5 && !p.inMinecart && !p._inCart && !p.isDead) {
+  // Wpadnięcie do strefy śmierci poniżej spągu (Arena 1 obsługiwana w updateArena1, Arena 4 przez próżnię, Arena 2 przez kwas, Arena 5 przez utylizator)
+  if (!isA1 && !isA4 && !isA2 && !isA5 && !p.inMinecart && !p._inCart && !p.isDead) {
     const deathLimitY = isA3 ? 1420 : (groundY + 160);
     if (p.y > deathLimitY) {
       p.hp = 0;

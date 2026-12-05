@@ -7,6 +7,14 @@ export const ROOM_VISIBILITY_KEY = 'kih_lobby_room_visibility_v1';
 
 export const ACTIVE_LOBBY_ARENAS = [
   {
+    id: 'ARENA_1',
+    key: 'arena-1',
+    sector: 'SEKTOR 01',
+    name: 'GORY ALLELUJA',
+    shortDesc: 'Wiszace szczyty ponad chmurami i skosne liany',
+    img: './assets/arena1_preview.svg?v=v561_arena1_stage1'
+  },
+  {
     id: 'ARENA_2',
     key: 'arena-2',
     sector: 'SEKTOR 02',
@@ -54,6 +62,7 @@ export function normalizeLobbyArenaId(arenaId) {
   if (key === 'ARENA_5' || key === 'ARENA-5' || key === '5' || key === 'PREFAB_TOWER') return 'ARENA_5';
   if (key === 'ARENA_4' || key === 'ARENA-4' || key === '4' || key === 'OBSIDIAN_CALDERA' || key === 'CALDERA') return 'ARENA_4';
   if (key === 'ARENA_3' || key === 'ARENA-3' || key === '3' || key === 'ARENA_FOUNDRY') return 'ARENA_3';
+  if (key === 'ARENA_1' || key === 'ARENA-1' || key === '1' || key === 'HALLELUJAH' || key === 'HALLELUJAH_MOUNTAINS' || key === 'GORY_ALLELUJA') return 'ARENA_1';
   return 'ARENA_2';
 }
 
@@ -177,7 +186,7 @@ export function ensureLobbyHubDOM() {
                   </svg>
                   <span>Arena: <strong>rotacja losowa</strong></span>
                 </div>
-                <span class="lobby-rotation-tag">SEKTOR 02 / 03 / 04 / 05</span>
+                <span class="lobby-rotation-tag">SEKTOR 01 / 02 / 03 / 04 / 05</span>
               </div>
               <div class="lobby-section-label">WYBIERZ TRYB GRY</div>
               <div class="lobby-mode-cards-grid" id="lobby-quick-modes-grid">
@@ -238,7 +247,7 @@ export function ensureLobbyHubDOM() {
             <div class="lobby-pane-scroll" id="lobby-room-setup-view">
               <div id="lobby-room-create-pane" style="display: flex; flex-direction: column; gap: 8px; height: 100%; justify-content: space-between;">
                 <div style="display: flex; flex-direction: column; gap: 8px;">
-                  <div class="lobby-section-label">WYBIERZ MAPĘ (4 ARENY)</div>
+                  <div class="lobby-section-label">WYBIERZ MAPĘ (5 AREN)</div>
                   <div class="lobby-arena-grid" id="lobby-room-arenas-grid"></div>
                   <div class="lobby-quick-controls-grid">
                     <div class="lobby-control-box">

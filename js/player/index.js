@@ -120,11 +120,12 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   if (targets) player._targets = targets;
 
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'USS_TITAN' || activeArenaId === 'TITAN' || activeArenaId === 'LOTNISKOWIEC' || activeArenaId === 'OIL_RIG_TYPHOON' || activeArenaId === 'TYPHOON' || activeArenaId === 'ARMORED_TRAIN');
   const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
   const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
-  const noFlatGround = isA4 || isA3 || isA2;
-  player.groundY = isA4 ? ((curArena && typeof curArena.mainDeckY === 'number') ? curArena.mainDeckY : 820) : (isA3 ? 900 : (isA2 ? 1350 : GROUND_Y));
+  const noFlatGround = isA4 || isA3 || isA2 || isA1;
+  player.groundY = isA1 ? ((curArena && typeof curArena.mainDeckY === 'number') ? curArena.mainDeckY : 2100) : (isA4 ? ((curArena && typeof curArena.mainDeckY === 'number') ? curArena.mainDeckY : 820) : (isA3 ? 900 : (isA2 ? 1350 : GROUND_Y)));
   if (!noFlatGround && !player.currentGroundY) player.currentGroundY = GROUND_Y;
 
   // Jeśli gracz stał na poziomie gruntu, a podłoże zniknęło (wyrwa) -> natychmiast traci kontakt z ziemią
@@ -926,6 +927,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.y += player.vy;
 
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
     const isA5 = (curArena?.id === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
     const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN');
     const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
@@ -954,7 +956,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
           executeEnforcerGroundSlamImpact(player, a5Floor);
         }
       }
-    } else if (!isA4 && !isA3 && !isA2) {
+    } else if (!isA4 && !isA3 && !isA2 && !isA1) {
       const groundFloorLimit = GROUND_Y - colH;
       const isSupported = (typeof isGroundAt === 'function')
         ? (isGroundAt(player.x + 6) || isGroundAt(player.x + (player.w || 24) - 6))
@@ -1089,7 +1091,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       const deathLimitY = isA3Death ? 1390 : (GROUND_Y + 160);
       const pCenterX = player.x + (player.w || 24) * 0.5;
       const isA3Void = isA3Death ? (pCenterX > 1750 && pCenterX < 2650) : true;
-      if (!isA5 && !isA4 && !player.inMinecart && !player._inCart && player.y > deathLimitY && !player.isDead && isA3Void) {
+      if (!isA5 && !isA4 && !isA1 && !player.inMinecart && !player._inCart && player.y > deathLimitY && !player.isDead && isA3Void) {
         player.hp = 0;
         player.isDead = true;
         player.killer = { name: 'UPADEK W PRZEPAŚĆ', isSelf: true, cause: 'FALL' };
@@ -1216,8 +1218,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   const isArena4 = (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'USS_TITAN' || activeArenaId === 'TITAN' || activeArenaId === 'LOTNISKOWIEC' || activeArenaId === 'ARMORED_TRAIN' || activeArenaId === 'SPACE_STATION' || activeArenaId === 'ARES');
   const isArena3 = (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
   const isArena2 = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
-  const wallLeft = isArena5 ? 0 : (isArena4 ? 0 : (isArena3 ? 0 : (isArena2 ? 0 : ARENA_LEFT)));
-  const wallRight = isArena5 ? 1600 : (isArena4 ? 3800 : (isArena3 ? 4400 : (isArena2 ? 4000 : ARENA_RIGHT)));
+  const isArena1 = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
+  const wallLeft = isArena5 ? 0 : (isArena4 ? 0 : (isArena3 ? 0 : (isArena2 ? 0 : (isArena1 ? 0 : ARENA_LEFT))));
+  const wallRight = isArena5 ? 1600 : (isArena4 ? 3800 : (isArena3 ? 4400 : (isArena2 ? 4000 : (isArena1 ? 4000 : ARENA_RIGHT))));
 
   // Pułap / sufit areny:
   // W Arenie 5 gracz nie może wylecieć wyżej niż aktualny widok areny (górna krawędź kamery).

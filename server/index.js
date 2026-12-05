@@ -51,6 +51,12 @@ function normalizeServerArenaId(rawId) {
   if (!rawId) return 'ARENA_2';
   const cleaned = String(rawId).trim().toLowerCase().replace(/[-_]/g, '');
   if (
+    cleaned === '1' || cleaned === 'arena1' || cleaned === 'hallelujah' ||
+    cleaned === 'hallelujahmountains' || cleaned === 'goryalleluja' || cleaned === 'alleluja'
+  ) {
+    return 'ARENA_1';
+  }
+  if (
     cleaned === '3' || cleaned === 'arena3' || cleaned === 'foundry' ||
     cleaned === 'jungle' || cleaned === 'junglearena' || cleaned === 'dzungla' ||
     cleaned === 'militarnadzungla' || cleaned === 'aerorefinery' || cleaned === 'skydistrict'

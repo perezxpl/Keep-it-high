@@ -368,10 +368,13 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
   }
 
   // 3. FIZYCZNE NISZCZENIE PLATFORM I WYCINKA PODLOZA
+  const isA1Explosion = (activeArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA4Explosion = (activeArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'OIL_RIG' || activeArenaId === 'PLATFORMA_MORSKA');
   const isA3Explosion = (activeArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
   const isA2Explosion = (activeArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'ARENA_2_SECTOR_X');
-  if (isA4Explosion) {
+  if (isA1Explosion) {
+    // Arena 1 obsluguje zniszczenia oslon przez activeArena.onExplosion
+  } else if (isA4Explosion) {
     if (expY >= 1360) {
       if (typeof window.spawnMagmaSplash === 'function' || typeof window.spawnOceanSplash === 'function') {
         const splashFn = window.spawnMagmaSplash || window.spawnOceanSplash;

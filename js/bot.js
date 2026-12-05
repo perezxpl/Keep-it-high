@@ -185,8 +185,33 @@ export function balanceBotClasses(humanPlayer = player, activeBotsList = null, m
  */
 export function getSafeSurfaceBelow(x, feetY, arenaId = '') {
   const effectiveId = arenaId || (typeof activeArenaId !== 'undefined' ? activeArenaId : '');
+  const isA1 = (effectiveId === 'ARENA_1' || effectiveId === 'arena-1' || effectiveId === 'HALLELUJAH' || effectiveId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (effectiveId === 'ARENA_2' || effectiveId === 'arena-2' || effectiveId === 'ARENA_2_SECTOR_X' || effectiveId === 'ARENA_2_PANDORA');
   const isA3 = (effectiveId === 'ARENA_3' || effectiveId === 'arena-3' || effectiveId === 'ARENA_FOUNDRY');
+
+  if (isA1) {
+    let closestTopY = Infinity;
+    const plats = (Array.isArray(ARENA_PLATFORMS) && ARENA_PLATFORMS.length > 0)
+      ? ARENA_PLATFORMS
+      : (typeof window !== 'undefined' && window.arena1 && Array.isArray(window.arena1.platforms) ? window.arena1.platforms : []);
+    for (let i = 0; i < plats.length; i++) {
+      const plat = plats[i];
+      if (!plat || plat.solid === false || plat.isWall || plat.intact === false) continue;
+      if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
+      const pLeft = plat.x || 0;
+      const pWidth = plat.width || plat.w || 0;
+      if (x >= pLeft - 8 && x <= pLeft + pWidth + 8) {
+        let pTopY = (typeof plat.y === 'number') ? plat.y : 2100;
+        if (plat.isSlope && typeof getPlatformSurfaceY === 'function') {
+          pTopY = getPlatformSurfaceY(plat, x, 3860);
+        }
+        if (typeof pTopY === 'number' && !isNaN(pTopY) && pTopY >= feetY - 32 && pTopY < closestTopY && pTopY < 3620) {
+          closestTopY = pTopY;
+        }
+      }
+    }
+    return closestTopY < Infinity ? closestTopY : null;
+  }
 
   if (isA2) {
     const hazardY = (ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number')
@@ -623,6 +648,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
 
   const curArenaObj = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const currentArenaId = (curArenaObj?.id) || activeArenaId || 'ARENA_2';
+  const isA1 = (currentArenaId === 'arena-1' || currentArenaId === 'ARENA_1' || currentArenaId === 'HALLELUJAH' || currentArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (currentArenaId === 'arena-2' || currentArenaId === 'ARENA_2' || currentArenaId === 'ARENA_2_SECTOR_X' || currentArenaId === 'ARENA_2_PANDORA');
   const isA3 = (currentArenaId === 'arena-3' || currentArenaId === 'ARENA_3' || currentArenaId === 'ARENA_FOUNDRY');
   const isA5 = (currentArenaId === 'arena-5' || currentArenaId === 'ARENA_5' || currentArenaId === 'PREFAB_TOWER');
@@ -919,6 +945,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       diffCfg,
       isA2,
       isA3,
+      isA1,
       currentArenaId,
       spawnGrass
     },
@@ -946,6 +973,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       isA2,
       isA3,
       isA5,
+      isA1,
       currentArenaId,
       botCenterX,
       targetY,

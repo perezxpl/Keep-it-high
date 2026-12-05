@@ -24,7 +24,8 @@ import { applyAppearanceForClass } from './creatorUI.js';
 export function updateMpArenaUI(arenaId) {
   const norm = (arenaId === 'ARENA_5' || arenaId === 'arena-5' || arenaId === 'PREFAB_TOWER') ? 'arena-5' :
                (arenaId === 'ARENA_4' || arenaId === 'arena-4') ? 'arena-4' :
-               (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'arena-3' : 'arena-2';
+               (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'arena-3' :
+               (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS') ? 'arena-1' : 'arena-2';
   document.querySelectorAll('.mp-arena-card').forEach(b => {
     const isTarget = b.dataset.arena === norm;
     b.classList.toggle('active', isTarget);
@@ -34,7 +35,8 @@ export function updateMpArenaUI(arenaId) {
 export function updateArenaSelectUI(ui, arenaId) {
   const norm = (arenaId === 'ARENA_5' || arenaId === 'arena-5' || arenaId === 'PREFAB_TOWER') ? 'ARENA_5' :
                (arenaId === 'ARENA_4' || arenaId === 'arena-4') ? 'ARENA_4' :
-               (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'ARENA_3' : 'ARENA_2';
+               (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'ARENA_3' :
+               (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS') ? 'ARENA_1' : 'ARENA_2';
   const foundIdx = ui.briefingArenas.findIndex(a => a.id === norm);
   if (foundIdx !== -1) {
     ui.currentBriefingIndex = foundIdx;

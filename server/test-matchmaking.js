@@ -137,12 +137,13 @@ async function run() {
     const ffaRequest = track(await connectClient({
       type: 'CREATE_ROOM',
       name: 'HostFfaReq',
-      arenaId: 'ARENA_2',
+      arenaId: 'arena-1',
       gameMode: 'ffa',
       visibility: 'private',
       botFillEnabled: false,
       inProgress: false
     }));
+    assert.strictEqual(ffaRequest.firstMsg.arenaId, 'ARENA_1', 'arena-1 musi znormalizowac sie do ARENA_1');
     assert.strictEqual(ffaRequest.firstMsg.gameMode, 'ffa');
     assert.strictEqual(ffaRequest.firstMsg.mode, 'FFA');
 

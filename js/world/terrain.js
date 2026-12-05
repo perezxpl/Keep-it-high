@@ -716,8 +716,9 @@ export function drawGround(ctx, worldLeft, worldWidth) {
   const w = endX - startX;
   const isArena3 = (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
   const isArena2 = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2');
+  const isArena1 = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
 
-  if (isArena3 || isArena2) {
+  if (isArena3 || isArena2 || isArena1) {
     // Tło, obiekty i platformy Areny 2 & 3 renderowane są autonomicznie w ich modułach areny (brak płaskiego podłoża)
     return;
   }
@@ -927,7 +928,8 @@ export function drawGround(ctx, worldLeft, worldWidth) {
 export function drawArenaEnergyBoundaries(ctx, groundY) {
   const isArena3 = (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
   const isArena2 = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2');
-  if (isArena3 || isArena2) {
+  const isArena1 = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
+  if (isArena3 || isArena2 || isArena1) {
     return; // W zamkniętym podziemnym systemie jaskiń i otwartym niebie Pandory brak laserowych linii granicznych
   }
   const leftX = ARENA_LEFT;

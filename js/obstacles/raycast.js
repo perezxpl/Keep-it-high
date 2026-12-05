@@ -177,11 +177,12 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
   }
 
   const curArenaObj = getActiveArena?.();
+  const isA1 = (curArenaObj?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA4 = (curArenaObj?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'OIL_RIG' || activeArenaId === 'PLATFORMA_MORSKA' || activeArenaId === 'PLATFORMA_WIERTNICZA');
   const isA3 = (curArenaObj?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
   const isA2 = (curArenaObj?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'ARENA_2_SECTOR_X');
 
-  if (!isA4 && !isA3 && !isA2 && y2 >= groundY) {
+  if (!isA4 && !isA3 && !isA2 && !isA1 && y2 >= groundY) {
     if (y1 < groundY) {
       const dy = y2 - y1;
       const t = dy !== 0 ? Math.max(0, Math.min(1, (groundY - y1) / dy)) : 0;
@@ -243,6 +244,19 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
         recordHit({ hit: true, t, x: x1 + (x2 - x1) * t, y: 1390, nx: 0, ny: -1 }, 'magma_lake');
       } else {
         recordHit({ hit: true, t: 0, x: x1, y: 1390, nx: 0, ny: -1 }, 'magma_lake');
+      }
+    }
+  }
+
+  // W Arenie 1 (Gory Alleluja) otchlan chmur (y >= 3860) pochlania pociski
+  if (isA1) {
+    if (y2 >= 3860) {
+      if (y1 < 3860) {
+        const dy = y2 - y1;
+        const t = dy !== 0 ? Math.max(0, Math.min(1, (3860 - y1) / dy)) : 0;
+        recordHit({ hit: true, t, x: x1 + (x2 - x1) * t, y: 3860, nx: 0, ny: -1 }, 'cloud_abyss');
+      } else {
+        recordHit({ hit: true, t: 0, x: x1, y: 3860, nx: 0, ny: -1 }, 'cloud_abyss');
       }
     }
   }
@@ -392,7 +406,7 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
           }
           // Ściany boczne i spód do groundY pomijamy dla ramp i zboczy w Arenie 2 i Arenie 3
           const isTerrainSlope = (plat.isSlope || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.isRampBlock || plat.id === 'ground_left' || plat.id === 'ground_right');
-          if (!isTerrainSlope && !isA3 && !isA2) {
+          if (!isTerrainSlope && !isA3 && !isA2 && !isA1) {
             const p0y = pts[0].y !== undefined ? pts[0].y : (groundY - pts[0].relY);
             const plastY = pts[pts.length - 1].y !== undefined ? pts[pts.length - 1].y : (groundY - pts[pts.length - 1].relY);
             const leftHit = getSegmentSegmentIntersection(x1, y1, x2, y2, pts[0].x, p0y, pts[0].x, groundY);
