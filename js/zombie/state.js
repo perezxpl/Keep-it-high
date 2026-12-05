@@ -32,7 +32,15 @@ export const ZOMBIE_CONFIG = {
   DECAY_DURATION: 6.0       // Czas rozkładu po dekapitacji (6 sekund)
 };
 
+// Tryb ZOMBIE jest odlozony (archiwizacja): mechanika zostaje w repozytorium,
+// ale nie da sie jej wlaczyc. Zmien na true tylko przy przywracaniu trybu.
+export const ZOMBIE_MODE_ARCHIVED = true;
+
 function getStoredZombieMode() {
+  if (ZOMBIE_MODE_ARCHIVED) {
+    try { localStorage.removeItem(STORAGE_KEY_ZOMBIE_MODE); } catch (_) {}
+    return false;
+  }
   try {
     if (typeof window !== 'undefined' && window.location && window.location.search) {
       const params = new URLSearchParams(window.location.search);
@@ -64,7 +72,7 @@ export const zombieState = {
  * Zwraca czy plaga zombie jest aktualnie włączona
  */
 export function isZombieModeActive() {
-  return !!zombieState.enabled;
+  return !ZOMBIE_MODE_ARCHIVED && !!zombieState.enabled;
 }
 
 /**
@@ -72,7 +80,7 @@ export function isZombieModeActive() {
  */
 export function setZombieModeActive(active, options = {}) {
   const isRemote = !!(options && options.isRemote);
-  const boolVal = !!active;
+  const boolVal = ZOMBIE_MODE_ARCHIVED ? false : !!active;
   const changed = (zombieState.enabled !== boolVal);
   zombieState.enabled = boolVal;
   try {

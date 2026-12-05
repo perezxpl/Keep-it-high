@@ -6,10 +6,11 @@
 
 import http from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
+import { normalizeGameMode } from './gameModes.js';
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS_PER_MATCH = 6;
-const DROPPABLE_RELAY_TYPES = new Set(['p_state', 'bots_state', 'b_state', 'zombies_state']);
+const DROPPABLE_RELAY_TYPES = new Set(['p_state', 'bots_state', 'b_state']);
 const SERVER_DROPPABLE_BUFFER_THRESHOLD = 2048;
 const HEARTBEAT_INTERVAL_MS = 15000;
 
@@ -41,16 +42,6 @@ function generateUniqueRoomCode() {
     if (!rooms.has(code)) return code;
   }
   return `R${(nextRoomSeq++).toString(36).toUpperCase().padStart(4, '0')}`;
-}
-
-/**
- * Normalizuje tryb gry do kanonicznej postaci: 'tdm' | 'ffa' | 'zombie'
- */
-function normalizeGameMode(rawMode, zombieFlag = false) {
-  const m = String(rawMode || '').trim().toLowerCase();
-  if (m === 'zombie' || zombieFlag === true) return 'zombie';
-  if (m === 'ffa') return 'ffa';
-  return 'tdm';
 }
 
 /**
@@ -145,7 +136,7 @@ class GameRoom {
     this.id = id;
     this.code = id;
     this.arenaId = normalizeServerArenaId(arenaId);
-    this.gameMode = normalizeGameMode(options.gameMode || mode, options.zombieMode);
+    this.gameMode = normalizeGameMode(options.gameMode || mode);
     this.mode = (this.gameMode === 'ffa') ? 'FFA' : 'TEAMS';
     this.visibility = (options.visibility === 'private') ? 'private' : 'open';
     this.inProgress = !!options.inProgress;
@@ -164,7 +155,6 @@ class GameRoom {
       ? Math.min(this.maxPlayers, 1 + this.targetBotCount)
       : this.maxPlayers;
     this.botCount = 0;
-    this.zombieMode = (this.gameMode === 'zombie') || !!options.zombieMode;
   }
 
   get isFull() {
@@ -524,8 +514,7 @@ wss.on('connection', (ws, req) => {
       playersCount: room.count,
       players: room.getPlayersSummary(),
       botCount: botFill.totalBots,
-      botTeams: botFill.botTeams,
-      zombieMode: !!room.zombieMode
+      botTeams: botFill.botTeams
     }));
 
     room.broadcast({
@@ -547,8 +536,7 @@ wss.on('connection', (ws, req) => {
       botTeams: botFill.botTeams,
       botFillEnabled: room.botFillEnabled,
       targetBotCount: room.targetBotCount,
-      inProgress: room.inProgress,
-      zombieMode: !!room.zombieMode
+      inProgress: room.inProgress
     }, targetSocketId);
 
     if (room.isFull) {
@@ -611,7 +599,7 @@ wss.on('connection', (ws, req) => {
         pruneDeadSockets();
 
         const code = generateUniqueRoomCode();
-        const gameMode = normalizeGameMode(msg.gameMode || msg.mode, msg.zombieMode);
+        const gameMode = normalizeGameMode(msg.gameMode || msg.mode);
         const arenaId = normalizeServerArenaId(msg.arenaId || msg.preferredArena || 'ARENA_2');
         const visibility = (msg.visibility === 'private') ? 'private' : 'open';
         const botFillEnabled = (msg.botFillEnabled !== undefined) ? !!msg.botFillEnabled : true;
@@ -625,8 +613,7 @@ wss.on('connection', (ws, req) => {
           visibility,
           botFillEnabled,
           targetBotCount,
-          inProgress,
-          zombieMode: (gameMode === 'zombie') || !!msg.zombieMode
+          inProgress
         });
         rooms.set(code, room);
 
@@ -717,7 +704,7 @@ wss.on('connection', (ws, req) => {
         pruneDeadSockets();
 
         const preferredArena = normalizeServerArenaId(msg.preferredArena || msg.arenaId || 'ARENA_2');
-        const gameMode = normalizeGameMode(msg.gameMode || msg.mode, msg.zombieMode);
+        const gameMode = normalizeGameMode(msg.gameMode || msg.mode);
         const wireMode = (gameMode === 'ffa') ? 'FFA' : 'TEAMS';
         const requestedRoomId = normalizeRoomCode(msg.roomId);
         const playerInfo = {
@@ -813,8 +800,7 @@ wss.on('connection', (ws, req) => {
           visibility: 'open',
           botFillEnabled: (msg.botFillEnabled !== undefined) ? !!msg.botFillEnabled : true,
           targetBotCount: (typeof msg.targetBotCount === 'number') ? msg.targetBotCount : null,
-          inProgress: !!msg.inProgress,
-          zombieMode: (gameMode === 'zombie') || !!msg.zombieMode
+          inProgress: !!msg.inProgress
         });
         rooms.set(code, room);
         joinPlayerIntoRoom(ws, socketId, connState, room, playerInfo);
@@ -923,8 +909,6 @@ wss.on('connection', (ws, req) => {
       case 'acid_sync':
       case 'bots_state':
       case 'bot_shoot':
-      case 'zombies_state':
-      case 'zombie_sync':
       case 'return_to_lobby':
       case 'start_game': {
         const room = connState.currentRoom;
@@ -936,7 +920,6 @@ wss.on('connection', (ws, req) => {
           room.inProgress = true;
           room.status = 'PLAYING';
           if (msg.arenaId) room.arenaId = normalizeServerArenaId(msg.arenaId);
-          if (typeof msg.zombieMode === 'boolean') room.zombieMode = msg.zombieMode;
         } else if (msg.type === 'return_to_lobby' && room.hostId === socketId) {
           room.inProgress = false;
           room.status = 'LOBBY';
@@ -958,28 +941,10 @@ wss.on('connection', (ws, req) => {
         if (msg.arenaId) {
           room.arenaId = normalizeServerArenaId(msg.arenaId);
         }
-        if (typeof msg.zombieMode === 'boolean') {
-          room.zombieMode = msg.zombieMode;
-        }
         room.broadcast({
           ...msg,
+          zombieMode: false,
           arenaId: room.arenaId,
-          senderId: socketId,
-          slotIndex: connState.currentSlot
-        }, socketId);
-        break;
-      }
-
-      // 7c. PRZELACZNIK TRYBU ZOMBIE
-      case 'zombie_toggle': {
-        const room = connState.currentRoom;
-        if (!room) return;
-        if (typeof msg.zombieMode === 'boolean') {
-          room.zombieMode = msg.zombieMode;
-          room.gameMode = room.zombieMode ? 'zombie' : (room.mode === 'FFA' ? 'ffa' : 'tdm');
-        }
-        room.broadcast({
-          ...msg,
           senderId: socketId,
           slotIndex: connState.currentSlot
         }, socketId);

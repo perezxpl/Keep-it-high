@@ -189,10 +189,6 @@ export function ensureLobbyHubDOM() {
                   <div class="lobby-mode-card-top"><span class="lobby-mode-title">FREE-FOR-ALL</span><span class="lobby-mode-badge">FFA</span></div>
                   <div class="lobby-mode-desc">Kazdy na kazdego bez sojuszy, liczy sie indywidualny wynik.</div>
                 </button>
-                <button type="button" class="lobby-mode-card mode-zombie" data-quick-mode="ZOMBIE">
-                  <div class="lobby-mode-card-top"><span class="lobby-mode-title">TRYB ZOMBIE</span><span class="lobby-mode-badge">PLAGA</span></div>
-                  <div class="lobby-mode-desc">Polegli bez dekapitacji powstaja jako krwiozercze zombie.</div>
-                </button>
               </div>
               <div class="lobby-quick-controls-grid">
                 <div class="lobby-control-box">
@@ -250,7 +246,6 @@ export function ensureLobbyHubDOM() {
                       <div class="lobby-seg-group">
                         <button type="button" class="lobby-seg-btn active" data-room-mode="TDM">TDM</button>
                         <button type="button" class="lobby-seg-btn" data-room-mode="FFA">FFA</button>
-                        <button type="button" class="lobby-seg-btn" data-room-mode="ZOMBIE">ZOMBIE</button>
                       </div>
                     </div>
                     <div class="lobby-control-box">

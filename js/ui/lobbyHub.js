@@ -21,8 +21,8 @@ import {
   setBotDifficulty,
   setBotEnabled
 } from '../bot.js';
-import { isZombieModeActive, setZombieModeActive } from '../zombie/index.js';
-import { syncDevBotButtonUI, syncDevZombieButtonUI } from '../dev/devPanel.js';
+import { normalizeActiveGameMode } from '../gameModes.js';
+import { syncDevBotButtonUI } from '../dev/devPanel.js';
 import { bindQuickTap } from './uiState.js';
 import { openRanksModal } from './ranksUI.js';
 import { saveSettings, syncFormControls } from './settingsUI.js';
@@ -65,12 +65,12 @@ export { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId, copyTextSafely };
 
 export const lobbyHubState = {
   activeTab: 'quick', // 'quick' | 'room' | 'armory' | 'creator'
-  quickMode: 'TDM',   // 'TDM' | 'FFA' | 'ZOMBIE'
+  quickMode: 'TDM',   // 'TDM' | 'FFA'
   quickSource: 'online', // 'online' | 'bots'
   quickBotCount: 3,
   roomSubMode: 'create', // 'create' | 'join'
   roomArenaId: 'ARENA_2',
-  roomMode: 'TDM', // 'TDM' | 'FFA' | 'ZOMBIE'
+  roomMode: 'TDM', // 'TDM' | 'FFA'
   roomVisibility: loadSavedVisibility(), // 'private' | 'public'
   pendingRoomCode: '',
   lastRandomArenaId: null,
@@ -104,28 +104,16 @@ export function isRoomSessionActive() {
 }
 
 function applyLobbyModeToEngine(ui, modeKey) {
-  const normalized = (modeKey === 'FFA' || modeKey === 'ZOMBIE') ? modeKey : 'TDM';
-  if (normalized === 'ZOMBIE') {
-    setZombieModeActive(true);
-    setDeathmatchMode(DEATHMATCH_MODES.TDM);
-    if (ui && ui.settings) {
-      ui.settings.zombieMode = 'on';
-      ui.settings.deathmatchMode = 'TDM';
-    }
-  } else {
-    setZombieModeActive(false);
-    setDeathmatchMode(normalized === 'FFA' ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM);
-    if (ui && ui.settings) {
-      ui.settings.zombieMode = 'off';
-      ui.settings.deathmatchMode = normalized;
-    }
+  const normalized = normalizeActiveGameMode(modeKey);
+  setDeathmatchMode(normalized === 'FFA' ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM);
+  if (ui && ui.settings) {
+    ui.settings.deathmatchMode = normalized;
   }
   if (ui) {
     saveSettings(ui);
     syncDeathmatchUI(ui);
     syncFormControls(ui);
   }
-  if (typeof syncDevZombieButtonUI === 'function') syncDevZombieButtonUI();
 }
 
 export function renderLobbyHeroPreview(ui = lobbyHubState._uiRef) {
@@ -321,7 +309,7 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       const effectiveArena = (useWs && wsState.arenaId) ? wsState.arenaId : lobbyHubState.roomArenaId;
       const arenaInfo = ACTIVE_LOBBY_ARENAS.find(a => a.id === normalizeLobbyArenaId(effectiveArena)) || ACTIVE_LOBBY_ARENAS[0];
       const effectiveMode = useWs
-        ? (wsState.gameMode === 'zombie' ? 'ZOMBIE' : (wsState.mode === 'FFA' ? 'FFA' : 'TDM'))
+        ? (wsState.mode === 'FFA' ? 'FFA' : 'TDM')
         : lobbyHubState.roomMode;
       const visText = isOpenVis
         ? 'OTWARTY (MATCHMAKING)'
@@ -433,9 +421,7 @@ function startQuickMatchFlow(ui) {
   applyLobbyModeToEngine(ui, lobbyHubState.quickMode);
   const chosenArenaId = pickRandomActiveArenaId();
   const classId = (ui && ui.selectedClassId) || window.player?.currentClass?.id || 'STRIKER';
-  const gameMode = lobbyHubState.quickMode === 'ZOMBIE'
-    ? 'zombie'
-    : (lobbyHubState.quickMode === 'FFA' ? 'ffa' : 'tdm');
+  const gameMode = normalizeActiveGameMode(lobbyHubState.quickMode).toLowerCase();
 
   if (lobbyHubState.quickSource === 'bots') {
     setBotEnabled(true);
@@ -615,7 +601,7 @@ export function initLobbyHub(ui) {
     card.addEventListener('mouseenter', () => playUiHover());
     card.addEventListener('click', () => {
       playUiClick();
-      lobbyHubState.quickMode = card.dataset.quickMode || 'TDM';
+      lobbyHubState.quickMode = normalizeActiveGameMode(card.dataset.quickMode);
       applyLobbyModeToEngine(ui, lobbyHubState.quickMode);
       syncQuickMatchPane(ui);
     });
@@ -685,7 +671,7 @@ export function initLobbyHub(ui) {
   document.querySelectorAll('[data-room-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       playUiClick();
-      lobbyHubState.roomMode = btn.dataset.roomMode || 'TDM';
+      lobbyHubState.roomMode = normalizeActiveGameMode(btn.dataset.roomMode);
       applyLobbyModeToEngine(ui, lobbyHubState.roomMode);
       syncCreateRoomPane(ui);
     });
@@ -748,9 +734,7 @@ export function initLobbyHub(ui) {
       if (typeof window.switchArena === 'function') {
         window.switchArena(arenaId, window.player);
       }
-      const gameMode = lobbyHubState.roomMode === 'ZOMBIE'
-        ? 'zombie'
-        : (lobbyHubState.roomMode === 'FFA' ? 'ffa' : 'tdm');
+      const gameMode = normalizeActiveGameMode(lobbyHubState.roomMode).toLowerCase();
       const visibility = lobbyHubState.roomVisibility === 'public' ? 'open' : 'private';
       const botFillEnabled = isBotEnabled();
       const targetBotCount = botFillEnabled ? getBotCount() : 0;

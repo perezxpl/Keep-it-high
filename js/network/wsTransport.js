@@ -18,7 +18,7 @@ export const wsState = {
   roomId: null,
   roomCode: null,
   visibility: 'open', // 'private' | 'open'
-  gameMode: 'tdm', // 'tdm' | 'ffa' | 'zombie'
+  gameMode: 'tdm', // 'tdm' | 'ffa'
   inProgress: false,
   botFillEnabled: true,
   targetBotCount: null,

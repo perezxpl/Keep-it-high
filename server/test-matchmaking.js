@@ -119,6 +119,33 @@ async function run() {
     assert.strictEqual(hostPrivate.firstMsg.players[0].rankId, 'KAPITAN');
     assert.strictEqual(hostPrivate.firstMsg.players[0].rankXp, 13500);
 
+    console.log('--- 1b. Tryb ZOMBIE jest odlozony: zadanie spada do TDM, aktywne tylko TDM/FFA ---');
+    const zombieRequest = track(await connectClient({
+      type: 'CREATE_ROOM',
+      name: 'HostZombieReq',
+      arenaId: 'ARENA_2',
+      gameMode: 'zombie',
+      zombieMode: true,
+      visibility: 'private',
+      botFillEnabled: false,
+      inProgress: false
+    }));
+    assert.strictEqual(zombieRequest.firstMsg.type, 'MATCH_JOINED');
+    assert.strictEqual(zombieRequest.firstMsg.gameMode, 'tdm', 'ZOMBIE musi spasc do tdm');
+    assert.strictEqual(zombieRequest.firstMsg.mode, 'TEAMS');
+    assert.ok(!zombieRequest.firstMsg.zombieMode, 'Serwer nie moze zglaszac trybu zombie');
+    const ffaRequest = track(await connectClient({
+      type: 'CREATE_ROOM',
+      name: 'HostFfaReq',
+      arenaId: 'ARENA_2',
+      gameMode: 'ffa',
+      visibility: 'private',
+      botFillEnabled: false,
+      inProgress: false
+    }));
+    assert.strictEqual(ffaRequest.firstMsg.gameMode, 'ffa');
+    assert.strictEqual(ffaRequest.firstMsg.mode, 'FFA');
+
     console.log('--- 2. MATCHMAKE (searchOnly) musi ignorowac pokoje prywatne ---');
     const searcher = track(await connectClient({
       type: 'MATCHMAKE',

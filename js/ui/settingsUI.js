@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { CONFIG } from '../config.js';
+import { normalizeActiveGameMode } from '../gameModes.js';
 import { playUiClick, playTestTone, syncAudioSettings } from '../audio/index.js';
 import {
   deathmatchConfig,
@@ -13,8 +14,6 @@ import {
   setDeathmatchDuration
 } from '../deathmatch/index.js';
 import { setBotDifficulty, getBotDifficulty, setBotCount, getBotCount } from '../bot.js';
-import { syncDevZombieButtonUI } from '../dev/devPanel.js';
-import { isZombieModeActive, setZombieModeActive } from '../zombie/index.js';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from './uiState.js';
 
 export function loadSettings(ui) {
@@ -23,6 +22,8 @@ export function loadSettings(ui) {
     if (saved) {
       const parsed = JSON.parse(saved);
       ui.settings = { ...DEFAULT_SETTINGS, ...parsed };
+      delete ui.settings.zombieMode;
+      ui.settings.deathmatchMode = normalizeActiveGameMode(ui.settings.deathmatchMode);
     }
   } catch (e) {
     console.warn('[UI] Błąd odczytu konfiguracji z localStorage:', e);
@@ -44,9 +45,6 @@ export function loadSettings(ui) {
     const count = getBotCount();
     if (typeof count === 'number') ui.settings.botCount = count;
   }
-  if (typeof isZombieModeActive === 'function') {
-    ui.settings.zombieMode = isZombieModeActive() ? 'on' : 'off';
-  }
 }
 
 export function saveSettings(ui) {
@@ -62,17 +60,13 @@ export function applySettings(ui) {
   if (ui.settings.winCondition) setDeathmatchWinCondition(ui.settings.winCondition);
   if (ui.settings.fragLimit) setDeathmatchFragLimit(ui.settings.fragLimit);
   if (ui.settings.matchDuration) setDeathmatchDuration(ui.settings.matchDuration);
-  if (ui.settings.deathmatchMode) setDeathmatchMode(ui.settings.deathmatchMode);
+  if (ui.settings.deathmatchMode) setDeathmatchMode(ui.settings.deathmatchMode = normalizeActiveGameMode(ui.settings.deathmatchMode));
   if (ui.settings.playerTeam) setDeathmatchPlayerTeam(ui.settings.playerTeam);
   if (ui.settings.botDifficulty) setBotDifficulty(ui.settings.botDifficulty);
   const isWsOnlineMatch = (typeof window !== 'undefined' && window.wsState && window.wsState.connected);
   const isAiTestUrl = (typeof window !== 'undefined' && window.location && new URLSearchParams(window.location.search).has('aiTest'));
   if (!isWsOnlineMatch && !isAiTestUrl && ui.settings.botCount !== undefined) {
     setBotCount(Math.max(1, ui.settings.botCount), { skipStorage: true });
-  }
-  if (ui.settings.zombieMode !== undefined) {
-    setZombieModeActive(ui.settings.zombieMode === 'on' || ui.settings.zombieMode === true);
-    if (typeof syncDevZombieButtonUI === 'function') syncDevZombieButtonUI();
   }
 
   // 1. Audio głośności
@@ -131,11 +125,6 @@ export function syncFormControls(ui) {
   if (botCountSlider && ui.settings.botCount !== undefined) {
     botCountSlider.value = ui.settings.botCount;
     if (botCountVal) botCountVal.textContent = String(ui.settings.botCount);
-  }
-
-  const zombieModeSelect = document.getElementById('setting-zombie-mode');
-  if (zombieModeSelect) {
-    zombieModeSelect.value = (ui.settings.zombieMode === 'on' || ui.settings.zombieMode === true) ? 'on' : 'off';
   }
 
   const rowFragLimit = document.getElementById('row-frag-limit');
@@ -198,8 +187,7 @@ export function initSettingsChips() {
     'setting-match-duration',
     'setting-game-mode',
     'setting-player-team',
-    'setting-bot-difficulty',
-    'setting-zombie-mode'
+    'setting-bot-difficulty'
   ];
 
   selectsToChip.forEach(id => {
@@ -362,5 +350,4 @@ export function bindSettingsDOM(ui) {
   bindSelectSetting('setting-game-mode', 'deathmatchMode');
   bindSelectSetting('setting-player-team', 'playerTeam');
   bindSelectSetting('setting-bot-difficulty', 'botDifficulty');
-  bindSelectSetting('setting-zombie-mode', 'zombieMode');
 }

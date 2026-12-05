@@ -31,7 +31,7 @@ import { triggerCombatFeedBanner } from './ui/combatFeed.js';
 import { addChatMessageToUI, updatePingUI } from './networkUI.js';
 import { playUiClick } from './audio/index.js';
 import { getLocalPlayerRankInfo, getPlayerXP } from './progression.js';
-import { isZombieModeActive, setZombieModeActive } from './zombie/index.js';
+import { normalizeActiveGameMode } from './gameModes.js';
 import { enqueueNetworkPacket, clearNetworkQueue } from './networkQueue.js';
 import {
   applyHostBotFillOnPlayerJoined,
@@ -141,7 +141,6 @@ function buildTargetedInitSyncPayload(targetId) {
       currentY: Math.round(ACID_SURGE_SYSTEM.currentY),
       relCurrentY: Math.round((GROUND_Y - ACID_SURGE_SYSTEM.currentY) * 10) / 10
     } : null,
-    zombieMode: isZombieModeActive(),
     a3State: (typeof window !== 'undefined' && typeof window.serializeArena3State === 'function') ? window.serializeArena3State() : null,
     a4State: (typeof window !== 'undefined' && typeof window.serializeArena4State === 'function') ? window.serializeArena4State() : null,
     a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
@@ -388,7 +387,7 @@ function openWsConnectionAndSend(options = {}, onOpenSend) {
  * Rozpoczyna automatyczny matchmaking (lub dolaczenie po ?room=).
  */
 export function startDedicatedMatchmaking(playerName, options = {}) {
-  const gameMode = options.gameMode || (options.zombieMode || isZombieModeActive() ? 'zombie' : (options.mode === 'FFA' ? 'ffa' : 'tdm'));
+  const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
   wsState.gameMode = gameMode;
   wsState.mode = (gameMode === 'ffa' || options.mode === 'FFA') ? 'FFA' : 'TEAMS';
   wsState.arenaId = options.arenaId || activeArenaId || 'ARENA_2';
@@ -416,7 +415,6 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
       preferredArena: wsState.arenaId,
       mode: wsState.mode,
       gameMode: wsState.gameMode,
-      zombieMode: wsState.gameMode === 'zombie' || isZombieModeActive(),
       ...(cleanCode ? { roomId: cleanCode, code: cleanCode } : {})
     }));
   });
@@ -429,7 +427,7 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
  * Scenariusz C: przy niedostepnosci WS odpala bezpieczny fallback offline z botami.
  */
 export function startQuickMatchSearch(playerName, options = {}) {
-  const gameMode = options.gameMode || 'tdm';
+  const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
   const mode = gameMode === 'ffa' ? 'FFA' : 'TEAMS';
   const arenaPool = ['ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5'];
   const preferredArena = options.arenaId || arenaPool[Math.floor(Math.random() * arenaPool.length)];
@@ -461,8 +459,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
       customVisuals: profile.customVisuals,
       preferredArena,
       mode,
-      gameMode,
-      zombieMode: gameMode === 'zombie'
+      gameMode
     }));
 
     wsTimers.quickSearch = setTimeout(() => {
@@ -485,8 +482,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
         visibility: 'open',
         inProgress: true,
         botFillEnabled,
-        targetBotCount,
-        zombieMode: gameMode === 'zombie'
+        targetBotCount
       }));
     }, searchWindowMs);
   });
@@ -496,7 +492,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
  * Zaklada wlasny pokoj w Lobby (PRYWATNY lub OTWARTY) z wybranymi opcjami i botami.
  */
 export function createDedicatedRoom(playerName, options = {}) {
-  const gameMode = options.gameMode || (options.zombieMode || isZombieModeActive() ? 'zombie' : (options.mode === 'FFA' ? 'ffa' : 'tdm'));
+  const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
   const mode = (gameMode === 'ffa' || options.mode === 'FFA') ? 'FFA' : 'TEAMS';
   const visibility = options.visibility === 'private' ? 'private' : 'open';
   const botFillEnabled = options.botFillEnabled !== false;
@@ -527,8 +523,7 @@ export function createDedicatedRoom(playerName, options = {}) {
       visibility,
       inProgress: !!options.inProgress,
       botFillEnabled,
-      targetBotCount,
-      zombieMode: gameMode === 'zombie' || isZombieModeActive()
+      targetBotCount
     }));
   });
 }
@@ -718,8 +713,7 @@ export function enterMultiplayerMatch(options = {}) {
   if (wsState.isHost && wsState.connected) {
     sendWsPacket({
       type: 'start_game',
-      arenaId: targetArena,
-      zombieMode: isZombieModeActive()
+      arenaId: targetArena
     });
     if (typeof window !== 'undefined' && typeof window.sendBotsState === 'function') {
       window.sendBotsState(getActiveBots(), { force: true });
@@ -835,7 +829,7 @@ function handleServerMessage(rawData) {
       wsState.roomId = msg.roomId;
       wsState.roomCode = msg.code || msg.roomId;
       wsState.visibility = msg.visibility || wsState.visibility || 'open';
-      wsState.gameMode = msg.gameMode || (msg.mode === 'FFA' ? 'ffa' : (msg.zombieMode ? 'zombie' : 'tdm'));
+      wsState.gameMode = normalizeActiveGameMode(msg.gameMode || msg.mode).toLowerCase();
       wsState.inProgress = !!msg.inProgress;
       wsState.botFillEnabled = typeof msg.botFillEnabled === 'boolean' ? msg.botFillEnabled : true;
       wsState.targetBotCount = (typeof msg.targetBotCount === 'number') ? msg.targetBotCount : null;
@@ -876,10 +870,6 @@ function handleServerMessage(rawData) {
         if (typeof window.uiManager.updateMpArenaUI === 'function' && msg.arenaId) {
           window.uiManager.updateMpArenaUI(msg.arenaId);
         }
-      }
-
-      if (typeof msg.zombieMode === 'boolean' && !wsState.isHost) {
-        setZombieModeActive(msg.zombieMode);
       }
 
       if (Array.isArray(msg.players)) {
@@ -1000,8 +990,7 @@ function handleServerMessage(rawData) {
           if (wsState.isHost) {
             sendWsPacket({
               type: 'start_game',
-              arenaId: roomArena,
-              zombieMode: isZombieModeActive()
+              arenaId: roomArena
             });
           }
           wsTimers.launch = setTimeout(() => {
@@ -1015,14 +1004,10 @@ function handleServerMessage(rawData) {
         sendWsPacket(buildTargetedInitSyncPayload(msg.player.id));
         sendWsPacket({
           type: 'start_game',
-          arenaId: roomArena,
-          zombieMode: isZombieModeActive()
+          arenaId: roomArena
         });
         if (typeof window !== 'undefined' && typeof window.sendBotsState === 'function') {
           window.sendBotsState(getActiveBots(), { force: true });
-        }
-        if (typeof window !== 'undefined' && typeof window.sendZombiesState === 'function' && isZombieModeActive()) {
-          window.sendZombiesState();
         }
       }
       break;
@@ -1031,9 +1016,6 @@ function handleServerMessage(rawData) {
     // 2b. SYNCHRONIZOWANY START MECZU
     case 'start_game': {
       wsState.inProgress = true;
-      if (typeof msg.zombieMode === 'boolean' && !wsState.isHost) {
-        setZombieModeActive(msg.zombieMode);
-      }
       if (msg.arenaId) {
         wsState.arenaId = msg.arenaId;
       }

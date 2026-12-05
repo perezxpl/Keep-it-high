@@ -553,17 +553,7 @@ export function handleNetworkData(data, senderPeerId = null) {
     }
 
     case 'zombie_toggle': {
-      if (typeof data.zombieMode === 'boolean') {
-        setZombieModeActive(data.zombieMode, { isRemote: true });
-        if (typeof window !== 'undefined' && window.uiManager) {
-          window.uiManager.settings.zombieMode = data.zombieMode ? 'on' : 'off';
-          if (typeof window.uiManager.syncFormControls === 'function') window.uiManager.syncFormControls();
-          if (typeof window.uiManager.syncDeathmatchUI === 'function') window.uiManager.syncDeathmatchUI();
-        }
-        if (typeof window !== 'undefined' && typeof window.syncDevZombieButtonUI === 'function') {
-          window.syncDevZombieButtonUI();
-        }
-      }
+      setZombieModeActive(false, { isRemote: true });
       break;
     }
 

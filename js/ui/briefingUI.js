@@ -15,8 +15,7 @@ import {
   WIN_CONDITIONS
 } from '../deathmatch/index.js';
 import { setBotDifficulty, getBotDifficulty, getBotCount, isBotEnabled } from '../bot.js';
-import { syncDevBotButtonUI, syncDevZombieButtonUI } from '../dev/devPanel.js';
-import { isZombieModeActive, setZombieModeActive } from '../zombie/index.js';
+import { syncDevBotButtonUI } from '../dev/devPanel.js';
 import { bindQuickTap } from './uiState.js';
 import { closeRanksModal } from './ranksUI.js';
 import { saveSettings, syncFormControls } from './settingsUI.js';
@@ -303,12 +302,6 @@ export function syncDeathmatchUI(ui) {
     row.style.display = isFragsOnly ? 'none' : '';
   });
 
-  // 6.5. Tryb Zombie w Odprawie Taktycznej
-  const isZActive = (typeof isZombieModeActive === 'function') ? isZombieModeActive() : (ui.settings.zombieMode === 'on' || ui.settings.zombieMode === true);
-  document.querySelectorAll('.dm-zombie-toggle-group button').forEach(btn => {
-    const val = btn.dataset.zombieVal;
-    btn.classList.toggle('active', (val === 'on' && isZActive) || (val === 'off' && !isZActive));
-  });
 
   // 7. Dwukierunkowa synchronizacja z kontrolkami <select> w oknie Ustawień (jeśli istnieją)
   const winCondSelect = document.getElementById('setting-win-condition');
@@ -502,20 +495,6 @@ export function bindBriefingDOM(ui) {
     ui.settings.matchDuration = dur;
   });
 
-  document.querySelectorAll('.dm-zombie-toggle-group button').forEach(btn => {
-    btn.addEventListener('mouseenter', () => playUiHover());
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      playUiClick();
-      const val = btn.dataset.zombieVal === 'on';
-      setZombieModeActive(val);
-      ui.settings.zombieMode = val ? 'on' : 'off';
-      saveSettings(ui);
-      syncDeathmatchUI(ui);
-      syncFormControls(ui);
-      if (typeof syncDevZombieButtonUI === 'function') syncDevZombieButtonUI();
-    });
-  });
 
   syncBotCountUI();
   syncBotDiffUI();

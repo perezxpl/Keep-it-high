@@ -15,7 +15,6 @@ export const DEFAULT_SETTINGS = {
   playerTeam: 'CYAN',       // 'CYAN' (Niebiescy) lub 'ORANGE' (Czerwoni)
   botDifficulty: 'normal',  // 'easy', 'normal', 'hard'
   botCount: 5,              // Domyślny backfill botów AI w otwartym pokoju (do 6 miejsc)
-  zombieMode: 'off',        // 'off' (Wyłączony) lub 'on' (Plaga Zombie)
 
   // Audio i Dźwięk
   masterVolume: 80,

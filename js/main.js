@@ -65,7 +65,7 @@ import { initDeathmatch, updateDeathmatch, resetDeathmatchState, refreshDeathmat
 import { initKillstreaks, initKillstreakSelectorUI, updateKillstreaks, drawKillstreakWorld, drawKillstreakHUD, registerKillstreakKill, resetKillstreak } from './killstreaks/index.js';
 import { initPickups, resetPickups, updatePickups, drawPickupsWorld, drawPickupPrompt } from './pickup/index.js';
 import { initLighting, updateLighting, drawLighting, drawShockwaves, drawCinematicVignette } from './lighting/index.js';
-import { updateZombieSystem, drawZombieSystem, drawZombieHUD, getActiveZombies, isZombieModeActive, setZombieModeActive, resetZombieState, sendZombiesState } from './zombie/index.js';
+import { updateZombieSystem, drawZombieSystem, drawZombieHUD, getActiveZombies, isZombieModeActive, resetZombieState, sendZombiesState } from './zombie/index.js';
 import { updateHazards, drawHazards, initHazardsForArena, checkBarrelKickInteraction } from './hazards/index.js';
 import { CLASS_CARDS, getClassCardRects, getHoveredClassCard, drawClassSelectModal } from './ui/classSelectModal.js';
 import { initMenuShowcase, updateMenuShowcase, drawMenuShowcase, stopMenuShowcase } from './menuShowcase.js';
@@ -776,9 +776,9 @@ function update() {
   updateBullets(effectiveGroundY, obstacles, null, combatants);
   updateProjectiles(effectiveGroundY, ARENA_PLATFORMS, customObstacles, combatants, null);
   updateLighting(1 / 60);
-  updateZombieSystem(1 / 60, player, activeBots, effectiveGroundY);
-  if (isMatchHost()) {
-    sendZombiesState();
+  if (isZombieModeActive()) {
+    updateZombieSystem(1 / 60, player, activeBots, effectiveGroundY);
+    if (isMatchHost()) sendZombiesState();
   }
   updateHazards((FRAME_DURATION / 1000) || (1 / 60), combatants, effectiveGroundY);
   updateAudio(1 / 60, { gameState: GAME_STATE.current, player, bots: activeBots, remotePlayers: activeRemotePlayers });
@@ -1001,9 +1001,9 @@ function draw() {
   drawPickupsWorld(ctx, camera);
   endSection('fx_pickups');
 
-  beginSection('fx_zombies');
-  drawZombieSystem(ctx, camera);
-  endSection('fx_zombies');
+  if (isZombieModeActive()) {
+    beginSection('fx_zombies'); drawZombieSystem(ctx, camera); endSection('fx_zombies');
+  }
 
   beginSection('fx_misc');
 
@@ -1068,7 +1068,7 @@ function draw() {
 
   beginSection('fx_vignette');
   drawCinematicVignette(ctx);
-  drawZombieHUD(ctx);
+  if (isZombieModeActive()) drawZombieHUD(ctx);
 
   if (isDebugCol && (typeof window !== 'undefined' && !!window.DEBUG_MODE)) {
     ctx.save();
@@ -1453,11 +1453,6 @@ if (typeof window !== 'undefined') {
     else setGameState('MENU');
     if (isAiTest && typeof checkAndInitAutoPlaytest === 'function') {
       checkAndInitAutoPlaytest();
-    }
-    if (urlParams.has('zombie')) {
-      const zVal = urlParams.get('zombie');
-      const zActive = (zVal === '1' || zVal === 'true' || zVal === 'on');
-      setZombieModeActive(zActive);
     }
     if (urlParams.has('breach')) {
       const bx = Number(urlParams.get('breach')) || 1400;

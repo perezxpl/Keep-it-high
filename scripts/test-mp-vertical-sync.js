@@ -72,7 +72,7 @@ const { ACID_SURGE_SYSTEM } = await import('../js/arenas/arena2.js');
 const { resolveBasePoseTargets } = await import('../js/player/renderer/poseTargets.js');
 const { smoothAndFinalizePose } = await import('../js/player/renderer/poseSolver.js');
 const { activeProjectiles } = await import('../js/projectiles.js');
-const { zombieState, isZombieModeActive, setZombieModeActive, createZombieInstance } = await import('../js/zombie/state.js');
+const { zombieState, isZombieModeActive, setZombieModeActive } = await import('../js/zombie/state.js');
 const { serializeZombiesState, applyRemoteZombiesState } = await import('../js/zombie/network.js');
 
 const capturedPackets = [];
@@ -404,40 +404,15 @@ function assertHeightWithinTolerance(actualRelHeight, expectedRelHeight, label) 
   assertHeightWithinTolerance(activeProjectiles[0].y, 380, '[Grenade Throw] originY');
   assertHeightWithinTolerance(activeProjectiles[1].y, 380, '[Tomahawk Throw] originY');
 
-  // Zombie state (relY / relGroundY / relFeetY)
+  // Tryb ZOMBIE jest odlozony: synchronizacja zombie pozostaje nieaktywna (brak snapshotu, brak aplikacji stanu)
   setZombieModeActive(true);
+  assert.strictEqual(isZombieModeActive(), false, 'Tryb zombie musi pozostac odlozony');
   zombieState.zombies.length = 0;
   zombieState.corpses.length = 0;
-  const hostZombie = createZombieInstance(600, 420 - 70, 1, { id: 'z_test_1', rawCoords: true });
-  hostZombie.groundY = 420;
-  hostZombie.onGround = true;
-  zombieState.zombies.push(hostZombie);
-  zombieState.corpses.push({
-    id: 'c_test_1',
-    x: 640,
-    y: 420 - 70,
-    centerX: 652,
-    feetY: 420,
-    facing: 1,
-    hasHead: true,
-    decapitated: false,
-    timer: 2.0,
-    twitch: 0
-  });
-  const zSnap = serializeZombiesState();
-  assert.strictEqual(zSnap.zombies[0].relY, encodeNetworkY(350, GROUND_Y));
-  assert.strictEqual(zSnap.zombies[0].relGroundY, encodeNetworkY(420, GROUND_Y));
-  assert.strictEqual(zSnap.corpses[0].relFeetY, encodeNetworkY(420, GROUND_Y));
-
-  zombieState.zombies.length = 0;
-  zombieState.corpses.length = 0;
-  applyRemoteZombiesState(zSnap);
-  assert.strictEqual(zombieState.zombies.length, 1);
-  assertHeightWithinTolerance(zombieState.zombies[0].y + 70, 420, '[Zombie Sync] stopy');
-  assertHeightWithinTolerance(zombieState.zombies[0].groundY, 420, '[Zombie Sync] groundY');
-  assertHeightWithinTolerance(zombieState.corpses[0].feetY, 420, '[Zombie Corpse Sync] feetY');
+  assert.strictEqual(serializeZombiesState(), null, 'Host nie moze serializowac zombie w trybie odlozonym');
+  applyRemoteZombiesState({ zombies: [{ id: 'z_test_1', x: 600, relY: 350, relGroundY: 420 }], corpses: [] });
+  assert.strictEqual(zombieState.zombies.length, 0, 'Klient nie moze przyjmowac stanu zombie w trybie odlozonym');
   assertHeightWithinTolerance(decodeNetworkY(999, encodeNetworkY(420, 1000), 310), -270, '[Helper] relY zachowuje offset niezaleznie od GROUND_Y');
-  setZombieModeActive(false);
 }
 
 console.log('[PASS] test-mp-vertical-sync.js: wszystkie testy synchronizacji pionowej zakonczone pomyslnie!');
