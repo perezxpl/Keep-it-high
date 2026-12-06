@@ -16,13 +16,23 @@ import {
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { isTouchDevice } from '../config.js';
 import { player } from '../player/state.js';
-import { getActiveArena } from '../obstacles.js';
+import { getActiveArena, activeArenaId } from '../obstacles.js';
 import { initCarePackages, spawnCarePackage, updateCarePackages } from './carePackage.js';
 import { spawnMortarStrike, updateMortarStrikes, spawnAttackDrone, updateAttackDrones } from './supportStrikes.js';
 import { initSentryGuns, spawnSentryGun, updateSentryGuns } from './sentryGun.js';
 import { resetDroneTransports, updateDroneTransports } from './droneTransports.js';
 import { activateJuggernautMode } from '../player/juggernaut.js';
 import { playSound } from '../audio/index.js';
+import {
+  activateArena1VtolGunship,
+  resetArena1AirshipCombat
+} from '../arenas/arena1/airshipCombat.js';
+
+export function isArena1ActiveForKillstreaks() {
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const aid = curArena?.id || activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : null);
+  return (aid === 'arena-1' || aid === 'ARENA_1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
+}
 
 function getViewportSize() {
   if (typeof document !== 'undefined') {
@@ -96,6 +106,8 @@ export function initKillstreaks() {
   killstreakState.notificationTimer = 0;
   resetUiAnimState();
   killstreakState.hudButtonBounds = null;
+  killstreakState.vtolGunshipReady = 0;
+  killstreakState.vtolHudButtonBounds = null;
   killstreakState.mortarCameraX = 0;
   killstreakState.mortarTargetX = 0;
   killstreakState.mortarTargetY = 0;
@@ -104,6 +116,7 @@ export function initKillstreaks() {
   initCarePackages();
   initSentryGuns();
   resetDroneTransports();
+  resetArena1AirshipCombat();
 }
 
 /**
@@ -126,6 +139,15 @@ export function registerKillstreakKill() {
   );
   const keyHint = isMobile ? '[DOTKNIJ WIDGET]' : '[KLAWISZ 4]';
 
+  // ARENA_1: Bonusowa nagroda #3 DZIALKO VTOL dokladnie przy 7 zabojstwach z rzedu (tylko Gory Alleluja)
+  let unlockedVtol = false;
+  if (streak === 7 && isArena1ActiveForKillstreaks()) {
+    killstreakState.vtolGunshipReady = (killstreakState.vtolGunshipReady || 0) + 1;
+    killstreakState.lastAwardedThreshold = streak;
+    unlockedVtol = true;
+    triggerKillstreakUnlockAnim('VTOL_GUNSHIP');
+  }
+
   // Sprawdzamy czy osiągnięto próg którejkolwiek z wybranych nagród (max 3 w zestawie)
   const equippedDefs = getEquippedKillstreakDefs();
   const awarded = equippedDefs.find(k => k.killsRequired === streak);
@@ -135,36 +157,98 @@ export function registerKillstreakKill() {
     killstreakState.lastAwardedThreshold = streak;
     triggerKillstreakUnlockAnim(awarded.id);
 
-    // Powiadomienie bojowe na ekranie
-    const notifMsg = `SERIA ${streak}: ODBLOKOWANO ${awarded.name.toUpperCase()}! ${keyHint}`;
+    const vtolSuffix = unlockedVtol ? ' + #3 DZIALKO VTOL [3]' : '';
+    const notifMsg = `SERIA ${streak}: ODBLOKOWANO ${awarded.name.toUpperCase()}! ${keyHint}${vtolSuffix}`;
     setKillstreakNotification(
       `SERIA ZABÓJSTW [${streak}]`,
-      `${awarded.tag} ${awarded.name.toUpperCase()} GOTOWY DO UŻYCIA ${keyHint}`,
+      `${awarded.tag} ${awarded.name.toUpperCase()} GOTOWY DO UŻYCIA ${keyHint}${vtolSuffix}`,
       awarded.accent || '#00e5ff',
       4.0,
       awarded.id
     );
 
-    // Banner w feedzie bojowym
     triggerCombatFeedBanner('KILL', notifMsg);
     return awarded;
-  } else {
-    // Natychmiastowy feedback o postępie w serii na bieżące zabójstwo (dla każdego fraga)
-    const nextGoal = getNextKillstreakGoal(streak);
-    if (nextGoal) {
-      const left = nextGoal.killsRequired - streak;
-      const fragUnit = left === 1 ? 'FRAG' : ((left >= 2 && left <= 4) ? 'FRAGI' : 'FRAGÓW');
-      setKillstreakNotification(
-        `SERIA ZABÓJSTW: ${streak}`,
-        `CEL: ${nextGoal.tag} ${nextGoal.name.toUpperCase()} ZA ${left} ${fragUnit}`,
-        nextGoal.accent || '#38bdf8',
-        2.2,
-        nextGoal.id
-      );
-    }
+  }
+
+  if (unlockedVtol) {
+    const vtolDef = getKillstreakDef('VTOL_GUNSHIP');
+    const vtolHint = isMobile ? '[DOTKNIJ #3 DZIALKO]' : '[KLAWISZ 3]';
+    const vtolMsg = `SERIA 7: ODBLOKOWANO #3 DZIALKO VTOL! ${vtolHint}`;
+    setKillstreakNotification(
+      'SERIA ZABÓJSTW [7]',
+      `#3 DZIALKO VTOL GOTOWE DO UŻYCIA ${vtolHint}`,
+      vtolDef?.accent || '#14b8a6',
+      4.2,
+      'VTOL_GUNSHIP'
+    );
+    triggerCombatFeedBanner('KILL', vtolMsg);
+    return vtolDef;
+  }
+
+  // Natychmiastowy feedback o postępie w serii na bieżące zabójstwo (dla każdego fraga)
+  const nextGoal = getNextKillstreakGoal(streak);
+  if (nextGoal) {
+    const left = nextGoal.killsRequired - streak;
+    const fragUnit = left === 1 ? 'FRAG' : ((left >= 2 && left <= 4) ? 'FRAGI' : 'FRAGÓW');
+    setKillstreakNotification(
+      `SERIA ZABÓJSTW: ${streak}`,
+      `CEL: ${nextGoal.tag} ${nextGoal.name.toUpperCase()} ZA ${left} ${fragUnit}`,
+      nextGoal.accent || '#38bdf8',
+      2.2,
+      nextGoal.id
+    );
   }
 
   return null;
+}
+
+export function grantVtolGunshipCharge(sourceLabel = 'ZRZUT', options = {}) {
+  if (!isArena1ActiveForKillstreaks() && !options.force) return false;
+  killstreakState.vtolGunshipReady = (killstreakState.vtolGunshipReady || 0) + 1;
+  triggerKillstreakUnlockAnim('VTOL_GUNSHIP');
+  const def = getKillstreakDef('VTOL_GUNSHIP');
+  const isMobile = !!(
+    isTouchDevice ||
+    (typeof window !== 'undefined' && (window.innerWidth <= 850 || ('ontouchstart' in window) || (navigator && navigator.maxTouchPoints > 0)))
+  );
+  const hint = isMobile ? '[DOTKNIJ #3 DZIALKO]' : '[KLAWISZ 3 / KLIK]';
+  setKillstreakNotification(
+    `[${sourceLabel}] #3 DZIALKO VTOL`,
+    `WSPARCIE BLISKIE VTOL (30S) GOTOWE ${hint}`,
+    def?.accent || '#14b8a6',
+    4.0,
+    'VTOL_GUNSHIP'
+  );
+  triggerCombatFeedBanner('KILL', `[${sourceLabel}] ZDOBYTO: #3 DZIALKO VTOL! ${hint}`);
+  return true;
+}
+
+export function activateVtolGunship(customOwner = null, options = {}) {
+  const isRemoteOrCustom = Boolean(customOwner && customOwner !== player);
+  const owner = customOwner || player;
+  if (!isArena1ActiveForKillstreaks() && !options.force && !options.fromNetwork) {
+    return false;
+  }
+  if (!options.fromNetwork && !options.fromDev && !isRemoteOrCustom) {
+    if ((killstreakState.vtolGunshipReady || 0) <= 0) {
+      return false;
+    }
+    killstreakState.vtolGunshipReady = Math.max(0, killstreakState.vtolGunshipReady - 1);
+  }
+
+  const activated = activateArena1VtolGunship(owner, options);
+  if (activated && !isRemoteOrCustom && !options.fromNetwork) {
+    triggerKillstreakActivateAnim('VTOL_GUNSHIP');
+    setKillstreakNotification(
+      '[VTOL] #3 DZIALKO POKLADOWE',
+      'WSPARCIE BLISKIE AKTYWNE PRZEZ 30S',
+      '#14b8a6',
+      3.5,
+      'VTOL_GUNSHIP'
+    );
+  }
+  return activated;
 }
 
 /**
@@ -187,6 +271,16 @@ export function resetKillstreak() {
  */
 export function activateKillstreak(streakId) {
   if (!streakId) return false;
+
+  if (streakId === 'VTOL_GUNSHIP') {
+    if (!isArena1ActiveForKillstreaks()) return false;
+    const availIdx = killstreakState.availableStreaks.indexOf('VTOL_GUNSHIP');
+    if (availIdx !== -1) {
+      killstreakState.availableStreaks.splice(availIdx, 1);
+      return activateVtolGunship(player, { fromDev: true });
+    }
+    return activateVtolGunship(player);
+  }
 
   const idx = killstreakState.availableStreaks.indexOf(streakId);
   if (idx === -1) {

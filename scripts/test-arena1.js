@@ -154,12 +154,28 @@ const {
   prepareArena1AirshipBuffers,
   getArena1AirshipBufferStatus
 } = await import('../js/arenas/arena1/airship.js');
+const {
+  arena1AirshipCombatState,
+  resetArena1AirshipCombat,
+  hasArena1VtolLineOfSight
+} = await import('../js/arenas/arena1/airshipCombat.js');
+const {
+  killstreakState,
+  initKillstreaks,
+  registerKillstreakKill,
+  resetKillstreak,
+  activateVtolGunship,
+  spawnMortarStrike,
+  setEquippedKillstreaks,
+  getEquippedKillstreaks
+} = await import('../js/killstreaks/index.js');
+const { getSurfaceY: getMortarSurfaceY, activeMortarStrikes } = await import('../js/killstreaks/supportStrikes.js');
 const { normalizeCameraArenaKey, getArenaCameraProfile, getArenaVisualBounds } = await import('../js/camera.js');
 const { BRIEFING_ARENAS } = await import('../js/ui/uiState.js');
 const { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId } = await import('../js/ui/lobbyTemplate.js');
 const { groundEntityAtSafeSpawn } = await import('../js/player/spawnGrounder.js');
 const { evaluateSpawnSafety } = await import('../js/player/spawnSafety.js');
-const { getCarePackageSurfaceY } = await import('../js/killstreaks/carePackage.js');
+const { getCarePackageSurfaceY, rollCarePackageLoot } = await import('../js/killstreaks/carePackage.js');
 const { AeroSuperGrenade } = await import('../js/projectiles/grenade.js');
 const { MolotovCocktail } = await import('../js/weapons/molotov.js');
 
@@ -877,8 +893,155 @@ assert.strictEqual(globalThis.ARENA_3_WATER_SPLASHES.length, 0, 'switchArena(ARE
 assert.strictEqual(globalThis.BRIDGE_SPLINTERS.length, 0, 'switchArena(ARENA_1) musi wyczyscic stare BRIDGE_SPLINTERS');
 assert.strictEqual(globalThis.STONE_DEBRIS.length, 0, 'switchArena(ARENA_1) musi wyczyscic stare STONE_DEBRIS');
 
+console.log('--- TEST 9: Etap 4 bojowy VTOL (#2 NALOT z oddali, #3 DZIALKO VTOL 7 fragow + Zrzut ~7%, LoS, zero re-triggera, GPU) ---');
+// 9a. Wylacznosc ARENA_1 dla 7 fragow oraz brak w globalnym selektorze 3 slotow
+setEquippedKillstreaks(['UAV', 'CARE_PACKAGE', 'VTOL_GUNSHIP']);
+assert.strictEqual(getEquippedKillstreaks().includes('VTOL_GUNSHIP'), false, 'VTOL_GUNSHIP nie moze wejsc do globalnego ekwipunku Zbrojowni');
+
+switchArena('ARENA_2', player);
+initKillstreaks();
+for (let k = 0; k < 7; k++) registerKillstreakKill();
+assert.strictEqual(killstreakState.vtolGunshipReady, 0, 'Na ARENA_2 7 zabojstw NIE moze przyznac #3 DZIALKO VTOL');
+
+switchArena('ARENA_1', player);
+initKillstreaks();
+for (let k = 0; k < 7; k++) registerKillstreakKill();
+assert.strictEqual(killstreakState.vtolGunshipReady, 1, 'Na ARENA_1 7 zabojstw musi przyznac #3 DZIALKO VTOL');
+
+// 9b. Rzadki drop Zrzutu (~7% wylacznie na ARENA_1, 0% na pozostalych)
+let a1VtolDrops = 0;
+for (let i = 0; i < 4000; i++) {
+  if (rollCarePackageLoot() === 'VTOL_GUNSHIP') a1VtolDrops++;
+}
+const a1Rate = a1VtolDrops / 4000;
+assert.ok(a1Rate >= 0.045 && a1Rate <= 0.105, `Szansa dropu VTOL na ARENA_1 poza zakresem 4.5%-10.5%: ${(a1Rate * 100).toFixed(2)}%`);
+
+switchArena('ARENA_3', player);
+let a3VtolDrops = 0;
+for (let i = 0; i < 1000; i++) {
+  if (rollCarePackageLoot() === 'VTOL_GUNSHIP') a3VtolDrops++;
+}
+assert.strictEqual(a3VtolDrops, 0, 'Na ARENA_3 szansa dropu VTOL w Care Package musi wynosic dokladnie 0%');
+
+// 9c. #2 NALOT (MORTAR_STRIKE) na ARENA_1: powierzchnia grzbietow gor + lot VTOL z oddali + powrot do patrolu
+switchArena('ARENA_1', player);
+initKillstreaks();
+resetArena1();
+const strikeTargetX = 2850;
+const expectedMtnSurf = getCarePackageSurfaceY(strikeTargetX);
+const strikeSurf = getMortarSurfaceY(strikeTargetX);
+assert.ok(strikeSurf > 250 && strikeSurf < 3500 && strikeSurf !== 960 && Math.abs(strikeSurf - expectedMtnSurf) <= 60, `getSurfaceY na ARENA_1 bledna (${strikeSurf} vs ${expectedMtnSurf})`);
+
+spawnMortarStrike(strikeTargetX, player);
+assert.strictEqual(arena1AirshipCombatState.strike.active, true, 'spawnMortarStrike na ARENA_1 musi aktywowac nalot VTOL z oddali');
+assert.strictEqual(arena1AirshipState.phase, 'STRIKE_RUN', 'VTOL powinien wejsc w faze STRIKE_RUN');
+assert.strictEqual(activeMortarStrikes.length, 1, 'Powinna powstac aktywna salwa #2 NALOT');
+
+for (let f = 0; f < 220; f++) {
+  updateArena1(1 / 60, []);
+}
+assert.strictEqual(arena1AirshipCombatState.strike.active, false, 'Po zakonczeniu salwy #2 NALOT strike.active powinien zgasnac');
+assert.strictEqual(arena1AirshipState.combatDirective, null, 'Po nalocie VTOL wraca do patrolu (combatDirective = null)');
+
+// 9d. #3 DZIALKO VTOL (30s z bliska): LoS, brak strzalu przez skale, brak rekurencji killstreaka, powrot do patrolu
+resetArena1();
+initKillstreaks();
+registerKillstreakKill();
+for (let k = 1; k < 7; k++) registerKillstreakKill();
+assert.strictEqual(killstreakState.vtolGunshipReady, 1);
+
+player.x = 1800;
+player.y = 1400;
+player.w = 28;
+player.h = 70;
+player.isDead = false;
+player.team = 'CYAN';
+
+const openEnemy = {
+  id: 'bot_open',
+  name: 'OPEN_BOT',
+  team: 'ORANGE',
+  x: 1960,
+  y: 1220,
+  w: 28,
+  h: 70,
+  hp: 40,
+  maxHp: 100,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+const shieldMtn = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_lower');
+const shieldSpan = getPolygonVerticalSpanAtX(shieldMtn.polygon, 2850);
+const shieldedEnemy = {
+  id: 'bot_shielded',
+  name: 'SHIELDED_BOT',
+  team: 'ORANGE',
+  x: 2836,
+  y: shieldSpan.minY + 120,
+  w: 28,
+  h: 70,
+  hp: 100,
+  maxHp: 100,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+
+assert.strictEqual(hasArena1VtolLineOfSight(1960, 800, shieldedEnemy.x + 14, shieldedEnemy.y + 28), false, 'Cel ukryty w/pod skala nie moze miec czystej linii wzroku');
+
+const actOk = activateVtolGunship(player);
+assert.strictEqual(actOk, true, 'activateVtolGunship powinno odpalic #3 DZIALKO VTOL');
+assert.strictEqual(killstreakState.vtolGunshipReady, 0, 'Odpalenie powinno zuzyc 1 ladunek vtolGunshipReady');
+assert.strictEqual(arena1AirshipCombatState.gunship.active, true, 'Gunship powinien byc aktywny przez 30s');
+
+// Rysowanie klatek z aktywnym gunshipem + smugaczami (test GPU bez clip/gradientow/shadowBlur)
+for (let f = 0; f < 160; f++) {
+  updateArena1(1 / 60, [player, openEnemy, shieldedEnemy]);
+}
+assert.ok(arena1AirshipState.depth >= 0.80, `Podczas #3 DZIALKO VTOL statek musi nadlatywac blisko (depth=${arena1AirshipState.depth.toFixed(2)})`);
+assert.ok(openEnemy.hp < 40 || openEnemy.isDead, 'Otwarty przeciwnik musi otrzymac obrazenia z dzialka VTOL');
+if (openEnemy.isDead) {
+  assert.strictEqual(openEnemy.killer, player, 'Zabojstwo z VTOL-a musi byc przypisane wlascicielowi');
+  assert.strictEqual(openEnemy.killedByKillstreak, true, 'Zabojstwo z VTOL-a musi miec flage killedByKillstreak=true');
+}
+assert.strictEqual(shieldedEnemy.hp, 100, 'Przeciwnik za skala/gorami nie moze dostac obrazen przez poligon skaly');
+
+let combatShadow = 0;
+let combatFilter = 0;
+let combatBadGco = 0;
+const combatSpy = makeSpyCtx();
+const combatCtx = new Proxy(combatSpy.ctx, {
+  set(target, prop, value) {
+    if (prop === 'shadowBlur' && value > 0) combatShadow++;
+    if (prop === 'filter' && value && value !== 'none') combatFilter++;
+    if (prop === 'globalCompositeOperation' && value !== 'source-over') combatBadGco++;
+    target[prop] = value;
+    return true;
+  }
+});
+const combatCam = { x: arena1AirshipState.x - 556, y: arena1AirshipState.y - 256, zoom: 1, viewWidth: 1113, viewHeight: 513 };
+drawArena1Background(combatCtx, combatCam);
+drawArena1Foreground(combatCtx, combatCam);
+assert.strictEqual(combatSpy.counts.save, combatSpy.counts.restore, 'Bojowy VTOL musi zachowac bilans save === restore');
+assert.strictEqual(combatSpy.counts.clip, 0, 'Zakaz ctx.clip() w bojowym renderze VTOL');
+assert.strictEqual(combatSpy.counts.createPattern, 0, 'Zakaz ctx.createPattern() w bojowym renderze VTOL');
+assert.strictEqual(combatSpy.counts.createRadialGradient, 0, 'Zakaz ctx.createRadialGradient() w bojowym renderze VTOL');
+assert.strictEqual(combatShadow, 0, 'Zakaz shadowBlur w bojowym renderze VTOL');
+assert.strictEqual(combatFilter, 0, 'Zakaz ctx.filter w bojowym renderze VTOL');
+assert.strictEqual(combatBadGco, 0, 'Zakaz globalCompositeOperation != source-over w bojowym renderze VTOL');
+
+// Dogranie do konca 30 sekund -> automatyczne zakonczenie i powrot do patrolu
+for (let f = 0; f < 1750; f++) {
+  updateArena1(1 / 60, [player]);
+}
+assert.strictEqual(arena1AirshipCombatState.gunship.active, false, 'Po 30s #3 DZIALKO VTOL musi sie wylaczyc');
+assert.strictEqual(arena1AirshipState.combatDirective, null, 'Po 30s wsparcia VTOL wraca do normalnego patrolu');
+resetKillstreak();
+resetArena1AirshipCombat();
+
 globalThis.document.createElement = origCreateElement;
 globalThis.innerWidth = 1920;
 globalThis.innerHeight = 1080;
 
-console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury, budzet GPU, brak sticky clip/pattern i frustum culling zaliczone.');
+console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury, Etap 3/4 VTOL (nalot + 30s dzialko + Zrzut + 7 fragow + LoS), budzet GPU, brak sticky clip/pattern i frustum culling zaliczone.');

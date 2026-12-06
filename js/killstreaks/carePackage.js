@@ -19,6 +19,7 @@ import { addDynamicLight } from '../lighting/index.js';
 import { cureInfection, isZombieModeActive } from '../zombie/index.js';
 import { activateJuggernautMode } from '../player/juggernaut.js';
 import { isArena3ActiveForDrones, spawnShipDroneTransport } from './droneTransports.js';
+import { activateArena1VtolGunship } from '../arenas/arena1/airshipCombat.js';
 
 function getKeys() {
   if (typeof window !== 'undefined' && window.keys) return window.keys;
@@ -27,6 +28,10 @@ function getKeys() {
 
 export const activeCarePackages = [];
 export const activeFlares = [];
+
+function isActiveArena1(curArena) {
+  return !!(curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
+}
 
 function isActiveArena5(curArena) {
   return !!(curArena?.id === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
@@ -277,8 +282,18 @@ export function spawnCarePackage(owner, targetX, options = {}) {
  * 9% Dron Bojowy [DRON] (9-killstreak wsparcia z powietrza)
  * 4% Pancerz Juggernaut [KOLOS] (11-killstreak 250 HP)
  */
-function rollCarePackageLoot() {
+export function rollCarePackageLoot() {
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const roll = Math.random() * 100;
+  if (isActiveArena1(curArena)) {
+    if (roll < 28) return 'HEAVY_ARMOR';
+    if (roll < 48) return 'FULL_AMMO';
+    if (roll < 67) return 'MORTAR_STRIKE';
+    if (roll < 79) return 'SENTRY_GUN';
+    if (roll < 88) return 'ATTACK_DRONE';
+    if (roll < 95) return 'VTOL_GUNSHIP'; // Rzadka nagroda 7% wylacznie na ARENA_1
+    return 'JUGGERNAUT';
+  }
   if (roll < 30) return 'HEAVY_ARMOR';
   if (roll < 52) return 'FULL_AMMO';
   if (roll < 72) return 'MORTAR_STRIKE';
@@ -442,6 +457,22 @@ export function awardCarePackageLoot(crate, recipient, player) {
       break;
     }
 
+    case 'VTOL_GUNSHIP': {
+      const label = 'DZIALKO VTOL [#3] (30S)';
+      crate.floatingNotice = { text: `[+] ${label}`, color: '#14b8a6', y: crate.y - 12, alpha: 1.0 };
+
+      if (isPlayer) {
+        killstreakState.vtolGunshipReady = (killstreakState.vtolGunshipReady || 0) + 1;
+        triggerKillstreakUnlockAnim('VTOL_GUNSHIP');
+        triggerCombatFeedBanner('KILL', `[ZRZUT] RZADKA NAGRODA: #3 DZIALKO VTOL! [KLAWISZ 3 / HUD]`);
+        setKillstreakNotification('[ZRZUT] #3 DZIALKO VTOL', 'WSPARCIE BLISKIE VTOL (30S) GOTOWE [KLAWISZ 3]', '#14b8a6', 4.2, 'VTOL_GUNSHIP');
+      } else {
+        activateArena1VtolGunship(recipient);
+        triggerCombatFeedBanner('DEATH', `[UWAGA] BOT WEZWAL: ${label}!`);
+      }
+      break;
+    }
+
     case 'JUGGERNAUT': {
       activateJuggernautMode(recipient);
 
@@ -477,6 +508,7 @@ export function applyRemoteCarePackageOpened(data, owner) {
     MORTAR_STRIKE: ['[+] NALOT MOŹDZIERZOWY', '#f59e0b'],
     SENTRY_GUN: ['[+] WIEŻYCZKA SENTRY', '#00e5ff'],
     ATTACK_DRONE: ['[+] DRON BOJOWY', '#00e5ff'],
+    VTOL_GUNSHIP: ['[+] #3 DZIALKO VTOL', '#14b8a6'],
     JUGGERNAUT: ['[KOLOS] JUGGERNAUT 250 HP', '#eab308']
   };
   const info = lootLabels[data.loot] || ['[+] ZAOPATRZENIE', '#facc15'];

@@ -32,6 +32,11 @@ import {
 import {
   getArena1AirshipTelemetry
 } from './airship.js';
+import {
+  drawArena1AirshipCombatWorld,
+  getArena1AirshipCombatTelemetry,
+  hasArena1AirshipCombatWorldEffects
+} from './airshipCombat.js';
 
 export { drawArena1BackAirspace };
 
@@ -70,10 +75,11 @@ export function getArena1PerfTelemetry() {
   const geom = getArena1MountainCacheStatus();
   const bg = getArena1BackgroundStatus();
   const vtol = getArena1AirshipTelemetry();
+  const vtolCombat = getArena1AirshipCombatTelemetry();
   const spritePxM = ((geom.totalPixels || 0) / 1e6).toFixed(2);
   const bgLabel = (bg.srcW > 0 && bg.srcH > 0) ? `${bg.srcW}x${bg.srcH}` : 'fallback';
   const vtolLabel = `${vtol.phase}(d=${vtol.depth.toFixed(2)},vis=${vtol.visible ? 1 : 0})`;
-  const summary = `mtns=${geom.lastDrawnMountains}/${geom.totalMountains}, covers=${geom.lastDrawnCovers}, bgSrc=${bgLabel}, spritePx=${spritePxM}M, vtol=${vtolLabel}, saveDelta=${_lastFrameSaveDelta}`;
+  const summary = `mtns=${geom.lastDrawnMountains}/${geom.totalMountains}, covers=${geom.lastDrawnCovers}, bgSrc=${bgLabel}, spritePx=${spritePxM}M, vtol=${vtolLabel}, combat=${vtolCombat.mode}, saveDelta=${_lastFrameSaveDelta}`;
   return {
     mtns: geom.lastDrawnMountains,
     totalMtns: geom.totalMountains,
@@ -84,6 +90,7 @@ export function getArena1PerfTelemetry() {
     saveDelta: _lastFrameSaveDelta,
     maxBufferDim: geom.maxBufferDim,
     vtol,
+    vtolCombat,
     summary
   };
 }
@@ -418,15 +425,19 @@ export function drawArena1Foreground(ctx, camera) {
   const gapBb = getGapVineBounds(ARENA_1_GAP_VINES.front);
   const hasGap = !(gapBb.maxX < view.left || gapBb.minX > view.right || gapBb.maxY < view.top || gapBb.minY > view.bottom);
   const hasClouds = view.bottom >= fogY - 40;
+  const hasCombatFx = hasArena1AirshipCombatWorldEffects();
   const showDebug = isArena1DebugCollisionsEnabled();
-  if (!hasGap && !hasClouds && !showDebug) return;
+  if (!hasGap && !hasClouds && !hasCombatFx && !showDebug) return;
 
   _lastFrameSaveDelta = 1;
   ctx.save();
   try {
-    // WARSTWA 3: REAKTYWNA KURTYNA PNACZY + PRZEDNIA WARSTWA CHMUR (PO postaciach)
+    // WARSTWA 3: REAKTYWNA KURTYNA PNACZY + SMUGACZE VTOL + CHMURY (PO postaciach)
     if (hasGap) {
       drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, time, true, view);
+    }
+    if (hasCombatFx) {
+      drawArena1AirshipCombatWorld(ctx);
     }
     if (hasClouds) {
       drawForegroundCloudSea(ctx, time, view);

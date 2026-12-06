@@ -36,12 +36,16 @@ import {
 import {
   arena1AirshipState
 } from './arena1/airship.js';
+import {
+  arena1AirshipCombatState
+} from './arena1/airshipCombat.js';
 
 export * from './arena1/state.js';
 export * from './arena1/geometry.js';
 export * from './arena1/background.js';
 export * from './arena1/renderer.js';
 export * from './arena1/airship.js';
+export * from './arena1/airshipCombat.js';
 
 const arena1 = {
   id: 'arena-1',
@@ -68,6 +72,7 @@ const arena1 = {
   waterfall: ARENA_1_WATERFALL,
   gapVines: ARENA_1_GAP_VINES,
   airshipState: arena1AirshipState,
+  airshipCombatState: arena1AirshipCombatState,
   customObjects: [],
   reset() {
     resetArena1();

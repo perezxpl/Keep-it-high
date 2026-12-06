@@ -203,6 +203,7 @@ function buildSelectorHostDOM(hostEl, equippedIds) {
   grid.className = isCompact ? 'ks-cards-grid is-compact' : 'ks-cards-grid';
 
   for (const ks of KILLSTREAKS) {
+    if (ks.arenaOnly) continue;
     const isEquipped = equippedSet.has(ks.id);
     const slotNum = isEquipped ? (equippedIds.indexOf(ks.id) + 1) : 0;
 

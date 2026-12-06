@@ -471,7 +471,9 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
 
           if (killerRef === player) {
             recordKill(c);
-            registerKillstreakKill();
+            if (!c.killedByKillstreak) {
+              registerKillstreakKill();
+            }
             registerCalloutKill(player, c, {
               bulletId: c.killerBulletId || null,
               victimId: c.peerId || c.id || null,
@@ -576,6 +578,7 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
     } else {
       c._dmDeathRecorded = false;
       c._progKillRecorded = false;
+      c.killedByKillstreak = false;
       c.killer = null;
       c.killerBulletId = null;
       c.killedByHeadshot = false;

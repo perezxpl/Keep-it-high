@@ -12,6 +12,8 @@ import {
 } from '../killstreaks/state.js';
 import {
   activateKillstreak,
+  activateVtolGunship,
+  grantVtolGunshipCharge,
   registerKillstreakKill,
   initKillstreaks
 } from '../killstreaks/logic.js';
@@ -118,6 +120,14 @@ export function initKillstreaksDevUI() {
     ksBtn.textContent = `${ks.short} (${ks.killsRequired})`;
 
     bindDevAction(ksBtn, () => {
+      if (ks.id === 'VTOL_GUNSHIP') {
+        if (instantActivateMode) {
+          activateVtolGunship(player, { fromDev: true, force: true });
+        } else {
+          grantVtolGunshipCharge('DEV', { force: true });
+        }
+        return;
+      }
       if (instantActivateMode) {
         if (ks.id === 'MORTAR_STRIKE' && killstreakState.mortarTargeting) {
           activateKillstreak('MORTAR_STRIKE');

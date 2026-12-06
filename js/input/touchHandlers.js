@@ -46,6 +46,7 @@ import { screenToWorld } from '../camera.js';
 import {
   killstreakState,
   activateNextAvailableStreak,
+  activateVtolGunship,
   beginMortarCrosshairDrag,
   moveMortarCrosshairDrag,
   endMortarCrosshairDrag,
@@ -253,8 +254,15 @@ canvas.addEventListener('touchstart', (e) => {
     }
 
     // =======================================================================
-    // 0a. DOTKNIĘCIE WIDGETU SERII ZABÓJSTW (KILLSTREAKS)
+    // 0a. DOTKNIĘCIE WIDGETU SERII ZABÓJSTW (KILLSTREAKS) ORAZ #3 DZIALKO VTOL
     // =======================================================================
+    const vb = killstreakState.vtolHudButtonBounds;
+    const vPad = 10;
+    if (vb && t.clientX >= (vb.x - vPad) && t.clientX <= (vb.x + vb.w + vPad) &&
+      t.clientY >= (vb.y - vPad) && t.clientY <= (vb.y + vb.h + vPad)) {
+      activateVtolGunship();
+      continue;
+    }
     const kb = killstreakState.hudButtonBounds;
     const pad = 12;
     if (kb && t.clientX >= (kb.x - pad) && t.clientX <= (kb.x + kb.w + pad) &&

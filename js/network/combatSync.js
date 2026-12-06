@@ -27,7 +27,8 @@ import {
   spawnMortarStrike,
   spawnSentryGun,
   applyRemoteSentryDestroyed,
-  spawnAttackDrone
+  spawnAttackDrone,
+  activateVtolGunship
 } from '../killstreaks/index.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
 import { recordKill } from '../progression.js';
@@ -677,6 +678,10 @@ export function handleKillstreakEventPacket(data, senderPeerId) {
     case 'ATTACK_DRONE':
       spawnAttackDrone(owner, { fromNetwork: true });
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} URUCHOMI\u0141 DRONA BOJOWEGO!`);
+      break;
+    case 'VTOL_GUNSHIP':
+      activateVtolGunship(owner, { fromNetwork: true, duration: data.duration });
+      triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} WEZWA\u0141 #3 DZIALKO VTOL!`);
       break;
     case 'JUGGERNAUT':
       if (owner) {

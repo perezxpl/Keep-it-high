@@ -27,9 +27,15 @@ import {
 } from './mortarBallistics.js';
 import { drawDroneBody } from './droneModel.js';
 import { isArena3ActiveForDrones, spawnShipDroneTransport } from './droneTransports.js';
+import { triggerArena1AirshipStrike } from '../arenas/arena1/airshipCombat.js';
 
 export const activeMortarStrikes = [];
 export const activeAttackDrones = [];
+
+function isArena1Active() {
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  return (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
+}
 
 function isArena3Active() {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
@@ -39,13 +45,16 @@ function isArena3Active() {
 /**
  * Oblicza wysokość powierzchni lądowania w danym punkcie X
  */
-function getSurfaceY(x) {
+export function getSurfaceY(x) {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const isA1 = isArena1Active();
   const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
   const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
 
   let groundY = GROUND_Y || 960;
-  if (isA2) {
+  if (isA1) {
+    groundY = curArena?.abyssDeathY ?? 3960;
+  } else if (isA2) {
     groundY = (typeof curArena?.acidSurge?.currentY === 'number')
       ? (curArena.acidSurge.currentY - 10)
       : (curArena?.hazardZoneY ?? 1440);
@@ -56,8 +65,10 @@ function getSurfaceY(x) {
   let highestY = groundY;
   const plats = ARENA_PLATFORMS || [];
   for (const plat of plats) {
-    if (!plat || plat.solid === false || plat.isWall) continue;
-    if (x >= plat.x - 10 && x <= plat.x + plat.w + 10) {
+    if (!plat || plat.solid === false || plat.isWall || plat.intact === false || plat.destroyed) continue;
+    const minX = (plat._minX !== undefined) ? plat._minX : (plat.x !== undefined ? plat.x : 0);
+    const maxX = (plat._maxX !== undefined) ? plat._maxX : (minX + (plat.w || 0));
+    if (x >= minX - 10 && x <= maxX + 10) {
       const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
         ? getPlatformSurfaceY(plat, x, groundY)
         : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
@@ -86,6 +97,7 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
     : Array.from({ length: 5 }, (_, i) => Math.round((i - 2) * 58 + (Math.random() - 0.5) * 45));
 
   const fromWarship = isArena3Active();
+  const fromAirship = !fromWarship && isArena1Active();
   const destYs = [];
   const arcs = [];
 
@@ -101,8 +113,9 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
   if (fromWarship) {
     triggerArena3ShipMortarSalvo(safeTargetX, offsets, arcs);
   }
+  const airshipTiming = fromAirship ? triggerArena1AirshipStrike(safeTargetX, destYs, offsets, owner) : null;
 
-  // Salwa 5 pocisków moździerzowych z płynnym przejęciem ze szczytu paraboli okrętu
+  // Salwa 5 pocisków moździerzowych z płynnym przejęciem ze szczytu paraboli okrętu lub z VTOL
   for (let i = 0; i < 5; i++) {
     const offsetX = offsets[i];
     const destX = safeTargetX + offsetX;
@@ -114,6 +127,11 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
     const gravity = arc ? arc.fallGravity : 0.12;
     const fallTicks = solveMortarFallTicks(startY, destY, vy, gravity);
     const startX = arc ? arc.apexWorldX : (destX - vx * fallTicks);
+    const handoffTime = fromWarship
+      ? (i * ARENA3_SHIP_MORTAR_STAGGER + ARENA3_SHIP_MORTAR_ASCENT)
+      : (fromAirship && airshipTiming
+        ? (airshipTiming.leadTime + i * airshipTiming.stagger + airshipTiming.ascent * 0.65)
+        : (i * 0.38));
 
     shells.push({
       x: startX,
@@ -125,8 +143,9 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
       vy,
       gravity,
       angle: Math.atan2(vy, vx),
-      handoffTime: fromWarship ? (i * ARENA3_SHIP_MORTAR_STAGGER + ARENA3_SHIP_MORTAR_ASCENT) : (i * 0.38),
+      handoffTime,
       hasVisibleApex: fromWarship,
+      fromAirship,
       approachProg: 0,
       enteredSky: false,
       detonated: false,
@@ -143,7 +162,10 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
   });
 
   if (owner && !owner.isBot && !owner.isRemote) {
-    triggerCombatFeedBanner('KILL', '[NALOT] SALWA MOŹDZIERZOWA W DRODZE...');
+    triggerCombatFeedBanner(
+      'KILL',
+      fromAirship ? '[NALOT VTOL] SALWA RAKIET Z ODDALI W DRODZE...' : '[NALOT] SALWA MOŹDZIERZOWA W DRODZE...'
+    );
   }
 
   const isHost = (typeof window !== 'undefined' && typeof window.isMatchHost === 'function') ? window.isMatchHost() : true;
@@ -221,7 +243,8 @@ export function updateMortarStrikes(dt = (1 / 60), combatants = []) {
           ARENA_PLATFORMS,
           null,
           combatants,
-          null
+          null,
+          'MORTAR'
         );
 
         triggerScreenShake(10);

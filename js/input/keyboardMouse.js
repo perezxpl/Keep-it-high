@@ -39,6 +39,7 @@ import { toggleWeaponEditor } from '../dev/weaponEditor.js';
 import {
   killstreakState,
   activateNextAvailableStreak,
+  activateVtolGunship,
   beginMortarCrosshairDrag,
   moveMortarCrosshairDrag,
   endMortarCrosshairDrag,
@@ -490,7 +491,9 @@ export function initKeyboardMouseHandlers({
     } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
       equipPocket1Slot(player, 1);
     } else if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
-      equipPocket1Slot(player, 2);
+      if (!activateVtolGunship()) {
+        equipPocket1Slot(player, 2);
+      }
     } else if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4' || e.code === 'KeyK') {
       const activated = activateNextAvailableStreak();
       if (!activated && (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4')) {
@@ -847,7 +850,13 @@ export function initKeyboardMouseHandlers({
       }
     }
 
-    // 0a. Obsługa kliknięcia myszą w widget serii zabójstw
+    // 0a. Obsługa kliknięcia myszą w widget serii zabójstw oraz przycisk #3 DZIALKO VTOL
+    const vb = killstreakState.vtolHudButtonBounds;
+    if (vb && e.clientX >= vb.x && e.clientX <= vb.x + vb.w &&
+      e.clientY >= vb.y && e.clientY <= vb.y + vb.h) {
+      activateVtolGunship();
+      return;
+    }
     const kb = killstreakState.hudButtonBounds;
     if (kb && e.clientX >= kb.x && e.clientX <= kb.x + kb.w &&
       e.clientY >= kb.y && e.clientY <= kb.y + kb.h) {

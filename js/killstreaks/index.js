@@ -20,10 +20,13 @@ export {
 
 export {
   initKillstreaks,
+  isArena1ActiveForKillstreaks,
   registerKillstreakKill,
   resetKillstreak,
   activateKillstreak,
   activateNextAvailableStreak,
+  grantVtolGunshipCharge,
+  activateVtolGunship,
   isKillstreakActive,
   getKillstreakTimeRemaining,
   updateKillstreaks,

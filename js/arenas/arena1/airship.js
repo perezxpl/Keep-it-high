@@ -28,6 +28,11 @@ export const ARENA_1_AIRSHIP_ANCHORS = {
   thrusters: [
     { name: 'thruster_L', u: 0.376, v: 0.778 },
     { name: 'thruster_R', u: 0.622, v: 0.776 }
+  ],
+  cannon: { name: 'cannon_nose', u: 0.500, v: 0.865 },
+  rocketPods: [
+    { name: 'pod_L', u: 0.285, v: 0.555 },
+    { name: 'pod_R', u: 0.715, v: 0.555 }
   ]
 };
 
@@ -228,8 +233,83 @@ export const arena1AirshipState = {
   hoverIndex: 0,
   visible: false,
   lastScreenRect: null,
+  lastDrawMetrics: null,
+  combatDirective: null,
   prngState: 0x5A17C301
 };
+
+export function setAirshipCombatDirective(directive) {
+  const s = arena1AirshipState;
+  if (!directive || typeof directive !== 'object') {
+    s.combatDirective = null;
+    return null;
+  }
+  s.combatDirective = {
+    mode: directive.mode || 'STRIKE_RUN',
+    x: clamp(typeof directive.x === 'number' ? directive.x : s.x, 350, 3650),
+    y: clamp(typeof directive.y === 'number' ? directive.y : s.y, 320, 2900),
+    depth: clamp(typeof directive.depth === 'number' ? directive.depth : 0.42, 0.18, 0.92),
+    followRate: clamp(typeof directive.followRate === 'number' ? directive.followRate : 3.4, 1.0, 8.0),
+    hoverAmp: clamp(typeof directive.hoverAmp === 'number' ? directive.hoverAmp : 7.5, 0, 14)
+  };
+  s.phase = s.combatDirective.mode;
+  return s.combatDirective;
+}
+
+export function clearAirshipCombatDirective() {
+  const s = arena1AirshipState;
+  if (!s.combatDirective && s.phase !== 'STRIKE_RUN' && s.phase !== 'GUNSHIP_SUPPORT') return;
+  s.combatDirective = null;
+  const corridor = AIRSHIP_CORRIDORS[s.routeIndex % AIRSHIP_CORRIDORS.length];
+  if (s.depth > 0.65) {
+    startPhaseTransition('DEPART', corridor.depart.x, corridor.depart.y, corridor.depart.depth, 3.8);
+  } else {
+    const deepDepth = 0.24 + nextDeterministicUnit(s) * 0.12;
+    startPhaseTransition('PATROL_DEEP', corridor.entry.x, corridor.entry.y, deepDepth, 4.4);
+  }
+}
+
+export function getAirshipAnchorScreenPos(anchor, metrics = arena1AirshipState.lastDrawMetrics) {
+  if (!anchor || !metrics) return null;
+  const lx = (anchor.u - 0.5) * metrics.drawW;
+  const ly = (anchor.v - 0.5) * metrics.drawH;
+  const cosR = Math.cos(metrics.rollAngle || 0);
+  const sinR = Math.sin(metrics.rollAngle || 0);
+  return {
+    x: metrics.screenX + (lx * cosR - ly * sinR),
+    y: metrics.screenY + (lx * sinR + ly * cosR),
+    drawW: metrics.drawW,
+    drawH: metrics.drawH
+  };
+}
+
+export function getAirshipAnchorWorldPos(anchor, camera = null) {
+  const s = arena1AirshipState;
+  const u = anchor ? anchor.u : 0.5;
+  const v = anchor ? anchor.v : 0.5;
+  const m = s.lastDrawMetrics;
+  if (m && m.zoom > 0) {
+    const sp = getAirshipAnchorScreenPos({ u, v }, m);
+    if (sp) {
+      return {
+        x: m.camX + sp.x / m.zoom,
+        y: m.camY + sp.y / m.zoom
+      };
+    }
+  }
+  const depthT = clamp((s.depth - 0.18) / (0.92 - 0.18), 0, 1);
+  const baseScale = 0.24 + 0.54 * depthT;
+  const drawW = HULL_BASE_W * baseScale;
+  const drawH = drawW * HULL_ASPECT;
+  const lx = (u - 0.5) * drawW;
+  const ly = (v - 0.5) * drawH;
+  const cosR = Math.cos(s.rollAngle || 0);
+  const sinR = Math.sin(s.rollAngle || 0);
+  return {
+    x: s.x + (lx * cosR - ly * sinR),
+    y: s.y + s.bobY + (lx * sinR + ly * cosR)
+  };
+}
 
 function startPhaseTransition(nextPhase, targetX, targetY, targetDepth, duration) {
   const s = arena1AirshipState;
@@ -261,6 +341,8 @@ export function resetArena1Airship() {
   s.rotorPhase = 0;
   s.visible = false;
   s.lastScreenRect = null;
+  s.lastDrawMetrics = null;
+  s.combatDirective = null;
 
   const firstHover = first.hover[0];
   startPhaseTransition('APPROACH', firstHover.x, firstHover.y, firstHover.depth, 4.2);
@@ -301,28 +383,36 @@ function advanceAirshipPhase() {
 export function updateArena1Airship(dt, animTime = 0) {
   const safeDt = Math.min(Math.max(dt || (1 / 60), 0.001), 0.05);
   const s = arena1AirshipState;
-
-  s.phaseTimer += safeDt;
-  if (s.phaseTimer >= s.phaseDuration) {
-    advanceAirshipPhase();
-  }
-
-  const rawT = clamp(s.phaseTimer / Math.max(0.1, s.phaseDuration), 0, 1);
-  // Gładka krzywa S (quintic smootherstep) dla bezwładności bez szarpnięć na końcach trasy
-  const smoothT = rawT * rawT * rawT * (rawT * (rawT * 6 - 15) + 10);
-
-  const desX = s.startX + (s.targetX - s.startX) * smoothT;
-  const desY = s.startY + (s.targetY - s.startY) * smoothT;
-  const desD = s.startDepth + (s.targetDepth - s.startDepth) * smoothT;
-
   const prevX = s.x;
   const prevY = s.y;
   const prevD = s.depth;
 
-  const follow = 1 - Math.exp(-safeDt * 4.2);
-  s.x = clamp(prevX + (desX - prevX) * follow, 350, 3650);
-  s.y = clamp(prevY + (desY - prevY) * follow, 320, 2900);
-  s.depth = clamp(prevD + (desD - prevD) * follow, 0.18, 0.94);
+  if (s.combatDirective) {
+    const dir = s.combatDirective;
+    s.phase = dir.mode || 'STRIKE_RUN';
+    const follow = 1 - Math.exp(-safeDt * (dir.followRate || 3.4));
+    s.x = clamp(prevX + (dir.x - prevX) * follow, 350, 3650);
+    s.y = clamp(prevY + (dir.y - prevY) * follow, 320, 2900);
+    s.depth = clamp(prevD + (dir.depth - prevD) * follow, 0.18, 0.94);
+  } else {
+    s.phaseTimer += safeDt;
+    if (s.phaseTimer >= s.phaseDuration) {
+      advanceAirshipPhase();
+    }
+
+    const rawT = clamp(s.phaseTimer / Math.max(0.1, s.phaseDuration), 0, 1);
+    // Gładka krzywa S (quintic smootherstep) dla bezwładności bez szarpnięć na końcach trasy
+    const smoothT = rawT * rawT * rawT * (rawT * (rawT * 6 - 15) + 10);
+
+    const desX = s.startX + (s.targetX - s.startX) * smoothT;
+    const desY = s.startY + (s.targetY - s.startY) * smoothT;
+    const desD = s.startDepth + (s.targetDepth - s.startDepth) * smoothT;
+
+    const follow = 1 - Math.exp(-safeDt * 4.2);
+    s.x = clamp(prevX + (desX - prevX) * follow, 350, 3650);
+    s.y = clamp(prevY + (desY - prevY) * follow, 320, 2900);
+    s.depth = clamp(prevD + (desD - prevD) * follow, 0.18, 0.94);
+  }
 
   const instVx = (s.x - prevX) / safeDt;
   const instVy = (s.y - prevY) / safeDt;
@@ -332,7 +422,7 @@ export function updateArena1Airship(dt, animTime = 0) {
   s.vy += (instVy - s.vy) * velBlend;
   s.vDepth += (instVd - s.vDepth) * velBlend;
 
-  const hoverScale = s.phase === 'HOVER_PATROL' ? 9.5 : 5.5;
+  const hoverScale = s.combatDirective ? (s.combatDirective.hoverAmp || 7.5) : (s.phase === 'HOVER_PATROL' ? 9.5 : 5.5);
   s.bobY = Math.sin(animTime * 1.45 + 0.4) * hoverScale + Math.cos(animTime * 0.72) * 3.0;
 
   const targetRoll = clamp(s.vx / 900, -0.18, 0.18);
@@ -340,7 +430,8 @@ export function updateArena1Airship(dt, animTime = 0) {
   s.rollAngle = clamp(s.rollAngle + (targetRoll - s.rollAngle) * rollBlend, -0.18, 0.18);
 
   const climbEffort = clamp(-s.vy / 260, -0.25, 0.65);
-  const spinSpeed = 24 + (1 + climbEffort) * 10 + (s.phase === 'APPROACH' ? 4 : 0);
+  const combatBoost = s.combatDirective ? 6 : 0;
+  const spinSpeed = 24 + (1 + climbEffort) * 10 + (s.phase === 'APPROACH' ? 4 : 0) + combatBoost;
   s.rotorPhase = (s.rotorPhase + safeDt * spinSpeed) % (Math.PI * 200);
 }
 
@@ -451,6 +542,21 @@ export function drawArena1Airship(ctx, camera, animTime = 0) {
 
   s.visible = true;
   s.lastScreenRect = { x: screenX - drawW * 0.5, y: screenY - drawH * 0.5, w: drawW, h: drawH };
+  s.lastDrawMetrics = {
+    screenX,
+    screenY,
+    drawW,
+    drawH,
+    rollAngle: s.rollAngle,
+    depth: s.depth,
+    zoom,
+    camX,
+    camY,
+    viewW,
+    viewH,
+    W,
+    H
+  };
 
   const fogAlpha = clamp((1 - s.depth) * 0.78, 0.04, 0.74);
   const hullAlpha = clamp(0.62 + 0.38 * depthT, 0.58, 1.0);

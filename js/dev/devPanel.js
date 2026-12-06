@@ -26,6 +26,7 @@ import { updateButtonLayout } from '../mobileControls.js';
 import { editorState, renderEditorPalette } from './obstacleEditor.js';
 import { isPerfMonitorEnabled, setPerfMonitorEnabled, togglePerfMonitor, copyPerfReportToClipboard } from './mobilePerfMonitor.js';
 import { isArena1DebugCollisionsEnabled, toggleArena1DebugCollisions } from '../arenas/arena1/state.js';
+import { spawnMortarStrike, activateVtolGunship, grantVtolGunshipCharge } from '../killstreaks/index.js';
 
 export function syncDevPanelPosition() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -477,6 +478,47 @@ export function initDevCollisionUI() {
     devA1ColBtn.addEventListener('click', handleA1Toggle);
     devA1ColBtn.addEventListener('touchend', handleA1Toggle);
     syncDevArena1CollisionButtonUI();
+  }
+
+  // Szybkie przyciski testowe VTOL Etap 4 dla ARENA_1 (dzialaja na telefonie bez wbijania serii)
+  if (devMenu && !document.getElementById('dev-a1-nalot-btn')) {
+    const nalotBtn = document.createElement('button');
+    nalotBtn.className = 'dev-btn';
+    nalotBtn.id = 'dev-a1-nalot-btn';
+    nalotBtn.title = 'ARENA_1: Szybki test nalotu VTOL z oddali (#2 NALOT)';
+    nalotBtn.style.cssText = 'border-color: #f97316; color: #fdba74; margin-left: 2px; font-weight: 700;';
+    nalotBtn.textContent = 'A1: #2 NALOT';
+    let lastNalotAt = 0;
+    const handleNalot = (e) => {
+      e.stopPropagation(); e.preventDefault();
+      const now = Date.now();
+      if (now - lastNalotAt < 250) return;
+      lastNalotAt = now;
+      const aimX = (player?.x || 2000) + (player?.facing || 1) * 260;
+      spawnMortarStrike(aimX, player);
+    };
+    nalotBtn.addEventListener('click', handleNalot);
+    nalotBtn.addEventListener('touchend', handleNalot);
+    devMenu.appendChild(nalotBtn);
+
+    const vtolBtn = document.createElement('button');
+    vtolBtn.className = 'dev-btn';
+    vtolBtn.id = 'dev-a1-vtol-btn';
+    vtolBtn.title = 'ARENA_1: Przyznaj / Odpal #3 DZIALKO VTOL (30s wsparcia)';
+    vtolBtn.style.cssText = 'border-color: #14b8a6; color: #5eead4; margin-left: 2px; font-weight: 700;';
+    vtolBtn.textContent = 'A1: #3 DZIALKO';
+    let lastVtolAt = 0;
+    const handleVtol = (e) => {
+      e.stopPropagation(); e.preventDefault();
+      const now = Date.now();
+      if (now - lastVtolAt < 250) return;
+      lastVtolAt = now;
+      grantVtolGunshipCharge('DEV', { force: true });
+      activateVtolGunship(player, { fromDev: true, force: true });
+    };
+    vtolBtn.addEventListener('click', handleVtol);
+    vtolBtn.addEventListener('touchend', handleVtol);
+    devMenu.appendChild(vtolBtn);
   }
 }
 

@@ -81,6 +81,20 @@ export const KILLSTREAKS = [
     bgTint: 'rgba(46, 34, 8, 0.94)',
     desc: 'Ciężki pancerz balistyczny (250 HP) oraz wielolufowy Minigun kosztem obniżonej mobilności operatora.',
     implemented: true
+  },
+  {
+    id: 'VTOL_GUNSHIP',
+    name: 'Dzialko VTOL',
+    tag: '[VTOL]',
+    short: 'DZIALKO',
+    killsRequired: 7,
+    duration: 30,
+    icon: '*',
+    accent: '#14b8a6',
+    bgTint: 'rgba(8, 44, 42, 0.94)',
+    desc: 'Bliskie wsparcie autonomicznego dzialka pokladowego VTOL przez 30 s (wylacznie Gory Alleluja).',
+    implemented: true,
+    arenaOnly: 'ARENA_1'
   }
 ];
 
@@ -92,7 +106,7 @@ const _loadoutListeners = new Set();
 
 function normalizeEquippedKillstreakIds(ids) {
   if (!Array.isArray(ids)) return [];
-  const validSet = new Set(KILLSTREAKS.map(k => k.id));
+  const validSet = new Set(KILLSTREAKS.filter(k => !k.arenaOnly).map(k => k.id));
   const unique = [];
   for (const id of ids) {
     if (typeof id === 'string' && validSet.has(id) && !unique.includes(id)) {
@@ -178,6 +192,8 @@ export const killstreakState = {
 
   // Współrzędne klikalnego widgetu HUD na ekranie (dla myszy i dotyku)
   hudButtonBounds: null,
+  vtolGunshipReady: 0,
+  vtolHudButtonBounds: null,
 
   // Tryb celowania nalotu moździerzowego (duży czerwony celownik, przytrzymanie i przeciąganie)
   mortarTargeting: false,

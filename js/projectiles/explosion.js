@@ -247,6 +247,7 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
 
       if (ch.hp <= 0 && !ch.isDead && !ch.isAcidDying && (!ch.acidDeath || !ch.acidDeath.active)) {
         ch.isDead = true;
+        ch.killedByKillstreak = (sourceWeapon === 'MORTAR');
         ch.killerBulletId = null;
         ch.killedByHeadshot = false;
         const curArena = getActiveArena?.();

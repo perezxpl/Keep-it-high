@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { killstreakState, getKillstreakDef, getEquippedKillstreakDefs, getNextKillstreakGoal } from './state.js';
-import { isKillstreakActive } from './logic.js';
+import { isKillstreakActive, isArena1ActiveForKillstreaks } from './logic.js';
 import { isTouchDevice } from '../config.js';
 import { W as stateW, H as stateH } from '../world/state.js';
 import { camera as globalCamera, worldToScreen } from '../camera.js';
@@ -13,6 +13,7 @@ import { drawMortarStrikes, drawAttackDrones, activeAttackDrones } from './suppo
 import { drawSentryGuns, activeSentryGuns } from './sentryGun.js';
 import { drawForegroundShipDrones } from './droneTransports.js';
 import { isGamepadPrimaryInput } from '../input/gamepad.js';
+import { getArena1VtolGunshipStatus } from '../arenas/arena1/airshipCombat.js';
 
 export function drawKillstreakVectorIcon(ctx, streakId, cx, cy, radius = 8, color = '#00e5ff') {
   ctx.save();
@@ -80,6 +81,17 @@ export function drawKillstreakVectorIcon(ctx, streakId, cx, cy, radius = 8, colo
     ctx.beginPath();
     ctx.arc(0, radius * 0.56, radius * 0.16, 0, Math.PI * 2);
     ctx.fill();
+  } else if (streakId === 'VTOL_GUNSHIP') {
+    // Sylwetka VTOL 2.5D + lufa dzialka pokladowego (ZERO EMOJIS)
+    ctx.beginPath();
+    ctx.arc(-radius * 0.62, -radius * 0.25, radius * 0.28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(radius * 0.62, -radius * 0.25, radius * 0.28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillRect(-radius * 0.72, -radius * 0.14, radius * 1.44, radius * 0.28);
+    ctx.fillRect(-radius * 0.24, -radius * 0.36, radius * 0.48, radius * 0.68);
+    ctx.fillRect(-radius * 0.08, radius * 0.32, radius * 0.16, radius * 0.56);
   } else if (streakId === 'JUGGERNAUT') {
     ctx.beginPath();
     ctx.moveTo(0, -radius * 0.85);
@@ -144,6 +156,18 @@ function collectActiveTimedStreaks(player) {
         timeRemaining: pSentry.life,
         duration: pSentry.totalLife || 30,
         color: '#38bdf8'
+      });
+    }
+  }
+  if (isArena1ActiveForKillstreaks()) {
+    const vtolStatus = getArena1VtolGunshipStatus(player);
+    if (vtolStatus && vtolStatus.active && vtolStatus.timeRemaining > 0) {
+      list.push({
+        id: 'VTOL_GUNSHIP',
+        short: 'VTOL',
+        timeRemaining: vtolStatus.timeRemaining,
+        duration: vtolStatus.duration || 30,
+        color: '#14b8a6'
       });
     }
   }
@@ -511,6 +535,114 @@ function drawKillstreakNotificationBanner(ctx, W, H, isMobile, uiAnim) {
  * @param {HTMLCanvasElement} canvas
  * @param {object} player
  */
+function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, isTargetingMortar, player) {
+  killstreakState.vtolHudButtonBounds = null;
+  if (!isArena1ActiveForKillstreaks()) return rightEdgeX;
+  if (isMobile && isTargetingMortar) return rightEdgeX;
+
+  const readyCount = killstreakState.vtolGunshipReady || 0;
+  const vtolStatus = getArena1VtolGunshipStatus(player);
+  const isActive = !!(vtolStatus && vtolStatus.active && vtolStatus.timeRemaining > 0);
+  if (readyCount <= 0 && !isActive) return rightEdgeX;
+
+  const nowMs = performance.now();
+  const pulse = 0.58 + 0.42 * Math.sin(nowMs * 0.0085);
+  const accent = '#14b8a6';
+
+  if (isMobile) {
+    // Na mobile pokazujemy chip #3 DZIALKO obok prawego gornego widgetu
+    // Gdy trwa 30s i brak gotowego zapasowego ladunku, pigułka VTOL 24s z activeTimers juz jest widoczna
+    if (readyCount <= 0) return rightEdgeX;
+    const btnW = 90;
+    const btnH = 22;
+    const btnX = rightEdgeX - btnW;
+    const btnY = 5;
+
+    killstreakState.vtolHudButtonBounds = { x: btnX, y: btnY, w: btnW, h: btnH };
+
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(btnX, btnY, btnW, btnH, 4);
+    else ctx.rect(btnX, btnY, btnW, btnH);
+    ctx.fillStyle = 'rgba(8, 44, 42, 0.88)';
+    ctx.fill();
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(btnX + 1, btnY + 2, 2.5, btnH - 4);
+
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.78 + pulse * 0.22;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    ctx.globalAlpha = 1.0;
+
+    drawKillstreakVectorIcon(ctx, 'VTOL_GUNSHIP', btnX + 13, btnY + btnH / 2, 5.2, accent);
+    ctx.font = '900 8px monospace';
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('#3 DZIALKO', btnX + 22, btnY + btnH / 2 + 0.5);
+
+    if (readyCount > 1) {
+      ctx.font = 'bold 7px monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.textAlign = 'right';
+      ctx.fillText(`x${readyCount}`, btnX + btnW - 4, btnY + btnH / 2 + 0.5);
+    }
+    return btnX - 5;
+  }
+
+  // Desktop: prawy gorny rog HUD w stylu karty #2 NALOT
+  const btnW = 166;
+  const btnH = 42;
+  const btnX = W - btnW - 20;
+  const btnY = 14;
+
+  if (readyCount > 0 && !isActive) {
+    killstreakState.vtolHudButtonBounds = { x: btnX, y: btnY, w: btnW, h: btnH };
+  } else if (readyCount > 0) {
+    killstreakState.vtolHudButtonBounds = { x: btnX, y: btnY, w: btnW, h: btnH };
+  }
+
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(btnX, btnY, btnW, btnH, 6);
+  else ctx.rect(btnX, btnY, btnW, btnH);
+  ctx.fillStyle = 'rgba(8, 44, 42, 0.92)';
+  ctx.fill();
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(btnX + 1, btnY + 3, 3.5, btnH - 6);
+
+  ctx.strokeStyle = accent;
+  ctx.globalAlpha = isActive ? 0.92 : (0.76 + pulse * 0.24);
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+  ctx.globalAlpha = 1.0;
+
+  drawKillstreakVectorIcon(ctx, 'VTOL_GUNSHIP', btnX + 21, btnY + btnH / 2, 9.2, accent);
+
+  ctx.font = 'bold 11px monospace';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('#3 DZIALKO', btnX + 39, btnY + 7);
+
+  ctx.font = 'bold 8.5px monospace';
+  ctx.fillStyle = accent;
+  if (isActive) {
+    const tLeft = Math.ceil(vtolStatus.timeRemaining);
+    const ratio = Math.max(0, Math.min(1, vtolStatus.timeRemaining / Math.max(1, vtolStatus.duration)));
+    ctx.fillText(`VTOL ${tLeft}s`, btnX + 39, btnY + 23);
+    ctx.fillStyle = 'rgba(20, 184, 166, 0.28)';
+    ctx.fillRect(btnX + 39, btnY + btnH - 6, btnW - 48, 2.5);
+    ctx.fillStyle = accent;
+    ctx.fillRect(btnX + 39, btnY + btnH - 6, (btnW - 48) * ratio, 2.5);
+  } else {
+    ctx.fillText(readyCount > 1 ? `[KLAWISZ 3] x${readyCount}` : '[KLAWISZ 3 / KLIK]', btnX + 39, btnY + 23);
+  }
+
+  return rightEdgeX;
+}
+
 export function drawKillstreakHUD(ctx, canvas, player) {
   if (typeof window !== 'undefined' && window.isMenuShowcase) return;
   if (!player) return;
@@ -522,12 +654,14 @@ export function drawKillstreakHUD(ctx, canvas, player) {
   );
 
   ctx.save();
+  killstreakState.vtolHudButtonBounds = null;
 
   const hasReadyStreak = (killstreakState.availableStreaks && killstreakState.availableStreaks.length > 0);
   const readyStreakId = hasReadyStreak ? killstreakState.availableStreaks[0] : null;
   const readyDef = readyStreakId ? getKillstreakDef(readyStreakId) : null;
   const uiAnim = killstreakState.uiAnim || {};
   const activeTimers = collectActiveTimedStreaks(player);
+  const isTargetingMortar = (readyStreakId === 'MORTAR_STRIKE' && killstreakState.mortarTargeting);
 
   // -------------------------------------------------------------------------
   // SMART-HIDE NA EKRANACH MOBILNYCH:
@@ -539,8 +673,10 @@ export function drawKillstreakHUD(ctx, canvas, player) {
   if (isMobile && !hasReadyStreak) {
     killstreakState.hudButtonBounds = null;
 
-    // Kompaktowe pigułki aktywnych systemów wsparcia obok przycisku pauzy
     let pillXCursor = W - 36;
+    pillXCursor = drawVtolArena1HudButton(ctx, W, H, true, pillXCursor, isTargetingMortar, player);
+
+    // Kompaktowe pigułki aktywnych systemów wsparcia obok przycisku pauzy
     for (let tIdx = 0; tIdx < activeTimers.length; tIdx++) {
       const tItem = activeTimers[tIdx];
       const timeLeft = Math.ceil(Math.max(0, tItem.timeRemaining));
@@ -592,7 +728,8 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     h: widgetH
   };
 
-  const isTargetingMortar = (readyStreakId === 'MORTAR_STRIKE' && killstreakState.mortarTargeting);
+  const isTargetingMortarCheck = (readyStreakId === 'MORTAR_STRIKE' && killstreakState.mortarTargeting);
+  const vtolLeftCursor = drawVtolArena1HudButton(ctx, W, H, isMobile, isMobile ? (posX - 5) : W, isTargetingMortarCheck, player);
   const nowMs = performance.now();
   const unlockPop = Math.max(0, uiAnim.unlockPop || 0);
   const killBump = Math.max(0, uiAnim.killBump || 0);
@@ -874,10 +1011,10 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     }
   }
 
-  // 4. WSKAŹNIKI CZASU AKTYWNYCH SYSTEMÓW WSPARCIA (UAV / DRON / SENTRY)
+  // 4. WSKAŹNIKI CZASU AKTYWNYCH SYSTEMÓW WSPARCIA (UAV / DRON / SENTRY / VTOL)
   if (activeTimers.length > 0 && !(isMobile && isTargetingMortar)) {
     if (isMobile) {
-      let pillRight = posX - 5;
+      let pillRight = vtolLeftCursor;
       for (let tIdx = 0; tIdx < activeTimers.length; tIdx++) {
         const tItem = activeTimers[tIdx];
         const timeLeft = Math.ceil(Math.max(0, tItem.timeRemaining));

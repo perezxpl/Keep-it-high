@@ -12,12 +12,17 @@ import {
   drawArena1Airship,
   prepareArena1AirshipBuffers
 } from './airship.js';
+import {
+  drawArena1AirshipCombatBackdrop,
+  prepareArena1AirshipCombatBuffers
+} from './airshipCombat.js';
 
 const BG_IMAGE_URL = 'assets/arena1_bg.webp';
 
-// Etap 3: Statek szturmowy VTOL 2.5D w tle (ZA 9 gorami, PRZED arena1_bg.webp)
+// Etap 3/4: Statek szturmowy VTOL 2.5D w tle (ZA 9 gorami, PRZED arena1_bg.webp) + efekty bojowe kadluba
 export function drawArena1BackAirspace(ctx, camera, animTime = 0) {
   drawArena1Airship(ctx, camera, animTime);
+  drawArena1AirshipCombatBackdrop(ctx, camera, animTime);
 }
 
 let _bgImg = null;
@@ -83,6 +88,7 @@ if (typeof window !== 'undefined') {
 export function prepareArena1BackgroundCache() {
   ensureBackgroundAsset();
   prepareArena1AirshipBuffers();
+  prepareArena1AirshipCombatBuffers();
   if (typeof document === 'undefined') return;
   getSoftCloudPuffCanvas();
   getSoftSprayPuffCanvas();

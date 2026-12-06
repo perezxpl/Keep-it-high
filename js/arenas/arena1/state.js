@@ -11,6 +11,10 @@ import {
   resetArena1Airship,
   updateArena1Airship
 } from './airship.js';
+import {
+  resetArena1AirshipCombat,
+  updateArena1AirshipCombat
+} from './airshipCombat.js';
 import { triggerScreenShake } from '../../camera.js';
 import { combatFeedState } from '../../ui/combatFeed.js';
 import { spawnConcreteDebris } from '../../particles.js';
@@ -88,6 +92,7 @@ export function resetArena1() {
     syncBrokenCoverToActivePlatforms(cov);
   }
   resetArena1Airship();
+  resetArena1AirshipCombat();
 }
 
 export function spawnArena1CloudPlunge(x, y, impactVy = 6) {
@@ -209,6 +214,7 @@ export function updateArena1(dt, combatants) {
   const safeDt = Math.min(dt || (1 / 60), 0.05);
   arena1State.animTime += safeDt;
   arena1State.windPhase += safeDt * 1.4;
+  updateArena1AirshipCombat(safeDt, combatants, arena1State.animTime);
   updateArena1Airship(safeDt, arena1State.animTime);
 
   // Aktualizacja reaktywnej kurtyny lian w Rozerwanej Gorze
