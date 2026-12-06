@@ -30,6 +30,18 @@ export const VTOL_STRIKE_LEAD_TIME = 0.85;
 export const VTOL_STRIKE_STAGGER = 0.28;
 export const VTOL_STRIKE_ASCENT = 0.68;
 
+// Parametry stabilnego, dowodczego pulapu ogniowego #3 DZIALKO VTOL
+export const VTOL_GUNSHIP_FLIGHT_TUNING = {
+  minY: 440,
+  maxY: 1620,
+  altOffsetY: 340,
+  deadzoneX: 280,
+  deadzoneY: 170,
+  holdLosRange: 960,
+  regroupPauseSec: 0.75,
+  ownerBiasWeight: 0.55
+};
+
 let _muzzleFlashCanvas = null;
 let _rocketGlowCanvas = null;
 let _smokePuffCanvas = null;
@@ -210,6 +222,10 @@ export const arena1AirshipCombatState = {
     burstCooldown: 0,
     lockedTarget: null,
     orbitPhase: 0,
+    holdX: 2000,
+    holdY: 960,
+    regroupTimer: 0,
+    lastTargetRef: null,
     muzzleFlashTimer: 0,
     recoilOffset: 0,
     killsCount: 0,
@@ -242,6 +258,10 @@ export function resetArena1AirshipCombat() {
   st.gunship.burstCooldown = 0;
   st.gunship.lockedTarget = null;
   st.gunship.orbitPhase = 0;
+  st.gunship.holdX = 2000;
+  st.gunship.holdY = 960;
+  st.gunship.regroupTimer = 0;
+  st.gunship.lastTargetRef = null;
   st.gunship.muzzleFlashTimer = 0;
   st.gunship.recoilOffset = 0;
   st.gunship.killsCount = 0;
@@ -330,10 +350,9 @@ export function triggerArena1AirshipStrike(targetX = 2000, destYs = [], offsets 
     setAirshipCombatDirective({
       mode: 'STRIKE_RUN',
       x: clamp(safeTargetX, 520, 3480),
-      y: clamp(minDestY - 640, 380, 1780),
+      y: clamp(minDestY - 620, 440, 1480),
       depth: 0.42,
-      followRate: 3.8,
-      hoverAmp: 5.5
+      hoverAmp: 4.0
     });
   }
 
@@ -361,6 +380,8 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
   g.burstCooldown = 0;
   g.lockedTarget = null;
   g.orbitPhase = 0;
+  g.regroupTimer = 0;
+  g.lastTargetRef = null;
   g.muzzleFlashTimer = 0;
   g.recoilOffset = 0;
   g.killsCount = 0;
@@ -369,14 +390,15 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
   st.mode = 'GUNSHIP_SUPPORT';
 
   const anchorX = owner && typeof owner.x === 'number' ? owner.x : arena1AirshipState.x;
-  const anchorY = owner && typeof owner.y === 'number' ? owner.y : 1600;
+  const anchorY = owner && typeof owner.y === 'number' ? owner.y : 1200;
+  g.holdX = clamp(anchorX, 480, 3520);
+  g.holdY = clamp(anchorY - VTOL_GUNSHIP_FLIGHT_TUNING.altOffsetY, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY);
   setAirshipCombatDirective({
     mode: 'GUNSHIP_SUPPORT',
-    x: clamp(anchorX, 480, 3520),
-    y: clamp(anchorY - 380, 380, 2320),
+    x: g.holdX,
+    y: g.holdY,
     depth: 0.88,
-    followRate: 3.1,
-    hoverAmp: 6.5
+    hoverAmp: 4.8
   });
 
   if (owner && !owner.isBot && !owner.isRemote) {
@@ -415,22 +437,30 @@ function isHostileToVtol(candidate, owner, ownerTeam) {
 function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos) {
   if (!Array.isArray(combatants) || combatants.length === 0) return { bestLos: null, bestAny: null };
   let bestLos = null;
-  let bestLosDist = Infinity;
+  let bestLosScore = Infinity;
   let bestAny = null;
-  let bestAnyDist = Infinity;
+  let bestAnyScore = Infinity;
+
+  const hasOwnerPos = !!(owner && typeof owner.x === 'number' && typeof owner.y === 'number');
+  const ownerX = hasOwnerPos ? (owner.x + (owner.w || 28) * 0.5) : muzzlePos.x;
+  const ownerY = hasOwnerPos ? (owner.y + (owner.h || 68) * 0.5) : muzzlePos.y;
+  const bias = VTOL_GUNSHIP_FLIGHT_TUNING.ownerBiasWeight;
 
   for (let i = 0; i < combatants.length; i++) {
     const c = combatants[i];
     if (!isHostileToVtol(c, owner, ownerTeam)) continue;
     const tx = (c.x || 0) + (c.w || 28) * 0.5;
     const ty = (c.y || 0) + (c.h || 68) * 0.42;
-    const d = Math.hypot(tx - muzzlePos.x, ty - muzzlePos.y);
-    if (d < bestAnyDist) {
-      bestAnyDist = d;
+    const dMuzzle = Math.hypot(tx - muzzlePos.x, ty - muzzlePos.y);
+    const dOwner = hasOwnerPos ? Math.hypot(tx - ownerX, ty - ownerY) : dMuzzle;
+    // Preferuj cele w rejonie aktywnej walki wlasciciela, by VTOL nie uciekal na drugi kraniec mapy
+    const score = dMuzzle * (1 - bias) + dOwner * bias;
+    if (score < bestAnyScore) {
+      bestAnyScore = score;
       bestAny = c;
     }
-    if (d < bestLosDist && hasArena1VtolLineOfSight(muzzlePos.x, muzzlePos.y, tx, ty)) {
-      bestLosDist = d;
+    if (score < bestLosScore && hasArena1VtolLineOfSight(muzzlePos.x, muzzlePos.y, tx, ty)) {
+      bestLosScore = score;
       bestLos = c;
     }
   }
@@ -502,6 +532,8 @@ function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX) {
     target.respawnTimer = 180;
     target.deathImpulse = { vx: shotDirX * 4.2, vy: -3.0 };
     arena1AirshipCombatState.gunship.killsCount++;
+    // Naturalna pauza przegrupowania (0.75s zawisu/dryfu) po zabiciu celu
+    arena1AirshipCombatState.gunship.regroupTimer = VTOL_GUNSHIP_FLIGHT_TUNING.regroupPauseSec;
     if (typeof target.die === 'function') {
       target.die();
     }
@@ -632,21 +664,57 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
       const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
       const muzzlePos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, cam);
       const { bestLos, bestAny } = acquireVtolTarget(combatants, g.owner, g.ownerTeam, muzzlePos);
-      g.lockedTarget = bestLos;
 
-      const focusEntity = bestLos || bestAny || g.owner;
-      const focusX = (focusEntity && typeof focusEntity.x === 'number') ? focusEntity.x : 2000;
-      const focusY = (focusEntity && typeof focusEntity.y === 'number') ? focusEntity.y : 1600;
-      const orbitOffsetX = Math.sin(g.orbitPhase) * (bestLos ? 140 : 280);
-      const desiredY = clamp(focusY - (bestLos ? 390 : 520) + Math.cos(g.orbitPhase * 1.4) * 55, 360, 2380);
-      const desiredX = clamp(focusX + orbitOffsetX, 460, 3540);
+      // Jesli poprzedni namierzony cel wlasnie zginal (nawet z innego zrodla), wprowadz pauze przegrupowania
+      if (g.lastTargetRef && g.lastTargetRef.isDead && g.regroupTimer <= 0) {
+        g.regroupTimer = VTOL_GUNSHIP_FLIGHT_TUNING.regroupPauseSec;
+      }
+      g.lockedTarget = bestLos;
+      if (bestLos) {
+        g.lastTargetRef = bestLos;
+      }
+
+      if (g.regroupTimer > 0) {
+        g.regroupTimer = Math.max(0, g.regroupTimer - safeDt);
+      } else {
+        const tune = VTOL_GUNSHIP_FLIGHT_TUNING;
+        const focusEntity = bestLos || bestAny || g.owner;
+        if (focusEntity && typeof focusEntity.x === 'number' && typeof focusEntity.y === 'number') {
+          const fx = focusEntity.x + (focusEntity.w || 28) * 0.5;
+          const fy = focusEntity.y + (focusEntity.h || 68) * 0.42;
+          const idealX = clamp(fx, 480, 3520);
+          // Stabilny, dowodczy pulap ogniowy (440..1620), zawsze 260..420 px ponad celem (nigdy w dol przepasci)
+          const idealY = clamp(fy - tune.altOffsetY, tune.minY, tune.maxY);
+
+          const distToTarget = Math.hypot(fx - muzzlePos.x, fy - muzzlePos.y);
+          const hasCloseLos = !!(bestLos && distToTarget <= tune.holdLosRange);
+          const dxFromHold = Math.abs(idealX - g.holdX);
+          const dyFromHold = Math.abs(idealY - g.holdY);
+
+          if (hasCloseLos) {
+            // Duza martwa strefa (deadzone): gdy cel jest juz w czystym LOS i zasiegu, gunship spokojnie wisi/dryfuje
+            if (dxFromHold > tune.deadzoneX) {
+              g.holdX = clamp(g.holdX + (idealX - g.holdX) * Math.min(1, safeDt * 1.1), 480, 3520);
+            }
+            if (dyFromHold > tune.deadzoneY) {
+              g.holdY = clamp(g.holdY + (idealY - g.holdY) * Math.min(1, safeDt * 0.85), tune.minY, tune.maxY);
+            }
+          } else {
+            // Spokojna korekta pozycji w kierunku sektora celu (bez nerwowego zrywania sie)
+            g.holdX = clamp(g.holdX + (idealX - g.holdX) * Math.min(1, safeDt * 1.4), 480, 3520);
+            g.holdY = clamp(g.holdY + (idealY - g.holdY) * Math.min(1, safeDt * 1.1), tune.minY, tune.maxY);
+          }
+        }
+      }
+
+      const slowDriftX = Math.sin(g.orbitPhase * 0.48) * 46;
+      const slowDriftY = Math.cos(g.orbitPhase * 0.36) * 18;
       setAirshipCombatDirective({
         mode: 'GUNSHIP_SUPPORT',
-        x: desiredX,
-        y: desiredY,
-        depth: bestLos ? 0.88 : 0.84,
-        followRate: 3.1,
-        hoverAmp: 7.0
+        x: clamp(g.holdX + slowDriftX, 460, 3540),
+        y: clamp(g.holdY + slowDriftY, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY),
+        depth: bestLos ? 0.88 : 0.85,
+        hoverAmp: 4.8
       });
 
       if (g.fireCooldown > 0) {
@@ -767,23 +835,79 @@ export function drawArena1AirshipCombatWorld(ctx) {
 
   ctx.save();
   try {
-    // 1. Smugacze dzialka pokladowego VTOL (bez gradientow i bez shadowBlur)
+    // 0. Wyrazny czerwony laser namierzania gunshipa (3 warstwy kontrastu na jasnym niebie, zero shadowBlur/gradientow)
+    const g = st.gunship;
+    if (g.active && g.lockedTarget && !g.lockedTarget.isDead) {
+      const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
+      const muzzlePos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, cam);
+      const tx = (g.lockedTarget.x || 0) + (g.lockedTarget.w || 28) * 0.5;
+      const ty = (g.lockedTarget.y || 0) + (g.lockedTarget.h || 68) * 0.42;
+      const obsHit = traceArena1VtolObstacleRay(muzzlePos.x, muzzlePos.y, tx, ty);
+      const lx1 = obsHit ? obsHit.x : tx;
+      const ly1 = obsHit ? obsHit.y : ty;
+
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.42;
+      ctx.strokeStyle = '#180507';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(muzzlePos.x, muzzlePos.y);
+      ctx.lineTo(lx1, ly1);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.82;
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(muzzlePos.x, muzzlePos.y);
+      ctx.lineTo(lx1, ly1);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.94;
+      ctx.strokeStyle = '#fecaca';
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.moveTo(muzzlePos.x, muzzlePos.y);
+      ctx.lineTo(lx1, ly1);
+      ctx.stroke();
+
+      // Krotki taktyczny krzyz namierzania na celu (proste fillRect, zero gradientow)
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(lx1 - 10, ly1 - 1, 6, 2);
+      ctx.fillRect(lx1 + 4, ly1 - 1, 6, 2);
+      ctx.fillRect(lx1 - 1, ly1 - 10, 2, 6);
+      ctx.fillRect(lx1 - 1, ly1 + 4, 2, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(lx1 - 1.5, ly1 - 1.5, 3, 3);
+    }
+
+    // 1. Smugacze dzialka pokladowego VTOL (ciemna obwodka kontrastowa + ognisty rdzen, zero gradientow/shadowBlur)
     if (st.tracers.length > 0) {
       ctx.lineCap = 'round';
       for (let i = 0; i < st.tracers.length; i++) {
         const tr = st.tracers[i];
         const a = clamp(tr.life / tr.maxLife, 0, 1);
-        ctx.globalAlpha = a * 0.45;
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 4.5;
+
+        ctx.globalAlpha = a * 0.48;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 6.2;
         ctx.beginPath();
         ctx.moveTo(tr.x0, tr.y0);
         ctx.lineTo(tr.x1, tr.y1);
         ctx.stroke();
 
-        ctx.globalAlpha = a * 0.96;
-        ctx.strokeStyle = '#fef3c7';
-        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = a * 0.88;
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(tr.x0, tr.y0);
+        ctx.lineTo(tr.x1, tr.y1);
+        ctx.stroke();
+
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = '#fffbeb';
+        ctx.lineWidth = 1.9;
         ctx.beginPath();
         ctx.moveTo(tr.x0, tr.y0);
         ctx.lineTo(tr.x1, tr.y1);

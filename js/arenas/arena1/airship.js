@@ -10,6 +10,30 @@ const VTOL_HULL_URL = 'assets/arena1_vtol_hull.webp';
 const HULL_BASE_W = 620;
 const HULL_ASPECT = 294 / 768;
 
+// Ciezka kinematyka lotu gunshipa (twarde limity predkosci i przyspieszen, zero efektu ping-ponga)
+export const ARENA_1_AIRSHIP_PHYSICS = {
+  GUNSHIP_SUPPORT: {
+    maxVx: 195,
+    maxVy: 105,
+    maxAccelX: 230,
+    maxAccelY: 145,
+    maxVDepth: 0.36,
+    maxAccelDepth: 0.65
+  },
+  STRIKE_RUN: {
+    maxVx: 470,
+    maxVy: 105,
+    maxAccelX: 380,
+    maxAccelY: 150,
+    maxVDepth: 0.42,
+    maxAccelDepth: 0.75
+  },
+  maxRollRad: 0.14,
+  rollLerpRate: 1.9,
+  maxRollRate: 0.28,
+  cullPadPx: 150
+};
+
 // Znormalizowane kotwice (u, v) w [0..1] skalibrowane 1:1 na assets/arena1_vtol_hull.webp
 export const ARENA_1_AIRSHIP_ANCHORS = {
   rotors: [
@@ -380,6 +404,20 @@ function advanceAirshipPhase() {
   }
 }
 
+function stepAxisKinematic(pos, vel, target, maxSpeed, maxAccel, dt, minPos, maxPos, eps = 1.0) {
+  const err = target - pos;
+  const absErr = Math.abs(err);
+  // Krytycznie tlumiona krzywa hamowania bez przeregulowania (brak efektu sprezyny)
+  const brakeSpeed = Math.sqrt(2 * (maxAccel * 0.72) * absErr);
+  const desVel = absErr < eps ? 0 : Math.sign(err) * Math.min(maxSpeed, brakeSpeed);
+  const maxDv = maxAccel * dt;
+  const dv = clamp(desVel - vel, -maxDv, maxDv);
+  const nextVel = clamp(vel + dv, -maxSpeed, maxSpeed);
+  const nextPos = clamp(pos + nextVel * dt, minPos, maxPos);
+  const clampedVel = (nextPos === minPos && nextVel < 0) || (nextPos === maxPos && nextVel > 0) ? 0 : nextVel;
+  return { pos: nextPos, vel: clampedVel };
+}
+
 export function updateArena1Airship(dt, animTime = 0) {
   const safeDt = Math.min(Math.max(dt || (1 / 60), 0.001), 0.05);
   const s = arena1AirshipState;
@@ -390,10 +428,25 @@ export function updateArena1Airship(dt, animTime = 0) {
   if (s.combatDirective) {
     const dir = s.combatDirective;
     s.phase = dir.mode || 'STRIKE_RUN';
-    const follow = 1 - Math.exp(-safeDt * (dir.followRate || 3.4));
-    s.x = clamp(prevX + (dir.x - prevX) * follow, 350, 3650);
-    s.y = clamp(prevY + (dir.y - prevY) * follow, 320, 2900);
-    s.depth = clamp(prevD + (dir.depth - prevD) * follow, 0.18, 0.94);
+    const prof = (dir.mode === 'GUNSHIP_SUPPORT')
+      ? ARENA_1_AIRSHIP_PHYSICS.GUNSHIP_SUPPORT
+      : ARENA_1_AIRSHIP_PHYSICS.STRIKE_RUN;
+
+    const maxVx = typeof dir.maxVx === 'number' ? Math.min(dir.maxVx, prof.maxVx) : prof.maxVx;
+    const maxVy = typeof dir.maxVy === 'number' ? Math.min(dir.maxVy, prof.maxVy) : prof.maxVy;
+    const maxAx = typeof dir.maxAccelX === 'number' ? Math.min(dir.maxAccelX, prof.maxAccelX) : prof.maxAccelX;
+    const maxAy = typeof dir.maxAccelY === 'number' ? Math.min(dir.maxAccelY, prof.maxAccelY) : prof.maxAccelY;
+
+    const stepX = stepAxisKinematic(prevX, s.vx, dir.x, maxVx, maxAx, safeDt, 350, 3650, 1.0);
+    const stepY = stepAxisKinematic(prevY, s.vy, dir.y, maxVy, maxAy, safeDt, 320, 2900, 1.0);
+    const stepD = stepAxisKinematic(prevD, s.vDepth, dir.depth, prof.maxVDepth, prof.maxAccelDepth, safeDt, 0.18, 0.94, 0.002);
+
+    s.x = stepX.pos;
+    s.vx = stepX.vel;
+    s.y = stepY.pos;
+    s.vy = stepY.vel;
+    s.depth = stepD.pos;
+    s.vDepth = stepD.vel;
   } else {
     s.phaseTimer += safeDt;
     if (s.phaseTimer >= s.phaseDuration) {
@@ -412,22 +465,26 @@ export function updateArena1Airship(dt, animTime = 0) {
     s.x = clamp(prevX + (desX - prevX) * follow, 350, 3650);
     s.y = clamp(prevY + (desY - prevY) * follow, 320, 2900);
     s.depth = clamp(prevD + (desD - prevD) * follow, 0.18, 0.94);
+
+    const instVx = (s.x - prevX) / safeDt;
+    const instVy = (s.y - prevY) / safeDt;
+    const instVd = (s.depth - prevD) / safeDt;
+    const velBlend = 1 - Math.exp(-safeDt * 5.0);
+    s.vx += (instVx - s.vx) * velBlend;
+    s.vy += (instVy - s.vy) * velBlend;
+    s.vDepth += (instVd - s.vDepth) * velBlend;
   }
 
-  const instVx = (s.x - prevX) / safeDt;
-  const instVy = (s.y - prevY) / safeDt;
-  const instVd = (s.depth - prevD) / safeDt;
-  const velBlend = 1 - Math.exp(-safeDt * 6.0);
-  s.vx += (instVx - s.vx) * velBlend;
-  s.vy += (instVy - s.vy) * velBlend;
-  s.vDepth += (instVd - s.vDepth) * velBlend;
+  const hoverScale = s.combatDirective ? (s.combatDirective.hoverAmp || 5.0) : (s.phase === 'HOVER_PATROL' ? 9.5 : 5.5);
+  s.bobY = Math.sin(animTime * 1.35 + 0.4) * hoverScale + Math.cos(animTime * 0.68) * 2.4;
 
-  const hoverScale = s.combatDirective ? (s.combatDirective.hoverAmp || 7.5) : (s.phase === 'HOVER_PATROL' ? 9.5 : 5.5);
-  s.bobY = Math.sin(animTime * 1.45 + 0.4) * hoverScale + Math.cos(animTime * 0.72) * 3.0;
-
-  const targetRoll = clamp(s.vx / 900, -0.18, 0.18);
-  const rollBlend = 1 - Math.exp(-safeDt * 5.0);
-  s.rollAngle = clamp(s.rollAngle + (targetRoll - s.rollAngle) * rollBlend, -0.18, 0.18);
+  // Twarde wygladzanie przechylu rollAngle (max +-0.14 rad, wolny lerp <= 2.2/s i limit |dRoll/dt|)
+  const maxRoll = ARENA_1_AIRSHIP_PHYSICS.maxRollRad;
+  const targetRoll = clamp(s.vx / 1450, -maxRoll, maxRoll);
+  const rollBlend = 1 - Math.exp(-safeDt * ARENA_1_AIRSHIP_PHYSICS.rollLerpRate);
+  const maxRollDelta = ARENA_1_AIRSHIP_PHYSICS.maxRollRate * safeDt;
+  const rollStep = clamp((targetRoll - s.rollAngle) * rollBlend, -maxRollDelta, maxRollDelta);
+  s.rollAngle = clamp(s.rollAngle + rollStep, -maxRoll, maxRoll);
 
   const climbEffort = clamp(-s.vy / 260, -0.25, 0.65);
   const combatBoost = s.combatDirective ? 6 : 0;
@@ -519,21 +576,18 @@ export function drawArena1Airship(ctx, camera, animTime = 0) {
   const drawW = HULL_BASE_W * scale;
   const drawH = drawW * hullAspect;
 
-  // Przyciecie widoku do granic swiata [0..4000] i twardy frustum culling
-  const visL = Math.max(0, ((0 - camX) / Math.max(1, viewW)) * W);
-  const visR = Math.min(W, ((worldW - camX) / Math.max(1, viewW)) * W);
-  const visT = Math.max(0, ((0 - camY) / Math.max(1, viewH)) * H);
-  const visB = Math.min(H, ((worldH - camY) / Math.max(1, viewH)) * H);
-
-  const halfExtW = drawW * 0.62;
-  const halfExtH = drawH * 0.72;
+  // Frustum culling na finalnych wspolrzednych ekranowych (z paralaksa) przeciwko pelnemu kadrowi [0..W, 0..H]
+  // Zapas >= 150 px z kazdej strony na przechył, wirniki, gondole i swiatla (zero migniec na krawedziach)
+  const cullPad = ARENA_1_AIRSHIP_PHYSICS.cullPadPx;
+  const halfExtW = drawW * 0.5 + cullPad;
+  const halfExtH = drawH * 0.5 + cullPad;
   if (
-    visR <= visL ||
-    visB <= visT ||
-    screenX + halfExtW < visL ||
-    screenX - halfExtW > visR ||
-    screenY + halfExtH < visT ||
-    screenY - halfExtH > visB
+    W <= 0 ||
+    H <= 0 ||
+    screenX + halfExtW < 0 ||
+    screenX - halfExtW > W ||
+    screenY + halfExtH < 0 ||
+    screenY - halfExtH > H
   ) {
     s.visible = false;
     s.lastScreenRect = null;

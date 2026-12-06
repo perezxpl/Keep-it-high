@@ -1031,12 +1031,95 @@ assert.strictEqual(combatShadow, 0, 'Zakaz shadowBlur w bojowym renderze VTOL');
 assert.strictEqual(combatFilter, 0, 'Zakaz ctx.filter w bojowym renderze VTOL');
 assert.strictEqual(combatBadGco, 0, 'Zakaz globalCompositeOperation != source-over w bojowym renderze VTOL');
 
-// Dogranie do konca 30 sekund -> automatyczne zakonczenie i powrot do patrolu
+// Dogranie do konca 30 sekund z symulacja skaczacych/ginacych celow -> pomiar |vx|, |vy|, |dRoll/dt| i pulapu
+const jumpingBotA = {
+  id: 'bot_jump_a',
+  name: 'JUMP_A',
+  team: 'ORANGE',
+  x: 1650,
+  y: 1200,
+  w: 28,
+  h: 70,
+  hp: 80,
+  maxHp: 100,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+const fallingBotB = {
+  id: 'bot_fall_b',
+  name: 'FALL_B',
+  team: 'ORANGE',
+  x: 2450,
+  y: 2650,
+  w: 28,
+  h: 70,
+  hp: 100,
+  maxHp: 100,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+
+let maxGunshipVx = 0;
+let maxGunshipVy = 0;
+let maxGunshipRollRate = 0;
+let maxGunshipY = 0;
+let prevRoll = arena1AirshipState.rollAngle;
+const simDt = 1 / 60;
+
 for (let f = 0; f < 1750; f++) {
-  updateArena1(1 / 60, [player]);
+  // Symulacja skokow i przeskakiwania celow oraz zgonu w trakcie 30s
+  if (!jumpingBotA.isDead) {
+    jumpingBotA.y = 1200 + Math.sin(f * 0.25) * 260;
+    jumpingBotA.x = 1650 + Math.cos(f * 0.14) * 240;
+  } else if (f === 360) {
+    jumpingBotA.isDead = false;
+    jumpingBotA.hp = 60;
+    jumpingBotA.x = 2900;
+    jumpingBotA.y = 1100;
+  }
+  fallingBotB.y = 2400 + Math.sin(f * 0.08) * 350;
+
+  const wasActive = arena1AirshipCombatState.gunship.active;
+  updateArena1(simDt, [player, jumpingBotA, fallingBotB]);
+  if (wasActive && arena1AirshipCombatState.gunship.active) {
+    const absVx = Math.abs(arena1AirshipState.vx);
+    const absVy = Math.abs(arena1AirshipState.vy);
+    const rollRate = Math.abs(arena1AirshipState.rollAngle - prevRoll) / simDt;
+    if (absVx > maxGunshipVx) maxGunshipVx = absVx;
+    if (absVy > maxGunshipVy) maxGunshipVy = absVy;
+    if (rollRate > maxGunshipRollRate) maxGunshipRollRate = rollRate;
+    if (arena1AirshipState.y > maxGunshipY) maxGunshipY = arena1AirshipState.y;
+    assert.ok(Math.abs(arena1AirshipState.rollAngle) <= 0.145, `Przechyl rollAngle w gunship przekroczyl +-0.14 rad: ${arena1AirshipState.rollAngle}`);
+  }
+  prevRoll = arena1AirshipState.rollAngle;
 }
+assert.ok(maxGunshipVx <= 210.5, `max |vx| w GUNSHIP_SUPPORT przekroczylo limit 210 px/s: ${maxGunshipVx.toFixed(1)}`);
+assert.ok(maxGunshipVy <= 115.5, `max |vy| w GUNSHIP_SUPPORT przekroczylo limit 115 px/s: ${maxGunshipVy.toFixed(1)}`);
+assert.ok(maxGunshipRollRate <= 0.30, `max |dRoll/dt| przekroczylo plynny limit 0.30 rad/s: ${maxGunshipRollRate.toFixed(3)}`);
+assert.ok(maxGunshipY <= 1700, `VTOL zszedl zbyt nisko w przepasc w GUNSHIP_SUPPORT: maxY=${maxGunshipY.toFixed(1)}`);
 assert.strictEqual(arena1AirshipCombatState.gunship.active, false, 'Po 30s #3 DZIALKO VTOL musi sie wylaczyc');
 assert.strictEqual(arena1AirshipState.combatDirective, null, 'Po 30s wsparcia VTOL wraca do normalnego patrolu');
+
+// 9e. Frustum culling na krawedzi ekranu: srodek kadluba 20 px za prawa krawedzia (screenX = W + 20) nadal rysowany
+arena1AirshipState.x = 2000;
+arena1AirshipState.y = 900;
+arena1AirshipState.bobY = 0;
+arena1AirshipState.depth = 0.88;
+const edgeW = 1113;
+const edgeH = 513;
+const edgeParallax = 0.42 + 0.58 * arena1AirshipState.depth;
+// Chcemy screenX = edgeW + 20 -> edgeW/2 + (2000 - effCamCenterX) = edgeW + 20 -> effCamCenterX = 2000 - (edgeW/2 + 20)
+const desiredEffCamCx = 2000 - (edgeW * 0.5 + 20);
+const desiredCamCx = 2000 + (desiredEffCamCx - 2000) / edgeParallax;
+const edgeCam = { x: desiredCamCx - edgeW * 0.5, y: 900 - edgeH * 0.5, zoom: 1, viewWidth: edgeW, viewHeight: edgeH };
+const edgeSpy = makeSpyCtx();
+drawArena1Airship(edgeSpy.ctx, edgeCam, 3.0);
+assert.strictEqual(arena1AirshipState.visible, true, 'VTOL ze srodkiem 20 px poza prawa krawedzia ekranu (skrzydlo w kadrze) NIE moze znikac');
+assert.ok(edgeSpy.counts.drawImage >= 2, 'VTOL na krawedzi ekranu musi byc normalnie rysowany');
+assert.ok(Math.abs(arena1AirshipState.lastDrawMetrics.screenX - (edgeW + 20)) < 1.5, 'Kalibracja testu screenX = W + 20');
+
 resetKillstreak();
 resetArena1AirshipCombat();
 
