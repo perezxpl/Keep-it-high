@@ -147,6 +147,13 @@ const {
   drawArena1Foreground,
   getArena1PerfTelemetry
 } = await import('../js/arenas/arena1/renderer.js');
+const {
+  arena1AirshipState,
+  ARENA_1_AIRSHIP_ANCHORS,
+  drawArena1Airship,
+  prepareArena1AirshipBuffers,
+  getArena1AirshipBufferStatus
+} = await import('../js/arenas/arena1/airship.js');
 const { normalizeCameraArenaKey, getArenaCameraProfile, getArenaVisualBounds } = await import('../js/camera.js');
 const { BRIEFING_ARENAS } = await import('../js/ui/uiState.js');
 const { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId } = await import('../js/ui/lobbyTemplate.js');
@@ -776,9 +783,91 @@ assert.ok(
   perfTel.summary.includes('covers=') &&
   perfTel.summary.includes('bgSrc=') &&
   perfTel.summary.includes('spritePx=') &&
+  perfTel.summary.includes('vtol=') &&
   perfTel.summary.includes('saveDelta=0'),
   `Niekompletny format telemetrii Stan Areny: ${perfTel.summary}`
 );
+
+console.log('--- TEST 8: Etap 3 VTOL 2.5D (sprite RGBA <=768px, szybkie wejscie, 4 fazy lotu, brak kolizji, frustum culling, zero sticky GPU) ---');
+const vtolFull = path.join(ROOT, 'assets/arena1_vtol_hull.webp');
+assert.ok(fs.existsSync(vtolFull), 'Brak frontowego spritea VTOL: assets/arena1_vtol_hull.webp');
+const vtolDims = readWebpDimensions(vtolFull);
+assert.ok(vtolDims.width <= 768 && vtolDims.height <= 768, `VTOL hull (${vtolDims.width}x${vtolDims.height}) przekracza limit 768 px`);
+assert.strictEqual(ARENA_1_AIRSHIP_ANCHORS.rotors.length, 2, 'VTOL musi miec 2 skalibrowane kotwice wirnikow');
+assert.strictEqual(ARENA_1_AIRSHIP_ANCHORS.navLights.length, 2, 'VTOL musi miec 2 swiatla pozycyjne (L/R)');
+
+prepareArena1AirshipBuffers();
+const airshipBufs = getArena1AirshipBufferStatus();
+assert.ok(airshipBufs.fogWidth > 0 && airshipBufs.fogWidth <= 512 && airshipBufs.fogHeight <= 512, `Bufor mgly VTOL przekracza 512px: ${airshipBufs.fogWidth}x${airshipBufs.fogHeight}`);
+assert.ok(airshipBufs.rotorSize > 0 && airshipBufs.rotorSize <= 96 && airshipBufs.haloSize > 0 && airshipBufs.haloSize <= 96, 'Mini spritey wirnika/halo przekraczaja 96px');
+
+// 8a. Szybkie wejscie po starcie (~2.2 s -> widoczny w gornej centralnej strefie)
+resetArena1();
+for (let f = 0; f < 132; f++) {
+  updateArena1(1 / 60, []);
+}
+assert.ok(arena1AirshipState.depth >= 0.42, `Po 2.2s VTOL musi wlatywac w gorna strefe (depth=${arena1AirshipState.depth.toFixed(2)})`);
+assert.ok(arena1AirshipState.x >= 1600 && arena1AirshipState.x <= 2400 && arena1AirshipState.y >= 650 && arena1AirshipState.y <= 1400, 'VTOL po 2.2s powinien byc w gornej centralnej dolinie');
+
+// 8b. Pelny cykl 4 faz (~45 s) w korytarzach X: 350..3650, Y: 320..2900 i bezpieczny roll
+const seenPhases = new Set([arena1AirshipState.phase]);
+for (let f = 0; f < 2700; f++) {
+  updateArena1(1 / 60, []);
+  seenPhases.add(arena1AirshipState.phase);
+  assert.ok(arena1AirshipState.x >= 350 && arena1AirshipState.x <= 3650, `VTOL X poza zakresem: ${arena1AirshipState.x}`);
+  assert.ok(arena1AirshipState.y >= 320 && arena1AirshipState.y <= 2900, `VTOL Y poza zakresem: ${arena1AirshipState.y}`);
+  assert.ok(arena1AirshipState.depth >= 0.17 && arena1AirshipState.depth <= 0.95, `VTOL depth poza zakresem: ${arena1AirshipState.depth}`);
+  assert.ok(Math.abs(arena1AirshipState.rollAngle) <= 0.185, `VTOL rollAngle przekracza limit +-0.18 rad: ${arena1AirshipState.rollAngle}`);
+}
+for (const reqPhase of ['APPROACH', 'HOVER_PATROL', 'DEPART', 'PATROL_DEEP']) {
+  assert.ok(seenPhases.has(reqPhase), `Brak fazy lotu VTOL podczas patrolu: ${reqPhase}`);
+}
+
+// 8c. ZERO kolizji i strzelania w Etapie 3
+assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id && p.id.includes('vtol')), false, 'VTOL w Etapie 3 nie moze dodawac koliderow do ARENA_PLATFORMS');
+assert.strictEqual(
+  checkRayObstacleCollision(arena1AirshipState.x - 120, arena1AirshipState.y, arena1AirshipState.x + 120, arena1AirshipState.y, 3860, [], { isBullet: true }),
+  null,
+  'Pocisk w przestrzeni powietrznej nie moze kolidowac z VTOLem Etapu 3'
+);
+
+// 8d. Twardy frustum culling i zakaz clip/pattern/gradient/shadowBlur/filter/gCO na #game
+const offscreenAirshipSpy = makeSpyCtx();
+drawArena1Airship(offscreenAirshipSpy.ctx, { x: 0, y: 0, zoom: 1, viewWidth: 250, viewHeight: 250 }, 1.0);
+assert.strictEqual(
+  offscreenAirshipSpy.counts.drawImage + offscreenAirshipSpy.counts.fillRect + offscreenAirshipSpy.counts.fill + offscreenAirshipSpy.counts.stroke,
+  0,
+  'VTOL poza widoczna kamera musi miec 0 draw calli'
+);
+assert.strictEqual(offscreenAirshipSpy.counts.save + offscreenAirshipSpy.counts.restore, 0, 'VTOL poza kamera musi miec 0 save/restore');
+
+resetArena1();
+for (let f = 0; f < 132; f++) updateArena1(1 / 60, []);
+let vtolSetShadow = 0;
+let vtolSetFilter = 0;
+let vtolBadGco = 0;
+const vtolSpy = makeSpyCtx();
+const vtolCtx = new Proxy(vtolSpy.ctx, {
+  set(target, prop, value) {
+    if (prop === 'shadowBlur' && value > 0) vtolSetShadow++;
+    if (prop === 'filter' && value && value !== 'none') vtolSetFilter++;
+    if (prop === 'globalCompositeOperation' && value !== 'source-over') vtolBadGco++;
+    target[prop] = value;
+    return true;
+  }
+});
+const onShipCam = { x: arena1AirshipState.x - 556, y: arena1AirshipState.y - 256, zoom: 1, viewWidth: 1113, viewHeight: 513 };
+drawArena1Airship(vtolCtx, onShipCam, 2.2);
+assert.strictEqual(arena1AirshipState.visible, true, 'VTOL w centrum kamery musi miec visible=true');
+assert.ok(vtolSpy.counts.drawImage >= 3, 'Widoczny VTOL musi narysowac kadlub, mgle i efekty/wirniki');
+assert.strictEqual(vtolSpy.counts.save, vtolSpy.counts.restore, 'VTOL musi zachowac bilans save === restore');
+assert.strictEqual(vtolSpy.counts.clip, 0, 'Zakaz ctx.clip() przy rysowaniu VTOL');
+assert.strictEqual(vtolSpy.counts.createPattern, 0, 'Zakaz ctx.createPattern() przy rysowaniu VTOL');
+assert.strictEqual(vtolSpy.counts.createRadialGradient, 0, 'Zakaz ctx.createRadialGradient() przy rysowaniu VTOL');
+assert.strictEqual(vtolSpy.counts.createLinearGradient, 0, 'Zakaz ctx.createLinearGradient() przy rysowaniu VTOL');
+assert.strictEqual(vtolSetShadow, 0, 'Zakaz shadowBlur przy rysowaniu VTOL');
+assert.strictEqual(vtolSetFilter, 0, 'Zakaz ctx.filter przy rysowaniu VTOL');
+assert.strictEqual(vtolBadGco, 0, 'Zakaz zmiany globalCompositeOperation poza source-over przy rysowaniu VTOL');
 
 globalThis.ARENA_3_WATER_SPLASHES = new Array(24).fill({});
 globalThis.BRIDGE_SPLINTERS = new Array(40).fill({});

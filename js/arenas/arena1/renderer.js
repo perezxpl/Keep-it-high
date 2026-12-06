@@ -29,6 +29,9 @@ import {
   drawFeatheredCloudPuff,
   getArena1BackgroundStatus
 } from './background.js';
+import {
+  getArena1AirshipTelemetry
+} from './airship.js';
 
 export { drawArena1BackAirspace };
 
@@ -66,9 +69,11 @@ if (typeof window !== 'undefined') {
 export function getArena1PerfTelemetry() {
   const geom = getArena1MountainCacheStatus();
   const bg = getArena1BackgroundStatus();
+  const vtol = getArena1AirshipTelemetry();
   const spritePxM = ((geom.totalPixels || 0) / 1e6).toFixed(2);
   const bgLabel = (bg.srcW > 0 && bg.srcH > 0) ? `${bg.srcW}x${bg.srcH}` : 'fallback';
-  const summary = `mtns=${geom.lastDrawnMountains}/${geom.totalMountains}, covers=${geom.lastDrawnCovers}, bgSrc=${bgLabel}, spritePx=${spritePxM}M, saveDelta=${_lastFrameSaveDelta}`;
+  const vtolLabel = `${vtol.phase}(d=${vtol.depth.toFixed(2)},vis=${vtol.visible ? 1 : 0})`;
+  const summary = `mtns=${geom.lastDrawnMountains}/${geom.totalMountains}, covers=${geom.lastDrawnCovers}, bgSrc=${bgLabel}, spritePx=${spritePxM}M, vtol=${vtolLabel}, saveDelta=${_lastFrameSaveDelta}`;
   return {
     mtns: geom.lastDrawnMountains,
     totalMtns: geom.totalMountains,
@@ -78,6 +83,7 @@ export function getArena1PerfTelemetry() {
     cacheBuilds: bg.cacheBuilds || 0,
     saveDelta: _lastFrameSaveDelta,
     maxBufferDim: geom.maxBufferDim,
+    vtol,
     summary
   };
 }

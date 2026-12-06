@@ -7,6 +7,10 @@ import {
   ARENA_1_COVERS,
   ARENA_1_GAP_VINES
 } from './layout.js';
+import {
+  resetArena1Airship,
+  updateArena1Airship
+} from './airship.js';
 import { triggerScreenShake } from '../../camera.js';
 import { combatFeedState } from '../../ui/combatFeed.js';
 import { spawnConcreteDebris } from '../../particles.js';
@@ -83,6 +87,7 @@ export function resetArena1() {
     cov.blocksBullets = true;
     syncBrokenCoverToActivePlatforms(cov);
   }
+  resetArena1Airship();
 }
 
 export function spawnArena1CloudPlunge(x, y, impactVy = 6) {
@@ -204,6 +209,7 @@ export function updateArena1(dt, combatants) {
   const safeDt = Math.min(dt || (1 / 60), 0.05);
   arena1State.animTime += safeDt;
   arena1State.windPhase += safeDt * 1.4;
+  updateArena1Airship(safeDt, arena1State.animTime);
 
   // Aktualizacja reaktywnej kurtyny lian w Rozerwanej Gorze
   updateGapVineLayer(ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, combatants, safeDt, 1.0);

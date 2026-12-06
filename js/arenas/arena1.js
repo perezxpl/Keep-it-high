@@ -33,11 +33,15 @@ import {
 import {
   prepareArena1BackgroundCache
 } from './arena1/background.js';
+import {
+  arena1AirshipState
+} from './arena1/airship.js';
 
 export * from './arena1/state.js';
 export * from './arena1/geometry.js';
 export * from './arena1/background.js';
 export * from './arena1/renderer.js';
+export * from './arena1/airship.js';
 
 const arena1 = {
   id: 'arena-1',
@@ -63,6 +67,7 @@ const arena1 = {
   vines: ARENA_1_VINES,
   waterfall: ARENA_1_WATERFALL,
   gapVines: ARENA_1_GAP_VINES,
+  airshipState: arena1AirshipState,
   customObjects: [],
   reset() {
     resetArena1();

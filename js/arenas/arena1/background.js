@@ -8,11 +8,17 @@ import {
   ARENA_1_CONFIG,
   ARENA_1_WATERFALL
 } from './layout.js';
+import {
+  drawArena1Airship,
+  prepareArena1AirshipBuffers
+} from './airship.js';
 
 const BG_IMAGE_URL = 'assets/arena1_bg.webp';
 
-// Punkt rozszerzenia dla przyszlego statku VTOL 2.5D (Etap 3) - rysowany ZA gorami, NA tle
-export function drawArena1BackAirspace(ctx, camera, animTime) {}
+// Etap 3: Statek szturmowy VTOL 2.5D w tle (ZA 9 gorami, PRZED arena1_bg.webp)
+export function drawArena1BackAirspace(ctx, camera, animTime = 0) {
+  drawArena1Airship(ctx, camera, animTime);
+}
 
 let _bgImg = null;
 let _bgMobileCanvas = null;
@@ -76,6 +82,7 @@ if (typeof window !== 'undefined') {
 
 export function prepareArena1BackgroundCache() {
   ensureBackgroundAsset();
+  prepareArena1AirshipBuffers();
   if (typeof document === 'undefined') return;
   getSoftCloudPuffCanvas();
   getSoftSprayPuffCanvas();
