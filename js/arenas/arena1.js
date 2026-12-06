@@ -6,7 +6,6 @@
 import {
   ARENA_1_CONFIG,
   ARENA_1_MOUNTAINS,
-  ARENA_1_TREES,
   ARENA_1_PLATFORMS,
   ARENA_1_COVERS,
   ARENA_1_VINE_CHAINS,
@@ -59,7 +58,6 @@ const arena1 = {
   spawnPoints: ARENA_1_CONFIG.spawns,
   platforms: ARENA_1_PLATFORMS,
   mountains: ARENA_1_MOUNTAINS,
-  trees: ARENA_1_TREES,
   covers: ARENA_1_COVERS,
   vineChains: ARENA_1_VINE_CHAINS,
   vines: ARENA_1_VINES,

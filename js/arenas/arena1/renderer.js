@@ -1,10 +1,10 @@
 // =========================================================================
-// ARENAS/ARENA1/RENDERER.JS - KOORDYNATOR RENDEROWANIA HYBRYDOWEGO (GORY ALLELUJA)
-// Warstwa 1 (background.js): arena1_bg.webp w paralaksie + hook drawArena1BackAirspace
-// Warstwa 2 (geometry.js + background.js): prog wodospadu, miekkie tylne chmury,
-//            cache 6 gor z tekstura skaly/korzeniami, splecione liany, tylne pnacza
-// Warstwa 3 (foreground): nieregularny gaszcz lian + pierzaste chmury (>=3860 -> 100%)
-// ZERO ctx.shadowBlur, ZERO ctx.filter, ZERO EMOJIS
+// ARENAS/ARENA1/RENDERER.JS - KOORDYNATOR RENDEROWANIA MALARSKIEGO (GORY ALLELUJA)
+// Warstwa 1 (background.js): arena1_bg.webp z paralaksa + hook drawArena1BackAirspace
+// Warstwa 2 (geometry.js + background.js): prog wodospadu, tylne chmury,
+//            9 malarskich sprite'ow gor, sploty lian, glazy, tylne pnacza
+// Warstwa 3 (foreground): reaktywna kurtyna pnączy + przednia warstwa chmur (>=3860 -> 100%)
+// ZERO ctx.clip(), ZERO createPattern(), ZERO createRadialGradient(), ZERO shadowBlur, ZERO EMOJIS
 // =========================================================================
 
 import {
@@ -29,20 +29,50 @@ import {
 
 export { drawArena1BackAirspace };
 
+const VINE_ROPE_URL = 'assets/arena1/arena1_vine_rope.webp';
+const VINE_CURTAIN_URL = 'assets/arena1/arena1_vine_curtain.webp';
+
+let _vineRopeImg = null;
+let _vineCurtainImg = null;
+let _vineAssetsInit = false;
 let _lastFrameSaveDelta = 0;
+
+function isImgReady(img) {
+  return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
+}
+
+function ensureVineAssets() {
+  if (_vineAssetsInit || typeof Image === 'undefined') return;
+  _vineAssetsInit = true;
+
+  const rope = new Image();
+  rope.onerror = () => {};
+  rope.src = VINE_ROPE_URL;
+  _vineRopeImg = rope;
+
+  const curtain = new Image();
+  curtain.onerror = () => {};
+  curtain.src = VINE_CURTAIN_URL;
+  _vineCurtainImg = curtain;
+}
+
+if (typeof window !== 'undefined') {
+  ensureVineAssets();
+}
 
 export function getArena1PerfTelemetry() {
   const geom = getArena1MountainCacheStatus();
   const bg = getArena1BackgroundStatus();
-  const totalBuilds = (geom.cacheBuilds || 0) + (bg.cacheBuilds || 0);
+  const spritePxM = ((geom.totalPixels || 0) / 1e6).toFixed(2);
   const bgLabel = (bg.srcW > 0 && bg.srcH > 0) ? `${bg.srcW}x${bg.srcH}` : 'fallback';
-  const summary = `mtns=${geom.lastDrawnMountains}/${geom.totalMountains}, covers=${geom.lastDrawnCovers}, bgSrc=${bgLabel}, cacheBuilds=${totalBuilds}, saveDelta=${_lastFrameSaveDelta}`;
+  const summary = `mtns=${geom.lastDrawnMountains}/${geom.totalMountains}, covers=${geom.lastDrawnCovers}, bgSrc=${bgLabel}, spritePx=${spritePxM}M, saveDelta=${_lastFrameSaveDelta}`;
   return {
     mtns: geom.lastDrawnMountains,
     totalMtns: geom.totalMountains,
     covers: geom.lastDrawnCovers,
     bgSrc: bgLabel,
-    cacheBuilds: totalBuilds,
+    spritePx: Number(spritePxM),
+    cacheBuilds: bg.cacheBuilds || 0,
     saveDelta: _lastFrameSaveDelta,
     maxBufferDim: geom.maxBufferDim,
     summary
@@ -68,8 +98,8 @@ function getRendererWorldView(ctx, camera, padX = 80, padY = 100) {
   };
 }
 
-function ensureVineChainCache(chain) {
-  if (chain._renderCache) return chain._renderCache;
+function getVineChainBounds(chain) {
+  if (chain._bboxCache) return chain._bboxCache;
   const pts = chain.points;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < pts.length; i++) {
@@ -78,127 +108,64 @@ function ensureVineChainCache(chain) {
     if (pts[i].y < minY) minY = pts[i].y;
     if (pts[i].y > maxY) maxY = pts[i].y;
   }
-
-  const buildWavePoints = (phaseOffset, amp) => {
-    const out = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const subSteps = 3;
-      for (let s = 0; s < subSteps; s++) {
-        const t = s / subSteps;
-        const globalT = (i + t) / (pts.length - 1);
-        out.push({
-          x: a.x + (b.x - a.x) * t,
-          y: a.y + (b.y - a.y) * t + Math.sin(globalT * Math.PI * 6 + phaseOffset) * amp
-        });
-      }
-    }
-    const last = pts[pts.length - 1];
-    out.push({ x: last.x, y: last.y });
-    return out;
+  chain._bboxCache = {
+    minX: minX - 32,
+    maxX: maxX + 32,
+    minY: minY - 32,
+    maxY: maxY + 48
   };
-
-  chain._renderCache = {
-    minX: minX - 24,
-    maxX: maxX + 24,
-    minY: minY - 24,
-    maxY: maxY + 60,
-    strandA: buildWavePoints(0.4, 4.0),
-    strandB: buildWavePoints(Math.PI + 0.4, 3.4)
-  };
-  return chain._renderCache;
+  return chain._bboxCache;
 }
 
 function drawBraidedVineChain(ctx, chain, time, view) {
   const pts = chain?.points;
   if (!Array.isArray(pts) || pts.length < 2) return;
 
-  const cache = ensureVineChainCache(chain);
-  if (
-    view &&
-    (cache.maxX < view.left || cache.minX > view.right || cache.maxY < view.top || cache.minY > view.bottom)
-  ) {
+  const bb = getVineChainBounds(chain);
+  if (view && (bb.maxX < view.left || bb.minX > view.right || bb.maxY < view.top || bb.minY > view.bottom)) {
     return;
   }
 
+  ensureVineAssets();
+  if (isImgReady(_vineRopeImg)) {
+    const srcW = _vineRopeImg.naturalWidth;
+    const srcH = _vineRopeImg.naturalHeight;
+    const drawH = 34;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      const angle = Math.atan2(dy, dx);
+      const overlap = 12;
+      const segLen = len + overlap * 2;
+      const sw = Math.max(1, Math.min(srcW, Math.round((segLen / 170) * srcW)));
+      const sx = Math.max(0, Math.min(srcW - sw, (i * 88) % Math.max(1, srcW - sw + 1)));
+
+      ctx.save();
+      ctx.translate(a.x, a.y + 4);
+      ctx.rotate(angle);
+      ctx.drawImage(_vineRopeImg, sx, 0, sw, srcH, -overlap, -drawH * 0.44, segLen, drawH);
+      ctx.restore();
+    }
+    return;
+  }
+
+  // Fallback wektorowy wylacznie przed zaladowaniem assetu / w trybie headless Node
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-
-  // Zgaszona naturalna zielen i kora (1:1 z segmentami isSlope)
-  ctx.strokeStyle = '#1b2410';
-  ctx.lineWidth = 13.5;
+  ctx.strokeStyle = '#3c4d24';
+  ctx.lineWidth = 10;
   ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y + 4.5);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y + 4.5);
+  ctx.moveTo(pts[0].x, pts[0].y + 4);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y + 4);
   ctx.stroke();
-
-  const strandA = cache.strandA;
-  ctx.strokeStyle = '#33461a';
-  ctx.lineWidth = 6.2;
-  ctx.beginPath();
-  ctx.moveTo(strandA[0].x, strandA[0].y + 3);
-  for (let i = 1; i < strandA.length; i++) ctx.lineTo(strandA[i].x, strandA[i].y + 3);
-  ctx.stroke();
-
-  const strandB = cache.strandB;
-  ctx.strokeStyle = '#4a6226';
-  ctx.lineWidth = 3.8;
-  ctx.beginPath();
-  ctx.moveTo(strandB[0].x, strandB[0].y + 2);
-  for (let i = 1; i < strandB.length; i++) ctx.lineTo(strandB[i].x, strandB[i].y + 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#73934a';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-  ctx.stroke();
-
-  // Nieregularne zwisajace wasy i liscie wzdluz luku
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const mx = (a.x + b.x) * 0.5;
-    const my = (a.y + b.y) * 0.5 + 5;
-    if (view && (mx + 24 < view.left || mx - 24 > view.right)) continue;
-    const sway = Math.sin(time * 1.9 + i * 1.4 + chain.x1 * 0.01) * 3.0;
-    const sizeScale = 0.8 + ((i * 37) % 5) * 0.14;
-
-    if (i % 2 === 0) {
-      ctx.strokeStyle = '#2b3b16';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(mx, my + 2);
-      ctx.quadraticCurveTo(mx + sway * 1.3, my + 19 * sizeScale, mx + sway * 1.8, my + 32 * sizeScale);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = i % 2 === 0 ? '#244b23' : '#36642b';
-    ctx.beginPath();
-    ctx.ellipse(mx + sway - 4, my + 7, 4.8 * sizeScale, 9.5 * sizeScale, -0.38, 0, Math.PI * 2);
-    ctx.ellipse(mx + sway + 5, my + 9, 4.2 * sizeScale, 8.2 * sizeScale, 0.34, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const endPt = pts[pts.length - 1];
-  ctx.fillStyle = '#2c3c16';
-  ctx.beginPath();
-  ctx.arc(pts[0].x, pts[0].y + 3, 8.5, 0, Math.PI * 2);
-  ctx.arc(endPt.x, endPt.y + 3, 8.5, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
-
-const GAP_VINE_PALETTE = {
-  frontMain: ['#1c3820', '#294b24', '#385d28'],
-  frontRim: ['#507838', '#628a45', '#476b33'],
-  frontLeaf: ['#214922', '#2d5c28', '#3c6f32'],
-  rearMain: ['#10291c', '#153421', '#1a3c25'],
-  rearLeaf: ['#143721', '#1a4326', '#1f4d2c']
-};
 
 function getGapVineBounds(strands) {
   if (strands._gapBbox) return strands._gapBbox;
@@ -229,8 +196,30 @@ function drawGapVineSet(ctx, strands, vineStates, time, isFront, view) {
     }
   }
 
-  ctx.save();
-  ctx.lineCap = 'round';
+  ensureVineAssets();
+  const hasSprite = isImgReady(_vineCurtainImg);
+  const srcW = hasSprite ? _vineCurtainImg.naturalWidth : 256;
+  const srcH = hasSprite ? _vineCurtainImg.naturalHeight : 256;
+  const slotW = Math.floor(srcW / 4);
+
+  if (!hasSprite) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < strands.length; i++) {
+      const v = strands[i];
+      if (view && (v.x + 48 < view.left || v.x - 48 > view.right)) continue;
+      const st = Array.isArray(vineStates) ? vineStates[i] : null;
+      const shift = (st ? st.offsetX : 0) + Math.sin(time * v.swayFreq + v.phase) * v.swayAmp;
+      ctx.strokeStyle = v.isEdgeRoot ? '#3c2f20' : (isFront ? '#355c2b' : '#1b3822');
+      ctx.lineWidth = v.thickness;
+      ctx.beginPath();
+      ctx.moveTo(v.x, v.topY);
+      ctx.quadraticCurveTo(v.x + shift * 0.7, (v.topY + v.bottomY) * 0.5, v.x + shift * 0.4, v.bottomY);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
 
   for (let i = 0; i < strands.length; i++) {
     const v = strands[i];
@@ -239,66 +228,23 @@ function drawGapVineSet(ctx, strands, vineStates, time, isFront, view) {
     const st = Array.isArray(vineStates) ? vineStates[i] : null;
     const reactiveShift = st ? st.offsetX : 0;
     const ambientSway = Math.sin(time * v.swayFreq + v.phase) * v.swayAmp;
-    const toneIdx = v.tone || (i % 3);
+    const spanH = Math.max(40, v.bottomY - v.topY);
+    const tiltRad = Math.max(-0.28, Math.min(0.28, (reactiveShift + ambientSway) / spanH));
 
-    const xTop = v.x;
-    const xBot = v.x + ambientSway * 0.45 + reactiveShift * 0.55;
-    const c1x = v.x + v.curveBias + ambientSway * 0.85 + reactiveShift * 0.9;
-    const c1y = v.topY + (v.bottomY - v.topY) * 0.36;
-    const c2x = v.x + (v.curveBias2 || -v.curveBias * 0.6) + ambientSway + reactiveShift;
-    const c2y = v.topY + (v.bottomY - v.topY) * 0.68;
+    const variant = ((v.variant !== undefined ? v.variant : (i % 4)) % 4 + 4) % 4;
+    const sx = Math.max(0, Math.min(srcW - slotW, variant * slotW));
+    const sw = Math.max(1, Math.min(srcW - sx, slotW));
+    const drawW = isFront ? (v.isEdgeRoot ? 34 : 28) : (v.isEdgeRoot ? 30 : 22);
 
-    // Organiczna lodyga z krzywa Beziera (grubsze korzenie spinajace przy krawedziach pekniecia)
-    if (v.isEdgeRoot) {
-      ctx.strokeStyle = isFront ? '#2d1f13' : '#1b140d';
-    } else {
-      ctx.strokeStyle = isFront ? GAP_VINE_PALETTE.frontMain[toneIdx] : GAP_VINE_PALETTE.rearMain[toneIdx];
+    ctx.save();
+    if (!isFront) {
+      ctx.globalAlpha = 0.72;
     }
-    ctx.lineWidth = v.thickness;
-    ctx.beginPath();
-    ctx.moveTo(xTop, v.topY);
-    ctx.bezierCurveTo(c1x, c1y, c2x, c2y, xBot, v.bottomY);
-    ctx.stroke();
-
-    // Skosny krzyzujacy sie was na wybranych kepach
-    if (isFront && v.hasCrossTendril) {
-      ctx.strokeStyle = v.isEdgeRoot ? '#3a291a' : '#2b3d17';
-      ctx.lineWidth = Math.max(1.2, v.thickness * 0.55);
-      ctx.beginPath();
-      ctx.moveTo(xTop + (v.crossDx > 0 ? -6 : 6), v.topY);
-      ctx.quadraticCurveTo(c1x + v.crossDx * 0.55, c1y + 10, xBot + v.crossDx, v.bottomY);
-      ctx.stroke();
-    }
-
-    if (isFront) {
-      ctx.strokeStyle = v.isEdgeRoot ? '#5b422b' : GAP_VINE_PALETTE.frontRim[toneIdx];
-      ctx.lineWidth = v.isEdgeRoot ? 1.5 : 0.95;
-      ctx.beginPath();
-      ctx.moveTo(xTop - 0.8, v.topY);
-      ctx.bezierCurveTo(c1x - 0.8, c1y, c2x - 0.8, c2y, xBot - 0.8, v.bottomY);
-      ctx.stroke();
-    }
-
-    // Liscie zgrupowane w 1 wspolnej sciezce na lodyge (1 draw call zamiast leafCount)
-    ctx.fillStyle = isFront ? GAP_VINE_PALETTE.frontLeaf[toneIdx] : GAP_VINE_PALETTE.rearLeaf[toneIdx];
-    const seed = v.leafSeed || i * 1.7;
-    ctx.beginPath();
-    for (let l = 1; l <= v.leafCount; l++) {
-      const t = Math.max(0.14, Math.min(0.86, (l / (v.leafCount + 1)) + Math.sin(seed + l * 2.3) * 0.08));
-      const u = 1 - t;
-      const lx = u * u * u * xTop + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * xBot;
-      const ly = u * u * u * v.topY + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * v.bottomY;
-      const sz = 0.78 + Math.abs(Math.sin(seed * 3.1 + l)) * 0.55;
-      const side = (l + i) % 2 === 0 ? 1 : -1;
-      const ex = lx + side * (4 * sz);
-      const rx = (isFront ? 4.2 : 3.0) * sz;
-      const ry = (isFront ? 7.6 : 5.2) * sz;
-      ctx.moveTo(ex + rx, ly);
-      ctx.ellipse(ex, ly, rx, ry, side * 0.42, 0, Math.PI * 2);
-    }
-    ctx.fill();
+    ctx.translate(v.x, v.topY);
+    ctx.rotate(-tiltRad);
+    ctx.drawImage(_vineCurtainImg, sx, 0, sw, srcH, -drawW * 0.5, 0, drawW, spanH);
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 function drawForegroundCloudSea(ctx, time, view) {
@@ -313,8 +259,6 @@ function drawForegroundCloudSea(ctx, time, view) {
   const spanR = view ? Math.min(worldW, view.right) : worldW;
   if (spanR <= spanL) return;
 
-  // 1. Narastajaca przednia kurtyna chmur ("kanapka"):
-  //    Y = 3680 (0%) -> Y = 3760 (58%) -> Y = 3860..4180 (100% krycia, calkowicie ukrywa postac)
   const frontGrad = ctx.createLinearGradient(0, fogY, 0, opaqueY + 40);
   frontGrad.addColorStop(0.00, 'rgba(204, 251, 241, 0)');
   frontGrad.addColorStop(0.42, 'rgba(153, 246, 228, 0.58)');
@@ -323,11 +267,9 @@ function drawForegroundCloudSea(ctx, time, view) {
   ctx.fillStyle = frontGrad;
   ctx.fillRect(spanL, fogY, spanR - spanL, opaqueY + 40 - fogY);
 
-  // Pelne 100% zakrycie ponizej progu opaqueY (Y >= 3860)
   ctx.fillStyle = '#dcfcf6';
   ctx.fillRect(spanL, opaqueY + 38, spanR - spanL, bottomLimitY - (opaqueY + 38));
 
-  // 2. Pierzaste kleby z frustum cullingiem per-puff (zredukowany overdraw z 32 do 14 klebow)
   for (let i = 0; i < 14; i++) {
     const cx = i * 310 - 40;
     const drift = Math.sin(time * 0.45 + i * 0.85) * 42;
@@ -339,7 +281,6 @@ function drawForegroundCloudSea(ctx, time, view) {
     drawFeatheredCloudPuff(ctx, drawX, puffY, rx, ry, i % 2 === 0 ? 0.62 : 0.78);
   }
 
-  // 3. Obloczki wzbite podczas wpadniecia postaci w punkt zanurzenia (~3720)
   const plunges = arena1State.cloudPlunges;
   if (Array.isArray(plunges) && plunges.length > 0) {
     for (let i = 0; i < plunges.length; i++) {
@@ -398,7 +339,7 @@ export function drawArena1Foreground(ctx, camera) {
   _lastFrameSaveDelta = 1;
   ctx.save();
   try {
-    // WARSTWA 3: REAKTYWNA KURTYNA LIAN + PRZEDNIA WARSTWA CHMUR (PO postaciach)
+    // WARSTWA 3: REAKTYWNA KURTYNA PNACZY + PRZEDNIA WARSTWA CHMUR (PO postaciach)
     if (hasGap) {
       drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, time, true, view);
     }

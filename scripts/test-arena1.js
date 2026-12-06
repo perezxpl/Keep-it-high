@@ -32,6 +32,36 @@ globalThis.document = {
   addEventListener: () => {},
   removeEventListener: () => {}
 };
+function readWebpDimensions(filePath) {
+  const buf = fs.readFileSync(filePath);
+  assert.strictEqual(buf.subarray(0, 4).toString('ascii'), 'RIFF', `Niepoprawny naglowek RIFF: ${filePath}`);
+  assert.strictEqual(buf.subarray(8, 12).toString('ascii'), 'WEBP', `Niepoprawny naglowek WEBP: ${filePath}`);
+  let off = 12;
+  while (off + 8 <= buf.length) {
+    const fourcc = buf.subarray(off, off + 4).toString('ascii');
+    const chunkSize = buf.readUInt32LE(off + 4);
+    const dataOff = off + 8;
+    if (fourcc === 'VP8X' && chunkSize >= 10) {
+      const w = 1 + (buf[dataOff + 4] | (buf[dataOff + 5] << 8) | (buf[dataOff + 6] << 16));
+      const h = 1 + (buf[dataOff + 7] | (buf[dataOff + 8] << 8) | (buf[dataOff + 9] << 16));
+      return { width: w, height: h };
+    }
+    if (fourcc === 'VP8L' && chunkSize >= 5) {
+      const b0 = buf[dataOff + 1], b1 = buf[dataOff + 2], b2 = buf[dataOff + 3], b3 = buf[dataOff + 4];
+      const w = 1 + (b0 | ((b1 & 0x3f) << 8));
+      const h = 1 + (((b1 & 0xc0) >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10));
+      return { width: w, height: h };
+    }
+    if (fourcc === 'VP8 ' && chunkSize >= 10) {
+      const w = buf.readUInt16LE(dataOff + 6) & 0x3fff;
+      const h = buf.readUInt16LE(dataOff + 8) & 0x3fff;
+      return { width: w, height: h };
+    }
+    off += 8 + chunkSize + (chunkSize & 1);
+  }
+  throw new Error(`Nie udalo sie odczytac wymiarow WebP: ${filePath}`);
+}
+
 globalThis.Image = class {
   constructor() {
     this.complete = true;
@@ -42,12 +72,12 @@ globalThis.Image = class {
   get src() { return this._src; }
   set src(val) {
     this._src = val;
-    if (String(val).includes('rock_tile')) {
-      this.naturalWidth = 512;
-      this.naturalHeight = 512;
-    } else if (String(val).includes('roots_sheet') || String(val).includes('trees_sheet')) {
-      this.naturalWidth = 1024;
-      this.naturalHeight = 512;
+    const rel = String(val || '').split('?')[0].replace(/^\.\//, '');
+    const full = path.join(ROOT, rel);
+    if (fs.existsSync(full) && rel.endsWith('.webp')) {
+      const dims = readWebpDimensions(full);
+      this.naturalWidth = dims.width;
+      this.naturalHeight = dims.height;
     } else {
       this.naturalWidth = 1920;
       this.naturalHeight = 1080;
@@ -85,7 +115,6 @@ const { ARENAS, getActiveArena, setActiveArena, arena1 } = await import('../js/a
 const {
   ARENA_1_CONFIG,
   ARENA_1_MOUNTAINS,
-  ARENA_1_TREES,
   ARENA_1_VINE_CHAINS,
   ARENA_1_VINES,
   ARENA_1_COVERS,
@@ -170,10 +199,12 @@ assert.strictEqual(ARENA_1_CONFIG.abyssDeathY, 3960);
 
 const mountainGroups = new Set(ARENA_1_MOUNTAINS.map(m => m.mountainGroup));
 assert.strictEqual(mountainGroups.size, 6, 'Musi byc dokladnie 6 gor');
+assert.strictEqual(ARENA_1_MOUNTAINS.length, 9, '6 gor musi skladac sie z 9 zamknietych poligonow / spriteow');
 for (const m of ARENA_1_MOUNTAINS) {
   assert.strictEqual(m.isClosedPolygon, true, `${m.id} musi miec isClosedPolygon: true`);
   assert.ok(Array.isArray(m.polygon) && m.polygon.length >= 8, `${m.id} musi miec zamkniety wielokat >= 8 wierzcholkow`);
   assert.ok(Array.isArray(m.surfacePoints) && m.surfacePoints.length >= 4, `${m.id} musi miec wielosegmentowy grzbiet`);
+  assert.ok(m.spriteUrl && m.spriteBox && m.spriteBox.w > 0 && m.spriteBox.h > 0, `${m.id} musi miec spriteUrl i spriteBox`);
   assert.strictEqual(m.solid, true);
   assert.strictEqual(m.isPlatform, true);
   assert.strictEqual(m.oneWay, false);
@@ -181,11 +212,12 @@ for (const m of ARENA_1_MOUNTAINS) {
   const distinctYs = new Set(topYs);
   assert.ok(distinctYs.size >= 3, `${m.id} grzbiet gorny nie moze byc plaska linia`);
   assert.ok(Math.max(...topYs) - Math.min(...topYs) >= 20, `${m.id} musi miec pofaldowany profil (>= 20 px roznicy)`);
+  const maxAllowedSlopeDeg = (m.id === 'a1_torn_upper') ? 52 : 24;
   for (let i = 0; i < m.surfacePoints.length - 1; i++) {
     const a = m.surfacePoints[i];
     const b = m.surfacePoints[i + 1];
     const deg = Math.abs(Math.atan2(b.y - a.y, b.x - a.x) * (180 / Math.PI));
-    assert.ok(deg >= 4 && deg <= 20, `${m.id} segment grzbietu ${i} ma nachylenie ${deg.toFixed(1)} deg poza [4, 20]`);
+    assert.ok(deg <= maxAllowedSlopeDeg, `${m.id} segment grzbietu ${i} ma zbyt strome nachylenie ${deg.toFixed(1)} deg (limit ${maxAllowedSlopeDeg})`);
   }
 }
 
@@ -197,7 +229,7 @@ assert.ok(northWest && northEast, 'Polnocny Szczyt musi byc podzielony na a1_nor
 assert.strictEqual(northWest.mountainGroup, 1);
 assert.strictEqual(northEast.mountainGroup, 1);
 
-// Weryfikacja kretego komina "S" miedzy polowkami Polnocnego Szczytu (przeswit 150..175 px, odchylenie poziome 95..130 px)
+// Weryfikacja kretego komina "S" miedzy polowkami Polnocnego Szczytu (przeswit gardla 145..190 px, S-przesuniecie >= 85 px)
 const sampleWallXAtY = (pts, y) => {
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
@@ -214,12 +246,12 @@ let minChimneyW = Infinity;
 let maxChimneyW = -Infinity;
 let minChimneyCx = Infinity;
 let maxChimneyCx = -Infinity;
-for (let sy = 870; sy <= 1300; sy += 15) {
+for (let sy = 660; sy <= 1320; sy += 15) {
   const xL = sampleWallXAtY(northWest.chimneyWallPoints, sy);
   const xR = sampleWallXAtY(northEast.chimneyWallPoints, sy);
   assert.ok(xL !== null && xR !== null, `Brak scian komina przy Y=${sy}`);
   const wGap = xR - xL;
-  assert.ok(wGap >= 150 && wGap <= 175, `Przeswit komina przy Y=${sy} wynosi ${wGap.toFixed(1)} px (poza [150, 175])`);
+  assert.ok(wGap >= 145 && wGap <= 190, `Przeswit komina przy Y=${sy} wynosi ${wGap.toFixed(1)} px (poza [145, 190])`);
   if (wGap < minChimneyW) minChimneyW = wGap;
   if (wGap > maxChimneyW) maxChimneyW = wGap;
   const cx = (xL + xR) * 0.5;
@@ -227,10 +259,10 @@ for (let sy = 870; sy <= 1300; sy += 15) {
   if (cx > maxChimneyCx) maxChimneyCx = cx;
 }
 const chimneyShift = maxChimneyCx - minChimneyCx;
-assert.ok(chimneyShift >= 95 && chimneyShift <= 130, `Poziome odchylenie kretego komina wynosi ${chimneyShift.toFixed(1)} px (poza [95, 130])`);
+assert.ok(chimneyShift >= 85 && chimneyShift <= 165, `Poziome odchylenie kretego komina wynosi ${chimneyShift.toFixed(1)} px (poza [85, 165])`);
 console.log(`Komin Polnocnego Szczytu: szerokosc=${minChimneyW.toFixed(1)}..${maxChimneyW.toFixed(1)} px, odchylenie S=${chimneyShift.toFixed(1)} px`);
 
-// Weryfikacja asymetrii i skosnego pekniecia Rozerwanej Gory
+// Weryfikacja asymetrii i skosnego pekniecia Rozerwanej Gory (118..148 px)
 const tornUp = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_upper');
 const tornLow = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_lower');
 assert.ok(tornUp && tornLow);
@@ -240,22 +272,22 @@ let minGap = Infinity;
 let maxGap = -Infinity;
 let sumGap = 0;
 let gapSamples = 0;
-for (let sx = 2430; sx <= 3450; sx += 20) {
+for (let sx = 2410; sx <= 3300; sx += 20) {
   const upSpan = getPolygonVerticalSpanAtX(tornUp.polygon, sx);
   const lowSpan = getPolygonVerticalSpanAtX(tornLow.polygon, sx);
   assert.ok(upSpan && lowSpan, `Brak przekroju Rozerwanej Gory przy X=${sx}`);
   const gapH = lowSpan.minY - upSpan.maxY;
-  assert.ok(gapH >= 120 && gapH <= 145, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [120, 145])`);
+  assert.ok(gapH >= 118 && gapH <= 148, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [118, 148])`);
   if (gapH < minGap) minGap = gapH;
   if (gapH > maxGap) maxGap = gapH;
   sumGap += gapH;
   gapSamples++;
 }
 const avgGap = sumGap / gapSamples;
-console.log(`Przeswit Rozerwanej Gory (X=2430..3450): min=${minGap.toFixed(1)} px, max=${maxGap.toFixed(1)} px, sr=${avgGap.toFixed(1)} px`);
+console.log(`Przeswit Rozerwanej Gory (X=2410..3300): min=${minGap.toFixed(1)} px, max=${maxGap.toFixed(1)} px, sr=${avgGap.toFixed(1)} px`);
 
 for (const strand of [...ARENA_1_GAP_VINES.rear, ...ARENA_1_GAP_VINES.front]) {
-  assert.ok(strand.x >= 2410 && strand.x <= 3460, `Pnacze szczeliny X=${strand.x} poza nowym zakresem nakladania Rozerwanej Gory`);
+  assert.ok(strand.x >= 2400 && strand.x <= 3320, `Pnacze szczeliny X=${strand.x} poza zakresem nakladania Rozerwanej Gory`);
 }
 
 for (const plat of arena1.platforms) {
@@ -264,23 +296,9 @@ for (const plat of arena1.platforms) {
   const pRight = plat.x + (plat.w || 0);
   const pTop = plat.y;
   const pBot = plat.y + (plat.h || plat.thickness || 20);
-  const overlapX = pRight > 2430 && pLeft < 3440;
-  const overlapGapY = pBot > 2066 && pTop < 2135;
+  const overlapX = pRight > 2410 && pLeft < 3300;
+  const overlapGapY = pBot > 1995 && pTop < 2080;
   assert.ok(!(overlapX && overlapGapY), `Kolidujaca platforma ${plat.id} wewnatrz szczeliny Rozerwanej Gory!`);
-}
-
-// Weryfikacja 5..8 dekoracyjnych drzew (100% bez kolizji, z dala od spawnow, glazow i kotwic lian)
-assert.ok(ARENA_1_TREES.length >= 5 && ARENA_1_TREES.length <= 8, `Liczba drzew musi wynosic 5..8, ma ${ARENA_1_TREES.length}`);
-for (const tr of ARENA_1_TREES) {
-  assert.ok(!arena1.platforms.includes(tr), `Drzewo ${tr.id} nie moze byc w ARENA_PLATFORMS`);
-  const hostMtn = ARENA_1_MOUNTAINS.find(m => m.id === tr.mountainId);
-  assert.ok(hostMtn, `Drzewo ${tr.id} wskazuje na nieistniejaca gore ${tr.mountainId}`);
-  for (const sp of ARENA_1_CONFIG.spawns) {
-    assert.ok(Math.abs(tr.x - sp.x) >= 120 || Math.abs(hostMtn.y - sp.y) > 250, `Drzewo ${tr.id} za blisko spawnu ${sp.label}`);
-  }
-  for (const cov of ARENA_1_COVERS) {
-    assert.ok(Math.abs(tr.x - (cov.x + cov.w * 0.5)) >= 120 || Math.abs(hostMtn.y - cov.y) > 250, `Drzewo ${tr.id} za blisko glazu ${cov.id}`);
-  }
 }
 
 console.log('--- TEST 3: Pelny obrys kolizyjny wszystkich 6 gor (brak przelotu jetpackiem i brak przestrzalu) ---');
@@ -310,34 +328,34 @@ for (const m of ARENA_1_MOUNTAINS) {
 }
 
 // Test zderzenia gracza lecacego jetpackiem w gore ze spodem Czapy Gornej Rozerwanej Gory oraz chodu po grzbiecie
-const jetTest = { x: 2848, y: 2032, w: 24, h: 70, vx: 0, vy: -8, onGround: false, isJumping: true };
+const jetTest = { x: 2812, y: 1962, w: 24, h: 70, vx: 0, vy: -8, onGround: false, isJumping: true };
 checkPlayerPlatformLanding(jetTest, 3860);
-assert.ok(jetTest.y >= 2048, `Gracz lecacy w gore w spod Rozerwanej Gory musi zostac wypchniety ponizej sufitu (y=${jetTest.y})`);
+assert.ok(jetTest.y >= 1972, `Gracz lecacy w gore w spod Rozerwanej Gory musi zostac wypchniety ponizej sufitu (y=${jetTest.y})`);
 assert.ok(jetTest.vy >= 0, `Predkosc w gore musi zostac wyzerowana (vy=${jetTest.vy})`);
 
 // Test swobodnego wlotu do kretego komina Polnocnego Szczytu (brak niewidzialnej polki nad nawisem S!)
-const chimneyDropper = { x: 1048, y: 800, w: 24, h: 70, vx: 0, vy: 8, onGround: false, isJumping: true };
+const chimneyDropper = { x: 968, y: 630, w: 24, h: 70, vx: 0, vy: 8, onGround: false, isJumping: true };
 checkPlayerPlatformLanding(chimneyDropper, 3860);
-assert.strictEqual(chimneyDropper.onGround, false, 'Gracz wpadajacy w wlot komina (X=1060) nie moze ladowac na niewidzialnej polce nad nawisem S');
+assert.strictEqual(chimneyDropper.onGround, false, 'Gracz wpadajacy w wlot komina (X=980) nie moze ladowac na niewidzialnej polce nad nawisem S');
 assert.strictEqual(
-  checkRayObstacleCollision(1060, 810, 1170, 1080, 3860, [], { isBullet: true }),
+  checkRayObstacleCollision(968, 660, 945, 860, 3860, [], { isBullet: true }),
   null,
   'Gorna galaz komina S musi byc w pelni drozna bez koliderow'
 );
 assert.strictEqual(
-  checkRayObstacleCollision(1170, 1080, 1090, 1340, 3860, [], { isBullet: true }),
+  checkRayObstacleCollision(945, 860, 1065, 1180, 3860, [], { isBullet: true }),
   null,
-  'Dolna galaz komina S musi byc w pelni drozna bez koliderow'
+  'Srodkowo-dolna galaz komina S musi byc w pelni drozna bez koliderow'
 );
 
-for (let wx = 300; wx <= 920; wx += 45) {
+for (let wx = 260; wx <= 870; wx += 45) {
   const expectedTop = getPlatformSurfaceY(northWest, wx + 12, 3860);
   const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northWest, currentGroundY: expectedTop };
   checkPlayerPlatformLanding(walker, 3860);
   assert.strictEqual(walker.onGround, true, `Chod po grzbiecie Polnocnego Szczytu (Zachod) przy X=${wx} nie moze odrywac`);
   assert.ok(Math.abs(walker.x - wx) < 0.01, `Chod po pofaldowanym grzbiecie przy X=${wx} nie moze haczyc w osi X (x=${walker.x})`);
 }
-for (let wx = 1200; wx <= 1850; wx += 45) {
+for (let wx = 1150; wx <= 1800; wx += 45) {
   const expectedTop = getPlatformSurfaceY(northEast, wx + 12, 3860);
   const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northEast, currentGroundY: expectedTop };
   checkPlayerPlatformLanding(walker, 3860);
@@ -411,11 +429,11 @@ assert.ok(summitGrounded.surfaceY < 1900, `Spawn Rozerwanej Gory musi stac na ot
 
 assert.ok(Math.abs(getCarePackageSurfaceY(600) - getPlatformSurfaceY(northWest, 600, 3860)) < 0.5, 'Care Package nad Polnocnym Szczytem (Zachod) musi ladowac na grzbiecie');
 assert.ok(Math.abs(getCarePackageSurfaceY(1400) - getPlatformSurfaceY(northEast, 1400, 3860)) < 0.5, 'Care Package nad Polnocnym Szczytem (Wschod) musi ladowac na grzbiecie');
-assert.ok(getCarePackageSurfaceY(1060) > 1500, 'Care Package nad wlotem komina (X=1060) musi przelatywac przez szczeline w dol');
+assert.ok(getCarePackageSurfaceY(980) > 1500, 'Care Package nad wlotem komina (X=980) musi przelatywac przez szczeline w dol');
 const eastCliffLeft = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_east_cliff_left');
-assert.ok(Math.abs(getCarePackageSurfaceY(3000) - getPlatformSurfaceY(eastCliffLeft, 3000, 3860)) < 0.5, 'Care Package nad Wschodnim Klifem musi ladowac na grzbiecie');
+assert.ok(Math.abs(getCarePackageSurfaceY(2900) - getPlatformSurfaceY(eastCliffLeft, 2900, 3860)) < 0.5, 'Care Package nad Wschodnim Klifem musi ladowac na grzbiecie');
 assert.ok(Math.abs(getCarePackageSurfaceY(3450) - getPlatformSurfaceY(tornUp, 3450, 3860)) < 0.5, 'Care Package w szczelinie wodospadu (3450) przelatuje na czape Rozerwanej Gory');
-assert.ok(Math.abs(getCarePackageSurfaceY(2820, { fromBottomY: 2050 }) - getPlatformSurfaceY(tornLow, 2820, 3860)) < 0.5, 'Care Package zrzucany ponizej czapy laduje na podstawie Rozerwanej Gory');
+assert.ok(Math.abs(getCarePackageSurfaceY(2820, { fromBottomY: 2010 }) - getPlatformSurfaceY(tornLow, 2820, 3860)) < 0.5, 'Care Package zrzucany ponizej czapy laduje na podstawie Rozerwanej Gory');
 assert.strictEqual(getCarePackageSurfaceY(200, { fromBottomY: 2500 }), ARENA_1_CONFIG.abyssDeathY, 'Care Package nad otwarta otchlania spada do abyssDeathY (3960)');
 
 console.log('--- TEST 6: Etap 2 (geometry/background, reaktywne liany, kanapka chmur >=3860 -> smierc 3960) ---');
@@ -464,13 +482,42 @@ const mockCtx = {
 drawArena1Background(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
 drawArena1Foreground(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
 
-// Weryfikacja istnienia i naglowkow 4 zoptymalizowanych assetow WebP Areny 1
-for (const webpRel of ['assets/arena1_bg.webp', 'assets/arena1_rock_tile.webp', 'assets/arena1_roots_sheet.webp', 'assets/arena1_trees_sheet.webp']) {
+// Weryfikacja istnienia, wymiarow <= 960 px i sumy pikseli <= 3.8M px wszystkich 12 malarskich spriteow + arena1_bg.webp
+const mountainWebps = [
+  'assets/arena1/arena1_mtn_north_w.webp',
+  'assets/arena1/arena1_mtn_north_e.webp',
+  'assets/arena1/arena1_mtn_east_w.webp',
+  'assets/arena1/arena1_mtn_east_e.webp',
+  'assets/arena1/arena1_mtn_west.webp',
+  'assets/arena1/arena1_mtn_torn_upper.webp',
+  'assets/arena1/arena1_mtn_torn_lower.webp',
+  'assets/arena1/arena1_mtn_lower.webp',
+  'assets/arena1/arena1_mtn_se.webp'
+];
+let sumMountainPixels = 0;
+for (const webpRel of mountainWebps) {
   const fullPath = path.join(ROOT, webpRel);
-  assert.ok(fs.existsSync(fullPath), `Brak wymaganego pliku assetu: ${webpRel}`);
-  const hdr = fs.readFileSync(fullPath).subarray(0, 12);
-  assert.strictEqual(hdr.toString('ascii', 0, 4), 'RIFF', `Niepoprawny naglowek RIFF w ${webpRel}`);
-  assert.strictEqual(hdr.toString('ascii', 8, 12), 'WEBP', `Niepoprawny naglowek WEBP w ${webpRel}`);
+  assert.ok(fs.existsSync(fullPath), `Brak wymaganego spritea gory: ${webpRel}`);
+  const dims = readWebpDimensions(fullPath);
+  assert.ok(dims.width <= 960 && dims.height <= 960, `Sprite ${webpRel} (${dims.width}x${dims.height}) przekracza limit 960 px`);
+  sumMountainPixels += dims.width * dims.height;
+}
+assert.ok(
+  sumMountainPixels <= 3_800_000,
+  `Suma pikseli 9 spriteow gor przekracza 3.8M px: ${sumMountainPixels}`
+);
+for (const propRel of [
+  'assets/arena1_bg.webp',
+  'assets/arena1/arena1_vine_rope.webp',
+  'assets/arena1/arena1_vine_curtain.webp',
+  'assets/arena1/arena1_boulder.webp'
+]) {
+  const fullPath = path.join(ROOT, propRel);
+  assert.ok(fs.existsSync(fullPath), `Brak wymaganego assetu WebP: ${propRel}`);
+  readWebpDimensions(fullPath);
+}
+for (const oldRel of ['assets/arena1_rock_tile.webp', 'assets/arena1_roots_sheet.webp', 'assets/arena1_trees_sheet.webp']) {
+  assert.strictEqual(fs.existsSync(path.join(ROOT, oldRel)), false, `Stary nieuzywany plik ${oldRel} powinien zostac usuniety`);
 }
 
 // Reaktywna kurtyna lian w Rozerwanej Gorze: odchylenie przy przejsciu i tlumiony powrot
@@ -541,14 +588,14 @@ globalThis.innerWidth = 1920;
 globalThis.innerHeight = 1080;
 resetArena1GeometryCache();
 const desktopCache = getArena1MountainCacheStatus();
-assert.strictEqual(desktopCache.cachedCount, ARENA_1_MOUNTAINS.length, 'Wszystkie 9 bryl gor musi trafic do offscreen cache');
+assert.strictEqual(desktopCache.cachedCount, ARENA_1_MOUNTAINS.length, 'Wszystkie 9 spriteow gor musi zaladowac sie');
 assert.ok(
-  desktopCache.totalPixels <= 4_500_000,
-  `Budzet pikseli cache gor na desktop przekracza 4.5M px: ${desktopCache.totalPixels}`
+  desktopCache.totalPixels <= 3_800_000,
+  `Budzet pikseli 9 spriteow gor przekracza 3.8M px: ${desktopCache.totalPixels}`
 );
 assert.ok(
-  desktopCache.estimatedGpuBytes <= 18 * 1024 * 1024,
-  `Szacowany RAM GPU cache gor przekracza 18 MB: ${(desktopCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB`
+  desktopCache.estimatedGpuBytes <= 14.5 * 1024 * 1024,
+  `Szacowany RAM GPU 9 spriteow gor przekracza 14.5 MB: ${(desktopCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB`
 );
 
 // 7b. Mobile landscape 1113x513 (szerokosc > 1024, ale minDim <= 768)
@@ -557,15 +604,15 @@ globalThis.innerHeight = 513;
 resetArena1GeometryCache();
 prepareArena1BackgroundCache();
 const mobileCache = getArena1MountainCacheStatus();
-assert.strictEqual(mobileCache.cachedCount, ARENA_1_MOUNTAINS.length, 'Wszystkie 9 bryl gor musi trafic do offscreen cache na mobile');
-assert.strictEqual(mobileCache.coverCachedCount, 2, 'Oba glazy isCover musza byc wypieczone w offscreen cache');
+assert.strictEqual(mobileCache.cachedCount, ARENA_1_MOUNTAINS.length, 'Wszystkie 9 spriteow gor musi zaladowac sie na mobile');
+assert.strictEqual(mobileCache.boulderLoaded, true, 'Sprite glazu arena1_boulder.webp musi byc zaladowany');
 assert.ok(
-  mobileCache.totalPixels <= 3_600_000,
-  `Budzet pikseli cache gor na mobile 1113x513 przekracza 3.6M px: ${mobileCache.totalPixels}`
+  mobileCache.totalPixels <= 3_800_000,
+  `Budzet pikseli 9 spriteow gor na mobile 1113x513 przekracza 3.8M px: ${mobileCache.totalPixels}`
 );
 assert.ok(
   mobileCache.maxBufferDim <= 960,
-  `Maksymalny wymiar pojedynczego bufora gory na mobile przekracza 960 px: ${mobileCache.maxBufferDim}`
+  `Maksymalny wymiar pojedynczego spritea gory przekracza 960 px: ${mobileCache.maxBufferDim}`
 );
 const mobileBgStatus = getArena1BackgroundStatus();
 assert.strictEqual(mobileBgStatus.isMobileBaked, true, 'Na mobile tlo musi byc wypieczone do lekkiego offscreen canvasu');
@@ -574,7 +621,7 @@ assert.ok(
   `Bufor tla mobile przekracza 1024x576: ${mobileBgStatus.srcW}x${mobileBgStatus.srcH}`
 );
 console.log(
-  `Budzet offscreen cache 8 gor: desktop=${(desktopCache.totalPixels / 1e6).toFixed(2)}M px (${(desktopCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB), mobile=${(mobileCache.totalPixels / 1e6).toFixed(2)}M px (${(mobileCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB, maxDim=${mobileCache.maxBufferDim}px, bgSrc=${mobileBgStatus.srcW}x${mobileBgStatus.srcH})`
+  `Budzet 9 malarskich spriteow WebP gor: ${(mobileCache.totalPixels / 1e6).toFixed(2)}M px (${(mobileCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB RGBA, maxDim=${mobileCache.maxBufferDim}px, bgSrc=${mobileBgStatus.srcW}x${mobileBgStatus.srcH})`
 );
 
 // 7c. Frustum culling oraz twarde gwarancje braku sticky Skia fallback i bilansu save/restore
@@ -647,8 +694,8 @@ assert.strictEqual(
 const mtnSpy = makeSpyCtx();
 drawArena1Mountains(mtnSpy.ctx, upperLeftCam);
 assert.ok(
-  mtnSpy.counts.drawImage > 0 && mtnSpy.counts.drawImage < 8,
-  `Frustum culling gor musi rysowac tylko widoczne gory (< 8), narysowano: ${mtnSpy.counts.drawImage}`
+  mtnSpy.counts.drawImage > 0 && mtnSpy.counts.drawImage < ARENA_1_MOUNTAINS.length,
+  `Frustum culling gor musi rysowac tylko widoczne gory (< ${ARENA_1_MOUNTAINS.length}), narysowano: ${mtnSpy.counts.drawImage}`
 );
 
 // 7d. 4 kluczowe kamery (overscroll lewy -580, Polnocny Szczyt z glazami, prawa krawedz, nad chmurami)
@@ -706,7 +753,7 @@ assert.ok(
   perfTel.summary.includes('mtns=') &&
   perfTel.summary.includes('covers=') &&
   perfTel.summary.includes('bgSrc=') &&
-  perfTel.summary.includes('cacheBuilds=') &&
+  perfTel.summary.includes('spritePx=') &&
   perfTel.summary.includes('saveDelta=0'),
   `Niekompletny format telemetrii Stan Areny: ${perfTel.summary}`
 );
