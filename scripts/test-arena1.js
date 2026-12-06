@@ -81,6 +81,7 @@ const {
 } = await import('../js/arenas/arena1/state.js');
 const {
   initArena1GeometryCache,
+  resetArena1GeometryCache,
   getArena1MountainCacheStatus,
   drawArena1Mountains,
   drawArena1MossyCovers
@@ -421,4 +422,113 @@ updateArena1(1 / 60, [faller]);
 assert.strictEqual(faller.isDead, true, 'Na progu abyssDeathY (3960) za chmurami postac zostaje wyeliminowana');
 assert.strictEqual(faller._droppedWeaponThisDeath, true, 'Zgon w chmurach nie zostawia lewitujacej broni na wierzchu chmur');
 
-console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury i Care Package zaliczone.');
+console.log('--- TEST 7: Budzet pamieci GPU offscreen gor oraz frustum culling (mobile 1113x513 i desktop) ---');
+const origCreateElement = globalThis.document.createElement;
+globalThis.document.createElement = (tag) => {
+  if (tag === 'canvas') {
+    const c = { width: 0, height: 0, style: {} };
+    c.getContext = () => ({ ...mockCtx, canvas: c });
+    return c;
+  }
+  return origCreateElement(tag);
+};
+
+// 7a. Desktop (1920x1080)
+globalThis.innerWidth = 1920;
+globalThis.innerHeight = 1080;
+resetArena1GeometryCache();
+const desktopCache = getArena1MountainCacheStatus();
+assert.strictEqual(desktopCache.cachedCount, 8, 'Wszystkie 8 bryl gor musi trafic do offscreen cache');
+assert.ok(
+  desktopCache.totalPixels <= 4_500_000,
+  `Budzet pikseli cache gor na desktop przekracza 4.5M px: ${desktopCache.totalPixels}`
+);
+assert.ok(
+  desktopCache.estimatedGpuBytes <= 18 * 1024 * 1024,
+  `Szacowany RAM GPU cache gor przekracza 18 MB: ${(desktopCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB`
+);
+
+// 7b. Mobile landscape 1113x513 (szerokosc > 1024, ale minDim <= 768)
+globalThis.innerWidth = 1113;
+globalThis.innerHeight = 513;
+resetArena1GeometryCache();
+const mobileCache = getArena1MountainCacheStatus();
+assert.strictEqual(mobileCache.cachedCount, 8, 'Wszystkie 8 bryl gor musi trafic do offscreen cache na mobile');
+assert.ok(
+  mobileCache.totalPixels <= 3_000_000,
+  `Budzet pikseli cache gor na mobile 1113x513 przekracza 3.0M px: ${mobileCache.totalPixels}`
+);
+console.log(
+  `Budzet offscreen cache 8 gor: desktop=${(desktopCache.totalPixels / 1e6).toFixed(2)}M px (${(desktopCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB), mobile=${(mobileCache.totalPixels / 1e6).toFixed(2)}M px (${(mobileCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB)`
+);
+
+// 7c. Frustum culling dla kamery w gornym lewym rogu (daleko od chmur, wodospadu i szczeliny)
+const makeSpyCtx = () => {
+  const counts = {
+    drawImage: 0,
+    fillRect: 0,
+    fill: 0,
+    stroke: 0,
+    createLinearGradient: 0,
+    createRadialGradient: 0
+  };
+  const ctx = {
+    ...mockCtx,
+    globalAlpha: 1,
+    canvas: { width: 1113, height: 513, clientWidth: 1113, clientHeight: 513 },
+    drawImage: () => { counts.drawImage++; },
+    fillRect: () => { counts.fillRect++; },
+    fill: () => { counts.fill++; },
+    stroke: () => { counts.stroke++; },
+    createLinearGradient: () => { counts.createLinearGradient++; return makeMockGrad(); },
+    createRadialGradient: () => { counts.createRadialGradient++; return makeMockGrad(); }
+  };
+  return { ctx, counts };
+};
+
+const upperLeftCam = { x: 200, y: 500, zoom: 1, viewWidth: 1113, viewHeight: 513 };
+
+const fgSpy = makeSpyCtx();
+drawArena1Foreground(fgSpy.ctx, upperLeftCam);
+assert.strictEqual(
+  fgSpy.counts.drawImage + fgSpy.counts.fillRect + fgSpy.counts.fill + fgSpy.counts.stroke,
+  0,
+  'Foreground w gornym lewym rogu (bez chmur i szczeliny) musi miec 0 draw calli'
+);
+
+const backCloudsSpy = makeSpyCtx();
+drawArena1BackClouds(backCloudsSpy.ctx, upperLeftCam, 1.0);
+assert.strictEqual(
+  backCloudsSpy.counts.drawImage + backCloudsSpy.counts.fillRect,
+  0,
+  'Tylne chmury musza byc w pelni wyciete poza kamera'
+);
+
+const wfSpy = makeSpyCtx();
+drawArena1WaterfallAndLedge(wfSpy.ctx, upperLeftCam, 1.0);
+assert.strictEqual(
+  wfSpy.counts.drawImage + wfSpy.counts.fillRect + wfSpy.counts.fill + wfSpy.counts.stroke,
+  0,
+  'Wodospad musi byc w pelni wyciety poza kamera'
+);
+
+const mtnSpy = makeSpyCtx();
+drawArena1Mountains(mtnSpy.ctx, upperLeftCam);
+assert.ok(
+  mtnSpy.counts.drawImage > 0 && mtnSpy.counts.drawImage < 8,
+  `Frustum culling gor musi rysowac tylko widoczne gory (< 8), narysowano: ${mtnSpy.counts.drawImage}`
+);
+
+const bgSpy = makeSpyCtx();
+drawArena1Background(bgSpy.ctx, upperLeftCam);
+assert.strictEqual(
+  bgSpy.counts.createRadialGradient,
+  0,
+  'W petli klatki tla nie wolno alokowac createRadialGradient'
+);
+
+globalThis.document.createElement = origCreateElement;
+globalThis.innerWidth = 1920;
+globalThis.innerHeight = 1080;
+
+console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury, budzet GPU i frustum culling zaliczone.');

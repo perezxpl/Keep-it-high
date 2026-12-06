@@ -18,6 +18,8 @@ const _mountainCache = new Map();
 let _rockTileImg = null;
 let _rootsSheetImg = null;
 let _assetsInitDone = false;
+let _cachedCoverPattern = null;
+let _cachedCoverPatternCtx = null;
 
 function isImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -363,22 +365,49 @@ function renderMountainToContext(ctx, m, offX, offY) {
   drawNaturalJungleTurf(ctx, m, offX, offY, rng);
 }
 
+function getMountainCacheScale() {
+  if (typeof window === 'undefined') return 0.65;
+  const minDim = Math.min(window.innerWidth || 1920, window.innerHeight || 1080);
+  const isTouchMobile =
+    ('ontouchstart' in window) ||
+    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
+    minDim <= 768;
+  return isTouchMobile ? 0.56 : 0.65;
+}
+
+function getCameraWorldView(ctx, camera, padX = 80, padY = 100) {
+  if (!camera) {
+    return { left: -200, right: 4200, top: -200, bottom: 4200 };
+  }
+  const zoom = camera.zoom || 1;
+  const cw = (ctx?.canvas?.clientWidth) || (ctx?.canvas?.width) || 1920;
+  const ch = (ctx?.canvas?.clientHeight) || (ctx?.canvas?.height) || 1080;
+  const viewW = (typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (cw / zoom);
+  const viewH = (typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (ch / zoom);
+  const camX = camera.x || 0;
+  const camY = camera.y || 0;
+  return {
+    left: camX - padX,
+    right: camX + viewW + padX,
+    top: camY - padY,
+    bottom: camY + viewH + padY
+  };
+}
+
 function buildMountainCacheEntry(m) {
   if (typeof document === 'undefined') return null;
   const bounds = m._polyBounds || { minX: m.x, maxX: m.x + m.w, minY: m.y, maxY: m.y + m.h };
-  const padLeft = 42;
-  const padRight = 42;
-  const padTop = 26;
-  const padBottom = m.hasDeepRoots ? 420 : 340;
+  const padLeft = 26;
+  const padRight = 26;
+  const padTop = 24;
+  const padBottom = m.id === 'a1_torn_upper' ? 95 : (m.hasDeepRoots ? 310 : 240);
 
   const logicalW = Math.ceil((bounds.maxX - bounds.minX) + padLeft + padRight);
   const logicalH = Math.ceil((bounds.maxY - bounds.minY) + padTop + padBottom);
   const worldX = bounds.minX - padLeft;
   const worldY = bounds.minY - padTop;
 
-  const isTouchMobile = (typeof window !== 'undefined') &&
-    ((window.innerWidth <= 1024) && (('ontouchstart' in window) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)));
-  const scale = isTouchMobile ? 0.75 : 1.0;
+  const scale = getMountainCacheScale();
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(logicalW * scale));
@@ -391,7 +420,16 @@ function buildMountainCacheEntry(m) {
   }
   renderMountainToContext(octx, m, -worldX, -worldY);
 
-  return { canvas, worldX, worldY, logicalW, logicalH };
+  return {
+    canvas,
+    worldX,
+    worldY,
+    logicalW,
+    logicalH,
+    pixelW: canvas.width,
+    pixelH: canvas.height,
+    scale
+  };
 }
 
 export function initArena1GeometryCache() {
@@ -408,14 +446,28 @@ export function initArena1GeometryCache() {
 
 export function resetArena1GeometryCache() {
   _mountainCache.clear();
+  _cachedCoverPattern = null;
+  _cachedCoverPatternCtx = null;
   return initArena1GeometryCache();
 }
 
 export function getArena1MountainCacheStatus() {
+  let totalPixels = 0;
+  const buffers = [];
+  for (const [id, entry] of _mountainCache.entries()) {
+    const w = entry?.pixelW || entry?.canvas?.width || 0;
+    const h = entry?.pixelH || entry?.canvas?.height || 0;
+    const pixels = w * h;
+    totalPixels += pixels;
+    buffers.push({ id, width: w, height: h, pixels, bytes: pixels * 4 });
+  }
   return {
     totalMountains: ARENA_1_MOUNTAINS.length,
     cachedCount: _mountainCache.size,
     keys: Array.from(_mountainCache.keys()),
+    totalPixels,
+    estimatedGpuBytes: totalPixels * 4,
+    buffers,
     rockTileLoaded: isImageReady(_rockTileImg),
     rootsSheetLoaded: isImageReady(_rootsSheetImg)
   };
@@ -424,10 +476,7 @@ export function getArena1MountainCacheStatus() {
 export function drawArena1Mountains(ctx, camera) {
   if (!ctx) return;
   ensureGeometryAssets();
-  const viewLeft = camera ? (camera.x || 0) - 80 : -200;
-  const viewRight = camera ? (camera.x || 0) + (camera.viewWidth || 1920) + 80 : 4200;
-  const viewTop = camera ? (camera.y || 0) - 80 : -200;
-  const viewBot = camera ? (camera.y || 0) + (camera.viewHeight || 1080) + 120 : 4200;
+  const view = getCameraWorldView(ctx, camera, 80, 120);
 
   for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
     const m = ARENA_1_MOUNTAINS[i];
@@ -441,29 +490,58 @@ export function drawArena1Mountains(ctx, camera) {
 
     if (entry) {
       if (
-        entry.worldX + entry.logicalW < viewLeft ||
-        entry.worldX > viewRight ||
-        entry.worldY + entry.logicalH < viewTop ||
-        entry.worldY > viewBot
+        entry.worldX + entry.logicalW < view.left ||
+        entry.worldX > view.right ||
+        entry.worldY + entry.logicalH < view.top ||
+        entry.worldY > view.bottom
       ) {
         continue;
       }
       ctx.drawImage(entry.canvas, entry.worldX, entry.worldY, entry.logicalW, entry.logicalH);
     } else {
+      const b = m._polyBounds || { minX: m.x, maxX: m.x + m.w, minY: m.y, maxY: m.y + m.h };
+      if (
+        b.maxX + 30 < view.left ||
+        b.minX - 30 > view.right ||
+        b.maxY + 320 < view.top ||
+        b.minY - 30 > view.bottom
+      ) {
+        continue;
+      }
       renderMountainToContext(ctx, m, 0, 0);
     }
   }
 }
 
-export function drawArena1MossyCovers(ctx) {
+export function drawArena1MossyCovers(ctx, camera) {
   if (!ctx) return;
   const activeList = (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS))
     ? window.ARENA_PLATFORMS.filter(p => p && p.isCover && p.type === 'mossy_boulder')
     : ARENA_1_COVERS;
 
+  const view = getCameraWorldView(ctx, camera, 40, 40);
+  let rockPattern = null;
+  if (isImageReady(_rockTileImg)) {
+    if (_cachedCoverPattern && _cachedCoverPatternCtx === ctx) {
+      rockPattern = _cachedCoverPattern;
+    } else {
+      rockPattern = ctx.createPattern(_rockTileImg, 'repeat');
+      _cachedCoverPattern = rockPattern;
+      _cachedCoverPatternCtx = ctx;
+    }
+  }
+
   for (let i = 0; i < activeList.length; i++) {
     const c = activeList[i];
     if (!c || c.intact === false || c.solid === false || c.hp <= 0) continue;
+    if (
+      c.x + c.w < view.left ||
+      c.x > view.right ||
+      c.y + c.h < view.top ||
+      c.y > view.bottom
+    ) {
+      continue;
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -476,23 +554,17 @@ export function drawArena1MossyCovers(ctx) {
     ctx.lineTo(c.x + c.w - 4, c.y + c.h);
     ctx.closePath();
 
-    const bGrad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
-    bGrad.addColorStop(0.0, '#475569');
-    bGrad.addColorStop(1.0, '#1e293b');
-    ctx.fillStyle = bGrad;
+    ctx.fillStyle = '#334155';
     ctx.fill();
 
-    if (isImageReady(_rockTileImg)) {
-      const pat = ctx.createPattern(_rockTileImg, 'repeat');
-      if (pat) {
-        ctx.save();
-        ctx.clip();
-        ctx.fillStyle = pat;
-        ctx.fillRect(c.x - 4, c.y - 4, c.w + 8, c.h + 8);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-        ctx.fillRect(c.x, c.y + c.h * 0.45, c.w, c.h * 0.55);
-        ctx.restore();
-      }
+    if (rockPattern) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = rockPattern;
+      ctx.fillRect(c.x - 4, c.y - 4, c.w + 8, c.h + 8);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
+      ctx.fillRect(c.x, c.y + c.h * 0.45, c.w, c.h * 0.55);
+      ctx.restore();
     }
 
     ctx.strokeStyle = '#091017';

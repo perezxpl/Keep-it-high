@@ -27,9 +27,78 @@ import {
 
 export { drawArena1BackAirspace };
 
-function drawBraidedVineChain(ctx, chain, time) {
+function getRendererWorldView(ctx, camera, padX = 80, padY = 100) {
+  if (!camera || typeof camera !== 'object') {
+    return { left: -200, right: 4200, top: -200, bottom: 4200 };
+  }
+  const zoom = camera.zoom || 1;
+  const cw = (ctx?.canvas?.clientWidth) || (ctx?.canvas?.width) || 1920;
+  const ch = (ctx?.canvas?.clientHeight) || (ctx?.canvas?.height) || 1080;
+  const viewW = (typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (cw / zoom);
+  const viewH = (typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (ch / zoom);
+  const camX = camera.x || 0;
+  const camY = camera.y || 0;
+  return {
+    left: camX - padX,
+    right: camX + viewW + padX,
+    top: camY - padY,
+    bottom: camY + viewH + padY
+  };
+}
+
+function ensureVineChainCache(chain) {
+  if (chain._renderCache) return chain._renderCache;
+  const pts = chain.points;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].x < minX) minX = pts[i].x;
+    if (pts[i].x > maxX) maxX = pts[i].x;
+    if (pts[i].y < minY) minY = pts[i].y;
+    if (pts[i].y > maxY) maxY = pts[i].y;
+  }
+
+  const buildWavePoints = (phaseOffset, amp) => {
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const subSteps = 3;
+      for (let s = 0; s < subSteps; s++) {
+        const t = s / subSteps;
+        const globalT = (i + t) / (pts.length - 1);
+        out.push({
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t + Math.sin(globalT * Math.PI * 6 + phaseOffset) * amp
+        });
+      }
+    }
+    const last = pts[pts.length - 1];
+    out.push({ x: last.x, y: last.y });
+    return out;
+  };
+
+  chain._renderCache = {
+    minX: minX - 24,
+    maxX: maxX + 24,
+    minY: minY - 24,
+    maxY: maxY + 60,
+    strandA: buildWavePoints(0.4, 4.0),
+    strandB: buildWavePoints(Math.PI + 0.4, 3.4)
+  };
+  return chain._renderCache;
+}
+
+function drawBraidedVineChain(ctx, chain, time, view) {
   const pts = chain?.points;
   if (!Array.isArray(pts) || pts.length < 2) return;
+
+  const cache = ensureVineChainCache(chain);
+  if (
+    view &&
+    (cache.maxX < view.left || cache.minX > view.right || cache.maxY < view.top || cache.minY > view.bottom)
+  ) {
+    return;
+  }
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -43,26 +112,7 @@ function drawBraidedVineChain(ctx, chain, time) {
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y + 4.5);
   ctx.stroke();
 
-  const buildWavePoints = (phaseOffset, amp) => {
-    const out = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const subSteps = 3;
-      for (let s = 0; s < subSteps; s++) {
-        const t = s / subSteps;
-        const globalT = (i + t) / (pts.length - 1);
-        const px = a.x + (b.x - a.x) * t;
-        const py = a.y + (b.y - a.y) * t + Math.sin(globalT * Math.PI * 6 + phaseOffset) * amp;
-        out.push({ x: px, y: py });
-      }
-    }
-    const last = pts[pts.length - 1];
-    out.push({ x: last.x, y: last.y });
-    return out;
-  };
-
-  const strandA = buildWavePoints(0.4, 4.0);
+  const strandA = cache.strandA;
   ctx.strokeStyle = '#33461a';
   ctx.lineWidth = 6.2;
   ctx.beginPath();
@@ -70,7 +120,7 @@ function drawBraidedVineChain(ctx, chain, time) {
   for (let i = 1; i < strandA.length; i++) ctx.lineTo(strandA[i].x, strandA[i].y + 3);
   ctx.stroke();
 
-  const strandB = buildWavePoints(Math.PI + 0.4, 3.4);
+  const strandB = cache.strandB;
   ctx.strokeStyle = '#4a6226';
   ctx.lineWidth = 3.8;
   ctx.beginPath();
@@ -91,6 +141,7 @@ function drawBraidedVineChain(ctx, chain, time) {
     const b = pts[i + 1];
     const mx = (a.x + b.x) * 0.5;
     const my = (a.y + b.y) * 0.5 + 5;
+    if (view && (mx + 24 < view.left || mx - 24 > view.right)) continue;
     const sway = Math.sin(time * 1.9 + i * 1.4 + chain.x1 * 0.01) * 3.0;
     const sizeScale = 0.8 + ((i * 37) % 5) * 0.14;
 
@@ -127,13 +178,42 @@ const GAP_VINE_PALETTE = {
   rearLeaf: ['#143721', '#1a4326', '#1f4d2c']
 };
 
-function drawGapVineSet(ctx, strands, vineStates, time, isFront) {
-  if (!Array.isArray(strands)) return;
+function getGapVineBounds(strands) {
+  if (strands._gapBbox) return strands._gapBbox;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < strands.length; i++) {
+    const v = strands[i];
+    if (v.x < minX) minX = v.x;
+    if (v.x > maxX) maxX = v.x;
+    if (v.topY < minY) minY = v.topY;
+    if (v.bottomY > maxY) maxY = v.bottomY;
+  }
+  strands._gapBbox = {
+    minX: minX - 48,
+    maxX: maxX + 48,
+    minY: minY - 24,
+    maxY: maxY + 24
+  };
+  return strands._gapBbox;
+}
+
+function drawGapVineSet(ctx, strands, vineStates, time, isFront, view) {
+  if (!Array.isArray(strands) || strands.length === 0) return;
+
+  if (view) {
+    const bb = getGapVineBounds(strands);
+    if (bb.maxX < view.left || bb.minX > view.right || bb.maxY < view.top || bb.minY > view.bottom) {
+      return;
+    }
+  }
+
   ctx.save();
   ctx.lineCap = 'round';
 
   for (let i = 0; i < strands.length; i++) {
     const v = strands[i];
+    if (view && (v.x + 48 < view.left || v.x - 48 > view.right)) continue;
+
     const st = Array.isArray(vineStates) ? vineStates[i] : null;
     const reactiveShift = st ? st.offsetX : 0;
     const ambientSway = Math.sin(time * v.swayFreq + v.phase) * v.swayAmp;
@@ -173,9 +253,10 @@ function drawGapVineSet(ctx, strands, vineStates, time, isFront) {
       ctx.stroke();
     }
 
-    // Liscie o zroznicowanej wielkosci i stonowanej barwie (zero jednolitych kropek)
+    // Liscie zgrupowane w 1 wspolnej sciezce na lodyge (1 draw call zamiast leafCount)
     ctx.fillStyle = isFront ? GAP_VINE_PALETTE.frontLeaf[toneIdx] : GAP_VINE_PALETTE.rearLeaf[toneIdx];
     const seed = v.leafSeed || i * 1.7;
+    ctx.beginPath();
     for (let l = 1; l <= v.leafCount; l++) {
       const t = Math.max(0.14, Math.min(0.86, (l / (v.leafCount + 1)) + Math.sin(seed + l * 2.3) * 0.08));
       const u = 1 - t;
@@ -183,27 +264,28 @@ function drawGapVineSet(ctx, strands, vineStates, time, isFront) {
       const ly = u * u * u * v.topY + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * v.bottomY;
       const sz = 0.78 + Math.abs(Math.sin(seed * 3.1 + l)) * 0.55;
       const side = (l + i) % 2 === 0 ? 1 : -1;
-      ctx.beginPath();
-      ctx.ellipse(
-        lx + side * (4 * sz),
-        ly,
-        (isFront ? 4.2 : 3.0) * sz,
-        (isFront ? 7.6 : 5.2) * sz,
-        side * 0.42,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
+      const ex = lx + side * (4 * sz);
+      const rx = (isFront ? 4.2 : 3.0) * sz;
+      const ry = (isFront ? 7.6 : 5.2) * sz;
+      ctx.moveTo(ex + rx, ly);
+      ctx.ellipse(ex, ly, rx, ry, side * 0.42, 0, Math.PI * 2);
     }
+    ctx.fill();
   }
   ctx.restore();
 }
 
-function drawForegroundCloudSea(ctx, time) {
+function drawForegroundCloudSea(ctx, time, view) {
   const fogY = ARENA_1_CONFIG.cloudFogY || 3680;
   const opaqueY = ARENA_1_CONFIG.cloudOpaqueY || 3860;
   const worldW = ARENA_1_CONFIG.width || 4000;
   const bottomLimitY = (ARENA_1_CONFIG.height || 4000) + 180;
+
+  if (view && view.bottom < fogY - 40) return;
+
+  const spanL = view ? Math.max(0, view.left) : 0;
+  const spanR = view ? Math.min(worldW, view.right) : worldW;
+  if (spanR <= spanL) return;
 
   // 1. Narastajaca przednia kurtyna chmur ("kanapka"):
   //    Y = 3680 (0%) -> Y = 3760 (58%) -> Y = 3860..4180 (100% krycia, calkowicie ukrywa postac)
@@ -213,21 +295,22 @@ function drawForegroundCloudSea(ctx, time) {
   frontGrad.addColorStop(0.84, 'rgba(204, 251, 241, 0.98)');
   frontGrad.addColorStop(1.00, 'rgba(220, 252, 246, 1.0)');
   ctx.fillStyle = frontGrad;
-  ctx.fillRect(0, fogY, worldW, opaqueY + 40 - fogY);
+  ctx.fillRect(spanL, fogY, spanR - spanL, opaqueY + 40 - fogY);
 
   // Pelne 100% zakrycie ponizej progu opaqueY (Y >= 3860)
   ctx.fillStyle = '#dcfcf6';
-  ctx.fillRect(0, opaqueY + 38, worldW, bottomLimitY - (opaqueY + 38));
+  ctx.fillRect(spanL, opaqueY + 38, spanR - spanL, bottomLimitY - (opaqueY + 38));
 
-  // 2. Pierzaste kleby z radialnych gradientow (ZERO ostrych krawedzi elips)
-  for (let i = 0; i < 16; i++) {
-    const cx = i * 265 - 40;
-    const drift = Math.sin(time * 0.45 + i * 0.85) * 44;
-    const puffY = fogY + 86 + Math.cos(time * 0.58 + i * 1.1) * 16;
-    const rx = 225 + (i % 3) * 55;
-    const ry = 76 + (i % 2) * 24;
-    drawFeatheredCloudPuff(ctx, cx + drift, puffY, rx, ry, 0.52);
-    drawFeatheredCloudPuff(ctx, cx - drift * 0.65 + 115, puffY + 72, rx * 1.15, ry * 1.1, 0.82);
+  // 2. Pierzaste kleby z frustum cullingiem per-puff (zredukowany overdraw z 32 do 14 klebow)
+  for (let i = 0; i < 14; i++) {
+    const cx = i * 310 - 40;
+    const drift = Math.sin(time * 0.45 + i * 0.85) * 42;
+    const drawX = cx + drift;
+    const rx = 240 + (i % 3) * 55;
+    if (view && (drawX + rx < view.left || drawX - rx > view.right)) continue;
+    const puffY = fogY + 106 + Math.cos(time * 0.58 + i * 1.1) * 16;
+    const ry = 86 + (i % 2) * 26;
+    drawFeatheredCloudPuff(ctx, drawX, puffY, rx, ry, i % 2 === 0 ? 0.62 : 0.78);
   }
 
   // 3. Obloczki wzbite podczas wpadniecia postaci w punkt zanurzenia (~3720)
@@ -236,6 +319,7 @@ function drawForegroundCloudSea(ctx, time) {
     for (let i = 0; i < plunges.length; i++) {
       const puff = plunges[i];
       const rad = Math.max(8, puff.radius * 1.35);
+      if (view && (puff.x + rad < view.left || puff.x - rad > view.right)) continue;
       drawFeatheredCloudPuff(ctx, puff.x, puff.y, rad, rad * 0.72, puff.alpha);
     }
   }
@@ -247,6 +331,7 @@ export function drawArena1Background(ctx, camera) {
   const camX = camera ? (camera.x || 0) : 0;
   const camY = camera ? (camera.y || 0) : 0;
   const time = arena1State.animTime || 0;
+  const view = getRendererWorldView(ctx, camera, 100, 120);
 
   // WARSTWA 1: MALARSKIE TLO WEBP + HOOK VTOL (drawArena1BackAirspace)
   drawArena1BackgroundLayers(ctx, camera, time);
@@ -256,16 +341,16 @@ export function drawArena1Background(ctx, camera) {
   ctx.scale(zoom, zoom);
   ctx.translate(-camX, -camY);
 
-  drawArena1BackClouds(ctx, time);
-  drawArena1WaterfallAndLedge(ctx, time);
-  drawGapVineSet(ctx, ARENA_1_GAP_VINES.rear, arena1State.gapVineStates.rear, time, false);
+  drawArena1BackClouds(ctx, camera, time);
+  drawArena1WaterfallAndLedge(ctx, camera, time);
+  drawGapVineSet(ctx, ARENA_1_GAP_VINES.rear, arena1State.gapVineStates.rear, time, false, view);
 
   drawArena1Mountains(ctx, camera);
 
   for (let i = 0; i < ARENA_1_VINE_CHAINS.length; i++) {
-    drawBraidedVineChain(ctx, ARENA_1_VINE_CHAINS[i], time);
+    drawBraidedVineChain(ctx, ARENA_1_VINE_CHAINS[i], time, view);
   }
-  drawArena1MossyCovers(ctx);
+  drawArena1MossyCovers(ctx, camera);
 
   ctx.restore();
 }
@@ -273,10 +358,20 @@ export function drawArena1Background(ctx, camera) {
 export function drawArena1Foreground(ctx, camera) {
   if (!ctx) return;
   const time = arena1State.animTime || 0;
+  const view = getRendererWorldView(ctx, camera, 100, 100);
+  const fogY = ARENA_1_CONFIG.cloudFogY || 3680;
+  const gapBb = getGapVineBounds(ARENA_1_GAP_VINES.front);
+  const hasGap = !(gapBb.maxX < view.left || gapBb.minX > view.right || gapBb.maxY < view.top || gapBb.minY > view.bottom);
+  const hasClouds = view.bottom >= fogY - 40;
+  if (!hasGap && !hasClouds) return;
 
   ctx.save();
   // WARSTWA 3: REAKTYWNA KURTYNA LIAN + PRZEDNIA WARSTWA CHMUR (PO postaciach)
-  drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, time, true);
-  drawForegroundCloudSea(ctx, time);
+  if (hasGap) {
+    drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, time, true, view);
+  }
+  if (hasClouds) {
+    drawForegroundCloudSea(ctx, time, view);
+  }
   ctx.restore();
 }
