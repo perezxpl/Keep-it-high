@@ -18,8 +18,10 @@ import {
   ARENA_1_AIRSHIP_ANCHORS,
   setAirshipCombatDirective,
   clearAirshipCombatDirective,
+  setAirshipTurretControl,
   getAirshipAnchorScreenPos,
-  getAirshipAnchorWorldPos
+  getAirshipCannonMuzzleScreenPos,
+  getAirshipCannonMuzzleWorldPos
 } from './airship.js';
 import { getSegmentPolygonIntersection, pointInPolygon } from '../../obstacles/polygonCollision.js';
 import { triggerScreenShake } from '../../camera.js';
@@ -338,6 +340,7 @@ export function resetArena1AirshipCombat() {
   st.projectiles.length = 0;
   st.impacts.length = 0;
   st.podFlashes.length = 0;
+  setAirshipTurretControl(null);
   clearAirshipCombatDirective();
 }
 
@@ -661,6 +664,15 @@ function spawnVtolMinigunProjectile(muzzlePos, aimX, aimY) {
   g.muzzleFlashTimer = 0.068;
   g.recoilOffset = 1.0;
   g.shotsFired++;
+  setAirshipTurretControl({
+    deploy: true,
+    aimWorldX: aimX,
+    aimWorldY: aimY,
+    spinning: true,
+    firing: true,
+    recoilImpulse: 0.48,
+    camera: (typeof window !== 'undefined' && window.camera) ? window.camera : null
+  });
 
   try {
     playSound('shoot_ak', { volume: 0.28, pitch: 0.86 + Math.random() * 0.14 });
@@ -830,7 +842,7 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
     } else {
       st.mode = 'GUNSHIP_SUPPORT';
       const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
-      const muzzlePos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, cam);
+      const muzzlePos = getAirshipCannonMuzzleWorldPos(cam);
       const occlusion = isVtolMuzzleOccludedByRock(muzzlePos.x, muzzlePos.y);
       g.muzzleOccluded = !!occlusion;
 
@@ -976,7 +988,25 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
           g.aimPoint.active = false;
         }
       }
+
+      // Synchronizacja ruchomej wiezyczki miniguna (rozlozenie, kat sledzenia, rozkrecanie luf)
+      const aimTargetX = g.aimPoint.active
+        ? g.aimPoint.x
+        : (chosenTarget ? ((chosenTarget.x || 0) + (chosenTarget.w || 28) * 0.5) : null);
+      const aimTargetY = g.aimPoint.active
+        ? g.aimPoint.y
+        : (chosenTarget ? ((chosenTarget.y || 0) + (chosenTarget.h || 68) * 0.42) : null);
+      setAirshipTurretControl({
+        deploy: true,
+        aimWorldX: aimTargetX,
+        aimWorldY: aimTargetY,
+        spinning: !g.muzzleOccluded && (g.firePhase === 'TELEGRAPH' || g.firePhase === 'FIRING'),
+        firing: !g.muzzleOccluded && g.firePhase === 'FIRING',
+        camera: cam
+      });
     }
+  } else {
+    setAirshipTurretControl(null);
   }
 
   // 3. Fizyka lecacych pociskow miniguna (dziala rowniez po wygasnieciu 30s az doleca)
@@ -1054,9 +1084,9 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
       }
     }
 
-    // 3. Migajacy blysk wylotowy miniguna przy lufie (WYLACZNIE gdy lufa NIE jest zaslonieta skala!)
+    // 3. Migajacy blysk wylotowy miniguna dokladnie na czubku lufy (WYLACZNIE gdy lufa NIE jest zaslonieta skala!)
     if (showMuzzle && _muzzleFlashCanvas) {
-      const cp = getAirshipAnchorScreenPos(ARENA_1_AIRSHIP_ANCHORS.cannon, metrics);
+      const cp = getAirshipCannonMuzzleScreenPos(metrics);
       if (cp) {
         const flashRatio = clamp(st.gunship.muzzleFlashTimer / 0.068, 0, 1);
         const flicker = 0.78 + 0.34 * Math.abs(Math.sin(animTime * 48));

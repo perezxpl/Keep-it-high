@@ -53,64 +53,66 @@ export const ARENA_1_AIRSHIP_ANCHORS = {
     { name: 'thruster_L', u: 0.376, v: 0.778 },
     { name: 'thruster_R', u: 0.622, v: 0.776 }
   ],
-  cannon: { name: 'cannon_nose', u: 0.500, v: 0.865 },
+  cannon: { name: 'cannon_nose', u: 0.500, v: 0.915 },
   rocketPods: [
     { name: 'pod_L', u: 0.285, v: 0.555 },
     { name: 'pod_R', u: 0.715, v: 0.555 }
   ]
 };
 
-// Malownicze korytarze powietrzne ZA 9 bryłami gor, ponad chmurami (X: 350..3650, Y: 320..2900)
+export const ARENA_1_AIRSHIP_PATROL_DEPTH = {
+  min: 0.16,
+  max: 0.32
+};
+
+const TURRET_MAX_CONE_RAD = (48 * Math.PI) / 180;
+
+// Dalekie korytarze patrolowe w tle kanionu (BEZCZYNNY PATROL WYLACZNIE depth 0.16..0.32)
 const AIRSHIP_CORRIDORS = [
   {
-    name: 'UPPER_CENTRAL_VALLEY',
-    entry: { x: 1850, y: 740, depth: 0.24 },
-    hover: [
-      { x: 2040, y: 1080, depth: 0.84 },
-      { x: 2230, y: 1120, depth: 0.88 },
-      { x: 1900, y: 1030, depth: 0.81 }
+    name: 'DEEP_UPPER_CROSSING',
+    waypoints: [
+      { x: 1120, y: 660, depth: 0.24 },
+      { x: 2280, y: 740, depth: 0.28 },
+      { x: 3320, y: 860, depth: 0.22 }
     ],
-    depart: { x: 1580, y: 840, depth: 0.20 }
+    depart: { x: 1750, y: 780, depth: 0.24 }
   },
   {
-    name: 'EAST_WATERFALL_GORGE',
-    entry: { x: 3180, y: 1160, depth: 0.24 },
-    hover: [
-      { x: 3340, y: 1240, depth: 0.86 },
-      { x: 3480, y: 1300, depth: 0.82 },
-      { x: 3220, y: 1190, depth: 0.88 }
+    name: 'DEEP_EAST_WATERFALL_HORIZON',
+    waypoints: [
+      { x: 3420, y: 1180, depth: 0.25 },
+      { x: 2560, y: 1380, depth: 0.30 },
+      { x: 1640, y: 1240, depth: 0.21 }
     ],
-    depart: { x: 2880, y: 1420, depth: 0.22 }
+    depart: { x: 2920, y: 1280, depth: 0.24 }
   },
   {
-    name: 'CENTRAL_CANYON_VISTA',
-    entry: { x: 2140, y: 1860, depth: 0.25 },
-    hover: [
-      { x: 1890, y: 1960, depth: 0.90 },
-      { x: 1680, y: 1920, depth: 0.85 },
-      { x: 2080, y: 2040, depth: 0.82 }
+    name: 'DEEP_CENTRAL_VALLEY',
+    waypoints: [
+      { x: 860, y: 1520, depth: 0.23 },
+      { x: 1960, y: 1720, depth: 0.29 },
+      { x: 3120, y: 1640, depth: 0.20 }
     ],
-    depart: { x: 2380, y: 2180, depth: 0.21 }
+    depart: { x: 2140, y: 1680, depth: 0.23 }
   },
   {
-    name: 'LOWER_CHASM_SWEEP',
-    entry: { x: 2340, y: 2560, depth: 0.24 },
-    hover: [
-      { x: 2050, y: 2630, depth: 0.87 },
-      { x: 1790, y: 2540, depth: 0.83 },
-      { x: 2240, y: 2690, depth: 0.79 }
+    name: 'DEEP_LOWER_MIST_SWEEP',
+    waypoints: [
+      { x: 2960, y: 2260, depth: 0.22 },
+      { x: 1840, y: 2380, depth: 0.27 },
+      { x: 780, y: 2040, depth: 0.19 }
     ],
-    depart: { x: 1620, y: 2240, depth: 0.22 }
+    depart: { x: 1880, y: 2140, depth: 0.22 }
   },
   {
-    name: 'WEST_NORTH_CORRIDOR',
-    entry: { x: 1020, y: 1360, depth: 0.24 },
-    hover: [
-      { x: 960, y: 1280, depth: 0.85 },
-      { x: 1220, y: 1240, depth: 0.89 },
-      { x: 840, y: 1340, depth: 0.78 }
+    name: 'DEEP_WEST_HIGH_PASS',
+    waypoints: [
+      { x: 640, y: 1120, depth: 0.21 },
+      { x: 1520, y: 880, depth: 0.26 },
+      { x: 2680, y: 690, depth: 0.24 }
     ],
-    depart: { x: 1480, y: 980, depth: 0.20 }
+    depart: { x: 1240, y: 960, depth: 0.24 }
   }
 ];
 
@@ -259,8 +261,45 @@ export const arena1AirshipState = {
   lastScreenRect: null,
   lastDrawMetrics: null,
   combatDirective: null,
+  turret: {
+    deployProgress: 0,
+    targetDeploy: 0,
+    localAngle: Math.PI * 0.5,
+    targetLocalAngle: Math.PI * 0.5,
+    aimAngle: Math.PI * 0.5,
+    barrelSpin: 0,
+    spinRate: 0,
+    targetSpinRate: 0,
+    recoil: 0
+  },
   prngState: 0x5A17C301
 };
+
+export function setAirshipTurretControl(ctrl = null) {
+  const s = arena1AirshipState;
+  const t = s.turret;
+  if (!ctrl || !ctrl.deploy) {
+    t.targetDeploy = 0;
+    t.targetLocalAngle = Math.PI * 0.5;
+    t.targetSpinRate = 0;
+    return;
+  }
+  t.targetDeploy = 1;
+  t.targetSpinRate = ctrl.firing ? 30 : (ctrl.spinning ? 14 : 2.5);
+  if (typeof ctrl.recoilImpulse === 'number' && ctrl.recoilImpulse > 0) {
+    t.recoil = clamp(t.recoil + ctrl.recoilImpulse, 0, 1);
+  }
+  if (typeof ctrl.aimWorldX === 'number' && typeof ctrl.aimWorldY === 'number') {
+    const mountPos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, ctrl.camera || null);
+    const dx = ctrl.aimWorldX - mountPos.x;
+    const dy = Math.max(24, ctrl.aimWorldY - mountPos.y);
+    const worldAngle = Math.atan2(dy, dx);
+    const desiredLocal = worldAngle - (s.rollAngle || 0);
+    t.targetLocalAngle = clamp(desiredLocal, Math.PI * 0.5 - TURRET_MAX_CONE_RAD, Math.PI * 0.5 + TURRET_MAX_CONE_RAD);
+  } else {
+    t.targetLocalAngle = Math.PI * 0.5;
+  }
+}
 
 export function setAirshipCombatDirective(directive) {
   const s = arena1AirshipState;
@@ -282,15 +321,109 @@ export function setAirshipCombatDirective(directive) {
 
 export function clearAirshipCombatDirective() {
   const s = arena1AirshipState;
+  s.turret.targetDeploy = 0;
+  s.turret.targetLocalAngle = Math.PI * 0.5;
+  s.turret.targetSpinRate = 0;
   if (!s.combatDirective && s.phase !== 'STRIKE_RUN' && s.phase !== 'GUNSHIP_SUPPORT') return;
   s.combatDirective = null;
   const corridor = AIRSHIP_CORRIDORS[s.routeIndex % AIRSHIP_CORRIDORS.length];
-  if (s.depth > 0.65) {
-    startPhaseTransition('DEPART', corridor.depart.x, corridor.depart.y, corridor.depart.depth, 3.8);
+  if (s.depth > 0.50) {
+    startPhaseTransition('DEPART', corridor.depart.x, corridor.depart.y, corridor.depart.depth, 4.2);
   } else {
-    const deepDepth = 0.24 + nextDeterministicUnit(s) * 0.12;
-    startPhaseTransition('PATROL_DEEP', corridor.entry.x, corridor.entry.y, deepDepth, 4.4);
+    const deepDepth = clamp(0.22 + nextDeterministicUnit(s) * 0.08, ARENA_1_AIRSHIP_PATROL_DEPTH.min, ARENA_1_AIRSHIP_PATROL_DEPTH.max);
+    const wp = corridor.waypoints[0];
+    startPhaseTransition('PATROL_DEEP', wp.x, wp.y, deepDepth, 5.6);
   }
+}
+
+function getCannonMuzzleLocalOffset(drawW, drawH) {
+  const t = arena1AirshipState.turret;
+  const cannon = ARENA_1_AIRSHIP_ANCHORS.cannon;
+  const deploy = clamp(t.deployProgress || 0, 0, 1);
+  const recoil = clamp(t.recoil || 0, 0, 1);
+  const dropY = drawW * (0.012 + 0.024 * deploy);
+  const barrelLen = drawW * (0.042 + 0.068 * deploy) - drawW * 0.014 * recoil;
+  const mountLx = (cannon.u - 0.5) * drawW;
+  const mountLy = (cannon.v - 0.5) * drawH + dropY;
+  const ang = typeof t.localAngle === 'number' ? t.localAngle : Math.PI * 0.5;
+  return {
+    mountLx,
+    mountLy,
+    tipLx: mountLx + Math.cos(ang) * barrelLen,
+    tipLy: mountLy + Math.sin(ang) * barrelLen,
+    barrelLen,
+    dropY
+  };
+}
+
+export function getAirshipCannonMuzzleScreenPos(metrics = arena1AirshipState.lastDrawMetrics) {
+  if (!metrics) return null;
+  const off = getCannonMuzzleLocalOffset(metrics.drawW, metrics.drawH);
+  const cosR = Math.cos(metrics.rollAngle || 0);
+  const sinR = Math.sin(metrics.rollAngle || 0);
+  return {
+    x: metrics.screenX + (off.tipLx * cosR - off.tipLy * sinR),
+    y: metrics.screenY + (off.tipLx * sinR + off.tipLy * cosR),
+    mountX: metrics.screenX + (off.mountLx * cosR - off.mountLy * sinR),
+    mountY: metrics.screenY + (off.mountLx * sinR + off.mountLy * cosR),
+    drawW: metrics.drawW,
+    drawH: metrics.drawH
+  };
+}
+
+export function getAirshipCannonMuzzleWorldPos(camera = null) {
+  const s = arena1AirshipState;
+  const m = s.lastDrawMetrics;
+  if (m && m.zoom > 0) {
+    const sp = getAirshipCannonMuzzleScreenPos(m);
+    if (sp) {
+      return {
+        x: m.camX + sp.x / m.zoom,
+        y: m.camY + sp.y / m.zoom
+      };
+    }
+  }
+  if (camera && typeof camera === 'object' && (camera.zoom || 1) > 0) {
+    const zoom = camera.zoom || 1;
+    const camX = camera.x || 0;
+    const camY = camera.y || 0;
+    const viewW = (typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : 1920 / zoom;
+    const viewH = (typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : 1080 / zoom;
+    const W = viewW * zoom;
+    const H = viewH * zoom;
+    const worldW = ARENA_1_CONFIG.width || 4000;
+    const worldH = ARENA_1_CONFIG.height || 4000;
+    const camCenterX = camX + viewW * 0.5;
+    const camCenterY = camY + viewH * 0.5;
+    const parallax = 0.42 + 0.58 * s.depth;
+    const effCamCenterX = worldW * 0.5 + (camCenterX - worldW * 0.5) * parallax;
+    const effCamCenterY = worldH * 0.5 + (camCenterY - worldH * 0.5) * parallax;
+    const screenX = W * 0.5 + (s.x - effCamCenterX) * zoom;
+    const screenY = H * 0.5 + (s.y + s.bobY - effCamCenterY) * zoom;
+    const depthT = clamp((s.depth - 0.16) / (0.92 - 0.16), 0, 1);
+    const scale = (0.22 + 0.56 * depthT) * zoom;
+    const hullAspect = isHullReady(_hullImg) ? (_hullImg.naturalHeight / _hullImg.naturalWidth) : HULL_ASPECT;
+    const drawW = HULL_BASE_W * scale;
+    const drawH = drawW * hullAspect;
+    const sp = getAirshipCannonMuzzleScreenPos({ screenX, screenY, drawW, drawH, rollAngle: s.rollAngle });
+    if (sp) {
+      return {
+        x: camX + sp.x / zoom,
+        y: camY + sp.y / zoom
+      };
+    }
+  }
+  const depthT = clamp((s.depth - 0.16) / (0.92 - 0.16), 0, 1);
+  const baseScale = 0.22 + 0.56 * depthT;
+  const drawW = HULL_BASE_W * baseScale;
+  const drawH = drawW * HULL_ASPECT;
+  const off = getCannonMuzzleLocalOffset(drawW, drawH);
+  const cosR = Math.cos(s.rollAngle || 0);
+  const sinR = Math.sin(s.rollAngle || 0);
+  return {
+    x: s.x + (off.tipLx * cosR - off.tipLy * sinR),
+    y: s.y + s.bobY + (off.tipLx * sinR + off.tipLy * cosR)
+  };
 }
 
 export function getAirshipAnchorScreenPos(anchor, metrics = arena1AirshipState.lastDrawMetrics) {
@@ -373,7 +506,7 @@ function startPhaseTransition(nextPhase, targetX, targetY, targetDepth, duration
   s.startDepth = s.depth;
   s.targetX = clamp(targetX, 350, 3650);
   s.targetY = clamp(targetY, 320, 2900);
-  s.targetDepth = clamp(targetDepth, 0.18, 0.92);
+  s.targetDepth = clamp(targetDepth, ARENA_1_AIRSHIP_PATROL_DEPTH.min, 0.92);
   s.phaseTimer = 0;
   s.phaseDuration = Math.max(1.2, duration);
 }
@@ -381,12 +514,14 @@ function startPhaseTransition(nextPhase, targetX, targetY, targetDepth, duration
 export function resetArena1Airship() {
   const s = arena1AirshipState;
   const first = AIRSHIP_CORRIDORS[0];
+  const wp0 = first.waypoints[0];
+  const wp1 = first.waypoints[1];
   s.prngState = 0x5A17C301;
   s.routeIndex = 0;
-  s.hoverIndex = 0;
-  s.x = first.entry.x;
-  s.y = first.entry.y;
-  s.depth = first.entry.depth;
+  s.hoverIndex = 1;
+  s.x = wp0.x;
+  s.y = wp0.y;
+  s.depth = wp0.depth;
   s.vx = 0;
   s.vy = 0;
   s.vDepth = 0;
@@ -397,9 +532,18 @@ export function resetArena1Airship() {
   s.lastScreenRect = null;
   s.lastDrawMetrics = null;
   s.combatDirective = null;
+  s.turret.deployProgress = 0;
+  s.turret.targetDeploy = 0;
+  s.turret.localAngle = Math.PI * 0.5;
+  s.turret.targetLocalAngle = Math.PI * 0.5;
+  s.turret.aimAngle = Math.PI * 0.5;
+  s.turret.barrelSpin = 0;
+  s.turret.spinRate = 0;
+  s.turret.targetSpinRate = 0;
+  s.turret.recoil = 0;
 
-  const firstHover = first.hover[0];
-  startPhaseTransition('APPROACH', firstHover.x, firstHover.y, firstHover.depth, 4.2);
+  // Bezczynny patrol startuje od razu daleko w tle kanionu (depth 0.24 -> 0.28)
+  startPhaseTransition('PATROL_DEEP', wp1.x, wp1.y, wp1.depth, 7.6);
 }
 
 resetArena1Airship();
@@ -407,31 +551,31 @@ resetArena1Airship();
 function advanceAirshipPhase() {
   const s = arena1AirshipState;
   const corridor = AIRSHIP_CORRIDORS[s.routeIndex % AIRSHIP_CORRIDORS.length];
-  const jitter = (nextDeterministicUnit(s) - 0.5) * 44;
+  const jitter = (nextDeterministicUnit(s) - 0.5) * 60;
 
-  if (s.phase === 'APPROACH') {
-    s.hoverIndex = 1;
-    const wp = corridor.hover[1 % corridor.hover.length];
-    startPhaseTransition('HOVER_PATROL', wp.x + jitter, wp.y, wp.depth, 3.4);
-  } else if (s.phase === 'HOVER_PATROL') {
-    if (s.hoverIndex < corridor.hover.length) {
-      const wp = corridor.hover[s.hoverIndex % corridor.hover.length];
-      s.hoverIndex++;
-      startPhaseTransition('HOVER_PATROL', wp.x + jitter, wp.y + jitter * 0.4, wp.depth, 3.6);
-    } else {
-      startPhaseTransition('DEPART', corridor.depart.x + jitter, corridor.depart.y, corridor.depart.depth, 4.3);
-    }
-  } else if (s.phase === 'DEPART') {
+  if (s.phase === 'DEPART') {
+    const hop = nextDeterministicUnit(s) > 0.55 ? 2 : 1;
+    s.routeIndex = (s.routeIndex + hop) % AIRSHIP_CORRIDORS.length;
+    s.hoverIndex = 0;
+    const nextCorridor = AIRSHIP_CORRIDORS[s.routeIndex];
+    const wp = nextCorridor.waypoints[0];
+    const deepDepth = clamp(wp.depth + (nextDeterministicUnit(s) - 0.5) * 0.04, ARENA_1_AIRSHIP_PATROL_DEPTH.min, ARENA_1_AIRSHIP_PATROL_DEPTH.max);
+    startPhaseTransition('PATROL_DEEP', wp.x + jitter, wp.y, deepDepth, 7.8);
+    return;
+  }
+
+  // Spokojne krazenie wylacznie po odleglych korytarzach PATROL_DEEP (depth 0.16..0.32)
+  s.hoverIndex++;
+  if (s.hoverIndex >= corridor.waypoints.length) {
     const hop = nextDeterministicUnit(s) > 0.6 ? 2 : 1;
     s.routeIndex = (s.routeIndex + hop) % AIRSHIP_CORRIDORS.length;
-    const nextCorridor = AIRSHIP_CORRIDORS[s.routeIndex];
-    const deepDepth = 0.22 + nextDeterministicUnit(s) * 0.12;
-    startPhaseTransition('PATROL_DEEP', nextCorridor.entry.x, nextCorridor.entry.y, deepDepth, 5.2);
-  } else {
     s.hoverIndex = 0;
-    const wp = corridor.hover[0];
-    startPhaseTransition('APPROACH', wp.x + jitter * 0.5, wp.y, wp.depth, 4.4);
   }
+  const activeCorridor = AIRSHIP_CORRIDORS[s.routeIndex % AIRSHIP_CORRIDORS.length];
+  const wp = activeCorridor.waypoints[s.hoverIndex % activeCorridor.waypoints.length];
+  const deepDepth = clamp(wp.depth + (nextDeterministicUnit(s) - 0.5) * 0.04, ARENA_1_AIRSHIP_PATROL_DEPTH.min, ARENA_1_AIRSHIP_PATROL_DEPTH.max);
+  const legDuration = 6.8 + nextDeterministicUnit(s) * 2.6;
+  startPhaseTransition('PATROL_DEEP', wp.x + jitter, wp.y + jitter * 0.45, deepDepth, legDuration);
 }
 
 function stepAxisKinematic(pos, vel, target, maxSpeed, maxAccel, dt, minPos, maxPos, eps = 1.0) {
@@ -469,7 +613,7 @@ export function updateArena1Airship(dt, animTime = 0) {
 
     const stepX = stepAxisKinematic(prevX, s.vx, dir.x, maxVx, maxAx, safeDt, 350, 3650, 1.0);
     const stepY = stepAxisKinematic(prevY, s.vy, dir.y, maxVy, maxAy, safeDt, 320, 2900, 1.0);
-    const stepD = stepAxisKinematic(prevD, s.vDepth, dir.depth, prof.maxVDepth, prof.maxAccelDepth, safeDt, 0.18, 0.94, 0.002);
+    const stepD = stepAxisKinematic(prevD, s.vDepth, dir.depth, prof.maxVDepth, prof.maxAccelDepth, safeDt, 0.16, 0.94, 0.002);
 
     s.x = stepX.pos;
     s.vx = stepX.vel;
@@ -484,7 +628,6 @@ export function updateArena1Airship(dt, animTime = 0) {
     }
 
     const rawT = clamp(s.phaseTimer / Math.max(0.1, s.phaseDuration), 0, 1);
-    // Gładka krzywa S (quintic smootherstep) dla bezwładności bez szarpnięć na końcach trasy
     const smoothT = rawT * rawT * rawT * (rawT * (rawT * 6 - 15) + 10);
 
     const desX = s.startX + (s.targetX - s.startX) * smoothT;
@@ -494,7 +637,7 @@ export function updateArena1Airship(dt, animTime = 0) {
     const follow = 1 - Math.exp(-safeDt * 4.2);
     s.x = clamp(prevX + (desX - prevX) * follow, 350, 3650);
     s.y = clamp(prevY + (desY - prevY) * follow, 320, 2900);
-    s.depth = clamp(prevD + (desD - prevD) * follow, 0.18, 0.94);
+    s.depth = clamp(prevD + (desD - prevD) * follow, 0.16, 0.94);
 
     const instVx = (s.x - prevX) / safeDt;
     const instVy = (s.y - prevY) / safeDt;
@@ -505,8 +648,8 @@ export function updateArena1Airship(dt, animTime = 0) {
     s.vDepth += (instVd - s.vDepth) * velBlend;
   }
 
-  const hoverScale = s.combatDirective ? (s.combatDirective.hoverAmp || 5.0) : (s.phase === 'HOVER_PATROL' ? 9.5 : 5.5);
-  s.bobY = Math.sin(animTime * 1.35 + 0.4) * hoverScale + Math.cos(animTime * 0.68) * 2.4;
+  const hoverScale = s.combatDirective ? (s.combatDirective.hoverAmp || 5.0) : 4.2;
+  s.bobY = Math.sin(animTime * 1.35 + 0.4) * hoverScale + Math.cos(animTime * 0.68) * 2.2;
 
   // Twarde wygladzanie przechylu rollAngle (max +-0.14 rad, wolny lerp <= 2.2/s i limit |dRoll/dt|)
   const maxRoll = ARENA_1_AIRSHIP_PHYSICS.maxRollRad;
@@ -516,9 +659,28 @@ export function updateArena1Airship(dt, animTime = 0) {
   const rollStep = clamp((targetRoll - s.rollAngle) * rollBlend, -maxRollDelta, maxRollDelta);
   s.rollAngle = clamp(s.rollAngle + rollStep, -maxRoll, maxRoll);
 
+  // Aktualizacja ruchomej wiezyczki miniguna pod dziobem (rozkladanie, sledzenie kata, obrot luf, odrzut)
+  const t = s.turret;
+  const depStep = 2.6 * safeDt;
+  if (t.deployProgress < t.targetDeploy) {
+    t.deployProgress = Math.min(t.targetDeploy, t.deployProgress + depStep);
+  } else if (t.deployProgress > t.targetDeploy) {
+    t.deployProgress = Math.max(t.targetDeploy, t.deployProgress - depStep);
+  }
+  const angBlend = 1 - Math.exp(-safeDt * 9.5);
+  t.localAngle = clamp(
+    t.localAngle + (t.targetLocalAngle - t.localAngle) * angBlend,
+    Math.PI * 0.5 - TURRET_MAX_CONE_RAD,
+    Math.PI * 0.5 + TURRET_MAX_CONE_RAD
+  );
+  t.aimAngle = t.localAngle + s.rollAngle;
+  t.spinRate += (t.targetSpinRate - t.spinRate) * (1 - Math.exp(-safeDt * 7.0));
+  t.barrelSpin = (t.barrelSpin + t.spinRate * safeDt) % (Math.PI * 200);
+  if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - safeDt * 11.0);
+
   const climbEffort = clamp(-s.vy / 260, -0.25, 0.65);
   const combatBoost = s.combatDirective ? 6 : 0;
-  const spinSpeed = 24 + (1 + climbEffort) * 10 + (s.phase === 'APPROACH' ? 4 : 0) + combatBoost;
+  const spinSpeed = 24 + (1 + climbEffort) * 10 + combatBoost;
   s.rotorPhase = (s.rotorPhase + safeDt * spinSpeed) % (Math.PI * 200);
 }
 
@@ -574,6 +736,77 @@ function drawSpinningRotor(ctx, cx, cy, discW, discH, rotorPhase, offsetPhase, b
   }
 }
 
+function drawChinMinigunTurret(ctx, drawW, drawH, hullAlpha, fogAlpha) {
+  const t = arena1AirshipState.turret;
+  const deploy = clamp(t.deployProgress || 0, 0, 1);
+  if (deploy <= 0.02 && fogAlpha > 0.50) return;
+
+  const off = getCannonMuzzleLocalOffset(drawW, drawH);
+  const yokeW = Math.max(8, drawW * 0.072);
+  const yokeH = Math.max(5, drawW * (0.024 + 0.014 * deploy));
+  const drumW = Math.max(6, drawW * 0.044);
+  const drumH = Math.max(6, drawW * 0.032);
+  const barrelSpan = Math.max(3, drawW * 0.022);
+  const barrelThick = Math.max(1.4, drawW * 0.0068);
+  const turretAlpha = clamp(hullAlpha * (1 - fogAlpha * 0.45), 0.30, 1.0);
+
+  ctx.save();
+  try {
+    // 1. Pancerne jarzmo mocujace pod wneka dziobowa (oliwkowy grafit spojny z kadlubem)
+    ctx.globalAlpha = turretAlpha;
+    ctx.fillStyle = '#18201c';
+    ctx.fillRect(off.mountLx - yokeW * 0.5 - 1, off.mountLy - yokeH * 0.68 - 1, yokeW + 2, yokeH + 2);
+    ctx.fillStyle = '#38463d';
+    ctx.fillRect(off.mountLx - yokeW * 0.5, off.mountLy - yokeH * 0.68, yokeW, yokeH);
+    ctx.fillStyle = '#58695b';
+    ctx.fillRect(off.mountLx - yokeW * 0.42, off.mountLy - yokeH * 0.58, yokeW * 0.84, Math.max(1.5, yokeH * 0.28));
+
+    // 2. Obrotowa glowica i wiazka 4 stalowych luf miniguna
+    ctx.translate(off.mountLx, off.mountLy);
+    ctx.rotate(t.localAngle || Math.PI * 0.5);
+
+    // Korpus/beben obrotowy
+    ctx.fillStyle = '#141a18';
+    ctx.fillRect(-drumH * 0.36 - 1, -drumW * 0.5 - 1, drumH + 2, drumW + 2);
+    ctx.fillStyle = '#2d3832';
+    ctx.fillRect(-drumH * 0.36, -drumW * 0.5, drumH, drumW);
+
+    // 4 rownolegle obracajace sie lufy (animacja fazy barrelSpin)
+    const bStart = drumH * 0.48;
+    const bLen = Math.max(4, off.barrelLen - bStart);
+    for (let k = 0; k < 4; k++) {
+      const phi = (t.barrelSpin || 0) + k * (Math.PI * 0.5);
+      const yOff = Math.sin(phi) * (barrelSpan * 0.5);
+      const isFront = Math.cos(phi) >= 0;
+      ctx.fillStyle = '#131918';
+      ctx.fillRect(bStart - 0.5, yOff - barrelThick * 0.5 - 0.7, bLen + 1, barrelThick + 1.4);
+      ctx.fillStyle = isFront ? '#9aa8aa' : '#536163';
+      ctx.fillRect(bStart, yOff - barrelThick * 0.5, bLen, barrelThick);
+    }
+
+    // Obejmy stabilizujace wiazke luf i pierscien wylotowy
+    const clampH = barrelSpan + barrelThick + 2.4;
+    const clampW = Math.max(2.2, drawW * 0.0085);
+    const c1X = bStart + bLen * 0.52;
+    const c2X = bStart + bLen * 0.88;
+    ctx.fillStyle = '#18201c';
+    ctx.fillRect(c1X - 0.5, -clampH * 0.5 - 0.5, clampW + 1, clampH + 1);
+    ctx.fillRect(c2X - 0.5, -clampH * 0.5 - 0.5, clampW + 1, clampH + 1);
+    ctx.fillStyle = '#47574c';
+    ctx.fillRect(c1X, -clampH * 0.5, clampW, clampH);
+    ctx.fillRect(c2X, -clampH * 0.5, clampW, clampH);
+
+    // Subtelne wtopienie w mgle atmosferyczna 2.5D przy mniejszym depth (zero clip/gradient)
+    if (fogAlpha > 0.08) {
+      ctx.globalAlpha = clamp(fogAlpha * 0.72, 0, 0.65);
+      ctx.fillStyle = '#6dbbb2';
+      ctx.fillRect(-drumH * 0.36, -clampH * 0.5, bStart + bLen + drumH * 0.36, clampH);
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
 export function drawArena1Airship(ctx, camera, animTime = 0) {
   if (!ctx) return;
   prepareArena1AirshipBuffers();
@@ -600,8 +833,8 @@ export function drawArena1Airship(ctx, camera, animTime = 0) {
   const screenX = W * 0.5 + (s.x - effCamCenterX) * zoom;
   const screenY = H * 0.5 + (s.y + s.bobY - effCamCenterY) * zoom;
 
-  const depthT = clamp((s.depth - 0.18) / (0.92 - 0.18), 0, 1);
-  const scale = (0.24 + 0.54 * depthT) * zoom;
+  const depthT = clamp((s.depth - 0.16) / (0.92 - 0.16), 0, 1);
+  const scale = (0.22 + 0.56 * depthT) * zoom;
   const hullAspect = isHullReady(_hullImg) ? (_hullImg.naturalHeight / _hullImg.naturalWidth) : HULL_ASPECT;
   const drawW = HULL_BASE_W * scale;
   const drawH = drawW * hullAspect;
@@ -674,6 +907,9 @@ export function drawArena1Airship(ctx, camera, animTime = 0) {
       ctx.fillStyle = '#4e5d52';
       ctx.fillRect(hullX + drawW * 0.22, hullY + drawH * 0.15, drawW * 0.56, drawH * 0.70);
     }
+
+    // 2b. Ruchoma wiezyczka obrotowego miniguna pod dziobem (chin-mounted turret)
+    drawChinMinigunTurret(ctx, drawW, drawH, hullAlpha, fogAlpha);
 
     // 3. Animowane, perspektywicznie splaszczone wirniki w pustych gondolach
     for (let i = 0; i < ARENA_1_AIRSHIP_ANCHORS.rotors.length; i++) {

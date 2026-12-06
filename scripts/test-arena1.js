@@ -152,7 +152,9 @@ const {
   ARENA_1_AIRSHIP_ANCHORS,
   drawArena1Airship,
   prepareArena1AirshipBuffers,
-  getArena1AirshipBufferStatus
+  getArena1AirshipBufferStatus,
+  getAirshipAnchorWorldPos,
+  getAirshipCannonMuzzleWorldPos
 } = await import('../js/arenas/arena1/airship.js');
 const {
   arena1AirshipCombatState,
@@ -821,34 +823,42 @@ const airshipBufs = getArena1AirshipBufferStatus();
 assert.ok(airshipBufs.fogWidth > 0 && airshipBufs.fogWidth <= 512 && airshipBufs.fogHeight <= 512, `Bufor mgly VTOL przekracza 512px: ${airshipBufs.fogWidth}x${airshipBufs.fogHeight}`);
 assert.ok(airshipBufs.rotorSize > 0 && airshipBufs.rotorSize <= 96 && airshipBufs.haloSize > 0 && airshipBufs.haloSize <= 96, 'Mini spritey wirnika/halo przekraczaja 96px');
 
-// 8a. Szybkie wejscie po starcie (~2.2 s -> widoczny w gornej centralnej strefie)
+// 8a. 60 s bezczynnego patrolu bez nagrod serii: VTOL pozostaje WYLACZNIE daleko w tle (depth 0.14..0.35)
 resetArena1();
-for (let f = 0; f < 132; f++) {
+let idleMinX = Infinity;
+let idleMaxX = -Infinity;
+for (let f = 0; f < 3600; f++) {
   updateArena1(1 / 60, []);
-}
-assert.ok(arena1AirshipState.depth >= 0.42, `Po 2.2s VTOL musi wlatywac w gorna strefe (depth=${arena1AirshipState.depth.toFixed(2)})`);
-assert.ok(arena1AirshipState.x >= 1600 && arena1AirshipState.x <= 2400 && arena1AirshipState.y >= 650 && arena1AirshipState.y <= 1400, 'VTOL po 2.2s powinien byc w gornej centralnej dolinie');
-
-// 8b. Pelny cykl 4 faz (~45 s) w korytarzach X: 350..3650, Y: 320..2900 i bezpieczny roll
-const seenPhases = new Set([arena1AirshipState.phase]);
-for (let f = 0; f < 2700; f++) {
-  updateArena1(1 / 60, []);
-  seenPhases.add(arena1AirshipState.phase);
+  assert.ok(Number.isFinite(arena1AirshipState.x) && Number.isFinite(arena1AirshipState.y) && Number.isFinite(arena1AirshipState.depth), 'Bezczynny lot VTOL nie moze generowac NaN');
   assert.ok(arena1AirshipState.x >= 350 && arena1AirshipState.x <= 3650, `VTOL X poza zakresem: ${arena1AirshipState.x}`);
   assert.ok(arena1AirshipState.y >= 320 && arena1AirshipState.y <= 2900, `VTOL Y poza zakresem: ${arena1AirshipState.y}`);
-  assert.ok(arena1AirshipState.depth >= 0.17 && arena1AirshipState.depth <= 0.95, `VTOL depth poza zakresem: ${arena1AirshipState.depth}`);
-  assert.ok(Math.abs(arena1AirshipState.rollAngle) <= 0.185, `VTOL rollAngle przekracza limit +-0.18 rad: ${arena1AirshipState.rollAngle}`);
+  assert.ok(arena1AirshipState.depth >= 0.14 && arena1AirshipState.depth <= 0.35, `Bezczynny patrol musi zostac daleko w tle (0.14..0.35), wykryto depth=${arena1AirshipState.depth.toFixed(3)}`);
+  assert.ok(Math.abs(arena1AirshipState.rollAngle) <= 0.145, `VTOL rollAngle przekracza limit +-0.14 rad: ${arena1AirshipState.rollAngle}`);
+  if (arena1AirshipState.x < idleMinX) idleMinX = arena1AirshipState.x;
+  if (arena1AirshipState.x > idleMaxX) idleMaxX = arena1AirshipState.x;
 }
-for (const reqPhase of ['APPROACH', 'HOVER_PATROL', 'DEPART', 'PATROL_DEEP']) {
-  assert.ok(seenPhases.has(reqPhase), `Brak fazy lotu VTOL podczas patrolu: ${reqPhase}`);
-}
+assert.ok(idleMaxX - idleMinX >= 900, `Bezczynny VTOL powinien plynnie przemierzac daleki kanion (spanX=${(idleMaxX - idleMinX).toFixed(0)} px)`);
 
-// 8c. ZERO kolizji i strzelania w Etapie 3
-assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id && p.id.includes('vtol')), false, 'VTOL w Etapie 3 nie moze dodawac koliderow do ARENA_PLATFORMS');
+// 8b. Po odpaleniu #3 DZIALKO VTOL statek zbliza sie do depth >= 0.84, a po 30s wraca w glab do depth <= 0.34
+activateVtolGunship(player, { fromDev: true });
+for (let f = 0; f < 220; f++) {
+  updateArena1(1 / 60, [player]);
+}
+assert.ok(arena1AirshipState.depth >= 0.84, `Po odpaleniu #3 DZIALKO VTOL musi nadleciec na bliski plan (depth=${arena1AirshipState.depth.toFixed(2)})`);
+for (let f = 0; f < 2050; f++) {
+  updateArena1(1 / 60, [player]);
+}
+assert.ok(arena1AirshipState.depth <= 0.34, `Po zakonczeniu 30s #3 DZIALKO VTOL musi wrocic daleko w tlo (depth=${arena1AirshipState.depth.toFixed(2)})`);
+resetArena1();
+
+// 8c. ZERO kolizji i strzelania w bezczynnym patrolu
+arena1AirshipState.x = 2000;
+arena1AirshipState.y = 700;
+assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id && p.id.includes('vtol')), false, 'VTOL nie moze dodawac koliderow do ARENA_PLATFORMS');
 assert.strictEqual(
   checkRayObstacleCollision(arena1AirshipState.x - 120, arena1AirshipState.y, arena1AirshipState.x + 120, arena1AirshipState.y, 3860, [], { isBullet: true }),
   null,
-  'Pocisk w przestrzeni powietrznej nie moze kolidowac z VTOLem Etapu 3'
+  'Pocisk w przestrzeni powietrznej nie moze kolidowac z VTOLem'
 );
 
 // 8d. Twardy frustum culling i zakaz clip/pattern/gradient/shadowBlur/filter/gCO na #game
@@ -876,7 +886,10 @@ const vtolCtx = new Proxy(vtolSpy.ctx, {
     return true;
   }
 });
-const onShipCam = { x: arena1AirshipState.x - 556, y: arena1AirshipState.y - 256, zoom: 1, viewWidth: 1113, viewHeight: 513 };
+const shipParallax = 0.42 + 0.58 * arena1AirshipState.depth;
+const onShipCamCenterX = 2000 + (arena1AirshipState.x - 2000) / shipParallax;
+const onShipCamCenterY = 2000 + (arena1AirshipState.y - 2000) / shipParallax;
+const onShipCam = { x: onShipCamCenterX - 556.5, y: onShipCamCenterY - 256.5, zoom: 1, viewWidth: 1113, viewHeight: 513 };
 drawArena1Airship(vtolCtx, onShipCam, 2.2);
 assert.strictEqual(arena1AirshipState.visible, true, 'VTOL w centrum kamery musi miec visible=true');
 assert.ok(vtolSpy.counts.drawImage >= 3, 'Widoczny VTOL musi narysowac kadlub, mgle i efekty/wirniki');
@@ -1001,7 +1014,7 @@ assert.strictEqual(arena1AirshipCombatState.gunship.active, true, 'Gunship powin
 
 // Weryfikacja fizycznych pociskow miniguna (nie trafiaja w klatce t=0 po wystrzale, leca w czasie)
 let sawInFlightWithoutInstantHit = false;
-for (let f = 0; f < 220; f++) {
+for (let f = 0; f < 480; f++) {
   const prevShots = arena1AirshipCombatState.gunship.shotsFired;
   const prevHp = openEnemy.hp;
   updateArena1(1 / 60, [player, openEnemy, shieldedEnemy]);
@@ -1147,10 +1160,14 @@ assert.ok(isVtolMuzzleOccludedByRock(occMidX, occMidY), 'Srodek poligonu gory mu
 
 assert.strictEqual(activateVtolGunship(player, { fromDev: true }), true, 'activateVtolGunship (fromDev) musi wlaczyc gunship do testu 9f');
 arena1AirshipState.lastDrawMetrics = null;
-arena1AirshipState.x = occMidX;
-arena1AirshipState.y = occMidY - 52; // kotwica cannon_nose (v=0.865) wypada dokladnie w srodku skaly
 arena1AirshipState.bobY = 0;
 arena1AirshipState.depth = 0.88;
+arena1AirshipState.x = occMidX;
+arena1AirshipState.y = occMidY - 100;
+const probeMuzzle = getAirshipCannonMuzzleWorldPos(null);
+const occShiftY = occMidY - probeMuzzle.y;
+const occShipY = arena1AirshipState.y + occShiftY;
+arena1AirshipState.y = occShipY;
 const underRockBot = {
   id: 'bot_under_occ',
   name: 'OCC_BOT',
@@ -1167,7 +1184,7 @@ const underRockBot = {
 };
 for (let f = 0; f < 30; f++) {
   arena1AirshipState.x = occMidX;
-  arena1AirshipState.y = occMidY - 52;
+  arena1AirshipState.y = occShipY;
   updateArena1(1 / 60, [player, underRockBot]);
 }
 assert.strictEqual(arena1AirshipCombatState.gunship.muzzleOccluded, true, 'Lufa wewnatrz poligonu gory musi ustawic muzzleOccluded=true');
@@ -1238,6 +1255,44 @@ for (let f = 0; f < 15; f++) { // 0.25 s
 const aimMovedX = Math.abs(arena1AirshipCombatState.gunship.aimPoint.x - aimStartX);
 assert.ok(aimMovedX <= VTOL_GUNSHIP_DANGER_ZONE.trackSpeed * 0.25 + 6, `aimPoint przesunal sie za szybko (${aimMovedX.toFixed(1)} px w 0.25s)`);
 assert.ok(Math.abs(sprintBot.x + 14 - arena1AirshipCombatState.gunship.aimPoint.x) > VTOL_GUNSHIP_DANGER_ZONE.radius, 'Szybko uciekajacy gracz musi moc wyjsc poza promien pola razenia');
+
+// 9g. Ruchoma wiezyczka miniguna pod dziobem: rozlozenie deployProgress -> 1, sledzenie kata, obrot luf i wylot na czubku lufy
+resetArena1();
+resetArena1AirshipCombat();
+assert.strictEqual(activateVtolGunship(player, { fromDev: true }), true);
+arena1AirshipState.lastDrawMetrics = null;
+arena1AirshipState.x = 2000;
+arena1AirshipState.y = 850;
+arena1AirshipState.depth = 0.88;
+arena1AirshipState.rollAngle = 0;
+const rightConeBot = {
+  id: 'bot_turret_right',
+  name: 'TURRET_R',
+  team: 'ORANGE',
+  x: 2320,
+  y: 1450,
+  w: 28,
+  h: 70,
+  hp: 200,
+  maxHp: 200,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+for (let f = 0; f < 95; f++) {
+  arena1AirshipState.x = 2000;
+  arena1AirshipState.y = 850;
+  updateArena1(1 / 60, [player, rightConeBot]);
+}
+assert.ok(arena1AirshipState.turret.deployProgress >= 0.95, `Wiezyczka miniguna musi sie w pelni rozlozyc w GUNSHIP_SUPPORT (deploy=${arena1AirshipState.turret.deployProgress.toFixed(2)})`);
+assert.ok(arena1AirshipState.turret.localAngle < Math.PI * 0.5 - 0.15, `Wiezyczka musi sledzic cel po prawej stronie (localAngle=${arena1AirshipState.turret.localAngle.toFixed(2)})`);
+assert.ok(arena1AirshipState.turret.barrelSpin > 5, `Lufy miniguna musza sie obracac podczas ostrzalu (barrelSpin=${arena1AirshipState.turret.barrelSpin.toFixed(2)})`);
+const mountPos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, null);
+const tipPos = getAirshipCannonMuzzleWorldPos(null);
+const tipOffsetX = tipPos.x - mountPos.x;
+const tipOffsetY = tipPos.y - mountPos.y;
+assert.ok(Math.hypot(tipOffsetX, tipOffsetY) >= 20, 'Czubek lufy musi byc wyraznie wysuniety wzgledem jarzma mocujacego');
+assert.ok(tipOffsetX > 8 && tipOffsetY > 15, `Wylot lufy musi byc skierowany w strone celu po prawej w dol (dx=${tipOffsetX.toFixed(1)}, dy=${tipOffsetY.toFixed(1)})`);
 
 globalThis.window.camera = savedWinCam;
 resetKillstreak();
