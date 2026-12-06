@@ -25,6 +25,7 @@ import { uiManager } from '../uiManager.js';
 import { updateButtonLayout } from '../mobileControls.js';
 import { editorState, renderEditorPalette } from './obstacleEditor.js';
 import { isPerfMonitorEnabled, setPerfMonitorEnabled, togglePerfMonitor, copyPerfReportToClipboard } from './mobilePerfMonitor.js';
+import { isArena1DebugCollisionsEnabled, toggleArena1DebugCollisions } from '../arenas/arena1/state.js';
 
 export function syncDevPanelPosition() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -386,6 +387,31 @@ if (typeof window !== 'undefined') {
   window.syncDevCollisionButtonUI = syncDevCollisionButtonUI;
 }
 
+export function syncDevArena1CollisionButtonUI() {
+  const btn = document.getElementById('dev-a1-collision-btn');
+  if (!btn) return;
+  const isActive = (typeof isArena1DebugCollisionsEnabled === 'function')
+    ? isArena1DebugCollisionsEnabled()
+    : (typeof window !== 'undefined' && !!window.DEBUG_ARENA1_COLLISIONS);
+
+  if (isActive) {
+    btn.textContent = 'KOLIZJE A1: WŁ';
+    btn.style.borderColor = '#a3e635';
+    btn.style.color = '#ecfccb';
+    btn.style.background = 'rgba(132, 204, 22, 0.25)';
+    btn.style.boxShadow = '0 0 10px rgba(163, 230, 53, 0.55)';
+  } else {
+    btn.textContent = 'KOLIZJE A1: WYŁ';
+    btn.style.borderColor = 'rgba(163, 230, 53, 0.30)';
+    btn.style.color = '#94a3b8';
+    btn.style.background = 'transparent';
+    btn.style.boxShadow = 'none';
+  }
+}
+if (typeof window !== 'undefined') {
+  window.syncDevArena1CollisionButtonUI = syncDevArena1CollisionButtonUI;
+}
+
 export function initDevCollisionUI() {
   let devCollisionBtn = document.getElementById('dev-collision-btn');
   const devMenu = document.getElementById('dev-menu');
@@ -421,6 +447,36 @@ export function initDevCollisionUI() {
     devCollisionBtn.addEventListener('click', handleToggle);
     devCollisionBtn.addEventListener('touchend', handleToggle);
     syncDevCollisionButtonUI();
+  }
+
+  let devA1ColBtn = document.getElementById('dev-a1-collision-btn');
+  if (!devA1ColBtn && devMenu) {
+    devA1ColBtn = document.createElement('button');
+    devA1ColBtn.className = 'dev-btn';
+    devA1ColBtn.id = 'dev-a1-collision-btn';
+    devA1ColBtn.title = 'Włącz / Wyłącz podgląd poligonów i grzbietów Areny 1 (zerowy koszt gdy wyłączone)';
+    devA1ColBtn.style.marginLeft = '2px';
+    if (devCollisionBtn && devCollisionBtn.parentNode) {
+      devCollisionBtn.parentNode.insertBefore(devA1ColBtn, devCollisionBtn.nextSibling);
+    } else {
+      devMenu.appendChild(devA1ColBtn);
+    }
+  }
+
+  if (devA1ColBtn) {
+    let lastA1Toggle = 0;
+    const handleA1Toggle = (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastA1Toggle < 250) return;
+      lastA1Toggle = now;
+      toggleArena1DebugCollisions();
+      syncDevArena1CollisionButtonUI();
+    };
+    devA1ColBtn.addEventListener('click', handleA1Toggle);
+    devA1ColBtn.addEventListener('touchend', handleA1Toggle);
+    syncDevArena1CollisionButtonUI();
   }
 }
 

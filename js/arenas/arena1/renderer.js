@@ -9,9 +9,12 @@
 
 import {
   ARENA_1_CONFIG,
+  ARENA_1_MOUNTAINS,
+  ARENA_1_COVERS,
   ARENA_1_VINE_CHAINS,
   ARENA_1_GAP_VINES,
-  arena1State
+  arena1State,
+  isArena1DebugCollisionsEnabled
 } from './state.js';
 import {
   drawArena1Mountains,
@@ -326,6 +329,81 @@ export function drawArena1Background(ctx, camera) {
   }
 }
 
+function drawArena1DebugCollisions(ctx, view) {
+  if (!ctx) return;
+
+  for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
+    const m = ARENA_1_MOUNTAINS[i];
+    if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
+    const b = m._polyBounds;
+    if (view && b && (b.maxX < view.left || b.minX > view.right || b.maxY < view.top || b.minY > view.bottom)) {
+      continue;
+    }
+
+    const poly = m.polygon;
+    ctx.beginPath();
+    ctx.moveTo(poly[0].x, poly[0].y);
+    for (let k = 1; k < poly.length; k++) {
+      ctx.lineTo(poly[k].x, poly[k].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 72, 72, 0.08)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 72, 72, 0.82)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const surf = m.surfacePoints;
+    if (Array.isArray(surf) && surf.length >= 2) {
+      ctx.beginPath();
+      ctx.moveTo(surf[0].x, surf[0].y);
+      for (let k = 1; k < surf.length; k++) {
+        ctx.lineTo(surf[k].x, surf[k].y);
+      }
+      ctx.strokeStyle = 'rgba(205, 255, 64, 0.96)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(205, 255, 64, 0.96)';
+      for (let k = 0; k < surf.length; k++) {
+        ctx.fillRect(surf[k].x - 2, surf[k].y - 2, 4, 4);
+      }
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < ARENA_1_VINE_CHAINS.length; i++) {
+    const ch = ARENA_1_VINE_CHAINS[i];
+    const pts = ch?.points;
+    if (!Array.isArray(pts) || pts.length < 2) continue;
+    const bb = getVineChainBounds(ch);
+    if (view && (bb.maxX < view.left || bb.minX > view.right || bb.maxY < view.top || bb.minY > view.bottom)) {
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let k = 1; k < pts.length; k++) {
+      ctx.lineTo(pts[k].x, pts[k].y);
+    }
+    ctx.stroke();
+  }
+
+  const covers = (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS))
+    ? window.ARENA_PLATFORMS.filter(p => p && p.isCover && p.type === 'mossy_boulder')
+    : ARENA_1_COVERS;
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < covers.length; i++) {
+    const c = covers[i];
+    if (!c || c.intact === false || c.solid === false) continue;
+    if (view && (c.x + c.w < view.left || c.x > view.right || c.y + c.h < view.top || c.y > view.bottom)) {
+      continue;
+    }
+    ctx.strokeRect(c.x, c.y, c.w, c.h);
+  }
+}
+
 export function drawArena1Foreground(ctx, camera) {
   if (!ctx) return;
   const time = arena1State.animTime || 0;
@@ -334,7 +412,8 @@ export function drawArena1Foreground(ctx, camera) {
   const gapBb = getGapVineBounds(ARENA_1_GAP_VINES.front);
   const hasGap = !(gapBb.maxX < view.left || gapBb.minX > view.right || gapBb.maxY < view.top || gapBb.minY > view.bottom);
   const hasClouds = view.bottom >= fogY - 40;
-  if (!hasGap && !hasClouds) return;
+  const showDebug = isArena1DebugCollisionsEnabled();
+  if (!hasGap && !hasClouds && !showDebug) return;
 
   _lastFrameSaveDelta = 1;
   ctx.save();
@@ -345,6 +424,9 @@ export function drawArena1Foreground(ctx, camera) {
     }
     if (hasClouds) {
       drawForegroundCloudSea(ctx, time, view);
+    }
+    if (showDebug) {
+      drawArena1DebugCollisions(ctx, view);
     }
   } finally {
     ctx.restore();

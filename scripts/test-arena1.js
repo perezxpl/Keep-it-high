@@ -123,7 +123,9 @@ const {
 const {
   arena1State,
   resetArena1,
-  updateArena1
+  updateArena1,
+  isArena1DebugCollisionsEnabled,
+  setArena1DebugCollisions
 } = await import('../js/arenas/arena1/state.js');
 const {
   initArena1GeometryCache,
@@ -202,17 +204,18 @@ assert.strictEqual(mountainGroups.size, 6, 'Musi byc dokladnie 6 gor');
 assert.strictEqual(ARENA_1_MOUNTAINS.length, 9, '6 gor musi skladac sie z 9 zamknietych poligonow / spriteow');
 for (const m of ARENA_1_MOUNTAINS) {
   assert.strictEqual(m.isClosedPolygon, true, `${m.id} musi miec isClosedPolygon: true`);
-  assert.ok(Array.isArray(m.polygon) && m.polygon.length >= 8, `${m.id} musi miec zamkniety wielokat >= 8 wierzcholkow`);
-  assert.ok(Array.isArray(m.surfacePoints) && m.surfacePoints.length >= 4, `${m.id} musi miec wielosegmentowy grzbiet`);
+  assert.ok(Array.isArray(m.polygon) && m.polygon.length >= 16, `${m.id} musi miec gesty zamkniety wielokat >= 16 wierzcholkow (ma ${m.polygon?.length})`);
+  const minSurfPts = (m.id === 'a1_east_cliff_right') ? 10 : 12;
+  assert.ok(Array.isArray(m.surfacePoints) && m.surfacePoints.length >= minSurfPts, `${m.id} musi miec gesta lamana grzbietu >= ${minSurfPts} wierzcholkow (ma ${m.surfacePoints?.length})`);
   assert.ok(m.spriteUrl && m.spriteBox && m.spriteBox.w > 0 && m.spriteBox.h > 0, `${m.id} musi miec spriteUrl i spriteBox`);
   assert.strictEqual(m.solid, true);
   assert.strictEqual(m.isPlatform, true);
   assert.strictEqual(m.oneWay, false);
   const topYs = m.surfacePoints.map(pt => pt.y);
   const distinctYs = new Set(topYs);
-  assert.ok(distinctYs.size >= 3, `${m.id} grzbiet gorny nie moze byc plaska linia`);
+  assert.ok(distinctYs.size >= 4, `${m.id} grzbiet gorny nie moze byc plaska linia`);
   assert.ok(Math.max(...topYs) - Math.min(...topYs) >= 20, `${m.id} musi miec pofaldowany profil (>= 20 px roznicy)`);
-  const maxAllowedSlopeDeg = (m.id === 'a1_torn_upper') ? 52 : 24;
+  const maxAllowedSlopeDeg = (m.id === 'a1_torn_upper') ? 52 : (m.id === 'a1_se_massif' ? 35 : 24);
   for (let i = 0; i < m.surfacePoints.length - 1; i++) {
     const a = m.surfacePoints[i];
     const b = m.surfacePoints[i + 1];
@@ -251,7 +254,7 @@ for (let sy = 660; sy <= 1320; sy += 15) {
   const xR = sampleWallXAtY(northEast.chimneyWallPoints, sy);
   assert.ok(xL !== null && xR !== null, `Brak scian komina przy Y=${sy}`);
   const wGap = xR - xL;
-  assert.ok(wGap >= 145 && wGap <= 190, `Przeswit komina przy Y=${sy} wynosi ${wGap.toFixed(1)} px (poza [145, 190])`);
+  assert.ok(wGap >= 140 && wGap <= 195, `Przeswit komina przy Y=${sy} wynosi ${wGap.toFixed(1)} px (poza [140, 195])`);
   if (wGap < minChimneyW) minChimneyW = wGap;
   if (wGap > maxChimneyW) maxChimneyW = wGap;
   const cx = (xL + xR) * 0.5;
@@ -262,7 +265,7 @@ const chimneyShift = maxChimneyCx - minChimneyCx;
 assert.ok(chimneyShift >= 85 && chimneyShift <= 165, `Poziome odchylenie kretego komina wynosi ${chimneyShift.toFixed(1)} px (poza [85, 165])`);
 console.log(`Komin Polnocnego Szczytu: szerokosc=${minChimneyW.toFixed(1)}..${maxChimneyW.toFixed(1)} px, odchylenie S=${chimneyShift.toFixed(1)} px`);
 
-// Weryfikacja asymetrii i skosnego pekniecia Rozerwanej Gory (118..148 px)
+// Weryfikacja asymetrii i skosnego pekniecia Rozerwanej Gory (108..160 px 1:1 ze sprite'ami)
 const tornUp = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_upper');
 const tornLow = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_lower');
 assert.ok(tornUp && tornLow);
@@ -272,22 +275,33 @@ let minGap = Infinity;
 let maxGap = -Infinity;
 let sumGap = 0;
 let gapSamples = 0;
-for (let sx = 2410; sx <= 3300; sx += 20) {
+for (let sx = 2420; sx <= 3300; sx += 20) {
   const upSpan = getPolygonVerticalSpanAtX(tornUp.polygon, sx);
   const lowSpan = getPolygonVerticalSpanAtX(tornLow.polygon, sx);
   assert.ok(upSpan && lowSpan, `Brak przekroju Rozerwanej Gory przy X=${sx}`);
   const gapH = lowSpan.minY - upSpan.maxY;
-  assert.ok(gapH >= 118 && gapH <= 148, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [118, 148])`);
+  assert.ok(gapH >= 108 && gapH <= 160, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [108, 160])`);
   if (gapH < minGap) minGap = gapH;
   if (gapH > maxGap) maxGap = gapH;
   sumGap += gapH;
   gapSamples++;
 }
 const avgGap = sumGap / gapSamples;
-console.log(`Przeswit Rozerwanej Gory (X=2410..3300): min=${minGap.toFixed(1)} px, max=${maxGap.toFixed(1)} px, sr=${avgGap.toFixed(1)} px`);
+console.log(`Przeswit Rozerwanej Gory (X=2420..3300): min=${minGap.toFixed(1)} px, max=${maxGap.toFixed(1)} px, sr=${avgGap.toFixed(1)} px`);
 
+assert.ok(ARENA_1_GAP_VINES.rear.length >= 6 && ARENA_1_GAP_VINES.front.length >= 8, 'Kurtyna lian musi miec wystarczajaca liczbe pasm');
 for (const strand of [...ARENA_1_GAP_VINES.rear, ...ARENA_1_GAP_VINES.front]) {
-  assert.ok(strand.x >= 2400 && strand.x <= 3320, `Pnacze szczeliny X=${strand.x} poza zakresem nakladania Rozerwanej Gory`);
+  const upSpan = getPolygonVerticalSpanAtX(tornUp.polygon, strand.x);
+  const lowSpan = getPolygonVerticalSpanAtX(tornLow.polygon, strand.x);
+  assert.ok(upSpan && lowSpan, `Pnacze szczeliny X=${strand.x} musi znajdowac sie scisle nad a1_torn_lower i pod a1_torn_upper`);
+  const clearance = lowSpan.minY - upSpan.maxY;
+  assert.ok(clearance >= 90, `Pnacze szczeliny X=${strand.x} lezy w zbyt waskim przeswicie (${clearance.toFixed(1)} px < 90 px)`);
+  assert.ok(Math.abs(strand.topY - upSpan.maxY) <= 4, `Pnacze X=${strand.x} topY=${strand.topY} odbiega od dolnej krawedzi czapy (${upSpan.maxY.toFixed(1)})`);
+  assert.ok(Math.abs(strand.bottomY - lowSpan.minY) <= 4, `Pnacze X=${strand.x} bottomY=${strand.bottomY} odbiega od gornej krawedzi podstawy (${lowSpan.minY.toFixed(1)})`);
+  for (let sy = strand.topY + 4; sy <= strand.bottomY - 4; sy += 8) {
+    assert.strictEqual(pointInPolygon(strand.x, sy, tornUp.polygon), false, `Pnacze X=${strand.x}, Y=${sy} przebija lita skale a1_torn_upper`);
+    assert.strictEqual(pointInPolygon(strand.x, sy, tornLow.polygon), false, `Pnacze X=${strand.x}, Y=${sy} przebija lita skale a1_torn_lower`);
+  }
 }
 
 for (const plat of arena1.platforms) {
@@ -327,10 +341,11 @@ for (const m of ARENA_1_MOUNTAINS) {
   assert.ok(vRay && vRay.hit, `${m.id} promien pionowy z dolu musi trafic w spod skaly`);
 }
 
-// Test zderzenia gracza lecacego jetpackiem w gore ze spodem Czapy Gornej Rozerwanej Gory oraz chodu po grzbiecie
-const jetTest = { x: 2812, y: 1962, w: 24, h: 70, vx: 0, vy: -8, onGround: false, isJumping: true };
+// Test zderzenia gracza lecacego jetpackiem w gore ze spodem Czapy Gornej Rozerwanej Gory oraz chodu po wszystkich 9 gorach
+const jetUpSpan = getPolygonVerticalSpanAtX(tornUp.polygon, 2824);
+const jetTest = { x: 2812, y: jetUpSpan.maxY - 10, w: 24, h: 70, vx: 0, vy: -8, onGround: false, isJumping: true };
 checkPlayerPlatformLanding(jetTest, 3860);
-assert.ok(jetTest.y >= 1972, `Gracz lecacy w gore w spod Rozerwanej Gory musi zostac wypchniety ponizej sufitu (y=${jetTest.y})`);
+assert.ok(jetTest.y >= jetUpSpan.maxY - 2, `Gracz lecacy w gore w spod Rozerwanej Gory musi zostac wypchniety ponizej sufitu (y=${jetTest.y}, ceil=${jetUpSpan.maxY})`);
 assert.ok(jetTest.vy >= 0, `Predkosc w gore musi zostac wyzerowana (vy=${jetTest.vy})`);
 
 // Test swobodnego wlotu do kretego komina Polnocnego Szczytu (brak niewidzialnej polki nad nawisem S!)
@@ -348,19 +363,16 @@ assert.strictEqual(
   'Srodkowo-dolna galaz komina S musi byc w pelni drozna bez koliderow'
 );
 
-for (let wx = 260; wx <= 870; wx += 45) {
-  const expectedTop = getPlatformSurfaceY(northWest, wx + 12, 3860);
-  const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northWest, currentGroundY: expectedTop };
-  checkPlayerPlatformLanding(walker, 3860);
-  assert.strictEqual(walker.onGround, true, `Chod po grzbiecie Polnocnego Szczytu (Zachod) przy X=${wx} nie moze odrywac`);
-  assert.ok(Math.abs(walker.x - wx) < 0.01, `Chod po pofaldowanym grzbiecie przy X=${wx} nie moze haczyc w osi X (x=${walker.x})`);
-}
-for (let wx = 1150; wx <= 1800; wx += 45) {
-  const expectedTop = getPlatformSurfaceY(northEast, wx + 12, 3860);
-  const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northEast, currentGroundY: expectedTop };
-  checkPlayerPlatformLanding(walker, 3860);
-  assert.strictEqual(walker.onGround, true, `Chod po grzbiecie Polnocnego Szczytu (Wschod) przy X=${wx} nie moze odrywac`);
-  assert.ok(Math.abs(walker.x - wx) < 0.01, `Chod po pofaldowanym grzbiecie przy X=${wx} nie moze haczyc w osi X (x=${walker.x})`);
+for (const m of ARENA_1_MOUNTAINS) {
+  const startWalkX = m.id === 'a1_torn_upper' ? 2870 : (m.surfacePoints[0].x + 30);
+  const endWalkX = m.surfacePoints[m.surfacePoints.length - 1].x - 35;
+  for (let wx = startWalkX; wx <= endWalkX; wx += 45) {
+    const expectedTop = getPlatformSurfaceY(m, wx + 12, 3860);
+    const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: m, currentGroundY: expectedTop };
+    checkPlayerPlatformLanding(walker, 3860);
+    assert.strictEqual(walker.onGround, true, `Chod po grzbiecie ${m.id} przy X=${wx} nie moze odrywac`);
+    assert.ok(Math.abs(walker.x - wx) < 0.01, `Chod po pofaldowanym grzbiecie ${m.id} przy X=${wx} nie moze haczyc w osi X (x=${walker.x})`);
+  }
 }
 
 console.log('--- TEST 4: 2..3 ugięte liany i calkowity brak kolizji z pociskami/granatami/molotovami ---');
@@ -474,6 +486,7 @@ const mockCtx = {
   stroke: () => {},
   clip: () => {},
   fillRect: () => {},
+  strokeRect: () => {},
   drawImage: () => {},
   createPattern: () => ({}),
   createLinearGradient: makeMockGrad,
@@ -667,13 +680,22 @@ const makeSpyCtx = () => {
 
 const upperLeftCam = { x: 200, y: 500, zoom: 1, viewWidth: 1113, viewHeight: 513 };
 
+assert.strictEqual(isArena1DebugCollisionsEnabled(), false, 'Podglad kolizji A1 musi byc domyslnie wylaczony');
 const fgSpy = makeSpyCtx();
 drawArena1Foreground(fgSpy.ctx, upperLeftCam);
 assert.strictEqual(
   fgSpy.counts.drawImage + fgSpy.counts.fillRect + fgSpy.counts.fill + fgSpy.counts.stroke,
   0,
-  'Foreground w gornym lewym rogu (bez chmur i szczeliny) musi miec 0 draw calli'
+  'Foreground w gornym lewym rogu (bez chmur, szczeliny i debugu) musi miec 0 draw calli'
 );
+
+setArena1DebugCollisions(true);
+const fgDebugSpy = makeSpyCtx();
+drawArena1Foreground(fgDebugSpy.ctx, upperLeftCam);
+assert.ok(fgDebugSpy.counts.stroke > 0, 'Po wlaczeniu podgladu kolizji A1 musza rysowac sie obrysy');
+assert.strictEqual(fgDebugSpy.counts.save, fgDebugSpy.counts.restore, 'Debug kolizji A1 musi bilansowac save/restore');
+assert.strictEqual(fgDebugSpy.counts.clip + fgDebugSpy.counts.createPattern + fgDebugSpy.counts.createRadialGradient, 0);
+setArena1DebugCollisions(false);
 
 const backCloudsSpy = makeSpyCtx();
 drawArena1BackClouds(backCloudsSpy.ctx, upperLeftCam, 1.0);

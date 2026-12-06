@@ -21,12 +21,33 @@ function createGapVineStateList(strands) {
 export const arena1State = {
   animTime: 0,
   windPhase: 0,
+  debugCollisions: false,
   gapVineStates: {
     front: createGapVineStateList(ARENA_1_GAP_VINES.front),
     rear: createGapVineStateList(ARENA_1_GAP_VINES.rear)
   },
   cloudPlunges: []
 };
+
+export function isArena1DebugCollisionsEnabled() {
+  return !!(arena1State.debugCollisions || (typeof window !== 'undefined' && window.DEBUG_ARENA1_COLLISIONS));
+}
+
+export function setArena1DebugCollisions(enabled) {
+  const val = !!enabled;
+  arena1State.debugCollisions = val;
+  if (typeof window !== 'undefined') {
+    window.DEBUG_ARENA1_COLLISIONS = val;
+    if (typeof window.syncDevArena1CollisionButtonUI === 'function') {
+      window.syncDevArena1CollisionButtonUI();
+    }
+  }
+  return val;
+}
+
+export function toggleArena1DebugCollisions() {
+  return setArena1DebugCollisions(!isArena1DebugCollisionsEnabled());
+}
 
 function syncBrokenCoverToActivePlatforms(cov) {
   if (typeof window === 'undefined' || !Array.isArray(window.ARENA_PLATFORMS)) return;

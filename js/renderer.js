@@ -362,6 +362,21 @@ export function drawDebugColliders(ctx, groundY, player, extra = {}) {
             ctx.fillRect(pt.x - 2, py - 2, 4, 4);
           }
         }
+
+        // Pełny zamknięty wielokąt kolizyjny (np. góry na Arenie 1)
+        if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+          const b = plat._polyBounds;
+          if (!b || !(b.maxX < camL || b.minX > camR || b.maxY < camT || b.minY > camB)) {
+            const poly = plat.polygon;
+            ctx.beginPath();
+            ctx.moveTo(poly[0].x, poly[0].y);
+            for (let k = 1; k < poly.length; k++) {
+              ctx.lineTo(poly[k].x, poly[k].y);
+            }
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
       } else if (plat.isSlope) {
         if (plat.x + plat.w < camL || plat.x > camR) continue;
         const y0 = plat.startY !== undefined ? plat.startY : (groundY - (plat.startRelY || 0));
