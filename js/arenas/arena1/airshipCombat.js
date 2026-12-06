@@ -1,7 +1,10 @@
 // =========================================================================
 // ARENAS/ARENA1/AIRSHIPCOMBAT.JS - BOJOWE TRYBY STATKU VTOL 2.5D (ETAP 4)
 // Tryb 1: Nalot z oddali dla #2 NALOT (MORTAR_STRIKE na ARENA_1)
-// Tryb 2: Bliskie wsparcie dzialka pokladowego przez 30 s (#3 DZIALKO VTOL)
+// Tryb 2: Bliskie wsparcie dzialka minigun przez 30 s (#3 DZIALKO VTOL)
+//         - pole razenia z ograniczona predkoscia sledzenia aimPoint
+//         - fizyczne, uciekalne pociski miniguna + pelne kolizje ze skala
+//         - blokada ognia i blysku gdy lufa jest za skala, stozek <= 48 deg
 // ZERO clip/pattern/gradient/shadowBlur/filter/gCO na #game, saveDelta === 0, czysty DAG
 // =========================================================================
 
@@ -18,7 +21,7 @@ import {
   getAirshipAnchorScreenPos,
   getAirshipAnchorWorldPos
 } from './airship.js';
-import { getSegmentPolygonIntersection } from '../../obstacles/polygonCollision.js';
+import { getSegmentPolygonIntersection, pointInPolygon } from '../../obstacles/polygonCollision.js';
 import { triggerScreenShake } from '../../camera.js';
 import { triggerCombatFeedBanner } from '../../ui/combatFeed.js';
 import { playSound } from '../../audio/index.js';
@@ -42,10 +45,33 @@ export const VTOL_GUNSHIP_FLIGHT_TUNING = {
   ownerBiasWeight: 0.55
 };
 
+// Parametry pola razenia i fizycznego miniguna VTOL
+export const VTOL_GUNSHIP_DANGER_ZONE = {
+  radius: 86,
+  trackSpeed: 260,
+  telegraphDuration: 0.80
+};
+
+export const VTOL_GUNSHIP_MINIGUN = {
+  fireRate: 13,
+  shotInterval: 1 / 13,
+  burstDuration: 2.0,
+  cooldownDuration: 1.0,
+  projectileSpeed: 1080,
+  spreadRadius: 84,
+  damage: 8,
+  maxProjectiles: 48,
+  tracerLength: 40,
+  maxConeDeg: 48,
+  maxConeTan: Math.tan((48 * Math.PI) / 180),
+  minDropY: 140
+};
+
 let _muzzleFlashCanvas = null;
 let _rocketGlowCanvas = null;
 let _smokePuffCanvas = null;
 let _impactFlashCanvas = null;
+let _dangerZoneGlowCanvas = null;
 
 function clamp(val, minVal, maxVal) {
   return val < minVal ? minVal : (val > maxVal ? maxVal : val);
@@ -82,7 +108,10 @@ export function prepareArena1AirshipCombatBuffers() {
     _smokePuffCanvas = createRadialSprite64('rgba(226,232,240,0.62)', 'rgba(148,163,184,0.34)', 'rgba(100,116,139,0.08)');
   }
   if (!_impactFlashCanvas) {
-    _impactFlashCanvas = createRadialSprite64('rgba(255,255,255,1)', 'rgba(45,212,191,0.75)', 'rgba(249,115,22,0.2)');
+    _impactFlashCanvas = createRadialSprite64('rgba(255,255,255,1)', 'rgba(251,191,36,0.80)', 'rgba(249,115,22,0.22)');
+  }
+  if (!_dangerZoneGlowCanvas) {
+    _dangerZoneGlowCanvas = createRadialSprite64('rgba(239,68,68,0.42)', 'rgba(245,158,11,0.26)', 'rgba(239,68,68,0.06)');
   }
 }
 
@@ -134,6 +163,37 @@ function getLiveArena1Covers() {
   return ARENA_1_COVERS;
 }
 
+export function isVtolMuzzleOccludedByRock(wx, wy) {
+  for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
+    const m = ARENA_1_MOUNTAINS[i];
+    if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
+    const b = m._polyBounds;
+    if (b && (wx < b.minX || wx > b.maxX || wy < b.minY || wy > b.maxY)) continue;
+    if (pointInPolygon(wx, wy, m.polygon)) {
+      return { occluded: true, mountain: m };
+    }
+  }
+
+  const covers = getLiveArena1Covers();
+  for (let i = 0; i < covers.length; i++) {
+    const cov = covers[i];
+    if (!cov || cov.solid === false || cov.intact === false || (cov.hp !== undefined && cov.hp <= 0)) continue;
+    if (wx >= cov.x && wx <= cov.x + cov.w && wy >= cov.y && wy <= cov.y + cov.h) {
+      return { occluded: true, cover: cov };
+    }
+  }
+
+  return null;
+}
+
+export function isPointInVtolFiringCone(muzzlePos, targetX, targetY) {
+  if (!muzzlePos) return false;
+  const dx = targetX - muzzlePos.x;
+  const dy = targetY - muzzlePos.y;
+  if (dy < VTOL_GUNSHIP_MINIGUN.minDropY) return false;
+  return Math.abs(dx) <= dy * VTOL_GUNSHIP_MINIGUN.maxConeTan;
+}
+
 export function traceArena1VtolObstacleRay(x1, y1, x2, y2) {
   const rayMinX = Math.min(x1, x2) - 4;
   const rayMaxX = Math.max(x1, x2) + 4;
@@ -148,7 +208,7 @@ export function traceArena1VtolObstacleRay(x1, y1, x2, y2) {
     if (b && (rayMaxX < b.minX || rayMinX > b.maxX || rayMaxY < b.minY || rayMinY > b.maxY)) continue;
     const hit = getSegmentPolygonIntersection(x1, y1, x2, y2, m.polygon, b || null);
     if (hit && hit.hit && (!closest || hit.t < closest.t)) {
-      closest = { ...hit, source: m.id };
+      closest = { ...hit, source: m.id, kind: 'mountain' };
     }
   }
 
@@ -163,7 +223,7 @@ export function traceArena1VtolObstacleRay(x1, y1, x2, y2) {
     if (rayMaxX < left || rayMinX > right || rayMaxY < top || rayMinY > bottom) continue;
     const hit = getSegmentAABBHit(x1, y1, x2, y2, left, top, right, bottom);
     if (hit && (!closest || hit.t < closest.t)) {
-      closest = { ...hit, source: cov.id || 'cover' };
+      closest = { ...hit, source: cov.id || 'cover', kind: 'cover', coverRef: cov };
     }
   }
 
@@ -178,7 +238,7 @@ export function traceArena1VtolObstacleRay(x1, y1, x2, y2) {
       if (rayMaxX < left || rayMinX > right || rayMaxY < top || rayMinY > bottom) continue;
       const hit = getSegmentAABBHit(x1, y1, x2, y2, left, top, right, bottom);
       if (hit && (!closest || hit.t < closest.t)) {
-        closest = { ...hit, source: ob.id || 'obstacle' };
+        closest = { ...hit, source: ob.id || 'obstacle', kind: 'obstacle' };
       }
     }
   }
@@ -188,7 +248,7 @@ export function traceArena1VtolObstacleRay(x1, y1, x2, y2) {
     const dy = y2 - y1;
     const t = dy !== 0 ? clamp((abyssY - y1) / dy, 0, 1) : 0;
     if (!closest || t < closest.t) {
-      closest = { hit: true, t, x: x1 + (x2 - x1) * t, y: abyssY, source: 'cloud_abyss' };
+      closest = { hit: true, t, x: x1 + (x2 - x1) * t, y: abyssY, source: 'cloud_abyss', kind: 'abyss' };
     }
   }
 
@@ -217,21 +277,24 @@ export const arena1AirshipCombatState = {
     ownerName: 'OPERATOR',
     timer: 0,
     duration: VTOL_GUNSHIP_DURATION,
-    fireCooldown: 0,
-    burstRemaining: 0,
-    burstCooldown: 0,
+    firePhase: 'IDLE',
+    phaseTimer: 0,
+    shotAccum: 0,
     lockedTarget: null,
     orbitPhase: 0,
     holdX: 2000,
     holdY: 960,
     regroupTimer: 0,
     lastTargetRef: null,
+    muzzleOccluded: false,
+    inFiringCone: false,
+    aimPoint: { x: 2000, y: 1400, active: false },
     muzzleFlashTimer: 0,
     recoilOffset: 0,
     killsCount: 0,
     shotsFired: 0
   },
-  tracers: [],
+  projectiles: [],
   impacts: [],
   podFlashes: []
 };
@@ -253,21 +316,26 @@ export function resetArena1AirshipCombat() {
   st.gunship.ownerName = 'OPERATOR';
   st.gunship.timer = 0;
   st.gunship.duration = VTOL_GUNSHIP_DURATION;
-  st.gunship.fireCooldown = 0;
-  st.gunship.burstRemaining = 0;
-  st.gunship.burstCooldown = 0;
+  st.gunship.firePhase = 'IDLE';
+  st.gunship.phaseTimer = 0;
+  st.gunship.shotAccum = 0;
   st.gunship.lockedTarget = null;
   st.gunship.orbitPhase = 0;
   st.gunship.holdX = 2000;
   st.gunship.holdY = 960;
   st.gunship.regroupTimer = 0;
   st.gunship.lastTargetRef = null;
+  st.gunship.muzzleOccluded = false;
+  st.gunship.inFiringCone = false;
+  st.gunship.aimPoint.x = 2000;
+  st.gunship.aimPoint.y = 1400;
+  st.gunship.aimPoint.active = false;
   st.gunship.muzzleFlashTimer = 0;
   st.gunship.recoilOffset = 0;
   st.gunship.killsCount = 0;
   st.gunship.shotsFired = 0;
 
-  st.tracers.length = 0;
+  st.projectiles.length = 0;
   st.impacts.length = 0;
   st.podFlashes.length = 0;
   clearAirshipCombatDirective();
@@ -299,14 +367,14 @@ export function getArena1AirshipCombatTelemetry() {
     gunshipActive: isArena1VtolGunshipActive(),
     gunshipTimeLeft: Number(Math.max(0, st.gunship.timer).toFixed(1)),
     activeRockets: st.strike.rockets.length,
-    activeTracers: st.tracers.length,
+    activeProjectiles: st.projectiles.length,
     killsCount: st.gunship.killsCount || 0
   };
 }
 
 export function hasArena1AirshipCombatWorldEffects() {
   const st = arena1AirshipCombatState;
-  return st.tracers.length > 0 || st.impacts.length > 0 || isArena1VtolGunshipActive();
+  return st.projectiles.length > 0 || st.impacts.length > 0 || (isArena1VtolGunshipActive() && st.gunship.aimPoint.active);
 }
 
 export function triggerArena1AirshipStrike(targetX = 2000, destYs = [], offsets = [], owner = null) {
@@ -375,13 +443,16 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
   g.ownerName = owner?.name || 'OPERATOR';
   g.timer = duration;
   g.duration = duration;
-  g.fireCooldown = 0.65;
-  g.burstRemaining = 0;
-  g.burstCooldown = 0;
+  g.firePhase = 'IDLE';
+  g.phaseTimer = 0;
+  g.shotAccum = 0;
   g.lockedTarget = null;
   g.orbitPhase = 0;
   g.regroupTimer = 0;
   g.lastTargetRef = null;
+  g.muzzleOccluded = false;
+  g.inFiringCone = false;
+  g.aimPoint.active = false;
   g.muzzleFlashTimer = 0;
   g.recoilOffset = 0;
   g.killsCount = 0;
@@ -402,7 +473,7 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
   });
 
   if (owner && !owner.isBot && !owner.isRemote) {
-    triggerCombatFeedBanner('KILL', '[VTOL] WSPARCIE DZIALKA POKLADOWEGO AKTYWNE (30S)');
+    triggerCombatFeedBanner('KILL', '[VTOL] WSPARCIE DZIALKA MINIGUN AKTYWNE (30S)');
     try {
       playSound('ui_click');
     } catch (_) {}
@@ -434,8 +505,12 @@ function isHostileToVtol(candidate, owner, ownerTeam) {
   return true;
 }
 
-function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos) {
-  if (!Array.isArray(combatants) || combatants.length === 0) return { bestLos: null, bestAny: null };
+function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos, muzzleOccluded) {
+  if (!Array.isArray(combatants) || combatants.length === 0) {
+    return { bestConeLos: null, bestLos: null, bestAny: null };
+  }
+  let bestConeLos = null;
+  let bestConeLosScore = Infinity;
   let bestLos = null;
   let bestLosScore = Infinity;
   let bestAny = null;
@@ -453,43 +528,51 @@ function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos) {
     const ty = (c.y || 0) + (c.h || 68) * 0.42;
     const dMuzzle = Math.hypot(tx - muzzlePos.x, ty - muzzlePos.y);
     const dOwner = hasOwnerPos ? Math.hypot(tx - ownerX, ty - ownerY) : dMuzzle;
-    // Preferuj cele w rejonie aktywnej walki wlasciciela, by VTOL nie uciekal na drugi kraniec mapy
     const score = dMuzzle * (1 - bias) + dOwner * bias;
     if (score < bestAnyScore) {
       bestAnyScore = score;
       bestAny = c;
     }
-    if (score < bestLosScore && hasArena1VtolLineOfSight(muzzlePos.x, muzzlePos.y, tx, ty)) {
-      bestLosScore = score;
-      bestLos = c;
+    if (!muzzleOccluded && hasArena1VtolLineOfSight(muzzlePos.x, muzzlePos.y, tx, ty)) {
+      if (score < bestLosScore) {
+        bestLosScore = score;
+        bestLos = c;
+      }
+      if (score < bestConeLosScore && isPointInVtolFiringCone(muzzlePos, tx, ty)) {
+        bestConeLosScore = score;
+        bestConeLos = c;
+      }
     }
   }
 
-  return { bestLos, bestAny };
+  return { bestConeLos, bestLos, bestAny };
 }
 
 function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX) {
-  const baseDmg = 16;
+  const baseDmg = VTOL_GUNSHIP_MINIGUN.damage;
   let hpDmg = baseDmg;
   if (target.hasVest && (target.vestHp || 0) > 0) {
-    const absorbed = Math.min(target.vestHp, Math.round(baseDmg * 0.45));
+    const absorbed = Math.min(target.vestHp, Math.max(1, Math.round(baseDmg * 0.45)));
     target.vestHp = Math.max(0, target.vestHp - absorbed);
     if (target.vestHp <= 0) {
       target.hasVest = false;
       if (target.visuals) target.visuals.hasVest = false;
     }
-    hpDmg = Math.max(4, baseDmg - Math.round(absorbed * 0.65));
+    hpDmg = Math.max(3, baseDmg - Math.round(absorbed * 0.65));
   }
 
   target.hp = Math.max(0, (target.hp || 0) - hpDmg);
-  target.hitFlash = 1.0;
+  target.hitFlash = 0.85;
   target.lastAttacker = owner;
   target.lastAttackerTimer = 300;
+  if (typeof target.vx === 'number') {
+    target.vx += shotDirX * 1.1;
+  }
   if (typeof triggerScreenShake === 'function') {
-    triggerScreenShake(1.1);
+    triggerScreenShake(0.65);
   }
   try {
-    spawnShrapnelStreak(hitX, hitY, shotDirX * 2.5, -2.5, 4);
+    spawnShrapnelStreak(hitX, hitY, shotDirX * 2.2, -2.0, 3);
   } catch (_) {}
 
   if (typeof window !== 'undefined' && typeof window.sendHitDamage === 'function' && owner && !owner.isRemote && !owner.isBot) {
@@ -530,9 +613,8 @@ function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX) {
     target.killerBulletId = null;
     target.killedByHeadshot = false;
     target.respawnTimer = 180;
-    target.deathImpulse = { vx: shotDirX * 4.2, vy: -3.0 };
+    target.deathImpulse = { vx: shotDirX * 3.8, vy: -2.8 };
     arena1AirshipCombatState.gunship.killsCount++;
-    // Naturalna pauza przegrupowania (0.75s zawisu/dryfu) po zabiciu celu
     arena1AirshipCombatState.gunship.regroupTimer = VTOL_GUNSHIP_FLIGHT_TUNING.regroupPauseSec;
     if (typeof target.die === 'function') {
       target.die();
@@ -540,75 +622,157 @@ function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX) {
   }
 }
 
-function fireVtolGunshipShot(muzzlePos, target) {
+function spawnVtolMinigunProjectile(muzzlePos, aimX, aimY) {
   const st = arena1AirshipCombatState;
   const g = st.gunship;
-  const tx = (target.x || 0) + (target.w || 28) * 0.5 + (Math.random() - 0.5) * 26;
-  const ty = (target.y || 0) + (target.h || 68) * 0.42 + (Math.random() - 0.5) * 22;
+  if (g.muzzleOccluded) return false;
+  if (!isPointInVtolFiringCone(muzzlePos, aimX, aimY)) return false;
 
-  const dx = tx - muzzlePos.x;
-  const dy = ty - muzzlePos.y;
-  const rawDist = Math.max(1, Math.hypot(dx, dy));
-  const dirX = dx / rawDist;
-  const dirY = dy / rawDist;
-  const maxReachX = muzzlePos.x + dirX * (rawDist + 64);
-  const maxReachY = muzzlePos.y + dirY * (rawDist + 64);
+  // Organiczny rozrzut wewnatrz promienia pola razenia (rozklad jednorodny na kole)
+  const angle = Math.random() * Math.PI * 2;
+  const rad = Math.sqrt(Math.random()) * VTOL_GUNSHIP_MINIGUN.spreadRadius;
+  const spreadX = aimX + Math.cos(angle) * rad;
+  const spreadY = aimY + Math.sin(angle) * rad;
 
-  const obsHit = traceArena1VtolObstacleRay(muzzlePos.x, muzzlePos.y, maxReachX, maxReachY);
-  const obsDist = obsHit ? Math.hypot(obsHit.x - muzzlePos.x, obsHit.y - muzzlePos.y) : Infinity;
+  const dx = spreadX - muzzlePos.x;
+  const dy = spreadY - muzzlePos.y;
+  const dist = Math.max(1, Math.hypot(dx, dy));
+  const dirX = dx / dist;
+  const dirY = dy / dist;
+  const spd = VTOL_GUNSHIP_MINIGUN.projectileSpeed;
 
-  let endX = maxReachX;
-  let endY = maxReachY;
-  let isTargetHit = false;
-
-  if (obsDist < rawDist - 8) {
-    endX = obsHit.x;
-    endY = obsHit.y;
-    try {
-      spawnConcreteDebris(endX, endY, 3, -dirX * 1.4, -1.8);
-    } catch (_) {}
-  } else {
-    endX = tx;
-    endY = ty;
-    isTargetHit = true;
-    applyVtolGunshipDamage(target, g.owner, endX, endY, dirX);
+  st.projectiles.push({
+    x: muzzlePos.x,
+    y: muzzlePos.y,
+    prevX: muzzlePos.x,
+    prevY: muzzlePos.y,
+    vx: dirX * spd,
+    vy: dirY * spd,
+    dirX,
+    dirY,
+    life: 2.6,
+    owner: g.owner,
+    ownerTeam: g.ownerTeam
+  });
+  if (st.projectiles.length > VTOL_GUNSHIP_MINIGUN.maxProjectiles) {
+    st.projectiles.shift();
   }
 
-  g.muzzleFlashTimer = 0.085;
+  g.muzzleFlashTimer = 0.068;
   g.recoilOffset = 1.0;
   g.shotsFired++;
 
-  st.tracers.push({
-    x0: muzzlePos.x,
-    y0: muzzlePos.y,
-    x1: endX,
-    y1: endY,
-    life: 0.14,
-    maxLife: 0.14,
-    isHit: isTargetHit
-  });
-  if (st.tracers.length > 28) st.tracers.shift();
-
-  st.impacts.push({
-    x: endX,
-    y: endY,
-    life: 0.22,
-    maxLife: 0.22,
-    scale: isTargetHit ? 1.15 : 0.8,
-    isHit: isTargetHit
-  });
-  if (st.impacts.length > 24) st.impacts.shift();
-
   try {
-    playSound('shoot_ak', { volume: 0.36, pitch: 0.72 });
+    playSound('shoot_ak', { volume: 0.28, pitch: 0.86 + Math.random() * 0.14 });
   } catch (_) {}
+
+  return true;
+}
+
+function damageArena1CoverFromVtol(cov, dmg) {
+  if (!cov || cov.solid === false || cov.intact === false || typeof cov.hp !== 'number') return;
+  cov.hp = Math.max(0, cov.hp - dmg);
+  if (cov.hp <= 0) {
+    cov.intact = false;
+    cov.solid = false;
+    cov.isPlatform = false;
+    cov.blocksBullets = false;
+    try {
+      spawnConcreteDebris(cov.x + cov.w * 0.5, cov.y + cov.h * 0.5, 10, 0, -2.2);
+    } catch (_) {}
+  }
+}
+
+function updateVtolMinigunProjectiles(safeDt, combatants) {
+  const st = arena1AirshipCombatState;
+  const projs = st.projectiles;
+  const list = Array.isArray(combatants) ? combatants : [];
+
+  for (let i = projs.length - 1; i >= 0; i--) {
+    const p = projs[i];
+    p.prevX = p.x;
+    p.prevY = p.y;
+    p.x += p.vx * safeDt;
+    p.y += p.vy * safeDt;
+    p.life -= safeDt;
+
+    if (p.life <= 0 || p.x < -120 || p.x > 4120 || p.y < -120 || p.y > 4050) {
+      projs.splice(i, 1);
+      continue;
+    }
+
+    // 1. Test kolizji odcinka ruchu z 9 gorami ARENA_1_MOUNTAINS, glazami ARENA_1_COVERS i otchlania
+    const obsHit = traceArena1VtolObstacleRay(p.prevX, p.prevY, p.x, p.y);
+    const obsT = obsHit ? obsHit.t : Infinity;
+
+    // 2. Test kolizji z wrogimi graczami i botami (przed przeszkoda!)
+    let bestEnemy = null;
+    let bestEnemyHit = null;
+    let bestEnemyT = obsT;
+
+    for (let cIdx = 0; cIdx < list.length; cIdx++) {
+      const c = list[cIdx];
+      if (!isHostileToVtol(c, p.owner, p.ownerTeam)) continue;
+      const hit = getSegmentAABBHit(
+        p.prevX,
+        p.prevY,
+        p.x,
+        p.y,
+        (c.x || 0) - 4,
+        (c.y || 0) - 4,
+        (c.x || 0) + (c.w || 28) + 4,
+        (c.y || 0) + (c.h || 68) + 4
+      );
+      if (hit && hit.t < bestEnemyT) {
+        bestEnemyT = hit.t;
+        bestEnemy = c;
+        bestEnemyHit = hit;
+      }
+    }
+
+    if (bestEnemy && bestEnemyHit) {
+      applyVtolGunshipDamage(bestEnemy, p.owner, bestEnemyHit.x, bestEnemyHit.y, p.dirX);
+      st.impacts.push({
+        x: bestEnemyHit.x,
+        y: bestEnemyHit.y,
+        life: 0.20,
+        maxLife: 0.20,
+        scale: 1.05,
+        isHit: true
+      });
+      if (st.impacts.length > 28) st.impacts.shift();
+      projs.splice(i, 1);
+      continue;
+    }
+
+    if (obsHit) {
+      if (obsHit.kind === 'cover' && obsHit.coverRef) {
+        damageArena1CoverFromVtol(obsHit.coverRef, VTOL_GUNSHIP_MINIGUN.damage);
+      }
+      if (obsHit.kind !== 'abyss') {
+        try {
+          spawnConcreteDebris(obsHit.x, obsHit.y, 2, -p.dirX * 1.4, -1.6);
+        } catch (_) {}
+        st.impacts.push({
+          x: obsHit.x,
+          y: obsHit.y,
+          life: 0.18,
+          maxLife: 0.18,
+          scale: 0.78,
+          isHit: false
+        });
+        if (st.impacts.length > 28) st.impacts.shift();
+      }
+      projs.splice(i, 1);
+    }
+  }
 }
 
 export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTime = 0) {
   const safeDt = Math.min(Math.max(dt || (1 / 60), 0.001), 0.05);
   const st = arena1AirshipCombatState;
 
-  // 1. Aktualizacja trybu #2 NALOT z oddali
+  // 1. Aktualizacja trybu #2 NALOT z oddali (bez zmian)
   if (st.strike.active) {
     st.strike.age += safeDt;
     for (let i = 0; i < st.strike.rockets.length; i++) {
@@ -637,7 +801,7 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
     }
   }
 
-  // 2. Aktualizacja trybu #3 DZIALKO VTOL (30s z bliska, bez kontry)
+  // 2. Aktualizacja trybu #3 DZIALKO VTOL (30s z bliska, pole razenia + fizyczny minigun)
   const g = st.gunship;
   if (g.active) {
     g.timer -= safeDt;
@@ -649,7 +813,11 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
       g.active = false;
       g.timer = 0;
       g.lockedTarget = null;
-      g.burstRemaining = 0;
+      g.firePhase = 'IDLE';
+      g.phaseTimer = 0;
+      g.shotAccum = 0;
+      g.aimPoint.active = false;
+      g.muzzleFlashTimer = 0;
       if (g.owner && !g.owner.isBot && !g.owner.isRemote) {
         triggerCombatFeedBanner('KILL', '[VTOL] WSPARCIE POWIETRZNE ZAKONCZONE - ODLOT');
       }
@@ -663,36 +831,50 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
       st.mode = 'GUNSHIP_SUPPORT';
       const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
       const muzzlePos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, cam);
-      const { bestLos, bestAny } = acquireVtolTarget(combatants, g.owner, g.ownerTeam, muzzlePos);
+      const occlusion = isVtolMuzzleOccludedByRock(muzzlePos.x, muzzlePos.y);
+      g.muzzleOccluded = !!occlusion;
 
-      // Jesli poprzedni namierzony cel wlasnie zginal (nawet z innego zrodla), wprowadz pauze przegrupowania
+      const { bestConeLos, bestLos, bestAny } = acquireVtolTarget(combatants, g.owner, g.ownerTeam, muzzlePos, g.muzzleOccluded);
+      const chosenTarget = bestConeLos || bestLos || null;
+
       if (g.lastTargetRef && g.lastTargetRef.isDead && g.regroupTimer <= 0) {
         g.regroupTimer = VTOL_GUNSHIP_FLIGHT_TUNING.regroupPauseSec;
       }
-      g.lockedTarget = bestLos;
-      if (bestLos) {
-        g.lastTargetRef = bestLos;
+      g.lockedTarget = chosenTarget;
+      if (chosenTarget) {
+        g.lastTargetRef = chosenTarget;
       }
 
-      if (g.regroupTimer > 0) {
+      // Pozycjonowanie ciezkiego gunshipa (z ucieczka zza skaly gdy lufa jest zaslonieta)
+      if (g.muzzleOccluded) {
+        g.muzzleFlashTimer = 0;
+        g.firePhase = 'IDLE';
+        g.phaseTimer = 0;
+        g.shotAccum = 0;
+        g.aimPoint.active = false;
+        g.inFiringCone = false;
+        const mBounds = occlusion.mountain?._polyBounds;
+        const mCenterX = mBounds ? (mBounds.minX + mBounds.maxX) * 0.5 : 2000;
+        const escapeDirX = (muzzlePos.x >= mCenterX) ? 1 : -1;
+        g.holdX = clamp(g.holdX + escapeDirX * 160 * safeDt, 480, 3520);
+        g.holdY = clamp(g.holdY - 120 * safeDt, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY);
+      } else if (g.regroupTimer > 0) {
         g.regroupTimer = Math.max(0, g.regroupTimer - safeDt);
       } else {
         const tune = VTOL_GUNSHIP_FLIGHT_TUNING;
-        const focusEntity = bestLos || bestAny || g.owner;
+        const focusEntity = chosenTarget || bestAny || g.owner;
         if (focusEntity && typeof focusEntity.x === 'number' && typeof focusEntity.y === 'number') {
           const fx = focusEntity.x + (focusEntity.w || 28) * 0.5;
           const fy = focusEntity.y + (focusEntity.h || 68) * 0.42;
           const idealX = clamp(fx, 480, 3520);
-          // Stabilny, dowodczy pulap ogniowy (440..1620), zawsze 260..420 px ponad celem (nigdy w dol przepasci)
           const idealY = clamp(fy - tune.altOffsetY, tune.minY, tune.maxY);
 
           const distToTarget = Math.hypot(fx - muzzlePos.x, fy - muzzlePos.y);
-          const hasCloseLos = !!(bestLos && distToTarget <= tune.holdLosRange);
+          const inConeNow = !!(bestConeLos && distToTarget <= tune.holdLosRange);
           const dxFromHold = Math.abs(idealX - g.holdX);
           const dyFromHold = Math.abs(idealY - g.holdY);
 
-          if (hasCloseLos) {
-            // Duza martwa strefa (deadzone): gdy cel jest juz w czystym LOS i zasiegu, gunship spokojnie wisi/dryfuje
+          if (inConeNow) {
             if (dxFromHold > tune.deadzoneX) {
               g.holdX = clamp(g.holdX + (idealX - g.holdX) * Math.min(1, safeDt * 1.1), 480, 3520);
             }
@@ -700,7 +882,6 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
               g.holdY = clamp(g.holdY + (idealY - g.holdY) * Math.min(1, safeDt * 0.85), tune.minY, tune.maxY);
             }
           } else {
-            // Spokojna korekta pozycji w kierunku sektora celu (bez nerwowego zrywania sie)
             g.holdX = clamp(g.holdX + (idealX - g.holdX) * Math.min(1, safeDt * 1.4), 480, 3520);
             g.holdY = clamp(g.holdY + (idealY - g.holdY) * Math.min(1, safeDt * 1.1), tune.minY, tune.maxY);
           }
@@ -713,37 +894,97 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
         mode: 'GUNSHIP_SUPPORT',
         x: clamp(g.holdX + slowDriftX, 460, 3540),
         y: clamp(g.holdY + slowDriftY, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY),
-        depth: bestLos ? 0.88 : 0.85,
+        depth: bestConeLos ? 0.88 : 0.85,
         hoverAmp: 4.8
       });
 
-      if (g.fireCooldown > 0) {
-        g.fireCooldown -= safeDt;
-      } else if (g.burstRemaining > 0) {
-        if (bestLos) {
-          fireVtolGunshipShot(muzzlePos, bestLos);
-          g.burstRemaining--;
-          g.fireCooldown = g.burstRemaining > 0 ? 0.095 : 0.62;
+      // Aktualizacja pola razenia (aimPoint z ograniczona predkoscia sledzenia) i cyklu miniguna
+      if (!g.muzzleOccluded) {
+        if (bestConeLos) {
+          const tx = (bestConeLos.x || 0) + (bestConeLos.w || 28) * 0.5;
+          const ty = (bestConeLos.y || 0) + (bestConeLos.h || 68) * 0.42;
+
+          if (!g.aimPoint.active) {
+            g.aimPoint.x = tx;
+            g.aimPoint.y = ty;
+            g.aimPoint.active = true;
+          } else {
+            const adx = tx - g.aimPoint.x;
+            const ady = ty - g.aimPoint.y;
+            const adist = Math.hypot(adx, ady);
+            const maxStep = VTOL_GUNSHIP_DANGER_ZONE.trackSpeed * safeDt;
+            if (adist > maxStep && adist > 0.001) {
+              g.aimPoint.x += (adx / adist) * maxStep;
+              g.aimPoint.y += (ady / adist) * maxStep;
+            } else {
+              g.aimPoint.x = tx;
+              g.aimPoint.y = ty;
+            }
+          }
+
+          g.inFiringCone = isPointInVtolFiringCone(muzzlePos, g.aimPoint.x, g.aimPoint.y);
+
+          if (!g.inFiringCone) {
+            g.firePhase = 'IDLE';
+            g.phaseTimer = 0;
+            g.shotAccum = 0;
+          } else if (g.firePhase === 'IDLE') {
+            g.firePhase = 'TELEGRAPH';
+            g.phaseTimer = VTOL_GUNSHIP_DANGER_ZONE.telegraphDuration;
+            g.shotAccum = 0;
+            try {
+              playSound('ui_mortar_lock', { volume: 0.32 });
+            } catch (_) {}
+          } else if (g.firePhase === 'TELEGRAPH') {
+            g.phaseTimer -= safeDt;
+            if (g.phaseTimer <= 0) {
+              g.firePhase = 'FIRING';
+              g.phaseTimer = VTOL_GUNSHIP_MINIGUN.burstDuration;
+              g.shotAccum = VTOL_GUNSHIP_MINIGUN.shotInterval;
+            }
+          } else if (g.firePhase === 'FIRING') {
+            g.phaseTimer -= safeDt;
+            g.shotAccum += safeDt;
+            const interval = VTOL_GUNSHIP_MINIGUN.shotInterval;
+            while (g.shotAccum >= interval) {
+              g.shotAccum -= interval;
+              spawnVtolMinigunProjectile(muzzlePos, g.aimPoint.x, g.aimPoint.y);
+            }
+            if (g.phaseTimer <= 0) {
+              g.firePhase = 'COOLDOWN';
+              g.phaseTimer = VTOL_GUNSHIP_MINIGUN.cooldownDuration;
+              g.shotAccum = 0;
+            }
+          } else if (g.firePhase === 'COOLDOWN') {
+            g.phaseTimer -= safeDt;
+            if (g.phaseTimer <= 0) {
+              g.firePhase = 'TELEGRAPH';
+              g.phaseTimer = VTOL_GUNSHIP_DANGER_ZONE.telegraphDuration;
+              g.shotAccum = 0;
+              try {
+                playSound('ui_mortar_lock', { volume: 0.28 });
+              } catch (_) {}
+            }
+          }
         } else {
-          g.burstRemaining = 0;
-          g.fireCooldown = 0.25;
+          g.inFiringCone = false;
+          if (g.firePhase === 'FIRING' || g.firePhase === 'TELEGRAPH') {
+            g.firePhase = 'IDLE';
+            g.phaseTimer = 0;
+            g.shotAccum = 0;
+          }
+          g.aimPoint.active = false;
         }
-      } else if (bestLos) {
-        g.burstRemaining = 5;
-        fireVtolGunshipShot(muzzlePos, bestLos);
-        g.burstRemaining--;
-        g.fireCooldown = 0.095;
-      } else {
-        g.fireCooldown = 0.2;
       }
     }
   }
 
-  // 3. Wygaszanie blyskow i smugaczy
-  for (let i = st.tracers.length - 1; i >= 0; i--) {
-    st.tracers[i].life -= safeDt;
-    if (st.tracers[i].life <= 0) st.tracers.splice(i, 1);
+  // 3. Fizyka lecacych pociskow miniguna (dziala rowniez po wygasnieciu 30s az doleca)
+  if (st.projectiles.length > 0) {
+    updateVtolMinigunProjectiles(safeDt, combatants);
   }
+
+  // 4. Wygaszanie blyskow trafien i wyrzutni
   for (let i = st.impacts.length - 1; i >= 0; i--) {
     st.impacts[i].life -= safeDt;
     if (st.impacts[i].life <= 0) st.impacts.splice(i, 1);
@@ -757,7 +998,8 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
 export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
   if (!ctx || !arena1AirshipState.visible || !arena1AirshipState.lastDrawMetrics) return;
   const st = arena1AirshipCombatState;
-  const hasAny = st.gunship.muzzleFlashTimer > 0 || st.podFlashes.length > 0 || st.strike.active;
+  const showMuzzle = st.gunship.muzzleFlashTimer > 0 && !st.gunship.muzzleOccluded;
+  const hasAny = showMuzzle || st.podFlashes.length > 0 || st.strike.active;
   if (!hasAny) return;
 
   prepareArena1AirshipCombatBuffers();
@@ -812,18 +1054,74 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
       }
     }
 
-    // 3. Blysk lufy dzialka pokladowego na nosie VTOL (#3 DZIALKO VTOL)
-    if (st.gunship.muzzleFlashTimer > 0 && _muzzleFlashCanvas) {
+    // 3. Migajacy blysk wylotowy miniguna przy lufie (WYLACZNIE gdy lufa NIE jest zaslonieta skala!)
+    if (showMuzzle && _muzzleFlashCanvas) {
       const cp = getAirshipAnchorScreenPos(ARENA_1_AIRSHIP_ANCHORS.cannon, metrics);
       if (cp) {
-        const flashRatio = clamp(st.gunship.muzzleFlashTimer / 0.085, 0, 1);
-        const mSize = Math.max(18, metrics.drawW * 0.16) * (0.85 + 0.3 * flashRatio);
+        const flashRatio = clamp(st.gunship.muzzleFlashTimer / 0.068, 0, 1);
+        const flicker = 0.78 + 0.34 * Math.abs(Math.sin(animTime * 48));
+        const mSize = Math.max(18, metrics.drawW * 0.16) * flicker;
         ctx.globalAlpha = flashRatio;
         ctx.drawImage(_muzzleFlashCanvas, cp.x - mSize * 0.5, cp.y - mSize * 0.5, mSize, mSize);
       }
     }
   } finally {
     ctx.restore();
+  }
+}
+
+function drawVtolDangerZone(ctx, g) {
+  if (!g.active || !g.aimPoint.active || g.muzzleOccluded) return;
+  const ax = g.aimPoint.x;
+  const ay = g.aimPoint.y;
+  const isFiring = (g.firePhase === 'FIRING');
+  const isTelegraph = (g.firePhase === 'TELEGRAPH');
+  if (!isFiring && !isTelegraph && g.firePhase !== 'COOLDOWN') return;
+
+  const pulse = 0.5 + 0.5 * Math.sin((g.orbitPhase || 0) * (isFiring ? 14 : 8));
+  const baseR = VTOL_GUNSHIP_DANGER_ZONE.radius;
+  const r = isFiring ? (baseR * (0.94 + pulse * 0.06)) : (baseR * (0.98 + pulse * 0.05));
+
+  // 1. Miekka czerwono-bursztynowa poswiata z pre-baked sprite'a 64x64 (zero gradientow na #game)
+  if (_dangerZoneGlowCanvas) {
+    ctx.globalAlpha = isFiring ? (0.42 + pulse * 0.16) : (isTelegraph ? (0.28 + pulse * 0.14) : 0.14);
+    ctx.drawImage(_dangerZoneGlowCanvas, ax - r, ay - r, r * 2, r * 2);
+  }
+
+  // 2. Segmentowany obrys strefy zagrozenia z ciemna obwodka kontrastowa (czytelny na jasnym niebie i skale)
+  const mainCol = isFiring ? '#ef4444' : (isTelegraph ? '#f59e0b' : '#fb923c');
+  const segCount = 4;
+  const gap = 0.24;
+  const rotOffset = (g.orbitPhase || 0) * (isFiring ? 1.1 : 0.55);
+
+  ctx.lineCap = 'round';
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.strokeStyle = pass === 0 ? 'rgba(15, 6, 8, 0.55)' : mainCol;
+    ctx.lineWidth = pass === 0 ? 4.6 : 2.2;
+    ctx.globalAlpha = pass === 0 ? 0.58 : (isFiring ? 0.92 : (0.68 + pulse * 0.22));
+    ctx.beginPath();
+    for (let s = 0; s < segCount; s++) {
+      const a0 = rotOffset + s * (Math.PI * 0.5) + gap;
+      const a1 = rotOffset + (s + 1) * (Math.PI * 0.5) - gap;
+      ctx.moveTo(ax + Math.cos(a0) * r, ay + Math.sin(a0) * r);
+      ctx.arc(ax, ay, r, a0, a1);
+    }
+    ctx.stroke();
+  }
+
+  // 3. 4 wyrazne narozniki celownicze wokol pola razenia
+  const bOff = r + 6;
+  const bLen = 14;
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.strokeStyle = pass === 0 ? 'rgba(15, 6, 8, 0.62)' : (isFiring ? '#fef08a' : mainCol);
+    ctx.lineWidth = pass === 0 ? 4.0 : 1.9;
+    ctx.globalAlpha = pass === 0 ? 0.62 : 0.92;
+    ctx.beginPath();
+    ctx.moveTo(ax - bOff, ay - bOff + bLen); ctx.lineTo(ax - bOff, ay - bOff); ctx.lineTo(ax - bOff + bLen, ay - bOff);
+    ctx.moveTo(ax + bOff - bLen, ay - bOff); ctx.lineTo(ax + bOff, ay - bOff); ctx.lineTo(ax + bOff, ay - bOff + bLen);
+    ctx.moveTo(ax - bOff, ay + bOff - bLen); ctx.lineTo(ax - bOff, ay + bOff); ctx.lineTo(ax - bOff + bLen, ay + bOff);
+    ctx.moveTo(ax + bOff - bLen, ay + bOff); ctx.lineTo(ax + bOff, ay + bOff); ctx.lineTo(ax + bOff, ay + bOff - bLen);
+    ctx.stroke();
   }
 }
 
@@ -835,92 +1133,50 @@ export function drawArena1AirshipCombatWorld(ctx) {
 
   ctx.save();
   try {
-    // 0. Wyrazny czerwony laser namierzania gunshipa (3 warstwy kontrastu na jasnym niebie, zero shadowBlur/gradientow)
-    const g = st.gunship;
-    if (g.active && g.lockedTarget && !g.lockedTarget.isDead) {
-      const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
-      const muzzlePos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, cam);
-      const tx = (g.lockedTarget.x || 0) + (g.lockedTarget.w || 28) * 0.5;
-      const ty = (g.lockedTarget.y || 0) + (g.lockedTarget.h || 68) * 0.42;
-      const obsHit = traceArena1VtolObstacleRay(muzzlePos.x, muzzlePos.y, tx, ty);
-      const lx1 = obsHit ? obsHit.x : tx;
-      const ly1 = obsHit ? obsHit.y : ty;
+    // 1. Widoczne, uciekalne pole razenia miniguna (bez lasera snajperskiego)
+    drawVtolDangerZone(ctx, st.gunship);
 
+    // 2. Gesty strumien fizycznych pociskow miniguna (zloto-pomaranczowe smugacze z ciemna obwodka)
+    if (st.projectiles.length > 0) {
+      const len = VTOL_GUNSHIP_MINIGUN.tracerLength;
       ctx.lineCap = 'round';
-      ctx.globalAlpha = 0.42;
-      ctx.strokeStyle = '#180507';
-      ctx.lineWidth = 4.2;
-      ctx.beginPath();
-      ctx.moveTo(muzzlePos.x, muzzlePos.y);
-      ctx.lineTo(lx1, ly1);
-      ctx.stroke();
+      for (let i = 0; i < st.projectiles.length; i++) {
+        const p = st.projectiles[i];
+        const tx0 = p.x - p.dirX * len;
+        const ty0 = p.y - p.dirY * len;
 
-      ctx.globalAlpha = 0.82;
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(muzzlePos.x, muzzlePos.y);
-      ctx.lineTo(lx1, ly1);
-      ctx.stroke();
-
-      ctx.globalAlpha = 0.94;
-      ctx.strokeStyle = '#fecaca';
-      ctx.lineWidth = 0.95;
-      ctx.beginPath();
-      ctx.moveTo(muzzlePos.x, muzzlePos.y);
-      ctx.lineTo(lx1, ly1);
-      ctx.stroke();
-
-      // Krotki taktyczny krzyz namierzania na celu (proste fillRect, zero gradientow)
-      ctx.globalAlpha = 0.92;
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(lx1 - 10, ly1 - 1, 6, 2);
-      ctx.fillRect(lx1 + 4, ly1 - 1, 6, 2);
-      ctx.fillRect(lx1 - 1, ly1 - 10, 2, 6);
-      ctx.fillRect(lx1 - 1, ly1 + 4, 2, 6);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(lx1 - 1.5, ly1 - 1.5, 3, 3);
-    }
-
-    // 1. Smugacze dzialka pokladowego VTOL (ciemna obwodka kontrastowa + ognisty rdzen, zero gradientow/shadowBlur)
-    if (st.tracers.length > 0) {
-      ctx.lineCap = 'round';
-      for (let i = 0; i < st.tracers.length; i++) {
-        const tr = st.tracers[i];
-        const a = clamp(tr.life / tr.maxLife, 0, 1);
-
-        ctx.globalAlpha = a * 0.48;
+        ctx.globalAlpha = 0.52;
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 6.2;
+        ctx.lineWidth = 5.4;
         ctx.beginPath();
-        ctx.moveTo(tr.x0, tr.y0);
-        ctx.lineTo(tr.x1, tr.y1);
+        ctx.moveTo(tx0, ty0);
+        ctx.lineTo(p.x, p.y);
         ctx.stroke();
 
-        ctx.globalAlpha = a * 0.88;
+        ctx.globalAlpha = 0.92;
         ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 3.8;
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.moveTo(tr.x0, tr.y0);
-        ctx.lineTo(tr.x1, tr.y1);
+        ctx.moveTo(tx0, ty0);
+        ctx.lineTo(p.x, p.y);
         ctx.stroke();
 
-        ctx.globalAlpha = a;
+        ctx.globalAlpha = 1.0;
         ctx.strokeStyle = '#fffbeb';
-        ctx.lineWidth = 1.9;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(tr.x0, tr.y0);
-        ctx.lineTo(tr.x1, tr.y1);
+        ctx.moveTo(p.x - p.dirX * (len * 0.65), p.y - p.dirY * (len * 0.65));
+        ctx.lineTo(p.x, p.y);
         ctx.stroke();
       }
     }
 
-    // 2. Rozblyski trafien z pre-baked sprite'a 64x64
+    // 3. Rozblyski trafien na skale i celach z pre-baked sprite'a 64x64
     if (st.impacts.length > 0 && _impactFlashCanvas) {
       for (let i = 0; i < st.impacts.length; i++) {
         const imp = st.impacts[i];
         const a = clamp(imp.life / imp.maxLife, 0, 1);
-        const sz = (34 + (1 - a) * 16) * (imp.scale || 1);
+        const sz = (30 + (1 - a) * 14) * (imp.scale || 1);
         ctx.globalAlpha = a;
         ctx.drawImage(_impactFlashCanvas, imp.x - sz * 0.5, imp.y - sz * 0.5, sz, sz);
       }

@@ -321,6 +321,36 @@ export function getAirshipAnchorWorldPos(anchor, camera = null) {
       };
     }
   }
+  if (camera && typeof camera === 'object' && (camera.zoom || 1) > 0) {
+    const zoom = camera.zoom || 1;
+    const camX = camera.x || 0;
+    const camY = camera.y || 0;
+    const viewW = (typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : 1920 / zoom;
+    const viewH = (typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : 1080 / zoom;
+    const W = viewW * zoom;
+    const H = viewH * zoom;
+    const worldW = ARENA_1_CONFIG.width || 4000;
+    const worldH = ARENA_1_CONFIG.height || 4000;
+    const camCenterX = camX + viewW * 0.5;
+    const camCenterY = camY + viewH * 0.5;
+    const parallax = 0.42 + 0.58 * s.depth;
+    const effCamCenterX = worldW * 0.5 + (camCenterX - worldW * 0.5) * parallax;
+    const effCamCenterY = worldH * 0.5 + (camCenterY - worldH * 0.5) * parallax;
+    const screenX = W * 0.5 + (s.x - effCamCenterX) * zoom;
+    const screenY = H * 0.5 + (s.y + s.bobY - effCamCenterY) * zoom;
+    const depthT = clamp((s.depth - 0.18) / (0.92 - 0.18), 0, 1);
+    const scale = (0.24 + 0.54 * depthT) * zoom;
+    const hullAspect = isHullReady(_hullImg) ? (_hullImg.naturalHeight / _hullImg.naturalWidth) : HULL_ASPECT;
+    const drawW = HULL_BASE_W * scale;
+    const drawH = drawW * hullAspect;
+    const sp = getAirshipAnchorScreenPos({ u, v }, { screenX, screenY, drawW, drawH, rollAngle: s.rollAngle });
+    if (sp) {
+      return {
+        x: camX + sp.x / zoom,
+        y: camY + sp.y / zoom
+      };
+    }
+  }
   const depthT = clamp((s.depth - 0.18) / (0.92 - 0.18), 0, 1);
   const baseScale = 0.24 + 0.54 * depthT;
   const drawW = HULL_BASE_W * baseScale;

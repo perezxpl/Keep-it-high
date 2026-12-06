@@ -157,7 +157,11 @@ const {
 const {
   arena1AirshipCombatState,
   resetArena1AirshipCombat,
-  hasArena1VtolLineOfSight
+  hasArena1VtolLineOfSight,
+  isVtolMuzzleOccludedByRock,
+  isPointInVtolFiringCone,
+  drawArena1AirshipCombatBackdrop,
+  VTOL_GUNSHIP_DANGER_ZONE
 } = await import('../js/arenas/arena1/airshipCombat.js');
 const {
   killstreakState,
@@ -961,11 +965,11 @@ const openEnemy = {
   id: 'bot_open',
   name: 'OPEN_BOT',
   team: 'ORANGE',
-  x: 1960,
-  y: 1220,
+  x: 1920,
+  y: 1480,
   w: 28,
   h: 70,
-  hp: 40,
+  hp: 32,
   maxHp: 100,
   isDead: false,
   spawnProtectionTimer: 0,
@@ -978,7 +982,7 @@ const shieldedEnemy = {
   name: 'SHIELDED_BOT',
   team: 'ORANGE',
   x: 2836,
-  y: shieldSpan.minY + 120,
+  y: shieldSpan.minY - 76,
   w: 28,
   h: 70,
   hp: 100,
@@ -988,24 +992,33 @@ const shieldedEnemy = {
   die() { this.isDead = true; }
 };
 
-assert.strictEqual(hasArena1VtolLineOfSight(1960, 800, shieldedEnemy.x + 14, shieldedEnemy.y + 28), false, 'Cel ukryty w/pod skala nie moze miec czystej linii wzroku');
+assert.strictEqual(hasArena1VtolLineOfSight(1960, 800, shieldedEnemy.x + 14, shieldedEnemy.y + 28), false, 'Cel ukryty pod czapa Rozerwanej Gory nie moze miec czystej linii wzroku');
 
 const actOk = activateVtolGunship(player);
 assert.strictEqual(actOk, true, 'activateVtolGunship powinno odpalic #3 DZIALKO VTOL');
 assert.strictEqual(killstreakState.vtolGunshipReady, 0, 'Odpalenie powinno zuzyc 1 ladunek vtolGunshipReady');
 assert.strictEqual(arena1AirshipCombatState.gunship.active, true, 'Gunship powinien byc aktywny przez 30s');
 
-// Rysowanie klatek z aktywnym gunshipem + smugaczami (test GPU bez clip/gradientow/shadowBlur)
-for (let f = 0; f < 160; f++) {
+// Weryfikacja fizycznych pociskow miniguna (nie trafiaja w klatce t=0 po wystrzale, leca w czasie)
+let sawInFlightWithoutInstantHit = false;
+for (let f = 0; f < 220; f++) {
+  const prevShots = arena1AirshipCombatState.gunship.shotsFired;
+  const prevHp = openEnemy.hp;
   updateArena1(1 / 60, [player, openEnemy, shieldedEnemy]);
+  if (prevShots === 0 && arena1AirshipCombatState.gunship.shotsFired > 0) {
+    assert.ok(arena1AirshipCombatState.projectiles.length > 0, 'Pierwszy strzal musi zespawnowac fizyczny pocisk w locie');
+    assert.strictEqual(openEnemy.hp, prevHp, 'Fizyczny pocisk miniguna nie moze zadawac obrazen natychmiast w klatce t=0');
+    sawInFlightWithoutInstantHit = true;
+  }
 }
+assert.strictEqual(sawInFlightWithoutInstantHit, true, 'Oczekiwano zaobserwowania fizycznego lotu pocisku miniguna bez instant-hitu');
 assert.ok(arena1AirshipState.depth >= 0.80, `Podczas #3 DZIALKO VTOL statek musi nadlatywac blisko (depth=${arena1AirshipState.depth.toFixed(2)})`);
-assert.ok(openEnemy.hp < 40 || openEnemy.isDead, 'Otwarty przeciwnik musi otrzymac obrazenia z dzialka VTOL');
+assert.ok(openEnemy.hp < 32 || openEnemy.isDead, 'Otwarty przeciwnik w stozku ognia musi otrzymac obrazenia od pociskow miniguna');
 if (openEnemy.isDead) {
   assert.strictEqual(openEnemy.killer, player, 'Zabojstwo z VTOL-a musi byc przypisane wlascicielowi');
   assert.strictEqual(openEnemy.killedByKillstreak, true, 'Zabojstwo z VTOL-a musi miec flage killedByKillstreak=true');
 }
-assert.strictEqual(shieldedEnemy.hp, 100, 'Przeciwnik za skala/gorami nie moze dostac obrazen przez poligon skaly');
+assert.strictEqual(shieldedEnemy.hp, 100, 'Przeciwnik w szczelinie Rozerwanej Gory nie moze dostac obrazen przez poligon skaly');
 
 let combatShadow = 0;
 let combatFilter = 0;
@@ -1120,6 +1133,113 @@ assert.strictEqual(arena1AirshipState.visible, true, 'VTOL ze srodkiem 20 px poz
 assert.ok(edgeSpy.counts.drawImage >= 2, 'VTOL na krawedzi ekranu musi byc normalnie rysowany');
 assert.ok(Math.abs(arena1AirshipState.lastDrawMetrics.screenX - (edgeW + 20)) < 1.5, 'Kalibracja testu screenX = W + 20');
 
+// 9f. Blokada strzelania i blysku lufy za skala, limit stozka <= 48 deg oraz uciekalnosc aimPoint
+const savedWinCam = globalThis.window.camera;
+globalThis.window.camera = null;
+resetArena1();
+resetArena1AirshipCombat();
+const occMtn = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_north_peak_west');
+const occBounds = occMtn._polyBounds;
+const occMidX = Math.round((occBounds.minX + occBounds.maxX) * 0.5);
+const occSpan = getPolygonVerticalSpanAtX(occMtn.polygon, occMidX);
+const occMidY = Math.round((occSpan.minY + occSpan.maxY) * 0.5);
+assert.ok(isVtolMuzzleOccludedByRock(occMidX, occMidY), 'Srodek poligonu gory musi byc wykryty jako zasloniecie lufy');
+
+assert.strictEqual(activateVtolGunship(player, { fromDev: true }), true, 'activateVtolGunship (fromDev) musi wlaczyc gunship do testu 9f');
+arena1AirshipState.lastDrawMetrics = null;
+arena1AirshipState.x = occMidX;
+arena1AirshipState.y = occMidY - 52; // kotwica cannon_nose (v=0.865) wypada dokladnie w srodku skaly
+arena1AirshipState.bobY = 0;
+arena1AirshipState.depth = 0.88;
+const underRockBot = {
+  id: 'bot_under_occ',
+  name: 'OCC_BOT',
+  team: 'ORANGE',
+  x: occMidX - 14,
+  y: occSpan.maxY + 260,
+  w: 28,
+  h: 70,
+  hp: 100,
+  maxHp: 100,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+for (let f = 0; f < 30; f++) {
+  arena1AirshipState.x = occMidX;
+  arena1AirshipState.y = occMidY - 52;
+  updateArena1(1 / 60, [player, underRockBot]);
+}
+assert.strictEqual(arena1AirshipCombatState.gunship.muzzleOccluded, true, 'Lufa wewnatrz poligonu gory musi ustawic muzzleOccluded=true');
+assert.strictEqual(arena1AirshipCombatState.gunship.shotsFired, 0, 'Gdy lufa jest za skala, VTOL musi wystrzelic 0 pociskow');
+assert.strictEqual(arena1AirshipCombatState.gunship.muzzleFlashTimer, 0, 'Gdy lufa jest za skala, blysk lufy musi byc zablokowany (0)');
+const occBackdropSpy = makeSpyCtx();
+arena1AirshipState.visible = true;
+arena1AirshipState.lastDrawMetrics = { screenX: 500, screenY: 300, drawW: 300, drawH: 120, rollAngle: 0, depth: 0.88, zoom: 1, camX: 0, camY: 0, viewW: 1113, viewH: 513, W: 1113, H: 513 };
+drawArena1AirshipCombatBackdrop(occBackdropSpy.ctx, null, 1.0);
+assert.strictEqual(occBackdropSpy.counts.drawImage, 0, 'Gdy lufa jest za skala, drawArena1AirshipCombatBackdrop nie moze rysowac blysku lufy');
+
+// Limit kata stozka <= 48 deg od pionu w dol oraz dy >= 140 px
+assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2000, 1200), true, 'Cel pionowo pod dziobem musi byc w stozku');
+assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2000, 880), false, 'Cel zbyt blisko/powyzej (dy < 140) musi byc poza stozkiem');
+assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2700, 1100), false, 'Cel pod ostrym katem bocznym (>48 deg) musi byc poza stozkiem');
+
+resetArena1();
+resetArena1AirshipCombat();
+assert.strictEqual(activateVtolGunship(player, { fromDev: true }), true, 'activateVtolGunship (fromDev) musi wlaczyc gunship do testu 9f');
+arena1AirshipState.lastDrawMetrics = null;
+arena1AirshipState.x = 2000;
+arena1AirshipState.y = 850;
+arena1AirshipState.depth = 0.88;
+const sideBot = {
+  id: 'bot_side',
+  name: 'SIDE_BOT',
+  team: 'ORANGE',
+  x: 3150,
+  y: 920,
+  w: 28,
+  h: 70,
+  hp: 100,
+  maxHp: 100,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+for (let f = 0; f < 65; f++) {
+  arena1AirshipState.x = 2000;
+  arena1AirshipState.y = 850;
+  updateArena1(1 / 60, [player, sideBot]);
+}
+assert.strictEqual(arena1AirshipCombatState.gunship.shotsFired, 0, 'Cel poza stozkiem <=48 deg nie moze byc ostrzeliwany pod ostrym katem');
+
+// Test ograniczonej predkosci sledzenia aimPoint (uciekalnosc sprintujacego celu)
+const sprintBot = {
+  id: 'bot_sprint',
+  name: 'SPRINT_BOT',
+  team: 'ORANGE',
+  x: 1990,
+  y: 1450,
+  w: 28,
+  h: 70,
+  hp: 100,
+  maxHp: 100,
+  isDead: false,
+  spawnProtectionTimer: 0,
+  die() { this.isDead = true; }
+};
+updateArena1(1 / 60, [player, sprintBot]);
+const aimStartX = arena1AirshipCombatState.gunship.aimPoint.x;
+sprintBot.x = 2420; // szybki odskok o +430 px (wciaz w stozku)
+for (let f = 0; f < 15; f++) { // 0.25 s
+  arena1AirshipState.x = 2000;
+  arena1AirshipState.y = 850;
+  updateArena1(1 / 60, [player, sprintBot]);
+}
+const aimMovedX = Math.abs(arena1AirshipCombatState.gunship.aimPoint.x - aimStartX);
+assert.ok(aimMovedX <= VTOL_GUNSHIP_DANGER_ZONE.trackSpeed * 0.25 + 6, `aimPoint przesunal sie za szybko (${aimMovedX.toFixed(1)} px w 0.25s)`);
+assert.ok(Math.abs(sprintBot.x + 14 - arena1AirshipCombatState.gunship.aimPoint.x) > VTOL_GUNSHIP_DANGER_ZONE.radius, 'Szybko uciekajacy gracz musi moc wyjsc poza promien pola razenia');
+
+globalThis.window.camera = savedWinCam;
 resetKillstreak();
 resetArena1AirshipCombat();
 
