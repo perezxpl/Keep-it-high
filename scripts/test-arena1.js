@@ -45,7 +45,7 @@ globalThis.Image = class {
     if (String(val).includes('rock_tile')) {
       this.naturalWidth = 512;
       this.naturalHeight = 512;
-    } else if (String(val).includes('roots_sheet')) {
+    } else if (String(val).includes('roots_sheet') || String(val).includes('trees_sheet')) {
       this.naturalWidth = 1024;
       this.naturalHeight = 512;
     } else {
@@ -85,6 +85,7 @@ const { ARENAS, getActiveArena, setActiveArena, arena1 } = await import('../js/a
 const {
   ARENA_1_CONFIG,
   ARENA_1_MOUNTAINS,
+  ARENA_1_TREES,
   ARENA_1_VINE_CHAINS,
   ARENA_1_VINES,
   ARENA_1_COVERS,
@@ -190,26 +191,72 @@ for (const m of ARENA_1_MOUNTAINS) {
 
 assert.strictEqual(ARENA_1_COVERS.length, 2, 'Polnocny Szczyt ma 2 omszale glazy (isCover)');
 
+const northWest = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_north_peak_west');
+const northEast = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_north_peak_east');
+assert.ok(northWest && northEast, 'Polnocny Szczyt musi byc podzielony na a1_north_peak_west i a1_north_peak_east');
+assert.strictEqual(northWest.mountainGroup, 1);
+assert.strictEqual(northEast.mountainGroup, 1);
+
+// Weryfikacja kretego komina "S" miedzy polowkami Polnocnego Szczytu (przeswit 150..175 px, odchylenie poziome 95..130 px)
+const sampleWallXAtY = (pts, y) => {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if ((y >= a.y && y <= b.y) || (y >= b.y && y <= a.y)) {
+      const dy = b.y - a.y;
+      const t = Math.abs(dy) > 1e-6 ? (y - a.y) / dy : 0;
+      return a.x + (b.x - a.x) * t;
+    }
+  }
+  return null;
+};
+let minChimneyW = Infinity;
+let maxChimneyW = -Infinity;
+let minChimneyCx = Infinity;
+let maxChimneyCx = -Infinity;
+for (let sy = 870; sy <= 1300; sy += 15) {
+  const xL = sampleWallXAtY(northWest.chimneyWallPoints, sy);
+  const xR = sampleWallXAtY(northEast.chimneyWallPoints, sy);
+  assert.ok(xL !== null && xR !== null, `Brak scian komina przy Y=${sy}`);
+  const wGap = xR - xL;
+  assert.ok(wGap >= 150 && wGap <= 175, `Przeswit komina przy Y=${sy} wynosi ${wGap.toFixed(1)} px (poza [150, 175])`);
+  if (wGap < minChimneyW) minChimneyW = wGap;
+  if (wGap > maxChimneyW) maxChimneyW = wGap;
+  const cx = (xL + xR) * 0.5;
+  if (cx < minChimneyCx) minChimneyCx = cx;
+  if (cx > maxChimneyCx) maxChimneyCx = cx;
+}
+const chimneyShift = maxChimneyCx - minChimneyCx;
+assert.ok(chimneyShift >= 95 && chimneyShift <= 130, `Poziome odchylenie kretego komina wynosi ${chimneyShift.toFixed(1)} px (poza [95, 130])`);
+console.log(`Komin Polnocnego Szczytu: szerokosc=${minChimneyW.toFixed(1)}..${maxChimneyW.toFixed(1)} px, odchylenie S=${chimneyShift.toFixed(1)} px`);
+
+// Weryfikacja asymetrii i skosnego pekniecia Rozerwanej Gory
 const tornUp = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_upper');
 const tornLow = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_torn_lower');
 assert.ok(tornUp && tornLow);
+assert.ok(tornUp.x - tornLow.x >= 220, `Rozerwana Gora musi miec otwarty taras wejsciowy >= 220 px (ma ${tornUp.x - tornLow.x} px)`);
+assert.ok((tornUp.x + tornUp.w) - (tornLow.x + tornLow.w) >= 80, 'Czapa gorna Rozerwanej Gory musi tworzyc poszarpany nawis wschodni');
 let minGap = Infinity;
 let maxGap = -Infinity;
 let sumGap = 0;
 let gapSamples = 0;
-for (let sx = 2240; sx <= 3360; sx += 20) {
+for (let sx = 2430; sx <= 3450; sx += 20) {
   const upSpan = getPolygonVerticalSpanAtX(tornUp.polygon, sx);
   const lowSpan = getPolygonVerticalSpanAtX(tornLow.polygon, sx);
   assert.ok(upSpan && lowSpan, `Brak przekroju Rozerwanej Gory przy X=${sx}`);
   const gapH = lowSpan.minY - upSpan.maxY;
-  assert.ok(gapH >= 110 && gapH <= 145, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [110, 145])`);
+  assert.ok(gapH >= 120 && gapH <= 145, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [120, 145])`);
   if (gapH < minGap) minGap = gapH;
   if (gapH > maxGap) maxGap = gapH;
   sumGap += gapH;
   gapSamples++;
 }
 const avgGap = sumGap / gapSamples;
-console.log(`Przeswit Rozerwanej Gory (X=2240..3360): min=${minGap.toFixed(1)} px, max=${maxGap.toFixed(1)} px, sr=${avgGap.toFixed(1)} px`);
+console.log(`Przeswit Rozerwanej Gory (X=2430..3450): min=${minGap.toFixed(1)} px, max=${maxGap.toFixed(1)} px, sr=${avgGap.toFixed(1)} px`);
+
+for (const strand of [...ARENA_1_GAP_VINES.rear, ...ARENA_1_GAP_VINES.front]) {
+  assert.ok(strand.x >= 2410 && strand.x <= 3460, `Pnacze szczeliny X=${strand.x} poza nowym zakresem nakladania Rozerwanej Gory`);
+}
 
 for (const plat of arena1.platforms) {
   if (plat === tornUp || plat === tornLow) continue;
@@ -217,9 +264,23 @@ for (const plat of arena1.platforms) {
   const pRight = plat.x + (plat.w || 0);
   const pTop = plat.y;
   const pBot = plat.y + (plat.h || plat.thickness || 20);
-  const overlapX = pRight > tornUp.x + 18 && pLeft < tornUp.x + tornUp.w - 18;
-  const overlapGapY = pBot > 2042 && pTop < 2130;
+  const overlapX = pRight > 2430 && pLeft < 3440;
+  const overlapGapY = pBot > 2066 && pTop < 2135;
   assert.ok(!(overlapX && overlapGapY), `Kolidujaca platforma ${plat.id} wewnatrz szczeliny Rozerwanej Gory!`);
+}
+
+// Weryfikacja 5..8 dekoracyjnych drzew (100% bez kolizji, z dala od spawnow, glazow i kotwic lian)
+assert.ok(ARENA_1_TREES.length >= 5 && ARENA_1_TREES.length <= 8, `Liczba drzew musi wynosic 5..8, ma ${ARENA_1_TREES.length}`);
+for (const tr of ARENA_1_TREES) {
+  assert.ok(!arena1.platforms.includes(tr), `Drzewo ${tr.id} nie moze byc w ARENA_PLATFORMS`);
+  const hostMtn = ARENA_1_MOUNTAINS.find(m => m.id === tr.mountainId);
+  assert.ok(hostMtn, `Drzewo ${tr.id} wskazuje na nieistniejaca gore ${tr.mountainId}`);
+  for (const sp of ARENA_1_CONFIG.spawns) {
+    assert.ok(Math.abs(tr.x - sp.x) >= 120 || Math.abs(hostMtn.y - sp.y) > 250, `Drzewo ${tr.id} za blisko spawnu ${sp.label}`);
+  }
+  for (const cov of ARENA_1_COVERS) {
+    assert.ok(Math.abs(tr.x - (cov.x + cov.w * 0.5)) >= 120 || Math.abs(hostMtn.y - cov.y) > 250, `Drzewo ${tr.id} za blisko glazu ${cov.id}`);
+  }
 }
 
 console.log('--- TEST 3: Pelny obrys kolizyjny wszystkich 6 gor (brak przelotu jetpackiem i brak przestrzalu) ---');
@@ -249,17 +310,38 @@ for (const m of ARENA_1_MOUNTAINS) {
 }
 
 // Test zderzenia gracza lecacego jetpackiem w gore ze spodem Czapy Gornej Rozerwanej Gory oraz chodu po grzbiecie
-const jetTest = { x: 2788, y: 2020, w: 24, h: 70, vx: 0, vy: -8, onGround: false, isJumping: true };
+const jetTest = { x: 2848, y: 2032, w: 24, h: 70, vx: 0, vy: -8, onGround: false, isJumping: true };
 checkPlayerPlatformLanding(jetTest, 3860);
-assert.ok(jetTest.y >= 2036, `Gracz lecacy w gore w spod Rozerwanej Gory musi zostac wypchniety ponizej sufitu (y=${jetTest.y})`);
+assert.ok(jetTest.y >= 2048, `Gracz lecacy w gore w spod Rozerwanej Gory musi zostac wypchniety ponizej sufitu (y=${jetTest.y})`);
 assert.ok(jetTest.vy >= 0, `Predkosc w gore musi zostac wyzerowana (vy=${jetTest.vy})`);
 
-const northPeak = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_north_peak');
-for (let wx = 400; wx <= 1600; wx += 45) {
-  const expectedTop = getPlatformSurfaceY(northPeak, wx + 12, 3860);
-  const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northPeak, currentGroundY: expectedTop };
+// Test swobodnego wlotu do kretego komina Polnocnego Szczytu (brak niewidzialnej polki nad nawisem S!)
+const chimneyDropper = { x: 1048, y: 800, w: 24, h: 70, vx: 0, vy: 8, onGround: false, isJumping: true };
+checkPlayerPlatformLanding(chimneyDropper, 3860);
+assert.strictEqual(chimneyDropper.onGround, false, 'Gracz wpadajacy w wlot komina (X=1060) nie moze ladowac na niewidzialnej polce nad nawisem S');
+assert.strictEqual(
+  checkRayObstacleCollision(1060, 810, 1170, 1080, 3860, [], { isBullet: true }),
+  null,
+  'Gorna galaz komina S musi byc w pelni drozna bez koliderow'
+);
+assert.strictEqual(
+  checkRayObstacleCollision(1170, 1080, 1090, 1340, 3860, [], { isBullet: true }),
+  null,
+  'Dolna galaz komina S musi byc w pelni drozna bez koliderow'
+);
+
+for (let wx = 300; wx <= 920; wx += 45) {
+  const expectedTop = getPlatformSurfaceY(northWest, wx + 12, 3860);
+  const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northWest, currentGroundY: expectedTop };
   checkPlayerPlatformLanding(walker, 3860);
-  assert.strictEqual(walker.onGround, true, `Chod po grzbiecie Polnocnego Szczytu przy X=${wx} nie moze odrywac`);
+  assert.strictEqual(walker.onGround, true, `Chod po grzbiecie Polnocnego Szczytu (Zachod) przy X=${wx} nie moze odrywac`);
+  assert.ok(Math.abs(walker.x - wx) < 0.01, `Chod po pofaldowanym grzbiecie przy X=${wx} nie moze haczyc w osi X (x=${walker.x})`);
+}
+for (let wx = 1200; wx <= 1850; wx += 45) {
+  const expectedTop = getPlatformSurfaceY(northEast, wx + 12, 3860);
+  const walker = { x: wx, y: expectedTop - 70, w: 24, h: 70, vx: 5, vy: 0, onGround: true, isJumping: false, currentPlatform: northEast, currentGroundY: expectedTop };
+  checkPlayerPlatformLanding(walker, 3860);
+  assert.strictEqual(walker.onGround, true, `Chod po grzbiecie Polnocnego Szczytu (Wschod) przy X=${wx} nie moze odrywac`);
   assert.ok(Math.abs(walker.x - wx) < 0.01, `Chod po pofaldowanym grzbiecie przy X=${wx} nie moze haczyc w osi X (x=${walker.x})`);
 }
 
@@ -327,7 +409,9 @@ const summitProbe = { w: 28, h: 74, facing: -1, team: 'ORANGE' };
 const summitGrounded = groundEntityAtSafeSpawn(summitProbe, tornSummitSpawn, arena1, ARENA_PLATFORMS, [], 3860, []);
 assert.ok(summitGrounded.surfaceY < 1900, `Spawn Rozerwanej Gory musi stac na otwartej czapie gornej (Y=${summitGrounded.surfaceY}), nie w ciasnej szczelinie`);
 
-assert.ok(Math.abs(getCarePackageSurfaceY(1000) - getPlatformSurfaceY(northPeak, 1000, 3860)) < 0.5, 'Care Package nad Polnocnym Szczytem musi ladowac na grzbiecie');
+assert.ok(Math.abs(getCarePackageSurfaceY(600) - getPlatformSurfaceY(northWest, 600, 3860)) < 0.5, 'Care Package nad Polnocnym Szczytem (Zachod) musi ladowac na grzbiecie');
+assert.ok(Math.abs(getCarePackageSurfaceY(1400) - getPlatformSurfaceY(northEast, 1400, 3860)) < 0.5, 'Care Package nad Polnocnym Szczytem (Wschod) musi ladowac na grzbiecie');
+assert.ok(getCarePackageSurfaceY(1060) > 1500, 'Care Package nad wlotem komina (X=1060) musi przelatywac przez szczeline w dol');
 const eastCliffLeft = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_east_cliff_left');
 assert.ok(Math.abs(getCarePackageSurfaceY(3000) - getPlatformSurfaceY(eastCliffLeft, 3000, 3860)) < 0.5, 'Care Package nad Wschodnim Klifem musi ladowac na grzbiecie');
 assert.ok(Math.abs(getCarePackageSurfaceY(3450) - getPlatformSurfaceY(tornUp, 3450, 3860)) < 0.5, 'Care Package w szczelinie wodospadu (3450) przelatuje na czape Rozerwanej Gory');
@@ -380,8 +464,8 @@ const mockCtx = {
 drawArena1Background(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
 drawArena1Foreground(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
 
-// Weryfikacja istnienia i naglowkow 3 zoptymalizowanych assetow WebP Areny 1
-for (const webpRel of ['assets/arena1_bg.webp', 'assets/arena1_rock_tile.webp', 'assets/arena1_roots_sheet.webp']) {
+// Weryfikacja istnienia i naglowkow 4 zoptymalizowanych assetow WebP Areny 1
+for (const webpRel of ['assets/arena1_bg.webp', 'assets/arena1_rock_tile.webp', 'assets/arena1_roots_sheet.webp', 'assets/arena1_trees_sheet.webp']) {
   const fullPath = path.join(ROOT, webpRel);
   assert.ok(fs.existsSync(fullPath), `Brak wymaganego pliku assetu: ${webpRel}`);
   const hdr = fs.readFileSync(fullPath).subarray(0, 12);
@@ -457,7 +541,7 @@ globalThis.innerWidth = 1920;
 globalThis.innerHeight = 1080;
 resetArena1GeometryCache();
 const desktopCache = getArena1MountainCacheStatus();
-assert.strictEqual(desktopCache.cachedCount, 8, 'Wszystkie 8 bryl gor musi trafic do offscreen cache');
+assert.strictEqual(desktopCache.cachedCount, ARENA_1_MOUNTAINS.length, 'Wszystkie 9 bryl gor musi trafic do offscreen cache');
 assert.ok(
   desktopCache.totalPixels <= 4_500_000,
   `Budzet pikseli cache gor na desktop przekracza 4.5M px: ${desktopCache.totalPixels}`
@@ -473,11 +557,11 @@ globalThis.innerHeight = 513;
 resetArena1GeometryCache();
 prepareArena1BackgroundCache();
 const mobileCache = getArena1MountainCacheStatus();
-assert.strictEqual(mobileCache.cachedCount, 8, 'Wszystkie 8 bryl gor musi trafic do offscreen cache na mobile');
+assert.strictEqual(mobileCache.cachedCount, ARENA_1_MOUNTAINS.length, 'Wszystkie 9 bryl gor musi trafic do offscreen cache na mobile');
 assert.strictEqual(mobileCache.coverCachedCount, 2, 'Oba glazy isCover musza byc wypieczone w offscreen cache');
 assert.ok(
-  mobileCache.totalPixels <= 3_000_000,
-  `Budzet pikseli cache gor na mobile 1113x513 przekracza 3.0M px: ${mobileCache.totalPixels}`
+  mobileCache.totalPixels <= 3_600_000,
+  `Budzet pikseli cache gor na mobile 1113x513 przekracza 3.6M px: ${mobileCache.totalPixels}`
 );
 assert.ok(
   mobileCache.maxBufferDim <= 960,

@@ -80,9 +80,12 @@ export function getCarePackageSurfaceY(x, options = {}) {
     if (plat.cellRef && (plat.cellRef.hp <= 0 || plat.cellRef.isFalling)) continue;
     if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval')) continue;
 
-    const blockLeft = plat.x;
-    const blockW = plat.w ?? plat.width ?? 0;
-    const blockRight = blockLeft + blockW;
+    let blockLeft = plat.x;
+    let blockRight = blockLeft + (plat.w ?? plat.width ?? 0);
+    if (plat.isClosedPolygon && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
+      blockLeft = Math.min(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x);
+      blockRight = Math.max(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x);
+    }
     if (!hasCrateHorizontalSupport(x, crateW, blockLeft, blockRight)) continue;
 
     const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')

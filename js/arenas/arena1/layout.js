@@ -32,11 +32,16 @@ function makeOrganicMountain({
   name,
   mountainGroup,
   topPoints,
+  rightWallPoints = [],
   bottomPoints,
+  leftWallPoints = [],
+  chimneyWallPoints = [],
+  chimneySide = null,
+  rootWrapDensity = 0.65,
   blocksCeiling = true,
   hasDeepRoots = false
 }) {
-  const polygon = [...topPoints, ...bottomPoints];
+  const polygon = [...topPoints, ...rightWallPoints, ...bottomPoints, ...leftWallPoints];
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -61,6 +66,9 @@ function makeOrganicMountain({
     polygon,
     surfacePoints: topPoints,
     bottomPoints,
+    chimneyWallPoints,
+    chimneySide,
+    rootWrapDensity,
     _polyBounds: { minX, maxX, minY, maxY },
     x: minX,
     y: minY,
@@ -87,32 +95,71 @@ function makeOrganicMountain({
 // 1. 6 ORGANICZNYCH GOR O PELNYM OBRYSIE KOLIZYJNYM (ZAMKNIETE WIELOKATY)
 // =========================================================================
 export const ARENA_1_MOUNTAINS = [
-  // 1. Polnocny Szczyt (gora-lewo)
+  // 1. Polnocny Szczyt (gora-lewo: 2 zamkniete polowki z kretym kominem "S" o przeswicie 162 px)
   makeOrganicMountain({
-    id: 'a1_north_peak',
-    name: 'Polnocny Szczyt',
+    id: 'a1_north_peak_west',
+    name: 'Polnocny Szczyt (Zachod)',
     mountainGroup: 1,
+    rootWrapDensity: 0.72,
+    chimneySide: 'right',
     topPoints: [
       { x: 160, y: 910 },
       { x: 380, y: 865 },
-      { x: 620, y: 892 },
-      { x: 880, y: 845 },
-      { x: 1140, y: 875 },
-      { x: 1420, y: 832 },
-      { x: 1680, y: 868 },
-      { x: 1880, y: 898 },
+      { x: 600, y: 892 },
+      { x: 810, y: 846 },
+      { x: 980, y: 862 }
+    ],
+    rightWallPoints: [
+      { x: 1035, y: 965 },
+      { x: 1092, y: 1080 },
+      { x: 1054, y: 1195 }
+    ],
+    chimneyWallPoints: [
+      { x: 980, y: 862 },
+      { x: 1035, y: 965 },
+      { x: 1092, y: 1080 },
+      { x: 1054, y: 1195 },
+      { x: 1010, y: 1308 }
+    ],
+    bottomPoints: [
+      { x: 1010, y: 1308 },
+      { x: 785, y: 1248 },
+      { x: 520, y: 1312 },
+      { x: 290, y: 1148 },
+      { x: 180, y: 1010 }
+    ]
+  }),
+  makeOrganicMountain({
+    id: 'a1_north_peak_east',
+    name: 'Polnocny Szczyt (Wschod)',
+    mountainGroup: 1,
+    rootWrapDensity: 0.68,
+    chimneySide: 'left',
+    topPoints: [
+      { x: 1142, y: 858 },
+      { x: 1360, y: 832 },
+      { x: 1620, y: 866 },
+      { x: 1840, y: 896 },
       { x: 2020, y: 872 }
     ],
     bottomPoints: [
       { x: 1995, y: 990 },
       { x: 1840, y: 1140 },
       { x: 1580, y: 1295 },
-      { x: 1340, y: 1210 },
-      { x: 1080, y: 1340 },
-      { x: 790, y: 1245 },
-      { x: 520, y: 1310 },
-      { x: 290, y: 1145 },
-      { x: 180, y: 1010 }
+      { x: 1365, y: 1218 },
+      { x: 1174, y: 1305 }
+    ],
+    leftWallPoints: [
+      { x: 1216, y: 1195 },
+      { x: 1254, y: 1080 },
+      { x: 1198, y: 965 }
+    ],
+    chimneyWallPoints: [
+      { x: 1142, y: 858 },
+      { x: 1198, y: 965 },
+      { x: 1254, y: 1080 },
+      { x: 1216, y: 1195 },
+      { x: 1174, y: 1305 }
     ]
   }),
 
@@ -121,6 +168,7 @@ export const ARENA_1_MOUNTAINS = [
     id: 'a1_east_cliff_left',
     name: 'Wschodni Klif Wodospadowy (Lewy)',
     mountainGroup: 2,
+    rootWrapDensity: 0.42,
     topPoints: [
       { x: 2660, y: 448 },
       { x: 2790, y: 412 },
@@ -142,6 +190,7 @@ export const ARENA_1_MOUNTAINS = [
     id: 'a1_east_cliff_right',
     name: 'Wschodni Klif Wodospadowy (Prawy)',
     mountainGroup: 2,
+    rootWrapDensity: 0.35,
     topPoints: [
       { x: 3580, y: 444 },
       { x: 3685, y: 412 },
@@ -163,6 +212,7 @@ export const ARENA_1_MOUNTAINS = [
     id: 'a1_west_bastion',
     name: 'Zachodni Bastion',
     mountainGroup: 3,
+    rootWrapDensity: 0.85,
     topPoints: [
       { x: 0, y: 1740 },
       { x: 200, y: 1770 },
@@ -185,51 +235,55 @@ export const ARENA_1_MOUNTAINS = [
     ]
   }),
 
-  // 4. Rozerwana Gora (srodek-prawo: 2 zamkniete polowki z waskim przesmykiem ~125 px)
+  // 4. Rozerwana Gora (asymetryczne pekniecie tektoniczne: otwarty taras zachodni ~270 px + nawis wschodni + skosna szczelina 129..134 px)
   makeOrganicMountain({
     id: 'a1_torn_upper',
     name: 'Rozerwana Gora (Czapa Gorna)',
     mountainGroup: 4,
+    rootWrapDensity: 0.62,
     topPoints: [
-      { x: 2140, y: 1898 },
-      { x: 2340, y: 1848 },
-      { x: 2580, y: 1812 },
-      { x: 2820, y: 1790 },
-      { x: 3060, y: 1816 },
-      { x: 3280, y: 1852 },
-      { x: 3460, y: 1902 }
+      { x: 2410, y: 1852 },
+      { x: 2595, y: 1790 },
+      { x: 2810, y: 1748 },
+      { x: 3035, y: 1806 },
+      { x: 3240, y: 1862 },
+      { x: 3430, y: 1900 },
+      { x: 3590, y: 1924 }
     ],
     bottomPoints: [
-      { x: 3445, y: 1995 },
-      { x: 3280, y: 2032 },
-      { x: 3040, y: 2016 },
-      { x: 2800, y: 2040 },
-      { x: 2560, y: 2020 },
-      { x: 2320, y: 2036 },
-      { x: 2155, y: 1998 }
+      { x: 3578, y: 2018 },
+      { x: 3460, y: 2046 },
+      { x: 3300, y: 2064 },
+      { x: 3090, y: 2036 },
+      { x: 2860, y: 2052 },
+      { x: 2640, y: 2028 },
+      { x: 2420, y: 2006 },
+      { x: 2410, y: 1962 }
     ]
   }),
   makeOrganicMountain({
     id: 'a1_torn_lower',
     name: 'Rozerwana Gora (Podstawa Dolna)',
     mountainGroup: 4,
+    rootWrapDensity: 0.78,
     topPoints: [
       { x: 2140, y: 2134 },
-      { x: 2320, y: 2162 },
-      { x: 2560, y: 2140 },
-      { x: 2800, y: 2166 },
-      { x: 3040, y: 2142 },
-      { x: 3280, y: 2164 },
-      { x: 3460, y: 2132 }
+      { x: 2285, y: 2116 },
+      { x: 2420, y: 2138 },
+      { x: 2640, y: 2158 },
+      { x: 2860, y: 2184 },
+      { x: 3090, y: 2166 },
+      { x: 3300, y: 2196 },
+      { x: 3460, y: 2178 }
     ],
     bottomPoints: [
-      { x: 3420, y: 2295 },
-      { x: 3210, y: 2465 },
-      { x: 2940, y: 2600 },
-      { x: 2720, y: 2515 },
-      { x: 2460, y: 2620 },
-      { x: 2260, y: 2435 },
-      { x: 2165, y: 2275 }
+      { x: 3425, y: 2335 },
+      { x: 3220, y: 2490 },
+      { x: 2950, y: 2620 },
+      { x: 2710, y: 2530 },
+      { x: 2450, y: 2625 },
+      { x: 2260, y: 2445 },
+      { x: 2162, y: 2278 }
     ]
   }),
 
@@ -239,6 +293,7 @@ export const ARENA_1_MOUNTAINS = [
     name: 'Dolna Gora Korzeni',
     mountainGroup: 5,
     hasDeepRoots: true,
+    rootWrapDensity: 1.0,
     topPoints: [
       { x: 460, y: 2948 },
       { x: 680, y: 2898 },
@@ -264,6 +319,7 @@ export const ARENA_1_MOUNTAINS = [
     id: 'a1_se_massif',
     name: 'Poludniowo-Wschodni Masyw',
     mountainGroup: 6,
+    rootWrapDensity: 0.75,
     topPoints: [
       { x: 2280, y: 3340 },
       { x: 2460, y: 3308 },
@@ -285,6 +341,17 @@ export const ARENA_1_MOUNTAINS = [
       { x: 2315, y: 3425 }
     ]
   })
+];
+
+// Dekoracyjne drzewa na otwartych odcinkach wybranych szczytow (100% BEZ KOLIZJI, wypalane w offscreen cache)
+export const ARENA_1_TREES = [
+  { id: 'a1_tree_north_w', mountainId: 'a1_north_peak_west', x: 245, variant: 0, scale: 0.94, flipX: 1, tiltDeg: -5 },
+  { id: 'a1_tree_north_e', mountainId: 'a1_north_peak_east', x: 1835, variant: 3, scale: 0.86, flipX: -1, tiltDeg: 6 },
+  { id: 'a1_tree_west_1', mountainId: 'a1_west_bastion', x: 275, variant: 1, scale: 1.08, flipX: 1, tiltDeg: -4 },
+  { id: 'a1_tree_west_2', mountainId: 'a1_west_bastion', x: 770, variant: 2, scale: 0.92, flipX: -1, tiltDeg: 7 },
+  { id: 'a1_tree_torn_up', mountainId: 'a1_torn_upper', x: 2595, variant: 3, scale: 0.88, flipX: 1, tiltDeg: -8 },
+  { id: 'a1_tree_lower', mountainId: 'a1_lower_roots', x: 610, variant: 0, scale: 1.04, flipX: 1, tiltDeg: -5 },
+  { id: 'a1_tree_se', mountainId: 'a1_se_massif', x: 3420, variant: 1, scale: 1.12, flipX: -1, tiltDeg: -7 }
 ];
 
 function getMountainById(id) {
@@ -324,8 +391,8 @@ function makeMossyCover(id, name, x, w, h, mountainId) {
 }
 
 export const ARENA_1_COVERS = [
-  makeMossyCover('a1_cover_north_west', 'Omszaly Glaz Zachodni', 720, 74, 54, 'a1_north_peak'),
-  makeMossyCover('a1_cover_north_east', 'Omszaly Glaz Wschodni', 1520, 68, 50, 'a1_north_peak')
+  makeMossyCover('a1_cover_north_west', 'Omszaly Glaz Zachodni', 720, 74, 54, 'a1_north_peak_west'),
+  makeMossyCover('a1_cover_north_east', 'Omszaly Glaz Wschodni', 1520, 68, 50, 'a1_north_peak_east')
 ];
 
 // =========================================================================
@@ -443,8 +510,8 @@ export const ARENA_1_WATERFALL = {
   bottomY: 3860
 };
 
-// Kurtyna lian w waskiej szczelinie Rozerwanej Gory (~125 px wysokosci, 0 kolizji)
-// Nieregularne kepy gaszczu zamiast rownomiernych "krat"
+// Kurtyna lian w asymetrycznej szczelinie Rozerwanej Gory (obszar nakladania X: 2420..3460, 0 kolizji)
+// Grubsze korzenie spinajace przy obu krawedziach pekniecia + nieregularne kepy gaszczu
 function buildGapVineStrands(xs, isFront) {
   const tornUpper = getMountainById('a1_torn_upper');
   const tornLower = getMountainById('a1_torn_lower');
@@ -452,24 +519,28 @@ function buildGapVineStrands(xs, isFront) {
   const list = [];
   for (let i = 0; i < xs.length; i++) {
     const x = xs[i];
+    const isEdgeRoot = (x <= 2465 || x >= 3415);
     const h = Math.abs(Math.sin(i * 12.9898 + (isFront ? 1.7 : 4.3)) * 43758.5453) % 1;
     const h2 = Math.abs(Math.sin(i * 78.233 + (isFront ? 2.9 : 0.7)) * 29143.21) % 1;
-    const topY = Math.round(samplePolylineY(upperBotLtoR, x) - 4);
-    const bottomY = Math.round(samplePolylineY(tornLower.surfacePoints, x) + 4);
+    const topY = Math.round(samplePolylineY(upperBotLtoR, x) - (isEdgeRoot ? 8 : 4));
+    const bottomY = Math.round(samplePolylineY(tornLower.surfacePoints, x) + (isEdgeRoot ? 8 : 4));
     list.push({
       x,
       topY,
       bottomY,
-      thickness: isFront ? (1.8 + h * 2.6) : (1.4 + h * 1.6),
-      swayAmp: isFront ? (3.0 + h2 * 3.8) : (1.8 + h2 * 2.2),
+      isEdgeRoot,
+      thickness: isEdgeRoot
+        ? (isFront ? (5.2 + h * 2.4) : (3.8 + h * 1.8))
+        : (isFront ? (1.8 + h * 2.6) : (1.4 + h * 1.6)),
+      swayAmp: isEdgeRoot ? (0.6 + h2 * 0.7) : (isFront ? (3.0 + h2 * 3.8) : (1.8 + h2 * 2.2)),
       swayFreq: isFront ? (0.95 + h * 0.75) : (0.75 + h * 0.55),
       phase: (h * 6.283 + i * 0.71) % (Math.PI * 2),
-      curveBias: (h - 0.5) * 30,
-      curveBias2: (h2 - 0.5) * 24,
+      curveBias: (h - 0.5) * (isEdgeRoot ? 18 : 30),
+      curveBias2: (h2 - 0.5) * (isEdgeRoot ? 16 : 24),
       tone: i % 3,
-      hasCrossTendril: isFront && ((i % 4 === 1) || (i % 5 === 2)),
-      crossDx: (i % 2 === 0 ? 1 : -1) * (22 + Math.round(h2 * 24)),
-      leafCount: isFront ? (2 + Math.floor(h * 3)) : (1 + Math.floor(h2 * 2)),
+      hasCrossTendril: isFront && (isEdgeRoot || (i % 4 === 1) || (i % 5 === 2)),
+      crossDx: (i % 2 === 0 ? 1 : -1) * (20 + Math.round(h2 * 22)),
+      leafCount: isEdgeRoot ? 1 : (isFront ? (2 + Math.floor(h * 3)) : (1 + Math.floor(h2 * 2))),
       leafSeed: h * 10 + h2
     });
   }
@@ -477,14 +548,13 @@ function buildGapVineStrands(xs, isFront) {
 }
 
 export const ARENA_1_GAP_VINES = {
-  rear: buildGapVineStrands([2195, 2224, 2365, 2392, 2610, 2825, 2862, 3145, 3365, 3402], false),
+  rear: buildGapVineStrands([2434, 2456, 2610, 2765, 2940, 3130, 3295, 3426, 3444], false),
   front: buildGapVineStrands([
-    2172, 2190, 2218, 2244,
-    2415, 2436, 2468,
-    2692, 2714, 2742,
-    2965, 2988, 3022,
-    3235, 3258,
-    3386, 3408, 3428
+    2430, 2448, 2478,
+    2648, 2676, 2708,
+    2915, 2944, 2978,
+    3185, 3214, 3246,
+    3396, 3424, 3446
   ], true)
 };
 
@@ -523,9 +593,9 @@ export const ARENA_1_CONFIG = {
     // TDM ORANGE (2 punkty na Poludniowo-Wschodnim Masywie)
     makeSpawn(2500, 'a1_se_massif', -1, 'ORANGE', 'MASYW_SE_A'),
     makeSpawn(2660, 'a1_se_massif', -1, 'ORANGE', 'MASYW_SE_B'),
-    // FFA (rozlozone na otwartych grzbietach 6 gor, lacznie 10 punktow)
-    makeSpawn(460, 'a1_north_peak', 1, 'CYAN', 'POLNOCNY_SZCZYT_ZACH'),
-    makeSpawn(1220, 'a1_north_peak', 1, 'CYAN', 'POLNOCNY_SZCZYT_WSCH'),
+    // FFA (rozlozone na otwartych grzbietach 6 gor, lacznie 10 punktow - z dala od komina i szczeliny)
+    makeSpawn(460, 'a1_north_peak_west', 1, 'CYAN', 'POLNOCNY_SZCZYT_ZACH'),
+    makeSpawn(1360, 'a1_north_peak_east', 1, 'CYAN', 'POLNOCNY_SZCZYT_WSCH'),
     makeSpawn(2980, 'a1_east_cliff_left', -1, 'ORANGE', 'KLIF_WODOSPADOWY_L'),
     makeSpawn(3780, 'a1_east_cliff_right', -1, 'ORANGE', 'KLIF_WODOSPADOWY_P'),
     makeSpawn(2820, 'a1_torn_upper', -1, 'ORANGE', 'ROZERWANA_GORA_SZCZYT'),

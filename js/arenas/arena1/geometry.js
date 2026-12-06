@@ -8,17 +8,20 @@
 import {
   ARENA_1_MOUNTAINS,
   ARENA_1_COVERS,
+  ARENA_1_TREES,
   samplePolylineY
 } from './layout.js';
 
 const ROCK_TILE_URL = 'assets/arena1_rock_tile.webp';
 const ROOTS_SHEET_URL = 'assets/arena1_roots_sheet.webp';
+const TREES_SHEET_URL = 'assets/arena1_trees_sheet.webp';
 const MOBILE_MAX_BUFFER_DIM = 960;
 
 const _mountainCache = new Map();
 const _coverCache = new Map();
 let _rockTileImg = null;
 let _rootsSheetImg = null;
+let _treesSheetImg = null;
 let _assetsInitDone = false;
 let _cacheBuildCount = 0;
 let _lastDrawnMountains = 0;
@@ -47,6 +50,14 @@ function ensureGeometryAssets() {
   rootsImg.onerror = () => {};
   rootsImg.src = ROOTS_SHEET_URL;
   _rootsSheetImg = rootsImg;
+
+  const treesImg = new Image();
+  treesImg.onload = () => {
+    if (isImageReady(treesImg)) resetArena1GeometryCache();
+  };
+  treesImg.onerror = () => {};
+  treesImg.src = TREES_SHEET_URL;
+  _treesSheetImg = treesImg;
 }
 
 if (typeof window !== 'undefined') {
@@ -195,7 +206,214 @@ function drawClusteredRoots(ctx, m, offX, offY, rng) {
   ctx.restore();
 }
 
-function drawRockInteriorShading(ctx, m, offX, offY, bounds, rng) {
+function stroke3DRootPolyline(ctx, pts, baseWidth, darkTone, highlightTone) {
+  if (!Array.isArray(pts) || pts.length < 2) return;
+  const traceCurve = (dx, dy) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x + dx, pts[0].y + dy);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) * 0.5 + dx;
+      const my = (pts[i].y + pts[i + 1].y) * 0.5 + dy;
+      ctx.quadraticCurveTo(pts[i].x + dx, pts[i].y + dy, mx, my);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x + dx, last.y + dy);
+    ctx.stroke();
+  };
+
+  // 1. Cien kontaktowy przylegajacy do skaly
+  ctx.strokeStyle = 'rgba(4, 7, 12, 0.58)';
+  ctx.lineWidth = baseWidth + 2.6;
+  traceCurve(2.0, 2.4);
+
+  // 2. Glowny korpus korzenia (ciemna kora)
+  ctx.strokeStyle = darkTone;
+  ctx.lineWidth = baseWidth;
+  traceCurve(0, 0);
+
+  // 3. Cieplejszy grzbiet swiatla 3D
+  ctx.strokeStyle = highlightTone;
+  ctx.lineWidth = Math.max(1.0, baseWidth * 0.36);
+  traceCurve(-0.9, -0.9);
+}
+
+function drawRockWrappingRoots(ctx, m, offX, offY, bounds, rng, mountainTrees) {
+  const minX = bounds.minX + offX;
+  const maxX = bounds.maxX + offX;
+  const minY = bounds.minY + offY;
+  const maxY = bounds.maxY + offY;
+  const spanW = maxX - minX;
+  const spanH = maxY - minY;
+  const density = (typeof m.rootWrapDensity === 'number') ? m.rootWrapDensity : 0.65;
+  const topPts = m.surfacePoints;
+  if (!Array.isArray(topPts) || topPts.length < 2) return;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // A. Grubsze korzenie splywajace bezposrednio spod podstawy drzew po froncie skaly ku dolnej krawedzi
+  for (let ti = 0; ti < mountainTrees.length; ti++) {
+    const tr = mountainTrees[ti];
+    const baseX = tr.x + offX;
+    const baseY = samplePolylineY(topPts, tr.x) + offY + 6;
+    const strands = 3;
+    for (let s = 0; s < strands; s++) {
+      const spreadDir = (s - 1) * (16 + rng() * 14);
+      const pts = [{ x: baseX + (s - 1) * 9, y: baseY }];
+      let cx = baseX + spreadDir;
+      let cy = baseY + 26 + rng() * 18;
+      const steps = 4 + Math.floor(rng() * 3);
+      const stepY = Math.max(42, (maxY - baseY) / steps);
+      for (let st = 0; st < steps; st++) {
+        cx += (rng() - 0.48) * 54 + spreadDir * 0.25;
+        cy += stepY * (0.78 + rng() * 0.42);
+        pts.push({ x: cx, y: Math.min(maxY + 12, cy) });
+      }
+      const w = (s === 1 ? 6.8 : 4.6) + rng() * 1.8;
+      stroke3DRootPolyline(ctx, pts, w, '#2b1e14', '#5c432d');
+
+      // Boczne rozgalezienie w szczelinie skaly
+      if (pts.length >= 3) {
+        const bStart = pts[1 + Math.floor(rng() * (pts.length - 2))];
+        const bDir = (rng() < 0.5 ? -1 : 1);
+        const branchPts = [
+          { x: bStart.x, y: bStart.y },
+          { x: bStart.x + bDir * (28 + rng() * 26), y: bStart.y + 24 + rng() * 22 },
+          { x: bStart.x + bDir * (54 + rng() * 36), y: bStart.y + 62 + rng() * 36 }
+        ];
+        stroke3DRootPolyline(ctx, branchPts, Math.max(2.2, w * 0.52), '#241810', '#4f3a26');
+      }
+    }
+  }
+
+  // B. Nieregularne boczne sieci korzeni oplatajacych wybrane strefy skaly (z surowymi przerwami)
+  const webClusters = Math.max(1, Math.round((spanW / 440) * density));
+  for (let c = 0; c < webClusters; c++) {
+    const u = 0.12 + ((c + 0.2 + rng() * 0.55) / webClusters) * 0.76;
+    const anchorWorldX = topPts[0].x + u * (topPts[topPts.length - 1].x - topPts[0].x);
+    const startX = anchorWorldX + offX;
+    const startY = samplePolylineY(topPts, anchorWorldX) + offY + 14 + rng() * (spanH * 0.22);
+    const rootsInCluster = 2 + Math.floor(rng() * 2);
+
+    for (let k = 0; k < rootsInCluster; k++) {
+      const diag = (rng() - 0.5) * 90;
+      const pts = [{ x: startX + (rng() - 0.5) * 28, y: startY }];
+      let rx = pts[0].x;
+      let ry = pts[0].y;
+      const segs = 3 + Math.floor(rng() * 3);
+      for (let sg = 0; sg < segs; sg++) {
+        rx += diag * 0.35 + (rng() - 0.5) * 48;
+        ry += (36 + rng() * 44) * (m.id === 'a1_torn_upper' ? 0.55 : 1.0);
+        pts.push({ x: rx, y: Math.min(maxY + 8, ry) });
+      }
+      const w = 2.6 + rng() * 3.4;
+      const darkTone = k % 2 === 0 ? '#271b12' : '#332417';
+      const hiTone = k % 2 === 0 ? '#543e2a' : '#4a5330';
+      stroke3DRootPolyline(ctx, pts, w, darkTone, hiTone);
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawChimneyOverhangRoots(ctx, m, offX, offY, rng) {
+  const wallPts = m.chimneyWallPoints;
+  if (!Array.isArray(wallPts) || wallPts.length < 3) return;
+  const dir = m.chimneySide === 'right' ? 1 : -1;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 1; i < wallPts.length - 1; i++) {
+    const pt = wallPts[i];
+    const ax = pt.x + offX - dir * 4;
+    const ay = pt.y + offY;
+    const count = 2;
+    for (let k = 0; k < count; k++) {
+      const outX = dir * (14 + rng() * 18);
+      const dropY = 38 + rng() * 46;
+      const pts = [
+        { x: ax, y: ay + k * 8 },
+        { x: ax + outX * 0.7, y: ay + dropY * 0.45 },
+        { x: ax + outX * 0.45, y: ay + dropY }
+      ];
+      stroke3DRootPolyline(ctx, pts, 2.2 + rng() * 1.4, '#291c12', '#523c28');
+    }
+  }
+  ctx.restore();
+}
+
+function drawFallbackTreeSilhouette(ctx, drawW, drawH) {
+  ctx.fillStyle = '#2d2015';
+  ctx.beginPath();
+  ctx.moveTo(-drawW * 0.14, 0);
+  ctx.quadraticCurveTo(-drawW * 0.06, -drawH * 0.42, -drawW * 0.03, -drawH * 0.68);
+  ctx.lineTo(drawW * 0.05, -drawH * 0.68);
+  ctx.quadraticCurveTo(drawW * 0.08, -drawH * 0.36, drawW * 0.16, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#274d2e';
+  ctx.beginPath();
+  ctx.ellipse(0, -drawH * 0.72, drawW * 0.42, drawH * 0.20, 0, 0, Math.PI * 2);
+  ctx.ellipse(-drawW * 0.18, -drawH * 0.58, drawW * 0.28, drawH * 0.14, -0.15, 0, Math.PI * 2);
+  ctx.ellipse(drawW * 0.20, -drawH * 0.60, drawW * 0.26, drawH * 0.13, 0.15, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBakedMountainTrees(ctx, m, offX, offY, mountainTrees) {
+  if (!Array.isArray(mountainTrees) || mountainTrees.length === 0) return;
+  const topPts = m.surfacePoints;
+  if (!Array.isArray(topPts) || topPts.length < 2) return;
+
+  const hasSheet = isImageReady(_treesSheetImg);
+  const sheetW = hasSheet ? _treesSheetImg.naturalWidth : 1024;
+  const sheetH = hasSheet ? _treesSheetImg.naturalHeight : 512;
+  const cellW = sheetW / 4;
+
+  ctx.save();
+  for (let i = 0; i < mountainTrees.length; i++) {
+    const tr = mountainTrees[i];
+    const baseX = tr.x + offX;
+    const baseY = samplePolylineY(topPts, tr.x) + offY + 14;
+    const scale = tr.scale || 1.0;
+    const drawH = 224 * scale;
+    const drawW = 112 * scale;
+    const rotRad = ((tr.tiltDeg || 0) * Math.PI) / 180;
+    const flipX = tr.flipX < 0 ? -1 : 1;
+    const variant = ((tr.variant || 0) % 4 + 4) % 4;
+
+    // Cien stykowy korzeni wtopiony w darn grzbietu
+    ctx.fillStyle = 'rgba(5, 10, 8, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(baseX, baseY - 6, drawW * 0.34, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(rotRad);
+    ctx.scale(flipX, 1);
+    if (hasSheet) {
+      ctx.drawImage(
+        _treesSheetImg,
+        variant * cellW + 2,
+        0,
+        cellW - 4,
+        sheetH,
+        -drawW * 0.5,
+        -drawH,
+        drawW,
+        drawH
+      );
+    } else {
+      drawFallbackTreeSilhouette(ctx, drawW, drawH);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawRockInteriorShading(ctx, m, offX, offY, bounds, rng, mountainTrees) {
   const minX = bounds.minX + offX;
   const maxX = bounds.maxX + offX;
   const minY = bounds.minY + offY;
@@ -247,6 +465,9 @@ function drawRockInteriorShading(ctx, m, offX, offY, bounds, rng) {
     for (let s = 1; s < pts.length; s++) ctx.lineTo(pts[s].x, pts[s].y);
     ctx.stroke();
   }
+
+  // 3.5. Korzenie oplatajace front skaly (wewnatrz clipu poligonu, przed koncowym cieniowaniem)
+  drawRockWrappingRoots(ctx, m, offX, offY, bounds, rng, mountainTrees);
 
   // 4. Cieply rim-light wzdluz naslonecznionych krawedzi oraz organiczne zwisy mchu
   const topPts = m.surfacePoints;
@@ -336,9 +557,14 @@ function renderMountainToContext(ctx, m, offX, offY) {
   if (!Array.isArray(poly) || poly.length < 3) return;
   const bounds = m._polyBounds || { minX: m.x, maxX: m.x + m.w, minY: m.y, maxY: m.y + m.h };
   const rng = createRng(hashId(m.id || m.name || 'a1_mount'));
+  const mountainTrees = ARENA_1_TREES.filter(t => t && t.mountainId === m.id);
 
-  // 1. Nieregularne kepy zwisajacych korzeni (pod spodem skaly)
+  // 0. Dekoracyjne drzewa bez kolizji (wypalone ZA grzbietem trawy w buforze offscreen)
+  drawBakedMountainTrees(ctx, m, offX, offY, mountainTrees);
+
+  // 1. Nieregularne kepy zwisajacych korzeni (pod spodem skaly) + korzenie na nawisach komina
   drawClusteredRoots(ctx, m, offX, offY, rng);
+  drawChimneyOverhangRoots(ctx, m, offX, offY, rng);
 
   // 2. Wypelnienie wielokata gory (fallback gradient + pattern wewnatrz clip)
   const rockGrad = ctx.createLinearGradient(0, bounds.minY + offY, 0, bounds.maxY + offY);
@@ -350,11 +576,11 @@ function renderMountainToContext(ctx, m, offX, offY) {
   ctx.fillStyle = rockGrad;
   ctx.fill();
 
-  // 3. Tekstura skaly, swiatlocien, pekania i mech scisle przyciete do m.polygon
+  // 3. Tekstura skaly, swiatlocien, pekania, korzenie oplatajace skale i mech przyciete do m.polygon
   ctx.save();
   tracePolygonPath(ctx, poly, offX, offY);
   ctx.clip();
-  drawRockInteriorShading(ctx, m, offX, offY, bounds, rng);
+  drawRockInteriorShading(ctx, m, offX, offY, bounds, rng, mountainTrees);
   ctx.restore();
 
   // 4. Swieza sciezka pod kontur bryly skalnej
@@ -364,7 +590,7 @@ function renderMountainToContext(ctx, m, offX, offY) {
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  // 5. Stonowana darn wzdluz m.surfacePoints (1:1 z kolizja)
+  // 5. Stonowana darn wzdluz m.surfacePoints (1:1 z kolizja, wtapia podstawe drzew)
   drawNaturalJungleTurf(ctx, m, offX, offY, rng);
 }
 
@@ -379,9 +605,9 @@ function isMobileArena1Viewport() {
 }
 
 function getMountainCacheScale(logicalW = 1920, logicalH = 1080) {
-  if (!isMobileArena1Viewport()) return 0.65;
+  if (!isMobileArena1Viewport()) return 0.58;
   const maxLogical = Math.max(1, logicalW, logicalH);
-  return Math.min(0.54, MOBILE_MAX_BUFFER_DIM / maxLogical);
+  return Math.min(0.52, MOBILE_MAX_BUFFER_DIM / maxLogical);
 }
 
 function getCameraWorldView(ctx, camera, padX = 80, padY = 100) {
@@ -403,12 +629,26 @@ function getCameraWorldView(ctx, camera, padX = 80, padY = 100) {
   };
 }
 
+function computeMountainTreeTopPad(m, bounds) {
+  const mountainTrees = ARENA_1_TREES.filter(t => t && t.mountainId === m.id);
+  if (mountainTrees.length === 0) return 24;
+  let required = 24;
+  for (let i = 0; i < mountainTrees.length; i++) {
+    const tr = mountainTrees[i];
+    const baseY = samplePolylineY(m.surfacePoints, tr.x) + 14;
+    const topY = baseY - 224 * (tr.scale || 1.0) - 18;
+    const needed = Math.ceil(bounds.minY - topY);
+    if (needed > required) required = needed;
+  }
+  return required;
+}
+
 function buildMountainCacheEntry(m) {
   if (typeof document === 'undefined') return null;
   const bounds = m._polyBounds || { minX: m.x, maxX: m.x + m.w, minY: m.y, maxY: m.y + m.h };
-  const padLeft = 26;
-  const padRight = 26;
-  const padTop = 24;
+  const padLeft = m.chimneySide === 'left' ? 44 : 34;
+  const padRight = m.chimneySide === 'right' ? 44 : 34;
+  const padTop = computeMountainTreeTopPad(m, bounds);
   const padBottom = m.id === 'a1_torn_upper' ? 95 : (m.hasDeepRoots ? 310 : 240);
 
   const logicalW = Math.ceil((bounds.maxX - bounds.minX) + padLeft + padRight);
@@ -591,7 +831,8 @@ export function getArena1MountainCacheStatus() {
     lastDrawnCovers: _lastDrawnCovers,
     buffers,
     rockTileLoaded: isImageReady(_rockTileImg),
-    rootsSheetLoaded: isImageReady(_rootsSheetImg)
+    rootsSheetLoaded: isImageReady(_rootsSheetImg),
+    treesSheetLoaded: isImageReady(_treesSheetImg)
   };
 }
 

@@ -248,8 +248,12 @@ function drawGapVineSet(ctx, strands, vineStates, time, isFront, view) {
     const c2x = v.x + (v.curveBias2 || -v.curveBias * 0.6) + ambientSway + reactiveShift;
     const c2y = v.topY + (v.bottomY - v.topY) * 0.68;
 
-    // Organiczna lodyga z krzywa Beziera (nieregularne falowanie i zroznicowana grubosc)
-    ctx.strokeStyle = isFront ? GAP_VINE_PALETTE.frontMain[toneIdx] : GAP_VINE_PALETTE.rearMain[toneIdx];
+    // Organiczna lodyga z krzywa Beziera (grubsze korzenie spinajace przy krawedziach pekniecia)
+    if (v.isEdgeRoot) {
+      ctx.strokeStyle = isFront ? '#2d1f13' : '#1b140d';
+    } else {
+      ctx.strokeStyle = isFront ? GAP_VINE_PALETTE.frontMain[toneIdx] : GAP_VINE_PALETTE.rearMain[toneIdx];
+    }
     ctx.lineWidth = v.thickness;
     ctx.beginPath();
     ctx.moveTo(xTop, v.topY);
@@ -258,7 +262,7 @@ function drawGapVineSet(ctx, strands, vineStates, time, isFront, view) {
 
     // Skosny krzyzujacy sie was na wybranych kepach
     if (isFront && v.hasCrossTendril) {
-      ctx.strokeStyle = '#2b3d17';
+      ctx.strokeStyle = v.isEdgeRoot ? '#3a291a' : '#2b3d17';
       ctx.lineWidth = Math.max(1.2, v.thickness * 0.55);
       ctx.beginPath();
       ctx.moveTo(xTop + (v.crossDx > 0 ? -6 : 6), v.topY);
@@ -267,8 +271,8 @@ function drawGapVineSet(ctx, strands, vineStates, time, isFront, view) {
     }
 
     if (isFront) {
-      ctx.strokeStyle = GAP_VINE_PALETTE.frontRim[toneIdx];
-      ctx.lineWidth = 0.95;
+      ctx.strokeStyle = v.isEdgeRoot ? '#5b422b' : GAP_VINE_PALETTE.frontRim[toneIdx];
+      ctx.lineWidth = v.isEdgeRoot ? 1.5 : 0.95;
       ctx.beginPath();
       ctx.moveTo(xTop - 0.8, v.topY);
       ctx.bezierCurveTo(c1x - 0.8, c1y, c2x - 0.8, c2y, xBot - 0.8, v.bottomY);

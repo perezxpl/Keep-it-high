@@ -256,12 +256,19 @@ export function checkPlayerPlatformLanding(p, groundY) {
     }
 
     const bnds = getPlatformBounds(plat);
+    // Dla zamknietych poligonow z nawisami (np. komin "S" na Arenie 1) zakres grzbietu gornego pochodzi z surfacePoints
+    const walkMinX = (plat.isClosedPolygon && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
+      ? Math.min(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
+      : bnds.minX;
+    const walkMaxX = (plat.isClosedPolygon && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
+      ? Math.max(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
+      : bnds.maxX;
     // Histereza na krawędziach: uwzględnia szerokość modelu postaci (Raptor 24, Striker 26, Enforcer 30)
     const halfW = (p.w || 24) * 0.5;
     const isCurrent = (p.onGround && p.currentPlatform === plat);
     const horizMargin = isCurrent ? Math.max(10, halfW) : (isA5 ? Math.max(4, halfW - 4) : Math.max(10, halfW - 2));
 
-    if (centerX >= bnds.minX - horizMargin && centerX <= bnds.maxX + horizMargin) {
+    if (centerX >= walkMinX - horizMargin && centerX <= walkMaxX + horizMargin) {
       const surf = getPlatformSurfaceInfo(plat, centerX, groundY);
       let topY = surf.surfaceY;
 
