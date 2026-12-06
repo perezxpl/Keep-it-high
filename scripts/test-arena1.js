@@ -338,12 +338,14 @@ const mockCtx = {
   save: () => {},
   restore: () => {},
   scale: () => {},
+  rotate: () => {},
   translate: () => {},
   beginPath: () => {},
   closePath: () => {},
   moveTo: () => {},
   lineTo: () => {},
   quadraticCurveTo: () => {},
+  bezierCurveTo: () => {},
   ellipse: () => {},
   arc: () => {},
   fill: () => {},
@@ -351,11 +353,21 @@ const mockCtx = {
   clip: () => {},
   fillRect: () => {},
   drawImage: () => {},
+  createPattern: () => ({}),
   createLinearGradient: makeMockGrad,
   createRadialGradient: makeMockGrad
 };
 drawArena1Background(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
 drawArena1Foreground(mockCtx, { x: 400, y: 300, zoom: 1, viewWidth: 1920, viewHeight: 1080 });
+
+// Weryfikacja istnienia i naglowkow 3 zoptymalizowanych assetow WebP Areny 1
+for (const webpRel of ['assets/arena1_bg.webp', 'assets/arena1_rock_tile.webp', 'assets/arena1_roots_sheet.webp']) {
+  const fullPath = path.join(ROOT, webpRel);
+  assert.ok(fs.existsSync(fullPath), `Brak wymaganego pliku assetu: ${webpRel}`);
+  const hdr = fs.readFileSync(fullPath).subarray(0, 12);
+  assert.strictEqual(hdr.toString('ascii', 0, 4), 'RIFF', `Niepoprawny naglowek RIFF w ${webpRel}`);
+  assert.strictEqual(hdr.toString('ascii', 8, 12), 'WEBP', `Niepoprawny naglowek WEBP w ${webpRel}`);
+}
 
 // Reaktywna kurtyna lian w Rozerwanej Gorze: odchylenie przy przejsciu i tlumiony powrot
 resetArena1();

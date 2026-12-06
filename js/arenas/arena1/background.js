@@ -1,6 +1,6 @@
 // =========================================================================
-// ARENAS/ARENA1/BACKGROUND.JS - TLO 2.5D W PARALAKSIE, IGLICE I WODOSPAD
-// 100% proceduralny Canvas 2D + cache warstw paralaksy + prog wodospadu w skale
+// ARENAS/ARENA1/BACKGROUND.JS - MALARSKIE TLO WEBP, WODOSPAD I MIEKKIE CHMURY
+// Hybryda: arena1_bg.webp z paralaksa + organiczny wodospad + pierzaste chmury radialne
 // ZERO ctx.shadowBlur, ZERO ctx.filter, ZERO EMOJIS
 // =========================================================================
 
@@ -9,195 +9,78 @@ import {
   ARENA_1_WATERFALL
 } from './layout.js';
 
+const BG_IMAGE_URL = 'assets/arena1_bg.webp';
+
 // Punkt rozszerzenia dla przyszlego statku VTOL 2.5D (Etap 3) - rysowany ZA gorami, NA tle
 export function drawArena1BackAirspace(ctx, camera, animTime) {}
 
-const PARALLAX_TILE_W = 2400;
-const PARALLAX_TILE_H = 1900;
+let _bgImg = null;
+let _bgLoadInit = false;
+let _softPuffCanvas = null;
 
-const LAYER_SPECS = [
-  {
-    key: 'far',
-    seed: 1041,
-    parallaxX: 0.07,
-    parallaxY: 0.05,
-    baseY: 420,
-    topColor: '#134e4a',
-    botColor: '#0b2c32',
-    mossColor: '#115e59',
-    rimColor: 'rgba(125, 211, 252, 0.16)',
-    waterfallAlpha: 0.24,
-    spires: [
-      { x: 140, y: 120, w: 280, h: 980, waterfall: true },
-      { x: 560, y: 310, w: 210, h: 760, waterfall: false },
-      { x: 930, y: 80, w: 340, h: 1080, waterfall: false },
-      { x: 1450, y: 240, w: 260, h: 860, waterfall: true },
-      { x: 1920, y: 150, w: 310, h: 960, waterfall: false }
-    ]
-  },
-  {
-    key: 'mid',
-    seed: 2089,
-    parallaxX: 0.15,
-    parallaxY: 0.10,
-    baseY: 620,
-    topColor: '#17494b',
-    botColor: '#0b222a',
-    mossColor: '#156f54',
-    rimColor: 'rgba(134, 239, 172, 0.18)',
-    waterfallAlpha: 0.34,
-    spires: [
-      { x: 80, y: 260, w: 230, h: 740, waterfall: false },
-      { x: 460, y: 140, w: 310, h: 880, waterfall: true },
-      { x: 960, y: 350, w: 250, h: 710, waterfall: false },
-      { x: 1380, y: 160, w: 330, h: 890, waterfall: false },
-      { x: 1860, y: 290, w: 270, h: 780, waterfall: true }
-    ]
-  },
-  {
-    key: 'near',
-    seed: 3167,
-    parallaxX: 0.25,
-    parallaxY: 0.15,
-    baseY: 790,
-    topColor: '#1b4046',
-    botColor: '#0a1922',
-    mossColor: '#15803d',
-    rimColor: 'rgba(134, 239, 172, 0.22)',
-    waterfallAlpha: 0.42,
-    spires: [
-      { x: 220, y: 290, w: 210, h: 660, waterfall: false },
-      { x: 680, y: 210, w: 260, h: 720, waterfall: false },
-      { x: 1180, y: 340, w: 220, h: 620, waterfall: true },
-      { x: 1680, y: 190, w: 290, h: 740, waterfall: false },
-      { x: 2110, y: 310, w: 195, h: 600, waterfall: false }
-    ]
-  }
-];
-
-const _parallaxCanvases = new Map();
-
-function createBgRng(seed) {
-  let s = (seed >>> 0) || 1;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+function isBgImageReady(img) {
+  return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
 }
 
-function drawOrganicSpire(ctx, spec, sp, rng) {
-  const x = sp.x;
-  const y = sp.y;
-  const w = sp.w;
-  const h = sp.h;
-
-  // Organiczny wielokat lewitujacej iglicy (nierowny szczyt -> zwezajace sie sciany -> poszarpany czubek)
-  const pts = [
-    { x: x + w * 0.04, y: y + h * 0.04 },
-    { x: x + w * 0.26, y: y },
-    { x: x + w * 0.54, y: y + h * 0.03 },
-    { x: x + w * 0.78, y: y - h * 0.01 },
-    { x: x + w * 0.97, y: y + h * 0.05 },
-    { x: x + w * 0.92, y: y + h * 0.34 },
-    { x: x + w * 0.78, y: y + h * 0.68 },
-    { x: x + w * 0.56, y: y + h },
-    { x: x + w * 0.42, y: y + h * 0.82 },
-    { x: x + w * 0.25, y: y + h * 0.92 },
-    { x: x + w * 0.11, y: y + h * 0.58 },
-    { x: x + w * 0.02, y: y + h * 0.28 }
-  ];
-
-  const grad = ctx.createLinearGradient(x, y, x, y + h);
-  grad.addColorStop(0.0, spec.topColor);
-  grad.addColorStop(1.0, spec.botColor);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-  ctx.closePath();
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  // Wewnetrzny swiatlocien pionowych faset skalnych iglicy
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = 'rgba(6, 15, 22, 0.28)';
-  ctx.beginPath();
-  ctx.moveTo(x + w * 0.52, y);
-  ctx.lineTo(x + w, y);
-  ctx.lineTo(x + w * 0.82, y + h);
-  ctx.lineTo(x + w * 0.48, y + h);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // Omszala korona iglicy
-  ctx.strokeStyle = spec.mossColor;
-  ctx.lineWidth = 7;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  for (let i = 0; i <= 4; i++) {
-    if (i === 0) ctx.moveTo(pts[i].x, pts[i].y + 2);
-    else ctx.lineTo(pts[i].x, pts[i].y + 2);
-  }
-  ctx.stroke();
-
-  ctx.strokeStyle = spec.rimColor;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Cienkie wiszace korzenie pod iglica
-  ctx.strokeStyle = 'rgba(20, 35, 32, 0.65)';
-  ctx.lineWidth = 2.2;
-  for (let r = 0; r < 3; r++) {
-    const rx = x + w * (0.28 + r * 0.22);
-    const ry = y + h * (0.76 + (r % 2) * 0.08);
-    const rLen = 70 + rng() * 90;
-    const sway = (rng() - 0.5) * 28;
-    ctx.beginPath();
-    ctx.moveTo(rx, ry);
-    ctx.quadraticCurveTo(rx + sway * 0.5, ry + rLen * 0.5, rx + sway, ry + rLen);
-    ctx.stroke();
-  }
-
-  // Daleki wodospad rozplywajacy sie we mgle kanionu
-  if (sp.waterfall) {
-    const wx = x + w * 0.56;
-    const wy = y + h * 0.06;
-    const wLen = h * 0.85;
-    const wfGrad = ctx.createLinearGradient(0, wy, 0, wy + wLen);
-    wfGrad.addColorStop(0.0, `rgba(224, 242, 254, ${spec.waterfallAlpha})`);
-    wfGrad.addColorStop(0.55, `rgba(125, 211, 252, ${spec.waterfallAlpha * 0.7})`);
-    wfGrad.addColorStop(1.0, 'rgba(94, 234, 212, 0)');
-    ctx.fillStyle = wfGrad;
-    ctx.fillRect(wx - 7, wy, 14, wLen);
-  }
-  ctx.restore();
+function ensureBackgroundAsset() {
+  if (_bgLoadInit || typeof Image === 'undefined') return;
+  _bgLoadInit = true;
+  const img = new Image();
+  img.onerror = () => {};
+  img.src = BG_IMAGE_URL;
+  _bgImg = img;
 }
 
-function getParallaxLayerCanvas(spec) {
-  if (_parallaxCanvases.has(spec.key)) return _parallaxCanvases.get(spec.key);
-  if (typeof document === 'undefined') return null;
+if (typeof window !== 'undefined') {
+  ensureBackgroundAsset();
+}
 
+function getSoftCloudPuffCanvas() {
+  if (_softPuffCanvas || typeof document === 'undefined') return _softPuffCanvas;
+  const size = 160;
   const off = document.createElement('canvas');
-  off.width = PARALLAX_TILE_W;
-  off.height = PARALLAX_TILE_H;
+  off.width = size;
+  off.height = size;
   const octx = off.getContext('2d');
   if (!octx) return null;
 
-  const rng = createBgRng(spec.seed);
-  for (let i = 0; i < spec.spires.length; i++) {
-    drawOrganicSpire(octx, spec, spec.spires[i], rng);
-  }
-  _parallaxCanvases.set(spec.key, off);
-  return off;
+  const r = size * 0.5;
+  const grad = octx.createRadialGradient(r, r, 0, r, r, r);
+  grad.addColorStop(0.00, 'rgba(220, 252, 246, 1.0)');
+  grad.addColorStop(0.38, 'rgba(204, 251, 241, 0.72)');
+  grad.addColorStop(0.72, 'rgba(153, 246, 228, 0.24)');
+  grad.addColorStop(1.00, 'rgba(153, 246, 228, 0.0)');
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, size, size);
+
+  _softPuffCanvas = off;
+  return _softPuffCanvas;
 }
 
-function drawSkyCloudsAndSun(ctx, W, H, camX, camY, viewH, animTime) {
+export function drawFeatheredCloudPuff(ctx, cx, cy, rx, ry, alpha = 0.55) {
+  if (!ctx || alpha <= 0.005) return;
+  const puffCanvas = getSoftCloudPuffCanvas();
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  if (puffCanvas) {
+    ctx.drawImage(puffCanvas, cx - rx, cy - ry, rx * 2, ry * 2);
+  } else {
+    const r = Math.max(rx, ry);
+    ctx.translate(cx, cy);
+    ctx.scale(rx / Math.max(1, r), ry / Math.max(1, r));
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    grad.addColorStop(0.0, 'rgba(220, 252, 246, 1)');
+    grad.addColorStop(0.55, 'rgba(153, 246, 228, 0.45)');
+    grad.addColorStop(1.0, 'rgba(153, 246, 228, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawFallbackAltitudeGradient(ctx, W, H, camY, viewH) {
   const worldTopY = camY;
   const worldBotY = camY + viewH;
   const spanY = Math.max(1, worldBotY - worldTopY);
@@ -206,86 +89,49 @@ function drawSkyCloudsAndSun(ctx, W, H, camX, camY, viewH, animTime) {
 
   const skyGrad = ctx.createLinearGradient(0, skyStartY, 0, skyEndY);
   skyGrad.addColorStop(0.00, '#7dd3fc');
-  skyGrad.addColorStop(0.18, '#38bdf8');
-  skyGrad.addColorStop(0.42, '#0e7490');
-  skyGrad.addColorStop(0.72, '#0f766e');
-  skyGrad.addColorStop(0.89, '#115e59');
-  skyGrad.addColorStop(0.95, '#2dd4bf');
+  skyGrad.addColorStop(0.24, '#38bdf8');
+  skyGrad.addColorStop(0.54, '#0e7490');
+  skyGrad.addColorStop(0.84, '#115e59');
   skyGrad.addColorStop(1.00, '#ccfbf1');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, W, H);
-
-  // Miekkie halo slonca w gornej czesci nieba
-  const sunX = W * 0.72 - camX * 0.025;
-  const sunY = skyStartY + H * 0.16;
-  const sunRad = Math.max(180, H * 0.34);
-  const sunGrad = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, sunRad);
-  sunGrad.addColorStop(0.0, 'rgba(254, 249, 195, 0.85)');
-  sunGrad.addColorStop(0.24, 'rgba(224, 242, 254, 0.42)');
-  sunGrad.addColorStop(0.65, 'rgba(125, 211, 252, 0.12)');
-  sunGrad.addColorStop(1.0, 'rgba(125, 211, 252, 0)');
-  ctx.fillStyle = sunGrad;
-  ctx.fillRect(sunX - sunRad, sunY - sunRad, sunRad * 2, sunRad * 2);
-
-  // Subtelne ukosne promienie sloneczne
-  ctx.save();
-  ctx.fillStyle = 'rgba(224, 242, 254, 0.05)';
-  for (let b = 0; b < 3; b++) {
-    const bx = W * (0.28 + b * 0.24) - camX * 0.03;
-    ctx.beginPath();
-    ctx.moveTo(bx, 0);
-    ctx.lineTo(bx + 150, 0);
-    ctx.lineTo(bx - 190, H);
-    ctx.lineTo(bx - 340, H);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Klebiaste jasne chmury wysokosciowe w gorze nieba
-  ctx.fillStyle = 'rgba(240, 249, 255, 0.28)';
-  for (let c = 0; c < 6; c++) {
-    const cx = ((c * 430 - camX * 0.04 + animTime * 8) % (W + 420)) - 210;
-    const cy = skyStartY + 55 + (c % 3) * 70;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 175, 38, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 90, cy + 8, 120, 28, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
 }
 
 export function drawArena1BackgroundLayers(ctx, camera, animTime = 0) {
   if (!ctx) return;
+  ensureBackgroundAsset();
+
   const W = (ctx.canvas && ctx.canvas.clientWidth) ? ctx.canvas.clientWidth : (ctx.canvas?.width || 1920);
   const H = (ctx.canvas && ctx.canvas.clientHeight) ? ctx.canvas.clientHeight : (ctx.canvas?.height || 1080);
   const camX = camera ? (camera.x || 0) : 0;
   const camY = camera ? (camera.y || 0) : 0;
   const zoom = (camera && camera.zoom) ? camera.zoom : 1;
+  const viewW = (camera && typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (W / zoom);
   const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (H / zoom);
 
-  drawSkyCloudsAndSun(ctx, W, H, camX, camY, viewH, animTime);
+  drawFallbackAltitudeGradient(ctx, W, H, camY, viewH);
 
-  // 3 warstwy zbuforowanych organicznych iglic z mgla perspektywy powietrznej
-  for (let i = 0; i < LAYER_SPECS.length; i++) {
-    const spec = LAYER_SPECS[i];
-    const tile = getParallaxLayerCanvas(spec);
-    if (tile) {
-      const drawW = PARALLAX_TILE_W * zoom;
-      const drawH = PARALLAX_TILE_H * zoom;
-      const shiftX = -((camX * spec.parallaxX * zoom) % drawW);
-      const drawY = (spec.baseY - camY * spec.parallaxY) * zoom;
-      for (let tx = shiftX - drawW; tx < W + drawW; tx += drawW) {
-        if (tx + drawW < 0 || tx > W) continue;
-        ctx.drawImage(tile, tx, drawY, drawW, drawH);
-      }
-    }
-    if (i < LAYER_SPECS.length - 1) {
-      ctx.fillStyle = i === 0 ? 'rgba(20, 120, 118, 0.14)' : 'rgba(17, 94, 89, 0.12)';
-      ctx.fillRect(0, 0, W, H);
-    }
+  // Malarskie tlo arena1_bg.webp z plynna paralaksa bez ucinania i bez deformacji proporcji
+  if (isBgImageReady(_bgImg)) {
+    const iw = _bgImg.naturalWidth;
+    const ih = _bgImg.naturalHeight;
+    const targetW = W * 1.24;
+    const targetH = H * 1.24;
+    const coverScale = Math.max(targetW / iw, targetH / ih);
+    const drawW = iw * coverScale;
+    const drawH = ih * coverScale;
+
+    const maxCamX = Math.max(1, (ARENA_1_CONFIG.width || 4000) - viewW);
+    const maxCamY = Math.max(1, (ARENA_1_CONFIG.height || 4000) - viewH);
+    const nx = Math.max(0, Math.min(1, camX / maxCamX));
+    const ny = Math.max(0, Math.min(1, camY / maxCamY));
+
+    const dx = -nx * (drawW - W);
+    const dy = -ny * (drawH - H);
+    ctx.drawImage(_bgImg, dx, dy, drawW, drawH);
   }
 
-  // KRYTYCZNY HOOK ETAPU 3: statek VTOL 2.5D za 6 gorami planu gry, przed tlem i iglicami
+  // KRYTYCZNY HOOK ETAPU 3: statek VTOL 2.5D za 6 gorami planu gry, przed calym tlem
   drawArena1BackAirspace(ctx, camera, animTime);
 }
 
@@ -293,23 +139,25 @@ export function drawArena1BackClouds(ctx, animTime = 0) {
   if (!ctx) return;
   const backY = ARENA_1_CONFIG.cloudBackY || 3600;
   const height = ARENA_1_CONFIG.height || 4000;
+  const worldW = ARENA_1_CONFIG.width || 4000;
 
+  // Lagodny gradient bazowy za postaciami
   const backGrad = ctx.createLinearGradient(0, backY, 0, height);
-  backGrad.addColorStop(0.0, 'rgba(94, 234, 212, 0)');
-  backGrad.addColorStop(0.28, 'rgba(94, 234, 212, 0.36)');
-  backGrad.addColorStop(0.68, 'rgba(153, 246, 228, 0.78)');
-  backGrad.addColorStop(1.0, 'rgba(204, 251, 241, 0.96)');
+  backGrad.addColorStop(0.00, 'rgba(94, 234, 212, 0)');
+  backGrad.addColorStop(0.32, 'rgba(94, 234, 212, 0.28)');
+  backGrad.addColorStop(0.70, 'rgba(153, 246, 228, 0.72)');
+  backGrad.addColorStop(1.00, 'rgba(204, 251, 241, 0.96)');
   ctx.fillStyle = backGrad;
-  ctx.fillRect(0, backY, ARENA_1_CONFIG.width, height - backY + 80);
+  ctx.fillRect(0, backY, worldW, height - backY + 80);
 
-  // Powoli przewalajace sie tylne kopuly chmur ZA postaciami
-  ctx.fillStyle = 'rgba(204, 251, 241, 0.36)';
-  for (let cx = 80; cx < ARENA_1_CONFIG.width + 200; cx += 340) {
-    const drift = Math.sin(animTime * 0.35 + cx * 0.008) * 38;
-    const bob = Math.cos(animTime * 0.45 + cx * 0.01) * 10;
-    ctx.beginPath();
-    ctx.ellipse(cx + drift, backY + 135 + bob, 230, 62, 0, 0, Math.PI * 2);
-    ctx.fill();
+  // Miekkie pierzaste chmury z radialnych gradientow (zero ostrych elips)
+  for (let i = 0; i < 14; i++) {
+    const baseX = i * 310 - 60;
+    const drift = Math.sin(animTime * 0.28 + i * 0.9) * 44;
+    const bob = Math.cos(animTime * 0.36 + i * 1.1) * 14;
+    const rx = 210 + (i % 3) * 65;
+    const ry = 76 + (i % 2) * 24;
+    drawFeatheredCloudPuff(ctx, baseX + drift, backY + 150 + bob, rx, ry, 0.42);
   }
 }
 
@@ -341,92 +189,111 @@ export function drawArena1WaterfallAndLedge(ctx, animTime = 0) {
   ctx.fillStyle = sillGrad;
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(94, 234, 212, 0.14)';
+  ctx.strokeStyle = 'rgba(94, 234, 212, 0.12)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Omszale progi rzeczne w glebi koryta
-  ctx.fillStyle = 'rgba(20, 83, 45, 0.72)';
+  // Omszale glazy koryta na cofniętym progu
+  ctx.fillStyle = 'rgba(20, 72, 42, 0.72)';
   ctx.beginPath();
-  ctx.ellipse(wf.x + 42, ledgeTop + 14, 34, 11, -0.08, 0, Math.PI * 2);
-  ctx.ellipse(wf.x + wf.w - 44, ledgeTop + 12, 36, 12, 0.08, 0, Math.PI * 2);
+  ctx.ellipse(wf.x + 44, ledgeTop + 14, 34, 11, -0.08, 0, Math.PI * 2);
+  ctx.ellipse(wf.x + wf.w - 46, ledgeTop + 12, 36, 12, 0.08, 0, Math.PI * 2);
   ctx.fill();
 
-  // Ciemny strumien cofniety na progu przed spadkiem
-  ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
+  // Woda naplywajaca w korycie nad progiem
+  ctx.fillStyle = 'rgba(125, 211, 252, 0.36)';
   ctx.beginPath();
-  ctx.moveTo(wf.x + 28, ledgeTop + 2);
-  ctx.lineTo(wf.x + wf.w - 28, ledgeTop + 2);
-  ctx.lineTo(wf.x + wf.w - 18, wf.topY + 12);
-  ctx.lineTo(wf.x + 18, wf.topY + 12);
+  ctx.moveTo(wf.x + 34, ledgeTop + 2);
+  ctx.lineTo(wf.x + wf.w - 34, ledgeTop + 2);
+  ctx.lineTo(wf.x + wf.w - 22, wf.topY + 12);
+  ctx.lineTo(wf.x + 22, wf.topY + 12);
   ctx.closePath();
   ctx.fill();
 
-  // 2. Glowny, wielowarstwowy strumien wodospadu opadajacy ze skalnego progu w morze chmur
-  const wfGrad = ctx.createLinearGradient(0, wf.topY, 0, wf.bottomY);
-  wfGrad.addColorStop(0.00, 'rgba(224, 242, 254, 0.85)');
-  wfGrad.addColorStop(0.18, 'rgba(125, 211, 252, 0.65)');
-  wfGrad.addColorStop(0.76, 'rgba(94, 234, 212, 0.44)');
-  wfGrad.addColorStop(1.00, 'rgba(204, 251, 241, 0.12)');
-  ctx.fillStyle = wfGrad;
-  ctx.fillRect(wf.x + 20, wf.topY + 4, wf.w - 40, wf.bottomY - wf.topY);
+  // 2. Organiczny wodospad o zmiekczonych krawedziach bocznych (koniec ze "szklanym szybem")
+  const streamLeft = wf.x + 6;
+  const streamW = wf.w - 12;
+  const streamMidX = wf.x + wf.w * 0.5;
+  const fallH = wf.bottomY - wf.topY;
 
-  // Spieniona korona w punkcie przelewu przez skalny prog
-  ctx.fillStyle = 'rgba(240, 249, 255, 0.78)';
-  for (let i = 0; i < 8; i++) {
-    const cx = wf.x + 32 + i * ((wf.w - 64) / 7);
-    const bob = Math.sin(animTime * 4.5 + i * 1.2) * 3;
-    ctx.beginPath();
-    ctx.ellipse(cx, wf.topY + 8 + bob, 20, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
+  // Poziomy gradient zmiekczajacy krawedzie wodospadu do alpha = 0 po obu stronach
+  const horizFade = ctx.createLinearGradient(streamLeft, 0, streamLeft + streamW, 0);
+  horizFade.addColorStop(0.00, 'rgba(125, 211, 252, 0)');
+  horizFade.addColorStop(0.18, 'rgba(125, 211, 252, 0.28)');
+  horizFade.addColorStop(0.50, 'rgba(186, 230, 253, 0.52)');
+  horizFade.addColorStop(0.82, 'rgba(94, 234, 212, 0.28)');
+  horizFade.addColorStop(1.00, 'rgba(94, 234, 212, 0)');
+  ctx.fillStyle = horizFade;
+
+  // Falowany, nieregularnie poszarpany kontur calego strumienia
+  const stepY = 120;
+  ctx.beginPath();
+  ctx.moveTo(streamLeft + 24, wf.topY + 2);
+  for (let y = wf.topY + 40; y <= wf.bottomY; y += stepY) {
+    const waveR = Math.sin(y * 0.009 - animTime * 3.1) * 14 + Math.cos(y * 0.021) * 6;
+    ctx.lineTo(streamLeft + streamW - 18 + waveR, y);
   }
+  for (let y = wf.bottomY; y >= wf.topY + 40; y -= stepY) {
+    const waveL = Math.cos(y * 0.008 - animTime * 2.8) * 14 + Math.sin(y * 0.019) * 6;
+    ctx.lineTo(streamLeft + 18 + waveL, y);
+  }
+  ctx.closePath();
+  ctx.fill();
 
-  // 3 warstwy smug spadajacej wody o roznych predkosciach i przezroczystosci
-  const streakLayers = [
-    { speed: 185, alpha: 0.28, width: 4.5, count: 5, segLen: 115 },
-    { speed: 275, alpha: 0.45, width: 3.0, count: 7, segLen: 88 },
-    { speed: 370, alpha: 0.62, width: 1.8, count: 9, segLen: 64 }
+  // 3. Falujace wstegi piany splywajace z roznymi predkosciami
+  const ribbonSpecs = [
+    { speed: 175, alpha: 0.26, width: 10, count: 4, phaseMul: 0.008 },
+    { speed: 265, alpha: 0.42, width: 5, count: 6, phaseMul: 0.014 },
+    { speed: 365, alpha: 0.58, width: 2.2, count: 8, phaseMul: 0.021 }
   ];
   ctx.lineCap = 'round';
-  for (let l = 0; l < streakLayers.length; l++) {
-    const sl = streakLayers[l];
-    ctx.strokeStyle = `rgba(240, 249, 255, ${sl.alpha})`;
-    ctx.lineWidth = sl.width;
-    ctx.beginPath();
-    for (let s = 0; s < sl.count; s++) {
-      const sx = wf.x + 34 + (s * (wf.w - 68)) / Math.max(1, sl.count - 1);
-      const offset = (animTime * sl.speed + s * 83 + l * 41) % 240;
-      for (let y = wf.topY + 10 + offset; y < wf.bottomY - 80; y += 240) {
-        ctx.moveTo(sx, y);
-        ctx.lineTo(sx, Math.min(wf.bottomY, y + sl.segLen));
+  for (let r = 0; r < ribbonSpecs.length; r++) {
+    const sp = ribbonSpecs[r];
+    ctx.strokeStyle = `rgba(240, 249, 255, ${sp.alpha})`;
+    ctx.lineWidth = sp.width;
+    for (let s = 0; s < sp.count; s++) {
+      const frac = (s + 0.5) / sp.count;
+      const baseX = wf.x + 34 + frac * (wf.w - 68);
+      const offset = (animTime * sp.speed + s * 91 + r * 43) % 240;
+      ctx.beginPath();
+      for (let y = wf.topY + 8 + offset; y < wf.bottomY - 80; y += 240) {
+        const yEnd = Math.min(wf.bottomY, y + 78);
+        const w0 = Math.sin(y * sp.phaseMul - animTime * 2.6 + s) * 8;
+        const w1 = Math.sin(yEnd * sp.phaseMul - animTime * 2.6 + s) * 8;
+        ctx.moveTo(baseX + w0, y);
+        ctx.lineTo(baseX + w1, yEnd);
       }
+      ctx.stroke();
     }
-    ctx.stroke();
   }
 
-  // Drobne krople/rozbryzgi na krawedzi klifu i chmura pary na dole przy Y ~ 3720..3820
+  // Spieniona korona na krawedzi skaly i drobne krople/rozbryzgi
+  drawFeatheredCloudPuff(ctx, streamMidX, wf.topY + 12, wf.w * 0.42, 22, 0.55);
   ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
-  for (let d = 0; d < 12; d++) {
-    const tDrop = (animTime * 1.2 + d * 0.23) % 1;
-    const dx = wf.x + 28 + ((d * 53) % (wf.w - 56)) + Math.sin(d + animTime * 3) * 6;
-    const dy = wf.topY + 12 + tDrop * 130;
+  for (let d = 0; d < 14; d++) {
+    const tDrop = (animTime * 1.15 + d * 0.21) % 1;
+    const dx = wf.x + 26 + ((d * 47) % (wf.w - 52)) + Math.sin(d + animTime * 3.2) * 8;
+    const dy = wf.topY + 10 + tDrop * 155;
     ctx.beginPath();
-    ctx.arc(dx, dy, 2.2 + (d % 2), 0, Math.PI * 2);
+    ctx.arc(dx, dy, 1.8 + (d % 3) * 0.7, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  const mistY = (ARENA_1_CONFIG.cloudFogY || 3680) + 45;
-  ctx.fillStyle = 'rgba(204, 251, 241, 0.48)';
+  // Gesta pulsujaca mgielka u podstawy wodospadu przy wejsciu w morze chmur
+  const mistBaseY = (ARENA_1_CONFIG.cloudFogY || 3680) + 52;
   for (let m = 0; m < 5; m++) {
-    const mx = wf.x + 20 + m * 55 + Math.sin(animTime * 1.4 + m) * 18;
-    const my = mistY + Math.cos(animTime * 1.8 + m) * 10;
-    ctx.beginPath();
-    ctx.ellipse(mx, my, 58, 28, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const mx = wf.x + 25 + m * 52 + Math.sin(animTime * 1.1 + m * 1.4) * 20;
+    const my = mistBaseY + Math.cos(animTime * 1.5 + m) * 14;
+    const pulse = 0.40 + 0.14 * Math.sin(animTime * 1.9 + m * 0.8);
+    drawFeatheredCloudPuff(ctx, mx, my, 85 + (m % 2) * 25, 42, pulse);
   }
 
-  // Delikatna mgielka atmosferyczna scalajaca prog z gornym tlem
-  ctx.fillStyle = 'rgba(134, 239, 172, 0.08)';
-  ctx.fillRect(ledgeLeft, ledgeTop, ledgeRight - ledgeLeft, 190);
+  // Pionowe wygladzenie dolu strumienia przed morzem chmur (bez ostrej poziomej krawedzi)
+  const tailFade = ctx.createLinearGradient(0, wf.bottomY - Math.min(260, fallH * 0.15), 0, wf.bottomY);
+  tailFade.addColorStop(0.0, 'rgba(204, 251, 241, 0)');
+  tailFade.addColorStop(1.0, 'rgba(204, 251, 241, 0.28)');
+  ctx.fillStyle = tailFade;
+  ctx.fillRect(streamLeft, wf.bottomY - 260, streamW, 260);
+
   ctx.restore();
 }

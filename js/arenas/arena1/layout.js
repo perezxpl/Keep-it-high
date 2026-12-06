@@ -444,34 +444,48 @@ export const ARENA_1_WATERFALL = {
 };
 
 // Kurtyna lian w waskiej szczelinie Rozerwanej Gory (~125 px wysokosci, 0 kolizji)
-function buildGapVineStrands(count, startX, endX, isFront) {
+// Nieregularne kepy gaszczu zamiast rownomiernych "krat"
+function buildGapVineStrands(xs, isFront) {
   const tornUpper = getMountainById('a1_torn_upper');
   const tornLower = getMountainById('a1_torn_lower');
   const upperBotLtoR = [...tornUpper.bottomPoints].reverse();
   const list = [];
-  const step = (endX - startX) / Math.max(1, count - 1);
-  for (let i = 0; i < count; i++) {
-    const x = Math.round(startX + i * step + Math.sin(i * 2.1 + (isFront ? 0.6 : 1.7)) * 16);
-    const topY = Math.round(samplePolylineY(upperBotLtoR, x) - 3);
-    const bottomY = Math.round(samplePolylineY(tornLower.surfacePoints, x) + 3);
+  for (let i = 0; i < xs.length; i++) {
+    const x = xs[i];
+    const h = Math.abs(Math.sin(i * 12.9898 + (isFront ? 1.7 : 4.3)) * 43758.5453) % 1;
+    const h2 = Math.abs(Math.sin(i * 78.233 + (isFront ? 2.9 : 0.7)) * 29143.21) % 1;
+    const topY = Math.round(samplePolylineY(upperBotLtoR, x) - 4);
+    const bottomY = Math.round(samplePolylineY(tornLower.surfacePoints, x) + 4);
     list.push({
       x,
       topY,
       bottomY,
-      thickness: isFront ? (3.0 + (i % 3) * 1.1) : (2.0 + (i % 2) * 0.9),
-      swayAmp: isFront ? (3.5 + (i % 3) * 1.1) : (2.2 + (i % 2) * 0.9),
-      swayFreq: isFront ? (1.1 + (i % 5) * 0.16) : (0.85 + (i % 4) * 0.14),
-      phase: (i * 0.87) % (Math.PI * 2),
-      curveBias: Math.sin(i * 1.9) * 8,
-      leafCount: isFront ? (2 + (i % 2)) : (1 + (i % 2))
+      thickness: isFront ? (1.8 + h * 2.6) : (1.4 + h * 1.6),
+      swayAmp: isFront ? (3.0 + h2 * 3.8) : (1.8 + h2 * 2.2),
+      swayFreq: isFront ? (0.95 + h * 0.75) : (0.75 + h * 0.55),
+      phase: (h * 6.283 + i * 0.71) % (Math.PI * 2),
+      curveBias: (h - 0.5) * 30,
+      curveBias2: (h2 - 0.5) * 24,
+      tone: i % 3,
+      hasCrossTendril: isFront && ((i % 4 === 1) || (i % 5 === 2)),
+      crossDx: (i % 2 === 0 ? 1 : -1) * (22 + Math.round(h2 * 24)),
+      leafCount: isFront ? (2 + Math.floor(h * 3)) : (1 + Math.floor(h2 * 2)),
+      leafSeed: h * 10 + h2
     });
   }
   return list;
 }
 
 export const ARENA_1_GAP_VINES = {
-  rear: buildGapVineStrands(10, 2190, 3410, false),
-  front: buildGapVineStrands(18, 2170, 3430, true)
+  rear: buildGapVineStrands([2195, 2224, 2365, 2392, 2610, 2825, 2862, 3145, 3365, 3402], false),
+  front: buildGapVineStrands([
+    2172, 2190, 2218, 2244,
+    2415, 2436, 2468,
+    2692, 2714, 2742,
+    2965, 2988, 3022,
+    3235, 3258,
+    3386, 3408, 3428
+  ], true)
 };
 
 // =========================================================================
