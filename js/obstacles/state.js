@@ -606,8 +606,13 @@ export function switchArena(arenaId, playerObj, botObj) {
   clearBulletCasings();
   clearExplosionParticles();
   clearBarrelExplosionParticles();
-  if (typeof window !== 'undefined' && typeof window.clearBulletRendererEffects === 'function') {
-    window.clearBulletRendererEffects();
+  if (typeof window !== 'undefined') {
+    if (Array.isArray(window.ARENA_3_WATER_SPLASHES)) window.ARENA_3_WATER_SPLASHES.length = 0;
+    if (Array.isArray(window.BRIDGE_SPLINTERS)) window.BRIDGE_SPLINTERS.length = 0;
+    if (Array.isArray(window.STONE_DEBRIS)) window.STONE_DEBRIS.length = 0;
+    if (typeof window.clearBulletRendererEffects === 'function') {
+      window.clearBulletRendererEffects();
+    }
   }
 
   const groundY = (typeof GROUND_Y === 'number' && GROUND_Y > 0) ? GROUND_Y : 1000;

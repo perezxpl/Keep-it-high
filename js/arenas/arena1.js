@@ -23,12 +23,16 @@ import {
 import {
   drawArena1Background,
   drawArena1Foreground,
-  drawArena1BackAirspace
+  drawArena1BackAirspace,
+  getArena1PerfTelemetry
 } from './arena1/renderer.js';
 import {
   initArena1GeometryCache,
   getArena1MountainCacheStatus
 } from './arena1/geometry.js';
+import {
+  prepareArena1BackgroundCache
+} from './arena1/background.js';
 
 export * from './arena1/state.js';
 export * from './arena1/geometry.js';
@@ -63,9 +67,13 @@ const arena1 = {
   reset() {
     resetArena1();
     initArena1GeometryCache();
+    prepareArena1BackgroundCache();
   },
   getMountainCacheStatus() {
     return getArena1MountainCacheStatus();
+  },
+  getPerfTelemetry() {
+    return getArena1PerfTelemetry();
   },
   update(dt, players) {
     updateArena1(dt, players);
@@ -96,6 +104,7 @@ if (typeof window !== 'undefined') {
   window.arena1 = arena1;
   window.arena1State = arena1State;
   window.drawArena1BackAirspace = drawArena1BackAirspace;
+  window.getArena1PerfTelemetry = getArena1PerfTelemetry;
   window.killByArena1Abyss = killByArena1Abyss;
 }
 

@@ -13,13 +13,16 @@ import {
 
 const ROCK_TILE_URL = 'assets/arena1_rock_tile.webp';
 const ROOTS_SHEET_URL = 'assets/arena1_roots_sheet.webp';
+const MOBILE_MAX_BUFFER_DIM = 960;
 
 const _mountainCache = new Map();
+const _coverCache = new Map();
 let _rockTileImg = null;
 let _rootsSheetImg = null;
 let _assetsInitDone = false;
-let _cachedCoverPattern = null;
-let _cachedCoverPatternCtx = null;
+let _cacheBuildCount = 0;
+let _lastDrawnMountains = 0;
+let _lastDrawnCovers = 0;
 
 function isImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -365,14 +368,20 @@ function renderMountainToContext(ctx, m, offX, offY) {
   drawNaturalJungleTurf(ctx, m, offX, offY, rng);
 }
 
-function getMountainCacheScale() {
-  if (typeof window === 'undefined') return 0.65;
+function isMobileArena1Viewport() {
+  if (typeof window === 'undefined') return false;
   const minDim = Math.min(window.innerWidth || 1920, window.innerHeight || 1080);
-  const isTouchMobile =
+  return (
     ('ontouchstart' in window) ||
     (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
-    minDim <= 768;
-  return isTouchMobile ? 0.56 : 0.65;
+    minDim <= 768
+  );
+}
+
+function getMountainCacheScale(logicalW = 1920, logicalH = 1080) {
+  if (!isMobileArena1Viewport()) return 0.65;
+  const maxLogical = Math.max(1, logicalW, logicalH);
+  return Math.min(0.54, MOBILE_MAX_BUFFER_DIM / maxLogical);
 }
 
 function getCameraWorldView(ctx, camera, padX = 80, padY = 100) {
@@ -407,18 +416,28 @@ function buildMountainCacheEntry(m) {
   const worldX = bounds.minX - padLeft;
   const worldY = bounds.minY - padTop;
 
-  const scale = getMountainCacheScale();
+  const isMobile = isMobileArena1Viewport();
+  const scale = getMountainCacheScale(logicalW, logicalH);
 
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(logicalW * scale));
-  canvas.height = Math.max(1, Math.round(logicalH * scale));
+  let pixelW = Math.max(1, Math.round(logicalW * scale));
+  let pixelH = Math.max(1, Math.round(logicalH * scale));
+  if (isMobile) {
+    pixelW = Math.min(MOBILE_MAX_BUFFER_DIM, pixelW);
+    pixelH = Math.min(MOBILE_MAX_BUFFER_DIM, pixelH);
+  }
+  canvas.width = pixelW;
+  canvas.height = pixelH;
   const octx = canvas.getContext('2d');
   if (!octx) return null;
 
-  if (scale !== 1.0) {
-    octx.scale(scale, scale);
+  const scaleX = pixelW / logicalW;
+  const scaleY = pixelH / logicalH;
+  if (scaleX !== 1.0 || scaleY !== 1.0) {
+    octx.scale(scaleX, scaleY);
   }
   renderMountainToContext(octx, m, -worldX, -worldY);
+  _cacheBuildCount++;
 
   return {
     canvas,
@@ -426,10 +445,100 @@ function buildMountainCacheEntry(m) {
     worldY,
     logicalW,
     logicalH,
-    pixelW: canvas.width,
-    pixelH: canvas.height,
-    scale
+    pixelW,
+    pixelH,
+    scale: Math.min(scaleX, scaleY)
   };
+}
+
+function renderCoverStageToContext(ctx, w, h, pad, damageTier) {
+  const ox = pad;
+  const oy = pad;
+
+  ctx.beginPath();
+  ctx.moveTo(ox + 5, oy + h);
+  ctx.lineTo(ox, oy + h * 0.44);
+  ctx.lineTo(ox + w * 0.20, oy + 3);
+  ctx.lineTo(ox + w * 0.56, oy);
+  ctx.lineTo(ox + w * 0.86, oy + 5);
+  ctx.lineTo(ox + w, oy + h * 0.48);
+  ctx.lineTo(ox + w - 4, oy + h);
+  ctx.closePath();
+
+  const bGrad = ctx.createLinearGradient(ox, oy, ox, oy + h);
+  bGrad.addColorStop(0.0, '#475569');
+  bGrad.addColorStop(1.0, '#1e293b');
+  ctx.fillStyle = bGrad;
+  ctx.fill();
+
+  if (isImageReady(_rockTileImg)) {
+    const pat = ctx.createPattern(_rockTileImg, 'repeat');
+    if (pat) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = pat;
+      ctx.fillRect(ox - 4, oy - 4, w + 8, h + 8);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
+      ctx.fillRect(ox, oy + h * 0.45, w, h * 0.55);
+      ctx.restore();
+    }
+  }
+
+  ctx.strokeStyle = '#091017';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Czapa naturalnego mchu na szczycie glazu
+  ctx.fillStyle = '#255231';
+  ctx.beginPath();
+  ctx.moveTo(ox + w * 0.14, oy + 8);
+  ctx.quadraticCurveTo(ox + w * 0.48, oy - 2, ox + w * 0.88, oy + 9);
+  ctx.quadraticCurveTo(ox + w * 0.72, oy + 18, ox + w * 0.54, oy + 12);
+  ctx.quadraticCurveTo(ox + w * 0.34, oy + 20, ox + w * 0.14, oy + 8);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#6c9350';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(ox + w * 0.20, oy + 4);
+  ctx.lineTo(ox + w * 0.56, oy + 1);
+  ctx.lineTo(ox + w * 0.83, oy + 5);
+  ctx.stroke();
+
+  if (damageTier >= 1) {
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ox + w * 0.48, oy + 6);
+    ctx.lineTo(ox + w * 0.36, oy + h * 0.52);
+    ctx.lineTo(ox + w * 0.54, oy + h - 4);
+    if (damageTier >= 2) {
+      ctx.moveTo(ox + w * 0.72, oy + 12);
+      ctx.lineTo(ox + w * 0.58, oy + h * 0.58);
+    }
+    ctx.stroke();
+  }
+}
+
+function buildCoverCacheEntry(cov) {
+  if (typeof document === 'undefined' || !cov) return null;
+  const pad = 8;
+  const logicalW = Math.ceil((cov.w || 72) + pad * 2);
+  const logicalH = Math.ceil((cov.h || 52) + pad * 2);
+  const stages = [];
+
+  for (let tier = 0; tier < 3; tier++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = logicalW;
+    canvas.height = logicalH;
+    const octx = canvas.getContext('2d');
+    if (!octx) return null;
+    renderCoverStageToContext(octx, cov.w || 72, cov.h || 52, pad, tier);
+    stages.push(canvas);
+  }
+  _cacheBuildCount++;
+  return { stages, pad, logicalW, logicalH };
 }
 
 export function initArena1GeometryCache() {
@@ -441,32 +550,45 @@ export function initArena1GeometryCache() {
     const entry = buildMountainCacheEntry(m);
     if (entry) _mountainCache.set(m.id, entry);
   }
+  for (let i = 0; i < ARENA_1_COVERS.length; i++) {
+    const cov = ARENA_1_COVERS[i];
+    if (!cov || _coverCache.has(cov.id)) continue;
+    const entry = buildCoverCacheEntry(cov);
+    if (entry) _coverCache.set(cov.id, entry);
+  }
   return _mountainCache;
 }
 
 export function resetArena1GeometryCache() {
   _mountainCache.clear();
-  _cachedCoverPattern = null;
-  _cachedCoverPatternCtx = null;
+  _coverCache.clear();
   return initArena1GeometryCache();
 }
 
 export function getArena1MountainCacheStatus() {
   let totalPixels = 0;
+  let maxBufferDim = 0;
   const buffers = [];
   for (const [id, entry] of _mountainCache.entries()) {
     const w = entry?.pixelW || entry?.canvas?.width || 0;
     const h = entry?.pixelH || entry?.canvas?.height || 0;
     const pixels = w * h;
     totalPixels += pixels;
+    if (w > maxBufferDim) maxBufferDim = w;
+    if (h > maxBufferDim) maxBufferDim = h;
     buffers.push({ id, width: w, height: h, pixels, bytes: pixels * 4 });
   }
   return {
     totalMountains: ARENA_1_MOUNTAINS.length,
     cachedCount: _mountainCache.size,
+    coverCachedCount: _coverCache.size,
     keys: Array.from(_mountainCache.keys()),
     totalPixels,
     estimatedGpuBytes: totalPixels * 4,
+    maxBufferDim,
+    cacheBuilds: _cacheBuildCount,
+    lastDrawnMountains: _lastDrawnMountains,
+    lastDrawnCovers: _lastDrawnCovers,
     buffers,
     rockTileLoaded: isImageReady(_rockTileImg),
     rootsSheetLoaded: isImageReady(_rootsSheetImg)
@@ -477,6 +599,7 @@ export function drawArena1Mountains(ctx, camera) {
   if (!ctx) return;
   ensureGeometryAssets();
   const view = getCameraWorldView(ctx, camera, 80, 120);
+  let drawn = 0;
 
   for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
     const m = ARENA_1_MOUNTAINS[i];
@@ -498,6 +621,7 @@ export function drawArena1Mountains(ctx, camera) {
         continue;
       }
       ctx.drawImage(entry.canvas, entry.worldX, entry.worldY, entry.logicalW, entry.logicalH);
+      drawn++;
     } else {
       const b = m._polyBounds || { minX: m.x, maxX: m.x + m.w, minY: m.y, maxY: m.y + m.h };
       if (
@@ -509,8 +633,10 @@ export function drawArena1Mountains(ctx, camera) {
         continue;
       }
       renderMountainToContext(ctx, m, 0, 0);
+      drawn++;
     }
   }
+  _lastDrawnMountains = drawn;
 }
 
 export function drawArena1MossyCovers(ctx, camera) {
@@ -520,16 +646,7 @@ export function drawArena1MossyCovers(ctx, camera) {
     : ARENA_1_COVERS;
 
   const view = getCameraWorldView(ctx, camera, 40, 40);
-  let rockPattern = null;
-  if (isImageReady(_rockTileImg)) {
-    if (_cachedCoverPattern && _cachedCoverPatternCtx === ctx) {
-      rockPattern = _cachedCoverPattern;
-    } else {
-      rockPattern = ctx.createPattern(_rockTileImg, 'repeat');
-      _cachedCoverPattern = rockPattern;
-      _cachedCoverPatternCtx = ctx;
-    }
-  }
+  let drawn = 0;
 
   for (let i = 0; i < activeList.length; i++) {
     const c = activeList[i];
@@ -543,65 +660,37 @@ export function drawArena1MossyCovers(ctx, camera) {
       continue;
     }
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(c.x + 5, c.y + c.h);
-    ctx.lineTo(c.x, c.y + c.h * 0.44);
-    ctx.lineTo(c.x + c.w * 0.20, c.y + 3);
-    ctx.lineTo(c.x + c.w * 0.56, c.y);
-    ctx.lineTo(c.x + c.w * 0.86, c.y + 5);
-    ctx.lineTo(c.x + c.w, c.y + c.h * 0.48);
-    ctx.lineTo(c.x + c.w - 4, c.y + c.h);
-    ctx.closePath();
-
-    ctx.fillStyle = '#334155';
-    ctx.fill();
-
-    if (rockPattern) {
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = rockPattern;
-      ctx.fillRect(c.x - 4, c.y - 4, c.w + 8, c.h + 8);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
-      ctx.fillRect(c.x, c.y + c.h * 0.45, c.w, c.h * 0.55);
-      ctx.restore();
+    let entry = _coverCache.get(c.id);
+    if (!entry && typeof document !== 'undefined') {
+      entry = buildCoverCacheEntry(c);
+      if (entry) _coverCache.set(c.id, entry);
     }
 
-    ctx.strokeStyle = '#091017';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
+    const hpRatio = c.maxHp > 0 ? (c.hp / c.maxHp) : 1;
+    const tier = hpRatio < 0.40 ? 2 : (hpRatio < 0.75 ? 1 : 0);
 
-    // Czapa naturalnego mchu na szczycie glazu
-    ctx.fillStyle = '#255231';
-    ctx.beginPath();
-    ctx.moveTo(c.x + c.w * 0.14, c.y + 8);
-    ctx.quadraticCurveTo(c.x + c.w * 0.48, c.y - 2, c.x + c.w * 0.88, c.y + 9);
-    ctx.quadraticCurveTo(c.x + c.w * 0.72, c.y + 18, c.x + c.w * 0.54, c.y + 12);
-    ctx.quadraticCurveTo(c.x + c.w * 0.34, c.y + 20, c.x + c.w * 0.14, c.y + 8);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = '#6c9350';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(c.x + c.w * 0.20, c.y + 4);
-    ctx.lineTo(c.x + c.w * 0.56, c.y + 1);
-    ctx.lineTo(c.x + c.w * 0.83, c.y + 5);
-    ctx.stroke();
-
-    if (c.hp < c.maxHp * 0.75) {
-      ctx.strokeStyle = '#090d14';
-      ctx.lineWidth = 2;
+    if (entry && entry.stages[tier]) {
+      // ZERO ctx.clip(), ZERO createPattern(), ZERO gradientow na glownym canvasie!
+      ctx.drawImage(entry.stages[tier], c.x - entry.pad, c.y - entry.pad, entry.logicalW, entry.logicalH);
+      drawn++;
+    } else {
+      // Prosty fallback bez clip() i bez createPattern() dla srodowisk bez DOM
+      ctx.fillStyle = '#334155';
       ctx.beginPath();
-      ctx.moveTo(c.x + c.w * 0.48, c.y + 6);
-      ctx.lineTo(c.x + c.w * 0.36, c.y + c.h * 0.52);
-      ctx.lineTo(c.x + c.w * 0.54, c.y + c.h - 4);
-      if (c.hp < c.maxHp * 0.4) {
-        ctx.moveTo(c.x + c.w * 0.72, c.y + 12);
-        ctx.lineTo(c.x + c.w * 0.58, c.y + c.h * 0.58);
-      }
+      ctx.moveTo(c.x + 5, c.y + c.h);
+      ctx.lineTo(c.x, c.y + c.h * 0.44);
+      ctx.lineTo(c.x + c.w * 0.20, c.y + 3);
+      ctx.lineTo(c.x + c.w * 0.56, c.y);
+      ctx.lineTo(c.x + c.w * 0.86, c.y + 5);
+      ctx.lineTo(c.x + c.w, c.y + c.h * 0.48);
+      ctx.lineTo(c.x + c.w - 4, c.y + c.h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#091017';
+      ctx.lineWidth = 2.2;
       ctx.stroke();
+      drawn++;
     }
-    ctx.restore();
   }
+  _lastDrawnCovers = drawn;
 }

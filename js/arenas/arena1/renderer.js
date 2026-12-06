@@ -15,17 +15,39 @@ import {
 } from './state.js';
 import {
   drawArena1Mountains,
-  drawArena1MossyCovers
+  drawArena1MossyCovers,
+  getArena1MountainCacheStatus
 } from './geometry.js';
 import {
   drawArena1BackAirspace,
   drawArena1BackgroundLayers,
   drawArena1BackClouds,
   drawArena1WaterfallAndLedge,
-  drawFeatheredCloudPuff
+  drawFeatheredCloudPuff,
+  getArena1BackgroundStatus
 } from './background.js';
 
 export { drawArena1BackAirspace };
+
+let _lastFrameSaveDelta = 0;
+
+export function getArena1PerfTelemetry() {
+  const geom = getArena1MountainCacheStatus();
+  const bg = getArena1BackgroundStatus();
+  const totalBuilds = (geom.cacheBuilds || 0) + (bg.cacheBuilds || 0);
+  const bgLabel = (bg.srcW > 0 && bg.srcH > 0) ? `${bg.srcW}x${bg.srcH}` : 'fallback';
+  const summary = `mtns=${geom.lastDrawnMountains}/${geom.totalMountains}, covers=${geom.lastDrawnCovers}, bgSrc=${bgLabel}, cacheBuilds=${totalBuilds}, saveDelta=${_lastFrameSaveDelta}`;
+  return {
+    mtns: geom.lastDrawnMountains,
+    totalMtns: geom.totalMountains,
+    covers: geom.lastDrawnCovers,
+    bgSrc: bgLabel,
+    cacheBuilds: totalBuilds,
+    saveDelta: _lastFrameSaveDelta,
+    maxBufferDim: geom.maxBufferDim,
+    summary
+  };
+}
 
 function getRendererWorldView(ctx, camera, padX = 80, padY = 100) {
   if (!camera || typeof camera !== 'object') {
@@ -337,22 +359,26 @@ export function drawArena1Background(ctx, camera) {
   drawArena1BackgroundLayers(ctx, camera, time);
 
   // WARSTWA 2: PLAN GRY (world-space, ZA postaciami)
+  _lastFrameSaveDelta = 1;
   ctx.save();
-  ctx.scale(zoom, zoom);
-  ctx.translate(-camX, -camY);
+  try {
+    ctx.scale(zoom, zoom);
+    ctx.translate(-camX, -camY);
 
-  drawArena1BackClouds(ctx, camera, time);
-  drawArena1WaterfallAndLedge(ctx, camera, time);
-  drawGapVineSet(ctx, ARENA_1_GAP_VINES.rear, arena1State.gapVineStates.rear, time, false, view);
+    drawArena1BackClouds(ctx, camera, time);
+    drawArena1WaterfallAndLedge(ctx, camera, time);
+    drawGapVineSet(ctx, ARENA_1_GAP_VINES.rear, arena1State.gapVineStates.rear, time, false, view);
 
-  drawArena1Mountains(ctx, camera);
+    drawArena1Mountains(ctx, camera);
 
-  for (let i = 0; i < ARENA_1_VINE_CHAINS.length; i++) {
-    drawBraidedVineChain(ctx, ARENA_1_VINE_CHAINS[i], time, view);
+    for (let i = 0; i < ARENA_1_VINE_CHAINS.length; i++) {
+      drawBraidedVineChain(ctx, ARENA_1_VINE_CHAINS[i], time, view);
+    }
+    drawArena1MossyCovers(ctx, camera);
+  } finally {
+    ctx.restore();
+    _lastFrameSaveDelta = 0;
   }
-  drawArena1MossyCovers(ctx, camera);
-
-  ctx.restore();
 }
 
 export function drawArena1Foreground(ctx, camera) {
@@ -365,13 +391,18 @@ export function drawArena1Foreground(ctx, camera) {
   const hasClouds = view.bottom >= fogY - 40;
   if (!hasGap && !hasClouds) return;
 
+  _lastFrameSaveDelta = 1;
   ctx.save();
-  // WARSTWA 3: REAKTYWNA KURTYNA LIAN + PRZEDNIA WARSTWA CHMUR (PO postaciach)
-  if (hasGap) {
-    drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, time, true, view);
+  try {
+    // WARSTWA 3: REAKTYWNA KURTYNA LIAN + PRZEDNIA WARSTWA CHMUR (PO postaciach)
+    if (hasGap) {
+      drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, time, true, view);
+    }
+    if (hasClouds) {
+      drawForegroundCloudSea(ctx, time, view);
+    }
+  } finally {
+    ctx.restore();
+    _lastFrameSaveDelta = 0;
   }
-  if (hasClouds) {
-    drawForegroundCloudSea(ctx, time, view);
-  }
-  ctx.restore();
 }

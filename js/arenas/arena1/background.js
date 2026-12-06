@@ -15,7 +15,9 @@ const BG_IMAGE_URL = 'assets/arena1_bg.webp';
 export function drawArena1BackAirspace(ctx, camera, animTime) {}
 
 let _bgImg = null;
+let _bgMobileCanvas = null;
 let _bgLoadInit = false;
+let _bgCacheBuilds = 0;
 let _softPuffCanvas = null;
 let _waterfallSillCanvas = null;
 
@@ -23,10 +25,46 @@ function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
 }
 
+function isMobileBgViewport() {
+  if (typeof window === 'undefined') return false;
+  const minDim = Math.min(window.innerWidth || 1920, window.innerHeight || 1080);
+  return (
+    ('ontouchstart' in window) ||
+    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
+    minDim <= 768
+  );
+}
+
+function bakeMobileBackgroundCanvas() {
+  if (!isBgImageReady(_bgImg) || typeof document === 'undefined') return null;
+  if (_bgMobileCanvas) return _bgMobileCanvas;
+  const maxW = 1024;
+  const maxH = 576;
+  const iw = _bgImg.naturalWidth;
+  const ih = _bgImg.naturalHeight;
+  const ratio = Math.min(1, maxW / iw, maxH / ih);
+  const tw = Math.max(1, Math.round(iw * ratio));
+  const th = Math.max(1, Math.round(ih * ratio));
+  const off = document.createElement('canvas');
+  off.width = tw;
+  off.height = th;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+  octx.drawImage(_bgImg, 0, 0, iw, ih, 0, 0, tw, th);
+  _bgMobileCanvas = off;
+  _bgCacheBuilds++;
+  return _bgMobileCanvas;
+}
+
 function ensureBackgroundAsset() {
   if (_bgLoadInit || typeof Image === 'undefined') return;
   _bgLoadInit = true;
   const img = new Image();
+  img.onload = () => {
+    if (isBgImageReady(img) && isMobileBgViewport()) {
+      bakeMobileBackgroundCanvas();
+    }
+  };
   img.onerror = () => {};
   img.src = BG_IMAGE_URL;
   _bgImg = img;
@@ -34,6 +72,31 @@ function ensureBackgroundAsset() {
 
 if (typeof window !== 'undefined') {
   ensureBackgroundAsset();
+}
+
+export function prepareArena1BackgroundCache() {
+  ensureBackgroundAsset();
+  if (typeof document === 'undefined') return;
+  getSoftCloudPuffCanvas();
+  getWaterfallSillCanvas(ARENA_1_WATERFALL);
+  if (isBgImageReady(_bgImg) && isMobileBgViewport() && !_bgMobileCanvas) {
+    bakeMobileBackgroundCanvas();
+  }
+}
+
+export function getArena1BackgroundStatus() {
+  const useMobile = isMobileBgViewport() && !!_bgMobileCanvas;
+  const activeSrc = useMobile ? _bgMobileCanvas : (isBgImageReady(_bgImg) ? _bgImg : null);
+  const srcW = activeSrc ? (activeSrc.naturalWidth || activeSrc.width || 0) : 0;
+  const srcH = activeSrc ? (activeSrc.naturalHeight || activeSrc.height || 0) : 0;
+  return {
+    srcW,
+    srcH,
+    isMobileBaked: useMobile,
+    hasPuffCache: !!_softPuffCanvas,
+    hasSillCache: !!_waterfallSillCanvas,
+    cacheBuilds: _bgCacheBuilds
+  };
 }
 
 function getWorldViewBounds(ctx, camera, padX = 80, padY = 80) {
@@ -187,26 +250,61 @@ export function drawArena1BackgroundLayers(ctx, camera, animTime = 0) {
   const viewW = (camera && typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (W / zoom);
   const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (H / zoom);
 
-  // Malarskie tlo arena1_bg.webp z przycinaniem zrodla (9-arg drawImage, 0 nadrysowywania poza ekranem)
+  // Malarskie tlo arena1_bg.webp z przycinaniem do granic swiata [0..4000] i twardym clampem zrodla
+  let bgSrc = null;
   if (isBgImageReady(_bgImg)) {
-    const iw = _bgImg.naturalWidth;
-    const ih = _bgImg.naturalHeight;
-    const targetW = W * 1.24;
-    const targetH = H * 1.24;
-    const coverScale = Math.max(targetW / iw, targetH / ih);
-    const drawW = iw * coverScale;
-    const drawH = ih * coverScale;
+    if (isMobileBgViewport()) {
+      bgSrc = _bgMobileCanvas || bakeMobileBackgroundCanvas() || _bgImg;
+    } else {
+      bgSrc = _bgImg;
+    }
+  }
 
-    const maxCamX = Math.max(1, (ARENA_1_CONFIG.width || 4000) - viewW);
-    const maxCamY = Math.max(1, (ARENA_1_CONFIG.height || 4000) - viewH);
-    const nx = Math.max(0, Math.min(1, camX / maxCamX));
-    const ny = Math.max(0, Math.min(1, camY / maxCamY));
+  if (bgSrc) {
+    const srcW = bgSrc.naturalWidth || bgSrc.width || 0;
+    const srcH = bgSrc.naturalHeight || bgSrc.height || 0;
+    const worldW = ARENA_1_CONFIG.width || 4000;
+    const worldH = ARENA_1_CONFIG.height || 4000;
 
-    const sx = (nx * (drawW - W)) / coverScale;
-    const sy = (ny * (drawH - H)) / coverScale;
-    const sw = W / coverScale;
-    const sh = H / coverScale;
-    ctx.drawImage(_bgImg, sx, sy, sw, sh, 0, 0, W, H);
+    // Przytnij widoczny obszar swiata do [0..worldW, 0..worldH] (nie rysuj tla pod czarnym marginesem dotykowym)
+    const visWorldL = Math.max(0, camX);
+    const visWorldR = Math.min(worldW, camX + viewW);
+    const visWorldT = Math.max(0, camY);
+    const visWorldB = Math.min(worldH, camY + viewH);
+
+    if (srcW > 0 && srcH > 0 && visWorldR > visWorldL && visWorldB > visWorldT) {
+      const destX = Math.max(0, ((visWorldL - camX) / Math.max(1, viewW)) * W);
+      const destY = Math.max(0, ((visWorldT - camY) / Math.max(1, viewH)) * H);
+      const destR = Math.min(W, ((visWorldR - camX) / Math.max(1, viewW)) * W);
+      const destB = Math.min(H, ((visWorldB - camY) / Math.max(1, viewH)) * H);
+      const destW = destR - destX;
+      const destH = destB - destY;
+
+      if (destW > 0.5 && destH > 0.5) {
+        const targetW = W * 1.24;
+        const targetH = H * 1.24;
+        const coverScale = Math.max(targetW / srcW, targetH / srcH);
+        const drawW = srcW * coverScale;
+        const drawH = srcH * coverScale;
+
+        const maxCamX = Math.max(1, worldW - viewW);
+        const maxCamY = Math.max(1, worldH - viewH);
+        const nx = Math.max(0, Math.min(1, camX / maxCamX));
+        const ny = Math.max(0, Math.min(1, camY / maxCamY));
+
+        const rawSx = (nx * (drawW - W) + destX) / coverScale;
+        const rawSy = (ny * (drawH - H) + destY) / coverScale;
+        const rawSw = destW / coverScale;
+        const rawSh = destH / coverScale;
+
+        const sx = Math.max(0, Math.min(srcW - 1, rawSx));
+        const sy = Math.max(0, Math.min(srcH - 1, rawSy));
+        const sw = Math.max(1, Math.min(srcW - sx, rawSw));
+        const sh = Math.max(1, Math.min(srcH - sy, rawSh));
+
+        ctx.drawImage(bgSrc, sx, sy, sw, sh, destX, destY, destW, destH);
+      }
+    }
   } else {
     drawFallbackAltitudeGradient(ctx, W, H, camY, viewH);
   }

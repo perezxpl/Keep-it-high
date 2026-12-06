@@ -35,7 +35,23 @@ globalThis.document = {
 globalThis.Image = class {
   constructor() {
     this.complete = true;
-    this.src = '';
+    this.naturalWidth = 1920;
+    this.naturalHeight = 1080;
+    this._src = '';
+  }
+  get src() { return this._src; }
+  set src(val) {
+    this._src = val;
+    if (String(val).includes('rock_tile')) {
+      this.naturalWidth = 512;
+      this.naturalHeight = 512;
+    } else if (String(val).includes('roots_sheet')) {
+      this.naturalWidth = 1024;
+      this.naturalHeight = 512;
+    } else {
+      this.naturalWidth = 1920;
+      this.naturalHeight = 1080;
+    }
   }
 };
 globalThis.performance = { now: () => Date.now() };
@@ -90,11 +106,14 @@ const {
   drawArena1BackAirspace,
   drawArena1BackgroundLayers,
   drawArena1BackClouds,
-  drawArena1WaterfallAndLedge
+  drawArena1WaterfallAndLedge,
+  prepareArena1BackgroundCache,
+  getArena1BackgroundStatus
 } = await import('../js/arenas/arena1/background.js');
 const {
   drawArena1Background,
-  drawArena1Foreground
+  drawArena1Foreground,
+  getArena1PerfTelemetry
 } = await import('../js/arenas/arena1/renderer.js');
 const { normalizeCameraArenaKey, getArenaCameraProfile, getArenaVisualBounds } = await import('../js/camera.js');
 const { BRIEFING_ARENAS } = await import('../js/ui/uiState.js');
@@ -452,31 +471,60 @@ assert.ok(
 globalThis.innerWidth = 1113;
 globalThis.innerHeight = 513;
 resetArena1GeometryCache();
+prepareArena1BackgroundCache();
 const mobileCache = getArena1MountainCacheStatus();
 assert.strictEqual(mobileCache.cachedCount, 8, 'Wszystkie 8 bryl gor musi trafic do offscreen cache na mobile');
+assert.strictEqual(mobileCache.coverCachedCount, 2, 'Oba glazy isCover musza byc wypieczone w offscreen cache');
 assert.ok(
   mobileCache.totalPixels <= 3_000_000,
   `Budzet pikseli cache gor na mobile 1113x513 przekracza 3.0M px: ${mobileCache.totalPixels}`
 );
+assert.ok(
+  mobileCache.maxBufferDim <= 960,
+  `Maksymalny wymiar pojedynczego bufora gory na mobile przekracza 960 px: ${mobileCache.maxBufferDim}`
+);
+const mobileBgStatus = getArena1BackgroundStatus();
+assert.strictEqual(mobileBgStatus.isMobileBaked, true, 'Na mobile tlo musi byc wypieczone do lekkiego offscreen canvasu');
+assert.ok(
+  mobileBgStatus.srcW <= 1024 && mobileBgStatus.srcH <= 576,
+  `Bufor tla mobile przekracza 1024x576: ${mobileBgStatus.srcW}x${mobileBgStatus.srcH}`
+);
 console.log(
-  `Budzet offscreen cache 8 gor: desktop=${(desktopCache.totalPixels / 1e6).toFixed(2)}M px (${(desktopCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB), mobile=${(mobileCache.totalPixels / 1e6).toFixed(2)}M px (${(mobileCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB)`
+  `Budzet offscreen cache 8 gor: desktop=${(desktopCache.totalPixels / 1e6).toFixed(2)}M px (${(desktopCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB), mobile=${(mobileCache.totalPixels / 1e6).toFixed(2)}M px (${(mobileCache.estimatedGpuBytes / (1024 * 1024)).toFixed(2)} MB, maxDim=${mobileCache.maxBufferDim}px, bgSrc=${mobileBgStatus.srcW}x${mobileBgStatus.srcH})`
 );
 
-// 7c. Frustum culling dla kamery w gornym lewym rogu (daleko od chmur, wodospadu i szczeliny)
+// 7c. Frustum culling oraz twarde gwarancje braku sticky Skia fallback i bilansu save/restore
 const makeSpyCtx = () => {
   const counts = {
+    save: 0,
+    restore: 0,
+    clip: 0,
+    createPattern: 0,
     drawImage: 0,
     fillRect: 0,
     fill: 0,
     stroke: 0,
     createLinearGradient: 0,
-    createRadialGradient: 0
+    createRadialGradient: 0,
+    drawImage9Calls: []
   };
   const ctx = {
     ...mockCtx,
     globalAlpha: 1,
     canvas: { width: 1113, height: 513, clientWidth: 1113, clientHeight: 513 },
-    drawImage: () => { counts.drawImage++; },
+    save: () => { counts.save++; },
+    restore: () => { counts.restore++; },
+    clip: () => { counts.clip++; },
+    createPattern: () => { counts.createPattern++; return {}; },
+    drawImage: (...args) => {
+      counts.drawImage++;
+      if (args.length === 9) {
+        const [img, sx, sy, sw, sh, dx, dy, dw, dh] = args;
+        const srcW = img?.naturalWidth || img?.width || 0;
+        const srcH = img?.naturalHeight || img?.height || 0;
+        counts.drawImage9Calls.push({ sx, sy, sw, sh, dx, dy, dw, dh, srcW, srcH });
+      }
+    },
     fillRect: () => { counts.fillRect++; },
     fill: () => { counts.fill++; },
     stroke: () => { counts.stroke++; },
@@ -519,16 +567,76 @@ assert.ok(
   `Frustum culling gor musi rysowac tylko widoczne gory (< 8), narysowano: ${mtnSpy.counts.drawImage}`
 );
 
-const bgSpy = makeSpyCtx();
-drawArena1Background(bgSpy.ctx, upperLeftCam);
-assert.strictEqual(
-  bgSpy.counts.createRadialGradient,
-  0,
-  'W petli klatki tla nie wolno alokowac createRadialGradient'
+// 7d. 4 kluczowe kamery (overscroll lewy -580, Polnocny Szczyt z glazami, prawa krawedz, nad chmurami)
+const criticalCameras = [
+  { label: 'lewy_gorny_overscroll', cam: { x: -580, y: 0, zoom: 0.65, viewWidth: 1712, viewHeight: 789 } },
+  { label: 'polnocny_szczyt_z_glazami', cam: { x: 75, y: 305, zoom: 0.65, viewWidth: 1712, viewHeight: 789 } },
+  { label: 'prawa_krawedz', cam: { x: 2600, y: 300, zoom: 0.65, viewWidth: 1712, viewHeight: 789 } },
+  { label: 'nad_chmurami', cam: { x: 1000, y: 3200, zoom: 0.65, viewWidth: 1712, viewHeight: 789 } }
+];
+
+for (const { label, cam } of criticalCameras) {
+  const frameSpy = makeSpyCtx();
+  drawArena1Background(frameSpy.ctx, cam);
+  drawArena1Foreground(frameSpy.ctx, cam);
+
+  assert.strictEqual(
+    frameSpy.counts.save,
+    frameSpy.counts.restore,
+    `Niezbalansowane ctx.save/restore w kamerze ${label}: save=${frameSpy.counts.save}, restore=${frameSpy.counts.restore}`
+  );
+  assert.strictEqual(
+    frameSpy.counts.clip,
+    0,
+    `Zakaz ctx.clip() na glownym kontekscie w kamerze ${label} (wykryto ${frameSpy.counts.clip})`
+  );
+  assert.strictEqual(
+    frameSpy.counts.createPattern,
+    0,
+    `Zakaz ctx.createPattern() na glownym kontekscie w kamerze ${label} (wykryto ${frameSpy.counts.createPattern})`
+  );
+  assert.strictEqual(
+    frameSpy.counts.createRadialGradient,
+    0,
+    `Zakaz ctx.createRadialGradient() na glownym kontekscie w kamerze ${label}`
+  );
+
+  assert.ok(frameSpy.counts.drawImage9Calls.length >= 1, `Oczekiwano 9-arg drawImage tla w kamerze ${label}`);
+  for (const call of frameSpy.counts.drawImage9Calls) {
+    assert.ok(call.sx >= 0, `${label}: ujemne sx=${call.sx}`);
+    assert.ok(call.sy >= 0, `${label}: ujemne sy=${call.sy}`);
+    assert.ok(call.sw > 0, `${label}: niepoprawne sw=${call.sw}`);
+    assert.ok(call.sh > 0, `${label}: niepoprawne sh=${call.sh}`);
+    assert.ok(call.sx + call.sw <= call.srcW + 1e-6, `${label}: sx+sw (${call.sx + call.sw}) > srcW (${call.srcW})`);
+    assert.ok(call.sy + call.sh <= call.srcH + 1e-6, `${label}: sy+sh (${call.sy + call.sh}) > srcH (${call.srcH})`);
+  }
+}
+
+// 7e. Telemetria Perf Blackbox dla ARENA_1 oraz czyszczenie starych czasteczek Areny 3 przy switchArena
+const northPeakSpy = makeSpyCtx();
+drawArena1Background(northPeakSpy.ctx, { x: 75, y: 305, zoom: 0.65, viewWidth: 1712, viewHeight: 789 });
+const perfTel = getArena1PerfTelemetry();
+assert.ok(perfTel.covers >= 1, `Na Polnocnym Szczycie powinny byc narysowane glazy isCover (covers=${perfTel.covers})`);
+assert.strictEqual(perfTel.saveDelta, 0, 'saveDelta w telemetrii musi wynosic 0');
+assert.ok(
+  perfTel.summary.includes('mtns=') &&
+  perfTel.summary.includes('covers=') &&
+  perfTel.summary.includes('bgSrc=') &&
+  perfTel.summary.includes('cacheBuilds=') &&
+  perfTel.summary.includes('saveDelta=0'),
+  `Niekompletny format telemetrii Stan Areny: ${perfTel.summary}`
 );
+
+globalThis.ARENA_3_WATER_SPLASHES = new Array(24).fill({});
+globalThis.BRIDGE_SPLINTERS = new Array(40).fill({});
+globalThis.STONE_DEBRIS = new Array(10).fill({});
+switchArena('ARENA_1', player);
+assert.strictEqual(globalThis.ARENA_3_WATER_SPLASHES.length, 0, 'switchArena(ARENA_1) musi wyczyscic stare ARENA_3_WATER_SPLASHES');
+assert.strictEqual(globalThis.BRIDGE_SPLINTERS.length, 0, 'switchArena(ARENA_1) musi wyczyscic stare BRIDGE_SPLINTERS');
+assert.strictEqual(globalThis.STONE_DEBRIS.length, 0, 'switchArena(ARENA_1) musi wyczyscic stare STONE_DEBRIS');
 
 globalThis.document.createElement = origCreateElement;
 globalThis.innerWidth = 1920;
 globalThis.innerHeight = 1080;
 
-console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury, budzet GPU i frustum culling zaliczone.');
+console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury, budzet GPU, brak sticky clip/pattern i frustum culling zaliczone.');

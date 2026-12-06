@@ -326,9 +326,14 @@ function createSnapshotEntry(now, timingSource) {
     }
   }
 
-  // Stan mostu i pylonów na Arenie 3
+  // Stan Areny (Arena 1: telemetria potoku GPU, Arena 3: most i pylony)
   let bridgeStatus = 'N/A';
-  if (curArenaId.includes('arena-3') || curArenaId.includes('ARENA_3')) {
+  if (curArenaId.includes('arena-1') || curArenaId.includes('ARENA_1')) {
+    if (typeof window !== 'undefined' && typeof window.getArena1PerfTelemetry === 'function') {
+      const a1 = window.getArena1PerfTelemetry();
+      bridgeStatus = a1?.summary || 'ARENA_1';
+    }
+  } else if (curArenaId.includes('arena-3') || curArenaId.includes('ARENA_3')) {
     const pylons = (typeof window !== 'undefined' && window.ARENA_3_PYLONS) ? window.ARENA_3_PYLONS : null;
     const bridgeBlocks = (typeof window !== 'undefined' && Array.isArray(window.ARENA_3_BRIDGE_BLOCKS)) ? window.ARENA_3_BRIDGE_BLOCKS : [];
     const rampBlocks = (typeof window !== 'undefined' && Array.isArray(window.ARENA_3_RAMP_BLOCKS)) ? window.ARENA_3_RAMP_BLOCKS : [];
