@@ -1206,44 +1206,59 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
       }
     }
 
-    // 4. Pierwsza faza lotu pociskow 2.5D (z < 0.86, ZA 9 brylami gor — mniejsze i lekko przydymione mgla)
+    // 4. Pierwsza faza lotu pociskow 2.5D (z < 0.86, ZA 9 brylami gor — smukla igla w mgle)
     if (hasBackProjs) {
       const baseLen = VTOL_GUNSHIP_MINIGUN.tracerLength;
-      ctx.lineCap = 'round';
+      ctx.lineJoin = 'miter';
+      ctx.lineCap = 'butt';
       for (let i = 0; i < st.projectiles.length; i++) {
         const p = st.projectiles[i];
         if (p.z >= fgLayerZ) continue;
         const sc = p.scale || VTOL_GUNSHIP_MINIGUN.minScale;
-        const tLen = baseLen * (0.48 + 0.52 * sc);
+        const lenPx = baseLen * (0.48 + 0.52 * sc) * zoom;
+        const halfW = Math.max(0.85, 1.55 * sc * zoom);
         const sx1 = (p.x - camX) * zoom;
         const sy1 = (p.y - camY) * zoom;
-        const sx0 = (p.x - p.dirX * tLen - camX) * zoom;
-        const sy0 = (p.y - p.dirY * tLen - camY) * zoom;
+        const perpX = -p.dirY;
+        const perpY = p.dirX;
+        const shX = sx1 - p.dirX * (lenPx * 0.20);
+        const shY = sy1 - p.dirY * (lenPx * 0.20);
+        const tailX = sx1 - p.dirX * lenPx;
+        const tailY = sy1 - p.dirY * lenPx;
         const fogFade = clamp(0.56 + 0.44 * ((p.z - 0.72) / 0.28), 0.52, 0.90);
+
+        ctx.globalAlpha = 0.24 * fogFade;
+        ctx.strokeStyle = '#121822';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(sx1 - p.dirX * (lenPx * 0.80), sy1 - p.dirY * (lenPx * 0.80));
+        ctx.lineTo(sx1 - p.dirX * (lenPx * 1.45), sy1 - p.dirY * (lenPx * 1.45));
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.88 * fogFade;
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(sx1, sy1);
+        ctx.lineTo(shX + perpX * halfW, shY + perpY * halfW);
+        ctx.lineTo(tailX, tailY);
+        ctx.lineTo(shX - perpX * halfW, shY - perpY * halfW);
+        ctx.closePath();
+        ctx.fill();
 
         ctx.globalAlpha = 0.72 * fogFade;
         ctx.strokeStyle = '#0f121a';
-        ctx.lineWidth = Math.max(2.4, 5.4 * sc * zoom);
-        ctx.beginPath();
-        ctx.moveTo(sx0, sy0);
-        ctx.lineTo(sx1, sy1);
+        ctx.lineWidth = 1.0;
         ctx.stroke();
 
-        ctx.globalAlpha = 0.90 * fogFade;
-        ctx.strokeStyle = '#ff6b00';
-        ctx.lineWidth = Math.max(1.4, 3.0 * sc * zoom);
+        ctx.globalAlpha = 0.94 * fogFade;
+        ctx.fillStyle = '#fffbeb';
         ctx.beginPath();
-        ctx.moveTo(sx0, sy0);
-        ctx.lineTo(sx1, sy1);
-        ctx.stroke();
-
-        ctx.globalAlpha = 0.95 * fogFade;
-        ctx.strokeStyle = '#fffbeb';
-        ctx.lineWidth = Math.max(0.9, 1.5 * sc * zoom);
-        ctx.beginPath();
-        ctx.moveTo((p.x - p.dirX * (tLen * 0.55) - camX) * zoom, (p.y - p.dirY * (tLen * 0.55) - camY) * zoom);
-        ctx.lineTo(sx1, sy1);
-        ctx.stroke();
+        ctx.moveTo(sx1, sy1);
+        ctx.lineTo(shX + perpX * (halfW * 0.45), shY + perpY * (halfW * 0.45));
+        ctx.lineTo(sx1 - p.dirX * (lenPx * 0.55), sy1 - p.dirY * (lenPx * 0.55));
+        ctx.lineTo(shX - perpX * (halfW * 0.45), shY - perpY * (halfW * 0.45));
+        ctx.closePath();
+        ctx.fill();
       }
     }
   } finally {
@@ -1317,46 +1332,56 @@ export function drawArena1AirshipCombatWorld(ctx) {
     // 1. Widoczne, uciekalne pole razenia miniguna (bez lasera snajperskiego)
     drawVtolDangerZone(ctx, st.gunship);
 
-    // 2. Druga faza lotu pociskow 2.5D (z >= 0.86, PRZED gorami i postaciami — pelna skala i kontrast)
+    // 2. Druga faza lotu pociskow 2.5D (z >= 0.86, PRZED gorami i postaciami — smukla igla predkosci)
     if (st.projectiles.length > 0) {
       const baseLen = VTOL_GUNSHIP_MINIGUN.tracerLength;
       const fgLayerZ = VTOL_GUNSHIP_MINIGUN.fgLayerZ;
-      ctx.lineCap = 'round';
+      ctx.lineJoin = 'miter';
+      ctx.lineCap = 'butt';
       for (let i = 0; i < st.projectiles.length; i++) {
         const p = st.projectiles[i];
         if (p.z < fgLayerZ) continue;
         const sc = p.scale || 1.0;
-        const len = baseLen * (0.55 + 0.50 * sc);
-        const tx0 = p.x - p.dirX * len;
-        const ty0 = p.y - p.dirY * len;
+        const len = baseLen * (0.62 + 0.52 * sc);
+        const halfW = Math.max(1.1, 1.65 * sc);
+        const perpX = -p.dirY;
+        const perpY = p.dirX;
+        const shX = p.x - p.dirX * (len * 0.20);
+        const shY = p.y - p.dirY * (len * 0.20);
+        const tailX = p.x - p.dirX * len;
+        const tailY = p.y - p.dirY * len;
 
-        ctx.globalAlpha = 0.88;
-        ctx.strokeStyle = '#0f121a';
-        ctx.lineWidth = Math.max(3.8, 6.4 * sc);
+        ctx.globalAlpha = 0.26;
+        ctx.strokeStyle = '#121822';
+        ctx.lineWidth = 1.0;
         ctx.beginPath();
-        ctx.moveTo(tx0, ty0);
-        ctx.lineTo(p.x, p.y);
+        ctx.moveTo(p.x - p.dirX * (len * 0.82), p.y - p.dirY * (len * 0.82));
+        ctx.lineTo(p.x - p.dirX * (len * 1.50), p.y - p.dirY * (len * 1.50));
         ctx.stroke();
 
-        ctx.globalAlpha = 0.96;
-        ctx.strokeStyle = '#ff6b00';
-        ctx.lineWidth = Math.max(2.2, 3.6 * sc);
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = '#f97316';
         ctx.beginPath();
-        ctx.moveTo(tx0, ty0);
-        ctx.lineTo(p.x, p.y);
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(shX + perpX * halfW, shY + perpY * halfW);
+        ctx.lineTo(tailX, tailY);
+        ctx.lineTo(shX - perpX * halfW, shY - perpY * halfW);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.globalAlpha = 0.80;
+        ctx.strokeStyle = '#0f121a';
+        ctx.lineWidth = 1.1;
         ctx.stroke();
 
         ctx.globalAlpha = 1.0;
-        ctx.strokeStyle = '#fffbeb';
-        ctx.lineWidth = Math.max(1.1, 1.8 * sc);
-        ctx.beginPath();
-        ctx.moveTo(p.x - p.dirX * (len * 0.62), p.y - p.dirY * (len * 0.62));
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-
         ctx.fillStyle = '#fffbeb';
         ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.max(1.6, 2.2 * sc), 0, Math.PI * 2);
+        ctx.moveTo(p.x - p.dirX * 0.8, p.y - p.dirY * 0.8);
+        ctx.lineTo(shX + perpX * (halfW * 0.46), shY + perpY * (halfW * 0.46));
+        ctx.lineTo(p.x - p.dirX * (len * 0.55), p.y - p.dirY * (len * 0.55));
+        ctx.lineTo(shX - perpX * (halfW * 0.46), shY - perpY * (halfW * 0.46));
+        ctx.closePath();
         ctx.fill();
       }
     }

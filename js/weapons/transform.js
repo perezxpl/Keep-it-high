@@ -15,7 +15,7 @@ export const WEAPONS = {
     auto: true,             // Ciągły ogień przy trzymaniu LPM / drążka
     fireRate: 6,            // Strzał co 6 klatek (~10 strz./s przy 60 FPS)
     damage: 13,
-    bulletSpeed: 25,
+    bulletSpeed: 39,
     spread: 0.042,          // Bazowy rozrzut w radianach
     crouchSpreadMult: 0.55, // Redukcja rozrzutu w kucaniu (-45%)
     recoil: 0.65,           // Siła odrzutu wizualnego
@@ -41,7 +41,7 @@ export const WEAPONS = {
     auto: false,            // Semi-auto
     fireRate: 35,           // Odstęp między wystrzałami
     damage: 9,              // Obrażenia na pojedynczy śrut
-    bulletSpeed: 21,
+    bulletSpeed: 32,
     spread: 0.165,          // Stożek śrutu
     crouchSpreadMult: 0.65,
     recoil: 2.5,            // Silny odrzut wizualny
@@ -68,7 +68,7 @@ export const WEAPONS = {
     fireRate: 68,           // Cooldown klatek (~1.13s między strzałami)
     cooldown: 68,
     damage: 90,             // Potężne obrażenia .50 BMG
-    bulletSpeed: 52.0,      // Ponaddźwiękowa balistyka w stylu Soldat
+    bulletSpeed: 78.0,      // Ponaddźwiękowa balistyka w stylu Soldat
     spread: 0.003,          // Bezwzględna precyzja
     crouchSpreadMult: 0.35, // Niemal zero rozrzutu w przysiadzie / leżeniu
     recoil: 4.8,            // Silny wizualny odrzut
@@ -131,7 +131,7 @@ export const WEAPONS = {
     auto: true,
     fireRate: 3,            // ~20 strzalow / s przy 60 FPS
     damage: 12,             // 12 dmg na pocisk (potezna fala ognia)
-    bulletSpeed: 28,        // Pocisk 7.62x51mm
+    bulletSpeed: 44,        // Pocisk 7.62x51mm
     spread: 0.022,          // Zwarta smuga ognia w osi luf
     crouchSpreadMult: 0.65, // Lepsze skupienie w przysiadzie
     recoil: 0.45,           // Lekki odrzut wizualny
@@ -160,7 +160,7 @@ export const WEAPONS = {
     auto: false,             // Semi-auto precyzyjny pistolet bojowy (pojedynczy strzał na kliknięcie)
     fireRate: 18,            // Realistyczny cykl spustu semi-auto (~3.3 strzałów/s przy 60 FPS)
     damage: 24,              // 4-5 celnych trafień eliminuje cel (100 HP), headshot x2.25 = 54
-    bulletSpeed: 30,         // Szybki pocisk 9x19mm Parabellum
+    bulletSpeed: 45,         // Szybki pocisk 9x19mm Parabellum
     spread: 0.020,           // Wysoka celność pierwszego strzału
     crouchSpreadMult: 0.60,
     recoil: 1.1,             // Sprężysty odrzut zamka blowback
@@ -188,7 +188,7 @@ export const WEAPONS = {
     auto: false,
     fireRate: 28,
     damage: 55,
-    bulletSpeed: 38,
+    bulletSpeed: 56,
     spread: 0.012,
     crouchSpreadMult: 0.50,
     recoil: 2.6,
@@ -218,7 +218,7 @@ export const WEAPONS = {
     auto: false,
     fireRate: 20,
     damage: 12,
-    bulletSpeed: 22,
+    bulletSpeed: 33,
     spread: 0.22,
     crouchSpreadMult: 0.70,
     recoil: 3.2,

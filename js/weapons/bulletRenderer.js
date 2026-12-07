@@ -714,17 +714,18 @@ export function drawBullets(ctx) {
   // 4b. Strumień płomieni miotacza ognia w locie (Flame Streams)
   drawFlamethrowerStreams(ctx, camera);
 
-  // 5. Wysokokontrastowe 3-warstwowe smugacze z kompensacja zoomu (100% GPU-safe, source-over)
+  // 5. Smukle, szpiczaste igly predkosci (4-punktowe wielokaty, 100% GPU-safe, source-over)
   const activeBullets = bullets;
   if (!activeBullets || activeBullets.length === 0) return;
 
-  const zoomScale = Math.min(1.85, Math.max(1, 1 / Math.max(0.35, zoom)));
-  const casingColor = 'rgba(15, 18, 26, 0.88)';
-  const headHaloColor = 'rgba(15, 18, 26, 0.92)';
+  const zoomScale = Math.min(1.22, Math.max(1, 0.85 / Math.max(0.45, zoom)));
+  const outlineColor = 'rgba(15, 18, 26, 0.78)';
+  const airWakeColor = 'rgba(18, 24, 34, 0.24)';
 
   ctx.save();
   try {
-    ctx.lineCap = 'round';
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
 
     for (let i = 0; i < activeBullets.length; i++) {
       const b = activeBullets[i];
@@ -735,102 +736,80 @@ export function drawBullets(ctx) {
 
       const dirX = b.vx / spd;
       const dirY = b.vy / spd;
-      const isSniper = b.isSniper || b.weaponId === 'SNIPER';
-      const isShotgun = b.weaponId === 'SHOTGUN' || b.weaponId === 'SAWED_OFF';
-      const prof = getBallisticProfile(b.weaponId);
+      const perpX = -dirY;
+      const perpY = dirX;
+      const wId = b.weaponId || 'AK47';
+      const isSniper = !!(b.isSniper || wId === 'SNIPER');
+      const isShotgun = (wId === 'SHOTGUN' || wId === 'SAWED_OFF');
+      const isPistol = (wId === 'GLOCK');
+      const isRevolver = (wId === 'REVOLVER');
 
-      const baseLen = Math.max(16, spd * (prof.tracerLengthMult || 0.90));
-      const tracerLen = baseLen * (1 + (zoomScale - 1) * 0.28);
-      const tailX = b.x - dirX * tracerLen;
-      const tailY = b.y - dirY * tracerLen;
-
+      // Smukla polowa szerokosci i dlugosc igly zalezna od klasy broni
+      let halfW;
+      let needleLen;
       if (isSniper) {
-        // =====================================================================
-        // POCISK SNAJPERSKI BARRETT .50 - WYSOKOKONTRASTOWA SMUGA KOBALTOWA
-        // =====================================================================
-        const bodyW = Math.max(2.6, (prof.midWidth || 1.8) * 1.45) * zoomScale;
-        const casingW = bodyW + 2.8 * zoomScale;
-        const coreW = Math.max(1.25, (prof.coreWidth || 1.0) * 1.25) * zoomScale;
-        const tipR = Math.max(2.2, (prof.tipRadius || 1.6) * 1.35) * zoomScale;
-
-        // Warstwa 1: Ciemna obwodka kontrastowa wycinajaca smuge z jasnego nieba/chmur
-        ctx.strokeStyle = casingColor;
-        ctx.lineWidth = casingW;
-        ctx.beginPath();
-        ctx.moveTo(tailX, tailY);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-
-        // Warstwa 2: Gleboki, nasycony kobalt/blekit (nie zlewa sie z jasnym niebem)
-        ctx.strokeStyle = b.color || '#0284c7';
-        ctx.lineWidth = bodyW;
-        ctx.beginPath();
-        ctx.moveTo(tailX + dirX * (tracerLen * 0.12), tailY + dirY * (tracerLen * 0.12));
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-
-        // Warstwa 3: Jasny rdzen na czole pocisku + wyrazna glowica w ciemnym obrysie
-        ctx.strokeStyle = '#f0f9ff';
-        ctx.lineWidth = coreW;
-        ctx.beginPath();
-        ctx.moveTo(tailX + dirX * (tracerLen * 0.55), tailY + dirY * (tracerLen * 0.55));
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-
-        ctx.fillStyle = headHaloColor;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, tipR + 1.3 * zoomScale, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, tipR, 0, Math.PI * 2);
-        ctx.fill();
+        halfW = 1.7 * zoomScale;
+        needleLen = Math.max(85, Math.min(120, spd * 1.35));
+      } else if (isShotgun) {
+        halfW = 1.05 * zoomScale;
+        needleLen = Math.max(20, Math.min(30, spd * 0.78));
+      } else if (isPistol) {
+        halfW = 1.2 * zoomScale;
+        needleLen = Math.max(34, Math.min(46, spd * 0.88));
+      } else if (isRevolver) {
+        halfW = 1.4 * zoomScale;
+        needleLen = Math.max(42, Math.min(54, spd * 0.90));
       } else {
-        // =====================================================================
-        // BRONIE STANDARDOWE (AK-47, MINIGUN, REVOLVER, GLOCK, SHOTGUN, SAWED-OFF)
-        // =====================================================================
-        const baseBody = prof.bodyWidth || 1.5;
-        const bodyW = Math.max(isShotgun ? 1.9 : 2.15, baseBody * 1.38) * zoomScale;
-        const casingW = bodyW + 2.6 * zoomScale;
-        const coreW = Math.max(1.0, (prof.coreWidth || 0.85) * 1.2) * zoomScale;
-        const tipR = Math.max(1.75, (prof.tipRadius || 1.1) * 1.35) * zoomScale;
-        const bodyColor = b.color || (isShotgun ? '#ea580c' : '#ff6b00');
-
-        // Warstwa 1: Ciemna obwodka kontrastowa (casing) pod cala smuga
-        ctx.strokeStyle = casingColor;
-        ctx.lineWidth = casingW;
-        ctx.beginPath();
-        ctx.moveTo(tailX, tailY);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-
-        // Warstwa 2: Nasycony korpus bursztynowo-pomaranczowy (pelne krycie >= 0.94)
-        ctx.strokeStyle = bodyColor;
-        ctx.lineWidth = bodyW;
-        ctx.beginPath();
-        ctx.moveTo(tailX + dirX * (tracerLen * 0.14), tailY + dirY * (tracerLen * 0.14));
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-
-        // Warstwa 3: Jasny rdzen na przedniej czesci smugi + wyrazny czubek pocisku
-        ctx.strokeStyle = '#fffbeb';
-        ctx.lineWidth = coreW;
-        ctx.beginPath();
-        ctx.moveTo(tailX + dirX * (tracerLen * 0.60), tailY + dirY * (tracerLen * 0.60));
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-
-        ctx.fillStyle = headHaloColor;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, tipR + 1.15 * zoomScale, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#fffbeb';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, tipR, 0, Math.PI * 2);
-        ctx.fill();
+        halfW = 1.3 * zoomScale;
+        needleLen = Math.max(46, Math.min(64, spd * 1.35));
       }
+
+      const tipX = b.x;
+      const tipY = b.y;
+      const shDist = needleLen * 0.20;
+      const shX = tipX - dirX * shDist;
+      const shY = tipY - dirY * shDist;
+      const tailX = tipX - dirX * needleLen;
+      const tailY = tipY - dirY * needleLen;
+
+      // Warstwa 1: Ultra-cienka smuga rozcinanego powietrza za ogonem igly (air-wake)
+      ctx.strokeStyle = airWakeColor;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(tipX - dirX * (needleLen * 0.82), tipY - dirY * (needleLen * 0.82));
+      ctx.lineTo(tipX - dirX * (needleLen * 1.55), tipY - dirY * (needleLen * 1.55));
+      ctx.stroke();
+
+      // Warstwa 2: Ostry 4-punktowy wielokat igly (czubek 0 px -> bark 20% -> ogon 0 px)
+      const bodyColor = b.color || (isSniper ? '#0284c7' : (isShotgun ? '#ea580c' : '#f97316'));
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(shX + perpX * halfW, shY + perpY * halfW);
+      ctx.lineTo(tailX, tailY);
+      ctx.lineTo(shX - perpX * halfW, shY - perpY * halfW);
+      ctx.closePath();
+      ctx.fill();
+
+      // Warstwa 3: Cienki, ostry kontur miter wycinajacy igle z jasnych chmur
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = isSniper ? 1.25 : 1.1;
+      ctx.stroke();
+
+      // Wewnetrzna, jeszcze wezsza igla goracego rdzenia w przedniej polowie grotu
+      const coreLen = needleLen * 0.54;
+      const coreShDist = coreLen * 0.26;
+      const coreHalfW = halfW * 0.48;
+      const coreShX = tipX - dirX * coreShDist;
+      const coreShY = tipY - dirY * coreShDist;
+      ctx.fillStyle = isSniper ? '#f0f9ff' : '#fffbeb';
+      ctx.beginPath();
+      ctx.moveTo(tipX - dirX * 0.8, tipY - dirY * 0.8);
+      ctx.lineTo(coreShX + perpX * coreHalfW, coreShY + perpY * coreHalfW);
+      ctx.lineTo(tipX - dirX * coreLen, tipY - dirY * coreLen);
+      ctx.lineTo(coreShX - perpX * coreHalfW, coreShY - perpY * coreHalfW);
+      ctx.closePath();
+      ctx.fill();
     }
   } finally {
     ctx.restore();

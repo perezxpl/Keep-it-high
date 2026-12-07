@@ -272,22 +272,49 @@ function getActiveCoversList() {
   return ARENA_1_COVERS;
 }
 
+function segmentIntersectsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const checks = [
+    [-dx, x0 - rx],
+    [dx, rx + rw - x0],
+    [-dy, y0 - ry],
+    [dy, ry + rh - y0]
+  ];
+  for (let i = 0; i < 4; i++) {
+    const p = checks[i][0];
+    const q = checks[i][1];
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
 export function handleArena1BulletHit(bullet) {
   if (!bullet) return false;
   if (bullet.y >= ARENA_1_CONFIG.abyssDeathY) {
     return true;
   }
 
+  const x0 = (typeof bullet.prevX === 'number') ? bullet.prevX : bullet.x;
+  const y0 = (typeof bullet.prevY === 'number') ? bullet.prevY : bullet.y;
   const covers = getActiveCoversList();
   for (let i = 0; i < covers.length; i++) {
     const cov = covers[i];
     if (!cov || cov.solid === false || cov.intact === false || cov.hp <= 0) continue;
-    if (
-      bullet.x >= cov.x &&
-      bullet.x <= cov.x + cov.w &&
-      bullet.y >= cov.y &&
-      bullet.y <= cov.y + cov.h
-    ) {
+    if (segmentIntersectsRect(x0, y0, bullet.x, bullet.y, cov.x, cov.y, cov.w, cov.h)) {
       const dmg = (typeof bullet.damage === 'number' && bullet.damage > 0) ? bullet.damage : 22;
       cov.hp = Math.max(0, cov.hp - dmg);
       spawnConcreteDebris(bullet.x, bullet.y, 4, (bullet.vx || 0) * -0.1, -1.5);
