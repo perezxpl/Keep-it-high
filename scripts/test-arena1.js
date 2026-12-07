@@ -118,6 +118,7 @@ const {
   ARENA_1_VINE_CHAINS,
   ARENA_1_VINES,
   ARENA_1_COVERS,
+  ARENA_1_WATERFALL,
   ARENA_1_GAP_VINES
 } = await import('../js/arenas/arena1/layout.js');
 const {
@@ -740,6 +741,35 @@ assert.strictEqual(
   wfSpy.counts.drawImage + wfSpy.counts.fillRect + wfSpy.counts.fill + wfSpy.counts.stroke,
   0,
   'Wodospad musi byc w pelni wyciety poza kamera'
+);
+
+// Wariant A: wodospad zakotwiczony na prawej krawedzi a1_east_cliff_left (0 px w pustej szczelinie, 0 kolizji, 0 GPU violations)
+const eastLeft = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_east_cliff_left');
+const eastRight = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_east_cliff_right');
+const eastLeftMaxX = eastLeft.x + eastLeft.w;
+assert.strictEqual(ARENA_1_WATERFALL.anchorMountainId, 'a1_east_cliff_left');
+assert.ok(ARENA_1_WATERFALL.w >= 48 && ARENA_1_WATERFALL.w <= 72, `Szerokosc kaskady poza [48, 72]: ${ARENA_1_WATERFALL.w}`);
+assert.ok(
+  ARENA_1_WATERFALL.x >= eastLeft.x && (ARENA_1_WATERFALL.x + ARENA_1_WATERFALL.w) <= eastLeftMaxX,
+  `Zrodlo wodospadu [${ARENA_1_WATERFALL.x}, ${ARENA_1_WATERFALL.x + ARENA_1_WATERFALL.w}] musi lezec na a1_east_cliff_left (maxX=${eastLeftMaxX}), NIE w szczelinie przed ${eastRight.x}`
+);
+assert.ok(
+  !arena1.platforms.some(p => p.id === 'a1_waterfall' || p.type === 'waterfall'),
+  'Wodospad musi byc w 100% wizualny (bez obiektow kolizyjnych)'
+);
+assert.strictEqual(
+  hasClearLineOfSight(ARENA_1_WATERFALL.x + 10, ARENA_1_WATERFALL.rockDetachY + 90, eastRight.x - 20, ARENA_1_WATERFALL.rockDetachY + 90),
+  true,
+  'Strumien wodospadu ponizej skaly NIE moze blokowac pociskow ani LoS'
+);
+const wfVisSpy = makeSpyCtx();
+drawArena1WaterfallAndLedge(wfVisSpy.ctx, { x: 2600, y: 300, zoom: 0.65, viewWidth: 1712, viewHeight: 789 }, 1.25);
+assert.ok(wfVisSpy.counts.drawImage + wfVisSpy.counts.stroke > 0, 'Widoczny wodospad musi rysowac tafla/strugi');
+assert.strictEqual(wfVisSpy.counts.save, wfVisSpy.counts.restore, 'Wodospad musi bilansowac save/restore');
+assert.strictEqual(
+  wfVisSpy.counts.clip + wfVisSpy.counts.createPattern + wfVisSpy.counts.createLinearGradient + wfVisSpy.counts.createRadialGradient,
+  0,
+  'Wodospad nie moze uzywac clip/pattern/gradientow w petli klatki'
 );
 
 const mtnSpy = makeSpyCtx();

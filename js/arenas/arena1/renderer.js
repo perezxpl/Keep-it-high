@@ -328,10 +328,10 @@ export function drawArena1Background(ctx, camera) {
     ctx.translate(-camX, -camY);
 
     drawArena1BackClouds(ctx, camera, time);
-    drawArena1WaterfallAndLedge(ctx, camera, time);
     drawGapVineSet(ctx, ARENA_1_GAP_VINES.rear, arena1State.gapVineStates.rear, time, false, view);
 
     drawArena1Mountains(ctx, camera);
+    drawArena1WaterfallAndLedge(ctx, camera, time);
 
     for (let i = 0; i < ARENA_1_VINE_CHAINS.length; i++) {
       drawBraidedVineChain(ctx, ARENA_1_VINE_CHAINS[i], time, view);

@@ -31,6 +31,8 @@ let _bgLoadInit = false;
 let _bgCacheBuilds = 0;
 let _softPuffCanvas = null;
 let _softSprayPuffCanvas = null;
+let _waterfallSheetCanvas = null;
+let _waterfallTailCanvas = null;
 
 function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -92,6 +94,8 @@ export function prepareArena1BackgroundCache() {
   if (typeof document === 'undefined') return;
   getSoftCloudPuffCanvas();
   getSoftSprayPuffCanvas();
+  getWaterfallSheetCanvas();
+  getWaterfallTailCanvas();
   if (isBgImageReady(_bgImg) && isMobileBgViewport() && !_bgMobileCanvas) {
     bakeMobileBackgroundCanvas();
   }
@@ -174,6 +178,48 @@ function getSoftSprayPuffCanvas() {
 
   _softSprayPuffCanvas = off;
   return _softSprayPuffCanvas;
+}
+
+function getWaterfallSheetCanvas() {
+  if (_waterfallSheetCanvas || typeof document === 'undefined') return _waterfallSheetCanvas;
+  const off = document.createElement('canvas');
+  off.width = 64;
+  off.height = 64;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const grad = octx.createLinearGradient(0, 0, off.width, 0);
+  grad.addColorStop(0.00, 'rgba(130, 206, 224, 0.0)');
+  grad.addColorStop(0.16, 'rgba(154, 222, 236, 0.24)');
+  grad.addColorStop(0.38, 'rgba(202, 240, 248, 0.44)');
+  grad.addColorStop(0.54, 'rgba(232, 249, 253, 0.52)');
+  grad.addColorStop(0.76, 'rgba(182, 232, 242, 0.34)');
+  grad.addColorStop(0.90, 'rgba(138, 212, 226, 0.14)');
+  grad.addColorStop(1.00, 'rgba(130, 206, 224, 0.0)');
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, off.width, off.height);
+
+  _waterfallSheetCanvas = off;
+  return _waterfallSheetCanvas;
+}
+
+function getWaterfallTailCanvas() {
+  if (_waterfallTailCanvas || typeof document === 'undefined') return _waterfallTailCanvas;
+  const off = document.createElement('canvas');
+  off.width = 64;
+  off.height = 64;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const grad = octx.createLinearGradient(0, 0, 0, off.height);
+  grad.addColorStop(0.00, 'rgba(226, 247, 252, 0.0)');
+  grad.addColorStop(0.55, 'rgba(214, 248, 246, 0.18)');
+  grad.addColorStop(1.00, 'rgba(204, 251, 241, 0.36)');
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, off.width, off.height);
+
+  _waterfallTailCanvas = off;
+  return _waterfallTailCanvas;
 }
 
 function drawFeatheredSprayPuff(ctx, cx, cy, rx, ry, alpha = 0.55) {
@@ -356,141 +402,163 @@ export function drawArena1WaterfallAndLedge(ctx, cameraOrTime, animTime = 0) {
   const wf = ARENA_1_WATERFALL;
   const view = getWorldViewBounds(ctx, camera, 80, 80);
 
-  // Frustum culling calego wodospadu i progu skalnego
+  // Frustum culling calego wodospadu zakotwiczonego na a1_east_cliff_left
   if (
-    view.right < wf.x - 60 ||
-    view.left > wf.x + wf.w + 60 ||
-    view.bottom < wf.topY - 40 ||
+    view.right < wf.x - 48 ||
+    view.left > wf.x + wf.w + 48 ||
+    view.bottom < wf.topY - 36 ||
     view.top > wf.bottomY + 120
   ) {
     return;
   }
 
   ctx.save();
+  try {
+    const streamMidX = wf.x + wf.w * 0.5;
+    const detachY = wf.rockDetachY || (wf.topY + 360);
+    const fallH = wf.bottomY - wf.topY;
+    const visTopY = Math.max(wf.topY + 2, view.top - 90);
+    const visBotY = Math.min(wf.bottomY, view.bottom + 90);
 
-  // 1. Organiczny, miekko wtopiony strumien wodospadu za omszalymi brzegami Wschodniego Klifu
-  //    (zero geometrycznego klina, plynny zanik poziomy do alpha=0 po obu stronach)
-  const streamLeft = wf.x - 12;
-  const streamW = wf.w + 24;
-  const streamMidX = wf.x + wf.w * 0.5;
-  const fallH = wf.bottomY - wf.topY;
-  const visTopY = Math.max(wf.topY + 4, Math.floor((view.top - 120) / 120) * 120);
-  const visBotY = Math.min(wf.bottomY, Math.ceil((view.bottom + 120) / 120) * 120);
-
-  if (visBotY > visTopY) {
-    const horizFade = ctx.createLinearGradient(streamLeft, 0, streamLeft + streamW, 0);
-    horizFade.addColorStop(0.00, 'rgba(148, 214, 226, 0)');
-    horizFade.addColorStop(0.15, 'rgba(148, 214, 226, 0.14)');
-    horizFade.addColorStop(0.36, 'rgba(192, 236, 245, 0.34)');
-    horizFade.addColorStop(0.50, 'rgba(226, 247, 252, 0.44)');
-    horizFade.addColorStop(0.66, 'rgba(186, 233, 242, 0.32)');
-    horizFade.addColorStop(0.85, 'rgba(148, 214, 226, 0.14)');
-    horizFade.addColorStop(1.00, 'rgba(148, 214, 226, 0)');
-    ctx.fillStyle = horizFade;
-
-    const stepY = 120;
-    ctx.beginPath();
-    if (visTopY <= wf.topY + 20) {
-      ctx.moveTo(streamLeft + 18, wf.topY + 14);
-      ctx.quadraticCurveTo(streamMidX, wf.topY - 2, streamLeft + streamW - 18, wf.topY + 16);
-    } else {
-      ctx.moveTo(streamLeft + 16, visTopY);
-      ctx.lineTo(streamLeft + streamW - 16, visTopY);
-    }
-    for (let y = visTopY + 40; y <= visBotY; y += stepY) {
-      const waveR = Math.sin(y * 0.009 - time * 3.1) * 14 + Math.cos(y * 0.021) * 6;
-      ctx.lineTo(streamLeft + streamW - 14 + waveR, y);
-    }
-    for (let y = visBotY; y >= visTopY + 40; y -= stepY) {
-      const waveL = Math.cos(y * 0.008 - time * 2.8) * 14 + Math.sin(y * 0.019) * 6;
-      ctx.lineTo(streamLeft + 14 + waveL, y);
-    }
-    ctx.closePath();
-    ctx.fill();
-
-    // 2. Polprzezroczyste falujace strugi splywajace w dol (3 warstwy glebokosci)
-    const ribbonSpecs = [
-      { speed: 175, alpha: 0.24, width: 11, count: 5, phaseMul: 0.008 },
-      { speed: 265, alpha: 0.38, width: 5.5, count: 6, phaseMul: 0.014 },
-      { speed: 365, alpha: 0.56, width: 2.2, count: 7, phaseMul: 0.021 }
-    ];
-    ctx.lineCap = 'round';
-    for (let r = 0; r < ribbonSpecs.length; r++) {
-      const sp = ribbonSpecs[r];
-      ctx.strokeStyle = `rgba(244, 251, 255, ${sp.alpha})`;
-      ctx.lineWidth = sp.width;
+    // 1. Krotki, mokry pas skaly pod progiem przelewu + zaokraglona krawedz zalamania na trawiastym grzbiecie
+    if (view.top < wf.topY + 220 && view.bottom > wf.topY - 36) {
+      ctx.fillStyle = 'rgba(14, 44, 54, 0.30)';
       ctx.beginPath();
-      for (let s = 0; s < sp.count; s++) {
-        const frac = (s + 0.5) / sp.count;
-        const baseX = wf.x + 24 + frac * (wf.w - 48);
-        const offset = (time * sp.speed + s * 91 + r * 43) % 240;
-        const firstStep = Math.max(0, Math.floor((visTopY - (wf.topY + 8 + offset)) / 240));
-        const startY = wf.topY + 8 + offset + firstStep * 240;
-        const maxY = Math.min(wf.bottomY - 80, visBotY);
-        for (let y = startY; y < maxY; y += 240) {
-          const yEnd = Math.min(wf.bottomY, y + 84);
-          const w0 = Math.sin(y * sp.phaseMul - time * 2.6 + s) * 8;
-          const w1 = Math.sin(yEnd * sp.phaseMul - time * 2.6 + s) * 8;
-          ctx.moveTo(baseX + w0, y);
-          ctx.lineTo(baseX + w1, yEnd);
+      ctx.moveTo(wf.x - 6, wf.topY + 4);
+      ctx.quadraticCurveTo(streamMidX, wf.topY - 5, wf.x + wf.w + 6, wf.topY + 5);
+      ctx.lineTo(wf.x + wf.w + 2, wf.topY + 36);
+      ctx.quadraticCurveTo(streamMidX, wf.topY + 44, wf.x - 2, wf.topY + 36);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 2. Polprzezroczysta tafla wodospadu (pre-baked offscreen sprite, ZERO gradientow w petli klatki)
+    if (visBotY > visTopY) {
+      const sheetCanvas = getWaterfallSheetCanvas();
+      const rockTop = Math.max(visTopY, wf.topY + 3);
+      const rockBot = Math.min(visBotY, detachY);
+      const freeTop = Math.max(visTopY, detachY);
+      const freeBot = visBotY;
+
+      if (sheetCanvas) {
+        const prevAlpha = ctx.globalAlpha;
+        // Odcinek na scianie skaly (umiarkowana przezroczystosc, aby przebijala faktura skaly i korzeni)
+        if (rockBot > rockTop) {
+          const sway = Math.sin(time * 2.1) * 1.8;
+          ctx.globalAlpha = prevAlpha * 0.68;
+          ctx.drawImage(sheetCanvas, wf.x - 6 + sway, rockTop, wf.w + 12, rockBot - rockTop);
         }
+        // Odcinek swobodnego spadku w przepasc (lekko rozproszony ponizej oderwania od spodu skaly)
+        if (freeBot > freeTop) {
+          const swayFree = Math.cos(time * 1.8) * 3.2;
+          ctx.globalAlpha = prevAlpha * 0.56;
+          ctx.drawImage(sheetCanvas, wf.x - 14 + swayFree, freeTop, wf.w + 28, freeBot - freeTop);
+        }
+        ctx.globalAlpha = prevAlpha;
+      } else {
+        ctx.fillStyle = 'rgba(182, 232, 242, 0.30)';
+        ctx.fillRect(wf.x, visTopY, wf.w, visBotY - visTopY);
+      }
+
+      // 3. Animowane pionowe strugi wody (3 warstwy glebokosci, czyste ctx.stroke)
+      const ribbonSpecs = [
+        { speed: 185, alpha: 0.22, width: 7.5, count: 3, phaseMul: 0.011 },
+        { speed: 275, alpha: 0.38, width: 3.8, count: 4, phaseMul: 0.016 },
+        { speed: 375, alpha: 0.54, width: 1.8, count: 5, phaseMul: 0.023 }
+      ];
+      ctx.lineCap = 'round';
+      for (let r = 0; r < ribbonSpecs.length; r++) {
+        const sp = ribbonSpecs[r];
+        ctx.strokeStyle = `rgba(244, 251, 255, ${sp.alpha})`;
+        ctx.lineWidth = sp.width;
+        ctx.beginPath();
+        for (let s = 0; s < sp.count; s++) {
+          const frac = (s + 0.5) / sp.count;
+          const baseX = wf.x + 8 + frac * (wf.w - 16);
+          const offset = (time * sp.speed + s * 79 + r * 37) % 210;
+          const firstStep = Math.max(0, Math.floor((visTopY - (wf.topY + 4 + offset)) / 210));
+          const startY = wf.topY + 4 + offset + firstStep * 210;
+          const maxY = Math.min(wf.bottomY - 70, visBotY);
+          for (let y = startY; y < maxY; y += 210) {
+            const yEnd = Math.min(wf.bottomY, y + 76);
+            const spread = y > detachY ? 1.35 : 0.65;
+            const w0 = Math.sin(y * sp.phaseMul - time * 2.8 + s) * 3.5 * spread;
+            const w1 = Math.sin(yEnd * sp.phaseMul - time * 2.8 + s) * 3.5 * spread;
+            ctx.moveTo(baseX + w0, y);
+            ctx.lineTo(baseX + w1, yEnd);
+          }
+        }
+        ctx.stroke();
+      }
+    }
+
+    // 4. Biala piana na krawedzi przelewu (wpuszczona w skraj trawy i skaly, zero szpary)
+    if (view.top < wf.topY + 180 && view.bottom > wf.topY - 36) {
+      for (let c = 0; c < 4; c++) {
+        const frac = (c + 0.5) / 4;
+        const cx = wf.x + 6 + frac * (wf.w - 12) + Math.sin(time * 2.4 + c * 1.4) * 3;
+        const cy = wf.topY + 6 + Math.cos(time * 2.9 + c) * 2.5;
+        drawFeatheredSprayPuff(ctx, cx, cy, 18 + (c % 2) * 5, 9 + (c % 2) * 3, 0.52 + 0.1 * Math.sin(time * 2.6 + c));
+      }
+
+      ctx.strokeStyle = 'rgba(248, 253, 255, 0.66)';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let a = 0; a < 3; a++) {
+        const arcX = wf.x + 12 + a * ((wf.w - 24) / 2);
+        const waveY = wf.topY + 4 + Math.sin(time * 3.2 + a * 1.5) * 2.5;
+        ctx.moveTo(arcX - 11, waveY + 1);
+        ctx.quadraticCurveTo(arcX, waveY - 4, arcX + 11, waveY + 4);
       }
       ctx.stroke();
     }
+
+    // 5. Subtelne rozbryzgi piany w miejscach zalaman skalnej sciany i oderwania od spodu klifu
+    const splashPts = Array.isArray(wf.splashPoints) ? wf.splashPoints : [];
+    for (let i = 0; i < splashPts.length; i++) {
+      const sp = splashPts[i];
+      if (sp.y < view.top - 50 || sp.y > view.bottom + 50) continue;
+      const isDetach = i === splashPts.length - 1;
+      const pulse = 0.34 + 0.12 * Math.sin(time * 3.1 + i * 1.7);
+      const sx = sp.x + Math.sin(time * 2.3 + i) * 3;
+      const sy = sp.y + Math.cos(time * 2.7 + i) * 2;
+      drawFeatheredSprayPuff(ctx, sx, sy, isDetach ? 32 : 22, isDetach ? 14 : 10, pulse);
+    }
+
+    // 6. Drobne krople rozbryzgu przy gornej czesci kaskady i oderwaniu
+    if (view.top < detachY + 140 && view.bottom > wf.topY - 20) {
+      ctx.fillStyle = 'rgba(238, 249, 255, 0.58)';
+      ctx.beginPath();
+      for (let d = 0; d < 8; d++) {
+        const tDrop = (time * 1.2 + d * 0.23) % 1;
+        const dx = wf.x + 6 + ((d * 23) % Math.max(12, wf.w - 12)) + Math.sin(d + time * 3.4) * 5;
+        const dy = wf.topY + 8 + tDrop * (detachY - wf.topY + 70);
+        if (dy < view.top - 10 || dy > view.bottom + 10) continue;
+        const rad = 1.5 + (d % 3) * 0.6;
+        ctx.moveTo(dx + rad, dy);
+        ctx.arc(dx, dy, rad, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+
+    // 7. Zanikajaca mgielka u podstawy wodospadu w morzu chmur (pre-baked tail, ZERO gradientow)
+    if (view.bottom > wf.bottomY - 320) {
+      const mistBaseY = (ARENA_1_CONFIG.cloudFogY || 3680) + 48;
+      for (let m = 0; m < 3; m++) {
+        const mx = streamMidX + (m - 1) * 32 + Math.sin(time * 1.2 + m * 1.5) * 12;
+        const my = mistBaseY + Math.cos(time * 1.6 + m) * 10;
+        const pulse = 0.40 + 0.12 * Math.sin(time * 2.0 + m * 0.9);
+        drawFeatheredSprayPuff(ctx, mx, my, 58 + (m % 2) * 16, 32, pulse);
+      }
+
+      const tailCanvas = getWaterfallTailCanvas();
+      const tailTop = wf.bottomY - Math.min(260, fallH * 0.15);
+      if (tailCanvas) {
+        ctx.drawImage(tailCanvas, wf.x - 16, tailTop, wf.w + 32, wf.bottomY - tailTop);
+      }
+    }
+  } finally {
+    ctx.restore();
   }
-
-  // 3. Biala spieniona grzywa na krawedzi przelewu (lekko ponizej linii trawy obu klifow) i rozbryzgi
-  if (view.top < wf.topY + 210 && view.bottom > wf.topY - 50) {
-    for (let c = 0; c < 6; c++) {
-      const frac = (c + 0.5) / 6;
-      const cx = wf.x + 18 + frac * (wf.w - 36) + Math.sin(time * 2.1 + c * 1.3) * 6;
-      const cy = wf.topY + 10 + Math.cos(time * 2.7 + c) * 4;
-      drawFeatheredSprayPuff(ctx, cx, cy, 42 + (c % 2) * 14, 18 + (c % 3) * 4, 0.48 + 0.1 * Math.sin(time * 2.4 + c));
-    }
-    drawFeatheredSprayPuff(ctx, streamMidX, wf.topY + 14, wf.w * 0.44, 22, 0.46);
-
-    ctx.strokeStyle = 'rgba(248, 253, 255, 0.58)';
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let a = 0; a < 5; a++) {
-      const arcX = wf.x + 28 + a * ((wf.w - 56) / 4);
-      const waveY = wf.topY + 8 + Math.sin(time * 3.1 + a * 1.4) * 4;
-      ctx.moveTo(arcX - 18, waveY);
-      ctx.quadraticCurveTo(arcX, waveY - 6, arcX + 18, waveY + 5);
-    }
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(238, 249, 255, 0.62)';
-    ctx.beginPath();
-    for (let d = 0; d < 12; d++) {
-      const tDrop = (time * 1.15 + d * 0.19) % 1;
-      const dx = wf.x + 20 + ((d * 47) % Math.max(20, wf.w - 40)) + Math.sin(d + time * 3.2) * 8;
-      const dy = wf.topY + 8 + tDrop * 165;
-      const rad = 1.8 + (d % 3) * 0.7;
-      ctx.moveTo(dx + rad, dy);
-      ctx.arc(dx, dy, rad, 0, Math.PI * 2);
-    }
-    ctx.fill();
-  }
-
-  // 4. Mgielka rozbryzgow w kolorze nieba/chmur u podstawy wodospadu
-  if (view.bottom > wf.bottomY - 320) {
-    const mistBaseY = (ARENA_1_CONFIG.cloudFogY || 3680) + 52;
-    for (let m = 0; m < 5; m++) {
-      const mx = wf.x + 12 + m * 56 + Math.sin(time * 1.1 + m * 1.4) * 20;
-      const my = mistBaseY + Math.cos(time * 1.5 + m) * 14;
-      const pulse = 0.42 + 0.14 * Math.sin(time * 1.9 + m * 0.8);
-      drawFeatheredSprayPuff(ctx, mx, my, 92 + (m % 2) * 24, 44, pulse);
-    }
-
-    const tailTop = wf.bottomY - Math.min(260, fallH * 0.15);
-    const tailFade = ctx.createLinearGradient(0, tailTop, 0, wf.bottomY);
-    tailFade.addColorStop(0.0, 'rgba(226, 247, 252, 0)');
-    tailFade.addColorStop(1.0, 'rgba(204, 251, 241, 0.34)');
-    ctx.fillStyle = tailFade;
-    ctx.fillRect(streamLeft, tailTop, streamW, wf.bottomY - tailTop);
-  }
-
-  ctx.restore();
 }

@@ -775,13 +775,52 @@ export const ARENA_1_PLATFORMS = [
   ...ARENA_1_COVERS
 ];
 
-// Dekoracyjny wodospad w szczelinie Wschodniego Klifu (bez kolidera)
-export const ARENA_1_WATERFALL = {
-  x: 3328,
-  w: 244,
-  topY: 382,
-  bottomY: 3860
-};
+// Dekoracyjny wodospad zakotwiczony na prawej krawedzi i scianie a1_east_cliff_left (Wariant A, 0 kolizji)
+function buildEastCliffWaterfallAnchor() {
+  const cliff = getMountainById('a1_east_cliff_left');
+  const w = 60;
+  const insetPx = 18;
+  if (!cliff || !Array.isArray(cliff.surfacePoints) || cliff.surfacePoints.length < 2) {
+    return {
+      anchorMountainId: 'a1_east_cliff_left',
+      x: 3244,
+      w,
+      insetPx,
+      topY: 384,
+      rockDetachY: 750,
+      bottomY: ARENA_1_CLOUD_OPAQUE_Y,
+      splashPoints: [{ x: 3274, y: 545 }, { x: 3272, y: 642 }, { x: 3268, y: 750 }]
+    };
+  }
+  const topPts = cliff.surfacePoints;
+  const rightLip = topPts[topPts.length - 1];
+  const x = Math.round(rightLip.x - insetPx - w);
+  const centerX = x + w * 0.5;
+  const topY = Math.round(samplePolylineY(topPts, centerX));
+  const bottomPts = Array.isArray(cliff.bottomPoints) ? cliff.bottomPoints : [];
+  const wallBreaks = bottomPts
+    .filter(pt => pt.x >= x - 28 && pt.x <= rightLip.x + 6 && pt.y > topY + 60)
+    .slice(0, 3);
+  const rockDetachY = wallBreaks.length > 0
+    ? Math.round(wallBreaks[wallBreaks.length - 1].y)
+    : Math.round(cliff.y + cliff.h * 0.72);
+  const splashPoints = wallBreaks.map(pt => ({
+    x: Math.round(Math.max(x + 8, Math.min(x + w - 8, pt.x - 10))),
+    y: Math.round(pt.y)
+  }));
+  return {
+    anchorMountainId: cliff.id,
+    x,
+    w,
+    insetPx,
+    topY,
+    rockDetachY,
+    bottomY: ARENA_1_CLOUD_OPAQUE_Y,
+    splashPoints
+  };
+}
+
+export const ARENA_1_WATERFALL = buildEastCliffWaterfallAnchor();
 
 // Reaktywna kurtyna lian w asymetrycznej szczelinie Rozerwanej Gory (scisle w otwartym przeswicie >= 90 px, 0 przebijania skaly)
 function buildGapVineStrands(xs, isFront) {
