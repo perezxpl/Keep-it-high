@@ -1221,25 +1221,25 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
         const sy0 = (p.y - p.dirY * tLen - camY) * zoom;
         const fogFade = clamp(0.56 + 0.44 * ((p.z - 0.72) / 0.28), 0.52, 0.90);
 
-        ctx.globalAlpha = 0.34 * fogFade;
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = Math.max(1.6, 4.6 * sc * zoom);
+        ctx.globalAlpha = 0.72 * fogFade;
+        ctx.strokeStyle = '#0f121a';
+        ctx.lineWidth = Math.max(2.4, 5.4 * sc * zoom);
         ctx.beginPath();
         ctx.moveTo(sx0, sy0);
         ctx.lineTo(sx1, sy1);
         ctx.stroke();
 
-        ctx.globalAlpha = 0.76 * fogFade;
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = Math.max(1.1, 2.8 * sc * zoom);
+        ctx.globalAlpha = 0.90 * fogFade;
+        ctx.strokeStyle = '#ff6b00';
+        ctx.lineWidth = Math.max(1.4, 3.0 * sc * zoom);
         ctx.beginPath();
         ctx.moveTo(sx0, sy0);
         ctx.lineTo(sx1, sy1);
         ctx.stroke();
 
-        ctx.globalAlpha = 0.86 * fogFade;
-        ctx.strokeStyle = '#fef3c7';
-        ctx.lineWidth = Math.max(0.8, 1.4 * sc * zoom);
+        ctx.globalAlpha = 0.95 * fogFade;
+        ctx.strokeStyle = '#fffbeb';
+        ctx.lineWidth = Math.max(0.9, 1.5 * sc * zoom);
         ctx.beginPath();
         ctx.moveTo((p.x - p.dirX * (tLen * 0.55) - camX) * zoom, (p.y - p.dirY * (tLen * 0.55) - camY) * zoom);
         ctx.lineTo(sx1, sy1);
@@ -1330,17 +1330,17 @@ export function drawArena1AirshipCombatWorld(ctx) {
         const tx0 = p.x - p.dirX * len;
         const ty0 = p.y - p.dirY * len;
 
-        ctx.globalAlpha = 0.56;
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = Math.max(2.6, 5.4 * sc);
+        ctx.globalAlpha = 0.88;
+        ctx.strokeStyle = '#0f121a';
+        ctx.lineWidth = Math.max(3.8, 6.4 * sc);
         ctx.beginPath();
         ctx.moveTo(tx0, ty0);
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
 
-        ctx.globalAlpha = 0.94;
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = Math.max(1.8, 3.2 * sc);
+        ctx.globalAlpha = 0.96;
+        ctx.strokeStyle = '#ff6b00';
+        ctx.lineWidth = Math.max(2.2, 3.6 * sc);
         ctx.beginPath();
         ctx.moveTo(tx0, ty0);
         ctx.lineTo(p.x, p.y);
@@ -1348,11 +1348,16 @@ export function drawArena1AirshipCombatWorld(ctx) {
 
         ctx.globalAlpha = 1.0;
         ctx.strokeStyle = '#fffbeb';
-        ctx.lineWidth = Math.max(1.0, 1.65 * sc);
+        ctx.lineWidth = Math.max(1.1, 1.8 * sc);
         ctx.beginPath();
-        ctx.moveTo(p.x - p.dirX * (len * 0.65), p.y - p.dirY * (len * 0.65));
+        ctx.moveTo(p.x - p.dirX * (len * 0.62), p.y - p.dirY * (len * 0.62));
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
+
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(1.6, 2.2 * sc), 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 

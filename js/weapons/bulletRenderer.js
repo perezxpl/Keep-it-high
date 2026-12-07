@@ -714,106 +714,127 @@ export function drawBullets(ctx) {
   // 4b. Strumień płomieni miotacza ognia w locie (Flame Streams)
   drawFlamethrowerStreams(ctx, camera);
 
-  // 5. Rysowanie wąskich, naddźwiękowych smug igłowych (bez alokacji gradientów w klatce)
+  // 5. Wysokokontrastowe 3-warstwowe smugacze z kompensacja zoomu (100% GPU-safe, source-over)
   const activeBullets = bullets;
   if (!activeBullets || activeBullets.length === 0) return;
 
+  const zoomScale = Math.min(1.85, Math.max(1, 1 / Math.max(0.35, zoom)));
+  const casingColor = 'rgba(15, 18, 26, 0.88)';
+  const headHaloColor = 'rgba(15, 18, 26, 0.92)';
+
   ctx.save();
+  try {
+    ctx.lineCap = 'round';
 
-  for (let i = 0; i < activeBullets.length; i++) {
-    const b = activeBullets[i];
-    if (b.x < minX || b.x > maxX || b.y < minY || b.y > maxY) continue;
+    for (let i = 0; i < activeBullets.length; i++) {
+      const b = activeBullets[i];
+      if (b.x < minX || b.x > maxX || b.y < minY || b.y > maxY) continue;
 
-    const spd = Math.hypot(b.vx, b.vy);
-    if (spd < 0.1) continue;
+      const spd = Math.hypot(b.vx, b.vy);
+      if (spd < 0.1) continue;
 
-    const dirX = b.vx / spd;
-    const dirY = b.vy / spd;
-    const isSniper = b.isSniper || b.weaponId === 'SNIPER';
-    const prof = getBallisticProfile(b.weaponId);
+      const dirX = b.vx / spd;
+      const dirY = b.vy / spd;
+      const isSniper = b.isSniper || b.weaponId === 'SNIPER';
+      const isShotgun = b.weaponId === 'SHOTGUN' || b.weaponId === 'SAWED_OFF';
+      const prof = getBallisticProfile(b.weaponId);
 
-    const tracerLen = Math.max(12, spd * (prof.tracerLengthMult || 0.85));
-    const tailX = b.x - dirX * tracerLen;
-    const tailY = b.y - dirY * tracerLen;
+      const baseLen = Math.max(16, spd * (prof.tracerLengthMult || 0.90));
+      const tracerLen = baseLen * (1 + (zoomScale - 1) * 0.28);
+      const tailX = b.x - dirX * tracerLen;
+      const tailY = b.y - dirY * tracerLen;
 
-    if (isSniper) {
-      // =====================================================================
-      // POCISK SNAJPERSKI BARRETT .50 - PRECYZYJNA BŁĘKITNO-BIAŁA IGŁA
-      // =====================================================================
+      if (isSniper) {
+        // =====================================================================
+        // POCISK SNAJPERSKI BARRETT .50 - WYSOKOKONTRASTOWA SMUGA KOBALTOWA
+        // =====================================================================
+        const bodyW = Math.max(2.6, (prof.midWidth || 1.8) * 1.45) * zoomScale;
+        const casingW = bodyW + 2.8 * zoomScale;
+        const coreW = Math.max(1.25, (prof.coreWidth || 1.0) * 1.25) * zoomScale;
+        const tipR = Math.max(2.2, (prof.tipRadius || 1.6) * 1.35) * zoomScale;
 
-      // Warstwa 1: Wąska poświata jonizacji
-      ctx.strokeStyle = prof.glowColor || 'rgba(56, 189, 248, 0.30)';
-      ctx.lineWidth = prof.glowWidth || 3.6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(tailX, tailY);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+        // Warstwa 1: Ciemna obwodka kontrastowa wycinajaca smuge z jasnego nieba/chmur
+        ctx.strokeStyle = casingColor;
+        ctx.lineWidth = casingW;
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
 
-      // Warstwa 2: Środkowa smuga kobalt/cyjan
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = prof.midWidth || 1.8;
-      ctx.beginPath();
-      ctx.moveTo(tailX + dirX * (tracerLen * 0.25), tailY + dirY * (tracerLen * 0.25));
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+        // Warstwa 2: Gleboki, nasycony kobalt/blekit (nie zlewa sie z jasnym niebem)
+        ctx.strokeStyle = b.color || '#0284c7';
+        ctx.lineWidth = bodyW;
+        ctx.beginPath();
+        ctx.moveTo(tailX + dirX * (tracerLen * 0.12), tailY + dirY * (tracerLen * 0.12));
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
 
-      // Warstwa 3: Niezwykle cienki, oślepiająco biały rdzeń
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = prof.coreWidth || 1.0;
-      ctx.beginPath();
-      ctx.moveTo(tailX + dirX * (tracerLen * 0.55), tailY + dirY * (tracerLen * 0.55));
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+        // Warstwa 3: Jasny rdzen na czole pocisku + wyrazna glowica w ciemnym obrysie
+        ctx.strokeStyle = '#f0f9ff';
+        ctx.lineWidth = coreW;
+        ctx.beginPath();
+        ctx.moveTo(tailX + dirX * (tracerLen * 0.55), tailY + dirY * (tracerLen * 0.55));
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
 
-      // Warstwa 4: Precyzyjny czubek pocisku
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, prof.tipRadius || 1.6, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = headHaloColor;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, tipR + 1.3 * zoomScale, 0, Math.PI * 2);
+        ctx.fill();
 
-    } else {
-      // =====================================================================
-      // BRONIE STANDARDOWE (AK-47, SHOTGUN, REVOLVER, GLOCK, SAWED-OFF)
-      // =====================================================================
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, tipR, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // =====================================================================
+        // BRONIE STANDARDOWE (AK-47, MINIGUN, REVOLVER, GLOCK, SHOTGUN, SAWED-OFF)
+        // =====================================================================
+        const baseBody = prof.bodyWidth || 1.5;
+        const bodyW = Math.max(isShotgun ? 1.9 : 2.15, baseBody * 1.38) * zoomScale;
+        const casingW = bodyW + 2.6 * zoomScale;
+        const coreW = Math.max(1.0, (prof.coreWidth || 0.85) * 1.2) * zoomScale;
+        const tipR = Math.max(1.75, (prof.tipRadius || 1.1) * 1.35) * zoomScale;
+        const bodyColor = b.color || (isShotgun ? '#ea580c' : '#ff6b00');
 
-      // Warstwa 1: Dyskretna, wąska poświata aerodynamiczna
-      ctx.strokeStyle = prof.glowColor || 'rgba(245, 158, 11, 0.22)';
-      ctx.lineWidth = prof.glowWidth || 2.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(tailX, tailY);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+        // Warstwa 1: Ciemna obwodka kontrastowa (casing) pod cala smuga
+        ctx.strokeStyle = casingColor;
+        ctx.lineWidth = casingW;
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
 
-      // Warstwa 2: Zwężające się ciało igły
-      ctx.strokeStyle = (prof.bodyGradient && prof.bodyGradient[0]) || '#f59e0b';
-      ctx.lineWidth = prof.bodyWidth || 1.4;
-      ctx.beginPath();
-      ctx.moveTo(tailX + dirX * (tracerLen * 0.20), tailY + dirY * (tracerLen * 0.20));
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+        // Warstwa 2: Nasycony korpus bursztynowo-pomaranczowy (pelne krycie >= 0.94)
+        ctx.strokeStyle = bodyColor;
+        ctx.lineWidth = bodyW;
+        ctx.beginPath();
+        ctx.moveTo(tailX + dirX * (tracerLen * 0.14), tailY + dirY * (tracerLen * 0.14));
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
 
-      // Warstwa 3: Ostry biały rdzeń wierzchołka (White-Hot Core)
-      const coreStartX = tailX + dirX * (tracerLen * 0.65);
-      const coreStartY = tailY + dirY * (tracerLen * 0.65);
+        // Warstwa 3: Jasny rdzen na przedniej czesci smugi + wyrazny czubek pocisku
+        ctx.strokeStyle = '#fffbeb';
+        ctx.lineWidth = coreW;
+        ctx.beginPath();
+        ctx.moveTo(tailX + dirX * (tracerLen * 0.60), tailY + dirY * (tracerLen * 0.60));
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
 
-      ctx.strokeStyle = prof.coreColor || '#ffffff';
-      ctx.lineWidth = prof.coreWidth || 0.85;
-      ctx.beginPath();
-      ctx.moveTo(coreStartX, coreStartY);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+        ctx.fillStyle = headHaloColor;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, tipR + 1.15 * zoomScale, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Warstwa 4: Punktowy wierzchołek
-      ctx.fillStyle = prof.tipColor || '#ffffff';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, prof.tipRadius || 1.0, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, tipR, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+  } finally {
+    ctx.restore();
   }
-
-  ctx.restore();
 }
 
 export function clearBulletRendererEffects() {

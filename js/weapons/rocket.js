@@ -32,6 +32,7 @@ import { activeSentryGuns } from '../killstreaks/sentryGun.js';
 import { ARENA_LEFT, ARENA_RIGHT } from '../config.js';
 import { DEFAULT_VISUALS } from '../player/hair.js';
 import { isEnforcerPoiseActive } from '../classes/enforcer.js';
+import { camera } from '../camera.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 
 /**
@@ -677,107 +678,143 @@ export class RpgRocket {
   draw(ctx) {
     if (!ctx || this.detonated) return;
 
+    const zoom = (camera && camera.zoom) ? camera.zoom : 1;
+    const zoomScale = Math.min(1.55, Math.max(1, 1 / Math.max(0.45, zoom)));
+
     ctx.save();
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.angle);
+    try {
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.angle);
+      if (zoomScale > 1.01) {
+        const visualScale = 1 + (zoomScale - 1) * 0.45;
+        ctx.scale(visualScale, visualScale);
+      }
 
-    // 1. Płomień wylotowy silnika rakietowego z tyłu
-    if (this.motorBurnTime > 0) {
-      const flicker = 0.85 + Math.sin(Date.now() * 0.06) * 0.25;
-      const flameLen = 14 * flicker;
+      // 1. Kontrastowy ogon dymu i plomien wylotowy silnika (ZERO gradientow na #game)
+      if (this.motorBurnTime > 0) {
+        const flicker = 0.85 + Math.sin(Date.now() * 0.06) * 0.25;
+        const flameLen = 16 * flicker;
 
-      ctx.save();
-      // Zewnętrzny płaszcz płomienia (styl Soldat, bez kosztownego shadowBlur)
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
+        // Ciemny smugacz dymu za dysza (czytelny na jasnym niebie/chmurach)
+        ctx.strokeStyle = 'rgba(20, 24, 34, 0.72)';
+        ctx.lineWidth = 6.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(-8 - flameLen * 1.45, 0);
+        ctx.stroke();
+
+        // Ciemna obwodka plomienia
+        ctx.fillStyle = 'rgba(15, 18, 26, 0.88)';
+        ctx.beginPath();
+        ctx.moveTo(-7, -5.2);
+        ctx.lineTo(-8 - flameLen * 1.25, 0);
+        ctx.lineTo(-7, 5.2);
+        ctx.closePath();
+        ctx.fill();
+
+        // Nasycony pomaranczowy plomien
+        ctx.fillStyle = '#ff6b00';
+        ctx.beginPath();
+        ctx.moveTo(-8, -3.2);
+        ctx.lineTo(-8 - flameLen, 0);
+        ctx.lineTo(-8, 3.2);
+        ctx.closePath();
+        ctx.fill();
+
+        // Jasny zolto-bialy rdzen plomienia
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.moveTo(-8, -1.5);
+        ctx.lineTo(-8 - flameLen * 0.58, 0);
+        ctx.lineTo(-8, 1.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 2. Ciemna obwodka kontrastowa calej sylwetki rakiety
+      ctx.strokeStyle = 'rgba(15, 18, 26, 0.92)';
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(-8, -4.0);
-      ctx.lineTo(-8 - flameLen * 1.15, 0);
-      ctx.lineTo(-8, 4.0);
+      ctx.moveTo(-8, -6.5);
+      ctx.lineTo(-4, -2.2);
+      ctx.lineTo(2, -2.2);
+      ctx.lineTo(6, -6);
+      ctx.lineTo(14, -6);
+      ctx.lineTo(22, -1.8);
+      ctx.lineTo(27, 0);
+      ctx.lineTo(22, 1.8);
+      ctx.lineTo(14, 6);
+      ctx.lineTo(6, 6);
+      ctx.lineTo(2, 2.2);
+      ctx.lineTo(-4, 2.2);
+      ctx.lineTo(-8, 6.5);
+      ctx.closePath();
+      ctx.stroke();
+
+      // 3. Rozkladane stateczniki brzechwowe (Fins)
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(-8, -6.5);
+      ctx.lineTo(-4, -2);
+      ctx.lineTo(-4, 2);
+      ctx.lineTo(-8, 6.5);
+      ctx.lineTo(-6.5, 0);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#f97316';
+      // 4. Korpus silnika marszowego (Rocket Motor Tube)
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-8, -2.2, 10, 4.4);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(-8, -1.2, 10, 1.0);
+
+      // 5. Stozek podstawy glowicy kumulacyjnej
+      ctx.fillStyle = '#2d4a0e';
       ctx.beginPath();
-      ctx.moveTo(-8, -2.5);
-      ctx.lineTo(-8 - flameLen, 0);
-      ctx.lineTo(-8, 2.5);
+      ctx.moveTo(2, -2.2);
+      ctx.lineTo(6, -5.5);
+      ctx.lineTo(6, 5.5);
+      ctx.lineTo(2, 2.2);
       ctx.closePath();
       ctx.fill();
 
-      // Jasny biało-żółty rdzeń płomienia
-      ctx.fillStyle = '#fef08a';
+      // 6. Cylindryczny korpus ladunku kumulacyjnego PG-7V (plaskie cieniowanie, ZERO createLinearGradient)
+      ctx.fillStyle = '#4d7c0f';
+      ctx.fillRect(6, -6, 8, 12);
+      ctx.fillStyle = '#65a30d';
+      ctx.fillRect(6, -4.4, 8, 4.2);
+      ctx.fillStyle = '#1a2e05';
+      ctx.fillRect(6, 2.6, 8, 3.4);
+
+      // Zolty pas bojowy amunicji HE
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(8.5, -6, 1.8, 12);
+
+      // 7. Stozek aerodynamiczny glowicy
+      ctx.fillStyle = '#4d7c0f';
       ctx.beginPath();
-      ctx.moveTo(-8, -1.2);
-      ctx.lineTo(-8 - flameLen * 0.55, 0);
-      ctx.lineTo(-8, 1.2);
+      ctx.moveTo(14, -6);
+      ctx.lineTo(22, -1.8);
+      ctx.lineTo(22, 1.8);
+      ctx.lineTo(14, 6);
       ctx.closePath();
       ctx.fill();
+
+      // 8. Piezoelektryczny zapalnik uderzeniowy na szczycie glowicy
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(22, -1.4, 2.8, 2.8);
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.moveTo(24.8, -1.0);
+      ctx.lineTo(27, 0);
+      ctx.lineTo(24.8, 1.0);
+      ctx.closePath();
+      ctx.fill();
+    } finally {
       ctx.restore();
     }
-
-    // 2. Rozkładane stateczniki brzechwowe (Fins)
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.moveTo(-8, -6.5);
-    ctx.lineTo(-4, -2);
-    ctx.lineTo(-4, 2);
-    ctx.lineTo(-8, 6.5);
-    ctx.lineTo(-6.5, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    // 3. Korpus silnika marszowego (Rocket Motor Tube)
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(-8, -2.2, 10, 4.4);
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(-8, -1.2, 10, 1.0);
-
-    // 4. Stożek podstawy głowicy kumulacyjnej
-    ctx.fillStyle = '#2d4a0e';
-    ctx.beginPath();
-    ctx.moveTo(2, -2.2);
-    ctx.lineTo(6, -5.5);
-    ctx.lineTo(6, 5.5);
-    ctx.lineTo(2, 2.2);
-    ctx.closePath();
-    ctx.fill();
-
-    // 5. Cylindryczny korpus ładunku kumulacyjnego PG-7V
-    const warheadGrad = ctx.createLinearGradient(0, -6, 0, 6);
-    warheadGrad.addColorStop(0.0, '#365314');
-    warheadGrad.addColorStop(0.35, '#65a30d');
-    warheadGrad.addColorStop(0.75, '#4d7c0f');
-    warheadGrad.addColorStop(1.0, '#1a2e05');
-
-    ctx.fillStyle = warheadGrad;
-    ctx.fillRect(6, -6, 8, 12);
-
-    // Żółty pas bojowy amunicji HE
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(8.5, -6, 1.4, 12);
-
-    // 6. Stożek aerodynamiczny głowicy
-    ctx.fillStyle = warheadGrad;
-    ctx.beginPath();
-    ctx.moveTo(14, -6);
-    ctx.lineTo(22, -1.8);
-    ctx.lineTo(22, 1.8);
-    ctx.lineTo(14, 6);
-    ctx.closePath();
-    ctx.fill();
-
-    // 7. Piezoelektryczny zapalnik uderzeniowy na szczycie głowicy
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(22, -1.4, 2.8, 2.8);
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.moveTo(24.8, -1.0);
-    ctx.lineTo(27, 0);
-    ctx.lineTo(24.8, 1.0);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.restore();
   }
 }
 

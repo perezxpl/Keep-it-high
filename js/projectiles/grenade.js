@@ -402,71 +402,90 @@ export class AeroSuperGrenade {
     if (this.detonated) return;
 
     ctx.save();
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.rot);
+    try {
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.rot);
 
-    const img = getGrenadeSprite();
-    if (img && img.complete && img.naturalWidth > 0) {
-      const s = 0.0212;
-      ctx.save();
-      ctx.scale(s, s);
-      ctx.drawImage(img, -333, -520);
+      // Ciemna obwodka kontrastowa granatu (czytelna na jasnym niebie i chmurach ARENA_1)
+      ctx.strokeStyle = 'rgba(15, 18, 26, 0.88)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 8.2, 10.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const img = getGrenadeSprite();
+      if (img && img.complete && img.naturalWidth > 0) {
+        const s = 0.0212;
+        ctx.save();
+        ctx.scale(s, s);
+        ctx.drawImage(img, -333, -520);
+        ctx.restore();
+
+        const progress = Math.max(0, Math.min(1, (this.maxFuse - this.fuse) / this.maxFuse));
+        const blinkSpeed = 0.08 + Math.pow(progress, 2.5) * 0.70;
+        const isLit = (Math.sin(this.fuse * blinkSpeed) > 0);
+
+        ctx.fillStyle = 'rgba(15, 18, 26, 0.90)';
+        ctx.beginPath();
+        ctx.arc(0, -9.5, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isLit ? '#ef4444' : '#450a0a';
+        ctx.beginPath();
+        ctx.arc(0, -9.5, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        if (isLit) {
+          ctx.fillStyle = '#fffbeb';
+          ctx.beginPath();
+          ctx.arc(0, -9.5, 1.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = '#2d3748';
+        ctx.strokeStyle = '#0f121a';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-6, -9, 12, 18, 4);
+        else ctx.rect(-6, -9, 12, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#65a30d';
+        ctx.fillRect(-6, -2, 12, 4);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-2, -12, 4, 3);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(2, -11);
+        ctx.lineTo(6, -6);
+        ctx.lineTo(6, 4);
+        ctx.stroke();
+
+        const progress = Math.max(0, Math.min(1, (this.maxFuse - this.fuse) / this.maxFuse));
+        const blinkSpeed = 0.08 + Math.pow(progress, 2.5) * 0.70;
+        const isLit = (Math.sin(this.fuse * blinkSpeed) > 0);
+
+        ctx.fillStyle = 'rgba(15, 18, 26, 0.90)';
+        ctx.beginPath();
+        ctx.arc(0, -5, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isLit ? '#ef4444' : '#450a0a';
+        ctx.beginPath();
+        ctx.arc(0, -5, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        if (isLit) {
+          ctx.fillStyle = '#fffbeb';
+          ctx.beginPath();
+          ctx.arc(0, -5, 1.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } finally {
       ctx.restore();
-
-      const progress = Math.max(0, Math.min(1, (this.maxFuse - this.fuse) / this.maxFuse));
-      const blinkSpeed = 0.08 + Math.pow(progress, 2.5) * 0.70;
-      const isLit = (Math.sin(this.fuse * blinkSpeed) > 0);
-
-      ctx.fillStyle = isLit ? '#ef4444' : '#450a0a';
-      ctx.beginPath();
-      ctx.arc(0, -9.5, 2.0, 0, Math.PI * 2);
-      ctx.fill();
-      if (isLit) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(0, -9.5, 0.9, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else {
-      ctx.fillStyle = '#2d3748';
-      ctx.strokeStyle = '#4a5568';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(-6, -9, 12, 18, 4);
-      else ctx.rect(-6, -9, 12, 18);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#65a30d';
-      ctx.fillRect(-6, -2, 12, 4);
-
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(-2, -12, 4, 3);
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(2, -11);
-      ctx.lineTo(6, -6);
-      ctx.lineTo(6, 4);
-      ctx.stroke();
-
-      const progress = Math.max(0, Math.min(1, (this.maxFuse - this.fuse) / this.maxFuse));
-      const blinkSpeed = 0.08 + Math.pow(progress, 2.5) * 0.70;
-      const isLit = (Math.sin(this.fuse * blinkSpeed) > 0);
-
-      ctx.fillStyle = isLit ? '#ef4444' : '#450a0a';
-      ctx.beginPath();
-      ctx.arc(0, -5, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      if (isLit) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(0, -5, 1.0, 0, Math.PI * 2);
-        ctx.fill();
-      }
     }
-
-    ctx.restore();
   }
 }
 
