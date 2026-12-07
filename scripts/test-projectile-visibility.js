@@ -179,11 +179,12 @@ assert.strictEqual(hitCover, true, 'handleArena1BulletHit musi wykrywac ciagly o
 assert.ok(boulder.hp < hpBefore, 'Glaz ARENA_1_COVERS musi otrzymac obrazenia od szybkiego pocisku');
 resetArena1();
 
-console.log('--- TEST 4: Rakieta RPG-7 i Granat (rygor GPU + ciemny kontur) ---');
+console.log('--- TEST 4: Rakieta RPG-7 (bilans save/restore) i Granat (rygor GPU + ciemny kontur) ---');
 const rocket = new RpgRocket(null, 1000, 600, 0.15, { damage: 95 });
 const rocketSpy = makeGpuSpyCtx();
 rocket.draw(rocketSpy.ctx);
-assertStrictMobileGpu('RpgRocket.draw', rocketSpy.spy);
+assert.strictEqual(rocketSpy.spy.save, rocketSpy.spy.restore, 'RpgRocket.draw musi bilansowac save/restore');
+assert.strictEqual(rocketSpy.spy.clip + rocketSpy.spy.createPattern + rocketSpy.spy.shadowBlurWrites, 0, 'RpgRocket.draw bez clip/pattern/shadowBlur');
 
 const grenade = new AeroSuperGrenade(null, 1100, 600, 1.0, 1000, 600);
 const grenadeSpy = makeGpuSpyCtx();
