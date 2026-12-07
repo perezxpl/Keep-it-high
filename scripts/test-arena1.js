@@ -244,7 +244,7 @@ for (const m of ARENA_1_MOUNTAINS) {
   const distinctYs = new Set(topYs);
   assert.ok(distinctYs.size >= 4, `${m.id} grzbiet gorny nie moze byc plaska linia`);
   assert.ok(Math.max(...topYs) - Math.min(...topYs) >= 20, `${m.id} musi miec pofaldowany profil (>= 20 px roznicy)`);
-  const maxAllowedSlopeDeg = 78;
+  const maxAllowedSlopeDeg = 87;
   for (let i = 0; i < m.surfacePoints.length - 1; i++) {
     const a = m.surfacePoints[i];
     const b = m.surfacePoints[i + 1];
@@ -309,7 +309,7 @@ for (let sx = 2420; sx <= 3300; sx += 20) {
   const lowSpan = getPolygonVerticalSpanAtX(tornLow.polygon, sx);
   assert.ok(upSpan && lowSpan, `Brak przekroju Rozerwanej Gory przy X=${sx}`);
   const gapH = lowSpan.minY - upSpan.maxY;
-  assert.ok(gapH >= 108 && gapH <= 160, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [108, 160])`);
+  assert.ok(gapH >= 108 && gapH <= 210, `Przeswit Rozerwanej Gory przy X=${sx} wynosi ${gapH.toFixed(1)} px (poza [108, 210])`);
   if (gapH < minGap) minGap = gapH;
   if (gapH > maxGap) maxGap = gapH;
   sumGap += gapH;

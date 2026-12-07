@@ -100,7 +100,7 @@ const northWest = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_north_peak_west');
 assert.ok(northWest, 'Brak a1_north_peak_west');
 const tipBot = {
   x: 877,
-  y: 1472,
+  y: 1412,
   w: 26,
   h: 72,
   vx: 0,
@@ -123,10 +123,10 @@ for (let f = 0; f < 10; f++) {
 }
 
 console.log('--- TEST 4: Stanie, chodzenie i skok na wewnetrznej polce pod nawisem (poza surfacePoints) ---');
-// Wewnetrzna polka w kominie na a1_north_peak_west: { x: 898, y: 1235 } -> { x: 964, y: 1224 } (pod nawisem grzbietu y=638)
+// Wewnetrzna polka w kominie na a1_north_peak_west: { x: 906, y: 1227 } -> { x: 964, y: 1224 } (pod nawisem grzbietu y=630)
 const ledgeEdgeIdx = northWest.polygon.findIndex((pt, idx) => {
   const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
-  return pt.x === 898 && pt.y === 1235 && nxt.x === 964 && nxt.y === 1224;
+  return pt.x === 906 && pt.y === 1227 && nxt.x === 964 && nxt.y === 1224;
 });
 assert.ok(ledgeEdgeIdx >= northWest.surfacePoints.length, 'Polka w kominie musi znajdowac sie poza surfacePoints (w restPolygonPoints)');
 assert.strictEqual(isPolygonEdgeWalkable(northWest.polygon, ledgeEdgeIdx), true, 'isPolygonEdgeWalkable musi zwrocic true dla plaskiej polki w kominie');
@@ -138,7 +138,7 @@ const steepIdx = northWest.polygon.findIndex((pt, idx) => {
 });
 const bottomIdx = northWest.polygon.findIndex((pt, idx) => {
   const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
-  return pt.x === 890 && pt.y === 1475 && nxt.x === 824 && nxt.y === 1488;
+  return pt.x === 919 && pt.y === 1418 && nxt.x === 858 && nxt.y === 1414;
 });
 assert.ok(steepIdx >= 0 && bottomIdx >= 0);
 assert.strictEqual(isPolygonEdgeWalkable(northWest.polygon, steepIdx), false, 'Pionowa sciana poligonu NIE moze byc chodzona');
