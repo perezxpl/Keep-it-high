@@ -1307,6 +1307,72 @@ const tipDist = Math.hypot(tipOffsetX, tipOffsetY);
 assert.ok(tipDist >= 5 && tipDist <= 28, `Skrot perspektywiczny wylotu musi byc krotki (nie dluga lufa w dol): dist=${tipDist.toFixed(1)}`);
 assert.ok(tipOffsetX > 2 && tipOffsetY > 4, `Tarcza wylotowa musi wychylac sie lekko w strone celu po prawej w dol (dx=${tipOffsetX.toFixed(1)}, dy=${tipOffsetY.toFixed(1)})`);
 
+const {
+  arena1CollisionEditorState,
+  setArena1CollisionEditorEnabled,
+  moveMountainVertex,
+  moveVineHandle,
+  undoArena1CollisionEdit,
+  exportModifiedCoords,
+  drawArena1CollisionEditor
+} = await import('../js/dev/arena1CollisionEditor.js');
+
+console.log('--- TEST 10: Interaktywny edytor kolizji ARENA_1 (zero narzutu gdy WYL, sync surface/polygon/AABB, liany, Undo, eksport, GPU) ---');
+setArena1CollisionEditorEnabled(false);
+const offEdSpy = makeSpyCtx();
+drawArena1CollisionEditor(offEdSpy.ctx, { left: 0, right: 4000, top: 0, bottom: 4000 });
+assert.strictEqual(offEdSpy.counts.save + offEdSpy.counts.restore + offEdSpy.counts.drawImage + (offEdSpy.counts.fillRect || 0), 0, 'Wylaczony edytor kolizji musi miec 0 wywolan rysowania');
+
+setArena1CollisionEditorEnabled(true);
+assert.strictEqual(arena1CollisionEditorState.enabled, true, 'Edytor kolizji musi sie wlaczyc');
+const edMtn = ARENA_1_MOUNTAINS.find(m => m.id === 'a1_west_bastion');
+const origSurfX = edMtn.surfacePoints[0].x;
+const origSurfY = edMtn.surfacePoints[0].y;
+assert.strictEqual(moveMountainVertex('a1_west_bastion', 0, origSurfX - 35, origSurfY - 25, true), true);
+assert.strictEqual(edMtn.surfacePoints[0].x, Math.round(origSurfX - 35), 'surfacePoints[0].x musi sie zaktualizowac');
+assert.strictEqual(edMtn.polygon[0].x, Math.round(origSurfX - 35), 'polygon[0].x musi byc zsynchronizowane z surfacePoints[0]');
+assert.ok(edMtn._polyBounds.minX <= edMtn.polygon[0].x && edMtn.x === edMtn._polyBounds.minX, 'Granice AABB gory musza sie przeliczyc po przesunieciu wierzcholka');
+
+const edVine = ARENA_1_VINE_CHAINS[0];
+const origVineX1 = edVine.x1;
+const origVineY1 = edVine.y1;
+assert.strictEqual(moveVineHandle(edVine.id, 'start', origVineX1 + 24, origVineY1 - 18, true), true);
+assert.strictEqual(edVine.points[0].x, Math.round(origVineX1 + 24), 'Krzywa liany musi przeliczyc punkt startowy');
+assert.strictEqual(edVine.segments[0].x1, Math.round(origVineX1 + 24), 'Kolizyjny segment liany musi przeliczyc x1');
+
+const exportedTxt = exportModifiedCoords(false);
+assert.ok(exportedTxt.includes('a1_west_bastion') && exportedTxt.includes(String(Math.round(origSurfX - 35))), 'Eksport musi zawierac zmodyfikowana gore i nowe wspolrzedne');
+assert.ok(exportedTxt.includes(edVine.id) && exportedTxt.includes(String(Math.round(origVineX1 + 24))), 'Eksport musi zawierac zmodyfikowana liane i nowe wspolrzedne');
+
+// Test GPU przy aktywnym rysowaniu uchwytow edytora + aktywnego punktu z etykieta
+arena1CollisionEditorState.selected = { kind: 'mountain', id: 'a1_west_bastion', polyIdx: 0, x: edMtn.surfacePoints[0].x, y: edMtn.surfacePoints[0].y, label: 'a1_west_bastion [S#0]' };
+let edShadow = 0;
+let edFilter = 0;
+let edBadGco = 0;
+const onEdSpy = makeSpyCtx();
+const onEdCtx = new Proxy(onEdSpy.ctx, {
+  set(target, prop, value) {
+    if (prop === 'shadowBlur' && value > 0) edShadow++;
+    if (prop === 'filter' && value && value !== 'none') edFilter++;
+    if (prop === 'globalCompositeOperation' && value !== 'source-over') edBadGco++;
+    target[prop] = value;
+    return true;
+  }
+});
+drawArena1CollisionEditor(onEdCtx, { left: 0, right: 4000, top: 0, bottom: 4000 });
+assert.strictEqual(onEdSpy.counts.save, onEdSpy.counts.restore, 'Edytor kolizji musi zachowac bilans save === restore');
+assert.strictEqual(onEdSpy.counts.clip + onEdSpy.counts.createPattern + onEdSpy.counts.createRadialGradient + onEdSpy.counts.createLinearGradient, 0, 'Zakaz clip/pattern/gradient w edytorze kolizji');
+assert.strictEqual(edShadow + edFilter + edBadGco, 0, 'Zakaz shadowBlur/filter/gCO w edytorze kolizji');
+
+// Cofniecie obu zmian przez undo() przywraca dokladnie oryginalne wspolrzedne
+assert.strictEqual(undoArena1CollisionEdit(), true, 'Undo #1 musi cofnac zmiane liany');
+assert.strictEqual(edVine.x1, origVineX1, 'Undo musi przywrocic x1 liany');
+assert.strictEqual(undoArena1CollisionEdit(), true, 'Undo #2 musi cofnac zmiane gory');
+assert.strictEqual(edMtn.surfacePoints[0].x, origSurfX, 'Undo musi przywrocic oryginalny surfacePoints[0].x');
+assert.strictEqual(edMtn.polygon[0].y, origSurfY, 'Undo musi przywrocic oryginalny polygon[0].y');
+setArena1CollisionEditorEnabled(false);
+assert.strictEqual(globalThis.window._drawArena1CollisionEditorOverlay, null, 'Wylaczenie edytora musi wyczyscic hook rysowania');
+
 globalThis.window.camera = savedWinCam;
 resetKillstreak();
 resetArena1AirshipCombat();
@@ -1315,4 +1381,4 @@ globalThis.document.createElement = origCreateElement;
 globalThis.innerWidth = 1920;
 globalThis.innerHeight = 1080;
 
-console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury, Etap 3/4 VTOL (nalot + 30s dzialko + Zrzut + 7 fragow + LoS), budzet GPU, brak sticky clip/pattern i frustum culling zaliczone.');
+console.log('[OK] test-arena1: poligony 6 gor, przeswit Rozerwanej Gory, pelne kolizje, 3 ugięte liany, Etap 2 cache/paralaksa/chmury, Etap 3/4 VTOL (nalot + 30s dzialko + Zrzut + 7 fragow + LoS), Edytor Kolizji A1, budzet GPU, brak sticky clip/pattern i frustum culling zaliczone.');

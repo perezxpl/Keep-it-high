@@ -427,7 +427,10 @@ export function drawArena1Foreground(ctx, camera) {
   const hasClouds = view.bottom >= fogY - 40;
   const hasCombatFx = hasArena1AirshipCombatWorldEffects();
   const showDebug = isArena1DebugCollisionsEnabled();
-  if (!hasGap && !hasClouds && !hasCombatFx && !showDebug) return;
+  const editorDraw = (typeof window !== 'undefined' && typeof window._drawArena1CollisionEditorOverlay === 'function')
+    ? window._drawArena1CollisionEditorOverlay
+    : null;
+  if (!hasGap && !hasClouds && !hasCombatFx && !showDebug && !editorDraw) return;
 
   _lastFrameSaveDelta = 1;
   ctx.save();
@@ -444,6 +447,9 @@ export function drawArena1Foreground(ctx, camera) {
     }
     if (showDebug) {
       drawArena1DebugCollisions(ctx, view);
+    }
+    if (editorDraw) {
+      editorDraw(ctx, view);
     }
   } finally {
     ctx.restore();

@@ -26,6 +26,11 @@ import { updateButtonLayout } from '../mobileControls.js';
 import { editorState, renderEditorPalette } from './obstacleEditor.js';
 import { isPerfMonitorEnabled, setPerfMonitorEnabled, togglePerfMonitor, copyPerfReportToClipboard } from './mobilePerfMonitor.js';
 import { isArena1DebugCollisionsEnabled, toggleArena1DebugCollisions } from '../arenas/arena1/state.js';
+import {
+  isArena1CollisionEditorEnabled,
+  toggleArena1CollisionEditor,
+  registerArena1CollisionEditorSync
+} from './arena1CollisionEditor.js';
 import { spawnMortarStrike, activateVtolGunship, grantVtolGunshipCharge } from '../killstreaks/index.js';
 
 export function syncDevPanelPosition() {
@@ -478,6 +483,38 @@ export function initDevCollisionUI() {
     devA1ColBtn.addEventListener('click', handleA1Toggle);
     devA1ColBtn.addEventListener('touchend', handleA1Toggle);
     syncDevArena1CollisionButtonUI();
+  }
+
+  // Interaktywny Edytor Kolizji A1 (mysz + dotyk, obok KOLIZJE A1)
+  if (devMenu && !document.getElementById('dev-a1-col-editor-btn')) {
+    const edBtn = document.createElement('button');
+    edBtn.className = 'dev-btn';
+    edBtn.id = 'dev-a1-col-editor-btn';
+    edBtn.title = 'ARENA_1: Interaktywny edytor kolizji (przeciaganie wierzcholkow gor i lian + eksport)';
+    edBtn.style.cssText = 'border-color: #a3e635; color: #bef264; margin-left: 2px; font-weight: 700;';
+    const syncA1EdBtn = () => {
+      const on = isArena1CollisionEditorEnabled();
+      edBtn.textContent = on ? 'EDYTOR KOLIZJI A1: WL' : 'EDYTOR KOLIZJI A1: WYL';
+      edBtn.style.background = on ? 'rgba(132, 204, 22, 0.35)' : '';
+      edBtn.style.borderColor = on ? '#bef264' : '#a3e635';
+      edBtn.style.color = on ? '#ffffff' : '#bef264';
+      syncDevArena1CollisionButtonUI();
+    };
+    registerArena1CollisionEditorSync(syncA1EdBtn);
+    let lastEdToggle = 0;
+    const handleEdToggle = (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastEdToggle < 250) return;
+      lastEdToggle = now;
+      toggleArena1CollisionEditor();
+      syncA1EdBtn();
+    };
+    edBtn.addEventListener('click', handleEdToggle);
+    edBtn.addEventListener('touchend', handleEdToggle);
+    devMenu.appendChild(edBtn);
+    syncA1EdBtn();
   }
 
   // Szybkie przyciski testowe VTOL Etap 4 dla ARENA_1 (dzialaja na telefonie bez wbijania serii)
