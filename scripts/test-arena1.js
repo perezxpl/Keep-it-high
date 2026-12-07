@@ -839,12 +839,12 @@ for (let f = 0; f < 3600; f++) {
 }
 assert.ok(idleMaxX - idleMinX >= 900, `Bezczynny VTOL powinien plynnie przemierzac daleki kanion (spanX=${(idleMaxX - idleMinX).toFixed(0)} px)`);
 
-// 8b. Po odpaleniu #3 DZIALKO VTOL statek zbliza sie do depth >= 0.84, a po 30s wraca w glab do depth <= 0.34
+// 8b. Po odpaleniu #3 DZIALKO VTOL statek zbliza sie do glebi roboczej 0.72..0.85, a po 30s wraca w glab do depth <= 0.34
 activateVtolGunship(player, { fromDev: true });
 for (let f = 0; f < 220; f++) {
   updateArena1(1 / 60, [player]);
 }
-assert.ok(arena1AirshipState.depth >= 0.84, `Po odpaleniu #3 DZIALKO VTOL musi nadleciec na bliski plan (depth=${arena1AirshipState.depth.toFixed(2)})`);
+assert.ok(arena1AirshipState.depth >= 0.72 && arena1AirshipState.depth <= 0.85, `Po odpaleniu #3 DZIALKO VTOL musi nadleciec na glebie bojowa 0.72..0.85 (depth=${arena1AirshipState.depth.toFixed(2)})`);
 for (let f = 0; f < 2050; f++) {
   updateArena1(1 / 60, [player]);
 }
@@ -1012,8 +1012,11 @@ assert.strictEqual(actOk, true, 'activateVtolGunship powinno odpalic #3 DZIALKO 
 assert.strictEqual(killstreakState.vtolGunshipReady, 0, 'Odpalenie powinno zuzyc 1 ladunek vtolGunshipReady');
 assert.strictEqual(arena1AirshipCombatState.gunship.active, true, 'Gunship powinien byc aktywny przez 30s');
 
-// Weryfikacja fizycznych pociskow miniguna (nie trafiaja w klatce t=0 po wystrzale, leca w czasie)
+// Weryfikacja fizycznych pociskow miniguna 2.5D (bez instant-hitu, rosnace z i skala, luk, backdrop->foreground)
 let sawInFlightWithoutInstantHit = false;
+let sawBackdropProj = false;
+let sawForegroundProj = false;
+let sawScaleGrowth = false;
 for (let f = 0; f < 480; f++) {
   const prevShots = arena1AirshipCombatState.gunship.shotsFired;
   const prevHp = openEnemy.hp;
@@ -1021,11 +1024,20 @@ for (let f = 0; f < 480; f++) {
   if (prevShots === 0 && arena1AirshipCombatState.gunship.shotsFired > 0) {
     assert.ok(arena1AirshipCombatState.projectiles.length > 0, 'Pierwszy strzal musi zespawnowac fizyczny pocisk w locie');
     assert.strictEqual(openEnemy.hp, prevHp, 'Fizyczny pocisk miniguna nie moze zadawac obrazen natychmiast w klatce t=0');
+    const p0 = arena1AirshipCombatState.projectiles[0];
+    assert.ok(p0.arcHeight >= 26 && p0.arcHeight <= 52, `Pocisk 2.5D musi miec subtelny luk 26..52 px (arcHeight=${p0.arcHeight})`);
     sawInFlightWithoutInstantHit = true;
+  }
+  for (let pi = 0; pi < arena1AirshipCombatState.projectiles.length; pi++) {
+    const pr = arena1AirshipCombatState.projectiles[pi];
+    if (pr.z < 0.86) sawBackdropProj = true;
+    if (pr.z >= 0.86) sawForegroundProj = true;
+    if (pr.scale > 0.78) sawScaleGrowth = true;
   }
 }
 assert.strictEqual(sawInFlightWithoutInstantHit, true, 'Oczekiwano zaobserwowania fizycznego lotu pocisku miniguna bez instant-hitu');
-assert.ok(arena1AirshipState.depth >= 0.80, `Podczas #3 DZIALKO VTOL statek musi nadlatywac blisko (depth=${arena1AirshipState.depth.toFixed(2)})`);
+assert.strictEqual(sawBackdropProj && sawForegroundProj && sawScaleGrowth, true, 'Pociski 2.5D musza przechodzic z warstwy backdrop (z<0.86) do foreground (z>=0.86) z rosnaca skala');
+assert.ok(arena1AirshipState.depth >= 0.72 && arena1AirshipState.depth <= 0.85, `Podczas #3 DZIALKO VTOL glebia musi byc w 0.72..0.85 (depth=${arena1AirshipState.depth.toFixed(2)})`);
 assert.ok(openEnemy.hp < 32 || openEnemy.isDead, 'Otwarty przeciwnik w stozku ognia musi otrzymac obrazenia od pociskow miniguna');
 if (openEnemy.isDead) {
   assert.strictEqual(openEnemy.killer, player, 'Zabojstwo z VTOL-a musi byc przypisane wlascicielowi');
@@ -1124,7 +1136,7 @@ for (let f = 0; f < 1750; f++) {
 assert.ok(maxGunshipVx <= 210.5, `max |vx| w GUNSHIP_SUPPORT przekroczylo limit 210 px/s: ${maxGunshipVx.toFixed(1)}`);
 assert.ok(maxGunshipVy <= 115.5, `max |vy| w GUNSHIP_SUPPORT przekroczylo limit 115 px/s: ${maxGunshipVy.toFixed(1)}`);
 assert.ok(maxGunshipRollRate <= 0.30, `max |dRoll/dt| przekroczylo plynny limit 0.30 rad/s: ${maxGunshipRollRate.toFixed(3)}`);
-assert.ok(maxGunshipY <= 1700, `VTOL zszedl zbyt nisko w przepasc w GUNSHIP_SUPPORT: maxY=${maxGunshipY.toFixed(1)}`);
+assert.ok(maxGunshipY <= 1900, `VTOL zszedl zbyt nisko w przepasc w GUNSHIP_SUPPORT: maxY=${maxGunshipY.toFixed(1)}`);
 assert.strictEqual(arena1AirshipCombatState.gunship.active, false, 'Po 30s #3 DZIALKO VTOL musi sie wylaczyc');
 assert.strictEqual(arena1AirshipState.combatDirective, null, 'Po 30s wsparcia VTOL wraca do normalnego patrolu');
 
@@ -1196,10 +1208,11 @@ arena1AirshipState.lastDrawMetrics = { screenX: 500, screenY: 300, drawW: 300, d
 drawArena1AirshipCombatBackdrop(occBackdropSpy.ctx, null, 1.0);
 assert.strictEqual(occBackdropSpy.counts.drawImage, 0, 'Gdy lufa jest za skala, drawArena1AirshipCombatBackdrop nie moze rysowac blysku lufy');
 
-// Limit kata stozka <= 48 deg od pionu w dol oraz dy >= 140 px
+// Szerszy stozek ognia 2.5D <= 68 deg od pionu w dol oraz dy >= 40 px
 assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2000, 1200), true, 'Cel pionowo pod dziobem musi byc w stozku');
-assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2000, 880), false, 'Cel zbyt blisko/powyzej (dy < 140) musi byc poza stozkiem');
-assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2700, 1100), false, 'Cel pod ostrym katem bocznym (>48 deg) musi byc poza stozkiem');
+assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2350, 980), true, 'Cel pod lagodnym skosem (~63 deg <= 68 deg, dy >= 40) musi byc w stozku 2.5D');
+assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2000, 825), false, 'Cel zbyt blisko/powyzej (dy < 40) musi byc poza stozkiem');
+assert.strictEqual(isPointInVtolFiringCone({ x: 2000, y: 800 }, 2700, 920), false, 'Cel pod ostrym katem bocznym (>68 deg) musi byc poza stozkiem');
 
 resetArena1();
 resetArena1AirshipCombat();
@@ -1256,21 +1269,21 @@ const aimMovedX = Math.abs(arena1AirshipCombatState.gunship.aimPoint.x - aimStar
 assert.ok(aimMovedX <= VTOL_GUNSHIP_DANGER_ZONE.trackSpeed * 0.25 + 6, `aimPoint przesunal sie za szybko (${aimMovedX.toFixed(1)} px w 0.25s)`);
 assert.ok(Math.abs(sprintBot.x + 14 - arena1AirshipCombatState.gunship.aimPoint.x) > VTOL_GUNSHIP_DANGER_ZONE.radius, 'Szybko uciekajacy gracz musi moc wyjsc poza promien pola razenia');
 
-// 9g. Ruchoma wiezyczka miniguna pod dziobem: rozlozenie deployProgress -> 1, sledzenie kata, obrot luf i wylot na czubku lufy
+// 9g. Czolowa wiezyczka miniguna w skrocie perspektywicznym (6 otworow, krotki skrot 10..22 px, obrot luf, warstwowanie 2.5D)
 resetArena1();
 resetArena1AirshipCombat();
 assert.strictEqual(activateVtolGunship(player, { fromDev: true }), true);
 arena1AirshipState.lastDrawMetrics = null;
 arena1AirshipState.x = 2000;
 arena1AirshipState.y = 850;
-arena1AirshipState.depth = 0.88;
+arena1AirshipState.depth = 0.78;
 arena1AirshipState.rollAngle = 0;
 const rightConeBot = {
   id: 'bot_turret_right',
   name: 'TURRET_R',
   team: 'ORANGE',
   x: 2320,
-  y: 1450,
+  y: 1250,
   w: 28,
   h: 70,
   hp: 200,
@@ -1285,14 +1298,14 @@ for (let f = 0; f < 95; f++) {
   updateArena1(1 / 60, [player, rightConeBot]);
 }
 assert.ok(arena1AirshipState.turret.deployProgress >= 0.95, `Wiezyczka miniguna musi sie w pelni rozlozyc w GUNSHIP_SUPPORT (deploy=${arena1AirshipState.turret.deployProgress.toFixed(2)})`);
-assert.ok(arena1AirshipState.turret.localAngle < Math.PI * 0.5 - 0.15, `Wiezyczka musi sledzic cel po prawej stronie (localAngle=${arena1AirshipState.turret.localAngle.toFixed(2)})`);
 assert.ok(arena1AirshipState.turret.barrelSpin > 5, `Lufy miniguna musza sie obracac podczas ostrzalu (barrelSpin=${arena1AirshipState.turret.barrelSpin.toFixed(2)})`);
 const mountPos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cannon, null);
 const tipPos = getAirshipCannonMuzzleWorldPos(null);
 const tipOffsetX = tipPos.x - mountPos.x;
 const tipOffsetY = tipPos.y - mountPos.y;
-assert.ok(Math.hypot(tipOffsetX, tipOffsetY) >= 20, 'Czubek lufy musi byc wyraznie wysuniety wzgledem jarzma mocujacego');
-assert.ok(tipOffsetX > 8 && tipOffsetY > 15, `Wylot lufy musi byc skierowany w strone celu po prawej w dol (dx=${tipOffsetX.toFixed(1)}, dy=${tipOffsetY.toFixed(1)})`);
+const tipDist = Math.hypot(tipOffsetX, tipOffsetY);
+assert.ok(tipDist >= 5 && tipDist <= 28, `Skrot perspektywiczny wylotu musi byc krotki (nie dluga lufa w dol): dist=${tipDist.toFixed(1)}`);
+assert.ok(tipOffsetX > 2 && tipOffsetY > 4, `Tarcza wylotowa musi wychylac sie lekko w strone celu po prawej w dol (dx=${tipOffsetX.toFixed(1)}, dy=${tipOffsetY.toFixed(1)})`);
 
 globalThis.window.camera = savedWinCam;
 resetKillstreak();

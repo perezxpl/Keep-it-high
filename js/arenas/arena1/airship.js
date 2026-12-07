@@ -65,7 +65,14 @@ export const ARENA_1_AIRSHIP_PATROL_DEPTH = {
   max: 0.32
 };
 
-const TURRET_MAX_CONE_RAD = (48 * Math.PI) / 180;
+const TURRET_MAX_CONE_RAD = (68 * Math.PI) / 180;
+const TURRET_FORESHORTEN = {
+  minShiftBasePx: 10,
+  maxShiftBasePx: 22,
+  retractShiftBasePx: 4,
+  recoilKickBasePx: 3.5,
+  virtualDepthDz: 540
+};
 
 // Dalekie korytarze patrolowe w tle kanionu (BEZCZYNNY PATROL WYLACZNIE depth 0.16..0.32)
 const AIRSHIP_CORRIDORS = [
@@ -267,6 +274,10 @@ export const arena1AirshipState = {
     localAngle: Math.PI * 0.5,
     targetLocalAngle: Math.PI * 0.5,
     aimAngle: Math.PI * 0.5,
+    aimDirX: 0,
+    aimDirY: 0.28,
+    targetAimDirX: 0,
+    targetAimDirY: 0.28,
     barrelSpin: 0,
     spinRate: 0,
     targetSpinRate: 0,
@@ -281,6 +292,8 @@ export function setAirshipTurretControl(ctrl = null) {
   if (!ctrl || !ctrl.deploy) {
     t.targetDeploy = 0;
     t.targetLocalAngle = Math.PI * 0.5;
+    t.targetAimDirX = 0;
+    t.targetAimDirY = 0.22;
     t.targetSpinRate = 0;
     return;
   }
@@ -296,8 +309,19 @@ export function setAirshipTurretControl(ctrl = null) {
     const worldAngle = Math.atan2(dy, dx);
     const desiredLocal = worldAngle - (s.rollAngle || 0);
     t.targetLocalAngle = clamp(desiredLocal, Math.PI * 0.5 - TURRET_MAX_CONE_RAD, Math.PI * 0.5 + TURRET_MAX_CONE_RAD);
+
+    // 3D projekcja w skrocie perspektywicznym (lufy skierowane w ekran z glebi dz = virtualDepthDz)
+    const cosR = Math.cos(-(s.rollAngle || 0));
+    const sinR = Math.sin(-(s.rollAngle || 0));
+    const ldx = dx * cosR - dy * sinR;
+    const ldy = dx * sinR + dy * cosR;
+    const len3d = Math.max(1, Math.hypot(ldx, ldy, TURRET_FORESHORTEN.virtualDepthDz));
+    t.targetAimDirX = clamp(ldx / len3d, -0.92, 0.92);
+    t.targetAimDirY = clamp(ldy / len3d, -0.18, 0.90);
   } else {
     t.targetLocalAngle = Math.PI * 0.5;
+    t.targetAimDirX = 0;
+    t.targetAimDirY = 0.28;
   }
 }
 
@@ -341,17 +365,35 @@ function getCannonMuzzleLocalOffset(drawW, drawH) {
   const cannon = ARENA_1_AIRSHIP_ANCHORS.cannon;
   const deploy = clamp(t.deployProgress || 0, 0, 1);
   const recoil = clamp(t.recoil || 0, 0, 1);
-  const dropY = drawW * (0.012 + 0.024 * deploy);
-  const barrelLen = drawW * (0.042 + 0.068 * deploy) - drawW * 0.014 * recoil;
+  const hullScale = drawW / HULL_BASE_W;
+  const dropY = (3 + 7 * deploy) * hullScale;
   const mountLx = (cannon.u - 0.5) * drawW;
   const mountLy = (cannon.v - 0.5) * drawH + dropY;
-  const ang = typeof t.localAngle === 'number' ? t.localAngle : Math.PI * 0.5;
+
+  const ax = typeof t.aimDirX === 'number' ? t.aimDirX : 0;
+  const ay = typeof t.aimDirY === 'number' ? t.aimDirY : 0.28;
+  const aimMag = clamp(Math.hypot(ax, ay), 0, 1);
+  const nx = aimMag > 0.001 ? (ax / aimMag) : 0;
+  const ny = aimMag > 0.001 ? (ay / aimMag) : 1;
+
+  // Skrot perspektywiczny: 10..22 px w bazowej skali kadluba (zamiast dlugiej lufy w dol)
+  const targetShiftBase = TURRET_FORESHORTEN.minShiftBasePx +
+    (TURRET_FORESHORTEN.maxShiftBasePx - TURRET_FORESHORTEN.minShiftBasePx) * aimMag;
+  const deployedShiftBase = TURRET_FORESHORTEN.retractShiftBasePx +
+    (targetShiftBase - TURRET_FORESHORTEN.retractShiftBasePx) * deploy;
+  const shiftBasePx = Math.max(2, deployedShiftBase - TURRET_FORESHORTEN.recoilKickBasePx * recoil * deploy);
+  const shiftPx = shiftBasePx * hullScale;
+
   return {
     mountLx,
     mountLy,
-    tipLx: mountLx + Math.cos(ang) * barrelLen,
-    tipLy: mountLy + Math.sin(ang) * barrelLen,
-    barrelLen,
+    tipLx: mountLx + nx * shiftPx,
+    tipLy: mountLy + ny * shiftPx,
+    barrelLen: shiftPx,
+    shiftBasePx,
+    aimMag,
+    nx,
+    ny,
     dropY
   };
 }
@@ -537,6 +579,10 @@ export function resetArena1Airship() {
   s.turret.localAngle = Math.PI * 0.5;
   s.turret.targetLocalAngle = Math.PI * 0.5;
   s.turret.aimAngle = Math.PI * 0.5;
+  s.turret.aimDirX = 0;
+  s.turret.aimDirY = 0.28;
+  s.turret.targetAimDirX = 0;
+  s.turret.targetAimDirY = 0.28;
   s.turret.barrelSpin = 0;
   s.turret.spinRate = 0;
   s.turret.targetSpinRate = 0;
@@ -674,6 +720,8 @@ export function updateArena1Airship(dt, animTime = 0) {
     Math.PI * 0.5 + TURRET_MAX_CONE_RAD
   );
   t.aimAngle = t.localAngle + s.rollAngle;
+  t.aimDirX += (t.targetAimDirX - t.aimDirX) * angBlend;
+  t.aimDirY += (t.targetAimDirY - t.aimDirY) * angBlend;
   t.spinRate += (t.targetSpinRate - t.spinRate) * (1 - Math.exp(-safeDt * 7.0));
   t.barrelSpin = (t.barrelSpin + t.spinRate * safeDt) % (Math.PI * 200);
   if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - safeDt * 11.0);
@@ -742,66 +790,107 @@ function drawChinMinigunTurret(ctx, drawW, drawH, hullAlpha, fogAlpha) {
   if (deploy <= 0.02 && fogAlpha > 0.50) return;
 
   const off = getCannonMuzzleLocalOffset(drawW, drawH);
-  const yokeW = Math.max(8, drawW * 0.072);
-  const yokeH = Math.max(5, drawW * (0.024 + 0.014 * deploy));
-  const drumW = Math.max(6, drawW * 0.044);
-  const drumH = Math.max(6, drawW * 0.032);
-  const barrelSpan = Math.max(3, drawW * 0.022);
-  const barrelThick = Math.max(1.4, drawW * 0.0068);
+  const hullScale = drawW / HULL_BASE_W;
+  const yokeW = Math.max(8, 38 * hullScale);
+  const yokeH = Math.max(5, (14 + 6 * deploy) * hullScale);
+  const discR = Math.max(3.6, (7.5 + 6.5 * deploy) * hullScale);
+  const boreRingR = discR * 0.54;
+  const boreR = Math.max(1.0, discR * 0.175);
   const turretAlpha = clamp(hullAlpha * (1 - fogAlpha * 0.45), 0.30, 1.0);
 
   ctx.save();
   try {
-    // 1. Pancerne jarzmo mocujace pod wneka dziobowa (oliwkowy grafit spojny z kadlubem)
+    // 1. Pancerne jarzmo/gniazdo pod wneka dziobowa (oliwkowy grafit spojny z kadlubem)
     ctx.globalAlpha = turretAlpha;
     ctx.fillStyle = '#18201c';
-    ctx.fillRect(off.mountLx - yokeW * 0.5 - 1, off.mountLy - yokeH * 0.68 - 1, yokeW + 2, yokeH + 2);
+    ctx.fillRect(off.mountLx - yokeW * 0.5 - 1, off.mountLy - yokeH * 0.65 - 1, yokeW + 2, yokeH + 2);
     ctx.fillStyle = '#38463d';
-    ctx.fillRect(off.mountLx - yokeW * 0.5, off.mountLy - yokeH * 0.68, yokeW, yokeH);
+    ctx.fillRect(off.mountLx - yokeW * 0.5, off.mountLy - yokeH * 0.65, yokeW, yokeH);
     ctx.fillStyle = '#58695b';
-    ctx.fillRect(off.mountLx - yokeW * 0.42, off.mountLy - yokeH * 0.58, yokeW * 0.84, Math.max(1.5, yokeH * 0.28));
+    ctx.fillRect(off.mountLx - yokeW * 0.42, off.mountLy - yokeH * 0.55, yokeW * 0.84, Math.max(1.5, yokeH * 0.28));
 
-    // 2. Obrotowa glowica i wiazka 4 stalowych luf miniguna
-    ctx.translate(off.mountLx, off.mountLy);
-    ctx.rotate(t.localAngle || Math.PI * 0.5);
-
-    // Korpus/beben obrotowy
-    ctx.fillStyle = '#141a18';
-    ctx.fillRect(-drumH * 0.36 - 1, -drumW * 0.5 - 1, drumH + 2, drumW + 2);
-    ctx.fillStyle = '#2d3832';
-    ctx.fillRect(-drumH * 0.36, -drumW * 0.5, drumH, drumW);
-
-    // 4 rownolegle obracajace sie lufy (animacja fazy barrelSpin)
-    const bStart = drumH * 0.48;
-    const bLen = Math.max(4, off.barrelLen - bStart);
-    for (let k = 0; k < 4; k++) {
-      const phi = (t.barrelSpin || 0) + k * (Math.PI * 0.5);
-      const yOff = Math.sin(phi) * (barrelSpan * 0.5);
-      const isFront = Math.cos(phi) >= 0;
-      ctx.fillStyle = '#131918';
-      ctx.fillRect(bStart - 0.5, yOff - barrelThick * 0.5 - 0.7, bLen + 1, barrelThick + 1.4);
-      ctx.fillStyle = isFront ? '#9aa8aa' : '#536163';
-      ctx.fillRect(bStart, yOff - barrelThick * 0.5, bLen, barrelThick);
+    // 2. Krotki, perspektywicznie skrocony korpus wiazki luf (od nasady do tarczy wylotowej)
+    const segDx = off.tipLx - off.mountLx;
+    const segDy = off.tipLy - off.mountLy;
+    const segLen = Math.hypot(segDx, segDy);
+    const tiltAng = segLen > 0.2 ? Math.atan2(segDy, segDx) : Math.PI * 0.5;
+    if (segLen > 1.2) {
+      ctx.save();
+      ctx.translate(off.mountLx, off.mountLy);
+      ctx.rotate(tiltAng);
+      const bodyHalfH = discR * 0.88;
+      ctx.fillStyle = '#141a18';
+      ctx.fillRect(-1, -bodyHalfH - 1, segLen + 2, bodyHalfH * 2 + 2);
+      ctx.fillStyle = '#2d3832';
+      ctx.fillRect(0, -bodyHalfH, segLen, bodyHalfH * 2);
+      ctx.fillStyle = '#47574c';
+      ctx.fillRect(segLen * 0.32, -bodyHalfH * 0.92, Math.max(1.8, segLen * 0.28), bodyHalfH * 1.84);
+      ctx.restore();
     }
 
-    // Obejmy stabilizujace wiazke luf i pierscien wylotowy
-    const clampH = barrelSpan + barrelThick + 2.4;
-    const clampW = Math.max(2.2, drawW * 0.0085);
-    const c1X = bStart + bLen * 0.52;
-    const c2X = bStart + bLen * 0.88;
-    ctx.fillStyle = '#18201c';
-    ctx.fillRect(c1X - 0.5, -clampH * 0.5 - 0.5, clampW + 1, clampH + 1);
-    ctx.fillRect(c2X - 0.5, -clampH * 0.5 - 0.5, clampW + 1, clampH + 1);
+    // 3. Czolowa, lekko eliptyczna tarcza wylotowa z 6 obracajacymi sie otworami luf
+    const squashX = 1 - 0.16 * off.aimMag;
+    ctx.save();
+    ctx.translate(off.tipLx, off.tipLy);
+    ctx.rotate(tiltAng);
+    ctx.scale(squashX, 1);
+
+    // Zewnetrzny ciemny kontur + stalowy pierscien obejmy
+    ctx.fillStyle = '#111715';
+    ctx.beginPath();
+    ctx.arc(0, 0, discR + 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#5f6f70';
+    ctx.beginPath();
+    ctx.arc(0, 0, discR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#8a9b9c';
+    ctx.beginPath();
+    ctx.arc(-discR * 0.10, -discR * 0.10, discR * 0.84, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#1d2624';
+    ctx.beginPath();
+    ctx.arc(0, 0, discR * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 6 ciemnych otworow luf obracajacych sie po okregu zgodnie z barrelSpin
+    const spin = t.barrelSpin || 0;
+    for (let k = 0; k < 6; k++) {
+      const phi = spin + k * (Math.PI / 3);
+      const bx = Math.cos(phi) * boreRingR;
+      const by = Math.sin(phi) * boreRingR;
+      ctx.fillStyle = '#6f8082';
+      ctx.beginPath();
+      ctx.arc(bx, by, boreR + 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#090d0c';
+      ctx.beginPath();
+      ctx.arc(bx, by, boreR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Centralna piasta obrotowa
     ctx.fillStyle = '#47574c';
-    ctx.fillRect(c1X, -clampH * 0.5, clampW, clampH);
-    ctx.fillRect(c2X, -clampH * 0.5, clampW, clampH);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1.2, discR * 0.22), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a3b5b5';
+    ctx.beginPath();
+    ctx.arc(-discR * 0.05, -discR * 0.05, Math.max(0.7, discR * 0.09), 0, Math.PI * 2);
+    ctx.fill();
 
     // Subtelne wtopienie w mgle atmosferyczna 2.5D przy mniejszym depth (zero clip/gradient)
     if (fogAlpha > 0.08) {
       ctx.globalAlpha = clamp(fogAlpha * 0.72, 0, 0.65);
       ctx.fillStyle = '#6dbbb2';
-      ctx.fillRect(-drumH * 0.36, -clampH * 0.5, bStart + bLen + drumH * 0.36, clampH);
+      ctx.beginPath();
+      ctx.arc(0, 0, discR + 1.2, 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.restore();
   } finally {
     ctx.restore();
   }

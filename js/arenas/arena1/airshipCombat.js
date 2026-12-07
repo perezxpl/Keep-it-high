@@ -35,19 +35,21 @@ export const VTOL_STRIKE_LEAD_TIME = 0.85;
 export const VTOL_STRIKE_STAGGER = 0.28;
 export const VTOL_STRIKE_ASCENT = 0.68;
 
-// Parametry stabilnego, dowodczego pulapu ogniowego #3 DZIALKO VTOL
+// Parametry stabilnego, filmowego pulapu ogniowego #3 DZIALKO VTOL (glebia 2.5D)
 export const VTOL_GUNSHIP_FLIGHT_TUNING = {
-  minY: 440,
-  maxY: 1620,
-  altOffsetY: 340,
+  minY: 420,
+  maxY: 1850,
+  altOffsetY: 200,
+  depthTargetActive: 0.78,
+  depthTargetHold: 0.75,
   deadzoneX: 280,
-  deadzoneY: 170,
-  holdLosRange: 960,
+  deadzoneY: 160,
+  holdLosRange: 1080,
   regroupPauseSec: 0.75,
   ownerBiasWeight: 0.55
 };
 
-// Parametry pola razenia i fizycznego miniguna VTOL
+// Parametry pola razenia i fizycznego miniguna VTOL (2.5D lot po luku z glebi do Z=1.0)
 export const VTOL_GUNSHIP_DANGER_ZONE = {
   radius: 86,
   trackSpeed: 260,
@@ -59,14 +61,22 @@ export const VTOL_GUNSHIP_MINIGUN = {
   shotInterval: 1 / 13,
   burstDuration: 2.0,
   cooldownDuration: 1.0,
-  projectileSpeed: 1080,
+  flightMinSec: 0.38,
+  flightMaxSec: 0.52,
+  arcMinPx: 26,
+  arcMaxPx: 52,
+  maxT: 1.22,
+  fgLayerZ: 0.86,
+  collisionActiveZ: 0.84,
+  minScale: 0.42,
+  maxScale: 1.05,
   spreadRadius: 84,
   damage: 8,
   maxProjectiles: 48,
-  tracerLength: 40,
-  maxConeDeg: 48,
-  maxConeTan: Math.tan((48 * Math.PI) / 180),
-  minDropY: 140
+  tracerLength: 42,
+  maxConeDeg: 68,
+  maxConeTan: Math.tan((68 * Math.PI) / 180),
+  minDropY: 40
 };
 
 let _muzzleFlashCanvas = null;
@@ -471,7 +481,7 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
     mode: 'GUNSHIP_SUPPORT',
     x: g.holdX,
     y: g.holdY,
-    depth: 0.88,
+    depth: VTOL_GUNSHIP_FLIGHT_TUNING.depthTargetActive,
     hoverAmp: 4.8
   });
 
@@ -634,26 +644,49 @@ function spawnVtolMinigunProjectile(muzzlePos, aimX, aimY) {
   // Organiczny rozrzut wewnatrz promienia pola razenia (rozklad jednorodny na kole)
   const angle = Math.random() * Math.PI * 2;
   const rad = Math.sqrt(Math.random()) * VTOL_GUNSHIP_MINIGUN.spreadRadius;
-  const spreadX = aimX + Math.cos(angle) * rad;
-  const spreadY = aimY + Math.sin(angle) * rad;
+  const endX = aimX + Math.cos(angle) * rad;
+  const endY = aimY + Math.sin(angle) * rad;
 
-  const dx = spreadX - muzzlePos.x;
-  const dy = spreadY - muzzlePos.y;
-  const dist = Math.max(1, Math.hypot(dx, dy));
-  const dirX = dx / dist;
-  const dirY = dy / dist;
-  const spd = VTOL_GUNSHIP_MINIGUN.projectileSpeed;
+  const startX = muzzlePos.x;
+  const startY = muzzlePos.y;
+  const startZ = clamp(arena1AirshipState.depth || 0.76, 0.55, 0.90);
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist2D = Math.max(1, Math.hypot(dx, dy));
+
+  const flightDuration = clamp(
+    VTOL_GUNSHIP_MINIGUN.flightMinSec + (dist2D / 1400) * (VTOL_GUNSHIP_MINIGUN.flightMaxSec - VTOL_GUNSHIP_MINIGUN.flightMinSec),
+    VTOL_GUNSHIP_MINIGUN.flightMinSec,
+    VTOL_GUNSHIP_MINIGUN.flightMaxSec
+  );
+  const arcHeight = clamp(
+    VTOL_GUNSHIP_MINIGUN.arcMinPx + (dist2D / 1100) * (VTOL_GUNSHIP_MINIGUN.arcMaxPx - VTOL_GUNSHIP_MINIGUN.arcMinPx),
+    VTOL_GUNSHIP_MINIGUN.arcMinPx,
+    VTOL_GUNSHIP_MINIGUN.arcMaxPx
+  );
+
+  // Styczna poczatkowa przy t=0 (delikatny luk balistyczny w gore i ku celowi)
+  const tanX0 = dx;
+  const tanY0 = dy - 4 * arcHeight;
+  const tanLen0 = Math.max(1, Math.hypot(tanX0, tanY0));
 
   st.projectiles.push({
-    x: muzzlePos.x,
-    y: muzzlePos.y,
-    prevX: muzzlePos.x,
-    prevY: muzzlePos.y,
-    vx: dirX * spd,
-    vy: dirY * spd,
-    dirX,
-    dirY,
-    life: 2.6,
+    startX,
+    startY,
+    startZ,
+    endX,
+    endY,
+    arcHeight,
+    flightDuration,
+    t: 0,
+    x: startX,
+    y: startY,
+    prevX: startX,
+    prevY: startY,
+    z: startZ,
+    scale: VTOL_GUNSHIP_MINIGUN.minScale,
+    dirX: tanX0 / tanLen0,
+    dirY: tanY0 / tanLen0,
     owner: g.owner,
     ownerTeam: g.ownerTeam
   });
@@ -699,19 +732,52 @@ function updateVtolMinigunProjectiles(safeDt, combatants) {
   const st = arena1AirshipCombatState;
   const projs = st.projectiles;
   const list = Array.isArray(combatants) ? combatants : [];
+  const cfg = VTOL_GUNSHIP_MINIGUN;
 
   for (let i = projs.length - 1; i >= 0; i--) {
     const p = projs[i];
     p.prevX = p.x;
     p.prevY = p.y;
-    p.x += p.vx * safeDt;
-    p.y += p.vy * safeDt;
-    p.life -= safeDt;
+    p.t += safeDt / Math.max(0.1, p.flightDuration || 0.44);
 
-    if (p.life <= 0 || p.x < -120 || p.x > 4120 || p.y < -120 || p.y > 4050) {
+    if (p.t > cfg.maxT) {
       projs.splice(i, 1);
       continue;
     }
+
+    const dxSpan = p.endX - p.startX;
+    const dySpan = p.endY - p.startY;
+    if (p.t <= 1.0) {
+      const arcOffsetY = -p.arcHeight * 4 * p.t * (1 - p.t);
+      p.x = p.startX + dxSpan * p.t;
+      p.y = p.startY + dySpan * p.t + arcOffsetY;
+      p.z = p.startZ + (1.0 - p.startZ) * p.t;
+    } else {
+      // Krotki wybieg po stycznej po przekroczeniu planu walki Z=1.0 (t <= 1.22)
+      const over = p.t - 1.0;
+      p.x = p.endX + dxSpan * over;
+      p.y = p.endY + (dySpan + 4 * p.arcHeight) * over;
+      p.z = 1.0;
+    }
+
+    const stepDx = p.x - p.prevX;
+    const stepDy = p.y - p.prevY;
+    const stepLen = Math.hypot(stepDx, stepDy);
+    if (stepLen > 0.001) {
+      p.dirX = stepDx / stepLen;
+      p.dirY = stepDy / stepLen;
+    }
+
+    const zNorm = clamp((p.z - p.startZ) / Math.max(0.05, 1.0 - p.startZ), 0, 1);
+    p.scale = cfg.minScale + (cfg.maxScale - cfg.minScale) * zNorm;
+
+    if (p.x < -120 || p.x > 4120 || p.y < -120 || p.y > 4050) {
+      projs.splice(i, 1);
+      continue;
+    }
+
+    // Kolizje z planem walki (9 gor, glazy, wrogowie) aktywuja sie przy wejsciu pocisku w plan Z >= 0.84
+    if (p.z < cfg.collisionActiveZ) continue;
 
     // 1. Test kolizji odcinka ruchu z 9 gorami ARENA_1_MOUNTAINS, glazami ARENA_1_COVERS i otchlania
     const obsHit = traceArena1VtolObstacleRay(p.prevX, p.prevY, p.x, p.y);
@@ -906,7 +972,7 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
         mode: 'GUNSHIP_SUPPORT',
         x: clamp(g.holdX + slowDriftX, 460, 3540),
         y: clamp(g.holdY + slowDriftY, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY),
-        depth: bestConeLos ? 0.88 : 0.85,
+        depth: bestConeLos ? VTOL_GUNSHIP_FLIGHT_TUNING.depthTargetActive : VTOL_GUNSHIP_FLIGHT_TUNING.depthTargetHold,
         hoverAmp: 4.8
       });
 
@@ -1025,23 +1091,63 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
   }
 }
 
+function drawFrontalMuzzleStarburst(ctx, cx, cy, baseR, rot, alpha) {
+  const rays = 6;
+  ctx.globalAlpha = clamp(alpha * 0.92, 0, 1);
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  for (let i = 0; i < rays * 2; i++) {
+    const a = rot + (i * Math.PI) / rays;
+    const rad = (i % 2 === 0) ? baseR : (baseR * 0.34);
+    const px = cx + Math.cos(a) * rad;
+    const py = cy + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+  ctx.fillStyle = '#fffbeb';
+  ctx.beginPath();
+  for (let i = 0; i < rays * 2; i++) {
+    const a = rot + 0.26 + (i * Math.PI) / rays;
+    const rad = (i % 2 === 0) ? (baseR * 0.56) : (baseR * 0.20);
+    const px = cx + Math.cos(a) * rad;
+    const py = cy + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
 export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
-  if (!ctx || !arena1AirshipState.visible || !arena1AirshipState.lastDrawMetrics) return;
+  if (!ctx) return;
   const st = arena1AirshipCombatState;
-  const showMuzzle = st.gunship.muzzleFlashTimer > 0 && !st.gunship.muzzleOccluded;
-  const hasAny = showMuzzle || st.podFlashes.length > 0 || st.strike.active;
+  const shipVisible = !!(arena1AirshipState.visible && arena1AirshipState.lastDrawMetrics);
+  const showMuzzle = shipVisible && st.gunship.muzzleFlashTimer > 0 && !st.gunship.muzzleOccluded;
+  const fgLayerZ = VTOL_GUNSHIP_MINIGUN.fgLayerZ;
+  let hasBackProjs = false;
+  for (let i = 0; i < st.projectiles.length; i++) {
+    if (st.projectiles[i].z < fgLayerZ) {
+      hasBackProjs = true;
+      break;
+    }
+  }
+  const hasAny = showMuzzle || hasBackProjs || (shipVisible && (st.podFlashes.length > 0 || st.strike.active));
   if (!hasAny) return;
 
   prepareArena1AirshipCombatBuffers();
   const metrics = arena1AirshipState.lastDrawMetrics;
-  const zoom = metrics.zoom || 1;
-  const camX = metrics.camX || 0;
-  const camY = metrics.camY || 0;
+  const zoom = (camera && camera.zoom) ? camera.zoom : (metrics ? (metrics.zoom || 1) : 1);
+  const camX = (camera && typeof camera.x === 'number') ? camera.x : (metrics ? (metrics.camX || 0) : 0);
+  const camY = (camera && typeof camera.y === 'number') ? camera.y : (metrics ? (metrics.camY || 0) : 0);
 
   ctx.save();
   try {
     // 1. Blyski wyrzutni rakiet pod skrzydlami podczas odpalania #2 NALOT
-    if (_rocketGlowCanvas && st.podFlashes.length > 0) {
+    if (shipVisible && _rocketGlowCanvas && st.podFlashes.length > 0) {
       const flashSize = Math.max(14, metrics.drawW * 0.14);
       for (let i = 0; i < st.podFlashes.length; i++) {
         const pf = st.podFlashes[i];
@@ -1054,7 +1160,7 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
     }
 
     // 2. Wylatujace w gore rakiety salwy z oddali (#2 NALOT)
-    if (st.strike.active) {
+    if (shipVisible && st.strike.active) {
       for (let i = 0; i < st.strike.rockets.length; i++) {
         const r = st.strike.rockets[i];
         if (!r.launched || r.finished) continue;
@@ -1084,15 +1190,60 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
       }
     }
 
-    // 3. Migajacy blysk wylotowy miniguna dokladnie na czubku lufy (WYLACZNIE gdy lufa NIE jest zaslonieta skala!)
-    if (showMuzzle && _muzzleFlashCanvas) {
+    // 3. Czolowy, gwiazdzisty blysk wylotowy na tarczy miniguna (WYLACZNIE gdy !muzzleOccluded)
+    if (showMuzzle) {
       const cp = getAirshipCannonMuzzleScreenPos(metrics);
       if (cp) {
         const flashRatio = clamp(st.gunship.muzzleFlashTimer / 0.068, 0, 1);
-        const flicker = 0.78 + 0.34 * Math.abs(Math.sin(animTime * 48));
-        const mSize = Math.max(18, metrics.drawW * 0.16) * flicker;
-        ctx.globalAlpha = flashRatio;
-        ctx.drawImage(_muzzleFlashCanvas, cp.x - mSize * 0.5, cp.y - mSize * 0.5, mSize, mSize);
+        const flicker = 0.80 + 0.32 * Math.abs(Math.sin(animTime * 48));
+        const depthScale = clamp(0.65 + (metrics.depth || 0.76) * 0.45, 0.70, 1.12);
+        const haloSz = Math.max(16, metrics.drawW * 0.13) * flicker * depthScale;
+        if (_muzzleFlashCanvas) {
+          ctx.globalAlpha = flashRatio * 0.85;
+          ctx.drawImage(_muzzleFlashCanvas, cp.x - haloSz * 0.5, cp.y - haloSz * 0.5, haloSz, haloSz);
+        }
+        drawFrontalMuzzleStarburst(ctx, cp.x, cp.y, haloSz * 0.34, animTime * 32, flashRatio);
+      }
+    }
+
+    // 4. Pierwsza faza lotu pociskow 2.5D (z < 0.86, ZA 9 brylami gor — mniejsze i lekko przydymione mgla)
+    if (hasBackProjs) {
+      const baseLen = VTOL_GUNSHIP_MINIGUN.tracerLength;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < st.projectiles.length; i++) {
+        const p = st.projectiles[i];
+        if (p.z >= fgLayerZ) continue;
+        const sc = p.scale || VTOL_GUNSHIP_MINIGUN.minScale;
+        const tLen = baseLen * (0.48 + 0.52 * sc);
+        const sx1 = (p.x - camX) * zoom;
+        const sy1 = (p.y - camY) * zoom;
+        const sx0 = (p.x - p.dirX * tLen - camX) * zoom;
+        const sy0 = (p.y - p.dirY * tLen - camY) * zoom;
+        const fogFade = clamp(0.56 + 0.44 * ((p.z - 0.72) / 0.28), 0.52, 0.90);
+
+        ctx.globalAlpha = 0.34 * fogFade;
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = Math.max(1.6, 4.6 * sc * zoom);
+        ctx.beginPath();
+        ctx.moveTo(sx0, sy0);
+        ctx.lineTo(sx1, sy1);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.76 * fogFade;
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = Math.max(1.1, 2.8 * sc * zoom);
+        ctx.beginPath();
+        ctx.moveTo(sx0, sy0);
+        ctx.lineTo(sx1, sy1);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.86 * fogFade;
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = Math.max(0.8, 1.4 * sc * zoom);
+        ctx.beginPath();
+        ctx.moveTo((p.x - p.dirX * (tLen * 0.55) - camX) * zoom, (p.y - p.dirY * (tLen * 0.55) - camY) * zoom);
+        ctx.lineTo(sx1, sy1);
+        ctx.stroke();
       }
     }
   } finally {
@@ -1166,26 +1317,30 @@ export function drawArena1AirshipCombatWorld(ctx) {
     // 1. Widoczne, uciekalne pole razenia miniguna (bez lasera snajperskiego)
     drawVtolDangerZone(ctx, st.gunship);
 
-    // 2. Gesty strumien fizycznych pociskow miniguna (zloto-pomaranczowe smugacze z ciemna obwodka)
+    // 2. Druga faza lotu pociskow 2.5D (z >= 0.86, PRZED gorami i postaciami — pelna skala i kontrast)
     if (st.projectiles.length > 0) {
-      const len = VTOL_GUNSHIP_MINIGUN.tracerLength;
+      const baseLen = VTOL_GUNSHIP_MINIGUN.tracerLength;
+      const fgLayerZ = VTOL_GUNSHIP_MINIGUN.fgLayerZ;
       ctx.lineCap = 'round';
       for (let i = 0; i < st.projectiles.length; i++) {
         const p = st.projectiles[i];
+        if (p.z < fgLayerZ) continue;
+        const sc = p.scale || 1.0;
+        const len = baseLen * (0.55 + 0.50 * sc);
         const tx0 = p.x - p.dirX * len;
         const ty0 = p.y - p.dirY * len;
 
-        ctx.globalAlpha = 0.52;
+        ctx.globalAlpha = 0.56;
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 5.4;
+        ctx.lineWidth = Math.max(2.6, 5.4 * sc);
         ctx.beginPath();
         ctx.moveTo(tx0, ty0);
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
 
-        ctx.globalAlpha = 0.92;
+        ctx.globalAlpha = 0.94;
         ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 3.2;
+        ctx.lineWidth = Math.max(1.8, 3.2 * sc);
         ctx.beginPath();
         ctx.moveTo(tx0, ty0);
         ctx.lineTo(p.x, p.y);
@@ -1193,7 +1348,7 @@ export function drawArena1AirshipCombatWorld(ctx) {
 
         ctx.globalAlpha = 1.0;
         ctx.strokeStyle = '#fffbeb';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = Math.max(1.0, 1.65 * sc);
         ctx.beginPath();
         ctx.moveTo(p.x - p.dirX * (len * 0.65), p.y - p.dirY * (len * 0.65));
         ctx.lineTo(p.x, p.y);
@@ -1215,3 +1370,5 @@ export function drawArena1AirshipCombatWorld(ctx) {
     ctx.restore();
   }
 }
+
+export const drawArena1AirshipCombatForeground = drawArena1AirshipCombatWorld;
