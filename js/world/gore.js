@@ -15,12 +15,38 @@ import { getActiveArena } from '../arenas/index.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { spawnDroppedWeapon as spawnInteractiveDroppedWeapon } from '../pickup/index.js';
 import { playSound } from '../audio/index.js';
+import {
+  bloodDecals,
+  getSurfaceYForPlatform,
+  getDecalSupportingSurfaceInfo,
+  getDecalSupportingSurfaceY,
+  findBloodSegmentHit,
+  addBloodDecal,
+  spawnBloodDecal,
+  updateBloodDecals,
+  removeBloodDecalsOnPlatform,
+  removeBloodDecalsInArea,
+  drawBloodDecals
+} from './bloodDecals.js';
+
+export {
+  bloodDecals,
+  getSurfaceYForPlatform,
+  getDecalSupportingSurfaceInfo,
+  getDecalSupportingSurfaceY,
+  findBloodSegmentHit,
+  addBloodDecal,
+  spawnBloodDecal,
+  updateBloodDecals,
+  removeBloodDecalsOnPlatform,
+  removeBloodDecalsInArea,
+  drawBloodDecals
+};
 
 // =========================================================================
 // SYSTEM GORE: KREW, PLAMY, ODCIĘTA GŁOWA, GIBS I UPUSZCZONA BROŃ
 // =========================================================================
 export const bloodParticles = [];
-export const bloodDecals = [];
 export const headGibs = [];
 export const bodyGibs = [];
 export const droppedWeapons = [];
@@ -95,170 +121,6 @@ export function spawnBloodDrip(x, y, vx = 0, vy = 1.0, count = 2) {
     });
   }
 }
-
-export function getSurfaceYForPlatform(plat, px, groundY = GROUND_Y) {
-  if (!plat) return groundY;
-  if (plat.surfacePoints && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
-    let bestY = null;
-    for (let i = 0; i < plat.surfacePoints.length - 1; i++) {
-      const p1 = plat.surfacePoints[i];
-      const p2 = plat.surfacePoints[i + 1];
-      const minX = Math.min(p1.x, p2.x);
-      const maxX = Math.max(p1.x, p2.x);
-      if (px >= minX - 4 && px <= maxX + 4) {
-        const dx = p2.x - p1.x;
-        const dy = p2.y - p1.y;
-        let yAtPx = Math.abs(dx) < 0.001 ? Math.min(p1.y, p2.y) : (p1.y + Math.max(0, Math.min(1, (px - p1.x) / dx)) * dy);
-        if (bestY === null || yAtPx < bestY) bestY = yAtPx;
-      }
-    }
-    if (bestY !== null) return bestY;
-  }
-  return plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0));
-}
-
-export function getDecalSupportingSurfaceInfo(x, y, maxDistance = 18, platforms = null, obstacles = null) {
-  // 1. Grunt zerowy (GROUND_Y)
-  if (Math.abs(y - GROUND_Y) <= maxDistance && isGroundAt(x)) {
-    return { y: GROUND_Y, type: 'ground', platform: null, obstacle: null };
-  }
-
-  // 2. Platformy (w tym dynamiczne klocki Areny 5)
-  const plats = platforms || (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS) ? window.ARENA_PLATFORMS : _worldPlatforms);
-  if (Array.isArray(plats)) {
-    let bestDist = Infinity;
-    let bestInfo = null;
-    for (const plat of plats) {
-      if (!plat || plat.solid === false || plat.isWall) continue;
-      const minX = plat.x !== undefined ? plat.x : 0;
-      const maxX = minX + (plat.w || 0);
-      if (x >= minX - 6 && x <= maxX + 6) {
-        const topY = getSurfaceYForPlatform(plat, x, GROUND_Y);
-        if (!isNaN(topY)) {
-          const dist = Math.abs(y - topY);
-          if (dist <= maxDistance && dist < bestDist) {
-            bestDist = dist;
-            bestInfo = { y: topY, type: 'platform', platform: plat, obstacle: null };
-          }
-        }
-      }
-    }
-    if (bestInfo) return bestInfo;
-  }
-
-  // 3. Przeszkody
-  const obsList = obstacles || _worldCustomObstacles;
-  if (Array.isArray(obsList)) {
-    let bestDist = Infinity;
-    let bestInfo = null;
-    for (const obs of obsList) {
-      if (!obs || obs.holeCx !== undefined || obs.type === 'goal') continue;
-      const minX = obs.x !== undefined ? obs.x : 0;
-      const maxX = minX + (obs.w || 0);
-      if (x >= minX - 6 && x <= maxX + 6) {
-        const topY = obs.y !== undefined ? obs.y : (GROUND_Y - (obs.relY || 0));
-        if (!isNaN(topY)) {
-          const dist = Math.abs(y - topY);
-          if (dist <= maxDistance && dist < bestDist) {
-            bestDist = dist;
-            bestInfo = { y: topY, type: 'obstacle', platform: null, obstacle: obs };
-          }
-        }
-      }
-    }
-    if (bestInfo) return bestInfo;
-  }
-
-  return null;
-}
-
-export function getDecalSupportingSurfaceY(x, y, maxDistance = 16) {
-  const info = getDecalSupportingSurfaceInfo(x, y, maxDistance);
-  return info ? info.y : null;
-}
-
-export function addBloodDecal(x, y, radiusMult = 1.0, impactVx = 0, targetPlatform = null) {
-  if (!CONFIG.GORE_ENABLED) return;
-  // Walidacja: plama krwi MUSI leżeć na stałym podłożu/platformie, nigdy nie lewituje w powietrzu
-  const surfaceInfo = getDecalSupportingSurfaceInfo(x, y, 18);
-  if (!surfaceInfo && !targetPlatform) return;
-
-  const surfaceY = surfaceInfo ? surfaceInfo.y : (targetPlatform.y !== undefined ? targetPlatform.y : y);
-  const plat = targetPlatform || (surfaceInfo ? surfaceInfo.platform : null);
-  const obs = surfaceInfo ? surfaceInfo.obstacle : null;
-
-  // Zlewanie się kropel w rozrastającą się kałużę (gdy krew kapie w to samo miejsce)
-  for (let j = bloodDecals.length - 1; j >= Math.max(0, bloodDecals.length - 20); j--) {
-    const d = bloodDecals[j];
-    if (Math.abs(d.y - surfaceY) <= 4 && Math.abs(d.x - x) <= 14) {
-      // Zablokuj nieskończone przedłużanie życia starych plam krwi:
-      // Po maksymalnie 6 sekundach (360 klatkach) od utworzenia plama musi zniknąć!
-      if ((d.totalAge || 0) < 360) {
-        d.w = Math.min(28, d.w + (Math.random() * 1.5 + 0.6) * radiusMult);
-        d.h = Math.min(7.0, d.h + (Math.random() * 0.45 + 0.15) * radiusMult);
-        const remainingLife = Math.max(0, 360 - (d.totalAge || 0));
-        d.lifeTime = Math.min(remainingLife, (d.lifeTime || 300) + 40);
-        d.alpha = Math.min(0.95, (d.alpha || 0.7) + 0.05);
-      }
-      if (plat && !d.platformRef) {
-        d.platformRef = plat;
-        d.cellRef = plat.cellRef || (plat.isA5Block ? plat : null);
-        d.offsetX = d.x - (plat.x !== undefined ? plat.x : 0);
-        d.offsetY = d.y - (plat.y !== undefined ? plat.y : 0);
-      }
-      if (d.splats && d.splats.length < 4 && Math.random() < 0.50) {
-        d.splats.push({
-          dx: (x - d.x) + (Math.random() - 0.5) * 8,
-          dy: (Math.random() - 0.5) * 2,
-          r: (Math.random() * 1.5 + 0.6) * radiusMult
-        });
-      }
-      return;
-    }
-  }
-
-  // Twarde ograniczenie liczby plam krwi: maks. 50
-  while (bloodDecals.length >= 50) {
-    bloodDecals.shift();
-  }
-
-  // Generuj mikro-odpryski wokół plamy dla realistycznego rozbryzgu
-  const splatCount = Math.floor(Math.random() * 2) + 2;
-  const splats = [];
-  for (let s = 0; s < splatCount; s++) {
-    const spreadX = (Math.random() * 16 - 8) + (impactVx || 0) * 1.1;
-    splats.push({
-      dx: spreadX,
-      dy: (Math.random() - 0.5) * 2.0,
-      r: (Math.random() * 1.4 + 0.5) * radiusMult
-    });
-  }
-
-  const baseW = (Math.random() * 8 + 6) * radiusMult;
-  const baseH = (Math.random() * 2.6 + 1.8) * radiusMult;
-  const decalX = x + (Math.random() * 4 - 2);
-  const decalY = surfaceY;
-
-  bloodDecals.push({
-    x: decalX,
-    y: decalY,
-    w: baseW,
-    h: baseH,
-    splats,
-    baseAlpha: Math.random() * 0.30 + 0.65,
-    alpha: Math.random() * 0.30 + 0.65,
-    totalAge: 0,
-    lifeTime: 300,      // 5 sekund przy 60 FPS – pełne krycie
-    fadeDuration: 60,   // 1 sekunda płynnego wygaszania
-    fadeTimer: 60,
-    platformRef: plat || null,
-    cellRef: (plat && (plat.cellRef || (plat.isA5Block ? plat : null))) || null,
-    obstacleRef: obs || null,
-    offsetX: plat ? (decalX - (plat.x !== undefined ? plat.x : 0)) : (obs && obs.x !== undefined ? (decalX - obs.x) : 0),
-    offsetY: plat ? (decalY - (plat.y !== undefined ? plat.y : 0)) : (obs && obs.y !== undefined ? (decalY - obs.y) : 0)
-  });
-}
-export const spawnBloodDecal = addBloodDecal;
 
 export function spawnHeadGib(x, y, vx, vy, facing, visuals) {
   if (!CONFIG.GORE_ENABLED) return;
@@ -394,66 +256,30 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
 
   for (let i = bloodParticles.length - 1; i >= 0; i--) {
     const p = bloodParticles[i];
+    const prevX = p.x;
+    const prevY = p.y;
     p.x += p.vx;
     p.y += p.vy;
     p.vy += CONFIG.GRAVITY * 0.85;
     p.vx *= 0.98;
     p.life -= p.decay;
 
-    let hitFloor = false;
-    let floorY = groundY;
-    let hitPlatform = null;
-
-    if (Array.isArray(plats)) {
-      for (const plat of plats) {
-        if (!plat || plat.solid === false || plat.isWall) continue;
-        const minX = plat.x !== undefined ? plat.x : 0;
-        const maxX = minX + (plat.w || 0);
-        if (p.x >= minX - 2 && p.x <= maxX + 2) {
-          const topY = getSurfaceYForPlatform(plat, p.x, groundY);
-          if (!isNaN(topY) && p.y >= topY && p.y <= topY + 14 && p.vy > 0) {
-            hitFloor = true;
-            floorY = topY;
-            hitPlatform = plat;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!hitFloor && Array.isArray(obsList)) {
-      for (const obs of obsList) {
-        if (!obs || obs.holeCx !== undefined || obs.type === 'goal') continue;
-        const minX = obs.x !== undefined ? obs.x : 0;
-        const maxX = minX + (obs.w || 0);
-        if (p.x >= minX - 2 && p.x <= maxX + 2) {
-          const topY = obs.y !== undefined ? obs.y : (groundY - (obs.relY || 0));
-          if (!isNaN(topY) && p.y >= topY && p.y <= topY + 14 && p.vy > 0) {
-            hitFloor = true;
-            floorY = topY;
-            break;
-          }
-        }
-      }
-    }
-
-    const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(p.x) : true;
-    if (hitFloor || (hasGround && p.y >= groundY)) {
-      const surfaceY = hitFloor ? floorY : groundY;
+    const segHit = findBloodSegmentHit(prevX, prevY, p.x, p.y, groundY, plats, obsList);
+    if (segHit) {
       const impactSpeed = Math.hypot(p.vx, p.vy);
 
-      // 1. Ochlapanie powierzchni – rozbryzg i rozrost plamy krwi
-      addBloodDecal(p.x, surfaceY, Math.min(1.5, (p.size || 2.0) / 2.0), p.vx, hitPlatform);
+      // 1. Organiczny rozbryzg dopasowany do kata trafionej krawedzi z wycinkowym clampingiem
+      addBloodDecal(segHit.x, segHit.y, Math.min(1.45, (p.size || 2.0) / 2.0), p.vx, segHit.platform, segHit);
 
-      // 2. Dynamiczny rozbryzg kropel (micro-splash) odbijających się od powierzchni
+      // 2. Dynamiczny rozbryzg kropel odbijajacych sie wzdluz normalnej powierzchni
       if (!p.isSplash && impactSpeed > 1.8 && Math.random() < 0.40 && bloodParticles.length < 38) {
         const splashCount = Math.min(2, Math.floor(impactSpeed * 0.4) + 1);
         for (let s = 0; s < splashCount; s++) {
           bloodParticles.push({
-            x: p.x + (Math.random() * 4 - 2),
-            y: surfaceY - 1,
-            vx: (Math.random() - 0.5) * (impactSpeed * 0.5 + 1.2) + p.vx * 0.25,
-            vy: -(Math.random() * 1.8 + 0.6),
+            x: segHit.x + segHit.nx * 2.0,
+            y: segHit.y + segHit.ny * 2.0,
+            vx: segHit.nx * (Math.random() * 1.6 + 0.6) + (Math.random() - 0.5) * (impactSpeed * 0.45 + 1.0),
+            vy: segHit.ny * (Math.random() * 1.6 + 0.6) - Math.random() * 0.9,
             size: Math.random() * 1.4 + 1.0,
             life: 0.35,
             decay: 0.045,
@@ -465,7 +291,10 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
 
       bloodParticles.splice(i, 1);
       continue;
-    } else if (!hasGround && p.y > groundY + 500) {
+    }
+
+    const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(p.x) : true;
+    if (!hasGround && p.y > groundY + 500) {
       bloodParticles.splice(i, 1);
       continue;
     }
@@ -821,185 +650,6 @@ export function drawSeveredHeads(ctx, chars) {
     ctx.fill();
     ctx.restore();
   }
-}
-
-export function updateBloodDecals() {
-  while (bloodDecals.length > 50) {
-    bloodDecals.shift();
-  }
-
-  const activePlats = (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS)) ? window.ARENA_PLATFORMS : _worldPlatforms;
-
-  for (let i = bloodDecals.length - 1; i >= 0; i--) {
-    const d = bloodDecals[i];
-    d.totalAge = (d.totalAge || 0) + 1;
-
-    // Plama po maksymalnie 6 sekundach (360 klatkach) MUSI zacząć wygasać, nawet jeśli krew na nią kapała
-    if (d.totalAge >= 360) {
-      d.lifeTime = 0;
-    }
-    // Po 7 sekundach bezwzględne usunięcie ze sceny
-    if (d.totalAge >= 420) {
-      bloodDecals.splice(i, 1);
-      continue;
-    }
-
-    // 1. Sprawdzanie powiazania z platforma (np. klocki w Arenie 5)
-    if (d.platformRef) {
-      const p = d.platformRef;
-      // Jesli platforma lub powiazany klocek zostal zniszczony, usuniety lub przestal byc solidny:
-      if (p.isDestroyed || p.destroyed || p.solid === false || p._isActive === false || (p.cellRef && (p.cellRef.hp <= 0 || !p.cellRef.isSolid))) {
-        bloodDecals.splice(i, 1);
-        continue;
-      }
-
-      // Synchronizacja pozycji plamy z ruchem klocka (opadanie grawitacyjne i przesuwanie w Arenie 5)
-      const curPlatX = p.x !== undefined ? p.x : 0;
-      const curPlatY = p.y !== undefined ? p.y : 0;
-      d.x = curPlatX + (d.offsetX || 0);
-      d.y = curPlatY + (d.offsetY || 0);
-    } else if (d.cellRef && (d.cellRef.hp <= 0 || !d.cellRef.isSolid)) {
-      bloodDecals.splice(i, 1);
-      continue;
-    } else if (d.obstacleRef) {
-      const obs = d.obstacleRef;
-      if (obs.isDestroyed || obs.destroyed) {
-        bloodDecals.splice(i, 1);
-        continue;
-      }
-    } else {
-      // Sprawdzaj stabilnosc podloza pod plama krwi na gruncie (co ~45 klatek per plama):
-      d._checkTimer = (d._checkTimer || 0) - 1;
-      if (d._checkTimer <= 0) {
-        d._checkTimer = 45 + (i % 15);
-        if (getDecalSupportingSurfaceY(d.x, d.y, 20) === null) {
-          bloodDecals.splice(i, 1);
-          continue;
-        }
-      }
-    }
-
-    if (d.lifeTime === undefined) {
-      d.lifeTime = 300;
-      d.fadeDuration = 60;
-      d.fadeTimer = 60;
-      d.baseAlpha = d.alpha !== undefined ? d.alpha : 0.7;
-    }
-    if (d.lifeTime > 0) {
-      d.lifeTime--;
-      d.alpha = d.baseAlpha;
-    } else {
-      d.fadeTimer = Math.max(0, d.fadeTimer - 1);
-      d.alpha = d.baseAlpha * (d.fadeTimer / d.fadeDuration);
-      if (d.alpha <= 0.005) {
-        bloodDecals.splice(i, 1);
-        continue;
-      }
-    }
-  }
-}
-
-/**
- * Natychmiast usuwa wszystkie plamy krwi powiazane z dana platforma lub komorka (np. klockiem Areny 5)
- */
-export function removeBloodDecalsOnPlatform(platformOrCell) {
-  if (!platformOrCell || bloodDecals.length === 0) return;
-  for (let i = bloodDecals.length - 1; i >= 0; i--) {
-    const d = bloodDecals[i];
-    if (d.platformRef === platformOrCell ||
-        d.cellRef === platformOrCell ||
-        (d.platformRef && d.platformRef.cellRef === platformOrCell) ||
-        (platformOrCell.platformObj && d.platformRef === platformOrCell.platformObj)) {
-      bloodDecals.splice(i, 1);
-    }
-  }
-}
-
-/**
- * Natychmiast usuwa plamy krwi w podanym prostokatnym obszarze (np. zniszczony klocek, detonacja linii)
- */
-export function removeBloodDecalsInArea(minX, minY, w, h) {
-  if (bloodDecals.length === 0) return;
-  const maxX = minX + w;
-  const maxY = minY + h;
-  for (let i = bloodDecals.length - 1; i >= 0; i--) {
-    const d = bloodDecals[i];
-    if (d.x >= minX && d.x <= maxX && d.y >= minY && d.y <= maxY) {
-      bloodDecals.splice(i, 1);
-    }
-  }
-}
-
-export function drawBloodDecals(ctx) {
-  if (!CONFIG.GORE_ENABLED || bloodDecals.length === 0) return;
-
-  const camW = typeof getCanvasLogicalWidth === 'function' ? getCanvasLogicalWidth() : 1920;
-  const camH = typeof getCanvasLogicalHeight === 'function' ? getCanvasLogicalHeight() : 1080;
-  const zoom = camera && camera.zoom ? camera.zoom : 1;
-  const viewW = camera.viewWidth || (camW / zoom);
-  const viewH = camera.viewHeight || (camH / zoom);
-  const margin = 80;
-  const minX = camera.x - margin;
-  const maxX = camera.x + viewW + margin;
-  const minY = camera.y - margin;
-  const maxY = camera.y + viewH + margin;
-
-  ctx.save();
-  ctx.fillStyle = '#881313';
-
-  // 1. Plamy w pełni widoczne (lifeTime > 0) - batching w jedną ścieżkę (jeden draw-call dla wszystkich plam)
-  ctx.globalAlpha = 0.80;
-  ctx.beginPath();
-  let hasFull = false;
-
-  for (let i = 0; i < bloodDecals.length; i++) {
-    const d = bloodDecals[i];
-    if (d.x < minX || d.x > maxX || d.y < minY || d.y > maxY) continue;
-    if (d.lifeTime <= 0) continue;
-
-    hasFull = true;
-    ctx.ellipse(d.x, d.y, d.w, d.h, 0, 0, Math.PI * 2);
-
-    if (d.splats && d.splats.length > 0) {
-      for (let s = 0; s < d.splats.length; s++) {
-        const sp = d.splats[s];
-        const sr = Math.max(1, sp.r);
-        // Mikro-odpryski jako szybkie rect zamiast arc
-        ctx.rect(d.x + sp.dx - sr, d.y + sp.dy - sr, sr * 2, sr * 2);
-      }
-    }
-  }
-  if (hasFull) {
-    ctx.fill();
-  }
-
-  // 2. Plamy wygasające - jeden zbiorczy przebieg zamiast dziesiątek oddzielnych fill()
-  ctx.globalAlpha = 0.35;
-  ctx.beginPath();
-  let hasFading = false;
-
-  for (let i = 0; i < bloodDecals.length; i++) {
-    const d = bloodDecals[i];
-    if (d.x < minX || d.x > maxX || d.y < minY || d.y > maxY) continue;
-    if (d.lifeTime > 0) continue;
-    if ((d.alpha || 0) <= 0.02) continue;
-
-    hasFading = true;
-    ctx.ellipse(d.x, d.y, d.w, d.h, 0, 0, Math.PI * 2);
-
-    if (d.splats && d.splats.length > 0) {
-      for (let s = 0; s < d.splats.length; s++) {
-        const sp = d.splats[s];
-        const sr = Math.max(1, sp.r);
-        ctx.rect(d.x + sp.dx - sr, d.y + sp.dy - sr, sr * 2, sr * 2);
-      }
-    }
-  }
-  if (hasFading) {
-    ctx.fill();
-  }
-
-  ctx.restore();
 }
 
 export function drawGore(ctx) {
