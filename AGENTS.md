@@ -104,7 +104,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/pickup/` — `state.js`, `logic.js`, `renderer.js`, `index.js`.
 - `js/menuShowcase.js`, `js/menuFight/index.js` — żywy zwiastun w tle menu.
 - `js/audio/` (`state.js`, `samples.js`, `synth.js`, `logic.js`, `music.js`, `index.js`) oraz `assets/audio/`.
-- `js/dev/` — `devPanel.js`, `obstacleEditor.js`, `weaponEditor.js`, `killstreakDevUI.js`, `mobilePerfMonitor.js`, `physicsWatchdog.js`, `arena1CollisionEditor.js`.
+- `js/dev/` — `devPanel.js`, `obstacleEditor.js`, `weaponEditor.js`, `killstreakDevUI.js`, `mobilePerfMonitor.js`, `physicsWatchdog.js`, `collisionEditor.js`, `arena1CollisionEditor.js`.
 
 ## 3. Limity Wielkości Plików i Zasady Jakości Kodu
 1. **Limity linii kodu (`.js`, `.css`, `.html`)**:

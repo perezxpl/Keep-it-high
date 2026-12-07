@@ -87,13 +87,8 @@ let devWeaponBtn = null;
 export function initWeaponEditorUI() {
   loadSavedWeaponTuning();
 
-  const devMenu = document.getElementById('dev-menu');
+  const devMenu = document.getElementById('dev-sec-player') || document.getElementById('dev-menu');
   if (devMenu) {
-    const sep = document.createElement('span');
-    sep.style.cssText = 'color: rgba(255,255,255,0.25); margin: 0 3px;';
-    sep.textContent = '|';
-    devMenu.appendChild(sep);
-
     devWeaponBtn = document.createElement('button');
     devWeaponBtn.className = 'dev-btn';
     devWeaponBtn.id = 'dev-weapon-editor-btn';

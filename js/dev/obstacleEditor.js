@@ -45,20 +45,15 @@ let devMagnetBtn = null;
 let devPaletteContainer = null;
 
 export function initObstacleEditorUI() {
-  const devMenu = document.getElementById('dev-menu');
+  const devMenu = document.getElementById('dev-sec-diag') || document.getElementById('dev-menu');
   if (!devMenu) return;
-
-  const sep = document.createElement('span');
-  sep.style.cssText = 'color: rgba(255,255,255,0.25); margin: 0 3px;';
-  sep.textContent = '|';
-  devMenu.appendChild(sep);
 
   devEditorBtn = document.createElement('button');
   devEditorBtn.className = 'dev-btn';
   devEditorBtn.id = 'dev-editor-toggle-btn';
   devEditorBtn.title = 'Włącz / Wyłącz interaktywny Edytor Przeszkód na żywo';
   devEditorBtn.style.cssText = 'border-color: #10b981; color: #34d399; font-weight: 700;';
-  devEditorBtn.textContent = 'EDYTOR: OFF';
+  devEditorBtn.textContent = 'OBIEKTY: OFF';
   devMenu.appendChild(devEditorBtn);
 
   devEditorSubpanel = document.createElement('div');

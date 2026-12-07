@@ -19,19 +19,20 @@ import {
 import { player } from '../player.js';
 import { bot, isBotEnabled, setBotEnabled } from '../bot.js';
 import { switchArena, activeArenaId } from '../obstacles.js';
-import { getActiveArena, isDebugCollidersEnabled, toggleDebugColliders } from '../renderer.js';
+import { getActiveArena, setDebugColliders } from '../renderer.js';
 import { sendArenaSwitch, updateCursorVisibility } from '../network.js';
 import { uiManager } from '../uiManager.js';
 import { updateButtonLayout } from '../mobileControls.js';
 import { editorState, renderEditorPalette } from './obstacleEditor.js';
 import { isPerfMonitorEnabled, setPerfMonitorEnabled, togglePerfMonitor, copyPerfReportToClipboard } from './mobilePerfMonitor.js';
-import { isArena1DebugCollisionsEnabled, toggleArena1DebugCollisions } from '../arenas/arena1/state.js';
 import {
-  isArena1CollisionEditorEnabled,
-  toggleArena1CollisionEditor,
-  registerArena1CollisionEditorSync
-} from './arena1CollisionEditor.js';
-import { spawnMortarStrike, activateVtolGunship, grantVtolGunshipCharge } from '../killstreaks/index.js';
+  isCollisionPreviewEnabled,
+  toggleCollisionPreview,
+  isCollisionEditorEnabled,
+  toggleCollisionEditor,
+  registerCollisionEditorSync,
+  onCollisionEditorArenaSwitch
+} from './collisionEditor.js';
 
 export function syncDevPanelPosition() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -158,7 +159,11 @@ export const toggleArena = (e) => {
   switchArena(nextArena, player, currentBots);
   window.activeArenaId = activeArenaId;
   sendArenaSwitch(nextArena);
+  onCollisionEditorArenaSwitch();
   syncDevArenaButtonUI();
+  if (typeof window !== 'undefined' && typeof window.syncKillstreakDevArenaUI === 'function') {
+    window.syncKillstreakDevArenaUI();
+  }
   if (typeof uiManager !== 'undefined' && uiManager && typeof uiManager.updateMpArenaUI === 'function') {
     uiManager.updateMpArenaUI(nextArena);
   }
@@ -333,7 +338,11 @@ export function initDevMainControls({ teleportToDistance, devSetClass }) {
     switchArena(id, player, currentBots);
     window.activeArenaId = activeArenaId;
     sendArenaSwitch(id);
+    onCollisionEditorArenaSwitch();
     syncDevArenaButtonUI();
+    if (typeof window !== 'undefined' && typeof window.syncKillstreakDevArenaUI === 'function') {
+      window.syncKillstreakDevArenaUI();
+    }
     if (typeof uiManager !== 'undefined' && uiManager && !uiManager._isSwitchingArena) {
       if (typeof uiManager.updateMpArenaUI === 'function') uiManager.updateMpArenaUI(id);
       const norm = (id === 'ARENA_5' || id === 'arena-5' || id === 'PREFAB_TOWER') ? 'ARENA_5' :
@@ -361,202 +370,112 @@ export function initDevMainControls({ teleportToDistance, devSetClass }) {
     syncDevArenaButtonUI();
   }
 
+  // Zwijanie / rozwijanie sekcji panelu DEV (wygodne pod kciuk na mobile)
+  document.querySelectorAll('.dev-section-hdr').forEach((hdr) => {
+    const toggleSec = (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const sec = hdr.closest('.dev-section');
+      if (!sec) return;
+      const collapsed = sec.classList.toggle('collapsed');
+      const ind = hdr.querySelector('.dev-sec-ind');
+      if (ind) ind.textContent = collapsed ? '[+]' : '[-]';
+    };
+    hdr.addEventListener('click', toggleSec);
+    hdr.addEventListener('touchend', toggleSec);
+  });
+
   initDevCollisionUI();
   syncDevPanelPosition();
 }
 
 // =========================================================================
-// DEV COLLISION LINES VISUALIZER (PODGLĄD LINII KOLIZJI - BIAŁA PRZERYWANA)
+// SEKCJA KOLIZJE: UNIWERSALNY KOLOROWY PODGLAD I EDYTOR KOLIZJI (WSZYSTKIE ARENY)
 // =========================================================================
 export function syncDevCollisionButtonUI() {
   const btn = document.getElementById('dev-collision-btn');
-  if (!btn) return;
-  const isColActive = (typeof isDebugCollidersEnabled === 'function')
-    ? isDebugCollidersEnabled()
-    : (typeof window !== 'undefined' && !!window.DEBUG_COLLIDERS);
+  if (btn) {
+    const isColActive = isCollisionPreviewEnabled() || isCollisionEditorEnabled();
+    if (isColActive) {
+      btn.textContent = 'PODGLAD KOLIZJI: WL';
+      btn.style.borderColor = '#a3e635';
+      btn.style.color = '#ecfccb';
+      btn.style.background = 'rgba(132, 204, 22, 0.28)';
+      btn.style.boxShadow = '0 0 10px rgba(163, 230, 53, 0.45)';
+    } else {
+      btn.textContent = 'PODGLAD KOLIZJI: WYL';
+      btn.style.borderColor = 'rgba(163, 230, 53, 0.30)';
+      btn.style.color = '#94a3b8';
+      btn.style.background = 'transparent';
+      btn.style.boxShadow = 'none';
+    }
+  }
 
-  if (isColActive) {
-    btn.textContent = 'KOLIZJE: WŁ';
-    btn.style.borderColor = '#ffffff';
-    btn.style.color = '#ffffff';
-    btn.style.background = 'rgba(255, 255, 255, 0.22)';
-    btn.style.boxShadow = '0 0 10px rgba(255, 255, 255, 0.55)';
-  } else {
-    btn.textContent = 'KOLIZJE: WYŁ';
-    btn.style.borderColor = 'rgba(255, 255, 255, 0.25)';
-    btn.style.color = '#94a3b8';
-    btn.style.background = 'transparent';
-    btn.style.boxShadow = 'none';
+  const edBtn = document.getElementById('dev-col-editor-btn');
+  if (edBtn) {
+    const on = isCollisionEditorEnabled();
+    edBtn.textContent = on ? 'EDYTOR KOLIZJI: WL' : 'EDYTOR KOLIZJI: WYL';
+    edBtn.style.background = on ? 'rgba(56, 189, 248, 0.32)' : '';
+    edBtn.style.borderColor = on ? '#38bdf8' : 'rgba(56, 189, 248, 0.40)';
+    edBtn.style.color = on ? '#ffffff' : '#7dd3fc';
   }
 }
 if (typeof window !== 'undefined') {
   window.syncDevCollisionButtonUI = syncDevCollisionButtonUI;
 }
 
-export function syncDevArena1CollisionButtonUI() {
-  const btn = document.getElementById('dev-a1-collision-btn');
-  if (!btn) return;
-  const isActive = (typeof isArena1DebugCollisionsEnabled === 'function')
-    ? isArena1DebugCollisionsEnabled()
-    : (typeof window !== 'undefined' && !!window.DEBUG_ARENA1_COLLISIONS);
-
-  if (isActive) {
-    btn.textContent = 'KOLIZJE A1: WŁ';
-    btn.style.borderColor = '#a3e635';
-    btn.style.color = '#ecfccb';
-    btn.style.background = 'rgba(132, 204, 22, 0.25)';
-    btn.style.boxShadow = '0 0 10px rgba(163, 230, 53, 0.55)';
-  } else {
-    btn.textContent = 'KOLIZJE A1: WYŁ';
-    btn.style.borderColor = 'rgba(163, 230, 53, 0.30)';
-    btn.style.color = '#94a3b8';
-    btn.style.background = 'transparent';
-    btn.style.boxShadow = 'none';
-  }
-}
-if (typeof window !== 'undefined') {
-  window.syncDevArena1CollisionButtonUI = syncDevArena1CollisionButtonUI;
-}
-
 export function initDevCollisionUI() {
+  const colHost = document.getElementById('dev-sec-collisions') || document.getElementById('dev-menu');
+  if (!colHost) return;
+
   let devCollisionBtn = document.getElementById('dev-collision-btn');
-  const devMenu = document.getElementById('dev-menu');
-
-  if (!devCollisionBtn && devMenu) {
-    const sep = document.createElement('span');
-    sep.style.cssText = 'color: rgba(255,255,255,0.25); margin: 0 3px;';
-    sep.textContent = '|';
-    devMenu.appendChild(sep);
-
+  if (!devCollisionBtn) {
     devCollisionBtn = document.createElement('button');
     devCollisionBtn.className = 'dev-btn';
     devCollisionBtn.id = 'dev-collision-btn';
-    devCollisionBtn.title = 'Włącz / Wyłącz podgląd linii kolizji (przerywana biała linia) [Skrót: F1 / ~]';
-    devMenu.appendChild(devCollisionBtn);
+    devCollisionBtn.title = 'Kolorowy podglad kolizji biezacej areny [Skrot: F1 / ~]';
+    colHost.appendChild(devCollisionBtn);
   }
 
-  if (devCollisionBtn) {
-    let lastToggleTime = 0;
-    const handleToggle = (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      const now = Date.now();
-      if (now - lastToggleTime < 250) return;
-      lastToggleTime = now;
-      if (typeof toggleDebugColliders === 'function') {
-        toggleDebugColliders();
-      } else if (typeof window !== 'undefined' && typeof window.toggleDebugColliders === 'function') {
-        window.toggleDebugColliders();
-      }
-      syncDevCollisionButtonUI();
-    };
-    devCollisionBtn.addEventListener('click', handleToggle);
-    devCollisionBtn.addEventListener('touchend', handleToggle);
+  let lastToggleTime = 0;
+  const handleToggle = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastToggleTime < 250) return;
+    lastToggleTime = now;
+    const next = toggleCollisionPreview();
+    setDebugColliders(next || isCollisionEditorEnabled());
     syncDevCollisionButtonUI();
-  }
+  };
+  devCollisionBtn.addEventListener('click', handleToggle);
+  devCollisionBtn.addEventListener('touchend', handleToggle);
 
-  let devA1ColBtn = document.getElementById('dev-a1-collision-btn');
-  if (!devA1ColBtn && devMenu) {
-    devA1ColBtn = document.createElement('button');
-    devA1ColBtn.className = 'dev-btn';
-    devA1ColBtn.id = 'dev-a1-collision-btn';
-    devA1ColBtn.title = 'Włącz / Wyłącz podgląd poligonów i grzbietów Areny 1 (zerowy koszt gdy wyłączone)';
-    devA1ColBtn.style.marginLeft = '2px';
-    if (devCollisionBtn && devCollisionBtn.parentNode) {
-      devCollisionBtn.parentNode.insertBefore(devA1ColBtn, devCollisionBtn.nextSibling);
-    } else {
-      devMenu.appendChild(devA1ColBtn);
-    }
-  }
-
-  if (devA1ColBtn) {
-    let lastA1Toggle = 0;
-    const handleA1Toggle = (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      const now = Date.now();
-      if (now - lastA1Toggle < 250) return;
-      lastA1Toggle = now;
-      toggleArena1DebugCollisions();
-      syncDevArena1CollisionButtonUI();
-    };
-    devA1ColBtn.addEventListener('click', handleA1Toggle);
-    devA1ColBtn.addEventListener('touchend', handleA1Toggle);
-    syncDevArena1CollisionButtonUI();
-  }
-
-  // Interaktywny Edytor Kolizji A1 (mysz + dotyk, obok KOLIZJE A1)
-  if (devMenu && !document.getElementById('dev-a1-col-editor-btn')) {
-    const edBtn = document.createElement('button');
+  let edBtn = document.getElementById('dev-col-editor-btn');
+  if (!edBtn) {
+    edBtn = document.createElement('button');
     edBtn.className = 'dev-btn';
-    edBtn.id = 'dev-a1-col-editor-btn';
-    edBtn.title = 'ARENA_1: Interaktywny edytor kolizji (przeciaganie wierzcholkow gor i lian + eksport)';
-    edBtn.style.cssText = 'border-color: #a3e635; color: #bef264; margin-left: 2px; font-weight: 700;';
-    const syncA1EdBtn = () => {
-      const on = isArena1CollisionEditorEnabled();
-      edBtn.textContent = on ? 'EDYTOR KOLIZJI A1: WL' : 'EDYTOR KOLIZJI A1: WYL';
-      edBtn.style.background = on ? 'rgba(132, 204, 22, 0.35)' : '';
-      edBtn.style.borderColor = on ? '#bef264' : '#a3e635';
-      edBtn.style.color = on ? '#ffffff' : '#bef264';
-      syncDevArena1CollisionButtonUI();
-    };
-    registerArena1CollisionEditorSync(syncA1EdBtn);
-    let lastEdToggle = 0;
-    const handleEdToggle = (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      const now = Date.now();
-      if (now - lastEdToggle < 250) return;
-      lastEdToggle = now;
-      toggleArena1CollisionEditor();
-      syncA1EdBtn();
-    };
-    edBtn.addEventListener('click', handleEdToggle);
-    edBtn.addEventListener('touchend', handleEdToggle);
-    devMenu.appendChild(edBtn);
-    syncA1EdBtn();
+    edBtn.id = 'dev-col-editor-btn';
+    edBtn.title = 'Interaktywny edytor kolizji biezacej areny (przeciaganie wierzcholkow/prostokatow + eksport)';
+    edBtn.style.fontWeight = '700';
+    colHost.appendChild(edBtn);
   }
+  let lastEdToggle = 0;
+  const handleEdToggle = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastEdToggle < 250) return;
+    lastEdToggle = now;
+    const on = toggleCollisionEditor();
+    setDebugColliders(on || isCollisionPreviewEnabled());
+    syncDevCollisionButtonUI();
+  };
+  edBtn.addEventListener('click', handleEdToggle);
+  edBtn.addEventListener('touchend', handleEdToggle);
 
-  // Szybkie przyciski testowe VTOL Etap 4 dla ARENA_1 (dzialaja na telefonie bez wbijania serii)
-  if (devMenu && !document.getElementById('dev-a1-nalot-btn')) {
-    const nalotBtn = document.createElement('button');
-    nalotBtn.className = 'dev-btn';
-    nalotBtn.id = 'dev-a1-nalot-btn';
-    nalotBtn.title = 'ARENA_1: Szybki test nalotu VTOL z oddali (#2 NALOT)';
-    nalotBtn.style.cssText = 'border-color: #f97316; color: #fdba74; margin-left: 2px; font-weight: 700;';
-    nalotBtn.textContent = 'A1: #2 NALOT';
-    let lastNalotAt = 0;
-    const handleNalot = (e) => {
-      e.stopPropagation(); e.preventDefault();
-      const now = Date.now();
-      if (now - lastNalotAt < 250) return;
-      lastNalotAt = now;
-      const aimX = (player?.x || 2000) + (player?.facing || 1) * 260;
-      spawnMortarStrike(aimX, player);
-    };
-    nalotBtn.addEventListener('click', handleNalot);
-    nalotBtn.addEventListener('touchend', handleNalot);
-    devMenu.appendChild(nalotBtn);
-
-    const vtolBtn = document.createElement('button');
-    vtolBtn.className = 'dev-btn';
-    vtolBtn.id = 'dev-a1-vtol-btn';
-    vtolBtn.title = 'ARENA_1: Przyznaj / Odpal #3 DZIALKO VTOL (30s wsparcia)';
-    vtolBtn.style.cssText = 'border-color: #14b8a6; color: #5eead4; margin-left: 2px; font-weight: 700;';
-    vtolBtn.textContent = 'A1: #3 DZIALKO';
-    let lastVtolAt = 0;
-    const handleVtol = (e) => {
-      e.stopPropagation(); e.preventDefault();
-      const now = Date.now();
-      if (now - lastVtolAt < 250) return;
-      lastVtolAt = now;
-      grantVtolGunshipCharge('DEV', { force: true });
-      activateVtolGunship(player, { fromDev: true, force: true });
-    };
-    vtolBtn.addEventListener('click', handleVtol);
-    vtolBtn.addEventListener('touchend', handleVtol);
-    devMenu.appendChild(vtolBtn);
-  }
+  registerCollisionEditorSync(syncDevCollisionButtonUI);
+  syncDevCollisionButtonUI();
 }
 
 export function syncDevPerfButtonUI() {
@@ -664,20 +583,15 @@ export function updateDevZoomLabel() {
 }
 
 export function initDevZoomUI() {
-  const devMenu = document.getElementById('dev-menu');
-  if (!devMenu) return;
-
-  const sep = document.createElement('span');
-  sep.style.cssText = 'color: rgba(255,255,255,0.25); margin: 0 3px;';
-  sep.textContent = '|';
-  devMenu.appendChild(sep);
+  const host = document.getElementById('dev-sec-diag') || document.getElementById('dev-menu');
+  if (!host) return;
 
   devZoomLabel = document.createElement('span');
   devZoomLabel.className = 'dev-btn';
   devZoomLabel.id = 'dev-zoom-label';
   devZoomLabel.style.cssText = 'color: #94a3b8; font-weight: 700; cursor: default; user-select: none;';
   devZoomLabel.textContent = 'ZOOM: Auto';
-  devMenu.appendChild(devZoomLabel);
+  host.appendChild(devZoomLabel);
 
   const zoomOutBtn = document.createElement('button');
   zoomOutBtn.className = 'dev-btn';
@@ -692,7 +606,7 @@ export function initDevZoomUI() {
   };
   zoomOutBtn.addEventListener('click', handleZoomOut);
   zoomOutBtn.addEventListener('touchend', handleZoomOut);
-  devMenu.appendChild(zoomOutBtn);
+  host.appendChild(zoomOutBtn);
 
   const zoomResetBtn = document.createElement('button');
   zoomResetBtn.className = 'dev-btn';
@@ -706,7 +620,7 @@ export function initDevZoomUI() {
   };
   zoomResetBtn.addEventListener('click', handleZoomReset);
   zoomResetBtn.addEventListener('touchend', handleZoomReset);
-  devMenu.appendChild(zoomResetBtn);
+  host.appendChild(zoomResetBtn);
 
   const zoomInBtn = document.createElement('button');
   zoomInBtn.className = 'dev-btn';
@@ -721,7 +635,7 @@ export function initDevZoomUI() {
   };
   zoomInBtn.addEventListener('click', handleZoomIn);
   zoomInBtn.addEventListener('touchend', handleZoomIn);
-  devMenu.appendChild(zoomInBtn);
+  host.appendChild(zoomInBtn);
 
   const zoomAutoBtn = document.createElement('button');
   zoomAutoBtn.className = 'dev-btn';
@@ -735,7 +649,7 @@ export function initDevZoomUI() {
   };
   zoomAutoBtn.addEventListener('click', handleZoomAuto);
   zoomAutoBtn.addEventListener('touchend', handleZoomAuto);
-  devMenu.appendChild(zoomAutoBtn);
+  host.appendChild(zoomAutoBtn);
 
   updateDevZoomLabel();
 }
@@ -780,13 +694,8 @@ export function toggleTouchControls(forceVal) {
 window.toggleTouchControls = toggleTouchControls;
 
 export function initTouchControlsDevUI() {
-  const devMenu = document.getElementById('dev-menu');
-  if (!devMenu) return;
-
-  const sep = document.createElement('span');
-  sep.style.cssText = 'color: rgba(255,255,255,0.25); margin: 0 3px;';
-  sep.textContent = '|';
-  devMenu.appendChild(sep);
+  const host = document.getElementById('dev-sec-diag') || document.getElementById('dev-menu');
+  if (!host) return;
 
   devTouchBtn = document.createElement('button');
   devTouchBtn.className = 'dev-btn';
@@ -798,19 +707,14 @@ export function initTouchControlsDevUI() {
   };
   devTouchBtn.addEventListener('click', handleToggle);
   devTouchBtn.addEventListener('touchend', handleToggle);
-  devMenu.appendChild(devTouchBtn);
+  host.appendChild(devTouchBtn);
   updateDevTouchButtonUI();
   syncDevPanelPosition();
 }
 
 export function initModularGearDevUI() {
-  const devMenu = document.getElementById('dev-menu');
-  if (!devMenu) return;
-
-  const sep = document.createElement('span');
-  sep.style.cssText = 'color: rgba(255,255,255,0.25); margin: 0 3px;';
-  sep.textContent = '|';
-  devMenu.appendChild(sep);
+  const host = document.getElementById('dev-sec-player') || document.getElementById('dev-menu');
+  if (!host) return;
 
   // Przełącznik modularnego hełmu (spada po strzałach w głowę)
   const helmBtn = document.createElement('button');
@@ -847,7 +751,7 @@ export function initModularGearDevUI() {
   };
   helmBtn.addEventListener('click', handleHelm);
   helmBtn.addEventListener('touchend', handleHelm);
-  devMenu.appendChild(helmBtn);
+  host.appendChild(helmBtn);
   updateHelmUI();
 
   // Przełącznik modularnej kamizelki (chroni tylko tors, posiada 60 HP)
@@ -878,7 +782,7 @@ export function initModularGearDevUI() {
   };
   vestBtn.addEventListener('click', handleVest);
   vestBtn.addEventListener('touchend', handleVest);
-  devMenu.appendChild(vestBtn);
+  host.appendChild(vestBtn);
   updateVestUI();
 
   if (typeof window !== 'undefined') {

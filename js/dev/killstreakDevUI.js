@@ -15,16 +15,15 @@ import {
   activateVtolGunship,
   grantVtolGunshipCharge,
   registerKillstreakKill,
-  initKillstreaks
+  initKillstreaks,
+  isArena1ActiveForKillstreaks
 } from '../killstreaks/logic.js';
 import { player } from '../player.js';
 import { clearJuggernautMode } from '../player/juggernaut.js';
 import { restorePlayerArmoryLoadout } from '../loadout/index.js';
 
-let devKillstreaksBtn = null;
-let devKillstreaksSubpanel = null;
-let isSubpanelOpen = false;
 let instantActivateMode = true;
+let vtolRewardBtn = null;
 
 function bindDevAction(el, handler) {
   let lastTriggerMs = 0;
@@ -42,38 +41,34 @@ function bindDevAction(el, handler) {
   el.addEventListener('touchend', wrapped);
 }
 
+export function syncKillstreakDevArenaUI() {
+  if (!vtolRewardBtn) return;
+  const onA1 = (typeof isArena1ActiveForKillstreaks === 'function') ? isArena1ActiveForKillstreaks() : true;
+  vtolRewardBtn.classList.toggle('dev-btn-disabled-hint', !onA1);
+  vtolRewardBtn.textContent = onA1 ? 'DZIALKO VTOL (7)' : 'DZIALKO (TYLKO A1)';
+  vtolRewardBtn.title = onA1
+    ? '#3 DZIALKO VTOL (7 fragow) - 30s bliskiego wsparcia miniguna na ARENA_1'
+    : 'Dostepne wylacznie na ARENA_1 (Gory Alleluja)';
+}
+
+if (typeof window !== 'undefined') {
+  window.syncKillstreakDevArenaUI = syncKillstreakDevArenaUI;
+}
+
 /**
- * Inicjalizuje zakładkę szybkiego testowania serii zabójstw wewnątrz #dev-menu
+ * Inicjalizuje sekcje SERIE ZABOJSTW wewnatrz #dev-sec-killstreaks (bez duplikatow)
  */
 export function initKillstreaksDevUI() {
   if (typeof document === 'undefined') return;
-  const devMenu = document.getElementById('dev-menu');
-  if (!devMenu || document.getElementById('dev-killstreaks-btn')) return;
+  const host = document.getElementById('dev-sec-killstreaks') || document.getElementById('dev-menu');
+  if (!host || document.getElementById('dev-ks-mode-btn')) return;
 
-  const sep = document.createElement('span');
-  sep.style.cssText = 'color: rgba(255,255,255,0.25); margin: 0 3px;';
-  sep.textContent = '|';
-  devMenu.appendChild(sep);
-
-  devKillstreaksBtn = document.createElement('button');
-  devKillstreaksBtn.className = 'dev-btn';
-  devKillstreaksBtn.id = 'dev-killstreaks-btn';
-  devKillstreaksBtn.type = 'button';
-  devKillstreaksBtn.title = 'Otwórz / Zamknij zakładkę testowania nagród za serie zabójstw';
-  devKillstreaksBtn.style.cssText = 'border-color: #eab308; color: #facc15; font-weight: 700;';
-  devKillstreaksBtn.textContent = 'SERIE: OFF';
-  devMenu.appendChild(devKillstreaksBtn);
-
-  devKillstreaksSubpanel = document.createElement('div');
-  devKillstreaksSubpanel.id = 'dev-killstreaks-subpanel';
-  devKillstreaksSubpanel.style.cssText = 'display: none; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: 2px; padding: 3px 6px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(234, 179, 8, 0.35); border-radius: 6px;';
-
-  // Przełącznik trybu testowania: Odpal natychmiast vs Dodaj do stosu kolejki
+  // Przelacznik trybu testowania: Odpal natychmiast vs Dodaj do stosu kolejki
   const modeBtn = document.createElement('button');
   modeBtn.className = 'dev-btn';
   modeBtn.id = 'dev-ks-mode-btn';
   modeBtn.type = 'button';
-  modeBtn.title = 'Przełącz: natychmiastowa aktywacja nagrody albo dodanie jej do kolejki na HUD';
+  modeBtn.title = 'Przelacz: natychmiastowa aktywacja nagrody albo dodanie jej do kolejki na HUD';
   const syncModeBtnUI = () => {
     if (instantActivateMode) {
       modeBtn.textContent = 'TRYB: ODPAL';
@@ -92,36 +87,42 @@ export function initKillstreaksDevUI() {
     instantActivateMode = !instantActivateMode;
     syncModeBtnUI();
   });
-  devKillstreaksSubpanel.appendChild(modeBtn);
+  host.appendChild(modeBtn);
 
-  // Przycisk +1 FRAG (test progresu paska i progów serii)
+  // Przycisk +1 FRAG (test progresu paska i progow serii)
   const addKillBtn = document.createElement('button');
   addKillBtn.className = 'dev-btn';
   addKillBtn.id = 'dev-ks-kill-btn';
   addKillBtn.type = 'button';
-  addKillBtn.title = 'Zarejestruj +1 eliminację do bieżącej serii zabójstw';
+  addKillBtn.title = 'Zarejestruj +1 eliminacje do biezacej serii zabojstw';
   addKillBtn.style.cssText = 'border-color: #22c55e; color: #4ade80; font-weight: 700;';
   addKillBtn.textContent = '+1 FRAG';
   bindDevAction(addKillBtn, () => {
     registerKillstreakKill();
   });
-  devKillstreaksSubpanel.appendChild(addKillBtn);
+  host.appendChild(addKillBtn);
 
-  // Przyciski wszystkich nagród z katalogu KILLSTREAKS
+  // Przyciski wszystkich nagrod z katalogu KILLSTREAKS (w tym ZRZUT, #2 NALOT i #3 DZIALKO VTOL)
   for (const ks of KILLSTREAKS) {
     const ksBtn = document.createElement('button');
     ksBtn.className = 'dev-btn dev-ks-reward-btn';
     ksBtn.id = `dev-ks-btn-${ks.id}`;
     ksBtn.dataset.streakId = ks.id;
     ksBtn.type = 'button';
-    ksBtn.title = `${ks.name} (${ks.killsRequired} fragów) - ${ks.desc}`;
+    ksBtn.title = `${ks.name} (${ks.killsRequired} fragow) - ${ks.desc}`;
     const accent = ks.accent || '#00e5ff';
     ksBtn.style.cssText = `border-color: ${accent}; color: ${accent}; font-weight: 700;`;
     ksBtn.textContent = `${ks.short} (${ks.killsRequired})`;
+    if (ks.id === 'VTOL_GUNSHIP') vtolRewardBtn = ksBtn;
 
     bindDevAction(ksBtn, () => {
       if (ks.id === 'VTOL_GUNSHIP') {
+        if (!isArena1ActiveForKillstreaks()) {
+          setKillstreakNotification('[DEV] VTOL', 'DOSTEPNE TYLKO NA ARENA_1', '#94a3b8', 2.0, 'VTOL_GUNSHIP');
+          return;
+        }
         if (instantActivateMode) {
+          grantVtolGunshipCharge('DEV', { force: true });
           activateVtolGunship(player, { fromDev: true, force: true });
         } else {
           grantVtolGunshipCharge('DEV', { force: true });
@@ -150,15 +151,15 @@ export function initKillstreaksDevUI() {
       }
     });
 
-    devKillstreaksSubpanel.appendChild(ksBtn);
+    host.appendChild(ksBtn);
   }
 
-  // Przycisk RESETU serii i efektów aktywnych
+  // Przycisk RESETU serii i efektow aktywnych
   const resetBtn = document.createElement('button');
   resetBtn.className = 'dev-btn';
   resetBtn.id = 'dev-ks-reset-btn';
   resetBtn.type = 'button';
-  resetBtn.title = 'Wyczyść bieżącą serię, kolejkę nagród oraz status Kolosa';
+  resetBtn.title = 'Wyczysc biezaca serie, kolejke nagrod oraz status Kolosa';
   resetBtn.style.cssText = 'border-color: rgba(239, 68, 68, 0.55); color: #f87171; font-weight: 600;';
   resetBtn.textContent = 'RESET SERII';
   bindDevAction(resetBtn, () => {
@@ -176,28 +177,6 @@ export function initKillstreaksDevUI() {
       restorePlayerArmoryLoadout(player);
     }
   });
-  devKillstreaksSubpanel.appendChild(resetBtn);
-
-  devMenu.appendChild(devKillstreaksSubpanel);
-
-  const toggleSubpanel = () => {
-    isSubpanelOpen = !isSubpanelOpen;
-    if (isSubpanelOpen) {
-      devKillstreaksBtn.textContent = 'SERIE: ON';
-      devKillstreaksBtn.style.background = 'rgba(234, 179, 8, 0.30)';
-      devKillstreaksBtn.style.borderColor = '#facc15';
-      devKillstreaksBtn.style.color = '#ffffff';
-      devKillstreaksBtn.style.boxShadow = '0 0 12px rgba(234, 179, 8, 0.55)';
-      devKillstreaksSubpanel.style.display = 'inline-flex';
-    } else {
-      devKillstreaksBtn.textContent = 'SERIE: OFF';
-      devKillstreaksBtn.style.background = '';
-      devKillstreaksBtn.style.borderColor = '#eab308';
-      devKillstreaksBtn.style.color = '#facc15';
-      devKillstreaksBtn.style.boxShadow = '';
-      devKillstreaksSubpanel.style.display = 'none';
-    }
-  };
-
-  bindDevAction(devKillstreaksBtn, toggleSubpanel);
+  host.appendChild(resetBtn);
+  syncKillstreakDevArenaUI();
 }

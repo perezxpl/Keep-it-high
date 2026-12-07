@@ -800,15 +800,20 @@ function getScreenNormalizedMouse(canvasWidth, canvasHeight) {
  * Główna funkcja aktualizacji kamery z zachowaniem rygorystycznego clampingu
  */
 export function updateCamera(player, ball, options = {}) {
-  if (typeof window !== 'undefined' && window._arena1EditorFreeCam) {
+  if (typeof window !== 'undefined' && (window._collisionEditorFreeCam || window._arena1EditorFreeCam)) {
+    const profile = getArenaCameraProfile(getCameraArenaId());
     const W = getCanvasLogicalWidth();
     const H = getCanvasLogicalHeight();
     const z = Math.max(0.28, Math.min(2.0, camera.zoom || 0.8));
     camera.zoom = z;
     camera.viewWidth = W / z;
     camera.viewHeight = H / z;
-    camera.x = Math.max(-300, Math.min(4300 - camera.viewWidth, camera.x));
-    camera.y = Math.max(-250, Math.min(4250 - camera.viewHeight, camera.y));
+    const minX = (profile?.minX ?? 0) - 350;
+    const maxX = (profile?.maxX ?? 4000) + 350 - camera.viewWidth;
+    const minY = (profile?.minY ?? -400) - 300;
+    const maxY = (profile?.maxY ?? 4000) + 300 - camera.viewHeight;
+    camera.x = Math.max(minX, Math.min(Math.max(minX, maxX), camera.x));
+    camera.y = Math.max(minY, Math.min(Math.max(minY, maxY), camera.y));
     return;
   }
 

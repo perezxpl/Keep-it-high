@@ -71,7 +71,7 @@
       "./js/callouts/renderer.js": "./js/callouts/renderer.js?v=v532_headshot_callout_and_decapitation_tuning",
       "./js/callouts/state.js": "./js/callouts/state.js?v=v532_headshot_callout_and_decapitation_tuning",
       "./js/botNavigation.js": "./js/botNavigation.js?v=v553_drop_jump_spawn_fixes",
-      "./js/camera.js": "./js/camera.js?v=v576_arena1_collision_editor",
+      "./js/camera.js": "./js/camera.js?v=v578_universal_collision_editor_and_dev_panel",
       "./js/classes/aero.js": "./js/classes/aero.js?v=v553_drop_jump_spawn_fixes",
       "./js/classes/enforcer.js": "./js/classes/enforcer.js?v=v553_drop_jump_spawn_fixes",
       "./js/classes/index.js": "./js/classes/index.js?v=v134_striker_mobile_air_dash_flames_spread",
@@ -81,10 +81,12 @@
       "./js/deathmatch/logic.js": "./js/deathmatch/logic.js?v=v571_arena1_vtol_stage4",
       "./js/deathmatch/renderer.js": "./js/deathmatch/renderer.js?v=v458_eliminate_flight_shadowblur_and_glow_artifacts",
       "./js/deathmatch/index.js": "./js/deathmatch/index.js?v=v387_briefing_win_conditions_and_battle_rules",
-      "./js/dev/arena1CollisionEditor.js": "./js/dev/arena1CollisionEditor.js?v=v576_arena1_collision_editor",
-      "./js/dev/devPanel.js": "./js/dev/devPanel.js?v=v576_arena1_collision_editor",
-      "./js/dev/obstacleEditor.js": "./js/dev/obstacleEditor.js?v=v162_remove_emojis_streamline_ui",
-      "./js/dev/weaponEditor.js": "./js/dev/weaponEditor.js?v=v511_minigun_rotary_spritesheet_and_audio",
+      "./js/dev/arena1CollisionEditor.js": "./js/dev/arena1CollisionEditor.js?v=v578_universal_collision_editor_and_dev_panel",
+      "./js/dev/collisionEditor.js": "./js/dev/collisionEditor.js?v=v578_universal_collision_editor_and_dev_panel",
+      "./js/dev/devPanel.js": "./js/dev/devPanel.js?v=v578_universal_collision_editor_and_dev_panel",
+      "./js/dev/killstreakDevUI.js": "./js/dev/killstreakDevUI.js?v=v578_universal_collision_editor_and_dev_panel",
+      "./js/dev/obstacleEditor.js": "./js/dev/obstacleEditor.js?v=v578_universal_collision_editor_and_dev_panel",
+      "./js/dev/weaponEditor.js": "./js/dev/weaponEditor.js?v=v578_universal_collision_editor_and_dev_panel",
       "./js/dev/physicsWatchdog.js": "./js/dev/physicsWatchdog.js?v=v480_physics_and_performance_watchdog",
       "./js/dev/mobilePerfMonitor.js": "./js/dev/mobilePerfMonitor.js?v=v566_arena1_sticky_gpu_fix",
       "./js/gameModes.js": "./js/gameModes.js?v=v560_zombie_mode_archived",
@@ -178,7 +180,7 @@
       "./js/player/state.js": "./js/player/state.js?v=v553_drop_jump_spawn_fixes",
       "./js/progression.js": "./js/progression.js?v=v463_combat_callouts_revenge",
       "./js/projectiles.js": "./js/projectiles.js?v=v540_cod_killstreak_loadout_selector",
-      "./js/renderer.js": "./js/renderer.js?v=v569_arena1_collision_calibration",
+      "./js/renderer.js": "./js/renderer.js?v=v578_universal_collision_editor_and_dev_panel",
       "./js/ui/classSelectModal.js": "./js/ui/classSelectModal.js?v=v457_fix_fire_blur_and_zombie_ghost_hitbox",
       "./js/ui/combatFeed.js": "./js/ui/combatFeed.js?v=v457_fix_fire_blur_and_zombie_ghost_hitbox",
       "./js/ui/fullscreen.js": "./js/ui/fullscreen.js?v=v551_auto_landscape_fullscreen_pwa",
@@ -264,39 +266,43 @@
       <button id="dev-toggle-btn" type="button" title="Panel deweloperski (~ / tylda)">DEV</button>
 
       <div id="dev-menu" class="dev-menu-hidden">
-        <button class="dev-btn" data-meters="0" title="Restart do punktu 0m">Reset (0m)</button>
+        <div class="dev-section" data-dev-sec="collisions">
+          <div class="dev-section-hdr"><span>KOLIZJE</span><span class="dev-sec-ind">[-]</span></div>
+          <div class="dev-section-body" id="dev-sec-collisions">
+            <button class="dev-btn" id="dev-collision-btn" title="Kolorowy podglad kolizji biezacej areny [F1 / ~]">PODGLAD KOLIZJI: WYL</button>
+          </div>
+          <div class="dev-col-legend">
+            <span style="color:#bef264;">GRZBIET</span>
+            <span style="color:#f87171;">BRYLA</span>
+            <span style="color:#38bdf8;">JEDNOSTR.</span>
+            <span style="color:#fb923c;">OSLONA</span>
+          </div>
+        </div>
 
-        <span style="color: rgba(255,255,255,0.25); margin: 0 3px;">|</span>
+        <div class="dev-section" data-dev-sec="killstreaks">
+          <div class="dev-section-hdr"><span>SERIE ZABOJSTW</span><span class="dev-sec-ind">[-]</span></div>
+          <div class="dev-section-body" id="dev-sec-killstreaks"></div>
+        </div>
 
-        <!-- Wybór klas postaci (od lekkiej do ciężkiej): 1. Raptor, 2. Striker, 3. Enforcer -->
-        <button class="dev-btn dev-class-btn" data-class="RAPTOR" title="Klawisz 6 (Lekka - Jetpack)">Raptor</button>
-        <button class="dev-btn dev-class-btn" data-class="STRIKER" title="Klawisz 7 (Średnia - Turbo Buty)">Striker</button>
-        <button class="dev-btn dev-class-btn" data-class="ENFORCER" title="Klawisz 8 (Ciężka - Tłoki Kinetyczne)">Enforcer</button>
+        <div class="dev-section" data-dev-sec="player">
+          <div class="dev-section-hdr"><span>GRACZ I WALKA</span><span class="dev-sec-ind">[-]</span></div>
+          <div class="dev-section-body" id="dev-sec-player">
+            <button class="dev-btn" data-meters="0" title="Restart do punktu 0m">Reset (0m)</button>
+            <button class="dev-btn dev-class-btn" data-class="RAPTOR" title="Klawisz 6 (Lekka - Jetpack)">Raptor</button>
+            <button class="dev-btn dev-class-btn" data-class="STRIKER" title="Klawisz 7 (Srednia - Turbo Buty)">Striker</button>
+            <button class="dev-btn dev-class-btn" data-class="ENFORCER" title="Klawisz 8 (Ciezka - Tloki Kinetyczne)">Enforcer</button>
+            <button class="dev-btn" id="dev-bot-toggle-btn" style="border-color: #a855f7; color: #c084fc;">BOT: OFF</button>
+          </div>
+        </div>
 
-        <span style="color: rgba(255,255,255,0.25); margin: 0 3px;">|</span>
-
-        <!-- Przełącznik bota AI -->
-        <button class="dev-btn" id="dev-bot-toggle-btn" style="border-color: #a855f7; color: #c084fc;">BOT: OFF</button>
-
-        <span style="color: rgba(255,255,255,0.25); margin: 0 3px;">|</span>
-
-        <!-- Przełącznik Areny -->
-        <button class="dev-btn" id="dev-arena-btn" style="border-color: #06b6d4; color: #22d3ee;" title="Przełącz arenę (klawisz M / F2 / 0)">Arena: 1</button>
-
-        <span style="color: rgba(255,255,255,0.25); margin: 0 3px;">|</span>
-
-        <!-- Podgląd linii kolizji (przerywana biała linia) -->
-        <button class="dev-btn" id="dev-collision-btn" title="Włącz / Wyłącz podgląd linii kolizji (przerywane białe linie) [Skrót: F1 / ~]">KOLIZJE: WYŁ</button>
-
-        <span style="color: rgba(255,255,255,0.25); margin: 0 3px;">|</span>
-
-        <!-- Rejestrator wydajności mobilnej -->
-        <button class="dev-btn" id="dev-perf-btn" title="Włącz / Wyłącz Rejestrator Wydajności Mobilnej (FPS / Spadki)">PERF: WYŁ</button>
-
-        <span style="color: rgba(255,255,255,0.25); margin: 0 3px;">|</span>
-
-        <!-- Otwórz okno sieciowe z menu DEV -->
-        <button class="dev-btn" id="dev-mp-btn" style="border-color: #00e5ff; color: #00e5ff;">MULTIPLAYER</button>
+        <div class="dev-section" data-dev-sec="diag">
+          <div class="dev-section-hdr"><span>MAPA I DIAGNOSTYKA</span><span class="dev-sec-ind">[-]</span></div>
+          <div class="dev-section-body" id="dev-sec-diag">
+            <button class="dev-btn" id="dev-arena-btn" style="border-color: #06b6d4; color: #22d3ee;" title="Przelacz arene (klawisz M / F2 / 0)">Arena: 1</button>
+            <button class="dev-btn" id="dev-perf-btn" title="Rejestrator Wydajnosci Mobilnej (FPS / Spadki)">PERF: WYL</button>
+            <button class="dev-btn" id="dev-mp-btn" style="border-color: #00e5ff; color: #00e5ff;">MULTIPLAYER</button>
+          </div>
+        </div>
       </div>
     </div>
 
