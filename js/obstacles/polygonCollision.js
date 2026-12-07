@@ -3,6 +3,10 @@
 // Czysty modul matematyczny (0 importow, 0 cykli, ZERO EMOJIS)
 // =========================================================================
 
+// Jedno zrodlo prawdy dla fizyki i podgladu/edytora kolizji:
+// krawedz wielokata jest chodzona, gdy jej zewnetrzna normalna ma ny < -0.62 (nachylenie <= ~51.7 deg)
+export const WALKABLE_POLYGON_NY_THRESHOLD = -0.62;
+
 export function computePolygonBounds(poly) {
   if (!Array.isArray(poly) || poly.length === 0) {
     return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
@@ -215,6 +219,83 @@ function getPolygonSignedArea2(poly) {
   return area2;
 }
 
+export function getPolygonEdgeOutwardNormal(poly, edgeIndex, windingSign = null) {
+  if (!Array.isArray(poly) || poly.length < 3) return null;
+  const n = poly.length;
+  const idx = ((edgeIndex % n) + n) % n;
+  const a = poly[idx];
+  const c = poly[(idx + 1) % n];
+  const ex = c.x - a.x;
+  const ey = c.y - a.y;
+  const len = Math.hypot(ex, ey);
+  if (len <= 1e-5) return null;
+  const sign = (typeof windingSign === 'number') ? windingSign : (getPolygonSignedArea2(poly) <= 0 ? 1 : -1);
+  return {
+    nx: (ey / len) * sign,
+    ny: (-ex / len) * sign,
+    ex,
+    ey,
+    len
+  };
+}
+
+export function isPolygonEdgeWalkable(poly, edgeIndex, windingSign = null) {
+  const norm = getPolygonEdgeOutwardNormal(poly, edgeIndex, windingSign);
+  return !!(norm && norm.ny < WALKABLE_POLYGON_NY_THRESHOLD);
+}
+
+export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts = {}) {
+  if (!Array.isArray(poly) || poly.length < 3) return null;
+  const n = poly.length;
+  const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
+  const vy = (typeof opts.vy === 'number') ? opts.vy : 0;
+  const headY = (typeof opts.headY === 'number') ? opts.headY : (feetY - 72);
+  const maxStepUp = (typeof opts.maxStepUp === 'number') ? opts.maxStepUp : 28;
+  const maxRetentionDiff = (typeof opts.maxRetentionDiff === 'number') ? opts.maxRetentionDiff : 36;
+  const wasGrounded = !!opts.wasGrounded;
+  const horizEps = (typeof opts.horizEps === 'number') ? opts.horizEps : 1.0;
+
+  let best = null;
+  let bestDist = Infinity;
+
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const c = poly[(i + 1) % n];
+    const minEx = a.x < c.x ? a.x : c.x;
+    const maxEx = a.x > c.x ? a.x : c.x;
+    if (px < minEx - horizEps || px > maxEx + horizEps) continue;
+
+    const norm = getPolygonEdgeOutwardNormal(poly, i, windingSign);
+    if (!norm || norm.ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
+
+    const dx = c.x - a.x;
+    if (Math.abs(dx) <= 1e-5) continue;
+    const t = Math.max(0, Math.min(1, (px - a.x) / dx));
+    const edgeY = a.y + t * (c.y - a.y);
+
+    // Twarda ochrona przed teleportem w gore przez sufit nawisu na gorny grzbiet
+    if (edgeY < headY + 8) continue;
+
+    const canAirLand = (vy >= -1.0) && (prevFeetY <= edgeY + maxStepUp) && (feetY >= edgeY - 14);
+    const canRetain = wasGrounded && Math.abs(feetY - edgeY) <= maxRetentionDiff;
+    if (!canAirLand && !canRetain) continue;
+
+    const dist = Math.abs(feetY - edgeY);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = {
+        surfaceY: edgeY,
+        slope: (c.y - a.y) / dx,
+        edgeIndex: i,
+        nx: norm.nx,
+        ny: norm.ny
+      };
+    }
+  }
+
+  return best;
+}
+
 function segmentIntersectsAABB(ax, ay, bx, by, minX, minY, maxX, maxY) {
   let t0 = 0;
   let t1 = 1;
@@ -277,13 +358,16 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
   const vy = (typeof opts.vy === 'number') ? opts.vy : 0;
   const prevBottom = (typeof opts.prevBottom === 'number') ? opts.prevBottom : boxBottom;
 
-  // Ochrona plynnego chodu po pofaldowanym grzbiecie gornym: sprawdzaj faktyczny gorny przedzial (nie obwiednie AABB)
+  // Ochrona plynnego chodu po grzbiecie gornym ORAZ po wewnetrznych polkach pod nawisami:
+  // sprawdzaj kazdy faktyczny przedzial pionowy (nie tylko najwyzszy), jesli krawedz jest chodzona
   const centerX = boxX + boxW * 0.5;
   const vSpansCenter = getPolygonVerticalSpansAtX(poly, centerX);
   if (vSpansCenter.length > 0 && vy >= -1) {
-    const topSpan = vSpansCenter[0];
-    if (boxBottom <= topSpan.minY + 16 && boxY < topSpan.minY && prevBottom <= topSpan.minY + 20) {
-      return null;
+    for (let si = 0; si < vSpansCenter.length; si++) {
+      const sp = vSpansCenter[si];
+      if (boxBottom <= sp.minY + 16 && boxY < sp.minY && prevBottom <= sp.minY + 20) {
+        return null;
+      }
     }
   }
 

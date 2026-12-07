@@ -32,6 +32,7 @@ import {
 import {
   getArena1AirshipTelemetry
 } from './airship.js';
+import { isPolygonEdgeWalkable } from '../../obstacles/polygonCollision.js';
 import {
   drawArena1AirshipCombatWorld,
   getArena1AirshipCombatTelemetry,
@@ -354,32 +355,46 @@ function drawArena1DebugCollisions(ctx, view) {
     }
 
     const poly = m.polygon;
+    const n = poly.length;
     ctx.beginPath();
     ctx.moveTo(poly[0].x, poly[0].y);
-    for (let k = 1; k < poly.length; k++) {
+    for (let k = 1; k < n; k++) {
       ctx.lineTo(poly[k].x, poly[k].y);
     }
     ctx.closePath();
     ctx.fillStyle = 'rgba(255, 72, 72, 0.08)';
     ctx.fill();
+
+    // Krawedzie niechodzone (sciany, sufity, spod skaly): czerwone
+    ctx.beginPath();
+    for (let k = 0; k < n; k++) {
+      if (isPolygonEdgeWalkable(poly, k)) continue;
+      const a = poly[k];
+      const b = poly[(k + 1) % n];
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
     ctx.strokeStyle = 'rgba(255, 72, 72, 0.82)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    const surf = m.surfacePoints;
-    if (Array.isArray(surf) && surf.length >= 2) {
-      ctx.beginPath();
-      ctx.moveTo(surf[0].x, surf[0].y);
-      for (let k = 1; k < surf.length; k++) {
-        ctx.lineTo(surf[k].x, surf[k].y);
-      }
-      ctx.strokeStyle = 'rgba(205, 255, 64, 0.96)';
-      ctx.lineWidth = 3;
-      ctx.stroke();
+    // Wszystkie krawedzie chodzone (gorny grzbiet + wewnetrzne polki pod nawisami z ny < -0.62): zolto-zielone
+    ctx.beginPath();
+    for (let k = 0; k < n; k++) {
+      if (!isPolygonEdgeWalkable(poly, k)) continue;
+      const a = poly[k];
+      const b = poly[(k + 1) % n];
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.strokeStyle = 'rgba(205, 255, 64, 0.96)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
 
-      ctx.fillStyle = 'rgba(205, 255, 64, 0.96)';
-      for (let k = 0; k < surf.length; k++) {
-        ctx.fillRect(surf[k].x - 2, surf[k].y - 2, 4, 4);
+    ctx.fillStyle = 'rgba(205, 255, 64, 0.96)';
+    for (let k = 0; k < n; k++) {
+      if (isPolygonEdgeWalkable(poly, k) || isPolygonEdgeWalkable(poly, k - 1)) {
+        ctx.fillRect(poly[k].x - 2, poly[k].y - 2, 4, 4);
       }
     }
   }

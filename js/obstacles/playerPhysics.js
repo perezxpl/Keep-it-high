@@ -25,7 +25,11 @@ import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { killByHazard } from '../arenas/arena4.js';
 import { executeEnforcerGroundSlamImpact } from '../classes/enforcer.js';
 import { hazardsState } from '../hazards/state.js';
-import { resolveAABBvsClosedPolygon } from './polygonCollision.js';
+import {
+  WALKABLE_POLYGON_NY_THRESHOLD,
+  resolveAABBvsClosedPolygon,
+  getWalkablePolygonSurfaceYAtX
+} from './polygonCollision.js';
 
 // =========================================================================
 // OBSŁUGA LĄDOWANIA I ZESKOKU (DROP-THROUGH)
@@ -256,20 +260,36 @@ export function checkPlayerPlatformLanding(p, groundY) {
     }
 
     const bnds = getPlatformBounds(plat);
-    // Dla zamknietych poligonow z nawisami (np. komin "S" na Arenie 1) zakres grzbietu gornego pochodzi z surfacePoints
-    const walkMinX = (plat.isClosedPolygon && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
-      ? Math.min(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
-      : bnds.minX;
-    const walkMaxX = (plat.isClosedPolygon && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
-      ? Math.max(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
-      : bnds.maxX;
     // Histereza na krawędziach: uwzględnia szerokość modelu postaci (Raptor 24, Striker 26, Enforcer 30)
     const halfW = (p.w || 24) * 0.5;
     const isCurrent = (p.onGround && p.currentPlatform === plat);
     const horizMargin = isCurrent ? Math.max(10, halfW) : (isA5 ? Math.max(4, halfW - 4) : Math.max(10, halfW - 2));
 
-    if (centerX >= walkMinX - horizMargin && centerX <= walkMaxX + horizMargin) {
-      const surf = getPlatformSurfaceInfo(plat, centerX, groundY);
+    if (centerX >= bnds.minX - horizMargin && centerX <= bnds.maxX + horizMargin) {
+      let surf = null;
+      if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+        // Wielopoziomowe chodzone krawedzie poligonu (gorny grzbiet ORAZ wewnetrzne polki pod nawisami)
+        surf = getWalkablePolygonSurfaceYAtX(plat.polygon, centerX, feetY, prevBottom, {
+          vy: p.vy || 0,
+          headY: p.y,
+          wasGrounded: isCurrent && !p.isJumping,
+          maxStepUp: 28,
+          maxRetentionDiff: 36,
+          horizEps: Math.max(4, halfW * 0.65)
+        });
+        if (!surf) {
+          const walkMinX = (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
+            ? Math.min(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
+            : bnds.minX;
+          const walkMaxX = (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
+            ? Math.max(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
+            : bnds.maxX;
+          if (centerX < walkMinX - horizMargin || centerX > walkMaxX + horizMargin) continue;
+          surf = getPlatformSurfaceInfo(plat, centerX, groundY);
+        }
+      } else {
+        surf = getPlatformSurfaceInfo(plat, centerX, groundY);
+      }
       let topY = surf.surfaceY;
 
       // Sprawdzenie podwyższeń i cokołów bezpośrednio na platformie (np. centralny ołtarz z cokołem w Arenie 1)
@@ -793,8 +813,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
           if (ny > 0.55 && p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
             p.rocketBoots.dashing = false;
           }
-          // onGround wylacznie dla gornej, chodzonej krawedzi (normalna skierowana wyraznie w gore: ny < -0.62)
-          if (ny < -0.62 && (p.vy || 0) >= -0.5) {
+          // onGround wylacznie dla chodzonej krawedzi (normalna skierowana wyraznie w gore: ny < WALKABLE_POLYGON_NY_THRESHOLD)
+          if (ny < WALKABLE_POLYGON_NY_THRESHOLD && (p.vy || 0) >= -0.5) {
             if (p.vy > 0) p.vy = 0;
             p.onGround = true;
             p.currentPlatform = plat;

@@ -34,6 +34,7 @@ if (typeof globalThis.Image === 'undefined') {
 await import('../js/config.js');
 await import('../js/world.js');
 const { switchArena, checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+const { isPolygonEdgeWalkable } = await import('../js/obstacles/polygonCollision.js');
 const { ARENA_1_MOUNTAINS } = await import('../js/arenas/arena1/layout.js');
 
 switchArena('ARENA_1', null, []);
@@ -121,4 +122,75 @@ for (let f = 0; f < 10; f++) {
   assert.ok(tipBot.y - prevY <= 30, `Brak teleportu w dol przy kontakcie ze spodem skaly (dy=${(tipBot.y - prevY).toFixed(1)})`);
 }
 
-console.log('[OK] test-polygon-chimney: brak teleportu w dol w kominie Polnocnego Szczytu, plynny slizg MTV i brak falszywego onGround od spodu.');
+console.log('--- TEST 4: Stanie, chodzenie i skok na wewnetrznej polce pod nawisem (poza surfacePoints) ---');
+// Wewnetrzna polka w kominie na a1_north_peak_west: { x: 898, y: 1235 } -> { x: 964, y: 1224 } (pod nawisem grzbietu y=638)
+const ledgeEdgeIdx = northWest.polygon.findIndex((pt, idx) => {
+  const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
+  return pt.x === 898 && pt.y === 1235 && nxt.x === 964 && nxt.y === 1224;
+});
+assert.ok(ledgeEdgeIdx >= northWest.surfacePoints.length, 'Polka w kominie musi znajdowac sie poza surfacePoints (w restPolygonPoints)');
+assert.strictEqual(isPolygonEdgeWalkable(northWest.polygon, ledgeEdgeIdx), true, 'isPolygonEdgeWalkable musi zwrocic true dla plaskiej polki w kominie');
+
+// Krawedzie strome, sufitowe i dolny czubek musza zwracac false
+const steepIdx = northWest.polygon.findIndex((pt, idx) => {
+  const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
+  return pt.x === 964 && pt.y === 1224 && nxt.x === 967 && nxt.y === 1292;
+});
+const bottomIdx = northWest.polygon.findIndex((pt, idx) => {
+  const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
+  return pt.x === 890 && pt.y === 1475 && nxt.x === 824 && nxt.y === 1488;
+});
+assert.ok(steepIdx >= 0 && bottomIdx >= 0);
+assert.strictEqual(isPolygonEdgeWalkable(northWest.polygon, steepIdx), false, 'Pionowa sciana poligonu NIE moze byc chodzona');
+assert.strictEqual(isPolygonEdgeWalkable(northWest.polygon, bottomIdx), false, 'Dolny czubek / spod skaly NIE moze byc chodzony');
+
+// Upuszczenie postaci nad wewnetrzna polka (pod gornym nawisem y=638 -> nie moze przeskoczyc na grzbiet ani spasc)
+const ledgePlayer = {
+  x: 904,
+  y: 1110,
+  w: 26,
+  h: 72,
+  vx: 0,
+  vy: 0,
+  airVx: 0,
+  onGround: false,
+  isJumping: true,
+  currentGroundY: null,
+  currentPlatform: null,
+  dropThroughTimer: 0,
+  staggerTimer: 0
+};
+for (let f = 0; f < 30; f++) {
+  ledgePlayer.vy = Math.min(10, ledgePlayer.vy + 0.42);
+  ledgePlayer.y += ledgePlayer.vy;
+  checkPlayerPlatformLanding(ledgePlayer, 3960);
+}
+assert.strictEqual(ledgePlayer.onGround, true, 'Postac musi wyladowac i stanac na wewnetrznej polce w kominie');
+const landedFeetY = ledgePlayer.y + ledgePlayer.h;
+assert.ok(landedFeetY >= 1220 && landedFeetY <= 1240, `Stopy musza stac na polce y~1224..1235, bez teleportu na gorny nawis (feetY=${landedFeetY.toFixed(1)})`);
+
+// Chod poziomy w prawo po wewnetrznej polce
+const walkStartX = ledgePlayer.x;
+for (let f = 0; f < 10; f++) {
+  ledgePlayer.vx = 2.4;
+  ledgePlayer.x += ledgePlayer.vx;
+  ledgePlayer.vy += 0.42;
+  ledgePlayer.y += ledgePlayer.vy;
+  checkPlayerPlatformLanding(ledgePlayer, 3960);
+  assert.strictEqual(ledgePlayer.onGround, true, `Postac musi pozostac onGround podczas chodu po wewnetrznej polce (klatka ${f})`);
+}
+assert.ok(ledgePlayer.x > walkStartX + 18, `Postac musi przejsc poziomo po polce (dx=${(ledgePlayer.x - walkStartX).toFixed(1)})`);
+
+// Normalny wyskok w gore z wewnetrznej polki
+const jumpStartY = ledgePlayer.y;
+ledgePlayer.vy = -8.5;
+ledgePlayer.isJumping = true;
+ledgePlayer.onGround = false;
+for (let f = 0; f < 6; f++) {
+  ledgePlayer.vy += 0.38;
+  ledgePlayer.y += ledgePlayer.vy;
+  checkPlayerPlatformLanding(ledgePlayer, 3960);
+}
+assert.ok(ledgePlayer.y < jumpStartY - 30, `Postac musi normalnie podskoczyc z wewnetrznej polki (dy=${(ledgePlayer.y - jumpStartY).toFixed(1)})`);
+
+console.log('[OK] test-polygon-chimney: brak teleportu w dol w kominie Polnocnego Szczytu, plynny slizg MTV, chodzone polki pod nawisami i brak falszywego onGround od spodu.');

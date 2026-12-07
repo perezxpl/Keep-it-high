@@ -8,6 +8,7 @@ import { ARENA_1_MOUNTAINS, ARENA_1_VINE_CHAINS, ARENA_1_GAP_VINES } from '../ar
 import { setArena1DebugCollisions } from '../arenas/arena1/state.js';
 import { getActiveArena } from '../arenas/index.js';
 import { ARENA_PLATFORMS } from '../obstacles/state.js';
+import { isPolygonEdgeWalkable } from '../obstacles/polygonCollision.js';
 import { camera } from '../camera.js';
 
 const MAX_UNDO_STEPS = 60;
@@ -951,14 +952,30 @@ export function drawUniversalCollisionPreview(ctx, view) {
       if (Array.isArray(p.polygon) && p.polygon.length >= 3) {
         const b = p._polyBounds;
         if (view && b && (b.maxX < view.left || b.minX > view.right || b.maxY < view.top || b.minY > view.bottom)) continue;
+        const poly = p.polygon, pn = poly.length;
         ctx.beginPath();
-        ctx.moveTo(p.polygon[0].x, p.polygon[0].y);
-        for (let k = 1; k < p.polygon.length; k++) ctx.lineTo(p.polygon[k].x, p.polygon[k].y);
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let k = 1; k < pn; k++) ctx.lineTo(poly[k].x, poly[k].y);
         ctx.closePath();
         ctx.fillStyle = isCover ? 'rgba(251, 146, 60, 0.14)' : 'rgba(255, 72, 72, 0.10)';
         ctx.fill();
+        ctx.beginPath();
+        for (let k = 0; k < pn; k++) {
+          if (isPolygonEdgeWalkable(poly, k)) continue;
+          ctx.moveTo(poly[k].x, poly[k].y);
+          ctx.lineTo(poly[(k + 1) % pn].x, poly[(k + 1) % pn].y);
+        }
         ctx.strokeStyle = isCover ? 'rgba(251, 146, 60, 0.90)' : 'rgba(255, 72, 72, 0.85)';
         ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        for (let k = 0; k < pn; k++) {
+          if (!isPolygonEdgeWalkable(poly, k)) continue;
+          ctx.moveTo(poly[k].x, poly[k].y);
+          ctx.lineTo(poly[(k + 1) % pn].x, poly[(k + 1) % pn].y);
+        }
+        ctx.strokeStyle = 'rgba(205, 255, 64, 0.96)';
+        ctx.lineWidth = 3;
         ctx.stroke();
       } else if (typeof p.x === 'number' && typeof p.y === 'number') {
         const w = p.w ?? p.width ?? 0, h = p.h ?? p.height ?? 0;
@@ -1016,7 +1033,8 @@ export function drawCollisionEditorHandles(ctx, view) {
         for (let k = 0; k < m.polygon.length; k++) {
           const pt = m.polygon[k];
           if (view && (pt.x < view.left - 40 || pt.x > view.right + 40 || pt.y < view.top - 40 || pt.y > view.bottom + 40)) continue;
-          ctx.fillStyle = k < sLen ? '#bef264' : '#f87171';
+          const isWalkableNode = (k < sLen) || isPolygonEdgeWalkable(m.polygon, k) || isPolygonEdgeWalkable(m.polygon, k - 1);
+          ctx.fillStyle = isWalkableNode ? '#bef264' : '#f87171';
           ctx.strokeStyle = '#0f172a';
           ctx.beginPath(); ctx.arc(pt.x, pt.y, rHandle, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         }
