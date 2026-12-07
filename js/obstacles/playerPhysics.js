@@ -763,6 +763,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
       }
 
       // A0. Pelne zamkniete wielokaty skalne (np. Gory Alleluja na Arenie 1)
+      // Wypchniecie wzdluz najkrotszego wektora separacji (MTV) i projekcja predkosci (v . n < 0),
+      // bez sztywnego snapowania do AABB maxY ani falszywego onGround na dolnych skosach.
       if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
         const bnds = getPlatformBounds(plat);
         const res = resolveAABBvsClosedPolygon(p.x, p.y, p.w || 24, colH, plat.polygon, bnds, {
@@ -772,28 +774,31 @@ export function checkPlayerPlatformLanding(p, groundY) {
         });
         if (res && res.hit) {
           collided = true;
-          if (res.axis === 'x') {
-            p.x += res.dx;
-            if (res.dx < 0) {
-              if (p.vx > 0) p.vx = 0;
-              if (typeof p.airVx === 'number' && p.airVx > 0) p.airVx = 0;
-            } else if (res.dx > 0) {
-              if (p.vx < 0) p.vx = 0;
-              if (typeof p.airVx === 'number' && p.airVx < 0) p.airVx = 0;
-            }
-          } else if (res.axis === 'y') {
-            p.y += res.dy;
-            if (res.dy > 0) {
-              if (p.vy < 0) p.vy = 0.4;
-              if (p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
-                p.rocketBoots.dashing = false;
-              }
-            } else if (res.dy < 0) {
-              if (p.vy > 0) p.vy = 0;
-              p.onGround = true;
-              p.currentPlatform = plat;
-              p.currentGroundY = p.y + colH;
-            }
+          p.x += res.dx || 0;
+          p.y += res.dy || 0;
+
+          const nx = typeof res.nx === 'number' ? res.nx : (res.dx > 0 ? 1 : (res.dx < 0 ? -1 : 0));
+          const ny = typeof res.ny === 'number' ? res.ny : (res.dy > 0 ? 1 : (res.dy < 0 ? -1 : 0));
+          const vn = (p.vx || 0) * nx + (p.vy || 0) * ny;
+          if (vn < 0) {
+            p.vx = (p.vx || 0) - vn * nx;
+            p.vy = (p.vy || 0) - vn * ny;
+          }
+          if (ny > 0.72 && (p.vy || 0) < 0) {
+            p.vy = 0;
+          }
+          if (typeof p.airVx === 'number' && nx !== 0 && p.airVx * nx < 0) {
+            p.airVx = 0;
+          }
+          if (ny > 0.55 && p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
+            p.rocketBoots.dashing = false;
+          }
+          // onGround wylacznie dla gornej, chodzonej krawedzi (normalna skierowana wyraznie w gore: ny < -0.62)
+          if (ny < -0.62 && (p.vy || 0) >= -0.5) {
+            if (p.vy > 0) p.vy = 0;
+            p.onGround = true;
+            p.currentPlatform = plat;
+            p.currentGroundY = p.y + colH;
           }
         }
         continue;
