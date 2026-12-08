@@ -17,6 +17,7 @@ import { clearPlayerThrownTomahawks } from '../projectiles.js';
 import { spawnDroppedWeapon } from '../pickup/index.js';
 import { restorePlayerArmoryLoadout, applyPendingMatchLoadoutOnRespawn } from '../loadout/index.js';
 import { setPlayerClass } from './state.js';
+import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { onCharacterRespawnCorpse } from '../zombie/index.js';
 import { clearJuggernautMode } from './juggernaut.js';
 
@@ -632,19 +633,9 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
       }
       player.facing = player.isBot ? -1 : 1;
     }
-    player.onGround = true;
-    player.currentGroundY = player.y + player.h;
-    player.prevX = player.x;
-    player.prevY = player.y;
-    player.oldX = player.x;
-    player.oldY = player.y;
-    player.vx = 0;
-    player.vy = 0;
-    player.airVx = 0;
-    player.knockbackVx = 0;
-    player.knockbackVy = 0;
-    player.isJumping = false;
-    player.isCharging = false;
-    player.kickState = 'IDLE';
+    const baseJetMax = player.currentClass?.stats?.jetMax || player.jetMax || 100;
+    player.jetMax = baseJetMax;
+    player.jetFuel = baseJetMax;
+    resetCharacterPoseToStanding(player, { facing: player.facing, onGround: true });
   }
 }

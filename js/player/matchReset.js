@@ -7,6 +7,7 @@
 
 import { WEAPONS, bullets, bulletParticles, cancelReload } from '../weapons/transform.js';
 import { clearJuggernautMode } from './juggernaut.js';
+import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { extinguishCombatant } from '../weapons/flamethrower/burn.js';
 import { clearFlamethrowerState } from '../weapons/flamethrower/state.js';
 import { activeGlassShards } from '../weapons/molotov.js';
@@ -180,36 +181,9 @@ export function resetCombatantMatchState(entity, options = {}) {
   entity.jetMax = baseJetMax;
   entity.jetFuel = baseJetMax;
 
-  entity.vx = 0;
-  entity.vy = 0;
-  entity.airVx = 0;
-  entity.knockbackVx = 0;
-  entity.knockbackVy = 0;
-  entity.prevX = entity.x;
-  entity.prevY = entity.y;
-  entity.oldX = entity.x;
-  entity.oldY = entity.y;
-  entity.isCrouching = false;
-  entity.crouchToggled = false;
-  entity.isProne = false;
-  entity.state = 'STAND';
-  entity.hitboxHeight = entity.h || 70;
-  entity.gaitMode = 'IDLE';
-  entity.isJumping = false;
-  entity.isCharging = false;
-  entity.isStickCharging = false;
-  entity.kickState = 'IDLE';
-  entity.kickCooldown = 0;
+  resetCharacterPoseToStanding(entity, { facing: entity.facing });
   entity.shootCooldown = 0;
   entity.grenadeCooldown = 0;
-  entity.isHolstered = false;
-  entity.holsterWeight = 0;
-  entity.shootPoseTimer = 0;
-  entity.shootPoseWeight = 0;
-  entity.muzzleFlashTimer = 0;
-  if (entity.blastBelt && Array.isArray(entity.blastBelt.activeBlasts)) {
-    entity.blastBelt.activeBlasts.length = 0;
-  }
 
   // 5. Ekwipunek bazowy ze Zbrojowni i usuniecie broni / granatow z poprzedniego meczu
   if (!options.preservePendingLoadout) {

@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { createPlayerInstance, updatePlayer, executeReleaseKick, throwTacticalGrenade, getJetpackNozzlePos, player, setPlayerClass } from './player.js';
+import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
 import { CLASSES } from './classes/index.js';
 import { triggerStrikerAirDash, triggerStrikerGroundDash } from './classes/striker.js';
 import { triggerEnforcerBlastJump, triggerEnforcerGroundSlam } from './classes/enforcer.js';
@@ -384,6 +385,7 @@ export function setBotEnabled(enabled, options = {}) {
         bots[i].hp = 0;
       } else if (bots[i].hp <= 0) {
         bots[i].hp = bots[i].maxHp || bots[i].currentClass?.stats?.hp || 100;
+        resetCharacterPoseToStanding(bots[i], { facing: bots[i].facing, onGround: bots[i].onGround });
       }
     }
   }
@@ -528,9 +530,13 @@ export function setBotCount(count, options = {}) {
       bots[i].isDead = false;
       bots[i].hp = 0;
     } else {
+      const wasDeadOrZero = !!(bots[i].isDead || bots[i].hp <= 0);
       bots[i].isDead = false;
       if (bots[i].hp <= 0) {
         bots[i].hp = bots[i].maxHp || bots[i].currentClass?.stats?.hp || 100;
+      }
+      if (wasDeadOrZero) {
+        resetCharacterPoseToStanding(bots[i], { facing: bots[i].facing, onGround: bots[i].onGround });
       }
     }
   }

@@ -1,9 +1,158 @@
 // =========================================================================
-// PLAYER/SPAWNGROUNDER.JS - PRECYZYJNE UZIEMIENIE I PRZESWIT SPAWNOW
+// PLAYER/SPAWNGROUNDER.JS - PRECYZYJNE UZIEMIENIE, PRZESWIT I RESET POZY
 // Zapewnia spawn postaci dokladnie na powierzchni podloza/platformy
-// (vy = 0, onGround = true, currentGroundY = surfaceY) z przeswitem >= h + 12.
+// (vy = 0, onGround = true, currentGroundY = surfaceY) oraz neutralna poze stojacej postaci.
 // Standard: Zero emojis, ES Module, 0 cycles
 // =========================================================================
+
+/**
+ * Jedno zrodlo prawdy: twardy reset pozy, katow ciala, stanow ruchu/lotu/kucania,
+ * celowania oraz buforow interpolacji do neutralnej, wyprostowanej pozy stojacej.
+ */
+export function resetCharacterPoseToStanding(entity, options = {}) {
+  if (!entity) return;
+
+  const facing = (options.facing !== undefined)
+    ? (options.facing < 0 ? -1 : 1)
+    : (entity.facing < 0 ? -1 : 1);
+  const neutralAim = facing === 1 ? 0 : Math.PI;
+  const standH = entity.h || entity.currentClass?.body?.h || 70;
+
+  // 1. Stany smierci, ragdolla i wszystkie katy przechylu / obrotu ciala
+  entity.isDead = false;
+  entity.deathInitDone = false;
+  entity.ragdoll = null;
+  entity.deathImpulse = null;
+  entity.deathHitPoint = null;
+  entity.deathSpiralTimer = 0;
+  entity.corpseAngle = 0;
+  entity.corpseRotVel = 0;
+  entity.deathTilt = 0;
+  entity.deathRotVel = 0;
+  entity.isSettled = false;
+  entity.torsoTilt = 0;
+  entity.torsoTiltVel = 0;
+  entity.headPitch = 0;
+  entity.headBobVel = 0;
+  entity.pelvisY = -11.8;
+  entity.visualTilt = 0;
+  entity.targetTilt = 0;
+  entity.bodyAngle = 0;
+  entity.angle = 0;
+  entity.lean = 0;
+  entity.rotation = 0;
+  entity.deathAngle = 0;
+  entity.fallAngle = 0;
+  entity.renderAngle = 0;
+
+  // 2. Stany nie-stojace: kucanie, lezenie, slizg, turlanie, lot jetpackiem, liany
+  entity.isCrouching = false;
+  entity.crouchToggled = false;
+  entity.crouchAmount = 0;
+  entity.isProne = false;
+  entity.isRolling = false;
+  entity.isSliding = false;
+  entity.isWallSliding = false;
+  entity.isClimbing = false;
+  entity.onVine = false;
+  entity.vineId = null;
+  entity.state = 'STAND';
+  entity.hitboxHeight = standH;
+  entity.isJetpacking = false;
+  entity.jetpackActive = false;
+  entity.flying = false;
+  entity.jetThrust = 0;
+  entity.isJumping = false;
+  entity.isCharging = false;
+  entity.isStickCharging = false;
+  entity.isJumpCharging = false;
+  entity.jumpChargePower = 0;
+  entity.jumpTakeoffTimer = 0;
+  entity.sprintDuration = 0;
+  entity.isSprintJump = false;
+  entity.sprintJumpTimer = 0;
+  entity.gaitMode = 'IDLE';
+  entity.animState = 'IDLE';
+  entity.animTime = 0;
+  entity.walkCycle = 0;
+  entity.legPhase = 0;
+  entity.jumpPhase = 0;
+  entity.landSquash = 0;
+  entity.squashY = 1;
+  entity.hitFlash = 0;
+
+  // 3. Predkosci, odrzut, stagger i akcje bojowe
+  entity.vx = 0;
+  entity.vy = 0;
+  entity.airVx = 0;
+  entity.knockbackVx = 0;
+  entity.knockbackVy = 0;
+  entity.knockbackTimer = 0;
+  entity.staggerTimer = 0;
+  entity.staggerLanded = false;
+  entity.staggerRecoveryTimer = 0;
+  entity.staggerImmunityTimer = 0;
+  entity.slowTimer = 0;
+  entity.kickState = 'IDLE';
+  entity.kickMode = null;
+  entity.kickCooldown = 0;
+  entity.meleeState = null;
+  entity.shootPoseTimer = 0;
+  entity.shootPoseWeight = 0;
+  entity.muzzleFlashTimer = 0;
+  entity.recoil = 0;
+  entity.recoilOffset = 0;
+  entity.muzzleRise = 0;
+  entity.kickback = 0;
+  entity.isHolstered = false;
+  entity.holsterWeight = 0;
+  if (entity.throwAnim && typeof entity.throwAnim === 'object') {
+    entity.throwAnim.active = false;
+    entity.throwAnim.timer = 0;
+  }
+  if (entity.rocketBoots && typeof entity.rocketBoots === 'object') {
+    entity.rocketBoots.dashing = false;
+    entity.rocketBoots.dashTimer = 0;
+  }
+  if (entity.blastBelt && Array.isArray(entity.blastBelt.activeBlasts)) {
+    entity.blastBelt.activeBlasts.length = 0;
+  }
+
+  // 4. Neutralny kierunek i poziomy kat celowania zgodny z facing
+  entity.facing = facing;
+  entity.yaw = neutralAim;
+  entity.aimAngle = neutralAim;
+  entity.aimWorldX = (entity.x || 0) + facing * 120;
+  entity.aimWorldY = (entity.y || 0) + standH * 0.35;
+
+  // 5. Twarde wyzerowanie buforow poprzedniej klatki i wygladzania pozy (zero lerpa z trupa)
+  entity.prevX = entity.x;
+  entity.prevY = entity.y;
+  entity.oldX = entity.x;
+  entity.oldY = entity.y;
+  if (options.onGround !== undefined) {
+    entity.onGround = !!options.onGround;
+  }
+  if (entity.onGround && typeof entity.y === 'number') {
+    entity.currentGroundY = entity.y + standH;
+    entity.lastGroundedFloorY = entity.currentGroundY;
+  }
+  if (entity.pose && typeof entity.pose === 'object') {
+    entity.pose.initialized = false;
+    entity.pose.torsoTilt = 0;
+    entity.pose.shoulderTilt = 0;
+    entity.pose.headPitch = 0;
+    entity.pose.flexFront = 0;
+    entity.pose.flexBack = 0;
+    entity.pose.armFrontSwing = 0;
+    entity.pose.armBackSwing = 0;
+    entity.pose.isStationaryCorpse = false;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.resetCharacterPoseToStanding = resetCharacterPoseToStanding;
+}
 
 import { START_X } from '../config.js';
 import { ACID_SURGE_SYSTEM, ARENA_2_COVERS } from '../arenas/arena2/state.js';
@@ -337,25 +486,11 @@ function applyGroundedPose(entity, x, surfaceY, platform, facing, arenaKey, acti
   const h = entity.h || entity.currentClass?.body?.h || 70;
   entity.x = x;
   entity.y = surfaceY - h;
-  entity.prevX = entity.x;
-  entity.prevY = entity.y;
-  entity.oldX = entity.x;
-  entity.oldY = entity.y;
-  entity.vx = 0;
-  entity.vy = 0;
-  entity.airVx = 0;
-  entity.knockbackVx = 0;
-  entity.knockbackVy = 0;
-  entity.facing = facing;
-  entity.onGround = true;
-  entity.isJumping = false;
+  resetCharacterPoseToStanding(entity, { facing, onGround: true });
   entity.currentGroundY = surfaceY;
   entity.lastGroundedFloorY = surfaceY;
   entity.currentPlatform = platform || null;
-  entity.gaitMode = 'IDLE';
-  entity.isDead = false;
   entity.respawnTimer = 0;
-  entity.ragdoll = null;
   entity.hp = entity.maxHp || entity.currentClass?.stats?.hp || 100;
   entity.groundY = groundY;
   return { x: entity.x, y: entity.y, surfaceY, platform, facing };

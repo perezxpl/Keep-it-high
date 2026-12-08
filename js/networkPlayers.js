@@ -6,6 +6,7 @@
 
 import { CONFIG } from './config.js';
 import { createPlayerInstance, setPlayerClass, getJetpackNozzlePos } from './player.js';
+import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
 import { WEAPONS } from './weapons.js';
 import { spawnDroppedWeapon } from './pickup/index.js';
@@ -495,19 +496,15 @@ export function resetRemotePlayerRespawnState(rp, spawnOpts = {}) {
     rp.prevY = spawnOpts.y;
     rp.oldY = spawnOpts.y;
   }
-  rp.vx = 0;
-  rp.vy = 0;
-  if (spawnOpts.onGround !== undefined) {
-    rp.onGround = !!spawnOpts.onGround;
-  }
+  resetCharacterPoseToStanding(rp, {
+    facing: rp.facing,
+    onGround: spawnOpts.onGround !== undefined ? !!spawnOpts.onGround : true
+  });
   if (typeof spawnOpts.currentGroundY === 'number') {
     rp.currentGroundY = spawnOpts.currentGroundY;
     rp.targetGroundY = spawnOpts.currentGroundY;
   } else if (rp.onGround) {
     rp.currentGroundY = rp.y + (rp.h || 70);
-  }
-  if (rp.pose) {
-    rp.pose.initialized = false;
   }
 }
 
