@@ -123,10 +123,10 @@ for (let f = 0; f < 10; f++) {
 }
 
 console.log('--- TEST 4: Stanie, chodzenie i skok na wewnetrznej polce pod nawisem (poza surfacePoints) ---');
-// Wewnetrzna polka w kominie na a1_north_peak_west: { x: 906, y: 1227 } -> { x: 964, y: 1224 } (pod nawisem grzbietu y=630)
+// Wewnetrzna polka w kominie na a1_north_peak_west: { x: 923, y: 1216 } -> { x: 988, y: 1210 } (pod nawisem grzbietu y=630)
 const ledgeEdgeIdx = northWest.polygon.findIndex((pt, idx) => {
   const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
-  return pt.x === 906 && pt.y === 1227 && nxt.x === 964 && nxt.y === 1224;
+  return pt.x === 923 && pt.y === 1216 && nxt.x === 988 && nxt.y === 1210;
 });
 assert.ok(ledgeEdgeIdx >= northWest.surfacePoints.length, 'Polka w kominie musi znajdowac sie poza surfacePoints (w restPolygonPoints)');
 assert.strictEqual(isPolygonEdgeWalkable(northWest.polygon, ledgeEdgeIdx), true, 'isPolygonEdgeWalkable musi zwrocic true dla plaskiej polki w kominie');
@@ -134,7 +134,7 @@ assert.strictEqual(isPolygonEdgeWalkable(northWest.polygon, ledgeEdgeIdx), true,
 // Krawedzie strome, sufitowe i dolny czubek musza zwracac false
 const steepIdx = northWest.polygon.findIndex((pt, idx) => {
   const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
-  return pt.x === 964 && pt.y === 1224 && nxt.x === 967 && nxt.y === 1292;
+  return pt.x === 988 && pt.y === 1210 && nxt.x === 967 && nxt.y === 1292;
 });
 const bottomIdx = northWest.polygon.findIndex((pt, idx) => {
   const nxt = northWest.polygon[(idx + 1) % northWest.polygon.length];
@@ -167,7 +167,7 @@ for (let f = 0; f < 30; f++) {
 }
 assert.strictEqual(ledgePlayer.onGround, true, 'Postac musi wyladowac i stanac na wewnetrznej polce w kominie');
 const landedFeetY = ledgePlayer.y + ledgePlayer.h;
-assert.ok(landedFeetY >= 1220 && landedFeetY <= 1240, `Stopy musza stac na polce y~1224..1235, bez teleportu na gorny nawis (feetY=${landedFeetY.toFixed(1)})`);
+assert.ok(landedFeetY >= 1206 && landedFeetY <= 1224, `Stopy musza stac na polce y~1210..1216, bez teleportu na gorny nawis (feetY=${landedFeetY.toFixed(1)})`);
 
 // Chod poziomy w prawo po wewnetrznej polce
 const walkStartX = ledgePlayer.x;
