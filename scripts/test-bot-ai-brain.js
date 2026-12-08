@@ -729,7 +729,57 @@ async function run() {
     console.log(`[TEST 11] TDM/FFA modeObjective aktywne, rozproszenie 3 sojusznikow X=[${objXs.join(', ')}], fallback=${Math.round(fbObj.x)}`);
   }
 
-  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, nawisy, DROP_DOWN, CLIMB_AROUND, GAP_CROSS, modeObjective, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
+  console.log('--- TEST 12: Zakaz skakania w miejscu przy prawej granicy mapy (ARENA_1) ---');
+  {
+    setBotDifficulty('medium');
+    setDeathmatchMode(DEATHMATCH_MODES.TDM);
+    const worldW = 4000;
+    const borderBot = createBotInstance(0, true);
+    applyBotClassAndConfig(borderBot, 'STRIKER', 'ORANGE');
+    const startX = worldW - 45;
+    const startY = 295;
+    resetCombatant(borderBot, startX, startY, 'ORANGE', 1);
+    const br = ensureBotBrainState(borderBot);
+    br.verticalFlankDir = 1;
+    br.verticalFlankLockTimer = 60;
+    br.underhangEscapeDir = 1;
+    br.underhangLockTimer = 60;
+
+    const borderEnemy = createBotInstance(1, true);
+    resetCombatant(borderEnemy, worldW - 30, 120, 'CYAN', -1);
+
+    let minX = borderBot.x;
+    let borderStuckJumps = 0;
+    let prevJumping = !!borderBot.isJumping;
+
+    for (let f = 0; f < 140; f++) {
+      borderEnemy.x = worldW - 30;
+      borderEnemy.y = 120;
+      borderEnemy.vx = 0;
+      borderEnemy.vy = 0;
+      borderEnemy.hp = 100;
+      borderEnemy.isDead = false;
+
+      updateBotBrain(null, borderEnemy, 3960, () => {}, borderBot, [borderEnemy, borderBot]);
+      checkPlayerPlatformLanding(borderBot, 3960);
+
+      if (borderBot.x < minX) minX = borderBot.x;
+      if (borderBot.x > worldW - 110 && borderBot.isJumping && !prevJumping) {
+        borderStuckJumps++;
+      }
+      prevJumping = !!borderBot.isJumping;
+    }
+
+    const finalX = Math.round(borderBot.x);
+    const minXRounded = Math.round(minX);
+    console.log(`[TEST 12] start=${startX} -> end=${finalX}, minX=${minXRounded}, borderStuckJumps=${borderStuckJumps}, dead=${borderBot.isDead}`);
+
+    assert.strictEqual(borderBot.isDead, false, 'Bot przy prawej granicy mapy nie moze zginac');
+    assert.ok(finalX < worldW - 200 || minX < worldW - 200, `Bot musi odejsc od prawej granicy do srodka wyspy (finalX=${finalX}, minX=${minXRounded})`);
+    assert.ok(borderStuckJumps <= 1, `Bot nie moze skakac w miejscu przy prawej granicy (borderStuckJumps=${borderStuckJumps})`);
+  }
+
+  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, nawisy, DROP_DOWN, CLIMB_AROUND, GAP_CROSS, modeObjective, zakaz skakania przy granicy, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
 }
 
 run().catch((err) => {

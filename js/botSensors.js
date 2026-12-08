@@ -609,8 +609,8 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
   const arenaW = getArenaHorizontalWidth(effectiveId);
   const rawLeftX = obsMinX - 65;
   const rawRightX = obsMaxX + 65;
-  const leftInBounds = rawLeftX >= 45;
-  const rightInBounds = rawRightX <= arenaW - 45;
+  const leftInBounds = rawLeftX >= 120;
+  const rightInBounds = rawRightX <= arenaW - 120;
   const isA1 = isArena1Id(effectiveId);
   let leftClear = leftInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawLeftX, botCenterY, obsMountainIdx));
   let rightClear = rightInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawRightX, botCenterY, obsMountainIdx));
@@ -646,8 +646,8 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
   }
 
   const exitX = chosenDir < 0
-    ? Math.max(45, rawLeftX)
-    : Math.min(arenaW - 45, rawRightX);
+    ? Math.max(120, rawLeftX)
+    : Math.min(arenaW - 120, rawRightX);
 
   if (outBrain) {
     outBrain.overheadBlocked = true;
@@ -824,13 +824,15 @@ export function findCurrentIslandDropTarget(botTarget, targetX, targetY, arenaId
     ? rightDropSurf1
     : ((rightDropSurf2 !== null && (rightDropSurf2 - rightRefY) <= 540) ? rightDropSurf2 : null);
 
-  const leftValid = leftEdgeX >= 50 && leftDropY !== null;
-  const rightValid = rightEdgeX <= arenaW - 50 && rightDropY !== null;
+  const leftInBounds = leftEdgeX >= 120;
+  const rightInBounds = rightEdgeX <= arenaW - 120;
+  const leftValid = leftInBounds && leftDropY !== null;
+  const rightValid = rightInBounds && rightDropY !== null;
 
   let chosenDir = 0;
   if (outBrain && outBrain.verticalFlankLockTimer > 0 && outBrain.verticalFlankDir !== 0) {
-    if (outBrain.verticalFlankDir < 0 && (leftValid || !rightValid)) chosenDir = -1;
-    else if (outBrain.verticalFlankDir > 0 && (rightValid || !leftValid)) chosenDir = 1;
+    if (outBrain.verticalFlankDir < 0 && (leftValid || (leftInBounds && !rightValid))) chosenDir = -1;
+    else if (outBrain.verticalFlankDir > 0 && (rightValid || (rightInBounds && !leftValid))) chosenDir = 1;
   }
 
   if (chosenDir === 0) {
@@ -838,6 +840,12 @@ export function findCurrentIslandDropTarget(botTarget, targetX, targetY, arenaId
       chosenDir = -1;
     } else if (rightValid && !leftValid) {
       chosenDir = 1;
+    } else if (leftInBounds && !rightInBounds) {
+      chosenDir = -1;
+    } else if (rightInBounds && !leftInBounds) {
+      chosenDir = 1;
+    } else if (!leftInBounds && !rightInBounds) {
+      chosenDir = botCenterX >= arenaW * 0.5 ? -1 : 1;
     } else {
       const tx = (typeof targetX === 'number' && !isNaN(targetX)) ? targetX : botCenterX;
       const costLeft = Math.abs(botCenterX - leftEdgeX) + Math.abs(tx - leftEdgeX) * 0.65;
@@ -853,7 +861,7 @@ export function findCurrentIslandDropTarget(botTarget, targetX, targetY, arenaId
     }
   }
 
-  const chosenTargetX = chosenDir < 0 ? leftEdgeX : rightEdgeX;
+  const chosenTargetX = chosenDir < 0 ? Math.max(120, leftEdgeX) : Math.min(arenaW - 120, rightEdgeX);
   if (outBrain) {
     outBrain.verticalFlankTargetX = chosenTargetX;
   }

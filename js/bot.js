@@ -1201,6 +1201,33 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     { executeReleaseKick }
   );
 
+  // Nadrzedny bezpiecznik granicy mapy: blokuje pchanie w niewidzialna sciane konca swiata (poza RECOVER nad przepascia)
+  const borderArenaW = modeArenaCtx.worldWidth || getArenaHorizontalWidth(currentArenaId);
+  if (brain.state !== 'RECOVER' && !brain.rescueActive) {
+    if (brain.borderBounceTimer > 0) {
+      brain.borderBounceTimer--;
+      const bounceDir = brain.borderBounceDir || (botTarget.x < borderArenaW * 0.5 ? 1 : -1);
+      bKeys.left = bounceDir < 0;
+      bKeys.right = bounceDir > 0;
+      if (botTarget.x < 110 || botTarget.x > borderArenaW - 110) {
+        bKeys.up = false;
+      }
+      applyFacingHysteresis(botTarget, bounceDir, brain, false);
+    } else if ((botTarget.x > borderArenaW - 95 && bKeys.right) || (botTarget.x < 95 && bKeys.left)) {
+      const inwardDir = botTarget.x < 95 ? 1 : -1;
+      brain.borderBounceDir = inwardDir;
+      brain.borderBounceTimer = 45;
+      brain.verticalFlankDir = inwardDir;
+      brain.verticalFlankLockTimer = Math.max(brain.verticalFlankLockTimer || 0, 45);
+      brain.underhangEscapeDir = inwardDir;
+      brain.underhangLockTimer = Math.max(brain.underhangLockTimer || 0, 45);
+      bKeys.left = inwardDir < 0;
+      bKeys.right = inwardDir > 0;
+      bKeys.up = false;
+      applyFacingHysteresis(botTarget, inwardDir, brain, false);
+    }
+  }
+
   updatePlayer(bKeys, null, groundY, null, spawnGrass, botTarget, meleeTargets);
 }
 

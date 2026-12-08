@@ -261,6 +261,8 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   if (!botTarget || botTarget.isDead || !bKeys) return false;
 
   const botCenterX = botTarget.x + (botTarget.w || 24) / 2;
+  const arenaW = getArenaHorizontalWidth(resolveArenaId(currentArenaId));
+  const nearWorldBorder = botTarget.x < 110 || botTarget.x > arenaW - 110;
 
   if (typeof botTarget._lastNavX !== 'number') botTarget._lastNavX = botTarget.x;
   if (typeof botTarget._lastNavY !== 'number') botTarget._lastNavY = botTarget.y;
@@ -395,6 +397,28 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
     const isEnforcer = (botClassId === 'ENFORCER');
 
     if (botTarget._stuckTimer > 15 || (brain && brain.stuckWindowFrames >= 27)) {
+      if (nearWorldBorder) {
+        const inwardDir = botTarget.x < 110 ? 1 : -1;
+        botTarget._overheadEscapeDir = inwardDir;
+        botTarget._overheadEscapeLockTimer = 62;
+        botTarget._stuckTimer = 0;
+        bKeys.up = false;
+        bKeys.left = inwardDir < 0;
+        bKeys.right = inwardDir > 0;
+        if (brain) {
+          brain.verticalFlankDir = inwardDir;
+          brain.verticalFlankLockTimer = 62;
+          brain.underhangEscapeDir = inwardDir;
+          brain.underhangLockTimer = 62;
+          brain.unstuckDir = inwardDir;
+          brain.unstuckActionTimer = 62;
+          brain.stuckWindowFrames = 0;
+          brain.stuckAnchorX = botTarget.x;
+          brain.stuckAnchorY = botTarget.y;
+        }
+        applyFacingHysteresis(botTarget, inwardDir, brain, false);
+        return true;
+      }
       if (isStriker && botTarget.strikerDashCooldown <= 0 && (botTarget.jetFuel || 0) >= 15 && !botTarget.isCrouching) {
         botTarget.jetFuel = Math.max(0, botTarget.jetFuel - 15);
         triggerStrikerGroundDash(botTarget, botTarget._overheadEscapeDir || 1, 'STICK', 1.0);
@@ -421,6 +445,10 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   botTarget._overheadEscapeDir = 0;
 
   if (brain && brain.unstuckActionTimer > 0 && brain.unstuckDir !== 0) {
+    if (nearWorldBorder && ((botTarget.x < 110 && brain.unstuckDir < 0) || (botTarget.x > arenaW - 110 && brain.unstuckDir > 0))) {
+      brain.unstuckDir = -brain.unstuckDir;
+      bKeys.up = false;
+    }
     if (brain.unstuckDir > 0) {
       bKeys.right = true;
       bKeys.left = false;
@@ -433,7 +461,28 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   }
 
   const triggeredStuck = (brain && brain.stuckWindowFrames >= 27) || (botTarget._stuckTimer >= 27);
-  if (triggeredStuck && (bKeys.left || bKeys.right)) {
+  if (triggeredStuck && (bKeys.left || bKeys.right || (nearWorldBorder && bKeys.up))) {
+    if (nearWorldBorder) {
+      const inwardDir = botTarget.x < 110 ? 1 : -1;
+      bKeys.up = false;
+      bKeys.left = inwardDir < 0;
+      bKeys.right = inwardDir > 0;
+      if (brain) {
+        brain.verticalFlankDir = inwardDir;
+        brain.verticalFlankLockTimer = 65;
+        brain.underhangEscapeDir = inwardDir;
+        brain.underhangLockTimer = 65;
+        brain.unstuckDir = inwardDir;
+        brain.unstuckActionTimer = 62;
+        brain.stuckRepeatCount = 0;
+        brain.stuckWindowFrames = 0;
+        brain.stuckAnchorX = botTarget.x;
+        brain.stuckAnchorY = botTarget.y;
+      }
+      applyFacingHysteresis(botTarget, inwardDir, brain, false);
+      botTarget._stuckTimer = 0;
+      return false;
+    }
     const moveDir = bKeys.right ? 1 : -1;
     const botClassId = (botTarget.currentClass?.id || '').toUpperCase();
 
@@ -860,6 +909,7 @@ export function resolveBotModeObjective(bot, brain, enemies, teammates, arenaCon
   }
 
   if (!needRefresh) {
+    obj.x = Math.max(130, Math.min(arenaW - 130, obj.x));
     obj.refreshTimer--;
     return obj;
   }
