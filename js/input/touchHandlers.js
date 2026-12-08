@@ -47,6 +47,7 @@ import {
   killstreakState,
   activateNextAvailableStreak,
   activateVtolGunship,
+  deployCarriedSentry,
   beginMortarCrosshairDrag,
   moveMortarCrosshairDrag,
   endMortarCrosshairDrag,
@@ -252,8 +253,15 @@ canvas.addEventListener('touchstart', (e) => {
     }
 
     // =======================================================================
-    // 0a. DOTKNIĘCIE WIDGETU SERII ZABÓJSTW (KILLSTREAKS) ORAZ #3 DZIALKO VTOL
+    // 0a. DOTKNIĘCIE WIDGETU SERII ZABÓJSTW (KILLSTREAKS), #3 DZIALKO VTOL ORAZ POSTAW SENTRY
     // =======================================================================
+    const sb = killstreakState.sentryPlaceHudButtonBounds;
+    const sPad = 10;
+    if (sb && t.clientX >= (sb.x - sPad) && t.clientX <= (sb.x + sb.w + sPad) &&
+      t.clientY >= (sb.y - sPad) && t.clientY <= (sb.y + sb.h + sPad)) {
+      deployCarriedSentry(player);
+      continue;
+    }
     const vb = killstreakState.vtolHudButtonBounds;
     const vPad = 10;
     if (vb && t.clientX >= (vb.x - vPad) && t.clientX <= (vb.x + vb.w + vPad) &&

@@ -15,7 +15,12 @@ import {
   drawAttackDrones,
   activeAttackDrones
 } from './supportStrikes.js';
-import { drawSentryGuns, activeSentryGuns } from './sentryGun.js';
+import {
+  drawSentryGuns,
+  drawSentryPlacementPreview,
+  evaluateSentryPlacementAtPlayer,
+  activeSentryGuns
+} from './sentryGun.js';
 import { drawForegroundShipDrones } from './droneTransports.js';
 import { isGamepadPrimaryInput } from '../input/gamepad.js';
 import { getArena1VtolGunshipStatus } from '../arenas/arena1/airshipCombat.js';
@@ -310,6 +315,7 @@ export function drawKillstreakWorld(ctx, camera, combatants, player) {
   drawMortarStrikes(ctx, cam);
   drawAttackDrones(ctx, cam);
   drawSentryGuns(ctx, cam);
+  drawSentryPlacementPreview(ctx, player);
   drawForegroundShipDrones(ctx);
   drawMortarTargetingWorld(ctx, cam, player);
 
@@ -654,6 +660,53 @@ function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, isTargetingMor
   return rightEdgeX;
 }
 
+function drawSentryPlacementHudButton(ctx, W, H, isMobile, player) {
+  if (!player || player.isDead || !(player.carriedSentryCount > 0)) {
+    killstreakState.sentryPlaceHudButtonBounds = null;
+    return;
+  }
+  const count = player.carriedSentryCount || 0;
+  const evalRes = evaluateSentryPlacementAtPlayer(player);
+  const canPlace = !!evalRes.canPlace;
+  const btnW = isMobile ? 148 : 186;
+  const btnH = isMobile ? 34 : 40;
+  const btnX = Math.round((W - btnW) * 0.5);
+  const btnY = H - (isMobile ? 50 : 62);
+  const accent = canPlace ? '#22d3ee' : '#f59e0b';
+  const countSuffix = count > 1 ? ` x${count}` : '';
+  const text = isMobile
+    ? `${canPlace ? 'POSTAW SENTRY' : 'STAN NA ZIEMI'}${countSuffix}`
+    : `${canPlace ? '[B] POSTAW SENTRY' : '[B] STAN NA ZIEMI'}${countSuffix}`;
+
+  killstreakState.sentryPlaceHudButtonBounds = { x: btnX, y: btnY, w: btnW, h: btnH };
+
+  ctx.save();
+  try {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(btnX, btnY, btnW, btnH, isMobile ? 6 : 7);
+    else ctx.rect(btnX, btnY, btnW, btnH);
+    ctx.fillStyle = canPlace ? 'rgba(8, 32, 48, 0.92)' : 'rgba(36, 22, 10, 0.90)';
+    ctx.fill();
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = canPlace ? 1.8 : 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(btnX + 2, btnY + 4, 3, btnH - 8);
+
+    drawKillstreakVectorIcon(ctx, 'SENTRY_GUN', btnX + 19, btnY + btnH * 0.5, isMobile ? 7.2 : 8.5, accent);
+
+    ctx.font = `bold ${isMobile ? 10 : 11}px monospace`;
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, btnX + 33, btnY + btnH * 0.5 + 0.5);
+  } finally {
+    ctx.restore();
+  }
+}
+
 export function drawKillstreakHUD(ctx, canvas, player) {
   if (typeof window !== 'undefined' && window.isMenuShowcase) return;
   if (!player) return;
@@ -719,6 +772,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     }
 
     drawKillstreakNotificationBanner(ctx, W, H, true, uiAnim);
+    drawSentryPlacementHudButton(ctx, W, H, true, player);
     ctx.restore();
     return;
   }
@@ -1188,6 +1242,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     killstreakState.mortarRightNavBounds = null;
   }
 
+  drawSentryPlacementHudButton(ctx, W, H, isMobile, player);
   ctx.restore();
 }
 

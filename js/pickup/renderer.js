@@ -188,9 +188,15 @@ export function drawPickupPrompt(ctx, camera, isTouchDevice = false) {
     let actionWord = 'ZAMIE\u0143';
 
     if (candidate.type === 'CARE_PACKAGE') {
-      mainColor = '#10b981';
-      accentColor = '#34d399';
-      actionWord = 'ZRZUT';
+      if (candidate.packageType === 'SENTRY_GUN') {
+        mainColor = '#06b6d4';
+        accentColor = '#38bdf8';
+        actionWord = 'SENTRY';
+      } else {
+        mainColor = '#10b981';
+        accentColor = '#34d399';
+        actionWord = 'ZRZUT';
+      }
     } else if (candidate.type === 'TOMAHAWK') {
       mainColor = '#f59e0b';
       accentColor = '#fbbf24';
@@ -292,7 +298,9 @@ export function drawPickupPrompt(ctx, camera, isTouchDevice = false) {
     const shortName = String(candidate.label || 'BRON').toUpperCase().slice(0, 10);
     const touchText = (candidate.type === 'WEAPON')
       ? `ZAMIANA: ${shortName}`
-      : (candidate.type === 'CARE_PACKAGE' ? 'ZRZUT' : 'PODNIES');
+      : (candidate.type === 'CARE_PACKAGE'
+        ? (candidate.packageType === 'SENTRY_GUN' ? 'SENTRY' : 'ZRZUT')
+        : 'PODNIES');
 
     ctx.font = '800 10.5px system-ui, sans-serif';
     const measuredW = ctx.measureText(touchText).width;

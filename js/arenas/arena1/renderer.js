@@ -38,6 +38,10 @@ import {
   getArena1AirshipCombatTelemetry,
   hasArena1AirshipCombatWorldEffects
 } from './airshipCombat.js';
+import {
+  hasVtolDeliveryWorldEffects,
+  drawVtolDeliveryWorld
+} from './vtolDelivery.js';
 
 export { drawArena1BackAirspace };
 
@@ -441,11 +445,12 @@ export function drawArena1Foreground(ctx, camera) {
   const hasGap = !(gapBb.maxX < view.left || gapBb.minX > view.right || gapBb.maxY < view.top || gapBb.minY > view.bottom);
   const hasClouds = view.bottom >= fogY - 40;
   const hasCombatFx = hasArena1AirshipCombatWorldEffects();
+  const hasDeliveryFx = hasVtolDeliveryWorldEffects();
   const showDebug = isArena1DebugCollisionsEnabled();
   const editorDraw = (typeof window !== 'undefined' && typeof window._drawArena1CollisionEditorOverlay === 'function')
     ? window._drawArena1CollisionEditorOverlay
     : null;
-  if (!hasGap && !hasClouds && !hasCombatFx && !showDebug && !editorDraw) return;
+  if (!hasGap && !hasClouds && !hasCombatFx && !hasDeliveryFx && !showDebug && !editorDraw) return;
 
   _lastFrameSaveDelta = 1;
   ctx.save();
@@ -453,6 +458,9 @@ export function drawArena1Foreground(ctx, camera) {
     // WARSTWA 3: REAKTYWNA KURTYNA PNACZY + SMUGACZE VTOL + CHMURY (PO postaciach)
     if (hasGap) {
       drawGapVineSet(ctx, ARENA_1_GAP_VINES.front, arena1State.gapVineStates.front, time, true, view);
+    }
+    if (hasDeliveryFx) {
+      drawVtolDeliveryWorld(ctx, time);
     }
     if (hasCombatFx) {
       drawArena1AirshipCombatWorld(ctx);

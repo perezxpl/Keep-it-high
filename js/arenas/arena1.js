@@ -46,6 +46,7 @@ export * from './arena1/background.js';
 export * from './arena1/renderer.js';
 export * from './arena1/airship.js';
 export * from './arena1/vtolAirstrike.js';
+export * from './arena1/vtolDelivery.js';
 export * from './arena1/airshipCombat.js';
 
 const arena1 = {

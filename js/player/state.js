@@ -154,6 +154,7 @@ export function createPlayerInstance(overrides = {}) {
     headshotImmunityTimer: 0,
     isJuggernaut: false,
     juggernautDeployAnim: 0,
+    carriedSentryCount: 0,
     kills: 0,
     deaths: 0,
     score: 0,

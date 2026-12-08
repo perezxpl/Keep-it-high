@@ -653,8 +653,18 @@ export function handleKillstreakEventPacket(data, senderPeerId) {
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} URUCHOMI\u0141 RADAR UAV`);
       break;
     case 'CARE_PACKAGE':
-      spawnCarePackage(owner, data.targetX, { fromNetwork: true, crateId: data.crateId });
-      triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} WEZWA\u0141 ZRZUT ZAOPATRZENIA`);
+      spawnCarePackage(owner, data.targetX, {
+        fromNetwork: true,
+        crateId: data.crateId,
+        packageType: data.packageType,
+        targetY: data.targetY
+      });
+      triggerCombatFeedBanner(
+        bannerType,
+        data.packageType === 'SENTRY_GUN'
+          ? `${prefix} ${ownerName} WEZWAL ZRZUT WIEZYCZKI SENTRY`
+          : `${prefix} ${ownerName} WEZWA\u0141 ZRZUT ZAOPATRZENIA`
+      );
       break;
     case 'CARE_PACKAGE_OPENED':
       applyRemoteCarePackageOpened(data, owner);
@@ -671,7 +681,13 @@ export function handleKillstreakEventPacket(data, senderPeerId) {
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} WEZWA\u0141 NALOT MO\u0179DZIERZOWY!`);
       break;
     case 'SENTRY_GUN':
-      spawnSentryGun(owner, data.targetX, { fromNetwork: true, sentryId: data.sentryId, facing: data.facing });
+      spawnSentryGun(owner, data.targetX, {
+        fromNetwork: true,
+        sentryId: data.sentryId,
+        facing: data.facing,
+        targetY: data.targetY,
+        directPlace: data.directPlace !== false
+      });
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} ROZSTAWI\u0141 WIE\u017BYCZK\u0118 SENTRY`);
       break;
     case 'SENTRY_DESTROYED': {

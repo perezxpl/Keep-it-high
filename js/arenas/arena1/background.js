@@ -16,6 +16,9 @@ import {
   drawArena1AirshipCombatBackdrop,
   prepareArena1AirshipCombatBuffers
 } from './airshipCombat.js';
+import {
+  drawVtolDeliveryBackdrop
+} from './vtolDelivery.js';
 
 const BG_IMAGE_URL = 'assets/arena1_bg.webp';
 
@@ -107,6 +110,7 @@ export const ARENA_1_DISTANT_BIRDS = Object.freeze([
 export function drawArena1BackAirspace(ctx, camera, animTime = 0) {
   drawArena1Airship(ctx, camera, animTime);
   drawArena1AirshipCombatBackdrop(ctx, camera, animTime);
+  drawVtolDeliveryBackdrop(ctx, camera, animTime);
 }
 
 let _bgImg = null;

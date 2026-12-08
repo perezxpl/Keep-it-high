@@ -11,9 +11,10 @@ import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { detonateGrenadeExplosion } from '../projectiles.js';
 import { bullets } from '../weapons/transform.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
-import { killstreakState } from './state.js';
+import { killstreakState, setKillstreakNotification } from './state.js';
 import { getSentryTurretSheet, SENTRY_SHEET_RECTS } from './droneModel.js';
 import { isArena3ActiveForDrones, spawnShipDroneTransport } from './droneTransports.js';
+import { findArena1GroundedSupportY } from '../arenas/arena1/vtolDelivery.js';
 
 export const activeSentryGuns = [];
 
@@ -23,6 +24,7 @@ export const activeSentryGuns = [];
 function getSentryArenaSupportInfo(x, curY) {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const aid = curArena?.id || activeArenaId;
+  const isA1 = (aid === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (aid === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
   const isA3 = (aid === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
   const isA4 = (aid === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER');
@@ -31,7 +33,10 @@ function getSentryArenaSupportInfo(x, curY) {
   let groundY = GROUND_Y || 960;
   let hazardY = null;
 
-  if (isA2) {
+  if (isA1) {
+    groundY = curArena?.abyssDeathY ?? 3960;
+    hazardY = curArena?.abyssDeathY ?? 3960;
+  } else if (isA2) {
     const acidY = (typeof curArena?.acidSurge?.currentY === 'number')
       ? curArena.acidSurge.currentY
       : (curArena?.hazardZoneY ?? 1440);
@@ -52,6 +57,12 @@ function getSentryArenaSupportInfo(x, curY) {
   }
 
   let bestY = groundY;
+  if (isA1) {
+    const polySurf = findArena1GroundedSupportY(x, curY, 28);
+    if (typeof polySurf === 'number' && !isNaN(polySurf) && polySurf >= curY - 18 && polySurf < bestY) {
+      bestY = polySurf;
+    }
+  }
   const plats = ARENA_PLATFORMS || [];
   for (const plat of plats) {
     if (!plat || plat.solid === false || plat.isWall || plat.isPlatform === false || plat.type === 'water' || plat.destroyed) continue;
@@ -145,13 +156,15 @@ export function spawnSentryGun(owner, targetX, options = {}) {
   const minX = (typeof curArena?.bounds?.minX === 'number') ? (curArena.bounds.minX + 60) : 100;
   const maxX = (typeof curArena?.bounds?.maxX === 'number') ? (curArena.bounds.maxX - 60) : ((typeof curArena?.width === 'number') ? (curArena.width - 60) : 2800);
   const safeX = Math.max(minX, Math.min(maxX, (typeof targetX === 'number' && !isNaN(targetX)) ? targetX : owner.x));
-  const spawnRefY = (typeof owner.y === 'number' && !isNaN(owner.y)) ? (owner.y - 24) : 0;
+  const spawnRefY = (typeof options.targetY === 'number' && isFinite(options.targetY))
+    ? (options.targetY - 18)
+    : ((typeof owner.y === 'number' && !isNaN(owner.y)) ? (owner.y - 24) : 0);
   const surfaceY = getSentryArenaSupportInfo(safeX, spawnRefY).supportY;
 
   const facing = (typeof options.facing === 'number') ? options.facing : (owner.facing || 1);
   const initialYaw = facing > 0 ? 0 : Math.PI;
   const sentryId = options.sentryId || `sentry_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-  const shipDelivery = isArena3ActiveForDrones();
+  const shipDelivery = !options.directPlace && isArena3ActiveForDrones();
 
   const sentry = {
     id: sentryId,
@@ -173,7 +186,7 @@ export function spawnSentryGun(owner, targetX, options = {}) {
     totalLife: 30.0,
     state: shipDelivery ? 'INBOUND' : 'DEPLOYING', // 'INBOUND', 'DEPLOYING', 'ACTIVE', 'DESTROYED'
     inboundTimer: shipDelivery ? 0.90 : 0,
-    deployTimer: 0.65,
+    deployTimer: options.directPlace ? 0.55 : 0.65,
     fireCooldown: 0.20,
     burstCount: 0,
     burstMax: 6,
@@ -233,12 +246,74 @@ export function spawnSentryGun(owner, targetX, options = {}) {
         subType: 'SENTRY_GUN',
         sentryId,
         targetX: Math.round(safeX),
-        facing
+        targetY: Math.round(surfaceY),
+        facing,
+        directPlace: Boolean(options.directPlace)
       }, owner);
     }
   }
 
   return sentry;
+}
+
+export function evaluateSentryPlacementAtPlayer(entity) {
+  if (!entity || entity.isDead || !(entity.carriedSentryCount > 0)) {
+    return { canPlace: false, x: entity?.x || 0, y: entity?.y || 0, facing: entity?.facing || 1, reason: 'NONE' };
+  }
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const minX = (typeof curArena?.bounds?.minX === 'number') ? (curArena.bounds.minX + 60) : 100;
+  const maxX = (typeof curArena?.bounds?.maxX === 'number') ? (curArena.bounds.maxX - 60) : ((typeof curArena?.width === 'number') ? (curArena.width - 60) : 2800);
+  const centerX = Math.max(minX, Math.min(maxX, entity.x + (entity.w || 24) * 0.5));
+  const feetY = entity.y + (entity.h || 70);
+  const facing = entity.facing || 1;
+
+  const supportInfo = getSentryArenaSupportInfo(centerX, feetY - 18);
+  const surfaceY = supportInfo.supportY;
+  const surfaceValid = (
+    typeof surfaceY === 'number' &&
+    isFinite(surfaceY) &&
+    surfaceY >= feetY - 22 &&
+    surfaceY <= feetY + 34 &&
+    (supportInfo.hazardY === null || surfaceY < supportInfo.hazardY - 8)
+  );
+  const groundedEnough = Boolean(entity.onGround || Math.abs(surfaceY - feetY) <= 18);
+  const canPlace = Boolean(surfaceValid && groundedEnough);
+
+  return {
+    canPlace,
+    x: centerX,
+    y: surfaceValid ? surfaceY : feetY,
+    facing,
+    reason: canPlace ? 'OK' : 'NO_SURFACE'
+  };
+}
+
+export function deployCarriedSentry(entity) {
+  if (!entity || entity.isDead || !(entity.carriedSentryCount > 0)) return null;
+  const evalRes = evaluateSentryPlacementAtPlayer(entity);
+  if (!evalRes.canPlace) {
+    if (!entity.isBot && !entity.isRemote) {
+      setKillstreakNotification(
+        '[SENTRY] STAN NA POWIERZCHNI',
+        'ZEJDZ NA STALA POLKE ABY POSTAWIC WIEZYCZKE',
+        '#f59e0b',
+        1.8,
+        'SENTRY_GUN'
+      );
+    }
+    return null;
+  }
+
+  entity.carriedSentryCount = Math.max(0, (entity.carriedSentryCount || 0) - 1);
+  if (!entity.isBot && !entity.isRemote) {
+    killstreakState.carriedSentryCount = entity.carriedSentryCount;
+  }
+
+  return spawnSentryGun(entity, evalRes.x, {
+    targetY: evalRes.y,
+    facing: evalRes.facing,
+    directPlace: true
+  });
 }
 
 export function applyRemoteSentryDestroyed(sentryId, combatants = []) {
@@ -538,52 +613,58 @@ export function drawSentryGuns(ctx, camera) {
 
   const sheet = getSentryTurretSheet();
   ctx.save();
+  try {
+    for (const sentry of activeSentryGuns) {
+      const sx = sentry.x;
+      const sy = sentry.y;
 
-  for (const sentry of activeSentryGuns) {
-    const sx = sentry.x;
-    const sy = sentry.y;
-
-    // 0. ZNACZNIK STREFY ZRZUTU PODCZAS LOTU DRONA Z OKRĘTU
-    if (sentry.state === 'INBOUND') {
-      const pulse = 0.5 + 0.5 * Math.sin((sentry.laserScanTimer || 0) * 12);
-      ctx.save();
-      ctx.strokeStyle = `rgba(56, 189, 248, ${(0.45 + pulse * 0.45).toFixed(2)})`;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(sx - 20, sy - 2); ctx.lineTo(sx + 20, sy - 2);
-      ctx.moveTo(sx - 12, sy - 8); ctx.lineTo(sx - 12, sy - 2);
-      ctx.moveTo(sx + 12, sy - 8); ctx.lineTo(sx + 12, sy - 2);
-      ctx.stroke();
-
-      ctx.font = '700 8px monospace';
-      ctx.fillStyle = '#38bdf8';
-      ctx.textAlign = 'center';
-      ctx.fillText('[SENTRY // ZRZUT]', sx, sy - 13);
-      ctx.restore();
-      continue;
-    }
-
-    const deployProg = (sentry.state === 'DEPLOYING')
-      ? Math.max(0.18, 1 - (sentry.deployTimer / 0.65))
-      : 1.0;
-    const pivotX = sx;
-    const pivotY = sy - 36 * deployProg;
-
-    // 1. ŁUSKI NABOJOWE NA ZIEMI
-    if (sentry.shells && sentry.shells.length > 0) {
-      for (const s of sentry.shells) {
-        const alpha = Math.max(0, s.life / s.maxLife);
+      // 0. ZNACZNIK STREFY ZRZUTU PODCZAS LOTU DRONA Z OKRĘTU
+      if (sentry.state === 'INBOUND') {
+        const pulse = 0.5 + 0.5 * Math.sin((sentry.laserScanTimer || 0) * 12);
         ctx.save();
-        ctx.translate(s.x, s.y);
-        ctx.rotate(s.rot);
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(-2, -0.9, 4, 1.8);
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(-2, -0.9, 0.8, 1.8);
-        ctx.restore();
+        try {
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(0.45 + pulse * 0.45).toFixed(2)})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(sx - 20, sy - 2); ctx.lineTo(sx + 20, sy - 2);
+          ctx.moveTo(sx - 12, sy - 8); ctx.lineTo(sx - 12, sy - 2);
+          ctx.moveTo(sx + 12, sy - 8); ctx.lineTo(sx + 12, sy - 2);
+          ctx.stroke();
+
+          ctx.font = '700 8px monospace';
+          ctx.fillStyle = '#38bdf8';
+          ctx.textAlign = 'center';
+          ctx.fillText('[SENTRY // ZRZUT]', sx, sy - 13);
+        } finally {
+          ctx.restore();
+        }
+        continue;
       }
-    }
+
+      const deployProg = (sentry.state === 'DEPLOYING')
+        ? Math.max(0.18, 1 - (sentry.deployTimer / 0.65))
+        : 1.0;
+      const pivotX = sx;
+      const pivotY = sy - 36 * deployProg;
+
+      // 1. ŁUSKI NABOJOWE NA ZIEMI
+      if (sentry.shells && sentry.shells.length > 0) {
+        for (const s of sentry.shells) {
+          const alpha = Math.max(0, s.life / s.maxLife);
+          ctx.save();
+          try {
+            ctx.translate(s.x, s.y);
+            ctx.rotate(s.rot);
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(-2, -0.9, 4, 1.8);
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(-2, -0.9, 0.8, 1.8);
+          } finally {
+            ctx.restore();
+          }
+        }
+      }
 
     // 2. CELOWNIK LASEROWY I RAMKA NAMIERZANIA
     if (sentry.state === 'ACTIVE') {
@@ -638,18 +719,22 @@ export function drawSentryGuns(ctx, camera) {
         ctx.fillText('[SENTRY // LOCK]', bx, by - 3);
       } else {
         const scanDist = 85;
+        const scanMidX = muzzleX + aimCos * (scanDist * 0.45);
+        const scanMidY = muzzleY + aimSin * (scanDist * 0.45);
         const scanEndX = muzzleX + aimCos * scanDist;
         const scanEndY = muzzleY + aimSin * scanDist;
 
-        const scanGrad = ctx.createLinearGradient(muzzleX, muzzleY, scanEndX, scanEndY);
-        scanGrad.addColorStop(0, sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.6)' : 'rgba(0, 229, 255, 0.6)');
-        scanGrad.addColorStop(1, 'rgba(0, 229, 255, 0)');
-
-        ctx.strokeStyle = scanGrad;
         ctx.lineWidth = 1.0;
         ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.56)' : 'rgba(0, 229, 255, 0.56)';
         ctx.beginPath();
         ctx.moveTo(muzzleX, muzzleY);
+        ctx.lineTo(scanMidX, scanMidY);
+        ctx.stroke();
+
+        ctx.strokeStyle = sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.20)' : 'rgba(0, 229, 255, 0.20)';
+        ctx.beginPath();
+        ctx.moveTo(scanMidX, scanMidY);
         ctx.lineTo(scanEndX, scanEndY);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -681,80 +766,82 @@ export function drawSentryGuns(ctx, camera) {
 
       // 4. OBROTOWA GŁOWICA AUTO-MINIGUNA I ROTACYJNE LUFY GATLINGA
       ctx.save();
-      ctx.translate(pivotX, pivotY);
-      ctx.rotate(sentry.yaw);
-      if (Math.cos(sentry.yaw) < 0) {
-        ctx.scale(1, -1);
-      }
-
-      const recoilPx = Math.min(3.5, (sentry.gunRecoil || 0) * 0.72);
-      if (sheet) {
-        const rb = SENTRY_SHEET_RECTS.body;
-        const bodyW = 35;
-        const bodyH = bodyW * (rb.h / rb.w); // ~26.25px
-        const heat = sentry.barrelHeat || 0;
-        const heatIdx = heat >= 0.70 ? 2 : (heat >= 0.34 ? 1 : 0);
-        const rBar = SENTRY_SHEET_RECTS.barrels[heatIdx];
-        const barW = 29;
-        const barH = barW * (rBar.h / rBar.w); // ~8.2px
-        const spinVib = Math.sin(sentry.barrelSpin || 0) * (sentry.lockedTarget ? 0.55 : 0.15);
-
-        // Lufy Gatlinga wychodzące z kołnierza wieżyczki + rotacyjna animacja
-        ctx.drawImage(
-          sheet,
-          rBar.x, rBar.y, rBar.w, rBar.h,
-          9 - recoilPx, -barH * 0.5 + spinVib, barW, barH
-        );
-
-        // Subtelny błysk rotacji na żebrach luf podczas ognia
-        if (sentry.lockedTarget && Math.sin((sentry.barrelSpin || 0) * 1.5) > 0.25) {
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
-          ctx.fillRect(15 - recoilPx, -barH * 0.22 + spinVib, 18, 1.3);
+      try {
+        ctx.translate(pivotX, pivotY);
+        ctx.rotate(sentry.yaw);
+        if (Math.cos(sentry.yaw) < 0) {
+          ctx.scale(1, -1);
         }
 
-        // Korpus pancerza i głowica FLIR
-        ctx.drawImage(
-          sheet,
-          rb.x, rb.y, rb.w, rb.h,
-          -19, -bodyH * 0.47, bodyW, bodyH
-        );
+        const recoilPx = Math.min(3.5, (sentry.gunRecoil || 0) * 0.72);
+        if (sheet) {
+          const rb = SENTRY_SHEET_RECTS.body;
+          const bodyW = 35;
+          const bodyH = bodyW * (rb.h / rb.w); // ~26.25px
+          const heat = sentry.barrelHeat || 0;
+          const heatIdx = heat >= 0.70 ? 2 : (heat >= 0.34 ? 1 : 0);
+          const rBar = SENTRY_SHEET_RECTS.barrels[heatIdx];
+          const barW = 29;
+          const barH = barW * (rBar.h / rBar.w); // ~8.2px
+          const spinVib = Math.sin(sentry.barrelSpin || 0) * (sentry.lockedTarget ? 0.55 : 0.15);
 
-        // Aktywny błysk źrenicy FLIR na górnym celowniku
-        ctx.fillStyle = sentry.lockedTarget ? '#f43f5e' : '#00e5ff';
-        ctx.beginPath();
-        ctx.arc(-1, -bodyH * 0.33, 1.4, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(-12, -7, 22, 14);
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillRect(8 - recoilPx, -3, 24, 6);
+          // Lufy Gatlinga wychodzące z kołnierza wieżyczki + rotacyjna animacja
+          ctx.drawImage(
+            sheet,
+            rBar.x, rBar.y, rBar.w, rBar.h,
+            9 - recoilPx, -barH * 0.5 + spinVib, barW, barH
+          );
+
+          // Subtelny błysk rotacji na żebrach luf podczas ognia
+          if (sentry.lockedTarget && Math.sin((sentry.barrelSpin || 0) * 1.5) > 0.25) {
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
+            ctx.fillRect(15 - recoilPx, -barH * 0.22 + spinVib, 18, 1.3);
+          }
+
+          // Korpus pancerza i głowica FLIR
+          ctx.drawImage(
+            sheet,
+            rb.x, rb.y, rb.w, rb.h,
+            -19, -bodyH * 0.47, bodyW, bodyH
+          );
+
+          // Aktywny błysk źrenicy FLIR na górnym celowniku
+          ctx.fillStyle = sentry.lockedTarget ? '#f43f5e' : '#00e5ff';
+          ctx.beginPath();
+          ctx.arc(-1, -bodyH * 0.33, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(-12, -7, 22, 14);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(8 - recoilPx, -3, 24, 6);
+        }
+
+        // Błysk wylotowy z obrotowych luf miniguna
+        if (sentry.muzzleFlashTimer > 0) {
+          const flashX = 37 - recoilPx;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(flashX, 0);
+          ctx.lineTo(flashX + 13, 0);
+          ctx.lineTo(flashX + 2, -3.5);
+          ctx.lineTo(flashX + 2, -9);
+          ctx.lineTo(flashX + 2, -3.5);
+          ctx.lineTo(flashX + 13, 0);
+          ctx.lineTo(flashX + 2, 3.5);
+          ctx.lineTo(flashX + 2, 9);
+          ctx.lineTo(flashX + 2, 3.5);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.50)' : 'rgba(251, 146, 60, 0.50)';
+          ctx.beginPath();
+          ctx.arc(flashX + 4, 0, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } finally {
+        ctx.restore();
       }
-
-      // Błysk wylotowy z obrotowych luf miniguna
-      if (sentry.muzzleFlashTimer > 0) {
-        const flashX = 37 - recoilPx;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.moveTo(flashX, 0);
-        ctx.lineTo(flashX + 13, 0);
-        ctx.lineTo(flashX + 2, -3.5);
-        ctx.lineTo(flashX + 2, -9);
-        ctx.lineTo(flashX + 2, -3.5);
-        ctx.lineTo(flashX + 13, 0);
-        ctx.lineTo(flashX + 2, 3.5);
-        ctx.lineTo(flashX + 2, 9);
-        ctx.lineTo(flashX + 2, 3.5);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.50)' : 'rgba(251, 146, 60, 0.50)';
-        ctx.beginPath();
-        ctx.arc(flashX + 4, 0, 7.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.restore();
     } else {
       // Zgliszcza zniszczonej wieżyczki
       ctx.fillStyle = '#1e293b';
@@ -789,7 +876,75 @@ export function drawSentryGuns(ctx, camera) {
       const lifeSec = Math.ceil(sentry.life);
       ctx.fillText(`${lifeSec}S`, sx + 11, hudY - 3);
     }
+    }
+  } finally {
+    ctx.restore();
   }
+}
 
-  ctx.restore();
+/**
+ * Rysuje podglad pozycji recznego stawiania wiezyczki tam, gdzie stoi gracz (100% GPU-safe).
+ */
+export function drawSentryPlacementPreview(ctx, player) {
+  if (!ctx || !player || player.isDead || !(player.carriedSentryCount > 0)) return;
+  const evalRes = evaluateSentryPlacementAtPlayer(player);
+  const px = evalRes.x;
+  const py = evalRes.y;
+  const dir = evalRes.facing >= 0 ? 1 : -1;
+  const mainCol = evalRes.canPlace ? '#22d3ee' : '#ef4444';
+  const fillCol = evalRes.canPlace ? 'rgba(34, 211, 238, 0.22)' : 'rgba(239, 68, 68, 0.20)';
+  const pulse = 0.65 + 0.35 * Math.sin(performance.now() * 0.01);
+
+  ctx.save();
+  try {
+    ctx.globalAlpha = 0.72 * pulse;
+
+    // Podstawa na powierzchni
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(px - 20, py - 2);
+    ctx.lineTo(px + 20, py - 2);
+    ctx.moveTo(px - 18, py - 8);
+    ctx.lineTo(px - 18, py - 2);
+    ctx.moveTo(px + 18, py - 8);
+    ctx.lineTo(px + 18, py - 2);
+    ctx.stroke();
+
+    // Holograficzny statyw i wiezyczka
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(px, py - 34);
+    ctx.lineTo(px - 14, py - 2);
+    ctx.moveTo(px, py - 34);
+    ctx.lineTo(px + 14, py - 2);
+    ctx.stroke();
+
+    ctx.fillRect(px - 12, py - 44, 24, 14);
+    ctx.strokeRect(px - 12, py - 44, 24, 14);
+    ctx.fillRect(px + (dir > 0 ? 10 : -32), py - 40, 22, 6);
+    ctx.strokeRect(px + (dir > 0 ? 10 : -32), py - 40, 22, 6);
+
+    // Strzalka kierunku ostrzalu
+    const arrowX = px + dir * 38;
+    ctx.beginPath();
+    ctx.moveTo(arrowX, py - 37);
+    ctx.lineTo(arrowX - dir * 7, py - 42);
+    ctx.lineTo(arrowX - dir * 7, py - 32);
+    ctx.closePath();
+    ctx.fill();
+
+    // Podpis taktyczny
+    ctx.globalAlpha = 0.92;
+    ctx.font = 'bold 8.5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(px - 52, py - 62, 104, 13);
+    ctx.fillStyle = mainCol;
+    ctx.fillText(evalRes.canPlace ? '[SENTRY // OK]' : '[STAN NA ZIEMI]', px, py - 52);
+  } finally {
+    ctx.restore();
+  }
 }

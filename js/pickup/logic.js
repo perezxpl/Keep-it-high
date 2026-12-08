@@ -683,13 +683,19 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
         sublabel = 'PRZYTRZYMAJ ABY ODZYSKAC';
         holdDuration = 0.35;
       } else if (bestType === 'CARE_PACKAGE') {
-        label = 'ZRZUT ZAOPATRZENIA';
-        sublabel = 'PRZECHWYC SKRZYNIE';
+        if (bestTarget.packageType === 'SENTRY_GUN') {
+          label = 'WIEZYCZKA SENTRY';
+          sublabel = 'ODBIERZ WIEZYCZKE';
+        } else {
+          label = 'ZRZUT ZAOPATRZENIA';
+          sublabel = 'PRZECHWYC SKRZYNIE';
+        }
         holdDuration = 1.20;
       }
 
       candidate = {
         type: bestType,
+        packageType: (bestType === 'CARE_PACKAGE') ? (bestTarget.packageType || 'STANDARD') : null,
         target: bestTarget,
         x: bestType === 'CARE_PACKAGE' ? (bestTarget.x + bestTarget.w * 0.5) : bestTarget.x,
         y: bestType === 'CARE_PACKAGE' ? (bestTarget.y + bestTarget.h * 0.5) : bestTarget.y,

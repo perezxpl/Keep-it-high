@@ -54,7 +54,7 @@ export const KILLSTREAKS = [
     icon: '◈',
     accent: '#38bdf8',
     bgTint: 'rgba(12, 34, 54, 0.92)',
-    desc: 'Automatyczne działko obrotowe z celownikiem laserowym, prowadzące ogień zaporowy do celów w zasięgu wzroku.',
+    desc: 'Zrzut paczki z automatycznym dzialkiem obrotowym do odebrania i recznego postawienia na wybranej pozycji.',
     implemented: true
   },
   {
@@ -194,6 +194,8 @@ export const killstreakState = {
   hudButtonBounds: null,
   vtolGunshipReady: 0,
   vtolHudButtonBounds: null,
+  carriedSentryCount: 0,
+  sentryPlaceHudButtonBounds: null,
 
   // Tryb celowania nalotu moździerzowego (duży czerwony celownik, przytrzymanie i przeciąganie)
   mortarTargeting: false,

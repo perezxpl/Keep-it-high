@@ -28,6 +28,14 @@ export const ARENA_1_AIRSHIP_PHYSICS = {
     maxVDepth: 0.42,
     maxAccelDepth: 0.75
   },
+  SUPPLY_DROP: {
+    maxVx: 680,
+    maxVy: 360,
+    maxAccelX: 600,
+    maxAccelY: 340,
+    maxVDepth: 0.30,
+    maxAccelDepth: 0.60
+  },
   maxRollRad: 0.14,
   rollLerpRate: 1.9,
   maxRollRate: 0.28,
@@ -54,6 +62,7 @@ export const ARENA_1_AIRSHIP_ANCHORS = {
     { name: 'thruster_R', u: 0.622, v: 0.776 }
   ],
   cannon: { name: 'cannon_nose', u: 0.500, v: 0.915 },
+  cargoBay: { name: 'cargo_bay', u: 0.500, v: 0.855 },
   rocketPods: [
     { name: 'pod_L', u: 0.285, v: 0.555 },
     { name: 'pod_R', u: 0.715, v: 0.555 }
@@ -331,14 +340,21 @@ export function setAirshipCombatDirective(directive) {
     s.combatDirective = null;
     return null;
   }
-  s.combatDirective = {
+  const nextDir = {
     mode: directive.mode || 'STRIKE_RUN',
     x: clamp(typeof directive.x === 'number' ? directive.x : s.x, 350, 3650),
-    y: clamp(typeof directive.y === 'number' ? directive.y : s.y, 320, 2900),
+    y: clamp(typeof directive.y === 'number' ? directive.y : s.y, 260, 2900),
     depth: clamp(typeof directive.depth === 'number' ? directive.depth : 0.42, 0.18, 0.92),
     followRate: clamp(typeof directive.followRate === 'number' ? directive.followRate : 3.4, 1.0, 8.0),
     hoverAmp: clamp(typeof directive.hoverAmp === 'number' ? directive.hoverAmp : 7.5, 0, 14)
   };
+  if (typeof directive.maxVx === 'number') nextDir.maxVx = directive.maxVx;
+  if (typeof directive.maxVy === 'number') nextDir.maxVy = directive.maxVy;
+  if (typeof directive.maxAccelX === 'number') nextDir.maxAccelX = directive.maxAccelX;
+  if (typeof directive.maxAccelY === 'number') nextDir.maxAccelY = directive.maxAccelY;
+  if (typeof directive.maxVDepth === 'number') nextDir.maxVDepth = directive.maxVDepth;
+  if (typeof directive.maxAccelDepth === 'number') nextDir.maxAccelDepth = directive.maxAccelDepth;
+  s.combatDirective = nextDir;
   s.phase = s.combatDirective.mode;
   return s.combatDirective;
 }
@@ -348,7 +364,7 @@ export function clearAirshipCombatDirective() {
   s.turret.targetDeploy = 0;
   s.turret.targetLocalAngle = Math.PI * 0.5;
   s.turret.targetSpinRate = 0;
-  if (!s.combatDirective && s.phase !== 'STRIKE_RUN' && s.phase !== 'GUNSHIP_SUPPORT') return;
+  if (!s.combatDirective && s.phase !== 'STRIKE_RUN' && s.phase !== 'GUNSHIP_SUPPORT' && s.phase !== 'SUPPLY_DROP') return;
   s.combatDirective = null;
   const corridor = AIRSHIP_CORRIDORS[s.routeIndex % AIRSHIP_CORRIDORS.length];
   if (s.depth > 0.50) {
@@ -650,16 +666,20 @@ export function updateArena1Airship(dt, animTime = 0) {
     s.phase = dir.mode || 'STRIKE_RUN';
     const prof = (dir.mode === 'GUNSHIP_SUPPORT')
       ? ARENA_1_AIRSHIP_PHYSICS.GUNSHIP_SUPPORT
-      : ARENA_1_AIRSHIP_PHYSICS.STRIKE_RUN;
+      : ((dir.mode === 'SUPPLY_DROP')
+        ? ARENA_1_AIRSHIP_PHYSICS.SUPPLY_DROP
+        : ARENA_1_AIRSHIP_PHYSICS.STRIKE_RUN);
 
     const maxVx = typeof dir.maxVx === 'number' ? Math.min(dir.maxVx, prof.maxVx) : prof.maxVx;
     const maxVy = typeof dir.maxVy === 'number' ? Math.min(dir.maxVy, prof.maxVy) : prof.maxVy;
     const maxAx = typeof dir.maxAccelX === 'number' ? Math.min(dir.maxAccelX, prof.maxAccelX) : prof.maxAccelX;
     const maxAy = typeof dir.maxAccelY === 'number' ? Math.min(dir.maxAccelY, prof.maxAccelY) : prof.maxAccelY;
+    const maxVd = typeof dir.maxVDepth === 'number' ? Math.min(dir.maxVDepth, prof.maxVDepth) : prof.maxVDepth;
+    const maxAd = typeof dir.maxAccelDepth === 'number' ? Math.min(dir.maxAccelDepth, prof.maxAccelDepth) : prof.maxAccelDepth;
 
     const stepX = stepAxisKinematic(prevX, s.vx, dir.x, maxVx, maxAx, safeDt, 350, 3650, 1.0);
-    const stepY = stepAxisKinematic(prevY, s.vy, dir.y, maxVy, maxAy, safeDt, 320, 2900, 1.0);
-    const stepD = stepAxisKinematic(prevD, s.vDepth, dir.depth, prof.maxVDepth, prof.maxAccelDepth, safeDt, 0.16, 0.94, 0.002);
+    const stepY = stepAxisKinematic(prevY, s.vy, dir.y, maxVy, maxAy, safeDt, 260, 2900, 1.0);
+    const stepD = stepAxisKinematic(prevD, s.vDepth, dir.depth, maxVd, maxAd, safeDt, 0.16, 0.94, 0.002);
 
     s.x = stepX.pos;
     s.vx = stepX.vel;

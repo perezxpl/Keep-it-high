@@ -65,9 +65,12 @@ export {
 export {
   activeSentryGuns,
   spawnSentryGun,
+  evaluateSentryPlacementAtPlayer,
+  deployCarriedSentry,
   applyRemoteSentryDestroyed,
   updateSentryGuns,
   drawSentryGuns,
+  drawSentryPlacementPreview,
   initSentryGuns
 } from './sentryGun.js';
 

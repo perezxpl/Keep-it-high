@@ -108,6 +108,11 @@ export function initKillstreaks() {
   killstreakState.hudButtonBounds = null;
   killstreakState.vtolGunshipReady = 0;
   killstreakState.vtolHudButtonBounds = null;
+  killstreakState.carriedSentryCount = 0;
+  killstreakState.sentryPlaceHudButtonBounds = null;
+  if (player) {
+    player.carriedSentryCount = 0;
+  }
   killstreakState.mortarCameraX = 0;
   killstreakState.mortarTargetX = 0;
   killstreakState.mortarTargetY = 0;
@@ -325,11 +330,18 @@ export function activateKillstreak(streakId) {
     const minX = (typeof curArena?.bounds?.minX === 'number') ? (curArena.bounds.minX + 80) : 120;
     const maxX = (typeof curArena?.bounds?.maxX === 'number') ? (curArena.bounds.maxX - 80) : ((typeof curArena?.width === 'number') ? (curArena.width - 80) : 2800);
     const dropTargetX = Math.max(minX, Math.min(maxX, (player?.x || 600) + (player?.facing || 1) * 75));
+    const dropTargetY = player ? (player.y + (player.h || 70)) : null;
 
-    spawnCarePackage(player, dropTargetX);
+    spawnCarePackage(player, dropTargetX, { targetY: dropTargetY });
     triggerKillstreakActivateAnim('CARE_PACKAGE');
 
-    setKillstreakNotification('[ZRZUT] FLARA TAKTYCZNA', 'TRANSPORT ZAOPATRZENIA W DRODZE', def.accent || '#f97316', 3.5, 'CARE_PACKAGE');
+    setKillstreakNotification(
+      '[ZRZUT] FLARA TAKTYCZNA',
+      isArena1ActiveForKillstreaks() ? 'VTOL Z PACZKA W DRODZE' : 'TRANSPORT ZAOPATRZENIA W DRODZE',
+      def.accent || '#f97316',
+      3.5,
+      'CARE_PACKAGE'
+    );
     return true;
   }
 
@@ -364,15 +376,28 @@ export function activateKillstreak(streakId) {
     return true;
   }
 
-  // Obsługa nagrody: SENTRY_GUN (Wieżyczka Strażnicza)
+  // Obsługa nagrody: SENTRY_GUN (Wieżyczka Strażnicza -> paczka z wieżyczką do odebrania i ręcznego postawienia)
   if (streakId === 'SENTRY_GUN') {
     killstreakState.availableStreaks.splice(idx, 1);
+    const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const minX = (typeof curArena?.bounds?.minX === 'number') ? (curArena.bounds.minX + 80) : 120;
+    const maxX = (typeof curArena?.bounds?.maxX === 'number') ? (curArena.bounds.maxX - 80) : ((typeof curArena?.width === 'number') ? (curArena.width - 80) : 2800);
     const facing = player?.facing || 1;
-    const deployX = (player?.x || 600) + facing * 42;
-    spawnSentryGun(player, deployX);
+    const dropTargetX = Math.max(minX, Math.min(maxX, (player?.x || 600) + facing * 75));
+    const dropTargetY = player ? (player.y + (player.h || 70)) : null;
+
+    spawnCarePackage(player, dropTargetX, { packageType: 'SENTRY_GUN', targetY: dropTargetY });
     triggerKillstreakActivateAnim('SENTRY_GUN');
 
-    setKillstreakNotification('[SENTRY] WIEŻYCZKA STRAŻNICZA', 'SYSTEM ROZSTAWIONY - OBRONA SEKTORA (30S)', def.accent || '#38bdf8', 3.5, 'SENTRY_GUN');
+    setKillstreakNotification(
+      '[SENTRY] ZRZUT WIEZYCZKI',
+      isArena1ActiveForKillstreaks()
+        ? 'VTOL W DRODZE - ODBIERZ PACZKE I POSTAW'
+        : 'FLARA AKTYWNA - ODBIERZ PACZKE I POSTAW',
+      def.accent || '#38bdf8',
+      3.8,
+      'SENTRY_GUN'
+    );
     return true;
   }
 

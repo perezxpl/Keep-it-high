@@ -40,6 +40,7 @@ import {
   killstreakState,
   activateNextAvailableStreak,
   activateVtolGunship,
+  deployCarriedSentry,
   beginMortarCrosshairDrag,
   moveMortarCrosshairDrag,
   endMortarCrosshairDrag,
@@ -485,6 +486,13 @@ export function initKeyboardMouseHandlers({
         }
       }
     }
+    if (e.code === 'KeyB') {
+      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
+        if (!e.repeat && (player.carriedSentryCount || 0) > 0) {
+          deployCarriedSentry(player);
+        }
+      }
+    }
 
     if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
       equipPocket1Slot(player, 0);
@@ -846,7 +854,13 @@ export function initKeyboardMouseHandlers({
       }
     }
 
-    // 0a. Obsługa kliknięcia myszą w widget serii zabójstw oraz przycisk #3 DZIALKO VTOL
+    // 0a. Obsługa kliknięcia myszą w widget serii zabójstw oraz przycisk #3 DZIALKO VTOL / POSTAW SENTRY
+    const sb = killstreakState.sentryPlaceHudButtonBounds;
+    if (sb && e.clientX >= sb.x && e.clientX <= sb.x + sb.w &&
+      e.clientY >= sb.y && e.clientY <= sb.y + sb.h) {
+      deployCarriedSentry(player);
+      return;
+    }
     const vb = killstreakState.vtolHudButtonBounds;
     if (vb && e.clientX >= vb.x && e.clientX <= vb.x + vb.w &&
       e.clientY >= vb.y && e.clientY <= vb.y + vb.h) {

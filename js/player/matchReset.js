@@ -96,6 +96,7 @@ export function resetCombatantMatchState(entity, options = {}) {
   clearJuggernautMode(entity);
   entity.isJuggernaut = false;
   entity.juggernautDeployAnim = 0;
+  entity.carriedSentryCount = 0;
   entity.hasVest = false;
   entity.vestHp = 0;
   entity.vestMaxHp = 60;
