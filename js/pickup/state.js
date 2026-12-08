@@ -16,9 +16,20 @@ export const pickupPromptState = {
   touchButtonBounds: {
     x: 0,
     y: 0,
+    w: 104,
+    h: 28,
     r: 21,
-    hitR: 35,
+    hitR: 38,
+    hitHalfW: 64,
+    hitHalfH: 26,
     active: false
+  },
+  rightStickProgress: {
+    active: false,
+    progress: 0.0,
+    type: null,
+    flashTimer: 0.0,
+    flashType: null
   },
   promptAlpha: 0.0
 };
@@ -33,5 +44,10 @@ export function resetPickupState() {
   pickupPromptState.activeTouchId = null;
   pickupPromptState.isHoldingMouse = false;
   pickupPromptState.touchButtonBounds.active = false;
+  pickupPromptState.rightStickProgress.active = false;
+  pickupPromptState.rightStickProgress.progress = 0.0;
+  pickupPromptState.rightStickProgress.type = null;
+  pickupPromptState.rightStickProgress.flashTimer = 0.0;
+  pickupPromptState.rightStickProgress.flashType = null;
   pickupPromptState.promptAlpha = 0.0;
 }

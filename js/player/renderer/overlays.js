@@ -193,9 +193,11 @@ export function drawGrenadeTrajectory(ctx, p, targetX, targetY, power = 1.0, gro
       ctx.fillText(txt, startX, startY - 26);
     } else {
       const cookTimer = p.throwAnim.cookTimer || 0;
-      const remainingSec = Math.max(0, (300 - cookTimer) / 60);
+      const maxFuse = (p.throwAnim.maxFuse > 0 && p.throwAnim.maxFuse < 10000) ? p.throwAnim.maxFuse : 150;
+      const remainingSec = Math.max(0, (maxFuse - cookTimer) / 60);
+      const remainingFrac = remainingSec / Math.max(0.01, maxFuse / 60);
       const timeStr = remainingSec.toFixed(1) + 's';
-      const timeCol = (remainingSec <= 1.5) ? '#ef4444' : (remainingSec <= 3.0 ? '#eab308' : '#00e5ff');
+      const timeCol = (remainingFrac <= 0.30) ? '#ef4444' : (remainingFrac <= 0.60 ? '#eab308' : '#00e5ff');
       const txt = '[ZAPALNIK: ' + timeStr + ']';
       ctx.fillStyle = timeCol;
       ctx.strokeText(txt, startX, startY - 26);

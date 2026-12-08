@@ -160,178 +160,249 @@ export function drawPickupsWorld(ctx, camera) {
 }
 
 /**
- * Renderuje interaktywny plywajacy przycisk podnoszenia na ekranie
+ * Renderuje interaktywny plywajacy przycisk podnoszenia na ekranie.
+ * - PC / Pad: kompaktowa pastylka [E] / [X] / [Kwadrat] pod bronia.
+ * - Dotyk (Mobile): kompaktowy przycisk kontekstowy kilka pikseli pod stopami postaci
+ *   (zarowno dla broni z ziemi, jak i zrzutu) — bez paska postepu na przycisku (postep rysuje prawy drazek).
+ * 100% mobile GPU safe: ZERO gradientow, ZERO shadowBlur, ZERO clip, save === restore.
  */
 export function drawPickupPrompt(ctx, camera, isTouchDevice = false) {
   const pState = pickupPromptState;
   const candidate = pState.currentInteractable;
   if (!ctx || !candidate || pState.promptAlpha <= 0.02) return;
 
-  // Na urzadzeniach dotykowych zamiana broni palnej odbywa sie bezposrednio na kieszeni broni
-  if (isTouchDevice && candidate.type === 'WEAPON') return;
-
   const btn = pState.touchButtonBounds;
+  if (!btn || !btn.active) return;
   const alpha = pState.promptAlpha;
   const prog = Math.max(0, Math.min(1.0, candidate.progress || 0));
 
   ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
+  try {
+    ctx.globalAlpha = alpha;
 
-  const cx = btn.x;
-  const cy = btn.y;
-  const r = btn.r || 21;
+    const cx = btn.x;
+    const cy = btn.y;
 
-  // Kolorystyka i slowo akcji w zaleznosci od typu
-  let mainColor = '#0891b2';
-  let accentColor = '#22d3ee';
-  let actionWord = 'ZAMIEŃ';
+    let mainColor = '#0891b2';
+    let accentColor = '#22d3ee';
+    let actionWord = 'ZAMIE\u0143';
 
-  if (candidate.type === 'CARE_PACKAGE') {
-    mainColor = '#d97706';
-    accentColor = '#fbbf24';
-    actionWord = 'ZRZUT';
-  } else if (candidate.type === 'TOMAHAWK') {
-    mainColor = '#dc2626';
-    accentColor = '#f87171';
-    actionWord = 'ZŁAP';
-  }
+    if (candidate.type === 'CARE_PACKAGE') {
+      mainColor = '#10b981';
+      accentColor = '#34d399';
+      actionWord = 'ZRZUT';
+    } else if (candidate.type === 'TOMAHAWK') {
+      mainColor = '#f59e0b';
+      accentColor = '#fbbf24';
+      actionWord = 'PODNIES';
+    } else if (isTouchDevice) {
+      mainColor = '#f59e0b';
+      accentColor = '#fbbf24';
+    }
 
-  if (!isTouchDevice) {
-    // Widok PC (klawiatura lub fizyczny pad): kompaktowa, niezaslaniajaca postaci pastylka pod bronia
-    const useGamepad = isGamepadPrimaryInput();
-    const padStyle = useGamepad ? getGamepadStyle() : 'KEYBOARD';
+    if (!isTouchDevice) {
+      // Widok PC (klawiatura lub fizyczny pad): kompaktowa, niezaslaniajaca postaci pastylka pod bronia
+      const useGamepad = isGamepadPrimaryInput();
+      const padStyle = useGamepad ? getGamepadStyle() : 'KEYBOARD';
 
-    ctx.font = '800 9.5px system-ui, sans-serif';
-    const labelW = ctx.measureText(actionWord).width;
-    const iconBoxW = 15;
-    const padX = 6;
-    const gap = 5;
-    const pillW = Math.ceil(padX + iconBoxW + gap + labelW + padX);
-    const pillH = 21;
-    const pillX = Math.round(cx - pillW * 0.5);
-    const pillY = Math.round(cy - pillH * 0.5);
+      ctx.font = '800 9.5px system-ui, sans-serif';
+      const labelW = ctx.measureText(actionWord).width;
+      const iconBoxW = 15;
+      const padX = 6;
+      const gap = 5;
+      const pillW = Math.ceil(padX + iconBoxW + gap + labelW + padX);
+      const pillH = 21;
+      const pillX = Math.round(cx - pillW * 0.5);
+      const pillY = Math.round(cy - pillH * 0.5);
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
-    ctx.strokeStyle = mainColor;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(pillX, pillY, pillW, pillH, 5);
-    else ctx.rect(pillX, pillY, pillW, pillH);
-    ctx.fill();
-    ctx.stroke();
-
-    const iconCx = pillX + padX + iconBoxW * 0.5;
-    const iconCy = pillY + pillH * 0.5;
-
-    if (useGamepad) {
-      // Symbol fizycznego pada (PS: Kwadrat / Xbox: X)
-      const isPs = (padStyle === 'PLAYSTATION');
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
-      ctx.strokeStyle = isPs ? '#f472b6' : '#38bdf8';
-      ctx.lineWidth = 1.25;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+      ctx.strokeStyle = mainColor;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.arc(iconCx, iconCy, 6.5, 0, Math.PI * 2);
+      if (ctx.roundRect) ctx.roundRect(pillX, pillY, pillW, pillH, 5);
+      else ctx.rect(pillX, pillY, pillW, pillH);
       ctx.fill();
       ctx.stroke();
 
-      if (isPs) {
-        ctx.strokeStyle = '#f472b6';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(iconCx - 2.6, iconCy - 2.6, 5.2, 5.2);
+      const iconCx = pillX + padX + iconBoxW * 0.5;
+      const iconCy = pillY + pillH * 0.5;
+
+      if (useGamepad) {
+        const isPs = (padStyle === 'PLAYSTATION');
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
+        ctx.strokeStyle = isPs ? '#f472b6' : '#38bdf8';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(iconCx, iconCy, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (isPs) {
+          ctx.strokeStyle = '#f472b6';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(iconCx - 2.6, iconCy - 2.6, 5.2, 5.2);
+        } else {
+          ctx.fillStyle = '#e0f2fe';
+          ctx.font = '900 8.5px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('X', iconCx, iconCy + 0.5);
+        }
       } else {
-        ctx.fillStyle = '#e0f2fe';
-        ctx.font = '900 8.5px system-ui, sans-serif';
+        const keySize = 14;
+        const kx = Math.round(iconCx - keySize * 0.5);
+        const ky = Math.round(iconCy - keySize * 0.5);
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.98)';
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(kx, ky, keySize, keySize, 3);
+        else ctx.rect(kx, ky, keySize, keySize);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 9px monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('X', iconCx, iconCy + 0.5);
+        ctx.fillText('E', iconCx, iconCy + 0.5);
       }
-    } else {
-      // Maly skrot klawiszowy [E]
-      const keySize = 14;
-      const kx = Math.round(iconCx - keySize * 0.5);
-      const ky = Math.round(iconCy - keySize * 0.5);
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.98)';
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
-      ctx.lineWidth = 1;
+
+      ctx.fillStyle = accentColor;
+      ctx.font = '800 9.5px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(actionWord, pillX + padX + iconBoxW + gap, iconCy + 0.5);
+
+      if (prog > 0.01) {
+        const barPad = 3;
+        const barW = Math.max(0, (pillW - barPad * 2) * prog);
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(pillX + barPad, pillY + pillH - 3, barW, 2, 1);
+        else ctx.rect(pillX + barPad, pillY + pillH - 3, barW, 2);
+        ctx.fill();
+      }
+      return;
+    }
+
+    // Widok Mobilny / Dotykowy: kompaktowy przycisk kontekstowy kilka pikseli pod stopami postaci
+    // ZERO paska postepu na przycisku (caly efekt ladowania jest na prawym drazku!), ZERO gradientow/shadowBlur
+    const isPressed = !!(pState.isHoldingTouch || pState.isHoldingMouse);
+    const shortName = String(candidate.label || 'BRON').toUpperCase().slice(0, 10);
+    const touchText = (candidate.type === 'WEAPON')
+      ? `ZAMIANA: ${shortName}`
+      : (candidate.type === 'CARE_PACKAGE' ? 'ZRZUT' : 'PODNIES');
+
+    ctx.font = '800 10.5px system-ui, sans-serif';
+    const measuredW = ctx.measureText(touchText).width;
+    const pillW = Math.max(btn.w || 88, Math.ceil(measuredW + 22));
+    const pillH = btn.h || 28;
+    const pillX = Math.round(cx - pillW * 0.5);
+    const pillY = Math.round(cy - pillH * 0.5);
+    const rad = Math.round(pillH * 0.5);
+
+    // Zewnetrzna ciemna otoczka kontrastowa (czytelna na jasnym niebie ARENA_1)
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.72)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(pillX, pillY, pillW, pillH, rad);
+    else ctx.rect(pillX, pillY, pillW, pillH);
+    ctx.stroke();
+
+    // Polprzezroczyste tlo przycisku (delikatne rozjasnienie w stanie active/pressed)
+    ctx.fillStyle = isPressed ? 'rgba(30, 41, 59, 0.94)' : 'rgba(10, 15, 28, 0.84)';
+    ctx.fill();
+
+    // Kolorowy obrys akcentowy (#f59e0b bron / #10b981 zrzut)
+    ctx.strokeStyle = isPressed ? accentColor : mainColor;
+    ctx.lineWidth = isPressed ? 2.0 : 1.5;
+    ctx.stroke();
+
+    // Etykieta tekstowa
+    ctx.fillStyle = isPressed ? '#ffffff' : '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(touchText, cx, cy + 0.5);
+  } finally {
+    ctx.restore();
+  }
+}
+
+/**
+ * Rysuje efekt ladowania przytrzymania (0 -> 100%) bezposrednio na obwodzie PRAWEGO DRAZKA.
+ * Wspolny dla zamiany/podnoszenia broni (#f59e0b bursztyn/zloto) i otwierania zrzutow (#10b981 szmaragd).
+ * 100% mobile GPU safe: czyste ctx.arc + ctx.stroke, ZERO clip/gradient/shadowBlur/filter/gCO, save === restore.
+ */
+export function drawRightStickPickupProgress(ctx, rightStick, time = 0) {
+  if (!ctx || !rightStick || !(rightStick.baseX > 0)) return;
+  const rsp = pickupPromptState.rightStickProgress;
+  if (!rsp) return;
+
+  const isHolding = !!(rsp.active && rsp.progress > 0.001);
+  const isFlashing = rsp.flashTimer > 0.001;
+  if (!isHolding && !isFlashing) return;
+
+  const bx = rightStick.baseX;
+  const by = rightStick.baseY;
+  const maxR = rightStick.maxRadius || 58;
+  const ringR = maxR + 3.5;
+
+  const activeType = isHolding ? rsp.type : rsp.flashType;
+  const isCrate = (activeType === 'CARE_PACKAGE');
+  const mainCol = isCrate ? '#10b981' : '#f59e0b';
+  const brightCol = isCrate ? '#d1fae5' : '#fef3c7';
+  const haloRgb = isCrate ? '16, 185, 129' : '245, 158, 11';
+
+  ctx.save();
+  try {
+    ctx.lineCap = 'round';
+
+    if (isHolding) {
+      const prog = Math.max(0, Math.min(1, rsp.progress));
+      const startAng = -Math.PI * 0.5;
+      const endAng = startAng + prog * Math.PI * 2;
+
+      // 1. Ciemny pierscien kontrastowy pod lukiem (pelna czytelnosc w sloncu ARENA_1)
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(kx, ky, keySize, keySize, 3);
-      else ctx.rect(kx, ky, keySize, keySize);
-      ctx.fill();
+      ctx.arc(bx, by, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(4, 9, 20, 0.72)';
+      ctx.lineWidth = 7.0;
       ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 9px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('E', iconCx, iconCy + 0.5);
-    }
-
-    // Podpis akcji obok ikony skrotu
-    ctx.fillStyle = accentColor;
-    ctx.font = '800 9.5px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(actionWord, pillX + padX + iconBoxW + gap, iconCy + 0.5);
-
-    // Dyskretny pasek postepu przytrzymania na dolnej krawedzi
-    if (prog > 0.01) {
-      const barPad = 3;
-      const barW = Math.max(0, (pillW - barPad * 2) * prog);
-      ctx.fillStyle = accentColor;
+      // 2. Subtelne rozjasnienie calego obwodu w miare dobiegania do 100%
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(pillX + barPad, pillY + pillH - 3, barW, 2, 1);
-      else ctx.rect(pillX + barPad, pillY + pillH - 3, barW, 2);
-      ctx.fill();
+      ctx.arc(bx, by, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${haloRgb}, ${(0.16 + prog * 0.32).toFixed(3)})`;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // 3. Glowny plynny luk postepu (radial progress arc)
+      ctx.beginPath();
+      ctx.arc(bx, by, ringR, startAng, endAng, false);
+      ctx.strokeStyle = mainCol;
+      ctx.lineWidth = 4.6;
+      ctx.stroke();
+
+      // 4. Jasny wewnetrzny rdzen luku dla maksymalnej wyrazistosci
+      ctx.beginPath();
+      ctx.arc(bx, by, ringR, startAng, endAng, false);
+      ctx.strokeStyle = brightCol;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
 
+    // 5. Krotki blysk potwierdzenia po ukonczeniu (100%)
+    if (isFlashing) {
+      const flashFrac = Math.max(0, Math.min(1, rsp.flashTimer / 0.28));
+      const expandR = ringR + (1 - flashFrac) * 8;
+      ctx.beginPath();
+      ctx.arc(bx, by, expandR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${haloRgb}, ${(flashFrac * 0.85).toFixed(3)})`;
+      ctx.lineWidth = 3.2 * flashFrac + 1.0;
+      ctx.stroke();
+    }
+  } finally {
     ctx.restore();
-    return;
   }
-
-  // Widok Mobilny / Dotykowy dla ZRZUT (CARE_PACKAGE) oraz ZŁAP (TOMAHAWK)
-  // 1. Dyskretny pulsujacy pierscien zewnetrzny
-  const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
-  ctx.strokeStyle = (candidate.type === 'CARE_PACKAGE')
-    ? `rgba(245, 158, 11, ${0.18 + pulse * 0.18})`
-    : `rgba(6, 182, 212, ${0.18 + pulse * 0.18})`;
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r + 2 + pulse * 2, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // 2. Tlo okraglego przycisku (Slate Glassmorphism)
-  const isHolding = pState.isHoldingTouch || pState.isHoldingMouse;
-  const bgGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
-  bgGrad.addColorStop(0, isHolding ? 'rgba(30, 41, 59, 0.98)' : 'rgba(15, 23, 42, 0.92)');
-  bgGrad.addColorStop(1, 'rgba(2, 6, 23, 0.96)');
-  ctx.fillStyle = bgGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Baza obrysu przycisku
-  ctx.strokeStyle = mainColor;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // 3. Okragly pasek postepu przytrzymania (Hold Progress Ring)
-  if (prog > 0.01) {
-    ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 2.8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 0.5, -Math.PI * 0.5, -Math.PI * 0.5 + prog * Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // 4. Napis akcji bezposrednio w przycisku dotykowym
-  ctx.fillStyle = accentColor;
-  ctx.font = '900 9.5px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(actionWord, cx, cy);
-
-  ctx.restore();
 }

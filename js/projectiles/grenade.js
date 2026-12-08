@@ -14,6 +14,9 @@ import { activeProjectiles, getGrenadeSprite } from './state.js';
 import { spawnGrenadeSmokePuff } from './effects.js';
 import { detonateGrenadeExplosion } from './explosion.js';
 
+// Bazowy czas lontu granatu M67 HE (150 klatek @ 60 FPS = 2500 ms; wczesniej 300 klatek = 5000 ms)
+export const GRENADE_MAX_FUSE = 150;
+
 /**
  * Klasa super-granatu dla klasy Aero
  */
@@ -50,10 +53,10 @@ export class AeroSuperGrenade {
     this.maxBounces = 5;
     this.restitution = 0.58;
 
-    this.maxFuse = 300;
+    this.maxFuse = GRENADE_MAX_FUSE;
     this.fuse = (typeof initialFuse === 'number' && !isNaN(initialFuse) && initialFuse > 0)
-      ? Math.max(1, Math.min(300, Math.round(initialFuse)))
-      : 300;
+      ? Math.max(1, Math.min(GRENADE_MAX_FUSE, Math.round(initialFuse)))
+      : GRENADE_MAX_FUSE;
     this.detonated = false;
 
     this.blastRadius = 145;
@@ -372,8 +375,8 @@ export class AeroSuperGrenade {
       }
     }
 
-    // Iskry zapalnika ostrzegajace przed eksplozja w ostatnich 1.5 sekundy
-    if (this.fuse < 90 && this.fuse % 4 === 0) {
+    // Iskry zapalnika ostrzegajace przed eksplozja w ostatnich 30% lontu (0.75 s)
+    if (this.fuse < Math.round(this.maxFuse * 0.30) && this.fuse % 4 === 0) {
       spawnRicochetSparks(this.x, this.y - 6, (Math.random() - 0.5) * 2, -1, 1);
     }
 
@@ -421,9 +424,10 @@ export class AeroSuperGrenade {
         ctx.drawImage(img, -333, -520);
         ctx.restore();
 
-        const progress = Math.max(0, Math.min(1, (this.maxFuse - this.fuse) / this.maxFuse));
+        const fuseFrac = Math.max(0, Math.min(1, this.fuse / Math.max(1, this.maxFuse)));
+        const progress = 1 - fuseFrac;
         const blinkSpeed = 0.08 + Math.pow(progress, 2.5) * 0.70;
-        const isLit = (Math.sin(this.fuse * blinkSpeed) > 0);
+        const isLit = (Math.sin((fuseFrac * 300) * blinkSpeed) > 0);
 
         ctx.fillStyle = 'rgba(15, 18, 26, 0.90)';
         ctx.beginPath();
@@ -463,9 +467,10 @@ export class AeroSuperGrenade {
         ctx.lineTo(6, 4);
         ctx.stroke();
 
-        const progress = Math.max(0, Math.min(1, (this.maxFuse - this.fuse) / this.maxFuse));
+        const fuseFrac = Math.max(0, Math.min(1, this.fuse / Math.max(1, this.maxFuse)));
+        const progress = 1 - fuseFrac;
         const blinkSpeed = 0.08 + Math.pow(progress, 2.5) * 0.70;
-        const isLit = (Math.sin(this.fuse * blinkSpeed) > 0);
+        const isLit = (Math.sin((fuseFrac * 300) * blinkSpeed) > 0);
 
         ctx.fillStyle = 'rgba(15, 18, 26, 0.90)';
         ctx.beginPath();

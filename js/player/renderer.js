@@ -222,7 +222,8 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   v.heldGrenade = !!((p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && p.throwAnim.throwType !== 'TOMAHAWK') || isArmedThrowableIdle);
   v.heldTomahawk = !!(p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && p.throwAnim.throwType === 'TOMAHAWK');
   v.throwType = (p.throwAnim && p.throwAnim.active) ? (p.throwAnim.throwType || selectedThrowableId) : selectedThrowableId;
-  v.grenadeCookRatio = (p.throwAnim && p.throwAnim.active && p.throwAnim.cookTimer) ? Math.min(1.0, p.throwAnim.cookTimer / 300) : 0;
+  const _cookMaxFuse = (p.throwAnim && p.throwAnim.maxFuse > 0 && p.throwAnim.maxFuse < 10000) ? p.throwAnim.maxFuse : 150;
+  v.grenadeCookRatio = (p.throwAnim && p.throwAnim.active && p.throwAnim.cookTimer) ? Math.min(1.0, p.throwAnim.cookTimer / _cookMaxFuse) : 0;
   const baseMuscle = v.muscleMult || 1.0;
   const muscle = (p.isJuggernaut && !p.isZombie) ? Math.max(baseMuscle * 1.28, 1.38) : baseMuscle;
   const isSculpted = !!v.sculptedMuscles;

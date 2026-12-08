@@ -426,3 +426,8 @@ export function handleMeleeButtonPress(player) {
   startMeleeAttack(player, player.currentWeapon);
   return true;
 }
+
+if (typeof window !== 'undefined') {
+  window.leftStick = leftStick;
+  window.rightStick = rightStick;
+}

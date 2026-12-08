@@ -647,7 +647,7 @@ export function prepareGrenadeThrow(p, targetX = null, targetY = null, customPow
     phase: 'WINDUP',
     timer: 0,
     cookTimer: 0,
-    maxFuse: 300,
+    maxFuse: 150,
     windupDuration: 6,
     throwDuration: 5,
     recoveryDuration: 8,
@@ -825,7 +825,7 @@ export function throwTacticalGrenade(p, targetX = null, targetY = null, customPo
     phase: 'WINDUP',
     timer: 0,
     cookTimer: 0,
-    maxFuse: 300,
+    maxFuse: 150,
     windupDuration: 5,
     throwDuration: 5,
     recoveryDuration: 8,
@@ -849,16 +849,17 @@ export function updatePlayerThrow(p) {
 
   // Odliczanie czasu do detonacji od momentu rozpoczęcia celowania (Cooking the grenade) - wyłącznie dla granatów odłamkowych
   if (!tAnim.spawned && tAnim.throwType !== 'TOMAHAWK' && tAnim.throwType !== 'MOLOTOV') {
+    const activeMaxFuse = tAnim.maxFuse || 150;
     tAnim.cookTimer = (tAnim.cookTimer || 0) + 1;
 
-    // Iskry zapalnika w dłoni ostrzegające przed wybuchem w ostatnich 1.5s (cookTimer >= 210)
-    if (tAnim.cookTimer >= 210 && tAnim.cookTimer % 4 === 0) {
+    // Iskry zapalnika w dłoni ostrzegające przed wybuchem w ostatnich 30% lontu (0.75 s)
+    if (tAnim.cookTimer >= Math.round(activeMaxFuse * 0.70) && tAnim.cookTimer % 4 === 0) {
       const handPos = getThrowHandPosition(p);
       spawnRicochetSparks(handPos.x, handPos.y - 4, (Math.random() - 0.5) * 2, -1, 1);
     }
 
-    // Detonacja bezpośrednio w dłoni gracza po upływie 5.0 sekund (300 klatek przy 60 fps)!
-    if (tAnim.cookTimer >= (tAnim.maxFuse || 300)) {
+    // Detonacja bezpośrednio w dłoni gracza po upływie 2.5 sekund (150 klatek przy 60 fps)
+    if (tAnim.cookTimer >= activeMaxFuse) {
       tAnim.active = false;
       tAnim.aiming = false;
       tAnim.spawned = true;
@@ -952,7 +953,7 @@ export function updatePlayerThrow(p) {
         p.grenadeCooldown = 3.5;
         triggerScreenShake(2.0);
       } else {
-        const remainingFuse = Math.max(1, (tAnim.maxFuse || 300) - (tAnim.cookTimer || 0));
+        const remainingFuse = Math.max(1, (tAnim.maxFuse || 150) - (tAnim.cookTimer || 0));
         spawnAeroSuperGrenade(p, tAnim.targetX, tAnim.targetY, tAnim.power, handPos.x, handPos.y, remainingFuse);
         playSound('grenade_throw', { x: handPos.x, y: handPos.y });
         if (!p.isRemote && !p.isBot) {

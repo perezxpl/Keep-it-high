@@ -665,7 +665,13 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
       // Logika przechwytywania skrzyni
       let capturingEntity = null;
 
-      // A. Sprawdzenie gracza
+      // Jesli przejecie prowadzi zunifikowany system dotykowego przycisku pod postacia (updatePickups),
+      // nie dublujemy przyrostu postepu i nie kasujemy go w tej klatce.
+      if (crate._touchCapturing) {
+        continue;
+      }
+
+      // A. Sprawdzenie gracza (klawiatura PC [E] / interact)
       if (player && !player.isDead) {
         const px = player.x + (player.w || 32) / 2;
         const py = player.y + (player.h || 58) / 2;
@@ -676,7 +682,7 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
         if (distToPlayer <= 68) {
           const k = getKeys();
           const isHoldingInteract = !!(k.KeyE || k.interact);
-          if (isHoldingInteract || crate.capturingEntity === player) {
+          if (isHoldingInteract) {
             capturingEntity = player;
           }
         }

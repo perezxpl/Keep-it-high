@@ -9,6 +9,7 @@ import {
   performWeaponSwap,
   performTomahawkPickup,
   performCarePackageCapture,
+  computeTouchPickupButtonPosition,
   updatePickups,
   handlePickupTouchStart,
   handlePickupTouchMove,
@@ -16,7 +17,8 @@ import {
 } from './logic.js';
 import {
   drawPickupsWorld,
-  drawPickupPrompt
+  drawPickupPrompt,
+  drawRightStickPickupProgress
 } from './renderer.js';
 
 export function initPickups() {
@@ -35,10 +37,12 @@ export {
   performWeaponSwap,
   performTomahawkPickup,
   performCarePackageCapture,
+  computeTouchPickupButtonPosition,
   updatePickups,
   handlePickupTouchStart,
   handlePickupTouchMove,
   handlePickupTouchEnd,
   drawPickupsWorld,
-  drawPickupPrompt
+  drawPickupPrompt,
+  drawRightStickPickupProgress
 };

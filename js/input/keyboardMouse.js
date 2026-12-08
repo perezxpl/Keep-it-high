@@ -47,7 +47,7 @@ import {
 } from '../killstreaks/index.js';
 import { deathmatchState } from '../deathmatch/index.js';
 import { equipPocket1Slot, cyclePocket1, quickSwitchPocket1 } from '../loadout/index.js';
-import { pickupPromptState, performWeaponSwap } from '../pickup/index.js';
+import { pickupPromptState } from '../pickup/index.js';
 import { notifyKeyboardMouseActivity } from './gamepad.js';
 
 export const mouseState = {
@@ -768,7 +768,9 @@ export function initKeyboardMouseHandlers({
     // 00. Obsługa kliknięcia w pływający przycisk podnoszenia broni / interakcji
     if (e.button === 0 && pickupPromptState.touchButtonBounds.active) {
       const b = pickupPromptState.touchButtonBounds;
-      if (Math.hypot(e.clientX - b.x, e.clientY - b.y) <= b.hitR) {
+      const hitW = b.hitHalfW || b.hitR || 44;
+      const hitH = b.hitHalfH || b.hitR || 28;
+      if (Math.abs(e.clientX - b.x) <= hitW && Math.abs(e.clientY - b.y) <= hitH) {
         pickupPromptState.isHoldingMouse = true;
         return;
       }
@@ -780,10 +782,6 @@ export function initKeyboardMouseHandlers({
       const distToFarm = dist(e.clientX, e.clientY, pFarm.x, pFarm.y);
       const inTopCard = (e.clientX >= 10 && e.clientX <= 235 && e.clientY >= 28 && e.clientY <= 78);
       if (distToFarm < pFarm.r + 20 || inTopCard) {
-        const hasWeaponSwap = (
-          pickupPromptState.currentInteractable?.type === 'WEAPON' &&
-          pickupPromptState.promptAlpha > 0.02
-        );
         if (pFarm.holdTimerId) clearTimeout(pFarm.holdTimerId);
         rightStick.draggedSlot = null;
         pFarm.active = true;
@@ -793,19 +791,17 @@ export function initKeyboardMouseHandlers({
         pFarm.touchStartTime = performance.now();
         pFarm.isDragging = false;
         pFarm.reloadTriggered = false;
-        pFarm.swapIntent = hasWeaponSwap;
+        pFarm.swapIntent = false;
         pFarm.swapCompleted = false;
-        if (!hasWeaponSwap) {
-          pFarm.holdTimerId = setTimeout(() => {
-            pFarm.holdTimerId = null;
-            if (pFarm.active && !pFarm.isDragging && !pFarm.reloadTriggered && !pFarm.swapIntent) {
-              pFarm.reloadTriggered = true;
-              player.isHolstered = false;
-              rightStick.armedMode = 'FIREARM';
-              reloadWeapon(player, player.currentWeapon);
-            }
-          }, 500);
-        }
+        pFarm.holdTimerId = setTimeout(() => {
+          pFarm.holdTimerId = null;
+          if (pFarm.active && !pFarm.isDragging && !pFarm.reloadTriggered) {
+            pFarm.reloadTriggered = true;
+            player.isHolstered = false;
+            rightStick.armedMode = 'FIREARM';
+            reloadWeapon(player, player.currentWeapon);
+          }
+        }, 500);
         return;
       }
     }
@@ -940,8 +936,6 @@ export function initKeyboardMouseHandlers({
         pockets.firearm.holdTimerId = null;
       }
       const wasReloadTriggered = !!pockets.firearm.reloadTriggered;
-      const wasSwapIntent = !!pockets.firearm.swapIntent;
-      const wasSwapCompleted = !!pockets.firearm.swapCompleted;
       const touchStartTime = pockets.firearm.touchStartTime || 0;
       pockets.firearm.active = false;
       pockets.firearm.isDragging = false;
@@ -949,16 +943,6 @@ export function initKeyboardMouseHandlers({
       pockets.firearm.reloadTriggered = false;
       pockets.firearm.swapIntent = false;
       pockets.firearm.swapCompleted = false;
-
-      if (wasSwapIntent) {
-        if (!wasSwapCompleted) {
-          const cand = pickupPromptState.currentInteractable;
-          if (cand && cand.type === 'WEAPON' && cand.target) {
-            performWeaponSwap(player, cand.target);
-          }
-        }
-        return;
-      }
 
       if (!wasReloadTriggered) {
         const touchDur = performance.now() - touchStartTime;

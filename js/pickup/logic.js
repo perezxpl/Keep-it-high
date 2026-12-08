@@ -333,10 +333,93 @@ export function getGroundSurfaceBelow(x, currentY, startY = null) {
 }
 
 /**
+ * Oblicza bezpieczna pozycje ekranowa przycisku dotykowego pod stopami postaci
+ * (kilka pikseli ponizej stop + clamp do granic viewportu i z dala od srodkow drazkow)
+ */
+export function computeTouchPickupButtonPosition(player, camera, pillW = 104, pillH = 28) {
+  const w = (typeof window !== 'undefined') ? (window.innerWidth || 1920) : 1920;
+  const h = (typeof window !== 'undefined') ? (window.innerHeight || 1080) : 1080;
+  const feetX = player.x + (player.w || 24) * 0.5;
+  const feetY = player.y + (player.h || 70);
+  const scrPos = worldToScreen(feetX, feetY, camera);
+
+  const halfW = pillW * 0.5;
+  const halfH = pillH * 0.5;
+  const marginX = halfW + 12;
+  const marginY = halfH + 12;
+
+  // Kilka pikseli ponizej stop postaci (12 px w przestrzeni ekranu + polowa wysokosci pilla)
+  let btnX = Math.max(marginX, Math.min(w - marginX, scrPos.x));
+  let btnY = Math.max(marginY, Math.min(h - marginY, scrPos.y + 12 + halfH));
+
+  // Unikanie bezposredniego nachodzenia na srodek lewego lub prawego drazka
+  const sticks = [];
+  if (typeof window !== 'undefined') {
+    if (window.leftStick && window.leftStick.baseX > 0) sticks.push(window.leftStick);
+    if (window.rightStick && window.rightStick.baseX > 0) sticks.push(window.rightStick);
+  }
+  for (let i = 0; i < sticks.length; i++) {
+    const st = sticks[i];
+    const stickR = st.maxRadius || 58;
+    const avoidR = stickR * 0.85;
+    if (Math.hypot(btnX - st.baseX, btnY - st.baseY) < avoidR) {
+      const aboveY = st.baseY - stickR - halfH - 10;
+      if (aboveY >= marginY) {
+        btnY = aboveY;
+      } else {
+        const shiftDir = (btnX < w * 0.5) ? 1 : -1;
+        btnX = Math.max(marginX, Math.min(w - marginX, st.baseX + shiftDir * (stickR + halfW + 10)));
+      }
+    }
+  }
+
+  return { x: btnX, y: btnY, w: pillW, h: pillH, feetScreenY: scrPos.y };
+}
+
+function clearRightStickProgress() {
+  const rsp = pickupPromptState.rightStickProgress;
+  if (!rsp) return;
+  rsp.active = false;
+  rsp.progress = 0.0;
+  rsp.type = null;
+}
+
+function isTargetStillValidInRange(type, target, pMidX, pMidY) {
+  if (!target) return false;
+  if (type === 'CARE_PACKAGE') {
+    if (!target.isGrounded || target.isOpen) return false;
+    if (!Array.isArray(activeCarePackages) || !activeCarePackages.includes(target)) return false;
+    const cx = target.x + target.w * 0.5;
+    const cy = target.y + target.h * 0.5;
+    return Math.hypot(pMidX - cx, pMidY - cy) <= 78;
+  }
+  if (type === 'WEAPON') {
+    if (target.life <= 0 || !target.isGrounded) return false;
+    if (!pickupState.droppedWeapons.includes(target)) return false;
+    return Math.hypot(pMidX - target.x, pMidY - (target.y - 6)) <= (target.pickupRadius || 66) + 6;
+  }
+  if (type === 'TOMAHAWK') {
+    if (target.state !== 'GROUNDED') return false;
+    if (!Array.isArray(activeProjectiles) || !activeProjectiles.includes(target)) return false;
+    return Math.hypot(pMidX - target.x, pMidY - target.y) <= (target.pickupRadius || 62) + 6;
+  }
+  return false;
+}
+
+/**
  * Glowna petla aktualizacji fizyki lezacej broni i interakcji z graczem
  */
 export function updatePickups(dt = (1 / 60), player = null, combatants = [], camera = null) {
   const safeDt = (typeof dt === 'number' && dt > 0 && dt < 1) ? dt : (1 / 60);
+  if (pickupPromptState.rightStickProgress && pickupPromptState.rightStickProgress.flashTimer > 0) {
+    pickupPromptState.rightStickProgress.flashTimer = Math.max(
+      0,
+      pickupPromptState.rightStickProgress.flashTimer - safeDt
+    );
+    if (pickupPromptState.rightStickProgress.flashTimer <= 0) {
+      pickupPromptState.rightStickProgress.flashType = null;
+    }
+  }
 
   // 1. Aktualizacja fizyki upuszczonych broni w swiecie
   const activePlats = getActivePlatformsList();
@@ -496,11 +579,22 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
 
   // 2. Detekcja najblizszego obiektu interaktywnego dla lokalnego gracza
   if (!player || player.isDead) {
+    const prevCand = pickupPromptState.currentInteractable;
+    if (prevCand && prevCand.type === 'CARE_PACKAGE' && prevCand.target) {
+      prevCand.target._touchCapturing = false;
+      if (prevCand.target.capturingEntity === player) {
+        prevCand.target.capturingEntity = null;
+      }
+      prevCand.target.captureProgress = 0;
+    }
+    pickupPromptState.isHoldingTouch = false;
+    pickupPromptState.activeTouchId = null;
+    pickupPromptState.isHoldingMouse = false;
+    clearRightStickProgress();
     pickupPromptState.promptAlpha = Math.max(0, pickupPromptState.promptAlpha - safeDt * 6.0);
     if (pickupPromptState.promptAlpha <= 0) {
       pickupPromptState.currentInteractable = null;
       pickupPromptState.touchButtonBounds.active = false;
-      pickupPromptState.isHoldingTouch = false;
     }
     return;
   }
@@ -512,66 +606,85 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
   let bestDist = Infinity;
   let bestType = null;
 
-  // A. Sprawdz lezace bronie (zasieg ~66px, wylacznie uziemione na podlozu/platformie)
-  for (const dw of pickupState.droppedWeapons) {
-    if (!dw || dw.life <= 0 || !dw.isGrounded) continue;
-    const d = Math.hypot(pMidX - dw.x, pMidY - (dw.y - 6));
-    if (d <= dw.pickupRadius && d < bestDist) {
-      bestDist = d;
-      bestTarget = dw;
-      bestType = 'WEAPON';
-    }
-  }
-
-  // B. Sprawdz wbity toporek tomahawk (zasieg ~64px)
-  if (Array.isArray(activeProjectiles)) {
-    for (const proj of activeProjectiles) {
-      if (proj && proj.type === 'TOMAHAWK' && proj.state === 'GROUNDED') {
-        const d = Math.hypot(pMidX - proj.x, pMidY - proj.y);
-        if (d <= (proj.pickupRadius || 62) && d < bestDist) {
-          bestDist = d;
-          bestTarget = proj;
-          bestType = 'TOMAHAWK';
+  // Jesli gracz aktywnie przytrzymuje przycisk pod postacia i cel nadal istnieje w zasiegu, nie przeskakuj na inny obiekt
+  const heldCand = (pickupPromptState.isHoldingTouch || pickupPromptState.isHoldingMouse)
+    ? pickupPromptState.currentInteractable
+    : null;
+  if (heldCand && isTargetStillValidInRange(heldCand.type, heldCand.target, pMidX, pMidY)) {
+    bestTarget = heldCand.target;
+    bestType = heldCand.type;
+  } else {
+    // Priorytet 1: Zrzut zaopatrzenia na ziemi (zasieg 75 px — wysoki priorytet bojowy nad lezaca bronia)
+    if (Array.isArray(activeCarePackages)) {
+      for (const crate of activeCarePackages) {
+        if (crate && crate.isGrounded && !crate.isOpen) {
+          const cx = crate.x + crate.w * 0.5;
+          const cy = crate.y + crate.h * 0.5;
+          const d = Math.hypot(pMidX - cx, pMidY - cy);
+          if (d <= 75 && d < bestDist) {
+            bestDist = d;
+            bestTarget = crate;
+            bestType = 'CARE_PACKAGE';
+          }
         }
       }
     }
-  }
 
-  // C. Sprawdz zrzut zaopatrzenia na ziemi (zasieg ~75px)
-  if (Array.isArray(activeCarePackages)) {
-    for (const crate of activeCarePackages) {
-      if (crate && crate.isGrounded && !crate.isOpen) {
-        const cx = crate.x + crate.w * 0.5;
-        const cy = crate.y + crate.h * 0.5;
-        const d = Math.hypot(pMidX - cx, pMidY - cy);
-        if (d <= 75 && d < bestDist) {
+    // Priorytet 2: Najblizsza bron lezaca na ziemi lub wbity tomahawk (gdy brak zrzutu w zasiegu)
+    if (!bestTarget) {
+      for (const dw of pickupState.droppedWeapons) {
+        if (!dw || dw.life <= 0 || !dw.isGrounded) continue;
+        const d = Math.hypot(pMidX - dw.x, pMidY - (dw.y - 6));
+        if (d <= dw.pickupRadius && d < bestDist) {
           bestDist = d;
-          bestTarget = crate;
-          bestType = 'CARE_PACKAGE';
+          bestTarget = dw;
+          bestType = 'WEAPON';
+        }
+      }
+
+      if (Array.isArray(activeProjectiles)) {
+        for (const proj of activeProjectiles) {
+          if (proj && proj.type === 'TOMAHAWK' && proj.state === 'GROUNDED') {
+            const d = Math.hypot(pMidX - proj.x, pMidY - proj.y);
+            if (d <= (proj.pickupRadius || 62) && d < bestDist) {
+              bestDist = d;
+              bestTarget = proj;
+              bestType = 'TOMAHAWK';
+            }
+          }
         }
       }
     }
   }
 
   // 3. Obsluga zaznaczonego kandydata do interakcji
+  const prevCandBeforeSwap = pickupPromptState.currentInteractable;
+  if (prevCandBeforeSwap && prevCandBeforeSwap.type === 'CARE_PACKAGE' && prevCandBeforeSwap.target && prevCandBeforeSwap.target !== bestTarget) {
+    prevCandBeforeSwap.target._touchCapturing = false;
+    if (prevCandBeforeSwap.target.capturingEntity === player) {
+      prevCandBeforeSwap.target.capturingEntity = null;
+    }
+    prevCandBeforeSwap.target.captureProgress = 0;
+  }
+
   if (bestTarget && bestType) {
     let candidate = pickupPromptState.currentInteractable;
     if (!candidate || candidate.target !== bestTarget || candidate.type !== bestType) {
-      let label = 'ZAMIEŃ';
+      let label = 'ZAMIEN';
       let sublabel = '';
-      let holdDuration = 0.40;
+      let holdDuration = 0.50;
 
       if (bestType === 'WEAPON') {
-        label = bestTarget.name || bestTarget.fullName || 'BROŃ';
-        sublabel = bestTarget.isMelee ? 'BROŃ BIAŁA' : `NABOJE: ${bestTarget.currentAmmo} / ${bestTarget.reserveAmmo}`;
-        holdDuration = 0.40;
+        label = bestTarget.name || bestTarget.fullName || 'BRON';
+        sublabel = bestTarget.isMelee ? 'BRON BIALA' : `NABOJE: ${bestTarget.currentAmmo} / ${bestTarget.reserveAmmo}`;
+        holdDuration = 0.50;
       } else if (bestType === 'TOMAHAWK') {
         label = 'TOMAHAWK';
-        sublabel = 'PRZYTRZYMAJ ABY ODZYSKAĆ';
-        holdDuration = 0.30;
+        sublabel = 'PRZYTRZYMAJ ABY ODZYSKAC';
+        holdDuration = 0.35;
       } else if (bestType === 'CARE_PACKAGE') {
         label = 'ZRZUT ZAOPATRZENIA';
-        sublabel = 'PRZECHWYĆ SKRZYNIĘ';
+        sublabel = 'PRZECHWYC SKRZYNIE';
         holdDuration = 1.20;
       }
 
@@ -595,11 +708,27 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
     // Plynne pojawienie sie przycisku
     pickupPromptState.promptAlpha = Math.min(1.0, pickupPromptState.promptAlpha + safeDt * 6.5);
 
-    // Przeliczenie pozycji na ekranie: pod bronią na PC (nie zasłania postaci) lub wyłączony pływający przycisk dla WEAPON na dotyku (zamiana na kieszeni)
+    // Przeliczenie pozycji na ekranie:
+    // - Tryb dotykowy: kompaktowy przycisk kontekstowy kilka pikseli pod stopami postaci (zarowno dla broni, jak i zrzutu!)
+    // - Tryb PC/Pad: dotychczasowa pastylka [E]/[X]/[Square] pod bronia / nad zrzutem
     const w = (typeof window !== 'undefined') ? (window.innerWidth || 1920) : 1920;
     const h = (typeof window !== 'undefined') ? (window.innerHeight || 1080) : 1080;
-    if (isTouchDevice && bestType === 'WEAPON') {
-      pickupPromptState.touchButtonBounds.active = false;
+    if (isTouchDevice) {
+      const shortWep = String(candidate.label || 'BRON').toUpperCase().slice(0, 10);
+      const pillW = (bestType === 'WEAPON')
+        ? Math.max(96, Math.min(132, 62 + shortWep.length * 6.5))
+        : (bestType === 'CARE_PACKAGE' ? 88 : 94);
+      const pillH = 28;
+      const pos = computeTouchPickupButtonPosition(player, camera, pillW, pillH);
+      pickupPromptState.touchButtonBounds.x = pos.x;
+      pickupPromptState.touchButtonBounds.y = pos.y;
+      pickupPromptState.touchButtonBounds.w = pillW;
+      pickupPromptState.touchButtonBounds.h = pillH;
+      pickupPromptState.touchButtonBounds.r = pillH * 0.5;
+      pickupPromptState.touchButtonBounds.hitR = Math.max(38, pillW * 0.5 + 10);
+      pickupPromptState.touchButtonBounds.hitHalfW = pillW * 0.5 + 12;
+      pickupPromptState.touchButtonBounds.hitHalfH = pillH * 0.5 + 14;
+      pickupPromptState.touchButtonBounds.active = true;
     } else {
       const yOffset = (bestType === 'CARE_PACKAGE') ? -36 : 18;
       const scrPos = worldToScreen(candidate.x, candidate.y + yOffset, camera);
@@ -608,111 +737,141 @@ export function updatePickups(dt = (1 / 60), player = null, combatants = [], cam
 
       pickupPromptState.touchButtonBounds.x = btnX;
       pickupPromptState.touchButtonBounds.y = btnY;
+      pickupPromptState.touchButtonBounds.w = 72;
+      pickupPromptState.touchButtonBounds.h = 24;
       pickupPromptState.touchButtonBounds.r = 21;
       pickupPromptState.touchButtonBounds.hitR = 35;
+      pickupPromptState.touchButtonBounds.hitHalfW = 42;
+      pickupPromptState.touchButtonBounds.hitHalfH = 22;
       pickupPromptState.touchButtonBounds.active = true;
     }
 
-    // Sprawdzenie intencji przytrzymania przycisku interakcji (lub kieszeni broni palnej na dotyku)
-    const isHoldingPocketSwap = !!(
-      isTouchDevice &&
-      bestType === 'WEAPON' &&
-      typeof window !== 'undefined' &&
-      window.pockets?.firearm?.active &&
-      window.pockets?.firearm?.swapIntent
-    );
+    // Sprawdzenie intencji przytrzymania (na dotyku WYLACZNIE przycisk pod postacia — zero zamiany przez kieszen broni!)
     const isHoldingKey = !!(keys.KeyE || keys.KeyF || keys.interact);
     const isHoldingPad = !!(gamepadState.buttons && (gamepadState.buttons.west || gamepadState.buttons.south));
-    const isHolding = pickupPromptState.isHoldingTouch || pickupPromptState.isHoldingMouse || isHoldingPocketSwap || isHoldingKey || isHoldingPad;
+    const isTouchHold = !!(pickupPromptState.isHoldingTouch || (isTouchDevice && pickupPromptState.isHoldingMouse));
+    const isHolding = pickupPromptState.isHoldingTouch || pickupPromptState.isHoldingMouse || isHoldingKey || isHoldingPad;
 
     if (isHolding) {
-      candidate.progress += safeDt / candidate.holdDuration;
+      candidate.progress = Math.min(1.0, candidate.progress + safeDt / candidate.holdDuration);
       if (bestType === 'CARE_PACKAGE') {
         bestTarget.captureProgress = candidate.progress;
         bestTarget.capturingEntity = player;
+        bestTarget._touchCapturing = isTouchHold;
+      }
+
+      if (isTouchDevice && isTouchHold && pickupPromptState.rightStickProgress) {
+        pickupPromptState.rightStickProgress.active = true;
+        pickupPromptState.rightStickProgress.progress = candidate.progress;
+        pickupPromptState.rightStickProgress.type = bestType;
+      } else {
+        clearRightStickProgress();
       }
 
       if (candidate.progress >= 1.0) {
         if (bestType === 'WEAPON') {
           performWeaponSwap(player, bestTarget);
-          if (typeof window !== 'undefined' && window.pockets?.firearm?.swapIntent) {
-            window.pockets.firearm.swapCompleted = true;
-          }
         } else if (bestType === 'TOMAHAWK') {
           performTomahawkPickup(player, bestTarget);
         } else if (bestType === 'CARE_PACKAGE') {
+          bestTarget._touchCapturing = false;
           performCarePackageCapture(player, bestTarget);
         }
         candidate.progress = 0.0;
         pickupPromptState.isHoldingTouch = false;
+        pickupPromptState.activeTouchId = null;
         pickupPromptState.isHoldingMouse = false;
         pickupPromptState.currentInteractable = null;
         pickupPromptState.touchButtonBounds.active = false;
+        if (pickupPromptState.rightStickProgress) {
+          pickupPromptState.rightStickProgress.active = false;
+          pickupPromptState.rightStickProgress.progress = 0.0;
+          pickupPromptState.rightStickProgress.type = null;
+          if (isTouchDevice) {
+            pickupPromptState.rightStickProgress.flashTimer = 0.28;
+            pickupPromptState.rightStickProgress.flashType = bestType;
+          }
+        }
       }
     } else {
-      candidate.progress = Math.max(0, candidate.progress - safeDt * 2.6);
+      if (isTouchDevice) {
+        // Na dotyku puszczenie przycisku natychmiast zeruje ladowanie na prawym drazku
+        candidate.progress = 0.0;
+        clearRightStickProgress();
+      } else {
+        candidate.progress = Math.max(0, candidate.progress - safeDt * 2.6);
+      }
       if (bestType === 'CARE_PACKAGE') {
+        bestTarget._touchCapturing = false;
         bestTarget.captureProgress = candidate.progress;
-        if (bestTarget.captureProgress <= 0) {
+        if (bestTarget.captureProgress <= 0 && bestTarget.capturingEntity === player) {
           bestTarget.capturingEntity = null;
         }
       }
     }
   } else {
-    // Brak kandydata w zasiegu: plynne wygaszanie
+    // Brak kandydata w zasiegu: natychmiastowe zerowanie aktywnego ladowania i plynne wygaszanie
+    pickupPromptState.isHoldingTouch = false;
+    pickupPromptState.activeTouchId = null;
+    pickupPromptState.isHoldingMouse = false;
+    clearRightStickProgress();
     pickupPromptState.promptAlpha = Math.max(0, pickupPromptState.promptAlpha - safeDt * 6.0);
     if (pickupPromptState.promptAlpha <= 0) {
       pickupPromptState.currentInteractable = null;
       pickupPromptState.touchButtonBounds.active = false;
-      pickupPromptState.isHoldingTouch = false;
-      pickupPromptState.isHoldingMouse = false;
     }
   }
 }
 
 /**
- * Obsluga zdarzenia touchstart dla dotykowego przycisku podnoszenia
+ * Obsluga zdarzenia touchstart dla dotykowego przycisku podnoszenia pod stopami postaci
  */
 export function handlePickupTouchStart(touchX, touchY, touchId) {
   if (!pickupPromptState.touchButtonBounds.active || pickupPromptState.promptAlpha < 0.2) return false;
   const b = pickupPromptState.touchButtonBounds;
-  const d = Math.hypot(touchX - b.x, touchY - b.y);
-  if (d <= b.hitR) {
+  const hitW = b.hitHalfW || b.hitR || 44;
+  const hitH = b.hitHalfH || b.hitR || 28;
+  if (Math.abs(touchX - b.x) <= hitW && Math.abs(touchY - b.y) <= hitH) {
     pickupPromptState.activeTouchId = touchId;
     pickupPromptState.isHoldingTouch = true;
-    return true; // Przechwycono dotyk
+    const cand = pickupPromptState.currentInteractable;
+    if (cand && pickupPromptState.rightStickProgress) {
+      pickupPromptState.rightStickProgress.active = true;
+      pickupPromptState.rightStickProgress.progress = Math.max(0, Math.min(1, cand.progress || 0));
+      pickupPromptState.rightStickProgress.type = cand.type;
+    }
+    return true; // Przechwycono dotyk (nie odpala strzalu ani nie blokuje lewego drazka)
   }
   return false;
 }
 
 /**
- * Obsluga zdarzenia touchmove
+ * Obsluga zdarzenia touchmove:
+ * Podczas aktywnego przytrzymania (activeTouchId !== null) lekkie przesuniecie przycisku pod
+ * poruszajaca sie postacia NIE zrywa ladowania — zrywa je dopiero touchend/touchcancel,
+ * wyjscie poza zasieg, znikniecie celu lub smierc gracza.
  */
 export function handlePickupTouchMove(touchX, touchY, touchId) {
-  if (typeof window !== 'undefined' && window.pockets?.firearm?.swapIntent && touchId === window.pockets.firearm.id) {
-    const pFarm = window.pockets.firearm;
-    const dFarm = Math.hypot(touchX - pFarm.x, touchY - pFarm.y);
-    if (dFarm > (pFarm.r || 30) + 28) {
-      pFarm.isDragging = true;
-      pFarm.swapIntent = false;
-    }
-    return;
-  }
-  if (!pickupPromptState.isHoldingTouch || touchId !== pickupPromptState.activeTouchId) return;
-  const b = pickupPromptState.touchButtonBounds;
-  const d = Math.hypot(touchX - b.x, touchY - b.y);
-  if (d > b.hitR * 1.6) {
-    pickupPromptState.isHoldingTouch = false;
-    pickupPromptState.activeTouchId = null;
-  }
+  if (!pickupPromptState.isHoldingTouch || touchId !== pickupPromptState.activeTouchId) return false;
+  return true;
 }
 
 /**
  * Obsluga zdarzenia touchend / touchcancel
  */
 export function handlePickupTouchEnd(touchId) {
-  if (touchId === pickupPromptState.activeTouchId) {
+  if (touchId === null || touchId === pickupPromptState.activeTouchId) {
     pickupPromptState.isHoldingTouch = false;
     pickupPromptState.activeTouchId = null;
+    clearRightStickProgress();
+    const cand = pickupPromptState.currentInteractable;
+    if (cand) {
+      cand.progress = 0.0;
+      if (cand.type === 'CARE_PACKAGE' && cand.target) {
+        cand.target._touchCapturing = false;
+        cand.target.captureProgress = 0.0;
+        cand.target.capturingEntity = null;
+      }
+    }
   }
 }

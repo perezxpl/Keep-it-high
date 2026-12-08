@@ -255,7 +255,7 @@ gamepadState.connected = false;
 gamepadState.lastInputTime = 0;
 
 // =========================================================================
-// TEST 3: TRYB MOBILNY / DOTYKOWY - UKRYCIE IKONY NAD POSTACIA + KIESZEN BRONI
+// TEST 3: TRYB MOBILNY / DOTYKOWY - PRZYCISK POD STOPAMI + KIESZEN TYLKO DO SLOTOW
 // =========================================================================
 setTouchDevice(true);
 for (let i = 0; i < 10; i++) {
@@ -263,35 +263,31 @@ for (let i = 0; i < 10; i++) {
 }
 assert.strictEqual(
   pickupPromptState.touchButtonBounds.active,
-  false,
-  'Na ekranie dotykowym plywajacy przycisk WEAPON nie moze zaslaniac postaci'
+  true,
+  'Na ekranie dotykowym przycisk kontekstowy WEAPON pod stopami postaci musi byc aktywny'
+);
+const playerFeetScreenY = (player.y + (player.h || 72)) - cam.y;
+assert.ok(
+  pickupPromptState.touchButtonBounds.y > playerFeetScreenY,
+  `Przycisk dotykowy musi byc kilka pikseli pod stopami postaci (y=${pickupPromptState.touchButtonBounds.y} > feetY=${playerFeetScreenY})`
 );
 
 const ctxTouchPrompt = createMockCtx();
 drawPickupPrompt(ctxTouchPrompt, cam, true);
-assert.strictEqual(
-  ctxTouchPrompt.ops.length,
-  0,
-  'drawPickupPrompt nie powinien rysowac zadnych ksztaltow dla WEAPON na urzadzeniu dotykowym'
+const touchPromptTexts = ctxTouchPrompt.ops.filter(o => o[0] === 'fillText').map(o => o[1]);
+assert.ok(
+  touchPromptTexts.some(t => String(t).includes('ZAMIANA')),
+  `Przycisk dotykowy pod stopami powinien miec etykiete ZAMIANA, otrzymano: ${JSON.stringify(touchPromptTexts)}`
 );
 
-// Weryfikacja rysowania na kieszeni broni palnej (strzalki zamiany w tle + bron z ziemi SNIPER)
-const ctxHud = createMockCtx();
-drawHUD(ctxHud, player, cam, 1 / 60, () => {});
-const hudArcCount = ctxHud.ops.filter(o => o[0] === 'arc').length;
-const hudTexts = ctxHud.ops.filter(o => o[0] === 'fillText').map(o => o[1]);
-assert(hudArcCount >= 4, 'HUD kieszeni broni powinien rysowac pierscienie oraz strzalki zamiany');
-assert(hudTexts.includes('5'), `Kieszen broni podczas zamiany powinna pokazywac amunicje lezacego Barretta (5), znaleziono: ${JSON.stringify(hudTexts)}`);
-
 // =========================================================================
-// TEST 4: DOTYK KIESZENI BRONI PALNEJ PODCZAS ZAMIANY (BRAK PRZELADOWANIA + SWAP)
+// TEST 4: DOTYK KIESZENI BRONI PALNEJ NIE ZAMIENIA BRONI Z ZIEMI (TYLKO SLOTY)
 // =========================================================================
 const pFarm = pockets.firearm;
 assert(pFarm && pFarm.x > 0, 'Kieszen broni palnej musi miec obliczona pozycje');
 const startWeaponId = player.currentWeapon.id;
 assert.strictEqual(startWeaponId, 'AK47');
 
-// Symulacja dotkniecia kieszeni palcem
 fakeNow = 5000;
 const touchStartEvt = {
   touches: [{ identifier: 77, clientX: pFarm.x, clientY: pFarm.y }],
@@ -301,15 +297,8 @@ const touchStartEvt = {
 for (const fn of (canvasListeners.touchstart || [])) fn(touchStartEvt);
 
 assert.strictEqual(pFarm.active, true, 'Dotkniecie kieszeni musi ja aktywowac');
-assert.strictEqual(pFarm.swapIntent, true, 'Kieszen powinna wykryc intencje zamiany broni');
+assert.strictEqual(pFarm.swapIntent, false, 'Kieszen broni na dotyku NIE moze wlaczac swapIntent dla broni z ziemi');
 
-// Uplywa 600ms -> NIE wolno wywolac przeladowania zamiast zamiany!
-fakeNow = 5600;
-updatePlayerInputAndCombat('ARENA_2');
-assert.strictEqual(pFarm.reloadTriggered, false, 'Przy intencji zamiany przytrzymanie NIE moze wywolac przeladowania');
-assert.strictEqual(!!player.isReloading, false, 'Gracz nie powinien zaczac przeladowania podczas zamiany');
-
-// Zwalniamy dotyk (tap / krótkie puszczenie) -> natychmiastowa zamiana broni na SNIPER!
 const touchEndEvt = {
   touches: [],
   changedTouches: [{ identifier: 77, clientX: pFarm.x, clientY: pFarm.y }],
@@ -317,14 +306,14 @@ const touchEndEvt = {
 };
 for (const fn of (canvasListeners.touchend || [])) fn(touchEndEvt);
 
-assert.strictEqual(
+assert.notStrictEqual(
   player.currentWeapon.id,
   'SNIPER',
-  `Po dotknieciu kieszeni broni podczas podpowiedzi gracz powinien miec SNIPER, ma: ${player.currentWeapon.id}`
+  'Klikniecie kieszeni broni na dotyku NIE moze podniesc lezacego SNIPER (tylko przelaczanie slotow)'
 );
-assert(
-  pickupState.droppedWeapons.some(d => d.weaponId === 'AK47'),
-  'Poprzednia bron AK47 powinna zostac upuszczona na ziemie'
+assert.ok(
+  pickupState.droppedWeapons.includes(dw1),
+  'Lezaca bron SNIPER musi pozostac na ziemi po kliknieciu w kieszen broni'
 );
 
 // Przywracamy stan
@@ -333,4 +322,4 @@ const swapPlatIdx = ARENA_PLATFORMS.indexOf(testSwapPlat);
 if (swapPlatIdx !== -1) ARENA_PLATFORMS.splice(swapPlatIdx, 1);
 setTouchDevice(false);
 
-console.log('[OK] Wszystkie testy ikony zamiany broni (PC / Pad / Touch Pocket) zakonczone sukcesem.');
+console.log('[OK] Wszystkie testy ikony zamiany broni (PC / Pad / Touch Under-Feet) zakonczone sukcesem.');
