@@ -419,7 +419,9 @@ export function awardCarePackageLoot(crate, recipient, player) {
         triggerCombatFeedBanner('KILL', `[ZRZUT] ODBLOKOWANO: ${label} [KLAWISZ 4]`);
         setKillstreakNotification('[ZRZUT] SERIA ZABÓJSTW', `${label} GOTOWY DO UŻYCIA [KLAWISZ 4]`, '#ef4444', 4.0, 'MORTAR_STRIKE');
       } else {
-        spawnMortarStrike(player ? player.x : crate.x, recipient);
+        spawnMortarStrike(player ? player.x : crate.x, recipient, {
+          targetY: player ? (player.y + (player.h || 70)) : crate.y
+        });
         triggerCombatFeedBanner('DEATH', `[UWAGA] BOT WEZWAŁ: ${label}!`);
       }
       break;

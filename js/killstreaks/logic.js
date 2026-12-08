@@ -514,7 +514,7 @@ export function endMortarCrosshairDrag(firingPlayer = player) {
  * @param {number} worldX
  * @param {object} firingPlayer
  */
-export function confirmMortarStrikeTarget(worldX, firingPlayer = player) {
+export function confirmMortarStrikeTarget(worldX, firingPlayer = player, worldY = null) {
   if (!killstreakState.mortarTargeting) return false;
 
   const idx = killstreakState.availableStreaks.indexOf('MORTAR_STRIKE');
@@ -523,6 +523,10 @@ export function confirmMortarStrikeTarget(worldX, firingPlayer = player) {
     return false;
   }
 
+  const rawTargetY = (typeof worldY === 'number' && !isNaN(worldY))
+    ? worldY
+    : ((typeof killstreakState.mortarTargetY === 'number' && !isNaN(killstreakState.mortarTargetY)) ? killstreakState.mortarTargetY : null);
+
   // Usunięcie nagrody z ekwipunku serii zabójstw
   killstreakState.availableStreaks.splice(idx, 1);
   resetMortarTargetingState();
@@ -530,7 +534,7 @@ export function confirmMortarStrikeTarget(worldX, firingPlayer = player) {
   const { minX, maxX } = getArenaTargetBounds();
   const safeX = Math.max(minX, Math.min(maxX, (typeof worldX === 'number' && !isNaN(worldX)) ? worldX : 600));
 
-  spawnMortarStrike(safeX, firingPlayer || player);
+  spawnMortarStrike(safeX, firingPlayer || player, { targetY: rawTargetY });
   triggerKillstreakActivateAnim('MORTAR_STRIKE');
 
   setKillstreakNotification('[NALOT] CEL POTWIERDZONY', 'SALWA 5 POCISKÓW ARTYLERYJSKICH W DRODZE', '#ef4444', 3.5, 'MORTAR_STRIKE');
@@ -637,7 +641,9 @@ export function updateMortarTargetingControls(safeDt, activePlayer) {
   }
 
   if (typeof killstreakState.mortarCameraY === 'number' && !isNaN(killstreakState.mortarCameraY)) {
-    killstreakState.mortarCameraY = Math.max(-400, Math.min(1800, killstreakState.mortarCameraY));
+    const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const maxCamY = Math.max(1800, ((curArena?.height || 1800) - 200));
+    killstreakState.mortarCameraY = Math.max(-400, Math.min(maxCamY, killstreakState.mortarCameraY));
   }
 
   // Synchronizacja punktu uderzenia na świecie z aktualną pozycją celownika na ekranie
@@ -711,7 +717,7 @@ export function updateKillstreaks(dt = (1 / 60), playerOverride = null, combatan
     if (killstreakState.mortarPendingLaunch.timer <= 0) {
       const pending = killstreakState.mortarPendingLaunch;
       killstreakState.mortarPendingLaunch = null;
-      spawnMortarStrike(pending.targetX, pending.owner || activePlayer);
+      spawnMortarStrike(pending.targetX, pending.owner || activePlayer, { targetY: pending.targetY });
       triggerKillstreakActivateAnim('MORTAR_STRIKE');
       setKillstreakNotification('[NALOT] SALWA ODPALONA', 'POCISKI MOŹDZIERZOWE W DRODZE NA CEL', '#ef4444', 3.0, 'MORTAR_STRIKE');
     }

@@ -30,10 +30,25 @@ import { playSound } from '../../audio/index.js';
 import { deathmatchState, DEATHMATCH_MODES } from '../../deathmatch/state.js';
 import { spawnConcreteDebris, spawnShrapnelStreak } from '../../particles.js';
 
+import {
+  VTOL_AIRSTRIKE_CONFIG,
+  registerVtolAirstrikeDetonator,
+  resolveArena1AirstrikeSurfaceY,
+  resetVtolAirstrikeState,
+  hasVtolAirstrikeWorldEffects,
+  triggerVtolAirstrike,
+  updateVtolAirstrike,
+  drawVtolAirstrikeBackdrop,
+  drawVtolAirstrikeWorld
+} from './vtolAirstrike.js';
+
+export {
+  VTOL_AIRSTRIKE_CONFIG,
+  registerVtolAirstrikeDetonator,
+  resolveArena1AirstrikeSurfaceY
+};
+
 export const VTOL_GUNSHIP_DURATION = 30.0;
-export const VTOL_STRIKE_LEAD_TIME = 0.85;
-export const VTOL_STRIKE_STAGGER = 0.28;
-export const VTOL_STRIKE_ASCENT = 0.68;
 
 // Parametry stabilnego, filmowego pulapu ogniowego #3 DZIALKO VTOL (glebia 2.5D)
 export const VTOL_GUNSHIP_FLIGHT_TUNING = {
@@ -319,13 +334,7 @@ export const arena1AirshipCombatState = {
 export function resetArena1AirshipCombat() {
   const st = arena1AirshipCombatState;
   st.mode = 'IDLE';
-  st.strike.active = false;
-  st.strike.owner = null;
-  st.strike.targetX = 2000;
-  st.strike.targetY = 1600;
-  st.strike.age = 0;
-  st.strike.totalDuration = 0;
-  st.strike.rockets.length = 0;
+  resetVtolAirstrikeState(st);
 
   st.gunship.active = false;
   st.gunship.owner = null;
@@ -392,61 +401,12 @@ export function getArena1AirshipCombatTelemetry() {
 
 export function hasArena1AirshipCombatWorldEffects() {
   const st = arena1AirshipCombatState;
-  return st.projectiles.length > 0 || st.impacts.length > 0 || (isArena1VtolGunshipActive() && st.gunship.aimPoint.active);
+  return st.projectiles.length > 0 || st.impacts.length > 0 || hasVtolAirstrikeWorldEffects(st) || (isArena1VtolGunshipActive() && st.gunship.aimPoint.active);
 }
 
-export function triggerArena1AirshipStrike(targetX = 2000, destYs = [], offsets = [], owner = null) {
+export function triggerArena1AirshipStrike(targetX = 2000, destYs = [], offsets = [], owner = null, options = {}) {
   prepareArena1AirshipCombatBuffers();
-  const st = arena1AirshipCombatState;
-  const safeTargetX = (typeof targetX === 'number' && !isNaN(targetX)) ? clamp(targetX, 200, 3800) : 2000;
-  let minDestY = 1800;
-  if (Array.isArray(destYs) && destYs.length > 0) {
-    minDestY = Math.min(...destYs.filter(v => typeof v === 'number' && !isNaN(v)));
-    if (!isFinite(minDestY)) minDestY = 1800;
-  }
-
-  const rockets = [];
-  const count = 5;
-  for (let i = 0; i < count; i++) {
-    const off = (Array.isArray(offsets) && typeof offsets[i] === 'number') ? offsets[i] : Math.round((i - 2) * 58);
-    const delay = VTOL_STRIKE_LEAD_TIME + i * VTOL_STRIKE_STAGGER;
-    rockets.push({
-      delay,
-      ascent: VTOL_STRIKE_ASCENT,
-      launched: false,
-      finished: false,
-      podIdx: i % 2,
-      destX: clamp(safeTargetX + off, 80, 3920),
-      destY: (Array.isArray(destYs) && typeof destYs[i] === 'number') ? destYs[i] : minDestY,
-      progress: 0,
-      puffs: []
-    });
-  }
-
-  st.strike.active = true;
-  st.strike.owner = owner;
-  st.strike.targetX = safeTargetX;
-  st.strike.targetY = minDestY;
-  st.strike.age = 0;
-  st.strike.rockets = rockets;
-  st.strike.totalDuration = VTOL_STRIKE_LEAD_TIME + (count - 1) * VTOL_STRIKE_STAGGER + VTOL_STRIKE_ASCENT + 0.55;
-
-  if (!st.gunship.active) {
-    st.mode = 'STRIKE_RUN';
-    setAirshipCombatDirective({
-      mode: 'STRIKE_RUN',
-      x: clamp(safeTargetX, 520, 3480),
-      y: clamp(minDestY - 620, 440, 1480),
-      depth: 0.42,
-      hoverAmp: 4.0
-    });
-  }
-
-  return {
-    leadTime: VTOL_STRIKE_LEAD_TIME,
-    stagger: VTOL_STRIKE_STAGGER,
-    ascent: VTOL_STRIKE_ASCENT
-  };
+  return triggerVtolAirstrike(arena1AirshipCombatState, targetX, destYs, offsets, owner, options);
 }
 
 export function activateArena1VtolGunship(owner = null, options = {}) {
@@ -859,34 +819,8 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
   const safeDt = Math.min(Math.max(dt || (1 / 60), 0.001), 0.05);
   const st = arena1AirshipCombatState;
 
-  // 1. Aktualizacja trybu #2 NALOT z oddali (bez zmian)
-  if (st.strike.active) {
-    st.strike.age += safeDt;
-    for (let i = 0; i < st.strike.rockets.length; i++) {
-      const r = st.strike.rockets[i];
-      if (st.strike.age >= r.delay && !r.launched) {
-        r.launched = true;
-        st.podFlashes.push({ podIdx: r.podIdx, life: 0.18, maxLife: 0.18 });
-        try {
-          playSound('shoot_rpg', { volume: 0.34, pitch: 1.08 });
-        } catch (_) {}
-      }
-      if (r.launched && !r.finished) {
-        r.progress = clamp((st.strike.age - r.delay) / Math.max(0.1, r.ascent), 0, 1);
-        if (r.progress >= 1) {
-          r.finished = true;
-        }
-      }
-    }
-    if (st.strike.age >= st.strike.totalDuration) {
-      st.strike.active = false;
-      st.strike.rockets.length = 0;
-      if (!st.gunship.active) {
-        st.mode = 'IDLE';
-        clearAirshipCombatDirective();
-      }
-    }
-  }
+  // 1. Aktualizacja trybu #2 NALOT (bombardowanie rakietowe VTOL 2.5D)
+  updateVtolAirstrike(st, safeDt, combatants);
 
   // 2. Aktualizacja trybu #3 DZIALKO VTOL (30s z bliska, pole razenia + fizyczny minigun)
   const g = st.gunship;
@@ -1144,7 +1078,16 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
       break;
     }
   }
-  const hasAny = showMuzzle || hasBackProjs || (shipVisible && (st.podFlashes.length > 0 || st.strike.active));
+  let hasBackStrikeRockets = false;
+  const strikeRockets = st.strike.rockets || [];
+  for (let i = 0; i < strikeRockets.length; i++) {
+    const r = strikeRockets[i];
+    if (r.launched && !r.detonated && r.z < VTOL_AIRSTRIKE_CONFIG.fgLayerZ) {
+      hasBackStrikeRockets = true;
+      break;
+    }
+  }
+  const hasAny = showMuzzle || hasBackProjs || hasBackStrikeRockets || (shipVisible && st.podFlashes.length > 0);
   if (!hasAny) return;
 
   prepareArena1AirshipCombatBuffers();
@@ -1153,52 +1096,12 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
   const camX = (camera && typeof camera.x === 'number') ? camera.x : (metrics ? (metrics.camX || 0) : 0);
   const camY = (camera && typeof camera.y === 'number') ? camera.y : (metrics ? (metrics.camY || 0) : 0);
 
+  drawVtolAirstrikeBackdrop(ctx, st, camera, _rocketGlowCanvas);
+
+  if (!showMuzzle && !hasBackProjs) return;
+
   ctx.save();
   try {
-    // 1. Blyski wyrzutni rakiet pod skrzydlami podczas odpalania #2 NALOT
-    if (shipVisible && _rocketGlowCanvas && st.podFlashes.length > 0) {
-      const flashSize = Math.max(14, metrics.drawW * 0.14);
-      for (let i = 0; i < st.podFlashes.length; i++) {
-        const pf = st.podFlashes[i];
-        const pod = ARENA_1_AIRSHIP_ANCHORS.rocketPods[pf.podIdx % ARENA_1_AIRSHIP_ANCHORS.rocketPods.length];
-        const sp = getAirshipAnchorScreenPos(pod, metrics);
-        if (!sp) continue;
-        ctx.globalAlpha = clamp(pf.life / pf.maxLife, 0, 1);
-        ctx.drawImage(_rocketGlowCanvas, sp.x - flashSize * 0.5, sp.y - flashSize * 0.5, flashSize, flashSize);
-      }
-    }
-
-    // 2. Wylatujace w gore rakiety salwy z oddali (#2 NALOT)
-    if (shipVisible && st.strike.active) {
-      for (let i = 0; i < st.strike.rockets.length; i++) {
-        const r = st.strike.rockets[i];
-        if (!r.launched || r.finished) continue;
-        const pod = ARENA_1_AIRSHIP_ANCHORS.rocketPods[r.podIdx % ARENA_1_AIRSHIP_ANCHORS.rocketPods.length];
-        const sp = getAirshipAnchorScreenPos(pod, metrics);
-        if (!sp) continue;
-        const t = r.progress;
-        const targetScreenX = (r.destX - camX) * zoom;
-        const arcPeakY = Math.min(sp.y - 260 * zoom, -80);
-        const rx = sp.x + (targetScreenX - sp.x) * (t * 0.35);
-        const ry = sp.y + (arcPeakY - sp.y) * Math.pow(t, 0.78);
-        const sizeScale = (1 - t * 0.42) * clamp(metrics.depth + 0.35, 0.5, 1.15);
-
-        if (_smokePuffCanvas) {
-          ctx.globalAlpha = (1 - t) * 0.52;
-          const smkSz = 26 * sizeScale;
-          ctx.drawImage(_smokePuffCanvas, rx - smkSz * 0.5, ry + 10 * sizeScale, smkSz, smkSz);
-        }
-        if (_rocketGlowCanvas) {
-          ctx.globalAlpha = 0.92 * (1 - t * 0.25);
-          const glSz = 24 * sizeScale;
-          ctx.drawImage(_rocketGlowCanvas, rx - glSz * 0.5, ry - glSz * 0.5, glSz, glSz);
-        }
-        ctx.globalAlpha = 1.0;
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillRect(rx - 2 * sizeScale, ry - 8 * sizeScale, 4 * sizeScale, 12 * sizeScale);
-      }
-    }
-
     // 3. Czolowy, gwiazdzisty blysk wylotowy na tarczy miniguna (WYLACZNIE gdy !muzzleOccluded)
     if (showMuzzle) {
       const cp = getAirshipCannonMuzzleScreenPos(metrics);
@@ -1339,8 +1242,9 @@ export function drawArena1AirshipCombatWorld(ctx) {
 
   ctx.save();
   try {
-    // 1. Widoczne, uciekalne pole razenia miniguna (bez lasera snajperskiego)
+    // 1. Widoczne, uciekalne pole razenia miniguna oraz strefa bombardowania #2 NALOT
     drawVtolDangerZone(ctx, st.gunship);
+    drawVtolAirstrikeWorld(ctx, st, arena1AirshipState.animTime || 0);
 
     // 2. Druga faza lotu pociskow 2.5D (z >= 0.86, PRZED gorami i postaciami — smukla igla predkosci)
     if (st.projectiles.length > 0) {

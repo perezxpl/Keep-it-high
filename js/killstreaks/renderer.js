@@ -8,8 +8,13 @@ import { isKillstreakActive, isArena1ActiveForKillstreaks } from './logic.js';
 import { isTouchDevice } from '../config.js';
 import { W as stateW, H as stateH } from '../world/state.js';
 import { camera as globalCamera, worldToScreen } from '../camera.js';
-import { drawCarePackages, getCarePackageSurfaceY } from './carePackage.js';
-import { drawMortarStrikes, drawAttackDrones, activeAttackDrones } from './supportStrikes.js';
+import { drawCarePackages } from './carePackage.js';
+import {
+  drawMortarStrikes,
+  getSurfaceY as getMortarSurfaceY,
+  drawAttackDrones,
+  activeAttackDrones
+} from './supportStrikes.js';
 import { drawSentryGuns, activeSentryGuns } from './sentryGun.js';
 import { drawForegroundShipDrones } from './droneTransports.js';
 import { isGamepadPrimaryInput } from '../input/gamepad.js';
@@ -199,8 +204,13 @@ function drawMortarTargetingWorld(ctx, cam, player) {
     : ((typeof killstreakState.mortarTargetX === 'number' && !isNaN(killstreakState.mortarTargetX))
       ? killstreakState.mortarTargetX
       : ((player?.x || 600) + (player?.facing || 1) * 220));
+  const rawTargetY = pending
+    ? pending.targetY
+    : ((typeof killstreakState.mortarTargetY === 'number' && !isNaN(killstreakState.mortarTargetY))
+      ? killstreakState.mortarTargetY
+      : (player ? (player.y + (player.h || 70)) : null));
 
-  const surfaceY = getCarePackageSurfaceY(targetX);
+  const surfaceY = getMortarSurfaceY(targetX, rawTargetY);
   const now = performance.now();
   const pulse = 0.5 + 0.5 * Math.sin(now * (pending ? 0.022 : 0.008));
 
@@ -221,14 +231,15 @@ function drawMortarTargetingWorld(ctx, cam, player) {
     ctx.stroke();
     ctx.setLineDash([]);
   } else if (pending) {
-    // Pionowy promień blokady celu przed wystrzałem
+    // Pionowy promień blokady celu przed wystrzałem (pasy alfa bez linearGradient dla GPU mobile)
     const skyY = surfaceY - 800;
-    const beamGrad = ctx.createLinearGradient(targetX, skyY, targetX, surfaceY);
-    beamGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
-    beamGrad.addColorStop(0.4, 'rgba(239, 68, 68, 0.28)');
-    beamGrad.addColorStop(1, 'rgba(239, 68, 68, 0.65)');
-    ctx.fillStyle = beamGrad;
-    ctx.fillRect(targetX - 5, skyY, 10, surfaceY - skyY);
+    const beamH = surfaceY - skyY;
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+    ctx.fillRect(targetX - 5, skyY, 10, beamH);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+    ctx.fillRect(targetX - 4, skyY + beamH * 0.35, 8, beamH * 0.65);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.52)';
+    ctx.fillRect(targetX - 3, skyY + beamH * 0.72, 6, beamH * 0.28);
   }
 
   // B. Strefa rażenia na powierzchni (Blast Zone Ellipse R=130px)
@@ -248,11 +259,11 @@ function drawMortarTargetingWorld(ctx, cam, player) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // C. Znaczniki upadku 5 pocisków salwy na ziemi/platformach
+  // C. Znaczniki upadku 5 pocisków salwy na ziemi/platformach (zakotwiczone do rawTargetY)
   const shellOffsets = [-116, -58, 0, 58, 116];
   for (let i = 0; i < shellOffsets.length; i++) {
     const sx = targetX + shellOffsets[i];
-    const sy = getCarePackageSurfaceY(sx);
+    const sy = getMortarSurfaceY(sx, rawTargetY);
     ctx.strokeStyle = i === 2 ? '#ffffff' : `rgba(252, 165, 165, ${0.50 + pulse * 0.35})`;
     ctx.lineWidth = i === 2 ? 1.8 : 1.2;
     ctx.beginPath();

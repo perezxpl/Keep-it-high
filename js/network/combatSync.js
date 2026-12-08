@@ -663,7 +663,11 @@ export function handleKillstreakEventPacket(data, senderPeerId) {
       }
       break;
     case 'MORTAR_STRIKE':
-      spawnMortarStrike(data.targetX, owner, { fromNetwork: true, offsets: data.offsets });
+      spawnMortarStrike(data.targetX, owner, {
+        fromNetwork: true,
+        offsets: data.offsets,
+        targetY: data.targetY
+      });
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} WEZWA\u0141 NALOT MO\u0179DZIERZOWY!`);
       break;
     case 'SENTRY_GUN':
