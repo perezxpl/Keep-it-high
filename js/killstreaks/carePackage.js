@@ -27,6 +27,15 @@ import {
   resolveArena1SupplyDropZone,
   findArena1GroundedSupportY
 } from '../arenas/arena1/vtolDelivery.js';
+import {
+  drawCarePackageCrate,
+  drawCargoParachute,
+  spawnCarePackageTouchdownFx,
+  updateCarePackageVisualFx,
+  drawCarePackageVisualFx,
+  resetCarePackageVisualFx,
+  hasCarePackageVisualFx
+} from './carePackageVisuals.js';
 
 function getKeys() {
   if (typeof window !== 'undefined' && window.keys) return window.keys;
@@ -45,7 +54,8 @@ registerVtolDeliveryTouchdownHandler((drop) => {
   crate.x = drop.dropX - crate.w * 0.5;
   crate.y = drop.dropGroundY - crate.h;
   crate.landingY = drop.dropGroundY;
-  crate.parachuteAlpha = 1.0;
+  crate.parachuteAlpha = 0;
+  crate.landingBounceTimer = 0.18;
   spawnGroundPuff(drop.dropX, drop.dropGroundY);
 });
 
@@ -224,6 +234,7 @@ export function initCarePackages() {
   activeCarePackages.length = 0;
   activeFlares.length = 0;
   resetVtolDeliveryState();
+  resetCarePackageVisualFx();
 }
 
 /**
@@ -332,6 +343,8 @@ export function spawnCarePackage(owner, targetX, options = {}) {
     isFalling: !shipDelivery,
     isGrounded: false,
     parachuteAlpha: 1.0,
+    deployProgress: 0.0,
+    landingBounceTimer: 0,
     swayTimer: Math.random() * Math.PI * 2,
     captureProgress: 0.0,
     capturingEntity: null,
@@ -667,6 +680,9 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
     (typeof window !== 'undefined' && (window.innerWidth <= 850 || ('ontouchstart' in window) || (navigator && navigator.maxTouchPoints > 0)))
   );
 
+  // 0. Aktualizacja efektow zapadajacego sie spadochronu i kurzu po ladowaniu
+  updateCarePackageVisualFx(safeDt);
+
   // 1. Aktualizacja flar dymnych
   for (let i = activeFlares.length - 1; i >= 0; i--) {
     const flare = activeFlares[i];
@@ -737,6 +753,8 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
       const prevBottom = crate.y + crate.h;
       if (crate.parachuteAlpha <= 0.05) {
         crate.vy = Math.min(12, (crate.vy || 0) + 0.38);
+      } else {
+        crate.deployProgress = Math.min(1.0, (crate.deployProgress ?? 0) + safeDt / 0.34);
       }
       crate.y += crate.vy;
       crate.swayTimer += safeDt * 2.8;
@@ -750,13 +768,21 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
         fromBottomY: fallMinY
       });
       if (crate.y + crate.h >= surfaceY) {
+        const hadChute = crate.parachuteAlpha > 0.05;
         crate.y = surfaceY - crate.h;
         crate.vy = 0;
         crate.isFalling = false;
         crate.isGrounded = true;
         crate.landingY = surfaceY;
+        crate.parachuteAlpha = 0;
+        crate.landingBounceTimer = 0.18;
         triggerScreenShake(3.0);
         spawnGroundPuff(crate.x + crate.w / 2, crate.y + crate.h);
+        if (hadChute) {
+          spawnCarePackageTouchdownFx(crate.x + crate.w * 0.5, surfaceY, crate.packageType, {
+            swayAngle: Math.sin(crate.swayTimer) * 0.08
+          });
+        }
 
         // Flara natychmiast wygasa po wylądowaniu paczki
         for (const flare of activeFlares) {
@@ -767,6 +793,9 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
         }
       }
     } else if (crate.isGrounded) {
+      if (crate.landingBounceTimer > 0) {
+        crate.landingBounceTimer = Math.max(0, crate.landingBounceTimer - safeDt);
+      }
       const supportY = getCarePackageSurfaceY(crate.x + crate.w / 2, {
         crateW: crate.w,
         fromBottomY: crate.y + crate.h - 4
@@ -853,15 +882,19 @@ export function updateCarePackages(dt = (1 / 60), player = null, combatants = []
  * Renderowanie flar, skrzyń zrzutowych, spadochronów i pasków postępu
  */
 export function drawCarePackages(ctx, camera, player) {
-  if (activeFlares.length === 0 && activeCarePackages.length === 0) return;
+  if (activeFlares.length === 0 && activeCarePackages.length === 0 && !hasCarePackageVisualFx()) return;
 
   const isMobile = !!(
     isTouchDevice ||
     (typeof window !== 'undefined' && (window.innerWidth <= 850 || ('ontouchstart' in window) || (navigator && navigator.maxTouchPoints > 0)))
   );
+  const nowSec = performance.now() * 0.001;
 
   ctx.save();
   try {
+    // 0. Efekt odczepionej, zapadajacej sie czaszy oraz tuman kurzu po ladowaniu
+    drawCarePackageVisualFx(ctx, nowSec);
+
     // 1. Rysowanie flar taktycznych na podłożu
     for (const flare of activeFlares) {
       const isSentryFlare = (flare.packageType === 'SENTRY_GUN');
@@ -905,107 +938,41 @@ export function drawCarePackages(ctx, camera, player) {
       const cx = crate.x + crate.w / 2;
       const cy = crate.y + crate.h / 2;
 
-      // A. Rysowanie spadochronu
-      if (crate.parachuteAlpha > 0.05) {
-        ctx.save();
-        try {
-          ctx.globalAlpha = crate.parachuteAlpha;
-
-          const sway = crate.isFalling ? Math.sin(crate.swayTimer) * 0.08 : 0;
-          ctx.translate(cx, crate.y);
-          ctx.rotate(sway);
-
-          const chuteW = 68;
-          const chuteH = 34;
-          const topY = -70;
-
-          // Linki spadochronu (paracord lines)
-          ctx.strokeStyle = 'rgba(203, 213, 225, 0.65)';
-          ctx.lineWidth = 1.0;
-          ctx.beginPath();
-          ctx.moveTo(-chuteW / 2 + 4, topY + chuteH); ctx.lineTo(-crate.w / 2 + 2, 0);
-          ctx.moveTo(-chuteW / 4, topY + chuteH); ctx.lineTo(-crate.w / 4, 0);
-          ctx.moveTo(chuteW / 4, topY + chuteH); ctx.lineTo(crate.w / 4, 0);
-          ctx.moveTo(chuteW / 2 - 4, topY + chuteH); ctx.lineTo(crate.w / 2 - 2, 0);
-          ctx.stroke();
-
-          // Czasza spadochronu
-          ctx.fillStyle = isSentryCrate ? '#1e3a5f' : '#2f3e2f';
-          ctx.beginPath();
-          ctx.arc(0, topY + chuteH, chuteW / 2, Math.PI, 0, false);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.strokeStyle = isSentryCrate ? '#38bdf8' : '#4b5f4b';
-          ctx.lineWidth = 2.0;
-          ctx.stroke();
-
-          // Pas wzmacniający na szczycie czaszy
-          ctx.fillStyle = isSentryCrate ? '#0ea5e9' : '#475d47';
-          ctx.beginPath();
-          ctx.arc(0, topY + chuteH, chuteW / 2 - 5, Math.PI * 1.15, Math.PI * 1.85, false);
-          ctx.stroke();
-        } finally {
-          ctx.restore();
-        }
+      // A. Rysowanie 6-panelowego spadochronu 3D (dla paczek opadajacych na ARENA_2..5)
+      if (crate.isFalling && crate.parachuteAlpha > 0.05) {
+        const sway = Math.sin(crate.swayTimer) * 0.085;
+        drawCargoParachute(ctx, cx, crate.y, {
+          scale: 1.0,
+          alpha: crate.parachuteAlpha,
+          packageType: crate.packageType,
+          deployProgress: crate.deployProgress ?? 1.0,
+          swayAngle: sway,
+          time: nowSec,
+          crateW: crate.w
+        });
       }
 
-      // B. Rysowanie skrzyni bojowej (US Military Spec Crate)
+      // B. Rysowanie skrzyni bojowej z pre-baked sprite'a 96x84 + zywy beacon LED + ugiecie ladowania
       if (!crate.isOpen) {
-        ctx.save();
-        try {
-          // Główny metalowy korpus
-          ctx.fillStyle = isSentryCrate ? '#0f1e2e' : '#1e281e';
-          ctx.fillRect(crate.x, crate.y, crate.w, crate.h);
-
-          // Stalowe narożniki i krawędzie ochronne
-          ctx.strokeStyle = isSentryCrate ? '#0284c7' : '#334155';
-          ctx.lineWidth = 2.0;
-          ctx.strokeRect(crate.x, crate.y, crate.w, crate.h);
-
-          // Pasy ostrzegawcze
-          const stripeY = crate.y + 10;
-          ctx.fillStyle = isSentryCrate ? '#06b6d4' : '#ca8a04';
-          ctx.fillRect(crate.x + 3, stripeY, crate.w - 6, 7);
-
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.5;
-          for (let s = 6; s < crate.w - 8; s += 8) {
-            ctx.beginPath();
-            ctx.moveTo(crate.x + s, stripeY);
-            ctx.lineTo(crate.x + s + 5, stripeY + 7);
-            ctx.stroke();
-          }
-
-          // Etykieta wojskowa
-          ctx.font = 'bold 7px monospace';
-          ctx.fillStyle = isSentryCrate ? '#e0f2fe' : '#cbd5e1';
-          ctx.textAlign = 'center';
-          ctx.fillText(isSentryCrate ? '[SENTRY]' : '[ZRZUT]', cx, crate.y + 7);
-
-          // Dioda / sygnalizator stroboskopowy na dachu skrzyni
-          const strobe = (Math.sin(performance.now() * 0.01) > 0);
-          const strobeCol = isSentryCrate
-            ? (strobe ? '#38bdf8' : '#0c4a6e')
-            : (crate.isFalling ? (strobe ? '#22c55e' : '#14532d') : (strobe ? '#00e5ff' : '#0369a1'));
-
-          ctx.fillStyle = strobeCol;
-          ctx.beginPath();
-          ctx.arc(cx, crate.y - 2, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Poświata diody
-          if (strobe) {
-            ctx.fillStyle = isSentryCrate
-              ? 'rgba(56, 189, 248, 0.35)'
-              : (crate.isFalling ? 'rgba(34, 197, 94, 0.35)' : 'rgba(0, 229, 255, 0.35)');
-            ctx.beginPath();
-            ctx.arc(cx, crate.y - 2, 8, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } finally {
-          ctx.restore();
+        let bounceScaleY = 1.0;
+        let bounceOffsetY = 0;
+        if (crate.landingBounceTimer > 0) {
+          const bf = Math.min(1, crate.landingBounceTimer / 0.18);
+          const squash = Math.sin(bf * Math.PI) * 0.15;
+          bounceScaleY = 1.0 - squash;
+          bounceOffsetY = (crate.h * 0.5) * squash;
         }
+        const crateAngle = crate.isFalling ? (Math.sin(crate.swayTimer - 0.65) * 0.065) : 0;
+        drawCarePackageCrate(ctx, cx, cy, crate.w, crate.h, crate.packageType, {
+          scale: 1.0,
+          alpha: 1.0,
+          angle: crateAngle,
+          bounceScaleY,
+          bounceOffsetY,
+          time: nowSec,
+          isGrounded: crate.isGrounded,
+          isFalling: crate.isFalling
+        });
 
         // C. Rysowanie pierścienia przechwytywania (Capture HUD Ring)
         if (crate.isGrounded) {

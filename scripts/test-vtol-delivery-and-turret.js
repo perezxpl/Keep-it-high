@@ -174,6 +174,14 @@ const {
 const { player, createPlayerInstance } = await import('../js/player/state.js');
 const { drawCarePackages } = await import('../js/killstreaks/carePackage.js');
 const {
+  carePackageVisualFx,
+  getCarePackageCrateSprite,
+  getCarePackageVisualCacheStatus,
+  drawCarePackageCrate,
+  drawCargoParachute,
+  drawCarePackageVisualFx
+} = await import('../js/killstreaks/carePackageVisuals.js');
+const {
   killstreakState,
   initKillstreaks,
   activateKillstreak,
@@ -537,6 +545,99 @@ console.log('--- TEST 6: Twardy audyt mobilnego GPU (save === restore, zero grad
   const spyHudPc = makeGpuSpyCtx();
   drawKillstreakHUD(spyHudPc.ctx, mockCanvas, player);
   assertStrictGpu('drawKillstreakHUD (PC)', spyHudPc.spy);
+}
+
+// =========================================================================
+// TEST 7: Pre-baked sprite'y skrzyń, 3 fazy spadochronu 3D, zapadanie i audyt GPU
+// =========================================================================
+console.log('--- TEST 7: Pre-baked skrzynie SUPPLY/SENTRY, 3 fazy spadochronu 3D i audyt GPU ---');
+{
+  const s1 = getCarePackageCrateSprite('SUPPLY');
+  const s2 = getCarePackageCrateSprite('STANDARD');
+  const t1 = getCarePackageCrateSprite('SENTRY_GUN');
+  const t2 = getCarePackageCrateSprite('SENTRY_GUN');
+  assert.ok(s1 && t1, 'Pre-baked spritey SUPPLY i SENTRY_GUN musza zostac utworzone');
+  assert.strictEqual(s1, s2, 'Ponowne pobranie SUPPLY musi zwrocic dokladnie ten sam zcacheowany canvas');
+  assert.strictEqual(t1, t2, 'Ponowne pobranie SENTRY_GUN musi zwrocic dokladnie ten sam zcacheowany canvas');
+  assert.notStrictEqual(s1, t1, 'SUPPLY i SENTRY_GUN musza miec osobne spritey');
+
+  const cacheStatus = getCarePackageVisualCacheStatus();
+  assert.strictEqual(cacheStatus.supplyReady, true);
+  assert.strictEqual(cacheStatus.sentryReady, true);
+  assert.strictEqual(cacheStatus.supplyBakeCount, 1, 'SUPPLY moze zostac wypieczony wylacznie raz');
+  assert.strictEqual(cacheStatus.sentryBakeCount, 1, 'SENTRY_GUN moze zostac wypieczony wylacznie raz');
+  assert.strictEqual(cacheStatus.spriteWidth, 96);
+  assert.strictEqual(cacheStatus.spriteHeight, 84);
+
+  // 3 fazy wizualne na ARENA_1: otwieranie (deployProgress < 1), pelny lot (=== 1), zapadanie + kurz po ladowaniu
+  switchArena('ARENA_1', player, []);
+  resetArena1();
+  initKillstreaks();
+
+  const zone = resolveArena1SupplyDropZone(2050, 1450, 38);
+  arena1AirshipState.x = zone.x;
+  arena1AirshipState.y = Math.max(260, zone.y - 250);
+  arena1AirshipState.depth = 0.72;
+  arena1AirshipState.vx = 0;
+  arena1AirshipState.vy = 0;
+
+  const crate = spawnCarePackage(player, zone.x, { packageType: 'STANDARD', targetY: zone.y });
+  let sawOpeningPhase = false;
+  let sawFullCanopyPhase = false;
+  let checkedBackGpu = false;
+  let checkedWorldGpu = false;
+
+  for (let f = 0; f < 450 && !crate.isGrounded; f++) {
+    simStepA1([player]);
+    if (vtolDeliveryState.fallingDrops.length > 0) {
+      const d = vtolDeliveryState.fallingDrops[0];
+      if (d.deployProgress > 0 && d.deployProgress < 0.99) {
+        sawOpeningPhase = true;
+        if (!checkedBackGpu) {
+          const sp = makeGpuSpyCtx();
+          drawVtolDeliveryBackdrop(sp.ctx, camera, f * DT);
+          assertStrictGpu('vtolDelivery backdrop (opening phase)', sp.spy);
+          checkedBackGpu = true;
+        }
+      }
+      if (d.deployProgress >= 0.99) {
+        sawFullCanopyPhase = true;
+        if (d.z >= VTOL_DELIVERY_CONFIG.fgLayerZ && !checkedWorldGpu) {
+          const sp = makeGpuSpyCtx();
+          drawVtolDeliveryWorld(sp.ctx, f * DT);
+          assertStrictGpu('vtolDelivery world (full canopy)', sp.spy);
+          checkedWorldGpu = true;
+        }
+      }
+    }
+  }
+
+  assert.strictEqual(sawOpeningPhase, true, 'Spadochron musi przejsc przez faze dynamicznego otwierania (deployProgress < 1)');
+  assert.strictEqual(sawFullCanopyPhase, true, 'Spadochron musi osiagnac pelne rozlozenie (deployProgress === 1)');
+  assert.strictEqual(crate.isGrounded, true, 'Paczka musi wyladowac');
+  assert.ok(crate.landingBounceTimer > 0, 'Po ladowaniu musi aktywowac sie krotkie ugiecie/odbicie skrzyni');
+  assert.ok(carePackageVisualFx.collapsedChutes.length >= 1, 'Po ladowaniu musi pojawic sie odczepiona, zapadajaca sie czasza');
+  assert.ok(carePackageVisualFx.landingDust.length >= 4, 'Po ladowaniu musi pojawic sie tuman kurzu/trawy');
+
+  // Audyt GPU dla wyladowanej skrzyni + zapadajacej sie czaszy + kurzu
+  const spyTouchdown = makeGpuSpyCtx();
+  drawCarePackages(spyTouchdown.ctx, camera, player);
+  drawCarePackageVisualFx(spyTouchdown.ctx, 4.0);
+  drawCargoParachute(spyTouchdown.ctx, 200, 200, { packageType: 'SENTRY_GUN', deployProgress: 0.75, time: 4.0 });
+  drawCarePackageCrate(spyTouchdown.ctx, 200, 220, 38, 28, 'SENTRY_GUN', { time: 4.0, isGrounded: true });
+  assertStrictGpu('CarePackage visuals (grounded + collapsedChute + dust + SENTRY)', spyTouchdown.spy);
+
+  // Po ~1.3 s efekty zapadania czaszy i kurzu musza naturalnie zniknac
+  for (let f = 0; f < 90; f++) {
+    updateKillstreaks(DT, player, [player]);
+  }
+  assert.strictEqual(carePackageVisualFx.collapsedChutes.length, 0, 'Zapadajaca sie czasza musi zniknac po ~1 s');
+  assert.strictEqual(carePackageVisualFx.landingDust.length, 0, 'Tuman kurzu musi zniknac po ~0.6 s');
+
+  // Licznik wypiekania sprite'ow nie mogl wzrosnac w trakcie petli klatek
+  const afterStatus = getCarePackageVisualCacheStatus();
+  assert.strictEqual(afterStatus.supplyBakeCount, 1, 'SUPPLY nie moze byc wypiekany ponownie w petli klatki');
+  assert.strictEqual(afterStatus.sentryBakeCount, 1, 'SENTRY_GUN nie moze byc wypiekany ponownie w petli klatki');
 }
 
 console.log('[OK] Wszystkie testy VTOL delivery & recznej wiezyczki SENTRY zakonczone sukcesem.');

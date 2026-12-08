@@ -23,6 +23,11 @@ import {
 } from '../../obstacles/polygonCollision.js';
 import { triggerScreenShake } from '../../camera.js';
 import { playSound } from '../../audio/index.js';
+import {
+  drawCarePackageCrate,
+  drawCargoParachute,
+  spawnCarePackageTouchdownFx
+} from '../../killstreaks/carePackageVisuals.js';
 
 export const VTOL_DELIVERY_CONFIG = {
   walkableNyThreshold: -0.78,
@@ -424,9 +429,11 @@ function updateFallingDrops(safeDt) {
       ? (t * 0.55)
       : (0.11 + 0.89 * ((t - 0.20) / 0.80));
 
-    d.chuteOpen = clamp((t - 0.08) / 0.18, 0, 1);
-    const sway = Math.sin(t * Math.PI * 3.2 + d.swaySeed) * 14 * d.chuteOpen * (1 - t * 0.78);
-    d.swayAngle = Math.sin(t * Math.PI * 3.2 + d.swaySeed) * 0.11 * d.chuteOpen * (1 - t * 0.7);
+    d.deployProgress = clamp(t / 0.24, 0, 1);
+    d.chuteOpen = d.deployProgress;
+    const sway = Math.sin(t * Math.PI * 3.2 + d.swaySeed) * 14 * d.deployProgress * (1 - t * 0.78);
+    d.swayAngle = Math.sin(t * Math.PI * 3.2 + d.swaySeed) * 0.11 * d.deployProgress * (1 - t * 0.7);
+    d.crateLagAngle = Math.sin(t * Math.PI * 3.2 + d.swaySeed - 0.65) * 0.08 * d.deployProgress * (1 - t * 0.72);
     d.x = d.startX + (d.dropX - d.startX) * easeT + sway;
     d.y = d.startY + (d.dropGroundY - d.crateH - d.startY) * easeT;
     d.z = d.startZ + (1.0 - d.startZ) * Math.pow(t, 0.85);
@@ -465,6 +472,10 @@ function updateFallingDrops(safeDt) {
       try {
         triggerScreenShake(3.0);
       } catch (_) {}
+
+      spawnCarePackageTouchdownFx(d.dropX, d.dropGroundY, d.packageType, {
+        swayAngle: d.swayAngle || 0
+      });
 
       if (_onTouchdownFn) {
         _onTouchdownFn(d);
@@ -592,8 +603,10 @@ export function updateVtolDelivery(dt = (1 / 60), vtolCombatBusy = false, animTi
         scale: 0.48,
         crateW: 38,
         crateH: 28,
+        deployProgress: 0,
         chuteOpen: 0,
         swayAngle: 0,
+        crateLagAngle: 0,
         swaySeed: (animTime || 0) * 1.7 + vtolDeliveryState.fallingDrops.length * 1.3,
         elapsed: 0,
         descentDuration,
@@ -620,77 +633,25 @@ export function hasVtolDeliveryWorldEffects() {
   return false;
 }
 
-function drawParachuteAndCrate(ctx, cx, cy, scale, chuteOpen, swayAngle, packageType, alpha = 1.0) {
-  const pal = getPackagePalette(packageType);
-  const w = 38 * scale;
-  const h = 28 * scale;
-
-  ctx.save();
-  try {
-    ctx.globalAlpha = clamp(alpha, 0, 1);
-    ctx.translate(cx, cy);
-
-    if (chuteOpen > 0.05) {
-      ctx.save();
-      try {
-        ctx.globalAlpha = clamp(alpha * chuteOpen, 0, 1);
-        ctx.rotate(swayAngle || 0);
-        const chuteW = 68 * scale * (0.45 + 0.55 * chuteOpen);
-        const chuteH = 32 * scale * (0.45 + 0.55 * chuteOpen);
-        const topY = -66 * scale;
-
-        ctx.strokeStyle = 'rgba(203, 213, 225, 0.72)';
-        ctx.lineWidth = Math.max(0.8, 1.0 * scale);
-        ctx.beginPath();
-        ctx.moveTo(-chuteW * 0.44, topY + chuteH); ctx.lineTo(-w * 0.42, -h * 0.45);
-        ctx.moveTo(-chuteW * 0.20, topY + chuteH); ctx.lineTo(-w * 0.20, -h * 0.45);
-        ctx.moveTo(chuteW * 0.20, topY + chuteH); ctx.lineTo(w * 0.20, -h * 0.45);
-        ctx.moveTo(chuteW * 0.44, topY + chuteH); ctx.lineTo(w * 0.42, -h * 0.45);
-        ctx.stroke();
-
-        ctx.fillStyle = pal.chuteMain;
-        ctx.beginPath();
-        ctx.arc(0, topY + chuteH, chuteW * 0.5, Math.PI, 0, false);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = pal.chuteTrim;
-        ctx.lineWidth = Math.max(1.0, 1.8 * scale);
-        ctx.stroke();
-      } finally {
-        ctx.restore();
-      }
-    }
-
-    const left = -w * 0.5;
-    const top = -h * 0.5;
-    ctx.fillStyle = pal.crateBody;
-    ctx.fillRect(left, top, w, h);
-
-    ctx.strokeStyle = pal.crateBorder;
-    ctx.lineWidth = Math.max(1.0, 1.8 * scale);
-    ctx.strokeRect(left, top, w, h);
-
-    const stripeY = top + h * 0.36;
-    const stripeH = Math.max(2, h * 0.25);
-    ctx.fillStyle = pal.stripeColor;
-    ctx.fillRect(left + 2 * scale, stripeY, w - 4 * scale, stripeH);
-
-    if (scale >= 0.65) {
-      ctx.font = `bold ${Math.max(6, Math.round(7 * scale))}px monospace`;
-      ctx.fillStyle = '#e2e8f0';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(pal.crateLabel, 0, top + h * 0.20);
-    }
-
-    ctx.fillStyle = pal.flareCore;
-    ctx.beginPath();
-    ctx.arc(0, top - 2 * scale, Math.max(1.5, 2.4 * scale), 0, Math.PI * 2);
-    ctx.fill();
-  } finally {
-    ctx.restore();
-  }
+function drawParachuteAndCrate(ctx, cx, cy, scale, deployProgress, swayAngle, crateLagAngle, packageType, alpha = 1.0, time = 0) {
+  const halfH = 14 * scale;
+  drawCargoParachute(ctx, cx, cy - halfH, {
+    scale,
+    alpha,
+    packageType,
+    deployProgress,
+    swayAngle,
+    time,
+    crateW: 38
+  });
+  drawCarePackageCrate(ctx, cx, cy, 38, 28, packageType, {
+    scale,
+    alpha,
+    angle: crateLagAngle || 0,
+    time,
+    isFalling: true,
+    isGrounded: false
+  });
 }
 
 export function drawVtolDeliveryBackdrop(ctx, camera, animTime = 0) {
@@ -761,7 +722,18 @@ export function drawVtolDeliveryBackdrop(ctx, camera, animTime = 0) {
         const sx = (d.x - camX) * zoom;
         const sy = (d.y + d.crateH * 0.5 - camY) * zoom;
         const fogAlpha = clamp(0.76 + 0.22 * ((d.z - 0.70) / 0.20), 0.74, 0.94);
-        drawParachuteAndCrate(ctx, sx, sy, d.scale * zoom, d.chuteOpen, d.swayAngle, d.packageType, fogAlpha);
+        drawParachuteAndCrate(
+          ctx,
+          sx,
+          sy,
+          d.scale * zoom,
+          d.deployProgress ?? d.chuteOpen,
+          d.swayAngle,
+          d.crateLagAngle,
+          d.packageType,
+          fogAlpha,
+          animTime
+        );
       }
     }
   } finally {
@@ -833,10 +805,12 @@ export function drawVtolDeliveryWorld(ctx, animTime = 0) {
         d.x,
         d.y + d.crateH * 0.5,
         d.scale,
-        d.chuteOpen,
+        d.deployProgress ?? d.chuteOpen,
         d.swayAngle,
+        d.crateLagAngle,
         d.packageType,
-        1.0
+        1.0,
+        animTime
       );
     }
   } finally {
