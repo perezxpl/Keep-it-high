@@ -130,13 +130,23 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
       let ny = 0;
 
       if (brain && brain.rescueActive && (botTarget.vy || 0) > 0.2) {
-        const dxR = (brain.rescueTargetX || 2000) - botCenterX;
-        const dyR = ((brain.rescueTargetY || botCenterY) - 45) - botCenterY;
-        const rMag = Math.hypot(dxR, dyR) || 1;
-        nx = dxR / rMag;
-        ny = Math.min(-0.35, Math.max(-0.85, dyR / rMag));
-        triggerAir = true;
-      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 140 && distToEnemy <= 380 && (!brain || brain.hasLos) && (botTarget.jetFuel || 0) >= 75) {
+        if (!brain.overheadBlocked) {
+          const feetY = botTarget.y + (botTarget.h || 70);
+          if (brain.lastOverhangClearTimer > 0 && feetY > (brain.rescueTargetY || botCenterY) + 18) {
+            // Po wyjsciu spod nawisu wznos sie pionowo w gore zamiast w bok skaly
+            nx = 0;
+            ny = -0.95;
+            triggerAir = true;
+          } else {
+            const dxR = (brain.rescueTargetX || 2000) - botCenterX;
+            const dyR = ((brain.rescueTargetY || botCenterY) - 45) - botCenterY;
+            const rMag = Math.hypot(dxR, dyR) || 1;
+            nx = dxR / rMag;
+            ny = Math.min(-0.35, Math.max(-0.85, dyR / rMag));
+            triggerAir = true;
+          }
+        }
+      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 140 && distToEnemy <= 380 && (!brain || (brain.hasLos && !brain.overheadBlocked)) && (botTarget.jetFuel || 0) >= 75) {
         const dxE = (targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX;
         const dyE = (targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY;
         const dMag = Math.hypot(dxE, dyE) || 1;
@@ -154,13 +164,14 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
       let triggerGround = false;
       let gDir = 0;
 
+      const safeForDash = !brain || (brain.edgeStatus === 'SAFE_WALK' && !brain.edgeCliffAhead && brain.verticalFlankMode === 'NONE');
       if (brain && brain.hazardActive && brain.hazardUrgency >= 2 && !brain.edgeCliffAhead) {
         gDir = brain.hazardSafeDir || 1;
         triggerGround = true;
-      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy > 290 && (!brain || !brain.edgeCliffAhead)) {
+      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy > 290 && safeForDash && (!brain || brain.hasLos)) {
         gDir = Math.sign(targetEnemy.x - botCenterX) || botTarget.facing || 1;
         triggerGround = true;
-      } else if (targetEnemy && !targetEnemy.isDead && botTarget.hp < 35 && distToEnemy < 180 && (!brain || !brain.edgeCliffAhead)) {
+      } else if (targetEnemy && !targetEnemy.isDead && botTarget.hp < 35 && distToEnemy < 180 && safeForDash) {
         gDir = -Math.sign(targetEnemy.x - botCenterX) || -botTarget.facing || -1;
         triggerGround = true;
       }
@@ -203,50 +214,118 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
   } = deps;
 
   let wantsJetpack = false;
+  let hoverMode = false;
   const jetMax = botTarget.jetMax || 100;
   const curFuel = botTarget.jetFuel || 0;
   const hasFuelReserve = curFuel > jetMax * 0.28;
+  const feetY = botTarget.y + (botTarget.h || 70);
+  const overheadBlocked = !!(brain && brain.overheadBlocked);
 
   if (!isEnforcer && isAirborne && curFuel > 2.5) {
-    const safeDirectlyUnder = getSafeSurfaceBelow(botCenterX, botTarget.y + (botTarget.h || 70) + 8, currentArenaId);
+    const safeDirectlyUnder = getSafeSurfaceBelow(botCenterX, feetY + 8, currentArenaId);
     const isEmergency = !!(
       (brain && brain.rescueActive) ||
       (safeDirectlyUnder === null && (botTarget.vy || 0) > -0.6) ||
-      (isA2 && botTarget.y + botTarget.h > acidHazardY - 170) ||
-      (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y + botTarget.h > 1200) ||
-      (isA1 && botTarget.y + botTarget.h > 3500)
+      (isA2 && feetY > acidHazardY - 170) ||
+      (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && feetY > 1200) ||
+      (isA1 && feetY > 3500)
+    );
+    const wantsClimb = !!(
+      isEmergency ||
+      (brain && brain.verticalFlankMode === 'CLIMB_AROUND') ||
+      targetY < botTarget.y - 52
     );
 
-    // 1. NAJWYZSZY PRIORYTET: RECOVER (impulsowy jetpack ratujacy przed przepascia)
-    if (isEmergency) {
-      const targetLedgeX = brain ? brain.rescueTargetX : 2000;
-      const targetLedgeY = brain ? brain.rescueTargetY : 1600;
-      if (!isUnderFigure) {
-        if (botCenterX > targetLedgeX + 24) {
-          bKeys.left = true;
-          bKeys.right = false;
-        } else if (botCenterX < targetLedgeX - 24) {
-          bKeys.right = true;
-          bKeys.left = false;
-        }
+    // 0. NAJWYZSZY PRIORYTET POD NAWISEM: wylot poziomy do exitX + delikatny hover bez walenia w brzuch gory
+    if (overheadBlocked && wantsClimb) {
+      const escDir = (brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1));
+      if (escDir < 0) {
+        bKeys.left = true;
+        bKeys.right = false;
+      } else {
+        bKeys.right = true;
+        bKeys.left = false;
       }
 
-      if ((botTarget.vy || 0) > -0.4 || botTarget.y > targetLedgeY + 30) {
+      const ceilClearance = botTarget.y - brain.overheadCeilingY;
+      const vy = botTarget.vy || 0;
+      if (ceilClearance < 34) {
+        // Zbyt blisko brzucha skaly: nie dobijaj w gore, podtrzymuj tylko przy szybkim spadaniu
+        if (vy > 2.1) {
+          wantsJetpack = true;
+          hoverMode = true;
+        }
+      } else if (vy > 0.25 || (isEmergency && vy > -0.15 && ceilClearance > 54)) {
         wantsJetpack = true;
-      } else if ((botTarget.vy || 0) < -1.8) {
-        // Impulsowanie (2 klatki ciagu / 1 przerwy) dla oszczedzania paliwa w locie ku polce
-        if (brain) {
-          brain.rescuePulseCounter = (brain.rescuePulseCounter + 1) % 3;
-          wantsJetpack = brain.rescuePulseCounter !== 2;
+        hoverMode = true;
+      }
+    } else if (isEmergency) {
+      // 1. RECOVER na otwartym niebie: po wyjsciu spod nawisu najpierw wzbij sie nad krawedz, potem laduj
+      const targetLedgeX = brain ? brain.rescueTargetX : 2000;
+      const targetLedgeY = brain ? brain.rescueTargetY : 1600;
+      const clearingLip = !!(brain && brain.lastOverhangClearTimer > 0 && feetY > targetLedgeY + 14);
+
+      if (clearingLip) {
+        if (brain.lastOverhangExitDir < 0) {
+          if (botCenterX > brain.lastOverhangMinX - 30) {
+            bKeys.left = true;
+            bKeys.right = false;
+          } else {
+            bKeys.left = false;
+            bKeys.right = false;
+          }
+        } else if (brain.lastOverhangExitDir > 0) {
+          if (botCenterX < brain.lastOverhangMaxX + 30) {
+            bKeys.right = true;
+            bKeys.left = false;
+          } else {
+            bKeys.left = false;
+            bKeys.right = false;
+          }
+        }
+        wantsJetpack = true;
+      } else {
+        if (!isUnderFigure) {
+          if (botCenterX > targetLedgeX + 24) {
+            bKeys.left = true;
+            bKeys.right = false;
+          } else if (botCenterX < targetLedgeX - 24) {
+            bKeys.right = true;
+            bKeys.left = false;
+          }
+        }
+
+        if ((botTarget.vy || 0) > -0.4 || botTarget.y > targetLedgeY + 30) {
+          wantsJetpack = true;
+        } else if ((botTarget.vy || 0) < -1.8) {
+          if (brain) {
+            brain.rescuePulseCounter = (brain.rescuePulseCounter + 1) % 3;
+            wantsJetpack = brain.rescuePulseCounter !== 2;
+          } else {
+            wantsJetpack = true;
+          }
         } else {
           wantsJetpack = true;
         }
-      } else {
-        wantsJetpack = true;
       }
-    } else if (hasFuelReserve) {
-      // 2. Zwykly ruch (tylko gdy paliwo > 28% rezerwy)
-      if ((targetY < botTarget.y - 52 && !isUnderFigure) || shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)) {
+    } else if (hasFuelReserve && !overheadBlocked) {
+      // 2. Zwykly ruch, wspinaczka i GAP_CROSS (tylko przy rezerwie paliwa > 28% i czystym niebie)
+      const isGapCross = !!(brain && brain.verticalFlankMode === 'GAP_CROSS');
+      const clearingClimbLip = !!(brain && brain.verticalFlankMode === 'CLIMB_AROUND' && brain.lastOverhangClearTimer > 0 && feetY > targetY + 16);
+      if (clearingClimbLip) {
+        if (brain.lastOverhangExitDir < 0 && botCenterX > brain.lastOverhangMinX - 30) {
+          bKeys.left = true;
+          bKeys.right = false;
+        } else if (brain.lastOverhangExitDir > 0 && botCenterX < brain.lastOverhangMaxX + 30) {
+          bKeys.right = true;
+          bKeys.left = false;
+        }
+        wantsJetpack = true;
+      } else if (
+        isGapCross ||
+        (targetY < botTarget.y - 52 && !isUnderFigure) ||
+        shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)
+      ) {
         wantsJetpack = true;
       }
 
@@ -276,14 +355,16 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
 
   if (wantsJetpack) {
     botTarget.isJetpacking = true;
-    botTarget.jetpackPower = 1.0;
-    botTarget.vy = Math.max(-6.8, (botTarget.vy || 0) - 0.72);
-    botTarget.jetFuel = Math.max(0, curFuel - 0.70);
+    botTarget.jetpackPower = hoverMode ? 0.65 : 1.0;
+    const lift = hoverMode ? 0.56 : 0.72;
+    const maxRise = hoverMode ? -1.8 : -6.8;
+    botTarget.vy = Math.max(maxRise, (botTarget.vy || 0) - lift);
+    botTarget.jetFuel = Math.max(0, curFuel - (hoverMode ? 0.44 : 0.70));
 
     const nozzle = getJetpackNozzlePos(botTarget);
     const flameCol = (botTarget.team === 'CYAN') ? '#00e5ff' : '#f97316';
     const flameColors = getJetpackFlamePalette(flameCol).particles;
-    spawnJetpackSparks(nozzle.x, nozzle.y, botTarget.facing, 2, flameColors, botTarget.vx || 0, botTarget.vy || 0, nozzle.angle);
+    spawnJetpackSparks(nozzle.x, nozzle.y, botTarget.facing, hoverMode ? 1 : 2, flameColors, botTarget.vx || 0, botTarget.vy || 0, nozzle.angle);
   } else {
     botTarget.isJetpacking = false;
     botTarget.jetpackPower = 0;

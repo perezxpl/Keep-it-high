@@ -12,6 +12,9 @@ import {
   ensureBotBrainState,
   getWalkableSurfaceBelow,
   checkLookAheadEdge,
+  evaluateLookAheadEdge,
+  checkOverheadClearance,
+  findCurrentIslandDropTarget,
   hasJumpableIslandAhead,
   findNearestSafeLedge,
   evaluateBotLineOfSight,
@@ -658,6 +661,8 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   if (botTarget.crouchTimer > 0) {
     botTarget.crouchTimer--;
     if (botTarget.crouchTimer <= 0) bKeys.down = false;
+  } else {
+    bKeys.down = false;
   }
   if (botTarget.strikerDashCooldown > 0) botTarget.strikerDashCooldown--;
   if (botTarget.enforcerBlastCooldown > 0) botTarget.enforcerBlastCooldown--;
@@ -665,6 +670,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   if (botTarget.raptorHoverTimer > 0) botTarget.raptorHoverTimer--;
   if (brain.edgeBrakeTimer > 0) brain.edgeBrakeTimer--;
   if (brain.facingLockTimer > 0) brain.facingLockTimer--;
+  if (brain.underhangLockTimer > 0) brain.underhangLockTimer--;
+  if (brain.lastOverhangClearTimer > 0) brain.lastOverhangClearTimer--;
+  if (brain.verticalFlankLockTimer > 0) brain.verticalFlankLockTimer--;
 
   const botClassId = (botTarget.currentClass?.id || 'STRIKER').toUpperCase();
   const isEnforcer = (botClassId === 'ENFORCER');
@@ -730,6 +738,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     isAirborne &&
     safeUnderFeet === null &&
     (
+      brain.rescueActive ||
       (botTarget.vy || 0) > -0.5 ||
       (isA1 && feetY > 3350) ||
       (isA2 && feetY > acidHazardY - 170) ||
@@ -737,21 +746,40 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     )
   );
 
+  if (botTarget.onGround && brain.verticalFlankMode === 'GAP_CROSS') {
+    brain.verticalFlankMode = 'NONE';
+  }
+  if (botTarget.onGround && brain.verticalFlankMode === 'DROP_DOWN' && feetY > brain.verticalFlankOriginY + 85) {
+    brain.verticalFlankMode = 'NONE';
+    brain.verticalFlankLockTimer = 0;
+    brain.forceSensorRefresh = true;
+  }
+
+  let overheadCheckedThisTick = false;
+
   if (shouldRecover) {
     brain.rescueActive = true;
     brain.state = 'RECOVER';
+    brain.verticalFlankMode = 'NONE';
     findNearestSafeLedge(botCenterX, feetY, currentArenaId, brain);
     targetX = brain.rescueTargetX;
     targetY = brain.rescueTargetY - 40;
+    checkOverheadClearance(botTarget, targetY, currentArenaId, brain);
+    overheadCheckedThisTick = true;
+    if (brain.overheadBlocked) {
+      targetX = brain.overheadExitX;
+    }
   } else {
     brain.rescueActive = false;
 
     if (brain.hazardActive && brain.hazardDelayCounter >= (diffCfg.hazardDelayFrames || 0)) {
       brain.state = 'EVADE_HAZARD';
+      brain.verticalFlankMode = 'NONE';
       targetX = botCenterX + (brain.hazardSafeDir || 1) * 260;
       targetY = (brain.hazardType === 'ACID') ? 420 : botTarget.y;
     } else if (brain.lootActive && (!targetEnemy || distToEnemy > 190 || !brain.hasLos)) {
       brain.state = 'LOOT';
+      brain.verticalFlankMode = 'NONE';
       targetX = brain.lootX;
       targetY = brain.lootY;
       if (brain.lootType === 'WEAPON' && brain.lootRef && Math.hypot(botCenterX - brain.lootX, feetY - brain.lootY) < 42) {
@@ -770,14 +798,45 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       const enemyX = targetEnemy.x + (targetEnemy.w || 24) * 0.5;
       if (!brain.hasLos) {
         brain.state = 'FLANK';
-        if (brain.memoryTimer > 0) {
-          targetX = brain.lastKnownX;
-          targetY = brain.lastKnownY;
+        const goalX = brain.memoryTimer > 0 ? brain.lastKnownX : enemyX;
+        const goalY = brain.memoryTimer > 0 ? brain.lastKnownY : targetEnemy.y;
+        const dyToGoal = goalY - botTarget.y;
+
+        if (dyToGoal > 95) {
+          // Cel pietro nizej za sufitem/podloga: idz do bezpiecznej krawedzi i zeskocz na nizsza polke (DROP_DOWN)
+          brain.verticalFlankMode = 'DROP_DOWN';
+          if (botTarget.onGround) {
+            targetX = findCurrentIslandDropTarget(botTarget, goalX, goalY, currentArenaId, brain);
+          } else if (botTarget.y < brain.verticalFlankOriginY + 55) {
+            targetX = brain.verticalFlankTargetX;
+          } else {
+            targetX = goalX;
+          }
+          targetY = goalY;
+        } else if (dyToGoal < -95) {
+          // Cel pietro wyzej: sprawdz nawis nad glowa, najpierw wyjdz poza obrys skaly, dopiero potem lec w gore
+          brain.verticalFlankMode = 'CLIMB_AROUND';
+          checkOverheadClearance(botTarget, goalY, currentArenaId, brain);
+          overheadCheckedThisTick = true;
+          if (brain.overheadBlocked) {
+            targetX = brain.overheadExitX;
+            targetY = botTarget.y;
+          } else {
+            targetX = goalX;
+            targetY = goalY;
+          }
         } else {
-          targetX = botCenterX + (brain.flankDir || 1) * 180;
+          if (brain.verticalFlankMode !== 'GAP_CROSS') brain.verticalFlankMode = 'NONE';
+          if (brain.memoryTimer > 0) {
+            targetX = brain.lastKnownX;
+            targetY = brain.lastKnownY;
+          } else {
+            targetX = botCenterX + (brain.flankDir || 1) * 180;
+          }
         }
       } else {
         brain.state = 'ENGAGE';
+        if (brain.verticalFlankMode !== 'GAP_CROSS') brain.verticalFlankMode = 'NONE';
         const wepId = botTarget.currentWeapon?.id || 'AK47';
         if (isEnemyDown) {
           const dirFromEnemy = Math.sign(botCenterX - enemyX) || (botTarget.facing ? -botTarget.facing : 1);
@@ -796,12 +855,20 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       }
     } else {
       brain.state = 'PATROL';
+      brain.verticalFlankMode = 'NONE';
       if (brain.backstabReactTimer > 0 || brain.reactionTimer > 0) {
         targetX = botCenterX + (botTarget.facing || 1) * 100;
       } else {
         targetX = isA1 ? 2000 : (isA2 ? 2000 : (isA3 ? 2200 : (isA5 ? 800 : (isA4 ? 1600 : botCenterX))));
       }
     }
+  }
+
+  if (!overheadCheckedThisTick && (isAirborne || targetY < botTarget.y - 52)) {
+    checkOverheadClearance(botTarget, targetY, currentArenaId, brain);
+  } else if (!overheadCheckedThisTick && !isAirborne) {
+    brain.overheadBlocked = false;
+    brain.overheadCeilingY = -Infinity;
   }
 
   if (botTarget.decisionTimer <= 0) {
@@ -848,16 +915,31 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
 
   const isUnderFigure = evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentArenaId, groundY, spawnGrass, brain);
 
-  // Sonda wyprzedzajaca krawedz w kazdej klatce (ALL 3 levels): zatrzymuje bota przed przepascia
+  // Sonda wyprzedzajaca krawedz (ALL 3 levels): rozroznia SAFE_WALK / DROP_TO_LEDGE / ABYSS_CLIFF
   if (botTarget.onGround && !botTarget.isJumping && !brain.rescueActive) {
     const moveDir = bKeys.right ? 1 : (bKeys.left ? -1 : 0);
     if (moveDir !== 0) {
-      brain.edgeCliffAhead = checkLookAheadEdge(botTarget, moveDir, currentArenaId);
-      if (brain.edgeCliffAhead) {
+      const edgeStatus = evaluateLookAheadEdge(botTarget, moveDir, currentArenaId, brain);
+      brain.edgeCliffAhead = (edgeStatus === 'ABYSS_CLIFF');
+      if (edgeStatus === 'DROP_TO_LEDGE') {
+        const allowIntentionalDrop = !!(
+          brain.verticalFlankMode === 'DROP_DOWN' ||
+          brain.state === 'EVADE_HAZARD' ||
+          (targetEnemy && !targetEnemy.isDead && targetEnemy.y > botTarget.y + 85) ||
+          (brain.state === 'FLANK' && targetY > botTarget.y + 75)
+        );
+        if (!allowIntentionalDrop) {
+          bKeys.left = false;
+          bKeys.right = false;
+          brain.edgeBrakeTimer = 10;
+          applyFacingHysteresis(botTarget, -moveDir, brain, false);
+        }
+      } else if (edgeStatus === 'ABYSS_CLIFF') {
         const canCross = (brain.state === 'ENGAGE' || brain.state === 'FLANK') &&
           hasJumpableIslandAhead(botCenterX, feetY, moveDir, currentArenaId) &&
-          ((botTarget.jetFuel || 0) >= 42 || (isEnforcer && botTarget.enforcerBlastCooldown <= 0));
+          ((botTarget.jetFuel || 0) >= 45 || (isEnforcer && botTarget.enforcerBlastCooldown <= 0));
         if (canCross) {
+          brain.verticalFlankMode = 'GAP_CROSS';
           if (isEnforcer && botTarget.enforcerBlastCooldown <= 0) {
             triggerEnforcerBlastJump(botTarget, moveDir * 0.95, spawnGrass);
             botTarget.enforcerBlastCooldown = 85;
@@ -868,15 +950,20 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
           bKeys.left = false;
           bKeys.right = false;
           brain.edgeBrakeTimer = 14;
+          if (brain.verticalFlankMode === 'DROP_DOWN') {
+            brain.verticalFlankDir = -moveDir;
+            brain.verticalFlankLockTimer = 75;
+          }
           applyFacingHysteresis(botTarget, -moveDir, brain, false);
         }
       }
     } else {
       brain.edgeCliffAhead = false;
+      brain.edgeStatus = 'SAFE_WALK';
     }
   }
 
-  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.edgeCliffAhead) {
+  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead) {
     if (!botTarget.isJumping) {
       if (isEnforcer && botTarget.enforcerBlastCooldown <= 0 && botTarget.onGround) {
         const blastDirX = Math.abs(diffX) > 25 ? (Math.sign(diffX) * 0.9) : (botTarget.facing || 1) * 0.3;

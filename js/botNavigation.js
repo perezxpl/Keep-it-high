@@ -209,7 +209,7 @@ export function getOverheadStructureInfo(botTarget, currentArenaId = '', maxDist
     }
   }
 
-  const clearance = isUnderOverhead ? Math.max(0, overheadBottomY - (feetY - bH)) : 999;
+  const clearance = isUnderOverhead ? Math.max(0, (feetY - bH) - overheadBottomY) : 999;
   return writeOverheadResult(outInfo, isUnderOverhead, overheadBottomY, clearance, exitLeftX, exitRightX, isLeftBlocked, isRightBlocked, structureType);
 }
 
@@ -300,9 +300,41 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
     botTarget._overheadCacheTimer = 5;
   }
 
-  // SYTUACJA A: BOT ZNAJDUJE SIE POD FIGURA LUB SUFITEM
+  // SYTUACJA A0: ZSYNCHRONIZOWANA EWAKUACJA SPOD NAWISU (z checkOverheadClearance w botSensors)
+  if (brain && brain.overheadBlocked) {
+    const isAirborneUnder = !botTarget.onGround || botTarget.isJumping;
+    const wantsClimbUnder = (typeof targetY === 'number' && !isNaN(targetY) && targetY < botTarget.y - 55) || brain.rescueActive || brain.verticalFlankMode === 'CLIMB_AROUND';
+    const ceilGap = botTarget.y - brain.overheadCeilingY;
+    bKeys.up = false;
+
+    if (isAirborneUnder || wantsClimbUnder || ceilGap < 30) {
+      const escDir = brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1);
+      botTarget._overheadEscapeDir = escDir;
+      if (escDir < 0) {
+        bKeys.left = true;
+        bKeys.right = false;
+      } else {
+        bKeys.right = true;
+        bKeys.left = false;
+      }
+      applyFacingHysteresis(botTarget, escDir, brain, false);
+      if (!isAirborneUnder && ceilGap > -10 && ceilGap < 30) {
+        bKeys.down = true;
+        botTarget.crouchTimer = 12;
+      }
+      return true;
+    }
+    // Bot stoi na przestronnej polce pod skala i walczy na tym samym pietrze: nie zmuszaj do ucieczki, tylko zablokuj skok w sufit
+    return false;
+  }
+
+  // SYTUACJA A: BOT ZNAJDUJE SIE POD FIGURA LUB SUFITEM (np. ARENA_5 Tetris / tunele ARENA_3)
   if (info.isUnderOverhead) {
     const isA1 = (currentArenaId === 'arena-1' || currentArenaId === 'ARENA_1' || currentArenaId === 'HALLELUJAH' || currentArenaId === 'HALLELUJAH_MOUNTAINS');
+    if (isA1 && info.structureType === 'ROCK_OVERHANG' && botTarget.onGround && info.clearance >= 32 && !(typeof targetY === 'number' && targetY < botTarget.y - 55)) {
+      bKeys.up = false;
+      return false;
+    }
     const abyssSafeHover = !!(isA1 && (botTarget.y + (botTarget.h || 70) > 3350) && info.clearance > 28);
     if (!abyssSafeHover) {
       bKeys.up = false;
@@ -389,6 +421,37 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   if (triggeredStuck && (bKeys.left || bKeys.right)) {
     const moveDir = bKeys.right ? 1 : -1;
     const botClassId = (botTarget.currentClass?.id || '').toUpperCase();
+
+    if (brain) {
+      const distFromLastStuck = Math.hypot(botTarget.x - brain.lastStuckZoneX, botTarget.y - brain.lastStuckZoneY);
+      if (distFromLastStuck < 60) {
+        brain.stuckRepeatCount++;
+      } else {
+        brain.stuckRepeatCount = 1;
+        brain.lastStuckZoneX = botTarget.x;
+        brain.lastStuckZoneY = botTarget.y;
+      }
+
+      // 2+ zaciecia w tym samym miejscu: zamiast podskakiwac w miejscu, przelacz kierunek na przeciwna krawedz wyspy
+      if (brain.stuckRepeatCount >= 2) {
+        const flipDir = -(brain.verticalFlankDir || moveDir || 1);
+        brain.verticalFlankDir = flipDir;
+        brain.verticalFlankLockTimer = 78;
+        brain.unstuckDir = flipDir;
+        brain.unstuckActionTimer = 46;
+        brain.stuckRepeatCount = 0;
+        brain.stuckWindowFrames = 0;
+        brain.stuckAnchorX = botTarget.x;
+        brain.stuckAnchorY = botTarget.y;
+        bKeys.up = false;
+        bKeys.left = flipDir < 0;
+        bKeys.right = flipDir > 0;
+        applyFacingHysteresis(botTarget, flipDir, brain, false);
+        botTarget._stuckTimer = 0;
+        return false;
+      }
+    }
+
     if (botTarget.onGround && !botTarget.isJumping) {
       if (botClassId === 'ENFORCER' && (botTarget.enforcerBlastCooldown || 0) <= 0) {
         triggerEnforcerBlastJump(botTarget, moveDir * 0.75, spawnGrass);

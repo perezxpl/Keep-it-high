@@ -202,15 +202,40 @@ export function ensureBotBrainState(botTarget) {
     rescueTargetY: botTarget.y || 1000,
     rescuePulseCounter: 0,
 
+    overheadBlocked: false,
+    overheadCeilingY: -Infinity,
+    overheadExitX: 0,
+    overheadObstacleMinX: 0,
+    overheadObstacleMaxX: 0,
+    overheadObstacleTopY: 0,
+    underhangEscapeDir: 0,
+    underhangLockTimer: 0,
+    lastOverhangClearTimer: 0,
+    lastOverhangMinX: 0,
+    lastOverhangMaxX: 0,
+    lastOverhangTopY: 0,
+    lastOverhangExitDir: 0,
+
     edgeCliffAhead: false,
+    edgeStatus: 'SAFE_WALK',
+    edgeDropSurfaceY: Infinity,
     edgeBrakeTimer: 0,
     edgeTurnDir: 0,
+
+    verticalFlankMode: 'NONE',
+    verticalFlankDir: 0,
+    verticalFlankTargetX: botTarget.x || 2000,
+    verticalFlankOriginY: botTarget.y || 1000,
+    verticalFlankLockTimer: 0,
 
     stuckAnchorX: botTarget.x || 0,
     stuckAnchorY: botTarget.y || 0,
     stuckWindowFrames: 0,
     unstuckActionTimer: 0,
     unstuckDir: 0,
+    stuckRepeatCount: 0,
+    lastStuckZoneX: 0,
+    lastStuckZoneY: 0,
 
     facingLockTimer: 0,
     desiredFacing: botTarget.facing || 1,
@@ -260,7 +285,7 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
       : (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS) ? window.ARENA_PLATFORMS : []);
     for (let i = 0; i < plats.length; i++) {
       const plat = plats[i];
-      if (!plat || plat.isClosedPolygon || plat.solid === false || plat.isWall || plat.intact === false) continue;
+      if (!plat || plat.isClosedPolygon || plat.solid === false || plat.isWall || plat.isVine || plat.intact === false) continue;
       if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
       const pLeft = plat.x || 0;
       const pWidth = plat.width || plat.w || 0;
@@ -377,29 +402,443 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
   return closestTopY < Infinity ? closestTopY : 1000;
 }
 
+function getArenaHorizontalWidth(effectiveId) {
+  if (isArena1Id(effectiveId) || isArena2Id(effectiveId)) return 4000;
+  if (isArena3Id(effectiveId)) return 4400;
+  if (isArena4Id(effectiveId)) return 3200;
+  if (isArena5Id(effectiveId)) return 1600;
+  const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  return (cur && typeof cur.width === 'number') ? cur.width : 4000;
+}
+
 /**
- * Sonda wyprzedzajaca krawedz (look-ahead 45..85 px): wykrywa urwisko lub smiertelny spadek przed botem.
+ * Bezalokacyjnie wyznacza dolna krawedz (sufit/brzuch) wielokata na linii x = px,
+ * ktora blokuje lot w gore z headY do topLimitY. Zwraca Y sufitu lub -Infinity.
  */
-export function checkLookAheadEdge(botTarget, moveDir, arenaId = '') {
-  if (!botTarget || !moveDir) return false;
+function getPolygonCeilingYAtX(poly, px, headY, topLimitY) {
+  const n = poly.length;
+  let polyMinY = Infinity;
+  let polyMaxY = -Infinity;
+  let hits = 0;
+
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const c = poly[(i + 1) % n];
+    const minEx = a.x < c.x ? a.x : c.x;
+    const maxEx = a.x > c.x ? a.x : c.x;
+    if (px < minEx || px > maxEx) continue;
+
+    const dx = c.x - a.x;
+    if (Math.abs(dx) <= 1e-6) {
+      if (a.y < polyMinY) polyMinY = a.y;
+      if (a.y > polyMaxY) polyMaxY = a.y;
+      if (c.y < polyMinY) polyMinY = c.y;
+      if (c.y > polyMaxY) polyMaxY = c.y;
+      hits++;
+    } else {
+      const t = (px - a.x) / dx;
+      const ey = a.y + t * (c.y - a.y);
+      if (ey < polyMinY) polyMinY = ey;
+      if (ey > polyMaxY) polyMaxY = ey;
+      hits++;
+    }
+  }
+
+  if (hits === 0 || polyMinY > polyMaxY) return -Infinity;
+  // Wyklucz gore, na ktorej bot stoi (jej szczyt lezy ponizej glowy)
+  if (polyMinY >= headY - 4) return -Infinity;
+  if (polyMaxY <= headY + 18 && polyMaxY >= topLimitY) {
+    return polyMaxY;
+  }
+  return -Infinity;
+}
+
+/**
+ * Bezalokacyjnie sprawdza, czy punkt (px, py) koliduje z inna gora ARENA_1 (blokada wylotu bocznego).
+ */
+function isPointInsideOtherArena1Mountain(px, py, ignoreIndex) {
+  for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
+    if (mIdx === ignoreIndex) continue;
+    const m = ARENA_1_MOUNTAINS[mIdx];
+    if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
+    const b = m._polyBounds;
+    if (b && (px < b.minX - 10 || px > b.maxX + 10 || py < b.minY - 10 || py > b.maxY + 10)) continue;
+
+    const poly = m.polygon;
+    const n = poly.length;
+    let polyMinY = Infinity;
+    let polyMaxY = -Infinity;
+    let hits = 0;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const c = poly[(i + 1) % n];
+      const minEx = a.x < c.x ? a.x : c.x;
+      const maxEx = a.x > c.x ? a.x : c.x;
+      if (px < minEx || px > maxEx) continue;
+      const dx = c.x - a.x;
+      const ey = Math.abs(dx) <= 1e-6 ? a.y : (a.y + ((px - a.x) / dx) * (c.y - a.y));
+      if (ey < polyMinY) polyMinY = ey;
+      if (ey > polyMaxY) polyMaxY = ey;
+      hits++;
+    }
+    if (hits > 0 && py >= polyMinY - 14 && py <= polyMaxY + 14) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Sprawdza pionowy korytarz nad glowa bota (ARENA_1 poligony oraz ARENA_2..5 solidne platformy).
+ * Gdy nad botem znajduje sie lita skala/sufit (np. brzuch a1_torn_lower), wyznacza najblizszy czysty
+ * wylot poziomy (obsMinX - 65 lub obsMaxX + 65) i utrzymuje histereze kierunku ucieczki (~0.85 s).
+ * Zwraca true jesli korytarz nad glowa jest czysty, false jesli zablokowany nawisem.
+ */
+export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrain = null) {
+  if (!botTarget || botTarget.isDead) {
+    if (outBrain) {
+      outBrain.overheadBlocked = false;
+      outBrain.overheadCeilingY = -Infinity;
+    }
+    return true;
+  }
+
+  const effectiveId = resolveArenaId(arenaId);
+  const bW = botTarget.w || 24;
+  const bH = botTarget.h || 70;
+  const botCenterX = botTarget.x + bW * 0.5;
+  const headY = botTarget.y;
+  const botCenterY = headY + bH * 0.5;
+  const desiredTop = (typeof targetY === 'number' && !isNaN(targetY))
+    ? Math.max(headY - 340, Math.min(targetY, headY - 180))
+    : (headY - 180);
+
+  let blocked = false;
+  let lowestCeilingY = -Infinity;
+  let obsMinX = 0;
+  let obsMaxX = 0;
+  let obsTopY = headY - 180;
+  let obsMountainIdx = -1;
+
+  if (isArena1Id(effectiveId)) {
+    for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
+      const m = ARENA_1_MOUNTAINS[mIdx];
+      if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
+      const b = m._polyBounds;
+      if (b) {
+        if (botCenterX + 24 < b.minX || botCenterX - 24 > b.maxX) continue;
+        if (b.maxY < desiredTop || b.minY >= headY - 4) continue;
+      }
+
+      const poly = m.polygon;
+      let hitCeil = getPolygonCeilingYAtX(poly, botCenterX, headY, desiredTop);
+      const hitL = getPolygonCeilingYAtX(poly, botCenterX - 22, headY, desiredTop);
+      const hitR = getPolygonCeilingYAtX(poly, botCenterX + 22, headY, desiredTop);
+      if (hitL > hitCeil) hitCeil = hitL;
+      if (hitR > hitCeil) hitCeil = hitR;
+
+      if (hitCeil !== -Infinity && hitCeil > lowestCeilingY) {
+        blocked = true;
+        lowestCeilingY = hitCeil;
+        obsMountainIdx = mIdx;
+        if (b) {
+          obsMinX = b.minX;
+          obsMaxX = b.maxX;
+          obsTopY = b.minY;
+        } else {
+          let mnX = Infinity;
+          let mxX = -Infinity;
+          let mnY = Infinity;
+          for (let p = 0; p < poly.length; p++) {
+            if (poly[p].x < mnX) mnX = poly[p].x;
+            if (poly[p].x > mxX) mxX = poly[p].x;
+            if (poly[p].y < mnY) mnY = poly[p].y;
+          }
+          obsMinX = mnX;
+          obsMaxX = mxX;
+          obsTopY = mnY;
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(ARENA_PLATFORMS)) {
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const plat = ARENA_PLATFORMS[i];
+      if (!plat || plat.isClosedPolygon || plat.solid === false || plat.isVine || plat.isCover || plat.intact === false) continue;
+      if (plat.isDropThrough === true || plat.type === 'catwalk' || plat.type === 'cyber_catwalk') continue;
+      const pLeft = plat.x || 0;
+      const pRight = pLeft + (plat.w || plat.width || 0);
+      if (botCenterX + 20 < pLeft || botCenterX - 20 > pRight) continue;
+      const pTop = typeof plat.y === 'number' ? plat.y : 0;
+      const pBottom = pTop + (plat.h || plat.thickness || 24);
+      if (pTop >= headY - 4) continue;
+      if (pBottom <= headY + 18 && pBottom >= desiredTop && pBottom > lowestCeilingY) {
+        blocked = true;
+        lowestCeilingY = pBottom;
+        obsMinX = pLeft;
+        obsMaxX = pRight;
+        obsTopY = pTop;
+        obsMountainIdx = -1;
+      }
+    }
+  }
+
+  if (!blocked) {
+    if (outBrain) {
+      outBrain.overheadBlocked = false;
+      outBrain.overheadCeilingY = -Infinity;
+      outBrain.underhangLockTimer = 0;
+    }
+    return true;
+  }
+
+  const arenaW = getArenaHorizontalWidth(effectiveId);
+  const rawLeftX = obsMinX - 65;
+  const rawRightX = obsMaxX + 65;
+  const leftInBounds = rawLeftX >= 45;
+  const rightInBounds = rawRightX <= arenaW - 45;
+  const isA1 = isArena1Id(effectiveId);
+  const leftClear = leftInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawLeftX, botCenterY, obsMountainIdx));
+  const rightClear = rightInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawRightX, botCenterY, obsMountainIdx));
+
+  let chosenDir = 0;
+  if (outBrain && outBrain.underhangLockTimer > 0 && outBrain.underhangEscapeDir !== 0) {
+    if (outBrain.underhangEscapeDir < 0 && leftClear) chosenDir = -1;
+    else if (outBrain.underhangEscapeDir > 0 && rightClear) chosenDir = 1;
+  }
+
+  if (chosenDir === 0) {
+    const distLeft = Math.abs(botCenterX - rawLeftX);
+    const distRight = Math.abs(rawRightX - botCenterX);
+    if (leftClear && !rightClear) {
+      chosenDir = -1;
+    } else if (rightClear && !leftClear) {
+      chosenDir = 1;
+    } else if (Math.abs(distLeft - distRight) < 60 && typeof botTarget.lastTargetX === 'number') {
+      chosenDir = (botTarget.lastTargetX < botCenterX) ? -1 : 1;
+    } else {
+      chosenDir = (distLeft <= distRight) ? -1 : 1;
+    }
+    if (outBrain) {
+      outBrain.underhangEscapeDir = chosenDir;
+      outBrain.underhangLockTimer = 52;
+    }
+  }
+
+  const exitX = chosenDir < 0
+    ? Math.max(45, rawLeftX)
+    : Math.min(arenaW - 45, rawRightX);
+
+  if (outBrain) {
+    outBrain.overheadBlocked = true;
+    outBrain.overheadCeilingY = lowestCeilingY;
+    outBrain.overheadExitX = exitX;
+    outBrain.overheadObstacleMinX = obsMinX;
+    outBrain.overheadObstacleMaxX = obsMaxX;
+    outBrain.overheadObstacleTopY = obsTopY;
+    outBrain.lastOverhangMinX = obsMinX;
+    outBrain.lastOverhangMaxX = obsMaxX;
+    outBrain.lastOverhangTopY = obsTopY;
+    outBrain.lastOverhangExitDir = chosenDir;
+    outBrain.lastOverhangClearTimer = 60;
+  }
+  return false;
+}
+
+/**
+ * Klasyfikuje krawedz przed botem (look-ahead 48..110 px):
+ * - 'SAFE_WALK': ciagle podloze,
+ * - 'DROP_TO_LEDGE': bezpieczny zeskok na nizsza chodzona polke (<= 520 px nizej),
+ * - 'ABYSS_CLIFF': prawdziwa przepasc / smiertelny spadek (> 520 px lub null).
+ */
+export function evaluateLookAheadEdge(botTarget, moveDir, arenaId = '', outBrain = null) {
+  if (!botTarget || !moveDir) {
+    if (outBrain) {
+      outBrain.edgeStatus = 'SAFE_WALK';
+      outBrain.edgeDropSurfaceY = Infinity;
+    }
+    return 'SAFE_WALK';
+  }
   const effectiveId = resolveArenaId(arenaId);
   const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
   const feetY = botTarget.y + (botTarget.h || 70);
   const speed = Math.abs(botTarget.vx || 0);
-  const lookDist = Math.max(45, Math.min(85, 50 + speed * 6));
+  const lookDist = Math.max(48, Math.min(85, 50 + speed * 6));
 
   const probeFarX = botCenterX + moveDir * lookDist;
   const probeNearX = botCenterX + moveDir * (lookDist * 0.62);
 
-  const surfFar = getWalkableSurfaceBelow(probeFarX, feetY, effectiveId);
-  if (surfFar === null || (surfFar - feetY) > 175) {
-    return true;
-  }
   const surfNear = getWalkableSurfaceBelow(probeNearX, feetY, effectiveId);
-  if (surfNear === null || (surfNear - feetY) > 175) {
-    return true;
+  const surfFar = getWalkableSurfaceBelow(probeFarX, feetY, effectiveId);
+
+  if (surfNear !== null && (surfNear - feetY) <= 175 && surfFar !== null && (surfFar - feetY) <= 175) {
+    if (outBrain) {
+      outBrain.edgeStatus = 'SAFE_WALK';
+      outBrain.edgeDropSurfaceY = surfFar;
+    }
+    return 'SAFE_WALK';
   }
-  return false;
+
+  // Sprawdz czy 55..110 px przed krawedzia istnieje bezpieczna nizsza polka (<= 520 px w dol)
+  let bestDropY = Infinity;
+  if (surfFar !== null && (surfFar - feetY) <= 520) {
+    bestDropY = surfFar;
+  }
+  for (let d = 60; d <= 110; d += 25) {
+    const s = getWalkableSurfaceBelow(botCenterX + moveDir * d, feetY, effectiveId);
+    if (s !== null && (s - feetY) <= 520 && s < bestDropY) {
+      bestDropY = s;
+    }
+  }
+
+  if (bestDropY < Infinity) {
+    if (outBrain) {
+      outBrain.edgeStatus = 'DROP_TO_LEDGE';
+      outBrain.edgeDropSurfaceY = bestDropY;
+    }
+    return 'DROP_TO_LEDGE';
+  }
+
+  if (outBrain) {
+    outBrain.edgeStatus = 'ABYSS_CLIFF';
+    outBrain.edgeDropSurfaceY = Infinity;
+  }
+  return 'ABYSS_CLIFF';
+}
+
+/**
+ * Sonda wyprzedzajaca krawedz (kompatybilna wstecznie): true dla urwiska lub zeskoku (nie-SAFE_WALK).
+ */
+export function checkLookAheadEdge(botTarget, moveDir, arenaId = '') {
+  return evaluateLookAheadEdge(botTarget, moveDir, arenaId, null) !== 'SAFE_WALK';
+}
+
+/**
+ * Dla trybu obejscia pionowego (cel pietro nizej bez LOS): wyznacza krawedz biezacej wyspy/platformy
+ * z priorytetem bezpiecznego zeskoku na nizsza polke (DROP_TO_LEDGE) i zapisuje w outBrain.
+ */
+export function findCurrentIslandDropTarget(botTarget, targetX, targetY, arenaId = '', outBrain = null) {
+  if (!botTarget) return targetX;
+  const effectiveId = resolveArenaId(arenaId);
+  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const feetY = botTarget.y + (botTarget.h || 70);
+  const arenaW = getArenaHorizontalWidth(effectiveId);
+
+  let islandMinX = botCenterX - 180;
+  let islandMaxX = botCenterX + 180;
+  let foundIsland = false;
+
+  if (isArena1Id(effectiveId)) {
+    let bestVertDist = Infinity;
+    for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
+      const m = ARENA_1_MOUNTAINS[mIdx];
+      if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
+      const b = m._polyBounds;
+      if (b && (botCenterX < b.minX - 18 || botCenterX > b.maxX + 18)) continue;
+      if (b && (feetY < b.minY - 60 || feetY > b.maxY + 24)) continue;
+
+      const poly = m.polygon;
+      const n = poly.length;
+      const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i];
+        const c = poly[(i + 1) % n];
+        const minEx = a.x < c.x ? a.x : c.x;
+        const maxEx = a.x > c.x ? a.x : c.x;
+        if (botCenterX < minEx - 10 || botCenterX > maxEx + 10) continue;
+        const dx = c.x - a.x;
+        if (Math.abs(dx) <= 1e-4) continue;
+        const norm = getPolygonEdgeOutwardNormal(poly, i, windingSign);
+        if (!norm || norm.ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
+        const t = Math.max(0, Math.min(1, (botCenterX - a.x) / dx));
+        const edgeY = a.y + t * (c.y - a.y);
+        const vDist = Math.abs(edgeY - feetY);
+        if (vDist < 55 && vDist < bestVertDist) {
+          bestVertDist = vDist;
+          foundIsland = true;
+          if (b) {
+            islandMinX = b.minX;
+            islandMaxX = b.maxX;
+          }
+        }
+      }
+    }
+  } else if (Array.isArray(ARENA_PLATFORMS)) {
+    let bestVertDist = Infinity;
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const plat = ARENA_PLATFORMS[i];
+      if (!plat || plat.solid === false || plat.isWall || plat.isVine || plat.intact === false) continue;
+      const pLeft = plat.x || 0;
+      const pRight = pLeft + (plat.w || plat.width || 0);
+      if (botCenterX < pLeft - 12 || botCenterX > pRight + 12) continue;
+      const pTop = (plat.isSlope || Array.isArray(plat.surfacePoints))
+        ? getPlatformSurfaceY(plat, botCenterX, 1200)
+        : (plat.y ?? 900);
+      const vDist = Math.abs(pTop - feetY);
+      if (vDist < 48 && vDist < bestVertDist) {
+        bestVertDist = vDist;
+        foundIsland = true;
+        islandMinX = pLeft;
+        islandMaxX = pRight;
+      }
+    }
+  }
+
+  const leftEdgeX = Math.max(45, islandMinX - 45);
+  const rightEdgeX = Math.min(arenaW - 45, islandMaxX + 45);
+
+  const leftEdgeSurf = getWalkableSurfaceBelow(islandMinX + 24, feetY - 80, effectiveId);
+  const rightEdgeSurf = getWalkableSurfaceBelow(islandMaxX - 24, feetY - 80, effectiveId);
+  const leftRefY = leftEdgeSurf !== null ? Math.max(feetY, leftEdgeSurf) : feetY;
+  const rightRefY = rightEdgeSurf !== null ? Math.max(feetY, rightEdgeSurf) : feetY;
+
+  const leftDropSurf1 = getWalkableSurfaceBelow(leftEdgeX, leftRefY + 12, effectiveId);
+  const leftDropSurf2 = getWalkableSurfaceBelow(Math.max(45, leftEdgeX - 35), leftRefY + 12, effectiveId);
+  const leftDropY = (leftDropSurf1 !== null && (leftDropSurf1 - leftRefY) <= 540)
+    ? leftDropSurf1
+    : ((leftDropSurf2 !== null && (leftDropSurf2 - leftRefY) <= 540) ? leftDropSurf2 : null);
+
+  const rightDropSurf1 = getWalkableSurfaceBelow(rightEdgeX, rightRefY + 12, effectiveId);
+  const rightDropSurf2 = getWalkableSurfaceBelow(Math.min(arenaW - 45, rightEdgeX + 35), rightRefY + 12, effectiveId);
+  const rightDropY = (rightDropSurf1 !== null && (rightDropSurf1 - rightRefY) <= 540)
+    ? rightDropSurf1
+    : ((rightDropSurf2 !== null && (rightDropSurf2 - rightRefY) <= 540) ? rightDropSurf2 : null);
+
+  const leftValid = leftEdgeX >= 50 && leftDropY !== null;
+  const rightValid = rightEdgeX <= arenaW - 50 && rightDropY !== null;
+
+  let chosenDir = 0;
+  if (outBrain && outBrain.verticalFlankLockTimer > 0 && outBrain.verticalFlankDir !== 0) {
+    if (outBrain.verticalFlankDir < 0 && (leftValid || !rightValid)) chosenDir = -1;
+    else if (outBrain.verticalFlankDir > 0 && (rightValid || !leftValid)) chosenDir = 1;
+  }
+
+  if (chosenDir === 0) {
+    if (leftValid && !rightValid) {
+      chosenDir = -1;
+    } else if (rightValid && !leftValid) {
+      chosenDir = 1;
+    } else {
+      const tx = (typeof targetX === 'number' && !isNaN(targetX)) ? targetX : botCenterX;
+      const costLeft = Math.abs(botCenterX - leftEdgeX) + Math.abs(tx - leftEdgeX) * 0.65;
+      const costRight = Math.abs(rightEdgeX - botCenterX) + Math.abs(tx - rightEdgeX) * 0.65;
+      chosenDir = costLeft <= costRight ? -1 : 1;
+    }
+    if (outBrain) {
+      outBrain.verticalFlankDir = chosenDir;
+      outBrain.verticalFlankLockTimer = 60;
+      if (foundIsland) {
+        outBrain.verticalFlankOriginY = feetY;
+      }
+    }
+  }
+
+  const chosenTargetX = chosenDir < 0 ? leftEdgeX : rightEdgeX;
+  if (outBrain) {
+    outBrain.verticalFlankTargetX = chosenTargetX;
+  }
+  return chosenTargetX;
 }
 
 /**
@@ -419,12 +858,14 @@ export function hasJumpableIslandAhead(botCenterX, feetY, moveDir, arenaId = '')
 
 /**
  * Wyznacza najblizsza bezpieczna polke/platforme ratunkowa i zapisuje ja bezalokacyjnie w outBrain.
+ * Premiuje polki bez zablokowanego nawisu miedzy botem a docelowa polka (lub uwzglednia koszt objazdu).
  */
 export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain = null) {
   const effectiveId = resolveArenaId(arenaId);
   let bestX = isArena4Id(effectiveId) ? 1600 : (isArena5Id(effectiveId) ? 800 : 2000);
   let bestY = isArena1Id(effectiveId) ? 1850 : 900;
   let bestCost = Infinity;
+  const headY = feetY - 70;
 
   if (isArena1Id(effectiveId)) {
     const ledges = getArena1WalkableLedges();
@@ -435,10 +876,31 @@ export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain =
       const dx = Math.abs(clampedX - botCenterX);
       const dy = l.surfaceY - feetY;
       let vertCost;
-      if (dy < -320) vertCost = Math.abs(dy) * 3.4;
-      else if (dy < -40) vertCost = Math.abs(dy) * 1.45;
+      if (dy < -360) vertCost = Math.abs(dy) * 3.1;
+      else if (dy < -40) vertCost = Math.abs(dy) * 1.15;
+      else if (dy > 320) vertCost = 320 * 0.35 + (dy - 320) * 0.95;
       else vertCost = dy * 0.35;
-      const cost = dx + vertCost;
+
+      // Kara za lita skale / nawis bezposrednio nad botem blokujaca pionowy lot na te polke
+      let overhangPenalty = 0;
+      if (dy < -16) {
+        const probeTopY = l.surfaceY - 20;
+        for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
+          const m = ARENA_1_MOUNTAINS[mIdx];
+          if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
+          const b = m._polyBounds;
+          if (b && (botCenterX < b.minX - 16 || botCenterX > b.maxX + 16 || b.maxY < probeTopY || b.minY >= headY - 4)) continue;
+          const ceilY = getPolygonCeilingYAtX(m.polygon, botCenterX, headY, probeTopY);
+          if (ceilY !== -Infinity) {
+            const obsMinX = b ? b.minX : l.minX;
+            const obsMaxX = b ? b.maxX : l.maxX;
+            const detour = Math.min(Math.abs(botCenterX - (obsMinX - 65)), Math.abs(botCenterX - (obsMaxX + 65)));
+            overhangPenalty = Math.max(overhangPenalty, detour * 1.45 + 220);
+          }
+        }
+      }
+
+      const cost = dx + vertCost + overhangPenalty;
       if (cost < bestCost) {
         bestCost = cost;
         bestX = clampedX;
@@ -472,7 +934,18 @@ export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain =
       const dx = Math.abs(clampedX - botCenterX);
       const dy = topY - feetY;
       const vertCost = dy < -260 ? Math.abs(dy) * 3.0 : (dy < -30 ? Math.abs(dy) * 1.4 : dy * 0.35);
-      const cost = dx + vertCost;
+
+      let overhangPenalty = 0;
+      if (dy < -16 && !plat.isDropThrough && plat.type !== 'catwalk' && plat.type !== 'cyber_catwalk') {
+        const pRight = pLeft + w;
+        const pBottom = topY + (plat.h || plat.thickness || 24);
+        if (botCenterX >= pLeft - 14 && botCenterX <= pRight + 14 && pBottom <= headY + 18) {
+          const detour = Math.min(Math.abs(botCenterX - (pLeft - 65)), Math.abs(botCenterX - (pRight + 65)));
+          overhangPenalty = detour * 1.45 + 220;
+        }
+      }
+
+      const cost = dx + vertCost + overhangPenalty;
       if (cost < bestCost) {
         bestCost = cost;
         bestX = clampedX;

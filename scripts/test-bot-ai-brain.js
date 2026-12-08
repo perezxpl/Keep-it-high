@@ -98,7 +98,7 @@ setupEnv();
 
 await import('../js/config.js');
 await import('../js/world.js');
-const { switchArena } = await import('../js/obstacles.js');
+const { switchArena, checkPlayerPlatformLanding } = await import('../js/obstacles.js');
 const { deathmatchState, DEATHMATCH_PHASES } = await import('../js/deathmatch/state.js');
 const { camera } = await import('../js/camera.js');
 const { ARENA_1_COVERS, ARENA_1_MOUNTAINS } = await import('../js/arenas/arena1/layout.js');
@@ -119,7 +119,7 @@ const {
   updateBotBrain,
   applyBotClassAndConfig
 } = await import('../js/bot.js');
-const { ensureBotBrainState, checkLookAheadEdge } = await import('../js/botSensors.js');
+const { ensureBotBrainState, checkLookAheadEdge, evaluateLookAheadEdge, checkOverheadClearance } = await import('../js/botSensors.js');
 const { lobbyHubState, applyLobbyBotDifficultyPolicy } = await import('../js/ui/lobbyHub.js');
 const { wsState } = await import('../js/networkWebSocket.js');
 
@@ -143,6 +143,8 @@ function resetCombatant(c, x, y, team = 'CYAN', facing = 1) {
   c.aimX = x + (c.w || 24) * 0.5 + facing * 160;
   c.aimY = y + 20;
   c.onGround = true;
+  c.currentGroundY = y + (c.h || 70);
+  c.currentPlatform = null;
   c.isJumping = false;
   c.isJetpacking = false;
   c.jetFuel = 100;
@@ -330,6 +332,7 @@ async function run() {
     assert.strictEqual(victimBot.facing, -1, 'Po uplywie ludzkiego czasu reakcji bot musi obrocic sie do napastnika za plecami');
 
     // 4B. Granat 2.5s pod nogami uruchamia EVADE_HAZARD
+    activeProjectiles.length = 0;
     setBotDifficulty('hard');
     const evadeBot = createBotInstance(2, true);
     applyBotClassAndConfig(evadeBot, 'STRIKER', 'ORANGE');
@@ -337,6 +340,8 @@ async function run() {
     const gren = new AeroSuperGrenade(backAttacker, 1085, 1875);
     gren.x = 1085;
     gren.y = 1875;
+    gren.vx = 0;
+    gren.vy = 0;
     gren.fuse = 120;
     activeProjectiles.push(gren);
 
@@ -449,7 +454,109 @@ async function run() {
     assert.strictEqual(getBotDifficulty(), 'medium');
   }
 
-  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
+  console.log('--- TEST 7: Ucieczka spod brzucha a1_torn_lower (ARENA_1, pelna fizyka poligonow, <= 240 klatek) ---');
+  {
+    setBotDifficulty('medium');
+    const underBot = createBotInstance(0, true);
+    applyBotClassAndConfig(underBot, 'STRIKER', 'ORANGE');
+    const startX = 2220;
+    const startY = 2380;
+    resetCombatant(underBot, startX, startY, 'ORANGE', 1);
+    underBot.onGround = false;
+    underBot.isJumping = true;
+    underBot.vy = 1.0;
+    underBot.jetFuel = 100;
+    underBot.jetMax = 100;
+
+    const farEnemy = createBotInstance(1, true);
+    resetCombatant(farEnemy, 2900, 1700, 'CYAN', -1);
+
+    const br = ensureBotBrainState(underBot);
+    const clearAtStart = checkOverheadClearance(underBot, 2100, 'ARENA_1', br);
+    assert.strictEqual(clearAtStart, false, 'checkOverheadClearance musi wykryc brzuch a1_torn_lower nad glowa bota');
+    assert.strictEqual(br.overheadBlocked, true, 'Flaga overheadBlocked musi byc true pod nawisem a1_torn_lower');
+
+    let minXReached = underBot.x;
+    let landedOnSafeLedge = false;
+    let clearFrame = -1;
+    for (let f = 0; f < 240; f++) {
+      updateBotBrain(null, farEnemy, 3960, () => {}, underBot, [farEnemy, underBot]);
+      checkPlayerPlatformLanding(underBot, 3960);
+      if (underBot.x < minXReached) minXReached = underBot.x;
+      if (clearFrame === -1 && !br.overheadBlocked) clearFrame = f;
+      if (underBot.onGround && underBot.y < 2300) {
+        landedOnSafeLedge = true;
+        break;
+      }
+    }
+    const endX = Math.round(underBot.x);
+    const endY = Math.round(underBot.y);
+    console.log(`[TEST 7] start=(${startX}, ${startY}) -> end=(${endX}, ${endY}), minX=${Math.round(minXReached)}, clearFrame=${clearFrame}, onGround=${underBot.onGround}, fuel=${Math.round(underBot.jetFuel)}`);
+
+    assert.strictEqual(underBot.isDead, false, 'Bot pod nawisem a1_torn_lower nie moze zginac w przepasci');
+    assert.ok(minXReached < 2030, `Bot musi wyleciec poziomo poza obrys a1_torn_lower (minX=2030), osiagnal minX=${Math.round(minXReached)}`);
+    assert.ok(landedOnSafeLedge || underBot.y < 2220, `Bot musi wyladowac na gornej polce lub wzniesc sie powyzej brzucha gory, end=(${endX},${endY}), onGround=${underBot.onGround}`);
+  }
+
+  console.log('--- TEST 8: Zejscie z a1_torn_upper do wroga na a1_torn_lower i odzyskanie LOS (<= 240 klatek) ---');
+  {
+    setBotDifficulty('medium');
+    const upperBot = createBotInstance(0, true);
+    applyBotClassAndConfig(upperBot, 'STRIKER', 'ORANGE');
+    const startX = 2640;
+    const startY = 1518;
+    resetCombatant(upperBot, startX, startY, 'ORANGE', -1);
+
+    const lowerEnemy = createBotInstance(1, true);
+    const enemyX = 2580;
+    const enemyY = 2096;
+    resetCombatant(lowerEnemy, enemyX, enemyY, 'CYAN', -1);
+
+    // Sprawdz tez klasyfikacje krawedzi DROP_TO_LEDGE na lewej krawedzi a1_torn_upper
+    const probeBot = createBotInstance(2, true);
+    resetCombatant(probeBot, 2405, 1835, 'ORANGE', -1);
+    const edgeState = evaluateLookAheadEdge(probeBot, -1, 'ARENA_1', ensureBotBrainState(probeBot));
+    assert.strictEqual(edgeState, 'DROP_TO_LEDGE', 'Lewa krawedz a1_torn_upper nad a1_torn_lower musi zwracac DROP_TO_LEDGE');
+
+    const br = ensureBotBrainState(upperBot);
+    let initialNoLos = false;
+    let usedDropDown = false;
+    let descendedToLower = false;
+    let regainedLos = false;
+    let losFrame = -1;
+
+    for (let f = 0; f < 240; f++) {
+      // Utrzymaj wroga nieruchomo na a1_torn_lower
+      lowerEnemy.x = enemyX;
+      lowerEnemy.y = enemyY;
+      lowerEnemy.vx = 0;
+      lowerEnemy.vy = 0;
+      lowerEnemy.hp = 100;
+      lowerEnemy.isDead = false;
+
+      updateBotBrain(null, lowerEnemy, 3960, () => {}, upperBot, [lowerEnemy, upperBot]);
+      checkPlayerPlatformLanding(upperBot, 3960);
+      if (f === 0 && !br.hasLos) initialNoLos = true;
+      if (br.verticalFlankMode === 'DROP_DOWN') usedDropDown = true;
+      if (upperBot.y > 1960) descendedToLower = true;
+      if (descendedToLower && br.hasLos && upperBot.onGround) {
+        regainedLos = true;
+        losFrame = f;
+        break;
+      }
+    }
+    const endX = Math.round(upperBot.x);
+    const endY = Math.round(upperBot.y);
+    console.log(`[TEST 8] start=(${startX}, ${startY}) -> end=(${endX}, ${endY}), enemy=(${enemyX}, ${enemyY}), losFrame=${losFrame}, hasLos=${br.hasLos}, onGround=${upperBot.onGround}`);
+
+    assert.strictEqual(upperBot.isDead, false, 'Bot schodzacy z a1_torn_upper nie moze zginac');
+    assert.strictEqual(initialNoLos, true, 'Na starcie a1_torn_upper musi blokowac LOS miedzy botem a wrogiem na a1_torn_lower');
+    assert.strictEqual(usedDropDown, true, 'Bot bez LOS do wroga pietro nizej musi wejsc w tryb DROP_DOWN');
+    assert.strictEqual(descendedToLower, true, `Bot musi zejsc z gornej polki a1_torn_upper (endY=${endY})`);
+    assert.strictEqual(regainedLos, true, `Bot po zejsciu na a1_torn_lower musi odzyskac LOS do wroga (end=(${endX},${endY}))`);
+  }
+
+  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, nawisy, DROP_DOWN, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
 }
 
 run().catch((err) => {
