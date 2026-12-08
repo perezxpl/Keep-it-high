@@ -1759,32 +1759,39 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
       }, isNetConnected, isNetHost, { vx: clampedBulletImpVx, vy: bulletImpVy });
 
       const isShotgun = (b.weaponId === 'SHOTGUN' || b.weaponId === 'SAWED_OFF');
+      const isSniperWep = (b.weaponId === 'SNIPER' || b.isSniper);
+      const isRevolverWep = (b.weaponId === 'REVOLVER');
+      const hitWeaponType = isSniperWep ? 'sniper' : (isShotgun ? 'shotgun' : (isRevolverWep ? 'revolver' : 'bullet'));
+      const wasTargetAirborne = !closestChar.onGround;
+      const hitKineticCtx = { weaponType: hitWeaponType, dirX: b.vx, dirY: b.vy, isAirborne: wasTargetAirborne, victimVx: closestChar.vx || 0, victimVy: closestChar.vy || 0 };
 
-      // Odrzut kinetyczny celu
+      // Odrzut kinetyczny celu (na ziemi vs w locie + gradacja broni)
       if (!closestChar.isDead && closestChar.hp > 0) {
-        const pushFactor = b.bodyPush || (isShotgun ? 0.095 : 0.032);
-        closestChar.vx += b.vx * pushFactor;
+        const pushFactor = b.bodyPush || (isShotgun ? 0.11 : (isRevolverWep ? 0.08 : 0.032));
+        closestChar.vx += b.vx * pushFactor * (wasTargetAirborne ? 1.35 : 1.0);
         if (closestChar.isZombie) {
-          closestChar.knockbackVx = (closestChar.knockbackVx || 0) + b.vx * (isShotgun ? 0.32 : 0.12);
+          closestChar.knockbackVx = (closestChar.knockbackVx || 0) + b.vx * (isShotgun ? 0.36 : 0.12);
           closestChar.hitStunTimer = isShotgun ? 0.22 : 0.08;
         }
         if (isShotgun) {
-          closestChar.vy = Math.min(closestChar.vy, closestChar.vy * 0.8 - 0.85);
+          closestChar.vy = wasTargetAirborne ? (closestChar.vy + b.vy * 0.10 - 0.65) : Math.min(closestChar.vy, -1.6);
           triggerScreenShake(1.6);
+        } else if (isRevolverWep || isSniperWep) {
+          closestChar.vy += wasTargetAirborne ? (b.vy * 0.06) : -0.4;
         }
       }
 
       if (isHeadshot) {
         if (!helmetAbsorbed) {
           spawnBulletSparks(hitPtX, hitPtY, '#ef4444', 8);
-          spawnBloodSpurt(hitPtX, hitPtY, b.vx * 0.55, b.vy * 0.55, 12, 1.4);
+          spawnBloodSpurt(hitPtX, hitPtY, b.vx, b.vy, isSniperWep ? 16 : 12, isSniperWep ? 1.85 : 1.45, hitKineticCtx);
           playSound('hit_headshot', { x: hitPtX, y: hitPtY });
         }
-        triggerScreenShake(isShotgun ? 4.5 : 2.2);
+        triggerScreenShake(isShotgun ? 4.5 : (isSniperWep ? 3.5 : 2.2));
       } else {
         if (!vestAbsorbed) {
           spawnBulletSparks(hitPtX, hitPtY, '#ef4444', 4);
-          spawnBloodSpurt(hitPtX, hitPtY, b.vx * 0.35, b.vy * 0.35, 5, 0.8);
+          spawnBloodSpurt(hitPtX, hitPtY, b.vx, b.vy, isSniperWep ? 10 : (isShotgun ? 8 : 6), isSniperWep ? 1.65 : (isShotgun ? 1.25 : 0.95), hitKineticCtx);
           playSound('hit_flesh', { x: hitPtX, y: hitPtY });
         }
         if (isShotgun) triggerScreenShake(2.0);

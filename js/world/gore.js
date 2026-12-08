@@ -46,10 +46,70 @@ export {
 // =========================================================================
 // SYSTEM GORE: KREW, PLAMY, ODCIĘTA GŁOWA, GIBS I UPUSZCZONA BROŃ
 // =========================================================================
+export const MAX_BLOOD_PARTICLES = 64;
+export const MAX_BODY_GIBS = 22;
+export const MAX_HEAD_GIBS = 8;
+
 export const bloodParticles = [];
 export const headGibs = [];
 export const bodyGibs = [];
 export const droppedWeapons = [];
+
+export const KINETIC_GORE_TIERS = {
+  rocket:    { forceMult: 2.10, gibSpeedMin: 11.5, gibSpeedMax: 18.5, gibCount: 7, trailFrames: 42, bloodCount: 22, bloodSpeedMult: 1.90, spread: 0.72 },
+  airstrike: { forceMult: 2.15, gibSpeedMin: 12.0, gibSpeedMax: 19.0, gibCount: 7, trailFrames: 44, bloodCount: 22, bloodSpeedMult: 1.95, spread: 0.75 },
+  grenade:   { forceMult: 1.65, gibSpeedMin: 9.0,  gibSpeedMax: 15.0, gibCount: 6, trailFrames: 34, bloodCount: 18, bloodSpeedMult: 1.65, spread: 0.80 },
+  sniper:    { forceMult: 1.45, gibSpeedMin: 8.5,  gibSpeedMax: 13.5, gibCount: 2, trailFrames: 18, bloodCount: 16, bloodSpeedMult: 2.10, spread: 0.20 },
+  shotgun:   { forceMult: 1.40, gibSpeedMin: 7.5,  gibSpeedMax: 12.5, gibCount: 3, trailFrames: 16, bloodCount: 15, bloodSpeedMult: 1.55, spread: 0.62 },
+  revolver:  { forceMult: 1.25, gibSpeedMin: 6.5,  gibSpeedMax: 10.5, gibCount: 2, trailFrames: 12, bloodCount: 11, bloodSpeedMult: 1.42, spread: 0.34 },
+  heavy:     { forceMult: 1.20, gibSpeedMin: 6.0,  gibSpeedMax: 10.0, gibCount: 2, trailFrames: 10, bloodCount: 10, bloodSpeedMult: 1.32, spread: 0.40 },
+  bullet:    { forceMult: 1.00, gibSpeedMin: 4.5,  gibSpeedMax: 8.0,  gibCount: 1, trailFrames: 0,  bloodCount: 7,  bloodSpeedMult: 1.08, spread: 0.44 }
+};
+
+function resolveKineticVector(x, y, ctx = {}) {
+  let nx = 0;
+  let ny = 0;
+  if (typeof ctx.originX === 'number' && typeof ctx.originY === 'number') {
+    const dx = x - ctx.originX;
+    const dy = y - ctx.originY;
+    const d = Math.hypot(dx, dy);
+    if (d > 0.001) {
+      nx = dx / d;
+      ny = dy / d;
+    }
+  }
+  if (Math.hypot(nx, ny) < 0.001 && (typeof ctx.dirX === 'number' || typeof ctx.dirY === 'number')) {
+    const d = Math.hypot(ctx.dirX || 0, ctx.dirY || 0);
+    if (d > 0.001) {
+      nx = (ctx.dirX || 0) / d;
+      ny = (ctx.dirY || 0) / d;
+    }
+  }
+  if (Math.hypot(nx, ny) < 0.001) {
+    nx = (ctx.facing || 1) * 0.7;
+    ny = -0.7;
+  }
+  return { nx, ny };
+}
+
+function shapeGroundOrAirVelocity(nx, ny, speed, isAirborne, victimVx = 0, victimVy = 0) {
+  let vx = nx * speed;
+  let vy = ny * speed;
+  if (isAirborne) {
+    // Pelny wektor 360 stopni + dziedziczenie 50% pedu lecacej ofiary
+    vx += (victimVx || 0) * 0.50;
+    vy += (victimVy || 0) * 0.50;
+  } else {
+    // Cel na ziemi: odbicie fali od podloza -> naturalne podbicie w gore (-vy) + silny odrzut poziomy
+    if (vy > -1.2) {
+      vy = -Math.abs(vy) * 0.65 - Math.max(3.6, speed * 0.48);
+    } else {
+      vy -= Math.max(2.0, speed * 0.22);
+    }
+    vx = vx * 1.15 + (victimVx || 0) * 0.25;
+  }
+  return { vx, vy };
+}
 
 export function clearGore() {
   bloodParticles.length = 0;
@@ -59,26 +119,102 @@ export function clearGore() {
   droppedWeapons.length = 0;
 }
 
-export function spawnBloodSpurt(x, y, dirX, dirY, count = 10, speedMult = 1.0) {
+export function spawnBloodSpurt(x, y, dirX, dirY, count = 10, speedMult = 1.0, kineticCtx = null) {
   if (!CONFIG.GORE_ENABLED) return;
-  const clampedCount = Math.min(count, 10);
-  while (bloodParticles.length + clampedCount > 40 && bloodParticles.length > 0) {
+  const clampedCount = Math.min(count, 24);
+  while (bloodParticles.length + clampedCount > MAX_BLOOD_PARTICLES && bloodParticles.length > 0) {
     bloodParticles.shift();
   }
+  const hasCtx = kineticCtx && typeof kineticCtx === 'object';
+  const tier = hasCtx ? (KINETIC_GORE_TIERS[kineticCtx.weaponType || kineticCtx.damageKind || 'bullet'] || KINETIC_GORE_TIERS.bullet) : null;
+  const spreadRad = hasCtx && typeof kineticCtx.spread === 'number'
+    ? kineticCtx.spread
+    : (tier ? tier.spread : 0.85);
+  const isAirborne = hasCtx ? !!kineticCtx.isAirborne : false;
+  const victimVx = hasCtx ? (kineticCtx.victimVx || 0) : 0;
+  const victimVy = hasCtx ? (kineticCtx.victimVy || 0) : 0;
+  const { nx, ny } = hasCtx
+    ? resolveKineticVector(x, y, { ...kineticCtx, dirX: kineticCtx.dirX ?? dirX, dirY: kineticCtx.dirY ?? dirY })
+    : resolveKineticVector(x, y, { dirX, dirY });
+  const baseAngle = Math.atan2(ny, nx);
+  const effMult = speedMult * (tier ? (0.75 + tier.bloodSpeedMult * 0.25) : 1.0);
+
   for (let i = 0; i < clampedCount; i++) {
-    const spread = (Math.random() - 0.5) * 0.85;
-    const spd = (Math.random() * 4.5 + 2.0) * speedMult;
-    const baseAngle = Math.atan2(dirY, dirX) + spread;
+    const angle = baseAngle + (Math.random() - 0.5) * spreadRad * 2;
+    const spd = (Math.random() * 4.8 + 2.4) * effMult;
+    let vx = Math.cos(angle) * spd;
+    let vy = Math.sin(angle) * spd;
+    if (hasCtx) {
+      const shaped = shapeGroundOrAirVelocity(Math.cos(angle), Math.sin(angle), spd, isAirborne, victimVx, victimVy);
+      vx = shaped.vx;
+      vy = shaped.vy;
+    }
     bloodParticles.push({
       x: x + (Math.random() * 4 - 2),
       y: y + (Math.random() * 4 - 2),
-      vx: Math.cos(baseAngle) * spd,
-      vy: Math.sin(baseAngle) * spd,
+      vx,
+      vy,
       size: Math.random() * 2.6 + 1.8,
       life: 1.0,
-      decay: Math.random() * 0.008 + 0.006, // Szybsze opadanie i zanikanie
+      decay: Math.random() * 0.007 + 0.005,
       color: Math.random() < 0.35 ? '#7f1d1d' : (Math.random() < 0.7 ? '#991b1b' : '#b91c1c')
     });
+  }
+}
+
+export function spawnKineticGoreBurst(x, y, ctx = {}) {
+  if (!CONFIG.GORE_ENABLED) return;
+  const kind = ctx.weaponType || ctx.damageKind || 'bullet';
+  const tier = KINETIC_GORE_TIERS[kind] || KINETIC_GORE_TIERS.bullet;
+  const force = Math.max(0.35, Math.min(2.2, typeof ctx.force === 'number' ? ctx.force : 1.0));
+  const isAirborne = !!ctx.isAirborne;
+  const isLethal = !!ctx.isLethal;
+  const victimVx = ctx.victimVx || 0;
+  const victimVy = ctx.victimVy || 0;
+  const { nx, ny } = resolveKineticVector(x, y, ctx);
+
+  // 1. Kierunkowy rozbryzg krwi skalowany sila broni i stanem onGround/airborne
+  const bloodCount = Math.min(24, Math.max(4, Math.round(tier.bloodCount * (isLethal ? 1.25 : 0.72) * Math.min(1.3, force))));
+  spawnBloodSpurt(x, y, nx, ny, bloodCount, tier.bloodSpeedMult * (0.75 + force * 0.35), {
+    ...ctx,
+    dirX: nx,
+    dirY: ny,
+    isAirborne,
+    victimVx,
+    victimVy,
+    spread: tier.spread
+  });
+
+  // 2. Smiertelne rozczlonkowanie / szczatki z kinetyka ziemia vs powietrze + smuga krwi w locie
+  if (isLethal && (kind === 'rocket' || kind === 'airstrike' || kind === 'grenade' || ctx.spawnGibs)) {
+    const allTypes = ['arm', 'leg', 'torso_chunk', 'boot', 'pelvis', 'arm', 'torso_chunk'];
+    const gibCount = Math.min(allTypes.length, Math.max(2, Math.round(tier.gibCount * Math.min(1.25, 0.7 + force * 0.45))));
+    while (bodyGibs.length + gibCount > MAX_BODY_GIBS && bodyGibs.length > 0) {
+      bodyGibs.shift();
+    }
+    const baseAngle = Math.atan2(ny, nx);
+    for (let i = 0; i < gibCount; i++) {
+      const spread = (Math.random() - 0.5) * tier.spread * 2.1;
+      const ang = baseAngle + spread;
+      const spd = (tier.gibSpeedMin + Math.random() * (tier.gibSpeedMax - tier.gibSpeedMin)) * (0.72 + force * 0.35);
+      const shaped = shapeGroundOrAirVelocity(Math.cos(ang), Math.sin(ang), spd, isAirborne, victimVx, victimVy);
+      const rotBoost = isAirborne ? 0.42 : 0.62;
+      bodyGibs.push({
+        type: allTypes[i % allTypes.length],
+        x: x + (Math.random() * 12 - 6),
+        y: y + (Math.random() * 14 - 7),
+        vx: shaped.vx,
+        vy: shaped.vy,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * rotBoost),
+        facing: shaped.vx >= 0 ? 1 : -1,
+        visuals: ctx.visuals || {},
+        groundBounces: 0,
+        life: 300,
+        trailTimer: tier.trailFrames > 0 ? Math.round(tier.trailFrames * (0.75 + Math.random() * 0.45)) : 0
+      });
+    }
+    playSound('gore_gib', { x, y, gainScale: kind === 'rocket' || kind === 'airstrike' ? 1.2 : 1.05 });
   }
 }
 
@@ -167,10 +303,20 @@ export function spawnLimbGib(type, x, y, vx = 0, vy = 0, facing = 1, visuals = {
   playSound('gore_gib', { x, y, gainScale: 0.9 });
 }
 
-export function spawnBodyGibs(cx, cy, facing, visuals) {
+export function spawnBodyGibs(cx, cy, facing, visuals, kineticCtx = null) {
   if (!CONFIG.GORE_ENABLED) return;
+  if (kineticCtx && typeof kineticCtx === 'object') {
+    spawnKineticGoreBurst(cx, cy, {
+      ...kineticCtx,
+      facing,
+      visuals,
+      isLethal: true,
+      spawnGibs: true
+    });
+    return;
+  }
   const types = ['arm', 'leg', 'torso_chunk', 'boot', 'pelvis'];
-  while (bodyGibs.length + types.length > 16 && bodyGibs.length > 0) {
+  while (bodyGibs.length + types.length > MAX_BODY_GIBS && bodyGibs.length > 0) {
     bodyGibs.shift();
   }
   for (const t of types) {
@@ -183,14 +329,15 @@ export function spawnBodyGibs(cx, cy, facing, visuals) {
       vx: Math.cos(angle) * spd,
       vy: Math.sin(angle) * spd - 3.5,
       rot: Math.random() * Math.PI * 2,
-      vRot: (Math.random() - 0.5) * 0.35,
+      vRot: (Math.random() - 0.5) * 0.42,
       facing: Math.random() < 0.5 ? 1 : -1,
       visuals: visuals || {},
       groundBounces: 0,
-      life: 280
+      life: 280,
+      trailTimer: 26
     });
   }
-  spawnBloodSpurt(cx, cy, 0, -1, 35, 1.8);
+  spawnBloodSpurt(cx, cy, 0, -1, 20, 1.6);
   playSound('gore_gib', { x: cx, y: cy, gainScale: 1.15 });
 }
 
@@ -250,7 +397,7 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
   // Uaktualnij czas życia i alpha plam krwi (zanikanie po 5 sekundach)
   updateBloodDecals();
 
-  while (bloodParticles.length > 40) {
+  while (bloodParticles.length > MAX_BLOOD_PARTICLES) {
     bloodParticles.shift();
   }
 
@@ -304,7 +451,7 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
     }
   }
 
-  while (bloodParticles.length > 40) {
+  while (bloodParticles.length > MAX_BLOOD_PARTICLES) {
     bloodParticles.shift();
   }
 
@@ -387,69 +534,66 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
 
   for (let i = bodyGibs.length - 1; i >= 0; i--) {
     const bg = bodyGibs[i];
+    const prevX = bg.x;
+    const prevY = bg.y;
     bg.x += bg.vx;
     bg.y += bg.vy;
     bg.vy += CONFIG.GRAVITY;
     bg.rot += bg.vRot;
-    bg.vx *= 0.98;
+    bg.vx *= 0.985;
     bg.life--;
 
-    const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-    const isA3 = (curArena?.id === 'arena-3');
-    let baseGroundY = groundY;
-    let slope = 0;
-    if (isA3 && typeof getRiverbankGroundY === 'function') {
-      baseGroundY = getRiverbankGroundY(bg.x);
-      slope = (getRiverbankGroundY(bg.x + 4) - getRiverbankGroundY(bg.x - 4)) / 8;
-    }
-    const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(bg.x) : true;
-    let floorY = (!hasGround && !isA3) ? (groundY + 600) : (baseGroundY - 4);
-    let landed = false;
-    if (hasGround && bg.y >= floorY) {
-      landed = true;
-    } else if (Array.isArray(plats)) {
-      for (const plat of plats) {
-        if (!plat || plat.solid === false || plat.isWall) continue;
-        if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
-        const minX = plat.x !== undefined ? plat.x : 0;
-        const maxX = minX + (plat.w || 0);
-        if (bg.x >= minX && bg.x <= maxX) {
-          const topY = getSurfaceYForPlatform(plat, bg.x, groundY);
-          if (!isNaN(topY) && bg.y >= topY - 4 && bg.y <= topY + 8 && bg.vy > 0) {
-            floorY = topY - 4;
-            landed = true;
-            break;
-          }
-        }
+    // Lecace szczatki po rakiecie/granacie zostawiaja smuge kropli krwi, ktore maluja odlegle sciany/skosy
+    if (bg.trailTimer > 0) {
+      bg.trailTimer--;
+      if (bg.trailTimer % 4 === 0 && bloodParticles.length < MAX_BLOOD_PARTICLES) {
+        bloodParticles.push({
+          x: bg.x,
+          y: bg.y,
+          vx: bg.vx * 0.45 + (Math.random() - 0.5) * 1.4,
+          vy: bg.vy * 0.45 + (Math.random() - 0.5) * 1.2,
+          size: 1.8 + Math.random() * 1.4,
+          life: 0.85,
+          decay: 0.011,
+          color: '#991b1b'
+        });
       }
     }
 
-    if (landed) {
-      bg.y = floorY;
-      if (Math.abs(bg.vy) > 1.4 && bg.groundBounces < 3) {
-        bg.vy = -bg.vy * 0.42;
-        bg.vx *= 0.75;
-        if (Math.abs(slope) > 0.03) {
-          bg.vx += slope * 0.32;
-        }
-        bg.vRot *= 0.65;
+    // Ciagly test krawedzi (w tym skosnych poligonow ARENA_1) dla odbic i turlania szczatkow
+    const gibHit = findBloodSegmentHit(prevX, prevY, bg.x, bg.y, groundY, plats, obsList);
+    if (gibHit) {
+      bg.x = gibHit.x + gibHit.nx * 3.5;
+      bg.y = gibHit.y + gibHit.ny * 3.5;
+      const vn = bg.vx * gibHit.nx + bg.vy * gibHit.ny;
+      if (vn < -1.3 && bg.groundBounces < 4) {
+        const bounce = 0.52;
+        bg.vx = (bg.vx - (1 + bounce) * vn * gibHit.nx) * 0.78;
+        bg.vy = (bg.vy - (1 + bounce) * vn * gibHit.ny) * 0.78;
+        bg.vRot = (bg.vx * 0.14) + (Math.random() - 0.5) * 0.25;
         bg.groundBounces++;
-        addBloodDecal(bg.x, floorY + 4);
-      } else {
-        if (Math.abs(slope) > 0.03) {
-          bg.vx += slope * 0.28;
-          bg.vx *= 0.94;
-          bg.vy = bg.vx * slope;
+        addBloodDecal(gibHit.x, gibHit.y, 0.95, bg.vx, gibHit.platform, gibHit);
+      } else if (gibHit.ny < -0.5) {
+        const slopeTan = -gibHit.nx / Math.max(0.35, -gibHit.ny);
+        if (Math.abs(slopeTan) > 0.08) {
+          bg.vx = (bg.vx + slopeTan * 0.35) * 0.95;
+          bg.vy = bg.vx * slopeTan;
           bg.vRot = bg.vx * 0.18;
         } else {
           bg.vy = 0;
-          bg.vx = 0;
-          bg.vRot = 0;
+          bg.vx *= 0.84;
+          bg.vRot *= 0.75;
         }
+      }
+    } else {
+      const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(bg.x) : true;
+      if (!hasGround && bg.y > groundY + 500) {
+        bodyGibs.splice(i, 1);
+        continue;
       }
     }
 
-    if (bg.life <= 0 || (!hasGround && bg.y > groundY + 500)) {
+    if (bg.life <= 0) {
       bodyGibs.splice(i, 1);
     }
   }

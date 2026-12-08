@@ -8,6 +8,7 @@ import {
   triggerHitstop,
   spawnBloodSpurt,
   spawnBloodFountain,
+  spawnKineticGoreBurst,
   spawnHeadGib,
   spawnLimbGib,
   spawnBodyGibs,
@@ -15,6 +16,7 @@ import {
   camera,
   shakeImpulse,
   carveGroundHole,
+  findBloodSegmentHit,
   removeBloodDecalsInArea,
   removeBloodDecalsOnPlatform
 } from '../world.js';
@@ -92,17 +94,30 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
       }
 
       const factor = Math.max(0, 1 - (dist / radius));
+      const isRpgOrMortar = (sourceWeapon === 'RPG7' || sourceWeapon === 'MORTAR');
+      const weaponKind = sourceWeapon === 'MORTAR' ? 'airstrike' : (sourceWeapon === 'RPG7' ? 'rocket' : 'grenade');
       let damage = Math.round(145 * factor);
       if (ch.currentClass?.id === 'ENFORCER' && isEnforcerPoiseActive(ch)) {
         damage = Math.round(damage * 0.82);
       }
-      const impulse = factor * 22.0;
+      const baseImpulse = isRpgOrMortar ? 25.0 : 21.5;
+      const impulse = (0.28 + 0.72 * factor) * baseImpulse;
 
       const normX = dist > 0.001 ? (chCenterX - expX) / dist : (ch.facing || 1);
       const normY = dist > 0.001 ? (chCenterY - expY) / dist : -0.8;
+      const wasAirborne = !ch.onGround;
+      const prevVictimVx = ch.vx || 0;
+      const prevVictimVy = ch.vy || 0;
 
-      ch.vx += normX * impulse;
-      ch.vy += normY * impulse - 3.8;
+      // Kinetyka odrzutu zywych celow: NA ZIEMI podbicie w gore + odklejenie; W LOCIE pelny wektor 360 deg
+      ch.vx = prevVictimVx + normX * impulse;
+      if (wasAirborne) {
+        ch.vy = prevVictimVy + normY * impulse;
+      } else {
+        const upLift = -Math.max(3.8, factor * (isRpgOrMortar ? 8.5 : 7.0));
+        ch.vy = Math.min(prevVictimVy + normY * impulse * 0.65 + upLift, upLift);
+        ch.onGround = false;
+      }
 
       if (ch.isJuggernaut) {
         damage = resolveTorsoVestImpact({
@@ -121,7 +136,18 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
         ch.lastAttacker = shooter;
         ch.lastAttackerTimer = 240;
       }
-      spawnBloodSpurt(chCenterX, chCenterY, normX * 4, normY * 4, 12, 1.3);
+      spawnKineticGoreBurst(chCenterX, chCenterY, {
+        weaponType: weaponKind,
+        originX: expX,
+        originY: expY,
+        dirX: normX,
+        dirY: normY,
+        force: 0.6 + factor * 1.0,
+        isAirborne: wasAirborne,
+        victimVx: prevVictimVx,
+        victimVy: prevVictimVy,
+        isLethal: false
+      });
 
       // Odstrzelenie / urwanie nog w pobliskiej eksplozji i przejscie w tryb czolgania
       if (ch.isZombie && !ch.isDead && !ch.isCrawling && ch.hp > 0 && dist <= radius * 0.82) {
@@ -275,32 +301,47 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
           ch.dismembered.legFront = true;
         }
 
-        if (dist <= radius * 0.45) {
+        const lethalKineticCtx = {
+          weaponType: weaponKind,
+          originX: expX,
+          originY: expY,
+          dirX: normX,
+          dirY: normY,
+          force: 0.85 + factor * 0.95,
+          isAirborne: wasAirborne,
+          victimVx: prevVictimVx,
+          victimVy: prevVictimVy,
+          isLethal: true,
+          facing: ch.facing,
+          visuals: targetVisuals
+        };
+
+        if (dist <= radius * 0.55) {
           ch.isGibbed = true;
-          spawnBodyGibs(chCenterX, chCenterY, ch.facing, targetVisuals);
-          spawnHeadGib(chCenterX, chCenterY - 10, normX * 5.0, -7.5, ch.facing, targetVisuals);
-          spawnBloodSpurt(chCenterX, chCenterY, 0, -3.0, 32, 2.0);
+          spawnBodyGibs(chCenterX, chCenterY, ch.facing, targetVisuals, lethalKineticCtx);
+          spawnHeadGib(chCenterX, chCenterY - 10, normX * (isRpgOrMortar ? 8.5 : 6.5), wasAirborne ? normY * 7.5 : -8.5, ch.facing, targetVisuals);
         } else {
           ch.isGibbed = false;
-          if (dist <= radius * 0.72) {
+          spawnKineticGoreBurst(chCenterX, chCenterY, { ...lethalKineticCtx, spawnGibs: false });
+          if (dist <= radius * 0.78) {
             if (Math.random() < 0.5) {
               ch.hasHead = false;
               ch.decapitated = true;
               ch.neckFountainTimer = 65;
-              spawnHeadGib(chCenterX, chCenterY - 10, normX * 4.5, -6.5, ch.facing, targetVisuals);
+              spawnHeadGib(chCenterX, chCenterY - 10, normX * 6.5, wasAirborne ? normY * 6.0 : -7.2, ch.facing, targetVisuals);
               spawnBloodFountain(chCenterX, chCenterY + 14, ch.facing, 6);
             } else {
               if (!ch.isZombie) {
                 ch.dismembered.legFront = true;
               }
-              spawnLimbGib('leg', chCenterX, chCenterY + 20, normX * 4.0, -5.5, ch.facing, targetVisuals);
+              spawnLimbGib('leg', chCenterX, chCenterY + 20, normX * 6.5, wasAirborne ? normY * 6.0 : -6.5, ch.facing, targetVisuals);
               spawnBloodFountain(chCenterX, chCenterY + 45, ch.facing, 5);
             }
           } else {
             if (!ch.isZombie) {
               ch.dismembered.armFront = true;
             }
-            spawnLimbGib('arm', chCenterX, chCenterY - 10, normX * 4.0, -5.5, ch.facing, targetVisuals);
+            spawnLimbGib('arm', chCenterX, chCenterY - 10, normX * 6.0, wasAirborne ? normY * 5.5 : -6.0, ch.facing, targetVisuals);
             spawnBloodFountain(chCenterX, chCenterY + 16, ch.facing, 5);
           }
         }
@@ -441,8 +482,12 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
   spawnPowderSmoke(expX, expY, 8);
   spawnDustCloud(expX, expY, 10);
 
-  // 6. Krotkotrwaly blysk, kula ognia i dynamiczne swiatlo
-  spawnExplosionEffect(expX, expY, radius);
+  // 6. Krotkotrwaly blysk, fala uderzeniowa, odlamki, ciemny dym i swiatlo
+  const groundProbe = (typeof findBloodSegmentHit === 'function')
+    ? findBloodSegmentHit(expX, expY - 4, expX, expY + 34, groundY, platforms || ARENA_PLATFORMS, customObs || customObstacles)
+    : null;
+  const isGroundedExplosion = !!groundProbe;
+  spawnExplosionEffect(expX, expY, radius, { sourceWeapon, isGrounded: isGroundedExplosion });
 
   const isMortar = (sourceWeapon === 'MORTAR');
   const isRpg = (sourceWeapon === 'RPG7');
@@ -458,16 +503,27 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
     expand: true
   });
 
-  // 7. Kamera shake
-  if (typeof camera !== 'undefined' && camera) {
-    camera.shake = 16;
-    if (typeof camera.shakeImpulse === 'function') {
-      camera.shakeImpulse(16, 0.15);
+  // 7. Kamera shake skalowany odlegloscia od epicentrum (mocny z bliska, bez irytujacego trzesienia z daleka)
+  const baseShake = isMortar ? 17 : (isRpg ? 15 : 12);
+  let effShake = baseShake;
+  if (typeof camera !== 'undefined' && camera && typeof camera.x === 'number' && typeof camera.y === 'number') {
+    const camCX = camera.x + (camera.viewWidth || 1280) * 0.5;
+    const camCY = camera.y + (camera.viewHeight || 720) * 0.5;
+    const camDist = Math.hypot(expX - camCX, expY - camCY);
+    const atten = camDist <= 420 ? 1.0 : Math.max(0, 1 - (camDist - 420) / 920);
+    effShake = baseShake * atten;
+  }
+  if (effShake > 0.35) {
+    if (typeof camera !== 'undefined' && camera) {
+      camera.shake = Math.max(camera.shake || 0, effShake);
+      if (typeof camera.shakeImpulse === 'function') {
+        camera.shakeImpulse(effShake, 0.16);
+      }
+    } else if (typeof shakeImpulse === 'function') {
+      shakeImpulse(effShake, 0.16);
+    } else {
+      triggerScreenShake(effShake);
     }
-  } else if (typeof shakeImpulse === 'function') {
-    shakeImpulse(16, 0.15);
-  } else {
-    triggerScreenShake(16);
   }
 }
 

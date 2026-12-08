@@ -180,20 +180,70 @@ export function spawnExplosionEffect(x, y, maxRadius = 145, options = {}) {
   while (explosionEffects.length >= 15) {
     explosionEffects.shift();
   }
+  const isGrounded = !!options.isGrounded;
+  const isHeavy = options.sourceWeapon === 'RPG7' || options.sourceWeapon === 'MORTAR';
+  const shrapnelCount = isHeavy ? 16 : 12;
+  const shrapnel = [];
+  for (let i = 0; i < shrapnelCount; i++) {
+    let ang = (i / shrapnelCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+    let vx = Math.cos(ang);
+    let vy = Math.sin(ang);
+    if (isGrounded && vy > 0.12) {
+      vy = -Math.abs(vy) * 0.85 - 0.25;
+      const norm = Math.hypot(vx, vy) || 1;
+      vx /= norm;
+      vy /= norm;
+    }
+    const spd = (isHeavy ? 11.5 : 9.5) + Math.random() * 8.5;
+    shrapnel.push({
+      x,
+      y,
+      vx: vx * spd,
+      vy: vy * spd,
+      len: 10 + Math.random() * 11,
+      life: 11 + Math.floor(Math.random() * 8),
+      maxLife: 19
+    });
+  }
+
+  const smokeCount = isHeavy ? 9 : 7;
+  const smokePuffs = [];
+  for (let i = 0; i < smokeCount; i++) {
+    let ang = (i / smokeCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+    let dx = Math.cos(ang);
+    let dy = Math.sin(ang);
+    if (isGrounded && dy > 0.15) dy = -Math.abs(dy) * 0.7;
+    const spd = (1.6 + Math.random() * 2.8) * (isHeavy ? 1.2 : 1.0);
+    smokePuffs.push({
+      x: x + dx * (6 + Math.random() * 12),
+      y: y + dy * (6 + Math.random() * 12),
+      vx: dx * spd,
+      vy: dy * spd - (isGrounded ? 1.1 : 0.4),
+      r: (isHeavy ? 18 : 14) + Math.random() * 14,
+      grow: 0.65 + Math.random() * 0.55,
+      dark: i % 2 === 0
+    });
+  }
+
   explosionEffects.push({
     x,
     y,
-    currentRadius: 10,
+    currentRadius: 12,
     maxRadius,
-    shockwaveRadius: 15,
-    maxShockwaveRadius: maxRadius * 1.25,
-    life: 28,
-    maxLife: 28,
+    shockwaveRadius: 16,
+    maxShockwaveRadius: maxRadius * 1.42,
+    shockwaveFrames: 13,
+    shockwaveMaxFrames: 13,
+    life: 30,
+    maxLife: 30,
     flashAlpha: 1.0,
-    flashFrames: 2,
-    flashRadius: 60,
+    flashFrames: 3,
+    flashRadius: isHeavy ? 64 : 52,
     isToxic: !!options.isToxic,
-    glowColor: options.glowColor || null
+    glowColor: options.glowColor || null,
+    isGrounded,
+    shrapnel,
+    smokePuffs
   });
 }
 
@@ -209,14 +259,38 @@ export function updateExplosionEffects() {
       continue;
     }
 
-    if (ef.flashFrames > 0) {
-      ef.flashFrames--;
-    }
+    if (ef.flashFrames > 0) ef.flashFrames--;
+    if (ef.shockwaveFrames > 0) ef.shockwaveFrames--;
 
     const progress = 1 - (ef.life / ef.maxLife);
-    ef.currentRadius = 10 + (ef.maxRadius - 10) * Math.sin(progress * Math.PI * 0.5);
-    ef.shockwaveRadius = 15 + (ef.maxShockwaveRadius - 15) * progress;
-    ef.flashAlpha = Math.max(0, 1 - progress * 1.5);
+    ef.currentRadius = 12 + (ef.maxRadius - 12) * Math.sin(progress * Math.PI * 0.5);
+    const swProg = 1 - (ef.shockwaveFrames / (ef.shockwaveMaxFrames || 13));
+    ef.shockwaveRadius = 16 + (ef.maxShockwaveRadius - 16) * (1 - (1 - swProg) * (1 - swProg));
+    ef.flashAlpha = Math.max(0, 1 - progress * 1.6);
+
+    if (Array.isArray(ef.shrapnel)) {
+      for (let s = ef.shrapnel.length - 1; s >= 0; s--) {
+        const sh = ef.shrapnel[s];
+        sh.x += sh.vx;
+        sh.y += sh.vy;
+        sh.vy += 0.28;
+        sh.vx *= 0.94;
+        sh.vy *= 0.94;
+        sh.life--;
+        if (sh.life <= 0) ef.shrapnel.splice(s, 1);
+      }
+    }
+
+    if (Array.isArray(ef.smokePuffs)) {
+      for (let k = 0; k < ef.smokePuffs.length; k++) {
+        const sm = ef.smokePuffs[k];
+        sm.x += sm.vx;
+        sm.y += sm.vy;
+        sm.vx *= 0.92;
+        sm.vy = sm.vy * 0.92 - 0.04;
+        sm.r += sm.grow;
+      }
+    }
   }
 }
 
@@ -270,34 +344,110 @@ export function drawExplosionEffects(ctx) {
   const viewRight = bounds.viewRight;
   for (let i = 0; i < explosionEffects.length; i++) {
     const ef = explosionEffects[i];
-    const maxR = Math.max(ef.currentRadius || 40, ef.shockwaveRadius || 60, ef.flashRadius || 60);
+    const maxR = Math.max(ef.currentRadius || 40, ef.shockwaveRadius || 60, ef.flashRadius || 60) + 40;
     if (ef.x + maxR < viewLeft || ef.x - maxR > viewRight) continue;
 
     const progress = 1 - (ef.life / ef.maxLife);
     const alpha = Math.max(0, 1 - progress);
 
     ctx.save();
+    try {
+      // 1. Kontrastowe kleby ciemnego grafitowego dymu (swietnie czytelne na jasnym niebie ARENA_1)
+      if (Array.isArray(ef.smokePuffs) && ef.smokePuffs.length > 0) {
+        const smokeAlpha = Math.max(0, (1 - progress) * 0.62);
+        if (smokeAlpha > 0.02) {
+          ctx.globalAlpha = smokeAlpha;
+          for (let k = 0; k < ef.smokePuffs.length; k++) {
+            const sm = ef.smokePuffs[k];
+            ctx.fillStyle = sm.dark ? '#161a22' : '#2b3240';
+            ctx.beginPath();
+            ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
 
-    const sprite = getExplosionFireSprite(ef.isToxic);
-    if (sprite) {
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(sprite, ef.x - ef.currentRadius, ef.y - ef.currentRadius, ef.currentRadius * 2, ef.currentRadius * 2);
+      // 2. Pre-baked kula ognia (lub goracy rdzen fallback w headless)
+      const sprite = getExplosionFireSprite(ef.isToxic);
+      if (sprite) {
+        ctx.globalAlpha = Math.min(1, alpha * 1.05);
+        ctx.drawImage(sprite, ef.x - ef.currentRadius, ef.y - ef.currentRadius, ef.currentRadius * 2, ef.currentRadius * 2);
+      } else if (alpha > 0.05) {
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.fillStyle = ef.isToxic ? '#22c55e' : '#ff6b00';
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, ef.currentRadius * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 3. Ostro rozszerzajacy sie pierscien fali uderzeniowej z ciemnym konturem (160-220 ms)
+      if (ef.shockwaveFrames > 0) {
+        const swAlpha = ef.shockwaveFrames / (ef.shockwaveMaxFrames || 13);
+        const ringW = Math.max(1.4, 5.2 * swAlpha);
+        ctx.globalAlpha = swAlpha * 0.58;
+        ctx.strokeStyle = '#0f121a';
+        ctx.lineWidth = ringW + 2.4;
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, ef.shockwaveRadius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = swAlpha * 0.92;
+        ctx.strokeStyle = ef.isToxic ? '#bbf7d0' : '#fffbeb';
+        ctx.lineWidth = ringW;
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, ef.shockwaveRadius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 4. Ostre, promieniste odlamki (shrapnel streaks) w ciemnej obwodce
+      if (Array.isArray(ef.shrapnel) && ef.shrapnel.length > 0) {
+        ctx.lineCap = 'butt';
+        for (let s = 0; s < ef.shrapnel.length; s++) {
+          const sh = ef.shrapnel[s];
+          const spd = Math.hypot(sh.vx, sh.vy);
+          if (spd < 0.2) continue;
+          const dx = sh.vx / spd;
+          const dy = sh.vy / spd;
+          const shA = Math.max(0, sh.life / (sh.maxLife || 19));
+          const tx = sh.x - dx * sh.len;
+          const ty = sh.y - dy * sh.len;
+
+          ctx.globalAlpha = shA * 0.78;
+          ctx.strokeStyle = '#0f121a';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(sh.x, sh.y);
+          ctx.stroke();
+
+          ctx.globalAlpha = shA * 0.96;
+          ctx.strokeStyle = '#ff6b00';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(tx + dx * (sh.len * 0.2), ty + dy * (sh.len * 0.2));
+          ctx.lineTo(sh.x, sh.y);
+          ctx.stroke();
+        }
+      }
+
+      // 5. Krotki goracy blysk rdzenia (#ff6b00 -> #fffbeb)
+      if (ef.flashFrames > 0) {
+        const fRad = ef.flashRadius || 56;
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = ef.isToxic ? '#4ade80' : '#ff6b00';
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, fRad * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.98;
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, fRad * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } finally {
+      ctx.restore();
     }
-
-    if (ef.flashFrames > 0) {
-      const fRad = ef.flashRadius || 60;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.beginPath();
-      ctx.arc(ef.x, ef.y, fRad * 1.4, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(ef.x, ef.y, fRad, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
   }
 }
 

@@ -485,22 +485,40 @@ export class RpgRocket {
         }
       }
 
-      // Odrzut kinetyczny celu
+      // Odrzut kinetyczny celu (rozroznienie na ziemi vs w locie)
+      const wasRocketTargetAirborne = !closestChar.onGround;
+      const rocketTargetPrevVx = closestChar.vx || 0;
+      const rocketTargetPrevVy = closestChar.vy || 0;
       if (!closestChar.isDead && closestChar.hp > 0) {
-        closestChar.vx += this.vx * 0.40;
-        closestChar.vy = Math.min(closestChar.vy, -3.5);
+        closestChar.vx = rocketTargetPrevVx + this.vx * 0.48;
+        if (wasRocketTargetAirborne) {
+          closestChar.vy = rocketTargetPrevVy + this.vy * 0.42;
+        } else {
+          closestChar.vy = Math.min(rocketTargetPrevVy, -4.8);
+          closestChar.onGround = false;
+        }
         triggerScreenShake(6.0);
       }
 
+      const rocketHitCtx = {
+        weaponType: 'rocket',
+        originX: this.prevX,
+        originY: this.prevY,
+        dirX: this.vx,
+        dirY: this.vy,
+        isAirborne: wasRocketTargetAirborne,
+        victimVx: rocketTargetPrevVx,
+        victimVy: rocketTargetPrevVy
+      };
       if (isHeadshot) {
         if (!helmetAbsorbed) {
           spawnBulletSparks(hitPtX, hitPtY, '#ef4444', 12);
-          spawnBloodSpurt(hitPtX, hitPtY, this.vx * 0.55, this.vy * 0.55, 18, 1.6);
+          spawnBloodSpurt(hitPtX, hitPtY, this.vx, this.vy, 18, 1.75, rocketHitCtx);
         }
       } else {
         if (!vestAbsorbed) {
           spawnBulletSparks(hitPtX, hitPtY, '#ef4444', 8);
-          spawnBloodSpurt(hitPtX, hitPtY, this.vx * 0.45, this.vy * 0.45, 12, 1.2);
+          spawnBloodSpurt(hitPtX, hitPtY, this.vx, this.vy, 14, 1.45, rocketHitCtx);
         }
       }
 
