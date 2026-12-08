@@ -72,7 +72,7 @@ export function isArena5Id(arenaId) {
   return id === 'ARENA_5' || id === 'arena-5' || id === 'PREFAB_TOWER' || id === 'orbital_prefab';
 }
 
-function resolveArenaId(arenaId) {
+export function resolveArenaId(arenaId) {
   if (arenaId) return arenaId;
   const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;
   return cur?.id || activeArenaId || 'ARENA_2';
@@ -88,7 +88,7 @@ function getPolygonSignedArea2(poly) {
   return area2;
 }
 
-function getArena1WalkableLedges() {
+export function getArena1WalkableLedges() {
   if (_a1WalkableLedges) return _a1WalkableLedges;
   const ledges = [];
   for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
@@ -227,6 +227,18 @@ export function ensureBotBrainState(botTarget) {
     verticalFlankTargetX: botTarget.x || 2000,
     verticalFlankOriginY: botTarget.y || 1000,
     verticalFlankLockTimer: 0,
+    climbThrustActive: false,
+
+    gapCrossTimer: 0,
+    gapCrossDir: 0,
+    gapCrossTargetX: 0,
+    gapCrossTargetY: 0,
+    cornerTime: 0,
+    cornerEscapeTimer: 0,
+    allySeparateTimer: 0,
+    allySeparateDir: 0,
+    patrolTargetX: 2000,
+    patrolTargetY: 1850,
 
     stuckAnchorX: botTarget.x || 0,
     stuckAnchorY: botTarget.y || 0,
@@ -402,7 +414,7 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
   return closestTopY < Infinity ? closestTopY : 1000;
 }
 
-function getArenaHorizontalWidth(effectiveId) {
+export function getArenaHorizontalWidth(effectiveId) {
   if (isArena1Id(effectiveId) || isArena2Id(effectiveId)) return 4000;
   if (isArena3Id(effectiveId)) return 4400;
   if (isArena4Id(effectiveId)) return 3200;
@@ -526,14 +538,14 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
       if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
       const b = m._polyBounds;
       if (b) {
-        if (botCenterX + 24 < b.minX || botCenterX - 24 > b.maxX) continue;
+        if (botCenterX + 14 < b.minX || botCenterX - 14 > b.maxX) continue;
         if (b.maxY < desiredTop || b.minY >= headY - 4) continue;
       }
 
       const poly = m.polygon;
       let hitCeil = getPolygonCeilingYAtX(poly, botCenterX, headY, desiredTop);
-      const hitL = getPolygonCeilingYAtX(poly, botCenterX - 22, headY, desiredTop);
-      const hitR = getPolygonCeilingYAtX(poly, botCenterX + 22, headY, desiredTop);
+      const hitL = getPolygonCeilingYAtX(poly, botCenterX - 12, headY, desiredTop);
+      const hitR = getPolygonCeilingYAtX(poly, botCenterX + 12, headY, desiredTop);
       if (hitL > hitCeil) hitCeil = hitL;
       if (hitR > hitCeil) hitCeil = hitR;
 
@@ -569,7 +581,7 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
       if (plat.isDropThrough === true || plat.type === 'catwalk' || plat.type === 'cyber_catwalk') continue;
       const pLeft = plat.x || 0;
       const pRight = pLeft + (plat.w || plat.width || 0);
-      if (botCenterX + 20 < pLeft || botCenterX - 20 > pRight) continue;
+      if (botCenterX + 12 < pLeft || botCenterX - 12 > pRight) continue;
       const pTop = typeof plat.y === 'number' ? plat.y : 0;
       const pBottom = pTop + (plat.h || plat.thickness || 24);
       if (pTop >= headY - 4) continue;
@@ -584,10 +596,11 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
     }
   }
 
-  if (!blocked) {
+  const ceilClearance = blocked ? (headY - lowestCeilingY) : Infinity;
+  if (!blocked || ceilClearance >= 115) {
     if (outBrain) {
       outBrain.overheadBlocked = false;
-      outBrain.overheadCeilingY = -Infinity;
+      outBrain.overheadCeilingY = blocked ? lowestCeilingY : -Infinity;
       outBrain.underhangLockTimer = 0;
     }
     return true;
@@ -599,11 +612,15 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
   const leftInBounds = rawLeftX >= 45;
   const rightInBounds = rawRightX <= arenaW - 45;
   const isA1 = isArena1Id(effectiveId);
-  const leftClear = leftInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawLeftX, botCenterY, obsMountainIdx));
-  const rightClear = rightInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawRightX, botCenterY, obsMountainIdx));
+  let leftClear = leftInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawLeftX, botCenterY, obsMountainIdx));
+  let rightClear = rightInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawRightX, botCenterY, obsMountainIdx));
+  if (botTarget.onGround) {
+    if (leftClear && evaluateLookAheadEdge(botTarget, -1, effectiveId, null) === 'ABYSS_CLIFF') leftClear = false;
+    if (rightClear && evaluateLookAheadEdge(botTarget, 1, effectiveId, null) === 'ABYSS_CLIFF') rightClear = false;
+  }
 
   let chosenDir = 0;
-  if (outBrain && outBrain.underhangLockTimer > 0 && outBrain.underhangEscapeDir !== 0) {
+  if (outBrain && outBrain.underhangLockTimer > 0 && outBrain.underhangEscapeDir !== 0 && Math.abs((outBrain.overheadObstacleMinX || 0) - obsMinX) < 120) {
     if (outBrain.underhangEscapeDir < 0 && leftClear) chosenDir = -1;
     else if (outBrain.underhangEscapeDir > 0 && rightClear) chosenDir = 1;
   }
@@ -615,6 +632,8 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
       chosenDir = -1;
     } else if (rightClear && !leftClear) {
       chosenDir = 1;
+    } else if (!leftClear && !rightClear) {
+      chosenDir = botCenterX >= arenaW * 0.5 ? -1 : 1;
     } else if (Math.abs(distLeft - distRight) < 60 && typeof botTarget.lastTargetX === 'number') {
       chosenDir = (botTarget.lastTargetX < botCenterX) ? -1 : 1;
     } else {
@@ -680,14 +699,14 @@ export function evaluateLookAheadEdge(botTarget, moveDir, arenaId = '', outBrain
     return 'SAFE_WALK';
   }
 
-  // Sprawdz czy 55..110 px przed krawedzia istnieje bezpieczna nizsza polka (<= 520 px w dol)
+  // Sprawdz czy 55..110 px przed krawedzia istnieje bezpieczna nizsza polka (> 45 i <= 520 px w dol)
   let bestDropY = Infinity;
-  if (surfFar !== null && (surfFar - feetY) <= 520) {
+  if (surfFar !== null && (surfFar - feetY) > 45 && (surfFar - feetY) <= 520) {
     bestDropY = surfFar;
   }
   for (let d = 60; d <= 110; d += 25) {
     const s = getWalkableSurfaceBelow(botCenterX + moveDir * d, feetY, effectiveId);
-    if (s !== null && (s - feetY) <= 520 && s < bestDropY) {
+    if (s !== null && (s - feetY) > 45 && (s - feetY) <= 520 && s < bestDropY) {
       bestDropY = s;
     }
   }

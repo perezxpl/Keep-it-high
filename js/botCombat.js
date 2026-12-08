@@ -220,15 +220,29 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
   const hasFuelReserve = curFuel > jetMax * 0.28;
   const feetY = botTarget.y + (botTarget.h || 70);
   const overheadBlocked = !!(brain && brain.overheadBlocked);
+  const ceilClearance = (brain && brain.overheadCeilingY > -Infinity) ? (botTarget.y - brain.overheadCeilingY) : Infinity;
+  const gapCrossActive = !!(brain && brain.gapCrossTimer > 0 && curFuel > jetMax * 0.22);
+
+  if (brain && (brain.verticalFlankMode !== 'CLIMB_AROUND' || overheadBlocked || ceilClearance < 115)) {
+    brain.climbThrustActive = false;
+  }
 
   if (!isEnforcer && isAirborne && curFuel > 2.5) {
     const safeDirectlyUnder = getSafeSurfaceBelow(botCenterX, feetY + 8, currentArenaId);
+    const extremeDanger = !!(
+      (isA2 && feetY > acidHazardY - 120) ||
+      (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && feetY > 1250) ||
+      (isA1 && feetY > 3480)
+    );
     const isEmergency = !!(
-      (brain && brain.rescueActive) ||
-      (safeDirectlyUnder === null && (botTarget.vy || 0) > -0.6) ||
-      (isA2 && feetY > acidHazardY - 170) ||
-      (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && feetY > 1200) ||
-      (isA1 && feetY > 3500)
+      extremeDanger ||
+      (!gapCrossActive && (
+        (brain && brain.rescueActive) ||
+        (safeDirectlyUnder === null && (botTarget.vy || 0) > -0.6) ||
+        (isA2 && feetY > acidHazardY - 170) ||
+        (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && feetY > 1200) ||
+        (isA1 && feetY > 3500)
+      ))
     );
     const wantsClimb = !!(
       isEmergency ||
@@ -247,7 +261,6 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
         bKeys.left = false;
       }
 
-      const ceilClearance = botTarget.y - brain.overheadCeilingY;
       const vy = botTarget.vy || 0;
       if (ceilClearance < 34) {
         // Zbyt blisko brzucha skaly: nie dobijaj w gore, podtrzymuj tylko przy szybkim spadaniu
@@ -308,46 +321,82 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
           wantsJetpack = true;
         }
       }
-    } else if (hasFuelReserve && !overheadBlocked) {
-      // 2. Zwykly ruch, wspinaczka i GAP_CROSS (tylko przy rezerwie paliwa > 28% i czystym niebie)
-      const isGapCross = !!(brain && brain.verticalFlankMode === 'GAP_CROSS');
-      const clearingClimbLip = !!(brain && brain.verticalFlankMode === 'CLIMB_AROUND' && brain.lastOverhangClearTimer > 0 && feetY > targetY + 16);
+    } else if (gapCrossActive && !overheadBlocked) {
+      // 2A. Swiadomy przelot GAP_CROSS nad szczelina w strone gornej powierzchni sasiedniej wyspy
+      if (brain.gapCrossDir < 0) {
+        bKeys.left = true;
+        bKeys.right = false;
+      } else if (brain.gapCrossDir > 0) {
+        bKeys.right = true;
+        bKeys.left = false;
+      }
+      const destY = (brain.gapCrossTargetY || targetY) - 52;
+      if (botTarget.y > destY || (botTarget.vy || 0) > -0.35) {
+        wantsJetpack = true;
+      } else if ((botTarget.vy || 0) < -2.0) {
+        brain.rescuePulseCounter = (brain.rescuePulseCounter + 1) % 3;
+        wantsJetpack = brain.rescuePulseCounter !== 2;
+      } else {
+        wantsJetpack = true;
+      }
+    } else if (!overheadBlocked) {
+      // 2B. Ciagly ciag w CLIMB_AROUND (ceilClearance >= 115, start >= 35%, rezerwa 25%) oraz zwykly lot (> 28%)
+      const isClimbAround = !!(brain && brain.verticalFlankMode === 'CLIMB_AROUND');
+      const clearingClimbLip = !!(isClimbAround && brain.lastOverhangClearTimer > 0 && feetY > targetY + 16 && botTarget.y > (brain.lastOverhangTopY || -Infinity));
       if (clearingClimbLip) {
-        if (brain.lastOverhangExitDir < 0 && botCenterX > brain.lastOverhangMinX - 30) {
+        if (brain.lastOverhangExitDir < 0 && botCenterX > brain.lastOverhangMinX - 32) {
           bKeys.left = true;
           bKeys.right = false;
-        } else if (brain.lastOverhangExitDir > 0 && botCenterX < brain.lastOverhangMaxX + 30) {
+        } else if (brain.lastOverhangExitDir > 0 && botCenterX < brain.lastOverhangMaxX + 32) {
           bKeys.right = true;
           bKeys.left = false;
         }
-        wantsJetpack = true;
-      } else if (
-        isGapCross ||
-        (targetY < botTarget.y - 52 && !isUnderFigure) ||
-        shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)
-      ) {
-        wantsJetpack = true;
       }
 
-      if (isRaptor && diffCfg.kitingEnabled !== false && targetEnemy && !targetEnemy.isDead) {
-        if (distToEnemy < 125 && !isUnderFigure) {
-          bKeys.up = true;
-          wantsJetpack = true;
-          if (!brain || !brain.edgeCliffAhead) {
-            if (targetEnemy.x > botCenterX) {
-              bKeys.left = true;
-              bKeys.right = false;
-            } else {
-              bKeys.right = true;
-              bKeys.left = false;
-            }
+      if (isClimbAround && ceilClearance >= 115) {
+        if (!brain.climbThrustActive && curFuel >= jetMax * 0.35 && targetY < botTarget.y - 38) {
+          brain.climbThrustActive = true;
+        }
+        if (brain.climbThrustActive) {
+          if (curFuel <= jetMax * 0.25 || botTarget.y <= targetY + 32) {
+            brain.climbThrustActive = false;
+          } else if (!isUnderFigure) {
+            wantsJetpack = true;
           }
-        } else if (botTarget.y > targetEnemy.y - 110 && !isUnderFigure) {
+        }
+      }
+
+      if (!wantsJetpack && hasFuelReserve) {
+        const isGapCross = !!(brain && brain.verticalFlankMode === 'GAP_CROSS');
+        if (
+          clearingClimbLip ||
+          isGapCross ||
+          (targetY < botTarget.y - 52 && !isUnderFigure) ||
+          shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)
+        ) {
           wantsJetpack = true;
         }
-        if (botTarget.y < targetEnemy.y - 60 && (botTarget.vy || 0) > 0.1 && !isUnderFigure) {
-          botTarget.vy = Math.min(botTarget.vy * 0.45, 0.35);
-          wantsJetpack = true;
+
+        if (isRaptor && diffCfg.kitingEnabled !== false && targetEnemy && !targetEnemy.isDead) {
+          if (distToEnemy < 125 && !isUnderFigure) {
+            bKeys.up = true;
+            wantsJetpack = true;
+            if (!brain || !brain.edgeCliffAhead) {
+              if (targetEnemy.x > botCenterX) {
+                bKeys.left = true;
+                bKeys.right = false;
+              } else {
+                bKeys.right = true;
+                bKeys.left = false;
+              }
+            }
+          } else if (botTarget.y > targetEnemy.y - 110 && !isUnderFigure) {
+            wantsJetpack = true;
+          }
+          if (botTarget.y < targetEnemy.y - 60 && (botTarget.vy || 0) > 0.1 && !isUnderFigure) {
+            botTarget.vy = Math.min(botTarget.vy * 0.45, 0.35);
+            wantsJetpack = true;
+          }
         }
       }
     }

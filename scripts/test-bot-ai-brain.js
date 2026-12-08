@@ -556,7 +556,111 @@ async function run() {
     assert.strictEqual(regainedLos, true, `Bot po zejsciu na a1_torn_lower musi odzyskac LOS do wroga (end=(${endX},${endY}))`);
   }
 
-  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, nawisy, DROP_DOWN, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
+  console.log('--- TEST 9: Wlot pod Polnocnym Szczytem / kominem (ARENA_1, brak falszywego blokowania, <= 220 klatek) ---');
+  {
+    setBotDifficulty('medium');
+    const chimneyBot = createBotInstance(0, true);
+    applyBotClassAndConfig(chimneyBot, 'STRIKER', 'ORANGE');
+    const startX = 970;
+    const startY = 1815;
+    resetCombatant(chimneyBot, startX, startY, 'ORANGE', 1);
+
+    const highEnemy = createBotInstance(1, true);
+    const enemyX = 1320;
+    const enemyY = 550;
+    resetCombatant(highEnemy, enemyX, enemyY, 'CYAN', -1);
+
+    const br = ensureBotBrainState(chimneyBot);
+    const clearUnderMouth = checkOverheadClearance(chimneyBot, enemyY, 'ARENA_1', br);
+    assert.strictEqual(clearUnderMouth, true, 'Pod wlotem komina (przeswit > 115 px) checkOverheadClearance nie moze falszywie blokowac lotu');
+    assert.strictEqual(br.overheadBlocked, false, 'Flaga overheadBlocked musi byc false przy przeswicie >= 115 px');
+
+    let minYReached = chimneyBot.y;
+    for (let f = 0; f < 220; f++) {
+      highEnemy.x = enemyX;
+      highEnemy.y = enemyY;
+      highEnemy.vx = 0;
+      highEnemy.vy = 0;
+      highEnemy.hp = 100;
+      highEnemy.isDead = false;
+
+      updateBotBrain(null, highEnemy, 3960, () => {}, chimneyBot, [highEnemy, chimneyBot]);
+      checkPlayerPlatformLanding(chimneyBot, 3960);
+      if (chimneyBot.y < minYReached) minYReached = chimneyBot.y;
+    }
+    const endX = Math.round(chimneyBot.x);
+    const endY = Math.round(chimneyBot.y);
+    const minY = Math.round(minYReached);
+    console.log(`[TEST 9] start=(${startX}, ${startY}) -> end=(${endX}, ${endY}), minY=${minY}, enemy=(${enemyX}, ${enemyY}), dead=${chimneyBot.isDead}`);
+
+    assert.strictEqual(chimneyBot.isDead, false, 'Bot wlatujacy w komin pod Polnocnym Szczytem nie moze zginac');
+    assert.ok(minY < startY - 300, `Bot musi wyraznie wzbic sie w gore w strone komina (minY=${minY} vs startY=${startY})`);
+  }
+
+  console.log('--- TEST 10: Ucieczka ze wschodniego rogu przez szczeline GAP_CROSS i separacja sojusznikow (<= 260 klatek) ---');
+  {
+    setBotDifficulty('medium');
+    const eastBot = createBotInstance(0, true);
+    applyBotClassAndConfig(eastBot, 'STRIKER', 'ORANGE');
+    const startX = 3860;
+    const startY = 315;
+    resetCombatant(eastBot, startX, startY, 'ORANGE', -1);
+
+    const westEnemy = createBotInstance(1, true);
+    const enemyX = 2850;
+    const enemyY = 355;
+    resetCombatant(westEnemy, enemyX, enemyY, 'CYAN', 1);
+
+    const br = ensureBotBrainState(eastBot);
+    let usedGapCross = false;
+    for (let f = 0; f < 260; f++) {
+      westEnemy.x = enemyX;
+      westEnemy.y = enemyY;
+      westEnemy.vx = 0;
+      westEnemy.vy = 0;
+      westEnemy.hp = 100;
+      westEnemy.isDead = false;
+
+      updateBotBrain(null, westEnemy, 3960, () => {}, eastBot, [westEnemy, eastBot]);
+      checkPlayerPlatformLanding(eastBot, 3960);
+      if (br.verticalFlankMode === 'GAP_CROSS' || br.gapCrossTimer > 0) usedGapCross = true;
+    }
+    const finalX = Math.round(eastBot.x);
+    const finalY = Math.round(eastBot.y);
+    console.log(`[TEST 10] start=(${startX}, ${startY}) -> end=(${finalX}, ${finalY}), enemy=(${enemyX}, ${enemyY}), usedGapCross=${usedGapCross}, onGround=${eastBot.onGround}, dead=${eastBot.isDead}`);
+
+    assert.strictEqual(eastBot.isDead, false, 'Bot uciekajacy ze wschodniego rogu nie moze zginac w przepasci');
+    assert.strictEqual(usedGapCross, true, 'Bot musi uruchomic przelot GAP_CROSS nad szczelina wschodnia');
+    assert.ok(finalX < startX - 280, `Bot musi odleciec w lewo z prawego rogu (finalX=${finalX} vs startX=${startX})`);
+
+    // Podtest 10B: 3 sklejone sojusznicze boty w prawym rogu bez LOS musza sie rozproszyc i opuscic rog
+    const allies = [0, 1, 2].map((idx) => {
+      const a = createBotInstance(idx, true);
+      applyBotClassAndConfig(a, 'STRIKER', 'ORANGE');
+      resetCombatant(a, 3860, 315, 'ORANGE', -1);
+      return a;
+    });
+    const hiddenEnemy = createBotInstance(3, true);
+    resetCombatant(hiddenEnemy, 1200, 1820, 'CYAN', 1);
+    for (let f = 0; f < 260; f++) {
+      hiddenEnemy.x = 1200;
+      hiddenEnemy.y = 1820;
+      hiddenEnemy.vx = 0;
+      hiddenEnemy.vy = 0;
+      hiddenEnemy.hp = 100;
+      hiddenEnemy.isDead = false;
+      for (let i = 0; i < allies.length; i++) {
+        updateBotBrain(null, hiddenEnemy, 3960, () => {}, allies[i], [hiddenEnemy, allies[0], allies[1], allies[2]]);
+        checkPlayerPlatformLanding(allies[i], 3960);
+      }
+    }
+    for (let i = 0; i < allies.length; i++) {
+      assert.strictEqual(allies[i].isDead, false, `Sojusznik ${i + 1} nie moze zginac podczas ucieczki z rogu`);
+      assert.ok(allies[i].x < 3500, `Sojusznik ${i + 1} musi opuscic prawy rog mapy (x=${Math.round(allies[i].x)})`);
+    }
+  }
+
+  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, nawisy, DROP_DOWN, CLIMB_AROUND, GAP_CROSS, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
 }
 
 run().catch((err) => {

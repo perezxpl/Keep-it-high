@@ -5,10 +5,16 @@
 // =========================================================================
 
 import { arena5State, CELL_SIZE, COLS } from './arenas/arena5/state.js';
-import { ARENA_PLATFORMS, customObstacles } from './obstacles/state.js';
+import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY } from './obstacles/state.js';
 import { getPolygonVerticalSpanAtX } from './obstacles/polygonCollision.js';
 import { triggerStrikerGroundDash } from './classes/striker.js';
 import { triggerEnforcerBlastJump } from './classes/enforcer.js';
+import {
+  getArena1WalkableLedges,
+  getArenaHorizontalWidth,
+  isArena1Id,
+  resolveArenaId
+} from './botSensors.js';
 
 function writeOverheadResult(out, isUnderOverhead, overheadBottomY, clearance, exitLeftX, exitRightX, isLeftBlocked, isRightBlocked, structureType) {
   const target = out || {};
@@ -331,6 +337,9 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   // SYTUACJA A: BOT ZNAJDUJE SIE POD FIGURA LUB SUFITEM (np. ARENA_5 Tetris / tunele ARENA_3)
   if (info.isUnderOverhead) {
     const isA1 = (currentArenaId === 'arena-1' || currentArenaId === 'ARENA_1' || currentArenaId === 'HALLELUJAH' || currentArenaId === 'HALLELUJAH_MOUNTAINS');
+    if (isA1 && info.structureType === 'ROCK_OVERHANG' && info.clearance >= 115) {
+      return false;
+    }
     if (isA1 && info.structureType === 'ROCK_OVERHANG' && botTarget.onGround && info.clearance >= 32 && !(typeof targetY === 'number' && targetY < botTarget.y - 55)) {
       bKeys.up = false;
       return false;
@@ -489,4 +498,223 @@ export function shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5
     Math.abs(botTarget.vx || 0) < 0.85 &&
     (botTarget.vy || 0) > -3.5
   );
+}
+
+/**
+ * Sprawdza po cache polek (ARENA_1_MOUNTAINS / ARENA_PLATFORMS), czy w kierunku moveDir
+ * znajduje sie sasiednia wyspa/polka w zasiegu lotu (120..650 px w poziomie, dy -320..+420 px).
+ */
+export function findGapCrossIslandTarget(botTarget, moveDir, arenaId = '', outBrain = null) {
+  if (!botTarget || !moveDir) return false;
+  const effectiveId = resolveArenaId(arenaId);
+  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const feetY = botTarget.y + (botTarget.h || 70);
+  let bestScore = Infinity;
+  let bestX = 0;
+  let bestY = 0;
+  let found = false;
+
+  if (isArena1Id(effectiveId)) {
+    const ledges = getArena1WalkableLedges();
+    for (let i = 0; i < ledges.length; i++) {
+      const l = ledges[i];
+      if (!l || l.width < 42) continue;
+      const pad = Math.min(44, l.width * 0.3);
+      let edgeDist;
+      let landX;
+      if (moveDir < 0) {
+        if (l.maxX >= botCenterX - 55) continue;
+        edgeDist = botCenterX - l.maxX;
+        landX = Math.max(l.minX + pad, l.maxX - pad);
+      } else {
+        if (l.minX <= botCenterX + 55) continue;
+        edgeDist = l.minX - botCenterX;
+        landX = Math.min(l.maxX - pad, l.minX + pad);
+      }
+      if (edgeDist < 65 || edgeDist > 650) continue;
+      const dx = Math.abs(landX - botCenterX);
+      if (dx < 120 || dx > 690) continue;
+      const dy = l.surfaceY - feetY;
+      if (dy < -320 || dy > 420) continue;
+      const score = edgeDist + (dy < 0 ? Math.abs(dy) * 1.15 : dy * 0.45);
+      if (score < bestScore) {
+        bestScore = score;
+        bestX = landX;
+        bestY = l.surfaceY;
+        found = true;
+      }
+    }
+  } else if (Array.isArray(ARENA_PLATFORMS)) {
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const plat = ARENA_PLATFORMS[i];
+      if (!plat || plat.solid === false || plat.isWall || plat.isVine || plat.intact === false || plat.type === 'water') continue;
+      const w = plat.w || plat.width || 0;
+      if (w < 44) continue;
+      const pLeft = plat.x || 0;
+      const pRight = pLeft + w;
+      const pad = Math.min(40, w * 0.3);
+      let edgeDist;
+      let landX;
+      if (moveDir < 0) {
+        if (pRight >= botCenterX - 55) continue;
+        edgeDist = botCenterX - pRight;
+        landX = Math.max(pLeft + pad, pRight - pad);
+      } else {
+        if (pLeft <= botCenterX + 55) continue;
+        edgeDist = pLeft - botCenterX;
+        landX = Math.min(pRight - pad, pLeft + pad);
+      }
+      if (edgeDist < 65 || edgeDist > 650) continue;
+      const dx = Math.abs(landX - botCenterX);
+      if (dx < 120 || dx > 690) continue;
+      const topY = (plat.isSlope || Array.isArray(plat.surfacePoints))
+        ? getPlatformSurfaceY(plat, landX, 1200)
+        : (plat.y ?? 900);
+      if (typeof topY !== 'number' || isNaN(topY)) continue;
+      const dy = topY - feetY;
+      if (dy < -320 || dy > 420) continue;
+      const score = edgeDist + (dy < 0 ? Math.abs(dy) * 1.15 : dy * 0.45);
+      if (score < bestScore) {
+        bestScore = score;
+        bestX = landX;
+        bestY = topY;
+        found = true;
+      }
+    }
+  }
+
+  if (found && outBrain) {
+    outBrain.gapCrossTargetX = bestX;
+    outBrain.gapCrossTargetY = bestY;
+  }
+  return found;
+}
+
+function isEnemyCombatant(botTarget, cand) {
+  if (!cand || cand === botTarget) return false;
+  const isLyingZombie = !!(cand.isZombie && cand.isDead && cand.hasHead && !cand.decapitated);
+  if (cand.isDead && !isLyingZombie) return false;
+  if (cand.isBot && !cand.active && !isLyingZombie) return false;
+  const tBot = botTarget.team;
+  const tCand = cand.team;
+  if (!cand.isZombie && tBot && tCand && !String(tBot).startsWith('FFA_') && !String(tCand).startsWith('FFA_') && tBot === tCand) {
+    return false;
+  }
+  return true;
+}
+
+export function hasAnyAliveEnemy(botTarget, humanPlayer, allCombatants) {
+  if (!botTarget) return false;
+  if (isEnemyCombatant(botTarget, humanPlayer)) return true;
+  if (Array.isArray(allCombatants)) {
+    for (let i = 0; i < allCombatants.length; i++) {
+      if (isEnemyCombatant(botTarget, allCombatants[i])) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Wyznacza waypoint patrolu ku srodkowi areny lub najblizszemu zywemu wrogowi (nigdy w martwy rog mapy).
+ */
+export function resolvePatrolTarget(botTarget, humanPlayer, allCombatants, arenaId, isA1, isA2, isA3, isA5, brain) {
+  const effectiveId = resolveArenaId(arenaId);
+  const arenaW = getArenaHorizontalWidth(effectiveId);
+  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const botCenterY = botTarget.y + (botTarget.h || 70) * 0.5;
+  const centerX = isA1 ? 2000 : (isA2 ? 2000 : (isA3 ? 2200 : (isA5 ? 800 : 1600)));
+  let bestEnemy = isEnemyCombatant(botTarget, humanPlayer) ? humanPlayer : null;
+  let bestDist = bestEnemy
+    ? Math.hypot((bestEnemy.x + (bestEnemy.w || 24) * 0.5) - botCenterX, (bestEnemy.y + (bestEnemy.h || 70) * 0.5) - botCenterY)
+    : Infinity;
+
+  if (Array.isArray(allCombatants)) {
+    for (let i = 0; i < allCombatants.length; i++) {
+      const c = allCombatants[i];
+      if (!isEnemyCombatant(botTarget, c)) continue;
+      const d = Math.hypot((c.x + (c.w || 24) * 0.5) - botCenterX, (c.y + (c.h || 70) * 0.5) - botCenterY);
+      if (d < bestDist) {
+        bestDist = d;
+        bestEnemy = c;
+      }
+    }
+  }
+
+  const rawX = bestEnemy ? (bestEnemy.x + (bestEnemy.w || 24) * 0.5) : centerX;
+  const safeX = Math.max(220, Math.min(arenaW - 220, rawX));
+  const safeY = bestEnemy ? bestEnemy.y : (isA1 ? 1850 : (isA2 ? 420 : (isA3 ? 1130 : 900)));
+  if (brain) {
+    brain.patrolTargetX = safeX;
+    brain.patrolTargetY = safeY;
+  }
+  return safeX;
+}
+
+/**
+ * Wymusza ucieczke ze skrajnego rogu mapy (x < 220 lub x > worldWidth - 220 po ~1.2 s)
+ * oraz lekko rozprasza sklejone sojusznicze boty (|dx| < 36 && |dy| < 48).
+ */
+export function updateCornerEscapeAndAllySeparation(botTarget, allCombatants, targetEnemy, arenaId, brain, targetX) {
+  if (!botTarget || !brain) return targetX;
+  const effectiveId = resolveArenaId(arenaId);
+  const arenaW = getArenaHorizontalWidth(effectiveId);
+  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const botCenterY = botTarget.y + (botTarget.h || 70) * 0.5;
+
+  const nearCorner = botCenterX < 220 || botCenterX > arenaW - 220;
+  if (nearCorner && (Math.abs(botTarget.vx || 0) < 2.4 || !targetEnemy || !brain.hasLos)) {
+    brain.cornerTime++;
+    if (brain.cornerTime >= 72) {
+      brain.cornerEscapeTimer = 95;
+      brain.cornerTime = 0;
+    }
+  } else if (!nearCorner) {
+    brain.cornerTime = Math.max(0, brain.cornerTime - 2);
+  }
+
+  let outX = targetX;
+  if (brain.cornerEscapeTimer > 0) {
+    brain.cornerEscapeTimer--;
+    const dirToCenter = botCenterX < arenaW * 0.5 ? 1 : -1;
+    if (!brain.rescueActive && !brain.hazardActive && (!targetEnemy || !brain.hasLos || (outX - botCenterX) * dirToCenter <= 0 || Math.abs(outX - botCenterX) < 90)) {
+      outX = Math.max(240, Math.min(arenaW - 240, botCenterX + dirToCenter * 520));
+    }
+  }
+
+  const inDirectLosFight = !!(targetEnemy && !targetEnemy.isDead && brain.hasLos);
+  if (!inDirectLosFight && !brain.rescueActive && !brain.hazardActive && brain.gapCrossTimer <= 0) {
+    if (brain.allySeparateTimer > 0) {
+      brain.allySeparateTimer--;
+    } else if (Array.isArray(allCombatants) && ((brain.tickCounter + (botTarget.botIndex || 0)) % 4 === 0)) {
+      for (let i = 0; i < allCombatants.length; i++) {
+        const other = allCombatants[i];
+        if (!other || other === botTarget || other.isDead || (other.isBot && !other.active)) continue;
+        if (!botTarget.team || !other.team || String(botTarget.team).startsWith('FFA_') || botTarget.team !== other.team) continue;
+        const dx = botCenterX - (other.x + (other.w || 24) * 0.5);
+        const dy = botCenterY - (other.y + (other.h || 70) * 0.5);
+        if (Math.abs(dx) < 36 && Math.abs(dy) < 48) {
+          let sepDir = Math.abs(dx) >= 4
+            ? (dx > 0 ? 1 : -1)
+            : (((botTarget.botIndex || 0) < (other.botIndex || 0)) ? -1 : 1);
+          if (botCenterX > arenaW - 240 && sepDir > 0) sepDir = -1;
+          else if (botCenterX < 240 && sepDir < 0) sepDir = 1;
+          brain.allySeparateDir = sepDir;
+          brain.allySeparateTimer = 28;
+          break;
+        }
+      }
+    }
+    if (brain.allySeparateTimer > 0 && brain.allySeparateDir !== 0) {
+      if (brain.state === 'PATROL' || Math.abs(outX - botCenterX) < 120 || nearCorner) {
+        outX = Math.max(200, Math.min(arenaW - 200, botCenterX + brain.allySeparateDir * 180));
+      }
+    }
+  } else {
+    brain.allySeparateTimer = 0;
+  }
+
+  if ((brain.state === 'PATROL' || brain.state === 'FLANK') && !brain.rescueActive && !brain.hazardActive) {
+    outX = Math.max(190, Math.min(arenaW - 190, outX));
+  }
+  return outX;
 }
