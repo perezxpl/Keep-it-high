@@ -49,6 +49,7 @@ const {
   clearGore,
   spawnKineticGoreBurst,
   spawnBloodSpurt,
+  updateGore,
   drawGore
 } = await import('../js/world/gore.js');
 const { RpgRocket } = await import('../js/weapons/rocket.js');
@@ -57,6 +58,8 @@ const { explosionEffects } = await import('../js/projectiles/state.js');
 const { updateExplosionEffects, drawExplosionEffects } = await import('../js/projectiles/effects.js');
 const { createPlayerInstance } = await import('../js/player/state.js');
 const { updatePlayer } = await import('../js/player/index.js');
+const { handlePlayerDeath } = await import('../js/player/death.js');
+const { resetCharacterPoseToStanding } = await import('../js/player/spawnGrounder.js');
 
 CONFIG.GORE_ENABLED = true;
 
@@ -248,6 +251,67 @@ drawExplosionEffects(fullGpuSpy.ctx);
 drawGore(fullGpuSpy.ctx);
 assert.strictEqual(fullGpuSpy.spy.save, fullGpuSpy.spy.restore, `Niezbalansowane save/restore w drawExplosionEffects+drawGore: ${fullGpuSpy.spy.save} vs ${fullGpuSpy.spy.restore}`);
 assert.strictEqual(fullGpuSpy.spy.clip + fullGpuSpy.spy.createPattern + fullGpuSpy.spy.createLinearGradient + fullGpuSpy.spy.createRadialGradient + fullGpuSpy.spy.shadowBlurWrites + fullGpuSpy.spy.filterWrites + fullGpuSpy.spy.gcoChanges, 0, 'Zakaz naruszen GPU w renderze RPG + blood mist');
+
+console.log('--- TEST 8: ZERO fontanny krwi z powietrza po wysadzeniu (gibbed) — krew wylacznie z lecacych gibs ---');
+clearGore();
+explosionEffects.length = 0;
+const airVictim = createPlayerInstance({ isBot: true, active: true, team: 'ORANGE', x: 1200, y: 650 });
+airVictim.hp = 35;
+airVictim.isDead = false;
+airVictim.onGround = false;
+airVictim.spawnProtectionTimer = 0;
+airVictim.bleedTimer = 90;
+airVictim.neckFountainTimer = 65;
+airVictim.bleeding = true;
+const deathOriginX = airVictim.x + (airVictim.w || 26) * 0.5;
+const deathOriginY = airVictim.y + (airVictim.h || 70) * 0.5;
+detonateGrenadeExplosion(deathOriginX - 20, deathOriginY, 220, null, 1400, [], [], [airVictim], null, 'RPG7', { rocketVx: 21, rocketVy: 0 });
+assert.strictEqual(airVictim.isDead, true, 'Eksplozja RPG musi zabic postac w powietrzu');
+assert.strictEqual(airVictim.isGibbed, true, 'Eksplozja RPG musi ustawic isGibbed=true');
+assert.strictEqual(airVictim.bleedTimer, 0, 'Po gibbed bleedTimer musi byc wyzerowany');
+assert.strictEqual(airVictim.neckFountainTimer, 0, 'Po gibbed neckFountainTimer musi byc wyzerowany');
+
+// Czyscimy poczatkowy rozbryzg z klatki wybuchu, przesuwamy gibs o 4 klatki dalej i sprawdzamy nastepne 30 klatek
+for (let f = 0; f < 4; f++) updateGore(1400, [], []);
+bloodParticles.length = 0;
+
+let spawnedFromMovingGibs = 0;
+let phantomNearDeathPoint = 0;
+for (let f = 0; f < 30; f++) {
+  const beforeLen = bloodParticles.length;
+  handlePlayerDeath(airVictim, 1400, [airVictim]);
+  updateGore(1400, [], []);
+  for (let i = beforeLen; i < bloodParticles.length; i++) {
+    const bp = bloodParticles[i];
+    if (Math.hypot(bp.x - deathOriginX, bp.y - deathOriginY) <= 45) {
+      phantomNearDeathPoint++;
+    }
+    const nearAnyGib = bodyGibs.some(g => Math.hypot(bp.x - g.x, bp.y - g.y) <= 28) ||
+      headGibs.some(g => Math.hypot(bp.x - g.x, bp.y - g.y) <= 28);
+    if (nearAnyGib) spawnedFromMovingGibs++;
+  }
+}
+assert.strictEqual(phantomNearDeathPoint, 0, `W pustym miejscu smierci (1200, 650) po gibbed nie moze powstac zadna kropla krwi (wykryto ${phantomNearDeathPoint})`);
+assert.ok(spawnedFromMovingGibs > 0, `Lecace szczatki po wybuchu powinny zostawiac naturalne krople tetnicze (wykryto ${spawnedFromMovingGibs})`);
+
+console.log('--- TEST 9: Zwykle (nie-gibbed) krwawienie gasnie natychmiast po pozniejszym wysadzeniu lub respie ---');
+clearGore();
+const normalCorpse = createPlayerInstance({ isBot: true, active: true, team: 'ORANGE', x: 800, y: 830 });
+normalCorpse.hp = 0;
+normalCorpse.isDead = true;
+normalCorpse.isGibbed = false;
+normalCorpse.respawnTimer = 120;
+normalCorpse.bleedTimer = 40;
+normalCorpse.neckFountainTimer = 30;
+handlePlayerDeath(normalCorpse, 900, [normalCorpse]);
+handlePlayerDeath(normalCorpse, 900, [normalCorpse]);
+assert.ok(bloodParticles.length > 0, 'Zwykle (nie-gibbed) cialo powinno normalnie krwawic ze swojej pozycji');
+
+// Pozniejsze wysadzenie albo respawn musi natychmiast uciszyc krwawienie
+resetCharacterPoseToStanding(normalCorpse);
+assert.strictEqual(normalCorpse.bleedTimer, 0, 'Respawn musi wyzerowac bleedTimer');
+assert.strictEqual(normalCorpse.neckFountainTimer, 0, 'Respawn musi wyzerowac neckFountainTimer');
+assert.strictEqual(normalCorpse.isGibbed, false, 'Respawn musi wyzerowac isGibbed');
 
 console.log('--- TEST 5: Twarde limity puli pod mobile (FIFO po serii wybuchow) ---');
 clearGore();

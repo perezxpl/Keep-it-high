@@ -18,8 +18,14 @@ export function resetCharacterPoseToStanding(entity, options = {}) {
   const neutralAim = facing === 1 ? 0 : Math.PI;
   const standH = entity.h || entity.currentClass?.body?.h || 70;
 
-  // 1. Stany smierci, ragdolla i wszystkie katy przechylu / obrotu ciala
+  // 1. Stany smierci, ragdolla, krwawienia i wszystkie katy przechylu / obrotu ciala
   entity.isDead = false;
+  entity.isGibbed = false;
+  entity.gibbed = false;
+  entity.bleedTimer = 0;
+  entity.neckFountainTimer = 0;
+  entity.bleeding = false;
+  entity.bleedRate = 0;
   entity.deathInitDone = false;
   entity.ragdoll = null;
   entity.deathImpulse = null;

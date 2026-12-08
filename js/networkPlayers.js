@@ -600,30 +600,38 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       rp.isAiming = false;
       rp.isShooting = false;
 
-      if (!rp._ragdollDeathActive || !rp.ragdoll) {
-        triggerRemotePlayerDeathRagdoll(rp, { groundY: effectiveRagdollGroundY });
+      const rpGibbedOrDissolved = !!(rp.isGibbed || rp.gibbed || (rp.acidDeath && (rp.acidDeath.active || rp.acidDeath.dissolved)));
+      if (rpGibbedOrDissolved) {
+        rp.bleedTimer = 0;
+        rp.neckFountainTimer = 0;
+        rp.bleeding = false;
+        rp.bleedRate = 0;
+      } else {
+        if (!rp._ragdollDeathActive || !rp.ragdoll) {
+          triggerRemotePlayerDeathRagdoll(rp, { groundY: effectiveRagdollGroundY });
+        }
+        if (rp.bleedTimer > 0) {
+          rp.bleedTimer--;
+          if (rp.bleedTimer % 2 === 0 && rp.ragdoll) {
+            const woundX = rp.ragdoll.chest.x + (Math.random() * 8 - 4);
+            const woundY = rp.ragdoll.chest.y + (Math.random() * 6 - 3);
+            const pVx = rp.ragdoll.chest.x - rp.ragdoll.chest.oldX;
+            const pVy = rp.ragdoll.chest.y - rp.ragdoll.chest.oldY;
+            spawnBloodDrip(woundX, woundY, pVx * 0.35 + (Math.random() - 0.5) * 1.4, pVy * 0.35 + Math.random() * 1.2, 2);
+          }
+        }
+        if (rp.neckFountainTimer > 0) {
+          rp.neckFountainTimer--;
+          if (rp.neckFountainTimer % 2 === 0) {
+            const neckX = rp.ragdoll ? rp.ragdoll.chest.x : (rp.x + (rp.w || 24) / 2);
+            const neckY = rp.ragdoll ? (rp.ragdoll.chest.y - 10) : (rp.y + 14);
+            spawnBloodFountain(neckX, neckY, rp.facing || 1, 4);
+          }
+        }
+        updatePlayerRagdoll(rp, effectiveRagdollGroundY);
       }
       if (rp.respawnTimer > 0) {
         rp.respawnTimer--;
-      }
-      if (rp.bleedTimer > 0) {
-        rp.bleedTimer--;
-        if (rp.bleedTimer % 2 === 0 && rp.ragdoll) {
-          const woundX = rp.ragdoll.chest.x + (Math.random() * 8 - 4);
-          const woundY = rp.ragdoll.chest.y + (Math.random() * 6 - 3);
-          const pVx = rp.ragdoll.chest.x - rp.ragdoll.chest.oldX;
-          const pVy = rp.ragdoll.chest.y - rp.ragdoll.chest.oldY;
-          spawnBloodDrip(woundX, woundY, pVx * 0.35 + (Math.random() - 0.5) * 1.4, pVy * 0.35 + Math.random() * 1.2, 2);
-        }
-      }
-      if (rp.neckFountainTimer > 0) {
-        rp.neckFountainTimer--;
-        if (rp.neckFountainTimer % 2 === 0) {
-          spawnBloodFountain(rp.x + (rp.w || 24) / 2, rp.y + 14, rp.facing || 1, 4);
-        }
-      }
-      if (!rp.isGibbed && !(rp.acidDeath && (rp.acidDeath.active || rp.acidDeath.dissolved))) {
-        updatePlayerRagdoll(rp, effectiveRagdollGroundY);
       }
       continue;
     }

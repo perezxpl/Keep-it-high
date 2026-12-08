@@ -326,6 +326,11 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
 
         if (isRpgOrMortar || dist <= radius * 0.62) {
           ch.isGibbed = true;
+          ch.bleedTimer = 0;
+          ch.neckFountainTimer = 0;
+          ch.bleeding = false;
+          ch.bleedRate = 0;
+          ch.ragdoll = null;
           spawnBodyGibs(chCenterX, chCenterY, ch.facing, targetVisuals, lethalKineticCtx);
           spawnHeadGib(chCenterX, chCenterY - 10, normX * (isRpgOrMortar ? 11.5 : 7.5), wasAirborne ? normY * 9.5 : -10.0, ch.facing, targetVisuals);
         } else {

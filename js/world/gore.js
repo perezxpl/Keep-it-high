@@ -232,14 +232,19 @@ export function spawnKineticGoreBurst(x, y, ctx = {}) {
       bodyGibs.shift();
     }
     const baseAngle = Math.atan2(ny, nx);
+    let arterialAssigned = 0;
     for (let i = 0; i < gibCount; i++) {
       const spread = (Math.random() - 0.5) * tier.spread * 2.2;
       const ang = baseAngle + spread;
       const spd = (tier.gibSpeedMin + Math.random() * (tier.gibSpeedMax - tier.gibSpeedMin)) * (0.80 + force * 0.22);
       const shaped = shapeGroundOrAirVelocity(Math.cos(ang), Math.sin(ang), spd, isAirborne, victimVx, victimVy, rocketVx, rocketVy);
       const rotBoost = isAirborne ? 0.52 : 0.72;
+      const gibType = allTypes[i % allTypes.length];
+      const isMajorGib = (gibType === 'torso_chunk' || gibType === 'pelvis' || gibType === 'leg');
+      const giveArterial = isMajorGib && arterialAssigned < 3;
+      if (giveArterial) arterialAssigned++;
       bodyGibs.push({
-        type: allTypes[i % allTypes.length],
+        type: gibType,
         x: x + (Math.random() * 14 - 7),
         y: y + (Math.random() * 16 - 8),
         vx: shaped.vx,
@@ -251,7 +256,8 @@ export function spawnKineticGoreBurst(x, y, ctx = {}) {
         visuals: ctx.visuals || {},
         groundBounces: 0,
         life: 320,
-        trailTimer: tier.trailFrames > 0 ? Math.round(tier.trailFrames * (0.75 + Math.random() * 0.45)) : 0
+        trailTimer: tier.trailFrames > 0 ? Math.round(tier.trailFrames * (0.75 + Math.random() * 0.45)) : 0,
+        arterialTrailTimer: giveArterial ? Math.round(28 + Math.random() * 24) : 0
       });
     }
     playSound('gore_gib', { x, y, gainScale: kind === 'rocket' || kind === 'airstrike' ? 1.25 : 1.05 });
@@ -516,9 +522,13 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
     hg.life--;
 
     if (hg.sprayTimer > 0) {
-      hg.sprayTimer--;
-      if (hg.sprayTimer % 3 === 0) {
-        spawnBloodSpurt(hg.x, hg.y, -hg.vx * 0.4, -hg.vy * 0.4, 2, 0.6);
+      if (Math.hypot(hg.vx, hg.vy) <= 0.65) {
+        hg.sprayTimer = 0;
+      } else {
+        hg.sprayTimer--;
+        if (hg.sprayTimer % 3 === 0) {
+          spawnBloodSpurt(hg.x, hg.y, -hg.vx * 0.4, -hg.vy * 0.4, 2, 0.6);
+        }
       }
     }
 
@@ -594,20 +604,46 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
     bg.vx *= 0.992;
     bg.life--;
 
-    // Lecace szczatki po rakiecie/granacie zostawiaja smuge kropli krwi, ktore maluja odlegle sciany/skosy
+    // Lecace szczatki po rakiecie/granacie zostawiaja smuge kropli krwi wylacznie z aktualnej pozycji szczatka
+    const gibSpeed = Math.hypot(bg.vx, bg.vy);
+    if (bg.arterialTrailTimer > 0) {
+      if (gibSpeed <= 0.65) {
+        bg.arterialTrailTimer = 0;
+      } else {
+        bg.arterialTrailTimer--;
+        if (bg.arterialTrailTimer % 3 === 0) {
+          if (bloodParticles.length >= MAX_BLOOD_PARTICLES) bloodParticles.shift();
+          const jetAng = (bg.rot || 0) + (Math.random() - 0.5) * 0.6;
+          bloodParticles.push({
+            x: bg.x,
+            y: bg.y,
+            vx: bg.vx * 0.55 + Math.cos(jetAng) * 2.2,
+            vy: bg.vy * 0.55 + Math.sin(jetAng) * 2.2 - 0.6,
+            size: 2.0 + Math.random() * 1.5,
+            life: 0.90,
+            decay: 0.011,
+            color: Math.random() < 0.4 ? '#b91c1c' : '#991b1b'
+          });
+        }
+      }
+    }
     if (bg.trailTimer > 0) {
-      bg.trailTimer--;
-      if (bg.trailTimer % 4 === 0 && bloodParticles.length < MAX_BLOOD_PARTICLES) {
-        bloodParticles.push({
-          x: bg.x,
-          y: bg.y,
-          vx: bg.vx * 0.45 + (Math.random() - 0.5) * 1.4,
-          vy: bg.vy * 0.45 + (Math.random() - 0.5) * 1.2,
-          size: 1.8 + Math.random() * 1.4,
-          life: 0.85,
-          decay: 0.011,
-          color: '#991b1b'
-        });
+      if (gibSpeed <= 0.65) {
+        bg.trailTimer = 0;
+      } else {
+        bg.trailTimer--;
+        if (bg.trailTimer % 4 === 0 && bloodParticles.length < MAX_BLOOD_PARTICLES) {
+          bloodParticles.push({
+            x: bg.x,
+            y: bg.y,
+            vx: bg.vx * 0.45 + (Math.random() - 0.5) * 1.4,
+            vy: bg.vy * 0.45 + (Math.random() - 0.5) * 1.2,
+            size: 1.8 + Math.random() * 1.4,
+            life: 0.85,
+            decay: 0.011,
+            color: '#991b1b'
+          });
+        }
       }
     }
 

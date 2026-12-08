@@ -562,11 +562,16 @@ export class RpgRocket {
         closestChar.corpseFloorY = groundY;
         closestChar.dismembered = { armFront: false, armBack: false, legFront: false, legBack: false };
         closestChar.deathHitPoint = { x: hitPtX, y: hitPtY };
-        closestChar.bleedTimer = 90;
-
         const charVisuals = closestChar.visuals || closestChar.currentClass?.visuals || DEFAULT_VISUALS;
         if (!closestChar.isZombie) {
           closestChar.isGibbed = true;
+          closestChar.bleedTimer = 0;
+          closestChar.neckFountainTimer = 0;
+          closestChar.bleeding = false;
+          closestChar.bleedRate = 0;
+          closestChar.ragdoll = null;
+        } else {
+          closestChar.bleedTimer = 90;
         }
         spawnKineticGoreBurst(hitPtX, hitPtY, {
           ...rocketHitCtx,
@@ -593,11 +598,13 @@ export class RpgRocket {
         if (isHeadshot) {
           closestChar.hasHead = false;
           closestChar.decapitated = true;
-          closestChar.neckFountainTimer = 65;
+          if (!closestChar.isGibbed) {
+            closestChar.neckFountainTimer = 65;
+            spawnBloodFountain(closestChar.x + closestChar.w / 2, closestChar.y + 14, closestChar.facing, 6);
+          }
           triggerHitstop(2);
           triggerScreenShake(24);
           spawnHeadGib(closestChar.x + closestChar.w / 2, closestChar.y + 2, this.vx * 0.70, -7.5, closestChar.facing, charVisuals);
-          spawnBloodFountain(closestChar.x + closestChar.w / 2, closestChar.y + 14, closestChar.facing, 6);
 
           if (closestChar.isZombie) {
             closestChar.reviveTimer = 0;
@@ -618,7 +625,9 @@ export class RpgRocket {
           triggerHitstop(2);
           triggerScreenShake(20);
           spawnLimbGib('leg', hitPtX, hitPtY, this.vx, this.vy, closestChar.facing, charVisuals);
-          spawnBloodFountain(closestChar.x + closestChar.w / 2, closestChar.y + 45, closestChar.facing, 5);
+          if (!closestChar.isGibbed) {
+            spawnBloodFountain(closestChar.x + closestChar.w / 2, closestChar.y + 45, closestChar.facing, 5);
+          }
 
           if (closestChar.isZombie) {
             closestChar.dismembered.legFront = false;
@@ -635,7 +644,9 @@ export class RpgRocket {
           triggerHitstop(2);
           triggerScreenShake(20);
           spawnLimbGib('arm', hitPtX, hitPtY, this.vx, this.vy, closestChar.facing, charVisuals);
-          spawnBloodFountain(closestChar.x + closestChar.w / 2, closestChar.y + 16, closestChar.facing, 5);
+          if (!closestChar.isGibbed) {
+            spawnBloodFountain(closestChar.x + closestChar.w / 2, closestChar.y + 16, closestChar.facing, 5);
+          }
 
           if (closestChar.isZombie) {
             closestChar.dismembered.armFront = false;

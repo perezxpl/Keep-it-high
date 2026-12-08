@@ -438,32 +438,40 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
     }
   }
 
-  if (player.bleedTimer === undefined) {
-    player.bleedTimer = 90;
-  }
-  // Swobodne lanie się i kapanie krwi z bezwładnego ciała w powietrzu
-  if (player.bleedTimer > 0) {
-    player.bleedTimer--;
-    if (player.bleedTimer % 2 === 0) {
-      const woundX = (player.ragdoll ? player.ragdoll.chest.x : (player.x + player.w / 2)) + (Math.random() * 8 - 4);
-      const woundY = (player.ragdoll ? player.ragdoll.chest.y : (player.y + player.h / 2)) + (Math.random() * 6 - 3);
-      const pVx = player.ragdoll ? (player.ragdoll.chest.x - player.ragdoll.chest.oldX) : (player.vx || 0);
-      const pVy = player.ragdoll ? (player.ragdoll.chest.y - player.ragdoll.chest.oldY) : (player.vy || 0);
-      spawnBloodDrip(woundX, woundY, pVx * 0.35 + (Math.random() - 0.5) * 1.4, pVy * 0.35 + Math.random() * 1.2, 2);
-    }
-  }
-
-  if (player.neckFountainTimer > 0) {
-    player.neckFountainTimer--;
-    if (player.neckFountainTimer % 2 === 0) {
-      spawnBloodFountain(player.x + player.w / 2, player.y + 14, player.facing, 4);
-    }
-  }
-
-  if (player.isGibbed || (player.acidDeath && (player.acidDeath.active || player.acidDeath.dissolved))) {
+  const isGibbedOrDissolved = !!(player.isGibbed || player.gibbed || (player.acidDeath && (player.acidDeath.active || player.acidDeath.dissolved)));
+  if (isGibbedOrDissolved) {
+    // Postac rozerwana/rozpuszczona — ZERO stacjonarnego krwawienia z pustego powietrza w (player.x, player.y)!
+    player.bleedTimer = 0;
+    player.neckFountainTimer = 0;
+    player.bleeding = false;
+    player.bleedRate = 0;
     player.vx = 0;
     player.vy = 0;
   } else {
+    if (player.bleedTimer === undefined) {
+      player.bleedTimer = 90;
+    }
+    // Swobodne lanie się i kapanie krwi z bezwładnego, nierozerwanego ciała
+    if (player.bleedTimer > 0) {
+      player.bleedTimer--;
+      if (player.bleedTimer % 2 === 0) {
+        const woundX = (player.ragdoll ? player.ragdoll.chest.x : (player.x + player.w / 2)) + (Math.random() * 8 - 4);
+        const woundY = (player.ragdoll ? player.ragdoll.chest.y : (player.y + player.h / 2)) + (Math.random() * 6 - 3);
+        const pVx = player.ragdoll ? (player.ragdoll.chest.x - player.ragdoll.chest.oldX) : (player.vx || 0);
+        const pVy = player.ragdoll ? (player.ragdoll.chest.y - player.ragdoll.chest.oldY) : (player.vy || 0);
+        spawnBloodDrip(woundX, woundY, pVx * 0.35 + (Math.random() - 0.5) * 1.4, pVy * 0.35 + Math.random() * 1.2, 2);
+      }
+    }
+
+    if (player.neckFountainTimer > 0) {
+      player.neckFountainTimer--;
+      if (player.neckFountainTimer % 2 === 0) {
+        const neckX = player.ragdoll ? player.ragdoll.chest.x : (player.x + player.w / 2);
+        const neckY = player.ragdoll ? (player.ragdoll.chest.y - 10) : (player.y + 14);
+        spawnBloodFountain(neckX, neckY, player.facing, 4);
+      }
+    }
+
     updatePlayerRagdoll(player, groundY);
   }
   player.vx = Math.max(-28, Math.min(28, player.vx || 0));
