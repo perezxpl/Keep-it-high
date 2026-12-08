@@ -41,16 +41,22 @@ const {
   MAX_BLOOD_PARTICLES,
   MAX_BODY_GIBS,
   MAX_HEAD_GIBS,
+  MAX_BLOOD_MIST,
   bloodParticles,
+  bloodMistPuffs,
   bodyGibs,
   headGibs,
   clearGore,
   spawnKineticGoreBurst,
-  spawnBloodSpurt
+  spawnBloodSpurt,
+  drawGore
 } = await import('../js/world/gore.js');
+const { RpgRocket } = await import('../js/weapons/rocket.js');
 const { detonateGrenadeExplosion } = await import('../js/projectiles/explosion.js');
 const { explosionEffects } = await import('../js/projectiles/state.js');
 const { updateExplosionEffects, drawExplosionEffects } = await import('../js/projectiles/effects.js');
+const { createPlayerInstance } = await import('../js/player/state.js');
+const { updatePlayer } = await import('../js/player/index.js');
 
 CONFIG.GORE_ENABLED = true;
 
@@ -94,6 +100,9 @@ function makeGpuSpyCtx() {
     moveTo() {},
     lineTo() {},
     arc() {},
+    ellipse() {},
+    rect() {},
+    roundRect() {},
     fillRect() { spy.fills++; },
     fill() { spy.fills++; },
     stroke() { spy.strokes++; },
@@ -136,14 +145,14 @@ spawnKineticGoreBurst(600, 350, {
   originY: 290, // wybuch NAD lecaca postacia
   force: 1.2,
   isAirborne: true,
-  victimVx: 5.0,
+  victimVx: 14.0,
   victimVy: 3.0,
   isLethal: true
 });
 const avgDownVy = bodyGibs.reduce((s, g) => s + g.vy, 0) / bodyGibs.length;
 const avgInheritedVx = bodyGibs.reduce((s, g) => s + g.vx, 0) / bodyGibs.length;
 assert.ok(avgDownVy > 6.0, `Wybuch NAD lecaca postacia musi ciskac szczatki W DOL (avgVy=${avgDownVy.toFixed(2)})`);
-assert.ok(avgInheritedVx > 0.5, `Szczatki w locie musza dziedziczyc ped ofiary vx=+5 (avgVx=${avgInheritedVx.toFixed(2)})`);
+assert.ok(avgInheritedVx > 1.5, `Szczatki w locie musza dziedziczyc ped ofiary vx=+14 (avgVx=${avgInheritedVx.toFixed(2)})`);
 
 clearGore();
 spawnKineticGoreBurst(600, 350, {
@@ -201,6 +210,45 @@ spawnBloodSpurt(500, 400, 32, 0, 14, 1.5, { weaponType: 'shotgun', dirX: 32, dir
 const shotgunAvgVx = bloodParticles.reduce((s, p) => s + p.vx, 0) / bloodParticles.length;
 assert.ok(shotgunAvgVx > 3.5, `Strzal SHOTGUN w prawo musi generowac rozbryzg w prawo (avgVx=${shotgunAvgVx.toFixed(2)})`);
 
+console.log('--- TEST 6: Bezposrednie trafienie rakieta RPG-7 (na ziemi i w locie) -> >=11 gibs, >=28 krwi, mgla ---');
+clearGore();
+explosionEffects.length = 0;
+const directBot = { id: 'bot_rpg_1', x: 610, y: 430, w: 26, h: 70, vx: 0, vy: 0, hp: 100, isDead: false, isBot: true, active: true, onGround: true, facing: -1 };
+const directRocket = new RpgRocket({ id: 'shooter_1', team: 'CYAN' }, 595, 455, 0, { damage: 150 });
+directRocket.update(500, [], [], [directBot], null);
+assert.strictEqual(directBot.isDead, true, 'Bezposrednie trafienie RPG musi zabic bota');
+assert.strictEqual(directBot.isGibbed, true, 'Bezposrednie trafienie RPG musi rozerwac bota (isGibbed=true)');
+assert.ok(bodyGibs.length >= 11, `Bezposrednie RPG musi wyrzucic >= 11 szczatkow (jest ${bodyGibs.length})`);
+const avgDirectGibSpd = bodyGibs.reduce((s, g) => s + Math.hypot(g.vx, g.vy), 0) / bodyGibs.length;
+assert.ok(avgDirectGibSpd >= 14.0, `Srednia predkosc szczatkow po bezposrednim RPG musi byc >= 14 (jest ${avgDirectGibSpd.toFixed(1)})`);
+assert.ok(bloodMistPuffs.length >= 4, `Bezposrednie RPG musi wygenerowac chmure krwawej mgly (>= 4 kleby, jest ${bloodMistPuffs.length})`);
+assert.ok(bloodParticles.length >= 28, `Bezposrednie RPG musi wygenerowac >= 28 kropli krwi (jest ${bloodParticles.length})`);
+
+const rpgEf = explosionEffects[explosionEffects.length - 1];
+assert.ok(rpgEf && rpgEf.isHeavy && rpgEf.shrapnel.length >= 18 && rpgEf.smokePuffs.length >= 10, 'Wybuch RPG musi miec >=18 odlamkow i >=10 klebow ciezkiego dymu');
+
+console.log('--- TEST 7: Brak przycinania knockbacku RPG w fizyce (updatePlayer) + rygor GPU drawGore/drawExplosionEffects ---');
+const survivor = createPlayerInstance({ x: 660, y: 430 });
+survivor.hp = 100;
+survivor.spawnProtectionTimer = 0;
+survivor.onGround = true;
+survivor.isDead = false;
+survivor.vx = 0;
+survivor.airVx = 0;
+detonateGrenadeExplosion(560, 455, 220, null, 500, [], [], [survivor], null, 'RPG7', { rocketVx: 21, rocketVy: 0 });
+assert.ok(survivor.knockbackTimer >= 24 && survivor.vx > 10, `Zywy cel na skraju RPG musi dostac mocny odrzut i knockbackTimer (vx=${survivor.vx.toFixed(1)}, kb=${survivor.knockbackTimer})`);
+const vxAfterHit = survivor.vx;
+for (let f = 0; f < 10; f++) {
+  updatePlayer(survivor, { left: false, right: false, jump: false, crouch: false, shoot: false }, 500, []);
+}
+assert.ok(survivor.vx > vxAfterHit * 0.75, `Fizyka NIE moze natychmiast przycinac knockbacku RPG do predkosci biegu (po 10 klatkach vx=${survivor.vx.toFixed(1)} vs start ${vxAfterHit.toFixed(1)})`);
+
+const fullGpuSpy = makeGpuSpyCtx();
+drawExplosionEffects(fullGpuSpy.ctx);
+drawGore(fullGpuSpy.ctx);
+assert.strictEqual(fullGpuSpy.spy.save, fullGpuSpy.spy.restore, `Niezbalansowane save/restore w drawExplosionEffects+drawGore: ${fullGpuSpy.spy.save} vs ${fullGpuSpy.spy.restore}`);
+assert.strictEqual(fullGpuSpy.spy.clip + fullGpuSpy.spy.createPattern + fullGpuSpy.spy.createLinearGradient + fullGpuSpy.spy.createRadialGradient + fullGpuSpy.spy.shadowBlurWrites + fullGpuSpy.spy.filterWrites + fullGpuSpy.spy.gcoChanges, 0, 'Zakaz naruszen GPU w renderze RPG + blood mist');
+
 console.log('--- TEST 5: Twarde limity puli pod mobile (FIFO po serii wybuchow) ---');
 clearGore();
 for (let i = 0; i < 12; i++) {
@@ -213,10 +261,11 @@ for (let i = 0; i < 12; i++) {
     isLethal: true
   });
 }
-assert.ok(bloodParticles.length <= MAX_BLOOD_PARTICLES, `bloodParticles (${bloodParticles.length}) > MAX (${MAX_BLOOD_PARTICLES})`);
-assert.ok(bodyGibs.length <= MAX_BODY_GIBS, `bodyGibs (${bodyGibs.length}) > MAX (${MAX_BODY_GIBS})`);
+assert.ok(bloodParticles.length <= MAX_BLOOD_PARTICLES && MAX_BLOOD_PARTICLES <= 136, `bloodParticles (${bloodParticles.length}) > MAX (${MAX_BLOOD_PARTICLES})`);
+assert.ok(bodyGibs.length <= MAX_BODY_GIBS && MAX_BODY_GIBS <= 36, `bodyGibs (${bodyGibs.length}) > MAX (${MAX_BODY_GIBS})`);
 assert.ok(headGibs.length <= MAX_HEAD_GIBS, `headGibs (${headGibs.length}) > MAX (${MAX_HEAD_GIBS})`);
+assert.ok(bloodMistPuffs.length <= MAX_BLOOD_MIST, `bloodMistPuffs (${bloodMistPuffs.length}) > MAX (${MAX_BLOOD_MIST})`);
 clearGore();
 explosionEffects.length = 0;
 
-console.log('[OK] test-kinetic-gore: kinetyka ziemia vs powietrze, gradacja broni, wybuch granatu/rakiety, limity FIFO i rygor GPU zaliczone.');
+console.log('[OK] test-kinetic-gore: kinetyka ziemia vs powietrze, bezposrednie RPG (>=11 gibs + mgla), brak przycinania knockbacku, limity FIFO i rygor GPU zaliczone.');

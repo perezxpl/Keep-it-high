@@ -603,6 +603,12 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       }
       player.airVx = player.vx;
       player.sprintDuration = 0;
+    } else if (player.knockbackTimer > 0) {
+      // Odrzut po eksplozji RPG/granatu: zachowaj wysoka predkosc paraboli bez natychmiastowego clampowania
+      player.knockbackTimer--;
+      player.vx = (player.vx || 0) * (player.onGround ? 0.88 : 0.990) + inputAxisX * 0.14;
+      player.airVx = player.vx;
+      player.sprintDuration = 0;
     } else if (player.isJumping) {
       if (player.sprintJumpTimer > 0) player.sprintJumpTimer--;
       const isSprintLeap = !!(player.isSprintJump || (player.sprintJumpTimer > 0));

@@ -182,10 +182,10 @@ export function spawnExplosionEffect(x, y, maxRadius = 145, options = {}) {
   }
   const isGrounded = !!options.isGrounded;
   const isHeavy = options.sourceWeapon === 'RPG7' || options.sourceWeapon === 'MORTAR';
-  const shrapnelCount = isHeavy ? 16 : 12;
+  const shrapnelCount = isHeavy ? 22 : 12;
   const shrapnel = [];
   for (let i = 0; i < shrapnelCount; i++) {
-    let ang = (i / shrapnelCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+    let ang = (i / shrapnelCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.26;
     let vx = Math.cos(ang);
     let vy = Math.sin(ang);
     if (isGrounded && vy > 0.12) {
@@ -194,33 +194,33 @@ export function spawnExplosionEffect(x, y, maxRadius = 145, options = {}) {
       vx /= norm;
       vy /= norm;
     }
-    const spd = (isHeavy ? 11.5 : 9.5) + Math.random() * 8.5;
+    const spd = (isHeavy ? 14.5 : 9.5) + Math.random() * (isHeavy ? 11.5 : 8.5);
     shrapnel.push({
       x,
       y,
       vx: vx * spd,
       vy: vy * spd,
-      len: 10 + Math.random() * 11,
-      life: 11 + Math.floor(Math.random() * 8),
-      maxLife: 19
+      len: (isHeavy ? 14 : 10) + Math.random() * 12,
+      life: (isHeavy ? 14 : 11) + Math.floor(Math.random() * 8),
+      maxLife: isHeavy ? 22 : 19
     });
   }
 
-  const smokeCount = isHeavy ? 9 : 7;
+  const smokeCount = isHeavy ? 12 : 7;
   const smokePuffs = [];
   for (let i = 0; i < smokeCount; i++) {
-    let ang = (i / smokeCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+    let ang = (i / smokeCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.42;
     let dx = Math.cos(ang);
     let dy = Math.sin(ang);
-    if (isGrounded && dy > 0.15) dy = -Math.abs(dy) * 0.7;
-    const spd = (1.6 + Math.random() * 2.8) * (isHeavy ? 1.2 : 1.0);
+    if (isGrounded && dy > 0.15) dy = -Math.abs(dy) * 0.72;
+    const spd = (1.8 + Math.random() * 3.4) * (isHeavy ? 1.35 : 1.0);
     smokePuffs.push({
-      x: x + dx * (6 + Math.random() * 12),
-      y: y + dy * (6 + Math.random() * 12),
+      x: x + dx * (8 + Math.random() * (isHeavy ? 18 : 12)),
+      y: y + dy * (8 + Math.random() * (isHeavy ? 18 : 12)),
       vx: dx * spd,
-      vy: dy * spd - (isGrounded ? 1.1 : 0.4),
-      r: (isHeavy ? 18 : 14) + Math.random() * 14,
-      grow: 0.65 + Math.random() * 0.55,
+      vy: dy * spd - (isGrounded ? 1.4 : 0.6),
+      r: (isHeavy ? 22 : 14) + Math.random() * (isHeavy ? 18 : 14),
+      grow: (isHeavy ? 0.85 : 0.65) + Math.random() * 0.55,
       dark: i % 2 === 0
     });
   }
@@ -228,17 +228,18 @@ export function spawnExplosionEffect(x, y, maxRadius = 145, options = {}) {
   explosionEffects.push({
     x,
     y,
-    currentRadius: 12,
-    maxRadius,
-    shockwaveRadius: 16,
-    maxShockwaveRadius: maxRadius * 1.42,
-    shockwaveFrames: 13,
-    shockwaveMaxFrames: 13,
-    life: 30,
-    maxLife: 30,
+    currentRadius: isHeavy ? 18 : 12,
+    maxRadius: isHeavy ? maxRadius * 1.18 : maxRadius,
+    shockwaveRadius: 18,
+    maxShockwaveRadius: maxRadius * (isHeavy ? 1.65 : 1.42),
+    shockwaveFrames: isHeavy ? 15 : 13,
+    shockwaveMaxFrames: isHeavy ? 15 : 13,
+    isHeavy,
+    life: isHeavy ? 38 : 30,
+    maxLife: isHeavy ? 38 : 30,
     flashAlpha: 1.0,
-    flashFrames: 3,
-    flashRadius: isHeavy ? 64 : 52,
+    flashFrames: isHeavy ? 4 : 3,
+    flashRadius: isHeavy ? 78 : 52,
     isToxic: !!options.isToxic,
     glowColor: options.glowColor || null,
     isGrounded,
@@ -380,23 +381,40 @@ export function drawExplosionEffects(ctx) {
         ctx.fill();
       }
 
-      // 3. Ostro rozszerzajacy sie pierscien fali uderzeniowej z ciemnym konturem (160-220 ms)
+      // 3. Ostro rozszerzajacy sie pierscien fali uderzeniowej (dla RPG-7 podwojny!) z ciemnym konturem
       if (ef.shockwaveFrames > 0) {
         const swAlpha = ef.shockwaveFrames / (ef.shockwaveMaxFrames || 13);
-        const ringW = Math.max(1.4, 5.2 * swAlpha);
-        ctx.globalAlpha = swAlpha * 0.58;
+        const ringW = Math.max(1.6, (ef.isHeavy ? 6.4 : 5.2) * swAlpha);
+        ctx.globalAlpha = swAlpha * 0.62;
         ctx.strokeStyle = '#0f121a';
-        ctx.lineWidth = ringW + 2.4;
+        ctx.lineWidth = ringW + 2.6;
         ctx.beginPath();
         ctx.arc(ef.x, ef.y, ef.shockwaveRadius, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.globalAlpha = swAlpha * 0.92;
+        ctx.globalAlpha = swAlpha * 0.94;
         ctx.strokeStyle = ef.isToxic ? '#bbf7d0' : '#fffbeb';
         ctx.lineWidth = ringW;
         ctx.beginPath();
         ctx.arc(ef.x, ef.y, ef.shockwaveRadius, 0, Math.PI * 2);
         ctx.stroke();
+
+        if (ef.isHeavy && ef.shockwaveRadius > 26) {
+          const innerR = ef.shockwaveRadius * 0.72;
+          ctx.globalAlpha = swAlpha * 0.45;
+          ctx.strokeStyle = '#0f121a';
+          ctx.lineWidth = Math.max(1.5, ringW * 0.75) + 1.8;
+          ctx.beginPath();
+          ctx.arc(ef.x, ef.y, innerR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.globalAlpha = swAlpha * 0.82;
+          ctx.strokeStyle = '#ff6b00';
+          ctx.lineWidth = Math.max(1.2, ringW * 0.65);
+          ctx.beginPath();
+          ctx.arc(ef.x, ef.y, innerR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
 
       // 4. Ostre, promieniste odlamki (shrapnel streaks) w ciemnej obwodce

@@ -17,6 +17,7 @@ import {
   carveGroundHole,
   spawnBloodSpurt,
   spawnBloodFountain,
+  spawnKineticGoreBurst,
   spawnKnockedHelmet,
   spawnVestShreds,
   spawnHeadGib,
@@ -490,14 +491,17 @@ export class RpgRocket {
       const rocketTargetPrevVx = closestChar.vx || 0;
       const rocketTargetPrevVy = closestChar.vy || 0;
       if (!closestChar.isDead && closestChar.hp > 0) {
-        closestChar.vx = rocketTargetPrevVx + this.vx * 0.48;
+        closestChar.vx = rocketTargetPrevVx + this.vx * 0.72;
+        closestChar.airVx = closestChar.vx;
         if (wasRocketTargetAirborne) {
-          closestChar.vy = rocketTargetPrevVy + this.vy * 0.42;
+          closestChar.vy = rocketTargetPrevVy + this.vy * 0.62;
         } else {
-          closestChar.vy = Math.min(rocketTargetPrevVy, -4.8);
+          closestChar.vy = Math.min(rocketTargetPrevVy, -6.5);
           closestChar.onGround = false;
         }
-        triggerScreenShake(6.0);
+        closestChar.isJumping = true;
+        closestChar.knockbackTimer = 30;
+        triggerScreenShake(8.0);
       }
 
       const rocketHitCtx = {
@@ -506,6 +510,8 @@ export class RpgRocket {
         originY: this.prevY,
         dirX: this.vx,
         dirY: this.vy,
+        rocketVx: this.vx,
+        rocketVy: this.vy,
         isAirborne: wasRocketTargetAirborne,
         victimVx: rocketTargetPrevVx,
         victimVy: rocketTargetPrevVy
@@ -557,9 +563,19 @@ export class RpgRocket {
         closestChar.dismembered = { armFront: false, armBack: false, legFront: false, legBack: false };
         closestChar.deathHitPoint = { x: hitPtX, y: hitPtY };
         closestChar.bleedTimer = 90;
-        spawnBloodSpurt(hitPtX, hitPtY, this.vx * 0.55, -3.0, 28, 1.8);
 
         const charVisuals = closestChar.visuals || closestChar.currentClass?.visuals || DEFAULT_VISUALS;
+        if (!closestChar.isZombie) {
+          closestChar.isGibbed = true;
+        }
+        spawnKineticGoreBurst(hitPtX, hitPtY, {
+          ...rocketHitCtx,
+          force: 1.75,
+          isLethal: true,
+          spawnGibs: true,
+          facing: closestChar.facing,
+          visuals: charVisuals
+        });
 
         if (closestChar.currentWeapon) {
           spawnDroppedWeapon(
@@ -672,8 +688,11 @@ export class RpgRocket {
     spawnConcreteDebris(this.x, this.y, 12);
     carveGroundHole(this.x, this.y, 22);
 
-    // 3. Obrażenia obszarowe AoE dla otoczenia
-    detonateGrenadeExplosion(this.x, this.y, this.blastRadius, this.shooter, groundY, platforms, customObs, combatants, ball, 'RPG7');
+    // 3. Obrażenia obszarowe AoE dla otoczenia (z wektorem lotu rakiety)
+    detonateGrenadeExplosion(this.x, this.y, this.blastRadius, this.shooter, groundY, platforms, customObs, combatants, ball, 'RPG7', {
+      rocketVx: this.vx,
+      rocketVy: this.vy
+    });
 
     // 4. Mechanika ROCKET JUMPING: potężny odrzut gracza w powietrze przy strzale pod nogi
     if (this.shooter && !this.shooter.isDead) {

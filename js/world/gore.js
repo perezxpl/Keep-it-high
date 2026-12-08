@@ -46,24 +46,26 @@ export {
 // =========================================================================
 // SYSTEM GORE: KREW, PLAMY, ODCIĘTA GŁOWA, GIBS I UPUSZCZONA BROŃ
 // =========================================================================
-export const MAX_BLOOD_PARTICLES = 64;
-export const MAX_BODY_GIBS = 22;
+export const MAX_BLOOD_PARTICLES = 136;
+export const MAX_BODY_GIBS = 36;
 export const MAX_HEAD_GIBS = 8;
+export const MAX_BLOOD_MIST = 24;
 
 export const bloodParticles = [];
+export const bloodMistPuffs = [];
 export const headGibs = [];
 export const bodyGibs = [];
 export const droppedWeapons = [];
 
 export const KINETIC_GORE_TIERS = {
-  rocket:    { forceMult: 2.10, gibSpeedMin: 11.5, gibSpeedMax: 18.5, gibCount: 7, trailFrames: 42, bloodCount: 22, bloodSpeedMult: 1.90, spread: 0.72 },
-  airstrike: { forceMult: 2.15, gibSpeedMin: 12.0, gibSpeedMax: 19.0, gibCount: 7, trailFrames: 44, bloodCount: 22, bloodSpeedMult: 1.95, spread: 0.75 },
-  grenade:   { forceMult: 1.65, gibSpeedMin: 9.0,  gibSpeedMax: 15.0, gibCount: 6, trailFrames: 34, bloodCount: 18, bloodSpeedMult: 1.65, spread: 0.80 },
-  sniper:    { forceMult: 1.45, gibSpeedMin: 8.5,  gibSpeedMax: 13.5, gibCount: 2, trailFrames: 18, bloodCount: 16, bloodSpeedMult: 2.10, spread: 0.20 },
-  shotgun:   { forceMult: 1.40, gibSpeedMin: 7.5,  gibSpeedMax: 12.5, gibCount: 3, trailFrames: 16, bloodCount: 15, bloodSpeedMult: 1.55, spread: 0.62 },
-  revolver:  { forceMult: 1.25, gibSpeedMin: 6.5,  gibSpeedMax: 10.5, gibCount: 2, trailFrames: 12, bloodCount: 11, bloodSpeedMult: 1.42, spread: 0.34 },
-  heavy:     { forceMult: 1.20, gibSpeedMin: 6.0,  gibSpeedMax: 10.0, gibCount: 2, trailFrames: 10, bloodCount: 10, bloodSpeedMult: 1.32, spread: 0.40 },
-  bullet:    { forceMult: 1.00, gibSpeedMin: 4.5,  gibSpeedMax: 8.0,  gibCount: 1, trailFrames: 0,  bloodCount: 7,  bloodSpeedMult: 1.08, spread: 0.44 }
+  rocket:    { forceMult: 2.45, gibSpeedMin: 18.0, gibSpeedMax: 30.0, gibCount: 12, trailFrames: 48, bloodCount: 38, bloodSpeedMult: 3.20, spread: 0.78, mistCount: 5 },
+  airstrike: { forceMult: 2.55, gibSpeedMin: 19.0, gibSpeedMax: 31.0, gibCount: 13, trailFrames: 50, bloodCount: 40, bloodSpeedMult: 3.30, spread: 0.80, mistCount: 6 },
+  grenade:   { forceMult: 1.75, gibSpeedMin: 11.0, gibSpeedMax: 18.0, gibCount: 7,  trailFrames: 36, bloodCount: 24, bloodSpeedMult: 2.00, spread: 0.82, mistCount: 4 },
+  sniper:    { forceMult: 1.45, gibSpeedMin: 9.0,  gibSpeedMax: 14.5, gibCount: 2,  trailFrames: 18, bloodCount: 18, bloodSpeedMult: 2.25, spread: 0.20, mistCount: 0 },
+  shotgun:   { forceMult: 1.40, gibSpeedMin: 8.0,  gibSpeedMax: 13.0, gibCount: 3,  trailFrames: 16, bloodCount: 16, bloodSpeedMult: 1.65, spread: 0.62, mistCount: 0 },
+  revolver:  { forceMult: 1.25, gibSpeedMin: 6.5,  gibSpeedMax: 10.5, gibCount: 2,  trailFrames: 12, bloodCount: 12, bloodSpeedMult: 1.48, spread: 0.34, mistCount: 0 },
+  heavy:     { forceMult: 1.20, gibSpeedMin: 6.0,  gibSpeedMax: 10.0, gibCount: 2,  trailFrames: 10, bloodCount: 10, bloodSpeedMult: 1.35, spread: 0.40, mistCount: 0 },
+  bullet:    { forceMult: 1.00, gibSpeedMin: 4.5,  gibSpeedMax: 8.0,  gibCount: 1,  trailFrames: 0,  bloodCount: 7,  bloodSpeedMult: 1.08, spread: 0.44, mistCount: 0 }
 };
 
 function resolveKineticVector(x, y, ctx = {}) {
@@ -92,27 +94,54 @@ function resolveKineticVector(x, y, ctx = {}) {
   return { nx, ny };
 }
 
-function shapeGroundOrAirVelocity(nx, ny, speed, isAirborne, victimVx = 0, victimVy = 0) {
+function shapeGroundOrAirVelocity(nx, ny, speed, isAirborne, victimVx = 0, victimVy = 0, rocketVx = 0, rocketVy = 0) {
   let vx = nx * speed;
   let vy = ny * speed;
   if (isAirborne) {
-    // Pelny wektor 360 stopni + dziedziczenie 50% pedu lecacej ofiary
-    vx += (victimVx || 0) * 0.50;
-    vy += (victimVy || 0) * 0.50;
+    // Pelny wektor 360 stopni + dziedziczenie 55% pedu ofiary + przeniesienie wektora rakiety
+    vx += (victimVx || 0) * 0.55 + (rocketVx || 0) * 0.32;
+    vy += (victimVy || 0) * 0.55 + (rocketVy || 0) * 0.32;
   } else {
-    // Cel na ziemi: odbicie fali od podloza -> naturalne podbicie w gore (-vy) + silny odrzut poziomy
-    if (vy > -1.2) {
-      vy = -Math.abs(vy) * 0.65 - Math.max(3.6, speed * 0.48);
+    // Cel na ziemi: potezna fontanna odbita od podloza (-vy) + silny odrzut poziomy
+    if (vy > -1.4) {
+      vy = -Math.abs(vy) * 0.68 - Math.max(4.5, speed * 0.52);
     } else {
-      vy -= Math.max(2.0, speed * 0.22);
+      vy -= Math.max(2.6, speed * 0.28);
     }
-    vx = vx * 1.15 + (victimVx || 0) * 0.25;
+    vx = vx * 1.18 + (victimVx || 0) * 0.25 + (rocketVx || 0) * 0.22;
   }
   return { vx, vy };
 }
 
+export function spawnBloodMistBurst(x, y, nx = 0, ny = -1, count = 5, isAirborne = false) {
+  if (!CONFIG.GORE_ENABLED || count <= 0) return;
+  const clamped = Math.min(6, count);
+  while (bloodMistPuffs.length + clamped > MAX_BLOOD_MIST && bloodMistPuffs.length > 0) {
+    bloodMistPuffs.shift();
+  }
+  for (let i = 0; i < clamped; i++) {
+    const ang = Math.atan2(ny, nx) + (Math.random() - 0.5) * 1.9;
+    let vx = Math.cos(ang) * (1.8 + Math.random() * 3.8);
+    let vy = Math.sin(ang) * (1.8 + Math.random() * 3.8);
+    if (!isAirborne && vy > 0.2) vy = -Math.abs(vy) * 0.75 - 0.8;
+    const maxLife = 15 + Math.floor(Math.random() * 7); // ~250 - 360 ms
+    bloodMistPuffs.push({
+      x: x + (Math.random() - 0.5) * 18,
+      y: y + (Math.random() - 0.5) * 18,
+      vx,
+      vy,
+      r: 14 + Math.random() * 12,
+      grow: 1.35 + Math.random() * 0.85,
+      life: maxLife,
+      maxLife,
+      color: (i % 2 === 0) ? '#7f1d1d' : '#b91c1c'
+    });
+  }
+}
+
 export function clearGore() {
   bloodParticles.length = 0;
+  bloodMistPuffs.length = 0;
   bloodDecals.length = 0;
   headGibs.length = 0;
   bodyGibs.length = 0;
@@ -121,7 +150,7 @@ export function clearGore() {
 
 export function spawnBloodSpurt(x, y, dirX, dirY, count = 10, speedMult = 1.0, kineticCtx = null) {
   if (!CONFIG.GORE_ENABLED) return;
-  const clampedCount = Math.min(count, 24);
+  const clampedCount = Math.min(count, 44);
   while (bloodParticles.length + clampedCount > MAX_BLOOD_PARTICLES && bloodParticles.length > 0) {
     bloodParticles.shift();
   }
@@ -133,30 +162,32 @@ export function spawnBloodSpurt(x, y, dirX, dirY, count = 10, speedMult = 1.0, k
   const isAirborne = hasCtx ? !!kineticCtx.isAirborne : false;
   const victimVx = hasCtx ? (kineticCtx.victimVx || 0) : 0;
   const victimVy = hasCtx ? (kineticCtx.victimVy || 0) : 0;
+  const rocketVx = hasCtx ? (kineticCtx.rocketVx || 0) : 0;
+  const rocketVy = hasCtx ? (kineticCtx.rocketVy || 0) : 0;
   const { nx, ny } = hasCtx
     ? resolveKineticVector(x, y, { ...kineticCtx, dirX: kineticCtx.dirX ?? dirX, dirY: kineticCtx.dirY ?? dirY })
     : resolveKineticVector(x, y, { dirX, dirY });
   const baseAngle = Math.atan2(ny, nx);
-  const effMult = speedMult * (tier ? (0.75 + tier.bloodSpeedMult * 0.25) : 1.0);
+  const effMult = speedMult * (tier ? (0.65 + tier.bloodSpeedMult * 0.35) : 1.0);
 
   for (let i = 0; i < clampedCount; i++) {
     const angle = baseAngle + (Math.random() - 0.5) * spreadRad * 2;
-    const spd = (Math.random() * 4.8 + 2.4) * effMult;
+    const spd = (Math.random() * 5.8 + 3.0) * effMult;
     let vx = Math.cos(angle) * spd;
     let vy = Math.sin(angle) * spd;
     if (hasCtx) {
-      const shaped = shapeGroundOrAirVelocity(Math.cos(angle), Math.sin(angle), spd, isAirborne, victimVx, victimVy);
+      const shaped = shapeGroundOrAirVelocity(Math.cos(angle), Math.sin(angle), spd, isAirborne, victimVx, victimVy, rocketVx, rocketVy);
       vx = shaped.vx;
       vy = shaped.vy;
     }
     bloodParticles.push({
-      x: x + (Math.random() * 4 - 2),
-      y: y + (Math.random() * 4 - 2),
+      x: x + (Math.random() * 6 - 3),
+      y: y + (Math.random() * 6 - 3),
       vx,
       vy,
-      size: Math.random() * 2.6 + 1.8,
+      size: Math.random() * 3.0 + 2.0,
       life: 1.0,
-      decay: Math.random() * 0.007 + 0.005,
+      decay: Math.random() * 0.006 + 0.004,
       color: Math.random() < 0.35 ? '#7f1d1d' : (Math.random() < 0.7 ? '#991b1b' : '#b91c1c')
     });
   }
@@ -166,55 +197,64 @@ export function spawnKineticGoreBurst(x, y, ctx = {}) {
   if (!CONFIG.GORE_ENABLED) return;
   const kind = ctx.weaponType || ctx.damageKind || 'bullet';
   const tier = KINETIC_GORE_TIERS[kind] || KINETIC_GORE_TIERS.bullet;
-  const force = Math.max(0.35, Math.min(2.2, typeof ctx.force === 'number' ? ctx.force : 1.0));
+  const force = Math.max(0.45, Math.min(2.4, typeof ctx.force === 'number' ? ctx.force : 1.0));
   const isAirborne = !!ctx.isAirborne;
   const isLethal = !!ctx.isLethal;
   const victimVx = ctx.victimVx || 0;
   const victimVy = ctx.victimVy || 0;
+  const rocketVx = ctx.rocketVx || 0;
+  const rocketVy = ctx.rocketVy || 0;
   const { nx, ny } = resolveKineticVector(x, y, ctx);
 
-  // 1. Kierunkowy rozbryzg krwi skalowany sila broni i stanem onGround/airborne
-  const bloodCount = Math.min(24, Math.max(4, Math.round(tier.bloodCount * (isLethal ? 1.25 : 0.72) * Math.min(1.3, force))));
-  spawnBloodSpurt(x, y, nx, ny, bloodCount, tier.bloodSpeedMult * (0.75 + force * 0.35), {
+  // 1. Gesty, daleki rozbryzg krwi + krotka chmura krwawej mgielki dla RPG / granatu
+  const bloodCount = Math.min(44, Math.max(6, Math.round(tier.bloodCount * (isLethal ? 1.1 : 0.65) * Math.min(1.25, 0.7 + force * 0.35))));
+  spawnBloodSpurt(x, y, nx, ny, bloodCount, tier.bloodSpeedMult * (0.72 + force * 0.28), {
     ...ctx,
     dirX: nx,
     dirY: ny,
     isAirborne,
     victimVx,
     victimVy,
+    rocketVx,
+    rocketVy,
     spread: tier.spread
   });
+  if (isLethal && tier.mistCount > 0) {
+    spawnBloodMistBurst(x, y, nx, ny, tier.mistCount, isAirborne);
+  }
 
-  // 2. Smiertelne rozczlonkowanie / szczatki z kinetyka ziemia vs powietrze + smuga krwi w locie
+  // 2. Potezny wyrzut 11-14 szczatkow (gibs) z kinetyka ziemia vs powietrze + smuga krwi w locie
   if (isLethal && (kind === 'rocket' || kind === 'airstrike' || kind === 'grenade' || ctx.spawnGibs)) {
-    const allTypes = ['arm', 'leg', 'torso_chunk', 'boot', 'pelvis', 'arm', 'torso_chunk'];
-    const gibCount = Math.min(allTypes.length, Math.max(2, Math.round(tier.gibCount * Math.min(1.25, 0.7 + force * 0.45))));
+    const allTypes = ['arm', 'leg', 'torso_chunk', 'boot', 'pelvis', 'arm', 'leg', 'torso_chunk', 'boot', 'torso_chunk', 'pelvis', 'arm', 'leg', 'torso_chunk'];
+    const baseCount = tier.gibCount;
+    const gibCount = Math.min(allTypes.length, Math.max(baseCount, Math.round(baseCount * Math.min(1.18, 0.85 + force * 0.25))));
     while (bodyGibs.length + gibCount > MAX_BODY_GIBS && bodyGibs.length > 0) {
       bodyGibs.shift();
     }
     const baseAngle = Math.atan2(ny, nx);
     for (let i = 0; i < gibCount; i++) {
-      const spread = (Math.random() - 0.5) * tier.spread * 2.1;
+      const spread = (Math.random() - 0.5) * tier.spread * 2.2;
       const ang = baseAngle + spread;
-      const spd = (tier.gibSpeedMin + Math.random() * (tier.gibSpeedMax - tier.gibSpeedMin)) * (0.72 + force * 0.35);
-      const shaped = shapeGroundOrAirVelocity(Math.cos(ang), Math.sin(ang), spd, isAirborne, victimVx, victimVy);
-      const rotBoost = isAirborne ? 0.42 : 0.62;
+      const spd = (tier.gibSpeedMin + Math.random() * (tier.gibSpeedMax - tier.gibSpeedMin)) * (0.80 + force * 0.22);
+      const shaped = shapeGroundOrAirVelocity(Math.cos(ang), Math.sin(ang), spd, isAirborne, victimVx, victimVy, rocketVx, rocketVy);
+      const rotBoost = isAirborne ? 0.52 : 0.72;
       bodyGibs.push({
         type: allTypes[i % allTypes.length],
-        x: x + (Math.random() * 12 - 6),
-        y: y + (Math.random() * 14 - 7),
+        x: x + (Math.random() * 14 - 7),
+        y: y + (Math.random() * 16 - 8),
         vx: shaped.vx,
         vy: shaped.vy,
         rot: Math.random() * Math.PI * 2,
-        vRot: (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * rotBoost),
+        vRot: (Math.random() < 0.5 ? -1 : 1) * (0.22 + Math.random() * rotBoost),
+        scale: (kind === 'rocket' || kind === 'airstrike') ? (1.05 + Math.random() * 0.45) : (0.95 + Math.random() * 0.25),
         facing: shaped.vx >= 0 ? 1 : -1,
         visuals: ctx.visuals || {},
         groundBounces: 0,
-        life: 300,
+        life: 320,
         trailTimer: tier.trailFrames > 0 ? Math.round(tier.trailFrames * (0.75 + Math.random() * 0.45)) : 0
       });
     }
-    playSound('gore_gib', { x, y, gainScale: kind === 'rocket' || kind === 'airstrike' ? 1.2 : 1.05 });
+    playSound('gore_gib', { x, y, gainScale: kind === 'rocket' || kind === 'airstrike' ? 1.25 : 1.05 });
   }
 }
 
@@ -397,6 +437,17 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
   // Uaktualnij czas życia i alpha plam krwi (zanikanie po 5 sekundach)
   updateBloodDecals();
 
+  for (let i = bloodMistPuffs.length - 1; i >= 0; i--) {
+    const m = bloodMistPuffs[i];
+    m.x += m.vx;
+    m.y += m.vy;
+    m.vx *= 0.90;
+    m.vy *= 0.90;
+    m.r += m.grow;
+    m.life--;
+    if (m.life <= 0) bloodMistPuffs.splice(i, 1);
+  }
+
   while (bloodParticles.length > MAX_BLOOD_PARTICLES) {
     bloodParticles.shift();
   }
@@ -540,7 +591,7 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
     bg.y += bg.vy;
     bg.vy += CONFIG.GRAVITY;
     bg.rot += bg.vRot;
-    bg.vx *= 0.985;
+    bg.vx *= 0.992;
     bg.life--;
 
     // Lecace szczatki po rakiecie/granacie zostawiaja smuge kropli krwi, ktore maluja odlegle sciany/skosy
@@ -810,46 +861,68 @@ export function drawGore(ctx) {
   const minY = camera.y - margin;
   const maxY = camera.y + viewH + margin;
 
+  if (bloodMistPuffs.length > 0) {
+    ctx.save();
+    try {
+      for (let i = 0; i < bloodMistPuffs.length; i++) {
+        const m = bloodMistPuffs[i];
+        if (m.x + m.r < minX || m.x - m.r > maxX || m.y + m.r < minY || m.y - m.r > maxY) continue;
+        const a = Math.max(0, (m.life / (m.maxLife || 18)) * 0.54);
+        if (a <= 0.01) continue;
+        ctx.globalAlpha = a;
+        ctx.fillStyle = m.color || '#7f1d1d';
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } finally {
+      ctx.restore();
+    }
+  }
+
   if (bloodParticles.length > 0) {
     ctx.save();
-    // Przebieg 1: Rozciągnięte smugi krwi w locie (pojedynczy stroke)
-    ctx.strokeStyle = '#991b1b';
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    let hasStreaks = false;
-    for (let i = 0; i < bloodParticles.length; i++) {
-      const p = bloodParticles[i];
-      if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
-      const spd = Math.hypot(p.vx, p.vy);
-      if (spd > 1.2) {
-        const tailLen = Math.min(9.0, spd * 1.6);
-        const tailX = p.x - (p.vx / spd) * tailLen;
-        const tailY = p.y - (p.vy / spd) * tailLen;
-        ctx.moveTo(tailX, tailY);
-        ctx.lineTo(p.x, p.y);
-        hasStreaks = true;
+    try {
+      // Przebieg 1: Wydluzone smugi szybkich kropel krwi wzdluz (vx, vy)
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      let hasStreaks = false;
+      for (let i = 0; i < bloodParticles.length; i++) {
+        const p = bloodParticles[i];
+        if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
+        const spd = Math.hypot(p.vx, p.vy);
+        if (spd > 1.2) {
+          const tailLen = Math.min(18.0, spd * 1.45);
+          const tailX = p.x - (p.vx / spd) * tailLen;
+          const tailY = p.y - (p.vy / spd) * tailLen;
+          ctx.moveTo(tailX, tailY);
+          ctx.lineTo(p.x, p.y);
+          hasStreaks = true;
+        }
       }
-    }
-    if (hasStreaks) ctx.stroke();
+      if (hasStreaks) ctx.stroke();
 
-    // Przebieg 2: Wolne krople krwi (pojedynczy fill)
-    ctx.fillStyle = '#991b1b';
-    ctx.beginPath();
-    let hasDrops = false;
-    for (let i = 0; i < bloodParticles.length; i++) {
-      const p = bloodParticles[i];
-      if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
-      const spd = Math.hypot(p.vx, p.vy);
-      if (spd <= 1.2) {
-        const r = (p.size || 2.0) * 0.5;
-        ctx.moveTo(p.x + r, p.y);
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        hasDrops = true;
+      // Przebieg 2: Wolne krople krwi (pojedynczy fill)
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      let hasDrops = false;
+      for (let i = 0; i < bloodParticles.length; i++) {
+        const p = bloodParticles[i];
+        if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
+        const spd = Math.hypot(p.vx, p.vy);
+        if (spd <= 1.2) {
+          const r = (p.size || 2.0) * 0.55;
+          ctx.moveTo(p.x + r, p.y);
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          hasDrops = true;
+        }
       }
+      if (hasDrops) ctx.fill();
+    } finally {
+      ctx.restore();
     }
-    if (hasDrops) ctx.fill();
-    ctx.restore();
   }
 
   for (let i = 0; i < headGibs.length; i++) {

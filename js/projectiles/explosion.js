@@ -42,7 +42,9 @@ import { spawnExplosionEffect } from './effects.js';
 /**
  * Glowna procedura wybuchu, obrazen i niszczenia terenu (AoE Destruction)
  */
-export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, platforms, customObs, combatants, ball, sourceWeapon = 'GRENADE') {
+export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, platforms, customObs, combatants, ball, sourceWeapon = 'GRENADE', options = null) {
+  const rocketVx = (options && typeof options.rocketVx === 'number') ? options.rocketVx : 0;
+  const rocketVy = (options && typeof options.rocketVy === 'number') ? options.rocketVy : 0;
   playSound(sourceWeapon === 'RPG7' ? 'explosion_rpg' : 'explosion_grenade', { x: expX, y: expY });
 
   const activeArena = getActiveArena();
@@ -110,14 +112,18 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
       const prevVictimVy = ch.vy || 0;
 
       // Kinetyka odrzutu zywych celow: NA ZIEMI podbicie w gore + odklejenie; W LOCIE pelny wektor 360 deg
-      ch.vx = prevVictimVx + normX * impulse;
+      // Zabezpieczenie knockbackTimer + airVx chroni przed natychmiastowym przycieciem predkosci w player/index.js
+      ch.vx = prevVictimVx + normX * impulse + (isRpgOrMortar ? rocketVx * 0.22 * factor : 0);
+      ch.airVx = ch.vx;
       if (wasAirborne) {
-        ch.vy = prevVictimVy + normY * impulse;
+        ch.vy = prevVictimVy + normY * impulse + (isRpgOrMortar ? rocketVy * 0.18 * factor : 0);
       } else {
-        const upLift = -Math.max(3.8, factor * (isRpgOrMortar ? 8.5 : 7.0));
+        const upLift = -Math.max(4.5, factor * (isRpgOrMortar ? 10.5 : 7.5));
         ch.vy = Math.min(prevVictimVy + normY * impulse * 0.65 + upLift, upLift);
         ch.onGround = false;
       }
+      ch.isJumping = true;
+      ch.knockbackTimer = Math.max(ch.knockbackTimer || 0, isRpgOrMortar ? 30 : 22);
 
       if (ch.isJuggernaut) {
         damage = resolveTorsoVestImpact({
@@ -307,7 +313,9 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
           originY: expY,
           dirX: normX,
           dirY: normY,
-          force: 0.85 + factor * 0.95,
+          rocketVx,
+          rocketVy,
+          force: 0.95 + factor * 1.15,
           isAirborne: wasAirborne,
           victimVx: prevVictimVx,
           victimVy: prevVictimVy,
@@ -316,10 +324,10 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
           visuals: targetVisuals
         };
 
-        if (dist <= radius * 0.55) {
+        if (isRpgOrMortar || dist <= radius * 0.62) {
           ch.isGibbed = true;
           spawnBodyGibs(chCenterX, chCenterY, ch.facing, targetVisuals, lethalKineticCtx);
-          spawnHeadGib(chCenterX, chCenterY - 10, normX * (isRpgOrMortar ? 8.5 : 6.5), wasAirborne ? normY * 7.5 : -8.5, ch.facing, targetVisuals);
+          spawnHeadGib(chCenterX, chCenterY - 10, normX * (isRpgOrMortar ? 11.5 : 7.5), wasAirborne ? normY * 9.5 : -10.0, ch.facing, targetVisuals);
         } else {
           ch.isGibbed = false;
           spawnKineticGoreBurst(chCenterX, chCenterY, { ...lethalKineticCtx, spawnGibs: false });
@@ -503,8 +511,8 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
     expand: true
   });
 
-  // 7. Kamera shake skalowany odlegloscia od epicentrum (mocny z bliska, bez irytujacego trzesienia z daleka)
-  const baseShake = isMortar ? 17 : (isRpg ? 15 : 12);
+  // 7. Kamera shake skalowany odlegloscia od epicentrum (RPG wyraznie mocniejszy niz granat)
+  const baseShake = isMortar ? 21 : (isRpg ? 20 : 12);
   let effShake = baseShake;
   if (typeof camera !== 'undefined' && camera && typeof camera.x === 'number' && typeof camera.y === 'number') {
     const camCX = camera.x + (camera.viewWidth || 1280) * 0.5;
