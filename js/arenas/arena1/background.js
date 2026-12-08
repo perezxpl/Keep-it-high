@@ -28,10 +28,10 @@ export const ARENA_1_DISTANT_WATERFALLS = Object.freeze([
     v: 0.492,
     uw: 0.0115,
     vh: 0.184,
-    speed: 0.14,
-    alpha: 0.28,
+    speed: 0.62,
+    alpha: 0.56,
     phase: 0.4,
-    mistScale: 1.05
+    mistScale: 1.15
   }),
   Object.freeze({
     id: 'distant_wf_center',
@@ -39,10 +39,10 @@ export const ARENA_1_DISTANT_WATERFALLS = Object.freeze([
     v: 0.440,
     uw: 0.0110,
     vh: 0.240,
-    speed: 0.12,
-    alpha: 0.26,
+    speed: 0.56,
+    alpha: 0.54,
     phase: 2.1,
-    mistScale: 1.15
+    mistScale: 1.25
   }),
   Object.freeze({
     id: 'distant_wf_right',
@@ -50,54 +50,55 @@ export const ARENA_1_DISTANT_WATERFALLS = Object.freeze([
     v: 0.376,
     uw: 0.0145,
     vh: 0.249,
-    speed: 0.16,
-    alpha: 0.34,
+    speed: 0.76,
+    alpha: 0.66,
     phase: 4.3,
-    mistScale: 1.25
+    mistScale: 1.35
   })
 ]);
 
-// Pre-alokowana stala pula 8 odleglych ptakow w 3 luznych kluczach na 3 glebiach paralaksy
-// Wyprane mgla atmosferyczna (zero czerni, niskie krycie <= 0.42), powolny spokojny lot
+// Pre-alokowana stala pula 8 odleglych ptakow w 3 luznych kluczach zakotwiczonych w glebi tla
+// parallaxDelta = narzut paralaksy ponad bgScrollFactor (15 / 30 / 45 px na 1000 px ruchu kamery)
+// Wyprane mgla atmosferyczna (zero czerni, niskie krycie <= 0.42), spokojny lot 14-28 px/s
 export const ARENA_1_DISTANT_BIRDS = Object.freeze([
   Object.freeze({
-    id: 'bird_f0_0', flock: 0, parallax: 0.16, baseX: 340, baseY: 220, speedX: 20,
-    wingSpan: 7.4, lineWidth: 1.25, bobAmp: 5.5, bobFreq: 0.42, flapFreq: 2.35,
+    id: 'bird_f0_0', flock: 0, parallaxDelta: 0.015, baseX: 340, baseY: 220, speedX: 15,
+    wingSpan: 7.0, lineWidth: 1.20, bobAmp: 4.8, bobFreq: 0.42, flapFreq: 2.25,
     phase: 0.2, glideBias: 0.15, alpha: 0.33, strokeStyle: 'rgba(76, 118, 138, 0.33)'
   }),
   Object.freeze({
-    id: 'bird_f0_1', flock: 0, parallax: 0.16, baseX: 306, baseY: 234, speedX: 20,
-    wingSpan: 6.8, lineWidth: 1.20, bobAmp: 5.0, bobFreq: 0.40, flapFreq: 2.45,
+    id: 'bird_f0_1', flock: 0, parallaxDelta: 0.015, baseX: 308, baseY: 234, speedX: 15,
+    wingSpan: 6.5, lineWidth: 1.15, bobAmp: 4.4, bobFreq: 0.40, flapFreq: 2.35,
     phase: 1.7, glideBias: 0.48, alpha: 0.31, strokeStyle: 'rgba(76, 118, 138, 0.31)'
   }),
   Object.freeze({
-    id: 'bird_f0_2', flock: 0, parallax: 0.16, baseX: 282, baseY: 210, speedX: 20,
-    wingSpan: 6.5, lineWidth: 1.20, bobAmp: 4.8, bobFreq: 0.44, flapFreq: 2.28,
+    id: 'bird_f0_2', flock: 0, parallaxDelta: 0.015, baseX: 284, baseY: 210, speedX: 15,
+    wingSpan: 6.2, lineWidth: 1.15, bobAmp: 4.2, bobFreq: 0.44, flapFreq: 2.18,
     phase: 3.1, glideBias: 0.72, alpha: 0.30, strokeStyle: 'rgba(76, 118, 138, 0.30)'
   }),
   Object.freeze({
-    id: 'bird_f1_0', flock: 1, parallax: 0.28, baseX: 1620, baseY: 360, speedX: -31,
-    wingSpan: 11.2, lineWidth: 1.65, bobAmp: 7.5, bobFreq: 0.36, flapFreq: 2.05,
+    id: 'bird_f1_0', flock: 1, parallaxDelta: 0.045, baseX: 1620, baseY: 356, speedX: -26,
+    wingSpan: 10.4, lineWidth: 1.55, bobAmp: 6.8, bobFreq: 0.36, flapFreq: 1.98,
     phase: 0.9, glideBias: 0.22, alpha: 0.42, strokeStyle: 'rgba(68, 108, 128, 0.42)'
   }),
   Object.freeze({
-    id: 'bird_f1_1', flock: 1, parallax: 0.28, baseX: 1662, baseY: 342, speedX: -31,
-    wingSpan: 10.2, lineWidth: 1.55, bobAmp: 7.0, bobFreq: 0.38, flapFreq: 2.15,
+    id: 'bird_f1_1', flock: 1, parallaxDelta: 0.045, baseX: 1660, baseY: 338, speedX: -26,
+    wingSpan: 9.6, lineWidth: 1.45, bobAmp: 6.4, bobFreq: 0.38, flapFreq: 2.08,
     phase: 2.4, glideBias: 0.55, alpha: 0.39, strokeStyle: 'rgba(68, 108, 128, 0.39)'
   }),
   Object.freeze({
-    id: 'bird_f1_2', flock: 1, parallax: 0.28, baseX: 1696, baseY: 374, speedX: -31,
-    wingSpan: 9.6, lineWidth: 1.45, bobAmp: 6.8, bobFreq: 0.35, flapFreq: 1.98,
+    id: 'bird_f1_2', flock: 1, parallaxDelta: 0.045, baseX: 1692, baseY: 370, speedX: -26,
+    wingSpan: 9.0, lineWidth: 1.40, bobAmp: 6.0, bobFreq: 0.35, flapFreq: 1.92,
     phase: 4.0, glideBias: 0.81, alpha: 0.37, strokeStyle: 'rgba(68, 108, 128, 0.37)'
   }),
   Object.freeze({
-    id: 'bird_f2_0', flock: 2, parallax: 0.21, baseX: 1060, baseY: 175, speedX: 24,
-    wingSpan: 8.6, lineWidth: 1.40, bobAmp: 6.2, bobFreq: 0.39, flapFreq: 2.20,
+    id: 'bird_f2_0', flock: 2, parallaxDelta: 0.030, baseX: 1060, baseY: 178, speedX: 20,
+    wingSpan: 8.2, lineWidth: 1.35, bobAmp: 5.6, bobFreq: 0.39, flapFreq: 2.12,
     phase: 1.3, glideBias: 0.33, alpha: 0.36, strokeStyle: 'rgba(74, 114, 134, 0.36)'
   }),
   Object.freeze({
-    id: 'bird_f2_1', flock: 2, parallax: 0.21, baseX: 1022, baseY: 192, speedX: 24,
-    wingSpan: 7.8, lineWidth: 1.30, bobAmp: 5.8, bobFreq: 0.41, flapFreq: 2.32,
+    id: 'bird_f2_1', flock: 2, parallaxDelta: 0.030, baseX: 1024, baseY: 194, speedX: 20,
+    wingSpan: 7.4, lineWidth: 1.25, bobAmp: 5.2, bobFreq: 0.41, flapFreq: 2.24,
     phase: 2.9, glideBias: 0.67, alpha: 0.34, strokeStyle: 'rgba(74, 114, 134, 0.34)'
   })
 ]);
@@ -116,6 +117,7 @@ let _softPuffCanvas = null;
 let _softSprayPuffCanvas = null;
 let _waterfallSheetCanvas = null;
 let _waterfallTailCanvas = null;
+let _distantWaterfallStripCanvas = null;
 
 function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -179,6 +181,7 @@ export function prepareArena1BackgroundCache() {
   getSoftSprayPuffCanvas();
   getWaterfallSheetCanvas();
   getWaterfallTailCanvas();
+  getDistantWaterfallStripCanvas();
   if (isBgImageReady(_bgImg) && isMobileBgViewport() && !_bgMobileCanvas) {
     bakeMobileBackgroundCanvas();
   }
@@ -305,6 +308,71 @@ function getWaterfallTailCanvas() {
   return _waterfallTailCanvas;
 }
 
+function getDistantWaterfallStripCanvas() {
+  if (_distantWaterfallStripCanvas || typeof document === 'undefined') return _distantWaterfallStripCanvas;
+  const w = 32;
+  const h = 128;
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  // Miekka baza kolumny wody (zanikajace boki, lekki chlodny ton turkusowy)
+  const baseGrad = octx.createLinearGradient(0, 0, w, 0);
+  baseGrad.addColorStop(0.00, 'rgba(64, 138, 162, 0.0)');
+  baseGrad.addColorStop(0.18, 'rgba(64, 138, 162, 0.34)');
+  baseGrad.addColorStop(0.50, 'rgba(84, 164, 188, 0.42)');
+  baseGrad.addColorStop(0.82, 'rgba(64, 138, 162, 0.32)');
+  baseGrad.addColorStop(1.00, 'rgba(64, 138, 162, 0.0)');
+  octx.fillStyle = baseGrad;
+  octx.fillRect(0, 0, w, h);
+
+  // Helper bezszwowego kafelkowania pionowego modulo 128 px
+  const drawTiledBar = (x, y, bw, bh, style) => {
+    octx.fillStyle = style;
+    const yy = ((y % h) + h) % h;
+    octx.fillRect(x, yy, bw, bh);
+    if (yy + bh > h) {
+      octx.fillRect(x, yy - h, bw, bh);
+    }
+  };
+
+  // 1. Wyrazne, nieregularne pionowe pasma chlodnego cienia wody (kontrast na jasnym tle)
+  const shadowRibs = [
+    [5, 4, 4, 34], [11, 28, 5, 42], [18, 10, 4, 38], [23, 52, 4, 32],
+    [6, 68, 5, 36], [14, 92, 4, 34], [21, 98, 4, 28], [9, 110, 4, 26]
+  ];
+  for (let i = 0; i < shadowRibs.length; i++) {
+    const r = shadowRibs[i];
+    drawTiledBar(r[0], r[1], r[2], r[3], i % 2 === 0 ? 'rgba(54, 128, 154, 0.56)' : 'rgba(64, 138, 162, 0.48)');
+  }
+
+  // 2. Jasne, poszarpane smugi bialej piany i blyskow (czytelny ruch w dol)
+  const foamStreaks = [
+    [7, 12, 3, 22], [13, 4, 4, 28], [19, 34, 3, 24], [24, 18, 2, 18],
+    [10, 54, 3, 26], [16, 66, 4, 30], [22, 74, 3, 20], [8, 94, 3, 24],
+    [15, 106, 3, 22], [20, 114, 3, 18], [12, 38, 2, 14], [18, 88, 2, 16]
+  ];
+  for (let i = 0; i < foamStreaks.length; i++) {
+    const f = foamStreaks[i];
+    drawTiledBar(f[0], f[1], f[2], f[3], i % 3 === 0 ? 'rgba(245, 253, 255, 0.92)' : 'rgba(222, 248, 255, 0.78)');
+  }
+
+  // 3. Drobne blyski piany rozbijajace jednolitosc kolumny
+  const foamSpecks = [
+    [9, 20, 2, 6], [15, 48, 2, 7], [21, 60, 2, 5], [11, 82, 2, 6],
+    [17, 118, 2, 6], [23, 36, 2, 5], [7, 72, 2, 5], [14, 14, 2, 5]
+  ];
+  for (let i = 0; i < foamSpecks.length; i++) {
+    const s = foamSpecks[i];
+    drawTiledBar(s[0], s[1], s[2], s[3], 'rgba(250, 254, 255, 0.94)');
+  }
+
+  _distantWaterfallStripCanvas = off;
+  return _distantWaterfallStripCanvas;
+}
+
 function drawFeatheredSprayPuff(ctx, cx, cy, rx, ry, alpha = 0.55) {
   if (!ctx || alpha <= 0.005) return;
   const sprayCanvas = getSoftSprayPuffCanvas();
@@ -362,13 +430,40 @@ function drawFallbackAltitudeGradient(ctx, W, H, camY, viewH) {
   ctx.fillRect(0, 0, W, H);
 }
 
-const DISTANT_WF_FALLBACK_STYLE = 'rgba(202, 240, 248, 0.26)';
-const DISTANT_WF_STREAK_STYLE = 'rgba(232, 249, 253, 0.28)';
+const DISTANT_WF_FALLBACK_STYLE = 'rgba(84, 164, 188, 0.44)';
+const DISTANT_WF_STREAK_STYLE = 'rgba(245, 253, 255, 0.72)';
+
+function drawScrollingWaterfallStrip(ctx, strip, dx, visT, dw, visH, wy, wh, phaseFrac) {
+  const texW = strip.width || 32;
+  const texH = strip.height || 128;
+  if (texW <= 0 || texH <= 0 || dw <= 0.5 || visH <= 0.5 || wh <= 0.5) return;
+
+  const p = ((phaseFrac % 1) + 1) % 1;
+  // Przewijanie w dol: rosnacy czas zmniejsza vTop w teksturze zrodlowej
+  const vTop = (1 - p) * texH;
+  const topTrim = Math.max(0, (visT - wy) / wh);
+  const visFrac = Math.max(0.01, Math.min(1, visH / wh));
+  const spanTex = Math.max(1, Math.min(texH, visFrac * texH));
+  let sy0 = ((vTop + topTrim * texH) % texH + texH) % texH;
+  if (sy0 > texH - 0.5) sy0 = 0;
+
+  const sh1 = Math.min(spanTex, texH - sy0);
+  const dh1 = (sh1 / spanTex) * visH;
+  if (sh1 >= 0.5 && dh1 >= 0.5) {
+    ctx.drawImage(strip, 0, sy0, texW, sh1, dx, visT, dw, dh1);
+  }
+
+  const sh2 = spanTex - sh1;
+  const dh2 = visH - dh1;
+  if (sh2 >= 0.5 && dh2 >= 0.5) {
+    ctx.drawImage(strip, 0, 0, texW, sh2, dx, visT + dh1, dw, dh2);
+  }
+}
 
 export function drawArena1DistantWaterfalls(ctx, bgX, bgY, drawW, drawH, clipL, clipT, clipR, clipB, animTime = 0) {
   if (!ctx || drawW <= 0 || drawH <= 0 || clipR <= clipL || clipB <= clipT) return;
 
-  const sheetCanvas = getWaterfallSheetCanvas();
+  const stripCanvas = getDistantWaterfallStripCanvas();
   const tailCanvas = getWaterfallTailCanvas();
   const t = Number.isFinite(animTime) ? animTime : 0;
 
@@ -394,32 +489,31 @@ export function drawArena1DistantWaterfalls(ctx, bgX, bgY, drawW, drawH, clipL, 
       const visH = visB - visT;
       if (visW <= 0.5 || visH <= 0.5) continue;
 
-      const pulse = 0.88 + 0.12 * Math.sin(t * 1.05 + wf.phase);
+      const pulse = 0.92 + 0.08 * Math.sin(t * 1.45 + wf.phase);
       const wfAlpha = wf.alpha * pulse;
-      const sway = Math.sin(t * 0.85 + wf.phase) * Math.min(1.6, ww * 0.08);
+      const sway = Math.sin(t * 1.1 + wf.phase) * Math.min(1.4, ww * 0.06);
 
-      // 1. Delikatna, powoli splywajaca tafla z pre-baked sprite'a 64x64 (ZERO gradientow)
-      if (sheetCanvas) {
-        const sheetL = Math.max(clipL, wx + sway);
-        const sheetR = Math.min(clipR, wx + ww + sway);
+      // 1. 2 przesuniete fazowo, przewijane w dol warstwy ze sprite'a 32x128 (ZERO clip, ZERO gradientow)
+      if (stripCanvas) {
+        const sheetL = Math.max(clipL, wx - ww * 0.08 + sway);
+        const sheetR = Math.min(clipR, wx + ww * 1.08 + sway);
         const sheetW = sheetR - sheetL;
         if (sheetW > 0.5) {
-          ctx.globalAlpha = baseGlobalAlpha * wfAlpha * 0.48;
-          ctx.drawImage(sheetCanvas, sheetL, visT, sheetW, visH);
+          ctx.globalAlpha = baseGlobalAlpha * wfAlpha * 0.88;
+          drawScrollingWaterfallStrip(
+            ctx, stripCanvas, sheetL, visT, sheetW, visH, wy, wh,
+            t * wf.speed + wf.phase * 0.13
+          );
 
-          // 3 powolne, nakladajace sie pasma opadajacej wody (wolniejsze niz Wschodni Klif)
-          const bandH = wh * 0.34;
-          for (let b = 0; b < 3; b++) {
-            const rawFrac = (t * wf.speed + b * 0.3333 + wf.phase * 0.11) % 1;
-            const frac = rawFrac < 0 ? rawFrac + 1 : rawFrac;
-            const by0 = wy + frac * (wh - bandH * 0.35) - bandH * 0.15;
-            const by1 = by0 + bandH;
-            const c0 = Math.max(visT, by0);
-            const c1 = Math.min(visB, by1);
-            if (c1 <= c0 + 0.5) continue;
-            const edgeFade = frac < 0.18 ? (frac / 0.18) : (frac > 0.78 ? Math.max(0, (1 - frac) / 0.22) : 1);
-            ctx.globalAlpha = baseGlobalAlpha * wfAlpha * 0.65 * edgeFade;
-            ctx.drawImage(sheetCanvas, sheetL, c0, sheetW, c1 - c0);
+          const sheet2L = Math.max(clipL, wx + ww * 0.04 - sway * 0.5);
+          const sheet2R = Math.min(clipR, wx + ww * 0.96 - sway * 0.5);
+          const sheet2W = sheet2R - sheet2L;
+          if (sheet2W > 0.5) {
+            ctx.globalAlpha = baseGlobalAlpha * wfAlpha * 0.56;
+            drawScrollingWaterfallStrip(
+              ctx, stripCanvas, sheet2L, visT, sheet2W, visH, wy, wh,
+              t * (wf.speed * 0.68) + wf.phase * 0.29 + 0.43
+            );
           }
         }
       } else {
@@ -428,18 +522,18 @@ export function drawArena1DistantWaterfalls(ctx, bgX, bgY, drawW, drawH, clipL, 
         ctx.fillRect(visL, visT, visW, visH);
       }
 
-      // 2. Subtelne, powolne smugi swiatla na spadajacej wodzie (czyste ctx.stroke)
-      ctx.globalAlpha = baseGlobalAlpha * (wfAlpha * 0.85);
+      // 2. Wyrazne, plynace w dol biale pasma piany (czyste ctx.stroke)
+      ctx.globalAlpha = baseGlobalAlpha * (wfAlpha * 0.82);
       ctx.strokeStyle = DISTANT_WF_STREAK_STYLE;
-      ctx.lineWidth = Math.max(1.0, Math.min(2.2, ww * 0.12));
+      ctx.lineWidth = Math.max(1.2, Math.min(2.6, ww * 0.13));
       ctx.beginPath();
       for (let s = 0; s < 2; s++) {
-        const sx = wx + ww * (s === 0 ? 0.36 : 0.64) + sway * 0.6;
+        const sx = wx + ww * (s === 0 ? 0.36 : 0.64) + sway * 0.5;
         if (sx < clipL || sx > clipR) continue;
-        const rawF = (t * (wf.speed * (s === 0 ? 1.0 : 1.22)) + s * 0.47 + wf.phase * 0.17) % 1;
+        const rawF = (t * (wf.speed * (s === 0 ? 1.05 : 0.82)) + s * 0.51 + wf.phase * 0.17) % 1;
         const f = rawF < 0 ? rawF + 1 : rawF;
-        const segLen = wh * 0.24;
-        const y0 = Math.max(visT, wy + f * wh - segLen * 0.3);
+        const segLen = wh * 0.22;
+        const y0 = Math.max(visT, wy + f * wh - segLen * 0.25);
         const y1 = Math.min(visB, y0 + segLen);
         if (y1 > y0 + 1) {
           ctx.moveTo(sx, y0);
@@ -448,34 +542,36 @@ export function drawArena1DistantWaterfalls(ctx, bgX, bgY, drawW, drawH, clipL, 
       }
       ctx.stroke();
 
-      // 3. Miekka, wolno pulsujaca mgielka u podstawy wodospadu (pre-baked tail + spray puff)
-      const tailTop = Math.max(visT, wy + wh * 0.74);
+      // 3. Miekko pulsujaca i lekko unoszaca sie mgielka u podstawy wodospadu
+      const tailTop = Math.max(visT, wy + wh * 0.72);
       if (tailCanvas && visB > tailTop + 0.5) {
-        const tailL = Math.max(clipL, wx - ww * 0.22);
-        const tailR = Math.min(clipR, wx + ww * 1.22);
+        const tailL = Math.max(clipL, wx - ww * 0.28);
+        const tailR = Math.min(clipR, wx + ww * 1.28);
         const tailW = tailR - tailL;
         if (tailW > 0.5) {
-          ctx.globalAlpha = baseGlobalAlpha * wfAlpha * (0.68 + 0.16 * Math.sin(t * 0.8 + wf.phase));
+          ctx.globalAlpha = baseGlobalAlpha * wfAlpha * (0.72 + 0.18 * Math.sin(t * 1.1 + wf.phase));
           ctx.drawImage(tailCanvas, tailL, tailTop, tailW, visB - tailTop);
         }
       }
 
       const baseX = wx + ww * 0.5;
       const baseY = wy + wh;
-      if (baseX >= clipL - ww && baseX <= clipR + ww && baseY >= clipT - ww && baseY <= clipB + ww) {
+      if (baseX >= clipL - ww * 1.5 && baseX <= clipR + ww * 1.5 && baseY >= clipT - ww && baseY <= clipB + ww * 1.5) {
         ctx.globalAlpha = baseGlobalAlpha;
-        const mistRx = Math.max(10, ww * 1.08 * wf.mistScale);
-        const mistRy = Math.max(6, ww * 0.48 * wf.mistScale);
+        const mistRx = Math.max(12, ww * 1.22 * wf.mistScale);
+        const mistRy = Math.max(7, ww * 0.56 * wf.mistScale);
         for (let m = 0; m < 2; m++) {
-          const driftX = Math.sin(t * 0.55 + wf.phase + m * 1.9) * (ww * 0.24);
-          const driftY = Math.cos(t * 0.65 + wf.phase + m * 1.3) * 2.2;
-          const mistAlpha = wfAlpha * (0.50 + 0.14 * Math.sin(t * 0.72 + wf.phase + m * 1.5));
+          const riseFrac = ((t * 0.26 + wf.phase * 0.19 + m * 0.5) % 1 + 1) % 1;
+          const riseY = -riseFrac * (mistRy * 0.65);
+          const driftX = Math.sin(t * 0.85 + wf.phase + m * 1.9) * (ww * 0.28);
+          const fadeBell = Math.sin(riseFrac * Math.PI);
+          const mistAlpha = wfAlpha * (0.42 + 0.30 * fadeBell);
           drawFeatheredSprayPuff(
             ctx,
-            baseX + (m === 0 ? -ww * 0.16 : ww * 0.16) + driftX,
-            baseY - mistRy * 0.18 + driftY,
-            mistRx,
-            mistRy,
+            baseX + (m === 0 ? -ww * 0.20 : ww * 0.20) + driftX,
+            baseY - mistRy * 0.10 + riseY,
+            mistRx * (0.92 + 0.18 * riseFrac),
+            mistRy * (0.92 + 0.16 * riseFrac),
             mistAlpha
           );
         }
@@ -487,15 +583,55 @@ export function drawArena1DistantWaterfalls(ctx, bgX, bgY, drawW, drawH, clipL, 
   }
 }
 
-export function computeDistantBirdState(bird, animTime, camX, camY, viewportW, viewportH) {
+export function computeArena1BgScrollFactors(viewportW, viewportH, viewW, viewH, srcW = 1920, srcH = 1080) {
+  const W = viewportW > 0 ? viewportW : 1920;
+  const H = viewportH > 0 ? viewportH : 1080;
+  const sW = srcW > 0 ? srcW : 1920;
+  const sH = srcH > 0 ? srcH : 1080;
+  const worldW = ARENA_1_CONFIG.width || 4000;
+  const worldH = ARENA_1_CONFIG.height || 4000;
+  const vW = viewW > 0 ? viewW : W;
+  const vH = viewH > 0 ? viewH : H;
+
+  const coverScale = Math.max((W * 1.24) / sW, (H * 1.24) / sH);
+  const drawW = sW * coverScale;
+  const drawH = sH * coverScale;
+  const maxCamX = Math.max(1, worldW - vW);
+  const maxCamY = Math.max(1, worldH - vH);
+  return {
+    bgScrollFactorX: (drawW - W) / maxCamX,
+    bgScrollFactorY: (drawH - H) / maxCamY
+  };
+}
+
+export function computeDistantBirdState(
+  bird,
+  animTime,
+  camX,
+  camY,
+  viewportW,
+  viewportH,
+  bgScrollFactorX,
+  bgScrollFactorY
+) {
   const t = Number.isFinite(animTime) ? animTime : 0;
   const W = viewportW > 0 ? viewportW : 1920;
   const H = viewportH > 0 ? viewportH : 1080;
   const spanW = Math.max(W + 320, 2240);
 
-  const rawX = bird.baseX + t * bird.speedX - camX * bird.parallax;
+  let scrollX = bgScrollFactorX;
+  let scrollY = bgScrollFactorY;
+  if (!Number.isFinite(scrollX) || !Number.isFinite(scrollY)) {
+    const f = computeArena1BgScrollFactors(W, H, W, H);
+    scrollX = f.bgScrollFactorX;
+    scrollY = f.bgScrollFactorY;
+  }
+
+  const effParallaxX = scrollX + bird.parallaxDelta;
+  const effParallaxY = scrollY + bird.parallaxDelta * 0.45;
+  const rawX = bird.baseX + t * bird.speedX - camX * effParallaxX;
   const x = (((rawX + 120) % spanW) + spanW) % spanW - 120;
-  const baseScreenY = (bird.baseY / 1080) * H - camY * (bird.parallax * 0.42);
+  const baseScreenY = (bird.baseY / 1080) * H - camY * effParallaxY;
   const y = baseScreenY + Math.sin(t * bird.bobFreq + bird.phase) * bird.bobAmp;
 
   const rawGlide = (t * 0.22 + bird.glideBias) % 1;
@@ -514,15 +650,38 @@ export function computeDistantBirdState(bird, animTime, camX, camY, viewportW, v
   return { x, y, wingLift };
 }
 
-export function drawArena1DistantBirds(ctx, camera, animTime = 0, clipL = 0, clipT = 0, clipR = 1920, clipB = 1080) {
+export function drawArena1DistantBirds(
+  ctx,
+  camera,
+  animTime = 0,
+  clipL = 0,
+  clipT = 0,
+  clipR = 1920,
+  clipB = 1080,
+  bgScrollFactorX = NaN,
+  bgScrollFactorY = NaN
+) {
   if (!ctx || clipR <= clipL || clipB <= clipT) return;
 
   const W = (ctx.canvas && ctx.canvas.clientWidth) ? ctx.canvas.clientWidth : (ctx.canvas?.width || 1920);
   const H = (ctx.canvas && ctx.canvas.clientHeight) ? ctx.canvas.clientHeight : (ctx.canvas?.height || 1080);
   const camX = camera ? (camera.x || 0) : 0;
   const camY = camera ? (camera.y || 0) : 0;
+  const zoom = (camera && camera.zoom) ? camera.zoom : 1;
+  const viewW = (camera && typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (W / zoom);
+  const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (H / zoom);
   const t = Number.isFinite(animTime) ? animTime : 0;
   const spanW = Math.max(W + 320, 2240);
+
+  let scrollX = bgScrollFactorX;
+  let scrollY = bgScrollFactorY;
+  if (!Number.isFinite(scrollX) || !Number.isFinite(scrollY)) {
+    const worldW = ARENA_1_CONFIG.width || 4000;
+    const worldH = ARENA_1_CONFIG.height || 4000;
+    const coverScale = Math.max((W * 1.24) / 1920, (H * 1.24) / 1080);
+    scrollX = (1920 * coverScale - W) / Math.max(1, worldW - viewW);
+    scrollY = (1080 * coverScale - H) / Math.max(1, worldH - viewH);
+  }
 
   ctx.save();
   try {
@@ -531,9 +690,11 @@ export function drawArena1DistantBirds(ctx, camera, animTime = 0, clipL = 0, cli
 
     for (let i = 0; i < ARENA_1_DISTANT_BIRDS.length; i++) {
       const b = ARENA_1_DISTANT_BIRDS[i];
-      const rawX = b.baseX + t * b.speedX - camX * b.parallax;
+      const effParallaxX = scrollX + b.parallaxDelta;
+      const effParallaxY = scrollY + b.parallaxDelta * 0.45;
+      const rawX = b.baseX + t * b.speedX - camX * effParallaxX;
       const bx = (((rawX + 120) % spanW) + spanW) % spanW - 120;
-      const baseScreenY = (b.baseY / 1080) * H - camY * (b.parallax * 0.42);
+      const baseScreenY = (b.baseY / 1080) * H - camY * effParallaxY;
       const by = baseScreenY + Math.sin(t * b.bobFreq + b.phase) * b.bobAmp;
       const half = b.wingSpan * 0.5;
 
@@ -639,8 +800,13 @@ export function drawArena1BackgroundLayers(ctx, camera, animTime = 0) {
         const bgDrawH = (srcH / sh) * destH;
         const bgX = destX - (sx / sw) * destW;
         const bgY = destY - (sy / sh) * destH;
+        const bgScrollFactorX = (drawW - W) / maxCamX;
+        const bgScrollFactorY = (drawH - H) / maxCamY;
         drawArena1DistantWaterfalls(ctx, bgX, bgY, bgDrawW, bgDrawH, destX, destY, destX + destW, destY + destH, animTime);
-        drawArena1DistantBirds(ctx, camera, animTime, destX, destY, destX + destW, destY + destH);
+        drawArena1DistantBirds(
+          ctx, camera, animTime, destX, destY, destX + destW, destY + destH,
+          bgScrollFactorX, bgScrollFactorY
+        );
       }
     }
   } else {

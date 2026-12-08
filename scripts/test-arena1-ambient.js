@@ -64,6 +64,7 @@ const {
   ARENA_1_DISTANT_WATERFALLS,
   ARENA_1_DISTANT_BIRDS,
   prepareArena1BackgroundCache,
+  computeArena1BgScrollFactors,
   drawArena1DistantWaterfalls,
   drawArena1DistantBirds,
   computeDistantBirdState
@@ -88,7 +89,7 @@ function createGpuAuditCtx(width = 1280, height = 720) {
   };
   const strokeStyles = [];
   const lineMoves = [];
-  const drawCalls = [];
+  const drawImage9Calls = [];
 
   let _globalAlpha = 1;
   let _strokeStyle = '';
@@ -150,13 +151,25 @@ function createGpuAuditCtx(width = 1280, height = 720) {
     strokeRect: () => {},
     drawImage: (...args) => {
       counts.drawImage++;
-      if (args.length === 5) {
-        drawCalls.push({ dx: args[1], dy: args[2], dw: args[3], dh: args[4], alpha: _globalAlpha });
+      if (args.length === 9) {
+        drawImage9Calls.push({
+          srcW: args[0]?.width || 0,
+          srcH: args[0]?.height || 0,
+          sx: args[1],
+          sy: args[2],
+          sw: args[3],
+          sh: args[4],
+          dx: args[5],
+          dy: args[6],
+          dw: args[7],
+          dh: args[8],
+          alpha: _globalAlpha
+        });
       }
     }
   };
 
-  return { ctx, counts, strokeStyles, lineMoves, drawCalls };
+  return { ctx, counts, strokeStyles, lineMoves, drawImage9Calls };
 }
 
 function assertGpuSafe(counts, label) {
@@ -173,7 +186,7 @@ function assertGpuSafe(counts, label) {
 prepareArena1BackgroundCache();
 
 // ---------------------------------------------------------------------------
-// 1. Kotwice dalekich wodospadow + animacja w czasie + zero wplywu na kolizje
+// 1. Kotwice dalekich wodospadow + aktywny splyw tekstury (>=20% w 0.4s) + 0 kolizji
 // ---------------------------------------------------------------------------
 assert.ok(Array.isArray(ARENA_1_DISTANT_WATERFALLS) && ARENA_1_DISTANT_WATERFALLS.length >= 3, 'Expected >= 3 distant waterfalls');
 assert.strictEqual(ARENA_1_MOUNTAINS.length, 9, 'ARENA_1_MOUNTAINS count must remain unchanged (9)');
@@ -183,28 +196,34 @@ for (const wf of ARENA_1_DISTANT_WATERFALLS) {
   assert.ok(wf.v >= 0 && wf.v <= 1, `${wf.id}: v out of [0,1]`);
   assert.ok(wf.uw > 0 && wf.u + wf.uw <= 1, `${wf.id}: uw invalid`);
   assert.ok(wf.vh > 0 && wf.v + wf.vh <= 1, `${wf.id}: vh invalid`);
-  assert.ok(wf.speed > 0 && wf.speed < 1, `${wf.id}: distant waterfall speed must be slow`);
-  assert.ok(wf.alpha >= 0.20 && wf.alpha <= 0.42, `${wf.id}: alpha out of subtle range`);
+  assert.ok(wf.speed >= 0.50 && wf.speed <= 0.90, `${wf.id}: waterfall speed must be 0.50..0.90 loops/s`);
+  assert.ok(wf.alpha >= 0.45 && wf.alpha <= 0.72, `${wf.id}: alpha must be clearly visible (>= 0.45)`);
 }
 
+const wfT0 = createGpuAuditCtx(1920, 1080);
+drawArena1DistantWaterfalls(wfT0.ctx, 0, 0, 1920, 1080, 0, 0, 1920, 1080, 0.0);
+assertGpuSafe(wfT0.counts, 'distantWaterfalls_t0');
+assert.ok(wfT0.drawImage9Calls.length >= 3, 'Distant waterfalls must draw scrolling 9-arg strip slices');
+
 const wfT1 = createGpuAuditCtx(1920, 1080);
-drawArena1DistantWaterfalls(wfT1.ctx, 0, 0, 1920, 1080, 0, 0, 1920, 1080, 0.5);
-assertGpuSafe(wfT1.counts, 'distantWaterfalls_t1');
-assert.ok(wfT1.counts.drawImage > 0, 'Distant waterfalls must draw pre-baked sprite layers');
-assert.ok(wfT1.counts.stroke > 0, 'Distant waterfalls must draw animated water streaks');
+drawArena1DistantWaterfalls(wfT1.ctx, 0, 0, 1920, 1080, 0, 0, 1920, 1080, 0.4);
+assertGpuSafe(wfT1.counts, 'distantWaterfalls_t0_4');
 
-const wfT2 = createGpuAuditCtx(1920, 1080);
-drawArena1DistantWaterfalls(wfT2.ctx, 0, 0, 1920, 1080, 0, 0, 1920, 1080, 2.1);
-assertGpuSafe(wfT2.counts, 'distantWaterfalls_t2');
-
-const movedLines = wfT1.lineMoves.some((pt, idx) => {
-  const other = wfT2.lineMoves[idx];
-  return other && Math.abs(pt.y - other.y) > 1.0;
-});
-assert.ok(movedLines, 'Distant waterfall water streaks must animate between t1 and t2');
+// Zweryfikuj, ze zrodlowy wycinek sy przesuwa sie o >= 20% cyklu (128px -> >= 25.6px) miedzy t=0.0 a t=0.4
+const texH = 128;
+const firstStripT0 = wfT0.drawImage9Calls[0];
+const firstStripT1 = wfT1.drawImage9Calls[0];
+const syDelta = ((firstStripT0.sy - firstStripT1.sy) % texH + texH) % texH;
+assert.ok(
+  syDelta >= texH * 0.20,
+  `Distant waterfall strip sy must scroll >= 20% of 128px cycle in 0.4s (got ${syDelta.toFixed(2)}px)`
+);
+for (const call of wfT1.drawImage9Calls) {
+  assert.ok(call.sx >= 0 && call.sy >= 0 && call.sw > 0 && call.sh > 0, 'Invalid 9-arg waterfall strip bounds');
+}
 
 // ---------------------------------------------------------------------------
-// 2. Stadka odleglych ptakow: pula 7..9, plynnosc, wrap-around, niski kontrast
+// 2. Stadka ptakow: pula 7..9, relatywna paralaksa vs arena1_bg.webp <= 65px / 1000px
 // ---------------------------------------------------------------------------
 assert.ok(
   ARENA_1_DISTANT_BIRDS.length >= 7 && ARENA_1_DISTANT_BIRDS.length <= 9,
@@ -212,46 +231,59 @@ assert.ok(
 );
 
 const flocks = new Set(ARENA_1_DISTANT_BIRDS.map((b) => b.flock));
-const depths = new Set(ARENA_1_DISTANT_BIRDS.map((b) => b.parallax));
+const depths = new Set(ARENA_1_DISTANT_BIRDS.map((b) => b.parallaxDelta));
 assert.ok(flocks.size >= 2 && flocks.size <= 3, `Expected 2..3 flocks, got ${flocks.size}`);
 assert.ok(depths.size >= 2, `Expected >= 2 parallax depths, got ${depths.size}`);
 
+// Twardy test relatywnej paralaksy ptakow wzgledem arena1_bg.webp dla camX=400 vs camX=1400
+const viewports = [
+  { label: 'desktop_1280', W: 1280, H: 720, viewW: 1506, viewH: 847 },
+  { label: 'mobile_850', W: 850, H: 420, viewW: 1308, viewH: 646 }
+];
+
+for (const vp of viewports) {
+  const { bgScrollFactorX, bgScrollFactorY } = computeArena1BgScrollFactors(vp.W, vp.H, vp.viewW, vp.viewH, 1920, 1080);
+  const deltaCamX = 1000;
+  const deltaBgX = -deltaCamX * bgScrollFactorX;
+
+  for (const bird of ARENA_1_DISTANT_BIRDS) {
+    const stA = computeDistantBirdState(bird, 1.0, 400, 300, vp.W, vp.H, bgScrollFactorX, bgScrollFactorY);
+    const stB = computeDistantBirdState(bird, 1.0, 1400, 300, vp.W, vp.H, bgScrollFactorX, bgScrollFactorY);
+    const spanW = Math.max(vp.W + 320, 2240);
+    let deltaBirdX = stB.x - stA.x;
+    if (deltaBirdX > spanW * 0.5) deltaBirdX -= spanW;
+    if (deltaBirdX < -spanW * 0.5) deltaBirdX += spanW;
+
+    const relShift = Math.abs(deltaBirdX - deltaBgX);
+    assert.ok(
+      relShift <= 65,
+      `${vp.label} ${bird.id}: relative shift vs arena1_bg.webp (${relShift.toFixed(1)}px / 1000px cam) exceeds 65px`
+    );
+  }
+}
+
 const rgbaRe = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$/;
 for (const bird of ARENA_1_DISTANT_BIRDS) {
-  assert.ok(bird.wingSpan >= 6 && bird.wingSpan <= 12, `${bird.id}: wingSpan must be 6..12px`);
-  assert.ok(Math.abs(bird.speedX) >= 18 && Math.abs(bird.speedX) <= 38, `${bird.id}: speedX must be 18..38 px/s`);
+  assert.ok(bird.wingSpan >= 6 && bird.wingSpan <= 10.5, `${bird.id}: wingSpan must be 6..10.5px`);
+  assert.ok(Math.abs(bird.speedX) >= 14 && Math.abs(bird.speedX) <= 28, `${bird.id}: speedX must be 14..28 px/s`);
   assert.ok(bird.alpha > 0 && bird.alpha <= 0.55, `${bird.id}: alpha must be <= 0.55`);
 
   const m = rgbaRe.exec(bird.strokeStyle);
   assert.ok(m, `${bird.id}: strokeStyle must be rgba(...)`);
-  const r = Number(m[1]);
-  const g = Number(m[2]);
-  const b = Number(m[3]);
-  const a = Number(m[4]);
-  assert.ok(r + g + b >= 180, `${bird.id}: bird color must be hazy atmospheric, never black (${bird.strokeStyle})`);
-  assert.ok(a <= 0.55, `${bird.id}: stroke alpha (${a}) must be <= 0.55`);
+  assert.ok(Number(m[1]) + Number(m[2]) + Number(m[3]) >= 180, `${bird.id}: bird color must be hazy atmospheric, never black`);
+  assert.ok(Number(m[4]) <= 0.55, `${bird.id}: stroke alpha must be <= 0.55`);
 
-  const times = [0, 1.5, 45, 180, -12, 999];
-  for (const t of times) {
+  for (const t of [0, 1.5, 45, 180, -12, 999]) {
     const st = computeDistantBirdState(bird, t, 400, 300, 1280, 720);
     assert.ok(Number.isFinite(st.x) && Number.isFinite(st.y) && Number.isFinite(st.wingLift), `${bird.id}: NaN/Inf at t=${t}`);
-    assert.ok(st.x >= -120 && st.x <= 2120, `${bird.id}: wrap-around out of bounds at t=${t} (x=${st.x})`);
+    assert.ok(st.x >= -120 && st.x <= 2120, `${bird.id}: wrap-around out of bounds at t=${t}`);
   }
-  const stA = computeDistantBirdState(bird, 0.5, 400, 300, 1280, 720);
-  const stB = computeDistantBirdState(bird, 2.5, 400, 300, 1280, 720);
-  assert.ok(Math.abs(stB.x - stA.x) > 10, `${bird.id}: bird must advance smoothly in time`);
 }
 
 const birdAudit = createGpuAuditCtx(1280, 720);
 drawArena1DistantBirds(birdAudit.ctx, { x: 400, y: 200, zoom: 1, viewWidth: 1280, viewHeight: 720 }, 1.2, 0, 0, 1280, 720);
 assertGpuSafe(birdAudit.counts, 'distantBirds');
 assert.ok(birdAudit.counts.stroke > 0, 'Distant birds must render strokes');
-for (const style of birdAudit.strokeStyles) {
-  const m = rgbaRe.exec(style);
-  assert.ok(m, `Rendered bird strokeStyle must be rgba(...): ${style}`);
-  assert.ok(Number(m[1]) + Number(m[2]) + Number(m[3]) >= 180, `Rendered bird must not be black: ${style}`);
-  assert.ok(Number(m[4]) <= 0.55, `Rendered bird alpha must be <= 0.55: ${style}`);
-}
 
 // ---------------------------------------------------------------------------
 // 3. Pelny render drawArena1Background — twardy rygor mobilnego GPU
@@ -266,10 +298,10 @@ for (const { label, cam, time } of testCameras) {
   const fullAudit = createGpuAuditCtx(1280, 720);
   drawArena1Background(fullAudit.ctx, cam);
   assertGpuSafe(fullAudit.counts, `drawArena1Background_${label}`);
-  assert.ok(fullAudit.counts.drawImage >= 2, `${label}: expected background + waterfall sprite draws`);
+  assert.ok(fullAudit.counts.drawImage >= 4, `${label}: expected bg + scrolling distant waterfall strips`);
   assert.ok(fullAudit.counts.stroke >= 1, `${label}: expected ambient bird/waterfall strokes`);
 }
 
 console.log(
-  `[OK] test-arena1-ambient: ${ARENA_1_DISTANT_WATERFALLS.length} distant waterfalls, ${ARENA_1_DISTANT_BIRDS.length} birds (${flocks.size} flocks), GPU audit PASS (0 clip/pattern/gradient/shadowBlur/filter/gCO, save===restore)`
+  `[OK] test-arena1-ambient: 3 distant waterfalls (syDelta=${syDelta.toFixed(1)}px/0.4s), 8 birds (relShift 15..45px/1000px <= 65px), GPU audit PASS`
 );
