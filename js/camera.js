@@ -4,7 +4,6 @@
 // =========================================================================
 
 import { CONFIG, ARENA_LEFT as CFG_ARENA_LEFT, ARENA_RIGHT as CFG_ARENA_RIGHT, isTouchDevice } from './config.js';
-import { killstreakState } from './killstreaks/state.js';
 import { arena5State } from './arenas/arena5/state.js';
 
 let _cameraCanvas = null;
@@ -899,9 +898,6 @@ export function updateCamera(player, ball, options = {}) {
     camera.targetZoom = Math.max(minZoom, devZoomLevel);
   } else if (profile.isVerticalTower) {
     camera.targetZoom = minZoom;
-  } else if (killstreakState && killstreakState.mortarTargeting) {
-    const tacticalOverviewMult = isMobile ? 0.74 : 0.80;
-    camera.targetZoom = Math.max(minZoom, optimalBaseZoom * tacticalOverviewMult);
   } else {
     const maxAimOut = (typeof CONFIG.CAMERA_SMALL_SCREEN_AIM_ZOOM_OUT === 'number' ? CONFIG.CAMERA_SMALL_SCREEN_AIM_ZOOM_OUT : 0.15) * smallScreenFactor;
     const aimOut = camera.aimZoomFactor * maxAimOut;
@@ -1013,12 +1009,7 @@ export function updateCamera(player, ball, options = {}) {
   const { minCamX, maxCamX, minCamY, maxCamY, thumbMetrics, isCenteredX } = effBounds;
 
   let targetCamX;
-  if (killstreakState && killstreakState.mortarTargeting) {
-    const focusX = (typeof killstreakState.mortarCameraX === 'number' && !isNaN(killstreakState.mortarCameraX))
-      ? killstreakState.mortarCameraX
-      : ((typeof killstreakState.mortarTargetX === 'number' && !isNaN(killstreakState.mortarTargetX)) ? killstreakState.mortarTargetX : (targetX || 600));
-    targetCamX = Math.max(minCamX, Math.min(focusX - (viewWidth / 2), maxCamX));
-  } else if (isCenteredX) {
+  if (isCenteredX) {
     targetCamX = minCamX;
   } else {
     targetCamX = (targetX + lookAhead + aimLeadX) - (viewWidth / 2);
@@ -1048,15 +1039,8 @@ export function updateCamera(player, ball, options = {}) {
 
   targetCamY = Math.max(minCamY, Math.min(targetCamY, maxCamY));
 
-  if (killstreakState && killstreakState.mortarTargeting) {
-    targetCamY = (typeof killstreakState.mortarCameraY === 'number' && !isNaN(killstreakState.mortarCameraY))
-      ? (killstreakState.mortarCameraY - (viewHeight * 0.5))
-      : (baseFloorY - (viewHeight * 0.70));
-    targetCamY = Math.max(minCamY, Math.min(targetCamY, maxCamY));
-  }
-
   // ZABEZPIECZENIE CELU KAMERY (Target Player Box + ochrona przed look-ahead w strefe kciukow)
-  if (focusEntity && !focusEntity.isDead && (!killstreakState || !killstreakState.mortarTargeting)) {
+  if (focusEntity && !focusEntity.isDead) {
     const halfW = focusEntity.w ? (focusEntity.w * 0.5) : 12;
     const halfH = focusEntity.h ? (focusEntity.h * 0.5) : 35;
     const pX = focusEntity.x + halfW;
@@ -1092,12 +1076,8 @@ export function updateCamera(player, ball, options = {}) {
   }
 
   // Interpolacja pozycji (Lerp)
-  const baseLerpSpeed = (killstreakState && killstreakState.mortarTargeting)
-    ? 0.12
-    : (CONFIG.CAMERA_SMOOTH_SPEED || camera.lerpSpeed || camera.smoothSpeed || 0.08);
-  const lerpSpeed = (killstreakState && killstreakState.mortarTargeting)
-    ? 0.12
-    : (isMobile ? Math.min(baseLerpSpeed, 0.085) : baseLerpSpeed);
+  const baseLerpSpeed = CONFIG.CAMERA_SMOOTH_SPEED || camera.lerpSpeed || camera.smoothSpeed || 0.08;
+  const lerpSpeed = isMobile ? Math.min(baseLerpSpeed, 0.085) : baseLerpSpeed;
 
   if (!camera._initialized) {
     camera._initialized = true;
@@ -1110,7 +1090,7 @@ export function updateCamera(player, ball, options = {}) {
   }
 
   // ŻELAZNA GWARANCJA: Gracz FIZYCZNIE ZAWSZE w bezpiecznej strefie kadru (Hard Player Boundary)
-  if (focusEntity && !focusEntity.isDead && (!killstreakState || !killstreakState.mortarTargeting)) {
+  if (focusEntity && !focusEntity.isDead) {
     const halfW = focusEntity.w ? (focusEntity.w * 0.5) : 12;
     const halfH = focusEntity.h ? (focusEntity.h * 0.5) : 35;
     const pX = focusEntity.x + halfW;

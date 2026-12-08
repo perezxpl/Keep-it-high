@@ -434,6 +434,7 @@ export function resetVtolAirstrikeState(combatState) {
   st.targetX = 2000;
   st.targetY = 1600;
   st.hasGround = true;
+  st.fromFlare = false;
   st.flightY = 1340;
   st.flightDepth = VTOL_AIRSTRIKE_CONFIG.flightDepth;
   st.runDir = 1;
@@ -542,6 +543,7 @@ export function triggerVtolAirstrike(combatState, targetX = 2000, destYs = [], o
   st.strike.targetX = safeTargetX;
   st.strike.targetY = resolvedTargetY;
   st.strike.hasGround = zone.hasGround;
+  st.strike.fromFlare = !!options.fromFlare;
   st.strike.flightY = flightY;
   st.strike.flightDepth = flightDepth;
   st.strike.runDir = runDir;
@@ -982,15 +984,17 @@ export function drawVtolAirstrikeWorld(ctx, combatState, animTime = 0) {
       ctx.lineTo(rightX, ty + 8);
       ctx.stroke();
 
-      for (let p = 0; p < 5; p++) {
-        const frac = ((strike.age * 1.4 + p * 0.2) % 1);
-        const px = tx + Math.sin(strike.age * 4.5 + p * 1.3) * (6 + frac * 14);
-        const py = ty - 6 - frac * 54;
-        ctx.globalAlpha = (1 - frac) * 0.42;
-        ctx.fillStyle = p % 2 === 0 ? '#ef4444' : '#cbd5e1';
-        ctx.beginPath();
-        ctx.arc(px, py, 4 + frac * 8, 0, Math.PI * 2);
-        ctx.fill();
+      if (!strike.fromFlare) {
+        for (let p = 0; p < 5; p++) {
+          const frac = ((strike.age * 1.4 + p * 0.2) % 1);
+          const px = tx + Math.sin(strike.age * 4.5 + p * 1.3) * (6 + frac * 14);
+          const py = ty - 6 - frac * 54;
+          ctx.globalAlpha = (1 - frac) * 0.42;
+          ctx.fillStyle = p % 2 === 0 ? '#ef4444' : '#cbd5e1';
+          ctx.beginPath();
+          ctx.arc(px, py, 4 + frac * 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       ctx.globalAlpha = 0.94;

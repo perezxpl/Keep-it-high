@@ -22,7 +22,9 @@ import {
   prepareGrenadeThrow,
   releaseGrenadeThrow,
   prepareTomahawkThrow,
-  releaseTomahawkThrow
+  releaseTomahawkThrow,
+  prepareTacticalFlareThrow,
+  releaseTacticalFlareThrow
 } from '../player.js';
 import { triggerEnforcerBlastJump } from '../classes/enforcer.js';
 import { WEAPONS, reloadWeapon } from '../weapons.js';
@@ -46,12 +48,11 @@ import { screenToWorld } from '../camera.js';
 import {
   killstreakState,
   activateNextAvailableStreak,
-  activateVtolGunship,
+  equipVtolGunshipFlare,
   deployCarriedSentry,
-  beginMortarCrosshairDrag,
-  moveMortarCrosshairDrag,
-  endMortarCrosshairDrag,
-  cancelMortarStrikeTargeting
+  isPlayerHoldingFlare,
+  cancelHeldTacticalFlare,
+  isFlareThrowType
 } from '../killstreaks/index.js';
 import { deathmatchState } from '../deathmatch/index.js';
 import {
@@ -81,6 +82,15 @@ function applyRightStickAimAndFire(power, aimDirX, aimDirY, baseAimDist) {
 
   if (Math.abs(aimDirX) > 0.08) {
     player.facing = aimDirX >= 0 ? 1 : -1;
+  }
+
+  if (isPlayerHoldingFlare(player)) {
+    rightStick.isShooting = false;
+    if (power > 0.03 && !player.isDead) {
+      const throwPower = Math.min(1.8, Math.max(0.6, power * 1.3));
+      prepareTacticalFlareThrow(player, player.aimX, player.aimY, throwPower);
+    }
+    return;
   }
 
   if (rightStick.armedMode === 'FIREARM') {
@@ -221,31 +231,6 @@ canvas.addEventListener('touchstart', (e) => {
     const t = e.changedTouches[i];
 
     // =======================================================================
-    // 00. TRYB WYBORU CELU NALOTU MOŹDZIERZOWEGO (MORTAR TARGETING)
-    // =======================================================================
-    if (killstreakState.mortarTargeting) {
-      const cb = killstreakState.mortarCancelButtonBounds;
-      const kb = killstreakState.hudButtonBounds;
-
-      // Sprawdzenie przycisku [ANULUJ]
-      if (cb && t.clientX >= cb.x && t.clientX <= (cb.x + cb.w) &&
-          t.clientY >= cb.y && t.clientY <= (cb.y + cb.h)) {
-        cancelMortarStrikeTargeting();
-        continue;
-      }
-
-      // Sprawdzenie ponownego dotknięcia widgetu HUD
-      if (kb && t.clientX >= (kb.x - 12) && t.clientX <= (kb.x + kb.w + 12) &&
-          t.clientY >= (kb.y - 12) && t.clientY <= (kb.y + kb.h + 12)) {
-        cancelMortarStrikeTargeting();
-        continue;
-      }
-
-      beginMortarCrosshairDrag(t.clientX, t.clientY, 'touch', t.identifier);
-      continue;
-    }
-
-    // =======================================================================
     // 00a. PRZYTRZYMANIE PRZYCISKU PODNOSZENIA BRONI / INTERAKCJI
     // =======================================================================
     if (handlePickupTouchStart(t.clientX, t.clientY, t.identifier)) {
@@ -266,7 +251,7 @@ canvas.addEventListener('touchstart', (e) => {
     const vPad = 10;
     if (vb && t.clientX >= (vb.x - vPad) && t.clientX <= (vb.x + vb.w + vPad) &&
       t.clientY >= (vb.y - vPad) && t.clientY <= (vb.y + vb.h + vPad)) {
-      activateVtolGunship();
+      equipVtolGunshipFlare();
       continue;
     }
     const kb = killstreakState.hudButtonBounds;
@@ -285,6 +270,9 @@ canvas.addEventListener('touchstart', (e) => {
       if (btn.x > -100 && t.clientX >= btn.x && t.clientX <= btn.x + btn.w &&
         t.clientY >= btn.y && t.clientY <= btn.y + btn.h) {
         // Sprawdź czy to pojedyncza zunifikowana ikona na ekranie dotykowym
+        if (isPlayerHoldingFlare(player)) {
+          cancelHeldTacticalFlare(player, { notify: false });
+        }
         const isSingleMobileIcon = (weaponButtons[1] && weaponButtons[1].x < 0);
         if (isSingleMobileIcon) {
           // Dotknięcie ikony przełącza slot w Kieszeni 1
@@ -391,6 +379,9 @@ canvas.addEventListener('touchstart', (e) => {
           obstacles: obstacles
         });
       } else if (minDist === distToMelee && pMelee && distToMelee < pMelee.r + 18) {
+        if (isPlayerHoldingFlare(player)) {
+          cancelHeldTacticalFlare(player, { notify: false });
+        }
         pMelee.active = true;
         pMelee.id = t.identifier;
         pMelee.touchStartTime = performance.now();
@@ -471,11 +462,6 @@ canvas.addEventListener('touchmove', (e) => {
   e.preventDefault();
   for (let i = 0; i < e.changedTouches.length; i++) {
     const t = e.changedTouches[i];
-
-    if (killstreakState.mortarTargeting && killstreakState.mortarDragging && t.identifier === killstreakState.mortarTargetTouchId) {
-      moveMortarCrosshairDrag(t.clientX, t.clientY);
-      continue;
-    }
 
     handlePickupTouchMove(t.clientX, t.clientY, t.identifier);
 
@@ -742,7 +728,7 @@ canvas.addEventListener('touchmove', (e) => {
         rightStick.axisY = 0;
         rightStick.power = 0;
         rightStick.isShooting = false;
-        if ((rightStick.armedMode === 'GRENADE' || player.throwAnim?.throwType === 'TOMAHAWK') && player.throwAnim && player.throwAnim.aiming) {
+        if ((rightStick.armedMode === 'GRENADE' || player.throwAnim?.throwType === 'TOMAHAWK' || isFlareThrowType(player.throwAnim?.throwType)) && player.throwAnim && player.throwAnim.aiming) {
           player.throwAnim.aiming = false;
           player.throwAnim.active = false;
         }
@@ -760,12 +746,6 @@ function endTouch(e) {
   for (let i = 0; i < e.changedTouches.length; i++) {
     const t = e.changedTouches[i];
     handlePickupTouchEnd(t.identifier);
-
-    if (killstreakState.mortarTargeting && killstreakState.mortarDragging && t.identifier === killstreakState.mortarTargetTouchId) {
-      moveMortarCrosshairDrag(t.clientX, t.clientY);
-      endMortarCrosshairDrag(player);
-      continue;
-    }
 
     if (leftStick.active && t.identifier === leftStick.id) {
       leftStick.active = false;
@@ -880,6 +860,9 @@ function endTouch(e) {
       rightStick.draggedSlot = null;
 
       if (!wasReloadTriggered) {
+        if (isPlayerHoldingFlare(player)) {
+          cancelHeldTacticalFlare(player, { notify: false });
+        }
         const now = performance.now();
         const touchDur = now - touchStartTime;
         if (touchDur >= 500) {
@@ -927,6 +910,9 @@ function endTouch(e) {
       rightStick.draggedSlot = null;
 
       // Kliknięcie / tap ikony granatu -> uzbrojenie granatu lub powrót do broni palnej
+      if (isPlayerHoldingFlare(player)) {
+        cancelHeldTacticalFlare(player, { notify: false });
+      }
       if (rightStick.armedMode === 'GRENADE') {
         rightStick.armedMode = 'FIREARM';
         player.isHolstered = false;
@@ -948,7 +934,17 @@ function endTouch(e) {
       rightStick.active = false;
       rightStick.id = null;
 
-      if (rightStick.armedMode === 'GRENADE') {
+      if (isPlayerHoldingFlare(player) || (player.throwAnim && player.throwAnim.active && isFlareThrowType(player.throwAnim.throwType))) {
+        if (rightStick.power > 0.08 && !player.isDead) {
+          const throwPower = Math.min(1.8, Math.max(0.6, rightStick.power * 1.3));
+          releaseTacticalFlareThrow(player, player.aimX, player.aimY, throwPower);
+        } else if (player.throwAnim && player.throwAnim.active && isFlareThrowType(player.throwAnim.throwType)) {
+          player.throwAnim.active = false;
+          player.throwAnim.aiming = false;
+        }
+        rightStick.isShooting = false;
+        player.isShooting = false;
+      } else if (rightStick.armedMode === 'GRENADE') {
         // Rzut wykonuje się wychyleniem drążka i puszczeniu; odległość wychylenia wyzwala siłę rzutu
         if (rightStick.power > 0.08 && !player.isDead) {
           const throwPower = Math.min(1.8, Math.max(0.6, rightStick.power * 1.3));

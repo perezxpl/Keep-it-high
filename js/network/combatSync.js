@@ -30,6 +30,7 @@ import {
   spawnAttackDrone,
   activateVtolGunship
 } from '../killstreaks/index.js';
+import { spawnRemoteBurningFlare } from '../killstreaks/tacticalFlare.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
 import { recordKill } from '../progression.js';
 import {
@@ -675,9 +676,13 @@ export function handleKillstreakEventPacket(data, senderPeerId) {
     case 'MORTAR_STRIKE':
       spawnMortarStrike(data.targetX, owner, {
         fromNetwork: true,
+        fromFlare: !!data.fromFlare,
         offsets: data.offsets,
         targetY: data.targetY
       });
+      if (data.fromFlare && typeof data.targetX === 'number' && typeof data.targetY === 'number') {
+        spawnRemoteBurningFlare('MORTAR_STRIKE', data.targetX, data.targetY, owner);
+      }
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} WEZWA\u0141 NALOT MO\u0179DZIERZOWY!`);
       break;
     case 'SENTRY_GUN':
@@ -700,7 +705,15 @@ export function handleKillstreakEventPacket(data, senderPeerId) {
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} URUCHOMI\u0141 DRONA BOJOWEGO!`);
       break;
     case 'VTOL_GUNSHIP':
-      activateVtolGunship(owner, { fromNetwork: true, duration: data.duration });
+      activateVtolGunship(owner, {
+        fromNetwork: true,
+        duration: data.duration,
+        flareX: data.flareX,
+        flareY: data.flareY
+      });
+      if (typeof data.flareX === 'number' && typeof data.flareY === 'number') {
+        spawnRemoteBurningFlare('GUNSHIP_SUPPORT', data.flareX, data.flareY, owner);
+      }
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} WEZWA\u0141 #3 DZIALKO VTOL!`);
       break;
     case 'JUGGERNAUT':

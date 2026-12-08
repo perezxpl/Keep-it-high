@@ -174,12 +174,16 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
 
   if (fromAirship) {
     const vtolOffsets = Array.isArray(options.offsets) && options.offsets.length >= 7 ? options.offsets : [];
-    const strikeInfo = triggerArena1AirshipStrike(safeTargetX, [], vtolOffsets, owner, { targetY });
+    const strikeInfo = triggerArena1AirshipStrike(safeTargetX, [], vtolOffsets, owner, {
+      targetY,
+      fromFlare: !!options.fromFlare
+    });
     activeMortarStrikes.push({
       owner,
       targetX: safeTargetX,
       targetY: strikeInfo?.targetY ?? targetY,
       isVtolAirstrike: true,
+      fromFlare: !!options.fromFlare,
       age: 0,
       shells: [],
       created: Date.now()
@@ -196,6 +200,7 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
           subType: 'MORTAR_STRIKE',
           targetX: Math.round(safeTargetX),
           targetY: targetY !== null ? Math.round(targetY) : null,
+          fromFlare: !!options.fromFlare,
           offsets
         }, owner);
       }
@@ -259,6 +264,7 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
     owner,
     targetX: safeTargetX,
     targetY,
+    fromFlare: !!options.fromFlare,
     age: 0,
     shells,
     created: Date.now()
@@ -275,6 +281,7 @@ export function spawnMortarStrike(targetX, owner, options = {}) {
         subType: 'MORTAR_STRIKE',
         targetX: Math.round(safeTargetX),
         targetY: targetY !== null ? Math.round(targetY) : null,
+        fromFlare: !!options.fromFlare,
         offsets
       }, owner);
     }

@@ -27,15 +27,28 @@ export {
   activateNextAvailableStreak,
   grantVtolGunshipCharge,
   activateVtolGunship,
+  equipVtolGunshipFlare,
   isKillstreakActive,
   getKillstreakTimeRemaining,
-  updateKillstreaks,
-  beginMortarCrosshairDrag,
-  moveMortarCrosshairDrag,
-  endMortarCrosshairDrag,
-  confirmMortarStrikeTarget,
-  cancelMortarStrikeTargeting
+  updateKillstreaks
 } from './logic.js';
+
+export {
+  activeTacticalFlares,
+  tacticalFlareState,
+  TACTICAL_FLARE_CONFIG,
+  equipTacticalFlare,
+  cancelHeldTacticalFlare,
+  isPlayerHoldingFlare,
+  isFlareThrowType,
+  spawnTacticalFlare,
+  spawnRemoteBurningFlare,
+  updateTacticalFlares,
+  drawTacticalFlaresWorld,
+  drawTacticalFlareTrajectory,
+  drawHandheldTacticalFlare,
+  resetTacticalFlares
+} from './tacticalFlare.js';
 
 export {
   drawKillstreakWorld,

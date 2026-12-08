@@ -30,6 +30,14 @@ export function equipPocket1Slot(p, slotIndex) {
     p._previousFirearm = p.currentWeapon;
   }
 
+  // Jeśli gracz trzymał flarę sygnalizacyjną, odłóż ją bezpiecznie bez utraty killstreaka
+  p.holdingFlareType = null;
+  p._flareFromDev = false;
+  if (p.throwAnim && p.throwAnim.active && (p.throwAnim.throwType === 'FLARE_MORTAR' || p.throwAnim.throwType === 'FLARE_GUNSHIP')) {
+    p.throwAnim.active = false;
+    p.throwAnim.aiming = false;
+  }
+
   // Jeśli broń się zmieniła, anuluj trwające przeładowanie oraz celowanie rzutem
   if (p.currentWeapon !== targetWeapon) {
     cancelReload(p, p.currentWeapon);

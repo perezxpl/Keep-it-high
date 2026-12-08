@@ -7,6 +7,7 @@ import { CONFIG } from '../config.js';
 import { ease, lerp } from './ik.js';
 import { triggerScreenShake, spawnJetpackSparks, spawnBloodSpurt, spawnBloodDrip, triggerHitstop, camera, carveGroundHole } from '../world.js';
 import { spawnAeroSuperGrenade, detonateGrenadeExplosion, spawnThrownTomahawk, spawnMolotovCocktail } from '../projectiles.js';
+import { spawnTacticalFlare, isFlareThrowType, getFlareTypeFromThrowType } from '../killstreaks/tacticalFlare.js';
 import { getActiveBots } from '../bot.js';
 import { getActiveZombies } from '../zombie/index.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
@@ -780,6 +781,106 @@ export function releaseGrenadeThrow(p, targetX = null, targetY = null, customPow
 }
 
 /**
+ * Rozpoczecie celowania i zamachu rzucana flara sygnalizacyjna (#2 NALOT / #3 DZIALKO)
+ */
+export function prepareTacticalFlareThrow(p, targetX = null, targetY = null, customPower = 1.0) {
+  if (!p || p.isDead || (p.staggerTimer > 0) || ((p.staggerRecoveryTimer || 0) > 0)) return false;
+  if (p.holdingFlareType !== 'MORTAR_STRIKE' && p.holdingFlareType !== 'GUNSHIP_SUPPORT') return false;
+
+  let aimX, aimY;
+  if (targetX !== null && targetX !== undefined && targetY !== null && targetY !== undefined) {
+    aimX = targetX;
+    aimY = targetY;
+  } else if (typeof p.aimX === 'number' && typeof p.aimY === 'number' && !isNaN(p.aimX) && !isNaN(p.aimY)) {
+    aimX = p.aimX;
+    aimY = p.aimY;
+  } else {
+    const throwAngle = -0.62;
+    const throwDist = 320;
+    aimX = p.x + p.w / 2 + (p.facing || 1) * Math.cos(throwAngle) * throwDist;
+    aimY = p.y + p.h * 0.42 + Math.sin(throwAngle) * throwDist;
+  }
+
+  const dx = aimX - (p.x + p.w / 2);
+  const dy = aimY - (p.y + p.h * 0.38);
+  const aimAngle = Math.atan2(dy, dx);
+  if (Math.abs(dx) > 10) {
+    p.facing = dx > 0 ? 1 : -1;
+  }
+
+  const throwType = p.holdingFlareType === 'GUNSHIP_SUPPORT' ? 'FLARE_GUNSHIP' : 'FLARE_MORTAR';
+  if (p.throwAnim && p.throwAnim.active && p.throwAnim.aiming && isFlareThrowType(p.throwAnim.throwType)) {
+    p.throwAnim.targetX = aimX;
+    p.throwAnim.targetY = aimY;
+    p.throwAnim.aimAngle = aimAngle;
+    p.throwAnim.throwType = throwType;
+    p.throwAnim.flareFromDev = !!p._flareFromDev;
+    if (typeof customPower === 'number' && customPower > 0) {
+      p.throwAnim.power = customPower;
+    }
+    return true;
+  }
+
+  p.throwAnim = {
+    active: true,
+    aiming: true,
+    phase: 'WINDUP',
+    timer: 0,
+    cookTimer: 0,
+    maxFuse: 999999,
+    windupDuration: 5,
+    throwDuration: 5,
+    recoveryDuration: 7,
+    targetX: aimX,
+    targetY: aimY,
+    power: customPower,
+    spawned: false,
+    aimAngle,
+    throwType,
+    flareFromDev: !!p._flareFromDev
+  };
+
+  return true;
+}
+
+/**
+ * Wyrzut flary sygnalizacyjnej po zwolnieniu przycisku / prawego drazka
+ */
+export function releaseTacticalFlareThrow(p, targetX = null, targetY = null, customPower = null) {
+  if (!p || p.isDead) return false;
+
+  if (!p.throwAnim || !p.throwAnim.active || !isFlareThrowType(p.throwAnim.throwType)) {
+    if (!prepareTacticalFlareThrow(p, targetX, targetY, customPower || 1.0)) {
+      return false;
+    }
+  }
+
+  if (targetX !== null && targetX !== undefined && targetY !== null && targetY !== undefined) {
+    p.throwAnim.targetX = targetX;
+    p.throwAnim.targetY = targetY;
+    const dx = targetX - (p.x + p.w / 2);
+    const dy = targetY - (p.y + p.h * 0.38);
+    p.throwAnim.aimAngle = Math.atan2(dy, dx);
+    if (Math.abs(dx) > 10) {
+      p.facing = dx > 0 ? 1 : -1;
+    }
+  }
+  if (typeof customPower === 'number' && customPower > 0) {
+    p.throwAnim.power = customPower;
+  }
+
+  p.throwAnim.flareFromDev = !!(p.throwAnim.flareFromDev || p._flareFromDev);
+  p.holdingFlareType = null;
+  p._flareFromDev = false;
+  p._flareThrowBlockFrames = 8;
+
+  p.throwAnim.aiming = false;
+  p.throwAnim.phase = 'THROW';
+  p.throwAnim.timer = 0;
+  return true;
+}
+
+/**
  * Rzut granatem taktycznym niszczącym teren (inicjuje sekwencję animacji rzutu)
  * @param {Object} p - Gracz rzucający granat
  * @param {number|null} [targetX] - Pozycja docelowa X (domyślnie aimX)
@@ -848,7 +949,7 @@ export function updatePlayerThrow(p) {
   const tAnim = p.throwAnim;
 
   // Odliczanie czasu do detonacji od momentu rozpoczęcia celowania (Cooking the grenade) - wyłącznie dla granatów odłamkowych
-  if (!tAnim.spawned && tAnim.throwType !== 'TOMAHAWK' && tAnim.throwType !== 'MOLOTOV') {
+  if (!tAnim.spawned && tAnim.throwType !== 'TOMAHAWK' && tAnim.throwType !== 'MOLOTOV' && !isFlareThrowType(tAnim.throwType)) {
     const activeMaxFuse = tAnim.maxFuse || 150;
     tAnim.cookTimer = (tAnim.cookTimer || 0) + 1;
 
@@ -928,7 +1029,14 @@ export function updatePlayerThrow(p) {
       tAnim.spawned = true;
       const handPos = getThrowHandPosition(p);
 
-      if (tAnim.throwType === 'TOMAHAWK') {
+      if (isFlareThrowType(tAnim.throwType)) {
+        const flareType = getFlareTypeFromThrowType(tAnim.throwType);
+        spawnTacticalFlare(p, flareType, tAnim.targetX, tAnim.targetY, tAnim.power, handPos.x, handPos.y, {
+          fromDev: !!tAnim.flareFromDev
+        });
+        playSound('grenade_throw', { x: handPos.x, y: handPos.y });
+        triggerScreenShake(1.6);
+      } else if (tAnim.throwType === 'TOMAHAWK') {
         spawnThrownTomahawk(p, tAnim.targetX, tAnim.targetY, tAnim.power, handPos.x, handPos.y);
         playSound('grenade_throw', { x: handPos.x, y: handPos.y });
         if (!p.isRemote && !p.isBot) {

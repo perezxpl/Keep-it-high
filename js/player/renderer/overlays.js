@@ -2,10 +2,15 @@
 // PLAYER/RENDERER/OVERLAYS.JS - CULLING, STANY SMIERCI, TARCZA I TRAJEKTORIA
 // =========================================================================
 
-import { CONFIG } from '../../config.js';
+import { CONFIG, isTouchDevice } from '../../config.js';
 import { getThrowHandPosition } from '../actions.js';
 import { camera } from '../../camera.js';
 import { drawJuggernautDeployAura } from '../juggernaut.js';
+import {
+  drawTacticalFlareTrajectory,
+  isFlareThrowType,
+  getFlareTypeFromThrowType
+} from '../../killstreaks/tacticalFlare.js';
 
 /**
  * Sprawdza, czy postac znajduje sie poza marginesem widoku kamery (frustum culling)
@@ -137,9 +142,31 @@ export function drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgr
     ctx.restore();
   }
 
-  // Trajektoria celowania miotanego (Granat / Toporek Tomahawk)
+  // Trajektoria celowania miotanego (Flara Sygnalizacyjna / Granat / Toporek Tomahawk)
   if (p.throwAnim && p.throwAnim.active && p.throwAnim.aiming) {
-    drawGrenadeTrajectory(ctx, p, p.throwAnim.targetX, p.throwAnim.targetY, p.throwAnim.power || 1.0, GROUND_Y);
+    if (isFlareThrowType(p.throwAnim.throwType)) {
+      drawTacticalFlareTrajectory(
+        ctx,
+        p,
+        p.throwAnim.targetX,
+        p.throwAnim.targetY,
+        p.throwAnim.power || 1.0,
+        getFlareTypeFromThrowType(p.throwAnim.throwType),
+        typeof getThrowHandPosition === 'function' ? getThrowHandPosition(p) : null
+      );
+    } else {
+      drawGrenadeTrajectory(ctx, p, p.throwAnim.targetX, p.throwAnim.targetY, p.throwAnim.power || 1.0, GROUND_Y);
+    }
+  } else if (!p.isDead && (p.holdingFlareType === 'MORTAR_STRIKE' || p.holdingFlareType === 'GUNSHIP_SUPPORT') && !isTouchDevice) {
+    drawTacticalFlareTrajectory(
+      ctx,
+      p,
+      p.aimX,
+      p.aimY,
+      1.0,
+      p.holdingFlareType,
+      typeof getThrowHandPosition === 'function' ? getThrowHandPosition(p) : null
+    );
   }
 
   // Fala wejscia pancerza Juggernaut [KOLOS]

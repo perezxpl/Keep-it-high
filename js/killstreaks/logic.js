@@ -27,6 +27,13 @@ import {
   activateArena1VtolGunship,
   resetArena1AirshipCombat
 } from '../arenas/arena1/airshipCombat.js';
+import {
+  resetTacticalFlares,
+  equipTacticalFlare,
+  cancelHeldTacticalFlare,
+  updateTacticalFlares,
+  registerTacticalFlareIgnitionHandler
+} from './tacticalFlare.js';
 
 export function isArena1ActiveForKillstreaks() {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
@@ -34,52 +41,50 @@ export function isArena1ActiveForKillstreaks() {
   return (aid === 'arena-1' || aid === 'ARENA_1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
 }
 
-function getViewportSize() {
-  if (typeof document !== 'undefined') {
-    const c = document.getElementById('game') || document.getElementById('gameCanvas') || document.querySelector('canvas');
-    if (c && c.clientWidth > 0 && c.clientHeight > 0) {
-      return { W: c.clientWidth, H: c.clientHeight };
+registerTacticalFlareIgnitionHandler((flare) => {
+  if (!flare) return false;
+  const owner = flare.owner || player;
+  if (flare.flareType === 'MORTAR_STRIKE') {
+    if (!flare.fromNetwork) {
+      const idx = killstreakState.availableStreaks.indexOf('MORTAR_STRIKE');
+      if (idx !== -1) {
+        killstreakState.availableStreaks.splice(idx, 1);
+      } else if (!flare.fromDev) {
+        return false;
+      }
     }
+    spawnMortarStrike(flare.x, owner, { targetY: flare.y, fromFlare: true });
+    triggerKillstreakActivateAnim('MORTAR_STRIKE');
+    setKillstreakNotification('[NALOT] FLARA ZAPALONA', 'SALWA RAKIETOWA VTOL W DRODZE NA SYGNAL', '#ef4444', 3.4, 'MORTAR_STRIKE');
+    return true;
   }
-  return {
-    W: (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280,
-    H: (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 720
-  };
-}
 
-function getArenaTargetBounds() {
-  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
-  const rawMinX = (typeof curArena?.bounds?.minX === 'number') ? curArena.bounds.minX : 40;
-  const rawMaxX = (typeof curArena?.bounds?.maxX === 'number')
-    ? curArena.bounds.maxX
-    : ((typeof curArena?.width === 'number') ? curArena.width : 2800);
-  return {
-    rawMinX,
-    rawMaxX,
-    minX: rawMinX + 80,
-    maxX: rawMaxX - 80
-  };
-}
+  if (flare.flareType === 'GUNSHIP_SUPPORT') {
+    if (!isArena1ActiveForKillstreaks() && !flare.fromDev && !flare.fromNetwork) {
+      return false;
+    }
+    if (!flare.fromNetwork) {
+      if ((killstreakState.vtolGunshipReady || 0) > 0) {
+        killstreakState.vtolGunshipReady = Math.max(0, killstreakState.vtolGunshipReady - 1);
+      } else {
+        const availIdx = killstreakState.availableStreaks.indexOf('VTOL_GUNSHIP');
+        if (availIdx !== -1) {
+          killstreakState.availableStreaks.splice(availIdx, 1);
+        } else if (!flare.fromDev) {
+          return false;
+        }
+      }
+    }
+    return activateVtolGunship(owner, {
+      flareX: flare.x,
+      flareY: flare.y,
+      fromFlare: true,
+      fromDev: true
+    });
+  }
 
-function resetMortarTargetingState() {
-  killstreakState.mortarTargeting = false;
-  killstreakState.mortarDragging = false;
-  killstreakState.mortarDragMode = null;
-  killstreakState.mortarDragOffsetX = 0;
-  killstreakState.mortarDragOffsetY = 0;
-  killstreakState.mortarCrosshairScreenX = null;
-  killstreakState.mortarCrosshairScreenY = null;
-  killstreakState.mortarCameraY = null;
-  killstreakState.mortarTargetTouchId = null;
-  killstreakState.lastTouchScreenX = null;
-  killstreakState.touchStartX = null;
-  killstreakState.touchStartY = null;
-  killstreakState.mortarCancelButtonBounds = null;
-  killstreakState.mortarPlayerButtonBounds = null;
-  killstreakState.mortarConfirmButtonBounds = null;
-  killstreakState.mortarLeftNavBounds = null;
-  killstreakState.mortarRightNavBounds = null;
-}
+  return false;
+});
 
 function resetUiAnimState() {
   if (!killstreakState.uiAnim) killstreakState.uiAnim = {};
@@ -113,11 +118,8 @@ export function initKillstreaks() {
   if (player) {
     player.carriedSentryCount = 0;
   }
-  killstreakState.mortarCameraX = 0;
-  killstreakState.mortarTargetX = 0;
-  killstreakState.mortarTargetY = 0;
-  killstreakState.mortarPendingLaunch = null;
-  resetMortarTargetingState();
+  cancelHeldTacticalFlare(player, { notify: false });
+  resetTacticalFlares();
   initCarePackages();
   initSentryGuns();
   resetDroneTransports();
@@ -256,6 +258,23 @@ export function activateVtolGunship(customOwner = null, options = {}) {
   return activated;
 }
 
+export function equipVtolGunshipFlare(options = {}) {
+  if (!isArena1ActiveForKillstreaks() && !options.force) {
+    return false;
+  }
+  if (player && player.holdingFlareType === 'GUNSHIP_SUPPORT') {
+    cancelHeldTacticalFlare(player, { notify: true });
+    return true;
+  }
+  const hasCharge = (killstreakState.vtolGunshipReady || 0) > 0 ||
+    killstreakState.availableStreaks.includes('VTOL_GUNSHIP') ||
+    !!options.fromDev;
+  if (!hasCharge) {
+    return false;
+  }
+  return equipTacticalFlare(player, 'GUNSHIP_SUPPORT', { fromDev: !!options.fromDev });
+}
+
 /**
  * Reset serii zabójstw po zgonie gracza.
  * Uwaga: odblokowane nagrody w `availableStreaks` NIE przepadają – gracz może ich użyć po odrodzeniu!
@@ -263,6 +282,7 @@ export function activateVtolGunship(customOwner = null, options = {}) {
 export function resetKillstreak() {
   killstreakState.currentStreak = 0;
   killstreakState.lastAwardedThreshold = 0;
+  cancelHeldTacticalFlare(player, { notify: false });
   if (killstreakState.uiAnim) {
     killstreakState.uiAnim.smoothProgress = 0;
     killstreakState.uiAnim.killBump = 0;
@@ -278,13 +298,7 @@ export function activateKillstreak(streakId) {
   if (!streakId) return false;
 
   if (streakId === 'VTOL_GUNSHIP') {
-    if (!isArena1ActiveForKillstreaks()) return false;
-    const availIdx = killstreakState.availableStreaks.indexOf('VTOL_GUNSHIP');
-    if (availIdx !== -1) {
-      killstreakState.availableStreaks.splice(availIdx, 1);
-      return activateVtolGunship(player, { fromDev: true });
-    }
-    return activateVtolGunship(player);
+    return equipVtolGunshipFlare();
   }
 
   const idx = killstreakState.availableStreaks.indexOf(streakId);
@@ -345,35 +359,9 @@ export function activateKillstreak(streakId) {
     return true;
   }
 
-  // Obsługa nagrody: MORTAR_STRIKE (Nalot Moździerzowy)
+  // Obsługa nagrody: MORTAR_STRIKE (Nalot Moździerzowy -> rzucana flara sygnalizacyjna)
   if (streakId === 'MORTAR_STRIKE') {
-    // Ponowne kliknięcie w trybie celowania anuluje celowanie
-    if (killstreakState.mortarTargeting) {
-      cancelMortarStrikeTargeting();
-      return false;
-    }
-
-    // Przejście w tryb wyboru miejsca nalotu: duży czerwony celownik pojawia się na środku ekranu
-    const { W, H } = getViewportSize();
-    const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
-    const zoom = cam?.zoom || 1;
-    const viewW = (cam && typeof cam.viewWidth === 'number' && cam.viewWidth > 0) ? cam.viewWidth : (W / zoom);
-    const viewH = (cam && typeof cam.viewHeight === 'number' && cam.viewHeight > 0) ? cam.viewHeight : (H / zoom);
-    const centerWorldX = cam ? (cam.x + viewW * 0.5) : (player?.x || 600);
-    const centerWorldY = cam ? (cam.y + viewH * 0.5) : (player?.y || 600);
-
-    resetMortarTargetingState();
-    killstreakState.mortarTargeting = true;
-    killstreakState.mortarCrosshairScreenX = W * 0.5;
-    killstreakState.mortarCrosshairScreenY = H * 0.5;
-    killstreakState.mortarCameraX = centerWorldX;
-    killstreakState.mortarCameraY = centerWorldY;
-    killstreakState.mortarTargetX = centerWorldX;
-    killstreakState.mortarTargetY = centerWorldY;
-    triggerKillstreakActivateAnim('MORTAR_STRIKE');
-
-    setKillstreakNotification('[NALOT] NAMIERZ CEL', 'PRZYTRZYMAJ CELOWNIK, PRZESUŃ I PUŚĆ ABY ODPALIĆ', def.accent || '#ef4444', 4.0, 'MORTAR_STRIKE');
-    return true;
+    return equipTacticalFlare(player, 'MORTAR_STRIKE');
   }
 
   // Obsługa nagrody: SENTRY_GUN (Wieżyczka Strażnicza -> paczka z wieżyczką do odebrania i ręcznego postawienia)
@@ -447,136 +435,6 @@ export function activateNextAvailableStreak() {
 }
 
 /**
- * Rozpoczyna przytrzymanie i przeciąganie dużego czerwonego celownika nalotu
- */
-export function beginMortarCrosshairDrag(screenX, screenY, mode = 'mouse', touchId = null) {
-  if (!killstreakState.mortarTargeting) return false;
-  const { W, H } = getViewportSize();
-  const curX = (typeof killstreakState.mortarCrosshairScreenX === 'number') ? killstreakState.mortarCrosshairScreenX : (W * 0.5);
-  const curY = (typeof killstreakState.mortarCrosshairScreenY === 'number') ? killstreakState.mortarCrosshairScreenY : (H * 0.5);
-
-  const dist = Math.hypot(screenX - curX, screenY - curY);
-  if (dist <= 95) {
-    killstreakState.mortarDragOffsetX = curX - screenX;
-    killstreakState.mortarDragOffsetY = curY - screenY;
-  } else {
-    killstreakState.mortarDragOffsetX = 0;
-    killstreakState.mortarDragOffsetY = 0;
-    killstreakState.mortarCrosshairScreenX = Math.max(36, Math.min(W - 36, screenX));
-    killstreakState.mortarCrosshairScreenY = Math.max(36, Math.min(H - 36, screenY));
-  }
-
-  killstreakState.mortarDragging = true;
-  killstreakState.mortarDragMode = mode;
-  killstreakState.mortarTargetTouchId = touchId;
-  killstreakState.lastTouchScreenX = screenX;
-  syncMortarWorldTargetFromCrosshair();
-  return true;
-}
-
-/**
- * Aktualizuje pozycję celownika podczas przytrzymania i przesuwania po ekranie
- */
-export function moveMortarCrosshairDrag(screenX, screenY) {
-  if (!killstreakState.mortarTargeting || !killstreakState.mortarDragging) return false;
-  const { W, H } = getViewportSize();
-  const nextX = screenX + (killstreakState.mortarDragOffsetX || 0);
-  const nextY = screenY + (killstreakState.mortarDragOffsetY || 0);
-  killstreakState.mortarCrosshairScreenX = Math.max(36, Math.min(W - 36, nextX));
-  killstreakState.mortarCrosshairScreenY = Math.max(36, Math.min(H - 36, nextY));
-  killstreakState.lastTouchScreenX = screenX;
-  syncMortarWorldTargetFromCrosshair();
-  return true;
-}
-
-function syncMortarWorldTargetFromCrosshair() {
-  const { W, H } = getViewportSize();
-  const cx = (typeof killstreakState.mortarCrosshairScreenX === 'number') ? killstreakState.mortarCrosshairScreenX : (W * 0.5);
-  const cy = (typeof killstreakState.mortarCrosshairScreenY === 'number') ? killstreakState.mortarCrosshairScreenY : (H * 0.5);
-  const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
-  const zoom = cam?.zoom || 1;
-  const { minX, maxX } = getArenaTargetBounds();
-  const worldX = cam ? (cam.x + cx / zoom) : cx;
-  const worldY = cam ? (cam.y + cy / zoom) : cy;
-  killstreakState.mortarTargetX = Math.max(minX, Math.min(maxX, worldX));
-  killstreakState.mortarTargetY = worldY;
-}
-
-/**
- * Kończy przytrzymanie celownika: blokuje cel i odpala moździerze po krótkiej chwili
- */
-export function endMortarCrosshairDrag(firingPlayer = player) {
-  if (!killstreakState.mortarTargeting || !killstreakState.mortarDragging) return false;
-  syncMortarWorldTargetFromCrosshair();
-
-  const idx = killstreakState.availableStreaks.indexOf('MORTAR_STRIKE');
-  if (idx === -1) {
-    resetMortarTargetingState();
-    return false;
-  }
-
-  const { minX, maxX } = getArenaTargetBounds();
-  const safeX = Math.max(minX, Math.min(maxX, (typeof killstreakState.mortarTargetX === 'number' && !isNaN(killstreakState.mortarTargetX)) ? killstreakState.mortarTargetX : 600));
-  const safeY = (typeof killstreakState.mortarTargetY === 'number' && !isNaN(killstreakState.mortarTargetY)) ? killstreakState.mortarTargetY : 800;
-
-  killstreakState.availableStreaks.splice(idx, 1);
-  resetMortarTargetingState();
-  killstreakState.mortarPendingLaunch = {
-    targetX: safeX,
-    targetY: safeY,
-    timer: 0.45,
-    totalDelay: 0.45,
-    owner: firingPlayer || player
-  };
-
-  playSound('ui_mortar_lock');
-  setKillstreakNotification('[NALOT] CEL ZABLOKOWANY', 'ODPALANIE SALWY MOŹDZIERZOWEJ...', '#ef4444', 2.2, 'MORTAR_STRIKE');
-  return true;
-}
-
-/**
- * Potwierdza i uruchamia nalot moździerzowy we wskazanym punkcie świata X
- * @param {number} worldX
- * @param {object} firingPlayer
- */
-export function confirmMortarStrikeTarget(worldX, firingPlayer = player, worldY = null) {
-  if (!killstreakState.mortarTargeting) return false;
-
-  const idx = killstreakState.availableStreaks.indexOf('MORTAR_STRIKE');
-  if (idx === -1) {
-    resetMortarTargetingState();
-    return false;
-  }
-
-  const rawTargetY = (typeof worldY === 'number' && !isNaN(worldY))
-    ? worldY
-    : ((typeof killstreakState.mortarTargetY === 'number' && !isNaN(killstreakState.mortarTargetY)) ? killstreakState.mortarTargetY : null);
-
-  // Usunięcie nagrody z ekwipunku serii zabójstw
-  killstreakState.availableStreaks.splice(idx, 1);
-  resetMortarTargetingState();
-
-  const { minX, maxX } = getArenaTargetBounds();
-  const safeX = Math.max(minX, Math.min(maxX, (typeof worldX === 'number' && !isNaN(worldX)) ? worldX : 600));
-
-  spawnMortarStrike(safeX, firingPlayer || player, { targetY: rawTargetY });
-  triggerKillstreakActivateAnim('MORTAR_STRIKE');
-
-  setKillstreakNotification('[NALOT] CEL POTWIERDZONY', 'SALWA 5 POCISKÓW ARTYLERYJSKICH W DRODZE', '#ef4444', 3.5, 'MORTAR_STRIKE');
-  return true;
-}
-
-/**
- * Anuluje aktywny tryb celowania nalotu
- */
-export function cancelMortarStrikeTargeting() {
-  if (!killstreakState.mortarTargeting) return false;
-  resetMortarTargetingState();
-  setKillstreakNotification('[NALOT] ANULOWANO', 'CELOWANIE NALOTU PRZERWANE', '#94a3b8', 2.0, 'MORTAR_STRIKE');
-  return true;
-}
-
-/**
  * Sprawdza czy dany killstreak jest aktualnie aktywny w świecie gry
  */
 export function isKillstreakActive(id) {
@@ -594,92 +452,10 @@ export function getKillstreakTimeRemaining(id) {
 }
 
 /**
- * Obsługa płynnego podążania kamery za dużym celownikiem podczas przytrzymania i przesuwania
- */
-export function updateMortarTargetingControls(safeDt, activePlayer) {
-  if (!killstreakState.mortarTargeting) return;
-
-  const { W, H } = getViewportSize();
-  const { rawMinX, rawMaxX, minX, maxX } = getArenaTargetBounds();
-  const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : null;
-  const zoom = cam?.zoom || 1;
-  const viewW = (cam && typeof cam.viewWidth === 'number' && cam.viewWidth > 0) ? cam.viewWidth : (W / zoom);
-  const viewH = (cam && typeof cam.viewHeight === 'number' && cam.viewHeight > 0) ? cam.viewHeight : (H / zoom);
-
-  if (typeof killstreakState.mortarCrosshairScreenX !== 'number' || isNaN(killstreakState.mortarCrosshairScreenX)) {
-    killstreakState.mortarCrosshairScreenX = W * 0.5;
-  }
-  if (typeof killstreakState.mortarCrosshairScreenY !== 'number' || isNaN(killstreakState.mortarCrosshairScreenY)) {
-    killstreakState.mortarCrosshairScreenY = H * 0.5;
-  }
-
-  const cx = killstreakState.mortarCrosshairScreenX;
-  const cy = killstreakState.mortarCrosshairScreenY;
-
-  // 1. Płynne podążanie kamery za przesuwanym celownikiem (kierunek od środka ekranu)
-  if (killstreakState.mortarDragging) {
-    const offX = (cx - W * 0.5) / Math.max(1, W * 0.5); // -1..1
-    const offY = (cy - H * 0.5) / Math.max(1, H * 0.5); // -1..1
-    const deadzoneX = 0.08;
-    const deadzoneY = 0.14;
-
-    if (Math.abs(offX) > deadzoneX) {
-      const magX = Math.min(1, (Math.abs(offX) - deadzoneX) / (1 - deadzoneX));
-      const panSpeedX = 240 + Math.pow(magX, 1.35) * 1650;
-      const baseCamX = (typeof killstreakState.mortarCameraX === 'number' && !isNaN(killstreakState.mortarCameraX))
-        ? killstreakState.mortarCameraX
-        : (cam ? cam.x + viewW * 0.5 : (activePlayer?.x || 600));
-      killstreakState.mortarCameraX = baseCamX + Math.sign(offX) * panSpeedX * safeDt;
-    }
-
-    if (Math.abs(offY) > deadzoneY) {
-      const magY = Math.min(1, (Math.abs(offY) - deadzoneY) / (1 - deadzoneY));
-      const panSpeedY = 160 + Math.pow(magY, 1.35) * 820;
-      const baseCamY = (typeof killstreakState.mortarCameraY === 'number' && !isNaN(killstreakState.mortarCameraY))
-        ? killstreakState.mortarCameraY
-        : (cam ? cam.y + viewH * 0.5 : (activePlayer?.y || 600));
-      killstreakState.mortarCameraY = baseCamY + Math.sign(offY) * panSpeedY * safeDt;
-    }
-  }
-
-  // 2. Opcjonalne wsparcie klawiatury PC (A / D, Strzałki)
-  const activeKeys = (typeof window !== 'undefined' && window.keys) ? window.keys : null;
-  const isShift = !!activeKeys?.shift;
-  const keyPanSpeed = isShift ? 2000 : 1200;
-  if (activeKeys?.left || activeKeys?.KeyA || activeKeys?.ArrowLeft) {
-    killstreakState.mortarCameraX = (killstreakState.mortarCameraX || (activePlayer?.x || 600)) - keyPanSpeed * safeDt;
-  }
-  if (activeKeys?.right || activeKeys?.KeyD || activeKeys?.ArrowRight) {
-    killstreakState.mortarCameraX = (killstreakState.mortarCameraX || (activePlayer?.x || 600)) + keyPanSpeed * safeDt;
-  }
-
-  // Ograniczenie środka kamery do zakresu ruchu kamery (brak "pustego" przewijania przy krawędziach)
-  const arenaW = rawMaxX - rawMinX;
-  if (typeof killstreakState.mortarCameraX === 'number' && !isNaN(killstreakState.mortarCameraX)) {
-    if (viewW < arenaW) {
-      const minCamCenter = rawMinX + viewW * 0.5;
-      const maxCamCenter = rawMaxX - viewW * 0.5;
-      killstreakState.mortarCameraX = Math.max(minCamCenter, Math.min(maxCamCenter, killstreakState.mortarCameraX));
-    } else {
-      killstreakState.mortarCameraX = (rawMinX + rawMaxX) * 0.5;
-    }
-  }
-
-  if (typeof killstreakState.mortarCameraY === 'number' && !isNaN(killstreakState.mortarCameraY)) {
-    const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
-    const maxCamY = Math.max(1800, ((curArena?.height || 1800) - 200));
-    killstreakState.mortarCameraY = Math.max(-400, Math.min(maxCamY, killstreakState.mortarCameraY));
-  }
-
-  // Synchronizacja punktu uderzenia na świecie z aktualną pozycją celownika na ekranie
-  syncMortarWorldTargetFromCrosshair();
-}
-
-/**
  * Pętla aktualizacji logiki killstreaków w każdej klatce gry
  * @param {number} dt - krok czasu w sekundach
  */
-  // Aktualizacja skrzyń zrzutowych, nalotów artyleryjskich i dronów bojowych
+  // Aktualizacja skrzyń zrzutowych, flar taktycznych, nalotów artyleryjskich i dronów bojowych
 export function updateKillstreaks(dt = (1 / 60), playerOverride = null, combatantsOverride = null) {
   const safeDt = (typeof dt === 'number' && dt > 0 && dt < 1) ? dt : (1 / 60);
 
@@ -735,19 +511,7 @@ export function updateKillstreaks(dt = (1 / 60), playerOverride = null, combatan
     ? combatantsOverride
     : (activePlayer ? [activePlayer] : []);
 
-  updateMortarTargetingControls(safeDt, activePlayer);
-
-  if (killstreakState.mortarPendingLaunch) {
-    killstreakState.mortarPendingLaunch.timer -= safeDt;
-    if (killstreakState.mortarPendingLaunch.timer <= 0) {
-      const pending = killstreakState.mortarPendingLaunch;
-      killstreakState.mortarPendingLaunch = null;
-      spawnMortarStrike(pending.targetX, pending.owner || activePlayer, { targetY: pending.targetY });
-      triggerKillstreakActivateAnim('MORTAR_STRIKE');
-      setKillstreakNotification('[NALOT] SALWA ODPALONA', 'POCISKI MOŹDZIERZOWE W DRODZE NA CEL', '#ef4444', 3.0, 'MORTAR_STRIKE');
-    }
-  }
-
+  updateTacticalFlares(safeDt, activePlayer);
   updateDroneTransports(safeDt);
   updateCarePackages(safeDt, activePlayer, combatantsList);
   updateMortarStrikes(safeDt, combatantsList);

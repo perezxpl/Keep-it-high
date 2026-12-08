@@ -195,32 +195,7 @@ export const killstreakState = {
   vtolGunshipReady: 0,
   vtolHudButtonBounds: null,
   carriedSentryCount: 0,
-  sentryPlaceHudButtonBounds: null,
-
-  // Tryb celowania nalotu moździerzowego (duży czerwony celownik, przytrzymanie i przeciąganie)
-  mortarTargeting: false,
-  mortarDragging: false,
-  mortarDragMode: null,
-  mortarDragOffsetX: 0,
-  mortarDragOffsetY: 0,
-  mortarCrosshairScreenX: null,
-  mortarCrosshairScreenY: null,
-  mortarCameraX: 0,
-  mortarCameraY: null,
-  mortarTargetX: 0,
-  mortarTargetY: 0,
-  mortarPendingLaunch: null,
-  mortarTargetTouchId: null,
-  lastTouchScreenX: null,
-  touchStartX: null,
-  touchStartY: null,
-  lastTapTime: 0,
-  lastTapX: 0,
-  mortarCancelButtonBounds: null,
-  mortarPlayerButtonBounds: null,
-  mortarConfirmButtonBounds: null,
-  mortarLeftNavBounds: null,
-  mortarRightNavBounds: null
+  sentryPlaceHudButtonBounds: null
 };
 
 /**

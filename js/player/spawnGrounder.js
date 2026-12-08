@@ -112,6 +112,9 @@ export function resetCharacterPoseToStanding(entity, options = {}) {
   entity.kickback = 0;
   entity.isHolstered = false;
   entity.holsterWeight = 0;
+  entity.holdingFlareType = null;
+  entity._flareFromDev = false;
+  entity._flareThrowBlockFrames = 0;
   if (entity.throwAnim && typeof entity.throwAnim === 'object') {
     entity.throwAnim.active = false;
     entity.throwAnim.timer = 0;

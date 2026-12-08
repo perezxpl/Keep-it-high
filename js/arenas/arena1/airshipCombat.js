@@ -50,6 +50,15 @@ export {
 
 export const VTOL_GUNSHIP_DURATION = 30.0;
 
+// Sektor patrolu i strefa ognia #3 DZIALKO VTOL zakotwiczona do rzuconej flary
+export const VTOL_GUNSHIP_FLARE_ZONE = {
+  radius: 840,
+  patrolHalfWidth: 280,
+  altOffsetY: 240,
+  minPatrolY: 260,
+  maxPatrolY: 2850
+};
+
 // Parametry stabilnego, filmowego pulapu ogniowego #3 DZIALKO VTOL (glebia 2.5D)
 export const VTOL_GUNSHIP_FLIGHT_TUNING = {
   minY: 420,
@@ -324,7 +333,11 @@ export const arena1AirshipCombatState = {
     muzzleFlashTimer: 0,
     recoilOffset: 0,
     killsCount: 0,
-    shotsFired: 0
+    shotsFired: 0,
+    flareAnchored: false,
+    flareX: null,
+    flareY: null,
+    zoneRadius: VTOL_GUNSHIP_FLARE_ZONE.radius
   },
   projectiles: [],
   impacts: [],
@@ -360,6 +373,10 @@ export function resetArena1AirshipCombat() {
   st.gunship.recoilOffset = 0;
   st.gunship.killsCount = 0;
   st.gunship.shotsFired = 0;
+  st.gunship.flareAnchored = false;
+  st.gunship.flareX = null;
+  st.gunship.flareY = null;
+  st.gunship.zoneRadius = VTOL_GUNSHIP_FLARE_ZONE.radius;
 
   st.projectiles.length = 0;
   st.impacts.length = 0;
@@ -436,12 +453,34 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
   g.killsCount = 0;
   g.shotsFired = 0;
 
-  st.mode = 'GUNSHIP_SUPPORT';
+  const hasFlareCoords = (
+    typeof options.flareX === 'number' && !isNaN(options.flareX) && isFinite(options.flareX) &&
+    typeof options.flareY === 'number' && !isNaN(options.flareY) && isFinite(options.flareY)
+  );
+  g.flareAnchored = hasFlareCoords;
+  if (hasFlareCoords) {
+    g.flareX = clamp(options.flareX, 260, 3740);
+    g.flareY = clamp(options.flareY, 200, 3600);
+    g.zoneRadius = (typeof options.zoneRadius === 'number' && options.zoneRadius > 100)
+      ? options.zoneRadius
+      : VTOL_GUNSHIP_FLARE_ZONE.radius;
+    g.holdX = clamp(g.flareX, 460, 3540);
+    g.holdY = clamp(
+      g.flareY - VTOL_GUNSHIP_FLARE_ZONE.altOffsetY,
+      VTOL_GUNSHIP_FLARE_ZONE.minPatrolY,
+      VTOL_GUNSHIP_FLARE_ZONE.maxPatrolY
+    );
+  } else {
+    g.flareX = null;
+    g.flareY = null;
+    g.zoneRadius = VTOL_GUNSHIP_FLARE_ZONE.radius;
+    const anchorX = owner && typeof owner.x === 'number' ? owner.x : arena1AirshipState.x;
+    const anchorY = owner && typeof owner.y === 'number' ? owner.y : 1200;
+    g.holdX = clamp(anchorX, 480, 3520);
+    g.holdY = clamp(anchorY - VTOL_GUNSHIP_FLIGHT_TUNING.altOffsetY, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY);
+  }
 
-  const anchorX = owner && typeof owner.x === 'number' ? owner.x : arena1AirshipState.x;
-  const anchorY = owner && typeof owner.y === 'number' ? owner.y : 1200;
-  g.holdX = clamp(anchorX, 480, 3520);
-  g.holdY = clamp(anchorY - VTOL_GUNSHIP_FLIGHT_TUNING.altOffsetY, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY);
+  st.mode = 'GUNSHIP_SUPPORT';
   setAirshipCombatDirective({
     mode: 'GUNSHIP_SUPPORT',
     x: g.holdX,
@@ -451,7 +490,9 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
   });
 
   if (owner && !owner.isBot && !owner.isRemote) {
-    triggerCombatFeedBanner('KILL', '[VTOL] WSPARCIE DZIALKA MINIGUN AKTYWNE (30S)');
+    triggerCombatFeedBanner('KILL', hasFlareCoords
+      ? '[VTOL] DZIALKO MINIGUN KIERUJE SIE NAD FLARE (30S)'
+      : '[VTOL] WSPARCIE DZIALKA MINIGUN AKTYWNE (30S)');
     try {
       playSound('ui_click');
     } catch (_) {}
@@ -462,7 +503,9 @@ export function activateArena1VtolGunship(owner = null, options = {}) {
     if (typeof window !== 'undefined' && typeof window.sendKillstreakEvent === 'function') {
       window.sendKillstreakEvent({
         subType: 'VTOL_GUNSHIP',
-        duration
+        duration,
+        flareX: g.flareAnchored ? Math.round(g.flareX) : null,
+        flareY: g.flareAnchored ? Math.round(g.flareY) : null
       }, owner);
     }
   }
@@ -483,7 +526,7 @@ function isHostileToVtol(candidate, owner, ownerTeam) {
   return true;
 }
 
-function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos, muzzleOccluded) {
+function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos, muzzleOccluded, flareZone = null) {
   if (!Array.isArray(combatants) || combatants.length === 0) {
     return { bestConeLos: null, bestLos: null, bestAny: null };
   }
@@ -493,6 +536,11 @@ function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos, muzzleOcclud
   let bestLosScore = Infinity;
   let bestAny = null;
   let bestAnyScore = Infinity;
+
+  const hasFlare = !!(flareZone && flareZone.active);
+  const flareX = hasFlare ? flareZone.x : 0;
+  const flareY = hasFlare ? flareZone.y : 0;
+  const flareRad = hasFlare ? (flareZone.radius || VTOL_GUNSHIP_FLARE_ZONE.radius) : Infinity;
 
   const hasOwnerPos = !!(owner && typeof owner.x === 'number' && typeof owner.y === 'number');
   const ownerX = hasOwnerPos ? (owner.x + (owner.w || 28) * 0.5) : muzzlePos.x;
@@ -505,8 +553,15 @@ function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos, muzzleOcclud
     const tx = (c.x || 0) + (c.w || 28) * 0.5;
     const ty = (c.y || 0) + (c.h || 68) * 0.42;
     const dMuzzle = Math.hypot(tx - muzzlePos.x, ty - muzzlePos.y);
-    const dOwner = hasOwnerPos ? Math.hypot(tx - ownerX, ty - ownerY) : dMuzzle;
-    const score = dMuzzle * (1 - bias) + dOwner * bias;
+    let score;
+    if (hasFlare) {
+      const dFlare = Math.hypot(tx - flareX, ty - flareY);
+      if (dFlare > flareRad) continue;
+      score = dFlare * 0.80 + dMuzzle * 0.20;
+    } else {
+      const dOwner = hasOwnerPos ? Math.hypot(tx - ownerX, ty - ownerY) : dMuzzle;
+      score = dMuzzle * (1 - bias) + dOwner * bias;
+    }
     if (score < bestAnyScore) {
       bestAnyScore = score;
       bestAny = c;
@@ -855,7 +910,10 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
       const occlusion = isVtolMuzzleOccludedByRock(muzzlePos.x, muzzlePos.y);
       g.muzzleOccluded = !!occlusion;
 
-      const { bestConeLos, bestLos, bestAny } = acquireVtolTarget(combatants, g.owner, g.ownerTeam, muzzlePos, g.muzzleOccluded);
+      const flareZone = (g.flareAnchored && typeof g.flareX === 'number' && typeof g.flareY === 'number')
+        ? { active: true, x: g.flareX, y: g.flareY, radius: g.zoneRadius || VTOL_GUNSHIP_FLARE_ZONE.radius }
+        : null;
+      const { bestConeLos, bestLos, bestAny } = acquireVtolTarget(combatants, g.owner, g.ownerTeam, muzzlePos, g.muzzleOccluded, flareZone);
       const chosenTarget = bestConeLos || bestLos || null;
 
       if (g.lastTargetRef && g.lastTargetRef.isDead && g.regroupTimer <= 0) {
@@ -865,6 +923,11 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
       if (chosenTarget) {
         g.lastTargetRef = chosenTarget;
       }
+
+      const tune = VTOL_GUNSHIP_FLIGHT_TUNING;
+      const fZone = VTOL_GUNSHIP_FLARE_ZONE;
+      const activeMinY = g.flareAnchored ? fZone.minPatrolY : tune.minY;
+      const activeMaxY = g.flareAnchored ? fZone.maxPatrolY : tune.maxY;
 
       // Pozycjonowanie ciezkiego gunshipa (z ucieczka zza skaly gdy lufa jest zaslonieta)
       if (g.muzzleOccluded) {
@@ -878,11 +941,29 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
         const mCenterX = mBounds ? (mBounds.minX + mBounds.maxX) * 0.5 : 2000;
         const escapeDirX = (muzzlePos.x >= mCenterX) ? 1 : -1;
         g.holdX = clamp(g.holdX + escapeDirX * 160 * safeDt, 480, 3520);
-        g.holdY = clamp(g.holdY - 120 * safeDt, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY);
+        g.holdY = clamp(g.holdY - 120 * safeDt, activeMinY, activeMaxY);
       } else if (g.regroupTimer > 0) {
         g.regroupTimer = Math.max(0, g.regroupTimer - safeDt);
+      } else if (g.flareAnchored) {
+        const patrolCenterX = clamp(g.flareX, 460, 3540);
+        const patrolBaseY = clamp(g.flareY - fZone.altOffsetY, fZone.minPatrolY, fZone.maxPatrolY);
+        const halfW = fZone.patrolHalfWidth;
+        const zoneMinX = clamp(g.flareX - halfW, 460, 3540);
+        const zoneMaxX = clamp(g.flareX + halfW, 460, 3540);
+        const focusEntity = chosenTarget || bestAny || null;
+        if (focusEntity && typeof focusEntity.x === 'number' && typeof focusEntity.y === 'number') {
+          const fx = focusEntity.x + (focusEntity.w || 28) * 0.5;
+          const fy = focusEntity.y + (focusEntity.h || 68) * 0.42;
+          const desiredX = clamp(fx, zoneMinX, zoneMaxX);
+          const desiredY = clamp(Math.min(patrolBaseY, fy - 180), fZone.minPatrolY, fZone.maxPatrolY);
+          g.holdX = clamp(g.holdX + (desiredX - g.holdX) * Math.min(1, safeDt * 1.4), 460, 3540);
+          g.holdY = clamp(g.holdY + (desiredY - g.holdY) * Math.min(1, safeDt * 1.2), fZone.minPatrolY, fZone.maxPatrolY);
+        } else {
+          const sectorPatrolX = clamp(patrolCenterX + Math.sin(g.orbitPhase * 0.42) * halfW, 460, 3540);
+          g.holdX = clamp(g.holdX + (sectorPatrolX - g.holdX) * Math.min(1, safeDt * 1.2), 460, 3540);
+          g.holdY = clamp(g.holdY + (patrolBaseY - g.holdY) * Math.min(1, safeDt * 1.1), fZone.minPatrolY, fZone.maxPatrolY);
+        }
       } else {
-        const tune = VTOL_GUNSHIP_FLIGHT_TUNING;
         const focusEntity = chosenTarget || bestAny || g.owner;
         if (focusEntity && typeof focusEntity.x === 'number' && typeof focusEntity.y === 'number') {
           const fx = focusEntity.x + (focusEntity.w || 28) * 0.5;
@@ -909,13 +990,13 @@ export function updateArena1AirshipCombat(dt = (1 / 60), combatants = [], animTi
         }
       }
 
-      const slowDriftX = Math.sin(g.orbitPhase * 0.48) * 46;
+      const slowDriftX = Math.sin(g.orbitPhase * 0.48) * (g.flareAnchored ? 28 : 46);
       const slowDriftY = Math.cos(g.orbitPhase * 0.36) * 18;
       setAirshipCombatDirective({
         mode: 'GUNSHIP_SUPPORT',
         x: clamp(g.holdX + slowDriftX, 460, 3540),
-        y: clamp(g.holdY + slowDriftY, VTOL_GUNSHIP_FLIGHT_TUNING.minY, VTOL_GUNSHIP_FLIGHT_TUNING.maxY),
-        depth: bestConeLos ? VTOL_GUNSHIP_FLIGHT_TUNING.depthTargetActive : VTOL_GUNSHIP_FLIGHT_TUNING.depthTargetHold,
+        y: clamp(g.holdY + slowDriftY, activeMinY, activeMaxY),
+        depth: bestConeLos ? tune.depthTargetActive : tune.depthTargetHold,
         hoverAmp: 4.8
       });
 

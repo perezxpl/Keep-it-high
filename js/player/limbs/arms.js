@@ -10,6 +10,7 @@ import {
   drawJuggernautForearmArmor
 } from '../juggernaut.js';
 import { drawHandheldGrenade, drawHandheldTomahawk } from './equipment.js';
+import { drawHandheldTacticalFlare } from '../../killstreaks/tacticalFlare.js';
 import { drawUpperArmWounds, drawForearmWounds } from './wounds.js';
 
 /**
@@ -545,11 +546,13 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
   // DLON BOJOWA W REKAWICY TAKTYCZNEJ
   drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpted, v, playerRef);
 
-  const hasHeldThrowable = !!(isFront && visuals && (visuals.heldGrenade || visuals.heldTomahawk));
+  const hasHeldThrowable = !!(isFront && visuals && (visuals.heldFlareType || visuals.heldGrenade || visuals.heldTomahawk));
   if (hasHeldThrowable) {
     const gripX = foreLen + 2.0;
     const gripY = 0.2 * (facing < 0 ? -1 : 1);
-    if (visuals.heldGrenade) {
+    if (visuals.heldFlareType) {
+      drawHandheldTacticalFlare(ctx, gripX, gripY, 1.0, facing, visuals.heldFlareType);
+    } else if (visuals.heldGrenade) {
       if (visuals.throwType === 'MOLOTOV') {
         drawHandheldMolotov(ctx, gripX, gripY, 1.0, facing, foreDir);
       } else {

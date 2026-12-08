@@ -13,6 +13,7 @@ import {
   player, initiatePlayerJump, startKickCharge, executeReleaseKick,
   prepareGrenadeThrow, releaseGrenadeThrow,
   prepareTomahawkThrow, releaseTomahawkThrow,
+  prepareTacticalFlareThrow, releaseTacticalFlareThrow,
   throwTacticalGrenade, isCeilingBlockingStand
 } from '../player.js';
 import {
@@ -39,12 +40,11 @@ import { toggleWeaponEditor } from '../dev/weaponEditor.js';
 import {
   killstreakState,
   activateNextAvailableStreak,
-  activateVtolGunship,
+  equipVtolGunshipFlare,
   deployCarriedSentry,
-  beginMortarCrosshairDrag,
-  moveMortarCrosshairDrag,
-  endMortarCrosshairDrag,
-  cancelMortarStrikeTargeting
+  isPlayerHoldingFlare,
+  cancelHeldTacticalFlare,
+  isFlareThrowType
 } from '../killstreaks/index.js';
 import { deathmatchState } from '../deathmatch/index.js';
 import { equipPocket1Slot, cyclePocket1, quickSwitchPocket1 } from '../loadout/index.js';
@@ -204,9 +204,9 @@ export function initKeyboardMouseHandlers({
 
     // Obsługa klawisza Escape oraz P dla Pauzy / Menu / Ustawień
     const isEscapeKey = (e.code === 'Escape' || e.key === 'Escape');
-    if (isEscapeKey && killstreakState.mortarTargeting) {
+    if (isEscapeKey && isPlayerHoldingFlare(player)) {
       e.preventDefault();
-      cancelMortarStrikeTargeting();
+      cancelHeldTacticalFlare(player, { notify: true });
       return;
     }
 
@@ -482,7 +482,11 @@ export function initKeyboardMouseHandlers({
     if (e.code === 'KeyG') {
       if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
         if (!e.repeat) {
-          prepareGrenadeThrow(player);
+          if (isPlayerHoldingFlare(player)) {
+            prepareTacticalFlareThrow(player);
+          } else {
+            prepareGrenadeThrow(player);
+          }
         }
       }
     }
@@ -499,7 +503,7 @@ export function initKeyboardMouseHandlers({
     } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
       equipPocket1Slot(player, 1);
     } else if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
-      if (!activateVtolGunship()) {
+      if (!equipVtolGunshipFlare()) {
         equipPocket1Slot(player, 2);
       }
     } else if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4' || e.code === 'KeyK') {
@@ -544,10 +548,6 @@ export function initKeyboardMouseHandlers({
     }
 
     if (e.code === 'Escape') {
-      if (killstreakState.mortarTargeting) {
-        cancelMortarStrikeTargeting();
-        return;
-      }
       if (editorState.active) {
         if (editorState.selectedType) {
           editorState.selectedType = null;
@@ -563,11 +563,7 @@ export function initKeyboardMouseHandlers({
   });
 
   window.addEventListener('wheel', (e) => {
-    if (killstreakState.mortarTargeting) {
-      e.preventDefault();
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      killstreakState.mortarCameraX = (killstreakState.mortarCameraX || (player?.x || 600)) + delta * 1.5;
-    } else if (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) {
+    if (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) {
       if (Math.abs(e.deltaY) > 5) {
         cyclePocket1(player, e.deltaY > 0 ? 1 : -1);
       }
@@ -651,7 +647,11 @@ export function initKeyboardMouseHandlers({
     }
     if (e.code === 'KeyG') {
       if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
-        if (player.throwAnim && player.throwAnim.active) {
+        if (player.throwAnim && player.throwAnim.active && isFlareThrowType(player.throwAnim.throwType)) {
+          releaseTacticalFlareThrow(player);
+        } else if (isPlayerHoldingFlare(player)) {
+          releaseTacticalFlareThrow(player);
+        } else if (player.throwAnim && player.throwAnim.active) {
           releaseGrenadeThrow(player);
         } else {
           throwTacticalGrenade(player);
@@ -664,10 +664,6 @@ export function initKeyboardMouseHandlers({
     mouseState.screenX = e.clientX;
     mouseState.screenY = e.clientY;
     setCameraMouseScreenPos(e.clientX, e.clientY);
-
-    if (killstreakState.mortarTargeting && killstreakState.mortarDragging && killstreakState.mortarDragMode === 'mouse') {
-      moveMortarCrosshairDrag(mouseState.screenX, mouseState.screenY);
-    }
 
     if (GAME_STATE.current === 'CLASS_SELECT' || GAME_STATE.current === GAME_STATES.CLASS_SELECT) {
       const isBack = isClassSelectBackClicked(mouseState.screenX, mouseState.screenY);
@@ -819,37 +815,13 @@ export function initKeyboardMouseHandlers({
       const pMel = pockets.melee;
       const distToMel = dist(e.clientX, e.clientY, pMel.x, pMel.y);
       if (distToMel < pMel.r + 18) {
+        if (isPlayerHoldingFlare(player)) {
+          cancelHeldTacticalFlare(player, { notify: false });
+        }
         pMel.active = true;
         pMel.id = 'mouse';
         pMel.touchStartTime = performance.now();
         handleMeleeButtonPress(player);
-        return;
-      }
-    }
-
-    // 00. Obsługa celowania nalotu moździerzowego (przytrzymanie i przesuwanie dużego celownika)
-    if (killstreakState.mortarTargeting) {
-      if (e.button === 2) {
-        cancelMortarStrikeTargeting();
-        return;
-      }
-      if (e.button === 0) {
-        const cb = killstreakState.mortarCancelButtonBounds;
-        const kb = killstreakState.hudButtonBounds;
-
-        if (cb && e.clientX >= cb.x && e.clientX <= (cb.x + cb.w) &&
-            e.clientY >= cb.y && e.clientY <= (cb.y + cb.h)) {
-          cancelMortarStrikeTargeting();
-          return;
-        }
-
-        if (kb && e.clientX >= kb.x && e.clientX <= (kb.x + kb.w) &&
-            e.clientY >= kb.y && e.clientY <= (kb.y + kb.h)) {
-          cancelMortarStrikeTargeting();
-          return;
-        }
-
-        beginMortarCrosshairDrag(e.clientX, e.clientY, 'mouse', null);
         return;
       }
     }
@@ -864,7 +836,7 @@ export function initKeyboardMouseHandlers({
     const vb = killstreakState.vtolHudButtonBounds;
     if (vb && e.clientX >= vb.x && e.clientX <= vb.x + vb.w &&
       e.clientY >= vb.y && e.clientY <= vb.y + vb.h) {
-      activateVtolGunship();
+      equipVtolGunshipFlare();
       return;
     }
     const kb = killstreakState.hudButtonBounds;
@@ -878,6 +850,9 @@ export function initKeyboardMouseHandlers({
     for (const btn of weaponButtons) {
       if (e.clientX >= btn.x && e.clientX <= btn.x + btn.w &&
         e.clientY >= btn.y && e.clientY <= btn.y + btn.h) {
+        if (isPlayerHoldingFlare(player)) {
+          cancelHeldTacticalFlare(player, { notify: false });
+        }
         if (btn.id === 'GRENADE') {
           const throwAngle = -0.62;
           const throwDist = 320;
@@ -915,6 +890,10 @@ export function initKeyboardMouseHandlers({
     }
 
     if (e.button === 0) {
+      if (isPlayerHoldingFlare(player)) {
+        prepareTacticalFlareThrow(player, player.aimX, player.aimY, 1.0);
+        return;
+      }
       if (player.throwAnim && player.throwAnim.active && player.throwAnim.throwType === 'TOMAHAWK') {
         releaseTomahawkThrow(player);
         return;
@@ -922,6 +901,10 @@ export function initKeyboardMouseHandlers({
       mouseState.lmbDown = true;
       mouseState.semiFired = false;
     } else if (e.button === 2) {
+      if (isPlayerHoldingFlare(player)) {
+        cancelHeldTacticalFlare(player, { notify: true });
+        return;
+      }
       mouseState.rmbDown = true;
       player.isProne = false;
       player.isCrouching = false;
@@ -938,10 +921,10 @@ export function initKeyboardMouseHandlers({
 
   window.addEventListener('mouseup', (e) => {
     pickupPromptState.isHoldingMouse = false;
-    if (e.button === 0 && killstreakState.mortarTargeting && killstreakState.mortarDragging && killstreakState.mortarDragMode === 'mouse') {
+    if (e.button === 0 && (isPlayerHoldingFlare(player) || (player.throwAnim?.active && player.throwAnim.aiming && isFlareThrowType(player.throwAnim.throwType)))) {
       mouseState.lmbDown = false;
-      mouseState.semiFired = false;
-      endMortarCrosshairDrag(player);
+      mouseState.semiFired = true;
+      releaseTacticalFlareThrow(player, player.aimX, player.aimY, 1.0);
       return;
     }
     if (e.button === 0 && pockets.firearm && pockets.firearm.active && pockets.firearm.id === 'mouse') {

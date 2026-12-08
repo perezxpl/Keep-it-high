@@ -15,7 +15,7 @@ import { leftStick, rightStick, pockets, btnCluster, updateMobileControlStates, 
 import { keys, mouseState, inputSession } from './keyboardMouse.js';
 import { updateDoubleFlickDetection } from './touchHandlers.js';
 import { pollGamepadInput, gamepadState } from './gamepad.js';
-import { activateNextAvailableStreak, killstreakState } from '../killstreaks/index.js';
+import { activateNextAvailableStreak, isPlayerHoldingFlare, isFlareThrowType } from '../killstreaks/index.js';
 import { isDeathmatchCountdown } from '../deathmatch/index.js';
 
 export function triggerPlayerShoot(p, wep) {
@@ -111,13 +111,12 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     player.aimY = hipY + player.aimOffsetY;
   }
 
-  // Podczas trybu namierzania nalotu moździerzowego gracz nie strzela z broni palnej ani białej
-  if (killstreakState && killstreakState.mortarTargeting) {
-    player.isShooting = false;
-    player.isAiming = false;
-    mouseState.lmbDown = false;
-    return;
+  if (player._flareThrowBlockFrames > 0) {
+    player._flareThrowBlockFrames--;
   }
+  const isFlareBlockingFire = isPlayerHoldingFlare(player) ||
+    (player._flareThrowBlockFrames > 0) ||
+    Boolean(player.throwAnim && player.throwAnim.active && isFlareThrowType(player.throwAnim.throwType));
 
   // Podczas odliczania przedmeczowego (Lockdown 3s) gracz może swobodnie celować celownikiem / bronią,
   // lecz nie może oddawać strzałów, rzucać granatów ani uruchamiać dopalaczy
@@ -167,7 +166,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   // Jeśli gracz próbuje strzelać (drążkiem dotykowym, myszką na PC lub padem), a w dłoniach ma niemiotaną broń białą
   // lub rzucił już tomahawk: natychmiast przywróć poprzednią broń palną i nią strzelaj
   let activeWep = player.currentWeapon || WEAPONS.AK47;
-  const isTriggeringShootIntent = (mouseState.lmbDown || (rightStick.active && rightStick.power >= 0.85) || (gamepadState && gamepadState.connected && gamepadState.r2));
+  const isTriggeringShootIntent = !isFlareBlockingFire && (mouseState.lmbDown || (rightStick.active && rightStick.power >= 0.85) || (gamepadState && gamepadState.connected && gamepadState.r2));
   if (isTriggeringShootIntent && activeWep?.isMelee && (activeWep.id !== 'AXE' || player.axeThrown) && !(pockets.melee && pockets.melee.active)) {
     activeWep = restorePreviousFirearm(player) || activeWep;
     if (rightStick.active && rightStick.armedMode === 'FIREARM' && rightStick.power >= 0.90 && activeWep && !activeWep.isMelee) {
@@ -184,10 +183,10 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     player.isAiming = false;
   }
 
-  const isTouchFiring = rightStick.active && rightStick.isShooting && (rightStick.power >= 0.90) && (rightStick.armedMode === 'FIREARM') && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
-  const isGamepadFiring = !!(gamepadState && gamepadState.connected && gamepadState.r2);
-  const isHoldingMeleeBtn = !!(pockets.melee && pockets.melee.active && !player.isDead && !player.isHolstered && curWep?.isMelee);
-  const isHoldingFire = (mouseState.lmbDown || isTouchFiring || isGamepadFiring || isHoldingMeleeBtn) && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  const isTouchFiring = !isFlareBlockingFire && rightStick.active && rightStick.isShooting && (rightStick.power >= 0.90) && (rightStick.armedMode === 'FIREARM') && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  const isGamepadFiring = !isFlareBlockingFire && !!(gamepadState && gamepadState.connected && gamepadState.r2);
+  const isHoldingMeleeBtn = !isFlareBlockingFire && !!(pockets.melee && pockets.melee.active && !player.isDead && !player.isHolstered && curWep?.isMelee);
+  const isHoldingFire = !isFlareBlockingFire && (mouseState.lmbDown || isTouchFiring || isGamepadFiring || isHoldingMeleeBtn) && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
 
   if (!mouseState.lmbDown && !isTouchFiring && !isGamepadFiring && !(pockets.action && pockets.action.active) && !(pockets.melee && pockets.melee.active)) {
     player.meleeNeedRelease = false;

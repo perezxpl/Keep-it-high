@@ -11,10 +11,10 @@ import { camera as globalCamera, worldToScreen } from '../camera.js';
 import { drawCarePackages } from './carePackage.js';
 import {
   drawMortarStrikes,
-  getSurfaceY as getMortarSurfaceY,
   drawAttackDrones,
   activeAttackDrones
 } from './supportStrikes.js';
+import { drawTacticalFlaresWorld } from './tacticalFlare.js';
 import {
   drawSentryGuns,
   drawSentryPlacementPreview,
@@ -197,105 +197,7 @@ function getScreenSize(canvas) {
 }
 
 /**
- * Renderuje wskaźnik i strefę rażenia nalotu moździerzowego w świecie gry
- */
-function drawMortarTargetingWorld(ctx, cam, player) {
-  const isTargeting = !!killstreakState.mortarTargeting;
-  const pending = killstreakState.mortarPendingLaunch;
-  if (!isTargeting && !pending) return;
-
-  const targetX = pending
-    ? pending.targetX
-    : ((typeof killstreakState.mortarTargetX === 'number' && !isNaN(killstreakState.mortarTargetX))
-      ? killstreakState.mortarTargetX
-      : ((player?.x || 600) + (player?.facing || 1) * 220));
-  const rawTargetY = pending
-    ? pending.targetY
-    : ((typeof killstreakState.mortarTargetY === 'number' && !isNaN(killstreakState.mortarTargetY))
-      ? killstreakState.mortarTargetY
-      : (player ? (player.y + (player.h || 70)) : null));
-
-  const surfaceY = getMortarSurfaceY(targetX, rawTargetY);
-  const now = performance.now();
-  const pulse = 0.5 + 0.5 * Math.sin(now * (pending ? 0.022 : 0.008));
-
-  ctx.save();
-
-  // A. Linia namiaru łącząca celownik z punktem uderzenia na powierzchni
-  if (isTargeting && typeof killstreakState.mortarCrosshairScreenX === 'number' && typeof killstreakState.mortarCrosshairScreenY === 'number') {
-    const zoom = cam?.zoom || 1;
-    const crossWorldX = (cam?.x || 0) + killstreakState.mortarCrosshairScreenX / zoom;
-    const crossWorldY = (cam?.y || 0) + killstreakState.mortarCrosshairScreenY / zoom;
-
-    ctx.strokeStyle = `rgba(239, 68, 68, ${killstreakState.mortarDragging ? 0.65 : 0.40})`;
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([6, 5]);
-    ctx.beginPath();
-    ctx.moveTo(crossWorldX, crossWorldY);
-    ctx.lineTo(targetX, surfaceY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  } else if (pending) {
-    // Pionowy promień blokady celu przed wystrzałem (pasy alfa bez linearGradient dla GPU mobile)
-    const skyY = surfaceY - 800;
-    const beamH = surfaceY - skyY;
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
-    ctx.fillRect(targetX - 5, skyY, 10, beamH);
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
-    ctx.fillRect(targetX - 4, skyY + beamH * 0.35, 8, beamH * 0.65);
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.52)';
-    ctx.fillRect(targetX - 3, skyY + beamH * 0.72, 6, beamH * 0.28);
-  }
-
-  // B. Strefa rażenia na powierzchni (Blast Zone Ellipse R=130px)
-  const radiusX = 130;
-  const radiusY = 26;
-
-  ctx.fillStyle = `rgba(239, 68, 68, ${(pending ? 0.22 : 0.14) + pulse * 0.10})`;
-  ctx.beginPath();
-  ctx.ellipse(targetX, surfaceY, radiusX, radiusY, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = `rgba(239, 68, 68, ${0.82 + pulse * 0.18})`;
-  ctx.lineWidth = pending ? 2.6 : 2.0;
-  ctx.setLineDash([8, 6]);
-  ctx.beginPath();
-  ctx.ellipse(targetX, surfaceY, radiusX, radiusY, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // C. Znaczniki upadku 5 pocisków salwy na ziemi/platformach (zakotwiczone do rawTargetY)
-  const shellOffsets = [-116, -58, 0, 58, 116];
-  for (let i = 0; i < shellOffsets.length; i++) {
-    const sx = targetX + shellOffsets[i];
-    const sy = getMortarSurfaceY(sx, rawTargetY);
-    ctx.strokeStyle = i === 2 ? '#ffffff' : `rgba(252, 165, 165, ${0.50 + pulse * 0.35})`;
-    ctx.lineWidth = i === 2 ? 1.8 : 1.2;
-    ctx.beginPath();
-    ctx.moveTo(sx - 6, sy - 8);
-    ctx.lineTo(sx, sy - 1);
-    ctx.lineTo(sx + 6, sy - 8);
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(targetX - 18, surfaceY); ctx.lineTo(targetX + 18, surfaceY);
-  ctx.moveTo(targetX, surfaceY - 14); ctx.lineTo(targetX, surfaceY + 14);
-  ctx.stroke();
-
-  ctx.font = '700 9.5px monospace';
-  ctx.fillStyle = pending ? '#fecaca' : '#ef4444';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.fillText(pending ? '[CEL ZABLOKOWANY // SALWA]' : '[STREFA RAŻENIA // 130M]', targetX, surfaceY + radiusY + 8);
-
-  ctx.restore();
-}
-
-/**
- * Renderuje efekty killstreaków w świecie gry (np. taktyczne ramki radaru UAV, wskaźniki celów)
+ * Renderuje efekty killstreaków w świecie gry (np. taktyczne ramki radaru UAV, flary sygnalizacyjne)
  * @param {CanvasRenderingContext2D} ctx
  * @param {object} camera - { x, y, zoom }
  * @param {Array} combatants - lista aktywnych uczestników (gracz, boty, zdalny gracz)
@@ -306,7 +208,7 @@ export function drawKillstreakWorld(ctx, camera, combatants, player) {
   const zoom = cam.zoom || 1;
   const { W, H } = getScreenSize(ctx?.canvas);
 
-  // 1. OBIEKTY FIZYCZNE W ŚWIECIE GRY (Skrzynie zrzutowe, naloty artyleryjskie, drony)
+  // 1. OBIEKTY FIZYCZNE W ŚWIECIE GRY (Skrzynie zrzutowe, naloty artyleryjskie, drony, flary)
   ctx.save();
   ctx.scale(zoom, zoom);
   ctx.translate(-cam.x, -cam.y);
@@ -317,7 +219,7 @@ export function drawKillstreakWorld(ctx, camera, combatants, player) {
   drawSentryGuns(ctx, cam);
   drawSentryPlacementPreview(ctx, player);
   drawForegroundShipDrones(ctx);
-  drawMortarTargetingWorld(ctx, cam, player);
+  drawTacticalFlaresWorld(ctx, cam);
 
   ctx.restore();
 
@@ -552,24 +454,24 @@ function drawKillstreakNotificationBanner(ctx, W, H, isMobile, uiAnim) {
  * @param {HTMLCanvasElement} canvas
  * @param {object} player
  */
-function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, isTargetingMortar, player) {
+function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, player) {
   killstreakState.vtolHudButtonBounds = null;
   if (!isArena1ActiveForKillstreaks()) return rightEdgeX;
-  if (isMobile && isTargetingMortar) return rightEdgeX;
 
   const readyCount = killstreakState.vtolGunshipReady || 0;
   const vtolStatus = getArena1VtolGunshipStatus(player);
   const isActive = !!(vtolStatus && vtolStatus.active && vtolStatus.timeRemaining > 0);
-  if (readyCount <= 0 && !isActive) return rightEdgeX;
+  const isHoldingVtolFlare = !!(player && !player.isDead && player.holdingFlareType === 'GUNSHIP_SUPPORT');
+  if (readyCount <= 0 && !isActive && !isHoldingVtolFlare) return rightEdgeX;
 
   const nowMs = performance.now();
-  const pulse = 0.58 + 0.42 * Math.sin(nowMs * 0.0085);
-  const accent = '#14b8a6';
+  const pulse = 0.58 + 0.42 * Math.sin(nowMs * (isHoldingVtolFlare ? 0.015 : 0.0085));
+  const accent = isHoldingVtolFlare ? '#f59e0b' : '#14b8a6';
 
   if (isMobile) {
     // Na mobile pokazujemy chip #3 DZIALKO obok prawego gornego widgetu
     // Gdy trwa 30s i brak gotowego zapasowego ladunku, pigułka VTOL 24s z activeTimers juz jest widoczna
-    if (readyCount <= 0) return rightEdgeX;
+    if (readyCount <= 0 && !isHoldingVtolFlare) return rightEdgeX;
     const btnW = 90;
     const btnH = 22;
     const btnX = rightEdgeX - btnW;
@@ -580,7 +482,7 @@ function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, isTargetingMor
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(btnX, btnY, btnW, btnH, 4);
     else ctx.rect(btnX, btnY, btnW, btnH);
-    ctx.fillStyle = 'rgba(8, 44, 42, 0.88)';
+    ctx.fillStyle = isHoldingVtolFlare ? 'rgba(54, 34, 8, 0.92)' : 'rgba(8, 44, 42, 0.88)';
     ctx.fill();
 
     ctx.fillStyle = accent;
@@ -594,12 +496,12 @@ function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, isTargetingMor
 
     drawKillstreakVectorIcon(ctx, 'VTOL_GUNSHIP', btnX + 13, btnY + btnH / 2, 5.2, accent);
     ctx.font = '900 8px monospace';
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = isHoldingVtolFlare ? '#fde68a' : '#f8fafc';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('#3 DZIALKO', btnX + 22, btnY + btnH / 2 + 0.5);
+    ctx.fillText(isHoldingVtolFlare ? 'FLARA #3' : '#3 DZIALKO', btnX + 22, btnY + btnH / 2 + 0.5);
 
-    if (readyCount > 1) {
+    if (readyCount > 1 && !isHoldingVtolFlare) {
       ctx.font = 'bold 7px monospace';
       ctx.fillStyle = '#facc15';
       ctx.textAlign = 'right';
@@ -614,16 +516,14 @@ function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, isTargetingMor
   const btnX = W - btnW - 20;
   const btnY = 14;
 
-  if (readyCount > 0 && !isActive) {
-    killstreakState.vtolHudButtonBounds = { x: btnX, y: btnY, w: btnW, h: btnH };
-  } else if (readyCount > 0) {
+  if (readyCount > 0 || isHoldingVtolFlare) {
     killstreakState.vtolHudButtonBounds = { x: btnX, y: btnY, w: btnW, h: btnH };
   }
 
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(btnX, btnY, btnW, btnH, 6);
   else ctx.rect(btnX, btnY, btnW, btnH);
-  ctx.fillStyle = 'rgba(8, 44, 42, 0.92)';
+  ctx.fillStyle = isHoldingVtolFlare ? 'rgba(54, 34, 8, 0.94)' : 'rgba(8, 44, 42, 0.92)';
   ctx.fill();
 
   ctx.fillStyle = accent;
@@ -645,7 +545,9 @@ function drawVtolArena1HudButton(ctx, W, H, isMobile, rightEdgeX, isTargetingMor
 
   ctx.font = 'bold 8.5px monospace';
   ctx.fillStyle = accent;
-  if (isActive) {
+  if (isHoldingVtolFlare) {
+    ctx.fillText('[RZUC FLARE / ANULUJ]', btnX + 39, btnY + 23);
+  } else if (isActive) {
     const tLeft = Math.ceil(vtolStatus.timeRemaining);
     const ratio = Math.max(0, Math.min(1, vtolStatus.timeRemaining / Math.max(1, vtolStatus.duration)));
     ctx.fillText(`VTOL ${tLeft}s`, btnX + 39, btnY + 23);
@@ -725,7 +627,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
   const readyDef = readyStreakId ? getKillstreakDef(readyStreakId) : null;
   const uiAnim = killstreakState.uiAnim || {};
   const activeTimers = collectActiveTimedStreaks(player);
-  const isTargetingMortar = (readyStreakId === 'MORTAR_STRIKE' && killstreakState.mortarTargeting);
+  const isHoldingMortarFlare = !!(readyStreakId === 'MORTAR_STRIKE' && player && !player.isDead && player.holdingFlareType === 'MORTAR_STRIKE');
 
   // -------------------------------------------------------------------------
   // SMART-HIDE NA EKRANACH MOBILNYCH:
@@ -738,7 +640,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     killstreakState.hudButtonBounds = null;
 
     let pillXCursor = W - 36;
-    pillXCursor = drawVtolArena1HudButton(ctx, W, H, true, pillXCursor, isTargetingMortar, player);
+    pillXCursor = drawVtolArena1HudButton(ctx, W, H, true, pillXCursor, player);
 
     // Kompaktowe pigułki aktywnych systemów wsparcia obok przycisku pauzy
     for (let tIdx = 0; tIdx < activeTimers.length; tIdx++) {
@@ -793,8 +695,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     h: widgetH
   };
 
-  const isTargetingMortarCheck = (readyStreakId === 'MORTAR_STRIKE' && killstreakState.mortarTargeting);
-  const vtolLeftCursor = drawVtolArena1HudButton(ctx, W, H, isMobile, isMobile ? (posX - 5) : W, isTargetingMortarCheck, player);
+  const vtolLeftCursor = drawVtolArena1HudButton(ctx, W, H, isMobile, isMobile ? (posX - 5) : W, player);
   const nowMs = performance.now();
   const unlockPop = Math.max(0, uiAnim.unlockPop || 0);
   const killBump = Math.max(0, uiAnim.killBump || 0);
@@ -810,8 +711,8 @@ export function drawKillstreakHUD(ctx, canvas, player) {
   ctx.scale(popScale, popScale);
   ctx.translate(-cx, -cy);
 
-  const primaryAccent = isTargetingMortar ? '#ef4444' : (readyDef?.accent || '#00e5ff');
-  const primaryBgTint = isTargetingMortar
+  const primaryAccent = isHoldingMortarFlare ? '#ef4444' : (readyDef?.accent || '#00e5ff');
+  const primaryBgTint = isHoldingMortarFlare
     ? 'rgba(60, 12, 18, 0.94)'
     : (readyDef?.bgTint || 'rgba(8, 36, 56, 0.92)');
 
@@ -854,7 +755,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
   }
 
   // 2. RAMKA WIDGETU
-  const pulse = 0.55 + 0.45 * Math.sin(nowMs * (isTargetingMortar ? 0.015 : 0.008));
+  const pulse = 0.55 + 0.45 * Math.sin(nowMs * (isHoldingMortarFlare ? 0.015 : 0.008));
   if (hasReadyStreak) {
     ctx.strokeStyle = primaryAccent;
     ctx.globalAlpha = isMobile ? (0.78 + pulse * 0.22) : (0.82 + pulse * 0.18);
@@ -879,10 +780,10 @@ export function drawKillstreakHUD(ctx, canvas, player) {
       drawKillstreakVectorIcon(ctx, readyDef.id, posX + 14, posY + widgetH / 2, 5.5, primaryAccent);
 
       ctx.font = '900 8.5px monospace';
-      ctx.fillStyle = isTargetingMortar ? '#fca5a5' : '#f8fafc';
+      ctx.fillStyle = isHoldingMortarFlare ? '#fca5a5' : '#f8fafc';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const chipText = isTargetingMortar ? 'CELUJ' : `${readyDef.short}`;
+      const chipText = isHoldingMortarFlare ? 'FLARA' : `${readyDef.short}`;
       ctx.fillText(chipText, posX + 24, posY + widgetH / 2 + 0.5);
 
       ctx.font = 'bold 7.5px monospace';
@@ -891,8 +792,8 @@ export function drawKillstreakHUD(ctx, canvas, player) {
       ctx.fillText(queueCount > 1 ? `x${queueCount}` : 'TAP', posX + widgetW - 6, posY + widgetH / 2 + 0.5);
     } else {
       const usingPad = (typeof isGamepadPrimaryInput === 'function' && isGamepadPrimaryInput());
-      const keyHint = isTargetingMortar
-        ? '[PRZECIĄGNIJ I PUŚĆ]'
+      const keyHint = isHoldingMortarFlare
+        ? '[RZUC FLARE / ANULUJ]'
         : (usingPad ? '[D-PAD GÓRA / KLIK]' : '[KLAWISZ 4 / KLIK]');
 
       drawKillstreakVectorIcon(ctx, readyDef.id, posX + 22, posY + widgetH / 2, 10.5, primaryAccent);
@@ -981,7 +882,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
 
   // 3B. WIZUALNY STOS KART KOLEJNYCH GOTOWYCH NAGRÓD (gdy availableStreaks.length > 1)
   let topOfStackY = posY;
-  if (hasReadyStreak && killstreakState.availableStreaks.length > 1 && !(isMobile && isTargetingMortar)) {
+  if (hasReadyStreak && killstreakState.availableStreaks.length > 1) {
     const queued = killstreakState.availableStreaks.slice(1);
     const maxVisibleCards = isMobile ? 2 : 3;
     const visibleSlice = queued.slice(0, maxVisibleCards);
@@ -1077,7 +978,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
   }
 
   // 4. WSKAŹNIKI CZASU AKTYWNYCH SYSTEMÓW WSPARCIA (UAV / DRON / SENTRY / VTOL)
-  if (activeTimers.length > 0 && !(isMobile && isTargetingMortar)) {
+  if (activeTimers.length > 0) {
     if (isMobile) {
       let pillRight = vtolLeftCursor;
       for (let tIdx = 0; tIdx < activeTimers.length; tIdx++) {
@@ -1144,191 +1045,9 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     }
   }
 
-  // 5. BANNER POWIADOMIENIA (ukryty w trakcie trybu celowania, by nie zasłaniał przycisku [ANULUJ X])
-  if (!killstreakState.mortarTargeting) {
-    drawKillstreakNotificationBanner(ctx, W, H, isMobile, uiAnim);
-  }
-
-  // 6. DUŻY CZERWONY CELOWNIK NALOTU + NAKŁADKA TRYBU CELOWANIA
-  const pendingLaunch = killstreakState.mortarPendingLaunch;
-  if (pendingLaunch && !killstreakState.mortarTargeting) {
-    const spos = worldToScreen(pendingLaunch.targetX, pendingLaunch.targetY, globalCamera);
-    const lockProg = 1 - Math.max(0, Math.min(1, pendingLaunch.timer / Math.max(0.01, pendingLaunch.totalDelay || 0.45)));
-    drawBigRedMortarCrosshair(ctx, spos.x, spos.y, false, true, lockProg, pendingLaunch.targetX, W, H, isMobile);
-  }
-
-  if (killstreakState.mortarTargeting) {
-    const cx = (typeof killstreakState.mortarCrosshairScreenX === 'number' && !isNaN(killstreakState.mortarCrosshairScreenX))
-      ? killstreakState.mortarCrosshairScreenX
-      : (W * 0.5);
-    const cy = (typeof killstreakState.mortarCrosshairScreenY === 'number' && !isNaN(killstreakState.mortarCrosshairScreenY))
-      ? killstreakState.mortarCrosshairScreenY
-      : (H * 0.5);
-    drawBigRedMortarCrosshair(ctx, cx, cy, !!killstreakState.mortarDragging, false, 0, killstreakState.mortarTargetX, W, H, isMobile);
-
-    // A. Narożniki taktyczne na krawędziach ekranu (czerwone HUD brackets)
-    const bLen = 22;
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(12, 12 + bLen); ctx.lineTo(12, 12); ctx.lineTo(12 + bLen, 12);
-    ctx.moveTo(W - 12 - bLen, 12); ctx.lineTo(W - 12, 12); ctx.lineTo(W - 12, 12 + bLen);
-    ctx.moveTo(12, H - 12 - bLen); ctx.lineTo(12, H - 12); ctx.lineTo(12 + bLen, H - 12);
-    ctx.moveTo(W - 12 - bLen, H - 12); ctx.lineTo(W - 12, H - 12); ctx.lineTo(W - 12, H - 12 - bLen);
-    ctx.stroke();
-
-    // B. Kompaktowy górny baner dowodzenia
-    const bannerW = Math.min(350, W - 40);
-    const bannerH = 38;
-    const bannerX = (W - bannerW) / 2;
-    const bannerY = 12;
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 6);
-    else ctx.rect(bannerX, bannerY, bannerW, bannerH);
-    ctx.fill();
-
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-
-    ctx.font = 'bold 10.5px monospace';
-    ctx.fillStyle = '#ef4444';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('[NAMIERZANIE NALOTU MOŹDZIERZOWEGO]', W / 2, bannerY + 13);
-
-    ctx.font = 'bold 8.5px monospace';
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText(
-      isMobile
-        ? 'PRZYTRZYMAJ CELOWNIK, PRZESUŃ I PUŚĆ ABY ODPALIĆ'
-        : 'PRZYTRZYMAJ LPM I PRZESUŃ CELOWNIK • PUŚĆ = ODPALENIE • [ESC] = ANULUJ',
-      W / 2,
-      bannerY + 27
-    );
-
-    // C. Dyskretny przycisk [ANULUJ X] pod bannerem
-    const cancelW = isMobile ? 96 : 104;
-    const cancelH = isMobile ? 28 : 26;
-    const cancelX = Math.round((W - cancelW) / 2);
-    const cancelY = bannerY + bannerH + 6;
-
-    killstreakState.mortarCancelButtonBounds = { x: cancelX, y: cancelY, w: cancelW, h: cancelH };
-    killstreakState.mortarPlayerButtonBounds = null;
-    killstreakState.mortarConfirmButtonBounds = null;
-    killstreakState.mortarLeftNavBounds = null;
-    killstreakState.mortarRightNavBounds = null;
-
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.92)';
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(cancelX, cancelY, cancelW, cancelH, 4);
-    else ctx.rect(cancelX, cancelY, cancelW, cancelH);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.font = 'bold 9px monospace';
-    ctx.fillStyle = '#e2e8f0';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('[ANULUJ X]', cancelX + cancelW / 2, cancelY + cancelH / 2);
-  } else {
-    killstreakState.mortarCancelButtonBounds = null;
-    killstreakState.mortarPlayerButtonBounds = null;
-    killstreakState.mortarConfirmButtonBounds = null;
-    killstreakState.mortarLeftNavBounds = null;
-    killstreakState.mortarRightNavBounds = null;
-  }
+  // 5. BANNER POWIADOMIENIA
+  drawKillstreakNotificationBanner(ctx, W, H, isMobile, uiAnim);
 
   drawSentryPlacementHudButton(ctx, W, H, isMobile, player);
-  ctx.restore();
-}
-
-function drawBigRedMortarCrosshair(ctx, cx, cy, isDragging, isLocked, lockProgress, targetX, W, H, isMobile) {
-  const now = performance.now() * 0.001;
-  const idlePulse = isDragging ? 0 : Math.sin(now * 5.0) * 3.0;
-  const lockShrink = isLocked ? (1 - lockProgress * 0.26) : (isDragging ? 0.92 : 1.0);
-  const outerR = ((isMobile ? 44 : 52) + idlePulse) * lockShrink;
-  const innerR = ((isMobile ? 24 : 28) + idlePulse * 0.4) * lockShrink;
-  const rot = isLocked ? (now * 4.2) : (isDragging ? (now * 1.4) : (now * 0.55));
-  const mainRed = isLocked ? '#ff3b3b' : (isDragging ? '#ef4444' : '#f87171');
-
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  // Delikatne czerwone przyciemnienie wnętrza celownika
-  ctx.fillStyle = isLocked ? 'rgba(239, 68, 68, 0.22)' : (isDragging ? 'rgba(239, 68, 68, 0.14)' : 'rgba(239, 68, 68, 0.08)');
-  ctx.beginPath();
-  ctx.arc(0, 0, outerR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Zewnętrzny segmentowany pierścień z ciemnym konturem (Dual-Stroke)
-  ctx.save();
-  ctx.rotate(rot);
-  for (let pass = 0; pass < 2; pass++) {
-    ctx.strokeStyle = pass === 0 ? 'rgba(10, 15, 26, 0.85)' : mainRed;
-    ctx.lineWidth = pass === 0 ? 5.2 : 2.8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let q = 0; q < 4; q++) {
-      const a0 = q * (Math.PI / 2) + 0.22;
-      const a1 = (q + 1) * (Math.PI / 2) - 0.22;
-      ctx.moveTo(Math.cos(a0) * outerR, Math.sin(a0) * outerR);
-      ctx.arc(0, 0, outerR, a0, a1);
-    }
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Wewnętrzny cienki okrąg i krzyż celowniczy
-  for (let pass = 0; pass < 2; pass++) {
-    ctx.strokeStyle = pass === 0 ? 'rgba(10, 15, 26, 0.85)' : (isLocked ? '#ffffff' : mainRed);
-    ctx.lineWidth = pass === 0 ? 4.2 : 2.0;
-    ctx.beginPath();
-    ctx.arc(0, 0, innerR, 0, Math.PI * 2);
-
-    const armOuter = outerR + 12;
-    const armInner = 11;
-    // 4 ramiona krzyża
-    ctx.moveTo(-armOuter, 0); ctx.lineTo(-armInner, 0);
-    ctx.moveTo(armInner, 0); ctx.lineTo(armOuter, 0);
-    ctx.moveTo(0, -armOuter); ctx.lineTo(0, -armInner);
-    ctx.moveTo(0, armInner); ctx.lineTo(0, armOuter);
-    ctx.stroke();
-  }
-
-  // Jasny punkt centralny
-  ctx.fillStyle = '#0a0f1a';
-  ctx.beginPath();
-  ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ef4444';
-  ctx.beginPath();
-  ctx.arc(0, 0, 4.0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Etykieta pod celownikiem
-  const labelY = (cy + outerR + 28 > H) ? -(outerR + 22) : (outerR + 20);
-  const labelText = isLocked
-    ? '[CEL ZABLOKOWANY // ODPALANIE]'
-    : (isDragging
-      ? `[CEL: ${Math.round((targetX || 0) / 40)}m • PUŚĆ ABY ODPALIĆ]`
-      : '[PRZYTRZYMAJ I PRZESUŃ]');
-
-  ctx.font = 'bold 9.5px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.strokeStyle = 'rgba(5, 8, 16, 0.92)';
-  ctx.lineWidth = 3.0;
-  ctx.strokeText(labelText, 0, labelY);
-  ctx.fillStyle = isLocked ? '#fecaca' : '#fca5a5';
-  ctx.fillText(labelText, 0, labelY);
-
   ctx.restore();
 }

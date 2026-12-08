@@ -12,7 +12,7 @@ import {
 } from '../killstreaks/state.js';
 import {
   activateKillstreak,
-  activateVtolGunship,
+  equipVtolGunshipFlare,
   grantVtolGunshipCharge,
   registerKillstreakKill,
   initKillstreaks,
@@ -122,15 +122,17 @@ export function initKillstreaksDevUI() {
           return;
         }
         if (instantActivateMode) {
-          grantVtolGunshipCharge('DEV', { force: true });
-          activateVtolGunship(player, { fromDev: true, force: true });
+          if (player?.holdingFlareType !== 'GUNSHIP_SUPPORT' && (killstreakState.vtolGunshipReady || 0) <= 0) {
+            grantVtolGunshipCharge('DEV', { force: true });
+          }
+          equipVtolGunshipFlare({ force: true });
         } else {
           grantVtolGunshipCharge('DEV', { force: true });
         }
         return;
       }
       if (instantActivateMode) {
-        if (ks.id === 'MORTAR_STRIKE' && killstreakState.mortarTargeting) {
+        if (ks.id === 'MORTAR_STRIKE' && player?.holdingFlareType === 'MORTAR_STRIKE') {
           activateKillstreak('MORTAR_STRIKE');
           return;
         }

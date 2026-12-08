@@ -4,6 +4,7 @@
 // =========================================================================
 
 import { rightStick } from '../mobileControls.js';
+import { isFlareThrowType, getFlareTypeFromThrowType } from '../killstreaks/tacticalFlare.js';
 import { DEFAULT_VISUALS, localPlayerCustomVisuals } from './hair.js';
 import {
   isPlayerCulledByCamera,
@@ -218,8 +219,18 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   }
   const throwSlotIdx = p.loadout?.pocket2?.activeThrowableIndex || 0;
   const selectedThrowableId = p.loadout?.pocket2?.throwables?.[throwSlotIdx] || 'GRENADE';
-  const isArmedThrowableIdle = !!(isLocalOrCreator && rightStick && rightStick.armedMode === 'GRENADE' && (p.grenades ?? 1) > 0 && !p.isDead && !(p.staggerTimer > 0) && !p.isReloading && !p.meleeState && !p.isZombie);
-  v.heldGrenade = !!((p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && p.throwAnim.throwType !== 'TOMAHAWK') || isArmedThrowableIdle);
+  const activeFlareThrow = (p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && isFlareThrowType(p.throwAnim.throwType))
+    ? getFlareTypeFromThrowType(p.throwAnim.throwType)
+    : null;
+  const idleFlareType = (!p.isDead && (p.holdingFlareType === 'MORTAR_STRIKE' || p.holdingFlareType === 'GUNSHIP_SUPPORT') && !(p.staggerTimer > 0) && !p.isReloading && !p.meleeState && !p.isZombie)
+    ? p.holdingFlareType
+    : null;
+  const isArmedThrowableIdle = Boolean(
+    idleFlareType ||
+    (isLocalOrCreator && rightStick && rightStick.armedMode === 'GRENADE' && (p.grenades ?? 1) > 0 && !p.isDead && !(p.staggerTimer > 0) && !p.isReloading && !p.meleeState && !p.isZombie)
+  );
+  v.heldFlareType = activeFlareThrow || idleFlareType || null;
+  v.heldGrenade = !v.heldFlareType && !!((p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && p.throwAnim.throwType !== 'TOMAHAWK') || isArmedThrowableIdle);
   v.heldTomahawk = !!(p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && p.throwAnim.throwType === 'TOMAHAWK');
   v.throwType = (p.throwAnim && p.throwAnim.active) ? (p.throwAnim.throwType || selectedThrowableId) : selectedThrowableId;
   const _cookMaxFuse = (p.throwAnim && p.throwAnim.maxFuse > 0 && p.throwAnim.maxFuse < 10000) ? p.throwAnim.maxFuse : 150;
