@@ -72,7 +72,8 @@ export {
   activeMortarStrikes,
   activeAttackDrones,
   spawnMortarStrike,
-  spawnAttackDrone
+  spawnAttackDrone,
+  drawAttackDronesBackdrop
 } from './supportStrikes.js';
 
 export {

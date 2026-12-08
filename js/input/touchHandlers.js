@@ -62,9 +62,11 @@ import {
 } from '../pickup/index.js';
 
 function applyRightStickAimAndFire(power, aimDirX, aimDirY, baseAimDist) {
+  const isMidMeleeSwing = Boolean(player.meleeState && player.meleeState.phase !== 'RECOVERY');
   // Jeśli gracz ma wybraną broń białą bez rzutu albo rzucił już tomahawk,
   // wychylenie prawego drążka w trybie FIREARM natychmiast przywraca poprzednią broń palną
   if (
+    !isMidMeleeSwing &&
     rightStick.armedMode === 'FIREARM' &&
     player.currentWeapon?.isMelee &&
     (player.currentWeapon?.id !== 'AXE' || player.axeThrown)
@@ -82,6 +84,12 @@ function applyRightStickAimAndFire(power, aimDirX, aimDirY, baseAimDist) {
 
   if (Math.abs(aimDirX) > 0.08) {
     player.facing = aimDirX >= 0 ? 1 : -1;
+  }
+
+  if (isMidMeleeSwing) {
+    player.aimAngle = Math.atan2(aimDirY, aimDirX);
+    rightStick.isShooting = false;
+    return;
   }
 
   if (isPlayerHoldingFlare(player)) {

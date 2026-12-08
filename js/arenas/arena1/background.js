@@ -106,11 +106,20 @@ export const ARENA_1_DISTANT_BIRDS = Object.freeze([
   })
 ]);
 
+let _backdropDroneDrawer = null;
+
+export function registerArena1BackdropDroneDrawer(fn) {
+  _backdropDroneDrawer = (typeof fn === 'function') ? fn : null;
+}
+
 // Etap 3/4: Statek szturmowy VTOL 2.5D w tle (ZA 9 gorami, PRZED arena1_bg.webp) + efekty bojowe kadluba
 export function drawArena1BackAirspace(ctx, camera, animTime = 0) {
   drawArena1Airship(ctx, camera, animTime);
   drawArena1AirshipCombatBackdrop(ctx, camera, animTime);
   drawVtolDeliveryBackdrop(ctx, camera, animTime);
+  if (_backdropDroneDrawer) {
+    _backdropDroneDrawer(ctx, camera, animTime);
+  }
 }
 
 let _bgImg = null;

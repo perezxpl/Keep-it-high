@@ -93,13 +93,21 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     updateMobileControlStates(player, leftStick, btnCluster);
     const hipX = player.x + player.w / 2;
     const hipY = player.y + player.h / 2;
+    const isMeleeActiveOrEquipped = Boolean(player.meleeState || player.currentWeapon?.isMelee);
 
     if (typeof player.aimOffsetX !== 'number' || isNaN(player.aimOffsetX)) {
       player.aimOffsetX = (player.facing || 1) * 180;
       player.aimOffsetY = -20;
     }
 
-    if (!rightStick.active && !player.isShooting && !player.isAiming) {
+    if (!rightStick.active && isMeleeActiveOrEquipped) {
+      if (leftStick.active && Math.abs(leftStick.axisX) > 0.1) {
+        player.facing = leftStick.axisX > 0 ? 1 : -1;
+      }
+      const aimDist = Math.max(120, Math.abs(player.aimOffsetX || 160));
+      player.aimOffsetX = (player.facing || 1) * aimDist;
+      player.aimOffsetY = 0;
+    } else if (!rightStick.active && (!player.isShooting && !player.isAiming)) {
       if (player.facing === 1 && player.aimOffsetX < 0) {
         player.aimOffsetX = Math.abs(player.aimOffsetX);
       } else if (player.facing === -1 && player.aimOffsetX > 0) {
@@ -166,8 +174,9 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   // Jeśli gracz próbuje strzelać (drążkiem dotykowym, myszką na PC lub padem), a w dłoniach ma niemiotaną broń białą
   // lub rzucił już tomahawk: natychmiast przywróć poprzednią broń palną i nią strzelaj
   let activeWep = player.currentWeapon || WEAPONS.AK47;
+  const isMidMeleeSwing = Boolean(player.meleeState && player.meleeState.phase !== 'RECOVERY');
   const isTriggeringShootIntent = !isFlareBlockingFire && (mouseState.lmbDown || (rightStick.active && rightStick.power >= 0.85) || (gamepadState && gamepadState.connected && gamepadState.r2));
-  if (isTriggeringShootIntent && activeWep?.isMelee && (activeWep.id !== 'AXE' || player.axeThrown) && !(pockets.melee && pockets.melee.active)) {
+  if (isTriggeringShootIntent && !isMidMeleeSwing && activeWep?.isMelee && (activeWep.id !== 'AXE' || player.axeThrown) && !(pockets.melee && pockets.melee.active)) {
     activeWep = restorePreviousFirearm(player) || activeWep;
     if (rightStick.active && rightStick.armedMode === 'FIREARM' && rightStick.power >= 0.90 && activeWep && !activeWep.isMelee) {
       rightStick.isShooting = true;
@@ -175,11 +184,17 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   }
   const curWep = activeWep;
 
-  // Broń biała niemiotana (nóż, maczeta) ma stałe celowanie przed siebie w osi poziomej
+  // Broń biała niemiotana (nóż, maczeta): pozwól obracać się w dowolnym kierunku myszą (PC) lub drążkiem (Touch)
   if (curWep?.isMelee && curWep.id !== 'AXE') {
-    player.aimAngle = (player.facing === 1 ? 0 : Math.PI);
-    player.aimOffsetX = (player.facing === 1 ? 160 : -160);
-    player.aimOffsetY = 0;
+    if (!isTouchDevice && typeof player.aimX === 'number' && !isNaN(player.aimX) && typeof player.aimY === 'number' && !isNaN(player.aimY)) {
+      const cx = player.x + (player.w || 24) * 0.5;
+      const cy = player.y + (player.h || 70) * 0.45;
+      player.aimAngle = Math.atan2(player.aimY - cy, player.aimX - cx);
+    } else if (isTouchDevice && rightStick.active) {
+      player.aimAngle = Math.atan2(player.aimOffsetY || 0, player.aimOffsetX || ((player.facing || 1) * 160));
+    } else {
+      player.aimAngle = (player.facing === 1 ? 0 : Math.PI);
+    }
     player.isAiming = false;
   }
 
@@ -333,7 +348,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
       const effectiveMaxJet = Math.max(maxAirVx, Math.abs(player.vx));
       player.vx = Math.max(-effectiveMaxJet, Math.min(effectiveMaxJet, player.vx));
       player.airVx = player.vx;
-      const isAimingNow = player.isAiming || player.isShooting || (player.shootPoseTimer > 0);
+      const isAimingNow = (player.isAiming || player.isShooting || (player.shootPoseTimer > 0)) && !(player.meleeState && !(isTouchDevice && rightStick.active));
       if (!isAimingNow) {
         if (inputAxisX > 0.1) player.facing = 1;
         else if (inputAxisX < -0.1) player.facing = -1;

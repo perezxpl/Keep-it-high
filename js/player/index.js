@@ -540,9 +540,19 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
 
   let targetFacing = player.facing;
   const isAimingActive = player.isAiming || player.isShooting || (player.shootPoseTimer > 0);
+  const touchRightStickActive = Boolean(typeof window !== 'undefined' && window.rightStick && window.rightStick.active);
+  const isMeleeActiveOrEquipped = Boolean(player.meleeState || player.currentWeapon?.isMelee);
 
   if (isTouchDevice && !player.isBot) {
-    if (isAimingActive && typeof player.aimX === 'number' && !isNaN(player.aimX)) {
+    if (touchRightStickActive && typeof player.aimX === 'number' && !isNaN(player.aimX)) {
+      targetFacing = (player.aimX < player.x + player.w / 2) ? -1 : 1;
+    } else if (isMeleeActiveOrEquipped) {
+      if (inputAxisX > 0.1) {
+        targetFacing = 1;
+      } else if (inputAxisX < -0.1) {
+        targetFacing = -1;
+      }
+    } else if (isAimingActive && typeof player.aimX === 'number' && !isNaN(player.aimX)) {
       targetFacing = (player.aimX < player.x + player.w / 2) ? -1 : 1;
     } else if (inputAxisX > 0.1) {
       targetFacing = 1;
@@ -578,7 +588,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       targetYaw = (player.turnMode === 'FRONT') ? Math.PI : -Math.PI;
     }
 
-    const turnRate = isHighSpeedTurn ? 0.30 : 0.22;
+    const turnRate = player.meleeState ? 0.42 : (isHighSpeedTurn ? 0.30 : 0.22);
     player.yaw += (targetYaw - player.yaw) * turnRate;
 
     if (Math.abs(targetYaw - player.yaw) < 0.03) {

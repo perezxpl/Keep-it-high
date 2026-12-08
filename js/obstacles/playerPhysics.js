@@ -784,15 +784,16 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
       // A0. Pelne zamkniete wielokaty skalne (np. Gory Alleluja na Arenie 1)
       // Wypchniecie wzdluz najkrotszego wektora separacji (MTV) i projekcja predkosci (v . n < 0),
-      // bez sztywnego snapowania do AABB maxY ani falszywego onGround na dolnych skosach.
+      // bez sztywnego snapowania do AABB maxY ani falszywego onGround na dolnych/stromych skosach.
       if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
         const bnds = getPlatformBounds(plat);
-        const res = resolveAABBvsClosedPolygon(p.x, p.y, p.w || 24, colH, plat.polygon, bnds, {
-          prevBottom,
-          prevTop: p.y - (p.vy || 0),
-          vy: p.vy || 0
-        });
-        if (res && res.hit) {
+        for (let iter = 0; iter < 2; iter++) {
+          const res = resolveAABBvsClosedPolygon(p.x, p.y, p.w || 24, colH, plat.polygon, bnds, {
+            prevBottom,
+            prevTop: p.y - (p.vy || 0),
+            vy: p.vy || 0
+          });
+          if (!res || !res.hit) break;
           collided = true;
           p.x += res.dx || 0;
           p.y += res.dy || 0;
@@ -807,8 +808,12 @@ export function checkPlayerPlatformLanding(p, groundY) {
           if (ny > 0.72 && (p.vy || 0) < 0) {
             p.vy = 0;
           }
-          if (typeof p.airVx === 'number' && nx !== 0 && p.airVx * nx < 0) {
-            p.airVx = 0;
+          if (typeof p.airVx === 'number' && nx !== 0) {
+            if (p.airVx * nx < 0) {
+              p.airVx = p.vx || 0;
+            } else if (!p.onGround && Math.abs(p.vx || 0) > Math.abs(p.airVx) && Math.sign(p.vx || 0) === Math.sign(nx)) {
+              p.airVx = p.vx;
+            }
           }
           if (ny > 0.55 && p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
             p.rocketBoots.dashing = false;
@@ -909,17 +914,24 @@ export function checkPlayerPlatformLanding(p, groundY) {
   p.vy = Math.max(-28, Math.min(28, p.vy));
 
   const totalVx = p.vx || 0;
-  if (Math.abs(totalVx) > 12) {
+  const totalVy = p.vy || 0;
+  const needsVertSubstep = isA1 && !p.onGround && Math.abs(totalVy) > 10;
+  if (Math.abs(totalVx) > 12 || needsVertSubstep) {
     const startX = p.x - totalVx;
+    const startY = needsVertSubstep ? (p.y - totalVy) : p.y;
     const maxSubStep = 10;
-    const numSteps = Math.min(16, Math.max(1, Math.ceil(Math.abs(totalVx) / maxSubStep)));
-    const stepDx = totalVx / numSteps;
+    const maxDisp = needsVertSubstep ? Math.max(Math.abs(totalVx), Math.abs(totalVy)) : Math.abs(totalVx);
+    const numSteps = Math.min(16, Math.max(1, Math.ceil(maxDisp / maxSubStep)));
 
-    let currX = startX;
+    p.x = startX;
+    p.y = startY;
     for (let s = 1; s <= numSteps; s++) {
-      currX += stepDx;
-      const hit = resolveWallCollisionAtX(currX);
-      if (hit) break;
+      p.x += (p.vx || 0) / numSteps;
+      if (needsVertSubstep) {
+        p.y += (p.vy || 0) / numSteps;
+      }
+      const hit = resolveWallCollisionAtX(p.x);
+      if (hit && !needsVertSubstep) break;
     }
   } else {
     resolveWallCollisionAtX(p.x);

@@ -382,3 +382,231 @@ export function stepDroneFlightPhysics(drone, owner, dt) {
   const rawThrust = clamp(0.22 + climbFactor + accelFactor, 0.18, 1.0);
   drone.thrustLevel = drone.thrustLevel + (rawThrust - drone.thrustLevel) * clamp(clampedDt * 10, 0, 1);
 }
+
+export const DRONE_INBOUND_CONFIG = Object.freeze({
+  minDurationSec: 3.0,
+  maxDurationSec: 4.0,
+  cruiseSpeedRef: 780,
+  dropPhaseEnd: 0.15,
+  dropDistanceY: 38,
+  fgLayerZ: 0.90,
+  fireUnlockZ: 0.94,
+  maxTrailPoints: 18,
+  trailSampleIntervalSec: 0.028,
+  trailLifeSec: 0.34,
+  bayFlashDurationSec: 0.34
+});
+
+/**
+ * Inicjalizuje 2.5D dolot drona z luku VTOL-a na ARENA_1 (3.0 - 4.0 s)
+ * bez zaklocania biezacej misji VTOL-a i z zachowaniem danych pod plynne przejecie 2. rzedu.
+ */
+export function initDroneVtolInboundState(drone, owner, startX, startY, startZ = 0.72) {
+  if (!drone || !owner) return drone;
+  const cfg = DRONE_FLIGHT_CONFIG;
+  const inCfg = DRONE_INBOUND_CONFIG;
+
+  const ownerW = owner.w || 24;
+  const ownerMidX = (owner.x || 0) + ownerW * 0.5;
+  const ownerTopY = owner.y || 0;
+  const ownerFacing = (owner.facing && owner.facing < 0) ? -1 : 1;
+  const anchorSide = -ownerFacing;
+
+  const safeStartX = Number.isFinite(startX) ? startX : ownerMidX;
+  const safeStartY = Number.isFinite(startY) ? startY : (ownerTopY - 220);
+  const safeStartZ = clamp(Number.isFinite(startZ) ? startZ : 0.72, 0.22, 0.78);
+  const startScale = clamp(0.28 + safeStartZ * 0.26, 0.34, 0.48);
+
+  const goalX = ownerMidX + anchorSide * cfg.anchorOffsetX;
+  const goalY = ownerTopY + cfg.anchorOffsetY;
+  const dist = Math.hypot(goalX - safeStartX, goalY - safeStartY);
+  const duration = clamp(dist / inCfg.cruiseSpeedRef, inCfg.minDurationSec, inCfg.maxDurationSec);
+
+  initDroneFlightState(drone, owner);
+
+  drone.flightPhase = 'INBOUND';
+  drone.x = safeStartX;
+  drone.y = safeStartY;
+  drone.z = safeStartZ;
+  drone.scale = startScale;
+  drone.startX = safeStartX;
+  drone.startY = safeStartY;
+  drone.startZ = safeStartZ;
+  drone.startScale = startScale;
+  drone.inboundElapsed = 0;
+  drone.inboundDuration = duration;
+  drone.inboundInitialDist = dist;
+  drone.facing = (goalX >= safeStartX) ? 1 : -1;
+  drone.vx = 0;
+  drone.vy = 45;
+  drone.tilt = 0;
+  drone.tiltAngle = 0;
+  drone.tiltVel = 0;
+  drone.targetTilt = 0;
+  drone.thrustLevel = 0.55;
+  drone.aimAngle = drone.facing > 0 ? 0.08 : (Math.PI - 0.08);
+  drone.inboundTrail = [];
+  drone.inboundTrailAccum = 0;
+  drone.bayFlash = {
+    x: safeStartX,
+    y: safeStartY,
+    z: safeStartZ,
+    timer: inCfg.bayFlashDurationSec,
+    maxTimer: inCfg.bayFlashDurationSec
+  };
+  return drone;
+}
+
+/**
+ * Aktualizuje dolot 2.5D drona z VTOL-a do barku wlasciciela na ARENA_1.
+ * Zwraca true po zakonczeniu dolotu i plynnie oddaje (vx, vy, tiltAngle) fizyce 2. rzedu.
+ */
+export function stepDroneInboundFlight(drone, owner, dt) {
+  if (!drone || !owner) return true;
+  const cfg = DRONE_FLIGHT_CONFIG;
+  const inCfg = DRONE_INBOUND_CONFIG;
+  const safeDt = clamp((typeof dt === 'number' && isFinite(dt) && dt > 0) ? dt : (1 / 60), 0.0005, 0.05);
+
+  if (drone.bayFlash && drone.bayFlash.timer > 0) {
+    drone.bayFlash.timer = Math.max(0, drone.bayFlash.timer - safeDt);
+  }
+
+  if (Array.isArray(drone.inboundTrail)) {
+    for (let i = drone.inboundTrail.length - 1; i >= 0; i--) {
+      drone.inboundTrail[i].life -= safeDt;
+      if (drone.inboundTrail[i].life <= 0) {
+        drone.inboundTrail.splice(i, 1);
+      }
+    }
+  } else {
+    drone.inboundTrail = [];
+  }
+
+  drone.inboundElapsed = (drone.inboundElapsed || 0) + safeDt;
+  const duration = Math.max(0.1, drone.inboundDuration || inCfg.minDurationSec);
+  const u = clamp(drone.inboundElapsed / duration, 0, 1);
+
+  const ownerW = owner.w || 24;
+  const ownerMidX = (owner.x || 0) + ownerW * 0.5;
+  const ownerTopY = owner.y || 0;
+  const ownerFacing = (owner.facing && owner.facing < 0) ? -1 : 1;
+  const anchorSide = -ownerFacing;
+
+  const rawGoalX = ownerMidX + anchorSide * cfg.anchorOffsetX;
+  const rawGoalY = ownerTopY + cfg.anchorOffsetY;
+
+  let goalX = rawGoalX;
+  let goalY = rawGoalY;
+  if ((drone.z ?? 0) >= inCfg.fgLayerZ) {
+    const clearGoal = resolveDroneTerrainClearance(rawGoalX, rawGoalY, ownerMidX, ownerTopY, cfg.droneRadius);
+    goalX = clearGoal.x;
+    goalY = clearGoal.y;
+  }
+
+  const prevX = drone.x;
+  const prevY = drone.y;
+  const startX = drone.startX ?? drone.x;
+  const startY = drone.startY ?? drone.y;
+  const startZ = drone.startZ ?? 0.72;
+  const startScale = drone.startScale ?? 0.42;
+  const dropEnd = inCfg.dropPhaseEnd;
+  const dropY = startY + inCfg.dropDistanceY;
+
+  let nextX;
+  let nextY;
+  let nextZ;
+
+  if (u < dropEnd) {
+    const d = u / dropEnd;
+    const dSmooth = d * d * (3 - 2 * d);
+    nextX = startX + (goalX - startX) * (0.04 * dSmooth);
+    nextY = startY + inCfg.dropDistanceY * dSmooth;
+    nextZ = startZ + 0.04 * dSmooth;
+    drone.thrustLevel = 0.48 + 0.32 * dSmooth;
+  } else {
+    const s = (u - dropEnd) / (1 - dropEnd);
+    const sCurve = s * s * (3 - 2 * s);
+    const decelCurve = 1 - Math.pow(1 - s, 2.4);
+    const e = 0.55 * sCurve + 0.45 * decelCurve;
+
+    const baseX = startX + (goalX - startX) * 0.04;
+    const baseY = dropY;
+    const remDist = Math.hypot(goalX - baseX, goalY - baseY);
+    const arcHeight = clamp(remDist * 0.11, 32, 118);
+    const arcY = -Math.sin(s * Math.PI) * arcHeight;
+
+    nextX = baseX + (goalX - baseX) * e;
+    nextY = baseY + (goalY - baseY) * e + arcY;
+
+    const zStart = startZ + 0.04;
+    nextZ = zStart + (1.0 - zStart) * sCurve;
+    drone.thrustLevel = clamp(0.96 - 0.52 * Math.pow(s, 2.4), 0.35, 1.0);
+  }
+
+  drone.x = nextX;
+  drone.y = nextY;
+  drone.z = clamp(nextZ, startZ, 1.0);
+
+  const zNorm = clamp((drone.z - startZ) / Math.max(0.01, 1.0 - startZ), 0, 1);
+  drone.scale = startScale + (1.0 - startScale) * zNorm;
+
+  const rawVx = (nextX - prevX) / safeDt;
+  const rawVy = (nextY - prevY) / safeDt;
+  let nvx = (drone.vx || 0) + (rawVx - (drone.vx || 0)) * 0.45;
+  let nvy = (drone.vy || 0) + (rawVy - (drone.vy || 0)) * 0.45;
+  const spd = Math.hypot(nvx, nvy);
+  if (spd > cfg.boostMaxSpeed && spd > 0.001) {
+    const inv = cfg.boostMaxSpeed / spd;
+    nvx *= inv;
+    nvy *= inv;
+  }
+  drone.vx = nvx;
+  drone.vy = nvy;
+
+  if (Math.abs(goalX - drone.x) > 8) {
+    drone.facing = (goalX >= drone.x) ? 1 : -1;
+  }
+
+  const targetTilt = clamp(drone.vx * 0.00068, -cfg.maxTiltRad, cfg.maxTiltRad);
+  drone.tiltAngle = (drone.tiltAngle || 0) + (targetTilt - (drone.tiltAngle || 0)) * clamp(safeDt * 11, 0, 1);
+  drone.tilt = drone.tiltAngle;
+  drone.targetTilt = drone.tiltAngle;
+  drone.aimAngle = drone.facing > 0 ? 0.08 : (Math.PI - 0.08);
+
+  // Lekki slad spalin/ciagu FIFO (100% GPU-safe, zero alokacji ponad limit puli)
+  drone.inboundTrailAccum = (drone.inboundTrailAccum || 0) + safeDt;
+  if (u >= dropEnd * 0.65 && drone.inboundTrailAccum >= inCfg.trailSampleIntervalSec) {
+    drone.inboundTrailAccum = 0;
+    if (drone.inboundTrail.length >= inCfg.maxTrailPoints) {
+      drone.inboundTrail.shift();
+    }
+    drone.inboundTrail.push({
+      x: drone.x - Math.cos(drone.tilt) * (drone.facing * 8),
+      y: drone.y + 4,
+      z: drone.z,
+      scale: drone.scale,
+      life: inCfg.trailLifeSec,
+      maxLife: inCfg.trailLifeSec
+    });
+  }
+
+  if (u >= 1.0) {
+    drone.flightPhase = 'ESCORT';
+    drone.z = 1.0;
+    drone.scale = 1.0;
+    drone.anchorSide = anchorSide;
+    drone.pendingSide = anchorSide;
+    drone.sideBlend = anchorSide;
+    drone.sideSwapFrom = anchorSide;
+    drone.sideHoldTimer = 0;
+    drone.sideSwapTimer = 0;
+    drone.isSwappingSide = false;
+    drone.hoverClock = 0;
+    drone.ax = 0;
+    drone.ay = 0;
+    drone.tiltVel = 0;
+    return true;
+  }
+
+  return false;
+}

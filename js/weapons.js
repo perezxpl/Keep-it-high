@@ -1095,11 +1095,24 @@ export function updateWeaponState(p) {
     const ms = p.meleeState;
     ms.timer++;
     const cfg = ms.cfg || MELEE_CONFIGS[ms.weaponId] || MELEE_CONFIGS.KNIFE;
+    if (typeof p.aimX === 'number' && !isNaN(p.aimX) && typeof p.aimY === 'number' && !isNaN(p.aimY)) {
+      const cx = p.x + (p.w || 24) * 0.5;
+      const cy = p.y + (p.h || 70) * 0.45;
+      p.aimAngle = Math.atan2(p.aimY - cy, p.aimX - cx);
+      if (ms.weaponId !== 'KNIFE' && ms.weaponId !== 'MACHETE') {
+        ms.aimAngle = p.aimAngle;
+      }
+    }
 
     if (ms.timer <= cfg.windupFrames) {
       ms.phase = 'WINDUP';
     } else if (ms.timer <= cfg.windupFrames + cfg.activeFrames) {
       ms.phase = 'ACTIVE';
+      const curFacing = p.facing || 1;
+      if (ms._lastTrailFacing && ms._lastTrailFacing !== curFacing) {
+        p.meleeTrail = [];
+      }
+      ms._lastTrailFacing = curFacing;
       // Rejestracja punktów smugi cięcia (Blade Slash Trail)
       const hold = getWeaponHoldTransform(p);
       if (hold && hold.bladeTip && hold.bladeHilt) {

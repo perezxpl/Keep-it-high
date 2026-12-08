@@ -187,23 +187,35 @@ export function getSegmentPolygonIntersection(x1, y1, x2, y2, poly, bounds = nul
   return bestHit;
 }
 
-function getPolygonVerticalSpansAtX(poly, px) {
+function getPolygonVerticalSpansAtX(poly, px, windingSign = null) {
   if (!Array.isArray(poly) || poly.length < 3) return [];
-  const ys = [];
+  const sign = (typeof windingSign === 'number') ? windingSign : (getPolygonSignedArea2(poly) <= 0 ? 1 : -1);
+  const hits = [];
   const n = poly.length;
   for (let i = 0; i < n; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % n];
     if ((a.x <= px && b.x > px) || (b.x <= px && a.x > px)) {
-      const t = (px - a.x) / (b.x - a.x);
-      ys.push(a.y + t * (b.y - a.y));
+      const ex = b.x - a.x;
+      const ey = b.y - a.y;
+      const len = Math.hypot(ex, ey) || 1;
+      const ny = (-ex / len) * sign;
+      const t = (px - a.x) / ex;
+      hits.push({
+        y: a.y + t * ey,
+        walkable: ny < WALKABLE_POLYGON_NY_THRESHOLD
+      });
     }
   }
-  if (ys.length < 2) return [];
-  ys.sort((u, v) => u - v);
+  if (hits.length < 2) return [];
+  hits.sort((u, v) => u.y - v.y);
   const spans = [];
-  for (let i = 0; i + 1 < ys.length; i += 2) {
-    spans.push({ minY: ys[i], maxY: ys[i + 1] });
+  for (let i = 0; i + 1 < hits.length; i += 2) {
+    spans.push({
+      minY: hits[i].y,
+      maxY: hits[i + 1].y,
+      topWalkable: hits[i].walkable
+    });
   }
   return spans;
 }
@@ -345,34 +357,9 @@ function aabbOverlapsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds) {
   return false;
 }
 
-export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds = null, opts = {}) {
-  if (!Array.isArray(poly) || poly.length < 3) return null;
-  const b = bounds || computePolygonBounds(poly);
+function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign) {
   const boxRight = boxX + boxW;
   const boxBottom = boxY + boxH;
-
-  if (!aabbOverlapsClosedPolygon(boxX, boxY, boxW, boxH, poly, b)) {
-    return null;
-  }
-
-  const vy = (typeof opts.vy === 'number') ? opts.vy : 0;
-  const prevBottom = (typeof opts.prevBottom === 'number') ? opts.prevBottom : boxBottom;
-
-  // Ochrona plynnego chodu po grzbiecie gornym ORAZ po wewnetrznych polkach pod nawisami:
-  // sprawdzaj kazdy faktyczny przedzial pionowy (nie tylko najwyzszy), jesli krawedz jest chodzona
-  const centerX = boxX + boxW * 0.5;
-  const vSpansCenter = getPolygonVerticalSpansAtX(poly, centerX);
-  if (vSpansCenter.length > 0 && vy >= -1) {
-    for (let si = 0; si < vSpansCenter.length; si++) {
-      const sp = vSpansCenter[si];
-      if (boxBottom <= sp.minY + 16 && boxY < sp.minY && prevBottom <= sp.minY + 20) {
-        return null;
-      }
-    }
-  }
-
-  // Kierunek nawijania (dla CW w Y-down area2 < 0 -> normalna zewnetrzna krawedzi a->c to (dy, -dx))
-  const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
   const n = poly.length;
   const corners = [
     { x: boxX, y: boxY },
@@ -437,8 +424,7 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
     const dx = nx * pushDist;
     const dy = ny * pushDist;
 
-    // Zweryfikuj czy przesuniecie o (dx, dy) wyprowadza AABB z wielokata
-    const cleared = !aabbOverlapsClosedPolygon(boxX + dx, boxY + dy, boxW, boxH, poly, b);
+    const cleared = !aabbOverlapsClosedPolygon(boxX + dx, boxY + dy, boxW, boxH, poly, bounds);
     const cand = {
       hit: true,
       axis: Math.abs(nx) >= Math.abs(ny) ? 'x' : 'y',
@@ -458,10 +444,72 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
     }
   }
 
-  if (bestClear) return bestClear;
+  return { bestClear, bestFallback };
+}
+
+export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds = null, opts = {}) {
+  if (!Array.isArray(poly) || poly.length < 3) return null;
+  const b = bounds || computePolygonBounds(poly);
+  const boxRight = boxX + boxW;
+  const boxBottom = boxY + boxH;
+
+  if (!aabbOverlapsClosedPolygon(boxX, boxY, boxW, boxH, poly, b)) {
+    return null;
+  }
+
+  const vy = (typeof opts.vy === 'number') ? opts.vy : 0;
+  const prevBottom = (typeof opts.prevBottom === 'number') ? opts.prevBottom : boxBottom;
+
+  // Kierunek nawijania (dla CW w Y-down area2 < 0 -> normalna zewnetrzna krawedzi a->c to (dy, -dx))
+  const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
+
+  // Ochrona plynnego chodu po grzbiecie gornym ORAZ po wewnetrznych polkach pod nawisami:
+  // sprawdzaj wylacznie faktycznie chodzone krawedzie (topWalkable) w bliskim oknie stop (bez pomijania stromych czerwonych scian).
+  const centerX = boxX + boxW * 0.5;
+  const vSpansCenter = getPolygonVerticalSpansAtX(poly, centerX, windingSign);
+  let hasWalkableTopOverlap = false;
+  if (vSpansCenter.length > 0 && vy >= -1) {
+    for (let si = 0; si < vSpansCenter.length; si++) {
+      const sp = vSpansCenter[si];
+      if (sp.topWalkable && boxBottom >= sp.minY - 2 && boxBottom <= sp.minY + 16 && boxY < sp.minY && prevBottom <= sp.minY + 20) {
+        return null;
+      }
+      if (sp.topWalkable && boxBottom >= sp.minY - 2 && boxY < sp.minY) {
+        hasWalkableTopOverlap = true;
+      }
+    }
+  }
+
+  const pass1 = findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, b, windingSign);
+  if (pass1.bestClear) return pass1.bestClear;
+
+  // Dwukrotna projekcja MTV wzdluz prawdziwych normalnych krawedzi (dla naroznikow stykajacych sie ze stromymi liniami)
+  if (pass1.bestFallback) {
+    const p1 = pass1.bestFallback;
+    const pass2 = findSinglePassPolygonMtv(boxX + p1.dx, boxY + p1.dy, boxW, boxH, poly, b, windingSign);
+    const p2 = pass2.bestClear || pass2.bestFallback;
+    if (p2) {
+      const totalDx = p1.dx + p2.dx;
+      const totalDy = p1.dy + p2.dy;
+      const totalPen = Math.hypot(totalDx, totalDy);
+      if (totalPen > 1e-5 && !aabbOverlapsClosedPolygon(boxX + totalDx, boxY + totalDy, boxW, boxH, poly, b)) {
+        const effNx = totalDx / totalPen;
+        const effNy = totalDy / totalPen;
+        return {
+          hit: true,
+          axis: Math.abs(effNx) >= Math.abs(effNy) ? 'x' : 'y',
+          dx: totalDx,
+          dy: totalDy,
+          nx: effNx,
+          ny: effNy,
+          pen: totalPen
+        };
+      }
+    }
+  }
 
   // Fallback dla glebokiego zakleszczenia: najmniejsze wypchniecie z faktycznego przedzialu poziomego/pionowego (NIGDY AABB maxY!)
-  let bestCard = bestFallback;
+  let bestCard = pass1.bestFallback;
   const sampleYs = [boxY + 2, boxY + boxH * 0.5, boxBottom - 2];
   for (let i = 0; i < sampleYs.length; i++) {
     const hSpans = getPolygonHorizontalSpansAtY(poly, sampleYs[i]);
@@ -483,18 +531,19 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
 
   const sampleXs = [boxX + 2, centerX, boxRight - 2];
   for (let i = 0; i < sampleXs.length; i++) {
-    const vSpans = getPolygonVerticalSpansAtX(poly, sampleXs[i]);
+    const vSpans = getPolygonVerticalSpansAtX(poly, sampleXs[i], windingSign);
     for (let s = 0; s < vSpans.length; s++) {
       const sp = vSpans[s];
       if (boxBottom > sp.minY && boxY < sp.maxY) {
         const pUp = boxBottom - sp.minY + 0.5;
         const pDown = sp.maxY - boxY + 0.5;
-        const cUp = { hit: true, axis: 'y', dx: 0, dy: -pUp, nx: 0, ny: -1, pen: pUp };
         const cDown = { hit: true, axis: 'y', dx: 0, dy: pDown, nx: 0, ny: 1, pen: pDown };
-        for (const cand of [cUp, cDown]) {
-          if (!bestCard || cand.pen < bestCard.pen) {
-            bestCard = cand;
-          }
+        if (sp.topWalkable || hasWalkableTopOverlap) {
+          const cUp = { hit: true, axis: 'y', dx: 0, dy: -pUp, nx: 0, ny: -1, pen: pUp };
+          if (!bestCard || cUp.pen < bestCard.pen) bestCard = cUp;
+        }
+        if (!bestCard || cDown.pen < bestCard.pen) {
+          bestCard = cDown;
         }
       }
     }

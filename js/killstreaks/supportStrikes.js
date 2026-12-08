@@ -27,11 +27,20 @@ import {
 } from './mortarBallistics.js';
 import { drawDroneBody } from './droneModel.js';
 import {
+  DRONE_INBOUND_CONFIG,
   initDroneFlightState,
+  initDroneVtolInboundState,
+  stepDroneInboundFlight,
   stepDroneFlightPhysics,
   applyDroneRecoilImpulse
 } from './dronePhysics.js';
 import { isArena3ActiveForDrones, spawnShipDroneTransport } from './droneTransports.js';
+import {
+  arena1AirshipState,
+  ARENA_1_AIRSHIP_ANCHORS,
+  getAirshipAnchorWorldPos
+} from '../arenas/arena1/airship.js';
+import { registerArena1BackdropDroneDrawer } from '../arenas/arena1/background.js';
 import {
   arena1AirshipCombatState,
   registerVtolAirstrikeDetonator,
@@ -477,6 +486,7 @@ export function spawnAttackDrone(owner, options = {}) {
 
   const facing = owner.facing || 1;
   const shipDelivery = isArena3ActiveForDrones();
+  const vtolInbound = !shipDelivery && isArena1Active() && !options.skipVtolInbound;
   const drone = {
     owner,
     x: owner.x - facing * 38,
@@ -485,6 +495,9 @@ export function spawnAttackDrone(owner, options = {}) {
     vy: 0,
     ax: 0,
     ay: 0,
+    z: 1.0,
+    scale: 1.0,
+    flightPhase: 'ESCORT',
     life: 25.0,
     totalLife: 25.0,
     rotorAngle: 0,
@@ -500,10 +513,23 @@ export function spawnAttackDrone(owner, options = {}) {
     facing: facing,
     muzzleFlashTimer: 0,
     shells: [],
+    inboundTrail: [],
+    bayFlash: null,
     awaitingShipArrival: shipDelivery,
     leaving: false
   };
-  initDroneFlightState(drone, owner);
+  if (vtolInbound) {
+    const cam = (typeof window !== 'undefined' && window.camera) ? window.camera : globalCamera;
+    const bayPos = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cargoBay, cam);
+    const startX = (bayPos && Number.isFinite(bayPos.x)) ? bayPos.x : (arena1AirshipState.x || 1850);
+    const startY = (bayPos && Number.isFinite(bayPos.y)) ? bayPos.y : ((arena1AirshipState.y || 740) + 28);
+    const startZ = (typeof arena1AirshipState.depth === 'number' && Number.isFinite(arena1AirshipState.depth))
+      ? arena1AirshipState.depth
+      : 0.72;
+    initDroneVtolInboundState(drone, owner, startX, startY, startZ);
+  } else {
+    initDroneFlightState(drone, owner);
+  }
   activeAttackDrones.push(drone);
 
   if (shipDelivery) {
@@ -531,7 +557,11 @@ export function spawnAttackDrone(owner, options = {}) {
   if (!owner.isBot && !owner.isRemote) {
     triggerCombatFeedBanner(
       'KILL',
-      shipDelivery ? '[DRON] DRON BOJOWY WYLATUJE Z OKRĘTU - WSPARCIE 25S' : '[DRON] DRON BOJOWY W POZYCJI - WSPARCIE 25S'
+      shipDelivery
+        ? '[DRON] DRON BOJOWY WYLATUJE Z OKRĘTU - WSPARCIE 25S'
+        : (vtolInbound
+          ? '[DRON] DRON BOJOWY WYLATUJE Z VTOL-A - DOLOT 3-4S (WSPARCIE 25S)'
+          : '[DRON] DRON BOJOWY W POZYCJI - WSPARCIE 25S')
     );
   }
 
@@ -560,6 +590,28 @@ export function updateAttackDrones(dt = (1 / 60), combatants = []) {
 
     if (drone.awaitingShipArrival) {
       continue;
+    }
+
+    if (drone.flightPhase === 'INBOUND') {
+      drone.rotorAngle += safeDt * (52 + (drone.thrustLevel || 0.7) * 32);
+      const arrived = stepDroneInboundFlight(drone, owner, safeDt);
+      drone.lockedTarget = null;
+      if (arrived) {
+        drone.fireCooldown = Math.max(drone.fireCooldown || 0, 0.12);
+      }
+      continue;
+    }
+
+    if (Array.isArray(drone.inboundTrail) && drone.inboundTrail.length > 0) {
+      for (let tIdx = drone.inboundTrail.length - 1; tIdx >= 0; tIdx--) {
+        drone.inboundTrail[tIdx].life -= safeDt;
+        if (drone.inboundTrail[tIdx].life <= 0) {
+          drone.inboundTrail.splice(tIdx, 1);
+        }
+      }
+    }
+    if (drone.bayFlash && drone.bayFlash.timer > 0) {
+      drone.bayFlash.timer = Math.max(0, drone.bayFlash.timer - safeDt);
     }
 
     drone.life -= safeDt;
@@ -662,7 +714,10 @@ export function updateAttackDrones(dt = (1 / 60), combatants = []) {
       drone.aimAngle = lerpAngle(drone.aimAngle, baseAngle + sweep, 0.12);
     }
 
-    // Prowadzenie ognia w kierunku namierzonego celu
+    // Prowadzenie ognia w kierunku namierzonego celu (wylacznie po pelnym wyjsciu na 1. plan)
+    if ((drone.z ?? 1.0) < DRONE_INBOUND_CONFIG.fireUnlockZ) {
+      continue;
+    }
     if (drone.fireCooldown > 0) {
       drone.fireCooldown -= safeDt;
     } else if (nearestEnemy) {
@@ -719,22 +774,160 @@ export function updateAttackDrones(dt = (1 / 60), combatants = []) {
   }
 }
 
+function fillDroneDrawOpts(drone, x, y, scale, thrustLevel) {
+  _droneDrawOpts.x = x;
+  _droneDrawOpts.y = y;
+  _droneDrawOpts.scale = scale;
+  _droneDrawOpts.facing = drone.facing || 1;
+  _droneDrawOpts.tilt = drone.tilt || 0;
+  _droneDrawOpts.rotorAngle = drone.rotorAngle;
+  _droneDrawOpts.aimAngle = drone.aimAngle;
+  _droneDrawOpts.gunRecoil = drone.gunRecoil || 0;
+  _droneDrawOpts.muzzleFlashTimer = drone.muzzleFlashTimer || 0;
+  _droneDrawOpts.lockedTarget = drone.lockedTarget;
+  _droneDrawOpts.life = drone.life;
+  _droneDrawOpts.totalLife = drone.totalLife || 25;
+  _droneDrawOpts.leaving = drone.leaving;
+  _droneDrawOpts.thrustLevel = thrustLevel;
+  _droneDrawOpts.cargoType = 'NONE';
+  _droneDrawOpts.showTurret = true;
+  return _droneDrawOpts;
+}
+
 /**
- * Renderowanie drona bojowego, wirników, wieżyczki, laserów i efektów taktycznych
+ * Renderuje wylot drona z VTOL-a i smugę dolotu w warstwie tla (z < 0.90, ZA gorami ARENA_1).
+ * 100% GPU-safe (brak clip/pattern/gradient/shadowBlur/filter/gCO, save === restore).
  */
-export function drawAttackDrones(ctx, camera) {
-  if (activeAttackDrones.length === 0) return;
+export function drawAttackDronesBackdrop(ctx, camera) {
+  if (!ctx || activeAttackDrones.length === 0) return;
+
+  const fgZ = DRONE_INBOUND_CONFIG.fgLayerZ;
+  let hasWork = false;
+  for (let i = 0; i < activeAttackDrones.length; i++) {
+    const d = activeAttackDrones[i];
+    if ((d.bayFlash && d.bayFlash.timer > 0) || (!d.awaitingShipArrival && (d.z ?? 1.0) < fgZ)) {
+      hasWork = true;
+      break;
+    }
+  }
+  if (!hasWork) return;
+
+  const metrics = arena1AirshipState.lastDrawMetrics;
+  const cam = camera || globalCamera;
+  const zoom = (cam && cam.zoom) ? cam.zoom : (metrics ? (metrics.zoom || 1) : 1);
+  const camX = (cam && typeof cam.x === 'number') ? cam.x : (metrics ? (metrics.camX || 0) : 0);
+  const camY = (cam && typeof cam.y === 'number') ? cam.y : (metrics ? (metrics.camY || 0) : 0);
 
   ctx.save();
   try {
     for (let i = 0; i < activeAttackDrones.length; i++) {
       const drone = activeAttackDrones[i];
-      if (drone.awaitingShipArrival) continue;
+
+      if (drone.bayFlash && drone.bayFlash.timer > 0) {
+        const bf = drone.bayFlash;
+        const frac = clampVal(bf.timer / Math.max(0.01, bf.maxTimer || 0.34), 0, 1);
+        const fx = (bf.x - camX) * zoom;
+        const fy = (bf.y - camY) * zoom;
+        const rBase = (6 + (1 - frac) * 14) * zoom;
+
+        ctx.globalAlpha = frac * 0.42;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(fx, fy, rBase, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = frac * 0.85;
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.arc(fx, fy, rBase * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = Math.max(1, 1.4 * zoom);
+        ctx.beginPath();
+        for (let s = 0; s < 4; s++) {
+          const ang = -0.8 + s * 0.53;
+          const spLen = rBase * (0.85 + (1 - frac) * 0.65);
+          ctx.moveTo(fx, fy);
+          ctx.lineTo(fx + Math.sin(ang) * spLen, fy + Math.cos(ang) * spLen);
+        }
+        ctx.stroke();
+      }
+
+      if (drone.awaitingShipArrival || (drone.z ?? 1.0) >= fgZ) continue;
+
+      if (Array.isArray(drone.inboundTrail) && drone.inboundTrail.length > 0) {
+        for (let tIdx = 0; tIdx < drone.inboundTrail.length; tIdx++) {
+          const pt = drone.inboundTrail[tIdx];
+          if ((pt.z ?? drone.z) >= fgZ) continue;
+          const alpha = clampVal((pt.life / Math.max(0.01, pt.maxLife)) * 0.48, 0, 0.55);
+          if (alpha <= 0.02) continue;
+          const tx = (pt.x - camX) * zoom;
+          const ty = (pt.y - camY) * zoom;
+          const rad = Math.max(1.2, 3.2 * (pt.scale || drone.scale || 0.45) * zoom);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = (tIdx % 2 === 0) ? '#38bdf8' : '#e0f2fe';
+          ctx.beginPath();
+          ctx.arc(tx, ty, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const sx = (drone.x - camX) * zoom;
+      const sy = (drone.y - camY) * zoom;
+      const drawScale = (drone.scale || 0.42) * zoom;
+      ctx.globalAlpha = clampVal(0.74 + 0.24 * (((drone.z ?? 0.72) - 0.68) / 0.22), 0.72, 0.96);
+      drawDroneBody(ctx, fillDroneDrawOpts(drone, sx, sy, drawScale, drone.thrustLevel || 0.7));
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+registerArena1BackdropDroneDrawer(drawAttackDronesBackdrop);
+
+/**
+ * Renderowanie drona bojowego, wirników, wieżyczki, laserów i efektów taktycznych
+ */
+export function drawAttackDrones(ctx, camera) {
+  if (activeAttackDrones.length === 0) return;
+  const fgZ = DRONE_INBOUND_CONFIG.fgLayerZ;
+  let hasFg = false;
+  for (let i = 0; i < activeAttackDrones.length; i++) {
+    const d = activeAttackDrones[i];
+    if (!d.awaitingShipArrival && (d.z ?? 1.0) >= fgZ) {
+      hasFg = true;
+      break;
+    }
+  }
+  if (!hasFg) return;
+
+  ctx.save();
+  try {
+    for (let i = 0; i < activeAttackDrones.length; i++) {
+      const drone = activeAttackDrones[i];
+      if (drone.awaitingShipArrival || (drone.z ?? 1.0) < fgZ) continue;
       const dx = drone.x;
       const dy = drone.y;
       const facing = drone.facing || 1;
       const tilt = drone.tilt || 0;
       const thrustLevel = drone.leaving ? 1.0 : (drone.thrustLevel || 0.25);
+      const droneScale = drone.scale ?? 1.0;
+
+      if (Array.isArray(drone.inboundTrail) && drone.inboundTrail.length > 0) {
+        for (let tIdx = 0; tIdx < drone.inboundTrail.length; tIdx++) {
+          const pt = drone.inboundTrail[tIdx];
+          if ((pt.z ?? 1.0) < fgZ) continue;
+          const alpha = clampVal((pt.life / Math.max(0.01, pt.maxLife)) * 0.46, 0, 0.50);
+          if (alpha <= 0.02) continue;
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = (tIdx % 2 === 0) ? '#38bdf8' : '#e0f2fe';
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, Math.max(1.4, 3.4 * (pt.scale || droneScale)), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1.0;
+      }
 
       const cosTilt = Math.cos(tilt);
       const sinTilt = Math.sin(tilt);
@@ -825,23 +1018,7 @@ export function drawAttackDrones(ctx, camera) {
       // -------------------------------------------------------------------------
       // 4. WSPÓLNY MODEL KADŁUBA DRONA I WIEŻYCZKI (DRONEMODEL.JS, ZERO ALOKACJI)
       // -------------------------------------------------------------------------
-      _droneDrawOpts.x = dx;
-      _droneDrawOpts.y = dy;
-      _droneDrawOpts.scale = 1.0;
-      _droneDrawOpts.facing = facing;
-      _droneDrawOpts.tilt = tilt;
-      _droneDrawOpts.rotorAngle = drone.rotorAngle;
-      _droneDrawOpts.aimAngle = drone.aimAngle;
-      _droneDrawOpts.gunRecoil = drone.gunRecoil || 0;
-      _droneDrawOpts.muzzleFlashTimer = drone.muzzleFlashTimer || 0;
-      _droneDrawOpts.lockedTarget = drone.lockedTarget;
-      _droneDrawOpts.life = drone.life;
-      _droneDrawOpts.totalLife = drone.totalLife || 25;
-      _droneDrawOpts.leaving = drone.leaving;
-      _droneDrawOpts.thrustLevel = thrustLevel;
-      _droneDrawOpts.cargoType = 'NONE';
-      _droneDrawOpts.showTurret = true;
-      drawDroneBody(ctx, _droneDrawOpts);
+      drawDroneBody(ctx, fillDroneDrawOpts(drone, dx, dy, droneScale, thrustLevel));
     }
   } finally {
     ctx.restore();

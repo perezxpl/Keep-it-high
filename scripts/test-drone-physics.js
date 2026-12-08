@@ -44,6 +44,7 @@ const { switchArena } = await import('../js/obstacles.js');
 const { ARENA_1_MOUNTAINS } = await import('../js/arenas/arena1/layout.js');
 const {
   DRONE_FLIGHT_CONFIG,
+  DRONE_INBOUND_CONFIG,
   isDronePointBlocked,
   initDroneFlightState,
   applyDroneRecoilImpulse,
@@ -53,8 +54,17 @@ const {
   activeAttackDrones,
   spawnAttackDrone,
   updateAttackDrones,
-  drawAttackDrones
+  drawAttackDrones,
+  drawAttackDronesBackdrop
 } = await import('../js/killstreaks/supportStrikes.js');
+const {
+  arena1AirshipState,
+  ARENA_1_AIRSHIP_ANCHORS,
+  getAirshipAnchorWorldPos,
+  setAirshipCombatDirective,
+  clearAirshipCombatDirective
+} = await import('../js/arenas/arena1/airship.js');
+const { bullets } = await import('../js/weapons/transform.js');
 
 function makeOwner(x, y, facing = 1) {
   return {
@@ -311,11 +321,11 @@ switchArena('ARENA_1');
   assert.equal(isDronePointBlocked(drone.x, drone.y, 10), false,
     `Drone must avoid ARENA_1 rock polygon and settle in open air (pos=${drone.x.toFixed(1)}, ${drone.y.toFixed(1)})`);
 
-  // Audyt GPU: spawnAttackDrone + updateAttackDrones + drawAttackDrones
+  // Audyt GPU: spawnAttackDrone + updateAttackDrones + drawAttackDrones (ESCORT)
   activeAttackDrones.length = 0;
   const combatOwner = makeOwner(1400, 380, 1);
   const enemy = { id: 'e1', x: 1620, y: 380, w: 26, h: 58, isDead: false, active: true, team: 'RED' };
-  spawnAttackDrone(combatOwner, { fromNetwork: true });
+  spawnAttackDrone(combatOwner, { fromNetwork: true, skipVtolInbound: true });
   assert.equal(activeAttackDrones.length, 1, 'spawnAttackDrone should register 1 drone');
 
   // Krok aktualizacji z namierzeniem i strzalem (generuje luski + odrzut + ciag)
@@ -340,6 +350,131 @@ switchArena('ARENA_1');
   activeAttackDrones.length = 0;
 
   console.log(`  [PASS] Test 4: ARENA_1 rock avoidance & mobile GPU audit (save=${stats.saves}/restore=${stats.restores}, forbidden=0, drawCalls=${stats.drawCalls})`);
+}
+
+// =============================================================================
+// TEST 5: Fizyczny wylot drona z VTOL-a na ARENA_1 (3.0-4.0s, warstwy 2.5D, GPU)
+// =============================================================================
+{
+  switchArena('ARENA_1');
+  activeAttackDrones.length = 0;
+  bullets.length = 0;
+
+  arena1AirshipState.x = 2100;
+  arena1AirshipState.y = 740;
+  arena1AirshipState.depth = 0.72;
+  arena1AirshipState.visible = true;
+  arena1AirshipState.lastDrawMetrics = null;
+  setAirshipCombatDirective({ mode: 'STRIKE_RUN', x: 2250, y: 760, depth: 0.72 });
+
+  const owner = makeOwner(1480, 1180, 1);
+  const closeEnemy = { id: 'e_vtol', x: 1850, y: 1180, w: 26, h: 58, isDead: false, active: true, team: 'RED' };
+  const expectedBay = getAirshipAnchorWorldPos(ARENA_1_AIRSHIP_ANCHORS.cargoBay, { x: 1000, y: 500, zoom: 1 });
+  globalThis.window.camera = { x: 1000, y: 500, zoom: 1 };
+
+  spawnAttackDrone(owner, { fromNetwork: true });
+  assert.equal(activeAttackDrones.length, 1, 'Expected 1 VTOL-launched drone');
+  const drone = activeAttackDrones[0];
+
+  // Nie wolno przejmowac ani przerywac biezacej misji bojowej VTOL-a!
+  assert.equal(arena1AirshipState.combatDirective?.mode, 'STRIKE_RUN', 'Drone launch must NOT interrupt active VTOL STRIKE_RUN');
+  assert.equal(drone.flightPhase, 'INBOUND', 'ARENA_1 drone must start in INBOUND phase');
+  assert.ok(drone.z < DRONE_INBOUND_CONFIG.fgLayerZ, `Drone must spawn in backdrop depth (< 0.90), got z=${drone.z}`);
+  assert.ok(drone.inboundDuration >= 3.0 && drone.inboundDuration <= 4.0,
+    `Inbound duration must be in [3.0, 4.0]s, got ${drone.inboundDuration.toFixed(3)}s`);
+  assert.ok(expectedBay && Math.hypot(drone.x - expectedBay.x, drone.y - expectedBay.y) < 120,
+    'Drone must spawn near VTOL cargoBay');
+
+  // Pierwsze klatki: dron rysowany WYLACZNIE w warstwie tla (backdrop), NIE w world
+  const backSpyInit = createGpuSpyContext();
+  const worldSpyInit = createGpuSpyContext();
+  drawAttackDronesBackdrop(backSpyInit.ctx, { x: 1000, y: 500, zoom: 1 });
+  drawAttackDrones(worldSpyInit.ctx, { x: 1000, y: 500, zoom: 1 });
+  assert.ok(backSpyInit.stats.drawCalls > 5, 'Backdrop layer must draw INBOUND drone when z < 0.90');
+  assert.equal(worldSpyInit.stats.drawCalls, 0, 'World layer must NOT draw INBOUND drone when z < 0.90');
+
+  let transitionToWorldFrame = -1;
+  let arrivalFrame = -1;
+  let maxSubZBullets = 0;
+  let preTransitionPos = null;
+  let postTransitionPos = null;
+  const maxFrames = Math.ceil(4.2 * 60);
+
+  for (let f = 0; f < maxFrames; f++) {
+    owner.x += 2.2; // wlasciciel biegnie podczas dolotu -> dron goni na zywo
+    const prevWasInbound = (drone.flightPhase === 'INBOUND');
+    const prevPos = { x: drone.x, y: drone.y };
+
+    updateAttackDrones(1 / 60, [owner, closeEnemy]);
+
+    if (drone.z < DRONE_INBOUND_CONFIG.fireUnlockZ) {
+      maxSubZBullets = Math.max(maxSubZBullets, bullets.length);
+      assert.equal(drone.lockedTarget, null, 'Drone must NOT lock target while z < 0.94');
+    }
+
+    if (drone.flightPhase === 'INBOUND') {
+      assert.equal(drone.life, 25.0, 'Combat timer (25s) must NOT burn down during VTOL INBOUND flight');
+    }
+
+    if (transitionToWorldFrame === -1 && drone.z >= DRONE_INBOUND_CONFIG.fgLayerZ) {
+      transitionToWorldFrame = f;
+      const backAtCross = createGpuSpyContext();
+      const worldAtCross = createGpuSpyContext();
+      drawAttackDronesBackdrop(backAtCross.ctx, { x: 1000, y: 500, zoom: 1 });
+      drawAttackDrones(worldAtCross.ctx, { x: 1000, y: 500, zoom: 1 });
+      assert.ok(worldAtCross.stats.drawCalls > 10, 'World layer must draw drone once z >= 0.90');
+      assert.equal(backAtCross.stats.clips + backAtCross.stats.patterns + backAtCross.stats.linearGradients +
+        backAtCross.stats.radialGradients + backAtCross.stats.shadowBlurWrites + backAtCross.stats.filterWrites +
+        backAtCross.stats.nonSourceOverGCO, 0, 'Backdrop GPU must remain 100% clean');
+      assert.equal(backAtCross.stats.saves, backAtCross.stats.restores, 'Backdrop save/restore parity');
+    }
+
+    if (prevWasInbound && drone.flightPhase === 'ESCORT' && arrivalFrame === -1) {
+      arrivalFrame = f;
+      preTransitionPos = prevPos;
+      postTransitionPos = { x: drone.x, y: drone.y };
+    }
+  }
+
+  assert.equal(maxSubZBullets, 0, 'Drone must fire 0 bullets while z < 0.94 in backdrop/descent');
+  assert.ok(transitionToWorldFrame > 60, `Expected transition from backdrop to world after >1s, got frame ${transitionToWorldFrame}`);
+  assert.ok(arrivalFrame >= 175 && arrivalFrame <= 250, `Expected arrival in 3.0-4.0s (~180-240 frames), got frame ${arrivalFrame}`);
+  assert.equal(drone.flightPhase, 'ESCORT', 'Drone must transition to ESCORT after inbound flight');
+
+  const transitionJump = Math.hypot(postTransitionPos.x - preTransitionPos.x, postTransitionPos.y - preTransitionPos.y);
+  assert.ok(transitionJump < 28, `Seamless handoff must have zero position jump, got ${transitionJump.toFixed(2)}px`);
+
+  // Po dolocie do gracza w ESCORT dron ma namierzyc bliskiego wroga i oddac strzal + podazyc do kotwicy
+  for (let f = 0; f < 25; f++) {
+    updateAttackDrones(1 / 60, [owner, closeEnemy]);
+  }
+  assert.ok(bullets.length > 0, 'After INBOUND completes into ESCORT, drone must lock and fire at nearby enemy');
+
+  // Audyt GPU obu warstw po calym cyklu
+  const finalBackSpy = createGpuSpyContext();
+  const finalWorldSpy = createGpuSpyContext();
+  drawAttackDronesBackdrop(finalBackSpy.ctx, { x: 1000, y: 500, zoom: 1 });
+  drawAttackDrones(finalWorldSpy.ctx, { x: 1000, y: 500, zoom: 1 });
+  for (const spy of [finalBackSpy.stats, finalWorldSpy.stats]) {
+    assert.equal(spy.saves, spy.restores, 'save/restore mismatch');
+    assert.equal(spy.clips + spy.patterns + spy.linearGradients + spy.radialGradients +
+      spy.shadowBlurWrites + spy.filterWrites + spy.nonSourceOverGCO, 0, 'Strict mobile GPU discipline violated');
+  }
+
+  // Zgon wlasciciela w trakcie dolotu INBOUND bezpiecznie usuwa drona
+  activeAttackDrones.length = 0;
+  spawnAttackDrone(owner, { fromNetwork: true });
+  assert.equal(activeAttackDrones[0].flightPhase, 'INBOUND');
+  owner.isDead = true;
+  updateAttackDrones(1 / 60, [owner, closeEnemy]);
+  assert.equal(activeAttackDrones.length, 0, 'Owner death during INBOUND must cleanly remove drone');
+
+  clearAirshipCombatDirective();
+  delete globalThis.window.camera;
+  bullets.length = 0;
+  activeAttackDrones.length = 0;
+
+  console.log(`  [PASS] Test 5: ARENA_1 VTOL 2.5D drone launch (duration=${drone.inboundDuration.toFixed(2)}s, z>=0.90@f${transitionToWorldFrame}, arrive@f${arrivalFrame}, jump=${transitionJump.toFixed(1)}px, 0 shots in backdrop)`);
 }
 
 console.log('ALL DRONE PHYSICS TESTS PASSED!');
