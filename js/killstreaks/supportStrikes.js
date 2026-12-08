@@ -51,37 +51,8 @@ function isArena3Active() {
   return (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
 }
 
-/**
- * Oblicza wysokość powierzchni lądowania w danym punkcie X.
- * Gdy podano referenceY, kotwiczy nalot do półki najbliższej referenceY i ignoruje wyższe przeszkody nad nią.
- */
-export function getSurfaceY(x, referenceY = null) {
-  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
-  const isA1 = isArena1Active();
-  const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
-  const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
-  const hasRef = (typeof referenceY === 'number' && !isNaN(referenceY) && isFinite(referenceY));
-
-  if (isA1 && hasRef) {
-    const snapped = resolveArena1AirstrikeSurfaceY(x, referenceY);
-    if (snapped !== null) return snapped;
-  }
-
-  let groundY = GROUND_Y || 960;
-  if (isA1) {
-    groundY = curArena?.abyssDeathY ?? 3960;
-  } else if (isA2) {
-    groundY = (typeof curArena?.acidSurge?.currentY === 'number')
-      ? (curArena.acidSurge.currentY - 10)
-      : (curArena?.hazardZoneY ?? 1440);
-  } else if (isA3) {
-    groundY = (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 1200;
-  }
-
-  let highestY = groundY;
-  let bestRefY = (groundY >= referenceY - 40) ? groundY : null;
-  let bestRefDiff = bestRefY !== null ? Math.abs(bestRefY - referenceY) : Infinity;
-
+function findHighestPlatformAtXBelow(x, minY, groundY) {
+  let bestY = Infinity;
   const plats = ARENA_PLATFORMS || [];
   for (const plat of plats) {
     if (!plat || plat.solid === false || plat.isWall || plat.intact === false || plat.destroyed) continue;
@@ -91,25 +62,68 @@ export function getSurfaceY(x, referenceY = null) {
       const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
         ? getPlatformSurfaceY(plat, x, groundY)
         : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
-      if (typeof topY === 'number' && !isNaN(topY) && topY > 80) {
-        if (hasRef) {
-          const obsBottom = topY + (plat.h || plat.height || 24);
-          if (obsBottom < referenceY - 40) continue; // Ignoruj wyzsze platformy ponad wyznaczona nizsza polka
-          const diff = Math.abs(topY - referenceY);
-          if (diff < bestRefDiff) {
-            bestRefDiff = diff;
-            bestRefY = topY;
-          }
-        } else if (topY < highestY) {
-          highestY = topY;
-        }
+      if (typeof topY === 'number' && !isNaN(topY) && topY > 80 && topY >= minY && topY < bestY) {
+        bestY = topY;
       }
     }
   }
-  if (hasRef) {
-    return bestRefY !== null ? bestRefY : groundY;
+  return isFinite(bestY) ? bestY : null;
+}
+
+/**
+ * Oblicza wysokość powierzchni lądowania w danym punkcie X.
+ * Gdy podano referenceY (nawet w pustym powietrzu), rzutuje cel w dół na pierwszą
+ * realną powierzchnię kolizji pod kursorem (surfaceY >= referenceY - 24) i ignoruje
+ * wyższe platformy/góry ponad celem.
+ */
+export function getSurfaceY(x, referenceY = null) {
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const isA1 = isArena1Active();
+  const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
+  const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
+  const hasRef = (typeof referenceY === 'number' && !isNaN(referenceY) && isFinite(referenceY));
+
+  if (isA1) {
+    const snapped = resolveArena1AirstrikeSurfaceY(x, hasRef ? referenceY : null);
+    if (snapped !== null) return snapped;
+    return curArena?.abyssDeathY ?? 3960;
   }
-  return highestY;
+
+  let groundY = GROUND_Y || 960;
+  if (isA2) {
+    groundY = (typeof curArena?.acidSurge?.currentY === 'number')
+      ? (curArena.acidSurge.currentY - 10)
+      : (curArena?.hazardZoneY ?? 1440);
+  } else if (isA3) {
+    groundY = (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 1200;
+  }
+
+  if (!hasRef) {
+    const topPlat = findHighestPlatformAtXBelow(x, 80, groundY);
+    return (topPlat !== null && topPlat < groundY) ? topPlat : groundY;
+  }
+
+  // 1. Szukaj pierwszej realnej platformy na lub ponizej kursora (surfaceY >= referenceY - 24)
+  const directPlatY = findHighestPlatformAtXBelow(x, referenceY - 24, groundY);
+  if (directPlatY !== null && directPlatY <= groundY) {
+    return directPlatY;
+  }
+
+  // 2. Jesli pod X jest szczelina miedzy platformami nad przepascia, skanuj poziomo +-280 px krokiem 20 px
+  for (let d = 20; d <= 280; d += 20) {
+    for (let dir = -1; dir <= 1; dir += 2) {
+      const probeY = findHighestPlatformAtXBelow(x + dir * d, referenceY - 60, groundY);
+      if (probeY !== null && probeY <= groundY) {
+        return probeY;
+      }
+    }
+  }
+
+  // 3. Gdy brak platformy pod spodem, rzutuj na realne dno areny (jesli jest ponizej kursora)
+  if (groundY >= referenceY - 40) {
+    return groundY;
+  }
+  return groundY;
 }
 
 // =============================================================================
@@ -299,11 +313,23 @@ export function updateMortarStrikes(dt = (1 / 60), combatants = []) {
       shell.smokeTrail.push({ x: tailX, y: tailY, alpha: 0.78, r: trailR });
       if (shell.smokeTrail.length > 26) shell.smokeTrail.shift();
 
-      // Kolizja z powierzchnią ziemi / platformy
+      // Kolizja z realna powierzchnią ziemi / platformy (nigdy w pustym powietrzu!)
+      const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+      const arenaBottom = (curArena?.height || 1600) + 120;
+      if (shell.y > arenaBottom) {
+        shell.detonated = true;
+        continue;
+      }
       if (shell.y >= shell.destY) {
+        const liveSurfY = getSurfaceY(shell.x, shell.destY - 20);
+        if (typeof liveSurfY === 'number' && liveSurfY > shell.destY + 32) {
+          // Platforma pod celem zostala zniszczona lub minelismy krawedz — lecimy dalej do kolejnej kolizji!
+          shell.destY = liveSurfY;
+          continue;
+        }
         shell.detonated = true;
         detonateGrenadeExplosion(
-          shell.destX,
+          shell.x,
           shell.destY,
           125,
           strike.owner,
@@ -316,8 +342,8 @@ export function updateMortarStrikes(dt = (1 / 60), combatants = []) {
         );
 
         triggerScreenShake(10);
-        spawnGroundPuff(shell.destX, shell.destY);
-        spawnJetpackSparks(shell.destX, shell.destY, 1, 14, ['#f97316', '#ef4444', '#facc15', '#ffffff'], 0, -3.2);
+        spawnGroundPuff(shell.x, shell.destY);
+        spawnJetpackSparks(shell.x, shell.destY, 1, 14, ['#f97316', '#ef4444', '#facc15', '#ffffff'], 0, -3.2);
       }
     }
 

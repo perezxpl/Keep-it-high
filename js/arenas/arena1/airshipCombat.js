@@ -1082,9 +1082,18 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
   const strikeRockets = st.strike.rockets || [];
   for (let i = 0; i < strikeRockets.length; i++) {
     const r = strikeRockets[i];
-    if (r.launched && !r.detonated && r.z < VTOL_AIRSTRIKE_CONFIG.fgLayerZ) {
+    if (r.launched && !r.detonated && !r.expired && r.z < VTOL_AIRSTRIKE_CONFIG.fgLayerZ) {
       hasBackStrikeRockets = true;
       break;
+    }
+  }
+  const strikePuffs = st.strike.smokePuffs || [];
+  if (!hasBackStrikeRockets) {
+    for (let i = 0; i < strikePuffs.length; i++) {
+      if (strikePuffs[i].z < VTOL_AIRSTRIKE_CONFIG.fgLayerZ) {
+        hasBackStrikeRockets = true;
+        break;
+      }
     }
   }
   const hasAny = showMuzzle || hasBackProjs || hasBackStrikeRockets || (shipVisible && st.podFlashes.length > 0);
