@@ -7,7 +7,15 @@
 // - Tworzenie kałuż żrącego kwasu i odradzanie po 35s
 // =========================================================================
 
-import { hazardsState, BARREL_CONFIG, BARREL_TYPES, ARENA_BARREL_SPAWNS, createBarrelInstance } from './state.js';
+import {
+  hazardsState,
+  BARREL_CONFIG,
+  BARREL_TYPES,
+  ARENA_BARREL_SPAWNS,
+  createBarrelInstance,
+  getPolygonBarrelSurfaceY,
+  resolveBarrelVsPolygon
+} from './state.js';
 import { triggerScreenShake, spawnBloodSpurt, spawnBloodFountain, spawnHeadGib, carveGroundHole } from '../world.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY, getPlatformBounds, getActiveArena, registerArenaResetCallback } from '../obstacles.js';
 import {
@@ -76,6 +84,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
   const isA4 = (arenaKey === 'arena-4' || arenaKey === 'armored-train');
   const isA3 = (arenaKey === 'arena-3' || arenaKey === 'arena-foundry');
   const isA2 = (arenaKey === 'arena-2' || arenaKey === 'arena-2-pandora' || arenaKey === 'arena-2-sector-x');
+  const isA1 = (arenaKey === 'arena-1' || arenaKey === 'hallelujah-mountains');
 
   let floor = Infinity;
 
@@ -90,7 +99,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
       // Przestrzeń nad rzeką: dno rzeki to 1380
       floor = 1380;
     }
-  } else if (!isA2 && !isA3 && !isA4 && !isA5) {
+  } else if (!isA1 && !isA2 && !isA3 && !isA4 && !isA5) {
     const hasGround = (typeof window !== 'undefined' && typeof window.isGroundAt === 'function')
       ? (window.isGroundAt(x - 6, 2) || window.isGroundAt(x + 6, 2))
       : true;
@@ -124,7 +133,9 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
       const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : { minX: plat.x, maxX: plat.x + (plat.w !== undefined ? plat.w : 100) };
       if (x >= bnds.minX - 2 && x <= bnds.maxX + 2) {
         let topY;
-        if (plat.type === 'metal_ramp_left') {
+        if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+          topY = getPolygonBarrelSurfaceY(plat.polygon, x, y);
+        } else if (plat.type === 'metal_ramp_left') {
           const t = Math.max(0, Math.min(1, (x - plat.x) / (plat.w || 1)));
           topY = (plat.y !== undefined ? plat.y : (baseGroundY - (plat.relY || 0))) + t * plat.h;
         } else if (plat.type === 'metal_ramp_right') {
@@ -247,7 +258,7 @@ export function getValidBarrelSpawnSurfaceY(midX, testY, groundY, arenaId) {
             return null;
           }
         }
-        if (plat.isFalling || plat.isStilt || plat.isDecorative || plat.isRope || plat.type === 'stilt' || plat.type === 'rope') {
+        if (plat.isFalling || plat.isStilt || plat.isDecorative || plat.isRope || plat.isVine || plat.isCover || plat.type === 'stilt' || plat.type === 'rope' || plat.type === 'vine_slope') {
           return null;
         }
         if (isA3 && (plat.isRampBlock || plat.isBridgeBlock || plat.isCanopyBlock || plat.id?.includes('bridge') || plat.id?.includes('ramp') || plat.id?.includes('pylon'))) {
@@ -478,6 +489,16 @@ export function resolveBarrelWallCollisions(b, groundY, combatants = []) {
 
     if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
 
+    // Poligonowe gory (ARENA_1): prawdziwa kolizja wielokatowa zamiast prostokatnego AABB
+    if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+      const polyRes = resolveBarrelVsPolygon(b, plat);
+      if (polyRes === 'detonate') {
+        detonateBarrel(b, combatants, groundY);
+        return true;
+      }
+      continue;
+    }
+
     const topY = (plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0));
     const platThick = plat.thickness || plat.h || (plat.isMonolith ? 470 : 30);
     if (platThick <= 16 && !plat.isWall && !plat.isMonolith) continue;
@@ -621,10 +642,24 @@ export function initHazardsForArena(arenaId, groundY = 800) {
   hazardsState.airdropTimer = 0;
 
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+  const isA1 = (normalizedId === 'arena-1' || normalizedId === 'hallelujah-mountains');
   const isA2 = (normalizedId === 'arena-2' || normalizedId === 'refinery');
   const isA3 = (normalizedId === 'arena-3' || normalizedId === 'arena-foundry');
   const isA4 = (normalizedId === 'arena-4' || normalizedId === 'obsidian-caldera');
   const isA5 = (normalizedId === 'arena-5' || normalizedId === 'prefab-tower');
+
+  // Arena 1 (Gory Alleluja): deterministyczne, taktyczne kotwice na realnych poligonach gor
+  if (isA1) {
+    const preset = ARENA_BARREL_SPAWNS['arena-1'] || [];
+    for (let i = 0; i < preset.length; i++) {
+      const inst = createBarrelInstance(preset[i]);
+      inst.onGround = true;
+      inst.vx = 0;
+      inst.vy = 0;
+      hazardsState.barrels.push(inst);
+    }
+    return;
+  }
 
   const targetCount = isA5
     ? (3 + (Math.random() < 0.5 ? 1 : 0))
@@ -830,6 +865,11 @@ export function detonateBarrel(barrel, combatants = [], groundY = 800, options =
   const targets = Array.isArray(combatants) ? combatants : [];
   for (const c of targets) {
     if (!c) continue;
+    if (c._standingOnBarrel === barrel) {
+      c._standingOnBarrel = null;
+      c.onGround = false;
+    }
+    if (c.isDead && c.gibbed) continue;
 
     const cx = c.x + (c.w || 24) * 0.5;
     const cy = c.y + (c.h || 70) * 0.5;
@@ -1040,8 +1080,9 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
       const curMinSurfaceY = Math.min(surfaceLeftY, surfaceMidY, surfaceRightY);
       const curMaxSurfaceY = Math.max(surfaceLeftY, surfaceMidY, surfaceRightY);
 
-      // Na pochyłej rampie różnica wysokości obu krawędzi wynosi 3-22 px, ale obie strony mają oparcie
-      const isRampSlope = (surfaceLeftY !== Infinity && surfaceRightY !== Infinity && Math.abs(surfaceLeftY - surfaceRightY) > 3 && Math.abs(surfaceLeftY - surfaceRightY) <= 22 && Math.abs(surfaceMidY - feetY) <= 8);
+      // Na pochyłej rampie różnica wysokości obu krawędzi wynosi > slopeMin (na A1 > 7.5px zeby lagodne stoki nie staczaly beczek samoczynnie)
+      const slopeRollMin = (arenaId === 'arena-1' || arenaId === 'hallelujah-mountains') ? 7.5 : 3;
+      const isRampSlope = (surfaceLeftY !== Infinity && surfaceRightY !== Infinity && Math.abs(surfaceLeftY - surfaceRightY) > slopeRollMin && Math.abs(surfaceLeftY - surfaceRightY) <= 22 && Math.abs(surfaceMidY - feetY) <= 8);
 
       const lostGround = !isRampSlope && (
         surfaceLeftY === Infinity ||
@@ -1291,9 +1332,13 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
     }
     if (barrelDetonated) continue;
 
-    // Zagrożenia środowiskowe niszczące beczkę (kwas na A2, rzeka na A3, lawa na A4, utylizator na A5)
+    // Zagrożenia środowiskowe niszczące beczkę (przepasc A1, kwas A2, rzeka A3, lawa A4, utylizator A5)
     let envDestroy = false;
-    if (arenaId === 'arena-2') {
+    const isA1Env = (arenaId === 'arena-1' || arenaId === 'hallelujah-mountains');
+    if (isA1Env) {
+      const abyssY = curArena?.abyssDeathY || 3960;
+      if (b.y + b.h >= abyssY) envDestroy = true;
+    } else if (arenaId === 'arena-2') {
       const acidY = (typeof window !== 'undefined' && window.ACID_SURGE_SYSTEM) ? window.ACID_SURGE_SYSTEM.currentY : 1440;
       if (b.y + b.h >= acidY - 4) envDestroy = true;
     } else if (arenaId === 'arena-3') {
@@ -1365,7 +1410,8 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
     hazardsState.acidPools.shift();
   }
 
-  while (hazardsState.barrels.length > 6) {
+  const maxBarrels = (arenaId === 'arena-1' || arenaId === 'hallelujah-mountains') ? 9 : 6;
+  while (hazardsState.barrels.length > maxBarrels) {
     hazardsState.barrels.shift();
   }
 

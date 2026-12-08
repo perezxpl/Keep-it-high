@@ -199,61 +199,63 @@ function drawSingleBarrel(ctx, b) {
   const colIndex = getBarrelStateColumn(b);
 
   ctx.save();
-  ctx.globalAlpha = 1.0;
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.shadowBlur = 0;
-  ctx.shadowColor = 'transparent';
-  ctx.translate(b.x + w * 0.5, b.y + h * 0.5);
+  try {
+    ctx.globalAlpha = 1.0;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.translate(b.x + w * 0.5, b.y + h * 0.5);
 
-  if (b.angle) {
-    ctx.rotate(b.angle);
-  }
-
-  const spriteSource = getBarrelSpritesheet();
-  const canDrawSprite = !!(_isLoaded && spriteSource && (spriteSource.naturalWidth > 0 || spriteSource.width > 0)) ||
-    !!(spriteSource && spriteSource.width > 0 && spriteSource.height > 0 && !(typeof HTMLImageElement !== 'undefined' && spriteSource instanceof HTMLImageElement && !spriteSource.complete));
-
-  if (canDrawSprite) {
-    const sx = colIndex * SPRITE_CELL_W;
-    const sy = rowIndex * SPRITE_CELL_H;
-    const drawW = w * (SPRITE_CELL_W / SPRITE_BODY_W);
-    const drawH = h * (SPRITE_CELL_H / SPRITE_BODY_H);
-
-    ctx.drawImage(
-      spriteSource,
-      sx, sy, SPRITE_CELL_W, SPRITE_CELL_H,
-      -drawW * 0.5, -drawH * 0.5, drawW, drawH
-    );
-  } else {
-    drawFallbackBarrelVector(ctx, typeKey, w, h);
-  }
-
-  // Dynamiczne cząsteczki i snopy iskier dla stanu krytycznego (lont) lub podpalenia
-  if (b.fuseTimer > 0 || b.isExploding || b.burnTimer > 0) {
-    drawDynamicFuseSparks(ctx, b, w, h);
-    if (b.burnTimer > 0) {
-      const now = performance.now() * 0.012;
-      const sway = Math.sin(now + b.x * 0.1) * 3.0;
-      const flameH = 14 + Math.cos(now * 1.7) * 4;
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.35, -h * 0.25);
-      ctx.quadraticCurveTo(-w * 0.4, -h * 0.5 - flameH * 0.6, sway, -h * 0.5 - flameH);
-      ctx.quadraticCurveTo(w * 0.4, -h * 0.5 - flameH * 0.6, w * 0.35, -h * 0.25);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.18, -h * 0.3);
-      ctx.quadraticCurveTo(-w * 0.2, -h * 0.5 - flameH * 0.35, sway * 0.6, -h * 0.5 - flameH * 0.62);
-      ctx.quadraticCurveTo(w * 0.2, -h * 0.5 - flameH * 0.35, w * 0.18, -h * 0.3);
-      ctx.closePath();
-      ctx.fill();
+    if (b.angle) {
+      ctx.rotate(b.angle);
     }
-  }
 
-  ctx.restore();
+    const spriteSource = getBarrelSpritesheet();
+    const canDrawSprite = !!(_isLoaded && spriteSource && (spriteSource.naturalWidth > 0 || spriteSource.width > 0)) ||
+      !!(spriteSource && spriteSource.width > 0 && spriteSource.height > 0 && !(typeof HTMLImageElement !== 'undefined' && spriteSource instanceof HTMLImageElement && !spriteSource.complete));
+
+    if (canDrawSprite) {
+      const sx = colIndex * SPRITE_CELL_W;
+      const sy = rowIndex * SPRITE_CELL_H;
+      const drawW = w * (SPRITE_CELL_W / SPRITE_BODY_W);
+      const drawH = h * (SPRITE_CELL_H / SPRITE_BODY_H);
+
+      ctx.drawImage(
+        spriteSource,
+        sx, sy, SPRITE_CELL_W, SPRITE_CELL_H,
+        -drawW * 0.5, -drawH * 0.5, drawW, drawH
+      );
+    } else {
+      drawFallbackBarrelVector(ctx, typeKey, w, h);
+    }
+
+    // Dynamiczne cząsteczki i snopy iskier dla stanu krytycznego (lont) lub podpalenia
+    if (b.fuseTimer > 0 || b.isExploding || b.burnTimer > 0) {
+      drawDynamicFuseSparks(ctx, b, w, h);
+      if (b.burnTimer > 0) {
+        const now = performance.now() * 0.012;
+        const sway = Math.sin(now + b.x * 0.1) * 3.0;
+        const flameH = 14 + Math.cos(now * 1.7) * 4;
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.35, -h * 0.25);
+        ctx.quadraticCurveTo(-w * 0.4, -h * 0.5 - flameH * 0.6, sway, -h * 0.5 - flameH);
+        ctx.quadraticCurveTo(w * 0.4, -h * 0.5 - flameH * 0.6, w * 0.35, -h * 0.25);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.18, -h * 0.3);
+        ctx.quadraticCurveTo(-w * 0.2, -h * 0.5 - flameH * 0.35, sway * 0.6, -h * 0.5 - flameH * 0.62);
+        ctx.quadraticCurveTo(w * 0.2, -h * 0.5 - flameH * 0.35, w * 0.18, -h * 0.3);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } finally {
+    ctx.restore();
+  }
 }
 
 /**
@@ -331,26 +333,28 @@ export function drawHazards(ctx, camera) {
   const viewBottom = camY + viewH + 120;
 
   ctx.save();
-  ctx.globalAlpha = 1.0;
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.shadowBlur = 0;
-  ctx.shadowColor = 'transparent';
+  try {
+    ctx.globalAlpha = 1.0;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
 
-  // 1. Kałuże kwasu na podłożu (renderowane pod beczkami)
-  drawAcidPools(ctx, viewLeft, viewRight, viewTop, viewBottom);
+    // 1. Kałuże kwasu na podłożu (renderowane pod beczkami)
+    drawAcidPools(ctx, viewLeft, viewRight, viewTop, viewBottom);
 
-  // 2. Aktywne beczki ze sprite sheetu z cullingiem X i Y
-  const barrels = hazardsState.barrels;
-  for (let i = 0; i < barrels.length; i++) {
-    const b = barrels[i];
-    if (!b || b.isDead) continue;
-    const bw = b.w || 26;
-    const bh = b.h || 38;
-    if (b.x + bw < viewLeft || b.x > viewRight || b.y + bh < viewTop || b.y > viewBottom) continue;
-    drawSingleBarrel(ctx, b);
+    // 2. Aktywne beczki ze sprite sheetu z cullingiem X i Y
+    const barrels = hazardsState.barrels;
+    for (let i = 0; i < barrels.length; i++) {
+      const b = barrels[i];
+      if (!b || b.isDead) continue;
+      const bw = b.w || 26;
+      const bh = b.h || 38;
+      if (b.x + bw < viewLeft || b.x > viewRight || b.y + bh < viewTop || b.y > viewBottom) continue;
+      drawSingleBarrel(ctx, b);
+    }
+  } finally {
+    ctx.restore();
   }
-
-  ctx.restore();
 }
 
 // Inicjalizacja przy ładowaniu modułu w przeglądarce
