@@ -19,6 +19,89 @@ import {
 
 const BG_IMAGE_URL = 'assets/arena1_bg.webp';
 
+// Kotwice namalowanych dalekich wodospadow w przestrzeni obrazu assets/arena1_bg.webp (1920x1080)
+// Znormalizowane prostokaty (u, v, uw, vh) w [0..1] — renderowane z tej samej paralaksy co bgSrc
+export const ARENA_1_DISTANT_WATERFALLS = Object.freeze([
+  Object.freeze({
+    id: 'distant_wf_left',
+    u: 0.2415,
+    v: 0.492,
+    uw: 0.0115,
+    vh: 0.184,
+    speed: 0.14,
+    alpha: 0.28,
+    phase: 0.4,
+    mistScale: 1.05
+  }),
+  Object.freeze({
+    id: 'distant_wf_center',
+    u: 0.4385,
+    v: 0.440,
+    uw: 0.0110,
+    vh: 0.240,
+    speed: 0.12,
+    alpha: 0.26,
+    phase: 2.1,
+    mistScale: 1.15
+  }),
+  Object.freeze({
+    id: 'distant_wf_right',
+    u: 0.8080,
+    v: 0.376,
+    uw: 0.0145,
+    vh: 0.249,
+    speed: 0.16,
+    alpha: 0.34,
+    phase: 4.3,
+    mistScale: 1.25
+  })
+]);
+
+// Pre-alokowana stala pula 8 odleglych ptakow w 3 luznych kluczach na 3 glebiach paralaksy
+// Wyprane mgla atmosferyczna (zero czerni, niskie krycie <= 0.42), powolny spokojny lot
+export const ARENA_1_DISTANT_BIRDS = Object.freeze([
+  Object.freeze({
+    id: 'bird_f0_0', flock: 0, parallax: 0.16, baseX: 340, baseY: 220, speedX: 20,
+    wingSpan: 7.4, lineWidth: 1.25, bobAmp: 5.5, bobFreq: 0.42, flapFreq: 2.35,
+    phase: 0.2, glideBias: 0.15, alpha: 0.33, strokeStyle: 'rgba(76, 118, 138, 0.33)'
+  }),
+  Object.freeze({
+    id: 'bird_f0_1', flock: 0, parallax: 0.16, baseX: 306, baseY: 234, speedX: 20,
+    wingSpan: 6.8, lineWidth: 1.20, bobAmp: 5.0, bobFreq: 0.40, flapFreq: 2.45,
+    phase: 1.7, glideBias: 0.48, alpha: 0.31, strokeStyle: 'rgba(76, 118, 138, 0.31)'
+  }),
+  Object.freeze({
+    id: 'bird_f0_2', flock: 0, parallax: 0.16, baseX: 282, baseY: 210, speedX: 20,
+    wingSpan: 6.5, lineWidth: 1.20, bobAmp: 4.8, bobFreq: 0.44, flapFreq: 2.28,
+    phase: 3.1, glideBias: 0.72, alpha: 0.30, strokeStyle: 'rgba(76, 118, 138, 0.30)'
+  }),
+  Object.freeze({
+    id: 'bird_f1_0', flock: 1, parallax: 0.28, baseX: 1620, baseY: 360, speedX: -31,
+    wingSpan: 11.2, lineWidth: 1.65, bobAmp: 7.5, bobFreq: 0.36, flapFreq: 2.05,
+    phase: 0.9, glideBias: 0.22, alpha: 0.42, strokeStyle: 'rgba(68, 108, 128, 0.42)'
+  }),
+  Object.freeze({
+    id: 'bird_f1_1', flock: 1, parallax: 0.28, baseX: 1662, baseY: 342, speedX: -31,
+    wingSpan: 10.2, lineWidth: 1.55, bobAmp: 7.0, bobFreq: 0.38, flapFreq: 2.15,
+    phase: 2.4, glideBias: 0.55, alpha: 0.39, strokeStyle: 'rgba(68, 108, 128, 0.39)'
+  }),
+  Object.freeze({
+    id: 'bird_f1_2', flock: 1, parallax: 0.28, baseX: 1696, baseY: 374, speedX: -31,
+    wingSpan: 9.6, lineWidth: 1.45, bobAmp: 6.8, bobFreq: 0.35, flapFreq: 1.98,
+    phase: 4.0, glideBias: 0.81, alpha: 0.37, strokeStyle: 'rgba(68, 108, 128, 0.37)'
+  }),
+  Object.freeze({
+    id: 'bird_f2_0', flock: 2, parallax: 0.21, baseX: 1060, baseY: 175, speedX: 24,
+    wingSpan: 8.6, lineWidth: 1.40, bobAmp: 6.2, bobFreq: 0.39, flapFreq: 2.20,
+    phase: 1.3, glideBias: 0.33, alpha: 0.36, strokeStyle: 'rgba(74, 114, 134, 0.36)'
+  }),
+  Object.freeze({
+    id: 'bird_f2_1', flock: 2, parallax: 0.21, baseX: 1022, baseY: 192, speedX: 24,
+    wingSpan: 7.8, lineWidth: 1.30, bobAmp: 5.8, bobFreq: 0.41, flapFreq: 2.32,
+    phase: 2.9, glideBias: 0.67, alpha: 0.34, strokeStyle: 'rgba(74, 114, 134, 0.34)'
+  })
+]);
+
 // Etap 3/4: Statek szturmowy VTOL 2.5D w tle (ZA 9 gorami, PRZED arena1_bg.webp) + efekty bojowe kadluba
 export function drawArena1BackAirspace(ctx, camera, animTime = 0) {
   drawArena1Airship(ctx, camera, animTime);
@@ -279,6 +362,212 @@ function drawFallbackAltitudeGradient(ctx, W, H, camY, viewH) {
   ctx.fillRect(0, 0, W, H);
 }
 
+const DISTANT_WF_FALLBACK_STYLE = 'rgba(202, 240, 248, 0.26)';
+const DISTANT_WF_STREAK_STYLE = 'rgba(232, 249, 253, 0.28)';
+
+export function drawArena1DistantWaterfalls(ctx, bgX, bgY, drawW, drawH, clipL, clipT, clipR, clipB, animTime = 0) {
+  if (!ctx || drawW <= 0 || drawH <= 0 || clipR <= clipL || clipB <= clipT) return;
+
+  const sheetCanvas = getWaterfallSheetCanvas();
+  const tailCanvas = getWaterfallTailCanvas();
+  const t = Number.isFinite(animTime) ? animTime : 0;
+
+  ctx.save();
+  try {
+    const baseGlobalAlpha = ctx.globalAlpha;
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < ARENA_1_DISTANT_WATERFALLS.length; i++) {
+      const wf = ARENA_1_DISTANT_WATERFALLS[i];
+      const wx = bgX + wf.u * drawW;
+      const wy = bgY + wf.v * drawH;
+      const ww = wf.uw * drawW;
+      const wh = wf.vh * drawH;
+
+      if (wx + ww < clipL || wx > clipR || wy + wh < clipT || wy > clipB) continue;
+
+      const visL = Math.max(wx, clipL);
+      const visR = Math.min(wx + ww, clipR);
+      const visT = Math.max(wy, clipT);
+      const visB = Math.min(wy + wh, clipB);
+      const visW = visR - visL;
+      const visH = visB - visT;
+      if (visW <= 0.5 || visH <= 0.5) continue;
+
+      const pulse = 0.88 + 0.12 * Math.sin(t * 1.05 + wf.phase);
+      const wfAlpha = wf.alpha * pulse;
+      const sway = Math.sin(t * 0.85 + wf.phase) * Math.min(1.6, ww * 0.08);
+
+      // 1. Delikatna, powoli splywajaca tafla z pre-baked sprite'a 64x64 (ZERO gradientow)
+      if (sheetCanvas) {
+        const sheetL = Math.max(clipL, wx + sway);
+        const sheetR = Math.min(clipR, wx + ww + sway);
+        const sheetW = sheetR - sheetL;
+        if (sheetW > 0.5) {
+          ctx.globalAlpha = baseGlobalAlpha * wfAlpha * 0.48;
+          ctx.drawImage(sheetCanvas, sheetL, visT, sheetW, visH);
+
+          // 3 powolne, nakladajace sie pasma opadajacej wody (wolniejsze niz Wschodni Klif)
+          const bandH = wh * 0.34;
+          for (let b = 0; b < 3; b++) {
+            const rawFrac = (t * wf.speed + b * 0.3333 + wf.phase * 0.11) % 1;
+            const frac = rawFrac < 0 ? rawFrac + 1 : rawFrac;
+            const by0 = wy + frac * (wh - bandH * 0.35) - bandH * 0.15;
+            const by1 = by0 + bandH;
+            const c0 = Math.max(visT, by0);
+            const c1 = Math.min(visB, by1);
+            if (c1 <= c0 + 0.5) continue;
+            const edgeFade = frac < 0.18 ? (frac / 0.18) : (frac > 0.78 ? Math.max(0, (1 - frac) / 0.22) : 1);
+            ctx.globalAlpha = baseGlobalAlpha * wfAlpha * 0.65 * edgeFade;
+            ctx.drawImage(sheetCanvas, sheetL, c0, sheetW, c1 - c0);
+          }
+        }
+      } else {
+        ctx.globalAlpha = baseGlobalAlpha * wfAlpha;
+        ctx.fillStyle = DISTANT_WF_FALLBACK_STYLE;
+        ctx.fillRect(visL, visT, visW, visH);
+      }
+
+      // 2. Subtelne, powolne smugi swiatla na spadajacej wodzie (czyste ctx.stroke)
+      ctx.globalAlpha = baseGlobalAlpha * (wfAlpha * 0.85);
+      ctx.strokeStyle = DISTANT_WF_STREAK_STYLE;
+      ctx.lineWidth = Math.max(1.0, Math.min(2.2, ww * 0.12));
+      ctx.beginPath();
+      for (let s = 0; s < 2; s++) {
+        const sx = wx + ww * (s === 0 ? 0.36 : 0.64) + sway * 0.6;
+        if (sx < clipL || sx > clipR) continue;
+        const rawF = (t * (wf.speed * (s === 0 ? 1.0 : 1.22)) + s * 0.47 + wf.phase * 0.17) % 1;
+        const f = rawF < 0 ? rawF + 1 : rawF;
+        const segLen = wh * 0.24;
+        const y0 = Math.max(visT, wy + f * wh - segLen * 0.3);
+        const y1 = Math.min(visB, y0 + segLen);
+        if (y1 > y0 + 1) {
+          ctx.moveTo(sx, y0);
+          ctx.lineTo(sx, y1);
+        }
+      }
+      ctx.stroke();
+
+      // 3. Miekka, wolno pulsujaca mgielka u podstawy wodospadu (pre-baked tail + spray puff)
+      const tailTop = Math.max(visT, wy + wh * 0.74);
+      if (tailCanvas && visB > tailTop + 0.5) {
+        const tailL = Math.max(clipL, wx - ww * 0.22);
+        const tailR = Math.min(clipR, wx + ww * 1.22);
+        const tailW = tailR - tailL;
+        if (tailW > 0.5) {
+          ctx.globalAlpha = baseGlobalAlpha * wfAlpha * (0.68 + 0.16 * Math.sin(t * 0.8 + wf.phase));
+          ctx.drawImage(tailCanvas, tailL, tailTop, tailW, visB - tailTop);
+        }
+      }
+
+      const baseX = wx + ww * 0.5;
+      const baseY = wy + wh;
+      if (baseX >= clipL - ww && baseX <= clipR + ww && baseY >= clipT - ww && baseY <= clipB + ww) {
+        ctx.globalAlpha = baseGlobalAlpha;
+        const mistRx = Math.max(10, ww * 1.08 * wf.mistScale);
+        const mistRy = Math.max(6, ww * 0.48 * wf.mistScale);
+        for (let m = 0; m < 2; m++) {
+          const driftX = Math.sin(t * 0.55 + wf.phase + m * 1.9) * (ww * 0.24);
+          const driftY = Math.cos(t * 0.65 + wf.phase + m * 1.3) * 2.2;
+          const mistAlpha = wfAlpha * (0.50 + 0.14 * Math.sin(t * 0.72 + wf.phase + m * 1.5));
+          drawFeatheredSprayPuff(
+            ctx,
+            baseX + (m === 0 ? -ww * 0.16 : ww * 0.16) + driftX,
+            baseY - mistRy * 0.18 + driftY,
+            mistRx,
+            mistRy,
+            mistAlpha
+          );
+        }
+      }
+    }
+    ctx.globalAlpha = baseGlobalAlpha;
+  } finally {
+    ctx.restore();
+  }
+}
+
+export function computeDistantBirdState(bird, animTime, camX, camY, viewportW, viewportH) {
+  const t = Number.isFinite(animTime) ? animTime : 0;
+  const W = viewportW > 0 ? viewportW : 1920;
+  const H = viewportH > 0 ? viewportH : 1080;
+  const spanW = Math.max(W + 320, 2240);
+
+  const rawX = bird.baseX + t * bird.speedX - camX * bird.parallax;
+  const x = (((rawX + 120) % spanW) + spanW) % spanW - 120;
+  const baseScreenY = (bird.baseY / 1080) * H - camY * (bird.parallax * 0.42);
+  const y = baseScreenY + Math.sin(t * bird.bobFreq + bird.phase) * bird.bobAmp;
+
+  const rawGlide = (t * 0.22 + bird.glideBias) % 1;
+  const glideCycle = rawGlide < 0 ? rawGlide + 1 : rawGlide;
+  let glideBlend = 0;
+  if (glideCycle > 0.62 && glideCycle < 0.96) {
+    if (glideCycle < 0.70) glideBlend = (glideCycle - 0.62) / 0.08;
+    else if (glideCycle > 0.88) glideBlend = (0.96 - glideCycle) / 0.08;
+    else glideBlend = 1;
+  }
+
+  const half = bird.wingSpan * 0.5;
+  const activeFlap = Math.sin(t * bird.flapFreq * Math.PI + bird.phase) * (half * 0.52);
+  const glideDihedral = half * 0.22;
+  const wingLift = activeFlap * (1 - glideBlend * 0.85) + glideDihedral * glideBlend;
+  return { x, y, wingLift };
+}
+
+export function drawArena1DistantBirds(ctx, camera, animTime = 0, clipL = 0, clipT = 0, clipR = 1920, clipB = 1080) {
+  if (!ctx || clipR <= clipL || clipB <= clipT) return;
+
+  const W = (ctx.canvas && ctx.canvas.clientWidth) ? ctx.canvas.clientWidth : (ctx.canvas?.width || 1920);
+  const H = (ctx.canvas && ctx.canvas.clientHeight) ? ctx.canvas.clientHeight : (ctx.canvas?.height || 1080);
+  const camX = camera ? (camera.x || 0) : 0;
+  const camY = camera ? (camera.y || 0) : 0;
+  const t = Number.isFinite(animTime) ? animTime : 0;
+  const spanW = Math.max(W + 320, 2240);
+
+  ctx.save();
+  try {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = 0; i < ARENA_1_DISTANT_BIRDS.length; i++) {
+      const b = ARENA_1_DISTANT_BIRDS[i];
+      const rawX = b.baseX + t * b.speedX - camX * b.parallax;
+      const bx = (((rawX + 120) % spanW) + spanW) % spanW - 120;
+      const baseScreenY = (b.baseY / 1080) * H - camY * (b.parallax * 0.42);
+      const by = baseScreenY + Math.sin(t * b.bobFreq + b.phase) * b.bobAmp;
+      const half = b.wingSpan * 0.5;
+
+      if (bx + half < clipL || bx - half > clipR || by + half < clipT || by - half > clipB) {
+        continue;
+      }
+
+      const rawGlide = (t * 0.22 + b.glideBias) % 1;
+      const glideCycle = rawGlide < 0 ? rawGlide + 1 : rawGlide;
+      let glideBlend = 0;
+      if (glideCycle > 0.62 && glideCycle < 0.96) {
+        if (glideCycle < 0.70) glideBlend = (glideCycle - 0.62) / 0.08;
+        else if (glideCycle > 0.88) glideBlend = (0.96 - glideCycle) / 0.08;
+        else glideBlend = 1;
+      }
+
+      const activeFlap = Math.sin(t * b.flapFreq * Math.PI + b.phase) * (half * 0.52);
+      const wingLift = activeFlap * (1 - glideBlend * 0.85) + (half * 0.22) * glideBlend;
+      const tipY = by - wingLift;
+      const ctrlY = by - half * 0.34 - wingLift * 0.45;
+
+      ctx.strokeStyle = b.strokeStyle;
+      ctx.lineWidth = b.lineWidth;
+      ctx.beginPath();
+      ctx.moveTo(bx - half, tipY);
+      ctx.quadraticCurveTo(bx - half * 0.48, ctrlY, bx, by);
+      ctx.quadraticCurveTo(bx + half * 0.48, ctrlY, bx + half, tipY);
+      ctx.stroke();
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
 export function drawArena1BackgroundLayers(ctx, camera, animTime = 0) {
   if (!ctx) return;
   ensureBackgroundAsset();
@@ -344,10 +633,19 @@ export function drawArena1BackgroundLayers(ctx, camera, animTime = 0) {
         const sh = Math.max(1, Math.min(srcH - sy, rawSh));
 
         ctx.drawImage(bgSrc, sx, sy, sw, sh, destX, destY, destW, destH);
+
+        // Ozywienie namalowanych wodospadow w dalekim tle (dokladnie ta sama transformacja paralaksy co bgSrc)
+        const bgDrawW = (srcW / sw) * destW;
+        const bgDrawH = (srcH / sh) * destH;
+        const bgX = destX - (sx / sw) * destW;
+        const bgY = destY - (sy / sh) * destH;
+        drawArena1DistantWaterfalls(ctx, bgX, bgY, bgDrawW, bgDrawH, destX, destY, destX + destW, destY + destH, animTime);
+        drawArena1DistantBirds(ctx, camera, animTime, destX, destY, destX + destW, destY + destH);
       }
     }
   } else {
     drawFallbackAltitudeGradient(ctx, W, H, camY, viewH);
+    drawArena1DistantBirds(ctx, camera, animTime, 0, 0, W, H);
   }
 
   // KRYTYCZNY HOOK ETAPU 3: statek VTOL 2.5D za 6 gorami planu gry, przed calym tlem
