@@ -758,37 +758,12 @@ export function drawAttackDrones(ctx, camera) {
     ctx.stroke();
 
     // -------------------------------------------------------------------------
-    // 3. PROMIENIE LASEROWE, CELOWNIK I RAMKI NAMIERZANIA
+    // 3. RAMKI NAMIERZANIA CELU (bez promieni laserowych)
     // -------------------------------------------------------------------------
     if (drone.lockedTarget) {
       const target = drone.lockedTarget;
       const tx = target.x + target.w / 2;
       const ty = target.y + target.h * 0.45;
-
-      // Promień laserowy (dwuwarstwowy: szeroka poświata + ostry rdzeń)
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(muzzleX, muzzleY);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(215, 250, 255, 0.9)';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.moveTo(muzzleX, muzzleY);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-
-      // Punkt uderzenia lasera na ciele wroga
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.55)';
-      ctx.beginPath();
-      ctx.arc(tx, ty, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(tx, ty, 1.4, 0, Math.PI * 2);
-      ctx.fill();
 
       // Taktyczna ramka namierzania [LOCK // AUTO] wokół celu
       const bx = target.x - 4;
@@ -816,25 +791,6 @@ export function drawAttackDrones(ctx, camera) {
       ctx.fillText('[LOCK // AUTO]', bx, by - 3);
       const distMeters = Math.round(Math.hypot(tx - dx, ty - dy) * 0.1);
       ctx.fillText(`${distMeters}M`, bx + bw - 16, by - 3);
-
-    } else {
-      // Tryb przeszukiwania terenu (subtelny promień skanera LIDAR)
-      const scanDist = 70;
-      const scanX = muzzleX + aimDirX * scanDist;
-      const scanY = muzzleY + aimDirY * scanDist;
-
-      const scanGrad = ctx.createLinearGradient(muzzleX, muzzleY, scanX, scanY);
-      scanGrad.addColorStop(0, 'rgba(0, 229, 255, 0.65)');
-      scanGrad.addColorStop(1, 'rgba(0, 229, 255, 0)');
-
-      ctx.strokeStyle = scanGrad;
-      ctx.lineWidth = 1.0;
-      ctx.setLineDash([3, 4]);
-      ctx.beginPath();
-      ctx.moveTo(muzzleX, muzzleY);
-      ctx.lineTo(scanX, scanY);
-      ctx.stroke();
-      ctx.setLineDash([]);
     }
 
     // -------------------------------------------------------------------------

@@ -666,79 +666,27 @@ export function drawSentryGuns(ctx, camera) {
         }
       }
 
-    // 2. CELOWNIK LASEROWY I RAMKA NAMIERZANIA
-    if (sentry.state === 'ACTIVE') {
-      const aimCos = Math.cos(sentry.yaw);
-      const aimSin = Math.sin(sentry.yaw);
-      const muzzleX = pivotX + aimCos * 36;
-      const muzzleY = pivotY + aimSin * 36;
+    // 2. RAMKA NAMIERZANIA CELU (bez promieni laserowych)
+    if (sentry.state === 'ACTIVE' && sentry.lockedTarget) {
+      const target = sentry.lockedTarget;
+      const bx = target.x - 4;
+      const by = target.y - 4;
+      const bw = target.w + 8;
+      const bh = target.h + 8;
+      const bracketLen = 6;
 
-      if (sentry.lockedTarget) {
-        const target = sentry.lockedTarget;
-        const tx = target.x + target.w / 2;
-        const ty = target.y + target.h * 0.45;
-        const laserColor = sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.3)' : 'rgba(0, 229, 255, 0.3)';
-        const coreColor = sentry.owner?.isBot ? '#f43f5e' : '#ffffff';
+      ctx.strokeStyle = sentry.owner?.isBot ? '#f43f5e' : '#00e5ff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(bx, by + bracketLen); ctx.lineTo(bx, by); ctx.lineTo(bx + bracketLen, by);
+      ctx.moveTo(bx + bw - bracketLen, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + bracketLen);
+      ctx.moveTo(bx, by + bh - bracketLen); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + bracketLen, by + bh);
+      ctx.moveTo(bx + bw - bracketLen, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - bracketLen);
+      ctx.stroke();
 
-        ctx.strokeStyle = laserColor;
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.moveTo(muzzleX, muzzleY);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
-
-        ctx.strokeStyle = coreColor;
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.moveTo(muzzleX, muzzleY);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
-
-        ctx.fillStyle = sentry.owner?.isBot ? '#f43f5e' : '#00e5ff';
-        ctx.beginPath();
-        ctx.arc(tx, ty, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        const bx = target.x - 4;
-        const by = target.y - 4;
-        const bw = target.w + 8;
-        const bh = target.h + 8;
-        const bracketLen = 6;
-
-        ctx.strokeStyle = sentry.owner?.isBot ? '#f43f5e' : '#00e5ff';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(bx, by + bracketLen); ctx.lineTo(bx, by); ctx.lineTo(bx + bracketLen, by);
-        ctx.moveTo(bx + bw - bracketLen, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + bracketLen);
-        ctx.moveTo(bx, by + bh - bracketLen); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + bracketLen, by + bh);
-        ctx.moveTo(bx + bw - bracketLen, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - bracketLen);
-        ctx.stroke();
-
-        ctx.font = '700 8px monospace';
-        ctx.fillStyle = sentry.owner?.isBot ? '#f43f5e' : '#00e5ff';
-        ctx.fillText('[SENTRY // LOCK]', bx, by - 3);
-      } else {
-        const scanDist = 85;
-        const scanMidX = muzzleX + aimCos * (scanDist * 0.45);
-        const scanMidY = muzzleY + aimSin * (scanDist * 0.45);
-        const scanEndX = muzzleX + aimCos * scanDist;
-        const scanEndY = muzzleY + aimSin * scanDist;
-
-        ctx.lineWidth = 1.0;
-        ctx.setLineDash([3, 4]);
-        ctx.strokeStyle = sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.56)' : 'rgba(0, 229, 255, 0.56)';
-        ctx.beginPath();
-        ctx.moveTo(muzzleX, muzzleY);
-        ctx.lineTo(scanMidX, scanMidY);
-        ctx.stroke();
-
-        ctx.strokeStyle = sentry.owner?.isBot ? 'rgba(244, 63, 94, 0.20)' : 'rgba(0, 229, 255, 0.20)';
-        ctx.beginPath();
-        ctx.moveTo(scanMidX, scanMidY);
-        ctx.lineTo(scanEndX, scanEndY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
+      ctx.font = '700 8px monospace';
+      ctx.fillStyle = sentry.owner?.isBot ? '#f43f5e' : '#00e5ff';
+      ctx.fillText('[SENTRY // LOCK]', bx, by - 3);
     }
 
     // 3. PODSTAWA STATYWU HYDRAULICZNEGO ZE SPRITE SHEETU (TRIPOD BASE)
