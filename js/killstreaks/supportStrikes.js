@@ -26,6 +26,11 @@ import {
   drawMortarBombSprite
 } from './mortarBallistics.js';
 import { drawDroneBody } from './droneModel.js';
+import {
+  initDroneFlightState,
+  stepDroneFlightPhysics,
+  applyDroneRecoilImpulse
+} from './dronePhysics.js';
 import { isArena3ActiveForDrones, spawnShipDroneTransport } from './droneTransports.js';
 import {
   arena1AirshipCombatState,
@@ -40,6 +45,26 @@ registerVtolAirstrikeDetonator((expX, expY, radius, owner, combatants, opts) => 
 
 export const activeMortarStrikes = [];
 export const activeAttackDrones = [];
+
+// Wspoldzielony bufor opcji renderu drona (ZERO alokacji co klatke)
+const _droneDrawOpts = {
+  x: 0,
+  y: 0,
+  scale: 1.0,
+  facing: 1,
+  tilt: 0,
+  rotorAngle: 0,
+  aimAngle: 0,
+  gunRecoil: 0,
+  muzzleFlashTimer: 0,
+  lockedTarget: null,
+  life: 25,
+  totalLife: 25,
+  leaving: false,
+  thrustLevel: 0.25,
+  cargoType: 'NONE',
+  showTurret: true
+};
 
 function isArena1Active() {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
@@ -447,15 +472,20 @@ export function spawnAttackDrone(owner, options = {}) {
   const shipDelivery = isArena3ActiveForDrones();
   const drone = {
     owner,
-    x: owner.x - facing * 35,
-    y: owner.y - 75,
+    x: owner.x - facing * 38,
+    y: owner.y - 72,
     vx: 0,
     vy: 0,
+    ax: 0,
+    ay: 0,
     life: 25.0,
     totalLife: 25.0,
     rotorAngle: 0,
     tilt: 0,
+    tiltAngle: 0,
+    tiltVel: 0,
     targetTilt: 0,
+    thrustLevel: 0.25,
     aimAngle: facing > 0 ? 0.1 : (Math.PI - 0.1),
     gunRecoil: 0,
     fireCooldown: 0.45,
@@ -466,6 +496,7 @@ export function spawnAttackDrone(owner, options = {}) {
     awaitingShipArrival: shipDelivery,
     leaving: false
   };
+  initDroneFlightState(drone, owner);
   activeAttackDrones.push(drone);
 
   if (shipDelivery) {
@@ -478,12 +509,13 @@ export function spawnAttackDrone(owner, options = {}) {
       owner,
       getTargetPos: () => (!owner || owner.isDead)
         ? null
-        : { x: owner.x - (owner.facing || 1) * 36, y: owner.y - 68 },
+        : { x: owner.x - (owner.facing || 1) * 38, y: owner.y - 72 },
       onArrive: (tr) => {
         drone.awaitingShipArrival = false;
         drone.x = tr.x;
         drone.y = tr.y;
         drone.facing = owner.facing || tr.facing || 1;
+        initDroneFlightState(drone, owner);
         drone.aimAngle = drone.facing > 0 ? 0.1 : (Math.PI - 0.1);
       }
     });
@@ -549,7 +581,7 @@ export function updateAttackDrones(dt = (1 / 60), combatants = []) {
       }
     }
 
-    drone.rotorAngle += safeDt * 52;
+    drone.rotorAngle += safeDt * (46 + (drone.thrustLevel || 0.25) * 26);
     if (drone.muzzleFlashTimer > 0) drone.muzzleFlashTimer -= safeDt;
     if (drone.gunRecoil > 0) drone.gunRecoil = Math.max(0, drone.gunRecoil - safeDt * 22);
 
@@ -574,44 +606,32 @@ export function updateAttackDrones(dt = (1 / 60), combatants = []) {
       drone.vx += (drone.facing * 180) * safeDt;
       drone.x += drone.vx * safeDt;
       drone.y += drone.vy * safeDt;
-      drone.tilt += (drone.facing * 0.35 - drone.tilt) * 0.12;
+      drone.tilt += (drone.facing * 0.35 - drone.tilt) * Math.min(1, safeDt * 7.5);
+      drone.tiltAngle = drone.tilt;
+      drone.thrustLevel = 1.0;
       continue;
     }
 
-    // Płynne podążanie nad plecami właściciela z organicznym lewitowaniem
-    const hoverY = Math.sin(drone.life * 3.4) * 4.8 + Math.cos(drone.life * 1.9) * 2.2;
-    const trailingX = - (owner.facing || 1) * 36;
-    const desiredX = owner.x + trailingX;
-    const desiredY = owner.y - 68 + hoverY;
+    // Fizyka 2. rzedu (sprezyna + tlumienie + bezwladnosc + histereza strony + omijanie skal)
+    stepDroneFlightPhysics(drone, owner, safeDt);
 
-    const diffX = desiredX - drone.x;
-    const diffY = desiredY - drone.y;
-
-    drone.vx = (drone.vx + diffX * 12.0 * safeDt) * 0.86;
-    drone.vy = (drone.vy + diffY * 12.0 * safeDt) * 0.86;
-
-    drone.x += drone.vx;
-    drone.y += drone.vy;
-
-    // Przechył aerodynamiczny (banking tilt) na podstawie prędkości poziomej
-    drone.targetTilt = Math.max(-0.35, Math.min(0.35, drone.vx * 0.045));
-    drone.tilt += (drone.targetTilt - drone.tilt) * 0.15;
-
-    // Skanowanie w poszukiwaniu najbliższego wroga
+    // Skanowanie w poszukiwaniu najbliższego wroga (bez alokacji tablicy)
     let nearestEnemy = null;
     let nearestDist = 540;
-    const targets = Array.isArray(combatants) ? combatants : [];
     const isFFA = (typeof window !== 'undefined' && window.deathmatchState?.mode === 'FFA');
 
-    for (const c of targets) {
-      if (!c || c === owner || c.isDead || c.active === false) continue;
-      // Nie strzelaj do sojuszników z tej samej drużyny
-      if (!isFFA && !c.isZombie && owner.team && c.team && owner.team === c.team) continue;
+    if (Array.isArray(combatants)) {
+      for (let tIdx = 0; tIdx < combatants.length; tIdx++) {
+        const c = combatants[tIdx];
+        if (!c || c === owner || c.isDead || c.active === false) continue;
+        // Nie strzelaj do sojuszników z tej samej drużyny
+        if (!isFFA && !c.isZombie && owner.team && c.team && owner.team === c.team) continue;
 
-      const d = Math.hypot((c.x + c.w / 2) - drone.x, (c.y + c.h / 2) - drone.y);
-      if (d < nearestDist) {
-        nearestDist = d;
-        nearestEnemy = c;
+        const d = Math.hypot((c.x + c.w / 2) - drone.x, (c.y + c.h / 2) - drone.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestEnemy = c;
+        }
       }
     }
 
@@ -621,7 +641,7 @@ export function updateAttackDrones(dt = (1 / 60), combatants = []) {
     const turretWorldX = drone.x + Math.cos(drone.tilt) * (drone.facing * 6) - Math.sin(drone.tilt) * 5;
     const turretWorldY = drone.y + Math.sin(drone.tilt) * (drone.facing * 6) + Math.cos(drone.tilt) * 5;
 
-    // Obrót wieżyczki i celownika laserowego
+    // Obrót wieżyczki
     if (nearestEnemy) {
       drone.facing = (nearestEnemy.x + nearestEnemy.w / 2 >= drone.x) ? 1 : -1;
       const tx = nearestEnemy.x + nearestEnemy.w / 2;
@@ -645,6 +665,9 @@ export function updateAttackDrones(dt = (1 / 60), combatants = []) {
 
       const aimDirX = Math.cos(drone.aimAngle);
       const aimDirY = Math.sin(drone.aimAngle);
+
+      // Fizyczny odrzut kadluba drona przeciwny do kierunku strzalu
+      applyDroneRecoilImpulse(drone, aimDirX, aimDirY, 1.0);
       const muzzleX = turretWorldX + aimDirX * 13;
       const muzzleY = turretWorldY + aimDirY * 13;
       const spd = 28;
@@ -696,124 +719,124 @@ export function drawAttackDrones(ctx, camera) {
   if (activeAttackDrones.length === 0) return;
 
   ctx.save();
+  try {
+    for (let i = 0; i < activeAttackDrones.length; i++) {
+      const drone = activeAttackDrones[i];
+      if (drone.awaitingShipArrival) continue;
+      const dx = drone.x;
+      const dy = drone.y;
+      const facing = drone.facing || 1;
+      const tilt = drone.tilt || 0;
+      const thrustLevel = drone.leaving ? 1.0 : (drone.thrustLevel || 0.25);
 
-  for (const drone of activeAttackDrones) {
-    if (drone.awaitingShipArrival) continue;
-    const dx = drone.x;
-    const dy = drone.y;
-    const facing = drone.facing || 1;
-    const tilt = drone.tilt || 0;
+      const cosTilt = Math.cos(tilt);
+      const sinTilt = Math.sin(tilt);
 
-    // Obliczenie pozycji wieżyczki i wylotu lufy w koordynatach świata
-    const cosTilt = Math.cos(tilt);
-    const sinTilt = Math.sin(tilt);
-    const turretWorldX = dx + cosTilt * (facing * 6) - sinTilt * 5;
-    const turretWorldY = dy + sinTilt * (facing * 6) + cosTilt * 5;
-    const aimDirX = Math.cos(drone.aimAngle);
-    const aimDirY = Math.sin(drone.aimAngle);
-    const muzzleDist = Math.max(7, 13 - (drone.gunRecoil || 0));
-    const muzzleX = turretWorldX + aimDirX * muzzleDist;
-    const muzzleY = turretWorldY + aimDirY * muzzleDist;
-
-    // -------------------------------------------------------------------------
-    // 1. ŁUSKI NABOJOWE (Wyrzucane mosiężne łuski w przestrzeni świata)
-    // -------------------------------------------------------------------------
-    if (drone.shells && drone.shells.length > 0) {
-      for (const s of drone.shells) {
-        const alpha = Math.max(0, s.life / s.maxLife);
-        ctx.save();
-        ctx.translate(s.x, s.y);
-        ctx.rotate(s.rot);
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(-2, -0.9, 4, 1.8);
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(-2, -0.9, 0.9, 1.8);
-        ctx.restore();
+      // -------------------------------------------------------------------------
+      // 1. ŁUSKI NABOJOWE (Wyrzucane mosiężne łuski w przestrzeni świata)
+      // -------------------------------------------------------------------------
+      if (drone.shells && drone.shells.length > 0) {
+        for (let sIdx = 0; sIdx < drone.shells.length; sIdx++) {
+          const s = drone.shells[sIdx];
+          const alpha = Math.max(0, s.life / s.maxLife);
+          ctx.save();
+          try {
+            ctx.translate(s.x, s.y);
+            ctx.rotate(s.rot);
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(-2, -0.9, 4, 1.8);
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(-2, -0.9, 0.9, 1.8);
+          } finally {
+            ctx.restore();
+          }
+        }
       }
-    }
 
-    // -------------------------------------------------------------------------
-    // 2. FALE POWIETRZA / PRZEPŁYW DÓŁ (DOWNWASH TURBULENCE)
-    // -------------------------------------------------------------------------
-    const rotorOffsetL = -23;
-    const rotorOffsetR = 23;
-    const rotLY = dy - sinTilt * rotorOffsetL;
-    const rotLX = dx + cosTilt * rotorOffsetL;
-    const rotRY = dy - sinTilt * rotorOffsetR;
-    const rotRX = dx + cosTilt * rotorOffsetR;
+      // -------------------------------------------------------------------------
+      // 2. FALE POWIETRZA / PRZEPŁYW DÓŁ (DOWNWASH TURBULENCE - REAKTYWNE NA CIĄG)
+      // -------------------------------------------------------------------------
+      const rotorOffsetL = -23;
+      const rotorOffsetR = 23;
+      const rotLY = dy - sinTilt * rotorOffsetL;
+      const rotLX = dx + cosTilt * rotorOffsetL;
+      const rotRY = dy - sinTilt * rotorOffsetR;
+      const rotRX = dx + cosTilt * rotorOffsetR;
 
-    const wavePhase = (drone.rotorAngle * 0.4) % 1;
-    const waveDist = 8 + wavePhase * 14;
-    const waveAlpha = (1 - wavePhase) * 0.22;
-    ctx.strokeStyle = `rgba(255, 255, 255, ${waveAlpha})`;
-    ctx.lineWidth = 1.0;
-    // Fale pod lewym wirnikiem
-    ctx.beginPath();
-    ctx.ellipse(rotLX, rotLY + waveDist, 10, 2.5, 0, 0, Math.PI);
-    ctx.stroke();
-    // Fale pod prawym wirnikiem
-    ctx.beginPath();
-    ctx.ellipse(rotRX, rotRY + waveDist, 10, 2.5, 0, 0, Math.PI);
-    ctx.stroke();
-
-    // -------------------------------------------------------------------------
-    // 3. RAMKI NAMIERZANIA CELU (bez promieni laserowych)
-    // -------------------------------------------------------------------------
-    if (drone.lockedTarget) {
-      const target = drone.lockedTarget;
-      const tx = target.x + target.w / 2;
-      const ty = target.y + target.h * 0.45;
-
-      // Taktyczna ramka namierzania [LOCK // AUTO] wokół celu
-      const bx = target.x - 4;
-      const by = target.y - 4;
-      const bw = target.w + 8;
-      const bh = target.h + 8;
-      const bracketLen = 6;
-
-      ctx.strokeStyle = '#00e5ff';
-      ctx.lineWidth = 1.2;
+      const wavePhase = (drone.rotorAngle * 0.4) % 1;
+      const waveDist = 8 + wavePhase * (12 + thrustLevel * 8);
+      const waveAlpha = (1 - wavePhase) * (0.16 + thrustLevel * 0.18);
+      const waveRadiusX = 9 + thrustLevel * 4.2;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${waveAlpha.toFixed(3)})`;
+      ctx.lineWidth = 1.0;
+      // Fale pod lewym wirnikiem
       ctx.beginPath();
-      // Górny-lewy
-      ctx.moveTo(bx, by + bracketLen); ctx.lineTo(bx, by); ctx.lineTo(bx + bracketLen, by);
-      // Górny-prawy
-      ctx.moveTo(bx + bw - bracketLen, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + bracketLen);
-      // Dolny-lewy
-      ctx.moveTo(bx, by + bh - bracketLen); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + bracketLen, by + bh);
-      // Dolny-prawy
-      ctx.moveTo(bx + bw - bracketLen, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - bracketLen);
+      ctx.ellipse(rotLX, rotLY + waveDist, waveRadiusX, 2.5, 0, 0, Math.PI);
+      ctx.stroke();
+      // Fale pod prawym wirnikiem
+      ctx.beginPath();
+      ctx.ellipse(rotRX, rotRY + waveDist, waveRadiusX, 2.5, 0, 0, Math.PI);
       ctx.stroke();
 
-      // Etykieta namierzenia wroga
-      ctx.font = '700 8px monospace';
-      ctx.fillStyle = '#00e5ff';
-      ctx.fillText('[LOCK // AUTO]', bx, by - 3);
-      const distMeters = Math.round(Math.hypot(tx - dx, ty - dy) * 0.1);
-      ctx.fillText(`${distMeters}M`, bx + bw - 16, by - 3);
+      // -------------------------------------------------------------------------
+      // 3. RAMKI NAMIERZANIA CELU (bez promieni laserowych)
+      // -------------------------------------------------------------------------
+      if (drone.lockedTarget) {
+        const target = drone.lockedTarget;
+        const tx = target.x + target.w / 2;
+        const ty = target.y + target.h * 0.45;
+
+        // Taktyczna ramka namierzania [LOCK // AUTO] wokół celu
+        const bx = target.x - 4;
+        const by = target.y - 4;
+        const bw = target.w + 8;
+        const bh = target.h + 8;
+        const bracketLen = 6;
+
+        ctx.strokeStyle = '#00e5ff';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        // Górny-lewy
+        ctx.moveTo(bx, by + bracketLen); ctx.lineTo(bx, by); ctx.lineTo(bx + bracketLen, by);
+        // Górny-prawy
+        ctx.moveTo(bx + bw - bracketLen, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + bracketLen);
+        // Dolny-lewy
+        ctx.moveTo(bx, by + bh - bracketLen); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + bracketLen, by + bh);
+        // Dolny-prawy
+        ctx.moveTo(bx + bw - bracketLen, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - bracketLen);
+        ctx.stroke();
+
+        // Etykieta namierzenia wroga
+        ctx.font = '700 8px monospace';
+        ctx.fillStyle = '#00e5ff';
+        ctx.fillText('[LOCK // AUTO]', bx, by - 3);
+        const distMeters = Math.round(Math.hypot(tx - dx, ty - dy) * 0.1);
+        ctx.fillText(`${distMeters}M`, bx + bw - 16, by - 3);
+      }
+
+      // -------------------------------------------------------------------------
+      // 4. WSPÓLNY MODEL KADŁUBA DRONA I WIEŻYCZKI (DRONEMODEL.JS, ZERO ALOKACJI)
+      // -------------------------------------------------------------------------
+      _droneDrawOpts.x = dx;
+      _droneDrawOpts.y = dy;
+      _droneDrawOpts.scale = 1.0;
+      _droneDrawOpts.facing = facing;
+      _droneDrawOpts.tilt = tilt;
+      _droneDrawOpts.rotorAngle = drone.rotorAngle;
+      _droneDrawOpts.aimAngle = drone.aimAngle;
+      _droneDrawOpts.gunRecoil = drone.gunRecoil || 0;
+      _droneDrawOpts.muzzleFlashTimer = drone.muzzleFlashTimer || 0;
+      _droneDrawOpts.lockedTarget = drone.lockedTarget;
+      _droneDrawOpts.life = drone.life;
+      _droneDrawOpts.totalLife = drone.totalLife || 25;
+      _droneDrawOpts.leaving = drone.leaving;
+      _droneDrawOpts.thrustLevel = thrustLevel;
+      _droneDrawOpts.cargoType = 'NONE';
+      _droneDrawOpts.showTurret = true;
+      drawDroneBody(ctx, _droneDrawOpts);
     }
-
-    // -------------------------------------------------------------------------
-    // 4. WSPÓLNY MODEL KADŁUBA DRONA I WIEŻYCZKI (DRONEMODEL.JS)
-    // -------------------------------------------------------------------------
-    drawDroneBody(ctx, {
-      x: dx,
-      y: dy,
-      scale: 1.0,
-      facing,
-      tilt,
-      rotorAngle: drone.rotorAngle,
-      aimAngle: drone.aimAngle,
-      gunRecoil: drone.gunRecoil || 0,
-      muzzleFlashTimer: drone.muzzleFlashTimer || 0,
-      lockedTarget: drone.lockedTarget,
-      life: drone.life,
-      totalLife: drone.totalLife || 25,
-      leaving: drone.leaving,
-      cargoType: 'NONE',
-      showTurret: true
-    });
+  } finally {
+    ctx.restore();
   }
-
-  ctx.restore();
 }

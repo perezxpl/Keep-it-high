@@ -99,7 +99,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/world/`, `js/world.js`, `js/camera.js`, `js/particles.js`, `js/background.js` — świat, kamera, cząsteczki, teren, gore.
 - `js/ui/` (`hudCanvas.js`, `mobileTopHud.js`, `combatFeed.js`, `classSelectModal.js`, `rankBadges.js`, `rankHud.js`, `uiState.js`, `ranksUI.js`, `settingsUI.js`, `briefingUI.js`, `lobbyTemplate.js`, `lobbyPreview.js`, `lobbyHub.js`, `pauseMenu.js`, `fullscreen.js`, `creatorTiles.js`, `creatorUI.js`, `screenRouter.js`), `manifest.json` oraz fasada `js/uiManager.js`.
 - `js/progression.js` — rangi wojskowe, XP i statystyki w `localStorage`.
-- `js/killstreaks/` — `state.js`, `carePackage.js`, `carePackageVisuals.js`, `supportStrikes.js`, `sentryGun.js`, `logic.js`, `renderer.js`, `index.js`.
+- `js/killstreaks/` — `state.js`, `carePackage.js`, `carePackageVisuals.js`, `droneModel.js`, `dronePhysics.js`, `droneTransports.js`, `supportStrikes.js`, `sentryGun.js`, `logic.js`, `renderer.js`, `index.js`.
 - `js/callouts/` — `state.js`, `logic.js`, `renderer.js`, `index.js` (medale bojowe i dymki).
 - `js/pickup/` — `state.js`, `logic.js`, `renderer.js`, `index.js`.
 - `js/menuShowcase.js`, `js/menuFight/index.js` — żywy zwiastun w tle menu.
