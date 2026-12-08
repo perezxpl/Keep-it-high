@@ -72,6 +72,7 @@ export const tacticalFlareState = {
 };
 
 export const activeTacticalFlares = tacticalFlareState.activeFlares;
+killstreakState.activeTacticalFlares = activeTacticalFlares;
 
 let _ignitionHandler = null;
 let _flareIdSeq = 1;

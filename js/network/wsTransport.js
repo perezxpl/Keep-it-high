@@ -22,6 +22,7 @@ export const wsState = {
   inProgress: false,
   botFillEnabled: true,
   targetBotCount: null,
+  botDifficulty: 'medium',
   roomPlayers: [],
   roomError: null,
   isQuickMatch: false,

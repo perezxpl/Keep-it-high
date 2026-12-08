@@ -6,7 +6,7 @@ import { player, setPlayerClass } from '../player.js';
 import { WEAPONS, shootWeapon } from '../weapons.js';
 import { customObstacles, obstacles, setCustomObstacles, clearCustomObstacles, undoCustomObstacle, activeArenaId, switchArena, normalizeObstacleType } from '../obstacles.js';
 import { spawnJetpackSparks, GROUND_Y, triggerScreenShake, resize } from '../world.js';
-import { getActiveBots, setBotCount, setBotEnabled, botCount, balanceBotClasses, setBotDifficulty } from '../bot.js';
+import { getActiveBots, setBotCount, setBotEnabled, botCount, balanceBotClasses, setBotDifficulty, enforceOpenMatchBotDifficulty } from '../bot.js';
 import { refreshDeathmatchParticipants, deathmatchState, TEAMS, DEATHMATCH_PHASES, finishDeathmatch } from '../deathmatch/index.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { ACID_SURGE_SYSTEM, playAcidSurgeSiren } from '../arenas/arena2/state.js';
@@ -112,8 +112,10 @@ export function handleNetworkData(data, senderPeerId = null) {
         setBotEnabled(data.botCount > 0, { isRemote: true, skipStorage: true });
         syncMpBotUI(data.botCount);
       }
-      if (data.botDifficulty) {
-        setBotDifficulty(data.botDifficulty);
+      if (wsState?.connected && wsState.visibility !== 'private') {
+        enforceOpenMatchBotDifficulty();
+      } else if (data.botDifficulty) {
+        setBotDifficulty(data.botDifficulty, { isRemote: true, skipStorage: true });
       }
       if (data.team) {
         player.team = data.team;
@@ -567,8 +569,10 @@ export function handleNetworkData(data, senderPeerId = null) {
         setBotCount(data.botCount, { isRemote: true });
         syncMpBotUI(data.botCount);
       }
-      if (data.botDifficulty) {
-        setBotDifficulty(data.botDifficulty);
+      if (wsState?.connected && wsState.visibility !== 'private') {
+        enforceOpenMatchBotDifficulty();
+      } else if (data.botDifficulty) {
+        setBotDifficulty(data.botDifficulty, { isRemote: true, skipStorage: true });
       }
       applyTeamVisuals(false);
       balanceBotClasses(player, getActiveBots());

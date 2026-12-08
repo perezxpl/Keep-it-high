@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS = {
   matchDuration: 300,       // Długość meczu w sekundach (180, 300, 420, 600, 900)
   deathmatchMode: 'TDM',    // 'TDM' (Drużynowy) lub 'FFA' (Każdy na Każdego)
   playerTeam: 'CYAN',       // 'CYAN' (Niebiescy) lub 'ORANGE' (Czerwoni)
-  botDifficulty: 'normal',  // 'easy', 'normal', 'hard'
+  botDifficulty: 'medium',  // 'easy', 'medium', 'hard' (w otwartym meczu wymuszane 'medium')
   botCount: 5,              // Domyślny backfill botów AI w otwartym pokoju (do 6 miejsc)
 
   // Audio i Dźwięk

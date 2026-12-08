@@ -13,7 +13,7 @@ import {
   setDeathmatchFragLimit,
   setDeathmatchDuration
 } from '../deathmatch/index.js';
-import { setBotDifficulty, getBotDifficulty, setBotCount, getBotCount } from '../bot.js';
+import { setBotDifficulty, getBotDifficulty, setBotCount, getBotCount, enforceOpenMatchBotDifficulty } from '../bot.js';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from './uiState.js';
 
 export function loadSettings(ui) {
@@ -62,7 +62,12 @@ export function applySettings(ui) {
   if (ui.settings.matchDuration) setDeathmatchDuration(ui.settings.matchDuration);
   if (ui.settings.deathmatchMode) setDeathmatchMode(ui.settings.deathmatchMode = normalizeActiveGameMode(ui.settings.deathmatchMode));
   if (ui.settings.playerTeam) setDeathmatchPlayerTeam(ui.settings.playerTeam);
-  if (ui.settings.botDifficulty) setBotDifficulty(ui.settings.botDifficulty);
+  const isWsOpenMatch = (typeof window !== 'undefined' && window.wsState && window.wsState.connected && window.wsState.visibility !== 'private');
+  if (isWsOpenMatch) {
+    enforceOpenMatchBotDifficulty();
+  } else if (ui.settings.botDifficulty) {
+    setBotDifficulty(ui.settings.botDifficulty);
+  }
   const isWsOnlineMatch = (typeof window !== 'undefined' && window.wsState && window.wsState.connected);
   const isAiTestUrl = (typeof window !== 'undefined' && window.location && new URLSearchParams(window.location.search).has('aiTest'));
   if (!isWsOnlineMatch && !isAiTestUrl && ui.settings.botCount !== undefined) {
@@ -118,7 +123,13 @@ export function syncFormControls(ui) {
   if (playerTeamSelect && ui.settings.playerTeam) playerTeamSelect.value = ui.settings.playerTeam;
 
   const botDiffSelect = document.getElementById('setting-bot-difficulty');
-  if (botDiffSelect && ui.settings.botDifficulty) botDiffSelect.value = ui.settings.botDifficulty;
+  if (botDiffSelect && ui.settings.botDifficulty) {
+    botDiffSelect.value = ui.settings.botDifficulty === 'normal' ? 'medium' : ui.settings.botDifficulty;
+  }
+  const rowBotDiff = document.getElementById('row-bot-difficulty');
+  if (rowBotDiff) {
+    rowBotDiff.style.display = 'none';
+  }
 
   const botCountSlider = document.getElementById('setting-bot-count');
   const botCountVal = document.getElementById('val-bot-count');

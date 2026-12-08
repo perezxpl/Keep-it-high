@@ -11,7 +11,19 @@ import {
   clearAllRemotePlayers,
   MAX_MATCH_PLAYERS
 } from './networkPlayers.js';
-import { bots, getActiveBots, setBotCount, setBotEnabled, balanceBotClasses, getMpBotCount } from './bot.js';
+import {
+  bots,
+  getActiveBots,
+  setBotCount,
+  setBotEnabled,
+  balanceBotClasses,
+  getMpBotCount,
+  getBotDifficulty,
+  setBotDifficulty,
+  normalizeBotDifficulty,
+  enforceOpenMatchBotDifficulty,
+  DEFAULT_OPEN_MATCH_DIFFICULTY
+} from './bot.js';
 import { player } from './player.js';
 import { findDynamicSafeSpawns } from './player/spawnSafety.js';
 import { getLocalPlayerCustomVisuals } from './player/hair.js';
@@ -124,6 +136,7 @@ function buildTargetedInitSyncPayload(targetId) {
     inProgress: wsState.status === 'in_game' || wsState.inProgress,
     botFillEnabled: wsState.botFillEnabled,
     targetBotCount: wsState.targetBotCount,
+    botDifficulty: wsState.visibility === 'private' ? normalizeBotDifficulty(wsState.botDifficulty) : DEFAULT_OPEN_MATCH_DIFFICULTY,
     botCount: activeBotsList.length,
     botTeams: activeBotsList.map(b => b.team || 'ORANGE'),
     customObstacles,
@@ -392,6 +405,8 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
   wsState.mode = (gameMode === 'ffa' || options.mode === 'FFA') ? 'FFA' : 'TEAMS';
   wsState.arenaId = options.arenaId || activeArenaId || 'ARENA_2';
   wsState.isQuickMatch = !!options.isQuickMatch;
+  wsState.botDifficulty = DEFAULT_OPEN_MATCH_DIFFICULTY;
+  enforceOpenMatchBotDifficulty();
 
   let requestedRoomId = options.roomId || null;
   if (!requestedRoomId && typeof window !== 'undefined' && window.location) {
@@ -441,6 +456,8 @@ export function startQuickMatchSearch(playerName, options = {}) {
   wsState.visibility = 'open';
   wsState.botFillEnabled = botFillEnabled;
   wsState.targetBotCount = targetBotCount;
+  wsState.botDifficulty = DEFAULT_OPEN_MATCH_DIFFICULTY;
+  enforceOpenMatchBotDifficulty();
   wsState.arenaId = preferredArena;
 
   openWsConnectionAndSend({
@@ -482,7 +499,8 @@ export function startQuickMatchSearch(playerName, options = {}) {
         visibility: 'open',
         inProgress: true,
         botFillEnabled,
-        targetBotCount
+        targetBotCount,
+        botDifficulty: DEFAULT_OPEN_MATCH_DIFFICULTY
       }));
     }, searchWindowMs);
   });
@@ -498,6 +516,9 @@ export function createDedicatedRoom(playerName, options = {}) {
   const botFillEnabled = options.botFillEnabled !== false;
   const targetBotCount = typeof options.targetBotCount === 'number' ? options.targetBotCount : null;
   const arenaId = options.arenaId || activeArenaId || 'ARENA_2';
+  const effectiveDiff = visibility === 'private'
+    ? normalizeBotDifficulty(options.botDifficulty || getBotDifficulty())
+    : enforceOpenMatchBotDifficulty();
 
   wsState.isQuickMatch = false;
   wsState.gameMode = gameMode;
@@ -505,6 +526,7 @@ export function createDedicatedRoom(playerName, options = {}) {
   wsState.visibility = visibility;
   wsState.botFillEnabled = botFillEnabled;
   wsState.targetBotCount = targetBotCount;
+  wsState.botDifficulty = effectiveDiff;
   wsState.arenaId = arenaId;
   wsState.inProgress = !!options.inProgress;
 
@@ -523,7 +545,8 @@ export function createDedicatedRoom(playerName, options = {}) {
       visibility,
       inProgress: !!options.inProgress,
       botFillEnabled,
-      targetBotCount
+      targetBotCount,
+      botDifficulty: effectiveDiff
     }));
   });
 }
@@ -565,11 +588,31 @@ export function setDedicatedRoomVisibility(visibility) {
   if (!wsState.connected || !wsState.isHost) return false;
   const nextVisibility = visibility === 'private' ? 'private' : 'open';
   wsState.visibility = nextVisibility;
+  if (nextVisibility === 'open') {
+    wsState.botDifficulty = DEFAULT_OPEN_MATCH_DIFFICULTY;
+    enforceOpenMatchBotDifficulty();
+  }
   const sent = sendWsPacket({
     type: 'SET_ROOM_VISIBILITY',
     visibility: nextVisibility
   });
   notifyWsUiSync('visibility');
+  return sent;
+}
+
+/**
+ * Zmienia poziom trudnosci botow (wylacznie dla hosta pokoju prywatnego).
+ */
+export function setDedicatedRoomBotDifficulty(diff) {
+  if (!wsState.connected || !wsState.isHost || wsState.visibility !== 'private') return false;
+  const nextDiff = normalizeBotDifficulty(diff);
+  wsState.botDifficulty = nextDiff;
+  setBotDifficulty(nextDiff, { skipStorage: true });
+  const sent = sendWsPacket({
+    type: 'SET_ROOM_BOT_DIFFICULTY',
+    botDifficulty: nextDiff
+  });
+  notifyWsUiSync('bot_difficulty');
   return sent;
 }
 
@@ -794,6 +837,13 @@ function handleServerMessage(rawData) {
       if (typeof msg.inProgress === 'boolean') wsState.inProgress = msg.inProgress;
       if (typeof msg.botFillEnabled === 'boolean') wsState.botFillEnabled = msg.botFillEnabled;
       if (msg.targetBotCount !== undefined) wsState.targetBotCount = msg.targetBotCount;
+      if (wsState.visibility !== 'private') {
+        wsState.botDifficulty = DEFAULT_OPEN_MATCH_DIFFICULTY;
+        enforceOpenMatchBotDifficulty();
+      } else if (msg.botDifficulty) {
+        wsState.botDifficulty = normalizeBotDifficulty(msg.botDifficulty);
+        setBotDifficulty(wsState.botDifficulty, { isRemote: true, skipStorage: true });
+      }
       if (typeof msg.playersCount === 'number') wsState.playersCount = msg.playersCount;
       if (typeof msg.maxPlayers === 'number') wsState.maxPlayers = msg.maxPlayers;
       if (msg.hostId) {
@@ -833,6 +883,13 @@ function handleServerMessage(rawData) {
       wsState.inProgress = !!msg.inProgress;
       wsState.botFillEnabled = typeof msg.botFillEnabled === 'boolean' ? msg.botFillEnabled : true;
       wsState.targetBotCount = (typeof msg.targetBotCount === 'number') ? msg.targetBotCount : null;
+      if (wsState.visibility !== 'private') {
+        wsState.botDifficulty = DEFAULT_OPEN_MATCH_DIFFICULTY;
+        enforceOpenMatchBotDifficulty();
+      } else {
+        wsState.botDifficulty = normalizeBotDifficulty(msg.botDifficulty);
+        setBotDifficulty(wsState.botDifficulty, { isRemote: true, skipStorage: true });
+      }
       wsState.hostId = msg.hostId || null;
       wsState.slotIndex = msg.slotIndex;
       wsState.team = msg.team;
@@ -1018,6 +1075,13 @@ function handleServerMessage(rawData) {
       wsState.inProgress = true;
       if (msg.arenaId) {
         wsState.arenaId = msg.arenaId;
+      }
+      if (wsState.visibility !== 'private') {
+        wsState.botDifficulty = DEFAULT_OPEN_MATCH_DIFFICULTY;
+        enforceOpenMatchBotDifficulty();
+      } else if (msg.botDifficulty) {
+        wsState.botDifficulty = normalizeBotDifficulty(msg.botDifficulty);
+        setBotDifficulty(wsState.botDifficulty, { isRemote: true, skipStorage: true });
       }
       const isAlreadyPlaying = (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'PLAYING' || window.gameState === 'PLAYING'));
       if (isAlreadyPlaying && wsState.status === 'in_game') {

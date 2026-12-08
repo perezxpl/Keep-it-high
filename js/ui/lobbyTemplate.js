@@ -276,6 +276,14 @@ export function ensureLobbyHubDOM() {
                       <button type="button" class="lobby-seg-btn" data-room-bot-count="5">5</button>
                     </div>
                   </div>
+                  <div class="lobby-control-box" id="lobby-room-bot-diff-box">
+                    <span class="lobby-control-label">POZIOM TRUDNOSCI BOTOW</span>
+                    <div class="lobby-seg-group" id="lobby-room-bot-diff-group">
+                      <button type="button" class="lobby-seg-btn" data-room-bot-diff="easy">1 - LATWE</button>
+                      <button type="button" class="lobby-seg-btn active" data-room-bot-diff="medium">2 - SREDNIE</button>
+                      <button type="button" class="lobby-seg-btn" data-room-bot-diff="hard">3 - TRUDNE</button>
+                    </div>
+                  </div>
                 </div>
                 <div class="lobby-pane-footer">
                   <span class="lobby-mode-desc">Prywatny pokój na kod/link lub otwarty pokój pod Etap 2.</span>

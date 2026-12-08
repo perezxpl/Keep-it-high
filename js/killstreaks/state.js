@@ -175,6 +175,11 @@ export const killstreakState = {
   // Pomiary i animacje radarowe UAV
   uavScanPhase: 0,
 
+  // Zarejestrowane referencje zywych tablic dla czujnikow AI (bez cykli importow)
+  activeCarePackages: null,
+  activeMortarStrikes: null,
+  activeTacticalFlares: null,
+
   // Flaga ostatniego powiadomienia na HUD
   recentNotification: null,
   notificationTimer: 0,

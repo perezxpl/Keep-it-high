@@ -256,7 +256,59 @@ async function run() {
     assert.strictEqual(checkGhost.firstMsg.type, 'ROOM_ERROR');
     assert.strictEqual(checkGhost.firstMsg.errorCode, 'ROOM_NOT_FOUND', 'Pusty pokoj musi zostac usuniety');
 
-    console.log('\n[SUKCES] Wszystkie testy matchmakingu, kodow pokoi, widocznosci, JiP i limitu 6 graczy przeszly!');
+    console.log('--- 9. Walidacja trudnosci botow: prywatny (1/2/3) vs otwarty (wymuszony poziom 2) ---');
+    // 9A. Pokoj otwarty ignoruje probe ustawienia trudnosci hard/easy i wymusza medium (poziom 2)
+    const openAttemptHard = track(await connectClient({
+      type: 'CREATE_ROOM',
+      name: 'OpenSneakyHost',
+      arenaId: 'ARENA_1',
+      gameMode: 'tdm',
+      visibility: 'open',
+      botFillEnabled: true,
+      targetBotCount: 3,
+      botDifficulty: 'hard'
+    }));
+    assert.strictEqual(openAttemptHard.firstMsg.type, 'MATCH_JOINED');
+    assert.strictEqual(openAttemptHard.firstMsg.visibility, 'open');
+    assert.strictEqual(openAttemptHard.firstMsg.botDifficulty, 'medium', 'Pokoj otwarty musi wymusic poziom 2 (medium)');
+
+    const openOverridePromise = waitForMessage(openAttemptHard.ws, (m) => m.type === 'ROOM_UPDATED');
+    openAttemptHard.ws.send(JSON.stringify({ type: 'SET_ROOM_BOT_DIFFICULTY', botDifficulty: 'hard' }));
+    const openOverrideRes = await openOverridePromise;
+    assert.strictEqual(openOverrideRes.botDifficulty, 'medium', 'Serwer musi ignorowac SET_ROOM_BOT_DIFFICULTY w pokoju otwartym');
+
+    // 9B. Pokoj prywatny respektuje 1/2/3 i synchronizuje z goscmi oraz resetuje do medium po zmianie na open
+    const privDiffHost = track(await connectClient({
+      type: 'CREATE_ROOM',
+      name: 'PrivDiffHost',
+      arenaId: 'ARENA_1',
+      gameMode: 'tdm',
+      visibility: 'private',
+      botFillEnabled: true,
+      targetBotCount: 3,
+      botDifficulty: 'hard'
+    }));
+    assert.strictEqual(privDiffHost.firstMsg.visibility, 'private');
+    assert.strictEqual(privDiffHost.firstMsg.botDifficulty, 'hard', 'Pokoj prywatny musi respektowac trudnosc hard');
+
+    const privGuest = track(await connectClient({
+      type: 'JOIN_ROOM',
+      code: privDiffHost.firstMsg.code,
+      name: 'PrivDiffGuest'
+    }));
+    assert.strictEqual(privGuest.firstMsg.botDifficulty, 'hard', 'Gosc pokoju prywatnego musi otrzymac poziom trudnosci hosta');
+
+    const guestDiffUpdPromise = waitForMessage(privGuest.ws, (m) => m.type === 'ROOM_UPDATED' && m.botDifficulty === 'easy');
+    privDiffHost.ws.send(JSON.stringify({ type: 'SET_ROOM_BOT_DIFFICULTY', botDifficulty: 'easy' }));
+    const guestDiffUpd = await guestDiffUpdPromise;
+    assert.strictEqual(guestDiffUpd.botDifficulty, 'easy', 'Zmiana trudnosci w pokoju prywatnym musi synchronizowac sie z goscmi');
+
+    const guestOpenResetPromise = waitForMessage(privGuest.ws, (m) => m.type === 'ROOM_UPDATED' && m.visibility === 'open');
+    privDiffHost.ws.send(JSON.stringify({ type: 'SET_ROOM_VISIBILITY', visibility: 'open' }));
+    const guestOpenReset = await guestOpenResetPromise;
+    assert.strictEqual(guestOpenReset.botDifficulty, 'medium', 'Przelaczenie pokoju na otwarty musi zresetowac trudnosc do poziomu 2 (medium)');
+
+    console.log('\n[SUKCES] Wszystkie testy matchmakingu, kodow pokoi, widocznosci, trudnosci botow, JiP i limitu 6 graczy przeszly!');
   } finally {
     for (const s of sockets) {
       try { s.close(); } catch (_) {}

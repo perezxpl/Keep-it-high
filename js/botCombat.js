@@ -1,5 +1,5 @@
 // =========================================================================
-// BOTCOMBAT.JS - UMIEJETNOSCI KLASOWE, JETPACK, STRAFE, GRANATY I KOPNIAKI BOTA
+// BOTCOMBAT.JS - UMIEJETNOSCI KLASOWE, JETPACK RECOVER, STRAFE, GRANATY 2.5S
 // Czysty modul bez importow zwrotnych do bot.js / player.js / botNavigation.js
 // =========================================================================
 
@@ -7,17 +7,51 @@ import { WEAPONS } from './weapons/transform.js';
 import { getJetpackFlamePalette } from './player/jetpack.js';
 
 /**
- * Taktyczny rzut granatem odlamkowym przez bota
+ * Taktyczny rzut granatem 2.5s (bez gotowania do wybuchu w dloni, obsluga rzutu za oslone)
  */
 export function tryBotGrenadeThrow(botTarget, targetEnemy, ctx, deps) {
-  const { canEngageTarget, distToEnemy, diffCfg } = ctx;
+  const { canEngageTarget, distToEnemy, diffCfg, brain } = ctx;
   const { throwTacticalGrenade } = deps;
+  if (!botTarget || typeof throwTacticalGrenade !== 'function') return;
 
-  if (targetEnemy && !targetEnemy.isDead && (botTarget.grenadeCooldown <= 0)) {
-    if (canEngageTarget && distToEnemy >= 230 && distToEnemy <= 520 && botTarget.decisionTimer <= 1) {
-      const grenadeRoll = Math.random();
-      if (diffCfg.grenadeChance > 0 && grenadeRoll < diffCfg.grenadeChance) {
-        throwTacticalGrenade(botTarget, targetEnemy.x + targetEnemy.w / 2, targetEnemy.y + targetEnemy.h / 2);
+  // Zawsze natychmiast wypuszczaj granat jesli jest juz odbezpieczony (nigdy nie gotuj 2.5s w dloni)
+  if (botTarget.throwAnim && botTarget.throwAnim.active && botTarget.throwAnim.aiming) {
+    throwTacticalGrenade(
+      botTarget,
+      botTarget.throwAnim.targetX,
+      botTarget.throwAnim.targetY,
+      botTarget.throwAnim.power || 1.0
+    );
+    return;
+  }
+
+  if (botTarget.grenadeCooldown > 0) return;
+  if (brain && (brain.rescueActive || brain.hazardActive)) return;
+  if (distToEnemy < 180) return;
+  if (!canEngageTarget || botTarget.decisionTimer > 1) return;
+
+  const chance = diffCfg.grenadeChance || 0;
+  if (chance <= 0) return;
+
+  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const botCenterY = botTarget.y + (botTarget.h || 70) * 0.5;
+
+  if (targetEnemy && !targetEnemy.isDead && (!brain || brain.hasLos) && distToEnemy >= 220 && distToEnemy <= 520) {
+    if (Math.random() < chance) {
+      throwTacticalGrenade(botTarget, targetEnemy.x + (targetEnemy.w || 24) * 0.5, targetEnemy.y + (targetEnemy.h || 70) * 0.5, 1.0);
+      botTarget.grenadeCooldown = diffCfg.grenadeCooldown;
+    }
+    return;
+  }
+
+  // Rzut lobem za oslone gdy bot pamieta ostatnia pozycje wroga (poziom 2 i 3 czesciej)
+  if (brain && !brain.hasLos && brain.memoryTimer > 35 && brain.canLobGrenadeOverCover) {
+    const distLast = Math.hypot(brain.lastKnownX - botCenterX, brain.lastKnownY - botCenterY);
+    if (distLast >= 190 && distLast <= 480) {
+      const lobChance = chance * (diffCfg.level === 3 ? 1.45 : (diffCfg.level === 2 ? 1.1 : 0.4));
+      if (Math.random() < lobChance) {
+        const arcLift = Math.max(32, Math.min(110, distLast * 0.24));
+        throwTacticalGrenade(botTarget, brain.lastKnownX, brain.lastKnownY - arcLift, 1.0);
         botTarget.grenadeCooldown = diffCfg.grenadeCooldown;
       }
     }
@@ -40,7 +74,8 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
     isA2,
     isA3,
     currentArenaId,
-    spawnGrass
+    spawnGrass,
+    brain
   } = ctx;
   const {
     triggerEnforcerBlastJump,
@@ -50,19 +85,15 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
     getSafeSurfaceBelow
   } = deps;
 
-  // A. KLASA CIEZKA: ENFORCER - KINETIC PISTON LEAP (BLAST JUMP) & GROUND SLAM
   if (isEnforcer) {
     if (botTarget.onGround && !botTarget.isJumping && botTarget.enforcerBlastCooldown <= 0) {
       let shouldBlast = false;
       let bDirX = 0;
 
-      // 1. Tapniecie kinetyczne i fala uderzeniowa w walce wrecz
-      if (targetEnemy && !targetEnemy.isDead && distToEnemy < 100) {
+      if (targetEnemy && !targetEnemy.isDead && distToEnemy < 100 && (!brain || !brain.edgeCliffAhead)) {
         shouldBlast = true;
         bDirX = Math.sign(targetEnemy.x - botCenterX) * 0.6;
-      }
-      // 2. Awaryjna ucieczka przed kwasem / rwaca rzeka / otchlania chmur
-      else if ((isA2 && botTarget.y > 900) || (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y > 1150) || (isA1 && botTarget.y > 3450)) {
+      } else if ((isA2 && botTarget.y > 900) || (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y > 1150) || (isA1 && botTarget.y > 3450)) {
         shouldBlast = true;
         bDirX = (botCenterX < 2000 ? 1.0 : -1.0);
       }
@@ -73,50 +104,45 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
         botTarget.enforcerBlastCooldown = diffCfg.enforcerStompCooldown;
       }
     } else if (isAirborne && !botTarget.isGroundSlamming && (!botTarget.enforcerGroundSlamCooldown || botTarget.enforcerGroundSlamCooldown <= 0) && (botTarget.vy || 0) > -1.5) {
-      // Tapniecie z powietrza (Ground Slam / Meteor Drop) celowane prosto w dol na pozycje wroga
       if (targetEnemy && !targetEnemy.isDead) {
-        const enemyMidX = targetEnemy.x + (targetEnemy.w || 24) * 0.5;
-        const xDiff = enemyMidX - botCenterX;
-        const yDiff = targetEnemy.y - botTarget.y;
-        if (Math.abs(xDiff) < 42 && yDiff > 50 && yDiff < 320) {
-          botTarget.vx = Math.sign(xDiff) * Math.min(2.0, Math.abs(xDiff) * 0.08);
-          triggerEnforcerGroundSlam(botTarget);
-          botTarget.enforcerGroundSlamCooldown = 180;
+        const safeUnder = getSafeSurfaceBelow(botCenterX, botTarget.y + botTarget.h + 8, currentArenaId);
+        if (safeUnder !== null) {
+          const enemyMidX = targetEnemy.x + (targetEnemy.w || 24) * 0.5;
+          const xDiff = enemyMidX - botCenterX;
+          const yDiff = targetEnemy.y - botTarget.y;
+          if (Math.abs(xDiff) < 42 && yDiff > 50 && yDiff < 320) {
+            botTarget.vx = Math.sign(xDiff) * Math.min(2.0, Math.abs(xDiff) * 0.08);
+            triggerEnforcerGroundSlam(botTarget);
+            botTarget.enforcerGroundSlamCooldown = 180;
+          }
         }
       }
     }
   }
 
-  // B. KLASA SREDNIA: STRIKER - ROCKET BOOTS (AIR DASH & GROUND DASH)
   if (isStriker && botTarget.strikerDashCooldown <= 0) {
     const isAirborneNow = botTarget.isJumping || !botTarget.onGround;
     const isGroundedNow = botTarget.onGround && !botTarget.isJumping;
 
-    // 1. Air Dash w powietrzu (wymaga >= 50 paliwa)
     if (isAirborneNow && (botTarget.jetFuel || 0) >= 50) {
       let triggerAir = false;
       let nx = 0;
       let ny = 0;
 
-      // Szarza powietrzna na przeciwnika z rakietowym przyspieszeniem
-      if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 120 && distToEnemy <= 380) {
-        const dxE = (targetEnemy.x + targetEnemy.w / 2) - botCenterX;
-        const dyE = (targetEnemy.y + targetEnemy.h / 2) - botCenterY;
+      if (brain && brain.rescueActive && (botTarget.vy || 0) > 0.2) {
+        const dxR = (brain.rescueTargetX || 2000) - botCenterX;
+        const dyR = ((brain.rescueTargetY || botCenterY) - 45) - botCenterY;
+        const rMag = Math.hypot(dxR, dyR) || 1;
+        nx = dxR / rMag;
+        ny = Math.min(-0.35, Math.max(-0.85, dyR / rMag));
+        triggerAir = true;
+      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 140 && distToEnemy <= 380 && (!brain || brain.hasLos) && (botTarget.jetFuel || 0) >= 75) {
+        const dxE = (targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX;
+        const dyE = (targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY;
         const dMag = Math.hypot(dxE, dyE) || 1;
         nx = dxE / dMag;
-        ny = Math.max(-0.8, Math.min(0.6, dyE / dMag));
+        ny = Math.max(-0.8, Math.min(0.4, dyE / dMag));
         triggerAir = true;
-      }
-      // Awaryjny doskok do bezpiecznej kladki nad kwasem/woda/proznia
-      else {
-        const safeUnder = isAirborneNow ? getSafeSurfaceBelow(botCenterX, botTarget.y + botTarget.h + 8, currentArenaId) : null;
-        if (safeUnder === null && (botTarget.vy || 0) > -1.0) {
-          const isA4 = (currentArenaId === 'ARENA_4' || currentArenaId === 'arena-4' || currentArenaId === 'USS_TITAN' || currentArenaId === 'TITAN' || currentArenaId === 'LOTNISKOWIEC' || currentArenaId === 'OIL_RIG_TYPHOON' || currentArenaId === 'TYPHOON' || currentArenaId === 'TYFON' || currentArenaId === 'OIL_RIG' || currentArenaId === 'SPACE_STATION' || currentArenaId === 'ARES');
-          const centerNavX = isA4 ? 1600 : 2000;
-          nx = (botCenterX < centerNavX ? 1 : -1) * 0.85;
-          ny = -0.52;
-          triggerAir = true;
-        }
       }
 
       if (triggerAir) {
@@ -124,16 +150,17 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
         triggerStrikerAirDash(botTarget, nx, ny, 1.0);
         botTarget.strikerDashCooldown = diffCfg.strikerAirCooldown;
       }
-    }
-    // 2. Ground Dash na ziemi (dopalacz rakietowy w butach)
-    else if (isGroundedNow && (botTarget.jetFuel || 0) >= 15) {
+    } else if (isGroundedNow && (botTarget.jetFuel || 0) >= 42) {
       let triggerGround = false;
       let gDir = 0;
 
-      if (targetEnemy && !targetEnemy.isDead && distToEnemy > 280) {
+      if (brain && brain.hazardActive && brain.hazardUrgency >= 2 && !brain.edgeCliffAhead) {
+        gDir = brain.hazardSafeDir || 1;
+        triggerGround = true;
+      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy > 290 && (!brain || !brain.edgeCliffAhead)) {
         gDir = Math.sign(targetEnemy.x - botCenterX) || botTarget.facing || 1;
         triggerGround = true;
-      } else if (targetEnemy && !targetEnemy.isDead && botTarget.hp < 35 && distToEnemy < 180) {
+      } else if (targetEnemy && !targetEnemy.isDead && botTarget.hp < 35 && distToEnemy < 180 && (!brain || !brain.edgeCliffAhead)) {
         gDir = -Math.sign(targetEnemy.x - botCenterX) || -botTarget.facing || -1;
         triggerGround = true;
       }
@@ -148,7 +175,7 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
 }
 
 /**
- * Lot jetpackiem i naped odrzutowy bota (ewakuacja, wspinaczka, kiting Raptora)
+ * Lot jetpackiem z rezerwa paliwa (>= 28%) oraz priorytetowym trybem ratunkowym RECOVER
  */
 export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps) {
   const {
@@ -165,7 +192,8 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     isUnderFigure,
     distToEnemy,
     diffCfg,
-    acidHazardY
+    acidHazardY,
+    brain
   } = ctx;
   const {
     shouldBotJetpackAssistStep,
@@ -175,86 +203,67 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
   } = deps;
 
   let wantsJetpack = false;
+  const jetMax = botTarget.jetMax || 100;
+  const curFuel = botTarget.jetFuel || 0;
+  const hasFuelReserve = curFuel > jetMax * 0.28;
 
-  // Enforcer nie posiada jetpacka
-  if (!isEnforcer && isAirborne && (botTarget.jetFuel || 0) > 4) {
-    // A. Awaryjny ciag ratunkowy przed kwasem (Arena 2)
-    if (isA2) {
-      if (botTarget.y + botTarget.h > acidHazardY - 170) {
-        wantsJetpack = true;
-      }
-    }
-    // B. Awaryjny ciag ratunkowy przed utonieciem w rzece (Arena 3)
-    else if (isA3) {
-      if (botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y + botTarget.h > 1200) {
-        wantsJetpack = true;
-      }
-    }
-    // B2. Awaryjny ciag ratunkowy przed chmurami / otchlania (Arena 1)
-    else if (isA1) {
-      if (botTarget.y + botTarget.h > 3550) {
-        wantsJetpack = true;
-      }
-    }
+  if (!isEnforcer && isAirborne && curFuel > 2.5) {
+    const safeDirectlyUnder = getSafeSurfaceBelow(botCenterX, botTarget.y + (botTarget.h || 70) + 8, currentArenaId);
+    const isEmergency = !!(
+      (brain && brain.rescueActive) ||
+      (safeDirectlyUnder === null && (botTarget.vy || 0) > -0.6) ||
+      (isA2 && botTarget.y + botTarget.h > acidHazardY - 170) ||
+      (isA3 && botCenterX >= 1540 && botCenterX <= 2860 && botTarget.y + botTarget.h > 1200) ||
+      (isA1 && botTarget.y + botTarget.h > 3500)
+    );
 
-    // C. Wspinaczka ku platformie znajdujacej sie powyzej (zablokowana pod figurami)
-    if ((targetY < botTarget.y - 45 && !isUnderFigure) || shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)) {
-      wantsJetpack = true;
-    }
-
-    // D. Pokonywanie przepasci w powietrzu
-    const safeDirectlyUnder = getSafeSurfaceBelow(botCenterX, botTarget.y + botTarget.h + 8, currentArenaId);
-    if (safeDirectlyUnder === null && (botTarget.vy || 0) > -1.2) {
-      wantsJetpack = true;
-      const isA4 = (currentArenaId === 'ARENA_4' || currentArenaId === 'arena-4' || currentArenaId === 'USS_TITAN' || currentArenaId === 'TITAN' || currentArenaId === 'LOTNISKOWIEC' || currentArenaId === 'OIL_RIG_TYPHOON' || currentArenaId === 'TYPHOON' || currentArenaId === 'TYFON' || currentArenaId === 'OIL_RIG' || currentArenaId === 'SPACE_STATION' || currentArenaId === 'ARES');
-      if (isA1 && !isUnderFigure) {
-        // Steruj ku najblizszej z 6 gor Planszy Areny 1, omijajac otchlan chmur
-        const mountCenters = [1090, 2990, 780, 2800, 1160, 3140];
-        let targetMountX = mountCenters[0];
-        let bestDist = Infinity;
-        for (let mi = 0; mi < mountCenters.length; mi++) {
-          const d = Math.abs(botCenterX - mountCenters[mi]);
-          if (d < bestDist) {
-            bestDist = d;
-            targetMountX = mountCenters[mi];
-          }
-        }
-        if (botCenterX > targetMountX + 60) {
+    // 1. NAJWYZSZY PRIORYTET: RECOVER (impulsowy jetpack ratujacy przed przepascia)
+    if (isEmergency) {
+      const targetLedgeX = brain ? brain.rescueTargetX : 2000;
+      const targetLedgeY = brain ? brain.rescueTargetY : 1600;
+      if (!isUnderFigure) {
+        if (botCenterX > targetLedgeX + 24) {
           bKeys.left = true;
           bKeys.right = false;
-        } else if (botCenterX < targetMountX - 60) {
-          bKeys.right = true;
-          bKeys.left = false;
-        }
-      } else if (isA4) {
-        // Natychmiast steruj w strone platformy pokladu (centrum X: 1600), aby nie wpasc do oceanu
-        if (botCenterX > 1650) {
-          bKeys.left = true;
-          bKeys.right = false;
-        } else if (botCenterX < 1550) {
+        } else if (botCenterX < targetLedgeX - 24) {
           bKeys.right = true;
           bKeys.left = false;
         }
       }
-    }
 
-    // E. Klasa Lekka: RAPTOR - Aerial Superiority, Kiting i Hovering
-    if (isRaptor && diffCfg.kitingEnabled !== false) {
-      if (targetEnemy && !targetEnemy.isDead) {
-        // Kiting w zwarciu: ucieczka w gore i w tyl przed wrogiem
+      if ((botTarget.vy || 0) > -0.4 || botTarget.y > targetLedgeY + 30) {
+        wantsJetpack = true;
+      } else if ((botTarget.vy || 0) < -1.8) {
+        // Impulsowanie (2 klatki ciagu / 1 przerwy) dla oszczedzania paliwa w locie ku polce
+        if (brain) {
+          brain.rescuePulseCounter = (brain.rescuePulseCounter + 1) % 3;
+          wantsJetpack = brain.rescuePulseCounter !== 2;
+        } else {
+          wantsJetpack = true;
+        }
+      } else {
+        wantsJetpack = true;
+      }
+    } else if (hasFuelReserve) {
+      // 2. Zwykly ruch (tylko gdy paliwo > 28% rezerwy)
+      if ((targetY < botTarget.y - 52 && !isUnderFigure) || shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5)) {
+        wantsJetpack = true;
+      }
+
+      if (isRaptor && diffCfg.kitingEnabled !== false && targetEnemy && !targetEnemy.isDead) {
         if (distToEnemy < 125 && !isUnderFigure) {
           bKeys.up = true;
           wantsJetpack = true;
-          if (targetEnemy.x > botCenterX) {
-            bKeys.left = true;
-            bKeys.right = false;
-          } else {
-            bKeys.right = true;
-            bKeys.left = false;
+          if (!brain || !brain.edgeCliffAhead) {
+            if (targetEnemy.x > botCenterX) {
+              bKeys.left = true;
+              bKeys.right = false;
+            } else {
+              bKeys.right = true;
+              bKeys.left = false;
+            }
           }
-        }
-        // Utrzymywanie przewagi wysokosci i zawis
-        else if (botTarget.y > targetEnemy.y - 110 && !isUnderFigure) {
+        } else if (botTarget.y > targetEnemy.y - 110 && !isUnderFigure) {
           wantsJetpack = true;
         }
         if (botTarget.y < targetEnemy.y - 60 && (botTarget.vy || 0) > 0.1 && !isUnderFigure) {
@@ -269,7 +278,7 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     botTarget.isJetpacking = true;
     botTarget.jetpackPower = 1.0;
     botTarget.vy = Math.max(-6.8, (botTarget.vy || 0) - 0.72);
-    botTarget.jetFuel = Math.max(0, (botTarget.jetFuel || 0) - 0.70);
+    botTarget.jetFuel = Math.max(0, curFuel - 0.70);
 
     const nozzle = getJetpackNozzlePos(botTarget);
     const flameCol = (botTarget.team === 'CYAN') ? '#00e5ff' : '#f97316';
@@ -282,34 +291,54 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
 }
 
 /**
- * Strafe bojowy i taktyczne kucanie w walce
+ * Strafe bojowy skalowany po trudnosci oraz bezpieczny wzgledem krawedzi
  */
-export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, { distToEnemy }) {
-  if (targetEnemy && !targetEnemy.isDead) {
-    // W trybie bojowym: taktyczne manewry w zaleznosci od posiadanej broni
-    if (botTarget.idleDecisionTimer <= 0) {
-      botTarget.idleDecisionTimer = Math.floor(Math.random() * 45 + 30);
-      if (botTarget.currentWeapon === WEAPONS.SNIPER) {
-        // Snajper kuca dla stabilizacji celownika laserowego
-        if (distToEnemy > 280 && Math.random() < 0.45) {
-          bKeys.down = true;
-          botTarget.crouchTimer = Math.floor(Math.random() * 35 + 25);
-        }
-      } else if (botTarget.currentWeapon === WEAPONS.AK47) {
-        // Karabinek szturmowy: krotkie serie strafe lewo-prawo
-        botTarget.strafeDir = Math.random() < 0.5 ? -1 : 1;
-        botTarget.strafeTimer = Math.floor(Math.random() * 16 + 10);
-      }
-    }
+export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, ctx) {
+  const { distToEnemy, diffCfg, brain, currentArenaId, checkLookAheadEdge } = ctx;
+  if (!targetEnemy || targetEnemy.isDead) return;
+  if (brain && (brain.rescueActive || brain.hazardActive || brain.unstuckActionTimer > 0)) return;
+  if (brain && !brain.hasLos) return;
 
-    if (botTarget.strafeTimer > 0) {
-      if (botTarget.strafeDir > 0) {
-        bKeys.right = true;
-        bKeys.left = false;
-      } else if (botTarget.strafeDir < 0) {
-        bKeys.left = true;
-        bKeys.right = false;
+  const strafeFreq = diffCfg?.strafeFreq ?? 0.6;
+  if (botTarget.idleDecisionTimer <= 0) {
+    botTarget.idleDecisionTimer = Math.floor(Math.random() * 38 + 24);
+    if (botTarget.currentWeapon === WEAPONS.SNIPER) {
+      if (distToEnemy > 280 && Math.random() < 0.45) {
+        bKeys.down = true;
+        botTarget.crouchTimer = Math.floor(Math.random() * 35 + 25);
+      } else {
+        botTarget.strafeDir = 0;
+        botTarget.strafeTimer = 0;
       }
+    } else if (Math.random() < strafeFreq) {
+      botTarget.strafeDir = Math.random() < 0.5 ? -1 : 1;
+      botTarget.strafeTimer = Math.floor(Math.random() * 16 + 10);
+      if (diffCfg?.level === 3 && botTarget.onGround && !botTarget.isJumping && Math.random() < 0.25 && (botTarget.jetFuel || 0) > 45) {
+        bKeys.up = true;
+      }
+    } else {
+      botTarget.strafeDir = 0;
+      botTarget.strafeTimer = 0;
+    }
+  }
+
+  if (botTarget.strafeTimer > 0 && botTarget.strafeDir !== 0) {
+    let dir = botTarget.strafeDir;
+    if (typeof checkLookAheadEdge === 'function' && botTarget.onGround && checkLookAheadEdge(botTarget, dir, currentArenaId)) {
+      dir = -dir;
+      if (checkLookAheadEdge(botTarget, dir, currentArenaId)) {
+        botTarget.strafeDir = 0;
+        botTarget.strafeTimer = 0;
+        return;
+      }
+      botTarget.strafeDir = dir;
+    }
+    if (dir > 0) {
+      bKeys.right = true;
+      bKeys.left = false;
+    } else {
+      bKeys.left = true;
+      bKeys.right = false;
     }
   }
 }
@@ -322,9 +351,8 @@ export function tryBotSpartanKick(botTarget, targetEnemy, ctx, deps) {
   const { executeReleaseKick } = deps;
 
   if (targetEnemy && !targetEnemy.isDead) {
-    // Tryb Deathmatch: Spartan Kick wrecz we wroga
     const isTargetVulnerableToKick = !(targetEnemy.staggerTimer > 0) && !((targetEnemy.staggerImmunityTimer || 0) > 0) && !targetEnemy.isProne;
-    const distToEnemyFromHip = Math.hypot((targetEnemy.x + targetEnemy.w / 2) - hipX, (targetEnemy.y + targetEnemy.h / 2) - hipY);
+    const distToEnemyFromHip = Math.hypot((targetEnemy.x + (targetEnemy.w || 24) / 2) - hipX, (targetEnemy.y + (targetEnemy.h || 70) / 2) - hipY);
     if (distToEnemyFromHip <= hitReach + 20 && isTargetVulnerableToKick) {
       if (!botTarget.isCharging && botTarget.kickState === 'IDLE' && botTarget.kickCooldown <= 0) {
         if (Math.random() < (diffCfg.kickChance !== undefined ? diffCfg.kickChance : 0.70)) {

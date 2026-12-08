@@ -44,6 +44,7 @@ function getKeys() {
 
 export const activeCarePackages = [];
 export const activeFlares = [];
+killstreakState.activeCarePackages = activeCarePackages;
 
 registerVtolDeliveryTouchdownHandler((drop) => {
   const crate = activeCarePackages.find(c => c && c.id === drop.crateId);

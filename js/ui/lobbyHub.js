@@ -14,12 +14,15 @@ import {
   DEATHMATCH_MODES
 } from '../deathmatch/index.js';
 import {
+  DEFAULT_OPEN_MATCH_DIFFICULTY,
   getBotCount,
   getBotDifficulty,
   isBotEnabled,
   setBotCount,
   setBotDifficulty,
-  setBotEnabled
+  setBotEnabled,
+  normalizeBotDifficulty,
+  enforceOpenMatchBotDifficulty
 } from '../bot.js';
 import { normalizeActiveGameMode } from '../gameModes.js';
 import { syncDevBotButtonUI } from '../dev/devPanel.js';
@@ -41,6 +44,7 @@ import {
   createDedicatedRoom,
   joinDedicatedRoomByCode,
   setDedicatedRoomVisibility,
+  setDedicatedRoomBotDifficulty,
   cancelDedicatedMatchmaking,
   enterMultiplayerMatch,
   getNetworkPingInfo
@@ -72,6 +76,7 @@ export const lobbyHubState = {
   roomArenaId: 'ARENA_1',
   roomMode: 'TDM', // 'TDM' | 'FFA'
   roomVisibility: loadSavedVisibility(), // 'private' | 'public'
+  privateBotDifficulty: getBotDifficulty(),
   pendingRoomCode: '',
   lastRandomArenaId: null,
   heroDummyPlayer: null,
@@ -181,6 +186,44 @@ function renderRoomPlayersList() {
   });
 }
 
+export function applyLobbyBotDifficultyPolicy() {
+  const inRoom = isRoomSessionActive();
+  const useWs = !!(wsState && wsState.connected && wsState.roomId);
+  let isPrivateFlow = false;
+
+  if (inRoom) {
+    isPrivateFlow = useWs ? (wsState.visibility === 'private') : (lobbyHubState.roomVisibility === 'private');
+  } else if (lobbyHubState.activeTab === 'room') {
+    isPrivateFlow = (lobbyHubState.roomVisibility === 'private');
+  }
+
+  const quickDiffBox = document.getElementById('lobby-quick-bots-diff-box');
+  if (quickDiffBox) {
+    quickDiffBox.style.display = 'none';
+  }
+
+  const roomDiffBox = document.getElementById('lobby-room-bot-diff-box');
+  if (roomDiffBox) {
+    roomDiffBox.style.display = (!inRoom && isPrivateFlow) ? 'flex' : 'none';
+  }
+
+  const activeDiff = isPrivateFlow
+    ? normalizeBotDifficulty((inRoom && useWs && wsState.botDifficulty) ? wsState.botDifficulty : lobbyHubState.privateBotDifficulty)
+    : enforceOpenMatchBotDifficulty();
+
+  if (isPrivateFlow) {
+    setBotDifficulty(activeDiff, { skipStorage: true });
+  }
+
+  document.querySelectorAll('[data-room-bot-diff]').forEach((btn) => {
+    btn.disabled = !isBotEnabled();
+    btn.style.opacity = isBotEnabled() ? '1' : '0.45';
+    btn.classList.toggle('active', btn.dataset.roomBotDiff === activeDiff);
+  });
+
+  return { isPrivateFlow, activeDiff };
+}
+
 export function syncQuickMatchPane(ui = lobbyHubState._uiRef) {
   const mode = lobbyHubState.quickMode;
   document.querySelectorAll('#lobby-quick-modes-grid .lobby-mode-card').forEach((card) => {
@@ -200,14 +243,8 @@ export function syncQuickMatchPane(ui = lobbyHubState._uiRef) {
     btn.classList.toggle('active', btn.dataset.quickSource === lobbyHubState.quickSource);
   });
 
-  const diffBox = document.getElementById('lobby-quick-bots-diff-box');
-  if (diffBox) {
-    diffBox.style.display = (lobbyHubState.quickSource === 'bots') ? 'flex' : 'none';
-  }
-  const curDiff = getBotDifficulty();
-  document.querySelectorAll('#dm-diff-toggle-group button').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.botDiff === curDiff);
-  });
+  // Szybki mecz / otwarty mecz wymusza twardo poziom 2 i ukrywa selektor trudnosci
+  applyLobbyBotDifficultyPolicy();
 
   const launchBtn = document.getElementById('btn-arena-launch');
   const btnText = launchBtn ? launchBtn.querySelector('.btn-text') : null;
@@ -293,6 +330,7 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       btn.style.opacity = botActive ? '1' : '0.45';
       btn.classList.toggle('active', parseInt(btn.dataset.roomBotCount, 10) === botCnt);
     });
+    applyLobbyBotDifficultyPolicy();
   } else {
     const useWs = !!(wsState && wsState.connected && wsState.roomId);
     const codeVal = document.getElementById('lobby-room-code-val');
@@ -304,6 +342,8 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       ? (wsState.visibility === 'open')
       : (lobbyHubState.roomVisibility === 'public');
 
+    const { activeDiff } = applyLobbyBotDifficultyPolicy();
+
     const metaStrip = document.getElementById('lobby-room-meta-strip');
     if (metaStrip) {
       const effectiveArena = (useWs && wsState.arenaId) ? wsState.arenaId : lobbyHubState.roomArenaId;
@@ -314,6 +354,10 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       const visText = isOpenVis
         ? 'OTWARTY (MATCHMAKING)'
         : 'PRYWATNY (TYLKO KOD / LINK)';
+      const diffLevelNum = activeDiff === 'easy' ? 1 : (activeDiff === 'hard' ? 3 : 2);
+      const liveDiffHtml = (!isOpenVis && isHost)
+        ? `<span class="lobby-meta-pill" id="lobby-room-live-diff-group" style="display:inline-flex;gap:4px;align-items:center;">BOTY: <button type="button" class="lobby-seg-btn${activeDiff === 'easy' ? ' active' : ''}" data-room-live-diff="easy" style="padding:2px 6px;">1</button><button type="button" class="lobby-seg-btn${activeDiff === 'medium' ? ' active' : ''}" data-room-live-diff="medium" style="padding:2px 6px;">2</button><button type="button" class="lobby-seg-btn${activeDiff === 'hard' ? ' active' : ''}" data-room-live-diff="hard" style="padding:2px 6px;">3</button></span>`
+        : `<span class="lobby-meta-pill">BOTY POZIOM: ${diffLevelNum}</span>`;
       const toggleVisHtml = (useWs && isHost)
         ? `<button type="button" id="lobby-room-live-vis-btn" class="lobby-meta-pill" style="cursor:pointer;border-color:#00e5ff;color:#e0f2fe;">ZMIEN NA: ${isOpenVis ? 'PRYWATNY' : 'OTWARTY'}</button>`
         : '';
@@ -321,6 +365,7 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
         <span class="lobby-meta-pill">MAPA: ${arenaInfo.name}</span>
         <span class="lobby-meta-pill">TRYB: ${effectiveMode}</span>
         <span class="lobby-meta-pill">WIDOCZNOSC: ${visText}</span>
+        ${liveDiffHtml}
         ${toggleVisHtml}
       `;
     }
@@ -385,6 +430,8 @@ export function syncLobbyHubUI(ui = lobbyHubState._uiRef) {
     syncQuickMatchPane(ui);
   } else if (activeTab === 'room') {
     syncCreateRoomPane(ui);
+  } else {
+    applyLobbyBotDifficultyPolicy();
   }
 
   renderLobbyHeroPreview(ui);
@@ -419,6 +466,7 @@ export function openLobbyTab(tabId = 'quick', options = {}) {
 
 function startQuickMatchFlow(ui) {
   applyLobbyModeToEngine(ui, lobbyHubState.quickMode);
+  enforceOpenMatchBotDifficulty();
   const chosenArenaId = pickRandomActiveArenaId();
   const classId = (ui && ui.selectedClassId) || window.player?.currentClass?.id || 'STRIKER';
   const gameMode = normalizeActiveGameMode(lobbyHubState.quickMode).toLowerCase();
@@ -471,6 +519,14 @@ function startQuickMatchFlow(ui) {
 
 function startCustomRoomMatch(ui) {
   applyLobbyModeToEngine(ui, lobbyHubState.roomMode);
+  const useWs = !!(wsState && wsState.connected && wsState.roomId);
+  const isPrivate = useWs ? (wsState.visibility === 'private') : (lobbyHubState.roomVisibility === 'private');
+  if (isPrivate) {
+    const privDiff = useWs && wsState.botDifficulty ? wsState.botDifficulty : lobbyHubState.privateBotDifficulty;
+    setBotDifficulty(privDiff, { skipStorage: true });
+  } else {
+    enforceOpenMatchBotDifficulty();
+  }
   const arenaId = normalizeLobbyArenaId(wsState?.connected && wsState.arenaId ? wsState.arenaId : lobbyHubState.roomArenaId);
   const classId = (ui && ui.selectedClassId) || window.player?.currentClass?.id || 'STRIKER';
 
@@ -682,6 +738,19 @@ export function initLobbyHub(ui) {
       playUiClick();
       lobbyHubState.roomVisibility = btn.dataset.roomVisibility === 'public' ? 'public' : 'private';
       try { localStorage.setItem(ROOM_VISIBILITY_KEY, lobbyHubState.roomVisibility); } catch (_) {}
+      applyLobbyBotDifficultyPolicy();
+      syncCreateRoomPane(ui);
+    });
+  });
+
+  document.querySelectorAll('[data-room-bot-diff]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (lobbyHubState.roomVisibility !== 'private') return;
+      playUiClick();
+      const diff = normalizeBotDifficulty(btn.dataset.roomBotDiff);
+      lobbyHubState.privateBotDifficulty = diff;
+      setBotDifficulty(diff);
+      applyLobbyBotDifficultyPolicy();
       syncCreateRoomPane(ui);
     });
   });
@@ -711,6 +780,15 @@ export function initLobbyHub(ui) {
   const metaStrip = document.getElementById('lobby-room-meta-strip');
   if (metaStrip) {
     metaStrip.addEventListener('click', (e) => {
+      const liveDiffBtn = e.target && e.target.closest ? e.target.closest('[data-room-live-diff]') : null;
+      if (liveDiffBtn && wsState && wsState.connected && wsState.isHost && wsState.visibility === 'private') {
+        playUiClick();
+        const nextDiff = normalizeBotDifficulty(liveDiffBtn.dataset.roomLiveDiff);
+        lobbyHubState.privateBotDifficulty = nextDiff;
+        setDedicatedRoomBotDifficulty(nextDiff);
+        syncCreateRoomPane(ui);
+        return;
+      }
       const visBtn = e.target && e.target.closest ? e.target.closest('#lobby-room-live-vis-btn') : null;
       if (!visBtn) return;
       if (!wsState || !wsState.connected || !wsState.isHost) return;
@@ -719,6 +797,7 @@ export function initLobbyHub(ui) {
       lobbyHubState.roomVisibility = nextVis === 'open' ? 'public' : 'private';
       try { localStorage.setItem(ROOM_VISIBILITY_KEY, lobbyHubState.roomVisibility); } catch (_) {}
       setDedicatedRoomVisibility(nextVis);
+      applyLobbyBotDifficultyPolicy();
       syncCreateRoomPane(ui);
     });
   }
@@ -738,12 +817,16 @@ export function initLobbyHub(ui) {
       const visibility = lobbyHubState.roomVisibility === 'public' ? 'open' : 'private';
       const botFillEnabled = isBotEnabled();
       const targetBotCount = botFillEnabled ? getBotCount() : 0;
+      const roomBotDifficulty = visibility === 'private'
+        ? normalizeBotDifficulty(lobbyHubState.privateBotDifficulty)
+        : enforceOpenMatchBotDifficulty();
       createDedicatedRoom(getEffectivePlayerNick(), {
         arenaId,
         gameMode,
         visibility,
         botFillEnabled,
         targetBotCount,
+        botDifficulty: roomBotDifficulty,
         inProgress: false,
         onRoomError: (errMsg) => {
           const desc = document.querySelector('#lobby-room-create-pane .lobby-mode-desc');

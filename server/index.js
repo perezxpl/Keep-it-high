@@ -16,6 +16,18 @@ const HEARTBEAT_INTERVAL_MS = 15000;
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 5;
+const OPEN_ROOM_BOT_DIFFICULTY = 'medium';
+
+function normalizeServerBotDifficulty(raw) {
+  if (raw === 1 || raw === '1' || raw === 'easy' || raw === 'latwy' || raw === 'rekrut') return 'easy';
+  if (raw === 3 || raw === '3' || raw === 'hard' || raw === 'trudny' || raw === 'veteran' || raw === 'elita') return 'hard';
+  return OPEN_ROOM_BOT_DIFFICULTY;
+}
+
+function resolveEffectiveRoomBotDifficulty(visibility, requestedDiff) {
+  if (visibility !== 'private') return OPEN_ROOM_BOT_DIFFICULTY;
+  return normalizeServerBotDifficulty(requestedDiff);
+}
 
 // Rejestr aktywnych pokojow meczowych: key = code (5 znakow), value = GameRoom
 const rooms = new Map();
@@ -145,6 +157,8 @@ class GameRoom {
     this.gameMode = normalizeGameMode(options.gameMode || mode);
     this.mode = (this.gameMode === 'ffa') ? 'FFA' : 'TEAMS';
     this.visibility = (options.visibility === 'private') ? 'private' : 'open';
+    this.privateBotDifficulty = normalizeServerBotDifficulty(options.botDifficulty);
+    this.botDifficulty = resolveEffectiveRoomBotDifficulty(this.visibility, options.botDifficulty);
     this.inProgress = !!options.inProgress;
     this.status = this.inProgress ? 'PLAYING' : 'LOBBY';
     this.maxPlayers = Math.max(2, Math.min(MAX_PLAYERS_PER_MATCH, parseInt(options.maxPlayers, 10) || MAX_PLAYERS_PER_MATCH));
@@ -359,6 +373,7 @@ const server = http.createServer((req, res) => {
       inProgress: r.inProgress,
       players: `${r.count}/${r.maxPlayers}`,
       botCount: r.botCount,
+      botDifficulty: r.botDifficulty,
       status: r.status
     });
   }
@@ -511,6 +526,7 @@ wss.on('connection', (ws, req) => {
       inProgress: room.inProgress,
       botFillEnabled: room.botFillEnabled,
       targetBotCount: room.targetBotCount,
+      botDifficulty: room.botDifficulty,
       slotIndex,
       team,
       isHost,
@@ -613,13 +629,15 @@ wss.on('connection', (ws, req) => {
           ? msg.targetBotCount
           : null;
         const inProgress = !!msg.inProgress;
+        const botDifficulty = resolveEffectiveRoomBotDifficulty(visibility, msg.botDifficulty);
 
         const room = new GameRoom(code, arenaId, gameMode === 'ffa' ? 'FFA' : 'TEAMS', {
           gameMode,
           visibility,
           botFillEnabled,
           targetBotCount,
-          inProgress
+          inProgress,
+          botDifficulty
         });
         rooms.set(code, room);
 
@@ -685,6 +703,7 @@ wss.on('connection', (ws, req) => {
         const room = connState.currentRoom;
         if (!room || room.hostId !== socketId) return;
         room.visibility = (msg.visibility === 'open') ? 'open' : 'private';
+        room.botDifficulty = resolveEffectiveRoomBotDifficulty(room.visibility, room.privateBotDifficulty);
         room.broadcast({
           type: 'ROOM_UPDATED',
           roomId: room.id,
@@ -695,11 +714,38 @@ wss.on('connection', (ws, req) => {
           mode: room.mode,
           gameMode: room.gameMode,
           botFillEnabled: room.botFillEnabled,
-          targetBotCount: room.targetBotCount
+          targetBotCount: room.targetBotCount,
+          botDifficulty: room.botDifficulty
         });
         if (room.visibility === 'open') {
           drainSearchingQueueIntoRoom(room);
         }
+        break;
+      }
+
+      // 1C2. ZMIANA TRUDNOSCI BOTOW PRZEZ HOSTA (WYLACZNIE W POKOJU PRYWATNYM)
+      case 'SET_ROOM_BOT_DIFFICULTY': {
+        const room = connState.currentRoom;
+        if (!room || room.hostId !== socketId) return;
+        if (room.visibility === 'private') {
+          room.privateBotDifficulty = normalizeServerBotDifficulty(msg.botDifficulty);
+          room.botDifficulty = room.privateBotDifficulty;
+        } else {
+          room.botDifficulty = OPEN_ROOM_BOT_DIFFICULTY;
+        }
+        room.broadcast({
+          type: 'ROOM_UPDATED',
+          roomId: room.id,
+          code: room.code,
+          visibility: room.visibility,
+          inProgress: room.inProgress,
+          arenaId: room.arenaId,
+          mode: room.mode,
+          gameMode: room.gameMode,
+          botFillEnabled: room.botFillEnabled,
+          targetBotCount: room.targetBotCount,
+          botDifficulty: room.botDifficulty
+        });
         break;
       }
 
@@ -772,7 +818,8 @@ wss.on('connection', (ws, req) => {
               gameMode,
               visibility: 'open',
               botFillEnabled: true,
-              inProgress: false
+              inProgress: false,
+              botDifficulty: OPEN_ROOM_BOT_DIFFICULTY
             });
             rooms.set(code, room);
             joinPlayerIntoRoom(waitingPeer.ws, waitingPeer.socketId, waitingPeer.connState, room, waitingPeer);
@@ -806,7 +853,8 @@ wss.on('connection', (ws, req) => {
           visibility: 'open',
           botFillEnabled: (msg.botFillEnabled !== undefined) ? !!msg.botFillEnabled : true,
           targetBotCount: (typeof msg.targetBotCount === 'number') ? msg.targetBotCount : null,
-          inProgress: !!msg.inProgress
+          inProgress: !!msg.inProgress,
+          botDifficulty: OPEN_ROOM_BOT_DIFFICULTY
         });
         rooms.set(code, room);
         joinPlayerIntoRoom(ws, socketId, connState, room, playerInfo);
@@ -887,6 +935,7 @@ wss.on('connection', (ws, req) => {
           inProgress: room.inProgress,
           botFillEnabled: room.botFillEnabled,
           targetBotCount: room.targetBotCount,
+          botDifficulty: room.botDifficulty,
           senderId: socketId,
           slotIndex: connState.currentSlot
         };
@@ -934,6 +983,7 @@ wss.on('connection', (ws, req) => {
           ...msg,
           arenaId: room.arenaId,
           inProgress: room.inProgress,
+          botDifficulty: room.botDifficulty,
           senderId: socketId,
           slotIndex: connState.currentSlot
         }, socketId);

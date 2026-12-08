@@ -91,7 +91,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/hazards/` — `state.js`, `logic.js`, `renderer.js`, `index.js`.
 
 ### AI, Boty, Zombie i Sieć (`js/bot*.js`, `js/zombie/`, `js/network*.js`)
-- `js/bot.js` (wspierany przez `js/botTargeting.js`, `js/botCombat.js`) i `js/botNavigation.js` — profile i klasy botów, celowanie/strzelanie, walka/umiejętności klasowe oraz uwalnianie spod przeszkód i konstrukcji.
+- `js/bot.js` (wspierany przez `js/botTargeting.js`, `js/botCombat.js`, `js/botSensors.js`) i `js/botNavigation.js` — profile i klasy botów, czujniki geometrii/LOS/zagrożeń/łupów, celowanie/strzelanie, walka/umiejętności klasowe oraz uwalnianie spod przeszkód i konstrukcji.
 - `js/zombie/` — `state.js`, `logic.js`, `renderer.js`, `network.js`, `index.js`.
 - `js/network.js` (fasada dla `js/network/`: `state.js`, `senders.js`, `combatSync.js`, `peerSession.js`, `handlers.js`, `backfill.js`, `ping.js`, `interpolation.js`), `js/networkMatch.js`, `js/networkPlayers.js`, `js/networkQueue.js`, `js/networkUI.js`, `js/networkWebSocket.js` (wspierany przez `js/network/wsTransport.js`, `js/network/wsPingProbe.js`) — P2P WebRTC (PeerJS), WebSocket (kody pokoi, matchmaking, Join-in-Progress, RTT ping), bufor interpolacji migawek i predykcji, backfill botów, lobby i synchronizacja.
 

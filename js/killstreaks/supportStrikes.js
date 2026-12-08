@@ -47,6 +47,7 @@ import {
   resolveArena1AirstrikeSurfaceY,
   triggerArena1AirshipStrike
 } from '../arenas/arena1/airshipCombat.js';
+import { killstreakState } from './state.js';
 
 registerVtolAirstrikeDetonator((expX, expY, radius, owner, combatants, opts) => {
   detonateGrenadeExplosion(expX, expY, radius, owner, expY, ARENA_PLATFORMS, null, combatants, null, 'MORTAR', opts);
@@ -54,6 +55,7 @@ registerVtolAirstrikeDetonator((expX, expY, radius, owner, combatants, opts) => 
 
 export const activeMortarStrikes = [];
 export const activeAttackDrones = [];
+killstreakState.activeMortarStrikes = activeMortarStrikes;
 
 // Wspoldzielony bufor opcji renderu drona (ZERO alokacji co klatke)
 const _droneDrawOpts = {
