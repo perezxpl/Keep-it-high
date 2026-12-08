@@ -223,7 +223,7 @@ export const ARENA_1_MOUNTAINS = [
       { x: 1857, y: 831 }
     ],
     bottomPoints: [
-      { x: 1886, y: 859 },
+      { x: 1883, y: 857 },
       { x: 1846, y: 922 },
       { x: 1792, y: 1020 },
       { x: 1706, y: 1139 },
@@ -383,7 +383,7 @@ export const ARENA_1_MOUNTAINS = [
       { x: 1188, y: 1887 },
       { x: 1259, y: 1887 },
       { x: 1393, y: 1886 },
-      { x: 1545, y: 1887 }
+      { x: 1558, y: 1890 }
     ],
     bottomPoints: [
       { x: 1545, y: 1944 },
@@ -742,31 +742,31 @@ export const ARENA_1_VINE_CHAINS = [
   buildCatenaryVineChain({
     id: 'a1_vine_north_to_east',
     name: 'Liana: Polnocny Szczyt -> Wschodni Klif',
-    x1: 1882,
-    y1: 857,
+    x1: 1859,
+    y1: 835,
     x2: 2515,
     y2: 438,
-    sag: 185,
+    sag: 128,
     segmentCount: 5
   }),
   buildCatenaryVineChain({
     id: 'a1_vine_west_to_torn',
     name: 'Liana: Zachodni Bastion -> Rozerwana Gora',
-    x1: 1538,
-    y1: 1887,
+    x1: 1557,
+    y1: 1888,
     x2: 2074,
     y2: 2185,
-    sag: 113,
+    sag: 87,
     segmentCount: 5
   }),
   buildCatenaryVineChain({
     id: 'a1_vine_roots_to_se',
     name: 'Liana: Dolna Gora Korzeni -> Masyw SE',
-    x1: 1824,
-    y1: 2984,
-    x2: 2290,
+    x1: 1819,
+    y1: 2980,
+    x2: 2289,
     y2: 3186,
-    sag: 150,
+    sag: 77,
     segmentCount: 5
   })
 ];
