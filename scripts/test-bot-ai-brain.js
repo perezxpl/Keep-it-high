@@ -120,6 +120,8 @@ const {
   applyBotClassAndConfig
 } = await import('../js/bot.js');
 const { ensureBotBrainState, checkLookAheadEdge, evaluateLookAheadEdge, checkOverheadClearance } = await import('../js/botSensors.js');
+const { resolveBotModeObjective } = await import('../js/botNavigation.js');
+const { setDeathmatchMode, DEATHMATCH_MODES } = await import('../js/deathmatch/state.js');
 const { lobbyHubState, applyLobbyBotDifficultyPolicy } = await import('../js/ui/lobbyHub.js');
 const { wsState } = await import('../js/networkWebSocket.js');
 
@@ -660,7 +662,74 @@ async function run() {
     }
   }
 
-  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, nawisy, DROP_DOWN, CLIMB_AROUND, GAP_CROSS, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
+  console.log('--- TEST 11: Makro-cel z trybu gry (TDM / FFA / fallback centrum / rozproszenie 3 sojusznikow) ---');
+  {
+    setBotDifficulty('medium');
+    for (const modeKey of [DEATHMATCH_MODES.TDM, DEATHMATCH_MODES.FFA]) {
+      setDeathmatchMode(modeKey);
+      const scoutBot = createBotInstance(0, true);
+      applyBotClassAndConfig(scoutBot, 'STRIKER', modeKey === DEATHMATCH_MODES.FFA ? 'FFA_BOT_1' : 'ORANGE');
+      const startX = 3860;
+      const startY = 315;
+      resetCombatant(scoutBot, startX, startY, scoutBot.team, -1);
+
+      const farEnemy = createBotInstance(1, true);
+      resetCombatant(farEnemy, 590, 670, modeKey === DEATHMATCH_MODES.FFA ? 'FFA_BOT_2' : 'CYAN', 1);
+
+      updateBotBrain(null, farEnemy, 3960, () => {}, scoutBot, [farEnemy, scoutBot]);
+      const br = ensureBotBrainState(scoutBot);
+      assert.ok(br.modeObjective && br.modeObjective.active, `[${modeKey}] brain.modeObjective musi byc aktywny`);
+      assert.strictEqual(br.modeObjective.kind, 'HUNT_ENEMY', `[${modeKey}] Makro-cel musi wskazywac na wroga na drugiej stronie mapy`);
+      assert.ok(br.modeObjective.x >= 220 && br.modeObjective.x <= 3780, `[${modeKey}] Makro-cel nie moze wskazywac w martwy rog mapy (x=${br.modeObjective.x})`);
+
+      for (let f = 0; f < 30; f++) {
+        farEnemy.x = 590;
+        farEnemy.y = 670;
+        farEnemy.vx = 0;
+        farEnemy.vy = 0;
+        farEnemy.isDead = false;
+        farEnemy.hp = 100;
+        updateBotBrain(null, farEnemy, 3960, () => {}, scoutBot, [farEnemy, scoutBot]);
+        checkPlayerPlatformLanding(scoutBot, 3960);
+      }
+      assert.ok(scoutBot.x < startX - 60, `[${modeKey}] Bot na skrajnej wyspie musi aktywnie ruszyc w strone makro-celu (x=${Math.round(scoutBot.x)} vs ${startX})`);
+    }
+
+    // TDM: 3 sojusznicze boty dostaja zroznicowane makro-cele (rozproszenie bez zbijania w jeden punkt)
+    setDeathmatchMode(DEATHMATCH_MODES.TDM);
+    const tdmAllies = [0, 1, 2].map((idx) => {
+      const a = createBotInstance(idx, true);
+      applyBotClassAndConfig(a, 'STRIKER', 'ORANGE');
+      resetCombatant(a, 3860, 315, 'ORANGE', -1);
+      return a;
+    });
+    const enemyA = createBotInstance(3, true);
+    resetCombatant(enemyA, 1100, 1820, 'CYAN', 1);
+    const enemyB = createBotInstance(4, true);
+    resetCombatant(enemyB, 1450, 1820, 'CYAN', 1);
+
+    for (let i = 0; i < tdmAllies.length; i++) {
+      updateBotBrain(null, enemyA, 3960, () => {}, tdmAllies[i], [enemyA, enemyB, tdmAllies[0], tdmAllies[1], tdmAllies[2]]);
+    }
+    const objXs = tdmAllies.map((a) => Math.round(ensureBotBrainState(a).modeObjective.x));
+    const uniqueXCount = new Set(objXs).size;
+    assert.ok(uniqueXCount >= 2, `3 sojusznicze boty TDM musza dostac zroznicowane cele X (otrzymano: ${objXs.join(', ')})`);
+
+    // Fallback gdy wszyscy wrogowie sie respawnuja + sprawdzenie celu strefowego
+    const fallbackBrain = ensureBotBrainState(tdmAllies[0]);
+    fallbackBrain.modeObjective.active = false;
+    const fbObj = resolveBotModeObjective(tdmAllies[0], fallbackBrain, [], tdmAllies.slice(1), { arenaId: 'ARENA_1', mode: 'TDM', worldWidth: 4000, centerX: 2000, centerY: 1850 });
+    assert.strictEqual(fbObj.kind, 'PATROL_CENTER');
+    assert.ok(fbObj.x >= 1800 && fbObj.x <= 2200, `Fallback musi kierowac ku centrum areny, nie w rog (x=${fbObj.x})`);
+
+    fallbackBrain.modeObjective.active = false;
+    const zoneObj = resolveBotModeObjective(tdmAllies[1], fallbackBrain, [], [], { arenaId: 'ARENA_1', mode: 'ZONE', worldWidth: 4000, objectiveZone: { active: true, id: 'hill_1', x: 2050, y: 1850 } });
+    assert.strictEqual(zoneObj.kind, 'MODE_ZONE');
+
+    console.log(`[TEST 11] TDM/FFA modeObjective aktywne, rozproszenie 3 sojusznikow X=[${objXs.join(', ')}], fallback=${Math.round(fbObj.x)}`);
+  }
+
+  console.log('\n[SUKCES] Wszystkie testy mozgu AI botow (3 poziomy, RECOVER, nawisy, DROP_DOWN, CLIMB_AROUND, GAP_CROSS, modeObjective, LOS, RPG, zagrozenia, prywatny vs otwarty) przeszly!');
 }
 
 run().catch((err) => {

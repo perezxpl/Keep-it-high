@@ -13,7 +13,8 @@ import {
   applyFacingHysteresis,
   findGapCrossIslandTarget,
   hasAnyAliveEnemy,
-  resolvePatrolTarget,
+  fillBotModeInputs,
+  resolveBotModeObjective,
   updateCornerEscapeAndAllySeparation
 } from './botNavigation.js';
 import {
@@ -715,6 +716,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   if (brain.hazardActive) brain.hazardDelayCounter++;
   else brain.hazardDelayCounter = 0;
 
+  const modeArenaCtx = fillBotModeInputs(botTarget, humanPlayer, allCombatants, currentArenaId, brain);
+  const modeObj = resolveBotModeObjective(botTarget, brain, brain._enemiesScratch, brain._teammatesScratch, modeArenaCtx);
+
   selectBotWeaponForRange(botTarget, distToEnemy, {
     isRaptor,
     isEnforcer,
@@ -852,8 +856,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       const arenaW = getArenaHorizontalWidth(currentArenaId);
       if (!brain.hasLos) {
         brain.state = 'FLANK';
-        const goalX = brain.memoryTimer > 0 ? brain.lastKnownX : enemyX;
-        const goalY = brain.memoryTimer > 0 ? brain.lastKnownY : targetEnemy.y;
+        const useModeGoal = !!(brain.memoryTimer <= 0 && modeObj && modeObj.active && (modeObj.kind === 'SUPPLY' || distToEnemy > 380));
+        const goalX = useModeGoal ? modeObj.x : (brain.memoryTimer > 0 ? brain.lastKnownX : enemyX);
+        const goalY = useModeGoal ? modeObj.y : (brain.memoryTimer > 0 ? brain.lastKnownY : targetEnemy.y);
         const dyToGoal = goalY - botTarget.y;
 
         if (dyToGoal > 95) {
@@ -913,12 +918,39 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       }
     } else {
       brain.state = 'PATROL';
-      brain.verticalFlankMode = 'NONE';
       if (brain.backstabReactTimer > 0 || brain.reactionTimer > 0) {
+        brain.verticalFlankMode = 'NONE';
         targetX = botCenterX + (botTarget.facing || 1) * 100;
       } else {
-        targetX = resolvePatrolTarget(botTarget, humanPlayer, allCombatants, currentArenaId, isA1, isA2, isA3, isA5, brain);
-        targetY = brain.patrolTargetY;
+        const objX = modeObj && modeObj.active ? modeObj.x : (isA1 ? 2000 : (isA2 ? 2000 : (isA3 ? 2200 : (isA5 ? 800 : 1600))));
+        const objY = modeObj && modeObj.active ? modeObj.y : (isA1 ? 1850 : (isA2 ? 420 : (isA3 ? 1130 : groundY)));
+        const dyToObj = objY - botTarget.y;
+        if (dyToObj > 95) {
+          brain.verticalFlankMode = 'DROP_DOWN';
+          if (botTarget.onGround) {
+            targetX = findCurrentIslandDropTarget(botTarget, objX, objY, currentArenaId, brain);
+          } else if (botTarget.y < brain.verticalFlankOriginY + 55) {
+            targetX = brain.verticalFlankTargetX;
+          } else {
+            targetX = objX;
+          }
+          targetY = objY;
+        } else if (dyToObj < -95) {
+          brain.verticalFlankMode = 'CLIMB_AROUND';
+          checkOverheadClearance(botTarget, objY, currentArenaId, brain);
+          overheadCheckedThisTick = true;
+          if (brain.overheadBlocked) {
+            targetX = brain.overheadExitX;
+            targetY = botTarget.y;
+          } else {
+            targetX = objX;
+            targetY = objY;
+          }
+        } else {
+          brain.verticalFlankMode = 'NONE';
+          targetX = objX;
+          targetY = objY;
+        }
       }
     }
   }
