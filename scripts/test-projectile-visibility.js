@@ -39,7 +39,15 @@ const { RpgRocket } = await import('../js/weapons/rocket.js');
 const { AeroSuperGrenade } = await import('../js/projectiles/grenade.js');
 const { checkRayObstacleCollision } = await import('../js/obstacles.js');
 const { handleArena1BulletHit, resetArena1 } = await import('../js/arenas/arena1/state.js');
-const { ARENA_1_COVERS } = await import('../js/arenas/arena1/layout.js');
+const { ARENA_1_COVERS, ARENA_1_MOUNTAINS } = await import('../js/arenas/arena1/layout.js');
+const {
+  arena1AirshipCombatState,
+  resetArena1AirshipCombat,
+  computeVtolProjectileKinematics,
+  updateArena1AirshipCombat,
+  drawArena1AirshipCombatBackdrop,
+  drawArena1AirshipCombatWorld
+} = await import('../js/arenas/arena1/airshipCombat.js');
 
 function makeGpuSpyCtx() {
   let _shadowBlur = 0;
@@ -191,4 +199,70 @@ const grenadeSpy = makeGpuSpyCtx();
 grenade.draw(grenadeSpy.ctx);
 assertStrictMobileGpu('AeroSuperGrenade.draw', grenadeSpy.spy);
 
-console.log('[OK] test-projectile-visibility: smukle igly 4-punktowe, predkosci +50%, anti-tunneling i rygor mobilnego GPU zaliczone.');
+console.log('--- TEST 5: Kinematyka pociskow VTOL (#3 DZIALKO) — bliski cel (~160 px) vs daleki (~1100 px) ---');
+const vtolNear = computeVtolProjectileKinematics(1000, 600, 1080, 738.56, 0.78); // dist2D ~= 160 px
+const vtolFar = computeVtolProjectileKinematics(1000, 600, 1952.6, 1150, 0.78); // dist2D ~= 1100 px
+assert.ok(vtolNear.flightDuration <= 0.16, `Bliski strzal VTOL (~160 px) musi byc bardzo szybki (<= 0.16 s), jest ${vtolNear.flightDuration.toFixed(3)} s`);
+assert.ok(vtolNear.arcHeight <= 6, `Bliski strzal VTOL (~160 px) musi leciec plasko bez nienaturalnego luku (<= 6 px), jest ${vtolNear.arcHeight.toFixed(1)} px`);
+assert.ok(vtolFar.flightDuration > vtolNear.flightDuration * 2.5, `Daleki strzal VTOL (~1100 px) musi leciec wyraznie dluzej niz bliski (${vtolFar.flightDuration.toFixed(3)} s vs ${vtolNear.flightDuration.toFixed(3)} s)`);
+assert.ok(vtolFar.flightDuration <= 0.44, `Daleki strzal VTOL (~1100 px) musi byc dynamiczny (<= 0.44 s), jest ${vtolFar.flightDuration.toFixed(3)} s`);
+assert.ok(vtolFar.arcHeight >= 18 && vtolFar.arcHeight <= 32, `Daleki strzal VTOL (~1100 px) powinien zachowac subtelny luk 2.5D (18..32 px), jest ${vtolFar.arcHeight.toFixed(1)} px`);
+console.log(`VTOL kinematyka: near(~160px)=${Math.round(vtolNear.flightDuration * 1000)}ms (arc=${vtolNear.arcHeight.toFixed(1)}px), far(~1100px)=${Math.round(vtolFar.flightDuration * 1000)}ms (arc=${vtolFar.arcHeight.toFixed(1)}px)`);
+
+console.log('--- TEST 6: Ostra 4-punktowa igla i rygor GPU dla serii VTOL przy zoom=0.65 ---');
+resetArena1AirshipCombat();
+arena1AirshipCombatState.projectiles.push(
+  {
+    startX: 1000, startY: 600, startZ: 0.78, endX: 1080, endY: 738,
+    arcHeight: vtolNear.arcHeight, flightDuration: vtolNear.flightDuration,
+    t: 0.25, x: 1020, y: 635, prevX: 1005, prevY: 610, z: 0.82, scale: 0.62,
+    dirX: 0.5, dirY: 0.866, owner: null, ownerTeam: 'CYAN'
+  },
+  {
+    startX: 1000, startY: 600, startZ: 0.78, endX: 1952, endY: 1150,
+    arcHeight: vtolFar.arcHeight, flightDuration: vtolFar.flightDuration,
+    t: 0.75, x: 1714, y: 985, prevX: 1680, prevY: 965, z: 0.94, scale: 0.92,
+    dirX: 0.866, dirY: 0.5, owner: null, ownerTeam: 'CYAN'
+  }
+);
+const vtolBackSpy = makeGpuSpyCtx();
+drawArena1AirshipCombatBackdrop(vtolBackSpy.ctx, camera, 1.0);
+assertStrictMobileGpu('drawArena1AirshipCombatBackdrop', vtolBackSpy.spy);
+assert.strictEqual(vtolBackSpy.spy.roundCapUsed, false, 'Igla VTOL backdrop nie moze uzywac lineCap="round"');
+assert.ok(vtolBackSpy.spy.closePathCount >= 2, 'Igla VTOL backdrop musi rysowac 4-punktowy wielokat + rdzen');
+
+const vtolWorldSpy = makeGpuSpyCtx();
+drawArena1AirshipCombatWorld(vtolWorldSpy.ctx);
+assertStrictMobileGpu('drawArena1AirshipCombatWorld', vtolWorldSpy.spy);
+assert.strictEqual(vtolWorldSpy.spy.roundCapUsed, false, 'Igla VTOL foreground nie moze uzywac lineCap="round"');
+assert.ok(vtolWorldSpy.spy.closePathCount >= 2, 'Igla VTOL foreground musi rysowac 4-punktowy wielokat + rdzen');
+for (const s of [...vtolBackSpy.spy.strokes, ...vtolWorldSpy.spy.strokes]) {
+  assert.ok(s.width <= 2.2, `Kontur/air-wake igly VTOL musi byc cienki (<= 2.2 px), wykryto ${s.width} px`);
+}
+
+console.log('--- TEST 7: Anti-tunneling szybkiego pocisku VTOL na bliskim dystansie vs skala ARENA_1 ---');
+resetArena1AirshipCombat();
+const mountain = ARENA_1_MOUNTAINS[0];
+const mTop = mountain.surfacePoints[Math.floor(mountain.surfacePoints.length * 0.5)];
+const rockStartX = mTop.x;
+const rockStartY = mTop.y - 60;
+const rockEndX = mTop.x;
+const rockEndY = mTop.y + 110; // cel za/w skale w dystansie 170 px
+const rockKin = computeVtolProjectileKinematics(rockStartX, rockStartY, rockEndX, rockEndY, 0.78);
+const shieldedTarget = { id: 'behind_rock', x: rockEndX - 14, y: rockEndY - 20, w: 28, h: 68, hp: 100, isDead: false, team: 'ORANGE' };
+arena1AirshipCombatState.projectiles.push({
+  startX: rockStartX, startY: rockStartY, startZ: rockKin.startZ,
+  endX: rockEndX, endY: rockEndY,
+  arcHeight: rockKin.arcHeight, flightDuration: rockKin.flightDuration,
+  t: 0, x: rockStartX, y: rockStartY, prevX: rockStartX, prevY: rockStartY,
+  z: rockKin.startZ, scale: 0.46, dirX: 0, dirY: 1,
+  owner: { id: 'p1', team: 'CYAN' }, ownerTeam: 'CYAN'
+});
+for (let f = 0; f < 16; f++) {
+  updateArena1AirshipCombat(1 / 60, [shieldedTarget], f / 60);
+}
+assert.strictEqual(arena1AirshipCombatState.projectiles.length, 0, 'Szybki pocisk VTOL musi zatrzymac sie na poligonie gory ARENA_1');
+assert.strictEqual(shieldedTarget.hp, 100, 'Szybki pocisk VTOL nie moze przeleciec przez skale i trafic celu za nia');
+resetArena1AirshipCombat();
+
+console.log('[OK] test-projectile-visibility: smukle igly 4-punktowe, predkosci +50%, szybki VTOL z bliska/daleka, anti-tunneling i rygor mobilnego GPU zaliczone.');

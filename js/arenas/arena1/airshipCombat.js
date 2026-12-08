@@ -61,19 +61,24 @@ export const VTOL_GUNSHIP_MINIGUN = {
   shotInterval: 1 / 13,
   burstDuration: 2.0,
   cooldownDuration: 1.0,
-  flightMinSec: 0.38,
-  flightMaxSec: 0.52,
-  arcMinPx: 26,
-  arcMaxPx: 52,
+  flightMinSec: 0.10,
+  flightMaxSec: 0.42,
+  muzzleSpeedPxSec: 2750,
+  zWorldScale: 1050,
+  arcMinPx: 0,
+  arcMaxPx: 30,
+  arcStartDistPx: 180,
+  arcSpanDistPx: 700,
   maxT: 1.22,
   fgLayerZ: 0.86,
-  collisionActiveZ: 0.84,
-  minScale: 0.42,
+  collisionActiveZ: 0.81,
+  minScale: 0.46,
   maxScale: 1.05,
   spreadRadius: 84,
   damage: 8,
   maxProjectiles: 48,
-  tracerLength: 42,
+  tracerLength: 52,
+  minTracerPx: 26,
   maxConeDeg: 68,
   maxConeTan: Math.tan((68 * Math.PI) / 180),
   minDropY: 40
@@ -561,7 +566,7 @@ function acquireVtolTarget(combatants, owner, ownerTeam, muzzlePos, muzzleOcclud
   return { bestConeLos, bestLos, bestAny };
 }
 
-function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX) {
+function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX, shotDirY = 0) {
   const baseDmg = VTOL_GUNSHIP_MINIGUN.damage;
   let hpDmg = baseDmg;
   if (target.hasVest && (target.vestHp || 0) > 0) {
@@ -579,13 +584,16 @@ function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX) {
   target.lastAttacker = owner;
   target.lastAttackerTimer = 300;
   if (typeof target.vx === 'number') {
-    target.vx += shotDirX * 1.1;
+    target.vx += shotDirX * 1.25;
   }
   if (typeof triggerScreenShake === 'function') {
     triggerScreenShake(0.65);
   }
   try {
-    spawnShrapnelStreak(hitX, hitY, shotDirX * 2.2, -2.0, 3);
+    spawnShrapnelStreak(hitX, hitY, shotDirX * 2.4, Math.min(-1.2, shotDirY * 1.6 - 1.4), 3);
+    if (typeof window !== 'undefined' && typeof window.spawnBloodSpurt === 'function') {
+      window.spawnBloodSpurt(hitX, hitY, shotDirX * 4.5, shotDirY * 3.5, 5);
+    }
   } catch (_) {}
 
   if (typeof window !== 'undefined' && typeof window.sendHitDamage === 'function' && owner && !owner.isRemote && !owner.isBot) {
@@ -626,13 +634,27 @@ function applyVtolGunshipDamage(target, owner, hitX, hitY, shotDirX) {
     target.killerBulletId = null;
     target.killedByHeadshot = false;
     target.respawnTimer = 180;
-    target.deathImpulse = { vx: shotDirX * 3.8, vy: -2.8 };
+    target.deathImpulse = { vx: shotDirX * 4.2, vy: Math.min(-2.2, shotDirY * 2.4 - 2.2) };
     arena1AirshipCombatState.gunship.killsCount++;
     arena1AirshipCombatState.gunship.regroupTimer = VTOL_GUNSHIP_FLIGHT_TUNING.regroupPauseSec;
     if (typeof target.die === 'function') {
       target.die();
     }
   }
+}
+
+export function computeVtolProjectileKinematics(startX, startY, endX, endY, startZ = 0.78) {
+  const cfg = VTOL_GUNSHIP_MINIGUN;
+  const clampedZ = clamp(startZ, 0.55, 0.90);
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist2D = Math.max(1, Math.hypot(dx, dy));
+  const zWorldDelta = Math.max(0, 1.0 - clampedZ) * cfg.zWorldScale;
+  const effDist = Math.hypot(dx, dy, zWorldDelta);
+  const flightDuration = clamp(effDist / cfg.muzzleSpeedPxSec, cfg.flightMinSec, cfg.flightMaxSec);
+  const arcScale = clamp((dist2D - cfg.arcStartDistPx) / cfg.arcSpanDistPx, 0, 1);
+  const arcHeight = cfg.arcMinPx + arcScale * (cfg.arcMaxPx - cfg.arcMinPx);
+  return { dx, dy, dist2D, zWorldDelta, effDist, flightDuration, arcHeight, startZ: clampedZ };
 }
 
 function spawnVtolMinigunProjectile(muzzlePos, aimX, aimY) {
@@ -649,23 +671,10 @@ function spawnVtolMinigunProjectile(muzzlePos, aimX, aimY) {
 
   const startX = muzzlePos.x;
   const startY = muzzlePos.y;
-  const startZ = clamp(arena1AirshipState.depth || 0.76, 0.55, 0.90);
-  const dx = endX - startX;
-  const dy = endY - startY;
-  const dist2D = Math.max(1, Math.hypot(dx, dy));
+  const kin = computeVtolProjectileKinematics(startX, startY, endX, endY, arena1AirshipState.depth || 0.76);
+  const { dx, dy, flightDuration, arcHeight, startZ } = kin;
 
-  const flightDuration = clamp(
-    VTOL_GUNSHIP_MINIGUN.flightMinSec + (dist2D / 1400) * (VTOL_GUNSHIP_MINIGUN.flightMaxSec - VTOL_GUNSHIP_MINIGUN.flightMinSec),
-    VTOL_GUNSHIP_MINIGUN.flightMinSec,
-    VTOL_GUNSHIP_MINIGUN.flightMaxSec
-  );
-  const arcHeight = clamp(
-    VTOL_GUNSHIP_MINIGUN.arcMinPx + (dist2D / 1100) * (VTOL_GUNSHIP_MINIGUN.arcMaxPx - VTOL_GUNSHIP_MINIGUN.arcMinPx),
-    VTOL_GUNSHIP_MINIGUN.arcMinPx,
-    VTOL_GUNSHIP_MINIGUN.arcMaxPx
-  );
-
-  // Styczna poczatkowa przy t=0 (delikatny luk balistyczny w gore i ku celowi)
+  // Styczna poczatkowa przy t=0 (plaska z bliska, delikatny luk 2.5D z daleka)
   const tanX0 = dx;
   const tanY0 = dy - 4 * arcHeight;
   const tanLen0 = Math.max(1, Math.hypot(tanX0, tanY0));
@@ -809,7 +818,7 @@ function updateVtolMinigunProjectiles(safeDt, combatants) {
     }
 
     if (bestEnemy && bestEnemyHit) {
-      applyVtolGunshipDamage(bestEnemy, p.owner, bestEnemyHit.x, bestEnemyHit.y, p.dirX);
+      applyVtolGunshipDamage(bestEnemy, p.owner, bestEnemyHit.x, bestEnemyHit.y, p.dirX, p.dirY);
       st.impacts.push({
         x: bestEnemyHit.x,
         y: bestEnemyHit.y,
@@ -1208,15 +1217,16 @@ export function drawArena1AirshipCombatBackdrop(ctx, camera, animTime = 0) {
 
     // 4. Pierwsza faza lotu pociskow 2.5D (z < 0.86, ZA 9 brylami gor — smukla igla w mgle)
     if (hasBackProjs) {
-      const baseLen = VTOL_GUNSHIP_MINIGUN.tracerLength;
+      const cfg = VTOL_GUNSHIP_MINIGUN;
+      const baseLen = cfg.tracerLength;
       ctx.lineJoin = 'miter';
       ctx.lineCap = 'butt';
       for (let i = 0; i < st.projectiles.length; i++) {
         const p = st.projectiles[i];
         if (p.z >= fgLayerZ) continue;
-        const sc = p.scale || VTOL_GUNSHIP_MINIGUN.minScale;
-        const lenPx = baseLen * (0.48 + 0.52 * sc) * zoom;
-        const halfW = Math.max(0.85, 1.55 * sc * zoom);
+        const sc = p.scale || cfg.minScale;
+        const lenPx = Math.max(cfg.minTracerPx * zoom, baseLen * (0.56 + 0.44 * sc) * zoom);
+        const halfW = Math.max(0.9, 1.50 * sc * zoom);
         const sx1 = (p.x - camX) * zoom;
         const sy1 = (p.y - camY) * zoom;
         const perpX = -p.dirY;
@@ -1334,16 +1344,17 @@ export function drawArena1AirshipCombatWorld(ctx) {
 
     // 2. Druga faza lotu pociskow 2.5D (z >= 0.86, PRZED gorami i postaciami — smukla igla predkosci)
     if (st.projectiles.length > 0) {
-      const baseLen = VTOL_GUNSHIP_MINIGUN.tracerLength;
-      const fgLayerZ = VTOL_GUNSHIP_MINIGUN.fgLayerZ;
+      const cfg = VTOL_GUNSHIP_MINIGUN;
+      const baseLen = cfg.tracerLength;
+      const fgLayerZ = cfg.fgLayerZ;
       ctx.lineJoin = 'miter';
       ctx.lineCap = 'butt';
       for (let i = 0; i < st.projectiles.length; i++) {
         const p = st.projectiles[i];
         if (p.z < fgLayerZ) continue;
         const sc = p.scale || 1.0;
-        const len = baseLen * (0.62 + 0.52 * sc);
-        const halfW = Math.max(1.1, 1.65 * sc);
+        const len = Math.max(cfg.minTracerPx * 1.25, baseLen * (0.68 + 0.48 * sc));
+        const halfW = Math.max(1.15, 1.60 * sc);
         const perpX = -p.dirY;
         const perpY = p.dirX;
         const shX = p.x - p.dirX * (len * 0.20);

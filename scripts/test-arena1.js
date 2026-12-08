@@ -1055,7 +1055,7 @@ for (let f = 0; f < 480; f++) {
     assert.ok(arena1AirshipCombatState.projectiles.length > 0, 'Pierwszy strzal musi zespawnowac fizyczny pocisk w locie');
     assert.strictEqual(openEnemy.hp, prevHp, 'Fizyczny pocisk miniguna nie moze zadawac obrazen natychmiast w klatce t=0');
     const p0 = arena1AirshipCombatState.projectiles[0];
-    assert.ok(p0.arcHeight >= 26 && p0.arcHeight <= 52, `Pocisk 2.5D musi miec subtelny luk 26..52 px (arcHeight=${p0.arcHeight})`);
+    assert.ok(p0.arcHeight >= 0 && p0.arcHeight <= 30, `Pocisk 2.5D musi miec skalowany luk 0..30 px (arcHeight=${p0.arcHeight})`);
     sawInFlightWithoutInstantHit = true;
   }
   for (let pi = 0; pi < arena1AirshipCombatState.projectiles.length; pi++) {
