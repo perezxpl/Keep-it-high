@@ -443,12 +443,15 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
       }
     }
   } else if (isA2Explosion) {
-    if (expY >= 1410) {
+    const acidY = (activeArena?.acidSurge && typeof activeArena.acidSurge.currentY === 'number')
+      ? activeArena.acidSurge.currentY
+      : (activeArena?.hazardZoneY ?? 2160);
+    if (expY >= acidY - 30) {
       if (typeof window !== 'undefined' && typeof window.createAcidSplash === 'function') {
-        window.createAcidSplash(expX, 1440);
+        window.createAcidSplash(expX, acidY);
       }
       if (typeof window !== 'undefined' && typeof window.spawnAcidSmoke === 'function') {
-        window.spawnAcidSmoke(expX, 1440);
+        window.spawnAcidSmoke(expX, acidY);
       }
     }
   } else {

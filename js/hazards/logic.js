@@ -225,7 +225,11 @@ export function getValidBarrelSpawnSurfaceY(midX, testY, groundY, arenaId) {
   }
 
   // Odrzucanie stref śmiertelnych i niestabilnych
-  if (isA2 && (yCenter >= 1400 || yLeft >= 1400 || yRight >= 1400)) {
+  const curA = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const liveAcidY = (curA?.acidSurge && typeof curA.acidSurge.currentY === 'number')
+    ? curA.acidSurge.currentY
+    : (curA?.hazardZoneY ?? 2160);
+  if (isA2 && (yCenter >= liveAcidY - 40 || yLeft >= liveAcidY - 40 || yRight >= liveAcidY - 40)) {
     return null;
   }
   if (isA3 && (yCenter >= 1260 || yLeft >= 1260 || yRight >= 1260)) {
@@ -349,6 +353,10 @@ export function getAcidPoolSupportBounds(centerX, surfaceY, maxRadius, groundY, 
   } else {
     // Kałuża na terenie naturalnym (grunt stały, skarpa rzeczna, krater)
     const step = 8;
+    const curA = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const acidLimitY = ((curA?.acidSurge && typeof curA.acidSurge.currentY === 'number')
+      ? curA.acidSurge.currentY
+      : (curA?.hazardZoneY ?? 2160)) - 20;
     let prevY = surfaceY;
     let curLeft = centerX;
     for (let x = centerX - step; x >= centerX - maxRadius - 16; x -= step) {
@@ -356,7 +364,7 @@ export function getAcidPoolSupportBounds(centerX, surfaceY, maxRadius, groundY, 
       const yVal = getBarrelSurfaceY(x, sampleY, groundY, arenaKey);
       const inRiver = (arenaKey === 'arena-3' && yVal >= 1280);
       const inLava = (arenaKey === 'arena-4' && yVal >= 1390);
-      const inAcid = (arenaKey === 'arena-2' && yVal >= 1420);
+      const inAcid = (arenaKey === 'arena-2' && yVal >= acidLimitY);
       if (yVal === Infinity || inRiver || inLava || inAcid || Math.abs(yVal - prevY) > 22) {
         curLeft = x + step;
         break;
@@ -372,7 +380,7 @@ export function getAcidPoolSupportBounds(centerX, surfaceY, maxRadius, groundY, 
       const yVal = getBarrelSurfaceY(x, sampleY, groundY, arenaKey);
       const inRiver = (arenaKey === 'arena-3' && yVal >= 1280);
       const inLava = (arenaKey === 'arena-4' && yVal >= 1390);
-      const inAcid = (arenaKey === 'arena-2' && yVal >= 1420);
+      const inAcid = (arenaKey === 'arena-2' && yVal >= acidLimitY);
       if (yVal === Infinity || inRiver || inLava || inAcid || Math.abs(yVal - prevY) > 22) {
         curRight = x - step;
         break;
@@ -435,9 +443,13 @@ export function fitAcidPoolToTerrain(pool, groundY, arenaKey) {
   const yMid = getBarrelSurfaceY(xMid, sampleY, groundY, arenaKey);
   const yRight = getBarrelSurfaceY(xRight, sampleY, groundY, arenaKey);
 
+  const curAAcid = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const acidLimitY = ((curAAcid?.acidSurge && typeof curAAcid.acidSurge.currentY === 'number')
+    ? curAAcid.acidSurge.currentY
+    : (curAAcid?.hazardZoneY ?? 2160)) - 20;
   const inRiver = (arenaKey === 'arena-3' && (yLeft >= 1280 || yRight >= 1280 || yMid >= 1280));
   const inLava = (arenaKey === 'arena-4' && (yLeft >= 1390 || yRight >= 1390 || yMid >= 1390));
-  const inAcid = (arenaKey === 'arena-2' && (yLeft >= 1420 || yRight >= 1420 || yMid >= 1420));
+  const inAcid = (arenaKey === 'arena-2' && (yLeft >= acidLimitY || yRight >= acidLimitY || yMid >= acidLimitY));
 
   if (yLeft === Infinity || yRight === Infinity || yMid === Infinity || inRiver || inLava || inAcid) {
     return false;

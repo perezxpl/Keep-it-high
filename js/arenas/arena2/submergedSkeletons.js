@@ -24,7 +24,6 @@ export function drawSubmergedAcidSkeletons(ctx, time, camera) {
   const viewRight = camX + (canvasW / camZoom) + 100;
 
   ctx.save();
-  ctx.shadowBlur = 0;
 
   for (let i = 0; i < _submergedSkeletons.length; i++) {
     const item = _submergedSkeletons[i];

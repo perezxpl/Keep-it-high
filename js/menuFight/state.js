@@ -14,12 +14,12 @@ export const ARENA_ROTATION = ['ARENA_2', 'ARENA_3', 'ARENA_5'];
 
 export const ARENA_METADATA = {
   ARENA_2: {
-    name: 'SEKTOR 02 // TOKSYCZNA RAFINERIA',
-    shortTag: 'C2 // SEKTOR 02 (RAFINERIA)',
+    name: 'SEKTOR 02 // TOKSYCZNE SCIEKI',
+    shortTag: 'C2 // SEKTOR 02 (SCIEKI)',
     minX: 1560,
     maxX: 2440,
-    deathY: 1500,
-    safeFloorY: 720
+    deathY: 2240,
+    safeFloorY: 1320
   },
   ARENA_3: {
     name: 'SEKTOR 03 // MILITARNA DŻUNGLA',
@@ -41,9 +41,9 @@ export const ARENA_METADATA = {
 
 export const ARENA_SPAWN_POINTS = {
   ARENA_2: [
-    { x: 1800, y: 648, facing: 1 },   // Środkowa platforma techniczna - lewa flanka
-    { x: 2000, y: 648, facing: -1 },  // Środkowa platforma techniczna - centrum
-    { x: 2200, y: 648, facing: -1 }   // Środkowa platforma techniczna - prawa flanka
+    { x: 1800, y: 1248, facing: 1 },   // Centralny hub - lewa flanka
+    { x: 2000, y: 1248, facing: -1 },  // Centralny hub - centrum
+    { x: 2200, y: 1248, facing: -1 }   // Centralny hub - prawa flanka
   ],
   ARENA_3: [
     { x: 1980, y: 928, facing: 1 },   // Most na rzece - lewa flanka

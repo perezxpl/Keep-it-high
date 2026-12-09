@@ -139,18 +139,18 @@ async function run() {
   switchArena('ARENA_2');
   resetPickups();
 
-  const a2RampDrop = spawnDroppedWeapon(1220, 410, 0, 0, WEAPONS.AK47, 1, null, null);
+  const a2RampDrop = spawnDroppedWeapon(1220, 920, 0, 0, WEAPONS.AK47, 1, null, null);
   a2RampDrop.vx = 0;
   stepPickups(120);
   assert.strictEqual(a2RampDrop.isGrounded, true, 'Bron na gornej rampie A2 powinna sie uziemic');
-  const expectedA2RampY = 420 + ((a2RampDrop.x - 880) / 680) * (720 - 420) - 4;
+  const expectedA2RampY = 960 + ((a2RampDrop.x - 1018) / (1542 - 1018)) * (1320 - 960) - 4;
   assert.ok(
     Math.abs(a2RampDrop.y - expectedA2RampY) <= 6,
-    `Bron na rampie A2 powinna lezec na ${expectedA2RampY.toFixed(1)}, a nie na 416; otrzymano ${a2RampDrop.y.toFixed(1)}`
+    `Bron na rampie A2 powinna lezec na ${expectedA2RampY.toFixed(1)}, otrzymano ${a2RampDrop.y.toFixed(1)}`
   );
 
   resetPickups();
-  const a2AbyssDrop = spawnDroppedWeapon(2000, 900, 0, 0, WEAPONS.MINIGUN, 1, null, null);
+  const a2AbyssDrop = spawnDroppedWeapon(2000, 1720, 0, 0, WEAPONS.MINIGUN, 1, null, null);
   a2AbyssDrop.vx = 0;
   stepPickups(90);
   assert.strictEqual(a2AbyssDrop.isGrounded, false, 'Bron nad kwasiowa otchlania na A2 powinna swobodnie spadac');

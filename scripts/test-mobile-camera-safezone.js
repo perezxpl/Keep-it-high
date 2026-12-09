@@ -321,7 +321,7 @@ function createMockDrawCtx() {
 // 4a. Dokładne granice dla Aren 2-5
 arena5State.currentFloorY = 1200;
 arena5State.recyclerY = 1600;
-assert.deepStrictEqual(getArenaVisualBounds('ARENA_2'), { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 1600 });
+assert.deepStrictEqual(getArenaVisualBounds('ARENA_2'), { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 2400 });
 assert.deepStrictEqual(getArenaVisualBounds('ARENA_3'), { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 });
 assert.deepStrictEqual(getArenaVisualBounds('ARENA_4'), { key: 'ARENA_4', left: 0, right: 3800, top: 0, bottom: 1500 });
 assert.deepStrictEqual(getArenaVisualBounds('ARENA_5'), { key: 'ARENA_5', left: 0, right: 1600, top: null, bottom: 1224 });

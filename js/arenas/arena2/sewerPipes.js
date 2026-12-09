@@ -19,7 +19,7 @@ export const ARENA_2_SEWER_PIPES = [
     x: 1420,
     width: 50,
     topY: 0,
-    nozzleY: 570,
+    nozzleY: 860,
     cycleDuration: 16.0,
     pourDuration: 5.0,
     phase: 0.0,
@@ -31,7 +31,7 @@ export const ARENA_2_SEWER_PIPES = [
     x: 2580,
     width: 50,
     topY: 0,
-    nozzleY: 570,
+    nozzleY: 860,
     cycleDuration: 16.0,
     pourDuration: 5.0,
     phase: 0.0,
@@ -45,7 +45,7 @@ export const ARENA_2_SEWER_PIPES = [
     x: 1120,
     width: 58,
     topY: 0,
-    nozzleY: 660,
+    nozzleY: 940,
     cycleDuration: 17.0,
     pourDuration: 5.4,
     phase: 5.5,
@@ -57,7 +57,7 @@ export const ARENA_2_SEWER_PIPES = [
     x: 2880,
     width: 58,
     topY: 0,
-    nozzleY: 660,
+    nozzleY: 940,
     cycleDuration: 17.0,
     pourDuration: 5.4,
     phase: 5.5,
@@ -65,13 +65,13 @@ export const ARENA_2_SEWER_PIPES = [
     label: 'COL-02B'
   },
 
-  // 3. Para bastionowa (pod skrzydłami bastionów zewnętrznych: |X - 2000| = 1300)
+  // 3. Para bastionowa (pod skrzydłami bastionów zewnętrznych: |X - 2000| = 1320)
   {
     id: 'sewer_outer_left',
-    x: 700,
+    x: 680,
     width: 54,
     topY: 0,
-    nozzleY: 760,
+    nozzleY: 1120,
     cycleDuration: 18.0,
     pourDuration: 4.8,
     phase: 11.0,
@@ -80,10 +80,10 @@ export const ARENA_2_SEWER_PIPES = [
   },
   {
     id: 'sewer_outer_right',
-    x: 3300,
+    x: 3320,
     width: 54,
     topY: 0,
-    nozzleY: 760,
+    nozzleY: 1120,
     cycleDuration: 18.0,
     pourDuration: 4.8,
     phase: 11.0,
@@ -99,7 +99,6 @@ export const ARENA_2_SEWER_PIPES = [
 export function drawSewerPipes(ctx, time, camera) {
   if (!ctx) return;
   ctx.save();
-  ctx.shadowBlur = 0;
 
   // Viewport culling w układzie współrzędnych świata
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
@@ -267,8 +266,8 @@ function drawToxicCascadeStream(ctx, x, startY, endY, streamWidth, time, intensi
   const height = endY - startY;
   if (height <= 4) return;
 
-  // Krok próbkowania 22px zapewnia idealną, organiczną krzywiznę przy maksymalnym FPS (zero lagów)
-  const step = 22;
+  // Krok próbkowania 28px zapewnia płynną, organiczną krzywiznę przy maksymalnym FPS
+  const step = 28;
   const numSteps = Math.ceil(height / step);
 
   // -------------------------------------------------------------------------
@@ -517,7 +516,6 @@ function drawToxicNozzleDrips(ctx, x, startY, surfaceY, time, phase) {
  */
 function drawSubmergedNozzleBoil(ctx, x, surfaceY, time, intensity) {
   ctx.save();
-  ctx.globalCompositeOperation = 'screen';
 
   for (let b = 0; b < 5; b++) {
     const bProg = ((time * 2.4 + b * 0.2) % 1.0);

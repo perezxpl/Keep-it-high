@@ -244,13 +244,13 @@ function buildArena1BarrelSpawns(targetArr = []) {
 export const ARENA_BARREL_SPAWNS = {
   // Arena 1 - Gory Alleluja (8 taktycznych kotwic dynamicznie osadzonych na poligonach przy initHazardsForArena)
   'arena-1': [],
-  // Arena 2 - Toksyczna Rafineria / Sektor X
+  // Arena 2 - Toksyczne Scieki / Sektor X
   'arena-2': [
-    { type: 'TOXIC',     x: 450,  y: 384, id: 'a2_barrel_bastion_a' }, // Bastion Górny A (Lewy)
-    { type: 'TOXIC',     x: 3550, y: 384, id: 'a2_barrel_bastion_b' }, // Bastion Górny B (Prawy)
-    { type: 'EXPLOSIVE', x: 1750, y: 684, id: 'a2_barrel_hub_left' },  // Centralny Hub nad kwasem (skraj lewy)
-    { type: 'EXPLOSIVE', x: 2250, y: 684, id: 'a2_barrel_hub_right' }, // Centralny Hub nad kwasem (skraj prawy)
-    { type: 'TOXIC',     x: 2000, y: 944, id: 'a2_barrel_mid_catwalk' }// Pomost dolny
+    { type: 'TOXIC',     x: 750,  y: 922,  id: 'a2_barrel_bastion_a' }, // Bastion Gorny A (Zachod)
+    { type: 'TOXIC',     x: 3250, y: 922,  id: 'a2_barrel_bastion_b' }, // Bastion Gorny B (Wschod)
+    { type: 'EXPLOSIVE', x: 1740, y: 1282, id: 'a2_barrel_hub_left' },  // Centralny Hub (skraj lewy)
+    { type: 'EXPLOSIVE', x: 2260, y: 1282, id: 'a2_barrel_hub_right' }, // Centralny Hub (skraj prawy)
+    { type: 'TOXIC',     x: 280,  y: 1722, id: 'a2_barrel_dock_c' }     // Dok Dolny C
   ],
   // Arena 3 - Tajemnicza Dżungla
   // Całkowity zakaz spawnowania w strefie ramp, pali, pylonów, mostu i rzeki (X: 750..3650).

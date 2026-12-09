@@ -318,32 +318,32 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
     };
   }
 
-  // Domyślny profil: ARENA_2 (Toksyczna Rafineria / Sektor X)
+  // Domyślny profil: ARENA_2 (Toksyczne Scieki / Sektor X)
   return {
     key: 'ARENA_2',
     minX: 0,
     maxX: 4000,
     width: 4000,
     minY: 0,
-    maxY: 1600,
-    height: 1600,
-    baseFloorY: 1150,
+    maxY: 2400,
+    height: 2400,
+    baseFloorY: 1760,
     isVerticalTower: false,
-    hardBottomY: 1600,
+    hardBottomY: 2400,
     lockTopZero: true,
-    minZoomHeightLimit: 1720,
+    minZoomHeightLimit: 2400,
     elevAnchorDeltaPC: 0.23,
     elevAnchorDeltaMobile: 0.25,
     safeMarginTopRatio: 0.20,
     safeMarginBottomRatio: 0.18,
     safeMarginBottomMin: 75,
     getMinCamY: () => 0,
-    getMaxCamY: (viewHeight) => Math.max(0, 1600 - viewHeight),
+    getMaxCamY: (viewHeight) => Math.max(0, 2400 - viewHeight),
     getMenuTarget: (isMobile) => ({
       centerX: 2000,
-      targetBottomY: isMobile ? 1515 : 1485,
-      targetWorldHeight: isMobile ? 1220 : 1270.588,
-      targetWorldWidth: isMobile ? 2200 : 2260
+      targetBottomY: isMobile ? 2160 : 2120,
+      targetWorldHeight: isMobile ? 1320 : 1400,
+      targetWorldWidth: isMobile ? 2250 : 2380
     })
   };
 }
@@ -858,7 +858,7 @@ export function updateCamera(player, ball, options = {}) {
   const baseFloorY = profile.baseFloorY;
   const focusEntity = (typeof window !== 'undefined' && window._cameraFocusTarget) ? window._cameraFocusTarget : player;
   const target = focusEntity || ball;
-  const fallbackY = profile.key === 'ARENA_1' ? 2100 : (profile.key === 'ARENA_2' ? 910 : (profile.key === 'ARENA_4' ? 1040 : groundFloor - 50));
+  const fallbackY = profile.key === 'ARENA_1' ? 2100 : (profile.key === 'ARENA_2' ? 1320 : (profile.key === 'ARENA_4' ? 1040 : groundFloor - 50));
   const rawTargetY = target ? (target.y !== undefined ? target.y : fallbackY) : fallbackY;
   const playerFootY = rawTargetY + (target && target.h ? target.h : 70);
   const altitude = Math.max(0, baseFloorY - playerFootY);
@@ -1304,7 +1304,7 @@ export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
   if (key === 'ARENA_1') {
     return { key: 'ARENA_1', left: 0, right: 4000, top: 0, bottom: 4000 };
   }
-  return { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 1600 };
+  return { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 2400 };
 }
 
 /**

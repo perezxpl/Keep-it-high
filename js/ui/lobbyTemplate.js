@@ -18,8 +18,8 @@ export const ACTIVE_LOBBY_ARENAS = [
     id: 'ARENA_2',
     key: 'arena-2',
     sector: 'SEKTOR 02',
-    name: 'TOKSYCZNA RAFINERIA',
-    shortDesc: 'Kompleks przemyslowy i zrzuty kwasu',
+    name: 'TOKSYCZNE SCIEKI',
+    shortDesc: 'Kanaly sciekowe, wielokatowe bastiony i zrzuty kwasu',
     img: './assets/arena2_preview.webp?v=clean_no_hud'
   },
   {

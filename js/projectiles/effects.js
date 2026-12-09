@@ -114,10 +114,10 @@ export function updateRubbleParticles(groundY, platforms) {
             r.vx = 0;
           }
         }
-      } else if (isA2 && r.y >= 1440) {
+      } else if (isA2 && r.y >= (curArena?.acidSurge?.currentY ?? curArena?.hazardZoneY ?? 2160)) {
         rubbleParticles.splice(i, 1);
         continue;
-      } else if (r.y > 1700) {
+      } else if (r.y > Math.max(1700, (curArena?.height || 1600) + 100)) {
         rubbleParticles.splice(i, 1);
         continue;
       }

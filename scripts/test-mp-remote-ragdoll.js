@@ -149,7 +149,7 @@ console.log('--- TEST 2: Fallback smierci przez p_state (isDead: false -> true) 
   handleNetworkData({
     type: 'p_state',
     seq: 1,
-    x: 1050,
+    x: 1380,
     y: startY,
     relY: encodeNetworkY(startY, GROUND_Y),
     vx: -5.5,
@@ -164,7 +164,7 @@ console.log('--- TEST 2: Fallback smierci przez p_state (isDead: false -> true) 
   handleNetworkData({
     type: 'p_state',
     seq: 2,
-    x: 1045,
+    x: 1375,
     y: startY - 2,
     relY: encodeNetworkY(startY - 2, GROUND_Y),
     vx: -5.5,
@@ -217,7 +217,7 @@ console.log('--- TEST 4: Spozniony pakiet p_state (isDead: false) nie zatrzymuje
   handleNetworkData({
     type: 'p_state',
     seq: 3,
-    x: 1050,
+    x: 1380,
     y: GROUND_Y - 380,
     relY: encodeNetworkY(GROUND_Y - 380, GROUND_Y),
     vx: 0,
@@ -237,7 +237,7 @@ console.log('--- TEST 4: Spozniony pakiet p_state (isDead: false) nie zatrzymuje
   handleNetworkData({
     type: 'p_state',
     seq: 4,
-    x: 1046,
+    x: 1371,
     y: GROUND_Y - 382,
     relY: encodeNetworkY(GROUND_Y - 382, GROUND_Y),
     vx: 0,

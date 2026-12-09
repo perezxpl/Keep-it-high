@@ -461,14 +461,15 @@ export function exportModifiedCoords(includeAll = false) {
         out.push(`\n// LIANA: ${v.id}`);
         out.push(`{ id: '${v.id}', start: { x: ${Math.round(v.x1)}, y: ${Math.round(v.y1)} }, end: { x: ${Math.round(v.x2)}, y: ${Math.round(v.y2)} }, sag: ${Math.round(v.sag)} }`);
       }
+      return out.join('\n');
     }
-    return out.join('\n');
   }
 
   const list = getActivePlatformsList();
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
     if (!p) continue;
+    if (p.isClosedPolygon && hasActiveClosedPolygons()) continue;
     const key = getPlatformKey(p, i);
     if (!useAll && !dirty.has(key)) continue;
     const hasPoly = Array.isArray(p.polygon) && p.polygon.length >= 3;

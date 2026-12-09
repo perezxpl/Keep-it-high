@@ -321,16 +321,16 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
   if (isArena2Id(effectiveId)) {
     const hazardY = (ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number')
       ? ACID_SURGE_SYSTEM.currentY
-      : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 1440);
+      : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 2160);
     let closestTopY = Infinity;
     if (Array.isArray(ARENA_PLATFORMS)) {
       for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
         const plat = ARENA_PLATFORMS[i];
-        if (!plat || plat.solid === false || plat.isWall) continue;
+        if (!plat || plat.solid === false || plat.isWall || plat.isCover) continue;
         if (x >= plat.x - 10 && x <= plat.x + (plat.w || 0) + 10) {
           let topY = plat.y;
-          if (plat.isSlope && typeof getPlatformSurfaceY === 'function') {
-            topY = getPlatformSurfaceY(plat, x, 1600);
+          if ((plat.isSlope || Array.isArray(plat.surfacePoints) || plat.isClosedPolygon) && typeof getPlatformSurfaceY === 'function') {
+            topY = getPlatformSurfaceY(plat, x, 2400);
           }
           if (typeof topY === 'number' && topY >= feetY - 40 && topY < closestTopY && topY < hazardY - 35) {
             closestTopY = topY;

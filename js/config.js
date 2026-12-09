@@ -97,10 +97,10 @@ export const ARENA_RIGHT = START_X + ARENA_WIDTH; // 3600
 export const ARENA_CONFIGS = {
   ARENA_2: {
     id: 'ARENA_2',
-    name: 'Toksyczna Rafineria',
-    displayName: 'Toksyczna Rafineria (Sektor X)',
+    name: 'Toksyczne Scieki',
+    displayName: 'Toksyczne Scieki (Sektor X)',
     sector: 'SEKTOR X',
-    desc: 'Ciężki przemysłowy kompleks, centralny wentylator i okresowe zrzuty żrącego kwasu.'
+    desc: 'Ciężkie przemysłowe kanały ściekowe, centralny wentylator i okresowe zrzuty żrącego kwasu.'
   },
   ARENA_3: {
     id: 'ARENA_3',
@@ -112,24 +112,27 @@ export const ARENA_CONFIGS = {
 };
 
 // =========================================================================
-// DEFINICJA ARENY 2: TOKSYCZNA RAFINERIA (SEKTOR X)
-// Turniejowy układ „X / Klepsydra” w stylu SOLDAT (4000x1600 PX)
+// DEFINICJA ARENY 2: TOKSYCZNE SCIEKI (SEKTOR X)
+// Wielokatowy uklad 4-pietrowy 2.5D (4000x2400 PX)
 // =========================================================================
 export const ARENA_2_SECTOR_X = {
   id: 'ARENA_2',
   alias: 'ARENA_2_SECTOR_X',
-  name: 'Toksyczna Rafineria',
-  subtitle: 'Sektor X // Ciężki przemysłowy kompleks',
+  name: 'Toksyczne Scieki',
+  subtitle: 'Sektor X // Kompleks kanalowy',
   width: 4000,
-  height: 1600,
-  bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 1600 },
-  hazardZoneY: 1440, // Poziom lustra toksycznego kwasu
-  abyssDeathY: 1530,
+  height: 2400,
+  bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 2400 },
+  hazardZoneY: 2160, // Poziom lustra toksycznego kwasu
+  abyssDeathY: 2260,
   spawns: [
-    { x: 530,  y: 350,  facing: 1 },  // Platforma A (Góra-Lewo)
-    { x: 3470, y: 350,  facing: -1 }, // Platforma B (Góra-Prawo - lustrzane odbicie)
-    { x: 540,  y: 1010, facing: 1 },  // Platforma C (Dół-Lewo)
-    { x: 3460, y: 1010, facing: -1 }  // Platforma D (Dół-Prawo - lustrzane odbicie)
+    { x: 320,  y: 828,  facing: 1 },  // Bastion Gorny A (Zachod)
+    { x: 3654, y: 928,  facing: -1 }, // Bastion Gorny B (Wschod)
+    { x: 480,  y: 1688, facing: 1 },  // Dok Dolny C (Zachod)
+    { x: 3494, y: 1688, facing: -1 }, // Dok Dolny D (Wschod)
+    { x: 1260, y: 1054, facing: 1 },  // Rampa Gorna Zachodnia
+    { x: 2714, y: 1054, facing: -1 }, // Rampa Gorna Wschodnia
+    { x: 1987, y: 1248, facing: 1 }   // Centralny Hub Taktyczny
   ]
 };
 export const ARENA_2_CONFIG = ARENA_2_SECTOR_X;

@@ -740,7 +740,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   // Priorytety maszyny stanow: RECOVER > EVADE_HAZARD > UNSTUCK > LOOT > ENGAGE/FLANK > PATROL
   const acidHazardY = (isA2 && ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number')
     ? ACID_SURGE_SYSTEM.currentY
-    : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 1440);
+    : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 2160);
   const jetMax = botTarget.jetMax || 100;
   const curFuel = botTarget.jetFuel || 0;
   const isAirborne = botTarget.isJumping || !botTarget.onGround;

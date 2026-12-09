@@ -78,23 +78,23 @@ export const SHOWCASE_ARENAS = ['ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5'];
 export const SHOWCASE_ARENA_CONFIG = {
   ARENA_2: {
     id: 'ARENA_2',
-    name: 'TOKSYCZNA RAFINERIA // SEKTOR X',
-    tag: 'LIVE FEED // SEKTOR 02: TOKSYCZNA RAFINERIA',
-    deathY: 1500,
-    safeFloorY: 720,
+    name: 'TOKSYCZNE SCIEKI // SEKTOR X',
+    tag: 'LIVE FEED // SEKTOR 02: TOKSYCZNE SCIEKI',
+    deathY: 2240,
+    safeFloorY: 1320,
     minX: 1400,
     maxX: 2600,
     centerX: 2000,
-    centerY: 750,
+    centerY: 1340,
     zoom: 0.86,
     hasBall: false,
     spawns: [
-      { x: 1620, y: 648, facing: 1, classKey: 'RAPTOR', team: 'CYAN' },
-      { x: 1780, y: 648, facing: 1, classKey: 'STRIKER', team: 'CYAN' },
-      { x: 1920, y: 648, facing: 1, classKey: 'ENFORCER', team: 'CYAN' },
-      { x: 2080, y: 648, facing: -1, classKey: 'ENFORCER', team: 'ORANGE' },
-      { x: 2220, y: 648, facing: -1, classKey: 'STRIKER', team: 'ORANGE' },
-      { x: 2380, y: 648, facing: -1, classKey: 'RAPTOR', team: 'ORANGE' }
+      { x: 1620, y: 1248, facing: 1, classKey: 'RAPTOR', team: 'CYAN' },
+      { x: 1780, y: 1248, facing: 1, classKey: 'STRIKER', team: 'CYAN' },
+      { x: 1920, y: 1248, facing: 1, classKey: 'ENFORCER', team: 'CYAN' },
+      { x: 2080, y: 1248, facing: -1, classKey: 'ENFORCER', team: 'ORANGE' },
+      { x: 2220, y: 1248, facing: -1, classKey: 'STRIKER', team: 'ORANGE' },
+      { x: 2380, y: 1248, facing: -1, classKey: 'RAPTOR', team: 'ORANGE' }
     ]
   },
   ARENA_3: {

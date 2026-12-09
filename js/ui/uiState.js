@@ -105,9 +105,9 @@ export const BRIEFING_ARENAS = [
     id: 'ARENA_2',
     badge: 'SEKTOR 02',
     counter: 'MAPA 2 / 5',
-    name: 'TOKSYCZNA RAFINERIA',
+    name: 'TOKSYCZNE SCIEKI',
     tag: 'DEATHMATCH',
-    desc: 'Rafineria z wentylatorem i zrzutami kwasu',
+    desc: 'Przemyslowe kanaly sciekowe z wielka turbina i zrzutami kwasu',
     img: './assets/arena2_preview.webp?v=clean_no_hud'
   },
   {

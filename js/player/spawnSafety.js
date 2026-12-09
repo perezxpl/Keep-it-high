@@ -50,7 +50,7 @@ function getAcidLevelY(activeArena) {
   if (typeof activeArena?.hazardZoneY === 'number') {
     return activeArena.hazardZoneY;
   }
-  return 1440;
+  return 2160;
 }
 
 /**
@@ -98,7 +98,7 @@ export function getSafeFloorYAtX(x, feetRefY, activeArena, groundY = GROUND_Y, m
 
   for (let i = 0; i < plats.length; i++) {
     const plat = plats[i];
-    if (!plat || plat.isWall || plat.solid === false || plat.isPlatform === false) continue;
+    if (!plat || plat.isWall || plat.solid === false || plat.isPlatform === false || plat.isCover || plat.isVine) continue;
     if (plat.type === 'water' || plat.intact === false || (plat.collapseDelay && plat.collapseDelay > 0)) continue;
     if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
 
@@ -445,7 +445,7 @@ export function findDynamicSafeSpawns(activeArena, respawningChar = null, ground
   const plats = getPlatformsForArena(activeArena);
   for (let i = 0; i < plats.length; i++) {
     const plat = plats[i];
-    if (!plat || plat.isWall || plat.solid === false || plat.isPlatform === false) continue;
+    if (!plat || plat.isWall || plat.solid === false || plat.isPlatform === false || plat.isCover || plat.isVine) continue;
     if (plat.type === 'water' || plat.intact === false || (plat.collapseDelay && plat.collapseDelay > 0)) continue;
     if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
     const bnds = (typeof getPlatformBounds === 'function')

@@ -232,7 +232,7 @@ function getAcidYForArena(activeArena) {
   if (activeArena?.acidSurge && typeof activeArena.acidSurge.currentY === 'number') {
     return activeArena.acidSurge.currentY;
   }
-  return activeArena?.hazardZoneY ?? 1440;
+  return activeArena?.hazardZoneY ?? 2160;
 }
 
 function isPlatformUsable(plat) {
@@ -646,7 +646,7 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
         const s = spawns[((idx + 1) % (spawns.length - 1)) + 1] || spawns[1];
         cand = { x: s.x, y: s.y, facing: s.facing || (s.x < 2000 ? 1 : -1) };
       } else {
-        const base = isCyan ? (spawns[0] || { x: 530, y: 350, facing: 1 }) : (spawns[1] || { x: 3470, y: 350, facing: -1 });
+        const base = isCyan ? (spawns[0] || { x: 320, y: 828, facing: 1 }) : (spawns[1] || { x: 3654, y: 928, facing: -1 });
         cand = { x: base.x + (isCyan ? stepShift : -stepShift), y: base.y, facing: isCyan ? 1 : -1 };
       }
     }

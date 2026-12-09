@@ -182,8 +182,8 @@ console.log('--- TEST 3: Arena 2 - unikanie laser gate i wybuchajacej beczki ---
   customObstacles.length = 0;
   switchArena('ARENA_2');
   const activeArena = getActiveArena();
-  const groundY = 1440;
-  const p = createPlayerInstance({ isBot: false, team: 'CYAN', x: 530, y: 350 });
+  const groundY = 2160;
+  const p = createPlayerInstance({ isBot: false, team: 'CYAN', x: 320, y: 828 });
 
   // Postaw laser_gate oraz tykajaca beczke na spawnie [0]
   const sp0 = activeArena.spawns[0];
@@ -207,20 +207,20 @@ console.log('--- TEST 4: Arena 2 - unikanie podniesionego kwasu oraz kaluz kwasu
   resetHazardsState();
   switchArena('ARENA_2');
   const activeArena = getActiveArena();
-  const groundY = 1440;
-  const p = createPlayerInstance({ isBot: false, team: 'CYAN', x: 530, y: 350 });
+  const groundY = 2160;
+  const p = createPlayerInstance({ isBot: false, team: 'CYAN', x: 320, y: 828 });
 
-  // Podnies kwas na 900 -> dolne spawny (y=1010) sa zalane
-  ACID_SURGE_SYSTEM.currentY = 900;
+  // Podnies kwas na 1480 -> dolne spawny (y=1688) sa zalane
+  ACID_SURGE_SYSTEM.currentY = 1480;
   for (const sp of activeArena.spawns) {
-    if (sp.y >= 900) {
+    if (sp.y >= 1480) {
       assert.strictEqual(evaluateSpawnSafety(sp, activeArena, p, groundY).lethalSafe, false, 'Zalany kwasem spawn musi byc śmiertelny/odrzucony');
     }
   }
 
-  // Wylej kaluze kwasu na hubie centralnym i wybranych kładkach
-  hazardsState.acidPools.push({ x: 2000, y: 720, radius: 75, timer: 10 });
-  assert.strictEqual(isSpawnPointSafe({ x: 2000, y: 650, facing: 1 }, activeArena, p, groundY), false, 'Spawn na kaluzy kwasu musi byc odrzucony');
+  // Wylej kaluze kwasu na hubie centralnym (Y = 1320)
+  hazardsState.acidPools.push({ x: 2000, y: 1320, radius: 75, timer: 10 });
+  assert.strictEqual(isSpawnPointSafe({ x: 1987, y: 1248, facing: 1 }, activeArena, p, groundY), false, 'Spawn na kaluzy kwasu musi byc odrzucony');
 
   const chosenA2 = getFarthestSpawnPoint(activeArena, p, [p], groundY);
   assert.ok(chosenA2.y + 72 < ACID_SURGE_SYSTEM.currentY - 40, 'Wybrany spawn na Arenie 2 musi byc wysoko nad kwasem');

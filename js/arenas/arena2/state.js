@@ -1,7 +1,7 @@
 // =========================================================================
-// ARENAS/ARENA2.JS - SEKTOR X // INDUSTRIAL FOUNDRY & WASTE FACILITY
-// Profesjonalna arena turniejowa w układzie „X / Klepsydra” w stylu SOLDAT
-// Wymiary: 4000 x 1600 px
+// ARENAS/ARENA2/STATE.JS - TOKSYCZNE SCIEKI // SEKTOR X
+// Stan fizyki kwasu, iskier, bąbli i wiszących rur sufitowych
+// Wymiary: 4000 x 2400 px
 // =========================================================================
 
 import { triggerScreenShake } from '../../camera.js';
@@ -31,10 +31,10 @@ export function playAcidSurgeSiren() {
 }
 
 export const ACID_SURGE_SYSTEM = {
-  // Poziomy kwasu (wysokość świata = 1600 px)
-  baseY: 1440,       // Poziom spoczynkowy
-  peakY: 600,        // Kulminacyjny moment zalań: poziom Y = 600 (zalewa kładkę środkową Y = 720 i zmusza do ucieczki na bastiony Y = 420)
-  currentY: 1440,    // Aktualny poziom Y (interpolowany)
+  // Poziomy kwasu (wysokosc swiata = 2400 px)
+  baseY: 2160,       // Poziom spoczynkowy pod dolnymi dokami (Y = 1760)
+  peakY: 1480,       // Kulminacyjny moment zalan: zalewa dolne doki i dolne rampy, zostawia ~1480 px nad kwasem
+  currentY: 2160,    // Aktualny poziom Y (interpolowany)
 
   // Maszyna stanów: 'CALM' | 'WARNING' | 'RISING' | 'FLOODED' | 'DRAINING'
   state: 'CALM',
@@ -136,7 +136,7 @@ export const _acidBubbles = [];
 for (let i = 0; i < ACID_BUBBLES_COUNT; i++) {
   _acidBubbles.push({
     x: 100 + (i * 135.4) % 3800,
-    y: 1440 + (i * 17.8) % 120,
+    y: 2160 + (i * 22.8) % 200,
     size: 2.5 + (i % 4) * 1.5,
     speedY: 0.6 + (i % 3) * 0.4,
     phase: i * 0.52,
@@ -150,7 +150,7 @@ export const _industrialDust = [];
 for (let i = 0; i < INDUSTRIAL_DUST_COUNT; i++) {
   _industrialDust.push({
     baseX: 80 + (i * 120.5) % 3840,
-    baseY: 200 + (i * 38.7) % 1150,
+    baseY: 160 + (i * 62.7) % 1920,
     size: 1.4 + (i % 3) * 0.8,
     speedX: ((i % 5) - 2) * 3.5,
     speedY: -4.0 - (i % 4) * 2.5,
@@ -192,7 +192,7 @@ for (let i = 0; i < SURFACE_BUBBLES_COUNT; i++) {
 
 /** Zwraca falujące lustro toksycznego kwasu (jednolita, stała formuła fali) */
 export function getAcidSurfaceY(x, time) {
-  const curY = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 1440;
+  const curY = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 2160;
   return curY + Math.sin(time * 3.0 + x * 0.02) * 5.0;
 }
 
@@ -397,7 +397,6 @@ export function updateAcidDeathEffects(dt) {
  */
 export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
   ctx.save();
-  ctx.shadowBlur = 0;
 
   let vL = viewLeft;
   let vR = viewRight;
@@ -521,7 +520,7 @@ export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
 export function isPlayerSubmergedInAcid(p, submergeDepth = 15) {
   if (!p) return false;
   const time = performance.now() * 0.001;
-  const acidY = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : (ARENA_2_CONFIG.hazardZoneY || 1440);
+  const acidY = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : (ARENA_2_CONFIG.hazardZoneY || 2160);
   const px = (p.x !== undefined ? p.x : 0) + (p.w || 24) * 0.5;
   const waveOffset = Math.sin(time * 3.0 + px * 0.02) * 5.0;
   const exactSurfaceY = acidY + waveOffset;
@@ -743,8 +742,6 @@ export function drawCeilingPipeSparks(ctx, viewLeft, viewRight) {
   const vL = (typeof viewLeft === 'number') ? viewLeft : -100;
   const vR = (typeof viewRight === 'number') ? viewRight : 5000;
   ctx.save();
-  ctx.shadowBlur = 0;
-  ctx.globalCompositeOperation = 'screen';
   for (let i = 0; i < _ceilingPipeSparks.length; i++) {
     const sp = _ceilingPipeSparks[i];
     if (sp.x < vL || sp.x > vR) continue;
