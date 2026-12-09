@@ -40,9 +40,9 @@ export function drawSubmergedAcidSkeletons(ctx, time, camera) {
     // Dynamiczna głębokość z pionowym falowaniem i prądami konwekcyjnymi
     const curY = acidSurfY + item.depth + Math.sin(time * item.bobSpeed + item.phase) * item.bobAmp;
 
-    // Współczynnik przejrzystości kości w zależności od głębokości (im głębiej, tym bardziej wtopiony w ciecz)
-    const depthFactor = Math.max(0.24, Math.min(0.95, 1.0 - (item.depth - 30) / 260));
-    const opacity = depthFactor * 0.90;
+    // Mocno przygaszone szkielety ledwo majaczace w mrocznej glebi kwasu
+    const depthFactor = Math.max(0.20, Math.min(0.85, 1.0 - (item.depth - 30) / 260));
+    const opacity = depthFactor * 0.32;
 
     // Kąt kołysania / pływania
     let totalAngle = Math.sin(time * 1.4 + item.phase) * item.tiltAmp;
@@ -87,8 +87,8 @@ function drawSubmergedHumanSkeleton(ctx, size, time, item, depthFactor) {
   const legSway1 = Math.sin(time * 1.3 + item.phase) * 0.18;
   const legSway2 = Math.cos(time * 1.1 + item.phase) * 0.15;
 
-  ctx.strokeStyle = '#94a3b8';
-  ctx.fillStyle = '#cbd5e1';
+  ctx.strokeStyle = '#315244';
+  ctx.fillStyle = '#3f6354';
   ctx.lineWidth = 1.4 * scale;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -104,21 +104,21 @@ function drawSubmergedHumanSkeleton(ctx, size, time, item, depthFactor) {
   ctx.fill();
   ctx.stroke();
 
-  // Oczodoły z zielonym blaskiem (wydajny render bez przełączania trybu screen)
-  ctx.fillStyle = '#064e3b';
+  // Oczodoły z przygaszonym szmaragdowym blaskiem
+  ctx.fillStyle = '#0a261e';
   ctx.beginPath();
   ctx.arc(-2.4 * scale, -18 * scale, 1.8 * scale, 0, Math.PI * 2);
   ctx.arc(2.4 * scale, -18 * scale, 1.8 * scale, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#86efac';
+  ctx.fillStyle = '#4ea874';
   ctx.beginPath();
   ctx.arc(-2.4 * scale, -18 * scale, 0.9 * scale, 0, Math.PI * 2);
   ctx.arc(2.4 * scale, -18 * scale, 0.9 * scale, 0, Math.PI * 2);
   ctx.fill();
 
   // Otwór nosowy i szczęka z zębami
-  ctx.fillStyle = '#064e3b';
+  ctx.fillStyle = '#0a261e';
   ctx.beginPath();
   ctx.moveTo(0, -16.5 * scale);
   ctx.lineTo(-1.0 * scale, -14.5 * scale);
@@ -126,13 +126,13 @@ function drawSubmergedHumanSkeleton(ctx, size, time, item, depthFactor) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#5a806f';
   ctx.fillRect(-2.0 * scale, -13.5 * scale, 1.0 * scale, 1.2 * scale);
   ctx.fillRect(-0.5 * scale, -13.5 * scale, 1.0 * scale, 1.2 * scale);
   ctx.fillRect(1.0 * scale, -13.5 * scale, 1.0 * scale, 1.2 * scale);
 
   // --- KRĘGOSŁUP SZYJNY I PIERSIOWY ---
-  ctx.strokeStyle = '#64748b';
+  ctx.strokeStyle = '#29473b';
   ctx.lineWidth = 1.8 * scale;
   ctx.beginPath();
   ctx.moveTo(0, -12 * scale);
@@ -145,13 +145,13 @@ function drawSubmergedHumanSkeleton(ctx, size, time, item, depthFactor) {
   ctx.stroke();
 
   // Kręgi kręgosłupa
-  ctx.fillStyle = '#e2e8f0';
+  ctx.fillStyle = '#4d7362';
   for (let vy = -10 * scale; vy <= 8 * scale; vy += 3.2 * scale) {
     ctx.fillRect(-1.5 * scale, vy, 3.0 * scale, 1.8 * scale);
   }
 
   // --- KLATKA PIERSIOWA (ŻEBRA) ---
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#3f6354';
   ctx.lineWidth = 1.2 * scale;
   const ribSpans = [5.5, 7.5, 7.0, 5.8, 4.2];
   for (let r = 0; r < ribSpans.length; r++) {
@@ -165,19 +165,19 @@ function drawSubmergedHumanSkeleton(ctx, size, time, item, depthFactor) {
   }
 
   // --- MIEDNICA (PELVIS) ---
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#3f6354';
   ctx.beginPath();
   ctx.moveTo(-6 * scale, 9 * scale);
   ctx.quadraticCurveTo(-5 * scale, 14 * scale, 0, 13 * scale);
   ctx.quadraticCurveTo(5 * scale, 14 * scale, 6 * scale, 9 * scale);
   ctx.quadraticCurveTo(0, 10 * scale, -6 * scale, 9 * scale);
   ctx.fill();
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = '#243d33';
   ctx.lineWidth = 1.0 * scale;
   ctx.stroke();
 
   // --- KOŃCZYNY GÓRNE (RĘCE DRYFUJĄCE W PRĄDZIE) ---
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#3f6354';
   ctx.lineWidth = 1.2 * scale;
 
   // Ręka lewa
@@ -248,8 +248,8 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
   const scale = size / 64;
   const swimFreq = item.swimSpeed || 2.8;
 
-  ctx.strokeStyle = '#94a3b8';
-  ctx.fillStyle = '#cbd5e1';
+  ctx.strokeStyle = '#315244';
+  ctx.fillStyle = '#3f6354';
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -281,7 +281,7 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
   ctx.stroke();
 
   // Ostre igłowate zęby w obu szczękach
-  ctx.strokeStyle = '#f8fafc';
+  ctx.strokeStyle = '#5a806f';
   ctx.lineWidth = 1.0 * scale;
   for (let t = 2 * scale; t <= 10 * scale; t += 2.2 * scale) {
     ctx.beginPath();
@@ -293,18 +293,18 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
   }
 
   // Zielony oczodół bez screen mode
-  ctx.fillStyle = '#064e3b';
+  ctx.fillStyle = '#0a261e';
   ctx.beginPath();
   ctx.arc(3 * scale, -2.5 * scale, 2.4 * scale, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#86efac';
+  ctx.fillStyle = '#4ea874';
   ctx.beginPath();
   ctx.arc(3 * scale, -2.5 * scale, 1.3 * scale, 0, Math.PI * 2);
   ctx.fill();
 
   // Pokrywa skrzelowa (operculum) ze spiczastymi wyrostkami
-  ctx.strokeStyle = '#64748b';
+  ctx.strokeStyle = '#29473b';
   ctx.lineWidth = 1.2 * scale;
   ctx.beginPath();
   ctx.moveTo(-1 * scale, -5 * scale);
@@ -328,14 +328,14 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
     const vY = Math.sin(time * swimFreq - v * 0.52) * waveAmp;
 
     // Odcinek głównego rdzenia kręgosłupa
-    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeStyle = '#315244';
     ctx.beginPath();
     ctx.moveTo(prevX, prevY);
     ctx.lineTo(vX, vY);
     ctx.stroke();
 
     // Węzeł kręgu
-    ctx.fillStyle = '#f1f5f9';
+    ctx.fillStyle = '#4d7362';
     ctx.beginPath();
     ctx.arc(vX, vY, 1.5 * scale, 0, Math.PI * 2);
     ctx.fill();
@@ -344,7 +344,7 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
     const ribLen = Math.max(2.0, (1.0 - vFraction) * 14.0) * scale;
     const ribSlope = 0.35 + vFraction * 0.45;
 
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#3f6354';
     ctx.lineWidth = 1.0 * scale;
 
     ctx.beginPath();
@@ -359,7 +359,7 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
 
     // Płetwa grzbietowa promieniowa
     if (v >= 2 && v <= 5) {
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
+      ctx.strokeStyle = 'rgba(49, 82, 68, 0.70)';
       ctx.lineWidth = 0.9 * scale;
       ctx.beginPath();
       ctx.moveTo(vX, vY - ribLen);
@@ -380,7 +380,7 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
   ctx.translate(tailX, tailY);
   ctx.rotate(tailAngle);
 
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#3f6354';
   ctx.lineWidth = 1.2 * scale;
 
   const finRays = [
@@ -401,7 +401,7 @@ function drawSubmergedFishSkeleton(ctx, size, time, item, depthFactor) {
   }
 
   // Błona między promieniami ogona
-  ctx.fillStyle = 'rgba(74, 222, 128, 0.30)';
+  ctx.fillStyle = 'rgba(37, 107, 77, 0.28)';
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(-12 * scale, -12 * scale);
@@ -423,8 +423,8 @@ function drawSubmergedTorsoSkeleton(ctx, size, time, item, depthFactor) {
   const scale = size / 32;
   const armSway = Math.sin(time * 1.6 + item.phase) * 0.28;
 
-  ctx.strokeStyle = '#94a3b8';
-  ctx.fillStyle = '#cbd5e1';
+  ctx.strokeStyle = '#315244';
+  ctx.fillStyle = '#3f6354';
   ctx.lineWidth = 1.3 * scale;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -441,20 +441,20 @@ function drawSubmergedTorsoSkeleton(ctx, size, time, item, depthFactor) {
   ctx.stroke();
 
   // Oczodoły
-  ctx.fillStyle = '#064e3b';
+  ctx.fillStyle = '#0a261e';
   ctx.beginPath();
   ctx.arc(-2.0 * scale, -15 * scale, 1.5 * scale, 0, Math.PI * 2);
   ctx.arc(2.0 * scale, -15 * scale, 1.5 * scale, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#86efac';
+  ctx.fillStyle = '#4ea874';
   ctx.beginPath();
   ctx.arc(-2.0 * scale, -15 * scale, 0.8 * scale, 0, Math.PI * 2);
   ctx.arc(2.0 * scale, -15 * scale, 0.8 * scale, 0, Math.PI * 2);
   ctx.fill();
 
   // --- KRĘGOSŁUP Z POSZARPANĄ KOŃCÓWKĄ ---
-  ctx.strokeStyle = '#64748b';
+  ctx.strokeStyle = '#29473b';
   ctx.lineWidth = 1.8 * scale;
   ctx.beginPath();
   ctx.moveTo(0, -10 * scale);
@@ -462,7 +462,7 @@ function drawSubmergedTorsoSkeleton(ctx, size, time, item, depthFactor) {
   ctx.stroke();
 
   // Odłamki złamanego kręgosłupa
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#3f6354';
   ctx.lineWidth = 1.0 * scale;
   ctx.beginPath();
   ctx.moveTo(0, 8 * scale);
@@ -484,7 +484,7 @@ function drawSubmergedTorsoSkeleton(ctx, size, time, item, depthFactor) {
   }
 
   // --- RĘCE BEZWŁADNIE DRYFUJĄCE ---
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#3f6354';
   ctx.lineWidth = 1.1 * scale;
 
   ctx.save();

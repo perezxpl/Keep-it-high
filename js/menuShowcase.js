@@ -81,20 +81,20 @@ export const SHOWCASE_ARENA_CONFIG = {
     name: 'TOKSYCZNE SCIEKI // SEKTOR X',
     tag: 'LIVE FEED // SEKTOR 02: TOKSYCZNE SCIEKI',
     deathY: 2240,
-    safeFloorY: 1320,
-    minX: 1400,
-    maxX: 2600,
-    centerX: 2000,
-    centerY: 1340,
+    safeFloorY: 1360,
+    minX: 1600,
+    maxX: 2480,
+    centerX: 2040,
+    centerY: 1300,
     zoom: 0.86,
     hasBall: false,
     spawns: [
-      { x: 1620, y: 1248, facing: 1, classKey: 'RAPTOR', team: 'CYAN' },
-      { x: 1780, y: 1248, facing: 1, classKey: 'STRIKER', team: 'CYAN' },
-      { x: 1920, y: 1248, facing: 1, classKey: 'ENFORCER', team: 'CYAN' },
-      { x: 2080, y: 1248, facing: -1, classKey: 'ENFORCER', team: 'ORANGE' },
-      { x: 2220, y: 1248, facing: -1, classKey: 'STRIKER', team: 'ORANGE' },
-      { x: 2380, y: 1248, facing: -1, classKey: 'RAPTOR', team: 'ORANGE' }
+      { x: 1660, y: 1288, facing: 1, classKey: 'RAPTOR', team: 'CYAN' },
+      { x: 1780, y: 1288, facing: 1, classKey: 'STRIKER', team: 'CYAN' },
+      { x: 1920, y: 1288, facing: 1, classKey: 'ENFORCER', team: 'CYAN' },
+      { x: 2080, y: 1288, facing: -1, classKey: 'ENFORCER', team: 'ORANGE' },
+      { x: 2220, y: 1288, facing: -1, classKey: 'STRIKER', team: 'ORANGE' },
+      { x: 2380, y: 1288, facing: -1, classKey: 'RAPTOR', team: 'ORANGE' }
     ]
   },
   ARENA_3: {

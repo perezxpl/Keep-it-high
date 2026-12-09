@@ -16,10 +16,10 @@ export const ARENA_METADATA = {
   ARENA_2: {
     name: 'SEKTOR 02 // TOKSYCZNE SCIEKI',
     shortTag: 'C2 // SEKTOR 02 (SCIEKI)',
-    minX: 1560,
-    maxX: 2440,
+    minX: 1620,
+    maxX: 2460,
     deathY: 2240,
-    safeFloorY: 1320
+    safeFloorY: 1360
   },
   ARENA_3: {
     name: 'SEKTOR 03 // MILITARNA DŻUNGLA',
@@ -41,9 +41,9 @@ export const ARENA_METADATA = {
 
 export const ARENA_SPAWN_POINTS = {
   ARENA_2: [
-    { x: 1800, y: 1248, facing: 1 },   // Centralny hub - lewa flanka
-    { x: 2000, y: 1248, facing: -1 },  // Centralny hub - centrum
-    { x: 2200, y: 1248, facing: -1 }   // Centralny hub - prawa flanka
+    { x: 1740, y: 1288, facing: 1 },   // Glowna Estakada - lewa flanka
+    { x: 2040, y: 1288, facing: -1 },  // Glowna Estakada - centrum
+    { x: 2340, y: 1288, facing: -1 }   // Glowna Estakada - prawa flanka
   ],
   ARENA_3: [
     { x: 1980, y: 928, facing: 1 },   // Most na rzece - lewa flanka

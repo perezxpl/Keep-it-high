@@ -139,11 +139,11 @@ async function run() {
   switchArena('ARENA_2');
   resetPickups();
 
-  const a2RampDrop = spawnDroppedWeapon(1240, 1050, 0, 0, WEAPONS.AK47, 1, null, null);
+  const a2RampDrop = spawnDroppedWeapon(1240, 1350, 0, 0, WEAPONS.AK47, 1, null, null);
   a2RampDrop.vx = 0;
   stepPickups(120);
   assert.strictEqual(a2RampDrop.isGrounded, true, 'Bron na kaskadowej rampie A2 powinna sie uziemic');
-  const expectedA2RampY = 1080 + ((a2RampDrop.x - 938) / (1542 - 938)) * (1420 - 1080) - 4;
+  const expectedA2RampY = 1720 + ((a2RampDrop.x - 880) / (1600 - 880)) * (1360 - 1720) - 4;
   assert.ok(
     Math.abs(a2RampDrop.y - expectedA2RampY) <= 6,
     `Bron na rampie A2 powinna lezec na ${expectedA2RampY.toFixed(1)}, otrzymano ${a2RampDrop.y.toFixed(1)}`

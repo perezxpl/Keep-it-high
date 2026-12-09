@@ -1064,24 +1064,24 @@ const _arena2EscInfoScratch = {
   currentY: 2160,
   peakY: 1480,
   turbineActive: false,
-  turbineMinX: 1830,
-  turbineMaxX: 2170,
-  turbineCenterX: 2000,
+  turbineMinX: 1920,
+  turbineMaxX: 2160,
+  turbineCenterX: 2040,
   leftGeyserActive: false,
   rightGeyserActive: false
 };
 
 const _arena2EscResultScratch = {
   shouldEscape: false,
-  targetX: 2000,
-  targetY: 960,
+  targetX: 2040,
+  targetY: 980,
   useAirflow: false,
   preferJetpack: false
 };
 
 /**
  * Bezalokacyjnie wyznacza droge ucieczki bota w gore podczas alarmu/przyplywu kwasu w Arenie 2.
- * Wykorzystuje najblizszy aktywny gejzer pary na dolnych dokach, komin centralnej turbiny lub rampy.
+ * Wykorzystuje najblizszy aktywny gejzer pary na dolnych torach, kratke wywiewu na Glownej Estakadzie lub rampy.
  */
 export function evaluateArena2AcidEscapeTarget(botTarget, arenaObj, brain, outTarget = null) {
   const out = outTarget || _arena2EscResultScratch;
@@ -1108,43 +1108,43 @@ export function evaluateArena2AcidEscapeTarget(botTarget, arenaObj, brain, outTa
   out.shouldEscape = true;
   out.preferJetpack = true;
 
-  const leftVentX = esc.leftGeyserX || 870;
-  const rightVentX = esc.rightGeyserX || 3110;
+  const leftVentX = esc.leftGeyserX || 820;
+  const rightVentX = esc.rightGeyserX || 3250;
 
   if (botCenterX < 1050) {
     if (esc.leftGeyserActive && Math.abs(botCenterX - leftVentX) < 520) {
       out.targetX = leftVentX;
-      out.targetY = 1080;
+      out.targetY = 980;
       out.useAirflow = true;
     } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > 25) {
       out.targetX = 820;
-      out.targetY = 1080;
+      out.targetY = 980;
     } else {
-      out.targetX = 1120;
-      out.targetY = 1080;
+      out.targetX = 1220;
+      out.targetY = 1360;
     }
   } else if (botCenterX > 2950) {
     if (esc.rightGeyserActive && Math.abs(botCenterX - rightVentX) < 520) {
       out.targetX = rightVentX;
-      out.targetY = 920;
+      out.targetY = 1000;
       out.useAirflow = true;
     } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > 25) {
       out.targetX = 2860;
-      out.targetY = 720;
+      out.targetY = 1000;
     } else {
-      out.targetX = 3140;
-      out.targetY = 920;
+      out.targetX = 3360;
+      out.targetY = 1000;
     }
   } else if (esc.turbineActive) {
-    out.targetX = esc.turbineCenterX || 2000;
-    out.targetY = 560;
+    out.targetX = esc.turbineCenterX || 2040;
+    out.targetY = 580;
     out.useAirflow = true;
-    if (botCenterX >= (esc.turbineMinX || 1830) && botCenterX <= (esc.turbineMaxX || 2170)) {
+    if (botCenterX >= (esc.turbineMinX || 1920) && botCenterX <= (esc.turbineMaxX || 2160)) {
       out.preferJetpack = (botTarget.vy || 0) > -0.5;
     }
   } else {
-    out.targetX = botCenterX < 2000 ? 720 : 3260;
-    out.targetY = botCenterX < 2000 ? 1080 : 920;
+    out.targetX = botCenterX < 2040 ? 720 : 3360;
+    out.targetY = botCenterX < 2040 ? 980 : 1000;
   }
 
   return out;

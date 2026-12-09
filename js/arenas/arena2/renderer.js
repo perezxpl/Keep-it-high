@@ -1,6 +1,6 @@
 // =========================================================================
 // ARENAS/ARENA2/RENDERER.JS - KOORDYNATOR RENDEROWANIA (TOKSYCZNE SCIEKI)
-// Czysty DAG: background.js + geometry.js + sewerPipes.js + submergedSkeletons.js
+// Stonowana paleta toksycznego szmaragdu zgrana z arena2_bg.webp i Stalowymi Estakadami
 // ZERO ctx.clip(), ZERO createPattern(), ZERO gradients, ZERO shadowBlur, ZERO gCO!='source-over', ZERO EMOJIS
 // =========================================================================
 
@@ -62,20 +62,20 @@ const MAX_WAVE_SAMPLES = Math.floor(WORLD_W / WAVE_STEP) + 2;
 const _waveYBuffer = new Float64Array(MAX_WAVE_SAMPLES);
 
 const _dockStrobeList = [
-  { x: 170,  y: 1774 },
-  { x: 910,  y: 1760 },
-  { x: 3050, y: 1760 },
-  { x: 3790, y: 1774 }
+  { x: 872,  y: 1720 },
+  { x: 3208, y: 1720 },
+  { x: 1072, y: 980 },
+  { x: 3208, y: 1000 }
 ];
 
 const _turbineWindStreaks = [];
-for (let i = 0; i < 22; i++) {
+for (let i = 0; i < 20; i++) {
   _turbineWindStreaks.push({
-    offsetX: -152 + ((i * 29.7) % 304),
+    offsetX: -108 + ((i * 23.7) % 216),
     phase: (i * 0.173) % 1.0,
     speed: 1.05 + (i % 5) * 0.22,
-    len: 42 + (i % 4) * 16,
-    width: 1.4 + (i % 3) * 0.6
+    len: 36 + (i % 4) * 14,
+    width: 1.3 + (i % 3) * 0.55
   });
 }
 
@@ -99,14 +99,14 @@ export function drawArena2Geometry(ctx, camera) {
 
   const curAcidY = Math.floor((typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 2160);
 
-  // 1. Podklad ciemnej otchlani pod kwasem (bez wystawania poza swiat)
-  ctx.fillStyle = '#010403';
+  // 1. Podklad ciemnej glebi pod kwasem (zgrany z paleta arena2_bg.webp)
+  ctx.fillStyle = '#04120e';
   ctx.fillRect(0, curAcidY - 8, WORLD_W, (bottomY - curAcidY) + 120);
 
-  // 2. Warstwa niekolizyjnych podpor konstrukcyjnych ZA bryłami platform
+  // 2. Warstwa podpor konstrukcyjnych i filarow wezlowych ZA estakadami
   drawArena2SupportStructures(ctx, viewLeft, viewRight, bottomY);
 
-  // 3. Sprite'y WebP platform (rampy -> bastiony/doki/hub -> rury sufitowe -> oslony -> zawor)
+  // 3. Modularne estakady WebP, rampy, plyty wezlowe, kratka wywiewu, oslony i zawor
   drawArena2PlatformsAndCovers(ctx, viewLeft, viewRight);
   drawTurbineWindChimney(ctx, time, viewLeft, viewRight);
   drawDockSteamGeysers(ctx, time, viewLeft, viewRight);
@@ -122,13 +122,33 @@ export function drawArena2Geometry(ctx, camera) {
   drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight);
   drawNearSurfaceAcidSteam(ctx, viewLeft, viewRight);
 
-  // 5. Krawedziowe akcenty swiatla na dokach i atmosferyczne opary
+  // 5. Obramowanie scian oporowych na bokach X<0 / X>4000 dla zamkniecia krawedzi kwasu
+  drawForegroundSideWallTrim(ctx, curAcidY, bottomY, viewLeft, viewRight);
+
+  // 6. Krawedziowe akcenty swiatla, opary i baner alarmu
   drawPlatformRimLighting(ctx, viewLeft, viewRight);
   drawToxicVaporMotes(ctx, time, camera, viewLeft, viewRight);
   drawAcidVaporAndHazards(ctx, time, viewLeft, viewRight);
   drawAcidSurgeWarningBanner(ctx, time, camera);
 
   ctx.restore();
+}
+
+function drawForegroundSideWallTrim(ctx, curAcidY, bottomY, viewLeft, viewRight) {
+  const topY = Math.min(0, curAcidY - 40);
+  const h = (bottomY - topY) + 120;
+  if (viewLeft < 0) {
+    ctx.fillStyle = '#1b2421';
+    ctx.fillRect(-800, topY, 800, h);
+    ctx.fillStyle = '#26322d';
+    ctx.fillRect(-16, topY, 16, h);
+  }
+  if (viewRight > WORLD_W) {
+    ctx.fillStyle = '#1b2421';
+    ctx.fillRect(WORLD_W, topY, 800, h);
+    ctx.fillStyle = '#26322d';
+    ctx.fillRect(WORLD_W, topY, 16, h);
+  }
 }
 
 export function renderPandoraTerrain(ctx, camera) {
@@ -140,7 +160,7 @@ export function drawArena2Foreground(ctx, camera) {
 }
 
 // =========================================================================
-// 2. ZBIORNIK KWASU (WARSTWY GLEBI BEZ CREATE_LINEAR_GRADIENT)
+// 2. ZBIORNIK KWASU (MROCZNY SZMARAGD ZGRANY Z DOLNA MGLA ARENA2_BG.WEBP)
 // =========================================================================
 export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
   const curY = (currentY !== undefined && currentY !== null)
@@ -169,12 +189,12 @@ export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
     return;
   }
 
-  // Dno zbiornika (100% krycie)
-  ctx.fillStyle = '#010a05';
+  // Dno zbiornika (100% krycie, ciemna glebia szmaragdowa)
+  ctx.fillStyle = '#051510';
   ctx.fillRect(startX, curY + 110, endX - startX, Math.max(0, BOTTOM_Y - (curY + 110)));
 
-  // Warstwa glebinowa kwasu
-  ctx.fillStyle = '#052e16';
+  // Warstwa glebinowa kwasu (#0a261e)
+  ctx.fillStyle = '#0a261e';
   ctx.beginPath();
   ctx.moveTo(startX, curY + 120);
   for (let i = 0; i < count; i++) {
@@ -184,8 +204,8 @@ export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
   ctx.closePath();
   ctx.fill();
 
-  // Warstwa srodkowa
-  ctx.fillStyle = '#15803d';
+  // Warstwa posrednia (#144635)
+  ctx.fillStyle = '#144635';
   ctx.beginPath();
   for (let i = 0; i < count; i++) {
     const x = startX + i * WAVE_STEP;
@@ -198,8 +218,8 @@ export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
   ctx.closePath();
   ctx.fill();
 
-  // Przypowierzchniowa warstwa toksycznej zieleni
-  ctx.fillStyle = '#22c55e';
+  // Przypowierzchniowa warstwa stonowanego szmaragdu (#256b4d)
+  ctx.fillStyle = '#256b4d';
   ctx.beginPath();
   for (let i = 0; i < count; i++) {
     const x = startX + i * WAVE_STEP;
@@ -207,19 +227,29 @@ export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
     else ctx.lineTo(x, _waveYBuffer[i]);
   }
   for (let i = count - 1; i >= 0; i--) {
-    ctx.lineTo(startX + i * WAVE_STEP, _waveYBuffer[i] + 16);
+    ctx.lineTo(startX + i * WAVE_STEP, _waveYBuffer[i] + 15);
   }
   ctx.closePath();
   ctx.fill();
 
-  // Grzbiet fali
-  ctx.strokeStyle = '#86efac';
-  ctx.lineWidth = 2.0;
+  // Subtelna piana / blask na grzbiecie fali (#4ea874 / #8fd9a8)
+  ctx.strokeStyle = '#4ea874';
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
   for (let i = 0; i < count; i++) {
     const x = startX + i * WAVE_STEP;
     if (i === 0) ctx.moveTo(x, _waveYBuffer[i]);
     else ctx.lineTo(x, _waveYBuffer[i]);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(143, 217, 168, 0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (let i = 0; i < count; i++) {
+    const x = startX + i * WAVE_STEP;
+    if (i === 0) ctx.moveTo(x, _waveYBuffer[i] - 0.5);
+    else ctx.lineTo(x, _waveYBuffer[i] - 0.5);
   }
   ctx.stroke();
 
@@ -287,22 +317,22 @@ function drawFloatingBarrel(ctx, size, time, item) {
   const halfH = h * 0.5;
 
   const leakPulse = 0.55 + 0.45 * Math.sin(time * 3.5 + item.phase);
-  ctx.fillStyle = `rgba(74, 222, 128, ${0.30 * leakPulse})`;
+  ctx.fillStyle = `rgba(78, 168, 116, ${0.24 * leakPulse})`;
   ctx.beginPath();
-  ctx.ellipse(0, 4, w * 1.2, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 4, w * 1.15, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#b45309';
+  ctx.fillStyle = '#854d0e';
   ctx.fillRect(-halfW, -halfH, w, h);
-  ctx.fillStyle = '#f59e0b';
+  ctx.fillStyle = '#b45309';
   ctx.fillRect(-halfW * 0.2, -halfH, halfW * 0.5, h);
-  ctx.fillStyle = '#78350f';
+  ctx.fillStyle = '#5c3309';
   ctx.fillRect(-halfW, -halfH, halfW * 0.35, h);
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#1b2421';
   ctx.lineWidth = 1.4;
   ctx.strokeRect(-halfW, -halfH, w, h);
 
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = '#111815';
   ctx.lineWidth = 2.0;
   ctx.beginPath();
   ctx.moveTo(-halfW, -halfH * 0.55);
@@ -313,36 +343,36 @@ function drawFloatingBarrel(ctx, size, time, item) {
   ctx.lineTo(halfW, halfH * 0.55);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(21, 128, 61, 0.80)';
+  ctx.fillStyle = 'rgba(20, 70, 53, 0.84)';
   ctx.fillRect(-halfW - 0.5, 0, w + 1, halfH + 1);
 
   for (let s = 0; s < 3; s++) {
     const sProg = ((time * 0.75 + s * 0.33 + item.phase) % 1.0 + 1.0) % 1.0;
     const smX = (halfW * 0.45) + Math.sin(time * 3.5 + s * 2) * (3.5 + sProg * 7);
     const smY = -halfH * 0.3 - sProg * 28;
-    const smR = 2.4 + sProg * 6.5;
-    const smA = Math.sin(sProg * Math.PI) * 0.34;
-    ctx.fillStyle = `rgba(74, 222, 128, ${smA})`;
+    const smR = 2.4 + sProg * 6.0;
+    const smA = Math.sin(sProg * Math.PI) * 0.26;
+    ctx.fillStyle = `rgba(78, 168, 116, ${smA})`;
     ctx.beginPath();
     ctx.arc(smX, smY, smR, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.strokeStyle = 'rgba(134, 239, 172, 0.75)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(143, 217, 168, 0.55)';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.ellipse(0, 0, halfW + 3.0, 2.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, halfW + 3.0, 2.4, 0, 0, Math.PI * 2);
   ctx.stroke();
 }
 
 function drawFloatingSkull(ctx, size) {
   const r = size * 0.5;
-  ctx.fillStyle = 'rgba(74, 222, 128, 0.16)';
+  ctx.fillStyle = 'rgba(78, 168, 116, 0.14)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, r * 1.5, 4.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 1, r * 1.4, 4.0, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#94a39e';
   ctx.beginPath();
   ctx.arc(0, -r * 0.25, r * 0.75, Math.PI, 0);
   ctx.lineTo(r * 0.55, r * 0.35);
@@ -351,35 +381,35 @@ function drawFloatingSkull(ctx, size) {
   ctx.lineTo(-r * 0.55, r * 0.35);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = '#2d3b36';
   ctx.lineWidth = 1.0;
   ctx.stroke();
 
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = '#0a261e';
   ctx.beginPath();
   ctx.arc(-r * 0.32, -r * 0.12, r * 0.22, 0, Math.PI * 2);
   ctx.arc(r * 0.32, -r * 0.12, r * 0.22, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(74, 222, 128, 0.85)';
+  ctx.fillStyle = 'rgba(78, 168, 116, 0.65)';
   ctx.beginPath();
-  ctx.arc(-r * 0.32, -r * 0.10, 1.2, 0, Math.PI * 2);
-  ctx.arc(r * 0.32, -r * 0.10, 1.2, 0, Math.PI * 2);
+  ctx.arc(-r * 0.32, -r * 0.10, 1.1, 0, Math.PI * 2);
+  ctx.arc(r * 0.32, -r * 0.10, 1.1, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(21, 128, 61, 0.78)';
+  ctx.fillStyle = 'rgba(20, 70, 53, 0.80)';
   ctx.fillRect(-r * 0.6, 0, r * 1.2, r * 0.85);
 }
 
 function drawFloatingBones(ctx, size) {
   const halfLen = size * 0.5;
-  ctx.fillStyle = 'rgba(74, 222, 128, 0.16)';
+  ctx.fillStyle = 'rgba(78, 168, 116, 0.14)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, halfLen + 4, 3.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, halfLen + 4, 3.2, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = '#334155';
-  ctx.fillStyle = '#cbd5e1';
+  ctx.strokeStyle = '#2d3b36';
+  ctx.fillStyle = '#94a39e';
   ctx.lineWidth = 0.9;
   for (let k = 0; k < 2; k++) {
     ctx.save();
@@ -392,8 +422,8 @@ function drawFloatingBones(ctx, size) {
 
 function drawFloatingFishBones(ctx, size) {
   const halfLen = size * 0.5;
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#9fb5ac';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(-halfLen + 5, 0);
   ctx.lineTo(halfLen - 4, 0);
@@ -406,7 +436,7 @@ function drawFloatingFishBones(ctx, size) {
 }
 
 // =========================================================================
-// 4. SWIATLO OD KWASU, OPARY, BABELKI I BANER ALARMU (ZERO GRAD/SCREEN/BLUR)
+// 4. MIEKKA MGIELKA OPAROW NAD TAFLA, BABELKI I BANER ALARMU
 // =========================================================================
 export function drawAcidUpwardUnderglow(ctx, camera, viewLeft, viewRight) {
   const curY = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 2160;
@@ -414,24 +444,31 @@ export function drawAcidUpwardUnderglow(ctx, camera, viewLeft, viewRight) {
   const right = (typeof viewRight === 'number') ? viewRight : 4100;
   const w = Math.max(100, right - left);
 
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.12)';
-  ctx.fillRect(left, curY - 70, w, 70);
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.06)';
-  ctx.fillRect(left, curY - 170, w, 100);
+  // Miekka polprzezroczysta mgielka oparow nad linia tafli (bez gradientow)
+  ctx.fillStyle = 'rgba(37, 107, 77, 0.14)';
+  ctx.fillRect(left, curY - 38, w, 38);
+  ctx.fillStyle = 'rgba(78, 168, 116, 0.08)';
+  ctx.fillRect(left, curY - 96, w, 58);
+  ctx.fillStyle = 'rgba(143, 217, 168, 0.04)';
+  ctx.fillRect(left, curY - 175, w, 79);
 }
 
 export function drawPlatformRimLighting(ctx, viewLeft, viewRight) {
-  ctx.strokeStyle = 'rgba(74, 222, 128, 0.34)';
+  ctx.strokeStyle = 'rgba(78, 168, 116, 0.24)';
   ctx.lineWidth = 2.0;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  if (viewLeft === undefined || (920 >= viewLeft && 160 <= viewRight)) {
-    ctx.moveTo(210, 1898);
-    ctx.lineTo(860, 1898);
+  if (viewLeft === undefined || (880 >= viewLeft && 0 <= viewRight)) {
+    ctx.moveTo(20, 1832);
+    ctx.lineTo(860, 1832);
   }
-  if (viewLeft === undefined || (3800 >= viewLeft && 3040 <= viewRight)) {
-    ctx.moveTo(3100, 1898);
-    ctx.lineTo(3750, 1898);
+  if (viewLeft === undefined || (2480 >= viewLeft && 1600 <= viewRight)) {
+    ctx.moveTo(1620, 1472);
+    ctx.lineTo(2460, 1472);
+  }
+  if (viewLeft === undefined || (4000 >= viewLeft && 3200 <= viewRight)) {
+    ctx.moveTo(3220, 1832);
+    ctx.lineTo(3980, 1832);
   }
   ctx.stroke();
 }
@@ -446,13 +483,13 @@ export function drawToxicVaporMotes(ctx, time, camera, viewLeft, viewRight) {
     const p = _toxicVaporParticles[i];
     if (p.baseX < left || p.baseX > right) continue;
     const progress = ((time * p.driftSpeed + p.phase) % 1.0 + 1.0) % 1.0;
-    const y = curY - progress * 190;
+    const y = curY - progress * 180;
     const x = p.baseX + Math.sin(time * p.speed + p.phase) * p.amp;
     const r = p.radius * (0.85 + 0.35 * progress);
-    const alpha = Math.sin(progress * Math.PI) * 0.14;
+    const alpha = Math.sin(progress * Math.PI) * 0.11;
     if (alpha <= 0.005) continue;
 
-    ctx.fillStyle = `rgba(52, 211, 153, ${alpha})`;
+    ctx.fillStyle = `rgba(95, 165, 128, ${alpha})`;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -478,29 +515,29 @@ export function drawAcidSurfaceBubbles(ctx, time, camera, viewLeft, viewRight) {
       const r = 0.8 + (b.maxRadius - 0.8) * growProgress;
       const bubbleY = surfaceY - r * 0.45;
 
-      ctx.fillStyle = 'rgba(167, 243, 208, 0.72)';
+      ctx.fillStyle = 'rgba(143, 217, 168, 0.56)';
       ctx.beginPath();
       ctx.arc(b.x, bubbleY, r, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = 'rgba(220, 245, 230, 0.75)';
       ctx.beginPath();
-      ctx.arc(b.x - r * 0.3, bubbleY - r * 0.35, r * 0.35, 0, Math.PI * 2);
+      ctx.arc(b.x - r * 0.3, bubbleY - r * 0.35, r * 0.32, 0, Math.PI * 2);
       ctx.fill();
     } else {
       const popProgress = (cycleProgress - 0.72) / 0.28;
       if (popProgress < 0.35) {
-        const burstR = b.maxRadius + popProgress * 9.0;
-        const ringAlpha = (1.0 - popProgress / 0.35) * 0.60;
-        ctx.strokeStyle = `rgba(110, 231, 183, ${ringAlpha})`;
+        const burstR = b.maxRadius + popProgress * 8.5;
+        const ringAlpha = (1.0 - popProgress / 0.35) * 0.50;
+        ctx.strokeStyle = `rgba(110, 195, 148, ${ringAlpha})`;
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(b.x, surfaceY, burstR, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      const dropAlpha = (1.0 - popProgress) * 0.80;
-      ctx.fillStyle = `rgba(167, 243, 208, ${dropAlpha})`;
+      const dropAlpha = (1.0 - popProgress) * 0.65;
+      ctx.fillStyle = `rgba(143, 217, 168, ${dropAlpha})`;
       for (let d = 0; d < b.droplets.length; d++) {
         const dr = b.droplets[d];
         const dtSeconds = popProgress * 0.45;
@@ -522,15 +559,15 @@ function drawAcidVaporAndHazards(ctx, time, viewLeft, viewRight) {
     const st = _dockStrobeList[sIdx];
     if (viewLeft !== undefined && (st.x < viewLeft || st.x > viewRight)) continue;
     const flash = Math.pow(Math.sin(time * 4.0 + sIdx * 1.57), 8);
-    ctx.fillStyle = `rgba(239, 68, 68, ${0.24 + flash * 0.72})`;
+    ctx.fillStyle = `rgba(239, 68, 68, ${0.22 + flash * 0.65})`;
     ctx.beginPath();
-    ctx.arc(st.x, st.y - 4, 3.5, 0, Math.PI * 2);
+    ctx.arc(st.x, st.y - 4, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
     if (flash > 0.4) {
       ctx.fillStyle = `rgba(254, 202, 202, ${flash})`;
       ctx.beginPath();
-      ctx.arc(st.x, st.y - 4, 1.8, 0, Math.PI * 2);
+      ctx.arc(st.x, st.y - 4, 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -558,7 +595,7 @@ export function drawAcidSurgeWarningBanner(ctx, time, camera) {
     const bx = screenCenterX - bannerW * 0.5;
     const by = bannerY;
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fillStyle = 'rgba(15, 23, 20, 0.92)';
     ctx.fillRect(bx, by, bannerW, bannerH);
     ctx.strokeStyle = `rgba(245, 158, 11, ${0.4 + 0.6 * pulse})`;
     ctx.lineWidth = 2.5;
@@ -576,7 +613,7 @@ export function drawAcidSurgeWarningBanner(ctx, time, camera) {
     ctx.fillStyle = `rgba(254, 240, 138, ${0.9 + 0.1 * pulse})`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('ALARM: ZRZUT KWASU // EWAKUACJA DOLNYCH DOKOW', screenCenterX, by + 16);
+    ctx.fillText('ALARM: ZRZUT KWASU // EWAKUACJA DOLNYCH ESTAKAD', screenCenterX, by + 16);
 
     ctx.font = '700 11px monospace';
     ctx.fillStyle = '#f59e0b';
@@ -588,24 +625,24 @@ export function drawAcidSurgeWarningBanner(ctx, time, camera) {
     const bx = screenCenterX - bannerW * 0.5;
     const by = bannerY;
 
-    ctx.fillStyle = 'rgba(6, 30, 20, 0.85)';
+    ctx.fillStyle = 'rgba(10, 32, 24, 0.86)';
     ctx.fillRect(bx, by, bannerW, bannerH);
-    ctx.strokeStyle = `rgba(16, 185, 129, ${0.5 * pulse})`;
+    ctx.strokeStyle = `rgba(78, 168, 116, ${0.5 * pulse})`;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(bx, by, bannerW, bannerH);
 
     ctx.font = '900 11px monospace';
-    ctx.fillStyle = `rgba(167, 243, 208, ${0.9 * pulse})`;
+    ctx.fillStyle = `rgba(143, 217, 168, ${0.9 * pulse})`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`DOLNE DOKI ZALANE // CZAS DO ODPLYWU: ${Math.max(0, ACID_SURGE_SYSTEM.timer).toFixed(0)}s`, screenCenterX, by + 13);
+    ctx.fillText(`DOLNE TORY ZALANE // CZAS DO ODPLYWU: ${Math.max(0, ACID_SURGE_SYSTEM.timer).toFixed(0)}s`, screenCenterX, by + 13);
   }
 
   ctx.restore();
 }
 
 // =========================================================================
-// 5. EFEKTY ETAPU 4: KOMIN WIATRU TURBINY, GEJZERY PARY, WIR ODPLYWU, SYK
+// 5. PIONOWY WYWIEW Z KRATKI NA GLOWNEJ ESTAKADZIE, GEJZERY, WIR ODPLYWU
 // =========================================================================
 export function drawTurbineWindChimney(ctx, time, viewLeft, viewRight) {
   const power = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.turbinePower === 'number')
@@ -615,12 +652,13 @@ export function drawTurbineWindChimney(ctx, time, viewLeft, viewRight) {
   if (ARENA_2_TURBINE_ZONE.maxX < viewLeft || ARENA_2_TURBINE_ZONE.minX > viewRight) return;
 
   ctx.save();
-  const cx = ARENA_2_TURBINE_ZONE.centerX;
-  const topY = ARENA_2_TURBINE_ZONE.topY;
-  const botY = ARENA_2_TURBINE_ZONE.bottomY || 1420;
-  const spanY = botY - topY;
+  const cx = ARENA_2_TURBINE_ZONE.centerX || 2040;
+  // Zrodlo ciagu bucha z kratki podlogi Y=1360 i konczy sie pod spodem Gornej Kladki Stropowej (Y=692)
+  const topY = 692;
+  const botY = ARENA_2_TURBINE_ZONE.bottomY || 1360;
+  const spanY = Math.max(120, botY - topY);
 
-  ctx.fillStyle = `rgba(186, 230, 253, ${0.06 * power})`;
+  ctx.fillStyle = `rgba(143, 217, 168, ${0.05 * power})`;
   ctx.fillRect(ARENA_2_TURBINE_ZONE.minX, topY, ARENA_2_TURBINE_ZONE.maxX - ARENA_2_TURBINE_ZONE.minX, spanY);
 
   ctx.lineCap = 'round';
@@ -632,7 +670,7 @@ export function drawTurbineWindChimney(ctx, time, viewLeft, viewRight) {
     const alpha = Math.sin(prog * Math.PI) * 0.42 * power;
     if (alpha <= 0.01) continue;
 
-    ctx.strokeStyle = (i % 3 === 0) ? `rgba(167, 243, 208, ${alpha})` : `rgba(224, 242, 254, ${alpha})`;
+    ctx.strokeStyle = (i % 3 === 0) ? `rgba(143, 217, 168, ${alpha})` : `rgba(212, 236, 224, ${alpha})`;
     ctx.lineWidth = s.width;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
@@ -647,32 +685,37 @@ export function drawDockSteamGeysers(ctx, time, viewLeft, viewRight) {
   for (let v = 0; v < ARENA_2_STEAM_VENTS.length; v++) {
     const vent = ARENA_2_STEAM_VENTS[v];
     if (!isDockSteamGeyserActive(vent)) continue;
-    if (vent.x + 70 < viewLeft || vent.x - 70 > viewRight) continue;
+    if (vent.x + 80 < viewLeft || vent.x - 80 > viewRight) continue;
 
-    // Pionowy rdzen strumienia bialej pary
+    const dirX = vent.dirX || (vent.x < 2000 ? 1 : -1);
     for (let k = 0; k < 5; k++) {
       const prog = ((time * 3.4 + k * 0.2 + v * 0.35) % 1.0 + 1.0) % 1.0;
-      const py = vent.y - 6 - prog * 155;
-      const px = vent.x + Math.sin(time * 9.0 + k * 2.1) * (4 + prog * 8);
+      const py = vent.y - 6 - prog * 165;
+      const px = vent.x + dirX * (prog * 34) + Math.sin(time * 9.0 + k * 2.1) * (4 + prog * 7);
       const pr = 8 + prog * 14;
-      const pa = Math.sin(prog * Math.PI) * 0.48;
-      ctx.fillStyle = `rgba(241, 245, 249, ${pa})`;
+      const pa = Math.sin(prog * Math.PI) * 0.46;
+      ctx.fillStyle = `rgba(226, 236, 232, ${pa})`;
       ctx.beginPath();
       ctx.arc(px, py, pr, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.fillRect(vent.x - 10, vent.y - 120, 20, 116);
+    ctx.fillStyle = 'rgba(226, 240, 234, 0.44)';
+    ctx.beginPath();
+    ctx.moveTo(vent.x - 10, vent.y);
+    ctx.lineTo(vent.x + 10, vent.y);
+    ctx.lineTo(vent.x + dirX * 26 + 8, vent.y - 120);
+    ctx.lineTo(vent.x + dirX * 26 - 8, vent.y - 120);
+    ctx.closePath();
+    ctx.fill();
   }
 
-  // Porywy pary z prealokowanej puli
   for (let i = 0; i < _geyserSteamPool.length; i++) {
     const g = _geyserSteamPool[i];
     if (!g.active) continue;
     if (g.x + g.r < viewLeft || g.x - g.r > viewRight) continue;
-    const alpha = Math.max(0, (1.0 - g.life / g.maxLife) * 0.56);
-    ctx.fillStyle = `rgba(248, 250, 252, ${alpha})`;
+    const alpha = Math.max(0, (1.0 - g.life / g.maxLife) * 0.50);
+    ctx.fillStyle = `rgba(232, 244, 238, ${alpha})`;
     ctx.beginPath();
     ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
     ctx.fill();
@@ -686,37 +729,34 @@ export function drawAcidDrainVortex(ctx, time, viewLeft, viewRight) {
     : ((typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.state === 'DRAINING') ? 1.0 : 0.0);
   if (intensity <= 0.03) return;
 
-  const vx = 2000;
+  const vx = ARENA_2_TURBINE_ZONE.centerX || 2040;
   if (vx + 220 < viewLeft || vx - 220 > viewRight) return;
   const surfaceY = getAcidSurfaceY(vx, time);
 
   ctx.save();
-  // Ciemny lej ssacy na tafli kwasu pod center_hub
-  ctx.fillStyle = `rgba(2, 18, 10, ${0.88 * intensity})`;
+  ctx.fillStyle = `rgba(4, 18, 14, ${0.88 * intensity})`;
   ctx.beginPath();
   ctx.ellipse(vx, surfaceY + 4, 96 * intensity, 16 * intensity, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = `rgba(1, 8, 4, ${0.95 * intensity})`;
+  ctx.fillStyle = `rgba(2, 10, 7, ${0.95 * intensity})`;
   ctx.beginPath();
   ctx.ellipse(vx, surfaceY + 7, 46 * intensity, 10 * intensity, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Wirujace pierscienie odplywowe
   for (let r = 0; r < 3; r++) {
     const prog = ((time * 2.2 + r * 0.33) % 1.0 + 1.0) % 1.0;
     const radiusX = (140 - prog * 110) * intensity;
     const radiusY = (20 - prog * 14) * intensity;
-    const alpha = Math.sin(prog * Math.PI) * 0.72 * intensity;
-    ctx.strokeStyle = `rgba(134, 239, 172, ${alpha})`;
+    const alpha = Math.sin(prog * Math.PI) * 0.65 * intensity;
+    ctx.strokeStyle = `rgba(143, 217, 168, ${alpha})`;
     ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.ellipse(vx, surfaceY + 3 + prog * 5, Math.max(4, radiusX), Math.max(2, radiusY), 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Smugi piany zasysane do leja
-  ctx.strokeStyle = `rgba(240, 253, 244, ${0.75 * intensity})`;
+  ctx.strokeStyle = `rgba(210, 240, 222, ${0.65 * intensity})`;
   ctx.lineWidth = 1.6;
   for (let k = 0; k < 6; k++) {
     const ang = time * 5.2 + k * (Math.PI / 3);
@@ -738,7 +778,7 @@ export function drawNearSurfaceAcidSteam(ctx, viewLeft, viewRight) {
     const s = _nearSurfaceSteamPool[i];
     if (!s.active) continue;
     if (s.x + s.r < viewLeft || s.x - s.r > viewRight) continue;
-    ctx.fillStyle = `rgba(167, 243, 208, ${Math.max(0, s.alpha)})`;
+    ctx.fillStyle = `rgba(143, 217, 168, ${Math.max(0, s.alpha)})`;
     ctx.beginPath();
     ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
     ctx.fill();
@@ -759,7 +799,6 @@ export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
     vR = camX + (canvasW / camZoom) + 100;
   }
 
-  // A. Emitery wrzenia na tafli kwasu
   for (let i = 0; i < _acidBoilEmitters.length; i++) {
     const em = _acidBoilEmitters[i];
     if (em.x + 80 < vL || em.x - 80 > vR) continue;
@@ -771,25 +810,20 @@ export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
 
       if (progress < 0.70) {
         const r = bub.maxR * (progress / 0.70);
-        ctx.fillStyle = 'rgba(167, 243, 208, 0.85)';
+        ctx.fillStyle = 'rgba(143, 217, 168, 0.72)';
         ctx.beginPath();
         ctx.arc(bub.x, surfaceY - r * 0.5, r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(bub.x - r * 0.3, surfaceY - r * 0.7, r * 0.3, 0, Math.PI * 2);
         ctx.fill();
       } else {
         const popProg = (progress - 0.70) / 0.30;
         const ringR = bub.maxR + popProg * 4.0;
-        ctx.strokeStyle = `rgba(110, 231, 183, ${Math.max(0, 0.6 * (1 - popProg))})`;
+        ctx.strokeStyle = `rgba(110, 195, 148, ${Math.max(0, 0.55 * (1 - popProg))})`;
         ctx.lineWidth = 1.0;
         ctx.beginPath();
         ctx.arc(bub.x, surfaceY, ringR, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = `rgba(167, 243, 208, ${Math.max(0, 0.8 * (1 - popProg))})`;
+        ctx.fillStyle = `rgba(143, 217, 168, ${Math.max(0, 0.72 * (1 - popProg))})`;
         for (let d = 0; d < bub.droplets.length; d++) {
           const dr = bub.droplets[d];
           const dx = bub.x + dr.vx * popProg * 8.0;
@@ -803,7 +837,6 @@ export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
     }
   }
 
-  // B. Kropelki gejzeru (Acid Splash)
   for (let i = 0; i < _acidSplashParticles.length; i++) {
     const sp = _acidSplashParticles[i];
     if (sp.x < vL || sp.x > vR) continue;
@@ -815,7 +848,6 @@ export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
   }
   ctx.globalAlpha = 1.0;
 
-  // C. Wyrzucone bronie / helmy (Debris)
   for (let i = 0; i < _acidDebrisList.length; i++) {
     const d = _acidDebrisList[i];
     if (d.x + 30 < vL || d.x - 30 > vR) continue;
@@ -824,39 +856,36 @@ export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
     ctx.rotate(d.rot);
 
     if (d.isHelmet) {
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#1e2925';
       ctx.beginPath();
       ctx.arc(0, 0, 7, Math.PI, 0);
       ctx.lineTo(8, 3);
       ctx.lineTo(-8, 3);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#475569';
+      ctx.strokeStyle = '#475550';
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      ctx.fillStyle = '#06b6d4';
+      ctx.fillStyle = '#4ea874';
       ctx.fillRect(-5, 0, 10, 2.5);
     } else {
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#1e2925';
       ctx.fillRect(-10, -2.5, 20, 5);
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#475550';
       ctx.fillRect(10, -1.2, 8, 2.4);
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = '#0f1714';
       ctx.fillRect(-7, 2.5, 4, 6);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(-6, -3, 8, 1.2);
     }
 
     ctx.restore();
   }
 
-  // D. Czastki ulatujacego dymu
   for (let i = 0; i < _acidSmokeParticles.length; i++) {
     const sm = _acidSmokeParticles[i];
     if (sm.x + sm.radius < vL || sm.x - sm.radius > vR) continue;
-    ctx.globalAlpha = Math.max(0, (sm.currentAlpha || 0.4) * 0.45);
-    ctx.fillStyle = sm.color || '#4ade80';
+    ctx.globalAlpha = Math.max(0, (sm.currentAlpha || 0.4) * 0.42);
+    ctx.fillStyle = sm.color || '#4ea874';
     ctx.beginPath();
     ctx.arc(sm.x, sm.y, sm.radius, 0, Math.PI * 2);
     ctx.fill();

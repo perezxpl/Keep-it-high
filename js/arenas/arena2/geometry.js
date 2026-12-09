@@ -1,38 +1,33 @@
 // =========================================================================
-// ARENAS/ARENA2/GEOMETRY.JS - SPRITE'Y WEBP, PODPORY KONSTRUKCYJNE I OSLONY
-// Rysowanie bezposrednie przez drawImage + frustum culling + lustro ramp (scale -1, 1)
-// Warstwa niekolizyjnych podpor za platformami: filary, wsporniki boczne i ciegna
+// ARENAS/ARENA2/GEOMETRY.JS - MODULARNE ESTAKADY WEBP, FILARY WEZLOWE I PROP'Y
+// Tiling 9-arg drawImage dla gantry_deck (512x128) i gantry_pillar_joint (140x512)
 // ZERO ctx.clip(), ZERO createPattern(), ZERO gradients, ZERO shadowBlur, ZERO gCO!='source-over'
+// ZERO alokacji klatkowych, ZERO EMOJIS
 // =========================================================================
 
 import {
   ARENA_2_STRUCTURES,
   ARENA_2_COVERS,
-  ARENA_2_HANGING_PIPES,
   ARENA_2_SUPPORT_PILLARS,
   ARENA_2_WALL_BRACKETS,
   ARENA_2_SUSPENSION_CABLES,
   ARENA_2_VALVE,
   ARENA_2_STEAM_VENTS,
-  getActiveHangingPipes
+  ARENA_2_TURBINE_ZONE
 } from './layout.js';
 import {
   ACID_SURGE_SYSTEM,
-  _ceilingPipeSparks,
   _valveFxPool,
   isDockSteamGeyserActive
 } from './state.js';
 
-// Wylacznie 7 istniejacych sprite'ow WebP platform w assets/arena2/
+// Wylacznie 5 modularnych sprite'ow WebP Areny 2 (Etap 5A/5B)
 const SPRITE_URLS = {
-  plat_A_top_left: 'assets/arena2/arena2_bastion_west.webp',
-  plat_B_top_right: 'assets/arena2/arena2_bastion_east.webp',
-  center_hub: 'assets/arena2/arena2_center_hub.webp',
-  ramp_west_cascade: 'assets/arena2/arena2_ramp_west.webp',
-  ramp_east_cascade: 'assets/arena2/arena2_ramp_west.webp',
-  plat_C_bot_left: 'assets/arena2/arena2_lower_dock_west.webp',
-  plat_D_bot_right: 'assets/arena2/arena2_lower_dock_east.webp',
-  pipe_bridge: 'assets/arena2/arena2_pipe_bridge.webp'
+  deck: 'assets/arena2/gantry_deck.webp',
+  ramp: 'assets/arena2/gantry_ramp.webp',
+  pillar: 'assets/arena2/gantry_pillar_joint.webp',
+  cover: 'assets/arena2/arena2_cover_barricade.webp',
+  valve: 'assets/arena2/arena2_valve_console.webp'
 };
 
 const _spriteCache = new Map();
@@ -74,43 +69,97 @@ function drawPolygonFallback(ctx, plat) {
     ctx.lineTo(poly[i].x, poly[i].y);
   }
   ctx.closePath();
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = '#252c29';
   ctx.fill();
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = '#3d4743';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   const pts = plat.surfacePoints;
   if (Array.isArray(pts) && pts.length >= 2) {
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#5c6b64';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y + 2);
+    ctx.moveTo(pts[0].x, pts[0].y + 1.5);
     for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i].x, pts[i].y + 2);
+      ctx.lineTo(pts[i].x, pts[i].y + 1.5);
     }
     ctx.stroke();
   }
 }
 
 // =========================================================================
-// 1. NIEKOLIZYJNA WARSTWA PODPOR KONSTRUKCYJNYCH (RYSOWANA ZA PLATFORMAMI)
-// Paleta dopasowana do krawedzi WebP (#1c252e, #293540, rdza #3b2b22 - zero #000)
+// 1. KAFELKOWANIE I FILARY WEZLOWE (9-ARG DRAWIMAGE, ZERO CLIP / PATTERN)
 // =========================================================================
+function drawTiledGantryDeck(ctx, deckImg, x, y, width, viewLeft, viewRight) {
+  if (x + width < viewLeft || x > viewRight) return;
+  const tileW = deckImg.naturalWidth || 512;
+  const tileH = deckImg.naturalHeight || 128;
+  let offset = 0;
+  while (offset < width) {
+    const segW = Math.min(tileW, width - offset);
+    const drawX = x + offset;
+    if (drawX + segW >= viewLeft && drawX <= viewRight) {
+      ctx.drawImage(deckImg, 0, 0, segW, tileH, drawX, y, segW, tileH);
+    }
+    offset += segW;
+  }
+}
+
+function drawPillarShaftTiled(ctx, pillarImg, centerX, startY, endY) {
+  if (endY <= startY) return;
+  const imgW = pillarImg.naturalWidth || 140;
+  const imgH = pillarImg.naturalHeight || 512;
+  const shaftSy = Math.min(340, Math.max(0, imgH - 128));
+  const shaftSh = Math.max(1, imgH - shaftSy);
+  const dx = centerX - imgW * 0.5;
+  let curY = startY;
+  while (curY < endY) {
+    const segH = Math.min(shaftSh, endY - curY);
+    ctx.drawImage(pillarImg, 0, shaftSy, imgW, segH, dx, curY, imgW, segH);
+    curY += segH;
+  }
+}
+
+function drawPillarFallback(ctx, centerX, startY, endY, withCap) {
+  const colW = 62;
+  const left = centerX - colW * 0.5;
+  const ph = endY - startY;
+  if (ph <= 0) return;
+  if (withCap) {
+    ctx.fillStyle = '#2d3532';
+    ctx.fillRect(centerX - 70, startY, 140, 24);
+    ctx.fillStyle = '#202624';
+    ctx.fillRect(centerX - 48, startY + 24, 96, 18);
+  }
+  ctx.fillStyle = '#1c2320';
+  ctx.fillRect(left, startY + (withCap ? 24 : 0), colW, ph - (withCap ? 24 : 0));
+  ctx.fillStyle = '#2a332f';
+  ctx.fillRect(left + 8, startY + (withCap ? 24 : 0), 16, ph - (withCap ? 24 : 0));
+}
+
 export function drawArena2SupportStructures(ctx, viewLeft, viewRight, bottomY = 2400) {
+  initArena2GeometryCache();
+  const pillarImg = _spriteCache.get(SPRITE_URLS.pillar) || loadSprite(SPRITE_URLS.pillar);
+  const hasPillar = isImageReady(pillarImg);
+  const maxPillarBottom = Math.max(2400, bottomY);
+
   ctx.save();
 
-  // A. Opcjonalne pionowe wieszaki (jesli zdefiniowane)
+  // A. Dwa przygaszone slupy z trzonu gantry_pillar_joint podwieszajace Gorna Kladke Stropowa (Y=0..580)
+  ctx.globalAlpha = 0.72;
   for (let i = 0; i < ARENA_2_SUSPENSION_CABLES.length; i++) {
     const cab = ARENA_2_SUSPENSION_CABLES[i];
-    if (cab.x + 12 < viewLeft || cab.x - 12 > viewRight) continue;
-    ctx.fillStyle = '#1c252e';
-    ctx.fillRect(cab.x - cab.thickness * 0.5 - 1, cab.topY, cab.thickness + 2, cab.bottomY - cab.topY);
-    ctx.fillStyle = '#293540';
-    ctx.fillRect(cab.x - cab.thickness * 0.5, cab.topY, cab.thickness * 0.5, cab.bottomY - cab.topY);
+    if (cab.x + 70 < viewLeft || cab.x - 70 > viewRight) continue;
+    if (hasPillar) {
+      drawPillarShaftTiled(ctx, pillarImg, cab.x, cab.topY, cab.bottomY);
+    } else {
+      drawPillarFallback(ctx, cab.x, cab.topY, cab.bottomY, false);
+    }
   }
+  ctx.globalAlpha = 1.0;
 
-  // B. Ciezkie konsole i wsporniki scienne wpinajace bastiony prosto w sciany X=0 i X=4000
+  // B. Wsporniki scienne wpinajace estakady prosto w sciany oporowe X=0 i X=4000
   for (let i = 0; i < ARENA_2_WALL_BRACKETS.length; i++) {
     const br = ARENA_2_WALL_BRACKETS[i];
     const minX = Math.min(br.wallX, br.anchorX);
@@ -118,288 +167,201 @@ export function drawArena2SupportStructures(ctx, viewLeft, viewRight, bottomY = 
     if (maxX < viewLeft || minX > viewRight) continue;
 
     const isLeft = (br.side === 'left');
-    const plateW = 26;
+    const plateW = 24;
     const plateX = isLeft ? br.wallX : (br.wallX - plateW);
 
-    // Masywna plyta kotwiaca na scianie nosnej
-    ctx.fillStyle = '#1c252e';
-    ctx.fillRect(plateX, br.topY - 26, plateW, (br.botY - br.topY) + 120);
-    ctx.fillStyle = '#293540';
-    ctx.fillRect(plateX + (isLeft ? 4 : 2), br.topY - 22, plateW - 6, (br.botY - br.topY) + 112);
+    ctx.fillStyle = '#1b2320';
+    ctx.fillRect(plateX, br.topY - 12, plateW, (br.botY - br.topY) + 96);
+    ctx.fillStyle = '#27312d';
+    ctx.fillRect(plateX + (isLeft ? 3 : 2), br.topY - 8, plateW - 5, (br.botY - br.topY) + 88);
 
-    // Glowna konsola trapezowa pod bastionem
-    ctx.fillStyle = '#1c252e';
+    ctx.fillStyle = '#19211e';
     ctx.beginPath();
-    ctx.moveTo(br.wallX, br.topY - 10);
-    ctx.lineTo(br.anchorX, br.topY + 26);
-    ctx.lineTo(br.anchorX, br.topY + 76);
-    ctx.lineTo(br.wallX, br.botY + 78);
+    ctx.moveTo(br.wallX, br.botY - 8);
+    ctx.lineTo(br.anchorX, br.botY - 8);
+    ctx.lineTo(br.wallX, br.botY + 72);
     ctx.closePath();
     ctx.fill();
 
-    // Wewnetrzna stalowa zebra i rdzawy pas wzmacniajacy
-    ctx.fillStyle = '#293540';
+    ctx.strokeStyle = '#2d3934';
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(br.wallX, br.topY + 14);
-    ctx.lineTo(br.anchorX - (isLeft ? 24 : -24), br.topY + 38);
-    ctx.lineTo(br.anchorX - (isLeft ? 24 : -24), br.topY + 64);
-    ctx.lineTo(br.wallX, br.botY + 46);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = '#3b2b22';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(br.wallX, br.botY + 62);
-    ctx.lineTo(br.anchorX - (isLeft ? 10 : -10), br.topY + 62);
+    ctx.moveTo(br.wallX, br.botY + 60);
+    ctx.lineTo(br.anchorX - (isLeft ? 10 : -10), br.botY - 4);
     ctx.stroke();
 
-    ctx.strokeStyle = '#293540';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(br.wallX, br.topY + 2);
-    ctx.lineTo(br.anchorX, br.topY + 34);
-    ctx.stroke();
-
-    // Nity kotwiace na plycie sciennej
-    ctx.fillStyle = '#475569';
-    for (let ry = br.topY; ry <= br.botY + 60; ry += 42) {
-      ctx.fillRect(plateX + plateW * 0.5 - 2.5, ry, 5, 5);
+    ctx.fillStyle = '#475550';
+    for (let ry = br.topY + 4; ry <= br.botY + 56; ry += 38) {
+      ctx.fillRect(plateX + plateW * 0.5 - 2, ry, 4, 4);
     }
   }
 
-  // C. Masywne filary betonowo-stalowe pod dokami oraz po bokach center_hub (X=2000 otwarte na wir)
-  const maxPillarBottom = Math.max(2400, bottomY);
+  // C. 5 masywnych filarow wezlowych z gantry_pillar_joint.webp schodzacych w glab kwasu (Y -> 2400)
   for (let i = 0; i < ARENA_2_SUPPORT_PILLARS.length; i++) {
     const pil = ARENA_2_SUPPORT_PILLARS[i];
-    if (pil.x + pil.w + 40 < viewLeft || pil.x - 40 > viewRight) continue;
+    if (pil.x + 80 < viewLeft || pil.x - 80 > viewRight) continue;
+    const startY = pil.capY !== undefined ? pil.capY : pil.y;
+    if (maxPillarBottom <= startY) continue;
 
-    const ph = maxPillarBottom - pil.y;
-    if (ph <= 0) continue;
-
-    // Glowica kolumny i korpus betonowo-stalowy
-    ctx.fillStyle = '#293540';
-    ctx.fillRect(pil.x - 8, pil.y, pil.w + 16, 28);
-    ctx.fillStyle = '#3b2b22';
-    ctx.fillRect(pil.x - 6, pil.y + 22, pil.w + 12, 6);
-
-    ctx.fillStyle = '#1c252e';
-    ctx.fillRect(pil.x, pil.y + 28, pil.w, ph);
-
-    // Krawedz swiatlocienia i boczne fazowanie kolumny
-    ctx.fillStyle = '#293540';
-    ctx.fillRect(pil.x + 6, pil.y + 28, Math.max(8, Math.round(pil.w * 0.26)), ph);
-    ctx.fillStyle = '#3b2b22';
-    ctx.fillRect(pil.x + pil.w - 12, pil.y + 28, 4, ph);
-    ctx.fillStyle = '#151c24';
-    ctx.fillRect(pil.x + pil.w - 8, pil.y + 28, 8, ph);
-
-    ctx.strokeStyle = '#293540';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(pil.x, pil.y + 28, pil.w, ph);
-
-    // Poprzeczne opaski stalowe i rdzawienie co 150 px
-    for (let ry = pil.y + 95; ry < maxPillarBottom; ry += 150) {
-      ctx.fillStyle = '#293540';
-      ctx.fillRect(pil.x - 4, ry, pil.w + 8, 14);
-      ctx.fillStyle = '#3b2b22';
-      ctx.fillRect(pil.x - 4, ry + 11, pil.w + 8, 4);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(pil.x + 4, ry + 5, 4, 4);
-      ctx.fillRect(pil.x + pil.w - 8, ry + 5, 4, 4);
+    if (hasPillar) {
+      const imgW = pillarImg.naturalWidth || 140;
+      const imgH = pillarImg.naturalHeight || 512;
+      const headH = Math.min(340, imgH, maxPillarBottom - startY);
+      ctx.drawImage(pillarImg, 0, 0, imgW, headH, pil.x - imgW * 0.5, startY, imgW, headH);
+      drawPillarShaftTiled(ctx, pillarImg, pil.x, startY + headH, maxPillarBottom);
+    } else {
+      drawPillarFallback(ctx, pil.x, startY, maxPillarBottom, true);
     }
   }
 
   ctx.restore();
 }
 
+function drawJointCapPlates(ctx, viewLeft, viewRight) {
+  const pillarImg = _spriteCache.get(SPRITE_URLS.pillar) || loadSprite(SPRITE_URLS.pillar);
+  if (!isImageReady(pillarImg)) return;
+  const imgW = pillarImg.naturalWidth || 140;
+  const capSh = 92;
+
+  for (let i = 0; i < ARENA_2_SUPPORT_PILLARS.length; i++) {
+    const pil = ARENA_2_SUPPORT_PILLARS[i];
+    if (pil.behindDecks) continue;
+    if (pil.x + 80 < viewLeft || pil.x - 80 > viewRight) continue;
+    const capY = pil.capY !== undefined ? pil.capY : pil.y;
+    ctx.drawImage(pillarImg, 0, 0, imgW, capSh, pil.x - imgW * 0.5, capY, imgW, capSh);
+    if (typeof pil.lowCapY === 'number') {
+      ctx.drawImage(pillarImg, 0, 0, imgW, capSh, pil.x - imgW * 0.5, pil.lowCapY, imgW, capSh);
+    }
+  }
+}
+
 // =========================================================================
-// 2. RENDEROWANIE BRYL PLATFORM (4 RAMPY -> 2 BASTIONY, 2 DOKI, HUB) + RURY + OSLONY
+// 2. RENDEROWANIE ESTAKAD, RAMP, KRATKI WYWIEWU, OSLON I ZAWORU
 // =========================================================================
-function drawStructureSprite(ctx, plat, viewLeft, viewRight) {
+function drawStructureSprite(ctx, plat, deckImg, rampImg, viewLeft, viewRight) {
   const box = plat.spriteRect || plat._polyBounds;
   if (!box) return;
   if (box.x + box.w < viewLeft || box.x > viewRight) return;
 
-  const url = plat.spriteUrl || SPRITE_URLS[plat.id];
-  const img = url ? (_spriteCache.get(url) || loadSprite(url)) : null;
-
-  if (isImageReady(img)) {
-    if (plat.flipX) {
-      ctx.save();
-      ctx.translate(box.x + box.w, box.y);
-      ctx.scale(-1, 1);
-      ctx.drawImage(img, 0, 0, box.w, box.h);
-      ctx.restore();
+  if (plat.renderMode === 'ramp' || plat.isRamp) {
+    if (isImageReady(rampImg)) {
+      const rw = rampImg.naturalWidth || 720;
+      const rh = rampImg.naturalHeight || 456;
+      ctx.drawImage(rampImg, 0, 0, rw, rh, box.x, box.y, box.w, box.h);
     } else {
-      ctx.drawImage(img, box.x, box.y, box.w, box.h);
+      drawPolygonFallback(ctx, plat);
     }
+    return;
+  }
+
+  if (isImageReady(deckImg)) {
+    drawTiledGantryDeck(ctx, deckImg, box.x, box.y, box.w, viewLeft, viewRight);
   } else {
     drawPolygonFallback(ctx, plat);
   }
 }
 
-function drawCeilingPipeSparks(ctx, viewLeft, viewRight) {
-  if (!_ceilingPipeSparks || _ceilingPipeSparks.length === 0) return;
-  const vL = (typeof viewLeft === 'number') ? viewLeft : -100;
-  const vR = (typeof viewRight === 'number') ? viewRight : 5000;
+function drawCenterPressureExhaustGrate(ctx, time, viewLeft, viewRight) {
+  const zone = ARENA_2_TURBINE_ZONE;
+  if (!zone) return;
+  const minX = zone.minX || 1920;
+  const maxX = zone.maxX || 2160;
+  if (maxX + 20 < viewLeft || minX - 20 > viewRight) return;
+
+  const deckY = zone.bottomY || 1360;
+  const grateW = maxX - minX;
+  const turbPower = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.turbinePower === 'number')
+    ? ACID_SURGE_SYSTEM.turbinePower
+    : 0;
+  const pulse = 0.55 + 0.45 * Math.sin(time * (3.0 + turbPower * 7.5));
+
   ctx.save();
-  for (let i = 0; i < _ceilingPipeSparks.length; i++) {
-    const sp = _ceilingPipeSparks[i];
-    if (sp.x < vL || sp.x > vR) continue;
-    const alpha = Math.max(0, 1.0 - sp.life / sp.maxLife);
-    ctx.fillStyle = sp.color;
-    ctx.globalAlpha = alpha;
-    ctx.fillRect(sp.x - 1, sp.y - 1, 2.4, 2.4);
+
+  // Stalowa rama kratki wywiewu na pokladzie Glownej Estakady (Y = 1360)
+  ctx.fillStyle = '#1b2220';
+  ctx.fillRect(minX - 8, deckY - 5, grateW + 16, 26);
+  ctx.strokeStyle = '#394540';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(minX - 8, deckY - 5, grateW + 16, 26);
+
+  // Gleboki kanal wywiewowy pod kratownica
+  ctx.fillStyle = '#091410';
+  ctx.fillRect(minX, deckY, grateW, 17);
+
+  // Zar/blask cisnieniowy wewnatrz komory wywiewu
+  const glowA = 0.16 + turbPower * 0.42 * pulse;
+  ctx.fillStyle = `rgba(78, 168, 116, ${glowA})`;
+  ctx.fillRect(minX + 4, deckY + 3, grateW - 8, 12);
+  if (turbPower > 0.05) {
+    ctx.fillStyle = `rgba(143, 217, 168, ${0.28 * turbPower * pulse})`;
+    ctx.fillRect(minX + 16, deckY - 2, grateW - 32, 6);
   }
+
+  // Przemyslowe zebra kratownicy
+  ctx.fillStyle = '#2d3733';
+  for (let gx = minX + 6; gx < maxX - 6; gx += 16) {
+    ctx.fillRect(gx, deckY - 3, 6, 20);
+  }
+  ctx.fillStyle = '#475650';
+  ctx.fillRect(minX, deckY - 3, grateW, 3);
+
+  // Paski ostrzegawcze na bocznych krawedziach kratki
+  ctx.fillStyle = turbPower > 0.05 ? '#d97706' : '#57534e';
+  ctx.fillRect(minX - 7, deckY - 4, 6, 10);
+  ctx.fillRect(maxX + 1, deckY - 4, 6, 10);
+
+  // Delikatna para unoszaca sie z kratownicy w spoczynku i przy aktywnym ciagu
+  const wispCount = turbPower > 0.05 ? 6 : 3;
+  for (let i = 0; i < wispCount; i++) {
+    const prog = ((time * (0.65 + turbPower * 1.4) + i * (1 / wispCount)) % 1.0 + 1.0) % 1.0;
+    const wx = minX + 24 + ((i * 43) % Math.max(40, grateW - 48)) + Math.sin(time * 2.4 + i) * 7;
+    const wy = deckY - 4 - prog * (28 + turbPower * 44);
+    const wr = 5 + prog * (7 + turbPower * 5);
+    const wa = Math.sin(prog * Math.PI) * (0.10 + turbPower * 0.16);
+    if (wa <= 0.01) continue;
+    ctx.fillStyle = `rgba(143, 217, 168, ${wa})`;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
-function drawPipeChainToGirder(ctx, topX, botX, botY) {
-  // Dzwigar stropowy przy Y = 0..22
-  ctx.fillStyle = '#1c252e';
-  ctx.fillRect(topX - 18, 0, 36, 16);
-  ctx.fillStyle = '#293540';
-  ctx.fillRect(topX - 12, 16, 24, 10);
-  ctx.fillStyle = '#3b2b22';
-  ctx.fillRect(topX - 10, 22, 20, 4);
-
-  // Segmentowany lancuch stalowy uginajacy sie razem z rura
-  const dx = botX - topX;
-  const dy = botY - 24;
-  const len = Math.hypot(dx, dy);
-  if (len <= 4) return;
-  const links = Math.max(4, Math.floor(len / 22));
-
-  ctx.strokeStyle = '#1c252e';
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(topX, 24);
-  ctx.lineTo(botX, botY);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#293540';
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  ctx.moveTo(topX, 24);
-  ctx.lineTo(botX, botY);
-  ctx.stroke();
-
-  // Wyrazne ogniwa lancucha wzdluz linii naciagu
-  ctx.fillStyle = '#3b2b22';
-  for (let k = 1; k < links; k += 2) {
-    const t = k / links;
-    const lx = topX + dx * t;
-    const ly = 24 + dy * t;
-    ctx.fillRect(lx - 4, ly - 6, 8, 12);
-  }
-  ctx.fillStyle = '#475569';
-  for (let k = 0; k <= links; k += 2) {
-    const t = k / links;
-    const lx = topX + dx * t;
-    const ly = 24 + dy * t;
-    ctx.fillRect(lx - 2.5, ly - 3, 5, 6);
-  }
-}
-
-function drawHangingCeilingPipes(ctx, viewLeft, viewRight) {
-  const activePipes = (typeof getActiveHangingPipes === 'function') ? getActiveHangingPipes() : ARENA_2_HANGING_PIPES;
-  const pipes = (activePipes && activePipes.length > 0) ? activePipes : ARENA_2_HANGING_PIPES;
-  const pipeImg = _spriteCache.get(SPRITE_URLS.pipe_bridge) || loadSprite(SPRITE_URLS.pipe_bridge);
-  const hasSprite = isImageReady(pipeImg);
-
-  for (let i = 0; i < pipes.length; i++) {
-    const p = pipes[i];
-    if (!p) continue;
-    if (p.x + p.w < viewLeft || p.x > viewRight) continue;
-
-    const pw = p.w || 680;
-    const ph = p.h || 24;
-    const cx = p.x + pw * 0.5;
-    const cy = p.y + ph * 0.5;
-    const angle = p.angle || 0;
-    const cosA = Math.cos(angle);
-    const sinA = Math.sin(angle);
-    const halfW = pw * 0.5;
-    const halfH = ph * 0.5;
-
-    // Wyrazne pionowe lancuchy do dzwigarow stropu Y=0 (uginajace sie razem z rura)
-    const leftRelX = -halfW + 34;
-    const rightRelX = halfW - 34;
-    const leftBotX = cx + leftRelX * cosA - (-halfH) * sinA;
-    const leftBotY = cy + leftRelX * sinA + (-halfH) * cosA;
-    const rightBotX = cx + rightRelX * cosA - (-halfH) * sinA;
-    const rightBotY = cy + rightRelX * sinA + (-halfH) * cosA;
-    drawPipeChainToGirder(ctx, p.x + 34, leftBotX, leftBotY);
-    drawPipeChainToGirder(ctx, p.x + pw - 34, rightBotX, rightBotY);
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-
-    if (hasSprite) {
-      const off = p.spriteOffset || { dx: 0, dy: -7, w: pw, h: 140 };
-      ctx.drawImage(pipeImg, -halfW + (off.dx || 0), -halfH + (off.dy || -7), off.w || pw, off.h || 140);
-    } else {
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(-halfW, -halfH, pw, ph);
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(-halfW, -halfH, pw, ph);
-    }
-
-    ctx.restore();
-  }
-
-  drawCeilingPipeSparks(ctx, viewLeft, viewRight);
-}
-
 function drawIndustrialCovers(ctx, viewLeft, viewRight) {
+  const coverImg = _spriteCache.get(SPRITE_URLS.cover) || loadSprite(SPRITE_URLS.cover);
+  const hasSprite = isImageReady(coverImg);
+  const srcW = hasSprite ? (coverImg.naturalWidth || 160) : 160;
+  const srcH = hasSprite ? (coverImg.naturalHeight || 120) : 120;
+  const drawW = 124;
+  const drawH = 93;
+
   for (let i = 0; i < ARENA_2_COVERS.length; i++) {
     const c = ARENA_2_COVERS[i];
     if (!c || c.intact === false || c.solid === false) continue;
-    if (c.x + c.w < viewLeft || c.x > viewRight) continue;
+    if (c.x + c.w + 16 < viewLeft || c.x - 16 > viewRight) continue;
 
-    // Lekka przemyslowa sylwetka oslony balistycznej (Canvas 2.5D, latwa podmiana na WebP)
-    ctx.fillStyle = '#253241';
-    ctx.beginPath();
-    ctx.moveTo(c.x + 6, c.y);
-    ctx.lineTo(c.x + c.w - 6, c.y);
-    ctx.lineTo(c.x + c.w, c.y + 8);
-    ctx.lineTo(c.x + c.w, c.y + c.h);
-    ctx.lineTo(c.x, c.y + c.h);
-    ctx.lineTo(c.x, c.y + 8);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#3b4c5e';
-    ctx.fillRect(c.x + 6, c.y + 2, c.w - 12, 6);
-
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(c.x + 4, c.y + 11, c.w - 8, 5);
-    ctx.fillStyle = '#0f172a';
-    for (let sx = c.x + 8; sx < c.x + c.w - 8; sx += 12) {
-      ctx.fillRect(sx, c.y + 11, 5, 5);
+    if (hasSprite) {
+      const dx = c.x + c.w * 0.5 - drawW * 0.5;
+      const dy = (c.y + c.h) - drawH;
+      ctx.drawImage(coverImg, 0, 0, srcW, srcH, dx, dy, drawW, drawH);
+    } else {
+      ctx.fillStyle = '#2b3430';
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.strokeStyle = '#181e1c';
+      ctx.lineWidth = 2.0;
+      ctx.strokeRect(c.x, c.y, c.w, c.h);
     }
-
-    ctx.fillStyle = '#151e28';
-    ctx.fillRect(c.x + 4, c.y + c.h - 10, c.w - 8, 8);
-
-    ctx.strokeStyle = '#0b1016';
-    ctx.lineWidth = 2.0;
-    ctx.strokeRect(c.x, c.y, c.w, c.h);
-
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(c.x + 5, c.y + c.h - 6, 3, 3);
-    ctx.fillRect(c.x + c.w - 8, c.y + c.h - 6, 3, 3);
   }
 }
 
-// Punkt podmiany na sprite konsoli zaworu awaryjnego po dostarczeniu assetu
 export function drawArena2EmergencyValve(ctx, time, viewLeft, viewRight) {
   const v = ARENA_2_VALVE;
   if (!v) return;
   if (v.x + v.w + 70 < viewLeft || v.x - 70 > viewRight) return;
+
+  const valveImg = _spriteCache.get(SPRITE_URLS.valve) || loadSprite(SPRITE_URLS.valve);
+  const hasSprite = isImageReady(valveImg);
 
   ctx.save();
   const isFlashing = v.hitFlashTimer > 0;
@@ -408,66 +370,38 @@ export function drawArena2EmergencyValve(ctx, time, viewLeft, viewRight) {
   const isTriggered = (v.state === 'TRIGGERED');
   const isCooldown = (v.state === 'COOLDOWN');
 
-  // Podstawa i korpus konsoli na center_hub
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(v.x - 4, v.y + v.h - 8, v.w + 8, 8);
-  ctx.fillStyle = isFlashing ? '#cbd5e1' : '#1e293b';
-  ctx.fillRect(v.x, v.y + 8, v.w, v.h - 14);
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 1.6;
-  ctx.strokeRect(v.x, v.y + 8, v.w, v.h - 14);
+  if (hasSprite) {
+    const srcW = valveImg.naturalWidth || 150;
+    const srcH = valveImg.naturalHeight || 170;
+    const drawW = 90;
+    const drawH = 102;
+    const dx = v.cx - drawW * 0.5;
+    const dy = (v.y + v.h) - drawH;
+    ctx.drawImage(valveImg, 0, 0, srcW, srcH, dx, dy, drawW, drawH);
+    if (isFlashing) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+      ctx.fillRect(v.x + 4, v.y + 8, v.w - 8, v.h - 12);
+    }
+  } else {
+    ctx.fillStyle = isFlashing ? '#cbd5e1' : '#252d2a';
+    ctx.fillRect(v.x, v.y + 8, v.w, v.h - 8);
+    ctx.strokeStyle = '#3f4a45';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(v.x, v.y + 8, v.w, v.h - 8);
+  }
 
-  // Zielony zbiornik cisnienia z lewej strony konsoli
-  const tankX = v.x + 4;
-  const tankY = v.y + 12;
-  const tankW = 13;
-  const tankH = 32;
-  ctx.fillStyle = '#052e16';
-  ctx.fillRect(tankX, tankY, tankW, tankH);
-
-  let pressureFill = 1.0;
-  if (isTriggered) pressureFill = 0.12;
-  else if (isCooldown) pressureFill = Math.max(0.05, 1.0 - (v.cooldownTimer / (v.cooldownDuration || 15)));
-  const fillH = Math.round((tankH - 4) * pressureFill);
-  ctx.fillStyle = isTriggered ? '#ef4444' : (isCooldown ? '#f59e0b' : '#10b981');
-  ctx.fillRect(tankX + 2, tankY + tankH - 2 - fillH, tankW - 4, fillH);
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(tankX, tankY, tankW, tankH);
-
-  // Czerwone kolo zaworu po prawej stronie konsoli
-  const wheelX = v.x + 30;
-  const wheelY = v.y + 27;
-  const wheelR = 11;
-  ctx.save();
-  ctx.translate(wheelX, wheelY);
-  ctx.rotate(v.wheelAngle || 0);
-  ctx.strokeStyle = isCooldown ? '#64748b' : (isFlashing ? '#fef08a' : '#ef4444');
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.arc(0, 0, wheelR, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.lineWidth = 2.0;
-  ctx.beginPath();
-  ctx.moveTo(-wheelR, 0);
-  ctx.lineTo(wheelR, 0);
-  ctx.moveTo(0, -wheelR);
-  ctx.lineTo(0, wheelR);
-  ctx.stroke();
-  ctx.fillStyle = '#e2e8f0';
-  ctx.beginPath();
-  ctx.arc(0, 0, 3.0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Dioda statusu u gory konsoli
+  // Dyskretny status LED nad konsola
   const pulse = 0.55 + 0.45 * Math.sin(time * (isTriggered ? 16.0 : 5.0));
   const ledCol = isTriggered
     ? `rgba(239, 68, 68, ${pulse})`
-    : (isReady ? `rgba(34, 197, 94, ${pulse})` : 'rgba(245, 158, 11, 0.85)');
+    : (isReady ? `rgba(78, 168, 116, ${pulse})` : 'rgba(245, 158, 11, 0.85)');
+  ctx.fillStyle = '#0f1714';
+  ctx.beginPath();
+  ctx.arc(v.cx, v.y + 10, 5.5, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = ledCol;
   ctx.beginPath();
-  ctx.arc(v.cx, v.y + 4, 4.2, 0, Math.PI * 2);
+  ctx.arc(v.cx, v.y + 10, 3.8, 0, Math.PI * 2);
   ctx.fill();
 
   // Etykieta taktyczna oraz pasek HP po trafieniu
@@ -475,30 +409,30 @@ export function drawArena2EmergencyValve(ctx, time, viewLeft, viewRight) {
   ctx.textAlign = 'center';
   if (isTriggered) {
     ctx.fillStyle = '#fca5a5';
-    ctx.fillText('PRZECIAZONY / ZRZUT', v.cx, v.y - 10);
+    ctx.fillText('PRZECIAZONY / ZRZUT', v.cx, v.y - 8);
   } else if (isCooldown) {
     ctx.fillStyle = '#fcd34d';
-    ctx.fillText(`CHLODZENIE ${Math.ceil(v.cooldownTimer)}S`, v.cx, v.y - 10);
+    ctx.fillText(`CHLODZENIE ${Math.ceil(v.cooldownTimer)}S`, v.cx, v.y - 8);
   } else if (!isReady) {
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText('ZRZUT AKTYWNY', v.cx, v.y - 10);
+    ctx.fillText('ZRZUT AKTYWNY', v.cx, v.y - 8);
   } else {
-    ctx.fillStyle = '#86efac';
-    ctx.fillText('ZAWOR ZRZUTU', v.cx, v.y - 10);
+    ctx.fillStyle = '#8fd9a8';
+    ctx.fillText('ZAWOR ZRZUTU', v.cx, v.y - 8);
   }
 
   if (v.state === 'READY' && v.hp < v.maxHp) {
-    const barW = 46;
+    const barW = 50;
     const barH = 5;
     const bx = v.cx - barW * 0.5;
-    const by = v.y - 22;
-    ctx.fillStyle = '#0f172a';
+    const by = v.y - 20;
+    ctx.fillStyle = '#0c1411';
     ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
-    ctx.fillStyle = '#22c55e';
+    ctx.fillStyle = '#4ea874';
     ctx.fillRect(bx, by, Math.max(0, (v.hp / v.maxHp) * barW), barH);
   }
 
-  // Iskry i zielona para zaworu z prealokowanej puli
+  // Iskry i para zaworu z prealokowanej puli
   for (let i = 0; i < _valveFxPool.length; i++) {
     const fx = _valveFxPool[i];
     if (!fx.active) continue;
@@ -522,19 +456,19 @@ function drawDockSteamVentGrates(ctx, time, viewLeft, viewRight) {
   for (let i = 0; i < ARENA_2_STEAM_VENTS.length; i++) {
     const vent = ARENA_2_STEAM_VENTS[i];
     if (!vent) continue;
-    const vw = vent.w || 56;
+    const vw = vent.w || 64;
     if (vent.x + vw < viewLeft || vent.x - vw > viewRight) continue;
     const active = isDockSteamGeyserActive(vent);
     const vx = vent.x - vw * 0.5;
     const vy = vent.y - 4;
 
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = '#1b2320';
     ctx.fillRect(vx, vy, vw, 8);
-    ctx.strokeStyle = active ? '#e2e8f0' : '#475569';
+    ctx.strokeStyle = active ? '#cbd5e1' : '#475550';
     ctx.lineWidth = 1.4;
     ctx.strokeRect(vx, vy, vw, 8);
 
-    ctx.fillStyle = active ? '#38bdf8' : '#64748b';
+    ctx.fillStyle = active ? '#6cc490' : '#52615b';
     for (let sx = vx + 6; sx < vx + vw - 4; sx += 10) {
       ctx.fillRect(sx, vy + 2, 5, 4);
     }
@@ -544,27 +478,30 @@ function drawDockSteamVentGrates(ctx, time, viewLeft, viewRight) {
 export function drawArena2PlatformsAndCovers(ctx, viewLeft, viewRight) {
   initArena2GeometryCache();
   const time = performance.now() * 0.001;
+  const deckImg = _spriteCache.get(SPRITE_URLS.deck) || loadSprite(SPRITE_URLS.deck);
+  const rampImg = _spriteCache.get(SPRITE_URLS.ramp) || loadSprite(SPRITE_URLS.ramp);
 
-  // 1. Najpierw 4 rampy skosne (ich konce wsuwaja sie czysto pod krawedzie bastionow i huba)
+  // 1. Najpierw rampy skosne (ich konce wsuwaja sie czysto pod plyty wezlowe)
   for (let i = 0; i < ARENA_2_STRUCTURES.length; i++) {
     const s = ARENA_2_STRUCTURES[i];
     if (s && s.isRamp) {
-      drawStructureSprite(ctx, s, viewLeft, viewRight);
+      drawStructureSprite(ctx, s, deckImg, rampImg, viewLeft, viewRight);
     }
   }
 
-  // 2. Bastiony gorne, centralny hub i dolne doki
+  // 2. Poziome estakady kafelkowane gantry_deck.webp
   for (let i = 0; i < ARENA_2_STRUCTURES.length; i++) {
     const s = ARENA_2_STRUCTURES[i];
     if (s && s.isClosedPolygon && !s.isRamp) {
-      drawStructureSprite(ctx, s, viewLeft, viewRight);
+      drawStructureSprite(ctx, s, deckImg, rampImg, viewLeft, viewRight);
     }
   }
 
-  // 3. Wiszace rury sufitowe z fizyka uginania
-  drawHangingCeilingPipes(ctx, viewLeft, viewRight);
+  // 3. Gorne plyty wezlowe filarow zakrywajace szew tor <-> rampa
+  drawJointCapPlates(ctx, viewLeft, viewRight);
 
-  // 4. Przemyslowe oslony balistyczne, kratki gejzerow i zawor awaryjny
+  // 4. Kratka wywiewu cisnieniowego na Glownej Estakadzie, oslony, gejzery i zawor
+  drawCenterPressureExhaustGrate(ctx, time, viewLeft, viewRight);
   drawIndustrialCovers(ctx, viewLeft, viewRight);
   drawDockSteamVentGrates(ctx, time, viewLeft, viewRight);
   drawArena2EmergencyValve(ctx, time, viewLeft, viewRight);

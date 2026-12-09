@@ -113,26 +113,26 @@ export const ARENA_CONFIGS = {
 
 // =========================================================================
 // DEFINICJA ARENY 2: TOKSYCZNE SCIEKI (SEKTOR X)
-// Asymetryczna Kaskada Grawitacyjna 2.5D (4000x2400 PX)
+// Architektura Stalowych Estakad 2.5D (4000x2400 PX)
 // =========================================================================
 export const ARENA_2_SECTOR_X = {
   id: 'ARENA_2',
   alias: 'ARENA_2_SECTOR_X',
   name: 'Toksyczne Scieki',
-  subtitle: 'Sektor X // Kompleks kanalowy',
+  subtitle: 'Sektor X // Stalowe Estakady',
   width: 4000,
   height: 2400,
   bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 2400 },
   hazardZoneY: 2160, // Poziom lustra toksycznego kwasu
   abyssDeathY: 2260,
   spawns: [
-    { x: 240,  y: 948,  facing: 1 },  // Strefa Kadzi (Bastion Zachodni)
-    { x: 3760, y: 888,  facing: -1 }, // Kotlownia z Suwnica (Bastion Wschodni)
-    { x: 420,  y: 1688, facing: 1 },  // Dolny Dok Wlotowy C (Zachod)
-    { x: 3560, y: 1688, facing: -1 }, // Dolny Dok Pomp D (Wschod)
-    { x: 1230, y: 1179, facing: 1 },  // Rampa Kaskadowa Zachodnia
-    { x: 2740, y: 1519, facing: -1 }, // Rampa Kaskadowa Wschodnia
-    { x: 1988, y: 1348, facing: 1 }   // Most Kontrolny nad Odplywem
+    { x: 240,  y: 908,  facing: 1 },  // Gorny Tor Zachodni
+    { x: 3760, y: 928,  facing: -1 }, // Gorny Tor Wschodni
+    { x: 320,  y: 1648, facing: 1 },  // Dolny Tor Zachodni
+    { x: 3680, y: 1648, facing: -1 }, // Dolny Tor Wschodni
+    { x: 1230, y: 1467, facing: 1 },  // Rampa Zachodnia
+    { x: 2830, y: 1107, facing: -1 }, // Rampa Wschodnia
+    { x: 1700, y: 1288, facing: 1 }   // Glowna Estakada
   ]
 };
 export const ARENA_2_CONFIG = ARENA_2_SECTOR_X;

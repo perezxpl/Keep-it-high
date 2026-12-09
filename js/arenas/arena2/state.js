@@ -931,17 +931,17 @@ const _hazardEscapeScratch = {
   turbineMaxX: ARENA_2_TURBINE_ZONE.maxX,
   turbineCenterX: ARENA_2_TURBINE_ZONE.centerX,
   leftGeyserActive: false,
-  leftGeyserX: ARENA_2_STEAM_VENTS[0] ? ARENA_2_STEAM_VENTS[0].x : 565,
-  leftGeyserY: ARENA_2_STEAM_VENTS[0] ? ARENA_2_STEAM_VENTS[0].y : 1760,
+  leftGeyserX: ARENA_2_STEAM_VENTS[0] ? ARENA_2_STEAM_VENTS[0].x : 820,
+  leftGeyserY: ARENA_2_STEAM_VENTS[0] ? ARENA_2_STEAM_VENTS[0].y : 1720,
   rightGeyserActive: false,
-  rightGeyserX: ARENA_2_STEAM_VENTS[1] ? ARENA_2_STEAM_VENTS[1].x : 3435,
-  rightGeyserY: ARENA_2_STEAM_VENTS[1] ? ARENA_2_STEAM_VENTS[1].y : 1760,
+  rightGeyserX: ARENA_2_STEAM_VENTS[1] ? ARENA_2_STEAM_VENTS[1].x : 3250,
+  rightGeyserY: ARENA_2_STEAM_VENTS[1] ? ARENA_2_STEAM_VENTS[1].y : 1720,
   safeLedgeLeftX: 760,
-  safeLedgeLeftY: 960,
-  safeLedgeCenterX: 2000,
-  safeLedgeCenterY: 1320,
-  safeLedgeRightX: 3240,
-  safeLedgeRightY: 960
+  safeLedgeLeftY: 980,
+  safeLedgeCenterX: 2040,
+  safeLedgeCenterY: 1360,
+  safeLedgeRightX: 3280,
+  safeLedgeRightY: 1000
 };
 
 function spawnNearSurfaceSteam(x, y, vxScale = 0) {
@@ -1107,7 +1107,7 @@ export function getArena2AirflowImpulse(entity, outImpulse) {
     }
   }
 
-  // 2. Pionowy komin wiatru centralnej turbiny (X = 1830..2170, Y = 460..1336)
+  // 2. Pionowy komin wywiewu cisnieniowego na Glownej Estakadzie (X = 1920..2160, Y = 580..1360)
   const st = ACID_SURGE_SYSTEM.state;
   const turbineActive = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED');
   if (turbineActive && cx >= ARENA_2_TURBINE_ZONE.minX && cx <= ARENA_2_TURBINE_ZONE.maxX &&
@@ -1152,7 +1152,8 @@ export function applyArena2AirflowForces(entity, dt = 1 / 60) {
     if (dir > 0) entity.vx = Math.max(entity.vx || 0, imp.impulseVx);
     else entity.vx = Math.min(entity.vx || 0, imp.impulseVx);
     entity.airVx = entity.vx;
-    entity.y = Math.min(entity.y, 1760 - (entity.h || 70) - 4);
+    const ventY = (ARENA_2_STEAM_VENTS[0] && ARENA_2_STEAM_VENTS[0].y) || 1720;
+    entity.y = Math.min(entity.y, ventY - (entity.h || 70) - 4);
     entity.onGround = false;
     entity.isJumping = true;
     entity.currentPlatform = null;
@@ -1160,7 +1161,7 @@ export function applyArena2AirflowForces(entity, dt = 1 / 60) {
     entity._arena2GeyserCdTimer = 0.45;
     const cx = entity.x + (entity.w || 24) * 0.5;
     for (let i = 0; i < 6; i++) {
-      spawnGeyserSteamPuff(cx, 1760, 1.35);
+      spawnGeyserSteamPuff(cx, ventY, 1.35);
     }
     return true;
   }

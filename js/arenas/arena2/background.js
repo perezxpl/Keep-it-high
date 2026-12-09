@@ -1,8 +1,8 @@
 // =========================================================================
-// ARENAS/ARENA2/BACKGROUND.JS - MALOWANE TLO WEBP, TURBINA I KOGUTY (4000x2400)
-// Hybryda: arena2_bg.webp z paralaksa + wielka turbina X=2000 + wnekowe sluzy + koguty
-// ZERO ctx.clip(), ZERO createPattern(), ZERO createRadialGradient(),
-// ZERO createLinearGradient(), ZERO shadowBlur, ZERO filter, ZERO gCO!='source-over', ZERO EMOJIS
+// ARENAS/ARENA2/BACKGROUND.JS - MALOWANE TLO WEBP, SCIANY OPOROWE I KOGUTY
+// Pelne pokrycie szerokiego ekranu (ZERO czarnej pustki po bokach X<0 i X>4000)
+// ZERO lewitujacych niebieskich pudelek sluz i ZERO ciemnych prostokatow w powietrzu
+// ZERO ctx.clip(), ZERO createPattern(), ZERO gradients, ZERO shadowBlur, ZERO gCO!='source-over', ZERO EMOJIS
 // =========================================================================
 
 import {
@@ -31,20 +31,7 @@ let _bgImg = null;
 let _bgMobileCanvas = null;
 let _bgLoadInit = false;
 let _bgCacheBuilds = 0;
-
 let _lastBeaconsTime = -1;
-
-// Prealokowane smugi pedu powietrza w kominie namalowanej turbiny (0 alokacji GC)
-const _bgTurbineStreaks = [];
-for (let i = 0; i < 16; i++) {
-  _bgTurbineStreaks.push({
-    offsetX: -148 + ((i * 39.3) % 296),
-    phase: (i * 0.137) % 1.0,
-    speed: 0.72 + (i % 4) * 0.24,
-    len: 38 + (i % 3) * 18,
-    width: 1.4 + (i % 2) * 0.7
-  });
-}
 
 function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -117,65 +104,25 @@ export function getArena2BackgroundStatus() {
   };
 }
 
-// Bez rysowania drugiej turbiny — oddaje dynamike namalowanej turbiny z arena2_bg.webp
-// przez polprzezroczyste smugi pedu powietrza w pionowym kominie oraz delikatny puls swiatla.
+// Zachowane jako kompatybilny punkt wejscia: brak animacji na dalekiej turbinie w tle
+// (wlasciwy pionowy ciag pochodzi z kratki na Glownej Estakadzie Y=1360)
 export function drawMonumentalCenterTurbine(ctx, time, camera) {
   const zone = ARENA_2_TURBINE_ZONE;
-  const fanCenterX = zone.centerX || 2000;
-  const minX = zone.minX || 1830;
-  const maxX = zone.maxX || 2170;
-  const topY = zone.topY || 560;
-  const botY = zone.bottomY || 1420;
   const turbPower = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.turbinePower === 'number')
     ? ACID_SURGE_SYSTEM.turbinePower
     : 0;
-
+  if (!zone || turbPower <= 0.04) return;
   if (camera) {
     const camZoom = camera.zoom || 1;
     const camX = (typeof camera.x === 'number') ? camera.x : 0;
     const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;
     const vLeft = camX - 120;
     const vRight = camX + (canvasW / camZoom) + 120;
-    if (maxX < vLeft || minX > vRight) {
-      return;
-    }
+    if (zone.maxX < vLeft || zone.minX > vRight) return;
   }
-
-  ctx.save();
-  const pulse = 0.55 + 0.45 * Math.sin(time * (2.6 + turbPower * 5.8));
-  const shaftW = maxX - minX;
-  const spanY = botY - topY;
-
-  // Delikatny puls swiatla w osi komina turbiny
-  const glowAlpha = (0.025 + turbPower * 0.065) * pulse;
-  ctx.fillStyle = `rgba(56, 189, 248, ${glowAlpha})`;
-  ctx.fillRect(minX + 24, topY, shaftW - 48, spanY);
-
-  if (turbPower > 0.03) {
-    ctx.fillStyle = `rgba(167, 243, 208, ${0.045 * turbPower * pulse})`;
-    ctx.fillRect(fanCenterX - 52, topY + 20, 104, spanY - 20);
-
-    // Lekkie polprzezroczyste smugi pedu powietrza w pionowym kominie
-    ctx.lineCap = 'round';
-    const speedMult = 1.0 + turbPower * 2.2;
-    for (let i = 0; i < _bgTurbineStreaks.length; i++) {
-      const s = _bgTurbineStreaks[i];
-      const prog = ((time * s.speed * speedMult + s.phase) % 1.0 + 1.0) % 1.0;
-      const sy = botY - prog * spanY;
-      const sx = fanCenterX + s.offsetX + Math.sin(time * 2.8 + i) * 5;
-      const alpha = Math.sin(prog * Math.PI) * (0.14 + turbPower * 0.24);
-      if (alpha <= 0.01) continue;
-
-      ctx.strokeStyle = (i % 2 === 0) ? `rgba(186, 230, 253, ${alpha})` : `rgba(167, 243, 208, ${alpha})`;
-      ctx.lineWidth = s.width;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx, sy - s.len);
-      ctx.stroke();
-    }
-  }
-
-  ctx.restore();
+  const pulse = 0.55 + 0.45 * Math.sin(time * (2.8 + turbPower * 5.2));
+  ctx.fillStyle = `rgba(78, 168, 116, ${0.035 * turbPower * pulse})`;
+  ctx.fillRect(zone.minX + 16, 692, (zone.maxX - zone.minX) - 32, (zone.bottomY || 1360) - 692);
 }
 
 export function drawRotatingHazardBeacons(ctx, time, camera, force = false) {
@@ -188,8 +135,8 @@ export function drawRotatingHazardBeacons(ctx, time, camera, force = false) {
   const isAlarm = (state === 'WARNING' || state === 'RISING' || state === 'FLOODED');
   const rotSpeed = (state === 'WARNING' || state === 'RISING') ? 9.6 : (isAlarm ? 6.8 : 3.8);
 
-  const beamLength = 165;
-  const spread = 45 * Math.PI / 180;
+  const beamLength = 155;
+  const spread = 42 * Math.PI / 180;
   const halfSpread = spread * 0.5;
 
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
@@ -207,42 +154,34 @@ export function drawRotatingHazardBeacons(ctx, time, camera, force = false) {
 
     const angle = (time * rotSpeed + i * 1.57) % (Math.PI * 2);
 
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(bx - 3, by - 24, 6, 48);
-    ctx.strokeStyle = '#334155';
+    ctx.fillStyle = '#1b2220';
+    ctx.fillRect(bx - 3, by - 22, 6, 46);
+    ctx.strokeStyle = '#33403b';
     ctx.lineWidth = 1.0;
-    ctx.strokeRect(bx - 3, by - 24, 6, 48);
+    ctx.strokeRect(bx - 3, by - 22, 6, 46);
 
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(bx - 1.5, by - 20, 3, 3);
-    ctx.fillRect(bx - 1.5, by + 18, 3, 3);
-
-    // Snop swiatla (source-over bez screen i bez gradientow)
     ctx.beginPath();
     ctx.moveTo(bx, by - 2);
     ctx.arc(bx, by - 2, beamLength, angle - halfSpread, angle + halfSpread);
     ctx.closePath();
-    ctx.fillStyle = isAlarm ? 'rgba(239, 68, 68, 0.18)' : 'rgba(245, 158, 11, 0.14)';
+    ctx.fillStyle = isAlarm ? 'rgba(239, 68, 68, 0.16)' : 'rgba(245, 158, 11, 0.12)';
     ctx.fill();
 
     const innerHalfSpread = halfSpread * 0.42;
     ctx.beginPath();
     ctx.moveTo(bx, by - 2);
-    ctx.arc(bx, by - 2, beamLength * 0.75, angle - innerHalfSpread, angle + innerHalfSpread);
+    ctx.arc(bx, by - 2, beamLength * 0.72, angle - innerHalfSpread, angle + innerHalfSpread);
     ctx.closePath();
-    ctx.fillStyle = isAlarm ? 'rgba(254, 202, 202, 0.24)' : 'rgba(254, 240, 138, 0.20)';
+    ctx.fillStyle = isAlarm ? 'rgba(254, 202, 202, 0.22)' : 'rgba(254, 240, 138, 0.18)';
     ctx.fill();
 
-    ctx.fillStyle = isAlarm ? 'rgba(239, 68, 68, 0.32)' : 'rgba(245, 158, 11, 0.26)';
+    ctx.fillStyle = isAlarm ? 'rgba(239, 68, 68, 0.28)' : 'rgba(245, 158, 11, 0.24)';
     ctx.beginPath();
-    ctx.arc(bx, by - 2, 13, 0, Math.PI * 2);
+    ctx.arc(bx, by - 2, 12, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = '#1f2825';
     ctx.fillRect(bx - 6, by + 1, 12, 8);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(bx - 6, by + 1, 12, 8);
 
     ctx.fillStyle = isAlarm ? 'rgba(239, 68, 68, 0.88)' : 'rgba(245, 158, 11, 0.82)';
     ctx.beginPath();
@@ -257,19 +196,62 @@ export function drawRotatingHazardBeacons(ctx, time, camera, force = false) {
     const bulbPulse = 0.70 + 0.30 * Math.sin(time * (isAlarm ? 15.0 : 7.6) + i * 1.57);
     ctx.fillStyle = isAlarm ? `rgba(239, 68, 68, ${0.90 * bulbPulse})` : `rgba(245, 158, 11, ${0.85 * bulbPulse})`;
     ctx.beginPath();
-    ctx.arc(bx, by - 2.5, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = `rgba(255, 255, 255, ${bulbPulse})`;
-    ctx.beginPath();
-    ctx.arc(bx, by - 2.5, 1.8, 0, Math.PI * 2);
+    ctx.arc(bx, by - 2.5, 3.0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.restore();
 }
 
-function drawRecessedSluiceBays(ctx, time, camera) {
+// Boczne sciany oporowe hali po bokach X<=0 i X>=4000 (eliminuja czarna pustke na 20:9 i przy krawedziach)
+function drawSideRetainingWalls(ctx, camX, viewW, camY, viewH) {
+  const wallDepth = 760;
+  const topY = Math.min(-300, Math.floor(camY - 200));
+  const botY = Math.max(2700, Math.ceil(camY + viewH + 200));
+  const wallH = botY - topY;
+  const viewLeft = camX - 120;
+  const viewRight = camX + viewW + 120;
+
+  if (viewLeft < 40) {
+    const lx = -wallDepth;
+    ctx.fillStyle = '#1b2421';
+    ctx.fillRect(lx, topY, wallDepth, wallH);
+    ctx.fillStyle = '#242f2b';
+    ctx.fillRect(-56, topY, 56, wallH);
+    ctx.fillStyle = '#2d3b36';
+    ctx.fillRect(-14, topY, 14, wallH);
+    ctx.fillStyle = '#141b19';
+    ctx.fillRect(-34, topY, 8, wallH);
+    ctx.fillStyle = '#2c3833';
+    for (let ry = 160; ry < 2440; ry += 220) {
+      ctx.fillRect(-wallDepth, ry, wallDepth, 16);
+      ctx.fillStyle = '#161e1b';
+      ctx.fillRect(-wallDepth, ry + 16, wallDepth, 6);
+      ctx.fillStyle = '#2c3833';
+    }
+  }
+
+  if (viewRight > 3960) {
+    ctx.fillStyle = '#1b2421';
+    ctx.fillRect(4000, topY, wallDepth, wallH);
+    ctx.fillStyle = '#242f2b';
+    ctx.fillRect(4000, topY, 56, wallH);
+    ctx.fillStyle = '#2d3b36';
+    ctx.fillRect(4000, topY, 14, wallH);
+    ctx.fillStyle = '#141b19';
+    ctx.fillRect(4026, topY, 8, wallH);
+    ctx.fillStyle = '#2c3833';
+    for (let ry = 160; ry < 2440; ry += 220) {
+      ctx.fillRect(4000, ry, wallDepth, 16);
+      ctx.fillStyle = '#161e1b';
+      ctx.fillRect(4000, ry + 16, wallDepth, 6);
+      ctx.fillStyle = '#2c3833';
+    }
+  }
+}
+
+// Przelewy zrzutu wbudowane wylacznie w sciany oporowe lub pod spodem Glownej Estakady
+function drawEmbeddedSluiceOutlets(ctx, time, camera) {
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
   const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;
@@ -287,63 +269,50 @@ function drawRecessedSluiceBays(ctx, time, camera) {
 
   for (let i = 0; i < ARENA_2_SLUICE_BAYS.length; i++) {
     const bay = ARENA_2_SLUICE_BAYS[i];
-    if (bay.x + bay.w < vLeft || bay.x > vRight) continue;
+    if (bay.x + bay.w + 40 < vLeft || bay.x - 40 > vRight) continue;
 
-    ctx.fillStyle = 'rgba(7, 12, 18, 0.36)';
-    ctx.fillRect(bay.x, bay.y, bay.w, bay.h);
-    ctx.strokeStyle = 'rgba(30, 44, 58, 0.42)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(bay.x, bay.y, bay.w, bay.h);
-
-    // Komora zrzutowa z animowanymi zasuwami (otwierana fizycznie w WARNING/RISING/FLOODED)
-    const chuteW = Math.round(bay.w * 0.56);
-    const chuteH = 74;
+    // Kompaktowy wylot przelewowy z rozsuwanymi zasuwami (zero lewitujacych pudelek)
+    const chuteW = Math.round(bay.w * 0.64);
+    const chuteH = Math.min(44, bay.h);
     const chuteX = bay.streamX - chuteW * 0.5;
     const chuteTopY = bay.chuteY - chuteH;
 
-    ctx.fillStyle = '#04080d';
+    ctx.fillStyle = '#1b2320';
+    ctx.fillRect(chuteX - 6, chuteTopY - 6, chuteW + 12, chuteH + 6);
+    ctx.fillStyle = '#07120e';
     ctx.fillRect(chuteX, chuteTopY, chuteW, chuteH);
+
     if (gateOpen > 0.05) {
-      ctx.fillStyle = `rgba(16, 185, 129, ${0.26 * gateOpen})`;
-      ctx.fillRect(chuteX + 6, chuteTopY + 6, chuteW - 12, chuteH - 10);
+      ctx.fillStyle = `rgba(37, 107, 77, ${0.34 * gateOpen})`;
+      ctx.fillRect(chuteX + 4, chuteTopY + 4, chuteW - 8, chuteH - 6);
     }
 
-    // Dwie rozsuwane zasuwy pancerne
     const halfDoorW = chuteW * 0.5;
-    const slide = gateOpen * (halfDoorW - 8);
-    ctx.fillStyle = '#1e293b';
+    const slide = gateOpen * (halfDoorW - 6);
+    ctx.fillStyle = '#27322e';
     ctx.fillRect(chuteX - slide, chuteTopY, halfDoorW, chuteH);
     ctx.fillRect(chuteX + halfDoorW + slide, chuteTopY, halfDoorW, chuteH);
 
-    // Paski ostrzegawcze na zasuwach
-    ctx.fillStyle = isAlarm ? '#f59e0b' : '#475569';
-    ctx.fillRect(chuteX - slide + halfDoorW - 6, chuteTopY + 4, 4, chuteH - 8);
-    ctx.fillRect(chuteX + halfDoorW + slide + 2, chuteTopY + 4, 4, chuteH - 8);
+    ctx.fillStyle = isAlarm ? '#d97706' : '#4a5953';
+    ctx.fillRect(chuteX - slide + halfDoorW - 5, chuteTopY + 4, 3, chuteH - 8);
+    ctx.fillRect(chuteX + halfDoorW + slide + 2, chuteTopY + 4, 3, chuteH - 8);
 
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#36433e';
+    ctx.lineWidth = 1.6;
     ctx.strokeRect(chuteX, chuteTopY, chuteW, chuteH);
 
-    // Kogut alarmowy nad sluza
-    const flash = isAlarm ? (0.45 + 0.55 * Math.sin(time * 16.0 + i * 1.4)) : 0.15;
-    ctx.fillStyle = isAlarm ? `rgba(239, 68, 68, ${flash})` : 'rgba(100, 116, 139, 0.45)';
+    const flash = isAlarm ? (0.45 + 0.55 * Math.sin(time * 16.0 + i * 1.4)) : 0.16;
+    ctx.fillStyle = isAlarm ? `rgba(239, 68, 68, ${flash})` : 'rgba(100, 116, 110, 0.45)';
     ctx.beginPath();
-    ctx.arc(bay.streamX, chuteTopY - 12, isAlarm ? 6.5 : 4.0, 0, Math.PI * 2);
+    ctx.arc(bay.streamX, chuteTopY - 8, isAlarm ? 5.0 : 3.2, 0, Math.PI * 2);
     ctx.fill();
-    if (isAlarm && flash > 0.65) {
-      ctx.fillStyle = `rgba(254, 202, 202, ${flash})`;
-      ctx.beginPath();
-      ctx.arc(bay.streamX, chuteTopY - 12, 2.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
 
-    // Gruba, jasna struga kwasu lejacego sie ze sluzy az do tafli currentY
     if (streamInt > 0.03) {
       const surfaceY = getAcidSurfaceY(bay.streamX, time);
       drawToxicCascadeStream(
         ctx,
         bay.streamX,
-        bay.chuteY - 4,
+        bay.chuteY - 2,
         surfaceY,
         bay.streamWidth * streamInt,
         time,
@@ -370,16 +339,16 @@ export function drawArena2Background(ctx, camera) {
   const viewW = (camera && typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (W / zoom);
   const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (H / zoom);
 
-  // Warstwa 0: Spojne podbicie tła bez migotania krawedzi i bez gradientow
-  const bgOver = 6;
+  // Warstwa 0: Spojne podbicie tła w palecie hali (ZERO czarnej pustki)
+  const bgOver = 8;
   const destX = -bgOver;
   const destY = -bgOver;
   const destW = Math.ceil(W) + bgOver * 2;
   const destH = Math.ceil(H) + bgOver * 2;
-  ctx.fillStyle = '#070b10';
+  ctx.fillStyle = '#242f2b';
   ctx.fillRect(destX, destY, destW, destH);
 
-  // Warstwa 1: Malowane tlo assets/arena2_bg.webp z paralaksa i 1px marginesem zrodla
+  // Warstwa 1: Malowane tlo assets/arena2_bg.webp pokrywajace pelny ekran z paralaksa
   let bgSrc = null;
   if (isBgImageReady(_bgImg)) {
     bgSrc = isMobileBgViewport() ? (_bgMobileCanvas || bakeMobileBackgroundCanvas() || _bgImg) : _bgImg;
@@ -392,8 +361,8 @@ export function drawArena2Background(ctx, camera) {
     const worldH = ARENA_2_CONFIG.height || 2400;
 
     if (srcW > 0 && srcH > 0 && destW > 0 && destH > 0) {
-      const targetW = Math.max(W * 1.22, destW + 4);
-      const targetH = Math.max(H * 1.22, destH + 4);
+      const targetW = Math.max(W * 1.22, destW + 8);
+      const targetH = Math.max(H * 1.22, destH + 8);
       const coverScale = Math.max(targetW / srcW, targetH / srcH);
       const drawW = srcW * coverScale;
       const drawH = srcH * coverScale;
@@ -418,24 +387,25 @@ export function drawArena2Background(ctx, camera) {
       ctx.drawImage(bgSrc, sx, sy, sw, sh, destX, destY, destW, destH);
     }
   } else {
-    ctx.fillStyle = '#0b131b';
-    ctx.fillRect(0, H * 0.30, W, H * 0.45);
-    ctx.fillStyle = '#071813';
-    ctx.fillRect(0, H * 0.75, W, H * 0.25);
+    ctx.fillStyle = '#2d3934';
+    ctx.fillRect(0, 0, W, H * 0.72);
+    ctx.fillStyle = '#183328';
+    ctx.fillRect(0, H * 0.72, W, H * 0.28);
   }
 
-  // Lekki ambient atmosferyczny w hali (proste pasy alfa bez gradientow)
-  ctx.fillStyle = 'rgba(6, 10, 14, 0.22)';
+  // Delikatny ambient hali zgrany z paleta arena2_bg.webp
+  ctx.fillStyle = 'rgba(18, 25, 22, 0.18)';
   ctx.fillRect(0, 0, W, H * 0.28);
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
+  ctx.fillStyle = 'rgba(20, 70, 53, 0.08)';
   ctx.fillRect(0, H * 0.72, W, H * 0.28);
 
-  // Warstwa 2: Elementy architektoniczne w przestrzeni swiata (wnekowe sluzy, kolektory, turbina, koguty)
+  // Warstwa 2: Sciany oporowe, przelewy w scianach/pod estakada, kolektory i koguty
   ctx.save();
   ctx.scale(zoom, zoom);
   ctx.translate(-camX, -camY);
 
-  drawRecessedSluiceBays(ctx, time, camera);
+  drawSideRetainingWalls(ctx, camX, viewW, camY, viewH);
+  drawEmbeddedSluiceOutlets(ctx, time, camera);
   drawMonumentalCenterTurbine(ctx, time, camera);
   drawSewerPipes(ctx, time, camera);
   drawRotatingHazardBeacons(ctx, time, camera);
@@ -443,7 +413,7 @@ export function drawArena2Background(ctx, camera) {
   ctx.restore();
 
   // Warstwa 3: Pyl i drobiny przemyslowe (3 batche path, 0 alokacji GC)
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.40)';
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.34)';
   ctx.beginPath();
   for (let i = 0; i < _industrialDust.length; i++) {
     const d = _industrialDust[i];
@@ -455,7 +425,7 @@ export function drawArena2Background(ctx, camera) {
   }
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.30)';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
   ctx.beginPath();
   for (let i = 0; i < _industrialDust.length; i++) {
     const d = _industrialDust[i];
@@ -467,7 +437,7 @@ export function drawArena2Background(ctx, camera) {
   }
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(52, 211, 153, 0.44)';
+  ctx.fillStyle = 'rgba(78, 168, 116, 0.34)';
   ctx.beginPath();
   for (let i = 0; i < _industrialDust.length; i++) {
     const d = _industrialDust[i];
