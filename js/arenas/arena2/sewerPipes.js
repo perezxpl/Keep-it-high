@@ -1,95 +1,103 @@
 // =========================================================================
-// ARENAS/ARENA2/SEWERPIPES.JS - KOLEKTORY ŚCIEKOWE I WYCIEKI W TLE
-// Masywne pionowe rury ściekowe w ciemnej przestrzeni po bokach wentylatora
-// Płynny, organiczny laminarny strumień kwasu, piana i bąble w miejscu uderzenia
-// Pełna optymalizacja: Viewport culling, 0 alokacji gradientów/GC w pętli renderującej (stałe 60 FPS)
-// 100% symetria osiowa względem X = 2000
+// ARENAS/ARENA2/SEWERPIPES.JS - KOLEKTORY SCIEKOWE I WYCIEKI W TLE
+// Boczne/ukosne kolektory scienne (X ~ 40..120, X ~ 3880..3960) i nisze pod rampami
+// Zero plaskich czarnych rur wiszacych z sufitu przez srodek malowanych bastionow
+// ZERO ctx.clip(), ZERO gradients, ZERO shadowBlur, ZERO gCO!='source-over', ZERO alokacji GC
 // =========================================================================
 
 import { getAcidSurfaceY, ACID_SURGE_SYSTEM } from './state.js';
 import { ARENA_2_SLUICE_BAYS } from './layout.js';
 
 /**
- * Konfiguracja 3 symetrycznych par potężnych kolektorów ściekowych (łącznie 6 rur)
- * Oś symetrii: X = 2000
+ * Konfiguracja 6 kolektorow sciekowych w scianach bocznych oraz niszach pod rampami
  */
 export const ARENA_2_SEWER_PIPES = [
-  // 1. Para przyturbinowa (tuż obok wentylatora: |X - 2000| = 580)
+  // 1. Lewa sciana hali (ponizej Strefy Kadzi, na lewo od Dolnego Doku Wlotowego)
   {
-    id: 'sewer_inner_left',
-    x: 1420,
-    width: 50,
-    topY: 0,
-    nozzleY: 860,
+    id: 'sewer_wall_left_upper',
+    mountSide: 'left',
+    wallX: 0,
+    x: 102,
+    width: 44,
+    topY: 1340,
+    nozzleY: 1420,
     cycleDuration: 16.0,
     pourDuration: 5.0,
     phase: 0.0,
     streamWidth: 18,
-    label: 'SEW-01A'
+    label: 'SEW-W1'
   },
   {
-    id: 'sewer_inner_right',
-    x: 2580,
-    width: 50,
-    topY: 0,
-    nozzleY: 860,
+    id: 'sewer_wall_left_lower',
+    mountSide: 'left',
+    wallX: 0,
+    x: 56,
+    width: 38,
+    topY: 1550,
+    nozzleY: 1620,
+    cycleDuration: 17.5,
+    pourDuration: 5.2,
+    phase: 6.0,
+    streamWidth: 16,
+    label: 'DRN-W2'
+  },
+
+  // 2. Wolne nisze pod rampami kaskadowymi (poza obrysem malowanych sprite'ow)
+  {
+    id: 'sewer_niche_west',
+    mountSide: 'niche',
+    x: 1180,
+    width: 48,
+    topY: 1450,
+    nozzleY: 1555,
+    cycleDuration: 16.8,
+    pourDuration: 5.4,
+    phase: 3.5,
+    streamWidth: 20,
+    label: 'COL-N1'
+  },
+  {
+    id: 'sewer_niche_east',
+    mountSide: 'niche',
+    x: 2660,
+    width: 48,
+    topY: 1680,
+    nozzleY: 1775,
+    cycleDuration: 16.8,
+    pourDuration: 5.4,
+    phase: 10.5,
+    streamWidth: 20,
+    label: 'COL-N2'
+  },
+
+  // 3. Prawa sciana hali (ponizej Kotlowni z Suwnica, na prawo od Dolnego Doku Pomp)
+  {
+    id: 'sewer_wall_right_upper',
+    mountSide: 'right',
+    wallX: 4000,
+    x: 3898,
+    width: 44,
+    topY: 1310,
+    nozzleY: 1390,
     cycleDuration: 16.0,
     pourDuration: 5.0,
-    phase: 0.0,
+    phase: 8.0,
     streamWidth: 18,
-    label: 'SEW-01B'
-  },
-
-  // 2. Para centralno-szczelinowa (w ciemnej luce między rampami: |X - 2000| = 880)
-  {
-    id: 'sewer_mid_left',
-    x: 1120,
-    width: 58,
-    topY: 0,
-    nozzleY: 940,
-    cycleDuration: 17.0,
-    pourDuration: 5.4,
-    phase: 5.5,
-    streamWidth: 22,
-    label: 'COL-02A'
+    label: 'SEW-E1'
   },
   {
-    id: 'sewer_mid_right',
-    x: 2880,
-    width: 58,
-    topY: 0,
-    nozzleY: 940,
-    cycleDuration: 17.0,
-    pourDuration: 5.4,
-    phase: 5.5,
-    streamWidth: 22,
-    label: 'COL-02B'
-  },
-
-  // 3. Para bastionowa (pod skrzydłami bastionów zewnętrznych: |X - 2000| = 1320)
-  {
-    id: 'sewer_outer_left',
-    x: 680,
-    width: 54,
-    topY: 0,
-    nozzleY: 1120,
+    id: 'sewer_wall_right_lower',
+    mountSide: 'right',
+    wallX: 4000,
+    x: 3944,
+    width: 38,
+    topY: 1530,
+    nozzleY: 1600,
     cycleDuration: 18.0,
     pourDuration: 4.8,
-    phase: 11.0,
-    streamWidth: 20,
-    label: 'DRN-03A'
-  },
-  {
-    id: 'sewer_outer_right',
-    x: 3320,
-    width: 54,
-    topY: 0,
-    nozzleY: 1120,
-    cycleDuration: 18.0,
-    pourDuration: 4.8,
-    phase: 11.0,
-    streamWidth: 20,
-    label: 'DRN-03B'
+    phase: 13.0,
+    streamWidth: 16,
+    label: 'DRN-E2'
   }
 ];
 
@@ -105,13 +113,12 @@ export function drawSewerPipes(ctx, time, camera) {
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
   const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;
-  const viewLeft = camX - 120;
-  const viewRight = camX + (canvasW / camZoom) + 120;
+  const viewLeft = camX - 160;
+  const viewRight = camX + (canvasW / camZoom) + 160;
 
   for (let i = 0; i < ARENA_2_SEWER_PIPES.length; i++) {
     const pipe = ARENA_2_SEWER_PIPES[i];
-    // Odrzucenie niewidocznych rur poza ekranem (ogromny zysk FPS!)
-    if (pipe.x + pipe.width * 0.5 < viewLeft || pipe.x - pipe.width * 0.5 > viewRight) {
+    if (pipe.x + pipe.width * 0.5 + 120 < viewLeft || pipe.x - pipe.width * 0.5 - 120 > viewRight) {
       continue;
     }
     drawSingleSewerPipe(ctx, pipe, time);
@@ -121,82 +128,90 @@ export function drawSewerPipes(ctx, time, camera) {
 }
 
 /**
- * Rysuje pojedynczy kolektor ściekowy wraz z dynamicznym wyciekiem (zero dynamicznych gradientów)
+ * Rysuje pojedynczy boczny/ukosny kolektor scienny lub niszowy wraz z wyciekiem
  */
 function drawSingleSewerPipe(ctx, pipe, time) {
   const px = pipe.x;
   const pw = pipe.width;
   const halfW = pw * 0.5;
   const nozzleY = pipe.nozzleY;
-  const topY = pipe.topY || 0;
-  const pipeH = nozzleY - topY;
+  const topY = pipe.topY || (nozzleY - 80);
+  const pipeH = Math.max(48, nozzleY - topY);
+  const side = pipe.mountSide || 'niche';
 
-  // 1. KORPUS RURY (CZARNO-STALOWY CYLINDER Z PRZETŁOCZENIAMI)
-  ctx.fillStyle = '#141d27';
-  ctx.fillRect(px - halfW, topY, pw, pipeH);
+  // 1. KOLANKO / RAMIE SCIENNE LUB WSPORNIK NISZY (dopasowane do palety WebP, bez czystej czerni)
+  if (side === 'left' || side === 'right') {
+    const wallX = (side === 'left') ? (pipe.wallX ?? 0) : (pipe.wallX ?? 4000);
+    const armY = topY + 6;
+    const armH = Math.round(pw * 0.86);
+    const startX = (side === 'left') ? wallX : (px - halfW);
+    const armW = (side === 'left') ? Math.max(24, px + halfW - wallX) : Math.max(24, wallX - (px - halfW));
 
-  // Krawędziowe cienie głębi
-  ctx.fillStyle = '#06090e';
-  ctx.fillRect(px - halfW, topY, 8, pipeH);
-  ctx.fillRect(px + halfW - 8, topY, 8, pipeH);
+    // Plyta kotwiczaca przy scianie hali
+    ctx.fillStyle = '#293540';
+    const plateX = (side === 'left') ? wallX : (wallX - 14);
+    ctx.fillRect(plateX, armY - 12, 14, armH + 24);
+    ctx.fillStyle = '#3b2b22';
+    ctx.fillRect(plateX + 3, armY - 8, 8, armH + 16);
 
-  // Jasny odblask cylindryczny
-  ctx.fillStyle = 'rgba(71, 85, 105, 0.25)';
-  ctx.fillRect(px - halfW * 0.18, topY, 7, pipeH);
+    // Poziome ramie kolektora ze sciany do kolanka zrzutowego
+    ctx.fillStyle = '#1c252e';
+    ctx.fillRect(startX, armY, armW, armH);
+    ctx.fillStyle = '#293540';
+    ctx.fillRect(startX, armY + 4, armW, Math.max(6, Math.round(armH * 0.25)));
+    ctx.fillStyle = '#3b2b22';
+    ctx.fillRect(startX, armY + armH - 7, armW, 5);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(startX, armY, armW, armH);
 
-  ctx.strokeStyle = '#0a0f16';
-  ctx.lineWidth = 1.8;
-  ctx.strokeRect(px - halfW, topY, pw, pipeH);
-
-  // 2. KOŁNIERZE ŁĄCZENIOWE (FLANGE JOINTS CO 95 PX - SZYBKI RENDER BEZ GRADIENTÓW)
-  const flangeH = 14;
-  const flangeExtra = 8;
-  const fx = px - halfW - flangeExtra * 0.5;
-  const fw = pw + flangeExtra;
-
-  for (let fy = topY + 70; fy < nozzleY - 30; fy += 95) {
-    // Korpus kołnierza
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(fx, fy, fw, flangeH);
-
-    // Górna krawędź odbijająca światło
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(fx, fy, fw, 2);
-
-    // Dolny głęboki cień
-    ctx.fillStyle = '#06090e';
-    ctx.fillRect(fx, fy + flangeH - 2, fw, 2);
-
-    ctx.strokeStyle = '#0a0f16';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(fx, fy, fw, flangeH);
-
-    // Śruby mocujące
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(fx + 3, fy + 5, 3, 3);
-    ctx.fillRect(px - 1.5, fy + 5, 3, 3);
-    ctx.fillRect(fx + fw - 6, fy + 5, 3, 3);
-
-    // Kotwy ścienne
-    ctx.fillStyle = '#0a0f16';
-    ctx.fillRect(fx - 10, fy + 2, 10, flangeH - 4);
-    ctx.fillRect(fx + fw, fy + 2, 10, flangeH - 4);
+    // Ukosny wspornik pod rura scienna
+    ctx.strokeStyle = '#293540';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(wallX, armY + armH + 26);
+    ctx.lineTo(px, armY + armH);
+    ctx.stroke();
+  } else {
+    // Wspornik niszowy pod rampa
+    ctx.fillStyle = '#293540';
+    ctx.fillRect(px - halfW - 10, topY, pw + 20, 14);
+    ctx.fillStyle = '#3b2b22';
+    ctx.fillRect(px - halfW - 6, topY + 3, pw + 12, 6);
   }
 
+  // 2. PIONOWA DYSZA SPUSTOWA KOLEKTORA
+  ctx.fillStyle = '#1c252e';
+  ctx.fillRect(px - halfW, topY, pw, pipeH);
+  ctx.fillStyle = '#293540';
+  ctx.fillRect(px - halfW * 0.45, topY, Math.max(8, pw * 0.28), pipeH);
+  ctx.fillStyle = '#141d26';
+  ctx.fillRect(px + halfW - 7, topY, 7, pipeH);
+  ctx.strokeStyle = '#293540';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(px - halfW, topY, pw, pipeH);
+
+  // Kolnierz srodkowy ze srubami
+  const flangeY = topY + Math.round(pipeH * 0.38);
+  ctx.fillStyle = '#293540';
+  ctx.fillRect(px - halfW - 4, flangeY, pw + 8, 11);
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(px - halfW, flangeY + 4, 3, 3);
+  ctx.fillRect(px + halfW - 3, flangeY + 4, 3, 3);
+
   // 3. ZACIEKI CHEMICZNEJ KOROZJI NA PANCERZU
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.15)';
-  ctx.fillRect(px - 6, nozzleY - 110, 12, 110);
+  ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+  ctx.fillRect(px - 6, nozzleY - 38, 12, 38);
   ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
-  ctx.fillRect(px - 2, nozzleY - 60, 5, 60);
+  ctx.fillRect(px - 2, nozzleY - 24, 5, 24);
 
   // 4. KIELICH WYLOTOWY (SEWER DISCHARGE SPOUT)
-  const bellH = 22;
+  const bellH = 20;
   const bellExtra = 14;
   const bellX = px - halfW - bellExtra * 0.5;
   const bellW = pw + bellExtra;
 
-  // Trapezowy kołnierz wylewowy
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = '#293540';
   ctx.beginPath();
   ctx.moveTo(px - halfW, nozzleY - bellH);
   ctx.lineTo(px + halfW, nozzleY - bellH);
@@ -205,31 +220,27 @@ function drawSingleSewerPipe(ctx, pipe, time) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = '#475569';
   ctx.lineWidth = 1.4;
   ctx.stroke();
 
-  // Nity na kołnierzu
   ctx.fillStyle = '#94a3b8';
   for (let bx = bellX + 4; bx <= bellX + bellW - 4; bx += 8) {
     ctx.fillRect(bx, nozzleY - 4, 2.2, 2.2);
   }
 
-  // Czeluść otworu wylotowego
-  ctx.fillStyle = '#020406';
+  ctx.fillStyle = '#0f172a';
   ctx.beginPath();
-  ctx.ellipse(px, nozzleY, bellW * 0.44, 5.0, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, nozzleY, bellW * 0.44, 4.8, 0, 0, Math.PI * 2);
   ctx.fill();
-
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = '#334155';
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  // Etykieta techniczna
   ctx.font = '900 8px monospace';
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#94a3b8';
   ctx.textAlign = 'center';
-  ctx.fillText(pipe.label, px, nozzleY - 9);
+  ctx.fillText(pipe.label, px, nozzleY - 8);
 
   // 5. OBSŁUGA CYKLU ZRZUTU
   const st = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.state : 'CALM';

@@ -85,10 +85,10 @@ function makeClosedStructure({
 
 // =========================================================================
 // 1. TABLICA FIZYCZNYCH PLATFORM (ARENA_2_PLATFORMS)
-// 4-pietrowy uklad turniejowy w przestrzeni 4000 x 2400 px
+// Asymetryczna Kaskada Grawitacyjna (1080 -> 1420 -> 1760) + gorna petla sufitowa
 // =========================================================================
 export const ARENA_2_STRUCTURES = [
-  // PIETRO 1 (Y ~ 610..650): 3 wiszace rury sufitowe z fizyka uginania i kolysania
+  // GORNA PETLA POWROTNA (Prawo -> Lewo): 3 schodkowe magistrale sufitowe z fizyka uginania
   {
     id: 'ceil_pipe_left',
     name: 'Rura Sufitowa Zachodnia',
@@ -97,8 +97,8 @@ export const ARENA_2_STRUCTURES = [
     spriteUrl: 'assets/arena2/arena2_pipe_bridge.webp',
     spriteOffset: { dx: 0, dy: -7, w: 680, h: 140 },
     x: 540,
-    y: 650,
-    baseY: 650,
+    y: 720,
+    baseY: 720,
     w: 680,
     h: 24,
     thickness: 24,
@@ -126,8 +126,8 @@ export const ARENA_2_STRUCTURES = [
     spriteUrl: 'assets/arena2/arena2_pipe_bridge.webp',
     spriteOffset: { dx: 0, dy: -7, w: 680, h: 140 },
     x: 1660,
-    y: 610,
-    baseY: 610,
+    y: 560,
+    baseY: 560,
     w: 680,
     h: 24,
     thickness: 24,
@@ -154,9 +154,9 @@ export const ARENA_2_STRUCTURES = [
     sprite: 'assets/arena2/arena2_pipe_bridge.webp',
     spriteUrl: 'assets/arena2/arena2_pipe_bridge.webp',
     spriteOffset: { dx: 0, dy: -7, w: 680, h: 140 },
-    x: 2780,
-    y: 650,
-    baseY: 650,
+    x: 2360,
+    y: 720,
+    baseY: 720,
     w: 680,
     h: 24,
     thickness: 24,
@@ -177,219 +177,184 @@ export const ARENA_2_STRUCTURES = [
     angularDamping: 6.2
   },
 
-  // PIETRO 2 (Y ~ 900..1000, styk ramp Y = 960): 2 gorne bastiony (rownowaga TDM przy asymetrycznej grafice)
+  // 1. STREFA KADZI (X ~ 0..940, poklad Y = 1080, wpieta w lewa sciane X = 0)
   makeClosedStructure({
     id: 'plat_A_top_left',
-    name: 'Bastion Gorny A (Zachod)',
+    name: 'Strefa Kadzi (Bastion Zachodni)',
     spriteUrl: 'assets/arena2/arena2_bastion_west.webp',
-    spriteRect: { x: 60, y: 714, w: 960, h: 540 },
+    spriteRect: { x: -20, y: 834, w: 960, h: 540 },
     topPoints: [
-      { x: 62, y: 916 },
-      { x: 100, y: 900 },
-      { x: 444, y: 900 },
-      { x: 516, y: 930 },
-      { x: 630, y: 930 },
-      { x: 700, y: 960 },
-      { x: 1018, y: 960 }
+      { x: 0, y: 1020 },
+      { x: 20, y: 1020 },
+      { x: 364, y: 1020 },
+      { x: 436, y: 1050 },
+      { x: 550, y: 1050 },
+      { x: 620, y: 1080 },
+      { x: 938, y: 1080 }
     ],
     bottomPoints: [
-      { x: 1018, y: 980 },
-      { x: 965, y: 1028 },
-      { x: 895, y: 1104 },
-      { x: 790, y: 1164 },
-      { x: 675, y: 1169 },
-      { x: 535, y: 1239 },
-      { x: 455, y: 1194 },
-      { x: 345, y: 1180 },
-      { x: 225, y: 1118 },
-      { x: 140, y: 1032 },
-      { x: 62, y: 936 }
+      { x: 938, y: 1100 },
+      { x: 885, y: 1148 },
+      { x: 815, y: 1224 },
+      { x: 710, y: 1284 },
+      { x: 595, y: 1289 },
+      { x: 455, y: 1359 },
+      { x: 375, y: 1314 },
+      { x: 265, y: 1300 },
+      { x: 145, y: 1238 },
+      { x: 60, y: 1152 },
+      { x: 0, y: 1068 }
     ]
   }),
+
+  // 7. KOTLOWNIA Z SUWNICA (X ~ 3060..4000, poklad Y = 920, wpieta w prawa sciane X = 4000)
   makeClosedStructure({
     id: 'plat_B_top_right',
-    name: 'Bastion Gorny B (Wschod)',
+    name: 'Kotlownia z Suwnica (Bastion Wschodni)',
     spriteUrl: 'assets/arena2/arena2_bastion_east.webp',
-    spriteRect: { x: 2980, y: 748, w: 960, h: 540 },
+    spriteRect: { x: 3060, y: 708, w: 960, h: 540 },
     topPoints: [
-      { x: 2982, y: 960 },
-      { x: 3428, y: 960 },
-      { x: 3556, y: 1000 },
-      { x: 3918, y: 1000 },
-      { x: 3938, y: 1014 }
+      { x: 3062, y: 920 },
+      { x: 3508, y: 920 },
+      { x: 3636, y: 960 },
+      { x: 4000, y: 960 }
     ],
     bottomPoints: [
-      { x: 3938, y: 1054 },
-      { x: 3860, y: 1134 },
-      { x: 3740, y: 1196 },
-      { x: 3560, y: 1230 },
-      { x: 3435, y: 1274 },
-      { x: 3270, y: 1236 },
-      { x: 3160, y: 1168 },
-      { x: 3065, y: 1120 },
-      { x: 2982, y: 994 }
+      { x: 4000, y: 1014 },
+      { x: 3940, y: 1094 },
+      { x: 3820, y: 1156 },
+      { x: 3640, y: 1190 },
+      { x: 3515, y: 1234 },
+      { x: 3350, y: 1196 },
+      { x: 3240, y: 1128 },
+      { x: 3145, y: 1080 },
+      { x: 3062, y: 954 }
     ]
   }),
 
-  // RAMPY GORNE (od (1018, 960) do (1542, 1320) oraz lustrzanie)
+  // 2. RAMPA KASKADOWA ZACHODNIA: spadek \ od (938, 1080) do (1542, 1420)
   makeClosedStructure({
-    id: 'ramp_top_left',
-    name: 'Rampa Gorna Zachodnia',
+    id: 'ramp_west_cascade',
+    name: 'Rampa Kaskadowa Zachodnia',
     type: 'industrial_ramp_polygon',
     spriteUrl: 'assets/arena2/arena2_ramp_west.webp',
-    spriteRect: { x: 1000, y: 888, w: 560, h: 583 },
+    spriteRect: { x: 910, y: 1020, w: 640, h: 536 },
     flipX: true,
     topPoints: [
-      { x: 1018, y: 960 },
-      { x: 1542, y: 1320 }
+      { x: 938, y: 1080 },
+      { x: 1542, y: 1420 }
     ],
     bottomPoints: [
-      { x: 1542, y: 1352 },
-      { x: 1455, y: 1350 },
-      { x: 1320, y: 1295 },
-      { x: 1180, y: 1210 },
-      { x: 1018, y: 1085 }
-    ],
-    extra: { isRamp: true, isSlope: true }
-  }),
-  makeClosedStructure({
-    id: 'ramp_top_right',
-    name: 'Rampa Gorna Wschodnia',
-    type: 'industrial_ramp_polygon',
-    spriteUrl: 'assets/arena2/arena2_ramp_west.webp',
-    spriteRect: { x: 2440, y: 888, w: 560, h: 583 },
-    flipX: false,
-    topPoints: [
-      { x: 2458, y: 1320 },
-      { x: 2982, y: 960 }
-    ],
-    bottomPoints: [
-      { x: 2982, y: 1085 },
-      { x: 2820, y: 1210 },
-      { x: 2680, y: 1295 },
-      { x: 2545, y: 1350 },
-      { x: 2458, y: 1352 }
+      { x: 1542, y: 1454 },
+      { x: 1465, y: 1495 },
+      { x: 1340, y: 1480 },
+      { x: 1200, y: 1420 },
+      { x: 1050, y: 1330 },
+      { x: 938, y: 1190 }
     ],
     extra: { isRamp: true, isSlope: true }
   }),
 
-  // PIETRO 3 (Y = 1320, X = 1540..2460): Centralny Hub z punktem zaworu zrzutu pod Etap 4
+  // 3. MOST KONTROLNY NAD ODPLYWEM (X ~ 1540..2460, poklad Y = 1420, 60 px nad peakY = 1480)
   makeClosedStructure({
     id: 'center_hub',
-    name: 'Centralny Hub Taktyczny',
+    name: 'Most Kontrolny nad Odplywem',
     spriteUrl: 'assets/arena2/arena2_center_hub.webp',
-    spriteRect: { x: 1540, y: 1236, w: 920, h: 320 },
+    spriteRect: { x: 1540, y: 1336, w: 920, h: 320 },
     topPoints: [
-      { x: 1542, y: 1320 },
-      { x: 2458, y: 1320 }
+      { x: 1542, y: 1420 },
+      { x: 2458, y: 1420 }
     ],
     bottomPoints: [
-      { x: 2458, y: 1354 },
-      { x: 2400, y: 1468 },
-      { x: 2295, y: 1510 },
-      { x: 1705, y: 1510 },
-      { x: 1600, y: 1468 },
-      { x: 1542, y: 1354 }
+      { x: 2458, y: 1454 },
+      { x: 2400, y: 1568 },
+      { x: 2295, y: 1610 },
+      { x: 1705, y: 1610 },
+      { x: 1600, y: 1568 },
+      { x: 1542, y: 1454 }
     ],
     extra: {
-      valveMount: { x: 2092, y: 1320 }
+      valveMount: { x: 2140, y: 1420 }
     }
   }),
 
-  // RAMPY DOLNE (od (898, 1760) do (1542, 1320) oraz lustrzanie)
+  // 4. RAMPA KASKADOWA WSCHODNIA: spadek \ od (2458, 1420) do (3042, 1760)
   makeClosedStructure({
-    id: 'ramp_bot_left',
-    name: 'Rampa Dolna Zachodnia',
+    id: 'ramp_east_cascade',
+    name: 'Rampa Kaskadowa Wschodnia',
     type: 'industrial_ramp_polygon',
     spriteUrl: 'assets/arena2/arena2_ramp_west.webp',
-    spriteRect: { x: 876, y: 1232, w: 688, h: 712 },
-    flipX: false,
-    topPoints: [
-      { x: 898, y: 1760 },
-      { x: 1542, y: 1320 }
-    ],
-    bottomPoints: [
-      { x: 1542, y: 1420 },
-      { x: 1380, y: 1555 },
-      { x: 1220, y: 1680 },
-      { x: 1050, y: 1805 },
-      { x: 898, y: 1850 }
-    ],
-    extra: { isRamp: true, isSlope: true }
-  }),
-  makeClosedStructure({
-    id: 'ramp_bot_right',
-    name: 'Rampa Dolna Wschodnia',
-    type: 'industrial_ramp_polygon',
-    spriteUrl: 'assets/arena2/arena2_ramp_west.webp',
-    spriteRect: { x: 2436, y: 1232, w: 688, h: 712 },
+    spriteRect: { x: 2430, y: 1356, w: 640, h: 550 },
     flipX: true,
     topPoints: [
-      { x: 2458, y: 1320 },
-      { x: 3102, y: 1760 }
+      { x: 2458, y: 1420 },
+      { x: 3042, y: 1760 }
     ],
     bottomPoints: [
-      { x: 3102, y: 1850 },
-      { x: 2950, y: 1805 },
-      { x: 2780, y: 1680 },
-      { x: 2620, y: 1555 },
-      { x: 2458, y: 1420 }
+      { x: 3042, y: 1798 },
+      { x: 2965, y: 1840 },
+      { x: 2840, y: 1825 },
+      { x: 2700, y: 1760 },
+      { x: 2560, y: 1668 },
+      { x: 2458, y: 1530 }
     ],
     extra: { isRamp: true, isSlope: true }
   }),
 
-  // PIETRO 4 (Y = 1760): 2 dolne doki nad kanalem kwasu (z koordynatami wylotow pary pod Etap 4)
+  // 6. DOLNY DOK WLOTOWY (X ~ 160..920, poklad Y = 1760, pod Strefa Kadzi)
   makeClosedStructure({
     id: 'plat_C_bot_left',
-    name: 'Dok Dolny C (Zachod)',
+    name: 'Dolny Dok Wlotowy C (Zachod)',
     spriteUrl: 'assets/arena2/arena2_lower_dock_west.webp',
-    spriteRect: { x: 140, y: 1674, w: 760, h: 360 },
+    spriteRect: { x: 160, y: 1674, w: 760, h: 360 },
     topPoints: [
-      { x: 142, y: 1778 },
-      { x: 196, y: 1760 },
-      { x: 898, y: 1760 }
+      { x: 162, y: 1778 },
+      { x: 216, y: 1760 },
+      { x: 918, y: 1760 }
     ],
     bottomPoints: [
-      { x: 898, y: 1796 },
-      { x: 840, y: 1894 },
-      { x: 780, y: 1978 },
-      { x: 755, y: 1978 },
-      { x: 755, y: 1900 },
-      { x: 285, y: 1900 },
-      { x: 285, y: 1978 },
-      { x: 255, y: 1978 },
-      { x: 205, y: 1894 },
-      { x: 142, y: 1796 }
+      { x: 918, y: 1796 },
+      { x: 860, y: 1894 },
+      { x: 800, y: 1978 },
+      { x: 775, y: 1978 },
+      { x: 775, y: 1900 },
+      { x: 305, y: 1900 },
+      { x: 305, y: 1978 },
+      { x: 275, y: 1978 },
+      { x: 225, y: 1894 },
+      { x: 162, y: 1796 }
     ],
     extra: {
       steamVents: [
-        { x: 565, y: 1760 }
+        { x: 870, y: 1760 }
       ]
     }
   }),
+
+  // 5. DOLNY DOK POMP (X ~ 3040..3800, poklad Y = 1760, na koncu kaskady pod suwnica)
   makeClosedStructure({
     id: 'plat_D_bot_right',
-    name: 'Dok Dolny D (Wschod)',
+    name: 'Dolny Dok Pomp D (Wschod)',
     spriteUrl: 'assets/arena2/arena2_lower_dock_east.webp',
-    spriteRect: { x: 3100, y: 1672, w: 760, h: 360 },
+    spriteRect: { x: 3040, y: 1672, w: 760, h: 360 },
     topPoints: [
-      { x: 3102, y: 1760 },
-      { x: 3804, y: 1760 },
-      { x: 3858, y: 1778 }
+      { x: 3042, y: 1760 },
+      { x: 3744, y: 1760 },
+      { x: 3798, y: 1778 }
     ],
     bottomPoints: [
-      { x: 3858, y: 1798 },
-      { x: 3785, y: 1894 },
-      { x: 3660, y: 1954 },
-      { x: 3540, y: 1974 },
-      { x: 3420, y: 1974 },
-      { x: 3300, y: 1954 },
-      { x: 3175, y: 1894 },
-      { x: 3102, y: 1798 }
+      { x: 3798, y: 1798 },
+      { x: 3725, y: 1894 },
+      { x: 3600, y: 1954 },
+      { x: 3480, y: 1974 },
+      { x: 3360, y: 1974 },
+      { x: 3240, y: 1954 },
+      { x: 3115, y: 1894 },
+      { x: 3042, y: 1798 }
     ],
     extra: {
       steamVents: [
-        { x: 3435, y: 1760 }
+        { x: 3110, y: 1760 }
       ]
     }
   })
@@ -399,10 +364,10 @@ export const ARENA_2_STRUCTURES = [
 // 2. ELEMENTY TAKTYCZNE: 4 OSLONY PRZEMYSLOWE, 4 BECZKI, ZAOPATRZENIE, KOGUTY
 // =========================================================================
 export const ARENA_2_COVERS = [
-  { id: 'cover_A', name: 'Oslona Przemyslowa A', type: 'industrial_cover', x: 840, y: 918, w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
-  { id: 'cover_B', name: 'Oslona Przemyslowa B', type: 'industrial_cover', x: 3106, y: 918, w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
-  { id: 'cover_C', name: 'Oslona Przemyslowa C', type: 'industrial_cover', x: 640, y: 1718, w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
-  { id: 'cover_D', name: 'Oslona Przemyslowa D', type: 'industrial_cover', x: 3306, y: 1718, w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true }
+  { id: 'cover_A', name: 'Oslona Przemyslowa A', type: 'industrial_cover', x: 680,  y: 1038, w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
+  { id: 'cover_B', name: 'Oslona Przemyslowa B', type: 'industrial_cover', x: 3200, y: 878,  w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
+  { id: 'cover_C', name: 'Oslona Przemyslowa C', type: 'industrial_cover', x: 620,  y: 1718, w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
+  { id: 'cover_D', name: 'Oslona Przemyslowa D', type: 'industrial_cover', x: 3320, y: 1718, w: 54, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true }
 ];
 
 export const ARENA_2_PLATFORMS = [
@@ -411,15 +376,15 @@ export const ARENA_2_PLATFORMS = [
 ];
 
 export const ARENA_2_BARRELS = [
-  { id: 'barrel_A_edge', x: 935, y: 922, w: 26, h: 38, hp: 30, maxHp: 30, exploded: false },
-  { id: 'barrel_B_edge', x: 3039, y: 922, w: 26, h: 38, hp: 30, maxHp: 30, exploded: false },
-  { id: 'barrel_C_mid', x: 760, y: 1722, w: 26, h: 38, hp: 30, maxHp: 30, exploded: false },
-  { id: 'barrel_D_mid', x: 3214, y: 1722, w: 26, h: 38, hp: 30, maxHp: 30, exploded: false }
+  { id: 'barrel_A_edge', x: 860,  y: 1042, w: 26, h: 38, hp: 30, maxHp: 30, exploded: false },
+  { id: 'barrel_B_edge', x: 3120, y: 882,  w: 26, h: 38, hp: 30, maxHp: 30, exploded: false },
+  { id: 'barrel_C_mid',  x: 740,  y: 1722, w: 26, h: 38, hp: 30, maxHp: 30, exploded: false },
+  { id: 'barrel_D_mid',  x: 3230, y: 1722, w: 26, h: 38, hp: 30, maxHp: 30, exploded: false }
 ];
 
 export const ARENA_2_SUPPLY = {
-  x: 1982,
-  y: 1300,
+  x: 1862,
+  y: 1400,
   w: 36,
   h: 20,
   type: 'AMMO_MEDKIT',
@@ -430,12 +395,12 @@ export const ARENA_2_SUPPLY = {
 
 export const ARENA_2_VALVE = {
   id: 'arena2_emergency_valve',
-  x: 2070,
-  y: 1266,
+  x: 2118,
+  y: 1366,
   w: 44,
   h: 54,
-  cx: 2092,
-  cy: 1293,
+  cx: 2140,
+  cy: 1393,
   hp: 90,
   maxHp: 90,
   state: 'READY', // 'READY' | 'TRIGGERED' | 'COOLDOWN'
@@ -447,65 +412,58 @@ export const ARENA_2_VALVE = {
 };
 
 export const ARENA_2_SLUICE_BAYS = [
-  { id: 'sluice_west_outer',  x: 340,  y: 520, w: 220, h: 980,  streamX: 450,  chuteY: 600, streamWidth: 32 },
-  { id: 'sluice_west_inner',  x: 1120, y: 480, w: 240, h: 1020, streamX: 1240, chuteY: 560, streamWidth: 36 },
-  { id: 'sluice_east_inner',  x: 2640, y: 480, w: 240, h: 1020, streamX: 2760, chuteY: 560, streamWidth: 36 },
-  { id: 'sluice_east_outer',  x: 3440, y: 520, w: 220, h: 980,  streamX: 3550, chuteY: 600, streamWidth: 32 }
+  { id: 'sluice_west_outer',  x: 20,   y: 1280, w: 120, h: 780, streamX: 80,   chuteY: 1360, streamWidth: 30 },
+  { id: 'sluice_west_inner',  x: 1250, y: 500,  w: 240, h: 980, streamX: 1370, chuteY: 580,  streamWidth: 36 },
+  { id: 'sluice_east_inner',  x: 2560, y: 880,  w: 240, h: 760, streamX: 2680, chuteY: 960,  streamWidth: 36 },
+  { id: 'sluice_east_outer',  x: 3840, y: 1260, w: 130, h: 800, streamX: 3905, chuteY: 1340, streamWidth: 30 }
 ];
 
 export const ARENA_2_TURBINE_ZONE = {
   centerX: 2000,
   minX: 1830,
   maxX: 2170,
-  topY: 460,
-  taperY: 660,
-  bottomY: 1336
+  topY: 560,
+  taperY: 740,
+  bottomY: 1420
 };
 
 export const ARENA_2_EMERGENCY_BEACONS = [
-  { x: 1000, y: 840, id: 'beacon_1', label: 'BEACON-01' },
-  { x: 3000, y: 840, id: 'beacon_4', label: 'BEACON-04' }
+  { x: 920,  y: 1000, id: 'beacon_1', label: 'BEACON-01' },
+  { x: 3080, y: 840,  id: 'beacon_4', label: 'BEACON-04' }
 ];
 
 export const ARENA_2_STEAM_VENTS = [
-  { id: 'vent_c1', x: 565,  y: 1760, w: 56, dockId: 'plat_C_bot_left',  dirX: 1 },
-  { id: 'vent_d1', x: 3435, y: 1760, w: 56, dockId: 'plat_D_bot_right', dirX: -1 }
+  { id: 'vent_c1', x: 870,  y: 1760, w: 56, dockId: 'plat_C_bot_left',  dirX: 1,  impulseVx: 3.0,  impulseVy: -17.2 },
+  { id: 'vent_d1', x: 3110, y: 1760, w: 56, dockId: 'plat_D_bot_right', dirX: -1, impulseVx: -3.6, impulseVy: -24.5 }
 ];
 
 // =========================================================================
 // 3. WARSTWA PODPOR KONSTRUKCYJNYCH (NIEKOLIZYJNA, ZA BRYLAMI PLATFORM)
 // =========================================================================
 export const ARENA_2_SUPPORT_PILLARS = [
-  { x: 256, y: 1900, w: 34, bottomY: 2400, hasBracing: true },
-  { x: 750, y: 1900, w: 34, bottomY: 2400, hasBracing: true },
-  { x: 1790, y: 1498, w: 46, bottomY: 2400, hasBracing: true, pairX: 2164 },
-  { x: 2164, y: 1498, w: 46, bottomY: 2400, hasBracing: false },
-  { x: 3216, y: 1900, w: 34, bottomY: 2400, hasBracing: true },
-  { x: 3710, y: 1900, w: 34, bottomY: 2400, hasBracing: true }
+  { x: 268,  y: 1894, w: 54, bottomY: 2400, hasBracing: false },
+  { x: 760,  y: 1894, w: 54, bottomY: 2400, hasBracing: false },
+  { x: 1628, y: 1560, w: 64, bottomY: 2400, hasBracing: false },
+  { x: 2308, y: 1560, w: 64, bottomY: 2400, hasBracing: false },
+  { x: 3176, y: 1894, w: 54, bottomY: 2400, hasBracing: false },
+  { x: 3650, y: 1894, w: 54, bottomY: 2400, hasBracing: false }
 ];
 
 export const ARENA_2_WALL_BRACKETS = [
-  { wallX: 0, anchorX: 190, topY: 916, botY: 1110, side: 'left' },
-  { wallX: 4000, anchorX: 3810, topY: 1014, botY: 1200, side: 'right' }
+  { wallX: 0,    anchorX: 240,  topY: 1020, botY: 1238, side: 'left' },
+  { wallX: 4000, anchorX: 3740, topY: 960,  botY: 1190, side: 'right' }
 ];
 
-export const ARENA_2_SUSPENSION_CABLES = [
-  { x: 240, topY: 0, bottomY: 910, thickness: 4 },
-  { x: 760, topY: 0, bottomY: 965, thickness: 4 },
-  { x: 1620, topY: 0, bottomY: 1330, thickness: 5 },
-  { x: 2380, topY: 0, bottomY: 1330, thickness: 5 },
-  { x: 3240, topY: 0, bottomY: 965, thickness: 4 },
-  { x: 3760, topY: 0, bottomY: 1005, thickness: 4 }
-];
+export const ARENA_2_SUSPENSION_CABLES = [];
 
 // =========================================================================
 // 4. KONFIGURACJA ARENY I 7 ZSYNCHRONIZOWANYCH SPAWNOW (4000 x 2400)
 // =========================================================================
 function getStructureSurfaceY(id, x) {
   const s = ARENA_2_STRUCTURES.find(p => p && p.id === id);
-  if (!s) return 1320;
+  if (!s) return 1420;
   if (Array.isArray(s.surfacePoints)) return sampleSurfaceY(s.surfacePoints, x);
-  return s.y ?? 1320;
+  return s.y ?? 1420;
 }
 
 export const ARENA_2_CONFIG = {
@@ -518,15 +476,15 @@ export const ARENA_2_CONFIG = {
   bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 2400 },
   hazardZoneY: 2160,
   abyssDeathY: 2260,
-  mainDeckY: 1320,
+  mainDeckY: 1420,
   spawns: [
-    { x: 320,  y: Math.round(getStructureSurfaceY('plat_A_top_left', 333) - 72),  facing: 1 },
-    { x: 3654, y: Math.round(getStructureSurfaceY('plat_B_top_right', 3667) - 72), facing: -1 },
-    { x: 480,  y: Math.round(getStructureSurfaceY('plat_C_bot_left', 493) - 72),   facing: 1 },
-    { x: 3494, y: Math.round(getStructureSurfaceY('plat_D_bot_right', 3507) - 72), facing: -1 },
-    { x: 1260, y: Math.round(getStructureSurfaceY('ramp_top_left', 1273) - 72),    facing: 1 },
-    { x: 2714, y: Math.round(getStructureSurfaceY('ramp_top_right', 2727) - 72),   facing: -1 },
-    { x: 1987, y: Math.round(getStructureSurfaceY('center_hub', 2000) - 72),       facing: 1 }
+    { x: 240,  y: Math.round(getStructureSurfaceY('plat_A_top_left', 252) - 72),    facing: 1 },
+    { x: 3760, y: Math.round(getStructureSurfaceY('plat_B_top_right', 3772) - 72),  facing: -1 },
+    { x: 420,  y: Math.round(getStructureSurfaceY('plat_C_bot_left', 432) - 72),    facing: 1 },
+    { x: 3560, y: Math.round(getStructureSurfaceY('plat_D_bot_right', 3572) - 72),  facing: -1 },
+    { x: 1230, y: Math.round(getStructureSurfaceY('ramp_west_cascade', 1242) - 72), facing: 1 },
+    { x: 2740, y: Math.round(getStructureSurfaceY('ramp_east_cascade', 2752) - 72), facing: -1 },
+    { x: 1988, y: Math.round(getStructureSurfaceY('center_hub', 2000) - 72),        facing: 1 }
   ]
 };
 

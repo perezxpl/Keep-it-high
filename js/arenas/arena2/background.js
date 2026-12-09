@@ -8,7 +8,8 @@
 import {
   ARENA_2_CONFIG,
   ARENA_2_EMERGENCY_BEACONS,
-  ARENA_2_SLUICE_BAYS
+  ARENA_2_SLUICE_BAYS,
+  ARENA_2_TURBINE_ZONE
 } from './layout.js';
 import {
   ACID_SURGE_SYSTEM,
@@ -31,9 +32,19 @@ let _bgMobileCanvas = null;
 let _bgLoadInit = false;
 let _bgCacheBuilds = 0;
 
-let _cachedTurbineCasingCanvas = null;
-let _cachedTurbineRotorCanvas = null;
 let _lastBeaconsTime = -1;
+
+// Prealokowane smugi pedu powietrza w kominie namalowanej turbiny (0 alokacji GC)
+const _bgTurbineStreaks = [];
+for (let i = 0; i < 16; i++) {
+  _bgTurbineStreaks.push({
+    offsetX: -148 + ((i * 39.3) % 296),
+    phase: (i * 0.137) % 1.0,
+    speed: 0.72 + (i % 4) * 0.24,
+    len: 38 + (i % 3) * 18,
+    width: 1.4 + (i % 2) * 0.7
+  });
+}
 
 function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -84,148 +95,12 @@ function ensureBackgroundAsset() {
   _bgImg = img;
 }
 
-function ensureTurbineCanvases() {
-  if (_cachedTurbineCasingCanvas && _cachedTurbineRotorCanvas) return;
-  if (typeof document === 'undefined') return;
-
-  const size = 900;
-  const cx = 450;
-  const cy = 450;
-  const fanRadius = 420;
-  const hubRadius = 75;
-
-  // 1. Statyczna obudowa i kolnierz szybu (budowana jednorazowo poza petla klatki)
-  _cachedTurbineCasingCanvas = document.createElement('canvas');
-  _cachedTurbineCasingCanvas.width = size;
-  _cachedTurbineCasingCanvas.height = size;
-  const cctx = _cachedTurbineCasingCanvas.getContext('2d');
-  if (!cctx || typeof cctx.arc !== 'function' || typeof cctx.closePath !== 'function') {
-    _cachedTurbineCasingCanvas = null;
-    return;
-  }
-
-  cctx.fillStyle = 'rgba(2, 6, 8, 0.72)';
-  cctx.beginPath();
-  cctx.arc(cx, cy, fanRadius + 20, 0, Math.PI * 2);
-  cctx.fill();
-
-  cctx.fillStyle = 'rgba(21, 31, 43, 0.86)';
-  cctx.beginPath();
-  cctx.arc(cx, cy, fanRadius + 20, 0, Math.PI * 2);
-  cctx.arc(cx, cy, fanRadius, 0, Math.PI * 2, true);
-  cctx.fill();
-
-  cctx.strokeStyle = '#334155';
-  cctx.lineWidth = 3.0;
-  cctx.beginPath();
-  cctx.arc(cx, cy, fanRadius + 20, 0, Math.PI * 2);
-  cctx.stroke();
-
-  cctx.strokeStyle = '#1e293b';
-  cctx.lineWidth = 1.8;
-  cctx.beginPath();
-  cctx.arc(cx, cy, fanRadius, 0, Math.PI * 2);
-  cctx.stroke();
-
-  const boltCount = 32;
-  const boltR = fanRadius + 10;
-  cctx.fillStyle = '#334155';
-  cctx.beginPath();
-  for (let i = 0; i < boltCount; i++) {
-    const bAngle = (i * Math.PI * 2) / boltCount;
-    const bx = cx + Math.cos(bAngle) * boltR;
-    const by = cy + Math.sin(bAngle) * boltR;
-    cctx.moveTo(bx + 3.0, by);
-    cctx.arc(bx, by, 3.0, 0, Math.PI * 2);
-  }
-  cctx.fill();
-
-  cctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
-  cctx.lineWidth = 10;
-  cctx.beginPath();
-  cctx.moveTo(cx - fanRadius, cy);
-  cctx.lineTo(cx + fanRadius, cy);
-  cctx.moveTo(cx, cy - fanRadius);
-  cctx.lineTo(cx, cy + fanRadius);
-  cctx.stroke();
-
-  // 2. Wirnik obrotowy (lopatki + piasta)
-  _cachedTurbineRotorCanvas = document.createElement('canvas');
-  _cachedTurbineRotorCanvas.width = size;
-  _cachedTurbineRotorCanvas.height = size;
-  const rctx = _cachedTurbineRotorCanvas.getContext('2d');
-  if (!rctx) return;
-
-  const bladeCount = 6;
-  const bladeWidthAng = 0.28;
-
-  for (let b = 0; b < bladeCount; b++) {
-    const ang = (b * Math.PI * 2) / bladeCount;
-    const cosAng = Math.cos(ang);
-    const sinAng = Math.sin(ang);
-
-    rctx.fillStyle = 'rgba(2, 4, 8, 0.65)';
-    rctx.beginPath();
-    rctx.moveTo(cx + Math.cos(ang - bladeWidthAng * 0.4) * hubRadius, cy + Math.sin(ang - bladeWidthAng * 0.4) * hubRadius + 10);
-    rctx.lineTo(cx + Math.cos(ang - bladeWidthAng) * fanRadius, cy + Math.sin(ang - bladeWidthAng) * fanRadius + 10);
-    rctx.lineTo(cx + Math.cos(ang + bladeWidthAng) * fanRadius, cy + Math.sin(ang + bladeWidthAng) * fanRadius + 10);
-    rctx.lineTo(cx + Math.cos(ang + bladeWidthAng * 0.4) * hubRadius, cy + Math.sin(ang + bladeWidthAng * 0.4) * hubRadius + 10);
-    rctx.closePath();
-    rctx.fill();
-
-    rctx.fillStyle = 'rgba(22, 32, 42, 0.88)';
-    rctx.beginPath();
-    rctx.moveTo(cx + Math.cos(ang - bladeWidthAng * 0.35) * hubRadius, cy + Math.sin(ang - bladeWidthAng * 0.35) * hubRadius);
-    rctx.lineTo(cx + Math.cos(ang - bladeWidthAng) * (fanRadius - 5), cy + Math.sin(ang - bladeWidthAng) * (fanRadius - 5));
-    rctx.arc(cx, cy, fanRadius - 5, ang - bladeWidthAng, ang + bladeWidthAng);
-    rctx.lineTo(cx + Math.cos(ang + bladeWidthAng * 0.35) * hubRadius, cy + Math.sin(ang + bladeWidthAng * 0.35) * hubRadius);
-    rctx.closePath();
-    rctx.fill();
-
-    rctx.strokeStyle = '#64748b';
-    rctx.lineWidth = 1.8;
-    rctx.beginPath();
-    rctx.moveTo(cx + Math.cos(ang - bladeWidthAng * 0.35) * hubRadius, cy + Math.sin(ang - bladeWidthAng * 0.35) * hubRadius);
-    rctx.lineTo(cx + Math.cos(ang - bladeWidthAng) * (fanRadius - 5), cy + Math.sin(ang - bladeWidthAng) * (fanRadius - 5));
-    rctx.stroke();
-
-    rctx.strokeStyle = '#334155';
-    rctx.lineWidth = 1.4;
-    rctx.beginPath();
-    rctx.moveTo(cx + cosAng * hubRadius, cy + sinAng * hubRadius);
-    rctx.lineTo(cx + cosAng * (fanRadius - 8), cy + sinAng * (fanRadius - 8));
-    rctx.stroke();
-  }
-
-  rctx.fillStyle = '#1e293b';
-  rctx.beginPath();
-  rctx.arc(cx, cy, hubRadius, 0, Math.PI * 2);
-  rctx.fill();
-
-  rctx.fillStyle = '#334155';
-  rctx.beginPath();
-  rctx.arc(cx - 8, cy - 8, hubRadius * 0.65, 0, Math.PI * 2);
-  rctx.fill();
-
-  rctx.strokeStyle = '#475569';
-  rctx.lineWidth = 2.6;
-  rctx.beginPath();
-  rctx.arc(cx, cy, hubRadius, 0, Math.PI * 2);
-  rctx.stroke();
-
-  rctx.fillStyle = '#10b981';
-  rctx.beginPath();
-  rctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
-  rctx.fill();
-}
-
 if (typeof window !== 'undefined') {
   ensureBackgroundAsset();
 }
 
 export function prepareArena2BackgroundCache() {
   ensureBackgroundAsset();
-  ensureTurbineCanvases();
   if (isBgImageReady(_bgImg) && isMobileBgViewport() && !_bgMobileCanvas) {
     bakeMobileBackgroundCanvas();
   }
@@ -242,12 +117,15 @@ export function getArena2BackgroundStatus() {
   };
 }
 
+// Bez rysowania drugiej turbiny — oddaje dynamike namalowanej turbiny z arena2_bg.webp
+// przez polprzezroczyste smugi pedu powietrza w pionowym kominie oraz delikatny puls swiatla.
 export function drawMonumentalCenterTurbine(ctx, time, camera) {
-  const fanCenterX = 2000;
-  const fanCenterY = 1080;
-  const fanRadius = 420;
-  const hasDynamicAngle = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.turbineAngle === 'number');
-  const rotation = hasDynamicAngle ? ACID_SURGE_SYSTEM.turbineAngle : (time * 0.45);
+  const zone = ARENA_2_TURBINE_ZONE;
+  const fanCenterX = zone.centerX || 2000;
+  const minX = zone.minX || 1830;
+  const maxX = zone.maxX || 2170;
+  const topY = zone.topY || 560;
+  const botY = zone.bottomY || 1420;
   const turbPower = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.turbinePower === 'number')
     ? ACID_SURGE_SYSTEM.turbinePower
     : 0;
@@ -256,33 +134,46 @@ export function drawMonumentalCenterTurbine(ctx, time, camera) {
     const camZoom = camera.zoom || 1;
     const camX = (typeof camera.x === 'number') ? camera.x : 0;
     const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;
-    const vLeft = camX - 100;
-    const vRight = camX + (canvasW / camZoom) + 100;
-    if (fanCenterX + fanRadius + 20 < vLeft || fanCenterX - fanRadius - 20 > vRight) {
+    const vLeft = camX - 120;
+    const vRight = camX + (canvasW / camZoom) + 120;
+    if (maxX < vLeft || minX > vRight) {
       return;
     }
   }
 
-  ensureTurbineCanvases();
-  if (!_cachedTurbineCasingCanvas || !_cachedTurbineRotorCanvas) return;
-
   ctx.save();
-  ctx.globalAlpha = 0.72 + turbPower * 0.14;
-  ctx.drawImage(_cachedTurbineCasingCanvas, fanCenterX - 450, fanCenterY - 450);
+  const pulse = 0.55 + 0.45 * Math.sin(time * (2.6 + turbPower * 5.8));
+  const shaftW = maxX - minX;
+  const spanY = botY - topY;
 
-  if (turbPower > 0.04) {
-    ctx.strokeStyle = `rgba(56, 189, 248, ${0.22 * turbPower})`;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(fanCenterX, fanCenterY, fanRadius - 14, 0, Math.PI * 2);
-    ctx.stroke();
+  // Delikatny puls swiatla w osi komina turbiny
+  const glowAlpha = (0.025 + turbPower * 0.065) * pulse;
+  ctx.fillStyle = `rgba(56, 189, 248, ${glowAlpha})`;
+  ctx.fillRect(minX + 24, topY, shaftW - 48, spanY);
+
+  if (turbPower > 0.03) {
+    ctx.fillStyle = `rgba(167, 243, 208, ${0.045 * turbPower * pulse})`;
+    ctx.fillRect(fanCenterX - 52, topY + 20, 104, spanY - 20);
+
+    // Lekkie polprzezroczyste smugi pedu powietrza w pionowym kominie
+    ctx.lineCap = 'round';
+    const speedMult = 1.0 + turbPower * 2.2;
+    for (let i = 0; i < _bgTurbineStreaks.length; i++) {
+      const s = _bgTurbineStreaks[i];
+      const prog = ((time * s.speed * speedMult + s.phase) % 1.0 + 1.0) % 1.0;
+      const sy = botY - prog * spanY;
+      const sx = fanCenterX + s.offsetX + Math.sin(time * 2.8 + i) * 5;
+      const alpha = Math.sin(prog * Math.PI) * (0.14 + turbPower * 0.24);
+      if (alpha <= 0.01) continue;
+
+      ctx.strokeStyle = (i % 2 === 0) ? `rgba(186, 230, 253, ${alpha})` : `rgba(167, 243, 208, ${alpha})`;
+      ctx.lineWidth = s.width;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx, sy - s.len);
+      ctx.stroke();
+    }
   }
-
-  ctx.save();
-  ctx.translate(fanCenterX, fanCenterY);
-  ctx.rotate(rotation);
-  ctx.drawImage(_cachedTurbineRotorCanvas, -450, -450);
-  ctx.restore();
 
   ctx.restore();
 }

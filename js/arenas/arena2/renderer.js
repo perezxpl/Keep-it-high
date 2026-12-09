@@ -62,10 +62,10 @@ const MAX_WAVE_SAMPLES = Math.floor(WORLD_W / WAVE_STEP) + 2;
 const _waveYBuffer = new Float64Array(MAX_WAVE_SAMPLES);
 
 const _dockStrobeList = [
-  { x: 150,  y: 1774 },
-  { x: 890,  y: 1760 },
-  { x: 3110, y: 1760 },
-  { x: 3850, y: 1774 }
+  { x: 170,  y: 1774 },
+  { x: 910,  y: 1760 },
+  { x: 3050, y: 1760 },
+  { x: 3790, y: 1774 }
 ];
 
 const _turbineWindStreaks = [];
@@ -425,13 +425,13 @@ export function drawPlatformRimLighting(ctx, viewLeft, viewRight) {
   ctx.lineWidth = 2.0;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  if (viewLeft === undefined || (900 >= viewLeft && 140 <= viewRight)) {
-    ctx.moveTo(190, 1898);
-    ctx.lineTo(840, 1898);
+  if (viewLeft === undefined || (920 >= viewLeft && 160 <= viewRight)) {
+    ctx.moveTo(210, 1898);
+    ctx.lineTo(860, 1898);
   }
-  if (viewLeft === undefined || (3860 >= viewLeft && 3100 <= viewRight)) {
-    ctx.moveTo(3160, 1898);
-    ctx.lineTo(3810, 1898);
+  if (viewLeft === undefined || (3800 >= viewLeft && 3040 <= viewRight)) {
+    ctx.moveTo(3100, 1898);
+    ctx.lineTo(3750, 1898);
   }
   ctx.stroke();
 }
@@ -617,7 +617,7 @@ export function drawTurbineWindChimney(ctx, time, viewLeft, viewRight) {
   ctx.save();
   const cx = ARENA_2_TURBINE_ZONE.centerX;
   const topY = ARENA_2_TURBINE_ZONE.topY;
-  const botY = 1318;
+  const botY = ARENA_2_TURBINE_ZONE.bottomY || 1420;
   const spanY = botY - topY;
 
   ctx.fillStyle = `rgba(186, 230, 253, ${0.06 * power})`;

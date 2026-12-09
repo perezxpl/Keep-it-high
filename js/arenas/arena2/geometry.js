@@ -28,10 +28,8 @@ const SPRITE_URLS = {
   plat_A_top_left: 'assets/arena2/arena2_bastion_west.webp',
   plat_B_top_right: 'assets/arena2/arena2_bastion_east.webp',
   center_hub: 'assets/arena2/arena2_center_hub.webp',
-  ramp_top_left: 'assets/arena2/arena2_ramp_west.webp',
-  ramp_top_right: 'assets/arena2/arena2_ramp_west.webp',
-  ramp_bot_left: 'assets/arena2/arena2_ramp_west.webp',
-  ramp_bot_right: 'assets/arena2/arena2_ramp_west.webp',
+  ramp_west_cascade: 'assets/arena2/arena2_ramp_west.webp',
+  ramp_east_cascade: 'assets/arena2/arena2_ramp_west.webp',
   plat_C_bot_left: 'assets/arena2/arena2_lower_dock_west.webp',
   plat_D_bot_right: 'assets/arena2/arena2_lower_dock_east.webp',
   pipe_bridge: 'assets/arena2/arena2_pipe_bridge.webp'
@@ -97,50 +95,80 @@ function drawPolygonFallback(ctx, plat) {
 
 // =========================================================================
 // 1. NIEKOLIZYJNA WARSTWA PODPOR KONSTRUKCYJNYCH (RYSOWANA ZA PLATFORMAMI)
+// Paleta dopasowana do krawedzi WebP (#1c252e, #293540, rdza #3b2b22 - zero #000)
 // =========================================================================
 export function drawArena2SupportStructures(ctx, viewLeft, viewRight, bottomY = 2400) {
   ctx.save();
 
-  // A. Pionowe ciegna i lancuchy podtrzymujace bastiony i hub pod stropem
+  // A. Opcjonalne pionowe wieszaki (jesli zdefiniowane)
   for (let i = 0; i < ARENA_2_SUSPENSION_CABLES.length; i++) {
     const cab = ARENA_2_SUSPENSION_CABLES[i];
     if (cab.x + 12 < viewLeft || cab.x - 12 > viewRight) continue;
-    ctx.fillStyle = '#0b1118';
+    ctx.fillStyle = '#1c252e';
     ctx.fillRect(cab.x - cab.thickness * 0.5 - 1, cab.topY, cab.thickness + 2, cab.bottomY - cab.topY);
-    ctx.fillStyle = '#1f2b38';
+    ctx.fillStyle = '#293540';
     ctx.fillRect(cab.x - cab.thickness * 0.5, cab.topY, cab.thickness * 0.5, cab.bottomY - cab.topY);
   }
 
-  // B. Boczne wsporniki kratownicowe kotwiczace gorne bastiony do scian hali
+  // B. Ciezkie konsole i wsporniki scienne wpinajace bastiony prosto w sciany X=0 i X=4000
   for (let i = 0; i < ARENA_2_WALL_BRACKETS.length; i++) {
     const br = ARENA_2_WALL_BRACKETS[i];
     const minX = Math.min(br.wallX, br.anchorX);
     const maxX = Math.max(br.wallX, br.anchorX);
     if (maxX < viewLeft || minX > viewRight) continue;
 
-    ctx.fillStyle = '#0e1620';
+    const isLeft = (br.side === 'left');
+    const plateW = 26;
+    const plateX = isLeft ? br.wallX : (br.wallX - plateW);
+
+    // Masywna plyta kotwiaca na scianie nosnej
+    ctx.fillStyle = '#1c252e';
+    ctx.fillRect(plateX, br.topY - 26, plateW, (br.botY - br.topY) + 120);
+    ctx.fillStyle = '#293540';
+    ctx.fillRect(plateX + (isLeft ? 4 : 2), br.topY - 22, plateW - 6, (br.botY - br.topY) + 112);
+
+    // Glowna konsola trapezowa pod bastionem
+    ctx.fillStyle = '#1c252e';
     ctx.beginPath();
-    ctx.moveTo(br.wallX, br.topY - 24);
-    ctx.lineTo(br.anchorX, br.topY + 14);
-    ctx.lineTo(br.anchorX, br.topY + 52);
-    ctx.lineTo(br.wallX, br.botY + 54);
+    ctx.moveTo(br.wallX, br.topY - 10);
+    ctx.lineTo(br.anchorX, br.topY + 26);
+    ctx.lineTo(br.anchorX, br.topY + 76);
+    ctx.lineTo(br.wallX, br.botY + 78);
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = '#1f2d3c';
-    ctx.lineWidth = 4;
+    // Wewnetrzna stalowa zebra i rdzawy pas wzmacniajacy
+    ctx.fillStyle = '#293540';
     ctx.beginPath();
-    ctx.moveTo(br.wallX, br.topY - 12);
-    ctx.lineTo(br.anchorX, br.topY + 34);
-    ctx.moveTo(br.wallX, br.botY + 40);
-    ctx.lineTo(br.anchorX, br.topY + 46);
+    ctx.moveTo(br.wallX, br.topY + 14);
+    ctx.lineTo(br.anchorX - (isLeft ? 24 : -24), br.topY + 38);
+    ctx.lineTo(br.anchorX - (isLeft ? 24 : -24), br.topY + 64);
+    ctx.lineTo(br.wallX, br.botY + 46);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#3b2b22';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(br.wallX, br.botY + 62);
+    ctx.lineTo(br.anchorX - (isLeft ? 10 : -10), br.topY + 62);
     ctx.stroke();
 
-    ctx.fillStyle = '#18232f';
-    ctx.fillRect(br.side === 'left' ? 0 : br.wallX - 18, br.topY - 40, 18, 260);
+    ctx.strokeStyle = '#293540';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(br.wallX, br.topY + 2);
+    ctx.lineTo(br.anchorX, br.topY + 34);
+    ctx.stroke();
+
+    // Nity kotwiace na plycie sciennej
+    ctx.fillStyle = '#475569';
+    for (let ry = br.topY; ry <= br.botY + 60; ry += 42) {
+      ctx.fillRect(plateX + plateW * 0.5 - 2.5, ry, 5, 5);
+    }
   }
 
-  // C. Masywne betonowo-stalowe filary schodzace z dolnych dokow i huba w glab kwasu
+  // C. Masywne filary betonowo-stalowe pod dokami oraz po bokach center_hub (X=2000 otwarte na wir)
   const maxPillarBottom = Math.max(2400, bottomY);
   for (let i = 0; i < ARENA_2_SUPPORT_PILLARS.length; i++) {
     const pil = ARENA_2_SUPPORT_PILLARS[i];
@@ -149,40 +177,36 @@ export function drawArena2SupportStructures(ctx, viewLeft, viewRight, bottomY = 
     const ph = maxPillarBottom - pil.y;
     if (ph <= 0) continue;
 
-    // Glowica kolumny
-    ctx.fillStyle = '#17222d';
-    ctx.fillRect(pil.x - 6, pil.y, pil.w + 12, 22);
+    // Glowica kolumny i korpus betonowo-stalowy
+    ctx.fillStyle = '#293540';
+    ctx.fillRect(pil.x - 8, pil.y, pil.w + 16, 28);
+    ctx.fillStyle = '#3b2b22';
+    ctx.fillRect(pil.x - 6, pil.y + 22, pil.w + 12, 6);
 
-    // Trzon betonowo-stalowy w ciemnej palecie tla
-    ctx.fillStyle = '#0d151e';
-    ctx.fillRect(pil.x, pil.y + 18, pil.w, ph);
+    ctx.fillStyle = '#1c252e';
+    ctx.fillRect(pil.x, pil.y + 28, pil.w, ph);
 
-    // Krawedz swiatlocienia cylindrycznego
-    ctx.fillStyle = '#1b2836';
-    ctx.fillRect(pil.x + 5, pil.y + 18, Math.max(4, pil.w * 0.22), ph);
-    ctx.fillStyle = '#060a0f';
-    ctx.fillRect(pil.x + pil.w - 7, pil.y + 18, 7, ph);
+    // Krawedz swiatlocienia i boczne fazowanie kolumny
+    ctx.fillStyle = '#293540';
+    ctx.fillRect(pil.x + 6, pil.y + 28, Math.max(8, Math.round(pil.w * 0.26)), ph);
+    ctx.fillStyle = '#3b2b22';
+    ctx.fillRect(pil.x + pil.w - 12, pil.y + 28, 4, ph);
+    ctx.fillStyle = '#151c24';
+    ctx.fillRect(pil.x + pil.w - 8, pil.y + 28, 8, ph);
 
-    // Poprzeczne opaski nitowane co 140 px
-    ctx.fillStyle = '#1e2c3a';
-    for (let ry = pil.y + 80; ry < maxPillarBottom; ry += 140) {
-      ctx.fillRect(pil.x - 3, ry, pil.w + 6, 12);
-    }
+    ctx.strokeStyle = '#293540';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pil.x, pil.y + 28, pil.w, ph);
 
-    // Stalowa kratownica rozporowa miedzy para filarow centralnego huba
-    if (typeof pil.pairX === 'number') {
-      const spanX1 = pil.x + pil.w;
-      const spanX2 = pil.pairX;
-      ctx.strokeStyle = '#182430';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      for (let cy = pil.y + 40; cy < maxPillarBottom - 120; cy += 150) {
-        ctx.moveTo(spanX1, cy);
-        ctx.lineTo(spanX2, cy + 120);
-        ctx.moveTo(spanX2, cy);
-        ctx.lineTo(spanX1, cy + 120);
-      }
-      ctx.stroke();
+    // Poprzeczne opaski stalowe i rdzawienie co 150 px
+    for (let ry = pil.y + 95; ry < maxPillarBottom; ry += 150) {
+      ctx.fillStyle = '#293540';
+      ctx.fillRect(pil.x - 4, ry, pil.w + 8, 14);
+      ctx.fillStyle = '#3b2b22';
+      ctx.fillRect(pil.x - 4, ry + 11, pil.w + 8, 4);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(pil.x + 4, ry + 5, 4, 4);
+      ctx.fillRect(pil.x + pil.w - 8, ry + 5, 4, 4);
     }
   }
 
@@ -231,6 +255,53 @@ function drawCeilingPipeSparks(ctx, viewLeft, viewRight) {
   ctx.restore();
 }
 
+function drawPipeChainToGirder(ctx, topX, botX, botY) {
+  // Dzwigar stropowy przy Y = 0..22
+  ctx.fillStyle = '#1c252e';
+  ctx.fillRect(topX - 18, 0, 36, 16);
+  ctx.fillStyle = '#293540';
+  ctx.fillRect(topX - 12, 16, 24, 10);
+  ctx.fillStyle = '#3b2b22';
+  ctx.fillRect(topX - 10, 22, 20, 4);
+
+  // Segmentowany lancuch stalowy uginajacy sie razem z rura
+  const dx = botX - topX;
+  const dy = botY - 24;
+  const len = Math.hypot(dx, dy);
+  if (len <= 4) return;
+  const links = Math.max(4, Math.floor(len / 22));
+
+  ctx.strokeStyle = '#1c252e';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(topX, 24);
+  ctx.lineTo(botX, botY);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#293540';
+  ctx.lineWidth = 3.6;
+  ctx.beginPath();
+  ctx.moveTo(topX, 24);
+  ctx.lineTo(botX, botY);
+  ctx.stroke();
+
+  // Wyrazne ogniwa lancucha wzdluz linii naciagu
+  ctx.fillStyle = '#3b2b22';
+  for (let k = 1; k < links; k += 2) {
+    const t = k / links;
+    const lx = topX + dx * t;
+    const ly = 24 + dy * t;
+    ctx.fillRect(lx - 4, ly - 6, 8, 12);
+  }
+  ctx.fillStyle = '#475569';
+  for (let k = 0; k <= links; k += 2) {
+    const t = k / links;
+    const lx = topX + dx * t;
+    const ly = 24 + dy * t;
+    ctx.fillRect(lx - 2.5, ly - 3, 5, 6);
+  }
+}
+
 function drawHangingCeilingPipes(ctx, viewLeft, viewRight) {
   const activePipes = (typeof getActiveHangingPipes === 'function') ? getActiveHangingPipes() : ARENA_2_HANGING_PIPES;
   const pipes = (activePipes && activePipes.length > 0) ? activePipes : ARENA_2_HANGING_PIPES;
@@ -252,17 +323,15 @@ function drawHangingCeilingPipes(ctx, viewLeft, viewRight) {
     const halfW = pw * 0.5;
     const halfH = ph * 0.5;
 
-    // Dynamiczne ciegna lancuchowe od stropu Y=0 do uginajacej sie rury
-    ctx.strokeStyle = '#1f2b38';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    const leftRelX = -halfW + 28;
-    const rightRelX = halfW - 28;
-    ctx.moveTo(p.x + 28, 0);
-    ctx.lineTo(cx + leftRelX * cosA - (-halfH) * sinA, cy + leftRelX * sinA + (-halfH) * cosA);
-    ctx.moveTo(p.x + pw - 28, 0);
-    ctx.lineTo(cx + rightRelX * cosA - (-halfH) * sinA, cy + rightRelX * sinA + (-halfH) * cosA);
-    ctx.stroke();
+    // Wyrazne pionowe lancuchy do dzwigarow stropu Y=0 (uginajace sie razem z rura)
+    const leftRelX = -halfW + 34;
+    const rightRelX = halfW - 34;
+    const leftBotX = cx + leftRelX * cosA - (-halfH) * sinA;
+    const leftBotY = cy + leftRelX * sinA + (-halfH) * cosA;
+    const rightBotX = cx + rightRelX * cosA - (-halfH) * sinA;
+    const rightBotY = cy + rightRelX * sinA + (-halfH) * cosA;
+    drawPipeChainToGirder(ctx, p.x + 34, leftBotX, leftBotY);
+    drawPipeChainToGirder(ctx, p.x + pw - 34, rightBotX, rightBotY);
 
     ctx.save();
     ctx.translate(cx, cy);

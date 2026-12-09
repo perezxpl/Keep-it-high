@@ -1100,8 +1100,8 @@ export function getArena2AirflowImpulse(entity, outImpulse) {
         out.active = true;
         out.type = 'GEYSER';
         out.geyserTriggered = true;
-        out.impulseVy = -17.2;
-        out.impulseVx = (vent.dirX || (vent.x < 2000 ? 1 : -1)) * 5.8;
+        out.impulseVy = (typeof vent.impulseVy === 'number') ? vent.impulseVy : -17.2;
+        out.impulseVx = (typeof vent.impulseVx === 'number') ? vent.impulseVx : (vent.dirX || (vent.x < 2000 ? 1 : -1)) * 5.8;
         return out;
       }
     }

@@ -1108,40 +1108,43 @@ export function evaluateArena2AcidEscapeTarget(botTarget, arenaObj, brain, outTa
   out.shouldEscape = true;
   out.preferJetpack = true;
 
+  const leftVentX = esc.leftGeyserX || 870;
+  const rightVentX = esc.rightGeyserX || 3110;
+
   if (botCenterX < 1050) {
-    if (esc.leftGeyserActive && Math.abs(botCenterX - 565) < 380) {
-      out.targetX = 565;
-      out.targetY = 920;
+    if (esc.leftGeyserActive && Math.abs(botCenterX - leftVentX) < 520) {
+      out.targetX = leftVentX;
+      out.targetY = 1080;
       out.useAirflow = true;
     } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > 25) {
-      out.targetX = 1120;
-      out.targetY = 960;
+      out.targetX = 820;
+      out.targetY = 1080;
     } else {
-      out.targetX = 1520;
-      out.targetY = 960;
+      out.targetX = 1120;
+      out.targetY = 1080;
     }
   } else if (botCenterX > 2950) {
-    if (esc.rightGeyserActive && Math.abs(botCenterX - 3435) < 380) {
-      out.targetX = 3435;
+    if (esc.rightGeyserActive && Math.abs(botCenterX - rightVentX) < 520) {
+      out.targetX = rightVentX;
       out.targetY = 920;
       out.useAirflow = true;
     } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > 25) {
-      out.targetX = 2880;
-      out.targetY = 960;
+      out.targetX = 2860;
+      out.targetY = 720;
     } else {
-      out.targetX = 2480;
-      out.targetY = 960;
+      out.targetX = 3140;
+      out.targetY = 920;
     }
   } else if (esc.turbineActive) {
     out.targetX = esc.turbineCenterX || 2000;
-    out.targetY = 610;
+    out.targetY = 560;
     out.useAirflow = true;
     if (botCenterX >= (esc.turbineMinX || 1830) && botCenterX <= (esc.turbineMaxX || 2170)) {
       out.preferJetpack = (botTarget.vy || 0) > -0.5;
     }
   } else {
-    out.targetX = botCenterX < 2000 ? 760 : 3240;
-    out.targetY = 920;
+    out.targetX = botCenterX < 2000 ? 720 : 3260;
+    out.targetY = botCenterX < 2000 ? 1080 : 920;
   }
 
   return out;

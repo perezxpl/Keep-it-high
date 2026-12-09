@@ -218,9 +218,9 @@ console.log('--- TEST 4: Arena 2 - unikanie podniesionego kwasu oraz kaluz kwasu
     }
   }
 
-  // Wylej kaluze kwasu na hubie centralnym (Y = 1320)
-  hazardsState.acidPools.push({ x: 2000, y: 1320, radius: 75, timer: 10 });
-  assert.strictEqual(isSpawnPointSafe({ x: 1987, y: 1248, facing: 1 }, activeArena, p, groundY), false, 'Spawn na kaluzy kwasu musi byc odrzucony');
+  // Wylej kaluze kwasu na hubie centralnym (Y = 1420)
+  hazardsState.acidPools.push({ x: 2000, y: 1420, radius: 75, timer: 10 });
+  assert.strictEqual(isSpawnPointSafe({ x: 1988, y: 1348, facing: 1 }, activeArena, p, groundY), false, 'Spawn na kaluzy kwasu musi byc odrzucony');
 
   const chosenA2 = getFarthestSpawnPoint(activeArena, p, [p], groundY);
   assert.ok(chosenA2.y + 72 < ACID_SURGE_SYSTEM.currentY - 40, 'Wybrany spawn na Arenie 2 musi byc wysoko nad kwasem');

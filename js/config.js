@@ -113,7 +113,7 @@ export const ARENA_CONFIGS = {
 
 // =========================================================================
 // DEFINICJA ARENY 2: TOKSYCZNE SCIEKI (SEKTOR X)
-// Wielokatowy uklad 4-pietrowy 2.5D (4000x2400 PX)
+// Asymetryczna Kaskada Grawitacyjna 2.5D (4000x2400 PX)
 // =========================================================================
 export const ARENA_2_SECTOR_X = {
   id: 'ARENA_2',
@@ -126,13 +126,13 @@ export const ARENA_2_SECTOR_X = {
   hazardZoneY: 2160, // Poziom lustra toksycznego kwasu
   abyssDeathY: 2260,
   spawns: [
-    { x: 320,  y: 828,  facing: 1 },  // Bastion Gorny A (Zachod)
-    { x: 3654, y: 928,  facing: -1 }, // Bastion Gorny B (Wschod)
-    { x: 480,  y: 1688, facing: 1 },  // Dok Dolny C (Zachod)
-    { x: 3494, y: 1688, facing: -1 }, // Dok Dolny D (Wschod)
-    { x: 1260, y: 1054, facing: 1 },  // Rampa Gorna Zachodnia
-    { x: 2714, y: 1054, facing: -1 }, // Rampa Gorna Wschodnia
-    { x: 1987, y: 1248, facing: 1 }   // Centralny Hub Taktyczny
+    { x: 240,  y: 948,  facing: 1 },  // Strefa Kadzi (Bastion Zachodni)
+    { x: 3760, y: 888,  facing: -1 }, // Kotlownia z Suwnica (Bastion Wschodni)
+    { x: 420,  y: 1688, facing: 1 },  // Dolny Dok Wlotowy C (Zachod)
+    { x: 3560, y: 1688, facing: -1 }, // Dolny Dok Pomp D (Wschod)
+    { x: 1230, y: 1179, facing: 1 },  // Rampa Kaskadowa Zachodnia
+    { x: 2740, y: 1519, facing: -1 }, // Rampa Kaskadowa Wschodnia
+    { x: 1988, y: 1348, facing: 1 }   // Most Kontrolny nad Odplywem
   ]
 };
 export const ARENA_2_CONFIG = ARENA_2_SECTOR_X;
