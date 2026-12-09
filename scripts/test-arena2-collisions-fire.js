@@ -155,9 +155,9 @@ console.log('--- TEST 3: Plynny przemarsz przez wszystkie styki estakad i ramp (
   // Marsz w prawo: X=760 (gantry_low_west) -> rampa -> center -> rampa -> X=3360 (gantry_top_east)
   const walkerR = createPlayerInstance({ isIntro: false });
   walkerR.x = 760;
-  walkerR.y = 1720 - walkerR.h;
+  walkerR.y = 1735 - walkerR.h;
   walkerR.onGround = true;
-  walkerR.currentGroundY = 1720;
+  walkerR.currentGroundY = 1735;
   walkerR.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'gantry_low_west');
   for (let i = 0; i < 700; i++) {
     updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, walkerR);
@@ -165,15 +165,15 @@ console.log('--- TEST 3: Plynny przemarsz przez wszystkie styki estakad i ramp (
     if (walkerR.x > 3360) break;
   }
   assert.ok(walkerR.x > 3340, `Gracz idacy w prawo musi plynnie przejsc wszystkie styki (X=${walkerR.x.toFixed(1)})`);
-  assert.strictEqual(walkerR.onGround, true, 'Gracz po przejsciu na Gorny Tor Wschodni musi stac na Y=1000');
-  assert.ok(Math.abs((walkerR.y + walkerR.h) - 1000) <= 4, `Stopy na Gornym Torze Wschodnim ~1000 (jest ${(walkerR.y + walkerR.h).toFixed(1)})`);
+  assert.strictEqual(walkerR.onGround, true, 'Gracz po przejsciu na Gorny Tor Wschodni musi stac na ~1013');
+  assert.ok(Math.abs((walkerR.y + walkerR.h) - 1013) <= 4, `Stopy na Gornym Torze Wschodnim ~1013 (jest ${(walkerR.y + walkerR.h).toFixed(1)})`);
 
   // Marsz w lewo: X=3320 (gantry_top_east) -> rampa -> center -> rampa -> X=720 (gantry_low_west)
   const walkerL = createPlayerInstance({ isIntro: false });
   walkerL.x = 3320;
-  walkerL.y = 1000 - walkerL.h;
+  walkerL.y = 1013 - walkerL.h;
   walkerL.onGround = true;
-  walkerL.currentGroundY = 1000;
+  walkerL.currentGroundY = 1013;
   walkerL.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'gantry_top_east');
   for (let i = 0; i < 700; i++) {
     updatePlayer({ left: true, right: false, up: false, down: false }, null, 2400, null, null, walkerL);
@@ -181,8 +181,8 @@ console.log('--- TEST 3: Plynny przemarsz przez wszystkie styki estakad i ramp (
     if (walkerL.x < 720) break;
   }
   assert.ok(walkerL.x < 740, `Gracz idacy w lewo musi plynnie przejsc wszystkie styki w dol (X=${walkerL.x.toFixed(1)})`);
-  assert.strictEqual(walkerL.onGround, true, 'Gracz po zejsciu na Dolny Tor Zachodni musi stac na Y=1720');
-  assert.ok(Math.abs((walkerL.y + walkerL.h) - 1720) <= 4, `Stopy na Dolnym Torze Zachodnim ~1720 (jest ${(walkerL.y + walkerL.h).toFixed(1)})`);
+  assert.strictEqual(walkerL.onGround, true, 'Gracz po zejsciu na Dolny Tor Zachodni musi stac na ~1735');
+  assert.ok(Math.abs((walkerL.y + walkerL.h) - 1735) <= 4, `Stopy na Dolnym Torze Zachodnim ~1735 (jest ${(walkerL.y + walkerL.h).toFixed(1)})`);
   console.log('PASS: Styki estakad i ramp przechodza bez zaciac w obie strony.');
 }
 
@@ -223,9 +223,9 @@ console.log('--- TEST 5: Zsynchronizowane kratownice, oslony i brak wiszacych ru
 {
   assert.strictEqual(ARENA_2_TURBINE_ZONE.minX, 1920);
   assert.strictEqual(ARENA_2_TURBINE_ZONE.maxX, 2160);
-  assert.strictEqual(ARENA_2_TURBINE_ZONE.bottomY, 1360);
+  assert.strictEqual(ARENA_2_TURBINE_ZONE.bottomY, 1374);
   assert.strictEqual(ARENA_2_VALVE.cx, 2280);
-  assert.strictEqual(ARENA_2_VALVE.y + ARENA_2_VALVE.h, 1360);
+  assert.strictEqual(ARENA_2_VALVE.y + ARENA_2_VALVE.h, 1372);
   console.log('PASS: Kratka wywiewu (1920..2160) i zawor (X=2280) osadzone na Y=1360.');
 }
 

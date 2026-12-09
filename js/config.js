@@ -126,13 +126,13 @@ export const ARENA_2_SECTOR_X = {
   hazardZoneY: 2160, // Poziom lustra toksycznego kwasu
   abyssDeathY: 2260,
   spawns: [
-    { x: 240,  y: 908,  facing: 1 },  // Gorny Tor Zachodni
-    { x: 3760, y: 928,  facing: -1 }, // Gorny Tor Wschodni
-    { x: 320,  y: 1648, facing: 1 },  // Dolny Tor Zachodni
-    { x: 3680, y: 1648, facing: -1 }, // Dolny Tor Wschodni
-    { x: 1230, y: 1467, facing: 1 },  // Rampa Zachodnia
-    { x: 2830, y: 1107, facing: -1 }, // Rampa Wschodnia
-    { x: 1700, y: 1288, facing: 1 }   // Glowna Estakada
+    { x: 240,  y: 918,  facing: 1 },  // Gorny Tor Zachodni
+    { x: 3760, y: 939,  facing: -1 }, // Gorny Tor Wschodni
+    { x: 320,  y: 1664, facing: 1 },  // Dolny Tor Zachodni
+    { x: 3680, y: 1658, facing: -1 }, // Dolny Tor Wschodni
+    { x: 1230, y: 1480, facing: 1 },  // Rampa Zachodnia
+    { x: 2830, y: 1121, facing: -1 }, // Rampa Wschodnia
+    { x: 1700, y: 1305, facing: 1 }   // Glowna Estakada
   ]
 };
 export const ARENA_2_CONFIG = ARENA_2_SECTOR_X;
