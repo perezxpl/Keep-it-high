@@ -9,6 +9,7 @@ import { triggerStrikerAirDash, triggerStrikerGroundDash } from './classes/strik
 import { triggerEnforcerBlastJump, triggerEnforcerGroundSlam } from './classes/enforcer.js';
 import {
   evaluateBotUnstuck,
+  shouldBotJumpOverLowCover,
   shouldBotJetpackAssistStep,
   applyFacingHysteresis,
   findGapCrossIslandTarget,
@@ -18,6 +19,7 @@ import {
   updateCornerEscapeAndAllySeparation,
   evaluateArena2AcidEscapeTarget
 } from './botNavigation.js';
+import { isPlatformDropThroughAllowed } from './obstacles/polygonCollision.js';
 import {
   ensureBotBrainState,
   getWalkableSurfaceBelow,
@@ -1026,6 +1028,12 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   }
 
   const isUnderFigure = evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentArenaId, groundY, spawnGrass, brain);
+  if (!isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && botTarget.onGround && !botTarget.isJumping) {
+    const covMoveDir = bKeys.right ? 1 : (bKeys.left ? -1 : 0);
+    if (covMoveDir !== 0 && shouldBotJumpOverLowCover(botTarget, covMoveDir)) {
+      bKeys.up = true;
+    }
+  }
 
   // Sonda wyprzedzajaca krawedz (ALL 3 levels): rozroznia SAFE_WALK / DROP_TO_LEDGE / ABYSS_CLIFF
   if (botTarget.onGround && !botTarget.isJumping && !brain.rescueActive && brain.gapCrossTimer <= 0) {
@@ -1120,7 +1128,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   }
 
   if (targetY > botTarget.y + 70) {
-    if (botTarget.onGround && botTarget.currentPlatform && (botTarget.currentPlatform.isDropThrough === true || botTarget.currentPlatform.type === 'catwalk' || botTarget.currentPlatform.type === 'cyber_catwalk')) {
+    if (botTarget.onGround && botTarget.currentPlatform && isPlatformDropThroughAllowed(botTarget.currentPlatform)) {
       const platThick = botTarget.currentPlatform.thickness || botTarget.currentPlatform.h || 20;
       const testFeetY = botTarget.y + botTarget.h + platThick + 14;
       const safeBelow = getSafeSurfaceBelow(botCenterX, testFeetY, currentArenaId);

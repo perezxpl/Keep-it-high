@@ -109,7 +109,7 @@ const arena2 = {
     drawArena2Background(ctx, camera);
   },
   draw(ctx, camera) {
-    drawArena2Geometry(ctx, camera);
+    drawArena2Foreground(ctx, camera);
   },
   update(dt, players) {
     updateArena2(dt, players);

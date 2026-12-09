@@ -50,6 +50,20 @@ export function getActivePolygonArenaId() {
   return _activePolygonArenaId;
 }
 
+export function isPlatformDropThroughAllowed(plat) {
+  if (!plat || plat.isHull || plat.blocksMovement === false || plat.solid === false) return false;
+  if (plat.allowDropThrough === false) return false;
+  return !!(
+    plat.allowDropThrough === true ||
+    plat.isDropThrough === true ||
+    plat.dropThrough === true ||
+    plat.oneWay === true ||
+    plat.type === 'catwalk' ||
+    plat.type === 'cyber_catwalk' ||
+    plat.type === 'floating_hex'
+  );
+}
+
 export function computePolygonBounds(poly) {
   if (!Array.isArray(poly) || poly.length === 0) {
     return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
@@ -308,6 +322,10 @@ export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts =
   const maxStepUp = (typeof opts.maxStepUp === 'number') ? opts.maxStepUp : 28;
   const maxRetentionDiff = (typeof opts.maxRetentionDiff === 'number') ? opts.maxRetentionDiff : 36;
   const wasGrounded = !!opts.wasGrounded;
+  const isOneWay = !!opts.oneWay;
+  const isGroundedStep = !!opts.isGroundedStep;
+  const effStepUp = isOneWay && !isGroundedStep ? Math.min(10, maxStepUp) : maxStepUp;
+  const minAirVy = isOneWay ? 0 : -1.0;
   const horizEps = (typeof opts.horizEps === 'number') ? opts.horizEps : 1.0;
 
   let best = null;
@@ -331,7 +349,7 @@ export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts =
     // Twarda ochrona przed teleportem w gore przez sufit nawisu na gorny grzbiet
     if (edgeY < headY + 8) continue;
 
-    const canAirLand = (vy >= -1.0) && (prevFeetY <= edgeY + maxStepUp) && (feetY >= edgeY - 14);
+    const canAirLand = (vy >= minAirVy) && (prevFeetY <= edgeY + effStepUp) && (feetY >= edgeY - 14);
     const canRetain = wasGrounded && Math.abs(feetY - edgeY) <= maxRetentionDiff;
     if (!canAirLand && !canRetain) continue;
 

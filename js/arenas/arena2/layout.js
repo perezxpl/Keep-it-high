@@ -73,20 +73,23 @@ function makeClosedStructure({
     height: h,
     thickness: h,
     blocksCeiling,
+    blocksMovement: true,
     isPlatform: true,
     isGround: true,
     oneWay: false,
+    allowDropThrough: false,
     isDropThrough: false,
     dropThrough: false,
     solid: true,
     blocksBullets: true,
+    isCover: false,
     indestructible: true,
     ...extra
   };
 }
 
 // =========================================================================
-// 1. TABLICA FIZYCZNYCH ESTAKAD I RAMP (8 ZAMKNIETYCH POLIGONOW, oneWay: false)
+// 1. TABLICA FIZYCZNYCH ESTAKAD I RAMP (6 STROPOW + 2 RAMPY ONE-WAY)
 // =========================================================================
 export const ARENA_2_STRUCTURES = [
   // 1. Dolny Tor Zachodni (X = -3..871, wpiety w lewa sciane X = 0)
@@ -130,7 +133,17 @@ export const ARENA_2_STRUCTURES = [
       { x: 880, y: 1832 },
       { x: 860, y: 1832 }
     ],
-    extra: { isRamp: true, isSlope: true }
+    extra: {
+      isRamp: true,
+      isSlope: true,
+      blocksMovement: true,
+      oneWay: true,
+      allowDropThrough: true,
+      isDropThrough: true,
+      dropThrough: true,
+      blocksBullets: false,
+      blocksCeiling: false
+    }
   }),
 
   // 3. Glowna Estakada (X = 1593..2476, 110 px nad peakY = 1480)
@@ -174,7 +187,17 @@ export const ARENA_2_STRUCTURES = [
       { x: 2480, y: 1472 },
       { x: 2460, y: 1472 }
     ],
-    extra: { isRamp: true, isSlope: true }
+    extra: {
+      isRamp: true,
+      isSlope: true,
+      blocksMovement: true,
+      oneWay: true,
+      allowDropThrough: true,
+      isDropThrough: true,
+      dropThrough: true,
+      blocksBullets: false,
+      blocksCeiling: false
+    }
   }),
 
   // 5. Gorny Tor Wschodni (X = 3204..4025, wpiety w prawa sciane X = 4000)
@@ -256,10 +279,10 @@ export const ARENA_2_STRUCTURES = [
 // 2. ELEMENTY TAKTYCZNE: 4 OSLONY PRZEMYSLOWE, 4 BECZKI, ZAOPATRZENIE, ZAWOR
 // =========================================================================
 export const ARENA_2_COVERS = [
-  { id: 'cover_A', name: 'Oslona Przemyslowa A', type: 'industrial_cover', x: 560,  y: 948,  w: 118, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
-  { id: 'cover_B', name: 'Oslona Przemyslowa B', type: 'industrial_cover', x: 3403, y: 976,  w: 117, h: 38, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
-  { id: 'cover_C', name: 'Oslona Przemyslowa C', type: 'industrial_cover', x: 559,  y: 1692, w: 113, h: 41, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
-  { id: 'cover_D', name: 'Oslona Przemyslowa D', type: 'industrial_cover', x: 3480, y: 1688, w: 118, h: 42, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true }
+  { id: 'cover_A', name: 'Oslona Przemyslowa A', type: 'industrial_cover', x: 560,  y: 948,  w: 118, h: 42, blocksMovement: true, oneWay: false, allowDropThrough: false, isDropThrough: false, dropThrough: false, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
+  { id: 'cover_B', name: 'Oslona Przemyslowa B', type: 'industrial_cover', x: 3403, y: 972,  w: 118, h: 42, blocksMovement: true, oneWay: false, allowDropThrough: false, isDropThrough: false, dropThrough: false, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
+  { id: 'cover_C', name: 'Oslona Przemyslowa C', type: 'industrial_cover', x: 559,  y: 1691, w: 118, h: 42, blocksMovement: true, oneWay: false, allowDropThrough: false, isDropThrough: false, dropThrough: false, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true },
+  { id: 'cover_D', name: 'Oslona Przemyslowa D', type: 'industrial_cover', x: 3480, y: 1688, w: 118, h: 42, blocksMovement: true, oneWay: false, allowDropThrough: false, isDropThrough: false, dropThrough: false, isCover: true, isPlatform: true, isSolid: true, solid: true, blocksBullets: true, intact: true, indestructible: true }
 ];
 
 export const ARENA_2_PLATFORMS = [

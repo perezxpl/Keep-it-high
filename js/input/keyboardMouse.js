@@ -19,6 +19,7 @@ import {
 import {
   getObstacleDef, calculateObstaclePlacement, undoCustomObstacle
 } from '../obstacles.js';
+import { isPlatformDropThroughAllowed } from '../obstacles/polygonCollision.js';
 import { CLASSES } from '../classes/index.js';
 import { triggerEnforcerBlastJump, triggerEnforcerGroundSlam, initBlastBeltState, isEnforcerFirmlyGrounded } from '../classes/enforcer.js';
 import { bot, getActiveBots } from '../bot.js';
@@ -356,8 +357,7 @@ export function initKeyboardMouseHandlers({
       const isCurrentPlatDropThrough = !!(
         player.onGround &&
         curPlat &&
-        !curPlat.isHull &&
-        (curPlat.isDropThrough === true || curPlat.dropThrough === true || curPlat.type === 'catwalk' || curPlat.type === 'cyber_catwalk' || curPlat.type === 'floating_hex')
+        isPlatformDropThroughAllowed(curPlat)
       );
 
       if (isDoublePress && isCurrentPlatDropThrough) {

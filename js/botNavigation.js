@@ -543,6 +543,36 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   return false;
 }
 
+export function shouldBotJumpOverLowCover(botTarget, moveDir) {
+  if (!botTarget || !moveDir || !botTarget.onGround || botTarget.isJumping || botTarget.isDead) return false;
+  if (!Array.isArray(ARENA_PLATFORMS) || ARENA_PLATFORMS.length === 0) return false;
+  const bw = botTarget.w || 24;
+  const bh = botTarget.h || 70;
+  const botLeft = botTarget.x;
+  const botRight = botLeft + bw;
+  const botTop = botTarget.y;
+  const feetY = botTop + bh;
+
+  for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+    const p = ARENA_PLATFORMS[i];
+    if (!p || !p.isCover || p.blocksMovement === false || p.solid === false || p.intact === false || p.oneWay) continue;
+    const pw = p.w ?? p.width ?? 0;
+    const ph = p.h ?? p.height ?? 0;
+    if (pw <= 0 || ph <= 0 || ph > 68) continue;
+    const pLeft = p.x;
+    const pRight = pLeft + pw;
+    const pTop = p.y;
+    const pBottom = pTop + ph;
+    if (feetY <= pTop + 6 || botTop >= pBottom - 4) continue;
+    if (moveDir > 0) {
+      if (pLeft >= botRight - 6 && pLeft <= botRight + 30) return true;
+    } else if (pRight <= botLeft + 6 && pRight >= botLeft - 30) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5) {
   return !!(
     !isUnderFigure &&

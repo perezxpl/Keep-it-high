@@ -29,7 +29,8 @@ import { hazardsState } from '../hazards/state.js';
 import {
   WALKABLE_POLYGON_NY_THRESHOLD,
   resolveAABBvsClosedPolygon,
-  getWalkablePolygonSurfaceYAtX
+  getWalkablePolygonSurfaceYAtX,
+  isPlatformDropThroughAllowed
 } from './polygonCollision.js';
 
 // =========================================================================
@@ -79,7 +80,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
   if (wantDrop && p.onGround && p.currentPlatform) {
     const curPlat = p.currentPlatform;
-    const isDropAllowed = !curPlat.isHull && (curPlat.isDropThrough === true || curPlat.dropThrough === true || curPlat.type === 'catwalk' || curPlat.type === 'cyber_catwalk' || curPlat.type === 'floating_hex');
+    const isDropAllowed = isPlatformDropThroughAllowed(curPlat);
     if (isDropAllowed) {
       p.dropThroughPlatform = curPlat;
       p.dropThroughTimer = Math.max(p.dropThroughTimer || 0, 22);
@@ -229,7 +230,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
   const newBottom = feetY;
 
   for (const plat of ARENA_PLATFORMS) {
-    if (plat.isWall || plat.isJumpPad || plat.type === 'jump_pad' || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+    if (plat.isWall || plat.isJumpPad || plat.type === 'jump_pad' || plat.solid === false || plat.blocksMovement === false || plat.isPlatform === false || plat.type === 'water') continue;
     if (isA5 && !plat.isA5Block && plat.id !== 'a5_base_floor' && !plat.isWall) continue;
     // Arena 3: Klocki w toni śmiertelnej rzeki (y >= 1310) nie mogą być platformami do lądowania
     if (isA3 && plat.intact === false && plat.y >= 1310) continue;
@@ -281,6 +282,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
           vy: p.vy || 0,
           headY: p.y,
           wasGrounded: isCurrent && !p.isJumping,
+          oneWay: !!plat.oneWay,
+          isGroundedStep: !!(p.onGround && !p.isJumping),
           maxStepUp: 28,
           maxRetentionDiff: 36,
           horizEps: Math.max(4, halfW * 0.65)
@@ -318,7 +321,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
       const isA3Ground = isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval');
 
       // Kolizja sufitowa dla klocków Areny 5 oraz prostych bryl z flaga blocksCeiling (zamkniete wielokaty rozwiazuje Faza 2)
-      if (((isA5 && plat.isA5Block) || (plat.blocksCeiling && !plat.isClosedPolygon)) && p.vy < 0) {
+      if (!plat.oneWay && ((isA5 && plat.isA5Block) || (plat.blocksCeiling && !plat.isClosedPolygon)) && p.vy < 0) {
         const bottomY = topY + platThickness;
         const headY = p.y;
         if (headY <= bottomY && headY >= topY + 12 && feetY > bottomY) {
@@ -333,10 +336,12 @@ export function checkPlayerPlatformLanding(p, groundY) {
       // 1. Lądowanie z powietrza (Swept-test wzdłuż osi Y chroniący przed tunelowaniem):
       // Sprawdzamy czy odcinek od prevBottom do newBottom przecina subTile.top
       const tolerance = (isA5 && plat.isA5Block) ? Math.max(16, p.vy + 8) : Math.min(30, Math.max(18, platThickness * 0.9));
-      const minAirVy = (isA5 && plat.isA5Block) ? -0.8 : -1.0;
+      const isOneWayPoly = !!(plat.isClosedPolygon && plat.oneWay);
+      const minAirVy = (isA5 && plat.isA5Block) ? -0.8 : (isOneWayPoly ? 0 : -1.0);
+      const effTolerance = isOneWayPoly ? ((p.onGround && !p.isJumping) ? tolerance : 10) : tolerance;
       const sweptBottomMargin = (isA5 && plat.isA5Block) ? 2 : 14;
       const isAirLanding = p.vy >= minAirVy && (
-        prevBottom <= topY + tolerance && newBottom >= topY - sweptBottomMargin && p.y < topY + platThickness
+        prevBottom <= topY + effTolerance && newBottom >= topY - sweptBottomMargin && p.y < topY + platThickness
       );
 
       // 2. Stabilne utrzymanie na bieżącej platformie (Ground Retention):
@@ -345,8 +350,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
       const isGroundedRetention = isCurrent && !p.isJumping && !(p.rocketBoots?.dashing && p.rocketBoots.dashType === 'AIR' && p.rocketBoots.dashDirY < -0.1) && Math.abs(newBottom - topY) <= maxRetentionDiff;
 
       // 3. Płynne przejście między sąsiadującymi klockami/platformami (Step-over transition na modularnych kładkach i rampach):
-      // Dla klocków Areny 5 (100px) krok poziomy bez skoku dozwolony wyłącznie na ten sam poziom (różnica <= 8px):
-      const maxStepOver = (isA5 && plat.isA5Block) ? 8 : 32;
+      // Dla klocków Areny 5 (100px) i oslon isCover krok poziomy bez skoku dozwolony wyłącznie na ten sam poziom (<= 8px):
+      const maxStepOver = ((isA5 && plat.isA5Block) || plat.isCover) ? 8 : 32;
       const isStepOver = p.onGround && !p.isJumping && Math.abs(newBottom - topY) <= maxStepOver;
 
       let isLanding = isAirLanding || isGroundedRetention || isStepOver;
@@ -382,7 +387,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
         const isSameVineChain = !!(plat.vineChainId && p.dropThroughPlatform?.vineChainId && plat.vineChainId === p.dropThroughPlatform.vineChainId);
         const isSeamNeighbor = (
           p.dropThroughTimer > 12 &&
-          (plat.isDropThrough === true || plat.dropThrough === true) &&
+          isPlatformDropThroughAllowed(plat) &&
           typeof p._dropThroughOriginY === 'number' &&
           Math.abs(topY - p._dropThroughOriginY) <= 10
         );
@@ -781,7 +786,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
     let collided = false;
 
     for (const plat of ARENA_PLATFORMS) {
-      if (!plat || plat.solid === false || plat.oneWay) continue;
+      if (!plat || plat.solid === false || plat.blocksMovement === false || plat.oneWay) continue;
 
       // Zakaz bocznego wypychania dla terenu, skarp i wielkich bloków podłoża
       if (plat.id === 'ground_left' || plat.id === 'ground_right' ||
@@ -870,8 +875,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
         continue;
       }
 
-      // B. Klocki Areny 5 oraz zwalone segmenty (Sub-tile AABB)
-      const isObstacleToBlock = (plat.intact === false && !plat.isTowerBlock) || plat.isA5Block;
+      // B. Klocki Areny 5, zwalone segmenty oraz twarde oslony / bloki z blocksMovement: true (Sub-tile AABB)
+      const isObstacleToBlock = (plat.intact === false && !plat.isTowerBlock) || plat.isA5Block || (!plat.isClosedPolygon && !plat.isWall && !plat.isTerrain && plat.blocksMovement === true && !plat.oneWay);
       if (!isObstacleToBlock) continue;
 
       const bnds = getPlatformBounds(plat);

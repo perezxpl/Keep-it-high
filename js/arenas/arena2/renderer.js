@@ -80,41 +80,59 @@ for (let i = 0; i < 20; i++) {
 }
 
 // =========================================================================
-// 1. GLOWNA PROCEDURA RENDEROWANIA GEOMETRII I KWASU ARENY 2
+// 1. ARCHITEKTURA (PRZED POSTACIAMI) ORAZ EFEKTY ATMOSFERYCZNE (PO POSTACIACH)
 // =========================================================================
-export function drawArena2Geometry(ctx, camera) {
-  if (!ctx) return;
-  ctx.save();
-  ctx.globalAlpha = 1.0;
-
-  const time = performance.now() * 0.001;
+function getArena2RenderBounds(ctx, camera) {
   const canvasW = (ctx.canvas && ctx.canvas.width) || (typeof window !== 'undefined' ? window.innerWidth : 1920);
   const canvasH = (ctx.canvas && ctx.canvas.height) || (typeof window !== 'undefined' ? window.innerHeight : 1080);
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
   const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
-  const viewLeft = camX - 100;
-  const viewRight = camX + (canvasW / camZoom) + 100;
-  const bottomY = Math.max(WORLD_H, camY + (canvasH / camZoom) + 240);
+  return {
+    viewLeft: camX - 100,
+    viewRight: camX + (canvasW / camZoom) + 100,
+    bottomY: Math.max(WORLD_H, camY + (canvasH / camZoom) + 240),
+    curAcidY: Math.floor((typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 2160)
+  };
+}
 
-  const curAcidY = Math.floor((typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.currentY : 2160);
+export function drawArena2Architecture(ctx, camera) {
+  if (!ctx) return;
+  ctx.save();
+  ctx.globalAlpha = 1.0;
 
-  // 1. Podklad ciemnej glebi pod kwasem (zgrany z paleta arena2_bg.webp)
+  const time = performance.now() * 0.001;
+  const { viewLeft, viewRight, bottomY, curAcidY } = getArena2RenderBounds(ctx, camera);
+
+  // 1. Podklad ciemnej glebi pod kwasem oraz zanurzone szkielety (PRZED postaciami i tafla kwasu)
   ctx.fillStyle = '#04120e';
   ctx.fillRect(0, curAcidY - 8, WORLD_W, (bottomY - curAcidY) + 120);
+  drawSubmergedAcidSkeletons(ctx, time, camera);
 
   // 2. Warstwa podpor konstrukcyjnych i filarow wezlowych ZA estakadami
   drawArena2SupportStructures(ctx, viewLeft, viewRight, bottomY);
 
-  // 3. Modularne estakady WebP, rampy, plyty wezlowe, kratka wywiewu, oslony i zawor
+  // 3. Modularne estakady WebP, rampy, plyty wezlowe, kratka wywiewu, oslony i zawor (PRZED postaciami)
   drawArena2PlatformsAndCovers(ctx, viewLeft, viewRight);
+  drawPlatformRimLighting(ctx, viewLeft, viewRight);
+  drawAcidFlotsam(ctx, time, camera);
+
+  ctx.restore();
+}
+
+export function drawArena2Foreground(ctx, camera) {
+  if (!ctx) return;
+  ctx.save();
+  ctx.globalAlpha = 1.0;
+
+  const time = performance.now() * 0.001;
+  const { viewLeft, viewRight, bottomY, curAcidY } = getArena2RenderBounds(ctx, camera);
+
+  // Wylacznie polprzezroczyste efekty atmosferyczne, ciag powietrza, opary i tafla kwasu przykrywajaca tonacych
   drawTurbineWindChimney(ctx, time, viewLeft, viewRight);
   drawDockSteamGeysers(ctx, time, viewLeft, viewRight);
 
-  // 4. Zbiornik toksycznego kwasu i jego zawartosc
   drawAcidLevel(ctx, curAcidY, bottomY, camera);
-  drawSubmergedAcidSkeletons(ctx, time, camera);
-  drawAcidFlotsam(ctx, time, camera);
   drawAcidDrainVortex(ctx, time, viewLeft, viewRight);
   drawSewerImpacts(ctx, time, camera);
   drawAcidSurfaceBubbles(ctx, time, camera, viewLeft, viewRight);
@@ -122,11 +140,6 @@ export function drawArena2Geometry(ctx, camera) {
   drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight);
   drawNearSurfaceAcidSteam(ctx, viewLeft, viewRight);
 
-  // 5. Obramowanie scian oporowych na bokach X<0 / X>4000 dla zamkniecia krawedzi kwasu
-  drawForegroundSideWallTrim(ctx, curAcidY, bottomY, viewLeft, viewRight);
-
-  // 6. Krawedziowe akcenty swiatla, opary i baner alarmu
-  drawPlatformRimLighting(ctx, viewLeft, viewRight);
   drawToxicVaporMotes(ctx, time, camera, viewLeft, viewRight);
   drawAcidVaporAndHazards(ctx, time, viewLeft, viewRight);
   drawAcidSurgeWarningBanner(ctx, time, camera);
@@ -134,28 +147,12 @@ export function drawArena2Geometry(ctx, camera) {
   ctx.restore();
 }
 
-function drawForegroundSideWallTrim(ctx, curAcidY, bottomY, viewLeft, viewRight) {
-  const topY = Math.min(0, curAcidY - 40);
-  const h = (bottomY - topY) + 120;
-  if (viewLeft < 0) {
-    ctx.fillStyle = '#1b2421';
-    ctx.fillRect(-800, topY, 800, h);
-    ctx.fillStyle = '#26322d';
-    ctx.fillRect(-16, topY, 16, h);
-  }
-  if (viewRight > WORLD_W) {
-    ctx.fillStyle = '#1b2421';
-    ctx.fillRect(WORLD_W, topY, 800, h);
-    ctx.fillStyle = '#26322d';
-    ctx.fillRect(WORLD_W, topY, 16, h);
-  }
+export function drawArena2Geometry(ctx, camera) {
+  drawArena2Architecture(ctx, camera);
+  drawArena2Foreground(ctx, camera);
 }
 
 export function renderPandoraTerrain(ctx, camera) {
-  drawArena2Geometry(ctx, camera);
-}
-
-export function drawArena2Foreground(ctx, camera) {
   drawArena2Geometry(ctx, camera);
 }
 
@@ -189,12 +186,12 @@ export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
     return;
   }
 
-  // Dno zbiornika (100% krycie, ciemna glebia szmaragdowa)
-  ctx.fillStyle = '#051510';
+  // Polprzezroczysty korpus kwasu przykrywajacy tonacego gracza i zanurzone podpory
+  ctx.fillStyle = 'rgba(5, 21, 16, 0.86)';
   ctx.fillRect(startX, curY + 110, endX - startX, Math.max(0, BOTTOM_Y - (curY + 110)));
 
-  // Warstwa glebinowa kwasu (#0a261e)
-  ctx.fillStyle = '#0a261e';
+  // Warstwa glebinowa kwasu
+  ctx.fillStyle = 'rgba(10, 38, 30, 0.80)';
   ctx.beginPath();
   ctx.moveTo(startX, curY + 120);
   for (let i = 0; i < count; i++) {
@@ -204,8 +201,8 @@ export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
   ctx.closePath();
   ctx.fill();
 
-  // Warstwa posrednia (#144635)
-  ctx.fillStyle = '#144635';
+  // Warstwa posrednia
+  ctx.fillStyle = 'rgba(20, 70, 53, 0.72)';
   ctx.beginPath();
   for (let i = 0; i < count; i++) {
     const x = startX + i * WAVE_STEP;
@@ -218,8 +215,8 @@ export function drawAcidLevel(ctx, currentY, bottomY = WORLD_H, camera) {
   ctx.closePath();
   ctx.fill();
 
-  // Przypowierzchniowa warstwa stonowanego szmaragdu (#256b4d)
-  ctx.fillStyle = '#256b4d';
+  // Przypowierzchniowa warstwa stonowanego szmaragdu
+  ctx.fillStyle = 'rgba(37, 107, 77, 0.64)';
   ctx.beginPath();
   for (let i = 0; i < count; i++) {
     const x = startX + i * WAVE_STEP;

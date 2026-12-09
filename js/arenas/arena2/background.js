@@ -21,6 +21,9 @@ import {
   drawToxicCascadeStream
 } from './sewerPipes.js';
 import {
+  drawArena2Architecture
+} from './renderer.js';
+import {
   getCanvasLogicalWidth,
   getCanvasLogicalHeight
 } from '../../camera.js';
@@ -399,7 +402,7 @@ export function drawArena2Background(ctx, camera) {
   ctx.fillStyle = 'rgba(20, 70, 53, 0.08)';
   ctx.fillRect(0, H * 0.72, W, H * 0.28);
 
-  // Warstwa 2: Sciany oporowe, przelewy w scianach/pod estakada, kolektory i koguty
+  // Warstwa 2: Sciany oporowe, przelewy w scianach/pod estakada, kolektory, koguty oraz cala architektura PRZED postaciami
   ctx.save();
   ctx.scale(zoom, zoom);
   ctx.translate(-camX, -camY);
@@ -409,6 +412,7 @@ export function drawArena2Background(ctx, camera) {
   drawMonumentalCenterTurbine(ctx, time, camera);
   drawSewerPipes(ctx, time, camera);
   drawRotatingHazardBeacons(ctx, time, camera);
+  drawArena2Architecture(ctx, camera);
 
   ctx.restore();
 

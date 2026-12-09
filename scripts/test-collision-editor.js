@@ -31,7 +31,7 @@ if (typeof globalThis.Image === 'undefined') {
 
 await import('../js/config.js');
 await import('../js/world.js');
-const { switchArena, ARENA_PLATFORMS } = await import('../js/obstacles.js');
+const { switchArena, ARENA_PLATFORMS, checkPlayerPlatformLanding, checkRayObstacleCollision } = await import('../js/obstacles.js');
 const { ARENA_1_MOUNTAINS } = await import('../js/arenas/arena1/layout.js');
 const {
   collisionEditorState,
@@ -39,6 +39,13 @@ const {
   setCollisionEditorEnabled,
   moveMountainVertex,
   moveRectHandle,
+  applyObjectCollisionPreset,
+  setObjectCollisionFlags,
+  createCustomDrawnLine,
+  moveCustomLineHandle,
+  setCustomLineThickness,
+  deleteCustomDrawnLine,
+  generateAgentCollisionLog,
   undoCollisionEdit,
   exportModifiedCoords,
   drawUniversalCollisionOverlay,
@@ -146,6 +153,60 @@ assert.strictEqual(rectPlat.y, origY);
 assert.strictEqual(rectPlat.w, origW);
 assert.strictEqual(rectPlat.h, origH);
 
+console.log('--- TEST 4: Zmiana funkcji kolizji na zywo (presety, flagi, fizyka) ---');
+assert.strictEqual(applyObjectCollisionPreset('gantry_high_mid', 'ONEWAY', true), true);
+const highMid = ARENA_PLATFORMS.find(p => p && p.id === 'gantry_high_mid');
+assert.strictEqual(highMid.oneWay, true);
+assert.strictEqual(highMid.allowDropThrough, true);
+assert.strictEqual(highMid.blocksBullets, false);
+assert.strictEqual(checkRayObstacleCollision(2000, 540, 2000, 720, 2400, null, { weaponId: 'AK47' }), null, 'Po przelaczeniu na ONEWAY pocisk przelatuje');
+assert.strictEqual(undoCollisionEdit(), true);
+assert.strictEqual(highMid.oneWay, false);
+assert.strictEqual(highMid.blocksBullets, true);
+
+assert.strictEqual(setObjectCollisionFlags('cover_A', { blocksBullets: false }, true), true);
+const covA = ARENA_PLATFORMS.find(p => p && p.id === 'cover_A');
+assert.strictEqual(covA.blocksBullets, false);
+
+console.log('--- TEST 5: Rysowanie nowej linii 2-pkt (A->B), przesuwanie, grubosc, fizyka i log dla agenta ---');
+const line = createCustomDrawnLine(1000, 800, 1200, 800, { presetKey: 'ONEWAY', thickness: 24 }, true);
+assert.ok(line && line.isCustomDrawn, 'Nowa linia musi miec flage isCustomDrawn');
+assert.strictEqual(line.polygon.length, 4, 'Linia musi tworzyc 4-punktowy zamkniety wielokat');
+assert.deepStrictEqual(line.polygon[0], { x: 1000, y: 800 });
+assert.deepStrictEqual(line.polygon[1], { x: 1200, y: 800 });
+assert.deepStrictEqual(line.polygon[2], { x: 1200, y: 824 });
+
+// Fizyka na narysowanej linii (stanie na gorze + przelot od spodu)
+const testP = { x: 1088, y: 720, w: 24, h: 72, vx: 0, vy: 5, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
+for (let f = 0; f < 6; f++) { testP.y += testP.vy; checkPlayerPlatformLanding(testP, 2400); }
+assert.strictEqual(testP.onGround, true, 'Postac musi stanac na nowo narysowanej linii kolizji');
+assert.strictEqual(Math.round(testP.y + testP.h), 800, 'Stopy musza stac dokladnie na odcinku A->B (y=800)');
+
+const flyUp = { x: 1088, y: 770, w: 24, h: 72, vx: 0, vy: -7, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
+for (let f = 0; f < 10; f++) { flyUp.vy = -7; flyUp.y += flyUp.vy; checkPlayerPlatformLanding(flyUp, 2400); }
+assert.ok(flyUp.y + flyUp.h < 790, 'Przelot od spodu przez nowa linie ONEWAY musi dzialac natychmiast');
+
+// Edycja uchwytu B i grubosci
+assert.strictEqual(moveCustomLineHandle(line.id, 'end', 1240, 760, true), true);
+assert.strictEqual(setCustomLineThickness(line.id, 48, true), true);
+assert.strictEqual(line.lineThickness, 48);
+assert.strictEqual(line.polygon[2].y, 808);
+
+// Log dla agenta
+const agentLog = generateAgentCollisionLog();
+assert.ok(agentLog.includes('js/arenas/arena2/layout.js'), 'Log musi wskazywac plik layout.js Areny 2');
+assert.ok(agentLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && agentLog.includes('cover_A'), 'Log musi zawierac zmodyfikowana istniejaca kolizje cover_A');
+assert.ok(agentLog.includes('[NOWE NARYSOWANE LINIE KOLIZJI]') && agentLog.includes(line.id) && agentLog.includes('A(1000, 800) -> B(1240, 760)'), 'Log musi zawierac nowa linie z A->B, gruboscia i poligonem');
+
+// Usuniecie linii + czysty powrot
+assert.strictEqual(deleteCustomDrawnLine(line.id, true), true);
+assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === line.id), false, 'Usunieta linia musi zniknac z ARENA_PLATFORMS');
+assert.strictEqual(undoCollisionEdit(), true, 'Undo musi przywrocic usunieta linie');
+assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === line.id), true);
+assert.strictEqual(deleteCustomDrawnLine(line.id, false), true);
+while (undoCollisionEdit()) {}
+assert.strictEqual(covA.blocksBullets, true);
+
 setCollisionEditorEnabled(false);
 setCollisionPreviewEnabled(false);
-console.log('[OK] test-collision-editor: uniwersalny podglad/edytor na ARENA_1 i ARENA_2 (poligony, prostokaty, Undo, eksport, GPU) zaliczony.');
+console.log('[OK] test-collision-editor: uniwersalny podglad/edytor na ARENA_1 i ARENA_2 (poligony, prostokaty, presety, 2-pkt linie, log dla agenta, Undo, GPU) zaliczony.');

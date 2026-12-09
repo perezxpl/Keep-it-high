@@ -292,7 +292,7 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
       if (plat.blocksBullets === false && !plat.isBridgeBlock && !plat.isRampBlock && !plat.isCanopyBlock && !plat.isSniperSlab && !plat.isTowerBlock && !plat.isA5Block) {
         continue;
       }
-      if (pureSight && (plat.solid === false || plat.intact === false || plat.destroyed || plat.type === 'water')) {
+      if (pureSight && ((plat.solid === false && plat.blocksBullets !== true) || plat.intact === false || plat.destroyed || plat.type === 'water')) {
         continue;
       }
 
@@ -481,9 +481,9 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
         continue;
       }
 
-      // 4. Lite platformy przemysłowe areny oraz platformy blokujące pociski (np. Arena 2 bastiony, center hub, belki sufitowe, lub segmenty blokujące na Arenie 3/5)
+      // 4. Lite platformy przemysłowe areny oraz platformy blokujące pociski (np. Arena 2 bastiony, oslony, center hub, belki sufitowe)
       const blocksLoS = pureSight && (plat.isBridgeBlock || plat.isRampBlock || plat.isCanopyBlock || plat.isSniperSlab || plat.isTowerBlock || plat.isA5Block);
-      if (plat.solid && (!plat.oneWay || plat.blocksBullets || blocksLoS)) {
+      if ((plat.solid || plat.blocksBullets === true) && (!plat.oneWay || plat.blocksBullets === true || blocksLoS)) {
         const topY = plat.y !== undefined ? plat.y : (plat.relY !== undefined ? groundY - plat.relY : null);
         const thick = plat.h || plat.thickness || 20;
         if (topY !== null) {

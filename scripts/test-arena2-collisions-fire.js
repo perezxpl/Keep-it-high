@@ -61,7 +61,7 @@ const {
   isDockSteamGeyserActive,
   updateArena2
 } = await import('../js/arenas/arena2.js');
-const { evaluateArena2AcidEscapeTarget } = await import('../js/botNavigation.js');
+const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover } = await import('../js/botNavigation.js');
 const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
 const { hazardsState, createBarrelInstance, resetHazardsState } = await import('../js/hazards/state.js');
 const { updateHazards } = await import('../js/hazards/logic.js');
@@ -114,7 +114,7 @@ assert.strictEqual(arena2.width, 4000, 'Szerokosc Areny 2 = 4000');
 assert.strictEqual(arena2.height, 2400, 'Wysokosc Areny 2 = 2400');
 assert.strictEqual(ARENA_PLATFORMS.length, 12, 'Arena 2 powinna miec 8 estakad/ramp + 4 oslony (12)');
 
-console.log('--- TEST 1: Struktura 8 nieprzebijalnych stalowych estakad/ramp (oneWay: false) oraz 4 oslon ---');
+console.log('--- TEST 1: Struktura 6 stropow (oneWay: false), 2 ramp (oneWay: true) oraz 4 oslon ---');
 {
   const hanging = ARENA_PLATFORMS.filter(p => p && p.hangingPhysics);
   const polygons = ARENA_PLATFORMS.filter(p => p && p.isClosedPolygon);
@@ -123,11 +123,24 @@ console.log('--- TEST 1: Struktura 8 nieprzebijalnych stalowych estakad/ramp (on
   assert.strictEqual(polygons.length, 8, 'Arena 2 musi miec dokladnie 8 zamknietych estakad/ramp');
   assert.strictEqual(covers.length, 4, 'Arena 2 musi miec dokladnie 4 oslony');
   for (const poly of polygons) {
-    assert.strictEqual(poly.oneWay, false, `Estakada ${poly.id} musi miec oneWay = false`);
-    assert.strictEqual(poly.isDropThrough, false, `Estakada ${poly.id} musi miec isDropThrough = false`);
-    assert.strictEqual(poly.blocksBullets, true, `Estakada ${poly.id} musi miec blocksBullets = true`);
+    assert.strictEqual(poly.blocksMovement, true, `Estakada ${poly.id} musi miec blocksMovement = true`);
+    if (poly.id === 'gantry_ramp_west' || poly.id === 'gantry_ramp_east') {
+      assert.strictEqual(poly.oneWay, true, `Rampa ${poly.id} musi miec oneWay = true`);
+      assert.strictEqual(poly.allowDropThrough, true, `Rampa ${poly.id} musi miec allowDropThrough = true`);
+      assert.strictEqual(poly.blocksBullets, false, `Rampa ${poly.id} musi miec blocksBullets = false`);
+    } else {
+      assert.strictEqual(poly.oneWay, false, `Estakada ${poly.id} musi miec oneWay = false`);
+      assert.strictEqual(poly.allowDropThrough, false, `Estakada ${poly.id} musi miec allowDropThrough = false`);
+      assert.strictEqual(poly.blocksBullets, true, `Estakada ${poly.id} musi miec blocksBullets = true`);
+    }
   }
-  console.log('PASS: Wszystkie 8 estakad i ramp sa 100% nieprzebijalnymi poligonami.');
+  for (const cov of covers) {
+    assert.strictEqual(cov.blocksMovement, true, `Oslona ${cov.id} musi miec blocksMovement = true`);
+    assert.strictEqual(cov.oneWay, false, `Oslona ${cov.id} musi miec oneWay = false`);
+    assert.strictEqual(cov.allowDropThrough, false, `Oslona ${cov.id} musi miec allowDropThrough = false`);
+    assert.strictEqual(cov.blocksBullets, true, `Oslona ${cov.id} musi miec blocksBullets = true`);
+  }
+  console.log('PASS: 6 estakad litych, 2 rampy przelotowe (oneWay) oraz 4 fizyczne oslony.');
 }
 
 console.log('--- TEST 2: Kolizja od spodu stropow (gantry_top_west oraz gantry_high_mid Y=580..692) ---');
@@ -186,20 +199,18 @@ console.log('--- TEST 3: Plynny przemarsz przez wszystkie styki estakad i ramp (
   console.log('PASS: Styki estakad i ramp przechodza bez zaciac w obie strony.');
 }
 
-console.log('--- TEST 4: Kolizje WSZYSTKICH 8 estakad/ramp Areny 2 z pociskami oraz ogniem ---');
+console.log('--- TEST 4: Kolizje 6 stropow z pociskami oraz przelot pociskow przez rampy (blocksBullets: false) ---');
 {
-  const testRays = [
+  const solidRays = [
     { id: 'gantry_low_west',    x: 440,  y1: 1680, y2: 1860 },
-    { id: 'gantry_ramp_west',   x: 1240, y1: 1480, y2: 1680 },
     { id: 'gantry_center_main', x: 2040, y1: 1320, y2: 1500 },
-    { id: 'gantry_ramp_east',   x: 2840, y1: 1120, y2: 1320 },
     { id: 'gantry_top_east',    x: 3600, y1: 960,  y2: 1140 },
     { id: 'gantry_top_west',    x: 540,  y1: 940,  y2: 1120 },
     { id: 'gantry_low_east',    x: 3600, y1: 1680, y2: 1860 },
     { id: 'gantry_high_mid',    x: 2000, y1: 540,  y2: 720 }
   ];
 
-  for (const r of testRays) {
+  for (const r of solidRays) {
     const bulletHit = checkRayObstacleCollision(r.x, r.y1, r.x, r.y2, 2400, null, { weaponId: 'AK47' });
     assert.ok(bulletHit && bulletHit.hit, `Pocisk musi kolidowac z estakada ${r.id}`);
 
@@ -207,16 +218,24 @@ console.log('--- TEST 4: Kolizje WSZYSTKICH 8 estakad/ramp Areny 2 z pociskami o
     assert.ok(fireHit && fireHit.hit, `Ogien musi kolidowac z estakada ${r.id}`);
   }
 
-  // Test strzalu od spodu w rampe (normalna skierowana w dol ny > 0)
-  const undersideHit = checkRayObstacleCollision(1240, 1740, 1240, 1480, 2400, null, null);
-  assert.ok(undersideHit && undersideHit.hit, 'Ogien lecacy od spodu musi trafic spod rampy zachodniej');
-  assert.ok(undersideHit.ny > 0, `Normalna spodu rampy musi wskazywac w dol (ny > 0, otrzymano ${undersideHit.ny})`);
+  for (const r of [
+    { id: 'gantry_ramp_west', x: 1240, y1: 1480, y2: 1680 },
+    { id: 'gantry_ramp_east', x: 2840, y1: 1120, y2: 1320 }
+  ]) {
+    const rampBullet = checkRayObstacleCollision(r.x, r.y1, r.x, r.y2, 2400, null, { weaponId: 'AK47' });
+    assert.strictEqual(rampBullet, null, `Pocisk musi przelatywac przez rampe ${r.id} (blocksBullets: false)`);
+  }
+
+  // Test strzalu od spodu w Glowna Estakade (normalna skierowana w dol ny > 0)
+  const undersideHit = checkRayObstacleCollision(2040, 1540, 2040, 1340, 2400, null, null);
+  assert.ok(undersideHit && undersideHit.hit, 'Ogien lecacy od spodu musi trafic spod Glownej Estakady');
+  assert.ok(undersideHit.ny > 0, `Normalna spodu estakady musi wskazywac w dol (ny > 0, otrzymano ${undersideHit.ny})`);
 
   // Test spokojnego kwasu (2160): pocisk na Y=1950 nie uderza w powietrze
   ACID_SURGE_SYSTEM.currentY = 2160;
   const openAirShot = checkRayObstacleCollision(2040, 1850, 2040, 2020, 2400, null, { weaponId: 'AK47' });
   assert.strictEqual(openAirShot, null, 'Przy kwasie na Y=2160 pocisk na Y=1950 nie powinien uderzac w powietrze');
-  console.log('PASS: Wszystkie 8 estakad/ramp Areny 2 poprawnie blokuja pociski i ogien.');
+  console.log('PASS: 6 estakad blokuje pociski/ogien, a obie rampy oneWay przepuszczaja pociski.');
 }
 
 console.log('--- TEST 5: Zsynchronizowane kratownice, oslony i brak wiszacych rur oneWay ---');
@@ -537,5 +556,139 @@ console.log('--- TEST 12: Ucieczka botow z dolnych torow w fazie WARNING ponad p
   console.log('PASS: Boty aktywnie uciekaja z dolnych torow ponad peakY w fazie WARNING.');
 }
 
+console.log('--- TEST 13: Kolejnosc renderu (architektura w drawBackground przed postaciami, 0 spriteow w drawForeground) ---');
+{
+  const makeRenderSpy = () => {
+    const counts = { save: 0, restore: 0, drawImage: 0, fillRect: 0, clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0 };
+    let badGpu = 0;
+    const base = {
+      canvas: { width: 1920, height: 1080 },
+      save() { counts.save++; },
+      restore() { counts.restore++; },
+      scale() {},
+      translate() {},
+      rotate() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      arc() {},
+      ellipse() {},
+      fill() {},
+      stroke() {},
+      fillRect() { counts.fillRect++; },
+      strokeRect() {},
+      fillText() {},
+      drawImage() { counts.drawImage++; },
+      clip() { counts.clip++; },
+      createPattern() { counts.createPattern++; return {}; },
+      createRadialGradient() { counts.createRadialGradient++; return { addColorStop() {} }; },
+      createLinearGradient() { counts.createLinearGradient++; return { addColorStop() {} }; }
+    };
+    const ctx = new Proxy(base, {
+      set(t, p, v) {
+        if (p === 'shadowBlur' && v > 0) badGpu++;
+        if (p === 'filter' && v && v !== 'none') badGpu++;
+        if (p === 'globalCompositeOperation' && v !== 'source-over') badGpu++;
+        t[p] = v;
+        return true;
+      }
+    });
+    return { ctx, counts, getBadGpu: () => badGpu };
+  };
+
+  const cam = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const bgSpy = makeRenderSpy();
+  arena2.drawBackground(bgSpy.ctx, cam);
+  assert.strictEqual(bgSpy.counts.save, bgSpy.counts.restore, 'drawBackground musi zachowac bilans save === restore');
+  assert.ok(bgSpy.counts.drawImage > 0, 'drawBackground musi rysowac architekture/estakady przed postaciami');
+  assert.strictEqual(bgSpy.counts.clip + bgSpy.counts.createPattern + bgSpy.counts.createRadialGradient + bgSpy.counts.createLinearGradient + bgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawBackground');
+
+  const fgSpy = makeRenderSpy();
+  arena2.draw(fgSpy.ctx, cam);
+  assert.strictEqual(fgSpy.counts.save, fgSpy.counts.restore, 'drawForeground musi zachowac bilans save === restore');
+  assert.strictEqual(fgSpy.counts.drawImage, 0, 'drawForeground NIE moze rysowac zadnych nieprzezroczystych spriteow architektury');
+  assert.strictEqual(fgSpy.counts.clip + fgSpy.counts.createPattern + fgSpy.counts.createRadialGradient + fgSpy.counts.createLinearGradient + fgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawForeground');
+  console.log('PASS: Architektura Areny 2 rysuje sie w drawBackground (przed postaciami), a drawForeground ma 0 spriteow i 0 naruszen GPU.');
+}
+
+console.log('--- TEST 14: Rampa gantry_ramp_west — przelot od spodu w gore oraz zeskok w dol ---');
+{
+  switchArena('arena-2');
+  // 14A. Przelot od spodu w gore przez gantry_ramp_west (przy x=1200 powierzchnia ~1573, spod ~1668)
+  const flyer = makePlayer(1188, 1690, { vy: -7.5, isJumping: true, onGround: false });
+  for (let f = 0; f < 30; f++) {
+    flyer.vy = -7.5;
+    flyer.y += flyer.vy;
+    checkPlayerPlatformLanding(flyer, 2400);
+    assert.ok(flyer.vy < 0, `Klatka ${f}: postac lecaca od spodu przez rampe oneWay nie moze zostac odbita w dol`);
+  }
+  assert.ok(flyer.y + flyer.h < 1550, `Postac musi swobodnie przeleciec ponad rampe (feetY=${(flyer.y + flyer.h).toFixed(1)})`);
+
+  // 14B. Zeskok w dol przez gantry_ramp_west (dropThrough)
+  const dropper = makePlayer(1188, 1573 - 72, {
+    onGround: true,
+    isJumping: false,
+    currentGroundY: 1573,
+    currentPlatform: ARENA_PLATFORMS.find(pl => pl.id === 'gantry_ramp_west'),
+    dropThroughTimer: 22
+  });
+  for (let f = 0; f < 30; f++) {
+    dropper.y += dropper.vy;
+    dropper.vy += 0.38;
+    checkPlayerPlatformLanding(dropper, 2400);
+  }
+  assert.strictEqual(dropper.onGround, false, 'Po zeskoku z gantry_ramp_west postac musi swobodnie spasc ponizej rampy');
+  assert.ok(dropper.y + dropper.h > 1690, `Postac po zeskoku musi przeleciec pod spod rampy (feetY=${(dropper.y + dropper.h).toFixed(1)})`);
+  console.log('PASS: Rampa gantry_ramp_west pozwala na przelot w gore i zeskok w dol.');
+}
+
+console.log('--- TEST 15: Oslona ARENA_2_COVERS (cover_A) — blokuje ruch, daje wskok, zatrzymuje pociski i bot przeskakuje ---');
+{
+  switchArena('arena-2');
+  deathmatchState.matchPhase = 'ACTIVE';
+  deathmatchState.countdownTimer = 0;
+  const coverA = ARENA_PLATFORMS.find(p => p && p.id === 'cover_A');
+  assert.ok(coverA, 'cover_A musi istniec w ARENA_PLATFORMS');
+
+  // 15A. Blokada pozioma
+  const walker = createPlayerInstance({ isIntro: false });
+  walker.x = coverA.x - walker.w - 8;
+  walker.y = (coverA.y + coverA.h) - walker.h;
+  walker.onGround = true;
+  walker.currentGroundY = coverA.y + coverA.h;
+  walker.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'gantry_top_west');
+  for (let i = 0; i < 20; i++) {
+    updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, walker);
+    checkPlayerPlatformLanding(walker, 2400);
+  }
+  assert.ok(walker.x + walker.w <= coverA.x + 1, `Postac nie moze przejsc poziomo przez oslone cover_A (right=${(walker.x + walker.w).toFixed(1)}, coverX=${coverA.x})`);
+
+  // 15B. Wskok na oslone
+  const jumper = createPlayerInstance({ isIntro: false });
+  jumper.x = coverA.x + 30;
+  jumper.y = coverA.y - jumper.h - 40;
+  jumper.vy = 2;
+  for (let i = 0; i < 20; i++) {
+    jumper.y += jumper.vy;
+    jumper.vy += 0.38;
+    checkPlayerPlatformLanding(jumper, 2400);
+    if (jumper.onGround) break;
+  }
+  assert.strictEqual(jumper.onGround, true, 'Postac musi moc stanac na gorze oslony cover_A');
+  assert.ok(Math.abs((jumper.y + jumper.h) - coverA.y) <= 3, `Stopy musza stac na wierzchu oslony (${coverA.y})`);
+
+  // 15C. Blokowanie pocisku
+  const covHit = checkRayObstacleCollision(coverA.x - 60, coverA.y + coverA.h * 0.5, coverA.x + coverA.w + 60, coverA.y + coverA.h * 0.5, 2400, null, { weaponId: 'AK47' });
+  assert.ok(covHit && covHit.hit, 'Pocisk musi zatrzymac sie na oslonie cover_A');
+  assert.ok(Math.abs(covHit.x - coverA.x) <= 2, `Pocisk musi trafic lewa sciane oslony (hitX=${covHit.x.toFixed(1)}, coverX=${coverA.x})`);
+
+  // 15D. Wykrywanie skoku bota nad niska oslona
+  const botNearCov = makePlayer(coverA.x - 36, (coverA.y + coverA.h) - 70, { onGround: true, isJumping: false });
+  assert.strictEqual(shouldBotJumpOverLowCover(botNearCov, 1), true, 'Bot podchodzacy do oslony cover_A musi wykryc skok przez przeszkode');
+  console.log('PASS: Oslony ARENA_2_COVERS sa twardymi bloczkami kolizyjnymi blokujacymi ruch i pociski.');
+}
+
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (4000x2400, 8 estakad, stropy, zawor, wywiew, gejzery, sluzy, AI) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 5C: warstwy, rampy oneWay, oslony, zawor, wywiew, gejzery, sluzy, AI) przeszly!');

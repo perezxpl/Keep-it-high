@@ -27,6 +27,7 @@ import {
   releaseTacticalFlareThrow
 } from '../player.js';
 import { triggerEnforcerBlastJump } from '../classes/enforcer.js';
+import { isPlatformDropThroughAllowed } from '../obstacles/polygonCollision.js';
 import { WEAPONS, reloadWeapon } from '../weapons.js';
 import { cyclePocket1, equipPocket1Slot } from '../loadout/index.js';
 import { bot, getActiveBots } from '../bot.js';
@@ -140,8 +141,7 @@ export function updateDoubleFlickDetection(axisY) {
   const isCurrentPlatDropThrough = !!(
     player.onGround &&
     curPlat &&
-    !curPlat.isHull &&
-    (curPlat.isDropThrough === true || curPlat.dropThrough === true || curPlat.type === 'catwalk' || curPlat.type === 'cyber_catwalk' || curPlat.type === 'floating_hex')
+    isPlatformDropThroughAllowed(curPlat)
   );
 
   const doDropThrough = () => {
