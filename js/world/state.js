@@ -348,6 +348,8 @@ export const weaponButtons = [
   { id: 'GRENADE', name: 'HE', fullName: 'GRENADE', type: 'TACTICAL', key: 'G', x: 20, y: 0, w: 36, h: 36 }
 ];
 
+let visualViewportResizeBound = false;
+
 export function initCanvas(canvasEl) {
   canvas = canvasEl;
   setCameraCanvas(canvasEl);
@@ -357,6 +359,10 @@ export function initCanvas(canvasEl) {
     ctx = canvas.getContext('2d');
   }
   if (!ctx) ctx = canvas.getContext('2d');
+  if (!visualViewportResizeBound && typeof window !== 'undefined' && window.visualViewport) {
+    visualViewportResizeBound = true;
+    window.visualViewport.addEventListener('resize', () => resize());
+  }
   resize();
 }
 
@@ -364,8 +370,9 @@ export const setupCanvas = initCanvas;
 export const resizeCanvas = resize;
 
 export function resize(player) {
-  W = window.innerWidth;
-  H = window.innerHeight;
+  const vv = (typeof window !== 'undefined' && window.visualViewport) ? window.visualViewport : null;
+  W = (vv && vv.width > 0) ? Math.ceil(vv.width) : window.innerWidth;
+  H = (vv && vv.height > 0) ? Math.ceil(vv.height) : window.innerHeight;
   DPR = getOptimizedDPR();
   if (canvas && ctx) {
     const isTouch = (W <= 1024) && (('ontouchstart' in window) || (navigator && navigator.maxTouchPoints > 0));
@@ -377,11 +384,15 @@ export function resize(player) {
     if (currentPixels > MAX_PIXELS) {
       scaleDown = Math.sqrt(MAX_PIXELS / currentPixels);
     }
-    const bufferW = Math.max(320, Math.floor(W * DPR * scaleDown));
-    const bufferH = Math.max(240, Math.floor(H * DPR * scaleDown));
+    const bufferW = Math.max(320, Math.ceil(W * DPR * scaleDown));
+    const bufferH = Math.max(240, Math.ceil(H * DPR * scaleDown));
 
     canvas.width = bufferW;
     canvas.height = bufferH;
+    if (canvas.style) {
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+    }
     ctx.resetTransform();
     ctx.scale(bufferW / W, bufferH / H);
     ctx.imageSmoothingEnabled = true;

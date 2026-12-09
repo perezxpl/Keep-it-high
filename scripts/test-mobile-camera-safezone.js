@@ -398,7 +398,8 @@ for (const vp of MOBILE_VIEWPORTS) {
       const mCtx = createMockDrawCtx();
       drawArenaOverscrollMaskAndFrame(mCtx, camera, arena.id);
       assert.ok(mCtx.ops.colors.includes('#000000'), `${arena.id} ${edgeCase.label}: maska musi uzywac czystej czerni #000000`);
-      assert.ok(mCtx.ops.gradients.length >= 1, `${arena.id} ${edgeCase.label}: musi rysowac subtelna winiete przy granicy`);
+      assert.strictEqual(mCtx.ops.gradients.length, 0, `${arena.id} ${edgeCase.label}: bez createLinearGradient w petli klatki`);
+      assert.ok(mCtx.ops.colors.some((c) => c.startsWith('rgba(0, 0, 0,')), `${arena.id} ${edgeCase.label}: musi rysowac subtelna winiete przy granicy`);
       assert.ok(mCtx.ops.strokes.length === 1 && mCtx.ops.strokes[0].strokeStyle === 'rgba(148, 163, 184, 0.28)', `${arena.id} ${edgeCase.label}: musi rysowac stonowana ramke granicy`);
     }
   }
@@ -552,5 +553,61 @@ sniperTestPlayer.currentWeapon = { id: 'ASSAULT_RIFLE', isMelee: false };
 stepCameraFrames(sniperTestPlayer, 120);
 assert.ok(Math.abs(camera.zoom - baseSniperTestZoom) < 0.01, `Po zmianie broni zoom musi wrocic do bazowego (${camera.zoom.toFixed(4)} vs ${baseSniperTestZoom.toFixed(4)})`);
 console.log(`SNIPER_ZOOM_TEST: base=${baseSniperTestZoom.toFixed(4)} (${baseSniperTestW.toFixed(1)}x${baseSniperTestH.toFixed(1)}) -> sniper=${activeSniperZoom.toFixed(4)} (${activeSniperW.toFixed(1)}x${activeSniperH.toFixed(1)})`);
+
+// =========================================================================
+// TEST 7: Brak gornej maski przy y=0 i shakeY=-12 + zachowany prawy pas overscroll
+// =========================================================================
+setViewport(915, 412, true);
+setCameraArenaId('ARENA_1');
+camera.zoom = 1;
+camera.viewWidth = 915;
+camera.viewHeight = 412;
+camera.x = 1200;
+camera.y = 0;
+camera.shakeX = 0;
+camera.shakeY = -12;
+
+const topShakeState = computeArenaOverscrollState(camera, 'ARENA_1', 915, 412);
+assert.strictEqual(topShakeState.overscrollTop, false, 'overscrollTop musi byc false na szczycie areny (y=0, shakeY=-12)');
+assert.strictEqual(topShakeState.topMaskRect, null, 'topMaskRect musi byc null na szczycie areny');
+assert.strictEqual(topShakeState.hasAnyOverscroll, false, 'hasAnyOverscroll musi byc false przy samym shakeY=-12 na gornej krawedzi');
+
+const overscrollCalls = [];
+const mockOverscrollCtx = {
+  globalAlpha: 1,
+  globalCompositeOperation: 'source-over',
+  shadowBlur: 0,
+  fillStyle: '',
+  strokeStyle: '',
+  lineWidth: 1,
+  save() {},
+  restore() {},
+  beginPath() {},
+  moveTo() {},
+  lineTo() {},
+  stroke() {},
+  fillRect(x, y, w, h) {
+    overscrollCalls.push({ x, y, w, h, fillStyle: this.fillStyle });
+  },
+  createLinearGradient() {
+    throw new Error('createLinearGradient nie moze byc wywolywane w drawArenaOverscrollMaskAndFrame');
+  }
+};
+drawArenaOverscrollMaskAndFrame(mockOverscrollCtx, camera, 'ARENA_1');
+assert.strictEqual(overscrollCalls.length, 0, 'Na szczycie ARENA_1 (y=0, shakeY=-12) nie wolno rysowac zadnego gornego paska');
+
+camera.x = 4000 - camera.viewWidth + 120;
+camera.y = 0;
+camera.shakeY = -12;
+const rightOverscrollState = computeArenaOverscrollState(camera, 'ARENA_1', 915, 412);
+assert.strictEqual(rightOverscrollState.overscrollTop, false, 'overscrollTop pozostaje false nawet przy prawym overscrollu');
+assert.strictEqual(rightOverscrollState.topMaskRect, null, 'topMaskRect pozostaje null');
+assert.strictEqual(rightOverscrollState.overscrollRight, true, 'Celowy prawy pas overscrollRight musi byc aktywny');
+assert.ok(rightOverscrollState.rightMaskRect !== null, 'rightMaskRect musi istniec przy cam.x > worldWidth - viewWidth');
+drawArenaOverscrollMaskAndFrame(mockOverscrollCtx, camera, 'ARENA_1');
+assert.ok(
+  overscrollCalls.some((c) => c.fillStyle === '#000000' && c.x >= 3999),
+  'drawArenaOverscrollMaskAndFrame musi narysowac prawy czarny pas poza x=4000'
+);
 
 console.log('TEST-MOBILE-CAMERA-SAFEZONE PASSED');

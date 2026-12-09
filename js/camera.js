@@ -1327,8 +1327,8 @@ export function computeArenaOverscrollState(
   const overscrollLeft = camX < (bounds.left - eps);
   const overscrollRight = (camX + viewWidth) > (bounds.right + eps);
   const overscrollBottom = (camY + viewHeight) > (bounds.bottom + eps);
-  const overscrollTop = (bounds.top !== null && typeof bounds.top === 'number') && (camY < (bounds.top - eps));
-  const hasAnyOverscroll = overscrollLeft || overscrollRight || overscrollTop || overscrollBottom;
+  const overscrollTop = false;
+  const hasAnyOverscroll = overscrollLeft || overscrollRight || overscrollBottom;
 
   const pad = Math.max(500, viewWidth, viewHeight);
   // 0.5px ekranowego zachodzenia pod 2px ramkę krawędziową + nakładanie w narożnikach przeciw 1px prześwitom przy ułamkowym zoomie
@@ -1360,9 +1360,7 @@ export function computeArenaOverscrollState(
     bottomMaskRect: overscrollBottom
       ? { x: outerLeft, y: bounds.bottom - overlap, w: outerRight - outerLeft, h: outerBottom - (bounds.bottom - overlap) }
       : null,
-    topMaskRect: overscrollTop
-      ? { x: outerLeft, y: outerTop, w: outerRight - outerLeft, h: (bounds.top + overlap) - outerTop }
-      : null
+    topMaskRect: null
   };
 }
 
@@ -1388,45 +1386,58 @@ export function drawArenaOverscrollMaskAndFrame(ctx, cam = camera, arenaId = get
   ctx.globalCompositeOperation = 'source-over';
   ctx.shadowBlur = 0;
 
-  // 1. Jednolita czerń (#000000) poza prostokątem areny (z 1px nakładaniem przeciw prześwitom przy ułamkowym zoomie)
+  // 1. Jednolita czerń (#000000) poza prostokątem areny (z 0.5px nakładaniem przeciw prześwitom przy ułamkowym zoomie)
   ctx.fillStyle = '#000000';
-  for (const r of [state.leftMaskRect, state.rightMaskRect, state.bottomMaskRect, state.topMaskRect]) {
+  for (const r of [state.leftMaskRect, state.rightMaskRect, state.bottomMaskRect]) {
     if (r && r.w > 0 && r.h > 0) {
       ctx.fillRect(r.x, r.y, r.w, r.h);
     }
   }
 
-  // 2. Wewnętrzna subtelna winieta (20px ekranowe do środka) i linia krawędziowa (2px ekranowe)
-  const edges = [];
+  // 2. Wewnętrzna subtelna winieta (warstwowy fill bez createLinearGradient) i linia krawędziowa (2px ekranowe)
+  const bands = [
+    { ratio: 1.0, color: 'rgba(0, 0, 0, 0.10)' },
+    { ratio: 0.6, color: 'rgba(0, 0, 0, 0.14)' },
+    { ratio: 0.3, color: 'rgba(0, 0, 0, 0.20)' }
+  ];
+  const lines = [];
   if (state.overscrollLeft && visBottom > visTop) {
-    edges.push({ gx0: bounds.left, gy0: 0, gx1: bounds.left + vignetteDepth, gy1: 0, rx: bounds.left, ry: visTop, rw: vignetteDepth, rh: visBottom - visTop, lx1: bounds.left, ly1: visTop, lx2: bounds.left, ly2: visBottom });
+    const h = visBottom - visTop;
+    for (const b of bands) {
+      ctx.fillStyle = b.color;
+      ctx.fillRect(bounds.left, visTop, vignetteDepth * b.ratio, h);
+    }
+    lines.push(bounds.left, visTop, bounds.left, visBottom);
   }
   if (state.overscrollRight && visBottom > visTop) {
-    edges.push({ gx0: bounds.right, gy0: 0, gx1: bounds.right - vignetteDepth, gy1: 0, rx: bounds.right - vignetteDepth, ry: visTop, rw: vignetteDepth, rh: visBottom - visTop, lx1: bounds.right, ly1: visTop, lx2: bounds.right, ly2: visBottom });
+    const h = visBottom - visTop;
+    for (const b of bands) {
+      const w = vignetteDepth * b.ratio;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(bounds.right - w, visTop, w, h);
+    }
+    lines.push(bounds.right, visTop, bounds.right, visBottom);
   }
   if (state.overscrollBottom && visRight > visLeft) {
-    edges.push({ gx0: 0, gy0: bounds.bottom, gx1: 0, gy1: bounds.bottom - vignetteDepth, rx: visLeft, ry: bounds.bottom - vignetteDepth, rw: visRight - visLeft, rh: vignetteDepth, lx1: visLeft, ly1: bounds.bottom, lx2: visRight, ly2: bounds.bottom });
-  }
-  if (state.overscrollTop && visRight > visLeft) {
-    edges.push({ gx0: 0, gy0: bounds.top, gx1: 0, gy1: bounds.top + vignetteDepth, rx: visLeft, ry: bounds.top, rw: visRight - visLeft, rh: vignetteDepth, lx1: visLeft, ly1: bounds.top, lx2: visRight, ly2: bounds.top });
-  }
-
-  for (const edge of edges) {
-    const grad = ctx.createLinearGradient(edge.gx0, edge.gy0, edge.gx1, edge.gy1);
-    grad.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(edge.rx, edge.ry, edge.rw, edge.rh);
+    const w = visRight - visLeft;
+    for (const b of bands) {
+      const h = vignetteDepth * b.ratio;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(visLeft, bounds.bottom - h, w, h);
+    }
+    lines.push(visLeft, bounds.bottom, visRight, bounds.bottom);
   }
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-  ctx.lineWidth = 2 / zoom;
-  ctx.beginPath();
-  for (const edge of edges) {
-    ctx.moveTo(edge.lx1, edge.ly1);
-    ctx.lineTo(edge.lx2, edge.ly2);
+  if (lines.length > 0) {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 2 / zoom;
+    ctx.beginPath();
+    for (let i = 0; i < lines.length; i += 4) {
+      ctx.moveTo(lines[i], lines[i + 1]);
+      ctx.lineTo(lines[i + 2], lines[i + 3]);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
 
   ctx.restore();
 }
