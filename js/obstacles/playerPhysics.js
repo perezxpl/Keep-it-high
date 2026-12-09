@@ -19,7 +19,8 @@ import {
   ARENA_PLATFORMS,
   getPlatformBounds,
   getPlatformSurfaceInfo,
-  getPlatformSurfaceY
+  getPlatformSurfaceY,
+  hasActiveClosedPolygons
 } from './state.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { killByHazard } from '../arenas/arena4.js';
@@ -915,7 +916,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
   const totalVx = p.vx || 0;
   const totalVy = p.vy || 0;
-  const needsVertSubstep = isA1 && !p.onGround && Math.abs(totalVy) > 10;
+  const needsVertSubstep = hasActiveClosedPolygons() && !p.onGround && Math.abs(totalVy) > 10;
   if (Math.abs(totalVx) > 12 || needsVertSubstep) {
     const startX = p.x - totalVx;
     const startY = needsVertSubstep ? (p.y - totalVy) : p.y;

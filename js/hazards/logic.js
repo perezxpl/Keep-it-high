@@ -14,10 +14,11 @@ import {
   ARENA_BARREL_SPAWNS,
   createBarrelInstance,
   getPolygonBarrelSurfaceY,
-  resolveBarrelVsPolygon
+  resolveBarrelVsPolygon,
+  refreshArena1BarrelSpawns
 } from './state.js';
 import { triggerScreenShake, spawnBloodSpurt, spawnBloodFountain, spawnHeadGib, carveGroundHole } from '../world.js';
-import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY, getPlatformBounds, getActiveArena, registerArenaResetCallback } from '../obstacles.js';
+import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY, getPlatformBounds, getActiveArena, registerArenaResetCallback, hasActiveClosedPolygons } from '../obstacles.js';
 import {
   spawnShockwaveRing,
   spawnConcreteDebris,
@@ -99,7 +100,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
       // Przestrzeń nad rzeką: dno rzeki to 1380
       floor = 1380;
     }
-  } else if (!isA1 && !isA2 && !isA3 && !isA4 && !isA5) {
+  } else if (!isA1 && !isA2 && !isA3 && !isA4 && !isA5 && !hasActiveClosedPolygons()) {
     const hasGround = (typeof window !== 'undefined' && typeof window.isGroundAt === 'function')
       ? (window.isGroundAt(x - 6, 2) || window.isGroundAt(x + 6, 2))
       : true;
@@ -489,7 +490,7 @@ export function resolveBarrelWallCollisions(b, groundY, combatants = []) {
 
     if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
 
-    // Poligonowe gory (ARENA_1): prawdziwa kolizja wielokatowa zamiast prostokatnego AABB
+    // Poligonowe bryly (hasActiveClosedPolygons): prawdziwa kolizja wielokatowa zamiast prostokatnego AABB
     if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
       const polyRes = resolveBarrelVsPolygon(b, plat);
       if (polyRes === 'detonate') {
@@ -650,6 +651,7 @@ export function initHazardsForArena(arenaId, groundY = 800) {
 
   // Arena 1 (Gory Alleluja): deterministyczne, taktyczne kotwice na realnych poligonach gor
   if (isA1) {
+    if (ARENA_BARREL_SPAWNS['arena-1'].length === 0) refreshArena1BarrelSpawns();
     const preset = ARENA_BARREL_SPAWNS['arena-1'] || [];
     for (let i = 0; i < preset.length; i++) {
       const inst = createBarrelInstance(preset[i]);

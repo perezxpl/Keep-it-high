@@ -7,10 +7,16 @@
 
 import { CONFIG, ARENA_LEFT, ARENA_RIGHT } from '../config.js';
 import { GROUND_Y, isGroundAt } from '../world/state.js';
-import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from '../obstacles/state.js';
+import {
+  ARENA_PLATFORMS,
+  activeArenaId,
+  getPlatformSurfaceY,
+  getActivePolygonPlatforms,
+  getActivePolygonCovers,
+  hasActiveClosedPolygons
+} from '../obstacles/state.js';
 import { getActiveArena } from '../arenas/index.js';
 import { getSegmentPolygonIntersection, resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
-import { ARENA_1_MOUNTAINS, ARENA_1_COVERS, ARENA_1_CONFIG } from '../arenas/arena1/layout.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { playSound } from '../audio/index.js';
 import {
@@ -211,7 +217,7 @@ function getArenaKeyForFlares(curArena) {
 
 function getAbyssResetY(arenaKey, curArena) {
   if (arenaKey === 'ARENA_1') {
-    return curArena?.abyssDeathY ?? ARENA_1_CONFIG.abyssDeathY ?? 3960;
+    return curArena?.abyssDeathY ?? 3960;
   }
   if (arenaKey === 'ARENA_2') {
     if (typeof curArena?.acidSurge?.currentY === 'number') return curArena.acidSurge.currentY;
@@ -225,20 +231,6 @@ function getAbyssResetY(arenaKey, curArena) {
     return Math.max(baseH + 80, (curArena?.recyclerY ?? baseH) + 40);
   }
   return (curArena?.height || 1600) + 180;
-}
-
-function getLiveA1Covers() {
-  if (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS)) {
-    const out = [];
-    for (let i = 0; i < window.ARENA_PLATFORMS.length; i++) {
-      const p = window.ARENA_PLATFORMS[i];
-      if (p && p.isCover && p.solid !== false && p.intact !== false && (p.hp === undefined || p.hp > 0)) {
-        out.push(p);
-      }
-    }
-    if (out.length > 0) return out;
-  }
-  return ARENA_1_COVERS;
 }
 
 function pushFlareSmokePuff(x, y, vx, vy, radius, color, maxLife) {
@@ -400,9 +392,11 @@ function stepFlareSubstep(flare, subFrames, arenaKey, curArena) {
     flare.vx = -Math.abs(flare.vx) * TACTICAL_FLARE_CONFIG.restitution;
   }
 
-  if (arenaKey === 'ARENA_1') {
-    for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
-      const m = ARENA_1_MOUNTAINS[i];
+  const hasClosedPolys = hasActiveClosedPolygons();
+  if (hasClosedPolys) {
+    const polyPlats = getActivePolygonPlatforms();
+    for (let i = 0; i < polyPlats.length; i++) {
+      const m = polyPlats[i];
       if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
       const b = m._polyBounds;
       if (b) {
@@ -428,7 +422,7 @@ function stepFlareSubstep(flare, subFrames, arenaKey, curArena) {
       }
     }
 
-    const covers = getLiveA1Covers();
+    const covers = getActivePolygonCovers();
     for (let i = 0; i < covers.length; i++) {
       const cov = covers[i];
       if (!cov || cov.solid === false || cov.intact === false || (cov.hp !== undefined && cov.hp <= 0)) continue;
@@ -441,7 +435,9 @@ function stepFlareSubstep(flare, subFrames, arenaKey, curArena) {
         }
       }
     }
-  } else {
+  }
+
+  if (arenaKey !== 'ARENA_1') {
     const activePlats = ARENA_PLATFORMS || [];
     const groundY = (arenaKey === 'ARENA_3' && typeof getRiverbankGroundY === 'function')
       ? getRiverbankGroundY(flare.x)
@@ -451,6 +447,7 @@ function stepFlareSubstep(flare, subFrames, arenaKey, curArena) {
       const plat = activePlats[i];
       if (!plat || plat.solid === false || plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
       if (plat.intact === false || plat.destroyed || (typeof plat.hp === 'number' && plat.hp <= 0)) continue;
+      if (hasClosedPolys && (plat.isClosedPolygon || plat.isCover)) continue;
       if (arenaKey === 'ARENA_3' && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) {
         continue;
       }
@@ -702,16 +699,18 @@ export function drawHandheldTacticalFlare(ctx, x, y, scale = 1.0, facing = 1, fl
 
 function tracePreviewSegmentHit(x1, y1, x2, y2, arenaKey, groundY) {
   let best = null;
-  if (arenaKey === 'ARENA_1') {
-    for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
-      const m = ARENA_1_MOUNTAINS[i];
+  const hasClosedPolys = hasActiveClosedPolygons();
+  if (hasClosedPolys) {
+    const polyPlats = getActivePolygonPlatforms();
+    for (let i = 0; i < polyPlats.length; i++) {
+      const m = polyPlats[i];
       if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
       const hit = getSegmentPolygonIntersection(x1, y1, x2, y2, m.polygon, m._polyBounds || null);
       if (hit && hit.hit && (!best || hit.t < best.t)) {
         best = hit;
       }
     }
-    return best;
+    if (arenaKey === 'ARENA_1') return best;
   }
 
   const plats = ARENA_PLATFORMS || [];
@@ -719,6 +718,7 @@ function tracePreviewSegmentHit(x1, y1, x2, y2, arenaKey, groundY) {
     const plat = plats[i];
     if (!plat || plat.solid === false || plat.ignoreProjectiles || plat.isVine) continue;
     if (plat.intact === false || plat.destroyed || (typeof plat.hp === 'number' && plat.hp <= 0)) continue;
+    if (hasClosedPolys && plat.isClosedPolygon) continue;
     if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
       const hit = getSegmentPolygonIntersection(x1, y1, x2, y2, plat.polygon, plat._polyBounds || null);
       if (hit && hit.hit && (!best || hit.t < best.t)) {

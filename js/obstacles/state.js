@@ -70,6 +70,13 @@ export function spawnObstacleSparks(x, y, nx = 0, ny = -1, count = 4) {
 }
 
 import { normalizeObstacleType, isBottomAnchored } from './palette.js';
+import {
+  refreshActivePolygonCache as _refreshPolygonCacheInDAG,
+  getActivePolygonPlatforms,
+  getActivePolygonCovers,
+  hasActiveClosedPolygons
+} from './polygonCollision.js';
+export { getActivePolygonPlatforms, getActivePolygonCovers, hasActiveClosedPolygons };
 
 /**
  * Znajduje najbliższą powierzchnię (platformę, grunt lub przeszkodę) pod dolną krawędzią obiektu w zasięgu snapThreshold.
@@ -363,9 +370,18 @@ if (_initArena && Array.isArray(_initArena.customObjects)) {
 }
 export const arenaScore = { cyan: 0, orange: 0 };
 
+export function refreshActivePolygonCache(arenaObj = null) {
+  const cur = arenaObj || (typeof getActiveArena === 'function' ? getActiveArena() : null);
+  _refreshPolygonCacheInDAG(ARENA_PLATFORMS, cur);
+}
+
+refreshActivePolygonCache(_initArena);
+
 // Subskrypcja zmian areny dla natychmiastowej synchronizacji platform i obiektów
 onArenaChange((newArena) => {
-  if (newArena && (newArena.id === 'arena-5' || newArena.id === 'ARENA_5')) {
+  if (newArena && (newArena.id === 'arena-1' || newArena.id === 'ARENA_1')) {
+    activeArenaId = 'ARENA_1';
+  } else if (newArena && (newArena.id === 'arena-5' || newArena.id === 'ARENA_5')) {
     activeArenaId = 'ARENA_5';
   } else if (newArena && (newArena.id === 'arena-4' || newArena.id === 'ARENA_4')) {
     activeArenaId = 'ARENA_4';
@@ -391,6 +407,7 @@ onArenaChange((newArena) => {
   }
 
   GROUND_BARRICADES.length = 0;
+  refreshActivePolygonCache(newArena);
 });
 
 registerWorldObstacles(ARENA_PLATFORMS, customObstacles, {
@@ -464,8 +481,15 @@ export function resetArena() {
     }
     ARENA_PLATFORMS.push(...ARENA_3_PLATFORMS);
   } else {
-    ARENA_PLATFORMS.push(...JSON.parse(JSON.stringify(arenaSnapshot.arena2Platforms)));
-    if (typeof resetArena2Bridges === 'function') resetArena2Bridges();
+    const curArenaElse = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const hasClosedPolysElse = Boolean(curArenaElse && Array.isArray(curArenaElse.platforms) && curArenaElse.platforms.some(p => p && p.isClosedPolygon));
+    if (hasClosedPolysElse) {
+      if (typeof curArenaElse.reset === 'function') curArenaElse.reset();
+      ARENA_PLATFORMS.push(...curArenaElse.platforms);
+    } else {
+      ARENA_PLATFORMS.push(...JSON.parse(JSON.stringify(arenaSnapshot.arena2Platforms)));
+      if (typeof resetArena2Bridges === 'function') resetArena2Bridges();
+    }
   }
 
   for (const cb of _arenaResetCallbacks) {
@@ -481,6 +505,7 @@ export function resetArena() {
   }
 
   const curArenaReset = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  refreshActivePolygonCache(curArenaReset);
   const resetGroundY = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS')
     ? (curArenaReset?.mainDeckY ?? 2100)
     : ((activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER')
@@ -513,6 +538,7 @@ if (typeof world !== 'undefined' && world) {
       if (Array.isArray(v)) {
         ARENA_PLATFORMS.length = 0;
         ARENA_PLATFORMS.push(...v);
+        refreshActivePolygonCache();
       }
     },
     configurable: true
@@ -571,8 +597,13 @@ export function switchArena(arenaId, playerObj, botObj) {
   GROUND_BARRICADES.length = 0;
   customObstacles.length = 0;
 
+  const hasClosedPolyPlatforms = Boolean(
+    currentArena &&
+    Array.isArray(currentArena.platforms) &&
+    currentArena.platforms.some(p => p && p.isClosedPolygon)
+  );
   if (currentArena && Array.isArray(currentArena.platforms)) {
-    if (activeArenaId === 'ARENA_5' || activeArenaId === 'ARENA_1') {
+    if (activeArenaId === 'ARENA_5' || activeArenaId === 'ARENA_1' || hasClosedPolyPlatforms) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     } else {
       const rawPlats = (activeArenaId === 'ARENA_2' && arenaSnapshot?.arena2Platforms)
@@ -593,6 +624,7 @@ export function switchArena(arenaId, playerObj, botObj) {
       if (rR) rR.surfacePoints = RIGHT_OVAL_POINTS;
     }
   }
+  refreshActivePolygonCache(currentArena);
 
   if (currentArena && Array.isArray(currentArena.customObjects)) {
     customObstacles.push(...currentArena.customObjects);
@@ -644,6 +676,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     if (currentArena && Array.isArray(currentArena.platforms)) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     }
+    refreshActivePolygonCache(currentArena);
 
     const deckY = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : 2100;
     initDeathmatch(playerObj, activeBots, rPlayer);
@@ -666,6 +699,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     if (currentArena && Array.isArray(currentArena.platforms)) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     }
+    refreshActivePolygonCache(currentArena);
 
     if (typeof window !== 'undefined' && window.camera && !window.isMenuShowcase) {
       const cW = getCanvasLogicalWidth();
@@ -701,6 +735,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     if (currentArena && Array.isArray(currentArena.platforms)) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     }
+    refreshActivePolygonCache(currentArena);
 
     const isA4 = (currentArena?.id === 'arena-4' || currentArena?.alias === 'OBSIDIAN_CALDERA' || currentArena?.alias === 'CALDERA' || currentArena?.alias === 'OBSIDIAN' || currentArena?.alias === 'OFFSHORE_RIG' || currentArena?.alias === 'USS_TITAN' || currentArena?.alias === 'TITAN' || currentArena?.alias === 'OIL_RIG_TYPHOON' || currentArena?.alias === 'TYPHOON' || currentArena?.alias === 'ARES_ORBITAL_STATION');
     const deckY = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : (isA4 ? 1040 : 820);
@@ -722,6 +757,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     if (currentArena && Array.isArray(currentArena.platforms)) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     }
+    refreshActivePolygonCache(currentArena);
 
     initDeathmatch(playerObj, activeBots, rPlayer);
     const isFFA3 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (deathmatchState && deathmatchState.mode === 'FFA');

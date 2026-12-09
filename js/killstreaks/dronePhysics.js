@@ -6,8 +6,13 @@
 // ZERO alokacji w petli klatki, czysty DAG, ZERO EMOJIS.
 // =============================================================================
 
-import { ARENA_1_MOUNTAINS } from '../arenas/arena1/layout.js';
-import { ARENA_PLATFORMS, getActiveArena, activeArenaId } from '../obstacles.js';
+import {
+  ARENA_PLATFORMS,
+  getActiveArena,
+  activeArenaId,
+  getActivePolygonPlatforms,
+  hasActiveClosedPolygons
+} from '../obstacles.js';
 import { pointInPolygon } from '../obstacles/polygonCollision.js';
 
 export const DRONE_FLIGHT_CONFIG = Object.freeze({
@@ -65,16 +70,11 @@ function clamp(val, minVal, maxVal) {
   return val < minVal ? minVal : (val > maxVal ? maxVal : val);
 }
 
-function isArena1Active() {
-  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
-  const aid = curArena?.id || activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : null);
-  return (aid === 'arena-1' || aid === 'ARENA_1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-}
-
-function isPointInsideArena1Solid(px, py, radius) {
+function isPointInsideClosedPolygons(px, py, radius) {
   const r = radius > 0 ? radius : 0;
-  for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
-    const m = ARENA_1_MOUNTAINS[i];
+  const polyPlats = getActivePolygonPlatforms();
+  for (let i = 0; i < polyPlats.length; i++) {
+    const m = polyPlats[i];
     const poly = m && m.polygon;
     if (!Array.isArray(poly) || poly.length < 3) continue;
     const b = m._polyBounds;
@@ -87,19 +87,6 @@ function isPointInsideArena1Solid(px, py, radius) {
         pointInPolygon(px, py + r, poly) ||
         pointInPolygon(px, py - r, poly)
       ) {
-        return true;
-      }
-    }
-  }
-  const plats = ARENA_PLATFORMS;
-  if (Array.isArray(plats)) {
-    for (let i = 0; i < plats.length; i++) {
-      const p = plats[i];
-      if (!p || !p.isCover || p.solid === false || p.intact === false || (p.hp !== undefined && p.hp <= 0)) continue;
-      const w = p.w ?? p.width ?? 0;
-      const h = p.h ?? p.height ?? 0;
-      if (w <= 0 || h <= 0 || typeof p.y !== 'number') continue;
-      if (px + r > p.x && px - r < p.x + w && py + r > p.y && py - r < p.y + h) {
         return true;
       }
     }
@@ -128,8 +115,8 @@ function isPointInsideGenericSolid(px, py, radius) {
 }
 
 export function isDronePointBlocked(px, py, radius = DRONE_FLIGHT_CONFIG.droneRadius) {
-  if (isArena1Active()) {
-    return isPointInsideArena1Solid(px, py, radius);
+  if (hasActiveClosedPolygons() && isPointInsideClosedPolygons(px, py, radius)) {
+    return true;
   }
   return isPointInsideGenericSolid(px, py, radius);
 }

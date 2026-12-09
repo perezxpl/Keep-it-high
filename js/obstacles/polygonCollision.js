@@ -7,6 +7,49 @@
 // krawedz wielokata jest chodzona, gdy jej zewnetrzna normalna ma ny < -0.62 (nachylenie <= ~51.7 deg)
 export const WALKABLE_POLYGON_NY_THRESHOLD = -0.62;
 
+// Prealokowany, bezalokacyjny provider wielokatow i oslon aktywnej areny (0 importow, 0 cykli DAG)
+const _activePolygonPlatforms = [];
+const _activePolygonCovers = [];
+let _hasActiveClosedPolygons = false;
+let _activePolygonArenaId = null;
+
+export function refreshActivePolygonCache(platforms = null, arenaObj = null) {
+  _activePolygonPlatforms.length = 0;
+  _activePolygonCovers.length = 0;
+  if (Array.isArray(platforms)) {
+    for (let i = 0; i < platforms.length; i++) {
+      const p = platforms[i];
+      if (p && p.isClosedPolygon && Array.isArray(p.polygon) && p.polygon.length >= 3) {
+        _activePolygonPlatforms.push(p);
+      }
+    }
+  }
+  if (arenaObj && Array.isArray(arenaObj.covers)) {
+    for (let i = 0; i < arenaObj.covers.length; i++) {
+      const c = arenaObj.covers[i];
+      if (c) _activePolygonCovers.push(c);
+    }
+  }
+  _activePolygonArenaId = arenaObj?.id || null;
+  _hasActiveClosedPolygons = _activePolygonPlatforms.length > 0;
+}
+
+export function getActivePolygonPlatforms() {
+  return _activePolygonPlatforms;
+}
+
+export function getActivePolygonCovers() {
+  return _activePolygonCovers;
+}
+
+export function hasActiveClosedPolygons() {
+  return _hasActiveClosedPolygons;
+}
+
+export function getActivePolygonArenaId() {
+  return _activePolygonArenaId;
+}
+
 export function computePolygonBounds(poly) {
   if (!Array.isArray(poly) || poly.length === 0) {
     return { minX: 0, maxX: 0, minY: 0, maxY: 0 };

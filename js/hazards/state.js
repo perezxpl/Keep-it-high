@@ -5,8 +5,6 @@
 // =========================================================================
 
 import {
-  ARENA_1_MOUNTAINS,
-  ARENA_1_COVERS,
   ARENA_1_WATERFALL,
   ARENA_1_CONFIG,
   samplePolylineY
@@ -14,7 +12,11 @@ import {
 import {
   WALKABLE_POLYGON_NY_THRESHOLD,
   getPolygonEdgeOutwardNormal,
-  resolveAABBvsClosedPolygon
+  resolveAABBvsClosedPolygon,
+  getActivePolygonPlatforms,
+  getActivePolygonCovers,
+  hasActiveClosedPolygons,
+  getActivePolygonArenaId
 } from '../obstacles/polygonCollision.js';
 
 export const BARREL_TYPES = {
@@ -164,14 +166,21 @@ const ARENA_1_BARREL_ANCHORS = [
   { id: 'a1_barrel_se_massif',    type: 'TOXIC',     mountainId: 'a1_se_massif',       cx: 3165 }
 ];
 
-function buildArena1BarrelSpawns() {
+function buildArena1BarrelSpawns(targetArr = []) {
   const halfW = BARREL_CONFIG.WIDTH * 0.5;
   const h = BARREL_CONFIG.HEIGHT;
-  const result = [];
+  const result = targetArr;
+  result.length = 0;
+
+  if (!hasActiveClosedPolygons()) return result;
+  const polyPlats = getActivePolygonPlatforms();
+  const covers = getActivePolygonCovers();
+  const aid = getActivePolygonArenaId();
+  const isA1Active = aid === 'ARENA_1' || aid === 'arena-1' || aid === 'HALLELUJAH_MOUNTAINS';
 
   for (let i = 0; i < ARENA_1_BARREL_ANCHORS.length; i++) {
     const def = ARENA_1_BARREL_ANCHORS[i];
-    const mtn = ARENA_1_MOUNTAINS.find((m) => m.id === def.mountainId);
+    const mtn = polyPlats.find((m) => m.id === def.mountainId);
     if (!mtn || !Array.isArray(mtn.surfacePoints) || mtn.surfacePoints.length < 2) continue;
 
     const yL = samplePolylineY(mtn.surfacePoints, def.cx - halfW);
@@ -184,20 +193,20 @@ function buildArena1BarrelSpawns() {
     const bx = Math.round(def.cx - halfW);
     const by = Math.round(baseY - h);
 
-    // Ochrona przed kolizja z glazami ARENA_1_COVERS (min 28px odstepu)
+    // Ochrona przed kolizja z glazami i oslonami aktywnej areny (min 28px odstepu)
     let blocked = false;
-    for (let c = 0; c < ARENA_1_COVERS.length; c++) {
-      const cov = ARENA_1_COVERS[c];
-      if (bx + BARREL_CONFIG.WIDTH + 28 > cov.x && bx - 28 < cov.x + cov.w &&
-          by + h + 28 > cov.y && by - 28 < cov.y + cov.h) {
+    for (let c = 0; c < covers.length; c++) {
+      const cov = covers[c];
+      if (bx + BARREL_CONFIG.WIDTH + 28 > cov.x && bx - 28 < cov.x + (cov.w ?? cov.width ?? 40) &&
+          by + h + 28 > cov.y && by - 28 < cov.y + (cov.h ?? cov.height ?? 20)) {
         blocked = true;
         break;
       }
     }
     if (blocked) continue;
 
-    // Ochrona przed wodospadem Wschodniego Klifu
-    if (ARENA_1_WATERFALL &&
+    // Ochrona przed wodospadem Wschodniego Klifu (wylacznie gdy aktywna jest ARENA_1)
+    if (isA1Active && ARENA_1_WATERFALL &&
         bx + BARREL_CONFIG.WIDTH + 28 > ARENA_1_WATERFALL.x &&
         bx - 28 < ARENA_1_WATERFALL.x + ARENA_1_WATERFALL.w &&
         by + h > ARENA_1_WATERFALL.topY - 40) {
@@ -233,8 +242,8 @@ function buildArena1BarrelSpawns() {
  * Arena 5 (Tetris) ma pustą tablicę: beczki pojawiają się tam wyłącznie dynamicznie na klockach wieży!
  */
 export const ARENA_BARREL_SPAWNS = {
-  // Arena 1 - Gory Alleluja (8 taktycznych kotwic dynamicznie osadzonych na 9 poligonach gor)
-  'arena-1': buildArena1BarrelSpawns(),
+  // Arena 1 - Gory Alleluja (8 taktycznych kotwic dynamicznie osadzonych na poligonach przy initHazardsForArena)
+  'arena-1': [],
   // Arena 2 - Toksyczna Rafineria / Sektor X
   'arena-2': [
     { type: 'TOXIC',     x: 450,  y: 384, id: 'a2_barrel_bastion_a' }, // Bastion Górny A (Lewy)
@@ -261,6 +270,10 @@ export const ARENA_BARREL_SPAWNS = {
   // Arena 5 - Prefabrykator Orbitalny (Tetris): CZYSTY SZYB (Zero stałych platform!)
   'arena-5': []
 };
+
+export function refreshArena1BarrelSpawns() {
+  return buildArena1BarrelSpawns(ARENA_BARREL_SPAWNS['arena-1']);
+}
 
 export const hazardsState = {
   barrels: [],
