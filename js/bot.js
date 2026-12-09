@@ -15,7 +15,8 @@ import {
   hasAnyAliveEnemy,
   fillBotModeInputs,
   resolveBotModeObjective,
-  updateCornerEscapeAndAllySeparation
+  updateCornerEscapeAndAllySeparation,
+  evaluateArena2AcidEscapeTarget
 } from './botNavigation.js';
 import {
   ensureBotBrainState,
@@ -712,7 +713,23 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     brain.barrelRollAccepted = brain.barrelOppActive && (Math.random() < (diffCfg.barrelHuntChance || 0));
   }
 
+  const acidHazardY = (isA2 && ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number')
+    ? ACID_SURGE_SYSTEM.currentY
+    : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 2160);
+
   updateBotAwarenessAndReaction(botTarget, targetEnemy, brain, diffCfg);
+  const a2Escape = isA2
+    ? evaluateArena2AcidEscapeTarget(botTarget, curArenaObj, brain, brain._a2EscapeScratch || (brain._a2EscapeScratch = { shouldEscape: false, targetX: 2000, targetY: 960, useAirflow: false, preferJetpack: false }))
+    : null;
+  if (a2Escape && a2Escape.shouldEscape) {
+    brain.hazardActive = true;
+    brain.hazardType = 'ACID';
+    brain.hazardX = a2Escape.targetX;
+    brain.hazardY = acidHazardY;
+    brain.hazardRadius = 400;
+    brain.hazardSafeDir = a2Escape.targetX >= botCenterX ? 1 : -1;
+    brain.hazardUrgency = 2;
+  }
   if (brain.hazardActive) brain.hazardDelayCounter++;
   else brain.hazardDelayCounter = 0;
 
@@ -738,9 +755,6 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   );
 
   // Priorytety maszyny stanow: RECOVER > EVADE_HAZARD > UNSTUCK > LOOT > ENGAGE/FLANK > PATROL
-  const acidHazardY = (isA2 && ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number')
-    ? ACID_SURGE_SYSTEM.currentY
-    : ((ARENA_2_CONFIG && ARENA_2_CONFIG.hazardZoneY) || 2160);
   const jetMax = botTarget.jetMax || 100;
   const curFuel = botTarget.jetFuel || 0;
   const isAirborne = botTarget.isJumping || !botTarget.onGround;
@@ -822,12 +836,17 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   } else {
     brain.rescueActive = false;
 
-    if (brain.hazardActive && brain.hazardDelayCounter >= (diffCfg.hazardDelayFrames || 0)) {
+    if (brain.hazardActive && (brain.hazardDelayCounter >= (diffCfg.hazardDelayFrames || 0) || (a2Escape && a2Escape.shouldEscape))) {
       brain.state = 'EVADE_HAZARD';
       brain.verticalFlankMode = 'NONE';
       brain.gapCrossTimer = 0;
-      targetX = botCenterX + (brain.hazardSafeDir || 1) * 260;
-      targetY = (brain.hazardType === 'ACID') ? 420 : botTarget.y;
+      if (a2Escape && a2Escape.shouldEscape) {
+        targetX = a2Escape.targetX;
+        targetY = a2Escape.targetY;
+      } else {
+        targetX = botCenterX + (brain.hazardSafeDir || 1) * 260;
+        targetY = (brain.hazardType === 'ACID') ? 420 : botTarget.y;
+      }
     } else if (activeGapCrossFinal) {
       brain.state = (targetEnemy && !targetEnemy.isDead) ? 'FLANK' : 'PATROL';
       brain.verticalFlankMode = 'GAP_CROSS';
@@ -1017,7 +1036,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       if (edgeStatus === 'DROP_TO_LEDGE') {
         const allowIntentionalDrop = !!(
           brain.verticalFlankMode === 'DROP_DOWN' ||
-          brain.state === 'EVADE_HAZARD' ||
+          (brain.state === 'EVADE_HAZARD' && brain.hazardType !== 'ACID') ||
           (targetEnemy && !targetEnemy.isDead && targetEnemy.y > botTarget.y + 85) ||
           (brain.state === 'FLANK' && targetY > botTarget.y + 75)
         );

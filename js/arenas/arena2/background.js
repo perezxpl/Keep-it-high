@@ -7,14 +7,17 @@
 
 import {
   ARENA_2_CONFIG,
-  ARENA_2_EMERGENCY_BEACONS
+  ARENA_2_EMERGENCY_BEACONS,
+  ARENA_2_SLUICE_BAYS
 } from './layout.js';
 import {
   ACID_SURGE_SYSTEM,
-  _industrialDust
+  _industrialDust,
+  getAcidSurfaceY
 } from './state.js';
 import {
-  drawSewerPipes
+  drawSewerPipes,
+  drawToxicCascadeStream
 } from './sewerPipes.js';
 import {
   getCanvasLogicalWidth,
@@ -31,13 +34,6 @@ let _bgCacheBuilds = 0;
 let _cachedTurbineCasingCanvas = null;
 let _cachedTurbineRotorCanvas = null;
 let _lastBeaconsTime = -1;
-
-const SLUICE_BAYS = [
-  { x: 340,  y: 520,  w: 220, h: 980 },
-  { x: 1120, y: 480,  w: 240, h: 1020 },
-  { x: 2640, y: 480,  w: 240, h: 1020 },
-  { x: 3440, y: 520,  w: 220, h: 980 }
-];
 
 function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -250,7 +246,11 @@ export function drawMonumentalCenterTurbine(ctx, time, camera) {
   const fanCenterX = 2000;
   const fanCenterY = 1080;
   const fanRadius = 420;
-  const rotation = time * 0.45;
+  const hasDynamicAngle = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.turbineAngle === 'number');
+  const rotation = hasDynamicAngle ? ACID_SURGE_SYSTEM.turbineAngle : (time * 0.45);
+  const turbPower = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.turbinePower === 'number')
+    ? ACID_SURGE_SYSTEM.turbinePower
+    : 0;
 
   if (camera) {
     const camZoom = camera.zoom || 1;
@@ -267,8 +267,16 @@ export function drawMonumentalCenterTurbine(ctx, time, camera) {
   if (!_cachedTurbineCasingCanvas || !_cachedTurbineRotorCanvas) return;
 
   ctx.save();
-  ctx.globalAlpha = 0.72;
+  ctx.globalAlpha = 0.72 + turbPower * 0.14;
   ctx.drawImage(_cachedTurbineCasingCanvas, fanCenterX - 450, fanCenterY - 450);
+
+  if (turbPower > 0.04) {
+    ctx.strokeStyle = `rgba(56, 189, 248, ${0.22 * turbPower})`;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(fanCenterX, fanCenterY, fanRadius - 14, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   ctx.save();
   ctx.translate(fanCenterX, fanCenterY);
@@ -286,8 +294,8 @@ export function drawRotatingHazardBeacons(ctx, time, camera, force = false) {
   ctx.save();
 
   const state = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.state : 'CALM';
-  const isAlarm = (state === 'WARNING' || state === 'RISING');
-  const rotSpeed = isAlarm ? 8.4 : 3.8;
+  const isAlarm = (state === 'WARNING' || state === 'RISING' || state === 'FLOODED');
+  const rotSpeed = (state === 'WARNING' || state === 'RISING') ? 9.6 : (isAlarm ? 6.8 : 3.8);
 
   const beamLength = 165;
   const spread = 45 * Math.PI / 180;
@@ -370,21 +378,87 @@ export function drawRotatingHazardBeacons(ctx, time, camera, force = false) {
   ctx.restore();
 }
 
-function drawRecessedSluiceBays(ctx, camera) {
+function drawRecessedSluiceBays(ctx, time, camera) {
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
   const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;
   const vLeft = camX - 100;
   const vRight = camX + (canvasW / camZoom) + 100;
 
-  for (let i = 0; i < SLUICE_BAYS.length; i++) {
-    const bay = SLUICE_BAYS[i];
+  const st = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.state : 'CALM';
+  const isAlarm = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED');
+  const gateOpen = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.sluiceOpen === 'number')
+    ? ACID_SURGE_SYSTEM.sluiceOpen
+    : (isAlarm ? 1.0 : 0.0);
+  const streamInt = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.sluiceStreamIntensity === 'number')
+    ? ACID_SURGE_SYSTEM.sluiceStreamIntensity
+    : (st === 'WARNING' ? 0.72 : (isAlarm ? 1.0 : 0.0));
+
+  for (let i = 0; i < ARENA_2_SLUICE_BAYS.length; i++) {
+    const bay = ARENA_2_SLUICE_BAYS[i];
     if (bay.x + bay.w < vLeft || bay.x > vRight) continue;
+
     ctx.fillStyle = 'rgba(7, 12, 18, 0.36)';
     ctx.fillRect(bay.x, bay.y, bay.w, bay.h);
     ctx.strokeStyle = 'rgba(30, 44, 58, 0.42)';
     ctx.lineWidth = 3;
     ctx.strokeRect(bay.x, bay.y, bay.w, bay.h);
+
+    // Komora zrzutowa z animowanymi zasuwami (otwierana fizycznie w WARNING/RISING/FLOODED)
+    const chuteW = Math.round(bay.w * 0.56);
+    const chuteH = 74;
+    const chuteX = bay.streamX - chuteW * 0.5;
+    const chuteTopY = bay.chuteY - chuteH;
+
+    ctx.fillStyle = '#04080d';
+    ctx.fillRect(chuteX, chuteTopY, chuteW, chuteH);
+    if (gateOpen > 0.05) {
+      ctx.fillStyle = `rgba(16, 185, 129, ${0.26 * gateOpen})`;
+      ctx.fillRect(chuteX + 6, chuteTopY + 6, chuteW - 12, chuteH - 10);
+    }
+
+    // Dwie rozsuwane zasuwy pancerne
+    const halfDoorW = chuteW * 0.5;
+    const slide = gateOpen * (halfDoorW - 8);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(chuteX - slide, chuteTopY, halfDoorW, chuteH);
+    ctx.fillRect(chuteX + halfDoorW + slide, chuteTopY, halfDoorW, chuteH);
+
+    // Paski ostrzegawcze na zasuwach
+    ctx.fillStyle = isAlarm ? '#f59e0b' : '#475569';
+    ctx.fillRect(chuteX - slide + halfDoorW - 6, chuteTopY + 4, 4, chuteH - 8);
+    ctx.fillRect(chuteX + halfDoorW + slide + 2, chuteTopY + 4, 4, chuteH - 8);
+
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(chuteX, chuteTopY, chuteW, chuteH);
+
+    // Kogut alarmowy nad sluza
+    const flash = isAlarm ? (0.45 + 0.55 * Math.sin(time * 16.0 + i * 1.4)) : 0.15;
+    ctx.fillStyle = isAlarm ? `rgba(239, 68, 68, ${flash})` : 'rgba(100, 116, 139, 0.45)';
+    ctx.beginPath();
+    ctx.arc(bay.streamX, chuteTopY - 12, isAlarm ? 6.5 : 4.0, 0, Math.PI * 2);
+    ctx.fill();
+    if (isAlarm && flash > 0.65) {
+      ctx.fillStyle = `rgba(254, 202, 202, ${flash})`;
+      ctx.beginPath();
+      ctx.arc(bay.streamX, chuteTopY - 12, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Gruba, jasna struga kwasu lejacego sie ze sluzy az do tafli currentY
+    if (streamInt > 0.03) {
+      const surfaceY = getAcidSurfaceY(bay.streamX, time);
+      drawToxicCascadeStream(
+        ctx,
+        bay.streamX,
+        bay.chuteY - 4,
+        surfaceY,
+        bay.streamWidth * streamInt,
+        time,
+        streamInt
+      );
+    }
   }
 }
 
@@ -470,7 +544,7 @@ export function drawArena2Background(ctx, camera) {
   ctx.scale(zoom, zoom);
   ctx.translate(-camX, -camY);
 
-  drawRecessedSluiceBays(ctx, camera);
+  drawRecessedSluiceBays(ctx, time, camera);
   drawMonumentalCenterTurbine(ctx, time, camera);
   drawSewerPipes(ctx, time, camera);
   drawRotatingHazardBeacons(ctx, time, camera);

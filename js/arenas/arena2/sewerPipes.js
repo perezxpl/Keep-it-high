@@ -7,6 +7,7 @@
 // =========================================================================
 
 import { getAcidSurfaceY, ACID_SURGE_SYSTEM } from './state.js';
+import { ARENA_2_SLUICE_BAYS } from './layout.js';
 
 /**
  * Konfiguracja 3 symetrycznych par potężnych kolektorów ściekowych (łącznie 6 rur)
@@ -231,19 +232,26 @@ function drawSingleSewerPipe(ctx, pipe, time) {
   ctx.fillText(pipe.label, px, nozzleY - 9);
 
   // 5. OBSŁUGA CYKLU ZRZUTU
+  const st = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.state : 'CALM';
+  const surgeActive = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED');
+  const surgeInt = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.sluiceStreamIntensity === 'number')
+    ? ACID_SURGE_SYSTEM.sluiceStreamIntensity
+    : (st === 'WARNING' ? 0.72 : (surgeActive ? 1.0 : 0.0));
+
   const cycleTime = ((time + pipe.phase) % pipe.cycleDuration + pipe.cycleDuration) % pipe.cycleDuration;
   const surfaceY = getAcidSurfaceY(px, time);
-
-  if (cycleTime < pipe.pourDuration) {
-    // Płynna funkcja natężenia przepływu: Smoothstep sinus (łagodne rozpoczęcie i łagodne zakończenie)
+  let cycleInt = 0;
+  if (st !== 'DRAINING' && cycleTime < pipe.pourDuration) {
     const pourProgress = cycleTime / pipe.pourDuration;
     const rawSin = Math.sin(pourProgress * Math.PI);
-    // Smoothstep curve: eliminuje skoki i tworzy płynne napływanie cieczy
-    const intensity = rawSin * rawSin * (3.0 - 2.0 * rawSin);
+    cycleInt = rawSin * rawSin * (3.0 - 2.0 * rawSin);
+  }
+  const intensity = surgeActive ? Math.max(cycleInt, surgeInt) : cycleInt;
 
-    drawToxicCascadeStream(ctx, px, nozzleY, surfaceY, pipe.streamWidth * intensity, time, intensity);
+  if (intensity > 0.02) {
+    const widthScale = surgeActive ? (0.85 + 0.35 * intensity) : intensity;
+    drawToxicCascadeStream(ctx, px, nozzleY, surfaceY, pipe.streamWidth * widthScale, time, intensity);
   } else {
-    // Spoczynek: płynnie skapujące krople
     drawToxicNozzleDrips(ctx, px, nozzleY, surfaceY, time, pipe.phase);
   }
 }
@@ -252,7 +260,7 @@ function drawSingleSewerPipe(ctx, pipe, time) {
  * Rysuje PŁYNNY, laminarny, organiczny strumień zielonego kwasu
  * Bez schodków, bez kanciastych segmentów, z ruchem falującym w dół (zgodnym z grawitacją)
  */
-function drawToxicCascadeStream(ctx, x, startY, endY, streamWidth, time, intensity) {
+export function drawToxicCascadeStream(ctx, x, startY, endY, streamWidth, time, intensity) {
   if (intensity <= 0.01) return;
 
   // Gdy wylot rury zalała wysoka fala kwasu (Y = 600)
@@ -365,6 +373,12 @@ export function drawSewerImpacts(ctx, time, camera) {
   const viewLeft = camX - 100;
   const viewRight = camX + (canvasW / camZoom) + 100;
 
+  const st = (typeof ACID_SURGE_SYSTEM !== 'undefined') ? ACID_SURGE_SYSTEM.state : 'CALM';
+  const surgeActive = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED');
+  const surgeInt = (typeof ACID_SURGE_SYSTEM !== 'undefined' && typeof ACID_SURGE_SYSTEM.sluiceStreamIntensity === 'number')
+    ? ACID_SURGE_SYSTEM.sluiceStreamIntensity
+    : (st === 'WARNING' ? 0.72 : (surgeActive ? 1.0 : 0.0));
+
   for (let i = 0; i < ARENA_2_SEWER_PIPES.length; i++) {
     const pipe = ARENA_2_SEWER_PIPES[i];
 
@@ -374,18 +388,35 @@ export function drawSewerImpacts(ctx, time, camera) {
     }
 
     const cycleTime = ((time + pipe.phase) % pipe.cycleDuration + pipe.cycleDuration) % pipe.cycleDuration;
-    if (cycleTime < pipe.pourDuration) {
+    let cycleInt = 0;
+    if (st !== 'DRAINING' && cycleTime < pipe.pourDuration) {
       const pourProgress = cycleTime / pipe.pourDuration;
       const rawSin = Math.sin(pourProgress * Math.PI);
-      const intensity = rawSin * rawSin * (3.0 - 2.0 * rawSin);
+      cycleInt = rawSin * rawSin * (3.0 - 2.0 * rawSin);
+    }
+    const intensity = surgeActive ? Math.max(cycleInt, surgeInt) : cycleInt;
 
-      if (intensity > 0.02) {
-        const surfaceY = getAcidSurfaceY(pipe.x, time);
-        if (surfaceY > pipe.nozzleY + 8) {
-          drawAcidImpactZone(ctx, pipe.x, surfaceY, pipe.streamWidth * intensity, time, intensity);
-        } else {
-          drawSubmergedNozzleBoil(ctx, pipe.x, surfaceY, time, intensity);
-        }
+    if (intensity > 0.02) {
+      const surfaceY = getAcidSurfaceY(pipe.x, time);
+      const widthScale = surgeActive ? (0.85 + 0.35 * intensity) : intensity;
+      if (surfaceY > pipe.nozzleY + 8) {
+        drawAcidImpactZone(ctx, pipe.x, surfaceY, pipe.streamWidth * widthScale, time, intensity);
+      } else {
+        drawSubmergedNozzleBoil(ctx, pipe.x, surfaceY, time, intensity);
+      }
+    }
+  }
+
+  // Piana i rozbryzgi na tafli kwasu pod otwartymi sluzami zrzutowymi
+  if (surgeInt > 0.04) {
+    for (let i = 0; i < ARENA_2_SLUICE_BAYS.length; i++) {
+      const bay = ARENA_2_SLUICE_BAYS[i];
+      if (bay.streamX + 100 < viewLeft || bay.streamX - 100 > viewRight) continue;
+      const surfaceY = getAcidSurfaceY(bay.streamX, time);
+      if (surfaceY > bay.chuteY + 8) {
+        drawAcidImpactZone(ctx, bay.streamX, surfaceY, bay.streamWidth * surgeInt, time, surgeInt);
+      } else {
+        drawSubmergedNozzleBoil(ctx, bay.streamX, surfaceY, time, surgeInt);
       }
     }
   }

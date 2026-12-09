@@ -96,6 +96,13 @@ export function checkPlayerPlatformLanding(p, groundY) {
     }
   }
 
+  // Sily srodowiskowe aktywnej areny (np. pionowy ciag turbiny i gejzery pary w Arenie 2)
+  if (curArena && typeof curArena.applyAirflowForces === 'function') {
+    if (curArena.applyAirflowForces(p, 1 / 60)) {
+      feetY = p.y + colH;
+    }
+  }
+
   // Obsługa wyrzutni / gejzerów na platformach areny (np. industrial steam vents w tunelu Areny 3)
   if (!isA5) {
     for (const plat of ARENA_PLATFORMS) {

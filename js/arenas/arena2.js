@@ -10,6 +10,9 @@ import {
   ARENA_2_BARRELS,
   ARENA_2_SUPPLY,
   ARENA_2_STEAM_VENTS,
+  ARENA_2_VALVE,
+  ARENA_2_SLUICE_BAYS,
+  ARENA_2_TURBINE_ZONE,
   ACID_SURGE_SYSTEM,
   getAcidSurfaceY,
   _acidSplashParticles,
@@ -25,6 +28,10 @@ import {
   triggerPlayerAcidDeath,
   updateArena2,
   handleArena2BulletHit,
+  handleArena2Explosion,
+  applyArena2AirflowForces,
+  getArena2HazardEscapeState,
+  resetArena2State,
   getActiveHangingPipes
 } from './arena2/state.js';
 import {
@@ -70,15 +77,14 @@ const arena2 = {
   barrels: ARENA_2_BARRELS,
   supply: ARENA_2_SUPPLY,
   steamVents: ARENA_2_STEAM_VENTS,
+  valve: ARENA_2_VALVE,
+  sluiceBays: ARENA_2_SLUICE_BAYS,
+  turbineZone: ARENA_2_TURBINE_ZONE,
   acidSurge: ACID_SURGE_SYSTEM,
   sewerPipes: ARENA_2_SEWER_PIPES,
   customObjects: [],
   reset() {
-    ACID_SURGE_SYSTEM.state = 'CALM';
-    ACID_SURGE_SYSTEM.timer = ACID_SURGE_SYSTEM.durations.calm;
-    ACID_SURGE_SYSTEM.currentY = ACID_SURGE_SYSTEM.baseY;
-    ARENA_2_CONFIG.hazardZoneY = ACID_SURGE_SYSTEM.baseY;
-    ARENA_2_CONFIG.abyssDeathY = ACID_SURGE_SYSTEM.baseY + 100;
+    resetArena2State();
     this.hazardZoneY = ACID_SURGE_SYSTEM.baseY;
     this.abyssDeathY = ACID_SURGE_SYSTEM.baseY + 100;
     _acidSplashParticles.length = 0;
@@ -115,22 +121,13 @@ const arena2 = {
     return false;
   },
   onExplosion(expX, expY, radius) {
-    const rad = radius || 140;
-    const pipes = getActiveHangingPipes();
-    for (let i = 0; i < pipes.length; i++) {
-      const p = pipes[i];
-      if (p && p.hangingPhysics) {
-        const cx = p.x + p.w * 0.5;
-        const cy = p.y;
-        const dist = Math.hypot(expX - cx, expY - cy);
-        if (dist < rad + 120) {
-          const power = Math.max(0, 1 - dist / (rad + 120));
-          p.vy += (expY > cy ? -1 : 1) * power * 4.5;
-          p.vAngle += (expX < cx ? 1 : -1) * power * 0.04;
-        }
-      }
-    }
-    return false;
+    return handleArena2Explosion(expX, expY, radius);
+  },
+  applyAirflowForces(entity, dt) {
+    return applyArena2AirflowForces(entity, dt);
+  },
+  getHazardEscapeState(outState) {
+    return getArena2HazardEscapeState(outState);
   }
 };
 

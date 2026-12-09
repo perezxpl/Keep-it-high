@@ -13,7 +13,11 @@ import {
   getActiveHangingPipes,
   ARENA_2_BARRELS,
   ARENA_2_SUPPLY,
-  ARENA_2_EMERGENCY_BEACONS
+  ARENA_2_EMERGENCY_BEACONS,
+  ARENA_2_VALVE,
+  ARENA_2_STEAM_VENTS,
+  ARENA_2_TURBINE_ZONE,
+  ARENA_2_SLUICE_BAYS
 } from './layout.js';
 
 export * from './layout.js';
@@ -39,6 +43,14 @@ export const ACID_SURGE_SYSTEM = {
   // Maszyna stanów: 'CALM' | 'WARNING' | 'RISING' | 'FLOODED' | 'DRAINING'
   state: 'CALM',
   timer: 30.0,       // Odliczanie (w sekundach)
+
+  // Stany animacji i fizyki srodowiska (Etap 4)
+  sluiceOpen: 0,
+  sluiceStreamIntensity: 0,
+  vortexIntensity: 0,
+  turbinePower: 0,
+  turbineSpeed: 0.45,
+  turbineAngle: 0,
 
   durations: {
     calm: 30.0,      // 30 sekund normalnego stanu
@@ -110,6 +122,10 @@ export const ACID_SURGE_SYSTEM = {
           this.state = 'CALM';
           this.timer = this.durations.calm;
           this.currentY = this.baseY;
+          if (ARENA_2_VALVE.state === 'TRIGGERED') {
+            ARENA_2_VALVE.state = 'COOLDOWN';
+            ARENA_2_VALVE.cooldownTimer = ARENA_2_VALVE.cooldownDuration;
+          }
         }
         break;
       }
@@ -392,127 +408,7 @@ export function updateAcidDeathEffects(dt) {
   }
 }
 
-/**
- * Renderowanie efektów zgonu w kwasie
- */
-export function drawAcidDeathEffects(ctx, time, camera, viewLeft, viewRight) {
-  ctx.save();
 
-  let vL = viewLeft;
-  let vR = viewRight;
-  if (typeof vL !== 'number' || typeof vR !== 'number') {
-    const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
-    const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
-    const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;
-    vL = camX - 100;
-    vR = camX + (canvasW / camZoom) + 100;
-  }
-
-  // A. Emitery wrzenia na tafli kwasu
-  for (let i = 0; i < _acidBoilEmitters.length; i++) {
-    const em = _acidBoilEmitters[i];
-    if (em.x + 80 < vL || em.x - 80 > vR) continue;
-    for (let b = 0; b < em.bubbles.length; b++) {
-      const bub = em.bubbles[b];
-      if (bub.x < vL || bub.x > vR) continue;
-      const surfaceY = getAcidSurfaceY(bub.x, time);
-      const progress = bub.life / bub.maxLife;
-
-      if (progress < 0.70) {
-        const r = bub.maxR * (progress / 0.70);
-        ctx.fillStyle = 'rgba(167, 243, 208, 0.85)';
-        ctx.beginPath();
-        ctx.arc(bub.x, surfaceY - r * 0.5, r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(bub.x - r * 0.3, surfaceY - r * 0.7, r * 0.3, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        const popProg = (progress - 0.70) / 0.30;
-        const ringR = bub.maxR + popProg * 4.0;
-        ctx.strokeStyle = `rgba(110, 231, 183, ${Math.max(0, 0.6 * (1 - popProg))})`;
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.arc(bub.x, surfaceY, ringR, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = `rgba(167, 243, 208, ${Math.max(0, 0.8 * (1 - popProg))})`;
-        for (const dr of bub.droplets) {
-          const dx = bub.x + dr.vx * popProg * 8.0;
-          if (dx < vL || dx > vR) continue;
-          const dy = surfaceY + dr.vy * popProg * 10.0 + 0.5 * 18.0 * popProg * popProg;
-          ctx.beginPath();
-          ctx.arc(dx, dy, dr.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-  }
-
-  // B. Kropelki gejzeru (Acid Splash) - bez ctx.save/restore w pętli
-  for (let i = 0; i < _acidSplashParticles.length; i++) {
-    const sp = _acidSplashParticles[i];
-    if (sp.x < vL || sp.x > vR) continue;
-    ctx.globalAlpha = sp.alpha;
-    ctx.fillStyle = sp.color;
-    ctx.beginPath();
-    ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1.0;
-
-  // C. Wyrzucone bronie / hełmy (Debris)
-  for (let i = 0; i < _acidDebrisList.length; i++) {
-    const d = _acidDebrisList[i];
-    if (d.x + 30 < vL || d.x - 30 > vR) continue;
-    ctx.save();
-    ctx.translate(d.x, d.y);
-    ctx.rotate(d.rot);
-
-    if (d.isHelmet) {
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.arc(0, 0, 7, Math.PI, 0);
-      ctx.lineTo(8, 3);
-      ctx.lineTo(-8, 3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
-      ctx.fillStyle = '#06b6d4';
-      ctx.fillRect(-5, 0, 10, 2.5);
-    } else {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-10, -2.5, 20, 5);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(10, -1.2, 8, 2.4);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-7, 2.5, 4, 6);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(-6, -3, 8, 1.2);
-    }
-
-    ctx.restore();
-  }
-
-  // D. Cząstki ulatującego dymu - bez ctx.save/restore w pętli
-  for (let i = 0; i < _acidSmokeParticles.length; i++) {
-    const sm = _acidSmokeParticles[i];
-    if (sm.x + sm.radius < vL || sm.x - sm.radius > vR) continue;
-    ctx.globalAlpha = Math.max(0, (sm.currentAlpha || 0.4) * 0.45);
-    ctx.fillStyle = sm.color || '#4ade80';
-    ctx.beginPath();
-    ctx.arc(sm.x, sm.y, sm.radius, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1.0;
-
-  ctx.restore();
-}
 
 /**
  * Sprawdza, czy stopy postaci są fizycznie zanurzone w widocznej tafli kwasu (z marginesem zanurzenia)
@@ -609,6 +505,9 @@ export function updateArena2(dt, players) {
 
   // 3. Aktualizacja cząstek efektów zgonu w kwasie (rozbryzgi, wrzenie, dym, balistyka ekwipunku)
   updateAcidDeathEffects(safeDt);
+
+  // 3B. Aktualizacja sluz, turbiny, zaworu awaryjnego oraz prealokowanych pul pary/iskier
+  updateArena2Subsystems(safeDt, players);
 
   if (!Array.isArray(players)) return;
 
@@ -737,21 +636,7 @@ export function updateCeilingPipeSparks(dt) {
   }
 }
 
-export function drawCeilingPipeSparks(ctx, viewLeft, viewRight) {
-  if (!_ceilingPipeSparks || _ceilingPipeSparks.length === 0) return;
-  const vL = (typeof viewLeft === 'number') ? viewLeft : -100;
-  const vR = (typeof viewRight === 'number') ? viewRight : 5000;
-  ctx.save();
-  for (let i = 0; i < _ceilingPipeSparks.length; i++) {
-    const sp = _ceilingPipeSparks[i];
-    if (sp.x < vL || sp.x > vR) continue;
-    const alpha = Math.max(0, 1.0 - sp.life / sp.maxLife);
-    ctx.fillStyle = sp.color;
-    ctx.globalAlpha = alpha;
-    ctx.fillRect(sp.x - 1, sp.y - 1, 2.4, 2.4);
-  }
-  ctx.restore();
-}
+
 
 /**
  * Fizyka dynamicznego uginania, kołysania i sprężystości wiszących platform sufitowych
@@ -906,6 +791,28 @@ export function handleArena2BulletHit(bullet) {
   const y1 = (typeof bullet.prevY === 'number') ? bullet.prevY : bullet.y;
   const x2 = bullet.x;
   const y2 = bullet.y;
+
+  // 0. Interaktywny zawor awaryjnego zrzutu na center_hub
+  if (ARENA_2_VALVE.state === 'READY' && ACID_SURGE_SYSTEM.state === 'CALM') {
+    const vMinX = Math.min(x1, x2);
+    const vMaxX = Math.max(x1, x2);
+    const vMinY = Math.min(y1, y2);
+    const vMaxY = Math.max(y1, y2);
+    if (vMaxX >= ARENA_2_VALVE.x && vMinX <= ARENA_2_VALVE.x + ARENA_2_VALVE.w &&
+        vMaxY >= ARENA_2_VALVE.y && vMinY <= ARENA_2_VALVE.y + ARENA_2_VALVE.h) {
+      const vHit = getRayAABBHit(
+        x1, y1, x2, y2,
+        ARENA_2_VALVE.x, ARENA_2_VALVE.y,
+        ARENA_2_VALVE.x + ARENA_2_VALVE.w, ARENA_2_VALVE.y + ARENA_2_VALVE.h
+      );
+      if (vHit) {
+        const dmg = (typeof bullet.damage === 'number' && bullet.damage > 0) ? bullet.damage : 20;
+        damageArena2Valve(dmg, vHit.x, vHit.y);
+        return true;
+      }
+    }
+  }
+
   const pipes = getActiveHangingPipes();
 
   for (let i = 0; i < pipes.length; i++) {
@@ -970,5 +877,498 @@ export function handleArena2BulletHit(bullet) {
   }
 
   return false;
+}
+
+// =========================================================================
+// 10. ETAP 4: ZAWOR ZRZUTU, CIAG TURBINY, GEJZERY PARY I PULE BEZALOKACYJNE
+// =========================================================================
+
+const NEAR_STEAM_POOL_SIZE = 28;
+export const _nearSurfaceSteamPool = [];
+for (let i = 0; i < NEAR_STEAM_POOL_SIZE; i++) {
+  _nearSurfaceSteamPool.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, r: 5, maxR: 15, life: 0, maxLife: 0.45, alpha: 0.42 });
+}
+
+const VALVE_FX_POOL_SIZE = 24;
+export const _valveFxPool = [];
+for (let i = 0; i < VALVE_FX_POOL_SIZE; i++) {
+  _valveFxPool.push({ active: false, kind: 0, x: 0, y: 0, vx: 0, vy: 0, r: 2.5, maxR: 16, life: 0, maxLife: 0.4, color: '#facc15' });
+}
+
+const GEYSER_STEAM_POOL_SIZE = 36;
+export const _geyserSteamPool = [];
+for (let i = 0; i < GEYSER_STEAM_POOL_SIZE; i++) {
+  _geyserSteamPool.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, r: 7, maxR: 22, life: 0, maxLife: 0.42 });
+}
+
+
+
+let _nearSteamNextIdx = 0;
+let _nearSteamSpawnCd = 0;
+let _valveFxNextIdx = 0;
+let _geyserSteamNextIdx = 0;
+let _geyserEmitCd = 0;
+
+const _airflowScratch = {
+  active: false,
+  type: 'NONE',
+  ax: 0,
+  ay: 0,
+  impulseVx: 0,
+  impulseVy: 0,
+  gravityScale: 1.0,
+  maxUpSpeed: 0,
+  geyserTriggered: false
+};
+
+const _hazardEscapeScratch = {
+  active: false,
+  surgeState: 'CALM',
+  currentY: 2160,
+  peakY: 1480,
+  turbineActive: false,
+  turbineMinX: ARENA_2_TURBINE_ZONE.minX,
+  turbineMaxX: ARENA_2_TURBINE_ZONE.maxX,
+  turbineCenterX: ARENA_2_TURBINE_ZONE.centerX,
+  leftGeyserActive: false,
+  leftGeyserX: ARENA_2_STEAM_VENTS[0] ? ARENA_2_STEAM_VENTS[0].x : 565,
+  leftGeyserY: ARENA_2_STEAM_VENTS[0] ? ARENA_2_STEAM_VENTS[0].y : 1760,
+  rightGeyserActive: false,
+  rightGeyserX: ARENA_2_STEAM_VENTS[1] ? ARENA_2_STEAM_VENTS[1].x : 3435,
+  rightGeyserY: ARENA_2_STEAM_VENTS[1] ? ARENA_2_STEAM_VENTS[1].y : 1760,
+  safeLedgeLeftX: 760,
+  safeLedgeLeftY: 960,
+  safeLedgeCenterX: 2000,
+  safeLedgeCenterY: 1320,
+  safeLedgeRightX: 3240,
+  safeLedgeRightY: 960
+};
+
+function spawnNearSurfaceSteam(x, y, vxScale = 0) {
+  const slot = _nearSurfaceSteamPool[_nearSteamNextIdx];
+  _nearSteamNextIdx = (_nearSteamNextIdx + 1) % NEAR_STEAM_POOL_SIZE;
+  slot.active = true;
+  slot.x = x + (Math.random() - 0.5) * 20;
+  slot.y = y - 2;
+  slot.vx = vxScale * 0.15 + (Math.random() - 0.5) * 0.9;
+  slot.vy = -1.2 - Math.random() * 1.3;
+  slot.r = 4.0 + Math.random() * 3.0;
+  slot.maxR = 13.0 + Math.random() * 6.0;
+  slot.life = 0;
+  slot.maxLife = 0.36 + Math.random() * 0.22;
+  slot.alpha = 0.36 + Math.random() * 0.14;
+}
+
+function spawnValveFx(kind, x, y, vx, vy, maxLife, color) {
+  const slot = _valveFxPool[_valveFxNextIdx];
+  _valveFxNextIdx = (_valveFxNextIdx + 1) % VALVE_FX_POOL_SIZE;
+  slot.active = true;
+  slot.kind = kind;
+  slot.x = x;
+  slot.y = y;
+  slot.vx = vx;
+  slot.vy = vy;
+  slot.r = kind === 1 ? 5.5 : 2.4;
+  slot.maxR = kind === 1 ? 19.0 : 2.6;
+  slot.life = 0;
+  slot.maxLife = maxLife;
+  slot.color = color;
+}
+
+function spawnGeyserSteamPuff(x, y, vyScale = 1.0) {
+  const slot = _geyserSteamPool[_geyserSteamNextIdx];
+  _geyserSteamNextIdx = (_geyserSteamNextIdx + 1) % GEYSER_STEAM_POOL_SIZE;
+  slot.active = true;
+  slot.x = x + (Math.random() - 0.5) * 22;
+  slot.y = y - 4;
+  slot.vx = (Math.random() - 0.5) * 1.4;
+  slot.vy = (-5.5 - Math.random() * 4.5) * vyScale;
+  slot.r = 6.0 + Math.random() * 4.0;
+  slot.maxR = 18.0 + Math.random() * 8.0;
+  slot.life = 0;
+  slot.maxLife = 0.34 + Math.random() * 0.18;
+}
+
+export function isDockSteamGeyserActive(vent) {
+  if (!vent) return false;
+  const st = ACID_SURGE_SYSTEM.state;
+  if (st !== 'WARNING' && st !== 'RISING') return false;
+  return ACID_SURGE_SYSTEM.currentY > (vent.y + 8);
+}
+
+export function triggerArena2EmergencyValve() {
+  ARENA_2_VALVE.state = 'TRIGGERED';
+  ARENA_2_VALVE.hp = 0;
+  ARENA_2_VALVE.hitFlashTimer = 0.25;
+  ARENA_2_VALVE.wheelSpinVel = 24.0;
+
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.8;
+    const spd = 2.6 + Math.random() * 4.2;
+    spawnValveFx(0, ARENA_2_VALVE.cx, ARENA_2_VALVE.cy - 6, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.38, i % 2 === 0 ? '#facc15' : '#fb923c');
+  }
+  for (let i = 0; i < 8; i++) {
+    spawnValveFx(1, ARENA_2_VALVE.cx + (Math.random() - 0.5) * 14, ARENA_2_VALVE.cy - 14, (Math.random() - 0.5) * 2.2, -2.5 - Math.random() * 2.2, 0.55, i % 2 === 0 ? '#4ade80' : '#86efac');
+  }
+
+  if (ACID_SURGE_SYSTEM.state === 'CALM') {
+    ACID_SURGE_SYSTEM.state = 'WARNING';
+    ACID_SURGE_SYSTEM.timer = ACID_SURGE_SYSTEM.durations.warning;
+    playAcidSurgeSiren();
+    if (typeof triggerScreenShake === 'function') {
+      triggerScreenShake(5);
+    }
+  }
+}
+
+export function damageArena2Valve(dmg, hitX, hitY) {
+  if (ARENA_2_VALVE.state !== 'READY' || ACID_SURGE_SYSTEM.state !== 'CALM') return false;
+  const amount = Math.max(1, Number(dmg) || 0);
+  ARENA_2_VALVE.hp = Math.max(0, ARENA_2_VALVE.hp - amount);
+  ARENA_2_VALVE.hitFlashTimer = 0.14;
+  ARENA_2_VALVE.wheelSpinVel += 12.0;
+
+  const sx = typeof hitX === 'number' ? hitX : ARENA_2_VALVE.cx;
+  const sy = typeof hitY === 'number' ? hitY : ARENA_2_VALVE.cy;
+  for (let i = 0; i < 5; i++) {
+    spawnValveFx(0, sx, sy, (Math.random() - 0.5) * 5.0, -1.5 - Math.random() * 3.5, 0.28, '#facc15');
+  }
+
+  if (ARENA_2_VALVE.hp <= 0) {
+    triggerArena2EmergencyValve();
+  }
+  return true;
+}
+
+export function handleArena2Explosion(expX, expY, radius) {
+  const rad = radius || 140;
+  let handled = false;
+
+  if (ARENA_2_VALVE.state === 'READY' && ACID_SURGE_SYSTEM.state === 'CALM') {
+    const distV = Math.hypot(expX - ARENA_2_VALVE.cx, expY - ARENA_2_VALVE.cy);
+    if (distV <= rad + 28) {
+      const dmg = Math.max(35, Math.round(90 * (1 - distV / (rad + 40))));
+      damageArena2Valve(dmg, ARENA_2_VALVE.cx, ARENA_2_VALVE.cy);
+      handled = true;
+    }
+  }
+
+  const pipes = getActiveHangingPipes();
+  for (let i = 0; i < pipes.length; i++) {
+    const p = pipes[i];
+    if (p && p.hangingPhysics) {
+      const cx = p.x + p.w * 0.5;
+      const cy = p.y;
+      const dist = Math.hypot(expX - cx, expY - cy);
+      if (dist < rad + 120) {
+        const power = Math.max(0, 1 - dist / (rad + 120));
+        p.vy += (expY > cy ? -1 : 1) * power * 4.5;
+        p.vAngle += (expX < cx ? 1 : -1) * power * 0.04;
+      }
+    }
+  }
+  return handled;
+}
+
+export function getArena2AirflowImpulse(entity, outImpulse) {
+  const out = outImpulse || _airflowScratch;
+  out.active = false;
+  out.type = 'NONE';
+  out.ax = 0;
+  out.ay = 0;
+  out.impulseVx = 0;
+  out.impulseVy = 0;
+  out.gravityScale = 1.0;
+  out.maxUpSpeed = 0;
+  out.geyserTriggered = false;
+
+  if (!entity || entity.isDead || entity.isAcidDying || (entity.acidDeath && entity.acidDeath.active)) {
+    return out;
+  }
+
+  const ew = entity.w || 24;
+  const eh = entity.h || 70;
+  const cx = entity.x + ew * 0.5;
+  const feetY = (entity.origin === 'bottom') ? entity.y : (entity.y + eh);
+
+  // 1. Gejzery pary na dolnych dokach
+  for (let i = 0; i < ARENA_2_STEAM_VENTS.length; i++) {
+    const vent = ARENA_2_STEAM_VENTS[i];
+    if (!isDockSteamGeyserActive(vent)) continue;
+    if (Math.abs(cx - vent.x) <= 38 && feetY >= vent.y - 150 && feetY <= vent.y + 24) {
+      if (!entity._arena2GeyserCdTimer || entity._arena2GeyserCdTimer <= 0) {
+        out.active = true;
+        out.type = 'GEYSER';
+        out.geyserTriggered = true;
+        out.impulseVy = -17.2;
+        out.impulseVx = (vent.dirX || (vent.x < 2000 ? 1 : -1)) * 5.8;
+        return out;
+      }
+    }
+  }
+
+  // 2. Pionowy komin wiatru centralnej turbiny (X = 1830..2170, Y = 460..1336)
+  const st = ACID_SURGE_SYSTEM.state;
+  const turbineActive = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED');
+  if (turbineActive && cx >= ARENA_2_TURBINE_ZONE.minX && cx <= ARENA_2_TURBINE_ZONE.maxX &&
+      feetY <= ARENA_2_TURBINE_ZONE.bottomY && feetY >= ARENA_2_TURBINE_ZONE.topY) {
+    if (entity.isCrouching || entity.isProne || (entity.dropThroughTimer > 0 && feetY <= 680)) {
+      return out;
+    }
+    const heightSpan = ARENA_2_TURBINE_ZONE.taperY - ARENA_2_TURBINE_ZONE.topY;
+    const heightFactor = feetY >= ARENA_2_TURBINE_ZONE.taperY
+      ? 1.0
+      : Math.max(0.0, (feetY - ARENA_2_TURBINE_ZONE.topY) / heightSpan);
+    const edgeFactor = Math.max(0.45, 1.0 - Math.abs(cx - ARENA_2_TURBINE_ZONE.centerX) / 220);
+    const strength = heightFactor * edgeFactor;
+    if (strength > 0.02) {
+      out.active = true;
+      out.type = 'TURBINE';
+      out.gravityScale = 1.0 - 0.85 * strength;
+      out.ay = -0.62 * strength;
+      out.maxUpSpeed = -6.8 * Math.max(0.35, strength);
+      return out;
+    }
+  }
+
+  return out;
+}
+
+export function applyArena2AirflowForces(entity, dt = 1 / 60) {
+  if (!entity || entity.isDead || entity.isRemote) return false;
+  const safeDt = (typeof dt === 'number' && dt > 0) ? dt : (1 / 60);
+  const frameScale = safeDt * 60;
+
+  if (entity._arena2GeyserCdTimer > 0) {
+    entity._arena2GeyserCdTimer = Math.max(0, entity._arena2GeyserCdTimer - safeDt);
+  }
+
+  const imp = getArena2AirflowImpulse(entity, _airflowScratch);
+  if (!imp.active) return false;
+
+  if (imp.type === 'GEYSER' && imp.geyserTriggered) {
+    entity.vy = Math.min(entity.vy || 0, imp.impulseVy);
+    const dir = imp.impulseVx >= 0 ? 1 : -1;
+    if (dir > 0) entity.vx = Math.max(entity.vx || 0, imp.impulseVx);
+    else entity.vx = Math.min(entity.vx || 0, imp.impulseVx);
+    entity.airVx = entity.vx;
+    entity.y = Math.min(entity.y, 1760 - (entity.h || 70) - 4);
+    entity.onGround = false;
+    entity.isJumping = true;
+    entity.currentPlatform = null;
+    entity.currentGroundY = null;
+    entity._arena2GeyserCdTimer = 0.45;
+    const cx = entity.x + (entity.w || 24) * 0.5;
+    for (let i = 0; i < 6; i++) {
+      spawnGeyserSteamPuff(cx, 1760, 1.35);
+    }
+    return true;
+  }
+
+  if (imp.type === 'TURBINE') {
+    if (entity.rocketBoots && entity.rocketBoots.dashing && entity.rocketBoots.dashType === 'AIR') {
+      return false;
+    }
+    const gravComp = 0.38 * (1.0 - imp.gravityScale) * frameScale;
+    const lift = imp.ay * frameScale;
+    let nextVy = (entity.vy || 0) - gravComp + lift;
+    if (nextVy < imp.maxUpSpeed) {
+      nextVy = Math.min(entity.vy || 0, imp.maxUpSpeed);
+    }
+    entity.vy = nextVy;
+    if (entity.vy < -0.5 && entity.onGround) {
+      entity.y -= 2;
+      entity.onGround = false;
+      entity.isJumping = true;
+      entity.currentPlatform = null;
+      entity.currentGroundY = null;
+    } else if (!entity.onGround && entity.vy < -0.2) {
+      entity.isJumping = true;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+export function getArena2HazardEscapeState(outState) {
+  const out = outState || _hazardEscapeScratch;
+  const st = ACID_SURGE_SYSTEM.state;
+  const active = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED');
+  out.active = active;
+  out.surgeState = st;
+  out.currentY = ACID_SURGE_SYSTEM.currentY;
+  out.peakY = ACID_SURGE_SYSTEM.peakY;
+  out.turbineActive = active;
+  out.turbineMinX = ARENA_2_TURBINE_ZONE.minX;
+  out.turbineMaxX = ARENA_2_TURBINE_ZONE.maxX;
+  out.turbineCenterX = ARENA_2_TURBINE_ZONE.centerX;
+  out.leftGeyserActive = isDockSteamGeyserActive(ARENA_2_STEAM_VENTS[0]);
+  out.rightGeyserActive = isDockSteamGeyserActive(ARENA_2_STEAM_VENTS[1]);
+  return out;
+}
+
+function updateArena2Subsystems(dt, players) {
+  const st = ACID_SURGE_SYSTEM.state;
+
+  // 1. Plynna animacja zasuw sluz, turbiny i wiru odplywu
+  const targetSluice = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED') ? 1.0 : 0.0;
+  const sluiceStep = 2.8 * dt;
+  if (ACID_SURGE_SYSTEM.sluiceOpen < targetSluice) {
+    ACID_SURGE_SYSTEM.sluiceOpen = Math.min(targetSluice, ACID_SURGE_SYSTEM.sluiceOpen + sluiceStep);
+  } else if (ACID_SURGE_SYSTEM.sluiceOpen > targetSluice) {
+    ACID_SURGE_SYSTEM.sluiceOpen = Math.max(targetSluice, ACID_SURGE_SYSTEM.sluiceOpen - sluiceStep);
+  }
+
+  const targetStream = st === 'WARNING'
+    ? 0.78 * ACID_SURGE_SYSTEM.sluiceOpen
+    : ((st === 'RISING' || st === 'FLOODED') ? ACID_SURGE_SYSTEM.sluiceOpen : 0.0);
+  const streamStep = 3.2 * dt;
+  if (ACID_SURGE_SYSTEM.sluiceStreamIntensity < targetStream) {
+    ACID_SURGE_SYSTEM.sluiceStreamIntensity = Math.min(targetStream, ACID_SURGE_SYSTEM.sluiceStreamIntensity + streamStep);
+  } else {
+    ACID_SURGE_SYSTEM.sluiceStreamIntensity = Math.max(targetStream, ACID_SURGE_SYSTEM.sluiceStreamIntensity - streamStep);
+  }
+
+  const targetVortex = (st === 'DRAINING') ? 1.0 : 0.0;
+  const vortexStep = 3.5 * dt;
+  if (ACID_SURGE_SYSTEM.vortexIntensity < targetVortex) {
+    ACID_SURGE_SYSTEM.vortexIntensity = Math.min(targetVortex, ACID_SURGE_SYSTEM.vortexIntensity + vortexStep);
+  } else {
+    ACID_SURGE_SYSTEM.vortexIntensity = Math.max(targetVortex, ACID_SURGE_SYSTEM.vortexIntensity - vortexStep);
+  }
+
+  const targetTurbine = (st === 'WARNING' || st === 'RISING' || st === 'FLOODED') ? 1.0 : 0.0;
+  const turbStep = 2.2 * dt;
+  if (ACID_SURGE_SYSTEM.turbinePower < targetTurbine) {
+    ACID_SURGE_SYSTEM.turbinePower = Math.min(targetTurbine, ACID_SURGE_SYSTEM.turbinePower + turbStep);
+  } else {
+    ACID_SURGE_SYSTEM.turbinePower = Math.max(targetTurbine, ACID_SURGE_SYSTEM.turbinePower - turbStep);
+  }
+  ACID_SURGE_SYSTEM.turbineSpeed = 0.45 + ACID_SURGE_SYSTEM.turbinePower * 3.35;
+  ACID_SURGE_SYSTEM.turbineAngle = (ACID_SURGE_SYSTEM.turbineAngle + ACID_SURGE_SYSTEM.turbineSpeed * dt) % (Math.PI * 2);
+
+  // 2. Zawor awaryjny (chlodzenie i obracanie kola)
+  if (ARENA_2_VALVE.hitFlashTimer > 0) {
+    ARENA_2_VALVE.hitFlashTimer = Math.max(0, ARENA_2_VALVE.hitFlashTimer - dt);
+  }
+  ARENA_2_VALVE.wheelAngle += ARENA_2_VALVE.wheelSpinVel * dt;
+  ARENA_2_VALVE.wheelSpinVel *= Math.max(0, 1.0 - dt * 5.0);
+  if (ARENA_2_VALVE.state === 'TRIGGERED' && st === 'CALM') {
+    ARENA_2_VALVE.state = 'COOLDOWN';
+    ARENA_2_VALVE.cooldownTimer = ARENA_2_VALVE.cooldownDuration;
+  } else if (ARENA_2_VALVE.state === 'COOLDOWN') {
+    ARENA_2_VALVE.cooldownTimer = Math.max(0, ARENA_2_VALVE.cooldownTimer - dt);
+    if (ARENA_2_VALVE.cooldownTimer <= 0) {
+      ARENA_2_VALVE.state = 'READY';
+      ARENA_2_VALVE.hp = ARENA_2_VALVE.maxHp;
+    }
+  }
+
+  // 3. Opary/syk pary przy ruchu lub locie jetpackiem do ~90 px nad tafla kwasu
+  _nearSteamSpawnCd = Math.max(0, _nearSteamSpawnCd - dt);
+  if (Array.isArray(players) && _nearSteamSpawnCd <= 0) {
+    const acidY = ACID_SURGE_SYSTEM.currentY;
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      if (!p || p.isDead || p.isAcidDying || (p.acidDeath && p.acidDeath.active)) continue;
+      const feetY = (p.origin === 'bottom') ? p.y : (p.y + (p.h || 70));
+      const distAbove = acidY - feetY;
+      if (distAbove > -10 && distAbove <= 90) {
+        const movingOrJet = p.isJetpacking || Math.abs(p.vx || 0) > 0.6 || Math.abs(p.vy || 0) > 0.6;
+        if (movingOrJet) {
+          spawnNearSurfaceSteam(p.x + (p.w || 24) * 0.5, acidY, p.vx || 0);
+          _nearSteamSpawnCd = 0.05;
+          break;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < NEAR_STEAM_POOL_SIZE; i++) {
+    const s = _nearSurfaceSteamPool[i];
+    if (!s.active) continue;
+    s.life += dt;
+    if (s.life >= s.maxLife) {
+      s.active = false;
+      continue;
+    }
+    s.x += s.vx;
+    s.y += s.vy;
+    s.vy *= 0.96;
+    const prog = s.life / s.maxLife;
+    s.r += (s.maxR - s.r) * 0.08;
+    s.alpha = (1.0 - prog) * 0.42;
+  }
+
+  // 4. Pula iskier/pary zaworu
+  for (let i = 0; i < VALVE_FX_POOL_SIZE; i++) {
+    const fx = _valveFxPool[i];
+    if (!fx.active) continue;
+    fx.life += dt;
+    if (fx.life >= fx.maxLife) {
+      fx.active = false;
+      continue;
+    }
+    fx.x += fx.vx;
+    fx.y += fx.vy;
+    if (fx.kind === 0) fx.vy += 0.28;
+    else fx.r += (fx.maxR - fx.r) * 0.1;
+  }
+
+  // 5. Pula gejzerow pary na dolnych dokach
+  _geyserEmitCd = Math.max(0, _geyserEmitCd - dt);
+  if (_geyserEmitCd <= 0) {
+    let emitted = false;
+    for (let v = 0; v < ARENA_2_STEAM_VENTS.length; v++) {
+      const vent = ARENA_2_STEAM_VENTS[v];
+      if (isDockSteamGeyserActive(vent)) {
+        spawnGeyserSteamPuff(vent.x, vent.y, 1.0);
+        emitted = true;
+      }
+    }
+    if (emitted) _geyserEmitCd = 0.045;
+  }
+
+  for (let i = 0; i < GEYSER_STEAM_POOL_SIZE; i++) {
+    const g = _geyserSteamPool[i];
+    if (!g.active) continue;
+    g.life += dt;
+    if (g.life >= g.maxLife) {
+      g.active = false;
+      continue;
+    }
+    g.x += g.vx;
+    g.y += g.vy;
+    g.vy *= 0.95;
+    g.r += (g.maxR - g.r) * 0.10;
+  }
+}
+
+export function resetArena2State() {
+  ACID_SURGE_SYSTEM.state = 'CALM';
+  ACID_SURGE_SYSTEM.timer = ACID_SURGE_SYSTEM.durations.calm;
+  ACID_SURGE_SYSTEM.currentY = ACID_SURGE_SYSTEM.baseY;
+  ACID_SURGE_SYSTEM.sluiceOpen = 0;
+  ACID_SURGE_SYSTEM.sluiceStreamIntensity = 0;
+  ACID_SURGE_SYSTEM.vortexIntensity = 0;
+  ACID_SURGE_SYSTEM.turbinePower = 0;
+  ACID_SURGE_SYSTEM.turbineSpeed = 0.45;
+
+  ARENA_2_CONFIG.hazardZoneY = ACID_SURGE_SYSTEM.baseY;
+  ARENA_2_CONFIG.abyssDeathY = ACID_SURGE_SYSTEM.baseY + 100;
+
+  ARENA_2_VALVE.hp = ARENA_2_VALVE.maxHp;
+  ARENA_2_VALVE.state = 'READY';
+  ARENA_2_VALVE.cooldownTimer = 0;
+  ARENA_2_VALVE.hitFlashTimer = 0;
+  ARENA_2_VALVE.wheelAngle = 0;
+  ARENA_2_VALVE.wheelSpinVel = 0;
+
+  _nearSteamSpawnCd = 0;
+  _geyserEmitCd = 0;
+  for (let i = 0; i < NEAR_STEAM_POOL_SIZE; i++) _nearSurfaceSteamPool[i].active = false;
+  for (let i = 0; i < VALVE_FX_POOL_SIZE; i++) _valveFxPool[i].active = false;
+  for (let i = 0; i < GEYSER_STEAM_POOL_SIZE; i++) _geyserSteamPool[i].active = false;
 }
 

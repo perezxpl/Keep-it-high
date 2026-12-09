@@ -292,7 +292,7 @@ export const ARENA_2_STRUCTURES = [
       { x: 1542, y: 1354 }
     ],
     extra: {
-      valveMount: { x: 2000, y: 1320 }
+      valveMount: { x: 2092, y: 1320 }
     }
   }),
 
@@ -363,8 +363,7 @@ export const ARENA_2_STRUCTURES = [
     ],
     extra: {
       steamVents: [
-        { x: 350, y: 1760 },
-        { x: 650, y: 1760 }
+        { x: 565, y: 1760 }
       ]
     }
   }),
@@ -390,8 +389,7 @@ export const ARENA_2_STRUCTURES = [
     ],
     extra: {
       steamVents: [
-        { x: 3350, y: 1760 },
-        { x: 3650, y: 1760 }
+        { x: 3435, y: 1760 }
       ]
     }
   })
@@ -430,16 +428,48 @@ export const ARENA_2_SUPPLY = {
   respawnDelay: 1200
 };
 
+export const ARENA_2_VALVE = {
+  id: 'arena2_emergency_valve',
+  x: 2070,
+  y: 1266,
+  w: 44,
+  h: 54,
+  cx: 2092,
+  cy: 1293,
+  hp: 90,
+  maxHp: 90,
+  state: 'READY', // 'READY' | 'TRIGGERED' | 'COOLDOWN'
+  cooldownTimer: 0,
+  cooldownDuration: 15.0,
+  hitFlashTimer: 0,
+  wheelAngle: 0,
+  wheelSpinVel: 0
+};
+
+export const ARENA_2_SLUICE_BAYS = [
+  { id: 'sluice_west_outer',  x: 340,  y: 520, w: 220, h: 980,  streamX: 450,  chuteY: 600, streamWidth: 32 },
+  { id: 'sluice_west_inner',  x: 1120, y: 480, w: 240, h: 1020, streamX: 1240, chuteY: 560, streamWidth: 36 },
+  { id: 'sluice_east_inner',  x: 2640, y: 480, w: 240, h: 1020, streamX: 2760, chuteY: 560, streamWidth: 36 },
+  { id: 'sluice_east_outer',  x: 3440, y: 520, w: 220, h: 980,  streamX: 3550, chuteY: 600, streamWidth: 32 }
+];
+
+export const ARENA_2_TURBINE_ZONE = {
+  centerX: 2000,
+  minX: 1830,
+  maxX: 2170,
+  topY: 460,
+  taperY: 660,
+  bottomY: 1336
+};
+
 export const ARENA_2_EMERGENCY_BEACONS = [
   { x: 1000, y: 840, id: 'beacon_1', label: 'BEACON-01' },
   { x: 3000, y: 840, id: 'beacon_4', label: 'BEACON-04' }
 ];
 
 export const ARENA_2_STEAM_VENTS = [
-  { id: 'vent_c1', x: 350, y: 1760, dockId: 'plat_C_bot_left' },
-  { id: 'vent_c2', x: 650, y: 1760, dockId: 'plat_C_bot_left' },
-  { id: 'vent_d1', x: 3350, y: 1760, dockId: 'plat_D_bot_right' },
-  { id: 'vent_d2', x: 3650, y: 1760, dockId: 'plat_D_bot_right' }
+  { id: 'vent_c1', x: 565,  y: 1760, w: 56, dockId: 'plat_C_bot_left',  dirX: 1 },
+  { id: 'vent_d1', x: 3435, y: 1760, w: 56, dockId: 'plat_D_bot_right', dirX: -1 }
 ];
 
 // =========================================================================

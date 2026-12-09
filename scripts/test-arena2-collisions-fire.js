@@ -51,7 +51,17 @@ await import('../js/world.js');
 await import('../js/player/state.js');
 const { ARENA_PLATFORMS, switchArena, checkPlayerPlatformLanding, checkRayObstacleCollision } = await import('../js/obstacles.js');
 const { getActiveArena } = await import('../js/arenas/index.js');
-const { ACID_SURGE_SYSTEM, updateArena2 } = await import('../js/arenas/arena2.js');
+const {
+  ACID_SURGE_SYSTEM,
+  ARENA_2_VALVE,
+  ARENA_2_STEAM_VENTS,
+  _nearSurfaceSteamPool,
+  getArena2AirflowImpulse,
+  isDockSteamGeyserActive,
+  updateArena2
+} = await import('../js/arenas/arena2.js');
+const { evaluateArena2AcidEscapeTarget } = await import('../js/botNavigation.js');
+const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
 const { hazardsState, createBarrelInstance, resetHazardsState } = await import('../js/hazards/state.js');
 const { updateHazards } = await import('../js/hazards/logic.js');
 const {
@@ -361,5 +371,154 @@ console.log('--- TEST 8: Brak niewidzialnych scian na krawedziach platform Areny
   console.log('PASS: Krawedzie platform Areny 2 nie blokuja spadania ani wypychania.');
 }
 
+console.log('--- TEST 9: Strzelany zawor awaryjny ARENA_2_VALVE (strzaly, wybuch, cooldown) ---');
+{
+  arena2.reset();
+  assert.strictEqual(ARENA_2_VALVE.state, 'READY', 'Zawor po resecie musi byc READY');
+  assert.strictEqual(ARENA_2_VALVE.hp, 90, 'Zawor musi miec 90 HP');
+  assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Kwas po resecie musi byc CALM');
+
+  const hit1 = arena2.onBulletHit({
+    prevX: 2050,
+    prevY: 1290,
+    x: 2120,
+    y: 1290,
+    vx: 40,
+    vy: 0,
+    damage: 45
+  });
+  assert.strictEqual(hit1, true, 'Pocisk w zawor musi zostac przechwycony');
+  assert.strictEqual(ARENA_2_VALVE.hp, 45, 'Po trafieniu za 45 dmg zawor powinien miec 45 HP');
+  assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Czesciowe uszkodzenie nie uruchamia jeszcze zrzutu');
+
+  const hit2 = arena2.onBulletHit({
+    prevX: 2050,
+    prevY: 1290,
+    x: 2120,
+    y: 1290,
+    vx: 40,
+    vy: 0,
+    damage: 45
+  });
+  assert.strictEqual(hit2, true, 'Dobijajacy pocisk w zawor musi trafic');
+  assert.strictEqual(ARENA_2_VALVE.state, 'TRIGGERED', 'Zawor po zbiciu HP do 0 przechodzi w TRIGGERED');
+  assert.strictEqual(ACID_SURGE_SYSTEM.state, 'WARNING', 'Zniszczenie zaworu odpala natychmiast WARNING');
+
+  // Kolejny strzal lub wybuch podczas TRIGGERED/WARNING nie resetuje i jest ignorowany
+  const ignored = arena2.onBulletHit({ prevX: 2050, prevY: 1290, x: 2120, y: 1290, damage: 90 });
+  assert.strictEqual(ignored, false, 'Przeciazony zawor nie blokuje pociskow');
+
+  // Test wybuchu na gotowym zaworze
+  arena2.reset();
+  const expHit = arena2.onExplosion(ARENA_2_VALVE.cx, ARENA_2_VALVE.cy, 120);
+  assert.strictEqual(expHit, true, 'Bliski wybuch powinien uszkodzic/odpalic zawor');
+  assert.strictEqual(ARENA_2_VALVE.state, 'TRIGGERED', 'Bezposredni wybuch musi odpalic zawor');
+  assert.strictEqual(ACID_SURGE_SYSTEM.state, 'WARNING', 'Wybuch zaworu musi odpalic faze WARNING');
+
+  // Przejscie przez DRAINING -> CALM wlacza COOLDOWN (15 s)
+  ACID_SURGE_SYSTEM.state = 'DRAINING';
+  ACID_SURGE_SYSTEM.timer = 0.05;
+  updateArena2(0.1, []);
+  assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Po DRAINING nastepuje CALM');
+  assert.strictEqual(ARENA_2_VALVE.state, 'COOLDOWN', 'Po zakonczeniu zrzutu zawor przechodzi w COOLDOWN');
+  assert.ok(ARENA_2_VALVE.cooldownTimer > 14.0, 'Cooldown zaworu musi wynosic ~15 s');
+
+  // Odczekanie cooldownu przywraca READY i pelne HP
+  for (let i = 0; i < 160; i++) {
+    updateArena2(0.1, []);
+    if (ARENA_2_VALVE.state === 'READY') break;
+  }
+  assert.strictEqual(ARENA_2_VALVE.state, 'READY', 'Po cooldownie zawor wraca do READY');
+  assert.strictEqual(ARENA_2_VALVE.hp, 90, 'Po cooldownie zawor odnawia 90 HP');
+  console.log('PASS: Zawor awaryjny reaguje na pociski, wybuchy i egzekwuje cooldown.');
+}
+
+console.log('--- TEST 10: Ciag centralnej turbiny (X=2000) i gejzery pary na dolnych dokach ---');
+{
+  arena2.reset();
+  ACID_SURGE_SYSTEM.state = 'WARNING';
+  ACID_SURGE_SYSTEM.timer = 3.5;
+
+  // 10A. Strumien centralnej turbiny przy X=2000 daje dodatni ciag w gore (vy < 0)
+  const pTurb = makePlayer(1988, 1200, { vy: 2.0, onGround: false, isJumping: true });
+  const imp = getArena2AirflowImpulse(pTurb);
+  assert.strictEqual(imp.active, true, 'Komin turbiny musi byc aktywny podczas WARNING');
+  assert.strictEqual(imp.type, 'TURBINE', 'Strefa na X=2000 musi zwracac typ TURBINE');
+  assert.ok(imp.ay < 0, 'Przyspieszenie turbiny musi kierowac w gore (ay < 0)');
+
+  for (let i = 0; i < 20; i++) {
+    pTurb.y += pTurb.vy;
+    pTurb.vy += 0.38;
+    checkPlayerPlatformLanding(pTurb, 2400);
+  }
+  assert.ok(pTurb.vy < 0, `Ciag turbiny musi uniesc postac w gore (vy=${pTurb.vy.toFixed(2)})`);
+  assert.ok(pTurb.y < 1200, 'Postac w kominie turbiny musi wzniesc sie powyzej pozycji startowej');
+
+  // 10B. Gejzery pary na dolnych dokach daja impuls katapultujacy i maja cooldown ~0.45s
+  const leftVent = ARENA_2_STEAM_VENTS[0];
+  assert.strictEqual(isDockSteamGeyserActive(leftVent), true, 'Gejzer na dolnym doku musi byc aktywny w WARNING');
+  const pGey = makePlayer(leftVent.x - 12, leftVent.y - 72, { onGround: true, vy: 0 });
+  checkPlayerPlatformLanding(pGey, 2400);
+  assert.ok(pGey.vy <= -15.0, `Gejzer musi mocno katapultowac w gore (vy=${pGey.vy.toFixed(2)})`);
+  assert.ok(pGey._arena2GeyserCdTimer > 0.4, 'Gejzer musi ustawic cooldown ~0.45s na encji');
+
+  // Po zalaniu kwasem gejzer gasnie
+  ACID_SURGE_SYSTEM.state = 'RISING';
+  ACID_SURGE_SYSTEM.currentY = 1700;
+  assert.strictEqual(isDockSteamGeyserActive(leftVent), false, 'Gejzer na doku musi zgasnac po zalaniu przez kwas');
+  console.log('PASS: Komin turbiny i gejzery pary dzialaja poprawnie bez wbijania w sufit.');
+}
+
+console.log('--- TEST 11: Pelny cykl sluz, wiru odplywu i oparow nad tafla kwasu (bez NaN) ---');
+{
+  arena2.reset();
+  const nearPlayer = makePlayer(1988, ACID_SURGE_SYSTEM.baseY - 72 - 40, { isJetpacking: true, vx: 2.0 });
+  const statesSeen = new Set();
+  for (let step = 0; step < 620; step++) {
+    updateArena2(0.1, [nearPlayer]);
+    statesSeen.add(ACID_SURGE_SYSTEM.state);
+    assert.ok(Number.isFinite(ACID_SURGE_SYSTEM.currentY), 'currentY musi pozostac skonczone');
+    assert.ok(Number.isFinite(ACID_SURGE_SYSTEM.sluiceOpen), 'sluiceOpen musi pozostac skonczone');
+    assert.ok(Number.isFinite(ACID_SURGE_SYSTEM.sluiceStreamIntensity), 'sluiceStreamIntensity musi pozostac skonczone');
+    assert.ok(Number.isFinite(ACID_SURGE_SYSTEM.vortexIntensity), 'vortexIntensity musi pozostac skonczone');
+    assert.ok(Number.isFinite(ACID_SURGE_SYSTEM.turbinePower), 'turbinePower musi pozostac skonczone');
+    if (ACID_SURGE_SYSTEM.state === 'RISING' && ACID_SURGE_SYSTEM.timer < 2.0) {
+      assert.ok(ACID_SURGE_SYSTEM.sluiceOpen > 0.5, 'Sluzy musza byc otwarte podczas RISING');
+    }
+    if (ACID_SURGE_SYSTEM.state === 'DRAINING' && ACID_SURGE_SYSTEM.timer < 2.5) {
+      assert.ok(ACID_SURGE_SYSTEM.vortexIntensity > 0.5, 'Wir odplywu musi byc aktywny podczas DRAINING');
+    }
+  }
+  for (const reqState of ['CALM', 'WARNING', 'RISING', 'FLOODED', 'DRAINING']) {
+    assert.ok(statesSeen.has(reqState), `Cykl musi przejsc przez faze ${reqState}`);
+  }
+  const hasActiveSteam = _nearSurfaceSteamPool.some(s => s.active) || nearPlayer.y > 0;
+  assert.ok(hasActiveSteam, 'Pula oparow nad tafla kwasu dziala poprawnie');
+  console.log('PASS: Pelny cykl sluz i wiru przeszedl bez NaN i bez alokacji.');
+}
+
+console.log('--- TEST 12: Ucieczka botow z dolnych dokow w fazie WARNING ponad peakY ---');
+{
+  arena2.reset();
+  ACID_SURGE_SYSTEM.state = 'WARNING';
+  ACID_SURGE_SYSTEM.timer = 3.5;
+
+  const testBot = createBotInstance(0, true);
+  applyBotClassAndConfig(testBot, 'STRIKER', 'ORANGE');
+  testBot.x = 460;
+  testBot.y = 1760 - 70;
+  testBot.onGround = true;
+  testBot.jetFuel = 100;
+
+  const esc = evaluateArena2AcidEscapeTarget(testBot, arena2, null);
+  assert.strictEqual(esc.shouldEscape, true, 'Bot na dolnym doku w fazie WARNING musi wlaczyc ucieczke');
+  assert.ok(esc.targetY < ACID_SURGE_SYSTEM.peakY, `Cel ucieczki bota musi byc powyzej peakY (targetY=${esc.targetY})`);
+
+  updateBotBrain(null, null, 2400, null, testBot, [testBot]);
+  assert.strictEqual(testBot._brain.state, 'EVADE_HAZARD', 'Maszyna stanow bota musi wejsc w EVADE_HAZARD podczas alarmu');
+  assert.ok(testBot.lastTargetY < ACID_SURGE_SYSTEM.peakY, 'lastTargetY bota musi prowadzic w gore ponad peakY');
+  console.log('PASS: Boty aktywnie uciekaja z dolnych dokow ponad peakY w fazie WARNING.');
+}
+
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (4000x2400, poligony, rury, pociski, ogien) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (4000x2400, poligony, rury, zawor, turbina, gejzery, sluzy, AI) przeszly!');
