@@ -495,4 +495,62 @@ assert.ok(Math.abs(camera.aimLeadY) < 1, `Mobile aimLeadY musi wrocic do 0 po pu
 stepCameraFrames(mobPlayer, 140);
 assert.ok(Math.abs(camera.y - mobNeutralY) < 3, `Mobile kamera musi wrocic do pozycji neutralnej (y=${camera.y.toFixed(1)} vs neutral=${mobNeutralY.toFixed(1)})`);
 
+// =========================================================================
+// TEST 6: Plynne oddalenie snajperskie (+20% FOV) na 915x412 (ARENA_1)
+// =========================================================================
+setViewport(915, 412, true);
+setCameraArenaId('ARENA_1');
+setCameraGroundY(2100);
+const sniperTestPlayer = {
+  x: 1988, y: 1500, w: 24, h: 70, vx: 0, vy: 0, facing: 1,
+  isDead: false, isAiming: true, isShooting: false, isHolstered: false,
+  aimAngle: 0, currentWeapon: { id: 'ASSAULT_RIFLE', isMelee: false }
+};
+globalThis.rightStick = { active: true, axisX: 1, axisY: 0, power: 1 };
+camera._initialized = false;
+stepCameraFrames(sniperTestPlayer, 60);
+const baseSniperTestZoom = camera.zoom;
+const baseSniperTestW = camera.viewWidth;
+const baseSniperTestH = camera.viewHeight;
+
+sniperTestPlayer.currentWeapon = { id: 'SNIPER', isMelee: false };
+stepCameraFrames(sniperTestPlayer, 80);
+const activeSniperZoom = camera.zoom;
+const activeSniperW = camera.viewWidth;
+const activeSniperH = camera.viewHeight;
+const zoomDropRatio = 1 - (activeSniperZoom / baseSniperTestZoom);
+const fovGainW = (activeSniperW / baseSniperTestW) - 1;
+const fovGainH = (activeSniperH / baseSniperTestH) - 1;
+assert.ok(
+  zoomDropRatio >= 0.14 && zoomDropRatio <= 0.21,
+  `Sniper zoom powinien spasc o ~15%-20% (spadek=${(zoomDropRatio * 100).toFixed(1)}%, base=${baseSniperTestZoom.toFixed(4)}, sniper=${activeSniperZoom.toFixed(4)})`
+);
+assert.ok(
+  fovGainW >= 0.17 && fovGainW <= 0.24 && fovGainH >= 0.17 && fovGainH <= 0.24,
+  `Sniper viewWidth/viewHeight powinny wzrosnac o ~18%-22% (dW=${(fovGainW * 100).toFixed(1)}%, dH=${(fovGainH * 100).toFixed(1)}%)`
+);
+assert.ok(activeSniperW <= 4000 && activeSniperH <= 4000, 'Sniper FOV nie moze przekroczyc rozmiarow areny');
+
+// Powrot po puszczeniu drazka + wygasnieciu podtrzymania
+globalThis.rightStick = { active: false, axisX: 0, axisY: 0, power: 0 };
+sniperTestPlayer.isAiming = false;
+stepCameraFrames(sniperTestPlayer, 180);
+assert.ok(Math.abs(camera.sniperZoomFactor - 1.0) < 0.01, `sniperZoomFactor musi wrocic do 1.0 (got ${camera.sniperZoomFactor.toFixed(3)})`);
+const returnedZoom = camera.zoom;
+assert.ok(returnedZoom > activeSniperZoom + 0.05, `Zoom powinien plynnie wrocic po puszczeniu drazka (returned=${returnedZoom.toFixed(4)} vs sniper=${activeSniperZoom.toFixed(4)})`);
+const sniperReturnScreen = worldToScreen(sniperTestPlayer.x + sniperTestPlayer.w * 0.5, sniperTestPlayer.y + sniperTestPlayer.h * 0.5, camera);
+assert.ok(
+  sniperReturnScreen.x >= 40 && sniperReturnScreen.x <= 875 && sniperReturnScreen.y >= 40 && sniperReturnScreen.y <= 372,
+  `Gracz musi pozostac w bezpiecznym kadrze po powrocie zoomu (${sniperReturnScreen.x.toFixed(1)}, ${sniperReturnScreen.y.toFixed(1)})`
+);
+
+// Natychmiastowy powrot po zmianie broni ze SNIPER na ASSAULT_RIFLE
+sniperTestPlayer.isAiming = true;
+globalThis.rightStick = { active: true, axisX: 1, axisY: 0, power: 1 };
+stepCameraFrames(sniperTestPlayer, 60);
+sniperTestPlayer.currentWeapon = { id: 'ASSAULT_RIFLE', isMelee: false };
+stepCameraFrames(sniperTestPlayer, 120);
+assert.ok(Math.abs(camera.zoom - baseSniperTestZoom) < 0.01, `Po zmianie broni zoom musi wrocic do bazowego (${camera.zoom.toFixed(4)} vs ${baseSniperTestZoom.toFixed(4)})`);
+console.log(`SNIPER_ZOOM_TEST: base=${baseSniperTestZoom.toFixed(4)} (${baseSniperTestW.toFixed(1)}x${baseSniperTestH.toFixed(1)}) -> sniper=${activeSniperZoom.toFixed(4)} (${activeSniperW.toFixed(1)}x${activeSniperH.toFixed(1)})`);
+
 console.log('TEST-MOBILE-CAMERA-SAFEZONE PASSED');

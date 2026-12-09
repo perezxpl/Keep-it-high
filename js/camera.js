@@ -499,7 +499,9 @@ export const camera = {
   aimLeadX: 0,
   aimLeadY: 0,
   aimZoomFactor: 0,
-  aimZoomHoldFrames: 0
+  aimZoomHoldFrames: 0,
+  sniperZoomFactor: 1.0,
+  sniperZoomHoldFrames: 0
 };
 
 if (typeof window !== 'undefined') {
@@ -908,6 +910,31 @@ export function updateCamera(player, ball, options = {}) {
     camera.aimZoomFactor += (0 - camera.aimZoomFactor) * 0.035;
   }
 
+  const isSpectating = !!(typeof window !== 'undefined' && window._cameraFocusTarget && window._cameraFocusTarget !== player);
+  const canSniperZoom = !!(player && !player.isDead && isSniperActive && !isSpectating && !disableAimLead);
+  let sniperAimActive = false;
+  if (canSniperZoom) {
+    if (hasActiveTouchStick || hasActiveGamepadStick) {
+      camera.sniperZoomHoldFrames = 20;
+      sniperAimActive = true;
+    } else if (camera.sniperZoomHoldFrames > 0) {
+      camera.sniperZoomHoldFrames--;
+      sniperAimActive = true;
+    } else if (mouseMetrics) {
+      const mouseDist = Math.hypot(mouseMetrics.filteredX, mouseMetrics.filteredY);
+      sniperAimActive = mouseDist > 0.05 || !!(player.isAiming || player.isShooting);
+    }
+  } else {
+    camera.sniperZoomHoldFrames = 0;
+  }
+  const targetSniperFactor = sniperAimActive ? 0.83 : 1.0;
+  if (typeof camera.sniperZoomFactor !== 'number' || !camera._initialized) {
+    camera.sniperZoomFactor = targetSniperFactor;
+  } else {
+    const sniperLerp = targetSniperFactor < camera.sniperZoomFactor ? 0.08 : 0.07;
+    camera.sniperZoomFactor += (targetSniperFactor - camera.sniperZoomFactor) * sniperLerp;
+  }
+
   if (devZoomLevel !== null) {
     camera.targetZoom = Math.max(minZoom, devZoomLevel);
   } else if (profile.isVerticalTower) {
@@ -920,18 +947,10 @@ export function updateCamera(player, ball, options = {}) {
     const combinedTacticalOut = Math.min(maxCombinedOut, elevOut + aimOut * (1.0 - elevOut * 0.55));
     const tacticalMult = 1.0 - combinedTacticalOut;
 
-    let sniperMult = 1.0;
-    if (isSniperActive) {
-      if (isMobile) {
-        sniperMult = (elev > 0.15 || camera.aimZoomFactor > 0.25) ? 0.94 : 1.0;
-      } else {
-        sniperMult = CONFIG.CAMERA_SNIPER_ZOOM_MULT || 0.88;
-      }
-    }
-
     const readabilityFloor = isMobile ? 0.35 : 0.38;
-    const desiredZoom = optimalBaseZoom * tacticalMult * sniperMult;
-    camera.targetZoom = Math.max(minZoom, Math.max(readabilityFloor, desiredZoom));
+    const baseDesired = Math.max(readabilityFloor, optimalBaseZoom * tacticalMult);
+    const desiredZoom = baseDesired * camera.sniperZoomFactor;
+    camera.targetZoom = Math.max(minZoom, desiredZoom);
   }
 
   if (!camera._initialized) {
