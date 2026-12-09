@@ -6,7 +6,7 @@
 
 import { arena5State, CELL_SIZE, COLS } from './arenas/arena5/state.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY } from './obstacles/state.js';
-import { getPolygonVerticalSpanAtX } from './obstacles/polygonCollision.js';
+import { getPolygonVerticalSpanAtX, hasActiveClosedPolygons } from './obstacles/polygonCollision.js';
 import { triggerStrikerGroundDash } from './classes/striker.js';
 import { triggerEnforcerBlastJump } from './classes/enforcer.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/state.js';
@@ -344,11 +344,12 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
 
   // SYTUACJA A: BOT ZNAJDUJE SIE POD FIGURA LUB SUFITEM (np. ARENA_5 Tetris / tunele ARENA_3)
   if (info.isUnderOverhead) {
+    const hasPolys = hasActiveClosedPolygons();
     const isA1 = (currentArenaId === 'arena-1' || currentArenaId === 'ARENA_1' || currentArenaId === 'HALLELUJAH' || currentArenaId === 'HALLELUJAH_MOUNTAINS');
-    if (isA1 && info.structureType === 'ROCK_OVERHANG' && info.clearance >= 115) {
+    if (hasPolys && info.structureType === 'ROCK_OVERHANG' && info.clearance >= 115) {
       return false;
     }
-    if (isA1 && info.structureType === 'ROCK_OVERHANG' && botTarget.onGround && info.clearance >= 32 && !(typeof targetY === 'number' && targetY < botTarget.y - 55)) {
+    if (hasPolys && info.structureType === 'ROCK_OVERHANG' && botTarget.onGround && info.clearance >= 32 && !(typeof targetY === 'number' && targetY < botTarget.y - 55)) {
       bKeys.up = false;
       return false;
     }

@@ -4,11 +4,15 @@
 // ZERO narzutu gdy preview=false i enabled=false; ZERO clip/pattern/gradient/shadowBlur/filter/gCO.
 // =========================================================================
 
-import { ARENA_1_MOUNTAINS, ARENA_1_VINE_CHAINS, ARENA_1_GAP_VINES } from '../arenas/arena1/layout.js';
+import { ARENA_1_VINE_CHAINS, ARENA_1_GAP_VINES } from '../arenas/arena1/layout.js';
 import { setArena1DebugCollisions } from '../arenas/arena1/state.js';
 import { getActiveArena } from '../arenas/index.js';
 import { ARENA_PLATFORMS } from '../obstacles/state.js';
-import { isPolygonEdgeWalkable } from '../obstacles/polygonCollision.js';
+import {
+  isPolygonEdgeWalkable,
+  getActivePolygonPlatforms,
+  hasActiveClosedPolygons
+} from '../obstacles/polygonCollision.js';
 import { camera } from '../camera.js';
 
 const MAX_UNDO_STEPS = 60;
@@ -54,11 +58,11 @@ export function getActiveCollisionArenaKey() {
 }
 
 function getActivePlatformsList() {
-  const key = getActiveCollisionArenaKey();
-  if (key === 'ARENA_1') return ARENA_PLATFORMS.length > 0 ? ARENA_PLATFORMS : ARENA_1_MOUNTAINS;
   if (Array.isArray(ARENA_PLATFORMS) && ARENA_PLATFORMS.length > 0) return ARENA_PLATFORMS;
   const cur = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-  return Array.isArray(cur?.platforms) ? cur.platforms : [];
+  if (Array.isArray(cur?.platforms) && cur.platforms.length > 0) return cur.platforms;
+  const polys = getActivePolygonPlatforms();
+  return Array.isArray(polys) ? polys : [];
 }
 
 function getPlatformKey(plat, idx) {
@@ -74,7 +78,7 @@ function findPlatformByKey(targetKey) {
   return null;
 }
 
-const getMountainById = (id) => ARENA_1_MOUNTAINS.find(m => m && m.id === id) || null;
+const getMountainById = (id) => getActivePolygonPlatforms().find(m => m && m.id === id) || null;
 const getVineById = (id) => ARENA_1_VINE_CHAINS.find(v => v && v.id === id) || null;
 
 function getPolySpanAtX(poly, px) {
@@ -290,7 +294,8 @@ export function moveMountainVertex(mountainId, polyIdx, newX, newY, recordUndo =
   if (recordUndo) pushUndoSnapshot(snapshotTarget('mountain', mountainId));
   m.polygon[polyIdx].x = Math.round(clamp(newX, -200, 4200));
   m.polygon[polyIdx].y = Math.round(clamp(newY, -100, 3960));
-  if (polyIdx < m.surfacePoints.length) m.surfacePoints[polyIdx] = m.polygon[polyIdx];
+  const sLen = Array.isArray(m.surfacePoints) ? m.surfacePoints.length : 0;
+  if (polyIdx < sLen) m.surfacePoints[polyIdx] = m.polygon[polyIdx];
   recomputePolygonBounds(m);
   collisionEditorState.dirtyIds.add(mountainId);
   return true;
@@ -302,7 +307,8 @@ export function insertMountainVertex(mountainId, edgeIdx, newX, newY, recordUndo
   if (recordUndo) pushUndoSnapshot(snapshotTarget('mountain', mountainId));
   const pt = { x: Math.round(clamp(newX, -200, 4200)), y: Math.round(clamp(newY, -100, 3960)) };
   m.polygon.splice(edgeIdx + 1, 0, pt);
-  if (edgeIdx < m.surfacePoints.length - 1) m.surfacePoints.splice(edgeIdx + 1, 0, pt);
+  const sLen = Array.isArray(m.surfacePoints) ? m.surfacePoints.length : 0;
+  if (edgeIdx < sLen - 1) m.surfacePoints.splice(edgeIdx + 1, 0, pt);
   recomputePolygonBounds(m);
   collisionEditorState.dirtyIds.add(mountainId);
   return true;
@@ -311,8 +317,9 @@ export function insertMountainVertex(mountainId, edgeIdx, newX, newY, recordUndo
 export function deleteMountainVertex(mountainId, polyIdx, recordUndo = true) {
   const m = getMountainById(mountainId);
   if (!m || polyIdx < 0 || polyIdx >= m.polygon.length || m.polygon.length <= 4) return false;
-  const isSurface = polyIdx < m.surfacePoints.length;
-  if (isSurface && m.surfacePoints.length <= 3) return false;
+  const sLen = Array.isArray(m.surfacePoints) ? m.surfacePoints.length : 0;
+  const isSurface = polyIdx < sLen;
+  if (isSurface && sLen <= 3) return false;
   if (recordUndo) pushUndoSnapshot(snapshotTarget('mountain', mountainId));
   m.polygon.splice(polyIdx, 1);
   if (isSurface) m.surfacePoints.splice(polyIdx, 1);
@@ -432,20 +439,28 @@ export function exportModifiedCoords(includeAll = false) {
   const useAll = includeAll || dirty.size === 0;
   const out = [`// ARENA: ${arenaKey} - Eksport kordynatow z Edytora Kolizji`];
 
-  if (arenaKey === 'ARENA_1') {
-    const mtns = useAll ? ARENA_1_MOUNTAINS : ARENA_1_MOUNTAINS.filter(m => dirty.has(m.id));
+  if (hasActiveClosedPolygons()) {
+    const polys = getActivePolygonPlatforms();
+    const mtns = useAll ? polys : polys.filter(m => dirty.has(m.id));
     for (let i = 0; i < mtns.length; i++) {
       const m = mtns[i];
       const fmt = (arr) => arr.map(p => `  { x: ${Math.round(p.x)}, y: ${Math.round(p.y)} }`).join(',\n');
+      const sLen = Array.isArray(m.surfacePoints) ? m.surfacePoints.length : 0;
       out.push(`\n// GORA: ${m.id} (${m.name || m.id})`);
-      out.push(`topPoints: [\n${fmt(m.surfacePoints)}\n],`);
-      out.push(`restPolygonPoints: [\n${fmt(m.polygon.slice(m.surfacePoints.length))}\n]`);
+      if (sLen > 0) {
+        out.push(`topPoints: [\n${fmt(m.surfacePoints)}\n],`);
+        out.push(`restPolygonPoints: [\n${fmt(m.polygon.slice(sLen))}\n]`);
+      } else {
+        out.push(`polygon: [\n${fmt(m.polygon)}\n]`);
+      }
     }
-    const vines = useAll ? ARENA_1_VINE_CHAINS : ARENA_1_VINE_CHAINS.filter(v => dirty.has(v.id));
-    for (let i = 0; i < vines.length; i++) {
-      const v = vines[i];
-      out.push(`\n// LIANA: ${v.id}`);
-      out.push(`{ id: '${v.id}', start: { x: ${Math.round(v.x1)}, y: ${Math.round(v.y1)} }, end: { x: ${Math.round(v.x2)}, y: ${Math.round(v.y2)} }, sag: ${Math.round(v.sag)} }`);
+    if (arenaKey === 'ARENA_1') {
+      const vines = useAll ? ARENA_1_VINE_CHAINS : ARENA_1_VINE_CHAINS.filter(v => dirty.has(v.id));
+      for (let i = 0; i < vines.length; i++) {
+        const v = vines[i];
+        out.push(`\n// LIANA: ${v.id}`);
+        out.push(`{ id: '${v.id}', start: { x: ${Math.round(v.x1)}, y: ${Math.round(v.y1)} }, end: { x: ${Math.round(v.x2)}, y: ${Math.round(v.y2)} }, sag: ${Math.round(v.sag)} }`);
+      }
     }
     return out.join('\n');
   }
@@ -495,10 +510,14 @@ function findNearestHandle(wx, wy, hitR) {
         if (d <= bestDist) { bestDist = d; best = cands[k]; }
       }
     }
-    for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
-      const m = ARENA_1_MOUNTAINS[i], b = m._polyBounds;
+  }
+  const hasPolys = hasActiveClosedPolygons();
+  if (hasPolys) {
+    const polys = getActivePolygonPlatforms();
+    for (let i = 0; i < polys.length; i++) {
+      const m = polys[i], b = m._polyBounds;
       if (b && (wx < b.minX - hitR || wx > b.maxX + hitR || wy < b.minY - hitR || wy > b.maxY + hitR)) continue;
-      const sLen = m.surfacePoints.length;
+      const sLen = Array.isArray(m.surfacePoints) ? m.surfacePoints.length : 0;
       for (let k = 0; k < m.polygon.length; k++) {
         const pt = m.polygon[k], d = Math.hypot(wx - pt.x, wy - pt.y);
         if (d <= bestDist) {
@@ -507,13 +526,13 @@ function findNearestHandle(wx, wy, hitR) {
         }
       }
     }
-    return best;
+    if (arenaKey === 'ARENA_1') return best;
   }
 
   const list = getActivePlatformsList();
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
-    if (!p || p.intact === false || p.destroyed) continue;
+    if (!p || p.intact === false || p.destroyed || (hasPolys && p.isClosedPolygon)) continue;
     const key = getPlatformKey(p, i);
     const pts = (Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null);
     if (pts) {
@@ -539,10 +558,9 @@ function findNearestHandle(wx, wy, hitR) {
 }
 
 function findNearestPolyEdge(wx, wy, hitR) {
-  const arenaKey = getActiveCollisionArenaKey();
   let best = null, bestDist = hitR;
-  const targets = (arenaKey === 'ARENA_1')
-    ? ARENA_1_MOUNTAINS.map(m => ({ kind: 'mountain', id: m.id, pts: m.polygon, closed: true }))
+  const targets = hasActiveClosedPolygons()
+    ? getActivePolygonPlatforms().map(m => ({ kind: 'mountain', id: m.id, pts: m.polygon, closed: true }))
     : getActivePlatformsList().map((p, i) => {
       if (!p) return null;
       if (Array.isArray(p.polygon) && p.polygon.length >= 3) return { kind: 'poly', id: getPlatformKey(p, i), pts: p.polygon, closed: true };
@@ -1025,11 +1043,13 @@ export function drawCollisionEditorHandles(ctx, view) {
   ctx.save();
   try {
     ctx.lineWidth = lineW;
-    if (arenaKey === 'ARENA_1') {
-      for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
-        const m = ARENA_1_MOUNTAINS[i], b = m._polyBounds;
+    const hasPolys = hasActiveClosedPolygons();
+    if (hasPolys) {
+      const polys = getActivePolygonPlatforms();
+      for (let i = 0; i < polys.length; i++) {
+        const m = polys[i], b = m._polyBounds;
         if (view && b && (b.maxX < view.left - 60 || b.minX > view.right + 60 || b.maxY < view.top - 60 || b.minY > view.bottom + 60)) continue;
-        const sLen = m.surfacePoints.length;
+        const sLen = Array.isArray(m.surfacePoints) ? m.surfacePoints.length : 0;
         for (let k = 0; k < m.polygon.length; k++) {
           const pt = m.polygon[k];
           if (view && (pt.x < view.left - 40 || pt.x > view.right + 40 || pt.y < view.top - 40 || pt.y > view.bottom + 40)) continue;
@@ -1039,6 +1059,8 @@ export function drawCollisionEditorHandles(ctx, view) {
           ctx.beginPath(); ctx.arc(pt.x, pt.y, rHandle, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         }
       }
+    }
+    if (arenaKey === 'ARENA_1') {
       const dSize = rHandle * 1.25;
       for (let i = 0; i < ARENA_1_VINE_CHAINS.length; i++) {
         const v = ARENA_1_VINE_CHAINS[i];
@@ -1056,7 +1078,7 @@ export function drawCollisionEditorHandles(ctx, view) {
       const list = getActivePlatformsList();
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
-        if (!p || p.intact === false || p.destroyed || p.solid === false) continue;
+        if (!p || p.intact === false || p.destroyed || p.solid === false || (hasPolys && p.isClosedPolygon)) continue;
         const pts = (Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null);
         if (pts) {
           for (let k = 0; k < pts.length; k++) {

@@ -4,7 +4,6 @@
 // ZERO alokacji obiektow/tablic na klatke w petli AI, obsluga ARENA_1..5
 // =========================================================================
 
-import { ARENA_1_MOUNTAINS, ARENA_1_COVERS } from './arenas/arena1/layout.js';
 import {
   arena1AirshipCombatState,
   VTOL_GUNSHIP_DANGER_ZONE,
@@ -12,11 +11,7 @@ import {
 } from './arenas/arena1/airshipCombat.js';
 import { ARENA_PLATFORMS, customObstacles, activeArenaId, getPlatformSurfaceY } from './obstacles/state.js';
 import { getActiveArena } from './arenas/index.js';
-import {
-  WALKABLE_POLYGON_NY_THRESHOLD,
-  getPolygonEdgeOutwardNormal,
-  getSegmentPolygonIntersection
-} from './obstacles/polygonCollision.js';
+import { WALKABLE_POLYGON_NY_THRESHOLD, getPolygonEdgeOutwardNormal, getSegmentPolygonIntersection, getActivePolygonPlatforms, getActivePolygonCovers, hasActiveClosedPolygons, getActivePolygonArenaId, refreshActivePolygonCache } from './obstacles/polygonCollision.js';
 import { hasClearLineOfSight, getSegmentAABBIntersection } from './obstacles/raycast.js';
 import { activeProjectiles } from './projectiles/state.js';
 import { killstreakState } from './killstreaks/state.js';
@@ -41,7 +36,15 @@ const WEAPON_TIER_MAP = {
   NANO_SABER: 0
 };
 
-let _a1WalkableLedges = null;
+let _a1WalkableLedges = null, _ledgesArenaId = null, _ledgesPolyCount = -1, _lastSyncPlatLen = -1, _lastSyncPlatHead = null;
+function getSyncedPolys() {
+  const len = Array.isArray(ARENA_PLATFORMS) ? ARENA_PLATFORMS.length : 0, head = len > 0 ? ARENA_PLATFORMS[0] : null;
+  if (len !== _lastSyncPlatLen || head !== _lastSyncPlatHead) {
+    _lastSyncPlatLen = len; _lastSyncPlatHead = head;
+    if (len > 0 && !hasActiveClosedPolygons() && ARENA_PLATFORMS.some(p => p?.isClosedPolygon)) refreshActivePolygonCache(ARENA_PLATFORMS, typeof getActiveArena === 'function' ? getActiveArena() : null);
+  }
+  return getActivePolygonPlatforms();
+}
 
 export function isArena1Id(arenaId) {
   const id = arenaId || (typeof activeArenaId !== 'undefined' ? activeArenaId : '');
@@ -89,10 +92,11 @@ function getPolygonSignedArea2(poly) {
 }
 
 export function getArena1WalkableLedges() {
-  if (_a1WalkableLedges) return _a1WalkableLedges;
+  const polys = getSyncedPolys(), aId = getActivePolygonArenaId();
+  if (_a1WalkableLedges && _ledgesArenaId === aId && _ledgesPolyCount === polys.length) return _a1WalkableLedges;
   const ledges = [];
-  for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
-    const m = ARENA_1_MOUNTAINS[mIdx];
+  for (let mIdx = 0; mIdx < polys.length; mIdx++) {
+    const m = polys[mIdx];
     if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
     const poly = m.polygon;
     const n = poly.length;
@@ -140,7 +144,7 @@ export function getArena1WalkableLedges() {
     }
     flushSpan();
   }
-  _a1WalkableLedges = ledges;
+  _a1WalkableLedges = ledges; _ledgesArenaId = aId; _ledgesPolyCount = polys.length;
   return _a1WalkableLedges;
 }
 
@@ -262,11 +266,11 @@ export function ensureBotBrainState(botTarget) {
  */
 export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
   const effectiveId = resolveArenaId(arenaId);
-
-  if (isArena1Id(effectiveId)) {
+  const polys = getSyncedPolys();
+  if (polys.length > 0) {
     let closestTopY = Infinity;
-    for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
-      const m = ARENA_1_MOUNTAINS[mIdx];
+    for (let mIdx = 0; mIdx < polys.length; mIdx++) {
+      const m = polys[mIdx];
       if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
       const b = m._polyBounds;
       if (b && (x < b.minX - 6 || x > b.maxX + 6)) continue;
@@ -469,9 +473,10 @@ function getPolygonCeilingYAtX(poly, px, headY, topLimitY) {
  * Bezalokacyjnie sprawdza, czy punkt (px, py) koliduje z inna gora ARENA_1 (blokada wylotu bocznego).
  */
 function isPointInsideOtherArena1Mountain(px, py, ignoreIndex) {
-  for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
+  const polys = getActivePolygonPlatforms();
+  for (let mIdx = 0; mIdx < polys.length; mIdx++) {
     if (mIdx === ignoreIndex) continue;
-    const m = ARENA_1_MOUNTAINS[mIdx];
+    const m = polys[mIdx];
     if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
     const b = m._polyBounds;
     if (b && (px < b.minX - 10 || px > b.maxX + 10 || py < b.minY - 10 || py > b.maxY + 10)) continue;
@@ -532,9 +537,10 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
   let obsTopY = headY - 180;
   let obsMountainIdx = -1;
 
-  if (isArena1Id(effectiveId)) {
-    for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
-      const m = ARENA_1_MOUNTAINS[mIdx];
+  const polys = getSyncedPolys(), hasPolys = polys.length > 0;
+  if (hasPolys) {
+    for (let mIdx = 0; mIdx < polys.length; mIdx++) {
+      const m = polys[mIdx];
       if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
       const b = m._polyBounds;
       if (b) {
@@ -611,9 +617,8 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
   const rawRightX = obsMaxX + 65;
   const leftInBounds = rawLeftX >= 120;
   const rightInBounds = rawRightX <= arenaW - 120;
-  const isA1 = isArena1Id(effectiveId);
-  let leftClear = leftInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawLeftX, botCenterY, obsMountainIdx));
-  let rightClear = rightInBounds && (!isA1 || !isPointInsideOtherArena1Mountain(rawRightX, botCenterY, obsMountainIdx));
+  let leftClear = leftInBounds && (!hasPolys || !isPointInsideOtherArena1Mountain(rawLeftX, botCenterY, obsMountainIdx));
+  let rightClear = rightInBounds && (!hasPolys || !isPointInsideOtherArena1Mountain(rawRightX, botCenterY, obsMountainIdx));
   if (botTarget.onGround) {
     if (leftClear && evaluateLookAheadEdge(botTarget, -1, effectiveId, null) === 'ABYSS_CLIFF') leftClear = false;
     if (rightClear && evaluateLookAheadEdge(botTarget, 1, effectiveId, null) === 'ABYSS_CLIFF') rightClear = false;
@@ -748,10 +753,11 @@ export function findCurrentIslandDropTarget(botTarget, targetX, targetY, arenaId
   let islandMaxX = botCenterX + 180;
   let foundIsland = false;
 
-  if (isArena1Id(effectiveId)) {
+  const polys = getSyncedPolys();
+  if (polys.length > 0) {
     let bestVertDist = Infinity;
-    for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
-      const m = ARENA_1_MOUNTAINS[mIdx];
+    for (let mIdx = 0; mIdx < polys.length; mIdx++) {
+      const m = polys[mIdx];
       if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
       const b = m._polyBounds;
       if (b && (botCenterX < b.minX - 18 || botCenterX > b.maxX + 18)) continue;
@@ -889,12 +895,13 @@ export function hasJumpableIslandAhead(botCenterX, feetY, moveDir, arenaId = '')
  */
 export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain = null) {
   const effectiveId = resolveArenaId(arenaId);
+  const polys = getSyncedPolys();
   let bestX = isArena4Id(effectiveId) ? 1600 : (isArena5Id(effectiveId) ? 800 : 2000);
   let bestY = isArena1Id(effectiveId) ? 1850 : 900;
   let bestCost = Infinity;
   const headY = feetY - 70;
 
-  if (isArena1Id(effectiveId)) {
+  if (polys.length > 0) {
     const ledges = getArena1WalkableLedges();
     for (let i = 0; i < ledges.length; i++) {
       const l = ledges[i];
@@ -912,8 +919,8 @@ export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain =
       let overhangPenalty = 0;
       if (dy < -16) {
         const probeTopY = l.surfaceY - 20;
-        for (let mIdx = 0; mIdx < ARENA_1_MOUNTAINS.length; mIdx++) {
-          const m = ARENA_1_MOUNTAINS[mIdx];
+        for (let mIdx = 0; mIdx < polys.length; mIdx++) {
+          const m = polys[mIdx];
           if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
           const b = m._polyBounds;
           if (b && (botCenterX < b.minX - 16 || botCenterX > b.maxX + 16 || b.maxY < probeTopY || b.minY >= headY - 4)) continue;
@@ -989,6 +996,8 @@ export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain =
 }
 
 function traceArena1Ray(x1, y1, x2, y2) {
+  const polys = getSyncedPolys();
+  const activeCovers = getActivePolygonCovers();
   const rayMinX = Math.min(x1, x2) - 4;
   const rayMaxX = Math.max(x1, x2) + 4;
   const rayMinY = Math.min(y1, y2) - 4;
@@ -996,8 +1005,8 @@ function traceArena1Ray(x1, y1, x2, y2) {
   let bestT = 2;
   let bestSource = null;
 
-  for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
-    const m = ARENA_1_MOUNTAINS[i];
+  for (let i = 0; i < polys.length; i++) {
+    const m = polys[i];
     if (!m || !Array.isArray(m.polygon) || m.polygon.length < 3) continue;
     const b = m._polyBounds;
     if (b && (rayMaxX < b.minX || rayMinX > b.maxX || rayMaxY < b.minY || rayMinY > b.maxY)) continue;
@@ -1025,9 +1034,9 @@ function traceArena1Ray(x1, y1, x2, y2) {
     }
   }
 
-  if (bestSource === null && Array.isArray(ARENA_1_COVERS)) {
-    for (let i = 0; i < ARENA_1_COVERS.length; i++) {
-      const cov = ARENA_1_COVERS[i];
+  if (bestSource === null && activeCovers.length > 0) {
+    for (let i = 0; i < activeCovers.length; i++) {
+      const cov = activeCovers[i];
       if (!cov || cov.solid === false || cov.intact === false || (typeof cov.hp === 'number' && cov.hp <= 0)) continue;
       const left = cov.x || 0;
       const top = cov.y || 0;
@@ -1076,15 +1085,14 @@ export function evaluateBotLineOfSight(botTarget, targetX, targetY, arenaId, gro
   const totalDist = Math.hypot(dx, dy) || 1;
   const dirX = dx / totalDist;
   const dirY = dy / totalDist;
-  const effectiveId = resolveArenaId(arenaId);
-  const isA1 = isArena1Id(effectiveId);
+  const hasPolys = getSyncedPolys().length > 0;
 
   let hasLos = true;
   let losBlockedBy = null;
   let losHitDist = Infinity;
   let muzzleObstacleDist = Infinity;
 
-  if (isA1) {
+  if (hasPolys) {
     const hit = traceArena1Ray(ox, oy, targetX, targetY);
     if (hit) {
       hasLos = false;
@@ -1130,7 +1138,7 @@ export function evaluateBotLineOfSight(botTarget, targetX, targetY, arenaId, gro
   if (!hasLos && totalDist >= 180 && totalDist <= 520) {
     const apexX = (ox + targetX) * 0.5;
     const apexY = Math.min(oy, targetY) - 125;
-    if (isA1) {
+    if (hasPolys) {
       brain.canLobGrenadeOverCover = !traceArena1Ray(ox, oy, apexX, apexY) && !traceArena1Ray(apexX, apexY, targetX, targetY);
     } else {
       brain.canLobGrenadeOverCover = hasClearLineOfSight(ox, oy, apexX, apexY, groundY) && hasClearLineOfSight(apexX, apexY, targetX, targetY, groundY);
@@ -1140,8 +1148,8 @@ export function evaluateBotLineOfSight(botTarget, targetX, targetY, arenaId, gro
   }
 
   if (!hasLos) {
-    const leftClear = isA1 ? !traceArena1Ray(ox - 105, oy, targetX, targetY) : hasClearLineOfSight(ox - 105, oy, targetX, targetY, groundY);
-    const rightClear = isA1 ? !traceArena1Ray(ox + 105, oy, targetX, targetY) : hasClearLineOfSight(ox + 105, oy, targetX, targetY, groundY);
+    const leftClear = hasPolys ? !traceArena1Ray(ox - 105, oy, targetX, targetY) : hasClearLineOfSight(ox - 105, oy, targetX, targetY, groundY);
+    const rightClear = hasPolys ? !traceArena1Ray(ox + 105, oy, targetX, targetY) : hasClearLineOfSight(ox + 105, oy, targetX, targetY, groundY);
     if (leftClear && !rightClear) brain.flankDir = -1;
     else if (rightClear && !leftClear) brain.flankDir = 1;
     else brain.flankDir = dx >= 0 ? 1 : -1;
@@ -1160,10 +1168,10 @@ function isSameTeam(a, b) {
 }
 
 function isBotHoldingOverheadCover(botCenterX, feetY, arenaId) {
-  const effectiveId = resolveArenaId(arenaId);
-  if (isArena1Id(effectiveId)) {
-    for (let i = 0; i < ARENA_1_MOUNTAINS.length; i++) {
-      const m = ARENA_1_MOUNTAINS[i];
+  const polys = getSyncedPolys();
+  if (polys.length > 0) {
+    for (let i = 0; i < polys.length; i++) {
+      const m = polys[i];
       if (!m || !m._polyBounds) continue;
       if (botCenterX < m._polyBounds.minX || botCenterX > m._polyBounds.maxX) continue;
       if (m._polyBounds.minY < feetY - 110 && m._polyBounds.maxY < feetY - 40 && m._polyBounds.maxY >= feetY - 340) return true;
@@ -1340,7 +1348,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
         if (distEnemy < bestOppDistToEnemy) {
           const ox = botCenterX;
           const oy = botTarget.y + 20;
-          const clear = isA1 ? !traceArena1Ray(ox, oy, bx, by) : hasClearLineOfSight(ox, oy, bx, by, groundY);
+          const clear = hasActiveClosedPolygons() ? !traceArena1Ray(ox, oy, bx, by) : hasClearLineOfSight(ox, oy, bx, by, groundY);
           if (clear) {
             bestOppDistToEnemy = distEnemy;
             brain.barrelOppActive = true;
