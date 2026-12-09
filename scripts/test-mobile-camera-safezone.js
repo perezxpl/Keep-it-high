@@ -66,6 +66,7 @@ const {
   clampCamera,
   setCameraArenaId,
   setCameraGroundY,
+  setCameraMouseScreenPos,
   updateCanvasDimensionsCache,
   isMobileDevice,
   isTouchCameraActive,
@@ -402,5 +403,88 @@ for (const vp of MOBILE_VIEWPORTS) {
     }
   }
 }
+
+// =========================================================================
+// TEST 5: Pionowy look-ahead (gora/dol) na PC i mobile (ARENA_1 915x412)
+// =========================================================================
+function stepCameraFrames(player, frames = 50) {
+  for (let i = 0; i < frames; i++) {
+    updateCamera(player, null);
+  }
+}
+
+// 5a. PC (1920x1080) na ARENA_1: celowanie w gore (-PI/2), poziom (0) i w dol (+PI/2)
+setViewport(1920, 1080, false);
+setCameraArenaId('ARENA_1');
+setCameraGroundY(2100);
+const pcPlayer = {
+  x: 1988, y: 1500, w: 24, h: 70, vx: 0, vy: 0, facing: 1,
+  isDead: false, isAiming: true, isShooting: false, isHolstered: false,
+  aimAngle: 0, currentWeapon: { id: 'ASSAULT', isMelee: false }
+};
+setCameraMouseScreenPos(960, 540);
+camera._initialized = false;
+stepCameraFrames(pcPlayer, 50);
+const pcNeutralY = camera.y;
+
+pcPlayer.aimAngle = -Math.PI / 2;
+setCameraMouseScreenPos(960, 40);
+stepCameraFrames(pcPlayer, 50);
+const pcUpY = camera.y;
+assert.ok(pcUpY < pcNeutralY - 80, `PC celowanie w gore powinno wyraznie podniesc kamere (up=${pcUpY.toFixed(1)} vs neutral=${pcNeutralY.toFixed(1)})`);
+
+pcPlayer.aimAngle = Math.PI / 2;
+setCameraMouseScreenPos(960, 1040);
+stepCameraFrames(pcPlayer, 50);
+const pcDownY = camera.y;
+assert.ok(pcDownY > pcNeutralY + 100, `PC celowanie w dol powinno wyraznie obnizyc kamere (down=${pcDownY.toFixed(1)} vs neutral=${pcNeutralY.toFixed(1)})`);
+
+// Powrot celownika do poziomu na PC
+pcPlayer.aimAngle = 0;
+setCameraMouseScreenPos(960, 540);
+stepCameraFrames(pcPlayer, 85);
+assert.ok(Math.abs(camera.aimLeadY) < 1, `PC aimLeadY powinien wrocic do zera po powrocie do poziomu (aimLeadY=${camera.aimLeadY.toFixed(2)})`);
+assert.ok(Math.abs(camera.y - pcNeutralY) < 2, `PC kamera powinna wrocic do pozycji neutralnej (y=${camera.y.toFixed(1)} vs neutral=${pcNeutralY.toFixed(1)})`);
+
+// 5b. Mobile panoramiczny (915x412) na ARENA_1: celowanie w gore/dol + twarda ochrona widocznosci gracza
+setViewport(915, 412, true);
+setCameraArenaId('ARENA_1');
+setCameraGroundY(2100);
+const mobPlayer = {
+  x: 1988, y: 1500, w: 24, h: 70, vx: 0, vy: 0, facing: 1,
+  isDead: false, isAiming: false, isShooting: false, isHolstered: false,
+  aimAngle: 0, currentWeapon: { id: 'ASSAULT', isMelee: false }
+};
+camera._initialized = false;
+stepCameraFrames(mobPlayer, 50);
+const mobNeutralY = camera.y;
+
+// Celowanie w gore prawym drazkiem
+mobPlayer.isAiming = true;
+mobPlayer.aimAngle = -Math.PI / 2;
+globalThis.rightStick = { active: true, axisX: 0, axisY: -1, power: 1 };
+stepCameraFrames(mobPlayer, 50);
+const mobUpY = camera.y;
+assert.ok(mobUpY < mobNeutralY - 90, `Mobile 915x412 celowanie w gore powinno wyraznie przesunac kamere w gore (up=${mobUpY.toFixed(1)} vs neutral=${mobNeutralY.toFixed(1)})`);
+const mobUpScreen = worldToScreen(mobPlayer.x + mobPlayer.w * 0.5, mobPlayer.y + mobPlayer.h * 0.5, camera);
+assert.ok(mobUpScreen.y >= 412 * 0.18 && mobUpScreen.y <= 412 * 0.82, `Mobile up: gracz musi pozostac bezpiecznie w kadrze (screenY=${mobUpScreen.y.toFixed(1)} / 412)`);
+
+// Celowanie w dol prawym drazkiem
+mobPlayer.aimAngle = Math.PI / 2;
+globalThis.rightStick = { active: true, axisX: 0, axisY: 1, power: 1 };
+stepCameraFrames(mobPlayer, 50);
+const mobDownY = camera.y;
+assert.ok(mobDownY > mobNeutralY + 90, `Mobile 915x412 celowanie w dol powinno wyraznie przesunac kamere w dol (down=${mobDownY.toFixed(1)} vs neutral=${mobNeutralY.toFixed(1)})`);
+const mobDownScreen = worldToScreen(mobPlayer.x + mobPlayer.w * 0.5, mobPlayer.y + mobPlayer.h * 0.5, camera);
+assert.ok(mobDownScreen.y >= 412 * 0.18 && mobDownScreen.y <= 412 * 0.82, `Mobile down: gracz musi pozostac bezpiecznie w kadrze (screenY=${mobDownScreen.y.toFixed(1)} / 412)`);
+
+// Puszczenie prawego drazka -> plynna neutralizacja
+mobPlayer.isAiming = false;
+mobPlayer.aimAngle = 0;
+globalThis.rightStick = { active: false, axisX: 0, axisY: 0, power: 0 };
+stepCameraFrames(mobPlayer, 65);
+assert.ok(Math.abs(camera.aimLeadY) < 1, `Mobile aimLeadY musi wrocic do 0 po puszczeniu drazka (aimLeadY=${camera.aimLeadY.toFixed(2)})`);
+stepCameraFrames(mobPlayer, 140);
+assert.ok(Math.abs(camera.y - mobNeutralY) < 3, `Mobile kamera musi wrocic do pozycji neutralnej (y=${camera.y.toFixed(1)} vs neutral=${mobNeutralY.toFixed(1)})`);
 
 console.log('TEST-MOBILE-CAMERA-SAFEZONE PASSED');

@@ -795,6 +795,15 @@ function getScreenNormalizedMouse(canvasWidth, canvasHeight) {
   return { filteredX, filteredY };
 }
 
+function computeVerticalAimLead(dirY, viewHeight, elev, isSniperActive) {
+  if (!dirY) return 0;
+  const sniperMult = isSniperActive ? (CONFIG.CAMERA_SNIPER_LEAD_MULT || 1.28) : 1.0;
+  const baseRatio = dirY < 0 ? 0.23 : (0.22 + elev * 0.04);
+  const maxRatio = Math.min(0.28, baseRatio * sniperMult);
+  const maxLeadY = Math.min(viewHeight * maxRatio, 420 * sniperMult);
+  return dirY * maxLeadY;
+}
+
 /**
  * Główna funkcja aktualizacji kamery z zachowaniem rygorystycznego clampingu
  */
@@ -937,7 +946,7 @@ export function updateCamera(player, ball, options = {}) {
 
   // Dynamiczne wyprzedzenie celowania (Soldat-style Aim Look-Ahead)
   let aimLeadX = 0;
-  let aimLeadY = 0;
+  let rawAimLeadY = 0;
 
   if (CONFIG.CAMERA_AIM_LEAD_ENABLED !== false && !disableAimLead && player && !player.isDead) {
     if (hasActiveGamepadStick) {
@@ -946,47 +955,44 @@ export function updateCamera(player, ball, options = {}) {
       const mag = gp.rightStick.magnitude || 0;
       const ratioX = isSniperActive ? 0.24 : 0.18;
       const maxLeadX = Math.min(viewWidth * ratioX, (CONFIG.CAMERA_AIM_MOBILE_MAX_LEAD_X || 340) * (isSniperActive ? 1.35 : 1.0));
-      const downwardRatio = 0.15 + (elev * 0.17);
-      const downwardMaxPx = ((CONFIG.CAMERA_AIM_MOBILE_MAX_LEAD_Y || 140) + (elev * 190)) * (isSniperActive ? 1.25 : 1.0);
-      const maxLeadY = ry < 0
-        ? Math.min(viewHeight * 0.10, (CONFIG.CAMERA_AIM_MOBILE_MAX_LEAD_Y || 120))
-        : Math.min(viewHeight * downwardRatio, downwardMaxPx);
       aimLeadX = rx * mag * maxLeadX;
-      aimLeadY = ry * mag * maxLeadY;
+      rawAimLeadY = computeVerticalAimLead(ry * mag, viewHeight, elev, isSniperActive);
     } else if (isMobile || isTouchCam) {
       if (hasActiveTouchStick) {
         const mobileRatioX = isSniperActive ? 0.26 : 0.20;
         const maxLeadX = Math.min(viewWidth * mobileRatioX, (CONFIG.CAMERA_AIM_MOBILE_MAX_LEAD_X || 340) * (isSniperActive ? 1.35 : 1.0));
-        const axisY = rs.axisY || 0;
-        const downwardRatio = 0.15 + (elev * 0.19);
-        const downwardMaxPx = ((CONFIG.CAMERA_AIM_MOBILE_MAX_LEAD_Y || 150) + (elev * 210)) * (isSniperActive ? 1.25 : 1.0);
-        const maxLeadY = axisY < 0
-          ? Math.min(viewHeight * 0.10, (CONFIG.CAMERA_AIM_MOBILE_MAX_LEAD_Y || 120))
-          : Math.min(viewHeight * downwardRatio, downwardMaxPx);
-
         aimLeadX = (rs.axisX || 0) * rs.power * maxLeadX;
-        aimLeadY = axisY * rs.power * maxLeadY;
+        rawAimLeadY = computeVerticalAimLead((rs.axisY || 0) * rs.power, viewHeight, elev, isSniperActive);
       } else {
         const facingDir = (typeof player.facing === 'number') ? player.facing : 1;
         aimLeadX = facingDir * 40;
-        aimLeadY = 0;
+        rawAimLeadY = 0;
       }
     } else if (mouseMetrics) {
       const leadMult = isSniperActive ? (CONFIG.CAMERA_SNIPER_LEAD_MULT || 1.40) : 1.0;
       const maxLeadX = (CONFIG.CAMERA_AIM_MAX_LEAD_X || 180) * leadMult;
-      const downwardRatioPC = 0.15 + (elev * 0.14);
-      const downwardMaxPxPC = ((CONFIG.CAMERA_AIM_MAX_LEAD_Y || 135) + (elev * 160)) * leadMult;
-      const maxLeadY = mouseMetrics.filteredY < 0
-        ? Math.min(viewHeight * 0.10, (CONFIG.CAMERA_AIM_MAX_LEAD_Y || 95) * leadMult)
-        : Math.min(viewHeight * downwardRatioPC, downwardMaxPxPC);
+      const hasAimAngle = typeof player.aimAngle === 'number' && Number.isFinite(player.aimAngle);
+      const sinAimY = hasAimAngle ? Math.sin(player.aimAngle) : 0;
+      const aimDirY = hasAimAngle
+        ? Math.max(-1, Math.min(1, sinAimY * 0.80 + mouseMetrics.filteredY * 0.20))
+        : mouseMetrics.filteredY;
 
       aimLeadX = mouseMetrics.filteredX * maxLeadX;
-      aimLeadY = mouseMetrics.filteredY * maxLeadY;
+      rawAimLeadY = computeVerticalAimLead(aimDirY, viewHeight, elev, isSniperActive);
     }
   }
 
+  if (!camera._initialized || typeof camera.aimLeadY !== 'number') {
+    camera.aimLeadY = rawAimLeadY;
+  } else {
+    const aimLerpY = Math.abs(rawAimLeadY) > 0.5 ? 0.16 : 0.12;
+    camera.aimLeadY += (rawAimLeadY - camera.aimLeadY) * aimLerpY;
+    if (Math.abs(rawAimLeadY) < 0.01 && Math.abs(camera.aimLeadY) < 0.25) {
+      camera.aimLeadY = 0;
+    }
+  }
+  const aimLeadY = camera.aimLeadY;
   camera.aimLeadX = aimLeadX;
-  camera.aimLeadY = aimLeadY;
 
   const targetX = target ? (target.x + (target.w ? target.w / 2 : 0)) : (camera.x + viewWidth / 2);
   const targetVx = (target && typeof target.vx === 'number') ? target.vx : 0;
@@ -1045,11 +1051,11 @@ export function updateCamera(player, ball, options = {}) {
     const halfH = focusEntity.h ? (focusEntity.h * 0.5) : 35;
     const pX = focusEntity.x + halfW;
     const pY = focusEntity.y + halfH;
-    const topMarginRatio = profile.isVerticalTower ? profile.safeMarginTopRatio : (profile.safeMarginTopRatio - (elev * 0.04));
+    const topMarginRatio = profile.isVerticalTower ? profile.safeMarginTopRatio : Math.max(0.20, profile.safeMarginTopRatio - (elev * 0.04));
     const safeMarginTop = Math.max(isMobile ? 55 : 68, viewHeight * topMarginRatio);
     const safeMarginBottom = isTouchCam
-      ? Math.max(profile.safeMarginBottomMin, thumbMetrics.safePadBottomWorld + halfH + 8)
-      : Math.max(profile.safeMarginBottomMin, viewHeight * profile.safeMarginBottomRatio);
+      ? Math.max(profile.safeMarginBottomMin, viewHeight * 0.20, thumbMetrics.safePadBottomWorld + halfH + 8)
+      : Math.max(profile.safeMarginBottomMin, viewHeight * Math.max(0.20, profile.safeMarginBottomRatio));
 
     targetCamY = Math.max(pY - viewHeight + safeMarginBottom, Math.min(targetCamY, pY - safeMarginTop));
     if (isTouchCam && !isCenteredX) {
@@ -1078,6 +1084,7 @@ export function updateCamera(player, ball, options = {}) {
   // Interpolacja pozycji (Lerp)
   const baseLerpSpeed = CONFIG.CAMERA_SMOOTH_SPEED || camera.lerpSpeed || camera.smoothSpeed || 0.08;
   const lerpSpeed = isMobile ? Math.min(baseLerpSpeed, 0.085) : baseLerpSpeed;
+  const lerpSpeedY = isMobile ? Math.max(lerpSpeed, 0.11) : Math.max(lerpSpeed, 0.10);
 
   if (!camera._initialized) {
     camera._initialized = true;
@@ -1086,7 +1093,7 @@ export function updateCamera(player, ball, options = {}) {
     camera.zoom = camera.targetZoom;
   } else {
     camera.x += (targetCamX - camera.x) * lerpSpeed;
-    camera.y += (targetCamY - camera.y) * lerpSpeed;
+    camera.y += (targetCamY - camera.y) * lerpSpeedY;
   }
 
   // ŻELAZNA GWARANCJA: Gracz FIZYCZNIE ZAWSZE w bezpiecznej strefie kadru (Hard Player Boundary)
@@ -1097,10 +1104,10 @@ export function updateCamera(player, ball, options = {}) {
     const pY = focusEntity.y + halfH;
     const hardPadLeft = isTouchCam ? (thumbMetrics.safePadLeftWorld + halfW) : Math.max(60, viewWidth * 0.10);
     const hardPadRight = isTouchCam ? (thumbMetrics.safePadRightWorld + halfW) : Math.max(60, viewWidth * 0.10);
-    const hardPadTop = Math.max(isMobile ? 50 : 60, viewHeight * 0.16);
+    const hardPadTop = Math.max(isMobile ? 50 : 60, viewHeight * 0.19);
     const hardPadBottom = isTouchCam
-      ? Math.max(60, thumbMetrics.safePadBottomWorld + halfH + 4)
-      : Math.max(60, viewHeight * 0.12);
+      ? Math.max(60, viewHeight * 0.19, thumbMetrics.safePadBottomWorld + halfH + 4)
+      : Math.max(60, viewHeight * 0.19);
 
     if (!isCenteredX) {
       if (pX < camera.x + hardPadLeft) {
