@@ -798,9 +798,14 @@ function getScreenNormalizedMouse(canvasWidth, canvasHeight) {
 function computeVerticalAimLead(dirY, viewHeight, elev, isSniperActive) {
   if (!dirY) return 0;
   const sniperMult = isSniperActive ? (CONFIG.CAMERA_SNIPER_LEAD_MULT || 1.28) : 1.0;
-  const baseRatio = dirY < 0 ? 0.23 : (0.22 + elev * 0.04);
-  const maxRatio = Math.min(0.28, baseRatio * sniperMult);
-  const maxLeadY = Math.min(viewHeight * maxRatio, 420 * sniperMult);
+  if (dirY < 0) {
+    const maxRatio = Math.min(0.38, 0.33 * sniperMult);
+    const maxLeadY = Math.min(viewHeight * maxRatio, 560 * sniperMult);
+    return dirY * maxLeadY;
+  }
+  const baseRatio = 0.25 + elev * 0.03;
+  const maxRatio = Math.min(0.33, baseRatio * sniperMult);
+  const maxLeadY = Math.min(viewHeight * maxRatio, 460 * sniperMult);
   return dirY * maxLeadY;
 }
 
@@ -1045,6 +1050,14 @@ export function updateCamera(player, ball, options = {}) {
 
   targetCamY = Math.max(minCamY, Math.min(targetCamY, maxCamY));
 
+  // Plynny wspolczynnik celowania w gore (0..1) do odblokowania dolnego marginesu
+  const isActivelyAimingUp = !!(focusEntity && !focusEntity.isDead && (hasActiveTouchStick || hasActiveGamepadStick || focusEntity.isAiming || focusEntity.isShooting));
+  const hasFocusAimAngle = isActivelyAimingUp && typeof focusEntity.aimAngle === 'number' && Number.isFinite(focusEntity.aimAngle);
+  const sinUpAim = hasFocusAimAngle ? Math.sin(focusEntity.aimAngle) : 0;
+  const angleUpFactor = sinUpAim < -0.15 ? Math.min(1, (-sinUpAim - 0.15) / 0.70) : 0;
+  const leadUpFactor = aimLeadY < 0 ? Math.min(1, (-aimLeadY) / Math.max(1, viewHeight * 0.26)) : 0;
+  const upAimFactor = Math.max(leadUpFactor, angleUpFactor * 0.5);
+
   // ZABEZPIECZENIE CELU KAMERY (Target Player Box + ochrona przed look-ahead w strefe kciukow)
   if (focusEntity && !focusEntity.isDead) {
     const halfW = focusEntity.w ? (focusEntity.w * 0.5) : 12;
@@ -1053,9 +1066,11 @@ export function updateCamera(player, ball, options = {}) {
     const pY = focusEntity.y + halfH;
     const topMarginRatio = profile.isVerticalTower ? profile.safeMarginTopRatio : Math.max(0.20, profile.safeMarginTopRatio - (elev * 0.04));
     const safeMarginTop = Math.max(isMobile ? 55 : 68, viewHeight * topMarginRatio);
-    const safeMarginBottom = isTouchCam
+    const baseSafeMarginBottom = isTouchCam
       ? Math.max(profile.safeMarginBottomMin, viewHeight * 0.20, thumbMetrics.safePadBottomWorld + halfH + 8)
       : Math.max(profile.safeMarginBottomMin, viewHeight * Math.max(0.20, profile.safeMarginBottomRatio));
+    const upSafeMarginBottom = Math.max(48, viewHeight * 0.14 + halfH);
+    const safeMarginBottom = baseSafeMarginBottom + (upSafeMarginBottom - baseSafeMarginBottom) * upAimFactor;
 
     targetCamY = Math.max(pY - viewHeight + safeMarginBottom, Math.min(targetCamY, pY - safeMarginTop));
     if (isTouchCam && !isCenteredX) {
@@ -1105,9 +1120,11 @@ export function updateCamera(player, ball, options = {}) {
     const hardPadLeft = isTouchCam ? (thumbMetrics.safePadLeftWorld + halfW) : Math.max(60, viewWidth * 0.10);
     const hardPadRight = isTouchCam ? (thumbMetrics.safePadRightWorld + halfW) : Math.max(60, viewWidth * 0.10);
     const hardPadTop = Math.max(isMobile ? 50 : 60, viewHeight * 0.19);
-    const hardPadBottom = isTouchCam
+    const baseHardPadBottom = isTouchCam
       ? Math.max(60, viewHeight * 0.19, thumbMetrics.safePadBottomWorld + halfH + 4)
       : Math.max(60, viewHeight * 0.19);
+    const upHardPadBottom = Math.max(44, viewHeight * 0.13);
+    const hardPadBottom = baseHardPadBottom + (upHardPadBottom - baseHardPadBottom) * upAimFactor;
 
     if (!isCenteredX) {
       if (pX < camera.x + hardPadLeft) {

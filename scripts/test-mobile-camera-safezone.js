@@ -465,9 +465,17 @@ mobPlayer.aimAngle = -Math.PI / 2;
 globalThis.rightStick = { active: true, axisX: 0, axisY: -1, power: 1 };
 stepCameraFrames(mobPlayer, 50);
 const mobUpY = camera.y;
-assert.ok(mobUpY < mobNeutralY - 90, `Mobile 915x412 celowanie w gore powinno wyraznie przesunac kamere w gore (up=${mobUpY.toFixed(1)} vs neutral=${mobNeutralY.toFixed(1)})`);
+const mobCamDeltaY = mobNeutralY - mobUpY;
+assert.ok(
+  mobUpY === 0 || mobCamDeltaY >= 0.22 * camera.viewHeight,
+  `Mobile 915x412 celowanie w gore powinno wyraznie podniesc kamere (deltaY=${mobCamDeltaY.toFixed(1)}, viewH=${camera.viewHeight.toFixed(1)})`
+);
 const mobUpScreen = worldToScreen(mobPlayer.x + mobPlayer.w * 0.5, mobPlayer.y + mobPlayer.h * 0.5, camera);
-assert.ok(mobUpScreen.y >= 412 * 0.18 && mobUpScreen.y <= 412 * 0.82, `Mobile up: gracz musi pozostac bezpiecznie w kadrze (screenY=${mobUpScreen.y.toFixed(1)} / 412)`);
+const mobUpScreenRatio = mobUpScreen.y / 412;
+assert.ok(
+  mobUpScreenRatio >= 0.64 && mobUpScreenRatio <= 0.86,
+  `Mobile up: gracz powinien zjechac wyraznie ponizej srodka kadru i pozostac bezpiecznie nad dolna krawedzia (screenY/H=${mobUpScreenRatio.toFixed(3)})`
+);
 
 // Celowanie w dol prawym drazkiem
 mobPlayer.aimAngle = Math.PI / 2;
