@@ -754,7 +754,16 @@ export function drawArena1BackgroundLayers(ctx, camera, animTime = 0) {
   const viewW = (camera && typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (W / zoom);
   const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (H / zoom);
 
-  // Malarskie tlo arena1_bg.webp z przycinaniem do granic swiata [0..4000] i twardym clampem zrodla
+  // Spojne, plaskie podbicie koloru gornego nieba pod tlem (ZERO gradientow w petli klatki)
+  const bgOver = 6;
+  const destX = -bgOver;
+  const destY = -bgOver;
+  const destW = Math.ceil(W) + bgOver * 2;
+  const destH = Math.ceil(H) + bgOver * 2;
+  ctx.fillStyle = '#7dd3fc';
+  ctx.fillRect(destX, destY, destW, destH);
+
+  // Malarskie tlo arena1_bg.webp z gwarantowanym overscanem i bezpiecznym clampem zrodla (brak szwu przy y=0)
   let bgSrc = null;
   if (isBgImageReady(_bgImg)) {
     if (isMobileBgViewport()) {
@@ -770,57 +779,45 @@ export function drawArena1BackgroundLayers(ctx, camera, animTime = 0) {
     const worldW = ARENA_1_CONFIG.width || 4000;
     const worldH = ARENA_1_CONFIG.height || 4000;
 
-    // Przytnij widoczny obszar swiata do [0..worldW, 0..worldH] (nie rysuj tla pod czarnym marginesem dotykowym)
-    const visWorldL = Math.max(0, camX);
-    const visWorldR = Math.min(worldW, camX + viewW);
-    const visWorldT = Math.max(0, camY);
-    const visWorldB = Math.min(worldH, camY + viewH);
+    if (srcW > 0 && srcH > 0 && destW > 0 && destH > 0) {
+      const targetW = Math.max(W * 1.24, destW + 4);
+      const targetH = Math.max(H * 1.24, destH + 4);
+      const coverScale = Math.max(targetW / srcW, targetH / srcH);
+      const drawW = srcW * coverScale;
+      const drawH = srcH * coverScale;
 
-    if (srcW > 0 && srcH > 0 && visWorldR > visWorldL && visWorldB > visWorldT) {
-      const destX = Math.max(0, ((visWorldL - camX) / Math.max(1, viewW)) * W);
-      const destY = Math.max(0, ((visWorldT - camY) / Math.max(1, viewH)) * H);
-      const destR = Math.min(W, ((visWorldR - camX) / Math.max(1, viewW)) * W);
-      const destB = Math.min(H, ((visWorldB - camY) / Math.max(1, viewH)) * H);
-      const destW = destR - destX;
-      const destH = destB - destY;
+      const maxCamX = Math.max(1, worldW - viewW);
+      const maxCamY = Math.max(1, worldH - viewH);
+      const nx = Math.max(0, Math.min(1, camX / maxCamX));
+      const ny = Math.max(0, Math.min(1, camY / maxCamY));
 
-      if (destW > 0.5 && destH > 0.5) {
-        const targetW = W * 1.24;
-        const targetH = H * 1.24;
-        const coverScale = Math.max(targetW / srcW, targetH / srcH);
-        const drawW = srcW * coverScale;
-        const drawH = srcH * coverScale;
+      const rawSw = destW / coverScale;
+      const rawSh = destH / coverScale;
+      const rawSx = (nx * Math.max(0, drawW - destW)) / coverScale;
+      const rawSy = (ny * Math.max(0, drawH - destH)) / coverScale;
 
-        const maxCamX = Math.max(1, worldW - viewW);
-        const maxCamY = Math.max(1, worldH - viewH);
-        const nx = Math.max(0, Math.min(1, camX / maxCamX));
-        const ny = Math.max(0, Math.min(1, camY / maxCamY));
+      // 1-pikselowy bezpieczny margines zrodla chroni przed szwem filtra biliniowego GPU na krawedziach tekstury
+      const minInsetX = srcW >= 4 ? 1 : 0;
+      const minInsetY = srcH >= 4 ? 1 : 0;
+      const sw = Math.max(1, Math.min(srcW - minInsetX * 2, rawSw));
+      const sh = Math.max(1, Math.min(srcH - minInsetY * 2, rawSh));
+      const sx = Math.max(minInsetX, Math.min(srcW - minInsetX - sw, rawSx));
+      const sy = Math.max(minInsetY, Math.min(srcH - minInsetY - sh, rawSy));
 
-        const rawSx = (nx * (drawW - W) + destX) / coverScale;
-        const rawSy = (ny * (drawH - H) + destY) / coverScale;
-        const rawSw = destW / coverScale;
-        const rawSh = destH / coverScale;
+      ctx.drawImage(bgSrc, sx, sy, sw, sh, destX, destY, destW, destH);
 
-        const sx = Math.max(0, Math.min(srcW - 1, rawSx));
-        const sy = Math.max(0, Math.min(srcH - 1, rawSy));
-        const sw = Math.max(1, Math.min(srcW - sx, rawSw));
-        const sh = Math.max(1, Math.min(srcH - sy, rawSh));
-
-        ctx.drawImage(bgSrc, sx, sy, sw, sh, destX, destY, destW, destH);
-
-        // Ozywienie namalowanych wodospadow w dalekim tle (dokladnie ta sama transformacja paralaksy co bgSrc)
-        const bgDrawW = (srcW / sw) * destW;
-        const bgDrawH = (srcH / sh) * destH;
-        const bgX = destX - (sx / sw) * destW;
-        const bgY = destY - (sy / sh) * destH;
-        const bgScrollFactorX = (drawW - W) / maxCamX;
-        const bgScrollFactorY = (drawH - H) / maxCamY;
-        drawArena1DistantWaterfalls(ctx, bgX, bgY, bgDrawW, bgDrawH, destX, destY, destX + destW, destY + destH, animTime);
-        drawArena1DistantBirds(
-          ctx, camera, animTime, destX, destY, destX + destW, destY + destH,
-          bgScrollFactorX, bgScrollFactorY
-        );
-      }
+      // Ozywienie namalowanych wodospadow w dalekim tle (dokladnie ta sama transformacja paralaksy co bgSrc)
+      const bgDrawW = (srcW / sw) * destW;
+      const bgDrawH = (srcH / sh) * destH;
+      const bgX = destX - (sx / sw) * destW;
+      const bgY = destY - (sy / sh) * destH;
+      const bgScrollFactorX = Math.max(0, drawW - destW) / maxCamX;
+      const bgScrollFactorY = Math.max(0, drawH - destH) / maxCamY;
+      drawArena1DistantWaterfalls(ctx, bgX, bgY, bgDrawW, bgDrawH, destX, destY, destX + destW, destY + destH, animTime);
+      drawArena1DistantBirds(
+        ctx, camera, animTime, destX, destY, destX + destW, destY + destH,
+        bgScrollFactorX, bgScrollFactorY
+      );
     }
   } else {
     drawFallbackAltitudeGradient(ctx, W, H, camY, viewH);

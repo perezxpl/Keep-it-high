@@ -302,6 +302,49 @@ for (const { label, cam, time } of testCameras) {
   assert.ok(fullAudit.counts.stroke >= 1, `${label}: expected ambient bird/waterfall strokes`);
 }
 
+// ---------------------------------------------------------------------------
+// 4. Test gornego szczytu ARENA_1 (overscan przy y=0, ujemne/ulamkowe camY, rozne zoom i ekrany)
+// ---------------------------------------------------------------------------
+const summitScreens = [
+  { label: 'phone_20_9', W: 915, H: 412 },
+  { label: 'phone_19_5_9', W: 844, H: 390 },
+  { label: 'desktop_1080p', W: 1920, H: 1080 }
+];
+const summitCamYs = [-120, -24.5, -0.37, 0, 0.41, 1.83, 18, 60];
+const summitZooms = [0.75, 0.92, 1.15];
+let summitFramesChecked = 0;
+
+for (const scr of summitScreens) {
+  for (const zoom of summitZooms) {
+    for (const camY of summitCamYs) {
+      arena1State.animTime = 2.5 + summitFramesChecked * 0.05;
+      const viewW = scr.W / zoom;
+      const viewH = scr.H / zoom;
+      const cam = { x: 1200, y: camY, zoom, viewWidth: viewW, viewHeight: viewH };
+      const audit = createGpuAuditCtx(scr.W, scr.H);
+
+      drawArena1Background(audit.ctx, cam);
+      assertGpuSafe(audit.counts, `summit_${scr.label}_z${zoom}_y${camY}`);
+
+      const bgCall = audit.drawImage9Calls.find((c) => c.srcW >= 1024 && c.srcH >= 576);
+      assert.ok(bgCall, `Missing 9-arg bg drawImage for ${scr.label} zoom=${zoom} camY=${camY}`);
+      assert.ok(bgCall.sy >= 0, `Negative sy=${bgCall.sy} for ${scr.label} camY=${camY}`);
+      assert.ok(bgCall.sx >= 0, `Negative sx=${bgCall.sx} for ${scr.label} camY=${camY}`);
+      assert.ok(bgCall.dy <= -2, `Top overscan failed: dy=${bgCall.dy} > -2 (${scr.label}, camY=${camY})`);
+      assert.ok(
+        bgCall.dy + bgCall.dh >= scr.H + 2,
+        `Bottom overscan failed: dy+dh=${bgCall.dy + bgCall.dh} < ${scr.H + 2} (${scr.label}, camY=${camY})`
+      );
+      assert.ok(bgCall.dx <= -2, `Left overscan failed: dx=${bgCall.dx} > -2 (${scr.label}, camY=${camY})`);
+      assert.ok(
+        bgCall.dx + bgCall.dw >= scr.W + 2,
+        `Right overscan failed: dx+dw=${bgCall.dx + bgCall.dw} < ${scr.W + 2} (${scr.label}, camY=${camY})`
+      );
+      summitFramesChecked++;
+    }
+  }
+}
+
 console.log(
-  `[OK] test-arena1-ambient: 3 distant waterfalls (syDelta=${syDelta.toFixed(1)}px/0.4s), 8 birds (relShift 15..45px/1000px <= 65px), GPU audit PASS`
+  `[OK] test-arena1-ambient: 3 distant waterfalls (syDelta=${syDelta.toFixed(1)}px/0.4s), 8 birds (relShift 15..45px/1000px <= 65px), summit overscan (${summitFramesChecked} frames), GPU audit PASS`
 );
