@@ -70,7 +70,9 @@ const {
   updateArena2,
   drawArena2Foreground,
   isEntityInsideArena2Tunnel,
-  shouldRenderTunnelXrayForEntity
+  shouldRenderTunnelXrayForEntity,
+  setArena2PipeAssetsForTest,
+  getArena2PipeAssetsStatus
 } = await import('../js/arenas/arena2.js');
 const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover } = await import('../js/botNavigation.js');
 const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
@@ -482,10 +484,14 @@ console.log('--- TEST 12: Brak falszywego wyzwalania EVADE_HAZARD u botow przez 
   console.log('PASS: Boty nie wyzwalaja EVADE_HAZARD dla wygaszonego kwasu.');
 }
 
-console.log('--- TEST 13: Kolejnosc renderu 2D v6 (drawBackground przed postaciami, 0 zakazanych operacji GPU) ---');
+console.log('--- TEST 13: Kolejnosc renderu 2D v6 (9-arg drawImage dla 7 modulow WebP + fallback, 0 naruszen GPU) ---');
 {
   const makeRenderSpy = () => {
-    const counts = { save: 0, restore: 0, drawImage: 0, fillRect: 0, clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0 };
+    const counts = {
+      save: 0, restore: 0, drawImage: 0, non9ArgDrawImage: 0,
+      fillRect: 0, clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0
+    };
+    const drawImageCalls = [];
     let badGpu = 0;
     const base = {
       canvas: { width: 1920, height: 1080 },
@@ -506,7 +512,11 @@ console.log('--- TEST 13: Kolejnosc renderu 2D v6 (drawBackground przed postacia
       fillRect() { counts.fillRect++; },
       strokeRect() {},
       fillText() {},
-      drawImage() { counts.drawImage++; },
+      drawImage(...args) {
+        counts.drawImage++;
+        if (args.length !== 9) counts.non9ArgDrawImage++;
+        drawImageCalls.push(args);
+      },
       clip() { counts.clip++; },
       createPattern() { counts.createPattern++; return {}; },
       createRadialGradient() { counts.createRadialGradient++; return { addColorStop() {} }; },
@@ -521,7 +531,7 @@ console.log('--- TEST 13: Kolejnosc renderu 2D v6 (drawBackground przed postacia
         return true;
       }
     });
-    return { ctx, counts, getBadGpu: () => badGpu };
+    return { ctx, counts, drawImageCalls, getBadGpu: () => badGpu };
   };
 
   const cam = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
@@ -530,21 +540,61 @@ console.log('--- TEST 13: Kolejnosc renderu 2D v6 (drawBackground przed postacia
   v1Render.cooldown = 0.9;
   v1Render.flashTimer = 0.15;
 
+  // 13A. Tryb zaladowanych 7 modulow WebP (domyslny mock Image ma complete=true, naturalWidth=128)
+  const status = getArena2PipeAssetsStatus();
+  assert.strictEqual(
+    status.solidHReady && status.solidVReady && status.fittingsAtlasReady &&
+    status.bgRiserReady && status.tunnelClosedReady && status.tunnelMouthReady && status.valveUnitReady,
+    true,
+    'Wszystkie 7 modulow WebP Areny 2 musza byc zarejestrowane i gotowe'
+  );
+
   const bgSpy = makeRenderSpy();
   arena2.drawBackground(bgSpy.ctx, cam);
   assert.strictEqual(bgSpy.counts.save, bgSpy.counts.restore, 'drawBackground musi zachowac bilans save === restore');
-  assert.ok(bgSpy.counts.drawImage > 0, 'drawBackground musi rysowac tlo arena2_bg.webp');
-  assert.ok(bgSpy.counts.fillRect > 20, 'drawBackground musi rysowac warstwy labiryntu v6 przed postaciami');
+  assert.ok(bgSpy.counts.drawImage > 20, 'drawBackground musi kafelkowac moduly WebP przez 9-arg drawImage');
+  assert.strictEqual(bgSpy.counts.non9ArgDrawImage, 0, 'Kazde wywolanie drawImage w drawBackground musi byc 9-argumentowe');
   assert.strictEqual(bgSpy.counts.clip + bgSpy.counts.createPattern + bgSpy.counts.createRadialGradient + bgSpy.counts.createLinearGradient + bgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawBackground');
+
+  // Sprawdzenie klatki ON zaworu V1 (sx=88) oraz OFF innych zaworow (sx=0)
+  const valveOnCalls = bgSpy.drawImageCalls.filter(a => a[0]?.src?.includes('pipe_valve_unit.webp') && a[1] === 88);
+  const valveOffCalls = bgSpy.drawImageCalls.filter(a => a[0]?.src?.includes('pipe_valve_unit.webp') && a[1] === 0);
+  assert.ok(valveOnCalls.length >= 1, 'Wlaczony zawor V1 musi pobierac klatke sx=88 z pipe_valve_unit.webp');
+  assert.ok(valveOffCalls.length >= 1, 'Wylaczone zawory musza pobierac klatke sx=0 z pipe_valve_unit.webp');
   resetArena2Valves();
 
   const fgSpy = makeRenderSpy();
   arena2.draw(fgSpy.ctx, cam);
   assert.strictEqual(fgSpy.counts.save, fgSpy.counts.restore, 'drawForeground musi zachowac bilans save === restore');
-  assert.strictEqual(fgSpy.counts.drawImage, 0, 'drawForeground NIE moze rysowac zadnych nieprzezroczystych spriteow architektury');
-  assert.ok(fgSpy.counts.fillRect > 20, 'drawForeground musi rysowac zamkniete nieprzezroczyste rury T1-T6 niezaleznie od ACID_SURGE_SYSTEM.disabled');
+  assert.ok(fgSpy.counts.drawImage >= 10, 'drawForeground musi rysowac zamkniete tunele, kolnierze i spawy przez 9-arg drawImage');
+  assert.strictEqual(fgSpy.counts.non9ArgDrawImage, 0, 'Kazde wywolanie drawImage w drawForeground musi byc 9-argumentowe');
   assert.strictEqual(fgSpy.counts.clip + fgSpy.counts.createPattern + fgSpy.counts.createRadialGradient + fgSpy.counts.createLinearGradient + fgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawForeground');
-  console.log('PASS: Architektura labiryntu v6 (tlo + zamkniete rury foreground) rysuje sie z 0 naruszeniami GPU.');
+
+  // 13B. Tryb fallback (brak zaladowanych obrazow -> lekki fillRect bez bledow)
+  setArena2PipeAssetsForTest({
+    solidH: { complete: false, naturalWidth: 0 },
+    solidV: { complete: false, naturalWidth: 0 },
+    fittingsAtlas: { complete: false, naturalWidth: 0 },
+    bgRiser: { complete: false, naturalWidth: 0 },
+    tunnelClosed: { complete: false, naturalWidth: 0 },
+    tunnelMouth: { complete: false, naturalWidth: 0 },
+    valveUnit: { complete: false, naturalWidth: 0 }
+  });
+  const bgFallbackSpy = makeRenderSpy();
+  arena2.drawBackground(bgFallbackSpy.ctx, cam);
+  assert.strictEqual(bgFallbackSpy.counts.save, bgFallbackSpy.counts.restore);
+  assert.ok(bgFallbackSpy.counts.fillRect > 20, 'Fallback drawBackground musi rysowac lekkim fillRect');
+  assert.strictEqual(bgFallbackSpy.counts.clip + bgFallbackSpy.counts.createPattern + bgFallbackSpy.counts.createRadialGradient + bgFallbackSpy.counts.createLinearGradient + bgFallbackSpy.getBadGpu(), 0);
+
+  const fgFallbackSpy = makeRenderSpy();
+  arena2.draw(fgFallbackSpy.ctx, cam);
+  assert.strictEqual(fgFallbackSpy.counts.save, fgFallbackSpy.counts.restore);
+  assert.strictEqual(fgFallbackSpy.counts.drawImage, 0, 'Fallback drawForeground nie wywoluje drawImage gdy obrazy nie sa gotowe');
+  assert.ok(fgFallbackSpy.counts.fillRect > 20, 'Fallback drawForeground musi rysowac lekkim fillRect');
+  assert.strictEqual(fgFallbackSpy.counts.clip + fgFallbackSpy.counts.createPattern + fgFallbackSpy.counts.createRadialGradient + fgFallbackSpy.counts.createLinearGradient + fgFallbackSpy.getBadGpu(), 0);
+  setArena2PipeAssetsForTest(null);
+
+  console.log('PASS: Architektura labiryntu v6 (9-arg drawImage 7x WebP + fallback fillRect) rysuje sie z 0 naruszeniami GPU.');
 }
 
 console.log('--- TEST 14: Pionowa rura PIPE_E_V1 blokuje poziomy ruch, a wlaz T1 (160 px) przepuszcza w dol/gore ---');
@@ -745,13 +795,14 @@ console.log('--- TEST 17: Zamkniete rury T1-T6 w foreground + rentgen wylacznie 
   const partialT5 = makePlayer(2608, 600, { isBot: false, isRemote: false });
   assert.strictEqual(shouldRenderTunnelXrayForEntity(partialT5, partialT5), true, 'Czesciowe przeciecie wlotu T5 musi wlaczyc rentgen lokalnego gracza');
 
-  // 17B. Rygor GPU foreground z aktywnym rentgenem lokalnego gracza oraz brak rentgenu gdy gracz jest poza tunelem
+  // 17B. Rygor GPU foreground (9-arg drawImage + rentgen lokalnego gracza oraz brak rentgenu gdy gracz jest poza tunelem)
   const makeFgSpy = () => {
     const counts = {
       save: 0, restore: 0, fillRect: 0, strokeRect: 0,
-      arc: 0, lineTo: 0, drawImage: 0,
+      arc: 0, lineTo: 0, drawImage: 0, non9ArgDrawImage: 0,
       clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0
     };
+    const drawImageCalls = [];
     let badGpu = 0;
     const base = {
       canvas: { width: 1920, height: 1080 },
@@ -766,7 +817,11 @@ console.log('--- TEST 17: Zamkniete rury T1-T6 w foreground + rentgen wylacznie 
       stroke() {},
       fillRect() { counts.fillRect++; },
       strokeRect() { counts.strokeRect++; },
-      drawImage() { counts.drawImage++; },
+      drawImage(...args) {
+        counts.drawImage++;
+        if (args.length !== 9) counts.non9ArgDrawImage++;
+        drawImageCalls.push(args);
+      },
       clip() { counts.clip++; },
       createPattern() { counts.createPattern++; return {}; },
       createRadialGradient() { counts.createRadialGradient++; return { addColorStop() {} }; },
@@ -781,21 +836,26 @@ console.log('--- TEST 17: Zamkniete rury T1-T6 w foreground + rentgen wylacznie 
         return true;
       }
     });
-    return { ctx, counts, getBadGpu: () => badGpu };
+    return { ctx, counts, drawImageCalls, getBadGpu: () => badGpu };
   };
 
   const cam = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
   const spyWithXray = makeFgSpy();
   drawArena2Foreground(spyWithXray.ctx, cam, localPlayer);
   assert.strictEqual(spyWithXray.counts.save, spyWithXray.counts.restore, 'Foreground z rentgenem musi miec bilans save === restore');
-  assert.strictEqual(spyWithXray.counts.drawImage, 0);
-  assert.ok(spyWithXray.counts.fillRect > 20, 'Foreground musi rysowac zamkniete korpusy tuneli');
-  assert.ok(spyWithXray.counts.strokeRect > 6, 'Foreground musi rysowac krawedzie korpusow i obrys rentgenu');
+  assert.ok(spyWithXray.counts.drawImage >= 10, 'Foreground musi rysowac zamkniete rury T1-T6, kolnierze i spawy przez 9-arg drawImage');
+  assert.strictEqual(spyWithXray.counts.non9ArgDrawImage, 0);
+  // Sprawdzenie wyciecia wlazu top (sy=32, sh=168) oraz spawu na T1 (340, 784)
+  const hatchTopSlice = spyWithXray.drawImageCalls.find(a => a[0]?.src?.includes('pipe_tunnel_closed.webp') && a[2] === 32 && a[4] === 168);
+  const weldT1 = spyWithXray.drawImageCalls.find(a => a[0]?.src?.includes('pipe_fittings_atlas.webp') && a[1] === 112 && a[2] === 112 && a[5] === 340 && a[6] === 784);
+  assert.ok(hatchTopSlice, 'Odcinek gornego wlazu musi wycinac sy=32, sh=168 z pipe_tunnel_closed.webp');
+  assert.ok(weldT1, 'Spaw B-V1 na dachu T1 musi byc rysowany z WELD_TUNNEL_TOP na (340, 784)');
+  assert.ok(spyWithXray.counts.strokeRect >= 1, 'Rentgen musi rysowac obrys tulowia');
   assert.ok(spyWithXray.counts.arc >= 2 && spyWithXray.counts.lineTo >= 4, 'Rentgen musi rysowac glowe, nogi, linie celowania i jetpack');
   assert.strictEqual(
     spyWithXray.counts.clip + spyWithXray.counts.createPattern + spyWithXray.counts.createRadialGradient + spyWithXray.counts.createLinearGradient + spyWithXray.getBadGpu(),
     0,
-    'Zero zakazanych operacji GPU przy renderze zamknietych rur + rentgenu'
+    'Zero zakazanych operacji GPU przy renderze zamknietych rur WebP + rentgenu'
   );
 
   // Gdy lokalny gracz jest poza tunelem (mimo ze bot jest w srodku), rentgen sie nie rysuje
@@ -808,8 +868,8 @@ console.log('--- TEST 17: Zamkniete rury T1-T6 w foreground + rentgen wylacznie 
   assert.strictEqual(spyOutside.counts.save, spyOutside.counts.restore);
   assert.strictEqual(spyOutside.counts.arc, 0, 'Poza tunelem nie wolno rysowac glowy rentgenowskiej');
   assert.strictEqual(spyOutside.counts.lineTo, 0, 'Poza tunelem nie wolno rysowac linii celowania rentgena');
-  console.log('PASS: Zamkniete rury T1-T6 w foreground, strefy air_h oraz rentgen wylacznie dla lokalnego gracza dzialaja z 0 naruszeniami GPU.');
+  console.log('PASS: Zamkniete rury T1-T6 (9-arg drawImage WebP), spawy, strefy air_h oraz rentgen lokalnego gracza dzialaja z 0 naruszeniami GPU.');
 }
 
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 1D: zamkniete rury T1-T6 foreground + rentgen lokalnego gracza, GPU) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 3A: 7 modulow WebP 9-arg drawImage, zamkniete rury T1-T6, rentgen lokalnego gracza, GPU) przeszly!');
