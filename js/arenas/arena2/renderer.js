@@ -12,7 +12,8 @@ import {
   ARENA_2_LABYRINTH_V6
 } from './layout.js';
 import {
-  ACID_SURGE_SYSTEM
+  ACID_SURGE_SYSTEM,
+  ARENA_2_VALVE_STATES
 } from './state.js';
 import {
   drawArena2Background,
@@ -348,12 +349,51 @@ function drawLabyrinthFittings(ctx, fittings, b) {
 }
 
 // =========================================================================
-// WARSTWA 6: STATYCZNE OBUDOWY ZAWOROW V1-V5 (88x48 px)
+// WARSTWA 5B: PODGLAD STREF DZIALANIA ZAWOROW (targetEffect, PRZED POSTACIAMI)
 // =========================================================================
-function drawLabyrinthValves(ctx, valves, b) {
-  for (let i = 0; i < valves.length; i++) {
-    const v = valves[i];
+function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
+  ctx.save();
+  try {
+    for (let i = 0; i < valveStates.length; i++) {
+      const v = valveStates[i];
+      const eff = v.targetEffect;
+      if (!eff || !isRectVisible(eff.x, eff.y, eff.w, eff.h, b)) continue;
+
+      const isAir = (eff.type === 'air_h' || eff.type === 'air_v');
+      const col = isAir ? '#2dd4bf' : '#a3e635';
+
+      if (v.isOn) {
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = col;
+        ctx.fillRect(eff.x, eff.y, eff.w, eff.h);
+
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.0;
+        ctx.strokeRect(eff.x + 1, eff.y + 1, eff.w - 2, eff.h - 2);
+      } else {
+        ctx.globalAlpha = 0.22;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+      }
+    }
+    ctx.globalAlpha = 1.0;
+  } finally {
+    ctx.restore();
+  }
+}
+
+// =========================================================================
+// WARSTWA 6: STRZELANE OBUDOWY ZAWOROW V1-V5 (88x48 px, OFF/ON + COOLDOWN)
+// =========================================================================
+function drawLabyrinthValves(ctx, valveStates, b) {
+  for (let i = 0; i < valveStates.length; i++) {
+    const v = valveStates[i];
     if (!isRectVisible(v.x - 8, v.y - 24, v.w + 16, v.h + 32, b)) continue;
+
+    const isOn = !!v.isOn;
+    const isFlashing = v.flashTimer > 0;
 
     // Pancerz korpusu zaworu (88x48 px)
     ctx.fillStyle = '#26322e';
@@ -363,41 +403,59 @@ function drawLabyrinthValves(ctx, valves, b) {
     ctx.fillStyle = '#151c19';
     ctx.fillRect(v.x + 2, v.y + v.h - 8, v.w - 4, 6);
 
-    ctx.strokeStyle = '#546961';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = isFlashing ? '#a7f3d0' : (isOn ? '#2dd4bf' : '#546961');
+    ctx.lineWidth = isFlashing ? 2.5 : 1.6;
     ctx.strokeRect(v.x + 0.5, v.y + 0.5, v.w - 1, v.h - 1);
 
-    // Wneka kola zaworowego + statyczne czerwono-bursztynowe pokretlo (Etap 1B)
+    // Wneka kola zaworowego + pokretlo ze stanem OFF (czerwien/bursztyn) / ON (szmaragd/cyjan)
     const cx = v.x + v.w * 0.5;
-    const cy = v.y + v.h * 0.52;
+    const cy = v.y + v.h * 0.48;
     ctx.fillStyle = '#101714';
     ctx.fillRect(cx - 26, cy - 13, 52, 26);
 
-    ctx.strokeStyle = '#b91c1c';
+    ctx.strokeStyle = isOn ? '#10b981' : '#b91c1c';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.arc(cx, cy, 10, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = '#ef4444';
+    ctx.strokeStyle = isOn ? '#2dd4bf' : '#ef4444';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(cx - 9, cy);
-    ctx.lineTo(cx + 9, cy);
-    ctx.moveTo(cx, cy - 9);
-    ctx.lineTo(cx, cy + 9);
+    if (isOn) {
+      ctx.moveTo(cx - 6.5, cy - 6.5);
+      ctx.lineTo(cx + 6.5, cy + 6.5);
+      ctx.moveTo(cx - 6.5, cy + 6.5);
+      ctx.lineTo(cx + 6.5, cy - 6.5);
+    } else {
+      ctx.moveTo(cx - 9, cy);
+      ctx.lineTo(cx + 9, cy);
+      ctx.moveTo(cx, cy - 9);
+      ctx.lineTo(cx, cy + 9);
+    }
     ctx.stroke();
 
-    ctx.fillStyle = '#f59e0b';
+    // Lewa lampka stanu OFF/ON oraz prawa kontrolka gotowosci
+    ctx.fillStyle = isOn ? '#22c55e' : '#ef4444';
     ctx.fillRect(v.x + 6, v.y + 12, 8, 6);
-    ctx.fillStyle = '#6c8279';
+    ctx.fillStyle = v.cooldown > 0 ? '#f59e0b' : (isOn ? '#2dd4bf' : '#6c8279');
     ctx.fillRect(v.x + v.w - 14, v.y + 12, 8, 6);
 
+    // Pasek postepu cooldown (3 px u dolu obudowy)
+    if (v.cooldown > 0) {
+      const cdDur = v.toggleCooldown || 1.5;
+      const ratio = Math.max(0, Math.min(1, v.cooldown / cdDur));
+      ctx.fillStyle = '#0a100e';
+      ctx.fillRect(v.x + 4, v.y + v.h - 5, v.w - 8, 3);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(v.x + 4, v.y + v.h - 5, (v.w - 8) * ratio, 3);
+    }
+
     ctx.font = '900 10px monospace';
-    ctx.fillStyle = '#9fb5ac';
+    ctx.fillStyle = isOn ? '#2dd4bf' : '#f87171';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(v.id, cx, v.y - 3);
+    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, cx, v.y - 3);
   }
 }
 
@@ -413,10 +471,11 @@ export function drawArena2Architecture(ctx, camera) {
 
     drawLabyrinthBgRisers(ctx, ARENA_2_LABYRINTH_V6.bgRisers, b);
     drawLabyrinthTunnelInteriors(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
+    drawLabyrinthTargetEffectZones(ctx, ARENA_2_VALVE_STATES, b);
     drawLabyrinthTunnelShells(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
     drawLabyrinthPipesAndFloor(ctx, ARENA_2_LABYRINTH_V6.pipes, b);
     drawLabyrinthFittings(ctx, ARENA_2_LABYRINTH_V6.fittings, b);
-    drawLabyrinthValves(ctx, ARENA_2_LABYRINTH_V6.valves, b);
+    drawLabyrinthValves(ctx, ARENA_2_VALVE_STATES, b);
   } finally {
     ctx.restore();
   }

@@ -55,6 +55,12 @@ const { getActiveArena } = await import('../js/arenas/index.js');
 const {
   ARENA_2_CONFIG,
   ARENA_2_LABYRINTH_V6,
+  ARENA_2_VALVE_STATES,
+  getArena2ValveState,
+  updateArena2Valves,
+  resetArena2Valves,
+  handleArena2BulletHit,
+  handleArena2Explosion,
   ACID_SURGE_SYSTEM,
   ARENA_2_VALVE,
   ARENA_2_STEAM_VENTS,
@@ -396,7 +402,7 @@ console.log('--- TEST 8: Brak niewidzialnych scian na wolnych krawedziach rur (P
   console.log('PASS: Krawedzie rur nie blokuja spadania ani wypychania.');
 }
 
-console.log('--- TEST 9: Stary zawor awaryjny ARENA_2_VALVE wygaszony (bezpieczny no-op w Etapach 1A/1B) ---');
+console.log('--- TEST 9: Stary zawor awaryjny ARENA_2_VALVE wygaszony (brak reakcji na starym miejscu X=2280, kwas CALM) ---');
 {
   arena2.reset();
   assert.strictEqual(ARENA_2_VALVE.state, 'DISABLED', 'Stary zawor po resecie musi byc DISABLED');
@@ -404,22 +410,22 @@ console.log('--- TEST 9: Stary zawor awaryjny ARENA_2_VALVE wygaszony (bezpieczn
   assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Kwas po resecie musi byc CALM');
   assert.ok(ACID_SURGE_SYSTEM.currentY >= 2400, 'Poziom kwasu musi byc bezpiecznie ponizej dna mapy');
 
-  const hit1 = arena2.onBulletHit({
-    prevX: ARENA_2_VALVE.cx - 50,
-    prevY: ARENA_2_VALVE.cy,
-    x: ARENA_2_VALVE.cx + 30,
-    y: ARENA_2_VALVE.cy,
+  const hitOldPos = arena2.onBulletHit({
+    prevX: 2230,
+    prevY: 1322,
+    x: 2310,
+    y: 1322,
     vx: 40,
     vy: 0,
     damage: 45
   });
-  assert.strictEqual(hit1, false, 'Wygaszony stary zawor nie przechwytuje pociskow');
-  assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Trafienie w wygaszony zawor nie odpala przyplywu');
+  assert.strictEqual(hitOldPos, false, 'Stara pozycja zaworu (2280, 1322) nie przechwytuje pociskow');
+  assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Kwas pozostaje w stanie CALM');
 
-  const expHit = arena2.onExplosion(ARENA_2_VALVE.cx, ARENA_2_VALVE.cy, 120);
-  assert.strictEqual(expHit, false, 'Wygaszony stary zawor nie reaguje na wybuch');
+  const expOldPos = arena2.onExplosion(2280, 1322, 120);
+  assert.strictEqual(expOldPos, false, 'Stara pozycja zaworu nie reaguje na wybuch');
   assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Wybuch nie odpala przyplywu kwasu');
-  console.log('PASS: Stary zawor awaryjny jest bezpiecznym no-op stubem.');
+  console.log('PASS: Stary zawor awaryjny i przyplyw kwasu pozostaja wygaszone.');
 }
 
 console.log('--- TEST 10: Wywiew centralny i gejzery pary wygaszone (zero sil i zero renderu) ---');
@@ -516,12 +522,18 @@ console.log('--- TEST 13: Kolejnosc renderu 2D v6 (drawBackground przed postacia
   };
 
   const cam = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const v1Render = getArena2ValveState('V1');
+  v1Render.isOn = true;
+  v1Render.cooldown = 0.9;
+  v1Render.flashTimer = 0.15;
+
   const bgSpy = makeRenderSpy();
   arena2.drawBackground(bgSpy.ctx, cam);
   assert.strictEqual(bgSpy.counts.save, bgSpy.counts.restore, 'drawBackground musi zachowac bilans save === restore');
   assert.ok(bgSpy.counts.drawImage > 0, 'drawBackground musi rysowac tlo arena2_bg.webp');
   assert.ok(bgSpy.counts.fillRect > 20, 'drawBackground musi rysowac warstwy labiryntu v6 przed postaciami');
   assert.strictEqual(bgSpy.counts.clip + bgSpy.counts.createPattern + bgSpy.counts.createRadialGradient + bgSpy.counts.createLinearGradient + bgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawBackground');
+  resetArena2Valves();
 
   const fgSpy = makeRenderSpy();
   arena2.draw(fgSpy.ctx, cam);
@@ -608,5 +620,79 @@ console.log('--- TEST 15: Statyczna obudowa zaworu VALVE_V1 (ARENA_2_COVERS) —
   console.log('PASS: Obudowy zaworow V1-V5 sa twardymi oslonami kolizyjnymi.');
 }
 
+console.log('--- TEST 16: Strzelane zawory-przelaczniki V1-V5 (przelaczanie, blokada cooldown 1.5s, eksplozja, reset) ---');
+{
+  arena2.reset();
+  assert.strictEqual(ARENA_2_VALVE_STATES.length, 5, 'Musi byc dokladnie 5 stanow zaworow V1-V5');
+
+  // 16A. Poczatkowy stan isOn === false dla wszystkich 5 zaworow
+  for (const id of ['V1', 'V2', 'V3', 'V4', 'V5']) {
+    const st = getArena2ValveState(id);
+    assert.ok(st, `Stan zaworu ${id} musi istniec`);
+    assert.strictEqual(st.isOn, false, `Zawor ${id} na starcie musi miec isOn === false`);
+    assert.strictEqual(st.cooldown, 0, `Zawor ${id} na starcie musi miec cooldown === 0`);
+  }
+
+  // 16B. Przelaczenie kazdego z 5 zaworow V1-V5 strzalem (szybki pocisk przechodzacy przez 88x48)
+  for (const id of ['V1', 'V2', 'V3', 'V4', 'V5']) {
+    const st = getArena2ValveState(id);
+    const cy = st.y + st.h * 0.5;
+    const hit = handleArena2BulletHit({
+      prevX: st.x - 60,
+      prevY: cy,
+      x: st.x + st.w + 60,
+      y: cy,
+      vx: 120,
+      vy: 0,
+      damage: 25
+    });
+    assert.strictEqual(hit, true, `Pocisk przez zawor ${id} musi trafic i zatrzymac sie`);
+    assert.strictEqual(st.isOn, true, `Zawor ${id} po pierwszym trafieniu musi przelaczyc sie na ON`);
+    assert.strictEqual(st.cooldown, 1.5, `Zawor ${id} musi ustawic cooldown = 1.5 s`);
+    assert.ok(st.flashTimer > 0.2, `Zawor ${id} musi uruchomic flashTimer`);
+  }
+
+  // 16C. Brak ponownego przelaczenia w trakcie cooldown (dt = 0.2 s)
+  updateArena2Valves(0.2);
+  const v1 = getArena2ValveState('V1');
+  assert.ok(v1.cooldown > 1.2 && v1.cooldown < 1.4, `Po 0.2s cooldown V1 powinien wynosic ~1.3s (jest ${v1.cooldown})`);
+  const hitDuringCd = handleArena2BulletHit({
+    prevX: v1.x - 20,
+    prevY: v1.y + v1.h * 0.5,
+    x: v1.x + v1.w + 20,
+    y: v1.y + v1.h * 0.5,
+    damage: 25
+  });
+  assert.strictEqual(hitDuringCd, true, 'Zawor w trakcie cooldown nadal blokuje pocisk jako fizyczna oslona');
+  assert.strictEqual(v1.isOn, true, 'Drugi strzal w trakcie cooldown nie moze przelaczyc V1');
+
+  // 16D. Ponowne przelaczenie na false po uplywie cooldown (updateArena2Valves(1.6))
+  updateArena2Valves(1.6);
+  assert.strictEqual(v1.cooldown, 0, 'Po 1.6s cooldown V1 musi spasc do 0');
+  const hitAfterCd = handleArena2BulletHit({
+    x: v1.x + v1.w * 0.5,
+    y: v1.y + v1.h * 0.5,
+    damage: 25
+  });
+  assert.strictEqual(hitAfterCd, true);
+  assert.strictEqual(v1.isOn, false, 'Po uplywie cooldown trafienie musi przelaczyc V1 z powrotem na OFF');
+
+  // 16E. Przelaczenie eksplozja
+  updateArena2Valves(1.6);
+  const expHit = handleArena2Explosion(v1.x + v1.w * 0.5, v1.y + v1.h * 0.5, 100);
+  assert.strictEqual(expHit, true, 'Eksplozja w zasiegu V1 musi trafic zawor');
+  assert.strictEqual(v1.isOn, true, 'Eksplozja musi przelaczyc V1 na ON');
+
+  // 16F. Pelny reset zaworow
+  resetArena2Valves();
+  for (const id of ['V1', 'V2', 'V3', 'V4', 'V5']) {
+    const st = getArena2ValveState(id);
+    assert.strictEqual(st.isOn, false, `Po resetArena2Valves() zawor ${id} musi wrocic do OFF`);
+    assert.strictEqual(st.cooldown, 0, `Po resetArena2Valves() cooldown ${id} musi wynosic 0`);
+    assert.strictEqual(st.flashTimer, 0, `Po resetArena2Valves() flashTimer ${id} musi wynosic 0`);
+  }
+  console.log('PASS: Wszystkie 5 zaworow V1-V5 przelacza sie poprawnie z blokada cooldown 1.5s i resetem.');
+}
+
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 1B: geometria labiryntu v6, spawny, render 2D, kolizje, ogien, GPU) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 1C: geometria v6, spawny, strzelane zawory V1-V5, render OFF/ON, GPU) przeszly!');
