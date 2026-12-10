@@ -67,6 +67,9 @@ const {
   _nearSurfaceSteamPool,
   getArena2AirflowImpulse,
   applyArena2AirflowForces,
+  applyArena2AcidDripDamage,
+  getArena2AcidDripHazard,
+  getArena2HazardEscapeState,
   ARENA_2_AIRFLOW_STATE,
   isDockSteamGeyserActive,
   updateArena2,
@@ -76,7 +79,7 @@ const {
   setArena2PipeAssetsForTest,
   getArena2PipeAssetsStatus
 } = await import('../js/arenas/arena2.js');
-const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover } = await import('../js/botNavigation.js');
+const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover, applyArena2AcidDripAvoidance } = await import('../js/botNavigation.js');
 const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
 const { hazardsState, createBarrelInstance, resetHazardsState } = await import('../js/hazards/state.js');
 const { updateHazards } = await import('../js/hazards/logic.js');
@@ -1059,5 +1062,162 @@ console.log('--- TEST 18: Fizyka ciagow powietrza V1, V3, V4 oraz bezalokacyjne 
   console.log('PASS: Fizyka ciagow V1, V3, V4 oraz bezalokacyjne smugi w renderer.js przeszly wszystkie testy i audyt GPU.');
 }
 
+console.log('--- TEST 19: Zrzuty kwasu V2 i V5 (warmup 0.4s, tick 14HP/0.35s, unikanie botow, audyt GPU) ---');
+{
+  resetArena2Valves();
+  const v2 = getArena2ValveState('V2');
+  const v5 = getArena2ValveState('V5');
+  assert.ok(v2 && v5, 'Zawory V2 i V5 musza istniec');
+  assert.strictEqual(getArena2HazardEscapeState().active, false, 'Stara panika EVADE_HAZARD musi pozostac nieaktywna');
+
+  // 19A. Gdy V2 i V5 sa OFF: brak obrazen i getArena2AcidDripHazard.active === false
+  const pV2 = makePlayer(592, 1600 - 72, { hp: 100, isRemote: false });
+  const pV5 = makePlayer(3072, 1540 - 72, { hp: 100, isRemote: false });
+  assert.strictEqual(getArena2AcidDripHazard(pV2.x, pV2.y, pV2.w, pV2.h, 36).active, false);
+  assert.strictEqual(getArena2AcidDripHazard(pV5.x, pV5.y, pV5.w, pV5.h, 36).active, false);
+  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.35), false);
+  assert.strictEqual(applyArena2AcidDripDamage(pV5, 0.35), false);
+  assert.strictEqual(pV2.hp, 100);
+  assert.strictEqual(pV5.hp, 100);
+
+  // 19B. Wlaczenie V2 -> warmup < 0.4: sygnalizuje active=true i isWarmup=true, brak obrazen, audyt GPU w fazie warmup
+  v2.isOn = true;
+  updateArena2Valves(0.15);
+  const hzWarmup = getArena2AcidDripHazard(pV2.x, pV2.y, pV2.w, pV2.h, 36);
+  assert.strictEqual(hzWarmup.active, true, 'W fazie warmup getArena2AcidDripHazard musi sygnalizowac active=true');
+  assert.strictEqual(hzWarmup.valveId, 'V2');
+  assert.strictEqual(hzWarmup.isWarmup, true, 'Dla warmup=0.15s isWarmup musi byc true');
+  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.1), false, 'W fazie warmup struga nie moze zadawac obrazen');
+  assert.strictEqual(pV2.hp, 100);
+
+  const makeGpuSpyAcid = () => {
+    const counts = {
+      save: 0, restore: 0, fillRect: 0, strokeRect: 0,
+      arc: 0, lineTo: 0, drawImage: 0, non9ArgDrawImage: 0,
+      clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0
+    };
+    let badGpu = 0;
+    const base = {
+      canvas: { width: 1920, height: 1080 },
+      save() { counts.save++; },
+      restore() { counts.restore++; },
+      scale() {},
+      translate() {},
+      rotate() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() { counts.lineTo++; },
+      quadraticCurveTo() {},
+      arc() { counts.arc++; },
+      ellipse() {},
+      fill() {},
+      stroke() {},
+      fillRect() { counts.fillRect++; },
+      strokeRect() { counts.strokeRect++; },
+      fillText() {},
+      drawImage(...args) {
+        counts.drawImage++;
+        if (args.length !== 9) counts.non9ArgDrawImage++;
+      },
+      clip() { counts.clip++; },
+      createPattern() { counts.createPattern++; return {}; },
+      createRadialGradient() { counts.createRadialGradient++; return { addColorStop() {} }; },
+      createLinearGradient() { counts.createLinearGradient++; return { addColorStop() {} }; }
+    };
+    const ctx = new Proxy(base, {
+      set(t, p, v) {
+        if (p === 'shadowBlur' && v > 0) badGpu++;
+        if (p === 'filter' && v && v !== 'none') badGpu++;
+        if (p === 'globalCompositeOperation' && v !== 'source-over') badGpu++;
+        t[p] = v;
+        return true;
+      }
+    });
+    return { ctx, counts, getBadGpu: () => badGpu };
+  };
+
+  const camV2 = { x: 0, y: 900, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const camV5 = { x: 2200, y: 900, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  v5.isOn = true;
+  const spyWarmV2 = makeGpuSpyAcid();
+  arena2.drawBackground(spyWarmV2.ctx, camV2);
+  assert.strictEqual(spyWarmV2.counts.save, spyWarmV2.counts.restore);
+  assert.strictEqual(spyWarmV2.counts.clip + spyWarmV2.counts.createPattern + spyWarmV2.counts.createRadialGradient + spyWarmV2.counts.createLinearGradient + spyWarmV2.getBadGpu(), 0);
+
+  // 19C. Pelna struga po updateArena2Valves(0.45): tick 14 HP co 0.35s dla V2 i V5, brak dla poza strefa / isRemote / spawnShield
+  updateArena2Valves(0.45);
+  const hzFullV2 = getArena2AcidDripHazard(pV2.x, pV2.y, pV2.w, pV2.h, 0);
+  const hzFullV5 = getArena2AcidDripHazard(pV5.x, pV5.y, pV5.w, pV5.h, 0);
+  assert.strictEqual(hzFullV2.active, true);
+  assert.strictEqual(hzFullV2.isWarmup, false);
+  assert.strictEqual(hzFullV5.active, true);
+  assert.strictEqual(hzFullV5.isWarmup, false);
+
+  assert.strictEqual(applyArena2AirflowForces(pV2, 1 / 60), false, 'applyArena2AirflowForces musi wywolac obrazenia kwasu bez falszowania zwrotu air');
+  assert.strictEqual(pV2.hp, 86, 'Pierwszy tick V2 powinien zadac 14 HP (100 -> 86)');
+  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.2), false, 'Przed uplywem 0.35s kolejny tick nie moze wejsc');
+  assert.strictEqual(pV2.hp, 86);
+  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.16), true, 'Po 0.35s kolejny tick musi zadac 14 HP');
+  assert.strictEqual(pV2.hp, 72);
+
+  assert.strictEqual(applyArena2AcidDripDamage(pV5, 1 / 60), true, 'Pelna struga V5 musi zadawac 14 HP');
+  assert.strictEqual(pV5.hp, 86);
+
+  const pOutside = makePlayer(450, 1600 - 72, { hp: 100 });
+  const pRemote = makePlayer(592, 1600 - 72, { hp: 100, isRemote: true });
+  const pShield = makePlayer(592, 1600 - 72, { hp: 100, spawnProtectionTimer: 60 });
+  assert.strictEqual(applyArena2AcidDripDamage(pOutside, 0.35), false);
+  assert.strictEqual(applyArena2AcidDripDamage(pRemote, 0.35), false);
+  assert.strictEqual(applyArena2AcidDripDamage(pShield, 0.35), false);
+  assert.strictEqual(pOutside.hp, 100);
+  assert.strictEqual(pRemote.hp, 100);
+  assert.strictEqual(pShield.hp, 100);
+
+  // Smierc po wielokrotnych tickach w V5
+  for (let t = 0; t < 7; t++) {
+    applyArena2AcidDripDamage(pV5, 0.35);
+  }
+  assert.strictEqual(pV5.isDead, true, 'Zablokowana w strudze V5 postac musi zginac po zsumowanych tickach');
+  assert.strictEqual(pV5.hp, 0);
+
+  // 19D. Natychmiastowe ustanie obrazen po wylaczeniu V2 (isOn = false)
+  v2.isOn = false;
+  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.35), false, 'Po wylaczeniu zaworu obrazenia musza natychmiast ustac');
+  assert.strictEqual(pV2.hp, 72);
+
+  // 19E. Unikanie aktywnych strug przez bota (V2 ON)
+  v2.isOn = true;
+  const botInStream = makePlayer(590, 1600 - 72, { isBot: true, onGround: true, isJumping: false });
+  const keysIn = { left: false, right: true, up: false, down: false };
+  assert.strictEqual(applyArena2AcidDripAvoidance(botInStream, keysIn, true, null), true);
+  assert.strictEqual(keysIn.left, true, 'Bot po lewej od srodka V2 powinien uciekac w lewo');
+  assert.strictEqual(keysIn.up, true, 'Bot w strudze powinien podskoczyc podczas ewakuacji');
+
+  const botApproach = makePlayer(520, 1600 - 72, { isBot: true, onGround: true, isJumping: false });
+  const keysApp = { left: false, right: true, up: false, down: false };
+  assert.strictEqual(applyArena2AcidDripAvoidance(botApproach, keysApp, true, null), true);
+  assert.strictEqual(keysApp.left, true, 'Bot zblizajacy sie od lewej do V2 powinien zawrocic');
+  assert.strictEqual(keysApp.right, false);
+
+  // 19F. Audyt GPU w pelnej strudze dla V2 i V5
+  updateArena2Valves(0.45);
+  for (const [label, cam] of [['V2', camV2], ['V5', camV5]]) {
+    const spy = makeGpuSpyAcid();
+    arena2.drawBackground(spy.ctx, cam);
+    assert.strictEqual(spy.counts.save, spy.counts.restore, `Bilans save/restore w ${label}`);
+    assert.strictEqual(spy.counts.non9ArgDrawImage, 0, `Tylko 9-arg drawImage w ${label}`);
+    assert.ok(spy.counts.fillRect >= 15, `Struga i rozpryski ${label} musza rysowac fillRect`);
+    assert.strictEqual(
+      spy.counts.clip + spy.counts.createPattern + spy.counts.createRadialGradient + spy.counts.createLinearGradient + spy.getBadGpu(),
+      0,
+      `Zero zakazanych operacji GPU w pelnej strudze ${label}`
+    );
+  }
+
+  resetArena2Valves();
+  console.log('PASS: Zrzuty kwasu V2/V5 (warmup, obrazenia 14HP/0.35s, unikanie botow, audyt GPU) przeszly wszystkie testy.');
+}
+
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 2A: fizyka ciagow V1/V3/V4, lekkie smugi, 7 modulow WebP, GPU) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 2A+2B: ciagi V1/V3/V4, zrzuty kwasu V2/V5, 7 modulow WebP, GPU) przeszly!');

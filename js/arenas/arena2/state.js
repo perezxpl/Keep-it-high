@@ -44,8 +44,33 @@ export const ARENA_2_VALVE_STATES = ARENA_2_LABYRINTH_V6.valves.map((v) => ({
   targetEffect: v.targetEffect,
   isOn: false,
   cooldown: 0,
-  flashTimer: 0
+  flashTimer: 0,
+  warmup: 0,
+  acidIntensity: 0
 }));
+
+const ACID_DRIP_WARMUP_SEC = 0.4;
+const ACID_DRIP_FADEOUT_RATE = 2.5;
+const ACID_DRIP_DAMAGE = 14;
+const ACID_DRIP_TICK_INTERVAL = 0.35;
+const ACID_DRIP_MARGIN_X = 6;
+const ACID_DRIP_KILLER = Object.freeze({
+  name: 'TOKSYCZNY KWAS',
+  isSelf: true,
+  isHazard: true,
+  cause: 'ACID'
+});
+
+const _acidDripHazardScratch = {
+  active: false,
+  valveId: null,
+  centerX: 0,
+  x: 0,
+  y: 0,
+  w: 0,
+  h: 0,
+  isWarmup: false
+};
 
 const _valveStateById = new Map();
 for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
@@ -76,6 +101,14 @@ export function updateArena2Valves(dt) {
     if (v.flashTimer > 0) {
       v.flashTimer = Math.max(0, v.flashTimer - step);
     }
+    if (v.targetEffect && v.targetEffect.type === 'acid_drip') {
+      if (v.isOn) {
+        v.warmup = Math.min(ACID_DRIP_WARMUP_SEC, (v.warmup || 0) + step);
+      } else {
+        v.warmup = Math.max(0, (v.warmup || 0) - step * ACID_DRIP_FADEOUT_RATE);
+      }
+      v.acidIntensity = v.warmup / ACID_DRIP_WARMUP_SEC;
+    }
   }
 }
 
@@ -86,6 +119,8 @@ export function resetArena2Valves() {
     v.isOn = false;
     v.cooldown = 0;
     v.flashTimer = 0;
+    v.warmup = 0;
+    v.acidIntensity = 0;
   }
 }
 
@@ -515,7 +550,132 @@ export function getArena2AirflowImpulse(entity, outImpulse) {
   return out;
 }
 
+export function getArena2AcidDripHazard(x, y, w, h, padX = 0) {
+  _acidDripHazardScratch.active = false;
+  _acidDripHazardScratch.valveId = null;
+  _acidDripHazardScratch.centerX = 0;
+  _acidDripHazardScratch.x = 0;
+  _acidDripHazardScratch.y = 0;
+  _acidDripHazardScratch.w = 0;
+  _acidDripHazardScratch.h = 0;
+  _acidDripHazardScratch.isWarmup = false;
+
+  const ex = Number(x);
+  const ey = Number(y);
+  if (!Number.isFinite(ex) || !Number.isFinite(ey)) {
+    return _acidDripHazardScratch;
+  }
+  const ew = Number(w) || 24;
+  const eh = Number(h) || 70;
+  const px = Math.max(0, Number(padX) || 0);
+  const minX = ex - px;
+  const maxX = ex + ew + px;
+  const minY = ey;
+  const maxY = ey + eh;
+
+  for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
+    const v = ARENA_2_VALVE_STATES[i];
+    if (!v || !v.isOn || !v.targetEffect || v.targetEffect.type !== 'acid_drip') continue;
+    const eff = v.targetEffect;
+    if (maxX <= eff.x || minX >= eff.x + eff.w || maxY <= eff.y || minY >= eff.y + eff.h) {
+      continue;
+    }
+    _acidDripHazardScratch.active = true;
+    _acidDripHazardScratch.valveId = v.id;
+    _acidDripHazardScratch.centerX = eff.x + eff.w * 0.5;
+    _acidDripHazardScratch.x = eff.x;
+    _acidDripHazardScratch.y = eff.y;
+    _acidDripHazardScratch.w = eff.w;
+    _acidDripHazardScratch.h = eff.h;
+    _acidDripHazardScratch.isWarmup = (v.warmup || 0) < (ACID_DRIP_WARMUP_SEC - 1e-6);
+    return _acidDripHazardScratch;
+  }
+
+  return _acidDripHazardScratch;
+}
+
+export function applyArena2AcidDripDamage(entity, dt = 1 / 60) {
+  if (!entity || entity.isDead || entity.isRemote || entity.isAcidDying || (entity.acidDeath && entity.acidDeath.active)) {
+    return false;
+  }
+  if (typeof entity.hp === 'number' && entity.hp <= 0) {
+    return false;
+  }
+
+  const safeDt = (typeof dt === 'number' && Number.isFinite(dt) && dt > 0)
+    ? (dt > 1.0 ? 1.0 : dt)
+    : (1 / 60);
+
+  let cd = Number(entity._arena2AcidTickCooldown);
+  if (!Number.isFinite(cd) || cd < 0) cd = 0;
+  if (cd > 0) {
+    cd = Math.max(0, cd - safeDt);
+    entity._arena2AcidTickCooldown = cd;
+  }
+
+  if (entity.spawnProtectionTimer && entity.spawnProtectionTimer > 0) {
+    return false;
+  }
+
+  const ex = Number(entity.x);
+  const ey = Number(entity.y);
+  if (!Number.isFinite(ex) || !Number.isFinite(ey)) {
+    return false;
+  }
+  const ew = Number(entity.w) || 24;
+  const eh = (entity.staggerTimer > 0)
+    ? 15
+    : (entity.isProne ? (Number(entity.hitboxHeight) || 26) : (Number(entity.h) || 70));
+  const exMax = ex + ew;
+  const eyMax = ey + eh;
+
+  let insideActiveStream = false;
+  for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
+    const v = ARENA_2_VALVE_STATES[i];
+    if (!v || !v.isOn || !v.targetEffect || v.targetEffect.type !== 'acid_drip') continue;
+    if ((v.warmup || 0) < (ACID_DRIP_WARMUP_SEC - 1e-6)) continue;
+    const eff = v.targetEffect;
+    const zoneMinX = eff.x + ACID_DRIP_MARGIN_X;
+    const zoneMaxX = eff.x + eff.w - ACID_DRIP_MARGIN_X;
+    if (exMax <= zoneMinX || ex >= zoneMaxX || eyMax <= eff.y || ey >= eff.y + eff.h) {
+      continue;
+    }
+    insideActiveStream = true;
+    break;
+  }
+
+  if (!insideActiveStream || cd > 1e-6) {
+    return false;
+  }
+
+  entity._arena2AcidTickCooldown = ACID_DRIP_TICK_INTERVAL;
+  const curHp = (typeof entity.hp === 'number' && Number.isFinite(entity.hp)) ? entity.hp : 100;
+  entity.hp = Math.max(0, curHp - ACID_DRIP_DAMAGE);
+  entity.hitFlash = 0.85;
+  try {
+    playSound('hit_flesh', { x: ex + ew * 0.5, y: ey + eh * 0.5 });
+  } catch (_) {}
+
+  if (entity.hp <= 0 && !entity.isDead) {
+    entity.hp = 0;
+    entity.isDead = true;
+    entity.respawnTimer = 180;
+    entity.killer = ACID_DRIP_KILLER;
+    entity.killerBulletId = null;
+    entity.killedByHeadshot = false;
+    entity.hasHead = true;
+    entity.isGibbed = false;
+    entity.corpseAngle = 0;
+    entity._arena2AcidTickCooldown = 0;
+    if (typeof entity.die === 'function') {
+      entity.die();
+    }
+  }
+  return true;
+}
+
 export function applyArena2AirflowForces(entity, dt = 1 / 60) {
+  applyArena2AcidDripDamage(entity, dt);
   const imp = getArena2AirflowImpulse(entity, _airflowScratch);
   if (!imp.active) return false;
 

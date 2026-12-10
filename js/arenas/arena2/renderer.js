@@ -446,6 +446,141 @@ function drawClippedHorizRect(ctx, rawX, y, rawW, h, minX, maxX) {
   }
 }
 
+function drawClippedVertRect(ctx, x, rawY, w, rawH, minY, maxY) {
+  const y0 = rawY < minY ? minY : rawY;
+  const y1 = (rawY + rawH) > maxY ? maxY : (rawY + rawH);
+  const h = y1 - y0;
+  if (h > 0) {
+    ctx.fillRect(x, y0, w, h);
+  }
+}
+
+// Prealokowane parametry kropel i rozpryskow kwasu dla V2/V5 (0 alokacji GC)
+const ACID_WARMUP_DROPS = [
+  { rx: 31, w: 4, h: 9,  speed: 250, offset: 0 },
+  { rx: 38, w: 5, h: 11, speed: 315, offset: 62 },
+  { rx: 45, w: 4, h: 8,  speed: 280, offset: 128 },
+  { rx: 35, w: 3, h: 10, speed: 345, offset: 185 }
+];
+
+const ACID_STREAM_DROPS = [
+  { dx: -19, w: 3, h: 12, speed: 340, offset: 18,  bright: false },
+  { dx: -11, w: 4, h: 16, speed: 410, offset: 84,  bright: true  },
+  { dx: -4,  w: 3, h: 14, speed: 380, offset: 152, bright: false },
+  { dx: 3,   w: 4, h: 18, speed: 430, offset: 46,  bright: true  },
+  { dx: 10,  w: 3, h: 13, speed: 355, offset: 120, bright: false },
+  { dx: 16,  w: 4, h: 15, speed: 395, offset: 204, bright: true  },
+  { dx: -7,  w: 3, h: 11, speed: 365, offset: 228, bright: false }
+];
+
+const ACID_SPLASH_PIXELS = [
+  { dirX: -1, maxDist: 34, maxJump: 14, w: 4, h: 3, speed: 2.4, phase: 0.05, bright: true  },
+  { dirX: -1, maxDist: 26, maxJump: 19, w: 3, h: 3, speed: 2.9, phase: 0.42, bright: false },
+  { dirX: -1, maxDist: 40, maxJump: 11, w: 5, h: 3, speed: 2.1, phase: 0.74, bright: true  },
+  { dirX: 1,  maxDist: 32, maxJump: 16, w: 4, h: 3, speed: 2.6, phase: 0.18, bright: false },
+  { dirX: 1,  maxDist: 38, maxJump: 12, w: 5, h: 3, speed: 2.2, phase: 0.56, bright: true  },
+  { dirX: 1,  maxDist: 24, maxJump: 20, w: 3, h: 3, speed: 3.1, phase: 0.85, bright: false }
+];
+
+function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
+  const nozzleW = 28;
+  const nozzleH = 10;
+  const nozzleX = eff.x + (eff.w - nozzleW) * 0.5;
+  const nozzleY = eff.y;
+  const impactY = eff.y + eff.h;
+  const streamTop = nozzleY + nozzleH;
+  const streamH = Math.max(1, impactY - streamTop);
+  const centerX = eff.x + eff.w * 0.5;
+
+  // 1. Stalowa dysza spustowa pod rura (zawsze widoczna)
+  ctx.globalAlpha = 1.0;
+  ctx.fillStyle = '#33413c';
+  ctx.fillRect(nozzleX, nozzleY, nozzleW, nozzleH);
+  ctx.fillStyle = '#475952';
+  ctx.fillRect(nozzleX + 2, nozzleY, nozzleW - 4, 3);
+  ctx.fillStyle = '#141c19';
+  ctx.fillRect(nozzleX + 6, nozzleY + 7, 16, 3);
+  if (v.isOn) {
+    ctx.fillStyle = '#84cc16';
+    ctx.fillRect(nozzleX + 9, nozzleY + 8, 10, 2);
+  }
+
+  // 2. Stan OFF: subtelna kropla pod dysza i dyskretny kontur strefy
+  if (!v.isOn) {
+    ctx.globalAlpha = 0.14;
+    ctx.strokeStyle = '#a3e635';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = '#a3e635';
+    ctx.fillRect(nozzleX + 12, streamTop, 4, 5);
+    return;
+  }
+
+  // 3. Faza rozruchu (warmup < 0.4s): szybkie jasnolimonkowe krople ostrzegawcze
+  const warmup = v.warmup || 0;
+  if (warmup < 0.4 - 1e-6) {
+    ctx.globalAlpha = 0.24;
+    ctx.strokeStyle = '#bef264';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = '#bef264';
+    for (let d = 0; d < ACID_WARMUP_DROPS.length; d++) {
+      const drop = ACID_WARMUP_DROPS[d];
+      const phase = (animTime * drop.speed + drop.offset) % streamH;
+      drawClippedVertRect(ctx, eff.x + drop.rx, streamTop + phase, drop.w, drop.h, streamTop, impactY);
+    }
+    return;
+  }
+
+  // 4. Pelna struga: 3 koncentryczne pasy, krople w locie, kaluza i rozpryski
+  const wobble = Math.sin(animTime * 14 + zoneIdx * 1.7) * 3;
+  const outerW = 46 + wobble;
+  const midW = 28 + wobble * 0.7;
+  const coreW = 12 + wobble * 0.4;
+
+  ctx.globalAlpha = 0.24;
+  ctx.fillStyle = '#4d7c0f';
+  ctx.fillRect(centerX - outerW * 0.5, streamTop, outerW, streamH);
+
+  ctx.globalAlpha = 0.52;
+  ctx.fillStyle = '#84cc16';
+  ctx.fillRect(centerX - midW * 0.5, streamTop, midW, streamH);
+
+  ctx.globalAlpha = 0.72;
+  ctx.fillStyle = '#d9f99d';
+  ctx.fillRect(centerX - coreW * 0.5, streamTop, coreW, streamH);
+
+  for (let d = 0; d < ACID_STREAM_DROPS.length; d++) {
+    const drop = ACID_STREAM_DROPS[d];
+    const phase = (animTime * drop.speed + drop.offset) % streamH;
+    ctx.globalAlpha = drop.bright ? 0.85 : 0.65;
+    ctx.fillStyle = drop.bright ? '#d9f99d' : '#a3e635';
+    drawClippedVertRect(ctx, centerX + drop.dx, streamTop + phase, drop.w, drop.h, streamTop, impactY);
+  }
+
+  ctx.globalAlpha = 0.78;
+  ctx.fillStyle = '#84cc16';
+  ctx.fillRect(centerX - 44, impactY - 4, 88, 4);
+
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = '#d9f99d';
+  ctx.fillRect(centerX - 28, impactY - 3, 56, 2);
+
+  for (let s = 0; s < ACID_SPLASH_PIXELS.length; s++) {
+    const sp = ACID_SPLASH_PIXELS[s];
+    const u = (animTime * sp.speed + sp.phase) % 1;
+    const sx = centerX + sp.dirX * (8 + u * sp.maxDist) - sp.w * 0.5;
+    const sy = impactY - sp.h - (4 * u * (1 - u) * sp.maxJump);
+    ctx.globalAlpha = 0.88 * (1 - u * 0.55);
+    ctx.fillStyle = sp.bright ? '#d9f99d' : '#a3e635';
+    ctx.fillRect(sx, sy, sp.w, sp.h);
+  }
+}
+
 // =========================================================================
 // WARSTWA 6: PODGLAD STREF DZIALANIA ZAWOROW (non-air_h: acid_drip / air_v)
 // =========================================================================
@@ -492,21 +627,8 @@ function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
         continue;
       }
 
-      const col = '#a3e635';
-      if (v.isOn) {
-        ctx.globalAlpha = 0.18;
-        ctx.fillStyle = col;
-        ctx.fillRect(eff.x, eff.y, eff.w, eff.h);
-
-        ctx.globalAlpha = 0.55;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 2.0;
-        ctx.strokeRect(eff.x + 1, eff.y + 1, eff.w - 2, eff.h - 2);
-      } else {
-        ctx.globalAlpha = 0.22;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+      if (eff.type === 'acid_drip') {
+        drawAcidDripZone(ctx, v, eff, animTime, i);
       }
     }
     ctx.globalAlpha = 1.0;

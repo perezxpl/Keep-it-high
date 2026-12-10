@@ -5,6 +5,7 @@
 // =========================================================================
 
 import { arena5State, CELL_SIZE, COLS } from './arenas/arena5/state.js';
+import { getArena2AcidDripHazard } from './arenas/arena2/state.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY } from './obstacles/state.js';
 import { getPolygonVerticalSpanAtX, hasActiveClosedPolygons } from './obstacles/polygonCollision.js';
 import { triggerStrikerGroundDash } from './classes/striker.js';
@@ -1178,4 +1179,53 @@ export function evaluateArena2AcidEscapeTarget(botTarget, arenaObj, brain, outTa
   }
 
   return out;
+}
+
+/**
+ * Bezalokacyjne omijanie aktywnych zrzutow kwasu V2/V5 w Arenie 2 (bez globalnego EVADE_HAZARD).
+ */
+export function applyArena2AcidDripAvoidance(botTarget, bKeys, isA2, brain = null) {
+  if (!isA2 || !botTarget || botTarget.isDead || !bKeys) return false;
+
+  const bw = botTarget.w || 24;
+  const bh = (botTarget.staggerTimer > 0)
+    ? 15
+    : (botTarget.isProne ? (botTarget.hitboxHeight || 26) : (botTarget.h || 70));
+  const hazard = getArena2AcidDripHazard(botTarget.x, botTarget.y, bw, bh, 36);
+  if (!hazard.active) return false;
+
+  const botLeft = botTarget.x;
+  const botRight = botTarget.x + bw;
+  const botCenterX = botLeft + bw * 0.5;
+  const inStream = (botRight > hazard.x && botLeft < hazard.x + hazard.w);
+
+  if (inStream) {
+    const escDir = (botCenterX < hazard.centerX) ? -1 : 1;
+    bKeys.left = escDir < 0;
+    bKeys.right = escDir > 0;
+    if (botTarget.onGround && !botTarget.isJumping) {
+      bKeys.up = true;
+    } else if ((botTarget.jetFuel || 0) > 5 && (botTarget.vy || 0) > -2.5) {
+      botTarget.isJetpacking = true;
+      botTarget.jetpackPower = 0.85;
+      botTarget.vy = Math.max(-5.2, (botTarget.vy || 0) - 0.65);
+      botTarget.jetFuel = Math.max(0, (botTarget.jetFuel || 0) - 0.5);
+    }
+    if (brain) applyFacingHysteresis(botTarget, escDir, brain, false);
+    return true;
+  }
+
+  const movingTowardHazard =
+    (botCenterX < hazard.centerX && bKeys.right) ||
+    (botCenterX >= hazard.centerX && bKeys.left);
+
+  if (movingTowardHazard) {
+    const awayDir = (botCenterX < hazard.centerX) ? -1 : 1;
+    bKeys.left = awayDir < 0;
+    bKeys.right = awayDir > 0;
+    if (brain) applyFacingHysteresis(botTarget, awayDir, brain, false);
+    return true;
+  }
+
+  return false;
 }
