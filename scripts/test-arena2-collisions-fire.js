@@ -67,7 +67,10 @@ const {
   _nearSurfaceSteamPool,
   getArena2AirflowImpulse,
   isDockSteamGeyserActive,
-  updateArena2
+  updateArena2,
+  drawArena2Foreground,
+  isEntityInsideArena2Tunnel,
+  shouldRenderTunnelXrayForEntity
 } = await import('../js/arenas/arena2.js');
 const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover } = await import('../js/botNavigation.js');
 const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
@@ -539,8 +542,9 @@ console.log('--- TEST 13: Kolejnosc renderu 2D v6 (drawBackground przed postacia
   arena2.draw(fgSpy.ctx, cam);
   assert.strictEqual(fgSpy.counts.save, fgSpy.counts.restore, 'drawForeground musi zachowac bilans save === restore');
   assert.strictEqual(fgSpy.counts.drawImage, 0, 'drawForeground NIE moze rysowac zadnych nieprzezroczystych spriteow architektury');
+  assert.ok(fgSpy.counts.fillRect > 20, 'drawForeground musi rysowac zamkniete nieprzezroczyste rury T1-T6 niezaleznie od ACID_SURGE_SYSTEM.disabled');
   assert.strictEqual(fgSpy.counts.clip + fgSpy.counts.createPattern + fgSpy.counts.createRadialGradient + fgSpy.counts.createLinearGradient + fgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawForeground');
-  console.log('PASS: Architektura labiryntu v6 rysuje sie w drawBackground (przed postaciami) z 0 naruszeniami GPU.');
+  console.log('PASS: Architektura labiryntu v6 (tlo + zamkniete rury foreground) rysuje sie z 0 naruszeniami GPU.');
 }
 
 console.log('--- TEST 14: Pionowa rura PIPE_E_V1 blokuje poziomy ruch, a wlaz T1 (160 px) przepuszcza w dol/gore ---');
@@ -694,5 +698,118 @@ console.log('--- TEST 16: Strzelane zawory-przelaczniki V1-V5 (przelaczanie, blo
   console.log('PASS: Wszystkie 5 zaworow V1-V5 przelacza sie poprawnie z blokada cooldown 1.5s i resetem.');
 }
 
+console.log('--- TEST 17: Zamkniete rury T1-T6 w foreground + rentgen wylacznie dla lokalnego gracza ---');
+{
+  arena2.reset();
+  assert.strictEqual(ACID_SURGE_SYSTEM.disabled, true, 'ACID_SURGE_SYSTEM.disabled pozostaje true w 1D');
+
+  const localPlayer = makePlayer(420, 938, {
+    isBot: false,
+    isRemote: false,
+    isJetpacking: true,
+    aimAngle: 0.25,
+    facing: 1
+  });
+  const outsidePlayer = makePlayer(420, 840 - 72, {
+    isBot: false,
+    isRemote: false,
+    facing: 1
+  });
+  const enemyBotInTunnel = makePlayer(460, 938, {
+    isBot: true,
+    isRemote: false,
+    facing: -1
+  });
+  const remoteEnemyInTunnel = makePlayer(500, 938, {
+    isBot: false,
+    isRemote: true,
+    facing: -1
+  });
+  const deadLocalInTunnel = makePlayer(420, 938, {
+    isBot: false,
+    isRemote: false,
+    isDead: true,
+    hp: 0
+  });
+
+  // 17A. Test widocznosci rentgenu (helper)
+  assert.strictEqual(isEntityInsideArena2Tunnel(localPlayer), true, 'Lokalny gracz w T1 musi przecinac AABB tunelu');
+  assert.strictEqual(shouldRenderTunnelXrayForEntity(localPlayer, localPlayer), true, 'Lokalny gracz wewnatrz T1 musi dostac rentgen');
+  assert.strictEqual(shouldRenderTunnelXrayForEntity(outsidePlayer, outsidePlayer), false, 'Lokalny gracz stojacy NA rurze T1 nie moze dostac rentgenu');
+  assert.strictEqual(shouldRenderTunnelXrayForEntity(deadLocalInTunnel, deadLocalInTunnel), false, 'Martwy lokalny gracz nie moze dostac rentgenu');
+  assert.strictEqual(shouldRenderTunnelXrayForEntity(enemyBotInTunnel, localPlayer), false, 'Bot wewnatrz T1 NIE moze dostac rentgenu');
+  assert.strictEqual(shouldRenderTunnelXrayForEntity(remoteEnemyInTunnel, localPlayer), false, 'Zdalny wrog wewnatrz T1 NIE moze dostac rentgenu');
+  assert.strictEqual(shouldRenderTunnelXrayForEntity(makePlayer(480, 938), localPlayer), false, 'Inny gracz != localPlayer wewnatrz T1 NIE moze dostac rentgenu');
+
+  // Czesciowe wejscie w T5 (granica wlotu)
+  const partialT5 = makePlayer(2608, 600, { isBot: false, isRemote: false });
+  assert.strictEqual(shouldRenderTunnelXrayForEntity(partialT5, partialT5), true, 'Czesciowe przeciecie wlotu T5 musi wlaczyc rentgen lokalnego gracza');
+
+  // 17B. Rygor GPU foreground z aktywnym rentgenem lokalnego gracza oraz brak rentgenu gdy gracz jest poza tunelem
+  const makeFgSpy = () => {
+    const counts = {
+      save: 0, restore: 0, fillRect: 0, strokeRect: 0,
+      arc: 0, lineTo: 0, drawImage: 0,
+      clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0
+    };
+    let badGpu = 0;
+    const base = {
+      canvas: { width: 1920, height: 1080 },
+      save() { counts.save++; },
+      restore() { counts.restore++; },
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() { counts.lineTo++; },
+      arc() { counts.arc++; },
+      fill() {},
+      stroke() {},
+      fillRect() { counts.fillRect++; },
+      strokeRect() { counts.strokeRect++; },
+      drawImage() { counts.drawImage++; },
+      clip() { counts.clip++; },
+      createPattern() { counts.createPattern++; return {}; },
+      createRadialGradient() { counts.createRadialGradient++; return { addColorStop() {} }; },
+      createLinearGradient() { counts.createLinearGradient++; return { addColorStop() {} }; }
+    };
+    const ctx = new Proxy(base, {
+      set(t, p, v) {
+        if (p === 'shadowBlur' && v > 0) badGpu++;
+        if (p === 'filter' && v && v !== 'none') badGpu++;
+        if (p === 'globalCompositeOperation' && v !== 'source-over') badGpu++;
+        t[p] = v;
+        return true;
+      }
+    });
+    return { ctx, counts, getBadGpu: () => badGpu };
+  };
+
+  const cam = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const spyWithXray = makeFgSpy();
+  drawArena2Foreground(spyWithXray.ctx, cam, localPlayer);
+  assert.strictEqual(spyWithXray.counts.save, spyWithXray.counts.restore, 'Foreground z rentgenem musi miec bilans save === restore');
+  assert.strictEqual(spyWithXray.counts.drawImage, 0);
+  assert.ok(spyWithXray.counts.fillRect > 20, 'Foreground musi rysowac zamkniete korpusy tuneli');
+  assert.ok(spyWithXray.counts.strokeRect > 6, 'Foreground musi rysowac krawedzie korpusow i obrys rentgenu');
+  assert.ok(spyWithXray.counts.arc >= 2 && spyWithXray.counts.lineTo >= 4, 'Rentgen musi rysowac glowe, nogi, linie celowania i jetpack');
+  assert.strictEqual(
+    spyWithXray.counts.clip + spyWithXray.counts.createPattern + spyWithXray.counts.createRadialGradient + spyWithXray.counts.createLinearGradient + spyWithXray.getBadGpu(),
+    0,
+    'Zero zakazanych operacji GPU przy renderze zamknietych rur + rentgenu'
+  );
+
+  // Gdy lokalny gracz jest poza tunelem (mimo ze bot jest w srodku), rentgen sie nie rysuje
+  const prevWindowPlayer = globalThis.window.player;
+  globalThis.window.player = outsidePlayer;
+  const spyOutside = makeFgSpy();
+  arena2.draw(spyOutside.ctx, cam);
+  globalThis.window.player = prevWindowPlayer;
+
+  assert.strictEqual(spyOutside.counts.save, spyOutside.counts.restore);
+  assert.strictEqual(spyOutside.counts.arc, 0, 'Poza tunelem nie wolno rysowac glowy rentgenowskiej');
+  assert.strictEqual(spyOutside.counts.lineTo, 0, 'Poza tunelem nie wolno rysowac linii celowania rentgena');
+  console.log('PASS: Zamkniete rury T1-T6 w foreground, strefy air_h oraz rentgen wylacznie dla lokalnego gracza dzialaja z 0 naruszeniami GPU.');
+}
+
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 1C: geometria v6, spawny, strzelane zawory V1-V5, render OFF/ON, GPU) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 1D: zamkniete rury T1-T6 foreground + rentgen lokalnego gracza, GPU) przeszly!');

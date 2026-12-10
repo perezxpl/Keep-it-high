@@ -1,8 +1,11 @@
 // =========================================================================
 // ARENAS/ARENA2/RENDERER.JS - RENDEROWANIE 2D LABIRYNTU V6 (WARIANT B)
-// Kolejnosc warstw (PRZED postaciami):
-//   bgRisers (48px) -> wnetrza 6 tuneli -> obudowy tuneli (wlazy 160px) ->
+// Kolejnosc warstw PRZED postaciami (drawArena2Architecture):
+//   bgRisers (48px) -> cienie wlotow/wlazow T1-T6 -> strefy non-air_h ->
 //   rury 56px + podloga -> zlacza (kolanka/trojniki/flange_bg) -> zawory V1-V5
+// Kolejnosc warstw NAD postaciami (drawArena2Foreground):
+//   zamkniete nieprzezroczyste rury T1-T6 (wlazy 160px) -> strefy air_h (V1/V4) ->
+//   rentgen wylacznie dla lokalnego gracza w obrebie T1-T6
 // ZERO ctx.clip(), ZERO createPattern(), ZERO gradients, ZERO shadowBlur,
 // ZERO filter, ZERO gCO!='source-over', ZERO alokacji GC, ZERO EMOJIS.
 // =========================================================================
@@ -12,7 +15,6 @@ import {
   ARENA_2_LABYRINTH_V6
 } from './layout.js';
 import {
-  ACID_SURGE_SYSTEM,
   ARENA_2_VALVE_STATES
 } from './state.js';
 import {
@@ -104,49 +106,38 @@ function drawLabyrinthBgRisers(ctx, risers, b) {
 }
 
 // =========================================================================
-// WARSTWA 2: WNETRZA 6 TUNELI-SKROTOW (ciemny korytarz 136 px wys.)
+// WARSTWA 2: CIENIE WLOTOW I WLAZOW 160 PX (POD POSTACIAMI)
+// Zamkniete korpusy tuneli T1-T6 rysuja sie nad postaciami w warstwie foreground.
 // =========================================================================
-function drawLabyrinthTunnelInteriors(ctx, tunnels, b) {
+function drawLabyrinthTunnelEntranceShadows(ctx, tunnels, b) {
   for (let i = 0; i < tunnels.length; i++) {
     const t = tunnels[i];
-    if (!isRectVisible(t.x, t.y, t.w, t.h, b)) continue;
+    if (!isRectVisible(t.x - 8, t.y, t.w + 16, t.h, b)) continue;
 
     const shell = t.shellThickness || 32;
     const innerY = t.y + shell;
     const innerH = t.interiorHeight || (t.h - shell * 2);
 
-    ctx.fillStyle = 'rgba(10, 16, 14, 0.86)';
-    ctx.fillRect(t.x, innerY, t.w, innerH);
+    // Subtelny cien glebi przy lewym i prawym wlocie tunelu
+    ctx.fillStyle = 'rgba(8, 13, 11, 0.72)';
+    ctx.fillRect(t.x - 4, innerY, 20, innerH);
+    ctx.fillRect(t.x + t.w - 16, innerY, 20, innerH);
 
-    // Wewnetrzne wregi techniczne co 110 px
-    ctx.fillStyle = '#182420';
-    for (let rx = t.x + 36; rx < t.x + t.w - 24; rx += 110) {
-      ctx.fillRect(rx, innerY + 4, 10, innerH - 8);
-      ctx.fillStyle = '#24352f';
-      ctx.fillRect(rx + 2, innerY + 6, 3, innerH - 12);
-      ctx.fillStyle = '#182420';
-    }
-
-    // Dolna prowadnica podlogowa wewnatrz tunelu oraz przytlumione lampy sufitowe
-    ctx.fillStyle = '#1c2a25';
-    ctx.fillRect(t.x, innerY + innerH - 10, t.w, 10);
-    ctx.fillStyle = 'rgba(78, 168, 116, 0.14)';
-    for (let lx = t.x + 68; lx < t.x + t.w - 50; lx += 160) {
-      ctx.fillRect(lx, innerY + 4, 28, 5);
-    }
-
-    // Otwor wlazu w kolorze wnetrza (160 px)
+    // Cien glebi za otwartym wlazem 160 px
     const hatch = t.hatch;
     if (hatch) {
       const hy = (hatch.side === 'top') ? t.y : (t.y + t.h - shell);
-      ctx.fillStyle = 'rgba(10, 16, 14, 0.72)';
+      ctx.fillStyle = 'rgba(8, 13, 11, 0.68)';
       ctx.fillRect(hatch.x, hy, hatch.w, shell);
+      const recessY = (hatch.side === 'top') ? innerY : (innerY + innerH - 14);
+      ctx.fillStyle = 'rgba(8, 13, 11, 0.42)';
+      ctx.fillRect(hatch.x + 2, recessY, hatch.w - 4, 14);
     }
   }
 }
 
 // =========================================================================
-// WARSTWA 3: PANCERNE OBUDOWY TUNELI (32 px z otwartymi wlazami 160 px)
+// WARSTWA FOREGROUND TUNELI: PANCERZ ZAMKNIETYCH RUR T1-T6 (100% NIEPRZEZROCZYSTY)
 // =========================================================================
 function drawTunnelPlate(ctx, x, y, w, h) {
   if (w <= 0 || h <= 0) return;
@@ -174,31 +165,102 @@ function drawHatchMarkerCollar(ctx, hx, hy, shell) {
   ctx.fillRect(hx - 4, hy + 4, 2, shell - 8);
 }
 
-function drawLabyrinthTunnelShells(ctx, tunnels, b) {
+function drawTunnelInletFlange(ctx, fx, fy, fh) {
+  ctx.fillStyle = '#1e2824';
+  ctx.fillRect(fx, fy, 14, fh);
+  ctx.fillStyle = '#364741';
+  ctx.fillRect(fx + 2, fy + 2, 5, fh - 4);
+  ctx.fillStyle = '#121816';
+  ctx.fillRect(fx + 10, fy + 2, 4, fh - 4);
+  ctx.strokeStyle = '#4e635c';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(fx + 0.5, fy + 0.5, 13, fh - 1);
+
+  ctx.fillStyle = '#6c8279';
+  for (let by = fy + 14; by < fy + fh - 12; by += 36) {
+    ctx.fillRect(fx + 5, by, 4, 4);
+  }
+}
+
+function drawLabyrinthClosedTunnelsForeground(ctx, tunnels, b) {
+  ctx.globalAlpha = 1.0;
   for (let i = 0; i < tunnels.length; i++) {
     const t = tunnels[i];
-    if (!isRectVisible(t.x, t.y, t.w, t.h, b)) continue;
+    if (!isRectVisible(t.x - 6, t.y - 6, t.w + 12, t.h + 12, b)) continue;
 
     const shell = t.shellThickness || 32;
+    const innerY = t.y + shell;
+    const innerH = t.interiorHeight || (t.h - shell * 2);
     const botY = t.y + t.h - shell;
     const hatch = t.hatch;
     const hLeftW = hatch.x - t.x;
     const hRightX = hatch.x + hatch.w;
     const hRightW = (t.x + t.w) - hRightX;
 
+    // 1. W 100% nieprzezroczysty korpus stalowy zakrywajacy caly pas wewnetrzny (136 px)
+    ctx.fillStyle = '#24302c';
+    ctx.fillRect(t.x, innerY, t.w, innerH);
+
+    // Pasy cieniowania 2.5D imitujace walcowata bryle rury (bez gradientow)
+    ctx.fillStyle = '#31403b';
+    ctx.fillRect(t.x, innerY + 4, t.w, 24);
+    ctx.fillStyle = '#40534d';
+    ctx.fillRect(t.x, innerY + 10, t.w, 10);
+    ctx.fillStyle = '#516860';
+    ctx.fillRect(t.x, innerY + 12, t.w, 3);
+    ctx.fillStyle = '#1b2421';
+    ctx.fillRect(t.x, innerY + innerH - 34, t.w, 20);
+    ctx.fillStyle = '#121816';
+    ctx.fillRect(t.x, innerY + innerH - 14, t.w, 14);
+
+    // Pionowe zebra / laczenia sekcji co 120 px
+    for (let rx = t.x + 110; rx < t.x + t.w - 30; rx += 120) {
+      ctx.fillStyle = '#141c19';
+      ctx.fillRect(rx, innerY, 4, innerH);
+      ctx.fillStyle = '#3c4e48';
+      ctx.fillRect(rx + 4, innerY + 2, 3, innerH - 4);
+      ctx.fillStyle = '#5d736b';
+      ctx.fillRect(rx + 4, innerY + 18, 3, 3);
+      ctx.fillRect(rx + 4, innerY + innerH * 0.5 - 2, 3, 3);
+      ctx.fillRect(rx + 4, innerY + innerH - 22, 3, 3);
+    }
+
+    ctx.strokeStyle = '#3c4e48';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(t.x + 0.5, innerY + 0.5, t.w - 1, innerH - 1);
+
+    // 2. Scianki gorna i dolna (32 px) z pozostawieniem otwartej przerwy na wlaz 160 px
     if (hatch.side === 'top') {
       drawTunnelPlate(ctx, t.x, t.y, hLeftW, shell);
       drawTunnelPlate(ctx, hRightX, t.y, hRightW, shell);
       drawTunnelPlate(ctx, t.x, botY, t.w, shell);
       drawHatchMarkerCollar(ctx, hatch.x, t.y, shell);
       drawHatchMarkerCollar(ctx, hRightX + 6, t.y, shell);
+
+      // Obrecz progu wlazu na gornej krawedzi korpusu (nie zaslania otworu 160 px)
+      ctx.fillStyle = '#4e635c';
+      ctx.fillRect(hatch.x - 4, innerY, hatch.w + 8, 6);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(hatch.x - 2, innerY, 18, 4);
+      ctx.fillRect(hRightX - 16, innerY, 18, 4);
     } else {
       drawTunnelPlate(ctx, t.x, t.y, t.w, shell);
       drawTunnelPlate(ctx, t.x, botY, hLeftW, shell);
       drawTunnelPlate(ctx, hRightX, botY, hRightW, shell);
       drawHatchMarkerCollar(ctx, hatch.x, botY, shell);
       drawHatchMarkerCollar(ctx, hRightX + 6, botY, shell);
+
+      // Obrecz progu wlazu na dolnej krawedzi korpusu (nie zaslania otworu 160 px)
+      ctx.fillStyle = '#4e635c';
+      ctx.fillRect(hatch.x - 4, botY - 6, hatch.w + 8, 6);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(hatch.x - 2, botY - 4, 18, 4);
+      ctx.fillRect(hRightX - 16, botY - 4, 18, 4);
     }
+
+    // 3. Masywne kolnierze na lewym i prawym wlocie rury
+    drawTunnelInletFlange(ctx, t.x, t.y - 3, t.h + 6);
+    drawTunnelInletFlange(ctx, t.x + t.w - 14, t.y - 3, t.h + 6);
   }
 }
 
@@ -350,6 +412,7 @@ function drawLabyrinthFittings(ctx, fittings, b) {
 
 // =========================================================================
 // WARSTWA 5B: PODGLAD STREF DZIALANIA ZAWOROW (targetEffect, PRZED POSTACIAMI)
+// Strefy poziomego ciagu (air_h dla V1/V4) przeniesiono nad zamknieta rure (foreground).
 // =========================================================================
 function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
   ctx.save();
@@ -357,9 +420,9 @@ function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
     for (let i = 0; i < valveStates.length; i++) {
       const v = valveStates[i];
       const eff = v.targetEffect;
-      if (!eff || !isRectVisible(eff.x, eff.y, eff.w, eff.h, b)) continue;
+      if (!eff || eff.type === 'air_h' || !isRectVisible(eff.x, eff.y, eff.w, eff.h, b)) continue;
 
-      const isAir = (eff.type === 'air_h' || eff.type === 'air_v');
+      const isAir = (eff.type === 'air_v');
       const col = isAir ? '#2dd4bf' : '#a3e635';
 
       if (v.isOn) {
@@ -378,6 +441,226 @@ function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
         ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
       }
     }
+    ctx.globalAlpha = 1.0;
+  } finally {
+    ctx.restore();
+  }
+}
+
+// =========================================================================
+// WARSTWA FOREGROUND STREF CIAGU POZIOMEGO (air_h dla V1/V4 nad T1/T5)
+// =========================================================================
+function drawLabyrinthForegroundAirZones(ctx, valveStates, b) {
+  for (let i = 0; i < valveStates.length; i++) {
+    const v = valveStates[i];
+    const eff = v.targetEffect;
+    if (!eff || eff.type !== 'air_h' || !isRectVisible(eff.x, eff.y, eff.w, eff.h, b)) continue;
+
+    if (v.isOn) {
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = '#2dd4bf';
+      ctx.fillRect(eff.x, eff.y, eff.w, eff.h);
+
+      ctx.globalAlpha = 0.58;
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(eff.x + 1, eff.y + 1, eff.w - 2, eff.h - 2);
+
+      // Paski wskazujace aktywny ciag poziomy na pancerzu zamknietej rury
+      ctx.globalAlpha = 0.48;
+      ctx.fillStyle = '#5eead4';
+      const laneTopY = eff.y + 30;
+      const laneBotY = eff.y + eff.h - 36;
+      for (let sx = eff.x + 18; sx < eff.x + eff.w - 42; sx += 72) {
+        ctx.fillRect(sx, laneTopY, 34, 4);
+        ctx.fillRect(sx + 16, laneBotY, 34, 4);
+      }
+    } else {
+      ctx.globalAlpha = 0.20;
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+    }
+  }
+  ctx.globalAlpha = 1.0;
+}
+
+// =========================================================================
+// RENTGEN / KONTUR SKANERA WYLACZNIE DLA LOKALNEGO GRACZA W T1-T6
+// =========================================================================
+export function isEntityInsideArena2Tunnel(entity, tunnels = ARENA_2_LABYRINTH_V6.tunnels) {
+  if (!entity || !tunnels) return false;
+  if (typeof entity.x !== 'number' || typeof entity.y !== 'number') return false;
+  const pw = entity.w || 24;
+  const ph = (entity.staggerTimer > 0)
+    ? 15
+    : (entity.isProne ? (entity.hitboxHeight || 26) : (entity.h || 70));
+  const px = entity.x;
+  const py = entity.y;
+
+  for (let i = 0; i < tunnels.length; i++) {
+    const t = tunnels[i];
+    if (px + pw > t.x && px < t.x + t.w && py + ph > t.y && py < t.y + t.h) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function shouldRenderTunnelXrayForEntity(entity, localPlayerRef, tunnels = ARENA_2_LABYRINTH_V6.tunnels) {
+  if (!entity) return false;
+  if (entity.isBot || entity.isRemote || entity.isZombie) return false;
+  if (entity.isDead || entity.dead) return false;
+  if (typeof entity.hp === 'number' && entity.hp <= 0) return false;
+
+  const ref = localPlayerRef !== undefined
+    ? localPlayerRef
+    : ((typeof window !== 'undefined' && window.player) ? window.player : null);
+  if (ref && entity !== ref) return false;
+
+  return isEntityInsideArena2Tunnel(entity, tunnels);
+}
+
+function resolveLocalPlayerForTunnelXray(localPlayerOverride) {
+  if (localPlayerOverride) return localPlayerOverride;
+  if (typeof window !== 'undefined' && window.player) return window.player;
+  return null;
+}
+
+function drawLocalPlayerTunnelXray(ctx, lp) {
+  const pw = lp.w || 24;
+  const rawH = (lp.staggerTimer > 0)
+    ? 15
+    : (lp.isProne ? (lp.hitboxHeight || 26) : (lp.h || 70));
+  const py = lp.y;
+  const feetY = py + rawH;
+  const visH = (lp.isCrouching && !lp.isProne) ? (lp.hitboxHeight || 45) : rawH;
+  const topY = feetY - visH;
+  const cx = lp.x + pw * 0.5;
+  const fDir = (lp.facing < 0) ? -1 : 1;
+
+  const isPronePose = !!(lp.isProne || lp.staggerTimer > 0);
+  const torsoCy = isPronePose ? (topY + visH * 0.45) : (topY + visH * 0.38);
+
+  // Wyznaczenie kierunku celowania broni (aimAngle -> aimX/aimY -> facing)
+  let aimAngle;
+  if (typeof lp.aimAngle === 'number' && Number.isFinite(lp.aimAngle)) {
+    aimAngle = lp.aimAngle;
+  } else if (
+    typeof lp.aimX === 'number' && Number.isFinite(lp.aimX) &&
+    typeof lp.aimY === 'number' && Number.isFinite(lp.aimY)
+  ) {
+    aimAngle = Math.atan2(lp.aimY - torsoCy, lp.aimX - cx);
+  } else {
+    aimAngle = (fDir < 0) ? Math.PI : 0;
+  }
+
+  ctx.save();
+  try {
+    if (isPronePose) {
+      const headX = cx + fDir * 12;
+      const headY = topY + 9;
+      const headR = 5.5;
+      const torsoX = cx - 12;
+      const torsoY = topY + 8;
+      const torsoW = 24;
+      const torsoH = 10;
+
+      // Polprzezroczyste ciemno-cyjanowe wypelnienie sylwetki
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(torsoX, torsoY, torsoW, torsoH);
+      ctx.fillRect(cx - fDir * 22, topY + 11, 10, 5);
+
+      // Jasny kontur skanera
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeRect(torsoX, torsoY, torsoW, torsoH);
+      ctx.beginPath();
+      ctx.moveTo(cx - fDir * 12, topY + 13);
+      ctx.lineTo(cx - fDir * 22, topY + 14);
+      ctx.stroke();
+    } else {
+      const headR = 6.5;
+      const headX = cx;
+      const headY = topY + headR + 1.5;
+      const torsoTop = headY + headR + 1.5;
+      const torsoH = Math.max(14, visH * 0.36);
+      const torsoW = Math.max(14, pw * 0.66);
+      const torsoX = cx - torsoW * 0.5;
+      const hipY = torsoTop + torsoH;
+      const legSpan = Math.max(4, feetY - hipY);
+      const stride = Math.max(-5, Math.min(5, (lp.vx || 0) * 0.7));
+
+      // 1. Polprzezroczyste ciemno-cyjanowe wypelnienie (glowa, tulow, nogi)
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(torsoX, torsoTop, torsoW, torsoH);
+      ctx.fillRect(cx - 5 + stride * 0.5, hipY, 4.5, legSpan);
+      ctx.fillRect(cx + 0.5 - stride * 0.5, hipY, 4.5, legSpan);
+
+      // 2. Jasny kontur obwodki skanera
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeRect(torsoX, torsoTop, torsoW, torsoH);
+      ctx.beginPath();
+      ctx.moveTo(cx - 3, hipY);
+      ctx.lineTo(cx - 4 + stride, feetY);
+      ctx.moveTo(cx + 3, hipY);
+      ctx.lineTo(cx + 4 - stride, feetY);
+      ctx.stroke();
+    }
+
+    // 3. Linia kierunku celowania broni (~38 px od srodka tulowia)
+    const aimLen = 38;
+    const aimEndX = cx + Math.cos(aimAngle) * aimLen;
+    const aimEndY = torsoCy + Math.sin(aimAngle) * aimLen;
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, torsoCy);
+    ctx.lineTo(aimEndX, aimEndY);
+    ctx.stroke();
+
+    ctx.fillStyle = '#a5f3fc';
+    ctx.fillRect(aimEndX - 2, aimEndY - 2, 4, 4);
+
+    // 4. Wskaznik plomienia jetpacka, jesli lokalny gracz leci w tunelu
+    const isJetpackActive = Boolean(
+      lp.isJetpacking ||
+      lp.jetpackActive ||
+      lp.isThrusting ||
+      (lp.rocketBoots && lp.rocketBoots.dashing)
+    );
+    if (isJetpackActive) {
+      const packX = cx - fDir * (Math.max(14, pw * 0.66) * 0.5 + 3);
+      const flameTopY = torsoCy + 4;
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo(packX - 3.5, flameTopY);
+      ctx.lineTo(packX + 3.5, flameTopY);
+      ctx.lineTo(packX, flameTopY + 13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(cx - 5, feetY + 1, 10, 3);
+    }
+
     ctx.globalAlpha = 1.0;
   } finally {
     ctx.restore();
@@ -470,9 +753,8 @@ export function drawArena2Architecture(ctx, camera) {
     const b = getArena2RenderBounds(ctx, camera);
 
     drawLabyrinthBgRisers(ctx, ARENA_2_LABYRINTH_V6.bgRisers, b);
-    drawLabyrinthTunnelInteriors(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
+    drawLabyrinthTunnelEntranceShadows(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
     drawLabyrinthTargetEffectZones(ctx, ARENA_2_VALVE_STATES, b);
-    drawLabyrinthTunnelShells(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
     drawLabyrinthPipesAndFloor(ctx, ARENA_2_LABYRINTH_V6.pipes, b);
     drawLabyrinthFittings(ctx, ARENA_2_LABYRINTH_V6.fittings, b);
     drawLabyrinthValves(ctx, ARENA_2_VALVE_STATES, b);
@@ -481,11 +763,23 @@ export function drawArena2Architecture(ctx, camera) {
   }
 }
 
-export function drawArena2Foreground(ctx, camera) {
+export function drawArena2Foreground(ctx, camera, localPlayerOverride = null) {
   if (!ctx) return;
-  if (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled) return;
   ctx.save();
-  ctx.restore();
+  try {
+    ctx.globalAlpha = 1.0;
+    const b = getArena2RenderBounds(ctx, camera);
+
+    drawLabyrinthClosedTunnelsForeground(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
+    drawLabyrinthForegroundAirZones(ctx, ARENA_2_VALVE_STATES, b);
+
+    const lp = resolveLocalPlayerForTunnelXray(localPlayerOverride);
+    if (shouldRenderTunnelXrayForEntity(lp, lp, ARENA_2_LABYRINTH_V6.tunnels)) {
+      drawLocalPlayerTunnelXray(ctx, lp);
+    }
+  } finally {
+    ctx.restore();
+  }
 }
 
 export function drawArena2Geometry(ctx, camera) {
