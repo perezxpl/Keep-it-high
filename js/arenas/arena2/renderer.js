@@ -15,7 +15,8 @@ import {
   ARENA_2_LABYRINTH_V6
 } from './layout.js';
 import {
-  ARENA_2_VALVE_STATES
+  ARENA_2_VALVE_STATES,
+  ARENA_2_AIRFLOW_STATE
 } from './state.js';
 import {
   drawArena2Background,
@@ -411,10 +412,45 @@ function drawLabyrinthValves(ctx, valveStates, b) {
   }
 }
 
+// Prealokowane parametry smug powietrza (0 alokacji GC w petli klatki)
+const V3_AIR_STREAKS = [
+  { rx: 10,  w: 2, h: 42, speed: 310, offset: 40,  alpha: 0.40, bright: false },
+  { rx: 22,  w: 3, h: 56, speed: 370, offset: 210, alpha: 0.52, bright: true  },
+  { rx: 34,  w: 2, h: 38, speed: 280, offset: 480, alpha: 0.36, bright: false },
+  { rx: 46,  w: 2, h: 62, speed: 410, offset: 720, alpha: 0.48, bright: true  },
+  { rx: 58,  w: 3, h: 46, speed: 340, offset: 150, alpha: 0.42, bright: false },
+  { rx: 68,  w: 2, h: 58, speed: 390, offset: 610, alpha: 0.54, bright: true  },
+  { rx: 78,  w: 3, h: 40, speed: 300, offset: 890, alpha: 0.44, bright: false },
+  { rx: 90,  w: 2, h: 64, speed: 430, offset: 330, alpha: 0.50, bright: true  },
+  { rx: 100, w: 2, h: 44, speed: 325, offset: 540, alpha: 0.38, bright: false },
+  { rx: 112, w: 3, h: 52, speed: 365, offset: 960, alpha: 0.48, bright: true  },
+  { rx: 122, w: 2, h: 36, speed: 290, offset: 780, alpha: 0.35, bright: false },
+  { rx: 132, w: 2, h: 50, speed: 355, offset: 110, alpha: 0.46, bright: true  }
+];
+
+const AIR_H_SHELL_LANES = [28, 88];
+const AIR_H_EXHAUST_STREAKS = [
+  { ry: 22,  w: 22, speed: 240, offset: 6,  bright: true  },
+  { ry: 42,  w: 16, speed: 290, offset: 28, bright: false },
+  { ry: 60,  w: 24, speed: 265, offset: 44, bright: true  },
+  { ry: 80,  w: 18, speed: 310, offset: 16, bright: false },
+  { ry: 98,  w: 20, speed: 255, offset: 36, bright: true  }
+];
+
+function drawClippedHorizRect(ctx, rawX, y, rawW, h, minX, maxX) {
+  const x0 = rawX < minX ? minX : rawX;
+  const x1 = (rawX + rawW) > maxX ? maxX : (rawX + rawW);
+  const w = x1 - x0;
+  if (w > 0) {
+    ctx.fillRect(x0, y, w, h);
+  }
+}
+
 // =========================================================================
 // WARSTWA 6: PODGLAD STREF DZIALANIA ZAWOROW (non-air_h: acid_drip / air_v)
 // =========================================================================
 function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
+  const animTime = ARENA_2_AIRFLOW_STATE.airflowAnimTime || 0;
   ctx.save();
   try {
     for (let i = 0; i < valveStates.length; i++) {
@@ -422,9 +458,41 @@ function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
       const eff = v.targetEffect;
       if (!eff || eff.type === 'air_h' || !isRectVisible(eff.x, eff.y, eff.w, eff.h, b)) continue;
 
-      const isAir = (eff.type === 'air_v');
-      const col = isAir ? '#2dd4bf' : '#a3e635';
+      if (eff.type === 'air_v') {
+        if (!v.isOn) {
+          ctx.globalAlpha = 0.18;
+          ctx.strokeStyle = '#2dd4bf';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+          continue;
+        }
 
+        ctx.globalAlpha = 0.24;
+        ctx.strokeStyle = '#2dd4bf';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+
+        const minY = eff.y;
+        const span = eff.h;
+        const maxY = minY + span;
+        for (let sIdx = 0; sIdx < V3_AIR_STREAKS.length; sIdx++) {
+          const s = V3_AIR_STREAKS[sIdx];
+          const phase = (animTime * s.speed + s.offset) % span;
+          const rawTop = maxY - phase;
+          const rawBot = rawTop + s.h;
+          const drawTop = rawTop < minY ? minY : rawTop;
+          const drawBot = rawBot > maxY ? maxY : rawBot;
+          const drawH = drawBot - drawTop;
+          if (drawH > 0) {
+            ctx.globalAlpha = s.alpha;
+            ctx.fillStyle = s.bright ? '#a5f3fc' : '#2dd4bf';
+            ctx.fillRect(eff.x + s.rx, drawTop, s.w, drawH);
+          }
+        }
+        continue;
+      }
+
+      const col = '#a3e635';
       if (v.isOn) {
         ctx.globalAlpha = 0.18;
         ctx.fillStyle = col;
@@ -542,34 +610,60 @@ function drawLabyrinthClosedTunnelsForeground(ctx, tunnels, b) {
 // WARSTWA FOREGROUND 2: STREFY CIAGU POZIOMEGO (air_h dla V1/V4 nad T1/T5)
 // =========================================================================
 function drawLabyrinthForegroundAirZones(ctx, valveStates, b) {
+  const animTime = ARENA_2_AIRFLOW_STATE.airflowAnimTime || 0;
   for (let i = 0; i < valveStates.length; i++) {
     const v = valveStates[i];
     const eff = v.targetEffect;
-    if (!eff || eff.type !== 'air_h' || !isRectVisible(eff.x, eff.y, eff.w, eff.h, b)) continue;
+    if (!eff || eff.type !== 'air_h' || !isRectVisible(eff.x - 80, eff.y, eff.w + 160, eff.h, b)) continue;
 
-    if (v.isOn) {
-      ctx.globalAlpha = 0.14;
-      ctx.fillStyle = '#2dd4bf';
-      ctx.fillRect(eff.x, eff.y, eff.w, eff.h);
-
-      ctx.globalAlpha = 0.58;
+    if (!v.isOn) {
+      ctx.globalAlpha = 0.16;
       ctx.strokeStyle = '#2dd4bf';
-      ctx.lineWidth = 1.8;
-      ctx.strokeRect(eff.x + 1, eff.y + 1, eff.w - 2, eff.h - 2);
-
-      ctx.globalAlpha = 0.48;
-      ctx.fillStyle = '#5eead4';
-      const laneTopY = eff.y + 30;
-      const laneBotY = eff.y + eff.h - 36;
-      for (let sx = eff.x + 18; sx < eff.x + eff.w - 42; sx += 72) {
-        ctx.fillRect(sx, laneTopY, 34, 4);
-        ctx.fillRect(sx + 16, laneBotY, 34, 4);
-      }
-    } else {
-      ctx.globalAlpha = 0.20;
-      ctx.strokeStyle = '#2dd4bf';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.2;
       ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+      continue;
+    }
+
+    const dir = (v.id === 'V4') ? -1 : 1;
+    const minX = eff.x + 4;
+    const maxX = eff.x + eff.w - 4;
+    const span = eff.w;
+    const step = span / 5;
+
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = '#67e8f9';
+
+    // 5 przesuwajacych sie kresek i grotow kierunku na zewnetrznym pancerzu rury
+    for (let k = 0; k < 5; k++) {
+      const phase = (animTime * 190 + k * step) % span;
+      const anchorX = dir > 0 ? (eff.x + phase) : (eff.x + span - phase);
+      for (let l = 0; l < AIR_H_SHELL_LANES.length; l++) {
+        const laneY = eff.y + AIR_H_SHELL_LANES[l] + (l === 1 ? (k % 2) * 2 : 0);
+        if (dir > 0) {
+          drawClippedHorizRect(ctx, anchorX - 24, laneY, 22, 2, minX, maxX);
+          drawClippedHorizRect(ctx, anchorX - 6, laneY - 2, 4, 2, minX, maxX);
+          drawClippedHorizRect(ctx, anchorX - 6, laneY + 2, 4, 2, minX, maxX);
+          drawClippedHorizRect(ctx, anchorX - 2, laneY - 1, 3, 4, minX, maxX);
+        } else {
+          drawClippedHorizRect(ctx, anchorX + 2, laneY, 22, 2, minX, maxX);
+          drawClippedHorizRect(ctx, anchorX + 2, laneY - 2, 4, 2, minX, maxX);
+          drawClippedHorizRect(ctx, anchorX + 2, laneY + 2, 4, 2, minX, maxX);
+          drawClippedHorizRect(ctx, anchorX - 1, laneY - 1, 3, 4, minX, maxX);
+        }
+      }
+    }
+
+    // 5 krotkich smug wylotowych tuz przy kolnierzu wyjsciowym (T1: 900..960, T5: 2560..2620)
+    const exhaustMinX = dir > 0 ? 900 : 2560;
+    const exhaustSpan = 60;
+    const exhaustMaxX = exhaustMinX + exhaustSpan;
+    for (let eIdx = 0; eIdx < AIR_H_EXHAUST_STREAKS.length; eIdx++) {
+      const es = AIR_H_EXHAUST_STREAKS[eIdx];
+      const ePhase = (animTime * es.speed + es.offset) % exhaustSpan;
+      const rawX = dir > 0 ? (exhaustMinX + ePhase) : (exhaustMaxX - ePhase - es.w);
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = es.bright ? '#a5f3fc' : '#67e8f9';
+      drawClippedHorizRect(ctx, rawX, eff.y + es.ry, es.w, 2.5, exhaustMinX, exhaustMaxX);
     }
   }
   ctx.globalAlpha = 1.0;

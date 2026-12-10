@@ -66,6 +66,8 @@ const {
   ARENA_2_STEAM_VENTS,
   _nearSurfaceSteamPool,
   getArena2AirflowImpulse,
+  applyArena2AirflowForces,
+  ARENA_2_AIRFLOW_STATE,
   isDockSteamGeyserActive,
   updateArena2,
   drawArena2Foreground,
@@ -871,5 +873,191 @@ console.log('--- TEST 17: Zamkniete rury T1-T6 w foreground + rentgen wylacznie 
   console.log('PASS: Zamkniete rury T1-T6 (9-arg drawImage WebP), spawy, strefy air_h oraz rentgen lokalnego gracza dzialaja z 0 naruszeniami GPU.');
 }
 
+console.log('--- TEST 18: Fizyka ciagow powietrza V1, V3, V4 oraz bezalokacyjne smugi w renderer.js ---');
+{
+  switchArena('arena-2');
+  arena2.reset();
+  deathmatchState.matchPhase = 'ACTIVE';
+  deathmatchState.countdownTimer = 0;
+
+  // 18A. Gdy V1, V3, V4 sa OFF: brak impulsu i brak modyfikacji predkosci
+  const pT1Off = makePlayer(420, 938, { vx: 1.5, vy: 0.5 });
+  const pT5Off = makePlayer(2900, 638, { vx: -1.2, vy: 0.4 });
+  const pV3Off = makePlayer(1760, 1800, { vx: 0.3, vy: 2.0 });
+  for (const p of [pT1Off, pT5Off, pV3Off]) {
+    const imp = getArena2AirflowImpulse(p);
+    assert.strictEqual(imp.active, false, 'Przy wylaczonych zaworach getArena2AirflowImpulse musi zwracac active === false');
+    assert.strictEqual(imp.type, 'NONE');
+    const prevVx = p.vx;
+    const prevVy = p.vy;
+    assert.strictEqual(applyArena2AirflowForces(p, 1 / 60), false, 'Przy wylaczonych zaworach applyArena2AirflowForces musi zwracac false');
+    assert.strictEqual(p.vx, prevVx, 'Predkosc vx nie moze sie zmienic przy wylaczonym zaworze');
+    assert.strictEqual(p.vy, prevVy, 'Predkosc vy nie moze sie zmienic przy wylaczonym zaworze');
+  }
+
+  // 18B. V1 ON: ciag poziomy w prawo (+X) wewnatrz T1 (256..884, 880..1000), respektowanie limitu predkosci i brak poza T1
+  const v1 = getArena2ValveState('V1');
+  v1.isOn = true;
+  const pT1 = makePlayer(340, 938, { vx: 0, vy: 0, onGround: true, isJumping: false });
+  const impV1 = getArena2AirflowImpulse(pT1);
+  assert.strictEqual(impV1.active, true, 'V1 ON musi aktywowac ciag wewnatrz T1');
+  assert.strictEqual(impV1.type, 'air_h');
+  assert.ok(impV1.ax > 0 && impV1.dirX === 1, 'V1 musi pchac w prawo (+X)');
+
+  for (let f = 0; f < 30; f++) {
+    assert.strictEqual(applyArena2AirflowForces(pT1, 1 / 60), true);
+  }
+  assert.ok(pT1.vx > 8.0 && pT1.vx <= impV1.maxHorizSpeed + 1e-6, `V1 musi przyspieszyc w prawo z poszanowaniem limitu (vx=${pT1.vx.toFixed(2)})`);
+
+  // Poza T1 (na dachu T1 oraz poza wylotem) brak impulsu
+  assert.strictEqual(getArena2AirflowImpulse(makePlayer(420, 840 - 72)).active, false, 'Na dachu T1 nie moze dzialac ciag V1');
+  assert.strictEqual(getArena2AirflowImpulse(makePlayer(920, 938)).active, false, 'Poza wylotem T1 nie moze dzialac ciag V1');
+
+  // 18C. V4 ON: ciag poziomy w lewo (-X) wewnatrz T5 (2636..3284, 580..700), respektowanie limitu predkosci
+  const v4 = getArena2ValveState('V4');
+  v4.isOn = true;
+  const pT5 = makePlayer(3100, 638, { vx: 0, vy: 0, onGround: true, isJumping: false });
+  const impV4 = getArena2AirflowImpulse(pT5);
+  assert.strictEqual(impV4.active, true, 'V4 ON musi aktywowac ciag wewnatrz T5');
+  assert.strictEqual(impV4.type, 'air_h');
+  assert.ok(impV4.ax < 0 && impV4.dirX === -1, 'V4 musi pchac w lewo (-X)');
+
+  for (let f = 0; f < 30; f++) {
+    assert.strictEqual(applyArena2AirflowForces(pT5, 1 / 60), true);
+  }
+  assert.ok(pT5.vx < -8.0 && pT5.vx >= -impV4.maxHorizSpeed - 1e-6, `V4 musi przyspieszyc w lewo z poszanowaniem limitu (vx=${pT5.vx.toFixed(2)})`);
+  assert.strictEqual(getArena2AirflowImpulse(makePlayer(2900, 540 - 72)).active, false, 'Na dachu T5 nie moze dzialac ciag V4');
+
+  // 18D. V3 ON: pionowa winda z FLOOR (Y=2320) do T3 (Y<=1368) z centrowaniem do X=1780 i miekkim tlumieniem Y<1310
+  const v3 = getArena2ValveState('V3');
+  v3.isOn = true;
+
+  const pShaft = createPlayerInstance({ isIntro: false });
+  pShaft.x = 1720; // centerX = 1732..1735 (na lewo od osi 1780)
+  pShaft.y = 2320 - pShaft.h;
+  pShaft.vx = 0;
+  pShaft.vy = 0;
+  pShaft.onGround = true;
+  pShaft.isJumping = false;
+  pShaft.currentGroundY = 2320;
+  pShaft.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'FLOOR');
+
+  const startCenterX = pShaft.x + pShaft.w * 0.5;
+  const impV3 = getArena2AirflowImpulse(pShaft);
+  assert.strictEqual(impV3.active, true, 'V3 ON musi aktywowac winde na podlodze szybu');
+  assert.strictEqual(impV3.type, 'air_v');
+  assert.ok(impV3.ay < -0.5, 'V3 musi nadawac przyspieszenie w gore (-Y) silniejsze od grawitacji');
+  assert.ok(impV3.ax > 0, 'Po lewej od osi 1780 V3 musi delikatnie centrowac w prawo');
+
+  let enteredT3Frame = -1;
+  let minYReached = pShaft.y;
+  for (let f = 0; f < 140; f++) {
+    updateArena2(1 / 60, [pShaft]);
+    updatePlayer(null, null, 2400, null, null, pShaft);
+    checkPlayerPlatformLanding(pShaft, 2400);
+    if (pShaft.y < minYReached) minYReached = pShaft.y;
+    if (enteredT3Frame < 0 && (pShaft.y + pShaft.h) <= 1368) {
+      enteredT3Frame = f;
+    }
+  }
+  const endCenterX = pShaft.x + pShaft.w * 0.5;
+  assert.ok(enteredT3Frame >= 70 && enteredT3Frame <= 125, `Winda V3 powinna uniesc postac do T3 w ok. 1.4-1.8s (frame=${enteredT3Frame})`);
+  assert.ok(Math.abs(endCenterX - 1780) < Math.abs(startCenterX - 1780), `V3 powinno przyblizyc postac do osi 1780 (${startCenterX.toFixed(1)} -> ${endCenterX.toFixed(1)})`);
+  assert.ok(minYReached >= 1232, `Miekkie tlumienie V3 nie moze wbic postaci w sufit T3 Y=1232 (minY=${minYReached.toFixed(1)})`);
+  assert.ok(ARENA_2_AIRFLOW_STATE.airflowAnimTime > 2.0, 'updateArena2Valves musi inkrementowac airflowAnimTime');
+
+  // 18E. Audyt mobilnego GPU w renderer.js z wlaczonymi V1, V3, V4 (obie kamery: T1/V3 oraz T5)
+  const makeGpuSpy = () => {
+    const counts = {
+      save: 0, restore: 0, fillRect: 0, strokeRect: 0,
+      arc: 0, lineTo: 0, drawImage: 0, non9ArgDrawImage: 0,
+      clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0
+    };
+    let badGpu = 0;
+    const base = {
+      canvas: { width: 1920, height: 1080 },
+      save() { counts.save++; },
+      restore() { counts.restore++; },
+      scale() {},
+      translate() {},
+      rotate() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() { counts.lineTo++; },
+      quadraticCurveTo() {},
+      arc() { counts.arc++; },
+      ellipse() {},
+      fill() {},
+      stroke() {},
+      fillRect() { counts.fillRect++; },
+      strokeRect() { counts.strokeRect++; },
+      fillText() {},
+      drawImage(...args) {
+        counts.drawImage++;
+        if (args.length !== 9) counts.non9ArgDrawImage++;
+      },
+      clip() { counts.clip++; },
+      createPattern() { counts.createPattern++; return {}; },
+      createRadialGradient() { counts.createRadialGradient++; return { addColorStop() {} }; },
+      createLinearGradient() { counts.createLinearGradient++; return { addColorStop() {} }; }
+    };
+    const ctx = new Proxy(base, {
+      set(t, p, v) {
+        if (p === 'shadowBlur' && v > 0) badGpu++;
+        if (p === 'filter' && v && v !== 'none') badGpu++;
+        if (p === 'globalCompositeOperation' && v !== 'source-over') badGpu++;
+        t[p] = v;
+        return true;
+      }
+    });
+    return { ctx, counts, getBadGpu: () => badGpu };
+  };
+
+  const prevWinPlayer = globalThis.window.player;
+  globalThis.window.player = makePlayer(100, 200, { isBot: false, isRemote: false });
+
+  const camLeftCenter = { x: 0, y: 700, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const bgV3Spy = makeGpuSpy();
+  arena2.drawBackground(bgV3Spy.ctx, camLeftCenter);
+  assert.strictEqual(bgV3Spy.counts.save, bgV3Spy.counts.restore);
+  assert.strictEqual(bgV3Spy.counts.non9ArgDrawImage, 0);
+  assert.ok(bgV3Spy.counts.fillRect >= 10, 'drawBackground z V3 ON musi rysowac pionowe smugi fillRect');
+  assert.strictEqual(
+    bgV3Spy.counts.clip + bgV3Spy.counts.createPattern + bgV3Spy.counts.createRadialGradient + bgV3Spy.counts.createLinearGradient + bgV3Spy.getBadGpu(),
+    0,
+    'Zero zakazanych operacji GPU w drawBackground przy V1/V3/V4 ON'
+  );
+
+  const fgV1Spy = makeGpuSpy();
+  arena2.draw(fgV1Spy.ctx, camLeftCenter);
+  assert.strictEqual(fgV1Spy.counts.save, fgV1Spy.counts.restore);
+  assert.strictEqual(fgV1Spy.counts.non9ArgDrawImage, 0);
+  assert.ok(fgV1Spy.counts.fillRect >= 20, 'drawForeground z V1 ON musi rysowac smugi pancerza i wylotu T1');
+  assert.strictEqual(fgV1Spy.counts.arc + fgV1Spy.counts.lineTo, 0, 'Smugi V1 nie moga uzywac arc/lineTo ani ujawniac wrogow');
+  assert.strictEqual(
+    fgV1Spy.counts.clip + fgV1Spy.counts.createPattern + fgV1Spy.counts.createRadialGradient + fgV1Spy.counts.createLinearGradient + fgV1Spy.getBadGpu(),
+    0,
+    'Zero zakazanych operacji GPU w drawForeground przy V1 ON'
+  );
+
+  const camEast = { x: 2100, y: 200, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const fgV4Spy = makeGpuSpy();
+  arena2.draw(fgV4Spy.ctx, camEast);
+  assert.strictEqual(fgV4Spy.counts.save, fgV4Spy.counts.restore);
+  assert.strictEqual(fgV4Spy.counts.non9ArgDrawImage, 0);
+  assert.ok(fgV4Spy.counts.fillRect >= 20, 'drawForeground z V4 ON musi rysowac smugi pancerza i wylotu T5');
+  assert.strictEqual(
+    fgV4Spy.counts.clip + fgV4Spy.counts.createPattern + fgV4Spy.counts.createRadialGradient + fgV4Spy.counts.createLinearGradient + fgV4Spy.getBadGpu(),
+    0,
+    'Zero zakazanych operacji GPU w drawForeground przy V4 ON'
+  );
+
+  globalThis.window.player = prevWinPlayer;
+  resetArena2Valves();
+  assert.strictEqual(ARENA_2_AIRFLOW_STATE.airflowAnimTime, 0, 'resetArena2Valves musi zerowac airflowAnimTime');
+  console.log('PASS: Fizyka ciagow V1, V3, V4 oraz bezalokacyjne smugi w renderer.js przeszly wszystkie testy i audyt GPU.');
+}
+
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 3A: 7 modulow WebP 9-arg drawImage, zamkniete rury T1-T6, rentgen lokalnego gracza, GPU) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 2A: fizyka ciagow V1/V3/V4, lekkie smugi, 7 modulow WebP, GPU) przeszly!');

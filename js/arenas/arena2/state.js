@@ -56,9 +56,18 @@ export function getArena2ValveState(id) {
   return _valveStateById.get(id) || null;
 }
 
+export const ARENA_2_AIRFLOW_STATE = {
+  airflowAnimTime: 0
+};
+
+export function getArena2AirflowAnimTime() {
+  return ARENA_2_AIRFLOW_STATE.airflowAnimTime;
+}
+
 export function updateArena2Valves(dt) {
   const step = Math.max(0, Number(dt) || 0);
   if (step <= 0) return;
+  ARENA_2_AIRFLOW_STATE.airflowAnimTime += step;
   for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
     const v = ARENA_2_VALVE_STATES[i];
     if (v.cooldown > 0) {
@@ -71,6 +80,7 @@ export function updateArena2Valves(dt) {
 }
 
 export function resetArena2Valves() {
+  ARENA_2_AIRFLOW_STATE.airflowAnimTime = 0;
   for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
     const v = ARENA_2_VALVE_STATES[i];
     v.isOn = false;
@@ -199,15 +209,31 @@ export const _nearSurfaceSteamPool = [];
 export const _valveFxPool = [];
 export const _geyserSteamPool = [];
 
+const AIR_H_ACCEL = 2.2;
+const AIR_H_MAX_SPEED = 11.8;
+const AIR_V_UP_ACCEL = 0.85;
+const AIR_V_MIN_TOP_ACCEL = 0.25;
+const AIR_V_MAX_UP_SPEED = 11.5;
+const AIR_V_DAMP_Y = 1310;
+const AIR_V_HATCH_CENTER_X = 1780;
+const AIR_V_TUNNEL_CLEAR_Y = 1400;
+const AIR_V_CENTER_K = 0.0022;
+const AIR_V_CENTER_DAMP = 0.04;
+const AIR_V_CENTER_MAX_ACCEL = 0.08;
+
 const _airflowScratch = {
   active: false,
   type: 'NONE',
+  valveId: null,
+  dirX: 0,
+  dirY: 0,
   ax: 0,
   ay: 0,
   impulseVx: 0,
   impulseVy: 0,
   gravityScale: 1.0,
   maxUpSpeed: 0,
+  maxHorizSpeed: 0,
   geyserTriggered: false
 };
 
@@ -379,21 +405,181 @@ export function handleArena2Explosion(expX, expY, radius) {
   return hitAny;
 }
 
-export function getArena2AirflowImpulse(entity, outImpulse) {
-  const out = outImpulse || _airflowScratch;
+function resetAirflowOutput(out) {
   out.active = false;
   out.type = 'NONE';
+  out.valveId = null;
+  out.dirX = 0;
+  out.dirY = 0;
   out.ax = 0;
   out.ay = 0;
   out.impulseVx = 0;
   out.impulseVy = 0;
   out.gravityScale = 1.0;
   out.maxUpSpeed = 0;
+  out.maxHorizSpeed = 0;
   out.geyserTriggered = false;
   return out;
 }
 
-export function applyArena2AirflowForces() {
+export function getArena2AirflowImpulse(entity, outImpulse) {
+  const out = resetAirflowOutput(outImpulse || _airflowScratch);
+  if (!entity || entity.isDead || entity.isAcidDying || (entity.acidDeath && entity.acidDeath.active)) {
+    return out;
+  }
+  const ex = Number(entity.x);
+  const ey = Number(entity.y);
+  if (!Number.isFinite(ex) || !Number.isFinite(ey)) {
+    return out;
+  }
+  const ew = Number(entity.w) || 24;
+  const eh = (entity.staggerTimer > 0)
+    ? 15
+    : (entity.isProne ? (Number(entity.hitboxHeight) || 26) : (Number(entity.h) || 70));
+  const ecx = ex + ew * 0.5;
+  const exMax = ex + ew;
+  const eyMax = ey + eh;
+
+  for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
+    const v = ARENA_2_VALVE_STATES[i];
+    if (!v || !v.isOn || !v.targetEffect) continue;
+    const eff = v.targetEffect;
+    if (eff.type !== 'air_h' && eff.type !== 'air_v') continue;
+
+    if (eyMax <= eff.y || ey >= eff.y + eff.h) continue;
+
+    if (eff.type === 'air_h') {
+      if (exMax <= eff.x || ex >= eff.x + eff.w) continue;
+      const dirX = (v.id === 'V4') ? -1 : 1;
+      const ax = dirX * AIR_H_ACCEL;
+      out.active = true;
+      out.type = 'air_h';
+      out.valveId = v.id;
+      out.dirX = dirX;
+      out.dirY = 0;
+      out.ax = ax;
+      out.ay = 0;
+      out.impulseVx = ax;
+      out.impulseVy = 0;
+      out.gravityScale = 1.0;
+      out.maxUpSpeed = 0;
+      out.maxHorizSpeed = AIR_H_MAX_SPEED;
+      out.geyserTriggered = false;
+      return out;
+    }
+
+    // air_v (V3): w gornej strefie (wewnatrz T3) wymaga srodka sylwetki w wlazie, aby nie sciagac z podlogi T3
+    if (ey < AIR_V_TUNNEL_CLEAR_Y) {
+      if (ecx < eff.x || ecx > eff.x + eff.w) continue;
+    } else if (exMax <= eff.x || ex >= eff.x + eff.w) {
+      continue;
+    }
+
+    const dx = AIR_V_HATCH_CENTER_X - ecx;
+    const evx = Number.isFinite(entity.vx) ? entity.vx : 0;
+    let centerAx = 0;
+    if (dx > 2 || dx < -2) {
+      const dampTerm = (evx > -2.0 && evx < 2.0) ? (evx * AIR_V_CENTER_DAMP) : 0;
+      const rawAx = dx * AIR_V_CENTER_K - dampTerm;
+      centerAx = rawAx > AIR_V_CENTER_MAX_ACCEL
+        ? AIR_V_CENTER_MAX_ACCEL
+        : (rawAx < -AIR_V_CENTER_MAX_ACCEL ? -AIR_V_CENTER_MAX_ACCEL : rawAx);
+    }
+
+    let upAccel = AIR_V_UP_ACCEL;
+    let localMaxUp = AIR_V_MAX_UP_SPEED;
+    if (ey < AIR_V_DAMP_Y) {
+      const span = AIR_V_DAMP_Y - eff.y;
+      const rawTop = span > 0 ? ((ey - eff.y) / span) : 0;
+      const topFactor = rawTop < 0 ? 0 : (rawTop > 1 ? 1 : rawTop);
+      upAccel = AIR_V_MIN_TOP_ACCEL + (AIR_V_UP_ACCEL - AIR_V_MIN_TOP_ACCEL) * topFactor;
+      localMaxUp = AIR_V_MAX_UP_SPEED * topFactor;
+    }
+
+    out.active = true;
+    out.type = 'air_v';
+    out.valveId = v.id;
+    out.dirX = dx > 2 ? 1 : (dx < -2 ? -1 : 0);
+    out.dirY = -1;
+    out.ax = centerAx;
+    out.ay = -upAccel;
+    out.impulseVx = centerAx;
+    out.impulseVy = -upAccel;
+    out.gravityScale = 1.0;
+    out.maxUpSpeed = localMaxUp;
+    out.maxHorizSpeed = 0;
+    out.geyserTriggered = false;
+    return out;
+  }
+
+  return out;
+}
+
+export function applyArena2AirflowForces(entity, dt = 1 / 60) {
+  const imp = getArena2AirflowImpulse(entity, _airflowScratch);
+  if (!imp.active) return false;
+
+  const safeDt = (typeof dt === 'number' && Number.isFinite(dt) && dt > 0)
+    ? (dt > 0.05 ? 0.05 : dt)
+    : (1 / 60);
+  const frameScale = safeDt * 60;
+
+  if (!Number.isFinite(entity.vx)) entity.vx = 0;
+  if (!Number.isFinite(entity.vy)) entity.vy = 0;
+
+  if (imp.type === 'air_h') {
+    const maxSpd = imp.maxHorizSpeed;
+    const dvx = imp.ax * frameScale;
+    if (imp.dirX > 0) {
+      if (entity.vx < maxSpd) {
+        const nextVx = entity.vx + dvx;
+        entity.vx = nextVx > maxSpd ? maxSpd : nextVx;
+      }
+    } else if (entity.vx > -maxSpd) {
+      const nextVx = entity.vx + dvx;
+      entity.vx = nextVx < -maxSpd ? -maxSpd : nextVx;
+    }
+    if (typeof entity.airVx === 'number' && (entity.isJumping || !entity.onGround)) {
+      entity.airVx = entity.vx;
+    }
+    return true;
+  }
+
+  if (imp.type === 'air_v') {
+    if (imp.ax !== 0) {
+      entity.vx += imp.ax * frameScale;
+    }
+
+    if (entity.onGround) {
+      entity.onGround = false;
+      entity.isJumping = true;
+      entity.currentPlatform = null;
+      entity.currentGroundY = null;
+      if (typeof entity.y === 'number' && Number.isFinite(entity.y)) {
+        entity.y -= 2;
+      }
+      const nextVy = entity.vy + imp.ay * frameScale;
+      entity.vy = nextVy < -1.2 ? nextVy : -1.2;
+    } else {
+      entity.vy += imp.ay * frameScale;
+    }
+
+    const maxUp = imp.maxUpSpeed;
+    if (entity.vy < -maxUp) {
+      if (entity.y < AIR_V_DAMP_Y) {
+        const blend = 0.35 * frameScale;
+        entity.vy += (-maxUp - entity.vy) * (blend > 1 ? 1 : blend);
+      } else {
+        entity.vy = -maxUp;
+      }
+    }
+
+    if (typeof entity.airVx === 'number' && (entity.isJumping || !entity.onGround)) {
+      entity.airVx = entity.vx;
+    }
+    return true;
+  }
+
   return false;
 }
 
