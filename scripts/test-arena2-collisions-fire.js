@@ -442,12 +442,12 @@ console.log('--- TEST 13: Render 9-arg drawImage (10 WebP) oraz tryb fallback fi
     pipeP1V: makeMockImg(56, 512, 'assets/arena2/pipe_p1_v.webp'),
     pipeP2H: makeMockImg(512, 48, 'assets/arena2/pipe_p2_h.webp'),
     pipeP2V: makeMockImg(48, 512, 'assets/arena2/pipe_p2_v.webp'),
-    pipeFittings: makeMockImg(224, 168, 'assets/arena2/pipe_p1_fittings.webp'),
-    pipeValve: makeMockImg(176, 48, 'assets/arena2/pipe_valve_unit.webp'),
+    pipeFittings: makeMockImg(224, 232, 'assets/arena2/pipe_p1_fittings.webp'),
+    pipeValve: makeMockImg(176, 76, 'assets/arena2/pipe_valve_unit.webp'),
     tunnelClosedH: makeMockImg(512, 200, 'assets/arena2/tunnel_closed_h.webp'),
     tunnelClosedV: makeMockImg(200, 512, 'assets/arena2/tunnel_closed_v.webp'),
     tunnelElbows: makeMockImg(400, 400, 'assets/arena2/tunnel_elbows.webp'),
-    tunnelCapsHoles: makeMockImg(512, 264, 'assets/arena2/tunnel_caps_holes.webp')
+    tunnelCapsHoles: makeMockImg(512, 464, 'assets/arena2/tunnel_caps_holes.webp')
   };
   setArena2PipeAssetsForTest(mockAssets);
   const st = getArena2PipeAssetsStatus();

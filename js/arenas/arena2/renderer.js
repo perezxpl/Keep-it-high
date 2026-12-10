@@ -101,7 +101,9 @@ const FITTING_ATLAS_MAP = {
   RUPTURED_L: { sx: 0, sy: 112, sw: 56, sh: 56 },
   P2_ELBOW_TL: { sx: 56, sy: 112, sw: 48, sh: 48 },
   P2_ELBOW_TR: { sx: 112, sy: 112, sw: 48, sh: 48 },
-  FLANGE_RING_56: { sx: 168, sy: 112, sw: 56, sh: 56 }
+  FLANGE_RING_56: { sx: 168, sy: 112, sw: 56, sh: 56 },
+  P1_COLLAR_V: { sx: 0, sy: 168, sw: 12, sh: 62 },
+  P1_COLLAR_H: { sx: 16, sy: 168, sw: 62, sh: 12 }
 };
 
 const TUNNEL_ELBOW_MAP = {
@@ -116,9 +118,13 @@ const TUNNEL_CAP_MAP = {
   FLANGE_R: { sx: 64, sy: 0, sw: 64, sh: 200 },
   RUPTURED_L: { sx: 128, sy: 0, sw: 80, sh: 200 },
   RUPTURED_R: { sx: 208, sy: 0, sw: 80, sh: 200 },
-  HATCH_V: { sx: 288, sy: 0, sw: 64, sh: 192 },
-  HATCH_H: { sx: 0, sy: 200, sw: 192, sh: 64 },
-  FLANGE_V_TOP: { sx: 192, sy: 200, sw: 200, sh: 64 }
+  COLLAR_V: { sx: 288, sy: 0, sw: 28, sh: 212 },
+  HATCH_LEFT: { sx: 320, sy: 0, sw: 44, sh: 192 },
+  HATCH_RIGHT: { sx: 368, sy: 0, sw: 44, sh: 192 },
+  HATCH_TOP: { sx: 0, sy: 216, sw: 192, sh: 44 },
+  HATCH_BOT: { sx: 0, sy: 264, sw: 192, sh: 44 },
+  FLANGE_V_TOP: { sx: 200, sy: 216, sw: 200, sh: 64 },
+  COLLAR_H: { sx: 200, sy: 288, sw: 212, sh: 28 }
 };
 
 function isImgReady(img) {
@@ -347,10 +353,11 @@ function drawV8Plan2Pipes(ctx, plan2Pipes, b) {
 
   for (let i = 0; i < plan2Pipes.length; i++) {
     const p = plan2Pipes[i];
-    if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
+    if (!isRectVisible(p.x - 24, p.y - 24, p.w + 48, p.h + 48, b)) continue;
 
     if (p.orient === 'ARCH') {
-      const legH = Math.max(0, p.h - 48);
+      // Dociagniecie nog luku ARCH pod gniazda DEPTH_BG Planu 1 (+20 px zakladki)
+      const legH = Math.max(0, p.h - 48 + 20);
       if (legH > 0) {
         drawPlan2VertSegment(ctx, p.x, p.y + 48, 48, legH);
         drawPlan2VertSegment(ctx, p.x + p.w - 48, p.y + 48, 48, legH);
@@ -365,13 +372,17 @@ function drawV8Plan2Pipes(ctx, plan2Pipes, b) {
         ctx.drawImage(fitImg, tl.sx, tl.sy, tl.sw, tl.sh, p.x, p.y, 48, 48);
         ctx.drawImage(fitImg, tr.sx, tr.sy, tr.sw, tr.sh, p.x + p.w - 48, p.y, 48, 48);
       } else {
-        drawFallbackCastIronRect(ctx, p.x, p.y, 48, 48, '#2c2f26', '#464134', '#181a15', false);
-        drawFallbackCastIronRect(ctx, p.x + p.w - 48, p.y, 48, 48, '#2c2f26', '#464134', '#181a15', false);
+        drawFallbackCastIronRect(ctx, p.x, p.y, 48, 48, '#232b28', '#33403c', '#181e1c', false);
+        drawFallbackCastIronRect(ctx, p.x + p.w - 48, p.y, 48, 48, '#232b28', '#33403c', '#181e1c', false);
       }
     } else if (p.orient === 'V') {
-      drawPlan2VertSegment(ctx, p.x, p.y, p.w, p.h);
+      const topExt = p.y > 0 ? 20 : 0;
+      const botExt = (p.y + p.h) < 2320 ? 20 : 0;
+      drawPlan2VertSegment(ctx, p.x, p.y - topExt, p.w, p.h + topExt + botExt);
     } else {
-      drawPlan2HorizSegment(ctx, p.x, p.y, p.w, p.h);
+      const leftExt = p.x > 0 ? 20 : 0;
+      const rightExt = (p.x + p.w) < WORLD_W ? 20 : 0;
+      drawPlan2HorizSegment(ctx, p.x - leftExt, p.y, p.w + leftExt + rightExt, p.h);
     }
   }
 }
@@ -388,19 +399,9 @@ function drawV8TunnelEntranceShadows(ctx, segments, b) {
     if (t.shape === 'straight' && t.orient === 'H') {
       ctx.fillStyle = 'rgba(15, 13, 10, 0.56)';
       ctx.fillRect(t.x, t.y + shell, t.w, t.h - shell * 2);
-      if (t.hatch) {
-        const hy = (t.hatch.side === 'top') ? t.y : (t.y + t.h - shell);
-        ctx.fillStyle = 'rgba(15, 13, 10, 0.65)';
-        ctx.fillRect(t.hatch.pos, hy, t.hatch.size, shell);
-      }
     } else if (t.shape === 'straight' && t.orient === 'V') {
       ctx.fillStyle = 'rgba(15, 13, 10, 0.56)';
       ctx.fillRect(t.x + shell, t.y, t.w - shell * 2, t.h);
-      if (t.hatch) {
-        const hx = (t.hatch.side === 'left') ? t.x : (t.x + t.w - shell);
-        ctx.fillStyle = 'rgba(15, 13, 10, 0.65)';
-        ctx.fillRect(hx, t.hatch.pos, shell, t.hatch.size);
-      }
     }
   }
 }
@@ -454,15 +455,38 @@ function drawV8Plan1PipesAndFloor(ctx, pipes, b) {
 function drawV8Fittings(ctx, fittings, b) {
   const fitImg = _pipeAssets.pipeFittings;
   const hasFit = isImgReady(fitImg);
+  const cv = FITTING_ATLAS_MAP.P1_COLLAR_V;
+  const ch = FITTING_ATLAS_MAP.P1_COLLAR_H;
 
   for (let i = 0; i < fittings.length; i++) {
     const f = fittings[i];
-    if (!isRectVisible(f.x - 6, f.y - 6, f.w + 12, f.h + 12, b)) continue;
+    if (!isRectVisible(f.x - 10, f.y - 10, f.w + 20, f.h + 20, b)) continue;
 
     if (hasFit) {
       const r = FITTING_ATLAS_MAP[f.dir];
       if (r) {
         ctx.drawImage(fitImg, r.sx, r.sy, r.sw, r.sh, f.x, f.y, f.w, f.h);
+
+        // Opaski spawu P1_COLLAR_V / P1_COLLAR_H na stykach z rurami 56 px
+        if (f.dir === 'TL') {
+          ctx.drawImage(fitImg, cv.sx, cv.sy, cv.sw, cv.sh, f.x + f.w - 6, f.y - 3, cv.sw, cv.sh);
+          ctx.drawImage(fitImg, ch.sx, ch.sy, ch.sw, ch.sh, f.x - 3, f.y + f.h - 6, ch.sw, ch.sh);
+        } else if (f.dir === 'TR') {
+          ctx.drawImage(fitImg, cv.sx, cv.sy, cv.sw, cv.sh, f.x - 6, f.y - 3, cv.sw, cv.sh);
+          ctx.drawImage(fitImg, ch.sx, ch.sy, ch.sw, ch.sh, f.x - 3, f.y + f.h - 6, ch.sw, ch.sh);
+        } else if (f.dir === 'BL') {
+          ctx.drawImage(fitImg, ch.sx, ch.sy, ch.sw, ch.sh, f.x - 3, f.y - 6, ch.sw, ch.sh);
+          ctx.drawImage(fitImg, cv.sx, cv.sy, cv.sw, cv.sh, f.x + f.w - 6, f.y - 3, cv.sw, cv.sh);
+        } else if (f.dir === 'BR') {
+          ctx.drawImage(fitImg, ch.sx, ch.sy, ch.sw, ch.sh, f.x - 3, f.y - 6, ch.sw, ch.sh);
+          ctx.drawImage(fitImg, cv.sx, cv.sy, cv.sw, cv.sh, f.x - 6, f.y - 3, cv.sw, cv.sh);
+        } else if (f.dir === 'BG_L') {
+          ctx.drawImage(fitImg, cv.sx, cv.sy, cv.sw, cv.sh, f.x + f.w - 6, f.y - 3, cv.sw, cv.sh);
+        } else if (f.dir === 'BG_R') {
+          ctx.drawImage(fitImg, cv.sx, cv.sy, cv.sw, cv.sh, f.x - 6, f.y - 3, cv.sw, cv.sh);
+        } else if (f.dir === 'BG_V') {
+          ctx.drawImage(fitImg, ch.sx, ch.sy, ch.sw, ch.sh, f.x - 3, f.y - 6, ch.sw, ch.sh);
+        }
         continue;
       }
     }
@@ -508,14 +532,15 @@ function drawV8Valves(ctx, valveStates, b) {
 
   for (let i = 0; i < valveStates.length; i++) {
     const v = valveStates[i];
-    if (!isRectVisible(v.x - 8, v.y - 24, v.w + 16, v.h + 32, b)) continue;
+    const drawY = v.y + v.h - 76;
+    if (!isRectVisible(v.x - 8, drawY - 24, v.w + 16, 76 + 32, b)) continue;
 
     const isOn = !!v.isOn;
     const isFlashing = v.flashTimer > 0;
 
     if (hasValve) {
       const sx = isOn ? 88 : 0;
-      ctx.drawImage(valveImg, sx, 0, 88, 48, v.x, v.y, v.w, v.h);
+      ctx.drawImage(valveImg, sx, 0, 88, 76, v.x, drawY, 88, 76);
     } else {
       drawFallbackCastIronRect(ctx, v.x, v.y, v.w, v.h, '#4f4338', '#7c6752', '#221c17', false);
       ctx.fillStyle = isOn ? '#2dd4bf' : '#ef4444';
@@ -525,23 +550,23 @@ function drawV8Valves(ctx, valveStates, b) {
     if (isFlashing) {
       ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = 2.2;
-      ctx.strokeRect(v.x + 0.5, v.y + 0.5, v.w - 1, v.h - 1);
+      ctx.strokeRect(v.x + 0.5, drawY + 0.5, 87, 75);
     }
 
     if (v.cooldown > 0) {
       const cdDur = v.toggleCooldown || 1.5;
       const ratio = Math.max(0, Math.min(1, v.cooldown / cdDur));
       ctx.fillStyle = '#120e0b';
-      ctx.fillRect(v.x + 4, v.y + v.h - 4, v.w - 8, 3);
+      ctx.fillRect(v.x + 8, drawY - 6, 72, 3);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(v.x + 4, v.y + v.h - 4, (v.w - 8) * ratio, 3);
+      ctx.fillRect(v.x + 8, drawY - 6, 72 * ratio, 3);
     }
 
     ctx.font = '900 10px monospace';
     ctx.fillStyle = isOn ? '#2dd4bf' : '#f87171';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, v.y - 3);
+    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, drawY - 8);
   }
 }
 
@@ -672,17 +697,17 @@ function drawTunnelEndCap(ctx, t, isEnd, isVertical) {
   if (cap === 'flange') {
     if (!isVertical) {
       const r = isEnd ? TUNNEL_CAP_MAP.FLANGE_R : TUNNEL_CAP_MAP.FLANGE_L;
-      const dx = isEnd ? (t.x + t.w - 48) : (t.x - 16);
+      const dx = isEnd ? (t.x + t.w - 10) : (t.x - 54);
       if (hasCaps) {
-        ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, dx, t.y, 64, 200);
+        ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, dx, t.y - 6, 64, 212);
       } else {
         drawFallbackCastIronRect(ctx, isEnd ? (t.x + t.w - 16) : t.x, t.y - 6, 16, t.h + 12, '#6b5542', '#a68e74', '#26201a', true);
       }
     } else {
       const r = TUNNEL_CAP_MAP.FLANGE_V_TOP;
-      const dy = isEnd ? (t.y + t.h - 48) : (t.y - 16);
+      const dy = isEnd ? (t.y + t.h - 10) : (t.y - 54);
       if (hasCaps) {
-        ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, t.x, dy, 200, 64);
+        ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, t.x - 6, dy, 212, 64);
       } else {
         drawFallbackCastIronRect(ctx, t.x - 6, isEnd ? (t.y + t.h - 16) : t.y, t.w + 12, 16, '#6b5542', '#a68e74', '#26201a', false);
       }
@@ -690,10 +715,10 @@ function drawTunnelEndCap(ctx, t, isEnd, isVertical) {
     return;
   }
 
-  // 'ruptured'
+  // 'ruptured' (8 px zakladki na korpus rury + opaska COLLAR_V na linii styku w drugim przebiegu)
   if (!isVertical) {
     const r = isEnd ? TUNNEL_CAP_MAP.RUPTURED_R : TUNNEL_CAP_MAP.RUPTURED_L;
-    const dx = isEnd ? (t.x + t.w - 44) : (t.x - 36);
+    const dx = isEnd ? (t.x + t.w - 8) : (t.x - 72);
     if (hasCaps) {
       ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, dx, t.y, 80, 200);
     } else {
@@ -701,6 +726,49 @@ function drawTunnelEndCap(ctx, t, isEnd, isVertical) {
     }
   } else {
     drawFallbackCastIronRect(ctx, t.x, isEnd ? (t.y + t.h - 12) : t.y, t.w, 12, '#1c1713', '#7c6752', '#1c1713', false);
+  }
+}
+
+function drawTunnelSeamCollars(ctx, segments, capsImg, b) {
+  const cv = TUNNEL_CAP_MAP.COLLAR_V;
+  const ch = TUNNEL_CAP_MAP.COLLAR_H;
+
+  for (let i = 0; i < segments.length; i++) {
+    const t = segments[i];
+    if (!isRectVisible(t.x - 60, t.y - 60, t.w + 120, t.h + 120, b)) continue;
+
+    if (t.shape === 'elbow') {
+      const hasTop = (t.orient === 'BL' || t.orient === 'BR');
+      const hasBot = (t.orient === 'TL' || t.orient === 'TR');
+      const hasLeft = (t.orient === 'TR' || t.orient === 'BR');
+      const hasRight = (t.orient === 'TL' || t.orient === 'BL');
+
+      if (hasTop) ctx.drawImage(capsImg, ch.sx, ch.sy, ch.sw, ch.sh, t.x - 6, t.y - 14, 212, 28);
+      if (hasBot) ctx.drawImage(capsImg, ch.sx, ch.sy, ch.sw, ch.sh, t.x - 6, t.y + t.h - 14, 212, 28);
+      if (hasLeft) ctx.drawImage(capsImg, cv.sx, cv.sy, cv.sw, cv.sh, t.x - 14, t.y - 6, 28, 212);
+      if (hasRight) ctx.drawImage(capsImg, cv.sx, cv.sy, cv.sw, cv.sh, t.x + t.w - 14, t.y - 6, 28, 212);
+      continue;
+    }
+
+    if (t.orient === 'H') {
+      if (t.startCap === 'flange') {
+        ctx.drawImage(capsImg, cv.sx, cv.sy, cv.sw, cv.sh, t.x - 4, t.y - 6, 28, 212);
+      } else if (t.startCap === 'ruptured') {
+        ctx.drawImage(capsImg, cv.sx, cv.sy, cv.sw, cv.sh, t.x - 14, t.y - 6, 28, 212);
+      }
+      if (t.endCap === 'flange') {
+        ctx.drawImage(capsImg, cv.sx, cv.sy, cv.sw, cv.sh, t.x + t.w - 24, t.y - 6, 28, 212);
+      } else if (t.endCap === 'ruptured') {
+        ctx.drawImage(capsImg, cv.sx, cv.sy, cv.sw, cv.sh, t.x + t.w - 14, t.y - 6, 28, 212);
+      }
+    } else {
+      if (t.startCap === 'flange') {
+        ctx.drawImage(capsImg, ch.sx, ch.sy, ch.sw, ch.sh, t.x - 6, t.y - 4, 212, 28);
+      }
+      if (t.endCap === 'flange') {
+        ctx.drawImage(capsImg, ch.sx, ch.sy, ch.sw, ch.sh, t.x - 6, t.y + t.h - 24, 212, 28);
+      }
+    }
   }
 }
 
@@ -718,7 +786,7 @@ function drawV8ClosedTunnelsForeground(ctx, segments, b) {
 
   for (let i = 0; i < segments.length; i++) {
     const t = segments[i];
-    if (!isRectVisible(t.x - 40, t.y - 24, t.w + 80, t.h + 48, b)) continue;
+    if (!isRectVisible(t.x - 80, t.y - 60, t.w + 160, t.h + 120, b)) continue;
 
     if (t.shape === 'elbow') {
       const er = TUNNEL_ELBOW_MAP[t.orient] || TUNNEL_ELBOW_MAP.TL;
@@ -760,9 +828,9 @@ function drawV8ClosedTunnelsForeground(ctx, segments, b) {
         }
 
         if (hasCaps) {
-          const hr = TUNNEL_CAP_MAP.HATCH_H;
-          const hy = isTop ? (t.y - 16) : (t.y + t.h - 48);
-          ctx.drawImage(capsImg, hr.sx, hr.sy, hr.sw, hr.sh, h.pos - 16, hy, 192, 64);
+          const hr = isTop ? TUNNEL_CAP_MAP.HATCH_TOP : TUNNEL_CAP_MAP.HATCH_BOT;
+          const hy = isTop ? t.y : (t.y + t.h - 44);
+          ctx.drawImage(capsImg, hr.sx, hr.sy, hr.sw, hr.sh, h.pos - 16, hy, 192, 44);
         } else {
           const shellY = isTop ? t.y : (t.y + t.h - shell);
           ctx.fillStyle = '#b45309';
@@ -799,9 +867,9 @@ function drawV8ClosedTunnelsForeground(ctx, segments, b) {
         }
 
         if (hasCaps) {
-          const hr = TUNNEL_CAP_MAP.HATCH_V;
-          const hx = isLeft ? (t.x - 16) : (t.x + t.w - 48);
-          ctx.drawImage(capsImg, hr.sx, hr.sy, hr.sw, hr.sh, hx, h.pos - 16, 64, 192);
+          const hr = isLeft ? TUNNEL_CAP_MAP.HATCH_LEFT : TUNNEL_CAP_MAP.HATCH_RIGHT;
+          const hx = isLeft ? t.x : (t.x + t.w - 44);
+          ctx.drawImage(capsImg, hr.sx, hr.sy, hr.sw, hr.sh, hx, h.pos - 16, 44, 192);
         } else {
           const shellX = isLeft ? t.x : (t.x + t.w - shell);
           ctx.fillStyle = '#b45309';
@@ -812,6 +880,11 @@ function drawV8ClosedTunnelsForeground(ctx, segments, b) {
       drawTunnelEndCap(ctx, t, false, true);
       drawTunnelEndCap(ctx, t, true, true);
     }
+  }
+
+  // Drugi przebieg: nitowane opaski COLLAR_V / COLLAR_H na wszystkich stykach (maskowanie szwow)
+  if (hasCaps) {
+    drawTunnelSeamCollars(ctx, segments, capsImg, b);
   }
 }
 
