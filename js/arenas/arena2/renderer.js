@@ -1,12 +1,12 @@
 // =========================================================================
-// ARENAS/ARENA2/RENDERER.JS - TYMCZASOWY RENDER 2D V8 (CIEPLE ZELIWO + OLIWKA)
+// ARENAS/ARENA2/RENDERER.JS - RENDER MALARSKICH MODULOW WEBP V8B (9-ARG DRAWIMAGE)
 // Warstwy PRZED postaciami (drawArena2Architecture):
 //   Plan 2 (48 px, 0 kolizji) -> cienie wlotow -> Plan 1 (FLOOR + rury 56 px) ->
 //   zlaczki 2.5D -> przeloty breaches -> zawory V1-V5 -> zrzuty kwasu V2/V5
 // Warstwy NAD postaciami (drawArena2Foreground):
-//   w 100% nieprzezroczyste kanaly tunelowe 200 px (proste, kolanka, flansze, ruptured) ->
+//   w 100% nieprzezroczyste kanaly tunelowe 200 px (proste, kolanka, flansze, ruptured, wlazy) ->
 //   zewnetrzne znaczniki przeplywu V1/V3/V4 -> rentgen wylacznie dla lokalnego gracza
-// ZERO ctx.clip(), ZERO createPattern(), ZERO gradients, ZERO shadowBlur,
+// ZERO ctx.clip(), ZERO createPattern(), ZERO rotate(), ZERO gradients, ZERO shadowBlur,
 // ZERO filter, ZERO gCO!='source-over', ZERO alokacji GC, ZERO EMOJIS.
 // =========================================================================
 
@@ -46,21 +46,147 @@ export {
 
 const WORLD_W = ARENA_2_CONFIG.width || 4000;
 
-// Zgodnosc API testowego (etap v8A uzywa czystego renderu 2D bez tekstur v6)
-const _pipeAssetsStatus = {
-  solidHReady: true,
-  solidVReady: true,
-  fittingsAtlasReady: true,
-  bgRiserReady: true,
-  tunnelClosedReady: true,
-  tunnelMouthReady: true,
-  valveUnitReady: true
+// =========================================================================
+// PREALOKOWANY REJESTR 10 OBRAZOW WEBP I WSPOLRZEDNYCH ATLASOW (0 ALOKACJI)
+// =========================================================================
+const PIPE_ASSET_URLS = {
+  pipeP1H: 'assets/arena2/pipe_p1_h.webp',
+  pipeP1V: 'assets/arena2/pipe_p1_v.webp',
+  pipeP2H: 'assets/arena2/pipe_p2_h.webp',
+  pipeP2V: 'assets/arena2/pipe_p2_v.webp',
+  pipeFittings: 'assets/arena2/pipe_p1_fittings.webp',
+  pipeValve: 'assets/arena2/pipe_valve_unit.webp',
+  tunnelClosedH: 'assets/arena2/tunnel_closed_h.webp',
+  tunnelClosedV: 'assets/arena2/tunnel_closed_v.webp',
+  tunnelElbows: 'assets/arena2/tunnel_elbows.webp',
+  tunnelCapsHoles: 'assets/arena2/tunnel_caps_holes.webp'
 };
 
-export function ensureArena2PipeAssets() {}
-export function setArena2PipeAssetsForTest() {}
+const _pipeAssets = {
+  pipeP1H: null,
+  pipeP1V: null,
+  pipeP2H: null,
+  pipeP2V: null,
+  pipeFittings: null,
+  pipeValve: null,
+  tunnelClosedH: null,
+  tunnelClosedV: null,
+  tunnelElbows: null,
+  tunnelCapsHoles: null,
+  initDone: false
+};
+
+const _pipeAssetsStatus = {
+  pipeP1HReady: false,
+  pipeP1VReady: false,
+  pipeP2HReady: false,
+  pipeP2VReady: false,
+  pipeFittingsReady: false,
+  pipeValveReady: false,
+  tunnelClosedHReady: false,
+  tunnelClosedVReady: false,
+  tunnelElbowsReady: false,
+  tunnelCapsHolesReady: false
+};
+
+const FITTING_ATLAS_MAP = {
+  TL: { sx: 0, sy: 0, sw: 56, sh: 56 },
+  TR: { sx: 56, sy: 0, sw: 56, sh: 56 },
+  BL: { sx: 112, sy: 0, sw: 56, sh: 56 },
+  BR: { sx: 168, sy: 0, sw: 56, sh: 56 },
+  BG_L: { sx: 0, sy: 56, sw: 56, sh: 56 },
+  BG_R: { sx: 56, sy: 56, sw: 56, sh: 56 },
+  BG_V: { sx: 112, sy: 56, sw: 56, sh: 56 },
+  RUPTURED_R: { sx: 168, sy: 56, sw: 56, sh: 56 },
+  RUPTURED_L: { sx: 0, sy: 112, sw: 56, sh: 56 },
+  P2_ELBOW_TL: { sx: 56, sy: 112, sw: 48, sh: 48 },
+  P2_ELBOW_TR: { sx: 112, sy: 112, sw: 48, sh: 48 },
+  FLANGE_RING_56: { sx: 168, sy: 112, sw: 56, sh: 56 }
+};
+
+const TUNNEL_ELBOW_MAP = {
+  TL: { sx: 0, sy: 0, sw: 200, sh: 200 },
+  TR: { sx: 200, sy: 0, sw: 200, sh: 200 },
+  BL: { sx: 0, sy: 200, sw: 200, sh: 200 },
+  BR: { sx: 200, sy: 200, sw: 200, sh: 200 }
+};
+
+const TUNNEL_CAP_MAP = {
+  FLANGE_L: { sx: 0, sy: 0, sw: 64, sh: 200 },
+  FLANGE_R: { sx: 64, sy: 0, sw: 64, sh: 200 },
+  RUPTURED_L: { sx: 128, sy: 0, sw: 80, sh: 200 },
+  RUPTURED_R: { sx: 208, sy: 0, sw: 80, sh: 200 },
+  HATCH_V: { sx: 288, sy: 0, sw: 64, sh: 192 },
+  HATCH_H: { sx: 0, sy: 200, sw: 192, sh: 64 },
+  FLANGE_V_TOP: { sx: 192, sy: 200, sw: 200, sh: 64 }
+};
+
+function isImgReady(img) {
+  return !!(img && img.complete && img.naturalWidth > 0);
+}
+
+function loadPipeImage(url) {
+  const img = new Image();
+  img.src = url;
+  return img;
+}
+
+export function ensureArena2PipeAssets() {
+  if (_pipeAssets.initDone || typeof Image === 'undefined') return;
+  _pipeAssets.initDone = true;
+  _pipeAssets.pipeP1H = loadPipeImage(PIPE_ASSET_URLS.pipeP1H);
+  _pipeAssets.pipeP1V = loadPipeImage(PIPE_ASSET_URLS.pipeP1V);
+  _pipeAssets.pipeP2H = loadPipeImage(PIPE_ASSET_URLS.pipeP2H);
+  _pipeAssets.pipeP2V = loadPipeImage(PIPE_ASSET_URLS.pipeP2V);
+  _pipeAssets.pipeFittings = loadPipeImage(PIPE_ASSET_URLS.pipeFittings);
+  _pipeAssets.pipeValve = loadPipeImage(PIPE_ASSET_URLS.pipeValve);
+  _pipeAssets.tunnelClosedH = loadPipeImage(PIPE_ASSET_URLS.tunnelClosedH);
+  _pipeAssets.tunnelClosedV = loadPipeImage(PIPE_ASSET_URLS.tunnelClosedV);
+  _pipeAssets.tunnelElbows = loadPipeImage(PIPE_ASSET_URLS.tunnelElbows);
+  _pipeAssets.tunnelCapsHoles = loadPipeImage(PIPE_ASSET_URLS.tunnelCapsHoles);
+}
+
+export function setArena2PipeAssetsForTest(overrides) {
+  if (overrides === null) {
+    _pipeAssets.initDone = true;
+    _pipeAssets.pipeP1H = null;
+    _pipeAssets.pipeP1V = null;
+    _pipeAssets.pipeP2H = null;
+    _pipeAssets.pipeP2V = null;
+    _pipeAssets.pipeFittings = null;
+    _pipeAssets.pipeValve = null;
+    _pipeAssets.tunnelClosedH = null;
+    _pipeAssets.tunnelClosedV = null;
+    _pipeAssets.tunnelElbows = null;
+    _pipeAssets.tunnelCapsHoles = null;
+    return;
+  }
+  if (overrides && typeof overrides === 'object') {
+    _pipeAssets.initDone = true;
+    const keys = Object.keys(PIPE_ASSET_URLS);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k in overrides) _pipeAssets[k] = overrides[k];
+    }
+  }
+}
+
 export function getArena2PipeAssetsStatus() {
+  _pipeAssetsStatus.pipeP1HReady = isImgReady(_pipeAssets.pipeP1H);
+  _pipeAssetsStatus.pipeP1VReady = isImgReady(_pipeAssets.pipeP1V);
+  _pipeAssetsStatus.pipeP2HReady = isImgReady(_pipeAssets.pipeP2H);
+  _pipeAssetsStatus.pipeP2VReady = isImgReady(_pipeAssets.pipeP2V);
+  _pipeAssetsStatus.pipeFittingsReady = isImgReady(_pipeAssets.pipeFittings);
+  _pipeAssetsStatus.pipeValveReady = isImgReady(_pipeAssets.pipeValve);
+  _pipeAssetsStatus.tunnelClosedHReady = isImgReady(_pipeAssets.tunnelClosedH);
+  _pipeAssetsStatus.tunnelClosedVReady = isImgReady(_pipeAssets.tunnelClosedV);
+  _pipeAssetsStatus.tunnelElbowsReady = isImgReady(_pipeAssets.tunnelElbows);
+  _pipeAssetsStatus.tunnelCapsHolesReady = isImgReady(_pipeAssets.tunnelCapsHoles);
   return _pipeAssetsStatus;
+}
+
+if (typeof window !== 'undefined') {
+  ensureArena2PipeAssets();
 }
 
 const _boundsScratch = {
@@ -93,53 +219,56 @@ function isRectVisible(x, y, w, h, b) {
 // PREALOKOWANE PARAMETRY STRUG POWIETRZA (V1, V3, V4) I KWASU (V2, V5)
 // =========================================================================
 const V3_AIR_STREAKS = [
-  { rx: 12,  w: 2, h: 42, speed: 310, offset: 40,  alpha: 0.42, bright: false },
-  { rx: 24,  w: 3, h: 56, speed: 370, offset: 210, alpha: 0.54, bright: true  },
-  { rx: 36,  w: 2, h: 38, speed: 280, offset: 480, alpha: 0.38, bright: false },
-  { rx: 48,  w: 2, h: 62, speed: 410, offset: 720, alpha: 0.50, bright: true  },
-  { rx: 60,  w: 3, h: 46, speed: 340, offset: 150, alpha: 0.44, bright: false },
-  { rx: 72,  w: 2, h: 58, speed: 390, offset: 610, alpha: 0.56, bright: true  },
-  { rx: 84,  w: 3, h: 40, speed: 300, offset: 890, alpha: 0.45, bright: false },
-  { rx: 96,  w: 2, h: 64, speed: 430, offset: 330, alpha: 0.52, bright: true  },
+  { rx: 12, w: 2, h: 42, speed: 310, offset: 40, alpha: 0.42, bright: false },
+  { rx: 24, w: 3, h: 56, speed: 370, offset: 210, alpha: 0.54, bright: true },
+  { rx: 36, w: 2, h: 38, speed: 280, offset: 480, alpha: 0.38, bright: false },
+  { rx: 48, w: 2, h: 62, speed: 410, offset: 720, alpha: 0.50, bright: true },
+  { rx: 60, w: 3, h: 46, speed: 340, offset: 150, alpha: 0.44, bright: false },
+  { rx: 72, w: 2, h: 58, speed: 390, offset: 610, alpha: 0.56, bright: true },
+  { rx: 84, w: 3, h: 40, speed: 300, offset: 890, alpha: 0.45, bright: false },
+  { rx: 96, w: 2, h: 64, speed: 430, offset: 330, alpha: 0.52, bright: true },
   { rx: 108, w: 2, h: 44, speed: 325, offset: 540, alpha: 0.40, bright: false },
-  { rx: 120, w: 3, h: 52, speed: 365, offset: 820, alpha: 0.50, bright: true  }
+  { rx: 120, w: 3, h: 52, speed: 365, offset: 820, alpha: 0.50, bright: true }
 ];
 
 const AIR_H_SHELL_LANES = [34, 100];
 const AIR_H_EXHAUST_STREAKS = [
-  { ry: 22,  w: 22, speed: 240, offset: 6,  bright: true  },
-  { ry: 44,  w: 16, speed: 290, offset: 28, bright: false },
-  { ry: 68,  w: 24, speed: 265, offset: 44, bright: true  },
-  { ry: 90,  w: 18, speed: 310, offset: 16, bright: false },
-  { ry: 112, w: 20, speed: 255, offset: 36, bright: true  }
+  { ry: 22, w: 22, speed: 240, offset: 6, bright: true },
+  { ry: 44, w: 16, speed: 290, offset: 28, bright: false },
+  { ry: 68, w: 24, speed: 265, offset: 44, bright: true },
+  { ry: 90, w: 18, speed: 310, offset: 16, bright: false },
+  { ry: 112, w: 20, speed: 255, offset: 36, bright: true }
 ];
 
 const ACID_WARMUP_DROPS = [
-  { rx: 31, w: 4, h: 9,  speed: 250, offset: 0 },
+  { rx: 31, w: 4, h: 9, speed: 250, offset: 0 },
   { rx: 38, w: 5, h: 11, speed: 315, offset: 62 },
-  { rx: 45, w: 4, h: 8,  speed: 280, offset: 128 },
+  { rx: 45, w: 4, h: 8, speed: 280, offset: 128 },
   { rx: 35, w: 3, h: 10, speed: 345, offset: 185 }
 ];
 
 const ACID_STREAM_DROPS = [
-  { dx: -19, w: 3, h: 12, speed: 340, offset: 18,  bright: false },
-  { dx: -11, w: 4, h: 16, speed: 410, offset: 84,  bright: true  },
-  { dx: -4,  w: 3, h: 14, speed: 380, offset: 152, bright: false },
-  { dx: 3,   w: 4, h: 18, speed: 430, offset: 46,  bright: true  },
-  { dx: 10,  w: 3, h: 13, speed: 355, offset: 120, bright: false },
-  { dx: 16,  w: 4, h: 15, speed: 395, offset: 204, bright: true  },
-  { dx: -7,  w: 3, h: 11, speed: 365, offset: 228, bright: false }
+  { dx: -19, w: 3, h: 12, speed: 340, offset: 18, bright: false },
+  { dx: -11, w: 4, h: 16, speed: 410, offset: 84, bright: true },
+  { dx: -4, w: 3, h: 14, speed: 380, offset: 152, bright: false },
+  { dx: 3, w: 4, h: 18, speed: 430, offset: 46, bright: true },
+  { dx: 10, w: 3, h: 13, speed: 355, offset: 120, bright: false },
+  { dx: 16, w: 4, h: 15, speed: 395, offset: 204, bright: true },
+  { dx: -7, w: 3, h: 11, speed: 365, offset: 228, bright: false }
 ];
 
 const ACID_SPLASH_PIXELS = [
-  { dirX: -1, maxDist: 34, maxJump: 14, w: 4, h: 3, speed: 2.4, phase: 0.05, bright: true  },
+  { dirX: -1, maxDist: 34, maxJump: 14, w: 4, h: 3, speed: 2.4, phase: 0.05, bright: true },
   { dirX: -1, maxDist: 26, maxJump: 19, w: 3, h: 3, speed: 2.9, phase: 0.42, bright: false },
-  { dirX: -1, maxDist: 40, maxJump: 11, w: 5, h: 3, speed: 2.1, phase: 0.74, bright: true  },
-  { dirX: 1,  maxDist: 32, maxJump: 16, w: 4, h: 3, speed: 2.6, phase: 0.18, bright: false },
-  { dirX: 1,  maxDist: 38, maxJump: 12, w: 5, h: 3, speed: 2.2, phase: 0.56, bright: true  },
-  { dirX: 1,  maxDist: 24, maxJump: 20, w: 3, h: 3, speed: 3.1, phase: 0.85, bright: false }
+  { dirX: -1, maxDist: 40, maxJump: 11, w: 5, h: 3, speed: 2.1, phase: 0.74, bright: true },
+  { dirX: 1, maxDist: 32, maxJump: 16, w: 4, h: 3, speed: 2.6, phase: 0.18, bright: false },
+  { dirX: 1, maxDist: 38, maxJump: 12, w: 5, h: 3, speed: 2.2, phase: 0.56, bright: true },
+  { dirX: 1, maxDist: 24, maxJump: 20, w: 3, h: 3, speed: 3.1, phase: 0.85, bright: false }
 ];
 
+// =========================================================================
+// POMOCNIKI KAFELKOWANIA 9-ARG DRAWIMAGE + LEKKI FALLBACK FILLRECT
+// =========================================================================
 function drawClippedHorizRect(ctx, rawX, y, rawW, h, minX, maxX) {
   const x0 = rawX < minX ? minX : rawX;
   const x1 = (rawX + rawW) > maxX ? maxX : (rawX + rawW);
@@ -154,36 +283,68 @@ function drawClippedVertRect(ctx, x, rawY, w, rawH, minY, maxY) {
   if (h > 0) ctx.fillRect(x, y0, w, h);
 }
 
+function drawTiledHoriz(ctx, img, tileW, sy, sh, dx, dy, dw, dh) {
+  let pos = 0;
+  while (pos < dw) {
+    const segW = Math.min(tileW, dw - pos);
+    ctx.drawImage(img, 0, sy, segW, sh, dx + pos, dy, segW, dh);
+    pos += segW;
+  }
+}
+
+function drawTiledVert(ctx, img, tileH, sx, sw, dx, dy, dw, dh) {
+  let pos = 0;
+  while (pos < dh) {
+    const segH = Math.min(tileH, dh - pos);
+    ctx.drawImage(img, sx, 0, sw, segH, dx, dy + pos, dw, segH);
+    pos += segH;
+  }
+}
+
+function drawFallbackCastIronRect(ctx, x, y, w, h, mainColor, hiColor, loColor, isVertical) {
+  if (w <= 0 || h <= 0) return;
+  ctx.fillStyle = mainColor;
+  ctx.fillRect(x, y, w, h);
+  if (isVertical) {
+    ctx.fillStyle = hiColor;
+    ctx.fillRect(x + 2, y, Math.min(6, w), h);
+    ctx.fillStyle = loColor;
+    ctx.fillRect(x + w - Math.min(6, w), y, Math.min(6, w), h);
+  } else {
+    ctx.fillStyle = hiColor;
+    ctx.fillRect(x, y, w, Math.min(5, h));
+    ctx.fillStyle = loColor;
+    ctx.fillRect(x, y + h - Math.min(6, h), w, Math.min(6, h));
+  }
+}
+
 // =========================================================================
 // WARSTWA 1 (POD POSTACIAMI): PLAN 2 (48 px, ZERO KOLIZJI)
 // =========================================================================
 function drawPlan2HorizSegment(ctx, x, y, w, h) {
-  ctx.fillStyle = '#23261f';
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#302a22';
-  ctx.fillRect(x, y + 6, w, 14);
-  ctx.fillStyle = '#181a15';
-  ctx.fillRect(x, y + h - 8, w, 8);
-  ctx.fillStyle = '#3a3228';
-  for (let rx = x + 36; rx < x + w - 16; rx += 110) {
-    ctx.fillRect(rx, y + 2, 6, h - 4);
+  if (w <= 0 || h <= 0) return;
+  const img = _pipeAssets.pipeP2H;
+  if (isImgReady(img)) {
+    drawTiledHoriz(ctx, img, 512, 0, 48, x, y, w, h);
+  } else {
+    drawFallbackCastIronRect(ctx, x, y, w, h, '#2c2f26', '#464134', '#181a15', false);
   }
 }
 
 function drawPlan2VertSegment(ctx, x, y, w, h) {
-  ctx.fillStyle = '#23261f';
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#302a22';
-  ctx.fillRect(x + 7, y, 13, h);
-  ctx.fillStyle = '#181a15';
-  ctx.fillRect(x + w - 9, y, 9, h);
-  ctx.fillStyle = '#3a3228';
-  for (let ry = y + 36; ry < y + h - 16; ry += 110) {
-    ctx.fillRect(x + 2, ry, w - 4, 6);
+  if (w <= 0 || h <= 0) return;
+  const img = _pipeAssets.pipeP2V;
+  if (isImgReady(img)) {
+    drawTiledVert(ctx, img, 512, 0, 48, x, y, w, h);
+  } else {
+    drawFallbackCastIronRect(ctx, x, y, w, h, '#2c2f26', '#464134', '#181a15', true);
   }
 }
 
 function drawV8Plan2Pipes(ctx, plan2Pipes, b) {
+  const fitImg = _pipeAssets.pipeFittings;
+  const hasFit = isImgReady(fitImg);
+
   for (let i = 0; i < plan2Pipes.length; i++) {
     const p = plan2Pipes[i];
     if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
@@ -194,10 +355,19 @@ function drawV8Plan2Pipes(ctx, plan2Pipes, b) {
         drawPlan2VertSegment(ctx, p.x, p.y + 48, 48, legH);
         drawPlan2VertSegment(ctx, p.x + p.w - 48, p.y + 48, 48, legH);
       }
-      drawPlan2HorizSegment(ctx, p.x, p.y, p.w, 48);
-      ctx.fillStyle = '#302a22';
-      ctx.fillRect(p.x + 4, p.y + 4, 40, 40);
-      ctx.fillRect(p.x + p.w - 44, p.y + 4, 40, 40);
+      const spanW = Math.max(0, p.w - 96);
+      if (spanW > 0) {
+        drawPlan2HorizSegment(ctx, p.x + 48, p.y, spanW, 48);
+      }
+      if (hasFit) {
+        const tl = FITTING_ATLAS_MAP.P2_ELBOW_TL;
+        const tr = FITTING_ATLAS_MAP.P2_ELBOW_TR;
+        ctx.drawImage(fitImg, tl.sx, tl.sy, tl.sw, tl.sh, p.x, p.y, 48, 48);
+        ctx.drawImage(fitImg, tr.sx, tr.sy, tr.sw, tr.sh, p.x + p.w - 48, p.y, 48, 48);
+      } else {
+        drawFallbackCastIronRect(ctx, p.x, p.y, 48, 48, '#2c2f26', '#464134', '#181a15', false);
+        drawFallbackCastIronRect(ctx, p.x + p.w - 48, p.y, 48, 48, '#2c2f26', '#464134', '#181a15', false);
+      }
     } else if (p.orient === 'V') {
       drawPlan2VertSegment(ctx, p.x, p.y, p.w, p.h);
     } else {
@@ -239,72 +409,41 @@ function drawV8TunnelEntranceShadows(ctx, segments, b) {
 // WARSTWA 3: PLAN 1 (PODLOGA + 10 NITEK RUR ZELIWA 56 PX)
 // =========================================================================
 function drawV8Plan1PipesAndFloor(ctx, pipes, b) {
+  const imgH = _pipeAssets.pipeP1H;
+  const imgV = _pipeAssets.pipeP1V;
+  const hasH = isImgReady(imgH);
+  const hasV = isImgReady(imgV);
+
   for (let i = 0; i < pipes.length; i++) {
     const p = pipes[i];
     if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
 
     if (p.kind === 'floor') {
-      const startX = Math.max(0, Math.floor(b.viewLeft / 256) * 256);
+      const startX = Math.max(0, Math.floor(b.viewLeft / 512) * 512);
       const endX = Math.min(WORLD_W, Math.ceil(b.viewRight));
       const spanW = endX - startX;
       if (spanW <= 0) continue;
 
-      ctx.fillStyle = '#3f352c';
-      ctx.fillRect(startX, p.y, spanW, 56);
-      ctx.fillStyle = '#a68e74';
-      ctx.fillRect(startX, p.y, spanW, 4);
-      ctx.fillStyle = '#6b5542';
-      ctx.fillRect(startX, p.y + 4, spanW, 10);
-      ctx.fillStyle = '#241e19';
-      ctx.fillRect(startX, p.y + 46, spanW, 10);
-      ctx.fillStyle = '#181410';
-      ctx.fillRect(startX, p.y + 56, spanW, 24);
-
-      ctx.fillStyle = '#2a221b';
-      for (let gx = startX; gx < endX; gx += 256) {
-        ctx.fillRect(gx, p.y + 4, 4, 52);
+      if (hasH) {
+        drawTiledHoriz(ctx, imgH, 512, 0, 56, startX, p.y, spanW, 56);
+      } else {
+        drawFallbackCastIronRect(ctx, startX, p.y, spanW, 56, '#4f4338', '#a68e74', '#241e19', false);
       }
+      ctx.fillStyle = '#1e1a16';
+      ctx.fillRect(startX, p.y + 56, spanW, 24);
       continue;
     }
 
     if (p.kind === 'pipe_v') {
-      ctx.fillStyle = '#4f4338';
-      ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.fillStyle = '#8b735c';
-      ctx.fillRect(p.x + 4, p.y, 7, p.h);
-      ctx.fillStyle = '#6b5542';
-      ctx.fillRect(p.x + 11, p.y, 13, p.h);
-      ctx.fillStyle = '#2d261f';
-      ctx.fillRect(p.x + p.w - 14, p.y, 14, p.h);
-      ctx.fillStyle = '#1b1713';
-      ctx.fillRect(p.x + p.w - 4, p.y, 4, p.h);
-
-      ctx.fillStyle = '#362d25';
-      for (let sy = p.y + 72; sy < p.y + p.h - 24; sy += 160) {
-        ctx.fillRect(p.x - 1, sy, p.w + 2, 7);
-        ctx.fillStyle = '#8b735c';
-        ctx.fillRect(p.x, sy, p.w, 2);
-        ctx.fillStyle = '#362d25';
+      if (hasV) {
+        drawTiledVert(ctx, imgV, 512, 0, 56, p.x, p.y, p.w, p.h);
+      } else {
+        drawFallbackCastIronRect(ctx, p.x, p.y, p.w, p.h, '#4f4338', '#8b735c', '#1b1713', true);
       }
+    } else if (hasH) {
+      drawTiledHoriz(ctx, imgH, 512, 0, 56, p.x, p.y, p.w, p.h);
     } else {
-      ctx.fillStyle = '#4f4338';
-      ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.fillStyle = '#a68e74';
-      ctx.fillRect(p.x, p.y, p.w, 4);
-      ctx.fillStyle = '#6b5542';
-      ctx.fillRect(p.x, p.y + 4, p.w, 11);
-      ctx.fillStyle = '#2d261f';
-      ctx.fillRect(p.x, p.y + p.h - 14, p.w, 14);
-      ctx.fillStyle = '#1b1713';
-      ctx.fillRect(p.x, p.y + p.h - 4, p.w, 4);
-
-      ctx.fillStyle = '#362d25';
-      for (let sx = p.x + 72; sx < p.x + p.w - 24; sx += 160) {
-        ctx.fillRect(sx, p.y + 4, 7, p.h - 8);
-        ctx.fillStyle = '#7c6752';
-        ctx.fillRect(sx, p.y + 4, 2, p.h - 16);
-        ctx.fillStyle = '#362d25';
-      }
+      drawFallbackCastIronRect(ctx, p.x, p.y, p.w, p.h, '#4f4338', '#a68e74', '#1b1713', false);
     }
   }
 }
@@ -313,65 +452,28 @@ function drawV8Plan1PipesAndFloor(ctx, pipes, b) {
 // WARSTWA 4: ZLACZKI PLANU 1 (KOLANKA 90 STOPNI ORAZ KOLANKA 2.5D W GLAB)
 // =========================================================================
 function drawV8Fittings(ctx, fittings, b) {
+  const fitImg = _pipeAssets.pipeFittings;
+  const hasFit = isImgReady(fitImg);
+
   for (let i = 0; i < fittings.length; i++) {
     const f = fittings[i];
     if (!isRectVisible(f.x - 6, f.y - 6, f.w + 12, f.h + 12, b)) continue;
 
+    if (hasFit) {
+      const r = FITTING_ATLAS_MAP[f.dir];
+      if (r) {
+        ctx.drawImage(fitImg, r.sx, r.sy, r.sw, r.sh, f.x, f.y, f.w, f.h);
+        continue;
+      }
+    }
+
     if (f.kind === 'depth_bend') {
-      // Kolanko 2.5D schodzace w glab do Planu 2
-      ctx.fillStyle = '#5c4b3d';
-      ctx.fillRect(f.x, f.y, f.w, f.h);
-      ctx.fillStyle = '#a68e74';
-      ctx.fillRect(f.x, f.y, f.w, 4);
-      ctx.fillStyle = '#241e19';
-      ctx.fillRect(f.x, f.y + f.h - 4, f.w, 4);
-
-      const offX = f.dir === 'BG_L' ? 4 : (f.dir === 'BG_R' ? 10 : 7);
-      const offY = f.dir === 'BG_V' ? 10 : 7;
-      ctx.fillStyle = '#3b3228';
-      ctx.fillRect(f.x + offX, f.y + offY, 42, 42);
-      ctx.fillStyle = '#7c6752';
-      ctx.fillRect(f.x + offX, f.y + offY, 42, 3);
-      ctx.fillStyle = '#23261f';
-      ctx.fillRect(f.x + offX + 6, f.y + offY + 6, 30, 30);
+      drawFallbackCastIronRect(ctx, f.x, f.y, f.w, f.h, '#5c4b3d', '#a68e74', '#241e19', false);
       ctx.fillStyle = '#151713';
-      ctx.fillRect(f.x + offX + 12, f.y + offY + 12, 18, 18);
-      continue;
+      ctx.fillRect(f.x + 16, f.y + 16, 24, 24);
+    } else {
+      drawFallbackCastIronRect(ctx, f.x, f.y, f.w, f.h, '#5a4a3c', '#a68e74', '#1b1713', false);
     }
-
-    // Kolanko 90 stopni (elbow TR / TL / BR / BL)
-    ctx.fillStyle = '#5a4a3c';
-    ctx.fillRect(f.x, f.y, f.w, f.h);
-
-    const hasTop = (f.dir === 'TR' || f.dir === 'TL');
-    const hasBot = (f.dir === 'BR' || f.dir === 'BL');
-    const hasLeft = (f.dir === 'TL' || f.dir === 'BL');
-    const hasRight = (f.dir === 'TR' || f.dir === 'BR');
-
-    if (hasTop) {
-      ctx.fillStyle = '#a68e74';
-      ctx.fillRect(f.x, f.y, f.w, 4);
-    }
-    if (hasBot) {
-      ctx.fillStyle = '#1b1713';
-      ctx.fillRect(f.x, f.y + f.h - 4, f.w, 4);
-    }
-    if (hasLeft) {
-      ctx.fillStyle = '#8b735c';
-      ctx.fillRect(f.x, f.y, 5, f.h);
-    }
-    if (hasRight) {
-      ctx.fillStyle = '#241e19';
-      ctx.fillRect(f.x + f.w - 5, f.y, 5, f.h);
-    }
-
-    ctx.fillStyle = '#6b5542';
-    ctx.fillRect(f.x + 8, f.y + 8, 16, 16);
-    ctx.fillStyle = '#362d25';
-    ctx.fillRect(f.x + 4, f.y + 4, 6, 6);
-    ctx.fillRect(f.x + f.w - 10, f.y + 4, 6, 6);
-    ctx.fillRect(f.x + 4, f.y + f.h - 10, 6, 6);
-    ctx.fillRect(f.x + f.w - 10, f.y + f.h - 10, 6, 6);
   }
 }
 
@@ -379,19 +481,31 @@ function drawV8Fittings(ctx, fittings, b) {
 // WARSTWA 5: 6 PRZELOTOW W RURACH 56 PX + 5 ZAWOROW V1-V5
 // =========================================================================
 function drawV8Breaches(ctx, breaches, b) {
+  const fitImg = _pipeAssets.pipeFittings;
+  const hasFit = isImgReady(fitImg);
+  const rr = FITTING_ATLAS_MAP.RUPTURED_R;
+  const rl = FITTING_ATLAS_MAP.RUPTURED_L;
+
   for (let i = 0; i < breaches.length; i++) {
     const br = breaches[i];
-    if (!isRectVisible(br.x - 10, br.y - 6, br.w + 20, br.h + 12, b)) continue;
-    ctx.fillStyle = '#2a221b';
-    ctx.fillRect(br.x - 4, br.y - 2, 7, br.h + 4);
-    ctx.fillRect(br.x + br.w - 3, br.y - 2, 7, br.h + 4);
-    ctx.fillStyle = '#a68e74';
-    ctx.fillRect(br.x - 3, br.y - 2, 5, 4);
-    ctx.fillRect(br.x + br.w - 2, br.y - 2, 5, 4);
+    if (!isRectVisible(br.x - 16, br.y - 6, br.w + 32, br.h + 12, b)) continue;
+
+    if (hasFit) {
+      // Krawedz przed lewym/prawym wylotem przelotu (0 px zaslaniania otworu 160 px)
+      ctx.drawImage(fitImg, rr.sx + 42, rr.sy, 14, 56, br.x - 14, br.y, 14, br.h);
+      ctx.drawImage(fitImg, rl.sx, rl.sy, 14, 56, br.x + br.w, br.y, 14, br.h);
+    } else {
+      ctx.fillStyle = '#2a221b';
+      ctx.fillRect(br.x - 6, br.y, 6, br.h);
+      ctx.fillRect(br.x + br.w, br.y, 6, br.h);
+    }
   }
 }
 
 function drawV8Valves(ctx, valveStates, b) {
+  const valveImg = _pipeAssets.pipeValve;
+  const hasValve = isImgReady(valveImg);
+
   for (let i = 0; i < valveStates.length; i++) {
     const v = valveStates[i];
     if (!isRectVisible(v.x - 8, v.y - 24, v.w + 16, v.h + 32, b)) continue;
@@ -399,29 +513,14 @@ function drawV8Valves(ctx, valveStates, b) {
     const isOn = !!v.isOn;
     const isFlashing = v.flashTimer > 0;
 
-    // Korpus obudowy zaworu (88 x 48 px, osłona balistyczna)
-    ctx.fillStyle = '#3d332a';
-    ctx.fillRect(v.x, v.y, v.w, v.h);
-    ctx.fillStyle = '#7c6752';
-    ctx.fillRect(v.x, v.y, v.w, 4);
-    ctx.fillStyle = '#221c17';
-    ctx.fillRect(v.x, v.y + v.h - 5, v.w, 5);
-    ctx.fillStyle = '#4f4338';
-    ctx.fillRect(v.x + 6, v.y + 8, v.w - 12, v.h - 16);
-
-    // Zardzewiale kolo zaworu + lampka kontrolna
-    const wheelCx = v.x + v.w * 0.5;
-    const wheelCy = v.y + v.h * 0.5 + 1;
-    ctx.fillStyle = '#8c4a27';
-    ctx.fillRect(wheelCx - 13, wheelCy - 13, 26, 26);
-    ctx.fillStyle = '#2d241e';
-    ctx.fillRect(wheelCx - 8, wheelCy - 8, 16, 16);
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(wheelCx - 11, wheelCy - 2, 22, 4);
-    ctx.fillRect(wheelCx - 2, wheelCy - 11, 4, 22);
-
-    ctx.fillStyle = isOn ? '#2dd4bf' : '#ef4444';
-    ctx.fillRect(v.x + 10, v.y + 7, 14, 5);
+    if (hasValve) {
+      const sx = isOn ? 88 : 0;
+      ctx.drawImage(valveImg, sx, 0, 88, 48, v.x, v.y, v.w, v.h);
+    } else {
+      drawFallbackCastIronRect(ctx, v.x, v.y, v.w, v.h, '#4f4338', '#7c6752', '#221c17', false);
+      ctx.fillStyle = isOn ? '#2dd4bf' : '#ef4444';
+      ctx.fillRect(v.x + 12, v.y + 8, 14, 6);
+    }
 
     if (isFlashing) {
       ctx.strokeStyle = '#fef08a';
@@ -459,7 +558,6 @@ function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
   const streamH = Math.max(1, impactY - streamTop);
   const centerX = eff.x + eff.w * 0.5;
 
-  // Stalowa dysza spustowa pod rura
   ctx.globalAlpha = 1.0;
   ctx.fillStyle = '#3b332b';
   ctx.fillRect(nozzleX, nozzleY, nozzleW, nozzleH);
@@ -564,197 +662,71 @@ function drawV8AcidDrips(ctx, valveStates, b) {
 // =========================================================================
 // WARSTWA FOREGROUND 1: W 100% NIEPRZEZROCZYSTE KANALY TUNELOWE 200 PX
 // =========================================================================
-function drawTunnelHorizBand(ctx, x, y, w, h, fullTop, fullBot) {
-  if (w <= 0 || h <= 0) return;
-  ctx.fillStyle = '#473b31';
-  ctx.fillRect(x, y, w, h);
-
-  const midY = y + Math.max(4, Math.floor(h * 0.24));
-  const midH = Math.max(10, Math.floor(h * 0.34));
-  ctx.fillStyle = '#5c493a';
-  ctx.fillRect(x, midY, w, midH);
-
-  if (fullTop) {
-    ctx.fillStyle = '#8c755e';
-    ctx.fillRect(x, y, w, 5);
-    ctx.fillStyle = '#2d241c';
-    ctx.fillRect(x, y + 30, w, 3);
-  }
-  if (fullBot) {
-    ctx.fillStyle = '#26201a';
-    ctx.fillRect(x, y + h - 18, w, 18);
-    ctx.fillStyle = '#171310';
-    ctx.fillRect(x, y + h - 5, w, 5);
-    ctx.fillStyle = '#332920';
-    ctx.fillRect(x, y + h - 32, w, 3);
-  }
-
-  // Nitowane zebra konstrukcyjne
-  ctx.fillStyle = '#362c24';
-  for (let rx = x + 90; rx < x + w - 40; rx += 180) {
-    ctx.fillRect(rx, y + 4, 10, h - 8);
-    ctx.fillStyle = '#7c6752';
-    ctx.fillRect(rx + 2, y + 10, 4, 4);
-    ctx.fillRect(rx + 2, y + h - 14, 4, 4);
-    ctx.fillStyle = '#362c24';
-  }
-}
-
-function drawTunnelVertBand(ctx, x, y, w, h, fullLeft, fullRight) {
-  if (w <= 0 || h <= 0) return;
-  ctx.fillStyle = '#473b31';
-  ctx.fillRect(x, y, w, h);
-
-  const midX = x + Math.max(4, Math.floor(w * 0.24));
-  const midW = Math.max(10, Math.floor(w * 0.34));
-  ctx.fillStyle = '#5c493a';
-  ctx.fillRect(midX, y, midW, h);
-
-  if (fullLeft) {
-    ctx.fillStyle = '#8c755e';
-    ctx.fillRect(x, y, 5, h);
-    ctx.fillStyle = '#2d241c';
-    ctx.fillRect(x + 30, y, 3, h);
-  }
-  if (fullRight) {
-    ctx.fillStyle = '#26201a';
-    ctx.fillRect(x + w - 18, y, 18, h);
-    ctx.fillStyle = '#171310';
-    ctx.fillRect(x + w - 5, y, 5, h);
-    ctx.fillStyle = '#332920';
-    ctx.fillRect(x + w - 32, y, 3, h);
-  }
-
-  ctx.fillStyle = '#362c24';
-  for (let ry = y + 90; ry < y + h - 40; ry += 180) {
-    ctx.fillRect(x + 4, ry, w - 8, 10);
-    ctx.fillStyle = '#7c6752';
-    ctx.fillRect(x + 10, ry + 2, 4, 4);
-    ctx.fillRect(x + w - 14, ry + 2, 4, 4);
-    ctx.fillStyle = '#362c24';
-  }
-}
-
-function drawTunnelElbowForeground(ctx, t) {
-  const shell = t.shellThickness || 32;
-  ctx.fillStyle = '#473b31';
-  ctx.fillRect(t.x, t.y, t.w, t.h);
-
-  // Pas 2.5D zakretu dopasowany do kierunkow wejscia/wyjscia
-  ctx.fillStyle = '#5c493a';
-  if (t.orient === 'TR') {
-    ctx.fillRect(t.x, t.y + 48, 136, 68);
-    ctx.fillRect(t.x + 68, t.y + 48, 68, 152);
-    ctx.fillStyle = '#8c755e';
-    ctx.fillRect(t.x, t.y, t.w, 5);
-    ctx.fillStyle = '#26201a';
-    ctx.fillRect(t.x + t.w - 16, t.y + 5, 16, t.h - 5);
-    ctx.fillStyle = '#241d17';
-    ctx.fillRect(t.x, t.y + t.h - shell, shell, shell);
-  } else if (t.orient === 'BL') {
-    ctx.fillRect(t.x + 48, t.y, 68, 136);
-    ctx.fillRect(t.x + 48, t.y + 68, 152, 68);
-    ctx.fillStyle = '#8c755e';
-    ctx.fillRect(t.x, t.y, 5, t.h);
-    ctx.fillStyle = '#26201a';
-    ctx.fillRect(t.x + 5, t.y + t.h - 16, t.w - 5, 16);
-    ctx.fillStyle = '#241d17';
-    ctx.fillRect(t.x + t.w - shell, t.y, shell, shell);
-  } else if (t.orient === 'BR') {
-    ctx.fillRect(t.x + 48, t.y, 68, 136);
-    ctx.fillRect(t.x, t.y + 68, 116, 68);
-    ctx.fillStyle = '#26201a';
-    ctx.fillRect(t.x + t.w - 16, t.y, 16, t.h);
-    ctx.fillRect(t.x, t.y + t.h - 16, t.w, 16);
-    ctx.fillStyle = '#241d17';
-    ctx.fillRect(t.x, t.y, shell, shell);
-  } else {
-    // TL
-    ctx.fillRect(t.x + 48, t.y + 48, 152, 68);
-    ctx.fillRect(t.x + 48, t.y + 48, 68, 152);
-    ctx.fillStyle = '#8c755e';
-    ctx.fillRect(t.x, t.y, t.w, 5);
-    ctx.fillRect(t.x, t.y, 5, t.h);
-    ctx.fillStyle = '#241d17';
-    ctx.fillRect(t.x + t.w - shell, t.y + t.h - shell, shell, shell);
-  }
-
-  // Narożne nity spawalnicze na kolanku
-  ctx.fillStyle = '#7c6752';
-  ctx.fillRect(t.x + 12, t.y + 12, 5, 5);
-  ctx.fillRect(t.x + t.w - 17, t.y + 12, 5, 5);
-  ctx.fillRect(t.x + 12, t.y + t.h - 17, 5, 5);
-  ctx.fillRect(t.x + t.w - 17, t.y + t.h - 17, 5, 5);
-}
-
 function drawTunnelEndCap(ctx, t, isEnd, isVertical) {
   const cap = isEnd ? t.endCap : t.startCap;
   if (!cap || cap === 'joint') return;
 
+  const capsImg = _pipeAssets.tunnelCapsHoles;
+  const hasCaps = isImgReady(capsImg);
+
   if (cap === 'flange') {
     if (!isVertical) {
-      const fx = isEnd ? (t.x + t.w - 16) : t.x;
-      ctx.fillStyle = '#6b5542';
-      ctx.fillRect(fx, t.y - 8, 16, t.h + 16);
-      ctx.fillStyle = '#a68e74';
-      ctx.fillRect(fx, t.y - 8, 4, t.h + 16);
-      ctx.fillStyle = '#26201a';
-      ctx.fillRect(fx + 12, t.y - 8, 4, t.h + 16);
-      ctx.fillStyle = '#cbb394';
-      for (let by = t.y + 10; by < t.y + t.h; by += 36) {
-        ctx.fillRect(fx + 5, by, 5, 5);
+      const r = isEnd ? TUNNEL_CAP_MAP.FLANGE_R : TUNNEL_CAP_MAP.FLANGE_L;
+      const dx = isEnd ? (t.x + t.w - 48) : (t.x - 16);
+      if (hasCaps) {
+        ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, dx, t.y, 64, 200);
+      } else {
+        drawFallbackCastIronRect(ctx, isEnd ? (t.x + t.w - 16) : t.x, t.y - 6, 16, t.h + 12, '#6b5542', '#a68e74', '#26201a', true);
       }
     } else {
-      const fy = isEnd ? (t.y + t.h - 16) : t.y;
-      ctx.fillStyle = '#6b5542';
-      ctx.fillRect(t.x - 8, fy, t.w + 16, 16);
-      ctx.fillStyle = '#a68e74';
-      ctx.fillRect(t.x - 8, fy, t.w + 16, 4);
-      ctx.fillStyle = '#26201a';
-      ctx.fillRect(t.x - 8, fy + 12, t.w + 16, 4);
-      ctx.fillStyle = '#cbb394';
-      for (let bx = t.x + 10; bx < t.x + t.w; bx += 36) {
-        ctx.fillRect(bx, fy + 5, 5, 5);
+      const r = TUNNEL_CAP_MAP.FLANGE_V_TOP;
+      const dy = isEnd ? (t.y + t.h - 48) : (t.y - 16);
+      if (hasCaps) {
+        ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, t.x, dy, 200, 64);
+      } else {
+        drawFallbackCastIronRect(ctx, t.x - 6, isEnd ? (t.y + t.h - 16) : t.y, t.w + 12, 16, '#6b5542', '#a68e74', '#26201a', false);
       }
     }
     return;
   }
 
-  // 'ruptured' — ciemne poszarpane zeby peknietej rury
+  // 'ruptured'
   if (!isVertical) {
-    const rx = isEnd ? (t.x + t.w - 12) : t.x;
-    ctx.fillStyle = '#1c1713';
-    for (let k = 0; k < 5; k++) {
-      const toothY = t.y + k * 40;
-      const toothW = (k % 2 === 0) ? 14 : 9;
-      ctx.fillRect(isEnd ? (rx + 12 - toothW) : rx, toothY, toothW, 24);
-      ctx.fillStyle = '#7c6752';
-      ctx.fillRect(isEnd ? (rx + 10 - toothW) : (rx + toothW - 2), toothY + 2, 2, 18);
-      ctx.fillStyle = '#1c1713';
+    const r = isEnd ? TUNNEL_CAP_MAP.RUPTURED_R : TUNNEL_CAP_MAP.RUPTURED_L;
+    const dx = isEnd ? (t.x + t.w - 44) : (t.x - 36);
+    if (hasCaps) {
+      ctx.drawImage(capsImg, r.sx, r.sy, r.sw, r.sh, dx, t.y, 80, 200);
+    } else {
+      drawFallbackCastIronRect(ctx, isEnd ? (t.x + t.w - 12) : t.x, t.y, 12, t.h, '#1c1713', '#7c6752', '#1c1713', true);
     }
   } else {
-    const ry = isEnd ? (t.y + t.h - 12) : t.y;
-    ctx.fillStyle = '#1c1713';
-    for (let k = 0; k < 5; k++) {
-      const toothX = t.x + k * 40;
-      const toothH = (k % 2 === 0) ? 14 : 9;
-      ctx.fillRect(toothX, isEnd ? (ry + 12 - toothH) : ry, 24, toothH);
-      ctx.fillStyle = '#7c6752';
-      ctx.fillRect(toothX + 2, isEnd ? (ry + 10 - toothH) : (ry + toothH - 2), 18, 2);
-      ctx.fillStyle = '#1c1713';
-    }
+    drawFallbackCastIronRect(ctx, t.x, isEnd ? (t.y + t.h - 12) : t.y, t.w, 12, '#1c1713', '#7c6752', '#1c1713', false);
   }
 }
 
 function drawV8ClosedTunnelsForeground(ctx, segments, b) {
   ctx.globalAlpha = 1.0;
 
+  const tHImg = _pipeAssets.tunnelClosedH;
+  const tVImg = _pipeAssets.tunnelClosedV;
+  const elbImg = _pipeAssets.tunnelElbows;
+  const capsImg = _pipeAssets.tunnelCapsHoles;
+  const hasH = isImgReady(tHImg);
+  const hasV = isImgReady(tVImg);
+  const hasElb = isImgReady(elbImg);
+  const hasCaps = isImgReady(capsImg);
+
   for (let i = 0; i < segments.length; i++) {
     const t = segments[i];
-    if (!isRectVisible(t.x - 16, t.y - 16, t.w + 32, t.h + 32, b)) continue;
+    if (!isRectVisible(t.x - 40, t.y - 24, t.w + 80, t.h + 48, b)) continue;
 
     if (t.shape === 'elbow') {
-      drawTunnelElbowForeground(ctx, t);
+      const er = TUNNEL_ELBOW_MAP[t.orient] || TUNNEL_ELBOW_MAP.TL;
+      if (hasElb) {
+        ctx.drawImage(elbImg, er.sx, er.sy, er.sw, er.sh, t.x, t.y, t.w, t.h);
+      } else {
+        drawFallbackCastIronRect(ctx, t.x, t.y, t.w, t.h, '#473b31', '#8c755e', '#171310', false);
+      }
       continue;
     }
 
@@ -763,52 +735,79 @@ function drawV8ClosedTunnelsForeground(ctx, segments, b) {
 
     if (t.orient === 'H') {
       if (!h) {
-        drawTunnelHorizBand(ctx, t.x, t.y, t.w, t.h, true, true);
+        if (hasH) {
+          drawTiledHoriz(ctx, tHImg, 512, 0, 200, t.x, t.y, t.w, t.h);
+        } else {
+          drawFallbackCastIronRect(ctx, t.x, t.y, t.w, t.h, '#473b31', '#8c755e', '#171310', false);
+        }
       } else {
         const leftW = h.pos - t.x;
         const rightX = h.pos + h.size;
         const rightW = (t.x + t.w) - rightX;
         const isTop = (h.side === 'top');
-        const shellY = isTop ? t.y : (t.y + t.h - shell);
+        const sy = isTop ? shell : 0;
+        const sh = t.h - shell;
         const bodyY = isTop ? (t.y + shell) : t.y;
-        const bodyH = t.h - shell;
 
-        drawTunnelHorizBand(ctx, t.x, bodyY, t.w, bodyH, !isTop, isTop);
-        if (leftW > 0) drawTunnelHorizBand(ctx, t.x, shellY, leftW, shell, isTop, !isTop);
-        if (rightW > 0) drawTunnelHorizBand(ctx, rightX, shellY, rightW, shell, isTop, !isTop);
+        if (hasH) {
+          if (leftW > 0) drawTiledHoriz(ctx, tHImg, 512, 0, 200, t.x, t.y, leftW, t.h);
+          drawTiledHoriz(ctx, tHImg, 512, sy, sh, h.pos, bodyY, h.size, sh);
+          if (rightW > 0) drawTiledHoriz(ctx, tHImg, 512, 0, 200, rightX, t.y, rightW, t.h);
+        } else {
+          if (leftW > 0) drawFallbackCastIronRect(ctx, t.x, t.y, leftW, t.h, '#473b31', '#8c755e', '#171310', false);
+          drawFallbackCastIronRect(ctx, h.pos, bodyY, h.size, sh, '#473b31', '#8c755e', '#171310', false);
+          if (rightW > 0) drawFallbackCastIronRect(ctx, rightX, t.y, rightW, t.h, '#473b31', '#8c755e', '#171310', false);
+        }
 
-        // Obrecz wycietego wlazu 160 px
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(h.pos - 7, shellY, 7, shell);
-        ctx.fillRect(rightX, shellY, 7, shell);
-        ctx.fillStyle = '#a68e74';
-        ctx.fillRect(h.pos - 5, shellY, 5, 4);
-        ctx.fillRect(rightX, shellY, 5, 4);
+        if (hasCaps) {
+          const hr = TUNNEL_CAP_MAP.HATCH_H;
+          const hy = isTop ? (t.y - 16) : (t.y + t.h - 48);
+          ctx.drawImage(capsImg, hr.sx, hr.sy, hr.sw, hr.sh, h.pos - 16, hy, 192, 64);
+        } else {
+          const shellY = isTop ? t.y : (t.y + t.h - shell);
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(h.pos - 7, shellY, 7, shell);
+          ctx.fillRect(rightX, shellY, 7, shell);
+        }
       }
       drawTunnelEndCap(ctx, t, false, false);
       drawTunnelEndCap(ctx, t, true, false);
     } else {
       if (!h) {
-        drawTunnelVertBand(ctx, t.x, t.y, t.w, t.h, true, true);
+        if (hasV) {
+          drawTiledVert(ctx, tVImg, 512, 0, 200, t.x, t.y, t.w, t.h);
+        } else {
+          drawFallbackCastIronRect(ctx, t.x, t.y, t.w, t.h, '#473b31', '#8c755e', '#171310', true);
+        }
       } else {
         const topH = h.pos - t.y;
         const botY = h.pos + h.size;
         const botH = (t.y + t.h) - botY;
         const isLeft = (h.side === 'left');
-        const shellX = isLeft ? t.x : (t.x + t.w - shell);
+        const sx = isLeft ? shell : 0;
+        const sw = t.w - shell;
         const bodyX = isLeft ? (t.x + shell) : t.x;
-        const bodyW = t.w - shell;
 
-        drawTunnelVertBand(ctx, bodyX, t.y, bodyW, t.h, !isLeft, isLeft);
-        if (topH > 0) drawTunnelVertBand(ctx, shellX, t.y, shell, topH, isLeft, !isLeft);
-        if (botH > 0) drawTunnelVertBand(ctx, shellX, botY, shell, botH, isLeft, !isLeft);
+        if (hasV) {
+          if (topH > 0) drawTiledVert(ctx, tVImg, 512, 0, 200, t.x, t.y, t.w, topH);
+          drawTiledVert(ctx, tVImg, 512, sx, sw, bodyX, h.pos, sw, h.size);
+          if (botH > 0) drawTiledVert(ctx, tVImg, 512, 0, 200, t.x, botY, t.w, botH);
+        } else {
+          if (topH > 0) drawFallbackCastIronRect(ctx, t.x, t.y, t.w, topH, '#473b31', '#8c755e', '#171310', true);
+          drawFallbackCastIronRect(ctx, bodyX, h.pos, sw, h.size, '#473b31', '#8c755e', '#171310', true);
+          if (botH > 0) drawFallbackCastIronRect(ctx, t.x, botY, t.w, botH, '#473b31', '#8c755e', '#171310', true);
+        }
 
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(shellX, h.pos - 7, shell, 7);
-        ctx.fillRect(shellX, botY, shell, 7);
-        ctx.fillStyle = '#a68e74';
-        ctx.fillRect(shellX, h.pos - 5, 4, 5);
-        ctx.fillRect(shellX, botY, 4, 5);
+        if (hasCaps) {
+          const hr = TUNNEL_CAP_MAP.HATCH_V;
+          const hx = isLeft ? (t.x - 16) : (t.x + t.w - 48);
+          ctx.drawImage(capsImg, hr.sx, hr.sy, hr.sw, hr.sh, hx, h.pos - 16, 64, 192);
+        } else {
+          const shellX = isLeft ? t.x : (t.x + t.w - shell);
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(shellX, h.pos - 7, shell, 7);
+          ctx.fillRect(shellX, botY, shell, 7);
+        }
       }
       drawTunnelEndCap(ctx, t, false, true);
       drawTunnelEndCap(ctx, t, true, true);
@@ -857,7 +856,6 @@ function drawV8ForegroundAirZones(ctx, valveStates, b) {
       continue;
     }
 
-    // air_h (V1, V4)
     if (!v.isOn) {
       ctx.globalAlpha = 0.16;
       ctx.strokeStyle = '#2dd4bf';
@@ -894,7 +892,6 @@ function drawV8ForegroundAirZones(ctx, valveStates, b) {
       }
     }
 
-    // Krotkie smugi wylotowe przy ujsciu kanalu (V1: x=1704..1764, V4: x=1784..1844)
     const exhaustMinX = dir > 0 ? (eff.x + eff.w) : (eff.x - 64);
     const exhaustSpan = 60;
     const exhaustMaxX = exhaustMinX + exhaustSpan;
@@ -1086,10 +1083,11 @@ function drawLocalPlayerTunnelXray(ctx, lp) {
 }
 
 // =========================================================================
-// GLOWNI KOORDYNATORZY RENDERU V8 (POD POSTACIAMI / NAD POSTACIAMI)
+// GLOWNI KOORDYNATORZY RENDERU V8B (POD POSTACIAMI / NAD POSTACIAMI)
 // =========================================================================
 export function drawArena2Architecture(ctx, camera) {
   if (!ctx) return;
+  ensureArena2PipeAssets();
 
   ctx.save();
   try {
@@ -1110,6 +1108,7 @@ export function drawArena2Architecture(ctx, camera) {
 
 export function drawArena2Foreground(ctx, camera, localPlayerOverride = null) {
   if (!ctx) return;
+  ensureArena2PipeAssets();
 
   ctx.save();
   try {

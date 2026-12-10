@@ -73,7 +73,10 @@ const {
   updateArena2,
   drawArena2Foreground,
   isEntityInsideArena2Tunnel,
-  shouldRenderTunnelXrayForEntity
+  shouldRenderTunnelXrayForEntity,
+  ensureArena2PipeAssets,
+  setArena2PipeAssetsForTest,
+  getArena2PipeAssetsStatus
 } = await import('../js/arenas/arena2.js');
 const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover, applyArena2AcidDripAvoidance } = await import('../js/botNavigation.js');
 const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
@@ -431,26 +434,74 @@ console.log('--- TEST 9-12: Wygaszony stary zawor i kwas CALM + brak falszywego 
   console.log('PASS: Stary zawor/przyplyw wygaszone, brak paniki EVADE_HAZARD.');
 }
 
-console.log('--- TEST 13: Tymczasowy render 2D v8 (cieple zeliwo/oliwka + pelny audyt GPU) ---');
+console.log('--- TEST 13: Render 9-arg drawImage (10 WebP) oraz tryb fallback fillRect + audyt GPU ---');
 {
+  const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
+  const mockAssets = {
+    pipeP1H: makeMockImg(512, 56, 'assets/arena2/pipe_p1_h.webp'),
+    pipeP1V: makeMockImg(56, 512, 'assets/arena2/pipe_p1_v.webp'),
+    pipeP2H: makeMockImg(512, 48, 'assets/arena2/pipe_p2_h.webp'),
+    pipeP2V: makeMockImg(48, 512, 'assets/arena2/pipe_p2_v.webp'),
+    pipeFittings: makeMockImg(224, 168, 'assets/arena2/pipe_p1_fittings.webp'),
+    pipeValve: makeMockImg(176, 48, 'assets/arena2/pipe_valve_unit.webp'),
+    tunnelClosedH: makeMockImg(512, 200, 'assets/arena2/tunnel_closed_h.webp'),
+    tunnelClosedV: makeMockImg(200, 512, 'assets/arena2/tunnel_closed_v.webp'),
+    tunnelElbows: makeMockImg(400, 400, 'assets/arena2/tunnel_elbows.webp'),
+    tunnelCapsHoles: makeMockImg(512, 264, 'assets/arena2/tunnel_caps_holes.webp')
+  };
+  setArena2PipeAssetsForTest(mockAssets);
+  const st = getArena2PipeAssetsStatus();
+  for (const key of [
+    'pipeP1HReady', 'pipeP1VReady', 'pipeP2HReady', 'pipeP2VReady',
+    'pipeFittingsReady', 'pipeValveReady', 'tunnelClosedHReady',
+    'tunnelClosedVReady', 'tunnelElbowsReady', 'tunnelCapsHolesReady'
+  ]) {
+    assert.strictEqual(st[key], true, `Status assetu ${key} musi byc true`);
+  }
+
   const camWest = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
   const camEast = { x: 2080, y: 800, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
   for (const [label, cam] of [['West', camWest], ['East', camEast]]) {
     const bgSpy = makeGpuSpy();
     arena2.drawBackground(bgSpy.ctx, cam);
     assert.strictEqual(bgSpy.counts.save, bgSpy.counts.restore);
-    assert.strictEqual(bgSpy.counts.non9ArgDrawImage, 0);
-    assert.ok(bgSpy.counts.fillRect > 40, `Render 2D v8 ${label} drawBackground musi rysowac Plan 2/Plan 1 przez fillRect`);
+    assert.strictEqual(bgSpy.counts.non9ArgDrawImage, 0, `${label} drawBackground: tylko 9-arg drawImage`);
+    assert.ok(bgSpy.counts.drawImage > 20, `${label} drawBackground musi rysowac rury/zawory przez 9-arg drawImage`);
     assert.strictEqual(bgSpy.counts.clip + bgSpy.counts.createPattern + bgSpy.counts.createRadialGradient + bgSpy.counts.createLinearGradient + bgSpy.getBadGpu(), 0);
 
     const fgSpy = makeGpuSpy();
     arena2.draw(fgSpy.ctx, cam);
     assert.strictEqual(fgSpy.counts.save, fgSpy.counts.restore);
-    assert.strictEqual(fgSpy.counts.non9ArgDrawImage, 0);
-    assert.ok(fgSpy.counts.fillRect > 20, `Render 2D v8 ${label} drawForeground musi rysowac kanaly 200 px przez fillRect`);
+    assert.strictEqual(fgSpy.counts.non9ArgDrawImage, 0, `${label} drawForeground: tylko 9-arg drawImage`);
+    assert.ok(fgSpy.counts.drawImage > 8, `${label} drawForeground musi rysowac tunele 200 px przez 9-arg drawImage`);
     assert.strictEqual(fgSpy.counts.clip + fgSpy.counts.createPattern + fgSpy.counts.createRadialGradient + fgSpy.counts.createLinearGradient + fgSpy.getBadGpu(), 0);
   }
-  console.log('PASS: Render 2D v8 (Plan 2, Plan 1, kanaly, zawory) spelnia rygor mobilnego GPU.');
+
+  // Tryb fallback fillRect (np. przed zaladowaniem tekstur)
+  setArena2PipeAssetsForTest(null);
+  const stNull = getArena2PipeAssetsStatus();
+  assert.strictEqual(stNull.pipeP1HReady, false);
+  assert.strictEqual(stNull.tunnelCapsHolesReady, false);
+
+  for (const [label, cam] of [['West', camWest], ['East', camEast]]) {
+    const bgFb = makeGpuSpy();
+    arena2.drawBackground(bgFb.ctx, cam);
+    assert.strictEqual(bgFb.counts.save, bgFb.counts.restore);
+    assert.strictEqual(bgFb.counts.non9ArgDrawImage, 0);
+    assert.ok(bgFb.counts.fillRect > 30, `Fallback ${label} drawBackground musi rysowac przez fillRect`);
+    assert.strictEqual(bgFb.counts.clip + bgFb.counts.createPattern + bgFb.counts.createRadialGradient + bgFb.counts.createLinearGradient + bgFb.getBadGpu(), 0);
+
+    const fgFb = makeGpuSpy();
+    arena2.draw(fgFb.ctx, cam);
+    assert.strictEqual(fgFb.counts.save, fgFb.counts.restore);
+    assert.strictEqual(fgFb.counts.drawImage, 0, `Fallback ${label} drawForeground nie wywoluje drawImage`);
+    assert.ok(fgFb.counts.fillRect > 15, `Fallback ${label} drawForeground musi rysowac przez fillRect`);
+    assert.strictEqual(fgFb.counts.clip + fgFb.counts.createPattern + fgFb.counts.createRadialGradient + fgFb.counts.createLinearGradient + fgFb.getBadGpu(), 0);
+  }
+
+  setArena2PipeAssetsForTest(mockAssets);
+  ensureArena2PipeAssets();
+  console.log('PASS: Render v8B (10 modulow WebP 9-arg drawImage + fallback fillRect) spelnia rygor mobilnego GPU.');
 }
 
 console.log('--- TEST 14: Pionowa rura PIPE_05_V1 blokuje ruch, a wlaz DW-H1 (160 px) przepuszcza do wnetrza ---');
