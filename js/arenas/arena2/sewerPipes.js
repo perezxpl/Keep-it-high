@@ -101,7 +101,7 @@ export const ARENA_2_SEWER_PIPES = [
 ];
 
 export function drawSewerPipes(ctx, time, camera) {
-  if (!ctx) return;
+  if (!ctx || (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled)) return;
   ctx.save();
 
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
@@ -307,7 +307,7 @@ export function drawToxicCascadeStream(ctx, x, startY, endY, streamWidth, time, 
 }
 
 export function drawSewerImpacts(ctx, time, camera) {
-  if (!ctx) return;
+  if (!ctx || (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled)) return;
 
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;

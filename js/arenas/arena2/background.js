@@ -255,6 +255,7 @@ function drawSideRetainingWalls(ctx, camX, viewW, camY, viewH) {
 
 // Przelewy zrzutu wbudowane wylacznie w sciany oporowe lub pod spodem Glownej Estakady
 function drawEmbeddedSluiceOutlets(ctx, time, camera) {
+  if (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled) return;
   const camZoom = (camera && camera.zoom) ? camera.zoom : 1;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
   const canvasW = (ctx.canvas && ctx.canvas.width) ? ctx.canvas.width : 1920;

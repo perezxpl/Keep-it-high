@@ -262,6 +262,7 @@ function drawStructureSprite(ctx, plat, deckImg, rampImg, viewLeft, viewRight) {
 }
 
 function drawCenterPressureExhaustGrate(ctx, time, viewLeft, viewRight) {
+  if (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled) return;
   const zone = ARENA_2_TURBINE_ZONE;
   if (!zone) return;
   const minX = zone.minX || 1920;
@@ -357,7 +358,7 @@ function drawIndustrialCovers(ctx, viewLeft, viewRight) {
 
 export function drawArena2EmergencyValve(ctx, time, viewLeft, viewRight) {
   const v = ARENA_2_VALVE;
-  if (!v) return;
+  if (!v || v.disabled || (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled)) return;
   if (v.x + v.w + 70 < viewLeft || v.x - 70 > viewRight) return;
 
   const valveImg = _spriteCache.get(SPRITE_URLS.valve) || loadSprite(SPRITE_URLS.valve);
@@ -453,6 +454,7 @@ export function drawArena2EmergencyValve(ctx, time, viewLeft, viewRight) {
 }
 
 function drawDockSteamVentGrates(ctx, time, viewLeft, viewRight) {
+  if (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled) return;
   for (let i = 0; i < ARENA_2_STEAM_VENTS.length; i++) {
     const vent = ARENA_2_STEAM_VENTS[i];
     if (!vent) continue;

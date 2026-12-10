@@ -103,25 +103,31 @@ export function drawArena2Architecture(ctx, camera) {
 
   const time = performance.now() * 0.001;
   const { viewLeft, viewRight, bottomY, curAcidY } = getArena2RenderBounds(ctx, camera);
+  const oldMechanicsDisabled = (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled);
 
   // 1. Podklad ciemnej glebi pod kwasem oraz zanurzone szkielety (PRZED postaciami i tafla kwasu)
-  ctx.fillStyle = '#04120e';
-  ctx.fillRect(0, curAcidY - 8, WORLD_W, (bottomY - curAcidY) + 120);
-  drawSubmergedAcidSkeletons(ctx, time, camera);
+  if (!oldMechanicsDisabled) {
+    ctx.fillStyle = '#04120e';
+    ctx.fillRect(0, curAcidY - 8, WORLD_W, (bottomY - curAcidY) + 120);
+    drawSubmergedAcidSkeletons(ctx, time, camera);
+  }
 
   // 2. Warstwa podpor konstrukcyjnych i filarow wezlowych ZA estakadami
   drawArena2SupportStructures(ctx, viewLeft, viewRight, bottomY);
 
-  // 3. Modularne estakady WebP, rampy, plyty wezlowe, kratka wywiewu, oslony i zawor (PRZED postaciami)
+  // 3. Modularne estakady WebP, rampy, plyty wezlowe, oslony (PRZED postaciami)
   drawArena2PlatformsAndCovers(ctx, viewLeft, viewRight);
   drawPlatformRimLighting(ctx, viewLeft, viewRight);
-  drawAcidFlotsam(ctx, time, camera);
+  if (!oldMechanicsDisabled) {
+    drawAcidFlotsam(ctx, time, camera);
+  }
 
   ctx.restore();
 }
 
 export function drawArena2Foreground(ctx, camera) {
   if (!ctx) return;
+  if (typeof ACID_SURGE_SYSTEM !== 'undefined' && ACID_SURGE_SYSTEM.disabled) return;
   ctx.save();
   ctx.globalAlpha = 1.0;
 
