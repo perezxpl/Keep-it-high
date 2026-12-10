@@ -154,15 +154,15 @@ assert.strictEqual(rectPlat.w, origW);
 assert.strictEqual(rectPlat.h, origH);
 
 console.log('--- TEST 4: Zmiana funkcji kolizji na zywo (presety, flagi, fizyka) ---');
-assert.strictEqual(applyObjectCollisionPreset('PIPE_E_H1', 'ONEWAY', true), true);
-const pipeEH1 = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_E_H1');
-assert.strictEqual(pipeEH1.oneWay, true);
-assert.strictEqual(pipeEH1.allowDropThrough, true);
-assert.strictEqual(pipeEH1.blocksBullets, false);
-assert.strictEqual(checkRayObstacleCollision(2000, 220, 2000, 350, 2400, null, { weaponId: 'AK47' }), null, 'Po przelaczeniu na ONEWAY pocisk przelatuje');
+assert.strictEqual(applyObjectCollisionPreset('PIPE_10_H1', 'ONEWAY', true), true);
+const pipe10H1 = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_10_H1');
+assert.strictEqual(pipe10H1.oneWay, true);
+assert.strictEqual(pipe10H1.allowDropThrough, true);
+assert.strictEqual(pipe10H1.blocksBullets, false);
+assert.strictEqual(checkRayObstacleCollision(2200, 150, 2200, 260, 2400, null, { weaponId: 'AK47' }), null, 'Po przelaczeniu na ONEWAY pocisk przelatuje');
 assert.strictEqual(undoCollisionEdit(), true);
-assert.strictEqual(pipeEH1.oneWay, false);
-assert.strictEqual(pipeEH1.blocksBullets, true);
+assert.strictEqual(pipe10H1.oneWay, false);
+assert.strictEqual(pipe10H1.blocksBullets, true);
 
 assert.strictEqual(setObjectCollisionFlags('VALVE_V1', { blocksBullets: false }, true), true);
 const valveV1 = ARENA_PLATFORMS.find(p => p && p.id === 'VALVE_V1');

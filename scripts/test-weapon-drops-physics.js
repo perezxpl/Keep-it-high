@@ -134,18 +134,18 @@ async function run() {
   );
 
   // =========================================================================
-  // 2. ARENA 2 (SEKTOR X): RURY LABIRYNTU V6 ORAZ PODLOGA FLOOR
+  // 2. ARENA 2 (SEKTOR X): RURY LABIRYNTU V8 ORAZ PODLOGA FLOOR
   // =========================================================================
   switchArena('ARENA_2');
   resetPickups();
 
-  const a2PipeDrop = spawnDroppedWeapon(1240, 1480, 0, 0, WEAPONS.AK47, 1, null, null);
+  const a2PipeDrop = spawnDroppedWeapon(1960, 1480, 0, 0, WEAPONS.AK47, 1, null, null);
   a2PipeDrop.vx = 0;
   stepPickups(120);
-  assert.strictEqual(a2PipeDrop.isGrounded, true, 'Bron na rurze PIPE_C_H2 (Y=1600) powinna sie uziemic');
+  assert.strictEqual(a2PipeDrop.isGrounded, true, 'Bron na rurze PIPE_04_H2 (Y=1580) powinna sie uziemic');
   assert.ok(
-    Math.abs(a2PipeDrop.y - 1596) <= 6,
-    `Bron na rurze PIPE_C_H2 powinna lezec na ~1596, otrzymano ${a2PipeDrop.y.toFixed(1)}`
+    Math.abs(a2PipeDrop.y - 1576) <= 6,
+    `Bron na rurze PIPE_04_H2 powinna lezec na ~1576, otrzymano ${a2PipeDrop.y.toFixed(1)}`
   );
 
   resetPickups();

@@ -1,14 +1,14 @@
 // =========================================================================
-// ARENAS/ARENA2/STATE.JS - TOKSYCZNE SCIEKI // SEKTOR X
-// Etap 1C: Strzelane zawory-przelaczniki V1-V5 (stan, cooldown, flashTimer,
-// detekcja trafien pociskami/eksplozjami) + wygaszone stare mechaniki 1A.
+// ARENAS/ARENA2/STATE.JS - TOKSYCZNE SCIEKI // SEKTOR X (V8)
+// Strzelane zawory V1-V5 (cooldown 1.5s, flashTimer, warmup/acidIntensity),
+// ciagi powietrza V1/V3/V4 (winda V3 w kominie DC-V1) oraz zrzuty kwasu V2/V5.
 // Wymiary: 4000 x 2400 px
 // =========================================================================
 
 import { playSound } from '../../audio/index.js';
 import {
   ARENA_2_CONFIG,
-  ARENA_2_LABYRINTH_V6,
+  ARENA_2_LABYRINTH_V8,
   ARENA_2_VALVE,
   ARENA_2_STEAM_VENTS,
   ARENA_2_TURBINE_ZONE
@@ -31,10 +31,10 @@ ARENA_2_CONFIG.hazardZoneY = ARENA_2_SAFE_FLOOR_ACID_Y;
 ARENA_2_CONFIG.abyssDeathY = ARENA_2_SAFE_FLOOR_ACID_Y + 100;
 
 // =========================================================================
-// 1. PREALOKOWANY STAN 5 ZAWOROW LABIRYNTU V6 (V1-V5)
+// 1. PREALOKOWANY STAN 5 ZAWOROW LABIRYNTU V8 (V1-V5)
 // =========================================================================
 
-export const ARENA_2_VALVE_STATES = ARENA_2_LABYRINTH_V6.valves.map((v) => ({
+export const ARENA_2_VALVE_STATES = ARENA_2_LABYRINTH_V8.valves.map((v) => ({
   id: v.id,
   x: v.x,
   y: v.y,
@@ -249,9 +249,9 @@ const AIR_H_MAX_SPEED = 11.8;
 const AIR_V_UP_ACCEL = 0.85;
 const AIR_V_MIN_TOP_ACCEL = 0.25;
 const AIR_V_MAX_UP_SPEED = 11.5;
-const AIR_V_DAMP_Y = 1310;
-const AIR_V_HATCH_CENTER_X = 1780;
-const AIR_V_TUNNEL_CLEAR_Y = 1400;
+const AIR_V_DAMP_Y = 1360;
+const AIR_V_HATCH_CENTER_X = 2780;
+const AIR_V_TUNNEL_CLEAR_Y = 1440;
 const AIR_V_CENTER_K = 0.0022;
 const AIR_V_CENTER_DAMP = 0.04;
 const AIR_V_CENTER_MAX_ACCEL = 0.08;
@@ -485,7 +485,9 @@ export function getArena2AirflowImpulse(entity, outImpulse) {
 
     if (eff.type === 'air_h') {
       if (exMax <= eff.x || ex >= eff.x + eff.w) continue;
-      const dirX = (v.id === 'V4') ? -1 : 1;
+      const dirX = (typeof eff.dir === 'number' && eff.dir !== 0)
+        ? (eff.dir < 0 ? -1 : 1)
+        : ((v.id === 'V4') ? -1 : 1);
       const ax = dirX * AIR_H_ACCEL;
       out.active = true;
       out.type = 'air_h';
@@ -503,14 +505,15 @@ export function getArena2AirflowImpulse(entity, outImpulse) {
       return out;
     }
 
-    // air_v (V3): w gornej strefie (wewnatrz T3) wymaga srodka sylwetki w wlazie, aby nie sciagac z podlogi T3
+    // air_v (V3): winda wewnatrz komina DC-V1; w gornym zakrecie DC-E2 wymaga srodka sylwetki w szybie
     if (ey < AIR_V_TUNNEL_CLEAR_Y) {
       if (ecx < eff.x || ecx > eff.x + eff.w) continue;
     } else if (exMax <= eff.x || ex >= eff.x + eff.w) {
       continue;
     }
 
-    const dx = AIR_V_HATCH_CENTER_X - ecx;
+    const targetCenterX = (typeof eff.centerX === 'number') ? eff.centerX : AIR_V_HATCH_CENTER_X;
+    const dx = targetCenterX - ecx;
     const evx = Number.isFinite(entity.vx) ? entity.vx : 0;
     let centerAx = 0;
     if (dx > 2 || dx < -2) {

@@ -1,18 +1,18 @@
 // =========================================================================
-// ARENAS/ARENA2/RENDERER.JS - RENDEROWANIE 2.5D LABIRYNTU V6 (MODULY WEBP)
-// Kolejnosc warstw PRZED postaciami (drawArena2Architecture):
-//   cienie wlotow/wlazow T1-T6 -> bgRisers (48px) -> podloga i rury 56px ->
-//   zlaczki z atlasu -> zawory V1-V5 -> strefy non-air_h (acid_drip/air_v)
-// Kolejnosc warstw NAD postaciami (drawArena2Foreground):
-//   zamkniete korpusy tuneli T1-T6 -> kolnierze wlotowe i obrecze wlazow ->
-//   spawy rur na dachach tuneli -> strefy air_h (V1/V4) -> rentgen lokalnego gracza
+// ARENAS/ARENA2/RENDERER.JS - TYMCZASOWY RENDER 2D V8 (CIEPLE ZELIWO + OLIWKA)
+// Warstwy PRZED postaciami (drawArena2Architecture):
+//   Plan 2 (48 px, 0 kolizji) -> cienie wlotow -> Plan 1 (FLOOR + rury 56 px) ->
+//   zlaczki 2.5D -> przeloty breaches -> zawory V1-V5 -> zrzuty kwasu V2/V5
+// Warstwy NAD postaciami (drawArena2Foreground):
+//   w 100% nieprzezroczyste kanaly tunelowe 200 px (proste, kolanka, flansze, ruptured) ->
+//   zewnetrzne znaczniki przeplywu V1/V3/V4 -> rentgen wylacznie dla lokalnego gracza
 // ZERO ctx.clip(), ZERO createPattern(), ZERO gradients, ZERO shadowBlur,
 // ZERO filter, ZERO gCO!='source-over', ZERO alokacji GC, ZERO EMOJIS.
 // =========================================================================
 
 import {
   ARENA_2_CONFIG,
-  ARENA_2_LABYRINTH_V6
+  ARENA_2_LABYRINTH_V8
 } from './layout.js';
 import {
   ARENA_2_VALVE_STATES,
@@ -46,147 +46,23 @@ export {
 
 const WORLD_W = ARENA_2_CONFIG.width || 4000;
 
-// =========================================================================
-// 1. REJESTRACJA I PREALOKACJA 7 MODULOW WEBP (ZERO ALOKACJI W PETLI KLATKI)
-// =========================================================================
-const PIPE_SOLID_H_URL = 'assets/arena2/pipe_solid_h.webp';
-const PIPE_SOLID_V_URL = 'assets/arena2/pipe_solid_v.webp';
-const PIPE_FITTINGS_ATLAS_URL = 'assets/arena2/pipe_fittings_atlas.webp';
-const PIPE_BG_RISER_URL = 'assets/arena2/pipe_bg_riser.webp';
-const PIPE_TUNNEL_CLOSED_URL = 'assets/arena2/pipe_tunnel_closed.webp';
-const PIPE_TUNNEL_MOUTH_URL = 'assets/arena2/pipe_tunnel_mouth.webp';
-const PIPE_VALVE_UNIT_URL = 'assets/arena2/pipe_valve_unit.webp';
-
-const _pipeSprites = {
-  solidH: null,
-  solidV: null,
-  fittingsAtlas: null,
-  bgRiser: null,
-  tunnelClosed: null,
-  tunnelMouth: null,
-  valveUnit: null
+// Zgodnosc API testowego (etap v8A uzywa czystego renderu 2D bez tekstur v6)
+const _pipeAssetsStatus = {
+  solidHReady: true,
+  solidVReady: true,
+  fittingsAtlasReady: true,
+  bgRiserReady: true,
+  tunnelClosedReady: true,
+  tunnelMouthReady: true,
+  valveUnitReady: true
 };
 
-const _pipeSpriteTestOverrides = {
-  active: false,
-  solidH: null,
-  solidV: null,
-  fittingsAtlas: null,
-  bgRiser: null,
-  tunnelClosed: null,
-  tunnelMouth: null,
-  valveUnit: null
-};
-
-let _pipeAssetsInit = false;
-
-function loadPipeSprite(url) {
-  const img = new Image();
-  img.onerror = () => {};
-  img.src = url;
-  return img;
-}
-
-export function ensureArena2PipeAssets() {
-  if (_pipeAssetsInit || typeof Image === 'undefined') return;
-  _pipeAssetsInit = true;
-  _pipeSprites.solidH = loadPipeSprite(PIPE_SOLID_H_URL);
-  _pipeSprites.solidV = loadPipeSprite(PIPE_SOLID_V_URL);
-  _pipeSprites.fittingsAtlas = loadPipeSprite(PIPE_FITTINGS_ATLAS_URL);
-  _pipeSprites.bgRiser = loadPipeSprite(PIPE_BG_RISER_URL);
-  _pipeSprites.tunnelClosed = loadPipeSprite(PIPE_TUNNEL_CLOSED_URL);
-  _pipeSprites.tunnelMouth = loadPipeSprite(PIPE_TUNNEL_MOUTH_URL);
-  _pipeSprites.valveUnit = loadPipeSprite(PIPE_VALVE_UNIT_URL);
-}
-
-if (typeof window !== 'undefined') {
-  ensureArena2PipeAssets();
-}
-
-function getActiveSprite(key) {
-  return _pipeSpriteTestOverrides.active ? _pipeSpriteTestOverrides[key] : _pipeSprites[key];
-}
-
-function isSpriteReady(img) {
-  return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
-}
-
-export function setArena2PipeAssetsForTest(overrides) {
-  if (!overrides) {
-    _pipeSpriteTestOverrides.active = false;
-    _pipeSpriteTestOverrides.solidH = null;
-    _pipeSpriteTestOverrides.solidV = null;
-    _pipeSpriteTestOverrides.fittingsAtlas = null;
-    _pipeSpriteTestOverrides.bgRiser = null;
-    _pipeSpriteTestOverrides.tunnelClosed = null;
-    _pipeSpriteTestOverrides.tunnelMouth = null;
-    _pipeSpriteTestOverrides.valveUnit = null;
-    return;
-  }
-  _pipeSpriteTestOverrides.active = true;
-  _pipeSpriteTestOverrides.solidH = overrides.solidH ?? null;
-  _pipeSpriteTestOverrides.solidV = overrides.solidV ?? null;
-  _pipeSpriteTestOverrides.fittingsAtlas = overrides.fittingsAtlas ?? null;
-  _pipeSpriteTestOverrides.bgRiser = overrides.bgRiser ?? null;
-  _pipeSpriteTestOverrides.tunnelClosed = overrides.tunnelClosed ?? null;
-  _pipeSpriteTestOverrides.tunnelMouth = overrides.tunnelMouth ?? null;
-  _pipeSpriteTestOverrides.valveUnit = overrides.valveUnit ?? null;
-}
-
+export function ensureArena2PipeAssets() {}
+export function setArena2PipeAssetsForTest() {}
 export function getArena2PipeAssetsStatus() {
-  return {
-    solidHReady: isSpriteReady(getActiveSprite('solidH')),
-    solidVReady: isSpriteReady(getActiveSprite('solidV')),
-    fittingsAtlasReady: isSpriteReady(getActiveSprite('fittingsAtlas')),
-    bgRiserReady: isSpriteReady(getActiveSprite('bgRiser')),
-    tunnelClosedReady: isSpriteReady(getActiveSprite('tunnelClosed')),
-    tunnelMouthReady: isSpriteReady(getActiveSprite('tunnelMouth')),
-    valveUnitReady: isSpriteReady(getActiveSprite('valveUnit'))
-  };
+  return _pipeAssetsStatus;
 }
 
-// Prealokowana mapa wspolrzednych kafli 56x56 w pipe_fittings_atlas.webp (224x168)
-const FITTING_ATLAS_MAP = {
-  ELBOW_TL:        { sx: 0,   sy: 0   },
-  ELBOW_TR:        { sx: 56,  sy: 0   },
-  ELBOW_BL:        { sx: 112, sy: 0   },
-  ELBOW_BR:        { sx: 168, sy: 0   },
-  T_DOWN:          { sx: 0,   sy: 56  },
-  T_UP:            { sx: 56,  sy: 56  },
-  T_RIGHT:         { sx: 112, sy: 56  },
-  T_LEFT:          { sx: 168, sy: 56  },
-  FLANGE_BG_L:     { sx: 0,   sy: 112 },
-  FLANGE_BG_R:     { sx: 56,  sy: 112 },
-  WELD_TUNNEL_TOP: { sx: 112, sy: 112 },
-  WALL_MOUNT_CAP:  { sx: 168, sy: 112 }
-};
-
-const FLANGE_BG_LEFT_IDS = new Set(['F-A1', 'F-B1', 'F-C1', 'F-D1', 'F-E1', 'F-F1', 'F-H1']);
-
-// Prealokowana tablica mapowan dla wszystkich zlaczek ARENA_2_LABYRINTH_V6.fittings
-const _fittingAtlasCoords = ARENA_2_LABYRINTH_V6.fittings.map((f) => {
-  if (f.kind === 'flange_bg') {
-    return FLANGE_BG_LEFT_IDS.has(f.id) ? FITTING_ATLAS_MAP.FLANGE_BG_L : FITTING_ATLAS_MAP.FLANGE_BG_R;
-  }
-  if (f.kind === 'elbow') {
-    if (f.dir === 'TL') return FITTING_ATLAS_MAP.ELBOW_TL;
-    if (f.dir === 'TR') return FITTING_ATLAS_MAP.ELBOW_TR;
-    if (f.dir === 'BL') return FITTING_ATLAS_MAP.ELBOW_BL;
-    return FITTING_ATLAS_MAP.ELBOW_BR;
-  }
-  if (f.dir === 'T_UP') return FITTING_ATLAS_MAP.T_UP;
-  if (f.dir === 'T_RIGHT') return FITTING_ATLAS_MAP.T_RIGHT;
-  if (f.dir === 'T_LEFT') return FITTING_ATLAS_MAP.T_LEFT;
-  return FITTING_ATLAS_MAP.T_DOWN;
-});
-
-// Prealokowane wspolrzedne spawow pionowych rur B-V1 oraz D-V2 na dachach tuneli T1 i T2
-const TUNNEL_ROOF_WELDS = [
-  { x: 340, y: 784 },
-  { x: 820, y: 2064 }
-];
-
-// Prealokowany obiekt granic widoku (0 alokacji GC w petli klatki)
 const _boundsScratch = {
   viewLeft: -100,
   viewRight: 2020,
@@ -202,10 +78,10 @@ function getArena2RenderBounds(ctx, camera) {
   const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
   const viewW = (camera && typeof camera.viewWidth === 'number' && camera.viewWidth > 0) ? camera.viewWidth : (canvasW / camZoom);
   const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (canvasH / camZoom);
-  _boundsScratch.viewLeft = camX - 120;
-  _boundsScratch.viewRight = camX + viewW + 120;
-  _boundsScratch.viewTop = camY - 120;
-  _boundsScratch.viewBottom = camY + viewH + 120;
+  _boundsScratch.viewLeft = camX - 140;
+  _boundsScratch.viewRight = camX + viewW + 140;
+  _boundsScratch.viewTop = camY - 140;
+  _boundsScratch.viewBottom = camY + viewH + 140;
   return _boundsScratch;
 }
 
@@ -214,248 +90,30 @@ function isRectVisible(x, y, w, h, b) {
 }
 
 // =========================================================================
-// POMOCNIKI KAFELKOWANIA 9-ARG DRAWIMAGE (ZERO ALOKACJI)
+// PREALOKOWANE PARAMETRY STRUG POWIETRZA (V1, V3, V4) I KWASU (V2, V5)
 // =========================================================================
-function tileHorizontal9Arg(ctx, img, sy, sh, startX, dy, totalW) {
-  let rem = totalW;
-  let curX = startX;
-  while (rem > 0) {
-    const chunkW = rem > 512 ? 512 : rem;
-    ctx.drawImage(img, 0, sy, chunkW, sh, curX, dy, chunkW, sh);
-    curX += chunkW;
-    rem -= chunkW;
-  }
-}
-
-function tileVertical9Arg(ctx, img, sw, dx, startY, totalH) {
-  let rem = totalH;
-  let curY = startY;
-  while (rem > 0) {
-    const chunkH = rem > 512 ? 512 : rem;
-    ctx.drawImage(img, 0, 0, sw, chunkH, dx, curY, sw, chunkH);
-    curY += chunkH;
-    rem -= chunkH;
-  }
-}
-
-// =========================================================================
-// WARSTWA 1 (POD POSTACIAMI): CIENIE WLOTOW I WLAZOW 160 PX
-// =========================================================================
-function drawLabyrinthTunnelEntranceShadows(ctx, tunnels, b) {
-  for (let i = 0; i < tunnels.length; i++) {
-    const t = tunnels[i];
-    if (!isRectVisible(t.x - 8, t.y, t.w + 16, t.h, b)) continue;
-
-    const shell = t.shellThickness || 32;
-    const innerY = t.y + shell;
-    const innerH = t.interiorHeight || (t.h - shell * 2);
-
-    ctx.fillStyle = 'rgba(8, 13, 11, 0.72)';
-    ctx.fillRect(t.x - 4, innerY, 20, innerH);
-    ctx.fillRect(t.x + t.w - 16, innerY, 20, innerH);
-
-    const hatch = t.hatch;
-    if (hatch) {
-      const hy = (hatch.side === 'top') ? t.y : (t.y + t.h - shell);
-      ctx.fillStyle = 'rgba(8, 13, 11, 0.68)';
-      ctx.fillRect(hatch.x, hy, hatch.w, shell);
-      const recessY = (hatch.side === 'top') ? innerY : (innerY + innerH - 14);
-      ctx.fillStyle = 'rgba(8, 13, 11, 0.42)';
-      ctx.fillRect(hatch.x + 2, recessY, hatch.w - 4, 14);
-    }
-  }
-}
-
-// =========================================================================
-// WARSTWA 2: PIONOWE RURY WSPORCZE TLA (bgRisers, 48x512 WEBP, ZERO kolizji)
-// =========================================================================
-function drawLabyrinthBgRisers(ctx, risers, b) {
-  const imgBgRiser = getActiveSprite('bgRiser');
-  const ready = isSpriteReady(imgBgRiser);
-
-  for (let i = 0; i < risers.length; i++) {
-    const r = risers[i];
-    if (!isRectVisible(r.x, r.y, r.w, r.h, b)) continue;
-
-    if (ready) {
-      tileVertical9Arg(ctx, imgBgRiser, 48, r.x, r.y, r.h);
-    } else {
-      ctx.fillStyle = '#151e1b';
-      ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.fillStyle = '#1f2b27';
-      ctx.fillRect(r.x + 8, r.y, 12, r.h);
-    }
-  }
-}
-
-// =========================================================================
-// WARSTWA 3: PODLOGA (FLOOR) ORAZ PELNE RURY CIAGOW A-H (56 px WEBP)
-// =========================================================================
-function drawLabyrinthPipesAndFloor(ctx, pipes, b) {
-  const imgSolidH = getActiveSprite('solidH');
-  const imgSolidV = getActiveSprite('solidV');
-  const readyH = isSpriteReady(imgSolidH);
-  const readyV = isSpriteReady(imgSolidV);
-
-  for (let i = 0; i < pipes.length; i++) {
-    const p = pipes[i];
-    if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
-
-    if (p.kind === 'floor') {
-      const startX = Math.max(0, Math.floor(b.viewLeft / 512) * 512);
-      const endX = Math.min(WORLD_W, Math.ceil(b.viewRight));
-      const spanW = endX - startX;
-      if (spanW <= 0) continue;
-
-      if (readyH) {
-        tileHorizontal9Arg(ctx, imgSolidH, 0, 56, startX, p.y, spanW);
-      } else {
-        ctx.fillStyle = '#25312d';
-        ctx.fillRect(startX, p.y, spanW, 56);
-        ctx.fillStyle = '#485b54';
-        ctx.fillRect(startX, p.y, spanW, 3);
-      }
-      ctx.fillStyle = '#182026';
-      ctx.fillRect(startX, p.y + 56, spanW, 24);
-      continue;
-    }
-
-    if (p.kind === 'pipe_v') {
-      if (readyV) {
-        tileVertical9Arg(ctx, imgSolidV, 56, p.x, p.y, p.h);
-      } else {
-        ctx.fillStyle = '#25312d';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.fillStyle = '#3c4e48';
-        ctx.fillRect(p.x + 6, p.y, 12, p.h);
-      }
-    } else {
-      if (readyH) {
-        tileHorizontal9Arg(ctx, imgSolidH, 0, 56, p.x, p.y, p.w);
-      } else {
-        ctx.fillStyle = '#25312d';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.fillStyle = '#3c4e48';
-        ctx.fillRect(p.x, p.y + 5, p.w, 10);
-      }
-    }
-  }
-}
-
-// =========================================================================
-// WARSTWA 4: ZLACZKI Z ATLASU (pipe_fittings_atlas.webp, 224x168, 56x56 px)
-// =========================================================================
-function drawLabyrinthFittings(ctx, fittings, b) {
-  const imgAtlas = getActiveSprite('fittingsAtlas');
-  const ready = isSpriteReady(imgAtlas);
-
-  for (let i = 0; i < fittings.length; i++) {
-    const f = fittings[i];
-    if (!isRectVisible(f.x - 6, f.y - 6, f.w + 12, f.h + 12, b)) continue;
-
-    if (ready) {
-      const tile = _fittingAtlasCoords[i];
-      ctx.drawImage(imgAtlas, tile.sx, tile.sy, 56, 56, f.x, f.y, 56, 56);
-    } else {
-      ctx.fillStyle = f.kind === 'flange_bg' ? '#1e2824' : '#2d3b36';
-      ctx.fillRect(f.x, f.y, f.w, f.h);
-      ctx.fillStyle = '#42554e';
-      ctx.fillRect(f.x + 6, f.y + 6, f.w - 12, 10);
-    }
-  }
-}
-
-// =========================================================================
-// WARSTWA 5: STRZELANE ZAWORY V1-V5 (pipe_valve_unit.webp, 176x48, OFF/ON)
-// =========================================================================
-function drawLabyrinthValves(ctx, valveStates, b) {
-  const imgValve = getActiveSprite('valveUnit');
-  const ready = isSpriteReady(imgValve);
-
-  for (let i = 0; i < valveStates.length; i++) {
-    const v = valveStates[i];
-    if (!isRectVisible(v.x - 8, v.y - 24, v.w + 16, v.h + 32, b)) continue;
-
-    const isOn = !!v.isOn;
-    const isFlashing = v.flashTimer > 0;
-    const sx = isOn ? 88 : 0;
-
-    if (ready) {
-      ctx.drawImage(imgValve, sx, 0, 88, 48, v.x, v.y, 88, 48);
-    } else {
-      ctx.fillStyle = '#26322e';
-      ctx.fillRect(v.x, v.y, v.w, v.h);
-      ctx.fillStyle = isOn ? '#22c55e' : '#ef4444';
-      ctx.fillRect(v.x + 14, v.y + 5, 14, 5);
-    }
-
-    if (isFlashing) {
-      ctx.strokeStyle = '#a7f3d0';
-      ctx.lineWidth = 2.2;
-      ctx.strokeRect(v.x + 0.5, v.y + 0.5, v.w - 1, v.h - 1);
-    }
-
-    if (v.cooldown > 0) {
-      const cdDur = v.toggleCooldown || 1.5;
-      const ratio = Math.max(0, Math.min(1, v.cooldown / cdDur));
-      ctx.fillStyle = '#0a100e';
-      ctx.fillRect(v.x + 4, v.y + v.h - 3, v.w - 8, 3);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(v.x + 4, v.y + v.h - 3, (v.w - 8) * ratio, 3);
-    }
-
-    ctx.font = '900 10px monospace';
-    ctx.fillStyle = isOn ? '#2dd4bf' : '#f87171';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, v.y - 3);
-  }
-}
-
-// Prealokowane parametry smug powietrza (0 alokacji GC w petli klatki)
 const V3_AIR_STREAKS = [
-  { rx: 10,  w: 2, h: 42, speed: 310, offset: 40,  alpha: 0.40, bright: false },
-  { rx: 22,  w: 3, h: 56, speed: 370, offset: 210, alpha: 0.52, bright: true  },
-  { rx: 34,  w: 2, h: 38, speed: 280, offset: 480, alpha: 0.36, bright: false },
-  { rx: 46,  w: 2, h: 62, speed: 410, offset: 720, alpha: 0.48, bright: true  },
-  { rx: 58,  w: 3, h: 46, speed: 340, offset: 150, alpha: 0.42, bright: false },
-  { rx: 68,  w: 2, h: 58, speed: 390, offset: 610, alpha: 0.54, bright: true  },
-  { rx: 78,  w: 3, h: 40, speed: 300, offset: 890, alpha: 0.44, bright: false },
-  { rx: 90,  w: 2, h: 64, speed: 430, offset: 330, alpha: 0.50, bright: true  },
-  { rx: 100, w: 2, h: 44, speed: 325, offset: 540, alpha: 0.38, bright: false },
-  { rx: 112, w: 3, h: 52, speed: 365, offset: 960, alpha: 0.48, bright: true  },
-  { rx: 122, w: 2, h: 36, speed: 290, offset: 780, alpha: 0.35, bright: false },
-  { rx: 132, w: 2, h: 50, speed: 355, offset: 110, alpha: 0.46, bright: true  }
+  { rx: 12,  w: 2, h: 42, speed: 310, offset: 40,  alpha: 0.42, bright: false },
+  { rx: 24,  w: 3, h: 56, speed: 370, offset: 210, alpha: 0.54, bright: true  },
+  { rx: 36,  w: 2, h: 38, speed: 280, offset: 480, alpha: 0.38, bright: false },
+  { rx: 48,  w: 2, h: 62, speed: 410, offset: 720, alpha: 0.50, bright: true  },
+  { rx: 60,  w: 3, h: 46, speed: 340, offset: 150, alpha: 0.44, bright: false },
+  { rx: 72,  w: 2, h: 58, speed: 390, offset: 610, alpha: 0.56, bright: true  },
+  { rx: 84,  w: 3, h: 40, speed: 300, offset: 890, alpha: 0.45, bright: false },
+  { rx: 96,  w: 2, h: 64, speed: 430, offset: 330, alpha: 0.52, bright: true  },
+  { rx: 108, w: 2, h: 44, speed: 325, offset: 540, alpha: 0.40, bright: false },
+  { rx: 120, w: 3, h: 52, speed: 365, offset: 820, alpha: 0.50, bright: true  }
 ];
 
-const AIR_H_SHELL_LANES = [28, 88];
+const AIR_H_SHELL_LANES = [34, 100];
 const AIR_H_EXHAUST_STREAKS = [
   { ry: 22,  w: 22, speed: 240, offset: 6,  bright: true  },
-  { ry: 42,  w: 16, speed: 290, offset: 28, bright: false },
-  { ry: 60,  w: 24, speed: 265, offset: 44, bright: true  },
-  { ry: 80,  w: 18, speed: 310, offset: 16, bright: false },
-  { ry: 98,  w: 20, speed: 255, offset: 36, bright: true  }
+  { ry: 44,  w: 16, speed: 290, offset: 28, bright: false },
+  { ry: 68,  w: 24, speed: 265, offset: 44, bright: true  },
+  { ry: 90,  w: 18, speed: 310, offset: 16, bright: false },
+  { ry: 112, w: 20, speed: 255, offset: 36, bright: true  }
 ];
 
-function drawClippedHorizRect(ctx, rawX, y, rawW, h, minX, maxX) {
-  const x0 = rawX < minX ? minX : rawX;
-  const x1 = (rawX + rawW) > maxX ? maxX : (rawX + rawW);
-  const w = x1 - x0;
-  if (w > 0) {
-    ctx.fillRect(x0, y, w, h);
-  }
-}
-
-function drawClippedVertRect(ctx, x, rawY, w, rawH, minY, maxY) {
-  const y0 = rawY < minY ? minY : rawY;
-  const y1 = (rawY + rawH) > maxY ? maxY : (rawY + rawH);
-  const h = y1 - y0;
-  if (h > 0) {
-    ctx.fillRect(x, y0, w, h);
-  }
-}
-
-// Prealokowane parametry kropel i rozpryskow kwasu dla V2/V5 (0 alokacji GC)
 const ACID_WARMUP_DROPS = [
   { rx: 31, w: 4, h: 9,  speed: 250, offset: 0 },
   { rx: 38, w: 5, h: 11, speed: 315, offset: 62 },
@@ -482,6 +140,315 @@ const ACID_SPLASH_PIXELS = [
   { dirX: 1,  maxDist: 24, maxJump: 20, w: 3, h: 3, speed: 3.1, phase: 0.85, bright: false }
 ];
 
+function drawClippedHorizRect(ctx, rawX, y, rawW, h, minX, maxX) {
+  const x0 = rawX < minX ? minX : rawX;
+  const x1 = (rawX + rawW) > maxX ? maxX : (rawX + rawW);
+  const w = x1 - x0;
+  if (w > 0) ctx.fillRect(x0, y, w, h);
+}
+
+function drawClippedVertRect(ctx, x, rawY, w, rawH, minY, maxY) {
+  const y0 = rawY < minY ? minY : rawY;
+  const y1 = (rawY + rawH) > maxY ? maxY : (rawY + rawH);
+  const h = y1 - y0;
+  if (h > 0) ctx.fillRect(x, y0, w, h);
+}
+
+// =========================================================================
+// WARSTWA 1 (POD POSTACIAMI): PLAN 2 (48 px, ZERO KOLIZJI)
+// =========================================================================
+function drawPlan2HorizSegment(ctx, x, y, w, h) {
+  ctx.fillStyle = '#23261f';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#302a22';
+  ctx.fillRect(x, y + 6, w, 14);
+  ctx.fillStyle = '#181a15';
+  ctx.fillRect(x, y + h - 8, w, 8);
+  ctx.fillStyle = '#3a3228';
+  for (let rx = x + 36; rx < x + w - 16; rx += 110) {
+    ctx.fillRect(rx, y + 2, 6, h - 4);
+  }
+}
+
+function drawPlan2VertSegment(ctx, x, y, w, h) {
+  ctx.fillStyle = '#23261f';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#302a22';
+  ctx.fillRect(x + 7, y, 13, h);
+  ctx.fillStyle = '#181a15';
+  ctx.fillRect(x + w - 9, y, 9, h);
+  ctx.fillStyle = '#3a3228';
+  for (let ry = y + 36; ry < y + h - 16; ry += 110) {
+    ctx.fillRect(x + 2, ry, w - 4, 6);
+  }
+}
+
+function drawV8Plan2Pipes(ctx, plan2Pipes, b) {
+  for (let i = 0; i < plan2Pipes.length; i++) {
+    const p = plan2Pipes[i];
+    if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
+
+    if (p.orient === 'ARCH') {
+      const legH = Math.max(0, p.h - 48);
+      if (legH > 0) {
+        drawPlan2VertSegment(ctx, p.x, p.y + 48, 48, legH);
+        drawPlan2VertSegment(ctx, p.x + p.w - 48, p.y + 48, 48, legH);
+      }
+      drawPlan2HorizSegment(ctx, p.x, p.y, p.w, 48);
+      ctx.fillStyle = '#302a22';
+      ctx.fillRect(p.x + 4, p.y + 4, 40, 40);
+      ctx.fillRect(p.x + p.w - 44, p.y + 4, 40, 40);
+    } else if (p.orient === 'V') {
+      drawPlan2VertSegment(ctx, p.x, p.y, p.w, p.h);
+    } else {
+      drawPlan2HorizSegment(ctx, p.x, p.y, p.w, p.h);
+    }
+  }
+}
+
+// =========================================================================
+// WARSTWA 2: CIENIE WLOTOW/OTWOROW KANALOW TUNELOWYCH
+// =========================================================================
+function drawV8TunnelEntranceShadows(ctx, segments, b) {
+  for (let i = 0; i < segments.length; i++) {
+    const t = segments[i];
+    if (!isRectVisible(t.x - 10, t.y - 10, t.w + 20, t.h + 20, b)) continue;
+    const shell = t.shellThickness || 32;
+
+    if (t.shape === 'straight' && t.orient === 'H') {
+      ctx.fillStyle = 'rgba(15, 13, 10, 0.56)';
+      ctx.fillRect(t.x, t.y + shell, t.w, t.h - shell * 2);
+      if (t.hatch) {
+        const hy = (t.hatch.side === 'top') ? t.y : (t.y + t.h - shell);
+        ctx.fillStyle = 'rgba(15, 13, 10, 0.65)';
+        ctx.fillRect(t.hatch.pos, hy, t.hatch.size, shell);
+      }
+    } else if (t.shape === 'straight' && t.orient === 'V') {
+      ctx.fillStyle = 'rgba(15, 13, 10, 0.56)';
+      ctx.fillRect(t.x + shell, t.y, t.w - shell * 2, t.h);
+      if (t.hatch) {
+        const hx = (t.hatch.side === 'left') ? t.x : (t.x + t.w - shell);
+        ctx.fillStyle = 'rgba(15, 13, 10, 0.65)';
+        ctx.fillRect(hx, t.hatch.pos, shell, t.hatch.size);
+      }
+    }
+  }
+}
+
+// =========================================================================
+// WARSTWA 3: PLAN 1 (PODLOGA + 10 NITEK RUR ZELIWA 56 PX)
+// =========================================================================
+function drawV8Plan1PipesAndFloor(ctx, pipes, b) {
+  for (let i = 0; i < pipes.length; i++) {
+    const p = pipes[i];
+    if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
+
+    if (p.kind === 'floor') {
+      const startX = Math.max(0, Math.floor(b.viewLeft / 256) * 256);
+      const endX = Math.min(WORLD_W, Math.ceil(b.viewRight));
+      const spanW = endX - startX;
+      if (spanW <= 0) continue;
+
+      ctx.fillStyle = '#3f352c';
+      ctx.fillRect(startX, p.y, spanW, 56);
+      ctx.fillStyle = '#a68e74';
+      ctx.fillRect(startX, p.y, spanW, 4);
+      ctx.fillStyle = '#6b5542';
+      ctx.fillRect(startX, p.y + 4, spanW, 10);
+      ctx.fillStyle = '#241e19';
+      ctx.fillRect(startX, p.y + 46, spanW, 10);
+      ctx.fillStyle = '#181410';
+      ctx.fillRect(startX, p.y + 56, spanW, 24);
+
+      ctx.fillStyle = '#2a221b';
+      for (let gx = startX; gx < endX; gx += 256) {
+        ctx.fillRect(gx, p.y + 4, 4, 52);
+      }
+      continue;
+    }
+
+    if (p.kind === 'pipe_v') {
+      ctx.fillStyle = '#4f4338';
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = '#8b735c';
+      ctx.fillRect(p.x + 4, p.y, 7, p.h);
+      ctx.fillStyle = '#6b5542';
+      ctx.fillRect(p.x + 11, p.y, 13, p.h);
+      ctx.fillStyle = '#2d261f';
+      ctx.fillRect(p.x + p.w - 14, p.y, 14, p.h);
+      ctx.fillStyle = '#1b1713';
+      ctx.fillRect(p.x + p.w - 4, p.y, 4, p.h);
+
+      ctx.fillStyle = '#362d25';
+      for (let sy = p.y + 72; sy < p.y + p.h - 24; sy += 160) {
+        ctx.fillRect(p.x - 1, sy, p.w + 2, 7);
+        ctx.fillStyle = '#8b735c';
+        ctx.fillRect(p.x, sy, p.w, 2);
+        ctx.fillStyle = '#362d25';
+      }
+    } else {
+      ctx.fillStyle = '#4f4338';
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = '#a68e74';
+      ctx.fillRect(p.x, p.y, p.w, 4);
+      ctx.fillStyle = '#6b5542';
+      ctx.fillRect(p.x, p.y + 4, p.w, 11);
+      ctx.fillStyle = '#2d261f';
+      ctx.fillRect(p.x, p.y + p.h - 14, p.w, 14);
+      ctx.fillStyle = '#1b1713';
+      ctx.fillRect(p.x, p.y + p.h - 4, p.w, 4);
+
+      ctx.fillStyle = '#362d25';
+      for (let sx = p.x + 72; sx < p.x + p.w - 24; sx += 160) {
+        ctx.fillRect(sx, p.y + 4, 7, p.h - 8);
+        ctx.fillStyle = '#7c6752';
+        ctx.fillRect(sx, p.y + 4, 2, p.h - 16);
+        ctx.fillStyle = '#362d25';
+      }
+    }
+  }
+}
+
+// =========================================================================
+// WARSTWA 4: ZLACZKI PLANU 1 (KOLANKA 90 STOPNI ORAZ KOLANKA 2.5D W GLAB)
+// =========================================================================
+function drawV8Fittings(ctx, fittings, b) {
+  for (let i = 0; i < fittings.length; i++) {
+    const f = fittings[i];
+    if (!isRectVisible(f.x - 6, f.y - 6, f.w + 12, f.h + 12, b)) continue;
+
+    if (f.kind === 'depth_bend') {
+      // Kolanko 2.5D schodzace w glab do Planu 2
+      ctx.fillStyle = '#5c4b3d';
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = '#a68e74';
+      ctx.fillRect(f.x, f.y, f.w, 4);
+      ctx.fillStyle = '#241e19';
+      ctx.fillRect(f.x, f.y + f.h - 4, f.w, 4);
+
+      const offX = f.dir === 'BG_L' ? 4 : (f.dir === 'BG_R' ? 10 : 7);
+      const offY = f.dir === 'BG_V' ? 10 : 7;
+      ctx.fillStyle = '#3b3228';
+      ctx.fillRect(f.x + offX, f.y + offY, 42, 42);
+      ctx.fillStyle = '#7c6752';
+      ctx.fillRect(f.x + offX, f.y + offY, 42, 3);
+      ctx.fillStyle = '#23261f';
+      ctx.fillRect(f.x + offX + 6, f.y + offY + 6, 30, 30);
+      ctx.fillStyle = '#151713';
+      ctx.fillRect(f.x + offX + 12, f.y + offY + 12, 18, 18);
+      continue;
+    }
+
+    // Kolanko 90 stopni (elbow TR / TL / BR / BL)
+    ctx.fillStyle = '#5a4a3c';
+    ctx.fillRect(f.x, f.y, f.w, f.h);
+
+    const hasTop = (f.dir === 'TR' || f.dir === 'TL');
+    const hasBot = (f.dir === 'BR' || f.dir === 'BL');
+    const hasLeft = (f.dir === 'TL' || f.dir === 'BL');
+    const hasRight = (f.dir === 'TR' || f.dir === 'BR');
+
+    if (hasTop) {
+      ctx.fillStyle = '#a68e74';
+      ctx.fillRect(f.x, f.y, f.w, 4);
+    }
+    if (hasBot) {
+      ctx.fillStyle = '#1b1713';
+      ctx.fillRect(f.x, f.y + f.h - 4, f.w, 4);
+    }
+    if (hasLeft) {
+      ctx.fillStyle = '#8b735c';
+      ctx.fillRect(f.x, f.y, 5, f.h);
+    }
+    if (hasRight) {
+      ctx.fillStyle = '#241e19';
+      ctx.fillRect(f.x + f.w - 5, f.y, 5, f.h);
+    }
+
+    ctx.fillStyle = '#6b5542';
+    ctx.fillRect(f.x + 8, f.y + 8, 16, 16);
+    ctx.fillStyle = '#362d25';
+    ctx.fillRect(f.x + 4, f.y + 4, 6, 6);
+    ctx.fillRect(f.x + f.w - 10, f.y + 4, 6, 6);
+    ctx.fillRect(f.x + 4, f.y + f.h - 10, 6, 6);
+    ctx.fillRect(f.x + f.w - 10, f.y + f.h - 10, 6, 6);
+  }
+}
+
+// =========================================================================
+// WARSTWA 5: 6 PRZELOTOW W RURACH 56 PX + 5 ZAWOROW V1-V5
+// =========================================================================
+function drawV8Breaches(ctx, breaches, b) {
+  for (let i = 0; i < breaches.length; i++) {
+    const br = breaches[i];
+    if (!isRectVisible(br.x - 10, br.y - 6, br.w + 20, br.h + 12, b)) continue;
+    ctx.fillStyle = '#2a221b';
+    ctx.fillRect(br.x - 4, br.y - 2, 7, br.h + 4);
+    ctx.fillRect(br.x + br.w - 3, br.y - 2, 7, br.h + 4);
+    ctx.fillStyle = '#a68e74';
+    ctx.fillRect(br.x - 3, br.y - 2, 5, 4);
+    ctx.fillRect(br.x + br.w - 2, br.y - 2, 5, 4);
+  }
+}
+
+function drawV8Valves(ctx, valveStates, b) {
+  for (let i = 0; i < valveStates.length; i++) {
+    const v = valveStates[i];
+    if (!isRectVisible(v.x - 8, v.y - 24, v.w + 16, v.h + 32, b)) continue;
+
+    const isOn = !!v.isOn;
+    const isFlashing = v.flashTimer > 0;
+
+    // Korpus obudowy zaworu (88 x 48 px, osłona balistyczna)
+    ctx.fillStyle = '#3d332a';
+    ctx.fillRect(v.x, v.y, v.w, v.h);
+    ctx.fillStyle = '#7c6752';
+    ctx.fillRect(v.x, v.y, v.w, 4);
+    ctx.fillStyle = '#221c17';
+    ctx.fillRect(v.x, v.y + v.h - 5, v.w, 5);
+    ctx.fillStyle = '#4f4338';
+    ctx.fillRect(v.x + 6, v.y + 8, v.w - 12, v.h - 16);
+
+    // Zardzewiale kolo zaworu + lampka kontrolna
+    const wheelCx = v.x + v.w * 0.5;
+    const wheelCy = v.y + v.h * 0.5 + 1;
+    ctx.fillStyle = '#8c4a27';
+    ctx.fillRect(wheelCx - 13, wheelCy - 13, 26, 26);
+    ctx.fillStyle = '#2d241e';
+    ctx.fillRect(wheelCx - 8, wheelCy - 8, 16, 16);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(wheelCx - 11, wheelCy - 2, 22, 4);
+    ctx.fillRect(wheelCx - 2, wheelCy - 11, 4, 22);
+
+    ctx.fillStyle = isOn ? '#2dd4bf' : '#ef4444';
+    ctx.fillRect(v.x + 10, v.y + 7, 14, 5);
+
+    if (isFlashing) {
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(v.x + 0.5, v.y + 0.5, v.w - 1, v.h - 1);
+    }
+
+    if (v.cooldown > 0) {
+      const cdDur = v.toggleCooldown || 1.5;
+      const ratio = Math.max(0, Math.min(1, v.cooldown / cdDur));
+      ctx.fillStyle = '#120e0b';
+      ctx.fillRect(v.x + 4, v.y + v.h - 4, v.w - 8, 3);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(v.x + 4, v.y + v.h - 4, (v.w - 8) * ratio, 3);
+    }
+
+    ctx.font = '900 10px monospace';
+    ctx.fillStyle = isOn ? '#2dd4bf' : '#f87171';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, v.y - 3);
+  }
+}
+
+// =========================================================================
+// WARSTWA 6: PUNKTOWE ZRZUTY KWASU (V2, V5)
+// =========================================================================
 function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
   const nozzleW = 28;
   const nozzleH = 10;
@@ -492,20 +459,19 @@ function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
   const streamH = Math.max(1, impactY - streamTop);
   const centerX = eff.x + eff.w * 0.5;
 
-  // 1. Stalowa dysza spustowa pod rura (zawsze widoczna)
+  // Stalowa dysza spustowa pod rura
   ctx.globalAlpha = 1.0;
-  ctx.fillStyle = '#33413c';
+  ctx.fillStyle = '#3b332b';
   ctx.fillRect(nozzleX, nozzleY, nozzleW, nozzleH);
-  ctx.fillStyle = '#475952';
+  ctx.fillStyle = '#7c6752';
   ctx.fillRect(nozzleX + 2, nozzleY, nozzleW - 4, 3);
-  ctx.fillStyle = '#141c19';
+  ctx.fillStyle = '#181410';
   ctx.fillRect(nozzleX + 6, nozzleY + 7, 16, 3);
   if (v.isOn) {
     ctx.fillStyle = '#84cc16';
     ctx.fillRect(nozzleX + 9, nozzleY + 8, 10, 2);
   }
 
-  // 2. Stan OFF: subtelna kropla pod dysza i dyskretny kontur strefy
   if (!v.isOn) {
     ctx.globalAlpha = 0.14;
     ctx.strokeStyle = '#a3e635';
@@ -518,7 +484,6 @@ function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
     return;
   }
 
-  // 3. Faza rozruchu (warmup < 0.4s): szybkie jasnolimonkowe krople ostrzegawcze
   const warmup = v.warmup || 0;
   if (warmup < 0.4 - 1e-6) {
     ctx.globalAlpha = 0.24;
@@ -536,7 +501,6 @@ function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
     return;
   }
 
-  // 4. Pelna struga: 3 koncentryczne pasy, krople w locie, kaluza i rozpryski
   const wobble = Math.sin(animTime * 14 + zoneIdx * 1.7) * 3;
   const outerW = 46 + wobble;
   const midW = 28 + wobble * 0.7;
@@ -581,55 +545,15 @@ function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
   }
 }
 
-// =========================================================================
-// WARSTWA 6: PODGLAD STREF DZIALANIA ZAWOROW (non-air_h: acid_drip / air_v)
-// =========================================================================
-function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
+function drawV8AcidDrips(ctx, valveStates, b) {
   const animTime = ARENA_2_AIRFLOW_STATE.airflowAnimTime || 0;
   ctx.save();
   try {
     for (let i = 0; i < valveStates.length; i++) {
       const v = valveStates[i];
       const eff = v.targetEffect;
-      if (!eff || eff.type === 'air_h' || !isRectVisible(eff.x, eff.y, eff.w, eff.h, b)) continue;
-
-      if (eff.type === 'air_v') {
-        if (!v.isOn) {
-          ctx.globalAlpha = 0.18;
-          ctx.strokeStyle = '#2dd4bf';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
-          continue;
-        }
-
-        ctx.globalAlpha = 0.24;
-        ctx.strokeStyle = '#2dd4bf';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
-
-        const minY = eff.y;
-        const span = eff.h;
-        const maxY = minY + span;
-        for (let sIdx = 0; sIdx < V3_AIR_STREAKS.length; sIdx++) {
-          const s = V3_AIR_STREAKS[sIdx];
-          const phase = (animTime * s.speed + s.offset) % span;
-          const rawTop = maxY - phase;
-          const rawBot = rawTop + s.h;
-          const drawTop = rawTop < minY ? minY : rawTop;
-          const drawBot = rawBot > maxY ? maxY : rawBot;
-          const drawH = drawBot - drawTop;
-          if (drawH > 0) {
-            ctx.globalAlpha = s.alpha;
-            ctx.fillStyle = s.bright ? '#a5f3fc' : '#2dd4bf';
-            ctx.fillRect(eff.x + s.rx, drawTop, s.w, drawH);
-          }
-        }
-        continue;
-      }
-
-      if (eff.type === 'acid_drip') {
-        drawAcidDripZone(ctx, v, eff, animTime, i);
-      }
+      if (!eff || eff.type !== 'acid_drip' || !isRectVisible(eff.x - 16, eff.y, eff.w + 32, eff.h + 12, b)) continue;
+      drawAcidDripZone(ctx, v, eff, animTime, i);
     }
     ctx.globalAlpha = 1.0;
   } finally {
@@ -638,106 +562,302 @@ function drawLabyrinthTargetEffectZones(ctx, valveStates, b) {
 }
 
 // =========================================================================
-// WARSTWA FOREGROUND 1: ZAMKNIETE KORPUSY TUNELI T1-T6 + KOLNIERZE + SPAWY
+// WARSTWA FOREGROUND 1: W 100% NIEPRZEZROCZYSTE KANALY TUNELOWE 200 PX
 // =========================================================================
-function drawFallbackTunnelStrip(ctx, x, y, w, h) {
+function drawTunnelHorizBand(ctx, x, y, w, h, fullTop, fullBot) {
   if (w <= 0 || h <= 0) return;
-  ctx.fillStyle = '#24302c';
+  ctx.fillStyle = '#473b31';
   ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#364741';
-  ctx.fillRect(x, y, w, 6);
-  ctx.fillStyle = '#141c19';
-  ctx.fillRect(x, y + h - 8, w, 8);
+
+  const midY = y + Math.max(4, Math.floor(h * 0.24));
+  const midH = Math.max(10, Math.floor(h * 0.34));
+  ctx.fillStyle = '#5c493a';
+  ctx.fillRect(x, midY, w, midH);
+
+  if (fullTop) {
+    ctx.fillStyle = '#8c755e';
+    ctx.fillRect(x, y, w, 5);
+    ctx.fillStyle = '#2d241c';
+    ctx.fillRect(x, y + 30, w, 3);
+  }
+  if (fullBot) {
+    ctx.fillStyle = '#26201a';
+    ctx.fillRect(x, y + h - 18, w, 18);
+    ctx.fillStyle = '#171310';
+    ctx.fillRect(x, y + h - 5, w, 5);
+    ctx.fillStyle = '#332920';
+    ctx.fillRect(x, y + h - 32, w, 3);
+  }
+
+  // Nitowane zebra konstrukcyjne
+  ctx.fillStyle = '#362c24';
+  for (let rx = x + 90; rx < x + w - 40; rx += 180) {
+    ctx.fillRect(rx, y + 4, 10, h - 8);
+    ctx.fillStyle = '#7c6752';
+    ctx.fillRect(rx + 2, y + 10, 4, 4);
+    ctx.fillRect(rx + 2, y + h - 14, 4, 4);
+    ctx.fillStyle = '#362c24';
+  }
 }
 
-function drawLabyrinthClosedTunnelsForeground(ctx, tunnels, b) {
-  const imgTunnel = getActiveSprite('tunnelClosed');
-  const imgMouth = getActiveSprite('tunnelMouth');
-  const imgAtlas = getActiveSprite('fittingsAtlas');
-  const readyTunnel = isSpriteReady(imgTunnel);
-  const readyMouth = isSpriteReady(imgMouth);
-  const readyAtlas = isSpriteReady(imgAtlas);
+function drawTunnelVertBand(ctx, x, y, w, h, fullLeft, fullRight) {
+  if (w <= 0 || h <= 0) return;
+  ctx.fillStyle = '#473b31';
+  ctx.fillRect(x, y, w, h);
 
+  const midX = x + Math.max(4, Math.floor(w * 0.24));
+  const midW = Math.max(10, Math.floor(w * 0.34));
+  ctx.fillStyle = '#5c493a';
+  ctx.fillRect(midX, y, midW, h);
+
+  if (fullLeft) {
+    ctx.fillStyle = '#8c755e';
+    ctx.fillRect(x, y, 5, h);
+    ctx.fillStyle = '#2d241c';
+    ctx.fillRect(x + 30, y, 3, h);
+  }
+  if (fullRight) {
+    ctx.fillStyle = '#26201a';
+    ctx.fillRect(x + w - 18, y, 18, h);
+    ctx.fillStyle = '#171310';
+    ctx.fillRect(x + w - 5, y, 5, h);
+    ctx.fillStyle = '#332920';
+    ctx.fillRect(x + w - 32, y, 3, h);
+  }
+
+  ctx.fillStyle = '#362c24';
+  for (let ry = y + 90; ry < y + h - 40; ry += 180) {
+    ctx.fillRect(x + 4, ry, w - 8, 10);
+    ctx.fillStyle = '#7c6752';
+    ctx.fillRect(x + 10, ry + 2, 4, 4);
+    ctx.fillRect(x + w - 14, ry + 2, 4, 4);
+    ctx.fillStyle = '#362c24';
+  }
+}
+
+function drawTunnelElbowForeground(ctx, t) {
+  const shell = t.shellThickness || 32;
+  ctx.fillStyle = '#473b31';
+  ctx.fillRect(t.x, t.y, t.w, t.h);
+
+  // Pas 2.5D zakretu dopasowany do kierunkow wejscia/wyjscia
+  ctx.fillStyle = '#5c493a';
+  if (t.orient === 'TR') {
+    ctx.fillRect(t.x, t.y + 48, 136, 68);
+    ctx.fillRect(t.x + 68, t.y + 48, 68, 152);
+    ctx.fillStyle = '#8c755e';
+    ctx.fillRect(t.x, t.y, t.w, 5);
+    ctx.fillStyle = '#26201a';
+    ctx.fillRect(t.x + t.w - 16, t.y + 5, 16, t.h - 5);
+    ctx.fillStyle = '#241d17';
+    ctx.fillRect(t.x, t.y + t.h - shell, shell, shell);
+  } else if (t.orient === 'BL') {
+    ctx.fillRect(t.x + 48, t.y, 68, 136);
+    ctx.fillRect(t.x + 48, t.y + 68, 152, 68);
+    ctx.fillStyle = '#8c755e';
+    ctx.fillRect(t.x, t.y, 5, t.h);
+    ctx.fillStyle = '#26201a';
+    ctx.fillRect(t.x + 5, t.y + t.h - 16, t.w - 5, 16);
+    ctx.fillStyle = '#241d17';
+    ctx.fillRect(t.x + t.w - shell, t.y, shell, shell);
+  } else if (t.orient === 'BR') {
+    ctx.fillRect(t.x + 48, t.y, 68, 136);
+    ctx.fillRect(t.x, t.y + 68, 116, 68);
+    ctx.fillStyle = '#26201a';
+    ctx.fillRect(t.x + t.w - 16, t.y, 16, t.h);
+    ctx.fillRect(t.x, t.y + t.h - 16, t.w, 16);
+    ctx.fillStyle = '#241d17';
+    ctx.fillRect(t.x, t.y, shell, shell);
+  } else {
+    // TL
+    ctx.fillRect(t.x + 48, t.y + 48, 152, 68);
+    ctx.fillRect(t.x + 48, t.y + 48, 68, 152);
+    ctx.fillStyle = '#8c755e';
+    ctx.fillRect(t.x, t.y, t.w, 5);
+    ctx.fillRect(t.x, t.y, 5, t.h);
+    ctx.fillStyle = '#241d17';
+    ctx.fillRect(t.x + t.w - shell, t.y + t.h - shell, shell, shell);
+  }
+
+  // Narożne nity spawalnicze na kolanku
+  ctx.fillStyle = '#7c6752';
+  ctx.fillRect(t.x + 12, t.y + 12, 5, 5);
+  ctx.fillRect(t.x + t.w - 17, t.y + 12, 5, 5);
+  ctx.fillRect(t.x + 12, t.y + t.h - 17, 5, 5);
+  ctx.fillRect(t.x + t.w - 17, t.y + t.h - 17, 5, 5);
+}
+
+function drawTunnelEndCap(ctx, t, isEnd, isVertical) {
+  const cap = isEnd ? t.endCap : t.startCap;
+  if (!cap || cap === 'joint') return;
+
+  if (cap === 'flange') {
+    if (!isVertical) {
+      const fx = isEnd ? (t.x + t.w - 16) : t.x;
+      ctx.fillStyle = '#6b5542';
+      ctx.fillRect(fx, t.y - 8, 16, t.h + 16);
+      ctx.fillStyle = '#a68e74';
+      ctx.fillRect(fx, t.y - 8, 4, t.h + 16);
+      ctx.fillStyle = '#26201a';
+      ctx.fillRect(fx + 12, t.y - 8, 4, t.h + 16);
+      ctx.fillStyle = '#cbb394';
+      for (let by = t.y + 10; by < t.y + t.h; by += 36) {
+        ctx.fillRect(fx + 5, by, 5, 5);
+      }
+    } else {
+      const fy = isEnd ? (t.y + t.h - 16) : t.y;
+      ctx.fillStyle = '#6b5542';
+      ctx.fillRect(t.x - 8, fy, t.w + 16, 16);
+      ctx.fillStyle = '#a68e74';
+      ctx.fillRect(t.x - 8, fy, t.w + 16, 4);
+      ctx.fillStyle = '#26201a';
+      ctx.fillRect(t.x - 8, fy + 12, t.w + 16, 4);
+      ctx.fillStyle = '#cbb394';
+      for (let bx = t.x + 10; bx < t.x + t.w; bx += 36) {
+        ctx.fillRect(bx, fy + 5, 5, 5);
+      }
+    }
+    return;
+  }
+
+  // 'ruptured' — ciemne poszarpane zeby peknietej rury
+  if (!isVertical) {
+    const rx = isEnd ? (t.x + t.w - 12) : t.x;
+    ctx.fillStyle = '#1c1713';
+    for (let k = 0; k < 5; k++) {
+      const toothY = t.y + k * 40;
+      const toothW = (k % 2 === 0) ? 14 : 9;
+      ctx.fillRect(isEnd ? (rx + 12 - toothW) : rx, toothY, toothW, 24);
+      ctx.fillStyle = '#7c6752';
+      ctx.fillRect(isEnd ? (rx + 10 - toothW) : (rx + toothW - 2), toothY + 2, 2, 18);
+      ctx.fillStyle = '#1c1713';
+    }
+  } else {
+    const ry = isEnd ? (t.y + t.h - 12) : t.y;
+    ctx.fillStyle = '#1c1713';
+    for (let k = 0; k < 5; k++) {
+      const toothX = t.x + k * 40;
+      const toothH = (k % 2 === 0) ? 14 : 9;
+      ctx.fillRect(toothX, isEnd ? (ry + 12 - toothH) : ry, 24, toothH);
+      ctx.fillStyle = '#7c6752';
+      ctx.fillRect(toothX + 2, isEnd ? (ry + 10 - toothH) : (ry + toothH - 2), 18, 2);
+      ctx.fillStyle = '#1c1713';
+    }
+  }
+}
+
+function drawV8ClosedTunnelsForeground(ctx, segments, b) {
   ctx.globalAlpha = 1.0;
 
-  for (let i = 0; i < tunnels.length; i++) {
-    const t = tunnels[i];
-    if (!isRectVisible(t.x - 16, t.y - 8, t.w + 32, t.h + 16, b)) continue;
+  for (let i = 0; i < segments.length; i++) {
+    const t = segments[i];
+    if (!isRectVisible(t.x - 16, t.y - 16, t.w + 32, t.h + 32, b)) continue;
+
+    if (t.shape === 'elbow') {
+      drawTunnelElbowForeground(ctx, t);
+      continue;
+    }
 
     const shell = t.shellThickness || 32;
-    const hatch = t.hatch;
-    const hLeftW = hatch.x - t.x;
-    const hRightX = hatch.x + hatch.w;
-    const hRightW = (t.x + t.w) - hRightX;
-    const isTopHatch = (hatch.side === 'top');
+    const h = t.hatch;
 
-    // 1. Zamkniete korpusy tuneli w 3 pasach poziomych (pipe_tunnel_closed.webp, 512x200)
-    if (readyTunnel) {
-      if (hLeftW > 0) {
-        tileHorizontal9Arg(ctx, imgTunnel, 0, 200, t.x, t.y, hLeftW);
-      }
-      if (isTopHatch) {
-        tileHorizontal9Arg(ctx, imgTunnel, shell, t.h - shell, hatch.x, t.y + shell, hatch.w);
+    if (t.orient === 'H') {
+      if (!h) {
+        drawTunnelHorizBand(ctx, t.x, t.y, t.w, t.h, true, true);
       } else {
-        tileHorizontal9Arg(ctx, imgTunnel, 0, t.h - shell, hatch.x, t.y, hatch.w);
-      }
-      if (hRightW > 0) {
-        tileHorizontal9Arg(ctx, imgTunnel, 0, 200, hRightX, t.y, hRightW);
-      }
-    } else {
-      if (hLeftW > 0) drawFallbackTunnelStrip(ctx, t.x, t.y, hLeftW, t.h);
-      if (isTopHatch) {
-        drawFallbackTunnelStrip(ctx, hatch.x, t.y + shell, hatch.w, t.h - shell);
-      } else {
-        drawFallbackTunnelStrip(ctx, hatch.x, t.y, hatch.w, t.h - shell);
-      }
-      if (hRightW > 0) drawFallbackTunnelStrip(ctx, hRightX, t.y, hRightW, t.h);
-    }
+        const leftW = h.pos - t.x;
+        const rightX = h.pos + h.size;
+        const rightW = (t.x + t.w) - rightX;
+        const isTop = (h.side === 'top');
+        const shellY = isTop ? t.y : (t.y + t.h - shell);
+        const bodyY = isTop ? (t.y + shell) : t.y;
+        const bodyH = t.h - shell;
 
-    // 2. Kolnierze wlotowe i obrecze wlazow (pipe_tunnel_mouth.webp, 320x200)
-    if (readyMouth) {
-      ctx.drawImage(imgMouth, 0, 0, 64, 200, t.x, t.y, 64, 200);
-      ctx.drawImage(imgMouth, 64, 0, 64, 200, t.x + t.w - 64, t.y, 64, 200);
-      if (isTopHatch) {
-        ctx.drawImage(imgMouth, 128, 0, 192, 48, hatch.x - 16, t.y - 6, 192, 48);
-      } else {
-        ctx.drawImage(imgMouth, 128, 48, 192, 48, hatch.x - 16, t.y + 158, 192, 48);
-      }
-    } else {
-      ctx.fillStyle = '#1e2824';
-      ctx.fillRect(t.x, t.y, 14, t.h);
-      ctx.fillRect(t.x + t.w - 14, t.y, 14, t.h);
-      ctx.fillStyle = '#b45309';
-      const hy = isTopHatch ? t.y : (t.y + t.h - shell);
-      ctx.fillRect(hatch.x - 6, hy, 6, shell);
-      ctx.fillRect(hRightX, hy, 6, shell);
-    }
-  }
+        drawTunnelHorizBand(ctx, t.x, bodyY, t.w, bodyH, !isTop, isTop);
+        if (leftW > 0) drawTunnelHorizBand(ctx, t.x, shellY, leftW, shell, isTop, !isTop);
+        if (rightW > 0) drawTunnelHorizBand(ctx, rightX, shellY, rightW, shell, isTop, !isTop);
 
-  // 3. Kolnierze spawu rur pionowych B-V1 (T1) i D-V2 (T2) na dachach tuneli
-  for (let i = 0; i < TUNNEL_ROOF_WELDS.length; i++) {
-    const w = TUNNEL_ROOF_WELDS[i];
-    if (!isRectVisible(w.x, w.y, 56, 56, b)) continue;
-    if (readyAtlas) {
-      const tile = FITTING_ATLAS_MAP.WELD_TUNNEL_TOP;
-      ctx.drawImage(imgAtlas, tile.sx, tile.sy, 56, 56, w.x, w.y, 56, 56);
+        // Obrecz wycietego wlazu 160 px
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(h.pos - 7, shellY, 7, shell);
+        ctx.fillRect(rightX, shellY, 7, shell);
+        ctx.fillStyle = '#a68e74';
+        ctx.fillRect(h.pos - 5, shellY, 5, 4);
+        ctx.fillRect(rightX, shellY, 5, 4);
+      }
+      drawTunnelEndCap(ctx, t, false, false);
+      drawTunnelEndCap(ctx, t, true, false);
     } else {
-      ctx.fillStyle = '#2d3b36';
-      ctx.fillRect(w.x, w.y + 42, 56, 14);
+      if (!h) {
+        drawTunnelVertBand(ctx, t.x, t.y, t.w, t.h, true, true);
+      } else {
+        const topH = h.pos - t.y;
+        const botY = h.pos + h.size;
+        const botH = (t.y + t.h) - botY;
+        const isLeft = (h.side === 'left');
+        const shellX = isLeft ? t.x : (t.x + t.w - shell);
+        const bodyX = isLeft ? (t.x + shell) : t.x;
+        const bodyW = t.w - shell;
+
+        drawTunnelVertBand(ctx, bodyX, t.y, bodyW, t.h, !isLeft, isLeft);
+        if (topH > 0) drawTunnelVertBand(ctx, shellX, t.y, shell, topH, isLeft, !isLeft);
+        if (botH > 0) drawTunnelVertBand(ctx, shellX, botY, shell, botH, isLeft, !isLeft);
+
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(shellX, h.pos - 7, shell, 7);
+        ctx.fillRect(shellX, botY, shell, 7);
+        ctx.fillStyle = '#a68e74';
+        ctx.fillRect(shellX, h.pos - 5, 4, 5);
+        ctx.fillRect(shellX, botY, 4, 5);
+      }
+      drawTunnelEndCap(ctx, t, false, true);
+      drawTunnelEndCap(ctx, t, true, true);
     }
   }
 }
 
 // =========================================================================
-// WARSTWA FOREGROUND 2: STREFY CIAGU POZIOMEGO (air_h dla V1/V4 nad T1/T5)
+// WARSTWA FOREGROUND 2: ZEWNETRZNE ZNACZNIKI PRZEPLYWU (V1, V3, V4)
 // =========================================================================
-function drawLabyrinthForegroundAirZones(ctx, valveStates, b) {
+function drawV8ForegroundAirZones(ctx, valveStates, b) {
   const animTime = ARENA_2_AIRFLOW_STATE.airflowAnimTime || 0;
+
   for (let i = 0; i < valveStates.length; i++) {
     const v = valveStates[i];
     const eff = v.targetEffect;
-    if (!eff || eff.type !== 'air_h' || !isRectVisible(eff.x - 80, eff.y, eff.w + 160, eff.h, b)) continue;
+    if (!eff || (eff.type !== 'air_h' && eff.type !== 'air_v')) continue;
+    if (!isRectVisible(eff.x - 80, eff.y - 20, eff.w + 160, eff.h + 40, b)) continue;
 
+    if (eff.type === 'air_v') {
+      if (!v.isOn) {
+        ctx.globalAlpha = 0.16;
+        ctx.strokeStyle = '#2dd4bf';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
+        continue;
+      }
+
+      const minY = eff.y;
+      const span = eff.h;
+      const maxY = minY + span;
+      for (let sIdx = 0; sIdx < V3_AIR_STREAKS.length; sIdx++) {
+        const s = V3_AIR_STREAKS[sIdx];
+        const phase = (animTime * s.speed + s.offset) % span;
+        const rawTop = maxY - phase;
+        const rawBot = rawTop + s.h;
+        const drawTop = rawTop < minY ? minY : rawTop;
+        const drawBot = rawBot > maxY ? maxY : rawBot;
+        const drawH = drawBot - drawTop;
+        if (drawH > 0) {
+          ctx.globalAlpha = s.alpha;
+          ctx.fillStyle = s.bright ? '#a5f3fc' : '#2dd4bf';
+          ctx.fillRect(eff.x + s.rx, drawTop, s.w, drawH);
+        }
+      }
+      continue;
+    }
+
+    // air_h (V1, V4)
     if (!v.isOn) {
       ctx.globalAlpha = 0.16;
       ctx.strokeStyle = '#2dd4bf';
@@ -746,16 +866,15 @@ function drawLabyrinthForegroundAirZones(ctx, valveStates, b) {
       continue;
     }
 
-    const dir = (v.id === 'V4') ? -1 : 1;
+    const dir = (typeof eff.dir === 'number' && eff.dir !== 0) ? (eff.dir < 0 ? -1 : 1) : ((v.id === 'V4') ? -1 : 1);
     const minX = eff.x + 4;
     const maxX = eff.x + eff.w - 4;
     const span = eff.w;
     const step = span / 5;
 
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha = 0.48;
     ctx.fillStyle = '#67e8f9';
 
-    // 5 przesuwajacych sie kresek i grotow kierunku na zewnetrznym pancerzu rury
     for (let k = 0; k < 5; k++) {
       const phase = (animTime * 190 + k * step) % span;
       const anchorX = dir > 0 ? (eff.x + phase) : (eff.x + span - phase);
@@ -775,8 +894,8 @@ function drawLabyrinthForegroundAirZones(ctx, valveStates, b) {
       }
     }
 
-    // 5 krotkich smug wylotowych tuz przy kolnierzu wyjsciowym (T1: 900..960, T5: 2560..2620)
-    const exhaustMinX = dir > 0 ? 900 : 2560;
+    // Krotkie smugi wylotowe przy ujsciu kanalu (V1: x=1704..1764, V4: x=1784..1844)
+    const exhaustMinX = dir > 0 ? (eff.x + eff.w) : (eff.x - 64);
     const exhaustSpan = 60;
     const exhaustMaxX = exhaustMinX + exhaustSpan;
     for (let eIdx = 0; eIdx < AIR_H_EXHAUST_STREAKS.length; eIdx++) {
@@ -792,10 +911,10 @@ function drawLabyrinthForegroundAirZones(ctx, valveStates, b) {
 }
 
 // =========================================================================
-// WARSTWA FOREGROUND 3: RENTGEN WYLACZNIE DLA LOKALNEGO GRACZA W T1-T6
+// WARSTWA FOREGROUND 3: RENTGEN WYLACZNIE DLA LOKALNEGO GRACZA W KANALACH
 // =========================================================================
-export function isEntityInsideArena2Tunnel(entity, tunnels = ARENA_2_LABYRINTH_V6.tunnels) {
-  if (!entity || !tunnels) return false;
+export function isEntityInsideArena2Tunnel(entity, segments = ARENA_2_LABYRINTH_V8.tunnelSegments) {
+  if (!entity || !segments) return false;
   if (typeof entity.x !== 'number' || typeof entity.y !== 'number') return false;
   const pw = entity.w || 24;
   const ph = (entity.staggerTimer > 0)
@@ -804,8 +923,8 @@ export function isEntityInsideArena2Tunnel(entity, tunnels = ARENA_2_LABYRINTH_V
   const px = entity.x;
   const py = entity.y;
 
-  for (let i = 0; i < tunnels.length; i++) {
-    const t = tunnels[i];
+  for (let i = 0; i < segments.length; i++) {
+    const t = segments[i];
     if (px + pw > t.x && px < t.x + t.w && py + ph > t.y && py < t.y + t.h) {
       return true;
     }
@@ -813,7 +932,7 @@ export function isEntityInsideArena2Tunnel(entity, tunnels = ARENA_2_LABYRINTH_V
   return false;
 }
 
-export function shouldRenderTunnelXrayForEntity(entity, localPlayerRef, tunnels = ARENA_2_LABYRINTH_V6.tunnels) {
+export function shouldRenderTunnelXrayForEntity(entity, localPlayerRef, segments = ARENA_2_LABYRINTH_V8.tunnelSegments) {
   if (!entity) return false;
   if (entity.isBot || entity.isRemote || entity.isZombie) return false;
   if (entity.isDead || entity.dead) return false;
@@ -824,7 +943,7 @@ export function shouldRenderTunnelXrayForEntity(entity, localPlayerRef, tunnels 
     : ((typeof window !== 'undefined' && window.player) ? window.player : null);
   if (ref && entity !== ref) return false;
 
-  return isEntityInsideArena2Tunnel(entity, tunnels);
+  return isEntityInsideArena2Tunnel(entity, segments);
 }
 
 function resolveLocalPlayerForTunnelXray(localPlayerOverride) {
@@ -967,23 +1086,23 @@ function drawLocalPlayerTunnelXray(ctx, lp) {
 }
 
 // =========================================================================
-// GLOWNI KOORDYNATORZY RENDERU V6 (POD POSTACIAMI / NAD POSTACIAMI)
+// GLOWNI KOORDYNATORZY RENDERU V8 (POD POSTACIAMI / NAD POSTACIAMI)
 // =========================================================================
 export function drawArena2Architecture(ctx, camera) {
   if (!ctx) return;
-  if (!_pipeAssetsInit) ensureArena2PipeAssets();
 
   ctx.save();
   try {
     ctx.globalAlpha = 1.0;
     const b = getArena2RenderBounds(ctx, camera);
 
-    drawLabyrinthTunnelEntranceShadows(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
-    drawLabyrinthBgRisers(ctx, ARENA_2_LABYRINTH_V6.bgRisers, b);
-    drawLabyrinthPipesAndFloor(ctx, ARENA_2_LABYRINTH_V6.pipes, b);
-    drawLabyrinthFittings(ctx, ARENA_2_LABYRINTH_V6.fittings, b);
-    drawLabyrinthValves(ctx, ARENA_2_VALVE_STATES, b);
-    drawLabyrinthTargetEffectZones(ctx, ARENA_2_VALVE_STATES, b);
+    drawV8Plan2Pipes(ctx, ARENA_2_LABYRINTH_V8.plan2Pipes, b);
+    drawV8TunnelEntranceShadows(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
+    drawV8Plan1PipesAndFloor(ctx, ARENA_2_LABYRINTH_V8.plan1Pipes, b);
+    drawV8Fittings(ctx, ARENA_2_LABYRINTH_V8.fittings, b);
+    drawV8Breaches(ctx, ARENA_2_LABYRINTH_V8.breaches, b);
+    drawV8Valves(ctx, ARENA_2_VALVE_STATES, b);
+    drawV8AcidDrips(ctx, ARENA_2_VALVE_STATES, b);
   } finally {
     ctx.restore();
   }
@@ -991,18 +1110,17 @@ export function drawArena2Architecture(ctx, camera) {
 
 export function drawArena2Foreground(ctx, camera, localPlayerOverride = null) {
   if (!ctx) return;
-  if (!_pipeAssetsInit) ensureArena2PipeAssets();
 
   ctx.save();
   try {
     ctx.globalAlpha = 1.0;
     const b = getArena2RenderBounds(ctx, camera);
 
-    drawLabyrinthClosedTunnelsForeground(ctx, ARENA_2_LABYRINTH_V6.tunnels, b);
-    drawLabyrinthForegroundAirZones(ctx, ARENA_2_VALVE_STATES, b);
+    drawV8ClosedTunnelsForeground(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
+    drawV8ForegroundAirZones(ctx, ARENA_2_VALVE_STATES, b);
 
     const lp = resolveLocalPlayerForTunnelXray(localPlayerOverride);
-    if (shouldRenderTunnelXrayForEntity(lp, lp, ARENA_2_LABYRINTH_V6.tunnels)) {
+    if (shouldRenderTunnelXrayForEntity(lp, lp, ARENA_2_LABYRINTH_V8.tunnelSegments)) {
       drawLocalPlayerTunnelXray(ctx, lp);
     }
   } finally {
