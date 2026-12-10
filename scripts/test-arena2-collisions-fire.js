@@ -1,12 +1,13 @@
 // =========================================================================
 // TEST-ARENA2-COLLISIONS-FIRE.JS
-// Weryfikacja Areny 2 (Toksyczne Scieki // Stalowe Estakady // 4000 x 2400):
-// 1. Kontrakt 4000x2400, 8 nieprzebijalnych zamknietych estakad/ramp (oneWay: false) + 4 oslony (12)
-// 2. Kolizje sufitowe od spodu (wszystkie stropy, w tym gantry_high_mid Y=580..692)
-// 3. Plynne przejscie chodem przez wszystkie styki estakad i ramp (X=880, 1600, 2480, 3200) w obie strony
-// 4. Kolizje wszystkich 8 struktur i 4 oslon z pociskami oraz ogniem (Flamethrower / Molotov)
-// 5. Reakcja beczek na ogien (FlameParticle, SurfaceFire, BurningFuelGlob, Molotov)
-// 6. Mechaniki Etapu 4: zawor ARENA_2_VALVE (X=2280), wywiew ARENA_2_TURBINE_ZONE, 2 gejzery pary, cykl kwasu, AI
+// Weryfikacja Areny 2 (Toksyczne Scieki // Toksyczny Labirynt v6 // 4000 x 2400):
+// 1. Kontrakt 4000x2400, 50 bryl kolizyjnych (1 FLOOR + 16 pipe_h + 10 pipe_v + 18 tunnel_shell + 5 valve_cover)
+// 2. Kolizje sufitowe od spodu (PIPE_E_H1, PIPE_A_H3, TUNNEL_T3_TOP)
+// 3. Bezszwowy przemarsz po scalonych rurach poziomych i podlodze FLOOR
+// 4. Kolizje rur/tuneli z pociskami i ogniem oraz swobodny przelot przez wnetrza tuneli, wlazy 160 px i bgRisers
+// 5. Wszystkie 8 spawnow ARENA_2_CONFIG.spawns: czyste podloze, brak kolizji i >= 100 px przeswitu
+// 6. Reakcja beczek na ogien na rurze PIPE_B_H1 (FlameParticle, SurfaceFire, BurningFuelGlob, Molotov)
+// 7. Brak niewidzialnych scian na krawedziach, wygaszone stare mechaniki 1A oraz rygor GPU renderu 2D v6
 // =========================================================================
 
 import assert from 'node:assert';
@@ -52,10 +53,11 @@ await import('../js/player/state.js');
 const { ARENA_PLATFORMS, switchArena, checkPlayerPlatformLanding, checkRayObstacleCollision } = await import('../js/obstacles.js');
 const { getActiveArena } = await import('../js/arenas/index.js');
 const {
+  ARENA_2_CONFIG,
+  ARENA_2_LABYRINTH_V6,
   ACID_SURGE_SYSTEM,
   ARENA_2_VALVE,
   ARENA_2_STEAM_VENTS,
-  ARENA_2_TURBINE_ZONE,
   _nearSurfaceSteamPool,
   getArena2AirflowImpulse,
   isDockSteamGeyserActive,
@@ -74,6 +76,7 @@ const {
 const { MolotovCocktail, detonateMolotovExplosion } = await import('../js/weapons/molotov.js');
 const { deathmatchState } = await import('../js/deathmatch/index.js');
 const { createPlayerInstance, updatePlayer } = await import('../js/player/index.js');
+const { evaluateSpawnSafety } = await import('../js/player/spawnSafety.js');
 
 function makePlayer(x, y, opts = {}) {
   return {
@@ -112,174 +115,184 @@ assert.strictEqual(arena2.id, 'arena-2', 'Aktywna arena musi byc arena-2');
 assert.strictEqual(arena2.name, 'Toksyczne Scieki', 'Nazwa Areny 2 musi byc Toksyczne Scieki');
 assert.strictEqual(arena2.width, 4000, 'Szerokosc Areny 2 = 4000');
 assert.strictEqual(arena2.height, 2400, 'Wysokosc Areny 2 = 2400');
-assert.strictEqual(ARENA_PLATFORMS.length, 12, 'Arena 2 powinna miec 8 estakad/ramp + 4 oslony (12)');
+assert.strictEqual(ARENA_PLATFORMS.length, 50, 'Arena 2 v6 musi miec 50 prostokatow kolizji (1 floor + 16 pipe_h + 10 pipe_v + 18 tunnel_shell + 5 valve_cover)');
 
-console.log('--- TEST 1: Struktura 6 stropow (oneWay: false), 2 ramp (oneWay: true) oraz 4 oslon ---');
+console.log('--- TEST 1: Struktura v6 (12 bgRisers, 28 rur/floor, 33 zlacza, 6 tuneli, 5 zaworow, 50 kolizji) ---');
 {
-  const hanging = ARENA_PLATFORMS.filter(p => p && p.hangingPhysics);
-  const polygons = ARENA_PLATFORMS.filter(p => p && p.isClosedPolygon);
+  assert.strictEqual(ARENA_2_LABYRINTH_V6.bgRisers.length, 12, 'Musi byc 12 bgRisers');
+  assert.strictEqual(ARENA_2_LABYRINTH_V6.pipes.length, 28, 'Musi byc 27 odcinkow rur + 1 FLOOR = 28');
+  assert.strictEqual(ARENA_2_LABYRINTH_V6.fittings.length, 33, 'Musi byc 33 zlacza (16 flange_bg, 15 elbow, 2 tee)');
+  assert.strictEqual(ARENA_2_LABYRINTH_V6.tunnels.length, 6, 'Musi byc 6 tuneli T1-T6');
+  assert.strictEqual(ARENA_2_LABYRINTH_V6.valves.length, 5, 'Musi byc 5 zaworow V1-V5');
+
   const covers = ARENA_PLATFORMS.filter(p => p && p.isCover);
-  assert.strictEqual(hanging.length, 0, 'Arena 2 nie ma juz jednokierunkowych rur oneWay');
-  assert.strictEqual(polygons.length, 8, 'Arena 2 musi miec dokladnie 8 zamknietych estakad/ramp');
-  assert.strictEqual(covers.length, 4, 'Arena 2 musi miec dokladnie 4 oslony');
-  for (const poly of polygons) {
-    assert.strictEqual(poly.blocksMovement, true, `Estakada ${poly.id} musi miec blocksMovement = true`);
-    if (poly.id === 'gantry_ramp_west' || poly.id === 'gantry_ramp_east') {
-      assert.strictEqual(poly.oneWay, true, `Rampa ${poly.id} musi miec oneWay = true`);
-      assert.strictEqual(poly.allowDropThrough, true, `Rampa ${poly.id} musi miec allowDropThrough = true`);
-      assert.strictEqual(poly.blocksBullets, false, `Rampa ${poly.id} musi miec blocksBullets = false`);
-    } else {
-      assert.strictEqual(poly.oneWay, false, `Estakada ${poly.id} musi miec oneWay = false`);
-      assert.strictEqual(poly.allowDropThrough, false, `Estakada ${poly.id} musi miec allowDropThrough = false`);
-      assert.strictEqual(poly.blocksBullets, true, `Estakada ${poly.id} musi miec blocksBullets = true`);
-    }
+  const pipeH = ARENA_PLATFORMS.filter(p => p && p.kind === 'pipe_h');
+  const pipeV = ARENA_PLATFORMS.filter(p => p && p.kind === 'pipe_v');
+  const tunnelShells = ARENA_PLATFORMS.filter(p => p && p.kind === 'tunnel_shell');
+  assert.strictEqual(covers.length, 5, 'Musi byc 5 statycznych oslon zaworow V1-V5');
+  assert.strictEqual(pipeH.length, 16, 'Musi byc 16 scalonych rur poziomych');
+  assert.strictEqual(pipeV.length, 10, 'Musi byc 10 rur pionowych');
+  assert.strictEqual(tunnelShells.length, 18, 'Musi byc 18 prostokatow obudow 6 tuneli');
+
+  for (const plat of ARENA_PLATFORMS) {
+    assert.strictEqual(plat.solid, true, `${plat.id} musi miec solid = true`);
+    assert.strictEqual(plat.blocksMovement, true, `${plat.id} musi miec blocksMovement = true`);
+    assert.strictEqual(plat.blocksBullets, true, `${plat.id} musi miec blocksBullets = true`);
+    assert.strictEqual(plat.oneWay, false, `${plat.id} musi miec oneWay = false`);
   }
-  for (const cov of covers) {
-    assert.strictEqual(cov.blocksMovement, true, `Oslona ${cov.id} musi miec blocksMovement = true`);
-    assert.strictEqual(cov.oneWay, false, `Oslona ${cov.id} musi miec oneWay = false`);
-    assert.strictEqual(cov.allowDropThrough, false, `Oslona ${cov.id} musi miec allowDropThrough = false`);
-    assert.strictEqual(cov.blocksBullets, true, `Oslona ${cov.id} musi miec blocksBullets = true`);
-  }
-  console.log('PASS: 6 estakad litych, 2 rampy przelotowe (oneWay) oraz 4 fizyczne oslony.');
+  console.log('PASS: Pelna struktura labiryntu v6 i 50 bryl kolizyjnych zweryfikowane.');
 }
 
-console.log('--- TEST 2: Kolizja od spodu stropow (gantry_top_west oraz gantry_high_mid Y=580..692) ---');
+console.log('--- TEST 2: Kolizja od spodu rur i obudow tuneli (PIPE_E_H1, PIPE_A_H3, TUNNEL_T3_TOP) ---');
 {
-  // Lot w gore pod spodem gantry_top_west (Y=980..1092)
-  const pSolid = makePlayer(450, 1085, { vy: -7.0, isJumping: true, onGround: false });
-  checkPlayerPlatformLanding(pSolid, 2400);
-  assert.strictEqual(pSolid.onGround, false, 'Uderzenie glowa od spodu estakady nie daje onGround');
-  assert.ok(pSolid.vy >= 0, 'Uderzenie glowa w lity spod gantry_top_west musi wyzerowac ujemne vy');
+  const pPipeE = makePlayer(1800, 310, { vy: -7.0, isJumping: true, onGround: false });
+  checkPlayerPlatformLanding(pPipeE, 2400);
+  assert.strictEqual(pPipeE.onGround, false, 'Uderzenie glowa od spodu PIPE_E_H1 nie daje onGround');
+  assert.ok(pPipeE.vy >= 0, 'Uderzenie glowa w spod PIPE_E_H1 (Y=316) musi wyzerowac ujemne vy');
+  assert.ok(pPipeE.y >= 314, `Postac pod PIPE_E_H1 musi zostac wypchnieta ponizej Y=316 (y=${pPipeE.y.toFixed(1)})`);
 
-  // Lot w gore pod spodem Gornej Kladki Stropowej gantry_high_mid (Y=580..692) -> ZATRZYMANIE (nieprzebijalny strop!)
-  const pHighMid = makePlayer(2000, 686, { vy: -7.0, isJumping: true, onGround: false });
-  checkPlayerPlatformLanding(pHighMid, 2400);
-  assert.strictEqual(pHighMid.onGround, false, 'Uderzenie glowa od spodu gantry_high_mid nie daje onGround');
-  assert.ok(pHighMid.vy >= 0, 'Gorna Kladka Stropowa gantry_high_mid musi blokowac przelot od spodu');
-  assert.ok(pHighMid.y >= 690, `Postac pod gantry_high_mid musi zostac wypchnieta ponizej Y=692 (y=${pHighMid.y.toFixed(1)})`);
-  console.log('PASS: Wszystkie stropy (w tym gantry_high_mid) sa 100% nieprzebijalne od spodu.');
+  const pTunnelRoof = makePlayer(1600, 1226, { vy: -7.0, isJumping: true, onGround: false });
+  checkPlayerPlatformLanding(pTunnelRoof, 2400);
+  assert.strictEqual(pTunnelRoof.onGround, false);
+  assert.ok(pTunnelRoof.vy >= 0, 'Strop tunelu TUNNEL_T3_TOP (Y=1200..1232) musi blokowac przelot od spodu');
+  console.log('PASS: Rury oraz pancerze tuneli blokuja przelot od spodu.');
 }
 
-console.log('--- TEST 3: Plynny przemarsz przez wszystkie styki estakad i ramp (880, 1600, 2480, 3200) w obie strony ---');
+console.log('--- TEST 3: Bezszwowy przemarsz po scalonych rurach poziomych i podlodze FLOOR ---');
 {
   deathmatchState.matchPhase = 'ACTIVE';
   deathmatchState.countdownTimer = 0;
 
-  // Marsz w prawo: X=760 (gantry_low_west) -> rampa -> center -> rampa -> X=3360 (gantry_top_east)
-  const walkerR = createPlayerInstance({ isIntro: false });
-  walkerR.x = 760;
-  walkerR.y = 1735 - walkerR.h;
-  walkerR.onGround = true;
-  walkerR.currentGroundY = 1735;
-  walkerR.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'gantry_low_west');
-  for (let i = 0; i < 700; i++) {
-    updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, walkerR);
-    checkPlayerPlatformLanding(walkerR, 2400);
-    if (walkerR.x > 3360) break;
+  // Marsz w prawo wzdluz PIPE_A_H1 (x=220..1136, y=260) ponad zlacza i kolanko E-A1
+  const walkerA = createPlayerInstance({ isIntro: false });
+  walkerA.x = 240;
+  walkerA.y = 260 - walkerA.h;
+  walkerA.onGround = true;
+  walkerA.currentGroundY = 260;
+  walkerA.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_A_H1');
+  for (let i = 0; i < 240; i++) {
+    updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, walkerA);
+    checkPlayerPlatformLanding(walkerA, 2400);
+    if (walkerA.x > 1060) break;
   }
-  assert.ok(walkerR.x > 3340, `Gracz idacy w prawo musi plynnie przejsc wszystkie styki (X=${walkerR.x.toFixed(1)})`);
-  assert.strictEqual(walkerR.onGround, true, 'Gracz po przejsciu na Gorny Tor Wschodni musi stac na ~1013');
-  assert.ok(Math.abs((walkerR.y + walkerR.h) - 1013) <= 4, `Stopy na Gornym Torze Wschodnim ~1013 (jest ${(walkerR.y + walkerR.h).toFixed(1)})`);
+  assert.ok(walkerA.x > 1040, `Gracz idacy wzdluz PIPE_A_H1 musi plynnie dojsc do konca ciagu (x=${walkerA.x.toFixed(1)})`);
+  assert.strictEqual(walkerA.onGround, true);
+  assert.ok(Math.abs((walkerA.y + walkerA.h) - 260) <= 2, 'Stopy na PIPE_A_H1 musza trzymac Y=260 bez szwow');
 
-  // Marsz w lewo: X=3320 (gantry_top_east) -> rampa -> center -> rampa -> X=720 (gantry_low_west)
-  const walkerL = createPlayerInstance({ isIntro: false });
-  walkerL.x = 3320;
-  walkerL.y = 1013 - walkerL.h;
-  walkerL.onGround = true;
-  walkerL.currentGroundY = 1013;
-  walkerL.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'gantry_top_east');
-  for (let i = 0; i < 700; i++) {
-    updatePlayer({ left: true, right: false, up: false, down: false }, null, 2400, null, null, walkerL);
-    checkPlayerPlatformLanding(walkerL, 2400);
-    if (walkerL.x < 720) break;
+  // Marsz w lewo po PIPE_G_H1 (x=2684..3776, y=1260) z ominieciem zaworu V5 (3040..3128) od strony wschodniej
+  const walkerG = createPlayerInstance({ isIntro: false });
+  walkerG.x = 3700;
+  walkerG.y = 1260 - walkerG.h;
+  walkerG.onGround = true;
+  walkerG.currentGroundY = 1260;
+  walkerG.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_G_H1');
+  for (let i = 0; i < 120; i++) {
+    updatePlayer({ left: true, right: false, up: false, down: false }, null, 2400, null, null, walkerG);
+    checkPlayerPlatformLanding(walkerG, 2400);
+    if (walkerG.x < 3160) break;
   }
-  assert.ok(walkerL.x < 740, `Gracz idacy w lewo musi plynnie przejsc wszystkie styki w dol (X=${walkerL.x.toFixed(1)})`);
-  assert.strictEqual(walkerL.onGround, true, 'Gracz po zejsciu na Dolny Tor Zachodni musi stac na ~1735');
-  assert.ok(Math.abs((walkerL.y + walkerL.h) - 1735) <= 4, `Stopy na Dolnym Torze Zachodnim ~1735 (jest ${(walkerL.y + walkerL.h).toFixed(1)})`);
-  console.log('PASS: Styki estakad i ramp przechodza bez zaciac w obie strony.');
+  assert.ok(walkerG.x < 3200, `Gracz na PIPE_G_H1 musi biec plynnie bez zaciac (x=${walkerG.x.toFixed(1)})`);
+  assert.strictEqual(walkerG.onGround, true);
+  assert.ok(Math.abs((walkerG.y + walkerG.h) - 1260) <= 2);
+  console.log('PASS: Scalone rury poziome nie maja szwow pod stopami.');
 }
 
-console.log('--- TEST 4: Kolizje 6 stropow z pociskami oraz przelot pociskow przez rampy (blocksBullets: false) ---');
+console.log('--- TEST 4: Kolizje rur/tuneli z pociskami i ogniem oraz otwarte wlazy 160 px i brak kolizji bgRisers ---');
 {
-  const solidRays = [
-    { id: 'gantry_low_west',    x: 440,  y1: 1680, y2: 1860 },
-    { id: 'gantry_center_main', x: 2040, y1: 1320, y2: 1500 },
-    { id: 'gantry_top_east',    x: 3600, y1: 960,  y2: 1140 },
-    { id: 'gantry_top_west',    x: 540,  y1: 940,  y2: 1120 },
-    { id: 'gantry_low_east',    x: 3600, y1: 1680, y2: 1860 },
-    { id: 'gantry_high_mid',    x: 2000, y1: 540,  y2: 720 }
+  const solidTargets = [
+    { id: 'FLOOR',          x: 2000, y1: 2280, y2: 2380 },
+    { id: 'PIPE_A_H1',      x: 500,  y1: 220,  y2: 340 },
+    { id: 'PIPE_E_V1',      x1: 2280, x2: 2420, y: 500 },
+    { id: 'TUNNEL_T1_TOP_L', x: 350, y1: 810,  y2: 890 },
+    { id: 'TUNNEL_T3_BOT_R', x: 1980, y1: 1340, y2: 1420 }
   ];
 
-  for (const r of solidRays) {
-    const bulletHit = checkRayObstacleCollision(r.x, r.y1, r.x, r.y2, 2400, null, { weaponId: 'AK47' });
-    assert.ok(bulletHit && bulletHit.hit, `Pocisk musi kolidowac z estakada ${r.id}`);
-
-    const fireHit = checkRayObstacleCollision(r.x, r.y1, r.x, r.y2, 2400, null, null);
-    assert.ok(fireHit && fireHit.hit, `Ogien musi kolidowac z estakada ${r.id}`);
+  for (const r of solidTargets) {
+    const x1 = r.x1 ?? r.x;
+    const x2 = r.x2 ?? r.x;
+    const y1 = r.y1 ?? r.y;
+    const y2 = r.y2 ?? r.y;
+    const bulletHit = checkRayObstacleCollision(x1, y1, x2, y2, 2400, null, { weaponId: 'AK47' });
+    assert.ok(bulletHit && bulletHit.hit, `Pocisk musi kolidowac z ${r.id}`);
+    const fireHit = checkRayObstacleCollision(x1, y1, x2, y2, 2400, null, null);
+    assert.ok(fireHit && fireHit.hit, `Ogien musi kolidowac z ${r.id}`);
   }
 
-  for (const r of [
-    { id: 'gantry_ramp_west', x: 1240, y1: 1480, y2: 1680 },
-    { id: 'gantry_ramp_east', x: 2840, y1: 1120, y2: 1320 }
-  ]) {
-    const rampBullet = checkRayObstacleCollision(r.x, r.y1, r.x, r.y2, 2400, null, { weaponId: 'AK47' });
-    assert.strictEqual(rampBullet, null, `Pocisk musi przelatywac przez rampe ${r.id} (blocksBullets: false)`);
-  }
+  // Przelot przez wnetrze tunelu T1 (Y=872..1008) oraz otwarty wlaz T1 (X=520..680, Y=840)
+  assert.strictEqual(
+    checkRayObstacleCollision(260, 940, 880, 940, 2400, null, { weaponId: 'AK47' }),
+    null,
+    'Wnetrze tunelu T1 musi byc w pelni otwarte dla pociskow'
+  );
+  assert.strictEqual(
+    checkRayObstacleCollision(600, 800, 600, 1000, 2400, null, { weaponId: 'AK47' }),
+    null,
+    'Wiazka przez gorny wlaz T1 (X=600) musi przelatywac bez przeszkod'
+  );
+  assert.strictEqual(
+    checkRayObstacleCollision(1780, 1300, 1780, 1460, 2400, null, { weaponId: 'AK47' }),
+    null,
+    'Wiazka przez dolny wlaz T3 (X=1780) musi przelatywac bez przeszkod'
+  );
 
-  // Test strzalu od spodu w Glowna Estakade (normalna skierowana w dol ny > 0)
-  const undersideHit = checkRayObstacleCollision(2040, 1540, 2040, 1340, 2400, null, null);
-  assert.ok(undersideHit && undersideHit.hit, 'Ogien lecacy od spodu musi trafic spod Glownej Estakady');
-  assert.ok(undersideHit.ny > 0, `Normalna spodu estakady musi wskazywac w dol (ny > 0, otrzymano ${undersideHit.ny})`);
-
-  // Test spokojnego kwasu (2160): pocisk na Y=1950 nie uderza w powietrze
-  ACID_SURGE_SYSTEM.currentY = 2160;
-  const openAirShot = checkRayObstacleCollision(2040, 1850, 2040, 2020, 2400, null, { weaponId: 'AK47' });
-  assert.strictEqual(openAirShot, null, 'Przy kwasie na Y=2160 pocisk na Y=1950 nie powinien uderzac w powietrze');
-  console.log('PASS: 6 estakad blokuje pociski/ogien, a obie rampy oneWay przepuszczaja pociski.');
+  // Rura tla BG-7 (X=2000..2048, Y=1400..2120) ma ZERO kolizji
+  assert.strictEqual(
+    checkRayObstacleCollision(1960, 1750, 2090, 1750, 2400, null, { weaponId: 'AK47' }),
+    null,
+    'Rury tla bgRisers nie moga miec zadnej kolizji'
+  );
+  console.log('PASS: Pelna kolizja rur/obudow oraz droznosc tuneli, wlazow 160 px i bgRisers.');
 }
 
-console.log('--- TEST 5: Zsynchronizowane kratownice, oslony i brak wiszacych rur oneWay ---');
+console.log('--- TEST 5: Weryfikacja 8 punktow spawnu (czyste podloze, brak kolizji, >= 100 px przeswitu) ---');
 {
-  assert.strictEqual(ARENA_2_TURBINE_ZONE.minX, 1920);
-  assert.strictEqual(ARENA_2_TURBINE_ZONE.maxX, 2160);
-  assert.strictEqual(ARENA_2_TURBINE_ZONE.bottomY, 1374);
-  assert.strictEqual(ARENA_2_VALVE.cx, 2280);
-  assert.strictEqual(ARENA_2_VALVE.y + ARENA_2_VALVE.h, 1372);
-  console.log('PASS: Kratka wywiewu (1920..2160) i zawor (X=2280) osadzone na Y=1360.');
+  assert.strictEqual(ARENA_2_CONFIG.spawns.length, 8, 'Arena 2 v6 musi miec 8 zsynchronizowanych spawnow');
+  const testChar = createPlayerInstance({ isBot: false, team: 'CYAN' });
+  for (let i = 0; i < ARENA_2_CONFIG.spawns.length; i++) {
+    const sp = ARENA_2_CONFIG.spawns[i];
+    const safety = evaluateSpawnSafety(sp, arena2, testChar, 2400);
+    assert.strictEqual(safety.safe, true, `Spawn #${i} (${sp.x}, ${sp.y}) musi byc bezpieczny`);
+    assert.strictEqual(safety.lethalSafe, true, `Spawn #${i} (${sp.x}, ${sp.y}) musi byc wolny od stref smiertelnych`);
+
+    // Weryfikacja >= 100 px czystej przestrzeni nad stopami
+    const feetY = safety.landY;
+    const overheadHit = checkRayObstacleCollision(sp.x + 12, feetY - 2, sp.x + 12, feetY - 102, 2400, null, { weaponId: 'AK47' });
+    assert.strictEqual(overheadHit, null, `Spawn #${i} musi miec co najmniej 100 px przeswitu nad stopami (feetY=${feetY})`);
+  }
+  console.log('PASS: Wszystkie 8 punktow spawnu spelniaja wymogi bezpieczenstwa i przeswitu >= 100 px.');
 }
 
-console.log('--- TEST 6: Molotov nad rampa nie rozbija sie w powietrzu nad skosem ---');
+console.log('--- TEST 6: Molotov w otwartym szybie centralnym nie rozbija sie w powietrzu ---');
 {
   clearFlamethrowerState();
-  // Nad gantry_ramp_west przy x=1240: powierzchnia rampy = 1540. Na y=1390 (powietrze nad skosem) musi leciec dalej!
-  const mol = new MolotovCocktail(null, 1240, 1440, 0.5, 1240, 1360);
+  const mol = new MolotovCocktail(null, 1780, 1440, 0.5, 1780, 1380);
   mol.vx = 0;
   mol.vy = 6.0;
-  mol.prevX = 1240;
-  mol.prevY = 1380;
-  mol.x = 1240;
-  mol.y = 1390;
-  const aliveAboveRamp = mol.update(2400, ARENA_PLATFORMS, null, [], null);
-  assert.strictEqual(aliveAboveRamp, true, 'Molotov nad rampa przy y=1390 nie moze rozbic sie o niewidzialny AABB');
-  assert.strictEqual(mol.detonated, false, 'Molotov nie moze przedwczesnie wybuchnac w powietrzu nad rampa');
-  console.log('PASS: Molotov przelatuje poprawnie nad skosem rampy.');
+  mol.prevX = 1780;
+  mol.prevY = 1480;
+  mol.x = 1780;
+  mol.y = 1490;
+  const aliveInShaft = mol.update(2400, ARENA_PLATFORMS, null, [], null);
+  assert.strictEqual(aliveInShaft, true, 'Molotov w otwartym szybie Y=1490 nie moze zdetonowac w powietrzu');
+  assert.strictEqual(mol.detonated, false);
+  console.log('PASS: Molotov przelatuje poprawnie w otwartym szybie.');
 }
 
-console.log('--- TEST 7: Beczki reaguja na ogien (FlameParticle, SurfaceFire, BurningFuelGlob, Molotov) ---');
+console.log('--- TEST 7: Beczki reaguja na ogien na rurze PIPE_B_H1 (Y=560 -> beczka y=522) ---');
 {
   clearFlamethrowerState();
 
-  // 7A. FlameParticle (beczka na gantry_top_west Y=980 -> y=942)
+  // 7A. FlameParticle
   resetHazardsState();
   hazardsState.currentArenaId = 'arena-2';
-  const b1 = createBarrelInstance({ type: 'EXPLOSIVE', x: 300, y: 942 });
+  const b1 = createBarrelInstance({ type: 'EXPLOSIVE', x: 520, y: 522 });
   b1.onGround = true;
   hazardsState.barrels.push(b1);
 
-  const shooter = makePlayer(220, 908);
-  const fp = new FlameParticle(shooter, 280, 960, 0, 22, { damage: 6, bulletSpeed: 22 });
-  fp.prevX = 280;
-  fp.prevY = 960;
+  const shooter = makePlayer(440, 488);
+  const fp = new FlameParticle(shooter, 500, 540, 0, 22, { damage: 6, bulletSpeed: 22 });
+  fp.prevX = 500;
+  fp.prevY = 540;
   fp.vx = 35;
   fp.vy = 0;
   fp.update(2400, ARENA_PLATFORMS, null, [], null);
@@ -295,11 +308,11 @@ console.log('--- TEST 7: Beczki reaguja na ogien (FlameParticle, SurfaceFire, Bu
   // 7B. SurfaceFire
   resetHazardsState();
   hazardsState.currentArenaId = 'arena-2';
-  const b2 = createBarrelInstance({ type: 'TOXIC', x: 300, y: 942 });
+  const b2 = createBarrelInstance({ type: 'TOXIC', x: 520, y: 522 });
   b2.onGround = true;
   hazardsState.barrels.push(b2);
 
-  const sf = new SurfaceFire(312, 980, 0, -1, shooter, 'CYAN', 40, 240, 1.0);
+  const sf = new SurfaceFire(532, 560, 0, -1, shooter, 'CYAN', 40, 240, 1.0);
   sf.update([], null, 2400, null);
   assert.ok(b2.hp < b2.maxHp, 'Ogien powierzchniowy (SurfaceFire) musi zadac obrazenia beczce');
   assert.ok(b2.burnTimer > 0, 'SurfaceFire musi podpalic beczke');
@@ -307,26 +320,26 @@ console.log('--- TEST 7: Beczki reaguja na ogien (FlameParticle, SurfaceFire, Bu
   // 7C. BurningFuelGlob
   resetHazardsState();
   hazardsState.currentArenaId = 'arena-2';
-  const b3 = createBarrelInstance({ type: 'EXPLOSIVE', x: 300, y: 942 });
+  const b3 = createBarrelInstance({ type: 'EXPLOSIVE', x: 520, y: 522 });
   b3.onGround = true;
   hazardsState.barrels.push(b3);
 
-  const glob = new BurningFuelGlob(280, 960, 35, 0, shooter, 'CYAN', 1.0);
-  glob.prevX = 280;
-  glob.prevY = 960;
+  const glob = new BurningFuelGlob(500, 540, 35, 0, shooter, 'CYAN', 1.0);
+  glob.prevX = 500;
+  glob.prevY = 540;
   glob.update(2400, ARENA_PLATFORMS, null);
   assert.ok(b3.hp < b3.maxHp, 'Kropla napalmu (BurningFuelGlob) musi uszkodzic beczke');
 
   // 7D. Molotov
   resetHazardsState();
   hazardsState.currentArenaId = 'arena-2';
-  const b4 = createBarrelInstance({ type: 'EXPLOSIVE', x: 300, y: 942 });
+  const b4 = createBarrelInstance({ type: 'EXPLOSIVE', x: 520, y: 522 });
   b4.onGround = true;
   hazardsState.barrels.push(b4);
 
-  const molHit = new MolotovCocktail(shooter, 312, 960, 1.0, 285, 960);
-  molHit.x = 305;
-  molHit.y = 960;
+  const molHit = new MolotovCocktail(shooter, 532, 540, 1.0, 505, 540);
+  molHit.x = 525;
+  molHit.y = 540;
   const molAlive = molHit.update(2400, ARENA_PLATFORMS, null, [], null);
   assert.strictEqual(molAlive, false, 'Molotov przy uderzeniu w beczke musi sie rozbic');
   assert.strictEqual(molHit.detonated, true, 'Molotov po trafieniu w beczke musi zdetonowac');
@@ -334,56 +347,56 @@ console.log('--- TEST 7: Beczki reaguja na ogien (FlameParticle, SurfaceFire, Bu
 
   resetHazardsState();
   hazardsState.currentArenaId = 'arena-2';
-  const b5 = createBarrelInstance({ type: 'EXPLOSIVE', x: 300, y: 942 });
+  const b5 = createBarrelInstance({ type: 'EXPLOSIVE', x: 520, y: 522 });
   b5.onGround = true;
   hazardsState.barrels.push(b5);
-  detonateMolotovExplosion(350, 975, 140, shooter, 2400, ARENA_PLATFORMS, null, [], null);
+  detonateMolotovExplosion(570, 555, 140, shooter, 2400, ARENA_PLATFORMS, null, [], null);
   assert.ok(b5.hp < b5.maxHp && b5.burnTimer > 0, 'detonateMolotovExplosion musi uszkodzic i podpalic beczke w zasiegu');
 
   console.log('PASS: Beczki reaguja poprawnie na kazdy rodzaj ognia.');
 }
 
-console.log('--- TEST 8: Brak niewidzialnych scian na wolnych krawedziach estakad (gantry_top_west / gantry_low_east) ---');
+console.log('--- TEST 8: Brak niewidzialnych scian na wolnych krawedziach rur (PIPE_A_H3 / PIPE_E_H1) ---');
 {
   switchArena(2);
   deathmatchState.matchPhase = 'ACTIVE';
   deathmatchState.countdownTimer = 0;
 
-  // Zeskok w prawo z wolnej krawedzi gantry_top_west (X=1080, Y=980)
-  const pRightTop = createPlayerInstance({ isIntro: false });
-  pRightTop.x = 1045;
-  pRightTop.y = 980 - pRightTop.h;
-  pRightTop.onGround = true;
-  pRightTop.currentGroundY = 980;
-  pRightTop.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'gantry_top_west');
+  // Zeskok w prawo z wolnej krawedzi PIPE_A_H3 (X=1756, Y=900)
+  const pRightPipe = createPlayerInstance({ isIntro: false });
+  pRightPipe.x = 1725;
+  pRightPipe.y = 900 - pRightPipe.h;
+  pRightPipe.onGround = true;
+  pRightPipe.currentGroundY = 900;
+  pRightPipe.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_A_H3');
   for (let i = 0; i < 30; i++) {
-    updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, pRightTop);
-    checkPlayerPlatformLanding(pRightTop, 2400);
+    updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, pRightPipe);
+    checkPlayerPlatformLanding(pRightPipe, 2400);
   }
-  assert.ok(pRightTop.x > 1080, `Postac idaca w prawo poza X=1080 musi spasc bez niewidzialnej sciany (x=${pRightTop.x.toFixed(1)})`);
-  assert.strictEqual(pRightTop.onGround, false, 'Po wyjsciu poza X=1080 postac musi spasc z gantry_top_west');
+  assert.ok(pRightPipe.x > 1756, `Postac idaca w prawo poza X=1756 musi spasc bez niewidzialnej sciany (x=${pRightPipe.x.toFixed(1)})`);
+  assert.strictEqual(pRightPipe.onGround, false, 'Po wyjsciu poza X=1756 postac musi spasc z PIPE_A_H3');
 
-  // Wypychanie w lewo poza krawedz gantry_low_east (X=3200, Y=1720)
-  const pLeftLow = createPlayerInstance({ isIntro: false });
-  pLeftLow.x = 3215;
-  pLeftLow.y = 1720 - pLeftLow.h;
-  pLeftLow.vx = -12;
-  pLeftLow.airVx = -12;
-  pLeftLow.vy = -3.5;
-  pLeftLow.isJumping = true;
-  pLeftLow.staggerTimer = 22;
-  pLeftLow.staggerLanded = false;
+  // Wypychanie w lewo poza krawedz PIPE_E_H1 (X=1404, Y=260)
+  const pLeftPipe = createPlayerInstance({ isIntro: false });
+  pLeftPipe.x = 1418;
+  pLeftPipe.y = 260 - pLeftPipe.h;
+  pLeftPipe.vx = -12;
+  pLeftPipe.airVx = -12;
+  pLeftPipe.vy = -3.5;
+  pLeftPipe.isJumping = true;
+  pLeftPipe.staggerTimer = 22;
+  pLeftPipe.staggerLanded = false;
   for (let i = 0; i < 35; i++) {
-    updatePlayer(null, null, 2400, null, null, pLeftLow);
-    checkPlayerPlatformLanding(pLeftLow, 2400);
+    updatePlayer(null, null, 2400, null, null, pLeftPipe);
+    checkPlayerPlatformLanding(pLeftPipe, 2400);
   }
-  assert.ok(pLeftLow.x < 3180, `Wypchnieta postac musi wyleciec poza X=3200 (x=${pLeftLow.x.toFixed(1)})`);
-  assert.strictEqual(pLeftLow.onGround, false, 'Po wypchnieciu poza X=3200 postac nie moze stac w powietrzu');
+  assert.ok(pLeftPipe.x < 1380, `Wypchnieta postac musi wyleciec poza X=1404 (x=${pLeftPipe.x.toFixed(1)})`);
+  assert.strictEqual(pLeftPipe.onGround, false, 'Po wypchnieciu poza X=1404 postac nie moze stac w powietrzu');
 
-  console.log('PASS: Krawedzie estakad nie blokuja spadania ani wypychania.');
+  console.log('PASS: Krawedzie rur nie blokuja spadania ani wypychania.');
 }
 
-console.log('--- TEST 9: Stary zawor awaryjny ARENA_2_VALVE wygaszony (bezpieczny no-op w Etapie 1A) ---');
+console.log('--- TEST 9: Stary zawor awaryjny ARENA_2_VALVE wygaszony (bezpieczny no-op w Etapach 1A/1B) ---');
 {
   arena2.reset();
   assert.strictEqual(ARENA_2_VALVE.state, 'DISABLED', 'Stary zawor po resecie musi byc DISABLED');
@@ -413,23 +426,21 @@ console.log('--- TEST 10: Wywiew centralny i gejzery pary wygaszone (zero sil i 
 {
   arena2.reset();
 
-  const pTurb = makePlayer(2028, 1230, { vy: 2.0, onGround: false, isJumping: true });
+  const pTurb = makePlayer(1760, 1400, { vy: 2.0, onGround: false, isJumping: true });
   const imp = getArena2AirflowImpulse(pTurb);
   assert.strictEqual(imp.active, false, 'Wywiew cisnieniowy musi byc nieaktywny po wygaszeniu');
   assert.strictEqual(imp.type, 'NONE', 'Typ impulsu musi byc NONE');
   assert.strictEqual(arena2.applyAirflowForces(pTurb, 1 / 60), false, 'applyAirflowForces musi zwracac false');
 
-  const leftVent = ARENA_2_STEAM_VENTS[0];
-  const rightVent = ARENA_2_STEAM_VENTS[1];
-  assert.strictEqual(isDockSteamGeyserActive(leftVent), false, 'Gejzer zachodni musi byc nieaktywny');
-  assert.strictEqual(isDockSteamGeyserActive(rightVent), false, 'Gejzer wschodni musi byc nieaktywny');
+  assert.strictEqual(ARENA_2_STEAM_VENTS.length, 0, 'Stare gejzery pary zostaly usuniete');
+  assert.strictEqual(isDockSteamGeyserActive(null), false);
   console.log('PASS: Wywiew centralny i gejzery pary sa wygaszone.');
 }
 
 console.log('--- TEST 11: Cykl przyplywu kwasu wygaszony (staly stan CALM, brak NaN) ---');
 {
   arena2.reset();
-  const nearPlayer = makePlayer(2040, 1300, { isJetpacking: true, vx: 2.0 });
+  const nearPlayer = makePlayer(1880, 2248, { isJetpacking: true, vx: 2.0 });
   for (let step = 0; step < 120; step++) {
     updateArena2(0.1, [nearPlayer]);
     assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM', 'Stan kwasu musi pozostac CALM');
@@ -449,20 +460,20 @@ console.log('--- TEST 12: Brak falszywego wyzwalania EVADE_HAZARD u botow przez 
 
   const testBot = createBotInstance(0, true);
   applyBotClassAndConfig(testBot, 'STRIKER', 'ORANGE');
-  testBot.x = 460;
-  testBot.y = 1720 - 70;
+  testBot.x = 520;
+  testBot.y = 1600 - 70;
   testBot.onGround = true;
   testBot.jetFuel = 100;
 
   const esc = evaluateArena2AcidEscapeTarget(testBot, arena2, null);
-  assert.strictEqual(esc.shouldEscape, false, 'Bot na Dolnym Torze przy wygaszonym kwasie nie moze wlaczac ucieczki');
+  assert.strictEqual(esc.shouldEscape, false, 'Bot przy wygaszonym kwasie nie moze wlaczac ucieczki');
 
   updateBotBrain(null, null, 2400, null, testBot, [testBot]);
   assert.notStrictEqual(testBot._brain.state, 'EVADE_HAZARD', 'Maszyna stanow bota nie moze wchodzic w EVADE_HAZARD przez wygaszony kwas');
   console.log('PASS: Boty nie wyzwalaja EVADE_HAZARD dla wygaszonego kwasu.');
 }
 
-console.log('--- TEST 13: Kolejnosc renderu (architektura w drawBackground przed postaciami, 0 spriteow w drawForeground) ---');
+console.log('--- TEST 13: Kolejnosc renderu 2D v6 (drawBackground przed postaciami, 0 zakazanych operacji GPU) ---');
 {
   const makeRenderSpy = () => {
     const counts = { save: 0, restore: 0, drawImage: 0, fillRect: 0, clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0 };
@@ -508,7 +519,8 @@ console.log('--- TEST 13: Kolejnosc renderu (architektura w drawBackground przed
   const bgSpy = makeRenderSpy();
   arena2.drawBackground(bgSpy.ctx, cam);
   assert.strictEqual(bgSpy.counts.save, bgSpy.counts.restore, 'drawBackground musi zachowac bilans save === restore');
-  assert.ok(bgSpy.counts.drawImage > 0, 'drawBackground musi rysowac architekture/estakady przed postaciami');
+  assert.ok(bgSpy.counts.drawImage > 0, 'drawBackground musi rysowac tlo arena2_bg.webp');
+  assert.ok(bgSpy.counts.fillRect > 20, 'drawBackground musi rysowac warstwy labiryntu v6 przed postaciami');
   assert.strictEqual(bgSpy.counts.clip + bgSpy.counts.createPattern + bgSpy.counts.createRadialGradient + bgSpy.counts.createLinearGradient + bgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawBackground');
 
   const fgSpy = makeRenderSpy();
@@ -516,65 +528,65 @@ console.log('--- TEST 13: Kolejnosc renderu (architektura w drawBackground przed
   assert.strictEqual(fgSpy.counts.save, fgSpy.counts.restore, 'drawForeground musi zachowac bilans save === restore');
   assert.strictEqual(fgSpy.counts.drawImage, 0, 'drawForeground NIE moze rysowac zadnych nieprzezroczystych spriteow architektury');
   assert.strictEqual(fgSpy.counts.clip + fgSpy.counts.createPattern + fgSpy.counts.createRadialGradient + fgSpy.counts.createLinearGradient + fgSpy.getBadGpu(), 0, 'Zero zakazanych operacji GPU w drawForeground');
-  console.log('PASS: Architektura Areny 2 rysuje sie w drawBackground (przed postaciami), a drawForeground ma 0 spriteow i 0 naruszen GPU.');
+  console.log('PASS: Architektura labiryntu v6 rysuje sie w drawBackground (przed postaciami) z 0 naruszeniami GPU.');
 }
 
-console.log('--- TEST 14: Rampa gantry_ramp_west — przelot od spodu w gore oraz zeskok w dol ---');
-{
-  switchArena('arena-2');
-  // 14A. Przelot od spodu w gore przez gantry_ramp_west (przy x=1200 powierzchnia ~1573, spod ~1668)
-  const flyer = makePlayer(1188, 1690, { vy: -7.5, isJumping: true, onGround: false });
-  for (let f = 0; f < 30; f++) {
-    flyer.vy = -7.5;
-    flyer.y += flyer.vy;
-    checkPlayerPlatformLanding(flyer, 2400);
-    assert.ok(flyer.vy < 0, `Klatka ${f}: postac lecaca od spodu przez rampe oneWay nie moze zostac odbita w dol`);
-  }
-  assert.ok(flyer.y + flyer.h < 1550, `Postac musi swobodnie przeleciec ponad rampe (feetY=${(flyer.y + flyer.h).toFixed(1)})`);
-
-  // 14B. Zeskok w dol przez gantry_ramp_west (dropThrough)
-  const dropper = makePlayer(1188, 1573 - 72, {
-    onGround: true,
-    isJumping: false,
-    currentGroundY: 1573,
-    currentPlatform: ARENA_PLATFORMS.find(pl => pl.id === 'gantry_ramp_west'),
-    dropThroughTimer: 22
-  });
-  for (let f = 0; f < 30; f++) {
-    dropper.y += dropper.vy;
-    dropper.vy += 0.38;
-    checkPlayerPlatformLanding(dropper, 2400);
-  }
-  assert.strictEqual(dropper.onGround, false, 'Po zeskoku z gantry_ramp_west postac musi swobodnie spasc ponizej rampy');
-  assert.ok(dropper.y + dropper.h > 1690, `Postac po zeskoku musi przeleciec pod spod rampy (feetY=${(dropper.y + dropper.h).toFixed(1)})`);
-  console.log('PASS: Rampa gantry_ramp_west pozwala na przelot w gore i zeskok w dol.');
-}
-
-console.log('--- TEST 15: Oslona ARENA_2_COVERS (cover_A) — blokuje ruch, daje wskok, zatrzymuje pociski i bot przeskakuje ---');
+console.log('--- TEST 14: Pionowa rura PIPE_E_V1 blokuje poziomy ruch, a wlaz T1 (160 px) przepuszcza w dol/gore ---');
 {
   switchArena('arena-2');
   deathmatchState.matchPhase = 'ACTIVE';
   deathmatchState.countdownTimer = 0;
-  const coverA = ARENA_PLATFORMS.find(p => p && p.id === 'cover_A');
-  assert.ok(coverA, 'cover_A musi istniec w ARENA_PLATFORMS');
 
-  // 15A. Blokada pozioma
+  // 14A. Pozioma kolizja ze sciana pionowej rury PIPE_E_V1 (x=2320..2376, y=316..960)
+  const pWall = createPlayerInstance({ isIntro: false });
+  pWall.x = 2285;
+  pWall.y = 500;
+  pWall.vy = 0;
+  pWall.onGround = false;
+  for (let i = 0; i < 15; i++) {
+    updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, pWall);
+    checkPlayerPlatformLanding(pWall, 2400);
+  }
+  assert.ok(pWall.x + pWall.w <= 2321, `Pionowa rura PIPE_E_V1 musi blokowac ruch poziomy (right=${(pWall.x + pWall.w).toFixed(1)})`);
+
+  // 14B. Wlot/spadanie przez gorny wlaz tunelu T1 (X=520..680, Y=840) do wnetrza na podloge Y=1008
+  const pHatch = makePlayer(588, 790, { vy: 6.0, onGround: false, isJumping: true });
+  for (let f = 0; f < 40; f++) {
+    pHatch.y += pHatch.vy;
+    pHatch.vy += 0.38;
+    checkPlayerPlatformLanding(pHatch, 2400);
+    if (pHatch.onGround) break;
+  }
+  assert.strictEqual(pHatch.onGround, true, 'Postac wpadajaca przez otwarty wlaz T1 musi stanac na dnie tunelu (Y=1008)');
+  assert.ok(Math.abs((pHatch.y + pHatch.h) - 1008) <= 3, `Stopy w tunelu T1 musza byc na 1008 (jest ${(pHatch.y + pHatch.h).toFixed(1)})`);
+  console.log('PASS: Pionowe rury blokuja ruch, a wlazy tuneli przepuszczaja postacie.');
+}
+
+console.log('--- TEST 15: Statyczna obudowa zaworu VALVE_V1 (ARENA_2_COVERS) — blokuje ruch, daje wskok, zatrzymuje pociski i bot przeskakuje ---');
+{
+  switchArena('arena-2');
+  deathmatchState.matchPhase = 'ACTIVE';
+  deathmatchState.countdownTimer = 0;
+  const valveV1 = ARENA_PLATFORMS.find(p => p && p.id === 'VALVE_V1');
+  assert.ok(valveV1, 'VALVE_V1 musi istniec w ARENA_PLATFORMS');
+
+  // 15A. Blokada pozioma na PIPE_B_H1 (y=560), przed VALVE_V1 (x=560, y=512, w=88, h=48)
   const walker = createPlayerInstance({ isIntro: false });
-  walker.x = coverA.x - walker.w - 8;
-  walker.y = (coverA.y + coverA.h) - walker.h;
+  walker.x = valveV1.x - walker.w - 8;
+  walker.y = (valveV1.y + valveV1.h) - walker.h;
   walker.onGround = true;
-  walker.currentGroundY = coverA.y + coverA.h;
-  walker.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'gantry_top_west');
+  walker.currentGroundY = valveV1.y + valveV1.h;
+  walker.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_B_H1');
   for (let i = 0; i < 20; i++) {
     updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, walker);
     checkPlayerPlatformLanding(walker, 2400);
   }
-  assert.ok(walker.x + walker.w <= coverA.x + 1, `Postac nie moze przejsc poziomo przez oslone cover_A (right=${(walker.x + walker.w).toFixed(1)}, coverX=${coverA.x})`);
+  assert.ok(walker.x + walker.w <= valveV1.x + 1, `Postac nie moze przejsc poziomo przez VALVE_V1 (right=${(walker.x + walker.w).toFixed(1)}, valveX=${valveV1.x})`);
 
-  // 15B. Wskok na oslone
+  // 15B. Wskok na obudowe zaworu
   const jumper = createPlayerInstance({ isIntro: false });
-  jumper.x = coverA.x + 30;
-  jumper.y = coverA.y - jumper.h - 40;
+  jumper.x = valveV1.x + 28;
+  jumper.y = valveV1.y - jumper.h - 40;
   jumper.vy = 2;
   for (let i = 0; i < 20; i++) {
     jumper.y += jumper.vy;
@@ -582,19 +594,19 @@ console.log('--- TEST 15: Oslona ARENA_2_COVERS (cover_A) — blokuje ruch, daje
     checkPlayerPlatformLanding(jumper, 2400);
     if (jumper.onGround) break;
   }
-  assert.strictEqual(jumper.onGround, true, 'Postac musi moc stanac na gorze oslony cover_A');
-  assert.ok(Math.abs((jumper.y + jumper.h) - coverA.y) <= 3, `Stopy musza stac na wierzchu oslony (${coverA.y})`);
+  assert.strictEqual(jumper.onGround, true, 'Postac musi moc stanac na gorze obudowy VALVE_V1');
+  assert.ok(Math.abs((jumper.y + jumper.h) - valveV1.y) <= 3, `Stopy musza stac na wierzchu VALVE_V1 (${valveV1.y})`);
 
   // 15C. Blokowanie pocisku
-  const covHit = checkRayObstacleCollision(coverA.x - 60, coverA.y + coverA.h * 0.5, coverA.x + coverA.w + 60, coverA.y + coverA.h * 0.5, 2400, null, { weaponId: 'AK47' });
-  assert.ok(covHit && covHit.hit, 'Pocisk musi zatrzymac sie na oslonie cover_A');
-  assert.ok(Math.abs(covHit.x - coverA.x) <= 2, `Pocisk musi trafic lewa sciane oslony (hitX=${covHit.x.toFixed(1)}, coverX=${coverA.x})`);
+  const covHit = checkRayObstacleCollision(valveV1.x - 60, valveV1.y + valveV1.h * 0.5, valveV1.x + valveV1.w + 60, valveV1.y + valveV1.h * 0.5, 2400, null, { weaponId: 'AK47' });
+  assert.ok(covHit && covHit.hit, 'Pocisk musi zatrzymac sie na obudowie VALVE_V1');
+  assert.ok(Math.abs(covHit.x - valveV1.x) <= 2, `Pocisk musi trafic lewa sciane VALVE_V1 (hitX=${covHit.x.toFixed(1)}, valveX=${valveV1.x})`);
 
   // 15D. Wykrywanie skoku bota nad niska oslona
-  const botNearCov = makePlayer(coverA.x - 36, (coverA.y + coverA.h) - 70, { onGround: true, isJumping: false });
-  assert.strictEqual(shouldBotJumpOverLowCover(botNearCov, 1), true, 'Bot podchodzacy do oslony cover_A musi wykryc skok przez przeszkode');
-  console.log('PASS: Oslony ARENA_2_COVERS sa twardymi bloczkami kolizyjnymi blokujacymi ruch i pociski.');
+  const botNearCov = makePlayer(valveV1.x - 36, (valveV1.y + valveV1.h) - 70, { onGround: true, isJumping: false });
+  assert.strictEqual(shouldBotJumpOverLowCover(botNearCov, 1), true, 'Bot podchodzacy do VALVE_V1 musi wykryc skok przez przeszkode');
+  console.log('PASS: Obudowy zaworow V1-V5 sa twardymi oslonami kolizyjnymi.');
 }
 
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 5C: warstwy, rampy oneWay, oslony, zawor, wywiew, gejzery, sluzy, AI) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (Etap 1B: geometria labiryntu v6, spawny, render 2D, kolizje, ogien, GPU) przeszly!');

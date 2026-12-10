@@ -134,26 +134,28 @@ async function run() {
   );
 
   // =========================================================================
-  // 2. ARENA 2 (SEKTOR X): POCHYLE RAMPY, CENTER HUB I OTCHŁAŃ KWASU
+  // 2. ARENA 2 (SEKTOR X): RURY LABIRYNTU V6 ORAZ PODLOGA FLOOR
   // =========================================================================
   switchArena('ARENA_2');
   resetPickups();
 
-  const a2RampDrop = spawnDroppedWeapon(1240, 1350, 0, 0, WEAPONS.AK47, 1, null, null);
-  a2RampDrop.vx = 0;
+  const a2PipeDrop = spawnDroppedWeapon(1240, 1480, 0, 0, WEAPONS.AK47, 1, null, null);
+  a2PipeDrop.vx = 0;
   stepPickups(120);
-  assert.strictEqual(a2RampDrop.isGrounded, true, 'Bron na kaskadowej rampie A2 powinna sie uziemic');
-  const expectedA2RampY = 1737 + ((a2RampDrop.x - 869) / (1590 - 869)) * (1379 - 1737) - 4;
+  assert.strictEqual(a2PipeDrop.isGrounded, true, 'Bron na rurze PIPE_C_H2 (Y=1600) powinna sie uziemic');
   assert.ok(
-    Math.abs(a2RampDrop.y - expectedA2RampY) <= 6,
-    `Bron na rampie A2 powinna lezec na ${expectedA2RampY.toFixed(1)}, otrzymano ${a2RampDrop.y.toFixed(1)}`
+    Math.abs(a2PipeDrop.y - 1596) <= 6,
+    `Bron na rurze PIPE_C_H2 powinna lezec na ~1596, otrzymano ${a2PipeDrop.y.toFixed(1)}`
   );
 
   resetPickups();
-  const a2AbyssDrop = spawnDroppedWeapon(2000, 1720, 0, 0, WEAPONS.MINIGUN, 1, null, null);
-  a2AbyssDrop.vx = 0;
+  const a2ShaftDrop = spawnDroppedWeapon(1800, 1720, 0, 0, WEAPONS.MINIGUN, 1, null, null);
+  a2ShaftDrop.vx = 0;
+  stepPickups(30);
+  assert.strictEqual(a2ShaftDrop.isGrounded, false, 'Bron w otwartym szybie centralnym A2 powinna swobodnie spadac');
   stepPickups(90);
-  assert.strictEqual(a2AbyssDrop.isGrounded, false, 'Bron nad kwasiowa otchlania na A2 powinna swobodnie spadac');
+  assert.strictEqual(a2ShaftDrop.isGrounded, true, 'Bron spadajaca szybie centralnym A2 powinna uziemic sie na FLOOR (Y=2320)');
+  assert.ok(Math.abs(a2ShaftDrop.y - 2316) <= 6, `Bron na FLOOR A2 powinna lezec na ~2316, otrzymano ${a2ShaftDrop.y.toFixed(1)}`);
 
   // =========================================================================
   // 3. ARENA 3 (TAJEMNICZA DŻUNGLA): LĄD, KRATER I DESTRUKCJA MOSTU

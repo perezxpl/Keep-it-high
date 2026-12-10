@@ -154,19 +154,19 @@ assert.strictEqual(rectPlat.w, origW);
 assert.strictEqual(rectPlat.h, origH);
 
 console.log('--- TEST 4: Zmiana funkcji kolizji na zywo (presety, flagi, fizyka) ---');
-assert.strictEqual(applyObjectCollisionPreset('gantry_high_mid', 'ONEWAY', true), true);
-const highMid = ARENA_PLATFORMS.find(p => p && p.id === 'gantry_high_mid');
-assert.strictEqual(highMid.oneWay, true);
-assert.strictEqual(highMid.allowDropThrough, true);
-assert.strictEqual(highMid.blocksBullets, false);
-assert.strictEqual(checkRayObstacleCollision(2000, 540, 2000, 720, 2400, null, { weaponId: 'AK47' }), null, 'Po przelaczeniu na ONEWAY pocisk przelatuje');
+assert.strictEqual(applyObjectCollisionPreset('PIPE_E_H1', 'ONEWAY', true), true);
+const pipeEH1 = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_E_H1');
+assert.strictEqual(pipeEH1.oneWay, true);
+assert.strictEqual(pipeEH1.allowDropThrough, true);
+assert.strictEqual(pipeEH1.blocksBullets, false);
+assert.strictEqual(checkRayObstacleCollision(2000, 220, 2000, 350, 2400, null, { weaponId: 'AK47' }), null, 'Po przelaczeniu na ONEWAY pocisk przelatuje');
 assert.strictEqual(undoCollisionEdit(), true);
-assert.strictEqual(highMid.oneWay, false);
-assert.strictEqual(highMid.blocksBullets, true);
+assert.strictEqual(pipeEH1.oneWay, false);
+assert.strictEqual(pipeEH1.blocksBullets, true);
 
-assert.strictEqual(setObjectCollisionFlags('cover_A', { blocksBullets: false }, true), true);
-const covA = ARENA_PLATFORMS.find(p => p && p.id === 'cover_A');
-assert.strictEqual(covA.blocksBullets, false);
+assert.strictEqual(setObjectCollisionFlags('VALVE_V1', { blocksBullets: false }, true), true);
+const valveV1 = ARENA_PLATFORMS.find(p => p && p.id === 'VALVE_V1');
+assert.strictEqual(valveV1.blocksBullets, false);
 
 console.log('--- TEST 5: Rysowanie nowej linii 2-pkt (A->B), przesuwanie, grubosc, fizyka i log dla agenta ---');
 const line = createCustomDrawnLine(1000, 800, 1200, 800, { presetKey: 'ONEWAY', thickness: 24 }, true);
@@ -195,7 +195,7 @@ assert.strictEqual(line.polygon[2].y, 808);
 // Log dla agenta
 const agentLog = generateAgentCollisionLog();
 assert.ok(agentLog.includes('js/arenas/arena2/layout.js'), 'Log musi wskazywac plik layout.js Areny 2');
-assert.ok(agentLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && agentLog.includes('cover_A'), 'Log musi zawierac zmodyfikowana istniejaca kolizje cover_A');
+assert.ok(agentLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && agentLog.includes('VALVE_V1'), 'Log musi zawierac zmodyfikowana istniejaca kolizje VALVE_V1');
 assert.ok(agentLog.includes('[NOWE NARYSOWANE LINIE KOLIZJI]') && agentLog.includes(line.id) && agentLog.includes('A(1000, 800) -> B(1240, 760)'), 'Log musi zawierac nowa linie z A->B, gruboscia i poligonem');
 
 // Usuniecie linii + czysty powrot
@@ -205,7 +205,7 @@ assert.strictEqual(undoCollisionEdit(), true, 'Undo musi przywrocic usunieta lin
 assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === line.id), true);
 assert.strictEqual(deleteCustomDrawnLine(line.id, false), true);
 while (undoCollisionEdit()) {}
-assert.strictEqual(covA.blocksBullets, true);
+assert.strictEqual(valveV1.blocksBullets, true);
 
 setCollisionEditorEnabled(false);
 setCollisionPreviewEnabled(false);
