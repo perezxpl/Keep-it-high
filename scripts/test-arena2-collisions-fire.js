@@ -821,7 +821,8 @@ console.log('--- TEST 19: Zrzuty kwasu V2 i V5 (warmup 0.4s, tick 14HP/0.35s, un
 
 console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9-arg drawImage, 0 rotate/clip, propEditor ---');
 {
-  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 16, 'Katalog musi zawierac 16 modulow (6 tuneli + 10 rur)');
+  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 17, 'Katalog musi zawierac 17 modulow (6 tuneli + 11 rur)');
+  assert.ok(KITBASH_SPRITES.p2_elbow_open && KITBASH_SPRITES.p2_elbow_open.defaultLayer === 'plan2');
   for (const sid of KITBASH_SPRITE_ORDER) {
     assert.ok(KITBASH_SPRITES[sid], `Brak definicji ${sid}`);
     for (const rot of [0, 90, 180, 270]) {
@@ -835,7 +836,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
   setArena2PipeAssetsForTest({
     kitbashTunnels: makeMockImg(2020, 1960, 'assets/arena2/kitbash_tunnels.webp'),
-    kitbashPipes: makeMockImg(2044, 1940, 'assets/arena2/kitbash_pipes.webp')
+    kitbashPipes: makeMockImg(2040, 1892, 'assets/arena2/kitbash_pipes.webp')
   });
   const stKit = getArena2PipeAssetsStatus();
   assert.strictEqual(stKit.kitbashTunnelsReady, true);
