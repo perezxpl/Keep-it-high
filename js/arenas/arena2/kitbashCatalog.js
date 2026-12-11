@@ -22,9 +22,9 @@ export const KITBASH_ATLAS_INFO = {
     "bytes": 731294
   },
   "kitbash_connectors": {
-    "width": 1512,
-    "height": 808,
-    "bytes": 259450
+    "width": 1476,
+    "height": 996,
+    "bytes": 277734
   }
 };
 
@@ -294,72 +294,72 @@ export const KITBASH_SPRITES = {
   },
   "p1_depth_steep": {
     "id": "p1_depth_steep", "label": "Kolanko Glab Strome", "group": "LACZNIKI",
-    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 168, "defaultH": 146,
+    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 212, "defaultH": 180,
     "frames": {
-      "0": { "sx": 1102, "sy": 365, "sw": 186, "sh": 161 },
-      "0_fx": { "sx": 4, "sy": 366, "sw": 186, "sh": 161 },
-      "90": { "sx": 1344, "sy": 173, "sw": 161, "sh": 186 },
-      "90_fx": { "sx": 1344, "sy": 363, "sw": 161, "sh": 186 },
-      "180": { "sx": 194, "sy": 366, "sw": 186, "sh": 161 },
-      "180_fx": { "sx": 384, "sy": 366, "sw": 186, "sh": 161 },
-      "270": { "sx": 772, "sy": 365, "sw": 161, "sh": 186 },
-      "270_fx": { "sx": 937, "sy": 365, "sw": 161, "sh": 186 }
+      "0": { "sx": 768, "sy": 4, "sw": 221, "sh": 187 },
+      "0_fx": { "sx": 993, "sy": 4, "sw": 221, "sh": 187 },
+      "90": { "sx": 4, "sy": 4, "sw": 187, "sh": 221 },
+      "90_fx": { "sx": 195, "sy": 4, "sw": 187, "sh": 221 },
+      "180": { "sx": 1218, "sy": 4, "sw": 221, "sh": 187 },
+      "180_fx": { "sx": 768, "sy": 195, "sw": 221, "sh": 187 },
+      "270": { "sx": 386, "sy": 4, "sw": 187, "sh": 221 },
+      "270_fx": { "sx": 577, "sy": 4, "sw": 187, "sh": 221 }
     }
   },
   "p1_depth_open_front": {
     "id": "p1_depth_open_front", "label": "Kolanko Glab Otw.P1", "group": "LACZNIKI",
-    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 167, "defaultH": 144,
+    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 208, "defaultH": 179,
     "frames": {
-      "0": { "sx": 4, "sy": 200, "sw": 188, "sh": 162 },
-      "0_fx": { "sx": 196, "sy": 200, "sw": 188, "sh": 162 },
-      "90": { "sx": 680, "sy": 173, "sw": 162, "sh": 188 },
-      "90_fx": { "sx": 846, "sy": 173, "sw": 162, "sh": 188 },
-      "180": { "sx": 388, "sy": 200, "sw": 188, "sh": 162 },
-      "180_fx": { "sx": 580, "sy": 365, "sw": 188, "sh": 162 },
-      "270": { "sx": 1012, "sy": 173, "sw": 162, "sh": 188 },
-      "270_fx": { "sx": 1178, "sy": 173, "sw": 162, "sh": 188 }
+      "0": { "sx": 386, "sy": 229, "sw": 217, "sh": 187 },
+      "0_fx": { "sx": 607, "sy": 386, "sw": 217, "sh": 187 },
+      "90": { "sx": 993, "sy": 195, "sw": 187, "sh": 217 },
+      "90_fx": { "sx": 1184, "sy": 195, "sw": 187, "sh": 217 },
+      "180": { "sx": 828, "sy": 416, "sw": 217, "sh": 187 },
+      "180_fx": { "sx": 1049, "sy": 416, "sw": 217, "sh": 187 },
+      "270": { "sx": 4, "sy": 229, "sw": 187, "sh": 217 },
+      "270_fx": { "sx": 195, "sy": 229, "sw": 187, "sh": 217 }
     }
   },
   "p1_depth_open_back": {
     "id": "p1_depth_open_back", "label": "Kolanko Glab Otw.P2", "group": "LACZNIKI",
-    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 173, "defaultH": 149,
+    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 208, "defaultH": 171,
     "frames": {
-      "0": { "sx": 680, "sy": 4, "sw": 192, "sh": 165 },
-      "0_fx": { "sx": 876, "sy": 4, "sw": 192, "sh": 165 },
-      "90": { "sx": 4, "sy": 4, "sw": 165, "sh": 192 },
-      "90_fx": { "sx": 173, "sy": 4, "sw": 165, "sh": 192 },
-      "180": { "sx": 1072, "sy": 4, "sw": 192, "sh": 165 },
-      "180_fx": { "sx": 1268, "sy": 4, "sw": 192, "sh": 165 },
-      "270": { "sx": 342, "sy": 4, "sw": 165, "sh": 192 },
-      "270_fx": { "sx": 511, "sy": 4, "sw": 165, "sh": 192 }
+      "0": { "sx": 568, "sy": 577, "sw": 216, "sh": 178 },
+      "0_fx": { "sx": 788, "sy": 607, "sw": 216, "sh": 178 },
+      "90": { "sx": 1270, "sy": 416, "sw": 178, "sh": 216 },
+      "90_fx": { "sx": 386, "sy": 420, "sw": 178, "sh": 216 },
+      "180": { "sx": 1008, "sy": 607, "sw": 216, "sh": 178 },
+      "180_fx": { "sx": 1228, "sy": 636, "sw": 216, "sh": 178 },
+      "270": { "sx": 4, "sy": 450, "sw": 178, "sh": 216 },
+      "270_fx": { "sx": 186, "sy": 450, "sw": 178, "sh": 216 }
     }
   },
   "p1_open_flange": {
     "id": "p1_open_flange", "label": "Flansza Otwarta P1", "group": "LACZNIKI",
-    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 82, "defaultH": 113,
+    "defaultLayer": "plan1", "atlas": "kitbash_connectors", "defaultW": 81, "defaultH": 112,
     "frames": {
-      "0": { "sx": 1102, "sy": 530, "sw": 113, "sh": 156 },
-      "0_fx": { "sx": 1219, "sy": 530, "sw": 113, "sh": 156 },
-      "90": { "sx": 1336, "sy": 553, "sw": 156, "sh": 113 },
-      "90_fx": { "sx": 706, "sy": 555, "sw": 156, "sh": 113 },
-      "180": { "sx": 4, "sy": 531, "sw": 113, "sh": 156 },
-      "180_fx": { "sx": 121, "sy": 531, "sw": 113, "sh": 156 },
-      "270": { "sx": 866, "sy": 555, "sw": 156, "sh": 113 },
-      "270_fx": { "sx": 1336, "sy": 670, "sw": 156, "sh": 113 }
+      "0": { "sx": 368, "sy": 640, "sw": 98, "sh": 136 },
+      "0_fx": { "sx": 4, "sy": 670, "sw": 98, "sh": 136 },
+      "90": { "sx": 776, "sy": 789, "sw": 136, "sh": 98 },
+      "90_fx": { "sx": 916, "sy": 789, "sw": 136, "sh": 98 },
+      "180": { "sx": 106, "sy": 670, "sw": 98, "sh": 136 },
+      "180_fx": { "sx": 208, "sy": 670, "sw": 98, "sh": 136 },
+      "270": { "sx": 1056, "sy": 789, "sw": 136, "sh": 98 },
+      "270_fx": { "sx": 4, "sy": 810, "sw": 136, "sh": 98 }
     }
   },
   "p2_open_flange": {
     "id": "p2_open_flange", "label": "Flansza Otwarta P2", "group": "LACZNIKI",
-    "defaultLayer": "plan2", "atlas": "kitbash_connectors", "defaultW": 64, "defaultH": 88,
+    "defaultLayer": "plan2", "atlas": "kitbash_connectors", "defaultW": 63, "defaultH": 87,
     "frames": {
-      "0": { "sx": 238, "sy": 531, "sw": 113, "sh": 156 },
-      "0_fx": { "sx": 355, "sy": 531, "sw": 113, "sh": 156 },
-      "90": { "sx": 706, "sy": 672, "sw": 156, "sh": 113 },
-      "90_fx": { "sx": 866, "sy": 672, "sw": 156, "sh": 113 },
-      "180": { "sx": 472, "sy": 531, "sw": 113, "sh": 156 },
-      "180_fx": { "sx": 589, "sy": 531, "sw": 113, "sh": 156 },
-      "270": { "sx": 1026, "sy": 690, "sw": 156, "sh": 113 },
-      "270_fx": { "sx": 4, "sy": 691, "sw": 156, "sh": 113 }
+      "0": { "sx": 470, "sy": 759, "sw": 98, "sh": 136 },
+      "0_fx": { "sx": 572, "sy": 759, "sw": 98, "sh": 136 },
+      "90": { "sx": 144, "sy": 810, "sw": 136, "sh": 98 },
+      "90_fx": { "sx": 1196, "sy": 818, "sw": 136, "sh": 98 },
+      "180": { "sx": 674, "sy": 759, "sw": 98, "sh": 136 },
+      "180_fx": { "sx": 310, "sy": 780, "sw": 98, "sh": 136 },
+      "270": { "sx": 1336, "sy": 818, "sw": 136, "sh": 98 },
+      "270_fx": { "sx": 776, "sy": 891, "sw": 136, "sh": 98 }
     }
   }
 };

@@ -841,7 +841,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   setArena2PipeAssetsForTest({
     kitbashTunnels: makeMockImg(2020, 1960, 'assets/arena2/kitbash_tunnels.webp'),
     kitbashPipes: makeMockImg(2040, 1892, 'assets/arena2/kitbash_pipes.webp'),
-    kitbashConnectors: makeMockImg(1512, 808, 'assets/arena2/kitbash_connectors.webp')
+    kitbashConnectors: makeMockImg(1476, 996, 'assets/arena2/kitbash_connectors.webp')
   });
   const stKit = getArena2PipeAssetsStatus();
   assert.strictEqual(stKit.kitbashTunnelsReady, true);
@@ -850,12 +850,12 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
 
   setArena2VisualPropsForTest([
     { id: 'p2_a', sprite: 'p2_pipe_h', layer: 'plan2', x: 100, y: 300, w: 500, h: 94, rot: 0, flipX: false },
-    { id: 'p2_fl', sprite: 'p2_open_flange', layer: 'plan2', x: 580, y: 300, w: 64, h: 88, rot: 0, flipX: false },
+    { id: 'p2_fl', sprite: 'p2_open_flange', layer: 'plan2', x: 580, y: 300, w: 63, h: 87, rot: 0, flipX: false },
     { id: 'p1_a', sprite: 'p1_elbow', layer: 'plan1', x: 300, y: 400, w: 181, h: 208, rot: 90, flipX: true },
-    { id: 'p1_ds', sprite: 'p1_depth_steep', layer: 'plan1', x: 480, y: 400, w: 168, h: 146, rot: 0, flipX: false },
-    { id: 'p1_dof', sprite: 'p1_depth_open_front', layer: 'plan1', x: 660, y: 400, w: 167, h: 144, rot: 0, flipX: true },
-    { id: 'p1_dob', sprite: 'p1_depth_open_back', layer: 'plan1', x: 840, y: 400, w: 173, h: 149, rot: 180, flipX: false },
-    { id: 'p1_fl', sprite: 'p1_open_flange', layer: 'plan1', x: 1020, y: 400, w: 82, h: 113, rot: 0, flipX: false },
+    { id: 'p1_ds', sprite: 'p1_depth_steep', layer: 'plan1', x: 480, y: 400, w: 212, h: 180, rot: 0, flipX: false },
+    { id: 'p1_dof', sprite: 'p1_depth_open_front', layer: 'plan1', x: 660, y: 400, w: 208, h: 179, rot: 0, flipX: true },
+    { id: 'p1_dob', sprite: 'p1_depth_open_back', layer: 'plan1', x: 840, y: 400, w: 208, h: 171, rot: 180, flipX: false },
+    { id: 'p1_fl', sprite: 'p1_open_flange', layer: 'plan1', x: 1020, y: 400, w: 81, h: 112, rot: 0, flipX: false },
     { id: 'p1_v', sprite: 'p1_valve_on', layer: 'plan1', x: 600, y: 500, w: 206, h: 197, rot: 180, flipX: false },
     { id: 'fg_a', sprite: 't_pipe_h', layer: 'foreground', x: 250, y: 680, w: 711, h: 179, rot: 0, flipX: false },
     { id: 'fg_offscreen', sprite: 't_hatch', layer: 'foreground', x: 3500, y: 2000, w: 439, h: 184, rot: 0, flipX: false }
