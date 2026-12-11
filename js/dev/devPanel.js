@@ -488,6 +488,21 @@ export function initDevCollisionUI() {
     if (!isCollisionEditorEnabled() && isPropEditorEnabled()) {
       setPropEditorEnabled(false);
     }
+    const enablingCol = !isCollisionEditorEnabled();
+    if (enablingCol && typeof window !== 'undefined' && window.GAME_STATE && window.GAME_STATE.current !== 'PLAYING') {
+      const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+      const curId = (curArena && curArena.id) ? curArena.id : (activeArenaId || window.activeArenaId || 'ARENA_1');
+      if (typeof uiManager !== 'undefined' && uiManager && typeof uiManager.callbacks?.onSelectArena === 'function') {
+        uiManager.callbacks.onSelectArena(curId);
+      } else if (typeof window.setGameState === 'function') {
+        window.setGameState('PLAYING');
+      }
+      const devMenu = document.getElementById('dev-menu');
+      const devToggleBtn = document.getElementById('dev-toggle-btn');
+      if (devMenu && devMenu.classList && typeof devMenu.classList.add === 'function') devMenu.classList.add('dev-menu-hidden');
+      if (devToggleBtn && devToggleBtn.classList && typeof devToggleBtn.classList.remove === 'function') devToggleBtn.classList.remove('active');
+      updateCursorVisibility();
+    }
     const on = toggleCollisionEditor();
     setDebugColliders(on || isCollisionPreviewEnabled());
     syncDevCollisionButtonUI();
@@ -520,7 +535,14 @@ export function initDevCollisionUI() {
       const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
       const curId = (curArena && curArena.id) ? curArena.id : (activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : ''));
       const isA2 = (curId === 'arena-2' || curId === 'ARENA_2' || curId === 'ARENA_2_SECTOR_X' || curId === 'ARENA_2_PANDORA');
-      if (!isA2) {
+      const isLivePlaying = (typeof window !== 'undefined' && window.GAME_STATE && window.GAME_STATE.current === 'PLAYING');
+      if (!isLivePlaying && typeof uiManager !== 'undefined' && uiManager && typeof uiManager.callbacks?.onSelectArena === 'function') {
+        uiManager.callbacks.onSelectArena('ARENA_2');
+        syncDevArenaButtonUI();
+      } else if (!isLivePlaying && typeof window !== 'undefined' && typeof window.setGameState === 'function') {
+        window.setGameState('PLAYING');
+      }
+      if (!isA2 && (isLivePlaying || !(typeof uiManager !== 'undefined' && uiManager && typeof uiManager.callbacks?.onSelectArena === 'function'))) {
         const currentBots = (typeof window !== 'undefined' && typeof window.getActiveBots === 'function') ? window.getActiveBots() : bot;
         switchArena('ARENA_2', player, currentBots);
         if (typeof window !== 'undefined') window.activeArenaId = activeArenaId;

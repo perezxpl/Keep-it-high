@@ -77,7 +77,8 @@ export function syncUI(ui, gameState) {
         menuEl.classList.remove('in-arena-select');
       }
       if (hudPauseBtn) hudPauseBtn.style.display = 'none';
-      if (devPanel) devPanel.style.display = 'none';
+      if (devPanel) devPanel.style.display = 'flex';
+      if (typeof syncDevPanelPosition === 'function') syncDevPanelPosition();
       {
         const menuMainView = document.getElementById('menu-main-view');
         const arenaSelectNode = document.getElementById('screen-arena-select');
@@ -92,7 +93,8 @@ export function syncUI(ui, gameState) {
         menuEl.classList.add('in-arena-select');
       }
       if (hudPauseBtn) hudPauseBtn.style.display = 'none';
-      if (devPanel) devPanel.style.display = 'none';
+      if (devPanel) devPanel.style.display = 'flex';
+      if (typeof syncDevPanelPosition === 'function') syncDevPanelPosition();
       {
         const menuMainView = document.getElementById('menu-main-view');
         const arenaSelectNode = document.getElementById('screen-arena-select');
@@ -105,7 +107,8 @@ export function syncUI(ui, gameState) {
 
     case 'CLASS_SELECT':
       if (hudPauseBtn) hudPauseBtn.style.display = 'none';
-      if (devPanel) devPanel.style.display = 'none';
+      if (devPanel) devPanel.style.display = 'flex';
+      if (typeof syncDevPanelPosition === 'function') syncDevPanelPosition();
       break;
 
     case 'PLAYING':
