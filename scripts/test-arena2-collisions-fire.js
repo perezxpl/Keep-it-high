@@ -821,8 +821,12 @@ console.log('--- TEST 19: Zrzuty kwasu V2 i V5 (warmup 0.4s, tick 14HP/0.35s, un
 
 console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9-arg drawImage, 0 rotate/clip, propEditor ---');
 {
-  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 17, 'Katalog musi zawierac 17 modulow (6 tuneli + 11 rur)');
+  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 22, 'Katalog musi zawierac 22 moduly (6 tuneli + 11 rur + 5 lacznikow)');
   assert.ok(KITBASH_SPRITES.p2_elbow_open && KITBASH_SPRITES.p2_elbow_open.defaultLayer === 'plan2');
+  for (const cid of ['p1_depth_steep', 'p1_depth_open_front', 'p1_depth_open_back', 'p1_open_flange', 'p2_open_flange']) {
+    assert.ok(KITBASH_SPRITES[cid] && KITBASH_SPRITES[cid].atlas === 'kitbash_connectors', `Brak lacznika ${cid}`);
+  }
+  assert.strictEqual(KITBASH_SPRITES.p2_open_flange.defaultLayer, 'plan2');
   for (const sid of KITBASH_SPRITE_ORDER) {
     assert.ok(KITBASH_SPRITES[sid], `Brak definicji ${sid}`);
     for (const rot of [0, 90, 180, 270]) {
@@ -836,15 +840,22 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
   setArena2PipeAssetsForTest({
     kitbashTunnels: makeMockImg(2020, 1960, 'assets/arena2/kitbash_tunnels.webp'),
-    kitbashPipes: makeMockImg(2040, 1892, 'assets/arena2/kitbash_pipes.webp')
+    kitbashPipes: makeMockImg(2040, 1892, 'assets/arena2/kitbash_pipes.webp'),
+    kitbashConnectors: makeMockImg(1512, 808, 'assets/arena2/kitbash_connectors.webp')
   });
   const stKit = getArena2PipeAssetsStatus();
   assert.strictEqual(stKit.kitbashTunnelsReady, true);
   assert.strictEqual(stKit.kitbashPipesReady, true);
+  assert.strictEqual(stKit.kitbashConnectorsReady, true);
 
   setArena2VisualPropsForTest([
     { id: 'p2_a', sprite: 'p2_pipe_h', layer: 'plan2', x: 100, y: 300, w: 500, h: 94, rot: 0, flipX: false },
+    { id: 'p2_fl', sprite: 'p2_open_flange', layer: 'plan2', x: 580, y: 300, w: 64, h: 88, rot: 0, flipX: false },
     { id: 'p1_a', sprite: 'p1_elbow', layer: 'plan1', x: 300, y: 400, w: 181, h: 208, rot: 90, flipX: true },
+    { id: 'p1_ds', sprite: 'p1_depth_steep', layer: 'plan1', x: 480, y: 400, w: 168, h: 146, rot: 0, flipX: false },
+    { id: 'p1_dof', sprite: 'p1_depth_open_front', layer: 'plan1', x: 660, y: 400, w: 167, h: 144, rot: 0, flipX: true },
+    { id: 'p1_dob', sprite: 'p1_depth_open_back', layer: 'plan1', x: 840, y: 400, w: 173, h: 149, rot: 180, flipX: false },
+    { id: 'p1_fl', sprite: 'p1_open_flange', layer: 'plan1', x: 1020, y: 400, w: 82, h: 113, rot: 0, flipX: false },
     { id: 'p1_v', sprite: 'p1_valve_on', layer: 'plan1', x: 600, y: 500, w: 206, h: 197, rot: 180, flipX: false },
     { id: 'fg_a', sprite: 't_pipe_h', layer: 'foreground', x: 250, y: 680, w: 711, h: 179, rot: 0, flipX: false },
     { id: 'fg_offscreen', sprite: 't_hatch', layer: 'foreground', x: 3500, y: 2000, w: 439, h: 184, rot: 0, flipX: false }
@@ -855,7 +866,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   arena2.drawBackground(bgKitSpy.ctx, camKit);
   assert.strictEqual(bgKitSpy.counts.save, bgKitSpy.counts.restore);
   assert.strictEqual(bgKitSpy.counts.non9ArgDrawImage, 0);
-  assert.strictEqual(bgKitSpy.counts.drawImage, 4, 'arena2_bg (1) + plan2 (1) + plan1 (2) musza rysowac dokladnie 4 obrazy');
+  assert.strictEqual(bgKitSpy.counts.drawImage, 9, 'arena2_bg (1) + plan2 (2) + plan1 (6) musza rysowac dokladnie 9 obrazow');
   assert.strictEqual(bgKitSpy.counts.rotate, 0, 'ZERO ctx.rotate() przy rysowaniu kitbash');
   assert.strictEqual(bgKitSpy.counts.clip, 0, 'ZERO ctx.clip() przy rysowaniu kitbash');
   assert.strictEqual(bgKitSpy.counts.createPattern + bgKitSpy.counts.createRadialGradient + bgKitSpy.counts.createLinearGradient + bgKitSpy.getBadGpu(), 0);

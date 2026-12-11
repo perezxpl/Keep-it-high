@@ -30,7 +30,7 @@ const WORLD_H = ARENA_2_CONFIG.height || 2400;
 const MAX_UNDO_STEPS = 64;
 const LAYER_CYCLE = ['plan2', 'plan1', 'foreground'];
 const LAYER_SHORT = { plan2: 'P2', plan1: 'P1', foreground: 'FG' };
-const CATEGORY_TABS = ['TUNELE', 'PLAN 1', 'PLAN 2'];
+const CATEGORY_TABS = ['TUNELE', 'PLAN 1', 'PLAN 2', 'LACZNIKI'];
 
 export const propEditorState = {
   enabled: false,
@@ -48,7 +48,7 @@ export const propEditorState = {
 
 const _syncCallbacks = new Set();
 const _activePointers = new Map();
-const _atlasImgs = { kitbash_tunnels: null, kitbash_pipes: null };
+const _atlasImgs = { kitbash_tunnels: null, kitbash_pipes: null, kitbash_connectors: null };
 
 let _props = [];
 let _gesture = null; // { kind: 'move' | 'handle' | 'pan' | 'pinch', ... }
@@ -102,6 +102,12 @@ function ensureAtlasImages() {
     imgP.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
     imgP.src = KITBASH_ATLAS_URLS.kitbash_pipes;
     _atlasImgs.kitbash_pipes = imgP;
+  }
+  if (!_atlasImgs.kitbash_connectors) {
+    const imgC = new Image();
+    imgC.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
+    imgC.src = KITBASH_ATLAS_URLS.kitbash_connectors;
+    _atlasImgs.kitbash_connectors = imgC;
   }
 }
 
