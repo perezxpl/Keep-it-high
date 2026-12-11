@@ -632,6 +632,27 @@ function drawV8ValveIndicators(ctx, valveStates, b) {
   }
 }
 
+function findMatchingValveState(x, y, w, h) {
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.5;
+  let best = null;
+  let bestD2 = 64 * 64;
+  for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
+    const v = ARENA_2_VALVE_STATES[i];
+    if (!v) continue;
+    const vx = v.x + (v.w || 88) * 0.5;
+    const vy = v.y + (v.h || 76) * 0.5;
+    const dx = cx - vx;
+    const dy = cy - vy;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= bestD2) {
+      bestD2 = d2;
+      best = v;
+    }
+  }
+  return best;
+}
+
 function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
   if (!props || props.length === 0) return;
   const imgT = _pipeAssets.kitbashTunnels;
@@ -646,9 +667,15 @@ function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
     if (!p || p.layer !== targetLayer) continue;
     if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
 
-    const def = getKitbashSpriteDef(p.sprite);
+    let spriteId = p.sprite;
+    if (spriteId === 'p1_valve_off' || spriteId === 'p1_valve_on') {
+      const liveValve = findMatchingValveState(p.x, p.y, p.w, p.h);
+      if (liveValve) spriteId = liveValve.isOn ? 'p1_valve_on' : 'p1_valve_off';
+    }
+
+    const def = getKitbashSpriteDef(spriteId);
     if (!def) continue;
-    const frame = getKitbashSpriteFrame(p.sprite, p.rot, p.flipX);
+    const frame = getKitbashSpriteFrame(spriteId, p.rot, p.flipX);
     if (!frame) continue;
 
     const atlasImg = def.atlas === 'kitbash_tunnels'

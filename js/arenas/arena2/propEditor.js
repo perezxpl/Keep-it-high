@@ -24,6 +24,11 @@ import {
   exportArena2VisualPropsCode,
   normalizeKitbashRot
 } from './visualProps.js';
+import {
+  openRenamePropModal,
+  closeRenamePropModal,
+  renderPropListDrawer
+} from './propEditorList.js';
 
 const WORLD_W = ARENA_2_CONFIG.width || 4000;
 const WORLD_H = ARENA_2_CONFIG.height || 2400;
@@ -40,6 +45,9 @@ export const propEditorState = {
   sliderMode: 'SCALE', // 'SCALE' | 'OFFSET_X' | 'OFFSET_Y'
   pickerOpen: false,
   pickerCategory: 'TUNELE',
+  listOpen: false,
+  listLayer: 'all',
+  listQuery: '',
   undoStack: [],
   redoStack: [],
   nextSeq: 1,
@@ -63,6 +71,7 @@ let _prevFreeCam = false;
 let _rootEl = null;
 let _topBarEl = null;
 let _drawerEl = null;
+let _listDrawerEl = null;
 let _rulerBarEl = null;
 let _bottomBarEl = null;
 let _exportModalEl = null;
@@ -213,10 +222,12 @@ export function addPropAtCameraCenter(spriteId) {
   if (!def) return null;
   pushUndoSnapshot();
   const center = getCameraCenterWorld();
+  const layer = def.defaultLayer || 'plan1';
   const item = {
     id: genPropId(),
+    name: `${LAYER_SHORT[layer] || 'P1'} ${def.label}`,
     sprite: def.id,
-    layer: def.defaultLayer || 'plan1',
+    layer,
     x: Math.round(center.x - def.defaultW * 0.5),
     y: Math.round(center.y - def.defaultH * 0.5),
     w: def.defaultW,
@@ -239,6 +250,7 @@ export function duplicateSelectedProp() {
   pushUndoSnapshot();
   const copy = {
     id: genPropId(),
+    name: src.name ? `${src.name} (kopia)` : '',
     sprite: src.sprite,
     layer: src.layer,
     x: src.x + 24,
@@ -254,6 +266,29 @@ export function duplicateSelectedProp() {
   persistDraft();
   syncEditorUI();
   return copy;
+}
+
+export function renameSelectedProp(nextName) {
+  const item = findItemById(propEditorState.selectedId);
+  if (!item) return false;
+  const clean = String(nextName || '').trim().slice(0, 48);
+  if (clean === (item.name || '')) return false;
+  pushUndoSnapshot();
+  item.name = clean;
+  propEditorState.statusMsg = clean ? `NAZWA: ${clean}` : 'WYCZYSZCZONO NAZWE';
+  persistDraft();
+  syncEditorUI();
+  return true;
+}
+
+function focusCameraOnProp(item) {
+  if (!item || !camera) return;
+  const zoom = camera.zoom || 0.8;
+  const vw = camera.viewWidth || ((typeof window !== 'undefined' ? window.innerWidth : 1280) / zoom);
+  const vh = camera.viewHeight || ((typeof window !== 'undefined' ? window.innerHeight : 720) / zoom);
+  camera.x = item.x + item.w * 0.5 - vw * 0.5;
+  camera.y = item.y + item.h * 0.5 - vh * 0.5;
+  clampFreeCamera();
 }
 
 export function rotateSelectedProp90() {
@@ -828,7 +863,8 @@ export function drawArena2PropEditorOverlay(ctx, b) {
       ctx.stroke();
     }
 
-    const lbl = `${sel.sprite} [${LAYER_SHORT[sel.layer]}] ${sel.w}x${sel.h} ${sel.rot}deg${sel.flipX ? ' FX' : ''}`;
+    const nameTag = sel.name ? `${sel.name} (${sel.sprite})` : sel.sprite;
+    const lbl = `${nameTag} [${LAYER_SHORT[sel.layer]}] ${sel.w}x${sel.h} ${sel.rot}deg${sel.flipX ? ' FX' : ''}`;
     const fontPx = clamp(Math.round(12 / zoom), 10, 22);
     ctx.font = `700 ${fontPx}px monospace`;
     ctx.textAlign = 'left';
@@ -1185,6 +1221,11 @@ function ensureEditorDOM() {
     persistDraft();
     syncEditorUI();
   }));
+  _topBarEl.appendChild(mkBtn('a2-ed-list', 'LISTA RUR', () => {
+    propEditorState.listOpen = !propEditorState.listOpen;
+    if (propEditorState.listOpen) propEditorState.pickerOpen = false;
+    syncEditorUI();
+  }));
   _topBarEl.appendChild(mkBtn('a2-ed-zout', 'ZOOM -', () => {
     camera.zoom = clamp((camera.zoom || 0.8) - 0.14, 0.28, 2.0);
     clampFreeCamera();
@@ -1203,9 +1244,17 @@ function ensureEditorDOM() {
   _topBarEl.appendChild(mkBtn('a2-ed-export', 'EKSPORT', openExportModal, 'background:#0284c7;border-color:#38bdf8;'));
   _topBarEl.appendChild(mkBtn('a2-ed-exit', 'WYJDZ', () => setPropEditorEnabled(false), 'background:#991b1b;border-color:#f87171;'));
 
-  // Dolny blok (drawer + linijka + pasek akcji)
+  // Dolny blok (drawer + lista + linijka + pasek akcji)
   const bottomWrap = document.createElement('div');
   bottomWrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;pointer-events:none;';
+
+  _listDrawerEl = document.createElement('div');
+  _listDrawerEl.id = 'a2-prop-list-drawer';
+  _listDrawerEl.style.cssText =
+    'display:none;flex-direction:column;padding:8px;background:rgba(2,6,23,0.96);' +
+    'border:1px solid #38bdf8;border-radius:10px;width:min(740px,96vw);pointer-events:auto;box-sizing:border-box;';
+  _listDrawerEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+  _listDrawerEl.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 
   _drawerEl = document.createElement('div');
   _drawerEl.id = 'a2-prop-picker-drawer';
@@ -1228,9 +1277,17 @@ function ensureEditorDOM() {
 
   _bottomBarEl.appendChild(mkBtn('a2-act-add', 'DODAJ', () => {
     propEditorState.pickerOpen = !propEditorState.pickerOpen;
+    if (propEditorState.pickerOpen) propEditorState.listOpen = false;
     ensureAtlasImages();
     syncEditorUI();
   }, 'background:#15803d;border-color:#4ade80;'));
+  _bottomBarEl.appendChild(mkBtn('a2-act-rename', 'NAZWA', () => {
+    const sel = findItemById(propEditorState.selectedId);
+    if (!sel) return;
+    openRenamePropModal(sel, (nextName) => {
+      renameSelectedProp(nextName);
+    });
+  }));
   _bottomBarEl.appendChild(mkBtn('a2-act-copy', 'KOPIUJ', duplicateSelectedProp));
   _bottomBarEl.appendChild(mkBtn('a2-act-rot', 'OBROC 90', rotateSelectedProp90));
   _bottomBarEl.appendChild(mkBtn('a2-act-flip', 'ODBIJ', flipSelectedPropX));
@@ -1239,6 +1296,7 @@ function ensureEditorDOM() {
   _bottomBarEl.appendChild(mkBtn('a2-act-zup', 'Z+', () => shiftSelectedPropZ(1)));
   _bottomBarEl.appendChild(mkBtn('a2-act-del', 'USUN', deleteSelectedProp, 'background:#7f1d1d;border-color:#f87171;'));
 
+  bottomWrap.appendChild(_listDrawerEl);
   bottomWrap.appendChild(_drawerEl);
   bottomWrap.appendChild(_rulerBarEl);
   bottomWrap.appendChild(_bottomBarEl);
@@ -1248,13 +1306,50 @@ function ensureEditorDOM() {
   document.body.appendChild(_rootEl);
 }
 
+function renderListDrawer() {
+  if (!_listDrawerEl) return;
+  _listDrawerEl.style.display = propEditorState.listOpen ? 'flex' : 'none';
+  if (!propEditorState.listOpen) return;
+  renderPropListDrawer(
+    _listDrawerEl,
+    _props,
+    propEditorState.selectedId,
+    { layer: propEditorState.listLayer, query: propEditorState.listQuery },
+    {
+      onChangeFilter: (layer, query) => {
+        propEditorState.listLayer = layer;
+        propEditorState.listQuery = query;
+        renderListDrawer();
+      },
+      onSelectProp: (it) => {
+        propEditorState.selectedId = it.id;
+        focusCameraOnProp(it);
+        propEditorState.statusMsg = it.name || it.sprite;
+        syncEditorUI();
+      },
+      onRenameProp: (it) => {
+        propEditorState.selectedId = it.id;
+        syncEditorUI();
+        openRenamePropModal(it, (nextName) => {
+          renameSelectedProp(nextName);
+        });
+      },
+      onClose: () => {
+        propEditorState.listOpen = false;
+        syncEditorUI();
+      }
+    }
+  );
+}
+
 function syncRulerInfoOnly() {
   if (!_rulerInfoEl) return;
   const sel = findItemById(propEditorState.selectedId);
   if (!sel) {
     _rulerInfoEl.textContent = `ELEMENTY: ${_props.length} | TAPNIJ RURE`;
   } else {
-    _rulerInfoEl.textContent = `${sel.w}x${sel.h} | X:${sel.x} Y:${sel.y} | ${LAYER_SHORT[sel.layer]}`;
+    const nm = sel.name ? `${sel.name} | ` : '';
+    _rulerInfoEl.textContent = `${nm}${sel.w}x${sel.h} | X:${sel.x} Y:${sel.y} | ${LAYER_SHORT[sel.layer]}`;
   }
 }
 
@@ -1285,6 +1380,7 @@ function syncEditorUI() {
   setBtnStyle('a2-ed-redo', false, '#1e293b', propEditorState.redoStack.length === 0);
   setBtnStyle('a2-ed-col', propEditorState.showCollisions, '#0f766e');
   setBtnStyle('a2-ed-legacy', !arena2KitbashState.hideLegacyPipes, '#7c3aed');
+  setBtnStyle('a2-ed-list', propEditorState.listOpen, '#0284c7');
 
   const legacyBtn = document.getElementById('a2-ed-legacy');
   if (legacyBtn) {
@@ -1299,6 +1395,7 @@ function syncEditorUI() {
   setBtnStyle('a2-ed-freescale', propEditorState.freeScale, '#b45309');
 
   setBtnStyle('a2-act-add', propEditorState.pickerOpen, '#15803d');
+  setBtnStyle('a2-act-rename', false, '#0f766e', !hasSel);
   setBtnStyle('a2-act-copy', false, '#1e293b', !hasSel);
   setBtnStyle('a2-act-rot', false, '#1e293b', !hasSel);
   setBtnStyle('a2-act-flip', hasSel && sel.flipX, '#0284c7', !hasSel);
@@ -1312,6 +1409,7 @@ function syncEditorUI() {
 
   syncRulerInfoOnly();
   renderPickerDrawer();
+  renderListDrawer();
 }
 
 export function setPropEditorEnabled(flag) {
@@ -1341,6 +1439,8 @@ export function setPropEditorEnabled(flag) {
     syncEditorUI();
   } else {
     propEditorState.pickerOpen = false;
+    propEditorState.listOpen = false;
+    closeRenamePropModal();
     detachListeners();
     applyBotAndPlayerProtection(false);
     persistDraft();
@@ -1350,6 +1450,7 @@ export function setPropEditorEnabled(flag) {
       window._drawArena2PropEditorOverlay = null;
     }
     if (_rootEl) _rootEl.style.display = 'none';
+    if (_listDrawerEl) _listDrawerEl.style.display = 'none';
     if (_exportModalEl) _exportModalEl.style.display = 'none';
     const pauseBtn = typeof document !== 'undefined' ? document.getElementById('hud-pause-btn') : null;
     if (pauseBtn && pauseBtn.style && _savedHudPauseDisplay !== null) {

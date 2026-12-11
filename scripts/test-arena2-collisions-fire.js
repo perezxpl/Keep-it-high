@@ -80,11 +80,12 @@ const {
   setArena2VisualPropsForTest
 } = await import('../js/arenas/arena2.js');
 const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
-const { exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
+const { ARENA2_VISUAL_PROPS, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
 const {
   propEditorState,
   addPropAtCameraCenter,
   duplicateSelectedProp,
+  renameSelectedProp,
   rotateSelectedProp90,
   flipSelectedPropX,
   cycleSelectedPropLayer,
@@ -451,6 +452,7 @@ console.log('--- TEST 9-12: Wygaszony stary zawor i kwas CALM + brak falszywego 
 
 console.log('--- TEST 13: Render 9-arg drawImage (10 WebP) oraz tryb fallback fillRect + audyt GPU ---');
 {
+  setArena2VisualPropsForTest([], false);
   const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
   const mockAssets = {
     pipeP1H: makeMockImg(512, 56, 'assets/arena2/pipe_p1_h.webp'),
@@ -515,6 +517,7 @@ console.log('--- TEST 13: Render 9-arg drawImage (10 WebP) oraz tryb fallback fi
   }
 
   setArena2PipeAssetsForTest(mockAssets);
+  setArena2VisualPropsForTest(null);
   ensureArena2PipeAssets();
   console.log('PASS: Render v8B (10 modulow WebP 9-arg drawImage + fallback fillRect) spelnia rygor mobilnego GPU.');
 }
@@ -839,26 +842,66 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
 
   const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
   setArena2PipeAssetsForTest({
-    kitbashTunnels: makeMockImg(2020, 1960, 'assets/arena2/kitbash_tunnels.webp'),
-    kitbashPipes: makeMockImg(2040, 1892, 'assets/arena2/kitbash_pipes.webp'),
-    kitbashConnectors: makeMockImg(1476, 996, 'assets/arena2/kitbash_connectors.webp')
+    kitbashTunnels: makeMockImg(2044, 1700, 'assets/arena2/kitbash_tunnels.webp'),
+    kitbashPipes: makeMockImg(2036, 1980, 'assets/arena2/kitbash_pipes.webp'),
+    kitbashConnectors: makeMockImg(2000, 904, 'assets/arena2/kitbash_connectors.webp')
   });
   const stKit = getArena2PipeAssetsStatus();
   assert.strictEqual(stKit.kitbashTunnelsReady, true);
   assert.strictEqual(stKit.kitbashPipesReady, true);
   assert.strictEqual(stKit.kitbashConnectorsReady, true);
 
+  assert.ok(ARENA2_VISUAL_PROPS.length >= 200, 'Uklad fabryczny ARENA2_VISUAL_PROPS powinien zawierac >= 200 rur zgodnych z kolizjami');
+  for (const vp of ARENA2_VISUAL_PROPS) {
+    assert.ok(typeof vp.name === 'string' && vp.name.length > 0, `Brak nazwy rury dla ${vp.id}`);
+    assert.ok(KITBASH_SPRITES[vp.sprite], `Nieznany sprite ${vp.sprite} w ARENA2_VISUAL_PROPS`);
+  }
+
+  // Test podmiany klatki zaworu p1_valve_off -> p1_valve_on w zaleznosci od ARENA_2_VALVE_STATES
+  resetArena2Valves();
+  const v1 = getArena2ValveState('V1');
+  assert.ok(v1);
+  const offFrame = getKitbashSpriteFrame('p1_valve_off', 0, false);
+  const onFrame = getKitbashSpriteFrame('p1_valve_on', 0, false);
+  assert.notStrictEqual(offFrame.sx, onFrame.sx);
+
   setArena2VisualPropsForTest([
-    { id: 'p2_a', sprite: 'p2_pipe_h', layer: 'plan2', x: 100, y: 300, w: 500, h: 94, rot: 0, flipX: false },
-    { id: 'p2_fl', sprite: 'p2_open_flange', layer: 'plan2', x: 580, y: 300, w: 63, h: 87, rot: 0, flipX: false },
-    { id: 'p1_a', sprite: 'p1_elbow', layer: 'plan1', x: 300, y: 400, w: 181, h: 208, rot: 90, flipX: true },
-    { id: 'p1_ds', sprite: 'p1_depth_steep', layer: 'plan1', x: 480, y: 400, w: 212, h: 180, rot: 0, flipX: false },
-    { id: 'p1_dof', sprite: 'p1_depth_open_front', layer: 'plan1', x: 660, y: 400, w: 208, h: 179, rot: 0, flipX: true },
-    { id: 'p1_dob', sprite: 'p1_depth_open_back', layer: 'plan1', x: 840, y: 400, w: 208, h: 171, rot: 180, flipX: false },
-    { id: 'p1_fl', sprite: 'p1_open_flange', layer: 'plan1', x: 1020, y: 400, w: 81, h: 112, rot: 0, flipX: false },
-    { id: 'p1_v', sprite: 'p1_valve_on', layer: 'plan1', x: 600, y: 500, w: 206, h: 197, rot: 180, flipX: false },
-    { id: 'fg_a', sprite: 't_pipe_h', layer: 'foreground', x: 250, y: 680, w: 711, h: 179, rot: 0, flipX: false },
-    { id: 'fg_offscreen', sprite: 't_hatch', layer: 'foreground', x: 3500, y: 2000, w: 439, h: 184, rot: 0, flipX: false }
+    { id: 'v1_prop', name: 'Zawor V1 test', sprite: 'p1_valve_off', layer: 'plan1', x: v1.x, y: v1.y - 18, w: 88, h: 94, rot: 0, flipX: false }
+  ], true);
+  const valveOffSxs = [];
+  const camV1 = { x: Math.max(0, v1.x - 200), y: Math.max(0, v1.y - 200), zoom: 1, viewWidth: 800, viewHeight: 600 };
+  const spyV1Off = makeGpuSpy();
+  const origDrawOff = spyV1Off.ctx.drawImage;
+  spyV1Off.ctx.drawImage = function(...args) {
+    if (args.length === 9 && args[0] && String(args[0].src).includes('kitbash_pipes')) valveOffSxs.push(args[1]);
+    return origDrawOff.apply(this, args);
+  };
+  arena2.drawBackground(spyV1Off.ctx, camV1);
+  assert.deepStrictEqual(valveOffSxs, [offFrame.sx]);
+
+  v1.isOn = true;
+  const valveOnSxs = [];
+  const spyV1On = makeGpuSpy();
+  const origDrawOn = spyV1On.ctx.drawImage;
+  spyV1On.ctx.drawImage = function(...args) {
+    if (args.length === 9 && args[0] && String(args[0].src).includes('kitbash_pipes')) valveOnSxs.push(args[1]);
+    return origDrawOn.apply(this, args);
+  };
+  arena2.drawBackground(spyV1On.ctx, camV1);
+  assert.deepStrictEqual(valveOnSxs, [onFrame.sx]);
+  resetArena2Valves();
+
+  setArena2VisualPropsForTest([
+    { id: 'p2_a', name: 'P2 Test', sprite: 'p2_pipe_h', layer: 'plan2', x: 100, y: 300, w: 500, h: 94, rot: 0, flipX: false },
+    { id: 'p2_fl', name: 'P2 Flansza', sprite: 'p2_open_flange', layer: 'plan2', x: 580, y: 300, w: 63, h: 87, rot: 0, flipX: false },
+    { id: 'p1_a', name: 'P1 Kolanko', sprite: 'p1_elbow', layer: 'plan1', x: 300, y: 400, w: 181, h: 208, rot: 90, flipX: true },
+    { id: 'p1_ds', name: 'P1 Przejscie', sprite: 'p1_depth_steep', layer: 'plan1', x: 480, y: 400, w: 212, h: 180, rot: 0, flipX: false },
+    { id: 'p1_dof', name: 'P1 Otwarty przod', sprite: 'p1_depth_open_front', layer: 'plan1', x: 660, y: 400, w: 208, h: 179, rot: 0, flipX: true },
+    { id: 'p1_dob', name: 'P1 Otwarty tyl', sprite: 'p1_depth_open_back', layer: 'plan1', x: 840, y: 400, w: 208, h: 171, rot: 180, flipX: false },
+    { id: 'p1_fl', name: 'P1 Flansza', sprite: 'p1_open_flange', layer: 'plan1', x: 1020, y: 400, w: 81, h: 112, rot: 0, flipX: false },
+    { id: 'p1_v', name: 'Zawor P1', sprite: 'p1_valve_on', layer: 'plan1', x: 600, y: 500, w: 206, h: 197, rot: 180, flipX: false },
+    { id: 'fg_a', name: 'FG Tunel', sprite: 't_pipe_h', layer: 'foreground', x: 250, y: 680, w: 711, h: 179, rot: 0, flipX: false },
+    { id: 'fg_offscreen', name: 'FG Poza ekranem', sprite: 't_hatch', layer: 'foreground', x: 3500, y: 2000, w: 439, h: 184, rot: 0, flipX: false }
   ], true);
 
   const camKit = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
@@ -880,11 +923,13 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   assert.strictEqual(fgKitSpy.counts.clip, 0, 'ZERO ctx.clip() w foreground kitbash');
   assert.strictEqual(fgKitSpy.counts.createPattern + fgKitSpy.counts.createRadialGradient + fgKitSpy.counts.createLinearGradient + fgKitSpy.getBadGpu(), 0);
 
-  // Test logiki propEditor (dodaj, kopiuj, obroc 90 z zamiana w/h, odbij, warstwa, Z-order, cofnij/ponow, eksport)
+  // Test logiki propEditor (dodaj, nazwij, kopiuj, obroc 90 z zamiana w/h, odbij, warstwa, Z-order, cofnij/ponow, eksport)
   propEditorState.undoStack.length = 0;
   propEditorState.redoStack.length = 0;
   const added = addPropAtCameraCenter('t_elbow');
   assert.ok(added && added.sprite === 't_elbow' && added.layer === 'foreground');
+  assert.strictEqual(renameSelectedProp('Tunel glowny test'), true);
+  assert.strictEqual(added.name, 'Tunel glowny test');
   const w0 = added.w;
   const h0 = added.h;
   assert.strictEqual(rotateSelectedProp90(), true);
@@ -900,6 +945,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   assert.strictEqual(shiftSelectedPropZ(-1), true);
   const exported = exportArena2VisualPropsCode([added, copy]);
   assert.ok(exported.startsWith('export const ARENA2_VISUAL_PROPS = ['));
+  assert.ok(exported.includes('Tunel glowny test'));
   assert.strictEqual(deleteSelectedProp(), true);
   assert.strictEqual(undoPropEdit(), true);
   assert.strictEqual(redoPropEdit(), true);
