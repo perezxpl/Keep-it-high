@@ -76,8 +76,23 @@ const {
   shouldRenderTunnelXrayForEntity,
   ensureArena2PipeAssets,
   setArena2PipeAssetsForTest,
-  getArena2PipeAssetsStatus
+  getArena2PipeAssetsStatus,
+  setArena2VisualPropsForTest
 } = await import('../js/arenas/arena2.js');
+const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
+const { exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
+const {
+  propEditorState,
+  addPropAtCameraCenter,
+  duplicateSelectedProp,
+  rotateSelectedProp90,
+  flipSelectedPropX,
+  cycleSelectedPropLayer,
+  shiftSelectedPropZ,
+  undoPropEdit,
+  redoPropEdit,
+  deleteSelectedProp
+} = await import('../js/arenas/arena2/propEditor.js');
 const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover, applyArena2AcidDripAvoidance } = await import('../js/botNavigation.js');
 const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
 const { hazardsState, createBarrelInstance, resetHazardsState } = await import('../js/hazards/state.js');
@@ -128,7 +143,7 @@ function makeGpuSpy() {
   const counts = {
     save: 0, restore: 0, fillRect: 0, strokeRect: 0,
     arc: 0, lineTo: 0, drawImage: 0, non9ArgDrawImage: 0,
-    clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0
+    clip: 0, rotate: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0
   };
   let badGpu = 0;
   const base = {
@@ -137,7 +152,7 @@ function makeGpuSpy() {
     restore() { counts.restore++; },
     scale() {},
     translate() {},
-    rotate() {},
+    rotate() { counts.rotate++; },
     beginPath() {},
     closePath() {},
     moveTo() {},
@@ -804,5 +819,85 @@ console.log('--- TEST 19: Zrzuty kwasu V2 i V5 (warmup 0.4s, tick 14HP/0.35s, un
   console.log('PASS: Zrzuty kwasu V2/V5, omijanie przez boty oraz audyt GPU v8 przeszly wszystkie testy.');
 }
 
+console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9-arg drawImage, 0 rotate/clip, propEditor ---');
+{
+  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 16, 'Katalog musi zawierac 16 modulow (6 tuneli + 10 rur)');
+  for (const sid of KITBASH_SPRITE_ORDER) {
+    assert.ok(KITBASH_SPRITES[sid], `Brak definicji ${sid}`);
+    for (const rot of [0, 90, 180, 270]) {
+      for (const fx of [false, true]) {
+        const fr = getKitbashSpriteFrame(sid, rot, fx);
+        assert.ok(fr && fr.sw > 0 && fr.sh > 0, `Brak pre-obroconej klatki ${sid} rot=${rot} fx=${fx}`);
+      }
+    }
+  }
+
+  const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
+  setArena2PipeAssetsForTest({
+    kitbashTunnels: makeMockImg(2020, 1960, 'assets/arena2/kitbash_tunnels.webp'),
+    kitbashPipes: makeMockImg(2044, 1940, 'assets/arena2/kitbash_pipes.webp')
+  });
+  const stKit = getArena2PipeAssetsStatus();
+  assert.strictEqual(stKit.kitbashTunnelsReady, true);
+  assert.strictEqual(stKit.kitbashPipesReady, true);
+
+  setArena2VisualPropsForTest([
+    { id: 'p2_a', sprite: 'p2_pipe_h', layer: 'plan2', x: 100, y: 300, w: 500, h: 94, rot: 0, flipX: false },
+    { id: 'p1_a', sprite: 'p1_elbow', layer: 'plan1', x: 300, y: 400, w: 181, h: 208, rot: 90, flipX: true },
+    { id: 'p1_v', sprite: 'p1_valve_on', layer: 'plan1', x: 600, y: 500, w: 206, h: 197, rot: 180, flipX: false },
+    { id: 'fg_a', sprite: 't_pipe_h', layer: 'foreground', x: 250, y: 680, w: 711, h: 179, rot: 0, flipX: false },
+    { id: 'fg_offscreen', sprite: 't_hatch', layer: 'foreground', x: 3500, y: 2000, w: 439, h: 184, rot: 0, flipX: false }
+  ], true);
+
+  const camKit = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const bgKitSpy = makeGpuSpy();
+  arena2.drawBackground(bgKitSpy.ctx, camKit);
+  assert.strictEqual(bgKitSpy.counts.save, bgKitSpy.counts.restore);
+  assert.strictEqual(bgKitSpy.counts.non9ArgDrawImage, 0);
+  assert.strictEqual(bgKitSpy.counts.drawImage, 4, 'arena2_bg (1) + plan2 (1) + plan1 (2) musza rysowac dokladnie 4 obrazy');
+  assert.strictEqual(bgKitSpy.counts.rotate, 0, 'ZERO ctx.rotate() przy rysowaniu kitbash');
+  assert.strictEqual(bgKitSpy.counts.clip, 0, 'ZERO ctx.clip() przy rysowaniu kitbash');
+  assert.strictEqual(bgKitSpy.counts.createPattern + bgKitSpy.counts.createRadialGradient + bgKitSpy.counts.createLinearGradient + bgKitSpy.getBadGpu(), 0);
+
+  const fgKitSpy = makeGpuSpy();
+  arena2.draw(fgKitSpy.ctx, camKit);
+  assert.strictEqual(fgKitSpy.counts.save, fgKitSpy.counts.restore);
+  assert.strictEqual(fgKitSpy.counts.non9ArgDrawImage, 0);
+  assert.strictEqual(fgKitSpy.counts.drawImage, 1, 'foreground (1 widoczny, 1 poza kamera pominiety przez culling)');
+  assert.strictEqual(fgKitSpy.counts.rotate, 0, 'ZERO ctx.rotate() w foreground kitbash');
+  assert.strictEqual(fgKitSpy.counts.clip, 0, 'ZERO ctx.clip() w foreground kitbash');
+  assert.strictEqual(fgKitSpy.counts.createPattern + fgKitSpy.counts.createRadialGradient + fgKitSpy.counts.createLinearGradient + fgKitSpy.getBadGpu(), 0);
+
+  // Test logiki propEditor (dodaj, kopiuj, obroc 90 z zamiana w/h, odbij, warstwa, Z-order, cofnij/ponow, eksport)
+  propEditorState.undoStack.length = 0;
+  propEditorState.redoStack.length = 0;
+  const added = addPropAtCameraCenter('t_elbow');
+  assert.ok(added && added.sprite === 't_elbow' && added.layer === 'foreground');
+  const w0 = added.w;
+  const h0 = added.h;
+  assert.strictEqual(rotateSelectedProp90(), true);
+  assert.strictEqual(added.rot, 90);
+  assert.strictEqual(added.w, h0);
+  assert.strictEqual(added.h, w0);
+  assert.strictEqual(flipSelectedPropX(), true);
+  assert.strictEqual(added.flipX, true);
+  assert.strictEqual(cycleSelectedPropLayer(), true);
+  assert.strictEqual(added.layer, 'plan2');
+  const copy = duplicateSelectedProp();
+  assert.ok(copy && copy.x === added.x + 24 && copy.y === added.y + 24);
+  assert.strictEqual(shiftSelectedPropZ(-1), true);
+  const exported = exportArena2VisualPropsCode([added, copy]);
+  assert.ok(exported.startsWith('export const ARENA2_VISUAL_PROPS = ['));
+  assert.strictEqual(deleteSelectedProp(), true);
+  assert.strictEqual(undoPropEdit(), true);
+  assert.strictEqual(redoPropEdit(), true);
+
+  setArena2VisualPropsForTest(null);
+  clearArena2KitbashDraft();
+  propEditorState.undoStack.length = 0;
+  propEditorState.redoStack.length = 0;
+  console.log('PASS: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), culling, GPU 0 rotate/clip oraz propEditor zaliczone.');
+}
+
 clearFlamethrowerState();
-console.log('\n[SUKCES] Wszystkie testy Areny 2 (v8A: geometria 2.5D v8, V1-V5 ciagi + winda DC-V1 + kwas V2/V5, render 2D, GPU) przeszly!');
+console.log('\n[SUKCES] Wszystkie testy Areny 2 (v8A/v8B/v8C: geometria, V1-V5, render 2D, kitbash, GPU) przeszly!');

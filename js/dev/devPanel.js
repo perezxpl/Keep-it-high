@@ -29,10 +29,16 @@ import {
   isCollisionPreviewEnabled,
   toggleCollisionPreview,
   isCollisionEditorEnabled,
+  setCollisionEditorEnabled,
   toggleCollisionEditor,
   registerCollisionEditorSync,
   onCollisionEditorArenaSwitch
 } from './collisionEditor.js';
+import {
+  isPropEditorEnabled,
+  setPropEditorEnabled,
+  registerPropEditorSync
+} from '../arenas/arena2/propEditor.js';
 
 export function syncDevPanelPosition() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -160,6 +166,9 @@ export const toggleArena = (e) => {
   window.activeArenaId = activeArenaId;
   sendArenaSwitch(nextArena);
   onCollisionEditorArenaSwitch();
+  if (isPropEditorEnabled() && nextArena !== 'ARENA_2') {
+    setPropEditorEnabled(false);
+  }
   syncDevArenaButtonUI();
   if (typeof window !== 'undefined' && typeof window.syncKillstreakDevArenaUI === 'function') {
     window.syncKillstreakDevArenaUI();
@@ -419,6 +428,15 @@ export function syncDevCollisionButtonUI() {
     edBtn.style.borderColor = on ? '#38bdf8' : 'rgba(56, 189, 248, 0.40)';
     edBtn.style.color = on ? '#ffffff' : '#7dd3fc';
   }
+
+  const propEdBtn = document.getElementById('dev-prop-editor-btn');
+  if (propEdBtn) {
+    const propOn = isPropEditorEnabled();
+    propEdBtn.textContent = propOn ? 'EDYTOR RUR (A2): WL' : 'EDYTOR RUR (A2): WYL';
+    propEdBtn.style.background = propOn ? 'rgba(245, 158, 11, 0.32)' : '';
+    propEdBtn.style.borderColor = propOn ? '#f59e0b' : 'rgba(245, 158, 11, 0.45)';
+    propEdBtn.style.color = propOn ? '#ffffff' : '#fcd34d';
+  }
 }
 if (typeof window !== 'undefined') {
   window.syncDevCollisionButtonUI = syncDevCollisionButtonUI;
@@ -467,6 +485,9 @@ export function initDevCollisionUI() {
     const now = Date.now();
     if (now - lastEdToggle < 250) return;
     lastEdToggle = now;
+    if (!isCollisionEditorEnabled() && isPropEditorEnabled()) {
+      setPropEditorEnabled(false);
+    }
     const on = toggleCollisionEditor();
     setDebugColliders(on || isCollisionPreviewEnabled());
     syncDevCollisionButtonUI();
@@ -474,7 +495,62 @@ export function initDevCollisionUI() {
   edBtn.addEventListener('click', handleEdToggle);
   edBtn.addEventListener('touchend', handleEdToggle);
 
+  let propEdBtn = document.getElementById('dev-prop-editor-btn');
+  if (!propEdBtn) {
+    propEdBtn = document.createElement('button');
+    propEdBtn.className = 'dev-btn';
+    propEdBtn.id = 'dev-prop-editor-btn';
+    propEdBtn.title = 'Mobilny edytor ukladania modulow rur i tuneli z flanszami (Arena 2)';
+    propEdBtn.style.fontWeight = '700';
+    colHost.appendChild(propEdBtn);
+  }
+  let lastPropToggle = 0;
+  const handlePropToggle = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastPropToggle < 250) return;
+    lastPropToggle = now;
+    const enabling = !isPropEditorEnabled();
+    if (enabling) {
+      if (isCollisionEditorEnabled()) {
+        setCollisionEditorEnabled(false);
+        setDebugColliders(isCollisionPreviewEnabled());
+      }
+      const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+      const curId = (curArena && curArena.id) ? curArena.id : (activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : ''));
+      const isA2 = (curId === 'arena-2' || curId === 'ARENA_2' || curId === 'ARENA_2_SECTOR_X' || curId === 'ARENA_2_PANDORA');
+      if (!isA2) {
+        const currentBots = (typeof window !== 'undefined' && typeof window.getActiveBots === 'function') ? window.getActiveBots() : bot;
+        switchArena('ARENA_2', player, currentBots);
+        if (typeof window !== 'undefined') window.activeArenaId = activeArenaId;
+        sendArenaSwitch('ARENA_2');
+        onCollisionEditorArenaSwitch();
+        syncDevArenaButtonUI();
+        camera.targetX = player.x - (camera.viewWidth || (W / camera.zoom)) / 2;
+        camera.x = camera.targetX;
+        camera.targetY = player.y - (camera.viewHeight || (H / camera.zoom)) * 0.72;
+        camera.y = camera.targetY;
+        clampCamera();
+      }
+      const devMenu = document.getElementById('dev-menu');
+      const devToggleBtn = document.getElementById('dev-toggle-btn');
+      if (devMenu && devMenu.classList && typeof devMenu.classList.add === 'function') {
+        devMenu.classList.add('dev-menu-hidden');
+      }
+      if (devToggleBtn && devToggleBtn.classList && typeof devToggleBtn.classList.remove === 'function') {
+        devToggleBtn.classList.remove('active');
+      }
+      updateCursorVisibility();
+    }
+    setPropEditorEnabled(enabling);
+    syncDevCollisionButtonUI();
+  };
+  propEdBtn.addEventListener('click', handlePropToggle);
+  propEdBtn.addEventListener('touchend', handlePropToggle);
+
   registerCollisionEditorSync(syncDevCollisionButtonUI);
+  registerPropEditorSync(syncDevCollisionButtonUI);
   syncDevCollisionButtonUI();
 }
 

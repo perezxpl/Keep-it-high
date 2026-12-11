@@ -32,6 +32,16 @@ import {
 import {
   drawSubmergedAcidSkeletons
 } from './submergedSkeletons.js';
+import {
+  KITBASH_ATLAS_URLS,
+  getKitbashSpriteDef,
+  getKitbashSpriteFrame
+} from './kitbashCatalog.js';
+import {
+  getActiveArena2VisualProps,
+  shouldHideLegacyArena2Pipes,
+  setArena2VisualPropsForTest
+} from './visualProps.js';
 
 export {
   drawArena2Background,
@@ -41,7 +51,8 @@ export {
   drawSewerPipes,
   drawSewerImpacts,
   ARENA_2_SEWER_PIPES,
-  drawSubmergedAcidSkeletons
+  drawSubmergedAcidSkeletons,
+  setArena2VisualPropsForTest
 };
 
 const WORLD_W = ARENA_2_CONFIG.width || 4000;
@@ -73,6 +84,8 @@ const _pipeAssets = {
   tunnelClosedV: null,
   tunnelElbows: null,
   tunnelCapsHoles: null,
+  kitbashTunnels: null,
+  kitbashPipes: null,
   initDone: false
 };
 
@@ -86,7 +99,9 @@ const _pipeAssetsStatus = {
   tunnelClosedHReady: false,
   tunnelClosedVReady: false,
   tunnelElbowsReady: false,
-  tunnelCapsHolesReady: false
+  tunnelCapsHolesReady: false,
+  kitbashTunnelsReady: false,
+  kitbashPipesReady: false
 };
 
 const FITTING_ATLAS_MAP = {
@@ -150,6 +165,8 @@ export function ensureArena2PipeAssets() {
   _pipeAssets.tunnelClosedV = loadPipeImage(PIPE_ASSET_URLS.tunnelClosedV);
   _pipeAssets.tunnelElbows = loadPipeImage(PIPE_ASSET_URLS.tunnelElbows);
   _pipeAssets.tunnelCapsHoles = loadPipeImage(PIPE_ASSET_URLS.tunnelCapsHoles);
+  _pipeAssets.kitbashTunnels = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_tunnels);
+  _pipeAssets.kitbashPipes = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes);
 }
 
 export function setArena2PipeAssetsForTest(overrides) {
@@ -165,6 +182,8 @@ export function setArena2PipeAssetsForTest(overrides) {
     _pipeAssets.tunnelClosedV = null;
     _pipeAssets.tunnelElbows = null;
     _pipeAssets.tunnelCapsHoles = null;
+    _pipeAssets.kitbashTunnels = null;
+    _pipeAssets.kitbashPipes = null;
     return;
   }
   if (overrides && typeof overrides === 'object') {
@@ -174,6 +193,8 @@ export function setArena2PipeAssetsForTest(overrides) {
       const k = keys[i];
       if (k in overrides) _pipeAssets[k] = overrides[k];
     }
+    if ('kitbashTunnels' in overrides) _pipeAssets.kitbashTunnels = overrides.kitbashTunnels;
+    if ('kitbashPipes' in overrides) _pipeAssets.kitbashPipes = overrides.kitbashPipes;
   }
 }
 
@@ -188,6 +209,8 @@ export function getArena2PipeAssetsStatus() {
   _pipeAssetsStatus.tunnelClosedVReady = isImgReady(_pipeAssets.tunnelClosedV);
   _pipeAssetsStatus.tunnelElbowsReady = isImgReady(_pipeAssets.tunnelElbows);
   _pipeAssetsStatus.tunnelCapsHolesReady = isImgReady(_pipeAssets.tunnelCapsHoles);
+  _pipeAssetsStatus.kitbashTunnelsReady = isImgReady(_pipeAssets.kitbashTunnels);
+  _pipeAssetsStatus.kitbashPipesReady = isImgReady(_pipeAssets.kitbashPipes);
   return _pipeAssetsStatus;
 }
 
@@ -567,6 +590,66 @@ function drawV8Valves(ctx, valveStates, b) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, drawY - 8);
+  }
+}
+
+function drawV8ValveIndicators(ctx, valveStates, b) {
+  for (let i = 0; i < valveStates.length; i++) {
+    const v = valveStates[i];
+    const drawY = v.y + v.h - 76;
+    if (!isRectVisible(v.x - 8, drawY - 24, v.w + 16, 76 + 32, b)) continue;
+
+    const isOn = !!v.isOn;
+    if (v.flashTimer > 0) {
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(v.x + 0.5, drawY + 0.5, 87, 75);
+    }
+
+    ctx.fillStyle = isOn ? '#2dd4bf' : '#ef4444';
+    ctx.fillRect(v.x + 38, drawY + 34, 12, 8);
+
+    if (v.cooldown > 0) {
+      const cdDur = v.toggleCooldown || 1.5;
+      const ratio = Math.max(0, Math.min(1, v.cooldown / cdDur));
+      ctx.fillStyle = '#120e0b';
+      ctx.fillRect(v.x + 8, drawY - 6, 72, 3);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(v.x + 8, drawY - 6, 72 * ratio, 3);
+    }
+
+    ctx.font = '900 10px monospace';
+    ctx.fillStyle = isOn ? '#2dd4bf' : '#f87171';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, drawY - 8);
+  }
+}
+
+function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
+  if (!props || props.length === 0) return;
+  const imgT = _pipeAssets.kitbashTunnels;
+  const imgP = _pipeAssets.kitbashPipes;
+  const hasT = isImgReady(imgT);
+  const hasP = isImgReady(imgP);
+
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || p.layer !== targetLayer) continue;
+    if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
+
+    const def = getKitbashSpriteDef(p.sprite);
+    if (!def) continue;
+    const frame = getKitbashSpriteFrame(p.sprite, p.rot, p.flipX);
+    if (!frame) continue;
+
+    const atlasImg = def.atlas === 'kitbash_tunnels' ? (hasT ? imgT : null) : (hasP ? imgP : null);
+    if (atlasImg) {
+      ctx.drawImage(atlasImg, frame.sx, frame.sy, frame.sw, frame.sh, p.x, p.y, p.w, p.h);
+    } else {
+      const baseC = targetLayer === 'plan2' ? '#2c3833' : (targetLayer === 'foreground' ? '#473b31' : '#5a4a3c');
+      drawFallbackCastIronRect(ctx, p.x, p.y, p.w, p.h, baseC, '#8c755e', '#171310', p.h > p.w);
+    }
   }
 }
 
@@ -1166,13 +1249,24 @@ export function drawArena2Architecture(ctx, camera) {
   try {
     ctx.globalAlpha = 1.0;
     const b = getArena2RenderBounds(ctx, camera);
+    const kitbashProps = getActiveArena2VisualProps();
+    const hideLegacy = shouldHideLegacyArena2Pipes();
 
-    drawV8Plan2Pipes(ctx, ARENA_2_LABYRINTH_V8.plan2Pipes, b);
-    drawV8TunnelEntranceShadows(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
-    drawV8Plan1PipesAndFloor(ctx, ARENA_2_LABYRINTH_V8.plan1Pipes, b);
-    drawV8Fittings(ctx, ARENA_2_LABYRINTH_V8.fittings, b);
-    drawV8Breaches(ctx, ARENA_2_LABYRINTH_V8.breaches, b);
-    drawV8Valves(ctx, ARENA_2_VALVE_STATES, b);
+    drawArena2KitbashLayer(ctx, kitbashProps, 'plan2', b);
+    if (!hideLegacy) {
+      drawV8Plan2Pipes(ctx, ARENA_2_LABYRINTH_V8.plan2Pipes, b);
+      drawV8TunnelEntranceShadows(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
+    }
+
+    drawArena2KitbashLayer(ctx, kitbashProps, 'plan1', b);
+    if (!hideLegacy) {
+      drawV8Plan1PipesAndFloor(ctx, ARENA_2_LABYRINTH_V8.plan1Pipes, b);
+      drawV8Fittings(ctx, ARENA_2_LABYRINTH_V8.fittings, b);
+      drawV8Breaches(ctx, ARENA_2_LABYRINTH_V8.breaches, b);
+      drawV8Valves(ctx, ARENA_2_VALVE_STATES, b);
+    } else {
+      drawV8ValveIndicators(ctx, ARENA_2_VALVE_STATES, b);
+    }
     drawV8AcidDrips(ctx, ARENA_2_VALVE_STATES, b);
   } finally {
     ctx.restore();
@@ -1187,13 +1281,21 @@ export function drawArena2Foreground(ctx, camera, localPlayerOverride = null) {
   try {
     ctx.globalAlpha = 1.0;
     const b = getArena2RenderBounds(ctx, camera);
+    const kitbashProps = getActiveArena2VisualProps();
+    const hideLegacy = shouldHideLegacyArena2Pipes();
 
-    drawV8ClosedTunnelsForeground(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
+    if (!hideLegacy) {
+      drawV8ClosedTunnelsForeground(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
+    }
+    drawArena2KitbashLayer(ctx, kitbashProps, 'foreground', b);
     drawV8ForegroundAirZones(ctx, ARENA_2_VALVE_STATES, b);
 
     const lp = resolveLocalPlayerForTunnelXray(localPlayerOverride);
     if (shouldRenderTunnelXrayForEntity(lp, lp, ARENA_2_LABYRINTH_V8.tunnelSegments)) {
       drawLocalPlayerTunnelXray(ctx, lp);
+    }
+    if (typeof window !== 'undefined' && typeof window._drawArena2PropEditorOverlay === 'function') {
+      window._drawArena2PropEditorOverlay(ctx, b);
     }
   } finally {
     ctx.restore();
