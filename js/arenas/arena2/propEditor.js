@@ -138,8 +138,8 @@ function initWorkingProps() {
 }
 
 function persistDraft() {
-  arena2KitbashState.draftProps = _props;
   saveArena2KitbashDraft(_props, arena2KitbashState.hideLegacyPipes);
+  arena2KitbashState.draftProps = _props;
 }
 
 function findItemIndexById(id) {
@@ -509,7 +509,8 @@ function onCanvasPointerDown(e) {
       return;
     }
 
-    if (wPos.x >= sel.x && wPos.x <= sel.x + sel.w && wPos.y >= sel.y && wPos.y <= sel.y + sel.h) {
+    const selPad = 8 / ((camera && camera.zoom > 0) ? camera.zoom : 1);
+    if (wPos.x >= sel.x - selPad && wPos.x <= sel.x + sel.w + selPad && wPos.y >= sel.y - selPad && wPos.y <= sel.y + sel.h + selPad) {
       pushUndoSnapshot();
       _gesture = {
         kind: 'move',

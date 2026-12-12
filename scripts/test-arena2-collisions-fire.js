@@ -80,7 +80,7 @@ const {
   setArena2VisualPropsForTest
 } = await import('../js/arenas/arena2.js');
 const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
-const { ARENA2_VISUAL_PROPS, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
+const { ARENA2_VISUAL_PROPS, getActiveArena2VisualProps, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
 const {
   propEditorState,
   addPropAtCameraCenter,
@@ -891,6 +891,11 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   propEditorState.redoStack.length = 0;
   const added = addPropAtCameraCenter('cu_elbow');
   assert.ok(added && added.sprite === 'cu_elbow' && added.layer === 'plan1');
+  setArena2VisualPropsForTest(null);
+  const activePropsLive = getActiveArena2VisualProps();
+  assert.ok(activePropsLive.includes(added), 'Podglad na zywo: getActiveArena2VisualProps() musi wskazywac ten sam obiekt co edytor przed puszczeniem palca');
+  added.x += 12;
+  assert.strictEqual(activePropsLive[activePropsLive.length - 1].x, added.x);
   assert.strictEqual(renameSelectedProp('Kolanko testowe'), true);
   assert.strictEqual(added.name, 'Kolanko testowe');
   const w0 = added.w;
