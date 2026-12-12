@@ -84,9 +84,8 @@ const _pipeAssets = {
   tunnelClosedV: null,
   tunnelElbows: null,
   tunnelCapsHoles: null,
-  kitbashTunnels: null,
-  kitbashPipes: null,
-  kitbashConnectors: null,
+  kitbashBasic: null,
+  kitbashDamaged: null,
   initDone: false
 };
 
@@ -101,9 +100,8 @@ const _pipeAssetsStatus = {
   tunnelClosedVReady: false,
   tunnelElbowsReady: false,
   tunnelCapsHolesReady: false,
-  kitbashTunnelsReady: false,
-  kitbashPipesReady: false,
-  kitbashConnectorsReady: false
+  kitbashBasicReady: false,
+  kitbashDamagedReady: false
 };
 
 const FITTING_ATLAS_MAP = {
@@ -167,9 +165,8 @@ export function ensureArena2PipeAssets() {
   _pipeAssets.tunnelClosedV = loadPipeImage(PIPE_ASSET_URLS.tunnelClosedV);
   _pipeAssets.tunnelElbows = loadPipeImage(PIPE_ASSET_URLS.tunnelElbows);
   _pipeAssets.tunnelCapsHoles = loadPipeImage(PIPE_ASSET_URLS.tunnelCapsHoles);
-  _pipeAssets.kitbashTunnels = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_tunnels);
-  _pipeAssets.kitbashPipes = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes);
-  _pipeAssets.kitbashConnectors = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_connectors);
+  _pipeAssets.kitbashBasic = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_basic);
+  _pipeAssets.kitbashDamaged = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_damaged);
 }
 
 export function setArena2PipeAssetsForTest(overrides) {
@@ -185,9 +182,8 @@ export function setArena2PipeAssetsForTest(overrides) {
     _pipeAssets.tunnelClosedV = null;
     _pipeAssets.tunnelElbows = null;
     _pipeAssets.tunnelCapsHoles = null;
-    _pipeAssets.kitbashTunnels = null;
-    _pipeAssets.kitbashPipes = null;
-    _pipeAssets.kitbashConnectors = null;
+    _pipeAssets.kitbashBasic = null;
+    _pipeAssets.kitbashDamaged = null;
     return;
   }
   if (overrides && typeof overrides === 'object') {
@@ -197,9 +193,8 @@ export function setArena2PipeAssetsForTest(overrides) {
       const k = keys[i];
       if (k in overrides) _pipeAssets[k] = overrides[k];
     }
-    if ('kitbashTunnels' in overrides) _pipeAssets.kitbashTunnels = overrides.kitbashTunnels;
-    if ('kitbashPipes' in overrides) _pipeAssets.kitbashPipes = overrides.kitbashPipes;
-    if ('kitbashConnectors' in overrides) _pipeAssets.kitbashConnectors = overrides.kitbashConnectors;
+    if ('kitbashBasic' in overrides) _pipeAssets.kitbashBasic = overrides.kitbashBasic;
+    if ('kitbashDamaged' in overrides) _pipeAssets.kitbashDamaged = overrides.kitbashDamaged;
   }
 }
 
@@ -214,9 +209,8 @@ export function getArena2PipeAssetsStatus() {
   _pipeAssetsStatus.tunnelClosedVReady = isImgReady(_pipeAssets.tunnelClosedV);
   _pipeAssetsStatus.tunnelElbowsReady = isImgReady(_pipeAssets.tunnelElbows);
   _pipeAssetsStatus.tunnelCapsHolesReady = isImgReady(_pipeAssets.tunnelCapsHoles);
-  _pipeAssetsStatus.kitbashTunnelsReady = isImgReady(_pipeAssets.kitbashTunnels);
-  _pipeAssetsStatus.kitbashPipesReady = isImgReady(_pipeAssets.kitbashPipes);
-  _pipeAssetsStatus.kitbashConnectorsReady = isImgReady(_pipeAssets.kitbashConnectors);
+  _pipeAssetsStatus.kitbashBasicReady = isImgReady(_pipeAssets.kitbashBasic);
+  _pipeAssetsStatus.kitbashDamagedReady = isImgReady(_pipeAssets.kitbashDamaged);
   return _pipeAssetsStatus;
 }
 
@@ -632,57 +626,26 @@ function drawV8ValveIndicators(ctx, valveStates, b) {
   }
 }
 
-function findMatchingValveState(x, y, w, h) {
-  const cx = x + w * 0.5;
-  const cy = y + h * 0.5;
-  let best = null;
-  let bestD2 = 64 * 64;
-  for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
-    const v = ARENA_2_VALVE_STATES[i];
-    if (!v) continue;
-    const vx = v.x + (v.w || 88) * 0.5;
-    const vy = v.y + (v.h || 76) * 0.5;
-    const dx = cx - vx;
-    const dy = cy - vy;
-    const d2 = dx * dx + dy * dy;
-    if (d2 <= bestD2) {
-      bestD2 = d2;
-      best = v;
-    }
-  }
-  return best;
-}
-
 function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
   if (!props || props.length === 0) return;
-  const imgT = _pipeAssets.kitbashTunnels;
-  const imgP = _pipeAssets.kitbashPipes;
-  const imgC = _pipeAssets.kitbashConnectors;
-  const hasT = isImgReady(imgT);
-  const hasP = isImgReady(imgP);
-  const hasC = isImgReady(imgC);
+  const imgB = _pipeAssets.kitbashBasic;
+  const imgD = _pipeAssets.kitbashDamaged;
+  const hasB = isImgReady(imgB);
+  const hasD = isImgReady(imgD);
 
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
     if (!p || p.layer !== targetLayer) continue;
     if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
 
-    let spriteId = p.sprite;
-    if (spriteId === 'p1_valve_off' || spriteId === 'p1_valve_on') {
-      const liveValve = findMatchingValveState(p.x, p.y, p.w, p.h);
-      if (liveValve) spriteId = liveValve.isOn ? 'p1_valve_on' : 'p1_valve_off';
-    }
-
-    const def = getKitbashSpriteDef(spriteId);
+    const def = getKitbashSpriteDef(p.sprite);
     if (!def) continue;
-    const frame = getKitbashSpriteFrame(spriteId, p.rot, p.flipX);
+    const frame = getKitbashSpriteFrame(p.sprite, p.rot, p.flipX);
     if (!frame) continue;
 
-    const atlasImg = def.atlas === 'kitbash_tunnels'
-      ? (hasT ? imgT : null)
-      : (def.atlas === 'kitbash_connectors'
-        ? (hasC ? imgC : null)
-        : (hasP ? imgP : null));
+    const atlasImg = def.atlas === 'kitbash_pipes_damaged'
+      ? (hasD ? imgD : null)
+      : (hasB ? imgB : null);
     if (atlasImg) {
       ctx.drawImage(atlasImg, frame.sx, frame.sy, frame.sw, frame.sh, p.x, p.y, p.w, p.h);
     } else {

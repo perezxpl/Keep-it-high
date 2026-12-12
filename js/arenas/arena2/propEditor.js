@@ -35,7 +35,7 @@ const WORLD_H = ARENA_2_CONFIG.height || 2400;
 const MAX_UNDO_STEPS = 64;
 const LAYER_CYCLE = ['plan2', 'plan1', 'foreground'];
 const LAYER_SHORT = { plan2: 'P2', plan1: 'P1', foreground: 'FG' };
-const CATEGORY_TABS = ['TUNELE', 'PLAN 1', 'PLAN 2', 'LACZNIKI'];
+const CATEGORY_TABS = ['WSZYSTKIE', 'MIEDZ', 'STAL', 'USZKODZONE', 'ZLACZA'];
 
 export const propEditorState = {
   enabled: false,
@@ -44,7 +44,7 @@ export const propEditorState = {
   freeScale: false,
   sliderMode: 'SCALE', // 'SCALE' | 'OFFSET_X' | 'OFFSET_Y'
   pickerOpen: false,
-  pickerCategory: 'TUNELE',
+  pickerCategory: 'WSZYSTKIE',
   listOpen: false,
   listLayer: 'all',
   listQuery: '',
@@ -56,7 +56,7 @@ export const propEditorState = {
 
 const _syncCallbacks = new Set();
 const _activePointers = new Map();
-const _atlasImgs = { kitbash_tunnels: null, kitbash_pipes: null, kitbash_connectors: null };
+const _atlasImgs = { kitbash_pipes_basic: null, kitbash_pipes_damaged: null };
 
 let _props = [];
 let _gesture = null; // { kind: 'move' | 'handle' | 'pan' | 'pinch', ... }
@@ -100,23 +100,17 @@ export function isPropEditorEnabled() {
 
 function ensureAtlasImages() {
   if (typeof Image === 'undefined') return;
-  if (!_atlasImgs.kitbash_tunnels) {
-    const imgT = new Image();
-    imgT.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
-    imgT.src = KITBASH_ATLAS_URLS.kitbash_tunnels;
-    _atlasImgs.kitbash_tunnels = imgT;
+  if (!_atlasImgs.kitbash_pipes_basic) {
+    const imgB = new Image();
+    imgB.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
+    imgB.src = KITBASH_ATLAS_URLS.kitbash_pipes_basic;
+    _atlasImgs.kitbash_pipes_basic = imgB;
   }
-  if (!_atlasImgs.kitbash_pipes) {
-    const imgP = new Image();
-    imgP.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
-    imgP.src = KITBASH_ATLAS_URLS.kitbash_pipes;
-    _atlasImgs.kitbash_pipes = imgP;
-  }
-  if (!_atlasImgs.kitbash_connectors) {
-    const imgC = new Image();
-    imgC.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
-    imgC.src = KITBASH_ATLAS_URLS.kitbash_connectors;
-    _atlasImgs.kitbash_connectors = imgC;
+  if (!_atlasImgs.kitbash_pipes_damaged) {
+    const imgD = new Image();
+    imgD.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
+    imgD.src = KITBASH_ATLAS_URLS.kitbash_pipes_damaged;
+    _atlasImgs.kitbash_pipes_damaged = imgD;
   }
 }
 
@@ -1151,7 +1145,8 @@ function renderPickerDrawer() {
   for (let i = 0; i < KITBASH_SPRITE_ORDER.length; i++) {
     const sid = KITBASH_SPRITE_ORDER[i];
     const def = KITBASH_SPRITES[sid];
-    if (!def || def.group !== propEditorState.pickerCategory) continue;
+    if (!def) continue;
+    if (propEditorState.pickerCategory !== 'WSZYSTKIE' && def.group !== propEditorState.pickerCategory) continue;
 
     const card = document.createElement('button');
     card.type = 'button';
