@@ -832,6 +832,10 @@ export function drawArena2PropEditorOverlay(ctx, b) {
   const sel = findItemById(propEditorState.selectedId);
   if (!sel) return;
 
+  if (_rulerDrag || (_gesture && (_gesture.kind === 'move' || _gesture.kind === 'handle'))) {
+    return;
+  }
+
   const zoom = (camera && camera.zoom > 0) ? camera.zoom : 1;
   const lineW = 1.0 / zoom;
   const handleR = 4.5 / zoom;
