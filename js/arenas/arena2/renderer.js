@@ -86,6 +86,7 @@ const _pipeAssets = {
   tunnelCapsHoles: null,
   kitbashBasic: null,
   kitbashDamaged: null,
+  kitbashFittings: null,
   initDone: false
 };
 
@@ -101,7 +102,8 @@ const _pipeAssetsStatus = {
   tunnelElbowsReady: false,
   tunnelCapsHolesReady: false,
   kitbashBasicReady: false,
-  kitbashDamagedReady: false
+  kitbashDamagedReady: false,
+  kitbashFittingsReady: false
 };
 
 const FITTING_ATLAS_MAP = {
@@ -167,6 +169,7 @@ export function ensureArena2PipeAssets() {
   _pipeAssets.tunnelCapsHoles = loadPipeImage(PIPE_ASSET_URLS.tunnelCapsHoles);
   _pipeAssets.kitbashBasic = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_basic);
   _pipeAssets.kitbashDamaged = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_damaged);
+  _pipeAssets.kitbashFittings = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_fittings);
 }
 
 export function setArena2PipeAssetsForTest(overrides) {
@@ -184,6 +187,7 @@ export function setArena2PipeAssetsForTest(overrides) {
     _pipeAssets.tunnelCapsHoles = null;
     _pipeAssets.kitbashBasic = null;
     _pipeAssets.kitbashDamaged = null;
+    _pipeAssets.kitbashFittings = null;
     return;
   }
   if (overrides && typeof overrides === 'object') {
@@ -195,6 +199,7 @@ export function setArena2PipeAssetsForTest(overrides) {
     }
     if ('kitbashBasic' in overrides) _pipeAssets.kitbashBasic = overrides.kitbashBasic;
     if ('kitbashDamaged' in overrides) _pipeAssets.kitbashDamaged = overrides.kitbashDamaged;
+    if ('kitbashFittings' in overrides) _pipeAssets.kitbashFittings = overrides.kitbashFittings;
   }
 }
 
@@ -211,6 +216,7 @@ export function getArena2PipeAssetsStatus() {
   _pipeAssetsStatus.tunnelCapsHolesReady = isImgReady(_pipeAssets.tunnelCapsHoles);
   _pipeAssetsStatus.kitbashBasicReady = isImgReady(_pipeAssets.kitbashBasic);
   _pipeAssetsStatus.kitbashDamagedReady = isImgReady(_pipeAssets.kitbashDamaged);
+  _pipeAssetsStatus.kitbashFittingsReady = isImgReady(_pipeAssets.kitbashFittings);
   return _pipeAssetsStatus;
 }
 
@@ -630,8 +636,10 @@ function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
   if (!props || props.length === 0) return;
   const imgB = _pipeAssets.kitbashBasic;
   const imgD = _pipeAssets.kitbashDamaged;
+  const imgF = _pipeAssets.kitbashFittings;
   const hasB = isImgReady(imgB);
   const hasD = isImgReady(imgD);
+  const hasF = isImgReady(imgF);
 
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
@@ -645,7 +653,9 @@ function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
 
     const atlasImg = def.atlas === 'kitbash_pipes_damaged'
       ? (hasD ? imgD : null)
-      : (hasB ? imgB : null);
+      : (def.atlas === 'kitbash_pipes_fittings'
+        ? (hasF ? imgF : null)
+        : (hasB ? imgB : null));
     if (atlasImg) {
       ctx.drawImage(atlasImg, frame.sx, frame.sy, frame.sw, frame.sh, p.x, p.y, p.w, p.h);
     } else {

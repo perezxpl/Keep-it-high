@@ -6,7 +6,8 @@
 
 export const KITBASH_ATLAS_URLS = {
   kitbash_pipes_basic: 'assets/arena2/kitbash_pipes_basic.webp',
-  kitbash_pipes_damaged: 'assets/arena2/kitbash_pipes_damaged.webp'
+  kitbash_pipes_damaged: 'assets/arena2/kitbash_pipes_damaged.webp',
+  kitbash_pipes_fittings: 'assets/arena2/kitbash_pipes_fittings.webp'
 };
 
 export const KITBASH_ATLAS_INFO = {
@@ -19,6 +20,11 @@ export const KITBASH_ATLAS_INFO = {
     "width": 1939,
     "height": 1232,
     "bytes": 432802
+  },
+  "kitbash_pipes_fittings": {
+      "width": 1992,
+      "height": 463,
+      "bytes": 253898
   }
 };
 
@@ -36,7 +42,15 @@ export const KITBASH_SPRITE_ORDER = [
   "cu_rupture_end",
   "cu_breach_top",
   "cu_breach_bot",
-  "st_rupture_end"
+  "st_rupture_end",
+  "cu_weld_ring",
+  "cu_collar_riveted",
+  "cu_band_clamp",
+  "cu_end_cap",
+  "st_weld_ring",
+  "st_collar_riveted",
+  "st_band_clamp",
+  "st_end_cap"
 ];
 
 export const KITBASH_SPRITES = {
@@ -234,6 +248,118 @@ export const KITBASH_SPRITES = {
       "180_fx": { "sx": 1276, "sy": 1108, "sw": 420, "sh": 120 },
       "270": { "sx": 1292, "sy": 4, "sw": 120, "sh": 420 },
       "270_fx": { "sx": 1416, "sy": 4, "sw": 120, "sh": 420 }
+    }
+  },
+  "cu_weld_ring": {
+    "id": "cu_weld_ring", "label": "Spaw Miedz", "group": "ZLACZA",
+    "defaultLayer": "plan1", "atlas": "kitbash_pipes_fittings", "defaultW": 26, "defaultH": 106,
+    "frames": {
+      "0": { "sx": 128, "sy": 176, "sw": 34, "sh": 138 },
+      "0_fx": { "sx": 166, "sy": 176, "sw": 34, "sh": 138 },
+      "90": { "sx": 348, "sy": 400, "sw": 138, "sh": 34 },
+      "90_fx": { "sx": 490, "sy": 400, "sw": 138, "sh": 34 },
+      "180": { "sx": 204, "sy": 176, "sw": 34, "sh": 138 },
+      "180_fx": { "sx": 242, "sy": 176, "sw": 34, "sh": 138 },
+      "270": { "sx": 632, "sy": 400, "sw": 138, "sh": 34 },
+      "270_fx": { "sx": 774, "sy": 400, "sw": 138, "sh": 34 }
+    }
+  },
+  "cu_collar_riveted": {
+    "id": "cu_collar_riveted", "label": "Mufa Miedz", "group": "ZLACZA",
+    "defaultLayer": "plan1", "atlas": "kitbash_pipes_fittings", "defaultW": 92, "defaultH": 110,
+    "frames": {
+      "0": { "sx": 1124, "sy": 4, "sw": 120, "sh": 143 },
+      "0_fx": { "sx": 1248, "sy": 4, "sw": 120, "sh": 143 },
+      "90": { "sx": 432, "sy": 176, "sw": 143, "sh": 120 },
+      "90_fx": { "sx": 579, "sy": 176, "sw": 143, "sh": 120 },
+      "180": { "sx": 1372, "sy": 4, "sw": 120, "sh": 143 },
+      "180_fx": { "sx": 1496, "sy": 4, "sw": 120, "sh": 143 },
+      "270": { "sx": 726, "sy": 176, "sw": 143, "sh": 120 },
+      "270_fx": { "sx": 873, "sy": 176, "sw": 143, "sh": 120 }
+    }
+  },
+  "cu_band_clamp": {
+    "id": "cu_band_clamp", "label": "Opaska Miedz", "group": "ZLACZA",
+    "defaultLayer": "plan1", "atlas": "kitbash_pipes_fittings", "defaultW": 45, "defaultH": 129,
+    "frames": {
+      "0": { "sx": 4, "sy": 4, "sw": 59, "sh": 168 },
+      "0_fx": { "sx": 67, "sy": 4, "sw": 59, "sh": 168 },
+      "90": { "sx": 934, "sy": 323, "sw": 168, "sh": 59 },
+      "90_fx": { "sx": 1106, "sy": 323, "sw": 168, "sh": 59 },
+      "180": { "sx": 130, "sy": 4, "sw": 59, "sh": 168 },
+      "180_fx": { "sx": 193, "sy": 4, "sw": 59, "sh": 168 },
+      "270": { "sx": 1278, "sy": 323, "sw": 168, "sh": 59 },
+      "270_fx": { "sx": 1450, "sy": 323, "sw": 168, "sh": 59 }
+    }
+  },
+  "cu_end_cap": {
+    "id": "cu_end_cap", "label": "Zaslepka Miedz", "group": "ZLACZA",
+    "defaultLayer": "plan1", "atlas": "kitbash_pipes_fittings", "defaultW": 56, "defaultH": 116,
+    "frames": {
+      "0": { "sx": 508, "sy": 4, "sw": 73, "sh": 151 },
+      "0_fx": { "sx": 585, "sy": 4, "sw": 73, "sh": 151 },
+      "90": { "sx": 1608, "sy": 176, "sw": 151, "sh": 73 },
+      "90_fx": { "sx": 1763, "sy": 176, "sw": 151, "sh": 73 },
+      "180": { "sx": 662, "sy": 4, "sw": 73, "sh": 151 },
+      "180_fx": { "sx": 739, "sy": 4, "sw": 73, "sh": 151 },
+      "270": { "sx": 4, "sy": 323, "sw": 151, "sh": 73 },
+      "270_fx": { "sx": 159, "sy": 323, "sw": 151, "sh": 73 }
+    }
+  },
+  "st_weld_ring": {
+    "id": "st_weld_ring", "label": "Spaw Stal", "group": "ZLACZA",
+    "defaultLayer": "plan2", "atlas": "kitbash_pipes_fittings", "defaultW": 26, "defaultH": 106,
+    "frames": {
+      "0": { "sx": 280, "sy": 176, "sw": 34, "sh": 138 },
+      "0_fx": { "sx": 318, "sy": 176, "sw": 34, "sh": 138 },
+      "90": { "sx": 916, "sy": 400, "sw": 138, "sh": 34 },
+      "90_fx": { "sx": 1058, "sy": 400, "sw": 138, "sh": 34 },
+      "180": { "sx": 356, "sy": 176, "sw": 34, "sh": 138 },
+      "180_fx": { "sx": 394, "sy": 176, "sw": 34, "sh": 138 },
+      "270": { "sx": 1200, "sy": 400, "sw": 138, "sh": 34 },
+      "270_fx": { "sx": 1342, "sy": 400, "sw": 138, "sh": 34 }
+    }
+  },
+  "st_collar_riveted": {
+    "id": "st_collar_riveted", "label": "Mufa Stal", "group": "ZLACZA",
+    "defaultLayer": "plan2", "atlas": "kitbash_pipes_fittings", "defaultW": 92, "defaultH": 110,
+    "frames": {
+      "0": { "sx": 1620, "sy": 4, "sw": 120, "sh": 143 },
+      "0_fx": { "sx": 1744, "sy": 4, "sw": 120, "sh": 143 },
+      "90": { "sx": 1020, "sy": 176, "sw": 143, "sh": 120 },
+      "90_fx": { "sx": 1167, "sy": 176, "sw": 143, "sh": 120 },
+      "180": { "sx": 1868, "sy": 4, "sw": 120, "sh": 143 },
+      "180_fx": { "sx": 4, "sy": 176, "sw": 120, "sh": 143 },
+      "270": { "sx": 1314, "sy": 176, "sw": 143, "sh": 120 },
+      "270_fx": { "sx": 1461, "sy": 176, "sw": 143, "sh": 120 }
+    }
+  },
+  "st_band_clamp": {
+    "id": "st_band_clamp", "label": "Opaska Stal", "group": "ZLACZA",
+    "defaultLayer": "plan2", "atlas": "kitbash_pipes_fittings", "defaultW": 45, "defaultH": 129,
+    "frames": {
+      "0": { "sx": 256, "sy": 4, "sw": 59, "sh": 168 },
+      "0_fx": { "sx": 319, "sy": 4, "sw": 59, "sh": 168 },
+      "90": { "sx": 1622, "sy": 323, "sw": 168, "sh": 59 },
+      "90_fx": { "sx": 1794, "sy": 323, "sw": 168, "sh": 59 },
+      "180": { "sx": 382, "sy": 4, "sw": 59, "sh": 168 },
+      "180_fx": { "sx": 445, "sy": 4, "sw": 59, "sh": 168 },
+      "270": { "sx": 4, "sy": 400, "sw": 168, "sh": 59 },
+      "270_fx": { "sx": 176, "sy": 400, "sw": 168, "sh": 59 }
+    }
+  },
+  "st_end_cap": {
+    "id": "st_end_cap", "label": "Zaslepka Stal", "group": "ZLACZA",
+    "defaultLayer": "plan2", "atlas": "kitbash_pipes_fittings", "defaultW": 56, "defaultH": 116,
+    "frames": {
+      "0": { "sx": 816, "sy": 4, "sw": 73, "sh": 151 },
+      "0_fx": { "sx": 893, "sy": 4, "sw": 73, "sh": 151 },
+      "90": { "sx": 314, "sy": 323, "sw": 151, "sh": 73 },
+      "90_fx": { "sx": 469, "sy": 323, "sw": 151, "sh": 73 },
+      "180": { "sx": 970, "sy": 4, "sw": 73, "sh": 151 },
+      "180_fx": { "sx": 1047, "sy": 4, "sw": 73, "sh": 151 },
+      "270": { "sx": 624, "sy": 323, "sw": 151, "sh": 73 },
+      "270_fx": { "sx": 779, "sy": 323, "sw": 151, "sh": 73 }
     }
   }
 };

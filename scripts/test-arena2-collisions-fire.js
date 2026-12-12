@@ -830,7 +830,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
     'weld_ring', 'cu_clamp', 'st_clamp', 'cu_flange',
     'cu_rupture_end', 'cu_breach_top', 'cu_breach_bot', 'st_rupture_end'
   ];
-  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 14, 'Katalog musi zawierac dokladnie 14 nowych modulow z 2 arkuszy');
+  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 22, 'Katalog musi zawierac 22 moduly (14 bazowych/uszkodzonych + 8 nowych obejm/spoin)');
   for (const cid of expectedIds) {
     assert.ok(KITBASH_SPRITES[cid], `Brak nowego modulu ${cid}`);
   }
@@ -848,11 +848,13 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
   setArena2PipeAssetsForTest({
     kitbashBasic: makeMockImg(2016, 1933, 'assets/arena2/kitbash_pipes_basic.webp'),
-    kitbashDamaged: makeMockImg(1939, 1232, 'assets/arena2/kitbash_pipes_damaged.webp')
+    kitbashDamaged: makeMockImg(1939, 1232, 'assets/arena2/kitbash_pipes_damaged.webp'),
+    kitbashFittings: makeMockImg(1992, 463, 'assets/arena2/kitbash_pipes_fittings.webp')
   });
   const stKit = getArena2PipeAssetsStatus();
   assert.strictEqual(stKit.kitbashBasicReady, true);
   assert.strictEqual(stKit.kitbashDamagedReady, true);
+  assert.strictEqual(stKit.kitbashFittingsReady, true);
 
   setArena2VisualPropsForTest([
     { id: 'st_p', name: 'Stal Prosta', sprite: 'st_pipe', layer: 'plan2', x: 100, y: 300, w: 332, h: 96, rot: 0, flipX: false },

@@ -56,7 +56,7 @@ export const propEditorState = {
 
 const _syncCallbacks = new Set();
 const _activePointers = new Map();
-const _atlasImgs = { kitbash_pipes_basic: null, kitbash_pipes_damaged: null };
+const _atlasImgs = { kitbash_pipes_basic: null, kitbash_pipes_damaged: null, kitbash_pipes_fittings: null };
 
 let _props = [];
 let _gesture = null; // { kind: 'move' | 'handle' | 'pan' | 'pinch', ... }
@@ -111,6 +111,12 @@ function ensureAtlasImages() {
     imgD.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
     imgD.src = KITBASH_ATLAS_URLS.kitbash_pipes_damaged;
     _atlasImgs.kitbash_pipes_damaged = imgD;
+  }
+  if (!_atlasImgs.kitbash_pipes_fittings) {
+    const imgF = new Image();
+    imgF.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
+    imgF.src = KITBASH_ATLAS_URLS.kitbash_pipes_fittings;
+    _atlasImgs.kitbash_pipes_fittings = imgF;
   }
 }
 
