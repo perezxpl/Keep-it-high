@@ -833,16 +833,16 @@ export function drawArena2PropEditorOverlay(ctx, b) {
   if (!sel) return;
 
   const zoom = (camera && camera.zoom > 0) ? camera.zoom : 1;
-  const lineW = Math.max(1.5, 2.2 / zoom);
-  const handleR = Math.max(9, 12 / zoom);
+  const lineW = 1.0 / zoom;
+  const handleR = 4.5 / zoom;
 
   ctx.save();
   try {
-    ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
-    ctx.lineWidth = lineW + 2 / zoom;
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.55)';
+    ctx.lineWidth = lineW + 1.0 / zoom;
     ctx.strokeRect(sel.x, sel.y, sel.w, sel.h);
 
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
     ctx.lineWidth = lineW;
     ctx.strokeRect(sel.x, sel.y, sel.w, sel.h);
 
@@ -851,32 +851,32 @@ export function drawArena2PropEditorOverlay(ctx, b) {
       const c = corners[i];
       ctx.beginPath();
       ctx.arc(c.x, c.y, handleR, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
       ctx.fill();
-      ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
-      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.0 / zoom;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
       ctx.stroke();
     }
 
     const nameTag = sel.name ? `${sel.name} (${sel.sprite})` : sel.sprite;
     const lbl = `${nameTag} [${LAYER_SHORT[sel.layer]}] ${sel.w}x${sel.h} ${sel.rot}deg${sel.flipX ? ' FX' : ''}`;
-    const fontPx = clamp(Math.round(12 / zoom), 10, 22);
+    const fontPx = clamp(Math.round(10 / zoom), 9, 18);
     ctx.font = `700 ${fontPx}px monospace`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     const tw = (typeof ctx.measureText === 'function') ? ctx.measureText(lbl).width : lbl.length * fontPx * 0.6;
-    const padX = 8 / zoom;
-    const boxH = fontPx + 10 / zoom;
+    const padX = 6 / zoom;
+    const boxH = fontPx + 6 / zoom;
     const boxW = tw + padX * 2;
     const bx = sel.x;
-    const by = sel.y - boxH - 10 / zoom;
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
+    const by = sel.y - boxH - 6 / zoom;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
     ctx.fillRect(bx, by, boxW, boxH);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.2 / zoom;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.0 / zoom;
     ctx.strokeRect(bx, by, boxW, boxH);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(lbl, bx + padX, by + boxH - 5 / zoom);
+    ctx.fillText(lbl, bx + padX, by + boxH - 4 / zoom);
   } finally {
     ctx.restore();
   }
