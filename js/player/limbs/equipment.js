@@ -238,11 +238,12 @@ export function getJetpackNozzlePos(p) {
 
   const cosA = Math.cos(tilt);
   const sinA = Math.sin(tilt);
+  const nozzleOffset = p.raptorFlight?.nozzleAngleOffset || 0;
 
   return {
     x: hipX + (localX * cosA - localY * sinA),
     y: hipY + (localX * sinA + localY * cosA),
-    angle: tilt + Math.PI / 2
+    angle: tilt + Math.PI / 2 + nozzleOffset
   };
 }
 
@@ -255,7 +256,13 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     return;
   }
 
-  const isFiring = !!p.isJetpacking;
+  const rf = p.raptorFlight;
+  const isJuking = !!(rf && rf.jukeTimer > 0);
+  const isIgniting = !!(rf && rf.ignitionTimer > 0);
+  const isFiring = !!p.isJetpacking || isJuking;
+  const nozzleAngle = Math.PI / 2 + (rf?.nozzleAngleOffset || 0);
+  const plumePower = isJuking ? 1.2 : (p.jetpackPower || 1.0);
+  const plumeOpts = { dynamicRaptor: true, boost: isJuking || isIgniting };
   const isHost = (p.team === 'CYAN' || (!p.team && (p.isLocal !== false)));
   const defaultCol = isHost ? '#00e5ff' : '#f97316';
   const flameCol = v.jetpackColor || p.customVisuals?.jetpackColor || defaultCol;
@@ -349,10 +356,10 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
           nzX + nzW * 0.5,
           nzY + nzH,
           nzW,
-          Math.PI / 2,
-          p.jetpackPower || 1.0,
+          nozzleAngle,
+          plumePower,
           flamePal,
-          { length: 13.0 }
+          plumeOpts
         );
       }
     }
@@ -523,10 +530,10 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
         nzCenterX,
         nzTopY + nzH,
         mouthW,
-        Math.PI / 2,
-        p.jetpackPower || 1.0,
+        nozzleAngle,
+        plumePower,
         flamePal,
-        { length: 15.0 }
+        plumeOpts
       );
     }
   }

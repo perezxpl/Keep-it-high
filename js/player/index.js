@@ -69,6 +69,10 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   }
 
   if (player.isDead) {
+    if (player.raptorFlight) {
+      player.raptorFlight.jukeTimer = 0;
+      player.raptorFlight.isBraking = false;
+    }
     handlePlayerDeath(player, GROUND_Y, targets || player._targets);
     return;
   }
@@ -219,6 +223,10 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.landingSquatTimer = 0;
     player.isJetpacking = false;
     player.jetpackPower = 0;
+    if (player.raptorFlight) {
+      player.raptorFlight.jukeTimer = 0;
+      player.raptorFlight.isBraking = false;
+    }
     if (player.throwAnim) {
       player.throwAnim.active = false;
       player.throwAnim.aiming = false;
@@ -604,6 +612,10 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     if (player.rocketBoots.dashType === 'AIR') {
       player.vy = player.rocketBoots.dashDirY * player.rocketBoots.dashSpeed;
     }
+  } else if (player.raptorFlight && player.raptorFlight.jukeTimer > 0) {
+    // AKTYWNY AIR JUKE KLASY RAPTOR
+    player.vx = player.raptorFlight.jukeDirX * player.raptorFlight.jukeSpeed;
+    player.airVx = player.vx;
   } else if (player.staggerTimer > 0) {
       // Podczas ogłuszenia (stagger po wykopie) gracz nie kontroluje ruchu (brak sterowania A/D)
       if (player.onGround && player.staggerLanded) {
@@ -628,36 +640,42 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         ? (sprintSpeed * 1.1)
         : (isSprintLeap ? (launchSpeed * 1.05) : jogMax);
 
-      if (Math.abs(inputAxisX) > 0.05) {
-        if (player.isJetpacking) {
-          const targetJetVx = inputAxisX * maxAirSpeed;
-          if (Math.abs(player.airVx) > maxAirSpeed && Math.sign(inputAxisX) === Math.sign(player.airVx)) {
-            // Szybuje szybciej w tę samą stronę – nie wyhamowuj pędu
+      if (player.isJetpacking && player.raptorFlight && player.raptorFlight.horizControlledThisFrame) {
+        // Poziomy ciag i hamowanie Raptora zostaly juz przeliczone w applyRaptorJetpackThrust
+        player.raptorFlight.horizControlledThisFrame = false;
+        player.vx = player.airVx;
+      } else {
+        if (Math.abs(inputAxisX) > 0.05) {
+          if (player.isJetpacking) {
+            const targetJetVx = inputAxisX * maxAirSpeed;
+            if (Math.abs(player.airVx) > maxAirSpeed && Math.sign(inputAxisX) === Math.sign(player.airVx)) {
+              // Szybuje szybciej w tę samą stronę – nie wyhamowuj pędu
+            } else {
+              player.airVx += (targetJetVx - player.airVx) * 0.14;
+            }
+          } else if (isSprintLeap && Math.sign(inputAxisX) === Math.sign(player.airVx)) {
+            // Trzymanie kierunku podczas wyskoku ze sprintu/super-biegu:
+            // Pełne podtrzymanie pędu dalekiego skoku bez wyhamowywania do prędkości truchtu
+            if (Math.abs(player.airVx) < launchSpeed) {
+              player.airVx += inputAxisX * accel * 0.8;
+            }
           } else {
-            player.airVx += (targetJetVx - player.airVx) * 0.14;
+            player.airVx += inputAxisX * accel * 0.7;
           }
-        } else if (isSprintLeap && Math.sign(inputAxisX) === Math.sign(player.airVx)) {
-          // Trzymanie kierunku podczas wyskoku ze sprintu/super-biegu:
-          // Pełne podtrzymanie pędu dalekiego skoku bez wyhamowywania do prędkości truchtu
-          if (Math.abs(player.airVx) < launchSpeed) {
-            player.airVx += inputAxisX * accel * 0.8;
+          // Zachowanie pędu: nie przycinaj jeśli postać leci z prędkością wyskoku ze sprintu
+          const effectiveMax = Math.max(maxAirSpeed, Math.abs(player.airVx));
+          player.airVx = Math.max(-effectiveMax, Math.min(effectiveMax, player.airVx));
+        } else if (player.isJetpacking) {
+          // Puszczenie wejścia w locie na jetpacku: wygaszanie pędu szybowania (PC i Mobile)
+          if (Math.abs(player.airVx) < 1.0) {
+            player.airVx *= 0.94;
+          } else {
+            player.airVx *= 0.97;
           }
-        } else {
-          player.airVx += inputAxisX * accel * 0.7;
         }
-        // Zachowanie pędu: nie przycinaj jeśli postać leci z prędkością wyskoku ze sprintu
-        const effectiveMax = Math.max(maxAirSpeed, Math.abs(player.airVx));
-        player.airVx = Math.max(-effectiveMax, Math.min(effectiveMax, player.airVx));
-      } else if (player.isJetpacking) {
-        // Puszczenie wejścia w locie na jetpacku: wygaszanie pędu szybowania (PC i Mobile)
-        if (Math.abs(player.airVx) < 1.0) {
-          player.airVx *= 0.94;
-        } else {
-          player.airVx *= 0.97;
-        }
+        player.vx = player.airVx;
+        player.airVx *= isSprintLeap ? 0.9985 : (player.isJetpacking ? 0.985 : 0.995);
       }
-      player.vx = player.airVx;
-      player.airVx *= isSprintLeap ? 0.9985 : (player.isJetpacking ? 0.985 : 0.995);
     } else if (player.kickMode === 'SPARTAN' && player.kickState !== 'IDLE') {
       // Dynamiczny Running Spartan Kick w pełnym biegu z zachowaniem pędu natarcia
       const isRunningKick = (Math.abs(player.vx) > 2.0);
@@ -848,24 +866,33 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       // W miejscu (CROUCH) - stabilna pozycja taktyczna z ugiętymi kolanami i lekkim pochyleniem
       targetTilt = 0.20 * player.facing;
     }
-  } else if (player.isJumping || player.isJetpacking) {
+  } else if (player.isJumping || player.isJetpacking || (player.raptorFlight?.jukeTimer > 0)) {
     const velXRatio = Math.max(-1.0, Math.min(1.0, (player.vx || 0) / (sprintMax || 6.8)));
     const isUsingStick = !!(leftStick && leftStick.active && !player.isBot);
-    if (isUsingStick) {
+    const rf = player.raptorFlight;
+    const isRaptorJuking = !!(rf && rf.jukeTimer > 0);
+    const isRaptorBraking = !!(rf && rf.isBraking);
+    if (isRaptorJuking) {
+      targetTilt = Math.max(-0.55, Math.min(0.55, rf.jukeDirX * 0.55));
+    } else if (isUsingStick) {
       // Na drążku dotykowym: płynne pochylenie bezpośrednio według wychylenia gałki i prędkości lotu
       const stickX = leftStick.axisX || 0;
       if (player.isJetpacking) {
-        targetTilt = Math.max(-0.50, Math.min(0.50, stickX * 0.36 + velXRatio * 0.14));
+        targetTilt = Math.max(-0.52, Math.min(0.52, stickX * 0.38 + velXRatio * 0.14));
       } else {
         targetTilt = Math.max(-0.28, Math.min(0.28, stickX * 0.16 + velXRatio * 0.12));
       }
     } else {
-      // Na klawiaturze: umiarkowane, naturalne pochylenie w kierunku lotu
+      // Na klawiaturze: wyraźniejsze pochylenie w kierunku lotu Raptora
       if (player.isJetpacking) {
-        targetTilt = Math.max(-0.26, Math.min(0.26, inputAxisX * 0.16 + velXRatio * 0.10));
+        targetTilt = Math.max(-0.38, Math.min(0.38, inputAxisX * 0.24 + velXRatio * 0.14));
       } else {
         targetTilt = Math.max(-0.18, Math.min(0.18, inputAxisX * 0.07 + velXRatio * 0.09));
       }
+    }
+    if (isRaptorBraking && !isRaptorJuking) {
+      const brakeLean = -Math.sign(player.vx || 0) * 0.36;
+      targetTilt = Math.max(-0.52, Math.min(0.52, targetTilt * 0.45 + brakeLean * 0.55));
     }
   } else if (isMovingBackwards) {
     targetTilt = -0.08 * player.facing;
@@ -937,6 +964,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     if (player.rocketBoots && player.rocketBoots.dashing && player.rocketBoots.dashType === 'AIR') {
       // Wektor pionowy jest w 100% narzucany przez kierunek dasha butów odrzutowych (góra, skosy, boki)
       player.vy = player.rocketBoots.dashDirY * player.rocketBoots.dashSpeed;
+    } else if (player.raptorFlight && player.raptorFlight.jukeTimer > 0) {
+      player.vy = player.raptorFlight.jukeDirY * player.raptorFlight.jukeSpeed + CONFIG.GRAVITY * 0.15;
     } else {
       player.vy += CONFIG.GRAVITY;
     }
@@ -971,6 +1000,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         if (player.isGroundSlamming) {
           executeEnforcerGroundSlamImpact(player, a5Floor);
         }
+        if (player.raptorFlight?.jukeTimer > 0) {
+          player.raptorFlight.jukeTimer = 0;
+        }
       }
     } else if (!isA4 && !isA3 && !isA2 && !isA1) {
       const groundFloorLimit = GROUND_Y - colH;
@@ -1002,6 +1034,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
           player.rocketBoots.dashing = false;
           player.rocketBoots.dashType = 'NONE';
           player.rocketBoots.dashTimer = 0;
+        }
+        if (player.raptorFlight?.jukeTimer > 0) {
+          player.raptorFlight.jukeTimer = 0;
         }
 
         if (impactVy > 1.8 && !(player.staggerTimer > 0)) {
@@ -1054,6 +1089,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
             player.rocketBoots.dashing = false;
             player.rocketBoots.dashType = 'NONE';
             player.rocketBoots.dashTimer = 0;
+          }
+          if (player.raptorFlight?.jukeTimer > 0) {
+            player.raptorFlight.jukeTimer = 0;
           }
 
           if (impactVy > 1.8 && !(player.staggerTimer > 0)) {
@@ -1254,6 +1292,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     if (player.rocketBoots && player.rocketBoots.dashing && player.rocketBoots.dashDirY < 0) {
       player.rocketBoots.dashDirY = 0;
     }
+    if (player.raptorFlight && player.raptorFlight.jukeTimer > 0 && player.raptorFlight.jukeDirY < 0) {
+      player.raptorFlight.jukeDirY = 0;
+    }
   }
 
   // 2. Twarda blokada bocznych scian areny (Left & Right Wall Clamping)
@@ -1261,10 +1302,16 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.x = wallLeft;
     if (player.vx < 0) player.vx = 0;
     if (player.airVx < 0) player.airVx = 0;
+    if (player.raptorFlight && player.raptorFlight.jukeTimer > 0 && player.raptorFlight.jukeDirX < 0) {
+      player.raptorFlight.jukeTimer = 0;
+    }
   } else if (player.x + player.w > wallRight) {
     player.x = wallRight - player.w;
     if (player.vx > 0) player.vx = 0;
     if (player.airVx > 0) player.airVx = 0;
+    if (player.raptorFlight && player.raptorFlight.jukeTimer > 0 && player.raptorFlight.jukeDirX > 0) {
+      player.raptorFlight.jukeTimer = 0;
+    }
   }
 }
 

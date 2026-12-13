@@ -494,6 +494,7 @@ function createJetpackVoice(ctx, destNode, pan, initialGain) {
     if (sampleVoice) {
       return {
         type: 'sample',
+        source: sampleVoice.source,
         gainNode: sampleVoice.gainNode,
         panner: sampleVoice.panner,
         entryVolume: customSample.entry?.volume ?? 1.0,
@@ -515,10 +516,13 @@ function createJetpackVoice(ctx, destNode, pan, initialGain) {
 }
 
 function updateEntityJetpack(entity, isPlaying, dt) {
+  const rf = entity.raptorFlight;
+  const isRaptorJuking = !!(rf && rf.jukeTimer > 0);
+  const isRaptorIgniting = !!(rf && rf.ignitionTimer > 0);
   const shouldPlay = isPlaying
     && !audioState.muted
     && !entity.isDead
-    && !!entity.isJetpacking
+    && (!!entity.isJetpacking || isRaptorJuking)
     && audioState.hasUserGesture;
 
   let record = audioState.jetpackVoices.get(entity);
@@ -578,6 +582,17 @@ function updateEntityJetpack(entity, isPlaying, dt) {
   if (v.panner) {
     v.panner.pan.setTargetAtTime(spatial.pan, now, 0.03);
   }
+  if (v.type === 'sample' && v.source?.playbackRate) {
+    let targetPitch = 0.74 + power * 0.40;
+    if (typeof entity.vy === 'number' && entity.vy < -2.0) {
+      targetPitch += Math.min(0.06, (-entity.vy - 2.0) * 0.015);
+    }
+    if (isRaptorJuking || isRaptorIgniting) {
+      targetPitch = Math.max(targetPitch, isRaptorJuking ? 1.32 : 1.30);
+    }
+    targetPitch = Math.max(0.82, Math.min(1.38, targetPitch));
+    v.source.playbackRate.setTargetAtTime(targetPitch, now, 0.04);
+  }
   if (v.type === 'synth') {
     if (v.filter) {
       v.filter.frequency.setTargetAtTime(380 + power * 420, now, 0.04);
@@ -605,6 +620,7 @@ function createMinigunVoice(ctx, destNode, pan, initialGain) {
     if (sampleVoice) {
       return {
         type: 'sample',
+        source: sampleVoice.source,
         gainNode: sampleVoice.gainNode,
         panner: sampleVoice.panner,
         entryVolume: customSample.entry?.volume ?? 1.0,

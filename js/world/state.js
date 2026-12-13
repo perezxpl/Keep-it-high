@@ -493,27 +493,30 @@ export function invalidateSkyCache() {
 // =========================================================================
 export const jetpackParticles = [];
 
-export function spawnJetpackSparks(x, y, facing, count = 3, customColors = null, inheritVx = 0, inheritVy = 0, nozzleAngle = Math.PI / 2, floorY = null) {
+const _flameBatchColors = [];
+const _flameBatchMap = Object.create(null);
+
+export function spawnJetpackSparks(x, y, facing, count = 3, customColors = null, inheritVx = 0, inheritVy = 0, nozzleAngle = Math.PI / 2, floorY = null, isBoost = false) {
   const colors = customColors || ['#00e5ff', '#38bdf8', '#ffffff'];
 
   for (let i = 0; i < count; i++) {
     // Zwarty stożkowy rozrzut (+/- 12 stopni)
     const coneAngle = nozzleAngle + (Math.random() - 0.5) * 0.42;
-    const thrustSpeed = Math.random() * 4.5 + 3.5;
+    const thrustSpeed = (Math.random() * 4.5 + 3.5) * (isBoost ? 1.35 : 1.0);
 
     // Prędkość wylotowa z uwzględnieniem części pędu gracza
     const vx = Math.cos(coneAngle) * thrustSpeed + inheritVx * 0.30;
     const vy = Math.sin(coneAngle) * thrustSpeed + inheritVy * 0.30;
 
-    const isSmoke = Math.random() < 0.28;
-    const col = isSmoke 
-      ? '#64748b' 
+    const isSmoke = Math.random() < (isBoost ? 0.18 : 0.28);
+    const col = isSmoke
+      ? '#64748b'
       : colors[Math.floor(Math.random() * colors.length)];
 
-    // Zwarte, drobne iskry w stylu Soldat (1.2 - 2.2 px) zamiast wielkich kul
-    const baseSize = isSmoke 
-      ? (Math.random() * 1.5 + 2.5) 
-      : (Math.random() * 0.8 + 1.2);
+    // Zwarte, drobne iskry w stylu Soldat (1.2 - 2.4 px) zamiast wielkich kul
+    const baseSize = isSmoke
+      ? (Math.random() * 1.5 + 2.5)
+      : (Math.random() * 0.8 + (isBoost ? 1.5 : 1.2));
 
     jetpackParticles.push({
       x: x + (Math.random() * 1.6 - 0.8),
@@ -521,12 +524,48 @@ export function spawnJetpackSparks(x, y, facing, count = 3, customColors = null,
       vx,
       vy,
       size: baseSize,
-      maxSize: isSmoke ? 6.5 : 2.5,
+      maxSize: isSmoke ? 6.8 : 2.5,
       life: 1.0,
-      decay: isSmoke ? 0.035 : 0.048,
+      decay: isSmoke ? 0.035 : (isBoost ? 0.042 : 0.048),
       isFlame: !isSmoke,
+      isBoost: !!isBoost,
       color: col,
       floorY: (typeof floorY === 'number') ? floorY : null
+    });
+  }
+
+  if (jetpackParticles.length > 180) {
+    jetpackParticles.splice(0, jetpackParticles.length - 180);
+  }
+}
+
+export function spawnJetpackGroundWash(x, floorY, intensity = 1.0, customColors = null) {
+  if (!Number.isFinite(x) || !Number.isFinite(floorY)) return;
+  const colors = customColors || ['#00e5ff', '#38bdf8', '#ffffff'];
+  const clamped = Math.max(0.4, Math.min(1.8, intensity));
+  const count = Math.max(3, Math.min(6, Math.round(3 * clamped)));
+
+  for (let i = 0; i < count; i++) {
+    const side = (i % 2 === 0) ? -1 : 1;
+    const speed = (2.2 + Math.random() * 3.4) * clamped;
+    const isDust = Math.random() < 0.60;
+    const col = isDust
+      ? '#94a3b8'
+      : colors[Math.floor(Math.random() * colors.length)];
+
+    jetpackParticles.push({
+      x: x + side * (2 + Math.random() * 6),
+      y: floorY - 1.5 - Math.random() * 2.5,
+      vx: side * speed,
+      vy: -(0.35 + Math.random() * 0.9),
+      size: isDust ? (2.0 + Math.random() * 1.6) : (1.1 + Math.random() * 0.6),
+      maxSize: isDust ? 6.0 : 2.0,
+      life: 0.85,
+      decay: isDust ? 0.042 : 0.060,
+      isFlame: !isDust,
+      isBoost: false,
+      color: col,
+      floorY
     });
   }
 
@@ -592,7 +631,7 @@ export function drawJetpackParticles(ctx) {
   // 1. Dym: delikatne, małe chmurki zgrupowane w jedną ścieżkę
   ctx.save();
   ctx.fillStyle = '#64748b';
-  ctx.globalAlpha = 0.22;
+  ctx.globalAlpha = 0.30;
   ctx.beginPath();
   let hasSmoke = false;
   for (let i = 0; i < jetpackParticles.length; i++) {
@@ -609,35 +648,45 @@ export function drawJetpackParticles(ctx) {
   }
   ctx.restore();
 
-  // 2. Iskry i mikro-smugi w stylu Soldat (odcinki linii zgrupowane po kolorze w trybie lighter)
+  // 2. Iskry i mikro-smugi w stylu Soldat (odcinki linii zgrupowane po kolorze w trybie lighter, zero alokacji)
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.lineCap = 'round';
 
-  const flameBatches = new Map();
+  for (let i = 0; i < _flameBatchColors.length; i++) {
+    _flameBatchMap[_flameBatchColors[i]].length = 0;
+  }
+  _flameBatchColors.length = 0;
+
   for (let i = 0; i < jetpackParticles.length; i++) {
     const p = jetpackParticles[i];
     if (!p.isFlame) continue;
     if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
 
     const col = p.color || '#00e5ff';
-    let b = flameBatches.get(col);
+    let b = _flameBatchMap[col];
     if (!b) {
       b = [];
-      flameBatches.set(col, b);
+      _flameBatchMap[col] = b;
+    }
+    if (b.length === 0) {
+      _flameBatchColors.push(col);
     }
     b.push(p);
   }
 
-  // Rysowanie batched per kolor (bez save/translate/rotate/ellipse w pętli)
-  for (const [col, particles] of flameBatches.entries()) {
+  // Rysowanie batched per kolor (bez save/translate/rotate/ellipse i bez alokacji Map/Array w pętli)
+  ctx.lineWidth = 2.2;
+  for (let c = 0; c < _flameBatchColors.length; c++) {
+    const col = _flameBatchColors[c];
+    const particles = _flameBatchMap[col];
     ctx.strokeStyle = col;
-    ctx.lineWidth = 1.8;
     ctx.beginPath();
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
+      const tailMult = (p.isBoost || (p.vx * p.vx + p.vy * p.vy) > 36) ? 1.7 : 1.25;
       ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - p.vx * 1.2, p.y - p.vy * 1.2);
+      ctx.lineTo(p.x - p.vx * tailMult, p.y - p.vy * tailMult);
     }
     ctx.stroke();
   }

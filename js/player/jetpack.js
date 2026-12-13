@@ -138,48 +138,80 @@ export function drawJetpackThrustPlume(
   options = {}
 ) {
   if (!ctx) return;
-  const pwr = Math.max(0.3, Math.min(1.2, power));
+  const pwr = Math.max(0.28, Math.min(1.3, power));
   const pal = palette || getJetpackFlamePalette('#00e5ff');
   const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-  // Subtelna mikroturbulencja w osi wylotowej (1-2 px jitter, styl Soldat)
   const timeSec = now * 0.001;
-  const jitter = (Math.sin(timeSec * 45.0) * 0.5 + Math.cos(timeSec * 70.0) * 0.5);
+  const jitter = (Math.sin(timeSec * 48.0) * 0.5 + Math.cos(timeSec * 73.0) * 0.5);
 
-  // Zwarty, zwięzły płomień w skali postaci (12-16 px)
-  const baseLen = options.length || 14.0;
-  const plumeLen = baseLen * (0.88 + pwr * 0.25 + jitter * 0.10);
-  const mouthW = Math.max(nozzleWidth * 0.90, 3.6);
+  const isBoost = !!options.boost;
+  const isDynamicRaptor = !!options.dynamicRaptor;
+
+  let plumeLen;
+  if (typeof options.length === 'number') {
+    plumeLen = options.length * (0.88 + pwr * 0.25 + jitter * 0.10);
+  } else if (isDynamicRaptor) {
+    if (isBoost) {
+      plumeLen = (34.0 + Math.min(6.0, pwr * 4.5)) + jitter * 2.2;
+    } else if (pwr <= 0.45) {
+      const hoverT = Math.max(0, (pwr - 0.28) / 0.17);
+      plumeLen = 13.0 + hoverT * 2.2 + jitter * 0.9;
+    } else {
+      const climbT = Math.min(1.0, (pwr - 0.45) / 0.55);
+      plumeLen = 16.0 + climbT * 11.0 + jitter * 1.5;
+    }
+  } else {
+    plumeLen = 14.0 * (0.88 + pwr * 0.25 + jitter * 0.10);
+  }
+
+  const mouthW = Math.max(nozzleWidth * (isBoost ? 1.05 : 0.90), 3.6);
 
   ctx.save();
   ctx.translate(originX, originY);
-  ctx.rotate(angle - Math.PI / 2); // Kąt wektora ciągu (w dół w osi Y)
+  ctx.rotate(angle - Math.PI / 2);
 
-  // 1. Zwarty płaszcz płomienia (gładki stożek o nasyconych barwach)
   const halfW = mouthW * 0.5;
-  const flameGrad = ctx.createLinearGradient(0, 0, 0, plumeLen);
-  flameGrad.addColorStop(0.0, '#ffffff');
-  flameGrad.addColorStop(0.25, pal.light);
-  flameGrad.addColorStop(0.65, pal.base);
-  flameGrad.addColorStop(1.0, pal.alphaZero);
 
-  ctx.fillStyle = flameGrad;
+  // 1. Zewnetrzny plaszcz gazowy (bez alokacji gradientow co klatke)
+  ctx.globalAlpha = isBoost ? 0.68 : 0.60;
+  ctx.fillStyle = pal.base;
   ctx.beginPath();
   ctx.moveTo(-halfW, 0);
-  ctx.quadraticCurveTo(-halfW * 0.9, plumeLen * 0.45, 0, plumeLen);
-  ctx.quadraticCurveTo(halfW * 0.9, plumeLen * 0.45, halfW, 0);
+  ctx.quadraticCurveTo(-halfW * 0.95, plumeLen * 0.48, 0, plumeLen);
+  ctx.quadraticCurveTo(halfW * 0.95, plumeLen * 0.48, halfW, 0);
   ctx.closePath();
   ctx.fill();
 
-  // 2. Wewnętrzny jaskrawy rdzeń (biało-gorąca iglica)
-  const coreLen = plumeLen * 0.55;
-  const coreW = halfW * 0.55;
-  const coreGrad = ctx.createLinearGradient(0, 0, 0, coreLen);
-  coreGrad.addColorStop(0.0, '#ffffff');
-  coreGrad.addColorStop(0.5, pal.light);
-  coreGrad.addColorStop(1.0, pal.alphaZero);
+  // 2. Srodkowa warstwa blasku
+  const midLen = plumeLen * 0.76;
+  const midW = halfW * 0.78;
+  ctx.globalAlpha = isBoost ? 0.82 : 0.75;
+  ctx.fillStyle = pal.glow || pal.base;
+  ctx.beginPath();
+  ctx.moveTo(-midW, 0);
+  ctx.quadraticCurveTo(-midW * 0.75, midLen * 0.50, 0, midLen);
+  ctx.quadraticCurveTo(midW * 0.75, midLen * 0.50, midW, 0);
+  ctx.closePath();
+  ctx.fill();
 
-  ctx.fillStyle = coreGrad;
+  // 3. Wewnetrzny goracy stozek
+  const lightLen = plumeLen * 0.54;
+  const lightW = halfW * 0.56;
+  ctx.globalAlpha = 0.88;
+  ctx.fillStyle = pal.light;
+  ctx.beginPath();
+  ctx.moveTo(-lightW, 0);
+  ctx.lineTo(0, lightLen);
+  ctx.lineTo(lightW, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // 4. Biala iglica rdzenia plazmowego
+  const coreLen = plumeLen * (isBoost ? 0.44 : 0.36);
+  const coreW = halfW * 0.34;
+  ctx.globalAlpha = 0.96;
+  ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.moveTo(-coreW, 0);
   ctx.lineTo(0, coreLen);
@@ -187,19 +219,35 @@ export function drawJetpackThrustPlume(
   ctx.closePath();
   ctx.fill();
 
-  // 3. Pojedynczy, ostry diament uderzeniowy Macha (1.5 x 2.5 px)
-  if (plumeLen > 10.0) {
-    const diamondY = plumeLen * 0.38 + jitter * 0.4;
-    const dw = 1.4;
-    const dh = 2.2;
+  // 5. Rozblysk u wylotu dyszy podczas zaplonu / Air Juke (bez shadowBlur)
+  if (isBoost) {
+    ctx.globalAlpha = 0.75;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(0, diamondY - dh);
-    ctx.lineTo(dw, diamondY);
-    ctx.lineTo(0, diamondY + dh);
-    ctx.lineTo(-dw, diamondY);
-    ctx.closePath();
+    ctx.ellipse(0, 1.2, halfW * 0.95, 2.2, 0, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // 6. Diamenty uderzeniowe Macha (1 w zawisie, 2 przy pelnym ciagu, 3 na dopalaczu)
+  if (plumeLen > 10.0) {
+    const diamondCount = isBoost ? 3 : (plumeLen >= 21.0 ? 2 : 1);
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < diamondCount; i++) {
+      const t = (0.34 + i * 0.22);
+      if (t >= 0.92) break;
+      const diamondY = plumeLen * t + jitter * 0.35;
+      const scaleD = 1.0 - i * 0.22;
+      const dw = (isBoost ? 1.7 : 1.4) * scaleD;
+      const dh = (isBoost ? 2.6 : 2.2) * scaleD;
+      ctx.globalAlpha = Math.max(0.55, 0.95 - i * 0.18);
+      ctx.beginPath();
+      ctx.moveTo(0, diamondY - dh);
+      ctx.lineTo(dw, diamondY);
+      ctx.lineTo(0, diamondY + dh);
+      ctx.lineTo(-dw, diamondY);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   ctx.restore();

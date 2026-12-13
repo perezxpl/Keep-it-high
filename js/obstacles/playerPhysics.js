@@ -330,6 +330,9 @@ export function checkPlayerPlatformLanding(p, groundY) {
           if (p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
             p.rocketBoots.dashing = false;
           }
+          if (p.raptorFlight?.jukeTimer > 0 && p.raptorFlight.jukeDirY < -0.1) {
+            p.raptorFlight.jukeTimer = 0;
+          }
         }
       }
 
@@ -642,11 +645,14 @@ export function checkPlayerPlatformLanding(p, groundY) {
     p.dropThroughPlatform = null;
     p._dropThroughOriginY = null;
 
-    // Przerwanie powietrznego dasha Strikera przy kontakcie z platformą
+    // Przerwanie powietrznego dasha Strikera oraz Air Juke Raptora przy kontakcie z platformą
     if (p.rocketBoots?.dashing && p.rocketBoots.dashType === 'AIR') {
       p.rocketBoots.dashing = false;
       p.rocketBoots.dashType = 'NONE';
       p.rocketBoots.dashTimer = 0;
+    }
+    if (p.raptorFlight?.jukeTimer > 0) {
+      p.raptorFlight.jukeTimer = 0;
     }
 
     // Enforcer Ground Slam (Tąpnięcie z powietrza / Meteor Drop) lądowanie na platformie
@@ -830,6 +836,9 @@ export function checkPlayerPlatformLanding(p, groundY) {
           }
           if (ny > 0.55 && p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
             p.rocketBoots.dashing = false;
+          }
+          if (ny > 0.55 && p.raptorFlight?.jukeTimer > 0 && p.raptorFlight.jukeDirY < -0.1) {
+            p.raptorFlight.jukeTimer = 0;
           }
           // onGround wylacznie dla chodzonej krawedzi (normalna skierowana wyraznie w gore: ny < WALKABLE_POLYGON_NY_THRESHOLD)
           if (ny < WALKABLE_POLYGON_NY_THRESHOLD && (p.vy || 0) >= -0.5) {

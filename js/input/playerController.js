@@ -4,10 +4,11 @@
 // =========================================================================
 
 import { CONFIG, FRAME_DURATION } from '../config.js';
-import { camera, isTouchDevice, spawnJetpackSparks, spawnGrass } from '../world.js';
-import { player, getJetpackNozzlePos, initiatePlayerJump } from '../player.js';
-import { getJetpackFlamePalette } from '../player/jetpack.js';
+import { camera, isTouchDevice, spawnGrass } from '../world.js';
+import { player, initiatePlayerJump } from '../player.js';
 import { WEAPONS, shootWeapon, getMuzzlePosition, reloadWeapon } from '../weapons.js';
+import { ARENA_PLATFORMS, getPlatformSurfaceY } from '../obstacles.js';
+import { isRaptorPlayer, updateRaptorAirJukeInput, applyRaptorJetpackThrust } from '../classes/aero.js';
 import { updateStrikerBootsInput } from '../classes/striker.js';
 import { updateEnforcerBeltInput } from '../classes/enforcer.js';
 import { networkState, sendShootEvent } from '../network.js';
@@ -261,125 +262,30 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   const isStickRaised = !!(leftStick && leftStick.active && leftStick.axisY < -0.16 && leftStick.jetpackNeutralized);
   const isTouchFlight = !!(isStickRaised && isAirborne);
   const isKeyFlight = !!(keys && (keys.up || keys.KeyW) && isAirborne && player.jetpackKeyNeutralized);
-  const isRaptor = (!player.currentClass || player.currentClass.id === 'RAPTOR');
+  const isRaptor = isRaptorPlayer(player);
+  if (isRaptor) {
+    const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+    updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, nowMs, networkState.isHost);
+  }
   const isFlightActive = isRaptor && (isKeyFlight || isTouchFlight) && !player.isDead && (player.jetFuel > 0) && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
-  if (isFlightActive) {
-    player.isJetpacking = true;
-
-    const curArenaId = activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : 'ARENA_2');
-    const isA5Flight = (curArenaId === 'ARENA_5' || curArenaId === 'arena-5' || curArenaId === 'PREFAB_TOWER');
-    const isA4Flight = (curArenaId === 'ARENA_4' || curArenaId === 'arena-4' || curArenaId === 'ARMORED_TRAIN' || curArenaId === 'SPACE_STATION' || curArenaId === 'ARES');
-    const camTopY = (camera && typeof camera.y === 'number') ? camera.y : 0;
-    const dynamicCeilingY = (isA5Flight || isA4Flight) ? (camTopY + 12) : 30;
-    const minClampedY = (isA5Flight || isA4Flight) ? (camTopY + 12) : 20;
-
-    let sparkCount = 3;
-    if (isTouchFlight && !isKeyFlight) {
-      // Wersja mobilna: siła ciągu płynnie dostosowana do wychylenia drążka (umożliwia zawis w powietrzu)
-      const stickUp = Math.min(1.0, Math.max(0.0, (-leftStick.axisY - 0.15) / (0.90 - 0.15)));
-      player.jetpackPower = stickUp;
-
-      const grav = CONFIG.GRAVITY || 0.38;
-      if (stickUp < 0.28) {
-        // Lekkie wychylenie: wyhamowywanie opadania (miękkie szybowanie w dół)
-        const cushion = stickUp / 0.28;
-        player.vy -= grav * (0.35 + cushion * 0.65);
-        if (player.vy > 1.2) {
-          player.vy *= (1.0 - cushion * 0.18);
-        }
-      } else if (stickUp <= 0.52) {
-        // Środkowa strefa drążka (~połowa wychylenia w górę): stabilny ZAWIS W POWIETRZU (Hover)
-        player.vy -= grav;
-        player.vy *= 0.76;
-        if (Math.abs(player.vy) < 0.06) {
-          player.vy = 0;
-        }
-      } else {
-        // Wyższe wychylenie drążka (> 52%): płynne wznoszenie proporcjonalne do wychylenia aż do pełnej mocy
-        const climbT = (stickUp - 0.52) / (1.0 - 0.52);
-        const netUpThrust = 0.12 + climbT * ((0.95 - grav) - 0.12);
-        const maxClimbVy = -(1.2 + climbT * 7.3);
-        player.vy -= (grav + netUpThrust);
-        if (player.vy < maxClimbVy) {
-          player.vy += (maxClimbVy - player.vy) * 0.28;
-        }
-        if (player.y <= dynamicCeilingY && player.vy < 0) {
-          player.vy = 0;
-        }
-      }
-
-      const fuelDrain = 0.38 + stickUp * 0.57;
-      player.jetFuel = Math.max(0, player.jetFuel - fuelDrain);
-      sparkCount = Math.max(2, Math.round(1 + stickUp * 2));
-    } else {
-      // Klawiatura PC: zbalansowany, płynny ciąg pionowy (dopasowany do fizyki mobilnej)
-      player.jetpackPower = 1.0;
-      const grav = CONFIG.GRAVITY || 0.38;
-      const netUpThrust = 0.32; // Zrównoważony ciąg wznoszący (zamiast natychmiastowego -0.95)
-      const maxClimbVy = -5.8;  // Komfortowy sufit prędkości wznoszenia (zamiast rakietowego -8.5)
-
-      player.vy -= (grav + netUpThrust);
-      if (player.vy < maxClimbVy) {
-        player.vy += (maxClimbVy - player.vy) * 0.25;
-      }
-      if (player.y <= dynamicCeilingY && player.vy < 0) {
-        player.vy = 0;
-      }
-
-      player.jetFuel = Math.max(0, player.jetFuel - 0.70);
-      sparkCount = 3;
-    }
-
-    let inputAxisX = 0;
-    if (keys.left) inputAxisX -= 1;
-    if (keys.right) inputAxisX += 1;
-    if (leftStick && leftStick.active && isStickRaised) {
-      inputAxisX = Math.abs(leftStick.axisX) > 0.04 ? leftStick.axisX : 0;
-    }
-
-    const maxAirVx = (player.currentClass?.stats?.sprintMax || CONFIG.SPRINT_MAX) * 1.1;
-    if (Math.abs(inputAxisX) > 0.04) {
-      const targetJetVx = inputAxisX * maxAirVx;
-      if (Math.abs(player.vx) > maxAirVx && Math.sign(inputAxisX) === Math.sign(player.vx)) {
-        // Szybuje szybciej w tę samą stronę – nie wyhamowuj pędu
-      } else {
-        const lerpRate = (isTouchFlight && !isKeyFlight) ? 0.16 : 0.14;
-        player.vx += (targetJetVx - player.vx) * lerpRate;
-      }
-      const effectiveMaxJet = Math.max(maxAirVx, Math.abs(player.vx));
-      player.vx = Math.max(-effectiveMaxJet, Math.min(effectiveMaxJet, player.vx));
-      player.airVx = player.vx;
-      const isAimingNow = (player.isAiming || player.isShooting || (player.shootPoseTimer > 0)) && !(player.meleeState && !(isTouchDevice && rightStick.active));
-      if (!isAimingNow) {
-        if (inputAxisX > 0.1) player.facing = 1;
-        else if (inputAxisX < -0.1) player.facing = -1;
-      }
-    } else {
-      // Puszczenie drążka lub klawiszy A/D w locie: naturalny opór aerodynamiczny (zarówno PC, jak i Mobile)
-      if (Math.abs(player.vx) < 1.0) {
-        player.vx *= 0.94;
-        if (Math.abs(player.vx) < 0.04) player.vx = 0;
-      } else {
-        player.vx *= 0.97;
-      }
-      player.airVx = player.vx;
-    }
-
-    player.isJumping = true;
-    player.isCrouching = false;
-    player.isProne = false;
-
-    // Zabezpieczenie przed wylotem ponad najwyższą granicę nieba
-    if (player.y < minClampedY) {
-      player.y = minClampedY;
-      if (player.vy < 0) player.vy = 0;
-    }
-
-    const nozzle = getJetpackNozzlePos(player);
-    const customFlame = player.customVisuals?.jetpackColor || (networkState.isHost ? '#00e5ff' : '#f97316');
-    const myJetColors = getJetpackFlamePalette(customFlame).particles;
-    spawnJetpackSparks(nozzle.x, nozzle.y, player.facing, sparkCount, myJetColors, player.vx, player.vy, nozzle.angle);
-  } else {
+  if (isRaptor) {
+    applyRaptorJetpackThrust(player, {
+      isFlightActive,
+      isTouchFlight,
+      isKeyFlight,
+      isStickRaised,
+      keys,
+      leftStick,
+      activeArenaId,
+      camera,
+      isTouchDevice,
+      rightStick,
+      isHost: networkState.isHost,
+      platforms: ARENA_PLATFORMS,
+      getPlatformSurfaceY
+    });
+  }
+  if (!isFlightActive) {
     inputSession.isJetpackActive = false;
     if (leftStick) leftStick.isJetpacking = false;
     player.isJetpacking = false;

@@ -289,16 +289,27 @@ export function resolveBasePoseTargets(
     } else {
       const vyVal = (typeof p.vy === 'number' && p.vy < 90) ? p.vy : 1.0;
       const rawRise = Math.max(0, Math.min(1, (-vyVal + 0.6) / 4.2));
-      const riseBlend = p.isJetpacking ? Math.max(0.28, rawRise * 0.85) : rawRise;
+      const rf = p.raptorFlight;
+      const isJuking = !!(rf && rf.jukeTimer > 0);
+      const isIgniting = !!(rf && rf.ignitionTimer > 0);
+      const isBraking = !!(rf && rf.isBraking);
+      const isFlight = !!p.isJetpacking || isJuking;
+      const riseBlend = isFlight ? Math.max(0.28, rawRise * 0.85) : rawRise;
       const curTilt = (p.pose && typeof p.pose.torsoTilt === 'number') ? p.pose.torsoTilt : (p.torsoTilt || 0);
-      const flightTrailX = -Math.sin(curTilt) * 17.5 - Math.max(-5.5, Math.min(5.5, (p.vx || 0) * 0.55));
+      const maxTrail = isJuking ? 22.0 : (isFlight ? 16.0 : 5.5);
+      const rawTrail = (p.vx || 0) * (isFlight ? 1.45 : 0.55);
+      let flightTrailX = -Math.sin(curTilt) * 17.5 - Math.max(-maxTrail, Math.min(maxTrail, rawTrail));
+      if (isBraking) {
+        flightTrailX += Math.sign(p.vx || p.facing || 1) * 8.0;
+      }
+      const igniteTuck = isFlight && (isIgniting || vyVal < -2.5) ? (isIgniting ? 8.5 : 5.5) : 0;
 
       rawFootFrontTargetX = hipX + lerp(3, 10, riseBlend) * p.facing + flightTrailX;
-      rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend);
+      rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend) - igniteTuck;
       rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35;
 
       rawFootBackTargetX = hipX + lerp(-3, -7, riseBlend) * p.facing + flightTrailX;
-      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend);
+      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend) - igniteTuck * 0.4;
       rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35;
 
       rawFrontSwing = lerp(-0.15, -0.35, riseBlend);
