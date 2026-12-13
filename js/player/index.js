@@ -965,7 +965,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       // Wektor pionowy jest w 100% narzucany przez kierunek dasha butów odrzutowych (góra, skosy, boki)
       player.vy = player.rocketBoots.dashDirY * player.rocketBoots.dashSpeed;
     } else if (player.raptorFlight && player.raptorFlight.jukeTimer > 0) {
-      player.vy = player.raptorFlight.jukeDirY * player.raptorFlight.jukeSpeed + CONFIG.GRAVITY * 0.15;
+      player.vy = player.raptorFlight.jukeDirY * player.raptorFlight.jukeSpeed + CONFIG.GRAVITY * 0.05;
     } else {
       player.vy += CONFIG.GRAVITY;
     }

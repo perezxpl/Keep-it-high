@@ -7,6 +7,7 @@
 import { CONFIG } from './config.js';
 import { performKick, kick, triggerSpartanKick, findMeleeTarget, prepareTomahawkThrow, releaseTomahawkThrow } from './player/actions.js';
 import { triggerEnforcerGroundSlam } from './classes/enforcer.js';
+import { isRaptorPlayer, ensureRaptorFlightState, triggerRaptorButtonJuke, RAPTOR_JUKE_COOLDOWN, RAPTOR_JUKE_FUEL_COST } from './classes/aero.js';
 import { startMeleeAttack, WEAPONS, cancelReload } from './weapons.js';
 import { activeArenaId as obstacleArenaId } from './obstacles.js';
 import { getActiveArena } from './arenas/index.js';
@@ -99,14 +100,17 @@ export const pockets = {
     isDragging: false
   },
 
-  // 3. Zunifikowany 1 przycisk akcji (wślizg / kładzenie się / wstawanie / kopniak)
+  // 3. Zunifikowany 1 przycisk akcji (wślizg / kładzenie się / wstawanie / kopniak / zryw)
   action: {
     x: 0,
     y: 0,
     r: 28,
     active: false,
     id: null,
-    currentMode: 'KICK' // 'SLIDE' | 'PRONE' | 'STAND' | 'KICK'
+    currentMode: 'KICK', // 'SLIDE' | 'PRONE' | 'STAND' | 'KICK' | 'JUKE'
+    label: '',
+    cooldownRatio: 0,
+    disabled: false
   },
 
   // 4. Dedykowany przycisk broni białej (Nóż / Maczeta / Toporek Tomahawk)
@@ -205,6 +209,20 @@ export function updateButtonLayout(W, H) {
 export function updateMobileControlStates(player, lStick = leftStick, bCluster = btnCluster, extraOptions = {}) {
   if (!player) return;
 
+  const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy || 0) > 0.5);
+  if (isRaptorPlayer(player) && isAirborne && !player.isDead) {
+    const rf = ensureRaptorFlightState(player);
+    pockets.action.currentMode = 'JUKE';
+    pockets.action.label = 'ZRYW';
+    pockets.action.cooldownRatio = rf ? Math.max(0, Math.min(1, (rf.jukeCooldown || 0) / RAPTOR_JUKE_COOLDOWN)) : 0;
+    pockets.action.disabled = Boolean((rf && (rf.jukeCooldown > 0 || rf.jukeTimer > 0)) || (player.jetFuel || 0) < RAPTOR_JUKE_FUEL_COST);
+    return;
+  }
+
+  pockets.action.label = '';
+  pockets.action.cooldownRatio = 0;
+  pockets.action.disabled = false;
+
   if (player.isProne) {
     pockets.action.currentMode = 'STAND';
   } else if (player.isCrouching) {
@@ -229,6 +247,11 @@ export function updateMobileControlStates(player, lStick = leftStick, bCluster =
  */
 export function handleDynamicActionButtonPress(player, spawnGrass, GROUND_Y, extraOptions = {}) {
   if (!player || player.isDead) return false;
+
+  const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy || 0) > 0.5);
+  if (isRaptorPlayer(player) && isAirborne) {
+    return triggerRaptorButtonJuke(player, extraOptions.leftStick || leftStick);
+  }
 
   const mode = pockets.action.currentMode || 'KICK';
 

@@ -1,7 +1,7 @@
 // =========================================================================
 // TEST-RAPTOR-FLIGHT-FEEL.JS
-// Weryfikacja fizyki lotu Raptora, gestow Air Juke (Opcja B + PC),
-// izolacji klas Striker/Enforcer oraz audytu GPU (zero createLinearGradient).
+// Weryfikacja fizyki lotu Raptora, przycisku akcji ZRYW (360 deg + PC Shift),
+// braku przypadkowych gestow flick/double-tap, izolacji klas i audytu GPU.
 // =========================================================================
 
 import assert from 'node:assert/strict';
@@ -49,12 +49,19 @@ const {
   RaptorClass,
   ensureRaptorFlightState,
   updateRaptorAirJukeInput,
+  triggerRaptorButtonJuke,
   applyRaptorJetpackThrust,
   updateRaptorFlightTimers
 } = await import('../js/classes/aero.js');
 const { StrikerClass } = await import('../js/classes/striker.js');
 const { EnforcerClass } = await import('../js/classes/enforcer.js');
 const { drawJetpackThrustPlume, getJetpackFlamePalette } = await import('../js/player/jetpack.js');
+const {
+  pockets,
+  leftStick,
+  updateMobileControlStates,
+  handleDynamicActionButtonPress
+} = await import('../js/mobileControls.js');
 
 function makeRaptor(overrides = {}) {
   const p = createPlayerInstance({ x: 400, y: 300, isBot: false, name: 'Raptor', team: 'CYAN', currentClass: RaptorClass, ...overrides });
@@ -84,7 +91,6 @@ function makeRaptor(overrides = {}) {
   assert.equal(p.raptorFlight.ignitionCooldown, 28, 'Ignition Snap powinien ustawic cooldown = 28');
   assert.ok(p.vy < pNoIgnite.vy, 'Ignition Snap powinien dac wyraznie mocniejszy impuls w gore niz lot bez zaplonu');
 
-  // Fall-Arrest Braking: wyhamowanie spadania (vy > 1.2) jest szybsze niz zwykly wznos
   const pFalling = makeRaptor({ vy: 3.5, onGround: false, isJumping: true });
   ensureRaptorFlightState(pFalling).ignitionCooldown = 20;
   ensureRaptorFlightState(pFalling).wasJetpacking = true;
@@ -101,7 +107,7 @@ function makeRaptor(overrides = {}) {
   assert.ok(deltaFall > deltaRise * 1.4, `Fall-Arrest powinien hamowac spadanie ~1.6x mocniej (fall=${deltaFall.toFixed(3)} vs rise=${deltaRise.toFixed(3)})`);
 }
 
-// 2. Counter-Thrust (ostre hamowanie przy zmianie kierunku w locie)
+// 2. Counter-Thrust
 {
   const pCounter = makeRaptor({ vx: 6.5, airVx: 6.5, onGround: false, isJumping: true });
   const pDrift = makeRaptor({ vx: 6.5, airVx: 6.5, onGround: false, isJumping: true });
@@ -122,82 +128,112 @@ function makeRaptor(overrides = {}) {
   assert.ok(pCounter.vx < pDrift.vx - 2.0, `Counter-Thrust powinien wyhamowac vx znacznie szybciej niz dryf (${pCounter.vx.toFixed(2)} vs ${pDrift.vx.toFixed(2)})`);
 }
 
-// 3. Mobile Option B: podwojne szarpniecie axisX przy ciaglym trzymaniu axisY < -0.5
+// 3. Brak samoistnego odpalania Air Juke z gestow lewego drazka (podwojny flick / whip-reversal)
 {
   const p = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150 });
   const keys = { left: false, right: false, shift: false, up: false };
-  const stick = { active: true, axisX: 0.80, axisY: -0.80 };
+  const stick = { active: true, axisX: 0.85, axisY: -0.80 };
 
   assert.equal(updateRaptorAirJukeInput(p, keys, stick, true, 1000), false);
-  stick.axisX = 0.15; // powrot poziomy przy ciaglym trzymaniu lotu w gore!
+  stick.axisX = 0.10;
   assert.equal(updateRaptorAirJukeInput(p, keys, stick, true, 1080), false);
-  stick.axisX = 0.85;
-  const triggered = updateRaptorAirJukeInput(p, keys, stick, true, 1180);
-
-  assert.equal(triggered, true, 'Podwojne szarpniecie axisX przy ciaglym axisY = -0.80 powinno odpalic Air Juke');
-  assert.equal(p.jetFuel, 126, 'Air Juke powinien zuzyc 24 paliwa');
-  assert.equal(p.raptorFlight.jukeTimer, 8, 'Air Juke powinien ustawic jukeTimer = 8');
-  assert.equal(p.raptorFlight.jukeCooldown, 40, 'Air Juke powinien ustawic jukeCooldown = 40');
-  assert.ok(p.vx > 8.0, 'Air Juke w prawo powinien nadac duza dodatnia predkosc vx');
+  stick.axisX = 0.90;
+  assert.equal(updateRaptorAirJukeInput(p, keys, stick, true, 1150), false, 'Podwojny flick axisX NIE moze juz odpalac Air Juke');
+  stick.axisX = -0.90;
+  assert.equal(updateRaptorAirJukeInput(p, keys, stick, true, 1220), false, 'Whip-Reversal NIE moze juz odpalac Air Juke');
+  assert.equal(p.raptorFlight.jukeTimer, 0);
 }
 
-// 4. Mobile Option B: Whip-Reversal (<= 180 ms) oraz ignorowanie szarpniecia w dol
+// 4. Przycisk akcji ZRYW (handleDynamicActionButtonPress / triggerRaptorButtonJuke) + 360 deg + kontekst HUD
 {
-  const p = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150 });
-  const keys = { left: false, right: false, shift: false, up: false };
-  const stick = { active: true, axisX: -0.70, axisY: -0.60 };
+  // 4a. Skos w gore i w prawo
+  const pDiag = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150, facing: 1 });
+  leftStick.active = true;
+  leftStick.axisX = 0.6;
+  leftStick.axisY = -0.8;
 
-  assert.equal(updateRaptorAirJukeInput(p, keys, stick, true, 2000), false);
-  stick.axisX = 0.85;
-  const triggeredWhip = updateRaptorAirJukeInput(p, keys, stick, true, 2120);
-  assert.equal(triggeredWhip, true, 'Whip-Reversal w <= 180 ms powinien odpalic natychmiastowy Air Juke');
-  assert.ok(p.raptorFlight.jukeDirX > 0, 'Whip-Reversal powinien skierowac unik w nowym kierunku');
+  updateMobileControlStates(pDiag, leftStick);
+  assert.equal(pockets.action.currentMode, 'JUKE', 'W powietrzu dla Raptora tryb przycisku akcji to JUKE');
+  assert.equal(pockets.action.label, 'ZRYW', 'W powietrzu dla Raptora etykieta przycisku akcji to ZRYW');
 
-  // Szarpniecie w dol NIE moze odpalic Air Juke (kolizja z drop-through)
-  const pDown = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150 });
-  const stickDown = { active: true, axisX: 0.85, axisY: 0.70 };
-  assert.equal(updateRaptorAirJukeInput(pDown, keys, stickDown, true, 3000), false);
-  stickDown.axisX = 0.1;
-  assert.equal(updateRaptorAirJukeInput(pDown, keys, stickDown, true, 3060), false);
-  stickDown.axisX = 0.85;
-  assert.equal(updateRaptorAirJukeInput(pDown, keys, stickDown, true, 3120), false, 'Szarpniecie przy axisY > 0.55 nie moze wyzwalac Air Juke');
+  const okDiag = handleDynamicActionButtonPress(pDiag, null, 600);
+  assert.equal(okDiag, true, 'Przycisk akcji w powietrzu powinien odpalic Air Juke');
+  assert.equal(pDiag.jetFuel, 122, 'Air Juke powinien zuzyc 28 paliwa');
+  assert.equal(pDiag.raptorFlight.jukeTimer, 10, 'jukeTimer powinien wynosic 10');
+  assert.equal(pDiag.raptorFlight.jukeCooldown, 36, 'jukeCooldown powinien wynosic 36');
+  const startSpeed = Math.hypot(pDiag.vx, pDiag.vy);
+  assert.ok(startSpeed >= 14.5, `Predkosc startowa powinna wynosic >= 14.5 (otrzymano ${startSpeed.toFixed(2)})`);
+  assert.ok(pDiag.vx > 8.0 && pDiag.vy < -11.0, 'Wektor 360 powinien skierowac zryw w skos gora-prawo');
+
+  // 4b. Nurkowanie w dol
+  const pDive = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150 });
+  const okDive = triggerRaptorButtonJuke(pDive, { active: true, axisX: 0.0, axisY: 1.0 });
+  assert.equal(okDive, true);
+  assert.ok(pDive.vy > 14.5 && Math.abs(pDive.vx) < 0.1, 'Wychylenie w dol powinno dac pionowe nurkowanie');
+
+  // 4c. Neutralny drazek -> kierunek player.facing
+  const pNeutral = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150, facing: -1 });
+  const okNeutral = triggerRaptorButtonJuke(pNeutral, { active: false, axisX: 0, axisY: 0 });
+  assert.equal(okNeutral, true);
+  assert.ok(pNeutral.vx < -14.0, 'Przy neutralnym drazku zryw powinien isc w strone player.facing');
+
+  // 4d. Na ziemi wraca normalny kontekst przycisku akcji
+  const pGrounded = makeRaptor({ onGround: true, isJumping: false, vy: 0, isCrouching: false, isProne: false });
+  updateMobileControlStates(pGrounded, leftStick);
+  assert.equal(pockets.action.currentMode, 'KICK', 'Na ziemi Raptor wraca do trybu KICK');
+  assert.equal(pockets.action.label, '');
+  leftStick.active = false;
+  leftStick.axisX = 0;
+  leftStick.axisY = 0;
 }
 
-// 5. PC Air Juke: Shift oraz podwojny tap A/D
+// 5. PC: czysty Shift (8-kierunkowy) i brak odpalania z podwojnego A/D
 {
-  const pShift = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150, facing: 1 });
-  const keys = { left: false, right: true, shift: true, up: false };
-  assert.equal(updateRaptorAirJukeInput(pShift, keys, null, true, 4000), true, 'Shift w powietrzu powinien odpalic Air Juke');
-  assert.equal(pShift.raptorFlight.jukeTimer, 8);
-
   const pDoubleTap = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150 });
-  const kTap = { left: false, right: false, shift: false, up: false };
+  const kTap = { left: false, right: false, shift: false, up: false, down: false };
   kTap.left = true;
   assert.equal(updateRaptorAirJukeInput(pDoubleTap, kTap, null, true, 5000), false);
   kTap.left = false;
   assert.equal(updateRaptorAirJukeInput(pDoubleTap, kTap, null, true, 5060), false);
   kTap.left = true;
-  assert.equal(updateRaptorAirJukeInput(pDoubleTap, kTap, null, true, 5160), true, 'Podwojny tap A w <= 280 ms powinien odpalic Air Juke w lewo');
-  assert.ok(pDoubleTap.raptorFlight.jukeDirX < 0);
+  assert.equal(updateRaptorAirJukeInput(pDoubleTap, kTap, null, true, 5140), false, 'Podwojny tap A NIE moze juz odpalac Air Juke');
+
+  const pShift = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150, facing: 1 });
+  const kShift = { left: false, right: true, shift: true, up: true, down: false };
+  assert.equal(updateRaptorAirJukeInput(pShift, kShift, null, true, 5200), true, 'Shift + W + D powinien odpalic Air Juke w skos gora-prawo');
+  assert.ok(pShift.vx > 10.0 && pShift.vy < -10.0);
 }
 
-// 6. Izolacja klas: Striker i Enforcer nie wyzwalaja raptorFlight
+// 6. Izolacja klas: Striker i Enforcer bez zmian
 {
   const striker = createPlayerInstance({ x: 400, y: 300, isBot: false, name: 'Striker', team: 'CYAN', currentClass: StrikerClass });
   StrikerClass.onInit(striker);
+  striker.onGround = false;
+  striker.isJumping = true;
+
   const enforcer = createPlayerInstance({ x: 400, y: 300, isBot: false, name: 'Enforcer', team: 'CYAN', currentClass: EnforcerClass });
   EnforcerClass.onInit(enforcer);
+  enforcer.onGround = false;
+  enforcer.isJumping = true;
 
   const keys = { left: false, right: true, shift: true, up: true };
   assert.equal(updateRaptorAirJukeInput(striker, keys, null, true, 6000), false);
   assert.equal(updateRaptorAirJukeInput(enforcer, keys, null, true, 6000), false);
+  assert.equal(triggerRaptorButtonJuke(striker, leftStick), false);
+  assert.equal(triggerRaptorButtonJuke(enforcer, leftStick), false);
+
+  updateMobileControlStates(striker, leftStick);
+  assert.notEqual(pockets.action.currentMode, 'JUKE', 'STRIKER nie moze przejac trybu JUKE na przycisku akcji');
+  updateMobileControlStates(enforcer, leftStick);
+  assert.notEqual(pockets.action.currentMode, 'JUKE', 'ENFORCER nie moze przejac trybu JUKE na przycisku akcji');
+
   applyRaptorJetpackThrust(striker, { isFlightActive: true, isKeyFlight: true, keys });
   applyRaptorJetpackThrust(enforcer, { isFlightActive: true, isKeyFlight: true, keys });
   assert.equal(striker.raptorFlight, undefined, 'STRIKER nie moze miec zainicjalizowanego raptorFlight');
   assert.equal(enforcer.raptorFlight, undefined, 'ENFORCER nie moze miec zainicjalizowanego raptorFlight');
 }
 
-// 7. Audyt mobilnego GPU: zero createLinearGradient / createRadialGradient / shadowBlur > 0 w drawJetpackThrustPlume
+// 7. Audyt GPU: zero createLinearGradient / createRadialGradient / shadowBlur > 0 w drawJetpackThrustPlume
 {
   let linearGradCalls = 0;
   let radialGradCalls = 0;
@@ -225,20 +261,20 @@ function makeRaptor(overrides = {}) {
   };
 
   const pal = getJetpackFlamePalette('#00e5ff');
-  drawJetpackThrustPlume(mockCtx, 100, 100, 6.0, Math.PI / 2, 1.0, pal, { dynamicRaptor: true, boost: true });
+  drawJetpackThrustPlume(mockCtx, 100, 100, 6.0, Math.PI / 2, 1.0, pal, { dynamicRaptor: true, boost: true, jukeBoost: true });
   assert.equal(linearGradCalls, 0, 'drawJetpackThrustPlume nie moze wywolywac createLinearGradient');
   assert.equal(radialGradCalls, 0, 'drawJetpackThrustPlume nie moze wywolywac createRadialGradient');
   assert.equal(maxShadowBlur, 0, 'drawJetpackThrustPlume nie moze ustawiac shadowBlur > 0');
 
-  // Symulacja ring buffera afterimage (zero nowych tablic podczas tickow)
   const p = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150 });
   updateRaptorAirJukeInput(p, { right: true, shift: true }, null, true, 7000);
   const ptsRef = p.raptorFlight.afterimagePoints;
-  for (let i = 0; i < 8; i++) {
+  assert.equal(ptsRef.length, 6, 'Pula afterimagePoints powinna miec 6 wpisow');
+  for (let i = 0; i < 10; i++) {
     updateRaptorFlightTimers(p);
   }
   assert.equal(p.raptorFlight.afterimagePoints, ptsRef, 'Pula afterimagePoints musi byc stala referencja (zero alokacji)');
-  assert.equal(p.raptorFlight.jukeTimer, 0, 'Po 8 klatkach jukeTimer powinien wygasnac do 0');
+  assert.equal(p.raptorFlight.jukeTimer, 0, 'Po 10 klatkach jukeTimer powinien wygasnac do 0');
 }
 
-console.log('[PASS] test-raptor-flight-feel: wszystkie asercje fizyki, gestow Opcji B, izolacji klas i audytu GPU zakonczone sukcesem.');
+console.log('[PASS] test-raptor-flight-feel: wszystkie asercje ZRYW (360 deg + Shift), braku flickow, izolacji klas i GPU zakonczone sukcesem.');

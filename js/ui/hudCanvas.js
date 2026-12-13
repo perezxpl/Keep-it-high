@@ -169,6 +169,23 @@ export function drawDynamicActionSymbol(ctx, mode, cx, cy, isPressed, player) {
     ctx.stroke();
 
     ctx.restore();
+  } else if (mode === 'JUKE') {
+    const isJukeReady = !(player?.raptorFlight?.jukeCooldown > 0 || (player?.jetFuel ?? 0) < 28);
+    ctx.strokeStyle = isJukeReady ? mainColor : faintColor;
+    ctx.fillStyle = isJukeReady ? mainColor : faintColor;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-7, -7);
+    ctx.lineTo(-1, -2);
+    ctx.lineTo(-7, 3);
+    ctx.moveTo(0, -7);
+    ctx.lineTo(6, -2);
+    ctx.lineTo(0, 3);
+    ctx.stroke();
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ZRYW', 0, 10);
   } else {
     // 5. Wektorowa sylwetka dynamicznego wykopu (Kick)
     ctx.beginPath();
@@ -740,6 +757,13 @@ export function drawTouchControls(ctx, player, leftStick, btnCluster, rightStick
     ctx.stroke();
 
     drawDynamicActionSymbol(ctx, mode, pAction.x, pAction.y, isPressed, player);
+    if (mode === 'JUKE' && pAction.cooldownRatio > 0) {
+      ctx.beginPath();
+      ctx.arc(pAction.x, pAction.y, pAction.r - 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - pAction.cooldownRatio));
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
   }
 
   // 3D. DEDYKOWANY PRZYCISK BRONI BIAŁEJ (NÓŻ / MACZETA / TOPOREK) – OBOK KOPANIA

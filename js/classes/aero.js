@@ -10,7 +10,12 @@ import { getJetpackFlamePalette } from '../player/jetpack.js';
 import { getJetpackNozzlePos } from '../player/limbs/equipment.js';
 import { playSound } from '../audio/index.js';
 
-const AFTERIMAGE_POOL_SIZE = 5;
+const AFTERIMAGE_POOL_SIZE = 6;
+export const RAPTOR_JUKE_FUEL_COST = 28;
+export const RAPTOR_JUKE_DURATION = 10;
+export const RAPTOR_JUKE_COOLDOWN = 36;
+export const RAPTOR_JUKE_SPEED = 15.2;
+export const RAPTOR_JUKE_DECAY = 0.945;
 
 export function isRaptorPlayer(player) {
   return Boolean(player && (!player.currentClass || player.currentClass.id === 'RAPTOR'));
@@ -28,7 +33,7 @@ export function ensureRaptorFlightState(player) {
       ignitionTimer: 0,
       ignitionCooldown: 0,
       jukeTimer: 0,
-      jukeMaxTimer: 8,
+      jukeMaxTimer: RAPTOR_JUKE_DURATION,
       jukeCooldown: 0,
       jukeDirX: 0,
       jukeDirY: 0,
@@ -39,20 +44,8 @@ export function ensureRaptorFlightState(player) {
       afterimagePoints,
       afterimageWriteIdx: 0,
 
-      // Mobile Option B (lewy drazek - sama os axisX + whip-reversal)
-      stickLastDirX: 0,
-      stickLastFlickTime: 0,
-      stickAxisXNeutral: false,
-      stickOppDirX: 0,
-      stickOppTime: 0,
-      prevStickAxisX: 0,
-
-      // PC (klawiatura)
-      prevKeyLeft: false,
-      prevKeyRight: false,
-      prevKeyShift: false,
-      lastTapLeftTime: 0,
-      lastTapRightTime: 0
+      // PC (Shift edge)
+      prevKeyShift: false
     };
   }
   return player.raptorFlight;
@@ -120,44 +113,46 @@ export function triggerRaptorAirJuke(player, dirX, dirY, isHost = true) {
 
   const rf = ensureRaptorFlightState(player);
   if (!rf || rf.jukeCooldown > 0 || rf.jukeTimer > 0) return false;
-  if ((player.jetFuel || 0) < 24) return false;
+  if ((player.jetFuel || 0) < RAPTOR_JUKE_FUEL_COST) return false;
 
   let dx = Number.isFinite(dirX) ? dirX : (player.facing || 1);
-  let dy = Number.isFinite(dirY) ? dirY : -0.08;
+  let dy = Number.isFinite(dirY) ? dirY : -0.14;
   const len = Math.hypot(dx, dy);
   if (len < 0.001) {
     dx = (player.facing || 1);
-    dy = -0.08;
+    dy = -0.14;
+    const fLen = Math.hypot(dx, dy);
+    dx /= fLen;
+    dy /= fLen;
   } else {
     dx /= len;
     dy /= len;
   }
 
-  const jukeSpeed = 11.4;
-  player.jetFuel = Math.max(0, (player.jetFuel || 0) - 24);
+  player.jetFuel = Math.max(0, (player.jetFuel || 0) - RAPTOR_JUKE_FUEL_COST);
 
-  rf.jukeTimer = 8;
-  rf.jukeMaxTimer = 8;
-  rf.jukeCooldown = 40;
+  rf.jukeTimer = RAPTOR_JUKE_DURATION;
+  rf.jukeMaxTimer = RAPTOR_JUKE_DURATION;
+  rf.jukeCooldown = RAPTOR_JUKE_COOLDOWN;
   rf.jukeDirX = dx;
   rf.jukeDirY = dy;
-  rf.jukeSpeed = jukeSpeed;
+  rf.jukeSpeed = RAPTOR_JUKE_SPEED;
   rf.isBraking = false;
   rf.nozzleAngleOffset = Math.max(-0.75, Math.min(0.75, -dx * 0.68));
 
-  player.vx = dx * jukeSpeed;
+  player.vx = dx * RAPTOR_JUKE_SPEED;
   player.airVx = player.vx;
-  player.vy = dy * jukeSpeed;
+  player.vy = dy * RAPTOR_JUKE_SPEED;
   player.isJumping = true;
   player.onGround = false;
 
   const isLocalHuman = !player.isBot && !player.isRemote;
-  triggerScreenShake(isLocalHuman ? 2.0 : 0.4);
+  triggerScreenShake(isLocalHuman ? 3.8 : 0.6);
 
   const nozzle = getJetpackNozzlePos(player);
   const colors = getRaptorFlameColors(player, isHost);
   const exhaustAngle = Math.atan2(-dy, -dx);
-  spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, 12, colors, player.vx, player.vy, exhaustAngle, null, true);
+  spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, 18, colors, player.vx, player.vy, exhaustAngle, null, true);
 
   const floorY = findNearestFloorBelow(player, 95);
   if (floorY !== null) {
@@ -166,9 +161,35 @@ export function triggerRaptorAirJuke(player, dirX, dirY, isHost = true) {
 
   const cx = player.x + (player.w || 24) * 0.5;
   const cy = player.y + (player.h || 70) * 0.5;
-  playSound('rocket_boots_dash', { x: cx, y: cy, pitch: 1.32, gainScale: 0.65 });
+  playSound('rocket_boots_dash', { x: cx, y: cy, pitch: 1.24, gainScale: 0.95 });
 
   return true;
+}
+
+export function triggerRaptorButtonJuke(player, leftStick = null, isHost = true) {
+  if (!isRaptorPlayer(player)) return false;
+  const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy || 0) > 0.5);
+  if (!isAirborne) return false;
+  if (player.isDead || player.isAcidDying) return false;
+  if ((player.staggerTimer || 0) > 0) return false;
+
+  const rf = ensureRaptorFlightState(player);
+  if (!rf || rf.jukeCooldown > 0 || rf.jukeTimer > 0) return false;
+  if ((player.jetFuel || 0) < RAPTOR_JUKE_FUEL_COST) return false;
+
+  let dirX = player.facing || 1;
+  let dirY = -0.14;
+  if (leftStick && leftStick.active) {
+    const ax = leftStick.axisX || 0;
+    const ay = leftStick.axisY || 0;
+    const mag = Math.hypot(ax, ay);
+    if (mag >= 0.22) {
+      dirX = ax / mag;
+      dirY = ay / mag;
+    }
+  }
+
+  return triggerRaptorAirJuke(player, dirX, dirY, isHost);
 }
 
 export function updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, nowMs = Date.now(), isHost = true) {
@@ -176,23 +197,9 @@ export function updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, no
   const rf = ensureRaptorFlightState(player);
   if (!rf) return false;
 
-  const keyLeft = !!(keys && keys.left);
-  const keyRight = !!(keys && keys.right);
-  const keyShift = !!(keys && keys.shift);
-  const keyUp = !!(keys && (keys.up || keys.KeyW));
-
-  const leftEdge = keyLeft && !rf.prevKeyLeft;
-  const rightEdge = keyRight && !rf.prevKeyRight;
+  const keyShift = !!(keys && (keys.shift || keys.ShiftLeft || keys.ShiftRight));
   const shiftEdge = keyShift && !rf.prevKeyShift;
-
-  rf.prevKeyLeft = keyLeft;
-  rf.prevKeyRight = keyRight;
   rf.prevKeyShift = keyShift;
-
-  const stickActive = !!(leftStick && leftStick.active);
-  const axisX = stickActive ? (leftStick.axisX || 0) : 0;
-  const axisY = stickActive ? (leftStick.axisY || 0) : 0;
-  rf.prevStickAxisX = axisX;
 
   const canJuke = isAirborne
     && !player.isDead
@@ -202,92 +209,19 @@ export function updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, no
     && (player.staggerTimer || 0) <= 0
     && rf.jukeCooldown <= 0
     && rf.jukeTimer <= 0
-    && (player.jetFuel || 0) >= 24;
+    && (player.jetFuel || 0) >= RAPTOR_JUKE_FUEL_COST;
 
-  if (!canJuke) {
-    if (!stickActive) {
-      rf.stickLastDirX = 0;
-      rf.stickAxisXNeutral = false;
-      rf.stickOppDirX = 0;
-    }
+  if (!canJuke || !shiftEdge) {
     return false;
   }
 
-  // 1. Mobile (Opcja B - wylacznie lewy drazek, prawy kciuk wolny do celowania)
-  if (stickActive) {
-    // Nigdy nie koliduj z zeskakiwaniem z platformy / kucaniem (szarpniecie w dol)
-    if (axisY > 0.55) {
-      rf.stickOppDirX = 0;
-      return false;
-    }
-
-    const absX = Math.abs(axisX);
-    const dirX = Math.sign(axisX);
-    const jukeDirY = (axisY < -0.35) ? -0.32 : -0.08;
-
-    // Wyzwalacz 2: Blyskawiczna kontra (Whip-Reversal <= 180 ms)
-    if (absX >= 0.75 && rf.stickOppDirX !== 0 && dirX === -rf.stickOppDirX && (nowMs - rf.stickOppTime) <= 180) {
-      rf.stickOppDirX = 0;
-      rf.stickLastDirX = 0;
-      rf.stickAxisXNeutral = false;
-      return triggerRaptorAirJuke(player, dirX, jukeDirY, isHost);
-    }
-
-    if (absX >= 0.60) {
-      if (rf.stickOppDirX === 0 || rf.stickOppDirX === dirX) {
-        rf.stickOppDirX = dirX;
-        rf.stickOppTime = nowMs;
-      }
-    } else if (absX < 0.25) {
-      rf.stickOppDirX = 0;
-    }
-
-    // Wyzwalacz 1: Podwojne szarpniecie w bok na axisX (bez przerywania trzymania axisY w gorze)
-    if (absX >= 0.72) {
-      if (rf.stickAxisXNeutral && rf.stickLastDirX === dirX && (nowMs - rf.stickLastFlickTime) <= 320) {
-        rf.stickLastDirX = 0;
-        rf.stickLastFlickTime = 0;
-        rf.stickAxisXNeutral = false;
-        return triggerRaptorAirJuke(player, dirX, jukeDirY, isHost);
-      }
-      if (rf.stickLastDirX !== dirX || (nowMs - rf.stickLastFlickTime) > 320 || !rf.stickAxisXNeutral) {
-        rf.stickLastDirX = dirX;
-        rf.stickLastFlickTime = nowMs;
-        rf.stickAxisXNeutral = false;
-      }
-    } else if (absX <= 0.32) {
-      if (rf.stickLastDirX !== 0) {
-        rf.stickAxisXNeutral = true;
-      }
-    }
-  } else {
-    rf.stickLastDirX = 0;
-    rf.stickAxisXNeutral = false;
-    rf.stickOppDirX = 0;
+  // PC (klawiatura): czyste wcisniecie Shift + 8-kierunkowy wektor z W/A/S/D (strzalek)
+  const dx = ((keys?.right || keys?.KeyD) ? 1 : 0) - ((keys?.left || keys?.KeyA) ? 1 : 0);
+  const dy = ((keys?.down || keys?.KeyS) ? 1 : 0) - ((keys?.up || keys?.KeyW) ? 1 : 0);
+  if (dx === 0 && dy === 0) {
+    return triggerRaptorAirJuke(player, player.facing || 1, -0.14, isHost);
   }
-
-  // 2. PC (Klawiatura: Shift lub podwojne A / D w oknie <= 280 ms)
-  const pcDirY = keyUp ? -0.32 : -0.08;
-  if (shiftEdge) {
-    const dirX = (keyRight ? 1 : 0) - (keyLeft ? 1 : 0) || (player.facing || 1);
-    return triggerRaptorAirJuke(player, dirX, pcDirY, isHost);
-  }
-  if (leftEdge) {
-    if (rf.lastTapLeftTime > 0 && (nowMs - rf.lastTapLeftTime) <= 280) {
-      rf.lastTapLeftTime = 0;
-      return triggerRaptorAirJuke(player, -1, pcDirY, isHost);
-    }
-    rf.lastTapLeftTime = nowMs;
-  }
-  if (rightEdge) {
-    if (rf.lastTapRightTime > 0 && (nowMs - rf.lastTapRightTime) <= 280) {
-      rf.lastTapRightTime = 0;
-      return triggerRaptorAirJuke(player, 1, pcDirY, isHost);
-    }
-    rf.lastTapRightTime = nowMs;
-  }
-
-  return false;
+  return triggerRaptorAirJuke(player, dx, dy, isHost);
 }
 
 export function applyRaptorJetpackThrust(player, opts = {}) {
@@ -492,7 +426,7 @@ export function updateRaptorFlightTimers(player) {
   }
 
   if (rf.jukeTimer > 0) {
-    rf.jukeSpeed *= 0.96;
+    rf.jukeSpeed *= RAPTOR_JUKE_DECAY;
 
     if (Array.isArray(pts) && pts.length > 0) {
       const slot = pts[rf.afterimageWriteIdx % pts.length];
@@ -646,11 +580,26 @@ export const RaptorClass = {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.strokeStyle = pal.base;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.6;
     for (let i = 0; i < pts.length; i++) {
       const pt = pts[i];
       if (pt.alpha <= 0.05) continue;
-      const tailLen = 18 + pt.alpha * 14;
+      const tailLen = 22 + pt.alpha * 16;
+      ctx.globalAlpha = pt.alpha * 0.72;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - 10);
+      ctx.lineTo(pt.x - pt.dirX * tailLen, pt.y - 10 - pt.dirY * tailLen);
+      ctx.moveTo(pt.x, pt.y + 8);
+      ctx.lineTo(pt.x - pt.dirX * (tailLen * 0.8), pt.y + 8 - pt.dirY * (tailLen * 0.8));
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts[i];
+      if (pt.alpha <= 0.25) continue;
+      const tailLen = 14 + pt.alpha * 10;
       ctx.globalAlpha = pt.alpha * 0.65;
       ctx.beginPath();
       ctx.moveTo(pt.x, pt.y - 10);

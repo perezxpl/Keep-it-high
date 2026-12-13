@@ -262,7 +262,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
   const isFiring = !!p.isJetpacking || isJuking;
   const nozzleAngle = Math.PI / 2 + (rf?.nozzleAngleOffset || 0);
   const plumePower = isJuking ? 1.2 : (p.jetpackPower || 1.0);
-  const plumeOpts = { dynamicRaptor: true, boost: isJuking || isIgniting };
+  const plumeOpts = { dynamicRaptor: true, boost: isJuking || isIgniting, jukeBoost: isJuking };
   const isHost = (p.team === 'CYAN' || (!p.team && (p.isLocal !== false)));
   const defaultCol = isHost ? '#00e5ff' : '#f97316';
   const flameCol = v.jetpackColor || p.customVisuals?.jetpackColor || defaultCol;

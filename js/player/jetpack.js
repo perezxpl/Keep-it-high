@@ -146,13 +146,16 @@ export function drawJetpackThrustPlume(
   const jitter = (Math.sin(timeSec * 48.0) * 0.5 + Math.cos(timeSec * 73.0) * 0.5);
 
   const isBoost = !!options.boost;
+  const isJukeBoost = !!options.jukeBoost;
   const isDynamicRaptor = !!options.dynamicRaptor;
 
   let plumeLen;
   if (typeof options.length === 'number') {
     plumeLen = options.length * (0.88 + pwr * 0.25 + jitter * 0.10);
   } else if (isDynamicRaptor) {
-    if (isBoost) {
+    if (isJukeBoost) {
+      plumeLen = (42.0 + Math.min(6.0, pwr * 4.5)) + jitter * 2.4;
+    } else if (isBoost) {
       plumeLen = (34.0 + Math.min(6.0, pwr * 4.5)) + jitter * 2.2;
     } else if (pwr <= 0.45) {
       const hoverT = Math.max(0, (pwr - 0.28) / 0.17);
