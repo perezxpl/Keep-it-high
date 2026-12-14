@@ -79,6 +79,7 @@ const {
   getArena2PipeAssetsStatus,
   setArena2VisualPropsForTest
 } = await import('../js/arenas/arena2.js');
+const { isPointOccludedByForegroundProps, drawLocalPlayerThermalVision } = await import('../js/arenas/arena2/renderer.js');
 const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
 const { ARENA2_VISUAL_PROPS, getActiveArena2VisualProps, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
 const {
@@ -625,6 +626,7 @@ console.log('--- TEST 16: Przelaczanie zaworow V1-V5 (strzal, cooldown 1.5s, eks
 console.log('--- TEST 17: Zamkniete kanaly w foreground + rentgen wylacznie dla lokalnego gracza ---');
 {
   arena2.reset();
+  setArena2VisualPropsForTest([], false);
   const localInW = makePlayer(460, 770, { isBot: false, isRemote: false, isJetpacking: true, aimAngle: 0.2, facing: 1 });
   const localInSW = makePlayer(620, 2210, { isBot: false, isRemote: false });
   const localInC = makePlayer(2760, 1760, { isBot: false, isRemote: false });
@@ -657,6 +659,7 @@ console.log('--- TEST 17: Zamkniete kanaly w foreground + rentgen wylacznie dla 
   globalThis.window.player = prevWinPlayer;
   assert.strictEqual(spyOut.counts.arc, 0);
   assert.strictEqual(spyOut.counts.lineTo, 0);
+  setArena2VisualPropsForTest(null);
   console.log('PASS: Wylaczny rentgen lokalnego gracza we wszystkich 4 sieciach kanalow + audyt GPU.');
 }
 
@@ -1027,6 +1030,79 @@ console.log('--- TEST 21: Dwuwarstwowe dziury w rurach tunelowych (FRONT + BACK)
 
   setArena2VisualPropsForTest(null);
   console.log('PASS: Dwuwarstwowe dziury (BACK w architecture, FRONT w foreground, 0 clip/rotate) zaliczone.');
+}
+
+console.log('--- TEST 22: breachHoleNorm, brak termowizji w dziurach, zywa termowizja FLIR z IK i brak ramek airZones przy hideLegacy ---');
+{
+  for (const sid of ['cu_breach_top', 'cu_breach_bot', 'cu_rupture_end']) {
+    const hn = KITBASH_SPRITES[sid].breachHoleNorm;
+    assert.ok(hn && typeof hn.x === 'number' && typeof hn.y === 'number' && hn.w > 0 && hn.h > 0, `${sid} musi miec poprawny breachHoleNorm`);
+  }
+
+  // Sprawdzenie wylaczenia termowizji w dziurach dla roznych rot/flipX i wlaczenia w zakrytej rurze
+  for (const rot of [0, 90, 180, 270]) {
+    for (const flipX of [false, true]) {
+      const w = (rot === 90 || rot === 270) ? 200 : 400;
+      const h = (rot === 90 || rot === 270) ? 400 : 200;
+      const propsHole = [{ id: 't_bh', sprite: 'cu_breach_top', layer: 'foreground', x: 1000, y: 1000, w, h, rot, flipX }];
+      // Srodek otworu wyznaczony wzgledem rotacji
+      const cx = rot === 0 ? 1200 : (rot === 180 ? 1200 : (rot === 90 ? 1150 : 1050));
+      const cy = rot === 0 ? 1050 : (rot === 180 ? 1150 : (rot === 90 ? 1200 : 1200));
+      assert.strictEqual(
+        isPointOccludedByForegroundProps(cx, cy, propsHole),
+        false,
+        `Termowizja musi byc wylaczona w otworze dziury (rot=${rot}, flipX=${flipX})`
+      );
+    }
+  }
+
+  const propsPipe = [
+    { id: 't_pipe', sprite: 'cu_pipe', layer: 'foreground', x: 1000, y: 1000, w: 400, h: 200, rot: 0, flipX: false },
+    { id: 't_elb', sprite: 'cu_elbow', layer: 'foreground', x: 1400, y: 1000, w: 300, h: 300, rot: 0, flipX: false }
+  ];
+  assert.strictEqual(isPointOccludedByForegroundProps(1200, 1100, propsPipe), true, 'Wewnatrz zakrytej cu_pipe termowizja musi byc wlaczona');
+  assert.strictEqual(isPointOccludedByForegroundProps(1550, 1150, propsPipe), true, 'Wewnatrz zakrytego cu_elbow termowizja musi byc wlaczona');
+
+  // Zywa termowizja z IK (lp.pose + jetpack + muzzleFlash) + rygor GPU
+  const livePosePlayer = makePlayer(1180, 1060, {
+    isBot: false,
+    isRemote: false,
+    facing: 1,
+    aimAngle: -0.2,
+    isJetpacking: true,
+    muzzleFlashTimer: 3,
+    raptorFlight: { jukeTimer: 5, nozzleAngleOffset: 0.35 },
+    pose: {
+      initialized: true,
+      torsoTilt: 0.22,
+      footFrontX: 1204,
+      footFrontY: 1128,
+      footBackX: 1178,
+      footBackY: 1132,
+      armFrontSwing: 0.6,
+      armFrontElbow: 0.5,
+      armBackSwing: -0.3,
+      armBackElbow: 0.4
+    }
+  });
+  const thSpy = makeGpuSpy();
+  drawLocalPlayerThermalVision(thSpy.ctx, livePosePlayer, 0.9);
+  assert.strictEqual(thSpy.counts.save, thSpy.counts.restore);
+  assert.strictEqual(thSpy.counts.rotate, 0, 'ZERO ctx.rotate() w termowizji FLIR');
+  assert.strictEqual(thSpy.counts.clip, 0, 'ZERO ctx.clip() w termowizji FLIR');
+  assert.strictEqual(thSpy.counts.createLinearGradient + thSpy.counts.createRadialGradient + thSpy.counts.createPattern + thSpy.getBadGpu(), 0);
+  assert.ok(thSpy.counts.lineTo >= 12 && thSpy.counts.arc >= 3 && thSpy.counts.strokeRect >= 1, 'Termowizja FLIR musi rysowac 3 warstwy IK, glowe i celownik');
+
+  // Brak starych ramek strokeRect wylaczonych stref powietrza przy hideLegacy === true
+  resetArena2Valves();
+  setArena2VisualPropsForTest([], true);
+  const camAirHide = { x: 0, y: 0, zoom: 1, viewWidth: 4000, viewHeight: 2400 };
+  const airHideSpy = makeGpuSpy();
+  drawArena2Foreground(airHideSpy.ctx, camAirHide, null);
+  assert.strictEqual(airHideSpy.counts.strokeRect, 0, 'Przy hideLegacy=true i zaworach OFF nie wolno rysowac starych ramek strokeRect');
+  setArena2VisualPropsForTest(null);
+
+  console.log('PASS: breachHoleNorm, wylaczanie w dziurach, zywa termowizja FLIR z IK oraz brak ramek airZones zaliczone.');
 }
 
 clearFlamethrowerState();

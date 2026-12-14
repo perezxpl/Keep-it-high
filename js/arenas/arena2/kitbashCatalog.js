@@ -19,7 +19,7 @@ export const KITBASH_ATLAS_INFO = {
   "kitbash_pipes_damaged": {
     "width": 1927,
     "height": 1762,
-    "bytes": 473474
+    "bytes": 542696
   },
   "kitbash_pipes_fittings": {
       "width": 1992,
@@ -198,6 +198,7 @@ export const KITBASH_SPRITES = {
     "id": "cu_rupture_end", "label": "Miedz Peknieta", "group": "USZKODZONE",
     "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 336, "defaultH": 96,
     "backSprite": "cu_rupture_end_back",
+    "breachHoleNorm": { "x": 0.7024, "y": 0.0, "w": 0.2976, "h": 1.0 },
     "frames": {
       "0": { "sx": 4, "sy": 852, "sw": 420, "sh": 120 },
       "0_fx": { "sx": 428, "sy": 852, "sw": 420, "sh": 120 },
@@ -227,6 +228,7 @@ export const KITBASH_SPRITES = {
     "id": "cu_breach_top", "label": "Miedz Dziura Gora", "group": "USZKODZONE",
     "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 335, "defaultH": 103,
     "backSprite": "cu_breach_top_back",
+    "breachHoleNorm": { "x": 0.2315, "y": 0.0, "w": 0.5442, "h": 0.6899 },
     "frames": {
       "0": { "sx": 4, "sy": 1100, "sw": 419, "sh": 129 },
       "0_fx": { "sx": 427, "sy": 1100, "sw": 419, "sh": 129 },
@@ -256,6 +258,7 @@ export const KITBASH_SPRITES = {
     "id": "cu_breach_bot", "label": "Miedz Dziura Dol", "group": "USZKODZONE",
     "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 336, "defaultH": 105,
     "backSprite": "cu_breach_bot_back",
+    "breachHoleNorm": { "x": 0.2262, "y": 0.3182, "w": 0.55, "h": 0.6818 },
     "frames": {
       "0": { "sx": 4, "sy": 1366, "sw": 420, "sh": 132 },
       "0_fx": { "sx": 428, "sy": 1366, "sw": 420, "sh": 132 },

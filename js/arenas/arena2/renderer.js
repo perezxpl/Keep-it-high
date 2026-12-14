@@ -42,6 +42,13 @@ import {
   shouldHideLegacyArena2Pipes,
   setArena2VisualPropsForTest
 } from './visualProps.js';
+import {
+  isEntityInsideArena2Tunnel,
+  shouldRenderTunnelXrayForEntity,
+  isPointOccludedByForegroundProps,
+  drawLocalPlayerThermalVision,
+  updateAndDrawArena2ThermalXray
+} from './tunnelThermalXray.js';
 
 export {
   drawArena2Background,
@@ -52,7 +59,11 @@ export {
   drawSewerImpacts,
   ARENA_2_SEWER_PIPES,
   drawSubmergedAcidSkeletons,
-  setArena2VisualPropsForTest
+  setArena2VisualPropsForTest,
+  isEntityInsideArena2Tunnel,
+  shouldRenderTunnelXrayForEntity,
+  isPointOccludedByForegroundProps,
+  drawLocalPlayerThermalVision
 };
 
 const WORLD_W = ARENA_2_CONFIG.width || 4000;
@@ -1018,7 +1029,7 @@ function drawV8ClosedTunnelsForeground(ctx, segments, b) {
 // =========================================================================
 // WARSTWA FOREGROUND 2: ZEWNETRZNE ZNACZNIKI PRZEPLYWU (V1, V3, V4)
 // =========================================================================
-function drawV8ForegroundAirZones(ctx, valveStates, b) {
+function drawV8ForegroundAirZones(ctx, valveStates, b, hideLegacy = false) {
   const animTime = ARENA_2_AIRFLOW_STATE.airflowAnimTime || 0;
 
   for (let i = 0; i < valveStates.length; i++) {
@@ -1029,6 +1040,7 @@ function drawV8ForegroundAirZones(ctx, valveStates, b) {
 
     if (eff.type === 'air_v') {
       if (!v.isOn) {
+        if (hideLegacy) continue;
         ctx.globalAlpha = 0.16;
         ctx.strokeStyle = '#2dd4bf';
         ctx.lineWidth = 1.4;
@@ -1057,6 +1069,7 @@ function drawV8ForegroundAirZones(ctx, valveStates, b) {
     }
 
     if (!v.isOn) {
+      if (hideLegacy) continue;
       ctx.globalAlpha = 0.16;
       ctx.strokeStyle = '#2dd4bf';
       ctx.lineWidth = 1.2;
@@ -1108,178 +1121,12 @@ function drawV8ForegroundAirZones(ctx, valveStates, b) {
 }
 
 // =========================================================================
-// WARSTWA FOREGROUND 3: RENTGEN WYLACZNIE DLA LOKALNEGO GRACZA W KANALACH
+// WARSTWA FOREGROUND 3: TERMOWIZJA LOKALNEGO GRACZA (tunnelThermalXray.js)
 // =========================================================================
-export function isEntityInsideArena2Tunnel(entity, segments = ARENA_2_LABYRINTH_V8.tunnelSegments) {
-  if (!entity || !segments) return false;
-  if (typeof entity.x !== 'number' || typeof entity.y !== 'number') return false;
-  const pw = entity.w || 24;
-  const ph = (entity.staggerTimer > 0)
-    ? 15
-    : (entity.isProne ? (entity.hitboxHeight || 26) : (entity.h || 70));
-  const px = entity.x;
-  const py = entity.y;
-
-  for (let i = 0; i < segments.length; i++) {
-    const t = segments[i];
-    if (px + pw > t.x && px < t.x + t.w && py + ph > t.y && py < t.y + t.h) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function shouldRenderTunnelXrayForEntity(entity, localPlayerRef, segments = ARENA_2_LABYRINTH_V8.tunnelSegments) {
-  if (!entity) return false;
-  if (entity.isBot || entity.isRemote || entity.isZombie) return false;
-  if (entity.isDead || entity.dead) return false;
-  if (typeof entity.hp === 'number' && entity.hp <= 0) return false;
-
-  const ref = localPlayerRef !== undefined
-    ? localPlayerRef
-    : ((typeof window !== 'undefined' && window.player) ? window.player : null);
-  if (ref && entity !== ref) return false;
-
-  return isEntityInsideArena2Tunnel(entity, segments);
-}
-
 function resolveLocalPlayerForTunnelXray(localPlayerOverride) {
   if (localPlayerOverride) return localPlayerOverride;
   if (typeof window !== 'undefined' && window.player) return window.player;
   return null;
-}
-
-function drawLocalPlayerTunnelXray(ctx, lp) {
-  const pw = lp.w || 24;
-  const rawH = (lp.staggerTimer > 0)
-    ? 15
-    : (lp.isProne ? (lp.hitboxHeight || 26) : (lp.h || 70));
-  const py = lp.y;
-  const feetY = py + rawH;
-  const visH = (lp.isCrouching && !lp.isProne) ? (lp.hitboxHeight || 45) : rawH;
-  const topY = feetY - visH;
-  const cx = lp.x + pw * 0.5;
-  const fDir = (lp.facing < 0) ? -1 : 1;
-
-  const isPronePose = !!(lp.isProne || lp.staggerTimer > 0);
-  const torsoCy = isPronePose ? (topY + visH * 0.45) : (topY + visH * 0.38);
-
-  let aimAngle;
-  if (typeof lp.aimAngle === 'number' && Number.isFinite(lp.aimAngle)) {
-    aimAngle = lp.aimAngle;
-  } else if (
-    typeof lp.aimX === 'number' && Number.isFinite(lp.aimX) &&
-    typeof lp.aimY === 'number' && Number.isFinite(lp.aimY)
-  ) {
-    aimAngle = Math.atan2(lp.aimY - torsoCy, lp.aimX - cx);
-  } else {
-    aimAngle = (fDir < 0) ? Math.PI : 0;
-  }
-
-  ctx.save();
-  try {
-    if (isPronePose) {
-      const headX = cx + fDir * 12;
-      const headY = topY + 9;
-      const headR = 5.5;
-      const torsoX = cx - 12;
-      const torsoY = topY + 8;
-      const torsoW = 24;
-      const torsoH = 10;
-
-      ctx.globalAlpha = 0.25;
-      ctx.fillStyle = '#22d3ee';
-      ctx.beginPath();
-      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(torsoX, torsoY, torsoW, torsoH);
-      ctx.fillRect(cx - fDir * 22, topY + 11, 10, 5);
-
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = '#67e8f9';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeRect(torsoX, torsoY, torsoW, torsoH);
-      ctx.beginPath();
-      ctx.moveTo(cx - fDir * 12, topY + 13);
-      ctx.lineTo(cx - fDir * 22, topY + 14);
-      ctx.stroke();
-    } else {
-      const headR = 6.5;
-      const headX = cx;
-      const headY = topY + headR + 1.5;
-      const torsoTop = headY + headR + 1.5;
-      const torsoH = Math.max(14, visH * 0.36);
-      const torsoW = Math.max(14, pw * 0.66);
-      const torsoX = cx - torsoW * 0.5;
-      const hipY = torsoTop + torsoH;
-      const legSpan = Math.max(4, feetY - hipY);
-      const stride = Math.max(-5, Math.min(5, (lp.vx || 0) * 0.7));
-
-      ctx.globalAlpha = 0.25;
-      ctx.fillStyle = '#22d3ee';
-      ctx.beginPath();
-      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(torsoX, torsoTop, torsoW, torsoH);
-      ctx.fillRect(cx - 5 + stride * 0.5, hipY, 4.5, legSpan);
-      ctx.fillRect(cx + 0.5 - stride * 0.5, hipY, 4.5, legSpan);
-
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = '#67e8f9';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeRect(torsoX, torsoTop, torsoW, torsoH);
-      ctx.beginPath();
-      ctx.moveTo(cx - 3, hipY);
-      ctx.lineTo(cx - 4 + stride, feetY);
-      ctx.moveTo(cx + 3, hipY);
-      ctx.lineTo(cx + 4 - stride, feetY);
-      ctx.stroke();
-    }
-
-    const aimLen = 38;
-    const aimEndX = cx + Math.cos(aimAngle) * aimLen;
-    const aimEndY = torsoCy + Math.sin(aimAngle) * aimLen;
-    ctx.globalAlpha = 0.9;
-    ctx.strokeStyle = '#67e8f9';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, torsoCy);
-    ctx.lineTo(aimEndX, aimEndY);
-    ctx.stroke();
-
-    ctx.fillStyle = '#a5f3fc';
-    ctx.fillRect(aimEndX - 2, aimEndY - 2, 4, 4);
-
-    const isJetpackActive = Boolean(
-      lp.isJetpacking ||
-      lp.jetpackActive ||
-      lp.isThrusting ||
-      (lp.rocketBoots && lp.rocketBoots.dashing)
-    );
-    if (isJetpackActive) {
-      const packX = cx - fDir * (Math.max(14, pw * 0.66) * 0.5 + 3);
-      const flameTopY = torsoCy + 4;
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.moveTo(packX - 3.5, flameTopY);
-      ctx.lineTo(packX + 3.5, flameTopY);
-      ctx.lineTo(packX, flameTopY + 13);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillRect(cx - 5, feetY + 1, 10, 3);
-    }
-
-    ctx.globalAlpha = 1.0;
-  } finally {
-    ctx.restore();
-  }
 }
 
 // =========================================================================
@@ -1333,12 +1180,10 @@ export function drawArena2Foreground(ctx, camera, localPlayerOverride = null) {
       drawV8ClosedTunnelsForeground(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
     }
     drawArena2KitbashLayer(ctx, kitbashProps, 'foreground', b);
-    drawV8ForegroundAirZones(ctx, ARENA_2_VALVE_STATES, b);
+    drawV8ForegroundAirZones(ctx, ARENA_2_VALVE_STATES, b, hideLegacy);
 
     const lp = resolveLocalPlayerForTunnelXray(localPlayerOverride);
-    if (shouldRenderTunnelXrayForEntity(lp, lp, ARENA_2_LABYRINTH_V8.tunnelSegments)) {
-      drawLocalPlayerTunnelXray(ctx, lp);
-    }
+    updateAndDrawArena2ThermalXray(ctx, lp, kitbashProps, hideLegacy);
     if (typeof window !== 'undefined' && typeof window._drawArena2PropEditorOverlay === 'function') {
       window._drawArena2PropEditorOverlay(ctx, b);
     }
