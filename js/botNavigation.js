@@ -176,7 +176,8 @@ export function getOverheadStructureInfo(botTarget, currentArenaId = '', maxDist
       let pBottom = plat.y + pH;
       if (plat.isClosedPolygon && Array.isArray(plat.polygon) && pRight > botLeft && pLeft < botRight) {
         const span = getPolygonVerticalSpanAtX(plat.polygon, Math.max(pLeft, Math.min(pRight, botCenterX)));
-        if (span) pBottom = span.maxY;
+        if (!span) continue;
+        pBottom = span.maxY;
       }
 
       if (pRight > botLeft && pLeft < botRight) {
@@ -654,7 +655,7 @@ export function findGapCrossIslandTarget(botTarget, moveDir, arenaId = '', outBr
       if (edgeDist < 65 || edgeDist > 650) continue;
       const dx = Math.abs(landX - botCenterX);
       if (dx < 120 || dx > 690) continue;
-      const topY = (plat.isSlope || Array.isArray(plat.surfacePoints))
+      const topY = (plat.isClosedPolygon || plat.isSlope || Array.isArray(plat.surfacePoints))
         ? getPlatformSurfaceY(plat, landX, 1200)
         : (plat.y ?? 900);
       if (typeof topY !== 'number' || isNaN(topY)) continue;

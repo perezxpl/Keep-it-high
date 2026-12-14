@@ -277,7 +277,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
     if (centerX >= bnds.minX - horizMargin && centerX <= bnds.maxX + horizMargin) {
       let surf = null;
       if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
-        // Wielopoziomowe chodzone krawedzie poligonu (gorny grzbiet ORAZ wewnetrzne polki pod nawisami)
+        // Wielopoziomowe chodzone krawedzie poligonu (gorny grzbiet ORAZ wewnetrzne polki pod nawisami).
+        // Twarda zasada: ZADNEGO fallbacku na AABB (plat.y / plat.x..plat.x+plat.w) ani surfacePoints!
         surf = getWalkablePolygonSurfaceYAtX(plat.polygon, centerX, feetY, prevBottom, {
           vy: p.vy || 0,
           headY: p.y,
@@ -288,18 +289,10 @@ export function checkPlayerPlatformLanding(p, groundY) {
           maxRetentionDiff: 36,
           horizEps: Math.max(4, halfW * 0.65)
         });
-        if (!surf) {
-          const walkMinX = (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
-            ? Math.min(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
-            : bnds.minX;
-          const walkMaxX = (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)
-            ? Math.max(plat.surfacePoints[0].x, plat.surfacePoints[plat.surfacePoints.length - 1].x)
-            : bnds.maxX;
-          if (centerX < walkMinX - horizMargin || centerX > walkMaxX + horizMargin) continue;
-          surf = getPlatformSurfaceInfo(plat, centerX, groundY);
-        }
+        if (!surf) continue;
       } else {
         surf = getPlatformSurfaceInfo(plat, centerX, groundY);
+        if (!surf || typeof surf.surfaceY !== 'number') continue;
       }
       let topY = surf.surfaceY;
 
@@ -516,7 +509,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
   if (!isA5) {
     const pCenterX = p.x + p.w * 0.5;
     for (const plat of ARENA_PLATFORMS) {
-      if (!plat || plat.solid === false) continue;
+      if (!plat || plat.solid === false || plat.isClosedPolygon) continue;
       const isTerrainBlock = (
         plat.id === 'ground_left' || plat.id === 'ground_right' ||
         plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' ||
@@ -548,7 +541,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
   // Twarda blokada przechodzenia przez pionowe monolity i formacje skalne
   if (!isA5) {
     for (const plat of ARENA_PLATFORMS) {
-      if (plat && plat.solid && plat.isMonolith) {
+      if (plat && plat.solid && plat.isMonolith && !plat.isClosedPolygon) {
         if (plat.id === 'ground_left' || plat.id === 'ground_right' ||
             plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' ||
             plat.isTerrain || (plat.w > 600 && !plat.isWall)) {
@@ -833,7 +826,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
       // bez sztywnego snapowania do AABB maxY ani falszywego onGround na dolnych/stromych skosach.
       if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
         const bnds = getPlatformBounds(plat);
-        for (let iter = 0; iter < 2; iter++) {
+        for (let iter = 0; iter < 4; iter++) {
           const res = resolveAABBvsClosedPolygon(p.x, p.y, pW, colH, plat.polygon, bnds, {
             prevBottom,
             prevTop: p.y - (p.vy || 0),
@@ -1007,11 +1000,13 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
   const totalVx = p.vx || 0;
   const totalVy = p.vy || 0;
-  const needsVertSubstep = hasActiveClosedPolygons() && !p.onGround && Math.abs(totalVy) > 10;
-  if (Math.abs(totalVx) > 12 || needsVertSubstep) {
+  const hasPolys = hasActiveClosedPolygons();
+  const needsVertSubstep = hasPolys && !p.onGround && Math.abs(totalVy) > 9;
+  const horizSubThreshold = hasPolys ? 10 : 12;
+  if (Math.abs(totalVx) > horizSubThreshold || needsVertSubstep) {
     const startX = p.x - totalVx;
     const startY = needsVertSubstep ? (p.y - totalVy) : p.y;
-    const maxSubStep = 10;
+    const maxSubStep = hasPolys ? 6 : 10;
     const maxDisp = needsVertSubstep ? Math.max(Math.abs(totalVx), Math.abs(totalVy)) : Math.abs(totalVx);
     const numSteps = Math.min(16, Math.max(1, Math.ceil(maxDisp / maxSubStep)));
 

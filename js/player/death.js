@@ -46,7 +46,7 @@ function getSurfaceUnderPoint(x, y, groundY) {
         const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
           ? getPlatformSurfaceY(plat, x, groundY)
           : ((plat.y !== undefined) ? (typeof getPlatformSurfaceY === 'function' ? getPlatformSurfaceY(plat, x, groundY) : plat.y) : (groundY - (plat.relY || 0)));
-        if (y <= topY + 16 && topY < floor) {
+        if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 16 && topY < floor) {
           floor = topY;
         }
       }
@@ -56,7 +56,7 @@ function getSurfaceUnderPoint(x, y, groundY) {
     for (const obs of customObstacles) {
       const topY = obs.y !== undefined ? obs.y : (groundY - obs.relY);
       if (x >= obs.x - 6 && x <= obs.x + obs.w + 6) {
-        if (y <= topY + 16 && topY < floor) {
+        if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 16 && topY < floor) {
           floor = topY;
         }
       }

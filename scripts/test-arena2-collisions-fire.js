@@ -48,7 +48,9 @@ globalThis.localStorage = {
 await import('../js/config.js');
 await import('../js/world.js');
 await import('../js/player/state.js');
-const { ARENA_PLATFORMS, switchArena, checkPlayerPlatformLanding, checkRayObstacleCollision } = await import('../js/obstacles.js');
+const { ARENA_PLATFORMS, switchArena, checkPlayerPlatformLanding, checkRayObstacleCollision, getPlatformSurfaceY } = await import('../js/obstacles.js');
+const { isPolygonEdgeWalkable, pointInPolygon, getPolygonVerticalSpanAtX } = await import('../js/obstacles/polygonCollision.js');
+const { getPolygonSignedArea2 } = await import('../js/dev/collisionEditorGeometry.js');
 const { getActiveArena } = await import('../js/arenas/index.js');
 const {
   ARENA_2_CONFIG,
@@ -1260,6 +1262,135 @@ console.log('--- TEST 23: Plynny przejazd prosta <-> luk kolanka oraz micro step
   assert.strictEqual(pCoverStop.vx, 0, 'Na oslonie COVER vx musi zostac wyzerowane');
 
   console.log('PASS: Plynny przejazd przez styki prosta <-> luk, micro step-up (8px) oraz twarda blokada na scianie/COVER.');
+}
+
+console.log('--- TEST 24 (Test A): Zero niewidzialnej polki AABB na wkleslych kolankach (S-kolanko custom_arc_24 + prop_17) ---');
+{
+  switchArena('arena-2');
+  const sElbowArc = ARENA_PLATFORMS.find(pl => pl && pl.id === 'custom_arc_24');
+  assert.ok(sElbowArc && sElbowArc.isClosedPolygon, 'custom_arc_24 musi istniec jako zamkniety wielokat');
+
+  // Umiesc gracza w pustym wkleslym narozniku AABB dolnego luku S-kolanka (nad plat.y=640, gdzie realny luk jest ~Y=901)
+  const pGhost = makePlayer(2740, sElbowArc.y - 90, { vy: 5.0, isJumping: true, onGround: false });
+  let crossedAabbTopInAir = false;
+  for (let f = 0; f < 50; f++) {
+    pGhost.vy = Math.min(12, pGhost.vy + 0.38);
+    pGhost.y += pGhost.vy;
+    checkPlayerPlatformLanding(pGhost, 2400);
+    const feetY = pGhost.y + pGhost.h;
+    if (feetY > sElbowArc.y + 40 && !pGhost.onGround) {
+      crossedAabbTopInAir = true;
+    }
+    if (pGhost.onGround) {
+      assert.ok(
+        feetY > sElbowArc.y + 180,
+        `Gracz NIE moze stanac na niewidzialnej polce AABB (plat.y=${sElbowArc.y}), wyladowal na feetY=${feetY.toFixed(1)}`
+      );
+      break;
+    }
+  }
+  assert.strictEqual(crossedAabbTopInAir, true, 'Gracz musi swobodnie przeleciec przez poziom plat.y w pustym powietrzu');
+  assert.strictEqual(pGhost.onGround, true, 'Gracz musi ostatecznie wyladowac na prawdziwej dolnej krzywiznie custom_arc_24');
+  assert.strictEqual(pGhost.currentPlatform?.id, 'custom_arc_24');
+  assert.ok(Math.abs((pGhost.y + pGhost.h) - 901) <= 15, `Ladowanie musi nastapic na prawdziwej krzywiznie ~901 (feetY=${(pGhost.y + pGhost.h).toFixed(1)})`);
+
+  // getPlatformSurfaceY dla zamknietego wielokata nie moze zwracac plat.y (640) w pustym narozniku
+  const surfAt2752 = getPlatformSurfaceY(sElbowArc, 2752, 2400);
+  assert.ok(typeof surfAt2752 === 'number' && surfAt2752 > sElbowArc.y + 180, `getPlatformSurfaceY musi zwracac realna krawedz (~901), nie plat.y (${surfAt2752})`);
+  const surfAtEmptyWall = getPlatformSurfaceY(sElbowArc, 2600, 2400);
+  assert.strictEqual(surfAtEmptyWall, null, 'Na stromej pionowej scianie luku (brak krawedzi walkable) getPlatformSurfaceY musi zwrocic null');
+
+  console.log('PASS: Zero niewidzialnej polki AABB na S-kolanku custom_arc_24 i poprawne getPlatformSurfaceY dla wielokatow.');
+}
+
+console.log('--- TEST 25 (Test B): Audyt nawijania/walkable 38 wielokatow oraz zero wpadania/klinowania w kolanku prop_17 ---');
+{
+  switchArena('arena-2');
+  const segIntersect = (a, b, c, d) => {
+    const ccw = (p1, p2, p3) => (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
+    return (ccw(a, c, d) !== ccw(b, c, d)) && (ccw(a, b, c) !== ccw(a, b, d));
+  };
+
+  // 25A. Audyt wszystkich 38 zamknietych wielokatow: CW (area2 < 0), 0 samoprzeciec, kazda krawedz walkable na gornej stronie bryly
+  const closedPolys = ARENA_PLATFORMS.filter(pl => pl && pl.isClosedPolygon && Array.isArray(pl.polygon));
+  assert.strictEqual(closedPolys.length, 38, 'Arena 2 musi miec 38 zamknietych wielokatow');
+  for (const pl of closedPolys) {
+    const poly = pl.polygon;
+    const n = poly.length;
+    assert.ok(getPolygonSignedArea2(poly) < 0, `${pl.id} musi miec nawijanie CW (area2 < 0)`);
+    let walkableCount = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        assert.strictEqual(segIntersect(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n]), false, `${pl.id} nie moze miec samoprzeciec (${i} vs ${j})`);
+      }
+      if (isPolygonEdgeWalkable(poly, i)) {
+        walkableCount++;
+        const a = poly[i];
+        const b = poly[(i + 1) % n];
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const span = getPolygonVerticalSpanAtX(poly, mx);
+        assert.strictEqual(pointInPolygon(mx, my - 2, poly), false, `${pl.id} krawedz walkable #${i} musi miec puste powietrze nad soba`);
+        assert.strictEqual(pointInPolygon(mx, my + 2, poly), true, `${pl.id} krawedz walkable #${i} musi miec bryle pod soba`);
+        assert.ok(span && my < span.maxY - 1, `${pl.id} krawedz walkable #${i} musi miec mniejsze Y (${my.toFixed(1)}) niz dolna krawedz (${span?.maxY?.toFixed(1)})`);
+      }
+    }
+    assert.ok(walkableCount >= 1, `${pl.id} musi miec co najmniej 1 chodzona gorna krawedz`);
+  }
+
+  const arc19 = ARENA_PLATFORMS.find(pl => pl && pl.id === 'custom_arc_19');
+  const arc20 = ARENA_PLATFORMS.find(pl => pl && pl.id === 'custom_arc_20');
+
+  // 25B. Bot CHIEF ENFORCER (w=30, h=72) spadajacy z gory na kolanko prop_17
+  for (const dropX of [1525, 1540, 1555]) {
+    const botDrop = makePlayer(dropX, 450, { w: 30, h: 72, vy: 6.0, isJumping: true, onGround: false });
+    for (let f = 0; f < 45; f++) {
+      botDrop.vy = Math.min(14, botDrop.vy + 0.38);
+      botDrop.y += botDrop.vy;
+      checkPlayerPlatformLanding(botDrop, 2400);
+    }
+    const cx = botDrop.x + botDrop.w * 0.5;
+    const cy = botDrop.y + botDrop.h * 0.5;
+    assert.strictEqual(pointInPolygon(cx, cy, arc19.polygon), false, `Spadajacy Enforcer (dropX=${dropX}) nie moze utknac w custom_arc_19`);
+    assert.strictEqual(pointInPolygon(cx, cy, arc20.polygon), false, `Spadajacy Enforcer (dropX=${dropX}) nie moze utknac w custom_arc_20`);
+    assert.ok(botDrop.y + botDrop.h <= 584, `Enforcer nad prop_17 (dropX=${dropX}) musi stanac na gornej rurze (<=584), nie wpasc do srodka (feetY=${(botDrop.y + botDrop.h).toFixed(1)})`);
+  }
+
+  // 25C. Bot Enforcer uderzajacy z boku (z lewej i z prawej) w kolanko prop_17
+  const botLeft = makePlayer(1445, 540, { w: 30, h: 72, vx: 8.0, vy: 0, onGround: false });
+  for (let f = 0; f < 16; f++) {
+    botLeft.vx = 8.0;
+    botLeft.x += botLeft.vx;
+    checkPlayerPlatformLanding(botLeft, 2400);
+    const lcx = botLeft.x + botLeft.w * 0.5;
+    const lcy = botLeft.y + botLeft.h * 0.5;
+    assert.strictEqual(pointInPolygon(lcx, lcy, arc19.polygon), false, `Uderzenie z lewej (krok ${f}) nie moze wepchnac bota do wnetrza prop_17`);
+  }
+  assert.ok(botLeft.x + botLeft.w <= 1492, `Kolanko prop_17 musi zatrzymac bota z lewej (right=${(botLeft.x + botLeft.w).toFixed(1)})`);
+
+  const botRight = makePlayer(1560, 581 - 72, { w: 30, h: 72, vx: -8.0, vy: 0, onGround: true, currentGroundY: 581, currentPlatform: ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_01_H3') });
+  for (let f = 0; f < 16; f++) {
+    botRight.vx = -8.0;
+    botRight.x += botRight.vx;
+    checkPlayerPlatformLanding(botRight, 2400);
+    const rcx = botRight.x + botRight.w * 0.5;
+    const rcy = botRight.y + botRight.h * 0.5;
+    assert.strictEqual(pointInPolygon(rcx, rcy, arc19.polygon), false, `Uderzenie z prawej (krok ${f}) nie moze wepchnac bota do wnetrza prop_17`);
+    assert.strictEqual(pointInPolygon(rcx, rcy, arc20.polygon), false, `Uderzenie z prawej (krok ${f}) nie moze wepchnac bota w custom_arc_20`);
+  }
+  assert.ok(botRight.x >= 1532, `Uderzenie z prawej nie moze przerzucic bota przez scianke do wnetrza rury (x=${botRight.x.toFixed(1)})`);
+
+  // 25D. Awaryjne wypchniecie, gdy srodek bota zostanie umieszczony bezposrednio wewnatrz SOLID wielokata (prop_17)
+  const botInside = makePlayer(1515 - 15, 580 - 36, { w: 30, h: 72, vx: 0, vy: 0, onGround: false });
+  assert.strictEqual(pointInPolygon(botInside.x + botInside.w * 0.5, botInside.y + botInside.h * 0.5, arc19.polygon), true, 'Punkt startowy testu awaryjnego musi lezec wewnatrz bryly prop_17');
+  checkPlayerPlatformLanding(botInside, 2400);
+  const icx = botInside.x + botInside.w * 0.5;
+  const icy = botInside.y + botInside.h * 0.5;
+  assert.strictEqual(pointInPolygon(icx, icy, arc19.polygon), false, 'Po 1 kroku fizyki bot musi zostac natychmiast wypchniety na zewnatrz custom_arc_19');
+  assert.strictEqual(pointInPolygon(icx, icy, arc20.polygon), false, 'Po 1 kroku fizyki bot nie moze utknac w custom_arc_20');
+
+  console.log('PASS: Audyt 38 wielokatow CW/walkable, zero wpadania w prop_17 (gora/boki) oraz awaryjne wypchniecie z wnetrza SOLID zaliczone.');
 }
 
 clearFlamethrowerState();

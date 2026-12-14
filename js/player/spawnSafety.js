@@ -457,7 +457,9 @@ export function findDynamicSafeSpawns(activeArena, respawningChar = null, ground
       const topY = (typeof getPlatformSurfaceY === 'function')
         ? getPlatformSurfaceY(plat, px + charW * 0.5, groundY)
         : (plat.y ?? (groundY - (plat.relY || 0)));
-      testAndPush(px, topY, px < 1800 ? 1 : -1);
+      if (typeof topY === 'number' && !Number.isNaN(topY)) {
+        testAndPush(px, topY, px < 1800 ? 1 : -1);
+      }
     }
   }
 

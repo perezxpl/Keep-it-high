@@ -159,8 +159,9 @@ export class BurningFuelGlob {
         const pLeft = plat.x;
         const pRight = plat.x + (plat.w || 0);
         if (this.x >= pLeft && this.x <= pRight) {
-          const isSloped = !!(plat.isSlope || Array.isArray(plat.surfacePoints));
+          const isSloped = !!(plat.isClosedPolygon || plat.isSlope || Array.isArray(plat.surfacePoints));
           const surf = isSloped ? getPlatformSurfaceInfo(plat, this.x, groundY) : null;
+          if (plat.isClosedPolygon && (!surf || typeof surf.surfaceY !== 'number')) continue;
           const topY = surf ? surf.surfaceY : (plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0)));
           const pNx = surf ? (surf.nx || 0) : 0;
           const pNy = surf ? (surf.ny !== undefined ? surf.ny : -1) : -1;
@@ -468,15 +469,17 @@ export class SurfaceFire {
             if (!plat || plat.intact === false || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
             const pw = plat.w ?? plat.width ?? 0;
             if (this.x >= plat.x - 4 && this.x <= plat.x + pw + 4) {
-              const isSloped = !!(plat.isSlope || Array.isArray(plat.surfacePoints));
+              const isSloped = !!(plat.isClosedPolygon || plat.isSlope || Array.isArray(plat.surfacePoints));
               const platTopY = isSloped ? getPlatformSurfaceY(plat, this.x, groundY) : (plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0)));
-              if (Math.abs(platTopY - this.y) < 12) {
+              if (typeof platTopY === 'number' && Math.abs(platTopY - this.y) < 12) {
                 hasSupport = true;
                 if (this.x < plat.x + 4) {
-                  const edgeY = isSloped ? getPlatformSurfaceY(plat, plat.x, groundY) : platTopY;
+                  const rawEdgeY = isSloped ? getPlatformSurfaceY(plat, plat.x, groundY) : platTopY;
+                  const edgeY = (typeof rawEdgeY === 'number') ? rawEdgeY : platTopY;
                   spawnBurningFuelGlob(plat.x - 2, edgeY + 2, -0.6 - Math.random() * 0.6, 0.8, this.shooter, this.team, this.intensity * 0.6);
                 } else if (this.x > plat.x + pw - 4) {
-                  const edgeY = isSloped ? getPlatformSurfaceY(plat, plat.x + pw, groundY) : platTopY;
+                  const rawEdgeY = isSloped ? getPlatformSurfaceY(plat, plat.x + pw, groundY) : platTopY;
+                  const edgeY = (typeof rawEdgeY === 'number') ? rawEdgeY : platTopY;
                   spawnBurningFuelGlob(plat.x + pw + 2, edgeY + 2, 0.6 + Math.random() * 0.6, 0.8, this.shooter, this.team, this.intensity * 0.6);
                 }
                 break;

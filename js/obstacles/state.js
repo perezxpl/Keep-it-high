@@ -74,7 +74,8 @@ import {
   refreshActivePolygonCache as _refreshPolygonCacheInDAG,
   getActivePolygonPlatforms,
   getActivePolygonCovers,
-  hasActiveClosedPolygons
+  hasActiveClosedPolygons,
+  getPolygonWalkableSurfaceInfoAtX
 } from './polygonCollision.js';
 export { getActivePolygonPlatforms, getActivePolygonCovers, hasActiveClosedPolygons };
 
@@ -111,20 +112,22 @@ export function findSupportingSurface(px, bottomY, w, h, groundY = GROUND_Y, sna
       const overlap = Math.min(px + w, platRight) - Math.max(px, platLeft);
 
       if (overlap >= minOverlap) {
-        const platTopY = (plat.isSlope || plat.type === 'ramp' || plat.surfacePoints)
+        const platTopY = (plat.isClosedPolygon || plat.isSlope || plat.type === 'ramp' || plat.surfacePoints)
           ? getPlatformSurfaceY(plat, px + w * 0.5, groundY)
           : (plat.y !== undefined ? plat.y : (groundY - plat.relY));
-        checkCandidate(platTopY, 'platform', plat.name || plat.type || 'Platforma');
+        if (typeof platTopY === 'number' && !Number.isNaN(platTopY)) {
+          checkCandidate(platTopY, 'platform', plat.name || plat.type || 'Platforma');
 
-        if (plat.props && Array.isArray(plat.props)) {
-          for (const prop of plat.props) {
-            if (prop.type === 'altar_pedestal') {
-              const propLeft = plat.x + (prop.rx || 0);
-              const propRight = propLeft + prop.w;
-              const propOverlap = Math.min(px + w, propRight) - Math.max(px, propLeft);
-              if (propOverlap >= minOverlap) {
-                const propTopY = platTopY - prop.h;
-                checkCandidate(propTopY, 'prop', 'Piedestał Ołtarza');
+          if (plat.props && Array.isArray(plat.props)) {
+            for (const prop of plat.props) {
+              if (prop.type === 'altar_pedestal') {
+                const propLeft = plat.x + (prop.rx || 0);
+                const propRight = propLeft + prop.w;
+                const propOverlap = Math.min(px + w, propRight) - Math.max(px, propLeft);
+                if (propOverlap >= minOverlap) {
+                  const propTopY = platTopY - prop.h;
+                  checkCandidate(propTopY, 'prop', 'Piedestał Ołtarza');
+                }
               }
             }
           }
@@ -827,6 +830,12 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
     return { surfaceY: groundY, slope: 0, nx: 0, ny: -1, angle: 0 };
   }
 
+  // Zamkniete wielokaty (luki, rury, skaly): wylacznie prawdziwe chodzone krawedzie plat.polygon,
+  // NIGDY fallback na prostokat AABB (plat.y / plat.x..plat.x+plat.w).
+  if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+    return getPolygonWalkableSurfaceInfoAtX(plat.polygon, px);
+  }
+
   const getPtY = (pt) => (pt && pt.y !== undefined ? pt.y : (groundY - ((pt && pt.relY) || 0)));
 
   // Obsługa wielokątnych platform o zmiennym profilu (organic multi-segment slopes)
@@ -971,7 +980,8 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
 }
 
 export function getPlatformSurfaceY(plat, px, groundY) {
-  return getPlatformSurfaceInfo(plat, px, groundY).surfaceY;
+  const info = getPlatformSurfaceInfo(plat, px, groundY);
+  return info ? info.surfaceY : null;
 }
 
 // =========================================================================
