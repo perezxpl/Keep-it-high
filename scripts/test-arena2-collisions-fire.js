@@ -649,7 +649,7 @@ console.log('--- TEST 17: Zamkniete kanaly w foreground + rentgen wylacznie dla 
   const spyIn = makeGpuSpy();
   drawArena2Foreground(spyIn.ctx, cam, localInW);
   assert.strictEqual(spyIn.counts.save, spyIn.counts.restore);
-  assert.ok(spyIn.counts.strokeRect >= 1 && spyIn.counts.arc >= 2 && spyIn.counts.lineTo >= 4, 'Rentgen musi rysowac sylwetke i linie celowania');
+  assert.ok(spyIn.counts.arc >= 2 && spyIn.counts.lineTo >= 4, 'Rentgen musi rysowac sylwetke IK');
   assert.strictEqual(spyIn.counts.clip + spyIn.counts.createPattern + spyIn.counts.createRadialGradient + spyIn.counts.createLinearGradient + spyIn.getBadGpu(), 0);
 
   const prevWinPlayer = globalThis.window.player;
@@ -1063,15 +1063,27 @@ console.log('--- TEST 22: breachHoleNorm, brak termowizji w dziurach, zywa termo
   assert.strictEqual(isPointOccludedByForegroundProps(1200, 1100, propsPipe), true, 'Wewnatrz zakrytej cu_pipe termowizja musi byc wlaczona');
   assert.strictEqual(isPointOccludedByForegroundProps(1550, 1150, propsPipe), true, 'Wewnatrz zakrytego cu_elbow termowizja musi byc wlaczona');
 
-  // Zywa termowizja z IK (lp.pose + jetpack + muzzleFlash) + rygor GPU
-  const livePosePlayer = makePlayer(1180, 1060, {
+  // Zywa biala termowizja White-Hot z IK (lp.pose + brak broni w spoczynku + rozblysk przy strzale) + rygor GPU
+  const makeColorSpy = () => {
+    const spy = makeGpuSpy();
+    const colors = new Set();
+    const wrapped = new Proxy(spy.ctx, {
+      set(t, p, v) {
+        if ((p === 'fillStyle' || p === 'strokeStyle') && typeof v === 'string') colors.add(v.toLowerCase());
+        t[p] = v;
+        return true;
+      }
+    });
+    return { ctx: wrapped, counts: spy.counts, getBadGpu: spy.getBadGpu, colors };
+  };
+
+  const idlePosePlayer = makePlayer(1180, 1060, {
     isBot: false,
     isRemote: false,
     facing: 1,
     aimAngle: -0.2,
-    isJetpacking: true,
-    muzzleFlashTimer: 3,
-    raptorFlight: { jukeTimer: 5, nozzleAngleOffset: 0.35 },
+    isJetpacking: false,
+    muzzleFlashTimer: 0,
     pose: {
       initialized: true,
       torsoTilt: 0.22,
@@ -1085,13 +1097,24 @@ console.log('--- TEST 22: breachHoleNorm, brak termowizji w dziurach, zywa termo
       armBackElbow: 0.4
     }
   });
-  const thSpy = makeGpuSpy();
-  drawLocalPlayerThermalVision(thSpy.ctx, livePosePlayer, 0.9);
-  assert.strictEqual(thSpy.counts.save, thSpy.counts.restore);
-  assert.strictEqual(thSpy.counts.rotate, 0, 'ZERO ctx.rotate() w termowizji FLIR');
-  assert.strictEqual(thSpy.counts.clip, 0, 'ZERO ctx.clip() w termowizji FLIR');
-  assert.strictEqual(thSpy.counts.createLinearGradient + thSpy.counts.createRadialGradient + thSpy.counts.createPattern + thSpy.getBadGpu(), 0);
-  assert.ok(thSpy.counts.lineTo >= 12 && thSpy.counts.arc >= 3 && thSpy.counts.strokeRect >= 1, 'Termowizja FLIR musi rysowac 3 warstwy IK, glowe i celownik');
+  const thIdleSpy = makeColorSpy();
+  drawLocalPlayerThermalVision(thIdleSpy.ctx, idlePosePlayer, 0.9);
+  assert.strictEqual(thIdleSpy.counts.save, thIdleSpy.counts.restore);
+  assert.strictEqual(thIdleSpy.counts.rotate, 0, 'ZERO ctx.rotate() w termowizji White-Hot');
+  assert.strictEqual(thIdleSpy.counts.clip, 0, 'ZERO ctx.clip() w termowizji White-Hot');
+  assert.strictEqual(thIdleSpy.counts.fillRect + thIdleSpy.counts.strokeRect, 0, 'ZERO rysowania broni (fillRect/strokeRect) w spoczynku');
+  assert.strictEqual(thIdleSpy.counts.createLinearGradient + thIdleSpy.counts.createRadialGradient + thIdleSpy.counts.createPattern + thIdleSpy.getBadGpu(), 0);
+  assert.ok(thIdleSpy.counts.lineTo >= 12 && thIdleSpy.counts.arc >= 3, 'White-Hot musi rysowac 3 warstwy IK i glowe');
+  for (const col of ['#6d28d9', '#f97316', '#fef08a']) {
+    assert.strictEqual(thIdleSpy.colors.has(col), false, `Paleta White-Hot nie moze uzywac koloru ${col}`);
+  }
+  assert.ok(thIdleSpy.colors.has('#ffffff') && thIdleSpy.colors.has('#e2e8f0'), 'Paleta musi uzywac wylacznie odcieni bieli');
+
+  const firingPosePlayer = { ...idlePosePlayer, muzzleFlashTimer: 3, isJetpacking: true, raptorFlight: { jukeTimer: 5, nozzleAngleOffset: 0.35 } };
+  const thFireSpy = makeColorSpy();
+  drawLocalPlayerThermalVision(thFireSpy.ctx, firingPosePlayer, 0.9);
+  assert.strictEqual(thFireSpy.counts.fillRect + thFireSpy.counts.strokeRect, 0, 'Rozblysk strzalu bez fillRect/strokeRect');
+  assert.ok(thFireSpy.counts.arc > thIdleSpy.counts.arc && thFireSpy.counts.lineTo > thIdleSpy.counts.lineTo, 'Przy muzzleFlashTimer > 0 i jetpacku rosnie liczba operacji rysowania');
 
   // Brak starych ramek strokeRect wylaczonych stref powietrza przy hideLegacy === true
   resetArena2Valves();

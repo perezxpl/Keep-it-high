@@ -1,15 +1,40 @@
 // =========================================================================
-// ARENAS/ARENA2/TUNNELTHERMALXRAY.JS - ZYWA TERMOWIZJA FLIR Z IK POSTACI
-// Wlacza sie wylacznie w zakrytych odcinkach rur foreground (0 nakladki w dziurach).
-// ZERO ctx.clip(), ZERO ctx.rotate(), ZERO filter, ZERO shadowBlur, ZERO alokacji GC, ZERO EMOJIS.
+// ARENAS/ARENA2/TUNNELTHERMALXRAY.JS - MIEKKA BIALA TERMOWIZJA (WHITE-HOT FLIR)
+// Low-res bufor 44x44 (naturalny blur bez ctx.filter/shadowBlur), 0 broni, 0 EMOJIS.
 // =========================================================================
 
 import { ARENA_2_LABYRINTH_V8 } from './layout.js';
 import { getKitbashSpriteDef } from './kitbashCatalog.js';
 import { solve2BoneIK } from '../../player/ik.js';
 
+const THERMAL_BUF_SIZE = 44;
+const THERMAL_WORLD_SPAN = 140;
+const THERMAL_HALF_SPAN = THERMAL_WORLD_SPAN * 0.5;
+const THERMAL_SCALE = THERMAL_BUF_SIZE / THERMAL_WORLD_SPAN;
+
 const _holeRect = { x: 0, y: 0, w: 0, h: 0 };
 let _thermalAlpha = 0;
+let _thermalBufCanvas = null;
+let _thermalBufCtx = null;
+let _thermalBufTried = false;
+
+function getThermalBufferCtx() {
+  if (_thermalBufTried) return _thermalBufCtx;
+  _thermalBufTried = true;
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const c = document.createElement('canvas');
+    if (c && typeof c.getContext === 'function') {
+      c.width = THERMAL_BUF_SIZE;
+      c.height = THERMAL_BUF_SIZE;
+      const bctx = c.getContext('2d');
+      if (bctx) {
+        _thermalBufCanvas = c;
+        _thermalBufCtx = bctx;
+      }
+    }
+  }
+  return _thermalBufCtx;
+}
 
 export function resetArena2ThermalXrayState() {
   _thermalAlpha = 0;
@@ -106,38 +131,67 @@ export function isPointOccludedByForegroundProps(cx, cy, props) {
   return false;
 }
 
-function drawThermalLimbPass(ctx, hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
+function drawWhiteHotBodyPass(
+  tctx, s, ox, oy,
+  hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
   fKneeX, fKneeY, fFootX, fFootY, bKneeX, bKneeY, bFootX, bFootY,
   fElbX, fElbY, fWrX, fWrY, bElbX, bElbY, bWrX, bWrY,
-  gunEndX, gunEndY, torsoW, limbW, headExpand, strokeColor, fillColor) {
-  ctx.strokeStyle = strokeColor;
-  ctx.fillStyle = fillColor;
+  torsoW, neckW, thighW, shinW, armW, headExpand, color, coreOnly
+) {
+  tctx.strokeStyle = color;
+  tctx.fillStyle = color;
 
-  ctx.lineWidth = limbW;
-  ctx.beginPath();
-  ctx.moveTo(hipX, hipY); ctx.lineTo(bKneeX, bKneeY); ctx.lineTo(bFootX, bFootY);
-  ctx.moveTo(shX, shY); ctx.lineTo(bElbX, bElbY); ctx.lineTo(bWrX, bWrY);
-  ctx.moveTo(hipX, hipY); ctx.lineTo(fKneeX, fKneeY); ctx.lineTo(fFootX, fFootY);
-  ctx.moveTo(shX, shY); ctx.lineTo(fElbX, fElbY); ctx.lineTo(fWrX, fWrY);
-  ctx.stroke();
+  const hx = ox + hipX * s, hy = oy + hipY * s;
+  const sx = ox + shX * s, sy = oy + shY * s;
+  const hdx = ox + headX * s, hdy = oy + headY * s;
 
-  ctx.lineWidth = torsoW;
-  ctx.beginPath();
+  // Tulow + szyja
+  tctx.lineWidth = torsoW * s;
+  tctx.beginPath();
   if (isProne) {
-    ctx.moveTo(hipX - fDir * 4, hipY); ctx.lineTo(shX + fDir * 2, shY);
+    tctx.moveTo(hx - fDir * 4 * s, hy); tctx.lineTo(sx + fDir * 2 * s, sy);
   } else {
-    ctx.moveTo(hipX, hipY); ctx.lineTo(shX, shY);
+    tctx.moveTo(hx, hy); tctx.lineTo(sx, sy);
   }
-  ctx.stroke();
+  tctx.stroke();
 
-  ctx.beginPath();
-  ctx.arc(headX, headY, headR + headExpand, 0, Math.PI * 2);
-  ctx.fill();
+  tctx.lineWidth = neckW * s;
+  tctx.beginPath();
+  tctx.moveTo(sx, sy); tctx.lineTo(hdx, hdy);
+  tctx.stroke();
 
-  ctx.lineWidth = Math.max(1.8, limbW * 0.55);
-  ctx.beginPath();
-  ctx.moveTo(fWrX, fWrY); ctx.lineTo(gunEndX, gunEndY);
-  ctx.stroke();
+  // Glowa
+  const r = Math.max(1.2, (headR + headExpand) * s);
+  tctx.beginPath();
+  tctx.arc(hdx, hdy, r, 0, Math.PI * 2);
+  tctx.fill();
+
+  // Uda (w rdzeniu glownie gorna czesc ud i ramion)
+  tctx.lineWidth = thighW * s;
+  tctx.beginPath();
+  tctx.moveTo(hx, hy); tctx.lineTo(ox + bKneeX * s, oy + bKneeY * s);
+  tctx.moveTo(hx, hy); tctx.lineTo(ox + fKneeX * s, oy + fKneeY * s);
+  tctx.stroke();
+
+  tctx.lineWidth = armW * s;
+  tctx.beginPath();
+  tctx.moveTo(sx, sy); tctx.lineTo(ox + bElbX * s, oy + bElbY * s);
+  tctx.moveTo(sx, sy); tctx.lineTo(ox + fElbX * s, oy + fElbY * s);
+  tctx.stroke();
+
+  if (!coreOnly) {
+    tctx.lineWidth = shinW * s;
+    tctx.beginPath();
+    tctx.moveTo(ox + bKneeX * s, oy + bKneeY * s); tctx.lineTo(ox + bFootX * s, oy + bFootY * s);
+    tctx.moveTo(ox + fKneeX * s, oy + fKneeY * s); tctx.lineTo(ox + fFootX * s, oy + fFootY * s);
+    tctx.stroke();
+
+    tctx.lineWidth = Math.max(1.5, armW * 0.85) * s;
+    tctx.beginPath();
+    tctx.moveTo(ox + bElbX * s, oy + bElbY * s); tctx.lineTo(ox + bWrX * s, oy + bWrY * s);
+    tctx.moveTo(ox + fElbX * s, oy + fElbY * s); tctx.lineTo(ox + fWrX * s, oy + fWrY * s);
+    tctx.stroke();
+  }
 }
 
 export function drawLocalPlayerThermalVision(ctx, lp, alpha = 1.0) {
@@ -149,6 +203,7 @@ export function drawLocalPlayerThermalVision(ctx, lp, alpha = 1.0) {
   const isProne = !!(lp.isProne || lp.staggerTimer > 0);
   const feetY = lp.y + rawH;
   const cx = lp.x + pw * 0.5;
+  const centerY = lp.y + rawH * 0.45;
   const pose = lp.pose || null;
   const tilt = (pose && typeof pose.torsoTilt === 'number') ? pose.torsoTilt : (lp.torsoTilt || 0);
 
@@ -160,7 +215,7 @@ export function drawLocalPlayerThermalVision(ctx, lp, alpha = 1.0) {
     shY = feetY - 11;
     headX = (lp.head && typeof lp.head.x === 'number') ? lp.head.x : (shX + fDir * 9);
     headY = (lp.head && typeof lp.head.y === 'number') ? lp.head.y : (shY - 2);
-    headR = 5.5;
+    headR = 6.8;
   } else {
     hipX = cx;
     hipY = feetY - 40 + (lp.pelvisY || 0);
@@ -168,7 +223,7 @@ export function drawLocalPlayerThermalVision(ctx, lp, alpha = 1.0) {
     shY = hipY - Math.cos(tilt) * 20;
     headX = (lp.head && typeof lp.head.x === 'number') ? lp.head.x : (hipX + Math.sin(tilt) * 32);
     headY = (lp.head && typeof lp.head.y === 'number') ? lp.head.y : (hipY - Math.cos(tilt) * 32);
-    headR = 6.2;
+    headR = 7.5;
   }
 
   const thighL = lp.thighLen || 25;
@@ -206,94 +261,139 @@ export function drawLocalPlayerThermalVision(ctx, lp, alpha = 1.0) {
   } else {
     aimAngle = fDir < 0 ? Math.PI : 0;
   }
-  const gunLen = 24;
-  const gunEndX = fWrX + Math.cos(aimAngle) * gunLen;
-  const gunEndY = fWrY + Math.sin(aimAngle) * gunLen;
 
-  ctx.save();
+  const bufCtx = getThermalBufferCtx();
+  const useBuf = !!bufCtx;
+  const tctx = useBuf ? bufCtx : ctx;
+  const s = useBuf ? THERMAL_SCALE : 1;
+  const ox = useBuf ? (THERMAL_BUF_SIZE * 0.5 - cx * s) : 0;
+  const oy = useBuf ? (THERMAL_BUF_SIZE * 0.5 - centerY * s) : 0;
+  const layerAlpha = useBuf ? 1.0 : alpha;
+
+  if (useBuf) {
+    tctx.clearRect(0, 0, THERMAL_BUF_SIZE, THERMAL_BUF_SIZE);
+  }
+
+  tctx.save();
   try {
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    tctx.lineCap = 'round';
+    tctx.lineJoin = 'round';
 
-    // Warstwa 1: Chlodna otoczka termiczna (fiolet/granat FLIR)
-    ctx.globalAlpha = 0.34 * alpha;
-    drawThermalLimbPass(
-      ctx, hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
+    // Warstwa 1: Miekka poswiata cieplna (halo White-Hot)
+    tctx.globalAlpha = 0.24 * layerAlpha;
+    drawWhiteHotBodyPass(
+      tctx, s, ox, oy,
+      hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
       ikF.kneeX, ikF.kneeY, ikF.footX, ikF.footY, ikB.kneeX, ikB.kneeY, ikB.footX, ikB.footY,
       fElbX, fElbY, fWrX, fWrY, bElbX, bElbY, bWrX, bWrY,
-      gunEndX, gunEndY, 13, 8, 4.5, '#6d28d9', '#6d28d9'
+      20.0, 12.5, 13.0, 11.0, 11.5, 2.8, '#ffffff', false
     );
 
-    // Warstwa 2: Cieplo ciala (pomaranczowo-czerwony FLIR)
-    ctx.globalAlpha = 0.78 * alpha;
-    drawThermalLimbPass(
-      ctx, hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
+    // Warstwa 2: Pelna bryla ciala i konczyn (jasna chlodna biel)
+    tctx.globalAlpha = 0.72 * layerAlpha;
+    drawWhiteHotBodyPass(
+      tctx, s, ox, oy,
+      hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
       ikF.kneeX, ikF.kneeY, ikF.footX, ikF.footY, ikB.kneeX, ikB.kneeY, ikB.footX, ikB.footY,
       fElbX, fElbY, fWrX, fWrY, bElbX, bElbY, bWrX, bWrY,
-      gunEndX, gunEndY, 8.5, 5, 1.5, '#f97316', '#f97316'
+      14.5, 7.0, 7.5, 5.5, 6.0, 0.0, '#e2e8f0', false
     );
 
-    // Warstwa 3: Goracy rdzen (zolto-bialy FLIR)
-    ctx.globalAlpha = 0.92 * alpha;
-    drawThermalLimbPass(
-      ctx, hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
+    // Warstwa 3: Goracy rdzen (czysta jaskrawa biel w klatce, szyi, glowie i nasadzie konczyn)
+    tctx.globalAlpha = 0.96 * layerAlpha;
+    drawWhiteHotBodyPass(
+      tctx, s, ox, oy,
+      hipX, hipY, shX, shY, headX, headY, headR, isProne, fDir,
       ikF.kneeX, ikF.kneeY, ikF.footX, ikF.footY, ikB.kneeX, ikB.kneeY, ikB.footX, ikB.footY,
       fElbX, fElbY, fWrX, fWrY, bElbX, bElbY, bWrX, bWrY,
-      gunEndX, gunEndY, 4.5, 2.2, -1.2, '#fef08a', '#fef9c3'
+      9.0, 4.0, 3.8, 3.0, 3.5, -2.2, '#ffffff', true
     );
 
-    // Celownik konca lufy + goracy blysk wystrzalu
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = '#fef08a';
-    ctx.strokeRect(gunEndX - 3, gunEndY - 3, 6, 6);
-    if ((lp.muzzleFlashTimer && lp.muzzleFlashTimer > 0) || lp.isShooting) {
-      ctx.globalAlpha = 0.96 * alpha;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(gunEndX, gunEndY, 5.5, 0, Math.PI * 2);
-      ctx.fill();
+    // Brak broni — wylacznie bialy rozblysk strzalu podczas wystrzalu
+    if ((lp.muzzleFlashTimer || 0) > 0) {
+      const cosA = Math.cos(aimAngle);
+      const sinA = Math.sin(aimAngle);
+      const perpX = -sinA;
+      const perpY = cosA;
+      const flashStartX = ox + (fWrX + cosA * 18) * s;
+      const flashStartY = oy + (fWrY + sinA * 18) * s;
+      const flashTipX = ox + (fWrX + cosA * 38) * s;
+      const flashTipY = oy + (fWrY + sinA * 38) * s;
+
+      tctx.globalAlpha = 0.35 * layerAlpha;
+      tctx.fillStyle = '#e2e8f0';
+      tctx.beginPath();
+      tctx.arc(flashStartX + cosA * 5 * s, flashStartY + sinA * 5 * s, 9 * s, 0, Math.PI * 2);
+      tctx.fill();
+
+      tctx.globalAlpha = 0.95 * layerAlpha;
+      tctx.fillStyle = '#ffffff';
+      tctx.beginPath();
+      tctx.moveTo(flashStartX + perpX * 4.5 * s, flashStartY + perpY * 4.5 * s);
+      tctx.lineTo(flashStartX - perpX * 4.5 * s, flashStartY - perpY * 4.5 * s);
+      tctx.lineTo(flashTipX, flashTipY);
+      tctx.closePath();
+      tctx.fill();
+
+      tctx.beginPath();
+      tctx.arc(flashStartX + cosA * 3 * s, flashStartY + sinA * 3 * s, 4.5 * s, 0, Math.PI * 2);
+      tctx.fill();
     }
 
-    // Goracy stozek termiczny jetpacka / ZRYW / Rocket Boots
+    // Biala, miekka struga ciepla napedu (Jetpack / ZRYW / Rocket Boots)
     const isJuke = !!(lp.raptorFlight && lp.raptorFlight.jukeTimer > 0);
     const isJetActive = Boolean(
       lp.isJetpacking || lp.jetpackActive || lp.isThrusting || isJuke ||
       (lp.rocketBoots && lp.rocketBoots.dashing)
     );
     if (isJetActive) {
-      const nozX = shX - fDir * 6;
-      const nozY = shY + 5;
+      const nozX = ox + (shX - fDir * 6) * s;
+      const nozY = oy + (shY + 5) * s;
       const nozAngle = (Math.PI * 0.5) + (lp.raptorFlight ? (lp.raptorFlight.nozzleAngleOffset || 0) : 0);
       const dirX = Math.cos(nozAngle);
       const dirY = Math.sin(nozAngle);
       const perpX = -dirY;
       const perpY = dirX;
-      const flameLen = isJuke ? 24 : 16;
-      const tipX = nozX + dirX * flameLen;
-      const tipY = nozY + dirY * flameLen;
+      const flameLen = (isJuke ? 28 : 18) * s;
 
-      ctx.globalAlpha = 0.85 * alpha;
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.moveTo(nozX + perpX * 4.5, nozY + perpY * 4.5);
-      ctx.lineTo(nozX - perpX * 4.5, nozY - perpY * 4.5);
-      ctx.lineTo(tipX, tipY);
-      ctx.closePath();
-      ctx.fill();
+      tctx.globalAlpha = 0.35 * layerAlpha;
+      tctx.fillStyle = '#ffffff';
+      tctx.beginPath();
+      tctx.moveTo(nozX + perpX * 6.5 * s, nozY + perpY * 6.5 * s);
+      tctx.lineTo(nozX - perpX * 6.5 * s, nozY - perpY * 6.5 * s);
+      tctx.lineTo(nozX + dirX * flameLen, nozY + dirY * flameLen);
+      tctx.closePath();
+      tctx.fill();
 
-      ctx.globalAlpha = 0.96 * alpha;
-      ctx.fillStyle = '#fef9c3';
-      ctx.beginPath();
-      ctx.moveTo(nozX + perpX * 2.2, nozY + perpY * 2.2);
-      ctx.lineTo(nozX - perpX * 2.2, nozY - perpY * 2.2);
-      ctx.lineTo(nozX + dirX * (flameLen * 0.65), nozY + dirY * (flameLen * 0.65));
-      ctx.closePath();
-      ctx.fill();
+      tctx.globalAlpha = 0.96 * layerAlpha;
+      tctx.fillStyle = '#ffffff';
+      tctx.beginPath();
+      tctx.moveTo(nozX + perpX * 3.0 * s, nozY + perpY * 3.0 * s);
+      tctx.lineTo(nozX - perpX * 3.0 * s, nozY - perpY * 3.0 * s);
+      tctx.lineTo(nozX + dirX * (flameLen * 0.7), nozY + dirY * (flameLen * 0.7));
+      tctx.closePath();
+      tctx.fill();
     }
 
-    ctx.globalAlpha = 1.0;
+    tctx.globalAlpha = 1.0;
   } finally {
-    ctx.restore();
+    tctx.restore();
+  }
+
+  if (useBuf) {
+    ctx.save();
+    try {
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(
+        _thermalBufCanvas,
+        0, 0, THERMAL_BUF_SIZE, THERMAL_BUF_SIZE,
+        cx - THERMAL_HALF_SPAN, centerY - THERMAL_HALF_SPAN, THERMAL_WORLD_SPAN, THERMAL_WORLD_SPAN
+      );
+      ctx.globalAlpha = 1.0;
+    } finally {
+      ctx.restore();
+    }
   }
 }
 
