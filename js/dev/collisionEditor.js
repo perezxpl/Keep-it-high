@@ -25,6 +25,14 @@ import {
   fmtPtsInline,
   formatAgentCollisionLog
 } from './collisionEditorGeometry.js';
+import {
+  getCollisionDraftStorageKey,
+  saveCollisionDraft,
+  restoreCollisionDraft,
+  clearCollisionDraft,
+  createExportModalController,
+  formatModifiedCoordsExport
+} from './collisionEditorStorage.js';
 
 export {
   COLLISION_PRESETS,
@@ -33,7 +41,11 @@ export {
   computeCustomPolylineRibbon,
   computeCustomClosedPolygon,
   ensureClockwisePolygon,
-  findSnapTarget
+  findSnapTarget,
+  getCollisionDraftStorageKey,
+  saveCollisionDraft,
+  restoreCollisionDraft,
+  clearCollisionDraft
 };
 
 const MAX_UNDO_STEPS = 60, TOUCH_HIT_RADIUS_PX = 24, MOUSE_HIT_RADIUS_PX = 14, SNAP_RADIUS_PX = 14, MIN_RECT_SIZE = 16;
@@ -48,13 +60,40 @@ export const collisionEditorState = {
   dirtyIds: new Set(), undoStack: [], selected: null, selectedObjectKey: null,
   dragging: null, panning: null, pendingLineStart: null, pendingArcStart: null, pendingPolyPoints: [],
   hoverWorld: null, snapEnabled: true, snapTarget: null,
-  defaultLinePreset: 'ONEWAY', defaultLineThickness: 24, defaultArcSegments: 6, customLineSeq: 0, lastStatusMsg: ''
+  defaultLinePreset: 'ONEWAY', defaultLineThickness: 24, defaultArcSegments: 6, customLineSeq: 0, lastStatusMsg: '',
+  freezeMatchTimer: true, sessionFrozen: false
 };
 
 const _baselines = new Map(), _syncUICallbacks = new Set();
-let _toolbarEl = null, _inspectorEl = null, _modalEl = null, _modalTextarea = null, _modalToggleBtn = null;
-let _modalMode = 'AGENT_LOG', _boundCanvas = null, _keyBound = false, _savedBotFrozen = null, _savedSpawnProt = null;
+let _toolbarEl = null, _inspectorEl = null;
+let _boundCanvas = null, _keyBound = false, _savedBotFrozen = null, _savedSpawnProt = null;
+let _draftSaveTimer = null, _draftRestoredForArena = null, _clearDraftConfirmUntil = 0, _clearDraftResetTimer = null;
 const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
+
+function flushDraftSave() {
+  if (_draftSaveTimer) { clearTimeout(_draftSaveTimer); _draftSaveTimer = null; }
+  saveCollisionDraft(getActiveCollisionArenaKey(), getActivePlatformsList(), collisionEditorState.dirtyIds, { readCollisionFlags, getPlatformKey });
+}
+
+function scheduleDraftSave(immediate = false) {
+  if (immediate || typeof setTimeout !== 'function') { flushDraftSave(); return; }
+  if (_draftSaveTimer) clearTimeout(_draftSaveTimer);
+  _draftSaveTimer = setTimeout(() => { _draftSaveTimer = null; flushDraftSave(); }, 120);
+}
+
+function restoreActiveCollisionDraft() {
+  return restoreCollisionDraft(getActiveCollisionArenaKey(), {
+    getActivePlatformsList, findPlatformByKey, getPlatformKey, applyCollisionFlags,
+    recomputePolygonBounds, syncCustomGeometry, syncPhysicsProvider, ensureBaselinesForArena, state: collisionEditorState
+  });
+}
+
+export function setCollisionTimerFreeze(flag) {
+  collisionEditorState.freezeMatchTimer = !!flag;
+  syncGlobalOverlayHook();
+  syncToolbarUI();
+  return collisionEditorState.freezeMatchTimer;
+}
 
 export function getActiveCollisionArenaKey() {
   const cur = (typeof getActiveArena === 'function') ? getActiveArena() : null;
@@ -332,6 +371,7 @@ export function undoCollisionEdit() {
   if (!snap.wasDirty && snap.kind !== 'custom_del') collisionEditorState.dirtyIds.delete(snap.key);
   syncPhysicsProvider();
   collisionEditorState.selected = null;
+  flushDraftSave();
   syncToolbarUI();
   return true;
 }
@@ -344,6 +384,7 @@ export function setObjectCollisionFlags(platKey, nextFlags, recordUndo = true) {
   applyCollisionFlags(p, { ...readCollisionFlags(p), ...nextFlags });
   collisionEditorState.dirtyIds.add(platKey);
   collisionEditorState.selectedObjectKey = platKey;
+  flushDraftSave();
   syncToolbarUI();
   return true;
 }
@@ -363,6 +404,7 @@ function registerCustomObject(obj, sel, recordUndo) {
   collisionEditorState.selectedObjectKey = obj.id;
   collisionEditorState.selected = sel;
   collisionEditorState.lastStatusMsg = `DODANO ${obj.id}`;
+  flushDraftSave();
   syncToolbarUI();
   return obj;
 }
@@ -449,6 +491,7 @@ export function moveCustomLineHandle(platKey, sub, newX, newY, recordUndo = true
     p.lineStart.x += dx; p.lineStart.y += dy; p.lineEnd.x += dx; p.lineEnd.y += dy;
   } else return false;
   syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  scheduleDraftSave(recordUndo);
   return true;
 }
 
@@ -466,6 +509,7 @@ export function moveCustomArcHandle(platKey, sub, newX, newY, recordUndo = true)
     p.arcStart.x += dx; p.arcStart.y += dy; p.arcCtrl.x += dx; p.arcCtrl.y += dy; p.arcEnd.x += dx; p.arcEnd.y += dy;
   } else return false;
   syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  scheduleDraftSave(recordUndo);
   return true;
 }
 
@@ -474,7 +518,7 @@ export function setCustomArcSegments(platKey, segments, recordUndo = true) {
   if (!p?.isCustomDrawn || p.customKind !== 'arc') return false;
   if (recordUndo) pushUndoSnapshot(snapshotTarget('custom_arc', platKey));
   p.arcSegments = clamp(Math.round(Number(segments) || 6), 2, 24);
-  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey); syncToolbarUI();
+  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey); flushDraftSave(); syncToolbarUI();
   return true;
 }
 
@@ -483,7 +527,7 @@ export function setCustomLineThickness(platKey, thickness, recordUndo = true) {
   if (!p?.isCustomDrawn || p.customKind === 'polygon') return false;
   if (recordUndo) pushUndoSnapshot(snapshotTarget(p.customKind === 'arc' ? 'custom_arc' : (p.customKind === 'polyline' ? 'custom_polyline' : 'custom_line'), platKey));
   p.lineThickness = clamp(Math.round(Number(thickness) || 24), 6, 200);
-  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey); syncToolbarUI();
+  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey); flushDraftSave(); syncToolbarUI();
   return true;
 }
 
@@ -497,6 +541,7 @@ export function deleteCustomDrawnLine(platKey, recordUndo = true) {
   if (collisionEditorState.selectedObjectKey === platKey) { collisionEditorState.selected = null; collisionEditorState.selectedObjectKey = null; }
   syncPhysicsProvider();
   collisionEditorState.lastStatusMsg = `USUNIETO ${platKey}`;
+  flushDraftSave();
   syncToolbarUI();
   return true;
 }
@@ -523,6 +568,7 @@ export function deleteCollisionObject(platKey, recordUndo = true) {
   collisionEditorState.dirtyIds.add(platKey);
   if (collisionEditorState.selectedObjectKey === platKey) { collisionEditorState.selected = null; collisionEditorState.selectedObjectKey = null; }
   collisionEditorState.lastStatusMsg = `USUNIETO ${platKey}`;
+  flushDraftSave();
   syncToolbarUI();
   return true;
 }
@@ -535,6 +581,7 @@ export function moveMountainVertex(mountainId, polyIdx, newX, newY, recordUndo =
   m.polygon[polyIdx].x = Math.round(clamp(newX, -200, 4200)); m.polygon[polyIdx].y = Math.round(clamp(newY, -100, 3960));
   if (polyIdx < (m.surfacePoints?.length || 0)) m.surfacePoints[polyIdx] = m.polygon[polyIdx];
   recomputePolygonBounds(m); collisionEditorState.dirtyIds.add(mountainId);
+  scheduleDraftSave(recordUndo);
   return true;
 }
 
@@ -547,6 +594,7 @@ export function insertMountainVertex(mountainId, edgeIdx, newX, newY, recordUndo
   m.polygon.splice(edgeIdx + 1, 0, pt);
   if (edgeIdx < (m.surfacePoints?.length || 0) - 1) m.surfacePoints.splice(edgeIdx + 1, 0, pt);
   recomputePolygonBounds(m); collisionEditorState.dirtyIds.add(mountainId);
+  flushDraftSave();
   return true;
 }
 
@@ -559,6 +607,7 @@ export function deleteMountainVertex(mountainId, polyIdx, recordUndo = true) {
   if (recordUndo) pushUndoSnapshot(snapshotTarget('mountain', mountainId));
   m.polygon.splice(polyIdx, 1); if (isSurf) m.surfacePoints.splice(polyIdx, 1);
   recomputePolygonBounds(m); collisionEditorState.dirtyIds.add(mountainId);
+  flushDraftSave();
   return true;
 }
 
@@ -572,6 +621,7 @@ export function moveVineHandle(vineId, handleKind, newX, newY, recordUndo = true
   else if (handleKind === 'sag') { ch.sag = Math.round(clamp(ry - (ch.y1 + ch.y2) * 0.5, -120, 260)); }
   else return false;
   recomputeVineChain(ch); collisionEditorState.dirtyIds.add(vineId);
+  scheduleDraftSave(recordUndo);
   return true;
 }
 
@@ -587,6 +637,7 @@ export function movePlatformPolyVertex(platKey, ptIdx, newX, newY, recordUndo = 
   arr[ptIdx].x = Math.round(clamp(newX, lim.minX, lim.maxX)); arr[ptIdx].y = Math.round(clamp(newY, lim.minY, lim.maxY));
   if (p.isCustomDrawn) syncCustomGeometry(p); else recomputePolygonBounds(p);
   syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  scheduleDraftSave(recordUndo);
   return true;
 }
 
@@ -603,6 +654,7 @@ export function insertPlatformPolyVertex(platKey, edgeIdx, newX, newY, recordUnd
   if (!isPl && arr === p.polygon && Array.isArray(p.surfacePoints) && edgeIdx < p.surfacePoints.length - 1) p.surfacePoints.splice(edgeIdx + 1, 0, pt);
   if (p.isCustomDrawn) syncCustomGeometry(p); else recomputePolygonBounds(p);
   syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  flushDraftSave();
   return true;
 }
 
@@ -618,6 +670,7 @@ export function deletePlatformPolyVertex(platKey, ptIdx, recordUndo = true) {
   if (!isPl && arr === p.polygon && Array.isArray(p.surfacePoints) && ptIdx < p.surfacePoints.length) p.surfacePoints.splice(ptIdx, 1);
   if (p.isCustomDrawn) syncCustomGeometry(p); else recomputePolygonBounds(p);
   syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  flushDraftSave();
   return true;
 }
 
@@ -638,6 +691,7 @@ export function moveRectHandle(platKey, handleKind, newX, newY, recordUndo = tru
   p.x = Math.round(x); p.y = Math.round(y); p.w = Math.round(w); p.h = Math.round(h);
   if ('width' in p) p.width = p.w; if ('height' in p) p.height = p.h;
   syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  scheduleDraftSave(recordUndo);
   return true;
 }
 
@@ -652,37 +706,11 @@ export function generateAgentCollisionLog() {
 }
 
 export function exportModifiedCoords(includeAll = false) {
-  const arenaKey = getActiveCollisionArenaKey(), dirty = collisionEditorState.dirtyIds, useAll = includeAll || dirty.size === 0;
-  const out = [`// ARENA: ${arenaKey} - Eksport kordynatow z Edytora Kolizji`];
-  if (hasActiveClosedPolygons()) {
-    const polys = getActivePolygonPlatforms(), mtns = useAll ? polys : polys.filter(m => dirty.has(m.id));
-    for (const m of mtns) {
-      const fmt = (arr) => arr.map(p => `  { x: ${Math.round(p.x)}, y: ${Math.round(p.y)} }`).join(',\n');
-      const sLen = Array.isArray(m.surfacePoints) ? m.surfacePoints.length : 0;
-      out.push(`\n// GORA: ${m.id} (${m.name || m.id})`);
-      if (sLen > 0) out.push(`topPoints: [\n${fmt(m.surfacePoints)}\n],\nrestPolygonPoints: [\n${fmt(m.polygon.slice(sLen))}\n]`);
-      else out.push(`polygon: [\n${fmt(m.polygon)}\n]`);
-    }
-    if (arenaKey === 'ARENA_1') {
-      const vines = useAll ? ARENA_1_VINE_CHAINS : ARENA_1_VINE_CHAINS.filter(v => dirty.has(v.id));
-      for (const v of vines) out.push(`\n// LIANA: ${v.id}\n{ id: '${v.id}', start: { x: ${Math.round(v.x1)}, y: ${Math.round(v.y1)} }, end: { x: ${Math.round(v.x2)}, y: ${Math.round(v.y2)} }, sag: ${Math.round(v.sag)} }`);
-      return out.join('\n');
-    }
-  }
-  const list = getActivePlatformsList();
-  for (let i = 0; i < list.length; i++) {
-    const p = list[i], key = p ? getPlatformKey(p, i) : '';
-    if (!p || p.deletedByEditor || (p.isClosedPolygon && hasActiveClosedPolygons()) || (!useAll && !dirty.has(key))) continue;
-    const hasPoly = Array.isArray(p.polygon) && p.polygon.length >= 3, hasSurf = Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2;
-    if (hasPoly || hasSurf) {
-      out.push(`\n// OBIEKT #${i}: ${key}`);
-      if (hasSurf) out.push(`surfacePoints: [ ${fmtPtsInline(p.surfacePoints)} ],`);
-      if (hasPoly) out.push(`polygon: [ ${fmtPtsInline(p.polygon)} ]`);
-    } else {
-      out.push(`{ index: ${i}, id: '${key}', x: ${Math.round(p.x)}, y: ${Math.round(p.y)}, w: ${Math.round(p.w ?? p.width ?? 0)}, h: ${Math.round(p.h ?? p.height ?? 0)}, dropThrough: ${!!(p.dropThrough || p.isDropThrough || p.oneWay)}, isCover: ${!!p.isCover} },`);
-    }
-  }
-  return out.join('\n');
+  return formatModifiedCoordsExport({
+    arenaKey: getActiveCollisionArenaKey(), dirtyIds: collisionEditorState.dirtyIds, includeAll,
+    hasClosedPolygons: hasActiveClosedPolygons(), polygonPlatforms: getActivePolygonPlatforms(),
+    vineChains: ARENA_1_VINE_CHAINS, list: getActivePlatformsList(), getPlatformKey
+  });
 }
 
 export function setCollisionSnapEnabled(flag) {
@@ -943,7 +971,9 @@ function onPointerUp(e) {
     const wPos = screenToWorld(e.clientX, e.clientY), picked = findObjectAtWorldPos(wPos.x, wPos.y);
     collisionEditorState.selected = picked; collisionEditorState.selectedObjectKey = picked ? picked.id : null;
   }
-  collisionEditorState.dragging = null; collisionEditorState.panning = null; collisionEditorState.snapTarget = null; syncToolbarUI();
+  collisionEditorState.dragging = null; collisionEditorState.panning = null; collisionEditorState.snapTarget = null;
+  if (drag) flushDraftSave();
+  syncToolbarUI();
 }
 
 function onEditorKeyDown(e) {
@@ -971,16 +1001,22 @@ function applyBotAndPlayerProtection(freeze) {
 function syncArenaChangeIfNeeded() {
   const curKey = getActiveCollisionArenaKey();
   if (collisionEditorState.arenaKey !== curKey) {
-    Object.assign(collisionEditorState, { arenaKey: curKey, selected: null, selectedObjectKey: null, dragging: null, panning: null, pendingLineStart: null, pendingArcStart: null, pendingPolyPoints: [], hoverWorld: null, snapTarget: null });
+    Object.assign(collisionEditorState, { arenaKey: curKey, selected: null, selectedObjectKey: null, dragging: null, panning: null, pendingLineStart: null, pendingArcStart: null, pendingPolyPoints: [], hoverWorld: null, snapTarget: null, sessionFrozen: false });
     collisionEditorState.dirtyIds.clear(); collisionEditorState.undoStack.length = 0;
+    _draftRestoredForArena = null; _clearDraftConfirmUntil = 0;
     ensureBaselinesForArena(); syncToolbarUI();
   }
 }
 
 export function onCollisionEditorArenaSwitch() {
+  collisionEditorState.sessionFrozen = false;
+  _draftRestoredForArena = null; _clearDraftConfirmUntil = 0;
+  collisionEditorState.dirtyIds.clear(); collisionEditorState.undoStack.length = 0;
   syncArenaChangeIfNeeded();
   if (collisionEditorState.enabled) setCollisionEditorEnabled(false);
   if (collisionEditorState.previewEnabled) setArena1DebugCollisions(getActiveCollisionArenaKey() === 'ARENA_1');
+  syncGlobalOverlayHook();
+  if (typeof window !== 'undefined' && !collisionEditorState.enabled) window._devFreezeMatchTimer = false;
   notifySyncCallbacks();
 }
 
@@ -996,6 +1032,8 @@ function syncGlobalOverlayHook() {
   window._drawArena1CollisionEditorOverlay = collisionEditorState.enabled ? drawCollisionEditorHandles : null;
   window._arena1EditorFreeCam = collisionEditorState.enabled && collisionEditorState.freeCamera;
   window._collisionEditorFreeCam = window._arena1EditorFreeCam;
+  window._collisionEditorActive = !!collisionEditorState.enabled;
+  window._devFreezeMatchTimer = !!(collisionEditorState.freezeMatchTimer && (collisionEditorState.enabled || collisionEditorState.dirtyIds.size > 0 || collisionEditorState.sessionFrozen));
   window.DEBUG_COLLIDERS = active;
 }
 
@@ -1020,47 +1058,27 @@ export function setCollisionEditorMode(mode) {
   }
 }
 
-function openExportModal(initialMode = 'AGENT_LOG') {
-  if (typeof document === 'undefined' || !document.body || typeof document.body.appendChild !== 'function') return;
-  _modalMode = initialMode;
-  if (!_modalEl) {
-    _modalEl = document.createElement('div');
-    _modalEl.id = 'col-export-modal';
-    _modalEl.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(2,6,23,0.84);display:flex;align-items:center;justify-content:center;padding:12px;';
-    const box = document.createElement('div');
-    box.style.cssText = 'width:min(720px,96vw);max-height:88vh;background:#0f172a;border:1px solid #38bdf8;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;color:#e2e8f0;font-family:monospace;';
-    const hdr = document.createElement('div'); hdr.id = 'col-export-hdr'; hdr.style.cssText = 'font-size:12px;font-weight:700;color:#38bdf8;';
-    _modalTextarea = document.createElement('textarea'); _modalTextarea.readOnly = true;
-    _modalTextarea.style.cssText = 'width:100%;height:50vh;background:#020617;color:#bef264;border:1px solid #334155;border-radius:4px;padding:8px;font-size:11px;font-family:monospace;resize:none;box-sizing:border-box;';
-    const bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;';
-    const mkBtn = (txt, bg, fn) => {
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = txt;
-      b.style.cssText = `padding:7px 10px;border-radius:5px;border:1px solid #475569;background:${bg};color:#f8fafc;font-size:11px;font-weight:700;cursor:pointer;`;
-      b.addEventListener('click', (ev) => { ev.stopPropagation(); fn(); }); return b;
-    };
-    _modalToggleBtn = mkBtn('WIDOK: LOG DLA AGENTA', '#1e293b', () => { _modalMode = _modalMode === 'AGENT_LOG' ? 'RAW_DIRTY' : (_modalMode === 'RAW_DIRTY' ? 'RAW_ALL' : 'AGENT_LOG'); refreshExportModalText(); });
-    bar.append(_modalToggleBtn, mkBtn('ZAZNACZ WSZYSTKO', '#1e293b', () => { _modalTextarea.focus(); _modalTextarea.select(); }), mkBtn('KOPIUJ', '#0284c7', () => copyTextToClipboard(_modalTextarea.value)), mkBtn('ZAMKNIJ', '#334155', () => { _modalEl.style.display = 'none'; }));
-    box.append(hdr, _modalTextarea, bar); _modalEl.appendChild(box);
-    _modalEl.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-    document.body.appendChild(_modalEl);
+const _exportModal = createExportModalController({
+  getActiveArenaKey: getActiveCollisionArenaKey,
+  generateAgentLog: generateAgentCollisionLog,
+  exportCoords: exportModifiedCoords,
+  getDirtyCount: () => collisionEditorState.dirtyIds.size,
+  onCopied: () => { collisionEditorState.lastStatusMsg = 'SKOPIOWANO LOG DLA AGENTA'; syncToolbarUI(); }
+});
+
+function handleClearDraftClick() {
+  const now = Date.now();
+  if (_clearDraftConfirmUntil > now) {
+    if (_clearDraftResetTimer) { clearTimeout(_clearDraftResetTimer); _clearDraftResetTimer = null; }
+    _clearDraftConfirmUntil = 0;
+    clearCollisionDraft(getActiveCollisionArenaKey());
+    collisionEditorState.lastStatusMsg = 'WYCZYSZCZONO ZAPIS';
+    syncToolbarUI();
+    return;
   }
-  const hdrEl = document.getElementById('col-export-hdr');
-  if (hdrEl) hdrEl.textContent = `LOG KOLIZJI ${getActiveCollisionArenaKey()} (SKOPIUJ I WKLEJ AGENTOWI)`;
-  refreshExportModalText(); _modalEl.style.display = 'flex';
-  _modalTextarea.focus(); _modalTextarea.select();
-  copyTextToClipboard(_modalTextarea.value);
-}
-
-function refreshExportModalText() {
-  if (!_modalTextarea || !_modalToggleBtn) return;
-  if (_modalMode === 'AGENT_LOG') { _modalTextarea.value = generateAgentCollisionLog(); _modalToggleBtn.textContent = 'WIDOK: LOG DLA AGENTA'; }
-  else if (_modalMode === 'RAW_DIRTY') { _modalTextarea.value = exportModifiedCoords(false); _modalToggleBtn.textContent = `WIDOK: SUROWE (${collisionEditorState.dirtyIds.size})`; }
-  else { _modalTextarea.value = exportModifiedCoords(true); _modalToggleBtn.textContent = 'WIDOK: WSZYSTKIE'; }
-}
-
-function copyTextToClipboard(text) {
-  collisionEditorState.lastStatusMsg = 'SKOPIOWANO LOG DLA AGENTA';
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => {});
+  _clearDraftConfirmUntil = now + 3000;
+  if (_clearDraftResetTimer) clearTimeout(_clearDraftResetTimer);
+  _clearDraftResetTimer = setTimeout(() => { _clearDraftResetTimer = null; _clearDraftConfirmUntil = 0; syncToolbarUI(); }, 3050);
   syncToolbarUI();
 }
 
@@ -1099,7 +1117,9 @@ function ensureToolbarDOM() {
     mkToolbarBtn('a1-ed-cam', 'WOLNA KAMERA: WL', () => setCollisionEditorFreeCamera(!collisionEditorState.freeCamera)),
     mkToolbarBtn('a1-ed-zout', 'ZOOM -', () => { camera.zoom = clamp((camera.zoom || 0.8) - 0.12, 0.28, 2.0); }),
     mkToolbarBtn('a1-ed-zin', 'ZOOM +', () => { camera.zoom = clamp((camera.zoom || 0.8) + 0.12, 0.28, 2.0); }),
-    mkToolbarBtn('a1-ed-copy', 'Kopiuj log dla agenta', () => openExportModal('AGENT_LOG')),
+    mkToolbarBtn('a1-ed-timer', 'CZAS: PAUZA', () => setCollisionTimerFreeze(!collisionEditorState.freezeMatchTimer)),
+    mkToolbarBtn('a1-ed-copy', 'Kopiuj log dla agenta', () => _exportModal.open('AGENT_LOG')),
+    mkToolbarBtn('a1-ed-clear-draft', 'WYCZYSC ZAPIS', handleClearDraftClick),
     mkToolbarBtn('a1-ed-test', 'TESTUJ', () => setCollisionEditorEnabled(false)),
     statusSpan
   );
@@ -1209,6 +1229,10 @@ function syncToolbarUI() {
   const snapBtn = document.getElementById('a1-ed-snap'); if (snapBtn) snapBtn.textContent = collisionEditorState.snapEnabled ? 'SNAP: WL' : 'SNAP: WYL';
   const undoBtn = document.getElementById('a1-ed-undo'); if (undoBtn) undoBtn.textContent = `COFNIJ (${collisionEditorState.undoStack.length})`;
   const camBtn = document.getElementById('a1-ed-cam'); if (camBtn) camBtn.textContent = collisionEditorState.freeCamera ? 'WOLNA KAMERA: WL' : 'WOLNA KAMERA: WYL';
+  const timerBtn = document.getElementById('a1-ed-timer');
+  if (timerBtn) { timerBtn.textContent = collisionEditorState.freezeMatchTimer ? 'CZAS: PAUZA' : 'CZAS: BIEGNIE'; setAct('a1-ed-timer', collisionEditorState.freezeMatchTimer, '#7c3aed'); }
+  const clrBtn = document.getElementById('a1-ed-clear-draft');
+  if (clrBtn) { const confirming = _clearDraftConfirmUntil > Date.now(); clrBtn.textContent = confirming ? 'NA PEWNO?' : 'WYCZYSC ZAPIS'; setAct('a1-ed-clear-draft', confirming, '#b91c1c'); }
   const copyBtn = document.getElementById('a1-ed-copy'); if (copyBtn) copyBtn.style.background = '#0284c7';
   const stEl = document.getElementById('col-ed-status'); if (stEl) stEl.textContent = collisionEditorState.lastStatusMsg || '';
   renderInspectorDOM();
@@ -1241,13 +1265,20 @@ export function setCollisionEditorEnabled(flag) {
   syncArenaChangeIfNeeded(); ensureBaselinesForArena();
   collisionEditorState.enabled = next; collisionEditorState.dragging = null; collisionEditorState.panning = null;
   if (next) {
-    collisionEditorState.previewEnabled = true; setArena1DebugCollisions(true);
+    collisionEditorState.previewEnabled = true; collisionEditorState.sessionFrozen = true; setArena1DebugCollisions(true);
+    const curKey = getActiveCollisionArenaKey(), list = getActivePlatformsList();
+    if (_draftRestoredForArena !== curKey && collisionEditorState.dirtyIds.size === 0 && !list.some(p => p && (p.isCustomDrawn || p.deletedByEditor))) {
+      const restored = restoreActiveCollisionDraft();
+      _draftRestoredForArena = curKey;
+      if (restored > 0) collisionEditorState.lastStatusMsg = `PRZYWROCONO SZKIC (${restored})`;
+    }
     ensureToolbarDOM(); attachCanvasListeners(); applyBotAndPlayerProtection(collisionEditorState.freeCamera);
   } else {
+    if (_draftSaveTimer) flushDraftSave();
     collisionEditorState.pendingLineStart = null; collisionEditorState.pendingArcStart = null;
     collisionEditorState.pendingPolyPoints = []; collisionEditorState.hoverWorld = null; collisionEditorState.snapTarget = null;
     detachCanvasListeners(); applyBotAndPlayerProtection(false);
-    if (_modalEl) _modalEl.style.display = 'none';
+    _exportModal.close();
   }
   syncGlobalOverlayHook(); syncToolbarUI(); notifySyncCallbacks();
   return next;

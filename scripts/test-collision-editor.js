@@ -59,8 +59,14 @@ const {
   undoCollisionEdit,
   exportModifiedCoords,
   drawUniversalCollisionOverlay,
-  onCollisionEditorArenaSwitch
+  onCollisionEditorArenaSwitch,
+  getCollisionDraftStorageKey,
+  saveCollisionDraft,
+  restoreCollisionDraft,
+  clearCollisionDraft
 } = await import('../js/dev/collisionEditor.js');
+const { deathmatchState, DEATHMATCH_PHASES, resetDeathmatchState } = await import('../js/deathmatch/state.js');
+const { initDeathmatch, updateDeathmatch } = await import('../js/deathmatch/logic.js');
 
 function makeGpuSpy() {
   const counts = { save: 0, restore: 0, fillRect: 0, strokeRect: 0, stroke: 0, fill: 0, arc: 0, clip: 0, createPattern: 0, createRadialGradient: 0, createLinearGradient: 0 };
@@ -320,4 +326,112 @@ console.log('--- TEST 9: SNAP, usuwanie istniejacej kolizji + Undo, 4-sekcyjny l
 
 setCollisionEditorEnabled(false);
 setCollisionPreviewEnabled(false);
-console.log('[OK] test-collision-editor: uniwersalny podglad/edytor na ARENA_1 i ARENA_2 (luki 3-pkt, wielokaty/wstegi, PIPE_P1/BARRIER, SNAP, usuwanie, log 4-sekcyjny, Undo, GPU) zaliczony.');
+
+console.log('--- TEST 10: Zamrozenie zegara meczu w deathmatch/logic.js podczas edycji DEV ---');
+const prevLocalStorage = globalThis.localStorage;
+const mockStore = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (mockStore.has(k) ? mockStore.get(k) : null),
+  setItem: (k, v) => { mockStore.set(k, String(v)); },
+  removeItem: (k) => { mockStore.delete(k); }
+};
+
+try {
+  const dmPlayer = { active: true, x: 200, y: 200, vx: 0, vy: 0, airVx: 0, isDead: false, team: 'CYAN' };
+  window._collisionEditorActive = false;
+  window._propEditorActive = false;
+  window._devFreezeMatchTimer = false;
+  initDeathmatch(dmPlayer, [], []);
+  deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE;
+  deathmatchState.winCondition = 'BOTH';
+  deathmatchState.timeRemaining = 1.0;
+
+  window._collisionEditorActive = true;
+  updateDeathmatch(0.5, dmPlayer, [], []);
+  updateDeathmatch(0.5, dmPlayer, [], []);
+  assert.strictEqual(deathmatchState.timeRemaining, 1.0, 'Przy _collisionEditorActive = true czas meczu nie moze spadac');
+  assert.strictEqual(deathmatchState.matchEnded, false);
+
+  deathmatchState.timeRemaining = 0;
+  updateDeathmatch(0.5, dmPlayer, [], []);
+  assert.strictEqual(deathmatchState.matchEnded, false, 'Przy aktywnym edytorze czas 0 nie moze konczyc meczu');
+
+  window._collisionEditorActive = false;
+  window._devFreezeMatchTimer = true;
+  deathmatchState.timeRemaining = 1.0;
+  updateDeathmatch(0.5, dmPlayer, [], []);
+  assert.strictEqual(deathmatchState.timeRemaining, 1.0, 'W trybie TESTUJ (_devFreezeMatchTimer = true) zegar nadal stoi');
+  assert.strictEqual(deathmatchState.matchEnded, false);
+
+  window._devFreezeMatchTimer = false;
+  updateDeathmatch(0.5, dmPlayer, [], []);
+  assert.strictEqual(deathmatchState.timeRemaining, 0.5, 'Po zdjeciu flag czas meczu musi spadac normalnie');
+  updateDeathmatch(0.5, dmPlayer, [], []);
+  assert.strictEqual(deathmatchState.matchEnded, true);
+  assert.strictEqual(deathmatchState.endReason, 'TIME_LIMIT');
+  resetDeathmatchState();
+
+  console.log('--- TEST 11: Pelny cykl autozapisu i odtwarzania szkicu (localStorage mock) ---');
+  switchArena('ARENA_2', null, []);
+  onCollisionEditorArenaSwitch();
+  setCollisionEditorEnabled(true);
+
+  const l1 = createCustomDrawnLine(1050, 720, 1250, 720, { presetKey: 'ONEWAY', thickness: 24 }, true);
+  const a1 = createCustomDrawnArc(1300, 820, 1360, 740, 1440, 820, { presetKey: 'PIPE_P1', thickness: 24, segments: 6 }, true);
+  assert.strictEqual(moveCustomArcHandle(a1.id, 'ctrl', 1365, 710, true), true);
+  assert.strictEqual(setCustomArcSegments(a1.id, 8, true), true);
+  const r1 = createCustomDrawnPolyline([{ x: 1500, y: 700 }, { x: 1620, y: 700 }, { x: 1700, y: 760 }], { presetKey: 'ONEWAY', thickness: 18 }, true);
+  const p1 = createCustomDrawnPolygon([{ x: 1800, y: 780 }, { x: 1900, y: 780 }, { x: 1900, y: 860 }, { x: 1800, y: 860 }], { presetKey: 'SOLID' }, true);
+  assert.strictEqual(applyObjectCollisionPreset('PIPE_10_H1', 'ONEWAY', true), true);
+  assert.strictEqual(deleteCollisionObject('VALVE_V1', true), true);
+
+  const draftKey = getCollisionDraftStorageKey('ARENA_2');
+  const rawSaved = globalThis.localStorage.getItem(draftKey);
+  assert.ok(rawSaved && rawSaved.includes(a1.id) && rawSaved.includes('VALVE_V1'), 'Autozapis musi trafic do localStorage pod kluczem areny');
+
+  // Symulacja wyjscia z areny / odswiezenia strony
+  setCollisionEditorEnabled(false);
+  switchArena('ARENA_2', null, []);
+  onCollisionEditorArenaSwitch();
+  assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === l1.id), false, 'Po resecie areny przed otwarciem edytora nie ma jeszcze narysowanych linii');
+
+  // Ponowne otwarcie edytora powinno automatycznie odtworzyc szkic
+  setCollisionEditorEnabled(true);
+  assert.ok(collisionEditorState.lastStatusMsg.includes('PRZYWROCONO SZKIC'), 'Status powinien informowac o przywroceniu szkicu');
+
+  const restoredLine = ARENA_PLATFORMS.find(p => p && p.id === l1.id);
+  const restoredArc = ARENA_PLATFORMS.find(p => p && p.id === a1.id);
+  const restoredPoly = ARENA_PLATFORMS.find(p => p && p.id === r1.id);
+  const restoredShape = ARENA_PLATFORMS.find(p => p && p.id === p1.id);
+  const restoredPipe = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_10_H1');
+  const restoredValve = ARENA_PLATFORMS.find(p => p && p.id === 'VALVE_V1');
+
+  assert.ok(restoredLine && restoredLine.isCustomDrawn, 'Linia musi zostac odtworzona');
+  assert.ok(restoredArc && restoredArc.arcCtrl.x === 1365 && restoredArc.arcCtrl.y === 710 && restoredArc.arcSegments === 8, 'Luk 3-pkt musi odtworzyc uchwyt C i liczbe segmentow');
+  assert.ok(restoredPoly && restoredPoly.customKind === 'polyline', 'Wstega polyline musi zostac odtworzona');
+  assert.ok(restoredShape && restoredShape.customKind === 'polygon', 'Wielokat polygon musi zostac odtworzony');
+  assert.strictEqual(restoredPipe.oneWay, true, 'Zmodyfikowany obiekt bazowy PIPE_10_H1 musi odtworzyc flagi');
+  assert.strictEqual(restoredValve.deletedByEditor, true, 'Usuniety obiekt bazowy VALVE_V1 musi zostac oznaczony jako usuniety');
+
+  const restoredLog = generateAgentCollisionLog();
+  assert.ok(restoredLog.includes('[USUNIETE ISTNIEJACE KOLIZJE]') && restoredLog.includes('VALVE_V1'));
+  assert.ok(restoredLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && restoredLog.includes('PIPE_10_H1'));
+  assert.ok(restoredLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]') && restoredLog.includes(a1.id));
+
+  const nextLine = createCustomDrawnLine(2000, 700, 2100, 700, {}, false);
+  assert.notStrictEqual(nextLine.id, l1.id, 'Nowy obiekt po odtworzeniu nie moze dublowac ID');
+
+  console.log('--- TEST 12: Czyszczenie zapisu szkicu (clearCollisionDraft) ---');
+  assert.strictEqual(clearCollisionDraft('ARENA_2'), true);
+  assert.strictEqual(globalThis.localStorage.getItem(draftKey), null, 'clearCollisionDraft musi usunac klucz z localStorage');
+} finally {
+  setCollisionEditorEnabled(false);
+  setCollisionPreviewEnabled(false);
+  window._collisionEditorActive = false;
+  window._propEditorActive = false;
+  window._devFreezeMatchTimer = false;
+  if (prevLocalStorage === undefined) delete globalThis.localStorage;
+  else globalThis.localStorage = prevLocalStorage;
+}
+
+console.log('[OK] test-collision-editor: uniwersalny podglad/edytor na ARENA_1 i ARENA_2 (luki 3-pkt, wielokaty/wstegi, PIPE_P1/BARRIER, SNAP, usuwanie, log 4-sekcyjny, Undo, GPU, timer freeze, autozapis/odtwarzanie) zaliczony.');

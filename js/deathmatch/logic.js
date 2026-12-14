@@ -35,6 +35,9 @@ export function initDeathmatch(player, botOrBots, remotePlayer) {
     return;
   }
   deathmatchState.active = true;
+  if (typeof window !== 'undefined' && !window._collisionEditorActive && !window._propEditorActive) {
+    window._devFreezeMatchTimer = false;
+  }
   const ws = (typeof window !== 'undefined' && window.wsState?.connected) ? window.wsState : null;
   const rPlayersResolved = Array.isArray(remotePlayer)
     ? remotePlayer
@@ -390,12 +393,20 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
   }
 
   // 1. Odliczanie czasu bitwy (lub zliczanie upływu czasu)
-  deathmatchState.elapsedTime = (deathmatchState.elapsedTime || 0) + stepTime;
+  const isDevTimerFrozen = (typeof window !== 'undefined') && Boolean(
+    window._collisionEditorActive ||
+    window._propEditorActive ||
+    window._devFreezeMatchTimer
+  );
+
+  if (!isDevTimerFrozen) {
+    deathmatchState.elapsedTime = (deathmatchState.elapsedTime || 0) + stepTime;
+  }
 
   const winCond = deathmatchState.winCondition || 'BOTH';
   const hasTimeLimit = (winCond === 'BOTH' || winCond === 'TIME');
 
-  if (hasTimeLimit) {
+  if (hasTimeLimit && !isDevTimerFrozen) {
     deathmatchState.timeRemaining = Math.max(0, deathmatchState.timeRemaining - stepTime);
   }
   updateCombatFeed(stepTime);
@@ -618,7 +629,7 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
   }
 
   // 4. Sprawdzenie warunku zakończenia bitwy (Limit czasu)
-  if (hasTimeLimit && deathmatchState.timeRemaining <= 0) {
+  if (hasTimeLimit && !isDevTimerFrozen && deathmatchState.timeRemaining <= 0) {
     finishDeathmatch('TIME_LIMIT');
   }
 }
