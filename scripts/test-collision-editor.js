@@ -33,6 +33,8 @@ await import('../js/config.js');
 await import('../js/world.js');
 const { switchArena, ARENA_PLATFORMS, checkPlayerPlatformLanding, checkRayObstacleCollision } = await import('../js/obstacles.js');
 const { ARENA_1_MOUNTAINS } = await import('../js/arenas/arena1/layout.js');
+const { isPolygonEdgeWalkable } = await import('../js/obstacles/polygonCollision.js');
+const { getPolygonSignedArea2 } = await import('../js/dev/collisionEditorGeometry.js');
 const {
   collisionEditorState,
   setCollisionPreviewEnabled,
@@ -42,9 +44,17 @@ const {
   applyObjectCollisionPreset,
   setObjectCollisionFlags,
   createCustomDrawnLine,
+  createCustomDrawnArc,
+  moveCustomArcHandle,
+  setCustomArcSegments,
+  createCustomDrawnPolyline,
+  createCustomDrawnPolygon,
   moveCustomLineHandle,
   setCustomLineThickness,
   deleteCustomDrawnLine,
+  deleteCollisionObject,
+  setCollisionSnapEnabled,
+  resolveSnapPoint,
   generateAgentCollisionLog,
   undoCollisionEdit,
   exportModifiedCoords,
@@ -196,7 +206,7 @@ assert.strictEqual(line.polygon[2].y, 808);
 const agentLog = generateAgentCollisionLog();
 assert.ok(agentLog.includes('js/arenas/arena2/layout.js'), 'Log musi wskazywac plik layout.js Areny 2');
 assert.ok(agentLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && agentLog.includes('VALVE_V1'), 'Log musi zawierac zmodyfikowana istniejaca kolizje VALVE_V1');
-assert.ok(agentLog.includes('[NOWE NARYSOWANE LINIE KOLIZJI]') && agentLog.includes(line.id) && agentLog.includes('A(1000, 800) -> B(1240, 760)'), 'Log musi zawierac nowa linie z A->B, gruboscia i poligonem');
+assert.ok(agentLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]') && agentLog.includes(line.id) && agentLog.includes('A(1000, 800) -> B(1240, 760)'), 'Log musi zawierac nowa linie z A->B, gruboscia i poligonem');
 
 // Usuniecie linii + czysty powrot
 assert.strictEqual(deleteCustomDrawnLine(line.id, true), true);
@@ -207,6 +217,107 @@ assert.strictEqual(deleteCustomDrawnLine(line.id, false), true);
 while (undoCollisionEdit()) {}
 assert.strictEqual(valveV1.blocksBullets, true);
 
+console.log('--- TEST 6: Luk 3-pkt (kolanko rury), uchwyt C, segmenty 4/6/8 i kierunek nawijania CW ---');
+{
+  const arc = createCustomDrawnArc(1000, 900, 1000, 800, 1100, 800, { presetKey: 'PIPE_P1', thickness: 24, segments: 6 }, true);
+  assert.ok(arc && arc.isCustomDrawn && arc.customKind === 'arc');
+  assert.strictEqual(arc.polygon.length, 14, 'Luk 6-segmentowy musi miec 2 * (6 + 1) = 14 wierzcholkow');
+  assert.ok(getPolygonSignedArea2(arc.polygon) <= 0, 'Wielokat luku musi miec nawijanie CW (area2 <= 0)');
+  let walkableCount = 0;
+  for (let k = 0; k < arc.polygon.length; k++) {
+    if (isPolygonEdgeWalkable(arc.polygon, k)) walkableCount++;
+  }
+  assert.ok(walkableCount >= 3, 'Gorne krawedzie luku musza byc rozpoznawane jako chodzone (isPolygonEdgeWalkable)');
+
+  assert.strictEqual(moveCustomArcHandle(arc.id, 'ctrl', 1020, 760, true), true);
+  assert.strictEqual(arc.arcCtrl.x, 1020);
+  assert.strictEqual(arc.arcCtrl.y, 760);
+
+  assert.strictEqual(setCustomArcSegments(arc.id, 4, true), true);
+  assert.strictEqual(arc.polygon.length, 10, 'Luk 4-segmentowy musi miec 10 wierzcholkow');
+  assert.strictEqual(setCustomArcSegments(arc.id, 8, true), true);
+  assert.strictEqual(arc.polygon.length, 18, 'Luk 8-segmentowy musi miec 18 wierzcholkow');
+  assert.ok(getPolygonSignedArea2(arc.polygon) <= 0, 'Po zmianie segmentow nawijanie pozostaje CW');
+}
+
+console.log('--- TEST 7: Dowolny wielokat (normalizacja CCW->CW) oraz wstega polyline ---');
+{
+  const ccwPts = [{ x: 1400, y: 800 }, { x: 1400, y: 900 }, { x: 1520, y: 900 }, { x: 1520, y: 800 }];
+  const polyObj = createCustomDrawnPolygon(ccwPts, { presetKey: 'SOLID' }, true);
+  assert.ok(polyObj && polyObj.customKind === 'polygon');
+  assert.ok(getPolygonSignedArea2(polyObj.polygon) <= 0, 'CCW wejsciowe musi zostac znormalizowane do CW');
+  assert.strictEqual(isPolygonEdgeWalkable(polyObj.polygon, 0) || isPolygonEdgeWalkable(polyObj.polygon, 1) || isPolygonEdgeWalkable(polyObj.polygon, 2) || isPolygonEdgeWalkable(polyObj.polygon, 3), true);
+
+  const rib = createCustomDrawnPolyline([{ x: 1600, y: 700 }, { x: 1720, y: 700 }, { x: 1800, y: 760 }], { presetKey: 'ONEWAY', thickness: 16 }, true);
+  assert.ok(rib && rib.customKind === 'polyline');
+  assert.strictEqual(rib.polygon.length, 6, '3-punktowa wstega musi miec 6 wierzcholkow');
+  assert.ok(getPolygonSignedArea2(rib.polygon) <= 0);
+  assert.strictEqual(setCustomLineThickness(rib.id, 36, true), true);
+  assert.strictEqual(rib.lineThickness, 36);
+
+  const testRibP = { x: 1648, y: 590, w: 24, h: 72, vx: 0, vy: 6, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
+  for (let f = 0; f < 6 && !testRibP.onGround; f++) { testRibP.y += testRibP.vy; checkPlayerPlatformLanding(testRibP, 2400); }
+  assert.strictEqual(testRibP.onGround, true, 'Postac musi stanac na wstedze polyline');
+  assert.strictEqual(testRibP.currentPlatform?.id, rib.id);
+}
+
+console.log('--- TEST 8: Nowe presety PIPE_P1 (oneWay + blocksBullets) oraz BARRIER (ruch bez pociskow) ---');
+{
+  const pipeLine = createCustomDrawnLine(2000, 700, 2240, 700, { presetKey: 'PIPE_P1', thickness: 24 }, true);
+  assert.strictEqual(pipeLine.oneWay, true);
+  assert.strictEqual(pipeLine.allowDropThrough, true);
+  assert.strictEqual(pipeLine.blocksBullets, true);
+  const flyUpPipe = { x: 2100, y: 670, w: 24, h: 72, vx: 0, vy: -8, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
+  for (let f = 0; f < 8; f++) { flyUpPipe.vy = -8; flyUpPipe.y += flyUpPipe.vy; checkPlayerPlatformLanding(flyUpPipe, 2400); }
+  assert.ok(flyUpPipe.y + flyUpPipe.h < 695, 'PIPE_P1 musi przepuszczac skok od dolu');
+  const bulletHitPipe = checkRayObstacleCollision(2120, 660, 2120, 760, 2400, null, { weaponId: 'AK47' });
+  assert.ok(bulletHitPipe && bulletHitPipe.hit, 'PIPE_P1 musi zatrzymywac pociski mimo oneWay: true');
+
+  const barrierLine = createCustomDrawnLine(2400, 700, 2500, 700, { presetKey: 'BARRIER', thickness: 24 }, true);
+  assert.strictEqual(barrierLine.blocksMovement, true);
+  assert.strictEqual(barrierLine.oneWay, false);
+  assert.strictEqual(barrierLine.blocksBullets, false);
+  const bulletPassBarrier = checkRayObstacleCollision(2450, 660, 2450, 760, 2400, null, { weaponId: 'AK47' });
+  assert.strictEqual(bulletPassBarrier, null, 'BARRIER musi przepuszczac pociski');
+}
+
+console.log('--- TEST 9: SNAP, usuwanie istniejacej kolizji + Undo, 4-sekcyjny log i audyt GPU ---');
+{
+  setCollisionSnapEnabled(true);
+  const snapHit = resolveSnapPoint(1004, 903, null);
+  assert.strictEqual(snapHit.snapped, true, 'SNAP musi przyciagac w promieniu 14 px ekranowych');
+  assert.strictEqual(snapHit.x, 1000);
+  assert.strictEqual(snapHit.y, 900);
+  const snapMiss = resolveSnapPoint(1060, 960, null);
+  assert.strictEqual(snapMiss.snapped, false);
+  setCollisionSnapEnabled(false);
+  assert.strictEqual(resolveSnapPoint(1004, 903, null).snapped, false);
+  setCollisionSnapEnabled(true);
+
+  assert.strictEqual(deleteCollisionObject('VALVE_V1', true), true);
+  assert.strictEqual(valveV1.deletedByEditor, true);
+  assert.strictEqual(valveV1.blocksMovement, false);
+  assert.strictEqual(valveV1.blocksBullets, false);
+
+  const fullLog = generateAgentCollisionLog();
+  assert.ok(fullLog.includes('[USUNIETE ISTNIEJACE KOLIZJE]') && fullLog.includes('VALVE_V1'), 'Log musi zawierac sekcje usunietych obiektow z VALVE_V1');
+  assert.ok(fullLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]'));
+  assert.ok(fullLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]'));
+  assert.ok(fullLog.includes('customKind: "arc"') && fullLog.includes('customKind: "polygon"') && fullLog.includes('customKind: "polyline"'));
+
+  const gpuSpy2 = makeGpuSpy();
+  drawUniversalCollisionOverlay(gpuSpy2.ctx, { left: -500, right: 5000, top: -500, bottom: 3000 });
+  assert.strictEqual(gpuSpy2.counts.save, gpuSpy2.counts.restore);
+  assert.strictEqual(gpuSpy2.counts.clip + gpuSpy2.counts.createPattern + gpuSpy2.counts.createRadialGradient + gpuSpy2.counts.createLinearGradient + gpuSpy2.getBad(), 0);
+
+  assert.strictEqual(undoCollisionEdit(), true, 'Undo musi przywrocic usuniety obiekt layout.js');
+  assert.strictEqual(valveV1.deletedByEditor, false);
+  assert.strictEqual(valveV1.blocksMovement, true);
+  assert.strictEqual(valveV1.blocksBullets, true);
+
+  while (undoCollisionEdit()) {}
+}
+
 setCollisionEditorEnabled(false);
 setCollisionPreviewEnabled(false);
-console.log('[OK] test-collision-editor: uniwersalny podglad/edytor na ARENA_1 i ARENA_2 (poligony, prostokaty, presety, 2-pkt linie, log dla agenta, Undo, GPU) zaliczony.');
+console.log('[OK] test-collision-editor: uniwersalny podglad/edytor na ARENA_1 i ARENA_2 (luki 3-pkt, wielokaty/wstegi, PIPE_P1/BARRIER, SNAP, usuwanie, log 4-sekcyjny, Undo, GPU) zaliczony.');

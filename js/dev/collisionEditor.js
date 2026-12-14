@@ -1,6 +1,6 @@
 // =========================================================================
 // DEV/COLLISIONEDITOR.JS - UNIWERSALNY PODGLAD I EDYTOR KOLIZJI (WSZYSTKIE ARENY)
-// Presety i flagi kolizji, rysowanie linii 2 punktami (A->B), edycja na zywo, log dla agenta.
+// Presety (6 rol), linie 2-pkt, luki 3-pkt (kolanka), wielokaty/wstegi, SNAP, usuwanie, log dla agenta.
 // ZERO narzutu gdy preview=false i enabled=false; ZERO clip/pattern/gradient/shadowBlur/filter/gCO; ZERO EMOJIS.
 // =========================================================================
 
@@ -10,15 +10,33 @@ import { getActiveArena } from '../arenas/index.js';
 import { ARENA_PLATFORMS, refreshActivePolygonCache } from '../obstacles/state.js';
 import { isPolygonEdgeWalkable, getActivePolygonPlatforms, hasActiveClosedPolygons, pointInPolygon } from '../obstacles/polygonCollision.js';
 import { camera } from '../camera.js';
+import {
+  COLLISION_PRESETS,
+  getPresetForFlags,
+  getFlagsStyle,
+  ensureClockwisePolygon,
+  computeCustomLinePolygon,
+  computeDefaultArcControlPoint,
+  sampleQuadraticBezier,
+  computeCustomArcPolygon,
+  computeCustomPolylineRibbon,
+  computeCustomClosedPolygon,
+  findSnapTarget,
+  fmtPtsInline,
+  formatAgentCollisionLog
+} from './collisionEditorGeometry.js';
 
-const MAX_UNDO_STEPS = 60, TOUCH_HIT_RADIUS_PX = 24, MOUSE_HIT_RADIUS_PX = 14, MIN_RECT_SIZE = 16;
-
-export const COLLISION_PRESETS = {
-  SOLID:  { label: 'Twardy strop',     tag: 'STROP',   blocksMovement: true,  oneWay: false, allowDropThrough: false, blocksBullets: true,  isCover: false },
-  ONEWAY: { label: 'Przelot + zeskok', tag: 'PRZELOT', blocksMovement: true,  oneWay: true,  allowDropThrough: true,  blocksBullets: false, isCover: false },
-  COVER:  { label: 'Oslona (bloczek)', tag: 'OSLONA',  blocksMovement: true,  oneWay: false, allowDropThrough: false, blocksBullets: true,  isCover: true  },
-  DECOR:  { label: 'Dekoracja',        tag: 'DEKOR',   blocksMovement: false, oneWay: false, allowDropThrough: false, blocksBullets: false, isCover: false }
+export {
+  COLLISION_PRESETS,
+  computeCustomLinePolygon,
+  computeCustomArcPolygon,
+  computeCustomPolylineRibbon,
+  computeCustomClosedPolygon,
+  ensureClockwisePolygon,
+  findSnapTarget
 };
+
+const MAX_UNDO_STEPS = 60, TOUCH_HIT_RADIUS_PX = 24, MOUSE_HIT_RADIUS_PX = 14, SNAP_RADIUS_PX = 14, MIN_RECT_SIZE = 16;
 
 const ARENA_LAYOUT_FILES = {
   ARENA_1: 'js/arenas/arena1/layout.js', ARENA_2: 'js/arenas/arena2/layout.js',
@@ -28,8 +46,9 @@ const ARENA_LAYOUT_FILES = {
 export const collisionEditorState = {
   previewEnabled: false, enabled: false, mode: 'MOVE', freeCamera: true, arenaKey: 'ARENA_1',
   dirtyIds: new Set(), undoStack: [], selected: null, selectedObjectKey: null,
-  dragging: null, panning: null, pendingLineStart: null, hoverWorld: null,
-  defaultLinePreset: 'ONEWAY', defaultLineThickness: 24, customLineSeq: 0, lastStatusMsg: ''
+  dragging: null, panning: null, pendingLineStart: null, pendingArcStart: null, pendingPolyPoints: [],
+  hoverWorld: null, snapEnabled: true, snapTarget: null,
+  defaultLinePreset: 'ONEWAY', defaultLineThickness: 24, defaultArcSegments: 6, customLineSeq: 0, lastStatusMsg: ''
 };
 
 const _baselines = new Map(), _syncUICallbacks = new Set();
@@ -84,22 +103,6 @@ export function readCollisionFlags(p) {
   return { blocksMovement, oneWay, allowDropThrough, blocksBullets, isCover: !!p.isCover };
 }
 
-function getPresetForFlags(f) {
-  if (!f.blocksMovement) return COLLISION_PRESETS.DECOR;
-  if (f.isCover && !f.oneWay) return COLLISION_PRESETS.COVER;
-  if (f.oneWay && f.allowDropThrough && !f.blocksBullets) return COLLISION_PRESETS.ONEWAY;
-  if (!f.oneWay && !f.allowDropThrough && f.blocksBullets && !f.isCover) return COLLISION_PRESETS.SOLID;
-  return { label: 'Wlasne', tag: f.oneWay ? 'PRZELOT' : (f.isCover ? 'OSLONA' : 'STROP') };
-}
-
-function getFlagsStyle(p) {
-  const f = readCollisionFlags(p);
-  if (!f.blocksMovement) return { stroke: 'rgba(148,163,184,0.85)', fill: 'rgba(148,163,184,0.08)', node: '#94a3b8', top: 'rgba(148,163,184,0.85)', tag: 'DEKOR', dashed: true };
-  if (f.isCover) return { stroke: 'rgba(251,146,60,0.92)', fill: 'rgba(251,146,60,0.14)', node: '#fb923c', top: 'rgba(253,186,116,0.96)', tag: 'OSLONA', dashed: false };
-  if (f.oneWay) return { stroke: 'rgba(56,189,248,0.92)', fill: 'rgba(56,189,248,0.10)', node: '#38bdf8', top: 'rgba(250,204,21,0.96)', tag: 'PRZELOT', dashed: false };
-  return { stroke: 'rgba(255,72,72,0.88)', fill: 'rgba(255,72,72,0.10)', node: '#f87171', top: 'rgba(205,255,64,0.96)', tag: 'STROP', dashed: false };
-}
-
 export function applyCollisionFlags(plat, flags) {
   if (!plat || !flags) return;
   plat.blocksMovement = !!flags.blocksMovement;
@@ -139,14 +142,8 @@ function getPolySpanAtX(poly, px) {
     const a = poly[i], b = poly[(i + 1) % poly.length];
     if (px < Math.min(a.x, b.x) - 1e-6 || px > Math.max(a.x, b.x) + 1e-6) continue;
     const dx = b.x - a.x;
-    if (Math.abs(dx) <= 1e-6) {
-      minY = Math.min(minY, a.y, b.y);
-      maxY = Math.max(maxY, a.y, b.y);
-    } else {
-      const y = a.y + clamp((px - a.x) / dx, 0, 1) * (b.y - a.y);
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
+    if (Math.abs(dx) <= 1e-6) { minY = Math.min(minY, a.y, b.y); maxY = Math.max(maxY, a.y, b.y); }
+    else { const y = a.y + clamp((px - a.x) / dx, 0, 1) * (b.y - a.y); if (y < minY) minY = y; if (y > maxY) maxY = y; }
     hits++;
   }
   return (hits > 0 && minY <= maxY) ? { minY, maxY } : null;
@@ -186,27 +183,26 @@ export function recomputePolygonBounds(obj) {
   if (obj.id === 'a1_torn_upper' || obj.id === 'a1_torn_lower') recomputeTornGapVines();
 }
 
-export function computeCustomLinePolygon(start, end, thickness = 24) {
-  const x1 = Math.round(start.x), y1 = Math.round(start.y), x2 = Math.round(end.x), y2 = Math.round(end.y);
-  const t = Math.max(6, Math.round(Number(thickness) || 24));
-  let p0, p1, p2, p3;
-  if (Math.abs(x2 - x1) >= Math.abs(y2 - y1)) {
-    const lf = x1 <= x2, lx = lf ? x1 : x2, ly = lf ? y1 : y2, rx = (lf ? x2 : x1), ry = lf ? y2 : y1;
-    const adjRx = (rx === lx) ? lx + 4 : rx;
-    p0 = { x: lx, y: ly }; p1 = { x: adjRx, y: ry }; p2 = { x: adjRx, y: ry + t }; p3 = { x: lx, y: ly + t };
-  } else {
-    const tf = y1 <= y2, tx = tf ? x1 : x2, ty = tf ? y1 : y2, bx = tf ? x2 : x1, by = tf ? y2 : y1;
-    const adjBy = (by === ty) ? ty + 4 : by, half = Math.round(t * 0.5);
-    p0 = { x: tx - half, y: ty }; p1 = { x: tx + half, y: ty }; p2 = { x: bx + half, y: adjBy }; p3 = { x: bx - half, y: adjBy };
+function syncCustomGeometry(obj) {
+  if (!obj || !obj.isCustomDrawn) return;
+  const kind = obj.customKind || 'line';
+  if (kind === 'arc' && obj.arcStart && obj.arcCtrl && obj.arcEnd) {
+    const res = computeCustomArcPolygon(obj.arcStart, obj.arcCtrl, obj.arcEnd, obj.lineThickness || 24, obj.arcSegments || 6);
+    obj.polygon = res.polygon; obj.surfacePoints = res.surfacePoints;
+    recomputePolygonBounds(obj);
+  } else if (kind === 'polyline' && Array.isArray(obj.polyPoints) && obj.polyPoints.length >= 2) {
+    const res = computeCustomPolylineRibbon(obj.polyPoints, obj.lineThickness || 24);
+    obj.polygon = res.polygon; obj.surfacePoints = res.surfacePoints;
+    recomputePolygonBounds(obj);
+  } else if (kind === 'polygon' && Array.isArray(obj.polygon) && obj.polygon.length >= 3) {
+    const res = computeCustomClosedPolygon(obj.polygon);
+    obj.polygon = res.polygon; obj.surfacePoints = res.surfacePoints;
+    recomputePolygonBounds(obj);
+  } else if (obj.lineStart && obj.lineEnd) {
+    const res = computeCustomLinePolygon(obj.lineStart, obj.lineEnd, obj.lineThickness || 24);
+    obj.polygon = res.polygon; obj.surfacePoints = res.surfacePoints;
+    recomputePolygonBounds(obj);
   }
-  return { polygon: [p0, p1, p2, p3], surfacePoints: [{ x: p0.x, y: p0.y }, { x: p1.x, y: p1.y }] };
-}
-
-function syncCustomLineGeometry(obj) {
-  if (!obj || !obj.lineStart || !obj.lineEnd) return;
-  const { polygon, surfacePoints } = computeCustomLinePolygon(obj.lineStart, obj.lineEnd, obj.lineThickness || 24);
-  obj.polygon = polygon; obj.surfacePoints = surfacePoints;
-  recomputePolygonBounds(obj);
 }
 
 export function recomputeVineChain(ch) {
@@ -244,13 +240,22 @@ function snapshotTarget(kind, key) {
   }
   const p = findPlatformByKey(key)?.plat;
   if (!p) return null;
-  if (kind === 'custom_line' || p.isCustomDrawn) {
-    return { kind: 'custom_line', key, lineStart: { ...p.lineStart }, lineEnd: { ...p.lineEnd }, lineThickness: p.lineThickness || 24, flags: readCollisionFlags(p), wasDirty };
+  if (p.isCustomDrawn) {
+    const ck = p.customKind || 'line';
+    if (ck === 'arc') {
+      return { kind: 'custom_arc', key, arcStart: { ...p.arcStart }, arcCtrl: { ...p.arcCtrl }, arcEnd: { ...p.arcEnd }, arcSegments: p.arcSegments || 6, lineThickness: p.lineThickness || 24, flags: readCollisionFlags(p), wasDirty };
+    }
+    if (ck === 'polyline') {
+      return { kind: 'custom_polyline', key, polyPoints: (p.polyPoints || []).map(pt => ({ ...pt })), lineThickness: p.lineThickness || 24, flags: readCollisionFlags(p), wasDirty };
+    }
+    if (ck === 'line' && p.lineStart && p.lineEnd) {
+      return { kind: 'custom_line', key, lineStart: { ...p.lineStart }, lineEnd: { ...p.lineEnd }, lineThickness: p.lineThickness || 24, flags: readCollisionFlags(p), wasDirty };
+    }
   }
   if (kind === 'flags') return { kind, key, flags: readCollisionFlags(p), wasDirty };
-  if (kind === 'poly') {
+  if (kind === 'poly' || p.customKind === 'polygon') {
     return {
-      kind, key, hasPoly: Array.isArray(p.polygon) && p.polygon.length >= 3, surfCount: p.surfacePoints?.length || 0,
+      kind: 'poly', key, hasPoly: Array.isArray(p.polygon) && p.polygon.length >= 3, surfCount: p.surfacePoints?.length || 0,
       polygon: Array.isArray(p.polygon) ? p.polygon.map(pt => ({ ...pt })) : null,
       surfacePoints: Array.isArray(p.surfacePoints) ? p.surfacePoints.map(pt => ({ ...pt })) : null,
       flags: readCollisionFlags(p), wasDirty
@@ -279,6 +284,15 @@ export function undoCollisionEdit() {
   } else if (snap.kind === 'custom_del') {
     list.splice(Math.min(snap.index, list.length), 0, snap.obj);
     collisionEditorState.dirtyIds.add(snap.key);
+  } else if (snap.kind === 'existing_del') {
+    const p = findPlatformByKey(snap.key)?.plat;
+    if (p) {
+      p.deletedByEditor = snap.prevDeleted;
+      p.solid = snap.prevSolid;
+      p.isPlatform = snap.prevIsPlatform;
+      p.intact = snap.prevIntact;
+      if (snap.flags) applyCollisionFlags(p, snap.flags);
+    }
   } else if (snap.kind === 'mountain') {
     const m = getMountainById(snap.key);
     if (m) {
@@ -294,8 +308,12 @@ export function undoCollisionEdit() {
     const p = findPlatformByKey(snap.key)?.plat;
     if (p) {
       if (snap.kind === 'custom_line') {
-        p.lineStart = { ...snap.lineStart }; p.lineEnd = { ...snap.lineEnd }; p.lineThickness = snap.lineThickness;
-        syncCustomLineGeometry(p);
+        p.lineStart = { ...snap.lineStart }; p.lineEnd = { ...snap.lineEnd }; p.lineThickness = snap.lineThickness; syncCustomGeometry(p);
+      } else if (snap.kind === 'custom_arc') {
+        p.arcStart = { ...snap.arcStart }; p.arcCtrl = { ...snap.arcCtrl }; p.arcEnd = { ...snap.arcEnd };
+        p.arcSegments = snap.arcSegments; p.lineThickness = snap.lineThickness; syncCustomGeometry(p);
+      } else if (snap.kind === 'custom_polyline') {
+        p.polyPoints = snap.polyPoints.map(pt => ({ ...pt })); p.lineThickness = snap.lineThickness; syncCustomGeometry(p);
       } else if (snap.kind === 'poly') {
         if (snap.hasPoly && Array.isArray(p.polygon)) {
           p.polygon.length = 0; snap.polygon.forEach(pt => p.polygon.push({ ...pt }));
@@ -335,9 +353,22 @@ export function applyObjectCollisionPreset(platKey, presetKey, recordUndo = true
   return pre ? setObjectCollisionFlags(platKey, { blocksMovement: pre.blocksMovement, oneWay: pre.oneWay, allowDropThrough: pre.allowDropThrough, blocksBullets: pre.blocksBullets, isCover: pre.isCover }, recordUndo) : false;
 }
 
+function registerCustomObject(obj, sel, recordUndo) {
+  const list = getActivePlatformsList();
+  syncCustomGeometry(obj);
+  list.push(obj);
+  syncPhysicsProvider();
+  if (recordUndo) pushUndoSnapshot({ kind: 'custom_add', key: obj.id });
+  collisionEditorState.dirtyIds.add(obj.id);
+  collisionEditorState.selectedObjectKey = obj.id;
+  collisionEditorState.selected = sel;
+  collisionEditorState.lastStatusMsg = `DODANO ${obj.id}`;
+  syncToolbarUI();
+  return obj;
+}
+
 export function createCustomDrawnLine(x1, y1, x2, y2, opts = {}, recordUndo = true) {
   ensureBaselinesForArena();
-  const list = getActivePlatformsList();
   const presetKey = (opts.presetKey && COLLISION_PRESETS[opts.presetKey]) ? opts.presetKey : collisionEditorState.defaultLinePreset;
   const preset = COLLISION_PRESETS[presetKey] || COLLISION_PRESETS.ONEWAY;
   const thickness = clamp(Math.round(Number(opts.thickness || collisionEditorState.defaultLineThickness || 24)), 6, 200);
@@ -345,26 +376,70 @@ export function createCustomDrawnLine(x1, y1, x2, y2, opts = {}, recordUndo = tr
   const id = opts.id || `custom_line_${collisionEditorState.customLineSeq}`;
   const obj = {
     id, name: `Linia ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_line',
-    isCustomDrawn: true, isClosedPolygon: true, isGround: true, indestructible: true,
+    isCustomDrawn: true, customKind: 'line', isClosedPolygon: true, isGround: true, indestructible: true,
     lineStart: { x: Math.round(x1), y: Math.round(y1) }, lineEnd: { x: Math.round(x2), y: Math.round(y2) },
     lineThickness: thickness, polygon: [], surfacePoints: []
   };
-  syncCustomLineGeometry(obj);
   applyCollisionFlags(obj, opts.flags || preset);
-  list.push(obj);
-  syncPhysicsProvider();
-  if (recordUndo) pushUndoSnapshot({ kind: 'custom_add', key: id });
-  collisionEditorState.dirtyIds.add(id);
-  collisionEditorState.selectedObjectKey = id;
-  collisionEditorState.selected = { kind: 'custom_line', id, sub: 'center', x: Math.round((obj.lineStart.x + obj.lineEnd.x) * 0.5), y: Math.round((obj.lineStart.y + obj.lineEnd.y) * 0.5), label: id };
-  collisionEditorState.lastStatusMsg = `DODANO ${id}`;
-  syncToolbarUI();
-  return obj;
+  return registerCustomObject(obj, { kind: 'custom_line', id, sub: 'center', x: Math.round((obj.lineStart.x + obj.lineEnd.x) * 0.5), y: Math.round((obj.lineStart.y + obj.lineEnd.y) * 0.5), label: id }, recordUndo);
+}
+
+export function createCustomDrawnArc(x1, y1, cx, cy, x2, y2, opts = {}, recordUndo = true) {
+  ensureBaselinesForArena();
+  const presetKey = (opts.presetKey && COLLISION_PRESETS[opts.presetKey]) ? opts.presetKey : collisionEditorState.defaultLinePreset;
+  const preset = COLLISION_PRESETS[presetKey] || COLLISION_PRESETS.ONEWAY;
+  const thickness = clamp(Math.round(Number(opts.thickness || collisionEditorState.defaultLineThickness || 24)), 6, 200);
+  const segments = clamp(Math.round(Number(opts.segments || collisionEditorState.defaultArcSegments || 6)), 2, 24);
+  const start = { x: Math.round(x1), y: Math.round(y1) }, end = { x: Math.round(x2), y: Math.round(y2) };
+  const ctrl = (cx != null && cy != null) ? { x: Math.round(cx), y: Math.round(cy) } : computeDefaultArcControlPoint(start, end);
+  collisionEditorState.customLineSeq++;
+  const id = opts.id || `custom_arc_${collisionEditorState.customLineSeq}`;
+  const obj = {
+    id, name: `Luk ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_arc',
+    isCustomDrawn: true, customKind: 'arc', isClosedPolygon: true, isGround: true, indestructible: true,
+    arcStart: start, arcCtrl: ctrl, arcEnd: end, arcSegments: segments, lineThickness: thickness, polygon: [], surfacePoints: []
+  };
+  applyCollisionFlags(obj, opts.flags || preset);
+  return registerCustomObject(obj, { kind: 'custom_arc', id, sub: 'ctrl', x: ctrl.x, y: ctrl.y, label: `${id} [C]` }, recordUndo);
+}
+
+export function createCustomDrawnPolyline(points, opts = {}, recordUndo = true) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  ensureBaselinesForArena();
+  const presetKey = (opts.presetKey && COLLISION_PRESETS[opts.presetKey]) ? opts.presetKey : collisionEditorState.defaultLinePreset;
+  const preset = COLLISION_PRESETS[presetKey] || COLLISION_PRESETS.ONEWAY;
+  const thickness = clamp(Math.round(Number(opts.thickness || collisionEditorState.defaultLineThickness || 24)), 6, 200);
+  collisionEditorState.customLineSeq++;
+  const id = opts.id || `custom_poly_${collisionEditorState.customLineSeq}`;
+  const cleanPts = points.map(pt => ({ x: Math.round(pt.x), y: Math.round(pt.y) }));
+  const obj = {
+    id, name: `Wstega ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_polyline',
+    isCustomDrawn: true, customKind: 'polyline', isClosedPolygon: true, isGround: true, indestructible: true,
+    polyPoints: cleanPts, lineThickness: thickness, polygon: [], surfacePoints: []
+  };
+  applyCollisionFlags(obj, opts.flags || preset);
+  return registerCustomObject(obj, { kind: 'poly', id, ptIdx: 0, x: cleanPts[0].x, y: cleanPts[0].y, label: `${id} [#0]` }, recordUndo);
+}
+
+export function createCustomDrawnPolygon(points, opts = {}, recordUndo = true) {
+  if (!Array.isArray(points) || points.length < 3) return null;
+  ensureBaselinesForArena();
+  const presetKey = (opts.presetKey && COLLISION_PRESETS[opts.presetKey]) ? opts.presetKey : collisionEditorState.defaultLinePreset;
+  const preset = COLLISION_PRESETS[presetKey] || COLLISION_PRESETS.SOLID;
+  collisionEditorState.customLineSeq++;
+  const id = opts.id || `custom_shape_${collisionEditorState.customLineSeq}`;
+  const obj = {
+    id, name: `Wielokat ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_polygon',
+    isCustomDrawn: true, customKind: 'polygon', isClosedPolygon: true, isGround: true, indestructible: true,
+    polygon: ensureClockwisePolygon(points), surfacePoints: []
+  };
+  applyCollisionFlags(obj, opts.flags || preset);
+  return registerCustomObject(obj, { kind: 'poly', id, ptIdx: 0, x: obj.polygon[0].x, y: obj.polygon[0].y, label: `${id} [#0]` }, recordUndo);
 }
 
 export function moveCustomLineHandle(platKey, sub, newX, newY, recordUndo = true) {
   const p = findPlatformByKey(platKey)?.plat;
-  if (!p?.isCustomDrawn) return false;
+  if (!p?.isCustomDrawn || !p.lineStart || !p.lineEnd) return false;
   if (recordUndo) pushUndoSnapshot(snapshotTarget('custom_line', platKey));
   const lim = getWorldLimits(), rx = Math.round(clamp(newX, lim.minX, lim.maxX)), ry = Math.round(clamp(newY, lim.minY, lim.maxY));
   if (sub === 'start') { p.lineStart.x = rx; p.lineStart.y = ry; }
@@ -373,21 +448,42 @@ export function moveCustomLineHandle(platKey, sub, newX, newY, recordUndo = true
     const dx = Math.round(rx - (p.lineStart.x + p.lineEnd.x) * 0.5), dy = Math.round(ry - (p.lineStart.y + p.lineEnd.y) * 0.5);
     p.lineStart.x += dx; p.lineStart.y += dy; p.lineEnd.x += dx; p.lineEnd.y += dy;
   } else return false;
-  syncCustomLineGeometry(p);
-  syncPhysicsProvider(p);
-  collisionEditorState.dirtyIds.add(platKey);
+  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  return true;
+}
+
+export function moveCustomArcHandle(platKey, sub, newX, newY, recordUndo = true) {
+  const p = findPlatformByKey(platKey)?.plat;
+  if (!p?.isCustomDrawn || p.customKind !== 'arc') return false;
+  if (recordUndo) pushUndoSnapshot(snapshotTarget('custom_arc', platKey));
+  const lim = getWorldLimits(), rx = Math.round(clamp(newX, lim.minX, lim.maxX)), ry = Math.round(clamp(newY, lim.minY, lim.maxY));
+  if (sub === 'start') { p.arcStart.x = rx; p.arcStart.y = ry; }
+  else if (sub === 'ctrl') { p.arcCtrl.x = rx; p.arcCtrl.y = ry; }
+  else if (sub === 'end') { p.arcEnd.x = rx; p.arcEnd.y = ry; }
+  else if (sub === 'center') {
+    const mx = (p.arcStart.x + p.arcEnd.x) * 0.5, my = (p.arcStart.y + p.arcEnd.y) * 0.5;
+    const dx = Math.round(rx - mx), dy = Math.round(ry - my);
+    p.arcStart.x += dx; p.arcStart.y += dy; p.arcCtrl.x += dx; p.arcCtrl.y += dy; p.arcEnd.x += dx; p.arcEnd.y += dy;
+  } else return false;
+  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
+  return true;
+}
+
+export function setCustomArcSegments(platKey, segments, recordUndo = true) {
+  const p = findPlatformByKey(platKey)?.plat;
+  if (!p?.isCustomDrawn || p.customKind !== 'arc') return false;
+  if (recordUndo) pushUndoSnapshot(snapshotTarget('custom_arc', platKey));
+  p.arcSegments = clamp(Math.round(Number(segments) || 6), 2, 24);
+  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey); syncToolbarUI();
   return true;
 }
 
 export function setCustomLineThickness(platKey, thickness, recordUndo = true) {
   const p = findPlatformByKey(platKey)?.plat;
-  if (!p?.isCustomDrawn) return false;
-  if (recordUndo) pushUndoSnapshot(snapshotTarget('custom_line', platKey));
+  if (!p?.isCustomDrawn || p.customKind === 'polygon') return false;
+  if (recordUndo) pushUndoSnapshot(snapshotTarget(p.customKind === 'arc' ? 'custom_arc' : (p.customKind === 'polyline' ? 'custom_polyline' : 'custom_line'), platKey));
   p.lineThickness = clamp(Math.round(Number(thickness) || 24), 6, 200);
-  syncCustomLineGeometry(p);
-  syncPhysicsProvider(p);
-  collisionEditorState.dirtyIds.add(platKey);
-  syncToolbarUI();
+  syncCustomGeometry(p); syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey); syncToolbarUI();
   return true;
 }
 
@@ -400,6 +496,32 @@ export function deleteCustomDrawnLine(platKey, recordUndo = true) {
   collisionEditorState.dirtyIds.delete(platKey);
   if (collisionEditorState.selectedObjectKey === platKey) { collisionEditorState.selected = null; collisionEditorState.selectedObjectKey = null; }
   syncPhysicsProvider();
+  collisionEditorState.lastStatusMsg = `USUNIETO ${platKey}`;
+  syncToolbarUI();
+  return true;
+}
+
+export function deleteCollisionObject(platKey, recordUndo = true) {
+  ensureBaselinesForArena();
+  const p = findPlatformByKey(platKey)?.plat;
+  if (!p) return false;
+  if (p.isCustomDrawn) return deleteCustomDrawnLine(platKey, recordUndo);
+  if (recordUndo) {
+    pushUndoSnapshot({
+      kind: 'existing_del', key: platKey, flags: readCollisionFlags(p),
+      prevSolid: p.solid, prevIsPlatform: p.isPlatform, prevIntact: p.intact,
+      prevDeleted: !!p.deletedByEditor, wasDirty: collisionEditorState.dirtyIds.has(platKey)
+    });
+  }
+  p.deletedByEditor = true;
+  p.blocksMovement = false;
+  p.blocksBullets = false;
+  p.solid = false;
+  p.isPlatform = false;
+  p.intact = false;
+  syncPhysicsProvider(p);
+  collisionEditorState.dirtyIds.add(platKey);
+  if (collisionEditorState.selectedObjectKey === platKey) { collisionEditorState.selected = null; collisionEditorState.selectedObjectKey = null; }
   collisionEditorState.lastStatusMsg = `USUNIETO ${platKey}`;
   syncToolbarUI();
   return true;
@@ -455,35 +577,47 @@ export function moveVineHandle(vineId, handleKind, newX, newY, recordUndo = true
 
 export function movePlatformPolyVertex(platKey, ptIdx, newX, newY, recordUndo = true) {
   ensureBaselinesForArena();
-  const p = findPlatformByKey(platKey)?.plat, arr = (Array.isArray(p?.polygon) && p.polygon.length >= 3) ? p.polygon : p?.surfacePoints;
+  const p = findPlatformByKey(platKey)?.plat;
+  if (!p) return false;
+  const isPl = p.customKind === 'polyline' && Array.isArray(p.polyPoints);
+  const arr = isPl ? p.polyPoints : ((Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : p.surfacePoints);
   if (!Array.isArray(arr) || ptIdx < 0 || ptIdx >= arr.length) return false;
-  if (recordUndo) pushUndoSnapshot(snapshotTarget('poly', platKey));
+  if (recordUndo) pushUndoSnapshot(snapshotTarget(isPl ? 'custom_polyline' : 'poly', platKey));
   const lim = getWorldLimits();
   arr[ptIdx].x = Math.round(clamp(newX, lim.minX, lim.maxX)); arr[ptIdx].y = Math.round(clamp(newY, lim.minY, lim.maxY));
-  recomputePolygonBounds(p); collisionEditorState.dirtyIds.add(platKey);
+  if (p.isCustomDrawn) syncCustomGeometry(p); else recomputePolygonBounds(p);
+  syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
   return true;
 }
 
 export function insertPlatformPolyVertex(platKey, edgeIdx, newX, newY, recordUndo = true) {
   ensureBaselinesForArena();
-  const p = findPlatformByKey(platKey)?.plat, arr = (Array.isArray(p?.polygon) && p.polygon.length >= 3) ? p.polygon : p?.surfacePoints;
+  const p = findPlatformByKey(platKey)?.plat;
+  if (!p) return false;
+  const isPl = p.customKind === 'polyline' && Array.isArray(p.polyPoints);
+  const arr = isPl ? p.polyPoints : ((Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : p.surfacePoints);
   if (!Array.isArray(arr) || edgeIdx < 0 || edgeIdx >= arr.length) return false;
-  if (recordUndo) pushUndoSnapshot(snapshotTarget('poly', platKey));
+  if (recordUndo) pushUndoSnapshot(snapshotTarget(isPl ? 'custom_polyline' : 'poly', platKey));
   const lim = getWorldLimits(), pt = { x: Math.round(clamp(newX, lim.minX, lim.maxX)), y: Math.round(clamp(newY, lim.minY, lim.maxY)) };
   arr.splice(edgeIdx + 1, 0, pt);
-  if (arr === p.polygon && Array.isArray(p.surfacePoints) && edgeIdx < p.surfacePoints.length - 1) p.surfacePoints.splice(edgeIdx + 1, 0, pt);
-  recomputePolygonBounds(p); collisionEditorState.dirtyIds.add(platKey);
+  if (!isPl && arr === p.polygon && Array.isArray(p.surfacePoints) && edgeIdx < p.surfacePoints.length - 1) p.surfacePoints.splice(edgeIdx + 1, 0, pt);
+  if (p.isCustomDrawn) syncCustomGeometry(p); else recomputePolygonBounds(p);
+  syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
   return true;
 }
 
 export function deletePlatformPolyVertex(platKey, ptIdx, recordUndo = true) {
   ensureBaselinesForArena();
-  const p = findPlatformByKey(platKey)?.plat, arr = (Array.isArray(p?.polygon) && p.polygon.length >= 3) ? p.polygon : p?.surfacePoints;
-  if (!Array.isArray(arr) || ptIdx < 0 || ptIdx >= arr.length || arr.length <= (arr === p.polygon ? 4 : 3)) return false;
-  if (recordUndo) pushUndoSnapshot(snapshotTarget('poly', platKey));
+  const p = findPlatformByKey(platKey)?.plat;
+  if (!p) return false;
+  const isPl = p.customKind === 'polyline' && Array.isArray(p.polyPoints);
+  const arr = isPl ? p.polyPoints : ((Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : p.surfacePoints);
+  if (!Array.isArray(arr) || ptIdx < 0 || ptIdx >= arr.length || arr.length <= (isPl ? 2 : (arr === p.polygon ? 4 : 3))) return false;
+  if (recordUndo) pushUndoSnapshot(snapshotTarget(isPl ? 'custom_polyline' : 'poly', platKey));
   arr.splice(ptIdx, 1);
-  if (arr === p.polygon && Array.isArray(p.surfacePoints) && ptIdx < p.surfacePoints.length) p.surfacePoints.splice(ptIdx, 1);
-  recomputePolygonBounds(p); collisionEditorState.dirtyIds.add(platKey);
+  if (!isPl && arr === p.polygon && Array.isArray(p.surfacePoints) && ptIdx < p.surfacePoints.length) p.surfacePoints.splice(ptIdx, 1);
+  if (p.isCustomDrawn) syncCustomGeometry(p); else recomputePolygonBounds(p);
+  syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
   return true;
 }
 
@@ -503,52 +637,18 @@ export function moveRectHandle(platKey, handleKind, newX, newY, recordUndo = tru
   else return false;
   p.x = Math.round(x); p.y = Math.round(y); p.w = Math.round(w); p.h = Math.round(h);
   if ('width' in p) p.width = p.w; if ('height' in p) p.height = p.h;
-  syncPhysicsProvider(p);
-  collisionEditorState.dirtyIds.add(platKey);
+  syncPhysicsProvider(p); collisionEditorState.dirtyIds.add(platKey);
   return true;
 }
-
-const ptsEqual = (a, b) => (!Array.isArray(a) && !Array.isArray(b)) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((pt, i) => Math.round(pt.x) === Math.round(b[i].x) && Math.round(pt.y) === Math.round(b[i].y)));
-const flagsEqual = (a, b) => a.blocksMovement === b.blocksMovement && a.oneWay === b.oneWay && a.allowDropThrough === b.allowDropThrough && a.blocksBullets === b.blocksBullets && a.isCover === b.isCover;
-const fmtPtsInline = (arr) => arr.map(pt => `{ x: ${Math.round(pt.x)}, y: ${Math.round(pt.y)} }`).join(', ');
-const fmtFlags = (f) => `blocksMovement: ${f.blocksMovement}, oneWay: ${f.oneWay}, allowDropThrough: ${f.allowDropThrough}, blocksBullets: ${f.blocksBullets}, isCover: ${f.isCover}`;
 
 export function generateAgentCollisionLog() {
   ensureBaselinesForArena();
   const arenaKey = getActiveCollisionArenaKey(), curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-  const arenaId = curArena?.id || arenaKey.toLowerCase(), targetFile = ARENA_LAYOUT_FILES[arenaKey] || 'js/arenas/arena2/layout.js';
-  const list = getActivePlatformsList(), changedLines = [], customLines = [];
-
-  for (let i = 0; i < list.length; i++) {
-    const p = list[i];
-    if (!p) continue;
-    const key = getPlatformKey(p, i), curFlags = readCollisionFlags(p), curPreset = getPresetForFlags(curFlags).label;
-    if (p.isCustomDrawn) {
-      const a = p.lineStart || { x: p.x, y: p.y }, b = p.lineEnd || { x: p.x + p.w, y: p.y };
-      customLines.push(`- ${key}: A(${Math.round(a.x)}, ${Math.round(a.y)}) -> B(${Math.round(b.x)}, ${Math.round(b.y)}), thickness: ${p.lineThickness || 24}, preset: "${curPreset}"\n  flags: { ${fmtFlags(curFlags)} }\n  polygon: [ ${fmtPtsInline(p.polygon || [])} ]`);
-      continue;
-    }
-    const base = _baselines.get(`${arenaKey}:${key}`);
-    if (!base) continue;
-    const fChanged = !flagsEqual(base.flags, curFlags);
-    const cChanged = base.kind === 'poly' ? (!ptsEqual(base.polygon, p.polygon) || !ptsEqual(base.surfacePoints, p.surfacePoints))
-      : (base.x !== Math.round(p.x) || base.y !== Math.round(p.y) || base.w !== Math.round(p.w ?? p.width ?? 0) || base.h !== Math.round(p.h ?? p.height ?? 0));
-    if (!fChanged && !cChanged) continue;
-    let entry = `- ${key}:`;
-    if (fChanged) entry += `\n  preset/flagi: "${getPresetForFlags(base.flags).label}" -> "${curPreset}" | { ${fmtFlags(curFlags)} }`;
-    if (cChanged || !fChanged) {
-      entry += Array.isArray(p.polygon) && p.polygon.length >= 3
-        ? `\n  polygon: [ ${fmtPtsInline(p.polygon)} ]`
-        : `\n  rect: { x: ${Math.round(p.x)}, y: ${Math.round(p.y)}, w: ${Math.round(p.w ?? p.width ?? 0)}, h: ${Math.round(p.h ?? p.height ?? 0)} }`;
-    }
-    changedLines.push(entry);
-  }
-
-  return [
-    `Zastosuj ponizsze zmiany kolizji w pliku ${targetFile} dla areny ${arenaKey} (${arenaId}):`, '',
-    '[ZMIENIONE ISTNIEJACE KOLIZJE]', changedLines.length ? changedLines.join('\n') : '(brak zmian istniejacych obiektow)', '',
-    '[NOWE NARYSOWANE LINIE KOLIZJI]', customLines.length ? customLines.join('\n') : '(brak nowych linii)'
-  ].join('\n');
+  return formatAgentCollisionLog({
+    arenaKey, arenaId: curArena?.id || arenaKey.toLowerCase(),
+    targetFile: ARENA_LAYOUT_FILES[arenaKey] || 'js/arenas/arena2/layout.js',
+    list: getActivePlatformsList(), baselines: _baselines, readCollisionFlags, getPlatformKey
+  });
 }
 
 export function exportModifiedCoords(includeAll = false) {
@@ -572,7 +672,7 @@ export function exportModifiedCoords(includeAll = false) {
   const list = getActivePlatformsList();
   for (let i = 0; i < list.length; i++) {
     const p = list[i], key = p ? getPlatformKey(p, i) : '';
-    if (!p || (p.isClosedPolygon && hasActiveClosedPolygons()) || (!useAll && !dirty.has(key))) continue;
+    if (!p || p.deletedByEditor || (p.isClosedPolygon && hasActiveClosedPolygons()) || (!useAll && !dirty.has(key))) continue;
     const hasPoly = Array.isArray(p.polygon) && p.polygon.length >= 3, hasSurf = Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2;
     if (hasPoly || hasSurf) {
       out.push(`\n// OBIEKT #${i}: ${key}`);
@@ -585,6 +685,22 @@ export function exportModifiedCoords(includeAll = false) {
   return out.join('\n');
 }
 
+export function setCollisionSnapEnabled(flag) {
+  collisionEditorState.snapEnabled = !!flag;
+  if (!collisionEditorState.snapEnabled) collisionEditorState.snapTarget = null;
+  syncToolbarUI();
+  return collisionEditorState.snapEnabled;
+}
+
+export function resolveSnapPoint(wx, wy, excludeKey = null, extraPoints = null) {
+  if (!collisionEditorState.snapEnabled) { collisionEditorState.snapTarget = null; return { x: Math.round(wx), y: Math.round(wy), snapped: false }; }
+  const zoom = (camera && camera.zoom) ? camera.zoom : 1;
+  const hitR = SNAP_RADIUS_PX / Math.max(0.2, zoom);
+  const snap = findSnapTarget(wx, wy, hitR, getActivePlatformsList(), getPlatformKey, excludeKey, extraPoints);
+  collisionEditorState.snapTarget = snap;
+  return snap ? { x: snap.x, y: snap.y, snapped: true, sourceKey: snap.sourceKey } : { x: Math.round(wx), y: Math.round(wy), snapped: false };
+}
+
 function screenToWorld(clientX, clientY) {
   const rect = _boundCanvas ? _boundCanvas.getBoundingClientRect() : { left: 0, top: 0 }, zoom = (camera && camera.zoom) ? camera.zoom : 1;
   return { x: (camera ? camera.x : 0) + (clientX - rect.left) / zoom, y: (camera ? camera.y : 0) + (clientY - rect.top) / zoom };
@@ -594,12 +710,16 @@ function findObjectAtWorldPos(wx, wy) {
   const list = getActivePlatformsList();
   for (let i = list.length - 1; i >= 0; i--) {
     const p = list[i];
-    if (!p || p.intact === false || p.destroyed) continue;
+    if (!p || p.deletedByEditor || p.intact === false || p.destroyed) continue;
     const key = getPlatformKey(p, i);
     if (Array.isArray(p.polygon) && p.polygon.length >= 3) {
       const b = p._polyBounds;
       if (b && (wx < b.minX || wx > b.maxX || wy < b.minY || wy > b.maxY)) continue;
-      if (pointInPolygon(wx, wy, p.polygon)) return { kind: p.isCustomDrawn ? 'custom_line' : (hasActiveClosedPolygons() && p.isClosedPolygon ? 'mountain' : 'poly'), id: key, x: Math.round(wx), y: Math.round(wy), label: key };
+      if (pointInPolygon(wx, wy, p.polygon)) {
+        const kind = p.isCustomDrawn ? (p.customKind === 'arc' ? 'custom_arc' : (p.customKind === 'line' ? 'custom_line' : 'poly'))
+          : (hasActiveClosedPolygons() && p.isClosedPolygon ? 'mountain' : 'poly');
+        return { kind, id: key, x: Math.round(wx), y: Math.round(wy), label: key };
+      }
     } else if (typeof p.x === 'number' && typeof p.y === 'number') {
       const w = p.w ?? p.width ?? 0, h = p.h ?? p.height ?? 0;
       if (w > 0 && h > 0 && wx >= p.x && wx <= p.x + w && wy >= p.y && wy <= p.y + h) return { kind: 'rect', id: key, sub: 'center', x: Math.round(p.x + w * 0.5), y: Math.round(p.y + h * 0.5), label: key };
@@ -622,18 +742,26 @@ function findNearestHandle(wx, wy, hitR) {
   const list = getActivePlatformsList();
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
-    if (!p || p.intact === false || p.destroyed) continue;
+    if (!p || p.deletedByEditor || p.intact === false || p.destroyed) continue;
     const key = getPlatformKey(p, i);
+    if (p.isCustomDrawn && p.customKind === 'arc' && p.arcStart && p.arcCtrl && p.arcEnd) {
+      pick({ kind: 'custom_arc', id: key, sub: 'start', x: p.arcStart.x, y: p.arcStart.y, label: `${key} [A]` });
+      pick({ kind: 'custom_arc', id: key, sub: 'ctrl', x: p.arcCtrl.x, y: p.arcCtrl.y, label: `${key} [C]` });
+      pick({ kind: 'custom_arc', id: key, sub: 'end', x: p.arcEnd.x, y: p.arcEnd.y, label: `${key} [B]` });
+      pick({ kind: 'custom_arc', id: key, sub: 'center', x: (p.arcStart.x + p.arcEnd.x) * 0.5, y: (p.arcStart.y + p.arcEnd.y) * 0.5, label: `${key} [MID]` });
+      continue;
+    }
     if (p.isCustomDrawn && p.lineStart && p.lineEnd) {
       pick({ kind: 'custom_line', id: key, sub: 'start', x: p.lineStart.x, y: p.lineStart.y, label: `${key} [A]` });
       pick({ kind: 'custom_line', id: key, sub: 'end', x: p.lineEnd.x, y: p.lineEnd.y, label: `${key} [B]` });
       pick({ kind: 'custom_line', id: key, sub: 'center', x: (p.lineStart.x + p.lineEnd.x) * 0.5, y: (p.lineStart.y + p.lineEnd.y) * 0.5, label: `${key} [MID]` });
       continue;
     }
-    const pts = (Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null);
+    const pts = (p.customKind === 'polyline' && Array.isArray(p.polyPoints)) ? p.polyPoints
+      : ((Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null));
     if (pts) {
       const b = p._polyBounds;
-      if (b && (wx < b.minX - hitR || wx > b.maxX + hitR || wy < b.minY - hitR || wy > b.maxY + hitR)) continue;
+      if (b && p.customKind !== 'polyline' && (wx < b.minX - hitR || wx > b.maxX + hitR || wy < b.minY - hitR || wy > b.maxY + hitR)) continue;
       const isMtn = hasActiveClosedPolygons() && arenaKey === 'ARENA_1' && p.isClosedPolygon, sLen = p.surfacePoints?.length || 0;
       for (let k = 0; k < pts.length; k++) {
         pick(isMtn ? { kind: 'mountain', id: key, polyIdx: k, x: pts[k].x, y: pts[k].y, label: `${key} [${k < sLen ? 'S' : 'P'}#${k}]` }
@@ -655,9 +783,10 @@ function findNearestPolyEdge(wx, wy, hitR) {
   const list = getActivePlatformsList();
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
-    if (!p || p.isCustomDrawn) continue;
-    const key = getPlatformKey(p, i), closed = Array.isArray(p.polygon) && p.polygon.length >= 3;
-    const pts = closed ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null);
+    if (!p || p.deletedByEditor || (p.isCustomDrawn && p.customKind !== 'polygon' && p.customKind !== 'polyline')) continue;
+    const key = getPlatformKey(p, i), isPl = p.customKind === 'polyline' && Array.isArray(p.polyPoints);
+    const closed = !isPl && Array.isArray(p.polygon) && p.polygon.length >= 3;
+    const pts = isPl ? p.polyPoints : (closed ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null));
     if (!pts) continue;
     const kind = (hasActiveClosedPolygons() && getActiveCollisionArenaKey() === 'ARENA_1' && p.isClosedPolygon) ? 'mountain' : 'poly';
     const n = pts.length, edgeCount = closed ? n : (n - 1);
@@ -671,6 +800,18 @@ function findNearestPolyEdge(wx, wy, hitR) {
   return best;
 }
 
+function finishPolyDrawing(asPolygon) {
+  const pts = collisionEditorState.pendingPolyPoints;
+  if (asPolygon && pts.length >= 3) createCustomDrawnPolygon(pts, {}, true);
+  else if (!asPolygon && pts.length >= 2) createCustomDrawnPolyline(pts, {}, true);
+  else return false;
+  collisionEditorState.pendingPolyPoints = [];
+  collisionEditorState.hoverWorld = null;
+  collisionEditorState.snapTarget = null;
+  setCollisionEditorMode('MOVE');
+  return true;
+}
+
 function onPointerDown(e) {
   if (!collisionEditorState.enabled) return;
   e.stopImmediatePropagation(); e.preventDefault();
@@ -680,16 +821,39 @@ function onPointerDown(e) {
   const wPos = screenToWorld(e.clientX, e.clientY), mode = collisionEditorState.mode;
 
   if (mode === 'DRAW_LINE') {
-    const rx = Math.round(wPos.x), ry = Math.round(wPos.y);
+    const sp = resolveSnapPoint(wPos.x, wPos.y);
     if (!collisionEditorState.pendingLineStart) {
-      collisionEditorState.pendingLineStart = { x: rx, y: ry }; collisionEditorState.hoverWorld = { x: rx, y: ry };
-      collisionEditorState.lastStatusMsg = `PKT A (${rx}, ${ry}) - KLIKNIJ PKT B`; syncToolbarUI();
+      collisionEditorState.pendingLineStart = { x: sp.x, y: sp.y }; collisionEditorState.hoverWorld = { x: sp.x, y: sp.y };
+      collisionEditorState.lastStatusMsg = `PKT A (${sp.x}, ${sp.y}) - KLIKNIJ PKT B`; syncToolbarUI();
     } else {
       const a = collisionEditorState.pendingLineStart;
-      collisionEditorState.pendingLineStart = null; collisionEditorState.hoverWorld = null;
-      if (Math.hypot(rx - a.x, ry - a.y) >= 4) createCustomDrawnLine(a.x, a.y, rx, ry, {}, true);
+      collisionEditorState.pendingLineStart = null; collisionEditorState.hoverWorld = null; collisionEditorState.snapTarget = null;
+      if (Math.hypot(sp.x - a.x, sp.y - a.y) >= 4) createCustomDrawnLine(a.x, a.y, sp.x, sp.y, {}, true);
       else { collisionEditorState.lastStatusMsg = 'ODCINEK ZBYT KROTKI'; syncToolbarUI(); }
     }
+    return;
+  }
+  if (mode === 'DRAW_ARC') {
+    const sp = resolveSnapPoint(wPos.x, wPos.y);
+    if (!collisionEditorState.pendingArcStart) {
+      collisionEditorState.pendingArcStart = { x: sp.x, y: sp.y }; collisionEditorState.hoverWorld = { x: sp.x, y: sp.y };
+      collisionEditorState.lastStatusMsg = `LUK A (${sp.x}, ${sp.y}) - KLIKNIJ PKT B`; syncToolbarUI();
+    } else {
+      const a = collisionEditorState.pendingArcStart;
+      collisionEditorState.pendingArcStart = null; collisionEditorState.hoverWorld = null; collisionEditorState.snapTarget = null;
+      if (Math.hypot(sp.x - a.x, sp.y - a.y) >= 8) {
+        createCustomDrawnArc(a.x, a.y, null, null, sp.x, sp.y, {}, true);
+        setCollisionEditorMode('MOVE');
+      } else { collisionEditorState.lastStatusMsg = 'LUK ZBYT KROTKI'; syncToolbarUI(); }
+    }
+    return;
+  }
+  if (mode === 'DRAW_POLY') {
+    const sp = resolveSnapPoint(wPos.x, wPos.y, null, collisionEditorState.pendingPolyPoints);
+    collisionEditorState.pendingPolyPoints.push({ x: sp.x, y: sp.y });
+    collisionEditorState.hoverWorld = { x: sp.x, y: sp.y };
+    collisionEditorState.lastStatusMsg = `KSZTALT: ${collisionEditorState.pendingPolyPoints.length} PKT`;
+    syncToolbarUI();
     return;
   }
   if (mode === 'ADD') {
@@ -700,7 +864,7 @@ function onPointerDown(e) {
   }
   const hit = findNearestHandle(wPos.x, wPos.y, hitWorld);
   if (mode === 'DEL') {
-    if (hit?.kind === 'custom_line') deleteCustomDrawnLine(hit.id, true);
+    if (hit?.kind === 'custom_line' || hit?.kind === 'custom_arc') deleteCollisionObject(hit.id, true);
     else if (hit && (hit.kind === 'mountain' || hit.kind === 'poly')) {
       if (hit.kind === 'mountain') deleteMountainVertex(hit.id, hit.polyIdx, true); else deletePlatformPolyVertex(hit.id, hit.ptIdx, true);
       collisionEditorState.selected = null; syncToolbarUI();
@@ -724,31 +888,44 @@ function onPointerDown(e) {
 
 function onPointerMove(e) {
   if (!collisionEditorState.enabled) return;
-  if (collisionEditorState.mode === 'DRAW_LINE' && collisionEditorState.pendingLineStart) {
-    const w = screenToWorld(e.clientX, e.clientY); collisionEditorState.hoverWorld = { x: Math.round(w.x), y: Math.round(w.y) };
+  const mode = collisionEditorState.mode;
+  if (mode === 'DRAW_LINE' || mode === 'DRAW_ARC' || mode === 'DRAW_POLY') {
+    const w = screenToWorld(e.clientX, e.clientY);
+    const sp = resolveSnapPoint(w.x, w.y, null, mode === 'DRAW_POLY' ? collisionEditorState.pendingPolyPoints : null);
+    collisionEditorState.hoverWorld = { x: sp.x, y: sp.y };
   }
   const drag = collisionEditorState.dragging, pan = collisionEditorState.panning;
   if (!drag && !pan) return;
   e.stopImmediatePropagation(); e.preventDefault();
   if (drag && drag.pointerId === e.pointerId) {
     const wPos = screenToWorld(e.clientX, e.clientY);
+    const isEndpt = drag.sub !== 'center' && drag.sub !== 'ctrl';
+    const sp = isEndpt ? resolveSnapPoint(wPos.x, wPos.y, drag.id) : { x: wPos.x, y: wPos.y };
     if (drag.kind === 'custom_line') {
-      moveCustomLineHandle(drag.id, drag.sub, wPos.x, wPos.y, false);
+      moveCustomLineHandle(drag.id, drag.sub, sp.x, sp.y, false);
       const p = findPlatformByKey(drag.id)?.plat;
       if (p) { drag.x = drag.sub === 'start' ? p.lineStart.x : (drag.sub === 'end' ? p.lineEnd.x : Math.round((p.lineStart.x + p.lineEnd.x) * 0.5)); drag.y = drag.sub === 'start' ? p.lineStart.y : (drag.sub === 'end' ? p.lineEnd.y : Math.round((p.lineStart.y + p.lineEnd.y) * 0.5)); }
+    } else if (drag.kind === 'custom_arc') {
+      moveCustomArcHandle(drag.id, drag.sub, sp.x, sp.y, false);
+      const p = findPlatformByKey(drag.id)?.plat;
+      if (p) {
+        drag.x = drag.sub === 'start' ? p.arcStart.x : (drag.sub === 'ctrl' ? p.arcCtrl.x : (drag.sub === 'end' ? p.arcEnd.x : Math.round((p.arcStart.x + p.arcEnd.x) * 0.5)));
+        drag.y = drag.sub === 'start' ? p.arcStart.y : (drag.sub === 'ctrl' ? p.arcCtrl.y : (drag.sub === 'end' ? p.arcEnd.y : Math.round((p.arcStart.y + p.arcEnd.y) * 0.5)));
+      }
     } else if (drag.kind === 'mountain') {
-      moveMountainVertex(drag.id, drag.polyIdx, wPos.x, wPos.y, false);
+      moveMountainVertex(drag.id, drag.polyIdx, sp.x, sp.y, false);
       const pt = getMountainById(drag.id)?.polygon[drag.polyIdx]; if (pt) { drag.x = pt.x; drag.y = pt.y; }
     } else if (drag.kind === 'vine') {
-      moveVineHandle(drag.id, drag.sub, wPos.x, wPos.y, false);
+      moveVineHandle(drag.id, drag.sub, sp.x, sp.y, false);
       const ch = getVineById(drag.id);
       if (ch) { drag.x = drag.sub === 'start' ? ch.x1 : (drag.sub === 'end' ? ch.x2 : (ch.x1 + ch.x2) * 0.5); drag.y = drag.sub === 'start' ? ch.y1 : (drag.sub === 'end' ? ch.y2 : (ch.y1 + ch.y2) * 0.5 + ch.sag); }
     } else if (drag.kind === 'poly') {
-      movePlatformPolyVertex(drag.id, drag.ptIdx, wPos.x, wPos.y, false);
-      const arr = findPlatformByKey(drag.id)?.plat?.polygon || findPlatformByKey(drag.id)?.plat?.surfacePoints;
+      movePlatformPolyVertex(drag.id, drag.ptIdx, sp.x, sp.y, false);
+      const pl = findPlatformByKey(drag.id)?.plat;
+      const arr = (pl?.customKind === 'polyline' && Array.isArray(pl.polyPoints)) ? pl.polyPoints : (pl?.polygon || pl?.surfacePoints);
       if (arr?.[drag.ptIdx]) { drag.x = arr[drag.ptIdx].x; drag.y = arr[drag.ptIdx].y; }
     } else if (drag.kind === 'rect') {
-      moveRectHandle(drag.id, drag.sub, wPos.x, wPos.y, false); drag.x = Math.round(wPos.x); drag.y = Math.round(wPos.y);
+      moveRectHandle(drag.id, drag.sub, sp.x, sp.y, false); drag.x = Math.round(sp.x); drag.y = Math.round(sp.y);
     }
     collisionEditorState.selected = { ...drag };
   } else if (pan && pan.pointerId === e.pointerId) {
@@ -766,15 +943,14 @@ function onPointerUp(e) {
     const wPos = screenToWorld(e.clientX, e.clientY), picked = findObjectAtWorldPos(wPos.x, wPos.y);
     collisionEditorState.selected = picked; collisionEditorState.selectedObjectKey = picked ? picked.id : null;
   }
-  collisionEditorState.dragging = null; collisionEditorState.panning = null; syncToolbarUI();
+  collisionEditorState.dragging = null; collisionEditorState.panning = null; collisionEditorState.snapTarget = null; syncToolbarUI();
 }
 
 function onEditorKeyDown(e) {
   if (!collisionEditorState.enabled || e.key !== 'Escape') return;
-  if (collisionEditorState.pendingLineStart) {
-    collisionEditorState.pendingLineStart = null; collisionEditorState.hoverWorld = null;
-    collisionEditorState.lastStatusMsg = 'ANULOWANO ODCINEK'; syncToolbarUI();
-  } else if (collisionEditorState.mode === 'DRAW_LINE') setCollisionEditorMode('MOVE');
+  collisionEditorState.pendingLineStart = null; collisionEditorState.pendingArcStart = null;
+  collisionEditorState.pendingPolyPoints = []; collisionEditorState.hoverWorld = null; collisionEditorState.snapTarget = null;
+  setCollisionEditorMode('MOVE');
 }
 
 function blockTouchInCapture(e) { if (collisionEditorState.enabled) { e.stopImmediatePropagation(); e.preventDefault(); } }
@@ -795,7 +971,7 @@ function applyBotAndPlayerProtection(freeze) {
 function syncArenaChangeIfNeeded() {
   const curKey = getActiveCollisionArenaKey();
   if (collisionEditorState.arenaKey !== curKey) {
-    Object.assign(collisionEditorState, { arenaKey: curKey, selected: null, selectedObjectKey: null, dragging: null, panning: null, pendingLineStart: null, hoverWorld: null });
+    Object.assign(collisionEditorState, { arenaKey: curKey, selected: null, selectedObjectKey: null, dragging: null, panning: null, pendingLineStart: null, pendingArcStart: null, pendingPolyPoints: [], hoverWorld: null, snapTarget: null });
     collisionEditorState.dirtyIds.clear(); collisionEditorState.undoStack.length = 0;
     ensureBaselinesForArena(); syncToolbarUI();
   }
@@ -833,9 +1009,13 @@ export function setCollisionPreviewEnabled(flag) {
 }
 export function toggleCollisionPreview() { return setCollisionPreviewEnabled(!collisionEditorState.previewEnabled); }
 export function setCollisionEditorFreeCamera(flag) { collisionEditorState.freeCamera = !!flag; syncGlobalOverlayHook(); applyBotAndPlayerProtection(collisionEditorState.enabled && collisionEditorState.freeCamera); syncToolbarUI(); }
+
 export function setCollisionEditorMode(mode) {
-  if (mode === 'MOVE' || mode === 'ADD' || mode === 'DEL' || mode === 'DRAW_LINE') {
-    if (mode !== 'DRAW_LINE') { collisionEditorState.pendingLineStart = null; collisionEditorState.hoverWorld = null; }
+  if (mode === 'MOVE' || mode === 'ADD' || mode === 'DEL' || mode === 'DRAW_LINE' || mode === 'DRAW_ARC' || mode === 'DRAW_POLY') {
+    if (mode !== 'DRAW_LINE') collisionEditorState.pendingLineStart = null;
+    if (mode !== 'DRAW_ARC') collisionEditorState.pendingArcStart = null;
+    if (mode !== 'DRAW_POLY') collisionEditorState.pendingPolyPoints = [];
+    collisionEditorState.hoverWorld = null; collisionEditorState.snapTarget = null;
     collisionEditorState.mode = mode; syncToolbarUI();
   }
 }
@@ -903,17 +1083,18 @@ function ensureToolbarDOM() {
   _inspectorEl.style.cssText = 'display:none;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;padding-bottom:5px;border-bottom:1px solid #334155;font-size:10px;color:#e2e8f0;';
   const mainRow = document.createElement('div'); mainRow.style.cssText = 'display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:center;';
   const legend = document.createElement('span'); legend.style.cssText = 'font-size:10px;color:#94a3b8;display:inline-flex;gap:5px;align-items:center;';
-  legend.innerHTML = '<b style="color:#f87171">STROP</b><b style="color:#38bdf8">PRZELOT</b><b style="color:#fb923c">OSLONA</b><b style="color:#94a3b8">DEKOR</b>';
+  legend.innerHTML = '<b style="color:#f87171">STROP</b><b style="color:#38bdf8">PRZELOT</b><b style="color:#22c55e">RURA P1</b><b style="color:#fb923c">OSLONA</b><b style="color:#a855f7">BARIERA</b><b style="color:#94a3b8">DEKOR</b>';
   const statusSpan = document.createElement('span'); statusSpan.id = 'col-ed-status'; statusSpan.style.cssText = 'font-size:10px;color:#38bdf8;font-weight:700;';
+  const toggleMode = (m) => setCollisionEditorMode(collisionEditorState.mode === m ? 'MOVE' : m);
   mainRow.append(
     legend,
     mkToolbarBtn('a1-ed-move', 'PRZESUN', () => setCollisionEditorMode('MOVE')),
-    mkToolbarBtn('a1-ed-drawline', 'Rysuj linie (2 pkt)', () => {
-      if (collisionEditorState.mode === 'DRAW_LINE') { collisionEditorState.pendingLineStart = null; collisionEditorState.hoverWorld = null; setCollisionEditorMode('MOVE'); }
-      else setCollisionEditorMode('DRAW_LINE');
-    }),
+    mkToolbarBtn('a1-ed-drawline', 'LINIA (2 PKT)', () => toggleMode('DRAW_LINE')),
+    mkToolbarBtn('a1-ed-drawarc', 'LUK (KOLANKO)', () => toggleMode('DRAW_ARC')),
+    mkToolbarBtn('a1-ed-drawpoly', 'KSZTALT', () => toggleMode('DRAW_POLY')),
     mkToolbarBtn('a1-ed-add', '+ PKT', () => setCollisionEditorMode('ADD')),
     mkToolbarBtn('a1-ed-del', '- PKT', () => setCollisionEditorMode('DEL')),
+    mkToolbarBtn('a1-ed-snap', 'SNAP: WL', () => setCollisionSnapEnabled(!collisionEditorState.snapEnabled)),
     mkToolbarBtn('a1-ed-undo', 'COFNIJ (0)', () => undoCollisionEdit()),
     mkToolbarBtn('a1-ed-cam', 'WOLNA KAMERA: WL', () => setCollisionEditorFreeCamera(!collisionEditorState.freeCamera)),
     mkToolbarBtn('a1-ed-zout', 'ZOOM -', () => { camera.zoom = clamp((camera.zoom || 0.8) - 0.12, 0.28, 2.0); }),
@@ -925,56 +1106,94 @@ function ensureToolbarDOM() {
   _toolbarEl.append(_inspectorEl, mainRow); document.body.appendChild(_toolbarEl);
 }
 
+function appendPresetAndThicknessControls(parent, showSegs) {
+  for (const [pk, def] of Object.entries(COLLISION_PRESETS)) {
+    const b = mkToolbarBtn(`ed-def-pre-${pk}`, def.tag, () => { collisionEditorState.defaultLinePreset = pk; syncToolbarUI(); });
+    if (collisionEditorState.defaultLinePreset === pk) { b.style.background = '#0284c7'; b.style.borderColor = '#f8fafc'; }
+    parent.append(b);
+  }
+  for (const th of [12, 16, 24, 36, 48]) {
+    const b = mkToolbarBtn(`ed-def-th-${th}`, `${th}px`, () => { collisionEditorState.defaultLineThickness = th; syncToolbarUI(); });
+    if (collisionEditorState.defaultLineThickness === th) { b.style.background = '#0f766e'; b.style.borderColor = '#f8fafc'; }
+    parent.append(b);
+  }
+  if (showSegs) {
+    for (const seg of [4, 6, 8]) {
+      const b = mkToolbarBtn(`ed-def-seg-${seg}`, `${seg} seg`, () => { collisionEditorState.defaultArcSegments = seg; syncToolbarUI(); });
+      if (collisionEditorState.defaultArcSegments === seg) { b.style.background = '#7c3aed'; b.style.borderColor = '#f8fafc'; }
+      parent.append(b);
+    }
+  }
+}
+
 function renderInspectorDOM() {
   if (!_inspectorEl) return;
   _inspectorEl.innerHTML = '';
   const selKey = collisionEditorState.selectedObjectKey, p = selKey ? findPlatformByKey(selKey)?.plat : null;
-  const inDraw = collisionEditorState.mode === 'DRAW_LINE';
+  const mode = collisionEditorState.mode, inDraw = (mode === 'DRAW_LINE' || mode === 'DRAW_ARC' || mode === 'DRAW_POLY');
   if (!p && !inDraw) { _inspectorEl.style.display = 'none'; return; }
   _inspectorEl.style.display = 'flex';
-  if (inDraw && (!p || collisionEditorState.pendingLineStart)) {
+
+  if (mode === 'DRAW_POLY') {
+    const cnt = collisionEditorState.pendingPolyPoints.length;
     const info = document.createElement('span'); info.style.cssText = 'color:#facc15;font-weight:700;';
-    info.textContent = collisionEditorState.pendingLineStart ? 'TRYB 2 PKT: KLIKNIJ PKT B (ESC = ANULUJ)' : 'TRYB 2 PKT: KLIKNIJ PKT A';
+    info.textContent = `KSZTALT (${cnt} PKT): KLIKAJ PUNKTY`;
     _inspectorEl.append(info);
-    for (const [pk, def] of Object.entries(COLLISION_PRESETS)) {
-      const b = mkToolbarBtn(`ed-def-pre-${pk}`, def.label, () => { collisionEditorState.defaultLinePreset = pk; syncToolbarUI(); });
-      if (collisionEditorState.defaultLinePreset === pk) { b.style.background = '#0284c7'; b.style.borderColor = '#f8fafc'; }
-      _inspectorEl.append(b);
+    if (cnt >= 3) {
+      const bClose = mkToolbarBtn('ed-poly-close', 'ZAMKNIJ BRYLE', () => finishPolyDrawing(true)); bClose.style.background = '#15803d'; _inspectorEl.append(bClose);
     }
-    for (const th of [16, 24, 48]) {
-      const b = mkToolbarBtn(`ed-def-th-${th}`, `${th}px`, () => { collisionEditorState.defaultLineThickness = th; syncToolbarUI(); });
-      if (collisionEditorState.defaultLineThickness === th) { b.style.background = '#0f766e'; b.style.borderColor = '#f8fafc'; }
-      _inspectorEl.append(b);
+    if (cnt >= 2) {
+      const bRib = mkToolbarBtn('ed-poly-ribbon', 'ZAKONCZ WSTEGE', () => finishPolyDrawing(false)); bRib.style.background = '#0284c7'; _inspectorEl.append(bRib);
     }
+    if (cnt >= 1) {
+      _inspectorEl.append(mkToolbarBtn('ed-poly-pop', 'COFNIJ PKT', () => { collisionEditorState.pendingPolyPoints.pop(); syncToolbarUI(); }));
+    }
+    const bCan = mkToolbarBtn('ed-poly-cancel', 'ANULUJ', () => setCollisionEditorMode('MOVE')); bCan.style.background = '#991b1b'; _inspectorEl.append(bCan);
+    appendPresetAndThicknessControls(_inspectorEl, false);
     return;
   }
+
+  if ((mode === 'DRAW_LINE' || mode === 'DRAW_ARC') && (!p || collisionEditorState.pendingLineStart || collisionEditorState.pendingArcStart)) {
+    const info = document.createElement('span'); info.style.cssText = 'color:#facc15;font-weight:700;';
+    if (mode === 'DRAW_ARC') info.textContent = collisionEditorState.pendingArcStart ? 'LUK 3-PKT: KLIKNIJ PKT B (ESC = ANULUJ)' : 'LUK 3-PKT: KLIKNIJ PKT A';
+    else info.textContent = collisionEditorState.pendingLineStart ? 'LINIA 2-PKT: KLIKNIJ PKT B (ESC = ANULUJ)' : 'LINIA 2-PKT: KLIKNIJ PKT A';
+    _inspectorEl.append(info);
+    appendPresetAndThicknessControls(_inspectorEl, mode === 'DRAW_ARC');
+    return;
+  }
+
   if (!p) return;
   const flags = readCollisionFlags(p), activePreset = getPresetForFlags(flags);
-  const title = document.createElement('span'); title.style.cssText = 'color:#facc15;font-weight:700;'; title.textContent = `${selKey} [${activePreset.label}]`;
+  const title = document.createElement('span'); title.style.cssText = 'color:#facc15;font-weight:700;'; title.textContent = `${selKey} [${activePreset.tag}]`;
   _inspectorEl.append(title);
   for (const [pk, def] of Object.entries(COLLISION_PRESETS)) {
-    const b = mkToolbarBtn(`ed-pre-${pk}`, def.label, () => applyObjectCollisionPreset(selKey, pk, true));
-    if (activePreset.label === def.label) { b.style.background = '#0284c7'; b.style.borderColor = '#f8fafc'; }
+    const b = mkToolbarBtn(`ed-pre-${pk}`, def.tag, () => applyObjectCollisionPreset(selKey, pk, true));
+    if (activePreset.tag === def.tag && activePreset.label === def.label) { b.style.background = '#0284c7'; b.style.borderColor = '#f8fafc'; }
     _inspectorEl.append(b);
   }
-  for (const [prop, lbl] of [['blocksMovement', 'Kolizja ruchu'], ['oneWay', 'Przelot (oneWay)'], ['allowDropThrough', 'Zeskok w dol'], ['blocksBullets', 'Blokuje pociski']]) {
+  for (const [prop, lbl] of [['blocksMovement', 'Ruch'], ['oneWay', 'Przelot'], ['allowDropThrough', 'Zeskok'], ['blocksBullets', 'Pociski']]) {
     const wrap = document.createElement('label'); wrap.style.cssText = 'display:inline-flex;align-items:center;gap:3px;cursor:pointer;color:#cbd5e1;';
     const inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = !!flags[prop];
     inp.addEventListener('change', (ev) => { ev.stopPropagation(); setObjectCollisionFlags(selKey, { [prop]: inp.checked }, true); });
     wrap.append(inp, document.createTextNode(lbl)); _inspectorEl.append(wrap);
   }
-  if (p.isCustomDrawn) {
-    for (const th of [16, 24, 48]) {
+  if (p.isCustomDrawn && p.customKind !== 'polygon') {
+    for (const th of [12, 16, 24, 36, 48]) {
       const b = mkToolbarBtn(`ed-th-${th}`, `${th}px`, () => setCustomLineThickness(selKey, th, true));
       if ((p.lineThickness || 24) === th) { b.style.background = '#0f766e'; b.style.borderColor = '#f8fafc'; }
       _inspectorEl.append(b);
     }
-    const thIn = document.createElement('input'); thIn.type = 'number'; thIn.min = '6'; thIn.max = '200'; thIn.value = String(p.lineThickness || 24);
-    thIn.style.cssText = 'width:46px;background:#020617;color:#e2e8f0;border:1px solid #475569;border-radius:4px;padding:2px 4px;font-size:10px;font-family:monospace;';
-    thIn.addEventListener('change', (ev) => { ev.stopPropagation(); setCustomLineThickness(selKey, thIn.value, true); });
-    const delBtn = mkToolbarBtn('ed-del-line', 'Usun linie', () => deleteCustomDrawnLine(selKey, true)); delBtn.style.background = '#991b1b';
-    _inspectorEl.append(thIn, delBtn);
+    if (p.customKind === 'arc') {
+      for (const seg of [4, 6, 8]) {
+        const b = mkToolbarBtn(`ed-seg-${seg}`, `${seg} seg`, () => setCustomArcSegments(selKey, seg, true));
+        if ((p.arcSegments || 6) === seg) { b.style.background = '#7c3aed'; b.style.borderColor = '#f8fafc'; }
+        _inspectorEl.append(b);
+      }
+    }
   }
+  const delBtn = mkToolbarBtn('ed-del-obj', 'USUN OBIEKT', () => deleteCollisionObject(selKey, true));
+  delBtn.style.background = '#991b1b';
+  _inspectorEl.append(delBtn);
 }
 
 function syncToolbarUI() {
@@ -983,8 +1202,11 @@ function syncToolbarUI() {
   const m = collisionEditorState.mode;
   const setAct = (id, active, col) => { const el = document.getElementById(id); if (el) { el.style.background = active ? col : '#1e293b'; el.style.borderColor = active ? '#f8fafc' : '#475569'; } };
   setAct('a1-ed-move', m === 'MOVE', '#0284c7'); setAct('a1-ed-drawline', m === 'DRAW_LINE', '#0f766e');
+  setAct('a1-ed-drawarc', m === 'DRAW_ARC', '#9333ea'); setAct('a1-ed-drawpoly', m === 'DRAW_POLY', '#0369a1');
   setAct('a1-ed-add', m === 'ADD', '#15803d'); setAct('a1-ed-del', m === 'DEL', '#b91c1c');
+  setAct('a1-ed-snap', collisionEditorState.snapEnabled, '#16a34a');
   setAct('a1-ed-cam', collisionEditorState.freeCamera, '#7c3aed');
+  const snapBtn = document.getElementById('a1-ed-snap'); if (snapBtn) snapBtn.textContent = collisionEditorState.snapEnabled ? 'SNAP: WL' : 'SNAP: WYL';
   const undoBtn = document.getElementById('a1-ed-undo'); if (undoBtn) undoBtn.textContent = `COFNIJ (${collisionEditorState.undoStack.length})`;
   const camBtn = document.getElementById('a1-ed-cam'); if (camBtn) camBtn.textContent = collisionEditorState.freeCamera ? 'WOLNA KAMERA: WL' : 'WOLNA KAMERA: WYL';
   const copyBtn = document.getElementById('a1-ed-copy'); if (copyBtn) copyBtn.style.background = '#0284c7';
@@ -1022,7 +1244,8 @@ export function setCollisionEditorEnabled(flag) {
     collisionEditorState.previewEnabled = true; setArena1DebugCollisions(true);
     ensureToolbarDOM(); attachCanvasListeners(); applyBotAndPlayerProtection(collisionEditorState.freeCamera);
   } else {
-    collisionEditorState.pendingLineStart = null; collisionEditorState.hoverWorld = null;
+    collisionEditorState.pendingLineStart = null; collisionEditorState.pendingArcStart = null;
+    collisionEditorState.pendingPolyPoints = []; collisionEditorState.hoverWorld = null; collisionEditorState.snapTarget = null;
     detachCanvasListeners(); applyBotAndPlayerProtection(false);
     if (_modalEl) _modalEl.style.display = 'none';
   }
@@ -1040,9 +1263,9 @@ export function drawUniversalCollisionPreview(ctx, view) {
   try {
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      if (!p || p.intact === false || p.destroyed) continue;
+      if (!p || p.deletedByEditor || p.intact === false || p.destroyed) continue;
       if (p.solid === false && p.blocksMovement === undefined && !p.isCustomDrawn) continue;
-      const st = getFlagsStyle(p), isSel = collisionEditorState.selectedObjectKey === getPlatformKey(p, i);
+      const st = getFlagsStyle(readCollisionFlags(p)), isSel = collisionEditorState.selectedObjectKey === getPlatformKey(p, i);
       if (hasDash) ctx.setLineDash(st.dashed ? [6, 4] : []);
       if (Array.isArray(p.polygon) && p.polygon.length >= 3) {
         const b = p._polyBounds;
@@ -1088,6 +1311,7 @@ export function drawCollisionEditorHandles(ctx, view) {
   if (!ctx || !collisionEditorState.enabled) return;
   const arenaKey = getActiveCollisionArenaKey(), zoom = (camera && camera.zoom) ? camera.zoom : 1;
   const rH = clamp(6.5 / zoom, 4.5, 11), lineW = clamp(1.8 / zoom, 1.2, 3.0), active = collisionEditorState.dragging || collisionEditorState.selected;
+  const hasDash = typeof ctx.setLineDash === 'function';
   const dot = (x, y, r, fill) => { ctx.fillStyle = fill; ctx.strokeStyle = '#0f172a'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); };
 
   ctx.save();
@@ -1107,19 +1331,33 @@ export function drawCollisionEditorHandles(ctx, view) {
       }
     } else {
       for (const p of getActivePlatformsList()) {
-        if (!p || p.intact === false || p.destroyed || (p.solid === false && p.blocksMovement === undefined && !p.isCustomDrawn)) continue;
-        const st = getFlagsStyle(p);
+        if (!p || p.deletedByEditor || p.intact === false || p.destroyed || (p.solid === false && p.blocksMovement === undefined && !p.isCustomDrawn)) continue;
+        const st = getFlagsStyle(readCollisionFlags(p));
+        if (p.isCustomDrawn && p.customKind === 'arc' && p.arcStart && p.arcCtrl && p.arcEnd) {
+          if (hasDash) ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(232,121,249,0.75)';
+          ctx.beginPath(); ctx.moveTo(p.arcStart.x, p.arcStart.y); ctx.lineTo(p.arcCtrl.x, p.arcCtrl.y); ctx.lineTo(p.arcEnd.x, p.arcEnd.y); ctx.stroke();
+          if (hasDash) ctx.setLineDash([]);
+          dot(p.arcStart.x, p.arcStart.y, rH * 1.15, '#22d3ee'); dot(p.arcEnd.x, p.arcEnd.y, rH * 1.15, '#facc15');
+          dot(p.arcCtrl.x, p.arcCtrl.y, rH * 1.35, '#e879f9');
+          const mx = (p.arcStart.x + p.arcEnd.x) * 0.5, my = (p.arcStart.y + p.arcEnd.y) * 0.5, cs = rH * 1.2;
+          ctx.fillStyle = '#bef264'; ctx.fillRect(mx - cs * 0.5, my - cs * 0.5, cs, cs); ctx.strokeRect(mx - cs * 0.5, my - cs * 0.5, cs, cs);
+          continue;
+        }
         if (p.isCustomDrawn && p.lineStart && p.lineEnd) {
           dot(p.lineStart.x, p.lineStart.y, rH * 1.1, '#22d3ee'); dot(p.lineEnd.x, p.lineEnd.y, rH * 1.1, '#facc15');
           const mx = (p.lineStart.x + p.lineEnd.x) * 0.5, my = (p.lineStart.y + p.lineEnd.y) * 0.5, cs = rH * 1.2;
           ctx.fillStyle = '#bef264'; ctx.fillRect(mx - cs * 0.5, my - cs * 0.5, cs, cs); ctx.strokeRect(mx - cs * 0.5, my - cs * 0.5, cs, cs);
           continue;
         }
-        const pts = (Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null);
+        const pts = (p.customKind === 'polyline' && Array.isArray(p.polyPoints)) ? p.polyPoints
+          : ((Array.isArray(p.polygon) && p.polygon.length >= 3) ? p.polygon : (Array.isArray(p.surfacePoints) && p.surfacePoints.length >= 2 ? p.surfacePoints : null));
         if (pts) {
           for (let k = 0; k < pts.length; k++) {
             const pt = pts[k];
-            if (!view || (pt.x >= view.left - 40 && pt.x <= view.right + 40 && pt.y >= view.top - 40 && pt.y <= view.bottom + 40)) dot(pt.x, pt.y, rH, (p.polygon && isPolygonEdgeWalkable(p.polygon, k)) ? '#bef264' : st.node);
+            if (!view || (pt.x >= view.left - 40 && pt.x <= view.right + 40 && pt.y >= view.top - 40 && pt.y <= view.bottom + 40)) {
+              dot(pt.x, pt.y, rH, (p.customKind !== 'polyline' && p.polygon && isPolygonEdgeWalkable(p.polygon, k)) ? '#bef264' : st.node);
+            }
           }
         } else if (typeof p.x === 'number' && typeof p.y === 'number') {
           const w = p.w ?? p.width ?? 0, h = p.h ?? p.height ?? 0;
@@ -1133,10 +1371,34 @@ export function drawCollisionEditorHandles(ctx, view) {
     if (collisionEditorState.mode === 'DRAW_LINE' && collisionEditorState.pendingLineStart) {
       const a = collisionEditorState.pendingLineStart, b = collisionEditorState.hoverWorld || a;
       ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = lineW * 1.5;
-      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6, 4]);
+      if (hasDash) ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+      if (hasDash) ctx.setLineDash([]);
       dot(a.x, a.y, rH * 1.2, '#facc15');
+    } else if (collisionEditorState.mode === 'DRAW_ARC' && collisionEditorState.pendingArcStart) {
+      const a = collisionEditorState.pendingArcStart, b = collisionEditorState.hoverWorld || a;
+      const c = computeDefaultArcControlPoint(a, b), previewPts = sampleQuadraticBezier(a, c, b, collisionEditorState.defaultArcSegments || 6);
+      ctx.strokeStyle = '#e879f9'; ctx.lineWidth = lineW * 1.5;
+      if (hasDash) ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(previewPts[0].x, previewPts[0].y);
+      for (let k = 1; k < previewPts.length; k++) ctx.lineTo(previewPts[k].x, previewPts[k].y);
+      ctx.stroke();
+      if (hasDash) ctx.setLineDash([]);
+      dot(a.x, a.y, rH * 1.2, '#22d3ee'); dot(c.x, c.y, rH * 1.1, '#e879f9');
+    } else if (collisionEditorState.mode === 'DRAW_POLY' && collisionEditorState.pendingPolyPoints.length > 0) {
+      const pts = collisionEditorState.pendingPolyPoints, b = collisionEditorState.hoverWorld || pts[pts.length - 1];
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = lineW * 1.5;
+      if (hasDash) ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
+      ctx.lineTo(b.x, b.y); ctx.stroke();
+      if (hasDash) ctx.setLineDash([]);
+      for (let k = 0; k < pts.length; k++) dot(pts[k].x, pts[k].y, rH * 1.1, k === 0 ? '#22c55e' : '#facc15');
+    }
+    if (collisionEditorState.snapTarget) {
+      const st = collisionEditorState.snapTarget;
+      ctx.strokeStyle = '#22c55e'; ctx.lineWidth = lineW * 1.5;
+      ctx.beginPath(); ctx.arc(st.x, st.y, rH * 1.9, 0, Math.PI * 2); ctx.stroke();
     }
     if (active && typeof active.x === 'number' && typeof active.y === 'number') {
       const chR = rH * 2.1; ctx.strokeStyle = '#facc15'; ctx.lineWidth = lineW * 1.2;
