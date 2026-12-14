@@ -1164,5 +1164,103 @@ console.log('--- TEST 22: breachHoleNorm, brak termowizji w dziurach, zywa termo
   console.log('PASS: breachHoleNorm, wylaczanie w dziurach, zywa termowizja FLIR z IK oraz brak ramek airZones zaliczone.');
 }
 
+console.log('--- TEST 23: Plynny przejazd prosta <-> luk kolanka oraz micro step-up (<=12px) vs sciana/COVER ---');
+{
+  switchArena('arena-2');
+  deathmatchState.matchPhase = 'ACTIVE';
+  deathmatchState.countdownTimer = 0;
+
+  // 23A. Przejazd z TUNNEL_DW_H1_BOT (y=864) na luk custom_arc_2 (X=826) z vx = 4.0
+  const pSeam1 = createPlayerInstance({ isIntro: false });
+  pSeam1.x = 770;
+  pSeam1.y = 864 - pSeam1.h;
+  pSeam1.vx = 4.0;
+  pSeam1.onGround = true;
+  pSeam1.currentGroundY = 864;
+  pSeam1.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'TUNNEL_DW_H1_BOT');
+  for (let i = 0; i < 20; i++) {
+    pSeam1.vx = 4.0;
+    pSeam1.x += pSeam1.vx;
+    checkPlayerPlatformLanding(pSeam1, 2400);
+    assert.ok(pSeam1.vx > 0, `Na styku TUNNEL_DW_H1_BOT <-> custom_arc_2 gracz nie moze sie zatrzymac (krok ${i}, x=${pSeam1.x})`);
+  }
+  assert.ok(pSeam1.x > 840, `Gracz powinien przejsc plynnie przez styk na custom_arc_2 (x=${pSeam1.x.toFixed(1)})`);
+
+  // 23B. Przejazd z custom_arc_10 na prosta podloge TUNNEL_DW_H2_BOT (X=1322, y=1784) z vx = 4.0
+  const pSeam2 = createPlayerInstance({ isIntro: false });
+  pSeam2.x = 1270;
+  pSeam2.y = 1784 - pSeam2.h;
+  pSeam2.vx = 4.0;
+  pSeam2.onGround = true;
+  pSeam2.currentGroundY = 1784;
+  pSeam2.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'custom_arc_10');
+  for (let i = 0; i < 20; i++) {
+    pSeam2.vx = 4.0;
+    pSeam2.x += pSeam2.vx;
+    checkPlayerPlatformLanding(pSeam2, 2400);
+    assert.ok(pSeam2.vx > 0, `Na styku custom_arc_10 <-> TUNNEL_DW_H2_BOT gracz nie moze sie zatrzymac (krok ${i}, x=${pSeam2.x})`);
+  }
+  assert.ok(pSeam2.x > 1345, `Gracz powinien przejsc plynnie ze styku na TUNNEL_DW_H2_BOT (x=${pSeam2.x.toFixed(1)})`);
+
+  // 23C. Micro step-up (8 px <= 12 px) na tymczasowym schodku na FLOOR (y=2320 -> 2312)
+  const tempStep = {
+    id: '_TEMP_MICRO_STEP_8PX',
+    x: 1550, y: 2312, w: 80, h: 16, width: 80, height: 16, thickness: 16,
+    solid: true, isPlatform: true, isGround: true, isWall: false,
+    oneWay: false, blocksMovement: true, blocksBullets: true, blocksCeiling: true, isCover: false, intact: true
+  };
+  ARENA_PLATFORMS.push(tempStep);
+  try {
+    const pStep = createPlayerInstance({ isIntro: false });
+    pStep.x = 1520;
+    pStep.y = 2320 - pStep.h;
+    pStep.vx = 4.0;
+    pStep.onGround = true;
+    pStep.currentGroundY = 2320;
+    pStep.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'FLOOR');
+    for (let i = 0; i < 12; i++) {
+      pStep.vx = 4.0;
+      pStep.x += pStep.vx;
+      checkPlayerPlatformLanding(pStep, 2400);
+      assert.ok(pStep.vx > 0, `Micro step-up 8px nie moze zerowac vx (krok ${i})`);
+    }
+    assert.ok(pStep.x > 1560 && Math.abs((pStep.y + pStep.h) - 2312) <= 1, `Gracz musi wejsc na schodek 8px (x=${pStep.x}, feet=${pStep.y + pStep.h})`);
+  } finally {
+    const idx = ARENA_PLATFORMS.indexOf(tempStep);
+    if (idx !== -1) ARENA_PLATFORMS.splice(idx, 1);
+  }
+
+  // 23D. Pelna pionowa sciana (>20px: PIPE_05_V1) oraz oslona COVER (VALVE_V1) nadal zatrzymuja ruch poziomy
+  const pWallStop = createPlayerInstance({ isIntro: false });
+  pWallStop.x = 2170;
+  pWallStop.y = 1480;
+  pWallStop.onGround = true;
+  pWallStop.currentGroundY = 1480 + pWallStop.h;
+  for (let i = 0; i < 10; i++) {
+    pWallStop.vx = 4.0;
+    pWallStop.x += pWallStop.vx;
+    checkPlayerPlatformLanding(pWallStop, 2400);
+  }
+  assert.ok(pWallStop.x + pWallStop.w <= 2204, 'Pionowa rura PIPE_05_V1 musi zatrzymac gracza');
+  assert.strictEqual(pWallStop.vx, 0, 'Na pionowej scianie PIPE_05_V1 vx musi zostac wyzerowane');
+
+  const valveV1 = ARENA_PLATFORMS.find(pl => pl.id === 'VALVE_V1');
+  const pCoverStop = createPlayerInstance({ isIntro: false });
+  pCoverStop.x = valveV1.x - pCoverStop.w - 6;
+  pCoverStop.y = (valveV1.y + valveV1.h) - pCoverStop.h;
+  pCoverStop.onGround = true;
+  pCoverStop.currentGroundY = valveV1.y + valveV1.h;
+  pCoverStop.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_04_H1');
+  for (let i = 0; i < 8; i++) {
+    pCoverStop.vx = 4.0;
+    pCoverStop.x += pCoverStop.vx;
+    checkPlayerPlatformLanding(pCoverStop, 2400);
+  }
+  assert.ok(pCoverStop.x + pCoverStop.w <= valveV1.x + 1, 'Oslona COVER VALVE_V1 musi zatrzymac gracza');
+  assert.strictEqual(pCoverStop.vx, 0, 'Na oslonie COVER vx musi zostac wyzerowane');
+
+  console.log('PASS: Plynny przejazd przez styki prosta <-> luk, micro step-up (8px) oraz twarda blokada na scianie/COVER.');
+}
+
 clearFlamethrowerState();
 console.log('\n[SUKCES] Wszystkie testy Areny 2 (v8A/v8B/v8C: geometria, V1-V5, render 2D, kitbash, GPU) przeszly!');

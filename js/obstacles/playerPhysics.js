@@ -786,9 +786,36 @@ export function checkPlayerPlatformLanding(p, groundY) {
   // =========================================================================
   // SEPARACJA OSI: FAZA 2 - KOLIZJA W OSI X (Sub-tile AABB z ochroną Ghost Vertices i Sub-steppingiem)
   // =========================================================================
+  const MAX_STEP_UP_PX = 12;
+  const canMicroStepUp = () => (
+    Math.abs(p.vx || 0) > 0.05 &&
+    (p.onGround || (p.coyoteTimer || 0) > 0) &&
+    !p.isDead &&
+    !p.isProne &&
+    (p.staggerTimer || 0) <= 0 &&
+    !(p.isJumping && (p.vy || 0) < -0.5)
+  );
+  const isStepUpHeadClear = (pX, targetY, pW, cH, ignorePlat) => {
+    const headH = Math.max(4, Math.min(cH - 4, 24));
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const other = ARENA_PLATFORMS[i];
+      if (!other || other === ignorePlat || other.solid === false || other.blocksMovement === false || other.oneWay) continue;
+      if (!(other.blocksCeiling || other.isWall || other.isA5Block || other.isClosedPolygon)) continue;
+      const ob = getPlatformBounds(other);
+      if (pX + pW <= ob.minX + 1 || pX >= ob.maxX - 1 || targetY + cH - 4 <= ob.minY + 1 || targetY >= ob.maxY - 1) continue;
+      if (other.isClosedPolygon && Array.isArray(other.polygon)) {
+        if (resolveAABBvsClosedPolygon(pX + 1, targetY, Math.max(2, pW - 2), headH, other.polygon, ob)) return false;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const resolveWallCollisionAtX = (testX) => {
     p.x = testX;
-    const playerBottom = p.y + colH;
+    const pW = p.w || 24;
+    let playerBottom = p.y + colH;
     let collided = false;
 
     for (const plat of ARENA_PLATFORMS) {
@@ -807,18 +834,48 @@ export function checkPlayerPlatformLanding(p, groundY) {
       if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
         const bnds = getPlatformBounds(plat);
         for (let iter = 0; iter < 2; iter++) {
-          const res = resolveAABBvsClosedPolygon(p.x, p.y, p.w || 24, colH, plat.polygon, bnds, {
+          const res = resolveAABBvsClosedPolygon(p.x, p.y, pW, colH, plat.polygon, bnds, {
             prevBottom,
             prevTop: p.y - (p.vy || 0),
             vy: p.vy || 0
           });
           if (!res || !res.hit) break;
-          collided = true;
-          p.x += res.dx || 0;
-          p.y += res.dy || 0;
 
           const nx = typeof res.nx === 'number' ? res.nx : (res.dx > 0 ? 1 : (res.dx < 0 ? -1 : 0));
           const ny = typeof res.ny === 'number' ? res.ny : (res.dy > 0 ? 1 : (res.dy < 0 ? -1 : 0));
+          if (!plat.isCover && !plat.isWall && Math.abs(nx) > 0.35 && ((p.vx || 0) * nx < 0) && canMicroStepUp()) {
+            const probeX = (p.vx > 0) ? (p.x + pW - 1) : (p.x + 1);
+            const stepOpts = {
+              vy: p.vy || 0, headY: p.y, wasGrounded: true, oneWay: false,
+              isGroundedStep: true, maxStepUp: MAX_STEP_UP_PX, maxRetentionDiff: MAX_STEP_UP_PX, horizEps: 4
+            };
+            const surf = getWalkablePolygonSurfaceYAtX(plat.polygon, probeX, playerBottom, prevBottom, stepOpts)
+              || getWalkablePolygonSurfaceYAtX(plat.polygon, p.x + pW * 0.5, playerBottom, prevBottom, stepOpts);
+            if (surf) {
+              const lift = playerBottom - surf.surfaceY;
+              if (lift > 0 && lift <= MAX_STEP_UP_PX) {
+                const targetY = p.y - lift;
+                if (
+                  isStepUpHeadClear(p.x, targetY, pW, colH, plat) &&
+                  !resolveAABBvsClosedPolygon(p.x, targetY - 0.5, pW, colH - 2, plat.polygon, bnds, { prevBottom: surf.surfaceY, vy: 0 })
+                ) {
+                  p.y = targetY;
+                  playerBottom = p.y + colH;
+                  p.onGround = true;
+                  if (p.vy > 0) p.vy = 0;
+                  p.currentGroundY = surf.surfaceY;
+                  p.currentPlatform = plat;
+                  break;
+                }
+              }
+            }
+          }
+
+          collided = true;
+          p.x += res.dx || 0;
+          p.y += res.dy || 0;
+          playerBottom = p.y + colH;
+
           const vn = (p.vx || 0) * nx + (p.vy || 0) * ny;
           if (vn < 0) {
             p.vx = (p.vx || 0) - vn * nx;
@@ -895,9 +952,22 @@ export function checkPlayerPlatformLanding(p, groundY) {
       // jeśli player.bottom <= subTile.top + 2px (skin width / step margin), kafelek ten NIE blokuje ani nie spycha gracza w osi X.
       if (playerBottom <= bnds.minY + 2) continue;
 
-      // Kafelek wystaje pionowo ponad stopy gracza – pełna kolizja w osi X
+      // Kafelek wystaje pionowo ponad stopy gracza – sprawdź micro step-up (<= 12px) lub pełna kolizja w osi X
       if (playerBottom > bnds.minY + 2 && p.y < bnds.maxY - 2) {
-        if (p.x + p.w > bnds.minX && p.x < bnds.maxX) {
+        if (p.x + pW > bnds.minX && p.x < bnds.maxX) {
+          const lift = playerBottom - bnds.minY;
+          if (!plat.isCover && !plat.isWall && !plat.isA5Block && lift > 0 && lift <= MAX_STEP_UP_PX && canMicroStepUp()) {
+            const targetY = p.y - lift;
+            if (isStepUpHeadClear(p.x, targetY, pW, colH, plat)) {
+              p.y = targetY;
+              playerBottom = p.y + colH;
+              p.onGround = true;
+              if (p.vy > 0) p.vy = 0;
+              p.currentGroundY = bnds.minY;
+              p.currentPlatform = plat;
+              continue;
+            }
+          }
           collided = true;
           const overlapLeft = (p.x + p.w) - bnds.minX;
           const overlapRight = bnds.maxX - p.x;

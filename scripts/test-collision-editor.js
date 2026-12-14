@@ -388,6 +388,8 @@ try {
   const draftKey = getCollisionDraftStorageKey('ARENA_2');
   const rawSaved = globalThis.localStorage.getItem(draftKey);
   assert.ok(rawSaved && rawSaved.includes(a1.id) && rawSaved.includes('VALVE_V1'), 'Autozapis musi trafic do localStorage pod kluczem areny');
+  const parsedSaved = JSON.parse(rawSaved);
+  assert.ok(typeof parsedSaved.baseSignature === 'string' && parsedSaved.baseSignature.includes(':'), 'Autozapis musi zawierac baseSignature ukladu bazowego');
 
   // Symulacja wyjscia z areny / odswiezenia strony
   setCollisionEditorEnabled(false);
@@ -420,6 +422,29 @@ try {
 
   const nextLine = createCustomDrawnLine(2000, 700, 2100, 700, {}, false);
   assert.notStrictEqual(nextLine.id, l1.id, 'Nowy obiekt po odtworzeniu nie moze dublowac ID');
+
+  // 11B. Auto-uniewaznianie starego szkicu bez baseSignature
+  setCollisionEditorEnabled(false);
+  switchArena('ARENA_2', null, []);
+  onCollisionEditorArenaSwitch();
+  const legacyDraft = JSON.parse(globalThis.localStorage.getItem(draftKey));
+  delete legacyDraft.baseSignature;
+  globalThis.localStorage.setItem(draftKey, JSON.stringify(legacyDraft));
+  setCollisionEditorEnabled(true);
+  assert.strictEqual(globalThis.localStorage.getItem(draftKey), null, 'Szkic bez baseSignature musi zostac usuniety z localStorage');
+  assert.strictEqual(collisionEditorState.lastStatusMsg, 'WYCZYSZCZONO STARY SZKIC');
+  assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === l1.id), false, 'Po odrzuceniu starego szkicu nie wolno dodawac starych obiektow');
+
+  // 11C. Auto-uniewaznianie szkicu po zmianie bazowego layout.js (niezgodne baseSignature)
+  setCollisionEditorEnabled(false);
+  switchArena('ARENA_2', null, []);
+  onCollisionEditorArenaSwitch();
+  const staleDraft = { ...legacyDraft, baseSignature: '999:deadbeef' };
+  globalThis.localStorage.setItem(draftKey, JSON.stringify(staleDraft));
+  setCollisionEditorEnabled(true);
+  assert.strictEqual(globalThis.localStorage.getItem(draftKey), null, 'Szkic z niezgodna sygnatura musi zostac usuniety z localStorage');
+  assert.strictEqual(collisionEditorState.lastStatusMsg, 'WYCZYSZCZONO STARY SZKIC');
+  assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === l1.id), false, 'Po uniewaznieniu nieaktualnego szkicu nie wolno nakladac duplikatow');
 
   console.log('--- TEST 12: Czyszczenie zapisu szkicu (clearCollisionDraft) ---');
   assert.strictEqual(clearCollisionDraft('ARENA_2'), true);

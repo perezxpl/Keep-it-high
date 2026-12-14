@@ -72,7 +72,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
 
 function flushDraftSave() {
   if (_draftSaveTimer) { clearTimeout(_draftSaveTimer); _draftSaveTimer = null; }
-  saveCollisionDraft(getActiveCollisionArenaKey(), getActivePlatformsList(), collisionEditorState.dirtyIds, { readCollisionFlags, getPlatformKey });
+  saveCollisionDraft(getActiveCollisionArenaKey(), getActivePlatformsList(), collisionEditorState.dirtyIds, { readCollisionFlags, getPlatformKey, baselines: _baselines });
 }
 
 function scheduleDraftSave(immediate = false) {
@@ -84,7 +84,7 @@ function scheduleDraftSave(immediate = false) {
 function restoreActiveCollisionDraft() {
   return restoreCollisionDraft(getActiveCollisionArenaKey(), {
     getActivePlatformsList, findPlatformByKey, getPlatformKey, applyCollisionFlags,
-    recomputePolygonBounds, syncCustomGeometry, syncPhysicsProvider, ensureBaselinesForArena, state: collisionEditorState
+    recomputePolygonBounds, syncCustomGeometry, syncPhysicsProvider, ensureBaselinesForArena, baselines: _baselines, state: collisionEditorState
   });
 }
 
@@ -1274,9 +1274,9 @@ export function setCollisionEditorEnabled(flag) {
     collisionEditorState.previewEnabled = true; collisionEditorState.sessionFrozen = true; setArena1DebugCollisions(true);
     const curKey = getActiveCollisionArenaKey(), list = getActivePlatformsList();
     if (_draftRestoredForArena !== curKey && collisionEditorState.dirtyIds.size === 0 && !list.some(p => p && (p.isCustomDrawn || p.deletedByEditor))) {
-      const restored = restoreActiveCollisionDraft();
-      _draftRestoredForArena = curKey;
-      if (restored > 0) collisionEditorState.lastStatusMsg = `PRZYWROCONO SZKIC (${restored})`;
+      const res = restoreActiveCollisionDraft(); _draftRestoredForArena = curKey;
+      if (res?.invalidatedStale) collisionEditorState.lastStatusMsg = 'WYCZYSZCZONO STARY SZKIC';
+      else if (res?.restoredCount > 0) collisionEditorState.lastStatusMsg = `PRZYWROCONO SZKIC (${res.restoredCount})`;
     }
     ensureToolbarDOM(); attachCanvasListeners(); applyBotAndPlayerProtection(collisionEditorState.freeCamera);
   } else {

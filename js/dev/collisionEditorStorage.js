@@ -14,6 +14,34 @@ export function getCollisionDraftStorageKey(arenaKey) {
   return `${DRAFT_KEY_PREFIX}${String(arenaKey || 'ARENA_2').trim().toUpperCase()}`;
 }
 
+export function computeArenaBaseLayoutSignature(platformsList, opts = {}) {
+  const list = Array.isArray(platformsList) ? platformsList : [];
+  const normKey = opts.arenaKey ? String(opts.arenaKey).trim().toUpperCase() : '';
+  const baselines = opts.baselines instanceof Map ? opts.baselines : null;
+  const getPlatformKey = opts.getPlatformKey || ((plat, idx) => (plat && plat.id) ? String(plat.id) : `plat_${idx}`);
+  const parts = [];
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    if (!p || p.isCustomDrawn) continue;
+    const key = getPlatformKey(p, i);
+    const base = (baselines && normKey) ? baselines.get(`${normKey}:${key}`) : null;
+    const src = base || p;
+    const x = Math.round(Number(src.x) || 0);
+    const y = Math.round(Number(src.y) || 0);
+    const w = Math.round(Number(src.w ?? src.width ?? 0));
+    const h = Math.round(Number(src.h ?? src.height ?? 0));
+    const nPts = Array.isArray(src.polygon) ? src.polygon.length : 0;
+    parts.push(`${key}:${x},${y},${w},${h},${nPts}`);
+  }
+  const raw = parts.join(';');
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return `${parts.length}:${hash.toString(16).padStart(8, '0')}`;
+}
+
 function getSafeStorage() {
   try {
     if (typeof localStorage === 'undefined' || !localStorage) return null;
@@ -127,9 +155,15 @@ export function saveCollisionDraft(arenaKey, platformsList, dirtyIds, helpers = 
   }
 
   try {
+    const baseSignature = computeArenaBaseLayoutSignature(list, {
+      arenaKey: normKey,
+      baselines: helpers.baselines,
+      getPlatformKey
+    });
     const payload = {
       version: 1,
       arenaKey: normKey,
+      baseSignature,
       savedAt: Date.now(),
       customObjects,
       modifiedExisting,
@@ -155,16 +189,18 @@ function updateSeqFromId(state, id) {
 
 export function restoreCollisionDraft(arenaKey, helpers) {
   const draft = loadCollisionDraft(arenaKey);
-  if (!draft) return 0;
+  if (!draft) return { restoredCount: 0, invalidatedStale: false };
 
   const {
     getActivePlatformsList,
     findPlatformByKey,
+    getPlatformKey,
     applyCollisionFlags,
     recomputePolygonBounds,
     syncCustomGeometry,
     syncPhysicsProvider,
     ensureBaselinesForArena,
+    baselines,
     state
   } = helpers;
 
@@ -173,6 +209,12 @@ export function restoreCollisionDraft(arenaKey, helpers) {
   }
 
   const list = getActivePlatformsList();
+  const currentSignature = computeArenaBaseLayoutSignature(list, { arenaKey, baselines, getPlatformKey });
+  if (!draft.baseSignature || draft.baseSignature !== currentSignature) {
+    clearCollisionDraft(arenaKey);
+    return { restoredCount: 0, invalidatedStale: true };
+  }
+
   let restoredCount = 0;
 
   if (Array.isArray(draft.deletedExistingIds)) {
@@ -318,7 +360,7 @@ export function restoreCollisionDraft(arenaKey, helpers) {
   if (restoredCount > 0 && typeof syncPhysicsProvider === 'function') {
     syncPhysicsProvider();
   }
-  return restoredCount;
+  return { restoredCount, invalidatedStale: false };
 }
 
 export function createExportModalController({ getActiveArenaKey, generateAgentLog, exportCoords, getDirtyCount, onCopied }) {
