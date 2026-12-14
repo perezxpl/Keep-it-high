@@ -632,14 +632,18 @@ function drawV8ValveIndicators(ctx, valveStates, b) {
   }
 }
 
+function resolveKitbashAtlasImg(atlasName) {
+  if (atlasName === 'kitbash_pipes_damaged') {
+    return isImgReady(_pipeAssets.kitbashDamaged) ? _pipeAssets.kitbashDamaged : null;
+  }
+  if (atlasName === 'kitbash_pipes_fittings') {
+    return isImgReady(_pipeAssets.kitbashFittings) ? _pipeAssets.kitbashFittings : null;
+  }
+  return isImgReady(_pipeAssets.kitbashBasic) ? _pipeAssets.kitbashBasic : null;
+}
+
 function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
   if (!props || props.length === 0) return;
-  const imgB = _pipeAssets.kitbashBasic;
-  const imgD = _pipeAssets.kitbashDamaged;
-  const imgF = _pipeAssets.kitbashFittings;
-  const hasB = isImgReady(imgB);
-  const hasD = isImgReady(imgD);
-  const hasF = isImgReady(imgF);
 
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
@@ -651,16 +655,44 @@ function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
     const frame = getKitbashSpriteFrame(p.sprite, p.rot, p.flipX);
     if (!frame) continue;
 
-    const atlasImg = def.atlas === 'kitbash_pipes_damaged'
-      ? (hasD ? imgD : null)
-      : (def.atlas === 'kitbash_pipes_fittings'
-        ? (hasF ? imgF : null)
-        : (hasB ? imgB : null));
+    if (targetLayer !== 'foreground' && def.backSprite) {
+      const backDef = getKitbashSpriteDef(def.backSprite);
+      const backFrame = backDef ? getKitbashSpriteFrame(def.backSprite, p.rot, p.flipX) : null;
+      const backImg = backDef ? resolveKitbashAtlasImg(backDef.atlas) : null;
+      if (backImg && backFrame) {
+        ctx.drawImage(backImg, backFrame.sx, backFrame.sy, backFrame.sw, backFrame.sh, p.x, p.y, p.w, p.h);
+      }
+    }
+
+    const atlasImg = resolveKitbashAtlasImg(def.atlas);
     if (atlasImg) {
       ctx.drawImage(atlasImg, frame.sx, frame.sy, frame.sw, frame.sh, p.x, p.y, p.w, p.h);
     } else {
       const baseC = targetLayer === 'plan2' ? '#2c3833' : (targetLayer === 'foreground' ? '#473b31' : '#5a4a3c');
       drawFallbackCastIronRect(ctx, p.x, p.y, p.w, p.h, baseC, '#8c755e', '#171310', p.h > p.w);
+    }
+  }
+}
+
+function drawArena2KitbashForegroundBacks(ctx, props, b) {
+  if (!props || props.length === 0) return;
+
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || p.layer !== 'foreground') continue;
+    if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
+
+    const def = getKitbashSpriteDef(p.sprite);
+    if (!def || !def.backSprite) continue;
+
+    const backDef = getKitbashSpriteDef(def.backSprite);
+    if (!backDef) continue;
+    const backFrame = getKitbashSpriteFrame(def.backSprite, p.rot, p.flipX);
+    if (!backFrame) continue;
+
+    const backImg = resolveKitbashAtlasImg(backDef.atlas);
+    if (backImg) {
+      ctx.drawImage(backImg, backFrame.sx, backFrame.sy, backFrame.sw, backFrame.sh, p.x, p.y, p.w, p.h);
     }
   }
 }
@@ -1271,6 +1303,7 @@ export function drawArena2Architecture(ctx, camera) {
     }
 
     drawArena2KitbashLayer(ctx, kitbashProps, 'plan1', b);
+    drawArena2KitbashForegroundBacks(ctx, kitbashProps, b);
     if (!hideLegacy) {
       drawV8Plan1PipesAndFloor(ctx, ARENA_2_LABYRINTH_V8.plan1Pipes, b);
       drawV8Fittings(ctx, ARENA_2_LABYRINTH_V8.fittings, b);

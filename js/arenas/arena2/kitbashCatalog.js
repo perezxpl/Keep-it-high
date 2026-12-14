@@ -17,9 +17,9 @@ export const KITBASH_ATLAS_INFO = {
     "bytes": 675638
   },
   "kitbash_pipes_damaged": {
-    "width": 1939,
-    "height": 1232,
-    "bytes": 432802
+    "width": 1927,
+    "height": 1762,
+    "bytes": 473474
   },
   "kitbash_pipes_fittings": {
       "width": 1992,
@@ -197,57 +197,102 @@ export const KITBASH_SPRITES = {
   "cu_rupture_end": {
     "id": "cu_rupture_end", "label": "Miedz Peknieta", "group": "USZKODZONE",
     "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 336, "defaultH": 96,
+    "backSprite": "cu_rupture_end_back",
     "frames": {
-      "0": { "sx": 4, "sy": 984, "sw": 420, "sh": 120 },
-      "0_fx": { "sx": 428, "sy": 984, "sw": 420, "sh": 120 },
-      "90": { "sx": 548, "sy": 4, "sw": 120, "sh": 420 },
-      "90_fx": { "sx": 672, "sy": 4, "sw": 120, "sh": 420 },
-      "180": { "sx": 852, "sy": 984, "sw": 420, "sh": 120 },
-      "180_fx": { "sx": 1276, "sy": 984, "sw": 420, "sh": 120 },
-      "270": { "sx": 796, "sy": 4, "sw": 120, "sh": 420 },
-      "270_fx": { "sx": 920, "sy": 4, "sw": 120, "sh": 420 }
+      "0": { "sx": 4, "sy": 852, "sw": 420, "sh": 120 },
+      "0_fx": { "sx": 428, "sy": 852, "sw": 420, "sh": 120 },
+      "90": { "sx": 4, "sy": 4, "sw": 120, "sh": 420 },
+      "90_fx": { "sx": 128, "sy": 4, "sw": 120, "sh": 420 },
+      "180": { "sx": 852, "sy": 852, "sw": 420, "sh": 120 },
+      "180_fx": { "sx": 1276, "sy": 852, "sw": 420, "sh": 120 },
+      "270": { "sx": 252, "sy": 4, "sw": 120, "sh": 420 },
+      "270_fx": { "sx": 376, "sy": 4, "sw": 120, "sh": 420 }
+    }
+  },
+  "cu_rupture_end_back": {
+    "id": "cu_rupture_end_back", "label": "Miedz Peknieta (Tlo)", "group": "USZKODZONE",
+    "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 336, "defaultH": 96,
+    "frames": {
+      "0": { "sx": 4, "sy": 976, "sw": 420, "sh": 120 },
+      "0_fx": { "sx": 428, "sy": 976, "sw": 420, "sh": 120 },
+      "90": { "sx": 500, "sy": 4, "sw": 120, "sh": 420 },
+      "90_fx": { "sx": 624, "sy": 4, "sw": 120, "sh": 420 },
+      "180": { "sx": 852, "sy": 976, "sw": 420, "sh": 120 },
+      "180_fx": { "sx": 1276, "sy": 976, "sw": 420, "sh": 120 },
+      "270": { "sx": 748, "sy": 4, "sw": 120, "sh": 420 },
+      "270_fx": { "sx": 872, "sy": 4, "sw": 120, "sh": 420 }
     }
   },
   "cu_breach_top": {
     "id": "cu_breach_top", "label": "Miedz Dziura Gora", "group": "USZKODZONE",
     "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 335, "defaultH": 103,
+    "backSprite": "cu_breach_top_back",
     "frames": {
-      "0": { "sx": 4, "sy": 851, "sw": 419, "sh": 129 },
-      "0_fx": { "sx": 427, "sy": 851, "sw": 419, "sh": 129 },
-      "90": { "sx": 1540, "sy": 4, "sw": 129, "sh": 419 },
-      "90_fx": { "sx": 1673, "sy": 4, "sw": 129, "sh": 419 },
-      "180": { "sx": 850, "sy": 851, "sw": 419, "sh": 129 },
-      "180_fx": { "sx": 1273, "sy": 851, "sw": 419, "sh": 129 },
-      "270": { "sx": 1806, "sy": 4, "sw": 129, "sh": 419 },
+      "0": { "sx": 4, "sy": 1100, "sw": 419, "sh": 129 },
+      "0_fx": { "sx": 427, "sy": 1100, "sw": 419, "sh": 129 },
+      "90": { "sx": 996, "sy": 4, "sw": 129, "sh": 419 },
+      "90_fx": { "sx": 1129, "sy": 4, "sw": 129, "sh": 419 },
+      "180": { "sx": 850, "sy": 1100, "sw": 419, "sh": 129 },
+      "180_fx": { "sx": 1273, "sy": 1100, "sw": 419, "sh": 129 },
+      "270": { "sx": 1262, "sy": 4, "sw": 129, "sh": 419 },
+      "270_fx": { "sx": 1395, "sy": 4, "sw": 129, "sh": 419 }
+    }
+  },
+  "cu_breach_top_back": {
+    "id": "cu_breach_top_back", "label": "Miedz Dziura Gora (Tlo)", "group": "USZKODZONE",
+    "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 335, "defaultH": 103,
+    "frames": {
+      "0": { "sx": 4, "sy": 1233, "sw": 419, "sh": 129 },
+      "0_fx": { "sx": 427, "sy": 1233, "sw": 419, "sh": 129 },
+      "90": { "sx": 1528, "sy": 4, "sw": 129, "sh": 419 },
+      "90_fx": { "sx": 1661, "sy": 4, "sw": 129, "sh": 419 },
+      "180": { "sx": 850, "sy": 1233, "sw": 419, "sh": 129 },
+      "180_fx": { "sx": 1273, "sy": 1233, "sw": 419, "sh": 129 },
+      "270": { "sx": 1794, "sy": 4, "sw": 129, "sh": 419 },
       "270_fx": { "sx": 4, "sy": 428, "sw": 129, "sh": 419 }
     }
   },
   "cu_breach_bot": {
     "id": "cu_breach_bot", "label": "Miedz Dziura Dol", "group": "USZKODZONE",
     "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 336, "defaultH": 105,
+    "backSprite": "cu_breach_bot_back",
     "frames": {
-      "0": { "sx": 137, "sy": 428, "sw": 420, "sh": 132 },
-      "0_fx": { "sx": 561, "sy": 428, "sw": 420, "sh": 132 },
-      "90": { "sx": 4, "sy": 4, "sw": 132, "sh": 420 },
-      "90_fx": { "sx": 140, "sy": 4, "sw": 132, "sh": 420 },
-      "180": { "sx": 985, "sy": 428, "sw": 420, "sh": 132 },
-      "180_fx": { "sx": 1409, "sy": 428, "sw": 420, "sh": 132 },
-      "270": { "sx": 276, "sy": 4, "sw": 132, "sh": 420 },
-      "270_fx": { "sx": 412, "sy": 4, "sw": 132, "sh": 420 }
+      "0": { "sx": 4, "sy": 1366, "sw": 420, "sh": 132 },
+      "0_fx": { "sx": 428, "sy": 1366, "sw": 420, "sh": 132 },
+      "90": { "sx": 137, "sy": 428, "sw": 132, "sh": 420 },
+      "90_fx": { "sx": 273, "sy": 428, "sw": 132, "sh": 420 },
+      "180": { "sx": 852, "sy": 1366, "sw": 420, "sh": 132 },
+      "180_fx": { "sx": 1276, "sy": 1366, "sw": 420, "sh": 132 },
+      "270": { "sx": 409, "sy": 428, "sw": 132, "sh": 420 },
+      "270_fx": { "sx": 545, "sy": 428, "sw": 132, "sh": 420 }
+    }
+  },
+  "cu_breach_bot_back": {
+    "id": "cu_breach_bot_back", "label": "Miedz Dziura Dol (Tlo)", "group": "USZKODZONE",
+    "defaultLayer": "plan1", "atlas": "kitbash_pipes_damaged", "defaultW": 336, "defaultH": 105,
+    "frames": {
+      "0": { "sx": 4, "sy": 1502, "sw": 420, "sh": 132 },
+      "0_fx": { "sx": 428, "sy": 1502, "sw": 420, "sh": 132 },
+      "90": { "sx": 681, "sy": 428, "sw": 132, "sh": 420 },
+      "90_fx": { "sx": 817, "sy": 428, "sw": 132, "sh": 420 },
+      "180": { "sx": 852, "sy": 1502, "sw": 420, "sh": 132 },
+      "180_fx": { "sx": 1276, "sy": 1502, "sw": 420, "sh": 132 },
+      "270": { "sx": 953, "sy": 428, "sw": 132, "sh": 420 },
+      "270_fx": { "sx": 1089, "sy": 428, "sw": 132, "sh": 420 }
     }
   },
   "st_rupture_end": {
     "id": "st_rupture_end", "label": "Stal Peknieta", "group": "USZKODZONE",
     "defaultLayer": "plan2", "atlas": "kitbash_pipes_damaged", "defaultW": 336, "defaultH": 96,
     "frames": {
-      "0": { "sx": 4, "sy": 1108, "sw": 420, "sh": 120 },
-      "0_fx": { "sx": 428, "sy": 1108, "sw": 420, "sh": 120 },
-      "90": { "sx": 1044, "sy": 4, "sw": 120, "sh": 420 },
-      "90_fx": { "sx": 1168, "sy": 4, "sw": 120, "sh": 420 },
-      "180": { "sx": 852, "sy": 1108, "sw": 420, "sh": 120 },
-      "180_fx": { "sx": 1276, "sy": 1108, "sw": 420, "sh": 120 },
-      "270": { "sx": 1292, "sy": 4, "sw": 120, "sh": 420 },
-      "270_fx": { "sx": 1416, "sy": 4, "sw": 120, "sh": 420 }
+      "0": { "sx": 4, "sy": 1638, "sw": 420, "sh": 120 },
+      "0_fx": { "sx": 428, "sy": 1638, "sw": 420, "sh": 120 },
+      "90": { "sx": 1225, "sy": 428, "sw": 120, "sh": 420 },
+      "90_fx": { "sx": 1349, "sy": 428, "sw": 120, "sh": 420 },
+      "180": { "sx": 852, "sy": 1638, "sw": 420, "sh": 120 },
+      "180_fx": { "sx": 1276, "sy": 1638, "sw": 420, "sh": 120 },
+      "270": { "sx": 1473, "sy": 428, "sw": 120, "sh": 420 },
+      "270_fx": { "sx": 1597, "sy": 428, "sw": 120, "sh": 420 }
     }
   },
   "cu_weld_ring": {

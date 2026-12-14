@@ -834,7 +834,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   for (const cid of expectedIds) {
     assert.ok(KITBASH_SPRITES[cid], `Brak nowego modulu ${cid}`);
   }
-  assert.strictEqual(ARENA2_VISUAL_PROPS.length, 0, 'Arena musi byc oczyszczona z poprzednich rur (ARENA2_VISUAL_PROPS === [])');
+  assert.ok(ARENA2_VISUAL_PROPS.length >= 178, 'ARENA2_VISUAL_PROPS musi zawierac zapisane propy areny');
   for (const sid of KITBASH_SPRITE_ORDER) {
     assert.ok(KITBASH_SPRITES[sid], `Brak definicji ${sid}`);
     for (const rot of [0, 90, 180, 270]) {
@@ -848,7 +848,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
   setArena2PipeAssetsForTest({
     kitbashBasic: makeMockImg(2016, 1933, 'assets/arena2/kitbash_pipes_basic.webp'),
-    kitbashDamaged: makeMockImg(1939, 1232, 'assets/arena2/kitbash_pipes_damaged.webp'),
+    kitbashDamaged: makeMockImg(1927, 1762, 'assets/arena2/kitbash_pipes_damaged.webp'),
     kitbashFittings: makeMockImg(1992, 463, 'assets/arena2/kitbash_pipes_fittings.webp')
   });
   const stKit = getArena2PipeAssetsStatus();
@@ -874,7 +874,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   arena2.drawBackground(bgKitSpy.ctx, camKit);
   assert.strictEqual(bgKitSpy.counts.save, bgKitSpy.counts.restore);
   assert.strictEqual(bgKitSpy.counts.non9ArgDrawImage, 0);
-  assert.strictEqual(bgKitSpy.counts.drawImage, 9, 'arena2_bg (1) + plan2 (2) + plan1 (6) musza rysowac dokladnie 9 obrazow');
+  assert.strictEqual(bgKitSpy.counts.drawImage, 11, 'arena2_bg (1) + plan2 (2) + plan1 (6) + plan1 backSprite (2) musza rysowac dokladnie 11 obrazow');
   assert.strictEqual(bgKitSpy.counts.rotate, 0, 'ZERO ctx.rotate() przy rysowaniu kitbash');
   assert.strictEqual(bgKitSpy.counts.clip, 0, 'ZERO ctx.clip() przy rysowaniu kitbash');
   assert.strictEqual(bgKitSpy.counts.createPattern + bgKitSpy.counts.createRadialGradient + bgKitSpy.counts.createLinearGradient + bgKitSpy.getBadGpu(), 0);
@@ -925,6 +925,108 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   propEditorState.undoStack.length = 0;
   propEditorState.redoStack.length = 0;
   console.log('PASS: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), culling, GPU 0 rotate/clip oraz propEditor zaliczone.');
+}
+
+console.log('--- TEST 21: Dwuwarstwowe dziury w rurach tunelowych (FRONT + BACK) bez zmiany visualProps.js ---');
+{
+  const breachPairs = [
+    ['cu_breach_top', 'cu_breach_top_back'],
+    ['cu_breach_bot', 'cu_breach_bot_back'],
+    ['cu_rupture_end', 'cu_rupture_end_back']
+  ];
+  for (const [frontId, backId] of breachPairs) {
+    assert.strictEqual(KITBASH_SPRITES[frontId].backSprite, backId, `${frontId} musi miec backSprite=${backId}`);
+    assert.ok(KITBASH_SPRITES[backId], `Brak definicji ${backId} w KITBASH_SPRITES`);
+    assert.strictEqual(KITBASH_SPRITE_ORDER.includes(backId), false, `${backId} nie moze zasmiecac KITBASH_SPRITE_ORDER`);
+    for (const rot of [0, 90, 180, 270]) {
+      for (const fx of [false, true]) {
+        const fr = getKitbashSpriteFrame(backId, rot, fx);
+        assert.ok(fr && fr.sw > 0 && fr.sh > 0, `Brak klatki ${backId} rot=${rot} fx=${fx}`);
+      }
+    }
+  }
+
+  const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
+  setArena2PipeAssetsForTest({
+    kitbashBasic: makeMockImg(2016, 1933, 'assets/arena2/kitbash_pipes_basic.webp'),
+    kitbashDamaged: makeMockImg(1927, 1762, 'assets/arena2/kitbash_pipes_damaged.webp'),
+    kitbashFittings: makeMockImg(1992, 463, 'assets/arena2/kitbash_pipes_fittings.webp')
+  });
+
+  setArena2VisualPropsForTest([
+    { id: 'fg_bt', name: 'FG Breach Top', sprite: 'cu_breach_top', layer: 'foreground', x: 300, y: 400, w: 472, h: 230, rot: 0, flipX: false },
+    { id: 'fg_bb', name: 'FG Breach Bot', sprite: 'cu_breach_bot', layer: 'foreground', x: 800, y: 400, w: 483, h: 223, rot: 90, flipX: true },
+    { id: 'fg_re', name: 'FG Rupture End', sprite: 'cu_rupture_end', layer: 'foreground', x: 1300, y: 400, w: 202, h: 205, rot: 180, flipX: false }
+  ], true);
+
+  const makeRecordingGpuSpy = () => {
+    const spy = makeGpuSpy();
+    const calls = [];
+    const origDrawImage = spy.ctx.drawImage;
+    spy.ctx.drawImage = (...args) => {
+      origDrawImage(...args);
+      calls.push(args);
+    };
+    return { ...spy, calls };
+  };
+
+  const camSplit = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const bgSpy = makeRecordingGpuSpy();
+  arena2.drawBackground(bgSpy.ctx, camSplit);
+  assert.strictEqual(bgSpy.counts.clip, 0, 'ZERO ctx.clip() w drawArena2Architecture');
+  assert.strictEqual(bgSpy.counts.rotate, 0, 'ZERO ctx.rotate() w drawArena2Architecture');
+  assert.strictEqual(bgSpy.counts.non9ArgDrawImage, 0);
+  assert.strictEqual(bgSpy.getBadGpu(), 0);
+
+  const expectedBackFrames = [
+    getKitbashSpriteFrame('cu_breach_top_back', 0, false),
+    getKitbashSpriteFrame('cu_breach_bot_back', 90, true),
+    getKitbashSpriteFrame('cu_rupture_end_back', 180, false)
+  ];
+  const expectedFrontFrames = [
+    getKitbashSpriteFrame('cu_breach_top', 0, false),
+    getKitbashSpriteFrame('cu_breach_bot', 90, true),
+    getKitbashSpriteFrame('cu_rupture_end', 180, false)
+  ];
+
+  for (const bf of expectedBackFrames) {
+    assert.ok(
+      bgSpy.calls.some(a => a[1] === bf.sx && a[2] === bf.sy && a[3] === bf.sw && a[4] === bf.sh),
+      `drawArena2Architecture musi narysowac tylna klatke (${bf.sx},${bf.sy},${bf.sw},${bf.sh})`
+    );
+  }
+  for (const ff of expectedFrontFrames) {
+    assert.strictEqual(
+      bgSpy.calls.some(a => a[1] === ff.sx && a[2] === ff.sy && a[3] === ff.sw && a[4] === ff.sh),
+      false,
+      `drawArena2Architecture nie moze rysowac przedniej klatki foreground (${ff.sx},${ff.sy})`
+    );
+  }
+
+  const fgSpy = makeRecordingGpuSpy();
+  arena2.draw(fgSpy.ctx, camSplit);
+  assert.strictEqual(fgSpy.counts.clip, 0, 'ZERO ctx.clip() w drawArena2Foreground');
+  assert.strictEqual(fgSpy.counts.rotate, 0, 'ZERO ctx.rotate() w drawArena2Foreground');
+  assert.strictEqual(fgSpy.counts.non9ArgDrawImage, 0);
+  assert.strictEqual(fgSpy.getBadGpu(), 0);
+  assert.strictEqual(fgSpy.calls.length, 3, 'drawArena2Foreground musi narysowac dokladnie 3 przednie klatki');
+
+  for (const ff of expectedFrontFrames) {
+    assert.ok(
+      fgSpy.calls.some(a => a[1] === ff.sx && a[2] === ff.sy && a[3] === ff.sw && a[4] === ff.sh),
+      `drawArena2Foreground musi narysowac przednia klatke (${ff.sx},${ff.sy},${ff.sw},${ff.sh})`
+    );
+  }
+  for (const bf of expectedBackFrames) {
+    assert.strictEqual(
+      fgSpy.calls.some(a => a[1] === bf.sx && a[2] === bf.sy && a[3] === bf.sw && a[4] === bf.sh),
+      false,
+      `drawArena2Foreground nie moze rysowac tylnej klatki (${bf.sx},${bf.sy})`
+    );
+  }
+
+  setArena2VisualPropsForTest(null);
+  console.log('PASS: Dwuwarstwowe dziury (BACK w architecture, FRONT w foreground, 0 clip/rotate) zaliczone.');
 }
 
 clearFlamethrowerState();
