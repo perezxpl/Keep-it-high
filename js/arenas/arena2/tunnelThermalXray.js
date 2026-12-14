@@ -3,9 +3,10 @@
 // Low-res bufor 44x44 (naturalny blur bez ctx.filter/shadowBlur), 0 broni, 0 EMOJIS.
 // =========================================================================
 
-import { ARENA_2_LABYRINTH_V8 } from './layout.js';
+import { ARENA_2_LABYRINTH_V8, ARENA_2_TUNNEL_INTERIOR_ZONES } from './layout.js';
 import { getKitbashSpriteDef } from './kitbashCatalog.js';
 import { solve2BoneIK } from '../../player/ik.js';
+import { pointInPolygon } from '../../obstacles/polygonCollision.js';
 
 const THERMAL_BUF_SIZE = 44;
 const THERMAL_WORLD_SPAN = 140;
@@ -103,6 +104,30 @@ export function transformNormRectByProp(norm, prop, out = _holeRect) {
   return out;
 }
 
+export function isPointInsideArena2TunnelCollisionInterior(cx, cy, zones = ARENA_2_TUNNEL_INTERIOR_ZONES) {
+  if (!zones || typeof cx !== 'number' || typeof cy !== 'number') return false;
+  const rects = zones.rects;
+  if (Array.isArray(rects)) {
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) {
+        return true;
+      }
+    }
+  }
+  const elbows = zones.elbows;
+  if (Array.isArray(elbows)) {
+    for (let i = 0; i < elbows.length; i++) {
+      const e = elbows[i];
+      if (cx < e.minX || cx > e.maxX || cy < e.minY || cy > e.maxY) continue;
+      if (pointInPolygon(cx, cy, e.polygon)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function isPointOccludedByForegroundProps(cx, cy, props) {
   if (!Array.isArray(props) || props.length === 0) return false;
 
@@ -122,6 +147,33 @@ export function isPointOccludedByForegroundProps(cx, cy, props) {
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
     if (!p || p.layer !== 'foreground') continue;
+    if (p.sprite === 'cu_weld_ring' || p.sprite === 'st_weld_ring' || p.sprite === 'weld_ring') continue;
+
+    if (p.sprite === 'cu_elbow' || p.sprite === 'st_elbow') {
+      if (p.w <= 0 || p.h <= 0) continue;
+      const rx = (cx - p.x) / p.w;
+      const ry = (cy - p.y) / p.h;
+      if (rx < 0 || rx > 1 || ry < 0 || ry > 1) continue;
+      const normRot = ((Math.round(Number(p.rot) || 0) % 360) + 360) % 360;
+      let nu, nv;
+      if (normRot === 90) {
+        nu = ry; nv = 1 - rx;
+      } else if (normRot === 180) {
+        nu = 1 - rx; nv = 1 - ry;
+      } else if (normRot === 270) {
+        nu = 1 - ry; nv = rx;
+      } else {
+        nu = rx; nv = ry;
+      }
+      const u = p.flipX ? (1 - nu) : nu;
+      const v = nv;
+      const r = Math.hypot(u, 1 - v);
+      if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && r >= 0.35 && r <= 1.03) {
+        return true;
+      }
+      continue;
+    }
+
     const insetX = p.w >= p.h ? Math.min(12, p.w * 0.25) : Math.min(4, p.w * 0.15);
     const insetY = p.h > p.w ? Math.min(12, p.h * 0.25) : Math.min(4, p.h * 0.15);
     if (cx >= p.x + insetX && cx <= p.x + p.w - insetX && cy >= p.y + insetY && cy <= p.y + p.h - insetY) {
@@ -410,7 +462,7 @@ export function updateAndDrawArena2ThermalXray(ctx, lp, kitbashProps, hideLegacy
   const torsoCy = lp.y + rawH * 0.45;
 
   const isOccluded = (hideLegacy && Array.isArray(kitbashProps) && kitbashProps.length > 0)
-    ? isPointOccludedByForegroundProps(cx, torsoCy, kitbashProps)
+    ? (isPointInsideArena2TunnelCollisionInterior(cx, torsoCy) && isPointOccludedByForegroundProps(cx, torsoCy, kitbashProps))
     : isEntityInsideArena2Tunnel(lp, ARENA_2_LABYRINTH_V8.tunnelSegments);
 
   if (hideLegacy && Array.isArray(kitbashProps) && kitbashProps.length > 0) {

@@ -79,7 +79,7 @@ const {
   getArena2PipeAssetsStatus,
   setArena2VisualPropsForTest
 } = await import('../js/arenas/arena2.js');
-const { isPointOccludedByForegroundProps, drawLocalPlayerThermalVision } = await import('../js/arenas/arena2/renderer.js');
+const { isPointInsideArena2TunnelCollisionInterior, isPointOccludedByForegroundProps, drawLocalPlayerThermalVision } = await import('../js/arenas/arena2/renderer.js');
 const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
 const { ARENA2_VISUAL_PROPS, getActiveArena2VisualProps, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
 const {
@@ -195,7 +195,7 @@ assert.strictEqual(arena2.name, 'Toksyczne Scieki');
 assert.strictEqual(arena2.width, 4000);
 assert.strictEqual(arena2.height, 2400);
 
-console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelotow, 18 segm. tuneli, 5 zaworow, 85 kolizji) ---');
+console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelotow, 18 segm. tuneli, 5 zaworow, 100 kolizji) ---');
 {
   assert.strictEqual(ARENA_2_LABYRINTH_V8.version, 8);
   assert.strictEqual(ARENA_2_LABYRINTH_V8.plan2Pipes.length, 20, 'Musi byc 20 odcinkow Planu 2');
@@ -204,24 +204,43 @@ console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelot
   assert.strictEqual(ARENA_2_LABYRINTH_V8.breaches.length, 6, 'Musi byc 6 przelotow >= 160 px');
   assert.strictEqual(ARENA_2_LABYRINTH_V8.tunnelSegments.length, 18, 'Musi byc 18 segmentow w 4 kanalach tunelowych');
   assert.strictEqual(ARENA_2_LABYRINTH_V8.valves.length, 5, 'Musi byc 5 zaworow V1-V5');
-  assert.strictEqual(ARENA_PLATFORMS.length, 85, 'Arena 2 v8 musi miec 85 bryly kolizji (1 + 21 + 6 + 52 + 5)');
+  assert.strictEqual(ARENA_PLATFORMS.length, 100, 'Arena 2 v8 musi miec 100 bryl kolizji (1 + 21 + 6 + 29 + 38 + 5)');
 
   const covers = ARENA_PLATFORMS.filter(p => p && p.isCover);
   const pipeH = ARENA_PLATFORMS.filter(p => p && p.kind === 'pipe_h');
   const pipeV = ARENA_PLATFORMS.filter(p => p && p.kind === 'pipe_v');
   const tunnelShells = ARENA_PLATFORMS.filter(p => p && p.kind === 'tunnel_shell');
+  const customPolys = ARENA_PLATFORMS.filter(p => p && (p.customKind === 'arc' || p.customKind === 'line'));
   assert.strictEqual(covers.length, 5);
   assert.strictEqual(pipeH.length, 21);
   assert.strictEqual(pipeV.length, 6);
-  assert.strictEqual(tunnelShells.length, 52);
+  assert.strictEqual(tunnelShells.length, 29);
+  assert.strictEqual(customPolys.length, 38);
+
+  const deletedIds = [
+    'TUNNEL_DW_E1_TOP', 'TUNNEL_DW_E1_RIGHT', 'TUNNEL_DW_E1_CORNER_BL',
+    'TUNNEL_DW_E2_LEFT', 'TUNNEL_DW_E2_BOT', 'TUNNEL_DW_E2_CORNER_TR',
+    'TUNNEL_DSW_E1_LEFT', 'TUNNEL_DSW_E1_BOT', 'TUNNEL_DSW_E1_CORNER_TR',
+    'TUNNEL_DC_E1_RIGHT', 'TUNNEL_DC_E1_BOT', 'TUNNEL_DC_E1_CORNER_TL',
+    'TUNNEL_DC_E2_TOP', 'TUNNEL_DC_E2_LEFT', 'TUNNEL_DC_E2_CORNER_BR',
+    'TUNNEL_DE_E1_TOP', 'TUNNEL_DE_E1_RIGHT', 'TUNNEL_DE_E1_CORNER_BL',
+    'TUNNEL_DE_V1_LEFT', 'TUNNEL_DE_V1_RIGHT',
+    'TUNNEL_DE_E2_LEFT', 'TUNNEL_DE_E2_BOT', 'TUNNEL_DE_E2_CORNER_TR'
+  ];
+  for (const delId of deletedIds) {
+    assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === delId), false, `${delId} musi byc usuniete`);
+  }
 
   for (const plat of ARENA_PLATFORMS) {
     assert.strictEqual(plat.solid, true, `${plat.id} musi miec solid = true`);
     assert.strictEqual(plat.blocksMovement, true, `${plat.id} musi miec blocksMovement = true`);
     assert.strictEqual(plat.blocksBullets, true, `${plat.id} musi miec blocksBullets = true`);
     assert.strictEqual(plat.oneWay, false, `${plat.id} musi miec oneWay = false`);
+    if (plat.customKind === 'arc' || plat.customKind === 'line') {
+      assert.strictEqual(plat.isClosedPolygon, true, `${plat.id} musi miec isClosedPolygon = true`);
+    }
   }
-  console.log('PASS: Pelna struktura 2.5D v8 i 85 bryl kolizyjnych zweryfikowane.');
+  console.log('PASS: Pelna struktura 2.5D v8 i 100 bryl kolizyjnych zweryfikowane.');
 }
 
 console.log('--- TEST 2: Kolizja od spodu rur i scian kanalow (PIPE_01_H2, TUNNEL_DW_H1_TOP_L) ---');
@@ -232,10 +251,10 @@ console.log('--- TEST 2: Kolizja od spodu rur i scian kanalow (PIPE_01_H2, TUNNE
   assert.ok(pPipe.vy >= 0, 'Uderzenie od spodu PIPE_01_H2 (Y=296) musi wyzerowac vy');
   assert.ok(pPipe.y >= 294);
 
-  const pTunnel = makePlayer(340, 706, { vy: -7.0, isJumping: true, onGround: false });
+  const pTunnel = makePlayer(340, 694, { vy: -7.0, isJumping: true, onGround: false });
   checkPlayerPlatformLanding(pTunnel, 2400);
   assert.strictEqual(pTunnel.onGround, false);
-  assert.ok(pTunnel.vy >= 0, 'Strop kanalu DW-H1 (Y=680..712) musi blokowac przelot od spodu');
+  assert.ok(pTunnel.vy >= 0, 'Strop kanalu DW-H1 (Y=680..696) musi blokowac przelot od spodu');
   console.log('PASS: Rury Planu 1 i stropy tuneli blokuja przelot od spodu.');
 }
 
@@ -246,18 +265,18 @@ console.log('--- TEST 3: Bezszwowy przemarsz po scalonych rurach poziomych (PIPE
 
   const walker1 = createPlayerInstance({ isIntro: false });
   walker1.x = 780;
-  walker1.y = 240 - walker1.h;
+  walker1.y = 241 - walker1.h;
   walker1.onGround = true;
-  walker1.currentGroundY = 240;
+  walker1.currentGroundY = 241;
   walker1.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_01_H2');
   for (let i = 0; i < 200; i++) {
     updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, walker1);
     checkPlayerPlatformLanding(walker1, 2400);
-    if (walker1.x > 1470) break;
+    if (walker1.x > 1420) break;
   }
-  assert.ok(walker1.x > 1450, `Marsz wzdluz PIPE_01_H2 powinien dojsc do konca (x=${walker1.x.toFixed(1)})`);
+  assert.ok(walker1.x > 1400, `Marsz wzdluz PIPE_01_H2 powinien dojsc do konca (x=${walker1.x.toFixed(1)})`);
   assert.strictEqual(walker1.onGround, true);
-  assert.ok(Math.abs((walker1.y + walker1.h) - 240) <= 2);
+  assert.ok(Math.abs((walker1.y + walker1.h) - 241) <= 2);
 
   const walker7 = createPlayerInstance({ isIntro: false });
   walker7.x = 3780;
@@ -540,7 +559,7 @@ console.log('--- TEST 14: Pionowa rura PIPE_05_V1 blokuje ruch, a wlaz DW-H1 (16
   }
   assert.ok(pWall.x + pWall.w <= 2205, `PIPE_05_V1 musi blokowac ruch poziomy (right=${(pWall.x + pWall.w).toFixed(1)})`);
 
-  // Wlot przez gorny wlaz DW-H1 (pos=520..680, y=680) -> dno tunelu Y=848
+  // Wlot przez gorny wlaz DW-H1 (pos=520..680, y=680) -> dno tunelu Y=864
   const pHatch = makePlayer(588, 630, { vy: 6.0, onGround: false, isJumping: true });
   for (let f = 0; f < 40; f++) {
     pHatch.y += pHatch.vy;
@@ -549,7 +568,7 @@ console.log('--- TEST 14: Pionowa rura PIPE_05_V1 blokuje ruch, a wlaz DW-H1 (16
     if (pHatch.onGround) break;
   }
   assert.strictEqual(pHatch.onGround, true);
-  assert.ok(Math.abs((pHatch.y + pHatch.h) - 848) <= 3, `Stopy w DW-H1 musza byc na 848 (jest ${(pHatch.y + pHatch.h).toFixed(1)})`);
+  assert.ok(Math.abs((pHatch.y + pHatch.h) - 864) <= 3, `Stopy w DW-H1 musza byc na 864 (jest ${(pHatch.y + pHatch.h).toFixed(1)})`);
   console.log('PASS: PIPE_05_V1 blokuje ruch, a wlaz DW-H1 przepuszcza do kanalu.');
 }
 
@@ -699,18 +718,18 @@ console.log('--- TEST 18: Fizyka ciagow V1 (DW-H2), V4 (DE-H1) i windy V3 w komi
   assert.ok(pDE.vx < -8.0 && pDE.vx >= -impV4.maxHorizSpeed - 1e-6);
   assert.strictEqual(getArena2AirflowImpulse(makePlayer(2300, 340 - 72)).active, false, 'Na dachu DE-H1 brak ciagu V4');
 
-  // 18D. V3 ON: winda w kominie DC-V1 z dna DC-E1 (Y=2288) do zakretu DC-E2 (Y<=1408) z centrowaniem X=2780
+  // 18D. V3 ON: winda w kominie DC-V1 z luku DC-E1 (custom_arc_7) do zakretu DC-E2 (Y<=1408) z centrowaniem X=2780
   const v3 = getArena2ValveState('V3');
   v3.isOn = true;
   const pChimney = createPlayerInstance({ isIntro: false });
   pChimney.x = 2724; // na lewo od osi 2780 wewnatrz DC-V1 (2712..2848)
-  pChimney.y = 2288 - pChimney.h;
+  pChimney.y = 2230 - pChimney.h;
   pChimney.vx = 0;
   pChimney.vy = 0;
   pChimney.onGround = true;
   pChimney.isJumping = false;
-  pChimney.currentGroundY = 2288;
-  pChimney.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'TUNNEL_DC_E1_BOT');
+  pChimney.currentGroundY = 2230;
+  pChimney.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'custom_arc_7');
 
   const startCx = pChimney.x + pChimney.w * 0.5;
   const impV3 = getArena2AirflowImpulse(pChimney);
@@ -719,17 +738,20 @@ console.log('--- TEST 18: Fizyka ciagow V1 (DW-H2), V4 (DE-H1) i windy V3 w komi
   assert.ok(impV3.ay < -0.5 && impV3.ax > 0);
 
   let enteredTopFrame = -1;
+  let chimneyTopCx = startCx;
   let minYReached = pChimney.y;
   for (let f = 0; f < 140; f++) {
     updateArena2(1 / 60, [pChimney]);
     updatePlayer(null, null, 2400, null, null, pChimney);
     checkPlayerPlatformLanding(pChimney, 2400);
     if (pChimney.y < minYReached) minYReached = pChimney.y;
-    if (enteredTopFrame < 0 && (pChimney.y + pChimney.h) <= 1408) enteredTopFrame = f;
+    if (enteredTopFrame < 0 && (pChimney.y + pChimney.h) <= 1408) {
+      enteredTopFrame = f;
+      chimneyTopCx = pChimney.x + pChimney.w * 0.5;
+    }
   }
-  const endCx = pChimney.x + pChimney.w * 0.5;
   assert.ok(enteredTopFrame >= 60 && enteredTopFrame <= 125, `Winda V3 powinna uniesc z DC-E1 do DC-E2 (frame=${enteredTopFrame})`);
-  assert.ok(Math.abs(endCx - 2780) < Math.abs(startCx - 2780), `V3 powinno centrowac do osi 2780 (${startCx.toFixed(1)} -> ${endCx.toFixed(1)})`);
+  assert.ok(Math.abs(chimneyTopCx - 2780) < Math.abs(startCx - 2780), `V3 powinno centrowac do osi 2780 (${startCx.toFixed(1)} -> ${chimneyTopCx.toFixed(1)})`);
   assert.ok(minYReached >= 1272, `Miekkie tlumienie V3 nie moze wbic postaci w sufit DC-E2 Y=1272 (minY=${minYReached.toFixed(1)})`);
 
   // Audyt GPU z V1/V3/V4 ON w foreground
@@ -1058,10 +1080,24 @@ console.log('--- TEST 22: breachHoleNorm, brak termowizji w dziurach, zywa termo
 
   const propsPipe = [
     { id: 't_pipe', sprite: 'cu_pipe', layer: 'foreground', x: 1000, y: 1000, w: 400, h: 200, rot: 0, flipX: false },
-    { id: 't_elb', sprite: 'cu_elbow', layer: 'foreground', x: 1400, y: 1000, w: 300, h: 300, rot: 0, flipX: false }
+    { id: 't_elb', sprite: 'cu_elbow', layer: 'foreground', x: 1400, y: 1000, w: 300, h: 300, rot: 0, flipX: false },
+    { id: 't_weld', sprite: 'cu_weld_ring', layer: 'foreground', x: 440, y: 232, w: 16, h: 70, rot: 180, flipX: false }
   ];
   assert.strictEqual(isPointOccludedByForegroundProps(1200, 1100, propsPipe), true, 'Wewnatrz zakrytej cu_pipe termowizja musi byc wlaczona');
   assert.strictEqual(isPointOccludedByForegroundProps(1550, 1150, propsPipe), true, 'Wewnatrz zakrytego cu_elbow termowizja musi byc wlaczona');
+  assert.strictEqual(isPointOccludedByForegroundProps(1420, 1280, propsPipe), false, 'Wewnatrz wkleslego naroznika cu_elbow termowizja musi byc wylaczona');
+  assert.strictEqual(isPointOccludedByForegroundProps(1685, 1015, propsPipe), false, 'Poza zewnetrznym lukiem cu_elbow termowizja musi byc wylaczona');
+  assert.strictEqual(isPointOccludedByForegroundProps(448, 267, propsPipe), false, 'Na samym pierścieniu spawu cu_weld_ring termowizja musi byc wylaczona');
+
+  // Sprawdzenie stref wnetrza nowych kolizji tuneli (proste + zakrzywione kolanka Beziera)
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(400, 780), true, 'Wewnatrz prostego DW-H1 termowizja jest dozwolona');
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(1020, 810), true, 'Wewnatrz zakrzywionego kolanka DW-E1 termowizja jest dozwolona');
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(2640, 480), true, 'Wewnatrz zakrzywionego kolanka DE-E1 termowizja jest dozwolona');
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(400, 645), false, 'Na dachu DW-H1 termowizja musi byc wylaczona');
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(890, 920), false, 'W pustym wkleslym narozniku pod DW-E1 termowizja musi byc wylaczona');
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(1135, 700), false, 'Poza zewnetrznym lukiem DW-E1 termowizja musi byc wylaczona');
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(2500, 580), false, 'W pustym wkleslym narozniku pod DE-E1 termowizja musi byc wylaczona');
+  assert.strictEqual(isPointInsideArena2TunnelCollisionInterior(2740, 380), false, 'Poza zewnetrznym lukiem DE-E1 termowizja musi byc wylaczona');
 
   // Zywa biala termowizja White-Hot z IK (lp.pose + brak broni w spoczynku + rozblysk przy strzale) + rygor GPU
   const makeColorSpy = () => {

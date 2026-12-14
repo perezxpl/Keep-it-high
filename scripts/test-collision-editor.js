@@ -198,7 +198,7 @@ for (let f = 0; f < 6; f++) { testP.y += testP.vy; checkPlayerPlatformLanding(te
 assert.strictEqual(testP.onGround, true, 'Postac musi stanac na nowo narysowanej linii kolizji');
 assert.strictEqual(Math.round(testP.y + testP.h), 800, 'Stopy musza stac dokladnie na odcinku A->B (y=800)');
 
-const flyUp = { x: 1088, y: 770, w: 24, h: 72, vx: 0, vy: -7, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
+const flyUp = { x: 1010, y: 770, w: 24, h: 72, vx: 0, vy: -7, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
 for (let f = 0; f < 10; f++) { flyUp.vy = -7; flyUp.y += flyUp.vy; checkPlayerPlatformLanding(flyUp, 2400); }
 assert.ok(flyUp.y + flyUp.h < 790, 'Przelot od spodu przez nowa linie ONEWAY musi dzialac natychmiast');
 

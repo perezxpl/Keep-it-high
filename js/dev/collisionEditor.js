@@ -409,13 +409,22 @@ function registerCustomObject(obj, sel, recordUndo) {
   return obj;
 }
 
+function nextCustomObjectId(prefix) {
+  const list = getActivePlatformsList();
+  let id;
+  do {
+    collisionEditorState.customLineSeq++;
+    id = `${prefix}_${collisionEditorState.customLineSeq}`;
+  } while (list.some(p => p && p.id === id));
+  return id;
+}
+
 export function createCustomDrawnLine(x1, y1, x2, y2, opts = {}, recordUndo = true) {
   ensureBaselinesForArena();
   const presetKey = (opts.presetKey && COLLISION_PRESETS[opts.presetKey]) ? opts.presetKey : collisionEditorState.defaultLinePreset;
   const preset = COLLISION_PRESETS[presetKey] || COLLISION_PRESETS.ONEWAY;
   const thickness = clamp(Math.round(Number(opts.thickness || collisionEditorState.defaultLineThickness || 24)), 6, 200);
-  collisionEditorState.customLineSeq++;
-  const id = opts.id || `custom_line_${collisionEditorState.customLineSeq}`;
+  const id = opts.id || nextCustomObjectId('custom_line');
   const obj = {
     id, name: `Linia ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_line',
     isCustomDrawn: true, customKind: 'line', isClosedPolygon: true, isGround: true, indestructible: true,
@@ -434,8 +443,7 @@ export function createCustomDrawnArc(x1, y1, cx, cy, x2, y2, opts = {}, recordUn
   const segments = clamp(Math.round(Number(opts.segments || collisionEditorState.defaultArcSegments || 6)), 2, 24);
   const start = { x: Math.round(x1), y: Math.round(y1) }, end = { x: Math.round(x2), y: Math.round(y2) };
   const ctrl = (cx != null && cy != null) ? { x: Math.round(cx), y: Math.round(cy) } : computeDefaultArcControlPoint(start, end);
-  collisionEditorState.customLineSeq++;
-  const id = opts.id || `custom_arc_${collisionEditorState.customLineSeq}`;
+  const id = opts.id || nextCustomObjectId('custom_arc');
   const obj = {
     id, name: `Luk ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_arc',
     isCustomDrawn: true, customKind: 'arc', isClosedPolygon: true, isGround: true, indestructible: true,
@@ -451,8 +459,7 @@ export function createCustomDrawnPolyline(points, opts = {}, recordUndo = true) 
   const presetKey = (opts.presetKey && COLLISION_PRESETS[opts.presetKey]) ? opts.presetKey : collisionEditorState.defaultLinePreset;
   const preset = COLLISION_PRESETS[presetKey] || COLLISION_PRESETS.ONEWAY;
   const thickness = clamp(Math.round(Number(opts.thickness || collisionEditorState.defaultLineThickness || 24)), 6, 200);
-  collisionEditorState.customLineSeq++;
-  const id = opts.id || `custom_poly_${collisionEditorState.customLineSeq}`;
+  const id = opts.id || nextCustomObjectId('custom_poly');
   const cleanPts = points.map(pt => ({ x: Math.round(pt.x), y: Math.round(pt.y) }));
   const obj = {
     id, name: `Wstega ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_polyline',
@@ -468,8 +475,7 @@ export function createCustomDrawnPolygon(points, opts = {}, recordUndo = true) {
   ensureBaselinesForArena();
   const presetKey = (opts.presetKey && COLLISION_PRESETS[opts.presetKey]) ? opts.presetKey : collisionEditorState.defaultLinePreset;
   const preset = COLLISION_PRESETS[presetKey] || COLLISION_PRESETS.SOLID;
-  collisionEditorState.customLineSeq++;
-  const id = opts.id || `custom_shape_${collisionEditorState.customLineSeq}`;
+  const id = opts.id || nextCustomObjectId('custom_shape');
   const obj = {
     id, name: `Wielokat ${collisionEditorState.customLineSeq}`, type: 'custom_drawn_polygon',
     isCustomDrawn: true, customKind: 'polygon', isClosedPolygon: true, isGround: true, indestructible: true,

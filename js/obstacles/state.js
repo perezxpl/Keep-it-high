@@ -603,7 +603,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     currentArena.platforms.some(p => p && p.isClosedPolygon)
   );
   if (currentArena && Array.isArray(currentArena.platforms)) {
-    if (activeArenaId === 'ARENA_5' || activeArenaId === 'ARENA_1' || hasClosedPolyPlatforms) {
+    if (activeArenaId === 'ARENA_5' || activeArenaId === 'ARENA_1' || (hasClosedPolyPlatforms && activeArenaId !== 'ARENA_2')) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     } else {
       const rawPlats = (activeArenaId === 'ARENA_2' && arenaSnapshot?.arena2Platforms)

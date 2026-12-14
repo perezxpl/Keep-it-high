@@ -45,6 +45,7 @@ import {
 import {
   isEntityInsideArena2Tunnel,
   shouldRenderTunnelXrayForEntity,
+  isPointInsideArena2TunnelCollisionInterior,
   isPointOccludedByForegroundProps,
   drawLocalPlayerThermalVision,
   updateAndDrawArena2ThermalXray
@@ -62,6 +63,7 @@ export {
   setArena2VisualPropsForTest,
   isEntityInsideArena2Tunnel,
   shouldRenderTunnelXrayForEntity,
+  isPointInsideArena2TunnelCollisionInterior,
   isPointOccludedByForegroundProps,
   drawLocalPlayerThermalVision
 };
