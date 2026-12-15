@@ -9,6 +9,9 @@
 // =========================================================================
 
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
@@ -70,7 +73,16 @@ const {
   getArena2PipeAssetsStatus,
   setArena2VisualPropsForTest
 } = await import('../js/arenas/arena2.js');
-const { isPointInsideArena2TunnelCollisionInterior, isPointOccludedByForegroundProps, drawLocalPlayerThermalVision } = await import('../js/arenas/arena2/renderer.js');
+const {
+  drawArena2Architecture,
+  isPointInsideArena2TunnelCollisionInterior,
+  isPointOccludedByForegroundProps,
+  drawLocalPlayerThermalVision,
+  updateArena2AmbientLife,
+  drawArena2AmbientLife,
+  resetArena2AmbientLife,
+  getArena2TurbineAngle
+} = await import('../js/arenas/arena2/renderer.js');
 const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
 const { ARENA2_VISUAL_PROPS, getActiveArena2VisualProps, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
 const {
@@ -658,10 +670,15 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
   arena2.drawBackground(bgKitSpy.ctx, camKit);
   assert.strictEqual(bgKitSpy.counts.save, bgKitSpy.counts.restore);
   assert.strictEqual(bgKitSpy.counts.non9ArgDrawImage, 0);
-  assert.strictEqual(bgKitSpy.counts.drawImage, 11, 'arena2_bg (1) + plan2 (2) + plan1 (6) + plan1 backSprite (2) musza rysowac dokladnie 11 obrazow');
-  assert.strictEqual(bgKitSpy.counts.rotate, 0, 'ZERO ctx.rotate() przy rysowaniu kitbash');
-  assert.strictEqual(bgKitSpy.counts.clip, 0, 'ZERO ctx.clip() przy rysowaniu kitbash');
+  assert.strictEqual(bgKitSpy.counts.drawImage, 12, 'bg_turbine_rotor (1) + arena2_bg (1) + plan2 (2) + plan1 (6) + plan1 backSprite (2) musza rysowac dokladnie 12 obrazow');
+  assert.strictEqual(bgKitSpy.counts.rotate, 1, 'Wylacznie 1 ctx.rotate() dla wirnika turbiny w tle');
+  assert.strictEqual(bgKitSpy.counts.clip, 0, 'ZERO ctx.clip() przy rysowaniu tla i kitbash');
   assert.strictEqual(bgKitSpy.counts.createPattern + bgKitSpy.counts.createRadialGradient + bgKitSpy.counts.createLinearGradient + bgKitSpy.getBadGpu(), 0);
+
+  const archKitSpy = makeGpuSpy();
+  drawArena2Architecture(archKitSpy.ctx, camKit);
+  assert.strictEqual(archKitSpy.counts.rotate, 0, 'ZERO ctx.rotate() przy rysowaniu kitbash w drawArena2Architecture');
+  assert.strictEqual(archKitSpy.counts.clip, 0, 'ZERO ctx.clip() przy rysowaniu kitbash w drawArena2Architecture');
 
   const fgKitSpy = makeGpuSpy();
   arena2.draw(fgKitSpy.ctx, camKit);
@@ -757,10 +774,15 @@ console.log('--- TEST 21: Dwuwarstwowe dziury w rurach tunelowych (FRONT + BACK)
   const camSplit = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
   const bgSpy = makeRecordingGpuSpy();
   arena2.drawBackground(bgSpy.ctx, camSplit);
-  assert.strictEqual(bgSpy.counts.clip, 0, 'ZERO ctx.clip() w drawArena2Architecture');
-  assert.strictEqual(bgSpy.counts.rotate, 0, 'ZERO ctx.rotate() w drawArena2Architecture');
+  assert.strictEqual(bgSpy.counts.clip, 0, 'ZERO ctx.clip() w drawArena2Background');
+  assert.strictEqual(bgSpy.counts.rotate, 1, 'Wylacznie 1 ctx.rotate() dla wirnika turbiny w drawArena2Background');
   assert.strictEqual(bgSpy.counts.non9ArgDrawImage, 0);
   assert.strictEqual(bgSpy.getBadGpu(), 0);
+
+  const archSplitSpy = makeGpuSpy();
+  drawArena2Architecture(archSplitSpy.ctx, camSplit);
+  assert.strictEqual(archSplitSpy.counts.rotate, 0, 'ZERO ctx.rotate() w drawArena2Architecture');
+  assert.strictEqual(archSplitSpy.counts.clip, 0, 'ZERO ctx.clip() w drawArena2Architecture');
 
   const expectedBackFrames = [
     getKitbashSpriteFrame('cu_breach_top_back', 0, false),
@@ -1153,6 +1175,75 @@ console.log('--- TEST 25 (Test B): Audyt nawijania/walkable 38 wielokatow oraz z
   assert.strictEqual(pointInPolygon(icx, icy, arc20.polygon), false, 'Po 1 kroku fizyki bot nie moze utknac w custom_arc_20');
 
   console.log('PASS: Audyt 38 wielokatow CW/walkable, zero wpadania w prop_17 (gora/boki) oraz awaryjne wypchniecie z wnetrza SOLID zaliczone.');
+}
+
+console.log('--- TEST 26: Wirnik turbiny bg_turbine_rotor.webp oraz modul zycia tla ambientLife.js (300+ klatek, 0 NaN, 0 clip/filter/shadowBlur) ---');
+{
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const rotorPath = path.join(repoRoot, 'assets', 'arena2', 'bg_turbine_rotor.webp');
+  assert.strictEqual(fs.existsSync(rotorPath), true, 'Plik assets/arena2/bg_turbine_rotor.webp musi istniec');
+  const rotorBuf = fs.readFileSync(rotorPath);
+  assert.ok(rotorBuf.length > 1024, 'bg_turbine_rotor.webp musi byc niepustym obrazem');
+  assert.strictEqual(rotorBuf.toString('ascii', 0, 4), 'RIFF', 'bg_turbine_rotor.webp musi miec naglowek RIFF');
+  assert.strictEqual(rotorBuf.toString('ascii', 8, 12), 'WEBP', 'bg_turbine_rotor.webp musi miec sygnature WEBP');
+
+  const bgPath = path.join(repoRoot, 'assets', 'arena2_bg.webp');
+  const bgBuf = fs.readFileSync(bgPath);
+  assert.strictEqual(bgBuf.toString('ascii', 0, 4), 'RIFF', 'arena2_bg.webp musi miec naglowek RIFF');
+  assert.strictEqual(bgBuf.toString('ascii', 8, 12), 'WEBP', 'arena2_bg.webp musi miec sygnature WEBP');
+
+  resetArena2AmbientLife();
+  const angle0 = getArena2TurbineAngle();
+  for (let i = 0; i < 300; i++) {
+    updateArena2AmbientLife(0.016);
+  }
+  const angle300 = getArena2TurbineAngle();
+  assert.ok(Number.isFinite(angle300) && angle300 > angle0, `Kat turbiny musi rosnac deterministycznie (${angle0} -> ${angle300})`);
+
+  let nanCount = 0;
+  const checkArgs = (args) => {
+    for (let i = 0; i < args.length; i++) {
+      if (typeof args[i] === 'number' && !Number.isFinite(args[i])) nanCount++;
+    }
+  };
+  const spy = makeGpuSpy();
+  const checkedCtx = new Proxy(spy.ctx, {
+    get(t, p) {
+      const val = t[p];
+      if (typeof val === 'function') {
+        return (...args) => {
+          checkArgs(args);
+          return val.apply(t, args);
+        };
+      }
+      return val;
+    },
+    set(t, p, v) {
+      if (typeof v === 'number' && !Number.isFinite(v)) nanCount++;
+      t[p] = v;
+      return true;
+    }
+  });
+
+  const bgRect = { x: -120, y: -60, w: 2240, h: 1344 };
+  drawArena2AmbientLife(checkedCtx, bgRect);
+
+  // Dalsza symulacja 1600 klatek (~25.6 s), aby uruchomic buchy pary, krople i szczura w tle
+  for (let i = 0; i < 1600; i++) {
+    updateArena2AmbientLife(0.016);
+    if ((i % 40) === 0) {
+      drawArena2AmbientLife(checkedCtx, bgRect);
+    }
+  }
+
+  assert.strictEqual(nanCount, 0, 'ambientLife.js nie moze generowac zadnych wartosci NaN/Infinity');
+  assert.strictEqual(spy.counts.save, spy.counts.restore, 'save/restore w ambientLife.js musza sie bilansowac');
+  assert.strictEqual(spy.counts.clip, 0, 'ZERO ctx.clip() w ambientLife.js');
+  assert.strictEqual(spy.counts.rotate, 0, 'ZERO ctx.rotate() w ambientLife.js');
+  assert.strictEqual(spy.counts.createLinearGradient + spy.counts.createRadialGradient + spy.counts.createPattern + spy.getBadGpu(), 0, 'ZERO gradientow/filter/shadowBlur/gCO w ambientLife.js');
+  assert.ok(spy.counts.arc > 20 && spy.counts.lineTo > 20, 'ambientLife.js musi aktywnie renderowac czasteczki, smugi i zawirowania');
+
+  console.log('PASS: bg_turbine_rotor.webp oraz ambientLife.js (300+1600 klatek, 0 NaN, 0 clip/filter/shadowBlur) zaliczone.');
 }
 
 clearFlamethrowerState();

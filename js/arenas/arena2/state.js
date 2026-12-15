@@ -9,6 +9,10 @@ import {
   ARENA_2_STEAM_VENTS,
   ARENA_2_TURBINE_ZONE
 } from './layout.js';
+import {
+  updateArena2AmbientLife,
+  resetArena2AmbientLife
+} from './ambientLife.js';
 
 export * from './layout.js';
 
@@ -164,7 +168,7 @@ export function triggerPlayerAcidDeath(p) {
   p.respawnTimer = 90;
 }
 
-export function updateArena2() {
+export function updateArena2(dt) {
   ACID_SURGE_SYSTEM.state = 'CALM';
   ACID_SURGE_SYSTEM.currentY = ACID_SURGE_SYSTEM.baseY;
   ACID_SURGE_SYSTEM.sluiceOpen = 0;
@@ -174,6 +178,7 @@ export function updateArena2() {
   ACID_SURGE_SYSTEM.turbineSpeed = 0;
   ARENA_2_CONFIG.hazardZoneY = ACID_SURGE_SYSTEM.baseY;
   ARENA_2_CONFIG.abyssDeathY = ACID_SURGE_SYSTEM.baseY + 100;
+  updateArena2AmbientLife(dt);
 }
 
 export function spawnCeilingPipeSparks() {}
@@ -231,4 +236,5 @@ export function resetArena2State() {
   _acidSmokeParticles.length = 0;
   _acidBoilEmitters.length = 0;
   _ceilingPipeSparks.length = 0;
+  resetArena2AmbientLife();
 }

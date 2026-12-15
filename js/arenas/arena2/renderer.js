@@ -21,6 +21,13 @@ import {
   drawRotatingHazardBeacons
 } from './background.js';
 import {
+  updateArena2AmbientLife,
+  drawArena2AmbientLife,
+  resetArena2AmbientLife,
+  getArena2TurbineAngle,
+  ARENA2_TURBINE_UV
+} from './ambientLife.js';
+import {
   drawSewerPipes,
   drawSewerImpacts,
   ARENA_2_SEWER_PIPES
@@ -52,6 +59,11 @@ export {
   drawPandoraBackground,
   drawMonumentalCenterTurbine,
   drawRotatingHazardBeacons,
+  updateArena2AmbientLife,
+  drawArena2AmbientLife,
+  resetArena2AmbientLife,
+  getArena2TurbineAngle,
+  ARENA2_TURBINE_UV,
   drawSewerPipes,
   drawSewerImpacts,
   ARENA_2_SEWER_PIPES,

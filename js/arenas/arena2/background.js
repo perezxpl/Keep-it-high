@@ -24,17 +24,26 @@ import {
   drawArena2Architecture
 } from './renderer.js';
 import {
+  ARENA2_TURBINE_UV,
+  getArena2TurbineAngle,
+  drawArena2AmbientLife
+} from './ambientLife.js';
+import {
   getCanvasLogicalWidth,
   getCanvasLogicalHeight
 } from '../../camera.js';
 
 const BG_IMAGE_URL = 'assets/arena2_bg.webp';
+const TURBINE_ROTOR_URL = 'assets/arena2/bg_turbine_rotor.webp';
 
 let _bgImg = null;
+let _turbineRotorImg = null;
 let _bgMobileCanvas = null;
 let _bgLoadInit = false;
 let _bgCacheBuilds = 0;
 let _lastBeaconsTime = -1;
+
+const _bgRectScratch = { x: 0, y: 0, w: 0, h: 0 };
 
 function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -83,6 +92,11 @@ function ensureBackgroundAsset() {
   img.onerror = () => {};
   img.src = BG_IMAGE_URL;
   _bgImg = img;
+
+  const rotor = new Image();
+  rotor.onerror = () => {};
+  rotor.src = TURBINE_ROTOR_URL;
+  _turbineRotorImg = rotor;
 }
 
 if (typeof window !== 'undefined') {
@@ -388,7 +402,63 @@ export function drawArena2Background(ctx, camera) {
       const sx = Math.max(minInsetX, Math.min(srcW - minInsetX - sw, rawSx));
       const sy = Math.max(minInsetY, Math.min(srcH - minInsetY - sh, rawSy));
 
+      const scaleX = destW / sw;
+      const scaleY = destH / sh;
+      const bgW = srcW * scaleX;
+      const bgH = srcH * scaleY;
+      const bgX = destX - sx * scaleX;
+      const bgY = destY - sy * scaleY;
+      _bgRectScratch.x = bgX;
+      _bgRectScratch.y = bgY;
+      _bgRectScratch.w = bgW;
+      _bgRectScratch.h = bgH;
+
+      // Kanapka turbiny (0 ctx.clip()): 1. ciemny szyb -> 2. obracajacy sie wirnik -> 3. tlo z wycietym otworem
+      const tCx = bgX + ARENA2_TURBINE_UV.cxU * bgW;
+      const tCy = bgY + ARENA2_TURBINE_UV.cyV * bgH;
+      const tHoleR = Math.max(ARENA2_TURBINE_UV.holeRU * bgW, ARENA2_TURBINE_UV.holeRV * bgH);
+      if (
+        tCx + tHoleR >= destX &&
+        tCx - tHoleR <= destX + destW &&
+        tCy + tHoleR >= destY &&
+        tCy - tHoleR <= destY + destH
+      ) {
+        // 1. Gleboki cien szybu za otworem turbiny (zabezpiecza tez czas ladowania wirnika)
+        ctx.fillStyle = '#14211f';
+        ctx.beginPath();
+        ctx.arc(tCx, tCy, tHoleR + 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0e1817';
+        ctx.beginPath();
+        ctx.arc(tCx, tCy, tHoleR * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#1d2f2c';
+        ctx.lineWidth = Math.max(1.5, tHoleR * 0.045);
+        ctx.beginPath();
+        ctx.arc(tCx, tCy, tHoleR * 0.64, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 2. Obracajacy sie malarski wirnik bg_turbine_rotor.webp (9-arg drawImage)
+        if (isBgImageReady(_turbineRotorImg)) {
+          const rw = _turbineRotorImg.naturalWidth || _turbineRotorImg.width || 320;
+          const rh = _turbineRotorImg.naturalHeight || _turbineRotorImg.height || 320;
+          const rHalfW = ARENA2_TURBINE_UV.rotorHalfU * bgW;
+          const rHalfH = ARENA2_TURBINE_UV.rotorHalfV * bgH;
+          ctx.save();
+          ctx.translate(tCx, tCy);
+          ctx.rotate(getArena2TurbineAngle());
+          ctx.drawImage(_turbineRotorImg, 0, 0, rw, rh, -rHalfW, -rHalfH, rHalfW * 2, rHalfH * 2);
+          ctx.restore();
+        }
+      }
+
+      // 3. Malowane tlo na wierzchu (obudowa turbiny idealnie zaslania krawedzie lopatek)
       ctx.drawImage(bgSrc, sx, sy, sw, sh, destX, destY, destW, destH);
+
+      // 4. Subtelne zycie tla (1:1 wspolrzedne paralaksy, PRZED rurami visualProps i graczami)
+      drawArena2AmbientLife(ctx, _bgRectScratch);
     }
   } else {
     ctx.fillStyle = '#2d3934';
