@@ -16,6 +16,7 @@ import { detonateGrenadeExplosion } from './explosion.js';
 
 // Bazowy czas lontu granatu M67 HE (150 klatek @ 60 FPS = 2500 ms; wczesniej 300 klatek = 5000 ms)
 export const GRENADE_MAX_FUSE = 150;
+const _grenadePolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
 
 /**
  * Klasa super-granatu dla klasy Aero
@@ -224,7 +225,7 @@ export class AeroSuperGrenade {
         }
 
         if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null);
+          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null, _grenadePolyHit);
           if (polyHit && polyHit.hit) {
             this.x += polyHit.nx * polyHit.pen;
             this.y += polyHit.ny * polyHit.pen;
@@ -247,6 +248,7 @@ export class AeroSuperGrenade {
         const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
           ? getPlatformSurfaceY(plat, this.x, groundY)
           : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
+        if (typeof topY !== 'number' || Number.isNaN(topY)) continue;
         const bottomY = topY + thick;
 
         if ((plat.isWall || plat.pushSide) && plat.solid !== false) {

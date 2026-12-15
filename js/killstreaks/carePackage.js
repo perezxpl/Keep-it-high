@@ -131,7 +131,7 @@ export function getCarePackageSurfaceY(x, options = {}) {
     }
     if (!hasCrateHorizontalSupport(x, crateW, blockLeft, blockRight)) continue;
 
-    const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
+    const topY = ((plat.isClosedPolygon || plat.surfacePoints) && typeof getPlatformSurfaceY === 'function')
       ? getPlatformSurfaceY(plat, x, groundY)
       : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
     if (typeof topY === 'number' && !isNaN(topY) && topY > 80) {

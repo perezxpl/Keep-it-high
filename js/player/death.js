@@ -6,6 +6,7 @@
 import { CONFIG, ARENA_LEFT, ARENA_RIGHT, START_X } from '../config.js';
 import { GROUND_Y, triggerScreenShake, spawnBloodDecal, spawnBloodFountain, spawnBloodDrip, spawnBloodSpurt, isGroundAt } from '../world.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY, getPlatformBounds, getActiveArena } from '../obstacles.js';
+import { resolveCircleVsClosedPolygon, intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
 import { getArmAnglesForTarget } from './ik.js';
 import { WEAPONS } from '../weapons.js';
 import { extinguishCombatant } from '../weapons/flamethrower.js';
@@ -20,6 +21,63 @@ import { setPlayerClass } from './state.js';
 import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { onCharacterRespawnCorpse } from '../zombie/index.js';
 import { clearJuggernautMode } from './juggernaut.js';
+
+const _ragPolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
+const _ragSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
+
+function resolveRagdollNodePolygons(n, applyImpulse, rag = null) {
+  if (!Array.isArray(ARENA_PLATFORMS)) return;
+  for (let pass = 0; pass < 2; pass++) {
+    let anyHit = false;
+    const stepVx = n.x - n.oldX;
+    const stepVy = n.y - n.oldY;
+    const swept = applyImpulse && pass === 0 && (stepVx * stepVx + stepVy * stepVy > n.r * n.r);
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const plat = ARENA_PLATFORMS[i];
+      if (!plat || !plat.isClosedPolygon || !Array.isArray(plat.polygon) || plat.solid === false || plat.intact === false || plat.destroyed) continue;
+      if (swept) {
+        const seg = intersectSegmentWithClosedPolygon(n.oldX, n.oldY, n.x, n.y, plat.polygon, plat._polyBounds || null, _ragSegHit);
+        if (seg) {
+          n.x = seg.hitX + seg.nx * n.r;
+          n.y = seg.hitY + seg.ny * n.r;
+        }
+      }
+      const hit = resolveCircleVsClosedPolygon(n.x, n.y, n.r, plat.polygon, plat._polyBounds || null, _ragPolyHit);
+      if (!hit) continue;
+      anyHit = true;
+      const pushX = hit.nx * hit.pen;
+      const pushY = hit.ny * hit.pen;
+      n.x += pushX;
+      n.y += pushY;
+
+      if (applyImpulse) {
+        const vx = n.x - n.oldX;
+        const vy = n.y - n.oldY;
+        const vn = vx * hit.nx + vy * hit.ny;
+        if (vn < 0) {
+          const bounce = (Math.abs(vn) > 1.2) ? 0.15 : 0;
+          const friction = hit.walkable ? 0.68 : 0.85;
+          const tx = -hit.ny;
+          const ty = hit.nx;
+          const vt = (vx * tx + vy * ty) * friction;
+          const outVn = -vn * bounce;
+          const newVx = tx * vt + hit.nx * outVn;
+          const newVy = ty * vt + hit.ny * outVn;
+          n.oldX = n.x - newVx;
+          n.oldY = n.y - newVy;
+          if (Math.abs(vn) > 1.4 && rag && (n === rag.chest || n === rag.pelvis)) {
+            triggerScreenShake(1.5);
+            spawnBloodSpurt(hit.hitX, hit.hitY, (Math.random() - 0.5) * 4, -2.0, 7, 0.9);
+          }
+        }
+      } else {
+        n.oldX += pushX;
+        n.oldY += pushY;
+      }
+    }
+    if (!anyHit) break;
+  }
+}
 
 /**
  * Zwraca wysokość najbliższej platformy lub ziemi pod danym punktem (x, y)
@@ -39,7 +97,7 @@ function getSurfaceUnderPoint(x, y, groundY) {
 
   if (Array.isArray(ARENA_PLATFORMS)) {
     for (const plat of ARENA_PLATFORMS) {
-      if (plat.isWall || plat.solid === false || plat.isPlatform === false) continue;
+      if (plat.isWall || plat.solid === false || plat.isPlatform === false || plat.isClosedPolygon) continue;
       if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
       const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : { minX: plat.x, maxX: plat.x + plat.w };
       if (x >= bnds.minX - 6 && x <= bnds.maxX + 6) {
@@ -193,6 +251,9 @@ export function updatePlayerRagdoll(p, groundY) {
     n.x += vx;
     n.y += vy;
 
+    // Kolizja z zamknietymi wielokatami (luki, rury, skaly)
+    resolveRagdollNodePolygons(n, true, rag);
+
     // Kolizja z podłożem
     const floorY = getSurfaceUnderPoint(n.x, n.y, groundY);
     if (n.y >= floorY - n.r) {
@@ -245,6 +306,7 @@ export function updatePlayerRagdoll(p, groundY) {
 
     // Zabezpieczenie przed zapadaniem się stawów
     for (const n of nodes) {
+      resolveRagdollNodePolygons(n, false, rag);
       const fl = getSurfaceUnderPoint(n.x, n.y, groundY);
       const minY = fl - n.r;
       if (n.y > minY) {

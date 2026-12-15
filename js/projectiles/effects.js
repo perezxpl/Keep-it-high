@@ -5,6 +5,7 @@
 import { getActiveArena } from '../arenas/index.js';
 import { isGroundAt } from '../world.js';
 import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
+import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
 import {
   rubbleParticles,
   explosionEffects,
@@ -14,6 +15,7 @@ import {
 } from './state.js';
 
 const RUBBLE_COLORS = ['#475569', '#334155', '#64748b', '#94a3b8', '#1e293b', '#f97316'];
+const _rubblePolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
 
 /**
  * Fizyczne czasteczki gruzu i betonu odbijajace sie od podloza
@@ -76,23 +78,45 @@ export function updateRubbleParticles(groundY, platforms) {
       r.angle += r.vRot;
 
       let platFloorY = Infinity;
+      let polyBounce = false;
       const activePlats = platforms || ARENA_PLATFORMS;
       if (Array.isArray(activePlats)) {
         for (let j = 0; j < activePlats.length; j++) {
           const p = activePlats[j];
           if (!p || p.solid === false) continue;
+          if (p.isClosedPolygon && Array.isArray(p.polygon)) {
+            const hit = resolveCircleVsClosedPolygon(r.x, r.y, 3, p.polygon, p._polyBounds || null, _rubblePolyHit);
+            if (hit) {
+              r.x += hit.nx * hit.pen;
+              r.y += hit.ny * hit.pen;
+              const vn = r.vx * hit.nx + r.vy * hit.ny;
+              if (vn < 0) {
+                r.vx = (r.vx - 1.45 * vn * hit.nx) * 0.65;
+                r.vy = (r.vy - 1.45 * vn * hit.ny) * 0.65;
+                r.bounces++;
+                if (hit.walkable && (r.bounces >= r.maxBounces || Math.abs(vn) < 0.6)) {
+                  r.isGrounded = true;
+                  r.vy = 0;
+                  r.vx = 0;
+                }
+              }
+              polyBounce = true;
+              break;
+            }
+            continue;
+          }
           if (r.x >= p.x - 4 && r.x <= p.x + p.w + 4) {
             const py = (p.surfacePoints && typeof getPlatformSurfaceY === 'function')
               ? getPlatformSurfaceY(p, r.x, groundY)
               : ((p.y !== undefined) ? p.y : (groundY - (p.relY || 0)));
-            if (py < platFloorY && r.y >= py - 8 && r.y <= py + 20) {
+            if (typeof py === 'number' && !Number.isNaN(py) && py < platFloorY && r.y >= py - 8 && r.y <= py + 20) {
               platFloorY = py;
             }
           }
         }
       }
 
-      if (platFloorY !== Infinity) {
+      if (!polyBounce && platFloorY !== Infinity) {
         r.y = platFloorY;
         r.vy = -r.vy * 0.45;
         r.vx *= 0.65;

@@ -9,6 +9,13 @@ import {
   getPlatformSurfaceInfo,
   getPlatformSurfaceY
 } from '../../obstacles.js';
+import {
+  intersectSegmentWithClosedPolygon,
+  isPointInsideSolidPlatform,
+  resolveCircleVsClosedPolygon
+} from '../../obstacles/polygonCollision.js';
+
+const _firePolyHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../../deathmatch/index.js';
 import { getActiveArena } from '../../arenas/index.js';
 import { getRiverbankGroundY } from '../../arenas/arena3/state.js';
@@ -156,6 +163,23 @@ export class BurningFuelGlob {
       for (const plat of platforms) {
         if (!plat || plat.intact === false || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
         if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
+        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+          const ph = intersectSegmentWithClosedPolygon(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _firePolyHit)
+            || resolveCircleVsClosedPolygon(this.x, this.y, 3, plat.polygon, plat._polyBounds || null, _firePolyHit);
+          if (ph) {
+            hit = {
+              hit: true,
+              t: (typeof ph.t === 'number') ? ph.t : 0.5,
+              x: ph.hitX,
+              y: ph.hitY,
+              nx: ph.nx,
+              ny: ph.ny,
+              platform: plat
+            };
+            break;
+          }
+          continue;
+        }
         const pLeft = plat.x;
         const pRight = plat.x + (plat.w || 0);
         if (this.x >= pLeft && this.x <= pRight) {
@@ -440,6 +464,13 @@ export class SurfaceFire {
           const probeX = this.x - this.nx * 6;
           for (const plat of ARENA_PLATFORMS) {
             if (!plat || plat.intact === false || plat.solid === false) continue;
+            if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+              if (isPointInsideSolidPlatform(probeX, this.y, plat, groundY) || resolveCircleVsClosedPolygon(probeX, this.y, 4, plat.polygon, plat._polyBounds || null, _firePolyHit)) {
+                hasSupport = true;
+                break;
+              }
+              continue;
+            }
             const pw = plat.w ?? plat.width ?? 0;
             const ph = plat.h ?? plat.height ?? plat.thickness ?? 24;
             if (!plat.isWall && plat.oneWay && ph < 24) continue;
@@ -546,11 +577,16 @@ export class SurfaceFire {
         this.y = getRiverbankGroundY(this.x);
       } else if (Array.isArray(ARENA_PLATFORMS)) {
         for (const plat of ARENA_PLATFORMS) {
-          if (!plat || plat.intact === false || (!plat.isSlope && !Array.isArray(plat.surfacePoints))) continue;
+          if (!plat || plat.intact === false || (!plat.isClosedPolygon && !plat.isSlope && !Array.isArray(plat.surfacePoints))) continue;
           if (this.x >= plat.x && this.x <= plat.x + (plat.w || 0)) {
-            const sy = getPlatformSurfaceY(plat, this.x, groundY);
-            if (Math.abs(sy - this.y) < 16) {
-              this.y = sy;
+            const info = getPlatformSurfaceInfo(plat, this.x, groundY);
+            if (info && typeof info.surfaceY === 'number' && Math.abs(info.surfaceY - this.y) < 16) {
+              this.y = info.surfaceY;
+              if (plat.isClosedPolygon) {
+                this.nx = info.nx;
+                this.ny = info.ny;
+                this.surfaceAngle = info.angle;
+              }
               break;
             }
           }

@@ -14,7 +14,7 @@ import {
   _worldCustomObstacles,
   isGroundAt
 } from './state.js';
-import { getPolygonEdgeOutwardNormal } from '../obstacles/polygonCollision.js';
+import { getPolygonEdgeOutwardNormal, getPolygonWalkableSurfaceInfoAtX } from '../obstacles/polygonCollision.js';
 
 export const bloodDecals = [];
 
@@ -379,10 +379,11 @@ export function findBloodSegmentHit(x0, y0, x1, y1, groundY = GROUND_Y, platform
     if (isSurfaceEntityDestroyed(ent)) return;
     if (ent.isVine) return; // Cienkie liany przepuszczaja krople (brak szerokich rozbryzgow w powietrzu)
 
-    const ex = ent.x !== undefined ? ent.x : 0;
-    const ey = ent.y !== undefined ? ent.y : 0;
-    const ew = ent.w !== undefined ? ent.w : (ent.width || 0);
-    const eh = ent.h !== undefined ? ent.h : (ent.height || ent.thickness || 20);
+    const pb = ent._polyBounds;
+    const ex = pb ? pb.minX : (ent.x !== undefined ? ent.x : 0);
+    const ey = pb ? pb.minY : (ent.y !== undefined ? ent.y : 0);
+    const ew = pb ? (pb.maxX - pb.minX) : (ent.w !== undefined ? ent.w : (ent.width || 0));
+    const eh = pb ? (pb.maxY - pb.minY) : (ent.h !== undefined ? ent.h : (ent.height || ent.thickness || 20));
     if (maxX < ex - 6 || minX > ex + ew + 6 || maxY < ey - 6 || minY > ey + eh + 6) return;
 
     let hit = null;
@@ -433,6 +434,10 @@ export function findBloodSegmentHit(x0, y0, x1, y1, groundY = GROUND_Y, platform
 
 export function getSurfaceYForPlatform(plat, px, groundY = GROUND_Y) {
   if (!plat) return groundY;
+  if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+    const info = getPolygonWalkableSurfaceInfoAtX(plat.polygon, px);
+    return info ? info.surfaceY : NaN;
+  }
   if (plat.surfacePoints && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
     let bestY = null;
     for (let i = 0; i < plat.surfacePoints.length - 1; i++) {
@@ -507,6 +512,7 @@ export function addBloodDecal(x, y, radiusMult = 1.0, impactVx = 0, targetPlatfo
   }
   if (!hit && !targetPlatform) return null;
   if (!hit && targetPlatform) {
+    if (targetPlatform.isClosedPolygon) return null;
     if (isSurfaceEntityDestroyed(targetPlatform) || targetPlatform.isVine) return null;
     const rx = targetPlatform.x !== undefined ? targetPlatform.x : 0;
     const rw = targetPlatform.w !== undefined ? targetPlatform.w : (targetPlatform.width || 40);

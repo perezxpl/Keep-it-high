@@ -73,7 +73,7 @@ function getSentryArenaSupportInfo(x, curY) {
     const minX = (plat._minX !== undefined) ? plat._minX : (plat.x !== undefined ? plat.x : 0);
     const maxX = (plat._maxX !== undefined) ? plat._maxX : (minX + (plat.w || 0));
     if (x >= minX - 8 && x <= maxX + 8) {
-      const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
+      const topY = ((plat.isClosedPolygon || plat.surfacePoints) && typeof getPlatformSurfaceY === 'function')
         ? getPlatformSurfaceY(plat, x, groundY)
         : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
       if (typeof topY === 'number' && !isNaN(topY) && topY >= curY - 16 && topY < bestY) {

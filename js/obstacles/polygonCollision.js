@@ -733,9 +733,31 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
   return bestCard || null;
 }
 
-export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null) {
+const _tmpCirclePolyBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+const _tmpSegPolyBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+
+function fillPolygonBoundsFast(poly, outBounds) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  outBounds.minX = minX;
+  outBounds.maxX = maxX;
+  outBounds.minY = minY;
+  outBounds.maxY = maxY;
+  return outBounds;
+}
+
+export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null, out = null) {
   if (!Array.isArray(poly) || poly.length < 3) return null;
-  const b = bounds || computePolygonBounds(poly);
+  const b = bounds || fillPolygonBoundsFast(poly, _tmpCirclePolyBounds);
   if (cx + r < b.minX || cx - r > b.maxX || cy + r < b.minY || cy - r > b.maxY) {
     return null;
   }
@@ -743,16 +765,32 @@ export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null) {
   let minDistSq = Infinity;
   let closestX = cx;
   let closestY = cy;
+  let bestEdgeIdx = -1;
   const n = poly.length;
 
   for (let i = 0; i < n; i++) {
     const a = poly[i];
     const c = poly[(i + 1) % n];
-    const res = pointToSegmentDistSq(cx, cy, a.x, a.y, c.x, c.y);
-    if (res.distSq < minDistSq) {
-      minDistSq = res.distSq;
-      closestX = res.qx;
-      closestY = res.qy;
+    const dx = c.x - a.x;
+    const dy = c.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    let qx = a.x;
+    let qy = a.y;
+    if (lenSq > 1e-8) {
+      let t = ((cx - a.x) * dx + (cy - a.y) * dy) / lenSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      qx = a.x + t * dx;
+      qy = a.y + t * dy;
+    }
+    const ex = cx - qx;
+    const ey = cy - qy;
+    const dSq = ex * ex + ey * ey;
+    if (dSq < minDistSq) {
+      minDistSq = dSq;
+      closestX = qx;
+      closestY = qy;
+      bestEdgeIdx = i;
     }
   }
 
@@ -760,28 +798,154 @@ export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null) {
   const inside = pointInPolygon(cx, cy, poly);
   if (!inside && minDist >= r) return null;
 
+  const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
+  let edgeNx = 0;
+  let edgeNy = -1;
+  if (bestEdgeIdx >= 0) {
+    const ea = poly[bestEdgeIdx];
+    const ec = poly[(bestEdgeIdx + 1) % n];
+    const eex = ec.x - ea.x;
+    const eey = ec.y - ea.y;
+    const eLen = Math.hypot(eex, eey);
+    if (eLen > 1e-5) {
+      edgeNx = (eey / eLen) * windingSign;
+      edgeNy = (-eex / eLen) * windingSign;
+    }
+  }
+  const walkable = edgeNy < WALKABLE_POLYGON_NY_THRESHOLD;
+
   let nx = cx - closestX;
   let ny = cy - closestY;
   const nLen = Math.hypot(nx, ny);
-  if (nLen > 1e-5) {
+  if (inside || nLen <= 1e-5) {
+    nx = edgeNx;
+    ny = edgeNy;
+  } else {
     nx /= nLen;
     ny /= nLen;
-    if (inside) {
-      nx = -nx;
-      ny = -ny;
-    }
-  } else {
-    nx = 0;
-    ny = -1;
   }
 
   const pen = inside ? (r + minDist) : (r - minDist);
-  return {
-    hit: true,
-    nx,
-    ny,
-    pen,
-    hitX: closestX,
-    hitY: closestY
-  };
+  const res = out || {};
+  res.hit = true;
+  res.nx = nx;
+  res.ny = ny;
+  res.pen = pen;
+  res.hitX = closestX;
+  res.hitY = closestY;
+  res.edgeIndex = bestEdgeIdx;
+  res.walkable = walkable;
+  return res;
+}
+
+export function intersectSegmentWithClosedPolygon(x1, y1, x2, y2, poly, bounds = null, out = null) {
+  if (!Array.isArray(poly) || poly.length < 3) return null;
+  const b = bounds || fillPolygonBoundsFast(poly, _tmpSegPolyBounds);
+  const rMinX = x1 < x2 ? x1 : x2;
+  const rMaxX = x1 > x2 ? x1 : x2;
+  const rMinY = y1 < y2 ? y1 : y2;
+  const rMaxY = y1 > y2 ? y1 : y2;
+
+  if (rMaxX < b.minX || rMinX > b.maxX || rMaxY < b.minY || rMinY > b.maxY) {
+    return null;
+  }
+
+  const n = poly.length;
+  const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
+
+  if (pointInPolygon(x1, y1, poly)) {
+    let bestEdgeIdx = 0;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const c = poly[(i + 1) % n];
+      const dSq = pointToSegmentDistSq(x1, y1, a.x, a.y, c.x, c.y).distSq;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestEdgeIdx = i;
+      }
+    }
+    const ea = poly[bestEdgeIdx];
+    const ec = poly[(bestEdgeIdx + 1) % n];
+    const eex = ec.x - ea.x;
+    const eey = ec.y - ea.y;
+    const eLen = Math.hypot(eex, eey) || 1;
+    const nx = (eey / eLen) * windingSign;
+    const ny = (-eex / eLen) * windingSign;
+
+    const res = out || {};
+    res.hit = true;
+    res.t = 0;
+    res.x = x1;
+    res.y = y1;
+    res.hitX = x1;
+    res.hitY = y1;
+    res.nx = nx;
+    res.ny = ny;
+    res.edgeIndex = bestEdgeIdx;
+    res.walkable = ny < WALKABLE_POLYGON_NY_THRESHOLD;
+    return res;
+  }
+
+  const d1x = x2 - x1;
+  const d1y = y2 - y1;
+  let bestT = Infinity;
+  let bestEdgeIdx = -1;
+  let bestNx = 0;
+  let bestNy = -1;
+
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const c = poly[(i + 1) % n];
+    const d2x = c.x - a.x;
+    const d2y = c.y - a.y;
+    const denom = d1x * d2y - d1y * d2x;
+    if (Math.abs(denom) < 1e-6) continue;
+
+    const u = ((a.x - x1) * d2y - (a.y - y1) * d2x) / denom;
+    const v = ((a.x - x1) * d1y - (a.y - y1) * d1x) / denom;
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestT) {
+      const len = Math.hypot(d2x, d2y) || 1;
+      let nx = (d2y / len) * windingSign;
+      let ny = (-d2x / len) * windingSign;
+      if (nx * d1x + ny * d1y > 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      bestT = u;
+      bestEdgeIdx = i;
+      bestNx = nx;
+      bestNy = ny;
+    }
+  }
+
+  if (bestEdgeIdx < 0) return null;
+  const hx = x1 + d1x * bestT;
+  const hy = y1 + d1y * bestT;
+  const res = out || {};
+  res.hit = true;
+  res.t = bestT;
+  res.x = hx;
+  res.y = hy;
+  res.hitX = hx;
+  res.hitY = hy;
+  res.nx = bestNx;
+  res.ny = bestNy;
+  res.edgeIndex = bestEdgeIdx;
+  res.walkable = bestNy < WALKABLE_POLYGON_NY_THRESHOLD;
+  return res;
+}
+
+export function isPointInsideSolidPlatform(x, y, plat, groundY = 1200) {
+  if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) return false;
+  if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+    const b = plat._polyBounds || fillPolygonBoundsFast(plat.polygon, _tmpCirclePolyBounds);
+    if (x < b.minX || x > b.maxX || y < b.minY || y > b.maxY) return false;
+    return pointInPolygon(x, y, plat.polygon);
+  }
+  const px = plat.x !== undefined ? plat.x : 0;
+  const pw = plat.w !== undefined ? plat.w : (plat.width || 0);
+  const py = plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0));
+  const ph = plat.h !== undefined ? plat.h : (plat.height || plat.thickness || 20);
+  return x >= px && x <= px + pw && y >= py && y <= py + ph;
 }

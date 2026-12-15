@@ -5,6 +5,8 @@
 
 import { CONFIG } from './config.js';
 import { camera, getCanvasLogicalWidth, getCanvasLogicalHeight } from './camera.js';
+import { getPolygonWalkableSurfaceInfoAtX, intersectSegmentWithClosedPolygon } from './obstacles/polygonCollision.js';
+const _partPolyHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 
 const FLAMETHROWER_CANISTER_PATH = './assets/weapons/flamethrower_canister.webp?v=v487_flamethrower_modular_reload';
 let _droppedCanisterFallbackImg = null;
@@ -250,6 +252,11 @@ export function findPlatformLandingY(x, prevY, currentY, groundY = 500, obstacle
       if (isA3 && (obs.id === 'ground_left' || obs.id === 'ground_right' || obs.id === 'riverbank_left_oval' || obs.id === 'riverbank_right_oval' || obs.id === 'world_boundary_left' || obs.id === 'world_boundary_right')) continue;
 
       if (x >= obs.x - 4 && x <= obs.x + obs.w + 4) {
+        if (obs.isClosedPolygon && Array.isArray(obs.polygon) && obs.polygon.length >= 3) {
+          const info = getPolygonWalkableSurfaceInfoAtX(obs.polygon, x);
+          if (info && prevY <= info.surfaceY + 8 && currentY >= info.surfaceY - 6 && info.surfaceY < bestFloorY) bestFloorY = info.surfaceY;
+          continue;
+        }
         let topY = obs.y;
         if (topY === undefined) {
           if (typeof obs.relY === 'number') {
@@ -996,44 +1003,35 @@ export function checkShrapnelRayHit(x1, y1, x2, y2, groundY = 500, platforms = n
   if (platforms && Array.isArray(platforms)) {
     for (let i = 0; i < platforms.length; i++) {
       const p = platforms[i];
-      if (!p || typeof p.x !== 'number' || typeof p.w !== 'number') continue;
+      if (!p) continue;
+      if (p.isClosedPolygon && Array.isArray(p.polygon) && p.polygon.length >= 3) {
+        const ph = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, p.polygon, p._polyBounds || null, _partPolyHit);
+        if (ph) return { x: ph.hitX, y: ph.hitY, nx: ph.nx, ny: ph.ny };
+        continue;
+      }
+      if (typeof p.x !== 'number' || typeof p.w !== 'number') continue;
       const topY = (p.y !== undefined) ? p.y : (groundY - (p.relY || 0));
       const thick = p.thickness || p.h || 20;
       const bottomY = topY + thick;
       const left = p.x;
       const right = p.x + p.w;
 
-      if (Math.min(x1, x2) > right || Math.max(x1, x2) < left || Math.min(y1, y2) > bottomY || Math.max(y1, y2) < topY) {
-        continue;
-      }
-
+      if (Math.min(x1, x2) > right || Math.max(x1, x2) < left || Math.min(y1, y2) > bottomY || Math.max(y1, y2) < topY) continue;
       if (y1 <= topY && y2 >= topY) {
-        const t = (topY - y1) / (y2 - y1);
-        const hitX = x1 + (x2 - x1) * t;
-        if (hitX >= left && hitX <= right) {
-          return { x: hitX, y: topY, nx: 0, ny: -1 };
-        }
+        const hitX = x1 + (x2 - x1) * ((topY - y1) / (y2 - y1));
+        if (hitX >= left && hitX <= right) return { x: hitX, y: topY, nx: 0, ny: -1 };
       }
       if (y1 >= bottomY && y2 <= bottomY) {
-        const t = (bottomY - y1) / (y2 - y1);
-        const hitX = x1 + (x2 - x1) * t;
-        if (hitX >= left && hitX <= right) {
-          return { x: hitX, y: bottomY, nx: 0, ny: 1 };
-        }
+        const hitX = x1 + (x2 - x1) * ((bottomY - y1) / (y2 - y1));
+        if (hitX >= left && hitX <= right) return { x: hitX, y: bottomY, nx: 0, ny: 1 };
       }
       if (x1 <= left && x2 >= left) {
-        const t = (left - x1) / (x2 - x1);
-        const hitY = y1 + (y2 - y1) * t;
-        if (hitY >= topY && hitY <= bottomY) {
-          return { x: left, y: hitY, nx: -1, ny: 0 };
-        }
+        const hitY = y1 + (y2 - y1) * ((left - x1) / (x2 - x1));
+        if (hitY >= topY && hitY <= bottomY) return { x: left, y: hitY, nx: -1, ny: 0 };
       }
       if (x1 >= right && x2 <= right) {
-        const t = (right - x1) / (x2 - x1);
-        const hitY = y1 + (y2 - y1) * t;
-        if (hitY >= topY && hitY <= bottomY) {
-          return { x: right, y: hitY, nx: 1, ny: 0 };
-        }
+        const hitY = y1 + (y2 - y1) * ((right - x1) / (x2 - x1));
+        if (hitY >= topY && hitY <= bottomY) return { x: right, y: hitY, nx: 1, ny: 0 };
       }
     }
   }

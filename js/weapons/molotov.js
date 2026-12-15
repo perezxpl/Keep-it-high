@@ -9,6 +9,7 @@
 
 import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceInfo } from '../obstacles.js';
 import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
+const _molotovPolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
 import { triggerScreenShake } from '../world.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../deathmatch/index.js';
 import { getActiveArena } from '../arenas/index.js';
@@ -295,7 +296,7 @@ export class MolotovCocktail {
         if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
 
         if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null);
+          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null, _molotovPolyHit);
           if (polyHit && polyHit.hit) {
             this.x = polyHit.hitX + polyHit.nx * this.radius;
             this.y = polyHit.hitY + polyHit.ny * this.radius;
