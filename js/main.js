@@ -39,6 +39,7 @@ import { CLASSES } from './classes/index.js';
 import { bot, botKeys, updateBotBrain, getActiveBots, balanceBotClasses, isBotEnabled, setBotEnabled, getBotDifficulty, setBotDifficulty, getBotCount, setBotCount } from './bot.js';
 import { triggerCombatFeedBanner, triggerCombatFeedEvent, updateCombatFeed, isHazardName } from './ui/combatFeed.js';
 import { WEAPONS, updateBullets, drawBullets, drawBarrelSmoke, shootWeapon, getMuzzlePosition, reloadWeapon, getWeaponAmmo, clearBulletCasings, drawSniperLaserSight, updateWeaponState, drawBurningEffects } from './weapons.js';
+import { computeCrosshairAimHit } from './weapons/muzzleOcclusion.js';
 import { extinguishCombatant } from './weapons/flamethrower.js';
 import { evaluateSpawnSafety, findDynamicSafeSpawns } from './player/spawnSafety.js';
 import { initPlayerLoadout, initArmoryUI, openArmory, closeArmory } from './loadout/index.js';
@@ -535,6 +536,9 @@ initAllInputHandlers({
   toggleDevPanel,
   toggleArena
 });
+
+const _crosshairAimHit = { blocked: false, x: 0, y: 0, dist: 0, nx: 0, ny: 0, dangerClose: false, originX: 0, originY: 0 };
+const _crosshairAimOpts = { clearanceRadius: 0, rpgSelfBlastRadius: 0, groundY: 1200 };
 
 function drawCrosshair(ctx, x, y, customCol) {
   if (typeof x !== 'number' || isNaN(x)) return;
@@ -1041,7 +1045,12 @@ function draw() {
       const chY = muzzle.muzzleY + Math.sin(muzzle.barrelAngle) * 300;
       drawCrosshair(ctx, chX, chY);
     } else {
-      drawCrosshair(ctx, player.aimX, player.aimY);
+      const isRpg = !!(player.currentWeapon && player.currentWeapon.id === 'RPG7');
+      _crosshairAimOpts.clearanceRadius = isRpg ? 7.5 : 0;
+      _crosshairAimOpts.rpgSelfBlastRadius = isRpg ? 145 : 0;
+      _crosshairAimOpts.groundY = effectiveDrawGroundY;
+      computeCrosshairAimHit(player, player.aimX, player.aimY, _crosshairAimOpts, _crosshairAimHit);
+      drawCrosshair(ctx, _crosshairAimHit.x, _crosshairAimHit.y, _crosshairAimHit.dangerClose ? '#f97316' : null);
     }
   }
   endSection('fx_misc');

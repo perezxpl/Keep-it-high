@@ -26,6 +26,12 @@ const _defaultOut = {
   hitDist: 0, barrelLen: 0, originX: 0, originY: 0
 };
 const _throwOut = { x: 0, y: 0, blocked: false };
+const _crosshairRayHit = { hit: false, t: 0, x: 0, y: 0, nx: 0, ny: 0 };
+const _crosshairBestHit = { hit: false, t: 0, x: 0, y: 0, nx: 0, ny: 0 };
+const _crosshairDefaultOut = {
+  blocked: false, x: 0, y: 0, dist: 0, nx: 0, ny: 0, dangerClose: false,
+  originX: 0, originY: 0
+};
 
 function segmentAABBNoAlloc(x1, y1, x2, y2, left, top, right, bottom, out) {
   const dx = x2 - x1;
@@ -431,5 +437,94 @@ export function clampThrowOrigin(shooter, originX, originY, targetHandX, targetH
     out.y = targetHandY;
     out.blocked = false;
   }
+  return out;
+}
+
+/**
+ * Bezalokacyjny raycast celownika wzdluz linii strzalu od bezpiecznego barku do (rawTargetX, rawTargetY).
+ * Dla RPG (opts.clearanceRadius > 0) wykonuje 3 rownolegle raycasty (os + krawedzie ±clearanceRadius)
+ * i wybiera najblizsze trafienie, aby celownik zatrzymywal sie na krawedzi rury/kolanka.
+ * NIGDY nie mutuje stanu sterowania strzelca (aimAngle, aimX, aimY).
+ */
+export function computeCrosshairAimHit(shooter, rawTargetX, rawTargetY, opts = null, out = _crosshairDefaultOut) {
+  const hasOriginOpts = !!(opts && typeof opts.originX === 'number' && typeof opts.originY === 'number');
+  const rawOx = hasOriginOpts
+    ? opts.originX
+    : ((shooter && typeof shooter.x === 'number') ? shooter.x + (shooter.w || 24) * 0.5 : rawTargetX);
+  const rawOy = hasOriginOpts
+    ? opts.originY
+    : ((shooter && typeof shooter.y === 'number')
+      ? shooter.y + (shooter.isProne ? (shooter.hitboxHeight || 26) * 0.45 : (shooter.h || 70) * 0.35)
+      : rawTargetY);
+
+  resolveSafeOrigin(shooter, rawOx, rawOy, out);
+  const ox = out.originX;
+  const oy = out.originY;
+
+  out.blocked = false;
+  out.x = rawTargetX;
+  out.y = rawTargetY;
+  out.dist = 0;
+  out.nx = 0;
+  out.ny = 0;
+  out.dangerClose = false;
+
+  if (typeof rawTargetX !== 'number' || typeof rawTargetY !== 'number' || isNaN(rawTargetX) || isNaN(rawTargetY)) {
+    return out;
+  }
+
+  const dx = rawTargetX - ox;
+  const dy = rawTargetY - oy;
+  const maxDist = Math.hypot(dx, dy);
+  out.dist = maxDist;
+  if (maxDist < 0.001) return out;
+
+  const effectiveGroundY = (opts && typeof opts.groundY === 'number' && opts.groundY > 0)
+    ? opts.groundY
+    : ((typeof shooter?.groundY === 'number' && shooter.groundY > 0) ? shooter.groundY : 1200);
+  const extraObstacles = (opts && opts.extraObstacles) ? opts.extraObstacles : null;
+  const clearanceRadius = (opts && typeof opts.clearanceRadius === 'number' && opts.clearanceRadius > 0)
+    ? opts.clearanceRadius
+    : 0;
+  const rpgSelfBlastRadius = (opts && typeof opts.rpgSelfBlastRadius === 'number' && opts.rpgSelfBlastRadius > 0)
+    ? opts.rpgSelfBlastRadius
+    : 0;
+
+  _crosshairBestHit.hit = false;
+  _crosshairBestHit.t = Infinity;
+  _crosshairBestHit.x = rawTargetX;
+  _crosshairBestHit.y = rawTargetY;
+  _crosshairBestHit.nx = 0;
+  _crosshairBestHit.ny = 0;
+
+  if (traceWallSegmentNoAlloc(ox, oy, rawTargetX, rawTargetY, effectiveGroundY, extraObstacles, _crosshairRayHit)) {
+    recordClosest(_crosshairBestHit, _crosshairRayHit);
+  }
+
+  if (clearanceRadius > 0) {
+    const invLen = 1 / maxDist;
+    const offX = (-dy * invLen) * clearanceRadius;
+    const offY = (dx * invLen) * clearanceRadius;
+
+    if (traceWallSegmentNoAlloc(ox + offX, oy + offY, rawTargetX + offX, rawTargetY + offY, effectiveGroundY, extraObstacles, _crosshairRayHit)) {
+      recordClosest(_crosshairBestHit, _crosshairRayHit);
+    }
+    if (traceWallSegmentNoAlloc(ox - offX, oy - offY, rawTargetX - offX, rawTargetY - offY, effectiveGroundY, extraObstacles, _crosshairRayHit)) {
+      recordClosest(_crosshairBestHit, _crosshairRayHit);
+    }
+  }
+
+  if (_crosshairBestHit.hit) {
+    const clampedT = _crosshairBestHit.t < 0 ? 0 : (_crosshairBestHit.t > 1 ? 1 : _crosshairBestHit.t);
+    const hitDist = clampedT * maxDist;
+    out.blocked = true;
+    out.x = ox + dx * clampedT;
+    out.y = oy + dy * clampedT;
+    out.dist = hitDist;
+    out.nx = _crosshairBestHit.nx;
+    out.ny = _crosshairBestHit.ny;
+    out.dangerClose = (rpgSelfBlastRadius > 0 && hitDist <= rpgSelfBlastRadius);
+  }
+
   return out;
 }

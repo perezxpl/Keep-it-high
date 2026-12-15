@@ -4,10 +4,8 @@
 // =========================================================================
 
 import { camera, getCanvasLogicalWidth, getCanvasLogicalHeight } from '../camera.js';
-import {
-  getWeaponHoldTransform,
-  getMuzzlePosition
-} from './transform.js';
+import { getWeaponHoldTransform, getMuzzlePosition } from './transform.js';
+import { computeCrosshairAimHit } from './muzzleOcclusion.js';
 import { drawBullets, drawBarrelSmoke } from './bulletRenderer.js';
 import {
   drawPilotFlame,
@@ -16,37 +14,23 @@ import {
   drawBurningEffects
 } from './flamethrower.js';
 
-export {
-  drawBullets,
-  drawBarrelSmoke,
-  drawPilotFlame,
-  drawFlamethrowerStreams,
-  drawSurfaceFires,
-  drawBurningEffects
-};
+export { drawBullets, drawBarrelSmoke, drawPilotFlame, drawFlamethrowerStreams, drawSurfaceFires, drawBurningEffects };
 
-/**
- * Rysuje przerywany czerwony promień lasera z lufy do punktu celowania (aimX, aimY)
- */
+const _sniperLaserHit = { blocked: false, x: 0, y: 0, dist: 0, nx: 0, ny: 0, dangerClose: false, originX: 0, originY: 0 };
+
+/** Rysuje przerywany czerwony promien lasera z lufy do punktu celowania (zatrzymany na kolizjach) */
 export function drawSniperLaserSight(ctx, playerObj) {
   if (!ctx || !playerObj || playerObj.isDead) return;
   const wep = playerObj.currentWeapon;
   if (!wep || wep.id !== 'SNIPER') return;
-
-  // Jeśli broń jest schowana lub gracz rzuca granat, nie rysuj lasera
   if (playerObj.throwAnim && playerObj.throwAnim.active) return;
   const hWeight = (typeof playerObj.holsterWeight === 'number') ? playerObj.holsterWeight : (playerObj.isHolstered ? 1.0 : 0.0);
   if (hWeight >= 0.5) return;
-
-  // Na urządzeniach dotykowych ukryj celownik laserowy gracza gdy prawy drążek jest nieużywany
   if (typeof window !== 'undefined' && window.isTouchDevice && window.player === playerObj) {
     const rs = window.rightStick;
-    if (!rs || !rs.active || rs.armedMode === 'GRENADE' || (typeof rs.power === 'number' && rs.power <= 0.05)) {
-      return;
-    }
+    if (!rs || !rs.active || rs.armedMode === 'GRENADE' || (typeof rs.power === 'number' && rs.power <= 0.05)) return;
   }
 
-  // Wyliczenie pozycji wylotu lufy (muzzle)
   const muzzle = getMuzzlePosition(playerObj, wep);
   const startX = muzzle.muzzleX;
   const startY = muzzle.muzzleY;
@@ -59,6 +43,10 @@ export function drawSniperLaserSight(ctx, playerObj) {
     targetX = startX + Math.cos(muzzle.barrelAngle) * laserDist;
     targetY = startY + Math.sin(muzzle.barrelAngle) * laserDist;
   }
+
+  computeCrosshairAimHit(playerObj, targetX, targetY, null, _sniperLaserHit);
+  targetX = _sniperLaserHit.x;
+  targetY = _sniperLaserHit.y;
 
   ctx.save();
   // Przerywana czerwona wiązka celownika laserowego w stylu Soldat (zero kosztu shadowBlur)

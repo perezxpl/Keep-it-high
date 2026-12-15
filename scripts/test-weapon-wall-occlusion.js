@@ -53,6 +53,7 @@ const {
 } = await import('../js/weapons.js');
 const {
   computeMuzzleOcclusion,
+  computeCrosshairAimHit,
   updateWeaponWallPullback
 } = await import('../js/weapons/muzzleOcclusion.js');
 const {
@@ -283,4 +284,168 @@ console.log('--- TEST 4: Audyt Arena 2 FLOOR, TUNNEL_DSW_H1_BOT, TUNNEL_DC_H1_BO
   }
 }
 
-console.log('\n[SUKCES] Wszystkie testy blokady broni przy scianach i korekt Areny 2 przeszly!');
+console.log('--- TEST 5: computeCrosshairAimHit - sciana prostokatna i luk isClosedPolygon (z pustym naroznikiem AABB) ---');
+{
+  const savedPlatforms = ARENA_PLATFORMS.slice();
+  const rectWall = {
+    id: '_TEST_CH_WALL',
+    x: 600,
+    y: 400,
+    w: 24,
+    h: 140,
+    solid: true,
+    blocksBullets: true,
+    oneWay: false,
+    intact: true
+  };
+  // Kolanko L-ksztaltne (isClosedPolygon) o AABB [900..1020] x [380..500], z pustym lewym-gornym naroznikiem [900..970] x [380..450]
+  const elbowPoly = {
+    id: '_TEST_CH_ELBOW_POLY',
+    isClosedPolygon: true,
+    solid: true,
+    blocksBullets: true,
+    oneWay: false,
+    intact: true,
+    polygon: [
+      { x: 970, y: 380 },
+      { x: 1020, y: 380 },
+      { x: 1020, y: 500 },
+      { x: 900, y: 500 },
+      { x: 900, y: 450 },
+      { x: 970, y: 450 }
+    ]
+  };
+  ARENA_PLATFORMS.length = 0;
+  ARENA_PLATFORMS.push(rectWall, elbowPoly);
+  try {
+    const shooter = makeCombatant(480, 440, 1, WEAPONS.AK47);
+    shooter.aimAngle = 0.12345;
+    const origAngle = shooter.aimAngle;
+    const origAimX = shooter.aimX;
+    const origAimY = shooter.aimY;
+    const hit = {};
+
+    // 5a. Blokada na prostokatnej scianie
+    computeCrosshairAimHit(shooter, 760, 464.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, true, 'Celownik wycelowany za sciane musi zostac zatrzymany');
+    assert.ok(hit.x <= 600 + 1, `hit.x (${hit.x.toFixed(2)}) musi zatrzymac sie na lewej krawedzi sciany (<= 601)`);
+    assert.strictEqual(hit.dangerClose, false, 'Karabin nie powinien ustawiac dangerClose');
+
+    // 5b. Brak mutacji sterowania
+    assert.strictEqual(shooter.aimAngle, origAngle, 'computeCrosshairAimHit nie moze mutowac shooter.aimAngle');
+    assert.strictEqual(shooter.aimX, origAimX, 'computeCrosshairAimHit nie moze mutowac shooter.aimX');
+    assert.strictEqual(shooter.aimY, origAimY, 'computeCrosshairAimHit nie moze mutowac shooter.aimY');
+
+    // 5c. Blokada na zamknietym wielokacie (kolanku)
+    const elbowShooter = makeCombatant(820, 445, 1, WEAPONS.AK47);
+    computeCrosshairAimHit(elbowShooter, 1100, 469.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, true, 'Celownik przez dolne ramie wielokata kolanka musi zostac zatrzymany');
+    assert.ok(hit.x <= 900 + 1, `hit.x (${hit.x.toFixed(2)}) musi zatrzymac sie na krawedzi kolanka (<= 901)`);
+
+    // 5d. Pusty naroznik AABB kolanka (nie przecina wielokata) - celownik przelatuje czysto
+    const cornerShooter = makeCombatant(820, 390, 1, WEAPONS.AK47);
+    computeCrosshairAimHit(cornerShooter, 950, 414.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, false, 'Celownik przez pusty naroznik AABB kolanka musi przelatywac czysto');
+    assert.strictEqual(hit.x, 950);
+    assert.strictEqual(hit.y, 414.5);
+  } finally {
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push(...savedPlatforms);
+  }
+}
+
+console.log('--- TEST 6: computeCrosshairAimHit - przelot (ONEWAY, BARRIER) vs blokada (SOLID, PIPE_P1, COVER) ---');
+{
+  const savedPlatforms = ARENA_PLATFORMS.slice();
+  try {
+    const shooter = makeCombatant(400, 440, 1, WEAPONS.AK47);
+    const hit = {};
+
+    // ONEWAY (blocksBullets: false) - przelot
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push({ id: '_T_ONEWAY', x: 520, y: 420, w: 60, h: 80, solid: true, oneWay: true, blocksBullets: false, intact: true });
+    computeCrosshairAimHit(shooter, 700, 464.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, false, 'Celownik musi swobodnie przechodzic przez ONEWAY (blocksBullets: false)');
+
+    // BARRIER (blocksBullets: false) - przelot
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push({ id: '_T_BARRIER', x: 520, y: 420, w: 60, h: 80, solid: true, oneWay: false, blocksBullets: false, intact: true });
+    computeCrosshairAimHit(shooter, 700, 464.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, false, 'Celownik musi swobodnie przechodzic przez BARRIER (blocksBullets: false)');
+
+    // SOLID - blokada
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push({ id: '_T_SOLID', x: 520, y: 420, w: 60, h: 80, solid: true, oneWay: false, blocksBullets: true, intact: true });
+    computeCrosshairAimHit(shooter, 700, 464.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, true, 'Celownik musi zatrzymywac sie na SOLID');
+    assert.ok(hit.x <= 521);
+
+    // PIPE_P1 (solid: false, blocksBullets: true) - blokada
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push({ id: 'PIPE_P1', x: 520, y: 420, w: 60, h: 80, solid: false, oneWay: false, blocksBullets: true, intact: true });
+    computeCrosshairAimHit(shooter, 700, 464.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, true, 'Celownik musi zatrzymywac sie na PIPE_P1 (blocksBullets: true)');
+    assert.ok(hit.x <= 521);
+
+    // COVER - blokada
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push({ id: '_T_COVER', x: 520, y: 420, w: 60, h: 80, solid: true, isCover: true, oneWay: false, blocksBullets: true, intact: true });
+    computeCrosshairAimHit(shooter, 700, 464.5, { clearanceRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, true, 'Celownik musi zatrzymywac sie na COVER');
+    assert.ok(hit.x <= 521);
+  } finally {
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push(...savedPlatforms);
+  }
+}
+
+console.log('--- TEST 7: computeCrosshairAimHit - margines krawedzi RPG (7.5 px) i dangerClose (<= 145 px) ---');
+{
+  const savedPlatforms = ARENA_PLATFORMS.slice();
+  const pipeEdge = {
+    id: '_TEST_RPG_PIPE_EDGE',
+    x: 520,
+    y: 460,
+    w: 120,
+    h: 50,
+    solid: true,
+    blocksBullets: true,
+    oneWay: false,
+    intact: true
+  };
+  ARENA_PLATFORMS.length = 0;
+  ARENA_PLATFORMS.push(pipeEdge);
+  try {
+    // Bark strzelca na y = 458 (dokladnie 2 px nad gorna krawedzia rury y = 460), dystans do x = 520 to ~98 px (<= 145)
+    const shooter = makeCombatant(410, 433.5, 1, WEAPONS.RPG7);
+    const hit = {};
+
+    // 7a. Zwykly karabin (clearanceRadius = 0): 2 px nad krawedzia rury -> przelot czysty
+    computeCrosshairAimHit(shooter, 760, 458, { clearanceRadius: 0, rpgSelfBlastRadius: 0 }, hit);
+    assert.strictEqual(hit.blocked, false, 'Karabin (clearanceRadius=0) 2 px nad krawedzia rury musi przelatywac czysto');
+    assert.strictEqual(hit.dangerClose, false);
+
+    // 7b. RPG-7 (clearanceRadius = 7.5, rpgSelfBlastRadius = 145): 2 px nad krawedzia -> zahacza bokiem glowicy i dangerClose!
+    computeCrosshairAimHit(shooter, 760, 458, { clearanceRadius: 7.5, rpgSelfBlastRadius: 145 }, hit);
+    assert.strictEqual(hit.blocked, true, 'RPG (clearanceRadius=7.5) 2 px nad krawedzia rury musi zatrzymac celownik na krawedzi');
+    assert.ok(hit.x <= 521, `Celownik RPG (${hit.x.toFixed(2)}) musi zatrzymac sie na krawedzi rury (<= 521)`);
+    assert.strictEqual(hit.dangerClose, true, 'Bliska blokada RPG (dist <= 145) musi aktywowac dangerClose');
+
+    // 7c. Podniesienie celowania ponad clearanceRadius (np. 12 px nad rura: y = 448) -> przelot czysty, dangerClose = false
+    const highShooter = makeCombatant(410, 423.5, 1, WEAPONS.RPG7);
+    computeCrosshairAimHit(highShooter, 760, 448, { clearanceRadius: 7.5, rpgSelfBlastRadius: 145 }, hit);
+    assert.strictEqual(hit.blocked, false, 'RPG 12 px nad krawedzia rury (> 7.5 px) musi przeleciec czysto');
+    assert.strictEqual(hit.dangerClose, false, 'Przy czystym przelocie RPG dangerClose musi byc false');
+
+    // 7d. Daleka przeszkoda (> 145 px): blocked = true, dangerClose = false
+    const farShooter = makeCombatant(250, 433.5, 1, WEAPONS.RPG7);
+    computeCrosshairAimHit(farShooter, 760, 458, { clearanceRadius: 7.5, rpgSelfBlastRadius: 145 }, hit);
+    assert.strictEqual(hit.blocked, true, 'Daleka rura nadal musi zatrzymac celownik RPG');
+    assert.strictEqual(hit.dangerClose, false, 'Gdy dystans do trafienia > 145 px, dangerClose musi byc false');
+  } finally {
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push(...savedPlatforms);
+  }
+}
+
+console.log('\n[SUKCES] Wszystkie testy blokady broni przy scianach, celownika i korekt Areny 2 przeszly!');
