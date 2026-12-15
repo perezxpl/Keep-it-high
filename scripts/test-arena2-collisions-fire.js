@@ -106,8 +106,12 @@ const {
   FlameParticle,
   BurningFuelGlob,
   SurfaceFire,
+  activeSurfaceFires,
+  activeFuelGlobs,
+  updateFlamethrower,
   clearFlamethrowerState
 } = await import('../js/weapons/flamethrower.js');
+const { drawArena2Background } = await import('../js/arenas/arena2/background.js');
 const { MolotovCocktail, detonateMolotovExplosion } = await import('../js/weapons/molotov.js');
 const { deathmatchState } = await import('../js/deathmatch/index.js');
 const { createPlayerInstance, updatePlayer } = await import('../js/player/index.js');
@@ -1244,6 +1248,116 @@ console.log('--- TEST 26: Wirnik turbiny bg_turbine_rotor.webp oraz modul zycia 
   assert.ok(spy.counts.arc > 20 && spy.counts.lineTo > 20, 'ambientLife.js musi aktywnie renderowac czasteczki, smugi i zawirowania');
 
   console.log('PASS: bg_turbine_rotor.webp oraz ambientLife.js (300+1600 klatek, 0 NaN, 0 clip/filter/shadowBlur) zaliczone.');
+}
+
+console.log('--- TEST 27: Regresja v8R — Molotow na kolanku custom_arc_24 i mufie custom_arc_1 wygasa do 0 (0 wiecznego ognia, 0 NaN) ---');
+{
+  const arc24 = ARENA_PLATFORMS.find(p => p && p.id === 'custom_arc_24');
+  const arc1 = ARENA_PLATFORMS.find(p => p && p.id === 'custom_arc_1');
+  assert.ok(arc24 && arc24.isClosedPolygon, 'custom_arc_24 musi istniec jako isClosedPolygon');
+  assert.ok(arc1 && arc1.isClosedPolygon, 'custom_arc_1 musi istniec jako isClosedPolygon');
+
+  // 27A. Rzut MolotovCocktail prosto na gorna krawedz custom_arc_24
+  clearFlamethrowerState();
+  const shooter = makePlayer(2660, 620, { id: 'mol_tester', team: 'P1', facing: 1 });
+  const mol = new MolotovCocktail(shooter, 2780, 860, 0.85, 2720, 740);
+  let peakFires24 = 0;
+  let nanFireFields = 0;
+  for (let f = 0; f < 960; f++) {
+    if (!mol.detonated) {
+      mol.update(2400, ARENA_PLATFORMS, [], [shooter], null);
+    }
+    updateFlamethrower(2400, ARENA_PLATFORMS, [], [shooter], null);
+    if (activeSurfaceFires.length > peakFires24) peakFires24 = activeSurfaceFires.length;
+    for (let i = 0; i < activeSurfaceFires.length; i++) {
+      const sf = activeSurfaceFires[i];
+      if (!Number.isFinite(sf.life) || !Number.isFinite(sf.maxLife) || !Number.isFinite(sf.x) || !Number.isFinite(sf.y) || !Number.isFinite(sf.width) || !Number.isFinite(sf.intensity)) {
+        nanFireFields++;
+      }
+    }
+  }
+  assert.strictEqual(mol.detonated, true, 'Molotow rzucony na custom_arc_24 musi sie rozbic');
+  assert.ok(peakFires24 > 0, `Po rozbiciu Molotowa na custom_arc_24 musi powstac ogien (peak=${peakFires24})`);
+  assert.strictEqual(nanFireFields, 0, 'Zaden obiekt SurfaceFire nie moze miec pol NaN/Infinity');
+  assert.strictEqual(activeSurfaceFires.length, 0, `Po 15 s ogien na custom_arc_24 musi zgasnac do 0 (zostalo ${activeSurfaceFires.length})`);
+  assert.strictEqual(activeFuelGlobs.length, 0, `Po 15 s krople paliwa musza zgasnac do 0 (zostalo ${activeFuelGlobs.length})`);
+
+  // 27B. Bezposrednia detonacja przy mufie/krawedzi rury (custom_arc_1 — dawna petla odnawiania +45 co 6 klatek)
+  clearFlamethrowerState();
+  const a1p0 = arc1.polygon[2];
+  const a1p1 = arc1.polygon[3];
+  detonateMolotovExplosion((a1p0.x + a1p1.x) * 0.5, (a1p0.y + a1p1.y) * 0.5 - 4, 140, shooter, 2400, ARENA_PLATFORMS, [], [shooter], null, { nx: 0, ny: -1 }, 3, 4);
+  let peakFires1 = activeSurfaceFires.length;
+  for (let f = 0; f < 960; f++) {
+    updateFlamethrower(2400, ARENA_PLATFORMS, [], [shooter], null);
+    if (activeSurfaceFires.length > peakFires1) peakFires1 = activeSurfaceFires.length;
+  }
+  assert.ok(peakFires1 > 0, 'Detonacja przy mufie custom_arc_1 musi wygenerowac ogien');
+  assert.strictEqual(activeSurfaceFires.length, 0, `Po 15 s ogien przy mufie custom_arc_1 musi zgasnac do 0 (zostalo ${activeSurfaceFires.length})`);
+  assert.strictEqual(activeFuelGlobs.length, 0, `Po 15 s krople przy mufie custom_arc_1 musza zgasnac do 0 (zostalo ${activeFuelGlobs.length})`);
+
+  console.log(`PASS: Molotow na custom_arc_24 (peak=${peakFires24}) i custom_arc_1 (peak=${peakFires1}) wygasa czysto do 0 w nominalnym czasie.`);
+}
+
+console.log('--- TEST 28: Regresja v8R — brak poziomego pasma kontrastu fillRect w tle Areny 2 (~28-30% ekranu) ---');
+{
+  const W = 1920;
+  const H = 1080;
+  const bgSpy = makeGpuSpy();
+  const screenBandRects = [];
+  let inWorldTransform = false;
+  let saveDepth = 0;
+  let worldDepth = -1;
+  const rawFillRect = bgSpy.ctx.fillRect.bind(bgSpy.ctx);
+  const rawSave = bgSpy.ctx.save.bind(bgSpy.ctx);
+  const rawRestore = bgSpy.ctx.restore.bind(bgSpy.ctx);
+  const rawScale = bgSpy.ctx.scale.bind(bgSpy.ctx);
+
+  const auditedCtx = new Proxy(bgSpy.ctx, {
+    get(t, p) {
+      if (p === 'save') {
+        return () => { saveDepth++; rawSave(); };
+      }
+      if (p === 'restore') {
+        return () => {
+          if (inWorldTransform && saveDepth === worldDepth) {
+            inWorldTransform = false;
+            worldDepth = -1;
+          }
+          saveDepth--;
+          rawRestore();
+        };
+      }
+      if (p === 'scale') {
+        return (sx, sy) => {
+          if (!inWorldTransform) {
+            inWorldTransform = true;
+            worldDepth = saveDepth;
+          }
+          rawScale(sx, sy);
+        };
+      }
+      if (p === 'fillRect') {
+        return (x, y, w, h) => {
+          if (!inWorldTransform && w >= W * 0.8 && h < H * 0.9) {
+            const topEdge = y;
+            const botEdge = y + h;
+            if ((topEdge > H * 0.10 && topEdge < H * 0.90) || (botEdge > H * 0.10 && botEdge < H * 0.90)) {
+              screenBandRects.push({ x, y, w, h });
+            }
+          }
+          rawFillRect(x, y, w, h);
+        };
+      }
+      return t[p];
+    }
+  });
+
+  drawArena2Background(auditedCtx, { x: 1100, y: 500, zoom: 1.0, viewWidth: W, viewHeight: H });
+  assert.strictEqual(screenBandRects.length, 0, `drawArena2Background nie moze rysowac pelnoszerokosciowych pasow kontrastu fillRect dzielacych ekran (znaleziono: ${JSON.stringify(screenBandRects)})`);
+  assert.strictEqual(bgSpy.counts.clip, 0, 'ZERO ctx.clip() w drawArena2Background');
+  assert.strictEqual(bgSpy.counts.createLinearGradient + bgSpy.counts.createRadialGradient + bgSpy.getBadGpu(), 0, 'ZERO gradientow/filter/shadowBlur/gCO w petli drawArena2Background');
+  console.log('PASS: drawArena2Background wolne od twardych poziomych pasow kontrastu i naruszen GPU.');
 }
 
 clearFlamethrowerState();

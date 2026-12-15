@@ -39,11 +39,35 @@ const TURBINE_ROTOR_URL = 'assets/arena2/bg_turbine_rotor.webp';
 let _bgImg = null;
 let _turbineRotorImg = null;
 let _bgMobileCanvas = null;
+let _ambientStripCanvas = null;
+let _ambientStripInit = false;
 let _bgLoadInit = false;
 let _bgCacheBuilds = 0;
 let _lastBeaconsTime = -1;
 
 const _bgRectScratch = { x: 0, y: 0, w: 0, h: 0 };
+
+function getAmbientStripCanvas() {
+  if (_ambientStripInit) return _ambientStripCanvas;
+  _ambientStripInit = true;
+  if (typeof document === 'undefined') return null;
+  const off = document.createElement('canvas');
+  off.width = 1;
+  off.height = 128;
+  const octx = off.getContext('2d');
+  if (!octx || typeof octx.createLinearGradient !== 'function') return null;
+  const grad = octx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0.0, 'rgba(18, 25, 22, 0.14)');
+  grad.addColorStop(0.18, 'rgba(18, 25, 22, 0.06)');
+  grad.addColorStop(0.36, 'rgba(18, 25, 22, 0.0)');
+  grad.addColorStop(0.68, 'rgba(20, 70, 53, 0.0)');
+  grad.addColorStop(0.86, 'rgba(20, 70, 53, 0.04)');
+  grad.addColorStop(1.0, 'rgba(20, 70, 53, 0.08)');
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, 1, 128);
+  _ambientStripCanvas = off;
+  return _ambientStripCanvas;
+}
 
 function isBgImageReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -467,11 +491,11 @@ export function drawArena2Background(ctx, camera) {
     ctx.fillRect(0, H * 0.72, W, H * 0.28);
   }
 
-  // Delikatny ambient hali zgrany z paleta arena2_bg.webp
-  ctx.fillStyle = 'rgba(18, 25, 22, 0.18)';
-  ctx.fillRect(0, 0, W, H * 0.28);
-  ctx.fillStyle = 'rgba(20, 70, 53, 0.08)';
-  ctx.fillRect(0, H * 0.72, W, H * 0.28);
+  // Delikatny, plynny ambient hali z jednorazowo skeszowanego offscreen paska (ZERO twardych pasow fillRect i ZERO gradientow w petli)
+  const ambientStrip = getAmbientStripCanvas();
+  if (ambientStrip && W > 0 && H > 0) {
+    ctx.drawImage(ambientStrip, 0, 0, 1, 128, 0, 0, W, H);
+  }
 
   // Warstwa 2: Sciany oporowe, przelewy w scianach/pod estakada, kolektory, koguty oraz cala architektura PRZED postaciami
   ctx.save();

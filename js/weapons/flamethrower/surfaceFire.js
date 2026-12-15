@@ -39,7 +39,7 @@ import { renderFireCluster } from './surfaceRenderer.js';
  * Klasa fizycznej kropli płonącego napalmu / ciekłego paliwa (Burning Fuel Glob)
  */
 export class BurningFuelGlob {
-  constructor(x, y, vx, vy, shooter, team, fuelAmount = 1.0, radius = null) {
+  constructor(x, y, vx, vy, shooter, team, fuelAmount = 1.0, radius = null, options = null) {
     this.x = x;
     this.y = y;
     this.prevX = x;
@@ -48,16 +48,27 @@ export class BurningFuelGlob {
     this.vy = vy;
     this.shooter = shooter;
     this.team = team;
-    this.fuelAmount = Math.max(0.35, Math.min(2.0, fuelAmount));
-    this.radius = (typeof radius === 'number' && radius > 0) ? radius : (2.4 + Math.random() * 2.6);
+    this.fuelAmount = Math.max(0.35, Math.min(2.0, Number.isFinite(fuelAmount) ? fuelAmount : 1.0));
+    this.radius = (typeof radius === 'number' && Number.isFinite(radius) && radius > 0) ? radius : (2.4 + Math.random() * 2.6);
     this.life = 60 + Math.floor(Math.random() * 50);
     this.maxLife = this.life;
     this.bounced = false;
     this.dead = false;
+    this.isSecondary = !!(options && options.isSecondary);
+    this.inheritedLife = (options && typeof options.inheritedLife === 'number' && Number.isFinite(options.inheritedLife))
+      ? options.inheritedLife
+      : null;
+    this.generation = (options && typeof options.generation === 'number' && Number.isFinite(options.generation))
+      ? options.generation
+      : 0;
   }
 
   update(groundY = 500, platforms = null, customObs = null) {
     if (this.dead) return false;
+    if (!Number.isFinite(this.x) || !Number.isFinite(this.y) || !Number.isFinite(this.vx) || !Number.isFinite(this.vy) || !Number.isFinite(this.life)) {
+      this.dead = true;
+      return false;
+    }
 
     this.prevX = this.x;
     this.prevY = this.y;
@@ -234,20 +245,35 @@ export class BurningFuelGlob {
       const nx = hit.nx || 0;
       const ny = hit.ny !== undefined ? hit.ny : -1;
 
+      const spawnOpts = this.isSecondary
+        ? { allowRefresh: false, generation: this.generation }
+        : null;
+
       if (Math.abs(nx) > 0.55) {
         this.x = hx + nx * 3;
         this.y = hy;
-        spawnSurfaceFire(
-          hx,
-          hy,
-          nx,
-          0,
-          this.shooter,
-          this.team,
-          18 + this.fuelAmount * 14,
-          145 + Math.floor(this.fuelAmount * 70),
-          0.60 + this.fuelAmount * 0.45
-        );
+        let wallLife = 145 + Math.floor(this.fuelAmount * 70);
+        if (this.inheritedLife !== null) {
+          wallLife = Math.min(wallLife, Math.floor(this.inheritedLife));
+        }
+        if (wallLife > 12) {
+          spawnSurfaceFire(
+            hx,
+            hy,
+            nx,
+            0,
+            this.shooter,
+            this.team,
+            18 + this.fuelAmount * 14,
+            wallLife,
+            0.60 + this.fuelAmount * 0.45,
+            spawnOpts
+          );
+        }
+        if (this.isSecondary) {
+          this.dead = true;
+          return false;
+        }
         this.vx = nx * (0.25 + Math.random() * 0.45);
         this.vy = 1.4 + Math.random() * 0.9;
         this.fuelAmount *= 0.55;
@@ -268,11 +294,16 @@ export class BurningFuelGlob {
       }
 
       const fireW = 16 + this.fuelAmount * 22;
-      const fireLife = 160 + Math.floor(this.fuelAmount * 90);
+      let fireLife = 160 + Math.floor(this.fuelAmount * 90);
+      if (this.inheritedLife !== null) {
+        fireLife = Math.min(fireLife, Math.floor(this.inheritedLife));
+      }
       const fireIntensity = 0.55 + this.fuelAmount * 0.65;
-      spawnSurfaceFire(hx, hy, nx, ny, this.shooter, this.team, fireW, fireLife, fireIntensity);
+      if (fireLife > 12) {
+        spawnSurfaceFire(hx, hy, nx, ny, this.shooter, this.team, fireW, fireLife, fireIntensity, spawnOpts);
+      }
 
-      if (Math.abs(this.vx) > 4.5 && !this.bounced) {
+      if (!this.isSecondary && Math.abs(this.vx) > 4.5 && !this.bounced) {
         this.x = hx;
         this.y = hy - 2;
         this.vx *= 0.45;
@@ -321,11 +352,17 @@ export class BurningFuelGlob {
   }
 }
 
-export function spawnBurningFuelGlob(x, y, vx, vy, shooter, team, fuelAmount = 1.0, radius = null) {
+export function spawnBurningFuelGlob(x, y, vx, vy, shooter, team, fuelAmount = 1.0, radius = null, options = null) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (options && options.isSecondary) {
+    if ((typeof options.inheritedLife === 'number' && options.inheritedLife <= 12) || (options.generation || 0) > 2) {
+      return null;
+    }
+  }
   while (activeFuelGlobs.length >= 45) {
     activeFuelGlobs.shift();
   }
-  const glob = new BurningFuelGlob(x, y, vx, vy, shooter, team, fuelAmount, radius);
+  const glob = new BurningFuelGlob(x, y, vx, vy, shooter, team, fuelAmount, radius, options);
   activeFuelGlobs.push(glob);
   return glob;
 }
@@ -396,33 +433,39 @@ export function spawnImpactSplash(x, y, nx, ny) {
  * Klasa rozlanego ognia na powierzchni (Surface Fire / Napalm Puddle)
  */
 export class SurfaceFire {
-  constructor(x, y, nx, ny, shooter, team, customWidth = null, customLife = null, customIntensity = null) {
-    this.x = x;
-    this.y = y;
-    this.nx = nx;
-    this.ny = ny;
+  constructor(x, y, nx, ny, shooter, team, customWidth = null, customLife = null, customIntensity = null, options = null) {
+    this.x = Number.isFinite(x) ? x : 0;
+    this.y = Number.isFinite(y) ? y : 0;
+    this.nx = Number.isFinite(nx) ? nx : 0;
+    this.ny = Number.isFinite(ny) ? ny : -1;
     this.shooter = shooter;
     this.team = team;
 
     let ang = Math.atan2(this.ny, this.nx) + Math.PI * 0.5;
     while (ang > Math.PI) ang -= Math.PI * 2;
     while (ang < -Math.PI) ang += Math.PI * 2;
-    this.surfaceAngle = ang;
+    this.surfaceAngle = Number.isFinite(ang) ? ang : 0;
 
-    this.width = (typeof customWidth === 'number' && customWidth > 0) ? customWidth : (34 + Math.random() * 10);
-    this.life = (typeof customLife === 'number' && customLife > 0) ? customLife : (240 + Math.floor(Math.random() * 45));
+    this.width = (typeof customWidth === 'number' && Number.isFinite(customWidth) && customWidth > 0) ? customWidth : (34 + Math.random() * 10);
+    this.life = (typeof customLife === 'number' && Number.isFinite(customLife) && customLife > 0) ? customLife : (240 + Math.floor(Math.random() * 45));
     this.maxLife = this.life;
-    this.intensity = (typeof customIntensity === 'number') ? customIntensity : (0.75 + Math.random() * 0.5);
+    this.intensity = (typeof customIntensity === 'number' && Number.isFinite(customIntensity)) ? customIntensity : (0.75 + Math.random() * 0.5);
     this.seed = Math.random() * 1000;
     this.animTimer = Math.random() * 8;
     this.flowTimer = 0;
     this.supportCheckTimer = Math.floor(Math.random() * 6);
+    this.edgeDripTimer = 0;
+    this.generation = (options && typeof options.generation === 'number' && Number.isFinite(options.generation)) ? options.generation : 0;
     this.damageCooldown = new Map();
     this.dead = false;
   }
 
   update(combatants, ball, groundY = 500, customObs = null) {
     if (this.dead) return false;
+    if (!Number.isFinite(this.life) || !Number.isFinite(this.x) || !Number.isFinite(this.y)) {
+      this.dead = true;
+      return false;
+    }
 
     this.life--;
     if (this.life <= 0) {
@@ -492,11 +535,26 @@ export class SurfaceFire {
         }
 
         if (!hasSupport) {
-          spawnBurningFuelGlob(this.x + this.nx * 3, this.y, this.nx * 0.5, 1.0, this.shooter, this.team, Math.max(0.45, this.intensity * 0.75));
+          const childLife = Math.floor(this.life - 16);
+          const childGen = (this.generation || 0) + 1;
+          if (childLife > 18 && childGen <= 2) {
+            spawnBurningFuelGlob(
+              this.x + this.nx * 3,
+              this.y,
+              this.nx * 0.5,
+              1.0,
+              this.shooter,
+              this.team,
+              Math.max(0.45, this.intensity * 0.75),
+              null,
+              { isSecondary: true, inheritedLife: childLife, generation: childGen }
+            );
+          }
           this.dead = true;
           return false;
         }
       } else {
+        this.edgeDripTimer += 6;
         if (isA3 && typeof getRiverbankGroundY === 'function') {
           const terrY = getRiverbankGroundY(this.x);
           if (Math.abs(terrY - this.y) < 14) hasSupport = true;
@@ -524,14 +582,37 @@ export class SurfaceFire {
               const platTopY = isSloped ? getPlatformSurfaceY(plat, this.x, groundY) : (plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0)));
               if (typeof platTopY === 'number' && !Number.isNaN(platTopY) && Math.abs(platTopY - this.y) < 12) {
                 hasSupport = true;
-                if (this.x < plat.x + 4) {
+                const canEdgeDrip = (this.generation === 0 && this.life > 36 && this.edgeDripTimer >= 36);
+                if (canEdgeDrip && this.x < plat.x + 4) {
                   const rawEdgeY = isSloped ? getPlatformSurfaceY(plat, plat.x, groundY) : platTopY;
                   const edgeY = (typeof rawEdgeY === 'number') ? rawEdgeY : platTopY;
-                  spawnBurningFuelGlob(plat.x - 2, edgeY + 2, -0.6 - Math.random() * 0.6, 0.8, this.shooter, this.team, this.intensity * 0.6);
-                } else if (this.x > plat.x + pw - 4) {
+                  this.edgeDripTimer = 0;
+                  spawnBurningFuelGlob(
+                    plat.x - 2,
+                    edgeY + 2,
+                    -0.6 - Math.random() * 0.6,
+                    0.8,
+                    this.shooter,
+                    this.team,
+                    this.intensity * 0.6,
+                    null,
+                    { isSecondary: true, inheritedLife: Math.floor(this.life - 16), generation: 1 }
+                  );
+                } else if (canEdgeDrip && this.x > plat.x + pw - 4) {
                   const rawEdgeY = isSloped ? getPlatformSurfaceY(plat, plat.x + pw, groundY) : platTopY;
                   const edgeY = (typeof rawEdgeY === 'number') ? rawEdgeY : platTopY;
-                  spawnBurningFuelGlob(plat.x + pw + 2, edgeY + 2, 0.6 + Math.random() * 0.6, 0.8, this.shooter, this.team, this.intensity * 0.6);
+                  this.edgeDripTimer = 0;
+                  spawnBurningFuelGlob(
+                    plat.x + pw + 2,
+                    edgeY + 2,
+                    0.6 + Math.random() * 0.6,
+                    0.8,
+                    this.shooter,
+                    this.team,
+                    this.intensity * 0.6,
+                    null,
+                    { isSecondary: true, inheritedLife: Math.floor(this.life - 16), generation: 1 }
+                  );
                 }
                 break;
               }
@@ -544,7 +625,21 @@ export class SurfaceFire {
         }
 
         if (!hasSupport && (isA1 || isA2 || isA4 || this.y < groundY - 20)) {
-          spawnBurningFuelGlob(this.x, this.y, (Math.random() - 0.5) * 1.0, 0.8, this.shooter, this.team, this.intensity * 0.8);
+          const childLife = Math.floor(this.life - 16);
+          const childGen = (this.generation || 0) + 1;
+          if (childLife > 18 && childGen <= 2) {
+            spawnBurningFuelGlob(
+              this.x,
+              this.y,
+              (Math.random() - 0.5) * 1.0,
+              0.8,
+              this.shooter,
+              this.team,
+              this.intensity * 0.8,
+              null,
+              { isSecondary: true, inheritedLife: childLife, generation: childGen }
+            );
+          }
           this.dead = true;
           return false;
         }
@@ -556,8 +651,18 @@ export class SurfaceFire {
       const dripSpeed = 0.16 + Math.min(0.24, (this.intensity || 0.7) * 0.16);
       this.y += dripSpeed;
       this.flowTimer++;
-      if (this.flowTimer % 40 === 0 && Math.random() < 0.35) {
-        spawnBurningFuelGlob(this.x + this.nx * 3, this.y + Math.min(12, this.width * 0.25), this.nx * (0.45 + Math.random() * 0.5), 1.1, this.shooter, this.team, this.intensity * 0.5);
+      if (this.flowTimer % 40 === 0 && Math.random() < 0.35 && this.life > 36 && (this.generation || 0) < 2) {
+        spawnBurningFuelGlob(
+          this.x + this.nx * 3,
+          this.y + Math.min(12, this.width * 0.25),
+          this.nx * (0.45 + Math.random() * 0.5),
+          1.1,
+          this.shooter,
+          this.team,
+          this.intensity * 0.5,
+          null,
+          { isSecondary: true, inheritedLife: Math.floor(this.life - 16), generation: (this.generation || 0) + 1 }
+        );
       }
 
       const baseFootX = this.x + this.nx * 10;
@@ -600,9 +705,9 @@ export class SurfaceFire {
           if (!plat || plat.intact === false || (!plat.isClosedPolygon && !plat.isSlope && !Array.isArray(plat.surfacePoints))) continue;
           if (this.x >= plat.x && this.x <= plat.x + (plat.w || 0)) {
             const info = getPlatformSurfaceInfo(plat, this.x, groundY);
-            if (info && typeof info.surfaceY === 'number' && Math.abs(info.surfaceY - this.y) < 16) {
+            if (info && typeof info.surfaceY === 'number' && Number.isFinite(info.surfaceY) && Math.abs(info.surfaceY - this.y) < 16) {
               this.y = info.surfaceY;
-              if (plat.isClosedPolygon) {
+              if (plat.isClosedPolygon && Number.isFinite(info.nx) && Number.isFinite(info.ny) && Number.isFinite(info.angle)) {
                 this.nx = info.nx;
                 this.ny = info.ny;
                 this.surfaceAngle = info.angle;
@@ -760,9 +865,25 @@ export class SurfaceFire {
 /**
  * Spawnowanie rozlanego ognia na powierzchni
  */
-export function spawnSurfaceFire(x, y, nx, ny, shooter, team, customWidth = null, customLife = null, customIntensity = null) {
+export function spawnSurfaceFire(x, y, nx, ny, shooter, team, customWidth = null, customLife = null, customIntensity = null, options = null) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const allowRefresh = !(options && options.allowRefresh === false);
+  const generation = (options && typeof options.generation === 'number' && Number.isFinite(options.generation)) ? options.generation : 0;
+
   if (typeof ny === 'number' && ny > 0.55) {
-    spawnBurningFuelGlob(x, y + 3, (Math.random() - 0.5) * 1.4, 0.7 + Math.random() * 0.7, shooter, team, 0.65);
+    if (allowRefresh || (typeof customLife === 'number' && customLife > 28 && generation < 2)) {
+      spawnBurningFuelGlob(
+        x,
+        y + 3,
+        (Math.random() - 0.5) * 1.4,
+        0.7 + Math.random() * 0.7,
+        shooter,
+        team,
+        0.65,
+        null,
+        allowRefresh ? null : { isSecondary: true, inheritedLife: Math.floor(customLife - 16), generation: generation + 1 }
+      );
+    }
     return null;
   }
 
@@ -780,16 +901,19 @@ export function spawnSurfaceFire(x, y, nx, ny, shooter, team, customWidth = null
 
     const distSq = (existing.x - x) * (existing.x - x) + (existing.y - y) * (existing.y - y);
     if (distSq < 18 * 18 && (!shooter || existing.shooter === shooter)) {
+      if (!allowRefresh) {
+        return existing;
+      }
       existing.life = Math.min(existing.maxLife, existing.life + 45);
       existing.width = Math.min(isIncomingWall ? 72 : 64, existing.width + 4);
-      if (typeof customIntensity === 'number') {
+      if (typeof customIntensity === 'number' && Number.isFinite(customIntensity)) {
         existing.intensity = Math.min(1.6, Math.max(existing.intensity, customIntensity + 0.15));
       }
       return existing;
     }
   }
 
-  const fire = new SurfaceFire(x, y, nx, ny, shooter, team, customWidth, customLife, customIntensity);
+  const fire = new SurfaceFire(x, y, nx, ny, shooter, team, customWidth, customLife, customIntensity, options);
   activeSurfaceFires.push(fire);
   return fire;
 }
