@@ -17,8 +17,7 @@ import {
   fillBotModeInputs,
   resolveBotModeObjective,
   updateCornerEscapeAndAllySeparation,
-  evaluateArena2AcidEscapeTarget,
-  applyArena2AcidDripAvoidance
+  evaluateArena2AcidEscapeTarget
 } from './botNavigation.js';
 import { isPlatformDropThroughAllowed } from './obstacles/polygonCollision.js';
 import {
@@ -1228,8 +1227,6 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     { hitReach, hipX, hipY, diffCfg, meleeTargets },
     { executeReleaseKick }
   );
-
-  applyArena2AcidDripAvoidance(botTarget, bKeys, isA2, brain);
 
   // Nadrzedny bezpiecznik granicy mapy: blokuje pchanie w niewidzialna sciane konca swiata (poza RECOVER nad przepascia)
   const borderArenaW = modeArenaCtx.worldWidth || getArenaHorizontalWidth(currentArenaId);

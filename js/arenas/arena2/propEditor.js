@@ -8,7 +8,6 @@
 import { camera, screenToWorld } from '../../camera.js';
 import { ARENA_PLATFORMS } from '../../obstacles.js';
 import { ARENA_2_CONFIG, ARENA_2_LABYRINTH_V8 } from './layout.js';
-import { ARENA_2_VALVE_STATES } from './state.js';
 import {
   KITBASH_ATLAS_URLS,
   KITBASH_SPRITE_ORDER,
@@ -777,7 +776,7 @@ function drawBlueprintCollisions(ctx, b) {
       if (p.kind === 'tunnel_shell') {
         fill = 'rgba(248, 113, 113, 0.13)';
         stroke = 'rgba(248, 113, 113, 0.78)';
-      } else if (p.isCover || p.kind === 'valve') {
+      } else if (p.isCover) {
         fill = 'rgba(251, 146, 60, 0.16)';
         stroke = 'rgba(251, 146, 60, 0.85)';
       }
@@ -814,15 +813,6 @@ function drawBlueprintCollisions(ctx, b) {
       ctx.strokeRect(hx, hy, hw, hh);
     }
     if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
-
-    ctx.font = '700 11px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    for (let i = 0; i < ARENA_2_VALVE_STATES.length; i++) {
-      const v = ARENA_2_VALVE_STATES[i];
-      ctx.fillStyle = '#fde047';
-      ctx.fillText(`ZAWOR ${v.id}`, v.x + v.w * 0.5, v.y - 4);
-    }
   } finally {
     ctx.restore();
   }

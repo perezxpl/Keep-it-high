@@ -2,10 +2,10 @@
 // ARENAS/ARENA2/RENDERER.JS - RENDER MALARSKICH MODULOW WEBP V8B (9-ARG DRAWIMAGE)
 // Warstwy PRZED postaciami (drawArena2Architecture):
 //   Plan 2 (48 px, 0 kolizji) -> cienie wlotow -> Plan 1 (FLOOR + rury 56 px) ->
-//   zlaczki 2.5D -> przeloty breaches -> zawory V1-V5 -> zrzuty kwasu V2/V5
+//   zlaczki 2.5D -> przeloty breaches
 // Warstwy NAD postaciami (drawArena2Foreground):
 //   w 100% nieprzezroczyste kanaly tunelowe 200 px (proste, kolanka, flansze, ruptured, wlazy) ->
-//   zewnetrzne znaczniki przeplywu V1/V3/V4 -> rentgen wylacznie dla lokalnego gracza
+//   rentgen wylacznie dla lokalnego gracza
 // ZERO ctx.clip(), ZERO createPattern(), ZERO rotate(), ZERO gradients, ZERO shadowBlur,
 // ZERO filter, ZERO gCO!='source-over', ZERO alokacji GC, ZERO EMOJIS.
 // =========================================================================
@@ -14,10 +14,6 @@ import {
   ARENA_2_CONFIG,
   ARENA_2_LABYRINTH_V8
 } from './layout.js';
-import {
-  ARENA_2_VALVE_STATES,
-  ARENA_2_AIRFLOW_STATE
-} from './state.js';
 import {
   drawArena2Background,
   drawPandoraBackground,
@@ -71,7 +67,7 @@ export {
 const WORLD_W = ARENA_2_CONFIG.width || 4000;
 
 // =========================================================================
-// PREALOKOWANY REJESTR 10 OBRAZOW WEBP I WSPOLRZEDNYCH ATLASOW (0 ALOKACJI)
+// PREALOKOWANY REJESTR 9 OBRAZOW WEBP I WSPOLRZEDNYCH ATLASOW (0 ALOKACJI)
 // =========================================================================
 const PIPE_ASSET_URLS = {
   pipeP1H: 'assets/arena2/pipe_p1_h.webp',
@@ -79,7 +75,6 @@ const PIPE_ASSET_URLS = {
   pipeP2H: 'assets/arena2/pipe_p2_h.webp',
   pipeP2V: 'assets/arena2/pipe_p2_v.webp',
   pipeFittings: 'assets/arena2/pipe_p1_fittings.webp',
-  pipeValve: 'assets/arena2/pipe_valve_unit.webp',
   tunnelClosedH: 'assets/arena2/tunnel_closed_h.webp',
   tunnelClosedV: 'assets/arena2/tunnel_closed_v.webp',
   tunnelElbows: 'assets/arena2/tunnel_elbows.webp',
@@ -92,7 +87,6 @@ const _pipeAssets = {
   pipeP2H: null,
   pipeP2V: null,
   pipeFittings: null,
-  pipeValve: null,
   tunnelClosedH: null,
   tunnelClosedV: null,
   tunnelElbows: null,
@@ -109,7 +103,6 @@ const _pipeAssetsStatus = {
   pipeP2HReady: false,
   pipeP2VReady: false,
   pipeFittingsReady: false,
-  pipeValveReady: false,
   tunnelClosedHReady: false,
   tunnelClosedVReady: false,
   tunnelElbowsReady: false,
@@ -175,7 +168,6 @@ export function ensureArena2PipeAssets() {
   _pipeAssets.pipeP2H = loadPipeImage(PIPE_ASSET_URLS.pipeP2H);
   _pipeAssets.pipeP2V = loadPipeImage(PIPE_ASSET_URLS.pipeP2V);
   _pipeAssets.pipeFittings = loadPipeImage(PIPE_ASSET_URLS.pipeFittings);
-  _pipeAssets.pipeValve = loadPipeImage(PIPE_ASSET_URLS.pipeValve);
   _pipeAssets.tunnelClosedH = loadPipeImage(PIPE_ASSET_URLS.tunnelClosedH);
   _pipeAssets.tunnelClosedV = loadPipeImage(PIPE_ASSET_URLS.tunnelClosedV);
   _pipeAssets.tunnelElbows = loadPipeImage(PIPE_ASSET_URLS.tunnelElbows);
@@ -193,7 +185,6 @@ export function setArena2PipeAssetsForTest(overrides) {
     _pipeAssets.pipeP2H = null;
     _pipeAssets.pipeP2V = null;
     _pipeAssets.pipeFittings = null;
-    _pipeAssets.pipeValve = null;
     _pipeAssets.tunnelClosedH = null;
     _pipeAssets.tunnelClosedV = null;
     _pipeAssets.tunnelElbows = null;
@@ -222,7 +213,6 @@ export function getArena2PipeAssetsStatus() {
   _pipeAssetsStatus.pipeP2HReady = isImgReady(_pipeAssets.pipeP2H);
   _pipeAssetsStatus.pipeP2VReady = isImgReady(_pipeAssets.pipeP2V);
   _pipeAssetsStatus.pipeFittingsReady = isImgReady(_pipeAssets.pipeFittings);
-  _pipeAssetsStatus.pipeValveReady = isImgReady(_pipeAssets.pipeValve);
   _pipeAssetsStatus.tunnelClosedHReady = isImgReady(_pipeAssets.tunnelClosedH);
   _pipeAssetsStatus.tunnelClosedVReady = isImgReady(_pipeAssets.tunnelClosedV);
   _pipeAssetsStatus.tunnelElbowsReady = isImgReady(_pipeAssets.tunnelElbows);
@@ -264,73 +254,8 @@ function isRectVisible(x, y, w, h, b) {
 }
 
 // =========================================================================
-// PREALOKOWANE PARAMETRY STRUG POWIETRZA (V1, V3, V4) I KWASU (V2, V5)
-// =========================================================================
-const V3_AIR_STREAKS = [
-  { rx: 12, w: 2, h: 42, speed: 310, offset: 40, alpha: 0.42, bright: false },
-  { rx: 24, w: 3, h: 56, speed: 370, offset: 210, alpha: 0.54, bright: true },
-  { rx: 36, w: 2, h: 38, speed: 280, offset: 480, alpha: 0.38, bright: false },
-  { rx: 48, w: 2, h: 62, speed: 410, offset: 720, alpha: 0.50, bright: true },
-  { rx: 60, w: 3, h: 46, speed: 340, offset: 150, alpha: 0.44, bright: false },
-  { rx: 72, w: 2, h: 58, speed: 390, offset: 610, alpha: 0.56, bright: true },
-  { rx: 84, w: 3, h: 40, speed: 300, offset: 890, alpha: 0.45, bright: false },
-  { rx: 96, w: 2, h: 64, speed: 430, offset: 330, alpha: 0.52, bright: true },
-  { rx: 108, w: 2, h: 44, speed: 325, offset: 540, alpha: 0.40, bright: false },
-  { rx: 120, w: 3, h: 52, speed: 365, offset: 820, alpha: 0.50, bright: true }
-];
-
-const AIR_H_SHELL_LANES = [34, 100];
-const AIR_H_EXHAUST_STREAKS = [
-  { ry: 22, w: 22, speed: 240, offset: 6, bright: true },
-  { ry: 44, w: 16, speed: 290, offset: 28, bright: false },
-  { ry: 68, w: 24, speed: 265, offset: 44, bright: true },
-  { ry: 90, w: 18, speed: 310, offset: 16, bright: false },
-  { ry: 112, w: 20, speed: 255, offset: 36, bright: true }
-];
-
-const ACID_WARMUP_DROPS = [
-  { rx: 31, w: 4, h: 9, speed: 250, offset: 0 },
-  { rx: 38, w: 5, h: 11, speed: 315, offset: 62 },
-  { rx: 45, w: 4, h: 8, speed: 280, offset: 128 },
-  { rx: 35, w: 3, h: 10, speed: 345, offset: 185 }
-];
-
-const ACID_STREAM_DROPS = [
-  { dx: -19, w: 3, h: 12, speed: 340, offset: 18, bright: false },
-  { dx: -11, w: 4, h: 16, speed: 410, offset: 84, bright: true },
-  { dx: -4, w: 3, h: 14, speed: 380, offset: 152, bright: false },
-  { dx: 3, w: 4, h: 18, speed: 430, offset: 46, bright: true },
-  { dx: 10, w: 3, h: 13, speed: 355, offset: 120, bright: false },
-  { dx: 16, w: 4, h: 15, speed: 395, offset: 204, bright: true },
-  { dx: -7, w: 3, h: 11, speed: 365, offset: 228, bright: false }
-];
-
-const ACID_SPLASH_PIXELS = [
-  { dirX: -1, maxDist: 34, maxJump: 14, w: 4, h: 3, speed: 2.4, phase: 0.05, bright: true },
-  { dirX: -1, maxDist: 26, maxJump: 19, w: 3, h: 3, speed: 2.9, phase: 0.42, bright: false },
-  { dirX: -1, maxDist: 40, maxJump: 11, w: 5, h: 3, speed: 2.1, phase: 0.74, bright: true },
-  { dirX: 1, maxDist: 32, maxJump: 16, w: 4, h: 3, speed: 2.6, phase: 0.18, bright: false },
-  { dirX: 1, maxDist: 38, maxJump: 12, w: 5, h: 3, speed: 2.2, phase: 0.56, bright: true },
-  { dirX: 1, maxDist: 24, maxJump: 20, w: 3, h: 3, speed: 3.1, phase: 0.85, bright: false }
-];
-
-// =========================================================================
 // POMOCNIKI KAFELKOWANIA 9-ARG DRAWIMAGE + LEKKI FALLBACK FILLRECT
 // =========================================================================
-function drawClippedHorizRect(ctx, rawX, y, rawW, h, minX, maxX) {
-  const x0 = rawX < minX ? minX : rawX;
-  const x1 = (rawX + rawW) > maxX ? maxX : (rawX + rawW);
-  const w = x1 - x0;
-  if (w > 0) ctx.fillRect(x0, y, w, h);
-}
-
-function drawClippedVertRect(ctx, x, rawY, w, rawH, minY, maxY) {
-  const y0 = rawY < minY ? minY : rawY;
-  const y1 = (rawY + rawH) > maxY ? maxY : (rawY + rawH);
-  const h = y1 - y0;
-  if (h > 0) ctx.fillRect(x, y0, w, h);
-}
-
 function drawTiledHoriz(ctx, img, tileW, sy, sh, dx, dy, dw, dh) {
   let pos = 0;
   while (pos < dw) {
@@ -568,83 +493,6 @@ function drawV8Breaches(ctx, breaches, b) {
   }
 }
 
-function drawV8Valves(ctx, valveStates, b) {
-  const valveImg = _pipeAssets.pipeValve;
-  const hasValve = isImgReady(valveImg);
-
-  for (let i = 0; i < valveStates.length; i++) {
-    const v = valveStates[i];
-    const drawY = v.y + v.h - 76;
-    if (!isRectVisible(v.x - 8, drawY - 24, v.w + 16, 76 + 32, b)) continue;
-
-    const isOn = !!v.isOn;
-    const isFlashing = v.flashTimer > 0;
-
-    if (hasValve) {
-      const sx = isOn ? 88 : 0;
-      ctx.drawImage(valveImg, sx, 0, 88, 76, v.x, drawY, 88, 76);
-    } else {
-      drawFallbackCastIronRect(ctx, v.x, v.y, v.w, v.h, '#4f4338', '#7c6752', '#221c17', false);
-      ctx.fillStyle = isOn ? '#2dd4bf' : '#ef4444';
-      ctx.fillRect(v.x + 12, v.y + 8, 14, 6);
-    }
-
-    if (isFlashing) {
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2.2;
-      ctx.strokeRect(v.x + 0.5, drawY + 0.5, 87, 75);
-    }
-
-    if (v.cooldown > 0) {
-      const cdDur = v.toggleCooldown || 1.5;
-      const ratio = Math.max(0, Math.min(1, v.cooldown / cdDur));
-      ctx.fillStyle = '#120e0b';
-      ctx.fillRect(v.x + 8, drawY - 6, 72, 3);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(v.x + 8, drawY - 6, 72 * ratio, 3);
-    }
-
-    ctx.font = '900 10px monospace';
-    ctx.fillStyle = isOn ? '#2dd4bf' : '#f87171';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, drawY - 8);
-  }
-}
-
-function drawV8ValveIndicators(ctx, valveStates, b) {
-  for (let i = 0; i < valveStates.length; i++) {
-    const v = valveStates[i];
-    const drawY = v.y + v.h - 76;
-    if (!isRectVisible(v.x - 8, drawY - 24, v.w + 16, 76 + 32, b)) continue;
-
-    const isOn = !!v.isOn;
-    if (v.flashTimer > 0) {
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2.2;
-      ctx.strokeRect(v.x + 0.5, drawY + 0.5, 87, 75);
-    }
-
-    ctx.fillStyle = isOn ? '#2dd4bf' : '#ef4444';
-    ctx.fillRect(v.x + 38, drawY + 34, 12, 8);
-
-    if (v.cooldown > 0) {
-      const cdDur = v.toggleCooldown || 1.5;
-      const ratio = Math.max(0, Math.min(1, v.cooldown / cdDur));
-      ctx.fillStyle = '#120e0b';
-      ctx.fillRect(v.x + 8, drawY - 6, 72, 3);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(v.x + 8, drawY - 6, 72 * ratio, 3);
-    }
-
-    ctx.font = '900 10px monospace';
-    ctx.fillStyle = isOn ? '#2dd4bf' : '#f87171';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(isOn ? `${v.id} ON` : `${v.id} OFF`, v.x + v.w * 0.5, drawY - 8);
-  }
-}
-
 function resolveKitbashAtlasImg(atlasName) {
   if (atlasName === 'kitbash_pipes_damaged') {
     return isImgReady(_pipeAssets.kitbashDamaged) ? _pipeAssets.kitbashDamaged : null;
@@ -707,120 +555,6 @@ function drawArena2KitbashForegroundBacks(ctx, props, b) {
     if (backImg) {
       ctx.drawImage(backImg, backFrame.sx, backFrame.sy, backFrame.sw, backFrame.sh, p.x, p.y, p.w, p.h);
     }
-  }
-}
-
-// =========================================================================
-// WARSTWA 6: PUNKTOWE ZRZUTY KWASU (V2, V5)
-// =========================================================================
-function drawAcidDripZone(ctx, v, eff, animTime, zoneIdx) {
-  const nozzleW = 28;
-  const nozzleH = 10;
-  const nozzleX = eff.x + (eff.w - nozzleW) * 0.5;
-  const nozzleY = eff.y;
-  const impactY = eff.y + eff.h;
-  const streamTop = nozzleY + nozzleH;
-  const streamH = Math.max(1, impactY - streamTop);
-  const centerX = eff.x + eff.w * 0.5;
-
-  ctx.globalAlpha = 1.0;
-  ctx.fillStyle = '#3b332b';
-  ctx.fillRect(nozzleX, nozzleY, nozzleW, nozzleH);
-  ctx.fillStyle = '#7c6752';
-  ctx.fillRect(nozzleX + 2, nozzleY, nozzleW - 4, 3);
-  ctx.fillStyle = '#181410';
-  ctx.fillRect(nozzleX + 6, nozzleY + 7, 16, 3);
-  if (v.isOn) {
-    ctx.fillStyle = '#84cc16';
-    ctx.fillRect(nozzleX + 9, nozzleY + 8, 10, 2);
-  }
-
-  if (!v.isOn) {
-    ctx.globalAlpha = 0.14;
-    ctx.strokeStyle = '#a3e635';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
-
-    ctx.globalAlpha = 0.55;
-    ctx.fillStyle = '#a3e635';
-    ctx.fillRect(nozzleX + 12, streamTop, 4, 5);
-    return;
-  }
-
-  const warmup = v.warmup || 0;
-  if (warmup < 0.4 - 1e-6) {
-    ctx.globalAlpha = 0.24;
-    ctx.strokeStyle = '#bef264';
-    ctx.lineWidth = 1.4;
-    ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
-
-    ctx.globalAlpha = 0.88;
-    ctx.fillStyle = '#bef264';
-    for (let d = 0; d < ACID_WARMUP_DROPS.length; d++) {
-      const drop = ACID_WARMUP_DROPS[d];
-      const phase = (animTime * drop.speed + drop.offset) % streamH;
-      drawClippedVertRect(ctx, eff.x + drop.rx, streamTop + phase, drop.w, drop.h, streamTop, impactY);
-    }
-    return;
-  }
-
-  const wobble = Math.sin(animTime * 14 + zoneIdx * 1.7) * 3;
-  const outerW = 46 + wobble;
-  const midW = 28 + wobble * 0.7;
-  const coreW = 12 + wobble * 0.4;
-
-  ctx.globalAlpha = 0.24;
-  ctx.fillStyle = '#4d7c0f';
-  ctx.fillRect(centerX - outerW * 0.5, streamTop, outerW, streamH);
-
-  ctx.globalAlpha = 0.52;
-  ctx.fillStyle = '#84cc16';
-  ctx.fillRect(centerX - midW * 0.5, streamTop, midW, streamH);
-
-  ctx.globalAlpha = 0.72;
-  ctx.fillStyle = '#d9f99d';
-  ctx.fillRect(centerX - coreW * 0.5, streamTop, coreW, streamH);
-
-  for (let d = 0; d < ACID_STREAM_DROPS.length; d++) {
-    const drop = ACID_STREAM_DROPS[d];
-    const phase = (animTime * drop.speed + drop.offset) % streamH;
-    ctx.globalAlpha = drop.bright ? 0.85 : 0.65;
-    ctx.fillStyle = drop.bright ? '#d9f99d' : '#a3e635';
-    drawClippedVertRect(ctx, centerX + drop.dx, streamTop + phase, drop.w, drop.h, streamTop, impactY);
-  }
-
-  ctx.globalAlpha = 0.78;
-  ctx.fillStyle = '#84cc16';
-  ctx.fillRect(centerX - 44, impactY - 4, 88, 4);
-
-  ctx.globalAlpha = 0.85;
-  ctx.fillStyle = '#d9f99d';
-  ctx.fillRect(centerX - 28, impactY - 3, 56, 2);
-
-  for (let s = 0; s < ACID_SPLASH_PIXELS.length; s++) {
-    const sp = ACID_SPLASH_PIXELS[s];
-    const u = (animTime * sp.speed + sp.phase) % 1;
-    const sx = centerX + sp.dirX * (8 + u * sp.maxDist) - sp.w * 0.5;
-    const sy = impactY - sp.h - (4 * u * (1 - u) * sp.maxJump);
-    ctx.globalAlpha = 0.88 * (1 - u * 0.55);
-    ctx.fillStyle = sp.bright ? '#d9f99d' : '#a3e635';
-    ctx.fillRect(sx, sy, sp.w, sp.h);
-  }
-}
-
-function drawV8AcidDrips(ctx, valveStates, b) {
-  const animTime = ARENA_2_AIRFLOW_STATE.airflowAnimTime || 0;
-  ctx.save();
-  try {
-    for (let i = 0; i < valveStates.length; i++) {
-      const v = valveStates[i];
-      const eff = v.targetEffect;
-      if (!eff || eff.type !== 'acid_drip' || !isRectVisible(eff.x - 16, eff.y, eff.w + 32, eff.h + 12, b)) continue;
-      drawAcidDripZone(ctx, v, eff, animTime, i);
-    }
-    ctx.globalAlpha = 1.0;
-  } finally {
-    ctx.restore();
   }
 }
 
@@ -1029,100 +763,6 @@ function drawV8ClosedTunnelsForeground(ctx, segments, b) {
 }
 
 // =========================================================================
-// WARSTWA FOREGROUND 2: ZEWNETRZNE ZNACZNIKI PRZEPLYWU (V1, V3, V4)
-// =========================================================================
-function drawV8ForegroundAirZones(ctx, valveStates, b, hideLegacy = false) {
-  const animTime = ARENA_2_AIRFLOW_STATE.airflowAnimTime || 0;
-
-  for (let i = 0; i < valveStates.length; i++) {
-    const v = valveStates[i];
-    const eff = v.targetEffect;
-    if (!eff || (eff.type !== 'air_h' && eff.type !== 'air_v')) continue;
-    if (!isRectVisible(eff.x - 80, eff.y - 20, eff.w + 160, eff.h + 40, b)) continue;
-
-    if (eff.type === 'air_v') {
-      if (!v.isOn) {
-        if (hideLegacy) continue;
-        ctx.globalAlpha = 0.16;
-        ctx.strokeStyle = '#2dd4bf';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
-        continue;
-      }
-
-      const minY = eff.y;
-      const span = eff.h;
-      const maxY = minY + span;
-      for (let sIdx = 0; sIdx < V3_AIR_STREAKS.length; sIdx++) {
-        const s = V3_AIR_STREAKS[sIdx];
-        const phase = (animTime * s.speed + s.offset) % span;
-        const rawTop = maxY - phase;
-        const rawBot = rawTop + s.h;
-        const drawTop = rawTop < minY ? minY : rawTop;
-        const drawBot = rawBot > maxY ? maxY : rawBot;
-        const drawH = drawBot - drawTop;
-        if (drawH > 0) {
-          ctx.globalAlpha = s.alpha;
-          ctx.fillStyle = s.bright ? '#a5f3fc' : '#2dd4bf';
-          ctx.fillRect(eff.x + s.rx, drawTop, s.w, drawH);
-        }
-      }
-      continue;
-    }
-
-    if (!v.isOn) {
-      if (hideLegacy) continue;
-      ctx.globalAlpha = 0.16;
-      ctx.strokeStyle = '#2dd4bf';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(eff.x + 0.5, eff.y + 0.5, eff.w - 1, eff.h - 1);
-      continue;
-    }
-
-    const dir = (typeof eff.dir === 'number' && eff.dir !== 0) ? (eff.dir < 0 ? -1 : 1) : ((v.id === 'V4') ? -1 : 1);
-    const minX = eff.x + 4;
-    const maxX = eff.x + eff.w - 4;
-    const span = eff.w;
-    const step = span / 5;
-
-    ctx.globalAlpha = 0.48;
-    ctx.fillStyle = '#67e8f9';
-
-    for (let k = 0; k < 5; k++) {
-      const phase = (animTime * 190 + k * step) % span;
-      const anchorX = dir > 0 ? (eff.x + phase) : (eff.x + span - phase);
-      for (let l = 0; l < AIR_H_SHELL_LANES.length; l++) {
-        const laneY = eff.y + AIR_H_SHELL_LANES[l] + (l === 1 ? (k % 2) * 2 : 0);
-        if (dir > 0) {
-          drawClippedHorizRect(ctx, anchorX - 24, laneY, 22, 2, minX, maxX);
-          drawClippedHorizRect(ctx, anchorX - 6, laneY - 2, 4, 2, minX, maxX);
-          drawClippedHorizRect(ctx, anchorX - 6, laneY + 2, 4, 2, minX, maxX);
-          drawClippedHorizRect(ctx, anchorX - 2, laneY - 1, 3, 4, minX, maxX);
-        } else {
-          drawClippedHorizRect(ctx, anchorX + 2, laneY, 22, 2, minX, maxX);
-          drawClippedHorizRect(ctx, anchorX + 2, laneY - 2, 4, 2, minX, maxX);
-          drawClippedHorizRect(ctx, anchorX + 2, laneY + 2, 4, 2, minX, maxX);
-          drawClippedHorizRect(ctx, anchorX - 1, laneY - 1, 3, 4, minX, maxX);
-        }
-      }
-    }
-
-    const exhaustMinX = dir > 0 ? (eff.x + eff.w) : (eff.x - 64);
-    const exhaustSpan = 60;
-    const exhaustMaxX = exhaustMinX + exhaustSpan;
-    for (let eIdx = 0; eIdx < AIR_H_EXHAUST_STREAKS.length; eIdx++) {
-      const es = AIR_H_EXHAUST_STREAKS[eIdx];
-      const ePhase = (animTime * es.speed + es.offset) % exhaustSpan;
-      const rawX = dir > 0 ? (exhaustMinX + ePhase) : (exhaustMaxX - ePhase - es.w);
-      ctx.globalAlpha = 0.45;
-      ctx.fillStyle = es.bright ? '#a5f3fc' : '#67e8f9';
-      drawClippedHorizRect(ctx, rawX, eff.y + es.ry, es.w, 2.5, exhaustMinX, exhaustMaxX);
-    }
-  }
-  ctx.globalAlpha = 1.0;
-}
-
-// =========================================================================
 // WARSTWA FOREGROUND 3: TERMOWIZJA LOKALNEGO GRACZA (tunnelThermalXray.js)
 // =========================================================================
 function resolveLocalPlayerForTunnelXray(localPlayerOverride) {
@@ -1157,11 +797,7 @@ export function drawArena2Architecture(ctx, camera) {
       drawV8Plan1PipesAndFloor(ctx, ARENA_2_LABYRINTH_V8.plan1Pipes, b);
       drawV8Fittings(ctx, ARENA_2_LABYRINTH_V8.fittings, b);
       drawV8Breaches(ctx, ARENA_2_LABYRINTH_V8.breaches, b);
-      drawV8Valves(ctx, ARENA_2_VALVE_STATES, b);
-    } else {
-      drawV8ValveIndicators(ctx, ARENA_2_VALVE_STATES, b);
     }
-    drawV8AcidDrips(ctx, ARENA_2_VALVE_STATES, b);
   } finally {
     ctx.restore();
   }
@@ -1182,7 +818,6 @@ export function drawArena2Foreground(ctx, camera, localPlayerOverride = null) {
       drawV8ClosedTunnelsForeground(ctx, ARENA_2_LABYRINTH_V8.tunnelSegments, b);
     }
     drawArena2KitbashLayer(ctx, kitbashProps, 'foreground', b);
-    drawV8ForegroundAirZones(ctx, ARENA_2_VALVE_STATES, b, hideLegacy);
 
     const lp = resolveLocalPlayerForTunnelXray(localPlayerOverride);
     updateAndDrawArena2ThermalXray(ctx, lp, kitbashProps, hideLegacy);

@@ -27,9 +27,6 @@ import {
   isPlayerSubmergedInAcid,
   triggerPlayerAcidDeath,
   updateArena2,
-  handleArena2BulletHit,
-  handleArena2Explosion,
-  applyArena2AirflowForces,
   getArena2HazardEscapeState,
   resetArena2State,
   getActiveHangingPipes
@@ -114,17 +111,8 @@ const arena2 = {
   update(dt, players) {
     updateArena2(dt, players);
   },
-  onBulletHit(bullet) {
-    return handleArena2BulletHit(bullet);
-  },
   onKickHit() {
     return false;
-  },
-  onExplosion(expX, expY, radius) {
-    return handleArena2Explosion(expX, expY, radius);
-  },
-  applyAirflowForces(entity, dt) {
-    return applyArena2AirflowForces(entity, dt);
   },
   getHazardEscapeState(outState) {
     return getArena2HazardEscapeState(outState);

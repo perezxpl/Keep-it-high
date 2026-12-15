@@ -180,9 +180,9 @@ assert.strictEqual(undoCollisionEdit(), true);
 assert.strictEqual(pipe10H1.oneWay, false);
 assert.strictEqual(pipe10H1.blocksBullets, true);
 
-assert.strictEqual(setObjectCollisionFlags('VALVE_V1', { blocksBullets: false }, true), true);
-const valveV1 = ARENA_PLATFORMS.find(p => p && p.id === 'VALVE_V1');
-assert.strictEqual(valveV1.blocksBullets, false);
+assert.strictEqual(setObjectCollisionFlags('PIPE_04_H1', { blocksBullets: false }, true), true);
+const pipe04H1 = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_04_H1');
+assert.strictEqual(pipe04H1.blocksBullets, false);
 
 console.log('--- TEST 5: Rysowanie nowej linii 2-pkt (A->B), przesuwanie, grubosc, fizyka i log dla agenta ---');
 const line = createCustomDrawnLine(1000, 800, 1200, 800, { presetKey: 'ONEWAY', thickness: 24 }, true);
@@ -211,7 +211,7 @@ assert.strictEqual(line.polygon[2].y, 808);
 // Log dla agenta
 const agentLog = generateAgentCollisionLog();
 assert.ok(agentLog.includes('js/arenas/arena2/layout.js'), 'Log musi wskazywac plik layout.js Areny 2');
-assert.ok(agentLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && agentLog.includes('VALVE_V1'), 'Log musi zawierac zmodyfikowana istniejaca kolizje VALVE_V1');
+assert.ok(agentLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && agentLog.includes('PIPE_04_H1'), 'Log musi zawierac zmodyfikowana istniejaca kolizje PIPE_04_H1');
 assert.ok(agentLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]') && agentLog.includes(line.id) && agentLog.includes('A(1000, 800) -> B(1240, 760)'), 'Log musi zawierac nowa linie z A->B, gruboscia i poligonem');
 
 // Usuniecie linii + czysty powrot
@@ -221,7 +221,7 @@ assert.strictEqual(undoCollisionEdit(), true, 'Undo musi przywrocic usunieta lin
 assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.id === line.id), true);
 assert.strictEqual(deleteCustomDrawnLine(line.id, false), true);
 while (undoCollisionEdit()) {}
-assert.strictEqual(valveV1.blocksBullets, true);
+assert.strictEqual(pipe04H1.blocksBullets, true);
 
 console.log('--- TEST 6: Luk 3-pkt (kolanko rury), uchwyt C, segmenty 4/6/8 i kierunek nawijania CW ---');
 {
@@ -300,13 +300,13 @@ console.log('--- TEST 9: SNAP, usuwanie istniejacej kolizji + Undo, 4-sekcyjny l
   assert.strictEqual(resolveSnapPoint(1004, 903, null).snapped, false);
   setCollisionSnapEnabled(true);
 
-  assert.strictEqual(deleteCollisionObject('VALVE_V1', true), true);
-  assert.strictEqual(valveV1.deletedByEditor, true);
-  assert.strictEqual(valveV1.blocksMovement, false);
-  assert.strictEqual(valveV1.blocksBullets, false);
+  assert.strictEqual(deleteCollisionObject('PIPE_04_H1', true), true);
+  assert.strictEqual(pipe04H1.deletedByEditor, true);
+  assert.strictEqual(pipe04H1.blocksMovement, false);
+  assert.strictEqual(pipe04H1.blocksBullets, false);
 
   const fullLog = generateAgentCollisionLog();
-  assert.ok(fullLog.includes('[USUNIETE ISTNIEJACE KOLIZJE]') && fullLog.includes('VALVE_V1'), 'Log musi zawierac sekcje usunietych obiektow z VALVE_V1');
+  assert.ok(fullLog.includes('[USUNIETE ISTNIEJACE KOLIZJE]') && fullLog.includes('PIPE_04_H1'), 'Log musi zawierac sekcje usunietych obiektow z PIPE_04_H1');
   assert.ok(fullLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]'));
   assert.ok(fullLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]'));
   assert.ok(fullLog.includes('customKind: "arc"') && fullLog.includes('customKind: "polygon"') && fullLog.includes('customKind: "polyline"'));
@@ -317,9 +317,9 @@ console.log('--- TEST 9: SNAP, usuwanie istniejacej kolizji + Undo, 4-sekcyjny l
   assert.strictEqual(gpuSpy2.counts.clip + gpuSpy2.counts.createPattern + gpuSpy2.counts.createRadialGradient + gpuSpy2.counts.createLinearGradient + gpuSpy2.getBad(), 0);
 
   assert.strictEqual(undoCollisionEdit(), true, 'Undo musi przywrocic usuniety obiekt layout.js');
-  assert.strictEqual(valveV1.deletedByEditor, false);
-  assert.strictEqual(valveV1.blocksMovement, true);
-  assert.strictEqual(valveV1.blocksBullets, true);
+  assert.strictEqual(pipe04H1.deletedByEditor, false);
+  assert.strictEqual(pipe04H1.blocksMovement, true);
+  assert.strictEqual(pipe04H1.blocksBullets, true);
 
   while (undoCollisionEdit()) {}
 }
@@ -383,11 +383,11 @@ try {
   const r1 = createCustomDrawnPolyline([{ x: 1500, y: 700 }, { x: 1620, y: 700 }, { x: 1700, y: 760 }], { presetKey: 'ONEWAY', thickness: 18 }, true);
   const p1 = createCustomDrawnPolygon([{ x: 1800, y: 780 }, { x: 1900, y: 780 }, { x: 1900, y: 860 }, { x: 1800, y: 860 }], { presetKey: 'SOLID' }, true);
   assert.strictEqual(applyObjectCollisionPreset('PIPE_10_H1', 'ONEWAY', true), true);
-  assert.strictEqual(deleteCollisionObject('VALVE_V1', true), true);
+  assert.strictEqual(deleteCollisionObject('PIPE_04_H1', true), true);
 
   const draftKey = getCollisionDraftStorageKey('ARENA_2');
   const rawSaved = globalThis.localStorage.getItem(draftKey);
-  assert.ok(rawSaved && rawSaved.includes(a1.id) && rawSaved.includes('VALVE_V1'), 'Autozapis musi trafic do localStorage pod kluczem areny');
+  assert.ok(rawSaved && rawSaved.includes(a1.id) && rawSaved.includes('PIPE_04_H1'), 'Autozapis musi trafic do localStorage pod kluczem areny');
   const parsedSaved = JSON.parse(rawSaved);
   assert.ok(typeof parsedSaved.baseSignature === 'string' && parsedSaved.baseSignature.includes(':'), 'Autozapis musi zawierac baseSignature ukladu bazowego');
 
@@ -406,17 +406,17 @@ try {
   const restoredPoly = ARENA_PLATFORMS.find(p => p && p.id === r1.id);
   const restoredShape = ARENA_PLATFORMS.find(p => p && p.id === p1.id);
   const restoredPipe = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_10_H1');
-  const restoredValve = ARENA_PLATFORMS.find(p => p && p.id === 'VALVE_V1');
+  const restoredPipe04 = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_04_H1');
 
   assert.ok(restoredLine && restoredLine.isCustomDrawn, 'Linia musi zostac odtworzona');
   assert.ok(restoredArc && restoredArc.arcCtrl.x === 1365 && restoredArc.arcCtrl.y === 710 && restoredArc.arcSegments === 8, 'Luk 3-pkt musi odtworzyc uchwyt C i liczbe segmentow');
   assert.ok(restoredPoly && restoredPoly.customKind === 'polyline', 'Wstega polyline musi zostac odtworzona');
   assert.ok(restoredShape && restoredShape.customKind === 'polygon', 'Wielokat polygon musi zostac odtworzony');
   assert.strictEqual(restoredPipe.oneWay, true, 'Zmodyfikowany obiekt bazowy PIPE_10_H1 musi odtworzyc flagi');
-  assert.strictEqual(restoredValve.deletedByEditor, true, 'Usuniety obiekt bazowy VALVE_V1 musi zostac oznaczony jako usuniety');
+  assert.strictEqual(restoredPipe04.deletedByEditor, true, 'Usuniety obiekt bazowy PIPE_04_H1 musi zostac oznaczony jako usuniety');
 
   const restoredLog = generateAgentCollisionLog();
-  assert.ok(restoredLog.includes('[USUNIETE ISTNIEJACE KOLIZJE]') && restoredLog.includes('VALVE_V1'));
+  assert.ok(restoredLog.includes('[USUNIETE ISTNIEJACE KOLIZJE]') && restoredLog.includes('PIPE_04_H1'));
   assert.ok(restoredLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && restoredLog.includes('PIPE_10_H1'));
   assert.ok(restoredLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]') && restoredLog.includes(a1.id));
 

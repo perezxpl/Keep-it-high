@@ -215,14 +215,6 @@ const V8_TUNNEL_SEGMENTS = [
   { id: 'DE-H2',  network: 'Duct-E',  shape: 'straight', orient: 'H',  x: 2780, y: 740,  w: 940, h: 200, shellThickness: 32, interiorHeight: 136, startCap: 'joint',    endCap: 'flange',   hatch: { side: 'top',    pos: 3160, size: 160 } }
 ];
 
-const V8_VALVES = [
-  { id: 'V1', x: 1480, y: 1232, w: 88, h: 48, toggleCooldown: 1.5, isCover: true, targetEffect: { type: 'air_h',     dir: 1,  x: 1160, y: 1632, w: 544, h: 136 } },
-  { id: 'V2', x: 520,  y: 1056, w: 88, h: 48, toggleCooldown: 1.5, isCover: true, targetEffect: { type: 'acid_drip',         x: 524,  y: 1160, w: 80,  h: 460 } },
-  { id: 'V3', x: 2300, y: 1236, w: 88, h: 48, toggleCooldown: 1.5, isCover: true, targetEffect: { type: 'air_v',     dir: -1, centerX: 2780, x: 2712, y: 1280, w: 136, h: 968 } },
-  { id: 'V4', x: 2220, y: 132,  w: 88, h: 48, toggleCooldown: 1.5, isCover: true, targetEffect: { type: 'air_h',     dir: -1, x: 1856, y: 372,  w: 708, h: 136 } },
-  { id: 'V5', x: 3160, y: 1632, w: 88, h: 48, toggleCooldown: 1.5, isCover: true, targetEffect: { type: 'acid_drip',         x: 3164, y: 1736, w: 80,  h: 284 } }
-];
-
 export const ARENA_2_LABYRINTH_V8 = {
   version: 8,
   width: 4000,
@@ -237,8 +229,7 @@ export const ARENA_2_LABYRINTH_V8 = {
   plan1Pipes: V8_PLAN1_PIPES,
   fittings: V8_FITTINGS,
   breaches: V8_BREACHES,
-  tunnelSegments: V8_TUNNEL_SEGMENTS,
-  valves: V8_VALVES
+  tunnelSegments: V8_TUNNEL_SEGMENTS
 };
 
 export const ARENA_2_LABYRINTH_V6 = ARENA_2_LABYRINTH_V8;
@@ -638,19 +629,7 @@ const V8_TUNNEL_RECTS = V8_TUNNEL_COLLISION_RECTS.map((r) =>
   makeSolidRect({ id: r.id, kind: 'tunnel_shell', x: r.x, y: r.y, w: r.w, h: r.h })
 );
 
-export const ARENA_2_COVERS = V8_VALVES.map((v) =>
-  makeSolidRect({
-    id: `VALVE_${v.id}`,
-    name: `Obudowa Zaworu ${v.id}`,
-    kind: 'valve_cover',
-    x: v.x,
-    y: v.y,
-    w: v.w,
-    h: v.h,
-    isCover: true,
-    extra: { valveId: v.id, toggleCooldown: v.toggleCooldown }
-  })
-);
+export const ARENA_2_COVERS = [];
 
 export const ARENA_2_STRUCTURES = [
   V8_FLOOR_RECT,

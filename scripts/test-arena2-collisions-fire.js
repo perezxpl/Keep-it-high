@@ -55,22 +55,11 @@ const { getActiveArena } = await import('../js/arenas/index.js');
 const {
   ARENA_2_CONFIG,
   ARENA_2_LABYRINTH_V8,
-  ARENA_2_VALVE_STATES,
-  getArena2ValveState,
-  updateArena2Valves,
-  resetArena2Valves,
-  handleArena2BulletHit,
-  handleArena2Explosion,
   ACID_SURGE_SYSTEM,
   ARENA_2_VALVE,
   ARENA_2_STEAM_VENTS,
   _nearSurfaceSteamPool,
-  getArena2AirflowImpulse,
-  applyArena2AirflowForces,
-  applyArena2AcidDripDamage,
-  getArena2AcidDripHazard,
   getArena2HazardEscapeState,
-  ARENA_2_AIRFLOW_STATE,
   isDockSteamGeyserActive,
   updateArena2,
   drawArena2Foreground,
@@ -97,7 +86,7 @@ const {
   redoPropEdit,
   deleteSelectedProp
 } = await import('../js/arenas/arena2/propEditor.js');
-const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover, applyArena2AcidDripAvoidance } = await import('../js/botNavigation.js');
+const { evaluateArena2AcidEscapeTarget, shouldBotJumpOverLowCover } = await import('../js/botNavigation.js');
 const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
 const { hazardsState, createBarrelInstance, resetHazardsState } = await import('../js/hazards/state.js');
 const { updateHazards } = await import('../js/hazards/logic.js');
@@ -197,7 +186,7 @@ assert.strictEqual(arena2.name, 'Toksyczne Scieki');
 assert.strictEqual(arena2.width, 4000);
 assert.strictEqual(arena2.height, 2400);
 
-console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelotow, 18 segm. tuneli, 5 zaworow, 100 kolizji) ---');
+console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelotow, 18 segm. tuneli, 0 zaworow, 95 kolizji) ---');
 {
   assert.strictEqual(ARENA_2_LABYRINTH_V8.version, 8);
   assert.strictEqual(ARENA_2_LABYRINTH_V8.plan2Pipes.length, 20, 'Musi byc 20 odcinkow Planu 2');
@@ -205,15 +194,19 @@ console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelot
   assert.strictEqual(ARENA_2_LABYRINTH_V8.fittings.length, 39, 'Musi byc 39 zlacz (kolanka 90 + depth_bend)');
   assert.strictEqual(ARENA_2_LABYRINTH_V8.breaches.length, 6, 'Musi byc 6 przelotow >= 160 px');
   assert.strictEqual(ARENA_2_LABYRINTH_V8.tunnelSegments.length, 18, 'Musi byc 18 segmentow w 4 kanalach tunelowych');
-  assert.strictEqual(ARENA_2_LABYRINTH_V8.valves.length, 5, 'Musi byc 5 zaworow V1-V5');
-  assert.strictEqual(ARENA_PLATFORMS.length, 100, 'Arena 2 v8 musi miec 100 bryl kolizji (1 + 21 + 6 + 29 + 38 + 5)');
+  assert.strictEqual(ARENA_2_LABYRINTH_V8.valves, undefined, 'Stary system zaworow V1-V5 musi byc usuniety');
+  assert.strictEqual(ARENA_PLATFORMS.length, 95, 'Arena 2 v8 musi miec 95 bryl kolizji (1 + 21 + 6 + 29 + 38)');
+  assert.strictEqual(ARENA_PLATFORMS.some(p => p && (String(p.id || '').startsWith('VALVE_') || p.kind === 'valve_cover')), false, 'Brak obiektow VALVE_*');
+  assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.targetEffect && ['acid_drip', 'air_h', 'air_v'].includes(p.targetEffect.type)), false, 'Brak stref acid_drip/air_h/air_v');
+  assert.strictEqual(arena2.onBulletHit, undefined, 'Brak onBulletHit dla zaworow na Arenie 2');
+  assert.strictEqual(arena2.applyAirflowForces, undefined, 'Brak applyAirflowForces na Arenie 2');
 
   const covers = ARENA_PLATFORMS.filter(p => p && p.isCover);
   const pipeH = ARENA_PLATFORMS.filter(p => p && p.kind === 'pipe_h');
   const pipeV = ARENA_PLATFORMS.filter(p => p && p.kind === 'pipe_v');
   const tunnelShells = ARENA_PLATFORMS.filter(p => p && p.kind === 'tunnel_shell');
   const customPolys = ARENA_PLATFORMS.filter(p => p && (p.customKind === 'arc' || p.customKind === 'line'));
-  assert.strictEqual(covers.length, 5);
+  assert.strictEqual(covers.length, 0);
   assert.strictEqual(pipeH.length, 21);
   assert.strictEqual(pipeV.length, 6);
   assert.strictEqual(tunnelShells.length, 29);
@@ -456,7 +449,7 @@ console.log('--- TEST 9-12: Wygaszony stary zawor i kwas CALM + brak falszywego 
   assert.strictEqual(ARENA_2_VALVE.disabled, true);
   assert.strictEqual(ACID_SURGE_SYSTEM.state, 'CALM');
   assert.strictEqual(ACID_SURGE_SYSTEM.disabled, true);
-  assert.strictEqual(arena2.onBulletHit({ prevX: 2230, prevY: 1322, x: 2310, y: 1322, vx: 40, vy: 0, damage: 45 }), false);
+  assert.strictEqual(arena2.onBulletHit, undefined);
   assert.strictEqual(ARENA_2_STEAM_VENTS.length, 0);
   assert.strictEqual(isDockSteamGeyserActive(null), false);
   assert.strictEqual(_nearSurfaceSteamPool.length, 0);
@@ -472,7 +465,7 @@ console.log('--- TEST 9-12: Wygaszony stary zawor i kwas CALM + brak falszywego 
   console.log('PASS: Stary zawor/przyplyw wygaszone, brak paniki EVADE_HAZARD.');
 }
 
-console.log('--- TEST 13: Render 9-arg drawImage (10 WebP) oraz tryb fallback fillRect + audyt GPU ---');
+console.log('--- TEST 13: Render 9-arg drawImage (9 WebP) oraz tryb fallback fillRect + audyt GPU ---');
 {
   setArena2VisualPropsForTest([], false);
   const makeMockImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
@@ -482,7 +475,6 @@ console.log('--- TEST 13: Render 9-arg drawImage (10 WebP) oraz tryb fallback fi
     pipeP2H: makeMockImg(512, 48, 'assets/arena2/pipe_p2_h.webp'),
     pipeP2V: makeMockImg(48, 512, 'assets/arena2/pipe_p2_v.webp'),
     pipeFittings: makeMockImg(224, 232, 'assets/arena2/pipe_p1_fittings.webp'),
-    pipeValve: makeMockImg(176, 76, 'assets/arena2/pipe_valve_unit.webp'),
     tunnelClosedH: makeMockImg(512, 200, 'assets/arena2/tunnel_closed_h.webp'),
     tunnelClosedV: makeMockImg(200, 512, 'assets/arena2/tunnel_closed_v.webp'),
     tunnelElbows: makeMockImg(400, 400, 'assets/arena2/tunnel_elbows.webp'),
@@ -492,7 +484,7 @@ console.log('--- TEST 13: Render 9-arg drawImage (10 WebP) oraz tryb fallback fi
   const st = getArena2PipeAssetsStatus();
   for (const key of [
     'pipeP1HReady', 'pipeP1VReady', 'pipeP2HReady', 'pipeP2VReady',
-    'pipeFittingsReady', 'pipeValveReady', 'tunnelClosedHReady',
+    'pipeFittingsReady', 'tunnelClosedHReady',
     'tunnelClosedVReady', 'tunnelElbowsReady', 'tunnelCapsHolesReady'
   ]) {
     assert.strictEqual(st[key], true, `Status assetu ${key} musi byc true`);
@@ -574,76 +566,6 @@ console.log('--- TEST 14: Pionowa rura PIPE_05_V1 blokuje ruch, a wlaz DW-H1 (16
   console.log('PASS: PIPE_05_V1 blokuje ruch, a wlaz DW-H1 przepuszcza do kanalu.');
 }
 
-console.log('--- TEST 15: Statyczne obudowy zaworow VALVE_V1-V5 (ruch, wskok, pocisk, skok bota) ---');
-{
-  switchArena('arena-2');
-  deathmatchState.matchPhase = 'ACTIVE';
-  deathmatchState.countdownTimer = 0;
-  const valveV1 = ARENA_PLATFORMS.find(p => p && p.id === 'VALVE_V1');
-  assert.ok(valveV1);
-
-  const walker = createPlayerInstance({ isIntro: false });
-  walker.x = valveV1.x - walker.w - 8;
-  walker.y = (valveV1.y + valveV1.h) - walker.h;
-  walker.onGround = true;
-  walker.currentGroundY = valveV1.y + valveV1.h;
-  walker.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_04_H1');
-  for (let i = 0; i < 20; i++) {
-    updatePlayer({ left: false, right: true, up: false, down: false }, null, 2400, null, null, walker);
-    checkPlayerPlatformLanding(walker, 2400);
-  }
-  assert.ok(walker.x + walker.w <= valveV1.x + 1);
-
-  const jumper = createPlayerInstance({ isIntro: false });
-  jumper.x = valveV1.x + 28;
-  jumper.y = valveV1.y - jumper.h - 40;
-  jumper.vy = 2;
-  for (let i = 0; i < 20; i++) {
-    jumper.y += jumper.vy;
-    jumper.vy += 0.38;
-    checkPlayerPlatformLanding(jumper, 2400);
-    if (jumper.onGround) break;
-  }
-  assert.strictEqual(jumper.onGround, true);
-  assert.ok(Math.abs((jumper.y + jumper.h) - valveV1.y) <= 3);
-
-  const covHit = checkRayObstacleCollision(valveV1.x - 60, valveV1.y + 24, valveV1.x + valveV1.w + 60, valveV1.y + 24, 2400, null, { weaponId: 'AK47' });
-  assert.ok(covHit && covHit.hit && Math.abs(covHit.x - valveV1.x) <= 2);
-
-  const botNearCov = makePlayer(valveV1.x - 36, (valveV1.y + valveV1.h) - 70, { onGround: true, isJumping: false });
-  assert.strictEqual(shouldBotJumpOverLowCover(botNearCov, 1), true);
-  console.log('PASS: Obudowy zaworow V1-V5 dzialaja jako pelne oslony kolizyjne.');
-}
-
-console.log('--- TEST 16: Przelaczanie zaworow V1-V5 (strzal, cooldown 1.5s, eksplozja, reset) ---');
-{
-  arena2.reset();
-  assert.strictEqual(ARENA_2_VALVE_STATES.length, 5);
-  for (const id of ['V1', 'V2', 'V3', 'V4', 'V5']) {
-    const st = getArena2ValveState(id);
-    assert.strictEqual(st.isOn, false);
-    const cy = st.y + st.h * 0.5;
-    assert.strictEqual(handleArena2BulletHit({ prevX: st.x - 60, prevY: cy, x: st.x + st.w + 60, y: cy, vx: 120, vy: 0, damage: 25 }), true);
-    assert.strictEqual(st.isOn, true);
-    assert.strictEqual(st.cooldown, 1.5);
-  }
-  updateArena2Valves(0.2);
-  const v1 = getArena2ValveState('V1');
-  assert.strictEqual(handleArena2BulletHit({ prevX: v1.x - 20, prevY: v1.y + 24, x: v1.x + v1.w + 20, y: v1.y + 24, damage: 25 }), true);
-  assert.strictEqual(v1.isOn, true, 'Cooldown musi blokowac ponowne przelaczenie');
-  updateArena2Valves(1.6);
-  assert.strictEqual(handleArena2BulletHit({ x: v1.x + 44, y: v1.y + 24, damage: 25 }), true);
-  assert.strictEqual(v1.isOn, false);
-  updateArena2Valves(1.6);
-  assert.strictEqual(handleArena2Explosion(v1.x + 44, v1.y + 24, 100), true);
-  assert.strictEqual(v1.isOn, true);
-  resetArena2Valves();
-  for (const id of ['V1', 'V2', 'V3', 'V4', 'V5']) {
-    assert.strictEqual(getArena2ValveState(id).isOn, false);
-  }
-  console.log('PASS: Zawory V1-V5 przelaczaja sie poprawnie z blokada cooldown 1.5s i resetem.');
-}
-
 console.log('--- TEST 17: Zamkniete kanaly w foreground + rentgen wylacznie dla lokalnego gracza ---');
 {
   arena2.reset();
@@ -682,171 +604,6 @@ console.log('--- TEST 17: Zamkniete kanaly w foreground + rentgen wylacznie dla 
   assert.strictEqual(spyOut.counts.lineTo, 0);
   setArena2VisualPropsForTest(null);
   console.log('PASS: Wylaczny rentgen lokalnego gracza we wszystkich 4 sieciach kanalow + audyt GPU.');
-}
-
-console.log('--- TEST 18: Fizyka ciagow V1 (DW-H2), V4 (DE-H1) i windy V3 w kominie DC-V1 ---');
-{
-  switchArena('arena-2');
-  arena2.reset();
-  deathmatchState.matchPhase = 'ACTIVE';
-  deathmatchState.countdownTimer = 0;
-
-  // 18A. OFF -> brak impulsu
-  const pOff = makePlayer(1300, 1690, { vx: 1.5, vy: 0.5 });
-  assert.strictEqual(getArena2AirflowImpulse(pOff).active, false);
-  assert.strictEqual(applyArena2AirflowForces(pOff, 1 / 60), false);
-
-  // 18B. V1 ON: +X wewnatrz DW-H2 (1160..1704, 1632..1768)
-  const v1 = getArena2ValveState('V1');
-  v1.isOn = true;
-  const pDW = makePlayer(1260, 1696, { vx: 0, vy: 0, onGround: true });
-  const impV1 = getArena2AirflowImpulse(pDW);
-  assert.strictEqual(impV1.active, true);
-  assert.strictEqual(impV1.type, 'air_h');
-  assert.ok(impV1.ax > 0 && impV1.dirX === 1);
-  for (let f = 0; f < 30; f++) assert.strictEqual(applyArena2AirflowForces(pDW, 1 / 60), true);
-  assert.ok(pDW.vx > 8.0 && pDW.vx <= impV1.maxHorizSpeed + 1e-6);
-  assert.strictEqual(getArena2AirflowImpulse(makePlayer(1300, 1600 - 72)).active, false, 'Na dachu DW-H2 brak ciagu V1');
-
-  // 18C. V4 ON: -X wewnatrz DE-H1 (1856..2564, 372..508)
-  const v4 = getArena2ValveState('V4');
-  v4.isOn = true;
-  const pDE = makePlayer(2400, 436, { vx: 0, vy: 0, onGround: true });
-  const impV4 = getArena2AirflowImpulse(pDE);
-  assert.strictEqual(impV4.active, true);
-  assert.strictEqual(impV4.type, 'air_h');
-  assert.ok(impV4.ax < 0 && impV4.dirX === -1);
-  for (let f = 0; f < 30; f++) assert.strictEqual(applyArena2AirflowForces(pDE, 1 / 60), true);
-  assert.ok(pDE.vx < -8.0 && pDE.vx >= -impV4.maxHorizSpeed - 1e-6);
-  assert.strictEqual(getArena2AirflowImpulse(makePlayer(2300, 340 - 72)).active, false, 'Na dachu DE-H1 brak ciagu V4');
-
-  // 18D. V3 ON: winda w kominie DC-V1 z luku DC-E1 (custom_arc_7) do zakretu DC-E2 (Y<=1408) z centrowaniem X=2780
-  const v3 = getArena2ValveState('V3');
-  v3.isOn = true;
-  const pChimney = createPlayerInstance({ isIntro: false });
-  pChimney.x = 2724; // na lewo od osi 2780 wewnatrz DC-V1 (2712..2848)
-  pChimney.y = 2230 - pChimney.h;
-  pChimney.vx = 0;
-  pChimney.vy = 0;
-  pChimney.onGround = true;
-  pChimney.isJumping = false;
-  pChimney.currentGroundY = 2230;
-  pChimney.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'custom_arc_7');
-
-  const startCx = pChimney.x + pChimney.w * 0.5;
-  const impV3 = getArena2AirflowImpulse(pChimney);
-  assert.strictEqual(impV3.active, true);
-  assert.strictEqual(impV3.type, 'air_v');
-  assert.ok(impV3.ay < -0.5 && impV3.ax > 0);
-
-  let enteredTopFrame = -1;
-  let chimneyTopCx = startCx;
-  let minYReached = pChimney.y;
-  for (let f = 0; f < 140; f++) {
-    updateArena2(1 / 60, [pChimney]);
-    updatePlayer(null, null, 2400, null, null, pChimney);
-    checkPlayerPlatformLanding(pChimney, 2400);
-    if (pChimney.y < minYReached) minYReached = pChimney.y;
-    if (enteredTopFrame < 0 && (pChimney.y + pChimney.h) <= 1408) {
-      enteredTopFrame = f;
-      chimneyTopCx = pChimney.x + pChimney.w * 0.5;
-    }
-  }
-  assert.ok(enteredTopFrame >= 60 && enteredTopFrame <= 125, `Winda V3 powinna uniesc z DC-E1 do DC-E2 (frame=${enteredTopFrame})`);
-  assert.ok(Math.abs(chimneyTopCx - 2780) < Math.abs(startCx - 2780), `V3 powinno centrowac do osi 2780 (${startCx.toFixed(1)} -> ${chimneyTopCx.toFixed(1)})`);
-  assert.ok(minYReached >= 1272, `Miekkie tlumienie V3 nie moze wbic postaci w sufit DC-E2 Y=1272 (minY=${minYReached.toFixed(1)})`);
-
-  // Audyt GPU z V1/V3/V4 ON w foreground
-  const camCenter = { x: 1000, y: 200, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
-  const fgAirSpy = makeGpuSpy();
-  arena2.draw(fgAirSpy.ctx, camCenter);
-  assert.strictEqual(fgAirSpy.counts.save, fgAirSpy.counts.restore);
-  assert.strictEqual(fgAirSpy.counts.arc + fgAirSpy.counts.lineTo, 0);
-  assert.strictEqual(fgAirSpy.counts.clip + fgAirSpy.counts.createPattern + fgAirSpy.counts.createRadialGradient + fgAirSpy.counts.createLinearGradient + fgAirSpy.getBadGpu(), 0);
-
-  resetArena2Valves();
-  console.log('PASS: Ciagi V1, V4 i winda V3 w kominie DC-V1 przeszly testy i audyt GPU.');
-}
-
-console.log('--- TEST 19: Zrzuty kwasu V2 i V5 (warmup 0.4s, tick 14HP/0.35s, unikanie botow, audyt GPU) ---');
-{
-  resetArena2Valves();
-  const v2 = getArena2ValveState('V2');
-  const v5 = getArena2ValveState('V5');
-  assert.strictEqual(getArena2HazardEscapeState().active, false);
-
-  const pV2 = makePlayer(552, 1620 - 72, { hp: 100, isRemote: false });
-  const pV5 = makePlayer(3192, 2020 - 72, { hp: 100, isRemote: false });
-  assert.strictEqual(getArena2AcidDripHazard(pV2.x, pV2.y, pV2.w, pV2.h, 36).active, false);
-  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.35), false);
-  assert.strictEqual(applyArena2AcidDripDamage(pV5, 0.35), false);
-
-  v2.isOn = true;
-  v5.isOn = true;
-  updateArena2Valves(0.15);
-  const hzWarm = getArena2AcidDripHazard(pV2.x, pV2.y, pV2.w, pV2.h, 36);
-  assert.strictEqual(hzWarm.active, true);
-  assert.strictEqual(hzWarm.valveId, 'V2');
-  assert.strictEqual(hzWarm.isWarmup, true);
-  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.1), false, 'W fazie warmup brak obrazen');
-
-  const camV2 = { x: 0, y: 900, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
-  const camV5 = { x: 2200, y: 1200, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
-  const spyWarm = makeGpuSpy();
-  arena2.drawBackground(spyWarm.ctx, camV2);
-  assert.strictEqual(spyWarm.counts.save, spyWarm.counts.restore);
-  assert.strictEqual(spyWarm.counts.clip + spyWarm.counts.createPattern + spyWarm.counts.createRadialGradient + spyWarm.counts.createLinearGradient + spyWarm.getBadGpu(), 0);
-
-  updateArena2Valves(0.45);
-  assert.strictEqual(getArena2AcidDripHazard(pV2.x, pV2.y, pV2.w, pV2.h, 0).isWarmup, false);
-  assert.strictEqual(getArena2AcidDripHazard(pV5.x, pV5.y, pV5.w, pV5.h, 0).isWarmup, false);
-
-  assert.strictEqual(applyArena2AirflowForces(pV2, 1 / 60), false);
-  assert.strictEqual(pV2.hp, 86);
-  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.2), false);
-  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.16), true);
-  assert.strictEqual(pV2.hp, 72);
-
-  assert.strictEqual(applyArena2AcidDripDamage(pV5, 1 / 60), true);
-  assert.strictEqual(pV5.hp, 86);
-
-  const pOutside = makePlayer(430, 1620 - 72, { hp: 100 });
-  const pRemote = makePlayer(552, 1620 - 72, { hp: 100, isRemote: true });
-  const pShield = makePlayer(552, 1620 - 72, { hp: 100, spawnProtectionTimer: 60 });
-  assert.strictEqual(applyArena2AcidDripDamage(pOutside, 0.35), false);
-  assert.strictEqual(applyArena2AcidDripDamage(pRemote, 0.35), false);
-  assert.strictEqual(applyArena2AcidDripDamage(pShield, 0.35), false);
-
-  for (let t = 0; t < 7; t++) applyArena2AcidDripDamage(pV5, 0.35);
-  assert.strictEqual(pV5.isDead, true);
-  assert.strictEqual(pV5.hp, 0);
-
-  v2.isOn = false;
-  assert.strictEqual(applyArena2AcidDripDamage(pV2, 0.35), false);
-  assert.strictEqual(pV2.hp, 72);
-
-  v2.isOn = true;
-  const botIn = makePlayer(550, 1620 - 72, { isBot: true, onGround: true, isJumping: false });
-  const keysIn = { left: false, right: true, up: false, down: false };
-  assert.strictEqual(applyArena2AcidDripAvoidance(botIn, keysIn, true, null), true);
-  assert.strictEqual(keysIn.left, true);
-  assert.strictEqual(keysIn.up, true);
-
-  const botApp = makePlayer(480, 1620 - 72, { isBot: true, onGround: true, isJumping: false });
-  const keysApp = { left: false, right: true, up: false, down: false };
-  assert.strictEqual(applyArena2AcidDripAvoidance(botApp, keysApp, true, null), true);
-  assert.strictEqual(keysApp.left, true);
-  assert.strictEqual(keysApp.right, false);
-
-  for (const [label, cam] of [['V2', camV2], ['V5', camV5]]) {
-    const spy = makeGpuSpy();
-    arena2.drawBackground(spy.ctx, cam);
-    assert.strictEqual(spy.counts.save, spy.counts.restore, `Bilans save/restore ${label}`);
-    assert.strictEqual(spy.counts.clip + spy.counts.createPattern + spy.counts.createRadialGradient + spy.counts.createLinearGradient + spy.getBadGpu(), 0);
-  }
-
-  resetArena2Valves();
-  console.log('PASS: Zrzuty kwasu V2/V5, omijanie przez boty oraz audyt GPU v8 przeszly wszystkie testy.');
 }
 
 console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9-arg drawImage, 0 rotate/clip, propEditor ---');
@@ -1154,8 +911,7 @@ console.log('--- TEST 22: breachHoleNorm, brak termowizji w dziurach, zywa termo
   assert.strictEqual(thFireSpy.counts.fillRect + thFireSpy.counts.strokeRect, 0, 'Rozblysk strzalu bez fillRect/strokeRect');
   assert.ok(thFireSpy.counts.arc > thIdleSpy.counts.arc && thFireSpy.counts.lineTo > thIdleSpy.counts.lineTo, 'Przy muzzleFlashTimer > 0 i jetpacku rosnie liczba operacji rysowania');
 
-  // Brak starych ramek strokeRect wylaczonych stref powietrza przy hideLegacy === true
-  resetArena2Valves();
+  // Brak starych ramek strokeRect stref powietrza przy hideLegacy === true
   setArena2VisualPropsForTest([], true);
   const camAirHide = { x: 0, y: 0, zoom: 1, viewWidth: 4000, viewHeight: 2400 };
   const airHideSpy = makeGpuSpy();
@@ -1232,7 +988,7 @@ console.log('--- TEST 23: Plynny przejazd prosta <-> luk kolanka oraz micro step
     if (idx !== -1) ARENA_PLATFORMS.splice(idx, 1);
   }
 
-  // 23D. Pelna pionowa sciana (>20px: PIPE_05_V1) oraz oslona COVER (VALVE_V1) nadal zatrzymuja ruch poziomy
+  // 23D. Pelna pionowa sciana (>20px: PIPE_05_V1) oraz rura PIPE_02_H2 nadal zatrzymuja ruch poziomy
   const pWallStop = createPlayerInstance({ isIntro: false });
   pWallStop.x = 2170;
   pWallStop.y = 1480;
@@ -1246,20 +1002,20 @@ console.log('--- TEST 23: Plynny przejazd prosta <-> luk kolanka oraz micro step
   assert.ok(pWallStop.x + pWallStop.w <= 2204, 'Pionowa rura PIPE_05_V1 musi zatrzymac gracza');
   assert.strictEqual(pWallStop.vx, 0, 'Na pionowej scianie PIPE_05_V1 vx musi zostac wyzerowane');
 
-  const valveV1 = ARENA_PLATFORMS.find(pl => pl.id === 'VALVE_V1');
+  const pipeBlock = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_02_H2');
+  assert.ok(pipeBlock, 'PIPE_02_H2 musi istniec jako solidna przeszkoda');
   const pCoverStop = createPlayerInstance({ isIntro: false });
-  pCoverStop.x = valveV1.x - pCoverStop.w - 6;
-  pCoverStop.y = (valveV1.y + valveV1.h) - pCoverStop.h;
+  pCoverStop.x = pipeBlock.x - pCoverStop.w - 6;
+  pCoverStop.y = (pipeBlock.y + pipeBlock.h) - pCoverStop.h;
   pCoverStop.onGround = true;
-  pCoverStop.currentGroundY = valveV1.y + valveV1.h;
-  pCoverStop.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'PIPE_04_H1');
+  pCoverStop.currentGroundY = pipeBlock.y + pipeBlock.h;
   for (let i = 0; i < 8; i++) {
     pCoverStop.vx = 4.0;
     pCoverStop.x += pCoverStop.vx;
     checkPlayerPlatformLanding(pCoverStop, 2400);
   }
-  assert.ok(pCoverStop.x + pCoverStop.w <= valveV1.x + 1, 'Oslona COVER VALVE_V1 musi zatrzymac gracza');
-  assert.strictEqual(pCoverStop.vx, 0, 'Na oslonie COVER vx musi zostac wyzerowane');
+  assert.ok(pCoverStop.x + pCoverStop.w <= pipeBlock.x + 1, 'Przeszkoda PIPE_02_H2 musi zatrzymac gracza');
+  assert.strictEqual(pCoverStop.vx, 0, 'Na przeszkodzie PIPE_02_H2 vx musi zostac wyzerowane');
 
   console.log('PASS: Plynny przejazd przez styki prosta <-> luk, micro step-up (8px) oraz twarda blokada na scianie/COVER.');
 }
