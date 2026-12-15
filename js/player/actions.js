@@ -15,6 +15,8 @@ import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from '../deathmatc
 import { getActiveArena } from '../arenas/index.js';
 import { spawnDroppedWeapon } from '../pickup/index.js';
 import { isEnforcerPoiseActive } from '../classes/enforcer.js';
+import { clampThrowOrigin } from '../weapons/muzzleOcclusion.js';
+const _throwHandOcc = { x: 0, y: 0, blocked: false };
 import {
   spawnShockwaveRing,
   spawnExplosionFirePuff,
@@ -594,9 +596,12 @@ export function getThrowHandPosition(p) {
     ? p.throwAnim.aimAngle
     : (facing > 0 ? -0.45 : Math.PI + 0.45);
 
+  const rawX = shX + Math.cos(angle) * 26;
+  const rawY = shY + Math.sin(angle) * 26;
+  clampThrowOrigin(p, shX, shY, rawX, rawY, _throwHandOcc);
   return {
-    x: shX + Math.cos(angle) * 26,
-    y: shY + Math.sin(angle) * 26
+    x: _throwHandOcc.x,
+    y: _throwHandOcc.y
   };
 }
 

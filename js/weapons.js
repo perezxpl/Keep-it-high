@@ -10,7 +10,7 @@ import {
   bodyGibs
 } from './world.js';
 import { DEFAULT_VISUALS } from './player/hair.js';
-import { checkRayObstacleCollision, obstacles, registerHitSparkCallback, ARENA_PLATFORMS } from './obstacles.js';
+import { checkRayObstacleCollision, obstacles, registerHitSparkCallback, ARENA_PLATFORMS, customObstacles, GROUND_BARRICADES, activeArenaId } from './obstacles.js';
 import { WEAPON_CONFIG } from './config.js';
 import { getActiveArena } from './arenas/index.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/index.js';
@@ -29,6 +29,15 @@ import {
 } from './particles.js';
 import { spawnRpgRocket } from './weapons/rocket.js';
 import { spawnFlamethrowerStream, spawnSurfaceFire, updateFlamethrower } from './weapons/flamethrower.js';
+import { computeMuzzleOcclusion, registerOcclusionSources } from './weapons/muzzleOcclusion.js';
+registerOcclusionSources({
+  getArenaPlatforms: () => ARENA_PLATFORMS,
+  getObstacles: () => obstacles,
+  getCustomObstacles: () => customObstacles,
+  getGroundBarricades: () => GROUND_BARRICADES,
+  getActiveArenaId: () => activeArenaId
+});
+const _shotOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, safeY: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, hitDist: 0, barrelLen: 0, originX: 0, originY: 0 };
 import { playSound, playWeaponFireSound } from './audio/index.js';
 import { addDynamicLight, LIGHT_PRESETS } from './lighting/index.js';
 import { updateBulletVisuals, spawnImpactVisuals, spawnBarrelSmoke } from './weapons/bulletRenderer.js';
@@ -708,67 +717,70 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
   }
   shooter.shootPoseWeight = 1.0;
 
-  let muzzleX, muzzleY, theta;
+  let muzzleX, muzzleY, theta, shoulderX, shoulderY, checkMuzzleX, checkMuzzleY;
   if (overrideX !== undefined && overrideY !== undefined && overrideAngle !== undefined) {
-    muzzleX = overrideX;
-    muzzleY = overrideY;
-    theta = overrideAngle;
+    muzzleX = overrideX; muzzleY = overrideY; theta = overrideAngle;
+    checkMuzzleX = overrideX; checkMuzzleY = overrideY;
+    const sh = getShooterShoulderPos(shooter);
+    shoulderX = sh.rightShoulderX; shoulderY = sh.rightShoulderY;
   } else {
     const muzzle = getMuzzlePosition(shooter, weapon);
-    muzzleX = muzzle.muzzleX;
-    muzzleY = muzzle.muzzleY;
+    muzzleX = muzzle.muzzleX; muzzleY = muzzle.muzzleY;
+    shoulderX = muzzle.shoulderX; shoulderY = muzzle.shoulderY;
+    checkMuzzleX = (typeof muzzle.nominalMuzzleX === 'number') ? muzzle.nominalMuzzleX : muzzleX;
+    checkMuzzleY = (typeof muzzle.nominalMuzzleY === 'number') ? muzzle.nominalMuzzleY : muzzleY;
+    theta = (typeof muzzle.nominalBarrelAngle === 'number') ? muzzle.nominalBarrelAngle
+      : ((typeof muzzle.barrelAngle === 'number') ? muzzle.barrelAngle : Math.atan2(muzzle.aimY - muzzleY, muzzle.aimX - muzzleX));
+  }
 
-    const effectiveGroundY = (typeof shooter.groundY === 'number' && shooter.groundY > 0)
-      ? shooter.groundY
-      : (typeof GROUND_Y === 'number' && GROUND_Y > 0 ? GROUND_Y : 500);
-
-    const wallHit = checkRayObstacleCollision(muzzle.shoulderX, muzzle.shoulderY, muzzleX, muzzleY, effectiveGroundY, obstacles);
-    if (wallHit) {
-      playWeaponFireSound(weapon.id, muzzleX, muzzleY, { shooter });
-      if (weapon.id === 'RPG7' || weapon.isRocket) {
-        const hitAng = theta || Math.atan2(muzzle.aimY - muzzleY, muzzle.aimX - muzzleX);
-        const rocket = spawnRpgRocket(shooter, wallHit.x, wallHit.y, hitAng, weapon);
-        rocket.detonate(effectiveGroundY, null, obstacles, null, null);
-        if (!shooter.isRemote) shooter.shootCooldown = weapon.fireRate;
-        return true;
-      }
-      if (weapon.id === 'FLAMETHROWER' || weapon.isFlamethrower) {
-        // Blokada ognia przez przeszkodę: płomień uderza w ścianę od strony strzelca i nie przenika dalej
-        spawnSurfaceFire(wallHit.x, wallHit.y, wallHit.nx || 0, wallHit.ny || -1, shooter, shooter.team);
-        if (!shooter.isRemote) shooter.shootCooldown = weapon.fireRate;
-        return true;
-      }
-      spawnImpactVisuals(wallHit.x, wallHit.y, wallHit.nx, wallHit.ny, weapon.id);
+  const effectiveGroundY = (typeof shooter.groundY === 'number' && shooter.groundY > 0)
+    ? shooter.groundY : (typeof GROUND_Y === 'number' && GROUND_Y > 0 ? GROUND_Y : 500);
+  computeMuzzleOcclusion(shooter, shoulderX, shoulderY, checkMuzzleX, checkMuzzleY, theta, _shotOcclusion, obstacles);
+  if (_shotOcclusion.blocked) {
+    const sx = _shotOcclusion.safeX, sy = _shotOcclusion.safeY;
+    playWeaponFireSound(weapon.id, sx, sy, { shooter });
+    if (weapon.id === 'RPG7' || weapon.isRocket) {
+      const rocket = spawnRpgRocket(shooter, sx, sy, theta, weapon);
+      const curArena = getActiveArena?.();
+      rocket.detonate(effectiveGroundY, curArena?.platforms || ARENA_PLATFORMS, obstacles, null, null);
       if (!shooter.isRemote) shooter.shootCooldown = weapon.fireRate;
-      shooter.muzzleFlashTimer = weapon.id === 'SNIPER' ? 3 : 2;
-      if (weapon.id === 'SNIPER') {
-        const wallAngle = theta || Math.atan2(muzzle.aimY - muzzleY, muzzle.aimX - muzzleX);
-        shooter.vx -= Math.cos(wallAngle) * 4.8;
-        shooter.vy -= Math.sin(wallAngle) * 1.8;
-        if (!shooter.isRemote) triggerScreenShake(12);
-      } else if (weapon.recoil > 1.2 && !shooter.isRemote) {
-        triggerScreenShake(2.5);
-      }
-
-      // Wyrzut łuski z zamka broni przy strzale (nie dotyczy rewolweru, gdzie łuski pozostają w bębenku!)
-      if (weapon.id !== 'REVOLVER') {
-        const hold = getWeaponHoldTransform(shooter);
-        const breechDist = (weapon.id === 'SHOTGUN' ? 8 : (weapon.id === 'SNIPER' ? 6 : (weapon.id === 'GLOCK' ? 5 : 10)));
-        const charFacing = (shooter && typeof shooter.facing === 'number') ? shooter.facing : (hold.charFacing || 1);
-        const bX = hold.pivotX + Math.cos(hold.angle) * breechDist * charFacing;
-        const bY = hold.pivotY + Math.sin(hold.angle) * breechDist - 1.5;
-        spawnBulletCasing(bX, bY, hold.angle, weapon.id, charFacing, shooter.vx || 0, shooter.vy || 0);
-      }
-
       return true;
     }
+    if (weapon.id === 'FLAMETHROWER' || weapon.isFlamethrower) {
+      shooter._lastFlameMuzzle = { x: sx, y: sy, timer: 6 };
+      spawnSurfaceFire(_shotOcclusion.hitX, _shotOcclusion.hitY, _shotOcclusion.nx || 0, _shotOcclusion.ny || -1, shooter, shooter.team);
+      if (!shooter.isRemote) shooter.shootCooldown = weapon.fireRate;
+      return true;
+    }
+    spawnImpactVisuals(_shotOcclusion.hitX, _shotOcclusion.hitY, _shotOcclusion.nx, _shotOcclusion.ny, weapon.id);
+    if (weapon.pellets > 1) {
+      spawnBulletSparks(_shotOcclusion.hitX, _shotOcclusion.hitY, weapon.bulletColor || '#fde047', 4);
+    }
+    addDynamicLight({
+      x: sx, y: sy, radius: LIGHT_PRESETS.MUZZLE_MEDIUM.radius,
+      color: LIGHT_PRESETS.MUZZLE_MEDIUM.color, intensity: LIGHT_PRESETS.MUZZLE_MEDIUM.intensity, duration: LIGHT_PRESETS.MUZZLE_MEDIUM.duration
+    });
+    if (!shooter.isRemote) shooter.shootCooldown = weapon.fireRate;
+    shooter.muzzleFlashTimer = weapon.id === 'SNIPER' ? 3 : 2;
+    if (weapon.id === 'SNIPER') {
+      shooter.vx -= Math.cos(theta) * 4.8; shooter.vy -= Math.sin(theta) * 1.8;
+      if (!shooter.isRemote) triggerScreenShake(12);
+    } else if (weapon.recoil > 1.2 && !shooter.isRemote) {
+      triggerScreenShake(2.5);
+    }
+    if (weapon.id !== 'REVOLVER') {
+      const hold = getWeaponHoldTransform(shooter);
+      const breechDist = (weapon.id === 'SHOTGUN' ? 8 : (weapon.id === 'SNIPER' ? 6 : (weapon.id === 'GLOCK' ? 5 : 10)));
+      const charFacing = (shooter && typeof shooter.facing === 'number') ? shooter.facing : (hold.charFacing || 1);
+      spawnBulletCasing(hold.pivotX + Math.cos(hold.angle) * breechDist * charFacing, hold.pivotY + Math.sin(hold.angle) * breechDist - 1.5, hold.angle, weapon.id, charFacing, shooter.vx || 0, shooter.vy || 0);
+    }
+    return true;
+  }
 
-    theta = (typeof muzzle.barrelAngle === 'number') ? muzzle.barrelAngle : Math.atan2(muzzle.aimY - muzzleY, muzzle.aimX - muzzleX);
-
+  if (overrideX === undefined) {
     const isNetConnectedForBot = (typeof window !== 'undefined') && Boolean(window.isNetworkActive?.() || window.wsState?.connected || window.networkState?.isConnected);
     const isNetHostForBot = (typeof window !== 'undefined' && typeof window.isMatchHost === 'function')
-      ? window.isMatchHost()
-      : Boolean(typeof window !== 'undefined' && window.networkState?.isHost);
+      ? window.isMatchHost() : Boolean(typeof window !== 'undefined' && window.networkState?.isHost);
     if (shooter.isBot && !shooter.isRemote && isNetConnectedForBot && isNetHostForBot) {
       if (typeof window.sendBotShootEvent === 'function') {
         const bIdx = (typeof shooter.botIndex === 'number') ? shooter.botIndex : (parseInt(String(shooter.id).replace('bot_', ''), 10) - 1 || 0);
@@ -870,35 +882,20 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
   else if (weapon.id === 'SHOTGUN' || weapon.id === 'SAWED_OFF') muzzleLight = LIGHT_PRESETS.MUZZLE_SHOTGUN;
   else if (weapon.id === 'REVOLVER') muzzleLight = LIGHT_PRESETS.MUZZLE_LARGE;
   else if (weapon.id === 'GLOCK') muzzleLight = LIGHT_PRESETS.MUZZLE_SMALL;
-
   addDynamicLight({
-    x: muzzleX,
-    y: muzzleY,
-    radius: muzzleLight.radius,
-    color: muzzleLight.color,
-    intensity: muzzleLight.intensity,
-    duration: muzzleLight.duration
+    x: muzzleX, y: muzzleY, radius: muzzleLight.radius,
+    color: muzzleLight.color, intensity: muzzleLight.intensity, duration: muzzleLight.duration
   });
-
-  // Fizyczny odrzut gracza w tył po strzale ze snajperki
   if (weapon.id === 'SNIPER') {
-    shooter.vx -= Math.cos(theta) * 4.8;
-    shooter.vy -= Math.sin(theta) * 1.8;
+    shooter.vx -= Math.cos(theta) * 4.8; shooter.vy -= Math.sin(theta) * 1.8;
   }
-
   if (!shooter.isRemote) {
     shooter.shootCooldown = weapon.fireRate;
-    if (weapon.id === 'SNIPER') {
-      triggerScreenShake(12);
-    } else if (weapon.id === 'SHOTGUN' || weapon.id === 'SAWED_OFF') {
-      triggerScreenShake(isCrouch ? 3.5 : 5.2);
-    } else if (weapon.id === 'REVOLVER') {
-      triggerScreenShake(isCrouch ? 2.5 : 3.8);
-    } else if (weapon.recoil > 1.4) {
-      triggerScreenShake(isCrouch ? 1.4 : 2.0);
-    } else {
-      triggerScreenShake(1.0);
-    }
+    if (weapon.id === 'SNIPER') triggerScreenShake(12);
+    else if (weapon.id === 'SHOTGUN' || weapon.id === 'SAWED_OFF') triggerScreenShake(isCrouch ? 3.5 : 5.2);
+    else if (weapon.id === 'REVOLVER') triggerScreenShake(isCrouch ? 2.5 : 3.8);
+    else if (weapon.recoil > 1.4) triggerScreenShake(isCrouch ? 1.4 : 2.0);
+    else triggerScreenShake(1.0);
   }
 
   if (weapon.id === 'SNIPER') {

@@ -67,7 +67,7 @@ const V8_PLAN2_PIPES = [
 ];
 
 const V8_PLAN1_PIPES = [
-  { id: 'FLOOR', x: 0, y: 2320, w: 4000, h: 80, kind: 'floor' },
+  { id: 'FLOOR', x: 0, y: 2327, w: 4000, h: 80, kind: 'floor' },
 
   // Nitka T-01
   { id: 'P01-H1', x: 0,    y: 240,  w: 540, h: 56,  kind: 'pipe_h' },
@@ -342,10 +342,10 @@ const V8_TUNNEL_COLLISION_RECTS = [
   { id: 'TUNNEL_DSW_V1_RIGHT_B',x: 404,  y: 1895, w: 16,  h: 112 },
   { id: 'TUNNEL_DSW_H1_TOP_L',  x: 560,  y: 2118, w: 191, h: 16 },
   { id: 'TUNNEL_DSW_H1_TOP_R',  x: 922,  y: 2120, w: 358, h: 16 },
-  { id: 'TUNNEL_DSW_H1_BOT',    x: 554,  y: 2304, w: 726, h: 16 },
+  { id: 'TUNNEL_DSW_H1_BOT',    x: 554,  y: 2323, w: 724, h: 16 },
   { id: 'TUNNEL_DC_H1_TOP_L',   x: 1920, y: 2120, w: 295, h: 16 },
   { id: 'TUNNEL_DC_H1_TOP_R',   x: 2380, y: 2120, w: 224, h: 16 },
-  { id: 'TUNNEL_DC_H1_BOT',     x: 1920, y: 2304, w: 679, h: 16 },
+  { id: 'TUNNEL_DC_H1_BOT',     x: 1915, y: 2322, w: 684, h: 16 },
   { id: 'TUNNEL_DC_V1_LEFT_T',  x: 2679, y: 1564, w: 17,  h: 136 },
   { id: 'TUNNEL_DC_V1_LEFT_B',  x: 2680, y: 1860, w: 18,  h: 131 },
   { id: 'TUNNEL_DC_V1_RIGHT',   x: 2864, y: 1562, w: 16,  h: 425 },
@@ -388,13 +388,13 @@ const V8_CUSTOM_COLLISIONS = [
   }),
   makeCustomSolidPolygon({
     id: 'custom_arc_6', customKind: 'arc',
-    arcStart: { x: 228, y: 2008 }, arcCtrl: { x: 230, y: 2339 }, arcEnd: { x: 562, y: 2310 }, arcSegments: 8, lineThickness: 12,
-    polygon: [ { x: 234, y: 2008 }, { x: 240, y: 2084 }, { x: 255, y: 2149 }, { x: 281, y: 2202 }, { x: 317, y: 2245 }, { x: 362, y: 2276 }, { x: 418, y: 2296 }, { x: 484, y: 2306 }, { x: 561, y: 2304 }, { x: 563, y: 2316 }, { x: 484, y: 2318 }, { x: 415, y: 2308 }, { x: 357, y: 2286 }, { x: 308, y: 2253 }, { x: 271, y: 2209 }, { x: 244, y: 2153 }, { x: 228, y: 2086 }, { x: 222, y: 2008 } ]
+    arcStart: { x: 228, y: 2008 }, arcCtrl: { x: 230, y: 2339 }, arcEnd: { x: 554, y: 2331 }, arcSegments: 8, lineThickness: 12,
+    polygon: [ { x: 234, y: 2008 }, { x: 240, y: 2084 }, { x: 255, y: 2149 }, { x: 281, y: 2202 }, { x: 317, y: 2245 }, { x: 362, y: 2276 }, { x: 418, y: 2296 }, { x: 481, y: 2314 }, { x: 554, y: 2323 }, { x: 554, y: 2339 }, { x: 479, y: 2328 }, { x: 415, y: 2308 }, { x: 357, y: 2286 }, { x: 308, y: 2253 }, { x: 271, y: 2209 }, { x: 244, y: 2153 }, { x: 228, y: 2086 }, { x: 222, y: 2008 } ]
   }),
   makeCustomSolidPolygon({
     id: 'custom_arc_7', customKind: 'arc',
-    arcStart: { x: 2870, y: 1987 }, arcCtrl: { x: 2879, y: 2321 }, arcEnd: { x: 2592, y: 2310 }, arcSegments: 8, lineThickness: 12,
-    polygon: [ { x: 2876, y: 1987 }, { x: 2874, y: 2066 }, { x: 2862, y: 2134 }, { x: 2840, y: 2192 }, { x: 2810, y: 2239 }, { x: 2769, y: 2275 }, { x: 2719, y: 2300 }, { x: 2660, y: 2313 }, { x: 2592, y: 2316 }, { x: 2592, y: 2304 }, { x: 2658, y: 2301 }, { x: 2715, y: 2288 }, { x: 2762, y: 2265 }, { x: 2800, y: 2231 }, { x: 2830, y: 2186 }, { x: 2850, y: 2131 }, { x: 2862, y: 2065 }, { x: 2864, y: 1987 } ]
+    arcStart: { x: 2870, y: 1987 }, arcCtrl: { x: 2879, y: 2321 }, arcEnd: { x: 2599, y: 2330 }, arcSegments: 8, lineThickness: 12,
+    polygon: [ { x: 2876, y: 1987 }, { x: 2874, y: 2066 }, { x: 2862, y: 2134 }, { x: 2840, y: 2192 }, { x: 2810, y: 2239 }, { x: 2769, y: 2275 }, { x: 2719, y: 2300 }, { x: 2660, y: 2323 }, { x: 2599, y: 2338 }, { x: 2599, y: 2322 }, { x: 2654, y: 2309 }, { x: 2715, y: 2288 }, { x: 2762, y: 2265 }, { x: 2800, y: 2231 }, { x: 2830, y: 2186 }, { x: 2850, y: 2131 }, { x: 2862, y: 2065 }, { x: 2864, y: 1987 } ]
   }),
   makeCustomSolidPolygon({
     id: 'custom_arc_9', customKind: 'arc',
@@ -589,8 +589,8 @@ export const ARENA_2_TUNNEL_INTERIOR_ZONES = {
     { id: 'DW-V1',  x: 968,  y: 968,  w: 195, h: 539 },
     { id: 'DW-H2',  x: 1321, y: 1608, w: 399, h: 184 },
     { id: 'DSW-V1', x: 228,  y: 1467, w: 184, h: 541 },
-    { id: 'DSW-H1', x: 554,  y: 2126, w: 726, h: 186 },
-    { id: 'DC-H1',  x: 1920, y: 2128, w: 684, h: 184 },
+    { id: 'DSW-H1', x: 554,  y: 2126, w: 724, h: 205 },
+    { id: 'DC-H1',  x: 1915, y: 2128, w: 684, h: 202 },
     { id: 'DC-V1',  x: 2687, y: 1562, w: 185, h: 429 },
     { id: 'DC-H2',  x: 2993, y: 1251, w: 747, h: 181 },
     { id: 'DE-H1',  x: 1840, y: 348,  w: 623, h: 184 },
@@ -612,7 +612,7 @@ const V8_FLOOR_RECT = makeSolidRect({
   name: 'Dno Labiryntu',
   kind: 'floor',
   x: 0,
-  y: 2320,
+  y: 2327,
   w: 4000,
   h: 80
 });
@@ -709,16 +709,16 @@ export const ARENA_2_CONFIG = {
   bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 2400 },
   hazardZoneY: 2600,
   abyssDeathY: 2700,
-  mainDeckY: 2320,
+  mainDeckY: 2327,
   spawns: [
     { x: 260,  y: 240 - 72,  facing: 1 },
     { x: 340,  y: 1104 - 72, facing: 1 },
     { x: 1120, y: 240 - 72,  facing: 1 },
     { x: 1520, y: 920 - 72,  facing: 1 },
-    { x: 1600, y: 2320 - 72, facing: -1 },
+    { x: 1600, y: 2327 - 72, facing: -1 },
     { x: 3100, y: 340 - 72,  facing: -1 },
     { x: 3520, y: 740 - 72,  facing: -1 },
-    { x: 3640, y: 2320 - 72, facing: -1 }
+    { x: 3640, y: 2327 - 72, facing: -1 }
   ]
 };
 

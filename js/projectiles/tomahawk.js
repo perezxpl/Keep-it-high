@@ -27,6 +27,8 @@ import { resolveTorsoVestImpact } from '../weapons/armorBallistics.js';
 import { spawnRicochetSparks } from '../particles.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { activeProjectiles, getAxeSprite } from './state.js';
+import { clampThrowOrigin } from '../weapons/muzzleOcclusion.js';
+const _tomahawkSpawnOcc = { x: 0, y: 0, blocked: false };
 
 /**
  * Rzucony Toporek Tomahawk (Thrown Ballistic Tomahawk)
@@ -40,8 +42,13 @@ export class ThrownTomahawk {
 
     const defStartX = shooter ? (shooter.x + (shooter.w || 24) * 0.5 + (shooter.facing || 1) * 16) : targetX;
     const defStartY = shooter ? (shooter.y + (shooter.h || 70) * 0.40) : targetY;
-    const startX = (typeof spawnOriginX === 'number' && !isNaN(spawnOriginX)) ? spawnOriginX : defStartX;
-    const startY = (typeof spawnOriginY === 'number' && !isNaN(spawnOriginY)) ? spawnOriginY : defStartY;
+    let startX = (typeof spawnOriginX === 'number' && !isNaN(spawnOriginX)) ? spawnOriginX : defStartX;
+    let startY = (typeof spawnOriginY === 'number' && !isNaN(spawnOriginY)) ? spawnOriginY : defStartY;
+    if (shooter && typeof shooter.x === 'number' && typeof shooter.y === 'number') {
+      clampThrowOrigin(shooter, shooter.x + (shooter.w || 24) * 0.5, shooter.y + (shooter.h || 70) * 0.38, startX, startY, _tomahawkSpawnOcc);
+      startX = _tomahawkSpawnOcc.x;
+      startY = _tomahawkSpawnOcc.y;
+    }
 
     this.x = startX;
     this.y = startY;

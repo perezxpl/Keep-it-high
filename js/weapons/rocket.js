@@ -26,6 +26,8 @@ import {
   triggerHitstop
 } from '../world.js';
 import { checkRayObstacleCollision, obstacles } from '../obstacles.js';
+import { computeMuzzleOcclusion } from './muzzleOcclusion.js';
+const _rocketOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, safeY: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, hitDist: 0, barrelLen: 0, originX: 0, originY: 0 };
 import { spawnBulletSparks, spawnHitSparks } from './transform.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from '../deathmatch/index.js';
 import { getActiveArena } from '../arenas/index.js';
@@ -93,10 +95,26 @@ export class RpgRocket {
     this.shooter = shooter;
     this.team = shooter?.team || (shooter?.isBot ? 'BOT' : (shooter?.isRemote ? 'P2' : 'P1'));
 
-    this.x = startX;
-    this.y = startY;
-    this.prevX = startX;
-    this.prevY = startY;
+    let clampedX = startX;
+    let clampedY = startY;
+    let prevX = startX;
+    let prevY = startY;
+    if (shooter && typeof shooter.x === 'number' && typeof shooter.y === 'number') {
+      const shX = shooter.x + (shooter.w || 24) * 0.5;
+      const shY = shooter.y + (shooter.h || 70) * 0.35;
+      computeMuzzleOcclusion(shooter, shX, shY, startX, startY, angle, _rocketOcclusion);
+      if (_rocketOcclusion.blocked) {
+        clampedX = _rocketOcclusion.safeX;
+        clampedY = _rocketOcclusion.safeY;
+        prevX = _rocketOcclusion.originX;
+        prevY = _rocketOcclusion.originY;
+      }
+    }
+
+    this.x = clampedX;
+    this.y = clampedY;
+    this.prevX = prevX;
+    this.prevY = prevY;
     this.angle = angle;
 
     // Prędkość naddźwiękowa: start ~19.5 px/f, przyspieszenie silnika marszowego do 25 px/f

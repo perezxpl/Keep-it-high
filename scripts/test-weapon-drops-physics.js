@@ -154,8 +154,8 @@ async function run() {
   stepPickups(30);
   assert.strictEqual(a2ShaftDrop.isGrounded, false, 'Bron w otwartym szybie centralnym A2 powinna swobodnie spadac');
   stepPickups(90);
-  assert.strictEqual(a2ShaftDrop.isGrounded, true, 'Bron spadajaca szybie centralnym A2 powinna uziemic sie na FLOOR (Y=2320)');
-  assert.ok(Math.abs(a2ShaftDrop.y - 2316) <= 6, `Bron na FLOOR A2 powinna lezec na ~2316, otrzymano ${a2ShaftDrop.y.toFixed(1)}`);
+  assert.strictEqual(a2ShaftDrop.isGrounded, true, 'Bron spadajaca szybie centralnym A2 powinna uziemic sie na FLOOR (Y=2327)');
+  assert.ok(Math.abs(a2ShaftDrop.y - 2323) <= 6, `Bron na FLOOR A2 powinna lezec na ~2323, otrzymano ${a2ShaftDrop.y.toFixed(1)}`);
 
   // =========================================================================
   // 3. ARENA 3 (TAJEMNICZA DŻUNGLA): LĄD, KRATER I DESTRUKCJA MOSTU

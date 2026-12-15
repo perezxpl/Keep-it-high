@@ -13,6 +13,8 @@ import { playSound } from '../audio/index.js';
 import { activeProjectiles, getGrenadeSprite } from './state.js';
 import { spawnGrenadeSmokePuff } from './effects.js';
 import { detonateGrenadeExplosion } from './explosion.js';
+import { clampThrowOrigin } from '../weapons/muzzleOcclusion.js';
+const _grenadeSpawnOcc = { x: 0, y: 0, blocked: false };
 
 // Bazowy czas lontu granatu M67 HE (150 klatek @ 60 FPS = 2500 ms; wczesniej 300 klatek = 5000 ms)
 export const GRENADE_MAX_FUSE = 150;
@@ -30,8 +32,13 @@ export class AeroSuperGrenade {
 
     const defStartX = shooter ? (shooter.x + shooter.w / 2 + (shooter.facing || 1) * 14) : targetX;
     const defStartY = shooter ? (shooter.y + shooter.h * 0.42) : targetY;
-    const startX = (typeof spawnOriginX === 'number' && !isNaN(spawnOriginX)) ? spawnOriginX : defStartX;
-    const startY = (typeof spawnOriginY === 'number' && !isNaN(spawnOriginY)) ? spawnOriginY : defStartY;
+    let startX = (typeof spawnOriginX === 'number' && !isNaN(spawnOriginX)) ? spawnOriginX : defStartX;
+    let startY = (typeof spawnOriginY === 'number' && !isNaN(spawnOriginY)) ? spawnOriginY : defStartY;
+    if (shooter && typeof shooter.x === 'number' && typeof shooter.y === 'number') {
+      clampThrowOrigin(shooter, shooter.x + (shooter.w || 24) * 0.5, shooter.y + (shooter.h || 70) * 0.38, startX, startY, _grenadeSpawnOcc);
+      startX = _grenadeSpawnOcc.x;
+      startY = _grenadeSpawnOcc.y;
+    }
 
     this.x = startX;
     this.y = startY;

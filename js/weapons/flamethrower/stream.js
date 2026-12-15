@@ -4,6 +4,8 @@
 
 import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS } from '../../obstacles.js';
 import { intersectSegmentWithClosedPolygon, resolveCircleVsClosedPolygon } from '../../obstacles/polygonCollision.js';
+import { computeMuzzleOcclusion } from '../muzzleOcclusion.js';
+const _flameOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, safeY: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, hitDist: 0, barrelLen: 0, originX: 0, originY: 0 };
 import { spawnBloodSpurt } from '../../world.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../../deathmatch/index.js';
 import { getActiveArena } from '../../arenas/index.js';
@@ -432,10 +434,11 @@ export function spawnFlamethrowerStream(shooter, muzzleX, muzzleY, theta, weapon
 
   const chestX = shooter.x + (shooter.w || 24) * 0.5;
   const chestY = shooter.y + (shooter.h || 70) * 0.35;
-  const clearanceHit = checkRayObstacleCollision(chestX, chestY, muzzleX, muzzleY, effectiveGroundY, obstacles, null);
-  if (clearanceHit) {
-    spawnSurfaceFire(clearanceHit.x, clearanceHit.y, clearanceHit.nx || 0, clearanceHit.ny || -1, shooter, shooter.team);
-    spawnImpactSplash(clearanceHit.x, clearanceHit.y, clearanceHit.nx || 0, clearanceHit.ny || -1);
+  computeMuzzleOcclusion(shooter, chestX, chestY, muzzleX, muzzleY, theta, _flameOcclusion, obstacles);
+  if (_flameOcclusion.blocked) {
+    shooter._lastFlameMuzzle = { x: _flameOcclusion.safeX, y: _flameOcclusion.safeY, timer: 6 };
+    spawnSurfaceFire(_flameOcclusion.hitX, _flameOcclusion.hitY, _flameOcclusion.nx || 0, _flameOcclusion.ny || -1, shooter, shooter.team);
+    spawnImpactSplash(_flameOcclusion.hitX, _flameOcclusion.hitY, _flameOcclusion.nx || 0, _flameOcclusion.ny || -1);
     return;
   }
 

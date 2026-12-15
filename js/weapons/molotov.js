@@ -8,6 +8,8 @@
 // =========================================================================
 
 import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceInfo } from '../obstacles.js';
+import { clampThrowOrigin } from './muzzleOcclusion.js';
+const _molotovSpawnOcc = { x: 0, y: 0, blocked: false };
 import { resolveCircleVsClosedPolygon, intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
 const _molotovPolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
 const _molotovSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
@@ -168,8 +170,13 @@ export class MolotovCocktail {
 
     const defStartX = shooter ? (shooter.x + shooter.w / 2 + (shooter.facing || 1) * 14) : targetX;
     const defStartY = shooter ? (shooter.y + shooter.h * 0.42) : targetY;
-    const startX = (typeof spawnOriginX === 'number' && !isNaN(spawnOriginX)) ? spawnOriginX : defStartX;
-    const startY = (typeof spawnOriginY === 'number' && !isNaN(spawnOriginY)) ? spawnOriginY : defStartY;
+    let startX = (typeof spawnOriginX === 'number' && !isNaN(spawnOriginX)) ? spawnOriginX : defStartX;
+    let startY = (typeof spawnOriginY === 'number' && !isNaN(spawnOriginY)) ? spawnOriginY : defStartY;
+    if (shooter && typeof shooter.x === 'number' && typeof shooter.y === 'number') {
+      clampThrowOrigin(shooter, shooter.x + (shooter.w || 24) * 0.5, shooter.y + (shooter.h || 70) * 0.38, startX, startY, _molotovSpawnOcc);
+      startX = _molotovSpawnOcc.x;
+      startY = _molotovSpawnOcc.y;
+    }
 
     this.x = startX;
     this.y = startY;

@@ -960,10 +960,10 @@ console.log('--- TEST 23: Plynny przejazd prosta <-> luk kolanka oraz micro step
   }
   assert.ok(pSeam2.x > 1345, `Gracz powinien przejsc plynnie ze styku na TUNNEL_DW_H2_BOT (x=${pSeam2.x.toFixed(1)})`);
 
-  // 23C. Micro step-up (8 px <= 12 px) na tymczasowym schodku na FLOOR (y=2320 -> 2312)
+  // 23C. Micro step-up (8 px <= 12 px) na tymczasowym schodku na FLOOR (y=2327 -> 2319)
   const tempStep = {
     id: '_TEMP_MICRO_STEP_8PX',
-    x: 1550, y: 2312, w: 80, h: 16, width: 80, height: 16, thickness: 16,
+    x: 1550, y: 2319, w: 80, h: 16, width: 80, height: 16, thickness: 16,
     solid: true, isPlatform: true, isGround: true, isWall: false,
     oneWay: false, blocksMovement: true, blocksBullets: true, blocksCeiling: true, isCover: false, intact: true
   };
@@ -971,10 +971,10 @@ console.log('--- TEST 23: Plynny przejazd prosta <-> luk kolanka oraz micro step
   try {
     const pStep = createPlayerInstance({ isIntro: false });
     pStep.x = 1520;
-    pStep.y = 2320 - pStep.h;
+    pStep.y = 2327 - pStep.h;
     pStep.vx = 4.0;
     pStep.onGround = true;
-    pStep.currentGroundY = 2320;
+    pStep.currentGroundY = 2327;
     pStep.currentPlatform = ARENA_PLATFORMS.find(pl => pl.id === 'FLOOR');
     for (let i = 0; i < 12; i++) {
       pStep.vx = 4.0;
@@ -982,7 +982,7 @@ console.log('--- TEST 23: Plynny przejazd prosta <-> luk kolanka oraz micro step
       checkPlayerPlatformLanding(pStep, 2400);
       assert.ok(pStep.vx > 0, `Micro step-up 8px nie moze zerowac vx (krok ${i})`);
     }
-    assert.ok(pStep.x > 1560 && Math.abs((pStep.y + pStep.h) - 2312) <= 1, `Gracz musi wejsc na schodek 8px (x=${pStep.x}, feet=${pStep.y + pStep.h})`);
+    assert.ok(pStep.x > 1560 && Math.abs((pStep.y + pStep.h) - 2319) <= 1, `Gracz musi wejsc na schodek 8px (x=${pStep.x}, feet=${pStep.y + pStep.h})`);
   } finally {
     const idx = ARENA_PLATFORMS.indexOf(tempStep);
     if (idx !== -1) ARENA_PLATFORMS.splice(idx, 1);
@@ -1067,7 +1067,10 @@ console.log('--- TEST 25 (Test B): Audyt nawijania/walkable 38 wielokatow oraz z
     return (ccw(a, c, d) !== ccw(b, c, d)) && (ccw(a, b, c) !== ccw(a, b, d));
   };
 
-  // 25A. Audyt wszystkich 38 zamknietych wielokatow: CW (area2 < 0), 0 samoprzeciec, kazda krawedz walkable na gornej stronie bryly
+  const floorPl = ARENA_PLATFORMS.find(pl => pl && pl.id === 'FLOOR');
+  assert.ok(floorPl && floorPl.x === 0 && floorPl.y === 2327 && floorPl.w === 4000 && floorPl.h === 80, 'FLOOR musi miec x=0, y=2327, w=4000, h=80');
+
+  // 25A. Audyt wszystkich 38 zamknietych wielokatow: CW (area2 < 0), 0 samoprzeciec, 0 duplikatow, kazda krawedz walkable na gornej stronie bryly
   const closedPolys = ARENA_PLATFORMS.filter(pl => pl && pl.isClosedPolygon && Array.isArray(pl.polygon));
   assert.strictEqual(closedPolys.length, 38, 'Arena 2 musi miec 38 zamknietych wielokatow');
   for (const pl of closedPolys) {
@@ -1076,6 +1079,9 @@ console.log('--- TEST 25 (Test B): Audyt nawijania/walkable 38 wielokatow oraz z
     assert.ok(getPolygonSignedArea2(poly) < 0, `${pl.id} musi miec nawijanie CW (area2 < 0)`);
     let walkableCount = 0;
     for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      assert.strictEqual(a.x === b.x && a.y === b.y, false, `${pl.id} nie moze miec zdublowanych wierzcholkow (#${i})`);
       for (let j = i + 2; j < n; j++) {
         if (i === 0 && j === n - 1) continue;
         assert.strictEqual(segIntersect(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n]), false, `${pl.id} nie moze miec samoprzeciec (${i} vs ${j})`);
