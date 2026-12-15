@@ -5,8 +5,14 @@
 
 import { CONFIG } from './config.js';
 import { camera, getCanvasLogicalWidth, getCanvasLogicalHeight } from './camera.js';
-import { getPolygonWalkableSurfaceInfoAtX, intersectSegmentWithClosedPolygon } from './obstacles/polygonCollision.js';
-const _partPolyHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
+import {
+  findPlatformLandingY,
+  checkShrapnelRayHit,
+  resolveParticleClosedPolygons,
+  getParticleAbyssLimitY
+} from './particles/particleCollisions.js';
+export { findPlatformLandingY, checkShrapnelRayHit };
+const _partHitScratch = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, pen: 0, walkable: false };
 
 const FLAMETHROWER_CANISTER_PATH = './assets/weapons/flamethrower_canister.webp?v=v487_flamethrower_modular_reload';
 let _droppedCanisterFallbackImg = null;
@@ -183,12 +189,40 @@ export class BulletCasing {
     // Aplikuj grawitację (vy += GRAVITY * dt)
     this.vy += CASING_GRAVITY * dt;
 
+    const prevX = this.x;
     const prevY = this.y;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.angle += this.vRot * dt;
 
-    // Sprawdzenie kolizji z podłożem i platformami
+    // 1. Kolizja z zamknietymi wielokatami (luki, rury, skaly) po realnych krawedziach
+    const polyHit = resolveParticleClosedPolygons(prevX, prevY, this.x, this.y, Math.max(1.5, this.height * 0.5), obstaclesList, _partHitScratch);
+    if (polyHit) {
+      const r = Math.max(1.5, this.height * 0.5);
+      this.x = polyHit.hitX + polyHit.nx * r;
+      this.y = polyHit.hitY + polyHit.ny * r;
+      const vn = this.vx * polyHit.nx + this.vy * polyHit.ny;
+      if (vn < 0) {
+        if (this.bounces < this.maxBounces && Math.abs(vn) > 25) {
+          this.vx = (this.vx - 1.35 * vn * polyHit.nx) * 0.65;
+          this.vy = (this.vy - 1.35 * vn * polyHit.ny) * 0.65;
+          this.vRot *= 0.5;
+          this.bounces++;
+        } else if (polyHit.walkable) {
+          this.isGrounded = true;
+          this.vy = 0;
+          this.vx = 0;
+          this.vRot = 0;
+          this.angle = Math.atan2(polyHit.nx, -polyHit.ny);
+        } else {
+          this.vx = (this.vx - 1.2 * vn * polyHit.nx) * 0.6;
+          this.vy = (this.vy - 1.2 * vn * polyHit.ny) * 0.6;
+        }
+      }
+      return true;
+    }
+
+    // 2. Sprawdzenie kolizji z podłożem i prostokatnymi platformami
     const floorY = findPlatformLandingY(this.x, prevY, this.y, groundY, obstaclesList);
     if (floorY !== Infinity) {
       const surfaceY = floorY - this.height * 0.5;
@@ -197,24 +231,20 @@ export class BulletCasing {
         this.y = surfaceY;
 
         if (this.bounces < this.maxBounces && Math.abs(this.vy) > 25) {
-          // Gdy łuska uderzy w platformę lub ziemię:
-          // odwróć prędkość z tłumieniem (vy = -vy * 0.35, vx *= 0.6, vRot *= 0.5)
           this.vy = -this.vy * 0.35;
           this.vx *= 0.6;
           this.vRot *= 0.5;
           this.bounces++;
         } else {
-          // Po 2-3 odbiciach zatrzymaj ją (isGrounded = true, vy = 0, vx = 0)
           this.isGrounded = true;
           this.vy = 0;
           this.vx = 0;
           this.vRot = 0;
           this.y = surfaceY;
-          // Wyrównanie poziome do podłoża dla estetycznego leżenia łuski
           this.angle = Math.round(this.angle / Math.PI) * Math.PI;
         }
       }
-    } else if (this.y >= 1440 || this.y >= groundY + 400) {
+    } else if (this.y >= getParticleAbyssLimitY(groundY)) {
       return false;
     }
 
@@ -226,76 +256,6 @@ export class BulletCasing {
  * Tablica aktywnych łusek na arenie
  */
 export const bulletCasings = [];
-
-/**
- * Wyszukanie powierzchni do lądowania (platformy lub ziemia)
- */
-export function findPlatformLandingY(x, prevY, currentY, groundY = 500, obstaclesList = null) {
-  const isA3 = (typeof window !== 'undefined' && (window.activeArenaId === 'arena-3' || window.activeArenaId === 'ARENA_3'));
-  let bestFloorY = Infinity;
-
-  if (isA3 && typeof window !== 'undefined' && typeof window.getRiverbankGroundY === 'function') {
-    bestFloorY = window.getRiverbankGroundY(x);
-  } else if (groundY < 1500) {
-    const hasGround = (typeof window !== 'undefined' && typeof window.isGroundAt === 'function')
-      ? window.isGroundAt(x, 0)
-      : true;
-    if (hasGround) {
-      bestFloorY = groundY;
-    }
-  }
-
-  if (obstaclesList && Array.isArray(obstaclesList)) {
-    for (let i = 0; i < obstaclesList.length; i++) {
-      const obs = obstaclesList[i];
-      if (!obs || obs.destroyed || obs.isDestroyed || obs.solid === false || obs.isPlatform === false || obs.isWall || typeof obs.x !== 'number' || typeof obs.w !== 'number') continue;
-      if (isA3 && (obs.id === 'ground_left' || obs.id === 'ground_right' || obs.id === 'riverbank_left_oval' || obs.id === 'riverbank_right_oval' || obs.id === 'world_boundary_left' || obs.id === 'world_boundary_right')) continue;
-
-      if (x >= obs.x - 4 && x <= obs.x + obs.w + 4) {
-        if (obs.isClosedPolygon && Array.isArray(obs.polygon) && obs.polygon.length >= 3) {
-          const info = getPolygonWalkableSurfaceInfoAtX(obs.polygon, x);
-          if (info && prevY <= info.surfaceY + 8 && currentY >= info.surfaceY - 6 && info.surfaceY < bestFloorY) bestFloorY = info.surfaceY;
-          continue;
-        }
-        let topY = obs.y;
-        if (topY === undefined) {
-          if (typeof obs.relY === 'number') {
-            topY = groundY - obs.relY;
-          } else if (obs.anchor === 'bottom' && typeof obs.h === 'number') {
-            topY = groundY - obs.h;
-          } else {
-            continue;
-          }
-        }
-
-        // Obsługa ramp pochyłych
-        if (obs.surfacePoints && Array.isArray(obs.surfacePoints) && obs.surfacePoints.length >= 2) {
-          const p0 = obs.surfacePoints[0];
-          const p1 = obs.surfacePoints[1];
-          const minPx = Math.min(p0.x, p1.x);
-          const maxPx = Math.max(p0.x, p1.x);
-          if (x >= minPx && x <= maxPx) {
-            const dx = p1.x - p0.x;
-            const t = dx !== 0 ? (x - p0.x) / dx : 0;
-            topY = p0.y + t * (p1.y - p0.y);
-          }
-        } else if (obs.type === 'metal_ramp_left') {
-          const t = Math.max(0, Math.min(1, (x - obs.x) / obs.w));
-          topY = topY + t * obs.h;
-        } else if (obs.type === 'metal_ramp_right') {
-          const t = Math.max(0, Math.min(1, (x - obs.x) / obs.w));
-          topY = topY + (1 - t) * obs.h;
-        }
-
-        if (prevY <= topY + 8 && currentY >= topY - 6 && topY < bestFloorY) {
-          bestFloorY = topY;
-        }
-      }
-    }
-  }
-
-  return bestFloorY;
-}
 
 /**
  * Wyrzut nowej łuski przy wystrzale z broni
@@ -774,7 +734,33 @@ export class ConcreteDebris {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    // Sprawdzenie kolizji z platformami lub ziemią
+    // 1. Kolizja z zamknietymi wielokatami (luki, rury, skaly) po realnych krawedziach
+    const polyHit = resolveParticleClosedPolygons(this.prevX, this.prevY, this.x, this.y, Math.max(2, this.size * 0.4), platforms, _partHitScratch);
+    if (polyHit) {
+      const r = Math.max(2, this.size * 0.4);
+      this.x = polyHit.hitX + polyHit.nx * r;
+      this.y = polyHit.hitY + polyHit.ny * r;
+      const vn = this.vx * polyHit.nx + this.vy * polyHit.ny;
+      if (vn < 0) {
+        if (this.bounces < this.maxBounces && Math.abs(vn) > 30) {
+          this.vx = (this.vx - 1.30 * vn * polyHit.nx) * 0.55;
+          this.vy = (this.vy - 1.30 * vn * polyHit.ny) * 0.55;
+          this.vRot *= 0.5;
+          this.bounces++;
+        } else if (polyHit.walkable) {
+          this.grounded = true;
+          this.vx = 0;
+          this.vy = 0;
+          this.vRot = 0;
+        } else {
+          this.vx = (this.vx - 1.2 * vn * polyHit.nx) * 0.55;
+          this.vy = (this.vy - 1.2 * vn * polyHit.ny) * 0.55;
+        }
+      }
+      return true;
+    }
+
+    // 2. Sprawdzenie kolizji z platformami lub ziemią
     const floorY = findPlatformLandingY(this.x, this.prevY, this.y, groundY, platforms);
     if (floorY !== Infinity) {
       const surfaceY = floorY - this.size * 0.4;
@@ -794,7 +780,7 @@ export class ConcreteDebris {
           this.y = surfaceY;
         }
       }
-    } else if (this.y >= 1440 || this.y >= groundY + 400) {
+    } else if (this.y >= getParticleAbyssLimitY(groundY)) {
       return false;
     }
 
@@ -960,11 +946,25 @@ export class RicochetSpark {
     this.color = Math.random() > 0.4 ? '#ffffff' : '#f97316';
   }
 
-  update(dt) {
+  update(dt, platforms = null) {
     this.life -= dt;
     if (this.life <= 0) return false;
+    const prevX = this.x;
+    const prevY = this.y;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
+    if (platforms) {
+      const hit = resolveParticleClosedPolygons(prevX, prevY, this.x, this.y, 1.5, platforms, _partHitScratch);
+      if (hit) {
+        this.x = hit.hitX + hit.nx * 1.5;
+        this.y = hit.hitY + hit.ny * 1.5;
+        const vn = this.vx * hit.nx + this.vy * hit.ny;
+        if (vn < 0) {
+          this.vx = (this.vx - 1.5 * vn * hit.nx) * 0.7;
+          this.vy = (this.vy - 1.5 * vn * hit.ny) * 0.7;
+        }
+      }
+    }
     return true;
   }
 
@@ -976,67 +976,6 @@ export class RicochetSpark {
     ctx.fillRect(this.x - 1, this.y - 1, 2.5, 2.5);
     ctx.restore();
   }
-}
-
-/**
- * Wykrywanie przecięcia promienia szrapnela z platformą lub podłożem
- */
-export function checkShrapnelRayHit(x1, y1, x2, y2, groundY = 500, platforms = null) {
-  const hasGround = (groundY < 1500) && (
-    typeof window !== 'undefined' && typeof window.isGroundAt === 'function'
-      ? window.isGroundAt(x2, 4)
-      : true
-  );
-
-  // 1. Sprawdzenie przecięcia z podłożem (tylko na mapach ze stałym gruntem)
-  if (hasGround && y1 < groundY && y2 >= groundY) {
-    const t = (groundY - y1) / (y2 - y1);
-    return {
-      x: x1 + (x2 - x1) * t,
-      y: groundY,
-      nx: 0,
-      ny: -1
-    };
-  }
-
-  // 2. Sprawdzenie przecięcia z platformami
-  if (platforms && Array.isArray(platforms)) {
-    for (let i = 0; i < platforms.length; i++) {
-      const p = platforms[i];
-      if (!p) continue;
-      if (p.isClosedPolygon && Array.isArray(p.polygon) && p.polygon.length >= 3) {
-        const ph = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, p.polygon, p._polyBounds || null, _partPolyHit);
-        if (ph) return { x: ph.hitX, y: ph.hitY, nx: ph.nx, ny: ph.ny };
-        continue;
-      }
-      if (typeof p.x !== 'number' || typeof p.w !== 'number') continue;
-      const topY = (p.y !== undefined) ? p.y : (groundY - (p.relY || 0));
-      const thick = p.thickness || p.h || 20;
-      const bottomY = topY + thick;
-      const left = p.x;
-      const right = p.x + p.w;
-
-      if (Math.min(x1, x2) > right || Math.max(x1, x2) < left || Math.min(y1, y2) > bottomY || Math.max(y1, y2) < topY) continue;
-      if (y1 <= topY && y2 >= topY) {
-        const hitX = x1 + (x2 - x1) * ((topY - y1) / (y2 - y1));
-        if (hitX >= left && hitX <= right) return { x: hitX, y: topY, nx: 0, ny: -1 };
-      }
-      if (y1 >= bottomY && y2 <= bottomY) {
-        const hitX = x1 + (x2 - x1) * ((bottomY - y1) / (y2 - y1));
-        if (hitX >= left && hitX <= right) return { x: hitX, y: bottomY, nx: 0, ny: 1 };
-      }
-      if (x1 <= left && x2 >= left) {
-        const hitY = y1 + (y2 - y1) * ((left - x1) / (x2 - x1));
-        if (hitY >= topY && hitY <= bottomY) return { x: left, y: hitY, nx: -1, ny: 0 };
-      }
-      if (x1 >= right && x2 <= right) {
-        const hitY = y1 + (y2 - y1) * ((right - x1) / (x2 - x1));
-        if (hitY >= topY && hitY <= bottomY) return { x: right, y: hitY, nx: 1, ny: 0 };
-      }
-    }
-  }
-
-  return null;
 }
 
 // Tablice aktywnych cząsteczek eksplozji
@@ -1173,7 +1112,7 @@ export function updateExplosionParticles(dt = 1 / 60, groundY = 500, platforms =
 
   // 4. Iskry
   for (let i = ricochetSparks.length - 1; i >= 0; i--) {
-    if (!ricochetSparks[i].update(safeDt)) ricochetSparks.splice(i, 1);
+    if (!ricochetSparks[i].update(safeDt, platforms)) ricochetSparks.splice(i, 1);
   }
 
   // 5. Dym prochowy
@@ -1189,7 +1128,7 @@ export function updateExplosionParticles(dt = 1 / 60, groundY = 500, platforms =
     if (!explosionFirePuffs[i].update(safeDt)) explosionFirePuffs.splice(i, 1);
   }
   for (let i = stretchedSparks.length - 1; i >= 0; i--) {
-    if (!stretchedSparks[i].update(safeDt)) stretchedSparks.splice(i, 1);
+    if (!stretchedSparks[i].update(safeDt, platforms)) stretchedSparks.splice(i, 1);
   }
   for (let i = heavySmokePuffs.length - 1; i >= 0; i--) {
     if (!heavySmokePuffs[i].update(safeDt)) heavySmokePuffs.splice(i, 1);
@@ -1458,10 +1397,12 @@ export class StretchedSparks {
     this.friction = friction;
   }
 
-  update(dt) {
+  update(dt, platforms = null) {
     this.life -= dt;
     if (this.life <= 0) return false;
 
+    const prevX = this.x;
+    const prevY = this.y;
     this.vy += 400 * dt;
     const f = Math.pow(this.friction, dt * 60);
     this.vx *= f;
@@ -1469,6 +1410,19 @@ export class StretchedSparks {
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
+
+    if (platforms) {
+      const hit = resolveParticleClosedPolygons(prevX, prevY, this.x, this.y, 1.5, platforms, _partHitScratch);
+      if (hit) {
+        this.x = hit.hitX + hit.nx * 1.5;
+        this.y = hit.hitY + hit.ny * 1.5;
+        const vn = this.vx * hit.nx + this.vy * hit.ny;
+        if (vn < 0) {
+          this.vx = (this.vx - 1.55 * vn * hit.nx) * 0.72;
+          this.vy = (this.vy - 1.55 * vn * hit.ny) * 0.72;
+        }
+      }
+    }
 
     return true;
   }

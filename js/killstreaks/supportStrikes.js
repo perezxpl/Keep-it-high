@@ -95,7 +95,8 @@ function findHighestPlatformAtXBelow(x, minY, groundY) {
     const minX = (plat._minX !== undefined) ? plat._minX : (plat.x !== undefined ? plat.x : 0);
     const maxX = (plat._maxX !== undefined) ? plat._maxX : (minX + (plat.w || 0));
     if (x >= minX - 10 && x <= maxX + 10) {
-      const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
+      const useSurfaceFn = (plat.isClosedPolygon || (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) || plat.isSlope) && typeof getPlatformSurfaceY === 'function';
+      const topY = useSurfaceFn
         ? getPlatformSurfaceY(plat, x, groundY)
         : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
       if (typeof topY === 'number' && !isNaN(topY) && topY > 80 && topY >= minY && topY < bestY) {

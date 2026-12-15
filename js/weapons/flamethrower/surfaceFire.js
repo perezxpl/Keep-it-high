@@ -159,33 +159,36 @@ export class BurningFuelGlob {
     }
 
     // 3. Kolizje z platformami areny
-    if (!hit && Array.isArray(platforms)) {
-      for (const plat of platforms) {
-        if (!plat || plat.intact === false || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+    const activePlats = Array.isArray(platforms) ? platforms : ARENA_PLATFORMS;
+    if (!hit && Array.isArray(activePlats)) {
+      for (let pi = 0; pi < activePlats.length; pi++) {
+        const plat = activePlats[pi];
+        if (!plat || plat.intact === false || plat.destroyed || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
         if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
-        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-          const ph = intersectSegmentWithClosedPolygon(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _firePolyHit)
-            || resolveCircleVsClosedPolygon(this.x, this.y, 3, plat.polygon, plat._polyBounds || null, _firePolyHit);
-          if (ph) {
-            hit = {
-              hit: true,
-              t: (typeof ph.t === 'number') ? ph.t : 0.5,
-              x: ph.hitX,
-              y: ph.hitY,
-              nx: ph.nx,
-              ny: ph.ny,
-              platform: plat
-            };
-            break;
+        if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+          if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+            const ph = intersectSegmentWithClosedPolygon(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _firePolyHit)
+              || resolveCircleVsClosedPolygon(this.x, this.y, 3, plat.polygon, plat._polyBounds || null, _firePolyHit);
+            if (ph) {
+              hit = {
+                hit: true,
+                t: (typeof ph.t === 'number') ? ph.t : 0.5,
+                x: ph.hitX,
+                y: ph.hitY,
+                nx: ph.nx,
+                ny: ph.ny,
+                platform: plat
+              };
+              break;
+            }
           }
           continue;
         }
         const pLeft = plat.x;
         const pRight = plat.x + (plat.w || 0);
         if (this.x >= pLeft && this.x <= pRight) {
-          const isSloped = !!(plat.isClosedPolygon || plat.isSlope || Array.isArray(plat.surfacePoints));
+          const isSloped = !!(plat.isSlope || (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2));
           const surf = isSloped ? getPlatformSurfaceInfo(plat, this.x, groundY) : null;
-          if (plat.isClosedPolygon && (!surf || typeof surf.surfaceY !== 'number')) continue;
           const topY = surf ? surf.surfaceY : (plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0)));
           const pNx = surf ? (surf.nx || 0) : 0;
           const pNy = surf ? (surf.ny !== undefined ? surf.ny : -1) : -1;
@@ -205,7 +208,7 @@ export class BurningFuelGlob {
       }
     }
 
-    // 4. Kolizja z podłożem areny
+    // 4. Kolizja z podłożem areny (wyłącznie na arenach ze stałym płaskim gruntem lub A3)
     if (!hit) {
       let groundSurfaceY = groundY;
       let gNx = 0;
@@ -220,7 +223,7 @@ export class BurningFuelGlob {
           gNy = -1 / sLen;
           hit = { hit: true, x: this.x, y: groundSurfaceY, nx: gNx, ny: gNy };
         }
-      } else if (this.y >= groundY) {
+      } else if (!isA1 && !isA2 && !isA4 && this.y >= groundY) {
         hit = { hit: true, x: this.x, y: groundY, nx: 0, ny: -1 };
       }
     }
@@ -452,7 +455,10 @@ export class SurfaceFire {
     // Weryfikacja podparcia ściany lub podłoża (co 6 klatek)
     this.supportCheckTimer++;
     if (this.supportCheckTimer % 6 === 0) {
+      const isA1 = curArena?.id === 'arena-1';
+      const isA2 = curArena?.id === 'arena-2';
       const isA3 = curArena?.id === 'arena-3';
+      const isA4 = curArena?.id === 'arena-4';
       const obs = customObs || obstacles;
       let hasSupport = false;
 
@@ -462,12 +468,15 @@ export class SurfaceFire {
 
         if (!hasSupport && Array.isArray(ARENA_PLATFORMS)) {
           const probeX = this.x - this.nx * 6;
-          for (const plat of ARENA_PLATFORMS) {
-            if (!plat || plat.intact === false || plat.solid === false) continue;
-            if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-              if (isPointInsideSolidPlatform(probeX, this.y, plat, groundY) || resolveCircleVsClosedPolygon(probeX, this.y, 4, plat.polygon, plat._polyBounds || null, _firePolyHit)) {
-                hasSupport = true;
-                break;
+          for (let pi = 0; pi < ARENA_PLATFORMS.length; pi++) {
+            const plat = ARENA_PLATFORMS[pi];
+            if (!plat || plat.intact === false || plat.destroyed || plat.solid === false) continue;
+            if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+              if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+                if (isPointInsideSolidPlatform(probeX, this.y, plat, groundY) || resolveCircleVsClosedPolygon(probeX, this.y, 4, plat.polygon, plat._polyBounds || null, _firePolyHit)) {
+                  hasSupport = true;
+                  break;
+                }
               }
               continue;
             }
@@ -492,17 +501,28 @@ export class SurfaceFire {
           const terrY = getRiverbankGroundY(this.x);
           if (Math.abs(terrY - this.y) < 14) hasSupport = true;
         }
-        if (!hasSupport && Math.abs(this.y - groundY) < 14) {
+        if (!hasSupport && !isA1 && !isA2 && !isA4 && Math.abs(this.y - groundY) < 14) {
           hasSupport = true;
         }
         if (!hasSupport && Array.isArray(ARENA_PLATFORMS)) {
-          for (const plat of ARENA_PLATFORMS) {
-            if (!plat || plat.intact === false || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+          for (let pi = 0; pi < ARENA_PLATFORMS.length; pi++) {
+            const plat = ARENA_PLATFORMS[pi];
+            if (!plat || plat.intact === false || plat.destroyed || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+            if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+              if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+                const ph = resolveCircleVsClosedPolygon(this.x, this.y + 3, 10, plat.polygon, plat._polyBounds || null, _firePolyHit);
+                if (ph && ph.walkable) {
+                  hasSupport = true;
+                  break;
+                }
+              }
+              continue;
+            }
             const pw = plat.w ?? plat.width ?? 0;
             if (this.x >= plat.x - 4 && this.x <= plat.x + pw + 4) {
-              const isSloped = !!(plat.isClosedPolygon || plat.isSlope || Array.isArray(plat.surfacePoints));
+              const isSloped = !!(plat.isSlope || (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2));
               const platTopY = isSloped ? getPlatformSurfaceY(plat, this.x, groundY) : (plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0)));
-              if (typeof platTopY === 'number' && Math.abs(platTopY - this.y) < 12) {
+              if (typeof platTopY === 'number' && !Number.isNaN(platTopY) && Math.abs(platTopY - this.y) < 12) {
                 hasSupport = true;
                 if (this.x < plat.x + 4) {
                   const rawEdgeY = isSloped ? getPlatformSurfaceY(plat, plat.x, groundY) : platTopY;
@@ -523,7 +543,7 @@ export class SurfaceFire {
           if (supportHit) hasSupport = true;
         }
 
-        if (!hasSupport && this.y < groundY - 20) {
+        if (!hasSupport && (isA1 || isA2 || isA4 || this.y < groundY - 20)) {
           spawnBurningFuelGlob(this.x, this.y, (Math.random() - 0.5) * 1.0, 0.8, this.shooter, this.team, this.intensity * 0.8);
           this.dead = true;
           return false;

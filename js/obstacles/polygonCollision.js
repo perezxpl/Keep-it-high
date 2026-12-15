@@ -20,6 +20,7 @@ export function refreshActivePolygonCache(platforms = null, arenaObj = null) {
     for (let i = 0; i < platforms.length; i++) {
       const p = platforms[i];
       if (p && p.isClosedPolygon && Array.isArray(p.polygon) && p.polygon.length >= 3) {
+        p._polyBounds = computePolygonBounds(p.polygon);
         _activePolygonPlatforms.push(p);
       }
     }
@@ -189,59 +190,7 @@ function getPolygonHorizontalSpansAtY(poly, py) {
 }
 
 export function getSegmentPolygonIntersection(x1, y1, x2, y2, poly, bounds = null) {
-  if (!Array.isArray(poly) || poly.length < 3) return null;
-  const b = bounds || computePolygonBounds(poly);
-  const rMinX = x1 < x2 ? x1 : x2;
-  const rMaxX = x1 > x2 ? x1 : x2;
-  const rMinY = y1 < y2 ? y1 : y2;
-  const rMaxY = y1 > y2 ? y1 : y2;
-
-  if (rMaxX < b.minX || rMinX > b.maxX || rMaxY < b.minY || rMinY > b.maxY) {
-    return null;
-  }
-
-  if (pointInPolygon(x1, y1, poly)) {
-    return { hit: true, t: 0, x: x1, y: y1, nx: 0, ny: -1 };
-  }
-
-  const d1x = x2 - x1;
-  const d1y = y2 - y1;
-  let bestHit = null;
-  const n = poly.length;
-
-  for (let i = 0; i < n; i++) {
-    const a = poly[i];
-    const c = poly[(i + 1) % n];
-    const d2x = c.x - a.x;
-    const d2y = c.y - a.y;
-    const denom = d1x * d2y - d1y * d2x;
-    if (Math.abs(denom) < 1e-6) continue;
-
-    const u = ((a.x - x1) * d2y - (a.y - y1) * d2x) / denom;
-    const v = ((a.x - x1) * d1y - (a.y - y1) * d1x) / denom;
-    if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-      if (!bestHit || u < bestHit.t) {
-        const len = Math.hypot(d2x, d2y) || 1;
-        // Dla wielokata o obiegu zgodnym z ruchem wskazowek zegara (Y w dol) normalna zewnetrzna = (d2y, -d2x)
-        let nx = d2y / len;
-        let ny = -d2x / len;
-        if (nx * d1x + ny * d1y > 0) {
-          nx = -nx;
-          ny = -ny;
-        }
-        bestHit = {
-          hit: true,
-          t: u,
-          x: x1 + d1x * u,
-          y: y1 + d1y * u,
-          nx,
-          ny
-        };
-      }
-    }
-  }
-
-  return bestHit;
+  return intersectSegmentWithClosedPolygon(x1, y1, x2, y2, poly, bounds, null);
 }
 
 function getPolygonVerticalSpansAtX(poly, px, windingSign = null) {

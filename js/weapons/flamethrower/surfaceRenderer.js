@@ -2,7 +2,7 @@
 // WEAPONS/FLAMETHROWER/SURFACERENDERER.JS - Render ognia powierzchniowego i kropel
 // =============================================================================
 
-import { ARENA_PLATFORMS } from '../../obstacles.js';
+import { ARENA_PLATFORMS, getPlatformSurfaceY } from '../../obstacles.js';
 import { getActiveArena } from '../../arenas/index.js';
 import { getRiverbankGroundY } from '../../arenas/arena3/state.js';
 import {
@@ -60,10 +60,23 @@ function sampleBaseY(wx, clusterFires, isA3) {
     }
   }
   if (Array.isArray(ARENA_PLATFORMS)) {
-    for (const plat of ARENA_PLATFORMS) {
-      if (!plat || plat.intact === false) continue;
-      if (wx >= plat.x - 6 && wx <= plat.x + plat.w + 6 && Math.abs(plat.y - clusterFires[0].y) < 22) {
-        return plat.y;
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const plat = ARENA_PLATFORMS[i];
+      if (!plat || plat.intact === false || plat.destroyed || plat.solid === false) continue;
+      if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+        const surfY = getPlatformSurfaceY(plat, wx, 1200);
+        if (typeof surfY === 'number' && !Number.isNaN(surfY) && Math.abs(surfY - clusterFires[0].y) < 22) {
+          return surfY;
+        }
+        continue;
+      }
+      if (wx >= plat.x - 6 && wx <= plat.x + (plat.w || 0) + 6) {
+        const topY = (plat.isSlope || (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2))
+          ? getPlatformSurfaceY(plat, wx, 1200)
+          : plat.y;
+        if (typeof topY === 'number' && !Number.isNaN(topY) && Math.abs(topY - clusterFires[0].y) < 22) {
+          return topY;
+        }
       }
     }
   }

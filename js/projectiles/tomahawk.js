@@ -18,7 +18,8 @@ import {
 import { drawWeaponBloodOverlay } from '../weapons/renderer.js';
 import { DEFAULT_VISUALS } from '../player/hair.js';
 import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
-import { getSegmentPolygonIntersection } from '../obstacles/polygonCollision.js';
+import { intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
+const _tomahawkSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 import { isDeathmatchFFA } from '../deathmatch/index.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { isEnforcerPoiseActive } from '../classes/enforcer.js';
@@ -436,31 +437,34 @@ export class ThrownTomahawk {
           if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval')) {
             continue;
           }
-          if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-            const polyHit = getSegmentPolygonIntersection(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null);
-            if (polyHit && polyHit.hit) {
-              this.state = 'GROUNDED';
-              this.x = polyHit.x;
-              this.y = polyHit.y;
-              this.stickAngle = (this.vx >= 0 ? 0.38 : -0.38);
-              this.vx = 0;
-              this.vy = 0;
-              this.vRot = 0;
-              this.stuckPlatform = plat;
-              this.stuckOffsetX = this.x - plat.x;
-              spawnRicochetSparks(this.x, this.y, polyHit.nx, polyHit.ny, 7);
-              triggerScreenShake(2.5);
-              break;
+          if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+            if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+              const polyHit = intersectSegmentWithClosedPolygon(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _tomahawkSegHit);
+              if (polyHit && polyHit.hit) {
+                this.state = 'GROUNDED';
+                this.x = polyHit.hitX;
+                this.y = polyHit.hitY;
+                this.stickAngle = (this.vx >= 0 ? 0.38 : -0.38);
+                this.vx = 0;
+                this.vy = 0;
+                this.vRot = 0;
+                this.stuckPlatform = plat;
+                this.stuckOffsetX = this.x - (plat.x || 0);
+                this.stuckOffsetY = this.y - (plat.y !== undefined ? plat.y : 0);
+                spawnRicochetSparks(this.x, this.y, polyHit.nx, polyHit.ny, 7);
+                triggerScreenShake(2.5);
+                break;
+              }
             }
             continue;
           }
           const platX = plat.x;
           const platW = plat.w;
-          const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
+          const topY = (plat.surfacePoints && plat.surfacePoints.length >= 2 && typeof getPlatformSurfaceY === 'function')
             ? getPlatformSurfaceY(plat, this.x, groundY)
             : ((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)));
 
-          if (this.x >= platX && this.x <= platX + platW && this.prevY <= topY + 4 && this.y >= topY - 4) {
+          if (typeof topY === 'number' && !Number.isNaN(topY) && this.x >= platX && this.x <= platX + platW && this.prevY <= topY + 4 && this.y >= topY - 4) {
             this.state = 'GROUNDED';
             this.y = topY - 3;
             this.stickAngle = (this.vx >= 0 ? 0.38 : -0.38);
@@ -469,6 +473,7 @@ export class ThrownTomahawk {
             this.vRot = 0;
             this.stuckPlatform = plat;
             this.stuckOffsetX = this.x - platX;
+            this.stuckOffsetY = -3;
             spawnRicochetSparks(this.x, topY, 0, -1, 7);
             triggerScreenShake(2.5);
             break;
@@ -476,9 +481,12 @@ export class ThrownTomahawk {
         }
       }
 
-      // 5. Kolizja z podlozem (wbicie w ziemie / spod areny)
+      // 5. Kolizja z podlozem (wbicie w ziemie / spod areny — bez falszywego gruntu na A1/A2/A4)
       if (this.state === 'FLYING') {
-        const floorY = (isA3 && typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(this.x) : groundY;
+        const isNoFlatGround = (curArena?.id === 'arena-1' || curArena?.id === 'arena-2' || curArena?.id === 'arena-4');
+        const floorY = (isA3 && typeof getRiverbankGroundY === 'function')
+          ? getRiverbankGroundY(this.x)
+          : (isNoFlatGround ? (curArena?.abyssDeathY ?? curArena?.hazardZoneY ?? 2600) : groundY);
         if (this.y >= floorY - 4) {
           this.state = 'GROUNDED';
           this.y = floorY - 3;
@@ -497,9 +505,11 @@ export class ThrownTomahawk {
       this.groundTimer++;
 
       if (this.stuckPlatform) {
-        this.x = this.stuckPlatform.x + this.stuckOffsetX;
+        this.x = (this.stuckPlatform.x || 0) + this.stuckOffsetX;
         const platY = (this.stuckPlatform.y !== undefined) ? this.stuckPlatform.y : (groundY - (this.stuckPlatform.relY || 0));
-        this.y = platY - 3;
+        this.y = (this.stuckPlatform.isClosedPolygon && typeof this.stuckOffsetY === 'number')
+          ? (platY + this.stuckOffsetY)
+          : (platY - 3);
       }
 
       if (this.shooter && this.shooter.isBot && !this.shooter.isDead) {

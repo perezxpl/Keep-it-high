@@ -24,6 +24,7 @@ import { clearJuggernautMode } from './juggernaut.js';
 
 const _ragPolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
 const _ragSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
+const _ragNodes = [null, null, null, null, null, null];
 
 function resolveRagdollNodePolygons(n, applyImpulse, rag = null) {
   if (!Array.isArray(ARENA_PLATFORMS)) return;
@@ -34,7 +35,8 @@ function resolveRagdollNodePolygons(n, applyImpulse, rag = null) {
     const swept = applyImpulse && pass === 0 && (stepVx * stepVx + stepVy * stepVy > n.r * n.r);
     for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
       const plat = ARENA_PLATFORMS[i];
-      if (!plat || !plat.isClosedPolygon || !Array.isArray(plat.polygon) || plat.solid === false || plat.intact === false || plat.destroyed) continue;
+      if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
+      if (!(plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3)) continue;
       if (swept) {
         const seg = intersectSegmentWithClosedPolygon(n.oldX, n.oldY, n.x, n.y, plat.polygon, plat._polyBounds || null, _ragSegHit);
         if (seg) {
@@ -85,23 +87,30 @@ function resolveRagdollNodePolygons(n, applyImpulse, rag = null) {
 function getSurfaceUnderPoint(x, y, groundY) {
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
   const isA1 = (curArena?.id === 'arena-1');
+  const isA2 = (curArena?.id === 'arena-2');
   const isA3 = (curArena?.id === 'arena-3');
   let baseGroundY = groundY;
   if (isA3 && typeof getRiverbankGroundY === 'function') {
     baseGroundY = getRiverbankGroundY(x);
   }
   const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(x) : true;
+  const arenaAbyssFloor = Math.max(
+    groundY + 600,
+    ((curArena?.abyssDeathY ?? curArena?.height ?? 2400) + 600)
+  );
   let floor = isA1
     ? ((curArena?.abyssDeathY ?? 3960) + 900)
-    : ((!hasGround && !isA3) ? (groundY + 600) : baseGroundY);
+    : ((isA2 || (!hasGround && !isA3)) ? arenaAbyssFloor : baseGroundY);
 
   if (Array.isArray(ARENA_PLATFORMS)) {
-    for (const plat of ARENA_PLATFORMS) {
-      if (plat.isWall || plat.solid === false || plat.isPlatform === false || plat.isClosedPolygon) continue;
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const plat = ARENA_PLATFORMS[i];
+      if (!plat || plat.isWall || plat.solid === false || plat.isPlatform === false || plat.intact === false || plat.destroyed) continue;
+      if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) continue;
       if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
       const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : { minX: plat.x, maxX: plat.x + plat.w };
       if (x >= bnds.minX - 6 && x <= bnds.maxX + 6) {
-        const topY = (plat.surfacePoints && typeof getPlatformSurfaceY === 'function')
+        const topY = (plat.surfacePoints && plat.surfacePoints.length >= 2 && typeof getPlatformSurfaceY === 'function')
           ? getPlatformSurfaceY(plat, x, groundY)
           : ((plat.y !== undefined) ? (typeof getPlatformSurfaceY === 'function' ? getPlatformSurfaceY(plat, x, groundY) : plat.y) : (groundY - (plat.relY || 0)));
         if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 16 && topY < floor) {
@@ -234,10 +243,16 @@ export function updatePlayerRagdoll(p, groundY) {
   }
 
   const rag = p.ragdoll;
-  const nodes = [rag.pelvis, rag.chest, rag.footFront, rag.footBack, rag.handFront, rag.handBack];
+  _ragNodes[0] = rag.pelvis;
+  _ragNodes[1] = rag.chest;
+  _ragNodes[2] = rag.footFront;
+  _ragNodes[3] = rag.footBack;
+  _ragNodes[4] = rag.handFront;
+  _ragNodes[5] = rag.handBack;
 
   // 1. Integracja pozycji z tłumieniem i grawitacją
-  for (const n of nodes) {
+  for (let ni = 0; ni < 6; ni++) {
+    const n = _ragNodes[ni];
     let vx = (n.x - n.oldX) * 0.985;
     let vy = (n.y - n.oldY) * 0.985 + 0.38;
 
@@ -305,7 +320,8 @@ export function updatePlayerRagdoll(p, groundY) {
     solveMaxDistanceConstraint(rag.chest, rag.handBack, rag.armMax);
 
     // Zabezpieczenie przed zapadaniem się stawów
-    for (const n of nodes) {
+    for (let ni = 0; ni < 6; ni++) {
+      const n = _ragNodes[ni];
       resolveRagdollNodePolygons(n, false, rag);
       const fl = getSurfaceUnderPoint(n.x, n.y, groundY);
       const minY = fl - n.r;

@@ -2,11 +2,14 @@
 // WEAPONS/FLAMETHROWER/STREAM.JS - Strumień ognia w locie i główna pętla update
 // =============================================================================
 
-import { checkRayObstacleCollision, obstacles } from '../../obstacles.js';
+import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS } from '../../obstacles.js';
+import { intersectSegmentWithClosedPolygon, resolveCircleVsClosedPolygon } from '../../obstacles/polygonCollision.js';
 import { spawnBloodSpurt } from '../../world.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../../deathmatch/index.js';
 import { getActiveArena } from '../../arenas/index.js';
-import { GROUND_Y } from '../../world/state.js';
+import { GROUND_Y, isGroundAt } from '../../world/state.js';
+
+const _streamPolyHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 import { getRiverbankGroundY } from '../../arenas/arena3/state.js';
 import {
   FLAME_CELL_SIZE,
@@ -108,6 +111,35 @@ export class FlameParticle {
 
     const obs = customObs || obstacles;
     let mapHit = checkRayObstacleCollision(this.prevX, this.prevY, this.x, this.y, groundY, obs, null);
+
+    // Jesli przekazano dedykowana liste platform (inna niz globalna ARENA_PLATFORMS), sprawdz zamkniete wielokaty bezposrednio
+    if (Array.isArray(platforms) && platforms !== ARENA_PLATFORMS) {
+      for (let pi = 0; pi < platforms.length; pi++) {
+        const plat = platforms[pi];
+        if (!plat || plat.intact === false || plat.destroyed || plat.solid === false || plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
+        if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+          if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+            const ph = intersectSegmentWithClosedPolygon(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _streamPolyHit)
+              || resolveCircleVsClosedPolygon(this.x, this.y, Math.min(5, this.radius * 0.4), plat.polygon, plat._polyBounds || null, _streamPolyHit);
+            if (ph) {
+              const candT = (typeof ph.t === 'number') ? ph.t : 0.5;
+              if (!mapHit || candT < mapHit.t) {
+                mapHit = {
+                  hit: true,
+                  t: candT,
+                  x: ph.hitX,
+                  y: ph.hitY,
+                  nx: ph.nx,
+                  ny: ph.ny,
+                  source: plat.id || 'polygon'
+                };
+              }
+            }
+          }
+          continue;
+        }
+      }
+    }
 
     const activeArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
     if (!mapHit && activeArena && typeof activeArena.onBulletHit === 'function') {
@@ -283,13 +315,41 @@ export class FlameParticle {
       return false;
     }
 
-    // Uderzenie w podłoże terenu
+    // Uderzenie w podłoże terenu (wyłącznie na arenach posiadających płaski grunt lub rzekę A3)
     let effectiveGroundY = groundY;
     let groundNx = 0;
     let groundNy = -1;
 
     const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+    const isA1 = (curArena?.id === 'arena-1');
+    const isA2 = (curArena?.id === 'arena-2');
     const isA3 = (curArena?.id === 'arena-3');
+    const isA4 = (curArena?.id === 'arena-4');
+
+    if (isA1) {
+      if (this.y >= (curArena?.abyssDeathY ?? 3960)) {
+        this.dead = true;
+        return false;
+      }
+      return true;
+    }
+    if (isA2) {
+      const acidY = (typeof curArena?.acidSurge?.currentY === 'number')
+        ? curArena.acidSurge.currentY
+        : (curArena?.hazardZoneY ?? 2600);
+      if (this.y >= acidY) {
+        this.dead = true;
+        return false;
+      }
+      return true;
+    }
+    if (isA4) {
+      if (this.y >= 1380) {
+        this.dead = true;
+        return false;
+      }
+      return true;
+    }
     if (isA3 && typeof getRiverbankGroundY === 'function') {
       const terrY = getRiverbankGroundY(this.x);
       const inRiverZone = (this.x >= 1650 && this.x <= 2750);
@@ -305,7 +365,8 @@ export class FlameParticle {
       groundNy = -1 / sLen;
     }
 
-    if (this.y >= effectiveGroundY - 4) {
+    const hasGround = isA3 || (typeof isGroundAt === 'function' ? isGroundAt(this.x) : true);
+    if (hasGround && this.y >= effectiveGroundY - 4) {
       this.y = effectiveGroundY - 1;
       this.dead = true;
       const customW = 28 + Math.random() * 12;

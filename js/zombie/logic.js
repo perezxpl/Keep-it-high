@@ -122,7 +122,7 @@ function checkPlatformList(list, x, y, baseGroundY, isA3, currentFloor, isA5 = f
         }
       }
 
-      if (y <= topY + 12 && topY < floor) {
+      if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 12 && topY < floor) {
         floor = topY;
       }
     }
@@ -208,7 +208,7 @@ export function checkZombieCeiling(z, groundY) {
   for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
     const plat = ARENA_PLATFORMS[i];
     if (isPlatformIgnoredForZombie(plat, isA3)) continue;
-    if (plat.isDropThrough || plat.dropThrough || plat.type === 'catwalk') continue;
+    if (plat.isDropThrough || plat.dropThrough || plat.type === 'catwalk' || plat.isClosedPolygon) continue;
 
     const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : { minX: plat.x, maxX: plat.x + (plat.w || 100) };
     if (centerX >= bnds.minX - 4 && centerX <= bnds.maxX + 4) {
@@ -279,7 +279,7 @@ export function checkZombieCeilingAbove(z, groundY) {
   for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
     const plat = ARENA_PLATFORMS[i];
     if (isPlatformIgnoredForZombie(plat, isA3)) continue;
-    if (plat.isDropThrough || plat.dropThrough || plat.type === 'catwalk') continue;
+    if (plat.isDropThrough || plat.dropThrough || plat.type === 'catwalk' || plat.isClosedPolygon) continue;
     const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : { minX: plat.x, maxX: plat.x + (plat.w || 100) };
     if (centerX >= bnds.minX - 4 && centerX <= bnds.maxX + 4) {
       const topY = (plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0));
@@ -327,7 +327,7 @@ export function resolveZombieWallCollisions(z, groundY) {
   for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
     const plat = ARENA_PLATFORMS[i];
     if (isPlatformIgnoredForZombie(plat, isA3)) continue;
-    if (plat.isDropThrough || plat.dropThrough || plat.type === 'catwalk' || plat.isSlope) continue;
+    if (plat.isDropThrough || plat.dropThrough || plat.type === 'catwalk' || plat.isSlope || plat.isClosedPolygon) continue;
 
     const topY = (plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0));
     const platThick = plat.thickness || plat.h || (plat.isMonolith ? 470 : 30);
@@ -480,7 +480,7 @@ export function handleZombieStepAndClimb(z, groundY, nearestTarget = null) {
       } else {
         topY = groundY - (plat.relY || 0);
       }
-      if (topY < feetY && topY >= feetY - 110) {
+      if (typeof topY === 'number' && !Number.isNaN(topY) && topY < feetY && topY >= feetY - 110) {
         if (bestStepTop === null || topY < bestStepTop) {
           bestStepTop = topY;
         }

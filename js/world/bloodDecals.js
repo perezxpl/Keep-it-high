@@ -204,6 +204,13 @@ function intersectSegmentWithPolygon(x0, y0, x1, y1, poly, targetObj, isPlatform
   const n = poly.length;
   const dx = x1 - x0;
   const dy = y1 - y0;
+  let area2 = 0;
+  for (let k = 0; k < n; k++) {
+    const ka = poly[k];
+    const kb = poly[(k + 1) % n];
+    area2 += (kb.x - ka.x) * (kb.y + ka.y);
+  }
+  const windingSign = area2 <= 0 ? 1 : -1;
   let best = null;
 
   for (let i = 0; i < n; i++) {
@@ -211,7 +218,7 @@ function intersectSegmentWithPolygon(x0, y0, x1, y1, poly, targetObj, isPlatform
     const b = poly[(i + 1) % n];
     const hit = intersectSegments(x0, y0, x1, y1, a.x, a.y, b.x, b.y);
     if (!hit) continue;
-    const norm = getPolygonEdgeOutwardNormal(poly, i);
+    const norm = getPolygonEdgeOutwardNormal(poly, i, windingSign);
     if (!norm) continue;
     // Ignoruj krawedzie od wewnatrz wielokata
     if (dx * norm.nx + dy * norm.ny > 0.08) continue;
@@ -387,8 +394,12 @@ export function findBloodSegmentHit(x0, y0, x1, y1, groundY = GROUND_Y, platform
     if (maxX < ex - 6 || minX > ex + ew + 6 || maxY < ey - 6 || minY > ey + eh + 6) return;
 
     let hit = null;
-    if (Array.isArray(ent.polygon) && ent.polygon.length >= 3) {
-      hit = intersectSegmentWithPolygon(x0, y0, x1, y1, ent.polygon, ent, isPlatform);
+    if (ent.isClosedPolygon || (Array.isArray(ent.polygon) && ent.polygon.length >= 3)) {
+      if (Array.isArray(ent.polygon) && ent.polygon.length >= 3) {
+        hit = intersectSegmentWithPolygon(x0, y0, x1, y1, ent.polygon, ent, isPlatform);
+      } else {
+        return;
+      }
     } else if (Array.isArray(ent.surfacePoints) && ent.surfacePoints.length >= 2) {
       hit = intersectSegmentWithPolyline(x0, y0, x1, y1, ent.surfacePoints, ent, isPlatform);
     } else {

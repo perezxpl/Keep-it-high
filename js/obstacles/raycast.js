@@ -6,7 +6,9 @@
 import { triggerScreenShake } from '../world.js';
 import { getActiveArena } from '../arenas/index.js';
 import { normalizeObstacleType } from './palette.js';
-import { getSegmentPolygonIntersection } from './polygonCollision.js';
+import { getSegmentPolygonIntersection, intersectSegmentWithClosedPolygon } from './polygonCollision.js';
+const _rayPolyBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+const _rayPolyHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 import {
   obstacles,
   customObstacles,
@@ -380,15 +382,29 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
         continue;
       }
 
-      // 0. Zamkniete wielokaty skalne (pelny obrys 1:1 bez przestrzeni przelotowych)
-      if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
-        const polyHit = getSegmentPolygonIntersection(x1, y1, x2, y2, plat.polygon, {
-          minX: pMinX,
-          maxX: pMaxX,
-          minY: pMinY,
-          maxY: pMaxY
-        });
-        if (polyHit) recordHit(polyHit, plat.id || 'rock_polygon');
+      // 0. Zamkniete wielokaty (luki, rury, skaly): pelny obrys 1:1 bez przestrzeni przelotowych AABB
+      if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+        if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+          let b = plat._polyBounds;
+          if (!b) {
+            _rayPolyBounds.minX = pMinX;
+            _rayPolyBounds.maxX = pMaxX;
+            _rayPolyBounds.minY = pMinY;
+            _rayPolyBounds.maxY = pMaxY;
+            b = _rayPolyBounds;
+          }
+          const polyHit = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, b, _rayPolyHit);
+          if (polyHit && (!closestHit || polyHit.t < closestHit.t)) {
+            recordHit({
+              hit: true,
+              t: polyHit.t,
+              x: polyHit.x,
+              y: polyHit.y,
+              nx: polyHit.nx,
+              ny: polyHit.ny
+            }, plat.id || 'rock_polygon');
+          }
+        }
         continue;
       }
 

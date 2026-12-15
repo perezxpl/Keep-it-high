@@ -186,7 +186,7 @@ function resolveCarePackageSideCollisions(crate, prevBottomY) {
 
   const plats = ARENA_PLATFORMS || [];
   for (const plat of plats) {
-    if (!plat || plat.solid === false || plat.isWall || plat.intact === false || plat.isVine) continue;
+    if (!plat || plat.solid === false || plat.isWall || plat.intact === false || plat.isVine || plat.isClosedPolygon) continue;
     if (!plat.isA5Block && !plat.isCover) continue;
     if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
     if (plat.cellRef && (plat.cellRef.hp <= 0 || plat.cellRef.isFalling)) continue;

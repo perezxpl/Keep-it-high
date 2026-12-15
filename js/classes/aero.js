@@ -92,9 +92,12 @@ function findNearestFloorBelow(player, maxDist = 95, platforms = null, getSurfac
       const px = plat.x ?? 0;
       const pw = plat.w ?? 0;
       if (cx < px - 8 || cx > px + pw + 8) continue;
-      const surfY = (typeof plat.y === 'number')
-        ? plat.y
-        : (typeof getSurfaceYFn === 'function' ? getSurfaceYFn(plat, cx, player.groundY || 1000) : Infinity);
+      const useSurfaceFn = (plat.isClosedPolygon || plat.isSlope || (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2)) && typeof getSurfaceYFn === 'function';
+      const surfY = useSurfaceFn
+        ? getSurfaceYFn(plat, cx, player.groundY || 1000)
+        : ((typeof plat.y === 'number')
+          ? plat.y
+          : (typeof getSurfaceYFn === 'function' ? getSurfaceYFn(plat, cx, player.groundY || 1000) : Infinity));
       if (Number.isFinite(surfY) && surfY >= feetY - 6 && surfY < bestFloor) {
         bestFloor = surfY;
       }

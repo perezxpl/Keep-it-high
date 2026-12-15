@@ -236,7 +236,12 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       // Przywróć pełny collider stojący tylko jeśli gracz faktycznie leży na ziemi lub platformie.
       // Jeśli ogłuszenie wygasło w powietrzu (w locie), NIE teleportuj gracza – kontynuuje lot/opadanie.
       if (player.onGround && player.staggerLanded) {
-        const currentFloor = player.currentGroundY || player.lastGroundedFloorY || (player.currentPlatform ? (player.currentPlatform.y !== undefined ? player.currentPlatform.y : getPlatformSurfaceY(player.currentPlatform, player.x + (player.w || 24) / 2, player.groundY || 1000)) : (player.groundY || 1000));
+        const platSurf = player.currentPlatform
+          ? ((player.currentPlatform.isClosedPolygon || player.currentPlatform.isSlope || (Array.isArray(player.currentPlatform.surfacePoints) && player.currentPlatform.surfacePoints.length >= 2))
+            ? getPlatformSurfaceY(player.currentPlatform, player.x + (player.w || 24) / 2, player.groundY || 1000)
+            : (player.currentPlatform.y !== undefined ? player.currentPlatform.y : getPlatformSurfaceY(player.currentPlatform, player.x + (player.w || 24) / 2, player.groundY || 1000)))
+          : null;
+        const currentFloor = player.currentGroundY || player.lastGroundedFloorY || platSurf || (player.groundY || 1000);
         if (currentFloor) {
           player.y = currentFloor - (player.h || 70);
         }
@@ -939,7 +944,12 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     // Przez resztę czasu ogłuszenia (do końca 2 sekund) postać leży nieruchomo płasko na powierzchni gruntu
     player.vy = 0;
     player.isJumping = false;
-    const currentFloor = player.currentGroundY || player.lastGroundedFloorY || (player.currentPlatform ? (player.currentPlatform.y !== undefined ? player.currentPlatform.y : getPlatformSurfaceY(player.currentPlatform, player.x + (player.w || 24) / 2, player.groundY || 1000)) : (player.groundY || 1000));
+    const platSurf = player.currentPlatform
+      ? ((player.currentPlatform.isClosedPolygon || player.currentPlatform.isSlope || (Array.isArray(player.currentPlatform.surfacePoints) && player.currentPlatform.surfacePoints.length >= 2))
+        ? getPlatformSurfaceY(player.currentPlatform, player.x + (player.w || 24) / 2, player.groundY || 1000)
+        : (player.currentPlatform.y !== undefined ? player.currentPlatform.y : getPlatformSurfaceY(player.currentPlatform, player.x + (player.w || 24) / 2, player.groundY || 1000)))
+      : null;
+    const currentFloor = player.currentGroundY || player.lastGroundedFloorY || platSurf || (player.groundY || 1000);
     if (currentFloor) {
       player.y = currentFloor - colH;
     }

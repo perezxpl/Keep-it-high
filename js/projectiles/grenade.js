@@ -6,7 +6,7 @@ import { CONFIG, ARENA_LEFT, ARENA_RIGHT } from '../config.js';
 import { getActiveArena } from '../arenas/index.js';
 import { isGroundAt } from '../world.js';
 import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
-import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
+import { resolveCircleVsClosedPolygon, intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { spawnRicochetSparks } from '../particles.js';
 import { playSound } from '../audio/index.js';
@@ -17,6 +17,7 @@ import { detonateGrenadeExplosion } from './explosion.js';
 // Bazowy czas lontu granatu M67 HE (150 klatek @ 60 FPS = 2500 ms; wczesniej 300 klatek = 5000 ms)
 export const GRENADE_MAX_FUSE = 150;
 const _grenadePolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
+const _grenadeSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 
 /**
  * Klasa super-granatu dla klasy Aero
@@ -224,20 +225,28 @@ export class AeroSuperGrenade {
           continue;
         }
 
-        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null, _grenadePolyHit);
-          if (polyHit && polyHit.hit) {
-            this.x += polyHit.nx * polyHit.pen;
-            this.y += polyHit.ny * polyHit.pen;
-            const vDotN = this.vx * polyHit.nx + this.vy * polyHit.ny;
-            if (vDotN < 0) {
-              this.vx = (this.vx - (1 + this.restitution) * vDotN * polyHit.nx) * 0.92;
-              this.vy = (this.vy - (1 + this.restitution) * vDotN * polyHit.ny) * 0.92;
+        if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+          if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+            const segHit = intersectSegmentWithClosedPolygon(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _grenadeSegHit);
+            if (segHit && segHit.hit) {
+              this.x = segHit.hitX + segHit.nx * this.radius;
+              this.y = segHit.hitY + segHit.ny * this.radius;
             }
-            this.vRot *= 0.75;
-            this.bounces++;
-            spawnRicochetSparks(polyHit.hitX, polyHit.hitY, polyHit.nx * 2, polyHit.ny * 2, 5);
-            break;
+            const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null, _grenadePolyHit)
+              || (segHit && segHit.hit ? { hit: true, nx: segHit.nx, ny: segHit.ny, pen: 0, hitX: segHit.hitX, hitY: segHit.hitY } : null);
+            if (polyHit && polyHit.hit) {
+              this.x += polyHit.nx * polyHit.pen;
+              this.y += polyHit.ny * polyHit.pen;
+              const vDotN = this.vx * polyHit.nx + this.vy * polyHit.ny;
+              if (vDotN < 0) {
+                this.vx = (this.vx - (1 + this.restitution) * vDotN * polyHit.nx) * 0.92;
+                this.vy = (this.vy - (1 + this.restitution) * vDotN * polyHit.ny) * 0.92;
+              }
+              this.vRot *= 0.75;
+              this.bounces++;
+              spawnRicochetSparks(polyHit.hitX, polyHit.hitY, polyHit.nx * 2, polyHit.ny * 2, 5);
+              break;
+            }
           }
           continue;
         }

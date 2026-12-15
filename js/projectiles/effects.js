@@ -5,7 +5,7 @@
 import { getActiveArena } from '../arenas/index.js';
 import { isGroundAt } from '../world.js';
 import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
-import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
+import { resolveCircleVsClosedPolygon, intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
 import {
   rubbleParticles,
   explosionEffects,
@@ -16,6 +16,7 @@ import {
 
 const RUBBLE_COLORS = ['#475569', '#334155', '#64748b', '#94a3b8', '#1e293b', '#f97316'];
 const _rubblePolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
+const _rubbleSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 
 /**
  * Fizyczne czasteczki gruzu i betonu odbijajace sie od podloza
@@ -72,6 +73,8 @@ export function updateRubbleParticles(groundY, platforms) {
     }
 
     if (!r.isGrounded) {
+      const prevX = r.x;
+      const prevY = r.y;
       r.vy += 0.38;
       r.x += r.vx;
       r.y += r.vy;
@@ -83,25 +86,35 @@ export function updateRubbleParticles(groundY, platforms) {
       if (Array.isArray(activePlats)) {
         for (let j = 0; j < activePlats.length; j++) {
           const p = activePlats[j];
-          if (!p || p.solid === false) continue;
-          if (p.isClosedPolygon && Array.isArray(p.polygon)) {
-            const hit = resolveCircleVsClosedPolygon(r.x, r.y, 3, p.polygon, p._polyBounds || null, _rubblePolyHit);
-            if (hit) {
-              r.x += hit.nx * hit.pen;
-              r.y += hit.ny * hit.pen;
-              const vn = r.vx * hit.nx + r.vy * hit.ny;
-              if (vn < 0) {
-                r.vx = (r.vx - 1.45 * vn * hit.nx) * 0.65;
-                r.vy = (r.vy - 1.45 * vn * hit.ny) * 0.65;
-                r.bounces++;
-                if (hit.walkable && (r.bounces >= r.maxBounces || Math.abs(vn) < 0.6)) {
-                  r.isGrounded = true;
-                  r.vy = 0;
-                  r.vx = 0;
-                }
+          if (!p || p.solid === false || p.intact === false || p.destroyed) continue;
+          if (p.isClosedPolygon || (Array.isArray(p.polygon) && p.polygon.length >= 3)) {
+            if (Array.isArray(p.polygon) && p.polygon.length >= 3) {
+              const seg = intersectSegmentWithClosedPolygon(prevX, prevY, r.x, r.y, p.polygon, p._polyBounds || null, _rubbleSegHit);
+              if (seg) {
+                r.x = seg.hitX + seg.nx * 3;
+                r.y = seg.hitY + seg.ny * 3;
               }
-              polyBounce = true;
-              break;
+              const hit = resolveCircleVsClosedPolygon(r.x, r.y, 3, p.polygon, p._polyBounds || null, _rubblePolyHit)
+                || (seg ? seg : null);
+              if (hit) {
+                if (hit.pen) {
+                  r.x += hit.nx * hit.pen;
+                  r.y += hit.ny * hit.pen;
+                }
+                const vn = r.vx * hit.nx + r.vy * hit.ny;
+                if (vn < 0) {
+                  r.vx = (r.vx - 1.45 * vn * hit.nx) * 0.65;
+                  r.vy = (r.vy - 1.45 * vn * hit.ny) * 0.65;
+                  r.bounces++;
+                  if (hit.walkable && (r.bounces >= r.maxBounces || Math.abs(vn) < 0.6)) {
+                    r.isGrounded = true;
+                    r.vy = 0;
+                    r.vx = 0;
+                  }
+                }
+                polyBounce = true;
+                break;
+              }
             }
             continue;
           }

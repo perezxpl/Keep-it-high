@@ -15,9 +15,15 @@ import { getActiveArena } from '../arenas/index.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { spawnDroppedWeapon as spawnInteractiveDroppedWeapon } from '../pickup/index.js';
 import { playSound } from '../audio/index.js';
-import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
+import { resolveCircleVsClosedPolygon, intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
 
 const _gorePolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
+const _goreSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
+
+function getGoreAbyssY(curArena, groundY) {
+  const arenaFloor = curArena?.abyssDeathY ?? curArena?.height ?? 0;
+  return Math.max(groundY + 500, arenaFloor + 400);
+}
 import {
   bloodDecals,
   getSurfaceYForPlatform,
@@ -501,7 +507,8 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
     }
 
     const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(p.x) : true;
-    if (!hasGround && p.y > groundY + 500) {
+    const curArenaBp = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+    if (!hasGround && p.y > getGoreAbyssY(curArenaBp, groundY)) {
       bloodParticles.splice(i, 1);
       continue;
     }
@@ -517,6 +524,8 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
 
   for (let i = headGibs.length - 1; i >= 0; i--) {
     const hg = headGibs[i];
+    const prevX = hg.x;
+    const prevY = hg.y;
     hg.x += hg.vx;
     hg.y += hg.vy;
     hg.vy += CONFIG.GRAVITY;
@@ -544,39 +553,49 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
       slope = (getRiverbankGroundY(hg.x + 4) - getRiverbankGroundY(hg.x - 4)) / 8;
     }
     const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(hg.x) : true;
-    let floorY = (!hasGround && !isA3) ? (groundY + 600) : (baseGroundY - hg.radius);
+    const abyssY = getGoreAbyssY(curArena, groundY);
+    let floorY = (!hasGround && !isA3) ? (abyssY + 200) : (baseGroundY - hg.radius);
     let landed = false;
 
     if (hasGround && hg.y >= floorY) {
       landed = true;
     } else if (Array.isArray(plats)) {
       for (const plat of plats) {
-        if (!plat || plat.solid === false || plat.isWall) continue;
+        if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
         if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
-        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-          const hit = resolveCircleVsClosedPolygon(hg.x, hg.y, hg.radius || 8, plat.polygon, plat._polyBounds || null, _gorePolyHit);
-          if (hit) {
-            hg.x += hit.nx * hit.pen;
-            hg.y += hit.ny * hit.pen;
-            const vn = hg.vx * hit.nx + hg.vy * hit.ny;
-            if (vn < -1.2 && hg.groundBounces < 4) {
-              hg.vx = (hg.vx - 1.48 * vn * hit.nx) * 0.78;
-              hg.vy = (hg.vy - 1.48 * vn * hit.ny) * 0.78;
-              hg.vRot *= 0.7;
-              hg.groundBounces++;
-              addBloodDecal(hit.hitX, hit.hitY, 1.0, hg.vx, plat);
-            } else if (hit.walkable) {
-              hg.vy = 0;
-              hg.vx *= 0.85;
-              hg.vRot = 0;
-            } else if (vn < 0) {
-              hg.vx -= vn * hit.nx;
-              hg.vy -= vn * hit.ny;
+        if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+          if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+            const r = hg.radius || 8;
+            const seg = intersectSegmentWithClosedPolygon(prevX, prevY, hg.x, hg.y, plat.polygon, plat._polyBounds || null, _goreSegHit);
+            if (seg) {
+              hg.x = seg.hitX + seg.nx * r;
+              hg.y = seg.hitY + seg.ny * r;
             }
-            break;
+            const hit = resolveCircleVsClosedPolygon(hg.x, hg.y, r, plat.polygon, plat._polyBounds || null, _gorePolyHit);
+            if (hit) {
+              hg.x += hit.nx * hit.pen;
+              hg.y += hit.ny * hit.pen;
+              const vn = hg.vx * hit.nx + hg.vy * hit.ny;
+              if (vn < -1.2 && hg.groundBounces < 4) {
+                hg.vx = (hg.vx - 1.48 * vn * hit.nx) * 0.78;
+                hg.vy = (hg.vy - 1.48 * vn * hit.ny) * 0.78;
+                hg.vRot *= 0.7;
+                hg.groundBounces++;
+                addBloodDecal(hit.hitX, hit.hitY, 1.0, hg.vx, plat);
+              } else if (hit.walkable) {
+                hg.vy = 0;
+                hg.vx *= 0.85;
+                hg.vRot = 0;
+              } else if (vn < 0) {
+                hg.vx -= vn * hit.nx;
+                hg.vy -= vn * hit.ny;
+              }
+              break;
+            }
           }
           continue;
         }
+        if (plat.isWall) continue;
         const minX = plat.x !== undefined ? plat.x : 0;
         const maxX = minX + (plat.w || 0);
         if (hg.x >= minX && hg.x <= maxX) {
@@ -615,7 +634,7 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
       }
     }
 
-    if (hg.life <= 0 || (!hasGround && hg.y > groundY + 500)) {
+    if (hg.life <= 0 || (!hasGround && hg.y > abyssY)) {
       headGibs.splice(i, 1);
     }
   }
@@ -700,8 +719,36 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
         }
       }
     } else {
+      if (Array.isArray(plats)) {
+        for (let pi = 0; pi < plats.length; pi++) {
+          const plat = plats[pi];
+          if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
+          if (!(plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3)) continue;
+          const hit = resolveCircleVsClosedPolygon(bg.x, bg.y, 4, plat.polygon, plat._polyBounds || null, _gorePolyHit);
+          if (hit) {
+            bg.x += hit.nx * hit.pen;
+            bg.y += hit.ny * hit.pen;
+            const vn = bg.vx * hit.nx + bg.vy * hit.ny;
+            if (vn < -1.3 && bg.groundBounces < 4) {
+              bg.vx = (bg.vx - 1.52 * vn * hit.nx) * 0.78;
+              bg.vy = (bg.vy - 1.52 * vn * hit.ny) * 0.78;
+              bg.vRot = (bg.vx * 0.14) + (Math.random() - 0.5) * 0.25;
+              bg.groundBounces++;
+            } else if (hit.walkable) {
+              bg.vy = 0;
+              bg.vx *= 0.84;
+              bg.vRot *= 0.75;
+            } else if (vn < 0) {
+              bg.vx -= vn * hit.nx;
+              bg.vy -= vn * hit.ny;
+            }
+            break;
+          }
+        }
+      }
       const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(bg.x) : true;
-      if (!hasGround && bg.y > groundY + 500) {
+      const curArenaBg = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+      if (!hasGround && bg.y > getGoreAbyssY(curArenaBg, groundY)) {
         bodyGibs.splice(i, 1);
         continue;
       }
@@ -714,6 +761,8 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
 
   for (let i = droppedWeapons.length - 1; i >= 0; i--) {
     const dw = droppedWeapons[i];
+    const prevX = dw.x;
+    const prevY = dw.y;
     dw.x += dw.vx;
     dw.y += dw.vy;
     dw.vy += CONFIG.GRAVITY;
@@ -730,38 +779,47 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
       slope = (getRiverbankGroundY(dw.x + 4) - getRiverbankGroundY(dw.x - 4)) / 8;
     }
     const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(dw.x) : true;
-    let floorY = (!hasGround && !isA3) ? (groundY + 600) : (baseGroundY - 4);
+    const abyssY = getGoreAbyssY(curArena, groundY);
+    let floorY = (!hasGround && !isA3) ? (abyssY + 200) : (baseGroundY - 4);
     let landed = false;
 
     if (hasGround && dw.y >= floorY) {
       landed = true;
     } else if (Array.isArray(plats)) {
       for (const plat of plats) {
-        if (!plat || plat.solid === false || plat.isWall) continue;
+        if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
         if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
-        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-          const hit = resolveCircleVsClosedPolygon(dw.x, dw.y, 4, plat.polygon, plat._polyBounds || null, _gorePolyHit);
-          if (hit) {
-            dw.x += hit.nx * hit.pen;
-            dw.y += hit.ny * hit.pen;
-            const vn = dw.vx * hit.nx + dw.vy * hit.ny;
-            if (vn < -1.2 && dw.bounces < 3) {
-              dw.vx = (dw.vx - 1.45 * vn * hit.nx) * 0.72;
-              dw.vy = (dw.vy - 1.45 * vn * hit.ny) * 0.72;
-              dw.vRot *= 0.6;
-              dw.bounces++;
-            } else if (hit.walkable) {
-              dw.vy = 0;
-              dw.vx *= 0.82;
-              dw.vRot = 0;
-            } else if (vn < 0) {
-              dw.vx -= vn * hit.nx;
-              dw.vy -= vn * hit.ny;
+        if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+          if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+            const seg = intersectSegmentWithClosedPolygon(prevX, prevY, dw.x, dw.y, plat.polygon, plat._polyBounds || null, _goreSegHit);
+            if (seg) {
+              dw.x = seg.hitX + seg.nx * 4;
+              dw.y = seg.hitY + seg.ny * 4;
             }
-            break;
+            const hit = resolveCircleVsClosedPolygon(dw.x, dw.y, 4, plat.polygon, plat._polyBounds || null, _gorePolyHit);
+            if (hit) {
+              dw.x += hit.nx * hit.pen;
+              dw.y += hit.ny * hit.pen;
+              const vn = dw.vx * hit.nx + dw.vy * hit.ny;
+              if (vn < -1.2 && dw.bounces < 3) {
+                dw.vx = (dw.vx - 1.45 * vn * hit.nx) * 0.72;
+                dw.vy = (dw.vy - 1.45 * vn * hit.ny) * 0.72;
+                dw.vRot *= 0.6;
+                dw.bounces++;
+              } else if (hit.walkable) {
+                dw.vy = 0;
+                dw.vx *= 0.82;
+                dw.vRot = 0;
+              } else if (vn < 0) {
+                dw.vx -= vn * hit.nx;
+                dw.vy -= vn * hit.ny;
+              }
+              break;
+            }
           }
           continue;
         }
+        if (plat.isWall) continue;
         const minX = plat.x !== undefined ? plat.x : 0;
         const maxX = minX + (plat.w || 0);
         if (dw.x >= minX && dw.x <= maxX) {
@@ -799,7 +857,7 @@ export function updateGore(groundY, platforms = null, obstacles = null) {
       }
     }
 
-    if (dw.life <= 0 || (!hasGround && dw.y > groundY + 500)) {
+    if (dw.life <= 0 || (!hasGround && dw.y > abyssY)) {
       droppedWeapons.splice(i, 1);
     }
   }
@@ -814,6 +872,8 @@ export function updateSeveredHeads(chars, groundY, platforms = null) {
     const head = ch.severedHead;
     if (!head) continue;
     if (!head.onGround) {
+      const prevX = head.x;
+      const prevY = head.y;
       head.vy += 0.38;
       head.x += head.vx;
       head.y += head.vy;
@@ -827,7 +887,7 @@ export function updateSeveredHeads(chars, groundY, platforms = null) {
         slope = (getRiverbankGroundY(head.x + 4) - getRiverbankGroundY(head.x - 4)) / 8;
       }
       const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(head.x) : true;
-      const floorY = (!hasGround && !isA3) ? (groundY + 600) : (baseGroundY - 6);
+      const floorY = (!hasGround && !isA3) ? (getGoreAbyssY(curArena, groundY) + 200) : (baseGroundY - 6);
       if (hasGround && head.y >= floorY) {
         head.y = floorY;
         if (Math.abs(head.vy) > 1.2) {
@@ -853,25 +913,33 @@ export function updateSeveredHeads(chars, groundY, platforms = null) {
       }
       if (Array.isArray(plats)) {
         for (const plat of plats) {
-          if (!plat || plat.solid === false || plat.isWall) continue;
+          if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
           if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
-          if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-            const hit = resolveCircleVsClosedPolygon(head.x, head.y, 6, plat.polygon, plat._polyBounds || null, _gorePolyHit);
-            if (hit) {
-              head.x += hit.nx * hit.pen;
-              head.y += hit.ny * hit.pen;
-              const vn = head.vx * hit.nx + head.vy * hit.ny;
-              if (vn < 0) {
-                head.vx = (head.vx - 1.32 * vn * hit.nx) * 0.78;
-                head.vy = (head.vy - 1.32 * vn * hit.ny) * 0.78;
-                head.rotSpeed *= 0.65;
-                if (hit.walkable && Math.abs(head.vy) < 0.8) { head.vy = 0; head.onGround = true; }
-                addBloodDecal(hit.hitX, hit.hitY, 1.0, head.vx, plat);
+          if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+            if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+              const seg = intersectSegmentWithClosedPolygon(prevX, prevY, head.x, head.y, plat.polygon, plat._polyBounds || null, _goreSegHit);
+              if (seg) {
+                head.x = seg.hitX + seg.nx * 6;
+                head.y = seg.hitY + seg.ny * 6;
               }
-              break;
+              const hit = resolveCircleVsClosedPolygon(head.x, head.y, 6, plat.polygon, plat._polyBounds || null, _gorePolyHit);
+              if (hit) {
+                head.x += hit.nx * hit.pen;
+                head.y += hit.ny * hit.pen;
+                const vn = head.vx * hit.nx + head.vy * hit.ny;
+                if (vn < 0) {
+                  head.vx = (head.vx - 1.32 * vn * hit.nx) * 0.78;
+                  head.vy = (head.vy - 1.32 * vn * hit.ny) * 0.78;
+                  head.rotSpeed *= 0.65;
+                  if (hit.walkable && Math.abs(head.vy) < 0.8) { head.vy = 0; head.onGround = true; }
+                  addBloodDecal(hit.hitX, hit.hitY, 1.0, head.vx, plat);
+                }
+                break;
+              }
             }
             continue;
           }
+          if (plat.isWall) continue;
           const minX = plat.x !== undefined ? plat.x : 0;
           const maxX = minX + (plat.w || 0);
           if (head.x >= minX && head.x <= maxX) {

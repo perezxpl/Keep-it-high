@@ -7,6 +7,7 @@
 import { START_X } from '../config.js';
 import { GROUND_Y, isGroundAt } from '../world.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY, getPlatformBounds } from '../obstacles.js';
+import { resolveAABBvsClosedPolygon } from '../obstacles/polygonCollision.js';
 import { ACID_SURGE_SYSTEM } from '../arenas/arena2/state.js';
 import { getSafeSurfaceBelow, getSafeArena3Spawn } from '../arenas/arena3/state.js';
 import { arena5State, CELL_SIZE, COLS, SHAFT_LEFT, SHAFT_RIGHT } from '../arenas/arena5/state.js';
@@ -153,7 +154,13 @@ function hasSolidWallOrBlockOverlap(minX, minY, maxX, maxY, activeArena, groundY
   const plats = getPlatformsForArena(activeArena);
   for (let i = 0; i < plats.length; i++) {
     const plat = plats[i];
-    if (!plat || !plat.isWall || plat.solid === false) continue;
+    if (!plat || plat.solid === false) continue;
+    if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+      const polyHit = resolveAABBvsClosedPolygon(minX, minY, maxX - minX, maxY - minY, plat.polygon, plat._polyBounds || null, { prevBottom: maxY, vy: 0 });
+      if (polyHit && polyHit.hit) return true;
+      continue;
+    }
+    if (!plat.isWall) continue;
     const pw = plat.w ?? plat.width ?? 40;
     const ph = plat.h ?? plat.height ?? 100;
     const py = plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0));

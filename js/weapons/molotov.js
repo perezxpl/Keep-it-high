@@ -8,8 +8,9 @@
 // =========================================================================
 
 import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceInfo } from '../obstacles.js';
-import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
+import { resolveCircleVsClosedPolygon, intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
 const _molotovPolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
+const _molotovSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 import { triggerScreenShake } from '../world.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../deathmatch/index.js';
 import { getActiveArena } from '../arenas/index.js';
@@ -67,13 +68,42 @@ export class GlassShard {
   }
 
   update(groundY = 500, platforms = null) {
+    const prevX = this.x;
+    const prevY = this.y;
     this.vy += 0.32;
     this.vx *= 0.98;
     this.x += this.vx;
     this.y += this.vy;
     this.rot += this.vRot;
 
-    if (this.y >= groundY - 2) {
+    const curArena = getActiveArena?.();
+    const noFlatGround = (curArena?.id === 'arena-1' || curArena?.id === 'arena-2' || curArena?.id === 'arena-4');
+    const activePlats = Array.isArray(platforms) ? platforms : ARENA_PLATFORMS;
+    let bouncedPoly = false;
+    if (Array.isArray(activePlats)) {
+      for (let i = 0; i < activePlats.length; i++) {
+        const plat = activePlats[i];
+        if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
+        if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+          const hit = intersectSegmentWithClosedPolygon(prevX, prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _molotovSegHit)
+            || resolveCircleVsClosedPolygon(this.x, this.y, 2, plat.polygon, plat._polyBounds || null, _molotovPolyHit);
+          if (hit) {
+            this.x = hit.hitX + hit.nx * 2;
+            this.y = hit.hitY + hit.ny * 2;
+            const vn = this.vx * hit.nx + this.vy * hit.ny;
+            if (vn < 0) {
+              this.vx = (this.vx - 1.35 * vn * hit.nx) * 0.65;
+              this.vy = (this.vy - 1.35 * vn * hit.ny) * 0.65;
+              this.vRot *= 0.45;
+            }
+            bouncedPoly = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!bouncedPoly && !noFlatGround && this.y >= groundY - 2) {
       this.y = groundY - 2;
       this.vy = -this.vy * 0.35;
       this.vx *= 0.65;
@@ -282,8 +312,8 @@ export class MolotovCocktail {
       }
     }
 
-    // 5. Uderzenie w standardowe podłoże areny
-    if (!isA3 && this.y + this.radius >= groundY) {
+    // 5. Uderzenie w standardowe podłoże areny (wyłącznie na arenach ze stałym płaskim gruntem)
+    if (!isA1 && !isA2 && !isA3 && !isA4 && this.y + this.radius >= groundY) {
       this.y = groundY - this.radius;
       this.shatter(groundY, activePlats, customObs, combatants, ball, { nx: 0, ny: -1 });
       return false;
@@ -292,16 +322,25 @@ export class MolotovCocktail {
     // 6. Kolizje z platformami (np. most, konstrukcje stalowe, rampy, wielokaty skalne)
     if (Array.isArray(activePlats)) {
       for (const plat of activePlats) {
-        if (!plat || plat.intact === false || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+        if (!plat || plat.intact === false || plat.destroyed || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
         if (plat.ignoreProjectiles || plat.passThroughBullets || plat.isVine) continue;
 
-        if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
-          const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null, _molotovPolyHit);
-          if (polyHit && polyHit.hit) {
-            this.x = polyHit.hitX + polyHit.nx * this.radius;
-            this.y = polyHit.hitY + polyHit.ny * this.radius;
-            this.shatter(this.y + this.radius, activePlats, customObs, combatants, ball, { nx: polyHit.nx, ny: polyHit.ny });
-            return false;
+        if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+          if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+            const segHit = intersectSegmentWithClosedPolygon(this.prevX, this.prevY, this.x, this.y, plat.polygon, plat._polyBounds || null, _molotovSegHit);
+            if (segHit && segHit.hit) {
+              this.x = segHit.hitX + segHit.nx * this.radius;
+              this.y = segHit.hitY + segHit.ny * this.radius;
+              this.shatter(this.y + this.radius, activePlats, customObs, combatants, ball, { nx: segHit.nx, ny: segHit.ny });
+              return false;
+            }
+            const polyHit = resolveCircleVsClosedPolygon(this.x, this.y, this.radius, plat.polygon, plat._polyBounds || null, _molotovPolyHit);
+            if (polyHit && polyHit.hit) {
+              this.x = polyHit.hitX + polyHit.nx * this.radius;
+              this.y = polyHit.hitY + polyHit.ny * this.radius;
+              this.shatter(this.y + this.radius, activePlats, customObs, combatants, ball, { nx: polyHit.nx, ny: polyHit.ny });
+              return false;
+            }
           }
           continue;
         }

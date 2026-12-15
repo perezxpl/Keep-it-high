@@ -167,7 +167,7 @@ import { START_X } from '../config.js';
 import { ACID_SURGE_SYSTEM, ARENA_2_COVERS } from '../arenas/arena2/state.js';
 import { getSafeSurfaceBelow, getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { arena5State, CELL_SIZE, COLS, SHAFT_LEFT, SHAFT_RIGHT, BASE_FLOOR_Y } from '../arenas/arena5/state.js';
-import { getPolygonVerticalSpanAtX, resolveAABBvsClosedPolygon } from '../obstacles/polygonCollision.js';
+import { getPolygonVerticalSpanAtX, getPolygonWalkableSurfaceInfoAtX, resolveAABBvsClosedPolygon } from '../obstacles/polygonCollision.js';
 
 export function normalizeSpawnArenaKeyBase(activeArena) {
   const raw = activeArena?.id || activeArena?.alias || (typeof window !== 'undefined' ? window.activeArenaId : '') || 'ARENA_2';
@@ -198,6 +198,10 @@ export function getPlatformXSpan(plat) {
 
 export function getPlatformTopAtX(plat, px, groundY = 1000) {
   if (!plat) return groundY;
+  if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+    const info = getPolygonWalkableSurfaceInfoAtX(plat.polygon, px);
+    return info ? info.surfaceY : NaN;
+  }
   if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
     const pts = plat.surfacePoints;
     const getPtY = (pt) => (pt && pt.y !== undefined ? pt.y : (groundY - ((pt && pt.relY) || 0)));
