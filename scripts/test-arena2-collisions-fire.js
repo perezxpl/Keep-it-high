@@ -80,9 +80,16 @@ const {
   drawLocalPlayerThermalVision,
   updateArena2AmbientLife,
   drawArena2AmbientLife,
+  drawArena2ForegroundMist,
   resetArena2AmbientLife,
   getArena2TurbineAngle
 } = await import('../js/arenas/arena2/renderer.js');
+const { setArena2MistSpritesForTest } = await import('../js/arenas/arena2/mistSprites.js');
+const {
+  drawPipeWeatheringForProp,
+  resolveDeterministicPipeFlipX,
+  setArena2WeatheringStampsForTest
+} = await import('../js/arenas/arena2/pipeWeathering.js');
 const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
 const { ARENA2_VISUAL_PROPS, getActiveArena2VisualProps, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
 const {
@@ -1358,6 +1365,98 @@ console.log('--- TEST 28: Regresja v8R — brak poziomego pasma kontrastu fillRe
   assert.strictEqual(bgSpy.counts.clip, 0, 'ZERO ctx.clip() w drawArena2Background');
   assert.strictEqual(bgSpy.counts.createLinearGradient + bgSpy.counts.createRadialGradient + bgSpy.getBadGpu(), 0, 'ZERO gradientow/filter/shadowBlur/gCO w petli drawArena2Background');
   console.log('PASS: drawArena2Background wolne od twardych poziomych pasow kontrastu i naruszen GPU.');
+}
+
+console.log('--- TEST 29: Regresja v8S — unoszaca sie mgla, foreground mist, pipeWeathering.js i naglowki WebP ---');
+{
+  const mockMistSprites = [{ width: 128, height: 72 }, { width: 112, height: 68 }, { width: 96, height: 64 }];
+  const mockStamps = [{ width: 96, height: 48 }, { width: 64, height: 64 }, { width: 64, height: 64 }, { width: 96, height: 48 }];
+  setArena2MistSpritesForTest(mockMistSprites);
+  setArena2WeatheringStampsForTest(mockStamps);
+
+  try {
+    const spy = makeGpuSpy();
+    let nanCount = 0;
+    const drawnBounds = [];
+    const origDrawImage = spy.ctx.drawImage.bind(spy.ctx);
+    const checkedCtx = new Proxy(spy.ctx, {
+      get(t, p) {
+        if (p === 'drawImage') {
+          return (...args) => {
+            for (let i = 1; i < args.length; i++) {
+              if (typeof args[i] === 'number' && !Number.isFinite(args[i])) nanCount++;
+            }
+            if (args.length === 9) {
+              drawnBounds.push({ dx: args[5], dy: args[6], dw: args[7], dh: args[8], alpha: t.globalAlpha });
+            }
+            origDrawImage(...args);
+          };
+        }
+        return t[p];
+      }
+    });
+
+    resetArena2AmbientLife();
+    for (let f = 0; f < 90; f++) {
+      updateArena2AmbientLife(1 / 60);
+    }
+    drawArena2AmbientLife(checkedCtx, { x: 0, y: 0, w: 2048, h: 1228 });
+    const bgMistDraws = spy.counts.drawImage;
+    assert.ok(bgMistDraws >= 10, `drawArena2AmbientLife musi rysowac kleby mgly (narysowano=${bgMistDraws})`);
+
+    drawArena2ForegroundMist(checkedCtx, 0, 1400, 1920, 1080);
+    const fgMistDraws = spy.counts.drawImage - bgMistDraws;
+    assert.ok(fgMistDraws >= 1 && fgMistDraws <= 7, `drawArena2ForegroundMist musi rysowac 1..7 klebow (narysowano=${fgMistDraws})`);
+    for (let i = bgMistDraws; i < drawnBounds.length; i++) {
+      assert.ok(drawnBounds[i].alpha <= 0.101, `Foreground mist alpha <= 0.10 (bylo ${drawnBounds[i].alpha})`);
+    }
+
+    // Weryfikacja pipeWeathering.js na wszystkich propach z ARENA2_VISUAL_PROPS
+    let weatheredProps = 0;
+    let breachDraws = 0;
+    let flippedCount = 0;
+    for (let i = 0; i < ARENA2_VISUAL_PROPS.length; i++) {
+      const prop = ARENA2_VISUAL_PROPS[i];
+      if ((prop.sprite === 'cu_pipe' || prop.sprite === 'st_pipe') && resolveDeterministicPipeFlipX(prop) !== !!prop.flipX) {
+        flippedCount++;
+      }
+      const before = drawnBounds.length;
+      drawPipeWeatheringForProp(checkedCtx, prop);
+      const added = drawnBounds.length - before;
+      if (added > 0) {
+        weatheredProps++;
+        if (prop.sprite.includes('breach') || prop.sprite.includes('rupture')) breachDraws += added;
+        for (let j = before; j < drawnBounds.length; j++) {
+          const r = drawnBounds[j];
+          assert.ok(r.dx >= prop.x - 0.5 && r.dx + r.dw <= prop.x + prop.w + 0.5, `Stempel X poza rura ${prop.id}`);
+          assert.ok(r.dy >= prop.y - 0.5 && r.dy + r.dh <= prop.y + prop.h + 0.5, `Stempel Y poza rura ${prop.id}`);
+        }
+      }
+    }
+    assert.ok(weatheredProps >= 10, `pipeWeathering musi urozmaicac czesc rur (weatheredProps=${weatheredProps})`);
+    assert.ok(flippedCount >= 5, `resolveDeterministicPipeFlipX musi odbijac czesc prostych rur (flipped=${flippedCount})`);
+    assert.strictEqual(breachDraws, 0, 'ZERO stempli patyny na otworach wylomow breach/rupture');
+    assert.strictEqual(nanCount, 0, 'ZERO NaN w mistSprites/foregroundMist/pipeWeathering');
+    assert.strictEqual(spy.counts.non9ArgDrawImage, 0, 'Wylacznie 9-argumentowe ctx.drawImage');
+    assert.strictEqual(spy.counts.clip + spy.counts.rotate + spy.counts.createLinearGradient + spy.counts.createRadialGradient + spy.counts.createPattern + spy.getBadGpu(), 0, 'ZERO zakazanych operacji GPU');
+
+    // Weryfikacja naglowkow WebP wszystkich plikow rur w assets/arena2/
+    const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const pipeWebps = [
+      'kitbash_pipes_basic.webp', 'kitbash_pipes_damaged.webp', 'kitbash_pipes_fittings.webp',
+      'pipe_p1_h.webp', 'pipe_p1_v.webp', 'pipe_p1_fittings.webp',
+      'tunnel_closed_h.webp', 'tunnel_closed_v.webp', 'tunnel_elbows.webp', 'tunnel_caps_holes.webp'
+    ];
+    for (const fn of pipeWebps) {
+      const buf = fs.readFileSync(path.join(rootDir, 'assets', 'arena2', fn));
+      assert.strictEqual(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${fn}: brak naglowka RIFF`);
+      assert.strictEqual(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${fn}: brak sygnatury WEBP`);
+    }
+    console.log(`PASS: v8S mist (bg=${bgMistDraws}, fg=${fgMistDraws}), pipeWeathering (props=${weatheredProps}, flipped=${flippedCount}, breachDraws=0) i ${pipeWebps.length} WebP OK.`);
+  } finally {
+    setArena2MistSpritesForTest(null);
+    setArena2WeatheringStampsForTest(null);
+  }
 }
 
 clearFlamethrowerState();

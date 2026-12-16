@@ -23,6 +23,7 @@ import {
 import {
   updateArena2AmbientLife,
   drawArena2AmbientLife,
+  drawArena2ForegroundMist,
   resetArena2AmbientLife,
   getArena2TurbineAngle,
   ARENA2_TURBINE_UV
@@ -53,6 +54,10 @@ import {
   drawLocalPlayerThermalVision,
   updateAndDrawArena2ThermalXray
 } from './tunnelThermalXray.js';
+import {
+  resolveDeterministicPipeFlipX,
+  drawPipeWeatheringForProp
+} from './pipeWeathering.js';
 
 export {
   drawArena2Background,
@@ -61,6 +66,7 @@ export {
   drawRotatingHazardBeacons,
   updateArena2AmbientLife,
   drawArena2AmbientLife,
+  drawArena2ForegroundMist,
   resetArena2AmbientLife,
   getArena2TurbineAngle,
   ARENA2_TURBINE_UV,
@@ -525,12 +531,13 @@ function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
 
     const def = getKitbashSpriteDef(p.sprite);
     if (!def) continue;
-    const frame = getKitbashSpriteFrame(p.sprite, p.rot, p.flipX);
+    const effFlipX = resolveDeterministicPipeFlipX(p);
+    const frame = getKitbashSpriteFrame(p.sprite, p.rot, effFlipX);
     if (!frame) continue;
 
     if (targetLayer !== 'foreground' && def.backSprite) {
       const backDef = getKitbashSpriteDef(def.backSprite);
-      const backFrame = backDef ? getKitbashSpriteFrame(def.backSprite, p.rot, p.flipX) : null;
+      const backFrame = backDef ? getKitbashSpriteFrame(def.backSprite, p.rot, effFlipX) : null;
       const backImg = backDef ? resolveKitbashAtlasImg(backDef.atlas) : null;
       if (backImg && backFrame) {
         ctx.drawImage(backImg, backFrame.sx, backFrame.sy, backFrame.sw, backFrame.sh, p.x, p.y, p.w, p.h);
@@ -540,6 +547,7 @@ function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
     const atlasImg = resolveKitbashAtlasImg(def.atlas);
     if (atlasImg) {
       ctx.drawImage(atlasImg, frame.sx, frame.sy, frame.sw, frame.sh, p.x, p.y, p.w, p.h);
+      drawPipeWeatheringForProp(ctx, p);
     } else {
       const baseC = targetLayer === 'plan2' ? '#2c3833' : (targetLayer === 'foreground' ? '#473b31' : '#5a4a3c');
       drawFallbackCastIronRect(ctx, p.x, p.y, p.w, p.h, baseC, '#8c755e', '#171310', p.h > p.w);
@@ -833,6 +841,13 @@ export function drawArena2Foreground(ctx, camera, localPlayerOverride = null) {
 
     const lp = resolveLocalPlayerForTunnelXray(localPlayerOverride);
     updateAndDrawArena2ThermalXray(ctx, lp, kitbashProps, hideLegacy);
+    drawArena2ForegroundMist(
+      ctx,
+      b.viewLeft + 140,
+      b.viewTop + 140,
+      (b.viewRight - b.viewLeft) - 280,
+      (b.viewBottom - b.viewTop) - 280
+    );
     if (typeof window !== 'undefined' && typeof window._drawArena2PropEditorOverlay === 'function') {
       window._drawArena2PropEditorOverlay(ctx, b);
     }

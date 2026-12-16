@@ -10,6 +10,8 @@
 // ZERO gCO != 'source-over', ZERO alokacji w petli 60 FPS, ZERO Date.now(), ZERO EMOJIS.
 // =========================================================================
 
+import { getArena2MistSprites } from './mistSprites.js';
+
 export const ARENA2_TURBINE_UV = {
   cxU: 1023 / 2048, cyV: 642 / 1228,
   holeRU: 147 / 2048, holeRV: 147 / 1228,
@@ -49,13 +51,15 @@ const RAT_TRACKS = [
   { uStart: 0.688, uEnd: 0.758, vStart: 0.580, vEnd: 0.574 }
 ];
 
-const WATERFALL_COUNT = 32;
-const MIST_COUNT = 16;
+const WATERFALL_COUNT = 34;
+const MIST_COUNT = 22;
+const FG_MIST_COUNT = 7;
 const DUST_COUNT = 40;
 const SWIRL_COUNT = 10;
 const STEAM_COUNT = 22;
 const DRIP_COUNT = 8;
 const TWO_PI = Math.PI * 2;
+const WORLD_W = 4000;
 
 export const arena2AmbientState = {
   time: 0, turbineAngle: 0, rngState: 0x5a71c3d9,
@@ -75,31 +79,83 @@ function randRange(lo, hi) {
 }
 
 const _waterfallStreaks = [];
-const _mistBands = [];
+const _mistPuffs = [];
+const _fgMistPuffs = [];
 const _skylightDust = [];
 const _turbineSwirls = [];
 const _steamPuffs = [];
 const _condensateDrips = [];
 const _distantRat = { active: false, trackIdx: 0, dir: 1, progress: 0, speed: 0.44, waitTimer: 9.0, stridePhase: 0 };
 
+function configureMistPuff(m, zone, initialProgress) {
+  m.zone = zone;
+  m.progress = initialProgress;
+  m.speed = randRange(0.085, 0.145);
+  m.variant = Math.floor(nextUnitRand() * 3) % 3;
+  m.phase = randRange(0, TWO_PI);
+  m.swayAmp = randRange(0.008, 0.020);
+  if (zone === 0) {
+    // Lewy wodospad -> unoszenie i lekki dryf w strone turbiny/srodka
+    m.startU = randRange(0.268, 0.344);
+    m.startV = randRange(0.915, 0.962);
+    m.driftU = randRange(0.018, 0.052);
+    m.riseV = randRange(0.16, 0.24);
+    m.alphaMax = randRange(0.17, 0.24);
+  } else if (zone === 2) {
+    // Prawy wodospad -> unoszenie i lekki dryf w strone turbiny/srodka
+    m.startU = randRange(0.656, 0.732);
+    m.startV = randRange(0.915, 0.962);
+    m.driftU = -randRange(0.018, 0.052);
+    m.riseV = randRange(0.16, 0.24);
+    m.alphaMax = randRange(0.17, 0.24);
+  } else {
+    // Dolny kanal pomiedzy wodospadami
+    m.startU = randRange(0.365, 0.635);
+    m.startV = randRange(0.918, 0.968);
+    m.driftU = randRange(-0.024, 0.024);
+    m.riseV = randRange(0.13, 0.20);
+    m.alphaMax = randRange(0.15, 0.21);
+  }
+  m.baseW = randRange(0.095, 0.155);
+  m.baseH = randRange(0.068, 0.110);
+}
+
 function initPools() {
   _waterfallStreaks.length = 0;
   for (let i = 0; i < WATERFALL_COUNT; i++) {
     _waterfallStreaks.push({
       chuteIdx: i & 1, laneT: randRange(0.08, 0.92), progress: nextUnitRand(),
-      speed: randRange(0.42, 0.76), lenNorm: randRange(0.14, 0.27),
-      widthBase: randRange(1.2, 2.4), alphaMax: randRange(0.09, 0.19), lightTone: (i % 3) === 0
+      speed: randRange(0.45, 0.80), lenNorm: randRange(0.13, 0.25),
+      widthBase: randRange(1.4, 2.7), alphaMax: randRange(0.14, 0.25), lightTone: (i % 3) !== 2
     });
   }
 
-  _mistBands.length = 0;
+  _mistPuffs.length = 0;
   for (let i = 0; i < MIST_COUNT; i++) {
-    const zone = i % 3;
-    const baseU = zone === 0 ? randRange(0.24, 0.38) : (zone === 1 ? randRange(0.41, 0.59) : randRange(0.62, 0.76));
-    _mistBands.push({
-      baseU, baseV: randRange(0.845, 0.945), u: baseU, v: 0.89,
-      spanU: randRange(0.038, 0.082), thicknessV: randRange(0.014, 0.028),
-      phase: randRange(0, TWO_PI), alphaMax: randRange(0.042, 0.082), greenTint: (i & 1) === 0
+    const zone = i < 8 ? 0 : (i < 16 ? 2 : 1);
+    const p = {
+      zone: 0, progress: 0, speed: 0.1, variant: 0, phase: 0, swayAmp: 0.01,
+      startU: 0.3, startV: 0.94, driftU: 0.02, riseV: 0.18, alphaMax: 0.2,
+      baseW: 0.12, baseH: 0.085
+    };
+    configureMistPuff(p, zone, nextUnitRand());
+    _mistPuffs.push(p);
+  }
+
+  _fgMistPuffs.length = 0;
+  for (let i = 0; i < FG_MIST_COUNT; i++) {
+    const baseX = (i / FG_MIST_COUNT) * WORLD_W + randRange(-140, 140);
+    _fgMistPuffs.push({
+      x: baseX,
+      baseY: randRange(2060, 2320),
+      w: randRange(540, 840),
+      h: randRange(230, 340),
+      vx: (i & 1) === 0 ? randRange(8, 16) : -randRange(8, 16),
+      bobAmp: randRange(16, 32),
+      bobFreq: randRange(0.22, 0.42),
+      phase: randRange(0, TWO_PI),
+      alphaMax: randRange(0.055, 0.095),
+      variant: i % 3
     });
   }
 
@@ -183,11 +239,23 @@ export function updateArena2AmbientLife(dt) {
     }
   }
 
-  for (let i = 0; i < _mistBands.length; i++) {
-    const m = _mistBands[i];
-    m.phase += safeDt * 0.65;
-    m.u = m.baseU + Math.sin(m.phase) * 0.018;
-    m.v = m.baseV - (0.5 + 0.5 * Math.sin(m.phase * 0.7 + i)) * 0.016;
+  for (let i = 0; i < _mistPuffs.length; i++) {
+    const m = _mistPuffs[i];
+    m.progress += m.speed * safeDt;
+    if (m.progress >= 1.0) {
+      configureMistPuff(m, m.zone, m.progress - 1.0);
+    }
+  }
+
+  for (let i = 0; i < _fgMistPuffs.length; i++) {
+    const fg = _fgMistPuffs[i];
+    fg.x += fg.vx * safeDt;
+    fg.phase = (fg.phase + fg.bobFreq * safeDt) % TWO_PI;
+    if (fg.vx > 0 && fg.x > WORLD_W + fg.w * 0.5) {
+      fg.x = -fg.w * 0.5;
+    } else if (fg.vx < 0 && fg.x < -fg.w * 0.5) {
+      fg.x = WORLD_W + fg.w * 0.5;
+    }
   }
 
   for (let i = 0; i < _skylightDust.length; i++) {
@@ -326,7 +394,7 @@ export function drawArena2AmbientLife(ctx, bgRect) {
     const topU = ch.topU0 + (ch.topU1 - ch.topU0) * s.laneT;
     const botU = ch.botU0 + (ch.botU1 - ch.botU0) * s.laneT;
     const cP1 = (p0 + s.lenNorm) > 1.0 ? 1.0 : (p0 + s.lenNorm);
-    ctx.strokeStyle = s.lightTone ? '#cadbd1' : '#a4c4b6';
+    ctx.strokeStyle = s.lightTone ? '#d7e7dc' : '#aed0bf';
     ctx.globalAlpha = a;
     ctx.lineWidth = Math.max(1.0, s.widthBase * scale);
     ctx.beginPath();
@@ -335,19 +403,40 @@ export function drawArena2AmbientLife(ctx, bgRect) {
     ctx.stroke();
   }
 
-  // 4. Niski opar unoszacy sie nad wylotami kanalow na dole
-  for (let i = 0; i < _mistBands.length; i++) {
-    const m = _mistBands[i];
-    const halfSpan = m.spanU * bw * 0.5;
-    const mx = bx + m.u * bw;
-    const my = by + m.v * bh;
-    ctx.strokeStyle = m.greenTint ? '#94c29e' : '#aac4ba';
-    ctx.globalAlpha = m.alphaMax * (0.62 + 0.38 * Math.sin(m.phase * 1.15));
-    ctx.lineWidth = Math.max(4, m.thicknessV * bh);
-    ctx.beginPath();
-    ctx.moveTo(mx - halfSpan, my);
-    ctx.lineTo(mx + halfSpan, my);
-    ctx.stroke();
+  // 4. Unoszace sie kleby zielonkawej mgly nad wodospadami i dolnym kanalem (9-arg drawImage)
+  const mistSprites = getArena2MistSprites();
+  if (mistSprites && mistSprites.length > 0) {
+    const spriteCount = mistSprites.length;
+    for (let i = 0; i < _mistPuffs.length; i++) {
+      const m = _mistPuffs[i];
+      const p = m.progress;
+      let fade;
+      if (p < 0.22) {
+        const k = p / 0.22;
+        fade = k * k * (3 - 2 * k);
+      } else if (p > 0.45) {
+        const k = 1.0 - (p - 0.45) / 0.55;
+        fade = k > 0 ? (k * k) : 0;
+      } else {
+        fade = 1.0;
+      }
+      const a = m.alphaMax * fade;
+      if (a <= 0.005) continue;
+
+      const sp = mistSprites[m.variant % spriteCount];
+      if (!sp || !sp.width || !sp.height) continue;
+
+      const scaleK = 0.72 + p * 0.58;
+      const dw = m.baseW * bw * scaleK;
+      const dh = m.baseH * bh * scaleK;
+      const u = m.startU + m.driftU * p + Math.sin(m.phase + p * 4.2) * m.swayAmp;
+      const v = m.startV - m.riseV * p;
+      const dx = bx + u * bw - dw * 0.5;
+      const dy = by + v * bh - dh * 0.5;
+
+      ctx.globalAlpha = a;
+      ctx.drawImage(sp, 0, 0, sp.width, sp.height, dx, dy, dw, dh);
+    }
   }
 
   // 5. Pyl dryfujacy wylacznie wewnatrz snopow swiatla ze swietlikow
@@ -443,4 +532,39 @@ export function drawArena2AmbientLife(ctx, bgRect) {
 
   ctx.globalAlpha = 1.0;
   ctx.restore();
+}
+
+export function drawArena2ForegroundMist(ctx, camX, camY, viewW, viewH) {
+  if (!ctx) return;
+  const mistSprites = getArena2MistSprites();
+  if (!mistSprites || mistSprites.length === 0) return;
+
+  const hasBounds = Number.isFinite(camX) && Number.isFinite(camY) && Number.isFinite(viewW) && Number.isFinite(viewH) && viewW > 0 && viewH > 0;
+  const viewLeft = hasBounds ? (camX - 180) : -600;
+  const viewRight = hasBounds ? (camX + viewW + 180) : (WORLD_W + 600);
+  const viewTop = hasBounds ? (camY - 180) : 1600;
+  const viewBottom = hasBounds ? (camY + viewH + 180) : 2600;
+
+  if (viewBottom < 1900) return;
+
+  const spriteCount = mistSprites.length;
+  const prevAlpha = ctx.globalAlpha;
+  for (let i = 0; i < _fgMistPuffs.length; i++) {
+    const fg = _fgMistPuffs[i];
+    const cy = fg.baseY - Math.sin(fg.phase) * fg.bobAmp;
+    const dx = fg.x - fg.w * 0.5;
+    const dy = cy - fg.h * 0.5;
+    if (dx + fg.w < viewLeft || dx > viewRight || dy + fg.h < viewTop || dy > viewBottom) continue;
+
+    const sp = mistSprites[fg.variant % spriteCount];
+    if (!sp || !sp.width || !sp.height) continue;
+
+    const pulse = 0.72 + 0.28 * Math.sin(fg.phase * 1.35 + i);
+    const a = fg.alphaMax * pulse;
+    if (a <= 0.004) continue;
+
+    ctx.globalAlpha = a > 0.10 ? 0.10 : a;
+    ctx.drawImage(sp, 0, 0, sp.width, sp.height, dx, dy, fg.w, fg.h);
+  }
+  ctx.globalAlpha = prevAlpha;
 }
