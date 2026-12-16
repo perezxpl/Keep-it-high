@@ -16,9 +16,91 @@ const FILTER_TABS = [
 ];
 
 let _renameModalEl = null;
+let _exportModalEl = null;
+let _exportTextareaEl = null;
 
 function stopEvt(e) {
   if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+}
+
+export function isPropExportModalOpen() {
+  return !!(_exportModalEl && _exportModalEl.style && _exportModalEl.style.display === 'flex');
+}
+
+export function closePropExportModal() {
+  if (_exportModalEl && _exportModalEl.style) {
+    _exportModalEl.style.display = 'none';
+  }
+}
+
+export function openPropExportModal(code, onCopy) {
+  if (typeof document === 'undefined' || !document.body || typeof document.body.appendChild !== 'function') return;
+  if (!_exportModalEl) {
+    _exportModalEl = document.createElement('div');
+    _exportModalEl.id = 'a2-prop-export-modal';
+    _exportModalEl.style.cssText =
+      'position:fixed;inset:0;z-index:10090;background:rgba(2,6,23,0.88);' +
+      'display:none;align-items:center;justify-content:center;padding:12px;';
+    _exportModalEl.addEventListener('pointerdown', stopEvt);
+    _exportModalEl.addEventListener('touchstart', stopEvt, { passive: true });
+
+    const box = document.createElement('div');
+    box.style.cssText =
+      'width:min(740px,96vw);max-height:90vh;background:#0f172a;border:1px solid #38bdf8;' +
+      'border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;' +
+      'color:#e2e8f0;font-family:monospace;';
+
+    const hdr = document.createElement('div');
+    hdr.style.cssText = 'font-size:12px;font-weight:700;color:#38bdf8;';
+    hdr.textContent = 'EKSPORT ARENA2_VISUAL_PROPS (WKLEJ DO js/arenas/arena2/visualProps.js)';
+
+    _exportTextareaEl = document.createElement('textarea');
+    _exportTextareaEl.readOnly = true;
+    _exportTextareaEl.style.cssText =
+      'width:100%;height:52vh;background:#020617;color:#bef264;border:1px solid #334155;' +
+      'border-radius:6px;padding:8px;font-size:11px;font-family:monospace;resize:none;box-sizing:border-box;';
+
+    const mkExpBtn = (id, label, onClick, extraCss = '') => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = id;
+      b.textContent = label;
+      b.style.cssText =
+        'padding:7px 10px;min-height:34px;border-radius:6px;border:1px solid #475569;' +
+        'background:#1e293b;color:#f8fafc;font-family:monospace;font-size:11px;font-weight:700;' +
+        'cursor:pointer;touch-action:manipulation;white-space:nowrap;' + extraCss;
+      b.addEventListener('pointerdown', stopEvt);
+      b.addEventListener('touchstart', stopEvt, { passive: true });
+      b.addEventListener('click', (e) => { stopEvt(e); e.preventDefault(); onClick(); });
+      return b;
+    };
+
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;';
+    bar.appendChild(mkExpBtn('a2-exp-select', 'ZAZNACZ', () => {
+      _exportTextareaEl.focus();
+      _exportTextareaEl.select();
+    }));
+    bar.appendChild(mkExpBtn('a2-exp-copy', 'KOPIUJ', () => {
+      if (typeof _exportModalEl._onCopy === 'function') _exportModalEl._onCopy(_exportTextareaEl.value);
+    }, 'background:#0284c7;border-color:#38bdf8;'));
+    bar.appendChild(mkExpBtn('a2-exp-close', 'ZAMKNIJ', () => {
+      closePropExportModal();
+    }, 'background:#334155;'));
+
+    box.appendChild(hdr);
+    box.appendChild(_exportTextareaEl);
+    box.appendChild(bar);
+    _exportModalEl.appendChild(box);
+    document.body.appendChild(_exportModalEl);
+  }
+
+  _exportModalEl._onCopy = onCopy;
+  _exportTextareaEl.value = code;
+  _exportModalEl.style.display = 'flex';
+  _exportTextareaEl.focus();
+  _exportTextareaEl.select();
+  if (typeof onCopy === 'function') onCopy(code);
 }
 
 export function closeRenamePropModal() {

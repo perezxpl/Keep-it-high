@@ -148,6 +148,8 @@ export function isPointOccludedByForegroundProps(cx, cy, props) {
     const p = props[i];
     if (!p || p.layer !== 'foreground') continue;
     if (p.sprite === 'cu_weld_ring' || p.sprite === 'st_weld_ring' || p.sprite === 'weld_ring') continue;
+    const def = getKitbashSpriteDef(p.sprite);
+    if (def && def.isDecal) continue;
 
     if (p.sprite === 'cu_elbow' || p.sprite === 'st_elbow') {
       if (p.w <= 0 || p.h <= 0) continue;

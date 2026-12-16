@@ -13,7 +13,9 @@ import {
   KITBASH_SPRITE_ORDER,
   KITBASH_SPRITES,
   getKitbashSpriteDef,
-  getKitbashSpriteFrame
+  getKitbashSpriteFrame,
+  getVariantGroupForSprite,
+  getNextVariantSpriteId
 } from './kitbashCatalog.js';
 import {
   ARENA2_VISUAL_PROPS,
@@ -26,7 +28,10 @@ import {
 import {
   openRenamePropModal,
   closeRenamePropModal,
-  renderPropListDrawer
+  renderPropListDrawer,
+  openPropExportModal,
+  closePropExportModal,
+  isPropExportModalOpen
 } from './propEditorList.js';
 
 const WORLD_W = ARENA_2_CONFIG.width || 4000;
@@ -34,7 +39,7 @@ const WORLD_H = ARENA_2_CONFIG.height || 2400;
 const MAX_UNDO_STEPS = 64;
 const LAYER_CYCLE = ['plan2', 'plan1', 'foreground'];
 const LAYER_SHORT = { plan2: 'P2', plan1: 'P1', foreground: 'FG' };
-const CATEGORY_TABS = ['WSZYSTKIE', 'MIEDZ', 'STAL', 'USZKODZONE', 'ZLACZA'];
+const CATEGORY_TABS = ['WSZYSTKIE', 'MIEDZ', 'STAL', 'USZKODZONE', 'OKNA', 'KONCOWKI', 'ZLACZA', 'DEKORACJE'];
 
 export const propEditorState = {
   enabled: false,
@@ -55,7 +60,7 @@ export const propEditorState = {
 
 const _syncCallbacks = new Set();
 const _activePointers = new Map();
-const _atlasImgs = { kitbash_pipes_basic: null, kitbash_pipes_damaged: null, kitbash_pipes_fittings: null };
+const _atlasImgs = {};
 
 let _props = [];
 let _gesture = null; // { kind: 'move' | 'handle' | 'pan' | 'pinch', ... }
@@ -73,8 +78,6 @@ let _drawerEl = null;
 let _listDrawerEl = null;
 let _rulerBarEl = null;
 let _bottomBarEl = null;
-let _exportModalEl = null;
-let _exportTextareaEl = null;
 
 let _rulerDrag = null; // { pointerId, startX, mode, baseItem, pushedUndo, deltaLabel }
 let _rulerThumbEl = null;
@@ -99,23 +102,15 @@ export function isPropEditorEnabled() {
 
 function ensureAtlasImages() {
   if (typeof Image === 'undefined') return;
-  if (!_atlasImgs.kitbash_pipes_basic) {
-    const imgB = new Image();
-    imgB.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
-    imgB.src = KITBASH_ATLAS_URLS.kitbash_pipes_basic;
-    _atlasImgs.kitbash_pipes_basic = imgB;
-  }
-  if (!_atlasImgs.kitbash_pipes_damaged) {
-    const imgD = new Image();
-    imgD.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
-    imgD.src = KITBASH_ATLAS_URLS.kitbash_pipes_damaged;
-    _atlasImgs.kitbash_pipes_damaged = imgD;
-  }
-  if (!_atlasImgs.kitbash_pipes_fittings) {
-    const imgF = new Image();
-    imgF.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
-    imgF.src = KITBASH_ATLAS_URLS.kitbash_pipes_fittings;
-    _atlasImgs.kitbash_pipes_fittings = imgF;
+  const keys = Object.keys(KITBASH_ATLAS_URLS);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (!_atlasImgs[key]) {
+      const img = new Image();
+      img.onload = () => { if (propEditorState.pickerOpen) renderPickerDrawer(); };
+      img.src = KITBASH_ATLAS_URLS[key];
+      _atlasImgs[key] = img;
+    }
   }
 }
 
@@ -315,6 +310,29 @@ export function flipSelectedPropX() {
   pushUndoSnapshot();
   item.flipX = !item.flipX;
   propEditorState.statusMsg = item.flipX ? 'ODBICIE: TAK' : 'ODBICIE: NIE';
+  persistDraft();
+  syncEditorUI();
+  return true;
+}
+
+export function cycleSelectedPropVariant(delta = 1) {
+  const item = findItemById(propEditorState.selectedId);
+  if (!item) return false;
+  const nextId = getNextVariantSpriteId(item.sprite, delta);
+  if (!nextId || nextId === item.sprite) return false;
+  const prevDef = getKitbashSpriteDef(item.sprite);
+  const nextDef = getKitbashSpriteDef(nextId);
+  if (!nextDef) return false;
+
+  pushUndoSnapshot();
+  const prevAutoName = prevDef ? `${LAYER_SHORT[item.layer] || 'P1'} ${prevDef.label}` : '';
+  item.sprite = nextId;
+  if (!item.name || item.name === prevAutoName || (prevDef && item.name === prevDef.label)) {
+    item.name = `${LAYER_SHORT[item.layer] || 'P1'} ${nextDef.label}`;
+  }
+  const grp = getVariantGroupForSprite(nextId);
+  const posTag = grp ? ` (${grp.indexOf(nextId) + 1}/${grp.length})` : '';
+  propEditorState.statusMsg = `WARIANT: ${nextDef.label}${posTag}`;
   persistDraft();
   syncEditorUI();
   return true;
@@ -639,8 +657,8 @@ function onEditorKeyDown(e) {
   if (!propEditorState.enabled) return;
   const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
   if (tag === 'TEXTAREA' || tag === 'INPUT') {
-    if (e.key === 'Escape' && _exportModalEl && _exportModalEl.style.display === 'flex') {
-      _exportModalEl.style.display = 'none';
+    if (e.key === 'Escape' && isPropExportModalOpen()) {
+      closePropExportModal();
       e.stopImmediatePropagation();
       e.preventDefault();
     }
@@ -650,14 +668,24 @@ function onEditorKeyDown(e) {
   e.stopImmediatePropagation();
   if (e.key === 'Escape') {
     e.preventDefault();
-    if (_exportModalEl && _exportModalEl.style.display === 'flex') {
-      _exportModalEl.style.display = 'none';
+    if (isPropExportModalOpen()) {
+      closePropExportModal();
     } else if (propEditorState.pickerOpen) {
       propEditorState.pickerOpen = false;
       syncEditorUI();
     } else {
       setPropEditorEnabled(false);
     }
+    return;
+  }
+  if (e.key === '[') {
+    e.preventDefault();
+    cycleSelectedPropVariant(-1);
+    return;
+  }
+  if (e.key === ']') {
+    e.preventDefault();
+    cycleSelectedPropVariant(1);
     return;
   }
   if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.key === 'z' || e.key === 'Z')) {
@@ -905,58 +933,8 @@ function mkBtn(id, label, onTap, extraCss = '') {
 }
 
 function openExportModal() {
-  if (typeof document === 'undefined' || !document.body || typeof document.body.appendChild !== 'function') return;
-  if (!_exportModalEl) {
-    _exportModalEl = document.createElement('div');
-    _exportModalEl.id = 'a2-prop-export-modal';
-    _exportModalEl.style.cssText =
-      'position:fixed;inset:0;z-index:10090;background:rgba(2,6,23,0.88);' +
-      'display:none;align-items:center;justify-content:center;padding:12px;';
-    _exportModalEl.addEventListener('pointerdown', (e) => e.stopPropagation());
-    _exportModalEl.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
-
-    const box = document.createElement('div');
-    box.style.cssText =
-      'width:min(740px,96vw);max-height:90vh;background:#0f172a;border:1px solid #38bdf8;' +
-      'border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;' +
-      'color:#e2e8f0;font-family:monospace;';
-
-    const hdr = document.createElement('div');
-    hdr.style.cssText = 'font-size:12px;font-weight:700;color:#38bdf8;';
-    hdr.textContent = 'EKSPORT ARENA2_VISUAL_PROPS (WKLEJ DO js/arenas/arena2/visualProps.js)';
-
-    _exportTextareaEl = document.createElement('textarea');
-    _exportTextareaEl.readOnly = true;
-    _exportTextareaEl.style.cssText =
-      'width:100%;height:52vh;background:#020617;color:#bef264;border:1px solid #334155;' +
-      'border-radius:6px;padding:8px;font-size:11px;font-family:monospace;resize:none;box-sizing:border-box;';
-
-    const bar = document.createElement('div');
-    bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;';
-    bar.appendChild(mkBtn('a2-exp-select', 'ZAZNACZ', () => {
-      _exportTextareaEl.focus();
-      _exportTextareaEl.select();
-    }));
-    bar.appendChild(mkBtn('a2-exp-copy', 'KOPIUJ', () => {
-      copyToClipboard(_exportTextareaEl.value);
-    }, 'background:#0284c7;border-color:#38bdf8;'));
-    bar.appendChild(mkBtn('a2-exp-close', 'ZAMKNIJ', () => {
-      _exportModalEl.style.display = 'none';
-    }, 'background:#334155;'));
-
-    box.appendChild(hdr);
-    box.appendChild(_exportTextareaEl);
-    box.appendChild(bar);
-    _exportModalEl.appendChild(box);
-    document.body.appendChild(_exportModalEl);
-  }
-
   const code = exportArena2VisualPropsCode(_props);
-  _exportTextareaEl.value = code;
-  _exportModalEl.style.display = 'flex';
-  _exportTextareaEl.focus();
-  _exportTextareaEl.select();
-  copyToClipboard(code);
+  openPropExportModal(code, copyToClipboard);
 }
 
 function copyToClipboard(text) {
@@ -1123,7 +1101,7 @@ function renderPickerDrawer() {
   _drawerEl.innerHTML = '';
 
   const tabs = document.createElement('div');
-  tabs.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:4px;';
+  tabs.style.cssText = 'display:flex;gap:5px;align-items:center;margin-bottom:4px;overflow-x:auto;touch-action:pan-x;padding-bottom:2px;';
   for (let i = 0; i < CATEGORY_TABS.length; i++) {
     const cat = CATEGORY_TABS[i];
     const active = propEditorState.pickerCategory === cat;
@@ -1284,6 +1262,8 @@ function ensureEditorDOM() {
       renameSelectedProp(nextName);
     });
   }));
+  _bottomBarEl.appendChild(mkBtn('a2-act-var-prev', '<', () => cycleSelectedPropVariant(-1), 'padding:7px 9px;'));
+  _bottomBarEl.appendChild(mkBtn('a2-act-var-next', 'PODMIEN WARIANT >', () => cycleSelectedPropVariant(1)));
   _bottomBarEl.appendChild(mkBtn('a2-act-copy', 'KOPIUJ', duplicateSelectedProp));
   _bottomBarEl.appendChild(mkBtn('a2-act-rot', 'OBROC 90', rotateSelectedProp90));
   _bottomBarEl.appendChild(mkBtn('a2-act-flip', 'ODBIJ', flipSelectedPropX));
@@ -1390,8 +1370,18 @@ function syncEditorUI() {
   setBtnStyle('a2-sl-offy', propEditorState.sliderMode === 'OFFSET_Y', '#0284c7');
   setBtnStyle('a2-ed-freescale', propEditorState.freeScale, '#b45309');
 
+  const varGrp = hasSel ? getVariantGroupForSprite(sel.sprite) : null;
+  const canSwapVar = !!(varGrp && varGrp.length > 1);
   setBtnStyle('a2-act-add', propEditorState.pickerOpen, '#15803d');
   setBtnStyle('a2-act-rename', false, '#0f766e', !hasSel);
+  setBtnStyle('a2-act-var-prev', canSwapVar, '#0369a1', !canSwapVar);
+  setBtnStyle('a2-act-var-next', canSwapVar, '#0369a1', !canSwapVar);
+  const varNextBtn = document.getElementById('a2-act-var-next');
+  if (varNextBtn) {
+    varNextBtn.textContent = canSwapVar
+      ? `WARIANT (${varGrp.indexOf(sel.sprite) + 1}/${varGrp.length}) >`
+      : 'PODMIEN WARIANT';
+  }
   setBtnStyle('a2-act-copy', false, '#1e293b', !hasSel);
   setBtnStyle('a2-act-rot', false, '#1e293b', !hasSel);
   setBtnStyle('a2-act-flip', hasSel && sel.flipX, '#0284c7', !hasSel);
@@ -1447,7 +1437,7 @@ export function setPropEditorEnabled(flag) {
     }
     if (_rootEl) _rootEl.style.display = 'none';
     if (_listDrawerEl) _listDrawerEl.style.display = 'none';
-    if (_exportModalEl) _exportModalEl.style.display = 'none';
+    closePropExportModal();
     const pauseBtn = typeof document !== 'undefined' ? document.getElementById('hud-pause-btn') : null;
     if (pauseBtn && pauseBtn.style && _savedHudPauseDisplay !== null) {
       pauseBtn.style.display = _savedHudPauseDisplay;

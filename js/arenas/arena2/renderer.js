@@ -54,10 +54,6 @@ import {
   drawLocalPlayerThermalVision,
   updateAndDrawArena2ThermalXray
 } from './tunnelThermalXray.js';
-import {
-  resolveDeterministicPipeFlipX,
-  drawPipeWeatheringForProp
-} from './pipeWeathering.js';
 
 export {
   drawArena2Background,
@@ -114,6 +110,12 @@ const _pipeAssets = {
   kitbashFittings: null,
   initDone: false
 };
+
+const _kitbashAtlases = {};
+const _kitbashAtlasKeys = Object.keys(KITBASH_ATLAS_URLS);
+for (let i = 0; i < _kitbashAtlasKeys.length; i++) {
+  _kitbashAtlases[_kitbashAtlasKeys[i]] = null;
+}
 
 const _pipeAssetsStatus = {
   pipeP1HReady: false,
@@ -193,6 +195,15 @@ export function ensureArena2PipeAssets() {
   _pipeAssets.kitbashBasic = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_basic);
   _pipeAssets.kitbashDamaged = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_damaged);
   _pipeAssets.kitbashFittings = loadPipeImage(KITBASH_ATLAS_URLS.kitbash_pipes_fittings);
+  _kitbashAtlases.kitbash_pipes_basic = _pipeAssets.kitbashBasic;
+  _kitbashAtlases.kitbash_pipes_damaged = _pipeAssets.kitbashDamaged;
+  _kitbashAtlases.kitbash_pipes_fittings = _pipeAssets.kitbashFittings;
+  for (let i = 0; i < _kitbashAtlasKeys.length; i++) {
+    const k = _kitbashAtlasKeys[i];
+    if (!_kitbashAtlases[k]) {
+      _kitbashAtlases[k] = loadPipeImage(KITBASH_ATLAS_URLS[k]);
+    }
+  }
 }
 
 export function setArena2PipeAssetsForTest(overrides) {
@@ -210,6 +221,9 @@ export function setArena2PipeAssetsForTest(overrides) {
     _pipeAssets.kitbashBasic = null;
     _pipeAssets.kitbashDamaged = null;
     _pipeAssets.kitbashFittings = null;
+    for (let i = 0; i < _kitbashAtlasKeys.length; i++) {
+      _kitbashAtlases[_kitbashAtlasKeys[i]] = null;
+    }
     return;
   }
   if (overrides && typeof overrides === 'object') {
@@ -219,9 +233,22 @@ export function setArena2PipeAssetsForTest(overrides) {
       const k = keys[i];
       if (k in overrides) _pipeAssets[k] = overrides[k];
     }
-    if ('kitbashBasic' in overrides) _pipeAssets.kitbashBasic = overrides.kitbashBasic;
-    if ('kitbashDamaged' in overrides) _pipeAssets.kitbashDamaged = overrides.kitbashDamaged;
-    if ('kitbashFittings' in overrides) _pipeAssets.kitbashFittings = overrides.kitbashFittings;
+    if ('kitbashBasic' in overrides) {
+      _pipeAssets.kitbashBasic = overrides.kitbashBasic;
+      _kitbashAtlases.kitbash_pipes_basic = overrides.kitbashBasic;
+    }
+    if ('kitbashDamaged' in overrides) {
+      _pipeAssets.kitbashDamaged = overrides.kitbashDamaged;
+      _kitbashAtlases.kitbash_pipes_damaged = overrides.kitbashDamaged;
+    }
+    if ('kitbashFittings' in overrides) {
+      _pipeAssets.kitbashFittings = overrides.kitbashFittings;
+      _kitbashAtlases.kitbash_pipes_fittings = overrides.kitbashFittings;
+    }
+    for (let i = 0; i < _kitbashAtlasKeys.length; i++) {
+      const ak = _kitbashAtlasKeys[i];
+      if (ak in overrides) _kitbashAtlases[ak] = overrides[ak];
+    }
   }
 }
 
@@ -518,12 +545,40 @@ function resolveKitbashAtlasImg(atlasName) {
   if (atlasName === 'kitbash_pipes_fittings') {
     return isImgReady(_pipeAssets.kitbashFittings) ? _pipeAssets.kitbashFittings : null;
   }
-  return isImgReady(_pipeAssets.kitbashBasic) ? _pipeAssets.kitbashBasic : null;
+  if (atlasName === 'kitbash_pipes_basic') {
+    return isImgReady(_pipeAssets.kitbashBasic) ? _pipeAssets.kitbashBasic : null;
+  }
+  const img = _kitbashAtlases[atlasName];
+  return isImgReady(img) ? img : null;
+}
+
+function drawArena2KitbashProp(ctx, p, def, targetLayer) {
+  const frame = getKitbashSpriteFrame(p.sprite, p.rot, p.flipX);
+  if (!frame) return;
+
+  if (targetLayer !== 'foreground' && def.backSprite) {
+    const backDef = getKitbashSpriteDef(def.backSprite);
+    const backFrame = backDef ? getKitbashSpriteFrame(def.backSprite, p.rot, p.flipX) : null;
+    const backImg = backDef ? resolveKitbashAtlasImg(backDef.atlas) : null;
+    if (backImg && backFrame) {
+      ctx.drawImage(backImg, backFrame.sx, backFrame.sy, backFrame.sw, backFrame.sh, p.x, p.y, p.w, p.h);
+    }
+  }
+
+  const atlasImg = resolveKitbashAtlasImg(def.atlas);
+  if (atlasImg) {
+    ctx.drawImage(atlasImg, frame.sx, frame.sy, frame.sw, frame.sh, p.x, p.y, p.w, p.h);
+  } else if (!def.isDecal) {
+    const baseC = targetLayer === 'plan2' ? '#2c3833' : (targetLayer === 'foreground' ? '#473b31' : '#5a4a3c');
+    drawFallbackCastIronRect(ctx, p.x, p.y, p.w, p.h, baseC, '#8c755e', '#171310', p.h > p.w);
+  }
 }
 
 function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
   if (!props || props.length === 0) return;
 
+  // Przebieg 1: rury, wyrwy, okna i koncowki (pod nakladkami mchu/detali)
+  let hasDecals = false;
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
     if (!p || p.layer !== targetLayer) continue;
@@ -531,27 +586,23 @@ function drawArena2KitbashLayer(ctx, props, targetLayer, b) {
 
     const def = getKitbashSpriteDef(p.sprite);
     if (!def) continue;
-    const effFlipX = resolveDeterministicPipeFlipX(p);
-    const frame = getKitbashSpriteFrame(p.sprite, p.rot, effFlipX);
-    if (!frame) continue;
-
-    if (targetLayer !== 'foreground' && def.backSprite) {
-      const backDef = getKitbashSpriteDef(def.backSprite);
-      const backFrame = backDef ? getKitbashSpriteFrame(def.backSprite, p.rot, effFlipX) : null;
-      const backImg = backDef ? resolveKitbashAtlasImg(backDef.atlas) : null;
-      if (backImg && backFrame) {
-        ctx.drawImage(backImg, backFrame.sx, backFrame.sy, backFrame.sw, backFrame.sh, p.x, p.y, p.w, p.h);
-      }
+    if (def.isDecal) {
+      hasDecals = true;
+      continue;
     }
+    drawArena2KitbashProp(ctx, p, def, targetLayer);
+  }
 
-    const atlasImg = resolveKitbashAtlasImg(def.atlas);
-    if (atlasImg) {
-      ctx.drawImage(atlasImg, frame.sx, frame.sy, frame.sw, frame.sh, p.x, p.y, p.w, p.h);
-      drawPipeWeatheringForProp(ctx, p);
-    } else {
-      const baseC = targetLayer === 'plan2' ? '#2c3833' : (targetLayer === 'foreground' ? '#473b31' : '#5a4a3c');
-      drawFallbackCastIronRect(ctx, p.x, p.y, p.w, p.h, baseC, '#8c755e', '#171310', p.h > p.w);
-    }
+  // Przebieg 2: dekoracje opuszczenia (mech, pnacza, grynszpan, manometr, kable) zawsze NAD rurami tej warstwy
+  if (!hasDecals) return;
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || p.layer !== targetLayer) continue;
+    if (!isRectVisible(p.x, p.y, p.w, p.h, b)) continue;
+
+    const def = getKitbashSpriteDef(p.sprite);
+    if (!def || !def.isDecal) continue;
+    drawArena2KitbashProp(ctx, p, def, targetLayer);
   }
 }
 

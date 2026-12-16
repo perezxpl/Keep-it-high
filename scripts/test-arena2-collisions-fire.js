@@ -86,11 +86,13 @@ const {
 } = await import('../js/arenas/arena2/renderer.js');
 const { setArena2MistSpritesForTest } = await import('../js/arenas/arena2/mistSprites.js');
 const {
-  drawPipeWeatheringForProp,
-  resolveDeterministicPipeFlipX,
-  setArena2WeatheringStampsForTest
-} = await import('../js/arenas/arena2/pipeWeathering.js');
-const { KITBASH_SPRITES, KITBASH_SPRITE_ORDER, getKitbashSpriteFrame } = await import('../js/arenas/arena2/kitbashCatalog.js');
+  KITBASH_ATLAS_URLS,
+  KITBASH_SPRITES,
+  KITBASH_SPRITE_ORDER,
+  KITBASH_VARIANT_GROUPS,
+  getKitbashSpriteFrame,
+  getNextVariantSpriteId
+} = await import('../js/arenas/arena2/kitbashCatalog.js');
 const { ARENA2_VISUAL_PROPS, getActiveArena2VisualProps, exportArena2VisualPropsCode, clearArena2KitbashDraft } = await import('../js/arenas/arena2/visualProps.js');
 const {
   propEditorState,
@@ -99,6 +101,7 @@ const {
   renameSelectedProp,
   rotateSelectedProp90,
   flipSelectedPropX,
+  cycleSelectedPropVariant,
   cycleSelectedPropLayer,
   shiftSelectedPropZ,
   undoPropEdit,
@@ -637,7 +640,7 @@ console.log('--- TEST 20: Render ARENA2_VISUAL_PROPS (plan2/plan1/foreground), 9
     'weld_ring', 'cu_clamp', 'st_clamp', 'cu_flange',
     'cu_rupture_end', 'cu_breach_top', 'cu_breach_bot', 'st_rupture_end'
   ];
-  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 22, 'Katalog musi zawierac 22 moduly (14 bazowych/uszkodzonych + 8 nowych obejm/spoin)');
+  assert.strictEqual(KITBASH_SPRITE_ORDER.length, 52, 'Katalog musi zawierac 52 moduly (22 bazowe + 9 wyrw/okien + 6 koncowek + 15 dekoracji)');
   for (const cid of expectedIds) {
     assert.ok(KITBASH_SPRITES[cid], `Brak nowego modulu ${cid}`);
   }
@@ -1367,96 +1370,103 @@ console.log('--- TEST 28: Regresja v8R — brak poziomego pasma kontrastu fillRe
   console.log('PASS: drawArena2Background wolne od twardych poziomych pasow kontrastu i naruszen GPU.');
 }
 
-console.log('--- TEST 29: Regresja v8S — unoszaca sie mgla, foreground mist, pipeWeathering.js i naglowki WebP ---');
+console.log('--- TEST 29: Regresja v8S/v8T — mgla bez zmian, usuniete pipeWeathering.js, 6 nowych atlasow WebP, okna/wyrwy FRONT+BACK, dekoracje i podmiana wariantu ---');
 {
-  const mockMistSprites = [{ width: 128, height: 72 }, { width: 112, height: 68 }, { width: 96, height: 64 }];
-  const mockStamps = [{ width: 96, height: 48 }, { width: 64, height: 64 }, { width: 64, height: 64 }, { width: 96, height: 48 }];
-  setArena2MistSpritesForTest(mockMistSprites);
-  setArena2WeatheringStampsForTest(mockStamps);
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  assert.strictEqual(fs.existsSync(path.join(rootDir, 'js', 'arenas', 'arena2', 'pipeWeathering.js')), false, 'pipeWeathering.js musi byc usuniety');
 
+  // 29A. Zachowana zielonkawa mgla z v8S (ambientLife + drawArena2ForegroundMist)
+  setArena2MistSpritesForTest([{ width: 128, height: 72 }, { width: 112, height: 68 }, { width: 96, height: 64 }]);
   try {
     const spy = makeGpuSpy();
     let nanCount = 0;
-    const drawnBounds = [];
+    const drawnAlphas = [];
     const origDrawImage = spy.ctx.drawImage.bind(spy.ctx);
     const checkedCtx = new Proxy(spy.ctx, {
       get(t, p) {
-        if (p === 'drawImage') {
-          return (...args) => {
-            for (let i = 1; i < args.length; i++) {
-              if (typeof args[i] === 'number' && !Number.isFinite(args[i])) nanCount++;
-            }
-            if (args.length === 9) {
-              drawnBounds.push({ dx: args[5], dy: args[6], dw: args[7], dh: args[8], alpha: t.globalAlpha });
-            }
-            origDrawImage(...args);
-          };
-        }
-        return t[p];
+        if (p !== 'drawImage') return t[p];
+        return (...args) => {
+          for (let i = 1; i < args.length; i++) if (typeof args[i] === 'number' && !Number.isFinite(args[i])) nanCount++;
+          if (args.length === 9) drawnAlphas.push(t.globalAlpha);
+          origDrawImage(...args);
+        };
       }
     });
-
     resetArena2AmbientLife();
-    for (let f = 0; f < 90; f++) {
-      updateArena2AmbientLife(1 / 60);
-    }
+    for (let f = 0; f < 90; f++) updateArena2AmbientLife(1 / 60);
     drawArena2AmbientLife(checkedCtx, { x: 0, y: 0, w: 2048, h: 1228 });
     const bgMistDraws = spy.counts.drawImage;
-    assert.ok(bgMistDraws >= 10, `drawArena2AmbientLife musi rysowac kleby mgly (narysowano=${bgMistDraws})`);
-
+    assert.ok(bgMistDraws >= 10, `drawArena2AmbientLife musi rysowac kleby mgly (${bgMistDraws})`);
     drawArena2ForegroundMist(checkedCtx, 0, 1400, 1920, 1080);
     const fgMistDraws = spy.counts.drawImage - bgMistDraws;
-    assert.ok(fgMistDraws >= 1 && fgMistDraws <= 7, `drawArena2ForegroundMist musi rysowac 1..7 klebow (narysowano=${fgMistDraws})`);
-    for (let i = bgMistDraws; i < drawnBounds.length; i++) {
-      assert.ok(drawnBounds[i].alpha <= 0.101, `Foreground mist alpha <= 0.10 (bylo ${drawnBounds[i].alpha})`);
-    }
-
-    // Weryfikacja pipeWeathering.js na wszystkich propach z ARENA2_VISUAL_PROPS
-    let weatheredProps = 0;
-    let breachDraws = 0;
-    let flippedCount = 0;
-    for (let i = 0; i < ARENA2_VISUAL_PROPS.length; i++) {
-      const prop = ARENA2_VISUAL_PROPS[i];
-      if ((prop.sprite === 'cu_pipe' || prop.sprite === 'st_pipe') && resolveDeterministicPipeFlipX(prop) !== !!prop.flipX) {
-        flippedCount++;
-      }
-      const before = drawnBounds.length;
-      drawPipeWeatheringForProp(checkedCtx, prop);
-      const added = drawnBounds.length - before;
-      if (added > 0) {
-        weatheredProps++;
-        if (prop.sprite.includes('breach') || prop.sprite.includes('rupture')) breachDraws += added;
-        for (let j = before; j < drawnBounds.length; j++) {
-          const r = drawnBounds[j];
-          assert.ok(r.dx >= prop.x - 0.5 && r.dx + r.dw <= prop.x + prop.w + 0.5, `Stempel X poza rura ${prop.id}`);
-          assert.ok(r.dy >= prop.y - 0.5 && r.dy + r.dh <= prop.y + prop.h + 0.5, `Stempel Y poza rura ${prop.id}`);
-        }
-      }
-    }
-    assert.ok(weatheredProps >= 10, `pipeWeathering musi urozmaicac czesc rur (weatheredProps=${weatheredProps})`);
-    assert.ok(flippedCount >= 5, `resolveDeterministicPipeFlipX musi odbijac czesc prostych rur (flipped=${flippedCount})`);
-    assert.strictEqual(breachDraws, 0, 'ZERO stempli patyny na otworach wylomow breach/rupture');
-    assert.strictEqual(nanCount, 0, 'ZERO NaN w mistSprites/foregroundMist/pipeWeathering');
-    assert.strictEqual(spy.counts.non9ArgDrawImage, 0, 'Wylacznie 9-argumentowe ctx.drawImage');
-    assert.strictEqual(spy.counts.clip + spy.counts.rotate + spy.counts.createLinearGradient + spy.counts.createRadialGradient + spy.counts.createPattern + spy.getBadGpu(), 0, 'ZERO zakazanych operacji GPU');
-
-    // Weryfikacja naglowkow WebP wszystkich plikow rur w assets/arena2/
-    const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-    const pipeWebps = [
-      'kitbash_pipes_basic.webp', 'kitbash_pipes_damaged.webp', 'kitbash_pipes_fittings.webp',
-      'pipe_p1_h.webp', 'pipe_p1_v.webp', 'pipe_p1_fittings.webp',
-      'tunnel_closed_h.webp', 'tunnel_closed_v.webp', 'tunnel_elbows.webp', 'tunnel_caps_holes.webp'
-    ];
-    for (const fn of pipeWebps) {
-      const buf = fs.readFileSync(path.join(rootDir, 'assets', 'arena2', fn));
-      assert.strictEqual(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${fn}: brak naglowka RIFF`);
-      assert.strictEqual(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${fn}: brak sygnatury WEBP`);
-    }
-    console.log(`PASS: v8S mist (bg=${bgMistDraws}, fg=${fgMistDraws}), pipeWeathering (props=${weatheredProps}, flipped=${flippedCount}, breachDraws=0) i ${pipeWebps.length} WebP OK.`);
+    assert.ok(fgMistDraws >= 1 && fgMistDraws <= 7, `drawArena2ForegroundMist musi rysowac 1..7 klebow (${fgMistDraws})`);
+    for (let i = bgMistDraws; i < drawnAlphas.length; i++) assert.ok(drawnAlphas[i] <= 0.101, `FG mist alpha <= 0.10 (${drawnAlphas[i]})`);
+    assert.strictEqual(nanCount + spy.counts.non9ArgDrawImage + spy.counts.clip + spy.counts.rotate + spy.counts.createLinearGradient + spy.counts.createRadialGradient + spy.counts.createPattern + spy.getBadGpu(), 0);
   } finally {
     setArena2MistSpritesForTest(null);
-    setArena2WeatheringStampsForTest(null);
   }
+
+  // 29B. Naglowki WebP 6 nowych atlasow w KITBASH_ATLAS_URLS
+  for (const key of ['kitbash_breaches_top', 'kitbash_breaches_bot', 'kitbash_breaches_win', 'kitbash_endcaps', 'kitbash_decals_moss', 'kitbash_decals_details']) {
+    assert.ok(KITBASH_ATLAS_URLS[key], `Brak ${key} w KITBASH_ATLAS_URLS`);
+    const buf = fs.readFileSync(path.join(rootDir, KITBASH_ATLAS_URLS[key]));
+    assert.strictEqual(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${key}: RIFF`);
+    assert.strictEqual(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${key}: WEBP`);
+  }
+
+  // 29C. 9 nowych wyrw/okien ma pary FRONT+BACK, breachHoleNorm i 8 klatek; okna wylaczaja FLIR w otworze, dekoracje nie blokuja FLIR
+  for (const sid of ['breach_top_2', 'breach_top_3', 'breach_top_4', 'breach_bot_2', 'breach_bot_3', 'breach_bot_4', 'breach_win_1', 'breach_win_2', 'breach_win_3']) {
+    const def = KITBASH_SPRITES[sid];
+    assert.ok(def && def.backSprite === `${sid}_back` && KITBASH_SPRITES[def.backSprite], `${sid}: para FRONT+BACK`);
+    assert.strictEqual(KITBASH_SPRITE_ORDER.includes(def.backSprite), false, `${def.backSprite} poza KITBASH_SPRITE_ORDER`);
+    assert.ok(def.breachHoleNorm && def.breachHoleNorm.w > 0 && def.breachHoleNorm.h > 0, `${sid}: breachHoleNorm`);
+    for (const rot of [0, 90, 180, 270]) assert.ok(getKitbashSpriteFrame(def.backSprite, rot, false) && getKitbashSpriteFrame(def.backSprite, rot, true));
+  }
+  const winProp = [{ id: 'w1', sprite: 'breach_win_1', layer: 'foreground', x: 1000, y: 1000, w: 400, h: 200, rot: 0, flipX: false }];
+  assert.strictEqual(isPointOccludedByForegroundProps(1200, 1100, winProp), false, 'W oknie breach_win_1 termowizja OFF');
+  assert.strictEqual(isPointOccludedByForegroundProps(1040, 1100, winProp), true, 'Za scianka okna breach_win_1 termowizja ON');
+  assert.strictEqual(isPointOccludedByForegroundProps(1100, 1060, [{ id: 'd1', sprite: 'decal_moss_hang_1', layer: 'foreground', x: 1000, y: 1000, w: 200, h: 130, rot: 0, flipX: false }]), false, 'Dekoracja nie wlacza FLIR');
+
+  // 29D. Render okna FRONT+BACK + dekoracji (0 clip/rotate/badGpu, dekoracja rysowana PO rurze)
+  const mkImg = (w, h, src) => ({ naturalWidth: w, naturalHeight: h, width: w, height: h, complete: true, src });
+  setArena2PipeAssetsForTest({
+    kitbashBasic: mkImg(2016, 1933, 'assets/arena2/kitbash_pipes_basic.webp'),
+    kitbash_breaches_win: mkImg(1532, 2044, 'assets/arena2/kitbash_breaches_win.webp'),
+    kitbash_decals_moss: mkImg(1276, 2038, 'assets/arena2/kitbash_decals_moss.webp')
+  });
+  setArena2VisualPropsForTest([
+    { id: 'dec_first', sprite: 'decal_moss_top_1', layer: 'plan1', x: 200, y: 300, w: 218, h: 48, rot: 0, flipX: false },
+    { id: 'pipe_second', sprite: 'cu_pipe', layer: 'plan1', x: 180, y: 310, w: 332, h: 96, rot: 0, flipX: false },
+    { id: 'fg_win', sprite: 'breach_win_3', layer: 'foreground', x: 500, y: 400, w: 365, h: 113, rot: 0, flipX: false }
+  ], true);
+  const camV8T = { x: 0, y: 0, zoom: 1, viewWidth: 1920, viewHeight: 1080 };
+  const drawnSrcs = [];
+  const archSpy = makeGpuSpy();
+  const rawDraw = archSpy.ctx.drawImage;
+  archSpy.ctx.drawImage = (...a) => { drawnSrcs.push(a[0]?.src || ''); rawDraw(...a); };
+  drawArena2Architecture(archSpy.ctx, camV8T);
+  assert.strictEqual(archSpy.counts.clip + archSpy.counts.rotate + archSpy.counts.non9ArgDrawImage + archSpy.getBadGpu(), 0);
+  assert.deepStrictEqual(drawnSrcs, ['assets/arena2/kitbash_pipes_basic.webp', 'assets/arena2/kitbash_decals_moss.webp', 'assets/arena2/kitbash_breaches_win.webp']);
+  const fgWinSpy = makeGpuSpy();
+  arena2.draw(fgWinSpy.ctx, camV8T);
+  assert.strictEqual(fgWinSpy.counts.drawImage, 1);
+  assert.strictEqual(fgWinSpy.counts.clip + fgWinSpy.counts.rotate + fgWinSpy.counts.non9ArgDrawImage + fgWinSpy.getBadGpu(), 0);
+
+  // 29E. Podmiana wariantu w Edytorze Rur (identyczne x, y, w, h, rot, flipX, layer) + brak 6 surowych PNG
+  assert.ok(KITBASH_VARIANT_GROUPS.length >= 8 && getNextVariantSpriteId('cu_pipe', 1) === 'breach_win_1');
+  const testItem = addPropAtCameraCenter('cu_pipe');
+  Object.assign(testItem, { x: 777, y: 555, w: 420, h: 180, rot: 90, flipX: true, layer: 'foreground' });
+  assert.strictEqual(cycleSelectedPropVariant(1), true);
+  assert.strictEqual(testItem.sprite, 'breach_win_1');
+  assert.deepStrictEqual([testItem.x, testItem.y, testItem.w, testItem.h, testItem.rot, testItem.flipX, testItem.layer], [777, 555, 420, 180, 90, true, 'foreground']);
+  assert.strictEqual(exportArena2VisualPropsCode([testItem]).includes("sprite: 'breach_win_1'"), true);
+  deleteSelectedProp();
+  setArena2VisualPropsForTest(null);
+  clearArena2KitbashDraft();
+  for (const rawPng of ['1797423291857.png', '1797423242925.png', '1797423172010.png', '1797423206473.png', '1797423141710.png', '1797423090851.png']) {
+    assert.strictEqual(fs.existsSync(path.join(rootDir, rawPng)), false, `Usun ${rawPng}`);
+  }
+  console.log('PASS: v8T (mgla v8S OK, pipeWeathering usuniety, 6 atlasow WebP, 9 wyrw/okien FRONT+BACK, dekoracje, podmiana wariantu i brak surowych PNG).');
 }
 
 clearFlamethrowerState();
