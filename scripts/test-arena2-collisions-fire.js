@@ -221,7 +221,7 @@ console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelot
   assert.strictEqual(ARENA_2_LABYRINTH_V8.breaches.length, 6, 'Musi byc 6 przelotow >= 160 px');
   assert.strictEqual(ARENA_2_LABYRINTH_V8.tunnelSegments.length, 18, 'Musi byc 18 segmentow w 4 kanalach tunelowych');
   assert.strictEqual(ARENA_2_LABYRINTH_V8.valves, undefined, 'Stary system zaworow V1-V5 musi byc usuniety');
-  assert.strictEqual(ARENA_PLATFORMS.length, 95, 'Arena 2 v8 musi miec 95 bryl kolizji (1 + 21 + 6 + 29 + 38)');
+  assert.strictEqual(ARENA_PLATFORMS.length, 116, 'Arena 2 v8 musi miec 116 bryl kolizji (1 + 21 + 6 + 29 + 59)');
   assert.strictEqual(ARENA_PLATFORMS.some(p => p && (String(p.id || '').startsWith('VALVE_') || p.kind === 'valve_cover')), false, 'Brak obiektow VALVE_*');
   assert.strictEqual(ARENA_PLATFORMS.some(p => p && p.targetEffect && ['acid_drip', 'air_h', 'air_v'].includes(p.targetEffect.type)), false, 'Brak stref acid_drip/air_h/air_v');
   assert.strictEqual(arena2.onBulletHit, undefined, 'Brak onBulletHit dla zaworow na Arenie 2');
@@ -236,7 +236,7 @@ console.log('--- TEST 1: Struktura v8 (20 Plan 2, 28 Plan 1, 39 zlacz, 6 przelot
   assert.strictEqual(pipeH.length, 21);
   assert.strictEqual(pipeV.length, 6);
   assert.strictEqual(tunnelShells.length, 29);
-  assert.strictEqual(customPolys.length, 38);
+  assert.strictEqual(customPolys.length, 59);
 
   const deletedIds = [
     'TUNNEL_DW_E1_TOP', 'TUNNEL_DW_E1_RIGHT', 'TUNNEL_DW_E1_CORNER_BL',
@@ -272,10 +272,10 @@ console.log('--- TEST 2: Kolizja od spodu rur i scian kanalow (PIPE_01_H2, TUNNE
   assert.ok(pPipe.vy >= 0, 'Uderzenie od spodu PIPE_01_H2 (Y=296) musi wyzerowac vy');
   assert.ok(pPipe.y >= 294);
 
-  const pTunnel = makePlayer(340, 694, { vy: -7.0, isJumping: true, onGround: false });
+  const pTunnel = makePlayer(340, 687, { vy: -7.0, isJumping: true, onGround: false });
   checkPlayerPlatformLanding(pTunnel, 2400);
   assert.strictEqual(pTunnel.onGround, false);
-  assert.ok(pTunnel.vy >= 0, 'Strop kanalu DW-H1 (Y=680..696) musi blokowac przelot od spodu');
+  assert.ok(pTunnel.vy >= 0, 'Strop kanalu DW-H1 (Y=673..689) musi blokowac przelot od spodu');
   console.log('PASS: Rury Planu 1 i stropy tuneli blokuja przelot od spodu.');
 }
 
@@ -1106,9 +1106,9 @@ console.log('--- TEST 25 (Test B): Audyt nawijania/walkable 38 wielokatow oraz z
   const floorPl = ARENA_PLATFORMS.find(pl => pl && pl.id === 'FLOOR');
   assert.ok(floorPl && floorPl.x === 0 && floorPl.y === 2327 && floorPl.w === 4000 && floorPl.h === 80, 'FLOOR musi miec x=0, y=2327, w=4000, h=80');
 
-  // 25A. Audyt wszystkich 38 zamknietych wielokatow: CW (area2 < 0), 0 samoprzeciec, 0 duplikatow, kazda krawedz walkable na gornej stronie bryly
+  // 25A. Audyt wszystkich 59 zamknietych wielokatow: CW (area2 < 0), 0 samoprzeciec, 0 duplikatow, kazda krawedz walkable na gornej stronie bryly
   const closedPolys = ARENA_PLATFORMS.filter(pl => pl && pl.isClosedPolygon && Array.isArray(pl.polygon));
-  assert.strictEqual(closedPolys.length, 38, 'Arena 2 musi miec 38 zamknietych wielokatow');
+  assert.strictEqual(closedPolys.length, 59, 'Arena 2 musi miec 59 zamknietych wielokatow');
   for (const pl of closedPolys) {
     const poly = pl.polygon;
     const n = poly.length;

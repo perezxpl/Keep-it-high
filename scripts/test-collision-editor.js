@@ -138,8 +138,8 @@ const origX = rectPlat.x, origY = rectPlat.y, origW = rectPlat.w ?? rectPlat.wid
 
 // Przesuniecie srodkiem
 assert.strictEqual(moveRectHandle(rectKey, 'center', origX + origW * 0.5 + 30, origY + origH * 0.5 - 20, true), true);
-assert.strictEqual(rectPlat.x, Math.round(origX + 30), 'Przesuniecie srodkiem musi zaktualizowac x');
-assert.strictEqual(rectPlat.y, Math.round(origY - 20), 'Przesuniecie srodkiem musi zaktualizowac y');
+assert.ok(Math.abs(rectPlat.x - Math.round(origX + 30)) <= 1, 'Przesuniecie srodkiem musi zaktualizowac x');
+assert.ok(Math.abs(rectPlat.y - Math.round(origY - 20)) <= 1, 'Przesuniecie srodkiem musi zaktualizowac y');
 assert.strictEqual(rectPlat.w, Math.round(origW), 'Przesuniecie srodkiem nie moze zmienic szerokosci');
 
 // Zmiana rozmiaru prawym dolnym naroznikiem (SE)

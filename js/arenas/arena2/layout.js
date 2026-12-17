@@ -239,14 +239,14 @@ export const ARENA_2_LABYRINTH_V6 = ARENA_2_LABYRINTH_V8;
 // =========================================================================
 
 const V8_MERGED_HORIZONTAL_PIPES = [
-  { id: 'PIPE_01_H1', x: 0,    y: 240,  w: 596, h: 56 },
-  { id: 'PIPE_01_H2', x: 756,  y: 241,  w: 672, h: 55 },
+  { id: 'PIPE_01_H1', x: 0,    y: 241,  w: 605, h: 55 },
+  { id: 'PIPE_01_H2', x: 756,  y: 241,  w: 670, h: 58 },
   { id: 'PIPE_01_H3', x: 1567, y: 581,  w: 269, h: 50 },
-  { id: 'PIPE_02_H1', x: 140,  y: 1104, w: 576, h: 56 },
-  { id: 'PIPE_02_H2', x: 684,  y: 1380, w: 276, h: 56 },
+  { id: 'PIPE_02_H1', x: 140,  y: 1093, w: 580, h: 76 },
+  { id: 'PIPE_02_H2', x: 680,  y: 1371, w: 280, h: 72 },
   { id: 'PIPE_03_H1', x: 1240, y: 920,  w: 576, h: 56 },
   { id: 'PIPE_03_H2', x: 1976, y: 920,  w: 520, h: 56 },
-  { id: 'PIPE_04_H1', x: 1320, y: 1281, w: 439, h: 55 },
+  { id: 'PIPE_04_H1', x: 1311, y: 1281, w: 448, h: 55 },
   { id: 'PIPE_04_H2', x: 1923, y: 1584, w: 233, h: 49 },
   { id: 'PIPE_05_H1', x: 2299, y: 1284, w: 197, h: 55 },
   { id: 'PIPE_05_H2', x: 2313, y: 1720, w: 263, h: 57 },
@@ -256,9 +256,9 @@ const V8_MERGED_HORIZONTAL_PIPES = [
   { id: 'PIPE_08_H1', x: 2966, y: 1678, w: 453, h: 58 },
   { id: 'PIPE_08_H2', x: 3573, y: 2020, w: 263, h: 55 },
   { id: 'PIPE_08_H3', x: 2960, y: 2020, w: 360, h: 56 },
-  { id: 'PIPE_09_H1', x: 420,  y: 1620, w: 196, h: 56 },
-  { id: 'PIPE_09_H2', x: 776,  y: 1620, w: 184, h: 56 },
-  { id: 'PIPE_09_H3', x: 464,  y: 1880, w: 492, h: 56 },
+  { id: 'PIPE_09_H1', x: 420,  y: 1614, w: 201, h: 68 },
+  { id: 'PIPE_09_H2', x: 776,  y: 1613, w: 209, h: 69 },
+  { id: 'PIPE_09_H3', x: 464,  y: 1880, w: 523, h: 59 },
   { id: 'PIPE_10_H1', x: 2004, y: 179,  w: 399, h: 57 }
 ];
 
@@ -329,34 +329,34 @@ function makeCustomSolidPolygon({ id, customKind, arcStart = null, arcCtrl = nul
 }
 
 const V8_TUNNEL_COLLISION_RECTS = [
-  { id: 'TUNNEL_DW_H1_TOP_L',   x: 220,  y: 680,  w: 299, h: 16 },
-  { id: 'TUNNEL_DW_H1_TOP_R',   x: 683,  y: 673,  w: 140, h: 16 },
+  { id: 'TUNNEL_DW_H1_TOP_L',   x: 220,  y: 673,  w: 303, h: 16 },
+  { id: 'TUNNEL_DW_H1_TOP_R',   x: 672,  y: 673,  w: 151, h: 16 },
   { id: 'TUNNEL_DW_H1_BOT',     x: 220,  y: 864,  w: 606, h: 16 },
   { id: 'TUNNEL_DW_V1_LEFT',    x: 960,  y: 968,  w: 16,  h: 539 },
-  { id: 'TUNNEL_DW_V1_RIGHT_T', x: 1155, y: 968,  w: 16,  h: 207 },
-  { id: 'TUNNEL_DW_V1_RIGHT_B', x: 1155, y: 1343, w: 16,  h: 161 },
+  { id: 'TUNNEL_DW_V1_RIGHT_T', x: 1155, y: 968,  w: 16,  h: 176 },
+  { id: 'TUNNEL_DW_V1_RIGHT_B', x: 1155, y: 1361, w: 16,  h: 143 },
   { id: 'TUNNEL_DW_H2_TOP',     x: 1321, y: 1600, w: 399, h: 16 },
   { id: 'TUNNEL_DW_H2_BOT',     x: 1322, y: 1784, w: 398, h: 16 },
-  { id: 'TUNNEL_DSW_V1_LEFT',   x: 220,  y: 1469, w: 16,  h: 539 },
-  { id: 'TUNNEL_DSW_V1_RIGHT_T',x: 404,  y: 1467, w: 16,  h: 278 },
+  { id: 'TUNNEL_DSW_V1_LEFT',   x: 220,  y: 1478, w: 16,  h: 530 },
+  { id: 'TUNNEL_DSW_V1_RIGHT_T',x: 404,  y: 1479, w: 18,  h: 265 },
   { id: 'TUNNEL_DSW_V1_RIGHT_B',x: 404,  y: 1895, w: 16,  h: 112 },
-  { id: 'TUNNEL_DSW_H1_TOP_L',  x: 560,  y: 2118, w: 191, h: 16 },
-  { id: 'TUNNEL_DSW_H1_TOP_R',  x: 922,  y: 2120, w: 358, h: 16 },
+  { id: 'TUNNEL_DSW_H1_TOP_L',  x: 560,  y: 2118, w: 288, h: 16 },
+  { id: 'TUNNEL_DSW_H1_TOP_R',  x: 1008, y: 2120, w: 251, h: 16 },
   { id: 'TUNNEL_DSW_H1_BOT',    x: 554,  y: 2323, w: 724, h: 16 },
-  { id: 'TUNNEL_DC_H1_TOP_L',   x: 1920, y: 2120, w: 295, h: 16 },
-  { id: 'TUNNEL_DC_H1_TOP_R',   x: 2380, y: 2120, w: 224, h: 16 },
+  { id: 'TUNNEL_DC_H1_TOP_L',   x: 1914, y: 2120, w: 276, h: 16 },
+  { id: 'TUNNEL_DC_H1_TOP_R',   x: 2420, y: 2120, w: 184, h: 16 },
   { id: 'TUNNEL_DC_H1_BOT',     x: 1915, y: 2322, w: 684, h: 16 },
-  { id: 'TUNNEL_DC_V1_LEFT_T',  x: 2679, y: 1564, w: 17,  h: 136 },
-  { id: 'TUNNEL_DC_V1_LEFT_B',  x: 2680, y: 1860, w: 18,  h: 131 },
-  { id: 'TUNNEL_DC_V1_RIGHT',   x: 2864, y: 1562, w: 16,  h: 425 },
+  { id: 'TUNNEL_DC_V1_LEFT_T',  x: 2679, y: 1564, w: 16,  h: 79 },
+  { id: 'TUNNEL_DC_V1_LEFT_B',  x: 2680, y: 1901, w: 16,  h: 90 },
+  { id: 'TUNNEL_DC_V1_RIGHT',   x: 2864, y: 1573, w: 16,  h: 414 },
   { id: 'TUNNEL_DC_H2_TOP',     x: 3009, y: 1243, w: 731, h: 16 },
-  { id: 'TUNNEL_DC_H2_BOT_L',   x: 2993, y: 1418, w: 234, h: 16 },
-  { id: 'TUNNEL_DC_H2_BOT_R',   x: 3390, y: 1424, w: 345, h: 16 },
-  { id: 'TUNNEL_DE_H1_TOP',     x: 1840, y: 340,  w: 620, h: 16 },
-  { id: 'TUNNEL_DE_H1_BOT_L',   x: 1840, y: 524,  w: 275, h: 16 },
-  { id: 'TUNNEL_DE_H1_BOT_R',   x: 2300, y: 524,  w: 163, h: 16 },
-  { id: 'TUNNEL_DE_H2_TOP_L',   x: 2919, y: 740,  w: 241, h: 16 },
-  { id: 'TUNNEL_DE_H2_TOP_R',   x: 3320, y: 740,  w: 400, h: 32 },
+  { id: 'TUNNEL_DC_H2_BOT_L',   x: 2993, y: 1418, w: 203, h: 17 },
+  { id: 'TUNNEL_DC_H2_BOT_R',   x: 3418, y: 1424, w: 311, h: 16 },
+  { id: 'TUNNEL_DE_H1_TOP',     x: 1832, y: 340,  w: 628, h: 16 },
+  { id: 'TUNNEL_DE_H1_BOT_L',   x: 1834, y: 524,  w: 281, h: 16 },
+  { id: 'TUNNEL_DE_H1_BOT_R',   x: 2315, y: 520,  w: 148, h: 16 },
+  { id: 'TUNNEL_DE_H2_TOP_L',   x: 2919, y: 740,  w: 193, h: 16 },
+  { id: 'TUNNEL_DE_H2_TOP_R',   x: 3360, y: 744,  w: 360, h: 16 },
   { id: 'TUNNEL_DE_H2_BOT',     x: 2931, y: 924,  w: 789, h: 16 }
 ];
 
@@ -489,7 +489,7 @@ const V8_CUSTOM_COLLISIONS = [
   makeCustomSolidPolygon({
     id: 'custom_arc_28', customKind: 'arc',
     arcStart: { x: 2880, y: 1562 }, arcCtrl: { x: 2854, y: 1400 }, arcEnd: { x: 2993, y: 1424 }, arcSegments: 8, lineThickness: 12,
-    polygon: [ { x: 2874, y: 1563 }, { x: 2870, y: 1525 }, { x: 2871, y: 1492 }, { x: 2878, y: 1464 }, { x: 2891, y: 1443 }, { x: 2909, y: 1427 }, { x: 2932, y: 1418 }, { x: 2961, y: 1415 }, { x: 2994, y: 1418 }, { x: 2992, y: 1430 }, { x: 2961, y: 1427 }, { x: 2935, y: 1429 }, { x: 2915, y: 1437 }, { x: 2900, y: 1450 }, { x: 2889, y: 1469 }, { x: 2883, y: 1493 }, { x: 2882, y: 1524 }, { x: 2886, y: 1561 } ]
+    polygon: [ { x: 2865, y: 1572 }, { x: 2867, y: 1533 }, { x: 2871, y: 1492 }, { x: 2878, y: 1464 }, { x: 2891, y: 1443 }, { x: 2909, y: 1427 }, { x: 2932, y: 1418 }, { x: 2961, y: 1415 }, { x: 2994, y: 1418 }, { x: 2992, y: 1430 }, { x: 2961, y: 1427 }, { x: 2935, y: 1429 }, { x: 2915, y: 1437 }, { x: 2900, y: 1450 }, { x: 2889, y: 1469 }, { x: 2883, y: 1493 }, { x: 2882, y: 1524 }, { x: 2880, y: 1573 } ]
   }),
   makeCustomSolidPolygon({
     id: 'custom_arc_29', customKind: 'arc',
@@ -550,6 +550,111 @@ const V8_CUSTOM_COLLISIONS = [
     id: 'custom_line_45', customKind: 'line',
     lineStart: { x: 3240, y: 1790 }, lineEnd: { x: 3235, y: 1749 }, lineThickness: 12,
     polygon: [ { x: 3229, y: 1749 }, { x: 3241, y: 1749 }, { x: 3246, y: 1790 }, { x: 3234, y: 1790 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_3', customKind: 'line',
+    lineStart: { x: 1404, y: 2121 }, lineEnd: { x: 1761, y: 2125 }, lineThickness: 12,
+    polygon: [ { x: 1404, y: 2121 }, { x: 1761, y: 2125 }, { x: 1761, y: 2137 }, { x: 1404, y: 2133 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_6', customKind: 'line',
+    lineStart: { x: 2190, y: 2120 }, lineEnd: { x: 2238, y: 2111 }, lineThickness: 12,
+    polygon: [ { x: 2190, y: 2120 }, { x: 2238, y: 2111 }, { x: 2238, y: 2123 }, { x: 2190, y: 2132 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_7', customKind: 'line',
+    lineStart: { x: 1914, y: 2120 }, lineEnd: { x: 1879, y: 2113 }, lineThickness: 12,
+    polygon: [ { x: 1879, y: 2113 }, { x: 1914, y: 2120 }, { x: 1914, y: 2132 }, { x: 1879, y: 2125 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_8', customKind: 'line',
+    lineStart: { x: 1259, y: 2120 }, lineEnd: { x: 1300, y: 2109 }, lineThickness: 12,
+    polygon: [ { x: 1259, y: 2120 }, { x: 1300, y: 2109 }, { x: 1300, y: 2121 }, { x: 1259, y: 2132 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_9', customKind: 'line',
+    lineStart: { x: 761, y: 2103 }, lineEnd: { x: 796, y: 2104 }, lineThickness: 12,
+    polygon: [ { x: 761, y: 2103 }, { x: 796, y: 2104 }, { x: 796, y: 2116 }, { x: 761, y: 2115 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_10', customKind: 'line',
+    lineStart: { x: 556, y: 2103 }, lineEnd: { x: 654, y: 2103 }, lineThickness: 12,
+    polygon: [ { x: 556, y: 2103 }, { x: 654, y: 2103 }, { x: 654, y: 2115 }, { x: 556, y: 2115 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_11', customKind: 'line',
+    lineStart: { x: 422, y: 1479 }, lineEnd: { x: 453, y: 1479 }, lineThickness: 24,
+    polygon: [ { x: 422, y: 1479 }, { x: 453, y: 1479 }, { x: 453, y: 1503 }, { x: 422, y: 1503 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_13', customKind: 'line',
+    lineStart: { x: 220, y: 1478 }, lineEnd: { x: 197, y: 1478 }, lineThickness: 24,
+    polygon: [ { x: 197, y: 1478 }, { x: 220, y: 1478 }, { x: 220, y: 1502 }, { x: 197, y: 1502 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_14', customKind: 'line',
+    lineStart: { x: 523, y: 673 }, lineEnd: { x: 548, y: 657 }, lineThickness: 12,
+    polygon: [ { x: 523, y: 673 }, { x: 548, y: 657 }, { x: 548, y: 669 }, { x: 523, y: 685 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_15', customKind: 'line',
+    lineStart: { x: 672, y: 673 }, lineEnd: { x: 658, y: 658 }, lineThickness: 12,
+    polygon: [ { x: 652, y: 658 }, { x: 664, y: 658 }, { x: 678, y: 673 }, { x: 666, y: 673 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_16', customKind: 'line',
+    lineStart: { x: 1164, y: 1146 }, lineEnd: { x: 1180, y: 1193 }, lineThickness: 24,
+    polygon: [ { x: 1152, y: 1146 }, { x: 1176, y: 1146 }, { x: 1192, y: 1193 }, { x: 1168, y: 1193 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_17', customKind: 'line',
+    lineStart: { x: 1163, y: 1361 }, lineEnd: { x: 1180, y: 1311 }, lineThickness: 16,
+    polygon: [ { x: 1172, y: 1311 }, { x: 1188, y: 1311 }, { x: 1171, y: 1361 }, { x: 1155, y: 1361 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_18', customKind: 'line',
+    lineStart: { x: 2420, y: 2121 }, lineEnd: { x: 2368, y: 2106 }, lineThickness: 12,
+    polygon: [ { x: 2368, y: 2106 }, { x: 2420, y: 2121 }, { x: 2420, y: 2133 }, { x: 2368, y: 2118 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_19', customKind: 'line',
+    lineStart: { x: 3419, y: 1424 }, lineEnd: { x: 3359, y: 1448 }, lineThickness: 12,
+    polygon: [ { x: 3359, y: 1448 }, { x: 3419, y: 1424 }, { x: 3419, y: 1436 }, { x: 3359, y: 1460 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_20', customKind: 'line',
+    lineStart: { x: 3194, y: 1421 }, lineEnd: { x: 3249, y: 1445 }, lineThickness: 12,
+    polygon: [ { x: 3194, y: 1421 }, { x: 3249, y: 1445 }, { x: 3249, y: 1457 }, { x: 3194, y: 1433 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_21', customKind: 'line',
+    lineStart: { x: 3358, y: 743 }, lineEnd: { x: 3298, y: 727 }, lineThickness: 16,
+    polygon: [ { x: 3298, y: 727 }, { x: 3358, y: 743 }, { x: 3358, y: 759 }, { x: 3298, y: 743 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_22', customKind: 'line',
+    lineStart: { x: 3109, y: 742 }, lineEnd: { x: 3171, y: 730 }, lineThickness: 16,
+    polygon: [ { x: 3109, y: 742 }, { x: 3171, y: 730 }, { x: 3171, y: 746 }, { x: 3109, y: 758 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_23', customKind: 'line',
+    lineStart: { x: 2314, y: 520 }, lineEnd: { x: 2258, y: 542 }, lineThickness: 12,
+    polygon: [ { x: 2258, y: 542 }, { x: 2314, y: 520 }, { x: 2314, y: 532 }, { x: 2258, y: 554 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_24', customKind: 'line',
+    lineStart: { x: 2113, y: 525 }, lineEnd: { x: 2161, y: 543 }, lineThickness: 12,
+    polygon: [ { x: 2113, y: 525 }, { x: 2161, y: 543 }, { x: 2161, y: 555 }, { x: 2113, y: 537 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_26', customKind: 'line',
+    lineStart: { x: 1679, y: 1597 }, lineEnd: { x: 1691, y: 1568 }, lineThickness: 48,
+    polygon: [ { x: 1667, y: 1568 }, { x: 1715, y: 1568 }, { x: 1703, y: 1597 }, { x: 1655, y: 1597 } ]
+  }),
+  makeCustomSolidPolygon({
+    id: 'custom_line_27', customKind: 'line',
+    lineStart: { x: 1679, y: 1799 }, lineEnd: { x: 1691, y: 1834 }, lineThickness: 48,
+    polygon: [ { x: 1655, y: 1799 }, { x: 1703, y: 1799 }, { x: 1715, y: 1834 }, { x: 1667, y: 1834 } ]
   })
 ];
 
@@ -712,10 +817,10 @@ export const ARENA_2_CONFIG = {
   mainDeckY: 2327,
   spawns: [
     { x: 260,  y: 240 - 72,  facing: 1 },
-    { x: 340,  y: 1104 - 72, facing: 1 },
+    { x: 170,  y: 1093 - 72, facing: 1 },
     { x: 1120, y: 240 - 72,  facing: 1 },
     { x: 1520, y: 920 - 72,  facing: 1 },
-    { x: 1600, y: 2327 - 72, facing: -1 },
+    { x: 1350, y: 2327 - 72, facing: -1 },
     { x: 3100, y: 340 - 72,  facing: -1 },
     { x: 3520, y: 740 - 72,  facing: -1 },
     { x: 3640, y: 2327 - 72, facing: -1 }
