@@ -179,7 +179,7 @@ export const ARENA2_VISUAL_PROPS = [
   { id: 'prop_234', name: 'P1 Mufa Miedz (kopia) (kopia) (kopia)', sprite: 'cu_collar_riveted', layer: 'foreground', x: 788, y: 656, w: 91, h: 231, rot: 180, flipX: false },
   { id: 'prop_235', name: 'P1 Mufa Miedz (kopia) (kopia) (kopia) (kopia)', sprite: 'cu_collar_riveted', layer: 'foreground', x: 329, y: 652, w: 91, h: 231, rot: 180, flipX: false },
   { id: 'prop_237', name: 'P1 Koncowka Kolnierz', sprite: 'endcap_flange', layer: 'plan1', x: 1393, y: 1560, w: 356, h: 283, rot: 0, flipX: false },
-  { id: 'prop_238', name: 'P1 Miedz Peknieta (kopia)', sprite: 'endcap_torn_1', layer: 'foreground', x: 1571, y: 2104, w: 237, h: 239, rot: 0, flipX: false },
+  { id: 'prop_238', name: 'P1 Miedz Peknieta (kopia)', sprite: 'endcap_torn_1', layer: 'foreground', x: 1571, y: 2104, w: 218, h: 232, rot: 0, flipX: false },
   { id: 'prop_239', name: 'P1 Koncowka Wgnieciona', sprite: 'endcap_crushed', layer: 'plan1', x: 3555, y: 1230, w: 208, h: 223, rot: 0, flipX: false },
   { id: 'prop_240', name: 'P1 Mech Gora 3', sprite: 'decal_moss_top_3', layer: 'foreground', x: 3495, y: 1230, w: 90, h: 230, rot: 90, flipX: false },
   { id: 'prop_241', name: 'P1 Pnacza Zwis 2', sprite: 'decal_moss_hang_2', layer: 'foreground', x: 3308, y: 1232, w: 337, h: 185, rot: 0, flipX: false },
@@ -298,7 +298,10 @@ export const ARENA2_VISUAL_PROPS = [
   { id: 'prop_387', name: 'P1 Koncowka Zaslepka', sprite: 'endcap_blind', layer: 'plan1', x: 446, y: 1863, w: 89, h: 92, rot: 0, flipX: true },
   { id: 'prop_388', name: 'P1 Grynszpan 2', sprite: 'decal_patina_2', layer: 'plan1', x: 491, y: 1874, w: 146, h: 71, rot: 0, flipX: false },
   { id: 'prop_389', name: 'P1 Grynszpan 2 (kopia)', sprite: 'decal_patina_1', layer: 'plan1', x: 797, y: 1879, w: 146, h: 71, rot: 0, flipX: false },
-  { id: 'prop_390', name: 'P1 Zwis Prosty 2', sprite: 'decal_moss_flat_2', layer: 'plan1', x: 559, y: 1873, w: 312, h: 151, rot: 0, flipX: false }
+  { id: 'prop_390', name: 'P1 Zwis Prosty 2', sprite: 'decal_moss_flat_2', layer: 'plan1', x: 559, y: 1873, w: 312, h: 151, rot: 0, flipX: false },
+  { id: 'prop_391', name: 'P1 Lata Mchu 1', sprite: 'decal_moss_patch_1', layer: 'foreground', x: 1464, y: 2234, w: 188, h: 90, rot: 180, flipX: false },
+  { id: 'prop_392', name: 'P1 Lata Mchu 1 (kopia)', sprite: 'decal_moss_patch_2', layer: 'foreground', x: 2102, y: 2245, w: 214, h: 90, rot: 180, flipX: false },
+  { id: 'prop_393', name: 'P1 Lata Mchu 1 (kopia) (kopia)', sprite: 'decal_moss_patch_2', layer: 'foreground', x: 2271, y: 2251, w: 214, h: 90, rot: 0, flipX: false }
 ];
 
 export const arena2KitbashState = {
