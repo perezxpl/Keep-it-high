@@ -357,7 +357,7 @@ const V8_TUNNEL_COLLISION_RECTS = [
   { id: 'TUNNEL_DE_H1_BOT_R',   x: 2315, y: 520,  w: 148, h: 16 },
   { id: 'TUNNEL_DE_H2_TOP_L',   x: 2919, y: 740,  w: 193, h: 16 },
   { id: 'TUNNEL_DE_H2_TOP_R',   x: 3360, y: 744,  w: 360, h: 16 },
-  { id: 'TUNNEL_DE_H2_BOT',     x: 2857, y: 924,  w: 863, h: 16 }
+  { id: 'TUNNEL_DE_H2_BOT',     x: 2944, y: 924,  w: 776, h: 16 }
 ];
 
 const V8_CUSTOM_COLLISIONS = [
@@ -469,7 +469,7 @@ const V8_CUSTOM_COLLISIONS = [
   makeCustomSolidPolygon({
     id: 'custom_arc_24', customKind: 'arc',
     arcStart: { x: 2585, y: 640 }, arcCtrl: { x: 2570, y: 949 }, arcEnd: { x: 2944, y: 930 }, arcSegments: 8, lineThickness: 12,
-    polygon: [ { x: 2591, y: 640 }, { x: 2593, y: 711 }, { x: 2607, y: 772 }, { x: 2633, y: 822 }, { x: 2671, y: 862 }, { x: 2721, y: 893 }, { x: 2783, y: 913 }, { x: 2857, y: 924 }, { x: 2935, y: 928 }, { x: 2944, y: 936 }, { x: 2859, y: 935 }, { x: 2780, y: 925 }, { x: 2716, y: 904 }, { x: 2663, y: 872 }, { x: 2624, y: 829 }, { x: 2596, y: 776 }, { x: 2581, y: 713 }, { x: 2579, y: 640 } ]
+    polygon: [ { x: 2591, y: 640 }, { x: 2593, y: 711 }, { x: 2607, y: 772 }, { x: 2633, y: 822 }, { x: 2671, y: 862 }, { x: 2721, y: 893 }, { x: 2783, y: 913 }, { x: 2857, y: 924 }, { x: 2940, y: 923 }, { x: 2938, y: 939 }, { x: 2859, y: 935 }, { x: 2780, y: 925 }, { x: 2716, y: 904 }, { x: 2663, y: 872 }, { x: 2624, y: 829 }, { x: 2596, y: 776 }, { x: 2581, y: 713 }, { x: 2579, y: 640 } ]
   }),
   makeCustomSolidPolygon({
     id: 'custom_arc_25', customKind: 'arc',
