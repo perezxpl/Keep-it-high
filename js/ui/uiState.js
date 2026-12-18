@@ -3,7 +3,7 @@
 // =============================================================================
 
 export const SETTINGS_STORAGE_KEY = 'keep_it_high_settings_v1';
-export const CLASS_APPEARANCES_STORAGE_KEY = 'keep_it_high_class_appearances_v1';
+export const LEGACY_CLASS_APPEARANCES_STORAGE_KEY = 'keep_it_high_class_appearances_v1';
 export const APPEARANCE_STORAGE_KEY = 'keep_it_high_appearance_v1';
 
 export const DEFAULT_SETTINGS = {
@@ -31,27 +31,8 @@ export const DEFAULT_SETTINGS = {
   debugColliders: false
 };
 
-export const DEFAULT_CLASS_APPEARANCES = {
-  RAPTOR: {
-    hairStyle: 'buzzcut',
-    hairColor: '#18181b',
-    beardStyle: 'clean',
-    beardColor: '#18181b',
-    headgearStyle: 'none',
-    headgearColor: '#18181b',
-    maskStyle: 'none',
-    maskColor: '#18181b',
-    neckStyle: 'none',
-    torsoStyle: 'short_sleeve',
-    torsoColor: '#10b981', // lekki zielonkawy zwiadowca
-    pantsStyle: 'cargo_long',
-    pantsColor: '#18181b',
-    shoesStyle: 'combat_boots',
-    shoesColor: '#18181b',
-    jetpackStyle: 'classic',
-    jetpackColor: '#10b981'
-  },
-  STRIKER: {
+export const DEFAULT_GENDER_APPEARANCES = {
+  male: {
     hairStyle: 'spiky',
     hairColor: '#18181b',
     beardStyle: 'stubble',
@@ -62,7 +43,7 @@ export const DEFAULT_CLASS_APPEARANCES = {
     maskColor: '#18181b',
     neckStyle: 'dogtags',
     torsoStyle: 'short_sleeve',
-    torsoColor: '#0284c7', // taktyczny niebieski
+    torsoColor: '#0284c7',
     pantsStyle: 'cargo_long',
     pantsColor: '#0f172a',
     shoesStyle: 'combat_boots',
@@ -70,26 +51,34 @@ export const DEFAULT_CLASS_APPEARANCES = {
     jetpackStyle: 'classic',
     jetpackColor: '#00e5ff'
   },
-  ENFORCER: {
-    hairStyle: 'buzzcut',
-    hairColor: '#18181b',
-    beardStyle: 'full_beard',
-    beardColor: '#18181b',
-    headgearStyle: 'marcus_bandana',
-    headgearColor: '#18181b',
+  female: {
+    hairStyle: 'ponytail',
+    hairColor: '#3b2314',
+    beardStyle: 'clean',
+    beardColor: '#3b2314',
+    headgearStyle: 'none',
+    headgearColor: '#1e293b',
     maskStyle: 'none',
     maskColor: '#18181b',
-    neckStyle: 'heavy_chain',
-    torsoStyle: 'sleeveless',
-    torsoColor: '#b91c1c', // bojowa czerwień kolosa
+    neckStyle: 'dogtags',
+    torsoStyle: 'short_sleeve',
+    torsoColor: '#0284c7',
     pantsStyle: 'cargo_long',
-    pantsColor: '#111827',
-    shoesStyle: 'heavy_buckle_boots',
-    shoesColor: '#09090b',
+    pantsColor: '#0f172a',
+    shoesStyle: 'combat_boots',
+    shoesColor: '#18181b',
     jetpackStyle: 'classic',
-    jetpackColor: '#ef4444'
+    jetpackColor: '#00e5ff'
   }
 };
+
+export const GENDER_STORAGE_KEY = 'keep_it_high_gender_v1';
+export const GENDER_APPEARANCES_STORAGE_KEY = 'keep_it_high_gender_appearances_v1';
+
+/** Normalizuje dowolna wartosc (takze stare classId) do 'male' | 'female'. Stare klasy -> 'male'. */
+export function toGenderId(raw) {
+  return String(raw || '').trim().toLowerCase() === 'female' ? 'female' : 'male';
+}
 
 export const BRIEFING_ARENAS = [
   {
@@ -145,15 +134,14 @@ export const BRIEFING_ARENAS = [
 export function createInitialUiState() {
   return {
     settings: { ...DEFAULT_SETTINGS },
-    classAppearances: {
-      RAPTOR: { ...DEFAULT_CLASS_APPEARANCES.RAPTOR },
-      STRIKER: { ...DEFAULT_CLASS_APPEARANCES.STRIKER },
-      ENFORCER: { ...DEFAULT_CLASS_APPEARANCES.ENFORCER }
+    genderAppearances: {
+      male: { ...DEFAULT_GENDER_APPEARANCES.male },
+      female: { ...DEFAULT_GENDER_APPEARANCES.female }
     },
-    activeCreatorClass: 'RAPTOR',
-    creatorView: 'class_select',
-    appearance: { ...DEFAULT_CLASS_APPEARANCES.RAPTOR },
-    selectedClassId: 'RAPTOR',
+    activeCreatorGender: 'male',
+    creatorView: 'editor',
+    appearance: { ...DEFAULT_GENDER_APPEARANCES.male },
+    selectedGender: 'male',
     callbacks: null,
     isInitialized: false,
     briefingArenas: BRIEFING_ARENAS.map(a => ({ ...a })),

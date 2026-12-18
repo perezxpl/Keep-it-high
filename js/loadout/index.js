@@ -11,6 +11,8 @@ export {
   VALID_SLOT2_WEAPONS,
   VALID_THROWABLES,
   normalizeLoadoutClassId,
+  normalizeLoadoutGender,
+  VALID_LOADOUT_GENDERS,
   normalizeLoadoutSlots,
   normalizeThrowableId,
   createPendingLoadoutSpec,

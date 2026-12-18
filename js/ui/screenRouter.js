@@ -14,7 +14,7 @@ import { onEnterPausedState, onLeavePausedState, initPauseMenu } from './pauseMe
 import { ensureLobbyServerProbe, stopLobbyPingProbe } from '../networkWebSocket.js';
 import { isNetworkActive } from '../network/state.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
-import { openCreatorClassEditor, stopCreatorPreview } from './creatorUI.js';
+import { openCreatorGenderEditor, stopCreatorPreview } from './creatorUI.js';
 
 export function syncUI(ui, gameState) {
   const menuEl = document.getElementById('main-menu-overlay');
@@ -135,7 +135,7 @@ export function syncUI(ui, gameState) {
       if (creatorEl) creatorEl.style.display = 'flex';
       if (hudPauseBtn) hudPauseBtn.style.display = 'none';
       initAllCreatorTiles(ui);
-      openCreatorClassEditor(ui, ui.activeCreatorClass || 'RAPTOR');
+      openCreatorGenderEditor(ui, ui.selectedGender || 'male');
       break;
 
     case 'ARMORY':
@@ -226,7 +226,7 @@ export function bindMenuAndPauseDOM(ui) {
     btn.addEventListener('mouseenter', () => playUiHover());
     btn.addEventListener('click', () => {
       playUiClick();
-      const op = btn.dataset.menuOp;
+      const op = btn.dataset.menuGender;
       if (op) {
         selectBriefingOperator(ui, op);
         updateMainMenuOperatorPreview(ui);

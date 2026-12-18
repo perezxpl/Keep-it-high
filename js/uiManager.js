@@ -11,7 +11,7 @@ import {
   playTestTone
 } from './audio/index.js';
 import {
-  DEFAULT_CLASS_APPEARANCES,
+  DEFAULT_GENDER_APPEARANCES,
   createInitialUiState,
   bindQuickTap
 } from './ui/uiState.js';
@@ -82,12 +82,12 @@ import {
   loadAppearance,
   saveAppearance,
   applyAppearance,
+  applyAppearanceForGender,
   applyAppearanceForClass,
-  selectClass,
+  selectGender,
   updatePersonalGearTabUI,
-  showCreatorClassSelectView,
-  openCreatorClassEditor,
-  switchCreatorClass,
+  openCreatorGenderEditor,
+  switchCreatorGender,
   renderCurrentCreatorTabTiles,
   switchCreatorTab,
   startCreatorPreview,
@@ -109,7 +109,7 @@ import {
 import { getBotDifficulty, getBotCount, isBotEnabled } from './bot.js';
 
 export {
-  DEFAULT_CLASS_APPEARANCES,
+  DEFAULT_GENDER_APPEARANCES,
   playUiClick,
   playUiHover,
   playUiPause,
@@ -144,7 +144,11 @@ export const uiManager = {
   // Wygląd i personalizacja postaci
   loadAppearance() { return loadAppearance(this); },
   saveAppearance() { return saveAppearance(this); },
-  applyAppearance(classId = this.activeCreatorClass) { return applyAppearance(this, classId); },
+  applyAppearance(genderId = this.activeCreatorGender) { return applyAppearance(this, genderId); },
+  applyAppearanceForGender(genderId, targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {
+    return applyAppearanceForGender(this, genderId, targetPlayer);
+  },
+  // Adapter wsteczny dla starego kodu przekazujacego classId (patrz creatorUI.applyAppearanceForClass)
   applyAppearanceForClass(classId, targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {
     return applyAppearanceForClass(this, classId, targetPlayer);
   },
@@ -158,13 +162,13 @@ export const uiManager = {
   syncSettingsChips() { return syncSettingsChips(); },
   switchTab(tabName) { return switchTab(tabName); },
 
-  // Klasy, areny i odprawa taktyczna
-  selectClass(classId) { return selectClass(this, classId); },
+  // Plec, areny i odprawa taktyczna
+  selectGender(genderId) { return selectGender(this, genderId); },
   updateMpArenaUI(arenaId) { return updateMpArenaUI(arenaId); },
   updateArenaSelectUI(arenaId) { return updateArenaSelectUI(this, arenaId); },
   syncBriefingUI() { return syncBriefingUI(this); },
   switchBriefingTab(tabId = 'match') { return switchBriefingTab(tabId); },
-  selectBriefingOperator(classId) { return selectBriefingOperator(this, classId); },
+  selectBriefingOperator(genderId) { return selectBriefingOperator(this, genderId); },
   updateMainMenuOperatorPreview() { return updateMainMenuOperatorPreview(this); },
   syncBotCountUI(count = getBotCount()) { return syncBotCountUI(count); },
   syncBotDiffUI(diff = getBotDifficulty()) { return syncBotDiffUI(diff); },
@@ -217,9 +221,8 @@ export const uiManager = {
   syncCreatorJetpackSelectionUI() { return syncCreatorJetpackSelectionUI(this); },
   renderCreatorJetpackTiles() { return renderCreatorJetpackTiles(this); },
   updatePersonalGearTabUI() { return updatePersonalGearTabUI(this); },
-  showCreatorClassSelectView() { return showCreatorClassSelectView(this); },
-  openCreatorClassEditor(classId = 'RAPTOR') { return openCreatorClassEditor(this, classId); },
-  switchCreatorClass(classId = 'RAPTOR', playSound = true) { return switchCreatorClass(this, classId, playSound); },
+  openCreatorGenderEditor(genderId = 'male') { return openCreatorGenderEditor(this, genderId); },
+  switchCreatorGender(genderId = 'male', playSound = true) { return switchCreatorGender(this, genderId, playSound); },
   syncAllCreatorSelectionsUI() { return syncAllCreatorSelectionsUI(this); },
   renderCurrentCreatorTabTiles() { return renderCurrentCreatorTabTiles(this); },
   renderAllCreatorTiles() { return renderAllCreatorTiles(this); },

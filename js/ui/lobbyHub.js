@@ -30,7 +30,7 @@ import { bindQuickTap } from './uiState.js';
 import { openRanksModal } from './ranksUI.js';
 import { saveSettings, syncFormControls } from './settingsUI.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
-import { openCreatorClassEditor, stopCreatorPreview } from './creatorUI.js';
+import { openCreatorGenderEditor, stopCreatorPreview } from './creatorUI.js';
 import { selectBriefingOperator, syncDeathmatchUI, updateMainMenuOperatorPreview } from './briefingUI.js';
 import { toggleFullscreen, syncFullscreenButtonsUI } from './fullscreen.js';
 import { networkState } from '../network/state.js';
@@ -164,7 +164,7 @@ function mountCreatorIntoLobby(ui) {
   }
   if (ui) {
     initAllCreatorTiles(ui);
-    openCreatorClassEditor(ui, ui.selectedClassId || ui.activeCreatorClass || 'STRIKER');
+    openCreatorGenderEditor(ui, ui.selectedGender || ui.activeCreatorGender || 'male');
   }
 }
 
@@ -468,7 +468,7 @@ function startQuickMatchFlow(ui) {
   applyLobbyModeToEngine(ui, lobbyHubState.quickMode);
   enforceOpenMatchBotDifficulty();
   const chosenArenaId = pickRandomActiveArenaId();
-  const classId = (ui && ui.selectedClassId) || window.player?.currentClass?.id || 'STRIKER';
+  const genderId = (ui && ui.selectedGender) || window.player?.gender || 'male';
   const gameMode = normalizeActiveGameMode(lobbyHubState.quickMode).toLowerCase();
 
   if (lobbyHubState.quickSource === 'bots') {
@@ -476,7 +476,7 @@ function startQuickMatchFlow(ui) {
     if (getBotCount() < 1) setBotCount(lobbyHubState.quickBotCount || 3);
     if (typeof syncDevBotButtonUI === 'function') syncDevBotButtonUI();
     if (ui && ui.callbacks && typeof ui.callbacks.onSelectArena === 'function') {
-      ui.callbacks.onSelectArena(chosenArenaId, classId);
+      ui.callbacks.onSelectArena(chosenArenaId, genderId);
     }
     return;
   }
@@ -510,7 +510,7 @@ function startQuickMatchFlow(ui) {
         bStatus.textContent = 'Serwer offline — uruchamianie bitwy z botami AI...';
       }
       if (ui && ui.callbacks && typeof ui.callbacks.onSelectArena === 'function') {
-        ui.callbacks.onSelectArena(chosenArenaId, classId);
+        ui.callbacks.onSelectArena(chosenArenaId, genderId);
       }
     }
   });
@@ -528,7 +528,7 @@ function startCustomRoomMatch(ui) {
     enforceOpenMatchBotDifficulty();
   }
   const arenaId = normalizeLobbyArenaId(wsState?.connected && wsState.arenaId ? wsState.arenaId : lobbyHubState.roomArenaId);
-  const classId = (ui && ui.selectedClassId) || window.player?.currentClass?.id || 'STRIKER';
+  const genderId = (ui && ui.selectedGender) || window.player?.gender || 'male';
 
   if (networkState && networkState.conn && networkState.isConnected) {
     try { networkState.conn.send({ type: 'start_game' }); } catch (_) {}
@@ -538,7 +538,7 @@ function startCustomRoomMatch(ui) {
     return;
   }
   if (ui && ui.callbacks && typeof ui.callbacks.onSelectArena === 'function') {
-    ui.callbacks.onSelectArena(arenaId, classId);
+    ui.callbacks.onSelectArena(arenaId, genderId);
   }
 }
 
@@ -643,7 +643,7 @@ export function initLobbyHub(ui) {
   document.querySelectorAll('.lobby-op-chip').forEach((btn) => {
     btn.addEventListener('mouseenter', () => playUiHover());
     btn.addEventListener('click', () => {
-      const cls = btn.dataset.opClass;
+      const cls = btn.dataset.opGender;
       if (!cls) return;
       playUiClick();
       selectBriefingOperator(ui, cls);

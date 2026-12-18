@@ -7,7 +7,6 @@
 // =============================================================================
 
 import { playUiClick, playUiHover, playUiResume } from '../audio/index.js';
-import { CLASSES } from '../classes/index.js';
 import { deathmatchState, DEATHMATCH_MODES, TEAMS } from '../deathmatch/index.js';
 import { isZombieModeActive, zombieState } from '../zombie/index.js';
 import { getActiveBots } from '../bot.js';
@@ -23,7 +22,8 @@ import {
   getPendingMatchLoadout,
   clearPendingMatchLoadout,
   createPendingLoadoutSpec,
-  normalizeLoadoutClassId
+  normalizeLoadoutClassId,
+  normalizeLoadoutGender
 } from '../loadout/index.js';
 import { syncFormControls, switchTab as switchSettingsTab } from './settingsUI.js';
 import { bindQuickTap } from './uiState.js';
@@ -392,11 +392,13 @@ export function renderPauseScoreboard() {
 
 function getLivePlayerSpec(p) {
   const stored = getStoredLoadout();
-  const classId = normalizeLoadoutClassId(p?.currentClass?.id || p?.selectedClass || 'STRIKER');
+  const classId = normalizeLoadoutClassId();
+  const gender = normalizeLoadoutGender(p?.gender);
   const slots = Array.isArray(p?.loadout?.pocket1?.slots) ? p.loadout.pocket1.slots : stored.pocket1.slots;
   const throwId = p?.loadout?.pocket2?.throwables?.[0] || stored.pocket2?.throwables?.[0] || 'GRENADE';
   return {
     classId,
+    gender,
     slots: [slots[0] || 'AK47', slots[1] || 'GLOCK', slots[2] || 'KNIFE'],
     throwableId: throwId === 'MOLOTOV' ? 'MOLOTOV' : 'GRENADE'
   };
@@ -404,7 +406,7 @@ function getLivePlayerSpec(p) {
 
 function isPendingDifferentFromLive(liveSpec, pendingSpec) {
   if (!pendingSpec) return false;
-  if (pendingSpec.classId !== liveSpec.classId) return true;
+  if (pendingSpec.gender !== liveSpec.gender) return true;
   if (pendingSpec.throwableId !== liveSpec.throwableId) return true;
   for (let i = 0; i < 3; i++) {
     if ((pendingSpec.slots[i] || '') !== (liveSpec.slots[i] || '')) return true;
@@ -422,22 +424,22 @@ export function renderPauseLoadoutTab() {
   const selectedSpec = pendingSpec || createPendingLoadoutSpec(p);
   const hasQueuedChange = !!pendingSpec && isPendingDifferentFromLive(liveSpec, pendingSpec);
 
-  const classCardsMeta = [
-    { id: 'RAPTOR', title: 'RAPTOR', tag: 'ZWIAD // JETPACK', hp: CLASSES?.RAPTOR?.stats?.hp || 100 },
-    { id: 'STRIKER', title: 'STRIKER', tag: 'SZTURM // ROCKET BOOTS', hp: CLASSES?.STRIKER?.stats?.hp || 100 },
-    { id: 'ENFORCER', title: 'ENFORCER', tag: 'KOLOS // KINETIC PISTONS', hp: CLASSES?.ENFORCER?.stats?.hp || 140 }
+  const genderCardsMeta = [
+    { id: 'male', title: 'MĘŻCZYZNA', tag: 'OPERATOR // JETPACK' },
+    { id: 'female', title: 'KOBIETA', tag: 'OPERATOR // JETPACK' }
   ];
+  const genderLabel = (g) => (g === 'female' ? 'KOBIETA' : 'MĘŻCZYZNA');
 
-  const queuePreview = `${selectedSpec.classId} · ${getWeaponShortName(selectedSpec.slots[0], 'slot0')} + ${getWeaponShortName(selectedSpec.slots[1], 'slot1')} + ${getWeaponShortName(selectedSpec.slots[2], 'slot2')} + ${getWeaponShortName(selectedSpec.throwableId, 'pocket2')}`;
+  const queuePreview = `${genderLabel(selectedSpec.gender)} · ${getWeaponShortName(selectedSpec.slots[0], 'slot0')} + ${getWeaponShortName(selectedSpec.slots[1], 'slot1')} + ${getWeaponShortName(selectedSpec.slots[2], 'slot2')} + ${getWeaponShortName(selectedSpec.throwableId, 'pocket2')}`;
   const deadSuffix = (p && p.isDead) ? ' (ODRODZENIE W TOKU — NAŁOŻY SIĘ PRZY RESPAWNIE)' : '';
   const statusBanner = hasQueuedChange
     ? `<div class="pause-loadout-banner is-pending" id="pause-loadout-status">
-         <strong>ZMIANA KLASY I BRONI ZOSTANIE ZASTOSOWANA PO NASTĘPNYM RESPAWNIE${deadSuffix}</strong>
+         <strong>ZMIANA POSTACI I BRONI ZOSTANIE ZASTOSOWANA PO NASTĘPNYM RESPAWNIE${deadSuffix}</strong>
          <span>ZESTAW OCZEKUJĄCY: ${escapeHtml(queuePreview)}</span>
        </div>`
     : `<div class="pause-loadout-banner" id="pause-loadout-status">
-         <strong>AKTYWNY ZESTAW: ${escapeHtml(liveSpec.classId)} · ${escapeHtml(getWeaponShortName(liveSpec.slots[0], 'slot0'))}</strong>
-         <span>Wybór nowej klasy lub broni zapisuje się jako zestaw oczekujący i wejdzie przy następnym respawnie.</span>
+         <strong>AKTYWNY ZESTAW: ${escapeHtml(genderLabel(liveSpec.gender))} · ${escapeHtml(getWeaponShortName(liveSpec.slots[0], 'slot0'))}</strong>
+         <span>Wybór postaci lub broni zapisuje się jako zestaw oczekujący i wejdzie przy następnym respawnie.</span>
        </div>`;
 
   const renderWeaponChips = (items, slotKey, currentId) => items.map((w) => {
@@ -451,13 +453,12 @@ export function renderPauseLoadoutTab() {
   host.innerHTML = `
     ${statusBanner}
     <div class="pause-loadout-section">
-      <div class="pause-sec-lbl">KLASA OPERATORA</div>
+      <div class="pause-sec-lbl">PŁEĆ OPERATORA</div>
       <div class="pause-class-grid">
-        ${classCardsMeta.map((c) => `
-          <button type="button" class="pause-class-card${selectedSpec.classId === c.id ? ' active' : ''}" data-pause-class="${c.id}">
+        ${genderCardsMeta.map((c) => `
+          <button type="button" class="pause-class-card${selectedSpec.gender === c.id ? ' active' : ''}" data-pause-gender="${c.id}">
             <div class="pause-class-top">
               <strong>${c.title}</strong>
-              <span>${c.hp} HP</span>
             </div>
             <div class="pause-class-tag">${c.tag}</div>
           </button>
@@ -484,15 +485,15 @@ export function renderPauseLoadoutTab() {
     </div>
   `;
 
-  host.querySelectorAll('[data-pause-class]').forEach((btn) => {
+  host.querySelectorAll('[data-pause-gender]').forEach((btn) => {
     btn.addEventListener('mouseenter', () => playUiHover());
     btn.addEventListener('click', () => {
       playUiClick();
       const targetPlayer = (typeof window !== 'undefined' && window.player) ? window.player : null;
       if (!targetPlayer) return;
-      const spec = setPendingMatchLoadout(targetPlayer, { classId: btn.dataset.pauseClass });
+      const spec = setPendingMatchLoadout(targetPlayer, { gender: btn.dataset.pauseGender });
       if (pauseMenuState._uiRef && spec) {
-        pauseMenuState._uiRef.selectedClassId = spec.classId;
+        pauseMenuState._uiRef.selectedGender = spec.gender;
       }
       renderPauseLoadoutTab();
       syncPauseLoadoutPendingIndicator();

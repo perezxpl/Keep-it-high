@@ -689,7 +689,7 @@ export function initKeyboardMouseHandlers({
         if (card) {
           e.preventDefault();
           playUiClick();
-          selectPlayerClass(card.classObj);
+          selectPlayerClass(card.id);
         }
       }
       return;
@@ -713,7 +713,7 @@ export function initKeyboardMouseHandlers({
         const card = getHoveredClassCard(e.clientX, e.clientY);
         if (card) {
           playUiClick();
-          selectPlayerClass(card.classObj);
+          selectPlayerClass(card.id);
         }
       }
       return;

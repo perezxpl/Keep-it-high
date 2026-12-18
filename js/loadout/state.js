@@ -103,17 +103,20 @@ export function initPlayerLoadout(p) {
   }
 }
 
-export const VALID_LOADOUT_CLASSES = ['RAPTOR', 'STRIKER', 'ENFORCER'];
+export const VALID_LOADOUT_CLASSES = ['STRIKER'];
+export const VALID_LOADOUT_GENDERS = ['male', 'female'];
 export const VALID_SLOT0_WEAPONS = ['AK47', 'SHOTGUN', 'SNIPER', 'FLAMETHROWER', 'MINIGUN'];
 export const VALID_SLOT1_WEAPONS = ['GLOCK', 'REVOLVER', 'SAWED_OFF', 'RPG7'];
 export const VALID_SLOT2_WEAPONS = ['KNIFE', 'MACHETE', 'AXE'];
 export const VALID_THROWABLES = ['GRENADE', 'MOLOTOV'];
 
-export function normalizeLoadoutClassId(rawClassId) {
-  const clean = String(rawClassId || 'STRIKER').trim().toUpperCase();
-  if (clean === 'AERO' || clean === 'RAPTOR') return 'RAPTOR';
-  if (clean === 'ENFORCER') return 'ENFORCER';
+// Ujednolicony profil bazowy: kazdy stary classId (RAPTOR/ENFORCER/AERO...) migruje do 'STRIKER'.
+export function normalizeLoadoutClassId() {
   return 'STRIKER';
+}
+
+export function normalizeLoadoutGender(rawGender) {
+  return String(rawGender || '').trim().toLowerCase() === 'female' ? 'female' : 'male';
 }
 
 export function normalizeLoadoutSlots(rawSlots = [], fallbackSlots = ['AK47', 'GLOCK', 'KNIFE']) {
@@ -136,6 +139,7 @@ export function createPendingLoadoutSpec(p, partial = {}) {
   const baseClassId = normalizeLoadoutClassId(
     partial.classId || prevPending?.classId || p?.currentClass?.id || p?.selectedClass || 'STRIKER'
   );
+  const gender = normalizeLoadoutGender(partial.gender ?? prevPending?.gender ?? p?.gender);
   const baseSlots = normalizeLoadoutSlots(
     prevPending?.slots || p?.armoryLoadout?.pocket1?.slots || p?.loadout?.pocket1?.slots || stored.pocket1.slots,
     stored.pocket1.slots
@@ -153,6 +157,7 @@ export function createPendingLoadoutSpec(p, partial = {}) {
 
   return {
     classId: baseClassId,
+    gender,
     slots,
     throwableId,
     updatedAt: Date.now()
@@ -251,6 +256,7 @@ export function applyPendingMatchLoadoutOnRespawn(p, hooks = {}) {
   }
 
   const classId = normalizeLoadoutClassId(pending.classId);
+  p.gender = normalizeLoadoutGender(pending.gender ?? p.gender);
   const slots = normalizeLoadoutSlots(pending.slots);
   const throwableId = normalizeThrowableId(pending.throwableId);
 

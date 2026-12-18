@@ -54,7 +54,7 @@ const {
   updateRaptorFlightTimers
 } = await import('../js/classes/aero.js');
 const { StrikerClass } = await import('../js/classes/striker.js');
-const { EnforcerClass } = await import('../js/classes/enforcer.js');
+const { CLASSES, normalizeGender } = await import('../js/classes/index.js');
 const { drawJetpackThrustPlume, getJetpackFlamePalette } = await import('../js/player/jetpack.js');
 const {
   pockets,
@@ -204,33 +204,39 @@ function makeRaptor(overrides = {}) {
   assert.ok(pShift.vx > 10.0 && pShift.vy < -10.0);
 }
 
-// 6. Izolacja klas: Striker i Enforcer bez zmian
+// 6. Ujednolicony profil bazowy: jetpack: true / rocketBoots: false dla obu plci + migracja starych klas
 {
-  const striker = createPlayerInstance({ x: 400, y: 300, isBot: false, name: 'Striker', team: 'CYAN', currentClass: StrikerClass });
-  StrikerClass.onInit(striker);
-  striker.onGround = false;
-  striker.isJumping = true;
-
-  const enforcer = createPlayerInstance({ x: 400, y: 300, isBot: false, name: 'Enforcer', team: 'CYAN', currentClass: EnforcerClass });
-  EnforcerClass.onInit(enforcer);
-  enforcer.onGround = false;
-  enforcer.isJumping = true;
-
   const keys = { left: false, right: true, shift: true, up: true };
-  assert.equal(updateRaptorAirJukeInput(striker, keys, null, true, 6000), false);
-  assert.equal(updateRaptorAirJukeInput(enforcer, keys, null, true, 6000), false);
-  assert.equal(triggerRaptorButtonJuke(striker, leftStick), false);
-  assert.equal(triggerRaptorButtonJuke(enforcer, leftStick), false);
 
-  updateMobileControlStates(striker, leftStick);
-  assert.notEqual(pockets.action.currentMode, 'JUKE', 'STRIKER nie moze przejac trybu JUKE na przycisku akcji');
-  updateMobileControlStates(enforcer, leftStick);
-  assert.notEqual(pockets.action.currentMode, 'JUKE', 'ENFORCER nie moze przejac trybu JUKE na przycisku akcji');
+  // 6a. Migracja: stare classId (RAPTOR/ENFORCER) wskazuja ten sam ujednolicony profil STRIKER
+  assert.equal(CLASSES.RAPTOR, StrikerClass, 'RAPTOR migruje do profilu bazowego STRIKER');
+  assert.equal(CLASSES.ENFORCER, StrikerClass, 'ENFORCER migruje do profilu bazowego STRIKER');
+  assert.equal(normalizeGender('ENFORCER'), 'male', 'Stary classId bez plci migruje do male');
+  assert.equal(normalizeGender('female'), 'female');
 
-  applyRaptorJetpackThrust(striker, { isFlightActive: true, isKeyFlight: true, keys });
-  applyRaptorJetpackThrust(enforcer, { isFlightActive: true, isKeyFlight: true, keys });
-  assert.equal(striker.raptorFlight, undefined, 'STRIKER nie moze miec zainicjalizowanego raptorFlight');
-  assert.equal(enforcer.raptorFlight, undefined, 'ENFORCER nie moze miec zainicjalizowanego raptorFlight');
+  // 6b. Bazowy lot jetpacka dziala identycznie dla male i female (rocketBoots wylaczone domyslnie)
+  let nowMs = 6000;
+  for (const gender of ['male', 'female']) {
+    const op = makeRaptor({ onGround: false, isJumping: true, jetFuel: 150, facing: 1, gender });
+    assert.equal(op.gender, gender, `Plec ${gender} musi zostac zachowana`);
+    assert.equal(op.equipment.jetpack, true, `${gender}: jetpack domyslnie true`);
+    assert.equal(op.equipment.rocketBoots, false, `${gender}: rocketBoots domyslnie false`);
+    nowMs += 500;
+    assert.equal(updateRaptorAirJukeInput(op, keys, null, true, nowMs), true, `${gender}: bazowy Air Juke jetpacka musi dzialac`);
+    assert.ok(op.raptorFlight, `${gender}: raptorFlight musi zostac zainicjalizowany dla jetpacka`);
+  }
+
+  // 6c. Izolacja: po jawnym wlaczeniu rocketBoots i wylaczeniu jetpacka mechanika Air Juke jetpacka jest blokowana
+  const boots = createPlayerInstance({ x: 400, y: 300, isBot: false, name: 'Boots', team: 'CYAN', currentClass: StrikerClass, equipment: { jetpack: false, rocketBoots: true } });
+  StrikerClass.onInit(boots);
+  boots.onGround = false;
+  boots.isJumping = true;
+  assert.equal(updateRaptorAirJukeInput(boots, keys, null, true, 8000), false);
+  assert.equal(triggerRaptorButtonJuke(boots, leftStick), false);
+  updateMobileControlStates(boots, leftStick);
+  assert.notEqual(pockets.action.currentMode, 'JUKE', 'rocketBoots bez jetpacka nie moze przejac trybu JUKE na przycisku akcji');
+  applyRaptorJetpackThrust(boots, { isFlightActive: true, isKeyFlight: true, keys });
+  assert.equal(boots.raptorFlight, undefined, 'rocketBoots bez jetpacka nie moze miec zainicjalizowanego raptorFlight');
 }
 
 // 7. Audyt GPU: zero createLinearGradient / createRadialGradient / shadowBlur > 0 w drawJetpackThrustPlume
@@ -277,4 +283,4 @@ function makeRaptor(overrides = {}) {
   assert.equal(p.raptorFlight.jukeTimer, 0, 'Po 10 klatkach jukeTimer powinien wygasnac do 0');
 }
 
-console.log('[PASS] test-raptor-flight-feel: wszystkie asercje ZRYW (360 deg + Shift), braku flickow, izolacji klas i GPU zakonczone sukcesem.');
+console.log('[PASS] test-raptor-flight-feel: wszystkie asercje ZRYW (360 deg + Shift), braku flickow, izolacji ekwipunku (jetpack / rocketBoots), migracji klas i GPU zakonczone sukcesem.');

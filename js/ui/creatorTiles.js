@@ -429,7 +429,7 @@ export function syncCreatorJetpackSelectionUI(ui) { syncTileSelection(ui, JETPAC
 export function renderCreatorJetpackTiles(ui) {
   const curColor = ui.appearance.jetpackColor || '#00e5ff';
   const visuals = { ...ui.appearance };
-  const classId = ui.activeCreatorClass || 'RAPTOR';
+  const classId = 'STRIKER';
   renderGridTiles('creator-jetpack-grid', 'jetpackStyle', 'classic', (ctx, w, h, styleId) => {
     drawPersonalGearPreview(ctx, w, h, classId, styleId, curColor, visuals);
   });

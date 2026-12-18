@@ -59,7 +59,9 @@ async function run() {
     initPlayerLoadout,
     setPendingMatchLoadout,
     getPendingMatchLoadout,
-    applyPendingMatchLoadoutOnRespawn
+    applyPendingMatchLoadoutOnRespawn,
+    normalizeLoadoutClassId,
+    normalizeLoadoutGender
   } = await import('../js/loadout/index.js');
   const {
     buildPauseScoreboardData,
@@ -126,8 +128,9 @@ async function run() {
   assert.strictEqual(ffaData.groups.length, 1);
   assert.strictEqual(ffaData.groups[0].rows.map(r => r.kills).join(','), '7,4,3');
 
-  console.log('--- TEST 2: Zmiana klasy/broni w pauzie u zywego gracza nie zmienia ekwipunku od razu ---');
-  setPlayerClass(CLASSES.RAPTOR, localP);
+  console.log('--- TEST 2: Zmiana plci/broni w pauzie u zywego gracza nie zmienia ekwipunku od razu ---');
+  setPlayerClass(CLASSES.STRIKER, localP);
+  localP.gender = 'male';
   initPlayerLoadout(localP);
   localP.isDead = false;
   localP.currentWeapon = WEAPONS.AK47;
@@ -136,7 +139,8 @@ async function run() {
   const origH = localP.h;
 
   setPendingMatchLoadout(localP, {
-    classId: 'ENFORCER',
+    classId: 'ENFORCER', // stary classId musi zmigrowac do ujednoliconego 'STRIKER'
+    gender: 'female',
     slot0: 'SNIPER',
     slot1: 'RPG7',
     slot2: 'AXE',
@@ -145,12 +149,17 @@ async function run() {
 
   const queued = getPendingMatchLoadout(localP);
   assert.ok(queued, 'pendingMatchLoadout musi zostac zapisany');
-  assert.strictEqual(queued.classId, 'ENFORCER');
+  assert.strictEqual(queued.classId, 'STRIKER', 'Stary classId (ENFORCER) migruje do STRIKER');
+  assert.strictEqual(queued.gender, 'female');
+  assert.strictEqual(normalizeLoadoutClassId('RAPTOR'), 'STRIKER', 'Migracja RAPTOR -> STRIKER');
+  assert.strictEqual(normalizeLoadoutGender('ENFORCER'), 'male', 'Migracja starego classId -> male');
+  assert.strictEqual(normalizeLoadoutGender('FEMALE'), 'female');
   assert.deepStrictEqual(queued.slots, ['SNIPER', 'RPG7', 'AXE']);
   assert.strictEqual(queued.throwableId, 'MOLOTOV');
 
   // Zywy gracz pozostaje w 100% nienaruszony
-  assert.strictEqual(localP.currentClass.id, 'RAPTOR');
+  assert.strictEqual(localP.currentClass.id, 'STRIKER');
+  assert.strictEqual(localP.gender, 'male', 'Zywy gracz zachowuje dotychczasowa plec do respawnu');
   assert.strictEqual(localP.currentWeapon.id, 'AK47');
   assert.strictEqual(localP.hp, origHp);
   assert.strictEqual(localP.maxHp, origMaxHp);
@@ -162,15 +171,37 @@ async function run() {
   localP.hitboxHeight = 45;
   const applied = applyPendingMatchLoadoutOnRespawn(localP, { setPlayerClass });
   assert.strictEqual(applied, true);
-  assert.strictEqual(localP.currentClass.id, 'ENFORCER', 'Po respawnie klasa musi zmienic sie na ENFORCER');
-  assert.strictEqual(localP.h, CLASSES.ENFORCER.body.h);
-  assert.strictEqual(localP.hitboxHeight, CLASSES.ENFORCER.body.h, 'Po respawnie hitboxHeight musi odpowiadac nowej klasie');
-  assert.strictEqual(localP.maxHp, CLASSES.ENFORCER.stats.maxHp || CLASSES.ENFORCER.stats.hp);
+  assert.strictEqual(localP.currentClass.id, 'STRIKER', 'Po respawnie profil bazowy to STRIKER');
+  assert.strictEqual(localP.gender, 'female', 'Po respawnie plec musi zmienic sie na female');
+  assert.strictEqual(localP.h, CLASSES.STRIKER.body.h);
+  assert.strictEqual(localP.hitboxHeight, CLASSES.STRIKER.body.h, 'Po respawnie hitboxHeight musi odpowiadac nowej klasie');
+  assert.strictEqual(localP.maxHp, CLASSES.STRIKER.stats.maxHp || CLASSES.STRIKER.stats.hp);
   assert.strictEqual(localP.hp, localP.maxHp);
   assert.deepStrictEqual(localP.loadout.pocket1.slots, ['SNIPER', 'RPG7', 'AXE']);
   assert.deepStrictEqual(localP.loadout.pocket2.throwables, ['MOLOTOV']);
   assert.strictEqual(localP.currentWeapon.id, 'SNIPER', 'Po respawnie w rekach jest nowa bron glowna');
   assert.strictEqual(getPendingMatchLoadout(localP), null, 'Po respawnie pendingMatchLoadout musi zostac wyczyszczony');
+
+  console.log('--- TEST 4: Migracja starego zapisu klas (RAPTOR/STRIKER/ENFORCER) do modelu gender ---');
+  const { loadAppearance, selectGender } = await import('../js/ui/creatorUI.js');
+  storage.clear();
+  storage.set('keep_it_high_class_appearances_v1', JSON.stringify({
+    STRIKER: { hairStyle: 'mohawk', torsoColor: '#123456' },
+    RAPTOR: { hairStyle: 'buzzcut' },
+    ENFORCER: { hairStyle: 'buzzcut' }
+  }));
+  const fakeUi = { genderAppearances: null, selectedGender: 'ENFORCER', activeCreatorGender: 'ENFORCER' };
+  loadAppearance(fakeUi);
+  assert.strictEqual(fakeUi.selectedGender, 'male', 'Stary zapis bez plci migruje do male');
+  assert.strictEqual(fakeUi.genderAppearances.male.hairStyle, 'mohawk', 'Wyglad dawnego STRIKER trafia do profilu male');
+  assert.strictEqual(fakeUi.genderAppearances.male.torsoColor, '#123456');
+  assert.strictEqual(fakeUi.genderAppearances.female.hairStyle, 'ponytail', 'Profil female startuje z domyslnym wygladem');
+  assert.ok(storage.has('keep_it_high_gender_appearances_v1'), 'Zmigrowany profil zapisany w nowym kluczu');
+  selectGender(fakeUi, 'female');
+  assert.strictEqual(storage.get('keep_it_high_gender_v1'), 'female', 'Wybor plci zapisany w localStorage');
+  const reloaded = { genderAppearances: null };
+  loadAppearance(reloaded);
+  assert.strictEqual(reloaded.selectedGender, 'female', 'Zapisana plec odtwarzana po ponownym wczytaniu');
 
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }

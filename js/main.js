@@ -19,7 +19,7 @@ import {
   player, playerJump, initiatePlayerJump, startJumpCharge, executeReleaseJump,
   startKickCharge, executeReleaseKick, findMeleeTarget,
   performKick, kick,
-  updatePlayer, drawPlayer, drawPlayerMarker, setPlayerClass, getJetpackNozzlePos,
+  updatePlayer, drawPlayer, drawPlayerMarker, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos,
   throwTacticalGrenade, prepareGrenadeThrow, releaseGrenadeThrow,
   drawGrenadeTrajectory, isCeilingBlockingStand
 } from './player.js';
@@ -263,7 +263,14 @@ export function teleportToDistance(meters) {
 export function devSetClass(target) {
   let targetClass = null;
   if (typeof target === 'object') targetClass = target;
-  else if (typeof target === 'string') targetClass = CLASSES[target.toUpperCase()];
+  else if (typeof target === 'string') {
+    const lower = target.trim().toLowerCase();
+    if (lower === 'male' || lower === 'female') {
+      selectPlayerClass(lower);
+      return;
+    }
+    targetClass = CLASSES[target.toUpperCase()];
+  }
   else if (typeof target === 'number') {
     const classKeys = Object.keys(CLASSES);
     targetClass = CLASSES[classKeys[target % classKeys.length]];
@@ -422,14 +429,20 @@ if (typeof window !== 'undefined') {
 
 export function selectPlayerClass(targetClass) {
   let cls = targetClass;
+  let gender = null;
   if (typeof targetClass === 'string') {
-    cls = CLASSES[targetClass.toUpperCase()] || CLASSES[targetClass];
+    const lower = targetClass.trim().toLowerCase();
+    if (lower === 'male' || lower === 'female') gender = lower;
+    else cls = CLASSES[targetClass.toUpperCase()] || CLASSES[targetClass];
   }
-  if (!cls) cls = CLASSES.AERO;
+  if (!cls || gender) cls = CLASSES.STRIKER;
+  if (!gender) gender = normalizeGender(player.gender || uiManager.selectedGender);
 
+  setPlayerGender(gender, player, { skipUi: true });
+  if (typeof uiManager.selectGender === 'function') uiManager.selectGender(gender);
   setPlayerClass(cls, player);
-  if (typeof uiManager !== 'undefined' && typeof uiManager.applyAppearanceForClass === 'function') {
-    uiManager.applyAppearanceForClass(cls.id, player);
+  if (typeof uiManager.applyAppearanceForGender === 'function') {
+    uiManager.applyAppearanceForGender(gender, player);
   }
   const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
   balanceBotClasses(player, activeBots);
@@ -1352,7 +1365,7 @@ if (typeof window !== 'undefined') {
     onStartGame: () => {
       setGameState('ARENA_SELECT');
     },
-    onSelectArena: (arenaId, classId) => {
+    onSelectArena: (arenaId, genderId) => {
       const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : [bot];
       try {
         if (typeof window.switchArena === 'function') {
@@ -1361,17 +1374,15 @@ if (typeof window !== 'undefined') {
       } catch (err) {
         console.error('[ARENA SWITCH ERROR]', err);
       }
-      const targetCls = (classId && CLASSES[classId]) ? CLASSES[classId] : (player.currentClass || CLASSES.STRIKER || CLASSES.RAPTOR);
-      selectPlayerClass(targetCls);
+      selectPlayerClass(genderId || player.gender || uiManager.selectedGender || 'male');
       startRound();
       setGameState('PLAYING');
     },
     onBackToMenu: () => {
       setGameState('MENU');
     },
-    onSelectClass: (classId) => {
-      const cls = CLASSES[classId] || CLASSES.PLAYMAKER;
-      selectPlayerClass(cls);
+    onSelectClass: (genderId) => {
+      selectPlayerClass(genderId || player.gender || 'male');
     },
     onOpenSettings: () => {
       setGameState('SETTINGS');
@@ -1448,7 +1459,7 @@ if (typeof window !== 'undefined') {
       const roomText = (wsState && wsState.connected && wsState.roomId)
         ? `   POKÓJ: ${String(wsState.roomId).toUpperCase()} [${wsState.playersCount || 1}/${wsState.maxPlayers || 6}]`
         : '';
-      return `ARENA: ${arenaName.toUpperCase()}   KLASA: ${player.currentClass?.name || 'STRIKER'}${goalText}${roomText}`;
+      return `ARENA: ${arenaName.toUpperCase()}   POSTAC: ${player.gender === 'female' ? 'KOBIETA' : 'MEZCZYZNA'}${goalText}${roomText}`;
     }
   });
 
@@ -1456,10 +1467,11 @@ if (typeof window !== 'undefined') {
 
   if (window.location) {
     const urlParams = new URLSearchParams(window.location.search);
-    const autostartClass = urlParams.get('class') || urlParams.get('autostart');
+    const autostartRaw = urlParams.get('gender') || urlParams.get('class') || urlParams.get('autostart');
+    const autostartClass = autostartRaw ? (String(autostartRaw).toLowerCase() === 'female' ? 'female' : 'male') : null;
     const isAiTest = urlParams.get('aiTest') === '1' || urlParams.has('aiTest');
-    if (autostartClass) selectPlayerClass(CLASSES[String(autostartClass).toUpperCase()] || CLASSES.STRIKER);
-    else if (isAiTest) selectPlayerClass(CLASSES.STRIKER);
+    if (autostartClass) selectPlayerClass(autostartClass);
+    else if (isAiTest) selectPlayerClass('male');
     else if (urlParams.get('room') || urlParams.get('join')) setGameState('ARENA_SELECT');
     else setGameState('MENU');
     if (isAiTest && typeof checkAndInitAutoPlaytest === 'function') {

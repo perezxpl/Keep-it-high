@@ -7,15 +7,17 @@ import { WEAPONS } from '../weapons/transform.js';
 import { getStoredLoadout } from '../loadout/state.js';
 import { getCurrentRank, getPlayerXP } from '../progression.js';
 import { applyRankBadgeToElement } from './rankBadges.js';
-import { DEFAULT_CLASS_APPEARANCES } from './uiState.js';
+import { DEFAULT_GENDER_APPEARANCES, toGenderId } from './uiState.js';
 import { getPingTier } from '../network/ping.js';
 import { getEffectivePlayerNick } from './lobbyTemplate.js';
+
+const GENDER_LABEL = { male: 'MĘŻCZYZNA', female: 'KOBIETA' };
 
 export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPlayer }) {
   const canvas = document.getElementById('lobby-hero-preview-canvas');
   const p = (typeof window !== 'undefined' && window.player) ? window.player : null;
-  const classId = String((ui && ui.selectedClassId) || p?.currentClass?.id || 'STRIKER').toUpperCase();
-  const classObj = CLASSES[classId] || CLASSES.STRIKER || CLASSES.RAPTOR;
+  const genderId = toGenderId((ui && ui.selectedGender) || p?.gender);
+  const classObj = CLASSES.STRIKER;
 
   const nick = getEffectivePlayerNick();
   const rank = getCurrentRank(getPlayerXP());
@@ -40,12 +42,12 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   const stageBadge = document.getElementById('lobby-hero-stage-badge');
   if (heroNick) heroNick.textContent = nick.toUpperCase();
   if (heroRank) heroRank.textContent = rank.name.toUpperCase();
-  if (heroClass) heroClass.textContent = `${classObj.name || classId} // ${classObj.stats?.hp || 100} HP`;
+  if (heroClass) heroClass.textContent = `${GENDER_LABEL[genderId]} // ${classObj.stats?.hp || 100} HP`;
   if (heroWeapon) heroWeapon.textContent = weaponObj ? (weaponObj.name || weaponObj.id) : weaponId;
-  if (stageBadge) stageBadge.textContent = classObj.name || classId;
+  if (stageBadge) stageBadge.textContent = GENDER_LABEL[genderId];
 
   document.querySelectorAll('.lobby-op-chip').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.opClass === classId);
+    btn.classList.toggle('active', btn.dataset.opGender === genderId);
   });
 
   if (!canvas || typeof canvas.getContext !== 'function') return;
@@ -75,9 +77,9 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   ctx.restore();
 
   const bodyDef = classObj.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
-  const app = (ui && ui.classAppearances && ui.classAppearances[classId])
-    || DEFAULT_CLASS_APPEARANCES[classId]
-    || DEFAULT_CLASS_APPEARANCES.STRIKER;
+  const app = (ui && ui.genderAppearances && ui.genderAppearances[genderId])
+    || DEFAULT_GENDER_APPEARANCES[genderId];
+
 
   if (!lobbyState.heroDummyPlayer) {
     lobbyState.heroDummyPlayer = {
@@ -122,6 +124,7 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
 
   const dummy = lobbyState.heroDummyPlayer;
   dummy.currentClass = classObj;
+  dummy.gender = genderId;
   dummy.w = bodyDef.w;
   dummy.h = bodyDef.h;
   dummy.x = -bodyDef.w / 2;
@@ -130,7 +133,7 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   dummy.shinLen = bodyDef.shinLen;
   dummy.upperArmLen = bodyDef.upperArmLen;
   dummy.forearmLen = bodyDef.forearmLen;
-  dummy.customVisuals = { ...app, hasVest: false, hasHelmet: false };
+  dummy.customVisuals = { ...app, gender: genderId, hasVest: false, hasHelmet: false };
   dummy.hasVest = false;
   dummy.vestHp = 0;
   dummy.vestMaxHp = 60;
@@ -165,7 +168,7 @@ export function renderRoomPlayersListView({
   const listEl = document.getElementById('lobby-room-players-list');
   if (!listEl) return;
   const nick = getEffectivePlayerNick();
-  const classId = String((lobbyHubState._uiRef && lobbyHubState._uiRef.selectedClassId) || window.player?.currentClass?.id || 'STRIKER').toUpperCase();
+  const genderId = toGenderId((lobbyHubState._uiRef && lobbyHubState._uiRef.selectedGender) || window.player?.gender);
   const useWs = !!(wsState && wsState.connected && wsState.roomId);
   const isHost = useWs ? !!wsState.isHost : (!networkState.isConnected || networkState.isHost);
 
@@ -182,7 +185,7 @@ export function renderRoomPlayersListView({
         name: `${String(p.name || 'GRACZ').toUpperCase()}${isMe ? ' [TY]' : ''}`,
         role: pIsHost ? 'HOST' : 'GRACZ',
         team: p.team || 'CYAN',
-        classId: String(p.classId || 'STRIKER').toUpperCase(),
+        genderId: toGenderId(p.gender || p.customVisuals?.gender),
         isLocal: !!isMe,
         pingMs: rawPing
       });
@@ -192,7 +195,7 @@ export function renderRoomPlayersListView({
       name: `${nick.toUpperCase()} [TY]`,
       role: isHost ? 'HOST' : 'KLIENT',
       team: 'CYAN',
-      classId,
+      genderId,
       isLocal: true,
       pingMs: localPing
     });
@@ -203,7 +206,7 @@ export function renderRoomPlayersListView({
         name: String(rp.name || 'GRACZ').toUpperCase(),
         role: isHost ? 'KLIENT' : 'HOST',
         team: rp.team || 'ORANGE',
-        classId: String(rp.currentClass?.id || rp.classId || 'STRIKER').toUpperCase(),
+        genderId: toGenderId(rp.gender || rp.customVisuals?.gender),
         isLocal: false,
         pingMs: null
       });
@@ -224,7 +227,7 @@ export function renderRoomPlayersListView({
     rightWrap.className = 'lobby-room-player-meta';
     const roleSpan = document.createElement('span');
     roleSpan.style.color = p.role === 'HOST' ? '#00e5ff' : '#38bdf8';
-    roleSpan.textContent = `${p.role} · ${p.classId}`;
+    roleSpan.textContent = `${p.role} · ${GENDER_LABEL[p.genderId]}`;
     rightWrap.appendChild(roleSpan);
     if (typeof p.pingMs === 'number' && Number.isFinite(p.pingMs)) {
       const pingSpan = document.createElement('span');

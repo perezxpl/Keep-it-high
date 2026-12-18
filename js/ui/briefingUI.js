@@ -16,10 +16,10 @@ import {
 } from '../deathmatch/index.js';
 import { setBotDifficulty, getBotDifficulty, getBotCount, isBotEnabled } from '../bot.js';
 import { syncDevBotButtonUI } from '../dev/devPanel.js';
-import { bindQuickTap } from './uiState.js';
+import { bindQuickTap, toGenderId } from './uiState.js';
 import { closeRanksModal } from './ranksUI.js';
 import { saveSettings, syncFormControls } from './settingsUI.js';
-import { applyAppearanceForClass } from './creatorUI.js';
+import { selectGender } from './creatorUI.js';
 
 export function updateMpArenaUI(arenaId) {
   const norm = (arenaId === 'ARENA_5' || arenaId === 'arena-5' || arenaId === 'PREFAB_TOWER') ? 'arena-5' :
@@ -98,9 +98,9 @@ export function syncBriefingUI(ui) {
   }
 
   // 8. Synchronizacja wybranego operatora (KROK 3) i serii zabójstw (KROK 4)
-  const activeOpClass = ui.selectedClassId || (typeof window !== 'undefined' && window.player?.currentClass?.id) || 'STRIKER';
+  const activeOpGender = toGenderId(ui.selectedGender || (typeof window !== 'undefined' && window.player?.gender));
   document.querySelectorAll('#briefing-operator-grid .briefing-op-card').forEach(c => {
-    c.classList.toggle('active', c.dataset.opClass === activeOpClass);
+    c.classList.toggle('active', c.dataset.opGender === activeOpGender);
   });
   if (typeof window !== 'undefined' && typeof window.renderKillstreakSelectors === 'function') {
     window.renderKillstreakSelectors();
@@ -142,19 +142,16 @@ export function switchBriefingTab(tabId = 'match') {
   });
 }
 
-export function selectBriefingOperator(ui, classId) {
-  if (!classId) return;
-  ui.selectedClassId = classId;
+export function selectBriefingOperator(ui, genderId) {
+  if (!genderId) return;
+  const gid = toGenderId(genderId);
+  selectGender(ui, gid);
   document.querySelectorAll('#briefing-operator-grid .briefing-op-card').forEach(c => {
-    c.classList.toggle('active', c.dataset.opClass === classId);
+    c.classList.toggle('active', c.dataset.opGender === gid);
   });
-  if (typeof window !== 'undefined' && window.CLASSES && window.CLASSES[classId]) {
-    const cls = window.CLASSES[classId];
-    if (typeof window.setPlayerClass === 'function' && window.player) {
-      window.setPlayerClass(cls, window.player);
-    }
+  if (typeof window !== 'undefined' && typeof window.setPlayerGender === 'function' && window.player) {
+    window.setPlayerGender(gid, window.player, { skipUi: true });
   }
-  applyAppearanceForClass(ui, classId);
   updateMainMenuOperatorPreview(ui);
   if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
     window.refreshLobbyHeroPreview();
@@ -163,38 +160,11 @@ export function selectBriefingOperator(ui, classId) {
 
 export function updateMainMenuOperatorPreview(ui) {
   if (!document.getElementById('menu-status-card')) return;
-  const classId = ui.selectedClassId || (typeof window !== 'undefined' && window.player?.currentClass?.id) || 'STRIKER';
-  const classConfig = {
-    RAPTOR: {
-      name: 'RAPTOR',
-      badge: 'LEKKA // ZWIADOWCA',
-      hp: '85 HP',
-      badgeClass: 'op-badge-raptor op-badge-green',
-      traitText: 'PLECAK ODRZUTOWY (JETPACK)',
-      traitClass: 'text-raptor text-emerald',
-      traitDesc: 'Maksymalna mobilność powietrzna, pełny ciąg i sprint 7.4'
-    },
-    STRIKER: {
-      name: 'STRIKER',
-      badge: 'ŚREDNIA // SZTURMOWIEC',
-      hp: '100 HP',
-      badgeClass: 'op-badge-striker op-badge-blue',
-      traitText: 'TURBO BUTY (ROCKET DASH)',
-      traitClass: 'text-striker text-sky',
-      traitDesc: 'Dopalacze w butach, wyważona masa i uniki powietrzne'
-    },
-    ENFORCER: {
-      name: 'ENFORCER',
-      badge: 'CIĘŻKA // KOLOS',
-      hp: '140 HP',
-      badgeClass: 'op-badge-enforcer op-badge-red',
-      traitText: 'TŁOKI KINETYCZNE & SPARTAN KICK',
-      traitClass: 'text-enforcer text-rose',
-      traitDesc: 'Wyskok z przysiadu, potężny taran i niszczycielski cios'
-    }
-  };
-
-  const cfg = classConfig[classId] || classConfig.STRIKER;
+  const gid = toGenderId(ui.selectedGender || (typeof window !== 'undefined' && window.player?.gender));
+  const cfg = {
+    male: { name: 'MĘŻCZYZNA', badge: 'OPERATOR // M', badgeClass: 'op-badge-striker op-badge-blue' },
+    female: { name: 'KOBIETA', badge: 'OPERATOR // K', badgeClass: 'op-badge-striker op-badge-blue' }
+  }[gid];
 
   const nameEl = document.getElementById('menu-op-active-name');
   if (nameEl) nameEl.textContent = cfg.name;
@@ -206,19 +176,19 @@ export function updateMainMenuOperatorPreview(ui) {
   }
 
   const hpEl = document.getElementById('menu-op-hp-badge');
-  if (hpEl) hpEl.textContent = cfg.hp;
+  if (hpEl) hpEl.textContent = '100 HP';
 
   const traitEl = document.getElementById('menu-op-trait-text');
   if (traitEl) {
-    traitEl.textContent = cfg.traitText;
-    traitEl.className = `menu-op-trait-text ${cfg.traitClass}`;
+    traitEl.textContent = 'PLECAK ODRZUTOWY (JETPACK)';
+    traitEl.className = 'menu-op-trait-text text-striker text-sky';
   }
 
   const descEl = document.getElementById('menu-op-trait-desc');
-  if (descEl) descEl.textContent = cfg.traitDesc;
+  if (descEl) descEl.textContent = 'Ujednolicony profil bazowy operatora';
 
   document.querySelectorAll('#menu-op-quick-selector .menu-op-pill-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.menuOp === classId);
+    btn.classList.toggle('active', btn.dataset.menuGender === gid);
   });
 }
 
@@ -620,9 +590,9 @@ export function bindBriefingDOM(ui) {
     card.addEventListener('click', (e) => {
       e.preventDefault();
       playUiClick();
-      const opClass = card.dataset.opClass;
-      if (opClass) {
-        selectBriefingOperator(ui, opClass);
+      const opGender = card.dataset.opGender;
+      if (opGender) {
+        selectBriefingOperator(ui, opGender);
       }
     });
   });

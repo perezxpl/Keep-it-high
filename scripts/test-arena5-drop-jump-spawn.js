@@ -222,43 +222,50 @@ console.log('--- TEST 2: Polowiczna wysokosc zwykłego wyskoku dla gracza i bota
   deathmatchState.matchPhase = 'ACTIVE';
   CONFIG.GRAVITY = 0.38;
 
-  const expectedLegacyDiscrete = {
-    RAPTOR: 165.3,
-    STRIKER: 121.5,
-    ENFORCER: 109.2
-  };
-  const legacyForces = {
-    RAPTOR: 11.4,
-    STRIKER: 9.8,
-    ENFORCER: 9.3
-  };
+  // Ujednolicony profil bazowy (Striker): jedna fizyka dla obu plci i wszystkich starych classId.
+  const legacyBaselineDiscrete = 121.5; // dawny dyskretny peak Strikera (pelny skok)
+  const legacyBaselineForce = 9.8;      // dawna sila skoku Strikera (przed polowieniem wysokosci)
 
-  for (const [id, cls] of [['RAPTOR', RaptorClass], ['STRIKER', StrikerClass], ['ENFORCER', EnforcerClass]]) {
-    const resPlayer = measureRegularJumpPeak(cls, false);
-    const resBot = measureRegularJumpPeak(cls, true);
-    const expectedHalfDiscrete = expectedLegacyDiscrete[id] * 0.5;
-    const oldAnalytic = (legacyForces[id] ** 2) / (2 * 0.38);
-    const newAnalytic = (resPlayer.jumpForce ** 2) / (2 * 0.38);
+  // Migracja: stare classId (RAPTOR/ENFORCER/AERO) wskazuja ten sam ujednolicony profil.
+  assert.strictEqual(CLASSES.RAPTOR, StrikerClass, 'RAPTOR migruje do ujednoliconego profilu STRIKER');
+  assert.strictEqual(CLASSES.ENFORCER, StrikerClass, 'ENFORCER migruje do ujednoliconego profilu STRIKER');
 
-    assert.ok(
-      Math.abs((newAnalytic / oldAnalytic) - 0.5) < 0.005,
-      `${id}: teoretyczna wysokosc skoku musi wynosic 50% (${newAnalytic.toFixed(2)} vs ${(oldAnalytic * 0.5).toFixed(2)})`
-    );
-    assert.ok(
-      Math.abs(resPlayer.peakHeight - expectedHalfDiscrete) <= 4.0,
-      `${id} gracz: zmierzony skok ${resPlayer.peakHeight.toFixed(2)}px powinien wynosic ~${expectedHalfDiscrete.toFixed(2)}px`
-    );
-    assert.ok(
-      Math.abs(resBot.peakHeight - resPlayer.peakHeight) <= 0.1,
-      `${id} bot (${resBot.peakHeight.toFixed(2)}px) musi skakac identycznie wysoko jak gracz (${resPlayer.peakHeight.toFixed(2)}px)`
-    );
-    console.log(`  [${id}] v0=${resPlayer.jumpForce}, analytic=${newAnalytic.toFixed(2)}px (old=${oldAnalytic.toFixed(2)}px), discretePlayer=${resPlayer.peakHeight.toFixed(2)}px, discreteBot=${resBot.peakHeight.toFixed(2)}px`);
+  for (const [id, cls] of [['STRIKER', StrikerClass], ['RAPTOR(alias)', RaptorClass], ['ENFORCER(alias)', EnforcerClass]]) {
+    for (const gender of ['male', 'female']) {
+      const resPlayer = measureRegularJumpPeak(cls, false);
+      const resBot = measureRegularJumpPeak(cls, true);
+      const expectedHalfDiscrete = legacyBaselineDiscrete * 0.5;
+      const oldAnalytic = (legacyBaselineForce ** 2) / (2 * 0.38);
+      const newAnalytic = (resPlayer.jumpForce ** 2) / (2 * 0.38);
+
+      assert.ok(
+        Math.abs((newAnalytic / oldAnalytic) - 0.5) < 0.005,
+        `${id}/${gender}: teoretyczna wysokosc skoku musi wynosic 50% (${newAnalytic.toFixed(2)} vs ${(oldAnalytic * 0.5).toFixed(2)})`
+      );
+      assert.ok(
+        Math.abs(resPlayer.peakHeight - expectedHalfDiscrete) <= 4.0,
+        `${id}/${gender} gracz: zmierzony skok ${resPlayer.peakHeight.toFixed(2)}px powinien wynosic ~${expectedHalfDiscrete.toFixed(2)}px`
+      );
+      assert.ok(
+        Math.abs(resBot.peakHeight - resPlayer.peakHeight) <= 0.1,
+        `${id}/${gender} bot (${resBot.peakHeight.toFixed(2)}px) musi skakac identycznie wysoko jak gracz (${resPlayer.peakHeight.toFixed(2)}px)`
+      );
+      console.log(`  [${id}/${gender}] v0=${resPlayer.jumpForce}, analytic=${newAnalytic.toFixed(2)}px, discretePlayer=${resPlayer.peakHeight.toFixed(2)}px, discreteBot=${resBot.peakHeight.toFixed(2)}px`);
+    }
   }
 
-  assert.strictEqual(RaptorClass.stats.jetMax, 150, 'Jetpack Raptora musi pozostac nienaruszony');
-  assert.strictEqual(StrikerClass.stats.jetMax, 100, 'Rocket Boots Strikera musza pozostac nienaruszone');
+  // Flagi ekwipunku bazowego: jetpack: true, rocketBoots: false (dla obu plci)
+  for (const gender of ['male', 'female']) {
+    const gp = createPlayerInstance({ x: 300, y: 300, isBot: false, name: `T_${gender}`, team: 'CYAN', gender });
+    setPlayerClass(StrikerClass, gp);
+    assert.strictEqual(gp.gender, gender, `Plec ${gender} musi przetrwac setPlayerClass`);
+    assert.strictEqual(gp.equipment.jetpack, true, `${gender}: jetpack domyslnie wlaczony`);
+    assert.strictEqual(gp.equipment.rocketBoots, false, `${gender}: rocketBoots domyslnie wylaczone`);
+  }
+
+  assert.strictEqual(StrikerClass.stats.jetMax, 100, 'Zasobnik jetpacka bazowego profilu musi pozostac nienaruszony');
   assert.strictEqual(CONFIG.GRAVITY, 0.38, 'Grawitacja nie moze byc zmieniona');
-  console.log('PASS: Zwykly wyskok ma polowe wysokosci dla wszystkich klas i botow, jetpack bez zmian.');
+  console.log('PASS: Zwykly wyskok ma polowe wysokosci dla obu plci i botow, jetpack bez zmian.');
 }
 
 console.log('--- TEST 3: Czysta mapa po resecie i uziemione spawny z przeswitem na ARENA_2..ARENA_5 ---');

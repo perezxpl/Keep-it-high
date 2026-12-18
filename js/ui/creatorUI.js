@@ -6,9 +6,12 @@ import { CLASSES } from '../classes/index.js';
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, setLocalPlayerCustomVisuals } from '../player/renderer.js';
 import {
-  DEFAULT_CLASS_APPEARANCES,
-  CLASS_APPEARANCES_STORAGE_KEY,
-  APPEARANCE_STORAGE_KEY
+  DEFAULT_GENDER_APPEARANCES,
+  LEGACY_CLASS_APPEARANCES_STORAGE_KEY,
+  GENDER_APPEARANCES_STORAGE_KEY,
+  GENDER_STORAGE_KEY,
+  APPEARANCE_STORAGE_KEY,
+  toGenderId
 } from './uiState.js';
 import {
   syncCreatorHairSelectionUI,
@@ -54,71 +57,73 @@ function buildCustomVisualsPayload(app) {
   };
 }
 
-export function loadAppearance(ui) {
+function readJson(key) {
   try {
-    const rawClassData = localStorage.getItem(CLASS_APPEARANCES_STORAGE_KEY);
-    if (rawClassData) {
-      const parsed = JSON.parse(rawClassData);
-      ui.classAppearances = {
-        RAPTOR: { ...DEFAULT_CLASS_APPEARANCES.RAPTOR, ...(parsed.RAPTOR || {}) },
-        STRIKER: { ...DEFAULT_CLASS_APPEARANCES.STRIKER, ...(parsed.STRIKER || {}) },
-        ENFORCER: { ...DEFAULT_CLASS_APPEARANCES.ENFORCER, ...(parsed.ENFORCER || {}) }
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Wczytuje wyglad per plec. Migracja: stary zapis klas (RAPTOR/STRIKER/ENFORCER)
+ * lub pojedynczy stary wyglad -> profil 'male'; 'female' dostaje domyslny wyglad.
+ */
+export function loadAppearance(ui) {
+  const defaults = () => ({
+    male: { ...DEFAULT_GENDER_APPEARANCES.male },
+    female: { ...DEFAULT_GENDER_APPEARANCES.female }
+  });
+  try {
+    const saved = readJson(GENDER_APPEARANCES_STORAGE_KEY);
+    if (saved) {
+      ui.genderAppearances = {
+        male: { ...DEFAULT_GENDER_APPEARANCES.male, ...(saved.male || {}) },
+        female: { ...DEFAULT_GENDER_APPEARANCES.female, ...(saved.female || {}) }
       };
-      if (parsed.ENFORCER && parsed.ENFORCER.headgearStyle === 'beret' && parsed.ENFORCER.headgearColor === '#7f1d1d') {
-        ui.classAppearances.ENFORCER.headgearStyle = 'marcus_bandana';
-        ui.classAppearances.ENFORCER.headgearColor = '#18181b';
-      }
-      if (parsed.ENFORCER && parsed.ENFORCER.torsoStyle === 'short_sleeve' && parsed.ENFORCER.torsoColor === '#b91c1c') {
-        ui.classAppearances.ENFORCER.torsoStyle = 'sleeveless';
-      }
     } else {
-      const legacyRaw = localStorage.getItem(APPEARANCE_STORAGE_KEY);
-      let legacyParsed = null;
-      if (legacyRaw) {
-        try { legacyParsed = JSON.parse(legacyRaw); } catch (_) {}
-      }
-      ui.classAppearances = {
-        RAPTOR: { ...DEFAULT_CLASS_APPEARANCES.RAPTOR, ...(legacyParsed || {}) },
-        STRIKER: { ...DEFAULT_CLASS_APPEARANCES.STRIKER },
-        ENFORCER: { ...DEFAULT_CLASS_APPEARANCES.ENFORCER }
-      };
+      const legacyClasses = readJson(LEGACY_CLASS_APPEARANCES_STORAGE_KEY);
+      const legacySingle = readJson(APPEARANCE_STORAGE_KEY);
+      const legacyMale = (legacyClasses && (legacyClasses.STRIKER || legacyClasses.RAPTOR)) || legacySingle || {};
+      ui.genderAppearances = defaults();
+      ui.genderAppearances.male = { ...DEFAULT_GENDER_APPEARANCES.male, ...legacyMale };
       saveAppearance(ui);
     }
   } catch (e) {
     console.warn('[UI] Błąd odczytu wyglądu postaci z localStorage:', e);
-    ui.classAppearances = {
-      RAPTOR: { ...DEFAULT_CLASS_APPEARANCES.RAPTOR },
-      STRIKER: { ...DEFAULT_CLASS_APPEARANCES.STRIKER },
-      ENFORCER: { ...DEFAULT_CLASS_APPEARANCES.ENFORCER }
-    };
+    ui.genderAppearances = defaults();
   }
-  if (!ui.activeCreatorClass || !ui.classAppearances[ui.activeCreatorClass]) {
-    ui.activeCreatorClass = 'RAPTOR';
-  }
-  ui.appearance = ui.classAppearances[ui.activeCreatorClass];
+  let storedGender = null;
+  try { storedGender = localStorage.getItem(GENDER_STORAGE_KEY); } catch (_) {}
+  const gender = toGenderId(storedGender);
+  ui.selectedGender = gender;
+  ui.activeCreatorGender = gender;
+  ui.appearance = ui.genderAppearances[gender];
 }
 
 export function saveAppearance(ui) {
   try {
-    localStorage.setItem(CLASS_APPEARANCES_STORAGE_KEY, JSON.stringify(ui.classAppearances));
-    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(ui.classAppearances[ui.activeCreatorClass] || ui.appearance));
+    localStorage.setItem(GENDER_APPEARANCES_STORAGE_KEY, JSON.stringify(ui.genderAppearances));
+    localStorage.setItem(GENDER_STORAGE_KEY, toGenderId(ui.selectedGender));
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(ui.genderAppearances[ui.activeCreatorGender] || ui.appearance));
   } catch (e) {
     console.warn('[UI] Błąd zapisu wyglądu postaci do localStorage:', e);
   }
 }
 
-export function applyAppearance(ui, classId = ui.activeCreatorClass) {
-  const cid = String(classId || 'RAPTOR').toUpperCase();
-  const app = ui.classAppearances[cid] || ui.appearance || DEFAULT_CLASS_APPEARANCES.RAPTOR;
-  const custom = buildCustomVisualsPayload(app);
+export function applyAppearance(ui, genderId = ui.activeCreatorGender) {
+  const gid = toGenderId(genderId);
+  const app = ui.genderAppearances[gid] || ui.appearance || DEFAULT_GENDER_APPEARANCES.male;
+  const custom = { ...buildCustomVisualsPayload(app), gender: gid };
   setLocalPlayerCustomVisuals(custom);
   if (ui.creatorDummyPlayer) {
     ui.creatorDummyPlayer.customVisuals = { ...custom };
+    ui.creatorDummyPlayer.gender = gid;
     ui.creatorDummyPlayer._hairImpulse = 1.0;
   }
   if (typeof window !== 'undefined' && window.player) {
-    const curClassId = String(window.player.currentClass?.id || 'RAPTOR').toUpperCase();
-    if (curClassId === cid) {
+    if (toGenderId(window.player.gender) === gid) {
       window.player.customVisuals = { ...(window.player.customVisuals || {}), ...custom };
       window.player._hairImpulse = 1.0;
     }
@@ -128,57 +133,61 @@ export function applyAppearance(ui, classId = ui.activeCreatorClass) {
   }
 }
 
-export function applyAppearanceForClass(ui, classId, targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {
-  const cid = String(classId || 'RAPTOR').toUpperCase();
-  const app = ui.classAppearances?.[cid] || ui.classAppearances?.RAPTOR || DEFAULT_CLASS_APPEARANCES.RAPTOR;
-  const custom = buildCustomVisualsPayload(app);
+export function applyAppearanceForGender(ui, genderId, targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {
+  const gid = toGenderId(genderId);
+  const app = ui.genderAppearances?.[gid] || DEFAULT_GENDER_APPEARANCES[gid];
+  const custom = { ...buildCustomVisualsPayload(app), gender: gid };
   setLocalPlayerCustomVisuals(custom);
   if (targetPlayer) {
     targetPlayer.customVisuals = { ...(targetPlayer.customVisuals || {}), ...custom };
+    targetPlayer.gender = gid;
     targetPlayer._hairImpulse = 1.0;
   }
 }
 
-export function selectClass(ui, classId) {
-  ui.selectedClassId = classId;
-  applyAppearanceForClass(ui, classId);
+/** Adapter wsteczny: stary kod przekazuje classId - uzywamy plci gracza (stare klasy -> 'male'). */
+export function applyAppearanceForClass(ui, classIdOrGender, targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {
+  const raw = String(classIdOrGender || '').toLowerCase();
+  const gid = (raw === 'male' || raw === 'female') ? raw : toGenderId(targetPlayer?.gender || ui.selectedGender);
+  return applyAppearanceForGender(ui, gid, targetPlayer);
 }
 
-export function updatePersonalGearTabUI(ui) {
-  const cid = String(ui.activeCreatorClass || 'RAPTOR').toUpperCase();
+export function selectGender(ui, genderId, { persist = true } = {}) {
+  const gid = toGenderId(genderId);
+  ui.selectedGender = gid;
+  ui.activeCreatorGender = gid;
+  ui.appearance = ui.genderAppearances[gid] || (ui.genderAppearances[gid] = { ...DEFAULT_GENDER_APPEARANCES[gid] });
+  if (persist) saveAppearance(ui);
+  if (typeof window !== 'undefined' && window.player && !window.player.isBot && !window.player.isRemote) {
+    window.player.gender = gid;
+    window.player._visualsDirty = true;
+  }
+  document.querySelectorAll('.creator-class-tab-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.creatorGender === gid);
+  });
+  if (ui.creatorDummyPlayer) {
+    ui.creatorDummyPlayer.gender = gid;
+    ui.creatorDummyPlayer.customVisuals = { ...ui.appearance, gender: gid };
+    ui.creatorDummyPlayer._hairImpulse = 1.0;
+  }
+  applyAppearanceForGender(ui, gid);
+}
+
+export function updatePersonalGearTabUI() {
   const tabBtn = document.getElementById('creator-tab-btn-gear');
   const tabText = document.getElementById('creator-gear-tab-text');
   const headerTitle = document.getElementById('creator-gear-header-title');
-
-  let tabLabel = 'JETPACK';
-  let headerText = 'PLECAK ODRZUTOWY (JETPACK)';
-  let tooltip = 'Fason i barwa napędu jetpacka';
-
-  if (tabBtn) tabBtn.style.display = '';
-
-  if (cid === 'STRIKER') {
-    tabLabel = 'ROCKET BOOTS';
-    headerText = 'BUTY ODRZUTOWE (ROCKET BOOTS)';
-    tooltip = 'Fason i barwa dysz butów odrzutowych';
-  } else if (cid === 'ENFORCER') {
-    tabLabel = 'TŁOKI KINETYCZNE';
-    headerText = 'TŁOKI KINETYCZNE / SIŁOWNIKI ŁYDEK';
-    tooltip = 'Tłoki pneumatyczne i sprężyny kompresyjne';
+  if (tabBtn) {
+    tabBtn.style.display = '';
+    tabBtn.title = 'Fason i barwa napędu jetpacka';
   }
-
-  if (tabBtn) tabBtn.title = tooltip;
-  if (tabText) tabText.textContent = tabLabel;
-  if (headerTitle) headerTitle.textContent = headerText;
+  if (tabText) tabText.textContent = 'JETPACK';
+  if (headerTitle) headerTitle.textContent = 'PLECAK ODRZUTOWY (JETPACK)';
 }
 
-export function showCreatorClassSelectView(ui) {
-  openCreatorClassEditor(ui, ui.activeCreatorClass || 'RAPTOR');
-}
-
-export function openCreatorClassEditor(ui, classId = 'RAPTOR') {
-  const cid = String(classId || 'RAPTOR').toUpperCase();
+export function openCreatorGenderEditor(ui, genderId = 'male') {
   ui.creatorView = 'editor';
-  switchCreatorClass(ui, cid, false);
+  switchCreatorGender(ui, genderId, false);
 
   const editorView = document.getElementById('creator-editor-view');
   if (editorView) editorView.style.display = 'flex';
@@ -191,39 +200,35 @@ export function openCreatorClassEditor(ui, classId = 'RAPTOR') {
   startCreatorPreview(ui);
 }
 
-export function switchCreatorClass(ui, classId = 'RAPTOR', playSound = true) {
-  const cid = String(classId || 'RAPTOR').toUpperCase();
-  ui.activeCreatorClass = cid;
-  if (!ui.classAppearances[cid]) {
-    ui.classAppearances[cid] = { ...(DEFAULT_CLASS_APPEARANCES[cid] || DEFAULT_CLASS_APPEARANCES.RAPTOR) };
+export function switchCreatorGender(ui, genderId = 'male', playSound = true) {
+  const gid = toGenderId(genderId);
+  ui.activeCreatorGender = gid;
+  ui.selectedGender = gid;
+  if (!ui.genderAppearances[gid]) {
+    ui.genderAppearances[gid] = { ...DEFAULT_GENDER_APPEARANCES[gid] };
   }
-  ui.appearance = ui.classAppearances[cid];
+  ui.appearance = ui.genderAppearances[gid];
 
   document.querySelectorAll('.creator-class-tab-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.creatorClass === cid);
+    btn.classList.toggle('active', btn.dataset.creatorGender === gid);
   });
 
-  const activeClassObj = CLASSES[cid] || CLASSES.RAPTOR;
-  const bodyDef = activeClassObj?.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
   if (ui.creatorDummyPlayer) {
-    ui.creatorDummyPlayer.currentClass = activeClassObj;
-    ui.creatorDummyPlayer.w = bodyDef.w;
-    ui.creatorDummyPlayer.h = bodyDef.h;
-    ui.creatorDummyPlayer.x = -bodyDef.w / 2;
-    ui.creatorDummyPlayer.y = -bodyDef.h;
-    ui.creatorDummyPlayer.thighLen = bodyDef.thighLen;
-    ui.creatorDummyPlayer.shinLen = bodyDef.shinLen;
-    ui.creatorDummyPlayer.upperArmLen = bodyDef.upperArmLen;
-    ui.creatorDummyPlayer.forearmLen = bodyDef.forearmLen;
-    ui.creatorDummyPlayer.customVisuals = { ...ui.appearance };
+    ui.creatorDummyPlayer.gender = gid;
+    ui.creatorDummyPlayer.customVisuals = { ...ui.appearance, gender: gid };
     ui.creatorDummyPlayer._hairImpulse = 1.0;
   }
 
+  saveAppearance(ui);
+  if (typeof window !== 'undefined' && window.player && !window.player.isBot && !window.player.isRemote) {
+    window.player.gender = gid;
+    window.player._visualsDirty = true;
+  }
   updatePersonalGearTabUI(ui);
   syncAllCreatorSelectionsUI(ui);
   renderCurrentCreatorTabTiles(ui);
   renderCreatorJetpackTiles(ui);
-  applyAppearance(ui, cid);
+  applyAppearance(ui, gid);
 }
 
 export function renderCurrentCreatorTabTiles(ui) {
@@ -272,7 +277,7 @@ export function switchCreatorTab(ui, tabId = 'hair') {
 
 export function startCreatorPreview(ui) {
   stopCreatorPreview(ui);
-  const activeClassObj = CLASSES[ui.activeCreatorClass] || CLASSES.RAPTOR;
+  const activeClassObj = CLASSES.STRIKER;
   const bodyDef = activeClassObj?.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
   if (!ui.creatorDummyPlayer) {
     ui.creatorDummyPlayer = {
@@ -330,7 +335,8 @@ export function startCreatorPreview(ui) {
       currentWeapon: null,
       aimAngle: 0,
       currentClass: activeClassObj,
-      customVisuals: { ...(ui.appearance || DEFAULT_CLASS_APPEARANCES.RAPTOR) },
+      gender: toGenderId(ui.activeCreatorGender),
+      customVisuals: { ...(ui.appearance || DEFAULT_GENDER_APPEARANCES.male), gender: toGenderId(ui.activeCreatorGender) },
       pose: { initialized: false }
     };
   } else {
@@ -343,7 +349,7 @@ export function startCreatorPreview(ui) {
     ui.creatorDummyPlayer.shinLen = bodyDef.shinLen;
     ui.creatorDummyPlayer.upperArmLen = bodyDef.upperArmLen;
     ui.creatorDummyPlayer.forearmLen = bodyDef.forearmLen;
-    ui.creatorDummyPlayer.customVisuals = { ...(ui.appearance || DEFAULT_CLASS_APPEARANCES.RAPTOR) };
+    ui.creatorDummyPlayer.customVisuals = { ...(ui.appearance || DEFAULT_GENDER_APPEARANCES.male) };
     ui.creatorDummyPlayer._hairImpulse = 1.0;
   }
 
@@ -417,7 +423,7 @@ export function drawCreatorPreviewFrame(ui) {
 
   const dummy = ui.creatorDummyPlayer;
   if (!dummy) return;
-  const activeClassObj = CLASSES[ui.activeCreatorClass] || CLASSES.RAPTOR;
+  const activeClassObj = CLASSES.STRIKER;
   const bodyDef = activeClassObj?.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
   dummy.currentClass = activeClassObj;
   dummy.w = bodyDef.w;
@@ -480,10 +486,10 @@ export function bindCreatorDOM(ui) {
   document.querySelectorAll('.creator-class-tab-btn').forEach((btn) => {
     btn.addEventListener('mouseenter', () => playUiHover());
     btn.addEventListener('click', () => {
-      const classId = btn.dataset.creatorClass;
-      if (!classId) return;
+      const genderId = btn.dataset.creatorGender;
+      if (!genderId) return;
       playUiClick();
-      switchCreatorClass(ui, classId);
+      switchCreatorGender(ui, genderId);
     });
   });
 

@@ -155,7 +155,7 @@ export function ensureLobbyHubDOM() {
       <div class="lobby-split-layout" id="lobby-split-layout">
         <aside class="lobby-hero-col" id="lobby-hero-col">
           <div class="lobby-hero-stage">
-            <span class="lobby-hero-stage-badge" id="lobby-hero-stage-badge">STRIKER</span>
+            <span class="lobby-hero-stage-badge" id="lobby-hero-stage-badge">MĘŻCZYZNA</span>
             <canvas id="lobby-hero-preview-canvas" width="220" height="230"></canvas>
           </div>
           <div class="lobby-hero-profile">
@@ -164,13 +164,12 @@ export function ensureLobbyHubDOM() {
               <span class="lobby-hero-rank" id="lobby-hero-rank">SZEREGOWY</span>
             </div>
             <div class="lobby-hero-loadout-meta">
-              <span id="lobby-hero-class">STRIKER // 100 HP</span>
+              <span id="lobby-hero-class">MĘŻCZYZNA // 100 HP</span>
               <span id="lobby-hero-weapon">AK-47</span>
             </div>
             <div class="lobby-hero-class-pills" id="lobby-hero-class-pills">
-              <button type="button" class="lobby-op-chip" data-op-class="RAPTOR">RAPTOR</button>
-              <button type="button" class="lobby-op-chip active" data-op-class="STRIKER">STRIKER</button>
-              <button type="button" class="lobby-op-chip" data-op-class="ENFORCER">ENFORCER</button>
+              <button type="button" class="lobby-op-chip active" data-op-gender="male" aria-label="Postac: mezczyzna">MĘŻCZYZNA</button>
+              <button type="button" class="lobby-op-chip" data-op-gender="female" aria-label="Postac: kobieta">KOBIETA</button>
             </div>
           </div>
         </aside>
@@ -327,10 +326,9 @@ export function ensureLobbyHubDOM() {
       <div class="lobby-full-pane" id="lobby-pane-armory">
         <div class="lobby-embed-toolbar" id="lobby-armory-toolbar">
           <div class="lobby-seg-group">
-            <span class="lobby-control-label" style="margin-right: 6px;">KLASA OPERATORA:</span>
-            <button type="button" class="lobby-seg-btn lobby-op-chip" data-op-class="RAPTOR">RAPTOR (85 HP)</button>
-            <button type="button" class="lobby-seg-btn lobby-op-chip active" data-op-class="STRIKER">STRIKER (100 HP)</button>
-            <button type="button" class="lobby-seg-btn lobby-op-chip" data-op-class="ENFORCER">ENFORCER (140 HP)</button>
+            <span class="lobby-control-label" style="margin-right: 6px;">PŁEĆ OPERATORA:</span>
+            <button type="button" class="lobby-seg-btn lobby-op-chip active" data-op-gender="male">MĘŻCZYZNA</button>
+            <button type="button" class="lobby-seg-btn lobby-op-chip" data-op-gender="female">KOBIETA</button>
           </div>
           <div id="lobby-armory-room-banner" style="display: none; align-items: center; gap: 8px;">
             <span class="lobby-rotation-tag">AKTYWNY POKÓJ</span>
