@@ -11,8 +11,6 @@ import { DEFAULT_GENDER_APPEARANCES, toGenderId } from './uiState.js';
 import { getPingTier } from '../network/ping.js';
 import { getEffectivePlayerNick } from './lobbyTemplate.js';
 
-const GENDER_LABEL = { male: 'MĘŻCZYZNA', female: 'KOBIETA' };
-
 export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPlayer }) {
   const canvas = document.getElementById('lobby-hero-preview-canvas');
   const p = (typeof window !== 'undefined' && window.player) ? window.player : null;
@@ -39,15 +37,15 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   const heroRank = document.getElementById('lobby-hero-rank');
   const heroClass = document.getElementById('lobby-hero-class');
   const heroWeapon = document.getElementById('lobby-hero-weapon');
-  const stageBadge = document.getElementById('lobby-hero-stage-badge');
   if (heroNick) heroNick.textContent = nick.toUpperCase();
   if (heroRank) heroRank.textContent = rank.name.toUpperCase();
-  if (heroClass) heroClass.textContent = `${GENDER_LABEL[genderId]} // ${classObj.stats?.hp || 100} HP`;
+  if (heroClass) heroClass.textContent = `${classObj.stats?.hp || 100} HP`;
   if (heroWeapon) heroWeapon.textContent = weaponObj ? (weaponObj.name || weaponObj.id) : weaponId;
-  if (stageBadge) stageBadge.textContent = GENDER_LABEL[genderId];
 
   document.querySelectorAll('.lobby-op-chip').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.opGender === genderId);
+    const active = btn.dataset.opGender === genderId;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 
   if (!canvas || typeof canvas.getContext !== 'function') return;
@@ -227,7 +225,7 @@ export function renderRoomPlayersListView({
     rightWrap.className = 'lobby-room-player-meta';
     const roleSpan = document.createElement('span');
     roleSpan.style.color = p.role === 'HOST' ? '#00e5ff' : '#38bdf8';
-    roleSpan.textContent = `${p.role} · ${GENDER_LABEL[p.genderId]}`;
+    roleSpan.textContent = p.role;
     rightWrap.appendChild(roleSpan);
     if (typeof p.pingMs === 'number' && Number.isFinite(p.pingMs)) {
       const pingSpan = document.createElement('span');

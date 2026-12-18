@@ -90,12 +90,12 @@ export function drawTorsoAndGear(
   const fDir = currentFacingDir;
   const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
 
-  const waistHalfW = (4.65 + absSin * 1.2) * muscle * (isFemale ? 0.88 : 1.0);
-  const shoulderHalfW = (4.8 + absSin * 1.5) * (isSculpted ? muscle * (isFemale ? 1.13 : 1.22) : muscle);
+  const waistHalfW = (4.65 + absSin * 1.2) * muscle * (isFemale ? 0.72 : 1.0);
+  const shoulderHalfW = (4.8 + absSin * 1.5) * (isSculpted ? muscle * (isFemale ? 0.96 : 1.22) : (isFemale ? muscle * 0.94 : muscle));
   const waistY = -3.8;
 
   // SZYJA
-  const neckMult = isFemale ? (muscle * 0.90) : muscle;
+  const neckMult = isFemale ? (muscle * 0.76) : muscle;
   const neckBackX = -fDir * (3.1 * absCos + 2.6 * (1 - absCos)) * neckMult;
   const neckFrontX = fDir * (1.9 * absCos + 2.6 * (1 - absCos)) * neckMult;
   if (p.isZombie) {
@@ -147,12 +147,12 @@ export function drawTorsoAndGear(
   ctx.stroke();
 
   // MIEDNICA, POSLADKI I KROK
-  const thighMatchHalfW = 4.15 * muscle * (isFemale ? 1.04 : 1.0);
-  const pelvisTopY = -2.2;
+  const thighMatchHalfW = 4.15 * muscle * (isFemale ? 1.06 : 1.0);
+  const pelvisTopY = isFemale ? -2.4 : -2.2;
   const pelvisBottomY = 4.4;
-  const gluteOutX = -fDir * (waistHalfW + (isFemale ? 0.95 : 0.55) * absCos);
-  const pelvisBackBottomX = -fDir * (thighMatchHalfW - 0.35 * absCos);
-  const pelvisFrontBottomX = fDir * (thighMatchHalfW + 0.35 * absCos);
+  const gluteOutX = -fDir * (waistHalfW + (isFemale ? 2.45 : 0.55) * absCos);
+  const pelvisBackBottomX = -fDir * (thighMatchHalfW - (isFemale ? 0.15 : 0.35) * absCos);
+  const pelvisFrontBottomX = fDir * (thighMatchHalfW + (isFemale ? 0.45 : 0.35) * absCos);
 
   const pantsStyle = v.pantsStyle || 'cargo_long';
   const pantsColor = v.pantsColor || v.legThighFront || '#18181b';
@@ -162,16 +162,30 @@ export function drawTorsoAndGear(
   const tracePelvis = () => {
     ctx.beginPath();
     ctx.moveTo(-fDir * waistHalfW, pelvisTopY);
-    ctx.bezierCurveTo(
-      gluteOutX, -0.4,
-      gluteOutX * 0.96, 2.2,
-      pelvisBackBottomX, pelvisBottomY
-    );
-    ctx.lineTo(pelvisFrontBottomX, pelvisBottomY - 0.4);
-    ctx.quadraticCurveTo(
-      fDir * (waistHalfW + 0.20 * absCos), 0.8,
-      fDir * waistHalfW, pelvisTopY
-    );
+    if (isFemale) {
+      ctx.bezierCurveTo(
+        gluteOutX * 1.04, -0.6,
+        gluteOutX * 1.02, 2.5,
+        pelvisBackBottomX, pelvisBottomY
+      );
+      ctx.lineTo(pelvisFrontBottomX, pelvisBottomY - 0.3);
+      ctx.bezierCurveTo(
+        fDir * (waistHalfW + 1.05 * absCos), 2.1,
+        fDir * (waistHalfW + 0.78 * absCos), -0.3,
+        fDir * waistHalfW, pelvisTopY
+      );
+    } else {
+      ctx.bezierCurveTo(
+        gluteOutX, -0.4,
+        gluteOutX * 0.96, 2.2,
+        pelvisBackBottomX, pelvisBottomY
+      );
+      ctx.lineTo(pelvisFrontBottomX, pelvisBottomY - 0.4);
+      ctx.quadraticCurveTo(
+        fDir * (waistHalfW + 0.20 * absCos), 0.8,
+        fDir * waistHalfW, pelvisTopY
+      );
+    }
     ctx.closePath();
   };
 
@@ -206,16 +220,30 @@ export function drawTorsoAndGear(
   ctx.lineWidth = 1.0;
   ctx.beginPath();
   ctx.moveTo(-fDir * waistHalfW, pelvisTopY);
-  ctx.bezierCurveTo(
-    gluteOutX, -0.4,
-    gluteOutX * 0.96, 2.2,
-    pelvisBackBottomX, pelvisBottomY
-  );
-  ctx.moveTo(fDir * waistHalfW, pelvisTopY);
-  ctx.quadraticCurveTo(
-    fDir * (waistHalfW + 0.20 * absCos), 0.8,
-    pelvisFrontBottomX, pelvisBottomY - 0.4
-  );
+  if (isFemale) {
+    ctx.bezierCurveTo(
+      gluteOutX * 1.04, -0.6,
+      gluteOutX * 1.02, 2.5,
+      pelvisBackBottomX, pelvisBottomY
+    );
+    ctx.moveTo(fDir * waistHalfW, pelvisTopY);
+    ctx.bezierCurveTo(
+      fDir * (waistHalfW + 1.05 * absCos), 2.1,
+      fDir * (waistHalfW + 0.78 * absCos), -0.3,
+      pelvisFrontBottomX, pelvisBottomY - 0.3
+    );
+  } else {
+    ctx.bezierCurveTo(
+      gluteOutX, -0.4,
+      gluteOutX * 0.96, 2.2,
+      pelvisBackBottomX, pelvisBottomY
+    );
+    ctx.moveTo(fDir * waistHalfW, pelvisTopY);
+    ctx.quadraticCurveTo(
+      fDir * (waistHalfW + 0.20 * absCos), 0.8,
+      pelvisFrontBottomX, pelvisBottomY - 0.4
+    );
+  }
   ctx.stroke();
 
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.38)';

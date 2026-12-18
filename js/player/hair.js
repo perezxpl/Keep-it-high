@@ -740,48 +740,51 @@ export function drawCharacterHairProfile(ctx, p, v, currentFacingDir, torsoTilt,
 
   // 3. DŁUGIE WŁOSY Z ZWIĘKSZONĄ SWOBODĄ FIZYKI 2D I BOGATYMI PASMAMI
   if (style === 'ponytail') {
-    // 5 niezależnie pracujących pasm w końskim ogonie (podkład, pasma środkowe, gruba kita i swobodny kosmyk)
+    // 5 niezależnie pracujących pasm w pełniejszym, wyżej upiętym końskim ogonie
     const underChain = updateAndBuildHairChain(
       p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.3, -1.9, 2.35, { id: 'pt_under', phase: -1.2, restOffset: -0.16, liftMult: 0.88, gravMult: 1.10, stiffMult: 0.90 }
+      -5.3, -2.5, 2.85, { id: 'pt_under', phase: -1.2, restOffset: -0.18, liftMult: 0.90, gravMult: 1.08, stiffMult: 0.90 }
     );
     const lowMidChain = updateAndBuildHairChain(
       p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.45, -2.3, 2.50, { id: 'pt_low_mid', phase: -0.5, restOffset: -0.08, liftMult: 0.98, gravMult: 1.02, stiffMult: 0.95 }
+      -5.45, -2.95, 3.05, { id: 'pt_low_mid', phase: -0.5, restOffset: -0.09, liftMult: 1.00, gravMult: 1.02, stiffMult: 0.95 }
     );
     const mainChain = updateAndBuildHairChain(
       p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.6, -2.7, 2.65, { id: 'pt_main', phase: 0.0, restOffset: 0.0, liftMult: 1.08, gravMult: 0.95, stiffMult: 1.0 }
+      -5.6, -3.4, 3.30, { id: 'pt_main', phase: 0.0, restOffset: 0.0, liftMult: 1.12, gravMult: 0.94, stiffMult: 1.0 }
     );
     const highMidChain = updateAndBuildHairChain(
       p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.68, -3.05, 2.55, { id: 'pt_high_mid', phase: 0.7, restOffset: 0.08, liftMult: 1.20, gravMult: 0.88, stiffMult: 1.08 }
+      -5.65, -3.75, 3.10, { id: 'pt_high_mid', phase: 0.7, restOffset: 0.09, liftMult: 1.24, gravMult: 0.86, stiffMult: 1.08 }
     );
     const flyChain = updateAndBuildHairChain(
       p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.75, -3.35, 2.40, { id: 'pt_fly', phase: 1.4, restOffset: 0.18, liftMult: 1.40, gravMult: 0.75, stiffMult: 1.18 }
+      -5.7, -4.05, 2.85, { id: 'pt_fly', phase: 1.4, restOffset: 0.19, liftMult: 1.42, gravMult: 0.74, stiffMult: 1.18 }
     );
 
-    drawTaperedHairStrand(ctx, underChain.pts, underChain.norms, [1.3, 1.5, 1.4, 1.1, 0.75, 0.40, 0.0], pal.dark, '#09090b', null);
-    drawTaperedHairStrand(ctx, lowMidChain.pts, lowMidChain.norms, [1.6, 1.85, 1.7, 1.35, 0.95, 0.50, 0.0], pal.base, '#09090b', null);
-    drawTaperedHairStrand(ctx, mainChain.pts, mainChain.norms, [2.1, 2.4, 2.2, 1.8, 1.30, 0.70, 0.0], hairGrad, '#09090b', pal.highlight);
-    drawTaperedHairStrand(ctx, highMidChain.pts, highMidChain.norms, [1.5, 1.8, 1.65, 1.3, 0.90, 0.48, 0.0], hairGrad, '#09090b', pal.highlight);
-    drawTaperedHairStrand(ctx, flyChain.pts, flyChain.norms, [1.0, 1.25, 1.15, 0.85, 0.60, 0.32, 0.0], hairGrad, '#09090b', pal.highlight);
+    drawTaperedHairStrand(ctx, underChain.pts, underChain.norms, [1.5, 1.85, 1.7, 1.35, 0.90, 0.48, 0.0], pal.dark, '#09090b', null);
+    drawTaperedHairStrand(ctx, lowMidChain.pts, lowMidChain.norms, [1.9, 2.25, 2.05, 1.65, 1.15, 0.60, 0.0], pal.base, '#09090b', null);
+    drawTaperedHairStrand(ctx, mainChain.pts, mainChain.norms, [2.45, 2.9, 2.65, 2.15, 1.50, 0.80, 0.0], hairGrad, '#09090b', pal.highlight);
+    drawTaperedHairStrand(ctx, highMidChain.pts, highMidChain.norms, [1.75, 2.15, 1.95, 1.55, 1.05, 0.55, 0.0], hairGrad, '#09090b', pal.highlight);
+    drawTaperedHairStrand(ctx, flyChain.pts, flyChain.norms, [1.15, 1.45, 1.35, 1.0, 0.70, 0.36, 0.0], hairGrad, '#09090b', pal.highlight);
 
-    // Zaczesane włosy pokrywające potylicę, skroń i bok głowy wchodzące głęboko pod nakrycie głowy (eliminuje jakiekolwiek przerwy)
+    // Zaczesane włosy pokrywające potylicę, skroń i bok głowy wchodzące głęboko pod nakrycie głowy
     ctx.beginPath();
-    ctx.moveTo(-4.8, 2.3);
-    ctx.quadraticCurveTo(-6.5, 0.0, -6.4, -3.2);
+    ctx.moveTo(-4.6, 2.2);
+    ctx.quadraticCurveTo(-6.5, -0.2, -6.4, -3.5);
     if (!hasHelmet && !hasHat) {
-      ctx.quadraticCurveTo(-5.7, -7.7, -1.0, -7.8);
-      ctx.quadraticCurveTo(2.9, -7.5, 4.2, -5.2);
+      ctx.quadraticCurveTo(-5.8, -8.2, -0.9, -8.3);
+      ctx.quadraticCurveTo(3.0, -8.0, 4.3, -5.4);
+      // Lekka, miękka grzywka odsłaniająca brew i oko (czytelna w obie strony)
+      ctx.quadraticCurveTo(4.6, -4.6, 3.6, -4.3);
+      ctx.quadraticCurveTo(2.7, -4.9, 1.4, -5.1);
     } else {
       ctx.quadraticCurveTo(-5.6, -6.0, -1.0, -6.2);
       ctx.quadraticCurveTo(2.0, -5.8, 4.0, -4.4);
     }
-    ctx.quadraticCurveTo(2.2, -4.6, 1.0, -3.2);
-    ctx.quadraticCurveTo(-0.2, -1.4, -1.8, -0.5);
-    ctx.quadraticCurveTo(-3.2, 0.1, -4.8, 2.3);
+    ctx.quadraticCurveTo(1.7, -4.5, 0.7, -3.2);
+    ctx.quadraticCurveTo(-0.4, -1.4, -1.8, -0.5);
+    ctx.quadraticCurveTo(-3.1, 0.1, -4.6, 2.2);
     ctx.closePath();
     ctx.fillStyle = hairGrad;
     ctx.fill();
@@ -789,15 +792,24 @@ export function drawCharacterHairProfile(ctx, p, v, currentFacingDir, torsoTilt,
     ctx.lineWidth = 0.9;
     ctx.stroke();
 
+    // Gumka spinająca kucyk (dyskretna, taktyczna opaska u nasady pasm)
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 0.45;
+    ctx.beginPath();
+    ctx.ellipse(-5.5, -3.3, 0.92, 1.68, 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.strokeStyle = pal.highlight;
-    ctx.lineWidth = 0.72;
+    ctx.lineWidth = 0.78;
     ctx.beginPath();
     if (!hasHelmet && !hasHat) {
-      ctx.moveTo(2.6, -6.2);
-      ctx.quadraticCurveTo(-1.5, -6.2, -5.8, -3.1);
+      ctx.moveTo(2.9, -6.6);
+      ctx.quadraticCurveTo(-1.4, -6.8, -5.7, -3.5);
     }
-    ctx.moveTo(0.8, -4.1);
-    ctx.quadraticCurveTo(-2.4, -3.5, -5.7, -2.2);
+    ctx.moveTo(0.8, -4.2);
+    ctx.quadraticCurveTo(-2.4, -3.6, -5.6, -2.5);
     ctx.stroke();
 
   } else if (style === 'long_flowing') {
@@ -1063,15 +1075,21 @@ export function drawCharacterHairOverEarProfile(ctx, v, pal, hasHelmet) {
   const rawStyle = String(v.hairStyle || (isFemale ? 'ponytail' : 'buzzcut')).toLowerCase();
   const style = rawStyle === 'bob_tactical' ? 'messy' : rawStyle;
 
-  if (style === 'messy' || style === 'dreadlocks' || style === 'half_up') {
+  if (style === 'messy' || style === 'dreadlocks' || style === 'half_up' || style === 'ponytail') {
     // Kosmyk skroniowy przy uchu opadający przed małżowinę uszną
     ctx.fillStyle = pal.base;
     ctx.strokeStyle = '#09090b';
     ctx.lineWidth = 0.75;
     ctx.beginPath();
-    ctx.moveTo(-0.6, -2.6);
-    ctx.lineTo(0.2, 0.4);
-    ctx.lineTo(-1.1, -0.2);
+    if (style === 'ponytail') {
+      ctx.moveTo(-0.6, -3.2);
+      ctx.quadraticCurveTo(0.2, -0.8, -0.7, 1.2);
+      ctx.quadraticCurveTo(-1.2, 0.1, -1.4, -1.2);
+    } else {
+      ctx.moveTo(-0.6, -2.6);
+      ctx.lineTo(0.2, 0.4);
+      ctx.lineTo(-1.1, -0.2);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -1129,6 +1147,28 @@ export function drawCharacterHairFrontOrBack(ctx, v, isBackView, hasHelmet) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (style === 'ponytail') {
+    ctx.beginPath();
+    ctx.arc(0, -3.0, 5.4, Math.PI * 0.90, Math.PI * 0.10, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (isBackView) {
+      // Kucyk i gumka widoczne od tyłu głowy
+      ctx.fillStyle = pal.dark;
+      ctx.beginPath();
+      ctx.moveTo(-1.8, -2.8);
+      ctx.quadraticCurveTo(-2.8, 3.0, -1.2, 7.2);
+      ctx.quadraticCurveTo(0, 8.6, 1.2, 7.2);
+      ctx.quadraticCurveTo(2.8, 3.0, 1.8, -2.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(0, -2.8, 2.1, 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else if (style === 'dreadlocks' || style === 'half_up') {
     ctx.beginPath();
     ctx.arc(0, -2.8, 5.2, Math.PI * 0.92, Math.PI * 0.08, true);

@@ -35,11 +35,12 @@ import {
   syncAllCreatorSelectionsUI
 } from './creatorTiles.js';
 
-function buildCustomVisualsPayload(app) {
+function buildCustomVisualsPayload(app, genderId = 'male') {
+  const isFemale = toGenderId(genderId) === 'female';
   return {
-    hairStyle: app.hairStyle || 'buzzcut',
+    hairStyle: app.hairStyle || (isFemale ? 'ponytail' : 'buzzcut'),
     hairColor: app.hairColor || '#18181b',
-    beardStyle: app.beardStyle || 'clean',
+    beardStyle: isFemale ? 'clean' : (app.beardStyle || 'clean'),
     beardColor: app.beardColor || (app.hairColor || '#18181b'),
     headgearStyle: app.headgearStyle || 'none',
     headgearColor: app.headgearColor || '#18181b',
@@ -80,7 +81,7 @@ export function loadAppearance(ui) {
     if (saved) {
       ui.genderAppearances = {
         male: { ...DEFAULT_GENDER_APPEARANCES.male, ...(saved.male || {}) },
-        female: { ...DEFAULT_GENDER_APPEARANCES.female, ...(saved.female || {}) }
+        female: { ...DEFAULT_GENDER_APPEARANCES.female, ...(saved.female || {}), beardStyle: 'clean' }
       };
     } else {
       const legacyClasses = readJson(LEGACY_CLASS_APPEARANCES_STORAGE_KEY);
@@ -115,7 +116,7 @@ export function saveAppearance(ui) {
 export function applyAppearance(ui, genderId = ui.activeCreatorGender) {
   const gid = toGenderId(genderId);
   const app = ui.genderAppearances[gid] || ui.appearance || DEFAULT_GENDER_APPEARANCES.male;
-  const custom = { ...buildCustomVisualsPayload(app), gender: gid };
+  const custom = { ...buildCustomVisualsPayload(app, gid), gender: gid };
   setLocalPlayerCustomVisuals(custom);
   if (ui.creatorDummyPlayer) {
     ui.creatorDummyPlayer.customVisuals = { ...custom };
@@ -136,7 +137,7 @@ export function applyAppearance(ui, genderId = ui.activeCreatorGender) {
 export function applyAppearanceForGender(ui, genderId, targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {
   const gid = toGenderId(genderId);
   const app = ui.genderAppearances?.[gid] || DEFAULT_GENDER_APPEARANCES[gid];
-  const custom = { ...buildCustomVisualsPayload(app), gender: gid };
+  const custom = { ...buildCustomVisualsPayload(app, gid), gender: gid };
   setLocalPlayerCustomVisuals(custom);
   if (targetPlayer) {
     targetPlayer.customVisuals = { ...(targetPlayer.customVisuals || {}), ...custom };
@@ -163,14 +164,47 @@ export function selectGender(ui, genderId, { persist = true } = {}) {
     window.player._visualsDirty = true;
   }
   document.querySelectorAll('.creator-class-tab-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.creatorGender === gid);
+    const active = btn.dataset.creatorGender === gid;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
+  updateBeardTabVisibility(ui, gid);
   if (ui.creatorDummyPlayer) {
     ui.creatorDummyPlayer.gender = gid;
     ui.creatorDummyPlayer.customVisuals = { ...ui.appearance, gender: gid };
     ui.creatorDummyPlayer._hairImpulse = 1.0;
   }
   applyAppearanceForGender(ui, gid);
+}
+
+export function updateBeardTabVisibility(ui, genderId = ui?.activeCreatorGender) {
+  const gid = toGenderId(genderId);
+  const isFemale = (gid === 'female');
+  if (typeof document !== 'undefined') {
+    const beardTabBtn = document.querySelector('.creator-tab-btn[data-creator-tab="beard"]');
+    const beardPane = document.getElementById('creator-tab-beard');
+    if (beardTabBtn) {
+      beardTabBtn.style.display = isFemale ? 'none' : '';
+      beardTabBtn.hidden = isFemale;
+    }
+    if (isFemale && beardPane) {
+      beardPane.style.display = 'none';
+      beardPane.classList.remove('active');
+    }
+  }
+  if (isFemale) {
+    if (ui?.genderAppearances?.female) {
+      ui.genderAppearances.female.beardStyle = 'clean';
+    }
+    if (ui?.appearance && toGenderId(ui.activeCreatorGender) === 'female') {
+      ui.appearance.beardStyle = 'clean';
+    }
+    if (ui && ui.activeCreatorTab === 'beard') {
+      switchCreatorTab(ui, 'hair');
+      return true;
+    }
+  }
+  return false;
 }
 
 export function updatePersonalGearTabUI() {
@@ -210,9 +244,14 @@ export function switchCreatorGender(ui, genderId = 'male', playSound = true) {
   ui.appearance = ui.genderAppearances[gid];
 
   document.querySelectorAll('.creator-class-tab-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.creatorGender === gid);
+    const active = btn.dataset.creatorGender === gid;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 
+  if (gid === 'female') {
+    ui.appearance.beardStyle = 'clean';
+  }
   if (ui.creatorDummyPlayer) {
     ui.creatorDummyPlayer.gender = gid;
     ui.creatorDummyPlayer.customVisuals = { ...ui.appearance, gender: gid };
@@ -225,14 +264,18 @@ export function switchCreatorGender(ui, genderId = 'male', playSound = true) {
     window.player._visualsDirty = true;
   }
   updatePersonalGearTabUI(ui);
+  const switchedTab = updateBeardTabVisibility(ui, gid);
   syncAllCreatorSelectionsUI(ui);
-  renderCurrentCreatorTabTiles(ui);
+  if (!switchedTab) {
+    renderCurrentCreatorTabTiles(ui);
+  }
   renderCreatorJetpackTiles(ui);
   applyAppearance(ui, gid);
 }
 
 export function renderCurrentCreatorTabTiles(ui) {
-  const tabId = ui.activeCreatorTab || 'hair';
+  const isFemale = toGenderId(ui?.activeCreatorGender) === 'female';
+  const tabId = (ui.activeCreatorTab === 'beard' && isFemale) ? 'hair' : (ui.activeCreatorTab || 'hair');
   if (tabId === 'hair') {
     syncCreatorHairSelectionUI(ui);
     renderCreatorHairTiles(ui);
@@ -263,6 +306,9 @@ export function renderCurrentCreatorTabTiles(ui) {
 
 export function switchCreatorTab(ui, tabId = 'hair') {
   if (tabId === 'mask') tabId = 'headgear';
+  if (tabId === 'beard' && toGenderId(ui?.activeCreatorGender) === 'female') {
+    tabId = 'hair';
+  }
   ui.activeCreatorTab = tabId;
   document.querySelectorAll('.creator-tab-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.creatorTab === tabId);
@@ -355,6 +401,7 @@ export function startCreatorPreview(ui) {
 
   applyAppearance(ui);
   updatePersonalGearTabUI(ui);
+  updateBeardTabVisibility(ui, ui.activeCreatorGender);
   syncAllCreatorSelectionsUI(ui);
   renderCurrentCreatorTabTiles(ui);
 

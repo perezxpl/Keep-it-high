@@ -162,8 +162,8 @@ export function updateMainMenuOperatorPreview(ui) {
   if (!document.getElementById('menu-status-card')) return;
   const gid = toGenderId(ui.selectedGender || (typeof window !== 'undefined' && window.player?.gender));
   const cfg = {
-    male: { name: 'MĘŻCZYZNA', badge: 'OPERATOR // M', badgeClass: 'op-badge-striker op-badge-blue' },
-    female: { name: 'KOBIETA', badge: 'OPERATOR // K', badgeClass: 'op-badge-striker op-badge-blue' }
+    male: { name: 'OPERATOR', badge: 'OPERATOR', badgeClass: 'op-badge-striker op-badge-blue' },
+    female: { name: 'OPERATOR', badge: 'OPERATOR', badgeClass: 'op-badge-striker op-badge-blue' }
   }[gid];
 
   const nameEl = document.getElementById('menu-op-active-name');

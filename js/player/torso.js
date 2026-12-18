@@ -304,29 +304,38 @@ export function drawTorsoShirt(
   const backCollarX = neckBackX * 1.12;
   const frontCollarX = neckFrontX * 1.22;
   const backCollarY = -24.2;
-  const frontCollarY = isFemale ? -22.5 : -22.8;
+  const frontCollarY = isFemale ? -22.2 : -22.8;
 
-  const frontShX = fDir * (shoulderHalfW * (isTank ? 0.64 : 0.78));
-  const backShX = -fDir * (shoulderHalfW * (isTank ? 0.68 : 0.82));
-  const frontWaistX = fDir * waistHalfW;
-  const backWaistX = -fDir * waistHalfW;
-  const chestOut = fDir * (shoulderHalfW + (isFemale ? (isTank ? 1.15 : 1.40) : (isTank ? 0.65 : 0.95)) * absCos);
-  const backOut = -fDir * (shoulderHalfW + (isTank ? 0.45 : 0.65) * absCos);
-  const ribInFront = fDir * (waistHalfW - (isFemale ? 0.55 : 0.25) * absCos);
-  const lumbarInBack = -fDir * (waistHalfW - (isFemale ? 0.70 : 0.45) * absCos);
-  const blouseFrontX = fDir * (waistHalfW + (isFemale ? 0.35 : 0.55));
-  const blouseBackX = -fDir * (waistHalfW + (isFemale ? 0.30 : 0.45));
+  const frontShX = fDir * (shoulderHalfW * (isFemale ? (isTank ? 0.58 : 0.70) : (isTank ? 0.64 : 0.78)));
+  const backShX = -fDir * (shoulderHalfW * (isFemale ? (isTank ? 0.62 : 0.74) : (isTank ? 0.68 : 0.82)));
+  const frontWaistX = fDir * (waistHalfW + (isFemale ? 0.15 : 0));
+  const backWaistX = -fDir * (waistHalfW + (isFemale ? 0.45 : 0));
+  const chestOut = fDir * (shoulderHalfW + (isFemale ? (isTank ? 3.10 : 3.30) : (isTank ? 0.65 : 0.95)) * absCos);
+  const backOut = -fDir * (shoulderHalfW + (isFemale ? 0.15 : (isTank ? 0.45 : 0.65)) * absCos);
+  const ribInFront = fDir * (waistHalfW - (isFemale ? 0.05 : 0.25) * absCos);
+  const lumbarInBack = -fDir * (waistHalfW - (isFemale ? 0.95 : 0.45) * absCos);
+  const blouseFrontX = fDir * (waistHalfW + (isFemale ? 0.30 : 0.55));
+  const blouseBackX = -fDir * (waistHalfW + (isFemale ? 0.95 : 0.45));
 
   // 1. ŚCIEŻKA KONTURU KOSZULKI
   const buildShirtPath = () => {
     ctx.beginPath();
     ctx.moveTo(backWaistX, waistY);
-    ctx.quadraticCurveTo(blouseBackX, waistY - 1.5, lumbarInBack, -8.5);
-    ctx.bezierCurveTo(
-      backOut * 0.94, -13.5,
-      backOut, -19.0,
-      backShX, -22.8
-    );
+    if (isFemale) {
+      ctx.quadraticCurveTo(blouseBackX, waistY - 1.8, lumbarInBack, -8.8);
+      ctx.bezierCurveTo(
+        backOut * 0.78, -13.6,
+        backOut * 0.96, -18.8,
+        backShX, -22.6
+      );
+    } else {
+      ctx.quadraticCurveTo(blouseBackX, waistY - 1.5, lumbarInBack, -8.5);
+      ctx.bezierCurveTo(
+        backOut * 0.94, -13.5,
+        backOut, -19.0,
+        backShX, -22.8
+      );
+    }
     ctx.quadraticCurveTo(backCollarX * 1.05, -24.0, backCollarX, backCollarY);
     ctx.quadraticCurveTo(
       (backCollarX + frontCollarX) * 0.5, -23.1,
@@ -335,9 +344,13 @@ export function drawTorsoShirt(
     ctx.quadraticCurveTo(frontShX * 0.92, -22.2, frontShX, -21.0);
     if (isFemale) {
       ctx.bezierCurveTo(
-        chestOut * 1.03, -17.2,
-        chestOut * 0.96, -13.2,
-        ribInFront, -8.4
+        chestOut * 1.02, -19.2,
+        chestOut * 1.08, -14.2,
+        ribInFront * 1.05, -11.4
+      );
+      ctx.quadraticCurveTo(
+        ribInFront * 0.76, -9.2,
+        ribInFront, -6.8
       );
     } else {
       ctx.bezierCurveTo(
@@ -453,20 +466,18 @@ export function drawTorsoShirt(
   // 4. ANATOMICZNE RZEŹBIENIE KLATKI I BRZUCHA DLA POSTACI O ROZWINIĘTEJ MUSKULATURZE
   if (v.sculptedMuscles) {
     if (isFemale) {
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.20)';
-      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.lineWidth = 0.88;
       ctx.beginPath();
-      ctx.moveTo(fDir * (shoulderHalfW * 0.14), -13.8);
-      ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.56), -12.6, chestOut * 0.88, -14.2);
-      ctx.moveTo(fDir * (waistHalfW * 0.14), -10.8);
-      ctx.quadraticCurveTo(fDir * (waistHalfW * 0.34), -9.2, fDir * (waistHalfW * 0.22), -7.4);
+      ctx.moveTo(fDir * (shoulderHalfW * 0.10), -12.9);
+      ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.62), -11.4, chestOut * 0.86, -13.4);
       ctx.stroke();
 
-      ctx.strokeStyle = pal.highlight || 'rgba(255, 255, 255, 0.12)';
-      ctx.lineWidth = 0.72;
+      ctx.strokeStyle = pal.highlight || 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 0.82;
       ctx.beginPath();
-      ctx.moveTo(fDir * (shoulderHalfW * 0.18), -17.8);
-      ctx.quadraticCurveTo(chestOut * 0.92, -16.4, chestOut * 0.86, -14.6);
+      ctx.moveTo(fDir * (shoulderHalfW * 0.16), -18.5);
+      ctx.quadraticCurveTo(chestOut * 0.88, -17.2, chestOut * 0.84, -14.8);
       ctx.stroke();
     } else {
       const isHeavy = (v.muscleMult && v.muscleMult >= 1.35);

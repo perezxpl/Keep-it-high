@@ -80,6 +80,15 @@ export function toGenderId(raw) {
   return String(raw || '').trim().toLowerCase() === 'female' ? 'female' : 'male';
 }
 
+/** Czyste, taktyczne ikony wektorowe SVG wyboru plci (zero emoji / zero Unicode). */
+export function getGenderIconSvg(genderId, size = 16) {
+  const s = Number(size) > 0 ? Math.round(Number(size)) : 16;
+  if (toGenderId(genderId) === 'female') {
+    return `<svg class="gender-icon" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="5"></circle><line x1="12" y1="14" x2="12" y2="21"></line><line x1="8.5" y1="18" x2="15.5" y2="18"></line></svg>`;
+  }
+  return `<svg class="gender-icon" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="14" r="5"></circle><line x1="13.8" y1="10.2" x2="20" y2="4"></line><polyline points="15 4 20 4 20 9"></polyline></svg>`;
+}
+
 export const BRIEFING_ARENAS = [
   {
     id: 'ARENA_1',

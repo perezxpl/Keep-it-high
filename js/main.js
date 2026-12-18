@@ -1459,7 +1459,7 @@ if (typeof window !== 'undefined') {
       const roomText = (wsState && wsState.connected && wsState.roomId)
         ? `   POKÓJ: ${String(wsState.roomId).toUpperCase()} [${wsState.playersCount || 1}/${wsState.maxPlayers || 6}]`
         : '';
-      return `ARENA: ${arenaName.toUpperCase()}   POSTAC: ${player.gender === 'female' ? 'KOBIETA' : 'MEZCZYZNA'}${goalText}${roomText}`;
+      return `ARENA: ${arenaName.toUpperCase()}${goalText}${roomText}`;
     }
   });
 

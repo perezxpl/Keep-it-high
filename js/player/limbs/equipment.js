@@ -163,6 +163,8 @@ export function drawPlateCarrierOverlay(ctx, p, v, absCos, absSin, cosYaw, isLoo
     vestFill = vestGrad;
   }
 
+  const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !(p && p.isZombie));
+  const fDir = (p && (p.facing === 'left' || p.facing === -1)) ? -1 : 1;
   const strapLeftX = -shoulderHalfW * 0.48;
   const strapRightX = shoulderHalfW * 0.48;
   const scoopCenterX = !isLookingAway ? (cosYaw * 1.0) : (-absSin * 0.8);
@@ -170,13 +172,28 @@ export function drawPlateCarrierOverlay(ctx, p, v, absCos, absSin, cosYaw, isLoo
 
   // Glowny korpus plate carriera
   ctx.beginPath();
-  ctx.moveTo(-waistHalfW, waistY);
-  ctx.lineTo(-shoulderHalfW, -24.4);
-  ctx.lineTo(strapLeftX, -24.4);
-  ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, strapRightX, -24.4);
-  ctx.lineTo(shoulderHalfW, -24.4);
-  ctx.lineTo(waistHalfW, waistY);
-  ctx.quadraticCurveTo(0, waistY + 0.8, -waistHalfW, waistY);
+  if (isFemale && !isLookingAway && absCos > 0.2) {
+    const bustOut = fDir * (shoulderHalfW + 2.35 * absCos);
+    const backX = -fDir * shoulderHalfW * 0.88;
+    const frontWaist = fDir * (waistHalfW + 0.20);
+    const backWaist = -fDir * (waistHalfW + 0.30);
+    ctx.moveTo(backWaist, waistY);
+    ctx.quadraticCurveTo(backX * 0.86, -13.5, backX, -24.0);
+    ctx.lineTo(-fDir * shoulderHalfW * 0.44, -24.0);
+    ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, fDir * shoulderHalfW * 0.44, -23.6);
+    ctx.lineTo(fDir * shoulderHalfW * 0.78, -22.2);
+    ctx.bezierCurveTo(bustOut, -18.2, bustOut * 0.98, -13.4, fDir * waistHalfW * 1.05, -9.8);
+    ctx.lineTo(frontWaist, waistY);
+    ctx.quadraticCurveTo(0, waistY + 0.8, backWaist, waistY);
+  } else {
+    ctx.moveTo(-waistHalfW, waistY);
+    ctx.lineTo(-shoulderHalfW, -24.4);
+    ctx.lineTo(strapLeftX, -24.4);
+    ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, strapRightX, -24.4);
+    ctx.lineTo(shoulderHalfW, -24.4);
+    ctx.lineTo(waistHalfW, waistY);
+    ctx.quadraticCurveTo(0, waistY + 0.8, -waistHalfW, waistY);
+  }
   ctx.closePath();
   ctx.fillStyle = vestFill;
   ctx.fill();

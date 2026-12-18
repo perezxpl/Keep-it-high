@@ -47,10 +47,10 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   }
 
   const isFemale = !isZombie && Boolean(v.isFemale || v.gender === 'female' || playerRef?.gender === 'female');
-  const baseMuscle = (v.muscleMult || 1.0) * (isFemale ? 0.92 : 1.0);
+  const baseMuscle = (v.muscleMult || 1.0) * (isFemale ? 0.82 : 1.0);
   const isJuggernaut = Boolean(playerRef && playerRef.isJuggernaut && !isZombie);
   const muscle = isJuggernaut ? Math.max(baseMuscle * 1.28, 1.38) : baseMuscle;
-  const isSculpted = !!v.sculptedMuscles;
+  const isSculpted = !!v.sculptedMuscles && !isFemale;
   const isFrontLeg = !!isFront;
 
   const legMaxHp = playerRef ? (playerRef.maxHp || 100) : 100;
@@ -85,7 +85,7 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   ctx.rotate(thighAng);
   if (facing < 0) ctx.scale(1, -1);
 
-  const thighHalfH = 4.15 * muscle;
+  const thighHalfH = (isFemale ? 4.45 : 4.15) * muscle;
   const pantsStyle = v.pantsStyle || 'cargo_long';
   const pantsColor = v.pantsColor || (isFrontLeg ? v.legThighFront : v.legThighBack) || '#18181b';
   const pantsCamo = getPantsCamoType(pantsStyle);
@@ -375,9 +375,9 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   ctx.rotate(shinAng);
   if (facing < 0) ctx.scale(1, -1);
 
-  const baseCalf = isSculpted ? 4.7 : 4.5;
+  const baseCalf = isSculpted ? 4.7 : (isFemale ? 3.95 : 4.5);
   const calfBulge = baseCalf * muscle;
-  const achillesHalfW = 2.35 * muscle;
+  const achillesHalfW = (isFemale ? 2.0 : 2.35) * muscle;
 
   if (isShorts) {
     const kneeR = 2.8 * muscle;

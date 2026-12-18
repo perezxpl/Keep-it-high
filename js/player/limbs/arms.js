@@ -17,7 +17,8 @@ import { drawUpperArmWounds, drawForearmWounds } from './wounds.js';
  * Renderuje anatomiczna, taktyczna dlon bojowa w rekawicy taktycznej z protektorem kostek
  */
 export function drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpted, v, playerRef = null) {
-  const handScale = (isFront ? 1.0 : 0.88) * (isSculpted ? Math.max(1.0, muscle * 0.95) : muscle);
+  const isFemaleHand = !(Boolean((playerRef && playerRef.isZombie) || (v && v.isZombieVisuals))) && Boolean(v?.isFemale || v?.gender === 'female' || playerRef?.gender === 'female');
+  const handScale = (isFront ? 1.0 : 0.88) * (isSculpted ? Math.max(1.0, muscle * 0.95) : muscle) * (isFemaleHand ? 0.90 : 1.0);
   const hX = foreLen - 0.4;
   const isZombieHand = Boolean((playerRef && playerRef.isZombie) || (v && v.isZombieVisuals));
   const useGloves = !isZombieHand && (v.hasTacticalGloves !== false);
@@ -176,7 +177,7 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
   const isFemale = !isZombie && Boolean(v.isFemale || v.gender === 'female' || playerRef?.gender === 'female');
   const upperLen = armUpperLen || 14;
   const foreLen = armForeLen || 13;
-  const baseMuscle = (v.muscleMult || 1.0) * (isFemale ? 0.90 : 1.0);
+  const baseMuscle = (v.muscleMult || 1.0) * (isFemale ? 0.76 : 1.0);
   const isJuggernaut = Boolean(playerRef && playerRef.isJuggernaut && !isZombie);
   const muscle = isJuggernaut ? Math.max(baseMuscle * 1.28, 1.38) : baseMuscle;
   const isSculpted = !!v.sculptedMuscles && !isFemale;

@@ -9,27 +9,65 @@ import { W, H, mouseScreenPos } from '../world.js';
 export const CLASS_CARDS = [
   {
     id: 'male',
-    name: 'MĘŻCZYZNA',
+    name: 'OPERATOR',
     key: '1',
     color: '#38bdf8',
     glowColor: 'rgba(56, 189, 248, 0.45)',
-    role: 'OPERATOR // PROFIL BAZOWY',
+    role: 'PROFIL BAZOWY',
     attribute: 'PLECAK ODRZUTOWY (JETPACK)',
     desc: 'Ujednolicony operator bazowy. Wygląd ustawisz w Kreatorze Postaci.',
     stats: ['Zdrowie: 100 HP', 'Napęd: Jetpack']
   },
   {
     id: 'female',
-    name: 'KOBIETA',
+    name: 'OPERATOR',
     key: '2',
-    color: '#f472b6',
-    glowColor: 'rgba(244, 114, 182, 0.45)',
-    role: 'OPERATOR // PROFIL BAZOWY',
+    color: '#00e5ff',
+    glowColor: 'rgba(0, 229, 255, 0.45)',
+    role: 'PROFIL BAZOWY',
     attribute: 'PLECAK ODRZUTOWY (JETPACK)',
     desc: 'Ujednolicony operator bazowy. Wygląd ustawisz w Kreatorze Postaci.',
     stats: ['Zdrowie: 100 HP', 'Napęd: Jetpack']
   }
 ];
+
+function drawGenderSymbolCanvas(ctx, cx, cy, size, genderId, color) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2.2, size * 0.14);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (genderId === 'female') {
+    const r = size * 0.30;
+    ctx.beginPath();
+    ctx.arc(0, -size * 0.16, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -size * 0.16 + r);
+    ctx.lineTo(0, size * 0.48);
+    ctx.moveTo(-size * 0.22, size * 0.26);
+    ctx.lineTo(size * 0.22, size * 0.26);
+    ctx.stroke();
+  } else {
+    const r = size * 0.30;
+    ctx.beginPath();
+    ctx.arc(-size * 0.10, size * 0.14, r, 0, Math.PI * 2);
+    ctx.stroke();
+    const ox = -size * 0.10 + r * 0.707;
+    const oy = size * 0.14 - r * 0.707;
+    const tx = size * 0.42;
+    const ty = -size * 0.38;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(tx, ty);
+    ctx.moveTo(tx - size * 0.28, ty);
+    ctx.lineTo(tx, ty);
+    ctx.lineTo(tx, ty + size * 0.28);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 function wrapText(context, text, x, y, maxWidth, lineHeight) {
   const words = text.split(' ');
@@ -173,7 +211,7 @@ export function drawClassSelectModal(ctx, mouseScreenX = (mouseScreenPos ? mouse
   // Główny nagłówek
   ctx.font = '900 24px "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('WYBIERZ POSTAĆ: MĘŻCZYZNA / KOBIETA', W / 2, modalY + 62);
+  ctx.fillText('WYBIERZ OPERATORA', W / 2, modalY + 62);
 
   // Podtytuł z instrukcją
   ctx.font = '600 12px "Segoe UI", monospace';
@@ -290,17 +328,15 @@ export function drawClassSelectModal(ctx, mouseScreenX = (mouseScreenPos ? mouse
     ctx.fillText(`[${card.key}]`, badgeX + badgeW / 2, badgeY + badgeH / 2);
     ctx.restore();
 
-    // Nazwa klasy
+    // Ikona wektorowa płci zamiast etykiety tekstowej
     ctx.save();
     ctx.textAlign = 'left';
-    ctx.font = '900 20px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = isHovered ? '#ffffff' : '#f8fafc';
-    ctx.fillText(card.name, x + 16, y + 32);
+    drawGenderSymbolCanvas(ctx, x + 28, y + 26, 22, card.id, isHovered ? '#ffffff' : card.color);
 
     // Atrybut główny
     ctx.font = 'bold 11px "Segoe UI", monospace';
     ctx.fillStyle = card.color;
-    ctx.fillText(card.attribute, x + 16, y + 50);
+    ctx.fillText(card.attribute, x + 16, y + 52);
 
     // Rola / kategoria
     ctx.font = '600 10px monospace';

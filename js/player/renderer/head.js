@@ -66,18 +66,17 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
 
     ctx.beginPath();
     if (isFemale) {
-      ctx.moveTo(-4.4, 2.3);
-      ctx.quadraticCurveTo(-6.2, 0.2, -5.8, -2.8);
-      ctx.quadraticCurveTo(-5.2, -7.1, -1.1, -7.1);
-      ctx.quadraticCurveTo(2.7, -6.9, 4.1, -5.1);
-      ctx.lineTo(4.2, -3.3);
-      ctx.lineTo(6.4, -1.1);
-      ctx.lineTo(4.9, -0.4);
-      ctx.lineTo(5.3, 0.5);
-      ctx.lineTo(4.7, 1.3);
-      ctx.lineTo(5.1, 2.1);
-      ctx.lineTo(4.0, 4.4);
-      ctx.quadraticCurveTo(1.2, 4.2, -3.2, 3.4);
+      ctx.moveTo(-4.0, 2.0);
+      ctx.quadraticCurveTo(-5.8, 0.1, -5.5, -2.9);
+      ctx.quadraticCurveTo(-5.0, -7.0, -1.0, -7.0);
+      ctx.quadraticCurveTo(2.7, -6.8, 3.9, -5.0);
+      ctx.lineTo(4.0, -3.4);
+      ctx.quadraticCurveTo(5.9, -1.5, 5.7, -0.8);
+      ctx.lineTo(4.5, -0.3);
+      ctx.quadraticCurveTo(5.0, 0.4, 4.7, 0.9);
+      ctx.quadraticCurveTo(5.0, 1.6, 4.5, 2.1);
+      ctx.quadraticCurveTo(4.2, 3.9, 2.8, 4.4);
+      ctx.quadraticCurveTo(0.2, 4.0, -3.0, 3.0);
     } else {
       ctx.moveTo(-4.6, 2.5);
       ctx.quadraticCurveTo(-6.4, 0.2, -6.0, -2.8);
@@ -109,12 +108,12 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     if (!isBalaclava) {
       ctx.fillStyle = v.skinBack;
       ctx.beginPath();
-      ctx.ellipse(-2.6, -0.6, 1.6, 2.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(-2.6, -0.6, isFemale ? 1.35 : 1.6, isFemale ? 1.95 : 2.2, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = v.skinDark;
       ctx.lineWidth = 0.8;
       ctx.beginPath();
-      ctx.arc(-2.5, -0.6, 1.1, 0.4 * Math.PI, 1.7 * Math.PI, false);
+      ctx.arc(-2.5, -0.6, isFemale ? 0.92 : 1.1, 0.4 * Math.PI, 1.7 * Math.PI, false);
       ctx.stroke();
     }
 
@@ -251,12 +250,12 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     } else {
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.ellipse(eyeCenterX, eyeCenterY, 1.5, 1.0, 0, 0, Math.PI * 2);
+      ctx.ellipse(eyeCenterX, eyeCenterY, isFemale ? 1.62 : 1.5, isFemale ? 1.12 : 1.0, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(eyeCenterX + lookX, eyeCenterY + lookY, 0.72, 0, Math.PI * 2);
+      ctx.arc(eyeCenterX + lookX, eyeCenterY + lookY, isFemale ? 0.78 : 0.72, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#ffffff';
@@ -268,19 +267,27 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         ctx.strokeStyle = '#09090b';
         ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.moveTo(eyeCenterX - 1.5, eyeCenterY - 0.35);
-        ctx.quadraticCurveTo(eyeCenterX, eyeCenterY - 1.15, eyeCenterX + 1.45, eyeCenterY - 0.55);
-        ctx.lineTo(eyeCenterX - 1.95, eyeCenterY - 0.85);
+        ctx.moveTo(eyeCenterX - 1.62, eyeCenterY - 0.30);
+        ctx.quadraticCurveTo(eyeCenterX, eyeCenterY - 1.24, eyeCenterX + 1.56, eyeCenterY - 0.48);
+        ctx.moveTo(eyeCenterX - 1.52, eyeCenterY - 0.30);
+        ctx.lineTo(eyeCenterX - 2.25, eyeCenterY - 0.92);
+        ctx.stroke();
+        // Subtelny naturalny akcent ust
+        ctx.strokeStyle = 'rgba(136, 58, 66, 0.58)';
+        ctx.lineWidth = 0.78;
+        ctx.beginPath();
+        ctx.moveTo(3.4, 1.0);
+        ctx.quadraticCurveTo(4.2, 1.22, 4.7, 0.88);
         ctx.stroke();
       }
     }
 
     ctx.strokeStyle = hairPal.dark;
-    ctx.lineWidth = isFemale ? 0.85 : 1.1;
+    ctx.lineWidth = isFemale ? 0.68 : 1.1;
     ctx.beginPath();
     if (isFemale) {
-      ctx.moveTo(1.3, -3.3);
-      ctx.quadraticCurveTo(2.9, -3.85, 4.3, -3.4);
+      ctx.moveTo(1.25, -3.35);
+      ctx.quadraticCurveTo(2.85, -4.05, 4.2, -3.5);
     } else {
       ctx.moveTo(1.4, -3.3);
       ctx.lineTo(4.4, -3.5);

@@ -26,7 +26,7 @@ import {
   normalizeLoadoutGender
 } from '../loadout/index.js';
 import { syncFormControls, switchTab as switchSettingsTab } from './settingsUI.js';
-import { bindQuickTap } from './uiState.js';
+import { bindQuickTap, getGenderIconSvg } from './uiState.js';
 import { toggleFullscreen, syncFullscreenButtonsUI } from './fullscreen.js';
 
 export const PAUSE_TABS = ['scoreboard', 'loadout', 'settings'];
@@ -425,12 +425,11 @@ export function renderPauseLoadoutTab() {
   const hasQueuedChange = !!pendingSpec && isPendingDifferentFromLive(liveSpec, pendingSpec);
 
   const genderCardsMeta = [
-    { id: 'male', title: 'MĘŻCZYZNA', tag: 'OPERATOR // JETPACK' },
-    { id: 'female', title: 'KOBIETA', tag: 'OPERATOR // JETPACK' }
+    { id: 'male', ariaLabel: 'Profil meski' },
+    { id: 'female', ariaLabel: 'Profil zenski' }
   ];
-  const genderLabel = (g) => (g === 'female' ? 'KOBIETA' : 'MĘŻCZYZNA');
 
-  const queuePreview = `${genderLabel(selectedSpec.gender)} · ${getWeaponShortName(selectedSpec.slots[0], 'slot0')} + ${getWeaponShortName(selectedSpec.slots[1], 'slot1')} + ${getWeaponShortName(selectedSpec.slots[2], 'slot2')} + ${getWeaponShortName(selectedSpec.throwableId, 'pocket2')}`;
+  const queuePreview = `${getWeaponShortName(selectedSpec.slots[0], 'slot0')} + ${getWeaponShortName(selectedSpec.slots[1], 'slot1')} + ${getWeaponShortName(selectedSpec.slots[2], 'slot2')} + ${getWeaponShortName(selectedSpec.throwableId, 'pocket2')}`;
   const deadSuffix = (p && p.isDead) ? ' (ODRODZENIE W TOKU — NAŁOŻY SIĘ PRZY RESPAWNIE)' : '';
   const statusBanner = hasQueuedChange
     ? `<div class="pause-loadout-banner is-pending" id="pause-loadout-status">
@@ -438,7 +437,7 @@ export function renderPauseLoadoutTab() {
          <span>ZESTAW OCZEKUJĄCY: ${escapeHtml(queuePreview)}</span>
        </div>`
     : `<div class="pause-loadout-banner" id="pause-loadout-status">
-         <strong>AKTYWNY ZESTAW: ${escapeHtml(genderLabel(liveSpec.gender))} · ${escapeHtml(getWeaponShortName(liveSpec.slots[0], 'slot0'))}</strong>
+         <strong>AKTYWNY ZESTAW: ${escapeHtml(getWeaponShortName(liveSpec.slots[0], 'slot0'))}</strong>
          <span>Wybór postaci lub broni zapisuje się jako zestaw oczekujący i wejdzie przy następnym respawnie.</span>
        </div>`;
 
@@ -453,14 +452,11 @@ export function renderPauseLoadoutTab() {
   host.innerHTML = `
     ${statusBanner}
     <div class="pause-loadout-section">
-      <div class="pause-sec-lbl">PŁEĆ OPERATORA</div>
+      <div class="pause-sec-lbl">OPERATOR</div>
       <div class="pause-class-grid">
         ${genderCardsMeta.map((c) => `
-          <button type="button" class="pause-class-card${selectedSpec.gender === c.id ? ' active' : ''}" data-pause-gender="${c.id}">
-            <div class="pause-class-top">
-              <strong>${c.title}</strong>
-            </div>
-            <div class="pause-class-tag">${c.tag}</div>
+          <button type="button" class="pause-class-card${selectedSpec.gender === c.id ? ' active' : ''}" data-pause-gender="${c.id}" aria-label="${c.ariaLabel}" title="${c.ariaLabel}" aria-pressed="${selectedSpec.gender === c.id ? 'true' : 'false'}">
+            ${getGenderIconSvg(c.id, 22)}
           </button>
         `).join('')}
       </div>

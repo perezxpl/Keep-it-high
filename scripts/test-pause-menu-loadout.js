@@ -203,6 +203,108 @@ async function run() {
   loadAppearance(reloaded);
   assert.strictEqual(reloaded.selectedGender, 'female', 'Zapisana plec odtwarzana po ponownym wczytaniu');
 
+  console.log('--- TEST 5: Czyste UI plci (SVG bez podpisow tekstowych), ukrycie Zarostu dla female i spojnosc renderera ---');
+  const fsMod = await import('node:fs');
+  const lobbyTplSrc = fsMod.readFileSync('js/ui/lobbyTemplate.js', 'utf8');
+  const pauseSrc = fsMod.readFileSync('js/ui/pauseMenu.js', 'utf8');
+  const modalSrc = fsMod.readFileSync('js/ui/classSelectModal.js', 'utf8');
+  const indexSrc = fsMod.readFileSync('index.html', 'utf8');
+  const briefingSrc = fsMod.readFileSync('js/ui/briefingUI.js', 'utf8');
+  const lobbyPrevSrc = fsMod.readFileSync('js/ui/lobbyPreview.js', 'utf8');
+
+  for (const [label, src] of [
+    ['lobbyTemplate.js', lobbyTplSrc],
+    ['lobbyPreview.js', lobbyPrevSrc],
+    ['pauseMenu.js', pauseSrc],
+    ['classSelectModal.js', modalSrc],
+    ['briefingUI.js', briefingSrc]
+  ]) {
+    assert.ok(!/MĘŻCZYZNA|KOBIETA|MEZCZYZNA/.test(src), `${label} nie moze zawierac etykiet tekstowych plci`);
+    assert.ok(!/[\u2640\u2642]/.test(src), `${label} nie moze zawierac znakow Unicode plci`);
+  }
+  assert.ok(!lobbyTplSrc.includes('lobby-hero-stage-badge'), 'Gornoboczne badge nad podgladem lobby musi byc usuniete');
+  assert.ok(lobbyTplSrc.includes('<span id="lobby-hero-class">100 HP</span>'), 'Lobby powinno pokazywac czysto 100 HP');
+  assert.ok(indexSrc.includes('data-creator-gender="male"') && indexSrc.includes('<svg class="gender-icon"'), 'Kreator musi uzywac ikon SVG wyboru plci');
+  assert.ok(!/MĘŻCZYZNA|KOBIETA/.test(indexSrc), 'index.html nie moze zawierac tekstowych etykiet plci');
+
+  const { updateBeardTabVisibility, switchCreatorTab } = await import('../js/ui/creatorUI.js');
+  const { getGenderIconSvg } = await import('../js/ui/uiState.js');
+  assert.ok(getGenderIconSvg('male').includes('<svg') && getGenderIconSvg('female').includes('<svg'));
+
+  const creatorMock = {
+    activeCreatorGender: 'male',
+    activeCreatorTab: 'beard',
+    genderAppearances: {
+      male: { beardStyle: 'stubble' },
+      female: { beardStyle: 'stubble' }
+    },
+    appearance: { beardStyle: 'stubble' }
+  };
+  const fakeBeardBtn = { style: { display: '' }, hidden: false };
+  const fakeBeardPane = { style: { display: 'flex' }, classList: { remove() {}, toggle() {} } };
+  const origQuerySelector = globalThis.document.querySelector;
+  const origGetById = globalThis.document.getElementById;
+  globalThis.document.querySelector = (sel) => (sel === '.creator-tab-btn[data-creator-tab="beard"]' ? fakeBeardBtn : null);
+  globalThis.document.getElementById = (id) => (id === 'creator-tab-beard' ? fakeBeardPane : null);
+  try {
+    creatorMock.activeCreatorGender = 'female';
+    creatorMock.appearance = creatorMock.genderAppearances.female;
+    updateBeardTabVisibility(creatorMock, 'female');
+    assert.strictEqual(fakeBeardBtn.style.display, 'none', 'Zakladka Zarost musi byc ukryta dla female');
+    assert.strictEqual(fakeBeardBtn.hidden, true, 'Zakladka Zarost musi miec hidden=true dla female');
+    assert.strictEqual(creatorMock.activeCreatorTab, 'hair', 'Zmiana z male(beard) na female musi przelaczyc zakladke na hair');
+    assert.strictEqual(creatorMock.genderAppearances.female.beardStyle, 'clean', 'Zarost dla female musi zostac wymuszony na clean');
+    switchCreatorTab(creatorMock, 'beard');
+    assert.strictEqual(creatorMock.activeCreatorTab, 'hair', 'Proba otwarcia beard na female musi przekierowac na hair');
+
+    creatorMock.activeCreatorGender = 'male';
+    updateBeardTabVisibility(creatorMock, 'male');
+    assert.strictEqual(fakeBeardBtn.style.display, '', 'Po powrocie na male zakladka Zarost wraca');
+    assert.strictEqual(fakeBeardBtn.hidden, false);
+  } finally {
+    globalThis.document.querySelector = origQuerySelector;
+    globalThis.document.getElementById = origGetById;
+  }
+
+  // Weryfikacja identycznego hitboxa i renderowania obu plci bez NaN
+  const { drawPlayer } = await import('../js/player/renderer.js');
+  const maleP = createPlayerInstance({ x: 100, y: 100, gender: 'male' });
+  const femaleP = createPlayerInstance({ x: 100, y: 100, gender: 'female' });
+  assert.strictEqual(maleP.w, femaleP.w, 'Hitbox W musi byc identyczny dla obu plci');
+  assert.strictEqual(maleP.h, femaleP.h, 'Hitbox H musi byc identyczny dla obu plci');
+  assert.strictEqual(maleP.thighLen, femaleP.thighLen, 'Dlugosc uda IK musi byc identyczna');
+  assert.strictEqual(maleP.shinLen, femaleP.shinLen, 'Dlugosc lydki IK musi byc identyczna');
+  assert.strictEqual(maleP.upperArmLen, femaleP.upperArmLen, 'Dlugosc ramienia IK musi byc identyczna');
+  assert.strictEqual(maleP.forearmLen, femaleP.forearmLen, 'Dlugosc przedramienia IK musi byc identyczna');
+
+  const checkCoord = (v) => {
+    if (typeof v === 'number' && !Number.isFinite(v)) throw new Error(`NaN/Infinity wykryte w ctx: ${v}`);
+  };
+  const noopGrad = { addColorStop() {} };
+  const dummyCtx = new Proxy({}, {
+    get(_t, prop) {
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
+        return (...args) => { args.forEach(checkCoord); return noopGrad; };
+      }
+      if (prop === 'measureText') return () => ({ width: 20 });
+      if (prop === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+      return (...args) => {
+        for (const a of args) {
+          if (typeof a === 'number') checkCoord(a);
+        }
+      };
+    },
+    set() { return true; }
+  });
+  for (const subject of [maleP, femaleP]) {
+    for (const facing of [1, -1]) {
+      subject.facing = facing;
+      subject.customVisuals = { gender: subject.gender, hairStyle: subject.gender === 'female' ? 'ponytail' : 'spiky', headgearStyle: 'none' };
+      drawPlayer(dummyCtx, 0, subject);
+      assert.ok(Number.isFinite(subject.pose.torsoTilt) && Number.isFinite(subject.pose.headPitch), `Brak NaN w pozie ${subject.gender}/${facing}`);
+    }
+  }
+
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }
 
