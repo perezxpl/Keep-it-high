@@ -513,12 +513,190 @@ export const DEFAULT_PLAYER_STATS = {
   playerKills: 0,
   botKills: 0,
   zombieKills: 0,
-  deaths: 0
+  deaths: 0,
+  pvpDeaths: 0,
+  pvpWins: 0,
+  pvpLosses: 0,
+  pvpMatches: 0
 };
 
 const STATS_STORAGE_KEY = 'fragball_player_stats_v1';
+const LEGACY_STATS_STORAGE_KEY = 'player_stats';
 const _recentKillRecords = new Map();
 const KILL_DEDUPE_WINDOW_MS = 1200;
+
+/**
+ * Normalizuje poziom trudnosci botow do skali liczbowej 1 (easy) / 2 (medium) / 3 (hard).
+ * Zwraca null dla nieznanych lub brakujacych wartosci (fail-closed).
+ */
+export function resolveBotDifficultyLevel(rawDiff) {
+  if (rawDiff === 1 || rawDiff === '1') return 1;
+  if (rawDiff === 2 || rawDiff === '2') return 2;
+  if (rawDiff === 3 || rawDiff === '3') return 3;
+  if (typeof rawDiff === 'string') {
+    const norm = rawDiff.trim().toLowerCase();
+    if (norm === 'easy' || norm === 'latwy' || norm === 'rekrut') return 1;
+    if (norm === 'medium' || norm === 'sredni' || norm === 'normal') return 2;
+    if (norm === 'hard' || norm === 'trudny' || norm === 'veteran' || norm === 'elita') return 3;
+  }
+  return null;
+}
+
+function resolveLocalPlayerId(localPlayer = null) {
+  if (localPlayer && (localPlayer.peerId || localPlayer.id)) {
+    return String(localPlayer.peerId || localPlayer.id);
+  }
+  if (typeof window !== 'undefined') {
+    if (window.wsState?.connected && window.wsState?.socketId) {
+      return String(window.wsState.socketId);
+    }
+    if (window.player && (window.player.peerId || window.player.id)) {
+      return String(window.player.peerId || window.player.id);
+    }
+  }
+  return null;
+}
+
+/**
+ * Sprawdza, czy wskazany obiekt reprezentuje innego zywego gracza (nie bota, nie zombie, nie hazard, nie lokalnego gracza).
+ */
+export function isOtherHumanEntity(entity, localPlayer = null) {
+  if (!entity || typeof entity !== 'object') return false;
+  if (entity.isBot === true || entity.isZombie === true || entity.isHazard === true || entity.isSelf === true) {
+    return false;
+  }
+  const lp = localPlayer || (typeof window !== 'undefined' ? window.player : null);
+  if (lp && entity === lp) return false;
+  const entityId = entity.peerId || entity.id || null;
+  const localId = resolveLocalPlayerId(lp);
+  if (localId && entityId && String(entityId) === String(localId)) return false;
+  if (entity.isRemote === true || entity.isHuman === true) return true;
+  if (Boolean(entity.peerId) && !entity.isBot) return true;
+  if (entity.isBot === false && Boolean(entityId)) return true;
+  return false;
+}
+
+/**
+ * Buduje aktualny kontekst meczu ze stanu sieci, botow i trybu deathmatch.
+ */
+export function buildCurrentMatchStatsContext() {
+  if (typeof window === 'undefined') {
+    return { isMultiplayer: false, botDifficulty: null, botCount: null, hasOtherHumanPlayer: false, localPlayer: null };
+  }
+  const ws = window.wsState || null;
+  const ns = window.networkState || null;
+  const wsActive = Boolean(ws && ws.connected && (ws.status === 'matched' || ws.status === 'in_game'));
+  const p2pHasPeer = Boolean(ns && ns.isConnected && (ns.conn || (ns.clientConnections && ns.clientConnections.size > 0)));
+  const matchActiveFn = (typeof window.isMatchActive === 'function') ? Boolean(window.isMatchActive()) : false;
+  const isMultiplayer = wsActive || p2pHasPeer || matchActiveFn;
+
+  const activeBots = (typeof window.getActiveBots === 'function') ? window.getActiveBots() : null;
+  const activeBotList = Array.isArray(activeBots) ? activeBots.filter(b => b && b.active !== false) : null;
+  const botCount = activeBotList ? activeBotList.length : null;
+
+  let roomDiffLevel = null;
+  if (wsActive) {
+    if (ws.visibility !== 'private') {
+      roomDiffLevel = 2;
+    } else {
+      roomDiffLevel = resolveBotDifficultyLevel(
+        ws.botDifficulty !== undefined
+          ? ws.botDifficulty
+          : (typeof window.getBotDifficulty === 'function' ? window.getBotDifficulty() : null)
+      );
+    }
+  } else if (typeof window.getBotDifficulty === 'function') {
+    roomDiffLevel = resolveBotDifficultyLevel(window.getBotDifficulty());
+  }
+
+  let effectiveDiffLevel = roomDiffLevel;
+  if (activeBotList && activeBotList.length > 0) {
+    for (let i = 0; i < activeBotList.length; i++) {
+      const bLevel = resolveBotDifficultyLevel(activeBotList[i]?.difficulty);
+      if (bLevel !== null) {
+        effectiveDiffLevel = (effectiveDiffLevel === null) ? bLevel : Math.min(effectiveDiffLevel, bLevel);
+      }
+    }
+  }
+
+  const dm = window.deathmatchState || null;
+  const lp = window.player || null;
+  const wsHasOtherHuman = Boolean(
+    wsActive && (
+      (Array.isArray(ws.roomPlayers) && ws.roomPlayers.some(p => p && !p.isBot && (!ws.socketId || p.id !== ws.socketId))) ||
+      (typeof ws.playersCount === 'number' && ws.playersCount >= 2)
+    )
+  );
+  const dmHasOtherHuman = Boolean(
+    dm?.hadOtherHumanPlayer ||
+    (Array.isArray(dm?.participants) && dm.participants.some(p => p && p.ref && isOtherHumanEntity(p.ref, lp)))
+  );
+  const hasOtherHumanPlayer = Boolean(dmHasOtherHuman || wsHasOtherHuman || p2pHasPeer);
+
+  return {
+    isMultiplayer,
+    botDifficulty: effectiveDiffLevel,
+    botCount,
+    hasOtherHumanPlayer,
+    localPlayer: lp
+  };
+}
+
+/**
+ * Twarda bramka uczciwego zliczania statystyk Menu:
+ * zwraca true WYLACZNIE wtedy, gdy:
+ *   1) mecz to tryb Multiplayer / Online (nigdy offline / TYLKO BOTY), oraz
+ *   2) poziom trudnosci botow >= 2 (blokujemy poziom 1 / easy) LUB czysty mecz PvP z 0 botow.
+ */
+export function isRankedStatsEligible(matchContext = null) {
+  if (typeof window !== 'undefined' && window.isMenuShowcase && !matchContext?.allowShowcase) {
+    return false;
+  }
+  const ctx = (matchContext && typeof matchContext === 'object')
+    ? matchContext
+    : buildCurrentMatchStatsContext();
+
+  if (ctx.isOffline === true || ctx.isMultiplayer === false || ctx.isOnline === false) {
+    return false;
+  }
+  const isMp = Boolean(ctx.isMultiplayer === true || ctx.isOnline === true);
+  if (!isMp) return false;
+
+  const hasBotCount = typeof ctx.botCount === 'number' && Number.isFinite(ctx.botCount) && ctx.botCount >= 0;
+  if (hasBotCount && ctx.botCount === 0) {
+    return true;
+  }
+
+  const rawDiff = (ctx.botDifficulty !== undefined) ? ctx.botDifficulty : ctx.botDifficultyLevel;
+  const diffLevel = resolveBotDifficultyLevel(rawDiff);
+  if (diffLevel === null) return false;
+  return diffLevel >= 2;
+}
+
+/**
+ * Sprawdza, czy w meczu uczestniczyl co najmniej jeden inny zywy gracz.
+ */
+export function hasOtherHumanPlayer(matchContext = null) {
+  if (matchContext && typeof matchContext === 'object') {
+    if (typeof matchContext.hasOtherHumanPlayer === 'boolean') {
+      return matchContext.hasOtherHumanPlayer;
+    }
+    if (typeof matchContext.otherHumanCount === 'number') {
+      return matchContext.otherHumanCount > 0;
+    }
+    if (Array.isArray(matchContext.participants)) {
+      const lp = matchContext.localPlayer || null;
+      const localId = resolveLocalPlayerId(lp);
+      return matchContext.participants.some(p => {
+        if (!p || p.isBot === true || p.isZombie === true) return false;
+        if (p.ref) return isOtherHumanEntity(p.ref, lp);
+        if (p.isRemote === true || p.isHuman === true) return true;
+        return Boolean(p.id && localId && String(p.id) !== localId);
+      });
+    }
+  }
+  return buildCurrentMatchStatsContext().hasOtherHumanPlayer;
+}
 
 export function classifyVictimTargetType(victim) {
   if (!victim) return 'BOT';
@@ -534,24 +712,39 @@ export function classifyVictimTargetType(victim) {
   return 'BOT';
 }
 
+function toSafeNonNegInt(val, fallback = 0) {
+  const n = Number(val);
+  return (Number.isFinite(n) && n >= 0) ? Math.floor(n) : fallback;
+}
+
 export function getPlayerStats() {
   try {
-    const raw = localStorage.getItem(STATS_STORAGE_KEY);
+    const raw = localStorage.getItem(STATS_STORAGE_KEY) || localStorage.getItem(LEGACY_STATS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_PLAYER_STATS };
     const p = JSON.parse(raw);
-    const totalKills = Number.isFinite(p.kills) && p.kills >= 0 ? p.kills : 0;
-    const pKills = Number.isFinite(p.playerKills) && p.playerKills >= 0 ? p.playerKills : 0;
-    const bKills = Number.isFinite(p.botKills) && p.botKills >= 0 ? p.botKills : Math.max(0, totalKills - pKills);
-    const zKills = Number.isFinite(p.zombieKills) && p.zombieKills >= 0 ? p.zombieKills : 0;
+    if (!p || typeof p !== 'object') return { ...DEFAULT_PLAYER_STATS };
+    const totalKills = toSafeNonNegInt(p.kills, 0);
+    const pKills = toSafeNonNegInt(p.playerKills, 0);
+    const bKills = (p.botKills !== undefined && Number.isFinite(Number(p.botKills)) && Number(p.botKills) >= 0)
+      ? Math.floor(Number(p.botKills))
+      : Math.max(0, totalKills - pKills);
+    const zKills = toSafeNonNegInt(p.zombieKills, 0);
+    const matchesPlayed = (p.matchesPlayed !== undefined) ? toSafeNonNegInt(p.matchesPlayed, 0) : toSafeNonNegInt(p.matches, 0);
+    const matchesWon = (p.matchesWon !== undefined) ? toSafeNonNegInt(p.matchesWon, 0) : toSafeNonNegInt(p.wins, 0);
+    const matchesLost = (p.matchesLost !== undefined) ? toSafeNonNegInt(p.matchesLost, 0) : toSafeNonNegInt(p.losses, 0);
     return {
-      matchesPlayed: Number.isFinite(p.matchesPlayed) && p.matchesPlayed >= 0 ? p.matchesPlayed : 0,
-      matchesWon: Number.isFinite(p.matchesWon) && p.matchesWon >= 0 ? p.matchesWon : 0,
-      matchesLost: Number.isFinite(p.matchesLost) && p.matchesLost >= 0 ? p.matchesLost : 0,
+      matchesPlayed,
+      matchesWon,
+      matchesLost,
       kills: Math.max(totalKills, pKills + bKills),
       playerKills: pKills,
       botKills: bKills,
       zombieKills: zKills,
-      deaths: Number.isFinite(p.deaths) && p.deaths >= 0 ? p.deaths : 0
+      deaths: toSafeNonNegInt(p.deaths, 0),
+      pvpDeaths: toSafeNonNegInt(p.pvpDeaths, 0),
+      pvpWins: toSafeNonNegInt(p.pvpWins, 0),
+      pvpLosses: toSafeNonNegInt(p.pvpLosses, 0),
+      pvpMatches: toSafeNonNegInt(p.pvpMatches, 0)
     };
   } catch (e) {
     console.warn('[PROG] Błąd odczytu statystyk gracza:', e);
@@ -567,26 +760,34 @@ export function savePlayerStats(stats) {
   }
 }
 
-export function recordMatchResult(result) {
-  if (typeof window !== 'undefined' && window.isMenuShowcase) return getPlayerStats();
+export function recordMatchResult(result, matchContext = null) {
+  if (typeof window !== 'undefined' && window.isMenuShowcase && !matchContext?.allowShowcase) return getPlayerStats();
+  if (!isRankedStatsEligible(matchContext)) return getPlayerStats();
+  if (!hasOtherHumanPlayer(matchContext)) return getPlayerStats();
+
   const stats = getPlayerStats();
   stats.matchesPlayed = (stats.matchesPlayed || 0) + 1;
+  stats.pvpMatches = (stats.pvpMatches || 0) + 1;
   if (result === 'WIN') {
     stats.matchesWon = (stats.matchesWon || 0) + 1;
+    stats.pvpWins = (stats.pvpWins || 0) + 1;
   } else if (result === 'LOSS') {
     stats.matchesLost = (stats.matchesLost || 0) + 1;
+    stats.pvpLosses = (stats.pvpLosses || 0) + 1;
   }
   savePlayerStats(stats);
   return stats;
 }
 
-export function recordKill(targetOrOpts = 'BOT', amountOverride = 1) {
-  if (typeof window !== 'undefined' && window.isMenuShowcase) return getPlayerStats();
+export function recordKill(targetOrOpts = 'BOT', amountOverride = 1, matchContext = null) {
+  if (typeof window !== 'undefined' && window.isMenuShowcase && !matchContext?.allowShowcase) return getPlayerStats();
 
   let targetType = 'BOT';
   let victim = null;
   let victimId = null;
   let count = 1;
+  let resolvedCtx = matchContext;
+  let localPlayerRef = (matchContext && matchContext.localPlayer) || null;
 
   if (typeof targetOrOpts === 'number') {
     count = Math.max(1, parseInt(targetOrOpts, 10) || 1);
@@ -595,12 +796,14 @@ export function recordKill(targetOrOpts = 'BOT', amountOverride = 1) {
     targetType = classifyVictimTargetType(targetOrOpts);
     count = Math.max(1, parseInt(amountOverride, 10) || 1);
   } else if (targetOrOpts && typeof targetOrOpts === 'object') {
-    const isOptionsObj = ('targetType' in targetOrOpts || 'victim' in targetOrOpts || 'victimId' in targetOrOpts || 'count' in targetOrOpts) && !('hp' in targetOrOpts) && !('x' in targetOrOpts);
+    const isOptionsObj = ('targetType' in targetOrOpts || 'victim' in targetOrOpts || 'victimId' in targetOrOpts || 'count' in targetOrOpts || 'matchContext' in targetOrOpts) && !('hp' in targetOrOpts) && !('x' in targetOrOpts);
     if (isOptionsObj) {
       victim = targetOrOpts.victim || null;
       victimId = targetOrOpts.victimId || victim?.peerId || victim?.id || null;
       targetType = targetOrOpts.targetType ? classifyVictimTargetType(targetOrOpts.targetType) : classifyVictimTargetType(victim);
       count = Math.max(1, parseInt(targetOrOpts.count ?? amountOverride, 10) || 1);
+      if (targetOrOpts.matchContext && !resolvedCtx) resolvedCtx = targetOrOpts.matchContext;
+      if (targetOrOpts.localPlayer && !localPlayerRef) localPlayerRef = targetOrOpts.localPlayer;
     } else {
       victim = targetOrOpts;
       victimId = victim.peerId || victim.id || null;
@@ -628,28 +831,43 @@ export function recordKill(targetOrOpts = 'BOT', amountOverride = 1) {
     victim._progKillRecorded = true;
   }
 
+  const eligible = isRankedStatsEligible(resolvedCtx);
   const stats = getPlayerStats();
   let xpPerKill = XP_REWARDS.BOT_KILL;
   let notifyText = '';
   let notifyColor = '#38bdf8';
+  let statsChanged = false;
 
   if (targetType === 'PLAYER') {
-    stats.playerKills = (stats.playerKills || 0) + count;
-    stats.kills = (stats.kills || 0) + count;
+    const isValidHumanVictim = victim ? isOtherHumanEntity(victim, localPlayerRef) : true;
+    if (eligible && isValidHumanVictim) {
+      stats.playerKills = (stats.playerKills || 0) + count;
+      stats.kills = (stats.kills || 0) + count;
+      statsChanged = true;
+    }
     xpPerKill = XP_REWARDS.PLAYER_KILL;
     notifyColor = '#facc15';
   } else if (targetType === 'ZOMBIE') {
-    stats.zombieKills = (stats.zombieKills || 0) + count;
+    if (eligible) {
+      stats.zombieKills = (stats.zombieKills || 0) + count;
+      statsChanged = true;
+    }
     xpPerKill = XP_REWARDS.ZOMBIE_KILL;
     notifyColor = '#4ade80';
   } else {
-    stats.botKills = (stats.botKills || 0) + count;
-    stats.kills = (stats.kills || 0) + count;
+    if (eligible) {
+      stats.botKills = (stats.botKills || 0) + count;
+      stats.kills = (stats.kills || 0) + count;
+      statsChanged = true;
+    }
     xpPerKill = XP_REWARDS.BOT_KILL;
     notifyColor = '#38bdf8';
   }
 
-  savePlayerStats(stats);
+  if (statsChanged) {
+    savePlayerStats(stats);
+  }
+
   const xpEarned = xpPerKill * count;
   addPlayerXP(xpEarned);
 
@@ -664,10 +882,31 @@ export function recordKill(targetOrOpts = 'BOT', amountOverride = 1) {
   return stats;
 }
 
-export function recordDeath(amount = 1) {
-  if (typeof window !== 'undefined' && window.isMenuShowcase) return getPlayerStats();
+export function recordDeath(amountOrOpts = 1, matchContext = null) {
+  let count = 1;
+  let killer = null;
+  let localPlayerRef = (matchContext && matchContext.localPlayer) || null;
+  let resolvedCtx = matchContext;
+  let isHazard = false;
+
+  if (amountOrOpts && typeof amountOrOpts === 'object') {
+    count = Math.max(1, parseInt(amountOrOpts.amount ?? 1, 10) || 1);
+    killer = amountOrOpts.killer || null;
+    if (amountOrOpts.localPlayer && !localPlayerRef) localPlayerRef = amountOrOpts.localPlayer;
+    if (amountOrOpts.matchContext && !resolvedCtx) resolvedCtx = amountOrOpts.matchContext;
+    isHazard = Boolean(amountOrOpts.isHazard);
+  } else {
+    count = Math.max(1, parseInt(amountOrOpts, 10) || 1);
+  }
+
+  if (typeof window !== 'undefined' && window.isMenuShowcase && !resolvedCtx?.allowShowcase) return getPlayerStats();
+  if (!isRankedStatsEligible(resolvedCtx)) return getPlayerStats();
+
   const stats = getPlayerStats();
-  stats.deaths = (stats.deaths || 0) + Math.max(1, parseInt(amount, 10) || 1);
+  stats.deaths = (stats.deaths || 0) + count;
+  if (!isHazard && isOtherHumanEntity(killer, localPlayerRef)) {
+    stats.pvpDeaths = (stats.pvpDeaths || 0) + count;
+  }
   savePlayerStats(stats);
   return stats;
 }
@@ -675,29 +914,31 @@ export function recordDeath(amount = 1) {
 export function resetPlayerStats() {
   const def = { ...DEFAULT_PLAYER_STATS };
   savePlayerStats(def);
+  try {
+    localStorage.removeItem(LEGACY_STATS_STORAGE_KEY);
+  } catch (_) {}
+  _recentKillRecords.clear();
   return def;
 }
 
 export function getPlayerStatsSummary() {
   const s = getPlayerStats();
   const pKills = s.playerKills || 0;
-  let kdRatio = '0.00';
-  if (s.deaths === 0) {
-    kdRatio = s.kills > 0 ? s.kills.toFixed(2) : '0.00';
-  } else {
-    kdRatio = (s.kills / s.deaths).toFixed(2);
+  const pDeaths = s.pvpDeaths || 0;
+  const pMatches = s.pvpMatches || 0;
+  const pWins = s.pvpWins || 0;
+
+  let pvpKdRatio = '-';
+  if (pDeaths > 0) {
+    pvpKdRatio = (pKills / pDeaths).toFixed(2);
+  } else if (pMatches > 0 && pKills > 0) {
+    pvpKdRatio = pKills.toFixed(2);
   }
 
-  let pvpKdRatio = '0.00';
-  if (s.deaths === 0) {
-    pvpKdRatio = pKills > 0 ? pKills.toFixed(2) : '0.00';
-  } else {
-    pvpKdRatio = (pKills / s.deaths).toFixed(2);
-  }
-
-  const winRate = s.matchesPlayed === 0 
-    ? '0%' 
-    : `${Math.round((s.matchesWon / s.matchesPlayed) * 100)}%`;
+  const kdRatio = pvpKdRatio;
+  const winRate = pMatches === 0
+    ? '-'
+    : `${Math.round((pWins / pMatches) * 100)}%`;
 
   return {
     ...s,
@@ -726,6 +967,11 @@ if (typeof window !== 'undefined') {
     recordKill,
     recordDeath,
     resetPlayerStats,
-    getPlayerStatsSummary
+    getPlayerStatsSummary,
+    resolveBotDifficultyLevel,
+    isOtherHumanEntity,
+    isRankedStatsEligible,
+    hasOtherHumanPlayer,
+    buildCurrentMatchStatsContext
   };
 }

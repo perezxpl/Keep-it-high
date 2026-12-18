@@ -12,7 +12,7 @@ import {
   deathmatchConfig,
   deathmatchState
 } from './state.js';
-import { addPlayerXP, recordMatchResult, recordKill, recordDeath } from '../progression.js';
+import { addPlayerXP, recordMatchResult, recordKill, recordDeath, buildCurrentMatchStatsContext } from '../progression.js';
 import { registerKillstreakKill, resetKillstreak } from '../killstreaks/index.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
 import { ARENA_2_CONFIG } from '../arenas/arena2/state.js';
@@ -76,6 +76,13 @@ export function initDeathmatch(player, botOrBots, remotePlayer) {
   deathmatchState.playerPlace = 1;
   deathmatchState.winningTeam = null;
   deathmatchState.winningPlayer = null;
+  const wsHasHuman = Boolean(
+    ws && (
+      (Array.isArray(ws.roomPlayers) && ws.roomPlayers.some(p => p && !p.isBot && (!ws.socketId || p.id !== ws.socketId))) ||
+      (typeof ws.playersCount === 'number' && ws.playersCount >= 2)
+    )
+  );
+  deathmatchState.hadOtherHumanPlayer = rPlayersResolved.some(rp => rp && rp.active && !rp.isBot) || wsHasHuman;
   deathmatchState.teamScores[TEAMS.CYAN] = 0;
   deathmatchState.teamScores[TEAMS.ORANGE] = 0;
 
@@ -267,6 +274,7 @@ export function refreshDeathmatchParticipants(player, botOrBots, remotePlayer) {
 
   rPlayers.forEach((rp, idx) => {
     if (!rp || !rp.active) return;
+    if (!rp.isBot) deathmatchState.hadOtherHumanPlayer = true;
     const rpTeam = isFFA ? `FFA_REMOTE_${idx + 1}` : (rp.team || ((deathmatchState.mode === DEATHMATCH_MODES.TDM) ? enemyTeam : TEAMS.ORANGE));
     rp.team = rpTeam;
     const pId = rp.peerId || `remotePlayer_${rp.slotIndex || (idx + 1)}`;
@@ -433,7 +441,10 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
     ? remotePlayer
     : (remotePlayer && remotePlayer.active ? [remotePlayer] : ((typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : []));
   for (const rp of rPlayers) {
-    if (rp && rp.active) combatants.push(rp);
+    if (rp && rp.active) {
+      combatants.push(rp);
+      if (!rp.isBot) deathmatchState.hadOtherHumanPlayer = true;
+    }
   }
 
   for (let i = 0; i < combatants.length; i++) {
@@ -502,7 +513,7 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
               victimTeam: victimTeam
             });
           } else if (c === player) {
-            recordDeath();
+            recordDeath({ killer: killerRef, localPlayer: player });
             resetKillstreak();
             if (!player._calloutDeathRecorded) {
               player._calloutDeathRecorded = true;
@@ -539,7 +550,7 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
             : (c.killer?.name || (c.acidDeath?.active || c.isAcidDying ? 'TOKSYCZNY KWAS' : (c.killer?.cause || 'ŚRODOWISKO')));
 
           if (c === player) {
-            recordDeath();
+            recordDeath({ killer: null, localPlayer: player, isHazard: true });
             resetKillstreak();
             if (!player._calloutDeathRecorded) {
               player._calloutDeathRecorded = true;
@@ -682,15 +693,20 @@ export function finishDeathmatch(reason = 'TIME_LIMIT') {
   // Przyznanie XP
   addPlayerXP(rewardXp);
 
-  // Zapis do statystyk (wygrana przy 1. miejscu lub triumfie drużyny)
+  // Zapis do statystyk (wygrana przy 1. miejscu lub triumfie drużyny — bramka MP + min. 1 inny zywy gracz)
   const isTeamWinner = (deathmatchState.mode === DEATHMATCH_MODES.TDM) &&
     (deathmatchState.teamScores[deathmatchState.playerTeam] > deathmatchState.teamScores[deathmatchState.playerTeam === TEAMS.CYAN ? TEAMS.ORANGE : TEAMS.CYAN]);
   const isFfaWinner = (deathmatchState.mode === DEATHMATCH_MODES.FFA) && (place === 1);
+  const liveCtx = buildCurrentMatchStatsContext();
+  const finalMatchCtx = {
+    ...liveCtx,
+    hasOtherHumanPlayer: Boolean(liveCtx.hasOtherHumanPlayer || deathmatchState.hadOtherHumanPlayer)
+  };
 
   if (isTeamWinner || isFfaWinner) {
-    recordMatchResult('WIN');
+    recordMatchResult('WIN', finalMatchCtx);
   } else {
-    recordMatchResult('LOSS');
+    recordMatchResult('LOSS', finalMatchCtx);
   }
 }
 

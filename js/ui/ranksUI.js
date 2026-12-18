@@ -9,6 +9,7 @@ import {
   getPlayerXP,
   getRankProgress,
   getPlayerStatsSummary,
+  resetPlayerStats,
   RANKS,
   XP_RULES
 } from '../progression.js';
@@ -92,7 +93,7 @@ export function updateMenuRankDisplay() {
     window.player.name = savedNick;
   }
 
-  // Aktualizacja statystyk Karty Gracza (z rozroznieniem Gracz PvP vs Bot AI)
+  // Aktualizacja statystyk Karty Gracza (uczciwe statystyki PvP)
   const stats = getPlayerStatsSummary();
   const elPlayerKills = document.getElementById('menu-stat-player-kills');
   const elBotKills = document.getElementById('menu-stat-bot-kills');
@@ -107,11 +108,11 @@ export function updateMenuRankDisplay() {
   if (elPlayerKills) elPlayerKills.textContent = stats.playerKills || 0;
   if (elBotKills) elBotKills.textContent = stats.botKills || 0;
   if (elKills) elKills.textContent = stats.kills;
-  if (elDeaths) elDeaths.textContent = stats.deaths;
-  if (elKd) elKd.textContent = stats.pvpKdRatio || stats.kdRatio;
-  if (elWins) elWins.textContent = stats.matchesWon;
-  if (elLosses) elLosses.textContent = stats.matchesLost;
-  if (elMatches) elMatches.textContent = stats.matchesPlayed;
+  if (elDeaths) elDeaths.textContent = stats.pvpDeaths || 0;
+  if (elKd) elKd.textContent = stats.pvpKdRatio;
+  if (elWins) elWins.textContent = stats.pvpWins || 0;
+  if (elLosses) elLosses.textContent = stats.pvpLosses || 0;
+  if (elMatches) elMatches.textContent = stats.pvpMatches || 0;
   if (elWinRate) elWinRate.textContent = stats.winRate;
 }
 
@@ -272,7 +273,7 @@ export function bindRanksDOM() {
       const confirmed = window.confirm('Czy na pewno chcesz zresetować wszystkie statystyki i postęp rang? Tej operacji nie można cofnąć.');
       if (confirmed) {
         localStorage.removeItem('fragball_xp');
-        localStorage.removeItem('player_stats');
+        resetPlayerStats();
         location.reload();
       }
     });

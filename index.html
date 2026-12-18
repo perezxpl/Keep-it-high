@@ -82,8 +82,8 @@
       "./js/classes/index.js": "./js/classes/index.js?v=v134_striker_mobile_air_dash_flames_spread",
       "./js/classes/striker.js": "./js/classes/striker.js?v=v553_drop_jump_spawn_fixes",
       "./js/config.js": "./js/config.js?v=v614_arena2_steel_gantries",
-      "./js/deathmatch/state.js": "./js/deathmatch/state.js?v=v386_win_conditions_and_gameplay_settings",
-      "./js/deathmatch/logic.js": "./js/deathmatch/logic.js?v=v571_arena1_vtol_stage4",
+      "./js/deathmatch/state.js": "./js/deathmatch/state.js?v=v9j_fair_pvp_stats",
+      "./js/deathmatch/logic.js": "./js/deathmatch/logic.js?v=v9j_fair_pvp_stats",
       "./js/deathmatch/renderer.js": "./js/deathmatch/renderer.js?v=v458_eliminate_flight_shadowblur_and_glow_artifacts",
       "./js/deathmatch/index.js": "./js/deathmatch/index.js?v=v387_briefing_win_conditions_and_battle_rules",
       "./js/dev/arena1CollisionEditor.js": "./js/dev/arena1CollisionEditor.js?v=v578_universal_collision_editor_and_dev_panel",
@@ -187,7 +187,7 @@
       "./js/player/renderer/nameplate.js": "./js/player/renderer/nameplate.js?v=v550_player_nameplate_ranks",
       "./js/player/renderer/overlays.js": "./js/player/renderer/overlays.js?v=v603_tactical_flare_vtol",
       "./js/player/state.js": "./js/player/state.js?v=v603_tactical_flare_vtol",
-      "./js/progression.js": "./js/progression.js?v=v463_combat_callouts_revenge",
+      "./js/progression.js": "./js/progression.js?v=v9j_fair_pvp_stats",
       "./js/projectiles.js": "./js/projectiles.js?v=v597_grenade_half_fuse_and_touch_pickup",
       "./js/projectiles/grenade.js": "./js/projectiles/grenade.js?v=v597_grenade_half_fuse_and_touch_pickup",
       "./js/renderer.js": "./js/renderer.js?v=v578_universal_collision_editor_and_dev_panel",
@@ -202,7 +202,7 @@
       "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v9c_onboarding_no_fighter_select",
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v388_military_rank_spritesheet",
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v388_military_rank_spritesheet",
-      "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9i_menu_declutter_dev_reset",
+      "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9j_fair_pvp_stats",
       "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v9f_fix_menu_return_centering",
       "./js/uiManager.js": "./js/uiManager.js?v=v9f_fix_menu_return_centering",
       "./js/weapons.js": "./js/weapons.js?v=v604_melee_turn_vtol_drone_chimney_fix",
@@ -848,35 +848,35 @@
               <!-- E. KARTA STATYSTYK BOJOWYCH -->
               <div class="hub-stats-section" id="menu-player-card">
                 <div class="player-stats-compact-grid">
-                  <div class="stat-pill-mini" title="Stosunek zabójstw żywych graczy do śmierci (PvP K/D)">
-                    <span class="stat-mini-lbl">K/D PVP</span>
-                    <span class="stat-mini-val text-amber" id="menu-stat-kd">0.00</span>
+                  <div class="stat-pill-mini">
+                    <span class="stat-mini-lbl">K/D</span>
+                    <span class="stat-mini-val text-amber" id="menu-stat-kd">-</span>
                   </div>
-                  <div class="stat-pill-mini" title="Eliminacje żywych graczy online (+25 XP za gracza)">
+                  <div class="stat-pill-mini">
                     <span class="stat-mini-lbl">GRACZE</span>
                     <span class="stat-mini-val text-cyan" id="menu-stat-player-kills">0</span>
                   </div>
-                  <div class="stat-pill-mini" title="Eliminacje botów uzupełniających (+5 XP za bota)">
-                    <span class="stat-mini-lbl">BOTY AI</span>
+                  <div class="stat-pill-mini">
+                    <span class="stat-mini-lbl">BOTY</span>
                     <span class="stat-mini-val text-sky" id="menu-stat-bot-kills">0</span>
                   </div>
-                  <div class="stat-pill-mini" title="Łączna liczba śmierci">
+                  <div class="stat-pill-mini">
                     <span class="stat-mini-lbl">ZGONY</span>
                     <span class="stat-mini-val text-rose" id="menu-stat-deaths">0</span>
                   </div>
-                  <div class="stat-pill-mini" title="Procent wygranych meczów">
+                  <div class="stat-pill-mini">
                     <span class="stat-mini-lbl">WIN%</span>
-                    <span class="stat-mini-val text-purple" id="menu-stat-winrate">0%</span>
+                    <span class="stat-mini-val text-purple" id="menu-stat-winrate">-</span>
                   </div>
-                  <div class="stat-pill-mini" title="Liczba wygranych meczów">
+                  <div class="stat-pill-mini">
                     <span class="stat-mini-lbl">WYGRANE</span>
                     <span class="stat-mini-val text-emerald" id="menu-stat-wins">0</span>
                   </div>
-                  <div class="stat-pill-mini" title="Liczba przegranych meczów">
+                  <div class="stat-pill-mini">
                     <span class="stat-mini-lbl">PORAŻKI</span>
                     <span class="stat-mini-val text-red" id="menu-stat-losses">0</span>
                   </div>
-                  <div class="stat-pill-mini" title="Rozegrane mecze online">
+                  <div class="stat-pill-mini">
                     <span class="stat-mini-lbl">MECZE</span>
                     <span class="stat-mini-val text-sky" id="menu-stat-matches">0</span>
                   </div>

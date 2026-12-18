@@ -40,6 +40,15 @@ console.log('--- TEST 1: Rozroznienie XP i statystyk Gracz vs Bot vs Zombie ---'
 {
   storage.clear();
   resetPlayerStats();
+  globalThis.window.wsState = {
+    connected: true,
+    status: 'in_game',
+    visibility: 'open',
+    botDifficulty: 'medium',
+    socketId: 'local_p',
+    playersCount: 2,
+    roomPlayers: [{ id: 'local_p', isBot: false }, { id: 'p_123', isBot: false }]
+  };
   const notifs = [];
   setXpNotificationCallback((text, amount) => notifs.push({ text, amount }));
 
@@ -70,9 +79,10 @@ console.log('--- TEST 1: Rozroznienie XP i statystyk Gracz vs Bot vs Zombie ---'
   assert.strictEqual(summary.botKills, 1, 'Licznik zabojstw botow powinien wynosic 1');
   assert.strictEqual(summary.zombieKills, 1, 'Licznik zabojstw zombie powinien wynosic 1');
   assert.strictEqual(summary.kills, 2, 'Laczne fragi (gracze + boty) powinny wynosic 2');
-  assert.strictEqual(summary.pvpKdRatio, '1.00', 'PvP K/D powinno liczyc tylko zabicia graczy (1.00)');
+  assert.strictEqual(summary.pvpKdRatio, '-', 'Przed zakonczonym meczem i bez zgonow PvP K/D powinno byc -');
   assert.ok(notifs.some(n => n.text.includes('GRACZ') && n.amount === 25));
   assert.ok(notifs.some(n => n.text.includes('BOT') && n.amount === 5));
+  delete globalThis.window.wsState;
   console.log('PASS: XP oraz statystyki precyzyjnie rozrozniaja graczy (+25), boty (+5) i zombie (+3).');
 }
 

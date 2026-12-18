@@ -182,6 +182,9 @@ export const deathmatchState = {
   // Posortowana tablica wyników (Leaderboard)
   leaderboard: [],
 
+  // Flaga czy w meczu uczestniczyl co najmniej jeden inny zywy gracz (do uczciwego WIN%/MECZE)
+  hadOtherHumanPlayer: false,
+
   // Granice przycisku powrotu do lobby na ekranie podium
   returnButtonBounds: null
 };
@@ -212,6 +215,7 @@ export function resetDeathmatchState() {
   deathmatchState.teamScores[TEAMS.ORANGE] = 0;
   deathmatchState.participants.length = 0;
   deathmatchState.leaderboard.length = 0;
+  deathmatchState.hadOtherHumanPlayer = false;
   deathmatchState.returnButtonBounds = null;
 }
 
