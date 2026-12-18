@@ -1,4 +1,4 @@
-# Keep-it-high
+# MAD OPS
 
 [![Deploy static content to Pages](https://github.com/perezxpl/Keep-it-high/actions/workflows/static.yml/badge.svg)](https://github.com/perezxpl/Keep-it-high/actions/workflows/static.yml)
 
@@ -139,6 +139,6 @@ Keep-it-high/
 
 ## Prawa autorskie i licencja
 
-`Keep-it-high` jest projektem **własnościowym (All Rights Reserved)**. Cały kod źródłowy, mechanika rozgrywki, grafika, układy interfejsu oraz dokumentacja są chronione prawem autorskim i stanowią własność autora (`perezxpl`).
+`MAD OPS` (repozytorium: `Keep-it-high`) jest projektem **własnościowym (All Rights Reserved)**. Cały kod źródłowy, mechanika rozgrywki, grafika, układy interfejsu oraz dokumentacja są chronione prawem autorskim i stanowią własność autora (`perezxpl`).
 
 Kopiowanie, modyfikowanie, dystrybucja, sublicencjonowanie, ponowny hosting, publiczne udostępnianie lub jakiekolwiek wykorzystanie komercyjne oprogramowania albo jego zasobów (w całości lub w części) bez uprzedniej, wyraźnej pisemnej zgody właściciela praw autorskich jest surowo zabronione. Zobacz pełną treść w pliku [LICENSE](LICENSE). Informacje o źródłach zewnętrznych nagrań audio CC0 znajdują się w [assets/audio/README.md](assets/audio/README.md).

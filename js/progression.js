@@ -155,7 +155,7 @@ export const RANKS = [
     short: 'Gen.',
     minXp: 35000,
     icon: '◈ ◆ ◈',
-    desc: 'Maksymalny stopień wojskowy. Absolutna elita Modern Military.',
+    desc: 'Maksymalny stopień wojskowy. Absolutna elita Mad Ops.',
     unlocks: [
       { type: 'CAMO', label: 'Prestiż: Złote Pokrycie Broni (Gold Plated)' },
       { type: 'FLAME', label: 'Jetpack: Złoty Płomień Wiktorii' }

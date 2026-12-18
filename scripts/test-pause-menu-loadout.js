@@ -590,6 +590,12 @@ async function run() {
   assert.ok(ranksUiSrc.includes("getElementById('dev-reset-stats-btn')"), 'ranksUI.js musi podpinac dev-reset-stats-btn');
   assert.ok(!ranksUiSrc.includes('ELITA ARENY (MAX)'), 'ranksUI.js nie moze dublowac komunikatu ELITA ARENY (MAX) przy stopniu maksymalnym');
 
+  // TEST v9K: Rebranding na MAD OPS i brak MODERN MILITARY w index.html
+  assert.ok(html.includes('<title>MAD OPS</title>'), 'Tytul strony w index.html musi byc ustawiony na MAD OPS');
+  assert.ok(html.includes('MAD OPS'), 'index.html musi zawierac marke MAD OPS');
+  assert.ok(!html.includes('MODERN MILITARY'), 'index.html nie moze juz zawierac starej nazwy MODERN MILITARY');
+  assert.ok(!html.includes('KEEP IT HIGH'), 'index.html nie moze juz zawierac starej nazwy KEEP IT HIGH');
+
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }
 

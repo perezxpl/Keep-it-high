@@ -243,8 +243,8 @@ async function run() {
     const manifestPath = path.join(ROOT_DIR, 'manifest.json');
     assert.ok(fs.existsSync(manifestPath), 'Brak pliku manifest.json w katalogu glownym');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    assert.strictEqual(manifest.name, 'Keep-it-high');
-    assert.strictEqual(manifest.short_name, 'Keep-it-high');
+    assert.strictEqual(manifest.name, 'MAD OPS');
+    assert.strictEqual(manifest.short_name, 'MAD OPS');
     assert.strictEqual(manifest.start_url, './index.html');
     assert.strictEqual(manifest.display, 'fullscreen');
     assert.strictEqual(manifest.orientation, 'landscape');
@@ -262,7 +262,7 @@ async function run() {
     assert.ok(html.includes('name="apple-mobile-web-app-capable" content="yes"'), 'Brak meta apple-mobile-web-app-capable');
     assert.ok(html.includes('name="mobile-web-app-capable" content="yes"'), 'Brak meta mobile-web-app-capable');
     assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style" content="black-translucent"'), 'Brak meta status-bar-style');
-    assert.ok(html.includes('name="apple-mobile-web-app-title" content="Keep-it-high"'), 'Brak meta apple-mobile-web-app-title');
+    assert.ok(html.includes('name="apple-mobile-web-app-title" content="MAD OPS"'), 'Brak meta apple-mobile-web-app-title');
     assert.ok(html.includes('./js/ui/fullscreen.js'), 'index.html importmap musi rejestrowac ./js/ui/fullscreen.js');
   }
 

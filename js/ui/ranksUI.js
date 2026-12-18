@@ -223,7 +223,7 @@ export function renderRanksModal() {
             <span class="rank-card-name">${r.name}</span>
             <span class="rank-card-short">[${r.short.toUpperCase()}]</span>
           </div>
-          <div class="rank-card-desc">${r.desc || 'Stopień bojowy Modern Military.'}</div>
+          <div class="rank-card-desc">${r.desc || 'Stopień bojowy Mad Ops.'}</div>
           ${unlocksHtml}
           <div class="rank-card-status-row">
             ${statusHtml}
