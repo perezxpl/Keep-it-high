@@ -101,53 +101,11 @@
   left: 24px;
   right: 24px;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
   box-sizing: border-box;
   z-index: 20;
   pointer-events: auto;
-}
-
-.deck-brand-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(10, 16, 28, 0.78);
-  border: 1px solid rgba(0, 229, 255, 0.32);
-  border-radius: 8px;
-  padding: 6px 14px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), 0 0 12px rgba(0, 229, 255, 0.12);
-}
-
-.deck-brand-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #00e5ff;
-  box-shadow: 0 0 8px #00e5ff;
-  animation: pulseDot 1.4s infinite ease-in-out;
-}
-
-.feed-status-text {
-  font-family: 'Orbitron', monospace;
-  font-size: 9.5px;
-  font-weight: 800;
-  color: #10b981;
-  letter-spacing: 1.2px;
-}
-
-.deck-brand-tag {
-  font-family: 'Orbitron', monospace;
-  font-size: 9px;
-  font-weight: 700;
-  color: #38bdf8;
-  letter-spacing: 1px;
-  border-left: 1px solid rgba(0, 229, 255, 0.35);
-  padding-left: 10px;
-  margin-left: 4px;
-  opacity: 0.9;
 }
 
 .deck-top-actions {
@@ -314,36 +272,6 @@
   animation: pulseDot 1.5s infinite ease-in-out;
 }
 
-.player-card-tool-btn {
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
-  color: #94a3b8;
-  font-family: 'Orbitron', monospace;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  padding: 5px 10px;
-  min-height: 32px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  transition: all 0.2s ease;
-  user-select: none;
-}
-
-.player-card-tool-btn:hover {
-  color: #ef4444;
-  border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.12);
-  box-shadow: 0 0 8px rgba(239, 68, 68, 0.25);
-}
-
-.player-card-tool-btn .tool-btn-icon {
-  font-size: 11px;
-}
-
 /* -------------------------------------------------------------------------
    WIERSZ IDENTYFIKACJI OPERATORA (CALLSIGN / NICK)
    ------------------------------------------------------------------------- */
@@ -366,20 +294,6 @@
   border-color: #00e5ff;
   background: rgba(15, 23, 42, 0.95);
   box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
-}
-
-.callsign-label {
-  font-family: 'Orbitron', monospace;
-  font-size: 9.5px;
-  font-weight: 700;
-  color: #64748b;
-  letter-spacing: 1.2px;
-  white-space: nowrap;
-  user-select: none;
-}
-
-.operator-callsign-box:focus-within .callsign-label {
-  color: #00e5ff;
 }
 
 .callsign-input {

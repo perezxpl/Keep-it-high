@@ -1071,17 +1071,6 @@
     right: 10px;
     padding: 0;
   }
-  .deck-brand-pill {
-    padding: 2px 8px;
-    gap: 6px;
-  }
-  .feed-status-text {
-    font-size: 8px;
-  }
-  .deck-brand-tag {
-    font-size: 8px;
-    padding-left: 6px;
-  }
   .menu-sound-toggle-btn {
     padding: 2px 8px;
     font-size: 8.5px;
@@ -1103,16 +1092,8 @@
     min-height: 26px;
     padding: 2px 6px;
   }
-  .hub-callsign-row .callsign-label {
-    font-size: 8px;
-  }
   .hub-callsign-row .callsign-input {
     font-size: 11px;
-  }
-  .hub-callsign-row .player-card-tool-btn {
-    min-height: 26px;
-    padding: 2px 6px;
-    font-size: 8px;
   }
   .hub-rank-box {
     padding: 3px 6px;

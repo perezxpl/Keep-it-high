@@ -37,14 +37,6 @@ export function isMenuFightActive() {
   return menuFightState.active;
 }
 
-export function updateMenuSectorTag(arenaId) {
-  if (typeof document === 'undefined') return;
-  const tagEl = document.getElementById('menu-sector-tag');
-  if (tagEl && ARENA_METADATA[arenaId]) {
-    tagEl.textContent = ARENA_METADATA[arenaId].shortTag;
-  }
-}
-
 export function initMenuFight() {
   if (menuFightState.active && menuFightState.initialized) return;
 
@@ -77,7 +69,6 @@ export function initMenuFight() {
     resetMenuBot(menuBots[i], i, 'ARENA_2');
   }
 
-  updateMenuSectorTag('ARENA_2');
   updateMenuCamera();
 }
 
@@ -162,7 +153,6 @@ export function updateMenuFight(dt = 1 / 60) {
     }
 
     updateMenuCamera();
-    updateMenuSectorTag(nextArenaId);
   }
 
   // Aktualizacja timera przejścia w bok

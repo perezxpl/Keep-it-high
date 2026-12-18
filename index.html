@@ -131,7 +131,7 @@
       "./js/main.js": "./js/main.js?v=v9c_onboarding_no_fighter_select",
       "./js/menuShowcase.js": "./js/menuShowcase.js?v=v614_arena2_steel_gantries",
       "./js/menuFight/index.js": "./js/menuFight/index.js?v=v514_minigun_360_straight_heat_smoke",
-      "./js/menuFight/logic.js": "./js/menuFight/logic.js?v=v430_menu_dynamic_battleground",
+      "./js/menuFight/logic.js": "./js/menuFight/logic.js?v=v9i_menu_declutter_dev_reset",
       "./js/menuFight/renderer.js": "./js/menuFight/renderer.js?v=v514_minigun_360_straight_heat_smoke",
       "./js/menuFight/state.js": "./js/menuFight/state.js?v=v614_arena2_steel_gantries",
       "./js/mobileControls.js": "./js/mobileControls.js?v=v597_grenade_half_fuse_and_touch_pickup",
@@ -202,6 +202,7 @@
       "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v9c_onboarding_no_fighter_select",
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v388_military_rank_spritesheet",
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v388_military_rank_spritesheet",
+      "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9i_menu_declutter_dev_reset",
       "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v9f_fix_menu_return_centering",
       "./js/uiManager.js": "./js/uiManager.js?v=v9f_fix_menu_return_centering",
       "./js/weapons.js": "./js/weapons.js?v=v604_melee_turn_vtol_drone_chimney_fix",
@@ -228,9 +229,9 @@
   </script>
   <link rel="stylesheet" href="./css/base.css?v=v9g_menu_attract_preload_gate">
   <link rel="stylesheet" href="./css/multiplayer.css?v=v540_cod_killstreak_loadout_selector">
-  <link rel="stylesheet" href="./css/menu.css?v=v540_cod_killstreak_loadout_selector">
-  <link rel="stylesheet" href="./css/menu-hub.css?v=v540_cod_killstreak_loadout_selector">
-  <link rel="stylesheet" href="./css/briefing.css?v=v540_cod_killstreak_loadout_selector">
+  <link rel="stylesheet" href="./css/menu.css?v=v9i_menu_declutter_dev_reset">
+  <link rel="stylesheet" href="./css/menu-hub.css?v=v9i_menu_declutter_dev_reset">
+  <link rel="stylesheet" href="./css/briefing.css?v=v9i_menu_declutter_dev_reset">
   <link rel="stylesheet" href="./css/lobby-hub.css?v=v9h_fix_lobby_preview_canvas_crash">
   <link rel="stylesheet" href="./css/settings.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/creator.css?v=v9h_fix_lobby_preview_canvas_crash">
@@ -306,6 +307,7 @@
             <button class="dev-btn dev-class-btn" data-class="male" aria-label="Profil meski" title="Klawisz 6"><svg class="gender-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="14" r="5"></circle><line x1="13.8" y1="10.2" x2="20" y2="4"></line><polyline points="15 4 20 4 20 9"></polyline></svg></button>
             <button class="dev-btn dev-class-btn" data-class="female" aria-label="Profil zenski" title="Klawisz 7"><svg class="gender-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="5"></circle><line x1="12" y1="14" x2="12" y2="21"></line><line x1="8.5" y1="18" x2="15.5" y2="18"></line></svg></button>
             <button class="dev-btn" id="dev-bot-toggle-btn" style="border-color: #a855f7; color: #c084fc;">BOT: OFF</button>
+            <button class="dev-btn" id="dev-reset-stats-btn" type="button" style="border-color: #ef4444; color: #f87171;" title="Resetuj statystyki, XP i stopien wojskowy">RESET PROFILU</button>
           </div>
         </div>
 
@@ -718,14 +720,8 @@
         <div class="menu-container">
           <!-- WIDOK 1: MENU GŁÓWNE (CENTRUM DOWODZENIA / CENTERED COMMAND HUB) -->
           <div id="menu-main-view" class="menu-view-active">
-            <!-- 1. PŁYWAJĄCY PASEK GÓRNY (STATUS FEEDU & DŹWIĘK) -->
+            <!-- 1. PŁYWAJĄCY PASEK GÓRNY (DŹWIĘK) -->
             <header class="deck-top-bar" id="menu-brand">
-              <div class="deck-brand-pill">
-                <span class="deck-brand-dot"></span>
-                <span class="feed-status-text">LIVE FEED</span>
-                <span class="deck-brand-tag" id="menu-sector-tag">C2 // SEKTOR 02 (RAFYNACJA)</span>
-              </div>
-
               <div class="deck-top-actions">
                 <button id="menu-quick-mute-btn" class="menu-sound-toggle-btn" type="button" title="Przełącz dźwięk gry">
                   <svg class="sound-svg-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -744,7 +740,6 @@
                 <h1 class="hub-title">MODERN MILITARY</h1>
                 <div class="hub-callsign-row">
                   <div class="operator-callsign-box">
-                    <span class="callsign-label">OPERATOR //</span>
                     <input 
                       type="text" 
                       id="operator-nick-input" 
@@ -761,11 +756,6 @@
                       </svg>
                     </span>
                   </div>
-
-                  <button id="menu-btn-reset-stats" class="player-card-tool-btn" type="button" title="Resetuj statystyki bojowe">
-                    <span class="tool-btn-icon">↺</span>
-                    <span class="tool-btn-text">RESET</span>
-                  </button>
                 </div>
               </div>
 

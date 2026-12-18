@@ -564,6 +564,32 @@ async function run() {
   assert.strictEqual(ctxCache.ch, 0, 'contextrestored musi wyzerowac cache ch');
   assert.strictEqual(restoreCalls, 1, 'contextrestored musi natychmiast wywolac przerysowanie');
 
+  // TEST v9I: Menu Glowne bez LIVE FEED, bez OPERATOR //, a RESET wylacznie w panelu DEV
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.ok(!html.includes('deck-brand-pill'), 'W index.html nie moze byc pigułki LIVE FEED (deck-brand-pill)');
+  assert.ok(!html.includes('menu-sector-tag'), 'W index.html nie moze byc menu-sector-tag');
+  assert.ok(!html.includes('LIVE FEED'), 'W index.html nie moze byc tekstu LIVE FEED');
+  assert.ok(!html.includes('OPERATOR //'), 'W index.html nie moze byc prefiksu OPERATOR //');
+  assert.ok(!html.includes('menu-btn-reset-stats'), 'Przycisk menu-btn-reset-stats musi byc usuniety z Menu Glownego');
+
+  const devStart = html.indexOf('id="dev-panel-container"');
+  const devEnd = html.indexOf('id="mp-modal"');
+  assert.ok(devStart !== -1 && devEnd > devStart, 'Nie znaleziono granic kontenera panelu DEV');
+  const devSectionHtml = html.slice(devStart, devEnd);
+  assert.ok(devSectionHtml.includes('id="dev-reset-stats-btn"'), 'Przycisk dev-reset-stats-btn musi znajdowac sie w kontenerze panelu DEV');
+
+  const mainMenuStart = html.indexOf('id="menu-main-view"');
+  const mainMenuEnd = html.indexOf('id="menu-briefing-view"');
+  if (mainMenuStart !== -1 && mainMenuEnd > mainMenuStart) {
+    const mainMenuHtml = html.slice(mainMenuStart, mainMenuEnd);
+    assert.ok(!mainMenuHtml.includes('dev-reset-stats-btn'), 'Reset nie moze znajdowac sie w Menu Glownym');
+  }
+
+  const ranksUiSrc = readFileSync(new URL('../js/ui/ranksUI.js', import.meta.url), 'utf8');
+  assert.ok(ranksUiSrc.includes("getElementById('dev-reset-stats-btn')"), 'ranksUI.js musi podpinac dev-reset-stats-btn');
+  assert.ok(!ranksUiSrc.includes('ELITA ARENY (MAX)'), 'ranksUI.js nie moze dublowac komunikatu ELITA ARENY (MAX) przy stopniu maksymalnym');
+
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }
 

@@ -46,6 +46,7 @@ export function updateMenuRankDisplay() {
     const left = Math.max(0, nextRank.minXp - currentXp);
     if (nextBadgeEl) nextBadgeEl.textContent = `NASTĘPNY: ${nextRank.name.toUpperCase()}`;
     if (missingXpEl) {
+      missingXpEl.style.display = '';
       missingXpEl.textContent = `BRAKUJE ${left.toLocaleString('pl-PL')} XP`;
     } else if (nextBadgeEl) {
       nextBadgeEl.textContent = `NASTĘPNY: ${nextRank.name} (${nextRank.minXp} XP / brakuje ${left} XP)`;
@@ -55,8 +56,11 @@ export function updateMenuRankDisplay() {
       rewardEl.style.display = rewardText ? 'inline-block' : 'none';
     }
   } else {
-    if (nextBadgeEl) nextBadgeEl.textContent = 'ELITA ARENY (MAX)';
-    if (missingXpEl) missingXpEl.textContent = 'STOPIEŃ MAKSYMALNY';
+    if (nextBadgeEl) nextBadgeEl.textContent = 'STOPIEŃ MAKSYMALNY';
+    if (missingXpEl) {
+      missingXpEl.textContent = '';
+      missingXpEl.style.display = 'none';
+    }
     if (rewardEl) rewardEl.style.display = 'none';
   }
 
@@ -259,7 +263,7 @@ export function renderRanksModal() {
  * Podpina zdarzenia DOM karty operatora (reset statystyk, callsign) i modala rang.
  */
 export function bindRanksDOM() {
-  const resetStatsBtn = document.getElementById('menu-btn-reset-stats') || document.getElementById('btn-reset-stats');
+  const resetStatsBtn = document.getElementById('dev-reset-stats-btn');
   if (resetStatsBtn) {
     resetStatsBtn.addEventListener('mouseenter', () => playUiHover());
     resetStatsBtn.addEventListener('click', (e) => {
