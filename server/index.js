@@ -24,6 +24,13 @@ function normalizeServerBotDifficulty(raw) {
   return OPEN_ROOM_BOT_DIFFICULTY;
 }
 
+function normalizeServerGender(raw, customVisuals = null) {
+  const candidate = (raw !== undefined && raw !== null && String(raw).trim() !== '')
+    ? raw
+    : (customVisuals && typeof customVisuals === 'object' ? customVisuals.gender : null);
+  return String(candidate || '').trim().toLowerCase() === 'female' ? 'female' : 'male';
+}
+
 function resolveEffectiveRoomBotDifficulty(visibility, requestedDiff) {
   if (visibility !== 'private') return OPEN_ROOM_BOT_DIFFICULTY;
   return normalizeServerBotDifficulty(requestedDiff);
@@ -236,6 +243,7 @@ class GameRoom {
         slotIndex: p.slotIndex,
         name: p.name,
         team: p.team,
+        gender: normalizeServerGender(p.gender, p.customVisuals),
         classId: p.classId,
         rankId: p.rankId || 'SZEREGOWY',
         rankXp: (typeof p.rankXp === 'number' && Number.isFinite(p.rankXp)) ? p.rankXp : 0,
@@ -497,18 +505,24 @@ wss.on('connection', (ws, req) => {
       ? `FFA_${slotIndex + 1}`
       : (slotIndex < 3 ? 'CYAN' : 'ORANGE');
 
+    const validGender = normalizeServerGender(playerInfo.gender, playerInfo.customVisuals);
+    const sanitizedVisuals = (playerInfo.customVisuals && typeof playerInfo.customVisuals === 'object')
+      ? { ...playerInfo.customVisuals, gender: validGender }
+      : null;
+
     const playerEntry = {
       id: targetSocketId,
       ws: targetWs,
       slotIndex,
       name: playerInfo.playerName,
       team,
+      gender: validGender,
       classId: playerInfo.classId || 'STRIKER',
       rankId: playerInfo.rankId || 'SZEREGOWY',
       rankXp: (typeof playerInfo.rankXp === 'number' && Number.isFinite(playerInfo.rankXp)) ? playerInfo.rankXp : 0,
       isHost,
       pingMs: null,
-      customVisuals: playerInfo.customVisuals || null
+      customVisuals: sanitizedVisuals
     };
 
     room.players.set(targetSocketId, playerEntry);
@@ -546,11 +560,12 @@ wss.on('connection', (ws, req) => {
         slotIndex,
         name: playerInfo.playerName,
         team,
+        gender: validGender,
         classId: playerInfo.classId || 'STRIKER',
         rankId: playerInfo.rankId || 'SZEREGOWY',
         rankXp: (typeof playerInfo.rankXp === 'number' && Number.isFinite(playerInfo.rankXp)) ? playerInfo.rankXp : 0,
         isHost,
-        customVisuals: playerInfo.customVisuals || null
+        customVisuals: sanitizedVisuals
       },
       playersCount: room.count,
       maxPlayers: room.maxPlayers,
@@ -643,6 +658,7 @@ wss.on('connection', (ws, req) => {
 
         joinPlayerIntoRoom(ws, socketId, connState, room, {
           playerName: sanitizePlayerName(msg.name),
+          gender: normalizeServerGender(msg.gender, msg.customVisuals),
           classId: msg.classId || 'STRIKER',
           rankId: sanitizeRankId(msg.rankId),
           rankXp: sanitizeRankXp(msg.rankXp ?? msg.xp),
@@ -690,6 +706,7 @@ wss.on('connection', (ws, req) => {
 
         joinPlayerIntoRoom(ws, socketId, connState, room, {
           playerName: sanitizePlayerName(msg.name),
+          gender: normalizeServerGender(msg.gender, msg.customVisuals),
           classId: msg.classId || 'STRIKER',
           rankId: sanitizeRankId(msg.rankId),
           rankXp: sanitizeRankXp(msg.rankXp ?? msg.xp),
@@ -761,6 +778,7 @@ wss.on('connection', (ws, req) => {
         const requestedRoomId = normalizeRoomCode(msg.roomId);
         const playerInfo = {
           playerName: sanitizePlayerName(msg.name),
+          gender: normalizeServerGender(msg.gender, msg.customVisuals),
           classId: msg.classId || 'STRIKER',
           rankId: sanitizeRankId(msg.rankId),
           rankXp: sanitizeRankXp(msg.rankXp ?? msg.xp),
@@ -861,14 +879,29 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
-      // 2. TRANSMISJA STANU POSTACI (P_STATE RELAY)
+      // 2. TRANSMISJA STANU POSTACI (P_STATE RELAY + WALIDACJA GENDER)
       case 'p_state': {
-        if (!connState.currentRoom) return;
-        if (connState.currentRoom.hostId === socketId) {
-          connState.currentRoom.lastHostStateAt = Date.now();
+        const room = connState.currentRoom;
+        if (!room) return;
+        if (room.hostId === socketId) {
+          room.lastHostStateAt = Date.now();
         }
-        connState.currentRoom.broadcast({
+        const pEntry = room.players.get(socketId);
+        const relayGender = (msg.gender !== undefined || msg.customVisuals?.gender !== undefined)
+          ? normalizeServerGender(msg.gender, msg.customVisuals)
+          : (pEntry?.gender || 'male');
+        if (pEntry) {
+          pEntry.gender = relayGender;
+          if (msg.customVisuals && typeof msg.customVisuals === 'object') {
+            pEntry.customVisuals = { ...msg.customVisuals, gender: relayGender };
+          }
+        }
+        room.broadcast({
           ...msg,
+          gender: relayGender,
+          ...(msg.customVisuals && typeof msg.customVisuals === 'object'
+            ? { customVisuals: { ...msg.customVisuals, gender: relayGender } }
+            : {}),
           senderId: socketId,
           slotIndex: connState.currentSlot,
           serverTs: Date.now()
@@ -927,8 +960,15 @@ wss.on('connection', (ws, req) => {
       case 'init_sync': {
         const room = connState.currentRoom;
         if (!room) return;
+        const sanitizedHostProfile = (msg.hostProfile && typeof msg.hostProfile === 'object')
+          ? {
+              ...msg.hostProfile,
+              gender: normalizeServerGender(msg.hostProfile.gender, msg.hostProfile.customVisuals)
+            }
+          : msg.hostProfile;
         const payload = {
           ...msg,
+          ...(sanitizedHostProfile ? { hostProfile: sanitizedHostProfile } : {}),
           arenaId: room.arenaId,
           visibility: room.visibility,
           gameMode: room.gameMode,

@@ -7,58 +7,86 @@
 import { triggerScreenShake, spawnJetpackSparks } from '../world.js';
 import { getJetpackFlamePalette } from '../player/jetpack.js';
 import { playSound } from '../audio/index.js';
+import {
+  hasJetpackEquipped,
+  ensureRaptorFlightState,
+  resetRaptorFlightRuntime,
+  updateRaptorFlightTimers,
+  drawJetpackJukeAfterimages
+} from './aero.js';
+
+export const VALID_GENDERS = Object.freeze(['male', 'female']);
+
+export const GENDER_LABELS = Object.freeze({
+  male: 'MĘŻCZYZNA',
+  female: 'KOBIETA'
+});
+
+export function normalizeGender(raw) {
+  return String(raw || '').trim().toLowerCase() === 'female' ? 'female' : 'male';
+}
+
+export function hasRocketBootsEquipped(player) {
+  if (!player || player.isZombie) return false;
+  if (player.equipment && typeof player.equipment === 'object' && typeof player.equipment.rocketBoots === 'boolean') {
+    return player.equipment.rocketBoots === true;
+  }
+  return player.hasRocketBoots === true;
+}
 
 export function getStrikerFlameColor(player) {
   if (player?.customVisuals?.jetpackColor) return player.customVisuals.jetpackColor;
   return (player?.team === 'ORANGE') ? '#f97316' : '#00e5ff';
 }
 
+export const STRIKER_BASELINE_BODY = Object.freeze({
+  w: 26,
+  h: 72,
+  thighLen: 25.2,
+  shinLen: 24.2,
+  upperArmLen: 15.0,
+  forearmLen: 13.5
+});
+
+export const STRIKER_BASELINE_STATS = Object.freeze({
+  hp: 100,
+  maxHp: 100,
+  walkMax: 2.1,
+  jogMax: 4.0,
+  sprintMax: 6.6,
+  accel: 0.22,
+  decel: 0.85,
+  jumpForce: Number((9.8 * Math.SQRT1_2).toFixed(4)),
+  chargeSpeed: 0.045,
+  hitReach: 60,
+  whiffReach: 90,
+  jetMax: 100,
+  spartanKnockback: 12.0,
+  spartanStagger: 18,
+  spartanDamage: 14,
+  knockback: 1.10,
+  knockbackMultiplier: 1.10,
+  kickCooldown: 0.45
+});
+
 export const StrikerClass = {
   id: 'STRIKER',
-  name: 'Striker',
-  tier: 'MEDIUM',
-  role: 'Szturmowiec / Strzelec',
+  name: 'Operator',
+  tier: 'UNIFIED',
+  role: 'Operator Taktyczny',
 
-  // 1. ANATOMIA SZKIELETU IK – Wyważona postura klasy średniej (Middleweight Operator)
-  // Atletyczny, zwinny i proporcjonalny żołnierz szturmowy (pomiędzy zwiadowcą 70h/24w a kolosem 74h/30w)
-  body: {
-    w: 26,           // Średnia szerokość korpusu (Raptor 24, Enforcer 30)
-    h: 72,           // Postawny żołnierz szturmowy (Raptor 70, Enforcer 74)
-    thighLen: 25.2,  // Dynamiczne, zwinne kości udowe (Raptor 25, Enforcer 28)
-    shinLen: 24.2,   // Smukłe podudzie idealnie dopasowane do butów (Raptor 24, Enforcer 26)
-    upperArmLen: 15.0,// Atletyczne, muskularne ramiona operatora (Raptor 14, Enforcer 17)
-    forearmLen: 13.5 // Silne przedramiona do kontroli odrzutu i walki (Raptor 13, Enforcer 15)
-  },
+  // 1. ANATOMIA SZKIELETU IK – Ujednolicona postura bazowa ze Strikera
+  body: { ...STRIKER_BASELINE_BODY },
 
-  // 2. Statystyki fizyczne i ruchowe (Klasa Średnia: zbalansowane HP i siła ognia)
-  // Biega wolniej niż Raptor (sprintMax 6.6 vs 7.4 Raptora), ale dysponuje rakietowymi zrywami
-  stats: {
-    hp: 100,               // Zbalansowane zdrowie szturmowca: 100 HP
-    maxHp: 100,
-    walkMax: 2.1,          // Wolniejszy chód niż Raptor (2.4)
-    jogMax: 4.0,           // Wolniejszy trucht niż Raptor (4.6)
-    sprintMax: 6.6,        // Wolniejszy bieg podstawowy niż Raptor (7.4)
-    accel: 0.22,           // Umiarkowane przyspieszenie kroku
-    decel: 0.85,
-    jumpForce: Number((9.8 * Math.SQRT1_2).toFixed(4)),        // Zwykły skok pomniejszony o połowę wysokości (9.8 * sqrt(0.5))
-    chargeSpeed: 0.045,
-    hitReach: 60,
-    whiffReach: 90,
-    jetMax: 100,           // 100 pkt paliwa = dokładnie 2 Super Dashe w powietrzu (po 50 pkt każdy)
-    spartanKnockback: 12.0,
-    spartanStagger: 18,
-    spartanDamage: 14,
-    knockback: 1.10,
-    knockbackMultiplier: 1.10,
-    kickCooldown: 0.45
-  },
+  // 2. Statystyki fizyczne i ruchowe – Ujednolicona baza ze Strikera (dla obu plci i botow)
+  stats: { ...STRIKER_BASELINE_STATS },
 
   // 3. Kolorystyka i dane wizualne renderera – Grafit / Urban Slate PMC
   visuals: {
     sculptedMuscles: true,     // Aktywuje rzeźbioną muskulaturę (bicepsy, tricepsy, barki, łydki)
     muscleMult: 1.08,          // +8% do zdefiniowanej masy mięśniowej (atletyczny operator sił specjalnych)
     sleeveLengthMult: 0.90,    // Dopasowany rękaw bojowy eksponujący zarys rzeźbionego bicepsa
-    hasRocketBoots: true,      // Aktywuje dysze dopalaczy na butach
+    hasRocketBoots: false,     // Odseparowane za flaga ekwipunku (rocketBoots: false domyslnie)
     jerseyFront0: '#18181b',
     jerseyFront1: '#334155',
     jerseyFront2: '#475569',
@@ -89,28 +117,64 @@ export const StrikerClass = {
     number: '10'
   },
 
-  // 3. Cykl życia (Lifecycle Hooks)
+  // 4. Cykl życia (Lifecycle Hooks)
   onInit(player) {
+    if (!player) return;
+    player.gender = normalizeGender(player.gender);
+    const prevEquip = (player.equipment && typeof player.equipment === 'object') ? player.equipment : null;
+    const jetpackFlag = prevEquip && typeof prevEquip.jetpack === 'boolean'
+      ? prevEquip.jetpack
+      : (player.hasJetpack !== false);
+    const rocketBootsFlag = prevEquip && typeof prevEquip.rocketBoots === 'boolean'
+      ? prevEquip.rocketBoots
+      : (player.hasRocketBoots === true);
+    player.equipment = {
+      ...(prevEquip || {}),
+      jetpack: jetpackFlag,
+      rocketBoots: rocketBootsFlag
+    };
+    player.hasRocketBoots = rocketBootsFlag;
     player.jetFuel = this.stats.jetMax;
     player.jetMax = this.stats.jetMax;
     initRocketBootsState(player);
+    if (hasJetpackEquipped(player)) {
+      ensureRaptorFlightState(player);
+      resetRaptorFlightRuntime(player);
+    }
   },
 
   onDestroy(player) {
-    if (player.rocketBoots) {
+    if (player?.rocketBoots) {
       player.rocketBoots.dashing = false;
     }
+    resetRaptorFlightRuntime(player);
   },
 
   // Wywoływane co klatkę – pasywki i cooldowny
   onUpdate(player, ball, keys) {
-    updateRocketBootsPhysics(player);
+    if (hasJetpackEquipped(player)) {
+      updateRaptorFlightTimers(player);
+      if (player.isJumping && typeof player.airVx === 'number' && !(player.raptorFlight?.jukeTimer > 0)) {
+        if (player.intendedVx !== undefined && Math.abs(player.intendedVx) > 0.05) {
+          if (Math.sign(player.airVx) === Math.sign(player.intendedVx) && Math.abs(player.airVx) >= Math.abs(player.intendedVx)) {
+            // Zachowaj wyzszy ped wyskoku ze sprintu
+          } else {
+            player.airVx += (player.intendedVx - player.airVx) * 0.08;
+          }
+        }
+      }
+    }
+    if (hasRocketBootsEquipped(player)) {
+      updateRocketBootsPhysics(player);
+    }
   },
 
   onPrePhysics(player, keys) {},
   onPostPhysics(player) {},
   onJump(player, spawnGrass) {},
-  onDrawUnder(ctx, player) {},
+  onDrawUnder(ctx, player) {
+    drawJetpackJukeAfterimages(ctx, player);
+  },
   onDrawOverlay(ctx, player) {}
 };
 
@@ -185,6 +249,7 @@ export function isPlayerCrouchingOrProne(player) {
  * Wywoływane co klatkę z playerController.js.
  */
 export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
+  if (!hasRocketBootsEquipped(player)) return;
   if (!player || player.isDead || (player.staggerTimer > 0) || ((player.staggerRecoveryTimer || 0) > 0)) return;
   if (!player.rocketBoots) initRocketBootsState(player);
 

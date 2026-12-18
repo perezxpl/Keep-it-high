@@ -299,22 +299,23 @@ export function drawTorsoShirt(
   const torsoColor = v.torsoColor || v.jerseyFront1 || '#18181b';
   const camoType = getCamoType(torsoStyle);
   const pal = getTorsoPalette(torsoColor);
+  const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !(p && p.isZombie));
 
   const backCollarX = neckBackX * 1.12;
   const frontCollarX = neckFrontX * 1.22;
   const backCollarY = -24.2;
-  const frontCollarY = -22.8;
+  const frontCollarY = isFemale ? -22.5 : -22.8;
 
   const frontShX = fDir * (shoulderHalfW * (isTank ? 0.64 : 0.78));
   const backShX = -fDir * (shoulderHalfW * (isTank ? 0.68 : 0.82));
   const frontWaistX = fDir * waistHalfW;
   const backWaistX = -fDir * waistHalfW;
-  const chestOut = fDir * (shoulderHalfW + (isTank ? 0.65 : 0.95) * absCos);
+  const chestOut = fDir * (shoulderHalfW + (isFemale ? (isTank ? 1.15 : 1.40) : (isTank ? 0.65 : 0.95)) * absCos);
   const backOut = -fDir * (shoulderHalfW + (isTank ? 0.45 : 0.65) * absCos);
-  const ribInFront = fDir * (waistHalfW - 0.25 * absCos);
-  const lumbarInBack = -fDir * (waistHalfW - 0.45 * absCos);
-  const blouseFrontX = fDir * (waistHalfW + 0.55);
-  const blouseBackX = -fDir * (waistHalfW + 0.45);
+  const ribInFront = fDir * (waistHalfW - (isFemale ? 0.55 : 0.25) * absCos);
+  const lumbarInBack = -fDir * (waistHalfW - (isFemale ? 0.70 : 0.45) * absCos);
+  const blouseFrontX = fDir * (waistHalfW + (isFemale ? 0.35 : 0.55));
+  const blouseBackX = -fDir * (waistHalfW + (isFemale ? 0.30 : 0.45));
 
   // 1. ŚCIEŻKA KONTURU KOSZULKI
   const buildShirtPath = () => {
@@ -332,11 +333,19 @@ export function drawTorsoShirt(
       frontCollarX, frontCollarY
     );
     ctx.quadraticCurveTo(frontShX * 0.92, -22.2, frontShX, -21.0);
-    ctx.bezierCurveTo(
-      chestOut, -17.5,
-      chestOut * 0.94, -12.5,
-      ribInFront, -8.0
-    );
+    if (isFemale) {
+      ctx.bezierCurveTo(
+        chestOut * 1.03, -17.2,
+        chestOut * 0.96, -13.2,
+        ribInFront, -8.4
+      );
+    } else {
+      ctx.bezierCurveTo(
+        chestOut, -17.5,
+        chestOut * 0.94, -12.5,
+        ribInFront, -8.0
+      );
+    }
     ctx.quadraticCurveTo(blouseFrontX, waistY - 1.4, frontWaistX, waistY);
     ctx.bezierCurveTo(
       frontWaistX * 0.35, waistY + 0.9,
@@ -443,34 +452,52 @@ export function drawTorsoShirt(
 
   // 4. ANATOMICZNE RZEŹBIENIE KLATKI I BRZUCHA DLA POSTACI O ROZWINIĘTEJ MUSKULATURZE
   if (v.sculptedMuscles) {
-    const isHeavy = (v.muscleMult && v.muscleMult >= 1.35);
-    const shadowAlpha = isHeavy ? 0.34 : 0.22;
-    const highlightAlpha = isHeavy ? 0.18 : 0.12;
+    if (isFemale) {
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.20)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(fDir * (shoulderHalfW * 0.14), -13.8);
+      ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.56), -12.6, chestOut * 0.88, -14.2);
+      ctx.moveTo(fDir * (waistHalfW * 0.14), -10.8);
+      ctx.quadraticCurveTo(fDir * (waistHalfW * 0.34), -9.2, fDir * (waistHalfW * 0.22), -7.4);
+      ctx.stroke();
 
-    // Cienie pod dolnym łukiem klatki piersiowej (Pectoralis Major) i mostkiem
-    ctx.strokeStyle = `rgba(0, 0, 0, ${shadowAlpha})`;
-    ctx.lineWidth = 0.85;
-    ctx.beginPath();
-    // Dolny kontur mięśnia piersiowego
-    ctx.moveTo(fDir * (shoulderHalfW * 0.10), -14.6);
-    ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.46), -13.6, fDir * (shoulderHalfW * 0.82), -15.0);
-    // Pionowa linia mostka
-    ctx.moveTo(fDir * (shoulderHalfW * 0.10), -18.8);
-    ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.06), -16.5, fDir * (shoulderHalfW * 0.10), -14.6);
-    // Zarys mięśni brzucha / zębatych pod koszulką
-    ctx.moveTo(fDir * (waistHalfW * 0.12), -11.4);
-    ctx.quadraticCurveTo(fDir * (waistHalfW * 0.36), -10.8, fDir * (waistHalfW * 0.65), -11.5);
-    ctx.moveTo(fDir * (waistHalfW * 0.10), -8.6);
-    ctx.quadraticCurveTo(fDir * (waistHalfW * 0.34), -8.0, fDir * (waistHalfW * 0.60), -8.7);
-    ctx.stroke();
+      ctx.strokeStyle = pal.highlight || 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 0.72;
+      ctx.beginPath();
+      ctx.moveTo(fDir * (shoulderHalfW * 0.18), -17.8);
+      ctx.quadraticCurveTo(chestOut * 0.92, -16.4, chestOut * 0.86, -14.6);
+      ctx.stroke();
+    } else {
+      const isHeavy = (v.muscleMult && v.muscleMult >= 1.35);
+      const shadowAlpha = isHeavy ? 0.34 : 0.22;
+      const highlightAlpha = isHeavy ? 0.18 : 0.12;
 
-    // Rozjaśnienia uwypuklające mięśnie klatki piersiowej
-    ctx.strokeStyle = pal.highlight || `rgba(255, 255, 255, ${highlightAlpha})`;
-    ctx.lineWidth = 0.75;
-    ctx.beginPath();
-    ctx.moveTo(fDir * (shoulderHalfW * 0.14), -18.2);
-    ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.50), -17.2, chestOut * 0.80, -16.0);
-    ctx.stroke();
+      // Cienie pod dolnym łukiem klatki piersiowej (Pectoralis Major) i mostkiem
+      ctx.strokeStyle = `rgba(0, 0, 0, ${shadowAlpha})`;
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      // Dolny kontur mięśnia piersiowego
+      ctx.moveTo(fDir * (shoulderHalfW * 0.10), -14.6);
+      ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.46), -13.6, fDir * (shoulderHalfW * 0.82), -15.0);
+      // Pionowa linia mostka
+      ctx.moveTo(fDir * (shoulderHalfW * 0.10), -18.8);
+      ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.06), -16.5, fDir * (shoulderHalfW * 0.10), -14.6);
+      // Zarys mięśni brzucha / zębatych pod koszulką
+      ctx.moveTo(fDir * (waistHalfW * 0.12), -11.4);
+      ctx.quadraticCurveTo(fDir * (waistHalfW * 0.36), -10.8, fDir * (waistHalfW * 0.65), -11.5);
+      ctx.moveTo(fDir * (waistHalfW * 0.10), -8.6);
+      ctx.quadraticCurveTo(fDir * (waistHalfW * 0.34), -8.0, fDir * (waistHalfW * 0.60), -8.7);
+      ctx.stroke();
+
+      // Rozjaśnienia uwypuklające mięśnie klatki piersiowej
+      ctx.strokeStyle = pal.highlight || `rgba(255, 255, 255, ${highlightAlpha})`;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(fDir * (shoulderHalfW * 0.14), -18.2);
+      ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.50), -17.2, chestOut * 0.80, -16.0);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();

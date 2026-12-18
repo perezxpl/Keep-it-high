@@ -17,8 +17,16 @@ export const RAPTOR_JUKE_COOLDOWN = 36;
 export const RAPTOR_JUKE_SPEED = 15.2;
 export const RAPTOR_JUKE_DECAY = 0.945;
 
+export function hasJetpackEquipped(player) {
+  if (!player || player.isZombie) return false;
+  if (player.equipment && typeof player.equipment === 'object' && typeof player.equipment.jetpack === 'boolean') {
+    return player.equipment.jetpack !== false;
+  }
+  return player.hasJetpack !== false;
+}
+
 export function isRaptorPlayer(player) {
-  return Boolean(player && (!player.currentClass || player.currentClass.id === 'RAPTOR'));
+  return hasJetpackEquipped(player);
 }
 
 export function ensureRaptorFlightState(player) {
@@ -462,97 +470,155 @@ export function updateRaptorFlightTimers(player) {
   }
 }
 
+export function drawJetpackJukeAfterimages(ctx, player) {
+  if (!hasJetpackEquipped(player)) return;
+  const rf = player?.raptorFlight;
+  const pts = rf?.afterimagePoints;
+  if (!ctx || !Array.isArray(pts)) return;
+
+  let hasAny = false;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].alpha > 0.05) {
+      hasAny = true;
+      break;
+    }
+  }
+  if (!hasAny) return;
+
+  const flameCol = player.customVisuals?.jetpackColor || (player.team === 'ORANGE' ? '#f97316' : '#00e5ff');
+  const pal = getJetpackFlamePalette(flameCol);
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = pal.base;
+  ctx.lineWidth = 2.6;
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pts[i];
+    if (pt.alpha <= 0.05) continue;
+    const tailLen = 22 + pt.alpha * 16;
+    ctx.globalAlpha = pt.alpha * 0.72;
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y - 10);
+    ctx.lineTo(pt.x - pt.dirX * tailLen, pt.y - 10 - pt.dirY * tailLen);
+    ctx.moveTo(pt.x, pt.y + 8);
+    ctx.lineTo(pt.x - pt.dirX * (tailLen * 0.8), pt.y + 8 - pt.dirY * (tailLen * 0.8));
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.1;
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pts[i];
+    if (pt.alpha <= 0.25) continue;
+    const tailLen = 14 + pt.alpha * 10;
+    ctx.globalAlpha = pt.alpha * 0.65;
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y - 10);
+    ctx.lineTo(pt.x - pt.dirX * tailLen, pt.y - 10 - pt.dirY * tailLen);
+    ctx.moveTo(pt.x, pt.y + 8);
+    ctx.lineTo(pt.x - pt.dirX * (tailLen * 0.8), pt.y + 8 - pt.dirY * (tailLen * 0.8));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export const RaptorClass = {
-  id: 'RAPTOR',
-  name: 'Raptor',
-  tier: 'LIGHT',
-  role: 'Zwiadowca / Lotnik',
+  id: 'STRIKER',
+  name: 'Operator',
+  tier: 'UNIFIED',
+  role: 'Operator Taktyczny',
 
-  // 1. ANATOMIA SZKIELETU IK - Lekka, zwinna sylwetka zwiadowcy (Lightweight Scout)
+  // 1. ANATOMIA SZKIELETU IK - Ujednolicona baza ze Strikera
   body: {
-    w: 24,
-    h: 70,
-    thighLen: 25,
-    shinLen: 24,
-    upperArmLen: 14,
-    forearmLen: 13
+    w: 26,
+    h: 72,
+    thighLen: 25.2,
+    shinLen: 24.2,
+    upperArmLen: 15.0,
+    forearmLen: 13.5
   },
 
-  // 2. Statystyki fizyczne i ruchowe (Klasa Lekka: wysoka zwinnosc, nizsze HP)
+  // 2. Statystyki fizyczne i ruchowe - Ujednolicona baza ze Strikera
   stats: {
-    hp: 85,
-    maxHp: 85,
-    walkMax: 2.4,
-    jogMax: 4.6,
-    sprintMax: 7.4,
-    accel: 0.28,
-    decel: 0.84,
-    jumpForce: Number((11.4 * Math.SQRT1_2).toFixed(4)),
-    chargeSpeed: 0.038,
-    hitReach: 58,
-    whiffReach: 92,
-    jetMax: 150,
-    spartanKnockback: 9.5,
-    spartanStagger: 14,
-    spartanDamage: 8,
-    knockback: 0.70,
-    knockbackMultiplier: 0.70,
-    kickCooldown: 0.35
+    hp: 100,
+    maxHp: 100,
+    walkMax: 2.1,
+    jogMax: 4.0,
+    sprintMax: 6.6,
+    accel: 0.22,
+    decel: 0.85,
+    jumpForce: Number((9.8 * Math.SQRT1_2).toFixed(4)),
+    chargeSpeed: 0.045,
+    hitReach: 60,
+    whiffReach: 90,
+    jetMax: 100,
+    spartanKnockback: 12.0,
+    spartanStagger: 18,
+    spartanDamage: 14,
+    knockback: 1.10,
+    knockbackMultiplier: 1.10,
+    kickCooldown: 0.45
   },
 
-  // 2. Kolorystyka i dane wizualne renderera - Oliwka / Ranger Green PMC
+  // 3. Kolorystyka bazowa - Grafit / Urban Slate PMC
   visuals: {
-    jerseyFront0: '#283618',
-    jerseyFront1: '#3a5a40',
-    jerseyFront2: '#588157',
-    jerseyFront3: '#344e41',
-    jerseyBack0: '#1b2a1a',
-    jerseyBack1: '#283618',
-    jerseyBack2: '#131e13',
-    jerseyStripe: '#588157',
-    armColorFront: '#3a5a40',
-    armColorBack: '#283618',
+    sculptedMuscles: true,
+    muscleMult: 1.08,
+    sleeveLengthMult: 0.90,
+    hasRocketBoots: false,
+    jerseyFront0: '#18181b',
+    jerseyFront1: '#334155',
+    jerseyFront2: '#475569',
+    jerseyFront3: '#1e293b',
+    jerseyBack0: '#0f172a',
+    jerseyBack1: '#1e293b',
+    jerseyBack2: '#09090b',
+    jerseyStripe: '#475569',
+    armColorFront: '#334155',
+    armColorBack: '#1e293b',
     skinLight: '#fed7aa',
     skinMid: '#f5b078',
     skinDark: '#b45309',
     skinBack: '#de935e',
-    shortsColor0: '#283618',
-    shortsColor1: '#344e41',
-    shortsColor2: '#1b2a1a',
-    legThighFront: '#3a5a40',
-    legShinFront: '#344e41',
-    legThighBack: '#283618',
-    legShinBack: '#1b2a1a',
+    shortsColor0: '#1e293b',
+    shortsColor1: '#334155',
+    shortsColor2: '#0f172a',
+    legThighFront: '#334155',
+    legShinFront: '#475569',
+    legThighBack: '#1e293b',
+    legShinBack: '#0f172a',
     bootColor: '#18181b',
     bootBack: '#09090b',
-    bootAccent: '#588157',
-    crestColor: '#a3b18a',
-    seamColor: '#1b2a1a',
+    bootAccent: '#64748b',
+    crestColor: '#94a3b8',
+    seamColor: '#0f172a',
     crosshairColor: '#ef4444',
-    number: '07'
+    number: '10'
   },
 
-  // 3. Cykl zycia (Lifecycle Hooks)
   onInit(player) {
     player.jetFuel = this.stats.jetMax;
     player.jetMax = this.stats.jetMax;
-    ensureRaptorFlightState(player);
-    resetRaptorFlightRuntime(player);
+    if (hasJetpackEquipped(player)) {
+      ensureRaptorFlightState(player);
+      resetRaptorFlightRuntime(player);
+    }
   },
 
   onDestroy(player) {
     resetRaptorFlightRuntime(player);
   },
 
-  // Akrobata: zwiekszona manewrowosc w powietrzu + timery lotu Raptora
   onUpdate(player, ball, keys) {
-    updateRaptorFlightTimers(player);
-    if (player.isJumping && typeof player.airVx === 'number' && !(player.raptorFlight?.jukeTimer > 0)) {
-      if (player.intendedVx !== undefined && Math.abs(player.intendedVx) > 0.05) {
-        if (Math.sign(player.airVx) === Math.sign(player.intendedVx) && Math.abs(player.airVx) >= Math.abs(player.intendedVx)) {
-          // Nie wyhamowuj wyzszego pedu z wyskoku ze sprintu / super-biegu
-        } else {
-          player.airVx += (player.intendedVx - player.airVx) * 0.08;
+    if (hasJetpackEquipped(player)) {
+      updateRaptorFlightTimers(player);
+      if (player.isJumping && typeof player.airVx === 'number' && !(player.raptorFlight?.jukeTimer > 0)) {
+        if (player.intendedVx !== undefined && Math.abs(player.intendedVx) > 0.05) {
+          if (Math.sign(player.airVx) === Math.sign(player.intendedVx) && Math.abs(player.airVx) >= Math.abs(player.intendedVx)) {
+            // Nie wyhamowuj wyzszego pedu z wyskoku ze sprintu
+          } else {
+            player.airVx += (player.intendedVx - player.airVx) * 0.08;
+          }
         }
       }
     }
@@ -562,56 +628,8 @@ export const RaptorClass = {
   onPostPhysics(player) {},
   onJump(player, spawnGrass) {},
 
-  // Lekkie smugi predkosci / powidok podczas Air Juke (bez shadowBlur i bez alokacji)
   onDrawUnder(ctx, player) {
-    const rf = player?.raptorFlight;
-    const pts = rf?.afterimagePoints;
-    if (!ctx || !Array.isArray(pts)) return;
-
-    let hasAny = false;
-    for (let i = 0; i < pts.length; i++) {
-      if (pts[i].alpha > 0.05) {
-        hasAny = true;
-        break;
-      }
-    }
-    if (!hasAny) return;
-
-    const flameCol = player.customVisuals?.jetpackColor || (player.team === 'ORANGE' ? '#f97316' : '#00e5ff');
-    const pal = getJetpackFlamePalette(flameCol);
-
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = pal.base;
-    ctx.lineWidth = 2.6;
-    for (let i = 0; i < pts.length; i++) {
-      const pt = pts[i];
-      if (pt.alpha <= 0.05) continue;
-      const tailLen = 22 + pt.alpha * 16;
-      ctx.globalAlpha = pt.alpha * 0.72;
-      ctx.beginPath();
-      ctx.moveTo(pt.x, pt.y - 10);
-      ctx.lineTo(pt.x - pt.dirX * tailLen, pt.y - 10 - pt.dirY * tailLen);
-      ctx.moveTo(pt.x, pt.y + 8);
-      ctx.lineTo(pt.x - pt.dirX * (tailLen * 0.8), pt.y + 8 - pt.dirY * (tailLen * 0.8));
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.1;
-    for (let i = 0; i < pts.length; i++) {
-      const pt = pts[i];
-      if (pt.alpha <= 0.25) continue;
-      const tailLen = 14 + pt.alpha * 10;
-      ctx.globalAlpha = pt.alpha * 0.65;
-      ctx.beginPath();
-      ctx.moveTo(pt.x, pt.y - 10);
-      ctx.lineTo(pt.x - pt.dirX * tailLen, pt.y - 10 - pt.dirY * tailLen);
-      ctx.moveTo(pt.x, pt.y + 8);
-      ctx.lineTo(pt.x - pt.dirX * (tailLen * 0.8), pt.y + 8 - pt.dirY * (tailLen * 0.8));
-      ctx.stroke();
-    }
-    ctx.restore();
+    drawJetpackJukeAfterimages(ctx, player);
   },
 
   onDrawOverlay(ctx, player) {}

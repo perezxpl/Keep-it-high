@@ -78,9 +78,10 @@ export const menuFightState = {
 
 const MENU_BOT_PROFILES = [
   {
-    name: 'SGT. STRIKER',
+    name: 'SGT. VANCE',
+    gender: 'male',
     team: 'CYAN',
-    classKey: 'STRIKER',
+    role: 'ASSAULT',
     weapon: WEAPONS.AK47,
     facing: 1,
     spawnIdx: 0,
@@ -96,21 +97,23 @@ const MENU_BOT_PROFILES = [
       pantsColor: '#0f172a',
       shoesStyle: 'combat_boots',
       shoesColor: '#090d16',
-      jetpackStyle: 'striker',
+      jetpackStyle: 'classic',
       jetpackColor: '#00e5ff'
     }
   },
   {
-    name: 'COL. ENFORCER',
+    name: 'MAJ. VALKYRIE',
+    gender: 'female',
     team: 'ORANGE',
-    classKey: 'ENFORCER',
+    role: 'BREACHER',
     weapon: WEAPONS.RPG7,
     facing: 1,
     spawnIdx: 1,
     visuals: {
-      hasHelmet: true,
-      helmetColor: '#331e11',
-      helmetVisorGlow: '#f97316',
+      hasHelmet: false,
+      hairStyle: 'ponytail',
+      hairColor: '#18181b',
+      beardStyle: 'clean',
       hasVest: true,
       vestColor: '#2b180d',
       maskStyle: 'ballistic',
@@ -121,14 +124,15 @@ const MENU_BOT_PROFILES = [
       pantsColor: '#2b180d',
       shoesStyle: 'combat_boots',
       shoesColor: '#170e08',
-      jetpackStyle: 'enforcer',
+      jetpackStyle: 'classic',
       jetpackColor: '#f97316'
     }
   },
   {
     name: 'CYBER REAPER',
+    gender: 'male',
     team: 'ROGUE',
-    classKey: 'AERO',
+    role: 'RECON',
     weapon: WEAPONS.NANO_SABER || WEAPONS.MACHETE,
     facing: -1,
     spawnIdx: 2,
@@ -146,7 +150,7 @@ const MENU_BOT_PROFILES = [
       pantsColor: '#0a0e17',
       shoesStyle: 'sneakers',
       shoesColor: '#00e5ff',
-      jetpackStyle: 'aero',
+      jetpackStyle: 'classic',
       jetpackColor: '#00e5ff'
     }
   }
@@ -154,7 +158,7 @@ const MENU_BOT_PROFILES = [
 
 export function createMenuBotInstance(index = 0, arenaId = null) {
   const profile = MENU_BOT_PROFILES[index % MENU_BOT_PROFILES.length];
-  const botClass = (CLASSES && CLASSES[profile.classKey]) ? CLASSES[profile.classKey] : (CLASSES?.STRIKER || CLASSES?.RAPTOR);
+  const botClass = CLASSES.STRIKER;
   const targetArena = arenaId || menuFightState.arenaId || 'ARENA_2';
   const spawns = ARENA_SPAWN_POINTS[targetArena] || ARENA_SPAWN_POINTS.ARENA_2;
   const spawn = spawns[profile.spawnIdx % spawns.length];
@@ -164,12 +168,13 @@ export function createMenuBotInstance(index = 0, arenaId = null) {
     isMenuBot: true,
     active: true,
     frozen: false,
+    gender: profile.gender || 'male',
+    equipment: { jetpack: true, rocketBoots: false },
+    hasRocketBoots: false,
     team: profile.team,
     facing: profile.facing,
     x: spawn.x,
     y: spawn.y,
-    w: 24,
-    h: 70,
     dropThroughTimer: 0,
     currentClass: botClass,
     name: profile.name,

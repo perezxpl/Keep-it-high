@@ -49,6 +49,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-1.0, 2.5, 2.0, 2.0);
   } else if (isNearProfile) {
+    const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
     ctx.scale(currentFacingDir, 1);
     ctx.rotate(pose.headPitch);
 
@@ -64,19 +65,34 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     }
 
     ctx.beginPath();
-    ctx.moveTo(-4.6, 2.5);
-    ctx.quadraticCurveTo(-6.4, 0.2, -6.0, -2.8);
-    ctx.quadraticCurveTo(-5.4, -7.2, -1.2, -7.2);
-    ctx.quadraticCurveTo(2.8, -7.0, 4.2, -5.2);
-    ctx.lineTo(4.4, -3.4);
-    ctx.lineTo(6.8, -1.0);
-    ctx.lineTo(5.1, -0.4);
-    ctx.lineTo(5.5, 0.6);
-    ctx.lineTo(4.9, 1.4);
-    ctx.lineTo(5.3, 2.3);
-    ctx.lineTo(4.3, 4.8);
-    ctx.lineTo(0.2, 4.4);
-    ctx.lineTo(-3.5, 3.8);
+    if (isFemale) {
+      ctx.moveTo(-4.4, 2.3);
+      ctx.quadraticCurveTo(-6.2, 0.2, -5.8, -2.8);
+      ctx.quadraticCurveTo(-5.2, -7.1, -1.1, -7.1);
+      ctx.quadraticCurveTo(2.7, -6.9, 4.1, -5.1);
+      ctx.lineTo(4.2, -3.3);
+      ctx.lineTo(6.4, -1.1);
+      ctx.lineTo(4.9, -0.4);
+      ctx.lineTo(5.3, 0.5);
+      ctx.lineTo(4.7, 1.3);
+      ctx.lineTo(5.1, 2.1);
+      ctx.lineTo(4.0, 4.4);
+      ctx.quadraticCurveTo(1.2, 4.2, -3.2, 3.4);
+    } else {
+      ctx.moveTo(-4.6, 2.5);
+      ctx.quadraticCurveTo(-6.4, 0.2, -6.0, -2.8);
+      ctx.quadraticCurveTo(-5.4, -7.2, -1.2, -7.2);
+      ctx.quadraticCurveTo(2.8, -7.0, 4.2, -5.2);
+      ctx.lineTo(4.4, -3.4);
+      ctx.lineTo(6.8, -1.0);
+      ctx.lineTo(5.1, -0.4);
+      ctx.lineTo(5.5, 0.6);
+      ctx.lineTo(4.9, 1.4);
+      ctx.lineTo(5.3, 2.3);
+      ctx.lineTo(4.3, 4.8);
+      ctx.lineTo(0.2, 4.4);
+      ctx.lineTo(-3.5, 3.8);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#09090b';
@@ -247,13 +263,28 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       ctx.beginPath();
       ctx.arc(eyeCenterX + lookX * 0.5 + 0.25, eyeCenterY + lookY * 0.5 - 0.25, 0.35, 0, Math.PI * 2);
       ctx.fill();
+
+      if (isFemale) {
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(eyeCenterX - 1.5, eyeCenterY - 0.35);
+        ctx.quadraticCurveTo(eyeCenterX, eyeCenterY - 1.15, eyeCenterX + 1.45, eyeCenterY - 0.55);
+        ctx.lineTo(eyeCenterX - 1.95, eyeCenterY - 0.85);
+        ctx.stroke();
+      }
     }
 
     ctx.strokeStyle = hairPal.dark;
-    ctx.lineWidth = 1.1;
+    ctx.lineWidth = isFemale ? 0.85 : 1.1;
     ctx.beginPath();
-    ctx.moveTo(1.4, -3.3);
-    ctx.lineTo(4.4, -3.5);
+    if (isFemale) {
+      ctx.moveTo(1.3, -3.3);
+      ctx.quadraticCurveTo(2.9, -3.85, 4.3, -3.4);
+    } else {
+      ctx.moveTo(1.4, -3.3);
+      ctx.lineTo(4.4, -3.5);
+    }
     ctx.stroke();
 
     // Rany na twarzy w profilu (tylko na odslonietej twarzy)
@@ -416,13 +447,21 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         ctx.fill();
       }
 
+      const isFemaleFront = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
       ctx.strokeStyle = hairPal.dark;
-      ctx.lineWidth = 0.9;
+      ctx.lineWidth = isFemaleFront ? 0.75 : 0.9;
       ctx.beginPath();
-      ctx.moveTo(-3.2, -2.8);
-      ctx.lineTo(-0.8, -2.5);
-      ctx.moveTo(3.2, -2.8);
-      ctx.lineTo(0.8, -2.5);
+      if (isFemaleFront) {
+        ctx.moveTo(-3.2, -2.6);
+        ctx.quadraticCurveTo(-2.0, -3.1, -0.9, -2.5);
+        ctx.moveTo(3.2, -2.6);
+        ctx.quadraticCurveTo(2.0, -3.1, 0.9, -2.5);
+      } else {
+        ctx.moveTo(-3.2, -2.8);
+        ctx.lineTo(-0.8, -2.5);
+        ctx.moveTo(3.2, -2.8);
+        ctx.lineTo(0.8, -2.5);
+      }
       ctx.stroke();
 
       if (!p.isZombie) {

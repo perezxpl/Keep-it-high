@@ -24,7 +24,7 @@ import {
   enforceOpenMatchBotDifficulty,
   DEFAULT_OPEN_MATCH_DIFFICULTY
 } from './bot.js';
-import { player } from './player.js';
+import { player, normalizeGender } from './player.js';
 import { findDynamicSafeSpawns } from './player/spawnSafety.js';
 import { getLocalPlayerCustomVisuals } from './player/hair.js';
 import { switchArena, activeArenaId, customObstacles } from './obstacles.js';
@@ -90,7 +90,8 @@ export {
 };
 
 function buildLocalJoinProfile(playerName) {
-  const currentVisuals = { ...(getLocalPlayerCustomVisuals() || {}), ...(player?.customVisuals || {}) };
+  const gender = normalizeGender(player?.gender || player?.customVisuals?.gender);
+  const currentVisuals = { ...(getLocalPlayerCustomVisuals() || {}), ...(player?.customVisuals || {}), gender };
   const rankInfo = getLocalPlayerRankInfo();
   const rankXp = getPlayerXP();
   if (player) {
@@ -99,6 +100,7 @@ function buildLocalJoinProfile(playerName) {
   }
   return {
     name: String(playerName || player?.name || 'Operator').trim().slice(0, 20) || 'Operator',
+    gender,
     classId: player?.currentClass?.id || player?.classId || 'STRIKER',
     rankId: rankInfo.rankId,
     rankXp,
@@ -159,7 +161,7 @@ function buildTargetedInitSyncPayload(targetId) {
     a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
     hostProfile: {
       id: wsState.socketId || null, slotIndex: typeof wsState.slotIndex === 'number' ? wsState.slotIndex : 0,
-      name: hostProfile.name, team: player?.team || 'CYAN', classId: hostProfile.classId,
+      name: hostProfile.name, team: player?.team || 'CYAN', gender: hostProfile.gender, classId: hostProfile.classId,
       rankId: hostProfile.rankId, rankXp: hostProfile.rankXp, customVisuals: hostProfile.customVisuals
     },
     clientSpawn
@@ -423,6 +425,7 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
     ws.send(JSON.stringify({
       type: cleanCode ? 'JOIN_ROOM' : 'MATCHMAKE',
       name: profile.name,
+      gender: profile.gender,
       classId: profile.classId,
       rankId: profile.rankId,
       rankXp: profile.rankXp,
@@ -470,6 +473,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
       type: 'MATCHMAKE',
       searchOnly: true,
       name: profile.name,
+      gender: profile.gender,
       classId: profile.classId,
       rankId: profile.rankId,
       rankXp: profile.rankXp,
@@ -489,6 +493,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
       ws.send(JSON.stringify({
         type: 'CREATE_ROOM',
         name: freshProfile.name,
+        gender: freshProfile.gender,
         classId: freshProfile.classId,
         rankId: freshProfile.rankId,
         rankXp: freshProfile.rankXp,
@@ -535,6 +540,7 @@ export function createDedicatedRoom(playerName, options = {}) {
     ws.send(JSON.stringify({
       type: 'CREATE_ROOM',
       name: profile.name,
+      gender: profile.gender,
       classId: profile.classId,
       rankId: profile.rankId,
       rankXp: profile.rankXp,
@@ -572,6 +578,7 @@ export function joinDedicatedRoomByCode(roomCode, playerName, options = {}) {
       roomId: cleanCode,
       code: cleanCode,
       name: profile.name,
+      gender: profile.gender,
       classId: profile.classId,
       rankId: profile.rankId,
       rankXp: profile.rankXp,
@@ -932,7 +939,7 @@ function handleServerMessage(rawData) {
       if (Array.isArray(msg.players)) {
         for (const p of msg.players) {
           if (p.id && p.id !== wsState.socketId) {
-            getOrCreateRemotePlayer(p.id, p.slotIndex, p.name, p.team, p.customVisuals, p.classId, p.rankId, p.rankXp);
+            getOrCreateRemotePlayer(p.id, p.slotIndex, p.name, p.team, p.customVisuals, p.classId, p.rankId, p.rankXp, p.gender || p.customVisuals?.gender);
           }
         }
       }
@@ -997,7 +1004,7 @@ function handleServerMessage(rawData) {
     case 'PLAYER_JOINED': {
       if (!msg.player) return;
       if (wsState.socketId && msg.player.id === wsState.socketId) return;
-      getOrCreateRemotePlayer(msg.player.id, msg.player.slotIndex, msg.player.name, msg.player.team, msg.player.customVisuals, msg.player.classId, msg.player.rankId, msg.player.rankXp);
+      getOrCreateRemotePlayer(msg.player.id, msg.player.slotIndex, msg.player.name, msg.player.team, msg.player.customVisuals, msg.player.classId, msg.player.rankId, msg.player.rankXp, msg.player.gender || msg.player.customVisuals?.gender);
       wsState.playersCount = msg.playersCount || (wsState.playersCount + 1);
       if (Array.isArray(wsState.roomPlayers)) {
         const idx = wsState.roomPlayers.findIndex(p => p && p.id === msg.player.id);

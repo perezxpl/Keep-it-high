@@ -2,7 +2,7 @@
 // NETWORK/PEERSESSION.JS - SESJA PEERJS, HEARTBEAT, VISIBILITY I ROZLACZENIA
 // =============================================================================
 
-import { player } from '../player.js';
+import { player, normalizeGender } from '../player.js';
 import { customObstacles, activeArenaId } from '../obstacles.js';
 import { GROUND_Y } from '../world.js';
 import { getActiveArena } from '../arenas/index.js';
@@ -242,6 +242,7 @@ function setupConnection(conn, isHost) {
           slotIndex: 0,
           name: player?.name || 'Host',
           team: player?.team || 'CYAN',
+          gender: normalizeGender(player?.gender || player?.customVisuals?.gender),
           classId: player?.currentClass?.id || 'STRIKER',
           rankId: getLocalPlayerRankInfo().rankId,
           rankXp: getPlayerXP()
@@ -268,6 +269,7 @@ function setupConnection(conn, isHost) {
                 slotIndex: otherRp.slotIndex,
                 name: otherRp.name,
                 team: otherRp.team,
+                gender: normalizeGender(otherRp.gender || otherRp.customVisuals?.gender),
                 classId: otherRp.currentClass?.id || otherRp.classId || 'STRIKER',
                 rankId: otherRp.rankId || 'SZEREGOWY',
                 rankXp: otherRp.rankXp || 0

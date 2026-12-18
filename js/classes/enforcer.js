@@ -15,22 +15,16 @@ import { getActiveArena } from '../arenas/index.js';
 import { isDeathmatchFFA, deathmatchState } from '../deathmatch/index.js';
 import { ARENA_PLATFORMS } from '../obstacles/state.js';
 import { playSound } from '../audio/index.js';
+import { StrikerClass } from './striker.js';
 
-export const ENFORCER_COMBO_WINDOW_MS = 300; // Okno bufora kombinacji dół -> góra (maksymalnie 300ms)
-export const ENFORCER_BOMB_CHARGE_MS = 300; // Zachowane dla kompatybilności wstecznej
+export const ENFORCER_COMBO_WINDOW_MS = 300;
+export const ENFORCER_BOMB_CHARGE_MS = 300;
 
 /**
- * Sprawdza, czy aktywna jest twarda postawa Juggernaut Poise (-18% obrażeń):
- * Redukuje obrażenia podczas sprintu w natarciu, wślizgu lub tąpnięcia z powietrza (Ground Slam).
+ * Redukcja obrazen dawnej klasy Enforcer pozostaje wylaczona w ujednoliconym modelu postaci.
  */
-export function isEnforcerPoiseActive(p) {
-  if (!p || p.currentClass?.id !== 'ENFORCER') return false;
-  return !!(
-    p.isGroundSlamming ||
-    p.isSprinting ||
-    p.sprintDuration > 10 ||
-    Math.abs(p.vx || 0) > 3.2
-  );
+export function isEnforcerPoiseActive() {
+  return false;
 }
 
 export function getEnforcerFlameColor(player) {
@@ -53,11 +47,14 @@ export function isEnforcerFirmlyGrounded(player) {
   return false;
 }
 
-export const EnforcerClass = {
+// Wsteczny alias ujednoliconego profilu postaci (statystyki i sylwetka bazowa Strikera)
+export const EnforcerClass = StrikerClass;
+
+const _LegacyEnforcerClassArchive = {
   id: 'ENFORCER',
-  name: 'Enforcer',
-  tier: 'HEAVY',
-  role: 'Czołg / Siła',
+  name: 'Operator',
+  tier: 'UNIFIED',
+  role: 'Operator Taktyczny',
 
   // 1. ANATOMIA SZKIELETU IK – Wyraźnie większa, masywna postura
   body: {

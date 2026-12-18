@@ -6,6 +6,7 @@ import { getPantsCamoType, getPantsPalette } from '../pants.js';
 import { getCamoPattern, drawCamoSplotches, drawTorsoShirt } from '../torso.js';
 import { drawBackWeapon } from '../holsters.js';
 import { drawHeldWeapon } from '../../weapons.js';
+import { hasJetpackEquipped } from '../../classes/index.js';
 import {
   drawLimbStump,
   drawPlateCarrierOverlay,
@@ -87,14 +88,16 @@ export function drawTorsoAndGear(
   ctx.rotate(pose.torsoTilt);
 
   const fDir = currentFacingDir;
+  const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
 
-  const waistHalfW = (4.65 + absSin * 1.2) * muscle;
-  const shoulderHalfW = (4.8 + absSin * 1.5) * (isSculpted ? muscle * 1.22 : muscle);
+  const waistHalfW = (4.65 + absSin * 1.2) * muscle * (isFemale ? 0.88 : 1.0);
+  const shoulderHalfW = (4.8 + absSin * 1.5) * (isSculpted ? muscle * (isFemale ? 1.13 : 1.22) : muscle);
   const waistY = -3.8;
 
   // SZYJA
-  const neckBackX = -fDir * (3.1 * absCos + 2.6 * (1 - absCos)) * muscle;
-  const neckFrontX = fDir * (1.9 * absCos + 2.6 * (1 - absCos)) * muscle;
+  const neckMult = isFemale ? (muscle * 0.90) : muscle;
+  const neckBackX = -fDir * (3.1 * absCos + 2.6 * (1 - absCos)) * neckMult;
+  const neckFrontX = fDir * (1.9 * absCos + 2.6 * (1 - absCos)) * neckMult;
   if (p.isZombie) {
     ctx.fillStyle = v.skinMid || '#4a5d4e';
   } else {
@@ -144,10 +147,10 @@ export function drawTorsoAndGear(
   ctx.stroke();
 
   // MIEDNICA, POSLADKI I KROK
-  const thighMatchHalfW = 4.15 * muscle;
+  const thighMatchHalfW = 4.15 * muscle * (isFemale ? 1.04 : 1.0);
   const pelvisTopY = -2.2;
   const pelvisBottomY = 4.4;
-  const gluteOutX = -fDir * (waistHalfW + 0.55 * absCos);
+  const gluteOutX = -fDir * (waistHalfW + (isFemale ? 0.95 : 0.55) * absCos);
   const pelvisBackBottomX = -fDir * (thighMatchHalfW - 0.35 * absCos);
   const pelvisFrontBottomX = fDir * (thighMatchHalfW + 0.35 * absCos);
 
@@ -276,9 +279,10 @@ export function drawTorsoAndGear(
     drawTorsoWounds(ctx, dmgRatio, absCos, absSin, cosYaw, plateW, waistHalfW, shoulderHalfW, isLookingAway);
   }
 
-  drawJetpack(ctx, p, currentFacingDir, isLookingAway, absCos, absSin, waistHalfW, shoulderHalfW, v);
-
-  const hasJetpackOnBack = !((p.currentClass?.id === 'STRIKER' || p.currentClass?.id === 'ENFORCER') && !v.forceJetpackBackpack);
+  const hasJetpackOnBack = !p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack);
+  if (hasJetpackOnBack) {
+    drawJetpack(ctx, p, currentFacingDir, isLookingAway, absCos, absSin, waistHalfW, shoulderHalfW, v);
+  }
   drawBackWeapon(ctx, p, currentFacingDir, waistHalfW, shoulderHalfW, v, hasJetpackOnBack);
 
   // GLOWA, TWARZ, HELM, MASKA I OZDOBA SZYI

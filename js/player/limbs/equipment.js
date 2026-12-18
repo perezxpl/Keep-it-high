@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { getJetpackFlamePalette, drawJetpackThrustPlume } from '../jetpack.js';
+import { hasJetpackEquipped } from '../../classes/index.js';
 
 const GRENADE_SPRITE_PATH = './assets/weapons/grenade.webp?v=v257_m67_grenade_gameplay_sprite';
 let _handheldGrenadeSprite = null;
@@ -251,8 +252,7 @@ export function getJetpackNozzlePos(p) {
  * Rysuje plecak odrzutowy (Jetpack) z paskami, dyszami, plomieniem i 4-segmentowym wskaznikiem paliwa LED
  */
 export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, waistHalfW, shoulderHalfW, v = {}) {
-  // Klasy Striker (Rocket Boots) i Enforcer (Modul Skoku) nie nosza plecaka odrzutowego na plecach
-  if ((p.currentClass?.id === 'STRIKER' || p.currentClass?.id === 'ENFORCER') && !v.forceJetpackBackpack) {
+  if (!hasJetpackEquipped(p) && !v.forceJetpackBackpack) {
     return;
   }
 

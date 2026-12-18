@@ -219,9 +219,9 @@ export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l
   // NAKŁADKA EGZOSZKIELETOWA I WSKAŹNIK MOCY LED NA ŁYDCE (KLASA STRIKER)
   // Nakładka z buta wchodząca w górę łydki z pionowym wskaźnikiem energii
   // =========================================================================
-  if (v.hasRocketBoots) {
+  if (v && v.hasRocketBoots === true) {
     drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle, l2, achillesHalfW, v, facing);
-  } else if (v.hasKineticPistons) {
+  } else if (v && v.hasKineticPistons === true) {
     drawKineticPistonCalfBrace(ctx, isFrontLeg, muscle, l2, achillesHalfW, v, facing, v.pistonCompression);
   }
 }
@@ -762,7 +762,7 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   // =========================================================================
   // DYSZA BUTA ODRZUTOWEGO (ROCKET BOOTS DLA KLASY STRIKER)
   // =========================================================================
-  if (v.hasRocketBoots) {
+  if (v && v.hasRocketBoots === true) {
     const thrusterColor = v.jetpackColor || '#00e5ff';
     ctx.save();
     // Metalowa obudowa dyszy na pięcie
@@ -791,8 +791,8 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-6.8, 0.4, 0.6, 1.0);
 
-    // Dynamiczny płomień odrzutowy przy locie / zrywie rakietowym
-    const isThrusting = !!(v.isJetpacking || v.bootsDashing || v.bootsCharging);
+    // Dynamiczny płomień odrzutowy przy zrywie / ładowaniu Rocket Boots
+    const isThrusting = !!(v.bootsDashing || v.bootsCharging);
     if (isThrusting) {
       const flamePal = getJetpackFlamePalette(thrusterColor);
       const isDash = !!v.bootsDashing;

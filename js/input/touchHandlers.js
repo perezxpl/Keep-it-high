@@ -17,6 +17,7 @@ import {
 } from '../world.js';
 import {
   player,
+  hasJetpackEquipped,
   initiatePlayerJump,
   throwTacticalGrenade,
   prepareGrenadeThrow,
@@ -334,9 +335,8 @@ canvas.addEventListener('touchstart', (e) => {
         // Nowe dotknięcie ekranu w powietrzu oznacza, że drążek był wcześniej zwolniony (zneutralizowany)
         leftStick.jetpackNeutralized = true;
       }
-      const isStriker = (player.currentClass?.id === 'STRIKER');
       leftStick.isJetpacking = false;
-      if (isStriker) player.isJetpacking = false;
+      if (!hasJetpackEquipped(player)) player.isJetpacking = false;
 
       if (player.blastBelt) {
         player.blastBelt.isCharging = false;
@@ -633,7 +633,7 @@ canvas.addEventListener('touchmove', (e) => {
 
         if (isAirborne) {
           // W POWIETRZU: jetpack działa po uprzednim puszczeniu / odchyleniu drążka po skoku z ziemi
-          if (leftStick.jetpackNeutralized && (player.jetFuel || 0) > 0) {
+          if (hasJetpackEquipped(player) && leftStick.jetpackNeutralized && (player.jetFuel || 0) > 0) {
             leftStick.isJetpacking = true;
             setJetpackActive(true);
             player.isJetpacking = true;

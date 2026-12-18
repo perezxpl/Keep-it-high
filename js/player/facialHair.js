@@ -69,6 +69,7 @@ export function getBeardPalette(hexColor) {
  * dzięki czemu zarost NIGDY nie zasłania ucha!
  */
 export function drawCharacterFacialHairProfile(ctx, v, hasHelmet = false) {
+  if (String((v && v.gender) || 'male').toLowerCase() === 'female') return;
   const rawHeadgear = String((v && v.headgearStyle) || 'none').toLowerCase();
   if (rawHeadgear === 'balaclava') return;
 

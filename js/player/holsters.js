@@ -42,25 +42,10 @@ export function getCharacterLoadout(p) {
     };
   }
 
-  // 1. Domyślny zestaw bojowy wg klasy postaci (dla botów lub gracza bez konfiguracji)
+  // 1. Domyślny ujednolicony zestaw bojowy operatora (gdy brak skonfigurowanego loadoutu)
   let primaryId = 'AK47';
   let secondaryId = 'GLOCK';
   let meleeId = 'KNIFE';
-
-  const classId = p.currentClass?.id;
-  if (classId === 'RAPTOR') {
-    primaryId = 'SNIPER';
-    secondaryId = 'GLOCK';
-    meleeId = 'KNIFE';
-  } else if (classId === 'ENFORCER') {
-    primaryId = 'SHOTGUN';
-    secondaryId = 'REVOLVER';
-    meleeId = 'AXE';
-  } else if (classId === 'STRIKER') {
-    primaryId = 'AK47';
-    secondaryId = 'GLOCK';
-    meleeId = 'MACHETE';
-  }
 
   // 2. Jeśli postać posiada zapisany loadout w kieszeni 1
   const rawSlots = p.loadout?.pocket1?.slots;

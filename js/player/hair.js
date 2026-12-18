@@ -4,6 +4,7 @@
 // =========================================================================
 
 export const DEFAULT_VISUALS = {
+  gender: 'male',
   sculptedMuscles: false,
   muscleMult: 1.0,
   sleeveless: false,
@@ -549,8 +550,13 @@ export function drawRibbonBluntStrand(ctx, pts, norms, widths, fillStyle, stroke
 }
 
 export function drawCharacterHairProfile(ctx, p, v, currentFacingDir, torsoTilt, headPitch, hasHelmet) {
-  const rawStyle = String(v.hairStyle || 'buzzcut').toLowerCase();
-  const style = (rawStyle === 'shaved' || rawStyle === 'none') ? 'buzzcut' : rawStyle;
+  const isFemale = String(v.gender || p?.gender || 'male').toLowerCase() === 'female';
+  const rawStyle = String(v.hairStyle || (isFemale ? 'ponytail' : 'buzzcut')).toLowerCase();
+  const style = (rawStyle === 'shaved' || rawStyle === 'none')
+    ? 'buzzcut'
+    : (rawStyle === 'short_military'
+      ? 'crewcut'
+      : (rawStyle === 'bob_tactical' ? 'messy' : rawStyle));
   const pal = getHairPalette(v.hairColor || v.hairColor0 || '#18181b');
 
   const rawHeadgear = String((v && v.headgearStyle) || 'none').toLowerCase();
@@ -1053,7 +1059,9 @@ export function drawCharacterHairOverEarProfile(ctx, v, pal, hasHelmet) {
   if (hasHelmet) return;
   const rawHeadgear = String((v && v.headgearStyle) || 'none').toLowerCase();
   if (rawHeadgear === 'balaclava') return;
-  const style = String(v.hairStyle || 'buzzcut').toLowerCase();
+  const isFemale = String(v.gender || 'male').toLowerCase() === 'female';
+  const rawStyle = String(v.hairStyle || (isFemale ? 'ponytail' : 'buzzcut')).toLowerCase();
+  const style = rawStyle === 'bob_tactical' ? 'messy' : rawStyle;
 
   if (style === 'messy' || style === 'dreadlocks' || style === 'half_up') {
     // Kosmyk skroniowy przy uchu opadający przed małżowinę uszną
@@ -1071,8 +1079,13 @@ export function drawCharacterHairOverEarProfile(ctx, v, pal, hasHelmet) {
 }
 
 export function drawCharacterHairFrontOrBack(ctx, v, isBackView, hasHelmet) {
-  const rawStyle = String(v.hairStyle || 'buzzcut').toLowerCase();
-  const style = (rawStyle === 'shaved' || rawStyle === 'none') ? 'buzzcut' : rawStyle;
+  const isFemale = String(v.gender || 'male').toLowerCase() === 'female';
+  const rawStyle = String(v.hairStyle || (isFemale ? 'ponytail' : 'buzzcut')).toLowerCase();
+  const style = (rawStyle === 'shaved' || rawStyle === 'none')
+    ? 'buzzcut'
+    : (rawStyle === 'short_military'
+      ? 'crewcut'
+      : (rawStyle === 'bob_tactical' ? 'messy' : rawStyle));
   const pal = getHairPalette(v.hairColor || v.hairColor0 || '#18181b');
 
   const buzzGrad = ctx.createLinearGradient(0, -8.0, 0, 1.0);

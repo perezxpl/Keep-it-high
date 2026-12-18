@@ -4,7 +4,13 @@
 
 import { createPlayerInstance, updatePlayer, executeReleaseKick, throwTacticalGrenade, getJetpackNozzlePos, player, setPlayerClass } from './player.js';
 import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
-import { CLASSES } from './classes/index.js';
+import {
+  CLASSES,
+  DEFAULT_CLASS,
+  normalizeGender,
+  hasJetpackEquipped,
+  hasRocketBootsEquipped
+} from './classes/index.js';
 import { triggerStrikerAirDash, triggerStrikerGroundDash } from './classes/striker.js';
 import { triggerEnforcerBlastJump, triggerEnforcerGroundSlam } from './classes/enforcer.js';
 import {
@@ -95,41 +101,75 @@ export const botKeys = {
   space: false
 };
 
+function resolveBotCombatRole(roleOrClassKey) {
+  const raw = String(roleOrClassKey || 'ASSAULT').toUpperCase();
+  if (raw === 'RECON' || raw === 'RAPTOR' || raw === 'AERO') return 'RECON';
+  if (raw === 'BREACHER' || raw === 'ENFORCER') return 'BREACHER';
+  return 'ASSAULT';
+}
+
 /**
- * Konfiguruje klase, uzbrojenie, wyglad i stopien wojskowy dla instancji bota
+ * Konfiguruje ujednolicony profil bazowy (Striker), plec, uzbrojenie, wyglad i stopien wojskowy bota
  */
 export function applyBotClassAndConfig(botTarget, classKey, team = 'ORANGE') {
   if (!botTarget) return;
-  const key = String(classKey || 'STRIKER').toUpperCase();
-  const cls = CLASSES[key] || CLASSES.STRIKER || CLASSES.RAPTOR;
+  const role = resolveBotCombatRole(classKey);
+  const botIdx = (typeof botTarget.botIndex === 'number')
+    ? botTarget.botIndex
+    : (botTarget.id ? (parseInt(botTarget.id.replace('bot_', ''), 10) - 1) : 0);
 
-  setPlayerClass(cls, botTarget);
+  const assignedGender = botTarget._explicitGender
+    ? normalizeGender(botTarget.gender)
+    : normalizeGender(BOT_PROFILES[Math.abs(botIdx) % BOT_PROFILES.length]?.gender || (Math.abs(botIdx) % 2 === 1 ? 'female' : 'male'));
+  botTarget.gender = assignedGender;
+  botTarget.combatRole = role;
+
+  const preserveRocketBoots = (botTarget.equipment?.rocketBoots === true || botTarget.hasRocketBoots === true);
+  const preserveJetpack = (botTarget.equipment && typeof botTarget.equipment.jetpack === 'boolean')
+    ? botTarget.equipment.jetpack
+    : true;
+  botTarget.equipment = {
+    ...(botTarget.equipment || {}),
+    jetpack: preserveJetpack,
+    rocketBoots: preserveRocketBoots
+  };
+  botTarget.hasRocketBoots = preserveRocketBoots;
+
+  setPlayerClass(DEFAULT_CLASS, botTarget);
 
   botTarget.team = team;
   const isCyan = (team === 'CYAN');
   const flameCol = isCyan ? '#00e5ff' : '#f97316';
 
-  const botIdx = botTarget.id ? (parseInt(botTarget.id.replace('bot_', ''), 10) - 1) : 0;
-  const namePool = BOT_NAMES_BY_CLASS[key] || BOT_NAMES_BY_CLASS.STRIKER;
-  botTarget.name = namePool[Math.abs(botIdx) % namePool.length] || `BOT ${Math.abs(botIdx) + 1}`;
+  const namePool = BOT_NAMES_BY_CLASS[role] || BOT_NAMES_BY_CLASS.ASSAULT;
+  botTarget.name = namePool[Math.abs(botIdx) % namePool.length] || `OPERATOR ${Math.abs(botIdx) + 1}`;
   const botRank = resolveDeterministicBotRank(botTarget.botIndex ?? botIdx, botTarget.name);
   botTarget.rankId = botRank.rankId;
   botTarget.rankIndex = botRank.rankIndex;
 
-  if (key === 'RAPTOR') {
+  if (role === 'RECON') {
     botTarget.currentWeapon = WEAPONS.SNIPER;
-  } else if (key === 'ENFORCER') {
+  } else if (role === 'BREACHER') {
     botTarget.currentWeapon = WEAPONS.SHOTGUN;
   } else {
     botTarget.currentWeapon = WEAPONS.AK47;
   }
+  if (botTarget.loadout?.pocket1) {
+    botTarget.loadout.pocket1.slots = [botTarget.currentWeapon.id, 'GLOCK', 'KNIFE'];
+    botTarget.loadout.pocket1.activeSlotIndex = 0;
+  }
 
-  const prof = BOT_CLASS_PROFILES[key] || BOT_CLASS_PROFILES.STRIKER;
+  const prof = BOT_CLASS_PROFILES[role] || BOT_CLASS_PROFILES.ASSAULT;
+  const profVis = prof.visuals || {};
   botTarget.customVisuals = {
     ...(botTarget.customVisuals || {}),
-    ...(prof.visuals || {}),
+    ...profVis,
+    gender: assignedGender,
+    hairStyle: assignedGender === 'female' ? (profVis.femaleHairStyle || 'ponytail') : (profVis.hairStyle || 'short_military'),
+    beardStyle: 'clean',
     jetpackColor: flameCol
   };
+  botTarget._visualsDirty = true;
 
   botTarget.strikerDashCooldown = Math.floor(Math.random() * 25 + 15);
   botTarget.enforcerBlastCooldown = Math.floor(Math.random() * 35 + 20);
@@ -138,20 +178,16 @@ export function applyBotClassAndConfig(botTarget, classKey, team = 'ORANGE') {
 }
 
 /**
- * Automatyczny dobor zroznicowanych klas dla botow na bazie wyboru gracza
+ * Automatyczny dobor zroznicowanego uzbrojenia i plci dla botow (ujednolicone statystyki Strikera)
  */
 export function balanceBotClasses(humanPlayer = player, activeBotsList = null, mode = null, explicitBotTeams = null) {
   const bList = Array.isArray(activeBotsList) ? activeBotsList : getActiveBots();
   if (!bList || bList.length === 0) return;
 
-  const curMode = mode || (deathmatchState && deathmatchState.active ? deathmatchState.mode : deathmatchConfig?.mode || 'TDM');
-  const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (curMode === 'FFA');
+  const curMode = mode || (deathmatchState && deathmatchState.active ? deathmatchState.mode : 'TDM');
+  const isFFA = (curMode === 'FFA');
 
-  const pClassRaw = (humanPlayer?.currentClass?.id || 'RAPTOR').toUpperCase();
-  const pClassId = (pClassRaw === 'AERO') ? 'RAPTOR' : ((pClassRaw === 'PLAYMAKER' || pClassRaw === 'SWEEPER') ? 'STRIKER' : pClassRaw);
-
-  const ALL_CLASSES = ['RAPTOR', 'STRIKER', 'ENFORCER'];
-  const remainingClasses = ALL_CLASSES.filter(c => c !== pClassId);
+  const ROLES = ['ASSAULT', 'RECON', 'BREACHER'];
 
   const wsBotTeams = (Array.isArray(explicitBotTeams) && explicitBotTeams.length > 0)
     ? explicitBotTeams
@@ -160,11 +196,10 @@ export function balanceBotClasses(humanPlayer = player, activeBotsList = null, m
       : null);
 
   if (isFFA) {
-    const ffaRoster = [remainingClasses[0], remainingClasses[1], pClassId];
     bList.forEach((b, idx) => {
-      const targetClassKey = ffaRoster[idx % ffaRoster.length];
+      const roleKey = ROLES[idx % ROLES.length];
       const assignedTeam = (wsBotTeams && wsBotTeams[idx]) ? wsBotTeams[idx] : (b.team || `FFA_BOT_${idx + 1}`);
-      applyBotClassAndConfig(b, targetClassKey, assignedTeam);
+      applyBotClassAndConfig(b, roleKey, assignedTeam);
     });
   } else {
     const pTeam = humanPlayer?.team || 'CYAN';
@@ -182,17 +217,12 @@ export function balanceBotClasses(humanPlayer = player, activeBotsList = null, m
       else enemies.push(b);
     });
 
-    const allyPool = [...remainingClasses];
     allies.forEach((ally, i) => {
-      applyBotClassAndConfig(ally, allyPool[i % allyPool.length], pTeam);
+      applyBotClassAndConfig(ally, ROLES[(i + 1) % ROLES.length], pTeam);
     });
 
-    const enemyPool = (allies.length > 0)
-      ? [remainingClasses[1], pClassId, remainingClasses[0]]
-      : [remainingClasses[0], remainingClasses[1], pClassId];
-
     enemies.forEach((enemy, i) => {
-      applyBotClassAndConfig(enemy, enemyPool[i % enemyPool.length], enemyTeam);
+      applyBotClassAndConfig(enemy, ROLES[i % ROLES.length], enemyTeam);
     });
   }
 }
@@ -303,9 +333,11 @@ export function setBotEnabled(enabled, options = {}) {
 export function createBotInstance(index = 0, isActive = undefined) {
   const effectiveActive = (isActive !== undefined) ? !!isActive : isBotEnabled();
   const profile = BOT_PROFILES[index % BOT_PROFILES.length];
-  const botClass = (CLASSES && CLASSES[profile.classKey]) ? CLASSES[profile.classKey] : (CLASSES?.STRIKER || CLASSES?.RAPTOR);
+  const botClass = DEFAULT_CLASS || CLASSES.STRIKER;
+  const botGender = normalizeGender(profile.gender || (index % 2 === 1 ? 'female' : 'male'));
+  const botRole = resolveBotCombatRole(profile.role || profile.classKey);
   const instanceKeys = (index === 0) ? botKeys : { left: false, right: false, up: false, down: false, space: false };
-  const initialName = profile.name || `BOT ${index + 1}`;
+  const initialName = profile.name || `OPERATOR ${index + 1}`;
   const initialRank = resolveDeterministicBotRank(index, initialName);
 
   const instance = createPlayerInstance({
@@ -313,11 +345,13 @@ export function createBotInstance(index = 0, isActive = undefined) {
     active: effectiveActive,
     frozen: false,
     team: profile.team || 'ORANGE',
+    gender: botGender,
+    combatRole: botRole,
+    equipment: { jetpack: true, rocketBoots: false },
+    hasRocketBoots: false,
     facing: profile.facing || -1,
     x: START_X + 600 + (index * 80),
     y: 0,
-    w: 24,
-    h: 70,
     dropThroughTimer: 0,
     currentClass: botClass,
     name: initialName,
@@ -687,10 +721,10 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   if (brain.verticalFlankLockTimer > 0) brain.verticalFlankLockTimer--;
   if (brain.gapCrossTimer > 0) brain.gapCrossTimer--;
 
-  const botClassId = (botTarget.currentClass?.id || 'STRIKER').toUpperCase();
-  const isEnforcer = (botClassId === 'ENFORCER');
-  const isStriker = (botClassId === 'STRIKER' || botClassId === 'PLAYMAKER' || botClassId === 'SWEEPER');
-  const isRaptor = (botClassId === 'RAPTOR' || botClassId === 'AERO');
+  const hasJetpack = hasJetpackEquipped(botTarget);
+  const isEnforcer = false;
+  const isStriker = hasRocketBootsEquipped(botTarget);
+  const isRaptor = hasJetpack && (botTarget.combatRole === 'RECON');
   const diffCfg = getBotDifficultyConfig(botTarget);
 
   const distToEnemy = targetEnemy
@@ -779,7 +813,11 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     !(isA3 && botCenterX >= 1540 && botCenterX <= 2860 && feetY > 1250)
   );
 
-  if (!activeGapCross && isAirborne && safeUnderFeet === null && !brain.rescueActive && Math.abs(botTarget.vx || 0) >= 1.8 && (botTarget.vy || 0) < 2.0 && feetY < 3250) {
+  const isDroppingDown = !!(
+    (brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) &&
+    Math.abs(((targetEnemy && !targetEnemy.isDead) ? (targetEnemy.x + (targetEnemy.w || 24) * 0.5) : targetX) - botCenterX) < 420
+  );
+  if (!activeGapCross && !isDroppingDown && isAirborne && safeUnderFeet === null && !brain.rescueActive && Math.abs(botTarget.vx || 0) >= 1.8 && (botTarget.vy || 0) < 2.0 && feetY < 3250) {
     const airMoveDir = (botTarget.vx || 0) < 0 ? -1 : 1;
     const hasAirCrossFuel = (curFuel >= jetMax * 0.42) || (isEnforcer && botTarget.enforcerBlastCooldown <= 0);
     if (hasAirCrossFuel && findGapCrossIslandTarget(botTarget, airMoveDir, currentArenaId, brain)) {
@@ -1065,7 +1103,11 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
           (brain.state === 'PATROL' && (hasAliveEnemy || brain.tickCounter > 45))
         );
         const hasCrossFuel = (curFuel >= jetMax * 0.42) || (isEnforcer && botTarget.enforcerBlastCooldown <= 0);
-        const canCross = hasCrossIntent && hasCrossFuel && findGapCrossIslandTarget(botTarget, moveDir, currentArenaId, brain);
+        const isLocalDropDown = !!(
+          (brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) &&
+          Math.abs(((targetEnemy && !targetEnemy.isDead) ? (targetEnemy.x + (targetEnemy.w || 24) * 0.5) : targetX) - botCenterX) < 420
+        );
+        const canCross = !isLocalDropDown && hasCrossIntent && hasCrossFuel && findGapCrossIslandTarget(botTarget, moveDir, currentArenaId, brain);
         if (canCross) {
           const crossDist = Math.abs((brain.gapCrossTargetX || botCenterX) - botCenterX);
           brain.gapCrossTimer = Math.min(75, Math.max(48, Math.round(crossDist / 6.5)));
@@ -1182,7 +1224,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     targetEnemy,
     bKeys,
     {
-      isEnforcer,
+      isEnforcer: !hasJetpack,
       isRaptor,
       isAirborne,
       isA2,

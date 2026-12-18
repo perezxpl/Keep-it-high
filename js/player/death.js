@@ -630,8 +630,8 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
 
     // Przywrócenie początkowego uzbrojenia (lub nałożenie oczekującego zestawu z menu pauzy) przy odrodzeniu
     if (player.isBot) {
-      if (player.classType === 'AERO') player.currentWeapon = WEAPONS.SNIPER;
-      else if (player.classType === 'STRIKER') player.currentWeapon = WEAPONS.SHOTGUN;
+      if (player.combatRole === 'RECON' || player.classType === 'AERO') player.currentWeapon = WEAPONS.SNIPER;
+      else if (player.combatRole === 'BREACHER' || player.classType === 'STRIKER') player.currentWeapon = WEAPONS.SHOTGUN;
       else player.currentWeapon = WEAPONS.AK47;
     } else {
       applyPendingMatchLoadoutOnRespawn(player, { setPlayerClass });

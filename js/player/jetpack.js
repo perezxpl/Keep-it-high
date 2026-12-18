@@ -675,18 +675,17 @@ export function drawPersonalGearPreview(
   ctx,
   canvasW,
   canvasH,
-  classId = 'RAPTOR',
+  classId = 'STRIKER',
   styleId = 'classic',
   flameColor = '#00e5ff',
   visuals = {}
 ) {
-  const cid = String(classId || 'RAPTOR').toUpperCase();
-  if (cid === 'STRIKER') {
+  if (visuals && visuals.hasRocketBoots === true) {
     return drawRocketBootsPreview(ctx, canvasW, canvasH, styleId, flameColor, visuals);
-  } else if (cid === 'ENFORCER') {
-    return drawStompModulePreview(ctx, canvasW, canvasH, styleId, flameColor, visuals);
-  } else {
-    return drawJetpackPreview(ctx, canvasW, canvasH, styleId, flameColor, visuals);
   }
+  if (visuals && visuals.hasKineticPistons === true) {
+    return drawStompModulePreview(ctx, canvasW, canvasH, styleId, flameColor, visuals);
+  }
+  return drawJetpackPreview(ctx, canvasW, canvasH, styleId, flameColor, visuals);
 }
 

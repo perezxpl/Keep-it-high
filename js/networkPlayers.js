@@ -5,7 +5,7 @@
 // =============================================================================
 
 import { CONFIG } from './config.js';
-import { createPlayerInstance, setPlayerClass, getJetpackNozzlePos } from './player.js';
+import { createPlayerInstance, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos } from './player.js';
 import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
 import { WEAPONS } from './weapons.js';
@@ -104,7 +104,11 @@ export function applyRemoteRankMetadata(target, rankId = null, rankXp = null) {
  * @param {number} [rankXp] - Doswiadczenie XP gracza
  * @returns {Object} Instancja gracza
  */
-export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = null, customVisuals = null, classId = null, rankId = null, rankXp = null) {
+export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = null, customVisuals = null, classId = null, rankId = null, rankXp = null, gender = null) {
+  const resolvedIncomingGender = (gender !== null && gender !== undefined && String(gender).trim() !== '')
+    ? normalizeGender(gender)
+    : ((customVisuals && customVisuals.gender) ? normalizeGender(customVisuals.gender) : null);
+
   if (remotePlayers.has(id)) {
     const existing = remotePlayers.get(id);
     if (name) existing.name = name;
@@ -113,8 +117,17 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
       existing.customVisuals = { ...(existing.customVisuals || {}), ...customVisuals };
       existing._visualsDirty = true;
     }
+    if (resolvedIncomingGender && existing.gender !== resolvedIncomingGender) {
+      setPlayerGender(resolvedIncomingGender, existing, { skipUi: true });
+    } else if (resolvedIncomingGender && existing.customVisuals && existing.customVisuals.gender !== resolvedIncomingGender) {
+      existing.customVisuals.gender = resolvedIncomingGender;
+      existing._visualsDirty = true;
+    }
     if (classId && existing.classId !== classId) {
       setPlayerClass(classId, existing);
+      if (resolvedIncomingGender) {
+        setPlayerGender(resolvedIncomingGender, existing, { skipUi: true });
+      }
     }
     if ((typeof rankId === 'string' && rankId.trim()) || (typeof rankXp === 'number' && Number.isFinite(rankXp))) {
       applyRemoteRankMetadata(existing, rankId, rankXp);
@@ -142,11 +155,13 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
   const startFacing = (effectiveTeam === 'CYAN') ? 1 : -1;
   const initialYaw = (startFacing < 0) ? Math.PI : 0;
 
+  const initialGender = resolvedIncomingGender || 'male';
   const newPlayer = createPlayerInstance({
     isIntro: false,
     x: startX,
     y: initialGroundY - 70,
-    facing: startFacing
+    facing: startFacing,
+    gender: initialGender
   });
 
   Object.assign(newPlayer, {
@@ -191,13 +206,16 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
   if (classId) {
     setPlayerClass(classId, newPlayer);
   }
+  setPlayerGender(initialGender, newPlayer, { skipUi: true });
   applyRemoteRankMetadata(newPlayer, rankId, rankXp);
 
   if (customVisuals && typeof customVisuals === 'object' && Object.keys(customVisuals).length > 0) {
-    newPlayer.customVisuals = { ...customVisuals };
+    newPlayer.customVisuals = { ...customVisuals, gender: initialGender };
   } else {
     applyTeamVisualsToRemotePlayer(newPlayer, effectiveTeam);
+    if (newPlayer.customVisuals) newPlayer.customVisuals.gender = initialGender;
   }
+  newPlayer._visualsDirty = true;
 
   remotePlayers.set(id, newPlayer);
   resetRemoteInterpolationBuffer(newPlayer, false);
@@ -210,6 +228,7 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
       slotIndex: assignedSlot,
       name: effectiveName,
       team: effectiveTeam,
+      gender: newPlayer.gender,
       rankId: newPlayer.rankId,
       rankIndex: newPlayer.rankIndex,
       rankXp: newPlayer.rankXp,
@@ -220,7 +239,8 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
       facing: newPlayer.facing,
       yaw: newPlayer.yaw,
       targetYaw: newPlayer.targetYaw,
-      customVisuals: newPlayer.customVisuals
+      customVisuals: newPlayer.customVisuals,
+      _visualsDirty: true
     });
   }
 
@@ -261,7 +281,9 @@ export function removeRemotePlayer(id) {
       remotePlayer.maxHp = nextRp.maxHp;
       remotePlayer.isDead = nextRp.isDead;
       remotePlayer.currentWeapon = nextRp.currentWeapon;
+      remotePlayer.gender = nextRp.gender || 'male';
       remotePlayer.customVisuals = nextRp.customVisuals;
+      remotePlayer._visualsDirty = true;
     }
   }
 }
@@ -770,6 +792,11 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       remotePlayer.hp = firstActive.hp;
       remotePlayer.team = firstActive.team;
       remotePlayer.name = firstActive.name;
+      if (remotePlayer.gender !== firstActive.gender) {
+        remotePlayer.gender = firstActive.gender || 'male';
+        remotePlayer.customVisuals = firstActive.customVisuals;
+        remotePlayer._visualsDirty = true;
+      }
       remotePlayer.currentWeapon = firstActive.currentWeapon;
       remotePlayer.isAiming = firstActive.isAiming;
       remotePlayer.aimX = firstActive.aimX;

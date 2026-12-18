@@ -5,6 +5,7 @@
 
 import { rightStick } from '../mobileControls.js';
 import { isFlareThrowType, getFlareTypeFromThrowType } from '../killstreaks/tacticalFlare.js';
+import { normalizeGender, hasJetpackEquipped, hasRocketBootsEquipped } from '../classes/index.js';
 import { DEFAULT_VISUALS, localPlayerCustomVisuals } from './hair.js';
 import {
   isPlayerCulledByCamera,
@@ -196,27 +197,40 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     if (p.keys) p.keys.down = false;
   }
 
-  if (!p._cachedVisuals || p._visualsDirty || localVisualsChanged) {
-    p._cachedVisuals = {
+  const resolvedGender = p.isZombie ? 'male' : normalizeGender(p.gender || p.customVisuals?.gender || (isLocalOrCreator ? localPlayerCustomVisuals?.gender : 'male'));
+  if (!p._cachedVisuals || p._visualsDirty || localVisualsChanged || p._cachedVisuals.gender !== resolvedGender) {
+    const mergedRaw = {
       ...DEFAULT_VISUALS,
       ...(p.currentClass?.visuals || {}),
       ...(isLocalOrCreator ? localPlayerCustomVisuals : {}),
-      ...(p.customVisuals || {})
+      ...(p.customVisuals || {}),
+      gender: resolvedGender
     };
+    const explicitHair = p.customVisuals?.hairStyle || (isLocalOrCreator ? localPlayerCustomVisuals?.hairStyle : null);
+    if (resolvedGender === 'female') {
+      if (!explicitHair) {
+        mergedRaw.hairStyle = 'ponytail';
+      }
+      mergedRaw.beardStyle = 'clean';
+    }
+    p._cachedVisuals = mergedRaw;
     p._visualsDirty = false;
     if (isLocalOrCreator) {
       p._lastLocalVisuals = localPlayerCustomVisuals;
     }
   }
   const v = p._cachedVisuals;
+  v.gender = resolvedGender;
+  const isFemale = (resolvedGender === 'female' && !p.isZombie);
+  v.isFemale = isFemale;
   v.jetFuel = p.jetFuel;
   v.jetMax = p.jetMax;
   v.isJetpacking = !!p.isJetpacking;
-  v.bootsDashing = !!(p.rocketBoots && p.rocketBoots.dashing);
-  v.bootsCharging = !!(p.rocketBoots && (p.rocketBoots.isKeyCharging || p.rocketBoots.isTouchCharging));
-  if (p.currentClass?.id === 'STRIKER') {
-    v.hasRocketBoots = true;
-  }
+  const rocketBootsOn = !p.isZombie && (hasRocketBootsEquipped(p) || p.customVisuals?.hasRocketBoots === true);
+  v.hasRocketBoots = rocketBootsOn;
+  v.hasJetpack = !p.isZombie && hasJetpackEquipped(p);
+  v.bootsDashing = rocketBootsOn && !!(p.rocketBoots && p.rocketBoots.dashing);
+  v.bootsCharging = rocketBootsOn && !!(p.rocketBoots && (p.rocketBoots.isKeyCharging || p.rocketBoots.isTouchCharging));
   const throwSlotIdx = p.loadout?.pocket2?.activeThrowableIndex || 0;
   const selectedThrowableId = p.loadout?.pocket2?.throwables?.[throwSlotIdx] || 'GRENADE';
   const activeFlareThrow = (p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && isFlareThrowType(p.throwAnim.throwType))
@@ -236,7 +250,8 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   const _cookMaxFuse = (p.throwAnim && p.throwAnim.maxFuse > 0 && p.throwAnim.maxFuse < 10000) ? p.throwAnim.maxFuse : 150;
   v.grenadeCookRatio = (p.throwAnim && p.throwAnim.active && p.throwAnim.cookTimer) ? Math.min(1.0, p.throwAnim.cookTimer / _cookMaxFuse) : 0;
   const baseMuscle = v.muscleMult || 1.0;
-  const muscle = (p.isJuggernaut && !p.isZombie) ? Math.max(baseMuscle * 1.28, 1.38) : baseMuscle;
+  const genderMuscle = isFemale ? (baseMuscle * 0.91) : baseMuscle;
+  const muscle = (p.isJuggernaut && !p.isZombie) ? Math.max(genderMuscle * 1.28, 1.38) : genderMuscle;
   const isSculpted = !!v.sculptedMuscles;
 
   if (!p.thighLen) p.thighLen = p.body?.thighLen || 25;

@@ -8,9 +8,8 @@ import { camera, isTouchDevice, spawnGrass } from '../world.js';
 import { player, initiatePlayerJump } from '../player.js';
 import { WEAPONS, shootWeapon, getMuzzlePosition, reloadWeapon } from '../weapons.js';
 import { ARENA_PLATFORMS, getPlatformSurfaceY } from '../obstacles.js';
-import { isRaptorPlayer, updateRaptorAirJukeInput, applyRaptorJetpackThrust } from '../classes/aero.js';
-import { updateStrikerBootsInput } from '../classes/striker.js';
-import { updateEnforcerBeltInput } from '../classes/enforcer.js';
+import { hasJetpackEquipped, updateRaptorAirJukeInput, applyRaptorJetpackThrust } from '../classes/aero.js';
+import { hasRocketBootsEquipped, updateStrikerBootsInput } from '../classes/striker.js';
 import { networkState, sendShootEvent } from '../network.js';
 import { leftStick, rightStick, pockets, btnCluster, updateMobileControlStates, restorePreviousFirearm } from '../mobileControls.js';
 import { keys, mouseState, inputSession } from './keyboardMouse.js';
@@ -247,28 +246,21 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     }
   }
 
-  // OBSŁUGA KLASY STRIKER: Buty odrzutowe (Rocket Boots) zamiast ciągłego lotu
-  const isStriker = (player.currentClass?.id === 'STRIKER');
-  if (isStriker) {
+  // GADZET MOBILNOSCI (ODPIETY DOMYSLNIE): Buty odrzutowe (Rocket Boots) za flaga ekwipunku
+  if (hasRocketBootsEquipped(player)) {
     updateStrikerBootsInput(player, keys, leftStick, gamepadState);
-  }
-
-  // OBSŁUGA KLASY ENFORCER: Pas Ładunków Wybuchowych (Blast Belt) – skok po puszczeniu i bomby >= 1000ms
-  const isEnforcer = (player.currentClass?.id === 'ENFORCER');
-  if (isEnforcer) {
-    updateEnforcerBeltInput(player, keys, leftStick, gamepadState, spawnGrass, initiatePlayerJump);
   }
 
   const isStickRaised = !!(leftStick && leftStick.active && leftStick.axisY < -0.16 && leftStick.jetpackNeutralized);
   const isTouchFlight = !!(isStickRaised && isAirborne);
   const isKeyFlight = !!(keys && (keys.up || keys.KeyW) && isAirborne && player.jetpackKeyNeutralized);
-  const isRaptor = isRaptorPlayer(player);
-  if (isRaptor) {
+  const hasJetpack = hasJetpackEquipped(player);
+  if (hasJetpack) {
     const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, nowMs, networkState.isHost);
   }
-  const isFlightActive = isRaptor && (isKeyFlight || isTouchFlight) && !player.isDead && (player.jetFuel > 0) && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
-  if (isRaptor) {
+  const isFlightActive = hasJetpack && (isKeyFlight || isTouchFlight) && !player.isDead && (player.jetFuel > 0) && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  if (hasJetpack) {
     applyRaptorJetpackThrust(player, {
       isFlightActive,
       isTouchFlight,

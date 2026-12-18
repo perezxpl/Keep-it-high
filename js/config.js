@@ -12,12 +12,12 @@ export const JUMP_VELOCITY_SCALE = Math.SQRT1_2;
 export const CONFIG = {
   GRAVITY: 0.38,
   JUMP_FORCE: Number((9.8 * JUMP_VELOCITY_SCALE).toFixed(4)),
-  ACCEL: 0.24,
-  DECEL: 0.84,
+  ACCEL: 0.22,
+  DECEL: 0.85,
   CROUCH_SPEED: 1.6,
-  WALK_MAX: 2.2,
-  JOG_MAX: 4.2,
-  SPRINT_MAX: 6.8,
+  WALK_MAX: 2.1,
+  JOG_MAX: 4.0,
+  SPRINT_MAX: 6.6,
 
   // SYSTEM EFEKTÓW GORE / ROZCZŁONKOWANIA
   GORE_ENABLED: true,
@@ -42,43 +42,25 @@ export const CONFIG = {
 };
 
 // =========================================================================
-// STATYSTYKI KOPNIĘCIA PRZYPISANE DO RÓL KLAS
+// UJEDNOLICONE STATYSTYKI KOPNIECIA (BAZA STRIKERA DLA WSZYSTKICH POSTACI)
 // =========================================================================
+const UNIFIED_STRIKER_KICK = {
+  kickForce: 1.30,
+  knockback: 1.00,
+  cooldown: 0.50
+};
+
 export const KICK_CONFIG = {
   BASE_KNOCKBACK: 10.5,
   BASE_BARREL_IMPULSE: 9.5,
   CLASSES: {
-    RAPTOR: {
-      kickForce: 0.85,      // Lekkie, szybkie kopnięcie
-      knockback: 0.70,      // Niski odrzut
-      cooldown: 0.35        // Najkrótszy cooldown: 0.35s (~21 klatek)
-    },
-    STRIKER: {
-      kickForce: 1.30,      // Zbalansowana siła i precyzja
-      knockback: 1.00,      // Umiarkowany odrzut
-      cooldown: 0.50        // Zbalansowany cooldown: 0.50s (~30 klatek)
-    },
-    ENFORCER: {
-      kickForce: 1.15,      // Ciężki wykop
-      knockback: 1.50,      // Najwyższy knockback / taranowanie
-      cooldown: 0.70        // Najdłuższy cooldown: 0.70s (~42 klatki)
-    },
-    // Aliasy wstecznej kompatybilności
-    AERO: {
-      kickForce: 0.85,
-      knockback: 0.70,
-      cooldown: 0.35
-    },
-    PLAYMAKER: {
-      kickForce: 1.30,
-      knockback: 1.00,
-      cooldown: 0.50
-    },
-    SWEEPER: {
-      kickForce: 1.25,
-      knockback: 1.25,
-      cooldown: 0.55
-    }
+    STRIKER: UNIFIED_STRIKER_KICK,
+    OPERATOR: UNIFIED_STRIKER_KICK,
+    RAPTOR: UNIFIED_STRIKER_KICK,
+    ENFORCER: UNIFIED_STRIKER_KICK,
+    AERO: UNIFIED_STRIKER_KICK,
+    PLAYMAKER: UNIFIED_STRIKER_KICK,
+    SWEEPER: UNIFIED_STRIKER_KICK
   }
 };
 

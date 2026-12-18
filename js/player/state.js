@@ -6,41 +6,35 @@
 import { CONFIG, START_X } from '../config.js';
 import { customObstacles } from '../obstacles.js';
 import { spawnGroundPuff, triggerScreenShake, activeArenaId } from '../world.js';
-import { DEFAULT_CLASS, CLASSES } from '../classes/index.js';
+import {
+  DEFAULT_CLASS,
+  CLASSES,
+  STRIKER_BASELINE_BODY,
+  STRIKER_BASELINE_STATS,
+  VALID_GENDERS,
+  GENDER_LABELS,
+  normalizeGender,
+  hasJetpackEquipped,
+  hasRocketBootsEquipped
+} from '../classes/index.js';
 import { WEAPONS } from '../weapons.js';
 import { DEFAULT_VISUALS } from './hair.js';
 import { getStoredLoadout } from '../loadout/index.js';
 import { playSound } from '../audio/index.js';
 
-export var DEFAULT_BODY = {
-  w: 24,
-  h: 70,
-  thighLen: 25,
-  shinLen: 24,
-  upperArmLen: 14,
-  forearmLen: 13
+export {
+  STRIKER_BASELINE_BODY,
+  STRIKER_BASELINE_STATS,
+  VALID_GENDERS,
+  GENDER_LABELS,
+  normalizeGender,
+  hasJetpackEquipped,
+  hasRocketBootsEquipped
 };
 
-export var DEFAULT_STATS = {
-  hp: 100,
-  maxHp: 100,
-  walkMax: 2.2,
-  jogMax: 4.2,
-  sprintMax: 6.8,
-  accel: 0.24,
-  decel: 0.84,
-  jumpForce: CONFIG.JUMP_FORCE,
-  chargeSpeed: 0.035,
-  hitReach: 56,
-  whiffReach: 88,
-  jetMax: 100,
-  spartanKnockback: 11.0,
-  spartanStagger: 25,
-  spartanDamage: 10,
-  knockback: 1.0,
-  knockbackMultiplier: 1.0,
-  kickCooldown: 0.50
-};
+export var DEFAULT_BODY = { ...STRIKER_BASELINE_BODY };
+
+export var DEFAULT_STATS = { ...STRIKER_BASELINE_STATS };
 
 export var DEFAULT_CLASS_SCHEMA = {
   body: DEFAULT_BODY,
@@ -94,12 +88,8 @@ export function isCeilingBlockingStand(player, groundY = 500) {
 
 export function mergeClassWithSchema(classDef) {
   const c = classDef || {};
-  const baseBody = (typeof DEFAULT_BODY !== 'undefined' && DEFAULT_BODY) ? DEFAULT_BODY : {
-    w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13
-  };
-  const baseStats = (typeof DEFAULT_STATS !== 'undefined' && DEFAULT_STATS) ? DEFAULT_STATS : {
-    hp: 100, maxHp: 100, walkMax: 2.2, jogMax: 4.2, sprintMax: 6.8, accel: 0.24, decel: 0.84, jumpForce: CONFIG.JUMP_FORCE, chargeSpeed: 0.035, hitReach: 56, whiffReach: 88, jetMax: 100, spartanKnockback: 11.0, spartanStagger: 25, spartanDamage: 10, knockback: 1.0, knockbackMultiplier: 1.0, kickCooldown: 0.50
-  };
+  const baseBody = (typeof DEFAULT_BODY !== 'undefined' && DEFAULT_BODY) ? DEFAULT_BODY : { ...STRIKER_BASELINE_BODY };
+  const baseStats = (typeof DEFAULT_STATS !== 'undefined' && DEFAULT_STATS) ? DEFAULT_STATS : { ...STRIKER_BASELINE_STATS };
   const baseVisuals = (typeof DEFAULT_VISUALS !== 'undefined' && DEFAULT_VISUALS) ? DEFAULT_VISUALS : {};
   const schema = (typeof DEFAULT_CLASS_SCHEMA !== 'undefined' && DEFAULT_CLASS_SCHEMA) ? DEFAULT_CLASS_SCHEMA : {
     body: baseBody,
@@ -119,6 +109,14 @@ export function createPlayerInstance(overrides = {}) {
   const mergedClass = mergeClassWithSchema(baseClass);
   const startX = overrides.x !== undefined ? overrides.x : (START_X - 60);
   const startY = overrides.y !== undefined ? overrides.y : 0;
+  const resolvedGender = normalizeGender(overrides.gender || overrides.customVisuals?.gender);
+  const overrideEquip = (overrides.equipment && typeof overrides.equipment === 'object') ? overrides.equipment : null;
+  const jetpackEnabled = (overrideEquip && typeof overrideEquip.jetpack === 'boolean')
+    ? overrideEquip.jetpack
+    : (overrides.hasJetpack !== false);
+  const rocketBootsEnabled = (overrideEquip && typeof overrideEquip.rocketBoots === 'boolean')
+    ? overrideEquip.rocketBoots
+    : (overrides.hasRocketBoots === true);
 
   const instance = {
     x: startX,
@@ -347,7 +345,7 @@ export function createPlayerInstance(overrides = {}) {
     crouchToggled: false,
     isProne: false,
     state: 'STAND',
-    hitboxHeight: 70,
+    hitboxHeight: mergedClass.body.h,
     crouchHoldTimer: 0,
     _crouchStartTime: 0,
     ctrlTimer: 0,
@@ -435,13 +433,32 @@ export function createPlayerInstance(overrides = {}) {
       aiming: false,
       spawned: false
     },
+    gender: resolvedGender,
+    equipment: {
+      ...(overrideEquip || {}),
+      jetpack: jetpackEnabled,
+      rocketBoots: rocketBootsEnabled
+    },
+    hasRocketBoots: rocketBootsEnabled,
     classConfig: mergedClass,
     class: mergedClass,
     kickForceMultiplier: mergedClass.stats.kickForce || 1.0,
     knockbackMultiplier: mergedClass.stats.knockback || 1.0,
-    kickCooldownTime: mergedClass.stats.kickCooldown || 0.50,
+    kickCooldownTime: mergedClass.stats.kickCooldown || 0.45,
     ...overrides
   };
+
+  instance.gender = normalizeGender(instance.gender || instance.customVisuals?.gender);
+  instance.equipment = {
+    ...(instance.equipment && typeof instance.equipment === 'object' ? instance.equipment : {}),
+    jetpack: jetpackEnabled,
+    rocketBoots: rocketBootsEnabled
+  };
+  instance.hasRocketBoots = rocketBootsEnabled;
+
+  mergedClass.onInit?.(instance);
+  if (overrides.jetFuel !== undefined) instance.jetFuel = overrides.jetFuel;
+  if (overrides.jetMax !== undefined) instance.jetMax = overrides.jetMax;
 
   if (instance.prevX === undefined) instance.prevX = instance.x;
   if (instance.prevY === undefined) instance.prevY = instance.y;
@@ -455,11 +472,35 @@ export function createPlayerInstance(overrides = {}) {
 
 export const player = createPlayerInstance();
 
-export function setPlayerClass(newClass, p = player) {
-  if (!newClass || !p) return;
+export function setPlayerGender(newGender, p = player, options = {}) {
+  if (!p) return 'male';
+  const normalized = normalizeGender(newGender);
+  p.gender = normalized;
+  if (p.customVisuals && typeof p.customVisuals === 'object') {
+    p.customVisuals.gender = normalized;
+  }
+  p._visualsDirty = true;
 
-  const resolvedClass = typeof newClass === 'string'
-    ? (CLASSES[newClass.toUpperCase()] || CLASSES[newClass] || DEFAULT_CLASS)
+  if (!options.skipUi && !p.isBot && !p.isRemote && p === player && typeof window !== 'undefined' && window.uiManager) {
+    if (typeof window.uiManager.applyAppearanceForGender === 'function') {
+      window.uiManager.applyAppearanceForGender(normalized, p);
+    }
+  }
+  return normalized;
+}
+
+export function setPlayerClass(newClass, p = player) {
+  if (!p) return;
+
+  if (typeof newClass === 'string') {
+    const trimmed = newClass.trim().toLowerCase();
+    if (trimmed === 'male' || trimmed === 'female') {
+      p.gender = normalizeGender(trimmed);
+    }
+  }
+
+  const resolvedClass = (!newClass || typeof newClass === 'string')
+    ? ((newClass && (CLASSES[String(newClass).toUpperCase()] || CLASSES[newClass])) || DEFAULT_CLASS)
     : newClass;
 
   p.currentClass?.onDestroy?.(p);
@@ -469,9 +510,10 @@ export function setPlayerClass(newClass, p = player) {
   p.classConfig = merged;
   p.class = merged;
   p.selectedClass = merged.id;
+  p.gender = normalizeGender(p.gender);
   p.kickForceMultiplier = merged.stats.kickForce || 1.0;
   p.knockbackMultiplier = merged.stats.knockback || 1.0;
-  p.kickCooldownTime = merged.stats.kickCooldown || 0.50;
+  p.kickCooldownTime = merged.stats.kickCooldown || 0.45;
 
   p.w = p.currentClass.body.w;
   p.h = p.currentClass.body.h;
@@ -489,8 +531,12 @@ export function setPlayerClass(newClass, p = player) {
   p.maxHp = newMax;
   p.hp = Math.round(newMax * hpRatio);
 
-  if (!p.isBot && !p.isRemote && p === player && typeof window !== 'undefined' && window.uiManager && typeof window.uiManager.applyAppearanceForClass === 'function') {
-    window.uiManager.applyAppearanceForClass(resolvedClass.id, p);
+  if (!p.isBot && !p.isRemote && p === player && typeof window !== 'undefined' && window.uiManager) {
+    if (typeof window.uiManager.applyAppearanceForGender === 'function') {
+      window.uiManager.applyAppearanceForGender(p.gender, p);
+    } else if (typeof window.uiManager.applyAppearanceForClass === 'function') {
+      window.uiManager.applyAppearanceForClass(resolvedClass.id, p);
+    }
   }
 
   resolvedClass.onInit?.(p);
@@ -615,6 +661,7 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
 
 if (typeof window !== 'undefined') {
   window.setPlayerClass = setPlayerClass;
+  window.setPlayerGender = setPlayerGender;
   window.CLASSES = CLASSES;
   window.initiatePlayerJump = initiatePlayerJump;
 }

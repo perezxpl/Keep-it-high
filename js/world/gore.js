@@ -1136,8 +1136,9 @@ export function drawGore(ctx) {
     ctx.stroke();
 
     // 3. Włosy lub nakrycie głowy
+    const isFemaleGib = String(v.gender || 'male').toLowerCase() === 'female';
     const rawHeadgear = String(v.headgearStyle || 'none').toLowerCase();
-    const rawHair = String(v.hairStyle || 'none').toLowerCase();
+    const rawHair = String(v.hairStyle || (isFemaleGib ? 'ponytail' : 'none')).toLowerCase();
 
     if (rawHeadgear === 'beret') {
       ctx.fillStyle = v.headgearColor || '#7f1d1d';
@@ -1147,7 +1148,7 @@ export function drawGore(ctx) {
       ctx.quadraticCurveTo(6.5, -5.0, 4.5, -2.5);
       ctx.closePath();
       ctx.fill();
-    } else if (rawHeadgear === 'bandana') {
+    } else if (rawHeadgear === 'bandana' || rawHeadgear === 'marcus_bandana') {
       ctx.fillStyle = v.headgearColor || '#18181b';
       ctx.fillRect(-5.2, -5.5, 10.4, 3.2);
     } else if (rawHeadgear === 'balaclava') {
@@ -1163,11 +1164,20 @@ export function drawGore(ctx) {
       ctx.beginPath();
       ctx.arc(0, -2.5, 5.2, Math.PI * 0.85, Math.PI * 0.15, true);
       ctx.fill();
+      if (rawHair === 'ponytail' || rawHair === 'long_flowing') {
+        ctx.beginPath();
+        ctx.moveTo(-4.8, -2.5);
+        ctx.quadraticCurveTo(-8.2, -0.5, -7.4, 3.4);
+        ctx.quadraticCurveTo(-5.4, 1.8, -4.2, 0.2);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
-    // 4. Zarost / Broda
-    if (v.facialHairStyle && v.facialHairStyle !== 'none' && v.facialHairStyle !== 'brak') {
-      ctx.fillStyle = v.facialHairColor || v.hairColor || '#2e160a';
+    // 4. Zarost / Broda (tylko dla sylwetki męskiej)
+    const rawBeard = String(v.beardStyle || v.facialHairStyle || 'clean').toLowerCase();
+    if (!isFemaleGib && rawBeard !== 'clean' && rawBeard !== 'none' && rawBeard !== 'brak') {
+      ctx.fillStyle = v.beardColor || v.facialHairColor || v.hairColor || '#2e160a';
       ctx.beginPath();
       ctx.arc(2.0, 1.8, 2.4, 0, Math.PI * 0.8);
       ctx.fill();

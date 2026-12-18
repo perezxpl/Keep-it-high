@@ -200,9 +200,9 @@ export function resetCombatantMatchState(entity, options = {}) {
     cancelReload(entity, entity.currentWeapon);
     restorePlayerArmoryLoadout(entity);
   } else if (entity.isBot) {
-    const fallbackWep = (entity.classType === 'AERO')
+    const fallbackWep = (entity.combatRole === 'RECON')
       ? WEAPONS.SNIPER
-      : ((entity.classType === 'STRIKER') ? WEAPONS.SHOTGUN : WEAPONS.AK47);
+      : ((entity.combatRole === 'BREACHER') ? WEAPONS.SHOTGUN : WEAPONS.AK47);
     if (fallbackWep) {
       entity.currentWeapon = fallbackWep;
       entity._previousFirearm = fallbackWep;

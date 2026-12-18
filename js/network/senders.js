@@ -2,7 +2,7 @@
 // NETWORK/SENDERS.JS - SERIALIZACJA I WYSYLANIE PAKIETOW SIECIOWYCH
 // =============================================================================
 
-import { player } from '../player.js';
+import { player, normalizeGender } from '../player.js';
 import { GROUND_Y } from '../world.js';
 import { getActiveBots, setBotCount, balanceBotClasses } from '../bot.js';
 import { refreshDeathmatchParticipants, TEAMS } from '../deathmatch/index.js';
@@ -41,7 +41,12 @@ export function sendPlayerState(localPlayer) {
   networkState._lastSentIsDead = !!localPlayer.isDead;
   networkState._pStateSeq = (networkState._pStateSeq || 0) + 1;
 
-  const activeVisuals = { ...(typeof getLocalPlayerCustomVisuals === 'function' ? getLocalPlayerCustomVisuals() : {}), ...(localPlayer.customVisuals || {}) };
+  const resolvedGender = normalizeGender(localPlayer.gender || localPlayer.customVisuals?.gender);
+  const activeVisuals = {
+    ...(typeof getLocalPlayerCustomVisuals === 'function' ? getLocalPlayerCustomVisuals() : {}),
+    ...(localPlayer.customVisuals || {}),
+    gender: resolvedGender
+  };
   let visualsToSend = undefined;
   if (Object.keys(activeVisuals).length > 0) {
     const visualsKey = JSON.stringify(activeVisuals);
@@ -128,6 +133,7 @@ export function sendPlayerState(localPlayer) {
       } : {}),
       selectedClass: localPlayer.selectedClass || localPlayer.currentClass?.id || 'STRIKER',
       classId: localPlayer.currentClass?.id || localPlayer.selectedClass || 'STRIKER',
+      gender: resolvedGender,
       ...(visualsToSend ? { customVisuals: visualsToSend } : {}),
       team: localPlayer.team,
       name: localPlayer.name,
@@ -273,6 +279,8 @@ export function sendBotsState(activeBotsList, options = {}) {
           helmetHits: Math.max(0, Math.round(b.helmetHits ?? 0)),
           isJuggernaut: !!b.isJuggernaut,
           isDead: !!b.isDead,
+          gender: normalizeGender(b.gender || b.customVisuals?.gender),
+          combatRole: b.combatRole || 'ASSAULT',
           selectedClass: b.selectedClass || b.currentClass?.id || 'STRIKER',
           currentWeaponId: b.currentWeapon ? b.currentWeapon.id : 'AK47',
           team: b.team || 'ORANGE',

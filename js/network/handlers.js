@@ -2,7 +2,7 @@
 // NETWORK/HANDLERS.JS - ROUTING I PRZETWARZANIE PRZYCHODZACYCH PAKIETOW
 // =============================================================================
 
-import { player, setPlayerClass } from '../player.js';
+import { player, setPlayerClass, setPlayerGender, normalizeGender } from '../player.js';
 import { WEAPONS, shootWeapon } from '../weapons.js';
 import { customObstacles, obstacles, setCustomObstacles, clearCustomObstacles, undoCustomObstacle, activeArenaId, switchArena, normalizeObstacleType } from '../obstacles.js';
 import { spawnJetpackSparks, GROUND_Y, triggerScreenShake, resize } from '../world.js';
@@ -132,7 +132,8 @@ export function handleNetworkData(data, senderPeerId = null) {
             hp.customVisuals || null,
             hp.classId || null,
             hp.rankId || null,
-            hp.rankXp
+            hp.rankXp,
+            hp.gender || hp.customVisuals?.gender || null
           );
           if (rpHost) {
             resetRemoteInterpolationBuffer(rpHost, false);
@@ -141,6 +142,9 @@ export function handleNetworkData(data, senderPeerId = null) {
         } else if (remotePlayer && remotePlayer.active) {
           if (hp.name) remotePlayer.name = hp.name;
           if (hp.team) remotePlayer.team = hp.team;
+          if (hp.gender || hp.customVisuals?.gender) {
+            setPlayerGender(hp.gender || hp.customVisuals?.gender, remotePlayer, { skipUi: true });
+          }
           applyRemoteRankMetadata(remotePlayer, hp.rankId, hp.rankXp);
         }
       }
@@ -217,7 +221,8 @@ export function handleNetworkData(data, senderPeerId = null) {
         data.customVisuals || null,
         data.classId || null,
         data.rankId || null,
-        data.rankXp
+        data.rankXp,
+        data.gender || data.customVisuals?.gender || null
       );
       refreshDeathmatchParticipants(player, getActiveBots(), getActiveRemotePlayers());
       triggerCombatFeedBanner('SYSTEM', `${data.name || 'NOWY GRACZ'} DO\u0141\u0104CZY\u0141 DO BITWY`);
@@ -248,7 +253,8 @@ export function handleNetworkData(data, senderPeerId = null) {
         data.customVisuals || null,
         data.classId || data.selectedClass || null,
         data.rankId || null,
-        data.rankXp
+        data.rankXp,
+        data.gender || data.customVisuals?.gender || null
       );
       if (!targetRp) break;
 
@@ -308,9 +314,18 @@ export function handleNetworkData(data, senderPeerId = null) {
         applyTeamVisualsToRemotePlayer(targetRp, targetRp.team || data.team);
       }
 
+      const incomingGender = data.gender || data.customVisuals?.gender;
+      if (incomingGender !== undefined && incomingGender !== null) {
+        const normGender = normalizeGender(incomingGender);
+        if (targetRp.gender !== normGender) {
+          setPlayerGender(normGender, targetRp, { skipUi: true });
+        }
+      }
+
       targetRp.active = true;
       if (data.customVisuals) {
         targetRp.customVisuals = { ...(targetRp.customVisuals || {}), ...data.customVisuals };
+        if (targetRp.gender) targetRp.customVisuals.gender = targetRp.gender;
         targetRp._visualsDirty = true;
       }
       if (data.team) {
@@ -624,6 +639,16 @@ export function handleNetworkData(data, senderPeerId = null) {
         const wasBotDead = !!localBot.isDead;
         if (rBot.selectedClass && localBot.selectedClass !== rBot.selectedClass) {
           setPlayerClass(rBot.selectedClass, localBot);
+        }
+        if (rBot.gender !== undefined && rBot.gender !== null) {
+          const normBotGender = normalizeGender(rBot.gender);
+          if (localBot.gender !== normBotGender) {
+            localBot._explicitGender = true;
+            setPlayerGender(normBotGender, localBot, { skipUi: true });
+          }
+        }
+        if (rBot.combatRole) {
+          localBot.combatRole = rBot.combatRole;
         }
         localBot.active = true;
         localBot.targetX = rBot.x;

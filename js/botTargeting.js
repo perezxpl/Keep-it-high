@@ -32,56 +32,91 @@ export function normalizeBotDifficulty(diff) {
   return DEFAULT_OPEN_MATCH_DIFFICULTY;
 }
 
-export const BOT_CLASS_PROFILES = {
-  RAPTOR: {
-    name: 'CPL. RAPTOR',
-    get weapon() { return WEAPONS?.SNIPER; },
-    visuals: {
-      headgearStyle: 'boonie',
-      headgearColor: '#283618',
-      torsoStyle: 'short_sleeve',
-      pantsStyle: 'cargo_long',
-      shoesStyle: 'combat_boots'
-    }
-  },
-  STRIKER: {
-    name: 'SGT. STRIKER',
-    get weapon() { return WEAPONS?.AK47; },
-    visuals: {
-      headgearStyle: 'beret',
-      headgearColor: '#1e293b',
-      torsoStyle: 'long_sleeve',
-      pantsStyle: 'cargo_long',
-      shoesStyle: 'combat_boots'
-    }
-  },
-  ENFORCER: {
-    name: 'LT. ENFORCER',
-    get weapon() { return WEAPONS?.SHOTGUN; },
-    visuals: {
-      headgearStyle: 'marcus_bandana',
-      headgearColor: '#18181b',
-      torsoStyle: 'sleeveless',
-      pantsStyle: 'cargo_long',
-      shoesStyle: 'combat_boots'
-    }
+const ASSAULT_BOT_PROFILE = {
+  name: 'SGT. VANCE',
+  role: 'ASSAULT',
+  get weapon() { return WEAPONS?.AK47; },
+  visuals: {
+    headgearStyle: 'beret',
+    headgearColor: '#1e293b',
+    hairStyle: 'short_military',
+    femaleHairStyle: 'ponytail',
+    torsoStyle: 'long_sleeve',
+    pantsStyle: 'cargo_long',
+    shoesStyle: 'combat_boots'
   }
 };
 
+const RECON_BOT_PROFILE = {
+  name: 'CPL. NOVA',
+  role: 'RECON',
+  get weapon() { return WEAPONS?.SNIPER; },
+  visuals: {
+    headgearStyle: 'boonie',
+    headgearColor: '#283618',
+    hairStyle: 'buzzcut',
+    femaleHairStyle: 'ponytail',
+    torsoStyle: 'short_sleeve',
+    pantsStyle: 'cargo_long',
+    shoesStyle: 'combat_boots'
+  }
+};
+
+const BREACHER_BOT_PROFILE = {
+  name: 'LT. MERCER',
+  role: 'BREACHER',
+  get weapon() { return WEAPONS?.SHOTGUN; },
+  visuals: {
+    headgearStyle: 'marcus_bandana',
+    headgearColor: '#18181b',
+    hairStyle: 'short_military',
+    femaleHairStyle: 'bob_tactical',
+    torsoStyle: 'sleeveless',
+    pantsStyle: 'cargo_long',
+    shoesStyle: 'combat_boots'
+  }
+};
+
+export const BOT_CLASS_PROFILES = {
+  ASSAULT: ASSAULT_BOT_PROFILE,
+  RECON: RECON_BOT_PROFILE,
+  BREACHER: BREACHER_BOT_PROFILE,
+  // Wsteczne aliasy konfiguracji uzbrojenia (bez starych nazw klasowych)
+  STRIKER: ASSAULT_BOT_PROFILE,
+  RAPTOR: RECON_BOT_PROFILE,
+  ENFORCER: BREACHER_BOT_PROFILE
+};
+
+export const BOT_CALLSIGN_POOL = [
+  'SGT. VANCE',
+  'CPL. NOVA',
+  'LT. MERCER',
+  'SPEC. VALKYRIE',
+  'MAJ. TITAN',
+  'CPL. ASTRA',
+  'COL. HAVOC',
+  'PVT. VIPER',
+  'SPEC. GHOST',
+  'CAPT. KOWALSKI'
+];
+
 export const BOT_NAMES_BY_CLASS = {
-  RAPTOR: ['CPL. RAPTOR', 'CAPT. RAPTOR', 'WO. RAPTOR', 'PVT. RAPTOR', 'SPEC. RAPTOR'],
-  STRIKER: ['SGT. STRIKER', 'MAJ. STRIKER', 'LT. STRIKER', 'CPL. STRIKER', 'STAFF STRIKER'],
-  ENFORCER: ['LT. ENFORCER', 'COL. ENFORCER', 'GEN. ENFORCER', 'SGT. ENFORCER', 'CHIEF ENFORCER']
+  ASSAULT: BOT_CALLSIGN_POOL,
+  RECON: BOT_CALLSIGN_POOL,
+  BREACHER: BOT_CALLSIGN_POOL,
+  STRIKER: BOT_CALLSIGN_POOL,
+  RAPTOR: BOT_CALLSIGN_POOL,
+  ENFORCER: BOT_CALLSIGN_POOL
 };
 
 export const BOT_PROFILES = [
-  { name: 'SGT. STRIKER', classKey: 'STRIKER', get weapon() { return WEAPONS?.AK47; }, facing: -1, team: 'ORANGE' },
-  { name: 'CPL. RAPTOR', classKey: 'RAPTOR', get weapon() { return WEAPONS?.SNIPER; }, facing: -1, team: 'ORANGE' },
-  { name: 'LT. ENFORCER', classKey: 'ENFORCER', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' },
-  { name: 'PVT. VIPER', classKey: 'STRIKER', get weapon() { return WEAPONS?.AK47; }, facing: -1, team: 'ORANGE' },
-  { name: 'MAJ. TITAN', classKey: 'ENFORCER', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' },
-  { name: 'SPEC. GHOST', classKey: 'RAPTOR', get weapon() { return WEAPONS?.SNIPER; }, facing: -1, team: 'ORANGE' },
-  { name: 'COL. HAVOC', classKey: 'ENFORCER', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' }
+  { name: 'SGT. VANCE', role: 'ASSAULT', gender: 'male', get weapon() { return WEAPONS?.AK47; }, facing: -1, team: 'ORANGE' },
+  { name: 'CPL. NOVA', role: 'RECON', gender: 'female', get weapon() { return WEAPONS?.SNIPER; }, facing: -1, team: 'ORANGE' },
+  { name: 'LT. MERCER', role: 'BREACHER', gender: 'male', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' },
+  { name: 'SPEC. VALKYRIE', role: 'ASSAULT', gender: 'female', get weapon() { return WEAPONS?.AK47; }, facing: -1, team: 'ORANGE' },
+  { name: 'MAJ. TITAN', role: 'BREACHER', gender: 'male', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' },
+  { name: 'CPL. ASTRA', role: 'RECON', gender: 'female', get weapon() { return WEAPONS?.SNIPER; }, facing: -1, team: 'ORANGE' },
+  { name: 'COL. HAVOC', role: 'BREACHER', gender: 'male', get weapon() { return WEAPONS?.SHOTGUN; }, facing: 1, team: 'ORANGE' }
 ];
 
 /**

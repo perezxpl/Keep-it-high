@@ -377,7 +377,8 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
           wantsJetpack = true;
         }
 
-        if (isRaptor && diffCfg.kitingEnabled !== false && targetEnemy && !targetEnemy.isDead) {
+        const isDroppingDown = !!(brain && brain.verticalFlankMode === 'DROP_DOWN');
+        if (!isDroppingDown && isRaptor && diffCfg.kitingEnabled !== false && targetEnemy && !targetEnemy.isDead) {
           if (distToEnemy < 125 && !isUnderFigure) {
             bKeys.up = true;
             wantsJetpack = true;

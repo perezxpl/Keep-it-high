@@ -308,6 +308,43 @@ async function run() {
     const guestOpenReset = await guestOpenResetPromise;
     assert.strictEqual(guestOpenReset.botDifficulty, 'medium', 'Przelaczenie pokoju na otwarty musi zresetowac trudnosc do poziomu 2 (medium)');
 
+    console.log('--- 10. Walidacja i synchronizacja gender (male / female + fallback male) ---');
+    const genderHost = track(await connectClient({
+      type: 'CREATE_ROOM',
+      name: 'FemaleHost',
+      gender: 'FEMALE',
+      arenaId: 'ARENA_2',
+      gameMode: 'tdm',
+      visibility: 'private'
+    }));
+    assert.strictEqual(genderHost.firstMsg.players[0].gender, 'female');
+
+    const hostSeesBadGenderJoiner = waitForMessage(genderHost.ws, (m) => m.type === 'PLAYER_JOINED' && m.player?.name === 'FallbackGuest');
+    const genderGuest = track(await connectClient({
+      type: 'JOIN_ROOM',
+      code: genderHost.firstMsg.code,
+      name: 'FallbackGuest',
+      gender: 'invalid_gender_value'
+    }));
+    const joinedPacket = await hostSeesBadGenderJoiner;
+    assert.strictEqual(joinedPacket.player.gender, 'male', 'Niepoprawny gender musi zwalidowac sie do male');
+    const hostInGuestSummary = genderGuest.firstMsg.players.find((p) => p.name === 'FemaleHost');
+    const guestInGuestSummary = genderGuest.firstMsg.players.find((p) => p.name === 'FallbackGuest');
+    assert.strictEqual(hostInGuestSummary.gender, 'female');
+    assert.strictEqual(guestInGuestSummary.gender, 'male');
+
+    const guestSeesPState = waitForMessage(genderGuest.ws, (m) => m.type === 'p_state');
+    genderHost.ws.send(JSON.stringify({
+      type: 'p_state',
+      x: 500,
+      y: 420,
+      gender: 'invalid_override',
+      customVisuals: { gender: 'unknown' }
+    }));
+    const relayedPState = await guestSeesPState;
+    assert.strictEqual(relayedPState.gender, 'male', 'p_state relay musi sanitizowac nieznany gender do male');
+    assert.strictEqual(relayedPState.customVisuals.gender, 'male');
+
     console.log('\n[SUKCES] Wszystkie testy matchmakingu, kodow pokoi, widocznosci, trudnosci botow, JiP i limitu 6 graczy przeszly!');
   } finally {
     for (const s of sockets) {

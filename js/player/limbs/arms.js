@@ -173,12 +173,13 @@ export function drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpt
 export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCol, foreCol, isFront, visuals, armUpperLen = 14, armForeLen = 13, playerRef = null) {
   const v = visuals || DEFAULT_VISUALS;
   const isZombie = Boolean((playerRef && playerRef.isZombie) || (v && v.isZombieVisuals));
+  const isFemale = !isZombie && Boolean(v.isFemale || v.gender === 'female' || playerRef?.gender === 'female');
   const upperLen = armUpperLen || 14;
   const foreLen = armForeLen || 13;
-  const baseMuscle = v.muscleMult || 1.0;
+  const baseMuscle = (v.muscleMult || 1.0) * (isFemale ? 0.90 : 1.0);
   const isJuggernaut = Boolean(playerRef && playerRef.isJuggernaut && !isZombie);
   const muscle = isJuggernaut ? Math.max(baseMuscle * 1.28, 1.38) : baseMuscle;
-  const isSculpted = !!v.sculptedMuscles;
+  const isSculpted = !!v.sculptedMuscles && !isFemale;
 
   const armMaxHp = playerRef ? (playerRef.maxHp || 100) : 100;
   const armCurHp = playerRef ? Math.max(0, playerRef.hp ?? 100) : armMaxHp;

@@ -10,7 +10,7 @@ import {
   setCameraMouseScreenPos
 } from '../world.js';
 import {
-  player, initiatePlayerJump, startKickCharge, executeReleaseKick,
+  player, hasJetpackEquipped, initiatePlayerJump, startKickCharge, executeReleaseKick,
   prepareGrenadeThrow, releaseGrenadeThrow,
   prepareTomahawkThrow, releaseTomahawkThrow,
   prepareTacticalFlareThrow, releaseTacticalFlareThrow,
@@ -265,29 +265,23 @@ export function initKeyboardMouseHandlers({
       return;
     }
 
-    // Tryb wyboru klasy na arenie (Klawisze 1-3 natychmiast zatwierdzają i spawnują postać)
+    // Tryb wyboru operatora na arenie (Klawisze 1-2 wybierają płeć i spawnują postać)
     if (GAME_STATE.current === 'CLASS_SELECT' || GAME_STATE.current === GAME_STATES.CLASS_SELECT) {
       if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
         e.preventDefault();
         playUiClick();
-        selectPlayerClass(CLASSES.RAPTOR);
+        selectPlayerClass('male');
         return;
       } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
         e.preventDefault();
         playUiClick();
-        selectPlayerClass(CLASSES.STRIKER);
-        return;
-      } else if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
-        e.preventDefault();
-        playUiClick();
-        selectPlayerClass(CLASSES.ENFORCER);
+        selectPlayerClass('female');
         return;
       } else if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
         playUiClick();
-        const currentSelected = uiManager?.selectedClassId;
-        const cls = currentSelected ? (CLASSES[currentSelected] || CLASSES.RAPTOR) : CLASSES.RAPTOR;
-        selectPlayerClass(cls);
+        const currentGender = uiManager?.selectedGender || player?.gender || 'male';
+        selectPlayerClass(currentGender);
         return;
       } else if (e.code === 'Escape') {
         e.preventDefault();
@@ -416,38 +410,13 @@ export function initKeyboardMouseHandlers({
       const canCoyoteJump = ((player.coyoteTimer || 0) > 0 && !player.isJumping && (Math.abs(relVy) < 5.0 || player.onGround));
       const isAirborne = (!player.onGround && !canCoyoteJump) || player.isJumping;
 
-      if (player.currentClass?.id === 'ENFORCER' && isAirborne && (keys.down || keys.KeyS || keys.ArrowDown) && !player.isGroundSlamming) {
-        triggerEnforcerGroundSlam(player);
-      } else if (isAirborne && player.jetpackKeyNeutralized && (player.jetFuel || 0) > 0) {
+      if (hasJetpackEquipped(player) && isAirborne && player.jetpackKeyNeutralized && (player.jetFuel || 0) > 0) {
         // W POWIETRZU: uruchomienie jetpacka (tylko jeśli klawisz W został puszczony po wyskoku z ziemi)
         inputSession.isJetpackActive = true;
         player.isJetpacking = true;
         inputSession.jetpackAirborneSession = true;
       } else if (!player.isJumping) {
-        if (player.currentClass?.id === 'ENFORCER') {
-          const belt = player.blastBelt;
-          const isDownCombo = (belt && belt.downTapDetected && ((now - belt.downTapTime) <= 300)) ||
-            (inputSession.lastSPressTime && ((now - inputSession.lastSPressTime) <= 300)) ||
-            (player._lastDownPressTime && ((now - player._lastDownPressTime) <= 300));
-          if (belt) {
-            belt.downTapDetected = false;
-            belt.downTapTime = 0;
-          }
-          player.isJumpCharging = false;
-          player.jumpChargePower = 0;
-
-          if (isDownCombo) {
-            let curDirX = 0;
-            if (keys.left || keys.KeyA || keys.ArrowLeft) curDirX -= 1;
-            if (keys.right || keys.KeyD || keys.ArrowRight) curDirX += 1;
-            triggerEnforcerBlastJump(player, curDirX, spawnGrass);
-          } else {
-            initiatePlayerJump(player, spawnGrass);
-          }
-        } else {
-          // Dla pozostałych klas: normalny skok z podłoża
-          initiatePlayerJump(player, spawnGrass);
-        }
+        initiatePlayerJump(player, spawnGrass);
         player.jetpackKeyNeutralized = false; // Po wyskoku z ziemi wymagamy puszczenia klawisza W
       }
     }
@@ -515,9 +484,8 @@ export function initKeyboardMouseHandlers({
       teleportToDistance(BIOME_TELEPORT_TARGETS.HELL);
     }
 
-    if (e.code === 'Digit6' || e.code === 'Numpad6' || e.key === '6') devSetClass('RAPTOR');
-    else if (e.code === 'Digit7' || e.code === 'Numpad7' || e.key === '7') devSetClass('STRIKER');
-    else if (e.code === 'Digit8' || e.code === 'Numpad8' || e.key === '8') devSetClass('ENFORCER');
+    if (e.code === 'Digit6' || e.code === 'Numpad6' || e.key === '6') devSetClass('male');
+    else if (e.code === 'Digit7' || e.code === 'Numpad7' || e.key === '7') devSetClass('female');
 
     if (e.code === 'Backquote' || e.key === '`' || e.key === '~') toggleDevPanel();
     if (e.code === 'F6') {

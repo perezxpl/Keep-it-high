@@ -4,6 +4,7 @@
 
 import { solve2BoneIK, lerpAngle } from '../ik.js';
 import { DEFAULT_VISUALS } from '../hair.js';
+import { hasRocketBootsEquipped } from '../../classes/index.js';
 import { isPantsShorts, getPantsCamoType, getPantsPalette } from '../pants.js';
 import { getCamoPattern, drawCamoSplotches } from '../torso.js';
 import { drawBootCollarOverPants, drawFootwear } from '../shoes.js';
@@ -45,7 +46,8 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
     targetFootY = hipY + l1 + l2 - 4;
   }
 
-  const baseMuscle = v.muscleMult || 1.0;
+  const isFemale = !isZombie && Boolean(v.isFemale || v.gender === 'female' || playerRef?.gender === 'female');
+  const baseMuscle = (v.muscleMult || 1.0) * (isFemale ? 0.92 : 1.0);
   const isJuggernaut = Boolean(playerRef && playerRef.isJuggernaut && !isZombie);
   const muscle = isJuggernaut ? Math.max(baseMuscle * 1.28, 1.38) : baseMuscle;
   const isSculpted = !!v.sculptedMuscles;
@@ -640,9 +642,7 @@ export function drawFrontLegOnly(ctx, GROUND_Y, p) {
   const v = p._cachedVisuals || p.currentClass?.visuals || DEFAULT_VISUALS;
   v.jetFuel = p.jetFuel;
   v.jetMax = p.jetMax;
-  if (p.currentClass?.id === 'STRIKER') {
-    v.hasRocketBoots = true;
-  }
+  v.hasRocketBoots = !p.isZombie && (hasRocketBootsEquipped(p) || p.customVisuals?.hasRocketBoots === true);
 
   renderIKLeg(
     ctx,
