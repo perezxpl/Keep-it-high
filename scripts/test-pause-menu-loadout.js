@@ -10,6 +10,7 @@
 import assert from 'node:assert';
 
 globalThis.window = globalThis;
+globalThis.WebSocket = undefined;
 globalThis.addEventListener = () => {};
 globalThis.removeEventListener = () => {};
 globalThis.innerWidth = 1920;
@@ -595,6 +596,29 @@ async function run() {
   assert.ok(html.includes('MAD OPS'), 'index.html musi zawierac marke MAD OPS');
   assert.ok(!html.includes('MODERN MILITARY'), 'index.html nie moze juz zawierac starej nazwy MODERN MILITARY');
   assert.ok(!html.includes('KEEP IT HIGH'), 'index.html nie moze juz zawierac starej nazwy KEEP IT HIGH');
+
+  // TEST v9L: Komplet ikon MAD OPS i manifest.json w index.html
+  const expectedIconFiles = [
+    'assets/icons/favicon-32x32.png',
+    'assets/icons/favicon-16x16.png',
+    'assets/icons/apple-touch-icon.png',
+    'assets/icons/icon-512.png',
+    'assets/icons/icon-192.png'
+  ];
+  for (const relIcon of expectedIconFiles) {
+    assert.ok(fsMod.existsSync(relIcon), `Brak pliku ikony: ${relIcon}`);
+    assert.ok(fsMod.statSync(relIcon).size > 0, `Pusty plik ikony: ${relIcon}`);
+  }
+  assert.ok(html.includes('href="assets/icons/favicon-32x32.png?v=v9l_mad_ops_icon"'));
+  assert.ok(html.includes('href="assets/icons/favicon-16x16.png?v=v9l_mad_ops_icon"'));
+  assert.ok(html.includes('href="assets/icons/apple-touch-icon.png?v=v9l_mad_ops_icon"'));
+  assert.ok(html.includes('content="assets/icons/icon-512.png?v=v9l_mad_ops_icon"'));
+  assert.ok(html.includes('href="manifest.json?v=v9l_mad_ops_icon"'));
+  const manifestObj = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  assert.strictEqual(manifestObj.name, 'MAD OPS');
+  assert.strictEqual(manifestObj.short_name, 'MAD OPS');
+  assert.ok(Array.isArray(manifestObj.icons) && manifestObj.icons.some((i) => i.src === 'assets/icons/icon-192.png' && i.sizes === '192x192'));
+  assert.ok(Array.isArray(manifestObj.icons) && manifestObj.icons.some((i) => i.src === 'assets/icons/icon-512.png' && i.sizes === '512x512'));
 
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }

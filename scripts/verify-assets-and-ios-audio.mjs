@@ -92,8 +92,34 @@ function walkFiles(dir, extRegex, out = []) {
   return out;
 }
 
+const ALLOWED_ICON_PNGS = new Map([
+  ['assets/icons/favicon-16x16.png', [16, 16]],
+  ['assets/icons/favicon-32x32.png', [32, 32]],
+  ['assets/icons/apple-touch-icon.png', [180, 180]],
+  ['assets/icons/icon-192.png', [192, 192]],
+  ['assets/icons/icon-512.png', [512, 512]]
+]);
+
+function hasValidPngHeader(buf) {
+  return buf && buf.length >= 24
+    && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+    && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+}
+
 const assetsPngs = walkFiles(path.join(ROOT, 'assets'), /\.png$/i);
-assert.equal(assetsPngs.length, 0, `Expected 0 .png files in assets/, found: ${assetsPngs.length}`);
+const unexpectedPngs = assetsPngs.filter((f) => !ALLOWED_ICON_PNGS.has(path.relative(ROOT, f).replace(/\\/g, '/')));
+assert.equal(unexpectedPngs.length, 0, `Unexpected .png files in assets/: ${unexpectedPngs.map((f) => path.relative(ROOT, f)).join(', ')}`);
+
+for (const [relIcon, [expectedW, expectedH]] of ALLOWED_ICON_PNGS.entries()) {
+  const fullIcon = path.join(ROOT, relIcon);
+  assert.ok(fs.existsSync(fullIcon), `Missing required icon PNG: ${relIcon}`);
+  const buf = fs.readFileSync(fullIcon);
+  assert.ok(hasValidPngHeader(buf), `Invalid PNG header in ${relIcon}`);
+  const w = buf.readUInt32BE(16);
+  const h = buf.readUInt32BE(20);
+  assert.equal(w, expectedW, `Icon ${relIcon} width mismatch: expected ${expectedW}, got ${w}`);
+  assert.equal(h, expectedH, `Icon ${relIcon} height mismatch: expected ${expectedH}, got ${h}`);
+}
 
 const assetsWebps = walkFiles(path.join(ROOT, 'assets'), /\.webp$/i);
 for (const webpFile of assetsWebps) {
@@ -113,8 +139,12 @@ for (const f of codeFiles) {
   let m;
   while ((m = assetRefRegex.exec(txt)) !== null) {
     const raw = m[1];
-    assert.ok(!/\.(png|ogg)(\?|$)/i.test(raw), `Stale .png/.ogg asset reference in ${path.relative(ROOT, f)}: ${raw}`);
-    const rel = raw.split('?')[0].replace(/^\.\//, '');
+    const cleanRel = raw.split('?')[0].replace(/^\.\//, '').replace(/\\/g, '/');
+    assert.ok(!/\.ogg(\?|$)/i.test(raw), `Stale .ogg asset reference in ${path.relative(ROOT, f)}: ${raw}`);
+    if (/\.png(\?|$)/i.test(raw)) {
+      assert.ok(ALLOWED_ICON_PNGS.has(cleanRel), `Non-allowlisted .png asset reference in ${path.relative(ROOT, f)}: ${raw}`);
+    }
+    const rel = cleanRel;
     const full = path.join(ROOT, rel);
     assert.ok(fs.existsSync(full), `Dead asset reference in ${path.relative(ROOT, f)}: ${raw}`);
     assert.ok(fs.statSync(full).size > 0, `Empty asset file: ${full}`);

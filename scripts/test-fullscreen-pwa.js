@@ -258,7 +258,7 @@ async function run() {
     }
 
     const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
-    assert.ok(html.includes('<link rel="manifest" href="./manifest.json">'), 'index.html musi linkowac manifest.json');
+    assert.ok(/<link\s+rel="manifest"\s+href="\.?\/?manifest\.json(?:\?[^"]*)?"/.test(html), 'index.html musi linkowac manifest.json');
     assert.ok(html.includes('name="apple-mobile-web-app-capable" content="yes"'), 'Brak meta apple-mobile-web-app-capable');
     assert.ok(html.includes('name="mobile-web-app-capable" content="yes"'), 'Brak meta mobile-web-app-capable');
     assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style" content="black-translucent"'), 'Brak meta status-bar-style');
