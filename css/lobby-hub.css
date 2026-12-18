@@ -333,8 +333,6 @@
 #lobby-hero-preview-canvas {
   width: 100%;
   height: 100%;
-  max-width: 240px;
-  max-height: 260px;
   display: block;
 }
 
@@ -365,39 +363,94 @@
 
 .lobby-hero-name-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .lobby-hero-nick {
   font-family: 'Orbitron', monospace;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   color: #f8fafc;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .lobby-hero-rank {
   font-family: 'Rajdhani', monospace;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   color: #38bdf8;
   text-transform: uppercase;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.lobby-hero-loadout-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+.lobby-hero-hp {
   font-family: 'Rajdhani', monospace;
-  font-size: 12px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #86efac;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lobby-hero-loadout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: filter 0.14s ease;
+}
+
+.lobby-hero-loadout-grid:hover .lobby-loadout-cell,
+.lobby-hero-loadout-grid:focus-visible .lobby-loadout-cell {
+  border-color: rgba(0, 229, 255, 0.52);
+  background: rgba(14, 30, 52, 0.92);
+}
+
+.lobby-hero-loadout-grid:focus-visible {
+  outline: 1px solid rgba(0, 229, 255, 0.65);
+  outline-offset: 2px;
+}
+
+.lobby-loadout-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  min-width: 0;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.lobby-loadout-key {
+  font-family: 'Orbitron', monospace;
+  font-size: 8px;
   font-weight: 700;
-  color: #cbd5e1;
+  letter-spacing: 0.45px;
+  color: #64748b;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.lobby-loadout-val {
+  font-family: 'Rajdhani', monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lobby-hero-edit-btn {
@@ -1062,9 +1115,9 @@
   }
 
   .lobby-hero-col {
-    width: 176px;
-    padding: 7px;
-    gap: 6px;
+    width: 196px;
+    padding: 6px;
+    gap: 5px;
   }
 
   .lobby-hero-stage {
@@ -1072,24 +1125,43 @@
   }
 
   .lobby-hero-profile {
-    padding: 5px 7px;
+    padding: 4px 6px;
     gap: 3px;
+    flex-shrink: 0;
   }
 
   .lobby-hero-nick {
-    font-size: 11px;
+    font-size: 10px;
   }
 
   .lobby-hero-rank,
-  .lobby-hero-loadout-meta {
+  .lobby-hero-hp {
+    font-size: 9.5px;
+  }
+
+  .lobby-hero-loadout-grid {
+    gap: 3px;
+  }
+
+  .lobby-loadout-cell {
+    padding: 2.5px 5px;
+    gap: 0;
+  }
+
+  .lobby-loadout-key {
+    font-size: 7px;
+    letter-spacing: 0.35px;
+  }
+
+  .lobby-loadout-val {
     font-size: 10px;
   }
 
   .lobby-hero-edit-btn {
-    height: 25px;
+    height: 22px;
     font-size: 8.5px;
     letter-spacing: 0.5px;
-    margin-top: 2px;
+    margin-top: 1px;
   }
 
   .lobby-action-col {

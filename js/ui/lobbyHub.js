@@ -660,6 +660,21 @@ export function initLobbyHub(ui) {
       }
     });
   }
+  const openArmoryFromHero = () => {
+    playUiClick();
+    openLobbyTab('armory');
+  };
+  const heroLoadoutGrid = document.getElementById('lobby-hero-loadout-grid');
+  if (heroLoadoutGrid) {
+    heroLoadoutGrid.addEventListener('mouseenter', () => playUiHover());
+    heroLoadoutGrid.addEventListener('click', openArmoryFromHero);
+    heroLoadoutGrid.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openArmoryFromHero();
+      }
+    });
+  }
 
   // Zakladka 1: SZYBKI MECZ
   document.querySelectorAll('#lobby-quick-modes-grid .lobby-mode-card').forEach((card) => {

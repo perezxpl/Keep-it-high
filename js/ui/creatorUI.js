@@ -6,6 +6,7 @@ import { CLASSES } from '../classes/index.js';
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, setLocalPlayerCustomVisuals } from '../player/renderer.js';
 import { STORAGE_KEY_LOADOUT, getStoredLoadout, saveStoredLoadout, initPlayerLoadout } from '../loadout/state.js';
+import { syncPreviewCanvasSize } from './lobbyPreview.js';
 import {
   DEFAULT_GENDER_APPEARANCES,
   DEFAULT_OPERATOR_NICK,
@@ -528,9 +529,21 @@ export function drawCreatorPreviewFrame(ui) {
     }
   }
 
-  const cw = canvas.width;
-  const ch = canvas.height;
+  if (!ui._creatorCanvasSize) {
+    ui._creatorCanvasSize = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
+  }
+  const { cssW: cw, cssH: ch, dpr } = syncPreviewCanvasSize(canvas, ui._creatorCanvasSize);
+  if (typeof ctx.setTransform === 'function') {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   ctx.clearRect(0, 0, cw, ch);
+
+  const marginX = Math.max(8, cw * 0.06);
+  const marginY = Math.max(8, ch * 0.07);
+  const availW = Math.max(36, cw - marginX * 2);
+  const availH = Math.max(36, ch - marginY * 2);
+  const creatorScale = Math.max(0.75, Math.min(2.1, availW / 62, availH / 102));
+  const floorScreenY = Math.min(ch - marginY - 4, (ch * 0.5) + 41 * creatorScale);
 
   ctx.save();
   ctx.strokeStyle = 'rgba(0, 229, 255, 0.06)';
@@ -549,17 +562,17 @@ export function drawCreatorPreviewFrame(ui) {
     ctx.stroke();
   }
 
-  const floorScreenY = ch - 34;
   ctx.strokeStyle = 'rgba(16, 185, 129, 0.40)';
   ctx.lineWidth = 1.5;
+  const padX = Math.min(28, cw * 0.12);
   ctx.beginPath();
-  ctx.moveTo(28, floorScreenY);
-  ctx.lineTo(cw - 28, floorScreenY);
+  ctx.moveTo(padX, floorScreenY);
+  ctx.lineTo(cw - padX, floorScreenY);
   ctx.stroke();
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.beginPath();
-  ctx.ellipse(cw / 2, floorScreenY + 2, 26, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(cw / 2, floorScreenY + 2, 16 * creatorScale, 3.0 * creatorScale, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -587,7 +600,7 @@ export function drawCreatorPreviewFrame(ui) {
 
   ctx.save();
   ctx.translate(cw / 2, floorScreenY);
-  ctx.scale(1.65, 1.65);
+  ctx.scale(creatorScale, creatorScale);
   drawPlayer(ctx, 0, dummy);
   ctx.restore();
 }

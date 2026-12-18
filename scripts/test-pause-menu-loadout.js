@@ -264,7 +264,7 @@ async function run() {
   assert.ok(!lobbyTplSrc.includes('lobby-hero-class-pills'), 'Przelacznik plci musi byc usuniety z lewego panelu Lobby');
   assert.ok(!lobbyTplSrc.includes('data-op-gender'), 'Zbrojownia/Lobby nie moze zawierac przelacznika plci');
   assert.ok(lobbyTplSrc.includes('lobby-hero-edit-btn'), 'Lobby powinno udostepniac dyskretny przycisk EDYTUJ POSTAC');
-  assert.ok(lobbyTplSrc.includes('<span id="lobby-hero-class">100 HP</span>'), 'Lobby powinno pokazywac czysto 100 HP');
+  assert.ok(/id="lobby-hero-class">100 HP<\/span>/.test(lobbyTplSrc), 'Lobby powinno pokazywac czysto 100 HP');
   assert.ok(!pauseSrc.includes('data-pause-gender') && !pauseSrc.includes('pause-class-grid'), 'Menu Pauzy nie moze zawierac sekcji zmiany postaci/plci');
   assert.ok(!fsMod.existsSync('js/ui/classSelectModal.js'), 'classSelectModal.js musi byc usuniety');
   assert.ok(!mainSrc.includes('classSelectModal') && !mainSrc.includes("setGameState('CLASS_SELECT')"), 'main.js nie moze otwierac modalu wyboru postaci');
@@ -352,6 +352,88 @@ async function run() {
       assert.ok(Number.isFinite(subject.pose.torsoTilt) && Number.isFinite(subject.pose.headPitch), `Brak NaN w pozie ${subject.gender}/${facing}`);
     }
   }
+
+  console.log('--- TEST: Lobby Hub 4-slotowy ekwipunek, bron glowna i aspect 1:1 podgladu ---');
+  const { ensureLobbyHubDOM } = await import('../js/ui/lobbyTemplate.js');
+  const {
+    resolveLobbyHeroLoadout,
+    syncPreviewCanvasSize,
+    renderLobbyHeroPreviewWithDeps
+  } = await import('../js/ui/lobbyPreview.js');
+
+  let capturedShellHtml = '';
+  const fakeShell = {
+    tagName: 'DIV',
+    querySelector: () => null,
+    get innerHTML() { return capturedShellHtml; },
+    set innerHTML(v) { capturedShellHtml = String(v); }
+  };
+  const origGetByIdLobby = globalThis.document.getElementById;
+  try {
+    globalThis.document.getElementById = (id) => (id === 'screen-arena-select' ? fakeShell : null);
+    ensureLobbyHubDOM();
+  } finally {
+    globalThis.document.getElementById = origGetByIdLobby;
+  }
+  assert.ok(capturedShellHtml.includes('id="lobby-hero-loadout-grid"'), 'Brak siatki ekwipunku 2x2 w szablonie Lobby');
+  assert.ok(capturedShellHtml.includes('id="lobby-hero-weapon"'), 'Brak slotu broni glownej w Lobby');
+  assert.ok(capturedShellHtml.includes('id="lobby-hero-secondary"'), 'Brak slotu broni bocznej w Lobby');
+  assert.ok(capturedShellHtml.includes('id="lobby-hero-throwable"'), 'Brak slotu miotanego w Lobby');
+  assert.ok(capturedShellHtml.includes('id="lobby-hero-gadget"'), 'Brak slotu gadzetu w Lobby');
+  assert.ok(capturedShellHtml.includes('GŁÓWNA') && capturedShellHtml.includes('BOCZNA') && capturedShellHtml.includes('MIOTANE') && capturedShellHtml.includes('GADŻET'), 'Brak etykiet 4 slotow w Lobby');
+
+  // Test synchronizacji rozmiaru bufora 1:1 (np. 176x175 -> 176x246 przy dpr=1)
+  const fakeCanvas = {
+    width: 220,
+    height: 230,
+    clientWidth: 184,
+    clientHeight: 245,
+    parentElement: { clientWidth: 184, clientHeight: 245 },
+    getContext: () => dummyCtx
+  };
+  const sizeCache = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
+  const resizedInfo = syncPreviewCanvasSize(fakeCanvas, sizeCache);
+  assert.strictEqual(resizedInfo.resized, true);
+  assert.strictEqual(fakeCanvas.width, 184);
+  assert.strictEqual(fakeCanvas.height, 245);
+
+  // Test broni glownej nawet gdy activeSlotIndex wskazuje pistolet (1)
+  const mockPlayerPrimary = {
+    gender: 'male',
+    armoryLoadout: {
+      pocket1: { slots: ['SNIPER', 'REVOLVER', 'KNIFE'], activeSlotIndex: 1 },
+      pocket2: { throwables: ['MOLOTOV'], activeThrowableIndex: 0 }
+    }
+  };
+  const resolved = resolveLobbyHeroLoadout(mockPlayerPrimary);
+  assert.strictEqual(resolved.primaryId, 'SNIPER', 'Lobby musi wybierac bron glowna (slot 0)');
+  assert.strictEqual(resolved.secondaryId, 'REVOLVER', 'Lobby musi czytac bron boczna (slot 1)');
+  assert.strictEqual(resolved.throwableLabel, 'MOLOTOW', 'Lobby musi czytac miotane');
+  assert.strictEqual(resolved.gadgetLabel, 'JETPACK', 'Lobby musi pokazywac JETPACK');
+
+  const prevWinPlayer = globalThis.window.player;
+  const lobbyDomMap = new Map([
+    ['lobby-hero-preview-canvas', fakeCanvas],
+    ['lobby-hero-weapon', { textContent: '' }],
+    ['lobby-hero-secondary', { textContent: '' }],
+    ['lobby-hero-throwable', { textContent: '' }],
+    ['lobby-hero-gadget', { textContent: '' }]
+  ]);
+  const lobbyStateMock = { heroDummyPlayer: null, _heroCanvasSize: { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 } };
+  try {
+    globalThis.window.player = mockPlayerPrimary;
+    globalThis.document.getElementById = (id) => lobbyDomMap.get(id) || null;
+    renderLobbyHeroPreviewWithDeps({ selectedGender: 'male' }, lobbyStateMock, { CLASSES, drawPlayer });
+  } finally {
+    globalThis.window.player = prevWinPlayer;
+    globalThis.document.getElementById = origGetByIdLobby;
+  }
+  assert.strictEqual(lobbyStateMock.heroDummyPlayer?.currentWeapon?.id, 'SNIPER', 'Dummy w Lobby musi trzymac w rekach bron glowna (SNIPER)');
+  assert.strictEqual(lobbyStateMock.heroDummyPlayer?.loadout?.pocket1?.activeSlotIndex, 0, 'activeSlotIndex na dummy musi byc 0 (brak karabinu na plecach)');
+  assert.strictEqual(lobbyDomMap.get('lobby-hero-weapon').textContent, 'BARRETT .50');
+  assert.strictEqual(lobbyDomMap.get('lobby-hero-secondary').textContent, 'MAGNUM .44');
+  assert.strictEqual(lobbyDomMap.get('lobby-hero-throwable').textContent, 'MOLOTOW');
+  assert.strictEqual(lobbyDomMap.get('lobby-hero-gadget').textContent, 'JETPACK');
 
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }

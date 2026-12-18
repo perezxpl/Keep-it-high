@@ -161,10 +161,25 @@ export function ensureLobbyHubDOM() {
             <div class="lobby-hero-name-row">
               <span class="lobby-hero-nick" id="lobby-hero-nick">OPERATOR</span>
               <span class="lobby-hero-rank" id="lobby-hero-rank">SZEREGOWY</span>
+              <span class="lobby-hero-hp" id="lobby-hero-class">100 HP</span>
             </div>
-            <div class="lobby-hero-loadout-meta">
-              <span id="lobby-hero-class">100 HP</span>
-              <span id="lobby-hero-weapon">AK-47</span>
+            <div class="lobby-hero-loadout-grid" id="lobby-hero-loadout-grid" role="button" tabindex="0" title="Kliknij, aby przejść do Zbrojowni">
+              <div class="lobby-loadout-cell">
+                <span class="lobby-loadout-key">GŁÓWNA</span>
+                <span class="lobby-loadout-val" id="lobby-hero-weapon">AK-47</span>
+              </div>
+              <div class="lobby-loadout-cell">
+                <span class="lobby-loadout-key">BOCZNA</span>
+                <span class="lobby-loadout-val" id="lobby-hero-secondary">GLOCK 17</span>
+              </div>
+              <div class="lobby-loadout-cell">
+                <span class="lobby-loadout-key">MIOTANE</span>
+                <span class="lobby-loadout-val" id="lobby-hero-throwable">GRANAT</span>
+              </div>
+              <div class="lobby-loadout-cell">
+                <span class="lobby-loadout-key">GADŻET</span>
+                <span class="lobby-loadout-val" id="lobby-hero-gadget">JETPACK</span>
+              </div>
             </div>
             <button type="button" class="lobby-hero-edit-btn" id="lobby-hero-edit-btn">EDYTUJ POSTAĆ</button>
           </div>

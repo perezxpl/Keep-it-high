@@ -11,6 +11,113 @@ import { DEFAULT_GENDER_APPEARANCES, toGenderId } from './uiState.js';
 import { getPingTier } from '../network/ping.js';
 import { getEffectivePlayerNick } from './lobbyTemplate.js';
 
+const THROWABLE_LABELS = {
+  GRENADE: 'GRANAT',
+  MOLOTOV: 'MOLOTOW'
+};
+
+let _lobbyPreviewObserverBound = false;
+let _lobbyResizeObserver = null;
+let _observedStageEl = null;
+let _previewRefreshCallback = null;
+
+function formatEquipmentLabel(weaponObj, fallbackId) {
+  if (weaponObj && weaponObj.name) return String(weaponObj.name).toUpperCase();
+  const key = String(fallbackId || '').toUpperCase();
+  return THROWABLE_LABELS[key] || key || '-';
+}
+
+export function syncPreviewCanvasSize(canvas, sizeCache) {
+  if (!canvas) {
+    return { cw: 220, ch: 230, cssW: 220, cssH: 230, dpr: 1, resized: false };
+  }
+  const parent = canvas.parentElement;
+  const rawW = canvas.clientWidth || (parent ? parent.clientWidth : 0) || canvas.width || 220;
+  const rawH = canvas.clientHeight || (parent ? parent.clientHeight : 0) || canvas.height || 230;
+  const cssW = Math.max(1, Math.round(rawW));
+  const cssH = Math.max(1, Math.round(rawH));
+  const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
+  const targetW = Math.max(1, Math.round(cssW * dpr));
+  const targetH = Math.max(1, Math.round(cssH * dpr));
+  const cacheMismatch = !!(sizeCache && (sizeCache.cssW !== cssW || sizeCache.cssH !== cssH || sizeCache.dpr !== dpr));
+  const resized = canvas.width !== targetW || canvas.height !== targetH || cacheMismatch;
+
+  if (resized) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+    if (sizeCache) {
+      sizeCache.cssW = cssW;
+      sizeCache.cssH = cssH;
+      sizeCache.dpr = dpr;
+      sizeCache.cw = targetW;
+      sizeCache.ch = targetH;
+    }
+  }
+  return { cw: targetW, ch: targetH, cssW, cssH, dpr, resized };
+}
+
+export function ensureLobbyPreviewObservers(canvas, onResize) {
+  if (typeof onResize === 'function') {
+    _previewRefreshCallback = onResize;
+  }
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const trigger = () => {
+    if (typeof _previewRefreshCallback === 'function') {
+      _previewRefreshCallback();
+    }
+  };
+
+  if (typeof ResizeObserver === 'function' && canvas) {
+    const targetEl = canvas.parentElement || canvas;
+    if (!_lobbyResizeObserver) {
+      _lobbyResizeObserver = new ResizeObserver(trigger);
+    }
+    if (_observedStageEl !== targetEl) {
+      if (_observedStageEl) {
+        try { _lobbyResizeObserver.unobserve(_observedStageEl); } catch (_) {}
+      }
+      _observedStageEl = targetEl;
+      try { _lobbyResizeObserver.observe(targetEl); } catch (_) {}
+    }
+  }
+
+  if (!_lobbyPreviewObserverBound) {
+    _lobbyPreviewObserverBound = true;
+    window.addEventListener('resize', trigger);
+    document.addEventListener('fullscreenchange', trigger);
+    document.addEventListener('webkitfullscreenchange', trigger);
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+      window.visualViewport.addEventListener('resize', trigger);
+    }
+  }
+}
+
+export function resolveLobbyHeroLoadout(p) {
+  const armory = p?.armoryLoadout || getStoredLoadout();
+  const slots = armory?.pocket1?.slots || p?.loadout?.pocket1?.slots || ['AK47', 'GLOCK', 'KNIFE'];
+  const primaryId = slots[0] || 'AK47';
+  const secondaryId = slots[1] || 'GLOCK';
+  const meleeId = slots[2] || 'KNIFE';
+  const throwableId = (armory?.pocket2?.throwables && armory.pocket2.throwables[0])
+    || (p?.loadout?.pocket2?.throwables && p.loadout.pocket2.throwables[0])
+    || 'GRENADE';
+  const primaryObj = WEAPONS[primaryId] || WEAPONS.AK47 || null;
+  const secondaryObj = WEAPONS[secondaryId] || WEAPONS.GLOCK || null;
+  return {
+    primaryId,
+    secondaryId,
+    meleeId,
+    throwableId,
+    primaryObj,
+    secondaryObj,
+    primaryLabel: formatEquipmentLabel(primaryObj, primaryId),
+    secondaryLabel: formatEquipmentLabel(secondaryObj, secondaryId),
+    throwableLabel: THROWABLE_LABELS[String(throwableId).toUpperCase()] || formatEquipmentLabel(WEAPONS[throwableId], throwableId),
+    gadgetLabel: 'JETPACK'
+  };
+}
+
 export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPlayer }) {
   const canvas = document.getElementById('lobby-hero-preview-canvas');
   const p = (typeof window !== 'undefined' && window.player) ? window.player : null;
@@ -19,11 +126,7 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
 
   const nick = getEffectivePlayerNick();
   const rank = getCurrentRank(getPlayerXP());
-  const armory = p?.armoryLoadout || getStoredLoadout();
-  const slots = armory?.pocket1?.slots || p?.loadout?.pocket1?.slots || ['AK47', 'GLOCK', 'KNIFE'];
-  const activeSlotIdx = armory?.pocket1?.activeSlotIndex || 0;
-  const weaponId = slots[activeSlotIdx] || slots[0] || 'AK47';
-  const weaponObj = WEAPONS[weaponId] || WEAPONS.AK47 || null;
+  const loadoutInfo = resolveLobbyHeroLoadout(p);
 
   // Aktualizacja identyfikatorow i karty profilu
   const topNick = document.getElementById('lobby-topbar-nick');
@@ -37,35 +140,64 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   const heroRank = document.getElementById('lobby-hero-rank');
   const heroClass = document.getElementById('lobby-hero-class');
   const heroWeapon = document.getElementById('lobby-hero-weapon');
+  const heroSecondary = document.getElementById('lobby-hero-secondary');
+  const heroThrowable = document.getElementById('lobby-hero-throwable');
+  const heroGadget = document.getElementById('lobby-hero-gadget');
   if (heroNick) heroNick.textContent = nick.toUpperCase();
   if (heroRank) heroRank.textContent = rank.name.toUpperCase();
   if (heroClass) heroClass.textContent = `${classObj.stats?.hp || 100} HP`;
-  if (heroWeapon) heroWeapon.textContent = weaponObj ? (weaponObj.name || weaponObj.id) : weaponId;
+  if (heroWeapon) heroWeapon.textContent = loadoutInfo.primaryLabel;
+  if (heroSecondary) heroSecondary.textContent = loadoutInfo.secondaryLabel;
+  if (heroThrowable) heroThrowable.textContent = loadoutInfo.throwableLabel;
+  if (heroGadget) heroGadget.textContent = loadoutInfo.gadgetLabel;
 
   if (!canvas || typeof canvas.getContext !== 'function') return;
+  ensureLobbyPreviewObservers(canvas, () => {
+    renderLobbyHeroPreviewWithDeps(lobbyState._uiRef || ui, lobbyState, { CLASSES, drawPlayer });
+  });
+
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const cw = canvas.width || 220;
-  const ch = canvas.height || 230;
-  ctx.clearRect(0, 0, cw, ch);
+  if (!lobbyState._heroCanvasSize) {
+    lobbyState._heroCanvasSize = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
+  }
+  const { cssW, cssH, dpr } = syncPreviewCanvasSize(canvas, lobbyState._heroCanvasSize);
+
+  if (typeof ctx.setTransform === 'function') {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  // Jednolita skala (scaleX === scaleY) dla sylwetki z jetpackiem i bronia glowna w dloniach
+  const marginX = Math.max(8, cssW * 0.05);
+  const marginY = Math.max(8, cssH * 0.07);
+  const availW = Math.max(40, cssW - marginX * 2);
+  const availH = Math.max(40, cssH - marginY * 2);
+  const worldSpanW = loadoutInfo.primaryId === 'SNIPER' ? 116 : 106;
+  const worldSpanH = 102;
+  const heroScale = Math.max(0.75, Math.min(2.15, availW / worldSpanW, availH / worldSpanH));
+  const pivotOffsetX = (loadoutInfo.primaryId === 'SNIPER' ? 17 : 13) * heroScale;
+  const pivotX = (cssW * 0.5) - pivotOffsetX;
+  const floorY = Math.min(cssH - marginY - 4, (cssH * 0.5) + 41 * heroScale);
 
   // Siatka taktyczna i linia gruntu
   ctx.save();
   ctx.strokeStyle = 'rgba(0, 229, 255, 0.06)';
   ctx.lineWidth = 1;
-  for (let gx = 24; gx < cw; gx += 24) {
-    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, ch); ctx.stroke();
+  const gridStep = 24;
+  for (let gx = gridStep; gx < cssW; gx += gridStep) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, cssH); ctx.stroke();
   }
-  for (let gy = 24; gy < ch; gy += 24) {
-    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cw, gy); ctx.stroke();
+  for (let gy = gridStep; gy < cssH; gy += gridStep) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cssW, gy); ctx.stroke();
   }
-  const floorY = ch - 30;
+  const padX = Math.min(22, cssW * 0.1);
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
   ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(26, floorY); ctx.lineTo(cw - 26, floorY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(padX, floorY); ctx.lineTo(cssW - padX, floorY); ctx.stroke();
   ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
-  ctx.beginPath(); ctx.ellipse(cw / 2, floorY + 2, 28, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(pivotX, floorY + 2, 18 * heroScale, 3.2 * heroScale, 0, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
   const bodyDef = classObj.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
@@ -110,6 +242,10 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
       isJetpacking: false,
       hasHelmet: false,
       hasVest: false,
+      loadout: {
+        pocket1: { slots: ['AK47', 'GLOCK', 'KNIFE'], activeSlotIndex: 0 },
+        pocket2: { throwables: ['GRENADE'], activeThrowableIndex: 0 }
+      },
       pose: { initialized: false }
     };
   }
@@ -134,16 +270,22 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   dummy.burnTimer = 0;
   dummy.burnIntensity = 0;
   dummy.isAcidDying = false;
-  dummy.currentWeapon = weaponObj;
-  dummy.isHolstered = !weaponObj;
-  dummy.holsterWeight = weaponObj ? 0.0 : 1.0;
-  dummy.aimAngle = -0.04;
-  dummy.aimX = 120;
-  dummy.aimY = -36;
+  dummy.loadout.pocket1.slots[0] = loadoutInfo.primaryId;
+  dummy.loadout.pocket1.slots[1] = loadoutInfo.secondaryId;
+  dummy.loadout.pocket1.slots[2] = loadoutInfo.meleeId;
+  dummy.loadout.pocket1.activeSlotIndex = 0;
+  dummy.loadout.pocket2.throwables[0] = loadoutInfo.throwableId;
+  dummy.currentWeapon = loadoutInfo.primaryObj;
+  dummy.isHolstered = !loadoutInfo.primaryObj;
+  dummy.holsterWeight = loadoutInfo.primaryObj ? 0.0 : 1.0;
+  // Naturalna poza gotowosci: lekko opuszczona lufa broni glownej
+  dummy.aimAngle = 0.22;
+  dummy.aimX = Math.cos(dummy.aimAngle) * 140;
+  dummy.aimY = -36 + Math.sin(dummy.aimAngle) * 140;
 
   ctx.save();
-  ctx.translate(cw / 2, floorY);
-  ctx.scale(1.68, 1.68);
+  ctx.translate(pivotX, floorY);
+  ctx.scale(heroScale, heroScale);
   drawPlayer(ctx, 0, dummy);
   ctx.restore();
 }
