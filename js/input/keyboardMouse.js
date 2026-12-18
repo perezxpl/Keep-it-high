@@ -29,7 +29,6 @@ import {
 } from '../network.js';
 import { rightStick, pockets, handleMeleeButtonPress } from '../mobileControls.js';
 import { uiManager, playUiClick, playUiPause, playUiResume } from '../uiManager.js';
-import { getHoveredClassCard, isClassSelectBackClicked } from '../ui/classSelectModal.js';
 import {
   editorState,
   updateEditorPaletteHighlight,
@@ -228,15 +227,16 @@ export function initKeyboardMouseHandlers({
       } else if (GAME_STATE.current === 'PAUSED') {
         playUiResume();
         setGameState('PLAYING');
-      } else if (GAME_STATE.current === 'SETTINGS' || GAME_STATE.current === 'CREATOR') {
+      } else if (GAME_STATE.current === 'SETTINGS') {
+        playUiClick();
+        setGameState(GAME_STATE.previous || 'MENU');
+      } else if (GAME_STATE.current === 'CREATOR') {
+        if (uiManager && uiManager.isOnboardingActive) return;
         playUiClick();
         setGameState(GAME_STATE.previous || 'MENU');
       } else if (GAME_STATE.current === 'ARENA_SELECT') {
         playUiClick();
         setGameState('MENU');
-      } else if (GAME_STATE.current === 'CLASS_SELECT') {
-        playUiClick();
-        setGameState('ARENA_SELECT');
       }
       return;
     }
@@ -244,12 +244,16 @@ export function initKeyboardMouseHandlers({
     const activeTag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
     const isTypingInInput = (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || !!(e.target && e.target.isContentEditable));
 
-    // Obsługa klawiszy w Menu Głównym (Start: Spacja / Enter otwiera Lobby Hub)
+    // Obsługa klawiszy w Menu Głównym (Start: Spacja / Enter uruchamia onboarding lub Lobby Hub)
     if (GAME_STATE.current === 'MENU') {
       if (!isTypingInInput && (e.code === 'Space' || e.code === 'Enter')) {
         e.preventDefault();
         playUiClick();
-        setGameState('ARENA_SELECT');
+        if (uiManager?.callbacks && typeof uiManager.callbacks.onStartGame === 'function') {
+          uiManager.callbacks.onStartGame();
+        } else {
+          setGameState('ARENA_SELECT');
+        }
         return;
       }
       return; // Blokada pozostałych klawiszy gry w Menu
@@ -262,33 +266,6 @@ export function initKeyboardMouseHandlers({
 
     // Blokada klawiszy gry gdy gra jest wstrzymana, w ustawieniach lub w kreatorze
     if (GAME_STATE.current === 'PAUSED' || GAME_STATE.current === 'SETTINGS' || GAME_STATE.current === 'CREATOR') {
-      return;
-    }
-
-    // Tryb wyboru operatora na arenie (Klawisze 1-2 wybierają płeć i spawnują postać)
-    if (GAME_STATE.current === 'CLASS_SELECT' || GAME_STATE.current === GAME_STATES.CLASS_SELECT) {
-      if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
-        e.preventDefault();
-        playUiClick();
-        selectPlayerClass('male');
-        return;
-      } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
-        e.preventDefault();
-        playUiClick();
-        selectPlayerClass('female');
-        return;
-      } else if (e.code === 'Space' || e.code === 'Enter') {
-        e.preventDefault();
-        playUiClick();
-        const currentGender = uiManager?.selectedGender || player?.gender || 'male';
-        selectPlayerClass(currentGender);
-        return;
-      } else if (e.code === 'Escape') {
-        e.preventDefault();
-        playUiClick();
-        setGameState('MENU');
-        return;
-      }
       return;
     }
 
@@ -633,12 +610,6 @@ export function initKeyboardMouseHandlers({
     mouseState.screenY = e.clientY;
     setCameraMouseScreenPos(e.clientX, e.clientY);
 
-    if (GAME_STATE.current === 'CLASS_SELECT' || GAME_STATE.current === GAME_STATES.CLASS_SELECT) {
-      const isBack = isClassSelectBackClicked(mouseState.screenX, mouseState.screenY);
-      const card = getHoveredClassCard(mouseState.screenX, mouseState.screenY);
-      canvas.style.cursor = (isBack || card) ? 'pointer' : 'default';
-    }
-
     const isDmEnded = (deathmatchState.matchEnded && deathmatchState.endCelebrationTimer > 0);
     if (isDmEnded) {
       const b = deathmatchState.returnButtonBounds;
@@ -677,21 +648,6 @@ export function initKeyboardMouseHandlers({
 
   canvas.addEventListener('touchstart', (e) => {
     if (GAME_STATE.current !== 'PLAYING') {
-      if ((GAME_STATE.current === 'CLASS_SELECT' || GAME_STATE.current === GAME_STATES.CLASS_SELECT) && e.touches && e.touches[0]) {
-        const touch = e.touches[0];
-        if (isClassSelectBackClicked(touch.clientX, touch.clientY)) {
-          e.preventDefault();
-          playUiClick();
-          setGameState(GAME_STATE.previous === 'PLAYING' ? 'PLAYING' : 'ARENA_SELECT');
-          return;
-        }
-        const card = getHoveredClassCard(touch.clientX, touch.clientY);
-        if (card) {
-          e.preventDefault();
-          playUiClick();
-          selectPlayerClass(card.id);
-        }
-      }
       return;
     }
   }, { passive: false });
@@ -704,18 +660,6 @@ export function initKeyboardMouseHandlers({
     setCameraMouseScreenPos(e.clientX, e.clientY);
 
     if (GAME_STATE.current !== 'PLAYING') {
-      if ((GAME_STATE.current === 'CLASS_SELECT' || GAME_STATE.current === GAME_STATES.CLASS_SELECT) && e.button === 0) {
-        if (isClassSelectBackClicked(e.clientX, e.clientY)) {
-          playUiClick();
-          setGameState(GAME_STATE.previous === 'PLAYING' ? 'PLAYING' : 'ARENA_SELECT');
-          return;
-        }
-        const card = getHoveredClassCard(e.clientX, e.clientY);
-        if (card) {
-          playUiClick();
-          selectPlayerClass(card.id);
-        }
-      }
       return;
     }
 

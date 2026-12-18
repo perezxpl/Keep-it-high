@@ -31,7 +31,7 @@ import { openRanksModal } from './ranksUI.js';
 import { saveSettings, syncFormControls } from './settingsUI.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorGenderEditor, stopCreatorPreview } from './creatorUI.js';
-import { selectBriefingOperator, syncDeathmatchUI, updateMainMenuOperatorPreview } from './briefingUI.js';
+import { syncDeathmatchUI, updateMainMenuOperatorPreview } from './briefingUI.js';
 import { toggleFullscreen, syncFullscreenButtonsUI } from './fullscreen.js';
 import { networkState } from '../network/state.js';
 import { hostRoom, joinRoom, disconnectNetwork } from '../network/peerSession.js';
@@ -639,18 +639,27 @@ export function initLobbyHub(ui) {
     });
   }
 
-  // Wybor operatora z lewej kolumny i Zbrojowni
-  document.querySelectorAll('.lobby-op-chip').forEach((btn) => {
-    btn.addEventListener('mouseenter', () => playUiHover());
-    btn.addEventListener('click', () => {
-      const cls = btn.dataset.opGender;
-      if (!cls) return;
-      playUiClick();
-      selectBriefingOperator(ui, cls);
-      renderLobbyHeroPreview(ui);
-  syncFullscreenButtonsUI();
+  // Otwieranie Kreatora Postaci z lewej kolumny (przycisk lub klikniecie w podglad)
+  const openCreatorFromHero = () => {
+    playUiClick();
+    openLobbyTab('creator');
+  };
+  const heroEditBtn = document.getElementById('lobby-hero-edit-btn');
+  if (heroEditBtn) {
+    heroEditBtn.addEventListener('mouseenter', () => playUiHover());
+    heroEditBtn.addEventListener('click', openCreatorFromHero);
+  }
+  const heroStage = document.getElementById('lobby-hero-stage');
+  if (heroStage) {
+    heroStage.addEventListener('mouseenter', () => playUiHover());
+    heroStage.addEventListener('click', openCreatorFromHero);
+    heroStage.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openCreatorFromHero();
+      }
     });
-  });
+  }
 
   // Zakladka 1: SZYBKI MECZ
   document.querySelectorAll('#lobby-quick-modes-grid .lobby-mode-card').forEach((card) => {

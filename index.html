@@ -102,7 +102,7 @@
       "./js/input.js": "./js/input.js?v=v134_striker_mobile_air_dash_flames_spread",
       "./js/input/gamepad.js": "./js/input/gamepad.js?v=v531_weapon_swap_prompt_and_a2_fixes",
       "./js/input/index.js": "./js/input/index.js?v=v531_weapon_swap_prompt_and_a2_fixes",
-      "./js/input/keyboardMouse.js": "./js/input/keyboardMouse.js?v=v9a2_gender_ui",
+      "./js/input/keyboardMouse.js": "./js/input/keyboardMouse.js?v=v9c_onboarding_no_fighter_select",
       "./js/input/playerController.js": "./js/input/playerController.js?v=v604_melee_turn_vtol_drone_chimney_fix",
       "./js/input/touchHandlers.js": "./js/input/touchHandlers.js?v=v615_arena2_layers_editor",
       "./js/killstreaks/carePackage.js": "./js/killstreaks/carePackage.js?v=v605_bot_ai_brain_and_private_diff",
@@ -128,7 +128,7 @@
       "./js/loadout/logic.js": "./js/loadout/logic.js?v=v603_tactical_flare_vtol",
       "./js/loadout/state.js": "./js/loadout/state.js?v=v9a2_gender_ui",
       "./js/loadout/weaponPreviews.js": "./js/loadout/weaponPreviews.js?v=v515_minigun_hd_sprite_and_ammo_belt",
-      "./js/main.js": "./js/main.js?v=v9a2_gender_ui",
+      "./js/main.js": "./js/main.js?v=v9c_onboarding_no_fighter_select",
       "./js/menuShowcase.js": "./js/menuShowcase.js?v=v614_arena2_steel_gantries",
       "./js/menuFight/index.js": "./js/menuFight/index.js?v=v514_minigun_360_straight_heat_smoke",
       "./js/menuFight/logic.js": "./js/menuFight/logic.js?v=v430_menu_dynamic_battleground",
@@ -191,18 +191,17 @@
       "./js/projectiles.js": "./js/projectiles.js?v=v597_grenade_half_fuse_and_touch_pickup",
       "./js/projectiles/grenade.js": "./js/projectiles/grenade.js?v=v597_grenade_half_fuse_and_touch_pickup",
       "./js/renderer.js": "./js/renderer.js?v=v578_universal_collision_editor_and_dev_panel",
-      "./js/ui/classSelectModal.js": "./js/ui/classSelectModal.js?v=v9b_clean_gender_ui",
       "./js/ui/combatFeed.js": "./js/ui/combatFeed.js?v=v457_fix_fire_blur_and_zombie_ghost_hitbox",
       "./js/ui/fullscreen.js": "./js/ui/fullscreen.js?v=v551_auto_landscape_fullscreen_pwa",
       "./js/ui/hudCanvas.js": "./js/ui/hudCanvas.js?v=v597_grenade_half_fuse_and_touch_pickup",
-      "./js/ui/lobbyHub.js": "./js/ui/lobbyHub.js?v=v9b_clean_gender_ui",
-      "./js/ui/lobbyPreview.js": "./js/ui/lobbyPreview.js?v=v9b_clean_gender_ui",
-      "./js/ui/lobbyTemplate.js": "./js/ui/lobbyTemplate.js?v=v9b_clean_gender_ui",
+      "./js/ui/lobbyHub.js": "./js/ui/lobbyHub.js?v=v9c_onboarding_no_fighter_select",
+      "./js/ui/lobbyPreview.js": "./js/ui/lobbyPreview.js?v=v9c_onboarding_no_fighter_select",
+      "./js/ui/lobbyTemplate.js": "./js/ui/lobbyTemplate.js?v=v9c_onboarding_no_fighter_select",
       "./js/ui/mobileTopHud.js": "./js/ui/mobileTopHud.js?v=v540_cod_killstreak_loadout_selector",
-      "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v9b_clean_gender_ui",
+      "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v9c_onboarding_no_fighter_select",
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v388_military_rank_spritesheet",
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v388_military_rank_spritesheet",
-      "./js/uiManager.js": "./js/uiManager.js?v=v9a2_gender_ui",
+      "./js/uiManager.js": "./js/uiManager.js?v=v9c_onboarding_no_fighter_select",
       "./js/weapons.js": "./js/weapons.js?v=v604_melee_turn_vtol_drone_chimney_fix",
       "./js/weapons/armorBallistics.js": "./js/weapons/armorBallistics.js?v=v540_cod_killstreak_loadout_selector",
       "./js/weapons/bulletRenderer.js": "./js/weapons/bulletRenderer.js?v=v584_sleek_supersonic_needles",
@@ -230,11 +229,11 @@
   <link rel="stylesheet" href="./css/menu.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/menu-hub.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/briefing.css?v=v540_cod_killstreak_loadout_selector">
-  <link rel="stylesheet" href="./css/lobby-hub.css?v=v9b_clean_gender_ui">
+  <link rel="stylesheet" href="./css/lobby-hub.css?v=v9c_onboarding_no_fighter_select">
   <link rel="stylesheet" href="./css/settings.css?v=v540_cod_killstreak_loadout_selector">
-  <link rel="stylesheet" href="./css/creator.css?v=v9b_clean_gender_ui">
+  <link rel="stylesheet" href="./css/creator.css?v=v9c_onboarding_no_fighter_select">
   <link rel="stylesheet" href="./css/pause-mp.css?v=v609_top_bar_gpu_compositor_fix">
-  <link rel="stylesheet" href="./css/pause-menu.css?v=v9b_clean_gender_ui">
+  <link rel="stylesheet" href="./css/pause-menu.css?v=v9c_onboarding_no_fighter_select">
   <link rel="stylesheet" href="./css/ranks.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/armory.css?v=v540_cod_killstreak_loadout_selector">
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -1195,6 +1194,18 @@
                 <div class="creator-preview-frame">
                   <canvas id="creator-preview-canvas" width="200" height="220"></canvas>
                 </div>
+                <div class="creator-nick-box">
+                  <label class="creator-nick-label" for="creator-nick-input">NAZWA OPERATORA</label>
+                  <input
+                    type="text"
+                    id="creator-nick-input"
+                    class="creator-nick-input"
+                    maxlength="14"
+                    placeholder="OPERATOR"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </div>
               </div>
 
               <!-- Prawa kolumna: Panel zakładek edycji wyglądu -->
@@ -1438,6 +1449,6 @@
     </button>
   </div>
 
-  <script type="module" src="./js/main.js?v=v545_unified_overscroll_mask_frame"></script>
+  <script type="module" src="./js/main.js?v=v9c_onboarding_no_fighter_select"></script>
 </body>
 </html>

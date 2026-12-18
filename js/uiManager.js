@@ -13,7 +13,9 @@ import {
 import {
   DEFAULT_GENDER_APPEARANCES,
   createInitialUiState,
-  bindQuickTap
+  bindQuickTap,
+  shouldStartOnboarding,
+  hasAutoStartUrlParams
 } from './ui/uiState.js';
 import {
   updateMenuRankDisplay,
@@ -87,6 +89,8 @@ import {
   selectGender,
   updatePersonalGearTabUI,
   openCreatorGenderEditor,
+  syncCreatorOnboardingModeUI,
+  completeOnboarding,
   switchCreatorGender,
   renderCurrentCreatorTabTiles,
   switchCreatorTab,
@@ -97,6 +101,7 @@ import {
 } from './ui/creatorUI.js';
 import {
   syncUI,
+  syncMainMenuOnboardingUI,
   bindMenuAndPauseDOM,
   bindArmoryDOM
 } from './ui/screenRouter.js';
@@ -131,6 +136,7 @@ export const uiManager = {
     this.applyAppearance();
     this.updateMenuRankDisplay();
     this.updateMainMenuOperatorPreview();
+    this.syncMainMenuOnboardingUI();
     this.isInitialized = true;
   },
 
@@ -177,6 +183,11 @@ export const uiManager = {
 
   // Routing widoków UI i podpinanie DOM
   syncUI(gameState) { return syncUI(this, gameState); },
+  syncMainMenuOnboardingUI() { return syncMainMenuOnboardingUI(this); },
+  shouldStartOnboarding(search) { return shouldStartOnboarding(this, search); },
+  hasAutoStartUrlParams(search) { return hasAutoStartUrlParams(search); },
+  completeOnboarding(opts) { return completeOnboarding(this, opts); },
+  syncCreatorOnboardingModeUI() { return syncCreatorOnboardingModeUI(this); },
   openLobbyTab(tabId = 'quick', options = {}) { return openLobbyTab(tabId, options); },
   syncLobbyHubUI() { return syncLobbyHubUI(this); },
   isRoomSessionActive() { return isRoomSessionActive(); },

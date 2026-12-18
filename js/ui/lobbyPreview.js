@@ -42,12 +42,6 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   if (heroClass) heroClass.textContent = `${classObj.stats?.hp || 100} HP`;
   if (heroWeapon) heroWeapon.textContent = weaponObj ? (weaponObj.name || weaponObj.id) : weaponId;
 
-  document.querySelectorAll('.lobby-op-chip').forEach((btn) => {
-    const active = btn.dataset.opGender === genderId;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
-
   if (!canvas || typeof canvas.getContext !== 'function') return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;

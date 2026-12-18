@@ -329,7 +329,7 @@
   font-size: 13px;
 }
 
-/* --- ZAKŁADKA 2: KLASA I BROŃ (OD NASTĘPNEGO RESPAWNU) --- */
+/* --- ZAKŁADKA 2: UZBROJENIE (OD NASTĘPNEGO RESPAWNU) --- */
 .pause-loadout-banner {
   display: flex;
   flex-direction: column;
@@ -372,68 +372,6 @@
   font-weight: 800;
   color: #94a3b8;
   letter-spacing: 0.7px;
-}
-
-.pause-class-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.pause-class-card {
-  appearance: none;
-  -webkit-appearance: none;
-  padding: 10px 12px;
-  min-height: 44px;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.8);
-  color: #94a3b8;
-  text-align: center;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s ease;
-}
-
-.pause-class-card .gender-icon {
-  display: block;
-  pointer-events: none;
-}
-
-.pause-class-card:hover {
-  color: #f8fafc;
-  border-color: rgba(0, 229, 255, 0.55);
-}
-
-.pause-class-card.active {
-  color: #00e5ff;
-  border-color: #00e5ff;
-  background: rgba(14, 116, 144, 0.34);
-  box-shadow: 0 0 12px rgba(0, 229, 255, 0.22);
-}
-
-.pause-class-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-family: 'Orbitron', monospace;
-  font-size: 11px;
-}
-
-.pause-class-top span {
-  font-size: 9.5px;
-  color: #4ade80;
-  font-weight: 700;
-}
-
-.pause-class-tag {
-  font-family: 'Rajdhani', monospace;
-  font-size: 11px;
-  font-weight: 700;
-  color: #94a3b8;
 }
 
 .pause-loadout-weapons-grid {
@@ -617,10 +555,6 @@
   .pause-loadout-weapons-grid {
     grid-template-columns: 1fr;
     gap: 6px;
-  }
-
-  .pause-class-card {
-    padding: 5px 7px;
   }
 
   .pause-footer-actions {

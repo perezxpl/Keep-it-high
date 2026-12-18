@@ -182,8 +182,39 @@ async function run() {
   assert.strictEqual(localP.currentWeapon.id, 'SNIPER', 'Po respawnie w rekach jest nowa bron glowna');
   assert.strictEqual(getPendingMatchLoadout(localP), null, 'Po respawnie pendingMatchLoadout musi zostac wyczyszczony');
 
-  console.log('--- TEST 4: Migracja starego zapisu klas (RAPTOR/STRIKER/ENFORCER) do modelu gender ---');
-  const { loadAppearance, selectGender } = await import('../js/ui/creatorUI.js');
+  console.log('--- TEST 4: Migracja starego zapisu klas (RAPTOR/STRIKER/ENFORCER) do modelu gender + onboarding ---');
+  const { loadAppearance, selectGender, completeOnboarding } = await import('../js/ui/creatorUI.js');
+  const {
+    ONBOARDING_COMPLETED_STORAGE_KEY,
+    shouldStartOnboarding,
+    resolveOnboardingCompleted
+  } = await import('../js/ui/uiState.js');
+
+  // 4A. Nowy gracz (czysty localStorage) musi trafic do onboardingu i nie moze zasmiecac storage przed potwierdzeniem
+  storage.clear();
+  const newPlayerUi = { genderAppearances: null, selectedGender: 'male', activeCreatorGender: 'male' };
+  loadAppearance(newPlayerUi);
+  assert.strictEqual(newPlayerUi.onboardingCompleted, false, 'Nowy gracz musi miec onboardingCompleted=false');
+  assert.strictEqual(shouldStartOnboarding(newPlayerUi, ''), true, 'Nowy gracz jest kierowany do onboardingu w Kreatorze');
+  assert.strictEqual(storage.has('keep_it_high_gender_appearances_v1'), false, 'loadAppearance nie moze zapisywac danych dla nowego gracza przed potwierdzeniem');
+  assert.strictEqual(shouldStartOnboarding(newPlayerUi, '?autostart=STRIKER'), false, '?autostart= musi omijac onboarding');
+  assert.strictEqual(shouldStartOnboarding(newPlayerUi, '?aiTest=1'), false, '?aiTest=1 musi omijac onboarding');
+  assert.strictEqual(shouldStartOnboarding(newPlayerUi, '?room=ABCD'), false, '?room= musi omijac onboarding');
+
+  // W trakcie onboardingu zmiana plci nie zapisuje sie przed potwierdzeniem
+  newPlayerUi.isOnboardingActive = true;
+  selectGender(newPlayerUi, 'female');
+  assert.strictEqual(storage.has('keep_it_high_gender_v1'), false, 'Przed zatwierdzeniem onboarding nie zapisuje plci');
+  const onboardingResult = completeOnboarding(newPlayerUi, { nickOverride: '   ' });
+  assert.strictEqual(onboardingResult.nick, 'OPERATOR', 'Pusty nick musi miec bezpieczny fallback OPERATOR');
+  assert.strictEqual(onboardingResult.gender, 'female');
+  assert.strictEqual(newPlayerUi.onboardingCompleted, true);
+  assert.strictEqual(newPlayerUi.isOnboardingActive, false);
+  assert.strictEqual(storage.get(ONBOARDING_COMPLETED_STORAGE_KEY), '1');
+  assert.strictEqual(storage.get('keep_it_high_gender_v1'), 'female');
+  assert.ok(storage.has('keep_it_high_loadout'), 'Onboarding musi zapewnic domyslny zestaw startowy broni');
+
+  // 4B. Migracja powracajacego gracza ze starym zapisem klas (RAPTOR/STRIKER/ENFORCER)
   storage.clear();
   storage.set('keep_it_high_class_appearances_v1', JSON.stringify({
     STRIKER: { hairStyle: 'mohawk', torsoColor: '#123456' },
@@ -192,6 +223,9 @@ async function run() {
   }));
   const fakeUi = { genderAppearances: null, selectedGender: 'ENFORCER', activeCreatorGender: 'ENFORCER' };
   loadAppearance(fakeUi);
+  assert.strictEqual(fakeUi.onboardingCompleted, true, 'Powracajacy gracz ze starym zapisem jest automatycznie zmigrowany');
+  assert.strictEqual(shouldStartOnboarding(fakeUi, ''), false, 'Zmigrowany gracz wchodzi prosto do Lobby');
+  assert.strictEqual(storage.get(ONBOARDING_COMPLETED_STORAGE_KEY), '1');
   assert.strictEqual(fakeUi.selectedGender, 'male', 'Stary zapis bez plci migruje do male');
   assert.strictEqual(fakeUi.genderAppearances.male.hairStyle, 'mohawk', 'Wyglad dawnego STRIKER trafia do profilu male');
   assert.strictEqual(fakeUi.genderAppearances.male.torsoColor, '#123456');
@@ -202,29 +236,43 @@ async function run() {
   const reloaded = { genderAppearances: null };
   loadAppearance(reloaded);
   assert.strictEqual(reloaded.selectedGender, 'female', 'Zapisana plec odtwarzana po ponownym wczytaniu');
+  assert.strictEqual(resolveOnboardingCompleted(), true);
 
-  console.log('--- TEST 5: Czyste UI plci (SVG bez podpisow tekstowych), ukrycie Zarostu dla female i spojnosc renderera ---');
+  console.log('--- TEST 5: Przelacznik plci SVG WYLACZNIE w Kreatorze, brak wyboru postaci w Lobby/Pauzie/starcie ---');
   const fsMod = await import('node:fs');
   const lobbyTplSrc = fsMod.readFileSync('js/ui/lobbyTemplate.js', 'utf8');
+  const lobbyHubSrc = fsMod.readFileSync('js/ui/lobbyHub.js', 'utf8');
   const pauseSrc = fsMod.readFileSync('js/ui/pauseMenu.js', 'utf8');
-  const modalSrc = fsMod.readFileSync('js/ui/classSelectModal.js', 'utf8');
   const indexSrc = fsMod.readFileSync('index.html', 'utf8');
   const briefingSrc = fsMod.readFileSync('js/ui/briefingUI.js', 'utf8');
   const lobbyPrevSrc = fsMod.readFileSync('js/ui/lobbyPreview.js', 'utf8');
+  const mainSrc = fsMod.readFileSync('js/main.js', 'utf8');
+  const kmSrc = fsMod.readFileSync('js/input/keyboardMouse.js', 'utf8');
+  const routerSrc = fsMod.readFileSync('js/ui/screenRouter.js', 'utf8');
 
   for (const [label, src] of [
     ['lobbyTemplate.js', lobbyTplSrc],
+    ['lobbyHub.js', lobbyHubSrc],
     ['lobbyPreview.js', lobbyPrevSrc],
     ['pauseMenu.js', pauseSrc],
-    ['classSelectModal.js', modalSrc],
     ['briefingUI.js', briefingSrc]
   ]) {
     assert.ok(!/MĘŻCZYZNA|KOBIETA|MEZCZYZNA/.test(src), `${label} nie moze zawierac etykiet tekstowych plci`);
     assert.ok(!/[\u2640\u2642]/.test(src), `${label} nie moze zawierac znakow Unicode plci`);
   }
   assert.ok(!lobbyTplSrc.includes('lobby-hero-stage-badge'), 'Gornoboczne badge nad podgladem lobby musi byc usuniete');
+  assert.ok(!lobbyTplSrc.includes('lobby-hero-class-pills'), 'Przelacznik plci musi byc usuniety z lewego panelu Lobby');
+  assert.ok(!lobbyTplSrc.includes('data-op-gender'), 'Zbrojownia/Lobby nie moze zawierac przelacznika plci');
+  assert.ok(lobbyTplSrc.includes('lobby-hero-edit-btn'), 'Lobby powinno udostepniac dyskretny przycisk EDYTUJ POSTAC');
   assert.ok(lobbyTplSrc.includes('<span id="lobby-hero-class">100 HP</span>'), 'Lobby powinno pokazywac czysto 100 HP');
-  assert.ok(indexSrc.includes('data-creator-gender="male"') && indexSrc.includes('<svg class="gender-icon"'), 'Kreator musi uzywac ikon SVG wyboru plci');
+  assert.ok(!pauseSrc.includes('data-pause-gender') && !pauseSrc.includes('pause-class-grid'), 'Menu Pauzy nie moze zawierac sekcji zmiany postaci/plci');
+  assert.ok(!fsMod.existsSync('js/ui/classSelectModal.js'), 'classSelectModal.js musi byc usuniety');
+  assert.ok(!mainSrc.includes('classSelectModal') && !mainSrc.includes("setGameState('CLASS_SELECT')"), 'main.js nie moze otwierac modalu wyboru postaci');
+  assert.ok(!kmSrc.includes('classSelectModal') && !kmSrc.includes('CLASS_SELECT'), 'keyboardMouse.js nie moze obslugiwac martwego CLASS_SELECT');
+  assert.ok(!routerSrc.includes("case 'CLASS_SELECT'"), 'screenRouter.js nie moze zawierac martwego case CLASS_SELECT');
+  assert.ok(!indexSrc.includes('classSelectModal.js'), 'index.html importmap nie moze zawierac classSelectModal.js');
+  assert.ok(indexSrc.includes('id="creator-nick-input"'), 'Kreator musi zawierac pole nicku gracza');
+  assert.ok(indexSrc.includes('data-creator-gender="male"') && indexSrc.includes('data-creator-gender="female"') && indexSrc.includes('<svg class="gender-icon"'), 'Kreator musi uzywac ikon SVG wyboru plci');
   assert.ok(!/MĘŻCZYZNA|KOBIETA/.test(indexSrc), 'index.html nie moze zawierac tekstowych etykiet plci');
 
   const { updateBeardTabVisibility, switchCreatorTab } = await import('../js/ui/creatorUI.js');

@@ -97,11 +97,7 @@ export function syncBriefingUI(ui) {
     }
   }
 
-  // 8. Synchronizacja wybranego operatora (KROK 3) i serii zabójstw (KROK 4)
-  const activeOpGender = toGenderId(ui.selectedGender || (typeof window !== 'undefined' && window.player?.gender));
-  document.querySelectorAll('#briefing-operator-grid .briefing-op-card').forEach(c => {
-    c.classList.toggle('active', c.dataset.opGender === activeOpGender);
-  });
+  // 8. Synchronizacja serii zabójstw (bez przełącznika płci/postaci w Briefingu)
   if (typeof window !== 'undefined' && typeof window.renderKillstreakSelectors === 'function') {
     window.renderKillstreakSelectors();
   }
@@ -146,9 +142,6 @@ export function selectBriefingOperator(ui, genderId) {
   if (!genderId) return;
   const gid = toGenderId(genderId);
   selectGender(ui, gid);
-  document.querySelectorAll('#briefing-operator-grid .briefing-op-card').forEach(c => {
-    c.classList.toggle('active', c.dataset.opGender === gid);
-  });
   if (typeof window !== 'undefined' && typeof window.setPlayerGender === 'function' && window.player) {
     window.setPlayerGender(gid, window.player, { skipUi: true });
   }
@@ -186,10 +179,6 @@ export function updateMainMenuOperatorPreview(ui) {
 
   const descEl = document.getElementById('menu-op-trait-desc');
   if (descEl) descEl.textContent = 'Ujednolicony profil bazowy operatora';
-
-  document.querySelectorAll('#menu-op-quick-selector .menu-op-pill-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.menuGender === gid);
-  });
 }
 
 export function syncBotCountUI(count = getBotCount()) {
@@ -584,16 +573,4 @@ export function bindBriefingDOM(ui) {
     arenaBackBtn.addEventListener('mouseenter', () => playUiHover());
     bindQuickTap(arenaBackBtn, handleBack);
   }
-
-  document.querySelectorAll('#briefing-operator-grid .briefing-op-card').forEach(card => {
-    card.addEventListener('mouseenter', () => playUiHover());
-    card.addEventListener('click', (e) => {
-      e.preventDefault();
-      playUiClick();
-      const opGender = card.dataset.opGender;
-      if (opGender) {
-        selectBriefingOperator(ui, opGender);
-      }
-    });
-  });
 }

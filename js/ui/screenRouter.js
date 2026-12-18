@@ -8,13 +8,33 @@ import { syncDevPanelPosition } from '../dev/devPanel.js';
 import { syncCopyButtonVisibility } from '../dev/mobilePerfMonitor.js';
 import { updateMenuRankDisplay, closeRanksModal } from './ranksUI.js';
 import { saveSettings, applySettings, syncFormControls } from './settingsUI.js';
-import { syncBriefingUI, selectBriefingOperator, updateMainMenuOperatorPreview } from './briefingUI.js';
+import { syncBriefingUI } from './briefingUI.js';
 import { initLobbyHub, syncLobbyHubUI, openLobbyTab, restoreEmbeddedModalsIfNeeded } from './lobbyHub.js';
 import { onEnterPausedState, onLeavePausedState, initPauseMenu } from './pauseMenu.js';
 import { ensureLobbyServerProbe, stopLobbyPingProbe } from '../networkWebSocket.js';
 import { isNetworkActive } from '../network/state.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorGenderEditor, stopCreatorPreview } from './creatorUI.js';
+import { shouldStartOnboarding } from './uiState.js';
+
+export function syncMainMenuOnboardingUI(ui) {
+  const playBtn = document.getElementById('menu-btn-play');
+  if (!playBtn) return;
+  const needsOnboarding = shouldStartOnboarding(ui);
+  const titleEl = playBtn.querySelector('.btn-hero-title');
+  const subEl = playBtn.querySelector('.btn-hero-sub');
+  if (titleEl) {
+    titleEl.textContent = needsOnboarding ? 'ROZPOCZNIJ' : 'GRAJ';
+  }
+  if (subEl) {
+    subEl.textContent = needsOnboarding
+      ? 'STWÓRZ SWOJEGO OPERATORA • PIERWSZA KONFIGURACJA'
+      : 'SZYBKI MECZ • POKÓJ ZE ZNAJOMYM • ZBROJOWNIA • KREATOR';
+  }
+  playBtn.title = needsOnboarding
+    ? 'Utwórz swoją postać i wejdź do Lobby'
+    : 'Przejdź do głównego Lobby Hub';
+}
 
 export function syncUI(ui, gameState) {
   const menuEl = document.getElementById('main-menu-overlay');
@@ -72,6 +92,7 @@ export function syncUI(ui, gameState) {
   switch (gameState) {
     case 'MENU':
       updateMenuRankDisplay();
+      syncMainMenuOnboardingUI(ui);
       if (menuEl) {
         menuEl.style.display = 'flex';
         menuEl.classList.remove('in-arena-select');
@@ -88,6 +109,7 @@ export function syncUI(ui, gameState) {
       break;
 
     case 'ARENA_SELECT':
+      ui.isOnboardingActive = false;
       if (menuEl) {
         menuEl.style.display = 'flex';
         menuEl.classList.add('in-arena-select');
@@ -103,12 +125,6 @@ export function syncUI(ui, gameState) {
         syncLobbyHubUI(ui);
         ensureLobbyServerProbe();
       }
-      break;
-
-    case 'CLASS_SELECT':
-      if (hudPauseBtn) hudPauseBtn.style.display = 'none';
-      if (devPanel) devPanel.style.display = 'flex';
-      if (typeof syncDevPanelPosition === 'function') syncDevPanelPosition();
       break;
 
     case 'PLAYING':
@@ -177,6 +193,13 @@ export function bindMenuAndPauseDOM(ui) {
     menuArmoryBtn.addEventListener('mouseenter', () => playUiHover());
     menuArmoryBtn.addEventListener('click', () => {
       playUiClick();
+      if (shouldStartOnboarding(ui)) {
+        ui.isOnboardingActive = true;
+        if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
+          window.setGameState('CREATOR');
+        }
+        return;
+      }
       if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
         window.setGameState('ARENA_SELECT');
         openLobbyTab('armory');
@@ -191,6 +214,13 @@ export function bindMenuAndPauseDOM(ui) {
     menuCreatorBtn.addEventListener('mouseenter', () => playUiHover());
     menuCreatorBtn.addEventListener('click', () => {
       playUiClick();
+      if (shouldStartOnboarding(ui)) {
+        ui.isOnboardingActive = true;
+        if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
+          window.setGameState('CREATOR');
+        }
+        return;
+      }
       if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
         window.setGameState('ARENA_SELECT');
         openLobbyTab('creator');
@@ -221,18 +251,6 @@ export function bindMenuAndPauseDOM(ui) {
       applySettings(ui);
     });
   }
-
-  document.querySelectorAll('#menu-op-quick-selector .menu-op-pill-btn').forEach(btn => {
-    btn.addEventListener('mouseenter', () => playUiHover());
-    btn.addEventListener('click', () => {
-      playUiClick();
-      const op = btn.dataset.menuGender;
-      if (op) {
-        selectBriefingOperator(ui, op);
-        updateMainMenuOperatorPreview(ui);
-      }
-    });
-  });
 
   // HUD & Menu pauzy (3-zakładkowy Tactical Pause Hub)
   bindCallbackBtn('hud-pause-btn', 'onPause', playUiPause);

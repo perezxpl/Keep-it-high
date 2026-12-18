@@ -5,14 +5,6 @@
 
 export const ROOM_VISIBILITY_KEY = 'kih_lobby_room_visibility_v1';
 
-function getGenderIconSvg(genderId, size = 16) {
-  const s = Number(size) > 0 ? Math.round(Number(size)) : 16;
-  if (String(genderId || '').toLowerCase() === 'female') {
-    return `<svg class="gender-icon" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="5"></circle><line x1="12" y1="14" x2="12" y2="21"></line><line x1="8.5" y1="18" x2="15.5" y2="18"></line></svg>`;
-  }
-  return `<svg class="gender-icon" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="14" r="5"></circle><line x1="13.8" y1="10.2" x2="20" y2="4"></line><polyline points="15 4 20 4 20 9"></polyline></svg>`;
-}
-
 export const ACTIVE_LOBBY_ARENAS = [
   {
     id: 'ARENA_1',
@@ -162,7 +154,7 @@ export function ensureLobbyHubDOM() {
     <div class="lobby-main-body">
       <div class="lobby-split-layout" id="lobby-split-layout">
         <aside class="lobby-hero-col" id="lobby-hero-col">
-          <div class="lobby-hero-stage">
+          <div class="lobby-hero-stage" id="lobby-hero-stage" role="button" tabindex="0" title="Kliknij, aby edytować postać w Kreatorze">
             <canvas id="lobby-hero-preview-canvas" width="220" height="230"></canvas>
           </div>
           <div class="lobby-hero-profile">
@@ -174,10 +166,7 @@ export function ensureLobbyHubDOM() {
               <span id="lobby-hero-class">100 HP</span>
               <span id="lobby-hero-weapon">AK-47</span>
             </div>
-            <div class="lobby-hero-class-pills" id="lobby-hero-class-pills">
-              <button type="button" class="lobby-op-chip active" data-op-gender="male" aria-label="Profil meski" title="Profil meski">${getGenderIconSvg('male', 16)}</button>
-              <button type="button" class="lobby-op-chip" data-op-gender="female" aria-label="Profil zenski" title="Profil zenski">${getGenderIconSvg('female', 16)}</button>
-            </div>
+            <button type="button" class="lobby-hero-edit-btn" id="lobby-hero-edit-btn">EDYTUJ POSTAĆ</button>
           </div>
         </aside>
         <section class="lobby-action-col">
@@ -332,10 +321,7 @@ export function ensureLobbyHubDOM() {
       </div>
       <div class="lobby-full-pane" id="lobby-pane-armory">
         <div class="lobby-embed-toolbar" id="lobby-armory-toolbar">
-          <div class="lobby-seg-group">
-            <button type="button" class="lobby-seg-btn lobby-op-chip active" data-op-gender="male" aria-label="Profil meski" title="Profil meski">${getGenderIconSvg('male', 15)}</button>
-            <button type="button" class="lobby-seg-btn lobby-op-chip" data-op-gender="female" aria-label="Profil zenski" title="Profil zenski">${getGenderIconSvg('female', 15)}</button>
-          </div>
+          <span class="lobby-control-label">ZBROJOWNIA // UZBROJENIE I SERIE ZABÓJSTW</span>
           <div id="lobby-armory-room-banner" style="display: none; align-items: center; gap: 8px;">
             <span class="lobby-rotation-tag">AKTYWNY POKÓJ</span>
             <button type="button" class="lobby-seg-btn active" id="lobby-armory-return-room-btn">WRÓĆ DO POKOJU</button>

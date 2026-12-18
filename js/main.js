@@ -68,7 +68,6 @@ import { initPickups, resetPickups, updatePickups, drawPickupsWorld, drawPickupP
 import { initLighting, updateLighting, drawLighting, drawShockwaves, drawCinematicVignette } from './lighting/index.js';
 import { updateZombieSystem, drawZombieSystem, drawZombieHUD, getActiveZombies, isZombieModeActive, resetZombieState, sendZombiesState } from './zombie/index.js';
 import { updateHazards, drawHazards, initHazardsForArena, checkBarrelKickInteraction } from './hazards/index.js';
-import { CLASS_CARDS, getClassCardRects, getHoveredClassCard, drawClassSelectModal } from './ui/classSelectModal.js';
 import { initMenuShowcase, updateMenuShowcase, drawMenuShowcase, stopMenuShowcase } from './menuShowcase.js';
 import { initCallouts, resetCalloutMatchState, onPlayerDeathCallout, registerCalloutKill, updateCallouts, drawCallouts } from './callouts/index.js';
 import {
@@ -136,10 +135,6 @@ export {
   resetInputState,
   gamepadState,
   triggerPlayerShoot,
-  CLASS_CARDS,
-  getClassCardRects,
-  getHoveredClassCard,
-  drawClassSelectModal,
   editorState,
   initObstacleEditorUI,
   renderEditorPalette,
@@ -405,7 +400,7 @@ export function setGameState(newState) {
   }
   setAudioGameState(newState);
   resetInputState();
-  if (newState === 'ARENA_SELECT' || newState === 'PLAYING' || newState === 'CREATOR' || newState === 'ARMORY' || newState === 'CLASS_SELECT') {
+  if (newState === 'ARENA_SELECT' || newState === 'PLAYING' || newState === 'CREATOR' || newState === 'ARMORY') {
     stopMenuShowcase();
   } else if (newState === 'MENU') {
     initMenuShowcase();
@@ -511,11 +506,7 @@ export function selectPlayerClass(targetClass) {
 window.selectPlayerClass = selectPlayerClass;
 
 export function openClassSelect() {
-  setGameState('CLASS_SELECT');
-  if (canvas && canvas.parentElement) {
-    canvas.parentElement.classList.add('cursor-visible');
-  }
-  if (canvas) canvas.style.cursor = 'default';
+  selectPlayerClass(player.gender || uiManager.selectedGender || 'male');
 }
 window.openClassSelect = openClassSelect;
 
@@ -637,24 +628,6 @@ function update() {
   if (GAME_STATE.current === 'CREATOR' || (GAME_STATE.current === 'ARMORY' && !isSettingsInLiveMatch) || GAME_STATE.current === 'ARENA_SELECT' || (GAME_STATE.current === 'SETTINGS' && !isSettingsInLiveMatch)) {
     mouseState.lmbDown = false;
     mouseState.rmbDown = false;
-    updateCamera(player, null, { disableAimLead: true });
-    updateParticles();
-    updateAudio(1 / 60, { gameState: GAME_STATE.current });
-    return;
-  }
-
-  // Stan wyboru klasy: pauzujemy fizykę gracza i botów (kompatybilność wsteczna)
-  if (gameState === GAME_STATES.CLASS_SELECT) {
-    if (canvas.parentElement && !canvas.parentElement.classList.contains('cursor-visible')) {
-      canvas.parentElement.classList.add('cursor-visible');
-    }
-    const hoveredCard = getHoveredClassCard(mouseState.screenX, mouseState.screenY);
-    canvas.style.cursor = hoveredCard ? 'pointer' : 'default';
-
-    mouseState.lmbDown = false;
-    mouseState.rmbDown = false;
-
-    // Ambientowe tło i ruch kamery bez symulacji fizyki
     updateCamera(player, null, { disableAimLead: true });
     updateParticles();
     updateAudio(1 / 60, { gameState: GAME_STATE.current });
@@ -826,7 +799,7 @@ function draw() {
 
   // Podczas pobytu w menu przed rozpoczęciem gry renderujemy widowiskową walkę botów w tle
   const isSettingsInLiveMatch = ((GAME_STATE.current === 'SETTINGS' || GAME_STATE.current === 'ARMORY') && (GAME_STATE.previous === 'PAUSED' || GAME_STATE.previous === 'PLAYING'));
-  const isGameLive = (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === 'PAUSED' || GAME_STATE.current === 'CLASS_SELECT' || isSettingsInLiveMatch);
+  const isGameLive = (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === 'PAUSED' || isSettingsInLiveMatch);
 
   if (GAME_STATE.current === 'MENU' || (GAME_STATE.current === 'SETTINGS' && !isSettingsInLiveMatch)) {
     drawMenuShowcase(ctx, camera);
@@ -1121,8 +1094,6 @@ function draw() {
     drawKillstreakHUD(ctx, canvas, player);
     drawCallouts(ctx, camera, canvas);
     drawPickupPrompt(ctx, camera, isTouchDevice);
-  } else if (gameState === GAME_STATES.CLASS_SELECT) {
-    drawClassSelectModal(ctx, mouseState.screenX, mouseState.screenY);
   }
 
   if (editorState.active) {
@@ -1363,6 +1334,11 @@ if (typeof window !== 'undefined') {
   // Inicjalizacja interfejsu Menu Głównego, Ustawień oraz Pauzy
   uiManager.init({
     onStartGame: () => {
+      if (uiManager.shouldStartOnboarding && uiManager.shouldStartOnboarding()) {
+        uiManager.isOnboardingActive = true;
+        setGameState('CREATOR');
+        return;
+      }
       setGameState('ARENA_SELECT');
     },
     onSelectArena: (arenaId, genderId) => {
@@ -1393,7 +1369,13 @@ if (typeof window !== 'undefined') {
     onOpenCreator: () => {
       setGameState('CREATOR');
     },
-    onCloseCreator: () => {
+    onCloseCreator: (meta) => {
+      if (uiManager.isOnboardingActive || meta?.completedOnboarding) {
+        if (uiManager.isOnboardingActive) uiManager.completeOnboarding();
+        setGameState('ARENA_SELECT');
+        uiManager.openLobbyTab('quick');
+        return;
+      }
       setGameState(GAME_STATE.previous || 'MENU');
     },
     onOpenArmory: () => {
@@ -1418,7 +1400,7 @@ if (typeof window !== 'undefined') {
       setGameState('PLAYING');
     },
     onChangeClass: () => {
-      setGameState('CLASS_SELECT');
+      selectPlayerClass(player.gender || uiManager.selectedGender || 'male');
     },
     onReturnToMenu: () => {
       const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);

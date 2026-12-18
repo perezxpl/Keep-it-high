@@ -133,9 +133,70 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   width: 170px;
   flex-shrink: 0;
   min-height: 0;
+}
+
+.creator-nick-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.creator-nick-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.creator-nick-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(56, 189, 248, 0.35);
+  background: rgba(2, 6, 23, 0.88);
+  color: #f8fafc;
+  font-family: 'Orbitron', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-align: center;
+  text-transform: uppercase;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.creator-nick-input::placeholder {
+  color: #475569;
+}
+
+.creator-nick-input:focus {
+  border-color: #00e5ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.28);
+}
+
+#creator-overlay.is-onboarding {
+  background: rgba(2, 6, 23, 0.82);
+}
+
+.creator-modal-box.is-onboarding .settings-footer {
+  justify-content: flex-end;
+}
+
+.creator-modal-box.is-onboarding #creator-editor-done-btn {
+  min-width: 210px;
+  min-height: 32px;
+  padding: 6px 18px;
 }
 
 .creator-preview-frame {
@@ -367,11 +428,23 @@
     gap: 8px;
   }
   .creator-preview-col {
-    width: 130px;
+    width: 136px;
+    gap: 5px;
   }
   .creator-preview-frame {
-    width: 130px;
-    height: 155px;
+    width: 136px;
+    height: 150px;
+  }
+  .creator-nick-box {
+    gap: 2px;
+  }
+  .creator-nick-label {
+    font-size: 7.5px;
+  }
+  .creator-nick-input {
+    height: 27px;
+    font-size: 10px;
+    padding: 0 6px;
   }
   .creator-options-col {
     padding: 6px 8px;

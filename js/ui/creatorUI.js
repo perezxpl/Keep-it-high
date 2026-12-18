@@ -5,13 +5,20 @@
 import { CLASSES } from '../classes/index.js';
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, setLocalPlayerCustomVisuals } from '../player/renderer.js';
+import { STORAGE_KEY_LOADOUT, getStoredLoadout, saveStoredLoadout, initPlayerLoadout } from '../loadout/state.js';
 import {
   DEFAULT_GENDER_APPEARANCES,
+  DEFAULT_OPERATOR_NICK,
   LEGACY_CLASS_APPEARANCES_STORAGE_KEY,
   GENDER_APPEARANCES_STORAGE_KEY,
   GENDER_STORAGE_KEY,
   APPEARANCE_STORAGE_KEY,
-  toGenderId
+  toGenderId,
+  resolveOnboardingCompleted,
+  setOnboardingCompleted,
+  sanitizeOperatorNick,
+  persistOperatorNick,
+  readStoredOperatorNick
 } from './uiState.js';
 import {
   syncCreatorHairSelectionUI,
@@ -72,6 +79,8 @@ function readJson(key) {
  * lub pojedynczy stary wyglad -> profil 'male'; 'female' dostaje domyslny wyglad.
  */
 export function loadAppearance(ui) {
+  // Rozstrzygnij stan onboardingu PRZED jakimkolwiek zapisem migracyjnym do localStorage
+  ui.onboardingCompleted = resolveOnboardingCompleted();
   const defaults = () => ({
     male: { ...DEFAULT_GENDER_APPEARANCES.male },
     female: { ...DEFAULT_GENDER_APPEARANCES.female }
@@ -86,10 +95,13 @@ export function loadAppearance(ui) {
     } else {
       const legacyClasses = readJson(LEGACY_CLASS_APPEARANCES_STORAGE_KEY);
       const legacySingle = readJson(APPEARANCE_STORAGE_KEY);
+      const hasLegacyAppearance = !!(legacyClasses || legacySingle);
       const legacyMale = (legacyClasses && (legacyClasses.STRIKER || legacyClasses.RAPTOR)) || legacySingle || {};
       ui.genderAppearances = defaults();
       ui.genderAppearances.male = { ...DEFAULT_GENDER_APPEARANCES.male, ...legacyMale };
-      saveAppearance(ui);
+      if (hasLegacyAppearance) {
+        saveAppearance(ui);
+      }
     }
   } catch (e) {
     console.warn('[UI] Błąd odczytu wyglądu postaci z localStorage:', e);
@@ -104,6 +116,7 @@ export function loadAppearance(ui) {
 }
 
 export function saveAppearance(ui) {
+  if (ui && ui.isOnboardingActive) return;
   try {
     localStorage.setItem(GENDER_APPEARANCES_STORAGE_KEY, JSON.stringify(ui.genderAppearances));
     localStorage.setItem(GENDER_STORAGE_KEY, toGenderId(ui.selectedGender));
@@ -219,6 +232,92 @@ export function updatePersonalGearTabUI() {
   if (headerTitle) headerTitle.textContent = 'PLECAK ODRZUTOWY (JETPACK)';
 }
 
+export function syncCreatorOnboardingModeUI(ui) {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const isOnboarding = !!(ui && ui.isOnboardingActive);
+  const overlayEl = document.getElementById('creator-overlay');
+  const modalBox = typeof document.querySelector === 'function' ? document.querySelector('.creator-modal-box') : null;
+  if (overlayEl && overlayEl.classList) overlayEl.classList.toggle('is-onboarding', isOnboarding);
+  if (modalBox && modalBox.classList) modalBox.classList.toggle('is-onboarding', isOnboarding);
+
+  const titleEl = document.getElementById('creator-modal-title');
+  const subEl = document.getElementById('creator-modal-subtitle');
+  const doneBtn = document.getElementById('creator-editor-done-btn');
+  const closeBtn = document.getElementById('creator-close-btn');
+  const backBtn = document.getElementById('creator-back-btn');
+  const headerBackBtn = document.getElementById('creator-header-back-btn');
+
+  if (titleEl) {
+    titleEl.textContent = isOnboarding ? 'UTWÓRZ POSTAĆ' : 'KREATOR POSTACI';
+  }
+  if (subEl) {
+    subEl.textContent = isOnboarding ? 'WYBIERZ SYLWETKĘ I NAZWĘ OPERATORA' : 'PERSONALIZACJA WYGLĄDU OPERATORA';
+  }
+  if (doneBtn) {
+    doneBtn.textContent = isOnboarding ? 'ZATWIERDŹ POSTAĆ ▶' : 'ZAPISZ I ZAMKNIJ ▶';
+  }
+  if (closeBtn) closeBtn.style.display = isOnboarding ? 'none' : '';
+  if (backBtn) backBtn.style.display = isOnboarding ? 'none' : '';
+  if (headerBackBtn) headerBackBtn.style.display = isOnboarding ? 'none' : '';
+
+  const nickInput = document.getElementById('creator-nick-input');
+  if (nickInput) {
+    const storedNick = readStoredOperatorNick();
+    if (document.activeElement !== nickInput) {
+      nickInput.value = storedNick;
+    }
+    nickInput.placeholder = DEFAULT_OPERATOR_NICK;
+  }
+}
+
+export function completeOnboarding(ui, { nickOverride } = {}) {
+  const nickInput = (typeof document !== 'undefined' && typeof document.getElementById === 'function')
+    ? document.getElementById('creator-nick-input')
+    : null;
+  const rawNick = (nickOverride !== undefined) ? nickOverride : (nickInput ? nickInput.value : readStoredOperatorNick());
+  if (ui) {
+    ui.isOnboardingActive = false;
+  }
+  const finalNick = persistOperatorNick(rawNick, { allowEmptyStorage: false });
+
+  const gid = toGenderId(ui?.activeCreatorGender || ui?.selectedGender || 'male');
+  if (ui) {
+    ui.selectedGender = gid;
+    ui.activeCreatorGender = gid;
+    if (!ui.genderAppearances) {
+      ui.genderAppearances = {
+        male: { ...DEFAULT_GENDER_APPEARANCES.male },
+        female: { ...DEFAULT_GENDER_APPEARANCES.female }
+      };
+    }
+    if (!ui.genderAppearances[gid]) {
+      ui.genderAppearances[gid] = { ...DEFAULT_GENDER_APPEARANCES[gid] };
+    }
+    if (gid === 'female') ui.genderAppearances.female.beardStyle = 'clean';
+    ui.appearance = ui.genderAppearances[gid];
+    saveAppearance(ui);
+    applyAppearance(ui, gid);
+  }
+
+  // Upewnij się, że gracz ma aktywny domyślny zestaw startowy broni (bez osobnego ekranu wyboru)
+  try {
+    const hasStoredLoadout = (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY_LOADOUT));
+    if (!hasStoredLoadout) {
+      saveStoredLoadout(getStoredLoadout());
+    }
+  } catch (_) {}
+  if (typeof window !== 'undefined' && window.player && !window.player.loadout) {
+    initPlayerLoadout(window.player);
+  }
+
+  setOnboardingCompleted(ui, true);
+  syncCreatorOnboardingModeUI(ui);
+  if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
+    window.refreshLobbyHeroPreview();
+  }
+  return { nick: finalNick, gender: gid };
+}
+
 export function openCreatorGenderEditor(ui, genderId = 'male') {
   ui.creatorView = 'editor';
   switchCreatorGender(ui, genderId, false);
@@ -226,11 +325,7 @@ export function openCreatorGenderEditor(ui, genderId = 'male') {
   const editorView = document.getElementById('creator-editor-view');
   if (editorView) editorView.style.display = 'flex';
 
-  const titleEl = document.getElementById('creator-modal-title');
-  const subEl = document.getElementById('creator-modal-subtitle');
-  if (titleEl) titleEl.textContent = 'KREATOR POSTACI';
-  if (subEl) subEl.textContent = 'PERSONALIZACJA WYGLĄDU OPERATORA';
-
+  syncCreatorOnboardingModeUI(ui);
   startCreatorPreview(ui);
 }
 
@@ -501,12 +596,89 @@ export function drawCreatorPreviewFrame(ui) {
  * Podpina zdarzenia DOM okna Kreatora Postaci (zamykanie, klasy, zakładki).
  */
 export function bindCreatorDOM(ui) {
+  const isMountedInLobby = () => {
+    const creatorMount = document.getElementById('lobby-creator-mount');
+    const creatorBox = document.querySelector('.creator-modal-box');
+    return !!(creatorMount && creatorBox && creatorBox.parentElement === creatorMount);
+  };
+
+  const leaveCreatorToLobbyTab = () => {
+    if (typeof window !== 'undefined' && typeof window.openLobbyTab === 'function') {
+      const inRoom = (typeof window.uiManager?.isRoomSessionActive === 'function') && window.uiManager.isRoomSessionActive();
+      window.openLobbyTab(inRoom ? 'room' : 'quick');
+    }
+  };
+
   const closeCreatorHandler = () => {
+    if (ui.isOnboardingActive) return;
     playUiClick();
+    if (isMountedInLobby()) {
+      leaveCreatorToLobbyTab();
+      return;
+    }
     if (ui.callbacks && typeof ui.callbacks.onCloseCreator === 'function') {
       ui.callbacks.onCloseCreator();
     }
   };
+
+  const confirmCreatorHandler = () => {
+    playUiClick();
+    const nickInput = document.getElementById('creator-nick-input');
+    if (ui.isOnboardingActive) {
+      completeOnboarding(ui);
+      if (ui.callbacks && typeof ui.callbacks.onCloseCreator === 'function') {
+        ui.callbacks.onCloseCreator({ completedOnboarding: true });
+      } else if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
+        window.setGameState('ARENA_SELECT');
+        if (typeof window.openLobbyTab === 'function') window.openLobbyTab('quick');
+      }
+      return;
+    }
+    if (nickInput) {
+      persistOperatorNick(nickInput.value, { allowEmptyStorage: false });
+    }
+    saveAppearance(ui);
+    if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
+      window.refreshLobbyHeroPreview();
+    }
+    if (isMountedInLobby()) {
+      leaveCreatorToLobbyTab();
+      return;
+    }
+    if (ui.callbacks && typeof ui.callbacks.onCloseCreator === 'function') {
+      ui.callbacks.onCloseCreator();
+    }
+  };
+
+  const nickInput = document.getElementById('creator-nick-input');
+  if (nickInput) {
+    const storedNick = readStoredOperatorNick();
+    if (storedNick && !nickInput.value) {
+      nickInput.value = storedNick;
+    }
+    const syncNick = () => {
+      if (ui.isOnboardingActive) {
+        if (typeof window !== 'undefined' && window.player) {
+          window.player.name = sanitizeOperatorNick(nickInput.value);
+        }
+        return;
+      }
+      persistOperatorNick(nickInput.value, { allowEmptyStorage: true });
+      if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
+        window.refreshLobbyHeroPreview();
+      }
+    };
+    nickInput.addEventListener('input', syncNick);
+    nickInput.addEventListener('change', syncNick);
+    nickInput.addEventListener('blur', syncNick);
+    nickInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        syncNick();
+        nickInput.blur();
+      }
+    });
+  }
 
   const creatorCloseBtn = document.getElementById('creator-close-btn');
   if (creatorCloseBtn) creatorCloseBtn.addEventListener('click', closeCreatorHandler);
@@ -526,7 +698,7 @@ export function bindCreatorDOM(ui) {
   const creatorOverlay = document.getElementById('creator-overlay');
   if (creatorOverlay) {
     creatorOverlay.addEventListener('click', (e) => {
-      if (e.target === creatorOverlay) closeCreatorHandler();
+      if (e.target === creatorOverlay && !ui.isOnboardingActive) closeCreatorHandler();
     });
   }
 
@@ -543,7 +715,7 @@ export function bindCreatorDOM(ui) {
   const editorDoneBtn = document.getElementById('creator-editor-done-btn');
   if (editorDoneBtn) {
     editorDoneBtn.addEventListener('mouseenter', () => playUiHover());
-    editorDoneBtn.addEventListener('click', closeCreatorHandler);
+    editorDoneBtn.addEventListener('click', confirmCreatorHandler);
   }
 
   document.querySelectorAll('.creator-tab-btn').forEach((btn) => {

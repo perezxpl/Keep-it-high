@@ -74,6 +74,132 @@ export const DEFAULT_GENDER_APPEARANCES = {
 
 export const GENDER_STORAGE_KEY = 'keep_it_high_gender_v1';
 export const GENDER_APPEARANCES_STORAGE_KEY = 'keep_it_high_gender_appearances_v1';
+export const ONBOARDING_COMPLETED_STORAGE_KEY = 'keep_it_high_onboarding_completed_v1';
+export const OPERATOR_NICK_STORAGE_KEY = 'kih_operator_nick';
+export const PLAYER_NICK_STORAGE_KEY = 'kih_player_nick';
+export const DEFAULT_OPERATOR_NICK = 'OPERATOR';
+
+/** Sprawdza, czy w localStorage istnieją jakiekolwiek wcześniejsze zapisy profilu gracza (migracja sprzed v9C). */
+export function hasExistingProfileData(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+  if (!storage || typeof storage.getItem !== 'function') return false;
+  try {
+    if (storage.getItem(GENDER_STORAGE_KEY)) return true;
+    if (storage.getItem(GENDER_APPEARANCES_STORAGE_KEY)) return true;
+    if (storage.getItem(LEGACY_CLASS_APPEARANCES_STORAGE_KEY)) return true;
+    if (storage.getItem(APPEARANCE_STORAGE_KEY)) return true;
+    const opNick = String(storage.getItem(OPERATOR_NICK_STORAGE_KEY) || '').trim();
+    const plNick = String(storage.getItem(PLAYER_NICK_STORAGE_KEY) || '').trim();
+    if (opNick || plNick) return true;
+    if (storage.getItem('fragball_xp') || storage.getItem('player_stats')) return true;
+  } catch (_) {}
+  return false;
+}
+
+/** Zwraca true, jeśli profil przeszedł pierwszy kreator lub został zmigrowany z wcześniejszych zapisów. */
+export function resolveOnboardingCompleted(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+  if (!storage || typeof storage.getItem !== 'function') return false;
+  try {
+    const rawFlag = storage.getItem(ONBOARDING_COMPLETED_STORAGE_KEY);
+    if (rawFlag === '1' || rawFlag === 'true') return true;
+    if (rawFlag === '0' || rawFlag === 'false') return false;
+    if (hasExistingProfileData(storage)) {
+      if (typeof storage.setItem === 'function') {
+        storage.setItem(ONBOARDING_COMPLETED_STORAGE_KEY, '1');
+      }
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+/** Zapisuje stan ukończenia onboardingu w obiekcie UI i localStorage. */
+export function setOnboardingCompleted(ui, completed = true, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+  const val = !!completed;
+  if (ui) {
+    ui.onboardingCompleted = val;
+    if (val) ui.isOnboardingActive = false;
+  }
+  try {
+    if (storage && typeof storage.setItem === 'function') {
+      storage.setItem(ONBOARDING_COMPLETED_STORAGE_KEY, val ? '1' : '0');
+    }
+  } catch (_) {}
+  return val;
+}
+
+/** Sprawdza, czy URL zawiera parametry autostartu / testów / pokoju pomijające onboarding. */
+export function hasAutoStartUrlParams(search = (typeof window !== 'undefined' && window.location ? window.location.search : '')) {
+  if (!search) return false;
+  try {
+    const sp = new URLSearchParams(search);
+    return !!(
+      sp.get('autostart') ||
+      sp.has('aiTest') ||
+      sp.get('room') ||
+      sp.get('join') ||
+      sp.get('gender') ||
+      sp.get('class')
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Decyduje, czy wejście z Menu Głównego powinno otworzyć onboarding w Kreatorze Postaci. */
+export function shouldStartOnboarding(ui, search = (typeof window !== 'undefined' && window.location ? window.location.search : '')) {
+  if (hasAutoStartUrlParams(search)) return false;
+  if (ui && typeof ui.onboardingCompleted === 'boolean') return !ui.onboardingCompleted;
+  return !resolveOnboardingCompleted();
+}
+
+/** Sanityzuje nick operatora (max 14 znaków, bezpieczny fallback). */
+export function sanitizeOperatorNick(rawNick, fallback = DEFAULT_OPERATOR_NICK) {
+  let clean = String(rawNick || '').trim();
+  if (clean.length > 14) clean = clean.substring(0, 14).trim();
+  return clean || fallback;
+}
+
+/** Zapisuje i synchronizuje nick operatora w localStorage, polach input oraz window.player. */
+export function persistOperatorNick(rawNick, { storage = (typeof localStorage !== 'undefined' ? localStorage : null), allowEmptyStorage = false } = {}) {
+  const trimmed = String(rawNick || '').trim().substring(0, 14);
+  const effective = trimmed || DEFAULT_OPERATOR_NICK;
+  try {
+    if (storage && typeof storage.setItem === 'function') {
+      const valueToStore = allowEmptyStorage ? trimmed : effective;
+      storage.setItem(OPERATOR_NICK_STORAGE_KEY, valueToStore);
+      storage.setItem(PLAYER_NICK_STORAGE_KEY, valueToStore);
+    }
+  } catch (_) {}
+  if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+    const creatorInput = document.getElementById('creator-nick-input');
+    if (creatorInput && document.activeElement !== creatorInput) {
+      creatorInput.value = allowEmptyStorage ? trimmed : effective;
+    }
+    const menuInput = document.getElementById('operator-nick-input');
+    if (menuInput && document.activeElement !== menuInput) {
+      menuInput.value = allowEmptyStorage ? trimmed : effective;
+    }
+  }
+  if (typeof window !== 'undefined' && window.player) {
+    window.player.name = effective;
+  }
+  return effective;
+}
+
+/** Odczytuje aktualny nick operatora z pól UI, window.player lub localStorage. */
+export function readStoredOperatorNick(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+  try {
+    if (storage && typeof storage.getItem === 'function') {
+      const saved = String(storage.getItem(OPERATOR_NICK_STORAGE_KEY) || storage.getItem(PLAYER_NICK_STORAGE_KEY) || '').trim();
+      if (saved) return saved.substring(0, 14);
+    }
+  } catch (_) {}
+  if (typeof window !== 'undefined' && window.player?.name) {
+    const pName = String(window.player.name).trim();
+    if (pName) return pName.substring(0, 14);
+  }
+  return '';
+}
 
 /** Normalizuje dowolna wartosc (takze stare classId) do 'male' | 'female'. Stare klasy -> 'male'. */
 export function toGenderId(raw) {
@@ -151,6 +277,8 @@ export function createInitialUiState() {
     creatorView: 'editor',
     appearance: { ...DEFAULT_GENDER_APPEARANCES.male },
     selectedGender: 'male',
+    onboardingCompleted: false,
+    isOnboardingActive: false,
     callbacks: null,
     isInitialized: false,
     briefingArenas: BRIEFING_ARENAS.map(a => ({ ...a })),

@@ -26,7 +26,7 @@ import {
   normalizeLoadoutGender
 } from '../loadout/index.js';
 import { syncFormControls, switchTab as switchSettingsTab } from './settingsUI.js';
-import { bindQuickTap, getGenderIconSvg } from './uiState.js';
+import { bindQuickTap } from './uiState.js';
 import { toggleFullscreen, syncFullscreenButtonsUI } from './fullscreen.js';
 
 export const PAUSE_TABS = ['scoreboard', 'loadout', 'settings'];
@@ -406,7 +406,6 @@ function getLivePlayerSpec(p) {
 
 function isPendingDifferentFromLive(liveSpec, pendingSpec) {
   if (!pendingSpec) return false;
-  if (pendingSpec.gender !== liveSpec.gender) return true;
   if (pendingSpec.throwableId !== liveSpec.throwableId) return true;
   for (let i = 0; i < 3; i++) {
     if ((pendingSpec.slots[i] || '') !== (liveSpec.slots[i] || '')) return true;
@@ -424,21 +423,16 @@ export function renderPauseLoadoutTab() {
   const selectedSpec = pendingSpec || createPendingLoadoutSpec(p);
   const hasQueuedChange = !!pendingSpec && isPendingDifferentFromLive(liveSpec, pendingSpec);
 
-  const genderCardsMeta = [
-    { id: 'male', ariaLabel: 'Profil meski' },
-    { id: 'female', ariaLabel: 'Profil zenski' }
-  ];
-
   const queuePreview = `${getWeaponShortName(selectedSpec.slots[0], 'slot0')} + ${getWeaponShortName(selectedSpec.slots[1], 'slot1')} + ${getWeaponShortName(selectedSpec.slots[2], 'slot2')} + ${getWeaponShortName(selectedSpec.throwableId, 'pocket2')}`;
   const deadSuffix = (p && p.isDead) ? ' (ODRODZENIE W TOKU — NAŁOŻY SIĘ PRZY RESPAWNIE)' : '';
   const statusBanner = hasQueuedChange
     ? `<div class="pause-loadout-banner is-pending" id="pause-loadout-status">
-         <strong>ZMIANA POSTACI I BRONI ZOSTANIE ZASTOSOWANA PO NASTĘPNYM RESPAWNIE${deadSuffix}</strong>
+         <strong>ZMIANA UZBROJENIA ZOSTANIE ZASTOSOWANA PO NASTĘPNYM RESPAWNIE${deadSuffix}</strong>
          <span>ZESTAW OCZEKUJĄCY: ${escapeHtml(queuePreview)}</span>
        </div>`
     : `<div class="pause-loadout-banner" id="pause-loadout-status">
          <strong>AKTYWNY ZESTAW: ${escapeHtml(getWeaponShortName(liveSpec.slots[0], 'slot0'))}</strong>
-         <span>Wybór postaci lub broni zapisuje się jako zestaw oczekujący i wejdzie przy następnym respawnie.</span>
+         <span>Wybór broni zapisuje się jako zestaw oczekujący i wejdzie przy następnym respawnie.</span>
        </div>`;
 
   const renderWeaponChips = (items, slotKey, currentId) => items.map((w) => {
@@ -451,16 +445,6 @@ export function renderPauseLoadoutTab() {
 
   host.innerHTML = `
     ${statusBanner}
-    <div class="pause-loadout-section">
-      <div class="pause-sec-lbl">OPERATOR</div>
-      <div class="pause-class-grid">
-        ${genderCardsMeta.map((c) => `
-          <button type="button" class="pause-class-card${selectedSpec.gender === c.id ? ' active' : ''}" data-pause-gender="${c.id}" aria-label="${c.ariaLabel}" title="${c.ariaLabel}" aria-pressed="${selectedSpec.gender === c.id ? 'true' : 'false'}">
-            ${getGenderIconSvg(c.id, 22)}
-          </button>
-        `).join('')}
-      </div>
-    </div>
     <div class="pause-loadout-weapons-grid">
       <div class="pause-loadout-section">
         <div class="pause-sec-lbl">BROŃ GŁÓWNA (SLOT 1)</div>
@@ -480,21 +464,6 @@ export function renderPauseLoadoutTab() {
       </div>
     </div>
   `;
-
-  host.querySelectorAll('[data-pause-gender]').forEach((btn) => {
-    btn.addEventListener('mouseenter', () => playUiHover());
-    btn.addEventListener('click', () => {
-      playUiClick();
-      const targetPlayer = (typeof window !== 'undefined' && window.player) ? window.player : null;
-      if (!targetPlayer) return;
-      const spec = setPendingMatchLoadout(targetPlayer, { gender: btn.dataset.pauseGender });
-      if (pauseMenuState._uiRef && spec) {
-        pauseMenuState._uiRef.selectedGender = spec.gender;
-      }
-      renderPauseLoadoutTab();
-      syncPauseLoadoutPendingIndicator();
-    });
-  });
 
   host.querySelectorAll('[data-pause-weapon]').forEach((btn) => {
     btn.addEventListener('mouseenter', () => playUiHover());
@@ -636,7 +605,7 @@ export function ensurePauseMenuDOM() {
         <nav class="pause-tabs-nav" id="pause-tabs-nav" aria-label="Zakładki menu pauzy">
           <button type="button" class="pause-tab-btn active" data-pause-tab="scoreboard" id="pause-tab-btn-scoreboard">TABELA WYNIKÓW</button>
           <button type="button" class="pause-tab-btn" data-pause-tab="loadout" id="pause-tab-btn-loadout">
-            <span>KLASA I BROŃ</span>
+            <span>UZBROJENIE</span>
             <span class="pause-tab-pending-dot" id="pause-tab-loadout-dot"></span>
           </button>
           <button type="button" class="pause-tab-btn" data-pause-tab="settings" id="pause-tab-btn-settings">OPCJE</button>
