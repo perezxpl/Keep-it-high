@@ -441,6 +441,52 @@ async function run() {
   assert.strictEqual(lobbyDomMap.get('lobby-hero-throwable').textContent, 'MOLOTOW');
   assert.strictEqual(lobbyDomMap.get('lobby-hero-gadget').textContent, 'JETPACK');
 
+  console.log('--- TEST: Powrot do Menu Glownego nie nadpisuje display:flex na block ---');
+  assert.ok(!/menuMainView\.style\.display\s*=\s*['"]block['"]/.test(routerSrc), 'screenRouter.js nie moze ustawiac menuMainView.style.display = block');
+  const { syncUI } = await import('../js/ui/screenRouter.js');
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) { set.delete(c); return false; }
+          set.add(c); return true;
+        }
+        if (force) set.add(c); else set.delete(c);
+        return !!force;
+      },
+      contains: (c) => set.has(c)
+    };
+  };
+  const menuElMock = { style: { display: 'flex' }, classList: makeClassList() };
+  const menuMainViewMock = { style: { display: '' }, classList: makeClassList(['menu-view-active']) };
+  const arenaSelectMock = { style: { display: '' }, classList: makeClassList(['hidden']) };
+  const routerDomMap = new Map([
+    ['main-menu-overlay', menuElMock],
+    ['menu-main-view', menuMainViewMock],
+    ['screen-arena-select', arenaSelectMock]
+  ]);
+  const prevGetByIdRouter = globalThis.document.getElementById;
+  const prevQueryAllRouter = globalThis.document.querySelectorAll;
+  try {
+    globalThis.document.getElementById = (id) => routerDomMap.get(id) || null;
+    globalThis.document.querySelectorAll = () => [];
+    const uiMock = { isOnboardingActive: false, onboardingCompleted: true, selectedGender: 'male', activeCreatorGender: 'male', settings: {} };
+    syncUI(uiMock, 'ARENA_SELECT');
+    assert.strictEqual(menuMainViewMock.style.display, 'none', 'W Lobby #menu-main-view musi byc ukryty');
+    assert.strictEqual(menuMainViewMock.classList.contains('hidden'), true, 'W Lobby #menu-main-view musi miec klase hidden');
+    syncUI(uiMock, 'MENU');
+    assert.strictEqual(menuMainViewMock.style.display, '', 'Po powrocie do MENU inline display musi byc wyczyszczony (CSS flex)');
+    assert.strictEqual(menuMainViewMock.classList.contains('hidden'), false, 'Po powrocie do MENU klasa hidden musi byc usunieta');
+    assert.strictEqual(menuElMock.style.display, 'flex', 'Po powrocie do MENU overlay musi miec display: flex');
+    assert.strictEqual(menuElMock.classList.contains('in-arena-select'), false, 'Po powrocie do MENU klasa in-arena-select musi byc usunieta');
+  } finally {
+    globalThis.document.getElementById = prevGetByIdRouter;
+    globalThis.document.querySelectorAll = prevQueryAllRouter;
+  }
+
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }
 

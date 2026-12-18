@@ -103,7 +103,10 @@ export function syncUI(ui, gameState) {
       {
         const menuMainView = document.getElementById('menu-main-view');
         const arenaSelectNode = document.getElementById('screen-arena-select');
-        if (menuMainView) menuMainView.style.display = 'block';
+        if (menuMainView) {
+          menuMainView.style.display = '';
+          menuMainView.classList.remove('hidden');
+        }
         if (arenaSelectNode) arenaSelectNode.classList.add('hidden');
       }
       break;
@@ -120,7 +123,10 @@ export function syncUI(ui, gameState) {
       {
         const menuMainView = document.getElementById('menu-main-view');
         const arenaSelectNode = document.getElementById('screen-arena-select');
-        if (menuMainView) menuMainView.style.display = 'none';
+        if (menuMainView) {
+          menuMainView.style.display = 'none';
+          menuMainView.classList.add('hidden');
+        }
         if (arenaSelectNode) arenaSelectNode.classList.remove('hidden');
         syncLobbyHubUI(ui);
         ensureLobbyServerProbe();
