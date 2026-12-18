@@ -87,6 +87,7 @@ const {
 const { setArena2MistSpritesForTest } = await import('../js/arenas/arena2/mistSprites.js');
 const {
   KITBASH_ATLAS_URLS,
+  KITBASH_ATLAS_INFO,
   KITBASH_SPRITES,
   KITBASH_SPRITE_ORDER,
   KITBASH_VARIANT_GROUPS,
@@ -1467,6 +1468,30 @@ console.log('--- TEST 29: Regresja v8S/v8T — mgla bez zmian, usuniete pipeWeat
     assert.strictEqual(fs.existsSync(path.join(rootDir, rawPng)), false, `Usun ${rawPng}`);
   }
   console.log('PASS: v8T (mgla v8S OK, pipeWeathering usuniety, 6 atlasow WebP, 9 wyrw/okien FRONT+BACK, dekoracje, podmiana wariantu i brak surowych PNG).');
+}
+
+console.log('--- TEST 30: v8U — kanapki FRONT+BACK 5 koncowek + pelne pokrycie FLIR i wygaszanie otworow/okien/wylotow ---');
+{
+  const info = KITBASH_ATLAS_INFO.kitbash_endcaps;
+  assert.ok(info && info.width > 0 && info.width <= 2048 && info.height > 0 && info.height <= 2048, 'kitbash_endcaps <= 2048px');
+  for (const sid of ['endcap_flange', 'endcap_torn_1', 'endcap_crushed', 'endcap_thin_torn', 'endcap_grille']) {
+    const def = KITBASH_SPRITES[sid];
+    assert.ok(def && def.backSprite === `${sid}_back` && KITBASH_SPRITES[def.backSprite] && !KITBASH_SPRITE_ORDER.includes(def.backSprite), `${sid}: FRONT+BACK`);
+    assert.ok(def.breachHoleNorm && def.breachHoleNorm.w > 0 && def.breachHoleNorm.h > 0, `${sid}: breachHoleNorm`);
+    for (const rot of [0, 90, 180, 270]) {
+      for (const fx of [false, true]) {
+        const bf = getKitbashSpriteFrame(def.backSprite, rot, fx);
+        assert.ok(bf && bf.sx + bf.sw <= info.width && bf.sy + bf.sh <= info.height, `${def.backSprite} w atlasie`);
+      }
+    }
+  }
+  assert.strictEqual(ARENA2_VISUAL_PROPS.find(p => p.id === 'prop_237')?.layer, 'foreground');
+  assert.strictEqual(ARENA2_VISUAL_PROPS.find(p => p.id === 'prop_239')?.layer, 'foreground');
+  const flirOn = (x, y) => isPointInsideArena2TunnelCollisionInterior(x, y) && isPointOccludedByForegroundProps(x, y, ARENA2_VISUAL_PROPS);
+  for (const [x, y, l] of [[1600, 2225, 'DSW-H1 prawa'], [1402, 1700, 'DW-H2 styk'], [1550, 1700, 'DW-H2 prop_237'], [3620, 1340, 'DC-H2 prop_239'], [3580, 840, 'DE-H2 prop_276']]) assert.strictEqual(flirOn(x, y), true, `FLIR ON: ${l}`);
+  for (const [x, y, l] of [[1350, 2225, 'breach_win_3'], [1750, 2225, 'prop_238'], [1725, 1700, 'prop_237'], [3735, 1340, 'prop_239'], [315, 1470, 'prop_261'], [1820, 2225, 'powietrze'], [1600, 2060, 'dach DSW-H1']]) assert.strictEqual(flirOn(x, y), false, `FLIR OFF: ${l}`);
+  assert.ok(ARENA_PLATFORMS.length === 116 && ARENA_PLATFORMS.filter(p => p && p.isClosedPolygon).length === 59 && ARENA_2_CONFIG.spawns.length === 8);
+  console.log('PASS: v8U (5 koncowek FRONT+BACK <=2048px, prop_237/239 foreground, 100% FLIR, 116/59/8 nietkniete).');
 }
 
 clearFlamethrowerState();

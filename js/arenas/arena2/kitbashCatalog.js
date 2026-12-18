@@ -31,7 +31,7 @@ export const KITBASH_ATLAS_INFO = {
   "kitbash_breaches_top": { "width": 1228, "height": 1986, "bytes": 370046 },
   "kitbash_breaches_bot": { "width": 1756, "height": 1974, "bytes": 469584 },
   "kitbash_breaches_win": { "width": 1532, "height": 2044, "bytes": 436108 },
-  "kitbash_endcaps": { "width": 1004, "height": 1089, "bytes": 235570 },
+  "kitbash_endcaps": { "width": 1520, "height": 1182, "bytes": 321350 },
   "kitbash_decals_moss": { "width": 1276, "height": 2038, "bytes": 776848 },
   "kitbash_decals_details": { "width": 957, "height": 849, "bytes": 282430 }
 };
@@ -594,50 +594,90 @@ export const KITBASH_SPRITES = {
   },
   "endcap_flange": {
     "id": "endcap_flange", "label": "Koncowka Kolnierz", "group": "KONCOWKI", "defaultLayer": "plan1",
+    "atlas": "kitbash_endcaps", "defaultW": 131, "defaultH": 127, "backSprite": "endcap_flange_back", "breachHoleNorm": { "x": 0.8662, "y": 0.0, "w": 0.1338, "h": 1.0 },
+    "frames": {
+      "0": { "sx": 694, "sy": 589, "sw": 142, "sh": 138 }, "0_fx": { "sx": 840, "sy": 589, "sw": 142, "sh": 138 }, "90": { "sx": 860, "sy": 151, "sw": 138, "sh": 142 }, "90_fx": { "sx": 1002, "sy": 151, "sw": 138, "sh": 142 },
+      "180": { "sx": 986, "sy": 589, "sw": 142, "sh": 138 }, "180_fx": { "sx": 1132, "sy": 589, "sw": 142, "sh": 138 }, "270": { "sx": 576, "sy": 151, "sw": 138, "sh": 142 }, "270_fx": { "sx": 718, "sy": 151, "sw": 138, "sh": 142 }
+    }
+  },
+  "endcap_flange_back": {
+    "id": "endcap_flange_back", "label": "Koncowka Kolnierz (Tlo)", "group": "KONCOWKI", "defaultLayer": "plan1",
     "atlas": "kitbash_endcaps", "defaultW": 131, "defaultH": 127,
     "frames": {
-      "0": { "sx": 823, "sy": 296, "sw": 142, "sh": 138 }, "0_fx": { "sx": 823, "sy": 438, "sw": 142, "sh": 138 }, "90": { "sx": 268, "sy": 294, "sw": 138, "sh": 142 }, "90_fx": { "sx": 4, "sy": 383, "sw": 138, "sh": 142 },
-      "180": { "sx": 410, "sy": 294, "sw": 142, "sh": 138 }, "180_fx": { "sx": 410, "sy": 436, "sw": 142, "sh": 138 }, "270": { "sx": 146, "sy": 440, "sw": 138, "sh": 142 }, "270_fx": { "sx": 4, "sy": 529, "sw": 138, "sh": 142 }
+      "0": { "sx": 1278, "sy": 589, "sw": 142, "sh": 138 }, "0_fx": { "sx": 4, "sy": 732, "sw": 142, "sh": 138 }, "90": { "sx": 4, "sy": 297, "sw": 138, "sh": 142 }, "90_fx": { "sx": 146, "sy": 297, "sw": 138, "sh": 142 },
+      "180": { "sx": 150, "sy": 732, "sw": 142, "sh": 138 }, "180_fx": { "sx": 296, "sy": 732, "sw": 142, "sh": 138 }, "270": { "sx": 1144, "sy": 151, "sw": 138, "sh": 142 }, "270_fx": { "sx": 1286, "sy": 151, "sw": 138, "sh": 142 }
     }
   },
   "endcap_blind": {
     "id": "endcap_blind", "label": "Koncowka Zaslepka", "group": "KONCOWKI", "defaultLayer": "plan1",
     "atlas": "kitbash_endcaps", "defaultW": 131, "defaultH": 125,
     "frames": {
-      "0": { "sx": 556, "sy": 439, "sw": 142, "sh": 135 }, "0_fx": { "sx": 288, "sy": 578, "sw": 142, "sh": 135 }, "90": { "sx": 146, "sy": 586, "sw": 135, "sh": 142 }, "90_fx": { "sx": 4, "sy": 675, "sw": 135, "sh": 142 },
-      "180": { "sx": 434, "sy": 578, "sw": 142, "sh": 135 }, "180_fx": { "sx": 580, "sy": 578, "sw": 142, "sh": 135 }, "270": { "sx": 726, "sy": 580, "sw": 135, "sh": 142 }, "270_fx": { "sx": 865, "sy": 580, "sw": 135, "sh": 142 }
+      "0": { "sx": 442, "sy": 732, "sw": 142, "sh": 135 }, "0_fx": { "sx": 588, "sy": 732, "sw": 142, "sh": 135 }, "90": { "sx": 566, "sy": 297, "sw": 135, "sh": 142 }, "90_fx": { "sx": 705, "sy": 297, "sw": 135, "sh": 142 },
+      "180": { "sx": 734, "sy": 732, "sw": 142, "sh": 135 }, "180_fx": { "sx": 880, "sy": 732, "sw": 142, "sh": 135 }, "270": { "sx": 288, "sy": 297, "sw": 135, "sh": 142 }, "270_fx": { "sx": 427, "sy": 297, "sw": 135, "sh": 142 }
     }
   },
   "endcap_grille": {
     "id": "endcap_grille", "label": "Koncowka Kratka", "group": "KONCOWKI", "defaultLayer": "plan1",
+    "atlas": "kitbash_endcaps", "defaultW": 131, "defaultH": 128, "backSprite": "endcap_grille_back", "breachHoleNorm": { "x": 0.8028, "y": 0.1295, "w": 0.1549, "h": 0.741 },
+    "frames": {
+      "0": { "sx": 370, "sy": 443, "sw": 142, "sh": 139 }, "0_fx": { "sx": 516, "sy": 443, "sw": 142, "sh": 139 }, "90": { "sx": 1234, "sy": 4, "sw": 139, "sh": 142 }, "90_fx": { "sx": 1377, "sy": 4, "sw": 139, "sh": 142 },
+      "180": { "sx": 662, "sy": 443, "sw": 142, "sh": 139 }, "180_fx": { "sx": 808, "sy": 443, "sw": 142, "sh": 139 }, "270": { "sx": 948, "sy": 4, "sw": 139, "sh": 142 }, "270_fx": { "sx": 1091, "sy": 4, "sw": 139, "sh": 142 }
+    }
+  },
+  "endcap_grille_back": {
+    "id": "endcap_grille_back", "label": "Koncowka Kratka (Tlo)", "group": "KONCOWKI", "defaultLayer": "plan1",
     "atlas": "kitbash_endcaps", "defaultW": 131, "defaultH": 128,
     "frames": {
-      "0": { "sx": 269, "sy": 151, "sw": 142, "sh": 139 }, "0_fx": { "sx": 122, "sy": 240, "sw": 142, "sh": 139 }, "90": { "sx": 681, "sy": 4, "sw": 139, "sh": 142 }, "90_fx": { "sx": 824, "sy": 4, "sw": 139, "sh": 142 },
-      "180": { "sx": 681, "sy": 150, "sw": 142, "sh": 139 }, "180_fx": { "sx": 534, "sy": 151, "sw": 142, "sh": 139 }, "270": { "sx": 827, "sy": 150, "sw": 139, "sh": 142 }, "270_fx": { "sx": 680, "sy": 293, "sw": 139, "sh": 142 }
+      "0": { "sx": 954, "sy": 443, "sw": 142, "sh": 139 }, "0_fx": { "sx": 1100, "sy": 443, "sw": 142, "sh": 139 }, "90": { "sx": 290, "sy": 151, "sw": 139, "sh": 142 }, "90_fx": { "sx": 433, "sy": 151, "sw": 139, "sh": 142 },
+      "180": { "sx": 1246, "sy": 443, "sw": 142, "sh": 139 }, "180_fx": { "sx": 4, "sy": 589, "sw": 142, "sh": 139 }, "270": { "sx": 4, "sy": 151, "sw": 139, "sh": 142 }, "270_fx": { "sx": 147, "sy": 151, "sw": 139, "sh": 142 }
     }
   },
   "endcap_torn_1": {
     "id": "endcap_torn_1", "label": "Koncowka Poszarpana", "group": "KONCOWKI", "defaultLayer": "plan1",
+    "atlas": "kitbash_endcaps", "defaultW": 131, "defaultH": 109, "backSprite": "endcap_torn_1_back", "breachHoleNorm": { "x": 0.662, "y": 0.0, "w": 0.338, "h": 1.0 },
+    "frames": {
+      "0": { "sx": 1026, "sy": 732, "sw": 142, "sh": 118 }, "0_fx": { "sx": 1172, "sy": 732, "sw": 142, "sh": 118 }, "90": { "sx": 1088, "sy": 297, "sw": 118, "sh": 142 }, "90_fx": { "sx": 1210, "sy": 297, "sw": 118, "sh": 142 },
+      "180": { "sx": 1318, "sy": 732, "sw": 142, "sh": 118 }, "180_fx": { "sx": 4, "sy": 874, "sw": 142, "sh": 118 }, "270": { "sx": 844, "sy": 297, "sw": 118, "sh": 142 }, "270_fx": { "sx": 966, "sy": 297, "sw": 118, "sh": 142 }
+    }
+  },
+  "endcap_torn_1_back": {
+    "id": "endcap_torn_1_back", "label": "Koncowka Poszarpana (Tlo)", "group": "KONCOWKI", "defaultLayer": "plan1",
     "atlas": "kitbash_endcaps", "defaultW": 131, "defaultH": 109,
     "frames": {
-      "0": { "sx": 285, "sy": 717, "sw": 142, "sh": 118 }, "0_fx": { "sx": 4, "sy": 821, "sw": 142, "sh": 118 }, "90": { "sx": 150, "sy": 732, "sw": 118, "sh": 142 }, "90_fx": { "sx": 431, "sy": 717, "sw": 118, "sh": 142 },
-      "180": { "sx": 272, "sy": 839, "sw": 142, "sh": 118 }, "180_fx": { "sx": 553, "sy": 717, "sw": 142, "sh": 118 }, "270": { "sx": 150, "sy": 878, "sw": 118, "sh": 142 }, "270_fx": { "sx": 4, "sy": 943, "sw": 118, "sh": 142 }
+      "0": { "sx": 150, "sy": 874, "sw": 142, "sh": 118 }, "0_fx": { "sx": 296, "sy": 874, "sw": 142, "sh": 118 }, "90": { "sx": 126, "sy": 443, "sw": 118, "sh": 142 }, "90_fx": { "sx": 248, "sy": 443, "sw": 118, "sh": 142 },
+      "180": { "sx": 442, "sy": 874, "sw": 142, "sh": 118 }, "180_fx": { "sx": 588, "sy": 874, "sw": 142, "sh": 118 }, "270": { "sx": 1332, "sy": 297, "sw": 118, "sh": 142 }, "270_fx": { "sx": 4, "sy": 443, "sw": 118, "sh": 142 }
     }
   },
   "endcap_crushed": {
     "id": "endcap_crushed", "label": "Koncowka Wgnieciona", "group": "KONCOWKI", "defaultLayer": "plan1",
+    "atlas": "kitbash_endcaps", "defaultW": 132, "defaultH": 105, "backSprite": "endcap_crushed_back", "breachHoleNorm": { "x": 0.7832, "y": 0.0, "w": 0.2168, "h": 1.0 },
+    "frames": {
+      "0": { "sx": 734, "sy": 874, "sw": 143, "sh": 114 }, "0_fx": { "sx": 881, "sy": 874, "sw": 143, "sh": 114 }, "90": { "sx": 240, "sy": 4, "sw": 114, "sh": 143 }, "90_fx": { "sx": 358, "sy": 4, "sw": 114, "sh": 143 },
+      "180": { "sx": 1028, "sy": 874, "sw": 143, "sh": 114 }, "180_fx": { "sx": 1175, "sy": 874, "sw": 143, "sh": 114 }, "270": { "sx": 4, "sy": 4, "sw": 114, "sh": 143 }, "270_fx": { "sx": 122, "sy": 4, "sw": 114, "sh": 143 }
+    }
+  },
+  "endcap_crushed_back": {
+    "id": "endcap_crushed_back", "label": "Koncowka Wgnieciona (Tlo)", "group": "KONCOWKI", "defaultLayer": "plan1",
     "atlas": "kitbash_endcaps", "defaultW": 132, "defaultH": 105,
     "frames": {
-      "0": { "sx": 4, "sy": 4, "sw": 143, "sh": 114 }, "0_fx": { "sx": 151, "sy": 4, "sw": 143, "sh": 114 }, "90": { "sx": 298, "sy": 4, "sw": 114, "sh": 143 }, "90_fx": { "sx": 4, "sy": 122, "sw": 114, "sh": 143 },
-      "180": { "sx": 122, "sy": 122, "sw": 143, "sh": 114 }, "180_fx": { "sx": 416, "sy": 4, "sw": 143, "sh": 114 }, "270": { "sx": 563, "sy": 4, "sw": 114, "sh": 143 }, "270_fx": { "sx": 416, "sy": 122, "sw": 114, "sh": 143 }
+      "0": { "sx": 1322, "sy": 874, "sw": 143, "sh": 114 }, "0_fx": { "sx": 4, "sy": 996, "sw": 143, "sh": 114 }, "90": { "sx": 712, "sy": 4, "sw": 114, "sh": 143 }, "90_fx": { "sx": 830, "sy": 4, "sw": 114, "sh": 143 },
+      "180": { "sx": 151, "sy": 996, "sw": 143, "sh": 114 }, "180_fx": { "sx": 298, "sy": 996, "sw": 143, "sh": 114 }, "270": { "sx": 476, "sy": 4, "sw": 114, "sh": 143 }, "270_fx": { "sx": 594, "sy": 4, "sw": 114, "sh": 143 }
     }
   },
   "endcap_thin_torn": {
     "id": "endcap_thin_torn", "label": "Koncowka Cienka", "group": "KONCOWKI", "defaultLayer": "plan1",
+    "atlas": "kitbash_endcaps", "defaultW": 128, "defaultH": 59, "backSprite": "endcap_thin_torn_back", "breachHoleNorm": { "x": 0.7626, "y": 0.0, "w": 0.2374, "h": 1.0 },
+    "frames": {
+      "0": { "sx": 445, "sy": 996, "sw": 139, "sh": 64 }, "0_fx": { "sx": 588, "sy": 996, "sw": 139, "sh": 64 }, "90": { "sx": 286, "sy": 589, "sw": 64, "sh": 139 }, "90_fx": { "sx": 354, "sy": 589, "sw": 64, "sh": 139 },
+      "180": { "sx": 731, "sy": 996, "sw": 139, "sh": 64 }, "180_fx": { "sx": 874, "sy": 996, "sw": 139, "sh": 64 }, "270": { "sx": 150, "sy": 589, "sw": 64, "sh": 139 }, "270_fx": { "sx": 218, "sy": 589, "sw": 64, "sh": 139 }
+    }
+  },
+  "endcap_thin_torn_back": {
+    "id": "endcap_thin_torn_back", "label": "Koncowka Cienka (Tlo)", "group": "KONCOWKI", "defaultLayer": "plan1",
     "atlas": "kitbash_endcaps", "defaultW": 128, "defaultH": 59,
     "frames": {
-      "0": { "sx": 699, "sy": 726, "sw": 139, "sh": 64 }, "0_fx": { "sx": 842, "sy": 726, "sw": 139, "sh": 64 }, "90": { "sx": 556, "sy": 294, "sw": 64, "sh": 139 }, "90_fx": { "sx": 699, "sy": 794, "sw": 64, "sh": 139 },
-      "180": { "sx": 553, "sy": 839, "sw": 139, "sh": 64 }, "180_fx": { "sx": 767, "sy": 794, "sw": 139, "sh": 64 }, "270": { "sx": 910, "sy": 794, "sw": 64, "sh": 139 }, "270_fx": { "sx": 418, "sy": 863, "sw": 64, "sh": 139 }
+      "0": { "sx": 1017, "sy": 996, "sw": 139, "sh": 64 }, "0_fx": { "sx": 1160, "sy": 996, "sw": 139, "sh": 64 }, "90": { "sx": 558, "sy": 589, "sw": 64, "sh": 139 }, "90_fx": { "sx": 626, "sy": 589, "sw": 64, "sh": 139 },
+      "180": { "sx": 1303, "sy": 996, "sw": 139, "sh": 64 }, "180_fx": { "sx": 4, "sy": 1114, "sw": 139, "sh": 64 }, "270": { "sx": 422, "sy": 589, "sw": 64, "sh": 139 }, "270_fx": { "sx": 490, "sy": 589, "sw": 64, "sh": 139 }
     }
   },
   "decal_moss_top_1": {

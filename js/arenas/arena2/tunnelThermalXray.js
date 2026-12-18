@@ -176,8 +176,13 @@ export function isPointOccludedByForegroundProps(cx, cy, props) {
       continue;
     }
 
-    const insetX = p.w >= p.h ? Math.min(12, p.w * 0.25) : Math.min(4, p.w * 0.15);
-    const insetY = p.h > p.w ? Math.min(12, p.h * 0.25) : Math.min(4, p.h * 0.15);
+    const hasHole = !!(def && def.breachHoleNorm);
+    const insetX = hasHole
+      ? Math.min(4, p.w * 0.1)
+      : (p.w >= p.h ? Math.min(12, p.w * 0.25) : Math.min(4, p.w * 0.15));
+    const insetY = hasHole
+      ? Math.min(4, p.h * 0.1)
+      : (p.h > p.w ? Math.min(12, p.h * 0.25) : Math.min(4, p.h * 0.15));
     if (cx >= p.x + insetX && cx <= p.x + p.w - insetX && cy >= p.y + insetY && cy <= p.y + p.h - insetY) {
       return true;
     }

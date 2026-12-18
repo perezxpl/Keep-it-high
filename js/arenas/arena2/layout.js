@@ -690,16 +690,16 @@ function buildTunnelElbowZone(id, outerArcId, innerArcId) {
 
 export const ARENA_2_TUNNEL_INTERIOR_ZONES = {
   rects: [
-    { id: 'DW-H1',  x: 220,  y: 688,  w: 606, h: 184 },
-    { id: 'DW-V1',  x: 968,  y: 968,  w: 195, h: 539 },
-    { id: 'DW-H2',  x: 1321, y: 1608, w: 399, h: 184 },
-    { id: 'DSW-V1', x: 228,  y: 1467, w: 184, h: 541 },
-    { id: 'DSW-H1', x: 554,  y: 2126, w: 724, h: 205 },
-    { id: 'DC-H1',  x: 1915, y: 2128, w: 684, h: 202 },
-    { id: 'DC-V1',  x: 2687, y: 1562, w: 185, h: 429 },
-    { id: 'DC-H2',  x: 2993, y: 1251, w: 747, h: 181 },
-    { id: 'DE-H1',  x: 1840, y: 348,  w: 623, h: 184 },
-    { id: 'DE-H2',  x: 2919, y: 748,  w: 801, h: 184 }
+    { id: 'DW-H1',  x: 220,  y: 684,  w: 610,  h: 186 },
+    { id: 'DW-V1',  x: 968,  y: 964,  w: 195,  h: 547 },
+    { id: 'DW-H2',  x: 1318, y: 1608, w: 404,  h: 184 },
+    { id: 'DSW-V1', x: 228,  y: 1467, w: 184,  h: 545 },
+    { id: 'DSW-H1', x: 550,  y: 2124, w: 1215, h: 207 },
+    { id: 'DC-H1',  x: 1879, y: 2126, w: 725,  h: 205 },
+    { id: 'DC-V1',  x: 2687, y: 1558, w: 185,  h: 437 },
+    { id: 'DC-H2',  x: 2990, y: 1251, w: 750,  h: 181 },
+    { id: 'DE-H1',  x: 1832, y: 348,  w: 635,  h: 184 },
+    { id: 'DE-H2',  x: 2919, y: 748,  w: 805,  h: 184 }
   ],
   elbows: [
     buildTunnelElbowZone('DW-E1',  'custom_arc_1',  'custom_arc_2'),
