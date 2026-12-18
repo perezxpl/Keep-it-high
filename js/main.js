@@ -68,7 +68,8 @@ import { initPickups, resetPickups, updatePickups, drawPickupsWorld, drawPickupP
 import { initLighting, updateLighting, drawLighting, drawShockwaves, drawCinematicVignette } from './lighting/index.js';
 import { updateZombieSystem, drawZombieSystem, drawZombieHUD, getActiveZombies, isZombieModeActive, resetZombieState, sendZombiesState } from './zombie/index.js';
 import { updateHazards, drawHazards, initHazardsForArena, checkBarrelKickInteraction } from './hazards/index.js';
-import { initMenuShowcase, updateMenuShowcase, drawMenuShowcase, stopMenuShowcase } from './menuShowcase.js';
+import { initMenuShowcase, updateMenuShowcase, drawMenuShowcase, stopMenuShowcase, menuShowcaseState } from './menuShowcase.js';
+import { startMenuPreloadGate } from './ui/menuPreloadGate.js';
 import { initCallouts, resetCalloutMatchState, onPlayerDeathCallout, registerCalloutKill, updateCallouts, drawCallouts } from './callouts/index.js';
 import {
   editorState,
@@ -781,22 +782,7 @@ function update() {
   updateCallouts(1 / 60);
 }
 
-let hasDismissedLoading = false;
-function dismissLoadingOverlay() {
-  if (hasDismissedLoading) return;
-  hasDismissedLoading = true;
-  const overlay = document.getElementById('loading-overlay');
-  if (overlay) {
-    overlay.style.opacity = '0';
-    overlay.style.pointerEvents = 'none';
-    overlay.style.display = 'none';
-    try { overlay.remove(); } catch (_) {}
-  }
-}
-
 function draw() {
-  dismissLoadingOverlay();
-
   // Podczas pobytu w menu przed rozpoczęciem gry renderujemy widowiskową walkę botów w tle
   const isSettingsInLiveMatch = ((GAME_STATE.current === 'SETTINGS' || GAME_STATE.current === 'ARMORY') && (GAME_STATE.previous === 'PAUSED' || GAME_STATE.previous === 'PLAYING'));
   const isGameLive = (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === 'PAUSED' || isSettingsInLiveMatch);
@@ -1470,6 +1456,14 @@ if (typeof window !== 'undefined') {
   } else {
     setGameState('MENU');
   }
+  if (GAME_STATE.current === 'MENU' && !menuShowcaseState?.active) {
+    initMenuShowcase();
+  }
+  startMenuPreloadGate({
+    isMenuBoot: GAME_STATE.current === 'MENU',
+    activeArenaId: menuShowcaseState?.currentArenaId || activeArenaId,
+    warmupDrawFn: draw
+  });
 }
 
 requestAnimationFrame(loop);

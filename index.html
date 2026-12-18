@@ -197,6 +197,7 @@
       "./js/ui/lobbyHub.js": "./js/ui/lobbyHub.js?v=v9e_lobby_declutter_polish",
       "./js/ui/lobbyPreview.js": "./js/ui/lobbyPreview.js?v=v9e_lobby_declutter_polish",
       "./js/ui/lobbyTemplate.js": "./js/ui/lobbyTemplate.js?v=v9e_lobby_declutter_polish",
+      "./js/ui/menuPreloadGate.js": "./js/ui/menuPreloadGate.js?v=v9g_menu_attract_preload_gate",
       "./js/ui/mobileTopHud.js": "./js/ui/mobileTopHud.js?v=v540_cod_killstreak_loadout_selector",
       "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v9c_onboarding_no_fighter_select",
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v388_military_rank_spritesheet",
@@ -225,7 +226,7 @@
     }
   }
   </script>
-  <link rel="stylesheet" href="./css/base.css?v=v9e_lobby_declutter_polish">
+  <link rel="stylesheet" href="./css/base.css?v=v9g_menu_attract_preload_gate">
   <link rel="stylesheet" href="./css/multiplayer.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/menu.css?v=v540_cod_killstreak_loadout_selector">
   <link rel="stylesheet" href="./css/menu-hub.css?v=v540_cod_killstreak_loadout_selector">
@@ -253,8 +254,11 @@
 <body>
 
   <div id="loading-overlay">
-    <div class="loading-spinner"></div>
-    <div id="loading-text" style="font-weight: 700; letter-spacing: 0.5px;">Ładowanie areny...</div>
+    <div class="loading-title">KEEP IT HIGH</div>
+    <div class="loading-progress-track">
+      <div id="loading-progress-bar"></div>
+    </div>
+    <div id="loading-text">ŁADOWANIE...</div>
     <div id="loading-error" style="display:none; color:#ef4444; background: rgba(0,0,0,0.6); padding: 8px 12px; border-radius: 6px; border: 1px solid #ef4444; margin-top:14px; max-width:85%; font-size:12px;"></div>
   </div>
 
@@ -1450,6 +1454,26 @@
     </button>
   </div>
 
-  <script type="module" src="./js/main.js?v=v9c_onboarding_no_fighter_select"></script>
+  <script>
+    (function() {
+      if (typeof window === 'undefined' || typeof window.Image !== 'function' || window.__bootTrackedImages) return;
+      var NativeImage = window.Image;
+      var tracked = [];
+      function TrackedImage(w, h) {
+        var img = (arguments.length >= 2) ? new NativeImage(w, h) : (arguments.length === 1 ? new NativeImage(w) : new NativeImage());
+        tracked.push(img);
+        return img;
+      }
+      TrackedImage.prototype = NativeImage.prototype;
+      window.__bootTrackedImages = tracked;
+      window.__restoreBootImage = function() {
+        if (window.Image === TrackedImage) {
+          window.Image = NativeImage;
+        }
+      };
+      window.Image = TrackedImage;
+    })();
+  </script>
+  <script type="module" src="./js/main.js?v=v9g_menu_attract_preload_gate"></script>
 </body>
 </html>
