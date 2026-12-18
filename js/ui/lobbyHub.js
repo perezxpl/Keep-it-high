@@ -62,7 +62,8 @@ import {
 } from './lobbyTemplate.js';
 import {
   renderLobbyHeroPreviewWithDeps,
-  renderRoomPlayersListView
+  renderRoomPlayersListView,
+  cancelPendingLobbyPreviewRefresh
 } from './lobbyPreview.js';
 
 export { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId, copyTextSafely };
@@ -434,7 +435,11 @@ export function syncLobbyHubUI(ui = lobbyHubState._uiRef) {
     applyLobbyBotDifficultyPolicy();
   }
 
-  renderLobbyHeroPreview(ui);
+  if (isSplit) {
+    renderLobbyHeroPreview(ui);
+  } else {
+    cancelPendingLobbyPreviewRefresh();
+  }
   syncFullscreenButtonsUI();
   syncLobbyPingIndicator();
 }

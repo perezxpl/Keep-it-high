@@ -6,7 +6,12 @@ import { CLASSES } from '../classes/index.js';
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, setLocalPlayerCustomVisuals } from '../player/renderer.js';
 import { STORAGE_KEY_LOADOUT, getStoredLoadout, saveStoredLoadout, initPlayerLoadout } from '../loadout/state.js';
-import { syncPreviewCanvasSize } from './lobbyPreview.js';
+import {
+  MIN_PREVIEW_STAGE_PX,
+  syncPreviewCanvasSize,
+  ensurePreviewContextListeners,
+  isPreviewContextLost
+} from './lobbyPreview.js';
 import {
   DEFAULT_GENDER_APPEARANCES,
   DEFAULT_OPERATOR_NICK,
@@ -502,14 +507,17 @@ export function startCreatorPreview(ui) {
   renderCurrentCreatorTabTiles(ui);
 
   const tick = () => {
+    if (!ui.creatorRafId) return;
     drawCreatorPreviewFrame(ui);
-    ui.creatorRafId = requestAnimationFrame(tick);
+    if (ui.creatorRafId) {
+      ui.creatorRafId = requestAnimationFrame(tick);
+    }
   };
   ui.creatorRafId = requestAnimationFrame(tick);
 }
 
 export function stopCreatorPreview(ui) {
-  if (ui.creatorRafId) {
+  if (ui && ui.creatorRafId) {
     cancelAnimationFrame(ui.creatorRafId);
     ui.creatorRafId = null;
   }
@@ -517,9 +525,22 @@ export function stopCreatorPreview(ui) {
 
 export function drawCreatorPreviewFrame(ui) {
   const canvas = document.getElementById('creator-preview-canvas');
-  if (!canvas) return;
+  if (!canvas || canvas.isConnected === false) return;
+
+  if (!ui._creatorCanvasSize) {
+    ui._creatorCanvasSize = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
+  }
+  ensurePreviewContextListeners(canvas, ui._creatorCanvasSize, () => {
+    drawCreatorPreviewFrame(ui);
+  });
+
+  const stageEl = canvas.parentElement;
+  if (!stageEl || stageEl.clientWidth < MIN_PREVIEW_STAGE_PX || stageEl.clientHeight < MIN_PREVIEW_STAGE_PX) {
+    return;
+  }
+
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx || isPreviewContextLost(ctx)) return;
 
   if (ui.activeCreatorTab === 'jetpack') {
     const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -529,12 +550,11 @@ export function drawCreatorPreviewFrame(ui) {
     }
   }
 
-  if (!ui._creatorCanvasSize) {
-    ui._creatorCanvasSize = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
-  }
-  const { cssW: cw, cssH: ch, dpr } = syncPreviewCanvasSize(canvas, ui._creatorCanvasSize);
+  const sizeInfo = syncPreviewCanvasSize(canvas, ui._creatorCanvasSize);
+  if (sizeInfo.skipped) return;
+  const { cssW: cw, cssH: ch, scaleX, scaleY } = sizeInfo;
   if (typeof ctx.setTransform === 'function') {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
   }
   ctx.clearRect(0, 0, cw, ch);
 

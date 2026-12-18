@@ -16,35 +16,114 @@ const THROWABLE_LABELS = {
   MOLOTOV: 'MOLOTOW'
 };
 
+export const MIN_PREVIEW_STAGE_PX = 16;
+export const MAX_PREVIEW_BUFFER_PX = 1024;
+export const PREVIEW_RESIZE_THRESHOLD_PX = 2;
+
 let _lobbyPreviewObserverBound = false;
 let _lobbyResizeObserver = null;
 let _observedStageEl = null;
 let _previewRefreshCallback = null;
+let _lobbyPreviewResizeRafId = null;
 
-function formatEquipmentLabel(weaponObj, fallbackId) {
-  if (weaponObj && weaponObj.name) return String(weaponObj.name).toUpperCase();
-  const key = String(fallbackId || '').toUpperCase();
-  return THROWABLE_LABELS[key] || key || '-';
+const _boundContextCanvases = new WeakSet();
+const _contextRestoreCallbacks = new WeakMap();
+const _contextSizeCaches = new WeakMap();
+
+export function isPreviewContextLost(ctx) {
+  return !!(ctx && typeof ctx.isContextLost === 'function' && ctx.isContextLost());
+}
+
+export function ensurePreviewContextListeners(canvas, sizeCache, onRestore) {
+  if (!canvas || typeof canvas.addEventListener !== 'function') return;
+  if (sizeCache) {
+    _contextSizeCaches.set(canvas, sizeCache);
+  }
+  if (typeof onRestore === 'function') {
+    _contextRestoreCallbacks.set(canvas, onRestore);
+  }
+  if (_boundContextCanvases.has(canvas)) return;
+  _boundContextCanvases.add(canvas);
+
+  canvas.addEventListener('contextlost', (e) => {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+  });
+
+  canvas.addEventListener('contextrestored', () => {
+    const cache = _contextSizeCaches.get(canvas);
+    if (cache) {
+      cache.cssW = 0;
+      cache.cssH = 0;
+      cache.dpr = 0;
+      cache.cw = 0;
+      cache.ch = 0;
+    }
+    const cb = _contextRestoreCallbacks.get(canvas);
+    if (typeof cb === 'function') {
+      cb();
+    }
+  });
+}
+
+export function cancelPendingLobbyPreviewRefresh() {
+  if (_lobbyPreviewResizeRafId !== null) {
+    if (typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(_lobbyPreviewResizeRafId);
+    }
+    _lobbyPreviewResizeRafId = null;
+  }
 }
 
 export function syncPreviewCanvasSize(canvas, sizeCache) {
   if (!canvas) {
-    return { cw: 220, ch: 230, cssW: 220, cssH: 230, dpr: 1, resized: false };
+    return { cw: 0, ch: 0, cssW: 0, cssH: 0, dpr: 1, scaleX: 1, scaleY: 1, resized: false, skipped: true };
   }
-  const parent = canvas.parentElement;
-  const rawW = canvas.clientWidth || (parent ? parent.clientWidth : 0) || canvas.width || 220;
-  const rawH = canvas.clientHeight || (parent ? parent.clientHeight : 0) || canvas.height || 230;
-  const cssW = Math.max(1, Math.round(rawW));
-  const cssH = Math.max(1, Math.round(rawH));
-  const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
-  const targetW = Math.max(1, Math.round(cssW * dpr));
-  const targetH = Math.max(1, Math.round(cssH * dpr));
-  const cacheMismatch = !!(sizeCache && (sizeCache.cssW !== cssW || sizeCache.cssH !== cssH || sizeCache.dpr !== dpr));
-  const resized = canvas.width !== targetW || canvas.height !== targetH || cacheMismatch;
+  const stageEl = canvas.parentElement;
+  const rawW = stageEl ? stageEl.clientWidth : 0;
+  const rawH = stageEl ? stageEl.clientHeight : 0;
 
+  if (
+    !Number.isFinite(rawW) ||
+    !Number.isFinite(rawH) ||
+    rawW < MIN_PREVIEW_STAGE_PX ||
+    rawH < MIN_PREVIEW_STAGE_PX
+  ) {
+    return {
+      cw: canvas.width || 0,
+      ch: canvas.height || 0,
+      cssW: 0,
+      cssH: 0,
+      dpr: 1,
+      scaleX: 1,
+      scaleY: 1,
+      resized: false,
+      skipped: true
+    };
+  }
+
+  const cssW = Math.round(rawW);
+  const cssH = Math.round(rawH);
+  const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
+  const rawTargetW = Math.round(cssW * dpr);
+  const rawTargetH = Math.round(cssH * dpr);
+  const clampScale = Math.min(1, MAX_PREVIEW_BUFFER_PX / Math.max(rawTargetW, rawTargetH));
+  const targetW = Math.max(1, Math.round(rawTargetW * clampScale));
+  const targetH = Math.max(1, Math.round(rawTargetH * clampScale));
+
+  const dw = Math.abs((canvas.width || 0) - targetW);
+  const dh = Math.abs((canvas.height || 0) - targetH);
+  const hasValidCache = !!(sizeCache && sizeCache.cw > 0 && sizeCache.ch > 0 && sizeCache.dpr === dpr);
+  const resized = !hasValidCache || dw >= PREVIEW_RESIZE_THRESHOLD_PX || dh >= PREVIEW_RESIZE_THRESHOLD_PX;
+
+  let activeW = canvas.width || targetW;
+  let activeH = canvas.height || targetH;
   if (resized) {
     canvas.width = targetW;
     canvas.height = targetH;
+    activeW = targetW;
+    activeH = targetH;
     if (sizeCache) {
       sizeCache.cssW = cssW;
       sizeCache.cssH = cssH;
@@ -53,7 +132,10 @@ export function syncPreviewCanvasSize(canvas, sizeCache) {
       sizeCache.ch = targetH;
     }
   }
-  return { cw: targetW, ch: targetH, cssW, cssH, dpr, resized };
+
+  const scaleX = activeW / cssW;
+  const scaleY = activeH / cssH;
+  return { cw: activeW, ch: activeH, cssW, cssH, dpr, scaleX, scaleY, resized, skipped: false };
 }
 
 export function ensureLobbyPreviewObservers(canvas, onResize) {
@@ -62,35 +144,69 @@ export function ensureLobbyPreviewObservers(canvas, onResize) {
   }
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-  const trigger = () => {
-    if (typeof _previewRefreshCallback === 'function') {
+  const scheduleRefresh = () => {
+    if (_lobbyPreviewResizeRafId !== null) return;
+    if (typeof requestAnimationFrame === 'function') {
+      _lobbyPreviewResizeRafId = requestAnimationFrame(() => {
+        _lobbyPreviewResizeRafId = null;
+        if (typeof _previewRefreshCallback === 'function') {
+          _previewRefreshCallback();
+        }
+      });
+    } else if (typeof _previewRefreshCallback === 'function') {
       _previewRefreshCallback();
     }
   };
 
-  if (typeof ResizeObserver === 'function' && canvas) {
-    const targetEl = canvas.parentElement || canvas;
+  if (typeof ResizeObserver === 'function' && canvas && canvas.parentElement) {
+    const stageEl = canvas.parentElement;
     if (!_lobbyResizeObserver) {
-      _lobbyResizeObserver = new ResizeObserver(trigger);
+      _lobbyResizeObserver = new ResizeObserver(scheduleRefresh);
     }
-    if (_observedStageEl !== targetEl) {
+    if (_observedStageEl !== stageEl) {
       if (_observedStageEl) {
         try { _lobbyResizeObserver.unobserve(_observedStageEl); } catch (_) {}
       }
-      _observedStageEl = targetEl;
-      try { _lobbyResizeObserver.observe(targetEl); } catch (_) {}
+      _observedStageEl = stageEl;
+      try { _lobbyResizeObserver.observe(stageEl); } catch (_) {}
     }
   }
 
   if (!_lobbyPreviewObserverBound) {
     _lobbyPreviewObserverBound = true;
-    window.addEventListener('resize', trigger);
-    document.addEventListener('fullscreenchange', trigger);
-    document.addEventListener('webkitfullscreenchange', trigger);
+    window.addEventListener('resize', scheduleRefresh);
+    document.addEventListener('fullscreenchange', scheduleRefresh);
+    document.addEventListener('webkitfullscreenchange', scheduleRefresh);
     if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
-      window.visualViewport.addEventListener('resize', trigger);
+      window.visualViewport.addEventListener('resize', scheduleRefresh);
     }
   }
+}
+
+export function isLobbyHeroStageVisible(canvas, lobbyState) {
+  if (!canvas || canvas.isConnected === false) return false;
+  if (lobbyState && lobbyState.activeTab && lobbyState.activeTab !== 'quick' && lobbyState.activeTab !== 'room') {
+    return false;
+  }
+  if (typeof document !== 'undefined') {
+    const screenEl = document.getElementById('screen-arena-select');
+    if (screenEl && screenEl.classList && screenEl.classList.contains('hidden')) {
+      return false;
+    }
+    const splitEl = document.getElementById('lobby-split-layout');
+    if (splitEl && splitEl.classList && splitEl.classList.contains('hidden')) {
+      return false;
+    }
+  }
+  const stageEl = canvas.parentElement;
+  if (!stageEl) return false;
+  return stageEl.clientWidth >= MIN_PREVIEW_STAGE_PX && stageEl.clientHeight >= MIN_PREVIEW_STAGE_PX;
+}
+
+function formatEquipmentLabel(weaponObj, fallbackId) {
+  if (weaponObj && weaponObj.name) return String(weaponObj.name).toUpperCase();
+  const key = String(fallbackId || '').toUpperCase();
+  return THROWABLE_LABELS[key] || key || '-';
 }
 
 export function resolveLobbyHeroLoadout(p) {
@@ -150,20 +266,29 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   if (heroGadget) heroGadget.textContent = loadoutInfo.gadgetLabel;
 
   if (!canvas || typeof canvas.getContext !== 'function') return;
-  ensureLobbyPreviewObservers(canvas, () => {
-    renderLobbyHeroPreviewWithDeps(lobbyState._uiRef || ui, lobbyState, { CLASSES, drawPlayer });
-  });
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
   if (!lobbyState._heroCanvasSize) {
     lobbyState._heroCanvasSize = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
   }
-  const { cssW, cssH, dpr } = syncPreviewCanvasSize(canvas, lobbyState._heroCanvasSize);
+  const triggerRefresh = () => {
+    renderLobbyHeroPreviewWithDeps(lobbyState._uiRef || ui, lobbyState, { CLASSES, drawPlayer });
+  };
+  ensurePreviewContextListeners(canvas, lobbyState._heroCanvasSize, triggerRefresh);
+  ensureLobbyPreviewObservers(canvas, triggerRefresh);
+
+  if (!isLobbyHeroStageVisible(canvas, lobbyState)) {
+    cancelPendingLobbyPreviewRefresh();
+    return;
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx || isPreviewContextLost(ctx)) return;
+
+  const sizeInfo = syncPreviewCanvasSize(canvas, lobbyState._heroCanvasSize);
+  if (sizeInfo.skipped) return;
+  const { cssW, cssH, scaleX, scaleY } = sizeInfo;
 
   if (typeof ctx.setTransform === 'function') {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
   }
   ctx.clearRect(0, 0, cssW, cssH);
 

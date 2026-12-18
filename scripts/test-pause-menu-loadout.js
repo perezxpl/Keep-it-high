@@ -487,6 +487,83 @@ async function run() {
     globalThis.document.querySelectorAll = prevQueryAllRouter;
   }
 
+  console.log('--- TEST: v9H Safe guards podgladu canvasa (w/h < 16, limit 1024, contextlost/restored) ---');
+  const {
+    MIN_PREVIEW_STAGE_PX,
+    MAX_PREVIEW_BUFFER_PX,
+    syncPreviewCanvasSize: syncPreviewCanvasSizeV9H,
+    ensurePreviewContextListeners,
+    isPreviewContextLost
+  } = await import('../js/ui/lobbyPreview.js');
+
+  assert.strictEqual(MIN_PREVIEW_STAGE_PX, 16);
+  assert.ok(MAX_PREVIEW_BUFFER_PX >= 768 && MAX_PREVIEW_BUFFER_PX <= 1024, 'Limit bufora musi miescic sie w 768-1024 px');
+
+  const guardCanvas = { width: 240, height: 220, parentElement: { clientWidth: 0, clientHeight: 0 } };
+  const guardCache = { cssW: 240, cssH: 220, dpr: 1, cw: 240, ch: 220 };
+  const hiddenRes = syncPreviewCanvasSizeV9H(guardCanvas, guardCache);
+  assert.strictEqual(hiddenRes.skipped, true, 'Ukryty kontener (0x0) musi byc pominiety');
+  assert.strictEqual(guardCanvas.width, 240, 'Nie wolno zerowac canvas.width przy 0x0');
+  assert.strictEqual(guardCanvas.height, 220, 'Nie wolno zerowac canvas.height przy 0x0');
+
+  guardCanvas.parentElement = { clientWidth: 12, clientHeight: 150 };
+  assert.strictEqual(syncPreviewCanvasSizeV9H(guardCanvas, guardCache).skipped, true, 'Kontener < 16px musi byc pominiety');
+  assert.strictEqual(guardCanvas.width, 240);
+
+  // Limit 1024 px z zachowaniem proporcji 1:1
+  const prevDpr = globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio = 2;
+    const bigCanvas = { width: 0, height: 0, parentElement: { clientWidth: 900, clientHeight: 450 } };
+    const bigCache = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
+    const bigRes = syncPreviewCanvasSizeV9H(bigCanvas, bigCache);
+    assert.strictEqual(bigRes.skipped, false);
+    assert.ok(bigCanvas.width <= MAX_PREVIEW_BUFFER_PX && bigCanvas.height <= MAX_PREVIEW_BUFFER_PX, 'Bufor nie moze przekroczyc MAX_PREVIEW_BUFFER_PX');
+    const aspectDiff = Math.abs((bigCanvas.width / bigCanvas.height) - (900 / 450));
+    assert.ok(aspectDiff < 0.01, `Clamping musi zachowac proporcje 1:1 (diff=${aspectDiff})`);
+
+    // Brak realokacji przy drgnieciu o 1px CSS -> 1px bufora (dpr=1)
+    globalThis.devicePixelRatio = 1;
+    const tinyCanvas = { width: 200, height: 220, parentElement: { clientWidth: 201, clientHeight: 221 } };
+    const tinyCache = { cssW: 200, cssH: 220, dpr: 1, cw: 200, ch: 220 };
+    const tinyRes = syncPreviewCanvasSizeV9H(tinyCanvas, tinyCache);
+    assert.strictEqual(tinyRes.resized, false, 'Zmiana < 2px nie powinna realokowac bufora');
+    assert.strictEqual(tinyCanvas.width, 200);
+    assert.strictEqual(tinyCanvas.height, 220);
+  } finally {
+    globalThis.devicePixelRatio = prevDpr;
+  }
+
+  // Test contextlost / contextrestored (raz podpinane na wezel DOM)
+  const evtListeners = new Map();
+  let restoreCalls = 0;
+  const ctxCanvas = {
+    width: 240,
+    height: 220,
+    addEventListener: (name, fn) => {
+      if (!evtListeners.has(name)) evtListeners.set(name, []);
+      evtListeners.get(name).push(fn);
+    }
+  };
+  const ctxCache = { cssW: 240, cssH: 220, dpr: 1, cw: 240, ch: 220 };
+  ensurePreviewContextListeners(ctxCanvas, ctxCache, () => { restoreCalls++; });
+  ensurePreviewContextListeners(ctxCanvas, ctxCache, () => { restoreCalls++; });
+  assert.strictEqual((evtListeners.get('contextlost') || []).length, 1, 'Listener contextlost musi byc podpiety dokladnie raz');
+  assert.strictEqual((evtListeners.get('contextrestored') || []).length, 1, 'Listener contextrestored musi byc podpiety dokladnie raz');
+
+  let prevented = false;
+  evtListeners.get('contextlost')[0]({ preventDefault: () => { prevented = true; } });
+  assert.strictEqual(prevented, true, 'contextlost musi wywolac e.preventDefault()');
+
+  assert.strictEqual(isPreviewContextLost({ isContextLost: () => true }), true);
+  assert.strictEqual(isPreviewContextLost({ isContextLost: () => false }), false);
+  assert.strictEqual(isPreviewContextLost({}), false);
+
+  evtListeners.get('contextrestored')[0]();
+  assert.strictEqual(ctxCache.cw, 0, 'contextrestored musi wyzerowac cache cw');
+  assert.strictEqual(ctxCache.ch, 0, 'contextrestored musi wyzerowac cache ch');
+  assert.strictEqual(restoreCalls, 1, 'contextrestored musi natychmiast wywolac przerysowanie');
+
   console.log('\n[SUKCES] Wszystkie testy Tactical Pause Hub i respawnowego loadoutu przeszly!');
 }
 
