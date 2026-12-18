@@ -138,14 +138,12 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
 
   const heroNick = document.getElementById('lobby-hero-nick');
   const heroRank = document.getElementById('lobby-hero-rank');
-  const heroClass = document.getElementById('lobby-hero-class');
   const heroWeapon = document.getElementById('lobby-hero-weapon');
   const heroSecondary = document.getElementById('lobby-hero-secondary');
   const heroThrowable = document.getElementById('lobby-hero-throwable');
   const heroGadget = document.getElementById('lobby-hero-gadget');
   if (heroNick) heroNick.textContent = nick.toUpperCase();
   if (heroRank) heroRank.textContent = rank.name.toUpperCase();
-  if (heroClass) heroClass.textContent = `${classObj.stats?.hp || 100} HP`;
   if (heroWeapon) heroWeapon.textContent = loadoutInfo.primaryLabel;
   if (heroSecondary) heroSecondary.textContent = loadoutInfo.secondaryLabel;
   if (heroThrowable) heroThrowable.textContent = loadoutInfo.throwableLabel;

@@ -121,10 +121,6 @@ export function ensureLobbyHubDOM() {
         <button type="button" class="lobby-tab-btn" data-lobby-tab="creator" id="lobby-tab-btn-creator">KREATOR POSTACI</button>
       </nav>
       <div class="lobby-top-tools">
-        <div class="lobby-ping-pill tier-offline" id="lobby-topbar-ping" title="Opoznienie do serwera (RTT WebSocket)">
-          <span class="lobby-ping-dot"></span>
-          <span class="lobby-ping-val" id="lobby-topbar-ping-val">OFFLINE</span>
-        </div>
         <button type="button" class="lobby-player-pill" id="lobby-player-pill" title="Pokaż stopnie wojskowe i statystyki">
           <div class="rank-badge-sprite lobby-topbar-badge rank-sprite-SZEREGOWY" id="lobby-topbar-badge"></div>
           <div class="lobby-topbar-id-col">
@@ -148,7 +144,7 @@ export function ensureLobbyHubDOM() {
           </svg>
           <span data-fs-label>PEŁNY EKRAN</span>
         </button>
-        <button type="button" class="lobby-tool-btn" id="btn-arena-back" title="Powrót do ekranu startowego">START</button>
+        <button type="button" class="lobby-tool-btn" id="btn-arena-back" title="Powrót do ekranu startowego">MENU</button>
       </div>
     </header>
     <div class="lobby-main-body">
@@ -161,27 +157,21 @@ export function ensureLobbyHubDOM() {
             <div class="lobby-hero-name-row">
               <span class="lobby-hero-nick" id="lobby-hero-nick">OPERATOR</span>
               <span class="lobby-hero-rank" id="lobby-hero-rank">SZEREGOWY</span>
-              <span class="lobby-hero-hp" id="lobby-hero-class">100 HP</span>
             </div>
             <div class="lobby-hero-loadout-grid" id="lobby-hero-loadout-grid" role="button" tabindex="0" title="Kliknij, aby przejść do Zbrojowni">
               <div class="lobby-loadout-cell">
-                <span class="lobby-loadout-key">GŁÓWNA</span>
                 <span class="lobby-loadout-val" id="lobby-hero-weapon">AK-47</span>
               </div>
               <div class="lobby-loadout-cell">
-                <span class="lobby-loadout-key">BOCZNA</span>
                 <span class="lobby-loadout-val" id="lobby-hero-secondary">GLOCK 17</span>
               </div>
               <div class="lobby-loadout-cell">
-                <span class="lobby-loadout-key">MIOTANE</span>
                 <span class="lobby-loadout-val" id="lobby-hero-throwable">GRANAT</span>
               </div>
               <div class="lobby-loadout-cell">
-                <span class="lobby-loadout-key">GADŻET</span>
                 <span class="lobby-loadout-val" id="lobby-hero-gadget">JETPACK</span>
               </div>
             </div>
-            <button type="button" class="lobby-hero-edit-btn" id="lobby-hero-edit-btn">EDYTUJ POSTAĆ</button>
           </div>
         </aside>
         <section class="lobby-action-col">
@@ -198,20 +188,19 @@ export function ensureLobbyHubDOM() {
                 </div>
                 <span class="lobby-rotation-tag">SEKTOR 01 / 02 / 03 / 04 / 05</span>
               </div>
-              <div class="lobby-section-label">WYBIERZ TRYB GRY</div>
               <div class="lobby-mode-cards-grid" id="lobby-quick-modes-grid">
                 <button type="button" class="lobby-mode-card active" data-quick-mode="TDM">
                   <div class="lobby-mode-card-top"><span class="lobby-mode-title">TEAM DEATHMATCH</span><span class="lobby-mode-badge">TDM</span></div>
-                  <div class="lobby-mode-desc">Starcie druzynowe Alpha vs Beta z punktacja za eliminacje.</div>
+                  <div class="lobby-mode-desc">Starcie drużynowe Alpha vs Beta z punktacją za eliminacje.</div>
                 </button>
                 <button type="button" class="lobby-mode-card" data-quick-mode="FFA">
                   <div class="lobby-mode-card-top"><span class="lobby-mode-title">FREE-FOR-ALL</span><span class="lobby-mode-badge">FFA</span></div>
-                  <div class="lobby-mode-desc">Kazdy na kazdego bez sojuszy, liczy sie indywidualny wynik.</div>
+                  <div class="lobby-mode-desc">Każdy na każdego bez sojuszy, liczy się indywidualny wynik.</div>
                 </button>
               </div>
               <div class="lobby-quick-controls-grid">
                 <div class="lobby-control-box">
-                  <span class="lobby-control-label">TRYB GRY</span>
+                  <span class="lobby-control-label">ROZGRYWKA</span>
                   <div class="lobby-seg-group" id="lobby-quick-source-group">
                     <button type="button" class="lobby-seg-btn active" data-quick-source="online">ONLINE</button>
                     <button type="button" class="lobby-seg-btn" data-quick-source="bots">TYLKO BOTY</button>

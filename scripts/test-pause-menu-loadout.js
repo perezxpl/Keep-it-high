@@ -263,8 +263,12 @@ async function run() {
   assert.ok(!lobbyTplSrc.includes('lobby-hero-stage-badge'), 'Gornoboczne badge nad podgladem lobby musi byc usuniete');
   assert.ok(!lobbyTplSrc.includes('lobby-hero-class-pills'), 'Przelacznik plci musi byc usuniety z lewego panelu Lobby');
   assert.ok(!lobbyTplSrc.includes('data-op-gender'), 'Zbrojownia/Lobby nie moze zawierac przelacznika plci');
-  assert.ok(lobbyTplSrc.includes('lobby-hero-edit-btn'), 'Lobby powinno udostepniac dyskretny przycisk EDYTUJ POSTAC');
-  assert.ok(/id="lobby-hero-class">100 HP<\/span>/.test(lobbyTplSrc), 'Lobby powinno pokazywac czysto 100 HP');
+  assert.ok(!lobbyTplSrc.includes('lobby-hero-edit-btn'), 'Przycisk EDYTUJ POSTAC musi byc usuniety z Lobby (dubluje zakladke Kreatora)');
+  assert.ok(!lobbyTplSrc.includes('lobby-hero-class'), '100 HP musi byc usuniete z wiersza tozsamosci w Lobby');
+  assert.ok(!lobbyTplSrc.includes('lobby-topbar-ping'), 'Gorny pasek Lobby nie moze zawierac sprzecznej pigulki OFFLINE');
+  assert.ok(lobbyTplSrc.includes('id="btn-arena-back" title="Powrót do ekranu startowego">MENU</button>'), 'Przycisk powrotu w Lobby musi miec etykiete MENU');
+  assert.ok(!lobbyTplSrc.includes('WYBIERZ TRYB GRY'), 'Zdublowany naglowek WYBIERZ TRYB GRY musi byc usuniety');
+  assert.ok(lobbyTplSrc.includes('ROZGRYWKA'), 'Przelacznik ONLINE/TYLKO BOTY musi miec etykiete ROZGRYWKA');
   assert.ok(!pauseSrc.includes('data-pause-gender') && !pauseSrc.includes('pause-class-grid'), 'Menu Pauzy nie moze zawierac sekcji zmiany postaci/plci');
   assert.ok(!fsMod.existsSync('js/ui/classSelectModal.js'), 'classSelectModal.js musi byc usuniety');
   assert.ok(!mainSrc.includes('classSelectModal') && !mainSrc.includes("setGameState('CLASS_SELECT')"), 'main.js nie moze otwierac modalu wyboru postaci');
@@ -380,7 +384,9 @@ async function run() {
   assert.ok(capturedShellHtml.includes('id="lobby-hero-secondary"'), 'Brak slotu broni bocznej w Lobby');
   assert.ok(capturedShellHtml.includes('id="lobby-hero-throwable"'), 'Brak slotu miotanego w Lobby');
   assert.ok(capturedShellHtml.includes('id="lobby-hero-gadget"'), 'Brak slotu gadzetu w Lobby');
-  assert.ok(capturedShellHtml.includes('GŁÓWNA') && capturedShellHtml.includes('BOCZNA') && capturedShellHtml.includes('MIOTANE') && capturedShellHtml.includes('GADŻET'), 'Brak etykiet 4 slotow w Lobby');
+  assert.ok(!capturedShellHtml.includes('lobby-loadout-key'), 'Siatka 2x2 w Lobby nie powinna zawierac etykiet kieszeni');
+  assert.ok(capturedShellHtml.includes('Starcie drużynowe Alpha vs Beta z punktacją za eliminacje.'), 'Brak polskich znakow w opisie TDM');
+  assert.ok(capturedShellHtml.includes('Każdy na każdego bez sojuszy, liczy się indywidualny wynik.'), 'Brak polskich znakow w opisie FFA');
 
   // Test synchronizacji rozmiaru bufora 1:1 (np. 176x175 -> 176x246 przy dpr=1)
   const fakeCanvas = {

@@ -639,16 +639,11 @@ export function initLobbyHub(ui) {
     });
   }
 
-  // Otwieranie Kreatora Postaci z lewej kolumny (przycisk lub klikniecie w podglad)
+  // Otwieranie Kreatora Postaci z lewej kolumny (klikniecie w podglad)
   const openCreatorFromHero = () => {
     playUiClick();
     openLobbyTab('creator');
   };
-  const heroEditBtn = document.getElementById('lobby-hero-edit-btn');
-  if (heroEditBtn) {
-    heroEditBtn.addEventListener('mouseenter', () => playUiHover());
-    heroEditBtn.addEventListener('click', openCreatorFromHero);
-  }
   const heroStage = document.getElementById('lobby-hero-stage');
   if (heroStage) {
     heroStage.addEventListener('mouseenter', () => playUiHover());

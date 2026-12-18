@@ -173,6 +173,17 @@ button, .dev-btn {
   }
 }
 
+@media (max-width: 920px), (max-height: 520px) {
+  body:has(#main-menu-overlay.in-arena-select) #dev-panel-container:not([data-user-dragged="1"]) {
+    top: auto;
+    bottom: 12px;
+    left: 248px;
+    right: auto;
+    max-width: calc(100vw - 440px);
+    flex-direction: row;
+  }
+}
+
 #dev-toggle-btn {
   background: rgba(10, 15, 22, 0.82);
   border: 1px solid rgba(0, 229, 255, 0.5);
