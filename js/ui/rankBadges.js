@@ -10,16 +10,16 @@ export const SPRITE_CELL_SIZE = 128;
 
 export const RANK_BADGE_MAP = {
   SZEREGOWY: { col: 0, row: 0, bgX: '0%', bgY: '0%' },
-  ST_SZEREGOWY: { col: 1, row: 0, bgX: '33.333%', bgY: '0%' },
-  KAPRAL: { col: 2, row: 0, bgX: '66.666%', bgY: '0%' },
+  ST_SZEREGOWY: { col: 1, row: 0, bgX: '33.3333%', bgY: '0%' },
+  KAPRAL: { col: 2, row: 0, bgX: '66.6667%', bgY: '0%' },
   ST_KAPRAL: { col: 3, row: 0, bgX: '100%', bgY: '0%' },
   PLUTONOWY: { col: 0, row: 1, bgX: '0%', bgY: '50%' },
-  SIERZANT: { col: 1, row: 1, bgX: '33.333%', bgY: '50%' },
-  CHORAZY: { col: 2, row: 1, bgX: '66.666%', bgY: '50%' },
+  SIERZANT: { col: 1, row: 1, bgX: '33.3333%', bgY: '50%' },
+  CHORAZY: { col: 2, row: 1, bgX: '66.6667%', bgY: '50%' },
   PODPORUCZNIK: { col: 3, row: 1, bgX: '100%', bgY: '50%' },
   KAPITAN: { col: 0, row: 2, bgX: '0%', bgY: '100%' },
-  MAJOR: { col: 1, row: 2, bgX: '33.333%', bgY: '100%' },
-  PULKOWNIK: { col: 2, row: 2, bgX: '66.666%', bgY: '100%' },
+  MAJOR: { col: 1, row: 2, bgX: '33.3333%', bgY: '100%' },
+  PULKOWNIK: { col: 2, row: 2, bgX: '66.6667%', bgY: '100%' },
   GENERAL: { col: 3, row: 2, bgX: '100%', bgY: '100%' }
 };
 
@@ -39,7 +39,7 @@ export function initRankBadges() {
     _rankSpritesheetImg.onerror = (err) => {
       console.warn('[RANK BADGES] Nie udalo sie zaladowac sprite sheetu:', err);
     };
-    _rankSpritesheetImg.src = './assets/ranks_spritesheet.svg?v=v388_military_rank_spritesheet';
+    _rankSpritesheetImg.src = './assets/ranks_spritesheet.svg?v=v9r_rank_badges_svg11';
   }
 }
 

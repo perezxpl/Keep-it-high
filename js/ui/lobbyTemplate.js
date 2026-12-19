@@ -131,7 +131,10 @@ export function ensureLobbyHubDOM() {
           <div class="lobby-hero-profile">
             <div class="lobby-hero-name-row">
               <span class="lobby-hero-nick" id="lobby-hero-nick">OPERATOR</span>
-              <span class="lobby-hero-rank" id="lobby-hero-rank">SZEREGOWY</span>
+              <span class="lobby-hero-rank-wrap">
+                <span class="rank-badge-sprite lobby-hero-badge rank-sprite-SZEREGOWY" id="lobby-hero-badge" aria-hidden="true"></span>
+                <span class="lobby-hero-rank" id="lobby-hero-rank">SZEREGOWY</span>
+              </span>
             </div>
             <div class="lobby-hero-loadout-grid" id="lobby-hero-loadout-grid" role="button" tabindex="0" title="Kliknij, aby przejść do Zbrojowni">
               <div class="lobby-loadout-cell">

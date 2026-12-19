@@ -22,17 +22,6 @@ function generateSvg() {
   // Definicje gradientów, cieni i filtrów optycznych
   const defs = `
   <defs>
-    <!-- Filtry kinowe -->
-    <filter id="insignia-shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.85" />
-    </filter>
-    <filter id="insignia-glow-cyan" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="#00e5ff" flood-opacity="0.6" />
-    </filter>
-    <filter id="insignia-glow-gold" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="0" stdDeviation="4.0" flood-color="#facc15" flood-opacity="0.65" />
-    </filter>
-
     <!-- Tła naramienników (Shield backings) -->
     <linearGradient id="shield-grad-dark" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#1e293b" />
@@ -134,9 +123,9 @@ function generateSvg() {
 
     return `
       <!-- Tarcza bazowa -->
-      <path d="${p}" fill="url(#shield-grad-dark)" stroke="url(#${borderGradientId})" stroke-width="${isGeneral ? 2.5 : 2.0}" filter="url(#insignia-shadow)" />
+      <path d="${p}" fill="url(#shield-grad-dark)" stroke="url(#${borderGradientId})" stroke-width="${isGeneral ? 2.5 : 2.0}" />
       <!-- Wewnętrzna osnowa naramiennika -->
-      <path d="${innerP}" fill="none" stroke="${isGeneral ? 'rgba(250, 204, 21, 0.45)' : 'rgba(255, 255, 255, 0.12)'}" stroke-width="1.2" stroke-dasharray="${isGeneral ? 'none' : '4,2'}" />
+      <path d="${innerP}" fill="none" stroke="${isGeneral ? '#facc15' : '#ffffff'}" stroke-opacity="${isGeneral ? '0.45' : '0.12'}" stroke-width="1.2" stroke-dasharray="${isGeneral ? 'none' : '4,2'}" />
     `;
   }
 
@@ -145,13 +134,13 @@ function generateSvg() {
     const hw = w / 2;
     // Fasetowany profil 3D (górna połowa jasna, dolna ciemna)
     return `
-      <g filter="url(#insignia-shadow)">
+      <g>
         <!-- Górna faseta -->
         <polygon points="${cx - hw},${y} ${cx + hw},${y} ${cx + hw - 4},${y + h/2} ${cx - hw + 4},${y + h/2}" fill="url(#${gradHi})" />
         <!-- Dolna faseta -->
         <polygon points="${cx - hw + 4},${y + h/2} ${cx + hw - 4},${y + h/2} ${cx + hw},${y + h} ${cx - hw},${y + h}" fill="url(#${gradLo})" />
         <!-- Obwódka i nit centralny -->
-        <polygon points="${cx - hw},${y} ${cx + hw},${y} ${cx + hw},${y + h} ${cx - hw},${y + h}" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="0.8" />
+        <polygon points="${cx - hw},${y} ${cx + hw},${y} ${cx + hw},${y + h} ${cx - hw},${y + h}" fill="none" stroke="#ffffff" stroke-opacity="0.4" stroke-width="0.8" />
         <circle cx="${cx}" cy="${y + h/2}" r="1.5" fill="#ffffff" opacity="0.85" />
       </g>
     `;
@@ -178,11 +167,11 @@ function generateSvg() {
       Z
     `;
     return `
-      <g filter="url(#insignia-shadow)">
+      <g>
         <!-- Lewe ramię (rozświetlone) -->
-        <path d="${pLeft}" fill="url(#${gradHi})" stroke="rgba(255,255,255,0.4)" stroke-width="0.8" />
+        <path d="${pLeft}" fill="url(#${gradHi})" stroke="#ffffff" stroke-opacity="0.4" stroke-width="0.8" />
         <!-- Prawe ramię (cieniowane) -->
-        <path d="${pRight}" fill="url(#${gradLo})" stroke="rgba(255,255,255,0.2)" stroke-width="0.8" />
+        <path d="${pRight}" fill="url(#${gradLo})" stroke="#ffffff" stroke-opacity="0.2" stroke-width="0.8" />
         <!-- Centralny szew / grzbiet 3D -->
         <line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy + thickness}" stroke="#ffffff" stroke-width="1.2" opacity="0.8" />
       </g>
@@ -200,8 +189,8 @@ function generateSvg() {
       Z
     `;
     return `
-      <g filter="url(#insignia-shadow)">
-        <path d="${p}" fill="url(#${gradHi})" stroke="rgba(255,255,255,0.3)" stroke-width="0.8" />
+      <g>
+        <path d="${p}" fill="url(#${gradHi})" stroke="#ffffff" stroke-opacity="0.3" stroke-width="0.8" />
         <circle cx="${cx - hw + 8}" cy="${cy + 4.5}" r="1.5" fill="#ffffff" opacity="0.8" />
         <circle cx="${cx + hw - 8}" cy="${cy + 4.5}" r="1.5" fill="#ffffff" opacity="0.8" />
       </g>
@@ -230,7 +219,7 @@ function generateSvg() {
       rays += `<polygon points="${cx},${cy} ${xInPrev},${yInPrev} ${xTip},${yTip}" fill="url(#${gradLo})" />`;
     }
     return `
-      <g filter="url(#insignia-shadow)">
+      <g>
         ${rays}
         <circle cx="${cx}" cy="${cy}" r="1.8" fill="#ffffff" opacity="0.9" />
       </g>
@@ -242,7 +231,7 @@ function generateSvg() {
     const hw = w / 2;
     const hh = h / 2;
     return `
-      <g filter="url(#insignia-shadow)">
+      <g>
         <!-- Obwódka zewnętrzna -->
         <polygon points="${cx},${cy - hh - 3} ${cx + hw + 3},${cy} ${cx},${cy + hh + 3} ${cx - hw - 3},${cy}" fill="none" stroke="url(#${gradHi})" stroke-width="1.8" />
         <!-- 4 fasetowane ćwiartki rombu -->
@@ -264,7 +253,7 @@ function generateSvg() {
   function drawWreath(cx, cy, r = 26, strokeGrad = 'metal-gold-hi') {
     // Lewa i prawa gałąź laurowa
     return `
-      <g filter="url(#insignia-shadow)">
+      <g>
         <!-- Lewa gałąź -->
         <path d="M ${cx - 5} ${cy + r} C ${cx - r - 8} ${cy + r/2}, ${cx - r - 8} ${cy - r/2}, ${cx - 6} ${cy - r}" fill="none" stroke="url(#${strokeGrad})" stroke-width="2.5" stroke-linecap="round" />
         <!-- Prawa gałąź -->
@@ -287,7 +276,7 @@ function generateSvg() {
   function drawCrossedSabres(cx, cy, len = 42) {
     const hl = len / 2;
     return `
-      <g filter="url(#insignia-shadow)" stroke="#fef08a" stroke-linecap="round">
+      <g stroke="#fef08a" stroke-linecap="round">
         <!-- Ostrze 1: z lewego dołu w prawy górny róg -->
         <line x1="${cx - hl}" y1="${cy + hl - 4}" x2="${cx + hl}" y2="${cy - hl + 4}" stroke-width="2.2" stroke="url(#metal-silver-hi)" />
         <circle cx="${cx - hl}" cy="${cy + hl - 4}" r="3" fill="#facc15" stroke="none" />
@@ -302,7 +291,7 @@ function generateSvg() {
   function drawMilitaryEagle(cx, cy) {
     // Stylizowany, symetryczny orzeł wojskowy z rozpostartymi skrzydłami
     return `
-      <g filter="url(#insignia-shadow)">
+      <g>
         <!-- Skrzydła lewe -->
         <path d="M ${cx} ${cy - 2} C ${cx - 16} ${cy - 14}, ${cx - 28} ${cy - 8}, ${cx - 32} ${cy + 4} C ${cx - 24} ${cy + 3}, ${cx - 14} ${cy + 8}, ${cx} ${cy + 12} Z" fill="url(#metal-gold-hi)" />
         <!-- Skrzydła prawe -->
@@ -507,7 +496,7 @@ function generateSvg() {
         ${drawWreath(cx, cy + 2, 30, 'metal-gold-hi')}
         <!-- Centralny orzeł w koronie i 4 złote gwiazdy generalskie -->
         ${drawMilitaryEagle(cx, cy - 10)}
-        <g filter="url(#insignia-glow-gold)">
+        <g>
           ${draw3DStar(cx, cy + 16, 8, 3.2, 'metal-gold-hi', 'metal-gold-lo')}
           ${draw3DStar(cx - 15, cy + 22, 6.5, 2.6, 'metal-gold-hi', 'metal-gold-lo')}
           ${draw3DStar(cx + 15, cy + 22, 6.5, 2.6, 'metal-gold-hi', 'metal-gold-lo')}

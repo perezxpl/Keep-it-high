@@ -311,12 +311,12 @@
 }
 
 .rank-ladder-card.locked {
-  opacity: 0.65;
-  filter: grayscale(0.2);
+  opacity: 0.78;
+  filter: none;
 }
 
 .rank-ladder-card.locked:hover {
-  opacity: 0.9;
+  opacity: 0.95;
   filter: none;
 }
 

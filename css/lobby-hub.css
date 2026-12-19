@@ -364,9 +364,9 @@
 
 .lobby-hero-name-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -380,6 +380,21 @@
   white-space: nowrap;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.lobby-hero-rank-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.lobby-hero-badge {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  filter: none;
 }
 
 .lobby-hero-rank {
@@ -1097,6 +1112,13 @@
 
   .lobby-hero-nick {
     font-size: 10.5px;
+  }
+
+  .lobby-hero-badge {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 16px;
   }
 
   .lobby-hero-rank {

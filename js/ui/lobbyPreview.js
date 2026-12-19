@@ -245,21 +245,16 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   const loadoutInfo = resolveLobbyHeroLoadout(p);
 
   // Aktualizacja identyfikatorow i karty profilu
-  const topNick = document.getElementById('lobby-topbar-nick');
-  const topRank = document.getElementById('lobby-topbar-rank');
-  const topBadge = document.getElementById('lobby-topbar-badge');
-  if (topNick) topNick.textContent = nick.toUpperCase();
-  if (topRank) topRank.textContent = rank.name.toUpperCase();
-  if (topBadge) applyRankBadgeToElement(topBadge, rank.id);
-
   const heroNick = document.getElementById('lobby-hero-nick');
   const heroRank = document.getElementById('lobby-hero-rank');
+  const heroBadge = document.getElementById('lobby-hero-badge');
   const heroWeapon = document.getElementById('lobby-hero-weapon');
   const heroSecondary = document.getElementById('lobby-hero-secondary');
   const heroThrowable = document.getElementById('lobby-hero-throwable');
   const heroGadget = document.getElementById('lobby-hero-gadget');
   if (heroNick) heroNick.textContent = nick.toUpperCase();
   if (heroRank) heroRank.textContent = rank.name.toUpperCase();
+  if (heroBadge) applyRankBadgeToElement(heroBadge, rank.id);
   if (heroWeapon) heroWeapon.textContent = loadoutInfo.primaryLabel;
   if (heroSecondary) heroSecondary.textContent = loadoutInfo.secondaryLabel;
   if (heroThrowable) heroThrowable.textContent = loadoutInfo.throwableLabel;
