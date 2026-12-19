@@ -335,7 +335,20 @@ export function bindRanksDOM() {
   const ranksMainBtn = document.getElementById('menu-btn-ranks-main');
   if (ranksMainBtn) {
     ranksMainBtn.addEventListener('mouseenter', () => playUiHover());
-    ranksMainBtn.addEventListener('click', handleOpenRanksModal);
+    ranksMainBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleOpenRanksModal();
+    });
+  }
+
+  const playerCardEl = document.getElementById('menu-player-card');
+  if (playerCardEl) {
+    playerCardEl.addEventListener('click', () => {
+      if (window.matchMedia && window.matchMedia('(max-width: 780px), (max-height: 430px)').matches) {
+        playUiClick();
+        playerCardEl.classList.toggle('stats-expanded');
+      }
+    });
   }
 
   const ranksCloseBtn = document.getElementById('ranks-close-btn');

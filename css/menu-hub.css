@@ -1,337 +1,1048 @@
 /* =========================================================================
-   MENU GŁÓWNE: CENTRUM DOWODZENIA (WYŚRODKOWANA KONSOLA BOJOWA)
+   MENU GŁÓWNE: 5-STREFOWY TACTICAL PERIMETER HUD (INDUSTRIAL HAZARD 85/10/5)
+   Brak backdrop-filter: blur() i ciężkich cieni pod stabilne 60 FPS mobile.
    ========================================================================= */
 
-/* Główna wyśrodkowana konsola dowodzenia */
-.menu-center-hub,
-#menu-columns-layout {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+:root {
+  --hud-bg: rgba(13, 16, 20, 0.84);
+  --hud-bg-strong: rgba(10, 12, 16, 0.92);
+  --hud-border: rgba(255, 255, 255, 0.10);
+  --hud-border-strong: rgba(255, 255, 255, 0.20);
+  --hud-text: #EEF2F6;
+  --hud-muted: #7A8696;
+  --hud-danger: #E5484D;
+  /* Główny akcent (5%): Industrial Hazard Amber (#FF8A00)
+     Łatwa podmiana na #C4F82A (Spec-Ops Volt) lub #FF2E43 (Black Ops Crimson). */
+  --hud-accent: #FF8A00;
+  --hud-accent-hover: #FF9F29;
+  --hud-accent-text: #0D1014;
+  --hud-accent-soft: rgba(255, 138, 0, 0.14);
+  --hud-accent-border: rgba(255, 138, 0, 0.62);
+  --hud-chamfer-sm: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+  --hud-chamfer-md: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  --hud-chamfer-btn: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Subtelna winieta przy krawędziach zapewniająca czytelność bez zasłaniania środka */
+#main-menu-overlay {
+  background:
+    linear-gradient(180deg, rgba(8, 10, 13, 0.66) 0%, rgba(8, 10, 13, 0.08) 26%, rgba(8, 10, 13, 0.08) 74%, rgba(8, 10, 13, 0.72) 100%),
+    linear-gradient(90deg, rgba(8, 10, 13, 0.42) 0%, transparent 22%, transparent 78%, rgba(8, 10, 13, 0.42) 100%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Siatka 3x3 na pełne okno (bez scrolla) */
+#menu-main-view.tactical-perimeter-grid {
+  width: 100vw;
+  height: 100vh;
+  width: 100dvw;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "tl . tr"
+    ". mid ."
+    "bl . br";
+  align-items: center;
+  justify-items: center;
   gap: 12px;
-  width: 100%;
-  max-width: 520px;
+  padding: 24px;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(8, 14, 26, 0.86) 0%, rgba(4, 7, 14, 0.94) 100%);
-  border: 1.5px solid rgba(0, 229, 255, 0.36);
-  border-radius: 14px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7), 0 0 24px rgba(0, 229, 255, 0.12);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  padding: 18px 22px;
+  overflow: hidden;
+  pointer-events: none;
+  position: relative;
+}
+
+#menu-main-view .menu-center-hub,
+#menu-main-view #menu-columns-layout {
+  display: contents;
+  pointer-events: none;
+}
+
+/* Wspólny wzorzec panelu: matowy grafit, cienka ramka, brak blur i cieni */
+.hud-corner-panel {
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+}
+
+/* =========================================================================
+   1. LEWY GÓRNY RÓG (TL): LOGO MAD OPS + NICK OPERATORA + MUTE
+   ========================================================================= */
+#menu-main-view .deck-top-bar.hud-zone-tl {
+  position: static;
+  grid-area: tl;
+  justify-self: start;
+  align-self: start;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  margin: 0;
+  width: auto;
+  max-width: 100%;
+  background-color: var(--hud-bg);
+  background-image:
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong));
+  background-size: 9px 1px, 1px 9px, 9px 1px, 1px 9px;
+  background-position: top left, top left, bottom right, bottom right;
+  background-repeat: no-repeat;
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  box-sizing: border-box;
   pointer-events: auto;
   z-index: 25;
-  animation: hubFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes hubFadeIn {
-  from { opacity: 0; transform: scale(0.96); }
-  to { opacity: 1; transform: scale(1); }
+#menu-main-view .hub-title {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 2.8px;
+  margin: 0;
+  line-height: 1;
+  color: var(--hud-text);
+  background: none;
+  -webkit-background-clip: border-box;
+  -webkit-text-fill-color: var(--hud-text);
+  filter: none;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-/* 1. SEKCJA NAGŁÓWKA: TYTUŁ I CALLSIGN OPERATORA */
-.hub-header-section {
+.hud-tl-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--hud-border-strong);
+  flex-shrink: 0;
+}
+
+#menu-main-view .hub-callsign-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  width: auto;
+  min-width: 0;
+}
+
+#menu-main-view .hub-callsign-row .operator-callsign-box {
+  display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-}
-
-.hub-title {
-  font-family: 'Orbitron', sans-serif;
-  font-size: clamp(20px, 2.5vw, 26px);
-  font-weight: 900;
-  letter-spacing: 3px;
   margin: 0;
-  line-height: 1.1;
-  background: linear-gradient(135deg, #ffffff 0%, #38bdf8 45%, #00e5ff 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 16px rgba(0, 229, 255, 0.35));
+  padding: 0 8px;
+  min-height: 36px;
+  height: 36px;
+  width: auto;
+  background: rgba(8, 10, 14, 0.72);
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  box-shadow: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.hub-callsign-row {
+#menu-main-view .hub-callsign-row .operator-callsign-box:focus-within {
+  border-color: var(--hud-accent);
+  background: rgba(10, 12, 16, 0.96);
+  box-shadow: none;
+}
+
+.callsign-label {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: var(--hud-muted);
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#menu-main-view .hub-callsign-row .callsign-input {
+  font-family: 'Orbitron', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--hud-text);
+  width: 118px;
+  min-width: 72px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+#menu-main-view .hub-callsign-row .callsign-input::placeholder {
+  color: #556170;
+}
+
+#menu-main-view .callsign-edit-icon {
+  color: var(--hud-muted);
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+#menu-main-view .callsign-edit-icon:hover {
+  color: var(--hud-accent);
+  transform: none;
+}
+
+#menu-main-view .menu-sound-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  color: var(--hud-muted);
+  box-shadow: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+#menu-main-view .menu-sound-toggle-btn:hover,
+#menu-main-view .menu-sound-toggle-btn:focus-visible {
+  color: var(--hud-accent);
+  border-color: var(--hud-accent);
+  background: var(--hud-accent-soft);
+  box-shadow: none;
+  outline: none;
+}
+
+#menu-main-view .menu-sound-toggle-btn.muted {
+  color: var(--hud-danger);
+  border-color: rgba(229, 72, 77, 0.45);
+  background: rgba(229, 72, 77, 0.08);
+}
+
+/* =========================================================================
+   2. PRAWY GÓRNY RÓG (TR): KOMPAKTOWA RANGA + KWADRATOWY PRZYCISK USTAWIENIA
+   ========================================================================= */
+.hud-zone-tr {
+  grid-area: tr;
+  justify-self: end;
+  align-self: start;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 6px;
+  max-width: 100%;
+  pointer-events: auto;
+  z-index: 25;
+}
+
+#menu-main-view .hub-rank-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: auto;
+  min-width: 280px;
+  max-width: 400px;
+  box-sizing: border-box;
+  background-color: var(--hud-bg);
+  background-image:
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong));
+  background-size: 9px 1px, 1px 9px, 9px 1px, 1px 9px;
+  background-position: top right, top right, bottom left, bottom left;
+  background-repeat: no-repeat;
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  padding: 6px 10px;
+  cursor: pointer;
+  box-shadow: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+#menu-main-view .hub-rank-box:hover,
+#menu-main-view .hub-rank-box:focus-visible {
+  background-color: var(--hud-bg-strong);
+  border-color: var(--hud-accent);
+  box-shadow: none;
+  outline: none;
+}
+
+#menu-main-view .rank-badge-shield {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 0;
+  background: rgba(8, 10, 14, 0.72);
+  border: 1px solid var(--hud-border);
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+#menu-main-view .rank-badge-sprite {
+  width: 36px;
+  height: 36px;
+  filter: none;
+}
+
+#menu-main-view .hub-rank-box .rank-details {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+}
+
+#menu-main-view .rank-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  width: 100%;
 }
 
-.hub-callsign-row .operator-callsign-box {
-  margin-bottom: 0;
-  min-height: 36px;
-  padding: 4px 10px;
-  background: rgba(2, 6, 23, 0.65);
-  border: 1px solid rgba(0, 229, 255, 0.25);
-  border-radius: 6px;
-  flex: 1;
-}
-
-.hub-callsign-row .callsign-input {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-/* 2. KLIKALNY WIERSZ STOPNIA WOJSKOWEGO I PASKIEM XP */
-.hub-rank-box {
+#menu-main-view .rank-name-group {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  box-sizing: border-box;
-  background: rgba(2, 6, 23, 0.6);
-  border: 1px solid rgba(0, 229, 255, 0.2);
-  border-radius: 8px;
-  padding: 6px 10px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.hub-rank-box:hover {
-  background: rgba(0, 229, 255, 0.08);
-  border-color: rgba(0, 229, 255, 0.45);
-  box-shadow: 0 0 12px rgba(0, 229, 255, 0.2);
-}
-
-.hub-rank-box .rank-details {
-  flex: 1;
+  gap: 6px;
   min-width: 0;
 }
 
-.deck-ranks-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: rgba(0, 229, 255, 0.12);
-  border: 1px solid rgba(0, 229, 255, 0.35);
-  border-radius: 4px;
-  color: #00e5ff;
-  font-family: 'Orbitron', monospace;
-  font-size: 9px;
+#menu-main-view .rank-name {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.8px;
-  padding: 5px 8px;
+  color: var(--hud-text);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+#menu-main-view .rank-tier-badge {
+  font-family: 'Orbitron', monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: var(--hud-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  padding: 1px 4px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+#menu-main-view .rank-xp-current {
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--hud-text);
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#menu-main-view .rank-progress-bar-bg {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.10);
+  border: none;
+  border-radius: 0;
+  overflow: hidden;
+  margin-top: 1px;
+}
+
+#menu-main-view .rank-progress-bar-fill {
+  height: 100%;
+  background: var(--hud-accent);
+  box-shadow: none;
+  border-radius: 0;
+  transition: width 0.25s ease;
+}
+
+#menu-main-view .rank-progress-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 1px;
+}
+
+#menu-main-view .rank-next-badge {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--hud-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#menu-main-view .rank-missing-xp {
+  font-family: 'Orbitron', monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--hud-muted);
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#menu-main-view .rank-reward-row {
+  display: none !important;
+}
+
+/* Dyskretny wskaźnik otwarcia stopni wewnątrz panelu rangi */
+#menu-main-view .deck-ranks-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: var(--hud-muted);
+  font-family: 'Orbitron', monospace;
+  font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
   flex-shrink: 0;
-  transition: all 0.2s ease;
-  user-select: none;
+  align-self: flex-start;
+  transition: color 0.15s ease;
 }
 
-.deck-ranks-btn:hover {
-  background: rgba(0, 229, 255, 0.25);
-  border-color: #00e5ff;
-  box-shadow: 0 0 10px rgba(0, 229, 255, 0.4);
+#menu-main-view .hub-rank-box:hover .deck-ranks-btn,
+#menu-main-view .deck-ranks-btn:hover {
+  color: var(--hud-accent);
+  background: transparent;
+  box-shadow: none;
 }
 
-.deck-ranks-btn .ranks-tile-arrow {
-  font-size: 11px;
+#menu-main-view .deck-ranks-btn .ranks-tile-arrow {
+  font-size: 12px;
   line-height: 1;
 }
 
-/* 3. GŁÓWNY PRZYCISK STARTU GRY */
-.hub-play-section {
-  width: 100%;
+/* Kwadratowy przycisk USTAWIENIA doklejony po prawej od rangi */
+.hud-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  color: var(--hud-text);
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: none;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
-.hub-hero-play-btn {
-  width: 100%;
-  min-height: 56px;
-  padding: 10px 18px;
+.hud-settings-btn:hover,
+.hud-settings-btn:focus-visible {
+  border-color: var(--hud-accent);
+  color: var(--hud-accent);
+  background: var(--hud-bg-strong);
+  outline: none;
+}
+
+.hud-settings-btn:active {
+  background: var(--hud-accent-soft);
+}
+
+/* =========================================================================
+   3. ŚRODEK (MID): WYŁĄCZNIE PRZYCISK GRAJ (BEZ KARTY TŁA)
+   ========================================================================= */
+#menu-main-view .hub-play-section.hud-zone-mid {
+  grid-area: mid;
+  justify-self: center;
+  align-self: center;
+  width: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 25;
+}
+
+#menu-main-view .hub-hero-play-btn {
+  pointer-events: auto;
+  min-width: 248px;
+  min-height: 62px;
+  padding: 12px 34px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  background: linear-gradient(135deg, #00e5ff 0%, #0284c7 100%);
-  color: #020617;
+  background: var(--hud-accent);
+  color: var(--hud-accent-text);
   border: none;
-  border-radius: 10px;
-  box-shadow: 0 0 24px rgba(0, 229, 255, 0.45), inset 0 0 12px rgba(255, 255, 255, 0.3);
-  font-weight: 800;
+  border-radius: 0;
+  clip-path: var(--hud-chamfer-btn);
+  box-shadow: none;
+  font-weight: 900;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
   user-select: none;
   box-sizing: border-box;
   position: relative;
   overflow: hidden;
+  transition: background-color 0.14s ease, transform 0.14s ease;
 }
 
-.hub-hero-play-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 0 36px rgba(0, 229, 255, 0.75), inset 0 0 16px rgba(255, 255, 255, 0.45);
+#menu-main-view .hub-hero-play-btn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--hud-accent-text);
+  opacity: 0.28;
 }
 
-.hub-hero-play-btn:active {
-  transform: translateY(0);
+#menu-main-view .hub-hero-play-btn:hover,
+#menu-main-view .hub-hero-play-btn:focus-visible {
+  background: var(--hud-accent-hover);
+  transform: translateY(-1px);
+  box-shadow: none;
+  outline: none;
 }
 
-.hub-hero-play-btn .deck-hero-content {
+#menu-main-view .hub-hero-play-btn:active {
+  transform: translateY(1px);
+}
+
+#menu-main-view .hub-hero-play-btn .deck-hero-content {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
-.hub-hero-play-btn .deck-hero-icon {
-  font-size: 15px;
-  color: #020617;
+#menu-main-view .hub-hero-play-btn .deck-hero-icon {
+  font-size: 16px;
+  color: var(--hud-accent-text);
   line-height: 1;
 }
 
-.hub-hero-play-btn .btn-hero-title {
+#menu-main-view .hub-hero-play-btn .btn-hero-title {
   font-family: 'Orbitron', sans-serif;
-  font-size: 15px;
-  letter-spacing: 2px;
+  font-size: 20px;
+  letter-spacing: 3.2px;
   font-weight: 900;
-  color: #020617;
-  line-height: 1.1;
-}
-
-.hub-hero-play-btn .btn-hero-sub {
-  font-family: 'Rajdhani', sans-serif;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 1.2px;
-  color: #042f2e;
-  opacity: 0.9;
-  text-transform: uppercase;
-}
-
-/* 4. PRZYCISKI NAWIGACJI (ZBROJOWNIA, KREATOR, USTAWIENIA) */
-.hub-actions-section {
-  width: 100%;
-}
-
-.hub-actions-section .deck-actions-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.deck-tile-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 8px 6px;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(0, 229, 255, 0.24);
-  border-radius: 8px;
-  color: #ffffff;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  box-sizing: border-box;
-  text-align: center;
-  min-height: 58px;
-  user-select: none;
-}
-
-.deck-tile-btn:hover {
-  background: rgba(0, 229, 255, 0.16);
-  border-color: #00e5ff;
-  transform: translateY(-2px);
-  box-shadow: 0 0 16px rgba(0, 229, 255, 0.32);
-}
-
-.deck-tile-btn:active {
-  transform: translateY(0);
-}
-
-.deck-tile-icon-box {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  background: rgba(0, 229, 255, 0.1);
-  border: 1px solid rgba(0, 229, 255, 0.25);
-  color: #00e5ff;
-  flex-shrink: 0;
-  transition: all 0.2s ease;
-}
-
-.deck-tile-btn:hover .deck-tile-icon-box {
-  background: rgba(0, 229, 255, 0.25);
-  border-color: #00e5ff;
-  box-shadow: 0 0 10px rgba(0, 229, 255, 0.4);
-}
-
-.deck-tile-label-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-}
-
-.deck-tile-label-col .btn-text {
-  font-family: 'Orbitron', monospace;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-  color: #ffffff;
+  color: var(--hud-accent-text);
   line-height: 1;
 }
 
-.deck-tile-label-col .deck-tile-sub {
+#menu-main-view .hub-hero-play-btn .btn-hero-sub {
   font-family: 'Rajdhani', sans-serif;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  color: #94a3b8;
-  text-transform: uppercase;
-  line-height: 1;
-}
-
-/* 5. KARTA STATYSTYK BOJOWYCH */
-.hub-stats-section {
-  width: 100%;
-}
-
-.player-stats-compact-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 5px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.stat-pill-mini {
-  background: rgba(2, 6, 23, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 5px;
-  padding: 3px 5px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  transition: all 0.2s ease;
-}
-
-.stat-pill-mini:hover {
-  border-color: rgba(0, 229, 255, 0.4);
-  background: rgba(15, 23, 42, 0.9);
-}
-
-.stat-mini-lbl {
-  font-family: 'Rajdhani', sans-serif;
-  font-size: 8.5px;
-  font-weight: 700;
-  color: #64748b;
-  letter-spacing: 0.5px;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.stat-mini-val {
-  font-family: 'Orbitron', monospace;
   font-size: 11px;
   font-weight: 700;
-  line-height: 1.1;
+  letter-spacing: 1.8px;
+  color: var(--hud-accent-text);
+  opacity: 0.78;
+  text-transform: uppercase;
+  line-height: 1;
 }
 
+/* =========================================================================
+   4. LEWY DOLNY RÓG (BL): PASEK TELEMETRII 2x4 (CIENKIE SEPARATORY 1px)
+   ========================================================================= */
+#menu-main-view .hub-stats-section.hud-zone-bl {
+  grid-area: bl;
+  justify-self: start;
+  align-self: end;
+  width: auto;
+  max-width: 100%;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  box-sizing: border-box;
+  pointer-events: auto;
+  z-index: 25;
+}
+
+#menu-main-view .player-stats-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(70px, auto));
+  gap: 0;
+  width: auto;
+  background: transparent;
+  box-sizing: border-box;
+}
+
+#menu-main-view .stat-pill-mini {
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--hud-border);
+  border-bottom: 1px solid var(--hud-border);
+  border-radius: 0;
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  box-shadow: none;
+  transition: background-color 0.14s ease;
+}
+
+#menu-main-view .stat-pill-mini:nth-child(4n) {
+  border-right: none;
+}
+
+#menu-main-view .stat-pill-mini:nth-child(n + 5) {
+  border-bottom: none;
+}
+
+#menu-main-view .stat-pill-mini:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--hud-border);
+}
+
+#menu-main-view .stat-mini-lbl {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--hud-muted);
+  letter-spacing: 0.9px;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#menu-main-view .stat-mini-val {
+  font-family: 'Orbitron', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+#menu-main-view .stat-val-main {
+  color: var(--hud-text);
+}
+
+#menu-main-view .stat-val-loss {
+  color: var(--hud-danger);
+}
+
+/* =========================================================================
+   5. PRAWY DOLNY RÓG (BR): KAFELKI ZBROJOWNIA I KREATOR
+   ========================================================================= */
+#menu-main-view .hub-actions-section.hud-zone-br {
+  grid-area: br;
+  justify-self: end;
+  align-self: end;
+  width: auto;
+  pointer-events: auto;
+  z-index: 25;
+}
+
+#menu-main-view .hub-actions-section .deck-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 8px;
+  width: auto;
+  box-sizing: border-box;
+}
+
+#menu-main-view .deck-tile-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 148px;
+  min-height: 54px;
+  padding: 10px 14px;
+  background-color: var(--hud-bg);
+  background-image:
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong));
+  background-size: 8px 1px, 1px 8px, 8px 1px, 1px 8px;
+  background-position: top left, top left, bottom right, bottom right;
+  background-repeat: no-repeat;
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  color: var(--hud-text);
+  box-shadow: none;
+  cursor: pointer;
+  text-align: left;
+  box-sizing: border-box;
+  user-select: none;
+  clip-path: var(--hud-chamfer-sm);
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+#menu-main-view .deck-tile-btn:hover,
+#menu-main-view .deck-tile-btn:focus-visible {
+  background-color: var(--hud-bg-strong);
+  border-color: var(--hud-accent);
+  transform: translateY(-1px);
+  box-shadow: none;
+  outline: none;
+}
+
+#menu-main-view .deck-tile-btn:active {
+  transform: translateY(1px);
+}
+
+#menu-main-view .deck-tile-icon-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--hud-border);
+  color: var(--hud-text);
+  box-shadow: none;
+  flex-shrink: 0;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+#menu-main-view .deck-tile-btn:hover .deck-tile-icon-box {
+  background: var(--hud-accent-soft);
+  border-color: var(--hud-accent);
+  color: var(--hud-accent);
+  box-shadow: none;
+}
+
+#menu-main-view .deck-tile-label-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+#menu-main-view .deck-tile-label-col .btn-text {
+  font-family: 'Orbitron', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--hud-text);
+  line-height: 1;
+}
+
+#menu-main-view .deck-tile-label-col .deck-tile-sub {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  color: var(--hud-muted);
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+/* =========================================================================
+   RESPONSYWNOŚĆ: MOBILE LANDSCAPE (np. 844x390, max-height: 500px / max-width: 900px)
+   ========================================================================= */
+@media (max-height: 500px), (max-width: 900px) {
+  #menu-main-view.tactical-perimeter-grid {
+    grid-template-columns: minmax(0, 1fr) 0 minmax(0, 1fr);
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-right: max(10px, env(safe-area-inset-right));
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    padding-left: max(10px, env(safe-area-inset-left));
+    gap: 8px 6px;
+  }
+
+  #menu-main-view .hub-play-section.hud-zone-mid {
+    overflow: visible;
+    white-space: nowrap;
+  }
+
+  #menu-main-view .deck-top-bar.hud-zone-tl {
+    padding: 5px 8px 5px 10px;
+    gap: 7px;
+  }
+
+  #menu-main-view .hub-title {
+    font-size: 15px;
+    letter-spacing: 1.8px;
+  }
+
+  .hud-tl-divider {
+    height: 18px;
+  }
+
+  #menu-main-view .hub-callsign-row .operator-callsign-box {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 6px;
+    gap: 5px;
+  }
+
+  .callsign-label {
+    display: none;
+  }
+
+  #menu-main-view .hub-callsign-row .callsign-input {
+    font-size: 10.5px;
+    width: 92px;
+    min-width: 58px;
+  }
+
+  #menu-main-view .menu-sound-toggle-btn {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+  }
+
+  #menu-main-view .hub-rank-box {
+    min-width: 230px;
+    max-width: 310px;
+    padding: 4px 8px;
+    gap: 7px;
+  }
+
+  #menu-main-view .rank-badge-shield {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+  }
+
+  #menu-main-view .rank-badge-sprite {
+    width: 28px;
+    height: 28px;
+  }
+
+  #menu-main-view .rank-name {
+    font-size: 9.5px;
+  }
+
+  #menu-main-view .rank-tier-badge {
+    font-size: 7.5px;
+    padding: 1px 3px;
+  }
+
+  #menu-main-view .rank-xp-current {
+    font-size: 8.5px;
+  }
+
+  #menu-main-view .rank-next-badge {
+    font-size: 8px;
+  }
+
+  #menu-main-view .rank-missing-xp {
+    font-size: 7.5px;
+  }
+
+  .hud-settings-btn {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #menu-main-view .hub-hero-play-btn {
+    min-width: 192px;
+    min-height: 48px;
+    padding: 9px 26px;
+    gap: 2px;
+  }
+
+  #menu-main-view .hub-hero-play-btn .btn-hero-title {
+    font-size: 16px;
+    letter-spacing: 2.5px;
+  }
+
+  #menu-main-view .hub-hero-play-btn .btn-hero-sub {
+    font-size: 9px;
+    letter-spacing: 1.2px;
+  }
+
+  #menu-main-view .deck-tile-btn {
+    min-width: 118px;
+    min-height: 44px;
+    padding: 6px 10px;
+    gap: 7px;
+  }
+
+  #menu-main-view .deck-tile-icon-box {
+    width: 24px;
+    height: 24px;
+  }
+
+  #menu-main-view .deck-tile-icon-box svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  #menu-main-view .deck-tile-label-col .btn-text {
+    font-size: 10px;
+    letter-spacing: 0.7px;
+  }
+
+  #menu-main-view .deck-tile-label-col .deck-tile-sub {
+    display: none;
+  }
+
+  #menu-main-view .player-stats-compact-grid {
+    grid-template-columns: repeat(4, minmax(56px, auto));
+  }
+
+  #menu-main-view .stat-pill-mini {
+    padding: 4px 8px;
+  }
+
+  #menu-main-view .stat-mini-lbl {
+    font-size: 8px;
+  }
+
+  #menu-main-view .stat-mini-val {
+    font-size: 11px;
+  }
+}
+
+/* Bardzo niskie/wąskie ekrany: domyślnie 1 linia 4 metryk (K/D, WIN%, BOTY, MECZE), tap rozwija 2x4 */
+@media (max-width: 780px), (max-height: 430px) {
+  #menu-main-view .hub-stats-section.hud-zone-bl {
+    cursor: pointer;
+  }
+
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .player-stats-compact-grid {
+    grid-template-columns: repeat(4, auto);
+  }
+
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini {
+    border-bottom: none;
+    padding: 5px 9px;
+  }
+
+  /* Zachowujemy kolejność DOM dla testu test-fair-pvp-stats.js, ukrywamy 4 drugorzędne */
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(2),
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(4),
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(6),
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(7) {
+    display: none;
+  }
+
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(1) { order: 1; }
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(5) { order: 2; }
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(3) { order: 3; }
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(8) {
+    order: 4;
+    border-right: none;
+  }
+
+  #menu-main-view .hub-stats-section:not(.stats-expanded) .stat-pill-mini:nth-child(3) {
+    border-right: 1px solid var(--hud-border);
+  }
+}
+
+/* Bardzo wąski mobile landscape (np. 640-720px szerokości): zero kolizji w TL/TR/BR */
+@media (max-width: 720px) {
+  #menu-main-view .deck-top-bar.hud-zone-tl {
+    padding: 4px 6px 4px 8px;
+    gap: 5px;
+  }
+
+  #menu-main-view .hub-title {
+    font-size: 13px;
+    letter-spacing: 1.2px;
+  }
+
+  .hud-tl-divider {
+    height: 16px;
+  }
+
+  #menu-main-view .hub-callsign-row .operator-callsign-box {
+    min-height: 28px;
+    height: 28px;
+    padding: 0 5px;
+    gap: 4px;
+  }
+
+  #menu-main-view .hub-callsign-row .callsign-input {
+    width: 76px;
+    min-width: 52px;
+    font-size: 10px;
+    letter-spacing: 0.6px;
+  }
+
+  #menu-main-view .menu-sound-toggle-btn {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+  }
+
+  #menu-main-view .rank-next-badge,
+  #menu-main-view .rank-missing-xp,
+  #menu-main-view .rank-tier-badge {
+    display: none;
+  }
+
+  #menu-main-view .hub-rank-box {
+    min-width: 170px;
+    max-width: 230px;
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  #menu-main-view .rank-title-row {
+    gap: 6px;
+  }
+
+  #menu-main-view .rank-name {
+    font-size: 9px;
+    letter-spacing: 0.5px;
+  }
+
+  #menu-main-view .rank-xp-current {
+    font-size: 8.5px;
+  }
+
+  #menu-main-view .deck-tile-btn {
+    min-width: 0;
+    width: auto;
+    padding: 6px 10px;
+    gap: 6px;
+    clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 5px 100%, 0 calc(100% - 5px));
+  }
+
+  #menu-main-view .deck-tile-label-col .btn-text {
+    font-size: 9.5px;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+}

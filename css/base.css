@@ -205,6 +205,26 @@ button, .dev-btn {
   }
 }
 
+/* W otwartym 5-strefowym Menu Głównym DEV trafia na wolną przestrzeń u góry pośrodku */
+body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-container:not([data-user-dragged="1"]),
+body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-container.dev-panel-mobile:not([data-user-dragged="1"]) {
+  top: 24px;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  flex-direction: row;
+  justify-content: center;
+}
+
+@media (max-width: 900px), (max-height: 500px) {
+  body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-container:not([data-user-dragged="1"]),
+  body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-container.dev-panel-mobile:not([data-user-dragged="1"]) {
+    top: max(10px, env(safe-area-inset-top));
+  }
+}
+
 #dev-toggle-btn {
   background: rgba(10, 15, 22, 0.82);
   border: 1px solid rgba(0, 229, 255, 0.5);

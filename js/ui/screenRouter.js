@@ -28,8 +28,8 @@ export function syncMainMenuOnboardingUI(ui) {
   }
   if (subEl) {
     subEl.textContent = needsOnboarding
-      ? 'STWÓRZ SWOJEGO OPERATORA • PIERWSZA KONFIGURACJA'
-      : 'SZYBKI MECZ • POKÓJ ZE ZNAJOMYM • ZBROJOWNIA • KREATOR';
+      ? 'KONFIGURACJA OPERATORA'
+      : 'SZYBKI MECZ / LOBBY';
   }
   playBtn.title = needsOnboarding
     ? 'Utwórz swoją postać i wejdź do Lobby'
