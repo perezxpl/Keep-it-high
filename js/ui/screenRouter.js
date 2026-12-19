@@ -27,9 +27,8 @@ export function syncMainMenuOnboardingUI(ui) {
     titleEl.textContent = needsOnboarding ? 'ROZPOCZNIJ' : 'GRAJ';
   }
   if (subEl) {
-    subEl.textContent = needsOnboarding
-      ? 'KONFIGURACJA OPERATORA'
-      : 'SZYBKI MECZ / LOBBY';
+    subEl.textContent = needsOnboarding ? 'KONFIGURACJA OPERATORA' : '';
+    subEl.style.display = needsOnboarding ? '' : 'none';
   }
   playBtn.title = needsOnboarding
     ? 'Utwórz swoją postać i wejdź do Lobby'
