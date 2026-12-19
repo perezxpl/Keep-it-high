@@ -24,6 +24,34 @@ import {
   drawCalderaBackground,
   drawCalderaForeground
 } from './renderer.js';
+import {
+  initCalderaMagmaBuffers,
+  updateCalderaAtmosphere
+} from './magma.js';
+
+const MAX_EMBERS = 72;
+const MAX_SPLASHES = 72;
+const EMBER_COLORS = ['#FFD15C', '#FF7A18', '#EA580C', '#FFF5C0'];
+const SPLASH_COLORS = ['#FFF5C0', '#FFD15C', '#FF6A00', '#DC2626'];
+
+function createParticlePool(size) {
+  const pool = [];
+  for (let i = 0; i < size; i++) {
+    pool.push({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      size: 2,
+      alpha: 0,
+      life: 0,
+      maxLife: 1,
+      color: '#FF7A18'
+    });
+  }
+  return pool;
+}
 
 import { triggerScreenShake } from '../../camera.js';
 import { addDynamicLight } from '../../lighting/state.js';
@@ -55,9 +83,11 @@ export class Arena4Caldera {
     // Pływające kry bazaltowe
     this.crusts = createMagmaCrusts();
 
-    // Pule cząsteczek
-    this.embers = [];
-    this.magmaSplashes = [];
+    // Stale pre-alokowane pule czasteczek (ZERO alokacji / GC w petli)
+    this.embers = createParticlePool(MAX_EMBERS);
+    this._emberCursor = 0;
+    this.magmaSplashes = createParticlePool(MAX_SPLASHES);
+    this._splashCursor = 0;
 
     // Bufory OffscreenCanvas
     this.bgCanvas = null;
@@ -88,15 +118,10 @@ export class Arena4Caldera {
     const bufW = Math.round(this.width * scale);
     const bufH = Math.round(this.height * scale);
 
-    // 1. Bufor tla (niebo, dalekie sciany, chmury, rurociagi)
-    this.bgCanvas = document.createElement('canvas');
-    this.bgCanvas.width = bufW;
-    this.bgCanvas.height = bufH;
-    const bgCtx = this.bgCanvas.getContext('2d');
-    if (bgCtx) {
-      if (scale !== 1.0) bgCtx.scale(scale, scale);
-      renderCalderaBackgroundBuffer(bgCtx);
-    }
+    // 1. Bufory tla paralaksy oraz gradientow magmy/erupcji (0.5x VRAM na mobile)
+    renderCalderaBackgroundBuffer(null, scale);
+    initCalderaMagmaBuffers();
+    this.bgCanvas = null;
 
     // 2. Bufor architektury (filar, rampy, pomosty, oslony)
     this.calderaCanvas = document.createElement('canvas');
@@ -265,7 +290,8 @@ export class Arena4Caldera {
       this.spawnEmber(Math.random() * this.width, 1400 + Math.random() * 50);
     }
 
-    // 5. Aktualizacja cząsteczek
+    // 5. Aktualizacja puli babli magmy, popiolu i czasteczek
+    updateCalderaAtmosphere(safeDt);
     this.updateEmbers(safeDt);
     this.updateSplashes(safeDt);
   }
@@ -295,80 +321,74 @@ export class Arena4Caldera {
   }
 
   /**
-   * Tworzy cząsteczkę żaru i popiołu
+   * Pobiera slot ze stalej puli iskier (zero alokacji)
    */
   spawnEmber(x, y, fast = false) {
-    if (this.embers.length >= 90) {
-      this.embers.shift();
-    }
-    this.embers.push({
-      x,
-      y,
-      vx: (Math.random() - 0.5) * (fast ? 2.5 : 1.2),
-      vy: -(Math.random() * (fast ? 7.5 : 2.2) + (fast ? 4.0 : 0.8)),
-      size: Math.random() * 3.0 + 1.2,
-      alpha: 0.95,
-      life: 0,
-      maxLife: fast ? (35 + Math.random() * 25) : (60 + Math.random() * 50),
-      color: ['#fde047', '#f97316', '#ea580c', '#ffffff'][Math.floor(Math.random() * 4)]
-    });
+    const e = this.embers[this._emberCursor];
+    this._emberCursor = (this._emberCursor + 1) % MAX_EMBERS;
+    e.active = true;
+    e.x = x;
+    e.y = y;
+    e.vx = (Math.random() - 0.5) * (fast ? 2.5 : 1.2);
+    e.vy = -(Math.random() * (fast ? 7.5 : 2.2) + (fast ? 4.0 : 0.8));
+    e.size = Math.random() * 2.8 + 1.4;
+    e.alpha = 0.95;
+    e.life = 0;
+    e.maxLife = fast ? (35 + Math.random() * 25) : (60 + Math.random() * 50);
+    e.color = EMBER_COLORS[(this._emberCursor * 3) & 3];
   }
 
   /**
-   * Tworzy rozbryzg płynnej magmy
+   * Pobiera sloty ze stalej puli rozbryzgow magmy (zero alokacji)
    */
   spawnMagmaSplash(x, y, count = 14, isGeyser = false) {
-    const num = isGeyser ? Math.round(count * 1.8) : count;
+    const num = isGeyser ? Math.round(count * 1.6) : count;
     for (let i = 0; i < num; i++) {
-      if (this.magmaSplashes.length >= 90) {
-        this.magmaSplashes.shift();
-      }
-      this.magmaSplashes.push({
-        x: x + (Math.random() - 0.5) * (isGeyser ? 46 : 18),
-        y: y + (Math.random() - 0.5) * 6,
-        vx: (Math.random() - 0.5) * (isGeyser ? 8.5 : 4.0),
-        vy: isGeyser ? (-Math.random() * 12.0 - 5.0) : (-Math.random() * 6.0 - 2.5),
-        size: isGeyser ? (3.5 + Math.random() * 4.5) : (2.0 + Math.random() * 3.0),
-        alpha: 0.95,
-        life: 0,
-        maxLife: isGeyser ? (40 + Math.random() * 25) : (25 + Math.random() * 20),
-        color: ['#ffffff', '#fde047', '#f97316', '#dc2626'][Math.floor(Math.random() * 4)]
-      });
+      const p = this.magmaSplashes[this._splashCursor];
+      this._splashCursor = (this._splashCursor + 1) % MAX_SPLASHES;
+      p.active = true;
+      p.x = x + (Math.random() - 0.5) * (isGeyser ? 46 : 18);
+      p.y = y + (Math.random() - 0.5) * 6;
+      p.vx = (Math.random() - 0.5) * (isGeyser ? 8.5 : 4.0);
+      p.vy = isGeyser ? (-Math.random() * 12.0 - 5.0) : (-Math.random() * 6.0 - 2.5);
+      p.size = isGeyser ? (3.2 + Math.random() * 4.0) : (2.0 + Math.random() * 2.8);
+      p.alpha = 0.95;
+      p.life = 0;
+      p.maxLife = isGeyser ? (40 + Math.random() * 25) : (25 + Math.random() * 20);
+      p.color = SPLASH_COLORS[(this._splashCursor + i) & 3];
     }
   }
 
   /**
-   * Aktualizuje cząsteczki żaru i rozbryzgi magmy
+   * Aktualizuje stale pule czasteczek bez splice()/shift()
    */
-  updateEmbers(dt) {
-    for (let i = this.embers.length - 1; i >= 0; i--) {
+  updateEmbers(_dt) {
+    for (let i = 0; i < this.embers.length; i++) {
       const e = this.embers[i];
+      if (!e.active) continue;
       e.life++;
       e.x += e.vx + Math.sin(this.animTime * 3 + e.y * 0.02) * 0.4;
       e.y += e.vy;
       e.size *= 0.995;
       e.alpha = 0.95 * (1.0 - e.life / e.maxLife);
-
       if (e.life >= e.maxLife || e.alpha <= 0.01) {
-        this.embers.splice(i, 1);
+        e.active = false;
       }
     }
   }
 
-  updateSplashes(dt) {
-    for (let i = this.magmaSplashes.length - 1; i >= 0; i--) {
+  updateSplashes(_dt) {
+    for (let i = 0; i < this.magmaSplashes.length; i++) {
       const p = this.magmaSplashes[i];
+      if (!p.active) continue;
       p.life++;
       p.x += p.vx;
       p.y += p.vy;
       p.vy += 0.45;
       p.vx *= 0.98;
-
-      const progress = p.life / p.maxLife;
-      p.alpha = 0.95 * (1.0 - progress);
-
+      p.alpha = 0.95 * (1.0 - p.life / p.maxLife);
       if (p.life >= p.maxLife || p.alpha <= 0.01) {
-        this.magmaSplashes.splice(i, 1);
+        p.active = false;
       }
     }
   }
@@ -417,8 +437,8 @@ export class Arena4Caldera {
 
   reset() {
     this.animTime = 0;
-    this.embers.length = 0;
-    this.magmaSplashes.length = 0;
+    for (let i = 0; i < this.embers.length; i++) this.embers[i].active = false;
+    for (let i = 0; i < this.magmaSplashes.length; i++) this.magmaSplashes[i].active = false;
   }
 }
 
