@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { WEAPONS, cancelReload } from '../weapons/transform.js';
+import { playSound } from '../audio/index.js';
 import { rightStick } from '../mobileControls.js';
 import { saveStoredLoadout } from './state.js';
 
@@ -39,6 +40,7 @@ export function equipPocket1Slot(p, slotIndex) {
   }
 
   // Jeśli broń się zmieniła, anuluj trwające przeładowanie oraz celowanie rzutem
+  const weaponChanged = Boolean(p.currentWeapon && p.currentWeapon !== targetWeapon);
   if (p.currentWeapon !== targetWeapon) {
     cancelReload(p, p.currentWeapon);
     if (p.throwAnim && p.throwAnim.active) {
@@ -49,6 +51,9 @@ export function equipPocket1Slot(p, slotIndex) {
 
   p.currentWeapon = targetWeapon;
   p.isHolstered = false;
+  if (weaponChanged) {
+    playSound('weapon_switch', { x: p.x + (p.w || 24) * 0.5, y: p.y + (p.h || 70) * 0.4 });
+  }
   if (rightStick) {
     rightStick.armedMode = 'FIREARM';
   }

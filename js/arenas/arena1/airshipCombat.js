@@ -732,7 +732,7 @@ function spawnVtolMinigunProjectile(muzzlePos, aimX, aimY) {
   });
 
   try {
-    playSound('shoot_ak', { volume: 0.28, pitch: 0.86 + Math.random() * 0.14 });
+    playSound('weapon_ak47', { volume: 0.28, pitch: 0.86 + Math.random() * 0.14 });
   } catch (_) {}
 
   return true;

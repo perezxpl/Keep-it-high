@@ -652,7 +652,7 @@ export function updateVtolAirstrike(combatState, safeDt, combatants) {
         st.podFlashes.push({ podIdx: r.podIdx, life: 0.16, maxLife: 0.16 });
         pushAirstrikeSmokePuff(strike, r.startX, r.startY, r.startZ, 4.5, 0.52, r.pylonSide * 18, 12, 0.85);
         try {
-          playSound('shoot_rpg', { volume: 0.28, pitch: 1.02 + (i % 4) * 0.04 });
+          playSound('weapon_rpg7', { volume: 0.28, pitch: 1.02 + (i % 4) * 0.04 });
         } catch (_) {}
       } else {
         continue;

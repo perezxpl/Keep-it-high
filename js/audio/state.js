@@ -3,7 +3,7 @@
 // =============================================================================
 
 export const AUDIO_CONFIG = {
-  MANIFEST_URL: './assets/audio/manifest.json?v=v530_subtle_death_drop',
+  MANIFEST_URL: './assets/audio/manifest.json?v=v9P_sfx_pack_1',
   DEFAULT_BASE_PATH: './assets/audio/',
   ENABLE_GAMEPLAY_SYNTH: false,
   ENABLE_UI_SYNTH_FALLBACK: true,
@@ -49,11 +49,13 @@ export const SOUND_CATALOG = {
   weapon_dry_fire: { bus: 'sfx', volume: 0.44, pitchJitter: 0.03, cooldownMs: 100, spatial: true, maxDistance: 750 },
   weapon_reload_start: { bus: 'sfx', volume: 0.42, pitchJitter: 0.03, cooldownMs: 120, spatial: true, maxDistance: 800 },
   weapon_reload_end: { bus: 'sfx', volume: 0.46, pitchJitter: 0.03, cooldownMs: 120, spatial: true, maxDistance: 850 },
+  weapon_switch: { bus: 'sfx', volume: 0.34, pitchJitter: 0.03, cooldownMs: 90, spatial: true, maxDistance: 750 },
 
   // --- Granaty i Eksplozje ---
   grenade_throw: { bus: 'sfx', volume: 0.24, pitchJitter: 0.04, cooldownMs: 90, spatial: true, maxDistance: 950 },
   grenade_bounce: { bus: 'sfx', volume: 0.30, pitchJitter: 0.05, cooldownMs: 110, spatial: true, maxDistance: 1050 },
   glass_shatter: { bus: 'sfx', volume: 0.58, pitchJitter: 0.06, cooldownMs: 70, spatial: true, maxDistance: 1500 },
+  molotov_burn_ignite: { bus: 'sfx', volume: 0.52, pitchJitter: 0.04, cooldownMs: 120, spatial: true, maxDistance: 1600 },
   explosion_grenade: { bus: 'sfx', volume: 0.74, pitchJitter: 0.04, cooldownMs: 75, spatial: true, maxDistance: 2300 },
   explosion_rpg: { bus: 'sfx', volume: 0.78, pitchJitter: 0.04, cooldownMs: 75, spatial: true, maxDistance: 2500 },
   explosion_heavy: { bus: 'sfx', volume: 0.80, pitchJitter: 0.04, cooldownMs: 70, spatial: true, maxDistance: 2500 },
@@ -78,6 +80,10 @@ export const SOUND_CATALOG = {
   player_land: { bus: 'sfx', volume: 0.28, pitchJitter: 0.05, cooldownMs: 120, spatial: true, maxDistance: 850 },
   player_death: { bus: 'sfx', volume: 0.28, pitchJitter: 0.04, cooldownMs: 90, spatial: true, maxDistance: 1200 },
   gore_gib: { bus: 'sfx', volume: 0.50, pitchJitter: 0.05, cooldownMs: 75, spatial: true, maxDistance: 1300 },
+  pickup_weapon: { bus: 'sfx', volume: 0.46, pitchJitter: 0.03, cooldownMs: 120, spatial: true, maxDistance: 950 },
+  pickup_ammo: { bus: 'sfx', volume: 0.46, pitchJitter: 0.03, cooldownMs: 120, spatial: true, maxDistance: 950 },
+  pickup_health: { bus: 'sfx', volume: 0.44, pitchJitter: 0.02, cooldownMs: 120, spatial: true, maxDistance: 950 },
+  pickup_armor: { bus: 'sfx', volume: 0.48, pitchJitter: 0.03, cooldownMs: 120, spatial: true, maxDistance: 950 },
 
   // --- Arena 2 i UI ---
   acid_siren: { bus: 'sfx', volume: 0.55, pitchJitter: 0.0, cooldownMs: 1200, spatial: false, allowInAnyState: false },
@@ -85,13 +91,15 @@ export const SOUND_CATALOG = {
   ui_hover: { bus: 'ui', volume: 0.22, pitchJitter: 0.02, cooldownMs: 25, spatial: false, allowInAnyState: true },
   ui_pause: { bus: 'ui', volume: 0.45, pitchJitter: 0.0, cooldownMs: 50, spatial: false, allowInAnyState: true },
   ui_resume: { bus: 'ui', volume: 0.45, pitchJitter: 0.0, cooldownMs: 50, spatial: false, allowInAnyState: true },
-  ui_callout_multikill: { bus: 'ui', volume: 0.36, pitchJitter: 0.02, cooldownMs: 80, spatial: false, allowInAnyState: false },
-  ui_callout_oneshot: { bus: 'ui', volume: 0.42, pitchJitter: 0.01, cooldownMs: 80, spatial: false, allowInAnyState: false },
-  ui_callout_revenge: { bus: 'ui', volume: 0.40, pitchJitter: 0.02, cooldownMs: 120, spatial: false, allowInAnyState: false },
-  ui_callout_headshot: { bus: 'ui', volume: 0.38, pitchJitter: 0.02, cooldownMs: 80, spatial: false, allowInAnyState: false },
+  ui_callout_multikill: { bus: 'ui', volume: 0.34, pitchJitter: 0.02, cooldownMs: 120, spatial: false, allowInAnyState: false },
+  ui_callout_oneshot: { bus: 'ui', volume: 0.36, pitchJitter: 0.01, cooldownMs: 120, spatial: false, allowInAnyState: false },
+  ui_callout_revenge: { bus: 'ui', volume: 0.34, pitchJitter: 0.02, cooldownMs: 150, spatial: false, allowInAnyState: false },
+  ui_callout_headshot: { bus: 'ui', volume: 0.34, pitchJitter: 0.02, cooldownMs: 120, spatial: false, allowInAnyState: false },
   ui_test_tone: { bus: 'sfx', volume: 0.48, pitchJitter: 0.0, cooldownMs: 80, spatial: false, allowInAnyState: true },
-  ui_countdown_tick: { bus: 'ui', volume: 0.55, pitchJitter: 0.0, cooldownMs: 80, spatial: false, allowInAnyState: true },
-  ui_countdown_go: { bus: 'ui', volume: 0.70, pitchJitter: 0.0, cooldownMs: 120, spatial: false, allowInAnyState: true },
+  ui_countdown_tick: { bus: 'ui', volume: 0.48, pitchJitter: 0.0, cooldownMs: 80, spatial: false, allowInAnyState: true },
+  ui_countdown_go: { bus: 'ui', volume: 0.56, pitchJitter: 0.0, cooldownMs: 120, spatial: false, allowInAnyState: true },
+  ui_match_victory: { bus: 'ui', volume: 0.50, pitchJitter: 0.0, cooldownMs: 500, spatial: false, allowInAnyState: true },
+  ui_match_defeat: { bus: 'ui', volume: 0.48, pitchJitter: 0.0, cooldownMs: 500, spatial: false, allowInAnyState: true },
 
   // --- Muzyka Menu / Lobby ---
   menu_music: { bus: 'music', volume: 0.85, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: true }

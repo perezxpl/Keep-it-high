@@ -705,8 +705,10 @@ export function finishDeathmatch(reason = 'TIME_LIMIT') {
 
   if (isTeamWinner || isFfaWinner) {
     recordMatchResult('WIN', finalMatchCtx);
+    playSound('ui_match_victory');
   } else {
     recordMatchResult('LOSS', finalMatchCtx);
+    playSound('ui_match_defeat');
   }
 }
 

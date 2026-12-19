@@ -560,7 +560,7 @@ export function detonateMolotovExplosion(
   impactVy = 0
 ) {
   playSound('glass_shatter', { x: expX, y: expY });
-  playSound('explosion_grenade', { x: expX, y: expY });
+  playSound('molotov_burn_ignite', { x: expX, y: expY });
 
   triggerScreenShake(8);
   addDynamicLight({

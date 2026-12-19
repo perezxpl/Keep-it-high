@@ -6,6 +6,7 @@
 
 import { isTouchDevice } from '../config.js';
 import { triggerScreenShake } from '../camera.js';
+import { playSound } from '../audio/index.js';
 import { GROUND_Y, spawnGroundPuff, spawnJetpackSparks } from '../world/state.js';
 import { ARENA_PLATFORMS, getActiveArena, activeArenaId, getPlatformSurfaceY } from '../obstacles.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
@@ -448,6 +449,7 @@ export function awardCarePackageLoot(crate, recipient, player) {
   if (!isDedicatedSentry && typeof isZombieModeActive === 'function' && isZombieModeActive()) {
     if (recipient.infected || Math.random() < 0.40) {
       cureInfection(recipient);
+      playSound('pickup_health', { x: crate.x + crate.w / 2, y: crate.y + crate.h / 2 });
       const label = 'AMPUŁKA ANTYDOTUM (WYLECZONO!)';
       crate.floatingNotice = { text: `[+] ${label}`, color: '#22c55e', y: crate.y - 12, alpha: 1.0 };
       if (isPlayer) {
@@ -489,6 +491,7 @@ export function awardCarePackageLoot(crate, recipient, player) {
         recipient.visuals.hasVest = true;
         recipient.visuals.hasHelmet = true;
       }
+      playSound('pickup_armor', { x: crate.x + crate.w / 2, y: crate.y + crate.h / 2 });
 
       const label = 'CIĘŻKI PANCERZ (100 HP) + HEŁM';
       crate.floatingNotice = { text: `[+] ${label}`, color: '#22c55e', y: crate.y - 12, alpha: 1.0 };
@@ -520,6 +523,7 @@ export function awardCarePackageLoot(crate, recipient, player) {
       if (recipient.grenadeCooldown !== undefined) {
         recipient.grenadeCooldown = 0;
       }
+      playSound('pickup_ammo', { x: crate.x + crate.w / 2, y: crate.y + crate.h / 2 });
 
       const label = 'PEŁNA AMUNICJA I GRANATY';
       crate.floatingNotice = { text: `[+] ${label}`, color: '#38bdf8', y: crate.y - 12, alpha: 1.0 };

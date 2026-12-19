@@ -580,9 +580,8 @@ function processWithFfmpeg(ffmpegPath, ffprobePath, recipe, rawPath, readyPath) 
     return;
   }
 
-  const isUi = recipe.profile === 'ui';
-  const sampleRate = isUi ? '22050' : '44100';
-  const bitrate = isUi ? '64k' : '96k';
+  const sampleRate = '44100';
+  const bitrate = '96k';
   const highpassHz = isHeavySfxRecipe(recipe) ? 55 : 80;
   // Przycinamy cisze wylacznie na poczatku (brak opoznien startu) i zachowujemy
   // pelny naturalny ogon wybrzmienia; na ostatnich 30 ms nakladamy miekki fade-out.

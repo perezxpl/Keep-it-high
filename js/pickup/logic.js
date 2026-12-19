@@ -7,6 +7,7 @@ import { CONFIG, ARENA_LEFT, ARENA_RIGHT, isTouchDevice } from '../config.js';
 import { WEAPONS, getWeaponAmmo, cancelReload } from '../weapons/transform.js';
 import { saveStoredLoadout } from '../loadout/state.js';
 import { triggerScreenShake, worldToScreen } from '../camera.js';
+import { playSound } from '../audio/index.js';
 import { spawnRicochetSparks } from '../particles.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { keys } from '../input/keyboardMouse.js';
@@ -163,6 +164,7 @@ export function performWeaponSwap(player, droppedWeapon) {
   // 8. Podniesiona bron jest tymczasowa w danym zyciu - nie nadpisujemy trwalej zbrojowni w localStorage
 
   // 9. Efekty wizualne i dzwiekowe oraz powiadomienie na banerze
+  playSound('pickup_weapon', { x: player.x + (player.w || 24) * 0.5, y: player.y + 24 });
   triggerScreenShake(2.0);
   spawnRicochetSparks(player.x + (player.w || 24) * 0.5, player.y + 24, 0, -1, 6);
   const ammoBadge = targetWep.isMelee ? 'BIAŁA' : `${newAmmo?.currentAmmo ?? 0}/${newAmmo?.reserveAmmo ?? 0}`;

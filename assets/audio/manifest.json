@@ -57,8 +57,16 @@
       "pitchJitter": 0.0,
       "loop": true
     },
-    "minigun_spin": null,
-    "minigun_spindown": null,
+    "minigun_spin": {
+      "src": "minigun_spin.mp3",
+      "volume": 0.72,
+      "pitchJitter": 0.02
+    },
+    "minigun_spindown": {
+      "src": "minigun_spindown.mp3",
+      "volume": 0.68,
+      "pitchJitter": 0.02
+    },
     "weapon_melee_swing": {
       "src": ["melee_swing_1.mp3", "melee_swing_2.mp3", "melee_swing_3.mp3"],
       "volume": 0.70,
@@ -90,7 +98,21 @@
       "grenade_bounce_1.mp3",
       "grenade_bounce_2.mp3"
     ],
-    "glass_shatter": null,
+    "glass_shatter": {
+      "src": "glass_shatter.mp3",
+      "volume": 0.85,
+      "pitchJitter": 0.05
+    },
+    "molotov_burn_ignite": {
+      "src": "molotov_burn_ignite.mp3",
+      "volume": 0.76,
+      "pitchJitter": 0.04
+    },
+    "mortar_ship_fire": {
+      "src": "mortar_ship_fire.mp3",
+      "volume": 0.82,
+      "pitchJitter": 0.04
+    },
     "explosion_grenade": {
       "src": ["explosion_grenade_1.mp3", "explosion_grenade_2.mp3"],
       "volume": 0.90,
@@ -170,6 +192,31 @@
       "volume": 0.62,
       "pitchJitter": 0.04
     },
+    "pickup_weapon": {
+      "src": "pickup_weapon.mp3",
+      "volume": 0.76,
+      "pitchJitter": 0.03
+    },
+    "pickup_ammo": {
+      "src": "pickup_ammo.mp3",
+      "volume": 0.74,
+      "pitchJitter": 0.03
+    },
+    "pickup_health": {
+      "src": "pickup_health.mp3",
+      "volume": 0.72,
+      "pitchJitter": 0.02
+    },
+    "pickup_armor": {
+      "src": "pickup_armor.mp3",
+      "volume": 0.76,
+      "pitchJitter": 0.03
+    },
+    "weapon_switch": {
+      "src": "weapon_switch.mp3",
+      "volume": 0.68,
+      "pitchJitter": 0.03
+    },
     "gore_gib": {
       "src": ["gore_gib_1.mp3", "gore_gib_2.mp3", "gore_gib_3.mp3"],
       "volume": 0.88,
@@ -189,21 +236,47 @@
     },
     "ui_pause": "ui_pause.mp3",
     "ui_resume": "ui_resume.mp3",
+    "ui_callout_headshot": {
+      "src": "ui_callout_headshot.mp3",
+      "volume": 0.56,
+      "pitchJitter": 0.01
+    },
     "ui_callout_multikill": {
-      "src": "ui_click_2.mp3",
-      "volume": 0.45
+      "src": "ui_callout_multikill.mp3",
+      "volume": 0.56,
+      "pitchJitter": 0.01
     },
     "ui_callout_oneshot": {
-      "src": "ui_click_2.mp3",
-      "volume": 0.48
+      "src": "ui_callout_oneshot.mp3",
+      "volume": 0.58,
+      "pitchJitter": 0.01
     },
     "ui_callout_revenge": {
-      "src": "ui_click_2.mp3",
-      "volume": 0.48
+      "src": "ui_callout_revenge.mp3",
+      "volume": 0.56,
+      "pitchJitter": 0.01
     },
     "ui_test_tone": "ui_test_tone.mp3",
-    "ui_countdown_tick": null,
-    "ui_countdown_go": null,
+    "ui_countdown_tick": {
+      "src": "ui_countdown_tick.mp3",
+      "volume": 0.62,
+      "pitchJitter": 0.0
+    },
+    "ui_countdown_go": {
+      "src": "ui_countdown_go.mp3",
+      "volume": 0.68,
+      "pitchJitter": 0.0
+    },
+    "ui_match_victory": {
+      "src": "ui_match_victory.mp3",
+      "volume": 0.62,
+      "pitchJitter": 0.0
+    },
+    "ui_match_defeat": {
+      "src": "ui_match_defeat.mp3",
+      "volume": 0.60,
+      "pitchJitter": 0.0
+    },
     "menu_music": {
       "src": "menu_music.mp3",
       "volume": 1.0,
