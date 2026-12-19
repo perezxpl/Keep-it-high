@@ -237,6 +237,10 @@ export function initKeyboardMouseHandlers({
       } else if (GAME_STATE.current === 'ARENA_SELECT') {
         playUiClick();
         setGameState('MENU');
+      } else if (GAME_STATE.current === 'SHOP') {
+        playUiClick();
+        const prev = GAME_STATE.previous;
+        setGameState((prev && prev !== 'SHOP' && prev !== 'PLAYING') ? prev : 'MENU');
       }
       return;
     }

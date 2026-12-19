@@ -197,6 +197,11 @@
       "./js/projectiles.js": "./js/projectiles.js?v=v597_grenade_half_fuse_and_touch_pickup",
       "./js/projectiles/grenade.js": "./js/projectiles/grenade.js?v=v597_grenade_half_fuse_and_touch_pickup",
       "./js/renderer.js": "./js/renderer.js?v=v578_universal_collision_editor_and_dev_panel",
+      "./js/shop/catalog.js": "./js/shop/catalog.js?v=v9u_shop_stage1",
+      "./js/shop/state.js": "./js/shop/state.js?v=v9u_shop_stage1",
+      "./js/shop/service.js": "./js/shop/service.js?v=v9u_shop_stage1",
+      "./js/shop/ui.js": "./js/shop/ui.js?v=v9u_shop_stage1",
+      "./js/shop/index.js": "./js/shop/index.js?v=v9u_shop_stage1",
       "./js/ui/combatFeed.js": "./js/ui/combatFeed.js?v=v457_fix_fire_blur_and_zombie_ghost_hitbox",
       "./js/ui/fullscreen.js": "./js/ui/fullscreen.js?v=v551_auto_landscape_fullscreen_pwa",
       "./js/ui/hudCanvas.js": "./js/ui/hudCanvas.js?v=v597_grenade_half_fuse_and_touch_pickup",
@@ -209,7 +214,7 @@
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v9s_inline_svg_badges",
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v9s_inline_svg_badges",
       "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9s_inline_svg_badges",
-      "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v9q_play_btn_no_sub",
+      "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v9u_shop_stage1",
       "./js/uiManager.js": "./js/uiManager.js?v=v9f_fix_menu_return_centering",
       "./js/weapons.js": "./js/weapons.js?v=v604_melee_turn_vtol_drone_chimney_fix",
       "./js/weapons/armorBallistics.js": "./js/weapons/armorBallistics.js?v=v540_cod_killstreak_loadout_selector",
@@ -245,6 +250,7 @@
   <link rel="stylesheet" href="./css/pause-menu.css?v=v9o_unified_industrial_ui">
   <link rel="stylesheet" href="./css/ranks.css?v=v9s_inline_svg_badges">
   <link rel="stylesheet" href="./css/armory.css?v=v9o_unified_industrial_ui">
+  <link rel="stylesheet" href="./css/shop.css?v=v9u_shop_stage1">
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script>
     window.addEventListener('error', function(e) {
@@ -853,6 +859,10 @@
               <!-- STREFA BR: DWA KAFELKI AKCJI (ZBROJOWNIA, KREATOR) -->
               <div class="hub-actions-section hud-zone-br" id="menu-main-actions">
                 <div class="deck-actions-grid" id="menu-sub-actions-grid">
+                  <button id="menu-btn-shop" class="deck-tile-btn shop-tile-btn" type="button" title="Sklep: przedmioty legendarne">
+                    <div class="deck-tile-icon-box"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg></div>
+                    <div class="deck-tile-label-col"><span class="btn-text">SKLEP</span><span class="deck-tile-sub">LEGENDY</span></div>
+                  </button>
                   <button id="menu-btn-armory" class="deck-tile-btn" type="button" title="Zbrojownia: konfiguracja uzbrojenia i kieszeni bojowych">
                     <div class="deck-tile-icon-box">
                       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -887,6 +897,7 @@
           <div id="screen-arena-select" class="lobby-hub-shell hidden"></div>
         </div>
       </div>
+      <div id="shop-screen" class="screen-hidden"></div>
 
       <!-- 2. OKNO USTAWIEŃ -->
       <div id="settings-overlay" class="ui-view-overlay" style="display: none;">

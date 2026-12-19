@@ -402,7 +402,7 @@ export function setGameState(newState) {
   }
   setAudioGameState(newState);
   resetInputState();
-  if (newState === 'ARENA_SELECT' || newState === 'PLAYING' || newState === 'CREATOR' || newState === 'ARMORY') {
+  if (newState === 'ARENA_SELECT' || newState === 'PLAYING' || newState === 'CREATOR' || newState === 'ARMORY' || newState === 'SHOP') {
     stopMenuShowcase();
   } else if (newState === 'MENU') {
     initMenuShowcase();
@@ -627,7 +627,7 @@ function update() {
     return;
   }
 
-  if (GAME_STATE.current === 'CREATOR' || (GAME_STATE.current === 'ARMORY' && !isSettingsInLiveMatch) || GAME_STATE.current === 'ARENA_SELECT' || (GAME_STATE.current === 'SETTINGS' && !isSettingsInLiveMatch)) {
+  if (GAME_STATE.current === 'CREATOR' || GAME_STATE.current === 'SHOP' || (GAME_STATE.current === 'ARMORY' && !isSettingsInLiveMatch) || GAME_STATE.current === 'ARENA_SELECT' || (GAME_STATE.current === 'SETTINGS' && !isSettingsInLiveMatch)) {
     mouseState.lmbDown = false;
     mouseState.rmbDown = false;
     updateCamera(player, null, { disableAimLead: true });

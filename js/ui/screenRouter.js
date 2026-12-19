@@ -16,6 +16,7 @@ import { isNetworkActive } from '../network/state.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorGenderEditor, stopCreatorPreview } from './creatorUI.js';
 import { shouldStartOnboarding } from './uiState.js';
+import { initShop, openShop, closeShop } from '../shop/index.js';
 
 export function syncMainMenuOnboardingUI(ui) {
   const playBtn = document.getElementById('menu-btn-play');
@@ -73,6 +74,7 @@ export function syncUI(ui, gameState) {
     onLeavePausedState();
   }
   if (gameState === 'PLAYING') closeRanksModal();
+  if (gameState !== 'SHOP') closeShop();
   stopCreatorPreview(ui);
   if (typeof syncCopyButtonVisibility === 'function') {
     syncCopyButtonVisibility(gameState);
@@ -164,6 +166,12 @@ export function syncUI(ui, gameState) {
       if (hudPauseBtn) hudPauseBtn.style.display = 'none';
       break;
 
+    case 'SHOP':
+      openShop();
+      if (hudPauseBtn) hudPauseBtn.style.display = 'none';
+      if (devPanel) devPanel.style.display = 'flex';
+      break;
+
     case 'PAUSED':
       updateMenuRankDisplay();
       if (pauseEl) pauseEl.style.display = 'flex';
@@ -192,6 +200,18 @@ export function bindMenuAndPauseDOM(ui) {
 
   // Menu główne
   bindCallbackBtn('menu-btn-play', 'onStartGame');
+
+  initShop();
+  const menuShopBtn = document.getElementById('menu-btn-shop');
+  if (menuShopBtn) {
+    menuShopBtn.addEventListener('mouseenter', () => playUiHover());
+    menuShopBtn.addEventListener('click', () => {
+      playUiClick();
+      if (typeof window !== 'undefined' && typeof window.setGameState === 'function') {
+        window.setGameState('SHOP');
+      }
+    });
+  }
 
   const menuArmoryBtn = document.getElementById('menu-btn-armory');
   if (menuArmoryBtn) {

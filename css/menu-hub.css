@@ -658,7 +658,7 @@
 
 #menu-main-view .hub-actions-section .deck-actions-grid {
   display: grid;
-  grid-template-columns: repeat(2, auto);
+  grid-template-columns: repeat(3, auto);
   gap: 8px;
   width: auto;
   box-sizing: border-box;
