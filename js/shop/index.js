@@ -30,7 +30,7 @@ import {
   requestPurchase,
   syncEntitlementsFromRemote
 } from './service.js';
-import { renderShopUI } from './ui.js';
+import { renderShopUI, stopShopPreviewLoop } from './ui.js';
 
 export function initShop() {
   if (!shopState.isInitialized) {
@@ -54,6 +54,7 @@ export function openShop() {
 
 export function closeShop() {
   shopState.isOpen = false;
+  stopShopPreviewLoop();
   const root = typeof document !== 'undefined' ? document.getElementById('shop-screen') : null;
   if (root) {
     root.classList.add('screen-hidden');
