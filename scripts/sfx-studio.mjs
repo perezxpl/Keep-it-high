@@ -78,6 +78,7 @@ function printHelp() {
     'Opcje:',
     '  --dry-run                    (domyslne) Lista receptur, koszt kredytow, brak requestow generujacych',
     '  --generate                   Wygeneruj dzwieki przez ElevenLabs API i wykonaj post-processing ffmpeg',
+    '  --reprocess                  Przepusc ponownie istniejace pliki z tmp_sfx/raw/ przez filtry ffmpeg (0 kredytow)',
     '  --quota                      Sprawdz stan kredytow konta ElevenLabs (GET /v1/user/subscription)',
     '  --wave <all|missing|replacements>  Filtr fali receptur (domyslnie: all)',
     '  --only id1,id2               Przetworz wylacznie wybrane pozycje z pliku receptur',
@@ -111,6 +112,7 @@ function parseNonNegativeFloat(raw, flagName) {
 function parseArgs(argv) {
   const opts = {
     generate: false,
+    reprocess: false,
     dryRun: false,
     quota: false,
     previewOnly: false,
@@ -131,6 +133,8 @@ function parseArgs(argv) {
       opts.help = true;
     } else if (arg === '--generate') {
       opts.generate = true;
+    } else if (arg === '--reprocess') {
+      opts.reprocess = true;
     } else if (arg === '--dry-run') {
       opts.dryRun = true;
     } else if (arg === '--quota') {
@@ -177,7 +181,7 @@ function parseArgs(argv) {
     throw new Error(`Nieprawidlowy zakres muzyki: --end (${opts.musicEnd}) musi byc wieksze niz --start (${opts.musicStart}).`);
   }
 
-  if (opts.previewOnly || opts.prepareMusic) {
+  if (opts.previewOnly || opts.prepareMusic || opts.reprocess) {
     opts.generate = false;
   } else if (!opts.generate) {
     opts.dryRun = true;
@@ -560,6 +564,14 @@ function processSeamlessWavLoop(ffmpegPath, ffprobePath, rawPath, readyPath, rec
   }
 }
 
+function isHeavySfxRecipe(recipe) {
+  return (
+    recipe.category === 'weapon-replace' ||
+    recipe.category === 'explosion-replace' ||
+    recipe.id === 'mortar_ship_fire'
+  );
+}
+
 function processWithFfmpeg(ffmpegPath, ffprobePath, recipe, rawPath, readyPath) {
   fs.mkdirSync(path.dirname(readyPath), { recursive: true });
 
@@ -571,19 +583,22 @@ function processWithFfmpeg(ffmpegPath, ffprobePath, recipe, rawPath, readyPath) 
   const isUi = recipe.profile === 'ui';
   const sampleRate = isUi ? '22050' : '44100';
   const bitrate = isUi ? '64k' : '96k';
-  const trimBothEnds = [
+  const highpassHz = isHeavySfxRecipe(recipe) ? 55 : 80;
+  // Przycinamy cisze wylacznie na poczatku (brak opoznien startu) i zachowujemy
+  // pelny naturalny ogon wybrzmienia; na ostatnich 30 ms nakladamy miekki fade-out.
+  const filterChain = [
     'silenceremove=start_periods=1:start_duration=0:start_threshold=-45dB:detection=peak',
     'areverse',
-    'silenceremove=start_periods=1:start_duration=0:start_threshold=-45dB:detection=peak',
+    'afade=t=in:st=0:d=0.03:curve=qsin',
     'areverse',
-    'highpass=f=80',
+    `highpass=f=${highpassHz}`,
     'loudnorm=I=-14:TP=-1.0:LRA=11'
   ].join(',');
 
   const args = [
     '-hide_banner', '-loglevel', 'error', '-y',
     '-i', rawPath,
-    '-af', trimBothEnds,
+    '-af', filterChain,
     '-ac', '1',
     '-ar', sampleRate,
     '-codec:a', 'libmp3lame',
@@ -726,6 +741,47 @@ async function main() {
   if (opts.previewOnly) {
     const out = writePreviewHtml(allRecipes, ffprobeTool ? ffprobeTool.path : null, opts.wave);
     console.log(`[PREVIEW] Wygenerowano strone odsluchu A/B: ${path.relative(ROOT, out).replace(/\\/g, '/')}`);
+    return;
+  }
+
+  if (opts.reprocess) {
+    if (!ffmpegTool) {
+      throw new Error('Tryb --reprocess wymaga ffmpeg. Zainstaluj: winget install Gyan.FFmpeg');
+    }
+    const ffprobePath = ffprobeTool ? ffprobeTool.path : null;
+    fs.mkdirSync(READY_DIR, { recursive: true });
+
+    let reprocessedCount = 0;
+    let missingRawCount = 0;
+
+    console.log(`\n=== SFX STUDIO [REPROCESS] | Wave: ${opts.wave} | Pozycji: ${selected.length} | Koszt: 0 kredytow ===`);
+    for (const recipe of selected) {
+      for (let v = 1; v <= opts.variants; v++) {
+        const rawPath = path.join(RAW_DIR, `${recipe.id}_v${v}.mp3`);
+        const variantTargetName = opts.variants > 1 ? getVariantFileName(recipe.targetFile, v) : recipe.targetFile;
+        const readyPath = path.join(READY_DIR, variantTargetName);
+
+        if (!fs.existsSync(rawPath)) {
+          missingRawCount++;
+          continue;
+        }
+        const hpLabel = recipe.type === 'wav_loop' ? '40 Hz' : `${isHeavySfxRecipe(recipe) ? 55 : 80} Hz`;
+        processWithFfmpeg(ffmpegTool.path, ffprobePath, recipe, rawPath, readyPath);
+        const readyKb = (fs.statSync(readyPath).size / 1024).toFixed(1);
+        const readyDur = probeDurationSec(ffprobePath, readyPath);
+        const durStr = readyDur !== null ? `${readyDur.toFixed(2)}s` : '--';
+        console.log(`[REPROC] ${recipe.id} v${v} (HP ${hpLabel}) -> ${variantTargetName} (${readyKb} KB, ${durStr})`);
+        reprocessedCount++;
+
+        if (opts.variants > 1 && v === 1) {
+          fs.copyFileSync(readyPath, path.join(READY_DIR, recipe.targetFile));
+        }
+      }
+    }
+
+    const out = writePreviewHtml(allRecipes, ffprobePath, opts.wave);
+    console.log(`\n[DONE] Przetworzono ponownie: ${reprocessedCount}, brak pliku raw: ${missingRawCount} (0 kredytow).`);
+    console.log(`[PREVIEW] Otworz w przegladarce: ${path.relative(ROOT, out).replace(/\\/g, '/')}`);
     return;
   }
 

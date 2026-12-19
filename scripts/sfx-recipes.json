@@ -252,10 +252,10 @@
       "targetFile": "weapon_sniper.mp3",
       "type": "mp3_oneshot",
       "profile": "sfx",
-      "durationSeconds": 0.9,
+      "durationSeconds": 1.7,
       "promptInfluence": 0.62,
       "loop": false,
-      "prompt": "Heavy .50 caliber anti-materiel sniper rifle gunshot, thunderous tight crack, crisp metallic bolt resonance, short punchy controlled tail, dry close-mic studio weapon recording, no long reverb, no music"
+      "prompt": "Heavy powerful .50 caliber anti-materiel sniper rifle gunshot in an open industrial space, thunderous concussive blast, crisp metallic bolt crack, natural deep resonant decay tail, clean military field recording, no music"
     },
     {
       "id": "weapon_rpg7",
