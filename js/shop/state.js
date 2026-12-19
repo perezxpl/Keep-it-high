@@ -150,3 +150,20 @@ export function getEquippedShopCosmetics() {
     effectId: shopState.equipped.EFFECT || null
   };
 }
+
+/**
+ * Synchronizuje zalozone kosmetyki legendarne na obiekcie gracza (zero zmian statystyk/hitboxa).
+ * Przez customVisuals trafia automatycznie do p_state / init_sync w Multiplayer.
+ */
+export function syncShopCosmeticsToPlayer(targetPlayer = (typeof window !== 'undefined' ? window.player : null)) {
+  if (!targetPlayer || targetPlayer.isZombie) return null;
+  if (!targetPlayer.customVisuals || typeof targetPlayer.customVisuals !== 'object') {
+    targetPlayer.customVisuals = {};
+  }
+  const eq = getEquippedShopCosmetics();
+  targetPlayer.customVisuals.jetpackSkin = eq.wingsId;
+  targetPlayer.customVisuals.bootsSkin = eq.bootsId;
+  targetPlayer.customVisuals.trailEffect = eq.effectId;
+  targetPlayer._visualsDirty = true;
+  return eq;
+}

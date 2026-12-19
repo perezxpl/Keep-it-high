@@ -19,6 +19,11 @@ import {
   drawTorsoAndGear,
   drawForegroundLimbsAndWeapon
 } from './renderer/body.js';
+import {
+  resolveEntityCosmetics,
+  emitPhoenixTrailIfNeeded,
+  stepAndDrawCosmeticParticles
+} from './renderer/legendaryCosmetics.js';
 
 export {
   DEFAULT_VISUALS,
@@ -227,6 +232,10 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   v.jetMax = p.jetMax;
   v.isJetpacking = !!p.isJetpacking;
   const rocketBootsOn = !p.isZombie && (hasRocketBootsEquipped(p) || p.customVisuals?.hasRocketBoots === true);
+  const legCos = resolveEntityCosmetics(p, v);
+  v.jetpackSkin = legCos.jetpackSkin;
+  v.bootsSkin = legCos.bootsSkin;
+  v.trailEffect = legCos.trailEffect;
   v.hasRocketBoots = rocketBootsOn;
   v.hasJetpack = !p.isZombie && hasJetpackEquipped(p);
   v.bootsDashing = rocketBootsOn && !!(p.rocketBoots && p.rocketBoots.dashing);
@@ -356,5 +365,9 @@ export function drawPlayer(ctx, GROUND_Y, p) {
 
   drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgress);
 
+  emitPhoenixTrailIfNeeded(p, v, isGrounded);
   ctx.restore();
+  if (!p._isCreatorPreview && !p._isLobbyPreview) {
+    stepAndDrawCosmeticParticles(ctx);
+  }
 }

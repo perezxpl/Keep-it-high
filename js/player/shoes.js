@@ -5,6 +5,7 @@
 
 import { DEFAULT_VISUALS } from './hair.js';
 import { getJetpackFlamePalette, drawJetpackThrustPlume } from './jetpack.js';
+import { drawHermesAnkleWings } from './renderer/legendaryCosmetics.js';
 
 export const SHOES_STYLE_LIST = [
   'combat_boots',
@@ -763,7 +764,7 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   // DYSZA BUTA ODRZUTOWEGO (ROCKET BOOTS DLA KLASY STRIKER)
   // =========================================================================
   if (v && v.hasRocketBoots === true) {
-    const thrusterColor = v.jetpackColor || '#00e5ff';
+    const thrusterColor = (v.bootsSkin === 'hermes_boots') ? '#facc15' : (v.jetpackColor || '#00e5ff');
     ctx.save();
     // Metalowa obudowa dyszy na pięcie
     ctx.fillStyle = '#27272a';
@@ -809,6 +810,11 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
       );
     }
     ctx.restore();
+  }
+
+  // Legendarne skrzydelka przy kostkach dla butow Hermesa
+  if (v && v.bootsSkin === 'hermes_boots') {
+    drawHermesAnkleWings(ctx, v, isFrontLeg);
   }
 }
 

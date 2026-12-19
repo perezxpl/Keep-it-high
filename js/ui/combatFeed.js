@@ -3,6 +3,8 @@
 // Taktyczny informator bojowy, styl Soldat/Call of Duty, ZERO EMOJIS
 // =========================================================================
 
+import { getEquippedShopCosmetics } from '../shop/state.js';
+
 export const combatFeedState = {
   active: false,
   type: 'PLAYER_KILL', // 'PLAYER_KILL' | 'PLAYER_DEATH' | 'COMBAT_KILL' | 'COMBAT_HAZARD' | 'SYSTEM'
@@ -220,25 +222,27 @@ export function drawCombatFeedBanner(ctx, W, H, isMobile) {
     ctx.textBaseline = 'middle';
 
     if (type === 'PLAYER_KILL') {
-      const label = `+100 ELIMINACJA // ${vName || 'PRZECIWNIK'}`;
+      const hasPhoenix = getEquippedShopCosmetics().effectId === 'phoenix_trail';
+      const accent = hasPhoenix ? '#facc15' : '#00e5ff';
+      const label = hasPhoenix ? `PHOENIX // +100 ${vName || 'PRZECIWNIK'}` : `+100 ELIMINACJA // ${vName || 'PRZECIWNIK'}`;
       const textW = ctx.measureText(label).width;
       const tickerW = textW + 18;
       const tickerX = Math.round((W - tickerW) / 2);
 
-      ctx.fillStyle = 'rgba(6, 20, 36, 0.78)';
+      ctx.fillStyle = hasPhoenix ? 'rgba(32, 20, 4, 0.84)' : 'rgba(6, 20, 36, 0.78)';
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(tickerX, tickerY - tickerH / 2, tickerW, tickerH, radius);
       else ctx.rect(tickerX, tickerY - tickerH / 2, tickerW, tickerH);
       ctx.fill();
 
-      ctx.strokeStyle = '#00e5ff';
+      ctx.strokeStyle = accent;
       ctx.lineWidth = 1.0;
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#000000';
       ctx.fillText(label, W / 2 + 1, tickerY + 1.5);
-      ctx.fillStyle = '#00e5ff';
+      ctx.fillStyle = accent;
       ctx.fillText(label, W / 2, tickerY + 0.5);
     } else if (type === 'PLAYER_DEATH') {
       const killerLabel = cause || kName || 'ŚRODOWISKO';
@@ -364,11 +368,13 @@ export function drawCombatFeedBanner(ctx, W, H, isMobile) {
     const bannerY = (H - 42) + slideY;
 
     if (type === 'PLAYER_KILL') {
+      const hasPhoenix = getEquippedShopCosmetics().effectId === 'phoenix_trail';
+      const accent = hasPhoenix ? '#facc15' : '#00e5ff';
       const bannerW = 380;
       const bannerX = (W - bannerW) / 2;
 
-      ctx.fillStyle = 'rgba(6, 26, 44, 0.94)';
-      ctx.strokeStyle = '#00e5ff';
+      ctx.fillStyle = hasPhoenix ? 'rgba(34, 22, 6, 0.94)' : 'rgba(6, 26, 44, 0.94)';
+      ctx.strokeStyle = accent;
       ctx.lineWidth = 1.2;
 
       if (ctx.roundRect) {
@@ -381,15 +387,15 @@ export function drawCombatFeedBanner(ctx, W, H, isMobile) {
         ctx.strokeRect(bannerX, bannerY, bannerW, bannerH);
       }
 
-      ctx.fillStyle = '#00e5ff';
+      ctx.fillStyle = accent;
       ctx.fillRect(bannerX, bannerY + 4, 3.5, bannerH - 8);
       ctx.fillRect(bannerX + bannerW - 3.5, bannerY + 4, 3.5, bannerH - 8);
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.font = "900 8.5px 'Rajdhani', monospace";
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
-      ctx.fillText(subtext, W / 2, bannerY + 4);
+      ctx.fillStyle = hasPhoenix ? 'rgba(250, 204, 21, 0.92)' : 'rgba(0, 229, 255, 0.85)';
+      ctx.fillText(hasPhoenix ? `PHOENIX // ${subtext}` : subtext, W / 2, bannerY + 4);
 
       const prefix = 'ZABIŁEŚ: ';
       const name = vName || 'PRZECIWNIK';
@@ -404,7 +410,7 @@ export function drawCombatFeedBanner(ctx, W, H, isMobile) {
       ctx.fillStyle = '#ffffff';
       ctx.fillText(prefix, startX, midY);
 
-      ctx.fillStyle = '#00e5ff';
+      ctx.fillStyle = accent;
       ctx.fillText(name, startX + prefixW, midY);
     } else if (type === 'PLAYER_DEATH') {
       const bannerW = 380;

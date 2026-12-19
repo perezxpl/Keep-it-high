@@ -767,8 +767,10 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       }
     }
 
-    // Czasteczki plomienia jetpacka u zdalnego gracza
-    if (rp.isJetpacking) {
+    // Czasteczki plomienia jetpacka u zdalnego gracza (pomin domyslny ogien przy legendarnych skrzydlach)
+    const remoteWings = rp.customVisuals?.jetpackSkin;
+    const hasCustomWings = (remoteWings === 'angel_wings' || remoteWings === 'obsidian_cyber_wings');
+    if (rp.isJetpacking && !hasCustomWings) {
       const nozzle = getJetpackNozzlePos(rp);
       const defaultCol = (rp.team === 'CYAN') ? '#00e5ff' : '#f97316';
       const remoteFlameCol = rp.customVisuals?.jetpackColor || defaultCol;

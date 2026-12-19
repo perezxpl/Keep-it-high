@@ -17,6 +17,10 @@ import {
 } from '../limbs.js';
 import { drawJuggernautTorsoArmor } from '../juggernaut.js';
 import { drawHeadAndNeck } from './head.js';
+import {
+  hasLegendaryWingsEquipped,
+  drawLegendaryWings
+} from './legendaryCosmetics.js';
 
 /**
  * Rysuje kaluze krwi (u powalonego zombie) oraz konczyny w tle
@@ -307,11 +311,17 @@ export function drawTorsoAndGear(
     drawTorsoWounds(ctx, dmgRatio, absCos, absSin, cosYaw, plateW, waistHalfW, shoulderHalfW, isLookingAway);
   }
 
-  const hasJetpackOnBack = !p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack);
-  if (hasJetpackOnBack) {
+  const wingSkin = (!p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack || hasLegendaryWingsEquipped(p, v)))
+    ? (v.jetpackSkin || p.customVisuals?.jetpackSkin || null)
+    : null;
+  const hasJetpackOnBack = !p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack || !!wingSkin);
+  const isLegendaryWings = (wingSkin === 'angel_wings' || wingSkin === 'obsidian_cyber_wings');
+  if (isLegendaryWings) {
+    drawLegendaryWings(ctx, p, v, currentFacingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, wingSkin);
+  } else if (hasJetpackOnBack) {
     drawJetpack(ctx, p, currentFacingDir, isLookingAway, absCos, absSin, waistHalfW, shoulderHalfW, v);
   }
-  drawBackWeapon(ctx, p, currentFacingDir, waistHalfW, shoulderHalfW, v, hasJetpackOnBack);
+  drawBackWeapon(ctx, p, currentFacingDir, waistHalfW, shoulderHalfW, v, hasJetpackOnBack && !isLegendaryWings);
 
   // GLOWA, TWARZ, HELM, MASKA I OZDOBA SZYI
   drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, isLookingAway, isNearProfile, dmgRatio);

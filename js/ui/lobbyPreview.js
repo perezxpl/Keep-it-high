@@ -7,6 +7,7 @@ import { WEAPONS } from '../weapons/transform.js';
 import { getStoredLoadout } from '../loadout/state.js';
 import { getCurrentRank, getPlayerXP } from '../progression.js';
 import { applyRankBadgeToElement } from './rankBadges.js';
+import { getEquippedShopCosmetics } from '../shop/state.js';
 import { DEFAULT_GENDER_APPEARANCES, toGenderId } from './uiState.js';
 import { getPingTier } from '../network/ping.js';
 import { getEffectivePlayerNick } from './lobbyTemplate.js';
@@ -379,7 +380,17 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   dummy.shinLen = bodyDef.shinLen;
   dummy.upperArmLen = bodyDef.upperArmLen;
   dummy.forearmLen = bodyDef.forearmLen;
-  dummy.customVisuals = { ...app, gender: genderId, hasVest: false, hasHelmet: false };
+  const eqCos = getEquippedShopCosmetics();
+  dummy._isLobbyPreview = true;
+  dummy.customVisuals = {
+    ...app,
+    gender: genderId,
+    hasVest: false,
+    hasHelmet: false,
+    jetpackSkin: eqCos.wingsId,
+    bootsSkin: eqCos.bootsId,
+    trailEffect: eqCos.effectId
+  };
   dummy.hasVest = false;
   dummy.vestHp = 0;
   dummy.vestMaxHp = 60;

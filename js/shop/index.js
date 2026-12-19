@@ -21,7 +21,8 @@ import {
   unequipShopItem,
   toggleEquipShopItem,
   resetShopInventory,
-  getEquippedShopCosmetics
+  getEquippedShopCosmetics,
+  syncShopCosmeticsToPlayer
 } from './state.js';
 import {
   paymentConfig,
@@ -36,6 +37,7 @@ export function initShop() {
     loadShopState();
     shopState.isInitialized = true;
   }
+  syncShopCosmeticsToPlayer();
   return shopState;
 }
 
@@ -71,6 +73,7 @@ if (typeof window !== 'undefined') {
     registerPaymentAdapter,
     resetInventory: () => {
       resetShopInventory();
+      syncShopCosmeticsToPlayer();
       if (shopState.isOpen) renderShopUI();
     }
   };
@@ -95,6 +98,7 @@ export {
   toggleEquipShopItem,
   resetShopInventory,
   getEquippedShopCosmetics,
+  syncShopCosmeticsToPlayer,
   registerPaymentAdapter,
   requestPurchase,
   syncEntitlementsFromRemote,

@@ -16,7 +16,8 @@ import {
   shopState,
   isItemOwned,
   isItemEquipped,
-  toggleEquipShopItem
+  toggleEquipShopItem,
+  syncShopCosmeticsToPlayer
 } from './state.js';
 import { requestPurchase, paymentConfig } from './service.js';
 
@@ -232,6 +233,7 @@ export function renderShopUI() {
       if (isItemOwned(id)) {
         const wasEq = isItemEquipped(id);
         toggleEquipShopItem(id);
+        syncShopCosmeticsToPlayer();
         shopState.checkoutStatus = 'success';
         shopState.checkoutMessage = wasEq
           ? `Zdjęto przedmiot: ${selectedItem.name}.`
@@ -241,6 +243,7 @@ export function renderShopUI() {
       }
       ctaBtn.disabled = true;
       await requestPurchase(id);
+      syncShopCosmeticsToPlayer();
       renderShopUI();
     });
   }
