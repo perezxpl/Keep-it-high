@@ -27,12 +27,11 @@ import {
 import { normalizeActiveGameMode } from '../gameModes.js';
 import { syncDevBotButtonUI } from '../dev/devPanel.js';
 import { bindQuickTap } from './uiState.js';
-import { openRanksModal } from './ranksUI.js';
 import { saveSettings, syncFormControls } from './settingsUI.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorGenderEditor, stopCreatorPreview } from './creatorUI.js';
 import { syncDeathmatchUI, updateMainMenuOperatorPreview } from './briefingUI.js';
-import { toggleFullscreen, syncFullscreenButtonsUI } from './fullscreen.js';
+import { syncFullscreenButtonsUI } from './fullscreen.js';
 import { networkState } from '../network/state.js';
 import { hostRoom, joinRoom, disconnectNetwork } from '../network/peerSession.js';
 import { getActiveRemotePlayers } from '../networkPlayers.js';
@@ -596,37 +595,7 @@ export function initLobbyHub(ui) {
     });
   });
 
-  // Narzedzia prawej czesci gornego paska
-  const playerPill = document.getElementById('lobby-player-pill');
-  if (playerPill) {
-    playerPill.addEventListener('mouseenter', () => playUiHover());
-    playerPill.addEventListener('click', () => {
-      playUiClick();
-      openRanksModal();
-    });
-  }
-
-  const settingsBtn = document.getElementById('lobby-btn-settings');
-  if (settingsBtn) {
-    settingsBtn.addEventListener('mouseenter', () => playUiHover());
-    settingsBtn.addEventListener('click', () => {
-      playUiClick();
-      if (ui && ui.callbacks && typeof ui.callbacks.onOpenSettings === 'function') {
-        ui.callbacks.onOpenSettings();
-      }
-    });
-  }
-
-  const fullscreenBtn = document.getElementById('lobby-btn-fullscreen');
-  if (fullscreenBtn) {
-    fullscreenBtn.addEventListener('mouseenter', () => playUiHover());
-    fullscreenBtn.addEventListener('click', (e) => {
-      if (e) e.stopPropagation();
-      toggleFullscreen();
-      playUiClick();
-    });
-  }
-
+  // Przycisk powrotu po prawej czesci gornego paska
   const arenaBackBtn = document.getElementById('btn-arena-back');
   if (arenaBackBtn) {
     arenaBackBtn.addEventListener('mouseenter', () => playUiHover());
