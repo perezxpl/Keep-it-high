@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildPreviewHtml } from './sfx-preview.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,6 +29,8 @@ const MIN_DURATION_SEC = 0.5;
 const MAX_DURATION_SEC = 3.0;
 const DEFAULT_PROMPT_INFLUENCE = 0.55;
 const WAV_TARGET_PEAK_DBFS = -3.0;
+const WAV_LOOP_CROSSFADE_SEC = 0.12;
+const ALLOWED_WAVES = new Set(['all', 'missing', 'replacements']);
 
 // -----------------------------------------------------------------------------
 // Pomocniki: .env, CLI args, wykrywanie ffmpeg / ffprobe
@@ -73,16 +76,36 @@ function printHelp() {
     '  node scripts/sfx-studio.mjs [opcje]',
     '',
     'Opcje:',
-    '  --dry-run            (domyslne) Lista receptur, szacowany koszt kredytow, brak requestow generujacych',
-    '  --generate           Wygeneruj dzwieki przez ElevenLabs API i wykonaj post-processing ffmpeg',
-    '  --quota              Sprawdz stan kredytow konta ElevenLabs (GET /v1/user/subscription)',
-    '  --only id1,id2       Przetworz wylacznie wybrane pozycje z pliku receptur',
-    '  --variants <n>       Liczba wariantow na pozycje (domyslnie: 1)',
-    '  --force              Nadpisz istniejace surowe pliki w tmp_sfx/raw/',
-    '  --preview-only       Wygeneruj wylacznie strone odsluchu A/B (tmp_sfx/preview.html)',
-    '  --recipes <sciezka>  Alternatywny plik receptur JSON (domyslnie: scripts/sfx-recipes.json)',
-    '  --help, -h           Pokaz pomoc'
+    '  --dry-run                    (domyslne) Lista receptur, koszt kredytow, brak requestow generujacych',
+    '  --generate                   Wygeneruj dzwieki przez ElevenLabs API i wykonaj post-processing ffmpeg',
+    '  --quota                      Sprawdz stan kredytow konta ElevenLabs (GET /v1/user/subscription)',
+    '  --wave <all|missing|replacements>  Filtr fali receptur (domyslnie: all)',
+    '  --only id1,id2               Przetworz wylacznie wybrane pozycje z pliku receptur',
+    '  --variants <n>               Liczba wariantow na pozycje (domyslnie: 1)',
+    '  --force                      Nadpisz istniejace surowe pliki w tmp_sfx/raw/',
+    '  --preview-only               Wygeneruj wylacznie strone odsluchu A/B (tmp_sfx/preview.html)',
+    '  --prepare-music <sciezka>    Lokalna obrobka zewnetrznego .mp3 do tmp_sfx/ready/menu_music.mp3 (44100 Hz stereo 112k -16 LUFS)',
+    '  --start <sek>                Poczatek wycinka dla --prepare-music (domyslnie: 0)',
+    '  --end <sek>                  Koniec wycinka dla --prepare-music (np. 60; domyslnie: koniec utworu)',
+    '  --recipes <sciezka>          Alternatywny plik receptur JSON (domyslnie: scripts/sfx-recipes.json)',
+    '  --help, -h                   Pokaz pomoc'
   ].join('\n'));
+}
+
+function parseWaveArg(raw) {
+  const wave = String(raw || '').trim().toLowerCase();
+  if (!ALLOWED_WAVES.has(wave)) {
+    throw new Error(`Nieprawidlowa wartosc --wave: "${raw}". Dozwolone: all, missing, replacements.`);
+  }
+  return wave;
+}
+
+function parseNonNegativeFloat(raw, flagName) {
+  const val = Number.parseFloat(raw);
+  if (!Number.isFinite(val) || val < 0) {
+    throw new Error(`Nieprawidlowa wartosc ${flagName}: "${raw}". Oczekiwano liczby >= 0.`);
+  }
+  return val;
 }
 
 function parseArgs(argv) {
@@ -93,7 +116,11 @@ function parseArgs(argv) {
     previewOnly: false,
     force: false,
     variants: 1,
+    wave: 'all',
     only: null,
+    prepareMusic: null,
+    musicStart: 0,
+    musicEnd: null,
     recipesPath: DEFAULT_RECIPES_PATH,
     help: false
   };
@@ -112,42 +139,45 @@ function parseArgs(argv) {
       opts.previewOnly = true;
     } else if (arg === '--force') {
       opts.force = true;
-    } else if (arg === '--variants') {
-      const raw = argv[++i];
+    } else if (arg === '--wave') {
+      opts.wave = parseWaveArg(argv[++i]);
+    } else if (arg.startsWith('--wave=')) {
+      opts.wave = parseWaveArg(arg.slice('--wave='.length));
+    } else if (arg === '--variants' || arg.startsWith('--variants=')) {
+      const raw = arg === '--variants' ? argv[++i] : arg.slice('--variants='.length);
       const n = Number.parseInt(raw, 10);
       if (!Number.isFinite(n) || n < 1 || n > 10) {
         throw new Error(`Nieprawidlowa wartosc --variants: "${raw}". Dozwolone: 1..10.`);
       }
       opts.variants = n;
-    } else if (arg.startsWith('--variants=')) {
-      const raw = arg.slice('--variants='.length);
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n) || n < 1 || n > 10) {
-        throw new Error(`Nieprawidlowa wartosc --variants: "${raw}". Dozwolone: 1..10.`);
-      }
-      opts.variants = n;
-    } else if (arg === '--only') {
-      const raw = argv[++i] || '';
+    } else if (arg === '--only' || arg.startsWith('--only=')) {
+      const raw = (arg === '--only' ? argv[++i] : arg.slice('--only='.length)) || '';
       const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
       opts.only = opts.only ? [...new Set([...opts.only, ...ids])] : ids;
-    } else if (arg.startsWith('--only=')) {
-      const raw = arg.slice('--only='.length);
-      const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
-      opts.only = opts.only ? [...new Set([...opts.only, ...ids])] : ids;
-    } else if (arg === '--recipes') {
-      const raw = argv[++i];
-      if (!raw) throw new Error('Brak sciezki po --recipes.');
-      opts.recipesPath = path.resolve(ROOT, raw);
-    } else if (arg.startsWith('--recipes=')) {
-      const raw = arg.slice('--recipes='.length);
-      if (!raw) throw new Error('Brak sciezki w --recipes=.');
+    } else if (arg === '--prepare-music' || arg.startsWith('--prepare-music=')) {
+      const raw = arg === '--prepare-music' ? argv[++i] : arg.slice('--prepare-music='.length);
+      if (!raw) throw new Error('Brak sciezki pliku MP3 dla --prepare-music.');
+      opts.prepareMusic = path.resolve(process.cwd(), raw);
+    } else if (arg === '--start' || arg.startsWith('--start=')) {
+      const raw = arg === '--start' ? argv[++i] : arg.slice('--start='.length);
+      opts.musicStart = parseNonNegativeFloat(raw, '--start');
+    } else if (arg === '--end' || arg.startsWith('--end=')) {
+      const raw = arg === '--end' ? argv[++i] : arg.slice('--end='.length);
+      opts.musicEnd = parseNonNegativeFloat(raw, '--end');
+    } else if (arg === '--recipes' || arg.startsWith('--recipes=')) {
+      const raw = arg === '--recipes' ? argv[++i] : arg.slice('--recipes='.length);
+      if (!raw) throw new Error('Brak sciezki dla --recipes.');
       opts.recipesPath = path.resolve(ROOT, raw);
     } else {
       throw new Error(`Nieznana flaga: ${arg}. Uzyj --help aby zobaczyc dostepne opcje.`);
     }
   }
 
-  if (opts.previewOnly) {
+  if (opts.musicEnd !== null && opts.musicEnd <= opts.musicStart) {
+    throw new Error(`Nieprawidlowy zakres muzyki: --end (${opts.musicEnd}) musi byc wieksze niz --start (${opts.musicStart}).`);
+  }
+
+  if (opts.previewOnly || opts.prepareMusic) {
     opts.generate = false;
   } else if (!opts.generate) {
     opts.dryRun = true;
@@ -252,9 +282,11 @@ function normalizeRecipe(raw, defaults = {}) {
   const targetFile = String(raw.targetFile || `${id}${defaultExt}`).trim();
   const profile = raw.profile || defaults.profile || (id.startsWith('ui_') ? 'ui' : 'sfx');
   const loop = Boolean(raw.loop ?? defaults.loop ?? (type === 'wav_loop'));
+  const wave = String(raw.wave || defaults.wave || 'missing').trim().toLowerCase();
 
   return {
     id,
+    wave,
     category: String(raw.category || 'general'),
     manifestKey: String(raw.manifestKey || id),
     targetFile,
@@ -286,29 +318,35 @@ function loadRecipes(recipesPath) {
     seen.add(r.id);
   }
   return {
-    meta: { version: parsed.version || 1, wave: parsed.wave || 'custom', description: parsed.description || '' },
+    meta: { version: parsed.version || 2, wave: parsed.wave || 'all', description: parsed.description || '' },
     recipes
   };
 }
 
-function filterRecipes(recipes, onlyIds) {
-  if (!onlyIds || onlyIds.length === 0) return recipes;
-  const knownIds = new Set(recipes.map((r) => r.id));
-  const missing = onlyIds.filter((id) => !knownIds.has(id));
+function filterRecipes(recipes, wave, onlyIds) {
+  const byWave = wave === 'all' ? recipes : recipes.filter((r) => r.wave === wave);
+  if (!onlyIds || onlyIds.length === 0) return byWave;
+  const knownAllIds = new Set(recipes.map((r) => r.id));
+  const missing = onlyIds.filter((id) => !knownAllIds.has(id));
   if (missing.length > 0) {
     throw new Error(`Nieznane ID w --only: ${missing.join(', ')}.`);
   }
   const wanted = new Set(onlyIds);
-  return recipes.filter((r) => wanted.has(r.id));
+  const matched = byWave.filter((r) => wanted.has(r.id));
+  if (matched.length === 0) {
+    throw new Error(`Brak pozycji z --only w wybranej fali (--wave ${wave}).`);
+  }
+  return matched;
 }
 
 function estimateCredits(durationSeconds, variants) {
   return Math.ceil(durationSeconds * CREDITS_PER_SECOND * variants);
 }
 
-function printCostTable(recipes, variants, modeLabel) {
+function printCostTable(recipes, variants, modeLabel, waveLabel) {
   const rows = recipes.map((r) => ({
     id: r.id,
+    wave: r.wave,
     cat: r.category,
     target: r.targetFile,
     mode: r.type === 'wav_loop' ? 'wav_loop' : `mp3:${r.profile}`,
@@ -321,6 +359,7 @@ function printCostTable(recipes, variants, modeLabel) {
   const totalCredits = rows.reduce((sum, row) => sum + row.cost, 0);
 
   const wId = Math.max(2, ...rows.map((r) => r.id.length));
+  const wWave = Math.max(4, ...rows.map((r) => r.wave.length));
   const wCat = Math.max(9, ...rows.map((r) => r.cat.length));
   const wTarget = Math.max(6, ...rows.map((r) => r.target.length));
   const wMode = Math.max(6, ...rows.map((r) => r.mode.length));
@@ -328,14 +367,14 @@ function printCostTable(recipes, variants, modeLabel) {
   const pad = (s, w) => String(s).padEnd(w, ' ');
   const padL = (s, w) => String(s).padStart(w, ' ');
 
-  console.log(`\n=== SFX STUDIO [${modeLabel}] | Pozycji: ${recipes.length} | Warianty: ${variants} ===`);
-  const header = `${pad('ID', wId)}  ${pad('KATEGORIA', wCat)}  ${pad('TARGET', wTarget)}  ${pad('PROFIL', wMode)}  ${padL('CZAS', 5)}  ${padL('INF', 4)}  ${padL('KREDYTY', 7)}`;
+  console.log(`\n=== SFX STUDIO [${modeLabel}] | Wave: ${waveLabel} | Pozycji: ${recipes.length} | Warianty: ${variants} ===`);
+  const header = `${pad('ID', wId)}  ${pad('WAVE', wWave)}  ${pad('KATEGORIA', wCat)}  ${pad('TARGET', wTarget)}  ${pad('PROFIL', wMode)}  ${padL('CZAS', 5)}  ${padL('INF', 4)}  ${padL('KREDYTY', 7)}`;
   const sep = '-'.repeat(header.length);
   console.log(header);
   console.log(sep);
   for (const row of rows) {
     console.log(
-      `${pad(row.id, wId)}  ${pad(row.cat, wCat)}  ${pad(row.target, wTarget)}  ${pad(row.mode, wMode)}  ${padL(row.dur, 5)}  ${padL(row.inf, 4)}  ${padL(row.cost, 7)}`
+      `${pad(row.id, wId)}  ${pad(row.wave, wWave)}  ${pad(row.cat, wCat)}  ${pad(row.target, wTarget)}  ${pad(row.mode, wMode)}  ${padL(row.dur, 5)}  ${padL(row.inf, 4)}  ${padL(row.cost, 7)}`
     );
   }
   console.log(sep);
@@ -386,7 +425,6 @@ async function fetchQuota() {
 }
 
 async function generateRawClip(recipe, apiKey, outPath) {
-  // Twarda ochrona kosztow: duration_seconds nigdy nie moze byc null/undefined/poza zakresem
   if (!Number.isFinite(recipe.durationSeconds) || recipe.durationSeconds < MIN_DURATION_SEC || recipe.durationSeconds > MAX_DURATION_SEC) {
     throw new Error(`Ochrona kosztow: niedozwolony duration_seconds (${recipe.durationSeconds}) dla "${recipe.id}".`);
   }
@@ -440,28 +478,93 @@ function detectMaxVolumeDb(ffmpegPath, inputPath) {
   return Number.isFinite(val) ? val : null;
 }
 
-function processWithFfmpeg(ffmpegPath, recipe, rawPath, readyPath) {
-  fs.mkdirSync(path.dirname(readyPath), { recursive: true });
+function probeDurationSec(ffprobePath, filePath) {
+  if (!ffprobePath || !fs.existsSync(filePath)) return null;
+  const res = spawnSync(
+    ffprobePath,
+    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath],
+    { encoding: 'utf8', windowsHide: true }
+  );
+  if (res.status !== 0) return null;
+  const val = Number.parseFloat((res.stdout || '').trim());
+  return Number.isFinite(val) ? val : null;
+}
 
-  if (recipe.type === 'wav_loop') {
-    const peakDb = detectMaxVolumeDb(ffmpegPath, rawPath);
+function processSeamlessWavLoop(ffmpegPath, ffprobePath, rawPath, readyPath, recipeId) {
+  const tempLoopPath = `${readyPath}.seamtmp.wav`;
+  const dur = probeDurationSec(ffprobePath, rawPath);
+  const xf = (dur && dur > 0.3) ? Math.min(WAV_LOOP_CROSSFADE_SEC, dur * 0.25) : 0;
+
+  try {
+    let stage1Args;
+    if (dur && xf > 0.02) {
+      const tailStart = Number((dur - xf).toFixed(6));
+      const xfStr = Number(xf.toFixed(6));
+      const durStr = Number(dur.toFixed(6));
+      const filterComplex = [
+        `[0:a]highpass=f=40,asplit=3[h][m][t]`,
+        `[t]atrim=start=${tailStart}:end=${durStr},asetpts=PTS-STARTPTS,afade=t=out:st=0:d=${xfStr}:curve=qsin[t_fade]`,
+        `[h]atrim=start=0:end=${xfStr},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=${xfStr}:curve=qsin[h_fade]`,
+        `[t_fade][h_fade]amix=inputs=2:duration=first:normalize=0[seam]`,
+        `[m]atrim=start=${xfStr}:end=${tailStart},asetpts=PTS-STARTPTS[mid]`,
+        `[seam][mid]concat=n=2:v=0:a=1[out]`
+      ].join(';');
+      stage1Args = [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', rawPath,
+        '-filter_complex', filterComplex,
+        '-map', '[out]',
+        '-ac', '1',
+        '-ar', '22050',
+        '-c:a', 'pcm_f32le',
+        tempLoopPath
+      ];
+    } else {
+      stage1Args = [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', rawPath,
+        '-af', 'highpass=f=40',
+        '-ac', '1',
+        '-ar', '22050',
+        '-c:a', 'pcm_f32le',
+        tempLoopPath
+      ];
+    }
+
+    const r1 = spawnSync(ffmpegPath, stage1Args, { encoding: 'utf8', windowsHide: true });
+    if (r1.status !== 0) {
+      throw new Error(`Blad ffmpeg (wav_loop crossfade) dla "${recipeId}": ${r1.stderr || r1.stdout}`);
+    }
+
+    const peakDb = detectMaxVolumeDb(ffmpegPath, tempLoopPath);
     const gainDb = peakDb === null ? 0 : (WAV_TARGET_PEAK_DBFS - peakDb);
     const clampedGain = Math.max(-24, Math.min(24, gainDb));
-    const filter = `highpass=f=40,volume=${clampedGain.toFixed(2)}dB`;
-    const args = [
+    const stage2Args = [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', rawPath,
-      '-af', filter,
+      '-i', tempLoopPath,
+      '-af', `volume=${clampedGain.toFixed(2)}dB`,
       '-ac', '1',
       '-ar', '22050',
       '-c:a', 'pcm_s16le',
       '-map_metadata', '-1',
       readyPath
     ];
-    const res = spawnSync(ffmpegPath, args, { encoding: 'utf8', windowsHide: true });
-    if (res.status !== 0) {
-      throw new Error(`Blad ffmpeg (wav_loop) dla "${recipe.id}": ${res.stderr || res.stdout}`);
+    const r2 = spawnSync(ffmpegPath, stage2Args, { encoding: 'utf8', windowsHide: true });
+    if (r2.status !== 0) {
+      throw new Error(`Blad ffmpeg (wav_loop normalize) dla "${recipeId}": ${r2.stderr || r2.stdout}`);
     }
+  } finally {
+    if (fs.existsSync(tempLoopPath)) {
+      fs.unlinkSync(tempLoopPath);
+    }
+  }
+}
+
+function processWithFfmpeg(ffmpegPath, ffprobePath, recipe, rawPath, readyPath) {
+  fs.mkdirSync(path.dirname(readyPath), { recursive: true });
+
+  if (recipe.type === 'wav_loop') {
+    processSeamlessWavLoop(ffmpegPath, ffprobePath, rawPath, readyPath, recipe.id);
     return;
   }
 
@@ -497,22 +600,59 @@ function processWithFfmpeg(ffmpegPath, recipe, rawPath, readyPath) {
   }
 }
 
+function prepareMenuMusic(ffmpegPath, ffprobePath, srcPath, startSec, endSec) {
+  if (!fs.existsSync(srcPath)) {
+    throw new Error(`Nie znaleziono pliku zrodlowego muzyki: ${srcPath}`);
+  }
+  fs.mkdirSync(READY_DIR, { recursive: true });
+  const outPath = path.join(READY_DIR, 'menu_music.mp3');
+
+  const args = ['-hide_banner', '-loglevel', 'error', '-y'];
+  if (startSec > 0) {
+    args.push('-ss', String(startSec));
+  }
+  args.push('-i', srcPath);
+  if (endSec !== null) {
+    args.push('-t', String(Number((endSec - startSec).toFixed(3))));
+  }
+  args.push(
+    '-af', 'loudnorm=I=-16:TP=-1.0:LRA=11',
+    '-ac', '2',
+    '-ar', '44100',
+    '-codec:a', 'libmp3lame',
+    '-b:a', '112k',
+    '-write_id3v1', '0',
+    '-id3v2_version', '0',
+    '-map_metadata', '-1',
+    outPath
+  );
+
+  const res = spawnSync(ffmpegPath, args, { encoding: 'utf8', windowsHide: true });
+  if (res.status !== 0) {
+    throw new Error(`Blad ffmpeg (--prepare-music): ${res.stderr || res.stdout}`);
+  }
+
+  const dur = probeDurationSec(ffprobePath, outPath);
+  const sizeKb = (fs.statSync(outPath).size / 1024).toFixed(1);
+  const loopEnd = dur !== null ? Number(dur.toFixed(2)) : (endSec !== null ? Number((endSec - startSec).toFixed(2)) : 60.0);
+
+  console.log(`\n[MUSIC] Zapisano: ${path.relative(ROOT, outPath).replace(/\\/g, '/')} (${sizeKb} KB | ${dur !== null ? dur.toFixed(2) + 's' : '--'} | stereo 44100 Hz 112k -16 LUFS)`);
+  console.log('[MUSIC] Sugerowany wpis do assets/audio/manifest.json:');
+  console.log(JSON.stringify({
+    menu_music: {
+      src: 'menu_music.mp3',
+      volume: 1.0,
+      loop: true,
+      loopStart: 0,
+      loopEnd
+    }
+  }, null, 2));
+}
+
 function getVariantFileName(targetFile, variantIdx) {
   const ext = path.extname(targetFile);
   const base = targetFile.slice(0, -ext.length);
   return `${base}_v${variantIdx}${ext}`;
-}
-
-function probeDurationSec(ffprobePath, filePath) {
-  if (!ffprobePath || !fs.existsSync(filePath)) return null;
-  const res = spawnSync(
-    ffprobePath,
-    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath],
-    { encoding: 'utf8', windowsHide: true }
-  );
-  if (res.status !== 0) return null;
-  const val = Number.parseFloat((res.stdout || '').trim());
-  return Number.isFinite(val) ? val : null;
 }
 
 function inspectFileInfo(filePath, relUrl, ffprobePath) {
@@ -526,421 +666,17 @@ function inspectFileInfo(filePath, relUrl, ffprobePath) {
   };
 }
 
-// -----------------------------------------------------------------------------
-// Generowanie strony odsluchu A/B (tmp_sfx/preview.html)
-// -----------------------------------------------------------------------------
-
-function readAudioManifestFiles() {
-  if (!fs.existsSync(AUDIO_MANIFEST_PATH)) return {};
-  try {
-    const parsed = JSON.parse(fs.readFileSync(AUDIO_MANIFEST_PATH, 'utf8'));
-    return parsed.files || {};
-  } catch {
-    return {};
-  }
-}
-
-function resolveCurrentAsset(recipe, manifestFiles, ffprobePath) {
-  const candidates = [];
-  if (recipe.existingFile) candidates.push(recipe.existingFile);
-
-  const entry = manifestFiles[recipe.manifestKey];
-  let isExplicitNull = false;
-  if (entry === null) {
-    isExplicitNull = true;
-  } else if (typeof entry === 'string') {
-    candidates.push(entry);
-  } else if (Array.isArray(entry) && entry.length > 0) {
-    candidates.push(String(entry[0]));
-  } else if (entry && typeof entry === 'object') {
-    if (Array.isArray(entry.src) && entry.src.length > 0) candidates.push(String(entry.src[0]));
-    else if (typeof entry.src === 'string') candidates.push(entry.src);
-  }
-
-  candidates.push(recipe.targetFile);
-
-  for (const rel of candidates) {
-    const clean = rel.split('?')[0];
-    const abs = path.join(AUDIO_ASSETS_DIR, clean);
-    if (fs.existsSync(abs)) {
-      return {
-        ...inspectFileInfo(abs, `../assets/audio/${clean}`, ffprobePath),
-        fromManifestKey: entry !== undefined && entry !== null ? recipe.manifestKey : null,
-        isSharedPlaceholder: clean !== recipe.targetFile
-      };
-    }
-  }
-
-  return { missing: true, isExplicitNull, name: isExplicitNull ? 'null w manifest.json' : 'brak pliku' };
-}
-
-function resolveReadyVariants(recipe, ffprobePath) {
-  const results = [];
-  const primaryPath = path.join(READY_DIR, recipe.targetFile);
-  if (fs.existsSync(primaryPath)) {
-    results.push({
-      label: 'READY',
-      ...inspectFileInfo(primaryPath, `./ready/${recipe.targetFile}`, ffprobePath)
-    });
-  }
-
-  if (fs.existsSync(READY_DIR)) {
-    const ext = path.extname(recipe.targetFile);
-    const base = recipe.targetFile.slice(0, -ext.length);
-    const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedExt = ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`^${escapedBase}_v(\\d+)${escapedExt}$`);
-    const extra = fs.readdirSync(READY_DIR)
-      .map((name) => ({ name, match: re.exec(name) }))
-      .filter((x) => x.match)
-      .sort((a, b) => Number(a.match[1]) - Number(b.match[1]));
-    for (const item of extra) {
-      results.push({
-        label: `v${item.match[1]}`,
-        ...inspectFileInfo(path.join(READY_DIR, item.name), `./ready/${item.name}`, ffprobePath)
-      });
-    }
-  }
-  return results;
-}
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function buildPreviewHtml(recipes, meta, ffprobePath) {
-  const manifestFiles = readAudioManifestFiles();
-  const items = recipes.map((r) => ({
-    id: r.id,
-    category: r.category,
-    targetFile: r.targetFile,
-    type: r.type,
-    profile: r.profile,
-    durationSeconds: r.durationSeconds,
-    promptInfluence: r.promptInfluence,
-    credits1x: estimateCredits(r.durationSeconds, 1),
-    prompt: r.prompt,
-    current: resolveCurrentAsset(r, manifestFiles, ffprobePath),
-    readyList: resolveReadyVariants(r, ffprobePath)
-  }));
-
-  const totalCredits = items.reduce((s, x) => s + x.credits1x, 0);
-  const safeJson = JSON.stringify(items).replace(/</g, '\\u003c');
-  const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
-
-  return `<!DOCTYPE html>
-<html lang="pl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MAD OPS SFX Studio - Odsluch A/B (${escapeHtml(meta.wave)})</title>
-<style>
-  :root {
-    --bg: #0c1015;
-    --panel: #131a22;
-    --panel-alt: #18212b;
-    --line: #273444;
-    --text: #dce6f2;
-    --muted: #7f92a8;
-    --accent: #f59e0b;
-    --ok: #22c55e;
-    --bad: #ef4444;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 20px 20px 128px;
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, -apple-system, Segoe UI, sans-serif;
-    font-size: 13px;
-  }
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: 12px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--line);
-    margin-bottom: 16px;
-  }
-  h1 { margin: 0; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
-  .sub { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-top: 4px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pill {
-    background: var(--panel);
-    color: var(--text);
-    border: 1px solid var(--line);
-    padding: 5px 10px;
-    font-size: 11px;
-    font-family: var(--mono);
-    text-transform: uppercase;
-    cursor: pointer;
-  }
-  .pill.active { border-color: var(--accent); color: var(--accent); background: #1e241c; }
-  .grid { display: flex; flex-direction: column; gap: 10px; }
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    padding: 12px;
-    display: grid;
-    grid-template-columns: minmax(220px, 1.15fr) minmax(240px, 1fr) minmax(240px, 1fr) 150px;
-    gap: 12px;
-    align-items: start;
-  }
-  .card.approved { border-left: 3px solid var(--ok); }
-  .card.rejected { border-left: 3px solid var(--bad); }
-  .id { font-family: var(--mono); font-size: 13px; font-weight: 700; color: #fff; }
-  .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; }
-  .prompt { margin-top: 6px; font-size: 11px; color: #a8b9cc; line-height: 1.35; }
-  .slot {
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    padding: 8px;
-  }
-  .slot-title {
-    font-family: var(--mono);
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-    margin-bottom: 6px;
-    text-transform: uppercase;
-  }
-  .file-info { font-family: var(--mono); font-size: 11px; margin-bottom: 5px; color: var(--text); }
-  .tag-warn { color: var(--accent); }
-  .empty { font-family: var(--mono); font-size: 11px; color: var(--muted); padding: 8px 0; }
-  audio { width: 100%; height: 32px; display: block; margin-top: 4px; }
-  .actions { display: flex; flex-direction: column; gap: 6px; }
-  .btn {
-    border: 1px solid var(--line);
-    background: var(--panel-alt);
-    color: var(--text);
-    padding: 6px 8px;
-    font-family: var(--mono);
-    font-size: 11px;
-    text-transform: uppercase;
-    cursor: pointer;
-    text-align: center;
-  }
-  .btn.ok.active { background: #143322; border-color: var(--ok); color: var(--ok); }
-  .btn.bad.active { background: #3b171b; border-color: var(--bad); color: var(--bad); }
-  .cmd-bar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: #0a0e13;
-    border-top: 1px solid var(--line);
-    padding: 10px 20px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    align-items: center;
-  }
-  .stats { font-family: var(--mono); font-size: 11px; color: var(--muted); min-width: 240px; }
-  .cmd-box {
-    flex: 1;
-    min-width: 260px;
-    background: #131a22;
-    border: 1px solid var(--line);
-    color: var(--accent);
-    padding: 7px 10px;
-    font-family: var(--mono);
-    font-size: 11px;
-  }
-  .copy-btn {
-    background: var(--accent);
-    color: #111;
-    border: none;
-    padding: 8px 14px;
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    cursor: pointer;
-  }
-  @media (max-width: 980px) {
-    .card { grid-template-columns: 1fr; }
-  }
-</style>
-</head>
-<body>
-<header>
-  <div>
-    <h1>MAD OPS SFX Studio // A/B Preview</h1>
-    <div class="sub">Fala: ${escapeHtml(meta.wave)} | Pozycji: ${items.length} | Koszt 1x: ${totalCredits} kredytow | Zbudowano: ${escapeHtml(generatedAt)} UTC</div>
-  </div>
-  <div class="filters" id="filters">
-    <button class="pill active" data-filter="all">Wszystkie</button>
-    <button class="pill" data-filter="ready">Gotowe</button>
-    <button class="pill" data-filter="rejected">Odrzucone</button>
-    <button class="pill" data-filter="missing">Brak nowego</button>
-  </div>
-</header>
-<main class="grid" id="list"></main>
-<div class="cmd-bar">
-  <div class="stats" id="stats"></div>
-  <input class="cmd-box" id="cmd" readonly value="">
-  <button class="copy-btn" id="copyBtn">Kopiuj komende</button>
-</div>
-<script>
-const ITEMS = ${safeJson};
-const STORAGE_KEY = 'madops_sfx_review_${escapeHtml(meta.wave)}';
-let filter = 'all';
-let state = {};
-try { state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}; } catch { state = {}; }
-
-function saveState() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
-}
-
-function fmtDur(sec) {
-  return (typeof sec === 'number' && isFinite(sec)) ? sec.toFixed(2) + 's' : '--';
-}
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-}
-
-function updateSummary() {
-  const rejected = ITEMS.filter((x) => state[x.id] === 'rejected');
-  const approved = ITEMS.filter((x) => state[x.id] === 'approved');
-  const ready = ITEMS.filter((x) => x.readyList.length > 0);
-  const regenCredits = rejected.reduce((s, x) => s + x.credits1x, 0);
-  document.getElementById('stats').textContent =
-    'OK: ' + approved.length + ' | ODRZ: ' + rejected.length + ' | READY: ' + ready.length + '/' + ITEMS.length + ' | RE-GEN: ' + regenCredits + ' kr.';
-  const cmdEl = document.getElementById('cmd');
-  if (rejected.length > 0) {
-    cmdEl.value = 'node scripts/sfx-studio.mjs --generate --force --only ' + rejected.map((x) => x.id).join(',');
-  } else {
-    cmdEl.value = 'node scripts/sfx-studio.mjs --generate --only <id1,id2>';
-  }
-}
-
-function renderSlotCurrent(item) {
-  const cur = item.current;
-  if (!cur || cur.missing) {
-    return '<div class="empty">BRAK (' + esc(cur ? cur.name : 'cichy hook') + ')</div>';
-  }
-  const warn = cur.isSharedPlaceholder ? ' <span class="tag-warn">[placeholder]</span>' : '';
-  return '<div class="file-info">' + esc(cur.name) + warn + ' | ' + cur.sizeKb + ' KB | <span class="dur">' + fmtDur(cur.durationSec) + '</span></div>' +
-    '<audio controls preload="none" src="' + esc(cur.url) + '"></audio>';
-}
-
-function renderSlotReady(item) {
-  if (!item.readyList.length) {
-    return '<div class="empty">NIE WYGENEROWANO</div>';
-  }
-  return item.readyList.map((r) =>
-    '<div class="file-info">[' + esc(r.label) + '] ' + esc(r.name) + ' | ' + r.sizeKb + ' KB | <span class="dur">' + fmtDur(r.durationSec) + '</span></div>' +
-    '<audio controls preload="none" src="' + esc(r.url) + '"></audio>'
-  ).join('');
-}
-
-function render() {
-  const list = document.getElementById('list');
-  const visible = ITEMS.filter((item) => {
-    const st = state[item.id] || 'pending';
-    if (filter === 'ready') return item.readyList.length > 0;
-    if (filter === 'rejected') return st === 'rejected';
-    if (filter === 'missing') return item.readyList.length === 0;
-    return true;
-  });
-
-  if (!visible.length) {
-    list.innerHTML = '<div class="empty">Brak pozycji pasujacych do filtra.</div>';
-    updateSummary();
-    return;
-  }
-
-  list.innerHTML = visible.map((item) => {
-    const st = state[item.id] || 'pending';
-    const cls = st === 'approved' ? ' approved' : (st === 'rejected' ? ' rejected' : '');
-    return '<section class="card' + cls + '" data-id="' + esc(item.id) + '">' +
-      '<div>' +
-        '<div class="id">' + esc(item.id) + '</div>' +
-        '<div class="meta">' + esc(item.category) + ' | ' + esc(item.type === 'wav_loop' ? 'wav_loop' : 'mp3:' + item.profile) + ' | ' + item.durationSeconds.toFixed(1) + 's | ' + item.credits1x + ' kr.</div>' +
-        '<div class="prompt">' + esc(item.prompt) + '</div>' +
-      '</div>' +
-      '<div class="slot"><div class="slot-title">OBECNY (assets/audio/)</div>' + renderSlotCurrent(item) + '</div>' +
-      '<div class="slot"><div class="slot-title">NOWY (tmp_sfx/ready/)</div>' + renderSlotReady(item) + '</div>' +
-      '<div class="actions">' +
-        '<button class="btn ok' + (st === 'approved' ? ' active' : '') + '" data-act="approved">Zatwierdz</button>' +
-        '<button class="btn bad' + (st === 'rejected' ? ' active' : '') + '" data-act="rejected">Odrzuc</button>' +
-        '<button class="btn" data-act="pending">Reset</button>' +
-      '</div>' +
-    '</section>';
-  }).join('');
-
-  list.querySelectorAll('audio').forEach((el) => {
-    el.addEventListener('loadedmetadata', () => {
-      const prev = el.previousElementSibling;
-      const span = prev ? prev.querySelector('.dur') : null;
-      if (span && isFinite(el.duration)) span.textContent = el.duration.toFixed(2) + 's';
-    });
-  });
-
-  updateSummary();
-}
-
-document.getElementById('list').addEventListener('click', (ev) => {
-  const btn = ev.target.closest('button[data-act]');
-  if (!btn) return;
-  const card = btn.closest('.card');
-  if (!card) return;
-  const id = card.getAttribute('data-id');
-  const act = btn.getAttribute('data-act');
-  if (act === 'pending') delete state[id];
-  else state[id] = act;
-  saveState();
-  render();
-});
-
-document.getElementById('filters').addEventListener('click', (ev) => {
-  const pill = ev.target.closest('button[data-filter]');
-  if (!pill) return;
-  filter = pill.getAttribute('data-filter');
-  document.querySelectorAll('#filters .pill').forEach((p) => p.classList.toggle('active', p === pill));
-  render();
-});
-
-document.getElementById('copyBtn').addEventListener('click', () => {
-  const cmdEl = document.getElementById('cmd');
-  const copyBtn = document.getElementById('copyBtn');
-  const done = () => {
-    copyBtn.textContent = 'Skopiowano';
-    setTimeout(() => { copyBtn.textContent = 'Kopiuj komende'; }, 1200);
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(cmdEl.value).then(done).catch(() => {
-      cmdEl.select();
-      document.execCommand('copy');
-      done();
-    });
-  } else {
-    cmdEl.select();
-    document.execCommand('copy');
-    done();
-  }
-});
-
-render();
-</script>
-</body>
-</html>
-`;
-}
-
-function writePreviewHtml(allRecipes, meta, ffprobePath) {
+function writePreviewHtml(allRecipes, ffprobePath, initialWave = 'all') {
   fs.mkdirSync(TMP_SFX_DIR, { recursive: true });
-  const html = buildPreviewHtml(allRecipes, meta, ffprobePath);
+  const html = buildPreviewHtml(allRecipes, {
+    audioAssetsDir: AUDIO_ASSETS_DIR,
+    audioManifestPath: AUDIO_MANIFEST_PATH,
+    readyDir: READY_DIR,
+    ffprobePath,
+    initialWave,
+    inspectFileInfo,
+    estimateCredits
+  });
   fs.writeFileSync(PREVIEW_HTML_PATH, html, 'utf8');
   return PREVIEW_HTML_PATH;
 }
@@ -957,9 +693,6 @@ async function main() {
     return;
   }
 
-  const { meta, recipes: allRecipes } = loadRecipes(opts.recipesPath);
-  const selected = filterRecipes(allRecipes, opts.only);
-
   const ffmpegTool = resolveMediaTool('ffmpeg');
   const ffprobeTool = resolveMediaTool('ffprobe');
 
@@ -969,31 +702,48 @@ async function main() {
     console.warn('[FFMPEG] Nie znaleziono ffmpeg. Zainstaluj przez: winget install Gyan.FFmpeg (a potem zrestartuj IDE).');
   }
 
+  if (opts.prepareMusic) {
+    if (!ffmpegTool) {
+      throw new Error('Tryb --prepare-music wymaga ffmpeg. Zainstaluj: winget install Gyan.FFmpeg');
+    }
+    prepareMenuMusic(
+      ffmpegTool.path,
+      ffprobeTool ? ffprobeTool.path : null,
+      opts.prepareMusic,
+      opts.musicStart,
+      opts.musicEnd
+    );
+    return;
+  }
+
+  const { recipes: allRecipes } = loadRecipes(opts.recipesPath);
+  const selected = filterRecipes(allRecipes, opts.wave, opts.only);
+
   if (opts.quota) {
     await fetchQuota();
   }
 
   if (opts.previewOnly) {
-    const out = writePreviewHtml(allRecipes, meta, ffprobeTool ? ffprobeTool.path : null);
+    const out = writePreviewHtml(allRecipes, ffprobeTool ? ffprobeTool.path : null, opts.wave);
     console.log(`[PREVIEW] Wygenerowano strone odsluchu A/B: ${path.relative(ROOT, out).replace(/\\/g, '/')}`);
     return;
   }
 
   if (opts.dryRun) {
-    printCostTable(selected, opts.variants, 'DRY-RUN');
-    const out = writePreviewHtml(allRecipes, meta, ffprobeTool ? ffprobeTool.path : null);
+    printCostTable(selected, opts.variants, 'DRY-RUN', opts.wave);
+    const out = writePreviewHtml(allRecipes, ffprobeTool ? ffprobeTool.path : null, opts.wave);
     console.log(`[PREVIEW] Wygenerowano strone odsluchu A/B: ${path.relative(ROOT, out).replace(/\\/g, '/')}`);
     console.log('[DRY-RUN] Nie wyslano zadnych zapytan generujacych (0 wydanych kredytow).');
     console.log('[HINT] Aby wygenerowac: node scripts/sfx-studio.mjs --generate --only <id1,id2>');
     return;
   }
 
-  // Tryb --generate
   if (!ffmpegTool) {
     throw new Error('Tryb --generate wymaga ffmpeg. Zainstaluj: winget install Gyan.FFmpeg');
   }
   const apiKey = requireApiKey();
-  printCostTable(selected, opts.variants, 'GENERATE');
+  const ffprobePath = ffprobeTool ? ffprobeTool.path : null;
+  printCostTable(selected, opts.variants, 'GENERATE', opts.wave);
 
   fs.mkdirSync(RAW_DIR, { recursive: true });
   fs.mkdirSync(READY_DIR, { recursive: true });
@@ -1009,12 +759,12 @@ async function main() {
 
       if (fs.existsSync(rawPath) && !opts.force) {
         console.log(`[SKIP] ${recipe.id} v${v}: istnieje surowy plik (${path.basename(rawPath)}). Uzyj --force aby nadpisac.`);
-        processWithFfmpeg(ffmpegTool.path, recipe, rawPath, readyPath);
+        processWithFfmpeg(ffmpegTool.path, ffprobePath, recipe, rawPath, readyPath);
         skippedCount++;
       } else {
         process.stdout.write(`[GEN]  ${recipe.id} v${v} (${recipe.durationSeconds.toFixed(1)}s, ${estimateCredits(recipe.durationSeconds, 1)} kr.) ... `);
         const bytes = await generateRawClip(recipe, apiKey, rawPath);
-        processWithFfmpeg(ffmpegTool.path, recipe, rawPath, readyPath);
+        processWithFfmpeg(ffmpegTool.path, ffprobePath, recipe, rawPath, readyPath);
         const readyKb = (fs.statSync(readyPath).size / 1024).toFixed(1);
         console.log(`OK (raw ${(bytes / 1024).toFixed(1)} KB -> ready ${readyKb} KB)`);
         generatedCount++;
@@ -1026,7 +776,7 @@ async function main() {
     }
   }
 
-  const out = writePreviewHtml(allRecipes, meta, ffprobeTool ? ffprobeTool.path : null);
+  const out = writePreviewHtml(allRecipes, ffprobePath, opts.wave);
   console.log(`\n[DONE] Wygenerowano: ${generatedCount}, pominieto (istnieje raw): ${skippedCount}.`);
   console.log(`[PREVIEW] Otworz w przegladarce: ${path.relative(ROOT, out).replace(/\\/g, '/')}`);
 }
