@@ -813,6 +813,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     !(isA3 && botCenterX >= 1540 && botCenterX <= 2860 && feetY > 1250)
   );
 
+  let targetX = typeof botTarget.lastTargetX === 'number' ? botTarget.lastTargetX : botCenterX;
+  let targetY = targetEnemy ? targetEnemy.y : (isA1 ? 1850 : (isA2 ? 420 : (isA3 ? 1130 : groundY)));
+
   const isDroppingDown = !!(
     (brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) &&
     Math.abs(((targetEnemy && !targetEnemy.isDead) ? (targetEnemy.x + (targetEnemy.w || 24) * 0.5) : targetX) - botCenterX) < 420
@@ -836,9 +839,6 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     !(isA2 && feetY > acidHazardY - 120) &&
     !(isA3 && botCenterX >= 1540 && botCenterX <= 2860 && feetY > 1250)
   );
-
-  let targetX = typeof botTarget.lastTargetX === 'number' ? botTarget.lastTargetX : botCenterX;
-  let targetY = targetEnemy ? targetEnemy.y : (isA1 ? 1850 : (isA2 ? 420 : (isA3 ? 1130 : groundY)));
 
   const shouldRecover = !!(
     !activeGapCrossFinal &&

@@ -5,6 +5,8 @@
 // Standard: zero emojis, modularyzacja ES, stala plynnosc 60 FPS.
 // =============================================================================
 
+import { recordDevError } from './dev/errorLog.js';
+
 let _networkDataHandler = null;
 
 /**
@@ -88,6 +90,7 @@ export function flushNetworkQueue() {
         _networkDataHandler(item.data, item.senderId);
       } catch (err) {
         console.error('[NET QUEUE EVENT ERROR]', err);
+        recordDevError('NET_QUEUE_EVENT', err);
       }
     }
     events.length = 0;
@@ -98,7 +101,9 @@ export function flushNetworkQueue() {
     for (const p of inboundBuffer.latestPlayerStates.values()) {
       try {
         _networkDataHandler(p.data, p.senderId);
-      } catch (_) {}
+      } catch (err) {
+        recordDevError('NET_PLAYER_STATE', err);
+      }
     }
     inboundBuffer.latestPlayerStates.clear();
   }
@@ -109,7 +114,9 @@ export function flushNetworkQueue() {
     inboundBuffer.latestBotsState = null;
     try {
       _networkDataHandler(bt.data, bt.senderId);
-    } catch (_) {}
+    } catch (err) {
+      recordDevError('NET_BOTS_STATE', err);
+    }
   }
 
   // 5. Zastosowanie najswiezszego stanu zombie:
@@ -118,7 +125,9 @@ export function flushNetworkQueue() {
     inboundBuffer.latestZombiesState = null;
     try {
       _networkDataHandler(z.data, z.senderId);
-    } catch (_) {}
+    } catch (err) {
+      recordDevError('NET_ZOMBIES_STATE', err);
+    }
   }
 
   // 6. Zastosowanie najswiezszego stanu Deathmatch (punkty i zegar):
@@ -127,7 +136,9 @@ export function flushNetworkQueue() {
     inboundBuffer.latestDmSync = null;
     try {
       _networkDataHandler(dm.data, dm.senderId);
-    } catch (_) {}
+    } catch (err) {
+      recordDevError('NET_DM_SYNC', err);
+    }
   }
 
   // 7. Zastosowanie najswiezszego stanu kwasu w Arenie 2:
@@ -136,7 +147,9 @@ export function flushNetworkQueue() {
     inboundBuffer.latestAcidSync = null;
     try {
       _networkDataHandler(ac.data, ac.senderId);
-    } catch (_) {}
+    } catch (err) {
+      recordDevError('NET_ACID_SYNC', err);
+    }
   }
 }
 

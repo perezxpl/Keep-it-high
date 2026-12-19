@@ -114,6 +114,7 @@ import {
   notifyRoundStart
 } from './dev/mobilePerfMonitor.js';
 import { initKillstreaksDevUI } from './dev/killstreakDevUI.js';
+import { recordDevError } from './dev/errorLog.js';
 import {
   keys,
   mouseState,
@@ -747,8 +748,13 @@ function update() {
 
   if (!isMatchClient() || shouldClientRunLocalBotFallback()) {
     for (const b of activeBots) {
-      updateBotBrain(null, player, effectiveGroundY, spawnGrass, b, combatants);
-      checkPlayerPlatformLanding(b, effectiveGroundY);
+      try {
+        updateBotBrain(null, player, effectiveGroundY, spawnGrass, b, combatants);
+        checkPlayerPlatformLanding(b, effectiveGroundY);
+      } catch (err) {
+        console.error('[BOT AI ERROR]', err);
+        recordDevError('BOT_AI', err);
+      }
     }
     if (isMatchHost() && isMatchActive() && activeBots.length > 0) {
       sendBotsState(activeBots);
@@ -1203,6 +1209,7 @@ function loop(now) {
       endSection('update');
     } catch (err) {
       console.error('[GAME LOOP UPDATE ERROR]', err);
+      recordDevError('LOOP_UPDATE', err);
     }
     accumulator -= TICK_MS;
     steps++;
@@ -1221,6 +1228,7 @@ function loop(now) {
       draw();
     } catch (err) {
       console.error('[GAME LOOP DRAW ERROR]', err);
+      recordDevError('LOOP_DRAW', err);
     }
   }
 
@@ -1271,6 +1279,7 @@ function handleBackgroundSimulation() {
             update();
           } catch (err) {
             console.error('[BG UPDATE ERROR]', err);
+            recordDevError('BG_UPDATE', err);
           }
         }
       }, 1000 / 60);
@@ -1292,6 +1301,7 @@ function handleBackgroundSimulation() {
           update();
         } catch (err) {
           console.error('[RESUME UPDATE ERROR]', err);
+          recordDevError('RESUME_UPDATE', err);
         }
       }
     }

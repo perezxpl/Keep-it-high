@@ -25,6 +25,7 @@ import { uiManager } from '../uiManager.js';
 import { updateButtonLayout } from '../mobileControls.js';
 import { editorState, renderEditorPalette } from './obstacleEditor.js';
 import { isPerfMonitorEnabled, setPerfMonitorEnabled, togglePerfMonitor, copyPerfReportToClipboard } from './mobilePerfMonitor.js';
+import { initDevErrorLog, registerDevErrorCopyButton, copyDevErrorsToClipboard } from './errorLog.js';
 import {
   isCollisionPreviewEnabled,
   toggleCollisionPreview,
@@ -656,6 +657,38 @@ export function initDevPerfUI() {
         devMenu.appendChild(devPerfCopyBtn);
       }
     }
+
+    // Rejestrator bledow krytycznych i przycisk kopiowania (widoczny wylacznie w panelu DEV)
+    initDevErrorLog();
+    let devErrorCopyBtn = document.getElementById('dev-error-copy-btn');
+    if (!devErrorCopyBtn && devMenu) {
+      devErrorCopyBtn = document.createElement('button');
+      devErrorCopyBtn.className = 'dev-btn';
+      devErrorCopyBtn.id = 'dev-error-copy-btn';
+      devErrorCopyBtn.style.cssText = 'border-color: #64748b; color: #cbd5e1;';
+      devErrorCopyBtn.title = 'Skopiuj rejestr ostatnich bledow JS/MP do schowka';
+      devErrorCopyBtn.textContent = 'KOPIUJ B\u0141\u0118DY (0)';
+
+      let lastErrCopyTime = 0;
+      const handleCopyErrors = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const now = Date.now();
+        if (now - lastErrCopyTime < 250) return;
+        lastErrCopyTime = now;
+        copyDevErrorsToClipboard(devErrorCopyBtn);
+      };
+      devErrorCopyBtn.addEventListener('click', handleCopyErrors);
+      devErrorCopyBtn.addEventListener('touchend', handleCopyErrors);
+
+      const anchor = devPerfCopyBtn || devPerfBtn;
+      if (anchor.parentNode) {
+        anchor.parentNode.insertBefore(devErrorCopyBtn, anchor.nextSibling);
+      } else {
+        devMenu.appendChild(devErrorCopyBtn);
+      }
+    }
+    registerDevErrorCopyButton(devErrorCopyBtn);
   }
 }
 
