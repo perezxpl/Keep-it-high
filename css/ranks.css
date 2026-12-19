@@ -152,6 +152,8 @@
   width: 58px;
   height: 58px;
   min-width: 58px;
+  min-height: 58px;
+  flex-shrink: 0;
   border-radius: var(--hud-radius);
   background: var(--hud-bg-panel);
   border: 2px solid #facc15;
@@ -159,7 +161,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .ranks-hero-icon {
@@ -324,6 +326,7 @@
   width: 46px;
   height: 46px;
   min-width: 46px;
+  min-height: 46px;
   border-radius: var(--hud-radius);
   background: rgba(10, 12, 16, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.15);
@@ -331,7 +334,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .rank-ladder-card.current-rank .rank-card-insignia {

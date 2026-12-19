@@ -390,10 +390,14 @@
 }
 
 .lobby-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 20px;
   height: 20px;
   min-width: 20px;
   min-height: 20px;
+  overflow: visible;
   filter: none;
 }
 

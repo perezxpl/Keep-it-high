@@ -13,7 +13,7 @@ import {
   RANKS,
   XP_RULES
 } from '../progression.js';
-import { applyRankBadgeToElement } from './rankBadges.js';
+import { applyRankBadgeToElement, getRankBadgeSvg } from './rankBadges.js';
 
 export function updateMenuRankDisplay() {
   const currentXp = getPlayerXP();
@@ -212,7 +212,7 @@ export function renderRanksModal() {
 
       card.innerHTML = `
         <div class="rank-card-insignia">
-          <div class="rank-badge-sprite ladder-badge rank-sprite-${r.id}"></div>
+          <div class="rank-badge-sprite ladder-badge rank-sprite-${r.id}" data-rank-badge-id="${r.id}">${getRankBadgeSvg(r.id)}</div>
         </div>
         <div class="rank-card-details">
           <div class="rank-card-meta-row">
