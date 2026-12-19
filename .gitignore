@@ -5,3 +5,6 @@ Thumbs.db
 reports/*.png
 .codegraph/
 dist/
+.env
+.env.local
+tmp_sfx/
