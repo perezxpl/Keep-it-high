@@ -138,109 +138,173 @@ function getWingAnimState(p, timeSec) {
 }
 
 function drawAngelWingShape(ctx, isFront, thrustPower) {
-  const bodyCol = isFront ? '#F7F5EE' : '#D9D4C5';
-  const shadeCol = isFront ? '#A89F8B' : '#857E6D';
-  const goldCol = isFront ? '#F5C451' : '#CA9E36';
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const outline = '#0A0D12';
+  const lw = isFront ? 1.05 : 0.85;
 
-  // Glowny profil skrzydla (dwuwarstwowe ostre piora)
-  ctx.fillStyle = bodyCol;
-  ctx.strokeStyle = shadeCol;
-  ctx.lineWidth = isFront ? 1.1 : 0.9;
+  // Ciemniejszy wachlarz pior dolnych (glebia i kontrast na kazdym tle)
+  ctx.fillStyle = isFront ? '#8C97A8' : '#647082';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = lw;
   ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-10, -14);
-  ctx.lineTo(-27, -20);
-  ctx.lineTo(-19, -9);
-  ctx.lineTo(-30, -8);
-  ctx.lineTo(-18, -1);
-  ctx.lineTo(-25, 5);
-  ctx.lineTo(-13, 8);
-  ctx.lineTo(-18, 16);
-  ctx.lineTo(-6, 12);
-  ctx.lineTo(-2, 6);
+  ctx.moveTo(0, 4);
+  ctx.lineTo(-15, 22);
+  ctx.lineTo(-10, 12);
+  ctx.lineTo(-22, 16);
+  ctx.lineTo(-14, 7);
+  ctx.lineTo(-27, 8);
+  ctx.lineTo(-17, 1);
+  ctx.lineTo(-30, -2);
+  ctx.lineTo(-16, -7);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Zlote piora prowadzace i grzbiet skrzydla
-  ctx.strokeStyle = goldCol;
-  ctx.lineWidth = isFront ? 1.7 : 1.2;
-  ctx.beginPath();
-  ctx.moveTo(-1, -1);
-  ctx.lineTo(-10, -13);
-  ctx.lineTo(-25, -19);
-  ctx.stroke();
-
-  // Separacja pior (czytelne na jasnym i ciemnym tle)
-  ctx.strokeStyle = shadeCol;
-  ctx.lineWidth = 0.85;
-  ctx.beginPath();
-  ctx.moveTo(-5, -2); ctx.lineTo(-19, -9);
-  ctx.moveTo(-5, 1); ctx.lineTo(-18, -1);
-  ctx.moveTo(-4, 4); ctx.lineTo(-13, 8);
-  ctx.stroke();
-
-  // Zlota koncowka podczas ciagu jetpacka
-  if (thrustPower > 0 && isFront) {
-    ctx.fillStyle = '#FEF08A';
+  // 4 nakladajace sie, wygiete lotki glowne (identyczny styl z SVG sklepu)
+  const feathers = [
+    { c1x: -9,  c1y: -17, c2x: -22, c2y: -27, ex: -33, ey: -24, q1x: -26, q1y: -18, q2x: -18, q2y: -10, bx: -7, by: 1,  fill: isFront ? '#EFEAD8' : '#CFC7B0' },
+    { c1x: -11, c1y: -9,  c2x: -22, c2y: -15, ex: -30, ey: -12, q1x: -23, q1y: -7,  q2x: -14, q2y: -1,  bx: -5, by: 5,  fill: isFront ? '#E6E0CC' : '#C4BCA5' },
+    { c1x: -10, c1y: -2,  c2x: -20, c2y: -5,  ex: -27, ey: -2,  q1x: -20, q1y: 2,   q2x: -12, q2y: 5,   bx: -4, by: 9,  fill: isFront ? '#DDD6C0' : '#B9B09A' },
+    { c1x: -8,  c1y: 4,   c2x: -16, c2y: 4,   ex: -22, ey: 8,   q1x: -15, q1y: 10,  q2x: -9,  q2y: 12,  bx: -3, by: 13, fill: isFront ? '#CFC7B0' : '#ABA28C' }
+  ];
+  for (let i = 0; i < feathers.length; i++) {
+    const f = feathers[i];
+    ctx.fillStyle = f.fill;
     ctx.beginPath();
-    ctx.moveTo(-4, 9);
-    ctx.lineTo(-12, 16 + thrustPower * 9);
-    ctx.lineTo(-2, 11);
+    ctx.moveTo(0, 2 + i * 2);
+    ctx.bezierCurveTo(f.c1x, f.c1y, f.c2x, f.c2y, f.ex, f.ey);
+    ctx.bezierCurveTo(f.q1x, f.q1y, f.q2x, f.q2y, f.bx, f.by);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Jasne wewnetrzne pioro wierzchnie
+  ctx.fillStyle = isFront ? '#FFFFFF' : '#E6E0CC';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-8, -13, -18, -21, -27, -20);
+  ctx.bezierCurveTo(-20, -14, -13, -8, -4, 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Zlota wygieta krawedz prowadzaca (crest)
+  ctx.fillStyle = isFront ? '#F5C451' : '#C79A32';
+  ctx.beginPath();
+  ctx.moveTo(1, 0);
+  ctx.bezierCurveTo(-7, -15, -18, -26, -30, -25);
+  ctx.bezierCurveTo(-22, -21, -12, -12, -3, 1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Swietlista smuga pior w locie podczas ciagu jetpacka
+  if (thrustPower > 0 && isFront) {
+    ctx.fillStyle = '#FFF3C4';
+    ctx.beginPath();
+    ctx.moveTo(-2, 10);
+    ctx.lineTo(-10, 20 + thrustPower * 10);
+    ctx.lineTo(-4, 15 + thrustPower * 6);
+    ctx.lineTo(1, 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#F5C451';
+    ctx.beginPath();
+    ctx.moveTo(-6, 11);
+    ctx.lineTo(-14, 18 + thrustPower * 7);
+    ctx.lineTo(-4, 13);
     ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
 }
 
 function drawObsidianCyberWingShape(ctx, isFront, thrustPower) {
-  const plateCol = isFront ? '#1A1E28' : '#12151D';
-  const bevelCol = isFront ? '#384152' : '#262D3B';
-  const energyCol = isFront ? '#FF8A00' : '#D97706';
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const outline = '#0A0D12';
+  const lw = isFront ? 1.05 : 0.85;
 
-  // Ostre segmentowane ostrza z obsydianu
-  ctx.fillStyle = plateCol;
-  ctx.strokeStyle = bevelCol;
-  ctx.lineWidth = isFront ? 1.1 : 0.9;
+  // Tylny ciemny stelaż mechaniczny (podcień)
+  ctx.fillStyle = isFront ? '#121620' : '#0B0E14';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = lw;
   ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-8, -13);
-  ctx.lineTo(-28, -22);
-  ctx.lineTo(-22, -8);
-  ctx.lineTo(-32, -5);
-  ctx.lineTo(-18, 2);
-  ctx.lineTo(-24, 11);
-  ctx.lineTo(-11, 7);
-  ctx.lineTo(-4, 11);
+  ctx.moveTo(0, 3);
+  ctx.lineTo(-13, 19);
+  ctx.lineTo(-9, 10);
+  ctx.lineTo(-22, 12);
+  ctx.lineTo(-16, 4);
+  ctx.lineTo(-29, 3);
+  ctx.lineTo(-18, -4);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Bursztynowe zyly energetyczne
-  ctx.strokeStyle = energyCol;
-  ctx.lineWidth = isFront ? 1.5 : 1.1;
-  ctx.beginPath();
-  ctx.moveTo(-2, -1); ctx.lineTo(-24, -18);
-  ctx.moveTo(-4, 1); ctx.lineTo(-28, -4);
-  ctx.moveTo(-5, 4); ctx.lineTo(-20, 9);
-  ctx.stroke();
+  // 4 segmentowane, wygiete ostrza z obsydianu + bursztynowe zyly energetyczne
+  const blades = [
+    { pts: [[0, -1], [-12, -16], [-35, -24], [-24, -13], [-7, 2]], fill: isFront ? '#242B3A' : '#161B26', vein: [[-4, -2], [-29, -20]] },
+    { pts: [[0, 2],  [-14, -7],  [-33, -10], [-22, -2],  [-6, 5]], fill: isFront ? '#1C2230' : '#131722', vein: [[-5, 1],  [-28, -7]] },
+    { pts: [[0, 5],  [-13, 0],   [-28, 2],   [-18, 7],   [-5, 9]], fill: isFront ? '#171C28' : '#10131C', vein: [[-4, 5],  [-23, 3]] },
+    { pts: [[-1, 8], [-11, 7],   [-21, 13],  [-12, 14],  [-4, 13]], fill: isFront ? '#121620' : '#0C0F16', vein: [[-4, 9],  [-17, 12]] }
+  ];
 
-  // Dyskretny rdzen ciagu przy nasadzie skrzydla
-  if (thrustPower > 0 && isFront) {
-    ctx.fillStyle = '#FACC15';
+  for (let i = 0; i < blades.length; i++) {
+    const b = blades[i];
+    ctx.fillStyle = b.fill;
     ctx.beginPath();
-    ctx.moveTo(-3, 7);
-    ctx.lineTo(-9, 19 + thrustPower * 12);
-    ctx.lineTo(1, 9);
+    ctx.moveTo(b.pts[0][0], b.pts[0][1]);
+    for (let k = 1; k < b.pts.length; k++) ctx.lineTo(b.pts[k][0], b.pts[k][1]);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#FF8A00';
+    ctx.stroke();
+
+    // Bursztynowa zyla energetyczna wewnatrz ostrza
+    ctx.strokeStyle = isFront ? (i === 0 ? '#FFD15C' : '#FF8A00') : '#B8540D';
+    ctx.lineWidth = isFront ? (i === 0 ? 1.5 : 1.15) : 0.9;
     ctx.beginPath();
-    ctx.moveTo(-6, 7);
-    ctx.lineTo(-13, 15 + thrustPower * 10);
-    ctx.lineTo(-1, 9);
+    ctx.moveTo(b.vein[0][0], b.vein[0][1]);
+    ctx.lineTo(b.vein[1][0], b.vein[1][1]);
+    ctx.stroke();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = lw;
+  }
+
+  // Stalowa krawedz prowadzaca z fazowaniem
+  ctx.fillStyle = isFront ? '#3C475C' : '#262E3D';
+  ctx.beginPath();
+  ctx.moveTo(1, -2);
+  ctx.lineTo(-13, -18);
+  ctx.lineTo(-34, -25);
+  ctx.lineTo(-16, -13);
+  ctx.lineTo(-3, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Skierowane dysze ciagu energetycznego podczas lotu
+  if (thrustPower > 0 && isFront) {
+    ctx.fillStyle = '#FF5C18';
+    ctx.beginPath();
+    ctx.moveTo(-2, 10);
+    ctx.lineTo(-10, 22 + thrustPower * 12);
+    ctx.lineTo(-3, 18 + thrustPower * 8);
+    ctx.lineTo(2, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.moveTo(-2, 10);
+    ctx.lineTo(-7, 19 + thrustPower * 9);
+    ctx.lineTo(1, 11);
     ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
 }
 
 /**
@@ -267,18 +331,27 @@ export function drawLegendaryWings(ctx, p, v, facingDir, isLookingAway, absCos, 
   else drawObsidianCyberWingShape(ctx, false, 0);
   ctx.restore();
 
-  // Glowny zaczep / rdzen na plecach (zastepuje metalowa butle jetpacka)
-  ctx.fillStyle = (skinId === 'angel_wings') ? '#F5C451' : '#262C3A';
-  ctx.strokeStyle = (skinId === 'angel_wings') ? '#B89B5E' : '#FF8A00';
-  ctx.lineWidth = 1.0;
+  // Centralny szkielet / krysztal mocowania (identyczny ksztalt jak w SVG sklepu)
+  ctx.fillStyle = '#171D28';
+  ctx.strokeStyle = (skinId === 'angel_wings') ? '#F5C451' : '#FF8A00';
+  ctx.lineWidth = 1.15;
   ctx.beginPath();
-  ctx.moveTo(0, -4);
-  ctx.lineTo(3.5, 0);
-  ctx.lineTo(0, 7);
-  ctx.lineTo(-3.5, 0);
+  ctx.moveTo(0, -6);
+  ctx.lineTo(4.2, 0);
+  ctx.lineTo(0, 9.5);
+  ctx.lineTo(-4.2, 0);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  ctx.fillStyle = (skinId === 'angel_wings') ? '#FFF3C4' : '#FFD15C';
+  ctx.beginPath();
+  ctx.moveTo(0, -2.5);
+  ctx.lineTo(1.8, 0.5);
+  ctx.lineTo(0, 5.2);
+  ctx.lineTo(-1.8, 0.5);
+  ctx.closePath();
+  ctx.fill();
 
   // Przednie (blizsze) skrzydlo
   ctx.save();
@@ -331,47 +404,82 @@ export function drawHermesAnkleWings(ctx, v, isFrontLeg = true) {
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
   const isDash = !!v.bootsDashing;
   const isCharge = !!v.bootsCharging;
-  const flutter = Math.sin(nowSec * (isDash ? 28 : 10)) * (isDash ? 0.28 : 0.08);
+  const flutter = Math.sin(nowSec * (isDash ? 28 : 10)) * (isDash ? 0.24 : 0.07);
 
   ctx.save();
-  ctx.translate(-3.4, -2.0);
-  ctx.rotate(flutter - (isDash ? 0.24 : 0.08));
+  ctx.translate(-3.0, -2.0);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-  // Zlote skrzydelko przy kostce
-  ctx.fillStyle = isFrontLeg ? '#FDE68A' : '#D9A93B';
-  ctx.strokeStyle = '#92400E';
+  // Opancerzona zlota obejma kostki
+  ctx.fillStyle = isFrontLeg ? '#1B2230' : '#121620';
+  ctx.strokeStyle = '#F5C451';
   ctx.lineWidth = 0.85;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-9, -6.5);
-  ctx.lineTo(-5.8, -1.6);
-  ctx.lineTo(-10.2, 0.2);
-  ctx.lineTo(-5.2, 2.2);
-  ctx.lineTo(-7.2, 4.6);
-  ctx.lineTo(0, 2.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  ctx.fillRect(-1.4, -1.6, 5.2, 2.8);
+  ctx.strokeRect(-1.4, -1.6, 5.2, 2.8);
 
-  // Swietlista smuga predkosci przy zrywie / ladowaniu
+  // Smuga predkosci przy zrywie / ladowaniu
   if (isDash || isCharge) {
-    const len = isDash ? 17 : 9;
+    const len = isDash ? 19 : 10;
+    ctx.fillStyle = '#FF8A00';
+    ctx.beginPath();
+    ctx.moveTo(-2, 0.2);
+    ctx.lineTo(-2 - len, -2.2);
+    ctx.lineTo(-2 - len * 0.72, 2.8);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.fillStyle = '#FACC15';
     ctx.beginPath();
-    ctx.moveTo(-2, 1);
-    ctx.lineTo(-2 - len, -1.2);
-    ctx.lineTo(-2 - len * 0.8, 3.2);
+    ctx.moveTo(-2, 0.4);
+    ctx.lineTo(-2 - len * 0.82, -0.9);
+    ctx.lineTo(-2 - len * 0.62, 1.9);
     ctx.closePath();
     ctx.fill();
 
     ctx.fillStyle = '#FFFBEB';
     ctx.beginPath();
-    ctx.moveTo(-2, 1.2);
-    ctx.lineTo(-2 - len * 0.65, 0.2);
-    ctx.lineTo(-2 - len * 0.55, 2.2);
+    ctx.moveTo(-2, 0.5);
+    ctx.lineTo(-2 - len * 0.52, -0.1);
+    ctx.lineTo(-2 - len * 0.46, 1.2);
     ctx.closePath();
     ctx.fill();
   }
+
+  // Wygiete wielopiorowe skrzydelka Hermesa przy kostce
+  ctx.rotate(flutter - (isDash ? 0.22 : 0.08));
+  ctx.strokeStyle = '#0A0D12';
+  ctx.lineWidth = 0.8;
+
+  // Dolna lotka cieniowana
+  ctx.fillStyle = isFrontLeg ? '#C58F1A' : '#966810';
+  ctx.beginPath();
+  ctx.moveTo(0, 0.5);
+  ctx.bezierCurveTo(-5, 0.2, -9, 1.4, -11, 3.8);
+  ctx.bezierCurveTo(-7, 4.0, -3.5, 3.2, 0, 2.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Srodkowe pioro zlote
+  ctx.fillStyle = isFrontLeg ? '#F5C451' : '#D4A030';
+  ctx.beginPath();
+  ctx.moveTo(0, -0.2);
+  ctx.bezierCurveTo(-5, -2.6, -10.5, -2.2, -13, -0.2);
+  ctx.bezierCurveTo(-9, 1.0, -4.5, 1.6, 0, 1.4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Gorne wiodace pioro kosc sloniowa/zloto
+  ctx.fillStyle = isFrontLeg ? '#FFF3C4' : '#E2CB86';
+  ctx.beginPath();
+  ctx.moveTo(0.2, -1.0);
+  ctx.bezierCurveTo(-4, -5.8, -9.5, -8.0, -14.2, -6.8);
+  ctx.bezierCurveTo(-10.2, -4.2, -5.6, -2.2, 0, -0.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 
   ctx.restore();
 }

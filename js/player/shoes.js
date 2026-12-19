@@ -764,7 +764,7 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   // DYSZA BUTA ODRZUTOWEGO (ROCKET BOOTS DLA KLASY STRIKER)
   // =========================================================================
   if (v && v.hasRocketBoots === true) {
-    const thrusterColor = (v.bootsSkin === 'hermes_boots') ? '#facc15' : (v.jetpackColor || '#00e5ff');
+    const thrusterColor = (v.bootsSkin === 'hermes_boots') ? '#eab308' : (v.jetpackColor || '#00e5ff');
     ctx.save();
     // Metalowa obudowa dyszy na pięcie
     ctx.fillStyle = '#27272a';

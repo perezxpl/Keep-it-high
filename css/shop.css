@@ -252,8 +252,9 @@
 
 .shop-item-svg {
   display: block;
+  width: 102px;
+  height: 102px;
   max-width: 100%;
-  height: auto;
   flex-shrink: 0;
 }
 
@@ -556,8 +557,8 @@
   }
 
   .shop-card-art .shop-item-svg {
-    width: 72px;
-    height: 50px;
+    width: 60px;
+    height: 60px;
   }
 
   .shop-card-footer {

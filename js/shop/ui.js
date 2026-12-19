@@ -43,110 +43,100 @@ for (let i = 0; i < 18; i++) {
   });
 }
 
-function getItemArtworkSvg(iconType, uidPrefix = 'c') {
-  const gA = `${uidPrefix}_a`;
-  const gB = `${uidPrefix}_b`;
+function getItemArtworkSvg(iconType) {
   if (iconType === 'angel_wings') {
     return (
-      `<svg class="shop-item-svg" viewBox="0 0 160 112" width="128" height="90" aria-hidden="true">` +
-      `<defs>` +
-      `<linearGradient id="${gA}" x1="0%" y1="0%" x2="100%" y2="100%">` +
-      `<stop offset="0%" stop-color="#fffdf5"/><stop offset="55%" stop-color="#f5ecd4"/><stop offset="100%" stop-color="#c9b480"/>` +
-      `</linearGradient>` +
-      `<linearGradient id="${gB}" x1="0%" y1="0%" x2="0%" y2="100%">` +
-      `<stop offset="0%" stop-color="#fef08a"/><stop offset="100%" stop-color="#c58f1a"/>` +
-      `</linearGradient>` +
-      `</defs>` +
-      // Tylna warstwa pior (glebia)
-      `<path d="M74 58 L30 22 L42 40 L16 38 L38 56 L22 68 L48 70 L38 86 L74 68 Z" fill="#b9aa85" opacity="0.65"/>` +
-      `<path d="M86 58 L130 22 L118 40 L144 38 L122 56 L138 68 L112 70 L122 86 L86 68 Z" fill="#b9aa85" opacity="0.65"/>` +
-      // Przednie ostre piora
-      `<path d="M76 54 L14 14 L34 36 L8 42 L34 54 L18 68 L48 68 L36 88 L76 66 Z" fill="url(#${gA})" stroke="#7c6c47" stroke-width="1.3" stroke-linejoin="round"/>` +
-      `<path d="M84 54 L146 14 L126 36 L152 42 L126 54 L142 68 L112 68 L124 88 L84 66 Z" fill="url(#${gA})" stroke="#7c6c47" stroke-width="1.3" stroke-linejoin="round"/>` +
-      // Zlote piora prowadzace
-      `<path d="M75 50 L20 18 L28 28 L72 56 Z" fill="url(#${gB})"/>` +
-      `<path d="M85 50 L140 18 L132 28 L88 56 Z" fill="url(#${gB})"/>` +
-      // Rdzen mocowania
-      `<polygon points="80,40 89,52 80,74 71,52" fill="url(#${gB})" stroke="#6b4f10" stroke-width="1.2"/>` +
-      `<polygon points="80,45 84,52 80,64 76,52" fill="#fffdf5"/>` +
+      `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+      `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
+      `<path d="M60 72 L36 98 L45 84 L26 90 L38 76 L18 78 L34 66 L12 62 L36 54 Z" fill="#8C97A8"/>` +
+      `<path d="M60 64 C46 36 26 20 8 24 C20 34 32 46 48 66 Z" fill="#EFEAD8"/>` +
+      `<path d="M58 68 C40 48 22 38 10 42 C22 50 36 60 50 72 Z" fill="#E6E0CC"/>` +
+      `<path d="M58 72 C42 60 26 54 16 58 C28 64 40 70 52 78 Z" fill="#DDD6C0"/>` +
+      `<path d="M58 76 C44 70 32 68 24 74 C36 78 46 82 54 84 Z" fill="#CFC7B0"/>` +
+      `<path d="M61 65 C48 44 33 31 19 32 C29 40 40 51 54 68 Z" fill="#FFFFFF"/>` +
+      `<path d="M62 66 C50 42 32 25 14 24 C26 28 42 42 56 66 Z" fill="#F5C451"/>` +
+      `</g>` +
+      `<g transform="translate(128,0) scale(-1,1)" stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
+      `<path d="M60 72 L36 98 L45 84 L26 90 L38 76 L18 78 L34 66 L12 62 L36 54 Z" fill="#8C97A8"/>` +
+      `<path d="M60 64 C46 36 26 20 8 24 C20 34 32 46 48 66 Z" fill="#EFEAD8"/>` +
+      `<path d="M58 68 C40 48 22 38 10 42 C22 50 36 60 50 72 Z" fill="#E6E0CC"/>` +
+      `<path d="M58 72 C42 60 26 54 16 58 C28 64 40 70 52 78 Z" fill="#DDD6C0"/>` +
+      `<path d="M58 76 C44 70 32 68 24 74 C36 78 46 82 54 84 Z" fill="#CFC7B0"/>` +
+      `<path d="M61 65 C48 44 33 31 19 32 C29 40 40 51 54 68 Z" fill="#FFFFFF"/>` +
+      `<path d="M62 66 C50 42 32 25 14 24 C26 28 42 42 56 66 Z" fill="#F5C451"/>` +
+      `</g>` +
+      `<path d="M64 52 L71 65 L64 84 L57 65 Z" fill="#171D28" stroke="#F5C451" stroke-width="2"/>` +
+      `<path d="M64 59 L67 66 L64 75 L61 66 Z" fill="#FFF3C4"/>` +
       `</svg>`
     );
   }
   if (iconType === 'obsidian_cyber_wings') {
     return (
-      `<svg class="shop-item-svg" viewBox="0 0 160 112" width="128" height="90" aria-hidden="true">` +
-      `<defs>` +
-      `<linearGradient id="${gA}" x1="0%" y1="0%" x2="100%" y2="100%">` +
-      `<stop offset="0%" stop-color="#323949"/><stop offset="45%" stop-color="#171b24"/><stop offset="100%" stop-color="#0b0d12"/>` +
-      `</linearGradient>` +
-      `<linearGradient id="${gB}" x1="0%" y1="0%" x2="100%" y2="0%">` +
-      `<stop offset="0%" stop-color="#ff3d00"/><stop offset="55%" stop-color="#ff8a00"/><stop offset="100%" stop-color="#ffd15c"/>` +
-      `</linearGradient>` +
-      `</defs>` +
-      // Segmentowane ostrza obsydianu
-      `<polygon points="74,56 12,18 28,40 6,52 38,60 22,82 56,66 74,74" fill="url(#${gA})" stroke="#4c566a" stroke-width="1.3" stroke-linejoin="round"/>` +
-      `<polygon points="86,56 148,18 132,40 154,52 122,60 138,82 104,66 86,74" fill="url(#${gA})" stroke="#4c566a" stroke-width="1.3" stroke-linejoin="round"/>` +
-      // Energetyczne zyly bursztynowe
-      `<polygon points="22,27 68,52 64,56 18,30" fill="url(#${gB})"/>` +
-      `<polygon points="14,51 64,56 62,60 16,55" fill="url(#${gB})"/>` +
-      `<polygon points="30,74 66,60 68,64 34,78" fill="#ff5c18"/>` +
-      `<polygon points="138,27 92,52 96,56 142,30" fill="url(#${gB})"/>` +
-      `<polygon points="146,51 96,56 98,60 144,55" fill="url(#${gB})"/>` +
-      `<polygon points="130,74 94,60 92,64 126,78" fill="#ff5c18"/>` +
-      // Centralny reaktor
-      `<polygon points="80,36 90,50 80,78 70,50" fill="#1e2430" stroke="#ff8a00" stroke-width="1.5"/>` +
-      `<polygon points="80,44 84,52 80,68 76,52" fill="#ffd15c"/>` +
+      `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+      `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
+      `<path d="M60 72 L34 100 L44 84 L22 92 L35 76 L14 80 L30 66 L10 60 L34 52 Z" fill="#0F131C"/>` +
+      `<path d="M60 64 L44 34 L10 22 L28 42 L48 66 Z" fill="#283246"/>` +
+      `<path d="M58 68 L36 46 L8 42 L26 56 L50 72 Z" fill="#1F2636"/>` +
+      `<path d="M58 72 L38 58 L14 60 L32 70 L52 78 Z" fill="#171C28"/>` +
+      `<path d="M58 76 L42 70 L24 76 L38 82 L54 84 Z" fill="#121620"/>` +
+      `<path d="M61 64 L46 39 L17 28 L33 44 L54 67 Z" fill="#3C475C"/>` +
+      `<path d="M60 66 L46 41 L14 25 L26 32 L44 47 L56 66 Z" fill="#FF8A00" stroke="none"/>` +
+      `<path d="M58 69 L38 50 L14 45 L24 51 L41 56 L55 71 Z" fill="#FFD15C" stroke="none"/>` +
+      `<path d="M56 73 L39 63 L20 63 L31 67 L52 76 Z" fill="#FF5C18" stroke="none"/>` +
+      `</g>` +
+      `<g transform="translate(128,0) scale(-1,1)" stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
+      `<path d="M60 72 L34 100 L44 84 L22 92 L35 76 L14 80 L30 66 L10 60 L34 52 Z" fill="#0F131C"/>` +
+      `<path d="M60 64 L44 34 L10 22 L28 42 L48 66 Z" fill="#283246"/>` +
+      `<path d="M58 68 L36 46 L8 42 L26 56 L50 72 Z" fill="#1F2636"/>` +
+      `<path d="M58 72 L38 58 L14 60 L32 70 L52 78 Z" fill="#171C28"/>` +
+      `<path d="M58 76 L42 70 L24 76 L38 82 L54 84 Z" fill="#121620"/>` +
+      `<path d="M61 64 L46 39 L17 28 L33 44 L54 67 Z" fill="#3C475C"/>` +
+      `<path d="M60 66 L46 41 L14 25 L26 32 L44 47 L56 66 Z" fill="#FF8A00" stroke="none"/>` +
+      `<path d="M58 69 L38 50 L14 45 L24 51 L41 56 L55 71 Z" fill="#FFD15C" stroke="none"/>` +
+      `<path d="M56 73 L39 63 L20 63 L31 67 L52 76 Z" fill="#FF5C18" stroke="none"/>` +
+      `</g>` +
+      `<path d="M64 50 L72 65 L64 86 L56 65 Z" fill="#171D28" stroke="#FF8A00" stroke-width="2"/>` +
+      `<path d="M64 58 L68 66 L64 76 L60 66 Z" fill="#FFD15C"/>` +
       `</svg>`
     );
   }
   if (iconType === 'hermes_boots') {
     return (
-      `<svg class="shop-item-svg" viewBox="0 0 160 112" width="128" height="90" aria-hidden="true">` +
-      `<defs>` +
-      `<linearGradient id="${gA}" x1="0%" y1="0%" x2="0%" y2="100%">` +
-      `<stop offset="0%" stop-color="#333c4d"/><stop offset="55%" stop-color="#171b24"/><stop offset="100%" stop-color="#0d1016"/>` +
-      `</linearGradient>` +
-      `<linearGradient id="${gB}" x1="0%" y1="0%" x2="100%" y2="100%">` +
-      `<stop offset="0%" stop-color="#fff4bf"/><stop offset="50%" stop-color="#f5c451"/><stop offset="100%" stop-color="#b4750d"/>` +
-      `</linearGradient>` +
-      `</defs>` +
-      // Smuga predkosci
-      `<polygon points="14,76 58,70 58,82" fill="#f5c451" opacity="0.45"/>` +
-      `<polygon points="26,86 64,82 64,88" fill="#ff8a00" opacity="0.55"/>` +
-      // Skrzydlo przy kostce
-      `<path d="M70 46 L26 20 L40 38 L18 44 L44 54 L30 66 L70 58 Z" fill="url(#${gB})" stroke="#7c4f0a" stroke-width="1.3" stroke-linejoin="round"/>` +
-      // Opancerzony but bojowy
-      `<path d="M68 22 H96 V58 L124 68 Q134 72 134 84 H60 V58 L68 46 Z" fill="url(#${gA})" stroke="#f5c451" stroke-width="1.8" stroke-linejoin="round"/>` +
-      // Zlote klamry i podeszwa
-      `<rect x="70" y="34" width="24" height="5" fill="url(#${gB})"/>` +
-      `<rect x="70" y="46" width="24" height="5" fill="url(#${gB})"/>` +
-      `<rect x="60" y="80" width="74" height="8" fill="url(#${gB})" stroke="#6b4407" stroke-width="1"/>` +
-      `<polygon points="104,68 122,74 118,80 100,74" fill="#2c3547"/>` +
+      `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+      `<path d="M12 86 L46 80 L46 87 Z" fill="#FF8A00"/>` +
+      `<path d="M18 96 L48 92 L48 97 Z" fill="#F5C451"/>` +
+      `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
+      `<path d="M54 58 C38 36 22 26 8 30 C20 40 32 50 48 64 Z" fill="#F5C451"/>` +
+      `<path d="M52 64 C36 48 22 44 10 48 C22 54 34 62 48 70 Z" fill="#E3AE34"/>` +
+      `<path d="M52 70 C38 62 26 60 18 66 C28 70 38 74 48 76 Z" fill="#C58F1A"/>` +
+      `<path d="M54 59 C40 42 28 33 16 34 C26 42 36 51 50 64 Z" fill="#FFF3C4" stroke="none"/>` +
+      `<path d="M52 28 L80 28 L80 68 L106 78 C113 81 116 88 116 96 L48 96 L48 70 L52 60 Z" fill="#1B2230"/>` +
+      `<path d="M56 32 L76 32 L76 66 L56 66 Z" fill="#2A3447" stroke="none"/>` +
+      `<path d="M80 68 L106 78 L98 84 L74 74 Z" fill="#3B475E"/>` +
+      `<rect x="52" y="38" width="28" height="7" fill="#F5C451"/>` +
+      `<rect x="52" y="51" width="28" height="7" fill="#F5C451"/>` +
+      `<path d="M46 92 L117 92 L117 101 L46 101 Z" fill="#F5C451"/>` +
+      `<path d="M48 97 L115 97 L115 100 L48 100 Z" fill="#C58F1A" stroke="none"/>` +
+      `<path d="M52 60 L60 66 L54 74 L46 68 Z" fill="#FFF3C4"/>` +
+      `<path d="M86 80 L108 86 L108 92 L84 92 Z" fill="#C58F1A"/>` +
+      `</g>` +
       `</svg>`
     );
   }
   return (
-    `<svg class="shop-item-svg" viewBox="0 0 160 112" width="128" height="90" aria-hidden="true">` +
-    `<defs>` +
-    `<linearGradient id="${gA}" x1="0%" y1="100%" x2="0%" y2="0%">` +
-    `<stop offset="0%" stop-color="#c2410c"/><stop offset="48%" stop-color="#ff7614"/><stop offset="100%" stop-color="#facc15"/>` +
-    `</linearGradient>` +
-    `<linearGradient id="${gB}" x1="0%" y1="100%" x2="0%" y2="0%">` +
-    `<stop offset="0%" stop-color="#ff9d2e"/><stop offset="100%" stop-color="#fffbeb"/>` +
-    `</linearGradient>` +
-    `</defs>` +
-    // Zewnetrzne wiry ognia
-    `<path d="M80 10 C104 34, 126 52, 114 82 C104 98, 92 102, 80 102 C68 102, 56 98, 46 82 C34 52, 56 34, 80 10 Z" fill="url(#${gA})"/>` +
-    `<path d="M44 74 C36 54, 42 40, 52 28 C52 42, 58 50, 62 62 Z" fill="#ff5c18" opacity="0.8"/>` +
-    `<path d="M116 74 C124 54, 118 40, 108 28 C108 42, 102 50, 98 62 Z" fill="#ff5c18" opacity="0.8"/>` +
-    // Jasny rdzen
-    `<path d="M80 30 C94 48, 102 62, 96 80 C92 92, 86 96, 80 96 C74 96, 68 92, 64 80 C58 62, 66 48, 80 30 Z" fill="url(#${gB})"/>` +
-    `<path d="M80 54 C87 64, 90 72, 87 82 C85 88, 82 90, 80 90 C78 90, 75 88, 73 82 C70 72, 73 64, 80 54 Z" fill="#ffffff"/>` +
-    // Iskry
-    `<polygon points="34,42 38,38 42,42 38,46" fill="#facc15"/>` +
-    `<polygon points="122,36 126,31 130,36 126,41" fill="#fde68a"/>` +
-    `<polygon points="116,66 119,63 122,66 119,69" fill="#ff7614"/>` +
-    `<polygon points="44,24 47,21 50,24 47,27" fill="#fef08a"/>` +
+    `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+    `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
+    `<path d="M64 14 C82 34 94 50 92 74 C90 92 78 106 64 106 C50 106 38 92 36 74 C34 50 46 34 64 14 Z" fill="#C2410C"/>` +
+    `<path d="M44 92 C24 82 14 62 18 38 C28 52 38 62 48 76 Z" fill="#FF5C18"/>` +
+    `<path d="M84 92 C104 82 114 62 110 38 C100 52 90 62 80 76 Z" fill="#FF5C18"/>` +
+    `<path d="M64 26 C78 44 86 58 83 78 C80 92 73 101 64 101 C55 101 48 92 45 78 C42 58 50 44 64 26 Z" fill="#FF8A00" stroke="none"/>` +
+    `<path d="M64 42 C74 56 79 68 76 82 C73 92 69 97 64 97 C59 97 55 92 52 82 C49 68 54 56 64 42 Z" fill="#FACC15" stroke="none"/>` +
+    `<path d="M64 58 C70 68 72 76 70 85 C68 91 66 94 64 94 C62 94 60 91 58 85 C56 76 58 68 64 58 Z" fill="#FFFBEB" stroke="none"/>` +
+    `</g>` +
+    `<path d="M26 30 L30 24 L34 30 L30 36 Z" fill="#FACC15"/>` +
+    `<path d="M98 28 L102 22 L106 28 L102 34 Z" fill="#FFFBEB"/>` +
+    `<path d="M96 76 L99 72 L102 76 L99 80 Z" fill="#FF8A00"/>` +
+    `<path d="M26 78 L29 74 L32 78 L29 82 Z" fill="#FF8A00"/>` +
     `</svg>`
   );
 }
@@ -258,8 +248,8 @@ function drawPreviewFrame(canvas, item) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const floorY = Math.round(cssH * 0.87);
-  const scale = Math.max(0.82, Math.min(2.15, (cssH * 0.68) / 88, (cssW * 0.68) / 92));
+  const floorY = Math.round(cssH * 0.89);
+  const scale = Math.max(0.74, Math.min(2.10, (cssH * 0.63) / 88, (cssW * 0.65) / 92));
   const pivotX = cssW * 0.52;
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 
@@ -372,7 +362,7 @@ export function renderShopUI() {
     return `<button type="button" class="shop-cat-btn${active}" data-shop-cat="${cat.id}">${cat.label}</button>`;
   }).join('');
 
-  const cardsHtml = filteredItems.map((item, idx) => {
+  const cardsHtml = filteredItems.map((item) => {
     const owned = isItemOwned(item.id);
     const equipped = isItemEquipped(item.id);
     const selected = item.id === selectedItem.id;
@@ -385,7 +375,7 @@ export function renderShopUI() {
           <span class="shop-slot-label">${item.shortSlotLabel}</span>
         </div>
         <div class="shop-card-art">
-          ${getItemArtworkSvg(item.iconType, `card_${idx}`)}
+          ${getItemArtworkSvg(item.iconType)}
         </div>
         <div class="shop-card-footer">
           <span class="shop-card-name">${item.name}</span>
