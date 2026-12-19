@@ -296,7 +296,7 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
         joinStatus.style.color = '#f87171';
         joinStatus.textContent = wsState.roomError;
       } else if (wsState && !wsState.isQuickMatch && (wsState.status === 'connecting' || wsState.status === 'searching')) {
-        joinStatus.style.color = '#38bdf8';
+        joinStatus.style.color = '#EEF2F6';
         joinStatus.textContent = 'Laczenie z serwerem pokoju...';
       } else {
         joinStatus.style.color = '';
@@ -360,7 +360,7 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
         ? `<span class="lobby-meta-pill" id="lobby-room-live-diff-group" style="display:inline-flex;gap:4px;align-items:center;">BOTY: <button type="button" class="lobby-seg-btn${activeDiff === 'easy' ? ' active' : ''}" data-room-live-diff="easy" style="padding:2px 6px;">1</button><button type="button" class="lobby-seg-btn${activeDiff === 'medium' ? ' active' : ''}" data-room-live-diff="medium" style="padding:2px 6px;">2</button><button type="button" class="lobby-seg-btn${activeDiff === 'hard' ? ' active' : ''}" data-room-live-diff="hard" style="padding:2px 6px;">3</button></span>`
         : `<span class="lobby-meta-pill">BOTY POZIOM: ${diffLevelNum}</span>`;
       const toggleVisHtml = (useWs && isHost)
-        ? `<button type="button" id="lobby-room-live-vis-btn" class="lobby-meta-pill" style="cursor:pointer;border-color:#00e5ff;color:#e0f2fe;">ZMIEN NA: ${isOpenVis ? 'PRYWATNY' : 'OTWARTY'}</button>`
+        ? `<button type="button" id="lobby-room-live-vis-btn" class="lobby-meta-pill" style="cursor:pointer;border-color:rgba(255,138,0,0.62);color:#EEF2F6;">ZMIEN NA: ${isOpenVis ? 'PRYWATNY' : 'OTWARTY'}</button>`
         : '';
       metaStrip.innerHTML = `
         <span class="lobby-meta-pill">MAPA: ${arenaInfo.name}</span>
@@ -880,7 +880,7 @@ export function initLobbyHub(ui) {
       return;
     }
     if (statusEl) {
-      statusEl.style.color = '#38bdf8';
+      statusEl.style.color = '#EEF2F6';
       statusEl.textContent = `Laczenie z pokojem ${code}...`;
     }
     joinDedicatedRoomByCode(code, getEffectivePlayerNick(), {

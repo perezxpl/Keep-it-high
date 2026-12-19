@@ -61,7 +61,7 @@ function getWeaponShortName(id, slotCategory) {
  */
 export function renderRankInsigniaSvg(rankInfo, size = 18) {
   const info = rankInfo || resolveRankBadgeInfo(null);
-  const border = info.borderColor || '#38bdf8';
+  const border = info.borderColor || 'rgba(255, 255, 255, 0.20)';
   const fill = info.tierColor || '#7dd3fc';
   const type = info.insigniaType || 'bars';
   const count = info.insigniaCount || 1;

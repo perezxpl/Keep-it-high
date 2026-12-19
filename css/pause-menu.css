@@ -55,10 +55,10 @@
   -webkit-appearance: none;
   height: 36px;
   padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid rgba(56, 189, 248, 0.24);
-  background: rgba(15, 23, 42, 0.78);
-  color: #94a3b8;
+  border-radius: var(--hud-radius);
+  border: 1px solid var(--hud-border);
+  background: rgba(10, 12, 16, 0.78);
+  color: var(--hud-muted);
   font-family: 'Orbitron', monospace;
   font-size: 11px;
   font-weight: 800;
@@ -72,15 +72,15 @@
 }
 
 .pause-tab-btn:hover {
-  color: #e2e8f0;
-  border-color: rgba(56, 189, 248, 0.52);
+  color: var(--hud-text);
+  border-color: var(--hud-accent-border);
 }
 
 .pause-tab-btn.active {
-  color: #020617;
-  background: linear-gradient(135deg, #00e5ff 0%, #38bdf8 100%);
-  border-color: #7dd3fc;
-  box-shadow: 0 0 14px rgba(0, 229, 255, 0.35);
+  color: var(--hud-accent-text);
+  background: var(--hud-accent);
+  border-color: var(--hud-accent);
+  box-shadow: none;
 }
 
 .pause-tab-pending-dot {
@@ -89,7 +89,7 @@
   height: 7px;
   border-radius: 50%;
   background: #facc15;
-  box-shadow: 0 0 6px #facc15;
+  box-shadow: none;
 }
 
 .pause-tab-pending-dot.visible {
@@ -110,8 +110,8 @@
 }
 
 .pause-tab-body::-webkit-scrollbar-thumb {
-  background: rgba(0, 229, 255, 0.35);
-  border-radius: 3px;
+  background: var(--hud-bg-hover);
+  border-radius: 2px;
 }
 
 .pause-tab-pane {
@@ -137,22 +137,22 @@
   align-items: center;
   gap: 8px;
   padding: 5px 12px;
-  border-radius: 6px;
+  border-radius: var(--hud-radius);
   font-family: 'Orbitron', monospace;
   font-size: 11px;
   font-weight: 800;
-  background: rgba(15, 23, 42, 0.86);
+  background: rgba(10, 12, 16, 0.86);
   border: 1px solid rgba(148, 163, 184, 0.28);
 }
 
 .pause-sb-team-pill.team-cyan {
-  color: #22d3ee;
-  border-color: rgba(34, 211, 238, 0.48);
+  color: var(--team-cyan);
+  border-color: var(--team-cyan-border);
 }
 
 .pause-sb-team-pill.team-orange {
-  color: #fb923c;
-  border-color: rgba(249, 115, 22, 0.48);
+  color: var(--team-orange);
+  border-color: var(--team-orange-border);
 }
 
 .pause-sb-team-pill.is-yours {
@@ -163,7 +163,7 @@
   font-family: 'Orbitron', monospace;
   font-size: 10px;
   font-weight: 900;
-  color: #64748b;
+  color: var(--hud-muted);
 }
 
 .pause-sb-mode-pill {
@@ -173,7 +173,7 @@
   color: #facc15;
   background: rgba(250, 204, 21, 0.1);
   border: 1px solid rgba(250, 204, 21, 0.35);
-  border-radius: 6px;
+  border-radius: var(--hud-radius);
   padding: 4px 12px;
 }
 
@@ -184,18 +184,18 @@
 }
 
 .pause-sb-group {
-  border-radius: 8px;
-  background: rgba(2, 6, 23, 0.58);
+  border-radius: var(--hud-radius);
+  background: rgba(8, 10, 14, 0.58);
   border: 1px solid rgba(148, 163, 184, 0.22);
   overflow: hidden;
 }
 
 .pause-sb-group.team-cyan {
-  border-color: rgba(34, 211, 238, 0.36);
+  border-color: var(--team-cyan-border);
 }
 
 .pause-sb-group.team-orange {
-  border-color: rgba(249, 115, 22, 0.36);
+  border-color: var(--team-orange-border);
 }
 
 .pause-sb-group-hdr {
@@ -206,16 +206,16 @@
   font-family: 'Orbitron', monospace;
   font-size: 10px;
   font-weight: 800;
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(13, 16, 20, 0.9);
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .pause-sb-group.team-cyan .pause-sb-group-hdr {
-  color: #38bdf8;
+  color: var(--team-cyan);
 }
 
 .pause-sb-group.team-orange .pause-sb-group-hdr {
-  color: #fb923c;
+  color: var(--team-orange);
 }
 
 .pause-sb-head,
@@ -231,7 +231,7 @@
   font-family: 'Orbitron', monospace;
   font-size: 9.5px;
   font-weight: 800;
-  color: #64748b;
+  color: var(--hud-muted);
   letter-spacing: 0.6px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
@@ -245,7 +245,7 @@
   font-family: 'Rajdhani', monospace;
   font-size: 13.5px;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--hud-text);
   border-bottom: 1px solid rgba(148, 163, 184, 0.08);
 }
 
@@ -254,7 +254,7 @@
 }
 
 .pause-sb-row.is-local {
-  background: rgba(0, 229, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .pause-sb-row.is-dead {
@@ -286,20 +286,20 @@
   font-size: 8.5px;
   font-weight: 800;
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: 2px;
   flex-shrink: 0;
 }
 
 .pause-sb-tag.tag-you {
-  background: rgba(0, 229, 255, 0.2);
-  border: 1px solid rgba(0, 229, 255, 0.55);
-  color: #67e8f9;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--hud-border-strong);
+  color: var(--hud-text);
 }
 
 .pause-sb-tag.tag-dead {
-  background: rgba(239, 68, 68, 0.18);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #fca5a5;
+  background: var(--hud-danger-soft);
+  border: 1px solid var(--hud-danger-border);
+  color: var(--hud-danger);
 }
 
 .pause-sb-pts {
@@ -312,19 +312,19 @@
   font-family: 'Orbitron', monospace;
   font-size: 10px;
   font-weight: 800;
-  color: #94a3b8;
+  color: var(--hud-muted);
 }
 
 .pause-sb-ping.ping-good { color: #86efac; }
 .pause-sb-ping.ping-warn { color: #fde047; }
-.pause-sb-ping.ping-bad { color: #fca5a5; }
-.pause-sb-ping.ping-bot { color: #94a3b8; }
-.pause-sb-ping.ping-local { color: #38bdf8; }
+.pause-sb-ping.ping-bad { color: var(--hud-danger); }
+.pause-sb-ping.ping-bot { color: var(--hud-muted); }
+.pause-sb-ping.ping-local { color: var(--hud-text); }
 
 .pause-sb-empty {
   padding: 14px;
   text-align: center;
-  color: #64748b;
+  color: var(--hud-muted);
   font-family: 'Rajdhani', monospace;
   font-size: 13px;
 }
@@ -335,9 +335,9 @@
   flex-direction: column;
   gap: 2px;
   padding: 8px 11px;
-  border-radius: 7px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: var(--hud-radius);
+  background: rgba(10, 12, 16, 0.85);
+  border: 1px solid var(--hud-border);
   font-family: 'Rajdhani', monospace;
   font-size: 12.5px;
   color: #cbd5e1;
@@ -346,14 +346,14 @@
 .pause-loadout-banner strong {
   font-family: 'Orbitron', monospace;
   font-size: 10.5px;
-  color: #38bdf8;
+  color: var(--hud-text);
   letter-spacing: 0.4px;
 }
 
 .pause-loadout-banner.is-pending {
   background: rgba(34, 24, 6, 0.88);
   border-color: rgba(250, 204, 21, 0.65);
-  box-shadow: 0 0 14px rgba(250, 204, 21, 0.16);
+  box-shadow: none;
 }
 
 .pause-loadout-banner.is-pending strong {
@@ -370,7 +370,7 @@
   font-family: 'Orbitron', monospace;
   font-size: 9.5px;
   font-weight: 800;
-  color: #94a3b8;
+  color: var(--hud-muted);
   letter-spacing: 0.7px;
 }
 
@@ -390,9 +390,9 @@
   appearance: none;
   -webkit-appearance: none;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: var(--hud-radius);
   border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.8);
+  background: rgba(10, 12, 16, 0.8);
   color: #cbd5e1;
   cursor: pointer;
   display: inline-flex;
@@ -403,12 +403,12 @@
 }
 
 .pause-wep-chip:hover {
-  border-color: rgba(56, 189, 248, 0.52);
+  border-color: var(--hud-accent-border);
 }
 
 .pause-wep-chip.active {
-  border-color: #00e5ff;
-  background: rgba(14, 116, 144, 0.34);
+  border-color: var(--hud-accent);
+  background: var(--hud-accent-soft);
   color: #ffffff;
 }
 
@@ -422,7 +422,7 @@
   font-family: 'Rajdhani', monospace;
   font-size: 10.5px;
   font-weight: 700;
-  color: #94a3b8;
+  color: var(--hud-muted);
 }
 
 /* --- ZAKŁADKA 3: OSADZONE OPCJE --- */
@@ -454,9 +454,9 @@
   gap: 10px;
   padding: 8px 12px;
   margin-bottom: 8px;
-  border-radius: 7px;
-  background: rgba(15, 23, 42, 0.84);
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: var(--hud-radius);
+  background: rgba(10, 12, 16, 0.84);
+  border: 1px solid var(--hud-border);
 }
 
 .pause-display-label {
@@ -474,9 +474,9 @@
 }
 
 .pause-fs-btn.is-active {
-  border-color: rgba(56, 189, 248, 0.75);
-  color: #38bdf8;
-  background: rgba(14, 116, 144, 0.28);
+  border-color: var(--hud-accent-border);
+  color: var(--hud-accent);
+  background: var(--hud-accent-soft);
 }
 
 /* --- DOLNY PASEK PRZYCISKÓW (ZAWSZE WIDOCZNY) --- */
@@ -486,7 +486,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px solid rgba(56, 189, 248, 0.2);
+  border-top: 1px solid var(--hud-border);
 }
 
 .pause-footer-btn {
@@ -500,10 +500,10 @@
 }
 
 #pause-btn-menu.confirming {
-  background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
+  background: linear-gradient(135deg, #dc2626 0%, var(--hud-danger-soft) 100%);
   border-color: #fecaca;
   color: #ffffff;
-  box-shadow: 0 0 16px rgba(239, 68, 68, 0.45);
+  box-shadow: none;
 }
 
 /* --- RESPONSYWNOŚĆ MOBILE LANDSCAPE (844x390, 667x375) --- */
@@ -521,7 +521,7 @@
     max-height: calc(100dvh - 10px) !important;
     padding: 8px 10px !important;
     gap: 6px;
-    border-radius: 9px !important;
+    border-radius: var(--hud-radius) !important;
   }
 
   .pause-hub-top {

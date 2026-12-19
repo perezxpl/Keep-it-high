@@ -1,3 +1,50 @@
+:root {
+  /* Paleta: Industrial Hazard (85 / 10 / 5) — jedyne źródło prawdy dla całego UI */
+  --hud-bg: rgba(13, 16, 20, 0.84);
+  --hud-bg-panel: rgba(13, 16, 20, 0.90);
+  --hud-bg-strong: rgba(10, 12, 16, 0.94);
+  --hud-bg-overlay: rgba(8, 10, 14, 0.86);
+  --hud-bg-input: rgba(8, 10, 14, 0.78);
+  --hud-bg-hover: rgba(255, 255, 255, 0.05);
+  --hud-border: rgba(255, 255, 255, 0.10);
+  --hud-border-strong: rgba(255, 255, 255, 0.20);
+  --hud-text: #EEF2F6;
+  --hud-muted: #7A8696;
+  --hud-dim: #556170;
+  --hud-danger: #E5484D;
+  --hud-danger-soft: rgba(229, 72, 77, 0.14);
+  --hud-danger-border: rgba(229, 72, 77, 0.55);
+  --hud-success: #2EA043;
+  --hud-success-soft: rgba(46, 160, 67, 0.14);
+  --hud-success-border: rgba(46, 160, 67, 0.50);
+
+  /* Główny akcent (5%): Industrial Hazard Amber
+     Łatwa podmiana na #C4F82A (Spec-Ops Volt) lub #FF2E43 (Black Ops Crimson). */
+  --hud-accent: #FF8A00;
+  --hud-accent-hover: #FF9F29;
+  --hud-accent-text: #0D1014;
+  --hud-accent-soft: rgba(255, 138, 0, 0.14);
+  --hud-accent-border: rgba(255, 138, 0, 0.62);
+
+  /* Semantyczne kolory drużyn TDM (matowe, bez neonowej poświaty) */
+  --team-cyan: #4BA3C7;
+  --team-cyan-soft: rgba(75, 163, 199, 0.14);
+  --team-cyan-border: rgba(75, 163, 199, 0.52);
+  --team-orange: #D97E2A;
+  --team-orange-soft: rgba(217, 126, 42, 0.14);
+  --team-orange-border: rgba(217, 126, 42, 0.52);
+
+  /* Geometria taktyczna */
+  --hud-radius: 2px;
+  --hud-chamfer-sm: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+  --hud-chamfer-md: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  --hud-chamfer-btn: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  --hud-brackets: linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong));
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -85,11 +132,98 @@ button, .dev-btn {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
 }
 
+/* Ujednolicone scrollbary i kontrolki w nakładkach UI */
+#ui-overlay-container ::-webkit-scrollbar,
+#ranks-modal ::-webkit-scrollbar,
+#mp-modal ::-webkit-scrollbar,
+#dev-menu ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+#ui-overlay-container ::-webkit-scrollbar-track,
+#ranks-modal ::-webkit-scrollbar-track,
+#mp-modal ::-webkit-scrollbar-track,
+#dev-menu ::-webkit-scrollbar-track {
+  background: rgba(10, 12, 16, 0.72);
+}
+
+#ui-overlay-container ::-webkit-scrollbar-thumb,
+#ranks-modal ::-webkit-scrollbar-thumb,
+#mp-modal ::-webkit-scrollbar-thumb,
+#dev-menu ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 0;
+}
+
+#ui-overlay-container ::-webkit-scrollbar-thumb:hover,
+#ranks-modal ::-webkit-scrollbar-thumb:hover,
+#mp-modal ::-webkit-scrollbar-thumb:hover,
+#dev-menu ::-webkit-scrollbar-thumb:hover {
+  background: var(--hud-accent);
+}
+
+#ui-overlay-container input[type="range"],
+#dev-menu input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 0;
+  outline: none;
+}
+
+#ui-overlay-container input[type="range"]::-webkit-slider-thumb,
+#dev-menu input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--hud-accent);
+  border: 1px solid var(--hud-accent-text);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+#ui-overlay-container input[type="range"]::-moz-range-thumb,
+#dev-menu input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--hud-accent);
+  border: 1px solid var(--hud-accent-text);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+#ui-overlay-container input[type="checkbox"],
+#mp-modal input[type="checkbox"],
+#dev-menu input[type="checkbox"] {
+  accent-color: var(--hud-accent);
+}
+
+#ui-overlay-container select,
+#mp-modal select,
+#dev-menu select {
+  background-color: var(--hud-bg-input);
+  color: var(--hud-text);
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+}
+
+#ui-overlay-container select:focus,
+#mp-modal select:focus,
+#dev-menu select:focus,
+#ui-overlay-container input[type="text"]:focus,
+#mp-modal input[type="text"]:focus {
+  border-color: var(--hud-accent);
+  outline: none;
+}
+
 .rotate-icon {
   font-size: 56px;
   margin-bottom: 16px;
   animation: phoneRotate 2s ease-in-out infinite;
-  filter: drop-shadow(0 0 16px rgba(0, 229, 255, 0.6));
+  color: var(--hud-accent);
 }
 
 @keyframes phoneRotate {
@@ -101,8 +235,8 @@ button, .dev-btn {
 #loading-overlay {
   position: fixed;
   inset: 0;
-  background: radial-gradient(circle at center, #111827 0%, #070a0f 75%, #05070a 100%);
-  color: #e2e8f0;
+  background: var(--hud-bg-overlay);
+  color: var(--hud-text);
   z-index: 998;
   display: flex;
   flex-direction: column;
@@ -120,7 +254,7 @@ button, .dev-btn {
   font-size: 22px;
   font-weight: 800;
   letter-spacing: 5px;
-  color: #f8fafc;
+  color: var(--hud-text);
   text-transform: uppercase;
 }
 
@@ -135,7 +269,7 @@ button, .dev-btn {
 #loading-progress-bar {
   width: 100%;
   height: 100%;
-  background: #00e5ff;
+  background: var(--hud-accent);
   transform-origin: left center;
   transform: scaleX(0.05);
   transition: transform 0.14s linear;
@@ -146,7 +280,7 @@ button, .dev-btn {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 2px;
-  color: #94a3b8;
+  color: var(--hud-muted);
   text-transform: uppercase;
 }
 
@@ -225,11 +359,47 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
   }
 }
 
+/* Wspólne narożniki celownika (corner brackets) na głównych oknach UI */
+.lobby-hub-shell,
+.settings-modal-box:not(.in-pause-embed),
+.creator-modal-box:not(.in-pause-embed),
+.armory-modal-box:not(.in-pause-embed),
+.ranks-modal-box,
+.pause-hub-box,
+.mp-modal-box {
+  background-image: var(--hud-brackets);
+  background-size: 12px 1px, 1px 12px, 12px 1px, 1px 12px;
+  background-position: top left, top left, bottom right, bottom right;
+  background-repeat: no-repeat;
+  border-color: var(--hud-border);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+}
+
+/* Cyfry stałej szerokości dla statystyk broni, XP, pingu, liczników i suwaków */
+.lobby-ping-pill,
+.lobby-meta-pill,
+.lobby-room-code,
+.lobby-count-val,
+.setting-slider-val,
+.rank-xp-current,
+.rank-missing-xp,
+.ranks-hero-xp-val,
+.ranks-card-xp,
+.stat-mini-val,
+.stat-bar-val,
+.pause-sb-team-pill,
+.pause-sb-stat,
+.pause-sb-ping,
+.mp-roster-count,
+.mp-ping-val {
+  font-variant-numeric: tabular-nums;
+}
+
 #dev-toggle-btn {
-  background: rgba(10, 15, 22, 0.82);
-  border: 1px solid rgba(0, 229, 255, 0.5);
-  color: #00e5ff;
-  border-radius: 6px;
+  background: rgba(10, 12, 16, 0.82);
+  border: 1px solid var(--hud-border-strong);
+  color: var(--hud-text);
+  border-radius: var(--hud-radius);
   padding: 5px 10px;
   font-family: monospace;
   font-size: 11px;
@@ -245,10 +415,10 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
 
 #dev-toggle-btn:hover,
 #dev-toggle-btn.active {
-  background: rgba(0, 229, 255, 0.25);
-  border-color: #00e5ff;
+  background: var(--hud-accent-soft);
+  border-color: var(--hud-accent);
   color: #ffffff;
-  box-shadow: 0 0 12px rgba(0, 229, 255, 0.5);
+  box-shadow: none;
 }
 
 #dev-menu {
@@ -259,9 +429,9 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
   max-width: min(360px, 86vw);
   overflow-y: auto;
   padding: 6px;
-  background: rgba(2, 6, 23, 0.90);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 8px;
+  background: rgba(13, 16, 20, 0.90);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius);
   opacity: 1;
   transform: translateX(0);
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -274,9 +444,9 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
 }
 
 .dev-section {
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(10, 12, 16, 0.72);
   border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 6px;
+  border-radius: var(--hud-radius);
   padding: 4px 6px 6px 6px;
 }
 
@@ -288,7 +458,7 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.6px;
-  color: #7dd3fc;
+  color: var(--hud-text);
   cursor: pointer;
   user-select: none;
   padding: 2px 2px 4px 2px;
@@ -336,12 +506,12 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
 }
 
 .dev-btn {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(10, 12, 16, 0.85);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #e2e8f0;
-  border-radius: 6px;
+  color: var(--hud-text);
+  border-radius: var(--hud-radius);
   padding: 5px 8px;
   font-family: monospace;
   font-size: 10px;
@@ -370,24 +540,24 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
 
 /* Kolory klas postaci */
 .dev-btn[data-class="PLAYMAKER"]:hover {
-  border-color: #38bdf8;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.16);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+  border-color: var(--hud-accent);
+  color: var(--hud-accent);
+  background: var(--hud-accent-soft);
+  box-shadow: none;
 }
 
 .dev-btn[data-class="ENFORCER"]:hover {
-  border-color: #ef4444;
-  color: #ef4444;
-  background: rgba(239, 68, 68, 0.16);
-  box-shadow: 0 0 10px rgba(239, 68, 68, 0.35);
+  border-color: var(--hud-danger-border);
+  color: var(--hud-danger);
+  background: var(--hud-danger-soft);
+  box-shadow: none;
 }
 
 .dev-btn[data-class="AERO"]:hover {
   border-color: #10b981;
   color: #10b981;
   background: rgba(16, 185, 129, 0.16);
-  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+  box-shadow: none;
 }
 
 .dev-btn[data-class="SWEEPER"]:hover {
@@ -415,10 +585,10 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
   gap: 10px;
   max-width: calc(100vw - 24px);
   padding: 6px 12px;
-  border-radius: 7px;
-  border: 1px solid rgba(56, 189, 248, 0.55);
-  background: rgba(7, 11, 20, 0.94);
-  color: #e2e8f0;
+  border-radius: var(--hud-radius);
+  border: 1px solid var(--hud-border-strong);
+  background: rgba(13, 16, 20, 0.94);
+  color: var(--hud-text);
   font-family: 'Orbitron', monospace;
   font-size: 9.5px;
   font-weight: 700;
@@ -438,10 +608,10 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
   flex-shrink: 0;
   width: 22px;
   height: 22px;
-  border-radius: 5px;
+  border-radius: var(--hud-radius);
   border: 1px solid rgba(148, 163, 184, 0.4);
-  background: rgba(15, 23, 42, 0.9);
-  color: #94a3b8;
+  background: rgba(13, 16, 20, 0.9);
+  color: var(--hud-muted);
   font-family: 'Orbitron', monospace;
   font-size: 10px;
   font-weight: 800;
@@ -449,7 +619,7 @@ body:has(#main-menu-overlay:not(.in-arena-select)[style*="flex"]) #dev-panel-con
 }
 
 .ios-fullscreen-tip-close:hover {
-  border-color: #38bdf8;
+  border-color: var(--hud-accent);
   color: #ffffff;
 }
 

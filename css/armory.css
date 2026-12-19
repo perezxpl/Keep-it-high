@@ -8,15 +8,15 @@
   max-height: calc(100vh - 20px);
   max-height: calc(100dvh - 20px);
   background: rgba(9, 13, 22, 0.98);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1.5px solid rgba(0, 229, 255, 0.45);
-  border-radius: 10px;
-  box-shadow: 0 0 50px rgba(0, 229, 255, 0.22), 0 25px 60px rgba(0, 0, 0, 0.9);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1.5px solid var(--hud-border-strong);
+  border-radius: var(--hud-radius);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  color: #f8fafc;
+  color: var(--hud-text);
   box-sizing: border-box;
 }
 
@@ -25,8 +25,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 14px;
-  border-bottom: 1px solid rgba(0, 229, 255, 0.25);
-  background: rgba(4, 8, 16, 0.9);
+  border-bottom: 1px solid var(--hud-border);
+  background: rgba(13, 16, 20, 0.9);
   flex-shrink: 0;
   gap: 10px;
 }
@@ -53,7 +53,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: 2px;
 }
 
 .armory-badge-row {
@@ -67,7 +67,7 @@
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 1.5px;
-  color: #00e5ff;
+  color: var(--hud-text);
   text-transform: uppercase;
 }
 
@@ -75,7 +75,7 @@
   font-family: 'Rajdhani', monospace;
   font-size: 9px;
   font-weight: 700;
-  color: #64748b;
+  color: var(--hud-muted);
   letter-spacing: 1px;
 }
 
@@ -103,9 +103,9 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(8, 10, 14, 0.55);
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--hud-radius);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -123,9 +123,9 @@
   color: inherit;
   width: 100%;
   box-sizing: border-box;
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(10, 12, 16, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
+  border-radius: var(--hud-radius);
   padding: 8px 10px;
   cursor: pointer;
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
@@ -141,40 +141,40 @@
 }
 
 .armory-slot-card:hover {
-  border-color: rgba(0, 229, 255, 0.65);
-  background: rgba(0, 229, 255, 0.08);
+  border-color: var(--hud-accent-border);
+  background: var(--hud-accent-soft);
   transform: translateY(-2px);
-  box-shadow: 0 4px 16px rgba(0, 229, 255, 0.2);
+  box-shadow: none;
 }
 
 .armory-slot-card.active {
-  border-color: #00e5ff;
-  background: rgba(0, 229, 255, 0.12);
-  box-shadow: 0 0 14px rgba(0, 229, 255, 0.25);
+  border-color: var(--hud-accent);
+  background: var(--hud-accent-soft);
+  box-shadow: none;
 }
 
 .armory-slot-card-throw:hover {
   border-color: rgba(250, 204, 21, 0.65);
   background: rgba(250, 204, 21, 0.08);
-  box-shadow: 0 4px 16px rgba(250, 204, 21, 0.2);
+  box-shadow: none;
 }
 
 .armory-slot-card-throw.active {
   border-color: #facc15;
   background: rgba(250, 204, 21, 0.12);
-  box-shadow: 0 0 14px rgba(250, 204, 21, 0.25);
+  box-shadow: none;
 }
 
 .armory-slot-card-melee:hover {
-  border-color: rgba(244, 63, 94, 0.65);
-  background: rgba(244, 63, 94, 0.08);
-  box-shadow: 0 4px 16px rgba(244, 63, 94, 0.2);
+  border-color: var(--hud-danger-border);
+  background: var(--hud-danger-soft);
+  box-shadow: none;
 }
 
 .armory-slot-card-melee.active {
-  border-color: #f43f5e;
-  background: rgba(244, 63, 94, 0.12);
-  box-shadow: 0 0 14px rgba(244, 63, 94, 0.25);
+  border-color: var(--hud-danger-border);
+  background: var(--hud-danger-soft);
+  box-shadow: none;
 }
 
 .slot-card-badge-line {
@@ -186,9 +186,9 @@
 .armory-slot-preview-frame {
   width: 100%;
   height: 64px;
-  background: radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.95), rgba(3, 7, 18, 0.98));
-  border: 1px solid rgba(0, 229, 255, 0.16);
-  border-radius: 4px;
+  background: radial-gradient(circle at 50% 50%, rgba(13, 16, 20, 0.95), rgba(13, 16, 20, 0.98));
+  border: 1px solid var(--hud-border);
+  border-radius: 2px;
   overflow: hidden;
   position: relative;
   margin: 3px 0 2px 0;
@@ -198,7 +198,7 @@
 }
 
 .armory-slot-card-melee .armory-slot-preview-frame {
-  border-color: rgba(244, 63, 94, 0.22);
+  border-color: var(--hud-danger-border);
 }
 
 .armory-slot-card-throw .armory-slot-preview-frame {
@@ -215,7 +215,7 @@
   font-family: 'Rajdhani', monospace;
   font-size: 9.5px;
   font-weight: 800;
-  color: #94a3b8;
+  color: var(--hud-muted);
   letter-spacing: 1px;
 }
 
@@ -223,7 +223,7 @@
   font-family: 'Rajdhani', monospace;
   font-size: 9px;
   font-weight: 800;
-  color: #00e5ff;
+  color: var(--hud-text);
 }
 
 .armory-slot-card-throw .slot-card-tag {
@@ -231,7 +231,7 @@
 }
 
 .armory-slot-card-melee .slot-card-tag {
-  color: #f43f5e;
+  color: var(--hud-danger);
 }
 
 .slot-card-name {
@@ -248,7 +248,7 @@
   font-family: 'Rajdhani', monospace;
   font-size: 9.5px;
   font-weight: 700;
-  color: #94a3b8;
+  color: var(--hud-muted);
   letter-spacing: 0.5px;
   white-space: nowrap;
   overflow: hidden;
@@ -266,11 +266,11 @@
   font-family: 'Rajdhani', monospace;
   font-size: 9px;
   font-weight: 800;
-  color: #38bdf8;
-  background: rgba(0, 229, 255, 0.08);
-  border: 1px solid rgba(0, 229, 255, 0.2);
+  color: var(--hud-text);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--hud-border);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: 2px;
   letter-spacing: 0.5px;
 }
 
@@ -281,9 +281,9 @@
 }
 
 .armory-slot-card-melee .slot-mini-stat {
-  color: #f43f5e;
-  background: rgba(244, 63, 94, 0.08);
-  border-color: rgba(244, 63, 94, 0.2);
+  color: var(--hud-danger);
+  background: var(--hud-danger-soft);
+  border-color: var(--hud-danger-border);
 }
 
 .armory-picker-modal {
@@ -293,9 +293,9 @@
   display: none;
   flex-direction: column;
   background: rgba(9, 13, 22, 0.98);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border-radius: 10px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: var(--hud-radius);
   overflow: hidden;
   animation: armoryPickerFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -320,8 +320,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 14px;
-  border-bottom: 1px solid rgba(0, 229, 255, 0.3);
-  background: rgba(4, 8, 16, 0.9);
+  border-bottom: 1px solid var(--hud-border);
+  background: rgba(13, 16, 20, 0.9);
   flex-shrink: 0;
   gap: 10px;
 }
@@ -342,7 +342,7 @@
   font-family: 'Rajdhani', monospace;
   font-size: 9.5px;
   font-weight: 800;
-  color: #00e5ff;
+  color: var(--hud-text);
   letter-spacing: 1.5px;
   text-transform: uppercase;
 }
@@ -361,10 +361,10 @@
   font-family: 'Rajdhani', monospace;
   font-size: 10px;
   font-weight: 800;
-  color: #94a3b8;
+  color: var(--hud-muted);
   background: rgba(255, 255, 255, 0.08);
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: 2px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   letter-spacing: 0.8px;
 }
@@ -383,9 +383,9 @@
 }
 
 .armory-weapon-card {
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(10, 12, 16, 0.85);
   border: 1.5px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
+  border-radius: var(--hud-radius);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -404,16 +404,16 @@
 }
 
 .armory-weapon-card:not(.equipped):hover {
-  border-color: rgba(0, 229, 255, 0.7);
-  background: rgba(0, 229, 255, 0.08);
+  border-color: var(--hud-accent-border);
+  background: var(--hud-accent-soft);
   transform: translateY(-2px);
-  box-shadow: 0 4px 16px rgba(0, 229, 255, 0.2);
+  box-shadow: none;
 }
 
 .armory-weapon-card.equipped {
-  border-color: #00e5ff;
-  background: rgba(0, 229, 255, 0.12);
-  box-shadow: 0 0 16px rgba(0, 229, 255, 0.25);
+  border-color: var(--hud-accent);
+  background: var(--hud-accent-soft);
+  box-shadow: none;
   cursor: default;
 }
 
@@ -427,9 +427,9 @@
 .armory-card-preview-frame {
   width: 100%;
   height: 84px;
-  background: radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.95), rgba(3, 7, 18, 0.98));
-  border: 1px solid rgba(0, 229, 255, 0.18);
-  border-radius: 5px;
+  background: radial-gradient(circle at 50% 50%, rgba(13, 16, 20, 0.95), rgba(13, 16, 20, 0.98));
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius);
   overflow: hidden;
   position: relative;
   margin: 3px 0 2px 0;
@@ -439,8 +439,8 @@
 }
 
 .armory-weapon-card.equipped .armory-card-preview-frame {
-  border-color: rgba(0, 229, 255, 0.45);
-  box-shadow: inset 0 0 10px rgba(0, 229, 255, 0.15);
+  border-color: var(--hud-accent-border);
+  box-shadow: none;
 }
 
 .armory-weapon-canvas {
@@ -469,7 +469,7 @@
 }
 
 .armory-meta-tag {
-  color: #00e5ff;
+  color: var(--hud-text);
 }
 
 .armory-meta-caliber {
@@ -477,18 +477,18 @@
 }
 
 .armory-meta-type {
-  color: #94a3b8;
+  color: var(--hud-muted);
 }
 
 .equipped-badge {
   font-family: 'Rajdhani', monospace;
   font-size: 9px;
   font-weight: 900;
-  color: #00e5ff;
-  background: rgba(0, 229, 255, 0.15);
-  border: 1px solid #00e5ff;
+  color: var(--hud-accent);
+  background: var(--hud-accent-soft);
+  border: 1px solid var(--hud-accent);
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: 2px;
   letter-spacing: 0.5px;
 }
 
@@ -505,7 +505,7 @@
   gap: 3px;
   background: rgba(0, 0, 0, 0.35);
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--hud-radius);
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
@@ -520,7 +520,7 @@
 }
 
 .stat-lbl {
-  color: #94a3b8;
+  color: var(--hud-muted);
   letter-spacing: 0.5px;
 }
 
@@ -533,12 +533,12 @@
 
 .stat-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #00e5ff, #38bdf8);
+  background: var(--hud-accent);
   border-radius: 2px;
 }
 
 .stat-val {
-  color: #f8fafc;
+  color: var(--hud-text);
   text-align: right;
   font-weight: 800;
 }
@@ -577,9 +577,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(15, 23, 42, 0.62);
-  border: 1px solid rgba(56, 189, 248, 0.22);
-  border-radius: 8px;
+  background: rgba(8, 10, 14, 0.62);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius);
   padding: 10px 12px;
 }
 
@@ -619,7 +619,7 @@
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 1.4px;
-  color: #38bdf8;
+  color: var(--hud-text);
   text-transform: uppercase;
 }
 
@@ -627,7 +627,7 @@
   font-family: 'Orbitron', monospace;
   font-size: 13px;
   font-weight: 900;
-  color: #f8fafc;
+  color: var(--hud-text);
   letter-spacing: 0.9px;
   margin: 0;
 }
@@ -638,10 +638,10 @@
   font-weight: 800;
   letter-spacing: 0.9px;
   padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: var(--hud-radius);
+  border: 1px solid var(--hud-border-strong);
   background: rgba(8, 36, 56, 0.85);
-  color: #7dd3fc;
+  color: var(--hud-text);
 }
 
 .ks-selector-counter.is-full {
@@ -665,7 +665,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 9px;
-  border-radius: 6px;
+  border-radius: var(--hud-radius);
   text-align: left;
   min-height: 40px;
   transition: all 0.16s ease;
@@ -673,20 +673,20 @@
 
 .ks-slot-pill.is-filled {
   cursor: pointer;
-  background: rgba(15, 23, 42, 0.92);
-  border: 1px solid color-mix(in srgb, var(--ks-accent, #00e5ff) 62%, transparent);
-  box-shadow: inset 3px 0 0 var(--ks-accent, #00e5ff);
+  background: rgba(13, 16, 20, 0.92);
+  border: 1px solid color-mix(in srgb, var(--ks-accent, var(--hud-border-strong)) 62%, transparent);
+  box-shadow: none;
 }
 
 .ks-slot-pill.is-filled:hover {
-  background: rgba(30, 41, 59, 0.95);
-  border-color: var(--ks-accent, #00e5ff);
+  background: rgba(13, 16, 20, 0.95);
+  border-color: var(--ks-accent, var(--hud-accent));
   transform: translateY(-1px);
 }
 
 .ks-slot-pill.is-empty {
   cursor: default;
-  background: rgba(15, 23, 42, 0.42);
+  background: rgba(8, 10, 14, 0.42);
   border: 1px dashed rgba(148, 163, 184, 0.28);
   opacity: 0.72;
 }
@@ -713,21 +713,21 @@
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.7px;
-  color: var(--ks-accent, #94a3b8);
+  color: var(--ks-accent, var(--hud-muted));
 }
 
 .ks-slot-pill-name {
   font-family: 'Rajdhani', sans-serif;
   font-size: 12px;
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--hud-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .ks-slot-pill.is-empty .ks-slot-pill-name {
-  color: #64748b;
+  color: var(--hud-muted);
   font-weight: 700;
 }
 
@@ -735,13 +735,13 @@
   font-family: monospace;
   font-size: 14px;
   font-weight: 900;
-  color: #94a3b8;
+  color: var(--hud-muted);
   line-height: 1;
   padding-left: 2px;
 }
 
 .ks-slot-pill.is-filled:hover .ks-slot-pill-remove {
-  color: #f87171;
+  color: var(--hud-danger);
 }
 
 .ks-cards-grid {
@@ -758,7 +758,7 @@
   text-align: left;
   background: rgba(10, 17, 32, 0.88);
   border: 1px solid rgba(148, 163, 184, 0.18);
-  border-radius: 6px;
+  border-radius: var(--hud-radius);
   padding: 8px 10px;
   cursor: pointer;
   display: flex;
@@ -773,15 +773,15 @@
 }
 
 .ks-card:hover {
-  border-color: color-mix(in srgb, var(--ks-accent, #00e5ff) 70%, transparent);
+  border-color: color-mix(in srgb, var(--ks-accent, var(--hud-accent)) 70%, transparent);
   background: rgba(15, 28, 48, 0.94);
   transform: translateY(-1px);
 }
 
 .ks-card.is-equipped {
-  border-color: var(--ks-accent, #00e5ff);
-  background: linear-gradient(145deg, color-mix(in srgb, var(--ks-accent, #00e5ff) 16%, rgba(10, 17, 32, 0.95)), rgba(10, 17, 32, 0.96));
-  box-shadow: inset 3px 0 0 var(--ks-accent, #00e5ff), 0 0 12px color-mix(in srgb, var(--ks-accent, #00e5ff) 20%, transparent);
+  border-color: var(--hud-accent);
+  background: var(--hud-accent-soft);
+  box-shadow: none;
 }
 
 .ks-card-top {
@@ -793,8 +793,8 @@
 .ks-card-icon-wrap {
   width: 34px;
   height: 34px;
-  border-radius: 5px;
-  background: rgba(3, 7, 18, 0.92);
+  border-radius: var(--hud-radius);
+  background: rgba(13, 16, 20, 0.92);
   border: 1px solid rgba(148, 163, 184, 0.2);
   display: flex;
   align-items: center;
@@ -803,7 +803,7 @@
 }
 
 .ks-card.is-equipped .ks-card-icon-wrap {
-  border-color: color-mix(in srgb, var(--ks-accent, #00e5ff) 60%, transparent);
+  border-color: color-mix(in srgb, var(--ks-accent, var(--hud-accent)) 60%, transparent);
 }
 
 .ks-card-canvas {
@@ -831,7 +831,7 @@
   font-family: 'Orbitron', monospace;
   font-size: 9px;
   font-weight: 800;
-  color: var(--ks-accent, #38bdf8);
+  color: var(--ks-accent, var(--hud-text));
   letter-spacing: 0.6px;
 }
 
@@ -841,22 +841,22 @@
   font-weight: 800;
   letter-spacing: 0.8px;
   padding: 1px 6px;
-  border-radius: 3px;
-  color: #64748b;
+  border-radius: 2px;
+  color: var(--hud-muted);
   border: 1px solid rgba(100, 116, 139, 0.35);
 }
 
 .ks-card-status.is-on {
   color: #020617;
-  background: var(--ks-accent, #00e5ff);
-  border-color: var(--ks-accent, #00e5ff);
+  background: var(--ks-accent, var(--hud-accent-soft));
+  border-color: var(--ks-accent, var(--hud-border-strong));
 }
 
 .ks-card-name {
   font-family: 'Rajdhani', sans-serif;
   font-size: 13px;
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--hud-text);
   letter-spacing: 0.3px;
   white-space: nowrap;
   overflow: hidden;
@@ -867,7 +867,7 @@
   font-family: 'Rajdhani', sans-serif;
   font-size: 11px;
   line-height: 1.25;
-  color: #94a3b8;
+  color: var(--hud-muted);
 }
 
 .ks-cards-grid.is-compact {

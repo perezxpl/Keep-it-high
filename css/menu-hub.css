@@ -1,27 +1,7 @@
 /* =========================================================================
    MENU GŁÓWNE: 5-STREFOWY TACTICAL PERIMETER HUD (INDUSTRIAL HAZARD 85/10/5)
-   Brak backdrop-filter: blur() i ciężkich cieni pod stabilne 60 FPS mobile.
+   Tokeny :root pochodzą z css/base.css. Brak backdrop-filter i ciężkich cieni.
    ========================================================================= */
-
-:root {
-  --hud-bg: rgba(13, 16, 20, 0.84);
-  --hud-bg-strong: rgba(10, 12, 16, 0.92);
-  --hud-border: rgba(255, 255, 255, 0.10);
-  --hud-border-strong: rgba(255, 255, 255, 0.20);
-  --hud-text: #EEF2F6;
-  --hud-muted: #7A8696;
-  --hud-danger: #E5484D;
-  /* Główny akcent (5%): Industrial Hazard Amber (#FF8A00)
-     Łatwa podmiana na #C4F82A (Spec-Ops Volt) lub #FF2E43 (Black Ops Crimson). */
-  --hud-accent: #FF8A00;
-  --hud-accent-hover: #FF9F29;
-  --hud-accent-text: #0D1014;
-  --hud-accent-soft: rgba(255, 138, 0, 0.14);
-  --hud-accent-border: rgba(255, 138, 0, 0.62);
-  --hud-chamfer-sm: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
-  --hud-chamfer-md: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
-  --hud-chamfer-btn: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-}
 
 .sr-only {
   position: absolute;

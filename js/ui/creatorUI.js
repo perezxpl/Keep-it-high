@@ -566,7 +566,7 @@ export function drawCreatorPreviewFrame(ui) {
   const floorScreenY = Math.min(ch - marginY - 4, (ch * 0.5) + 41 * creatorScale);
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(0, 229, 255, 0.06)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
   ctx.lineWidth = 1;
   const gridStep = 20;
   for (let gx = gridStep; gx < cw; gx += gridStep) {
