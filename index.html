@@ -66,10 +66,10 @@
       "./js/arenas/arena_train.js": "./js/arenas/arena_train.js?v=v390_uss_titan",
       "./js/arenas/index.js": "./js/arenas/index.js?v=v561_arena1_stage1",
       "./js/audio/index.js": "./js/audio/index.js?v=v9T_music_settings_fix",
-      "./js/audio/logic.js": "./js/audio/logic.js?v=v9T_music_settings_fix",
-      "./js/audio/music.js": "./js/audio/music.js?v=v9U_arena1_playlist",
+      "./js/audio/logic.js": "./js/audio/logic.js?v=v9V_simple_audio_sliders",
+      "./js/audio/music.js": "./js/audio/music.js?v=v9V_simple_audio_sliders",
       "./js/audio/samples.js": "./js/audio/samples.js?v=v9T_music_settings_fix",
-      "./js/audio/state.js": "./js/audio/state.js?v=v9U_arena1_playlist",
+      "./js/audio/state.js": "./js/audio/state.js?v=v9V_simple_audio_sliders",
       "./js/audio/synth.js": "./js/audio/synth.js?v=v9T_music_settings_fix",
       "./js/background.js": "./js/background.js?v=v134_striker_mobile_air_dash_flames_spread",
       "./js/bot.js": "./js/bot.js?v=v9m_mp_freeze_fix_and_dev_error_log",
@@ -216,8 +216,8 @@
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v9s_inline_svg_badges",
       "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9s_inline_svg_badges",
       "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v9u_shop_stage1",
-      "./js/ui/settingsUI.js": "./js/ui/settingsUI.js?v=v9T_music_settings_fix",
-      "./js/ui/uiState.js": "./js/ui/uiState.js?v=v9T_music_settings_fix",
+      "./js/ui/settingsUI.js": "./js/ui/settingsUI.js?v=v9V_simple_audio_sliders",
+      "./js/ui/uiState.js": "./js/ui/uiState.js?v=v9V_simple_audio_sliders",
       "./js/uiManager.js": "./js/uiManager.js?v=v9f_fix_menu_return_centering",
       "./js/weapons.js": "./js/weapons.js?v=v9T_music_settings_fix",
       "./js/weapons/armorBallistics.js": "./js/weapons/armorBallistics.js?v=v540_cod_killstreak_loadout_selector",
@@ -1018,19 +1018,8 @@
             <div class="tab-pane" id="tab-audio" style="display: none;">
               <div class="setting-row">
                 <div class="setting-label-col">
-                  <div class="setting-name">Głośność Główna (Master)</div>
-                  <div class="setting-desc">Ogólny poziom głośności wszystkich efektów</div>
-                </div>
-                <div class="setting-control-col">
-                  <input type="range" id="setting-master-vol" min="0" max="100" value="80" class="ui-slider">
-                  <span class="slider-val" id="val-master-vol">80%</span>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
                   <div class="setting-name">Efekty Dźwiękowe (SFX)</div>
-                  <div class="setting-desc">Dźwięki interfejsu, strzałów, eksplozji i kopnięć</div>
+                  <div class="setting-desc">Strzały, eksplozje, kroki i dźwięki interfejsu</div>
                 </div>
                 <div class="setting-control-col">
                   <input type="range" id="setting-sfx-vol" min="0" max="100" value="85" class="ui-slider">
@@ -1040,47 +1029,13 @@
 
               <div class="setting-row">
                 <div class="setting-label-col">
-                  <div class="setting-name">Muzyka w Menu</div>
-                  <div class="setting-desc">Podkład muzyczny w menu, lobby i zbrojowni</div>
+                  <div class="setting-name">Muzyka</div>
+                  <div class="setting-desc">Głośność muzyki w menu oraz na arenach</div>
                 </div>
                 <div class="setting-control-col">
                   <input type="range" id="setting-music-vol" min="0" max="100" value="55" class="ui-slider">
                   <span class="slider-val" id="val-music-vol">55%</span>
                 </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-label-col"><div class="setting-name">Muzyka w Bitwie (Areny)</div><div class="setting-desc">Podkład muzyczny w trakcie meczu (Arena 1 i kolejne)</div></div>
-                <div class="setting-control-col"><input type="range" id="setting-battle-music-vol" min="0" max="100" value="60" class="ui-slider"><span class="slider-val" id="val-battle-music-vol">60%</span></div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <div class="setting-name">Syrena Ostrzegawcza Kwasu</div>
-                  <div class="setting-desc">Dwutonowy sygnał ostrzegawczy w Arenie 2 (Sektor X)</div>
-                </div>
-                <div class="setting-control-col">
-                  <label class="ui-switch">
-                    <input type="checkbox" id="setting-acid-siren" checked>
-                    <span class="ui-slider-switch"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <div class="setting-name">Wycisz Wszystko (Mute All)</div>
-                  <div class="setting-desc">Całkowite wyciszenie generatora audio Web Audio API</div>
-                </div>
-                <div class="setting-control-col">
-                  <label class="ui-switch">
-                    <input type="checkbox" id="setting-mute-all">
-                    <span class="ui-slider-switch"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="setting-test-row">
-                <button id="btn-test-sound" class="ui-btn ui-btn-small ui-btn-secondary" type="button">Odtwórz Dźwięk Testowy</button>
               </div>
             </div>
 

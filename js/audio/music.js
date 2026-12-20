@@ -135,11 +135,8 @@ export function stopMenuMusicImmediate() {
   audioState.musicVoice = null;
 }
 
-function getTrackUserVolume(trackId) {
-  if (trackId === 'menu_music') {
-    return Math.max(0, Math.min(1, typeof audioState.musicVolume === 'number' ? audioState.musicVolume : 0.55));
-  }
-  return Math.max(0, Math.min(1, typeof audioState.battleMusicVolume === 'number' ? audioState.battleMusicVolume : 0.60));
+function getTrackUserVolume() {
+  return Math.max(0, Math.min(1, typeof audioState.musicVolume === 'number' ? audioState.musicVolume : 0.55));
 }
 
 /**

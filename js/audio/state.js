@@ -126,7 +126,6 @@ export const audioState = {
   masterVolume: 0.80,
   sfxVolume: 0.85,
   musicVolume: 0.55,
-  battleMusicVolume: 0.60,
   muted: false,
   acidSirenEnabled: true,
 

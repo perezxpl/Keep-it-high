@@ -4,7 +4,7 @@
 
 import { CONFIG } from '../config.js';
 import { normalizeActiveGameMode } from '../gameModes.js';
-import { playUiClick, playTestTone, syncAudioSettings } from '../audio/index.js';
+import { playUiClick, syncAudioSettings } from '../audio/index.js';
 import {
   deathmatchConfig,
   setDeathmatchMode,
@@ -151,11 +151,6 @@ export function syncFormControls(ui) {
     rowPlayerTeam.style.display = (ui.settings.deathmatchMode === 'FFA') ? 'none' : 'flex';
   }
 
-  const masterSlider = document.getElementById('setting-master-vol');
-  const masterVal = document.getElementById('val-master-vol');
-  if (masterSlider) masterSlider.value = ui.settings.masterVolume;
-  if (masterVal) masterVal.textContent = `${ui.settings.masterVolume}%`;
-
   const sfxSlider = document.getElementById('setting-sfx-vol');
   const sfxVal = document.getElementById('val-sfx-vol');
   if (sfxSlider) sfxSlider.value = ui.settings.sfxVolume;
@@ -166,18 +161,6 @@ export function syncFormControls(ui) {
   const musicVol = (typeof ui.settings.musicVolume === 'number') ? ui.settings.musicVolume : 55;
   if (musicSlider) musicSlider.value = musicVol;
   if (musicVal) musicVal.textContent = `${musicVol}%`;
-
-  const battleMusicSlider = document.getElementById('setting-battle-music-vol');
-  const battleMusicVal = document.getElementById('val-battle-music-vol');
-  const battleMusicVol = (typeof ui.settings.battleMusicVolume === 'number') ? ui.settings.battleMusicVolume : 60;
-  if (battleMusicSlider) battleMusicSlider.value = battleMusicVol;
-  if (battleMusicVal) battleMusicVal.textContent = `${battleMusicVol}%`;
-
-  const sirenToggle = document.getElementById('setting-acid-siren');
-  if (sirenToggle) sirenToggle.checked = !!ui.settings.acidSiren;
-
-  const muteToggle = document.getElementById('setting-mute-all');
-  if (muteToggle) muteToggle.checked = !!ui.settings.muteAll;
 
   const goreToggle = document.getElementById('setting-gore-enabled');
   if (goreToggle) goreToggle.checked = !!ui.settings.goreEnabled;
@@ -319,10 +302,8 @@ export function bindSettingsDOM(ui) {
     slider.addEventListener('change', () => saveSettings(ui));
   };
 
-  bindVolumeSlider('setting-master-vol', 'val-master-vol', 'masterVolume');
   bindVolumeSlider('setting-sfx-vol', 'val-sfx-vol', 'sfxVolume');
   bindVolumeSlider('setting-music-vol', 'val-music-vol', 'musicVolume');
-  bindVolumeSlider('setting-battle-music-vol', 'val-battle-music-vol', 'battleMusicVolume');
 
   const bindCheckboxSetting = (elId, settingKey) => {
     const el = document.getElementById(elId);
@@ -334,16 +315,6 @@ export function bindSettingsDOM(ui) {
       applySettings(ui);
     });
   };
-
-  bindCheckboxSetting('setting-acid-siren', 'acidSiren');
-  bindCheckboxSetting('setting-mute-all', 'muteAll');
-
-  const testSoundBtn = document.getElementById('btn-test-sound');
-  if (testSoundBtn) {
-    testSoundBtn.addEventListener('click', () => {
-      playTestTone();
-    });
-  }
 
   bindCheckboxSetting('setting-gore-enabled', 'goreEnabled');
   bindCheckboxSetting('setting-screen-shake', 'screenShake');
