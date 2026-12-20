@@ -122,9 +122,9 @@
       "type": "mp3_oneshot",
       "profile": "ui",
       "durationSeconds": 0.5,
-      "promptInfluence": 0.65,
+      "promptInfluence": 0.68,
       "loop": false,
-      "prompt": "Single sharp military tactical countdown beep tick, short clean high-contrast digital radio tone, dry studio UI sound effect, no echo, no music"
+      "prompt": "Single low-pitched heavy mechanical tactical watch clock tick, dry muted metallic gear click with subtle wooden body thock, calm precise military stopwatch sound, close-mic studio foley, no high beep, no siren, no echo, no music"
     },
     {
       "id": "ui_countdown_go",
@@ -134,10 +134,10 @@
       "targetFile": "ui_countdown_go.mp3",
       "type": "mp3_oneshot",
       "profile": "ui",
-      "durationSeconds": 0.9,
-      "promptInfluence": 0.62,
+      "durationSeconds": 0.8,
+      "promptInfluence": 0.65,
       "loop": false,
-      "prompt": "Bold tactical match start GO signal horn beep, energetic double-layered clean military klaxon pulse with crisp attack, dry UI SFX, no voice, no music"
+      "prompt": "Subtle tactical military FPS round start confirmation sound inspired by Counter-Strike, crisp quick rifle bolt safety click paired with a tight muffled double-chirp radio squelch lock, clean understated studio foley, no horn, no klaxon, no siren, no loud beep, no voice, no music"
     },
     {
       "id": "ui_match_victory",

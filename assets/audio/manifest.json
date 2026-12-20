@@ -249,12 +249,12 @@
     "ui_test_tone": "ui_test_tone.mp3",
     "ui_countdown_tick": {
       "src": "ui_countdown_tick.mp3",
-      "volume": 0.62,
+      "volume": 0.85,
       "pitchJitter": 0.0
     },
     "ui_countdown_go": {
       "src": "ui_countdown_go.mp3",
-      "volume": 0.68,
+      "volume": 0.88,
       "pitchJitter": 0.0
     },
     "ui_match_victory": {

@@ -353,7 +353,7 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
     if (secFloor >= 1 && secFloor <= 3 && !deathmatchState.countdownBeeps[secFloor]) {
       deathmatchState.countdownBeeps[secFloor] = true;
       try {
-        playSound('ui_countdown_tick', { pitch: 0.95 + (3 - secFloor) * 0.15 });
+        playSound('ui_countdown_tick', { pitch: secFloor === 1 ? 1.0 : 0.94 });
       } catch (_) {}
     }
 
