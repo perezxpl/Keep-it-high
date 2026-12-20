@@ -65,12 +65,12 @@
       "./js/arenas/arena5/renderer.js": "./js/arenas/arena5/renderer.js?v=v545_unified_overscroll_mask_frame",
       "./js/arenas/arena_train.js": "./js/arenas/arena_train.js?v=v390_uss_titan",
       "./js/arenas/index.js": "./js/arenas/index.js?v=v561_arena1_stage1",
-      "./js/audio/index.js": "./js/audio/index.js?v=v517_tactical_menu_music",
-      "./js/audio/logic.js": "./js/audio/logic.js?v=v530_subtle_death_drop",
-      "./js/audio/music.js": "./js/audio/music.js?v=v517_tactical_menu_music",
-      "./js/audio/samples.js": "./js/audio/samples.js?v=v517_tactical_menu_music",
-      "./js/audio/state.js": "./js/audio/state.js?v=v541_arena3_warship_mortar_unified_arc",
-      "./js/audio/synth.js": "./js/audio/synth.js?v=v541_arena3_warship_mortar_unified_arc",
+      "./js/audio/index.js": "./js/audio/index.js?v=v9T_music_settings_fix",
+      "./js/audio/logic.js": "./js/audio/logic.js?v=v9T_music_settings_fix",
+      "./js/audio/music.js": "./js/audio/music.js?v=v9T_music_settings_fix",
+      "./js/audio/samples.js": "./js/audio/samples.js?v=v9T_music_settings_fix",
+      "./js/audio/state.js": "./js/audio/state.js?v=v9T_music_settings_fix",
+      "./js/audio/synth.js": "./js/audio/synth.js?v=v9T_music_settings_fix",
       "./js/background.js": "./js/background.js?v=v134_striker_mobile_air_dash_flames_spread",
       "./js/bot.js": "./js/bot.js?v=v9m_mp_freeze_fix_and_dev_error_log",
       "./js/botCombat.js": "./js/botCombat.js?v=v607_bot_chimney_gap_cross_corner_fix",
@@ -134,7 +134,7 @@
       "./js/loadout/logic.js": "./js/loadout/logic.js?v=v603_tactical_flare_vtol",
       "./js/loadout/state.js": "./js/loadout/state.js?v=v9a2_gender_ui",
       "./js/loadout/weaponPreviews.js": "./js/loadout/weaponPreviews.js?v=v515_minigun_hd_sprite_and_ammo_belt",
-      "./js/main.js": "./js/main.js?v=v9m_mp_freeze_fix_and_dev_error_log",
+      "./js/main.js": "./js/main.js?v=v9T_music_settings_fix",
       "./js/menuShowcase.js": "./js/menuShowcase.js?v=v614_arena2_steel_gantries",
       "./js/menuFight/index.js": "./js/menuFight/index.js?v=v514_minigun_360_straight_heat_smoke",
       "./js/menuFight/logic.js": "./js/menuFight/logic.js?v=v9i_menu_declutter_dev_reset",
@@ -216,8 +216,10 @@
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v9s_inline_svg_badges",
       "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9s_inline_svg_badges",
       "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v9u_shop_stage1",
+      "./js/ui/settingsUI.js": "./js/ui/settingsUI.js?v=v9T_music_settings_fix",
+      "./js/ui/uiState.js": "./js/ui/uiState.js?v=v9T_music_settings_fix",
       "./js/uiManager.js": "./js/uiManager.js?v=v9f_fix_menu_return_centering",
-      "./js/weapons.js": "./js/weapons.js?v=v604_melee_turn_vtol_drone_chimney_fix",
+      "./js/weapons.js": "./js/weapons.js?v=v9T_music_settings_fix",
       "./js/weapons/armorBallistics.js": "./js/weapons/armorBallistics.js?v=v540_cod_killstreak_loadout_selector",
       "./js/weapons/bulletRenderer.js": "./js/weapons/bulletRenderer.js?v=v584_sleek_supersonic_needles",
       "./js/weapons/flamethrower.js": "./js/weapons/flamethrower.js?v=v531_weapon_swap_prompt_and_a2_fixes",
@@ -1039,12 +1041,16 @@
               <div class="setting-row">
                 <div class="setting-label-col">
                   <div class="setting-name">Muzyka w Menu</div>
-                  <div class="setting-desc">Taktyczny podkład muzyczny w menu, lobby i zbrojowni</div>
+                  <div class="setting-desc">Podkład muzyczny w menu, lobby i zbrojowni</div>
                 </div>
                 <div class="setting-control-col">
                   <input type="range" id="setting-music-vol" min="0" max="100" value="55" class="ui-slider">
                   <span class="slider-val" id="val-music-vol">55%</span>
                 </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label-col"><div class="setting-name">Muzyka w Bitwie (Areny)</div><div class="setting-desc">Podkład muzyczny w trakcie meczu (Arena 1 i kolejne)</div></div>
+                <div class="setting-control-col"><input type="range" id="setting-battle-music-vol" min="0" max="100" value="60" class="ui-slider"><span class="slider-val" id="val-battle-music-vol">60%</span></div>
               </div>
 
               <div class="setting-row">
@@ -1474,6 +1480,6 @@
       window.Image = TrackedImage;
     })();
   </script>
-  <script type="module" src="./js/main.js?v=v9m_mp_freeze_fix_and_dev_error_log"></script>
+  <script type="module" src="./js/main.js?v=v9T_music_settings_fix"></script>
 </body>
 </html>

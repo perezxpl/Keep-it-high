@@ -109,6 +109,13 @@ export function stopMenuMusicImmediate() {
   audioState.musicVoice = null;
 }
 
+function getTrackUserVolume(trackId) {
+  if (trackId === 'menu_music') {
+    return Math.max(0, Math.min(1, typeof audioState.musicVolume === 'number' ? audioState.musicVolume : 0.55));
+  }
+  return Math.max(0, Math.min(1, typeof audioState.battleMusicVolume === 'number' ? audioState.battleMusicVolume : 0.60));
+}
+
 /**
  * Aktualizuje stan i płynne przejścia (fade-in / fade-out) muzyki menu oraz aren co klatkę.
  */
@@ -117,10 +124,10 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
   const musicBus = audioState.musicGain;
   if (!ctx || ctx.state !== 'running' || !musicBus) return;
 
-  const canPlayAudio = !audioState.muted
-    && audioState.hasUserGesture
-    && (audioState.musicVolume || 0) > 0.001;
-  const desiredTrackId = canPlayAudio ? resolveDesiredMusicTrackId(currentGameState, activeArenaId) : null;
+  const canPlayAudio = !audioState.muted && audioState.hasUserGesture;
+  const candidateTrackId = canPlayAudio ? resolveDesiredMusicTrackId(currentGameState, activeArenaId) : null;
+  const trackVol = candidateTrackId ? getTrackUserVolume(candidateTrackId) : 0;
+  const desiredTrackId = (candidateTrackId && trackVol > 0.001) ? candidateTrackId : null;
   const def = desiredTrackId ? SOUND_CATALOG[desiredTrackId] : null;
 
   const voice = audioState.musicVoice;
@@ -141,17 +148,17 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
     return;
   }
 
-  // Jeśli głos dla tej samej ścieżki już gra -> przywróć z fade-out lub dostosuj głośność (np. pauza)
+  // Jeśli głos dla tej samej ścieżki już gra -> przywróć z fade-out lub dostosuj głośność (np. pauza / suwak)
   if (voice) {
     const pauseDuck = (currentGameState === 'PAUSED' && desiredTrackId !== 'menu_music') ? 0.55 : 1.0;
-    const targetGain = Math.max(0.0001, def.volume * (voice.entryVolume || 1.0) * pauseDuck);
-    if (voice.fadingOut || Math.abs((voice.targetGain || 0) - targetGain) > 0.01) {
+    const targetGain = Math.max(0.0001, def.volume * (voice.entryVolume || 1.0) * trackVol * pauseDuck);
+    if (voice.fadingOut || Math.abs((voice.targetGain || 0) - targetGain) > 0.004) {
       voice.fadingOut = false;
       voice.fadeOutTimer = 0;
       voice.targetGain = targetGain;
       voice.fadeGain.gain.cancelScheduledValues(now);
       voice.fadeGain.gain.setValueAtTime(Math.max(0.0001, voice.fadeGain.gain.value), now);
-      voice.fadeGain.gain.setTargetAtTime(targetGain, now, 0.28);
+      voice.fadeGain.gain.setTargetAtTime(targetGain, now, 0.12);
     }
     return;
   }
@@ -174,7 +181,7 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
   const fadeGain = ctx.createGain();
   const entryVol = (typeof sample.entry?.volume === 'number') ? sample.entry.volume : 1.0;
   const pauseDuck = (currentGameState === 'PAUSED' && desiredTrackId !== 'menu_music') ? 0.55 : 1.0;
-  const targetGain = Math.max(0.0001, def.volume * entryVol * pauseDuck);
+  const targetGain = Math.max(0.0001, def.volume * entryVol * trackVol * pauseDuck);
 
   fadeGain.gain.setValueAtTime(0.0001, now);
   fadeGain.gain.setTargetAtTime(targetGain, now, 0.35);

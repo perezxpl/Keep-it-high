@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   masterVolume: 80,
   sfxVolume: 85,
   musicVolume: 55,
+  battleMusicVolume: 60,
   acidSiren: true,
   muteAll: false,
 

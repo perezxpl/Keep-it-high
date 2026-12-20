@@ -31,7 +31,8 @@ function applyGainLevels() {
     audioState.uiGain.gain.setValueAtTime(sfxVal, now);
   }
   if (audioState.musicGain) {
-    audioState.musicGain.gain.setValueAtTime(musicVal, now);
+    // Indywidualne suwaki menu/bitwy aplikowane sa w music.js (niezalezne sterowanie).
+    audioState.musicGain.gain.setValueAtTime(1.0, now);
   }
 }
 
@@ -196,6 +197,9 @@ export function syncAudioSettings(settings) {
   }
   if (typeof settings.musicVolume === 'number') {
     audioState.musicVolume = Math.max(0, Math.min(1, settings.musicVolume / 100));
+  }
+  if (typeof settings.battleMusicVolume === 'number') {
+    audioState.battleMusicVolume = Math.max(0, Math.min(1, settings.battleMusicVolume / 100));
   }
   if (typeof settings.muteAll === 'boolean') {
     audioState.muted = settings.muteAll;

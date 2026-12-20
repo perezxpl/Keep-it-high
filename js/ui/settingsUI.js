@@ -167,6 +167,12 @@ export function syncFormControls(ui) {
   if (musicSlider) musicSlider.value = musicVol;
   if (musicVal) musicVal.textContent = `${musicVol}%`;
 
+  const battleMusicSlider = document.getElementById('setting-battle-music-vol');
+  const battleMusicVal = document.getElementById('val-battle-music-vol');
+  const battleMusicVol = (typeof ui.settings.battleMusicVolume === 'number') ? ui.settings.battleMusicVolume : 60;
+  if (battleMusicSlider) battleMusicSlider.value = battleMusicVol;
+  if (battleMusicVal) battleMusicVal.textContent = `${battleMusicVol}%`;
+
   const sirenToggle = document.getElementById('setting-acid-siren');
   if (sirenToggle) sirenToggle.checked = !!ui.settings.acidSiren;
 
@@ -316,6 +322,7 @@ export function bindSettingsDOM(ui) {
   bindVolumeSlider('setting-master-vol', 'val-master-vol', 'masterVolume');
   bindVolumeSlider('setting-sfx-vol', 'val-sfx-vol', 'sfxVolume');
   bindVolumeSlider('setting-music-vol', 'val-music-vol', 'musicVolume');
+  bindVolumeSlider('setting-battle-music-vol', 'val-battle-music-vol', 'battleMusicVolume');
 
   const bindCheckboxSetting = (elId, settingKey) => {
     const el = document.getElementById(elId);
