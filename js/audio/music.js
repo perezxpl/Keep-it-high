@@ -78,10 +78,41 @@ function getSeamlessMusicBuffer(ctx, srcBuffer, loopStartSec, loopEndSec) {
 const ARENA_PLAYLISTS = {
   arena1: ['arena1_music', 'arena1_music_2']
 };
+const ARENA1_TRACK_INDEX_STORAGE_KEY = 'keep_it_high_arena1_track_idx';
+
+function readStoredArena1TrackIndex() {
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
+      const raw = Number.parseInt(localStorage.getItem(ARENA1_TRACK_INDEX_STORAGE_KEY) || '0', 10);
+      if (Number.isFinite(raw) && raw >= 0) {
+        return raw % ARENA_PLAYLISTS.arena1.length;
+      }
+    }
+  } catch (_) {}
+  return 0;
+}
+
+function writeStoredArena1TrackIndex(idx) {
+  const safeIdx = ((idx % ARENA_PLAYLISTS.arena1.length) + ARENA_PLAYLISTS.arena1.length) % ARENA_PLAYLISTS.arena1.length;
+  playlistState.arena1Index = safeIdx;
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+      localStorage.setItem(ARENA1_TRACK_INDEX_STORAGE_KEY, String(safeIdx));
+    }
+  } catch (_) {}
+  return safeIdx;
+}
 
 const playlistState = {
-  arena1Index: 0
+  arena1Index: readStoredArena1TrackIndex()
 };
+
+function advancePlaylistFromTrack(trackId, playlist) {
+  if (!Array.isArray(playlist) || playlist.length <= 1) return;
+  const currentIdx = playlist.indexOf(trackId);
+  const baseIdx = currentIdx >= 0 ? currentIdx : playlistState.arena1Index;
+  writeStoredArena1TrackIndex((baseIdx + 1) % playlist.length);
+}
 
 function isArena1Id(rawId) {
   if (!rawId) return false;
@@ -139,6 +170,19 @@ function getTrackUserVolume() {
   return Math.max(0, Math.min(1, typeof audioState.musicVolume === 'number' ? audioState.musicVolume : 0.55));
 }
 
+function finishPlaylistVoiceAndAdvance(voiceRecord, playlist) {
+  if (!voiceRecord || voiceRecord.stopped || audioState.musicVoice !== voiceRecord) return;
+  voiceRecord.stopped = true;
+  if (voiceRecord.source) {
+    voiceRecord.source.onended = null;
+  }
+  try { voiceRecord.source?.stop?.(); } catch (_) {}
+  try { voiceRecord.source?.disconnect?.(); } catch (_) {}
+  try { voiceRecord.fadeGain?.disconnect?.(); } catch (_) {}
+  advancePlaylistFromTrack(voiceRecord.trackId, playlist || voiceRecord.playlist);
+  audioState.musicVoice = null;
+}
+
 /**
  * Aktualizuje stan i płynne przejścia (fade-in / fade-out) muzyki menu oraz playlist aren co klatkę.
  */
@@ -172,44 +216,78 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
       voice.fadeGain.gain.setTargetAtTime(0.0001, now, 0.14);
     }
     if (voice.fadeOutTimer >= 0.60) {
+      // Przy wyjściu z areny po odsłuchaniu fragmentu (> 8 s) kolejna wizyta odpali już następny utwór
+      if (Array.isArray(voice.playlist) && voice.playlist.length > 1 && (voice.elapsedSec || 0) >= 8.0) {
+        advancePlaylistFromTrack(voice.trackId, voice.playlist);
+      }
       stopMenuMusicImmediate();
     }
     return;
   }
 
-  // Jeśli głos dla tej samej ścieżki / playlisty już gra -> dostosuj głośność (pauza / suwak) i pobierz następny utwór w tle
+  // Jeśli głos dla tej samej ścieżki / playlisty już gra -> kontroluj koniec utworu, głośność i prefetch
   if (voice) {
+    voice.elapsedSec = (voice.elapsedSec || 0) + dt;
     if (plan.nextTrackId) {
       getReadySampleForSound(plan.nextTrackId);
     }
+
+    // Dual guard końca utworu (działa nawet jeśli przeglądarka / WebView pominie zdarzenie onended)
+    if (Array.isArray(voice.playlist) && voice.playlist.length > 1 && typeof voice.endTime === 'number') {
+      if (now >= voice.endTime) {
+        finishPlaylistVoiceAndAdvance(voice, voice.playlist);
+        return;
+      }
+    }
+
     const pauseDuck = (currentGameState === 'PAUSED' && voice.trackId !== 'menu_music') ? 0.55 : 1.0;
     const activeDef = SOUND_CATALOG[voice.trackId] || def;
-    const targetGain = Math.max(0.0001, activeDef.volume * (voice.entryVolume || 1.0) * getTrackUserVolume(voice.trackId) * pauseDuck);
+    const nearEndFade = (Array.isArray(voice.playlist) && voice.playlist.length > 1 && typeof voice.endTime === 'number' && now >= voice.endTime - 0.8)
+      ? Math.max(0.0001, (voice.endTime - now) / 0.8)
+      : 1.0;
+    const targetGain = Math.max(0.0001, activeDef.volume * (voice.entryVolume || 1.0) * getTrackUserVolume(voice.trackId) * pauseDuck * nearEndFade);
     if (voice.fadingOut || Math.abs((voice.targetGain || 0) - targetGain) > 0.004) {
       voice.fadingOut = false;
       voice.fadeOutTimer = 0;
       voice.targetGain = targetGain;
       voice.fadeGain.gain.cancelScheduledValues(now);
       voice.fadeGain.gain.setValueAtTime(Math.max(0.0001, voice.fadeGain.gain.value), now);
-      voice.fadeGain.gain.setTargetAtTime(targetGain, now, 0.12);
+      voice.fadeGain.gain.setTargetAtTime(targetGain, now, nearEndFade < 1.0 ? 0.08 : 0.12);
     }
     return;
   }
 
-  // Pobierz gotowy zdekodowany bufor wybranej ścieżki (albo zainicjuj pobieranie w tle)
-  const sample = getReadySampleForSound(desiredTrackId);
+  // Pobierz gotowy zdekodowany bufor wybranej ścieżki (z fallbackiem na inny gotowy utwór z playlisty przy błędzie pobierania)
+  let chosenTrackId = desiredTrackId;
+  let sample = getReadySampleForSound(chosenTrackId);
   if (!sample || !sample.buffer) {
     if (plan.nextTrackId) {
-      getReadySampleForSound(plan.nextTrackId);
+      const nextSample = getReadySampleForSound(plan.nextTrackId);
+      const primaryEntry = audioState.manifestOverrides.get(desiredTrackId);
+      const primaryFailed = primaryEntry && Array.isArray(primaryEntry.urls)
+        && primaryEntry.urls.length > 0
+        && primaryEntry.urls.every((u) => audioState.failedUrls.has(u));
+      if (primaryFailed && nextSample && nextSample.buffer) {
+        chosenTrackId = plan.nextTrackId;
+        sample = nextSample;
+      } else {
+        return;
+      }
+    } else {
+      return;
     }
-    return;
   }
 
   // Wstępne pobieranie kolejnego utworu z playlisty, żeby nie było ciszy przy przejściu
-  if (plan.nextTrackId) {
-    getReadySampleForSound(plan.nextTrackId);
+  if (plan.playlist && plan.playlist.length > 1) {
+    const cIdx = plan.playlist.indexOf(chosenTrackId);
+    const prefetchId = plan.playlist[(Math.max(0, cIdx) + 1) % plan.playlist.length];
+    if (prefetchId && prefetchId !== chosenTrackId) {
+      getReadySampleForSound(prefetchId);
+    }
   }
 
+  const chosenDef = SOUND_CATALOG[chosenTrackId] || def;
   const isMultiTrackPlaylist = !!(plan.playlist && plan.playlist.length > 1);
   const srcBuffer = isMultiTrackPlaylist
     ? sample.buffer
@@ -221,8 +299,8 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
 
   const fadeGain = ctx.createGain();
   const entryVol = (typeof sample.entry?.volume === 'number') ? sample.entry.volume : 1.0;
-  const pauseDuck = (currentGameState === 'PAUSED' && desiredTrackId !== 'menu_music') ? 0.55 : 1.0;
-  const targetGain = Math.max(0.0001, def.volume * entryVol * trackVol * pauseDuck);
+  const pauseDuck = (currentGameState === 'PAUSED' && chosenTrackId !== 'menu_music') ? 0.55 : 1.0;
+  const targetGain = Math.max(0.0001, chosenDef.volume * entryVol * trackVol * pauseDuck);
 
   fadeGain.gain.setValueAtTime(0.0001, now);
   fadeGain.gain.setTargetAtTime(targetGain, now, 0.35);
@@ -230,12 +308,21 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
   src.connect(fadeGain);
   fadeGain.connect(musicBus);
 
+  const rawDur = (typeof srcBuffer?.duration === 'number' && srcBuffer.duration > 0) ? srcBuffer.duration : 0;
+  const configuredEnd = (typeof sample.entry?.loopEnd === 'number' && sample.entry.loopEnd > 1)
+    ? sample.entry.loopEnd
+    : rawDur;
+  const effectiveDur = rawDur > 0 ? Math.min(rawDur, configuredEnd) : configuredEnd;
+
   const voiceRecord = {
-    trackId: desiredTrackId,
+    trackId: chosenTrackId,
+    playlist: isMultiTrackPlaylist ? plan.playlist : null,
     source: src,
     fadeGain,
     entryVolume: entryVol,
     targetGain,
+    endTime: isMultiTrackPlaylist && effectiveDur > 0 ? (now + effectiveDur) : null,
+    elapsedSec: 0,
     fadingOut: false,
     fadeOutTimer: 0,
     stopped: false
@@ -243,11 +330,8 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
 
   if (isMultiTrackPlaylist) {
     src.onended = () => {
-      if (voiceRecord.stopped || audioState.musicVoice !== voiceRecord || voiceRecord.fadingOut) return;
-      try { src.disconnect(); } catch (_) {}
-      try { fadeGain.disconnect(); } catch (_) {}
-      playlistState.arena1Index = (playlistState.arena1Index + 1) % plan.playlist.length;
-      audioState.musicVoice = null;
+      if (voiceRecord.fadingOut) return;
+      finishPlaylistVoiceAndAdvance(voiceRecord, plan.playlist);
     };
   }
 
