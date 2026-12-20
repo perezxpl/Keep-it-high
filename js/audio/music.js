@@ -76,78 +76,82 @@ function getSeamlessMusicBuffer(ctx, srcBuffer, loopStartSec, loopEndSec) {
 }
 
 const ARENA_PLAYLISTS = {
-  arena1: ['arena1_music', 'arena1_music_2']
+  arena1: ['arena1_music', 'arena1_music_2'],
+  arena2: ['arena2_music', 'arena2_music_2']
 };
-const ARENA1_TRACK_INDEX_STORAGE_KEY = 'keep_it_high_arena1_track_idx';
 
-function readStoredArena1TrackIndex() {
+function getPlaylistStorageKey(groupKey) {
+  return `keep_it_high_${groupKey}_track_idx`;
+}
+
+function readStoredTrackIndex(groupKey, length) {
+  if (!length) return 0;
   try {
     if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
-      const raw = Number.parseInt(localStorage.getItem(ARENA1_TRACK_INDEX_STORAGE_KEY) || '0', 10);
+      const raw = Number.parseInt(localStorage.getItem(getPlaylistStorageKey(groupKey)) || '0', 10);
       if (Number.isFinite(raw) && raw >= 0) {
-        return raw % ARENA_PLAYLISTS.arena1.length;
+        return raw % length;
       }
     }
   } catch (_) {}
   return 0;
 }
 
-function writeStoredArena1TrackIndex(idx) {
-  const safeIdx = ((idx % ARENA_PLAYLISTS.arena1.length) + ARENA_PLAYLISTS.arena1.length) % ARENA_PLAYLISTS.arena1.length;
-  playlistState.arena1Index = safeIdx;
+const playlistIndices = {
+  arena1: readStoredTrackIndex('arena1', ARENA_PLAYLISTS.arena1.length),
+  arena2: readStoredTrackIndex('arena2', ARENA_PLAYLISTS.arena2.length)
+};
+
+function writeStoredTrackIndex(groupKey, idx, length) {
+  if (!groupKey || !length) return 0;
+  const safeIdx = ((idx % length) + length) % length;
+  playlistIndices[groupKey] = safeIdx;
   try {
     if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-      localStorage.setItem(ARENA1_TRACK_INDEX_STORAGE_KEY, String(safeIdx));
+      localStorage.setItem(getPlaylistStorageKey(groupKey), String(safeIdx));
     }
   } catch (_) {}
   return safeIdx;
 }
 
-const playlistState = {
-  arena1Index: readStoredArena1TrackIndex()
-};
-
-function advancePlaylistFromTrack(trackId, playlist) {
-  if (!Array.isArray(playlist) || playlist.length <= 1) return;
+function advancePlaylistFromTrack(groupKey, trackId, playlist) {
+  if (!groupKey || !Array.isArray(playlist) || playlist.length <= 1) return;
   const currentIdx = playlist.indexOf(trackId);
-  const baseIdx = currentIdx >= 0 ? currentIdx : playlistState.arena1Index;
-  writeStoredArena1TrackIndex((baseIdx + 1) % playlist.length);
+  const baseIdx = currentIdx >= 0 ? currentIdx : (playlistIndices[groupKey] || 0);
+  writeStoredTrackIndex(groupKey, (baseIdx + 1) % playlist.length, playlist.length);
 }
 
-function isArena1Id(rawId) {
-  if (!rawId) return false;
+function resolveArenaPlaylistKey(rawId) {
+  if (!rawId) return null;
   const cleaned = String(rawId).trim().toLowerCase().replace(/[-_]/g, '');
-  return cleaned === '1'
-    || cleaned === 'arena1'
-    || cleaned === 'hallelujah'
-    || cleaned === 'hallelujahmountains'
-    || cleaned === 'goryalleluja'
-    || cleaned === 'alleluja';
-}
-
-function getPlaylistForArena(activeArenaId) {
-  const resolvedArenaId = activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : null);
-  if (isArena1Id(resolvedArenaId)) {
-    return ARENA_PLAYLISTS.arena1;
+  if (cleaned === '1' || cleaned === 'arena1' || cleaned === 'hallelujah' || cleaned === 'hallelujahmountains' || cleaned === 'goryalleluja' || cleaned === 'alleluja') {
+    return 'arena1';
+  }
+  if (cleaned === '2' || cleaned === 'arena2' || cleaned === 'pandora' || cleaned === 'arena2pandora' || cleaned === 'cyber' || cleaned === 'cyberstadium' || cleaned === 'sectorx' || cleaned === 'sektorx' || cleaned === 'arena2sectorx') {
+    return 'arena2';
   }
   return null;
 }
 
 function resolveDesiredMusicPlan(gameState = audioState.gameState, activeArenaId = null) {
   if (shouldPlayMenuMusic(gameState)) {
-    return { trackId: 'menu_music', playlist: null, nextTrackId: null };
+    return { groupKey: null, trackId: 'menu_music', playlist: null, nextTrackId: null };
   }
-  const playlist = getPlaylistForArena(activeArenaId);
+  const resolvedArenaId = activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : null);
+  const groupKey = resolveArenaPlaylistKey(resolvedArenaId);
+  const playlist = groupKey ? ARENA_PLAYLISTS[groupKey] : null;
   if (playlist && playlist.length > 0) {
-    const idx = ((playlistState.arena1Index % playlist.length) + playlist.length) % playlist.length;
+    const rawIdx = playlistIndices[groupKey] || 0;
+    const idx = ((rawIdx % playlist.length) + playlist.length) % playlist.length;
     const nextIdx = (idx + 1) % playlist.length;
     return {
+      groupKey,
       trackId: playlist[idx],
       playlist,
       nextTrackId: playlist.length > 1 ? playlist[nextIdx] : null
     };
   }
-  return { trackId: null, playlist: null, nextTrackId: null };
+  return { groupKey: null, trackId: null, playlist: null, nextTrackId: null };
 }
 
 /**
@@ -179,7 +183,7 @@ function finishPlaylistVoiceAndAdvance(voiceRecord, playlist) {
   try { voiceRecord.source?.stop?.(); } catch (_) {}
   try { voiceRecord.source?.disconnect?.(); } catch (_) {}
   try { voiceRecord.fadeGain?.disconnect?.(); } catch (_) {}
-  advancePlaylistFromTrack(voiceRecord.trackId, playlist || voiceRecord.playlist);
+  advancePlaylistFromTrack(voiceRecord.groupKey, voiceRecord.trackId, playlist || voiceRecord.playlist);
   audioState.musicVoice = null;
 }
 
@@ -218,7 +222,7 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
     if (voice.fadeOutTimer >= 0.60) {
       // Przy wyjściu z areny po odsłuchaniu fragmentu (> 8 s) kolejna wizyta odpali już następny utwór
       if (Array.isArray(voice.playlist) && voice.playlist.length > 1 && (voice.elapsedSec || 0) >= 8.0) {
-        advancePlaylistFromTrack(voice.trackId, voice.playlist);
+        advancePlaylistFromTrack(voice.groupKey, voice.trackId, voice.playlist);
       }
       stopMenuMusicImmediate();
     }
@@ -315,6 +319,7 @@ export function updateMenuMusic(dt = 1 / 60, currentGameState = audioState.gameS
   const effectiveDur = rawDur > 0 ? Math.min(rawDur, configuredEnd) : configuredEnd;
 
   const voiceRecord = {
+    groupKey: isMultiTrackPlaylist ? plan.groupKey : null,
     trackId: chosenTrackId,
     playlist: isMultiTrackPlaylist ? plan.playlist : null,
     source: src,

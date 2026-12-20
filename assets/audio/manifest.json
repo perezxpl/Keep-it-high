@@ -289,6 +289,22 @@
       "loopStart": 0,
       "loopEnd": 175.0,
       "preload": false
+    },
+    "arena2_music": {
+      "src": "arena2_music.mp3",
+      "volume": 1.0,
+      "loop": false,
+      "loopStart": 0,
+      "loopEnd": 165.5,
+      "preload": false
+    },
+    "arena2_music_2": {
+      "src": "arena2_music_2.mp3",
+      "volume": 1.0,
+      "loop": false,
+      "loopStart": 0,
+      "loopEnd": 174.9,
+      "preload": false
     }
   }
 }

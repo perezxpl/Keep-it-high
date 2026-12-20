@@ -3,7 +3,7 @@
 // =============================================================================
 
 export const AUDIO_CONFIG = {
-  MANIFEST_URL: './assets/audio/manifest.json?v=v9X_tactical_countdown',
+  MANIFEST_URL: './assets/audio/manifest.json?v=v9Y_arena2_playlist',
   DEFAULT_BASE_PATH: './assets/audio/',
   ENABLE_GAMEPLAY_SYNTH: false,
   ENABLE_UI_SYNTH_FALLBACK: true,
@@ -102,7 +102,9 @@ export const SOUND_CATALOG = {
   // --- Muzyka Menu / Lobby oraz Aren ---
   menu_music: { bus: 'music', volume: 0.85, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: true },
   arena1_music: { bus: 'music', volume: 0.52, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: false },
-  arena1_music_2: { bus: 'music', volume: 0.52, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: false }
+  arena1_music_2: { bus: 'music', volume: 0.52, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: false },
+  arena2_music: { bus: 'music', volume: 0.52, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: false },
+  arena2_music_2: { bus: 'music', volume: 0.52, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: false }
 };
 
 /**
