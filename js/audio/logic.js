@@ -820,6 +820,6 @@ export function updateAudio(dt = 1 / 60, context = {}) {
     }
   }
 
-  // Taktyczna muzyka menu z plynnym fade-in / fade-out i bezszwowa petla
-  updateMenuMusic(dt, currentGameState);
+  // Taktyczna muzyka menu oraz aren z plynnym fade-in / fade-out i bezszwowa petla
+  updateMenuMusic(dt, currentGameState, context.activeArenaId);
 }

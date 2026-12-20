@@ -3,7 +3,7 @@
 // =============================================================================
 
 export const AUDIO_CONFIG = {
-  MANIFEST_URL: './assets/audio/manifest.json?v=v9R_menu_music_1',
+  MANIFEST_URL: './assets/audio/manifest.json?v=v9S_arena1_music_1',
   DEFAULT_BASE_PATH: './assets/audio/',
   ENABLE_GAMEPLAY_SYNTH: false,
   ENABLE_UI_SYNTH_FALLBACK: true,
@@ -99,8 +99,9 @@ export const SOUND_CATALOG = {
   ui_match_victory: { bus: 'ui', volume: 0.50, pitchJitter: 0.0, cooldownMs: 500, spatial: false, allowInAnyState: true },
   ui_match_defeat: { bus: 'ui', volume: 0.48, pitchJitter: 0.0, cooldownMs: 500, spatial: false, allowInAnyState: true },
 
-  // --- Muzyka Menu / Lobby ---
-  menu_music: { bus: 'music', volume: 0.85, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: true }
+  // --- Muzyka Menu / Lobby oraz Aren ---
+  menu_music: { bus: 'music', volume: 0.85, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: true },
+  arena1_music: { bus: 'music', volume: 0.36, pitchJitter: 0.0, cooldownMs: 0, spatial: false, allowInAnyState: true, loop: true }
 };
 
 /**

@@ -623,7 +623,7 @@ function update() {
     mouseState.lmbDown = false;
     mouseState.rmbDown = false;
     updateMenuShowcase(1 / 60);
-    updateAudio(1 / 60, { gameState: GAME_STATE.current });
+    updateAudio(1 / 60, { gameState: GAME_STATE.current, activeArenaId });
     return;
   }
 
@@ -632,7 +632,7 @@ function update() {
     mouseState.rmbDown = false;
     updateCamera(player, null, { disableAimLead: true });
     updateParticles();
-    updateAudio(1 / 60, { gameState: GAME_STATE.current });
+    updateAudio(1 / 60, { gameState: GAME_STATE.current, activeArenaId });
     return;
   }
 
@@ -779,7 +779,7 @@ function update() {
     if (isMatchHost()) sendZombiesState();
   }
   updateHazards((FRAME_DURATION / 1000) || (1 / 60), combatants, effectiveGroundY);
-  updateAudio(1 / 60, { gameState: GAME_STATE.current, player, bots: activeBots, remotePlayers: activeRemotePlayers });
+  updateAudio(1 / 60, { gameState: GAME_STATE.current, activeArenaId, player, bots: activeBots, remotePlayers: activeRemotePlayers });
 
   updateCamera(player, null, {
     disableAimLead: !!(editorState?.active || isChatActive || isPauseOrSettingsOverlay)

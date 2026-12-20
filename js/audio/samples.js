@@ -46,7 +46,8 @@ function normalizeSampleEntry(rawEntry, basePath = audioState.manifestBasePath |
       pitchJitter: (typeof rawEntry.pitchJitter === 'number' && !Number.isNaN(rawEntry.pitchJitter)) ? rawEntry.pitchJitter : null,
       loop: (typeof rawEntry.loop === 'boolean') ? rawEntry.loop : null,
       loopStart: (typeof rawEntry.loopStart === 'number' && !Number.isNaN(rawEntry.loopStart) && rawEntry.loopStart >= 0) ? rawEntry.loopStart : null,
-      loopEnd: (typeof rawEntry.loopEnd === 'number' && !Number.isNaN(rawEntry.loopEnd) && rawEntry.loopEnd > 0) ? rawEntry.loopEnd : null
+      loopEnd: (typeof rawEntry.loopEnd === 'number' && !Number.isNaN(rawEntry.loopEnd) && rawEntry.loopEnd > 0) ? rawEntry.loopEnd : null,
+      preload: rawEntry.preload !== false
     };
   }
 
@@ -120,10 +121,10 @@ export function preloadConfiguredSamples() {
   if (!audioState.ctx) return;
   const preloadEntries = [];
   for (const entry of audioState.manifestOverrides.values()) {
-    if (entry && Array.isArray(entry.urls)) preloadEntries.push(...entry.urls);
+    if (entry && entry.preload !== false && Array.isArray(entry.urls)) preloadEntries.push(...entry.urls);
   }
   for (const entry of audioState.runtimeOverrides.values()) {
-    if (entry && Array.isArray(entry.urls)) preloadEntries.push(...entry.urls);
+    if (entry && entry.preload !== false && Array.isArray(entry.urls)) preloadEntries.push(...entry.urls);
   }
   for (const url of preloadEntries) {
     loadAndDecodeSampleUrl(url);
