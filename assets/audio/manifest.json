@@ -281,6 +281,14 @@
       "loopStart": 0,
       "loopEnd": 169.8,
       "preload": false
+    },
+    "arena1_music_2": {
+      "src": "arena1_music_2.mp3",
+      "volume": 1.0,
+      "loop": true,
+      "loopStart": 0,
+      "loopEnd": 175.0,
+      "preload": false
     }
   }
 }
