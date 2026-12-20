@@ -35,7 +35,7 @@ const mp3Files = audioEntries.filter((f) => f.toLowerCase().endsWith('.mp3')).so
 
 assert.equal(oggFiles.length, 0, `Expected 0 .ogg files in assets/audio/, found: ${oggFiles.join(', ')}`);
 assert.deepEqual(wavFiles, [...ALLOWED_WAV_LOOPS].sort(), `Only loop WAVs allowed in assets/audio/, found: ${wavFiles.join(', ')}`);
-assert.ok(mp3Files.length === 90, `Expected 90 .mp3 files in assets/audio/, found: ${mp3Files.length}`);
+assert.ok(mp3Files.length === 88, `Expected 88 .mp3 files in assets/audio/, found: ${mp3Files.length}`);
 
 for (const file of mp3Files) {
   const full = path.join(AUDIO_DIR, file);

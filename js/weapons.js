@@ -958,25 +958,9 @@ export function updateWeaponState(p) {
 
   const dt = 1 / 60;
   if (isHoldingTrigger) {
-    const prevSpin = p.minigunSpin;
     p.minigunSpin = Math.min(1.0, p.minigunSpin + dt * 3.1);
-    if (prevSpin < 0.20 && p.minigunSpin >= 0.20) {
-      playSound('minigun_spin', {
-        x: p.x + (p.w || 24) * 0.5,
-        y: p.y + (p.h || 70) * 0.5
-      });
-    }
-  } else {
-    const prevSpin = p.minigunSpin;
-    if (p.minigunSpin > 0) {
-      p.minigunSpin = Math.max(0, p.minigunSpin - dt * 1.4);
-      if (prevSpin >= 0.40 && p.minigunSpin < 0.40) {
-        playSound('minigun_spindown', {
-          x: p.x + (p.w || 24) * 0.5,
-          y: p.y + (p.h || 70) * 0.5
-        });
-      }
-    }
+  } else if (p.minigunSpin > 0) {
+    p.minigunSpin = Math.max(0, p.minigunSpin - dt * 1.4);
   }
 
   if (p.minigunSpin > 0.001) {

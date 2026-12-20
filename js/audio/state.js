@@ -3,7 +3,7 @@
 // =============================================================================
 
 export const AUDIO_CONFIG = {
-  MANIFEST_URL: './assets/audio/manifest.json?v=v9P_sfx_pack_1',
+  MANIFEST_URL: './assets/audio/manifest.json?v=v9Q_sfx_polish_1',
   DEFAULT_BASE_PATH: './assets/audio/',
   ENABLE_GAMEPLAY_SYNTH: false,
   ENABLE_UI_SYNTH_FALLBACK: true,
@@ -42,8 +42,6 @@ export const SOUND_CATALOG = {
   weapon_flamethrower: { bus: 'sfx', volume: 0.70, pitchJitter: 0.03, cooldownMs: 70, spatial: true, maxDistance: 1650 },
   weapon_minigun: { bus: 'sfx', volume: 0.62, pitchJitter: 0.035, cooldownMs: 25, spatial: true, maxDistance: 1950 },
   minigun_loop: { bus: 'sfx', volume: 0.88, pitchJitter: 0.0, cooldownMs: 0, spatial: true, maxDistance: 1950, loop: true },
-  minigun_spin: { bus: 'sfx', volume: 0.36, pitchJitter: 0.02, cooldownMs: 80, spatial: true, maxDistance: 1400 },
-  minigun_spindown: { bus: 'sfx', volume: 0.32, pitchJitter: 0.02, cooldownMs: 120, spatial: true, maxDistance: 1300 },
   weapon_melee_swing: { bus: 'sfx', volume: 0.22, pitchJitter: 0.05, cooldownMs: 65, spatial: true, maxDistance: 850 },
   weapon_melee_hit: { bus: 'sfx', volume: 0.54, pitchJitter: 0.04, cooldownMs: 60, spatial: true, maxDistance: 1100 },
   weapon_dry_fire: { bus: 'sfx', volume: 0.44, pitchJitter: 0.03, cooldownMs: 100, spatial: true, maxDistance: 750 },
@@ -56,7 +54,7 @@ export const SOUND_CATALOG = {
   grenade_bounce: { bus: 'sfx', volume: 0.30, pitchJitter: 0.05, cooldownMs: 110, spatial: true, maxDistance: 1050 },
   glass_shatter: { bus: 'sfx', volume: 0.58, pitchJitter: 0.06, cooldownMs: 70, spatial: true, maxDistance: 1500 },
   molotov_burn_ignite: { bus: 'sfx', volume: 0.52, pitchJitter: 0.04, cooldownMs: 120, spatial: true, maxDistance: 1600 },
-  explosion_grenade: { bus: 'sfx', volume: 0.74, pitchJitter: 0.04, cooldownMs: 75, spatial: true, maxDistance: 2300 },
+  explosion_grenade: { bus: 'sfx', volume: 0.82, pitchJitter: 0.04, cooldownMs: 75, spatial: true, maxDistance: 2300 },
   explosion_rpg: { bus: 'sfx', volume: 0.78, pitchJitter: 0.04, cooldownMs: 75, spatial: true, maxDistance: 2500 },
   explosion_heavy: { bus: 'sfx', volume: 0.80, pitchJitter: 0.04, cooldownMs: 70, spatial: true, maxDistance: 2500 },
   explosion_toxic: { bus: 'sfx', volume: 0.72, pitchJitter: 0.04, cooldownMs: 75, spatial: true, maxDistance: 2300 },

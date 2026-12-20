@@ -57,16 +57,6 @@
       "pitchJitter": 0.0,
       "loop": true
     },
-    "minigun_spin": {
-      "src": "minigun_spin.mp3",
-      "volume": 0.72,
-      "pitchJitter": 0.02
-    },
-    "minigun_spindown": {
-      "src": "minigun_spindown.mp3",
-      "volume": 0.68,
-      "pitchJitter": 0.02
-    },
     "weapon_melee_swing": {
       "src": ["melee_swing_1.mp3", "melee_swing_2.mp3", "melee_swing_3.mp3"],
       "volume": 0.70,
@@ -115,7 +105,7 @@
     },
     "explosion_grenade": {
       "src": ["explosion_grenade_1.mp3", "explosion_grenade_2.mp3"],
-      "volume": 0.90,
+      "volume": 0.98,
       "pitchJitter": 0.04
     },
     "explosion_rpg": {

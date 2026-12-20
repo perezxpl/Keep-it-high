@@ -271,24 +271,6 @@ export function playSynthSound(soundId, ctx, destNode, { gain = 0.5, pitch = 1.0
       return true;
     }
 
-    case 'minigun_spin': {
-      const { now, out } = createVoiceStage(ctx, destNode, pan, 0.35);
-      // Rozkrecajacy sie silnik elektryczny i rotujace lufy (niski wznoszacy dzwiek silnika)
-      scheduleTone(ctx, out, { startTime: now, type: 'sawtooth', freqStart: 110 * p, freqEnd: 460 * p, duration: 0.32, gain: gain * 0.45, attack: 0.05, filterType: 'lowpass', filterFreq: 1200 });
-      scheduleTone(ctx, out, { startTime: now, type: 'sine', freqStart: 180 * p, freqEnd: 540 * p, duration: 0.34, gain: gain * 0.35, attack: 0.04 });
-      scheduleNoise(ctx, out, { startTime: now, duration: 0.30, gain: gain * 0.28, attack: 0.05, filterType: 'bandpass', freqStart: 320 * p, freqEnd: 850 * p, Q: 2.0 });
-      return true;
-    }
-
-    case 'minigun_spindown': {
-      const { now, out } = createVoiceStage(ctx, destNode, pan, 0.42);
-      // Wyhamowujacy silnik i bezwladnosc luf (niski opadajacy dzwiek silnika)
-      scheduleTone(ctx, out, { startTime: now, type: 'sawtooth', freqStart: 460 * p, freqEnd: 90 * p, duration: 0.40, gain: gain * 0.40, filterType: 'lowpass', filterFreq: 1100 });
-      scheduleTone(ctx, out, { startTime: now, type: 'sine', freqStart: 540 * p, freqEnd: 120 * p, duration: 0.38, gain: gain * 0.30 });
-      scheduleNoise(ctx, out, { startTime: now, duration: 0.36, gain: gain * 0.25, filterType: 'bandpass', freqStart: 850 * p, freqEnd: 240 * p, Q: 1.8 });
-      return true;
-    }
-
     case 'weapon_pump': {
       const { now, out } = createVoiceStage(ctx, destNode, pan, 0.18);
       // Dwa szybkie klikniecia czolenka "chk-chk"
