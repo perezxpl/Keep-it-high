@@ -1,7 +1,7 @@
 import { CONFIG, FRAME_DURATION, START_X, GAME_STATES, ARENA_LEFT, ARENA_RIGHT, ARENA_WIDTH, ARENA_CONFIGS } from './config.js';
 import {
   canvas, ctx, W, H, GROUND_Y, camera, world,
-  initCanvas, setupCanvas, resize, resizeCanvas, updateCamera, updateDistance, clampCamera,
+  initCanvas, setupCanvas, resize, resizeCanvas, updateCamera, updateDistance, clampCamera, applyCameraTransform,
   spawnGrass, updateParticles, dist,
   drawSky, drawGround, drawParticles, drawDistanceMarkers, drawHUD,
   clearDesertSandstorm, clearWinterBlizzard,
@@ -808,9 +808,7 @@ function draw() {
   renderArenaBackground(ctx, camera);
   endSection('bg');
 
-  ctx.save();
-  ctx.scale(camera.zoom, camera.zoom);
-  ctx.translate(-camera.x, -camera.y);
+  applyCameraTransform(ctx, camera);
 
   const worldLeft = camera.x;
   const worldRight = camera.x + (camera.viewWidth || (W / camera.zoom));

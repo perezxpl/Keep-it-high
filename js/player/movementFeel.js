@@ -6,6 +6,7 @@
 // =========================================================================
 
 import { triggerSquash, PLAYER_FEEDBACK_CONFIG } from './feedback.js';
+import { isLocalHumanEntity, triggerLandingCameraThump } from '../camera/impulse.js';
 
 export const MOVEMENT_FEEL_CONFIG = Object.freeze({
   JUMP_BUFFER_FRAMES: 6,
@@ -274,6 +275,9 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
       Math.max(PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MIN, vy / PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_DIVISOR)
     );
     triggerSquash(p, squashAmt);
+    if (isLocalHumanEntity(p)) {
+      triggerLandingCameraThump(vy, p.vx);
+    }
   }
 
   if (regenFuel && !p.rocketBoots?.dashing && p.jetFuel < p.jetMax) {

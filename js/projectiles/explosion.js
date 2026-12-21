@@ -4,6 +4,7 @@
 
 import { getActiveArena } from '../arenas/index.js';
 import { applyHitReaction } from '../player/feedback.js';
+import { triggerExplosionCameraImpulse } from '../camera/impulse.js';
 import {
   triggerScreenShake,
   triggerHitstop,
@@ -521,28 +522,15 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
     expand: true
   });
 
-  // 7. Kamera shake skalowany odlegloscia od epicentrum (RPG wyraznie mocniejszy niz granat)
-  const baseShake = isMortar ? 21 : (isRpg ? 20 : 12);
-  let effShake = baseShake;
-  if (typeof camera !== 'undefined' && camera && typeof camera.x === 'number' && typeof camera.y === 'number') {
-    const camCX = camera.x + (camera.viewWidth || 1280) * 0.5;
-    const camCY = camera.y + (camera.viewHeight || 720) * 0.5;
-    const camDist = Math.hypot(expX - camCX, expY - camCY);
-    const atten = camDist <= 420 ? 1.0 : Math.max(0, 1 - (camDist - 420) / 920);
-    effShake = baseShake * atten;
-  }
-  if (effShake > 0.35) {
-    if (typeof camera !== 'undefined' && camera) {
-      camera.shake = Math.max(camera.shake || 0, effShake);
-      if (typeof camera.shakeImpulse === 'function') {
-        camera.shakeImpulse(effShake, 0.16);
-      }
-    } else if (typeof shakeImpulse === 'function') {
-      shakeImpulse(effShake, 0.16);
-    } else {
-      triggerScreenShake(effShake);
-    }
-  }
+  // 7. Kierunkowy impuls kamery (kick + roll + punch-zoom + organiczny trauma shake) skalowany odlegloscia
+  const power = isMortar ? 1.35 : (isRpg ? 1.25 : 0.85);
+  const camCX = (typeof camera !== 'undefined' && camera && typeof camera.x === 'number')
+    ? camera.x + (camera.viewWidth || 1280) * 0.5
+    : expX;
+  const camCY = (typeof camera !== 'undefined' && camera && typeof camera.y === 'number')
+    ? camera.y + (camera.viewHeight || 720) * 0.5
+    : expY;
+  triggerExplosionCameraImpulse(expX, expY, camCX, camCY, power);
 }
 
 /**

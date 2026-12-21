@@ -10,6 +10,7 @@ import { clearJuggernautMode } from './juggernaut.js';
 import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { resetMovementFeelState } from './movementFeel.js';
 import { resetPlayerFeedbackState } from './feedback.js';
+import { resetCameraImpulses } from '../camera/impulse.js';
 import { extinguishCombatant } from '../weapons/flamethrower/burn.js';
 import { clearFlamethrowerState } from '../weapons/flamethrower/state.js';
 import { activeGlassShards } from '../weapons/molotov.js';
@@ -281,6 +282,7 @@ export function resetAllMatchState(context = {}) {
 
   // 2. Czyszczenie pociskow, granatow, ognia, odlamkow i krwawych sladow
   clearAllVisualEffects();
+  resetCameraImpulses();
 
   if (resetHazards) {
     resetHazardsState();

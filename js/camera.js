@@ -5,6 +5,13 @@
 
 import { CONFIG, ARENA_LEFT as CFG_ARENA_LEFT, ARENA_RIGHT as CFG_ARENA_RIGHT, isTouchDevice } from './config.js';
 import { arena5State } from './arenas/arena5/state.js';
+import {
+  cameraImpulseState,
+  addCameraTrauma,
+  updateCameraImpulses,
+  getCameraImpulseTransform,
+  resetCameraImpulses
+} from './camera/impulse.js';
 
 let _cameraCanvas = null;
 let _cameraGroundY = null;
@@ -543,16 +550,15 @@ if (typeof window !== 'undefined') {
 }
 
 export function triggerScreenShake(intensity) {
-  if (typeof window !== 'undefined' && window.uiManager && window.uiManager.settings && window.uiManager.settings.screenShake === false) return;
-  if (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU' || window.isMenuShowcase)) return;
-  camera.shakeIntensity = Math.min(26, Math.max(camera.shakeIntensity, intensity));
+  addCameraTrauma(intensity, 0.82);
+  camera.shakeIntensity = cameraImpulseState.trauma;
 }
 
 export function shakeImpulse(intensity = 14, duration = 0.15) {
-  if (typeof window !== 'undefined' && window.uiManager && window.uiManager.settings && window.uiManager.settings.screenShake === false) return;
-  if (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU' || window.isMenuShowcase)) return;
-  camera.shakeIntensity = Math.min(32, Math.max(camera.shakeIntensity || 0, intensity));
-  camera.shakeDecay = (typeof duration === 'number' && duration <= 0.25) ? 0.72 : 0.85;
+  const decay = (typeof duration === 'number' && duration <= 0.25) ? 0.72 : 0.85;
+  addCameraTrauma(intensity, decay);
+  camera.shakeIntensity = cameraImpulseState.trauma;
+  camera.shakeDecay = decay;
 }
 camera.shakeImpulse = shakeImpulse;
 
@@ -560,11 +566,14 @@ Object.defineProperty(camera, 'shake', {
   get() { return this.shakeIntensity || 0; },
   set(val) {
     if (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU' || window.isMenuShowcase)) {
+      resetCameraImpulses();
       this.shakeIntensity = 0;
       this.shakeX = 0;
       this.shakeY = 0;
       return;
     }
+    if (val > 0) addCameraTrauma(val, 0.82);
+    else resetCameraImpulses();
     this.shakeIntensity = Math.min(32, Math.max(0, val));
   },
   configurable: true
@@ -1104,16 +1113,11 @@ export function updateCamera(player, ball, options = {}) {
   camera.targetX = targetCamX;
   camera.targetY = targetCamY;
 
-  // Obsługa Screen Shake
-  if (camera.shakeIntensity > 0.1) {
-    camera.shakeX = (Math.random() * 2 - 1) * camera.shakeIntensity;
-    camera.shakeY = (Math.random() * 2 - 1) * camera.shakeIntensity;
-    camera.shakeIntensity *= camera.shakeDecay;
-  } else {
-    camera.shakeIntensity = 0;
-    camera.shakeX = 0;
-    camera.shakeY = 0;
-  }
+  // Obsługa organicznego Screen Shake + sprężyste impulsy kamery
+  const impShake = updateCameraImpulses(isMobile);
+  camera.shakeIntensity = impShake.trauma;
+  camera.shakeX = impShake.shakeX;
+  camera.shakeY = impShake.shakeY;
 
   // Interpolacja pozycji (Lerp)
   const baseLerpSpeed = CONFIG.CAMERA_SMOOTH_SPEED || camera.lerpSpeed || camera.smoothSpeed || 0.08;
@@ -1177,10 +1181,21 @@ export function updateCamera(player, ball, options = {}) {
  */
 export function applyCameraTransform(ctx, cam = camera) {
   ctx.save();
-  ctx.scale(cam.zoom, cam.zoom);
-  const sx = cam.shakeX || 0;
-  const sy = cam.shakeY || 0;
-  ctx.translate(-cam.x - sx, -cam.y - sy);
+  const imp = getCameraImpulseTransform();
+  const sx = (cam.shakeX || 0) + imp.kickX;
+  const sy = (cam.shakeY || 0) + imp.kickY;
+  if (imp.hasPivotTransform) {
+    const cx = getCanvasLogicalWidth() * 0.5;
+    const cy = getCanvasLogicalHeight() * 0.5;
+    ctx.translate(cx, cy);
+    if (imp.roll) ctx.rotate(imp.roll);
+    const m = (1 + imp.zoomOffset) * imp.rollOverscanScale;
+    ctx.scale(cam.zoom * m, cam.zoom * m);
+    ctx.translate(-cx / cam.zoom - cam.x - sx, -cy / cam.zoom - cam.y - sy);
+  } else {
+    ctx.scale(cam.zoom, cam.zoom);
+    ctx.translate(-cam.x - sx, -cam.y - sy);
+  }
 }
 
 export function restoreCameraTransform(ctx) {
@@ -1271,6 +1286,7 @@ export function updateMenuCamera() {
 
   camera.targetX = camera.x;
   camera.targetY = camera.y;
+  resetCameraImpulses();
   camera.shakeIntensity = 0;
   camera.shakeDecay = 0;
   camera.shakeX = 0;

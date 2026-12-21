@@ -4,6 +4,7 @@
 // =========================================================================
 
 import { CONFIG } from '../config.js';
+import { isLocalHumanEntity, triggerWeaponCameraKick } from '../camera/impulse.js';
 
 export const PLAYER_FEEDBACK_CONFIG = Object.freeze({
   HIT_FLASH_STYLE: 'white_orange', // 'white_orange' | 'hybrid' | 'crimson'
@@ -139,6 +140,10 @@ export function applyWeaponBodyRecoil(p, weapon, aimAngle = 0) {
     const heavyRatio = clamp((kick - PLAYER_FEEDBACK_CONFIG.RECOIL_HEAVY_KICKBACK) / 4.0, 0, 1);
     const squashAmt = (0.05 + heavyRatio * 0.04) * (isCrouch ? 0.65 : 1.0);
     triggerSquash(p, squashAmt);
+  }
+
+  if (isLocalHumanEntity(p)) {
+    triggerWeaponCameraKick(weapon, aimAngle, isCrouch);
   }
 }
 

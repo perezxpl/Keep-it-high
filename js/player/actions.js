@@ -5,6 +5,7 @@
 
 import { CONFIG } from '../config.js';
 import { ease, lerp } from './ik.js';
+import { isLocalHumanEntity, triggerMeleeImpactCameraImpulse } from '../camera/impulse.js';
 import { triggerScreenShake, spawnJetpackSparks, spawnBloodSpurt, spawnBloodDrip, triggerHitstop, camera, carveGroundHole } from '../world.js';
 import { spawnAeroSuperGrenade, detonateGrenadeExplosion, spawnThrownTomahawk, spawnMolotovCocktail } from '../projectiles.js';
 import { spawnTacticalFlare, isFlareThrowType, getFlareTypeFromThrowType } from '../killstreaks/tacticalFlare.js';
@@ -326,7 +327,11 @@ export function applySpartanKickHit(player, targets, obstacles, groundY, spawnGr
     const ey = enemy.y + (enemy.h || 70) * 0.45;
 
     triggerHitstop(4);
-    triggerScreenShake(14);
+    if (isLocalHumanEntity(player)) {
+      triggerMeleeImpactCameraImpulse(player.facing, true);
+    } else {
+      triggerScreenShake(2.0);
+    }
     spawnJetpackSparks(ex, ey, player.facing, 9);
     spawnBloodSpurt(ex + (player.facing * 8), ey, player.facing, -0.2, 10, 1.2);
     playSound((enemy.hasVest || enemy.visuals?.hasVest) ? 'hit_armor' : 'hit_flesh', { x: ex, y: ey, gainScale: 1.25 });
