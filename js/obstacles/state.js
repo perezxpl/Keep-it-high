@@ -17,6 +17,7 @@ import {
 import { clearExplosionParticles, clearBulletCasings } from '../particles.js';
 import { groundMatchCombatants } from '../player/spawnGrounder.js';
 import { calculateArena5Zoom, getCanvasLogicalWidth, getCanvasLogicalHeight, isMobileDevice } from '../camera.js';
+import { spawnLightShockwave } from '../lighting/index.js';
 
 var _arenaResetCallbacks = [];
 export function registerArenaResetCallback(cb) {
@@ -1131,6 +1132,7 @@ export function explodeBarrel(barrel, groundY) {
 
   triggerScreenShake(10);
   spawnBarrelExplosion(cx, cy);
+  spawnLightShockwave(cx, cy, 175, 0.88, { duration: 0.29, color: '#FF8A00' });
 
   const radius = 120;
   const maxDmg = 55;

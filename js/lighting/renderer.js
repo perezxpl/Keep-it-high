@@ -83,11 +83,74 @@ export function drawLighting(ctx, camera, activeArenaId) {
 }
 
 /**
- * Renderuje ewentualne efekty fal w przestrzeni świata gry.
- * Usunięto sztuczne okręgi z cienkiej linii na rzecz naturalnej poświaty i cząsteczek.
+ * Renderuje addytywne fale swietlne (Industrial Hazard) towarzyszace eksplozjom.
+ * Zero alokacji canvasa/gradientow, brak ctx.filter i setTransform.
  */
 export function drawShockwaves(ctx, camera) {
-  // Funkcja zachowana dla stabilności API bez renderowania sztucznych linii wektorowych
+  if (!lightingState.enabled || !ctx) return;
+  const shockwaves = lightingState.activeShockwaves;
+  if (!shockwaves || shockwaves.length === 0) return;
+
+  const camL = camera ? (camera.x - 160) : -500;
+  const camR = camera ? (camera.x + (camera.viewWidth || 2000) + 160) : 5000;
+  const camT = camera ? (camera.y - 160) : -500;
+  const camB = camera ? (camera.y + (camera.viewHeight || 1200) + 160) : 3000;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  const maxDraw = Math.min(shockwaves.length, 6);
+  for (let i = 0; i < maxDraw; i++) {
+    const sw = shockwaves[i];
+    if (!sw) continue;
+    const maxLife = sw.maxLife || sw.maxDuration || 0.28;
+    const t = Math.max(0, Math.min(1, 1 - (sw.life / maxLife)));
+    const ease = 1 - (1 - t) * (1 - t);
+    const r = (typeof sw.radius === 'number' && sw.radius > 0)
+      ? sw.radius
+      : (10 + (sw.maxRadius - 10) * ease);
+
+    if (sw.x + r < camL || sw.x - r > camR || sw.y + r < camT || sw.y - r > camB) continue;
+
+    const intensity = sw.intensity !== undefined ? sw.intensity : 1.0;
+    const fade = Math.pow(1 - t, 1.35);
+    const ringW = Math.max(1.0, (7.5 - 6.5 * t) * Math.min(1.2, intensity));
+    const ringColor = t < 0.32 ? '#FFE4B5' : (sw.color || '#FF8A00');
+
+    // 1. Subtelna, szersza poswiata wokol pierscienia
+    const glowAlpha = Math.max(0, 0.18 * intensity * (1 - t));
+    if (glowAlpha > 0.015) {
+      ctx.globalAlpha = Math.min(0.32, glowAlpha);
+      ctx.strokeStyle = sw.color || '#FF8A00';
+      ctx.lineWidth = ringW * 2.8;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 2. Ostry, jasny pierscien fali swietlnej (#FFE4B5 -> #FF8A00)
+    const coreRingAlpha = Math.max(0, 0.55 * intensity * fade);
+    if (coreRingAlpha > 0.015) {
+      ctx.globalAlpha = Math.min(0.72, coreRingAlpha);
+      ctx.strokeStyle = ringColor;
+      ctx.lineWidth = ringW;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 3. Krotki blysk rdzenia w pierwszych klatkach (t < 0.15)
+    if (t < 0.15) {
+      const flashFade = 1 - (t / 0.15);
+      ctx.globalAlpha = Math.min(0.40, 0.28 * intensity * flashFade);
+      ctx.fillStyle = '#FFE4B5';
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, Math.max(8, sw.maxRadius * (0.14 + 0.12 * t)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
 }
 
 // Zbuforowany canvas winiety ekranowej (zero alokacji radialnego gradientu w klatce)

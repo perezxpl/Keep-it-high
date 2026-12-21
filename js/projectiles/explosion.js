@@ -25,7 +25,7 @@ import {
 import { DEFAULT_VISUALS } from '../player/hair.js';
 import { getActiveBots } from '../bot.js';
 import { ARENA_PLATFORMS, customObstacles, obstacles, activeArenaId } from '../obstacles.js';
-import { addDynamicLight } from '../lighting/index.js';
+import { addDynamicLight, spawnLightShockwave } from '../lighting/index.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from '../deathmatch/index.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { isEnforcerPoiseActive } from '../classes/enforcer.js';
@@ -521,6 +521,13 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
     duration: isMortar ? 0.45 : (isRpg ? 0.40 : 0.35),
     expand: true
   });
+  spawnLightShockwave(
+    expX,
+    expY,
+    Math.max(120, radius * (isMortar ? 1.85 : (isRpg ? 1.65 : 1.45))),
+    isMortar ? 1.15 : (isRpg ? 1.0 : 0.85),
+    { duration: isMortar ? 0.38 : (isRpg ? 0.34 : 0.28), color: '#FF8A00' }
+  );
 
   // 7. Kierunkowy impuls kamery (kick + roll + punch-zoom + organiczny trauma shake) skalowany odlegloscia
   const power = isMortar ? 1.35 : (isRpg ? 1.25 : 0.85);

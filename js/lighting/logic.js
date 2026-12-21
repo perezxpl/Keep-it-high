@@ -40,13 +40,16 @@ export function updateLighting(dt = 0.016) {
     sw.life -= dt;
 
     if (sw.life <= 0) {
-      shockwaves.splice(i, 1);
+      const lastIdx = shockwaves.length - 1;
+      if (i !== lastIdx) shockwaves[i] = shockwaves[lastIdx];
+      shockwaves.pop();
       continue;
     }
 
-    // Progres od 0.0 do 1.0 z krzywą Ease-Out (szybka ekspansja na początku)
-    const progress = 1 - (sw.life / sw.maxDuration);
-    const easeOut = 1 - Math.pow(1 - progress, 3);
-    sw.radius = 8 + (sw.maxRadius - 8) * easeOut;
+    // Progres od 0.0 do 1.0 z krzywą ease-out (szybka ekspansja, wyhamowanie pod koniec)
+    const maxLife = sw.maxLife || sw.maxDuration || 0.28;
+    const progress = Math.max(0, Math.min(1, 1 - (sw.life / maxLife)));
+    const easeOut = 1 - (1 - progress) * (1 - progress);
+    sw.radius = 10 + (sw.maxRadius - 10) * easeOut;
   }
 }

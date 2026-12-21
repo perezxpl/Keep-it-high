@@ -74,12 +74,43 @@ export function addDynamicLight(lightDef) {
   });
 }
 
+export const MAX_ACTIVE_SHOCKWAVES = 6;
+
 /**
- * Dodaje rozszerzającą się falę uderzeniową (Shockwave).
- * Pozostawiono czystą funkcję dla kompatybilności API.
+ * Dodaje rozszerzającą się falę świetlną (Shockwave) dla eksplozji.
  */
-export function addShockwave(x, y, maxRadius = 140, duration = 0.28, color = '#ffeedd') {
-  // Wyłączono sztuczne okręgi z cienkiej linii na rzecz poświaty i cząsteczek
+export function addShockwave(x, y, maxRadius = 140, duration = 0.28, color = '#ff8a00', intensity = 1.0) {
+  if (!lightingState.enabled || !Number.isFinite(x) || !Number.isFinite(y)) return;
+
+  const list = lightingState.activeShockwaves;
+  while (list.length >= MAX_ACTIVE_SHOCKWAVES) {
+    list.shift();
+  }
+
+  const safeDur = Math.max(0.08, duration || 0.28);
+  const safeMaxR = Math.max(24, maxRadius || 140);
+  const safeIntensity = Math.max(0.15, Math.min(1.5, intensity !== undefined ? intensity : 1.0));
+
+  list.push({
+    x,
+    y,
+    radius: 10,
+    maxRadius: safeMaxR,
+    life: safeDur,
+    maxLife: safeDur,
+    maxDuration: safeDur,
+    color: color || '#ff8a00',
+    intensity: safeIntensity
+  });
+}
+
+/**
+ * Wygodny alias do wyzwalania fali świetlnej z eksplozji (skala przez maxRadius i intensity).
+ */
+export function spawnLightShockwave(x, y, maxRadius = 160, intensity = 1.0, options = null) {
+  const duration = (options && typeof options.duration === 'number') ? options.duration : 0.30;
+  const color = (options && typeof options.color === 'string') ? options.color : '#ff8a00';
+  addShockwave(x, y, maxRadius, duration, color, intensity);
 }
 
 /**

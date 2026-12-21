@@ -30,7 +30,14 @@ import {
   updateCanvasDimensionsCache
 } from '../camera.js';
 import { playSound } from '../audio/index.js';
-export { isTouchDevice, setTouchDevice, ARENA_2_PANDORA, MAP_WIDTH };
+import {
+  spawnGroundDust,
+  updateGroundDust,
+  drawGroundDust,
+  clearGroundDust,
+  registerGroundDustWorldProviders
+} from '../vfx/groundDust.js';
+export { isTouchDevice, setTouchDevice, ARENA_2_PANDORA, MAP_WIDTH, clearGroundDust };
 
 export const centerX = MAP_WIDTH / 2; // 1800
 
@@ -440,24 +447,22 @@ export function spawnGrass(x, y, dir) {
 }
 
 /**
- * Spawnuje mały obłok pyłu / kurzu uderzeniowego pod plecami powalonej postaci
- * @param {number} x - Środek postaci
- * @param {number} y - Poziom podłoża/platformy
+ * Spawnuje miekkie obloki pylu i drobiny zwiru pod stopami (deleguje do js/vfx/groundDust.js)
+ * @param {number} x - Srodek postaci
+ * @param {number} y - Poziom podloza/platformy
+ * @param {object} [options] - Opcjonalne parametry (np. count)
  */
-export function spawnGroundPuff(x, y) {
-  const puffColors = ['#94a3b8', '#cbd5e1', '#64748b', '#78350f', '#475569'];
-  for (let i = 0; i < 7; i++) {
-    grassParticles.push({
-      x: x + (Math.random() * 24 - 12),
-      y: y - 1,
-      vx: (Math.random() * 3.6 - 1.8),
-      vy: -(Math.random() * 2.0 + 0.6),
-      size: Math.random() * 3.2 + 1.8,
-      life: 0.85 + Math.random() * 0.3,
-      color: puffColors[Math.floor(Math.random() * puffColors.length)]
-    });
-  }
+export function spawnGroundPuff(x, y, options = null) {
+  spawnGroundDust(x, y, options);
 }
+
+registerGroundDustWorldProviders({
+  getPlatforms: () => _worldPlatforms,
+  getCustomObstacles: () => _worldCustomObstacles,
+  getGroundY: () => GROUND_Y,
+  getArenaId: () => activeArenaId,
+  isGroundAt: (x) => isGroundAt(x)
+});
 
 export function updateParticles() {
   while (grassParticles.length > 30) {
@@ -473,6 +478,7 @@ export function updateParticles() {
       grassParticles.splice(i, 1);
     }
   }
+  updateGroundDust(1 / 60);
 }
 
 export function drawParticles(ctx) {
@@ -480,6 +486,7 @@ export function drawParticles(ctx) {
     ctx.fillStyle = gp.color || '#166534';
     ctx.fillRect(gp.x, gp.y, gp.size, gp.size * 1.5);
   }
+  drawGroundDust(ctx);
 }
 
 
@@ -491,15 +498,45 @@ export function invalidateSkyCache() {
 // =========================================================================
 // NEONOWY SYSTEM CZĄSTECZEK JETPACKA (CYJAN, BŁĘKIT, FIOLET)
 // =========================================================================
+export const MAX_JETPACK_PARTICLES_PC = 140;
+export const MAX_JETPACK_PARTICLES_MOBILE = 72;
 export const jetpackParticles = [];
+let _jetpackOverwriteIdx = 0;
+
+function isJetpackMobileMode() {
+  if (isTouchDevice) return true;
+  if (typeof window === 'undefined') return false;
+  return (window.innerWidth <= 1024)
+    && (('ontouchstart' in window) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0));
+}
+
+function getMaxJetpackParticles() {
+  return isJetpackMobileMode() ? MAX_JETPACK_PARTICLES_MOBILE : MAX_JETPACK_PARTICLES_PC;
+}
+
+function pushJetpackParticle(entry) {
+  const maxCap = getMaxJetpackParticles();
+  if (jetpackParticles.length > maxCap) {
+    jetpackParticles.length = maxCap;
+    if (_jetpackOverwriteIdx >= maxCap) _jetpackOverwriteIdx = 0;
+  }
+  if (jetpackParticles.length < maxCap) {
+    jetpackParticles.push(entry);
+    return;
+  }
+  if (_jetpackOverwriteIdx >= maxCap) _jetpackOverwriteIdx = 0;
+  jetpackParticles[_jetpackOverwriteIdx] = entry;
+  _jetpackOverwriteIdx = (_jetpackOverwriteIdx + 1) % maxCap;
+}
 
 const _flameBatchColors = [];
 const _flameBatchMap = Object.create(null);
 
 export function spawnJetpackSparks(x, y, facing, count = 3, customColors = null, inheritVx = 0, inheritVy = 0, nozzleAngle = Math.PI / 2, floorY = null, isBoost = false) {
   const colors = customColors || ['#00e5ff', '#38bdf8', '#ffffff'];
+  const actualCount = isJetpackMobileMode() ? Math.min(count, Math.max(2, Math.ceil(count * 0.72))) : count;
 
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < actualCount; i++) {
     // Zwarty stożkowy rozrzut (+/- 12 stopni)
     const coneAngle = nozzleAngle + (Math.random() - 0.5) * 0.42;
     const thrustSpeed = (Math.random() * 4.5 + 3.5) * (isBoost ? 1.35 : 1.0);
@@ -518,7 +555,7 @@ export function spawnJetpackSparks(x, y, facing, count = 3, customColors = null,
       ? (Math.random() * 1.5 + 2.5)
       : (Math.random() * 0.8 + (isBoost ? 1.5 : 1.2));
 
-    jetpackParticles.push({
+    pushJetpackParticle({
       x: x + (Math.random() * 1.6 - 0.8),
       y: y + (Math.random() * 1.6 - 0.8),
       vx,
@@ -533,17 +570,14 @@ export function spawnJetpackSparks(x, y, facing, count = 3, customColors = null,
       floorY: (typeof floorY === 'number') ? floorY : null
     });
   }
-
-  if (jetpackParticles.length > 180) {
-    jetpackParticles.splice(0, jetpackParticles.length - 180);
-  }
 }
 
 export function spawnJetpackGroundWash(x, floorY, intensity = 1.0, customColors = null) {
   if (!Number.isFinite(x) || !Number.isFinite(floorY)) return;
   const colors = customColors || ['#00e5ff', '#38bdf8', '#ffffff'];
   const clamped = Math.max(0.4, Math.min(1.8, intensity));
-  const count = Math.max(3, Math.min(6, Math.round(3 * clamped)));
+  const rawCount = Math.max(3, Math.min(6, Math.round(3 * clamped)));
+  const count = isJetpackMobileMode() ? Math.min(rawCount, 4) : rawCount;
 
   for (let i = 0; i < count; i++) {
     const side = (i % 2 === 0) ? -1 : 1;
@@ -553,7 +587,7 @@ export function spawnJetpackGroundWash(x, floorY, intensity = 1.0, customColors 
       ? '#94a3b8'
       : colors[Math.floor(Math.random() * colors.length)];
 
-    jetpackParticles.push({
+    pushJetpackParticle({
       x: x + side * (2 + Math.random() * 6),
       y: floorY - 1.5 - Math.random() * 2.5,
       vx: side * speed,
@@ -567,10 +601,6 @@ export function spawnJetpackGroundWash(x, floorY, intensity = 1.0, customColors 
       color: col,
       floorY
     });
-  }
-
-  if (jetpackParticles.length > 180) {
-    jetpackParticles.splice(0, jetpackParticles.length - 180);
   }
 }
 
@@ -604,7 +634,9 @@ export function updateJetpackParticles() {
     }
 
     if (p.life <= 0) {
-      jetpackParticles.splice(i, 1);
+      const lastIdx = jetpackParticles.length - 1;
+      if (i !== lastIdx) jetpackParticles[i] = jetpackParticles[lastIdx];
+      jetpackParticles.pop();
     }
   }
 }
@@ -612,6 +644,8 @@ export function updateJetpackParticles() {
 export function clearWorldParticles() {
   grassParticles.length = 0;
   jetpackParticles.length = 0;
+  _jetpackOverwriteIdx = 0;
+  clearGroundDust();
 }
 
 export function drawJetpackParticles(ctx) {

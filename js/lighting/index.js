@@ -7,6 +7,7 @@ import {
   lightingState,
   addDynamicLight,
   addShockwave,
+  spawnLightShockwave,
   clearLightingState
 } from './state.js';
 
@@ -22,6 +23,7 @@ export {
   lightingState,
   addDynamicLight,
   addShockwave,
+  spawnLightShockwave,
   clearLightingState,
   updateLighting,
   drawLighting,

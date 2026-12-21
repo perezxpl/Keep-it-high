@@ -41,7 +41,7 @@ registerOcclusionSources({
 const _shotOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, safeY: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, hitDist: 0, barrelLen: 0, originX: 0, originY: 0 };
 import { playSound, playWeaponFireSound } from './audio/index.js';
 import { addDynamicLight, LIGHT_PRESETS } from './lighting/index.js';
-import { updateBulletVisuals, spawnImpactVisuals, spawnBarrelSmoke } from './weapons/bulletRenderer.js';
+import { updateBulletVisuals, spawnImpactVisuals, spawnBarrelSmoke, triggerWeaponBarrelSmoke } from './weapons/bulletRenderer.js';
 import {
   getArmorRicochetChance,
   deflectBulletOffArmor,
@@ -809,6 +809,7 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
       intensity: LIGHT_PRESETS.MUZZLE_ROCKET.intensity,
       duration: LIGHT_PRESETS.MUZZLE_ROCKET.duration
     });
+    triggerWeaponBarrelSmoke(shooter, weapon, muzzleX, muzzleY, theta);
 
     if (!shooter.isRemote) {
       shooter.shootCooldown = weapon.fireRate;
@@ -889,6 +890,7 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
     x: muzzleX, y: muzzleY, radius: muzzleLight.radius,
     color: muzzleLight.color, intensity: muzzleLight.intensity, duration: muzzleLight.duration
   });
+  triggerWeaponBarrelSmoke(shooter, weapon, muzzleX, muzzleY, theta);
   if (weapon.id === 'SNIPER') {
     shooter.vx -= Math.cos(theta) * 4.8; shooter.vy -= Math.sin(theta) * 1.8;
   }

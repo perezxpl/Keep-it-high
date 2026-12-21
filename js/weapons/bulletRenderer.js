@@ -6,8 +6,9 @@
 // =========================================================================
 
 import { drawBulletCasings } from '../particles.js';
+import { isTouchDevice } from '../config.js';
 import { camera, getCanvasLogicalWidth, getCanvasLogicalHeight, triggerScreenShake } from '../camera.js';
-import { bullets, bulletParticles } from './transform.js';
+import { bullets, bulletParticles, getMuzzlePosition } from './transform.js';
 import { playSound } from '../audio/index.js';
 import { drawSurfaceFires, drawFlamethrowerStreams } from './flamethrower.js';
 
@@ -210,7 +211,22 @@ const tracerVaporPuffs = [];
 const barrelSmokePuffs = [];
 const MAX_MACH_RINGS = 16;
 const MAX_VAPOR_PUFFS = 20;
-const MAX_BARREL_SMOKE_PUFFS = 48;
+const MAX_BARREL_SMOKE_PC = 48;
+const MAX_BARREL_SMOKE_MOBILE = 26;
+let _barrelSmokeOverwriteIdx = 0;
+const _heatedShooters = [];
+const NON_FIREARM_IDS = new Set(['KNIFE', 'MACHETE', 'AXE', 'NANO_SABER', 'GRENADE', 'TOMAHAWK', 'FLAMETHROWER']);
+
+function isBulletVfxMobile() {
+  if (isTouchDevice) return true;
+  if (typeof window === 'undefined') return false;
+  return (window.innerWidth <= 1024)
+    && (('ontouchstart' in window) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0));
+}
+
+function getMaxBarrelSmokePuffs() {
+  return isBulletVfxMobile() ? MAX_BARREL_SMOKE_MOBILE : MAX_BARREL_SMOKE_PC;
+}
 
 let barrelSmokeCanvas = null;
 
@@ -235,26 +251,89 @@ function initBarrelSmokeCanvas() {
 /**
  * Dodaje ulatujący obłoczek dymu termicznego z rozgrzanych luf broni (np. M134 Minigun)
  */
-export function spawnBarrelSmoke(x, y, heat = 0.5, inheritVx = 0) {
-  if (barrelSmokePuffs.length >= MAX_BARREL_SMOKE_PUFFS) {
-    barrelSmokePuffs.shift();
+export function spawnBarrelSmoke(x, y, heat = 0.5, inheritVx = 0, driftY = 0) {
+  const maxCap = getMaxBarrelSmokePuffs();
+  if (barrelSmokePuffs.length > maxCap) {
+    barrelSmokePuffs.length = maxCap;
+    if (_barrelSmokeOverwriteIdx >= maxCap) _barrelSmokeOverwriteIdx = 0;
   }
   const hClamp = Math.max(0.1, Math.min(1.0, heat));
-  const maxLife = 0.75 + Math.random() * 0.55 + hClamp * 0.35;
-  barrelSmokePuffs.push({
+  const maxLife = 0.72 + Math.random() * 0.50 + hClamp * 0.32;
+  const puff = {
     x: x + (Math.random() - 0.5) * 2.5,
     y: y + (Math.random() - 0.5) * 2.5,
     vx: inheritVx + (Math.random() - 0.5) * 0.32,
-    vy: -(0.50 + Math.random() * 0.42 + hClamp * 0.28),
+    vy: -(0.48 + Math.random() * 0.40 + hClamp * 0.26) + driftY,
     radius: 2.2 + Math.random() * 1.4,
-    maxRadius: 7.5 + Math.random() * 4.8 + hClamp * 3.0,
+    maxRadius: 7.2 + Math.random() * 4.4 + hClamp * 2.8,
     seed: Math.random() * Math.PI * 2,
     age: 0,
     life: maxLife,
     maxLife,
-    baseAlpha: 0.26 + hClamp * 0.34,
+    baseAlpha: 0.24 + hClamp * 0.32,
     alpha: 0
-  });
+  };
+  if (barrelSmokePuffs.length < maxCap) {
+    barrelSmokePuffs.push(puff);
+    return;
+  }
+  if (_barrelSmokeOverwriteIdx >= maxCap) _barrelSmokeOverwriteIdx = 0;
+  barrelSmokePuffs[_barrelSmokeOverwriteIdx] = puff;
+  _barrelSmokeOverwriteIdx = (_barrelSmokeOverwriteIdx + 1) % maxCap;
+}
+
+/**
+ * Wytwarza dym z nagrzanej lufy dla wszystkich broni palnych (poza bronią biala,
+ * granatami, tomahawkiem, miotaczem ognia oraz minigunem, ktory ma osobne chlodzenie).
+ */
+export function triggerWeaponBarrelSmoke(shooter, weapon, muzzleX, muzzleY, aimAngle = 0) {
+  if (!weapon || !Number.isFinite(muzzleX) || !Number.isFinite(muzzleY)) return;
+  const id = String(weapon.id || '').toUpperCase();
+  if (weapon.isMelee || weapon.isGrenade || weapon.isFlamethrower || NON_FIREARM_IDS.has(id)) return;
+  if (id === 'MINIGUN') return;
+
+  const isHeavy = (
+    id === 'SHOTGUN' || id === 'SAWED_OFF' || id === 'SNIPER' || id === 'RPG7' || weapon.isRocket ||
+    (typeof weapon.kickbackDistance === 'number' && weapon.kickbackDistance >= 4.5)
+  );
+  const cosA = Math.cos(aimAngle);
+  const sinA = Math.sin(aimAngle);
+  const baseVx = (shooter ? (shooter.vx || 0) * 0.08 : 0) + cosA * 0.38;
+  const driftY = sinA * 0.16;
+
+  if (isHeavy) {
+    const count = isBulletVfxMobile() ? 1 : 2;
+    for (let i = 0; i < count; i++) {
+      const off = i * 4.5;
+      spawnBarrelSmoke(muzzleX + cosA * off, muzzleY + sinA * off, 0.72 + Math.random() * 0.22, baseVx + cosA * (i * 0.22), driftY);
+    }
+    if (shooter) {
+      shooter.barrelHeat = Math.min(1.0, (shooter.barrelHeat || 0) + 0.34);
+    }
+  } else {
+    const heatInc = id === 'REVOLVER' ? 0.28 : (id === 'GLOCK' ? 0.18 : 0.22);
+    const nextHeat = shooter ? Math.min(1.0, (shooter.barrelHeat || 0) + heatInc) : heatInc;
+    if (shooter) {
+      shooter.barrelHeat = nextHeat;
+      shooter._barrelShotCounter = (shooter._barrelShotCounter || 0) + 1;
+      const emitWisp = (nextHeat > 0.35 && ((shooter._barrelShotCounter % 2 === 0) || Math.random() < 0.40));
+      if (emitWisp) {
+        spawnBarrelSmoke(muzzleX, muzzleY, nextHeat * 0.60, baseVx * 0.85, driftY * 0.75);
+      }
+    } else if (Math.random() < 0.40) {
+      spawnBarrelSmoke(muzzleX, muzzleY, 0.45, baseVx * 0.85, driftY * 0.75);
+    }
+  }
+
+  if (shooter && typeof shooter === 'object') {
+    shooter._lastSmokeMuzzleX = muzzleX;
+    shooter._lastSmokeMuzzleY = muzzleY;
+    shooter._lastSmokeAngle = aimAngle;
+    if (_heatedShooters.indexOf(shooter) === -1) {
+      if (_heatedShooters.length >= 24) _heatedShooters.shift();
+      _heatedShooters.push(shooter);
+    }
+  }
 }
 
 /**
@@ -407,13 +486,52 @@ export function updateBulletVisuals(bulletsList, dt = 1 / 60) {
     }
   }
 
-  // 3b. Aktualizacja ulatującego dymu z nagrzanych luf
+  // 3b. Chlodzenie nagrzanych luf wszystkich broni palnych (poza minigunem)
+  for (let i = _heatedShooters.length - 1; i >= 0; i--) {
+    const sh = _heatedShooters[i];
+    if (!sh || sh.isDead) {
+      if (sh) { sh.barrelHeat = 0; sh._barrelSmokeTick = 0; }
+      const lastS = _heatedShooters.length - 1;
+      if (i !== lastS) _heatedShooters[i] = _heatedShooters[lastS];
+      _heatedShooters.pop();
+      continue;
+    }
+    sh.barrelHeat = Math.max(0, (sh.barrelHeat || 0) - dt * 0.26);
+    if (sh.barrelHeat <= 0.02) {
+      sh.barrelHeat = 0;
+      sh._barrelSmokeTick = 0;
+      const lastS = _heatedShooters.length - 1;
+      if (i !== lastS) _heatedShooters[i] = _heatedShooters[lastS];
+      _heatedShooters.pop();
+      continue;
+    }
+    if (sh.barrelHeat > 0.35 && !sh.isHolstered && !(sh.throwAnim && sh.throwAnim.active)) {
+      const wep = sh.currentWeapon;
+      const wepId = wep ? String(wep.id || '').toUpperCase() : '';
+      if (wep && wepId !== 'MINIGUN' && !wep.isMelee && !wep.isGrenade && !wep.isFlamethrower && !NON_FIREARM_IDS.has(wepId)) {
+        sh._barrelSmokeTick = (sh._barrelSmokeTick || 0) + 1;
+        if (sh._barrelSmokeTick >= 8) {
+          sh._barrelSmokeTick = 0;
+          const m = typeof getMuzzlePosition === 'function' ? getMuzzlePosition(sh, wep) : null;
+          const mx = (m && Number.isFinite(m.muzzleX)) ? m.muzzleX : sh._lastSmokeMuzzleX;
+          const my = (m && Number.isFinite(m.muzzleY)) ? m.muzzleY : sh._lastSmokeMuzzleY;
+          if (Number.isFinite(mx) && Number.isFinite(my)) {
+            spawnBarrelSmoke(mx, my, sh.barrelHeat * 0.62, (sh.vx || 0) * 0.08);
+          }
+        }
+      }
+    }
+  }
+
+  // 3c. Aktualizacja ulatującego dymu z nagrzanych luf
   for (let i = barrelSmokePuffs.length - 1; i >= 0; i--) {
     const s = barrelSmokePuffs[i];
     s.age += dt;
     s.life -= dt;
     if (s.life <= 0) {
-      barrelSmokePuffs.splice(i, 1);
+      const lastP = barrelSmokePuffs.length - 1;
+      if (i !== lastP) barrelSmokePuffs[i] = barrelSmokePuffs[lastP];
+      barrelSmokePuffs.pop();
       continue;
     }
     const progress = Math.min(1, s.age / (s.maxLife || 1));
@@ -821,6 +939,16 @@ export function clearBulletRendererEffects() {
   machRings.length = 0;
   tracerVaporPuffs.length = 0;
   barrelSmokePuffs.length = 0;
+  _barrelSmokeOverwriteIdx = 0;
+  for (let i = 0; i < _heatedShooters.length; i++) {
+    const sh = _heatedShooters[i];
+    if (sh) {
+      sh.barrelHeat = 0;
+      sh._barrelSmokeTick = 0;
+      sh._barrelShotCounter = 0;
+    }
+  }
+  _heatedShooters.length = 0;
 }
 if (typeof window !== 'undefined') {
   window.clearBulletRendererEffects = clearBulletRendererEffects;
