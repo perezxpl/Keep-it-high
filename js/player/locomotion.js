@@ -100,24 +100,35 @@ export function getBiomechanicFootTrajectory(phase, mode, speed, playerRef) {
     if (pr < stanceLimit) {
       const u = pr / stanceLimit;
       lx = (0.5 - u) * (strideLen * 2);
-      ly = 0;
-      // Płynne przetoczenie stopy: miękki kontakt -> płaskie podparcie -> lekkie uniesienie pięty na palcach
-      if (u < 0.22) {
-        ankle = lerp(-0.06, 0.0, ease(u / 0.22)) + ankleOffset;
-      } else if (u < 0.65) {
+      // Plynne przetoczenie stopy: miekkie ladowanie -> plaskie podparcie -> uniesienie piety z ugieciem palcow
+      if (u < 0.20) {
+        const hu = ease(u / 0.20);
+        ankle = lerp(-0.08, 0.0, hu) + ankleOffset;
+        ly = 0;
+      } else if (u < 0.54) {
         ankle = 0.0 + ankleOffset;
+        ly = 0;
       } else {
-        const tu = ease((u - 0.65) / 0.35);
-        ankle = lerp(0.0, 0.22, tu) + ankleOffset;
-        ly = -Math.sin(ankle) * 1.8;
+        const tu = ease((u - 0.54) / 0.46);
+        ankle = lerp(0.0, 0.62, tu) + ankleOffset;
+        ly = -Math.sin(ankle) * 5.2;
       }
     } else {
       const u = (pr - stanceLimit) / (1.0 - stanceLimit);
       const eu = ease(u);
       lx = (-0.5 + eu) * (strideLen * 2);
-      const stepHeight = 3.6; // Niski, zwinny krok skradania (stealth prowl)
-      ly = -Math.sin(u * Math.PI) * stepHeight;
-      ankle = lerp(0.22, -0.06, eu) + ankleOffset;
+      const stepHeight = 6.0; // Niski, zwinny krok skradania (stealth prowl)
+      const endLift = Math.sin(0.62 + ankleOffset) * 5.2;
+      ly = -Math.sin(u * Math.PI) * stepHeight - endLift * (1.0 - u) * (1.0 - u);
+      if (u < 0.28) {
+        const su = ease(u / 0.28);
+        ankle = lerp(0.62, 0.03, su) + ankleOffset;
+      } else if (u < 0.72) {
+        ankle = 0.03 + ankleOffset;
+      } else {
+        const prep = ease((u - 0.72) / 0.28);
+        ankle = lerp(0.03, -0.08, prep) + ankleOffset;
+      }
     }
   } else if (mode === 'WALK') {
     const stanceRatio = 0.58;

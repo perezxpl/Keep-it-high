@@ -425,23 +425,9 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
 }
 
 /**
- * Renderuje stopę obuwia w układzie współrzędnych stopy (foot frame: ik.footX, ik.footY, effAnkle, facing)
+ * Renderuje geometrie cholewki i podeszwy danego modelu buta w ukladzie stopy
  */
-export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isFrontLeg = true, muscle = 1.0, isSculpted = false, v = {}) {
-  const bootLen = 10.6 * (isSculpted ? muscle * 0.95 : muscle);
-  const pal = getShoesPalette(color || v.shoesColor || '#18181b');
-  const bCol = color || v.shoesColor || '#18181b';
-
-  const bootGrad = ctx.createLinearGradient(-4.5, -4.2, bootLen, 3.4);
-  if (isFrontLeg) {
-    bootGrad.addColorStop(0.0, pal.light);
-    bootGrad.addColorStop(0.45, bCol);
-    bootGrad.addColorStop(1.0, pal.dark);
-  } else {
-    bootGrad.addColorStop(0.0, pal.base);
-    bootGrad.addColorStop(1.0, pal.dark);
-  }
-
+function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad) {
   if (style === 'combat_boots') {
     // =========================================================================
     // 1. CIĘŻKIE BUTY DESANTOWE (Lowa / Vibram Combat Boots)
@@ -758,6 +744,77 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.fillStyle = '#000000';
     for (let lx = -4.2; lx <= -1.2; lx += 1.4) ctx.fillRect(lx, 4.1, 1.0, 0.9);
     for (let lx = 2.4; lx <= bootLen - 0.6; lx += 1.5) ctx.fillRect(lx, 4.0, 1.0, 0.9);
+  }
+}
+
+/**
+ * Renderuje stopę obuwia w układzie współrzędnych stopy (foot frame: ik.footX, ik.footY, effAnkle, facing)
+ * z opcjonalnym zginaniem palców / przegubu śródstopia (flexAngle > 0).
+ */
+export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isFrontLeg = true, muscle = 1.0, isSculpted = false, v = {}, flexAngle = 0) {
+  const sizeScale = isSculpted ? muscle * 0.95 : muscle;
+  const bootLen = 10.6 * sizeScale;
+  const pal = getShoesPalette(color || v.shoesColor || '#18181b');
+  const bCol = color || v.shoesColor || '#18181b';
+
+  const bootGrad = ctx.createLinearGradient(-4.5, -4.2, bootLen, 3.4);
+  if (isFrontLeg) {
+    bootGrad.addColorStop(0.0, pal.light);
+    bootGrad.addColorStop(0.45, bCol);
+    bootGrad.addColorStop(1.0, pal.dark);
+  } else {
+    bootGrad.addColorStop(0.0, pal.base);
+    bootGrad.addColorStop(1.0, pal.dark);
+  }
+
+  const flex = (typeof flexAngle === 'number' && flexAngle > 0.03)
+    ? Math.min(1.22, flexAngle)
+    : 0;
+
+  if (flex > 0) {
+    const hingeX = 3.4 * sizeScale;
+    const hingeY = 2.6;
+
+    // 1. Tylna polowa buta (pieta, srodstopie, podbicie)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-7.5, -8.0, hingeX + 8.3, 15.0);
+    ctx.clip();
+    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
+    ctx.restore();
+
+    // 2. Przednia polowa buta (palce i nosek zginane w przegubie srodstopia)
+    ctx.save();
+    ctx.translate(hingeX, hingeY);
+    ctx.rotate(-flex);
+    ctx.translate(-hingeX, -hingeY);
+    ctx.beginPath();
+    ctx.rect(hingeX - 0.8, -8.0, bootLen + 5.0, 15.0);
+    ctx.clip();
+    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
+    ctx.restore();
+
+    // 3. Zalamanie skory / materialu na podbiciu (toe-break crease)
+    if (flex > 0.06) {
+      const foldAlpha = Math.min(1.0, (flex - 0.06) / 0.24);
+      const creaseX = hingeX - 0.3;
+      const creaseY = -1.6;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.32 * foldAlpha})`;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(creaseX - 0.5, creaseY + 0.3);
+      ctx.lineTo(creaseX + 0.5, creaseY + 2.3);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(0, 0, 0, ${0.58 * foldAlpha})`;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(creaseX + 0.5, creaseY + 0.4);
+      ctx.lineTo(creaseX + 1.5, creaseY + 2.4);
+      ctx.stroke();
+    }
+  } else {
+    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
   }
 
   // =========================================================================

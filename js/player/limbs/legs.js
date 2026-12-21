@@ -3,6 +3,86 @@
 // =========================================================================
 
 import { solve2BoneIK, lerpAngle } from '../ik.js';
+
+// Wspoldzielony bufor wynikowy dla kata kostki i ugiecia palcow (zero alokacji na klatke)
+const _bootPoseOut = {
+  targetEffAnkle: 0,
+  targetFlex: 0
+};
+
+/**
+ * Wylicza docelowy kat kostki (w ukladzie swiata) oraz kat ugiecia palcow (toe-bend flex).
+ * Wspiera kucanie (plaska podeszwa na ziemi / zboczu i ugiecie palcow przy uniesionej piecie)
+ * oraz oba zwroty postaci (facing = +1 / -1). Nie modyfikuje zachowania przewrotu.
+ */
+export function solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef, targetFootY) {
+  const f = (facing < 0 ? -1 : 1);
+  const isSpecialKick = !!(playerRef && (playerRef.kickState === 'SWING' || playerRef.isCharging));
+
+  let targetEffAnkle = ankleRot;
+  let targetFlex = 0;
+
+  if (playerRef && playerRef.isDead) {
+    targetEffAnkle = ankleRot;
+    targetFlex = 0;
+  } else if (playerRef && playerRef.isProne) {
+    targetEffAnkle = ankleRot;
+    const ankleMag = Math.abs(ankleRot);
+    targetFlex = Math.max(0.45, Math.min(0.95, (ankleMag - 0.85) * 1.35));
+  } else if (isSpecialKick && Math.abs(ankleRot) > 1.1) {
+    targetEffAnkle = ankleRot;
+    targetFlex = 0;
+  } else if (playerRef && !playerRef.isRolling && (
+    playerRef.isCrouching ||
+    playerRef.gaitMode === 'CROUCH' ||
+    playerRef.gaitMode === 'CROUCH_WALK'
+  )) {
+    const rawSlope = Number.isFinite(playerRef.groundSlopeAngle)
+      ? playerRef.groundSlopeAngle
+      : (Number.isFinite(playerRef.groundSlope) ? Math.atan(playerRef.groundSlope) : 0);
+    const clampedWorldSlope = Math.max(-0.65, Math.min(0.65, rawSlope));
+    const localSlope = clampedWorldSlope * f;
+    const localTrajAnkle = (Number.isFinite(ankleRot) ? ankleRot : 0) * f;
+    const groundRefY = Number.isFinite(playerRef.currentGroundY)
+      ? playerRef.currentGroundY
+      : (Number.isFinite(playerRef.y) ? (playerRef.y + (playerRef.h || 70)) : targetFootY);
+    const isFootNearGround = (playerRef.onGround !== false) && (targetFootY >= groundRefY - 7.5);
+
+    let localEffAnkle = localSlope;
+    if (localTrajAnkle > 0.08) {
+      const shinPerp = localShinAng - Math.PI / 2;
+      const clampedShinHint = Math.max(-0.25, Math.min(0.75, shinPerp));
+      const heelAngle = localTrajAnkle + (Math.max(localTrajAnkle, clampedShinHint) - localTrajAnkle) * 0.35;
+      localEffAnkle = localSlope + Math.max(0.0, Math.min(0.78, heelAngle));
+    } else {
+      // Stopa podporowa w kucku: przylega plasko do linii podloza / zbocza
+      localEffAnkle = localSlope + Math.max(-0.22, Math.min(0.10, localTrajAnkle * 0.5));
+    }
+
+    targetEffAnkle = localEffAnkle * f;
+    const heelLift = localEffAnkle - localSlope;
+    if (heelLift > 0.03) {
+      targetFlex = isFootNearGround
+        ? Math.min(1.18, heelLift * 1.15)
+        : Math.min(0.45, heelLift * 0.55);
+    } else {
+      targetFlex = 0;
+    }
+  } else {
+    const shinPerp = localShinAng - Math.PI / 2;
+    const heelToBall = shinPerp + (ankleRot * f * 0.28);
+    targetEffAnkle = heelToBall * f;
+
+    if (heelToBall > 0.02) {
+      const t = Math.min(1.0, (heelToBall - 0.02) / 0.85);
+      targetFlex = (0.5 - 0.5 * Math.cos(t * Math.PI)) * 1.25;
+    }
+  }
+
+  _bootPoseOut.targetEffAnkle = Number.isFinite(targetEffAnkle) ? targetEffAnkle : 0;
+  _bootPoseOut.targetFlex = Number.isFinite(targetFlex) ? targetFlex : 0;
+  return _bootPoseOut;
+}
 import { DEFAULT_VISUALS } from '../hair.js';
 import { hasRocketBootsEquipped } from '../../classes/index.js';
 import { isPantsShorts, getPantsCamoType, getPantsPalette } from '../pants.js';
@@ -570,30 +650,9 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   const localShinAng = Math.atan2(shinDy, shinDx);
 
   const isSpecialKick = playerRef && (playerRef.kickState === 'SWING' || playerRef.isCharging);
-
-  let targetEffAnkle = ankleRot;
-  let targetFlex = 0;
-
-  if (playerRef && playerRef.isDead) {
-    targetEffAnkle = ankleRot;
-    targetFlex = 0;
-  } else if (playerRef && playerRef.isProne) {
-    targetEffAnkle = ankleRot;
-    const ankleMag = Math.abs(ankleRot);
-    targetFlex = Math.max(0.45, Math.min(0.95, (ankleMag - 0.85) * 1.35));
-  } else if (isSpecialKick && Math.abs(ankleRot) > 1.1) {
-    targetEffAnkle = ankleRot;
-    targetFlex = 0;
-  } else {
-    const shinPerp = localShinAng - Math.PI / 2;
-    const heelToBall = shinPerp + (ankleRot * facing * 0.28);
-    targetEffAnkle = heelToBall * facing;
-
-    if (heelToBall > 0.02) {
-      const t = Math.min(1.0, (heelToBall - 0.02) / 0.85);
-      targetFlex = (0.5 - 0.5 * Math.cos(t * Math.PI)) * 1.25;
-    }
-  }
+  const bootPose = solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef, targetFootY);
+  const targetEffAnkle = bootPose.targetEffAnkle;
+  const targetFlex = bootPose.targetFlex;
 
   const pose = playerRef ? playerRef.pose : {};
   const flexProp = isFrontLeg ? 'flexFront' : 'flexBack';
@@ -610,19 +669,24 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   } else if (isSpecialKick) {
     flexSmooth = 0.45;
     ankleSmooth = 0.55;
+  } else if (playerRef && (playerRef.isCrouching || playerRef.gaitMode === 'CROUCH' || playerRef.gaitMode === 'CROUCH_WALK')) {
+    const isReleasingFlex = targetFlex < (pose[flexProp] || 0);
+    flexSmooth = isReleasingFlex ? 0.65 : 0.52;
+    ankleSmooth = 0.42;
   }
 
   pose[flexProp] += (targetFlex - pose[flexProp]) * flexSmooth;
   pose[effProp] = lerpAngle(pose[effProp], targetEffAnkle, ankleSmooth);
 
   const effAnkle = pose[effProp];
+  const flexAngle = Math.max(0, pose[flexProp]);
 
   ctx.save();
   ctx.translate(ik.footX, ik.footY);
   ctx.rotate(effAnkle);
   ctx.scale(facing, 1);
 
-  drawFootwear(ctx, shoesStyle, shoesColor, isFrontLeg, muscle, isSculpted, v);
+  drawFootwear(ctx, shoesStyle, shoesColor, isFrontLeg, muscle, isSculpted, v, flexAngle);
 
   ctx.restore();
   ctx.restore();

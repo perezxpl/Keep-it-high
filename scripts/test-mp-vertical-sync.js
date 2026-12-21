@@ -243,7 +243,7 @@ function assertHeightWithinTolerance(actualRelHeight, expectedRelHeight, label) 
   const crouchFloor = 640 - (GROUND_Y - 420);
   const crouchRender = getFloorOffsetsForRenderedRemote(rp);
   assertHeightWithinTolerance(crouchRender.standingY, crouchFloor, '[Kucanie] standingY');
-  assertHeightWithinTolerance(rp.pose.footFrontY, crouchFloor - 10.0, '[Kucanie] stopy na powierzchni');
+  assertHeightWithinTolerance(rp.pose.footFrontY, crouchFloor - 3.5, '[Kucanie] stopy na powierzchni');
 
   // 2b. Lezenie (prone) na Bastionie A
   sender.isCrouching = false;
