@@ -360,12 +360,15 @@ export function resolveBasePoseTargets(
     }
   } else if (p.gaitMode === 'CROUCH') {
     const braceW = (p.shootPoseWeight || 0);
-    rawFootFrontTargetX = hipX + (lerp(6, 12, braceW) * p.facing);
-    rawFootFrontTargetY = plantFloorY - 6.5;
-    rawFootFrontAnkle = 0.50 * p.facing;
-    rawFootBackTargetX = hipX - (lerp(8, 14, braceW) * p.facing);
-    rawFootBackTargetY = plantFloorY - 7.0;
-    rawFootBackAnkle = 0.60 * p.facing;
+    // Przednia stopa oparta stabilnie i plasko na ziemi, przejmuje ciezar ciala
+    rawFootFrontTargetX = hipX + (lerp(8, 14, braceW) * p.facing);
+    rawFootFrontTargetY = plantFloorY;
+    rawFootFrontAnkle = lerp(0.0, 0.04, braceW) * p.facing;
+
+    // Tylna stopa cofnieta, kolano obnizone, wsparta na palcach z uniesiona pieta (aktywne ugiecie toe-break)
+    rawFootBackTargetX = hipX - (lerp(9, 15, braceW) * p.facing);
+    rawFootBackTargetY = plantFloorY - 3.8;
+    rawFootBackAnkle = lerp(0.64, 0.74, braceW) * p.facing;
 
     rawFrontSwing = 0.12;
     rawFrontElbow = 0.55;
