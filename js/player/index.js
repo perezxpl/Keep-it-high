@@ -732,7 +732,11 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         const effAccel = isLocalHuman ? getGroundAccelRate(player, inputAxisX, accel, useTouchTurn) : accel;
         player.vx += (targetVx - player.vx) * effAccel;
         if (isLocalHuman) {
-          maybeSpawnSkidDust(player, inputAxisX, () => spawnGroundPuff(player.x + (player.w || 24) * 0.5, player.currentGroundY || GROUND_Y));
+          maybeSpawnSkidDust(player, inputAxisX, () => spawnGroundPuff(
+            player.x + (player.w || 24) * 0.5,
+            player.currentGroundY || GROUND_Y,
+            { count: isTouchDevice ? 4 : 5, dirX: Math.sign(player.vx || 1), spreadDir: 'skid', speedScale: 1.10 }
+          ));
         }
       } else {
         player.vx *= decel;
@@ -1108,7 +1112,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
           wasGrounded,
           centerX: player.x + (player.w || 24) * 0.5,
           floorY: GROUND_Y,
-          spawnGroundPuffFn: spawnGroundPuff
+          spawnGroundPuffFn: spawnGroundPuff,
+          allowHardLandingPuff: true
         });
       } else if (!isSupported && player.y >= groundFloorLimit - 4) {
         // Postać wpada w wyrwę w geometrii – grawitacja ściąga ją w dół przez otwór w kładce
@@ -1156,7 +1161,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
             wasGrounded,
             centerX: pCenterX,
             floorY,
-            spawnGroundPuffFn: spawnGroundPuff
+            spawnGroundPuffFn: spawnGroundPuff,
+            allowHardLandingPuff: true
           });
         } else if (!isAscending && player.y > groundFloorLimit) {
           player.y = groundFloorLimit;

@@ -654,7 +654,11 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
       grassFn(p.x + (p.w || 24) / 2 - p.facing * 14, currentFloor, p.facing);
     }
   }
-  spawnGroundPuff(p.x + (p.w || 24) / 2, currentFloor);
+  spawnGroundPuff(p.x + (p.w || 24) / 2, currentFloor, {
+    count: isSuperRunning ? 6 : 5,
+    spreadDir: 'bilateral',
+    speedScale: isSuperRunning ? 1.15 : 0.85
+  });
   playSound('player_jump', {
     x: p.x + (p.w || 24) * 0.5,
     y: currentFloor || (p.y + (p.h || 70)),

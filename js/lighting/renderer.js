@@ -83,7 +83,9 @@ export function drawLighting(ctx, camera, activeArenaId) {
 }
 
 /**
- * Renderuje addytywne fale swietlne (Industrial Hazard) towarzyszace eksplozjom.
+ * Renderuje dwuwarstwowe fale swietlne (Industrial Hazard) towarzyszace eksplozjom:
+ * 1) Pierscien kontrastowy w 'source-over' (widoczny na jasnym niebie Areny 1 / Areny 3)
+ * 2) Goracy pierscien addytywny w 'lighter' (blysk w ciemnych tunelach Areny 2 / Areny 5)
  * Zero alokacji canvasa/gradientow, brak ctx.filter i setTransform.
  */
 export function drawShockwaves(ctx, camera) {
@@ -97,7 +99,6 @@ export function drawShockwaves(ctx, camera) {
   const camB = camera ? (camera.y + (camera.viewHeight || 1200) + 160) : 3000;
 
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
 
   const maxDraw = Math.min(shockwaves.length, 6);
   for (let i = 0; i < maxDraw; i++) {
@@ -113,25 +114,38 @@ export function drawShockwaves(ctx, camera) {
     if (sw.x + r < camL || sw.x - r > camR || sw.y + r < camT || sw.y - r > camB) continue;
 
     const intensity = sw.intensity !== undefined ? sw.intensity : 1.0;
-    const fade = Math.pow(1 - t, 1.35);
-    const ringW = Math.max(1.0, (7.5 - 6.5 * t) * Math.min(1.2, intensity));
-    const ringColor = t < 0.32 ? '#FFE4B5' : (sw.color || '#FF8A00');
+    const fade = Math.pow(1 - t, 1.3);
+    const ringW = Math.max(1.2, (9.5 - 8.3 * t) * Math.min(1.2, intensity));
+    const ringColor = t < 0.34 ? '#FFE4B5' : (sw.color || '#FF8A00');
 
-    // 1. Subtelna, szersza poswiata wokol pierscienia
-    const glowAlpha = Math.max(0, 0.18 * intensity * (1 - t));
-    if (glowAlpha > 0.015) {
-      ctx.globalAlpha = Math.min(0.32, glowAlpha);
-      ctx.strokeStyle = sw.color || '#FF8A00';
-      ctx.lineWidth = ringW * 2.8;
+    // Warstwa 1 ('source-over'): ciemno-bursztynowy / grafitowy pierscien cisnienia (kontrast na jasnym niebie)
+    const darkAlpha = Math.max(0, 0.38 * intensity * fade);
+    if (darkAlpha > 0.015) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = Math.min(0.48, darkAlpha);
+      ctx.strokeStyle = t < 0.45 ? '#3d2814' : '#262b33';
+      ctx.lineWidth = Math.max(2.0, (5.2 - 2.6 * t) * Math.min(1.2, intensity)) + ringW * 0.45;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // 2. Ostry, jasny pierscien fali swietlnej (#FFE4B5 -> #FF8A00)
-    const coreRingAlpha = Math.max(0, 0.55 * intensity * fade);
+    // Warstwa 2 ('lighter'): goracy pierscien swietlny + poswiata + krotki blysk rdzenia
+    ctx.globalCompositeOperation = 'lighter';
+
+    const glowAlpha = Math.max(0, 0.24 * intensity * (1 - t));
+    if (glowAlpha > 0.015) {
+      ctx.globalAlpha = Math.min(0.42, glowAlpha);
+      ctx.strokeStyle = sw.color || '#FF8A00';
+      ctx.lineWidth = ringW * 2.4;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const coreRingAlpha = Math.max(0, 0.75 * intensity * fade);
     if (coreRingAlpha > 0.015) {
-      ctx.globalAlpha = Math.min(0.72, coreRingAlpha);
+      ctx.globalAlpha = Math.min(0.90, coreRingAlpha);
       ctx.strokeStyle = ringColor;
       ctx.lineWidth = ringW;
       ctx.beginPath();
@@ -139,10 +153,9 @@ export function drawShockwaves(ctx, camera) {
       ctx.stroke();
     }
 
-    // 3. Krotki blysk rdzenia w pierwszych klatkach (t < 0.15)
     if (t < 0.15) {
       const flashFade = 1 - (t / 0.15);
-      ctx.globalAlpha = Math.min(0.40, 0.28 * intensity * flashFade);
+      ctx.globalAlpha = Math.min(0.45, 0.32 * intensity * flashFade);
       ctx.fillStyle = '#FFE4B5';
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, Math.max(8, sw.maxRadius * (0.14 + 0.12 * t)), 0, Math.PI * 2);

@@ -239,10 +239,10 @@ function initBarrelSmokeCanvas() {
   const sctx = c.getContext('2d');
   const half = size / 2;
   const grad = sctx.createRadialGradient(half, half, 1, half, half, half);
-  grad.addColorStop(0.0, 'rgba(226, 232, 240, 0.55)');
-  grad.addColorStop(0.42, 'rgba(203, 213, 225, 0.28)');
-  grad.addColorStop(0.75, 'rgba(148, 163, 184, 0.10)');
-  grad.addColorStop(1.0, 'rgba(148, 163, 184, 0)');
+  grad.addColorStop(0.0, 'rgba(130, 138, 150, 0.88)');
+  grad.addColorStop(0.42, 'rgba(165, 172, 182, 0.56)');
+  grad.addColorStop(0.76, 'rgba(182, 190, 200, 0.22)');
+  grad.addColorStop(1.0, 'rgba(182, 190, 200, 0)');
   sctx.fillStyle = grad;
   sctx.fillRect(0, 0, size, size);
   barrelSmokeCanvas = c;
@@ -258,20 +258,21 @@ export function spawnBarrelSmoke(x, y, heat = 0.5, inheritVx = 0, driftY = 0) {
     if (_barrelSmokeOverwriteIdx >= maxCap) _barrelSmokeOverwriteIdx = 0;
   }
   const hClamp = Math.max(0.1, Math.min(1.0, heat));
-  const maxLife = 0.72 + Math.random() * 0.50 + hClamp * 0.32;
+  // Czas zycia: ok. 28-44 klatek (0.47-0.73 s przy 60 FPS)
+  const maxLife = 0.47 + Math.random() * 0.20 + hClamp * 0.08;
   const puff = {
-    x: x + (Math.random() - 0.5) * 2.5,
-    y: y + (Math.random() - 0.5) * 2.5,
-    vx: inheritVx + (Math.random() - 0.5) * 0.32,
-    vy: -(0.48 + Math.random() * 0.40 + hClamp * 0.26) + driftY,
-    radius: 2.2 + Math.random() * 1.4,
-    maxRadius: 7.2 + Math.random() * 4.4 + hClamp * 2.8,
+    x: x + (Math.random() - 0.5) * 3.0,
+    y: y + (Math.random() - 0.5) * 3.0,
+    vx: inheritVx + (Math.random() - 0.5) * 0.36,
+    vy: -(0.62 + Math.random() * 0.46 + hClamp * 0.30) + driftY,
+    radius: 5.0 + Math.random() * 2.0,
+    maxRadius: 13.0 + Math.random() * 4.5 + hClamp * 2.0,
     seed: Math.random() * Math.PI * 2,
     age: 0,
     life: maxLife,
     maxLife,
-    baseAlpha: 0.24 + hClamp * 0.32,
-    alpha: 0
+    baseAlpha: 0.50 + hClamp * 0.18,
+    alpha: 0.45
   };
   if (barrelSmokePuffs.length < maxCap) {
     barrelSmokePuffs.push(puff);
@@ -302,26 +303,26 @@ export function triggerWeaponBarrelSmoke(shooter, weapon, muzzleX, muzzleY, aimA
   const driftY = sinA * 0.16;
 
   if (isHeavy) {
-    const count = isBulletVfxMobile() ? 1 : 2;
+    const count = isBulletVfxMobile() ? 2 : 3;
     for (let i = 0; i < count; i++) {
-      const off = i * 4.5;
-      spawnBarrelSmoke(muzzleX + cosA * off, muzzleY + sinA * off, 0.72 + Math.random() * 0.22, baseVx + cosA * (i * 0.22), driftY);
+      const off = i * 5.0;
+      spawnBarrelSmoke(muzzleX + cosA * off, muzzleY + sinA * off, 0.78 + Math.random() * 0.20, baseVx + cosA * (i * 0.24), driftY);
     }
     if (shooter) {
-      shooter.barrelHeat = Math.min(1.0, (shooter.barrelHeat || 0) + 0.34);
+      shooter.barrelHeat = Math.min(1.0, (shooter.barrelHeat || 0) + 0.38);
     }
   } else {
-    const heatInc = id === 'REVOLVER' ? 0.28 : (id === 'GLOCK' ? 0.18 : 0.22);
+    const heatInc = id === 'REVOLVER' ? 0.30 : (id === 'GLOCK' ? 0.20 : 0.24);
     const nextHeat = shooter ? Math.min(1.0, (shooter.barrelHeat || 0) + heatInc) : heatInc;
     if (shooter) {
       shooter.barrelHeat = nextHeat;
       shooter._barrelShotCounter = (shooter._barrelShotCounter || 0) + 1;
-      const emitWisp = (nextHeat > 0.35 && ((shooter._barrelShotCounter % 2 === 0) || Math.random() < 0.40));
+      const emitWisp = (nextHeat > 0.24 && ((shooter._barrelShotCounter % 2 === 0) || Math.random() < 0.55));
       if (emitWisp) {
-        spawnBarrelSmoke(muzzleX, muzzleY, nextHeat * 0.60, baseVx * 0.85, driftY * 0.75);
+        spawnBarrelSmoke(muzzleX, muzzleY, Math.max(0.45, nextHeat * 0.78), baseVx * 0.85, driftY * 0.75);
       }
-    } else if (Math.random() < 0.40) {
-      spawnBarrelSmoke(muzzleX, muzzleY, 0.45, baseVx * 0.85, driftY * 0.75);
+    } else if (Math.random() < 0.50) {
+      spawnBarrelSmoke(muzzleX, muzzleY, 0.55, baseVx * 0.85, driftY * 0.75);
     }
   }
 
@@ -505,18 +506,18 @@ export function updateBulletVisuals(bulletsList, dt = 1 / 60) {
       _heatedShooters.pop();
       continue;
     }
-    if (sh.barrelHeat > 0.35 && !sh.isHolstered && !(sh.throwAnim && sh.throwAnim.active)) {
+    if (sh.barrelHeat > 0.24 && !sh.isHolstered && !(sh.throwAnim && sh.throwAnim.active)) {
       const wep = sh.currentWeapon;
       const wepId = wep ? String(wep.id || '').toUpperCase() : '';
       if (wep && wepId !== 'MINIGUN' && !wep.isMelee && !wep.isGrenade && !wep.isFlamethrower && !NON_FIREARM_IDS.has(wepId)) {
         sh._barrelSmokeTick = (sh._barrelSmokeTick || 0) + 1;
-        if (sh._barrelSmokeTick >= 8) {
+        if (sh._barrelSmokeTick >= 5) {
           sh._barrelSmokeTick = 0;
           const m = typeof getMuzzlePosition === 'function' ? getMuzzlePosition(sh, wep) : null;
           const mx = (m && Number.isFinite(m.muzzleX)) ? m.muzzleX : sh._lastSmokeMuzzleX;
           const my = (m && Number.isFinite(m.muzzleY)) ? m.muzzleY : sh._lastSmokeMuzzleY;
           if (Number.isFinite(mx) && Number.isFinite(my)) {
-            spawnBarrelSmoke(mx, my, sh.barrelHeat * 0.62, (sh.vx || 0) * 0.08);
+            spawnBarrelSmoke(mx, my, Math.max(0.42, sh.barrelHeat * 0.75), (sh.vx || 0) * 0.08);
           }
         }
       }

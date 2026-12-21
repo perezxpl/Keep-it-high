@@ -36,7 +36,8 @@ export const MOVEMENT_FEEL_CONFIG = Object.freeze({
   LANDING_SQUAT_MIN_FRAMES: 2,
   LANDING_SQUAT_MAX_FRAMES: 5,
   LANDING_JET_FUEL_REGEN: 2.5,
-  HARD_LANDING_PUFF_VY: 6.0
+  MEDIUM_LANDING_PUFF_VY: 2.5,
+  HARD_LANDING_PUFF_VY: 5.0
 });
 
 /**
@@ -256,8 +257,15 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
         Math.round(intensity * MOVEMENT_FEEL_CONFIG.LANDING_SQUAT_MAX_FRAMES)
       )
     );
-    if (allowHardLandingPuff && vy > MOVEMENT_FEEL_CONFIG.HARD_LANDING_PUFF_VY && typeof spawnGroundPuffFn === 'function' && Number.isFinite(floorY)) {
-      spawnGroundPuffFn(centerX, floorY);
+    if (allowHardLandingPuff && typeof spawnGroundPuffFn === 'function' && Number.isFinite(floorY)) {
+      const isTouch = (typeof window !== 'undefined') && (!!window.isTouchDevice || (window.innerWidth <= 1024 && ('ontouchstart' in window)));
+      if (vy > MOVEMENT_FEEL_CONFIG.HARD_LANDING_PUFF_VY) {
+        const count = isTouch ? (6 + Math.floor(Math.random() * 4)) : (8 + Math.floor(Math.random() * 5));
+        spawnGroundPuffFn(centerX, floorY, { count, spreadDir: 'bilateral', speedScale: 1.25 });
+      } else if (vy > MOVEMENT_FEEL_CONFIG.MEDIUM_LANDING_PUFF_VY) {
+        const count = 4 + Math.floor(Math.random() * 3);
+        spawnGroundPuffFn(centerX, floorY, { count, spreadDir: 'bilateral', speedScale: 0.90 });
+      }
     }
   }
 

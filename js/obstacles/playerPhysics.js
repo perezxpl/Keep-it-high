@@ -660,7 +660,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
       wasGrounded,
       centerX,
       floorY: landedSurface,
-      spawnGroundPuffFn: spawnGroundPuff
+      spawnGroundPuffFn: spawnGroundPuff,
+      allowHardLandingPuff: true
     });
   } else {
     p._ridingFallingVy = 0;

@@ -12,8 +12,8 @@ export const MAX_GROUND_DUST_MOBILE = 30;
 
 export const groundDustParticles = [];
 
-const GRIT_COLORS_WARM = ['#9c8c78', '#786858', '#b8a892', '#52493f'];
-const GRIT_COLORS_COOL = ['#94a3b8', '#64748b', '#cbd5e1', '#475569'];
+const GRIT_COLORS_WARM = ['#5a4a38', '#46382b', '#6b5844', '#3b3228'];
+const GRIT_COLORS_COOL = ['#475569', '#334155', '#526071', '#2d3748'];
 
 let _overwriteIdx = 0;
 let _dustSprites = null;
@@ -78,10 +78,11 @@ function buildSoftCloudSprite(coreRgba, midRgba, edgeRgba, lobes) {
  */
 function ensureDustSprites() {
   if (_dustSprites || typeof document === 'undefined') return _dustSprites;
+  // Przydymione, ziemisto-piaskowe i cieplo-szare rdzenie (czytelne na jasnym niebie A1 i ciemnych tunelach A2/A5)
   const warm = buildSoftCloudSprite(
-    'rgba(210, 194, 170, 0.72)',
-    'rgba(156, 138, 114, 0.42)',
-    'rgba(104, 90, 76, 0.14)',
+    'rgba(116, 96, 74, 0.92)',
+    'rgba(146, 126, 102, 0.56)',
+    'rgba(92, 78, 62, 0.20)',
     [
       { x: 22, y: 24, r: 17 },
       { x: 30, y: 21, r: 14 },
@@ -89,9 +90,9 @@ function ensureDustSprites() {
     ]
   );
   const cool = buildSoftCloudSprite(
-    'rgba(203, 213, 225, 0.70)',
-    'rgba(148, 163, 184, 0.40)',
-    'rgba(71, 85, 105, 0.14)',
+    'rgba(98, 106, 118, 0.90)',
+    'rgba(132, 140, 152, 0.54)',
+    'rgba(74, 82, 94, 0.20)',
     [
       { x: 25, y: 24, r: 17 },
       { x: 17, y: 22, r: 13 },
@@ -221,60 +222,82 @@ export function spawnGroundDust(x, y, options = null) {
 
   const mobile = isMobilePerfMode();
   const baseCount = (options && typeof options.count === 'number')
-    ? Math.max(1, Math.min(12, Math.round(options.count)))
+    ? Math.max(1, Math.min(14, Math.round(options.count)))
     : (mobile ? 5 : 7);
+  const spreadDir = (options && typeof options.spreadDir === 'string') ? options.spreadDir : 'default';
+  const dirX = (options && typeof options.dirX === 'number' && options.dirX !== 0) ? Math.sign(options.dirX) : 0;
+  const speedScale = (options && typeof options.speedScale === 'number') ? Math.max(0.4, Math.min(2.2, options.speedScale)) : 1.0;
 
   const fallbackGroundY = _resolver.getGroundY ? _resolver.getGroundY() : 1000;
   const platforms = _resolver.getPlatforms ? _resolver.getPlatforms() : null;
   const obstacles = _resolver.getCustomObstacles ? _resolver.getCustomObstacles() : null;
   const isGroundAtFn = _resolver.isGroundAt;
   const floorY = resolveGroundDustFloorY(x, y, fallbackGroundY, platforms, obstacles, isGroundAtFn);
-  const spawnY = Math.min(y, floorY) - 1;
+  // Lekkie uniesienie ponad krawedz zbocza/trawy (y - 4..8 px), zeby obloki nie tonely pod powierzchnia
+  const spawnY = Math.min(y, floorY) - (4 + Math.random() * 4);
 
   for (let i = 0; i < baseCount; i++) {
-    const isCloud = (i === 0) ? true : (Math.random() < 0.75);
-    const spreadX = (Math.random() * 24 - 12);
+    const isCloud = (i === 0) ? true : (Math.random() < 0.85);
     const variant = pickArenaDustVariant();
+    const side = (i % 2 === 0) ? -1 : 1;
+
+    let spreadX = (Math.random() * 24 - 12);
+    let vx = (Math.random() * 3.4 - 1.7) * speedScale;
+    let vy = -(0.55 + Math.random() * 1.15) * Math.min(1.35, speedScale);
+
+    if (spreadDir === 'bilateral') {
+      spreadX = side * (4 + Math.random() * 10);
+      vx = side * (1.8 + Math.random() * 2.8) * speedScale;
+      vy = -(0.45 + Math.random() * 0.95);
+    } else if (spreadDir === 'skid' && dirX !== 0) {
+      spreadX = -dirX * (2 + Math.random() * 8);
+      vx = -dirX * (1.4 + Math.random() * 2.4) * speedScale;
+      vy = -(0.50 + Math.random() * 0.85);
+    }
 
     if (isCloud) {
-      const maxLife = 0.52 + Math.random() * 0.30;
-      const baseRadius = 8.5 + Math.random() * 4.5;
+      // Czas zycia: 24-38 klatek (0.40-0.63 s przy 60 FPS)
+      const maxLife = 0.40 + Math.random() * 0.23;
+      // Start: 14-22 px srednicy -> po ekspansji: 30-50 px srednicy
+      const baseRadius = 15.0 + Math.random() * 4.0;
+      const startScale = 0.50 + Math.random() * 0.08;
+      const endScale = 1.15 + Math.random() * 0.20;
       pushDustEntry({
         kind: 'cloud',
         x: x + spreadX,
-        y: spawnY - Math.random() * 2.5,
-        vx: (Math.random() * 3.2 - 1.6),
-        vy: -(0.35 + Math.random() * 1.15),
+        y: spawnY - Math.random() * 2.0,
+        vx,
+        vy,
         floorY,
         baseRadius,
-        scale: 0.55,
-        startScale: 0.55,
-        endScale: 1.55 + Math.random() * 0.25,
+        scale: startScale,
+        startScale,
+        endScale,
         age: 0,
         maxLife,
-        baseAlpha: 0.42 + Math.random() * 0.22,
-        alpha: 0.32,
+        baseAlpha: 0.62 + Math.random() * 0.18,
+        alpha: 0.55,
         variant,
         rot: Math.random() * Math.PI * 2,
         vRot: (Math.random() - 0.5) * 0.04
       });
     } else {
-      const maxLife = 0.48 + Math.random() * 0.34;
+      const maxLife = 0.42 + Math.random() * 0.26;
       const palette = variant === 0 ? GRIT_COLORS_WARM : GRIT_COLORS_COOL;
       pushDustEntry({
         kind: 'grit',
         x: x + spreadX * 0.85,
-        y: spawnY - 1,
-        vx: (Math.random() * 4.4 - 2.2),
-        vy: -(1.6 + Math.random() * 2.6),
+        y: spawnY,
+        vx: (spreadDir === 'bilateral' ? side * (1.6 + Math.random() * 2.4) : (Math.random() * 4.0 - 2.0)) * speedScale,
+        vy: -(1.4 + Math.random() * 2.2),
         floorY,
-        size: 1.6 + Math.random() * 1.6,
+        size: 1.5 + Math.random() * 1.4,
         age: 0,
         maxLife,
-        alpha: 0.92,
+        alpha: 0.86,
         color: palette[Math.floor(Math.random() * palette.length)],
         rot: Math.random() * Math.PI * 2,
-        vRot: (Math.random() - 0.5) * 0.28,
+        vRot: (Math.random() - 0.5) * 0.26,
         bounces: 0
       });
     }
