@@ -357,7 +357,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
       }
 
       // Twarde zabezpieczenie przed zapadaniem się w lity grunt / kratery na Arenie 3
-      if (!isLanding && isA3Ground && (!p.isJumping || p.vy >= 0)) {
+      const isDiveHopRising = Boolean(p._rollDiveAirborne && p.vy < 0);
+      if (!isLanding && !isDiveHopRising && isA3Ground && (!p.isJumping || p.vy >= 0)) {
         if (feetY >= topY - 14 && feetY <= topY + platThickness) {
           isLanding = true;
         }
@@ -365,7 +366,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
       // Twarde zabezpieczenie przed wpadaniem do wnętrza odsłoniętych klocków w Arenie 5 (Solid Top Blocks):
       // Wymaga odsłoniętego dachu (topExposed !== false), znajdowania się nad obrysem klocka oraz przecięcia dachu w osi Y
-      if (!isLanding && isA5 && plat.isA5Block && (!p.isJumping || p.vy >= -1.0)) {
+      if (!isLanding && !isDiveHopRising && isA5 && plat.isA5Block && (!p.isJumping || p.vy >= -1.0)) {
         if (plat.topExposed !== false) {
           const isOverHoriz = (p.x + (p.w || 24) > bnds.minX + 4 && p.x < bnds.maxX - 4);
           if (isOverHoriz && prevBottom <= topY + Math.max(16, p.vy + 8) && newBottom >= topY - 2 && p.y < topY + platThickness) {

@@ -1144,7 +1144,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       if (pCenterX <= 1750 || pCenterX >= 2650) {
         const floorY = (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(pCenterX) : 1200;
         const groundFloorLimit = floorY - colH;
-        const isAscending = player.isJumping && (player.vy < 0);
+        const isAscending = (player.isJumping || player._rollDiveAirborne) && (player.vy < 0);
         if (!isAscending && player.y >= groundFloorLimit && player.y <= groundFloorLimit + Math.max(30, player.vy + 16)) {
           const wasGrounded = !!(player.onGround && !player.isJumping);
           const impactVy = player.vy;

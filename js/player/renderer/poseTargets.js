@@ -236,14 +236,16 @@ export function resolveBasePoseTargets(
     p.torsoTilt = rollPose.torsoCurl * fDir;
     p.headPitch = rollPose.headTuckPitch;
 
-    // 5-fazowa poza przewrotu: faza 1 to niski szczupak (tylna noga wyciagnieta do tylu bez clampu do ziemi),
+    // 5-fazowa poza przewrotu: faza 1 (t < 0.24) to szczupak w locie (obie stopy bez clampu do ziemi),
     // fazy 4-5 rozwijaja przednia stope na floorY w niski wykrok
-    const frontGroundClampY = (rollPose.phase === 4 || rollPose.phase === 5) ? Math.min(plantFloorY, hipY + rollPose.frontFootOffsetY) : (hipY + rollPose.frontFootOffsetY);
-    const backGroundClampY = (rollPose.phase === 5) ? Math.min(plantFloorY, hipY + rollPose.backFootOffsetY) : (hipY + rollPose.backFootOffsetY);
+    const allowFrontClamp = (rollPose.phase === 4 || rollPose.phase === 5) && !p._rollDiveAirborne;
+    const allowBackClamp = (rollPose.phase === 5) && !p._rollDiveAirborne;
+    const frontGroundClampY = allowFrontClamp ? Math.min(plantFloorY, hipY + rollPose.frontFootOffsetY) : (hipY + rollPose.frontFootOffsetY);
+    const backGroundClampY = allowBackClamp ? Math.min(plantFloorY, hipY + rollPose.backFootOffsetY) : (hipY + rollPose.backFootOffsetY);
 
     rawFootFrontTargetX = hipX + rollPose.frontFootOffsetX;
     rawFootFrontTargetY = frontGroundClampY;
-    rawFootFrontAnkle = lerp(0.12, 0.42, tuck) * fDir;
+    rawFootFrontAnkle = (rollPose.phase === 1 ? -0.25 : lerp(0.12, 0.42, tuck)) * fDir;
 
     rawFootBackTargetX = hipX + rollPose.backFootOffsetX;
     rawFootBackTargetY = backGroundClampY;
