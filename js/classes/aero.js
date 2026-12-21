@@ -547,7 +547,7 @@ export const RaptorClass = {
     sprintMax: 6.6,
     accel: 0.22,
     decel: 0.85,
-    jumpForce: Number((9.8 * Math.SQRT1_2).toFixed(4)),
+    jumpForce: 9.8,
     chargeSpeed: 0.045,
     hitReach: 60,
     whiffReach: 90,

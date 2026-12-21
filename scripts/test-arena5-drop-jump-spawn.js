@@ -216,15 +216,15 @@ console.log('--- TEST 1: Arena 5 Care Package (brak zawisania obok klocka + pono
   console.log('PASS: Care Package A5 nie zawisa obok sciany bocznej i ponownie spada po zniszczeniu bloku.');
 }
 
-console.log('--- TEST 2: Polowiczna wysokosc zwykłego wyskoku dla gracza i bota (nienaruszony jetpack) ---');
+console.log('--- TEST 2: Pelna wysokosc zwykłego wyskoku (v0=9.8) dla gracza i bota (nienaruszony jetpack) ---');
 {
   switchArena('ARENA_5', player, []);
   deathmatchState.matchPhase = 'ACTIVE';
   CONFIG.GRAVITY = 0.38;
 
   // Ujednolicony profil bazowy (Striker): jedna fizyka dla obu plci i wszystkich starych classId.
-  const legacyBaselineDiscrete = 121.5; // dawny dyskretny peak Strikera (pelny skok)
-  const legacyBaselineForce = 9.8;      // dawna sila skoku Strikera (przed polowieniem wysokosci)
+  const legacyBaselineDiscrete = 121.5; // pelny dyskretny peak Strikera (v0 = 9.8)
+  const legacyBaselineForce = 9.8;      // pelna sila skoku Strikera
 
   // Migracja: stare classId (RAPTOR/ENFORCER/AERO) wskazuja ten sam ujednolicony profil.
   assert.strictEqual(CLASSES.RAPTOR, StrikerClass, 'RAPTOR migruje do ujednoliconego profilu STRIKER');
@@ -234,17 +234,17 @@ console.log('--- TEST 2: Polowiczna wysokosc zwykłego wyskoku dla gracza i bota
     for (const gender of ['male', 'female']) {
       const resPlayer = measureRegularJumpPeak(cls, false);
       const resBot = measureRegularJumpPeak(cls, true);
-      const expectedHalfDiscrete = legacyBaselineDiscrete * 0.5;
+      const expectedFullDiscrete = legacyBaselineDiscrete;
       const oldAnalytic = (legacyBaselineForce ** 2) / (2 * 0.38);
       const newAnalytic = (resPlayer.jumpForce ** 2) / (2 * 0.38);
 
       assert.ok(
-        Math.abs((newAnalytic / oldAnalytic) - 0.5) < 0.005,
-        `${id}/${gender}: teoretyczna wysokosc skoku musi wynosic 50% (${newAnalytic.toFixed(2)} vs ${(oldAnalytic * 0.5).toFixed(2)})`
+        Math.abs((newAnalytic / oldAnalytic) - 1.0) < 0.005,
+        `${id}/${gender}: teoretyczna wysokosc skoku musi wynosic 100% (${newAnalytic.toFixed(2)} vs ${oldAnalytic.toFixed(2)})`
       );
       assert.ok(
-        Math.abs(resPlayer.peakHeight - expectedHalfDiscrete) <= 4.0,
-        `${id}/${gender} gracz: zmierzony skok ${resPlayer.peakHeight.toFixed(2)}px powinien wynosic ~${expectedHalfDiscrete.toFixed(2)}px`
+        Math.abs(resPlayer.peakHeight - expectedFullDiscrete) <= 4.0,
+        `${id}/${gender} gracz: zmierzony skok ${resPlayer.peakHeight.toFixed(2)}px powinien wynosic ~${expectedFullDiscrete.toFixed(2)}px`
       );
       assert.ok(
         Math.abs(resBot.peakHeight - resPlayer.peakHeight) <= 0.1,

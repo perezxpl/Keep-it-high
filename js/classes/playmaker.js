@@ -16,7 +16,7 @@ export const StrikerClass = {
     sprintMax: 6.8,
     accel: 0.25,
     decel: 0.84,
-    jumpForce: Number((9.8 * Math.SQRT1_2).toFixed(4)),
+    jumpForce: 9.8,
     chargeSpeed: 0.048,
     hitReach: 60,
     whiffReach: 90,
