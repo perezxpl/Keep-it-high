@@ -5,6 +5,8 @@
 // Standard: ES module, zero emojis, shared state strictly on entity objects.
 // =========================================================================
 
+import { triggerSquash, PLAYER_FEEDBACK_CONFIG } from './feedback.js';
+
 export const MOVEMENT_FEEL_CONFIG = Object.freeze({
   JUMP_BUFFER_FRAMES: 6,
   TOUCH_JUMP_BUFFER_FRAMES: 8,
@@ -264,6 +266,14 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
     if (typeof spawnGroundPuffFn === 'function' && Number.isFinite(floorY)) {
       spawnGroundPuffFn(centerX, floorY);
     }
+  }
+
+  if (!wasGrounded && vy > PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MIN_VY && !(p.staggerTimer > 0)) {
+    const squashAmt = Math.min(
+      PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MAX,
+      Math.max(PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MIN, vy / PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_DIVISOR)
+    );
+    triggerSquash(p, squashAmt);
   }
 
   if (regenFuel && !p.rocketBoots?.dashing && p.jetFuel < p.jetMax) {

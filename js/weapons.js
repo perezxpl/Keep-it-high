@@ -10,6 +10,7 @@ import {
   bodyGibs
 } from './world.js';
 import { DEFAULT_VISUALS } from './player/hair.js';
+import { applyWeaponBodyRecoil, applyHitReaction } from './player/feedback.js';
 import { checkRayObstacleCollision, obstacles, registerHitSparkCallback, ARENA_PLATFORMS, customObstacles, GROUND_BARRICADES, activeArenaId } from './obstacles.js';
 import { WEAPON_CONFIG } from './config.js';
 import { getActiveArena } from './arenas/index.js';
@@ -732,6 +733,7 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
     theta = (typeof muzzle.nominalBarrelAngle === 'number') ? muzzle.nominalBarrelAngle
       : ((typeof muzzle.barrelAngle === 'number') ? muzzle.barrelAngle : Math.atan2(muzzle.aimY - muzzleY, muzzle.aimX - muzzleX));
   }
+  applyWeaponBodyRecoil(shooter, weapon, theta);
 
   const effectiveGroundY = (typeof shooter.groundY === 'number' && shooter.groundY > 0)
     ? shooter.groundY : (typeof GROUND_Y === 'number' && GROUND_Y > 0 ? GROUND_Y : 500);
@@ -1678,6 +1680,9 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
       vestAbsorbed = vestRes.vestAbsorbed;
 
       closestChar.hp = Math.max(0, (closestChar.hp !== undefined ? closestChar.hp : 100) - totalDamage);
+      if (!closestChar.isDead && closestChar.hp > 0) {
+        applyHitReaction(closestChar, { damage: totalDamage, dirX: b.vx, isArmorHit: !!(helmetAbsorbed || vestAbsorbed), isHeadshot });
+      }
       if (b.shooter && b.shooter !== closestChar) {
         closestChar.lastAttacker = b.shooter;
         closestChar.lastAttackerTimer = 240; // 4 sekundy aktywnego okna walki

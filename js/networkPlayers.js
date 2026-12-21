@@ -7,6 +7,7 @@
 import { CONFIG } from './config.js';
 import { createPlayerInstance, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos } from './player.js';
 import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
+import { updatePlayerFeedback } from './player/feedback.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
 import { WEAPONS } from './weapons.js';
 import { spawnDroppedWeapon } from './pickup/index.js';
@@ -666,6 +667,7 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
     if (rp.muzzleRise > 0.005) rp.muzzleRise *= 0.72; else rp.muzzleRise = 0;
     if (rp.pumpTimer > 0) rp.pumpTimer--;
     if (rp.juggernautDeployAnim > 0) rp.juggernautDeployAnim = Math.max(0, rp.juggernautDeployAnim - 0.018);
+    updatePlayerFeedback(rp);
 
     // Probkowanie bufora migawek (interpolacja z adaptacyjnym opoznieniem oraz ograniczona predykcja)
     const sample = sampleRemoteSnapshotState(rp, {

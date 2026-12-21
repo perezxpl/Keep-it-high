@@ -5,6 +5,8 @@
 // Standard: Zero emojis, ES Module, 0 cycles
 // =========================================================================
 
+import { resetPlayerFeedbackState } from './feedback.js';
+
 /**
  * Jedno zrodlo prawdy: twardy reset pozy, katow ciala, stanow ruchu/lotu/kucania,
  * celowania oraz buforow interpolacji do neutralnej, wyprostowanej pozy stojacej.
@@ -85,7 +87,7 @@ export function resetCharacterPoseToStanding(entity, options = {}) {
   entity.jumpPhase = 0;
   entity.landSquash = 0;
   entity.squashY = 1;
-  entity.hitFlash = 0;
+  resetPlayerFeedbackState(entity);
 
   // 3. Predkosci, odrzut, stagger i akcje bojowe
   entity.vx = 0;

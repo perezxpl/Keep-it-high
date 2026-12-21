@@ -9,6 +9,7 @@ import { WEAPONS, bullets, bulletParticles, cancelReload } from '../weapons/tran
 import { clearJuggernautMode } from './juggernaut.js';
 import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { resetMovementFeelState } from './movementFeel.js';
+import { resetPlayerFeedbackState } from './feedback.js';
 import { extinguishCombatant } from '../weapons/flamethrower/burn.js';
 import { clearFlamethrowerState } from '../weapons/flamethrower/state.js';
 import { activeGlassShards } from '../weapons/molotov.js';
@@ -188,6 +189,7 @@ export function resetCombatantMatchState(entity, options = {}) {
 
   resetCharacterPoseToStanding(entity, { facing: entity.facing });
   resetMovementFeelState(entity);
+  resetPlayerFeedbackState(entity);
   entity.shootCooldown = 0;
   entity.grenadeCooldown = 0;
 

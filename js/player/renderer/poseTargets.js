@@ -3,7 +3,7 @@
 // =========================================================================
 
 import { getArmAnglesForTarget, lerp, lerpAngle } from '../ik.js';
-import { getBiomechanicFootTrajectory } from '../locomotion.js';
+import { getBlendedFootTrajectory } from '../locomotion.js';
 import { getSpartanKickTargets, getProneIKTargets } from '../actions.js';
 import { getRagdollRenderPose } from '../death.js';
 import { getWeaponHoldTransform } from '../../weapons.js';
@@ -369,8 +369,8 @@ export function resolveBasePoseTargets(
     rawBackSwing = -0.05 - breathe;
     rawBackElbow = 0.30;
   } else {
-    const legBackTraj = getBiomechanicFootTrajectory(p.stridePhase + Math.PI, p.gaitMode, speed, p);
-    const legFrontTraj = getBiomechanicFootTrajectory(p.stridePhase, p.gaitMode, speed, p);
+    const legBackTraj = getBlendedFootTrajectory(p.stridePhase + Math.PI, p.gaitMode, speed, p);
+    const legFrontTraj = getBlendedFootTrajectory(p.stridePhase, p.gaitMode, speed, p);
 
     rawFootBackTargetX = hipX + (legBackTraj.lx * p.facing);
     rawFootBackTargetY = plantFloorY + legBackTraj.ly;
@@ -387,21 +387,31 @@ export function resolveBasePoseTargets(
       rawBackSwing = armPhase * 0.28;
       rawFrontElbow = 0.85;
       rawBackElbow = 0.85;
-    } else if (p.gaitMode === 'WALK') {
-      rawFrontSwing = -armPhase * 0.38;
-      rawBackSwing = armPhase * 0.38;
-      rawFrontElbow = 0.32 + Math.max(0, -armPhase) * 0.16;
-      rawBackElbow = 0.32 + Math.max(0, armPhase) * 0.16;
-    } else if (p.gaitMode === 'JOG') {
-      rawFrontSwing = -armPhase * 0.75;
-      rawBackSwing = armPhase * 0.75;
-      rawFrontElbow = 1.05 + Math.max(0, -armPhase) * 0.22;
-      rawBackElbow = 1.05 + Math.max(0, armPhase) * 0.22;
-    } else if (p.gaitMode === 'SPRINT') {
-      rawFrontSwing = -armPhase * 1.68 - 0.10;
-      rawBackSwing = armPhase * 1.68 - 0.10;
-      rawFrontElbow = 1.48 + Math.max(0, -armPhase) * 0.36 + Math.max(0, armPhase) * 0.15;
-      rawBackElbow = 1.48 + Math.max(0, armPhase) * 0.36 + Math.max(0, -armPhase) * 0.15;
+    } else {
+      const w2j = Math.max(0, Math.min(1, p.gaitWalkToJog || 0));
+      const j2s = Math.max(0, Math.min(1, p.gaitJogToSprint || 0));
+      const walkFSw = -armPhase * 0.38;
+      const walkBSw = armPhase * 0.38;
+      const walkFEl = 0.32 + Math.max(0, -armPhase) * 0.16;
+      const walkBEl = 0.32 + Math.max(0, armPhase) * 0.16;
+      const jogFSw = -armPhase * 0.75;
+      const jogBSw = armPhase * 0.75;
+      const jogFEl = 1.05 + Math.max(0, -armPhase) * 0.22;
+      const jogBEl = 1.05 + Math.max(0, armPhase) * 0.22;
+      const sprFSw = -armPhase * 1.68 - 0.10;
+      const sprBSw = armPhase * 1.68 - 0.10;
+      const sprFEl = 1.48 + Math.max(0, -armPhase) * 0.36 + Math.max(0, armPhase) * 0.15;
+      const sprBEl = 1.48 + Math.max(0, armPhase) * 0.36 + Math.max(0, -armPhase) * 0.15;
+
+      const baseFSw = lerp(walkFSw, jogFSw, w2j);
+      const baseBSw = lerp(walkBSw, jogBSw, w2j);
+      const baseFEl = lerp(walkFEl, jogFEl, w2j);
+      const baseBEl = lerp(walkBEl, jogBEl, w2j);
+
+      rawFrontSwing = lerp(baseFSw, sprFSw, j2s);
+      rawBackSwing = lerp(baseBSw, sprBSw, j2s);
+      rawFrontElbow = lerp(baseFEl, sprFEl, j2s);
+      rawBackElbow = lerp(baseBEl, sprBEl, j2s);
     }
 
     if (isGrounded && p.isJumpCharging) {

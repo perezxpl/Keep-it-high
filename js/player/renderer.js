@@ -25,6 +25,7 @@ import {
   stepAndDrawCosmeticParticles
 } from './renderer/legendaryCosmetics.js';
 import { MOVEMENT_FEEL_CONFIG } from './movementFeel.js';
+import { drawHitFlashSilhouette } from './feedback.js';
 
 export {
   DEFAULT_VISUALS,
@@ -285,9 +286,15 @@ export function drawPlayer(ctx, GROUND_Y, p) {
         : (p.y + (p.isCrawling ? (p.h || 26) : 70)))
     : ((isGrounded && typeof p.currentGroundY === 'number') ? p.currentGroundY : (p.y + colH));
   const floorY = standingY;
-  if (p.isJuggernaut && !p.isZombie && !isDissolving) {
+  const juggSX = (p.isJuggernaut && !p.isZombie && !isDissolving) ? 1.13 : 1.0;
+  const juggSY = (p.isJuggernaut && !p.isZombie && !isDissolving) ? 1.09 : 1.0;
+  const sqSX = (!p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && Number.isFinite(p.scaleX)) ? p.scaleX : 1.0;
+  const sqSY = (!p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && Number.isFinite(p.scaleY)) ? p.scaleY : 1.0;
+  const totalSX = juggSX * sqSX;
+  const totalSY = juggSY * sqSY;
+  if (totalSX !== 1.0 || totalSY !== 1.0) {
     ctx.translate(centerX, floorY);
-    ctx.scale(1.13, 1.09);
+    ctx.scale(totalSX, totalSY);
     ctx.translate(-centerX, -floorY);
   }
   const plantFloorY = floorY - 3.5;
@@ -367,6 +374,25 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     currentFacingDir, isRightLimbForeground, isArmedThrowableIdle, targets.weaponHold, armColBack,
     armFrontDis, armBackDis, legFrontDis, legBackDis
   );
+
+  if (!p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && (p.hitFlash || 0) > 0.01) {
+    drawHitFlashSilhouette(ctx, p, centerX, floorY, (sCtx) => {
+      drawBackgroundLimbs(
+        sCtx, p, v, finalHipX, finalHipY, hipRightX, hipLeftX, plantFloorY,
+        joints, pose, currentFacingDir, isRightLimbForeground, armColBack,
+        armFrontDis, armBackDis, legFrontDis, legBackDis
+      );
+      drawTorsoAndGear(
+        sCtx, p, v, finalHipX, finalHipY, pose, absCos, absSin, cosYaw,
+        currentFacingDir, isLookingAway, isNearProfile, muscle, isSculpted, dmgRatio
+      );
+      drawForegroundLimbsAndWeapon(
+        sCtx, p, v, finalHipY, hipRightX, hipLeftX, joints, pose,
+        currentFacingDir, isRightLimbForeground, isArmedThrowableIdle, targets.weaponHold, armColBack,
+        armFrontDis, armBackDis, legFrontDis, legBackDis
+      );
+    });
+  }
 
   drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgress);
 

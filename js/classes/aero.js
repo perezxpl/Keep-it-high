@@ -9,6 +9,7 @@ import { triggerScreenShake, spawnJetpackSparks, spawnJetpackGroundWash } from '
 import { getJetpackFlamePalette } from '../player/jetpack.js';
 import { getJetpackNozzlePos } from '../player/limbs/equipment.js';
 import { playSound } from '../audio/index.js';
+import { triggerSquash, PLAYER_FEEDBACK_CONFIG } from '../player/feedback.js';
 
 const AFTERIMAGE_POOL_SIZE = 6;
 export const RAPTOR_JUKE_FUEL_COST = 28;
@@ -156,6 +157,7 @@ export function triggerRaptorAirJuke(player, dirX, dirY, isHost = true) {
   player.vy = dy * RAPTOR_JUKE_SPEED;
   player.isJumping = true;
   player.onGround = false;
+  triggerSquash(player, PLAYER_FEEDBACK_CONFIG.AIR_JUKE_STRETCH);
 
   const isLocalHuman = !player.isBot && !player.isRemote;
   triggerScreenShake(isLocalHuman ? 3.8 : 0.6);
@@ -272,6 +274,7 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
   if (!rf.wasJetpacking && rf.ignitionCooldown <= 0) {
     rf.ignitionTimer = 6;
     rf.ignitionCooldown = 28;
+    triggerSquash(player, PLAYER_FEEDBACK_CONFIG.JETPACK_IGNITE_STRETCH);
     spawnJetpackSparks(nozzlePre.x, nozzlePre.y, player.facing || 1, 8, myJetColors, player.vx, player.vy, nozzlePre.angle, null, true);
     const cx = player.x + (player.w || 24) * 0.5;
     const cy = player.y + (player.h || 70) * 0.5;

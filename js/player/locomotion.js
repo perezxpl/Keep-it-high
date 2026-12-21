@@ -207,3 +207,38 @@ export function getBiomechanicFootTrajectory(phase, mode, speed, playerRef) {
 
   return { lx, ly, ankle };
 }
+
+/**
+ * Smoothly blends WALK <-> JOG <-> SPRINT foot trajectories using continuous weights on playerRef,
+ * without altering playerRef.gaitMode (preserving audio/AI/network semantics).
+ */
+export function getBlendedFootTrajectory(phase, mode, speed, playerRef) {
+  if (!playerRef || mode === 'CROUCH_WALK' || mode === 'CRAWL' || mode === 'PRONE' || mode === 'IDLE') {
+    return getBiomechanicFootTrajectory(phase, mode, speed, playerRef);
+  }
+
+  const w2j = Math.max(0, Math.min(1, playerRef.gaitWalkToJog || 0));
+  const j2s = Math.max(0, Math.min(1, playerRef.gaitJogToSprint || 0));
+
+  if (j2s > 0.01 && j2s < 0.99) {
+    const jogT = getBiomechanicFootTrajectory(phase, 'JOG', speed, playerRef);
+    const sprT = getBiomechanicFootTrajectory(phase, 'SPRINT', speed, playerRef);
+    return {
+      lx: lerp(jogT.lx, sprT.lx, j2s),
+      ly: lerp(jogT.ly, sprT.ly, j2s),
+      ankle: lerp(jogT.ankle, sprT.ankle, j2s)
+    };
+  }
+
+  if (w2j > 0.01 && w2j < 0.99 && j2s <= 0.01) {
+    const walkT = getBiomechanicFootTrajectory(phase, 'WALK', speed, playerRef);
+    const jogT = getBiomechanicFootTrajectory(phase, 'JOG', speed, playerRef);
+    return {
+      lx: lerp(walkT.lx, jogT.lx, w2j),
+      ly: lerp(walkT.ly, jogT.ly, w2j),
+      ankle: lerp(walkT.ankle, jogT.ankle, w2j)
+    };
+  }
+
+  return getBiomechanicFootTrajectory(phase, mode, speed, playerRef);
+}

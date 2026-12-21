@@ -50,8 +50,9 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     ctx.fillRect(-1.0, 2.5, 2.0, 2.0);
   } else if (isNearProfile) {
     const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
+    const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
     ctx.scale(currentFacingDir, 1);
-    ctx.rotate(pose.headPitch);
+    ctx.rotate(pose.headPitch + headKick);
 
     // 1. ANATOMICZNA CZASZKA (LYSA GLOWA / MILITARY SHAVED HEAD)
     if (p.isZombie) {
@@ -307,7 +308,8 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       drawJuggernautHelmetProfile(ctx);
     }
   } else if (isLookingAway) {
-    ctx.rotate(pose.headPitch * 0.5);
+    const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
+    ctx.rotate((pose.headPitch + headKick) * 0.5);
 
     if (p.isZombie) {
       ctx.fillStyle = v.skinMid || '#4a5d4e';
@@ -362,7 +364,8 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       drawHeadWoundsAway(ctx, dmgRatio);
     }
   } else {
-    ctx.rotate(pose.headPitch * 0.5);
+    const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
+    ctx.rotate((pose.headPitch + headKick) * 0.5);
 
     if (p.isZombie) {
       ctx.fillStyle = v.skinMid || '#4a5d4e';

@@ -38,6 +38,7 @@ import {
   decayVisualYOffset,
   applyLandingFeedback
 } from './movementFeel.js';
+import { updatePlayerFeedback } from './feedback.js';
 import {
   startJumpCharge, playerJump, executeReleaseJump,
   startKickCharge, executeReleaseKick,
@@ -179,6 +180,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
 
   const isLocalHuman = (player === localPlayerRef && !player.isBot && !player.isRemote && !player.isAiTestControlled);
   decayVisualYOffset(player);
+  updatePlayerFeedback(player);
   if (isLocalHuman) {
     if (isCurrentlyGrounded) {
       player.jumpAgeFrames = 0;

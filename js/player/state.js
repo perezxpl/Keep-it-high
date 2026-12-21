@@ -22,6 +22,7 @@ import { DEFAULT_VISUALS } from './hair.js';
 import { getStoredLoadout } from '../loadout/index.js';
 import { playSound } from '../audio/index.js';
 import { resetMovementFeelState } from './movementFeel.js';
+import { resetPlayerFeedbackState, triggerSquash, PLAYER_FEEDBACK_CONFIG } from './feedback.js';
 
 export {
   STRIKER_BASELINE_BODY,
@@ -469,6 +470,7 @@ export function createPlayerInstance(overrides = {}) {
   if (instance.knockbackVy === undefined) instance.knockbackVy = 0;
 
   resetMovementFeelState(instance);
+  resetPlayerFeedbackState(instance);
 
   return instance;
 }
@@ -634,6 +636,7 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
   p.jumpCutApplied = false;
   p.jetpackUsedInAir = false;
   p.jumpAgeFrames = 0;
+  triggerSquash(p, PLAYER_FEEDBACK_CONFIG.JUMP_STRETCH);
   p.vy = -jumpForce;
   p.isJumping = true;
   p.onGround = false;
