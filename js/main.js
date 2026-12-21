@@ -808,7 +808,7 @@ function draw() {
   renderArenaBackground(ctx, camera);
   endSection('bg');
 
-  applyCameraTransform(ctx, camera);
+  applyCameraTransform(ctx, camera, W, H);
 
   const worldLeft = camera.x;
   const worldRight = camera.x + (camera.viewWidth || (W / camera.zoom));

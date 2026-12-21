@@ -7,7 +7,7 @@ import { CONFIG, ARENA_LEFT as CFG_ARENA_LEFT, ARENA_RIGHT as CFG_ARENA_RIGHT, i
 import { arena5State } from './arenas/arena5/state.js';
 import {
   cameraImpulseState,
-  addCameraTrauma,
+  clearCameraTrauma,
   updateCameraImpulses,
   getCameraImpulseTransform,
   resetCameraImpulses
@@ -549,16 +549,21 @@ if (typeof window !== 'undefined') {
   window.setDevZoom = setDevZoom;
 }
 
+// Legacy global shake hooks keep camera.shakeIntensity for API compatibility without
+// turning on 159 unfiltered bot/world callers (previously invisible in main.js).
 export function triggerScreenShake(intensity) {
-  addCameraTrauma(intensity, 0.82);
-  camera.shakeIntensity = cameraImpulseState.trauma;
+  if (typeof window !== 'undefined' && window.uiManager?.settings?.screenShake === false) return;
+  if (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU' || window.isMenuShowcase)) return;
+  if (typeof intensity !== 'number' || !Number.isFinite(intensity) || intensity <= 0) return;
+  camera.shakeIntensity = Math.min(26, Math.max(camera.shakeIntensity || 0, intensity));
 }
 
 export function shakeImpulse(intensity = 14, duration = 0.15) {
-  const decay = (typeof duration === 'number' && duration <= 0.25) ? 0.72 : 0.85;
-  addCameraTrauma(intensity, decay);
-  camera.shakeIntensity = cameraImpulseState.trauma;
-  camera.shakeDecay = decay;
+  if (typeof window !== 'undefined' && window.uiManager?.settings?.screenShake === false) return;
+  if (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU' || window.isMenuShowcase)) return;
+  if (typeof intensity !== 'number' || !Number.isFinite(intensity) || intensity <= 0) return;
+  camera.shakeDecay = (typeof duration === 'number' && duration <= 0.25) ? 0.72 : 0.85;
+  camera.shakeIntensity = Math.min(32, Math.max(camera.shakeIntensity || 0, intensity));
 }
 camera.shakeImpulse = shakeImpulse;
 
@@ -572,9 +577,15 @@ Object.defineProperty(camera, 'shake', {
       this.shakeY = 0;
       return;
     }
-    if (val > 0) addCameraTrauma(val, 0.82);
-    else resetCameraImpulses();
-    this.shakeIntensity = Math.min(32, Math.max(0, val));
+    const next = (typeof val === 'number' && Number.isFinite(val)) ? Math.min(32, Math.max(0, val)) : 0;
+    if (next <= 0) {
+      clearCameraTrauma();
+      this.shakeX = 0;
+      this.shakeY = 0;
+    } else if (next < cameraImpulseState.trauma) {
+      cameraImpulseState.trauma = next;
+    }
+    this.shakeIntensity = next;
   },
   configurable: true
 });
@@ -589,23 +600,36 @@ export function updateCanvasDimensionsCache() {
     _cachedLogicalHeight = c.clientHeight;
     return;
   }
+  const vv = (typeof window !== 'undefined' && window.visualViewport) ? window.visualViewport : null;
+  if (vv && vv.width > 0 && vv.height > 0) {
+    _cachedLogicalWidth = Math.ceil(vv.width);
+    _cachedLogicalHeight = Math.ceil(vv.height);
+    return;
+  }
+  if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+    _cachedLogicalWidth = window.innerWidth;
+    _cachedLogicalHeight = window.innerHeight;
+    return;
+  }
   const isTouchMobile = typeof window !== 'undefined' && window.innerWidth <= 1024 && (('ontouchstart' in window) || (navigator && navigator.maxTouchPoints > 0));
-  const dpr = (typeof window !== 'undefined' && window.devicePixelRatio && isTouchMobile) ? Math.min(window.devicePixelRatio, 2.0) : 1.0;
+  const dpr = (typeof window !== 'undefined' && window.devicePixelRatio && isTouchMobile) ? Math.min(window.devicePixelRatio, 1.25) : 1.0;
   if (c && c.width && c.height && dpr > 0) {
     _cachedLogicalWidth = c.width / dpr;
     _cachedLogicalHeight = c.height / dpr;
     return;
   }
-  _cachedLogicalWidth = (typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1920);
-  _cachedLogicalHeight = (typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 1080);
+  _cachedLogicalWidth = 1920;
+  _cachedLogicalHeight = 1080;
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('resize', () => {
+  const refreshDims = () => {
     _cachedIsMobile = null;
     isMobileDevice();
     updateCanvasDimensionsCache();
-  }, { passive: true });
+  };
+  window.addEventListener('resize', refreshDims, { passive: true });
+  window.addEventListener('orientationchange', refreshDims, { passive: true });
 }
 
 export function getCanvasLogicalWidth() {
@@ -1179,14 +1203,16 @@ export function updateCamera(player, ball, options = {}) {
 /**
  * 5. Zastosowanie transformacji w canvas (Strict View Matrix):
  */
-export function applyCameraTransform(ctx, cam = camera) {
+export function applyCameraTransform(ctx, cam = camera, viewportW = 0, viewportH = 0) {
   ctx.save();
   const imp = getCameraImpulseTransform();
   const sx = (cam.shakeX || 0) + imp.kickX;
   const sy = (cam.shakeY || 0) + imp.kickY;
   if (imp.hasPivotTransform) {
-    const cx = getCanvasLogicalWidth() * 0.5;
-    const cy = getCanvasLogicalHeight() * 0.5;
+    const viewW = (typeof viewportW === 'number' && viewportW > 0) ? viewportW : getCanvasLogicalWidth();
+    const viewH = (typeof viewportH === 'number' && viewportH > 0) ? viewportH : getCanvasLogicalHeight();
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.5;
     ctx.translate(cx, cy);
     if (imp.roll) ctx.rotate(imp.roll);
     const m = (1 + imp.zoomOffset) * imp.rollOverscanScale;

@@ -13,7 +13,7 @@ export const CAMERA_IMPULSE_CONFIG = Object.freeze({
   ROLL_DAMPING: 0.68,
   MAX_ROLL_RAD: 0.026,
   ROLL_OVERSCAN_THRESHOLD: 0.0004,
-  ROLL_OVERSCAN_FACTOR: 0.95,
+  ROLL_OVERSCAN_FACTOR: 2.15,
   ZOOM_STIFFNESS: 0.22,
   ZOOM_DAMPING: 0.66,
   ZOOM_MIN: -0.025,
@@ -25,11 +25,11 @@ export const CAMERA_IMPULSE_CONFIG = Object.freeze({
   EXPLOSION_FULL_DIST: 220,
   EXPLOSION_ZERO_DIST: 1100,
   LANDING_MIN_IMPACT_VY: 7.8,
-  POS_EPS: 0.02,
-  VEL_EPS: 0.02,
-  ROLL_EPS: 0.00008,
-  ZOOM_EPS: 0.0001,
-  TRAUMA_EPS: 0.1
+  POS_EPS: 0.06,
+  VEL_EPS: 0.05,
+  ROLL_EPS: 0.0002,
+  ZOOM_EPS: 0.00025,
+  TRAUMA_EPS: 0.25
 });
 
 export const cameraImpulseState = {
@@ -313,6 +313,15 @@ export function getCameraImpulseTransform() {
   return _transformOut;
 }
 
+export function clearCameraTrauma() {
+  const st = cameraImpulseState;
+  st.trauma = 0;
+  st.traumaDecay = CAMERA_IMPULSE_CONFIG.DEFAULT_TRAUMA_DECAY;
+  st.shakePhase = 0;
+  st.shakeX = 0;
+  st.shakeY = 0;
+}
+
 export function resetCameraImpulses() {
   const st = cameraImpulseState;
   st.kickX = 0;
@@ -323,10 +332,6 @@ export function resetCameraImpulses() {
   st.rollVel = 0;
   st.zoomOffset = 0;
   st.zoomVel = 0;
-  st.trauma = 0;
-  st.traumaDecay = CAMERA_IMPULSE_CONFIG.DEFAULT_TRAUMA_DECAY;
-  st.shakePhase = 0;
-  st.shakeX = 0;
-  st.shakeY = 0;
+  clearCameraTrauma();
   st.rollOverscanScale = 1;
 }
