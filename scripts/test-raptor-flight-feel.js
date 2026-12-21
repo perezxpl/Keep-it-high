@@ -154,7 +154,7 @@ function makeRaptor(overrides = {}) {
 
   updateMobileControlStates(pDiag, leftStick);
   assert.equal(pockets.action.currentMode, 'JUKE', 'W powietrzu dla Raptora tryb przycisku akcji to JUKE');
-  assert.equal(pockets.action.label, 'ZRYW', 'W powietrzu dla Raptora etykieta przycisku akcji to ZRYW');
+  assert.equal(pockets.action.label, 'DASH', 'W powietrzu dla Raptora etykieta przycisku akcji to DASH');
 
   const okDiag = handleDynamicActionButtonPress(pDiag, null, 600);
   assert.equal(okDiag, true, 'Przycisk akcji w powietrzu powinien odpalic Air Juke');
@@ -180,8 +180,8 @@ function makeRaptor(overrides = {}) {
   // 4d. Na ziemi wraca normalny kontekst przycisku akcji
   const pGrounded = makeRaptor({ onGround: true, isJumping: false, vy: 0, isCrouching: false, isProne: false });
   updateMobileControlStates(pGrounded, leftStick);
-  assert.equal(pockets.action.currentMode, 'KICK', 'Na ziemi Raptor wraca do trybu KICK');
-  assert.equal(pockets.action.label, '');
+  assert.equal(pockets.action.currentMode, 'ROLL', 'Na ziemi Raptor wraca do trybu ROLL');
+  assert.equal(pockets.action.label, 'ROLL');
   leftStick.active = false;
   leftStick.axisX = 0;
   leftStick.axisY = 0;

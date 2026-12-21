@@ -11,7 +11,7 @@ import { ARENA_PLATFORMS, getPlatformSurfaceY } from '../obstacles.js';
 import { hasJetpackEquipped, updateRaptorAirJukeInput, applyRaptorJetpackThrust } from '../classes/aero.js';
 import { hasRocketBootsEquipped, updateStrikerBootsInput } from '../classes/striker.js';
 import { networkState, sendShootEvent } from '../network.js';
-import { leftStick, rightStick, pockets, btnCluster, updateMobileControlStates, restorePreviousFirearm } from '../mobileControls.js';
+import { leftStick, rightStick, pockets, btnCluster, mobileInput, tickActionButtonHold, updateMobileControlStates, restorePreviousFirearm } from '../mobileControls.js';
 import { keys, mouseState, inputSession } from './keyboardMouse.js';
 import { updateDoubleFlickDetection } from './touchHandlers.js';
 import { pollGamepadInput, gamepadState } from './gamepad.js';
@@ -20,6 +20,9 @@ import { isDeathmatchCountdown } from '../deathmatch/index.js';
 import { MOVEMENT_FEEL_CONFIG, applyVariableJumpCut, updateTouchJumpBuffer } from '../player/movementFeel.js';
 
 export function triggerPlayerShoot(p, wep) {
+  if (!p || p.isRolling) {
+    return;
+  }
   if (typeof isDeathmatchCountdown === 'function' && isDeathmatchCountdown()) {
     return;
   }
@@ -92,6 +95,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
 
   // CELOWNIK ZAWSZE PODĄŻAJĄCY ZA POSTACIĄ NA EKRANIE DOTYKOWYM
   if (isTouchDevice && !player.isDead) {
+    tickActionButtonHold(player);
     updateMobileControlStates(player, leftStick, btnCluster);
     const hipX = player.x + player.w / 2;
     const hipY = player.y + player.h / 2;
@@ -156,7 +160,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   }
 
   // 500-MS PRZYTRZYMANIE KIESZENI BRONI PALNEJ NA EKRANIE DOTYKOWYM -> PRZEŁADOWANIE
-  if (pockets.firearm && pockets.firearm.active && !pockets.firearm.reloadTriggered && !pockets.firearm.swapIntent) {
+  if (!player.isRolling && pockets.firearm && pockets.firearm.active && !pockets.firearm.reloadTriggered && !pockets.firearm.swapIntent) {
     const holdElapsed = performance.now() - (pockets.firearm.touchStartTime || 0);
     if (holdElapsed >= 500) {
       if (pockets.firearm.holdTimerId) {
@@ -200,10 +204,11 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     player.isAiming = false;
   }
 
-  const isTouchFiring = !isFlareBlockingFire && rightStick.active && rightStick.isShooting && (rightStick.power >= 0.90) && (rightStick.armedMode === 'FIREARM') && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
-  const isGamepadFiring = !isFlareBlockingFire && !!(gamepadState && gamepadState.connected && gamepadState.r2);
-  const isHoldingMeleeBtn = !isFlareBlockingFire && !!(pockets.melee && pockets.melee.active && !player.isDead && !player.isHolstered && curWep?.isMelee);
-  const isHoldingFire = !isFlareBlockingFire && (mouseState.lmbDown || isTouchFiring || isGamepadFiring || isHoldingMeleeBtn) && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  const isRollBlocking = Boolean(player.isRolling);
+  const isTouchFiring = !isRollBlocking && !isFlareBlockingFire && rightStick.active && rightStick.isShooting && (rightStick.power >= 0.90) && (rightStick.armedMode === 'FIREARM') && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  const isGamepadFiring = !isRollBlocking && !isFlareBlockingFire && !!(gamepadState && gamepadState.connected && gamepadState.r2);
+  const isHoldingMeleeBtn = !isRollBlocking && !isFlareBlockingFire && !!(pockets.melee && pockets.melee.active && !player.isDead && !player.isHolstered && curWep?.isMelee);
+  const isHoldingFire = !isRollBlocking && !isFlareBlockingFire && (mouseState.lmbDown || isTouchFiring || isGamepadFiring || isHoldingMeleeBtn) && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
 
   if (!mouseState.lmbDown && !isTouchFiring && !isGamepadFiring && !(pockets.action && pockets.action.active) && !(pockets.melee && pockets.melee.active)) {
     player.meleeNeedRelease = false;
@@ -215,18 +220,18 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   const isOutOfAmmo = curAmmoObj && curAmmoObj.currentAmmo <= 0;
   const isReloading = curAmmoObj ? curAmmoObj.isReloading : !!player.isReloading;
 
-  if (isTouchFiring && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
+  if (!isRollBlocking && isTouchFiring && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
     // Automatyczne przeładowanie w boju, gdy amunicja spadnie do 0
     if (isOutOfAmmo && !isReloading && curAmmoObj.reserveAmmo > 0) {
       reloadWeapon(player, curWep);
     } else if (!isReloading && player.shootCooldown <= 0 && (!curAmmoObj || curAmmoObj.currentAmmo > 0)) {
       triggerPlayerShoot(player, curWep);
     }
-  } else if (isHoldingMeleeBtn && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
+  } else if (!isRollBlocking && isHoldingMeleeBtn && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
     if (player.shootCooldown <= 0 && !player.meleeNeedRelease && !(player.meleeState && player.meleeState.phase !== 'RECOVERY')) {
       triggerPlayerShoot(player, curWep);
     }
-  } else if (mouseState.lmbDown && !player.isDead && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
+  } else if (!isRollBlocking && mouseState.lmbDown && !player.isDead && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
     if (isOutOfAmmo && !isReloading && curAmmoObj.reserveAmmo > 0) {
       reloadWeapon(player, curWep);
     } else if (!isReloading && player.shootCooldown <= 0 && (!curAmmoObj || curAmmoObj.currentAmmo > 0)) {
@@ -236,6 +241,12 @@ export function updatePlayerInputAndCombat(activeArenaId) {
 
   // SILNIK JETPACKA (Działa w powietrzu po uprzednim puszczeniu / odchyleniu drążka po skoku z ziemi)
   const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy) > 0.5);
+  player.turboFlightHold = Boolean(
+    !player.isDead &&
+    !isRollBlocking &&
+    isAirborne &&
+    (mobileInput.turboFlightHold || (keys && keys.shift))
+  );
 
   if (player.onGround && !player.isJumping) {
     leftStick.jumpTriggered = false;

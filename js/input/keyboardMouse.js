@@ -14,7 +14,7 @@ import {
   prepareGrenadeThrow, releaseGrenadeThrow,
   prepareTomahawkThrow, releaseTomahawkThrow,
   prepareTacticalFlareThrow, releaseTacticalFlareThrow,
-  throwTacticalGrenade, isCeilingBlockingStand
+  throwTacticalGrenade, isCeilingBlockingStand, startPlayerRoll
 } from '../player.js';
 import {
   getObstacleDef, calculateObstaclePlacement, undoCustomObstacle
@@ -409,23 +409,29 @@ export function initKeyboardMouseHandlers({
     }
     if (e.code === 'Space' && !e.repeat && !keys.space) {
       keys.space = true;
-      // Spacja podrywa postać z leżenia/kucania do pionu i rozpoczyna wykop
-      player.isProne = false;
-      player.isCrouching = false;
-      player.crouchToggled = false;
-      const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
-      const meleeTargets = [...activeBots, remotePlayer.active ? remotePlayer : null].filter(Boolean);
-      startKickCharge(player, meleeTargets);
+      if (!player.isRolling) {
+        // Spacja podrywa postac z lezenia/kucania do pionu i rozpoczyna wykop (dziala na ziemi i w locie)
+        player.isProne = false;
+        player.isCrouching = false;
+        player.crouchToggled = false;
+        const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
+        const meleeTargets = [...activeBots, remotePlayer.active ? remotePlayer : null].filter(Boolean);
+        startKickCharge(player, meleeTargets);
+      }
     }
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC') && !e.repeat && !keys.shift) {
       keys.shift = true;
+      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead && player.onGround && !player.isJumping) {
+        const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+        startPlayerRoll(player, moveDir);
+      }
     }
     if ((e.code === 'KeyX' || e.key === 'x' || e.key === 'X') && !e.repeat) {
       keys.KeyX = true;
       keys.bootsCharge = true;
     }
     if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R') {
-      if (!e.repeat && !player.isDead) {
+      if (!e.repeat && !player.isDead && !player.isRolling) {
         if (player.isHolstered) player.isHolstered = false;
         reloadWeapon(player, player.currentWeapon);
       }

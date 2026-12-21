@@ -8,6 +8,7 @@ import { CONFIG } from './config.js';
 import { performKick, kick, triggerSpartanKick, findMeleeTarget, prepareTomahawkThrow, releaseTomahawkThrow } from './player/actions.js';
 import { triggerEnforcerGroundSlam } from './classes/enforcer.js';
 import { isRaptorPlayer, ensureRaptorFlightState, triggerRaptorButtonJuke, RAPTOR_JUKE_COOLDOWN, RAPTOR_JUKE_FUEL_COST } from './classes/aero.js';
+import { ROLL_CONFIG, startPlayerRoll } from './player/roll.js';
 import { startMeleeAttack, WEAPONS, cancelReload } from './weapons.js';
 import { activeArenaId as obstacleArenaId } from './obstacles.js';
 import { getActiveArena } from './arenas/index.js';
@@ -69,6 +70,17 @@ export const rightStick = {
   gestureState: 'IDLE'
 };
 
+export const ACTION_BUTTON_CONFIG = Object.freeze({
+  HOLD_THRESHOLD_MS: 170,
+  DRAG_ARM_PX: 22,
+  DRAG_CANCEL_PX: 14,
+  KNOB_MAX_OFFSET_PX: 30
+});
+
+export const mobileInput = {
+  turboFlightHold: false
+};
+
 // =========================================================================
 // KIESZENIE WOKÓŁ PRAWEGO DRĄŻKA (POCKETS) & DYNAMICZNY PRZYCISK RUCHU
 // =========================================================================
@@ -100,17 +112,26 @@ export const pockets = {
     isDragging: false
   },
 
-  // 3. Zunifikowany 1 przycisk akcji (wślizg / kładzenie się / wstawanie / kopniak / zryw)
+  // 3. Zunifikowany przycisk akcji: Tap (ROLL/PRONE/STAND/DASH), Hold lot (TURBO hook), Drag->Release (KICK), Cancel
   action: {
     x: 0,
     y: 0,
-    r: 28,
+    r: 27,
     active: false,
     id: null,
-    currentMode: 'KICK', // 'SLIDE' | 'PRONE' | 'STAND' | 'KICK' | 'JUKE'
-    label: '',
+    currentMode: 'ROLL', // 'ROLL' | 'PRONE' | 'STAND' | 'JUKE' | 'KICK'
+    label: 'ROLL',
     cooldownRatio: 0,
-    disabled: false
+    disabled: false,
+    gestureState: 'IDLE', // 'IDLE' | 'PRESSED' | 'HOLDING_TURBO' | 'ARMED_KICK' | 'CANCELLED_DRAG'
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    knobOffsetX: 0,
+    knobOffsetY: 0,
+    dragDist: 0,
+    holdTimerId: null,
+    turboFlightHold: false
   },
 
   // 4. Dedykowany przycisk broni białej (Nóż / Maczeta / Toporek Tomahawk)
@@ -196,69 +217,284 @@ export function updateButtonLayout(W, H) {
   pockets.melee.y = Math.min(curH - Math.max(30, bottomMargin - 8), Math.round(pockets.action.y + 10));
 }
 
+export function isActionPlayerAirborne(player) {
+  if (!player) return false;
+  return (!player.onGround || Boolean(player.isJumping) || Math.abs(player.vy || 0) > 0.5);
+}
+
+function clearActionHoldTimer() {
+  if (pockets.action && pockets.action.holdTimerId) {
+    clearTimeout(pockets.action.holdTimerId);
+    pockets.action.holdTimerId = null;
+  }
+}
+
+function setTurboFlightHold(player, active) {
+  const next = Boolean(active);
+  mobileInput.turboFlightHold = next;
+  if (pockets.action) {
+    pockets.action.turboFlightHold = next;
+  }
+  if (player) {
+    player.turboFlightHold = next;
+  }
+}
+
+function resolveActionTargets(extraOptions = {}) {
+  return extraOptions.targets || [
+    (typeof window !== 'undefined' && window.bot?.active ? window.bot : null),
+    (typeof window !== 'undefined' && window.remotePlayer?.active ? window.remotePlayer : null)
+  ].filter(Boolean);
+}
+
+function triggerContextualSpartanKick(player, extraOptions = {}) {
+  if (!player || player.isDead || player.isRolling) return false;
+
+  // Enforcer Ground Slam w locie przy lewym drazku skierowanym mocno w dol
+  const lStick = extraOptions.leftStick || leftStick;
+  if (player.currentClass?.id === 'ENFORCER' && !player.onGround && !player.isGroundSlamming) {
+    if (lStick && lStick.active && lStick.axisY > 0.42) {
+      triggerEnforcerGroundSlam(player);
+      return true;
+    }
+  }
+
+  if (player.kickState !== 'IDLE' || (player.kickCooldown && player.kickCooldown > 0)) return false;
+
+  player.isProne = false;
+  player.isCrouching = false;
+  player.crouchToggled = false;
+
+  const activeTargets = resolveActionTargets(extraOptions);
+  const meleeTarget = findMeleeTarget(player, activeTargets);
+  return triggerSpartanKick(player, meleeTarget) || false;
+}
+
+export function resetActionButtonState(player = null) {
+  clearActionHoldTimer();
+  const act = pockets.action;
+  if (act) {
+    act.active = false;
+    act.id = null;
+    act.gestureState = 'IDLE';
+    act.startX = 0;
+    act.startY = 0;
+    act.startTime = 0;
+    act.knobOffsetX = 0;
+    act.knobOffsetY = 0;
+    act.dragDist = 0;
+  }
+  setTurboFlightHold(player, false);
+}
+
 /**
  * Monitoruje ruch postaci i dynamicznie przełącza kontekstowy tryb przycisku akcji:
- * - W pełnym biegu (|vx| > MIN_RUN_SPEED): WŚLIZG (SLIDE)
- * - W kucaniu / leżeniu: KŁADZENIE SIĘ / WSTAWANIE (PRONE / STAND)
- * - W pozostałych stanach: KOPNIAK (KICK)
- *
- * @param {Object} player - Obiekt gracza
- * @param {Object} [lStick] - Lewy drążek
- * @param {Object} [bCluster] - Zespół przycisków
+ * - W locie (Raptor / jetpack): DASH (tap = Air Juke, hold >= 170ms = Turbo hook, drag = Kick)
+ * - Na ziemi w leżeniu: STAND
+ * - Na ziemi w kucaniu: PRONE
+ * - Na ziemi stojąc / biegnąc: ROLL (tap = Przewrót, drag = Kick)
  */
 export function updateMobileControlStates(player, lStick = leftStick, bCluster = btnCluster, extraOptions = {}) {
   if (!player) return;
 
-  const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy || 0) > 0.5);
+  const isAirborne = isActionPlayerAirborne(player);
   if (isRaptorPlayer(player) && isAirborne && !player.isDead) {
     const rf = ensureRaptorFlightState(player);
     pockets.action.currentMode = 'JUKE';
-    pockets.action.label = 'ZRYW';
+    pockets.action.label = pockets.action.gestureState === 'ARMED_KICK'
+      ? 'KICK'
+      : (pockets.action.gestureState === 'HOLDING_TURBO' ? 'TURBO' : 'DASH');
     pockets.action.cooldownRatio = rf ? Math.max(0, Math.min(1, (rf.jukeCooldown || 0) / RAPTOR_JUKE_COOLDOWN)) : 0;
     pockets.action.disabled = Boolean((rf && (rf.jukeCooldown > 0 || rf.jukeTimer > 0)) || (player.jetFuel || 0) < RAPTOR_JUKE_FUEL_COST);
     return;
   }
 
-  pockets.action.label = '';
-  pockets.action.cooldownRatio = 0;
   pockets.action.disabled = false;
+  if (pockets.action.gestureState === 'HOLDING_TURBO') {
+    pockets.action.gestureState = 'PRESSED';
+    setTurboFlightHold(player, false);
+  }
 
   if (player.isProne) {
     pockets.action.currentMode = 'STAND';
+    pockets.action.label = pockets.action.gestureState === 'ARMED_KICK' ? 'KICK' : 'STAND';
+    pockets.action.cooldownRatio = 0;
   } else if (player.isCrouching) {
     // Tryb leżenia jest dostępny WYŁĄCZNIE kiedy gracz kuca!
     pockets.action.currentMode = 'PRONE';
+    pockets.action.label = pockets.action.gestureState === 'ARMED_KICK' ? 'KICK' : 'PRONE';
+    pockets.action.cooldownRatio = 0;
   } else {
-    pockets.action.currentMode = 'KICK';
+    pockets.action.currentMode = 'ROLL';
+    pockets.action.label = pockets.action.gestureState === 'ARMED_KICK' ? 'KICK' : 'ROLL';
+    pockets.action.cooldownRatio = Math.max(0, Math.min(1, (player.rollCooldown || 0) / ROLL_CONFIG.COOLDOWN_FRAMES));
+    pockets.action.disabled = Boolean(player.isRolling || (player.rollCooldown || 0) > 0);
   }
 }
 
+export function handleActionButtonTouchStart(touchId, clientX, clientY, player, nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  const act = pockets.action;
+  if (!act || act.id !== null) return false;
+  clearActionHoldTimer();
+
+  act.active = true;
+  act.id = touchId;
+  act.gestureState = 'PRESSED';
+  act.startX = clientX;
+  act.startY = clientY;
+  act.startTime = nowMs;
+  act.knobOffsetX = 0;
+  act.knobOffsetY = 0;
+  act.dragDist = 0;
+  setTurboFlightHold(player, false);
+
+  if (typeof setTimeout === 'function' && player && !player.isDead) {
+    act.holdTimerId = setTimeout(() => {
+      act.holdTimerId = null;
+      tickActionButtonHold(player, nowMs + ACTION_BUTTON_CONFIG.HOLD_THRESHOLD_MS);
+    }, ACTION_BUTTON_CONFIG.HOLD_THRESHOLD_MS);
+  }
+  return true;
+}
+
+export function tickActionButtonHold(player, nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  const act = pockets.action;
+  if (!act || !act.active || act.id === null) return false;
+  if (act.gestureState !== 'PRESSED') return false;
+  if ((nowMs - (act.startTime || 0)) < ACTION_BUTTON_CONFIG.HOLD_THRESHOLD_MS) return false;
+  if (act.dragDist >= ACTION_BUTTON_CONFIG.DRAG_ARM_PX) return false;
+  if (!player || player.isDead || !isActionPlayerAirborne(player)) return false;
+
+  act.gestureState = 'HOLDING_TURBO';
+  act.label = 'TURBO';
+  setTurboFlightHold(player, true);
+  return true;
+}
+
+export function handleActionButtonTouchMove(touchId, clientX, clientY, player, nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  const act = pockets.action;
+  if (!act || !act.active || touchId !== act.id) return false;
+
+  const dx = clientX - act.startX;
+  const dy = clientY - act.startY;
+  const d = Math.hypot(dx, dy);
+  act.dragDist = d;
+
+  const maxOff = ACTION_BUTTON_CONFIG.KNOB_MAX_OFFSET_PX;
+  if (d > 0.001) {
+    const clamped = Math.min(d, maxOff);
+    act.knobOffsetX = (dx / d) * clamped;
+    act.knobOffsetY = (dy / d) * clamped;
+  } else {
+    act.knobOffsetX = 0;
+    act.knobOffsetY = 0;
+  }
+
+  if (d >= ACTION_BUTTON_CONFIG.DRAG_ARM_PX) {
+    clearActionHoldTimer();
+    setTurboFlightHold(player, false);
+    act.gestureState = 'ARMED_KICK';
+    act.label = 'KICK';
+    return true;
+  }
+
+  if (act.gestureState === 'ARMED_KICK' && d < ACTION_BUTTON_CONFIG.DRAG_CANCEL_PX) {
+    setTurboFlightHold(player, false);
+    act.gestureState = 'CANCELLED_DRAG';
+    act.label = 'CANCEL';
+    return true;
+  }
+
+  if (act.gestureState === 'HOLDING_TURBO' && (!player || !isActionPlayerAirborne(player))) {
+    setTurboFlightHold(player, false);
+    act.gestureState = 'PRESSED';
+  }
+  return true;
+}
+
+export function handleActionButtonTouchEnd(touchId, isCancel, player, spawnGrass, GROUND_Y, extraOptions = {}) {
+  const act = pockets.action;
+  if (!act || !act.active || touchId !== act.id) return false;
+
+  const gesture = act.gestureState;
+  const dragDist = act.dragDist || 0;
+  const lStick = extraOptions.leftStick || leftStick;
+
+  resetActionButtonState(player);
+  if (player) {
+    player.meleeNeedRelease = false;
+  }
+
+  if (isCancel || !player || player.isDead) {
+    return 'CANCELLED';
+  }
+
+  if (gesture === 'ARMED_KICK') {
+    if (dragDist >= ACTION_BUTTON_CONFIG.DRAG_CANCEL_PX) {
+      return triggerContextualSpartanKick(player, extraOptions) ? 'KICK' : false;
+    }
+    return 'CANCELLED';
+  }
+
+  if (gesture === 'CANCELLED_DRAG' || gesture === 'HOLDING_TURBO') {
+    return gesture === 'HOLDING_TURBO' ? 'TURBO_END' : 'CANCELLED';
+  }
+
+  // Krotki tap bez odciagniecia (< 22 px):
+  // - w locie -> Air Juke / Dash
+  // - kucajac -> Lezenie
+  // - lezac -> Wstanie
+  // - stojac na ziemi -> Przewrot (ground roll)
+  const isAirborne = isActionPlayerAirborne(player);
+  if (isAirborne) {
+    if (isRaptorPlayer(player)) {
+      return triggerRaptorButtonJuke(player, lStick);
+    }
+    return false;
+  }
+
+  if (player.isProne) {
+    player.isProne = false;
+    player.isCrouching = false;
+    player.crouchToggled = false;
+    player.state = 'STAND';
+    player.hitboxHeight = player.h || 70;
+    act.currentMode = 'ROLL';
+    return 'STAND';
+  }
+
+  if (player.isCrouching) {
+    player.isProne = true;
+    player.isCrouching = false;
+    player.crouchToggled = true;
+    player.state = 'PRONE';
+    player.hitboxHeight = 26;
+    act.currentMode = 'STAND';
+    return 'PRONE';
+  }
+
+  const preferredDir = (lStick && lStick.active && Math.abs(lStick.axisX || 0) > 0.15)
+    ? lStick.axisX
+    : 0;
+  return startPlayerRoll(player, preferredDir, { spawnGroundPuffFn: extraOptions.spawnGroundPuffFn }) ? 'ROLL' : false;
+}
+
 /**
- * Obsługa wciśnięcia zunifikowanego przycisku akcji dynamicznej:
- * - 'PRONE': położenie się na ziemi (dostępne TYLKO podczas kucania)
- * - 'STAND': wstanie na równe nogi
- * - 'KICK': Spartan Kick w starciu wręcz / niszczeniu otoczenia
- *
- * @param {Object} player - Obiekt gracza
- * @param {Function} spawnGrass - Funkcja spawnu cząstzek
- * @param {number} GROUND_Y - Poziom podłoża
- * @param {Object} [extraOptions] - Dodatkowe opcje (targets, obstacles)
- * @returns {boolean|string}
+ * Kompatybilnosciowy wrapper dla pojedynczego nacisniecia kontekstowego przycisku akcji.
  */
 export function handleDynamicActionButtonPress(player, spawnGrass, GROUND_Y, extraOptions = {}) {
   if (!player || player.isDead) return false;
 
-  const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy || 0) > 0.5);
+  const isAirborne = isActionPlayerAirborne(player);
+  const lStick = extraOptions.leftStick || leftStick;
   if (isRaptorPlayer(player) && isAirborne) {
-    return triggerRaptorButtonJuke(player, extraOptions.leftStick || leftStick);
+    return triggerRaptorButtonJuke(player, lStick);
   }
 
-  const mode = pockets.action.currentMode || 'KICK';
+  const mode = pockets.action.currentMode || 'ROLL';
 
   if (mode === 'PRONE') {
-    // Tryb leżenia ma być dostępny TYLKO kiedy gracz kuca
     if (!player.isCrouching) return false;
-
     player.isProne = true;
     player.isCrouching = false;
     player.crouchToggled = true;
@@ -266,38 +502,24 @@ export function handleDynamicActionButtonPress(player, spawnGrass, GROUND_Y, ext
     player.hitboxHeight = 26;
     pockets.action.currentMode = 'STAND';
     return true;
-  } else if (mode === 'STAND') {
+  }
+  if (mode === 'STAND') {
     player.isProne = false;
     player.isCrouching = false;
     player.crouchToggled = false;
     player.state = 'STAND';
     player.hitboxHeight = player.h || 70;
-    pockets.action.currentMode = 'KICK';
+    pockets.action.currentMode = 'ROLL';
     return true;
-  } else {
-    // Sprawdzenie czy Enforcer w locie wykonuje Tąpnięcie z powietrza (Ground Slam):
-    // Wymóg: lewy drążek wychylony w dół (axisY > 0.42) ORAZ wciśnięcie przycisku kopania
-    if (player.currentClass?.id === 'ENFORCER' && !player.onGround && !player.isGroundSlamming) {
-      const isStickDown = !!(leftStick && leftStick.active && leftStick.axisY > 0.42);
-      if (isStickDown) {
-        triggerEnforcerGroundSlam(player);
-        return true;
-      }
-    }
-
-    if (player.kickState !== 'IDLE' || (player.kickCooldown && player.kickCooldown > 0)) return false;
-
-    player.isProne = false;
-    player.isCrouching = false;
-    player.crouchToggled = false;
-
-    const activeTargets = extraOptions.targets || [
-      (typeof window !== 'undefined' && window.bot?.active ? window.bot : null),
-      (typeof window !== 'undefined' && window.remotePlayer?.active ? window.remotePlayer : null)
-    ].filter(Boolean);
-    const meleeTarget = findMeleeTarget(player, activeTargets);
-    return triggerSpartanKick(player, meleeTarget) || false;
   }
+  if (mode === 'KICK') {
+    return triggerContextualSpartanKick(player, extraOptions);
+  }
+
+  const preferredDir = (lStick && lStick.active && Math.abs(lStick.axisX || 0) > 0.15)
+    ? lStick.axisX
+    : 0;
+  return startPlayerRoll(player, preferredDir, { spawnGroundPuffFn: extraOptions.spawnGroundPuffFn });
 }
 
 export function handleSlideProneButtonPress(player, spawnGrass, GROUND_Y, bCluster = btnCluster) {

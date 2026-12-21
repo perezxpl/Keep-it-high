@@ -5,6 +5,7 @@
 import { getArmAnglesForTarget, lerp, lerpAngle } from '../ik.js';
 import { getBlendedFootTrajectory } from '../locomotion.js';
 import { getSpartanKickTargets, getProneIKTargets } from '../actions.js';
+import { getRollPoseTransform } from '../roll.js';
 import { getRagdollRenderPose } from '../death.js';
 import { getWeaponHoldTransform } from '../../weapons.js';
 
@@ -215,6 +216,26 @@ export function resolveBasePoseTargets(
       rawBackSwing = lerp(-0.80, 0.0, w);
       rawBackElbow = lerp(0.60, 0.30, w);
     }
+  } else if (p.isRolling) {
+    const rollPose = getRollPoseTransform(p);
+    const tuck = rollPose.tuckFactor;
+    const fDir = (p.rollDir && p.rollDir < 0) ? -1 : 1;
+    p.torsoTilt = lerp(0.28, 0.72, tuck) * fDir;
+    p.headPitch = lerp(0.05, 0.42, tuck);
+
+    // Kompaktowe zwinięcie kończyn w kulkę podczas przewrotu 360 deg
+    rawFootFrontTargetX = hipX + lerp(10, 6, tuck) * fDir;
+    rawFootFrontTargetY = lerp(plantFloorY - 2, hipY + 14, tuck);
+    rawFootFrontAnkle = 0.25 * fDir;
+
+    rawFootBackTargetX = hipX + lerp(-8, -4, tuck) * fDir;
+    rawFootBackTargetY = lerp(plantFloorY - 2, hipY + 16, tuck);
+    rawFootBackAnkle = 0.20 * fDir;
+
+    rawFrontSwing = lerp(0.18, 0.85, tuck);
+    rawFrontElbow = lerp(0.45, 1.35, tuck);
+    rawBackSwing = lerp(-0.10, 0.65, tuck);
+    rawBackElbow = lerp(0.40, 1.25, tuck);
   } else if (p.isProne) {
     const isCrawling = speed > 0.08;
     const crawlP = p.crawlPhase || 0;

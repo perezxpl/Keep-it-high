@@ -10,6 +10,7 @@ import { clearJuggernautMode } from './juggernaut.js';
 import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { resetMovementFeelState } from './movementFeel.js';
 import { resetPlayerFeedbackState } from './feedback.js';
+import { resetPlayerRollState } from './roll.js';
 import { resetCameraImpulses } from '../camera/impulse.js';
 import { extinguishCombatant } from '../weapons/flamethrower/burn.js';
 import { clearFlamethrowerState } from '../weapons/flamethrower/state.js';
@@ -191,6 +192,8 @@ export function resetCombatantMatchState(entity, options = {}) {
   resetCharacterPoseToStanding(entity, { facing: entity.facing });
   resetMovementFeelState(entity);
   resetPlayerFeedbackState(entity);
+  resetPlayerRollState(entity);
+  entity.turboFlightHold = false;
   entity.shootCooldown = 0;
   entity.grenadeCooldown = 0;
 

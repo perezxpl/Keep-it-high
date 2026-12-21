@@ -39,6 +39,7 @@ import {
   applyLandingFeedback
 } from './movementFeel.js';
 import { updatePlayerFeedback } from './feedback.js';
+import { updatePlayerRoll } from './roll.js';
 import {
   startJumpCharge, playerJump, executeReleaseJump,
   startKickCharge, executeReleaseKick,
@@ -55,6 +56,7 @@ export * from './state.js';
 export * from './ik.js';
 export * from './locomotion.js';
 export * from './actions.js';
+export * from './roll.js';
 export * from './death.js';
 export * from './renderer.js';
 export * from './marker.js';
@@ -289,6 +291,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
 
   updateWeaponState(player);
   updatePlayerThrow(player);
+  updatePlayerRoll(player, (pl) => !isCeilingBlockingStand(pl, GROUND_Y));
 
   const targetHolster = (player.isHolstered || !player.currentWeapon) ? 1.0 : 0.0;
   if (typeof player.holsterWeight !== 'number') {
@@ -322,7 +325,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   let inputAxisY = 0;
 
   // Wciśnięcie skoku / wykopu natychmiast podrywa postać na nogi z leżenia i kucania
-  const standUpRequested = !!((keys && (keys.up || keys.space)) || (leftStick && leftStick.jumpTriggered) || (leftStick && leftStick.axisY < -0.40));
+  const standUpRequested = !player.isRolling && !!((keys && (keys.up || keys.space)) || (leftStick && leftStick.jumpTriggered) || (leftStick && leftStick.axisY < -0.40));
   if (standUpRequested && (player.isProne || player.isCrouching || player.crouchToggled)) {
     player.isProne = false;
     player.isCrouching = false;
@@ -355,7 +358,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     (leftStick && leftStick.active && leftStick.axisY > 0.40)
   );
 
-  const crouchHeld = isCrouchInputActive && !isStaggered;
+  const crouchHeld = isCrouchInputActive && !isStaggered && !player.isRolling;
 
   if (crouchHeld) {
     if (!player.isDead) {
@@ -407,13 +410,13 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   }
 
   // Utrzymanie stanu kucania przy aktywnym przełączniku (toggle crouch)
-  if (player.crouchToggled && !player.isProne && !player.isJumping) {
+  if (player.crouchToggled && !player.isProne && !player.isJumping && !player.isRolling) {
     player.isCrouching = true;
     player.state = 'CROUCH';
     player.hitboxHeight = 45;
   }
 
-  if (isLocalHuman && !isStaggered && !player.isJumping && player.jumpSquatTimer <= 0 && (player.onGround || (player.coyoteTimer || 0) > 0) && consumeJumpBuffer(player)) {
+  if (isLocalHuman && !isStaggered && !player.isRolling && !player.isJumping && player.jumpSquatTimer <= 0 && (player.onGround || (player.coyoteTimer || 0) > 0) && consumeJumpBuffer(player)) {
     if (initiatePlayerJump(player, spawnGrass)) {
       if (keys) keys.up = false;
       if (leftStick && leftStick.active && leftStick.axisY < -0.16) {
@@ -715,6 +718,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         player.vx = player.airVx;
         player.airVx *= isSprintLeap ? 0.9985 : (player.isJetpacking ? 0.985 : 0.995);
       }
+    } else if (player.isRolling) {
+      player.sprintDuration = 0;
     } else if (player.kickMode === 'SPARTAN' && player.kickState !== 'IDLE') {
       // Dynamiczny Running Spartan Kick w pełnym biegu z zachowaniem pędu natarcia
       const isRunningKick = (Math.abs(player.vx) > 2.0);
@@ -761,7 +766,11 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     isMovingBackwards = (player.vx * player.facing < -0.1);
     player.isMovingBackwards = isMovingBackwards;
 
-    if (player.isProne) {
+    if (player.isRolling) {
+      player.gaitMode = 'ROLL';
+      player.state = 'ROLL';
+      player.hitboxHeight = player.h;
+    } else if (player.isProne) {
       player.gaitMode = speed > 0.08 ? 'CRAWL' : 'PRONE';
       player.state = 'PRONE';
       player.hitboxHeight = 26;
@@ -875,6 +884,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       const w = Math.min(1.0, (t - 15) / 7);
       targetTilt = lerp(-0.45, 0.0, w) * player.facing;
     }
+  } else if (player.isRolling) {
+    targetTilt = 0.55 * player.facing;
   } else if (player.isProne) {
     // Dynamiczne unoszenie klatki piersiowej na łokciach:
     // W poziomie (~1.25 rad / 71 st), przy celowaniu w górę korpus unosi się płynnie ku górze (~0.84 rad / 48 st),
@@ -1231,6 +1242,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     targetPelvisY = -11.8 + chargeDip;
   } else if (player.kickMode === 'SPARTAN' && player.kickState !== 'IDLE') {
     targetPelvisY = -4.0;
+  } else if (player.isRolling) {
+    targetPelvisY = 6.0;
   } else if (player.isProne) {
     targetPelvisY = 34;
   } else if (player.isCrouching) {
@@ -1295,7 +1308,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   const headX = hipX + (28 * Math.sin(player.torsoTilt));
   const headY = hipY - (28 * Math.cos(player.torsoTilt)) - 10 + player.headBob;
   player.head = { x: headX, y: headY };
-  if (!player.height) player.height = player.h || 70;
+  player.height = player.h || 70;
   if (!player.width) player.width = player.w || 24;
 
   let targetLookX, targetLookY;

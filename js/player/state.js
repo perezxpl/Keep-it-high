@@ -53,7 +53,8 @@ export var DEFAULT_CLASS_SCHEMA = {
 export function isCeilingBlockingStand(player, groundY = 500) {
   if (!player) return false;
   const currentFloor = player.currentGroundY || groundY || 500;
-  const standTopY = currentFloor - (player.h || 70);
+  const standH = (player.isRolling && player.rollPrevHeight > 0) ? player.rollPrevHeight : (player.h || 70);
+  const standTopY = currentFloor - standH;
   const crouchTopY = currentFloor - 45;
   const px = player.x + (player.w || 24) / 2;
   const halfW = (player.w || 24) / 2;
@@ -346,6 +347,14 @@ export function createPlayerInstance(overrides = {}) {
     isCrouching: false,
     crouchToggled: false,
     isProne: false,
+    isRolling: false,
+    rollTimer: 0,
+    rollDuration: 22,
+    rollCooldown: 0,
+    rollDir: 1,
+    rollProgress: 0,
+    rollPrevHeight: 0,
+    turboFlightHold: false,
     state: 'STAND',
     hitboxHeight: mergedClass.body.h,
     crouchHoldTimer: 0,

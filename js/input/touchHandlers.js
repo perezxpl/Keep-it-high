@@ -41,7 +41,10 @@ import {
   pockets,
   updateButtonLayout,
   updateMobileControlStates,
-  handleDynamicActionButtonPress,
+  handleActionButtonTouchStart,
+  handleActionButtonTouchMove,
+  handleActionButtonTouchEnd,
+  resetActionButtonState,
   handleMeleeButtonPress,
   restorePreviousFirearm
 } from '../mobileControls.js';
@@ -380,13 +383,7 @@ canvas.addEventListener('touchstart', (e) => {
 
       const minDist = Math.min(distToAct, distToFarm, distToThrow, distToMelee);
       if (minDist === distToAct && pAct && distToAct < pAct.r + 18) {
-        pAct.active = true;
-        pAct.id = t.identifier;
-        const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
-        handleDynamicActionButtonPress(player, spawnGrass, GROUND_Y, {
-          targets: [...activeBots, remotePlayer.active ? remotePlayer : null].filter(Boolean),
-          obstacles: obstacles
-        });
+        handleActionButtonTouchStart(t.identifier, t.clientX, t.clientY, player, performance.now());
       } else if (minDist === distToMelee && pMelee && distToMelee < pMelee.r + 18) {
         if (isPlayerHoldingFlare(player)) {
           cancelHeldTacticalFlare(player, { notify: false });
@@ -410,7 +407,7 @@ canvas.addEventListener('touchstart', (e) => {
         pFarm.swapCompleted = false;
         pFarm.holdTimerId = setTimeout(() => {
           pFarm.holdTimerId = null;
-          if (pFarm.active && !pFarm.isDragging && !pFarm.reloadTriggered) {
+          if (pFarm.active && !pFarm.isDragging && !pFarm.reloadTriggered && !player.isRolling) {
             pFarm.reloadTriggered = true;
             player.isHolstered = false;
             rightStick.armedMode = 'FIREARM';
@@ -473,6 +470,11 @@ canvas.addEventListener('touchmove', (e) => {
     const t = e.changedTouches[i];
 
     handlePickupTouchMove(t.clientX, t.clientY, t.identifier);
+
+    if (pockets.action && pockets.action.active && t.identifier === pockets.action.id) {
+      handleActionButtonTouchMove(t.identifier, t.clientX, t.clientY, player, performance.now());
+      continue;
+    }
 
 
     if (leftStick.active && t.identifier === leftStick.id) {
@@ -848,11 +850,15 @@ function endTouch(e) {
       updateMobileControlStates(player, leftStick, btnCluster);
     }
 
-    // A. Zwolnienie przycisku akcji dynamicznej
+    // A. Zwolnienie przeciągalnego przycisku akcji dynamicznej (Tap / Hold-hook / Drag-to-Kick / Cancel)
     if (pockets.action && pockets.action.active && t.identifier === pockets.action.id) {
-      pockets.action.active = false;
-      pockets.action.id = null;
-      player.meleeNeedRelease = false;
+      const isCancel = (e.type === 'touchcancel');
+      const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
+      handleActionButtonTouchEnd(t.identifier, isCancel, player, spawnGrass, GROUND_Y, {
+        targets: [...activeBots, remotePlayer.active ? remotePlayer : null].filter(Boolean),
+        obstacles: obstacles,
+        leftStick: leftStick
+      });
     }
 
     // B. Zwolnienie kieszeni na broń palną (kliknięcie = wybór/zmiana broni, przytrzymanie 500ms = przeładowanie)
@@ -1027,6 +1033,7 @@ function endTouch(e) {
       pockets.melee.active = false;
       pockets.melee.id = null;
     }
+    resetActionButtonState(player);
   }
 }
 canvas.addEventListener('touchend', endTouch, { passive: false });

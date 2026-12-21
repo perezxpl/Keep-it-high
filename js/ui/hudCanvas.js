@@ -17,6 +17,9 @@ import { drawCombatFeedBanner } from './combatFeed.js';
 import { isPerfMonitorEnabled } from '../dev/mobilePerfMonitor.js';
 import { pickupPromptState } from '../pickup/state.js';
 import { drawRightStickPickupProgress } from '../pickup/renderer.js';
+import { drawDynamicActionSymbol, drawActionButton } from './actionButtonRenderer.js';
+
+export { drawDynamicActionSymbol };
 
 export function drawSwapArrowsIcon(ctx, cx, cy, radius = 16, alpha = 1) {
   ctx.save();
@@ -73,147 +76,6 @@ export function drawSwapArrowsIcon(ctx, cx, cy, radius = 16, alpha = 1) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
-
-  ctx.restore();
-}
-
-export function drawDynamicActionSymbol(ctx, mode, cx, cy, isPressed, player) {
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  const mainColor = isPressed ? 'rgba(255, 255, 255, 0.78)' : 'rgba(255, 255, 255, 0.48)';
-  const faintColor = isPressed ? 'rgba(255, 255, 255, 0.48)' : 'rgba(255, 255, 255, 0.25)';
-
-  // Ciemna mikro-otoczka (Dual-Stroke / Dark Halo): zero kosztu shadowBlur
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-
-  ctx.strokeStyle = mainColor;
-  ctx.fillStyle = mainColor;
-  ctx.lineWidth = 2.0;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  if (mode === 'PRONE') {
-    // 2. Wektorowa sylwetka leżenia (Prone)
-    const pFacing = player ? (player.facing || 1) : 1;
-    ctx.beginPath();
-    ctx.arc(pFacing * 6, -1, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(pFacing * 3, 1);
-    ctx.lineTo(-pFacing * 8, 1);
-    ctx.stroke();
-
-    ctx.strokeStyle = faintColor;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(-10, 4);
-    ctx.lineTo(10, 4);
-    ctx.stroke();
-  } else if (mode === 'STAND') {
-    // 3. Wektorowa sylwetka wstawania (Stand up)
-    ctx.beginPath();
-    ctx.arc(0, -6, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(0, -3);
-    ctx.lineTo(0, 5);
-    ctx.stroke();
-
-    ctx.strokeStyle = faintColor;
-    ctx.beginPath();
-    ctx.moveTo(-5, 0);
-    ctx.lineTo(0, -5);
-    ctx.lineTo(5, 0);
-    ctx.stroke();
-  } else if (mode === 'CHOP') {
-    // 4. Wektorowa sylwetka cięcia toporkiem bojowym wręcz (Melee Overhead Chop)
-    const pFacing = player ? (player.facing || 1) : 1;
-    ctx.save();
-    ctx.scale(pFacing, 1);
-
-    // Trzonek z chwytem bojowym
-    ctx.strokeStyle = mainColor;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-5, -6);
-    ctx.lineTo(4, 5);
-    ctx.stroke();
-
-    // Stalowa głowica toporka w uderzeniu w dół (Overhead Hawk Head)
-    ctx.fillStyle = isPressed ? 'rgba(255, 255, 255, 0.96)' : mainColor;
-    ctx.beginPath();
-    ctx.moveTo(3, 3);
-    ctx.lineTo(9, 1);
-    ctx.lineTo(8, 9);
-    ctx.lineTo(3, 7);
-    ctx.closePath();
-    ctx.fill();
-
-    // Szpic tylny głowicy (Back Spike)
-    ctx.beginPath();
-    ctx.moveTo(2, 4);
-    ctx.lineTo(-2, 2.5);
-    ctx.lineTo(1, 5.5);
-    ctx.closePath();
-    ctx.fill();
-
-    // Dynamiczna smuga uderzenia z góry w dół (Overhead Slash Trail)
-    ctx.strokeStyle = isPressed ? 'rgba(255, 255, 255, 0.55)' : faintColor;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 11, -Math.PI * 0.45, Math.PI * 0.25);
-    ctx.stroke();
-
-    ctx.restore();
-  } else if (mode === 'JUKE') {
-    const isJukeReady = !(player?.raptorFlight?.jukeCooldown > 0 || (player?.jetFuel ?? 0) < 28);
-    ctx.strokeStyle = isJukeReady ? mainColor : faintColor;
-    ctx.fillStyle = isJukeReady ? mainColor : faintColor;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(-7, -7);
-    ctx.lineTo(-1, -2);
-    ctx.lineTo(-7, 3);
-    ctx.moveTo(0, -7);
-    ctx.lineTo(6, -2);
-    ctx.lineTo(0, 3);
-    ctx.stroke();
-    ctx.font = 'bold 8px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('ZRYW', 0, 10);
-  } else {
-    // 5. Wektorowa sylwetka dynamicznego wykopu (Kick)
-    ctx.beginPath();
-    ctx.arc(-4, -6, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(-3, -3);
-    ctx.lineTo(-1, 2);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(-1, 2);
-    ctx.lineTo(-4, 7);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(-1, 2);
-    ctx.lineTo(5, -1);
-    ctx.lineTo(9, -2);
-    ctx.stroke();
-
-    ctx.strokeStyle = faintColor;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 11, -0.6, 0.1);
-    ctx.stroke();
-  }
 
   ctx.restore();
 }
@@ -716,54 +578,9 @@ export function drawTouchControls(ctx, player, leftStick, btnCluster, rightStick
     }
   }
 
-  // 3C. ZUNIFIKOWANY 1 PRZYCISK RUCHU / AKCJI (WŚLIZG / LEŻENIE / KOPNIAK) – NAJNIŻEJ
+  // 3C. ZUNIFIKOWANY PRZECIAGALNY PRZYCISK AKCJI (ROLL / PRONE / STAND / DASH / KICK / TURBO / CANCEL)
   if (pAction && pAction.x > 0) {
-    const isPressed = pAction.active;
-    const mode = pAction.currentMode || 'KICK';
-
-    const grad = ctx.createRadialGradient(pAction.x - 2, pAction.y - 2, 2, pAction.x, pAction.y, pAction.r);
-    if (isPressed) {
-      grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.20)');
-      grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.08)');
-      grad.addColorStop(1.0, 'rgba(15, 23, 42, 0.12)');
-    } else {
-      grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.09)');
-      grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.03)');
-      grad.addColorStop(1.0, 'rgba(15, 23, 42, 0.09)');
-    }
-    ctx.beginPath();
-    ctx.arc(pAction.x, pAction.y, pAction.r, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    // Warstwa 1 (Dark Halo)
-    ctx.strokeStyle = isPressed ? 'rgba(0, 0, 0, 0.42)' : 'rgba(0, 0, 0, 0.26)';
-    ctx.lineWidth = isPressed ? 3.3 : 2.5;
-    ctx.stroke();
-
-    // Warstwa 2 (Light Core)
-    ctx.strokeStyle = isPressed ? 'rgba(255, 255, 255, 0.44)' : 'rgba(255, 255, 255, 0.20)';
-    ctx.lineWidth = isPressed ? 1.6 : 1.1;
-    ctx.stroke();
-
-    // Wewnętrzny pierścień (Dual-Stroke)
-    ctx.beginPath();
-    ctx.arc(pAction.x, pAction.y, pAction.r - 4, 0, Math.PI * 2);
-    ctx.strokeStyle = isPressed ? 'rgba(0, 0, 0, 0.24)' : 'rgba(0, 0, 0, 0.15)';
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
-    ctx.strokeStyle = isPressed ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 1.0;
-    ctx.stroke();
-
-    drawDynamicActionSymbol(ctx, mode, pAction.x, pAction.y, isPressed, player);
-    if (mode === 'JUKE' && pAction.cooldownRatio > 0) {
-      ctx.beginPath();
-      ctx.arc(pAction.x, pAction.y, pAction.r - 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - pAction.cooldownRatio));
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-    }
+    drawActionButton(ctx, pAction, player, time);
   }
 
   // 3D. DEDYKOWANY PRZYCISK BRONI BIAŁEJ (NÓŻ / MACZETA / TOPOREK) – OBOK KOPANIA

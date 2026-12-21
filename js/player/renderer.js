@@ -26,6 +26,7 @@ import {
 } from './renderer/legendaryCosmetics.js';
 import { MOVEMENT_FEEL_CONFIG } from './movementFeel.js';
 import { drawHitFlashSilhouette } from './feedback.js';
+import { getRollPoseTransform } from './roll.js';
 
 export {
   DEFAULT_VISUALS,
@@ -299,11 +300,14 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   }
   const plantFloorY = floorY - 3.5;
   const hipX = centerX;
+  const rollStandH = (!p.isZombie && p.isRolling && p.rollPrevHeight > 0) ? p.rollPrevHeight : colH;
   let hipY = (p.isZombie && !p.isDead && (!p.riseTimer || p.riseTimer <= 0))
     ? (p.onGround
         ? (p.isCrawling ? (plantFloorY - 3.5) : (plantFloorY - 48.3))
         : (p.y + colH - 40 + (p.pelvisY !== undefined ? p.pelvisY : -11.8)))
-    : (p.y + colH - 40 + (p.pelvisY !== undefined ? p.pelvisY : -11.8));
+    : ((p.isRolling && !p.isZombie)
+        ? (floorY - 40 + (p.pelvisY !== undefined ? p.pelvisY : 6.0))
+        : (p.y + rollStandH - 40 + (p.pelvisY !== undefined ? p.pelvisY : -11.8)));
   if (p.isProne) {
     hipY = plantFloorY - 2.5;
   } else if (p.staggerTimer > 0) {
@@ -356,6 +360,16 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   const curHp = Math.max(0, p.hp ?? 100);
   const dmgRatio = p.isDead ? 1.0 : (p.isZombie ? Math.max(0.75, 1.0 - (curHp / maxHp)) : Math.max(0, Math.min(1.0, 1.0 - (curHp / maxHp))));
 
+  const isRollingVisual = Boolean(!p.isZombie && !p.isDead && p.isRolling);
+  const rollPose = isRollingVisual ? getRollPoseTransform(p) : null;
+  if (isRollingVisual && rollPose) {
+    const rollPivotY = floorY - rollPose.pivotOffsetY;
+    ctx.save();
+    ctx.translate(centerX, rollPivotY);
+    ctx.rotate(rollPose.angle);
+    ctx.translate(-centerX, -rollPivotY);
+  }
+
   drawBackgroundLimbs(
     ctx, p, v, finalHipX, finalHipY, hipRightX, hipLeftX, plantFloorY,
     joints, pose, currentFacingDir, isRightLimbForeground, armColBack,
@@ -392,6 +406,10 @@ export function drawPlayer(ctx, GROUND_Y, p) {
         armFrontDis, armBackDis, legFrontDis, legBackDis
       );
     });
+  }
+
+  if (isRollingVisual && rollPose) {
+    ctx.restore();
   }
 
   drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgress);

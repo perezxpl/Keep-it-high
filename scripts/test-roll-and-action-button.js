@@ -1,0 +1,290 @@
+// =========================================================================
+// TEST-ROLL-AND-ACTION-BUTTON.JS
+// Test regresyjny: ground roll (brak i-frames, hitbox 30 px, sufit, cooldown),
+// latajacy Spartan Kick oraz maszyna stanow mobilnego przycisku akcji (4 gesty).
+// =========================================================================
+
+import assert from 'node:assert/strict';
+
+globalThis.window = globalThis;
+globalThis.addEventListener = () => {};
+globalThis.removeEventListener = () => {};
+globalThis.innerWidth = 1280;
+globalThis.innerHeight = 720;
+globalThis.devicePixelRatio = 1;
+globalThis.document = {
+  createElement: () => ({
+    getContext: () => null,
+    width: 1280,
+    height: 720,
+    style: {}
+  }),
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  removeEventListener: () => {}
+};
+globalThis.Image = class {
+  constructor() {
+    this.naturalWidth = 64;
+    this.naturalHeight = 64;
+    this.width = 64;
+    this.height = 64;
+    this.complete = true;
+    this.src = '';
+  }
+};
+globalThis.performance = { now: () => 1000 };
+globalThis.localStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {}
+};
+
+await import('../js/config.js');
+await import('../js/world.js');
+const { createPlayerInstance } = await import('../js/player/state.js');
+const {
+  ROLL_CONFIG,
+  canStartRoll,
+  startPlayerRoll,
+  updatePlayerRoll,
+  resetPlayerRollState,
+  getRollPoseTransform
+} = await import('../js/player/roll.js');
+const { triggerSpartanKick, startKickCharge } = await import('../js/player/actions.js');
+const {
+  ACTION_BUTTON_CONFIG,
+  mobileInput,
+  pockets,
+  leftStick,
+  updateMobileControlStates,
+  handleActionButtonTouchStart,
+  tickActionButtonHold,
+  handleActionButtonTouchMove,
+  handleActionButtonTouchEnd,
+  resetActionButtonState
+} = await import('../js/mobileControls.js');
+const { RaptorClass } = await import('../js/classes/aero.js');
+
+function makePlayer(overrides = {}) {
+  const p = createPlayerInstance({
+    x: 400,
+    y: 500 - 72,
+    isBot: false,
+    name: 'Tester',
+    team: 'CYAN',
+    currentClass: RaptorClass,
+    onGround: true,
+    isJumping: false,
+    currentGroundY: 500,
+    facing: 1,
+    jetFuel: 100,
+    ...overrides
+  });
+  RaptorClass.onInit(p);
+  Object.assign(p, overrides);
+  return p;
+}
+
+// Formuła AABB zgodna z js/weapons.js (linie 1453-1458)
+function bulletHitsCharacterAABB(ch, bulletY) {
+  const hitH = ch.h || 70;
+  const charTop = ch.y - 25;
+  const charBottom = ch.y + hitH;
+  return bulletY >= charTop && bulletY <= charBottom;
+}
+
+// -------------------------------------------------------------------------
+// 1. Przewrot: zachowanie stop, hitbox 30 px, brak i-frames, cooldown 60 kl.
+// -------------------------------------------------------------------------
+{
+  const p = makePlayer({ jetFuel: 0, onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72 });
+  const floorBefore = p.y + p.h;
+  assert.equal(floorBefore, 500);
+  assert.equal(bulletHitsCharacterAABB(p, 435), true, 'Stojaca postac powinna byc trafialna na wysokosci glowy (y=435)');
+
+  assert.equal(canStartRoll(p), true, 'Przewrot musi dzialac nawet przy jetFuel = 0');
+  assert.equal(startPlayerRoll(p, -1), true, 'Przewrot powinien wystartowac w lewo');
+  assert.equal(p.isRolling, true);
+  assert.equal(p.rollDir, -1);
+  assert.equal(p.facing, -1);
+  assert.equal(p.h, ROLL_CONFIG.ROLL_HEIGHT);
+  assert.equal(p.hitboxHeight, ROLL_CONFIG.ROLL_HEIGHT);
+  assert.equal(p.y + p.h, floorBefore, 'Pozycja stop floorY musi zostac identyczna co do piksela');
+  assert.equal(p.lastColH, ROLL_CONFIG.ROLL_HEIGHT, 'lastColH musi byc zsynchronizowane z p.h');
+  assert.ok(p.vx < -8.0, 'Przewrot powinien dac wyrazny zryw predkosci');
+
+  // Brak i-frames: niski pocisk trafia, wysoki przelatuje nad zwinieta sylwetka
+  assert.equal(bulletHitsCharacterAABB(p, 435), false, 'Pocisk na wysokosci glowy (y=435) powinien przeleciec nad zwinieta postacia');
+  assert.equal(bulletHitsCharacterAABB(p, 480), true, 'Niski pocisk (y=480) MUSI trafic (brak i-frames)');
+
+  // Blokada kopania i kolejnego przewrotu w trakcie rolla
+  assert.equal(triggerSpartanKick(p, null), null, 'Spartan Kick musi byc zablokowany w trakcie przewrotu');
+  assert.equal(startKickCharge(p), undefined);
+  assert.equal(p.isCharging, false, 'Ladowanie kopa musi byc zablokowane w trakcie przewrotu');
+  assert.equal(startPlayerRoll(p, 1), false, 'Nie mozna zaczac drugiego przewrotu podczas aktywnego');
+
+  // Pelna symulacja 22 klatek i wyjscie bez sufitu
+  for (let i = 0; i < ROLL_CONFIG.DURATION_FRAMES; i++) {
+    if (i === 10) {
+      const pose = getRollPoseTransform(p);
+      assert.ok(Math.abs(pose.angle) > 1.5 && pose.tuckFactor > 0.7, 'W polowie przewrotu sylwetka powinna byc zwinieta i obrocona');
+    }
+    updatePlayerRoll(p, () => true);
+  }
+  assert.equal(p.isRolling, false, 'Po 22 klatkach przewrot powinien sie zakonczyc');
+  assert.equal(p.h, 72, 'Po zakonczeniu bez sufitu wysokosc wraca do 72 px');
+  assert.equal(p.y + p.h, 500, 'Stopy po zakonczeniu przewrotu nadal na 500');
+  assert.equal(p.lastColH, 72);
+  assert.equal(p.isCrouching, false);
+  assert.ok(p.rollCooldown > 30, 'Cooldown przewrotu powinien nadal trwac po zakonczeniu animacji');
+  assert.equal(startPlayerRoll(p, 1), false, 'Cooldown musi blokowac kolejny przewrot');
+
+  // Odczekanie pozostalego cooldownu (~1 s = 60 klatek lacznie)
+  for (let i = 0; i < ROLL_CONFIG.COOLDOWN_FRAMES; i++) {
+    updatePlayerRoll(p, () => true);
+  }
+  assert.equal(p.rollCooldown, 0);
+  assert.equal(canStartRoll(p), true, 'Po uplywie cooldownu przewrot musi byc znowu gotowy');
+}
+
+// -------------------------------------------------------------------------
+// 2. Przewrot pod niskim sufitem -> bezpieczne przejscie w kucanie
+// -------------------------------------------------------------------------
+{
+  const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72 });
+  assert.equal(startPlayerRoll(p, 1), true);
+  for (let i = 0; i < ROLL_CONFIG.DURATION_FRAMES; i++) {
+    updatePlayerRoll(p, () => false); // sufit blokuje wstanie
+  }
+  assert.equal(p.isRolling, false);
+  assert.equal(p.isCrouching, true, 'Pod sufitem postac musi automatycznie przejsc w kucanie');
+  assert.equal(p.crouchToggled, true, 'Pod sufitem kucanie musi byc zablokowane jako toggle');
+  assert.equal(p.hitboxHeight, 45);
+  assert.equal(p.h, 72);
+  assert.equal(p.y + p.h, 500);
+  resetPlayerRollState(p);
+}
+
+// -------------------------------------------------------------------------
+// 3. Latajacy Spartan Kick (w locie)
+// -------------------------------------------------------------------------
+{
+  const p = makePlayer({ onGround: false, isJumping: true, vy: 2.5, vx: 0, facing: 1 });
+  const mode = triggerSpartanKick(p, null);
+  assert.equal(mode, 'SPARTAN', 'Spartan Kick musi dzialac w locie');
+  assert.equal(p.kickState, 'SWING');
+  assert.ok(p.vx >= 6.0 && p.airVx >= 6.0, 'Latajacy Spartan Kick musi dac impuls poziomy');
+  assert.ok(p.vy <= -1.5, 'Latajacy Spartan Kick musi dac lekkie podtrzymanie pionowe');
+}
+
+// -------------------------------------------------------------------------
+// 4. Maszyna stanow mobilnego przycisku akcji (4 gesty + wielodotyk)
+// -------------------------------------------------------------------------
+{
+  // 4a. Tap stojac -> ROLL
+  const pStand = makePlayer({ onGround: true, isJumping: false, vy: 0, isCrouching: false, isProne: false });
+  leftStick.active = true;
+  leftStick.axisX = -1;
+  resetActionButtonState(pStand);
+  updateMobileControlStates(pStand, leftStick);
+  assert.equal(pockets.action.currentMode, 'ROLL');
+  assert.equal(pockets.action.label, 'ROLL');
+  assert.equal(handleActionButtonTouchStart(10, 500, 500, pStand, 1000), true);
+  // Inny palec nie przejmuje aktywnego przycisku
+  assert.equal(handleActionButtonTouchStart(99, 502, 502, pStand, 1020), false);
+  const resRoll = handleActionButtonTouchEnd(10, false, pStand, null, 500, { leftStick });
+  assert.equal(resRoll, 'ROLL');
+  assert.equal(pStand.isRolling, true);
+  assert.equal(pStand.rollDir, -1, 'Kierunek przewrotu z lewego drazka');
+  leftStick.active = false;
+  leftStick.axisX = 0;
+
+  // 4b. Tap kucajac -> PRONE, Tap lezac -> STAND
+  const pCrouch = makePlayer({ onGround: true, isCrouching: true, isProne: false });
+  updateMobileControlStates(pCrouch, leftStick);
+  assert.equal(pockets.action.currentMode, 'PRONE');
+  handleActionButtonTouchStart(11, 500, 500, pCrouch, 2000);
+  assert.equal(handleActionButtonTouchEnd(11, false, pCrouch, null, 500), 'PRONE');
+  assert.equal(pCrouch.isProne, true);
+
+  updateMobileControlStates(pCrouch, leftStick);
+  assert.equal(pockets.action.currentMode, 'STAND');
+  handleActionButtonTouchStart(12, 500, 500, pCrouch, 2100);
+  assert.equal(handleActionButtonTouchEnd(12, false, pCrouch, null, 500), 'STAND');
+  assert.equal(pCrouch.isProne, false);
+
+  // 4c. Tap w locie -> Air Juke / DASH
+  const pAir = makePlayer({ onGround: false, isJumping: true, vy: -1, jetFuel: 100 });
+  updateMobileControlStates(pAir, leftStick);
+  assert.equal(pockets.action.currentMode, 'JUKE');
+  assert.equal(pockets.action.label, 'DASH');
+  handleActionButtonTouchStart(13, 500, 500, pAir, 3000);
+  assert.equal(handleActionButtonTouchEnd(13, false, pAir, null, 500, { leftStick }), true);
+  assert.equal(pAir.raptorFlight.jukeTimer, 10);
+
+  // 4d. Hold >= 170ms w locie -> turboFlightHold = true, bez Dasha na touchend
+  const pTurbo = makePlayer({ onGround: false, isJumping: true, vy: -1, jetFuel: 100 });
+  handleActionButtonTouchStart(14, 500, 500, pTurbo, 4000);
+  assert.equal(tickActionButtonHold(pTurbo, 4000 + ACTION_BUTTON_CONFIG.HOLD_THRESHOLD_MS - 10), false);
+  assert.equal(tickActionButtonHold(pTurbo, 4000 + ACTION_BUTTON_CONFIG.HOLD_THRESHOLD_MS), true);
+  assert.equal(pockets.action.gestureState, 'HOLDING_TURBO');
+  assert.equal(mobileInput.turboFlightHold, true);
+  assert.equal(pTurbo.turboFlightHold, true);
+  assert.equal(handleActionButtonTouchEnd(14, false, pTurbo, null, 500), 'TURBO_END');
+  assert.equal(mobileInput.turboFlightHold, false);
+  assert.equal(pTurbo.turboFlightHold, false);
+  assert.equal(pTurbo.raptorFlight?.jukeTimer || 0, 0, 'Hold Turbo nie moze odpalic Dasha na touchend');
+
+  // 4e. Drag >= 22 px -> Release >= 14 px -> KICK (na ziemi i w locie)
+  const pKickGround = makePlayer({ onGround: true, isJumping: false });
+  handleActionButtonTouchStart(15, 500, 500, pKickGround, 5000);
+  handleActionButtonTouchMove(15, 500 + 28, 500, pKickGround, 5020);
+  assert.equal(pockets.action.gestureState, 'ARMED_KICK');
+  assert.equal(pockets.action.label, 'KICK');
+  assert.ok(pockets.action.knobOffsetX > 20 && pockets.action.knobOffsetX <= ACTION_BUTTON_CONFIG.KNOB_MAX_OFFSET_PX);
+  assert.equal(handleActionButtonTouchEnd(15, false, pKickGround, null, 500), 'KICK');
+  assert.equal(pKickGround.kickState, 'SWING');
+
+  const pKickAir = makePlayer({ onGround: false, isJumping: true, vy: 1.5 });
+  handleActionButtonTouchStart(16, 500, 500, pKickAir, 5200);
+  handleActionButtonTouchMove(16, 500, 500 - 40, pKickAir, 5220);
+  assert.equal(pockets.action.knobOffsetY, -ACTION_BUTTON_CONFIG.KNOB_MAX_OFFSET_PX, 'Offset galki musi byc ograniczony do KNOB_MAX_OFFSET_PX');
+  assert.equal(handleActionButtonTouchEnd(16, false, pKickAir, null, 500), 'KICK');
+  assert.equal(pKickAir.kickState, 'SWING', 'Drag->Release w locie odpala latajacy Spartan Kick');
+
+  // 4f. Drag >= 22 px -> powrot < 14 px -> Release -> CANCEL (0 akcji)
+  const pCancel = makePlayer({ onGround: true, isJumping: false });
+  handleActionButtonTouchStart(17, 500, 500, pCancel, 6000);
+  handleActionButtonTouchMove(17, 500 + 26, 500, pCancel, 6020);
+  assert.equal(pockets.action.gestureState, 'ARMED_KICK');
+  handleActionButtonTouchMove(17, 500 + 6, 500, pCancel, 6040);
+  assert.equal(pockets.action.gestureState, 'CANCELLED_DRAG');
+  assert.equal(handleActionButtonTouchEnd(17, false, pCancel, null, 500), 'CANCELLED');
+  assert.equal(pCancel.kickState, 'IDLE');
+  assert.equal(pCancel.isRolling, false);
+
+  // 4g. Hold Turbo -> Drag >= 22 px -> natychmiastowe wylaczenie Turbo -> Release -> KICK
+  const pTurboToKick = makePlayer({ onGround: false, isJumping: true, vy: -1, jetFuel: 100 });
+  handleActionButtonTouchStart(18, 500, 500, pTurboToKick, 7000);
+  assert.equal(tickActionButtonHold(pTurboToKick, 7200), true);
+  assert.equal(mobileInput.turboFlightHold, true);
+  handleActionButtonTouchMove(18, 500 + 25, 500, pTurboToKick, 7220);
+  assert.equal(mobileInput.turboFlightHold, false, 'Odciagniecie >= 22 px musi natychmiast wylaczyc turboFlightHold');
+  assert.equal(pTurboToKick.turboFlightHold, false);
+  assert.equal(pockets.action.gestureState, 'ARMED_KICK');
+  assert.equal(handleActionButtonTouchEnd(18, false, pTurboToKick, null, 500), 'KICK');
+  assert.equal(pTurboToKick.kickState, 'SWING');
+
+  // 4h. touchcancel zawsze anuluje
+  const pTouchCancel = makePlayer({ onGround: false, isJumping: true });
+  handleActionButtonTouchStart(19, 500, 500, pTouchCancel, 8000);
+  tickActionButtonHold(pTouchCancel, 8200);
+  assert.equal(handleActionButtonTouchEnd(19, true, pTouchCancel, null, 500), 'CANCELLED');
+  assert.equal(mobileInput.turboFlightHold, false);
+  assert.equal(pTouchCancel.turboFlightHold, false);
+}
+
+console.log('[PASS] test-roll-and-action-button: przewrot (bez i-frames, sufit, cooldown), latajacy Spartan Kick i 4 gesty przycisku akcji OK.');

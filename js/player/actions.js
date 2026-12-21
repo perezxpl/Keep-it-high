@@ -110,7 +110,7 @@ export function findMeleeTarget(p, potentialTargets) {
  * Inicjalizacja manewru Spartan Kick (czas trwania: 22 klatki)
  */
 export function triggerSpartanKick(p, meleeTarget) {
-  if (!p || p.isDead || p.staggerTimer > 0) return null;
+  if (!p || p.isDead || p.staggerTimer > 0 || p.isRolling) return null;
 
   if (p.kickState !== 'IDLE' || (p.kickCooldown && p.kickCooldown > 0)) return null;
 
@@ -118,6 +118,7 @@ export function triggerSpartanKick(p, meleeTarget) {
   const classCooldownSec = p.kickCooldownTime ?? p.currentClass?.stats?.kickCooldown ?? p.classConfig?.stats?.kickCooldown ?? 0.50;
   const baseCdFrames = Math.max(36, Math.round(classCooldownSec * 60) + 12);
 
+  const isAirborne = (p.onGround === false) || Boolean(p.isJumping);
   p.isCharging = false;
   p.kickPower = pwr;
   p.chargePower = pwr;
@@ -132,11 +133,18 @@ export function triggerSpartanKick(p, meleeTarget) {
   p.spartanTarget = meleeTarget || null;
   p.nextLeg = (p.kickLeg === 'front') ? 'back' : 'front';
 
-  // Dynamiczny pęd kopa w biegu (Running Spartan Kick):
+  // Dynamiczny ped kopa w biegu (Running Spartan Kick) oraz w locie (Flying Spartan Kick):
   const isRunning = Math.abs(p.vx || 0) > 1.8;
   p.sprintDuration = 0;
-  if (isRunning) {
-    // W biegu postać dynamicznie wyskakuje do przodu lunge'em z zachowaniem pędu uderzenia
+  if (isAirborne) {
+    const kickDir = (p.facing && p.facing < 0) ? -1 : 1;
+    p.vx = kickDir * Math.max(Math.abs(p.vx || 0) * 0.92, 6.2);
+    p.airVx = p.vx;
+    if ((p.vy || 0) > -1.2) {
+      p.vy = Math.min(p.vy || 0, -1.8);
+    }
+  } else if (isRunning) {
+    // W biegu postac dynamicznie wyskakuje do przodu lunge'em z zachowaniem pedu uderzenia
     p.vx = Math.sign(p.vx || p.facing) * Math.max(Math.abs(p.vx) * 0.88, 3.2);
   } else if (!p.isJumping) {
     p.vx *= 0.40;
@@ -145,7 +153,7 @@ export function triggerSpartanKick(p, meleeTarget) {
 }
 
 export function startKickCharge(p) {
-  if (!p || p.staggerTimer > 0) return;
+  if (!p || p.staggerTimer > 0 || p.isRolling) return;
   if (p.kickState !== 'IDLE' || p.kickCooldown > 0) return;
 
   p.isCharging = true;
@@ -196,7 +204,7 @@ export function getKickingFootPos(p) {
 }
 
 export function executeReleaseKick(p, targets) {
-  if (!p || p.staggerTimer > 0) return null;
+  if (!p || p.staggerTimer > 0 || p.isRolling) return null;
   if (!p.isCharging) return null;
   if (p.kickState !== 'IDLE' || p.kickCooldown > 0) {
     p.isCharging = false;
@@ -211,7 +219,7 @@ export function executeReleaseKick(p, targets) {
  * Natychmiastowe wykonanie akcji kopnięcia Spartan Kick
  */
 export function performKick(p, options = {}) {
-  if (!p || p.isDead || p.staggerTimer > 0) return false;
+  if (!p || p.isDead || p.staggerTimer > 0 || p.isRolling) return false;
   if (p.kickState !== 'IDLE' || (p.kickCooldown && p.kickCooldown > 0)) return false;
 
   p.isProne = false;
