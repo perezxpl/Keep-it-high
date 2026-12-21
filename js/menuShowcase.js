@@ -67,8 +67,13 @@ import {
   getCanvasLogicalHeight, 
   setCameraArenaId,
   calculateMenuShowcaseZoom,
-  clampCamera
+  getArenaCameraProfile,
+  computeArenaMinZoom,
+  computeEffectiveCameraBounds,
+  isMobileDevice,
+  getCameraGroundY
 } from './camera.js';
+import { resetCameraImpulses } from './camera/impulse.js';
 import { updateArena2 } from './arenas/arena2/state.js';
 import { updateArena3 } from './arenas/arena3.js';
 
@@ -162,10 +167,18 @@ export const SHOWCASE_ARENA_CONFIG = {
   }
 };
 
-const ARENA_CYCLE_DURATION = 9.0; // 9 sekund dynamicznej bitwy na arenie
-const TRANSITION_OUT_DURATION = 0.20; // 200ms wyjście (glitch + zaciemnienie)
-const TRANSITION_IN_DURATION = 0.35; // 350ms wejście (flash)
-const TRANSITION_TOTAL_DURATION = TRANSITION_OUT_DURATION + TRANSITION_IN_DURATION; // 0.55s
+const ARENA_CYCLE_DURATION = 9.5; // Czas bitwy na arenie przed plynna zmiana sektora
+const TRANSITION_OUT_DURATION = 0.35; // 350ms plynnego sciemnienia kurtyny
+const TRANSITION_IN_DURATION = 0.38; // 380ms plynnego rozjasnienia nowej areny
+const TRANSITION_TOTAL_DURATION = TRANSITION_OUT_DURATION + TRANSITION_IN_DURATION;
+
+// Parametry filmowej kamery reżyserskiej w menu głównym (odporne na niestabilny dt)
+const CAMERA_MIN_HOLD_SEC = 4.6;      // Minimalny czas utrzymania celu (histereza 4-6 s)
+const CAMERA_DEATH_LINGER_SEC = 1.2;  // Spokojne zatrzymanie w miejscu eliminacji (1.0-1.4 s)
+const CAMERA_POS_LERP_60HZ = 0.032;   // Miękki lerp wykładniczy na tick 60 Hz (0.025-0.045)
+const CAMERA_ZOOM_LERP_60HZ = 0.026;  // Łagodna interpolacja przybliżenia
+const CAMERA_MAX_STEP_PX_60HZ = 10.0; // Twardy limit prędkości panningu (8-12 px/tick)
+const CAMERA_MAX_ZOOM_STEP_60HZ = 0.0035; // Twardy limit zmiany zoomu (<= 0.004/tick)
 
 export const menuShowcaseState = {
   active: false,
@@ -181,18 +194,25 @@ export const menuShowcaseState = {
     phase: 'NONE', // 'NONE', 'OUT', 'IN'
     timer: 0,
     hasSwapped: false,
-    nextArenaId: 'ARENA_2',
-    scanlines: []
+    nextArenaId: 'ARENA_2'
   },
   badge: {
     text: '',
     timer: 0
   },
   camera: {
+    initialized: false,
     currentX: 1800,
     currentY: 950,
     targetX: 1800,
-    targetY: 950
+    targetY: 950,
+    currentZoom: 0.86,
+    targetZoom: 0.86,
+    focusBotIndex: -1,
+    holdTimer: 0,
+    lingerTimer: 0,
+    lastFocusX: 1800,
+    lastFocusY: 950
   }
 };
 
@@ -300,57 +320,188 @@ export function runPreWarmSimulation(arenaId, frameCount = 45) {
   }
 }
 
-/**
- * Generuje proceduralne paski zakłóceń dla efektu glitch/scanline
- */
-function generateGlitchScanlines() {
-  const lines = [];
-  const count = 4 + Math.floor(Math.random() * 4);
-  for (let i = 0; i < count; i++) {
-    lines.push({
-      yRel: Math.random(),
-      hRel: 0.01 + Math.random() * 0.05,
-      alpha: 0.35 + Math.random() * 0.55,
-      isCyan: Math.random() > 0.45
-    });
+function isShowcaseBotAlive(bot) {
+  return !!(bot && bot.active && !bot.isDead && !(bot.acidDeath && bot.acidDeath.dissolved));
+}
+
+function getSafeShowcaseBounds(arenaId, zoom, canvasWidth, canvasHeight) {
+  const profile = getArenaCameraProfile(arenaId);
+  const isMobile = isMobileDevice();
+  const minZoom = computeArenaMinZoom(profile, canvasWidth, canvasHeight, isMobile);
+  const safeZoom = Math.max(minZoom, zoom);
+  const viewWidth = canvasWidth / safeZoom;
+  const viewHeight = canvasHeight / safeZoom;
+  const groundFloor = getCameraGroundY();
+  const eff = computeEffectiveCameraBounds(
+    profile, canvasWidth, canvasHeight, viewWidth, viewHeight, safeZoom,
+    groundFloor, 1200, null, false
+  );
+  return {
+    minCamX: eff.minCamX,
+    maxCamX: eff.maxCamX,
+    minCamY: eff.minCamY,
+    maxCamY: eff.maxCamY,
+    minZoom,
+    safeZoom,
+    viewWidth,
+    viewHeight
+  };
+}
+
+function pickShowcaseFocusBotIndex(activeBots, excludeIndex = -1) {
+  if (!Array.isArray(activeBots) || activeBots.length === 0) return -1;
+  const aliveIndices = [];
+  for (let i = 0; i < activeBots.length; i++) {
+    if (isShowcaseBotAlive(activeBots[i])) aliveIndices.push(i);
   }
-  return lines;
+  if (aliveIndices.length === 0) return -1;
+  const otherIndices = (excludeIndex >= 0 && aliveIndices.length > 1)
+    ? aliveIndices.filter(idx => idx !== excludeIndex)
+    : aliveIndices;
+  return otherIndices[Math.floor(Math.random() * otherIndices.length)];
 }
 
 /**
- * Utrzymuje kamerę w całkowitym bezruchu (Stationary Camera) wycentrowaną na arenie.
- * Zero drgań, zero przesunięć, zero wstrząsów – pełna stabilność widoku w menu.
+ * Filmowa kamera reżyserska dla Live Menu Showcase (jedyne źródło prawdy w MENU).
+ * - Stabilne śledzenie wybranego bota z histerezą (min. 4.6 s utrzymania celu)
+ * - Po śmierci celu kamera zostaje w miejscu eliminacji przez 1.2 s (linger)
+ * - Wstępny clamp (targetX, targetY, targetZoom) przed interpolacją (brak odbić od krawędzi)
+ * - Miękkie wygładzanie wykładnicze odporne na dt + twardy limit prędkości (px/tick, zoom/tick)
+ * - Zero wstrząsów i impulsów kamery w menu
  */
-export function updateStationaryCamera(arenaId) {
+export function updateDirectorCamera(arenaId, dt = 1 / 60, activeBots = getActiveBots(), snap = false) {
   const config = SHOWCASE_ARENA_CONFIG[arenaId] || SHOWCASE_ARENA_CONFIG.ARENA_2;
   const canvasWidth = (typeof getCanvasLogicalWidth === 'function') ? getCanvasLogicalWidth() : 1920;
   const canvasHeight = (typeof getCanvasLogicalHeight === 'function') ? getCanvasLogicalHeight() : 1080;
-  const targetZoom = calculateMenuShowcaseZoom(canvasWidth, canvasHeight, arenaId, config);
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.05)) : (1 / 60);
+  const tickScale = safeDt * 60;
+  const camState = menuShowcaseState.camera;
 
-  camera.zoom = targetZoom;
-  camera.targetZoom = targetZoom;
-  camera.minZoom = targetZoom;
+  const baseZoom = calculateMenuShowcaseZoom(canvasWidth, canvasHeight, arenaId, config);
+  const baseBounds = getSafeShowcaseBounds(arenaId, baseZoom, canvasWidth, canvasHeight);
+  const minZoom = baseBounds.minZoom;
 
-  const viewWidth = canvasWidth / targetZoom;
-  const viewHeight = canvasHeight / targetZoom;
-  camera.viewWidth = viewWidth;
-  camera.viewHeight = viewHeight;
+  if (snap || !camState.initialized) {
+    const startIdx = pickShowcaseFocusBotIndex(activeBots, -1);
+    camState.focusBotIndex = startIdx;
+    camState.holdTimer = 0;
+    camState.lingerTimer = 0;
 
-  // Całkowity bezruch: stała, nieruchoma pozycja wycentrowana na arenie i przycięta do jej granic
-  const stationaryX = config.centerX - viewWidth * 0.5;
-  const stationaryY = config.centerY - viewHeight * 0.55;
+    if (startIdx >= 0 && activeBots[startIdx]) {
+      const b = activeBots[startIdx];
+      camState.lastFocusX = b.x + (b.w || 24) * 0.5;
+      camState.lastFocusY = Math.min(b.y + (b.h || 70) * 0.45, config.safeFloorY + 40);
+    } else {
+      camState.lastFocusX = config.centerX;
+      camState.lastFocusY = config.centerY;
+    }
 
-  camera.x = stationaryX;
-  camera.y = stationaryY;
-  camera.targetX = stationaryX;
-  camera.targetY = stationaryY;
-  clampCamera(camera);
+    const desiredZoom = Math.max(minZoom, Math.min(1.6, baseZoom * (startIdx >= 0 ? 1.03 : 1.0)));
+    const targetBounds = getSafeShowcaseBounds(arenaId, desiredZoom, canvasWidth, canvasHeight);
+    const clampedTargetX = Math.max(targetBounds.minCamX, Math.min(targetBounds.maxCamX, camState.lastFocusX - targetBounds.viewWidth * 0.5));
+    const clampedTargetY = Math.max(targetBounds.minCamY, Math.min(targetBounds.maxCamY, camState.lastFocusY - targetBounds.viewHeight * 0.54));
 
-  // Całkowite wyzerowanie wstrząsów kamery w menu showcase, aby UI nie drgało
+    camState.targetZoom = desiredZoom;
+    camState.currentZoom = desiredZoom;
+    camState.targetX = clampedTargetX;
+    camState.targetY = clampedTargetY;
+    camState.currentX = clampedTargetX;
+    camState.currentY = clampedTargetY;
+    camState.initialized = true;
+  } else {
+    const currentBot = (camState.focusBotIndex >= 0 && Array.isArray(activeBots))
+      ? activeBots[camState.focusBotIndex]
+      : null;
+
+    if (isShowcaseBotAlive(currentBot)) {
+      camState.lastFocusX = currentBot.x + (currentBot.w || 24) * 0.5;
+      camState.lastFocusY = Math.min(currentBot.y + (currentBot.h || 70) * 0.45, config.safeFloorY + 40);
+      camState.lingerTimer = 0;
+      camState.holdTimer += safeDt;
+
+      if (camState.holdTimer >= CAMERA_MIN_HOLD_SEC) {
+        const nextIdx = pickShowcaseFocusBotIndex(activeBots, camState.focusBotIndex);
+        if (nextIdx >= 0) {
+          camState.focusBotIndex = nextIdx;
+        }
+        camState.holdTimer = 0;
+      }
+    } else {
+      // Cel wyeliminowany: płynne zatrzymanie (linger) bez nagłego przeskoku
+      camState.lingerTimer += safeDt;
+      if (camState.lingerTimer >= CAMERA_DEATH_LINGER_SEC) {
+        const nextIdx = pickShowcaseFocusBotIndex(activeBots, camState.focusBotIndex);
+        camState.focusBotIndex = nextIdx;
+        camState.lingerTimer = 0;
+        camState.holdTimer = 0;
+        if (nextIdx < 0) {
+          camState.lastFocusX = config.centerX;
+          camState.lastFocusY = config.centerY;
+        }
+      }
+    }
+
+    const focusLocked = isShowcaseBotAlive(activeBots[camState.focusBotIndex]);
+    const desiredZoom = Math.max(minZoom, Math.min(1.6, baseZoom * (focusLocked ? 1.03 : 1.0)));
+    const zoomAlpha = 1 - Math.pow(1 - CAMERA_ZOOM_LERP_60HZ, tickScale);
+    const rawDz = (desiredZoom - camState.currentZoom) * zoomAlpha;
+    const maxDz = CAMERA_MAX_ZOOM_STEP_60HZ * tickScale;
+    const dz = Math.max(-maxDz, Math.min(maxDz, rawDz));
+    camState.targetZoom = desiredZoom;
+    camState.currentZoom = Math.max(minZoom, Math.min(1.6, camState.currentZoom + dz));
+
+    // Wstępny clamp celu do bezpiecznych granic areny PRZED interpolacją
+    const targetBounds = getSafeShowcaseBounds(arenaId, desiredZoom, canvasWidth, canvasHeight);
+    const clampedFocusX = Math.max(config.minX, Math.min(config.maxX, camState.lastFocusX));
+    const clampedFocusY = Math.min(camState.lastFocusY, config.safeFloorY + 40);
+    const clampedTargetX = Math.max(targetBounds.minCamX, Math.min(targetBounds.maxCamX, clampedFocusX - targetBounds.viewWidth * 0.5));
+    const clampedTargetY = Math.max(targetBounds.minCamY, Math.min(targetBounds.maxCamY, clampedFocusY - targetBounds.viewHeight * 0.54));
+
+    camState.targetX = clampedTargetX;
+    camState.targetY = clampedTargetY;
+
+    // Miękka interpolacja wykładnicza + twardy limit prędkości (px/tick)
+    const posAlpha = 1 - Math.pow(1 - CAMERA_POS_LERP_60HZ, tickScale);
+    let dx = (clampedTargetX - camState.currentX) * posAlpha;
+    let dy = (clampedTargetY - camState.currentY) * posAlpha;
+    const dist = Math.hypot(dx, dy);
+    const maxStep = CAMERA_MAX_STEP_PX_60HZ * tickScale;
+    if (dist > maxStep && dist > 0) {
+      const ratio = maxStep / dist;
+      dx *= ratio;
+      dy *= ratio;
+    }
+
+    camState.currentX += dx;
+    camState.currentY += dy;
+
+    // Końcowy clamp względem bieżącego zoomu (zero pustych pasów przy krawędziach)
+    const curBounds = getSafeShowcaseBounds(arenaId, camState.currentZoom, canvasWidth, canvasHeight);
+    camState.currentX = Math.max(curBounds.minCamX, Math.min(curBounds.maxCamX, camState.currentX));
+    camState.currentY = Math.max(curBounds.minCamY, Math.min(curBounds.maxCamY, camState.currentY));
+  }
+
+  camera.zoom = camState.currentZoom;
+  camera.targetZoom = camState.targetZoom;
+  camera.minZoom = minZoom;
+  camera.viewWidth = canvasWidth / camState.currentZoom;
+  camera.viewHeight = canvasHeight / camState.currentZoom;
+  camera.x = camState.currentX;
+  camera.y = camState.currentY;
+  camera.targetX = camState.targetX;
+  camera.targetY = camState.targetY;
+  camera._initialized = true;
+
+  // Całkowite wyzerowanie wstrząsów i impulsów kamery w menu showcase
+  resetCameraImpulses();
   camera.shakeIntensity = 0;
   camera.shakeDecay = 0;
   camera.shakeX = 0;
   camera.shakeY = 0;
+}
+
+export function updateStationaryCamera(arenaId) {
+  updateDirectorCamera(arenaId, 1 / 60, getActiveBots(), true);
 }
 
 /**
@@ -401,8 +552,8 @@ export function startMenuShowcase() {
   deployShowcaseBots(startArena);
   runPreWarmSimulation(startArena, 45);
 
-  // Skieruj kamerę w stałą nieruchomą pozycję areny
-  updateStationaryCamera(startArena);
+  // Natychmiastowe, czyste ustawienie kamery reżyserskiej na nowej arenie
+  updateDirectorCamera(startArena, 1 / 60, getActiveBots(), true);
 }
 
 export function initMenuShowcase() {
@@ -422,6 +573,10 @@ export function stopMenuShowcase() {
   menuShowcaseState.active = false;
   menuShowcaseState.initialized = false;
   menuShowcaseState.transition.phase = 'NONE';
+  menuShowcaseState.camera.initialized = false;
+  menuShowcaseState.camera.focusBotIndex = -1;
+  menuShowcaseState.camera.holdTimer = 0;
+  menuShowcaseState.camera.lingerTimer = 0;
 
   // Przywróć oryginalne ustawienia bota gracza
   try {
@@ -444,9 +599,10 @@ export function updateMenuShowcase(dt = 1 / 60) {
     startMenuShowcase();
   }
 
-  menuShowcaseState.totalTime += dt;
-  menuShowcaseState.arenaTimer += dt;
-  menuShowcaseState.badge.timer += dt;
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.05)) : (1 / 60);
+  menuShowcaseState.totalTime += safeDt;
+  menuShowcaseState.arenaTimer += safeDt;
+  menuShowcaseState.badge.timer += safeDt;
 
   const currentArenaId = menuShowcaseState.currentArenaId || 'ARENA_2';
   const config = SHOWCASE_ARENA_CONFIG[currentArenaId] || SHOWCASE_ARENA_CONFIG.ARENA_2;
@@ -454,29 +610,29 @@ export function updateMenuShowcase(dt = 1 / 60) {
   const activeBots = getActiveBots();
 
   // -------------------------------------------------------------------------
-  // 1. ZARZĄDZANIE CYKLEM AREN I EFEKTEM PRZEJŚCIA (TACTICAL FEED CUT)
+  // 1. ZARZĄDZANIE CYKLEM AREN I CZYSTYM PRZEJŚCIEM (DARK CURTAIN CROSSFADE)
   // -------------------------------------------------------------------------
   if (menuShowcaseState.arenaTimer >= ARENA_CYCLE_DURATION && menuShowcaseState.transition.phase === 'NONE') {
-    // Rozpoczęcie efektu przejścia (Faza OUT: 200ms)
     menuShowcaseState.transition.phase = 'OUT';
     menuShowcaseState.transition.timer = 0;
     menuShowcaseState.transition.hasSwapped = false;
-    menuShowcaseState.transition.scanlines = generateGlitchScanlines();
 
-    // Wybór następnej areny z listy (różnej od bieżącej)
     const available = SHOWCASE_ARENAS.filter(id => id !== currentArenaId);
     const nextArena = available[Math.floor(Math.random() * available.length)] || 'ARENA_2';
     menuShowcaseState.transition.nextArenaId = nextArena;
   }
 
+  let swappedArenaThisTick = false;
   if (menuShowcaseState.transition.phase === 'OUT') {
-    menuShowcaseState.transition.timer += dt;
-    // W szczycie krycia (200ms) - ekran w pełni zasłonięty: następuje podmiana mapy i pre-warm
+    menuShowcaseState.transition.timer += safeDt;
+    // W pełni zasłonięty ekran (alpha === 1.0): bezpieczna podmiana mapy i reset kamery
     if (menuShowcaseState.transition.timer >= TRANSITION_OUT_DURATION && !menuShowcaseState.transition.hasSwapped) {
       menuShowcaseState.transition.hasSwapped = true;
+      swappedArenaThisTick = true;
       const nextId = menuShowcaseState.transition.nextArenaId;
       menuShowcaseState.currentArenaId = nextId;
 
+      clearAllVisualEffects();
       try {
         switchArena(nextId, null, activeBots);
         if (typeof setCameraArenaId === 'function') {
@@ -491,23 +647,27 @@ export function updateMenuShowcase(dt = 1 / 60) {
 
       deployShowcaseBots(nextId);
       runPreWarmSimulation(nextId, 45);
-      updateStationaryCamera(nextId);
+      updateDirectorCamera(nextId, safeDt, activeBots, true);
 
       const nextConfig = SHOWCASE_ARENA_CONFIG[nextId];
       menuShowcaseState.badge.text = nextConfig.tag;
       menuShowcaseState.badge.timer = 0;
 
-      // Przejście do fazy IN (flash odsłaniający pole bitwy w trakcie wymiany ognia)
       menuShowcaseState.transition.phase = 'IN';
       menuShowcaseState.transition.timer = TRANSITION_OUT_DURATION;
     }
   } else if (menuShowcaseState.transition.phase === 'IN') {
-    menuShowcaseState.transition.timer += dt;
+    menuShowcaseState.transition.timer += safeDt;
     if (menuShowcaseState.transition.timer >= TRANSITION_TOTAL_DURATION) {
       menuShowcaseState.transition.phase = 'NONE';
       menuShowcaseState.transition.timer = 0;
       menuShowcaseState.arenaTimer = 0;
     }
+  }
+
+  // Po podmianie areny w tej samej klatce kończymy tick, aby nie rysować starych danych
+  if (swappedArenaThisTick) {
+    return;
   }
 
   // -------------------------------------------------------------------------
@@ -611,26 +771,26 @@ export function updateMenuShowcase(dt = 1 / 60) {
   updateParticles();
   updateJetpackParticles();
   updateGore(effectiveGroundY, ARENA_PLATFORMS, customObstacles);
-  updateLighting(dt);
+  updateLighting(safeDt);
 
   // Aktualizacja mechanik mapy
   if (currentArenaId === 'ARENA_2') {
-    try { updateArena2(dt, activeBots); } catch (_) {}
+    try { updateArena2(safeDt, activeBots); } catch (_) {}
   } else if (currentArenaId === 'ARENA_3') {
-    try { updateArena3(dt, activeBots); } catch (_) {}
+    try { updateArena3(safeDt, activeBots); } catch (_) {}
   } else {
     try {
       const curArena = getActiveArena();
       if (curArena && typeof curArena.update === 'function') {
-        curArena.update(dt, activeBots);
+        curArena.update(safeDt, activeBots);
       }
     } catch (_) {}
   }
 
   // -------------------------------------------------------------------------
-  // 4. STATYCZNA KAMERA W BEZRUCHU (STATIONARY CAMERA)
+  // 4. FILMOWA KAMERA REŻYSERSKA (JEDYNE ŹRÓDŁO PRAWDY W MENU)
   // -------------------------------------------------------------------------
-  updateStationaryCamera(currentArenaId);
+  updateDirectorCamera(currentArenaId, safeDt, activeBots, false);
 }
 
 /**
@@ -740,41 +900,23 @@ export function drawMenuShowcase(ctx, camera) {
   }
 
   // -------------------------------------------------------------------------
-  // 3. EFEKT PRZEJŚCIA MIĘDZY ARENAMI (TACTICAL FEED CUT)
+  // 3. CZYSTE PRZEJŚCIE MIĘDZY ARENAMI (CIEMNA KURTYNA CROSSFADE, ZERO BLUR)
   // -------------------------------------------------------------------------
   const trans = menuShowcaseState.transition;
   if (trans.phase === 'OUT') {
-    const p = Math.min(1.0, trans.timer / TRANSITION_OUT_DURATION);
-    const darkAlpha = p * 0.98;
-
+    const p = Math.min(1.0, Math.max(0.0, trans.timer / TRANSITION_OUT_DURATION));
+    const darkAlpha = 0.5 * (1 - Math.cos(p * Math.PI));
     ctx.save();
-    // Ściemnienie ekranu
-    ctx.fillStyle = `rgba(3, 7, 18, ${darkAlpha})`;
+    ctx.fillStyle = `rgba(8, 10, 14, ${darkAlpha})`;
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-    // Poziome paski zakłóceń (glitch scanlines)
-    for (const line of trans.scanlines) {
-      const ly = line.yRel * canvasHeight;
-      const lh = line.hRel * canvasHeight;
-      const col = line.isCyan ? 'rgba(0, 229, 255,' : 'rgba(255, 255, 255,';
-      ctx.fillStyle = `${col} ${line.alpha * p})`;
-      ctx.fillRect(0, ly, canvasWidth, lh);
-    }
     ctx.restore();
-
   } else if (trans.phase === 'IN') {
     const elapsed = trans.timer - TRANSITION_OUT_DURATION;
     const p = Math.min(1.0, Math.max(0.0, elapsed / TRANSITION_IN_DURATION));
-    const flashAlpha = Math.pow(1.0 - p, 1.8);
-
-    if (flashAlpha > 0.01) {
+    const darkAlpha = 1.0 - 0.5 * (1 - Math.cos(p * Math.PI));
+    if (darkAlpha > 0.005) {
       ctx.save();
-      // Cyjanowa poświata
-      ctx.fillStyle = `rgba(0, 229, 255, ${flashAlpha * 0.38})`;
-      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-      // Jasny biały błysk wejścia
-      ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha * 0.78})`;
+      ctx.fillStyle = `rgba(8, 10, 14, ${darkAlpha})`;
       ctx.fillRect(0, 0, canvasWidth, canvasHeight);
       ctx.restore();
     }

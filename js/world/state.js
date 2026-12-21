@@ -329,11 +329,20 @@ export {
 // =========================================================================
 // SYSTEM HITSTOP (ZAMROŻENIE KLATKI PRZY EFEKTOWNEJ ŚMIERCI)
 // =========================================================================
+function isHitstopSuppressedInMenu() {
+  if (typeof window === 'undefined') return false;
+  return !!(window.isMenuShowcase || window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU');
+}
 export let hitstopFrames = 0;
 export function triggerHitstop(frames = 5) {
+  if (isHitstopSuppressedInMenu()) return;
   hitstopFrames = Math.max(hitstopFrames, frames);
 }
 export function consumeHitstop() {
+  if (isHitstopSuppressedInMenu()) {
+    hitstopFrames = 0;
+    return false;
+  }
   if (hitstopFrames > 0) {
     hitstopFrames--;
     return true;

@@ -865,8 +865,10 @@ export function updateCamera(player, ball, options = {}) {
     return;
   }
 
-  if (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU')) {
-    updateMenuCamera();
+  if (typeof window !== 'undefined' && (window.GAME_STATE?.current === 'MENU' || window.gameState === 'MENU' || window.isMenuShowcase)) {
+    if (!window.isMenuShowcase) {
+      updateMenuCamera();
+    }
     return;
   }
 
