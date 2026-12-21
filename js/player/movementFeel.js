@@ -247,7 +247,7 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
 
   const vy = Number.isFinite(impactVy) ? impactVy : 0;
 
-  if (!wasGrounded && vy > MOVEMENT_FEEL_CONFIG.LANDING_MIN_IMPACT_VY && !(p.staggerTimer > 0)) {
+  if (!wasGrounded && vy > MOVEMENT_FEEL_CONFIG.LANDING_MIN_IMPACT_VY && !(p.staggerTimer > 0) && !p.isRolling) {
     const intensity = Math.min(1.0, vy / MOVEMENT_FEEL_CONFIG.LANDING_IMPACT_REF_VY);
     p.landingSquatIntensity = intensity;
     p.landingSquatTimer = Math.min(
@@ -277,7 +277,7 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
     }
   }
 
-  if (!wasGrounded && vy > PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MIN_VY && !(p.staggerTimer > 0)) {
+  if (!wasGrounded && vy > PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MIN_VY && !(p.staggerTimer > 0) && !p.isRolling) {
     const squashAmt = Math.min(
       PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MAX,
       Math.max(PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_MIN, vy / PLAYER_FEEDBACK_CONFIG.LAND_SQUASH_DIVISOR)

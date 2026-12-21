@@ -236,9 +236,10 @@ export function resolveBasePoseTargets(
     p.torsoTilt = rollPose.torsoCurl * fDir;
     p.headPitch = rollPose.headTuckPitch;
 
-    // 5-fazowe podkulenie nog z lekka asymetria lewa/prawa (w fazie 4 wykrok laduje na floorY)
+    // 5-fazowa poza przewrotu: faza 1 to niski szczupak (tylna noga wyciagnieta do tylu bez clampu do ziemi),
+    // fazy 4-5 rozwijaja przednia stope na floorY w niski wykrok
     const frontGroundClampY = (rollPose.phase === 4 || rollPose.phase === 5) ? Math.min(plantFloorY, hipY + rollPose.frontFootOffsetY) : (hipY + rollPose.frontFootOffsetY);
-    const backGroundClampY = (rollPose.phase === 1 || rollPose.phase === 5) ? Math.min(plantFloorY, hipY + rollPose.backFootOffsetY) : (hipY + rollPose.backFootOffsetY);
+    const backGroundClampY = (rollPose.phase === 5) ? Math.min(plantFloorY, hipY + rollPose.backFootOffsetY) : (hipY + rollPose.backFootOffsetY);
 
     rawFootFrontTargetX = hipX + rollPose.frontFootOffsetX;
     rawFootFrontTargetY = frontGroundClampY;
@@ -246,7 +247,7 @@ export function resolveBasePoseTargets(
 
     rawFootBackTargetX = hipX + rollPose.backFootOffsetX;
     rawFootBackTargetY = backGroundClampY;
-    rawFootBackAnkle = lerp(-0.10, 0.36, tuck) * fDir;
+    rawFootBackAnkle = (rollPose.phase === 1 ? -0.38 : lerp(-0.10, 0.36, tuck)) * fDir;
 
     // Zlozone ramiona przy zebrach (baza przed ewentualnym docisnieciem broni)
     rawFrontSwing = lerp(0.22, 0.92, tuck);

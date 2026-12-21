@@ -67,6 +67,7 @@ const {
   resetActionButtonState
 } = await import('../js/mobileControls.js');
 const { RaptorClass } = await import('../js/classes/aero.js');
+const { applyLandingFeedback } = await import('../js/player/movementFeel.js');
 
 function makePlayer(overrides = {}) {
   const p = createPlayerInstance({
@@ -105,6 +106,8 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   assert.equal(floorBefore, 500);
   assert.equal(bulletHitsCharacterAABB(p, 435), true, 'Stojaca postac powinna byc trafialna na wysokosci glowy (y=435)');
 
+  assert.equal(ROLL_CONFIG.DURATION_FRAMES, 29, 'DURATION_FRAMES powinien wynosic 29 klatek');
+  assert.ok(ROLL_CONFIG.INITIAL_SPEED >= 8.0 && ROLL_CONFIG.INITIAL_SPEED <= 8.8, 'INITIAL_SPEED w zakresie 8.0-8.8');
   assert.equal(canStartRoll(p), true, 'Przewrot musi dzialac nawet przy jetFuel = 0');
   assert.equal(startPlayerRoll(p, -1), true, 'Przewrot powinien wystartowac w lewo');
   assert.equal(p.isRolling, true);
@@ -114,7 +117,16 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   assert.equal(p.hitboxHeight, ROLL_CONFIG.ROLL_HEIGHT);
   assert.equal(p.y + p.h, floorBefore, 'Pozycja stop floorY musi zostac identyczna co do piksela');
   assert.equal(p.lastColH, ROLL_CONFIG.ROLL_HEIGHT, 'lastColH musi byc zsynchronizowane z p.h');
-  assert.ok(p.vx < -8.0, 'Przewrot powinien dac wyrazny zryw predkosci');
+  assert.ok(p.vx <= -8.0 && p.vx >= -8.8, 'Przewrot powinien dac wyrazny, ale czytelny zryw predkosci');
+  assert.ok(p.vy < 0 && p.vy >= -3.0, `Na otwartym terenie mikro-wybicie szczupaka (got vy=${p.vy})`);
+  assert.equal(p.onGround, false, 'Na starcie mikro-wybicia onGround powinno byc false');
+
+  // Brak niepozanego landingSquat/cameraThump podczas kontaktu barku po mikro-wybiciu
+  p.landingSquatTimer = 0;
+  p.scaleY = 1.0;
+  applyLandingFeedback(p, 4.5, { wasGrounded: false, floorY: 500, allowHardLandingPuff: true });
+  assert.equal(p.landingSquatTimer, 0, 'Podczas przewrotu applyLandingFeedback nie moze ustawiac landingSquatTimer');
+  assert.equal(p.scaleY, 1.0, 'Podczas przewrotu applyLandingFeedback nie moze odpalac ciezkiego squashu');
 
   // Brak i-frames: niski pocisk trafia, wysoki przelatuje nad zwinieta sylwetka
   assert.equal(bulletHitsCharacterAABB(p, 435), false, 'Pocisk na wysokosci glowy (y=435) powinien przeleciec nad zwinieta postacia');
@@ -126,15 +138,24 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   assert.equal(p.isCharging, false, 'Ladowanie kopa musi byc zablokowane w trakcie przewrotu');
   assert.equal(startPlayerRoll(p, 1), false, 'Nie mozna zaczac drugiego przewrotu podczas aktywnego');
 
-  // Pelna symulacja 22 klatek i wyjscie bez sufitu
+  // Pelna symulacja 29 klatek z pomiarem kontaktu barku (t ~= 0.22) i dystansu
+  let shoulderPuffCount = 0;
+  let totalDist = 0;
+  const mockPuff = (_x, _y, opts) => {
+    if (opts && opts.count === 6 && opts.dirX === 1) shoulderPuffCount++;
+  };
   for (let i = 0; i < ROLL_CONFIG.DURATION_FRAMES; i++) {
-    if (i === 10) {
+    if (i === 7) p.onGround = true; // symulacja powrotu barku na ziemie ok. t = 0.24
+    if (i === 15) {
       const pose = getRollPoseTransform(p);
-      assert.ok(Math.abs(pose.angle) > 1.5 && pose.tuckFactor > 0.7, 'W polowie przewrotu sylwetka powinna byc zwinieta i obrocona');
+      assert.ok(Math.abs(pose.angle) > 2.5 && pose.tuckFactor > 0.9, 'W polowie przewrotu sylwetka powinna byc zwinieta i obrocona');
     }
-    updatePlayerRoll(p, () => true);
+    updatePlayerRoll(p, () => true, { spawnGroundPuffFn: mockPuff });
+    totalDist += Math.abs(p.vx);
   }
-  assert.equal(p.isRolling, false, 'Po 22 klatkach przewrot powinien sie zakonczyc');
+  assert.equal(shoulderPuffCount, 1, 'Kontakt barku z ziemia powinien wyzwolic dokladnie jeden rozbryzg kurzu');
+  assert.ok(totalDist >= 175 && totalDist <= 220, `Laczny dystans przewrotu powinien byc zblizony (~196 px, got ${totalDist.toFixed(1)})`);
+  assert.equal(p.isRolling, false, 'Po 29 klatkach przewrot powinien sie zakonczyc');
   assert.equal(p.h, 72, 'Po zakonczeniu bez sufitu wysokosc wraca do 72 px');
   assert.equal(p.y + p.h, 500, 'Stopy po zakonczeniu przewrotu nadal na 500');
   assert.equal(p.lastColH, 72);
@@ -155,7 +176,9 @@ function bulletHitsCharacterAABB(ch, bulletY) {
 // -------------------------------------------------------------------------
 {
   const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72 });
-  assert.equal(startPlayerRoll(p, 1), true);
+  assert.equal(startPlayerRoll(p, 1, { isCeilingBlocked: true }), true);
+  assert.ok(p.vy >= 0, 'Pod niskim sufitem mikro-wybicie szczupaka musi byc wyciszone (vy >= 0)');
+  assert.equal(p.onGround, true, 'Pod niskim sufitem postac powinna pozostac na ziemi');
   for (let i = 0; i < ROLL_CONFIG.DURATION_FRAMES; i++) {
     updatePlayerRoll(p, () => false); // sufit blokuje wstanie
   }
@@ -331,6 +354,11 @@ function bulletHitsCharacterAABB(ch, bulletY) {
 
     // t = 0.0 -> 0 deg
     assert.equal(captured[0].angle, 0);
+    // t = 0.12 -> faza 1 (wybicie na szczupaka: tylna noga wyciagnieta do tylu)
+    const dive = captured[1];
+    assert.equal(dive.phase, 1);
+    assert.ok(dive.backFootOffsetX * dir < -16, `W fazie szczupaka tylna stopa musi byc wyciagnieta w tyl (got ${dive.backFootOffsetX * dir})`);
+    assert.ok(dive.legTuck < 0.25, `W fazie szczupaka nogi nie moga byc jeszcze calkiem podkulone (got ${dive.legTuck})`);
     // t = 0.50 -> szczyt zwinietej kulki
     const mid = captured[3];
     assert.equal(mid.phase, 3);
