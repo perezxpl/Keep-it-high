@@ -25,9 +25,18 @@ import {
   mergeClassWithSchema,
   createPlayerInstance,
   player,
+  player as localPlayerRef,
   setPlayerClass,
   initiatePlayerJump
 } from './state.js';
+import {
+  tickJumpBuffer,
+  consumeJumpBuffer,
+  getGroundAccelRate,
+  maybeSpawnSkidDust,
+  decayVisualYOffset,
+  applyLandingFeedback
+} from './movementFeel.js';
 import {
   startJumpCharge, playerJump, executeReleaseJump,
   startKickCharge, executeReleaseKick,
@@ -166,6 +175,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   }
 
   if (spawnGrass) player._spawnGrass = spawnGrass;
+
+  const isLocalHuman = (player === localPlayerRef && !player.isBot && !player.isRemote && !player.isAiTestControlled);
+  decayVisualYOffset(player);
 
   player.currentClass?.onUpdate?.(player);
 
@@ -389,6 +401,14 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.state = 'CROUCH';
     player.hitboxHeight = 45;
   }
+
+  if (isLocalHuman && !isStaggered && !player.isJumping && player.jumpSquatTimer <= 0 && (player.onGround || (player.coyoteTimer || 0) > 0) && consumeJumpBuffer(player)) {
+    if (initiatePlayerJump(player, spawnGrass)) {
+      if (keys) keys.up = false;
+      if (leftStick && leftStick.active && leftStick.axisY < -0.16) leftStick.jetpackNeutralized = false;
+    }
+  }
+  if (isLocalHuman) tickJumpBuffer(player);
 
   if (keys && !isStaggered) {
     if (keys.right) inputAxisX += 1;
@@ -693,7 +713,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     } else {
       const targetVx = inputAxisX * targetTopSpeed;
       if (Math.abs(inputAxisX) > 0.05) {
-        player.vx += (targetVx - player.vx) * accel;
+        player.vx += (targetVx - player.vx) * getGroundAccelRate(player, inputAxisX, accel);
+        maybeSpawnSkidDust(player, inputAxisX, () => spawnGroundPuff(player.x + (player.w || 24) * 0.5, player.currentGroundY || GROUND_Y));
       } else {
         player.vx *= decel;
       }
@@ -993,6 +1014,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         : 1200;
       const groundFloorLimit = a5Floor - colH;
       if (player.y >= groundFloorLimit && player.y <= groundFloorLimit + Math.max(30, player.vy + 16)) {
+        const wasGrounded = !!(player.onGround && !player.isJumping);
+        const impactVy = player.vy;
         player.y = groundFloorLimit;
         player.vy = 0;
         player.isJumping = false;
@@ -1010,9 +1033,21 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         if (player.isGroundSlamming) {
           executeEnforcerGroundSlamImpact(player, a5Floor);
         }
+        if (player.rocketBoots?.dashing && player.rocketBoots.dashType === 'AIR') {
+          player.rocketBoots.dashing = false;
+          player.rocketBoots.dashType = 'NONE';
+          player.rocketBoots.dashTimer = 0;
+        }
         if (player.raptorFlight?.jukeTimer > 0) {
           player.raptorFlight.jukeTimer = 0;
         }
+        applyLandingFeedback(player, impactVy, {
+          wasGrounded,
+          centerX: player.x + (player.w || 24) * 0.5,
+          floorY: a5Floor,
+          spawnGroundPuffFn: spawnGroundPuff,
+          allowHardLandingPuff: true
+        });
       }
     } else if (!isA4 && !isA3 && !isA2 && !isA1) {
       const groundFloorLimit = GROUND_Y - colH;
@@ -1021,6 +1056,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         : true;
 
       if (isSupported && player.y >= groundFloorLimit && player.y <= groundFloorLimit + Math.max(30, player.vy + 16)) {
+        const wasGrounded = !!(player.onGround && !player.isJumping);
         const impactVy = player.vy;
         player.y = groundFloorLimit;
         player.vy = 0;
@@ -1049,20 +1085,12 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
           player.raptorFlight.jukeTimer = 0;
         }
 
-        if (impactVy > 1.8 && !(player.staggerTimer > 0)) {
-          player.landingSquatIntensity = Math.min(1.0, impactVy / 8.5);
-          player.landingSquatTimer = Math.min(5, Math.max(2, Math.round(player.landingSquatIntensity * 5)));
-        }
-
-        if (player.staggerTimer > 0 && !player.staggerLanded) {
-          player.staggerLanded = true;
-          player.vx *= 0.70;
-          spawnGroundPuff(player.x + (player.w || 24) / 2, GROUND_Y);
-        }
-
-        if (!player.rocketBoots?.dashing && player.jetFuel < player.jetMax) {
-          player.jetFuel = Math.min(player.jetMax, player.jetFuel + 2.5);
-        }
+        applyLandingFeedback(player, impactVy, {
+          wasGrounded,
+          centerX: player.x + (player.w || 24) * 0.5,
+          floorY: GROUND_Y,
+          spawnGroundPuffFn: spawnGroundPuff
+        });
       } else if (!isSupported && player.y >= groundFloorLimit - 4) {
         // Postać wpada w wyrwę w geometrii – grawitacja ściąga ją w dół przez otwór w kładce
         player.onGround = false;
@@ -1076,6 +1104,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
         const groundFloorLimit = floorY - colH;
         const isAscending = player.isJumping && (player.vy < 0);
         if (!isAscending && player.y >= groundFloorLimit && player.y <= groundFloorLimit + Math.max(30, player.vy + 16)) {
+          const wasGrounded = !!(player.onGround && !player.isJumping);
           const impactVy = player.vy;
           player.y = groundFloorLimit;
           player.vy = 0;
@@ -1104,20 +1133,12 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
             player.raptorFlight.jukeTimer = 0;
           }
 
-          if (impactVy > 1.8 && !(player.staggerTimer > 0)) {
-            player.landingSquatIntensity = Math.min(1.0, impactVy / 8.5);
-            player.landingSquatTimer = Math.min(5, Math.max(2, Math.round(player.landingSquatIntensity * 5)));
-          }
-
-          if (player.staggerTimer > 0 && !player.staggerLanded) {
-            player.staggerLanded = true;
-            player.vx *= 0.70;
-            spawnGroundPuff(pCenterX, floorY);
-          }
-
-          if (!player.rocketBoots?.dashing && player.jetFuel < player.jetMax) {
-            player.jetFuel = Math.min(player.jetMax, player.jetFuel + 2.5);
-          }
+          applyLandingFeedback(player, impactVy, {
+            wasGrounded,
+            centerX: pCenterX,
+            floorY,
+            spawnGroundPuffFn: spawnGroundPuff
+          });
         } else if (!isAscending && player.y > groundFloorLimit) {
           player.y = groundFloorLimit;
           player.vy = 0;

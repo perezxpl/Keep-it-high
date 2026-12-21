@@ -62,6 +62,7 @@ import {
   handlePickupTouchMove,
   handlePickupTouchEnd
 } from '../pickup/index.js';
+import { queueJumpBuffer } from '../player/movementFeel.js';
 
 function applyRightStickAimAndFire(power, aimDirX, aimDirY, baseAimDist) {
   const isMidMeleeSwing = Boolean(player.meleeState && player.meleeState.phase !== 'RECOVERY');
@@ -641,6 +642,10 @@ canvas.addEventListener('touchmove', (e) => {
             leftStick.isJetpacking = false;
             setJetpackActive(false);
             player.isJetpacking = false;
+            if (leftStick.axisY < -0.55 && !leftStick.jumpTriggered && !(hasJetpackEquipped(player) && (player.jetFuel || 0) > 0)) {
+              queueJumpBuffer(player);
+              leftStick.jumpTriggered = true;
+            }
           }
         } else {
           // NA ZIEMI:

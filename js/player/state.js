@@ -21,6 +21,7 @@ import { WEAPONS } from '../weapons.js';
 import { DEFAULT_VISUALS } from './hair.js';
 import { getStoredLoadout } from '../loadout/index.js';
 import { playSound } from '../audio/index.js';
+import { resetMovementFeelState } from './movementFeel.js';
 
 export {
   STRIKER_BASELINE_BODY,
@@ -467,6 +468,8 @@ export function createPlayerInstance(overrides = {}) {
   if (instance.knockbackVx === undefined) instance.knockbackVx = 0;
   if (instance.knockbackVy === undefined) instance.knockbackVy = 0;
 
+  resetMovementFeelState(instance);
+
   return instance;
 }
 
@@ -627,6 +630,8 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
   }
 
   p.coyoteTimer = 0;
+  p.jumpBufferTimer = 0;
+  p.jumpCutApplied = false;
   p.vy = -jumpForce;
   p.isJumping = true;
   p.onGround = false;

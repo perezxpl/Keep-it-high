@@ -32,6 +32,7 @@ import {
   getWalkablePolygonSurfaceYAtX,
   isPlatformDropThroughAllowed
 } from './polygonCollision.js';
+import { recordHitboxHeightVisualOffset, applyLandingFeedback } from '../player/movementFeel.js';
 
 // =========================================================================
 // OBSŁUGA LĄDOWANIA I ZESKOKU (DROP-THROUGH)
@@ -51,7 +52,9 @@ export function checkPlayerPlatformLanding(p, groundY) {
   // Gdy hitbox maleje (kładzenie się), natychmiast wyrównaj p.y do podłoża, zachowując kontakt z klockiem/ziemią.
   if (typeof p.lastColH === 'number') {
     if (colH > p.lastColH) {
-      p.y -= (colH - p.lastColH);
+      const deltaH = colH - p.lastColH;
+      p.y -= deltaH;
+      recordHitboxHeightVisualOffset(p, deltaH);
     } else if (colH < p.lastColH && p.onGround) {
       p.y = (typeof p.currentGroundY === 'number') ? (p.currentGroundY - colH) : (p.y + (p.lastColH - colH));
     }
@@ -646,11 +649,6 @@ export function checkPlayerPlatformLanding(p, groundY) {
       executeEnforcerGroundSlamImpact(p, landedSurface);
     }
 
-    if (!wasGrounded && impactVy > 1.8 && !(p.staggerTimer > 0)) {
-      p.landingSquatIntensity = Math.min(1.0, impactVy / 8.5);
-      p.landingSquatTimer = Math.min(5, Math.max(2, Math.round(p.landingSquatIntensity * 5)));
-    }
-
     // Obsługa nachylenia (slopes physics): dynamiczny bieg po pochyłym terenie
     if (Math.abs(landedSlope) > 0.01) {
       p.slopeAngle = Math.atan(-landedSlope) * 0.6;
@@ -658,14 +656,12 @@ export function checkPlayerPlatformLanding(p, groundY) {
       p.slopeAngle = 0;
     }
 
-    if (p.staggerTimer > 0 && !p.staggerLanded) {
-      p.staggerLanded = true;
-      p.vx *= 0.70;
-      spawnGroundPuff(centerX, landedSurface);
-    }
-    if (!p.rocketBoots?.dashing && p.jetFuel < p.jetMax) {
-      p.jetFuel = Math.min(p.jetMax, p.jetFuel + 2.5);
-    }
+    applyLandingFeedback(p, impactVy, {
+      wasGrounded,
+      centerX,
+      floorY: landedSurface,
+      spawnGroundPuffFn: spawnGroundPuff
+    });
   } else {
     p._ridingFallingVy = 0;
     p.currentPlatform = null;

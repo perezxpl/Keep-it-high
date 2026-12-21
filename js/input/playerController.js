@@ -17,6 +17,7 @@ import { updateDoubleFlickDetection } from './touchHandlers.js';
 import { pollGamepadInput, gamepadState } from './gamepad.js';
 import { activateNextAvailableStreak, isPlayerHoldingFlare, isFlareThrowType } from '../killstreaks/index.js';
 import { isDeathmatchCountdown } from '../deathmatch/index.js';
+import { applyVariableJumpCut } from '../player/movementFeel.js';
 
 export function triggerPlayerShoot(p, wep) {
   if (typeof isDeathmatchCountdown === 'function' && isDeathmatchCountdown()) {
@@ -283,6 +284,21 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     player.isJetpacking = false;
     player.jetpackPower = 0;
   }
+
+  const isPcJumpHeld = !!(keys && (keys.up || keys.KeyW)) || !!(inputSession && inputSession.jumpKeyPressed);
+  const isGpJumpHeld = !!(gamepadState && gamepadState.connected && gamepadState.buttons?.south);
+  const isTouchJumpHeld = !!(isTouchDevice && leftStick && leftStick.active && leftStick.axisY < -0.16);
+  const isJumpHeld = isPcJumpHeld || isGpJumpHeld || isTouchJumpHeld;
+  const blockTouchJetpackCut = isTouchDevice && !isPcJumpHeld && !isGpJumpHeld && hasJetpack && (player.jetFuel || 0) > 0;
+  const canCutJump = !player.isDead &&
+    !player.isJetpacking &&
+    !isFlightActive &&
+    !blockTouchJetpackCut &&
+    !((player.knockbackTimer || 0) > 0) &&
+    !((player._craneBounceCooldown || 0) > 0) &&
+    !(player.rocketBoots && player.rocketBoots.dashing) &&
+    !(player.raptorFlight && player.raptorFlight.jukeTimer > 0);
+  applyVariableJumpCut(player, isJumpHeld, canCutJump);
 
   if (leftStick && leftStick.active) {
     updateDoubleFlickDetection(leftStick.axisY);

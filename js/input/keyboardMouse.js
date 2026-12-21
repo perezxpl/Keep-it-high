@@ -50,6 +50,7 @@ import { deathmatchState } from '../deathmatch/index.js';
 import { equipPocket1Slot, cyclePocket1, quickSwitchPocket1 } from '../loadout/index.js';
 import { pickupPromptState } from '../pickup/index.js';
 import { notifyKeyboardMouseActivity } from './gamepad.js';
+import { queueJumpBuffer } from '../player/movementFeel.js';
 
 export const mouseState = {
   lmbDown: false,
@@ -397,8 +398,13 @@ export function initKeyboardMouseHandlers({
         player.isJetpacking = true;
         inputSession.jetpackAirborneSession = true;
       } else if (!player.isJumping) {
-        initiatePlayerJump(player, spawnGrass);
-        player.jetpackKeyNeutralized = false; // Po wyskoku z ziemi wymagamy puszczenia klawisza W
+        if (!initiatePlayerJump(player, spawnGrass)) {
+          queueJumpBuffer(player);
+        } else {
+          player.jetpackKeyNeutralized = false; // Po wyskoku z ziemi wymagamy puszczenia klawisza W
+        }
+      } else {
+        queueJumpBuffer(player);
       }
     }
     if (e.code === 'Space' && !e.repeat && !keys.space) {

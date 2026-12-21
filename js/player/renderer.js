@@ -24,6 +24,7 @@ import {
   emitPhoenixTrailIfNeeded,
   stepAndDrawCosmeticParticles
 } from './renderer/legendaryCosmetics.js';
+import { MOVEMENT_FEEL_CONFIG } from './movementFeel.js';
 
 export {
   DEFAULT_VISUALS,
@@ -164,6 +165,10 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   } else if (p.isZombie && p.isDead && (p.decapitated || !p.hasHead) && (p.decayTimer || 0) > 9.0) {
     const fade = Math.max(0, 1.0 - ((p.decayTimer - 9.0) / 5.0));
     ctx.globalAlpha = fade;
+  }
+
+  if (!p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && Math.abs(p.visualYOffset || 0) > MOVEMENT_FEEL_CONFIG.VISUAL_Y_OFFSET_EPS) {
+    ctx.translate(0, p.visualYOffset);
   }
 
   const isLocalOrCreator = !p.isZombie && !!(p._isCreatorPreview || (typeof window !== 'undefined' && p === window.player));
