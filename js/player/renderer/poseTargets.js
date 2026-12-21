@@ -236,10 +236,11 @@ export function resolveBasePoseTargets(
     p.torsoTilt = rollPose.torsoCurl * fDir;
     p.headPitch = rollPose.headTuckPitch;
 
-    // 5-fazowa poza przewrotu: faza 1 (t < 0.24) to szczupak w locie (obie stopy bez clampu do ziemi),
-    // fazy 4-5 rozwijaja przednia stope na floorY w niski wykrok
-    const allowFrontClamp = (rollPose.phase === 4 || rollPose.phase === 5) && !p._rollDiveAirborne;
-    const allowBackClamp = (rollPose.phase === 5) && !p._rollDiveAirborne;
+    // 2-etapowa poza przewrotu: 'DIVE' (faza 1) to czysty szczupak w locie bez clampu do ziemi,
+    // a 'ROLL' (fazy 4-5) rozwija przednia stope na floorY w niski wykrok
+    const isDiveStage = (rollPose.stage === 'DIVE');
+    const allowFrontClamp = !isDiveStage && (rollPose.phase === 4 || rollPose.phase === 5) && !p._rollDiveAirborne;
+    const allowBackClamp = !isDiveStage && (rollPose.phase === 5) && !p._rollDiveAirborne;
     const frontGroundClampY = allowFrontClamp ? Math.min(plantFloorY, hipY + rollPose.frontFootOffsetY) : (hipY + rollPose.frontFootOffsetY);
     const backGroundClampY = allowBackClamp ? Math.min(plantFloorY, hipY + rollPose.backFootOffsetY) : (hipY + rollPose.backFootOffsetY);
 

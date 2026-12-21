@@ -106,18 +106,19 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   assert.equal(floorBefore, 500);
   assert.equal(bulletHitsCharacterAABB(p, 435), true, 'Stojaca postac powinna byc trafialna na wysokosci glowy (y=435)');
 
-  assert.equal(ROLL_CONFIG.DURATION_FRAMES, 31, 'DURATION_FRAMES powinien wynosic 31 klatek');
-  assert.ok(ROLL_CONFIG.INITIAL_SPEED >= 8.8 && ROLL_CONFIG.INITIAL_SPEED <= 9.6, 'INITIAL_SPEED w zakresie 8.8-9.6');
+  assert.equal(ROLL_CONFIG.GROUND_ROLL_FRAMES, 22, 'GROUND_ROLL_FRAMES powinien wynosic 22 klatki');
+  assert.ok(ROLL_CONFIG.INITIAL_SPEED >= 8.2 && ROLL_CONFIG.INITIAL_SPEED <= 9.0, 'INITIAL_SPEED w etapie DIVE ok. 8.6');
   assert.equal(canStartRoll(p), true, 'Przewrot musi dzialac nawet przy jetFuel = 0');
   assert.equal(startPlayerRoll(p, -1), true, 'Przewrot powinien wystartowac w lewo');
   assert.equal(p.isRolling, true);
+  assert.equal(p.rollStage, 'DIVE', 'Na otwartym terenie przewrot startuje od etapu DIVE');
   assert.equal(p.rollDir, -1);
   assert.equal(p.facing, -1);
   assert.equal(p.h, ROLL_CONFIG.ROLL_HEIGHT);
   assert.equal(p.hitboxHeight, ROLL_CONFIG.ROLL_HEIGHT);
   assert.equal(p.y + p.h, floorBefore - 2, 'Mikro-oderwanie p.y -= 2 przy starcie szczupaka na otwartym terenie');
   assert.equal(p.lastColH, ROLL_CONFIG.ROLL_HEIGHT, 'lastColH musi byc zsynchronizowane z p.h');
-  assert.ok(p.vx <= -8.8 && p.vx >= -9.6, 'Przewrot powinien dac mocny zryw w fazie lotu szczupaka');
+  assert.ok(p.vx <= -8.2 && p.vx >= -9.0, 'Przewrot powinien dac mocny zryw w fazie lotu szczupaka');
   assert.ok(p.vy < -3.5 && p.vy >= -5.0, `Na otwartym terenie realny impuls szczupaka (got vy=${p.vy})`);
   assert.equal(p.onGround, false, 'Na starcie lotu szczupaka onGround powinno byc false');
 
@@ -138,18 +139,37 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   assert.equal(p.isCharging, false, 'Ladowanie kopa musi byc zablokowane w trakcie przewrotu');
   assert.equal(startPlayerRoll(p, 1), false, 'Nie mozna zaczac drugiego przewrotu podczas aktywnego');
 
-  // Pelna symulacja 31 klatek z grawitacja, pomiarem luku szczupaka, kontaktu barku i dystansu
+  // Pelna symulacja 2-etapowego przewrotu: DIVE w powietrzu (bez salta!) -> ROLL na ziemi (22 kl.)
   const startFeetY = floorBefore;
   let shoulderPuffCount = 0;
   let totalDist = 0;
   let maxLiftPx = 0;
   let airFrames = 0;
+  let groundFrames = 0;
+  let maxAirAngleDeg = 0;
+  let sawBallOnGround = false;
   const mockPuff = (_x, _y, opts) => {
     if (opts && opts.count === 8 && opts.dirX === 1) shoulderPuffCount++;
   };
-  for (let i = 0; i < ROLL_CONFIG.DURATION_FRAMES; i++) {
-    if (!p.onGround) {
+  for (let i = 0; i < 60 && p.isRolling; i++) {
+    const wasAir = !p.onGround;
+    if (wasAir) {
       airFrames++;
+    } else {
+      groundFrames++;
+    }
+    updatePlayerRoll(p, () => true, { spawnGroundPuffFn: mockPuff });
+    if (p.isRolling && p.rollStage === 'DIVE') {
+      const divePose = getRollPoseTransform(p);
+      assert.equal(divePose.stage, 'DIVE');
+      assert.ok(Math.abs(divePose.angleDeg) <= 82, `Zakaz salta w powietrzu (got ${divePose.angleDeg})`);
+      assert.ok(divePose.legTuck <= 0.20, `Brak zwijania w kulke w powietrzu (got ${divePose.legTuck})`);
+      if (Math.abs(divePose.angleDeg) > maxAirAngleDeg) maxAirAngleDeg = Math.abs(divePose.angleDeg);
+    } else if (p.isRolling && p.rollStage === 'ROLL') {
+      const rollPose = getRollPoseTransform(p);
+      if (rollPose.legTuck >= 0.95) sawBallOnGround = true;
+    }
+    if (p.isRolling && !p.onGround) {
       p.vy += CONFIG.GRAVITY;
       p.y += p.vy;
       const lift = startFeetY - (p.y + p.h);
@@ -160,18 +180,17 @@ function bulletHitsCharacterAABB(ch, bulletY) {
         p.onGround = true;
       }
     }
-    if (i === 17) {
-      const pose = getRollPoseTransform(p);
-      assert.ok(Math.abs(pose.angle) > 2.8 && pose.tuckFactor > 0.9, 'W polowie przewrotu sylwetka powinna byc zwinieta i obrocona');
-    }
-    updatePlayerRoll(p, () => true, { spawnGroundPuffFn: mockPuff });
     totalDist += Math.abs(p.vx);
   }
-  assert.ok(maxLiftPx >= 12 && maxLiftPx <= 26, `Szczyt luku szczupaka w zakresie 12-26 px (got ${maxLiftPx.toFixed(2)} px)`);
-  assert.ok(airFrames >= 7, `Czas w powietrzu w szczupaku min 7 klatek (got ${airFrames})`);
+  assert.ok(maxLiftPx >= 10 && maxLiftPx <= 18, `Szczyt luku szczupaka w zakresie 10-18 px (got ${maxLiftPx.toFixed(2)} px)`);
+  assert.ok(airFrames >= 8 && airFrames <= 14, `Czas w powietrzu w szczupaku 8-14 klatek (got ${airFrames})`);
+  assert.ok(maxAirAngleDeg <= 82, `Maksymalny kat w powietrzu <= 82 deg (got ${maxAirAngleDeg})`);
+  assert.ok(groundFrames >= 21 && groundFrames <= 24, `Czas toczenia po ziemi ok. 22 klatki (got ${groundFrames})`);
+  assert.equal(sawBallOnGround, true, 'Zwinięcie w kulkę musi wystąpić na ziemi w etapie ROLL');
   assert.equal(shoulderPuffCount, 1, 'Kontakt barku z ziemia powinien wyzwolic dokladnie jeden mocny rozbryzg kurzu');
-  assert.ok(totalDist >= 200 && totalDist <= 235, `Laczny dystans przewrotu w zakresie ~200-230 px (got ${totalDist.toFixed(1)})`);
-  assert.equal(p.isRolling, false, 'Po 31 klatkach przewrot powinien sie zakonczyc');
+  assert.ok(totalDist >= 185 && totalDist <= 235, `Laczny dystans przewrotu w zakresie ~195-225 px (got ${totalDist.toFixed(1)})`);
+  assert.equal(p.isRolling, false, 'Po zakonczeniu 2 etapow przewrot powinien sie zakonczyc');
+  assert.equal(p.rollStage, 'NONE');
   assert.equal(p.h, 72, 'Po zakonczeniu bez sufitu wysokosc wraca do 72 px');
   assert.equal(p.y + p.h, 500, 'Stopy po zakonczeniu przewrotu nadal na 500');
   assert.equal(p.lastColH, 72);
@@ -188,22 +207,42 @@ function bulletHitsCharacterAABB(ch, bulletY) {
 }
 
 // -------------------------------------------------------------------------
-// 2. Przewrot pod niskim sufitem -> bezpieczne przejscie w kucanie
+// 2. Przewrot pod niskim sufitem -> od razu ROLL bez podskoku + bezpieczne kucanie
 // -------------------------------------------------------------------------
 {
   const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72 });
   assert.equal(startPlayerRoll(p, 1, { isCeilingBlocked: true }), true);
+  assert.equal(p.rollStage, 'ROLL', 'Pod niskim sufitem przewrot wchodzi od razu w etap ROLL');
   assert.ok(p.vy >= 0, 'Pod niskim sufitem mikro-wybicie szczupaka musi byc wyciszone (vy >= 0)');
   assert.equal(p.onGround, true, 'Pod niskim sufitem postac powinna pozostac na ziemi');
-  for (let i = 0; i < ROLL_CONFIG.DURATION_FRAMES; i++) {
+  for (let i = 0; i < ROLL_CONFIG.GROUND_ROLL_FRAMES; i++) {
     updatePlayerRoll(p, () => false); // sufit blokuje wstanie
   }
   assert.equal(p.isRolling, false);
+  assert.equal(p.rollStage, 'NONE');
   assert.equal(p.isCrouching, true, 'Pod sufitem postac musi automatycznie przejsc w kucanie');
   assert.equal(p.crouchToggled, true, 'Pod sufitem kucanie musi byc zablokowane jako toggle');
   assert.equal(p.hitboxHeight, 45);
   assert.equal(p.h, 72);
   assert.equal(p.y + p.h, 500);
+  resetPlayerRollState(p);
+}
+
+// -------------------------------------------------------------------------
+// 2b. Skok szczupakiem z krawedzi klifu -> czyste przerwanie w locie po 18 kl.
+// -------------------------------------------------------------------------
+{
+  const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72 });
+  assert.equal(startPlayerRoll(p, 1, { isCeilingBlocked: false }), true);
+  assert.equal(p.rollStage, 'DIVE');
+  for (let i = 0; i < ROLL_CONFIG.MAX_DIVE_AIR_FRAMES; i++) {
+    p.onGround = false; // brak ziemi pod soba (klif)
+    updatePlayerRoll(p, () => true);
+  }
+  assert.equal(p.isRolling, false, 'Po 18 klatkach bez ziemi przewrot musi zakonczyc sie czysto w locie');
+  assert.equal(p.rollStage, 'NONE');
+  assert.equal(p.h, 72, 'Po przerwaniu na klifie musi wrocic pelny hitbox');
+  assert.ok(p.rollCooldown > 0, 'Cooldown przewrotu musi zostac naliczony po przerwaniu na klifie');
   resetPlayerRollState(p);
 }
 
@@ -352,10 +391,12 @@ function bulletHitsCharacterAABB(ch, bulletY) {
     const captured = [];
     for (const t of samples) {
       p.rollProgress = t;
+      p.rollStage = t < 0.28 ? 'DIVE' : 'ROLL';
       const pose = getRollPoseTransform(p);
       // Kopia pól ze wspoldzielonego bufora przed kolejna probka
       const snap = { ...pose };
       for (const [k, v] of Object.entries(snap)) {
+        if (k === 'stage') continue;
         assert.ok(Number.isFinite(v), `Brak NaN/Infinity dla ${k} (dir=${dir}, t=${t})`);
       }
       assert.equal(snap.dir, dir);
