@@ -32,6 +32,7 @@ import {
 import {
   tickJumpBuffer,
   consumeJumpBuffer,
+  tickGroundMoveMemory,
   getGroundAccelRate,
   maybeSpawnSkidDust,
   decayVisualYOffset,
@@ -178,6 +179,14 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
 
   const isLocalHuman = (player === localPlayerRef && !player.isBot && !player.isRemote && !player.isAiTestControlled);
   decayVisualYOffset(player);
+  if (isLocalHuman) {
+    if (isCurrentlyGrounded) {
+      player.jumpAgeFrames = 0;
+      player.jetpackUsedInAir = false;
+    } else {
+      player.jumpAgeFrames = (player.jumpAgeFrames || 0) + 1;
+    }
+  }
 
   player.currentClass?.onUpdate?.(player);
 
@@ -405,7 +414,10 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   if (isLocalHuman && !isStaggered && !player.isJumping && player.jumpSquatTimer <= 0 && (player.onGround || (player.coyoteTimer || 0) > 0) && consumeJumpBuffer(player)) {
     if (initiatePlayerJump(player, spawnGrass)) {
       if (keys) keys.up = false;
-      if (leftStick && leftStick.active && leftStick.axisY < -0.16) leftStick.jetpackNeutralized = false;
+      if (leftStick && leftStick.active && leftStick.axisY < -0.16) {
+        leftStick.jetpackNeutralized = false;
+        leftStick.jumpTriggered = true;
+      }
     }
   }
   if (isLocalHuman) tickJumpBuffer(player);
@@ -711,10 +723,15 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       }
       player.sprintDuration = 0;
     } else {
+      if (isLocalHuman) tickGroundMoveMemory(player);
       const targetVx = inputAxisX * targetTopSpeed;
       if (Math.abs(inputAxisX) > 0.05) {
-        player.vx += (targetVx - player.vx) * getGroundAccelRate(player, inputAxisX, accel);
-        maybeSpawnSkidDust(player, inputAxisX, () => spawnGroundPuff(player.x + (player.w || 24) * 0.5, player.currentGroundY || GROUND_Y));
+        const useTouchTurn = isTouchDevice && !!(leftStick && leftStick.active);
+        const effAccel = isLocalHuman ? getGroundAccelRate(player, inputAxisX, accel, useTouchTurn) : accel;
+        player.vx += (targetVx - player.vx) * effAccel;
+        if (isLocalHuman) {
+          maybeSpawnSkidDust(player, inputAxisX, () => spawnGroundPuff(player.x + (player.w || 24) * 0.5, player.currentGroundY || GROUND_Y));
+        }
       } else {
         player.vx *= decel;
       }

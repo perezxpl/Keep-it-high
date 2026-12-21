@@ -17,7 +17,7 @@ import { updateDoubleFlickDetection } from './touchHandlers.js';
 import { pollGamepadInput, gamepadState } from './gamepad.js';
 import { activateNextAvailableStreak, isPlayerHoldingFlare, isFlareThrowType } from '../killstreaks/index.js';
 import { isDeathmatchCountdown } from '../deathmatch/index.js';
-import { applyVariableJumpCut } from '../player/movementFeel.js';
+import { MOVEMENT_FEEL_CONFIG, applyVariableJumpCut, updateTouchJumpBuffer } from '../player/movementFeel.js';
 
 export function triggerPlayerShoot(p, wep) {
   if (typeof isDeathmatchCountdown === 'function' && isDeathmatchCountdown()) {
@@ -241,6 +241,8 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     leftStick.jumpTriggered = false;
     leftStick.jetpackNeutralized = true;
     player.jetpackKeyNeutralized = true;
+    player.jetpackUsedInAir = false;
+    player.jumpAgeFrames = 0;
   } else if (isAirborne) {
     if (!leftStick.active || leftStick.axisY > -0.12) {
       leftStick.jetpackNeutralized = true;
@@ -278,22 +280,27 @@ export function updatePlayerInputAndCombat(activeArenaId) {
       getPlatformSurfaceY
     });
   }
-  if (!isFlightActive) {
+  if (isFlightActive) {
+    player.jetpackUsedInAir = true;
+  } else {
     inputSession.isJetpackActive = false;
     if (leftStick) leftStick.isJetpacking = false;
     player.isJetpacking = false;
     player.jetpackPower = 0;
   }
 
+  if (isTouchDevice) {
+    updateTouchJumpBuffer(player, leftStick);
+  }
+
   const isPcJumpHeld = !!(keys && (keys.up || keys.KeyW)) || !!(inputSession && inputSession.jumpKeyPressed);
   const isGpJumpHeld = !!(gamepadState && gamepadState.connected && gamepadState.buttons?.south);
-  const isTouchJumpHeld = !!(isTouchDevice && leftStick && leftStick.active && leftStick.axisY < -0.16);
+  const isTouchJumpHeld = !!(isTouchDevice && leftStick && leftStick.active && leftStick.axisY < MOVEMENT_FEEL_CONFIG.TOUCH_JUMP_HOLD_AXIS_Y);
   const isJumpHeld = isPcJumpHeld || isGpJumpHeld || isTouchJumpHeld;
-  const blockTouchJetpackCut = isTouchDevice && !isPcJumpHeld && !isGpJumpHeld && hasJetpack && (player.jetFuel || 0) > 0;
   const canCutJump = !player.isDead &&
     !player.isJetpacking &&
     !isFlightActive &&
-    !blockTouchJetpackCut &&
+    !player.jetpackUsedInAir &&
     !((player.knockbackTimer || 0) > 0) &&
     !((player._craneBounceCooldown || 0) > 0) &&
     !(player.rocketBoots && player.rocketBoots.dashing) &&

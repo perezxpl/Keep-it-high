@@ -638,14 +638,16 @@ canvas.addEventListener('touchmove', (e) => {
             leftStick.isJetpacking = true;
             setJetpackActive(true);
             player.isJetpacking = true;
+            player.jetpackUsedInAir = true;
           } else {
             leftStick.isJetpacking = false;
             setJetpackActive(false);
             player.isJetpacking = false;
-            if (leftStick.axisY < -0.55 && !leftStick.jumpTriggered && !(hasJetpackEquipped(player) && (player.jetFuel || 0) > 0)) {
-              queueJumpBuffer(player);
-              leftStick.jumpTriggered = true;
-            }
+          }
+          if (leftStick.axisY < -0.55 && !leftStick.jumpTriggered && (player.vy || 0) > -0.5) {
+            queueJumpBuffer(player, true);
+            player.touchJumpWasUp = true;
+            leftStick.jumpTriggered = true;
           }
         } else {
           // NA ZIEMI:

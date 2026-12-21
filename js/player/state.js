@@ -632,6 +632,8 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
   p.coyoteTimer = 0;
   p.jumpBufferTimer = 0;
   p.jumpCutApplied = false;
+  p.jetpackUsedInAir = false;
+  p.jumpAgeFrames = 0;
   p.vy = -jumpForce;
   p.isJumping = true;
   p.onGround = false;

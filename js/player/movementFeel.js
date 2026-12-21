@@ -7,13 +7,24 @@
 
 export const MOVEMENT_FEEL_CONFIG = Object.freeze({
   JUMP_BUFFER_FRAMES: 6,
+  TOUCH_JUMP_BUFFER_FRAMES: 8,
+  TOUCH_JUMP_HOLD_AXIS_Y: -0.30,
+  TOUCH_JUMP_BUFFER_AXIS_Y: -0.55,
+  TOUCH_JUMP_BUFFER_MIN_VY: -0.5,
   JUMP_CUT_MULTIPLIER: 0.54,
   JUMP_CUT_MIN_VY: -2.0,
-  TURN_ACCEL_MULT: 1.85,
+  TURN_ACCEL_MULT: 1.90,
+  TURN_ACCEL_MULT_TOUCH: 2.35,
   TURN_OPPOSITE_PRODUCT: -0.5,
-  TURN_MIN_SPEED: 1.8,
-  SKID_DUST_MIN_SPEED: 3.2,
-  SKID_DUST_COOLDOWN: 14,
+  TURN_MIN_SPEED: 0.9,
+  TURN_GRACE_FRAMES: 7,
+  TURN_GRACE_SPEED: 1.2,
+  START_ACCEL_MULT: 1.45,
+  START_MAX_SPEED: 1.3,
+  START_MIN_INPUT: 0.30,
+  GROUND_ACCEL_MAX_RATE: 0.58,
+  SKID_DUST_MIN_SPEED: 2.5,
+  SKID_DUST_COOLDOWN: 12,
   VISUAL_Y_OFFSET_CLAMP: 32,
   VISUAL_Y_OFFSET_DECAY: 0.62,
   VISUAL_Y_OFFSET_EPS: 0.25,
@@ -33,16 +44,41 @@ export function resetMovementFeelState(p) {
   p.jumpBufferTimer = 0;
   p.jumpCutApplied = false;
   p.wasJumpHeld = false;
+  p.jetpackUsedInAir = false;
+  p.jumpAgeFrames = 0;
+  p.touchJumpWasUp = false;
+  p.lastGroundMoveDir = 0;
+  p.turnGraceTimer = 0;
   p.visualYOffset = 0;
   p.skidDustCooldown = 0;
 }
 
 /**
- * Buffers a jump intent for JUMP_BUFFER_FRAMES frames.
+ * Buffers a jump intent for JUMP_BUFFER_FRAMES (PC) or TOUCH_JUMP_BUFFER_FRAMES (touch).
  */
-export function queueJumpBuffer(p) {
+export function queueJumpBuffer(p, isTouch = false) {
   if (!p) return;
-  p.jumpBufferTimer = MOVEMENT_FEEL_CONFIG.JUMP_BUFFER_FRAMES;
+  p.jumpBufferTimer = isTouch
+    ? MOVEMENT_FEEL_CONFIG.TOUCH_JUMP_BUFFER_FRAMES
+    : MOVEMENT_FEEL_CONFIG.JUMP_BUFFER_FRAMES;
+}
+
+/**
+ * Detects a rising-edge upward push on the touch stick while airborne and descending,
+ * buffering a jump without triggering pogo-jumps on continuous hold.
+ */
+export function updateTouchJumpBuffer(p, leftStick) {
+  if (!p) return false;
+  const isUpNow = !!(leftStick && leftStick.active && leftStick.axisY < MOVEMENT_FEEL_CONFIG.TOUCH_JUMP_BUFFER_AXIS_Y);
+  const isRisingEdge = isUpNow && !p.touchJumpWasUp;
+  p.touchJumpWasUp = isUpNow;
+
+  const isAirborne = (!p.onGround || p.isJumping);
+  if (isRisingEdge && isAirborne && (p.vy || 0) > MOVEMENT_FEEL_CONFIG.TOUCH_JUMP_BUFFER_MIN_VY) {
+    queueJumpBuffer(p, true);
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -93,18 +129,50 @@ export function applyVariableJumpCut(p, isJumpHeld, canCut) {
 }
 
 /**
- * Boosts ground acceleration when reversing direction at speed for snappier turn-arounds.
+ * Tracks recent ground movement direction so thumb reversals through the deadzone stay snappy.
  */
-export function getGroundAccelRate(p, inputAxisX, baseAccel) {
+export function tickGroundMoveMemory(p) {
+  if (!p) return;
+  const vx = p.vx || 0;
+  if (Math.abs(vx) > MOVEMENT_FEEL_CONFIG.TURN_GRACE_SPEED) {
+    p.lastGroundMoveDir = Math.sign(vx);
+    p.turnGraceTimer = MOVEMENT_FEEL_CONFIG.TURN_GRACE_FRAMES;
+  } else if (p.turnGraceTimer > 0) {
+    p.turnGraceTimer--;
+    if (p.turnGraceTimer <= 0) {
+      p.turnGraceTimer = 0;
+      p.lastGroundMoveDir = 0;
+    }
+  }
+}
+
+/**
+ * Boosts ground acceleration on direction reversals (including deadzone grace) and quick starts.
+ */
+export function getGroundAccelRate(p, inputAxisX, baseAccel, isTouch = false) {
   if (!p) return baseAccel;
   const vx = p.vx || 0;
-  if (
+  const isDirectTurn = (
     vx * inputAxisX < MOVEMENT_FEEL_CONFIG.TURN_OPPOSITE_PRODUCT &&
     Math.abs(vx) > MOVEMENT_FEEL_CONFIG.TURN_MIN_SPEED
+  );
+  const isGraceTurn = (
+    (p.turnGraceTimer || 0) > 0 &&
+    (p.lastGroundMoveDir || 0) !== 0 &&
+    inputAxisX * p.lastGroundMoveDir < 0
+  );
+
+  let rate = baseAccel;
+  if (isDirectTurn || isGraceTurn) {
+    rate = baseAccel * (isTouch ? MOVEMENT_FEEL_CONFIG.TURN_ACCEL_MULT_TOUCH : MOVEMENT_FEEL_CONFIG.TURN_ACCEL_MULT);
+  } else if (
+    Math.abs(vx) < MOVEMENT_FEEL_CONFIG.START_MAX_SPEED &&
+    Math.abs(inputAxisX) > MOVEMENT_FEEL_CONFIG.START_MIN_INPUT
   ) {
-    return baseAccel * MOVEMENT_FEEL_CONFIG.TURN_ACCEL_MULT;
+    rate = baseAccel * MOVEMENT_FEEL_CONFIG.START_ACCEL_MULT;
   }
-  return baseAccel;
+
+  return Math.min(rate, MOVEMENT_FEEL_CONFIG.GROUND_ACCEL_MAX_RATE);
 }
 
 /**
@@ -201,4 +269,7 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
   if (regenFuel && !p.rocketBoots?.dashing && p.jetFuel < p.jetMax) {
     p.jetFuel = Math.min(p.jetMax, p.jetFuel + MOVEMENT_FEEL_CONFIG.LANDING_JET_FUEL_REGEN);
   }
+
+  p.jetpackUsedInAir = false;
+  p.jumpAgeFrames = 0;
 }
