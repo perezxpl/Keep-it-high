@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { getActiveArena } from '../arenas/index.js';
+import { applyHitReaction } from '../player/feedback.js';
 import {
   triggerScreenShake,
   triggerHitstop,
@@ -138,6 +139,7 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
       }
 
       ch.hp = Math.max(0, (ch.hp !== undefined ? ch.hp : 100) - damage);
+      if (!ch.isDead && ch.hp > 0) applyHitReaction(ch, { damage, dirX: normX, isArmorHit: false, isHeadshot: false });
       if (shooter && shooter !== ch) {
         ch.lastAttacker = shooter;
         ch.lastAttackerTimer = 240;

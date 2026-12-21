@@ -5,6 +5,7 @@
 
 import { activeProjectiles, detonateGrenadeExplosion, spawnGrenadeSmokePuff } from '../projectiles.js';
 import { resolveTorsoVestImpact } from './armorBallistics.js';
+import { applyHitReaction } from '../player/feedback.js';
 import { addDynamicLight, LIGHT_PRESETS } from '../lighting/index.js';
 import {
   spawnJuiceExplosion,
@@ -452,6 +453,7 @@ export class RpgRocket {
       vestAbsorbed = vestRes.vestAbsorbed;
 
       closestChar.hp = Math.max(0, (closestChar.hp !== undefined ? closestChar.hp : 100) - totalDamage);
+      if (!closestChar.isDead && closestChar.hp > 0) applyHitReaction(closestChar, { damage: totalDamage, dirX: this.vx, isArmorHit: !!vestAbsorbed, isHeadshot });
       if (this.shooter && this.shooter !== closestChar) {
         closestChar.lastAttacker = this.shooter;
         closestChar.lastAttackerTimer = 240;

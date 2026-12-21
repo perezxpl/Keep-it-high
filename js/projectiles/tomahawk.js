@@ -4,6 +4,7 @@
 
 import { CONFIG, ARENA_LEFT, ARENA_RIGHT } from '../config.js';
 import { getActiveArena } from '../arenas/index.js';
+import { applyHitReaction } from '../player/feedback.js';
 import {
   triggerScreenShake,
   triggerHitstop,
@@ -250,6 +251,7 @@ export class ThrownTomahawk {
             }
 
             ch.hp = Math.max(0, (ch.hp !== undefined ? ch.hp : 100) - totalDamage);
+            if (!ch.isDead && ch.hp > 0) applyHitReaction(ch, { damage: totalDamage, dirX: this.vx, isArmorHit: false, isHeadshot });
             ch.killer = this.shooter;
             ch.lastAttacker = this.shooter;
             ch.lastAttackerTimer = 240;

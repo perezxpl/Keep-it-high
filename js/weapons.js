@@ -394,6 +394,7 @@ function updateMeleeCollision(shooter, ms) {
       dmg = armorMeleeRes.totalDamage;
 
       t.hp = Math.max(0, (t.hp !== undefined ? t.hp : 100) - dmg);
+      if (!t.isDead && t.hp > 0) applyHitReaction(t, { damage: dmg, dirX: facing, isArmorHit: !!(armorMeleeRes?.vestAbsorbed), isHeadshot });
       t.lastAttacker = shooter;
       t.lastAttackerTimer = 240;
       t.vx += facing * (cfg.bodyPush || 4.0);

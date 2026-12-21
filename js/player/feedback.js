@@ -6,9 +6,9 @@
 import { CONFIG } from '../config.js';
 
 export const PLAYER_FEEDBACK_CONFIG = Object.freeze({
-  HIT_FLASH_STYLE: 'hybrid', // 'hybrid' | 'white_orange' | 'crimson'
-  HIT_FLASH_FRAMES: 4,
-  HIT_FLASH_HEADSHOT_FRAMES: 5,
+  HIT_FLASH_STYLE: 'white_orange', // 'white_orange' | 'hybrid' | 'crimson'
+  HIT_FLASH_FRAMES: 6,
+  HIT_FLASH_HEADSHOT_FRAMES: 7,
   SQUASH_STIFFNESS: 0.26,
   SQUASH_DAMPING: 0.66,
   SQUASH_MIN: -0.16,
@@ -77,6 +77,8 @@ export function resetPlayerFeedbackState(p) {
   p.scaleY = 1;
   p.hitFlash = 0;
   p.hitFlashKind = 'hp';
+  p.hitFlashHeadshot = false;
+  p.hitFlashJustTriggered = false;
   p.hitFlashMaxFrames = PLAYER_FEEDBACK_CONFIG.HIT_FLASH_FRAMES;
   p.recoilHeadKick = 0;
   p.recoilHeadVel = 0;
@@ -153,6 +155,8 @@ export function applyHitReaction(target, opts = {}) {
   } = opts;
 
   target.hitFlash = 1.0;
+  target.hitFlashJustTriggered = true;
+  target.hitFlashHeadshot = !!isHeadshot;
   target.hitFlashMaxFrames = isHeadshot
     ? PLAYER_FEEDBACK_CONFIG.HIT_FLASH_HEADSHOT_FRAMES
     : PLAYER_FEEDBACK_CONFIG.HIT_FLASH_FRAMES;
@@ -213,12 +217,17 @@ export function updatePlayerFeedback(p) {
     p.recoilHeadKick = clamp(hk + nextHv, -PLAYER_FEEDBACK_CONFIG.HEAD_KICK_CLAMP, PLAYER_FEEDBACK_CONFIG.HEAD_KICK_CLAMP);
   }
 
-  // 3. Hit flash fade
+  // 3. Hit flash fade (preserve full 1.0 intensity on the trigger frame before first draw)
   if ((p.hitFlash || 0) > 0) {
-    const frames = Math.max(1, p.hitFlashMaxFrames || PLAYER_FEEDBACK_CONFIG.HIT_FLASH_FRAMES);
-    p.hitFlash = Math.max(0, p.hitFlash - (1 / frames));
+    if (p.hitFlashJustTriggered) {
+      p.hitFlashJustTriggered = false;
+    } else {
+      const frames = Math.max(1, p.hitFlashMaxFrames || PLAYER_FEEDBACK_CONFIG.HIT_FLASH_FRAMES);
+      p.hitFlash = Math.max(0, p.hitFlash - (1 / frames));
+    }
   } else {
     p.hitFlash = 0;
+    p.hitFlashJustTriggered = false;
   }
 
   // 4. Continuous gait blend weights (does not alter gaitMode)
@@ -244,10 +253,23 @@ export function getHitFlashOverlayStyle(p) {
 
   const style = PLAYER_FEEDBACK_CONFIG.HIT_FLASH_STYLE;
   const isArmor = (p.hitFlashKind === 'armor');
+  const isHeadshot = !!p.hitFlashHeadshot || (p.hitFlashMaxFrames >= PLAYER_FEEDBACK_CONFIG.HIT_FLASH_HEADSHOT_FRAMES);
   const maxFrames = Math.max(1, p.hitFlashMaxFrames || PLAYER_FEEDBACK_CONFIG.HIT_FLASH_FRAMES);
   const elapsedFrames = (1 - f) * maxFrames;
 
-  if (isArmor || style === 'white_orange') {
+  if (style === 'white_orange') {
+    const whiteThreshold = isHeadshot ? 0.57 : 0.65;
+    if (f > whiteThreshold) {
+      _flashOverlayOut.color = '#FFFFFF';
+      _flashOverlayOut.alpha = isHeadshot ? 0.96 : 0.92;
+    } else {
+      _flashOverlayOut.color = '#FF8A00';
+      _flashOverlayOut.alpha = Math.max(0, (f / whiteThreshold) * 0.82);
+    }
+    return _flashOverlayOut;
+  }
+
+  if (isArmor) {
     if (elapsedFrames < 2.0) {
       _flashOverlayOut.color = '#FFF7E6';
       _flashOverlayOut.alpha = 0.78 * Math.min(1, f * 1.15);
