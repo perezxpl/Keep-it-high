@@ -12,6 +12,7 @@ import { drawCharacterFacialHairProfile } from '../facialHair.js';
 import { drawCharacterHeadgearProfile } from '../headgear.js';
 import { drawCharacterMaskProfile } from '../mask.js';
 import { drawCharacterNeckProfile } from '../neck.js';
+import { getRollPoseTransform } from '../roll.js';
 import {
   drawHeadWoundsProfile,
   drawHeadWoundsFront,
@@ -29,7 +30,10 @@ import {
  */
 export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, isLookingAway, isNearProfile, dmgRatio) {
   ctx.save();
-  if (p.isProne && !p.isDead) {
+  if (p.isRolling && !p.isDead) {
+    const rollPose = getRollPoseTransform(p);
+    ctx.translate(1.2 * currentFacingDir * rollPose.legTuck, -28.0 + rollPose.headOffsetY);
+  } else if (p.isProne && !p.isDead) {
     ctx.translate(-2.0 * currentFacingDir, -29.4 + ((p.headBob || 0) * 0.25));
   } else {
     ctx.translate(0.0, -30.5 + ((p.headBob || 0) * 0.35));

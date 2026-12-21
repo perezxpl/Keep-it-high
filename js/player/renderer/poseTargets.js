@@ -9,7 +9,20 @@ import { getRollPoseTransform } from '../roll.js';
 import { getRagdollRenderPose } from '../death.js';
 import { getWeaponHoldTransform } from '../../weapons.js';
 
-// Statyczny bufor zwracany synchronicznie bez alokacji w petli 60 FPS
+// Statyczne bufory zwracane synchronicznie bez alokacji w petli 60 FPS
+const _rollWeaponHold = {
+  pivotX: 0,
+  pivotY: 0,
+  angle: 0,
+  charFacing: 1,
+  weight: 0,
+  boltOffset: 0,
+  isMagInGun: true,
+  heldMag: null,
+  rightHandTarget: { x: 0, y: 0 },
+  leftHandTarget: { x: 0, y: 0 }
+};
+
 const _poseOut = {
   footFrontX: 0,
   footFrontY: 0,
@@ -218,24 +231,28 @@ export function resolveBasePoseTargets(
     }
   } else if (p.isRolling) {
     const rollPose = getRollPoseTransform(p);
-    const tuck = rollPose.tuckFactor;
-    const fDir = (p.rollDir && p.rollDir < 0) ? -1 : 1;
-    p.torsoTilt = lerp(0.28, 0.72, tuck) * fDir;
-    p.headPitch = lerp(0.05, 0.42, tuck);
+    const fDir = rollPose.dir;
+    const tuck = rollPose.legTuck;
+    p.torsoTilt = rollPose.torsoCurl * fDir;
+    p.headPitch = rollPose.headTuckPitch;
 
-    // Kompaktowe zwinięcie kończyn w kulkę podczas przewrotu 360 deg
-    rawFootFrontTargetX = hipX + lerp(10, 6, tuck) * fDir;
-    rawFootFrontTargetY = lerp(plantFloorY - 2, hipY + 14, tuck);
-    rawFootFrontAnkle = 0.25 * fDir;
+    // 5-fazowe podkulenie nog z lekka asymetria lewa/prawa (w fazie 4 wykrok laduje na floorY)
+    const frontGroundClampY = (rollPose.phase === 4 || rollPose.phase === 5) ? Math.min(plantFloorY, hipY + rollPose.frontFootOffsetY) : (hipY + rollPose.frontFootOffsetY);
+    const backGroundClampY = (rollPose.phase === 1 || rollPose.phase === 5) ? Math.min(plantFloorY, hipY + rollPose.backFootOffsetY) : (hipY + rollPose.backFootOffsetY);
 
-    rawFootBackTargetX = hipX + lerp(-8, -4, tuck) * fDir;
-    rawFootBackTargetY = lerp(plantFloorY - 2, hipY + 16, tuck);
-    rawFootBackAnkle = 0.20 * fDir;
+    rawFootFrontTargetX = hipX + rollPose.frontFootOffsetX;
+    rawFootFrontTargetY = frontGroundClampY;
+    rawFootFrontAnkle = lerp(0.12, 0.42, tuck) * fDir;
 
-    rawFrontSwing = lerp(0.18, 0.85, tuck);
-    rawFrontElbow = lerp(0.45, 1.35, tuck);
-    rawBackSwing = lerp(-0.10, 0.65, tuck);
-    rawBackElbow = lerp(0.40, 1.25, tuck);
+    rawFootBackTargetX = hipX + rollPose.backFootOffsetX;
+    rawFootBackTargetY = backGroundClampY;
+    rawFootBackAnkle = lerp(-0.10, 0.36, tuck) * fDir;
+
+    // Zlozone ramiona przy zebrach (baza przed ewentualnym docisnieciem broni)
+    rawFrontSwing = lerp(0.22, 0.92, tuck);
+    rawFrontElbow = lerp(0.55, 1.52, tuck);
+    rawBackSwing = lerp(-0.08, 0.72, tuck);
+    rawBackElbow = lerp(0.48, 1.42, tuck);
   } else if (p.isProne) {
     const isCrawling = speed > 0.08;
     const crawlP = p.crawlPhase || 0;
@@ -449,7 +466,46 @@ export function resolveBasePoseTargets(
 
   if (hasActiveWeapon) {
     weaponHold = getWeaponHoldTransform(p);
-    const hold = weaponHold;
+    let hold = weaponHold;
+
+    if (p.isRolling && hold) {
+      const rollPose = getRollPoseTransform(p);
+      const wt = rollPose.weaponTuck;
+      if (wt > 0.01) {
+        const fDir = rollPose.dir;
+        const rTilt = rollPose.torsoCurl * fDir;
+        const cosRT = Math.cos(rTilt);
+        const sinRT = Math.sin(rTilt);
+        // Punkt docisniecia broni wzdluz klatki piersiowej w lokalnym ukladzie torsu
+        const chestLX = 5.5 * fDir;
+        const chestLY = -12.5;
+        const tuckedPivotX = hipX + (chestLX * cosRT - chestLY * sinRT);
+        const tuckedPivotY = hipY + (chestLX * sinRT + chestLY * cosRT);
+        const tuckedAngle = rollPose.weaponAngle;
+        const cosWA = Math.cos(tuckedAngle);
+        const sinWA = Math.sin(tuckedAngle);
+
+        _rollWeaponHold.pivotX = lerp(hold.pivotX, tuckedPivotX, wt);
+        _rollWeaponHold.pivotY = lerp(hold.pivotY, tuckedPivotY, wt);
+        _rollWeaponHold.angle = lerpAngle(hold.angle, tuckedAngle, wt);
+        _rollWeaponHold.charFacing = fDir;
+        _rollWeaponHold.weight = lerp(hold.weight || 0, 0, wt);
+        _rollWeaponHold.boltOffset = hold.boltOffset || 0;
+        _rollWeaponHold.isMagInGun = hold.isMagInGun !== false;
+        _rollWeaponHold.heldMag = wt > 0.35 ? null : hold.heldMag;
+
+        const rTuckX = tuckedPivotX - fDir * cosWA * 1.5;
+        const rTuckY = tuckedPivotY + 2.0 - sinWA * 1.5;
+        const lTuckX = tuckedPivotX + fDir * cosWA * 7.5;
+        const lTuckY = tuckedPivotY + 1.0 + sinWA * 7.5;
+        _rollWeaponHold.rightHandTarget.x = lerp(hold.rightHandTarget.x, rTuckX, wt);
+        _rollWeaponHold.rightHandTarget.y = lerp(hold.rightHandTarget.y, rTuckY, wt);
+        _rollWeaponHold.leftHandTarget.x = lerp(hold.leftHandTarget.x, lTuckX, wt);
+        _rollWeaponHold.leftHandTarget.y = lerp(hold.leftHandTarget.y, lTuckY, wt);
+        hold = _rollWeaponHold;
+        weaponHold = _rollWeaponHold;
+      }
+    }
 
     const tiltWep = p.pose?.torsoTilt || p.torsoTilt || 0;
     const cosTWep = Math.cos(tiltWep);

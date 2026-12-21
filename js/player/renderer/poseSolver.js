@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { getArmAnglesForTarget, lerp, lerpAngle } from '../ik.js';
+import { getRollPoseTransform } from '../roll.js';
 
 // Statyczny bufor zwracany synchronicznie bez alokacji w petli 60 FPS
 const _jointsOut = {
@@ -82,6 +83,9 @@ export function smoothAndFinalizePose(
     } else if (p.staggerTimer > 0) {
       footBlend = 0.85;
       armBlend = 0.85;
+    } else if (p.isRolling) {
+      footBlend = 0.94;
+      armBlend = 0.96;
     } else if (p.isProne) {
       footBlend = 0.55;
       armBlend = 0.45;
@@ -134,6 +138,10 @@ export function smoothAndFinalizePose(
         pose.torsoTilt = lerp(-0.45, 0.0, w) * p.facing;
         pose.headPitch = lerp(0.14, 0.0, w) * p.facing;
       }
+    } else if (p.isRolling) {
+      const rollPose = getRollPoseTransform(p);
+      pose.torsoTilt = rollPose.torsoCurl * rollPose.dir;
+      pose.headPitch = rollPose.headTuckPitch;
     } else if (p.isProne) {
       const isCrawlingNow = speed > 0.08;
       const crawlP = p.crawlPhase || 0;
@@ -190,7 +198,7 @@ export function smoothAndFinalizePose(
   }
 
   let shoulderCounterTilt = 0;
-  if (!p.isDead && speed > 0.08) {
+  if (!p.isDead && !p.isRolling && speed > 0.08) {
     if (p.isProne) {
       shoulderCounterTilt = -Math.cos(p.crawlPhase || 0) * 0.08 * currentFacingDir;
     } else {

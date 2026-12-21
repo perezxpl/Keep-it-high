@@ -39,7 +39,7 @@ import {
   applyLandingFeedback
 } from './movementFeel.js';
 import { updatePlayerFeedback } from './feedback.js';
-import { updatePlayerRoll } from './roll.js';
+import { updatePlayerRoll, getRollPoseTransform } from './roll.js';
 import {
   startJumpCharge, playerJump, executeReleaseJump,
   startKickCharge, executeReleaseKick,
@@ -593,7 +593,13 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   const touchRightStickActive = Boolean(typeof window !== 'undefined' && window.rightStick && window.rightStick.active);
   const isMeleeActiveOrEquipped = Boolean(player.meleeState || player.currentWeapon?.isMelee);
 
-  if (isTouchDevice && !player.isBot) {
+  if (player.isRolling) {
+    const rollDirLock = (player.rollDir && player.rollDir < 0) ? -1 : 1;
+    player.facing = rollDirLock;
+    player.facingDir = rollDirLock;
+    player.yaw = rollDirLock < 0 ? Math.PI : 0;
+    targetFacing = rollDirLock;
+  } else if (isTouchDevice && !player.isBot) {
     if (touchRightStickActive && typeof player.aimX === 'number' && !isNaN(player.aimX)) {
       targetFacing = (player.aimX < player.x + player.w / 2) ? -1 : 1;
     } else if (isMeleeActiveOrEquipped) {
@@ -619,18 +625,18 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     }
   }
 
-  if (player.facing !== targetFacing) {
-    player.facing = targetFacing;
-    player.sprintDuration = 0;
-    player.turnMode = isHighSpeedTurn ? 'BACK' : 'FRONT';
-    if (player.turnMode === 'FRONT') {
-      if (player.yaw <= -Math.PI + 0.05) player.yaw = Math.PI;
-    } else {
-      if (player.yaw >= Math.PI - 0.05) player.yaw = -Math.PI;
+  if (!player.isRolling) {
+    if (player.facing !== targetFacing) {
+      player.facing = targetFacing;
+      player.sprintDuration = 0;
+      player.turnMode = isHighSpeedTurn ? 'BACK' : 'FRONT';
+      if (player.turnMode === 'FRONT') {
+        if (player.yaw <= -Math.PI + 0.05) player.yaw = Math.PI;
+      } else {
+        if (player.yaw >= Math.PI - 0.05) player.yaw = -Math.PI;
+      }
     }
-  }
 
-  {
     let targetYaw = 0;
     if (player.facing === 1) {
       targetYaw = 0;
@@ -885,7 +891,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       targetTilt = lerp(-0.45, 0.0, w) * player.facing;
     }
   } else if (player.isRolling) {
-    targetTilt = 0.55 * player.facing;
+    const rollPose = getRollPoseTransform(player);
+    targetTilt = rollPose.torsoCurl * rollPose.dir;
   } else if (player.isProne) {
     // Dynamiczne unoszenie klatki piersiowej na łokciach:
     // W poziomie (~1.25 rad / 71 st), przy celowaniu w górę korpus unosi się płynnie ku górze (~0.84 rad / 48 st),
@@ -1243,7 +1250,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   } else if (player.kickMode === 'SPARTAN' && player.kickState !== 'IDLE') {
     targetPelvisY = -4.0;
   } else if (player.isRolling) {
-    targetPelvisY = 6.0;
+    targetPelvisY = -11.8 + getRollPoseTransform(player).hipDropY;
   } else if (player.isProne) {
     targetPelvisY = 34;
   } else if (player.isCrouching) {
@@ -1324,7 +1331,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   const dyLook = targetLookY - headY;
 
   let desiredPitch = 0;
-  if (player.isProne) {
+  if (player.isRolling) {
+    desiredPitch = getRollPoseTransform(player).headTuckPitch;
+  } else if (player.isProne) {
     const worldPitch = Math.max(-1.18, Math.min(0.42, Math.atan2(dyLook, Math.max(12, dxLook))));
     const absTorso = Math.abs(player.torsoTilt) || 1.25;
     desiredPitch = -absTorso + worldPitch;

@@ -299,14 +299,17 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     ctx.translate(-centerX, -floorY);
   }
   const plantFloorY = floorY - 3.5;
-  const hipX = centerX;
+  const isRollingVisual = Boolean(!p.isZombie && !p.isDead && p.isRolling);
+  const rollPose = isRollingVisual ? getRollPoseTransform(p) : null;
+  const rollDir = rollPose ? rollPose.dir : ((p.facing < 0) ? -1 : 1);
+  const hipX = isRollingVisual && rollPose ? (centerX + rollPose.hipBackOffsetX) : centerX;
   const rollStandH = (!p.isZombie && p.isRolling && p.rollPrevHeight > 0) ? p.rollPrevHeight : colH;
   let hipY = (p.isZombie && !p.isDead && (!p.riseTimer || p.riseTimer <= 0))
     ? (p.onGround
         ? (p.isCrawling ? (plantFloorY - 3.5) : (plantFloorY - 48.3))
         : (p.y + colH - 40 + (p.pelvisY !== undefined ? p.pelvisY : -11.8)))
-    : ((p.isRolling && !p.isZombie)
-        ? (floorY - 40 + (p.pelvisY !== undefined ? p.pelvisY : 6.0))
+    : (isRollingVisual && rollPose
+        ? (floorY - 51.8 + rollPose.hipDropY)
         : (p.y + rollStandH - 40 + (p.pelvisY !== undefined ? p.pelvisY : -11.8)));
   if (p.isProne) {
     hipY = plantFloorY - 2.5;
@@ -320,12 +323,14 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   }
   const speed = Math.abs(p.vx);
 
-  const yaw = (p.yaw !== undefined) ? p.yaw : (p.facing < 0 ? Math.PI : 0);
+  const yaw = isRollingVisual
+    ? (rollDir < 0 ? Math.PI : 0)
+    : ((p.yaw !== undefined) ? p.yaw : (p.facing < 0 ? Math.PI : 0));
   const cosYaw = Math.cos(yaw);
   const sinYaw = Math.sin(yaw);
 
-  const currentFacingDir = cosYaw >= 0 ? 1 : -1;
-  const isRightLimbForeground = cosYaw >= 0;
+  const currentFacingDir = isRollingVisual ? rollDir : (cosYaw >= 0 ? 1 : -1);
+  const isRightLimbForeground = currentFacingDir >= 0;
   const isLookingAway = sinYaw < -0.45;
   const isNearProfile = Math.abs(cosYaw) >= 0.28;
 
@@ -360,8 +365,6 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   const curHp = Math.max(0, p.hp ?? 100);
   const dmgRatio = p.isDead ? 1.0 : (p.isZombie ? Math.max(0.75, 1.0 - (curHp / maxHp)) : Math.max(0, Math.min(1.0, 1.0 - (curHp / maxHp))));
 
-  const isRollingVisual = Boolean(!p.isZombie && !p.isDead && p.isRolling);
-  const rollPose = isRollingVisual ? getRollPoseTransform(p) : null;
   if (isRollingVisual && rollPose) {
     const rollPivotY = floorY - rollPose.pivotOffsetY;
     ctx.save();

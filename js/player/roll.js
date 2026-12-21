@@ -1,7 +1,8 @@
 // =========================================================================
-// PLAYER/ROLL.JS - PRZEWROT PO ZIEMI (GROUND ROLL)
+// PLAYER/ROLL.JS - PRZEWROT PO ZIEMI (GROUND ROLL) + 5-FAZOWA KINEMATYKA IK
 // Mechanika uniku bez i-frames: niski hitbox (30 px), zryw predkosci,
-// wlasny cooldown niezalezny od paliwa jetpacka i bezpieczne wyjscie pod sufitem.
+// wlasny cooldown niezalezny od paliwa jetpacka, blokada facing na rollDir
+// i pelna 5-fazowa animacja przewrotu w przod (zero alokacji per-frame).
 // Zero emojis, ES Module, zero export let.
 // =========================================================================
 
@@ -17,14 +18,29 @@ export const ROLL_CONFIG = Object.freeze({
   BURST_RATIO: 0.65,     // Pierwsze 65% czasu to mocny zryw, potem plynne wygaszanie
   EXIT_SPEED_RATIO: 0.34,
   EXIT_SQUASH: 0.11,
-  PIVOT_OFFSET_Y: 19,    // Srodek zwinietego tulowia nad stopami dla obrotu 360 deg
+  PIVOT_OFFSET_Y: 16,    // Srodek zwartej kulki nad linia podloza (floorY)
   DIR_DEADZONE: 0.15,
-  MID_PUFF_FRAME: 11
+  MID_PUFF_FRAME: 11,
+  TUCK_WEAPON_ANGLE: -0.92 // Skośny kąt broni wzdłuż zwiniętego torsu (bez zamiatania lufą po ziemi)
 });
 
-function easeInOutQuad(t) {
-  const c = Math.max(0, Math.min(1, t));
-  return c < 0.5 ? (2 * c * c) : (1 - Math.pow(-2 * c + 2, 2) / 2);
+const DEG_TO_RAD = Math.PI / 180;
+
+function clamp01(v) {
+  return v <= 0 ? 0 : (v >= 1 ? 1 : v);
+}
+
+function lerpNum(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function smoothstep01(t) {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+function segProgress(t, t0, t1) {
+  return clamp01((t - t0) / Math.max(0.0001, t1 - t0));
 }
 
 /**
@@ -131,6 +147,8 @@ export function startPlayerRoll(p, preferredDir = 0, opts = {}) {
   p.lastColH = rollH;
 
   p.facing = rollDir;
+  p.facingDir = rollDir;
+  p.yaw = rollDir < 0 ? Math.PI : 0;
   p.vx = rollDir * ROLL_CONFIG.INITIAL_SPEED;
   p.airVx = p.vx;
   p.state = 'ROLL';
@@ -200,7 +218,7 @@ function finishPlayerRoll(p, canStandUpFn, opts = {}) {
 }
 
 /**
- * Aktualizuje timer, profil predkosci i cooldown przewrotu w kazdej klatce.
+ * Aktualizuje timer, profil predkosci, blokade facing i cooldown przewrotu.
  * @param {Object} p
  * @param {Function} [canStandUpFn] - Zwraca true, gdy nad glowa jest miejsce na wstanie
  * @param {Object} [opts]
@@ -221,24 +239,28 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
 
   const dur = Math.max(1, p.rollDuration || ROLL_CONFIG.DURATION_FRAMES);
   p.rollTimer = Math.max(0, (p.rollTimer || 0) - 1);
-  const progress = Math.max(0, Math.min(1, 1 - (p.rollTimer / dur)));
+  const progress = clamp01(1 - (p.rollTimer / dur));
   p.rollProgress = progress;
 
   // Profil predkosci: mocny zryw przez pierwsze 65%, plynne wyhamowanie w koncowce
   const elapsedFrames = dur - p.rollTimer;
   const hitWallStop = (elapsedFrames > 3) && Math.abs(p.vx || 0) < 0.25;
+  const rollDir = (p.rollDir && p.rollDir < 0) ? -1 : 1;
   if (!hitWallStop) {
     let speedFactor = 1.0;
     if (progress > ROLL_CONFIG.BURST_RATIO) {
       const decelT = (progress - ROLL_CONFIG.BURST_RATIO) / (1 - ROLL_CONFIG.BURST_RATIO);
       speedFactor = 1.0 - decelT * (1.0 - ROLL_CONFIG.EXIT_SPEED_RATIO);
     }
-    const targetSpeed = (p.rollDir || 1) * ROLL_CONFIG.INITIAL_SPEED * speedFactor;
+    const targetSpeed = rollDir * ROLL_CONFIG.INITIAL_SPEED * speedFactor;
     p.vx = targetSpeed;
     p.airVx = targetSpeed;
   }
 
-  p.facing = p.rollDir || p.facing || 1;
+  // Twarda blokada kierunku patrzenia przez caly przewrot (brak odwracania pod kursorem)
+  p.facing = rollDir;
+  p.facingDir = rollDir;
+  p.yaw = rollDir < 0 ? Math.PI : 0;
   p.state = 'ROLL';
   p.gaitMode = 'ROLL';
   p.hitboxHeight = p.h || ROLL_CONFIG.ROLL_HEIGHT;
@@ -251,7 +273,7 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
       const floorY = (typeof p.currentGroundY === 'number') ? p.currentGroundY : (p.y + (p.h || ROLL_CONFIG.ROLL_HEIGHT));
       puffFn(p.x + (p.w || 24) * 0.5, floorY, {
         count: 3,
-        dirX: -(p.rollDir || 1),
+        dirX: -rollDir,
         spreadDir: 'roll',
         speedScale: 0.75
       });
@@ -263,27 +285,199 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
   }
 }
 
+// Reuzywalny bufor wynikowy - zero alokacji w petli renderowania 60 FPS
 const _rollPoseOut = {
+  phase: 0,
+  dir: 1,
   angle: 0,
+  angleDeg: 0,
   tuckFactor: 0,
-  pivotOffsetY: ROLL_CONFIG.PIVOT_OFFSET_Y
+  legTuck: 0,
+  hipDropY: 0,
+  hipBackOffsetX: 0,
+  torsoCurl: 0,
+  headTuckPitch: 0,
+  headOffsetY: 0,
+  weaponTuck: 0,
+  weaponAngle: ROLL_CONFIG.TUCK_WEAPON_ANGLE,
+  pivotOffsetY: ROLL_CONFIG.PIVOT_OFFSET_Y,
+  frontFootOffsetX: 0,
+  frontFootOffsetY: 0,
+  backFootOffsetX: 0,
+  backFootOffsetY: 0,
+  rollBlend: 0
 };
 
 /**
- * Zwraca parametry obrotu 360 deg i zwinięcia kończyn dla renderera (zero alokacji per-frame).
+ * Oblicza 5-fazowa krzywa przewrotu w przod dla t = p.rollProgress (0..1) i dir = p.rollDir.
+ * Gwarantuje:
+ * - F1 (0.00->0.16): zejscie bioder, wejscie w bark, schowanie glowy i broni (0->40 deg)
+ * - F2 (0.16->0.38): przetoczenie na plecy i ciasne zwinięcie w kulkę (40->165 deg)
+ * - F3 (0.38->0.72): maksymalnie zwarta kulka ~30-34 px toczaca sie po floorY (165->305 deg)
+ * - F4 (0.72->0.88): rozwijanie stop na ziemie w niski wykrok bez podskoku (305->355 deg)
+ * - F5 (0.88->1.00): plynne wyjscie do gotowosci i oddanie broni (355->360 deg)
  * @param {Object} p
+ * @returns {Object} wspoldzielony bufor _rollPoseOut (nie przechowywac referencji miedzy klatkami)
  */
 export function getRollPoseTransform(p) {
+  const out = _rollPoseOut;
   if (!p || !p.isRolling) {
-    _rollPoseOut.angle = 0;
-    _rollPoseOut.tuckFactor = 0;
-    _rollPoseOut.pivotOffsetY = ROLL_CONFIG.PIVOT_OFFSET_Y;
-    return _rollPoseOut;
+    out.phase = 0;
+    out.dir = (p && p.facing < 0) ? -1 : 1;
+    out.angle = 0;
+    out.angleDeg = 0;
+    out.tuckFactor = 0;
+    out.legTuck = 0;
+    out.hipDropY = 0;
+    out.hipBackOffsetX = 0;
+    out.torsoCurl = 0;
+    out.headTuckPitch = 0;
+    out.headOffsetY = 0;
+    out.weaponTuck = 0;
+    out.weaponAngle = ROLL_CONFIG.TUCK_WEAPON_ANGLE;
+    out.pivotOffsetY = ROLL_CONFIG.PIVOT_OFFSET_Y;
+    out.frontFootOffsetX = 0;
+    out.frontFootOffsetY = 0;
+    out.backFootOffsetX = 0;
+    out.backFootOffsetY = 0;
+    out.rollBlend = 0;
+    return out;
   }
-  const prog = Math.max(0, Math.min(1, p.rollProgress || 0));
+
+  const t = clamp01(p.rollProgress || 0);
   const dir = (p.rollDir && p.rollDir < 0) ? -1 : 1;
-  _rollPoseOut.angle = dir * easeInOutQuad(prog) * Math.PI * 2;
-  _rollPoseOut.tuckFactor = Math.sin(prog * Math.PI);
-  _rollPoseOut.pivotOffsetY = ROLL_CONFIG.PIVOT_OFFSET_Y;
-  return _rollPoseOut;
+
+  let phase = 1;
+  let angleDeg = 0;
+  let hipDropY = 0;
+  let hipBack = 0;
+  let legTuck = 0;
+  let torsoCurl = 0;
+  let headTuckPitch = 0;
+  let headOffsetY = 0;
+  let weaponTuck = 0;
+  let pivotOffsetY = 20.0;
+  // Lokalny offset stop wzgledem biodra (x w przod wzgledem rollDir, y w dol)
+  let frontFootX = 10;
+  let frontFootY = 24;
+  let backFootX = -10;
+  let backFootY = 28;
+  let rollBlend = 1.0;
+
+  if (t <= 0.16) {
+    // Faza 1: Inicjacja i wejscie w bark (gleboki przysiad, tylna noga odpycha sie od ziemi)
+    phase = 1;
+    const u = smoothstep01(segProgress(t, 0.0, 0.16));
+    const uLinear = segProgress(t, 0.0, 0.16);
+    angleDeg = lerpNum(0, 40, uLinear * 0.45 + u * 0.55);
+    hipDropY = lerpNum(0, 24, u);
+    hipBack = lerpNum(0, -6.5, u);
+    legTuck = lerpNum(0, 0.55, u);
+    torsoCurl = lerpNum(0, 0.96, u);
+    headTuckPitch = lerpNum(0, 0.72, u);
+    headOffsetY = lerpNum(0, 2.8, u);
+    weaponTuck = lerpNum(0, 1.0, smoothstep01(segProgress(t, 0.0, 0.13)));
+    pivotOffsetY = lerpNum(20.0, 17.0, u);
+    frontFootX = lerpNum(10, 11, u);
+    frontFootY = lerpNum(34, 15, u);
+    backFootX = lerpNum(-10, -14, u);
+    backFootY = lerpNum(36, 20, u);
+    rollBlend = lerpNum(0.35, 1.0, u);
+  } else if (t <= 0.38) {
+    // Faza 2: Przejscie na plecy i ciasne zwinięcie w kulkę
+    phase = 2;
+    const u = smoothstep01(segProgress(t, 0.16, 0.38));
+    const uLinear = segProgress(t, 0.16, 0.38);
+    angleDeg = lerpNum(40, 165, uLinear * 0.72 + u * 0.28);
+    hipDropY = lerpNum(24, 36, u);
+    hipBack = lerpNum(-6.5, -10.5, u);
+    legTuck = lerpNum(0.55, 1.0, u);
+    torsoCurl = lerpNum(0.96, 1.20, u);
+    headTuckPitch = lerpNum(0.72, 0.92, u);
+    headOffsetY = lerpNum(2.8, 4.6, u);
+    weaponTuck = 1.0;
+    pivotOffsetY = lerpNum(17.0, 15.5, u);
+    frontFootX = lerpNum(11, 5.5, u);
+    frontFootY = lerpNum(15, 8.0, u);
+    backFootX = lerpNum(-14, 1.5, u);
+    backFootY = lerpNum(20, 10.5, u);
+  } else if (t <= 0.72) {
+    // Faza 3: Kompaktowa kulka i szczyt przetoczenia po linii podloza (wysokosc ~30-34 px)
+    phase = 3;
+    const u = segProgress(t, 0.38, 0.72);
+    const uEase = smoothstep01(u);
+    const crest = Math.sin(u * Math.PI);
+    angleDeg = lerpNum(165, 305, u * 0.80 + uEase * 0.20);
+    hipDropY = 36 + crest * 1.5;
+    hipBack = -10.5 - crest * 0.8;
+    legTuck = 1.0;
+    torsoCurl = lerpNum(1.20, 1.12, u) + crest * 0.04;
+    headTuckPitch = lerpNum(0.92, 0.86, u);
+    headOffsetY = 4.6 + crest * 0.6;
+    weaponTuck = 1.0;
+    pivotOffsetY = 15.5 + u * 0.5;
+    // Asymetria lewa/prawa noga, aby sylwetka nóg nie zlewała się w jedną kreskę
+    frontFootX = lerpNum(5.5, 6.5, u);
+    frontFootY = lerpNum(8.0, 9.0, u);
+    backFootX = lerpNum(1.5, 2.0, u);
+    backFootY = lerpNum(10.5, 11.5, u);
+  } else if (t <= 0.88) {
+    // Faza 4: Rozwijanie stop na ziemie (niski wykrok bez podskoku w powietrze)
+    phase = 4;
+    const u = smoothstep01(segProgress(t, 0.72, 0.88));
+    const uLinear = segProgress(t, 0.72, 0.88);
+    angleDeg = lerpNum(305, 355, uLinear * 0.45 + u * 0.55);
+    hipDropY = lerpNum(36, 16, u);
+    hipBack = lerpNum(-10.5, -2.5, u);
+    legTuck = lerpNum(1.0, 0.25, u);
+    torsoCurl = lerpNum(1.12, 0.32, u);
+    headTuckPitch = lerpNum(0.86, 0.28, u);
+    headOffsetY = lerpNum(4.6, 1.2, u);
+    weaponTuck = lerpNum(1.0, 0.35, u);
+    pivotOffsetY = lerpNum(16.0, 18.5, u);
+    frontFootX = lerpNum(6.5, 13.5, u);
+    frontFootY = lerpNum(9.0, 30.0, u);
+    backFootX = lerpNum(2.0, -9.5, u);
+    backFootY = lerpNum(11.5, 24.0, u);
+  } else {
+    // Faza 5: Plynnym powrot do gotowosci i oddanie broni do aimAngle
+    phase = 5;
+    const u = smoothstep01(segProgress(t, 0.88, 1.0));
+    const uLinear = segProgress(t, 0.88, 1.0);
+    angleDeg = lerpNum(355, 360, uLinear * 0.5 + u * 0.5);
+    hipDropY = lerpNum(16, 0, u);
+    hipBack = lerpNum(-2.5, 0, u);
+    legTuck = lerpNum(0.25, 0.0, u);
+    torsoCurl = lerpNum(0.32, 0.0, u);
+    headTuckPitch = lerpNum(0.28, 0.0, u);
+    headOffsetY = lerpNum(1.2, 0.0, u);
+    weaponTuck = lerpNum(0.35, 0.0, u);
+    pivotOffsetY = lerpNum(18.5, 20.0, u);
+    frontFootX = lerpNum(13.5, 8.0, u);
+    frontFootY = lerpNum(30.0, 44.0, u);
+    backFootX = lerpNum(-9.5, -7.0, u);
+    backFootY = lerpNum(24.0, 44.0, u);
+    rollBlend = lerpNum(1.0, 0.0, u);
+  }
+
+  out.phase = phase;
+  out.dir = dir;
+  out.angleDeg = angleDeg === 0 ? 0 : (dir * angleDeg);
+  out.angle = angleDeg === 0 ? 0 : (dir * angleDeg * DEG_TO_RAD);
+  out.legTuck = legTuck;
+  out.tuckFactor = legTuck;
+  out.hipDropY = hipDropY;
+  out.hipBackOffsetX = hipBack === 0 ? 0 : (dir * hipBack);
+  out.torsoCurl = torsoCurl;
+  out.headTuckPitch = headTuckPitch;
+  out.headOffsetY = headOffsetY;
+  out.weaponTuck = weaponTuck;
+  out.weaponAngle = ROLL_CONFIG.TUCK_WEAPON_ANGLE;
+  out.pivotOffsetY = pivotOffsetY;
+  out.frontFootOffsetX = frontFootX === 0 ? 0 : (dir * frontFootX);
+  out.frontFootOffsetY = frontFootY;
+  out.backFootOffsetX = backFootX === 0 ? 0 : (dir * backFootX);
+  out.backFootOffsetY = backFootY;
+  out.rollBlend = rollBlend;
+  return out;
 }

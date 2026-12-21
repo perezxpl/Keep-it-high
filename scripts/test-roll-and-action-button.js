@@ -287,4 +287,86 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   assert.equal(pTouchCancel.turboFlightHold, false);
 }
 
-console.log('[PASS] test-roll-and-action-button: przewrot (bez i-frames, sufit, cooldown), latajacy Spartan Kick i 4 gesty przycisku akcji OK.');
+// -------------------------------------------------------------------------
+// 5. 5-fazowa animacja IK przewrotu (rollDir = +1 i -1, symetria, brak NaN)
+// -------------------------------------------------------------------------
+{
+  const samples = [0.0, 0.12, 0.28, 0.50, 0.78, 0.94, 1.0];
+  const posesByDir = {};
+
+  for (const dir of [1, -1]) {
+    const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72, facing: -dir });
+    assert.equal(startPlayerRoll(p, dir), true);
+    assert.equal(p.rollDir, dir);
+    assert.equal(p.facing, dir);
+    assert.equal(p.facingDir, dir);
+
+    // Próba odwrócenia celu w trakcie przewrotu NIE może zmienić facing/facingDir
+    p.aimX = p.x - dir * 400;
+    p.facing = -dir;
+    updatePlayerRoll(p, () => true);
+    assert.equal(p.facing, dir, `facing musi pozostac zablokowane na rollDir=${dir} przez caly przewrot`);
+    assert.equal(p.facingDir, dir, `facingDir musi pozostac zablokowane na rollDir=${dir}`);
+    assert.equal(p.yaw, dir < 0 ? Math.PI : 0, `yaw musi pozostac zgodne z rollDir=${dir}`);
+
+    let prevAbsAngle = -1;
+    const captured = [];
+    for (const t of samples) {
+      p.rollProgress = t;
+      const pose = getRollPoseTransform(p);
+      // Kopia pól ze wspoldzielonego bufora przed kolejna probka
+      const snap = { ...pose };
+      for (const [k, v] of Object.entries(snap)) {
+        assert.ok(Number.isFinite(v), `Brak NaN/Infinity dla ${k} (dir=${dir}, t=${t})`);
+      }
+      assert.equal(snap.dir, dir);
+      const absAngle = Math.abs(snap.angle);
+      assert.ok(absAngle >= prevAbsAngle - 1e-9, `Obrót musi być monotoniczny (dir=${dir}, t=${t}, prev=${prevAbsAngle}, cur=${absAngle})`);
+      prevAbsAngle = absAngle;
+      if (t > 0) {
+        assert.equal(Math.sign(snap.angle), dir, `Znak obrotu musi odpowiadac rollDir=${dir} (t=${t})`);
+      }
+      captured.push(snap);
+    }
+
+    // t = 0.0 -> 0 deg
+    assert.equal(captured[0].angle, 0);
+    // t = 0.50 -> szczyt zwinietej kulki
+    const mid = captured[3];
+    assert.equal(mid.phase, 3);
+    assert.ok(mid.legTuck >= 0.95, `legTuck w szczycie >= 0.95 (got ${mid.legTuck})`);
+    assert.ok(mid.weaponTuck >= 0.95, `weaponTuck w szczycie >= 0.95 (got ${mid.weaponTuck})`);
+    assert.ok(mid.hipDropY > 15, `hipDropY w szczycie > 15 px (got ${mid.hipDropY})`);
+    assert.ok(mid.headTuckPitch > 0.7, `headTuckPitch w szczycie > 0.7 rad (got ${mid.headTuckPitch})`);
+    assert.ok(mid.pivotOffsetY >= 15 && mid.pivotOffsetY <= 18, `pivotOffsetY blisko floorY (got ${mid.pivotOffsetY})`);
+
+    // t = 1.0 -> czysty powrot do gotowosci (+-2*PI, legTuck=0, weaponTuck=0)
+    const end = captured[captured.length - 1];
+    assert.ok(Math.abs(end.angle - dir * Math.PI * 2) < 1e-6, `Kąt końcowy musi wynosić ${dir}*2π`);
+    assert.equal(end.legTuck, 0);
+    assert.equal(end.weaponTuck, 0);
+    assert.equal(end.hipDropY, 0);
+    assert.equal(end.torsoCurl, 0);
+    assert.equal(end.headTuckPitch, 0);
+
+    posesByDir[dir] = captured;
+    resetPlayerRollState(p);
+  }
+
+  // Dokladna lustrzana symetria miedzy rollDir = +1 i rollDir = -1
+  for (let i = 0; i < samples.length; i++) {
+    const pos = posesByDir[1][i];
+    const neg = posesByDir[-1][i];
+    assert.ok(Math.abs(pos.angle + neg.angle) < 1e-9, `Symetria angle dla t=${samples[i]}`);
+    assert.ok(Math.abs(pos.hipBackOffsetX + neg.hipBackOffsetX) < 1e-9, `Symetria hipBackOffsetX dla t=${samples[i]}`);
+    assert.ok(Math.abs(pos.frontFootOffsetX + neg.frontFootOffsetX) < 1e-9, `Symetria frontFootOffsetX dla t=${samples[i]}`);
+    assert.ok(Math.abs(pos.backFootOffsetX + neg.backFootOffsetX) < 1e-9, `Symetria backFootOffsetX dla t=${samples[i]}`);
+    assert.equal(pos.hipDropY, neg.hipDropY);
+    assert.equal(pos.legTuck, neg.legTuck);
+    assert.equal(pos.weaponTuck, neg.weaponTuck);
+    assert.equal(pos.headTuckPitch, neg.headTuckPitch);
+    assert.equal(pos.pivotOffsetY, neg.pivotOffsetY);
+  }
+}
+
+console.log('[PASS] test-roll-and-action-button: przewrot (5 faz IK, symetria +-1, blokada facing, bez i-frames, sufit, cooldown), latajacy Spartan Kick i 4 gesty przycisku akcji OK.');
