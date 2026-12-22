@@ -204,39 +204,105 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
       }
     }
   } else if (isAngel || isObsidian) {
-    // Subtelne piora / iskry unoszace sie ze skrzydel w przymierzalni
-    const count = 12;
+    // Rozchodzacy sie pierscien powiewu zsynchronizowany z rytmem machniec skrzydel
+    const ringP = (nowSec * 1.15) % 1;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (1 - ringP) * 0.45;
+    ctx.strokeStyle = isAngel ? '#f5c451' : '#ff5c18';
+    ctx.lineWidth = 1.8 - ringP * 1.0;
+    ctx.beginPath();
+    ctx.ellipse(pivotX - 10, floorY - 6, (22 + ringP * 38) * Math.min(1.25, scale * 0.65), 5 + ringP * 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Charakterystyczne czasteczki skrzydel: piora + gwiazdki swiatla vs igly plazmy + odlamki obsydianu
+    const count = 16;
     for (let i = 0; i < count; i++) {
       const e = PREVIEW_PARTICLES[i];
-      const p = (nowSec * (e.speed * 0.75) + e.phase) % 1;
-      const ex = pivotX - 24 * Math.min(1.4, scale * 0.7) + e.xOff * 0.7 + Math.sin(nowSec * 3.0 + i) * 7;
-      const ey = floorY - cssH * (0.18 + (1 - p) * 0.52);
-      const fade = Math.sin(p * Math.PI) * 0.78;
-      ctx.globalAlpha = fade;
+      const p = (nowSec * (e.speed * 0.8) + e.phase) % 1;
+      const ex = pivotX - 28 * Math.min(1.4, scale * 0.7) + e.xOff * 0.85 + Math.sin(nowSec * 3.4 + i) * 9;
+      const ey = floorY - cssH * (0.14 + (1 - p) * 0.58);
+      const fade = Math.sin(p * Math.PI);
+
       if (isAngel) {
-        ctx.save();
-        ctx.translate(ex, ey);
-        ctx.rotate(nowSec * 1.8 * e.rotDir + i);
-        const sz = e.size * 0.95;
-        ctx.fillStyle = (i % 3 === 0) ? '#f5c451' : '#f8f5eb';
-        ctx.beginPath();
-        ctx.moveTo(-sz * 1.3, 0);
-        ctx.quadraticCurveTo(0, -sz * 0.5, sz * 1.3, 0);
-        ctx.quadraticCurveTo(0, sz * 0.5, -sz * 1.3, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+        if (i % 2 === 0) {
+          // Kolyszace sie pioro ze stosina
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = fade * 0.92;
+          ctx.save();
+          ctx.translate(ex, ey);
+          ctx.rotate(Math.sin(nowSec * 5.2 + i) * 0.65);
+          const sz = e.size * 1.15;
+          ctx.fillStyle = (i % 4 === 0) ? '#f5c451' : '#faf6ec';
+          ctx.strokeStyle = '#222733';
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(-sz * 1.35, 0.2);
+          ctx.quadraticCurveTo(0, -sz * 0.62, sz * 1.35, -0.2);
+          ctx.quadraticCurveTo(0, sz * 0.55, -sz * 1.35, 0.2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // 4-ramienna iskra swiatla
+          ctx.globalCompositeOperation = 'lighter';
+          const twinkle = 0.65 + 0.35 * Math.sin(nowSec * 14 + i);
+          const sz = e.size * 0.85 * twinkle;
+          ctx.globalAlpha = fade * 0.9;
+          ctx.fillStyle = (i % 3 === 0) ? '#fffbeb' : '#f5c451';
+          ctx.beginPath();
+          ctx.moveTo(ex, ey - sz * 1.4);
+          ctx.lineTo(ex + sz * 0.35, ey - sz * 0.35);
+          ctx.lineTo(ex + sz * 1.4, ey);
+          ctx.lineTo(ex + sz * 0.35, ey + sz * 0.35);
+          ctx.lineTo(ex, ey + sz * 1.4);
+          ctx.lineTo(ex - sz * 0.35, ey + sz * 0.35);
+          ctx.lineTo(ex - sz * 1.4, ey);
+          ctx.lineTo(ex - sz * 0.35, ey - sz * 0.35);
+          ctx.closePath();
+          ctx.fill();
+        }
       } else {
-        ctx.globalCompositeOperation = 'lighter';
-        const sz = e.size * 0.72;
-        ctx.fillStyle = (i % 2 === 0) ? '#facc15' : '#ff6a00';
-        ctx.beginPath();
-        ctx.moveTo(ex, ey - sz * 1.3);
-        ctx.lineTo(ex + sz * 0.55, ey);
-        ctx.lineTo(ex, ey + sz * 1.3);
-        ctx.lineTo(ex - sz * 0.55, ey);
-        ctx.closePath();
-        ctx.fill();
+        if (i % 3 === 0) {
+          // Wirujacy odlamek obsydianu z bursztynowa krawedzia
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = fade * 0.9;
+          ctx.save();
+          ctx.translate(ex, ey);
+          ctx.rotate(nowSec * 3.8 * e.rotDir + i);
+          const sz = e.size * 0.95;
+          ctx.fillStyle = '#161b26';
+          ctx.strokeStyle = '#ff8a00';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(-sz, -sz * 0.35);
+          ctx.lineTo(sz * 0.2, -sz * 0.65);
+          ctx.lineTo(sz, sz * 0.15);
+          ctx.lineTo(-sz * 0.3, sz * 0.65);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // Smuga stopionej plazmy skierowana w dol-lewo
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = fade * 0.92;
+          ctx.save();
+          ctx.translate(ex, ey);
+          ctx.rotate(2.35);
+          const len = e.size * 1.9;
+          ctx.fillStyle = (i % 2 === 0) ? '#ff5c18' : '#facc15';
+          ctx.beginPath();
+          ctx.moveTo(len, 0);
+          ctx.lineTo(-len * 0.8, -1.5);
+          ctx.lineTo(-len, 0);
+          ctx.lineTo(-len * 0.8, 1.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       }
     }
   } else if (isHermes) {
@@ -309,6 +375,8 @@ function drawPreviewFrame(canvas, item) {
   dummy.onGround = !isWingItem;
   dummy.isJumping = isWingItem;
   dummy.isJetpacking = isWingItem;
+  dummy.vy = isWingItem ? (Math.cos(nowSec * 3.8) * 2.2 - 1.2) : 0;
+  dummy.vx = isHermes ? 3.2 : 0;
   dummy.hasJetpack = !isHermes;
   dummy.hasRocketBoots = isHermes;
   dummy.equipment.jetpack = !isHermes;

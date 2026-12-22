@@ -10,6 +10,11 @@ import { getJetpackFlamePalette } from '../player/jetpack.js';
 import { getJetpackNozzlePos } from '../player/limbs/equipment.js';
 import { playSound } from '../audio/index.js';
 import { triggerSquash, PLAYER_FEEDBACK_CONFIG } from '../player/feedback.js';
+import {
+  resolveEntityCosmetics,
+  emitWingFlightBurst,
+  emitWingGroundWash
+} from '../player/renderer/legendaryCosmetics.js';
 
 const AFTERIMAGE_POOL_SIZE = 6;
 export const RAPTOR_JUKE_FUEL_COST = 28;
@@ -163,13 +168,20 @@ export function triggerRaptorAirJuke(player, dirX, dirY, isHost = true) {
   triggerScreenShake(isLocalHuman ? 3.8 : 0.6);
 
   const nozzle = getJetpackNozzlePos(player);
-  const colors = getRaptorFlameColors(player, isHost);
+  const wingSkin = resolveEntityCosmetics(player).jetpackSkin;
   const exhaustAngle = Math.atan2(-dy, -dx);
-  spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, 18, colors, player.vx, player.vy, exhaustAngle, null, true);
-
   const floorY = findNearestFloorBelow(player, 95);
-  if (floorY !== null) {
-    spawnJetpackGroundWash(player.x + (player.w || 24) * 0.5, floorY, 1.45, colors);
+  if (wingSkin) {
+    emitWingFlightBurst(player, wingSkin, 'juke', exhaustAngle);
+    if (floorY !== null) {
+      emitWingGroundWash(player.x + (player.w || 24) * 0.5, floorY, wingSkin, 1.45);
+    }
+  } else {
+    const colors = getRaptorFlameColors(player, isHost);
+    spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, 18, colors, player.vx, player.vy, exhaustAngle, null, true);
+    if (floorY !== null) {
+      spawnJetpackGroundWash(player.x + (player.w || 24) * 0.5, floorY, 1.45, colors);
+    }
   }
 
   const cx = player.x + (player.w || 24) * 0.5;
@@ -279,20 +291,28 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
 
   const myJetColors = getRaptorFlameColors(player, isHost);
   const nozzlePre = getJetpackNozzlePos(player);
+  const wingSkin = resolveEntityCosmetics(player).jetpackSkin;
 
   // Ignition Snap (zryw zaplonu przez pierwsze 6 klatek po odpaleniu ciagu)
   if (!rf.wasJetpacking && rf.ignitionCooldown <= 0) {
     rf.ignitionTimer = 6;
     rf.ignitionCooldown = 28;
     triggerSquash(player, PLAYER_FEEDBACK_CONFIG.JETPACK_IGNITE_STRETCH);
-    spawnJetpackSparks(nozzlePre.x, nozzlePre.y, player.facing || 1, 8, myJetColors, player.vx, player.vy, nozzlePre.angle, null, true);
     const cx = player.x + (player.w || 24) * 0.5;
     const cy = player.y + (player.h || 70) * 0.5;
-    playSound('rocket_boots_dash', { x: cx, y: cy, pitch: 1.48, gainScale: 0.32, cooldownMs: 260 });
     const floorY = findNearestFloorBelow(player, 95, platforms, getPlatformSurfaceY);
-    if (floorY !== null) {
-      spawnJetpackGroundWash(cx, floorY, 1.25, myJetColors);
+    if (wingSkin) {
+      emitWingFlightBurst(player, wingSkin, 'ignite', nozzlePre.angle);
+      if (floorY !== null) {
+        emitWingGroundWash(cx, floorY, wingSkin, 1.25);
+      }
+    } else {
+      spawnJetpackSparks(nozzlePre.x, nozzlePre.y, player.facing || 1, 8, myJetColors, player.vx, player.vy, nozzlePre.angle, null, true);
+      if (floorY !== null) {
+        spawnJetpackGroundWash(cx, floorY, 1.25, myJetColors);
+      }
     }
+    playSound('rocket_boots_dash', { x: cx, y: cy, pitch: 1.48, gainScale: 0.32, cooldownMs: 260 });
   }
   rf.wasJetpacking = true;
 
@@ -421,12 +441,18 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
 
   const nozzle = getJetpackNozzlePos(player);
   const isBoostFrame = rf.ignitionTimer > 0;
-  spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, sparkCount, myJetColors, player.vx, player.vy, nozzle.angle, null, isBoostFrame);
-
-  // Ground Wash przy niskim locie nad platforma/ziemia
   const floorY = findNearestFloorBelow(player, 95, platforms, getPlatformSurfaceY);
-  if (floorY !== null && Math.random() < (isBoostFrame ? 0.9 : 0.45)) {
-    spawnJetpackGroundWash(player.x + (player.w || 24) * 0.5, floorY, player.jetpackPower || 1.0, myJetColors);
+  if (wingSkin) {
+    emitWingFlightBurst(player, wingSkin, 'thrust', nozzle.angle);
+    if (floorY !== null && Math.random() < (isBoostFrame ? 0.65 : 0.25)) {
+      emitWingGroundWash(player.x + (player.w || 24) * 0.5, floorY, wingSkin, player.jetpackPower || 1.0);
+    }
+  } else {
+    spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, sparkCount, myJetColors, player.vx, player.vy, nozzle.angle, null, isBoostFrame);
+    // Ground Wash przy niskim locie nad platforma/ziemia
+    if (floorY !== null && Math.random() < (isBoostFrame ? 0.9 : 0.45)) {
+      spawnJetpackGroundWash(player.x + (player.w || 24) * 0.5, floorY, player.jetpackPower || 1.0, myJetColors);
+    }
   }
 }
 
@@ -478,9 +504,14 @@ export function updateRaptorFlightTimers(player) {
     rf.nozzleAngleOffset += (targetOffset - rf.nozzleAngleOffset) * 0.35;
 
     const nozzle = getJetpackNozzlePos(player);
-    const colors = getRaptorFlameColors(player, true);
+    const wingSkin = resolveEntityCosmetics(player).jetpackSkin;
     const exhaustAngle = Math.atan2(-rf.jukeDirY, -rf.jukeDirX);
-    spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, 2, colors, player.vx, player.vy, exhaustAngle, null, true);
+    if (wingSkin) {
+      emitWingFlightBurst(player, wingSkin, 'turbo_stream', exhaustAngle);
+    } else {
+      const colors = getRaptorFlameColors(player, true);
+      spawnJetpackSparks(nozzle.x, nozzle.y, player.facing || 1, 2, colors, player.vx, player.vy, exhaustAngle, null, true);
+    }
 
     rf.jukeTimer--;
     if (rf.jukeTimer <= 0) {
@@ -509,7 +540,12 @@ export function drawJetpackJukeAfterimages(ctx, player) {
   }
   if (!hasAny) return;
 
-  const flameCol = player.customVisuals?.jetpackColor || (player.team === 'ORANGE' ? '#f97316' : '#00e5ff');
+  const wingSkin = resolveEntityCosmetics(player).jetpackSkin;
+  const flameCol = wingSkin === 'angel_wings'
+    ? '#eab308'
+    : (wingSkin === 'obsidian_cyber_wings'
+      ? '#f97316'
+      : (player.customVisuals?.jetpackColor || (player.team === 'ORANGE' ? '#f97316' : '#00e5ff')));
   const pal = getJetpackFlamePalette(flameCol);
 
   ctx.save();

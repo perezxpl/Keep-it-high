@@ -7,6 +7,7 @@
 
 import { CONFIG } from '../config.js';
 import { spawnJetpackSparks } from '../world.js';
+import { resolveEntityCosmetics, emitWingFlightBurst } from './renderer/legendaryCosmetics.js';
 import { ensureRaptorFlightState, hasJetpackEquipped } from '../classes/aero.js';
 import { getJetpackNozzlePos } from './limbs/equipment.js';
 import { playSound } from '../audio/index.js';
@@ -234,24 +235,29 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   p.turboIntensity = Math.min(1, prevInt + TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_UP * scale);
 
   const nozzlePre = getJetpackNozzlePos(p);
+  const wingSkin = resolveEntityCosmetics(p).jetpackSkin;
   if (!wasTurbo) {
     if (!((p.turboIgnitionCooldown || 0) > 0)) {
       p.turboIgnitionTimer = TURBO_FLIGHT_CONFIG.IGNITION_FRAMES;
       p.turboIgnitionCooldown = TURBO_FLIGHT_CONFIG.IGNITION_COOLDOWN_FRAMES;
     }
     triggerSquash(p, PLAYER_FEEDBACK_CONFIG.JETPACK_IGNITE_STRETCH);
-    spawnJetpackSparks(
-      nozzlePre.x,
-      nozzlePre.y,
-      p.facing || 1,
-      10,
-      TURBO_FLIGHT_CONFIG.TURBO_PARTICLE_COLORS,
-      p.vx || 0,
-      p.vy || 0,
-      nozzlePre.angle,
-      null,
-      true
-    );
+    if (wingSkin) {
+      emitWingFlightBurst(p, wingSkin, 'turbo_ignite', nozzlePre.angle);
+    } else {
+      spawnJetpackSparks(
+        nozzlePre.x,
+        nozzlePre.y,
+        p.facing || 1,
+        10,
+        TURBO_FLIGHT_CONFIG.TURBO_PARTICLE_COLORS,
+        p.vx || 0,
+        p.vy || 0,
+        nozzlePre.angle,
+        null,
+        true
+      );
+    }
     const cx = p.x + (p.w || 24) * 0.5;
     const cy = p.y + (p.h || 70) * 0.5;
     playSound('rocket_boots_dash', { x: cx, y: cy, pitch: 1.56, gainScale: 0.36, cooldownMs: 260 });
@@ -408,18 +414,22 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   }
 
   const nozzle = getJetpackNozzlePos(p);
-  spawnJetpackSparks(
-    nozzle.x,
-    nozzle.y,
-    p.facing || 1,
-    5,
-    TURBO_FLIGHT_CONFIG.TURBO_PARTICLE_COLORS,
-    p.vx,
-    nextVy,
-    nozzle.angle,
-    null,
-    true
-  );
+  if (wingSkin) {
+    emitWingFlightBurst(p, wingSkin, 'turbo_stream', nozzle.angle);
+  } else {
+    spawnJetpackSparks(
+      nozzle.x,
+      nozzle.y,
+      p.facing || 1,
+      5,
+      TURBO_FLIGHT_CONFIG.TURBO_PARTICLE_COLORS,
+      p.vx,
+      nextVy,
+      nozzle.angle,
+      null,
+      true
+    );
+  }
 
   return true;
 }
