@@ -265,11 +265,14 @@ export function resolveBasePoseTargets(
 
     rawFootFrontTargetX = hipX + rollPose.frontFootOffsetX;
     rawFootFrontTargetY = frontGroundClampY;
-    rawFootFrontAnkle = (rollPose.phase === 1 ? -0.25 : lerp(0.12, 0.42, tuck)) * fDir;
+    // W DIVE lekko obciagniete stopy (plantarflexja) wzdluz piszczeli, bez sterczenia do gory
+    rawFootFrontAnkle = (isDiveStage ? 0.46 : lerp(0.06, 0.34, tuck)) * fDir;
+    rawFootFrontToeBend = 0;
 
     rawFootBackTargetX = hipX + rollPose.backFootOffsetX;
     rawFootBackTargetY = backGroundClampY;
-    rawFootBackAnkle = (rollPose.phase === 1 ? -0.38 : lerp(-0.10, 0.36, tuck)) * fDir;
+    rawFootBackAnkle = (isDiveStage ? 0.56 : lerp(0.04, 0.38, tuck)) * fDir;
+    rawFootBackToeBend = 0;
 
     // Zlozone ramiona przy zebrach (baza przed ewentualnym docisnieciem broni)
     rawFrontSwing = lerp(0.22, 0.92, tuck);

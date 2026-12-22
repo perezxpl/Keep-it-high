@@ -276,7 +276,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
   const rf = p.raptorFlight;
   const isJuking = !!(rf && rf.jukeTimer > 0);
   const isIgniting = !!(rf && rf.ignitionTimer > 0);
-  const isFiring = !!p.isJetpacking || isJuking;
+  const isFiring = !p.isRolling && (!!p.isJetpacking || isJuking);
   const nozzleAngle = Math.PI / 2 + (rf?.nozzleAngleOffset || 0);
   const plumePower = isJuking ? 1.2 : (p.jetpackPower || 1.0);
   const plumeOpts = { dynamicRaptor: true, boost: isJuking || isIgniting, jukeBoost: isJuking };

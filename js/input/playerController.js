@@ -261,7 +261,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   }
 
   // GADZET MOBILNOSCI (ODPIETY DOMYSLNIE): Buty odrzutowe (Rocket Boots) za flaga ekwipunku
-  if (hasRocketBootsEquipped(player)) {
+  if (!isRollBlocking && hasRocketBootsEquipped(player)) {
     updateStrikerBootsInput(player, keys, leftStick, gamepadState);
   }
 
@@ -273,7 +273,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, nowMs, networkState.isHost);
   }
-  const isFlightActive = hasJetpack && (isKeyFlight || isTouchFlight) && !player.isDead && (player.jetFuel > 0) && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  const isFlightActive = !isRollBlocking && hasJetpack && (isKeyFlight || isTouchFlight) && !player.isDead && (player.jetFuel > 0) && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
   if (hasJetpack) {
     applyRaptorJetpackThrust(player, {
       isFlightActive,
@@ -309,6 +309,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   const isTouchJumpHeld = !!(isTouchDevice && leftStick && leftStick.active && leftStick.axisY < MOVEMENT_FEEL_CONFIG.TOUCH_JUMP_HOLD_AXIS_Y);
   const isJumpHeld = isPcJumpHeld || isGpJumpHeld || isTouchJumpHeld;
   const canCutJump = !player.isDead &&
+    !isRollBlocking &&
     !player.isJetpacking &&
     !isFlightActive &&
     !player.jetpackUsedInAir &&

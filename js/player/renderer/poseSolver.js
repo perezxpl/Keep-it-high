@@ -74,6 +74,14 @@ export function smoothAndFinalizePose(
     if (p.jumpTakeoffTimer > 0) {
       footBlend = 0.85;
       armBlend = 0.55;
+    } else if (p.isRolling) {
+      const rollPose = getRollPoseTransform(p);
+      if (rollPose.stage === 'DIVE') {
+        footBlend = 0.58;
+      } else {
+        footBlend = lerp(0.60, 0.88, Math.max(0, Math.min(1, rollPose.legTuck || 0)));
+      }
+      armBlend = 0.92;
     } else if (!isGrounded && p.vy > 0.8) {
       footBlend = 0.45;
     } else if (isGrounded && p.isJumpCharging && speed < 0.8) {
@@ -88,9 +96,6 @@ export function smoothAndFinalizePose(
     } else if (p.staggerTimer > 0) {
       footBlend = 0.85;
       armBlend = 0.85;
-    } else if (p.isRolling) {
-      footBlend = 0.94;
-      armBlend = 0.96;
     } else if (p.isProne) {
       footBlend = 0.55;
       armBlend = 0.45;

@@ -48,6 +48,48 @@ function segProgress(t, t0, t1) {
   return clamp01((t - t0) / Math.max(0.0001, t1 - t0));
 }
 
+function getRollGroundSlope(p) {
+  if (!p) return 0;
+  let slope = 0;
+  if (Number.isFinite(p.groundSlope)) {
+    slope = p.groundSlope;
+  } else if (Number.isFinite(p.groundSlopeAngle)) {
+    slope = Math.tan(p.groundSlopeAngle);
+  }
+  return Math.max(-0.72, Math.min(0.72, slope));
+}
+
+function clearRollEntryPose(p) {
+  p._rollHasEntryPose = false;
+  p._rollEntryAngle = 0;
+  p._rollEntryHipDrop = 0;
+  p._rollEntryHipBack = 0;
+  p._rollEntryLegTuck = 0;
+  p._rollEntryTorsoCurl = 0;
+  p._rollEntryHeadPitch = 0;
+  p._rollEntryHeadOffsetY = 0;
+  p._rollEntryWeaponTuck = 0;
+  p._rollEntryPivotOffsetY = 18.0;
+  p._rollEntryFrontFootX = 0;
+  p._rollEntryFrontFootY = 44;
+  p._rollEntryBackFootX = 0;
+  p._rollEntryBackFootY = 46;
+}
+
+function suppressJetpackDuringRoll(p) {
+  p.isJetpacking = false;
+  p.jetpackPower = 0;
+  p.turboFlightHold = false;
+  if (p.raptorFlight) {
+    p.raptorFlight.wasJetpacking = false;
+    p.raptorFlight.ignitionTimer = 0;
+    p.raptorFlight.jukeTimer = 0;
+    p.raptorFlight.jukeSpeed = 0;
+    p.raptorFlight.isBraking = false;
+    p.raptorFlight.horizControlledThisFrame = false;
+  }
+}
+
 /**
  * Inicjalizuje lub zeruje stan przewrotu na encji postaci.
  * @param {Object} p
@@ -78,6 +120,11 @@ export function resetPlayerRollState(p) {
   p._rollShoulderPuffDone = false;
   p._rollDiveAirborne = false;
   p._rollStartedOnGround = false;
+  p._rollDiveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
+  p._rollDiveInitVy = ROLL_CONFIG.DIVE_HOP_VY;
+  p._rollDiveApexReached = false;
+  p._rollDiveDescendFrames = 0;
+  clearRollEntryPose(p);
 }
 
 /**
@@ -145,6 +192,7 @@ export function startPlayerRoll(p, preferredDir = 0, opts = {}) {
   p.isJumpCharging = false;
   p.jumpChargePower = 0;
   p.sprintDuration = 0;
+  suppressJetpackDuringRoll(p);
 
   p.rollPrevHeight = oldHeight;
   p.isRolling = true;
@@ -157,6 +205,9 @@ export function startPlayerRoll(p, preferredDir = 0, opts = {}) {
   p.rollProgress = 0;
   p._rollMidPuffDone = false;
   p._rollShoulderPuffDone = false;
+  p._rollDiveApexReached = false;
+  p._rollDiveDescendFrames = 0;
+  clearRollEntryPose(p);
 
   p.h = rollH;
   p.height = rollH;
@@ -169,19 +220,37 @@ export function startPlayerRoll(p, preferredDir = 0, opts = {}) {
   p.yaw = rollDir < 0 ? Math.PI : 0;
 
   if (!ceilingBlocked) {
-    // Etap 1: sprezysty szczupak w locie
+    // Etap 1: sprezysty szczupak w locie z adaptacja do nachylenia zbocza
+    const localSlope = getRollGroundSlope(p) * rollDir; // > 0 z gorki, < 0 pod gore
+    let diveHopVy = ROLL_CONFIG.DIVE_HOP_VY;
+    let diveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
+    if (localSlope > 0.04) {
+      const downhill = Math.min(0.65, localSlope - 0.04);
+      const hopScale = Math.max(0.32, 1.0 - downhill * 1.32);
+      diveHopVy = ROLL_CONFIG.DIVE_HOP_VY * hopScale;
+      diveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY + downhill * 0.36;
+    } else if (localSlope < -0.04) {
+      const uphill = Math.min(0.65, -localSlope - 0.04);
+      diveHopVy = ROLL_CONFIG.DIVE_HOP_VY - uphill * 0.90;
+      diveExtraGravity = Math.max(0.18, ROLL_CONFIG.DIVE_EXTRA_GRAVITY - uphill * 0.14);
+    }
+
     p.rollStage = 'DIVE';
     p._rollStartedOnGround = false;
+    p._rollDiveInitVy = diveHopVy;
+    p._rollDiveExtraGravity = diveExtraGravity;
     p.vx = rollDir * ROLL_CONFIG.INITIAL_SPEED;
     p.airVx = p.vx;
     p.y -= 2; // Mikro-oderwanie chroni przed natychmiastowym przyklejeniem do zbocza
-    p.vy = ROLL_CONFIG.DIVE_HOP_VY;
+    p.vy = diveHopVy;
     p.onGround = false;
     p._rollDiveAirborne = true;
   } else {
     // Pod niskim sufitem: od razu etap 'ROLL' bez wybicia w gore
     p.rollStage = 'ROLL';
     p._rollStartedOnGround = true;
+    p._rollDiveInitVy = 0;
+    p._rollDiveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
     p.rollProgress = 0.28;
     p.vx = rollDir * ROLL_CONFIG.ROLL_START_SPEED;
     p.airVx = p.vx;
@@ -229,6 +298,11 @@ function finishPlayerRoll(p, canStandUpFn, opts = {}, isCliffAbort = false) {
   p._rollShoulderPuffDone = false;
   p._rollDiveAirborne = false;
   p._rollStartedOnGround = false;
+  p._rollDiveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
+  p._rollDiveInitVy = ROLL_CONFIG.DIVE_HOP_VY;
+  p._rollDiveApexReached = false;
+  p._rollDiveDescendFrames = 0;
+  clearRollEntryPose(p);
 
   if (blockedByCeiling) {
     p.isCrouching = true;
@@ -283,7 +357,8 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
   const puffFn = opts.spawnGroundPuffFn || spawnGroundPuff;
   p.rollStageFrames = (p.rollStageFrames || 0) + 1;
 
-  // Twarda blokada kierunku patrzenia przez caly przewrot (brak odwracania pod kursorem)
+  // Twarda blokada kierunku patrzenia i jetpacka przez caly przewrot
+  suppressJetpackDuringRoll(p);
   p.facing = rollDir;
   p.facingDir = rollDir;
   p.yaw = rollDir < 0 ? Math.PI : 0;
@@ -294,6 +369,22 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
   if (p.rollStage === 'DIVE') {
     // Przejscie 'DIVE' -> 'ROLL' wylacznie po faktycznym kontakcie z podlozem (po min. 2 klatkach)
     if (p.onGround && p.rollStageFrames >= 2) {
+      const entryPose = getRollPoseTransform(p);
+      p._rollHasEntryPose = true;
+      p._rollEntryAngle = Math.abs(entryPose.angleDeg);
+      p._rollEntryHipDrop = entryPose.hipDropY;
+      p._rollEntryHipBack = entryPose.hipBackOffsetX * rollDir;
+      p._rollEntryLegTuck = entryPose.legTuck;
+      p._rollEntryTorsoCurl = entryPose.torsoCurl;
+      p._rollEntryHeadPitch = entryPose.headTuckPitch;
+      p._rollEntryHeadOffsetY = entryPose.headOffsetY;
+      p._rollEntryWeaponTuck = entryPose.weaponTuck;
+      p._rollEntryPivotOffsetY = entryPose.pivotOffsetY;
+      p._rollEntryFrontFootX = entryPose.frontFootOffsetX * rollDir;
+      p._rollEntryFrontFootY = entryPose.frontFootOffsetY;
+      p._rollEntryBackFootX = entryPose.backFootOffsetX * rollDir;
+      p._rollEntryBackFootY = entryPose.backFootOffsetY;
+
       p.rollStage = 'ROLL';
       p.rollStageFrames = 0;
       p._rollDiveAirborne = false;
@@ -320,14 +411,35 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
       return;
     }
 
-    // Dodatkowa grawitacja wylacznie w etapie 'DIVE' -> krotki, sprezysty luk ~10-12 klatek
-    p.vy = (p.vy || 0) + ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
+    // Dodatkowa grawitacja wylacznie w etapie 'DIVE' (adaptowana do zbocza)
+    const extraGrav = Number.isFinite(p._rollDiveExtraGravity)
+      ? p._rollDiveExtraGravity
+      : ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
+    p.vy = (p.vy || 0) + extraGrav;
     const hitWallStop = (p.rollStageFrames > 3) && Math.abs(p.vx || 0) < 0.25;
     if (!hitWallStop) {
       p.vx = rollDir * ROLL_CONFIG.INITIAL_SPEED;
       p.airVx = p.vx;
     }
-    const diveT = clamp01(p.rollStageFrames / ROLL_CONFIG.DIVE_POSE_FRAMES);
+
+    const initVyAbs = Math.max(1.2, Math.abs(p._rollDiveInitVy || ROLL_CONFIG.DIVE_HOP_VY));
+    const estEffGrav = 0.38 + extraGrav;
+    const estAscentFrames = Math.max(2, initVyAbs / estEffGrav);
+    const prevDiveT = clamp01((p.rollProgress || 0) / 0.28);
+    let diveT = prevDiveT;
+
+    if ((p.vy || 0) <= 0 && !p._rollDiveApexReached) {
+      diveT = Math.max(prevDiveT, clamp01(p.rollStageFrames / estAscentFrames) * 0.58);
+    } else {
+      p._rollDiveApexReached = true;
+      p._rollDiveDescendFrames = (p._rollDiveDescendFrames || 0) + 1;
+      const estDescendFrames = Math.max(5, Math.min(11, estAscentFrames * 1.15 + 1.5));
+      const descendByFrames = clamp01(p._rollDiveDescendFrames / estDescendFrames);
+      const descendByVy = clamp01((p.vy || 0) / Math.max(3.2, initVyAbs + 0.8));
+      const descendT = clamp01(descendByFrames * 0.65 + descendByVy * 0.35);
+      diveT = Math.max(prevDiveT, 0.58 + descendT * 0.42);
+    }
+
     p.rollProgress = diveT * 0.28;
     p.rollTimer = Math.max(1, ROLL_CONFIG.GROUND_ROLL_FRAMES + Math.max(0, ROLL_CONFIG.DIVE_POSE_FRAMES - p.rollStageFrames));
     return;
@@ -444,74 +556,90 @@ export function getRollPoseTransform(p) {
   let rollBlend = 1.0;
 
   if (stage === 'DIVE') {
-    // Etap 1: czysta pozioma poza szczupaka (angle ograniczony do 0..75 deg!)
+    // Etap 1: oplywowy szczupak (0..0.58: wyprostowany lot bez "skorpiona",
+    // 0.58..1.00: faza przygotowania barku do wejscia w obrot na ziemi)
     phase = 1;
     const diveT = clamp01(p.rollProgress !== undefined ? (p.rollProgress / 0.28) : ((p.rollStageFrames || 0) / ROLL_CONFIG.DIVE_POSE_FRAMES));
-    const uEase = smoothstep01(diveT);
-    angleDeg = lerpNum(0, 75, diveT * 0.45 + uEase * 0.55);
 
-    if (diveT <= 0.55) {
-      const uRise = smoothstep01(segProgress(diveT, 0.0, 0.55));
-      hipDropY = lerpNum(0, -3.0, uRise);
-      hipBack = lerpNum(0, -2.5, uRise);
+    if (diveT <= 0.58) {
+      const uLin = segProgress(diveT, 0.0, 0.58);
+      const u = smoothstep01(uLin);
+      angleDeg = lerpNum(0, 62, uLin * 0.40 + u * 0.60);
+      hipDropY = lerpNum(0, -2.0, u);
+      hipBack = lerpNum(0, -3.0, u);
+      legTuck = 0.0;
+      torsoCurl = lerpNum(0.0, 0.22, u);
+      headTuckPitch = lerpNum(0.0, 0.45, u);
+      headOffsetY = lerpNum(0.0, 1.2, u);
+      weaponTuck = lerpNum(0.0, 0.85, u);
+      pivotOffsetY = lerpNum(20.0, 18.8, u);
+      // Stopy nisko pod biodrami (~85-95% wyprostu nog): po obrocie 62 deg tworza oplywowa linie za tlowiem
+      frontFootX = lerpNum(4.0, -8.5, u);
+      frontFootY = lerpNum(44.0, 46.4, u);
+      backFootX = lerpNum(-6.0, -16.0, u);
+      backFootY = lerpNum(46.0, 48.0, u);
+      rollBlend = lerpNum(0.40, 0.88, u);
     } else {
-      const uDrop = smoothstep01(segProgress(diveT, 0.55, 1.0));
-      hipDropY = lerpNum(-3.0, 4.0, uDrop);
-      hipBack = lerpNum(-2.5, -5.0, uDrop);
+      const uLin = segProgress(diveT, 0.58, 1.0);
+      const u = smoothstep01(uLin);
+      angleDeg = lerpNum(62, 88, uLin * 0.45 + u * 0.55);
+      hipDropY = lerpNum(-2.0, 12.0, u);
+      hipBack = lerpNum(-3.0, -6.0, u);
+      legTuck = lerpNum(0.0, 0.28, u);
+      torsoCurl = lerpNum(0.22, 0.58, u);
+      headTuckPitch = lerpNum(0.45, 0.80, u);
+      headOffsetY = lerpNum(1.2, 2.6, u);
+      weaponTuck = lerpNum(0.85, 1.0, u);
+      pivotOffsetY = lerpNum(18.8, 17.4, u);
+      frontFootX = lerpNum(-8.5, -1.5, u);
+      frontFootY = lerpNum(46.4, 34.0, u);
+      backFootX = lerpNum(-16.0, -9.0, u);
+      backFootY = lerpNum(48.0, 37.5, u);
+      rollBlend = lerpNum(0.88, 1.0, u);
     }
-
-    legTuck = lerpNum(0.0, 0.14, uEase);
-    torsoCurl = lerpNum(0.0, 0.35, uEase);
-    headTuckPitch = lerpNum(0.0, 0.55, uEase);
-    headOffsetY = lerpNum(0.0, 1.8, uEase);
-    weaponTuck = lerpNum(0.0, 1.0, smoothstep01(segProgress(diveT, 0.0, 0.78)));
-    pivotOffsetY = lerpNum(20.0, 18.0, uEase);
-    frontFootX = lerpNum(6, -13, uEase);
-    frontFootY = lerpNum(32, 23, uEase);
-    backFootX = lerpNum(-10, -28, uEase);
-    backFootY = lerpNum(34, 19, uEase);
-    rollBlend = lerpNum(0.35, 1.0, uEase);
   } else {
     // Etap 2: 'ROLL' - przetoczenie wylacznie na ziemi (groundT: 0 -> 1)
     const groundT = clamp01(((p.rollProgress !== undefined ? p.rollProgress : 0.28) - 0.28) / 0.72);
-    const startAngle = p._rollStartedOnGround ? 0 : 75;
-    const startHipDrop = p._rollStartedOnGround ? 0 : 4;
-    const startHipBack = p._rollStartedOnGround ? 0 : -5.0;
-    const startLegTuck = p._rollStartedOnGround ? 0 : 0.14;
-    const startTorsoCurl = p._rollStartedOnGround ? 0 : 0.35;
-    const startHeadPitch = p._rollStartedOnGround ? 0 : 0.55;
-    const startHeadOff = p._rollStartedOnGround ? 0 : 1.8;
-    const startWeaponTuck = p._rollStartedOnGround ? 0 : 1.0;
-    const startFrontX = p._rollStartedOnGround ? 6 : -12;
-    const startFrontY = p._rollStartedOnGround ? 32 : 23;
-    const startBackX = p._rollStartedOnGround ? -8 : -26;
-    const startBackY = p._rollStartedOnGround ? 34 : 19;
+    const useEntry = Boolean(p._rollHasEntryPose && !p._rollStartedOnGround);
+    const startAngle = useEntry ? p._rollEntryAngle : (p._rollStartedOnGround ? 0 : 88);
+    const startHipDrop = useEntry ? p._rollEntryHipDrop : (p._rollStartedOnGround ? 0 : 12.0);
+    const startHipBack = useEntry ? p._rollEntryHipBack : (p._rollStartedOnGround ? 0 : -6.0);
+    const startLegTuck = useEntry ? p._rollEntryLegTuck : (p._rollStartedOnGround ? 0 : 0.28);
+    const startTorsoCurl = useEntry ? p._rollEntryTorsoCurl : (p._rollStartedOnGround ? 0 : 0.58);
+    const startHeadPitch = useEntry ? p._rollEntryHeadPitch : (p._rollStartedOnGround ? 0 : 0.80);
+    const startHeadOff = useEntry ? p._rollEntryHeadOffsetY : (p._rollStartedOnGround ? 0 : 2.6);
+    const startWeaponTuck = useEntry ? p._rollEntryWeaponTuck : (p._rollStartedOnGround ? 0 : 1.0);
+    const startPivotY = useEntry ? p._rollEntryPivotOffsetY : (p._rollStartedOnGround ? 20.0 : 17.4);
+    const startFrontX = useEntry ? p._rollEntryFrontFootX : (p._rollStartedOnGround ? 4.0 : -1.5);
+    const startFrontY = useEntry ? p._rollEntryFrontFootY : (p._rollStartedOnGround ? 44.0 : 34.0);
+    const startBackX = useEntry ? p._rollEntryBackFootX : (p._rollStartedOnGround ? -6.0 : -9.0);
+    const startBackY = useEntry ? p._rollEntryBackFootY : (p._rollStartedOnGround ? 46.0 : 37.5);
 
-    if (groundT <= 0.25) {
-      // Podfaza 2: wejscie barkiem i ciasne zwinięcie w kulke
+    if (groundT <= 0.34) {
+      // Podfaza 2: plynne C0/C1 wejscie barkiem i zwinięcie w kulke (~7-8 klatek)
       phase = 2;
-      const uLin = segProgress(groundT, 0.0, 0.25);
+      const uLin = segProgress(groundT, 0.0, 0.34);
       const u = smoothstep01(uLin);
-      angleDeg = lerpNum(startAngle, 190, uLin * 0.65 + u * 0.35);
+      angleDeg = lerpNum(startAngle, 195, uLin * 0.45 + u * 0.55);
       hipDropY = lerpNum(startHipDrop, 36.0, u);
       hipBack = lerpNum(startHipBack, -10.5, u);
-      legTuck = lerpNum(startLegTuck, 1.0, smoothstep01(segProgress(groundT, 0.0, 0.18)));
+      legTuck = lerpNum(startLegTuck, 1.0, u);
       torsoCurl = lerpNum(startTorsoCurl, 1.22, u);
       headTuckPitch = lerpNum(startHeadPitch, 0.92, u);
       headOffsetY = lerpNum(startHeadOff, 4.6, u);
-      weaponTuck = lerpNum(startWeaponTuck, 1.0, smoothstep01(segProgress(groundT, 0.0, 0.12)));
-      pivotOffsetY = lerpNum(18.0, 15.5, u);
+      weaponTuck = lerpNum(startWeaponTuck, 1.0, smoothstep01(segProgress(groundT, 0.0, 0.16)));
+      pivotOffsetY = lerpNum(startPivotY, 15.5, u);
       frontFootX = lerpNum(startFrontX, 5.5, u);
       frontFootY = lerpNum(startFrontY, 8.0, u);
       backFootX = lerpNum(startBackX, 1.5, u);
       backFootY = lerpNum(startBackY, 10.5, u);
-    } else if (groundT <= 0.62) {
-      // Podfaza 3: kompaktowa kulka po ziemi (190 -> 310 deg)
+    } else if (groundT <= 0.66) {
+      // Podfaza 3: kompaktowa kulka po ziemi (195 -> 310 deg)
       phase = 3;
-      const u = segProgress(groundT, 0.25, 0.62);
+      const u = segProgress(groundT, 0.34, 0.66);
       const uEase = smoothstep01(u);
       const crest = Math.sin(u * Math.PI);
-      angleDeg = lerpNum(190, 310, u * 0.80 + uEase * 0.20);
+      angleDeg = lerpNum(195, 310, u * 0.80 + uEase * 0.20);
       hipDropY = 36 + crest * 1.5;
       hipBack = -10.5 - crest * 0.8;
       legTuck = 1.0;
@@ -524,10 +652,10 @@ export function getRollPoseTransform(p) {
       frontFootY = lerpNum(8.0, 9.0, u);
       backFootX = lerpNum(1.5, 2.0, u);
       backFootY = lerpNum(10.5, 11.5, u);
-    } else if (groundT <= 0.84) {
+    } else if (groundT <= 0.86) {
       // Podfaza 4: rozwijanie stop na ziemie w niski wykrok (310 -> 355 deg)
       phase = 4;
-      const uLin = segProgress(groundT, 0.62, 0.84);
+      const uLin = segProgress(groundT, 0.66, 0.86);
       const u = smoothstep01(uLin);
       angleDeg = lerpNum(310, 355, uLin * 0.45 + u * 0.55);
       hipDropY = lerpNum(36, 14, u);
@@ -545,7 +673,7 @@ export function getRollPoseTransform(p) {
     } else {
       // Podfaza 5: plynny powrot do gotowosci i oddanie broni (355 -> 360 deg)
       phase = 5;
-      const uLin = segProgress(groundT, 0.84, 1.0);
+      const uLin = segProgress(groundT, 0.86, 1.0);
       const u = smoothstep01(uLin);
       angleDeg = lerpNum(355, 360, uLin * 0.5 + u * 0.5);
       hipDropY = lerpNum(14, 0, u);

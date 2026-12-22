@@ -120,7 +120,7 @@ function findNearestFloorBelow(player, maxDist = 95, platforms = null, getSurfac
 
 export function triggerRaptorAirJuke(player, dirX, dirY, isHost = true) {
   if (!isRaptorPlayer(player)) return false;
-  if (player.isDead || player.isAcidDying || player.isCrouching || player.isProne) return false;
+  if (player.isDead || player.isAcidDying || player.isCrouching || player.isProne || player.isRolling) return false;
   if ((player.staggerTimer || 0) > 0) return false;
 
   const rf = ensureRaptorFlightState(player);
@@ -183,7 +183,7 @@ export function triggerRaptorButtonJuke(player, leftStick = null, isHost = true)
   if (!isRaptorPlayer(player)) return false;
   const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy || 0) > 0.5);
   if (!isAirborne) return false;
-  if (player.isDead || player.isAcidDying) return false;
+  if (player.isDead || player.isAcidDying || player.isRolling) return false;
   if ((player.staggerTimer || 0) > 0) return false;
 
   const rf = ensureRaptorFlightState(player);
@@ -219,6 +219,7 @@ export function updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, no
     && !player.isAcidDying
     && !player.isCrouching
     && !player.isProne
+    && !player.isRolling
     && (player.staggerTimer || 0) <= 0
     && rf.jukeCooldown <= 0
     && rf.jukeTimer <= 0
@@ -258,7 +259,12 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
     getPlatformSurfaceY = null
   } = opts;
 
-  if (!isFlightActive) {
+  if (!isFlightActive || player.isRolling) {
+    if (player.isRolling) {
+      player.isJetpacking = false;
+      player.jetpackPower = 0;
+      rf.ignitionTimer = 0;
+    }
     rf.wasJetpacking = false;
     rf.isBraking = false;
     rf.horizControlledThisFrame = false;
@@ -437,6 +443,17 @@ export function updateRaptorFlightTimers(player) {
         pts[i].alpha = Math.max(0, pts[i].alpha - 0.11);
       }
     }
+  }
+
+  if (player.isRolling) {
+    player.isJetpacking = false;
+    player.jetpackPower = 0;
+    rf.wasJetpacking = false;
+    rf.ignitionTimer = 0;
+    rf.jukeTimer = 0;
+    rf.jukeSpeed = 0;
+    rf.isBraking = false;
+    rf.horizControlledThisFrame = false;
   }
 
   if (rf.jukeTimer > 0) {

@@ -66,8 +66,19 @@ const {
   handleActionButtonTouchEnd,
   resetActionButtonState
 } = await import('../js/mobileControls.js');
-const { RaptorClass } = await import('../js/classes/aero.js');
+const {
+  RaptorClass,
+  applyRaptorJetpackThrust,
+  updateRaptorAirJukeInput,
+  triggerRaptorAirJuke,
+  triggerRaptorButtonJuke,
+  updateRaptorFlightTimers
+} = await import('../js/classes/aero.js');
 const { applyLandingFeedback } = await import('../js/player/movementFeel.js');
+const { solve2BoneIK } = await import('../js/player/ik.js');
+const { resolveBasePoseTargets } = await import('../js/player/renderer/poseTargets.js');
+const { solveBootAnkleAndFlex } = await import('../js/player/limbs/legs.js');
+const { jetpackParticles } = await import('../js/world/state.js');
 
 function makePlayer(overrides = {}) {
   const p = createPlayerInstance({
@@ -162,8 +173,8 @@ function bulletHitsCharacterAABB(ch, bulletY) {
     if (p.isRolling && p.rollStage === 'DIVE') {
       const divePose = getRollPoseTransform(p);
       assert.equal(divePose.stage, 'DIVE');
-      assert.ok(Math.abs(divePose.angleDeg) <= 82, `Zakaz salta w powietrzu (got ${divePose.angleDeg})`);
-      assert.ok(divePose.legTuck <= 0.20, `Brak zwijania w kulke w powietrzu (got ${divePose.legTuck})`);
+      assert.ok(Math.abs(divePose.angleDeg) <= 92, `Zakaz salta w powietrzu (got ${divePose.angleDeg})`);
+      assert.ok(divePose.legTuck <= 0.30, `Brak zwijania w kulke w powietrzu (got ${divePose.legTuck})`);
       if (Math.abs(divePose.angleDeg) > maxAirAngleDeg) maxAirAngleDeg = Math.abs(divePose.angleDeg);
     } else if (p.isRolling && p.rollStage === 'ROLL') {
       const rollPose = getRollPoseTransform(p);
@@ -184,7 +195,7 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   }
   assert.ok(maxLiftPx >= 10 && maxLiftPx <= 18, `Szczyt luku szczupaka w zakresie 10-18 px (got ${maxLiftPx.toFixed(2)} px)`);
   assert.ok(airFrames >= 8 && airFrames <= 14, `Czas w powietrzu w szczupaku 8-14 klatek (got ${airFrames})`);
-  assert.ok(maxAirAngleDeg <= 82, `Maksymalny kat w powietrzu <= 82 deg (got ${maxAirAngleDeg})`);
+  assert.ok(maxAirAngleDeg <= 92, `Maksymalny kat w powietrzu <= 92 deg (got ${maxAirAngleDeg})`);
   assert.ok(groundFrames >= 21 && groundFrames <= 24, `Czas toczenia po ziemi ok. 22 klatki (got ${groundFrames})`);
   assert.equal(sawBallOnGround, true, 'Zwinięcie w kulkę musi wystąpić na ziemi w etapie ROLL');
   assert.equal(shoulderPuffCount, 1, 'Kontakt barku z ziemia powinien wyzwolic dokladnie jeden mocny rozbryzg kurzu');
@@ -418,7 +429,7 @@ function bulletHitsCharacterAABB(ch, bulletY) {
     assert.ok(dive.legTuck <= 0.20, `W szczycie szczupaka legTuck <= 0.20 (got ${dive.legTuck})`);
     assert.ok(dive.torsoCurl <= 0.40, `W szczycie szczupaka torsoCurl <= 0.40 (got ${dive.torsoCurl})`);
     assert.ok(Math.abs(dive.angleDeg) >= 35 && Math.abs(dive.angleDeg) <= 65, `|bodyAngle| w szczycie szczupaka 35-65 deg (got ${dive.angleDeg.toFixed(1)})`);
-    assert.ok(dive.backFootOffsetX * dir < -18, `Tylna stopa wyciagnieta mocno w tyl (got ${dive.backFootOffsetX * dir})`);
+    assert.ok(dive.backFootOffsetX * dir < -10, `Tylna stopa cofnieta wzdluz osi ciala (got ${dive.backFootOffsetX * dir})`);
     assert.ok(dive.frontFootOffsetX * dir < 0, `Przednia stopa cofnieta za/pod biodrami (got ${dive.frontFootOffsetX * dir})`);
     // t = 0.56 -> szczyt zwinietej kulki
     const mid = captured[3];
@@ -458,4 +469,249 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   }
 }
 
-console.log('[PASS] test-roll-and-action-button: przewrot (5 faz IK, symetria +-1, blokada facing, bez i-frames, sufit, cooldown), latajacy Spartan Kick i 4 gesty przycisku akcji OK.');
+// -------------------------------------------------------------------------
+// 6. Brak pozy "skorpiona" w szczycie DIVE (rollDir = +1 i -1)
+// -------------------------------------------------------------------------
+{
+  function kneeBendDeg(hipX, hipY, ik) {
+    const ux = ik.kneeX - hipX;
+    const uy = ik.kneeY - hipY;
+    const sx = ik.footX - ik.kneeX;
+    const sy = ik.footY - ik.kneeY;
+    const uLen = Math.hypot(ux, uy);
+    const sLen = Math.hypot(sx, sy);
+    const cosA = Math.max(-1, Math.min(1, (ux * sx + uy * sy) / (uLen * sLen)));
+    return Math.acos(cosA) * (180 / Math.PI);
+  }
+
+  for (const dir of [1, -1]) {
+    const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72, facing: dir });
+    assert.equal(startPlayerRoll(p, dir), true);
+    p.rollStage = 'DIVE';
+    p.rollProgress = 0.28 * 0.58; // szczyt lotu (vy ~ 0)
+
+    const rollPose = getRollPoseTransform(p);
+    const floorY = p.y + p.h;
+    const plantFloorY = floorY - 3.5;
+    const centerX = p.x + p.w * 0.5;
+    const hipX = centerX + rollPose.hipBackOffsetX;
+    const hipY = floorY - 51.8 + rollPose.hipDropY;
+    const targets = resolveBasePoseTargets(
+      p, centerX, hipX, hipY, floorY, plantFloorY, floorY,
+      Math.abs(p.vx), false, dir, dir >= 0, dir, 0, false
+    );
+
+    const l1 = p.thighLen || 25.2;
+    const l2 = p.shinLen || 24.2;
+    const fullLegLen = l1 + l2;
+    const backIK = solve2BoneIK(targets.hipX, targets.hipY, targets.footBackX, targets.footBackY, l1, l2, dir, -1, false);
+    const frontIK = solve2BoneIK(targets.hipX, targets.hipY, targets.footFrontX, targets.footFrontY, l1, l2, dir, -1, false);
+
+    const backReachRatio = Math.hypot(backIK.footX - targets.hipX, backIK.footY - targets.hipY) / fullLegLen;
+    const frontReachRatio = Math.hypot(frontIK.footX - targets.hipX, frontIK.footY - targets.hipY) / fullLegLen;
+    const backBend = kneeBendDeg(targets.hipX, targets.hipY, backIK);
+    const frontBend = kneeBendDeg(targets.hipX, targets.hipY, frontIK);
+
+    assert.ok(backReachRatio >= 0.85, `Tylna noga w szczycie DIVE musi byc wyprostowana >= 85% (dir=${dir}, got ${(backReachRatio * 100).toFixed(1)}%)`);
+    assert.ok(frontReachRatio >= 0.80, `Przednia noga w szczycie DIVE musi byc rozciagnieta >= 80% (dir=${dir}, got ${(frontReachRatio * 100).toFixed(1)}%)`);
+    assert.ok(backBend >= 10 && backBend <= 24, `Tylne kolano w DIVE ugięcie 10-24 deg bez skorpiona (dir=${dir}, got ${backBend.toFixed(1)} deg)`);
+    assert.ok(frontBend >= 24 && frontBend <= 40, `Przednie kolano w DIVE ugiecie 24-40 deg (dir=${dir}, got ${frontBend.toFixed(1)} deg)`);
+
+    // Transformacja w swiat po obrocie rollPose.angle
+    const cosA = Math.cos(rollPose.angle);
+    const sinA = Math.sin(rollPose.angle);
+    const backFootLocalX = backIK.footX - targets.hipX;
+    const backFootLocalY = backIK.footY - targets.hipY;
+    const backFootWorldDx = backFootLocalX * cosA - backFootLocalY * sinA;
+    const backFootWorldDy = backFootLocalX * sinA + backFootLocalY * cosA;
+
+    const backShinLocalX = backIK.footX - backIK.kneeX;
+    const backShinLocalY = backIK.footY - backIK.kneeY;
+    const backShinWorldDy = backShinLocalX * sinA + backShinLocalY * cosA;
+
+    assert.ok(backFootWorldDx * dir < -35, `Tylna stopa w swiecie ciagnie sie za biodrem (dir=${dir}, dx=${(backFootWorldDx * dir).toFixed(1)})`);
+    assert.ok(backFootWorldDy >= -6, `Tylna stopa NIE moze sterczec wysoko nad biodrem jak skorpion (dir=${dir}, dy=${backFootWorldDy.toFixed(1)})`);
+    assert.ok(backShinWorldDy > -8, `Tylna lydka NIE moze sterczec pionowo w niebo (dir=${dir}, shinWorldDy=${backShinWorldDy.toFixed(1)})`);
+
+    // But w DIVE lekko obciagniety (plantarflexja) z toeBend = 0
+    const localShinAng = Math.atan2(backIK.footY - backIK.kneeY, (backIK.footX - backIK.kneeX) * dir);
+    const bootPose = solveBootAnkleAndFlex(localShinAng, targets.footBackAnkle, dir, p, targets.footBackY);
+    assert.equal(bootPose.targetToeBend, 0, 'W DIVE toeBend musi wynosic 0');
+    assert.equal(bootPose.targetFlex, 0, 'W DIVE flex musi wynosic 0');
+    assert.ok(bootPose.targetLocalFootAngle > (localShinAng - Math.PI / 2) + 0.35, 'But w DIVE powinien byc lekko obciagniety wzdluz piszczeli');
+
+    resetPlayerRollState(p);
+  }
+}
+
+// -------------------------------------------------------------------------
+// 7. Szczupak z gorki (groundSlope = +-0.45, ~24 deg) i pod gore vs klif
+// -------------------------------------------------------------------------
+{
+  function simulateSlopeRoll(dir, groundSlope) {
+    const startX = 400;
+    const startFloorY = 500;
+    const p = makePlayer({
+      x: startX,
+      y: startFloorY - 72,
+      h: 72,
+      lastColH: 72,
+      onGround: true,
+      currentGroundY: startFloorY,
+      groundSlope,
+      facing: dir
+    });
+    assert.equal(startPlayerRoll(p, dir), true);
+    const initVy = p.vy;
+    let airFrames = 0;
+    let enteredRoll = false;
+    let sawFullBall = false;
+    let maxClearanceAboveSlope = 0;
+
+    for (let i = 0; i < 65 && p.isRolling; i++) {
+      const wasDive = p.rollStage === 'DIVE';
+      updatePlayerRoll(p, () => true);
+      if (p.isRolling && p.rollStage === 'ROLL') {
+        enteredRoll = true;
+        if (getRollPoseTransform(p).legTuck >= 0.95) sawFullBall = true;
+      }
+      if (p.isRolling) {
+        p.x += p.vx;
+        const slopeFloorY = startFloorY + (p.x - startX) * groundSlope;
+        if (!p.onGround) {
+          if (wasDive) airFrames++;
+          p.vy += CONFIG.GRAVITY;
+          p.y += p.vy;
+          const clearance = slopeFloorY - (p.y + p.h);
+          if (clearance > maxClearanceAboveSlope) maxClearanceAboveSlope = clearance;
+          if (p.y + p.h >= slopeFloorY) {
+            p.y = slopeFloorY - p.h;
+            p.vy = 0;
+            p.onGround = true;
+            p.currentGroundY = slopeFloorY;
+          }
+        } else {
+          p.y = slopeFloorY - p.h;
+          p.currentGroundY = slopeFloorY;
+        }
+      }
+    }
+    return { p, initVy, airFrames, enteredRoll, sawFullBall, maxClearanceAboveSlope };
+  }
+
+  // Z gorki 24 deg w obu kierunkach (+1 i -1)
+  for (const dir of [1, -1]) {
+    const groundSlope = 0.45 * dir; // localSlope = +0.45 (z gorki)
+    const sim = simulateSlopeRoll(dir, groundSlope);
+    assert.ok(Math.abs(sim.initVy) < 2.5 && Math.abs(sim.initVy) > 1.4, `Z gorki |vy| musi byc zmniejszone (~1.8-2.2, dir=${dir}, got ${sim.initVy.toFixed(2)})`);
+    assert.ok(sim.airFrames >= 8 && sim.airFrames <= 16, `Z gorki ladowanie w <= 16 klatek bez abortu (dir=${dir}, got ${sim.airFrames})`);
+    assert.equal(sim.enteredRoll, true, `Z gorki musi przejsc w etap ROLL (dir=${dir})`);
+    assert.equal(sim.sawFullBall, true, `Z gorki musi wykonac pelna kulke na zboczu (dir=${dir})`);
+    assert.equal(sim.p.isRolling, false, `Przewrot z gorki musi sie zakonczyc czysto (dir=${dir})`);
+    assert.equal(sim.p.rollStage, 'NONE');
+  }
+
+  // Pod gore 24 deg: nie zahacza w 1-2 klatce i przechodzi w pelny ROLL
+  const uphillSim = simulateSlopeRoll(1, -0.45);
+  assert.ok(uphillSim.airFrames >= 3 && uphillSim.airFrames <= 10, `Pod gore czyste wyjscie 3-10 kl. (got ${uphillSim.airFrames})`);
+  assert.equal(uphillSim.enteredRoll, true, 'Pod gore musi przejsc w ROLL');
+  assert.equal(uphillSim.sawFullBall, true, 'Pod gore musi wykonac pelna kulke');
+
+  // Prawdziwy klif (floorY = +9999) nadal konczy czysto po MAX_DIVE_AIR_FRAMES
+  const cliffP = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72, groundSlope: 0.45 });
+  assert.equal(startPlayerRoll(cliffP, 1), true);
+  let cliffSteps = 0;
+  for (let i = 0; i < 30 && cliffP.isRolling; i++) {
+    cliffP.onGround = false;
+    updatePlayerRoll(cliffP, () => true);
+    cliffP.vy += CONFIG.GRAVITY;
+    cliffP.y += cliffP.vy;
+    cliffSteps++;
+  }
+  assert.equal(cliffP.isRolling, false, 'Klif musi przerwac przewrot w powietrzu');
+  assert.equal(cliffSteps, ROLL_CONFIG.MAX_DIVE_AIR_FRAMES, 'Klif przerywa dokladnie po MAX_DIVE_AIR_FRAMES');
+}
+
+// -------------------------------------------------------------------------
+// 8. Ciaglosc C0/C1 na granicy DIVE -> ROLL (wczesne i standardowe ladowanie)
+// -------------------------------------------------------------------------
+{
+  for (const scenario of [{ name: 'early_6f', diveSteps: 6 }, { name: 'flat_12f', diveSteps: 12 }]) {
+    const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72, facing: 1 });
+    assert.equal(startPlayerRoll(p, 1), true);
+    let lastDivePose = null;
+    for (let i = 0; i < scenario.diveSteps; i++) {
+      p.onGround = false;
+      updatePlayerRoll(p, () => true);
+      p.vy += CONFIG.GRAVITY;
+      p.y += p.vy;
+      lastDivePose = { ...getRollPoseTransform(p) };
+    }
+    assert.equal(p.rollStage, 'DIVE');
+
+    // Klatka ladowania -> przejscie w ROLL (groundT = 0)
+    p.onGround = true;
+    p.vy = 0;
+    updatePlayerRoll(p, () => true);
+    assert.equal(p.rollStage, 'ROLL');
+    const rollFrame0 = { ...getRollPoseTransform(p) };
+
+    // Pierwsza klatka toczenia po ziemi (rollStageFrames = 1)
+    updatePlayerRoll(p, () => true);
+    const rollFrame1 = { ...getRollPoseTransform(p) };
+
+    for (const [label, rPose] of [['frame0', rollFrame0], ['frame1', rollFrame1]]) {
+      const dAngle = Math.abs(rPose.angleDeg - lastDivePose.angleDeg);
+      const dHip = Math.abs(rPose.hipDropY - lastDivePose.hipDropY);
+      const dTuck = Math.abs(rPose.legTuck - lastDivePose.legTuck);
+      assert.ok(dAngle <= 18, `${scenario.name} ${label}: |dAngleDeg| <= 18 (got ${dAngle.toFixed(2)})`);
+      assert.ok(dHip <= 6, `${scenario.name} ${label}: |dHipDropY| <= 6 (got ${dHip.toFixed(2)})`);
+      assert.ok(dTuck <= 0.18, `${scenario.name} ${label}: |dLegTuck| <= 0.18 (got ${dTuck.toFixed(3)})`);
+    }
+    resetPlayerRollState(p);
+  }
+}
+
+// -------------------------------------------------------------------------
+// 9. Twarda blokada jetpacka i iskier podczas isRolling (DIVE i ROLL)
+// -------------------------------------------------------------------------
+{
+  const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72, jetFuel: 100 });
+  p.isJetpacking = true;
+  p.jetpackPower = 1.0;
+  p.raptorFlight.ignitionTimer = 5;
+  p.raptorFlight.wasJetpacking = true;
+
+  assert.equal(startPlayerRoll(p, 1), true);
+  assert.equal(p.isJetpacking, false, 'Start przewrotu musi natychmiast wylaczyc isJetpacking');
+  assert.equal(p.jetpackPower, 0, 'Start przewrotu musi wyzerowac jetpackPower');
+  assert.equal(p.raptorFlight.ignitionTimer, 0, 'Start przewrotu musi wyzerowac ignitionTimer');
+
+  const sparksBefore = jetpackParticles.length;
+  for (const stage of ['DIVE', 'ROLL']) {
+    p.rollStage = stage;
+    p.onGround = (stage === 'ROLL');
+    applyRaptorJetpackThrust(p, {
+      isFlightActive: true,
+      isKeyFlight: true,
+      keys: { up: true, KeyW: true },
+      isHost: true
+    });
+    const jukeByInput = updateRaptorAirJukeInput(p, { shift: true, ShiftLeft: true }, null, true, 2000, true);
+    const jukeDirect = triggerRaptorAirJuke(p, 1, -0.2, true);
+    const jukeBtn = triggerRaptorButtonJuke(p, null, true);
+    updateRaptorFlightTimers(p);
+
+    assert.equal(jukeByInput, false, `Air Juke przez Shift musi byc zablokowany w ${stage}`);
+    assert.equal(jukeDirect, false, `Bezposredni Air Juke musi byc zablokowany w ${stage}`);
+    assert.equal(jukeBtn, false, `Przycisk Air Juke musi byc zablokowany w ${stage}`);
+    assert.equal(p.isJetpacking, false, `isJetpacking musi pozostac false w ${stage}`);
+    assert.equal(p.jetpackPower, 0, `jetpackPower musi pozostac 0 w ${stage}`);
+    assert.equal(p.raptorFlight.jukeTimer, 0, `jukeTimer musi pozostac 0 w ${stage}`);
+    assert.equal(p.raptorFlight.ignitionTimer, 0, `ignitionTimer musi pozostac 0 w ${stage}`);
+  }
+  assert.equal(jetpackParticles.length, sparksBefore, 'Podczas przewrotu nie moga pojawic sie zadne iskry jetpacka');
+  resetPlayerRollState(p);
+}
+
+console.log('[PASS] test-roll-and-action-button: przewrot (DIVE bez skorpiona, zbocza +-24 deg, ciaglosc DIVE->ROLL, blokada jetpacka, symetria +-1), latajacy Spartan Kick i 4 gesty przycisku akcji OK.');

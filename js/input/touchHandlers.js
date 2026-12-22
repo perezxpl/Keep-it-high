@@ -636,7 +636,7 @@ canvas.addEventListener('touchmove', (e) => {
 
         if (isAirborne) {
           // W POWIETRZU: jetpack działa po uprzednim puszczeniu / odchyleniu drążka po skoku z ziemi
-          if (hasJetpackEquipped(player) && leftStick.jetpackNeutralized && (player.jetFuel || 0) > 0) {
+          if (!player.isRolling && hasJetpackEquipped(player) && leftStick.jetpackNeutralized && (player.jetFuel || 0) > 0) {
             leftStick.isJetpacking = true;
             setJetpackActive(true);
             player.isJetpacking = true;

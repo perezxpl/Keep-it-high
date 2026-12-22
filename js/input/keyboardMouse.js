@@ -392,18 +392,18 @@ export function initKeyboardMouseHandlers({
       const canCoyoteJump = ((player.coyoteTimer || 0) > 0 && !player.isJumping && (Math.abs(relVy) < 5.0 || player.onGround));
       const isAirborne = (!player.onGround && !canCoyoteJump) || player.isJumping;
 
-      if (hasJetpackEquipped(player) && isAirborne && player.jetpackKeyNeutralized && (player.jetFuel || 0) > 0) {
+      if (!player.isRolling && hasJetpackEquipped(player) && isAirborne && player.jetpackKeyNeutralized && (player.jetFuel || 0) > 0) {
         // W POWIETRZU: uruchomienie jetpacka (tylko jeśli klawisz W został puszczony po wyskoku z ziemi)
         inputSession.isJetpackActive = true;
         player.isJetpacking = true;
         inputSession.jetpackAirborneSession = true;
-      } else if (!player.isJumping) {
+      } else if (!player.isRolling && !player.isJumping) {
         if (!initiatePlayerJump(player, spawnGrass)) {
           queueJumpBuffer(player);
         } else {
           player.jetpackKeyNeutralized = false; // Po wyskoku z ziemi wymagamy puszczenia klawisza W
         }
-      } else {
+      } else if (!player.isRolling) {
         queueJumpBuffer(player);
       }
     }

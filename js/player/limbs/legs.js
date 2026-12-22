@@ -55,6 +55,17 @@ export function solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef,
     targetLocalFootAngle = (Number.isFinite(ankleRot) ? ankleRot : 0) * f;
     targetToeBend = 0;
     targetFlex = 0;
+  } else if (playerRef && playerRef.isRolling) {
+    // Przewrot: w DIVE stopa lekko obciagnieta wzdluz piszczeli (plantarflexja),
+    // w ROLL zachowana formula bazowa kostki bez zginania palcow (toeBend = 0)
+    const shinPerp = localShinAng - Math.PI / 2;
+    const localAnkleBias = (Number.isFinite(ankleRot) ? ankleRot : 0) * f;
+    const ankleScale = (playerRef.rollStage === 'DIVE') ? 1.0 : 0.28;
+    const localFootAngle = shinPerp + localAnkleBias * ankleScale;
+    targetLocalFootAngle = localFootAngle;
+    targetEffAnkle = localFootAngle * f;
+    targetToeBend = 0;
+    targetFlex = 0;
   } else if (playerRef && !playerRef.isRolling && (
     playerRef.isCrouching ||
     playerRef.gaitMode === 'CROUCH' ||
@@ -749,6 +760,9 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   } else if (isSpecialKick) {
     flexSmooth = 0.45;
     ankleSmooth = 0.55;
+  } else if (playerRef && playerRef.isRolling) {
+    flexSmooth = 0.72;
+    ankleSmooth = 0.65;
   } else if (playerRef && !playerRef.isRolling && (playerRef.isCrouching || playerRef.gaitMode === 'CROUCH' || playerRef.gaitMode === 'CROUCH_WALK')) {
     const isReleasingFlex = targetFlex < (pose[flexProp] || 0);
     flexSmooth = isReleasingFlex ? 0.82 : 0.76;
