@@ -12,17 +12,25 @@ const _bootPoseOut = {
   targetFlex: 0
 };
 
+function wrapAnglePi(a) {
+  let r = (a + Math.PI) % (Math.PI * 2);
+  if (r < 0) r += Math.PI * 2;
+  return r - Math.PI;
+}
+
 /**
  * Wylicza docelowy kat kostki (w ukladzie swiata) oraz kat ugiecia palcow (toeBend / flex).
- * Konwencja uklad lokalny (po ctx.scale(facing, 1)):
- *   - localSlope = worldSlope * facing (+ = z gorki w kierunku patrzenia, - = pod gorke)
- *   - localFootAngle = localSlope + heelLift (heelLift >= 0: uniesienie piety nad zbocze)
- *   - targetToeBend <= 0: ugiecie palcow w gore w przegubie srodstopia tak, by:
- *       localFootAngle + targetToeBend === localSlope (palce leza plasko na zboczu!)
- *   - targetEffAnkle = localFootAngle * facing (kat dla ctx.rotate(effAnkle))
+ * W kucaniu (poza p.isRolling) stosuje anatomiczne ograniczenie stawu skokowego sterowane
+ * realnym katem piszczeli (knee -> ankle) wzgledem normalnej do podloza/zbocza:
+ *   - |shinLean| <= ~18 deg: cala podeszwa lezy plasko na zboczu (heelLift = 0, toeBend = 0)
+ *   - shinLean > ~18 deg (gleboki przysiad / zakrok): pieta automatycznie unosi sie z lydka
+ *     (do ~1.06 rad / ~61 deg), a palce zginaja sie w przegubie srodstopia (toeBend = -heelLift),
+ *     tak by przod podeszwy pozostawal plasko na zboczu (localFootAngle + toeBend === localSlope)
+ *   - faza swing (stopa nad ziemia): toeBend wraca do 0, a caly but podaza za kierunkiem
+ *     piszczeli z naturalnym opadem czubka i wyrownuje sie do zbocza dopiero przed ladowaniem.
  * Nie modyfikuje zachowania przewrotu (p.isRolling).
  */
-export function solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef, targetFootY, toeBendHint = null) {
+export function solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef, targetFootY, toeBendHint = null, swingFactorHint = null) {
   const f = (facing < 0 ? -1 : 1);
   const isSpecialKick = !!(playerRef && (playerRef.kickState === 'SWING' || playerRef.isCharging));
 
@@ -61,35 +69,67 @@ export function solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef,
     const localSlope = worldSlope * f;
     const localTrajAnkle = (Number.isFinite(ankleRot) ? ankleRot : 0) * f;
 
-    let localEffAnkle = localSlope;
-    if (localTrajAnkle > 0.05) {
-      // Realistyczne uniesienie piety w kucaniu (~25-40 deg, nigdy pionowo 70-90 deg).
-      // Na stromym zboczu w dol ogranicz calkowity kat buta, zachowujac czytelny heel-off.
-      const maxDownhillHeel = Math.max(0.32, 0.88 - Math.max(0, localSlope));
-      const heelLift = Math.max(0, Math.min(0.68, Math.min(localTrajAnkle, maxDownhillHeel)));
-      localEffAnkle = localSlope + heelLift;
+    // Realne odchylenie piszczeli od normalnej do podloza/zbocza (z bezpiecznym zawinieciem w (-PI, PI])
+    const safeShinAng = Number.isFinite(localShinAng) ? localShinAng : (Math.PI * 0.5);
+    const shinLean = wrapAnglePi((safeShinAng - Math.PI * 0.5) - localSlope);
 
-      if (typeof toeBendHint === 'number' && Number.isFinite(toeBendHint)) {
-        // Jawny sygnal z trajektorii / poseSolvera: w push-off kompensuje 100% heelLift, w swing wraca do 0
-        const bendRatio = Math.max(0, Math.min(1.0, Math.abs(toeBendHint) / Math.max(0.05, localTrajAnkle)));
-        targetToeBend = -(heelLift * bendRatio);
-      } else {
-        // Fallback dla bezposrednich wywolan bez poseSolvera: sprawdz kontakt z podlozem
-        const groundRefY = Number.isFinite(playerRef.currentGroundY)
-          ? playerRef.currentGroundY
-          : (Number.isFinite(playerRef.y) ? (playerRef.y + (playerRef.h || 70)) : targetFootY);
-        const slopeMargin = Math.abs(Math.tan(worldSlope)) * 16.0;
-        const isFootNearGround = (playerRef.onGround !== false) && (targetFootY >= groundRefY - (9.5 + slopeMargin));
-        targetToeBend = isFootNearGround ? -heelLift : 0;
-      }
-      targetFlex = Math.max(0, -targetToeBend);
+    // Wyznacz udzial fazy powietrznej swing (0 = stopa na ziemi, 1 = wyraznie w powietrzu)
+    let swingFactor = 0;
+    if (typeof swingFactorHint === 'number' && Number.isFinite(swingFactorHint)) {
+      swingFactor = Math.max(0, Math.min(1, swingFactorHint));
+    } else if (playerRef.onGround === false) {
+      swingFactor = 1.0;
     } else {
-      // Stopa podporowa (stance / midstance) lub faza przenoszenia (swing):
-      // podeszwa przylega plasko do linii podloza / zbocza, palce rozluznione (toeBend = 0).
-      localEffAnkle = localSlope + Math.max(-0.16, Math.min(0.05, localTrajAnkle));
-      targetToeBend = 0;
-      targetFlex = 0;
+      const groundRefY = Number.isFinite(playerRef.currentGroundY)
+        ? playerRef.currentGroundY
+        : (Number.isFinite(playerRef.y) ? (playerRef.y + (playerRef.h || 70)) : targetFootY);
+      const plantRefY = groundRefY - 3.5;
+      const slopeMargin = Math.abs(Math.tan(worldSlope)) * 15.0;
+      const airLift = (plantRefY - slopeMargin) - targetFootY;
+      if (airLift > 3.2) {
+        swingFactor = Math.max(0, Math.min(1, (airLift - 3.2) / 3.2));
+      }
     }
+
+    // 1. REZIM PODPARCIA (GROUNDED): anatomiczne ograniczenie stawu skokowego sterowane katem lydki
+    // - |shinLean| <= 0.31 rad (~18 deg): kostka w zakresie neutralnym -> cala podeszwa plasko na ziemi
+    // - 0.31..0.78 rad (18-45 deg, np. gleboki przysiad na przedniej nodze): plynne uniesienie piety ~10-22 deg
+    // - > 0.78 rad (> 45 deg, noga zakroczna / ostro zgieta lydka): wyrazny heel-lift az do ~1.06 rad (~61 deg)
+    const dorsiLimit = 0.28;
+    const deepKneeRef = 0.75;
+    let shinHeelLift = 0;
+    if (shinLean > dorsiLimit) {
+      if (shinLean <= deepKneeRef) {
+        const uDeep = (shinLean - dorsiLimit) / (deepKneeRef - dorsiLimit);
+        shinHeelLift = uDeep * 0.39; // 0 -> ~22 deg
+      } else {
+        shinHeelLift = Math.min(1.06, 0.39 + (shinLean - deepKneeRef) * 0.96); // ~22 -> ~61 deg
+      }
+    }
+
+    const trajHeelLift = localTrajAnkle > 0.04 ? Math.min(0.95, localTrajAnkle) : 0;
+    let groundedHeelLift = Math.max(shinHeelLift, trajHeelLift);
+
+    // Ochrona na stromym zboczu w dol: zachowaj naturalne podazanie za lydka bez pionowego 90 deg
+    const maxDownhillHeel = Math.max(0.48, 1.26 - Math.max(0, localSlope));
+    groundedHeelLift = Math.max(0, Math.min(1.06, Math.min(groundedHeelLift, maxDownhillHeel)));
+
+    const groundedLocalFootAngle = groundedHeelLift > 0.02
+      ? (localSlope + groundedHeelLift)
+      : (localSlope + Math.max(-0.14, Math.min(0.02, localTrajAnkle)));
+    const groundedToeBend = groundedHeelLift > 0.03 ? -groundedHeelLift : 0;
+
+    // 2. REZIM POWIETRZNY (SWING): but podaza za piszczela z naturalnym opadem czubka, palce rozluznione
+    const swingFollowOffset = Math.max(-0.35, Math.min(1.05, shinLean * 0.76 + 0.20));
+    const swingLocalFootAngle = localSlope + swingFollowOffset;
+
+    // Plynne przejscie miedzy podparciem (swingFactor=0) a wymachem w powietrzu (swingFactor=1)
+    const localEffAnkle = groundedLocalFootAngle + (swingLocalFootAngle - groundedLocalFootAngle) * swingFactor;
+    targetToeBend = groundedToeBend * (1.0 - swingFactor);
+    if (swingFactor > 0.75) {
+      targetToeBend = 0;
+    }
+    targetFlex = Math.max(0, -targetToeBend);
 
     targetLocalFootAngle = localEffAnkle;
     targetEffAnkle = localEffAnkle * f;
@@ -685,12 +725,16 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   const flexProp = isRightLeg ? 'flexFront' : 'flexBack';
   const effProp = isRightLeg ? 'effAnkleFront' : 'effAnkleBack';
   const toeHintProp = isRightLeg ? 'footFrontToeBend' : 'footBackToeBend';
+  const swingHintProp = isRightLeg ? 'footFrontSwingFactor' : 'footBackSwingFactor';
   const toeBendHint = (pose && typeof pose[toeHintProp] === 'number' && Number.isFinite(pose[toeHintProp]))
     ? pose[toeHintProp]
     : null;
+  const swingFactorHint = (pose && typeof pose[swingHintProp] === 'number' && Number.isFinite(pose[swingHintProp]))
+    ? pose[swingHintProp]
+    : null;
 
   const isSpecialKick = playerRef && (playerRef.kickState === 'SWING' || playerRef.isCharging);
-  const bootPose = solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef, targetFootY, toeBendHint);
+  const bootPose = solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef, targetFootY, toeBendHint, swingFactorHint);
   const targetEffAnkle = bootPose.targetEffAnkle;
   const targetFlex = bootPose.targetFlex;
 
@@ -707,8 +751,8 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
     ankleSmooth = 0.55;
   } else if (playerRef && !playerRef.isRolling && (playerRef.isCrouching || playerRef.gaitMode === 'CROUCH' || playerRef.gaitMode === 'CROUCH_WALK')) {
     const isReleasingFlex = targetFlex < (pose[flexProp] || 0);
-    flexSmooth = isReleasingFlex ? 0.78 : 0.68;
-    ankleSmooth = 0.62;
+    flexSmooth = isReleasingFlex ? 0.82 : 0.76;
+    ankleSmooth = 0.72;
   }
 
   pose[flexProp] += (targetFlex - pose[flexProp]) * flexSmooth;

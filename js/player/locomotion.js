@@ -66,7 +66,7 @@ export function getSprintFootTrajectory(p, strideMult = 1.0) {
     ankle = lerp(0.10, 0.08, eu);
   }
 
-  return { lx, ly, ankle, toeBend: 0 };
+  return { lx, ly, ankle, toeBend: 0, swingFactor: 0 };
 }
 
 /**
@@ -81,35 +81,38 @@ export function getBiomechanicFootTrajectory(phase, mode, speed, playerRef) {
     return getSprintFootTrajectory(p, strideMult);
   }
 
-  let lx = 0, ly = 0, ankle = 0, toeBend = 0;
+  let lx = 0, ly = 0, ankle = 0, toeBend = 0, swingFactor = 0;
 
   if (mode === 'CROUCH_WALK') {
     // Chod w niskim pochyleniu (tactical prowl / hunched stalker walk):
-    // Stopy stapaja cicho i stabilnie po ziemi (ly = 0 w midstance),
-    // w push-off pieta unosi sie realistycznie (~32 deg) z pelnym ugieciem palcow (toeBend = -ankle)
-    // utrzymujacym przod podeszwy plasko na ziemi/zboczu, a w swing stopa szybko wraca rownolegle do podloza.
+    // W stance stopa przechodzi plynnie od ladowania przez podparcie do wyraznego push-off (~49 deg),
+    // a realny kat lydki w legs.js dodatkowo dociaga piete przy ostrym ugieciu nogi (do ~60 deg)
+    // z pelnym ugieciem palcow (toeBend = -heelLift) plasko na podlozu.
+    // W fazie swing swingFactor (0->1->0) oddaje kontrole nad butem wektorowi piszczeli,
+    // by pod koniec wykroku plynnie wyrownac stope do ladowania.
     const isBack = !!(playerRef && playerRef.isMovingBackwards);
     const strideLen = isBack ? 11.5 : 14.5;
     const stanceRatio = 0.56;
     const pr = p / (Math.PI * 2);
-    const peakHeelLift = 0.56; // ~32 deg (w zakresie 25-42 deg, nigdy pionowo)
-    // Dokladna kompensacja wysokosci kostki wokol przegubu srodstopia (hingeX=3.8, solePivotY=4.1)
-    const calcPivotLiftY = (hl) => (3.8 * Math.sin(hl) + 4.1 * (Math.cos(hl) - 1));
+    const peakHeelLift = 0.86; // ~49 deg (w parze z katem lydki daje 45-60 deg)
+    // Kompensacja wysokosci kostki wokol przegubu srodstopia (hingeX=3.6, solePivotY=4.1)
+    const calcPivotLiftY = (hl) => (3.6 * Math.sin(hl) + 4.1 * (Math.cos(hl) - 1));
 
     if (pr < stanceRatio) {
       const u = pr / stanceRatio;
       lx = (0.5 - u) * (strideLen * 2);
-      if (u < 0.16) {
-        const hu = ease(u / 0.16);
-        ankle = lerp(-0.06, 0.0, hu);
+      swingFactor = 0;
+      if (u < 0.14) {
+        const hu = ease(u / 0.14);
+        ankle = lerp(-0.05, 0.0, hu);
         ly = 0;
         toeBend = 0;
-      } else if (u < 0.58) {
+      } else if (u < 0.48) {
         ankle = 0.0;
         ly = 0;
         toeBend = 0;
       } else {
-        const tu = ease((u - 0.58) / 0.42);
+        const tu = ease((u - 0.48) / 0.52);
         const heelLift = lerp(0.0, peakHeelLift, tu);
         ankle = heelLift;
         toeBend = -heelLift;
@@ -119,22 +122,33 @@ export function getBiomechanicFootTrajectory(phase, mode, speed, playerRef) {
       const u = (pr - stanceRatio) / (1.0 - stanceRatio);
       const eu = ease(u);
       lx = (-0.5 + eu) * (strideLen * 2);
-      const stepHeight = 5.5;
+      const stepHeight = 6.2;
       const endLift = calcPivotLiftY(peakHeelLift);
       ly = -Math.sin(u * Math.PI) * stepHeight - endLift * (1.0 - u) * (1.0 - u);
-      if (u < 0.20) {
-        const su = ease(u / 0.20);
-        ankle = lerp(peakHeelLift * 0.65, 0.02, su);
-      } else if (u < 0.78) {
-        const mu = (u - 0.20) / 0.58;
-        ankle = lerp(0.02, -0.04, mu);
+
+      // Plynny profil fazy powietrznej swing (0 na wybiciu -> 1 w locie -> 0 przed ladowaniem)
+      if (u < 0.14) {
+        swingFactor = ease(u / 0.14);
+      } else if (u < 0.72) {
+        swingFactor = 1.0;
       } else {
-        const prep = ease((u - 0.78) / 0.22);
-        ankle = lerp(-0.04, -0.06, prep);
+        swingFactor = 1.0 - ease((u - 0.72) / 0.28);
       }
-      if (u < 0.16) {
-        const tuRel = ease(u / 0.16);
-        toeBend = lerp(-peakHeelLift * 0.55, 0.0, tuRel);
+
+      if (u < 0.24) {
+        const su = ease(u / 0.24);
+        ankle = lerp(peakHeelLift * 0.72, 0.22, su);
+      } else if (u < 0.74) {
+        const mu = (u - 0.24) / 0.50;
+        ankle = lerp(0.22, 0.06, mu);
+      } else {
+        const prep = ease((u - 0.74) / 0.26);
+        ankle = lerp(0.06, -0.05, prep);
+      }
+
+      if (u < 0.14) {
+        const tuRel = ease(u / 0.14);
+        toeBend = lerp(-peakHeelLift * 0.45, 0.0, tuRel);
       } else {
         toeBend = 0;
       }
@@ -225,7 +239,7 @@ export function getBiomechanicFootTrajectory(phase, mode, speed, playerRef) {
     }
   }
 
-  return { lx, ly, ankle, toeBend };
+  return { lx, ly, ankle, toeBend, swingFactor };
 }
 
 /**

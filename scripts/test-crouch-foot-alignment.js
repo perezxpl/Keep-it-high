@@ -1,9 +1,8 @@
 // =========================================================================
 // TEST-CROUCH-FOOT-ALIGNMENT.JS
-// Regression test for crouch-idle & crouch-walk foot alignment, metatarsal
-// toe-bend articulation, downhill/uphill slope symmetry (facing +1 & -1),
-// full poseTargets -> poseSolver -> solveBootAnkleAndFlex pipeline, and
-// roll isolation.
+// Regression test for shin-driven crouch heel-lift, deep metatarsal toe-bend,
+// airborne swing shin-follow, uphill/downhill slope symmetry (facing +1 & -1),
+// anatomical ankle range, and roll isolation.
 // =========================================================================
 
 import assert from 'node:assert/strict';
@@ -31,6 +30,9 @@ const { smoothAndFinalizePose } = await import('../js/player/renderer/poseSolver
 const { solveBootAnkleAndFlex } = await import('../js/player/limbs/legs.js');
 const { solve2BoneIK, lerpAngle } = await import('../js/player/ik.js');
 
+const RAD = Math.PI / 180;
+const DEG = 180 / Math.PI;
+
 let passed = 0;
 function test(name, fn) {
   fn();
@@ -38,90 +40,24 @@ function test(name, fn) {
   console.log(`  PASS: ${name}`);
 }
 
-console.log('Running crouch foot alignment & metatarsal toe-bend tests...');
+console.log('Running shin-driven crouch foot alignment & deep toe-bend tests...');
 
-test('CROUCH idle places front foot flat on floor/slope and rear foot on bent toes (both facings)', () => {
+test('Vertical shin in stance keeps boot flat on flat ground and slopes (<= 5 deg error, toeBend <= 5 deg)', () => {
   const floorY = 500;
-  for (const facing of [1, -1]) {
-    const p = {
-      x: 100,
-      y: floorY - 70,
-      w: 24,
-      h: 70,
-      vx: 0,
-      vy: 0,
-      facing,
-      onGround: true,
-      isCrouching: true,
-      gaitMode: 'CROUCH',
-      shootPoseWeight: 0,
-      groundSlope: 0,
-      groundSlopeAngle: 0,
-      torsoTilt: 0.25 * facing,
-      headPitch: 0,
-      upperArmLen: 14,
-      forearmLen: 13
-    };
-    const pose = resolveBasePoseTargets(p, 112, 112, floorY - 30, floorY, floorY, floorY - 70, 0, true, facing, facing > 0, facing, 0, false);
-
-    assert.equal(Number.isFinite(pose.footFrontX), true);
-    assert.equal(Number.isFinite(pose.footFrontY), true);
-    assert.equal(Number.isFinite(pose.footFrontAnkle), true);
-    assert.equal(Number.isFinite(pose.footFrontToeBend), true);
-    assert.equal(Number.isFinite(pose.footBackAnkle), true);
-    assert.equal(Number.isFinite(pose.footBackToeBend), true);
-
-    assert.equal(pose.footFrontY, floorY, `front foot should touch floorY for facing=${facing}`);
-    assert.ok(Math.abs(pose.footFrontAnkle) <= 0.05, `front ankle should be flat (got ${pose.footFrontAnkle})`);
-    assert.equal(pose.footFrontToeBend, 0, 'flat front foot should have zero toeBend');
-    assert.ok(pose.footBackAnkle * facing >= 0.45 && pose.footBackAnkle * facing <= 0.65, `rear heel-lift should stay realistic (got ${pose.footBackAnkle})`);
-    assert.ok(Math.abs(pose.footBackToeBend) >= 0.45, `rear foot must bend toes in crouch idle (got ${pose.footBackToeBend})`);
-    assert.ok(Math.abs((pose.footBackAnkle * facing) + pose.footBackToeBend) < 1e-6, 'rear toeBend must cancel rear heel-lift so toes rest flat');
-  }
-});
-
-test('CROUCH_WALK trajectory has flat midstance, realistic push-off toe-bend, and relaxed swing', () => {
-  let sawFlat = false;
-  let sawPushOffBend = false;
-  let sawRelaxedSwing = false;
-  let maxAnkle = -Infinity;
-
-  for (let i = 0; i < 64; i++) {
-    const phase = (i / 64) * Math.PI * 2;
-    const t = getBlendedFootTrajectory(phase, 'CROUCH_WALK', 2.0, { isMovingBackwards: false });
-    assert.equal(Number.isFinite(t.lx), true);
-    assert.equal(Number.isFinite(t.ly), true);
-    assert.equal(Number.isFinite(t.ankle), true);
-    assert.equal(Number.isFinite(t.toeBend), true);
-    if (Math.abs(t.ly) < 0.001 && Math.abs(t.ankle) < 0.001 && Math.abs(t.toeBend) < 0.001) {
-      sawFlat = true;
-    }
-    if (t.ankle >= 0.45 && Math.abs(t.toeBend) >= 0.45 && Math.abs(t.ankle + t.toeBend) < 1e-6) {
-      sawPushOffBend = true;
-    }
-    if (t.ly < -3.0 && Math.abs(t.toeBend) < 0.01 && Math.abs(t.ankle) < 0.10) {
-      sawRelaxedSwing = true;
-    }
-    if (t.ankle > maxAnkle) maxAnkle = t.ankle;
-  }
-
-  assert.equal(sawFlat, true, 'CROUCH_WALK must include flat midstance segment');
-  assert.equal(sawPushOffBend, true, 'CROUCH_WALK push-off must produce compensating toeBend');
-  assert.equal(sawRelaxedSwing, true, 'CROUCH_WALK mid-swing must relax toeBend and keep sole parallel');
-  assert.ok(maxAnkle >= 0.45 && maxAnkle <= 0.72, `CROUCH_WALK peak heel-lift must stay realistic (got ${maxAnkle})`);
-});
-
-test('Slope sign symmetry: uphill & downhill for facing +1 and -1 (stance flat, push-off toe flat on slope)', () => {
-  const floorY = 500;
+  const plantY = floorY - 3.5;
   const cases = [
-    { label: 'RIGHT_UPHILL', facing: 1, worldSlope: -0.42 },
-    { label: 'RIGHT_DOWNHILL', facing: 1, worldSlope: 0.42 },
-    { label: 'LEFT_DOWNHILL', facing: -1, worldSlope: -0.42 },
-    { label: 'LEFT_UPHILL', facing: -1, worldSlope: 0.42 }
+    { label: 'FLAT_R', facing: 1, slope: 0 },
+    { label: 'FLAT_L', facing: -1, slope: 0 },
+    { label: 'UPHILL_R', facing: 1, slope: -0.42 },
+    { label: 'DOWNHILL_R', facing: 1, slope: 0.42 },
+    { label: 'DOWNHILL_L', facing: -1, slope: -0.42 },
+    { label: 'UPHILL_L', facing: -1, slope: 0.42 }
   ];
 
   for (const c of cases) {
-    const localSlope = c.worldSlope * c.facing;
+    const localSlope = c.slope * c.facing;
+    // Shin perpendicular to the local slope surface
+    const perpShinAng = Math.PI * 0.5 + localSlope;
     const p = {
       y: floorY - 70,
       h: 70,
@@ -130,142 +66,222 @@ test('Slope sign symmetry: uphill & downhill for facing +1 and -1 (stance flat, 
       isCrouching: true,
       gaitMode: 'CROUCH_WALK',
       isRolling: false,
-      groundSlope: Math.tan(c.worldSlope),
-      groundSlopeAngle: c.worldSlope
+      groundSlope: Math.tan(c.slope),
+      groundSlopeAngle: c.slope
     };
+    const res = solveBootAnkleAndFlex(perpShinAng, 0, c.facing, p, plantY, 0, 0);
+    assert.ok(
+      Math.abs(res.targetLocalFootAngle - localSlope) <= 5 * RAD,
+      `${c.label}: perpendicular shin must keep boot flat (err=${((res.targetLocalFootAngle - localSlope) * DEG).toFixed(2)}deg)`
+    );
+    assert.ok(
+      Math.abs(res.targetEffAnkle - c.slope) <= 5 * RAD,
+      `${c.label}: world boot angle must match worldSlope`
+    );
+    assert.ok(Math.abs(res.targetToeBend) <= 5 * RAD, `${c.label}: perpendicular shin must have <= 5 deg toeBend`);
+  }
+});
 
-    // 1. Stance: sole aligns flush with slope despite deeply tilted crouch shin
-    const stance = solveBootAnkleAndFlex(2.35, 0.0, c.facing, p, floorY, 0);
-    assert.ok(
-      Math.abs(stance.targetEffAnkle - c.worldSlope) < 0.05,
-      `${c.label} stance effAnkle=${stance.targetEffAnkle} must match worldSlope=${c.worldSlope}`
-    );
-    assert.ok(
-      Math.abs(stance.targetLocalFootAngle - localSlope) < 0.05,
-      `${c.label} stance localFootAngle must match localSlope`
-    );
-    assert.equal(stance.targetToeBend, 0, `${c.label} stance should have zero toeBend`);
+test('Deep front squat (45 deg shin) lifts heel moderately (10-25 deg) with flat toes', () => {
+  const floorY = 500;
+  const plantY = floorY - 3.5;
+  for (const facing of [1, -1]) {
+    const p = {
+      y: floorY - 70,
+      h: 70,
+      currentGroundY: floorY,
+      onGround: true,
+      isCrouching: true,
+      gaitMode: 'CROUCH',
+      isRolling: false,
+      groundSlope: 0,
+      groundSlopeAngle: 0
+    };
+    const res = solveBootAnkleAndFlex(135 * RAD, 0, facing, p, plantY, 0, 0);
+    const heelLiftDeg = res.targetLocalFootAngle * DEG;
+    const toeWorldDeg = (res.targetLocalFootAngle + res.targetToeBend) * facing * DEG;
+    assert.ok(heelLiftDeg >= 10 && heelLiftDeg <= 26, `facing=${facing}: deep squat front heelLift must be 10-26 deg (got ${heelLiftDeg.toFixed(1)}deg)`);
+    assert.ok(Math.abs(res.targetToeBend) >= 10 * RAD, `facing=${facing}: deep squat front foot must bend toes`);
+    assert.ok(Math.abs(toeWorldDeg) <= 3, `facing=${facing}: deep squat front toes must stay flat (got ${toeWorldDeg.toFixed(1)}deg)`);
+  }
+});
 
-    // 2. Push-off: heel lifts realistically, |toeBend| >= 0.25 rad, and footAngle + toeBend === localSlope
-    const pushOff = solveBootAnkleAndFlex(2.55, 0.56 * c.facing, c.facing, p, floorY - 2.0, -0.56);
-    assert.ok(
-      Math.abs(pushOff.targetToeBend) >= 0.25,
-      `${c.label} push-off must have real toeBend >= 0.25 rad (got ${pushOff.targetToeBend})`
-    );
-    const resultantLocalToe = pushOff.targetLocalFootAngle + pushOff.targetToeBend;
-    assert.ok(
-      Math.abs(resultantLocalToe - localSlope) < 0.06,
-      `${c.label} push-off footAngle+toeBend (${resultantLocalToe}) must stay flush on localSlope (${localSlope})`
-    );
-    assert.ok(
-      Math.abs(pushOff.targetEffAnkle) < 1.0,
-      `${c.label} boot must never tilt vertically downward (got ${pushOff.targetEffAnkle})`
-    );
+test('Acute trailing shin on ground (70-85 deg) forces strong heel-lift (45-62 deg), deep toe-bend, flat toes, and anatomical ankle', () => {
+  const floorY = 500;
+  const plantY = floorY - 3.5;
+  const slopeCases = [
+    { label: 'FLAT_R', facing: 1, slope: 0, shinDeg: 70, minHeel: 0.72 },
+    { label: 'FLAT_L', facing: -1, slope: 0, shinDeg: 70, minHeel: 0.72 },
+    { label: 'EXTREME_R', facing: 1, slope: 0, shinDeg: 85, minHeel: 0.95 },
+    { label: 'EXTREME_L', facing: -1, slope: 0, shinDeg: 85, minHeel: 0.95 },
+    { label: 'UPHILL_R', facing: 1, slope: -0.42, shinDeg: 70, minHeel: 0.85 },
+    { label: 'UPHILL_L', facing: -1, slope: 0.42, shinDeg: 70, minHeel: 0.85 },
+    { label: 'DOWNHILL_L', facing: -1, slope: -0.42, shinDeg: 75, minHeel: 0.48 },
+    { label: 'DOWNHILL_R', facing: 1, slope: 0.42, shinDeg: 75, minHeel: 0.48 }
+  ];
 
-    // 3. Swing: toeBend returns to 0 and boot stays near-parallel to slope
-    const swing = solveBootAnkleAndFlex(1.85, 0.01 * c.facing, c.facing, p, floorY - 6.0, 0);
-    assert.equal(swing.targetToeBend, 0, `${c.label} swing must relax toeBend to 0`);
+  for (const c of slopeCases) {
+    const localSlope = c.slope * c.facing;
+    const localShinAng = (90 + c.shinDeg) * RAD;
+    const p = {
+      y: floorY - 70,
+      h: 70,
+      currentGroundY: floorY,
+      onGround: true,
+      isCrouching: true,
+      gaitMode: 'CROUCH_WALK',
+      isRolling: false,
+      groundSlope: Math.tan(c.slope),
+      groundSlopeAngle: c.slope
+    };
+    // Even with ankleRot=0, acute shin angle alone MUST drive heel-lift and toe-bend!
+    const res = solveBootAnkleAndFlex(localShinAng, 0, c.facing, p, plantY, 0, 0);
+    const heelLift = res.targetLocalFootAngle - localSlope;
+    const toeWorld = (res.targetLocalFootAngle + res.targetToeBend) * c.facing;
+    // Anatomical ankle angle (shinLean - heelLift) must not break past ~36 deg
+    const shinLean = c.shinDeg * RAD - localSlope;
+    const ankleDorsi = shinLean - heelLift;
+
     assert.ok(
-      Math.abs(swing.targetEffAnkle - c.worldSlope) < 0.12,
-      `${c.label} swing sole must stay parallel to slope (got ${swing.targetEffAnkle} vs ${c.worldSlope})`
+      heelLift >= c.minHeel && heelLift <= 1.10,
+      `${c.label}: acute shin (${c.shinDeg}deg) must lift heel >= ${(c.minHeel * DEG).toFixed(0)}deg (got ${(heelLift * DEG).toFixed(1)}deg)`
+    );
+    assert.ok(
+      Math.abs(res.targetToeBend) >= 0.45,
+      `${c.label}: acute shin must deeply bend toes >= 0.45 rad (got ${res.targetToeBend.toFixed(3)})`
+    );
+    assert.ok(
+      Math.abs(toeWorld - c.slope) <= 5 * RAD,
+      `${c.label}: toes must stay flush on slope (${(toeWorld * DEG).toFixed(1)}deg vs ${(c.slope * DEG).toFixed(1)}deg)`
+    );
+    assert.ok(
+      ankleDorsi <= 0.65,
+      `${c.label}: ankle must stay in anatomical range (dorsi=${(ankleDorsi * DEG).toFixed(1)}deg)`
     );
   }
 });
 
-test('Full crouch-walk pipeline on LEFT_DOWNHILL never tips both boots downward and keeps toes flush on slope', () => {
+test('Airborne swing with folded shin follows shin direction (NOT flat 0 deg) with relaxed toes (|toeBend| <= 0.12 rad)', () => {
+  const floorY = 500;
+  for (const facing of [1, -1]) {
+    const p = {
+      y: floorY - 70,
+      h: 70,
+      currentGroundY: floorY,
+      onGround: true,
+      isCrouching: true,
+      gaitMode: 'CROUCH_WALK',
+      isRolling: false,
+      groundSlope: 0,
+      groundSlopeAngle: 0
+    };
+    const foldedShinAng = 162 * RAD; // 72 deg back
+    const res = solveBootAnkleAndFlex(foldedShinAng, 0.15 * facing, facing, p, floorY - 11, 0, 1.0);
+    assert.ok(
+      Math.abs(res.targetLocalFootAngle) >= 0.45,
+      `facing=${facing}: swing boot with folded shin must follow shin, not stay flat (got ${(res.targetLocalFootAngle * DEG).toFixed(1)}deg)`
+    );
+    assert.ok(
+      Math.abs(res.targetToeBend) <= 0.12,
+      `facing=${facing}: swing toes must relax to <= 0.12 rad (got ${res.targetToeBend.toFixed(3)})`
+    );
+    assert.ok(
+      Math.sign(res.targetEffAnkle) === facing,
+      `facing=${facing}: swing boot world angle sign must mirror cleanly`
+    );
+  }
+});
+
+test('Full CROUCH_WALK pipeline on flat and LEFT_DOWNHILL drives deep heel-lift + flat toes and natural swing follow', () => {
   const floorY = 500;
   const plantFloorY = floorY - 3.5;
-  const facing = -1;
-  const worldSlope = -0.42; // slopes down to the left (-24 deg)
-  const localSlope = worldSlope * facing; // +0.42 rad
 
-  const p = {
-    x: 100,
-    y: floorY - 70,
-    w: 24,
-    h: 70,
-    vx: -2.0,
-    vy: 0,
-    facing,
-    onGround: true,
-    isCrouching: true,
-    isRolling: false,
-    gaitMode: 'CROUCH_WALK',
-    pelvisY: 6.8,
-    thighLen: 25,
-    shinLen: 24,
-    upperArmLen: 14,
-    forearmLen: 13,
-    stridePhase: 0,
-    torsoTilt: 0.25 * facing,
-    headPitch: 0,
-    currentGroundY: floorY,
-    groundSlope: Math.tan(worldSlope),
-    groundSlopeAngle: worldSlope
-  };
+  for (const cfg of [
+    { label: 'FLAT_R', facing: 1, slope: 0 },
+    { label: 'LEFT_DOWNHILL', facing: -1, slope: -0.42 }
+  ]) {
+    const localSlope = cfg.slope * cfg.facing;
+    const p = {
+      x: 100,
+      y: floorY - 70,
+      w: 24,
+      h: 70,
+      vx: 2.0 * cfg.facing,
+      vy: 0,
+      facing: cfg.facing,
+      onGround: true,
+      isCrouching: true,
+      isRolling: false,
+      gaitMode: 'CROUCH_WALK',
+      pelvisY: 6.8,
+      thighLen: 25,
+      shinLen: 24,
+      upperArmLen: 14,
+      forearmLen: 13,
+      stridePhase: 0,
+      torsoTilt: 0.25 * cfg.facing,
+      headPitch: 0,
+      currentGroundY: floorY,
+      groundSlope: Math.tan(cfg.slope),
+      groundSlopeAngle: cfg.slope
+    };
 
-  let maxPushOffToeBend = 0;
-  let sawFlatSupportFoot = false;
+    let maxHeelLift = 0;
+    let maxToeBend = 0;
+    let sawNaturalSwing = false;
 
-  for (let frame = 0; frame < 60; frame++) {
-    p.stridePhase += 2.0 * 0.055;
-    const hipX = 112;
-    const hipY = p.y + p.h - 40 + p.pelvisY;
-    const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, plantFloorY, floorY, 2.0, true, facing, false, facing, 0, false);
-    smoothAndFinalizePose(p, targets, hipX, plantFloorY, 2.0, true, facing, 0, facing, false);
-    const pose = p.pose;
+    for (let frame = 0; frame < 60; frame++) {
+      p.stridePhase += 2.0 * 0.055;
+      const hipX = 112;
+      const hipY = p.y + p.h - 40 + p.pelvisY;
+      const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, plantFloorY, floorY, 2.0, true, cfg.facing, cfg.facing > 0, cfg.facing, 0, false);
+      smoothAndFinalizePose(p, targets, hipX, plantFloorY, 2.0, true, cfg.facing, 0, cfg.facing, cfg.facing > 0);
+      const pose = p.pose;
 
-    const legStates = [
-      { fx: pose.footFrontX, fy: pose.footFrontY, ank: pose.footFrontAnkle, tb: pose.footFrontToeBend, fp: 'flexFront', ep: 'effAnkleFront' },
-      { fx: pose.footBackX, fy: pose.footBackY, ank: pose.footBackAnkle, tb: pose.footBackToeBend, fp: 'flexBack', ep: 'effAnkleBack' }
-    ];
+      const legs = [
+        { fx: pose.footFrontX, fy: pose.footFrontY, ank: pose.footFrontAnkle, tb: pose.footFrontToeBend, sw: pose.footFrontSwingFactor, fp: 'flexFront', ep: 'effAnkleFront' },
+        { fx: pose.footBackX, fy: pose.footBackY, ank: pose.footBackAnkle, tb: pose.footBackToeBend, sw: pose.footBackSwingFactor, fp: 'flexBack', ep: 'effAnkleBack' }
+      ];
 
-    let bothSteeplyHeelLifted = true;
-    for (const lg of legStates) {
-      const ik = solve2BoneIK(hipX, hipY, lg.fx, lg.fy, 25, 24, facing, -1, false);
-      const localShin = Math.atan2(ik.footY - ik.kneeY, (ik.footX - ik.kneeX) * facing);
-      const bp = solveBootAnkleAndFlex(localShin, lg.ank, facing, p, lg.fy, lg.tb);
-      const isRel = bp.targetFlex < (pose[lg.fp] || 0);
-      pose[lg.fp] += (bp.targetFlex - pose[lg.fp]) * (isRel ? 0.78 : 0.68);
-      pose[lg.ep] = lerpAngle(pose[lg.ep], bp.targetEffAnkle, 0.62);
+      for (const lg of legs) {
+        const ik = solve2BoneIK(hipX, hipY, lg.fx, lg.fy, 25, 24, cfg.facing, -1, false);
+        const localShin = Math.atan2(ik.footY - ik.kneeY, (ik.footX - ik.kneeX) * cfg.facing);
+        const bp = solveBootAnkleAndFlex(localShin, lg.ank, cfg.facing, p, lg.fy, lg.tb, lg.sw);
+        const isRel = bp.targetFlex < (pose[lg.fp] || 0);
+        pose[lg.fp] += (bp.targetFlex - pose[lg.fp]) * (isRel ? 0.82 : 0.76);
+        pose[lg.ep] = lerpAngle(pose[lg.ep], bp.targetEffAnkle, 0.72);
 
-      assert.equal(Number.isFinite(pose[lg.ep]), true);
-      assert.equal(Number.isFinite(pose[lg.fp]), true);
+        assert.equal(Number.isFinite(pose[lg.ep]), true);
+        assert.equal(Number.isFinite(pose[lg.fp]), true);
 
-      if (frame >= 15) {
-        const localBoot = pose[lg.ep] * facing;
-        const toeBend = -pose[lg.fp];
-        const heelAboveSlope = localBoot - localSlope;
-        if (heelAboveSlope <= 0.18) {
-          bothSteeplyHeelLifted = false;
-        }
-        if (Math.abs(heelAboveSlope) < 0.08 && Math.abs(toeBend) < 0.05) {
-          sawFlatSupportFoot = true;
-        }
-        if (Math.abs(toeBend) > maxPushOffToeBend) {
-          maxPushOffToeBend = Math.abs(toeBend);
-        }
-        // When foot is actively bent on the slope (push-off), toes must stay close to localSlope
-        if (Math.abs(toeBend) >= 0.25) {
-          const toeLocal = localBoot + toeBend;
-          assert.ok(
-            Math.abs(toeLocal - localSlope) < 0.12,
-            `frame=${frame} downhill push-off toes (${toeLocal.toFixed(3)}) must stay near localSlope (${localSlope.toFixed(3)})`
-          );
+        if (frame >= 15) {
+          const localBoot = pose[lg.ep] * cfg.facing;
+          const toeBend = -pose[lg.fp];
+          const heelLift = localBoot - localSlope;
+          if (lg.sw < 0.05) {
+            if (heelLift > maxHeelLift) maxHeelLift = heelLift;
+            if (Math.abs(toeBend) > maxToeBend) maxToeBend = Math.abs(toeBend);
+            if (Math.abs(toeBend) >= 0.45) {
+              const toeWorld = (localBoot + toeBend) * cfg.facing;
+              assert.ok(
+                Math.abs(toeWorld - cfg.slope) <= 6 * RAD,
+                `${cfg.label} f=${frame}: grounded bent toes (${(toeWorld * DEG).toFixed(1)}deg) must stay flush on slope (${(cfg.slope * DEG).toFixed(1)}deg)`
+              );
+            }
+          } else if (lg.sw > 0.85 && Math.abs(heelLift) >= 0.35 && Math.abs(toeBend) <= 0.12) {
+            sawNaturalSwing = true;
+          }
         }
       }
     }
 
-    if (frame >= 15) {
-      assert.equal(bothSteeplyHeelLifted, false, `frame=${frame}: both boots must NOT tilt down on tiptoes simultaneously`);
-    }
+    assert.ok(maxHeelLift >= 0.48, `${cfg.label}: must achieve strong crouch-walk heel-lift >= 0.48 rad (got ${maxHeelLift.toFixed(3)})`);
+    assert.ok(maxToeBend >= 0.45, `${cfg.label}: must achieve deep toe-bend >= 0.45 rad (got ${maxToeBend.toFixed(3)})`);
+    assert.equal(sawNaturalSwing, true, `${cfg.label}: swing boot must follow folded shin with relaxed toes`);
   }
-
-  assert.equal(sawFlatSupportFoot, true, 'must observe flat support boot aligned to downhill slope');
-  assert.ok(maxPushOffToeBend >= 0.35, `must observe strong toe-bend during downhill crouch-walk (got ${maxPushOffToeBend})`);
 });
 
-test('solveBootAnkleAndFlex preserves rolling pose behavior unchanged and poseSolver keeps roll toeBend=0', () => {
+test('solveBootAnkleAndFlex preserves rolling pose behavior unchanged and keeps roll toeBend=0', () => {
   const floorY = 500;
   const p = {
     x: 100,
@@ -290,7 +306,7 @@ test('solveBootAnkleAndFlex preserves rolling pose behavior unchanged and poseSo
   };
   const shinAng = 1.9;
   const ankleRot = 0.4;
-  const res = solveBootAnkleAndFlex(shinAng, ankleRot, 1, p, floorY, 0);
+  const res = solveBootAnkleAndFlex(shinAng, ankleRot, 1, p, floorY, 0, 0);
   const expectedHeelToBall = (shinAng - Math.PI / 2) + ankleRot * 0.28;
   assert.ok(Math.abs(res.targetEffAnkle - expectedHeelToBall) < 1e-6, 'rolling pose must use legacy ankle formula');
 
@@ -299,4 +315,4 @@ test('solveBootAnkleAndFlex preserves rolling pose behavior unchanged and poseSo
   assert.equal(targets.footBackToeBend, 0, 'roll pose must keep footBackToeBend=0');
 });
 
-console.log(`All ${passed} crouch foot alignment tests passed!`);
+console.log(`All ${passed} shin-driven crouch foot alignment tests passed!`);

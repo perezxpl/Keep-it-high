@@ -768,46 +768,53 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   }
 
   const flex = (typeof flexAngle === 'number' && flexAngle > 0.03)
-    ? Math.min(1.18, flexAngle)
+    ? Math.min(1.15, flexAngle)
     : 0;
 
   if (flex > 0) {
-    // Przegub srodstopia (metatarsal pivot) dokladnie na linii styku podeszwy z podlozem:
-    // tylna czesc buta unosi piete, a przednia (palce + przednia podeszwa) zgina sie w gore o -flex,
-    // pozostajac 100% plasko na ziemi / zboczu bez wystajacego naroznika i bez szpary w przegubie.
-    const hingeX = 3.8 * sizeScale;
+    // Przegub srodstopia (metatarsal pivot) na linii styku podeszwy z podlozem:
+    // obsluguje czyste zgiecie az do ~65 deg (1.15 rad): tylna czesc buta unosi piete
+    // razem z lydka, a przednia (palce + przednia podeszwa) zgina sie o -flex i lezy plasko na ziemi.
+    const hingeX = 3.6 * sizeScale;
     const solePivotY = 4.1;
     const soleCol = (style === 'sneakers' || style === 'hitops') ? '#e4e4e7' : '#09090b';
 
-    // 1. Tylna czesc buta (pieta, cholewka, srodstopie - obcieta czysto na osi przegubu)
+    // 1. Tylna czesc buta (pieta, cholewka, srodstopie - faza przy przegubie eliminuje wystawanie podeszwy pod grunt)
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(-8.0, -8.0);
-    ctx.lineTo(hingeX - 0.15, -8.0);
-    ctx.lineTo(hingeX + 0.15, solePivotY + 2.4);
-    ctx.lineTo(-8.0, solePivotY + 2.4);
+    ctx.lineTo(hingeX - 0.1, -8.0);
+    ctx.lineTo(hingeX + 0.05, solePivotY + 0.55);
+    ctx.lineTo(hingeX - 0.55, solePivotY + 1.45);
+    ctx.lineTo(-8.0, solePivotY + 2.2);
     ctx.closePath();
     ctx.clip();
     drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
     ctx.restore();
 
-    // 1b. Zaokraglony lacznik przegubu srodstopia (eliminuje dziure/szpare przy zgieciu)
+    // 1b. Zaokraglony lacznik przegubu srodstopia (bez szpary i rozrywania przy zgieciu 45-63 deg)
     ctx.fillStyle = isFrontLeg ? bCol : pal.dark;
     ctx.beginPath();
-    ctx.arc(hingeX, 1.4, 2.2, 0, Math.PI * 2);
+    ctx.arc(hingeX - 0.15, 1.35, 2.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = soleCol;
     ctx.beginPath();
-    ctx.arc(hingeX, solePivotY - 0.85, 1.25, 0, Math.PI * 2);
+    ctx.arc(hingeX - 0.05, solePivotY - 0.9, 1.15, 0, Math.PI * 2);
     ctx.fill();
 
     // 2. Przednia czesc buta (palce / toe box + przednia podeszwa obracane w przegubie srodstopia)
+    const upperTuck = Math.min(0.85, flex * 0.65);
     ctx.save();
     ctx.translate(hingeX, solePivotY);
     ctx.rotate(-flex);
     ctx.translate(-hingeX, -solePivotY);
     ctx.beginPath();
-    ctx.rect(hingeX - 0.25, -8.0, bootLen + 5.5, solePivotY + 10.5);
+    ctx.moveTo(hingeX + upperTuck, -8.0);
+    ctx.lineTo(bootLen + 5.0, -8.0);
+    ctx.lineTo(bootLen + 5.0, solePivotY + 2.4);
+    ctx.lineTo(hingeX - 0.2, solePivotY + 2.4);
+    ctx.lineTo(hingeX - 0.2, solePivotY - 1.5);
+    ctx.closePath();
     ctx.clip();
     drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
     ctx.restore();
@@ -815,20 +822,20 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     // 3. Wyrazne zalamanie skory / materialu na podbiciu (toe-break crease)
     if (flex > 0.06) {
       const foldAlpha = Math.min(1.0, (flex - 0.06) / 0.24);
-      const creaseX = hingeX - 0.4;
+      const creaseX = hingeX - 0.35;
       const creaseY = -1.6;
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.34 * foldAlpha})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.36 * foldAlpha})`;
       ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(creaseX - 0.5, creaseY + 0.3);
-      ctx.lineTo(creaseX + 0.4, creaseY + 2.5);
+      ctx.lineTo(creaseX + 0.4, creaseY + 2.6);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(0, 0, 0, ${0.62 * foldAlpha})`;
+      ctx.strokeStyle = `rgba(0, 0, 0, ${0.65 * foldAlpha})`;
       ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(creaseX + 0.5, creaseY + 0.4);
-      ctx.lineTo(creaseX + 1.4, creaseY + 2.6);
+      ctx.lineTo(creaseX + 1.4, creaseY + 2.7);
       ctx.stroke();
     }
   } else {

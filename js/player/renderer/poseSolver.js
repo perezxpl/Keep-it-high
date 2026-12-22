@@ -37,10 +37,12 @@ export function smoothAndFinalizePose(
     pose.footFrontY = targets.footFrontY;
     pose.footFrontAnkle = targets.footFrontAnkle;
     pose.footFrontToeBend = targets.footFrontToeBend || 0;
+    pose.footFrontSwingFactor = targets.footFrontSwingFactor || 0;
     pose.footBackX = targets.footBackX;
     pose.footBackY = targets.footBackY;
     pose.footBackAnkle = targets.footBackAnkle;
     pose.footBackToeBend = targets.footBackToeBend || 0;
+    pose.footBackSwingFactor = targets.footBackSwingFactor || 0;
     pose.groundSlopeAngle = Number.isFinite(p.groundSlopeAngle) ? p.groundSlopeAngle : (Number.isFinite(p.groundSlope) ? Math.atan(p.groundSlope) : 0);
     pose.effAnkleFront = targets.footFrontAnkle;
     pose.effAnkleBack = targets.footBackAnkle;
@@ -93,7 +95,7 @@ export function smoothAndFinalizePose(
       footBlend = 0.55;
       armBlend = 0.45;
     } else if (p.isCrouching || p.gaitMode === 'CROUCH' || p.gaitMode === 'CROUCH_WALK') {
-      footBlend = 0.54;
+      footBlend = 0.62;
     }
 
     if (p.throwAnim && p.throwAnim.active) {
@@ -127,6 +129,13 @@ export function smoothAndFinalizePose(
     const backToeSmooth = Math.abs(targetBackToe) < Math.abs(pose.footBackToeBend) ? 0.72 : 0.58;
     pose.footFrontToeBend += (targetFrontToe - pose.footFrontToeBend) * frontToeSmooth;
     pose.footBackToeBend += (targetBackToe - pose.footBackToeBend) * backToeSmooth;
+
+    const targetFrontSwingF = p.isRolling ? 0 : (targets.footFrontSwingFactor || 0);
+    const targetBackSwingF = p.isRolling ? 0 : (targets.footBackSwingFactor || 0);
+    if (typeof pose.footFrontSwingFactor !== 'number' || Number.isNaN(pose.footFrontSwingFactor)) pose.footFrontSwingFactor = targetFrontSwingF;
+    if (typeof pose.footBackSwingFactor !== 'number' || Number.isNaN(pose.footBackSwingFactor)) pose.footBackSwingFactor = targetBackSwingF;
+    pose.footFrontSwingFactor += (targetFrontSwingF - pose.footFrontSwingFactor) * 0.72;
+    pose.footBackSwingFactor += (targetBackSwingF - pose.footBackSwingFactor) * 0.72;
 
     const rawWorldSlope = isGrounded
       ? (Number.isFinite(p.groundSlopeAngle) ? p.groundSlopeAngle : (Number.isFinite(p.groundSlope) ? Math.atan(p.groundSlope) : 0))
