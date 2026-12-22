@@ -1,5 +1,5 @@
 // =========================================================================
-// PLAYER/RENDERER/LEGENDARYCOSMETICS.JS - ETAP 2/2 SKLEPU LEGENDARNEGO
+// PLAYER/RENDERER/LEGENDARYCOSMETICS.JS - MALARSKIE SPRITE'Y WEBP + EFEKTY
 // Renderowanie angel_wings, obsidian_cyber_wings, hermes_boots i phoenix_trail
 // na postaci w grze, podgladach UI oraz u zdalnych graczy MP.
 // ZERO ctx.shadowBlur, ZERO ctx.clip(), ZERO export let, ZERO alokacji w draw()
@@ -7,7 +7,7 @@
 
 import { getEquippedShopCosmetics } from '../../shop/state.js';
 
-export const MAX_COSMETIC_PARTICLES = 112;
+export const MAX_COSMETIC_PARTICLES = 120;
 
 export const cosmeticState = {
   pool: [],
@@ -16,7 +16,7 @@ export const cosmeticState = {
   lastDrawFrameMs: -1
 };
 
-// Pre-alokacja stalej puli cyklicznej (112 slotow dla wszystkich graczy lacznie)
+// Pre-alokacja stalej puli cyklicznej (120 slotow dla wszystkich graczy lacznie)
 for (let i = 0; i < MAX_COSMETIC_PARTICLES; i++) {
   cosmeticState.pool.push({
     active: false,
@@ -31,15 +31,77 @@ for (let i = 0; i < MAX_COSMETIC_PARTICLES; i++) {
     life: 0,
     maxLife: 0.6,
     color: '#facc15',
-    kind: 'ember' // 'feather' | 'spark' | 'ember'
+    coreColor: '#fffbeb',
+    kind: 'ember' // 'feather' | 'spark' | 'ember' | 'phoenix_flame' | 'phoenix_feather'
   });
+}
+
+// =========================================================================
+// CACHE MALARSKICH SPRITE'OW WEBP (Z PRE-BAKED CIEMNIEJSZYM WARIANTEM 2.5D)
+// =========================================================================
+const SPRITE_URLS = Object.freeze({
+  angel_wings: './assets/shop/sprite_angel_wing.webp',
+  obsidian_cyber_wings: './assets/shop/sprite_obsidian_wing.webp',
+  hermes_boots: './assets/shop/sprite_hermes_wing.webp'
+});
+
+const spriteCache = {
+  angel_wings: { img: null, darkCanvas: null, ready: false, loading: false },
+  obsidian_cyber_wings: { img: null, darkCanvas: null, ready: false, loading: false },
+  hermes_boots: { img: null, darkCanvas: null, ready: false, loading: false }
+};
+
+function buildDarkenedSpriteCopy(img, tintAlpha = 0.34) {
+  if (typeof document === 'undefined' || !img || !img.naturalWidth || !img.naturalHeight) return null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const cctx = c.getContext('2d');
+    if (!cctx) return null;
+    cctx.drawImage(img, 0, 0);
+    cctx.globalCompositeOperation = 'source-atop';
+    cctx.fillStyle = `rgba(8, 12, 20, ${tintAlpha})`;
+    cctx.fillRect(0, 0, c.width, c.height);
+    cctx.globalCompositeOperation = 'source-over';
+    return c;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getCosmeticSpriteEntry(key) {
+  const entry = spriteCache[key];
+  if (!entry) return null;
+  if (entry.ready) return entry;
+  if (!entry.loading && typeof Image !== 'undefined') {
+    entry.loading = true;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      entry.img = img;
+      entry.darkCanvas = buildDarkenedSpriteCopy(img, key === 'angel_wings' ? 0.30 : 0.38);
+      entry.ready = true;
+    };
+    img.onerror = () => {
+      entry.ready = false;
+    };
+    img.src = SPRITE_URLS[key];
+  }
+  return entry;
+}
+
+export function preloadLegendaryCosmeticSprites() {
+  getCosmeticSpriteEntry('angel_wings');
+  getCosmeticSpriteEntry('obsidian_cyber_wings');
+  getCosmeticSpriteEntry('hermes_boots');
 }
 
 const VALID_WING_SKINS = { angel_wings: true, obsidian_cyber_wings: true };
 const VALID_BOOT_SKINS = { hermes_boots: true };
 const VALID_TRAILS = { phoenix_trail: true };
 
-function spawnCosmeticParticle(x, y, vx, vy, size, lifeSec, color, kind) {
+function spawnCosmeticParticle(x, y, vx, vy, size, lifeSec, color, kind, coreColor = '#fffbeb') {
   const slot = cosmeticState.pool[cosmeticState.cursor];
   cosmeticState.cursor = (cosmeticState.cursor + 1) % MAX_COSMETIC_PARTICLES;
   slot.active = true;
@@ -49,11 +111,12 @@ function spawnCosmeticParticle(x, y, vx, vy, size, lifeSec, color, kind) {
   slot.vy = vy;
   slot.size = size;
   slot.angle = ((cosmeticState.cursor * 1.7) % 6.28318);
-  slot.vAngle = (kind === 'feather') ? (((cosmeticState.cursor & 1) ? 1 : -1) * 2.4) : 0;
+  slot.vAngle = (kind === 'feather' || kind === 'phoenix_feather') ? (((cosmeticState.cursor & 1) ? 1 : -1) * 2.6) : 0;
   slot.alpha = 1;
   slot.life = 0;
   slot.maxLife = lifeSec;
   slot.color = color;
+  slot.coreColor = coreColor;
   slot.kind = kind;
 }
 
@@ -103,204 +166,237 @@ export function hasPhoenixTrailEquipped(p, v = null) {
 function getWingAnimState(p, timeSec) {
   const isGrounded = (p.onGround !== undefined) ? (p.onGround && !p.isJumping) : true;
   const rf = p.raptorFlight;
-  const isThrusting = !!(p.isJetpacking || p.isTurboFlying || (rf && rf.jukeTimer > 0));
+  const isTurbo = !!p.isTurboFlying;
+  const isThrusting = !!(p.isJetpacking || isTurbo || (rf && rf.jukeTimer > 0));
   const isFalling = !isGrounded && !isThrusting;
 
   if (isThrusting) {
-    const flap = Math.sin(timeSec * 18.0 + ((p.x || 0) * 0.01));
+    const freq = isTurbo ? 22.0 : 15.5;
+    const flap = Math.sin(timeSec * freq + ((p.x || 0) * 0.01));
     return {
       mode: 'THRUST',
-      spread: 1.05 + flap * 0.14,
-      pitch: -0.22 + flap * 0.34,
-      backOffset: flap * -0.10,
-      thrustPower: 0.92 + Math.abs(flap) * 0.28
+      spreadX: 1.04 + flap * 0.10,
+      spreadY: 1.02 - flap * 0.08,
+      pitch: (isTurbo ? -0.34 : -0.14) + flap * 0.26,
+      backPitchOffset: -0.14 - flap * 0.10,
+      thrustPower: (isTurbo ? 1.25 : 0.92) + Math.abs(flap) * 0.25
     };
   }
   if (isFalling) {
-    const glide = Math.sin(timeSec * 4.5);
+    const glide = Math.sin(timeSec * 4.2);
     return {
       mode: 'GLIDE',
-      spread: 0.96 + glide * 0.04,
-      pitch: -0.36 + glide * 0.06,
-      backOffset: -0.08,
+      spreadX: 0.98 + glide * 0.03,
+      spreadY: 0.96,
+      pitch: -0.26 + glide * 0.05,
+      backPitchOffset: -0.15,
       thrustPower: 0
     };
   }
-  // Na ziemi: zlozone czesciowo w dol przy plecach, delikatny ruch oddechowy
-  const breath = Math.sin(timeSec * 2.4);
+  // Na ziemi: elegancko zlozone w dol wzdluz plecow z delikatnym oddechem
+  // (skrzydlo rozciaga sie w -X, wiec ujemny kat kieruje koncowki w dol w strone bioder)
+  const breath = Math.sin(timeSec * 2.2);
   return {
     mode: 'GROUND',
-    spread: 0.56 + breath * 0.03,
-    pitch: 0.42 + breath * 0.04,
-    backOffset: 0.10,
+    spreadX: 0.72 + breath * 0.025,
+    spreadY: 0.78 + breath * 0.02,
+    pitch: -0.58 + breath * 0.035,
+    backPitchOffset: 0.14,
     thrustPower: 0
   };
 }
 
-function drawAngelWingShape(ctx, isFront, thrustPower) {
+function drawWingThrustPlume(ctx, skinId, thrustPower) {
+  if (thrustPower <= 0) return;
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  const outline = '#0A0D12';
-  const lw = isFront ? 1.05 : 0.85;
+  ctx.globalCompositeOperation = 'lighter';
+  const len = 12 + thrustPower * 10;
 
-  // Ciemniejszy wachlarz pior dolnych (glebia i kontrast na kazdym tle)
-  ctx.fillStyle = isFront ? '#8C97A8' : '#647082';
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = lw;
-  ctx.beginPath();
-  ctx.moveTo(0, 4);
-  ctx.lineTo(-15, 22);
-  ctx.lineTo(-10, 12);
-  ctx.lineTo(-22, 16);
-  ctx.lineTo(-14, 7);
-  ctx.lineTo(-27, 8);
-  ctx.lineTo(-17, 1);
-  ctx.lineTo(-30, -2);
-  ctx.lineTo(-16, -7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // 4 nakladajace sie, wygiete lotki glowne (identyczny styl z SVG sklepu)
-  const feathers = [
-    { c1x: -9,  c1y: -17, c2x: -22, c2y: -27, ex: -33, ey: -24, q1x: -26, q1y: -18, q2x: -18, q2y: -10, bx: -7, by: 1,  fill: isFront ? '#EFEAD8' : '#CFC7B0' },
-    { c1x: -11, c1y: -9,  c2x: -22, c2y: -15, ex: -30, ey: -12, q1x: -23, q1y: -7,  q2x: -14, q2y: -1,  bx: -5, by: 5,  fill: isFront ? '#E6E0CC' : '#C4BCA5' },
-    { c1x: -10, c1y: -2,  c2x: -20, c2y: -5,  ex: -27, ey: -2,  q1x: -20, q1y: 2,   q2x: -12, q2y: 5,   bx: -4, by: 9,  fill: isFront ? '#DDD6C0' : '#B9B09A' },
-    { c1x: -8,  c1y: 4,   c2x: -16, c2y: 4,   ex: -22, ey: 8,   q1x: -15, q1y: 10,  q2x: -9,  q2y: 12,  bx: -3, by: 13, fill: isFront ? '#CFC7B0' : '#ABA28C' }
-  ];
-  for (let i = 0; i < feathers.length; i++) {
-    const f = feathers[i];
-    ctx.fillStyle = f.fill;
-    ctx.beginPath();
-    ctx.moveTo(0, 2 + i * 2);
-    ctx.bezierCurveTo(f.c1x, f.c1y, f.c2x, f.c2y, f.ex, f.ey);
-    ctx.bezierCurveTo(f.q1x, f.q1y, f.q2x, f.q2y, f.bx, f.by);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Jasne wewnetrzne pioro wierzchnie
-  ctx.fillStyle = isFront ? '#FFFFFF' : '#E6E0CC';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.bezierCurveTo(-8, -13, -18, -21, -27, -20);
-  ctx.bezierCurveTo(-20, -14, -13, -8, -4, 3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Zlota wygieta krawedz prowadzaca (crest)
-  ctx.fillStyle = isFront ? '#F5C451' : '#C79A32';
-  ctx.beginPath();
-  ctx.moveTo(1, 0);
-  ctx.bezierCurveTo(-7, -15, -18, -26, -30, -25);
-  ctx.bezierCurveTo(-22, -21, -12, -12, -3, 1);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Swietlista smuga pior w locie podczas ciagu jetpacka
-  if (thrustPower > 0 && isFront) {
-    ctx.fillStyle = '#FFF3C4';
-    ctx.beginPath();
-    ctx.moveTo(-2, 10);
-    ctx.lineTo(-10, 20 + thrustPower * 10);
-    ctx.lineTo(-4, 15 + thrustPower * 6);
-    ctx.lineTo(1, 13);
-    ctx.closePath();
-    ctx.fill();
+  if (skinId === 'angel_wings') {
+    // Miekka zloto-biala poswiata wzdluz wachlarza pior (bez zwisajacego sopelka)
+    ctx.globalAlpha = 0.28;
     ctx.fillStyle = '#F5C451';
     ctx.beginPath();
-    ctx.moveTo(-6, 11);
-    ctx.lineTo(-14, 18 + thrustPower * 7);
-    ctx.lineTo(-4, 13);
+    ctx.moveTo(-6, -2);
+    ctx.quadraticCurveTo(-24, -14, -46, -24);
+    ctx.quadraticCurveTo(-32, -2, -16, 12);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = '#FFF7D6';
+    ctx.beginPath();
+    ctx.moveTo(-4, -3);
+    ctx.quadraticCurveTo(-20, -14, -38, -22);
+    ctx.quadraticCurveTo(-24, -6, -10, 4);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Podwojny wektorowy ciag plazmowy z reaktora (skierowany do tylu i lekko w dol)
+    ctx.globalAlpha = 0.56;
+    ctx.fillStyle = '#FF5C18';
+    ctx.beginPath();
+    ctx.moveTo(-3, 2);
+    ctx.lineTo(-10 - len * 0.9, 6 + len * 0.65);
+    ctx.lineTo(-6 - len * 0.45, 7 + len * 0.42);
+    ctx.lineTo(-1, 6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.moveTo(-3, 3);
+    ctx.lineTo(-8 - len * 0.65, 5 + len * 0.46);
+    ctx.lineTo(-1, 5.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.moveTo(-2, 3.5);
+    ctx.lineTo(-5 - len * 0.35, 4.5 + len * 0.26);
+    ctx.lineTo(-1, 5);
     ctx.closePath();
     ctx.fill();
   }
   ctx.restore();
 }
 
-function drawObsidianCyberWingShape(ctx, isFront, thrustPower) {
+function drawProceduralWingFallback(ctx, skinId, isFront) {
   ctx.save();
   ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  const outline = '#0A0D12';
-  const lw = isFront ? 1.05 : 0.85;
-
-  // Tylny ciemny stelaż mechaniczny (podcień)
-  ctx.fillStyle = isFront ? '#121620' : '#0B0E14';
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = lw;
-  ctx.beginPath();
-  ctx.moveTo(0, 3);
-  ctx.lineTo(-13, 19);
-  ctx.lineTo(-9, 10);
-  ctx.lineTo(-22, 12);
-  ctx.lineTo(-16, 4);
-  ctx.lineTo(-29, 3);
-  ctx.lineTo(-18, -4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // 4 segmentowane, wygiete ostrza z obsydianu + bursztynowe zyly energetyczne
-  const blades = [
-    { pts: [[0, -1], [-12, -16], [-35, -24], [-24, -13], [-7, 2]], fill: isFront ? '#242B3A' : '#161B26', vein: [[-4, -2], [-29, -20]] },
-    { pts: [[0, 2],  [-14, -7],  [-33, -10], [-22, -2],  [-6, 5]], fill: isFront ? '#1C2230' : '#131722', vein: [[-5, 1],  [-28, -7]] },
-    { pts: [[0, 5],  [-13, 0],   [-28, 2],   [-18, 7],   [-5, 9]], fill: isFront ? '#171C28' : '#10131C', vein: [[-4, 5],  [-23, 3]] },
-    { pts: [[-1, 8], [-11, 7],   [-21, 13],  [-12, 14],  [-4, 13]], fill: isFront ? '#121620' : '#0C0F16', vein: [[-4, 9],  [-17, 12]] }
-  ];
-
-  for (let i = 0; i < blades.length; i++) {
-    const b = blades[i];
-    ctx.fillStyle = b.fill;
+  ctx.strokeStyle = '#0A0D12';
+  ctx.lineWidth = isFront ? 1.0 : 0.85;
+  if (skinId === 'angel_wings') {
+    ctx.fillStyle = isFront ? '#EFEAD8' : '#B7B09E';
     ctx.beginPath();
-    ctx.moveTo(b.pts[0][0], b.pts[0][1]);
-    for (let k = 1; k < b.pts.length; k++) ctx.lineTo(b.pts[k][0], b.pts[k][1]);
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-12, -18, -28, -32, -44, -30);
+    ctx.bezierCurveTo(-34, -14, -22, 4, -8, 12);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-
-    // Bursztynowa zyla energetyczna wewnatrz ostrza
-    ctx.strokeStyle = isFront ? (i === 0 ? '#FFD15C' : '#FF8A00') : '#B8540D';
-    ctx.lineWidth = isFront ? (i === 0 ? 1.5 : 1.15) : 0.9;
+    ctx.fillStyle = isFront ? '#F5C451' : '#B88924';
     ctx.beginPath();
-    ctx.moveTo(b.vein[0][0], b.vein[0][1]);
-    ctx.lineTo(b.vein[1][0], b.vein[1][1]);
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-10, -16, -24, -27, -38, -28);
+    ctx.bezierCurveTo(-26, -20, -14, -10, -2, 2);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = lw;
+  } else {
+    ctx.fillStyle = isFront ? '#242B3A' : '#131722';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-42, -28);
+    ctx.lineTo(-30, -8);
+    ctx.lineTo(-38, 2);
+    ctx.lineTo(-18, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = isFront ? '#FF8A00' : '#B8540D';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-5, -2);
+    ctx.lineTo(-34, -22);
+    ctx.stroke();
   }
+  ctx.restore();
+}
 
-  // Stalowa krawedz prowadzaca z fazowaniem
-  ctx.fillStyle = isFront ? '#3C475C' : '#262E3D';
-  ctx.beginPath();
-  ctx.moveTo(1, -2);
-  ctx.lineTo(-13, -18);
-  ctx.lineTo(-34, -25);
-  ctx.lineTo(-16, -13);
-  ctx.lineTo(-3, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+function drawSingleWingGraphic(ctx, skinId, isFront, thrustPower) {
+  const entry = getCosmeticSpriteEntry(skinId);
+  if (entry && entry.ready && entry.img) {
+    const src = (!isFront && entry.darkCanvas) ? entry.darkCanvas : entry.img;
+    if (skinId === 'angel_wings') {
+      // sprite_angel_wing.webp: 256x239, gniazdo barkowe po prawej (0.94, 0.74)
+      const drawW = 54;
+      const drawH = 50.4;
+      ctx.drawImage(src, -drawW * 0.93, -drawH * 0.74, drawW, drawH);
+    } else {
+      // sprite_obsidian_wing.webp: 244x256, przegub mechaniczny po prawej (0.93, 0.65)
+      const drawW = 51;
+      const drawH = 53.5;
+      ctx.drawImage(src, -drawW * 0.92, -drawH * 0.65, drawW, drawH);
+    }
+  } else {
+    drawProceduralWingFallback(ctx, skinId, isFront);
+  }
+  if (isFront && thrustPower > 0) {
+    drawWingThrustPlume(ctx, skinId, thrustPower);
+  }
+}
 
-  // Skierowane dysze ciagu energetycznego podczas lotu
-  if (thrustPower > 0 && isFront) {
-    ctx.fillStyle = '#FF5C18';
+function drawWingSpineMount(ctx, skinId) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  if (skinId === 'angel_wings') {
+    // Szesciokatna zlotostalowa uprzaz barkowa pasujaca do icon_angel_wings.webp
+    ctx.fillStyle = '#242B36';
+    ctx.strokeStyle = '#0A0D12';
+    ctx.lineWidth = 0.9;
     ctx.beginPath();
-    ctx.moveTo(-2, 10);
-    ctx.lineTo(-10, 22 + thrustPower * 12);
-    ctx.lineTo(-3, 18 + thrustPower * 8);
-    ctx.lineTo(2, 11);
+    ctx.moveTo(0, -6.5);
+    ctx.lineTo(3.8, -3.5);
+    ctx.lineTo(3.8, 4.5);
+    ctx.lineTo(0, 7.5);
+    ctx.lineTo(-3.8, 4.5);
+    ctx.lineTo(-3.8, -3.5);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#FACC15';
+    ctx.stroke();
+
+    ctx.strokeStyle = '#D9A73E';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+
+    ctx.fillStyle = '#F5C451';
     ctx.beginPath();
-    ctx.moveTo(-2, 10);
-    ctx.lineTo(-7, 19 + thrustPower * 9);
-    ctx.lineTo(1, 11);
+    ctx.moveTo(0, -3.4);
+    ctx.lineTo(1.8, -1.2);
+    ctx.lineTo(1.8, 2.2);
+    ctx.lineTo(0, 4.2);
+    ctx.lineTo(-1.8, 2.2);
+    ctx.lineTo(-1.8, -1.2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#FFF7D6';
+    ctx.fillRect(-0.7, -1.6, 1.4, 3.4);
+  } else {
+    // Obsydianowy reaktor kregoslupa pasujacy do icon_obsidian_wings.webp
+    ctx.fillStyle = '#181D26';
+    ctx.strokeStyle = '#0A0D12';
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(0, -7.0);
+    ctx.lineTo(4.2, -2.5);
+    ctx.lineTo(3.2, 5.2);
+    ctx.lineTo(0, 8.0);
+    ctx.lineTo(-3.2, 5.2);
+    ctx.lineTo(-4.2, -2.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FF6A00';
+    ctx.beginPath();
+    ctx.moveTo(0, -3.0);
+    ctx.lineTo(1.8, 0.2);
+    ctx.lineTo(0, 4.2);
+    ctx.lineTo(-1.8, 0.2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#FFE484';
+    ctx.beginPath();
+    ctx.moveTo(0, -1.5);
+    ctx.lineTo(0.9, 0.2);
+    ctx.lineTo(0, 2.2);
+    ctx.lineTo(-0.9, 0.2);
     ctx.closePath();
     ctx.fill();
   }
@@ -308,87 +404,92 @@ function drawObsidianCyberWingShape(ctx, isFront, thrustPower) {
 }
 
 /**
- * Rysuje legendarne skrzydla na plecach postaci (uklad lokalny tulowia z body.js).
+ * Rysuje DALSZE (tylne) skrzydlo ZA tulowiem dla prawdziwej glebi 2.5D.
  */
-export function drawLegendaryWings(ctx, p, v, facingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, skinId) {
+export function drawLegendaryFarWing(ctx, p, v, facingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, skinId) {
   if (!ctx || !p || !skinId) return;
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
   const anim = getWingAnimState(p, nowSec);
   const fDir = facingDir >= 0 ? 1 : -1;
-  const anchorX = isLookingAway ? 0 : (-fDir * (shoulderHalfW * 0.42 + 2.5));
-  const anchorY = -17.5;
+  const anchorX = isLookingAway ? 0 : (-fDir * (shoulderHalfW * 0.56 + 1.8));
+  const anchorY = -17.8;
 
   ctx.save();
   ctx.translate(anchorX, anchorY);
   if (fDir < 0) ctx.scale(-1, 1);
 
-  // Tylne (dalsze) skrzydlo dla glebi 2.5D
-  ctx.save();
-  ctx.translate(3, -1);
-  ctx.rotate(anim.pitch + anim.backOffset);
-  ctx.scale(anim.spread * 0.86, anim.spread * 0.86);
-  if (skinId === 'angel_wings') drawAngelWingShape(ctx, false, 0);
-  else drawObsidianCyberWingShape(ctx, false, 0);
+  ctx.translate(5.0, -2.2);
+  ctx.rotate(anim.pitch + anim.backPitchOffset);
+  ctx.scale(anim.spreadX * 0.88, anim.spreadY * 0.86);
+  drawSingleWingGraphic(ctx, skinId, false, 0);
   ctx.restore();
+}
 
-  // Centralny szkielet / krysztal mocowania (identyczny ksztalt jak w SVG sklepu)
-  ctx.fillStyle = '#171D28';
-  ctx.strokeStyle = (skinId === 'angel_wings') ? '#F5C451' : '#FF8A00';
-  ctx.lineWidth = 1.15;
-  ctx.beginPath();
-  ctx.moveTo(0, -6);
-  ctx.lineTo(4.2, 0);
-  ctx.lineTo(0, 9.5);
-  ctx.lineTo(-4.2, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+/**
+ * Rysuje przednie skrzydlo oraz uprzaz mocujaca na plecach postaci (uklad lokalny tulowia z body.js).
+ */
+export function drawLegendaryWings(ctx, p, v, facingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, skinId, skipFarWing = false) {
+  if (!ctx || !p || !skinId) return;
+  const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+  const anim = getWingAnimState(p, nowSec);
+  const fDir = facingDir >= 0 ? 1 : -1;
+  const anchorX = isLookingAway ? 0 : (-fDir * (shoulderHalfW * 0.56 + 1.8));
+  const anchorY = -17.8;
 
-  ctx.fillStyle = (skinId === 'angel_wings') ? '#FFF3C4' : '#FFD15C';
-  ctx.beginPath();
-  ctx.moveTo(0, -2.5);
-  ctx.lineTo(1.8, 0.5);
-  ctx.lineTo(0, 5.2);
-  ctx.lineTo(-1.8, 0.5);
-  ctx.closePath();
-  ctx.fill();
+  ctx.save();
+  ctx.translate(anchorX, anchorY);
+  if (fDir < 0) ctx.scale(-1, 1);
+
+  // Fallback dla wywolan bez osobnego drawLegendaryFarWing
+  if (!skipFarWing) {
+    ctx.save();
+    ctx.translate(5.0, -2.2);
+    ctx.rotate(anim.pitch + anim.backPitchOffset);
+    ctx.scale(anim.spreadX * 0.88, anim.spreadY * 0.86);
+    drawSingleWingGraphic(ctx, skinId, false, 0);
+    ctx.restore();
+  }
+
+  // Centralny szkielet / reaktor mocowania na plecach
+  drawWingSpineMount(ctx, skinId);
 
   // Przednie (blizsze) skrzydlo
   ctx.save();
   ctx.rotate(anim.pitch);
-  ctx.scale(anim.spread, anim.spread);
-  if (skinId === 'angel_wings') drawAngelWingShape(ctx, true, anim.thrustPower);
-  else drawObsidianCyberWingShape(ctx, true, anim.thrustPower);
+  ctx.scale(anim.spreadX, anim.spreadY);
+  drawSingleWingGraphic(ctx, skinId, true, anim.thrustPower);
   ctx.restore();
 
   ctx.restore();
 
   // Emitowanie lekkich czasteczek w przestrzeni swiata (nie w podgladzie UI)
   if (!p._isCreatorPreview && !p._isLobbyPreview && (anim.mode === 'THRUST' || anim.mode === 'GLIDE')) {
-    const chance = anim.mode === 'THRUST' ? 0.45 : 0.08;
+    const chance = anim.mode === 'THRUST' ? 0.52 : 0.10;
     if (Math.random() < chance) {
-      const wx = (p.x || 0) + (p.w || 24) * 0.5 - fDir * 10;
-      const wy = (p.y || 0) + (p.h || 70) * 0.36;
-      const spreadX = (Math.random() - 0.5) * 44;
+      const wx = (p.x || 0) + (p.w || 24) * 0.5 - fDir * 14;
+      const wy = (p.y || 0) + (p.h || 70) * 0.34;
+      const spreadX = (Math.random() - 0.5) * 48;
       if (skinId === 'angel_wings') {
         spawnCosmeticParticle(
           wx, wy,
           spreadX - (p.vx || 0) * 0.15,
-          anim.mode === 'THRUST' ? (42 + Math.random() * 55) : (18 + Math.random() * 24),
-          3.2 + Math.random() * 2.2,
-          0.55 + Math.random() * 0.35,
-          (Math.random() < 0.38) ? '#F5C451' : '#F7F5EE',
-          'feather'
+          anim.mode === 'THRUST' ? (36 + Math.random() * 52) : (16 + Math.random() * 22),
+          4.2 + Math.random() * 2.4,
+          0.62 + Math.random() * 0.36,
+          (Math.random() < 0.38) ? '#F5C451' : '#F8F5EB',
+          'feather',
+          '#FFFFFF'
         );
       } else {
         spawnCosmeticParticle(
           wx, wy,
           spreadX - (p.vx || 0) * 0.2,
-          anim.mode === 'THRUST' ? (58 + Math.random() * 72) : (20 + Math.random() * 26),
-          2.2 + Math.random() * 1.8,
-          0.32 + Math.random() * 0.22,
-          (Math.random() < 0.42) ? '#FACC15' : '#FF8A00',
-          'spark'
+          anim.mode === 'THRUST' ? (58 + Math.random() * 75) : (20 + Math.random() * 26),
+          2.6 + Math.random() * 2.0,
+          0.34 + Math.random() * 0.22,
+          (Math.random() < 0.45) ? '#FACC15' : '#FF6A00',
+          'spark',
+          '#FFFBEB'
         );
       }
     }
@@ -396,116 +497,170 @@ export function drawLegendaryWings(ctx, p, v, facingDir, isLookingAway, absCos, 
 }
 
 /**
- * Rysuje zlote skrzydelka przy kostkach oraz smuge predkosci dla butow Hermesa.
- * Wywolywane w ukladzie wspolrzednych buta (shoes.js, okolice piety x=-5.8, y=0.9).
+ * Rysuje malarskie zlote skrzydlo Hermesa przy kostce oraz smuge predkosci.
+ * Wywolywane w ukladzie wspolrzednych buta (shoes.js).
  */
 export function drawHermesAnkleWings(ctx, v, isFrontLeg = true) {
   if (!ctx || !v || v.bootsSkin !== 'hermes_boots') return;
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
   const isDash = !!v.bootsDashing;
   const isCharge = !!v.bootsCharging;
-  const flutter = Math.sin(nowSec * (isDash ? 28 : 10)) * (isDash ? 0.24 : 0.07);
+  const flutter = Math.sin(nowSec * (isDash ? 30 : 9)) * (isDash ? 0.24 : 0.06);
 
   ctx.save();
-  ctx.translate(-3.0, -2.0);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
+  ctx.translate(-2.4, -2.4);
 
-  // Opancerzona zlota obejma kostki
-  ctx.fillStyle = isFrontLeg ? '#1B2230' : '#121620';
-  ctx.strokeStyle = '#F5C451';
-  ctx.lineWidth = 0.85;
-  ctx.fillRect(-1.4, -1.6, 5.2, 2.8);
-  ctx.strokeRect(-1.4, -1.6, 5.2, 2.8);
-
-  // Smuga predkosci przy zrywie / ladowaniu
+  // Dynamiczna zlota smuga predkosci przy zrywie / ladowaniu
   if (isDash || isCharge) {
-    const len = isDash ? 19 : 10;
+    const len = isDash ? 22 : 11;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = isDash ? 0.72 : 0.45;
     ctx.fillStyle = '#FF8A00';
     ctx.beginPath();
     ctx.moveTo(-2, 0.2);
-    ctx.lineTo(-2 - len, -2.2);
-    ctx.lineTo(-2 - len * 0.72, 2.8);
+    ctx.lineTo(-2 - len, -2.6);
+    ctx.lineTo(-2 - len * 0.74, 3.0);
     ctx.closePath();
     ctx.fill();
 
+    ctx.globalAlpha = isDash ? 0.85 : 0.6;
     ctx.fillStyle = '#FACC15';
     ctx.beginPath();
     ctx.moveTo(-2, 0.4);
-    ctx.lineTo(-2 - len * 0.82, -0.9);
-    ctx.lineTo(-2 - len * 0.62, 1.9);
+    ctx.lineTo(-2 - len * 0.82, -1.0);
+    ctx.lineTo(-2 - len * 0.62, 2.0);
     ctx.closePath();
     ctx.fill();
 
     ctx.fillStyle = '#FFFBEB';
     ctx.beginPath();
     ctx.moveTo(-2, 0.5);
-    ctx.lineTo(-2 - len * 0.52, -0.1);
-    ctx.lineTo(-2 - len * 0.46, 1.2);
+    ctx.lineTo(-2 - len * 0.50, -0.2);
+    ctx.lineTo(-2 - len * 0.44, 1.3);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
   }
 
-  // Wygiete wielopiorowe skrzydelka Hermesa przy kostce
-  ctx.rotate(flutter - (isDash ? 0.22 : 0.08));
-  ctx.strokeStyle = '#0A0D12';
-  ctx.lineWidth = 0.8;
-
-  // Dolna lotka cieniowana
-  ctx.fillStyle = isFrontLeg ? '#C58F1A' : '#966810';
-  ctx.beginPath();
-  ctx.moveTo(0, 0.5);
-  ctx.bezierCurveTo(-5, 0.2, -9, 1.4, -11, 3.8);
-  ctx.bezierCurveTo(-7, 4.0, -3.5, 3.2, 0, 2.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Srodkowe pioro zlote
-  ctx.fillStyle = isFrontLeg ? '#F5C451' : '#D4A030';
-  ctx.beginPath();
-  ctx.moveTo(0, -0.2);
-  ctx.bezierCurveTo(-5, -2.6, -10.5, -2.2, -13, -0.2);
-  ctx.bezierCurveTo(-9, 1.0, -4.5, 1.6, 0, 1.4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Gorne wiodace pioro kosc sloniowa/zloto
-  ctx.fillStyle = isFrontLeg ? '#FFF3C4' : '#E2CB86';
-  ctx.beginPath();
-  ctx.moveTo(0.2, -1.0);
-  ctx.bezierCurveTo(-4, -5.8, -9.5, -8.0, -14.2, -6.8);
-  ctx.bezierCurveTo(-10.2, -4.2, -5.6, -2.2, 0, -0.1);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // Obrot malarskiego skrzydla Hermesa
+  ctx.rotate(flutter - (isDash ? 0.20 : 0.06));
+  const entry = getCosmeticSpriteEntry('hermes_boots');
+  if (entry && entry.ready && entry.img) {
+    // sprite_hermes_wing.webp: 192x137, obejma kostki po prawej (0.86, 0.80)
+    const src = (!isFrontLeg && entry.darkCanvas) ? entry.darkCanvas : entry.img;
+    const drawW = 20.5;
+    const drawH = 14.6;
+    ctx.drawImage(src, -drawW * 0.84, -drawH * 0.78, drawW, drawH);
+  } else {
+    // Czysty fallback proceduralny (Node / przed zaladowaniem WebP)
+    ctx.strokeStyle = '#0A0D12';
+    ctx.lineWidth = 0.8;
+    ctx.fillStyle = isFrontLeg ? '#F5C451' : '#C58F1A';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-5, -4, -11, -7, -16, -6);
+    ctx.bezierCurveTo(-11, -1, -6, 2, 0, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
 
 /**
- * Emisja zaru plazmy feniksa przy wybiciu, ciagu lub dashu (bez alokacji).
+ * Rysuje zloty ogien / aure Plazmy Feniksa wokol tulowia postaci (w locie, zrywie i podgladzie).
+ * ZERO shadowBlur, ZERO clip(), ZERO alokacji.
+ */
+export function drawPhoenixBodyAura(ctx, p, v, facingDir, shoulderHalfW) {
+  if (!ctx || !p || !v || v.trailEffect !== 'phoenix_trail' || p.isDead) return;
+  const isPreview = !!(p._isCreatorPreview || p._isLobbyPreview);
+  const isActiveMove = isPreview || !!(p.isJetpacking || p.isTurboFlying || v.bootsDashing || (!p.onGround && (p.vy || 0) < -3.0));
+  if (!isActiveMove) return;
+
+  const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+  const fDir = facingDir >= 0 ? 1 : -1;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // 4 smukle, tanczace jezyki plazmy wokol ramion i plecow
+  for (let i = 0; i < 4; i++) {
+    const phase = nowSec * (6.5 + i * 1.3) + i * 1.7;
+    const sway = Math.sin(phase) * 3.2;
+    const rise = 9 + Math.sin(phase * 1.4) * 3.5;
+    const baseX = (i - 1.5) * (shoulderHalfW * 0.65) - fDir * 1.5;
+    const baseY = -6 - (i % 2) * 8;
+
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = '#FF5C18';
+    ctx.beginPath();
+    ctx.moveTo(baseX - 2.6, baseY);
+    ctx.quadraticCurveTo(baseX + sway * 0.6, baseY - rise * 0.55, baseX + sway, baseY - rise);
+    ctx.quadraticCurveTo(baseX - sway * 0.3, baseY - rise * 0.45, baseX + 2.6, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 0.68;
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.moveTo(baseX - 1.3, baseY);
+    ctx.quadraticCurveTo(baseX + sway * 0.4, baseY - rise * 0.4, baseX + sway * 0.72, baseY - rise * 0.68);
+    ctx.quadraticCurveTo(baseX, baseY - rise * 0.35, baseX + 1.3, baseY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Emisja zaru i plonacych pior plazmy feniksa przy wybiciu, ciagu lub dashu (bez alokacji).
  */
 export function emitPhoenixTrailIfNeeded(p, v, isGrounded) {
   if (!p || !v || v.trailEffect !== 'phoenix_trail' || p.isDead || p._isCreatorPreview || p._isLobbyPreview) return;
-  const activeBurst = !!(p.isJetpacking || v.bootsDashing || (!isGrounded && (p.vy || 0) < -4.5));
+  const activeBurst = !!(p.isJetpacking || p.isTurboFlying || v.bootsDashing || (!isGrounded && (p.vy || 0) < -4.0));
   if (!activeBurst) return;
-  if (Math.random() > 0.55) return;
+  if (Math.random() > 0.65) return;
 
-  const cx = (p.x || 0) + (p.w || 24) * 0.5 + (Math.random() - 0.5) * 14;
-  const cy = (p.y || 0) + (p.h || 70) * 0.78;
-  const color = (Math.random() < 0.35) ? '#FFFBEB' : ((Math.random() < 0.6) ? '#FACC15' : '#FF8A00');
-  spawnCosmeticParticle(
-    cx,
-    cy,
-    (Math.random() - 0.5) * 48 - (p.vx || 0) * 0.18,
-    24 + Math.random() * 52,
-    2.4 + Math.random() * 2.2,
-    0.34 + Math.random() * 0.24,
-    color,
-    'ember'
-  );
+  const cx = (p.x || 0) + (p.w || 24) * 0.5 + (Math.random() - 0.5) * 16;
+  const cy = (p.y || 0) + (p.h || 70) * 0.74;
+  const roll = Math.random();
+  if (roll < 0.42) {
+    spawnCosmeticParticle(
+      cx, cy,
+      (Math.random() - 0.5) * 42 - (p.vx || 0) * 0.16,
+      14 + Math.random() * 44,
+      4.5 + Math.random() * 3.0,
+      0.38 + Math.random() * 0.24,
+      '#FF6A00',
+      'phoenix_flame',
+      '#FFFBEB'
+    );
+  } else if (roll < 0.74) {
+    spawnCosmeticParticle(
+      cx, cy,
+      (Math.random() - 0.5) * 56 - (p.vx || 0) * 0.2,
+      20 + Math.random() * 46,
+      4.2 + Math.random() * 2.2,
+      0.48 + Math.random() * 0.28,
+      '#FACC15',
+      'phoenix_feather',
+      '#FF5C18'
+    );
+  } else {
+    spawnCosmeticParticle(
+      cx, cy,
+      (Math.random() - 0.5) * 50 - (p.vx || 0) * 0.18,
+      24 + Math.random() * 52,
+      2.4 + Math.random() * 2.0,
+      0.32 + Math.random() * 0.22,
+      '#FFFBEB',
+      'ember',
+      '#FACC15'
+    );
+  }
 }
 
 /**
@@ -540,23 +695,63 @@ export function stepAndDrawCosmeticParticles(ctx) {
     }
     pt.x += pt.vx * dt;
     pt.y += pt.vy * dt;
-    if (pt.kind === 'feather') {
+    if (pt.kind === 'feather' || pt.kind === 'phoenix_feather') {
       pt.vx *= 0.96;
       pt.angle += pt.vAngle * dt;
     }
     const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = pt.color;
-    if (pt.kind === 'feather') {
+
+    if (pt.kind === 'feather' || pt.kind === 'phoenix_feather') {
       ctx.save();
       ctx.translate(pt.x, pt.y);
       ctx.rotate(pt.angle);
-      ctx.fillRect(-pt.size, -pt.size * 0.34, pt.size * 2, pt.size * 0.68);
+      const s = pt.size;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.moveTo(-s * 1.25, 0);
+      ctx.quadraticCurveTo(0, -s * 0.55, s * 1.25, 0);
+      ctx.quadraticCurveTo(0, s * 0.55, -s * 1.25, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = pt.coreColor;
+      ctx.fillRect(-s * 0.7, -s * 0.1, s * 1.4, s * 0.2);
       ctx.restore();
+    } else if (pt.kind === 'phoenix_flame') {
+      const s = pt.size * (0.55 + alpha * 0.55);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - s * 1.45);
+      ctx.quadraticCurveTo(pt.x + s * 0.85, pt.y, pt.x, pt.y + s * 0.75);
+      ctx.quadraticCurveTo(pt.x - s * 0.85, pt.y, pt.x, pt.y - s * 1.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = pt.coreColor;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - s * 0.72);
+      ctx.lineTo(pt.x + s * 0.34, pt.y + s * 0.18);
+      ctx.lineTo(pt.x, pt.y + s * 0.42);
+      ctx.lineTo(pt.x - s * 0.34, pt.y + s * 0.18);
+      ctx.closePath();
+      ctx.fill();
     } else if (pt.kind === 'spark') {
-      ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.9, pt.size, pt.size * 1.8);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - pt.size * 1.2);
+      ctx.lineTo(pt.x + pt.size * 0.5, pt.y);
+      ctx.lineTo(pt.x, pt.y + pt.size * 1.2);
+      ctx.lineTo(pt.x - pt.size * 0.5, pt.y);
+      ctx.closePath();
+      ctx.fill();
     } else {
-      ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - pt.size * 0.8);
+      ctx.lineTo(pt.x + pt.size * 0.8, pt.y);
+      ctx.lineTo(pt.x, pt.y + pt.size * 0.8);
+      ctx.lineTo(pt.x - pt.size * 0.8, pt.y);
+      ctx.closePath();
+      ctx.fill();
     }
   }
   ctx.restore();

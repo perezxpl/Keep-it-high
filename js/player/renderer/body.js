@@ -19,7 +19,9 @@ import { drawJuggernautTorsoArmor } from '../juggernaut.js';
 import { drawHeadAndNeck } from './head.js';
 import {
   hasLegendaryWingsEquipped,
-  drawLegendaryWings
+  drawLegendaryFarWing,
+  drawLegendaryWings,
+  drawPhoenixBodyAura
 } from './legendaryCosmetics.js';
 
 /**
@@ -97,6 +99,18 @@ export function drawTorsoAndGear(
   const waistHalfW = (4.65 + absSin * 1.2) * muscle * (isFemale ? 0.72 : 1.0);
   const shoulderHalfW = (4.8 + absSin * 1.5) * (isSculpted ? muscle * (isFemale ? 0.96 : 1.22) : (isFemale ? muscle * 0.94 : muscle));
   const waistY = -3.8;
+
+  // Dalsze (tylne) legendarne skrzydlo ZA szyja i tulowiem (prawdziwa glebia 2.5D)
+  const preWingSkin = (!p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack || hasLegendaryWingsEquipped(p, v)))
+    ? (v.jetpackSkin || p.customVisuals?.jetpackSkin || null)
+    : null;
+  const hasPreLegendaryWings = (preWingSkin === 'angel_wings' || preWingSkin === 'obsidian_cyber_wings');
+  if (hasPreLegendaryWings) {
+    drawLegendaryFarWing(ctx, p, v, currentFacingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, preWingSkin);
+  }
+  if (!p.isZombie && v && v.trailEffect === 'phoenix_trail') {
+    drawPhoenixBodyAura(ctx, p, v, currentFacingDir, shoulderHalfW);
+  }
 
   // SZYJA
   const neckMult = isFemale ? (muscle * 0.76) : muscle;
@@ -313,13 +327,11 @@ export function drawTorsoAndGear(
     drawTorsoWounds(ctx, dmgRatio, absCos, absSin, cosYaw, plateW, waistHalfW, shoulderHalfW, isLookingAway);
   }
 
-  const wingSkin = (!p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack || hasLegendaryWingsEquipped(p, v)))
-    ? (v.jetpackSkin || p.customVisuals?.jetpackSkin || null)
-    : null;
+  const wingSkin = preWingSkin;
   const hasJetpackOnBack = !p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack || !!wingSkin);
-  const isLegendaryWings = (wingSkin === 'angel_wings' || wingSkin === 'obsidian_cyber_wings');
+  const isLegendaryWings = hasPreLegendaryWings;
   if (isLegendaryWings) {
-    drawLegendaryWings(ctx, p, v, currentFacingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, wingSkin);
+    drawLegendaryWings(ctx, p, v, currentFacingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, wingSkin, true);
   } else if (hasJetpackOnBack) {
     drawJetpack(ctx, p, currentFacingDir, isLookingAway, absCos, absSin, waistHalfW, shoulderHalfW, v);
   }

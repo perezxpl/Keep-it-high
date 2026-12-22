@@ -325,17 +325,20 @@ export function drawKineticPistonCalfBrace(ctx, isFrontLeg, muscle = 1.0, l2 = 2
 export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24.0, achillesHalfW = 2.4, v = {}, facing = 1) {
   const strutTop = l2 - 13.0 * muscle;
   const strutH = 12.8 * muscle;
-  const flameCol = v.jetpackColor || '#00e5ff';
+  const isHermes = !!(v && v.bootsSkin === 'hermes_boots');
+  const flameCol = isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff');
   const flamePal = getJetpackFlamePalette ? getJetpackFlamePalette(flameCol) : { base: flameCol, glow: flameCol };
 
   ctx.save();
 
-  // 1. TYTANOWA SZYNOPŁYTA EGZOSZKIELETU NA TYLE ŁYDKI (ŚCIĘGNO ACHILLESA)
-  ctx.fillStyle = isFrontLeg ? '#1f2937' : '#111827';
+  // 1. TYTANOWA / OBSYDIANOWO-ZLOTA SZYNOPŁYTA EGZOSZKIELETU NA TYLE ŁYDKI
+  ctx.fillStyle = isHermes
+    ? (isFrontLeg ? '#181e29' : '#0f131b')
+    : (isFrontLeg ? '#1f2937' : '#111827');
   ctx.strokeStyle = '#09090b';
   ctx.lineWidth = 0.8;
   ctx.beginPath();
-  const greaveW = achillesHalfW * 1.15;
+  const greaveW = achillesHalfW * (isHermes ? 1.25 : 1.15);
   const greaveY = achillesHalfW * 0.15;
   if (ctx.roundRect) {
     ctx.roundRect(strutTop, greaveY, strutH, greaveW * 0.9, 1.2);
@@ -345,17 +348,17 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   ctx.fill();
   ctx.stroke();
 
-  // Krawędź wzmacniająca z fazowaniem
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 0.6;
+  // Krawędź wzmacniająca z fazowaniem (kute zloto dla Butow Hermesa)
+  ctx.strokeStyle = isHermes ? (isFrontLeg ? '#f5c451' : '#b88924') : '#475569';
+  ctx.lineWidth = isHermes ? 0.95 : 0.6;
   ctx.beginPath();
   ctx.moveTo(strutTop + 0.8, greaveY + greaveW * 0.9 - 0.5);
   ctx.lineTo(strutTop + strutH - 0.8, greaveY + greaveW * 0.9 - 0.5);
   ctx.stroke();
 
   // 2. METALOWE KLAMRY MOCUJĄCE DO ŁYDKI
-  const strapCol = '#0f172a';
-  const clampCol = '#94a3b8';
+  const strapCol = isHermes ? '#2c1e12' : '#0f172a';
+  const clampCol = isHermes ? (isFrontLeg ? '#f5c451' : '#c58f1a') : '#94a3b8';
   // Górna klamra obejmująca całą łydkę
   ctx.fillStyle = strapCol;
   ctx.fillRect(strutTop + 1.6, -achillesHalfW * 0.95, 1.8, achillesHalfW * 2.2);
@@ -428,6 +431,89 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
  * Renderuje geometrie cholewki i podeszwy danego modelu buta w ukladzie stopy
  */
 function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad) {
+  if (v && v.bootsSkin === 'hermes_boots') {
+    // =========================================================================
+    // LEGENDARNE TAKTYCZNE BUTY HERMESA (OBSYDIAN + KUTE ZLOTO)
+    // =========================================================================
+    const goldBright = isFrontLeg ? '#f5c451' : '#c58f1a';
+    const goldDark = isFrontLeg ? '#a87618' : '#78520e';
+    const armorDark = isFrontLeg ? '#1b2230' : '#111620';
+    const armorMid = isFrontLeg ? '#2c3648' : '#1c2330';
+
+    // Cholewka z ciemnego obsydianowego pancerza
+    ctx.beginPath();
+    ctx.moveTo(-3.8, -4.4);
+    ctx.quadraticCurveTo(-4.6, -1.2, -4.5, 2.4);
+    ctx.lineTo(bootLen - 0.4, 2.4);
+    ctx.quadraticCurveTo(bootLen + 1.4, 2.1, bootLen + 0.9, 0.2);
+    ctx.quadraticCurveTo(bootLen + 0.3, -1.4, bootLen - 2.4, -1.6);
+    ctx.quadraticCurveTo(3.5, -2.0, 2.5, -4.4);
+    ctx.closePath();
+    ctx.fillStyle = armorDark;
+    ctx.fill();
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+
+    // Zlocony kolnierz cholewki
+    ctx.fillStyle = goldBright;
+    ctx.fillRect(-3.6, -4.4, 6.0, 1.3);
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(-3.6, -4.4, 6.0, 1.3);
+
+    // Kuty zloty pancerz noska (toe cap)
+    ctx.beginPath();
+    ctx.moveTo(bootLen - 3.6, -1.4);
+    ctx.quadraticCurveTo(bootLen + 0.3, -1.3, bootLen + 0.9, 0.2);
+    ctx.quadraticCurveTo(bootLen + 1.3, 2.0, bootLen - 0.4, 2.3);
+    ctx.lineTo(bootLen - 3.8, 2.3);
+    ctx.quadraticCurveTo(bootLen - 4.2, 0.4, bootLen - 3.6, -1.4);
+    ctx.closePath();
+    ctx.fillStyle = goldBright;
+    ctx.fill();
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+
+    // Blik na zlotym nosku
+    ctx.fillStyle = '#fff3c4';
+    ctx.fillRect(bootLen - 2.4, -0.7, 2.1, 0.7);
+
+    // Pancerne wstawki na podbiciu i skorzane pasy ze zlotymi klamrami
+    ctx.fillStyle = armorMid;
+    ctx.fillRect(-2.4, -2.4, 4.8, 3.6);
+    ctx.strokeStyle = '#3b2514';
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(-1.2, -2.5); ctx.lineTo(3.4, -0.4);
+    ctx.moveTo(1.2, -2.8); ctx.lineTo(5.0, -0.8);
+    ctx.stroke();
+    ctx.fillStyle = goldBright;
+    ctx.fillRect(0.6, -2.2, 1.6, 1.4);
+    ctx.fillRect(2.7, -1.6, 1.5, 1.3);
+
+    // Ciezka podeszwa z kutym zlotym otokiem (welt)
+    ctx.fillStyle = goldDark;
+    ctx.fillRect(-4.6, 2.1, bootLen + 5.2, 1.05);
+    ctx.fillStyle = goldBright;
+    ctx.fillRect(-4.4, 2.15, bootLen + 4.8, 0.55);
+
+    ctx.fillStyle = '#0a0d12';
+    ctx.beginPath();
+    ctx.moveTo(-4.7, 3.0);
+    ctx.lineTo(bootLen + 0.8, 3.0);
+    ctx.lineTo(bootLen + 0.5, 4.4);
+    ctx.lineTo(1.6, 4.4);
+    ctx.lineTo(1.2, 3.8);
+    ctx.lineTo(-0.8, 3.8);
+    ctx.lineTo(-1.2, 4.4);
+    ctx.lineTo(-4.6, 4.4);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+
   if (style === 'combat_boots') {
     // =========================================================================
     // 1. CIĘŻKIE BUTY DESANTOWE (Lowa / Vibram Combat Boots)
@@ -846,11 +932,12 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   // DYSZA BUTA ODRZUTOWEGO (ROCKET BOOTS DLA KLASY STRIKER)
   // =========================================================================
   if (v && v.hasRocketBoots === true) {
-    const thrusterColor = (v.bootsSkin === 'hermes_boots') ? '#eab308' : (v.jetpackColor || '#00e5ff');
+    const isHermes = v.bootsSkin === 'hermes_boots';
+    const thrusterColor = isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff');
     ctx.save();
-    // Metalowa obudowa dyszy na pięcie
-    ctx.fillStyle = '#27272a';
-    ctx.strokeStyle = '#09090b';
+    // Metalowa obudowa dyszy na pięcie (obsydian + zlote fazowanie dla Hermesa)
+    ctx.fillStyle = isHermes ? '#1b2230' : '#27272a';
+    ctx.strokeStyle = isHermes ? '#f5c451' : '#09090b';
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.rect(-5.8, -0.4, 1.8, 2.6);
@@ -866,6 +953,7 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.lineTo(-5.8, 2.0);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = '#09090b';
     ctx.stroke();
 
     // Świecący rdzeń plazmowy

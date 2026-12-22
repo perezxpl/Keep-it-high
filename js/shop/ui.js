@@ -1,12 +1,13 @@
 // =========================================================================
 // JS/SHOP/UI.JS - PRZEPROJEKTOWANY SKLEP LEGENDARNY + ZYWA PRZYMIERZALNIA
 // Glebia 3 warstw, czyste polskie etykiety, brak tekstow deweloperskich,
-// live <canvas> operatora z drawPlayer() + ostre wielowarstwowe SVG na kartach.
+// live <canvas> operatora z drawPlayer() + malarskie ikony WebP na kartach.
 // ZERO emotikonow, ZERO backdrop-filter, ZERO ciezkich cieni
 // =========================================================================
 
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, getLocalPlayerCustomVisuals } from '../player/renderer.js';
+import { preloadLegendaryCosmeticSprites } from '../player/renderer/legendaryCosmetics.js';
 import { CLASSES } from '../classes/index.js';
 import {
   SHOP_CATALOG,
@@ -28,117 +29,24 @@ const previewRuntime = {
   rafId: null,
   dummy: null,
   canvas: null,
-  lastItemId: null,
-  emberSeed: 0
+  lastItemId: null
 };
 
-// Pre-alokowane drobiny podgladu dla phoenix_trail w przymierzalni (zero alokacji per frame)
-const PREVIEW_EMBERS = [];
-for (let i = 0; i < 18; i++) {
-  PREVIEW_EMBERS.push({
-    phase: i / 18,
-    xOff: Math.sin(i * 2.7) * 26,
-    speed: 0.55 + (i % 4) * 0.14,
-    size: 2.2 + (i % 3) * 1.1
+// Pre-alokowane drobiny podgladu w przymierzalni (zero alokacji per frame)
+const PREVIEW_PARTICLES = [];
+for (let i = 0; i < 22; i++) {
+  PREVIEW_PARTICLES.push({
+    phase: i / 22,
+    xOff: Math.sin(i * 2.35) * 34,
+    speed: 0.48 + (i % 5) * 0.13,
+    size: 3.2 + (i % 3) * 1.4,
+    rotDir: (i % 2 === 0) ? 1 : -1
   });
 }
 
-function getItemArtworkSvg(iconType) {
-  if (iconType === 'angel_wings') {
-    return (
-      `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
-      `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
-      `<path d="M60 72 L36 98 L45 84 L26 90 L38 76 L18 78 L34 66 L12 62 L36 54 Z" fill="#8C97A8"/>` +
-      `<path d="M60 64 C46 36 26 20 8 24 C20 34 32 46 48 66 Z" fill="#EFEAD8"/>` +
-      `<path d="M58 68 C40 48 22 38 10 42 C22 50 36 60 50 72 Z" fill="#E6E0CC"/>` +
-      `<path d="M58 72 C42 60 26 54 16 58 C28 64 40 70 52 78 Z" fill="#DDD6C0"/>` +
-      `<path d="M58 76 C44 70 32 68 24 74 C36 78 46 82 54 84 Z" fill="#CFC7B0"/>` +
-      `<path d="M61 65 C48 44 33 31 19 32 C29 40 40 51 54 68 Z" fill="#FFFFFF"/>` +
-      `<path d="M62 66 C50 42 32 25 14 24 C26 28 42 42 56 66 Z" fill="#F5C451"/>` +
-      `</g>` +
-      `<g transform="translate(128,0) scale(-1,1)" stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
-      `<path d="M60 72 L36 98 L45 84 L26 90 L38 76 L18 78 L34 66 L12 62 L36 54 Z" fill="#8C97A8"/>` +
-      `<path d="M60 64 C46 36 26 20 8 24 C20 34 32 46 48 66 Z" fill="#EFEAD8"/>` +
-      `<path d="M58 68 C40 48 22 38 10 42 C22 50 36 60 50 72 Z" fill="#E6E0CC"/>` +
-      `<path d="M58 72 C42 60 26 54 16 58 C28 64 40 70 52 78 Z" fill="#DDD6C0"/>` +
-      `<path d="M58 76 C44 70 32 68 24 74 C36 78 46 82 54 84 Z" fill="#CFC7B0"/>` +
-      `<path d="M61 65 C48 44 33 31 19 32 C29 40 40 51 54 68 Z" fill="#FFFFFF"/>` +
-      `<path d="M62 66 C50 42 32 25 14 24 C26 28 42 42 56 66 Z" fill="#F5C451"/>` +
-      `</g>` +
-      `<path d="M64 52 L71 65 L64 84 L57 65 Z" fill="#171D28" stroke="#F5C451" stroke-width="2"/>` +
-      `<path d="M64 59 L67 66 L64 75 L61 66 Z" fill="#FFF3C4"/>` +
-      `</svg>`
-    );
-  }
-  if (iconType === 'obsidian_cyber_wings') {
-    return (
-      `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
-      `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
-      `<path d="M60 72 L34 100 L44 84 L22 92 L35 76 L14 80 L30 66 L10 60 L34 52 Z" fill="#0F131C"/>` +
-      `<path d="M60 64 L44 34 L10 22 L28 42 L48 66 Z" fill="#283246"/>` +
-      `<path d="M58 68 L36 46 L8 42 L26 56 L50 72 Z" fill="#1F2636"/>` +
-      `<path d="M58 72 L38 58 L14 60 L32 70 L52 78 Z" fill="#171C28"/>` +
-      `<path d="M58 76 L42 70 L24 76 L38 82 L54 84 Z" fill="#121620"/>` +
-      `<path d="M61 64 L46 39 L17 28 L33 44 L54 67 Z" fill="#3C475C"/>` +
-      `<path d="M60 66 L46 41 L14 25 L26 32 L44 47 L56 66 Z" fill="#FF8A00" stroke="none"/>` +
-      `<path d="M58 69 L38 50 L14 45 L24 51 L41 56 L55 71 Z" fill="#FFD15C" stroke="none"/>` +
-      `<path d="M56 73 L39 63 L20 63 L31 67 L52 76 Z" fill="#FF5C18" stroke="none"/>` +
-      `</g>` +
-      `<g transform="translate(128,0) scale(-1,1)" stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
-      `<path d="M60 72 L34 100 L44 84 L22 92 L35 76 L14 80 L30 66 L10 60 L34 52 Z" fill="#0F131C"/>` +
-      `<path d="M60 64 L44 34 L10 22 L28 42 L48 66 Z" fill="#283246"/>` +
-      `<path d="M58 68 L36 46 L8 42 L26 56 L50 72 Z" fill="#1F2636"/>` +
-      `<path d="M58 72 L38 58 L14 60 L32 70 L52 78 Z" fill="#171C28"/>` +
-      `<path d="M58 76 L42 70 L24 76 L38 82 L54 84 Z" fill="#121620"/>` +
-      `<path d="M61 64 L46 39 L17 28 L33 44 L54 67 Z" fill="#3C475C"/>` +
-      `<path d="M60 66 L46 41 L14 25 L26 32 L44 47 L56 66 Z" fill="#FF8A00" stroke="none"/>` +
-      `<path d="M58 69 L38 50 L14 45 L24 51 L41 56 L55 71 Z" fill="#FFD15C" stroke="none"/>` +
-      `<path d="M56 73 L39 63 L20 63 L31 67 L52 76 Z" fill="#FF5C18" stroke="none"/>` +
-      `</g>` +
-      `<path d="M64 50 L72 65 L64 86 L56 65 Z" fill="#171D28" stroke="#FF8A00" stroke-width="2"/>` +
-      `<path d="M64 58 L68 66 L64 76 L60 66 Z" fill="#FFD15C"/>` +
-      `</svg>`
-    );
-  }
-  if (iconType === 'hermes_boots') {
-    return (
-      `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
-      `<path d="M12 86 L46 80 L46 87 Z" fill="#FF8A00"/>` +
-      `<path d="M18 96 L48 92 L48 97 Z" fill="#F5C451"/>` +
-      `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
-      `<path d="M54 58 C38 36 22 26 8 30 C20 40 32 50 48 64 Z" fill="#F5C451"/>` +
-      `<path d="M52 64 C36 48 22 44 10 48 C22 54 34 62 48 70 Z" fill="#E3AE34"/>` +
-      `<path d="M52 70 C38 62 26 60 18 66 C28 70 38 74 48 76 Z" fill="#C58F1A"/>` +
-      `<path d="M54 59 C40 42 28 33 16 34 C26 42 36 51 50 64 Z" fill="#FFF3C4" stroke="none"/>` +
-      `<path d="M52 28 L80 28 L80 68 L106 78 C113 81 116 88 116 96 L48 96 L48 70 L52 60 Z" fill="#1B2230"/>` +
-      `<path d="M56 32 L76 32 L76 66 L56 66 Z" fill="#2A3447" stroke="none"/>` +
-      `<path d="M80 68 L106 78 L98 84 L74 74 Z" fill="#3B475E"/>` +
-      `<rect x="52" y="38" width="28" height="7" fill="#F5C451"/>` +
-      `<rect x="52" y="51" width="28" height="7" fill="#F5C451"/>` +
-      `<path d="M46 92 L117 92 L117 101 L46 101 Z" fill="#F5C451"/>` +
-      `<path d="M48 97 L115 97 L115 100 L48 100 Z" fill="#C58F1A" stroke="none"/>` +
-      `<path d="M52 60 L60 66 L54 74 L46 68 Z" fill="#FFF3C4"/>` +
-      `<path d="M86 80 L108 86 L108 92 L84 92 Z" fill="#C58F1A"/>` +
-      `</g>` +
-      `</svg>`
-    );
-  }
-  return (
-    `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
-    `<g stroke="#0A0D12" stroke-width="2" stroke-linejoin="round">` +
-    `<path d="M64 14 C82 34 94 50 92 74 C90 92 78 106 64 106 C50 106 38 92 36 74 C34 50 46 34 64 14 Z" fill="#C2410C"/>` +
-    `<path d="M44 92 C24 82 14 62 18 38 C28 52 38 62 48 76 Z" fill="#FF5C18"/>` +
-    `<path d="M84 92 C104 82 114 62 110 38 C100 52 90 62 80 76 Z" fill="#FF5C18"/>` +
-    `<path d="M64 26 C78 44 86 58 83 78 C80 92 73 101 64 101 C55 101 48 92 45 78 C42 58 50 44 64 26 Z" fill="#FF8A00" stroke="none"/>` +
-    `<path d="M64 42 C74 56 79 68 76 82 C73 92 69 97 64 97 C59 97 55 92 52 82 C49 68 54 56 64 42 Z" fill="#FACC15" stroke="none"/>` +
-    `<path d="M64 58 C70 68 72 76 70 85 C68 91 66 94 64 94 C62 94 60 91 58 85 C56 76 58 68 64 58 Z" fill="#FFFBEB" stroke="none"/>` +
-    `</g>` +
-    `<path d="M26 30 L30 24 L34 30 L30 36 Z" fill="#FACC15"/>` +
-    `<path d="M98 28 L102 22 L106 28 L102 34 Z" fill="#FFFBEB"/>` +
-    `<path d="M96 76 L99 72 L102 76 L99 80 Z" fill="#FF8A00"/>` +
-    `<path d="M26 78 L29 74 L32 78 L29 82 Z" fill="#FF8A00"/>` +
-    `</svg>`
-  );
+function getItemArtworkHtml(item) {
+  if (!item || !item.iconUrl) return '';
+  return `<img class="shop-item-img" src="${item.iconUrl}" alt="${item.name}" loading="eager" decoding="async" draggable="false" />`;
 }
 
 function getShopContainer() {
@@ -206,9 +114,12 @@ function ensurePreviewDummy() {
     dismembered: { armFront: false, armBack: false, legFront: false, legBack: false },
     isDead: false,
     staggerTimer: 0,
-    jetFuel: 150,
-    jetMax: 150,
+    jetFuel: 144,
+    jetMax: 144,
     isJetpacking: false,
+    hasJetpack: true,
+    hasRocketBoots: false,
+    equipment: { jetpack: true, rocketBoots: false },
     hasHelmet: false,
     hasVest: false,
     currentClass: CLASSES?.STRIKER || null,
@@ -226,6 +137,121 @@ function ensurePreviewDummy() {
     pose: { initialized: false }
   };
   return previewRuntime.dummy;
+}
+
+function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
+  const isAngel = item.id === 'angel_wings';
+  const isObsidian = item.id === 'obsidian_cyber_wings';
+  const isPhoenix = item.id === 'phoenix_trail';
+  const isHermes = item.id === 'hermes_boots';
+
+  ctx.save();
+  if (isPhoenix) {
+    // Pulsujace pierscienie zaru plazmy pod stopami operatora
+    ctx.globalCompositeOperation = 'lighter';
+    for (let r = 0; r < 2; r++) {
+      const rp = (nowSec * 0.85 + r * 0.5) % 1;
+      const rx = (22 + rp * 34) * Math.min(1.25, scale * 0.65);
+      const ry = 4.5 + rp * 5.0;
+      ctx.globalAlpha = (1 - rp) * 0.48;
+      ctx.strokeStyle = r === 0 ? '#ff7614' : '#facc15';
+      ctx.lineWidth = 1.8 - rp * 0.9;
+      ctx.beginPath();
+      ctx.ellipse(pivotX, floorY, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Smukle jezyki ognia i plonace piora feniksa unoszace sie wokol sylwetki
+    for (let i = 0; i < PREVIEW_PARTICLES.length; i++) {
+      const e = PREVIEW_PARTICLES[i];
+      const p = (nowSec * e.speed + e.phase) % 1;
+      const ex = pivotX + e.xOff * 0.95 + Math.sin(nowSec * 4.5 + i) * 9;
+      const ey = floorY - p * (cssH * 0.78);
+      const fade = Math.sin(p * Math.PI);
+      const sz = e.size * (0.65 + (1 - p) * 0.65);
+
+      ctx.globalAlpha = fade * 0.82;
+      if (i % 3 === 0) {
+        // Plonace pioro feniksa
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(nowSec * 2.2 * e.rotDir + i);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 1.4, 0);
+        ctx.quadraticCurveTo(0, -sz * 0.6, sz * 1.4, 0);
+        ctx.quadraticCurveTo(0, sz * 0.6, -sz * 1.4, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // Smukly jezyk ognia plazmy
+        ctx.fillStyle = (i % 2 === 0) ? '#ff5c18' : '#ff8a00';
+        ctx.beginPath();
+        ctx.moveTo(ex, ey - sz * 1.6);
+        ctx.quadraticCurveTo(ex + sz * 0.85, ey, ex, ey + sz * 0.85);
+        ctx.quadraticCurveTo(ex - sz * 0.85, ey, ex, ey - sz * 1.6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.moveTo(ex, ey - sz * 0.75);
+        ctx.lineTo(ex + sz * 0.35, ey + sz * 0.2);
+        ctx.lineTo(ex, ey + sz * 0.45);
+        ctx.lineTo(ex - sz * 0.35, ey + sz * 0.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } else if (isAngel || isObsidian) {
+    // Subtelne piora / iskry unoszace sie ze skrzydel w przymierzalni
+    const count = 12;
+    for (let i = 0; i < count; i++) {
+      const e = PREVIEW_PARTICLES[i];
+      const p = (nowSec * (e.speed * 0.75) + e.phase) % 1;
+      const ex = pivotX - 24 * Math.min(1.4, scale * 0.7) + e.xOff * 0.7 + Math.sin(nowSec * 3.0 + i) * 7;
+      const ey = floorY - cssH * (0.18 + (1 - p) * 0.52);
+      const fade = Math.sin(p * Math.PI) * 0.78;
+      ctx.globalAlpha = fade;
+      if (isAngel) {
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(nowSec * 1.8 * e.rotDir + i);
+        const sz = e.size * 0.95;
+        ctx.fillStyle = (i % 3 === 0) ? '#f5c451' : '#f8f5eb';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 1.3, 0);
+        ctx.quadraticCurveTo(0, -sz * 0.5, sz * 1.3, 0);
+        ctx.quadraticCurveTo(0, sz * 0.5, -sz * 1.3, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.globalCompositeOperation = 'lighter';
+        const sz = e.size * 0.72;
+        ctx.fillStyle = (i % 2 === 0) ? '#facc15' : '#ff6a00';
+        ctx.beginPath();
+        ctx.moveTo(ex, ey - sz * 1.3);
+        ctx.lineTo(ex + sz * 0.55, ey);
+        ctx.lineTo(ex, ey + sz * 1.3);
+        ctx.lineTo(ex - sz * 0.55, ey);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } else if (isHermes) {
+    // Zlote linie predkosci przelatujace u stop podczas podgladu Butow Hermesa
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 6; i++) {
+      const p = (nowSec * 1.8 + i * 0.17) % 1;
+      const lx = pivotX - 8 - p * 95;
+      const ly = floorY - 6 - (i % 3) * 11;
+      ctx.globalAlpha = (1 - p) * 0.58;
+      ctx.fillStyle = (i % 2 === 0) ? '#f5c451' : '#fff3c4';
+      ctx.fillRect(lx - 18, ly, 22 * (1 - p * 0.4), 1.6);
+    }
+  }
+  ctx.restore();
 }
 
 function drawPreviewFrame(canvas, item) {
@@ -248,9 +274,14 @@ function drawPreviewFrame(canvas, item) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const floorY = Math.round(cssH * 0.89);
-  const scale = Math.max(0.74, Math.min(2.10, (cssH * 0.63) / 88, (cssW * 0.65) / 92));
-  const pivotX = cssW * 0.52;
+  const isWingItem = (item.id === 'angel_wings' || item.id === 'obsidian_cyber_wings');
+  const isHermes = (item.id === 'hermes_boots');
+  const isPhoenix = (item.id === 'phoenix_trail');
+
+  const floorY = Math.round(cssH * (isWingItem ? 0.89 : 0.88));
+  const baseScale = Math.max(0.74, Math.min(2.15, (cssH * 0.64) / 88, (cssW * 0.66) / 92));
+  const scale = isHermes ? Math.min(2.28, baseScale * 1.08) : baseScale;
+  const pivotX = cssW * (isWingItem ? 0.59 : (isHermes ? 0.54 : 0.50));
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 
   // Podest swietlny pod stopami operatora
@@ -271,9 +302,6 @@ function drawPreviewFrame(canvas, item) {
   // Ustawienie przymierzanego przedmiotu na manekinie operatora
   const dummy = ensurePreviewDummy();
   const baseVis = (typeof getLocalPlayerCustomVisuals === 'function' ? getLocalPlayerCustomVisuals() : {}) || {};
-  const isWingItem = (item.id === 'angel_wings' || item.id === 'obsidian_cyber_wings');
-  const isHermes = (item.id === 'hermes_boots');
-  const isPhoenix = (item.id === 'phoenix_trail');
 
   dummy.gender = (typeof window !== 'undefined' && window.player?.gender) || baseVis.gender || 'male';
   dummy.facing = 1;
@@ -281,8 +309,11 @@ function drawPreviewFrame(canvas, item) {
   dummy.onGround = !isWingItem;
   dummy.isJumping = isWingItem;
   dummy.isJetpacking = isWingItem;
+  dummy.hasJetpack = !isHermes;
   dummy.hasRocketBoots = isHermes;
-  dummy.rocketBoots.dashing = isHermes && (Math.sin(nowSec * 3.0) > -0.2);
+  dummy.equipment.jetpack = !isHermes;
+  dummy.equipment.rocketBoots = isHermes;
+  dummy.rocketBoots.dashing = isHermes && (Math.sin(nowSec * 3.0) > -0.25);
   dummy.rocketBoots.isKeyCharging = isHermes && !dummy.rocketBoots.dashing;
   dummy.customVisuals = {
     ...baseVis,
@@ -290,14 +321,15 @@ function drawPreviewFrame(canvas, item) {
     hasVest: false,
     hasHelmet: false,
     hasRocketBoots: isHermes,
+    jetpackColor: isPhoenix ? '#f97316' : (baseVis.jetpackColor || '#00e5ff'),
     jetpackSkin: isWingItem ? item.id : null,
     bootsSkin: isHermes ? 'hermes_boots' : null,
     trailEffect: isPhoenix ? 'phoenix_trail' : null
   };
   dummy._visualsDirty = true;
 
-  // Subtelna animacja uniesienia przy podgladzie skrzydel (pelny kadr glowy i koncowek pior)
-  const bobY = isWingItem ? (Math.sin(nowSec * 4.2) * 3 - 3) : 0;
+  // Subtelna animacja uniesienia przy podgladzie skrzydel
+  const bobY = isWingItem ? (Math.sin(nowSec * 3.8) * 3.2 - 3.5) : 0;
 
   ctx.save();
   ctx.translate(pivotX, floorY + bobY);
@@ -305,19 +337,7 @@ function drawPreviewFrame(canvas, item) {
   drawPlayer(ctx, 0, dummy);
   ctx.restore();
 
-  // Zywy zar Plazmy Feniksa w przymierzalni
-  if (isPhoenix) {
-    for (let i = 0; i < PREVIEW_EMBERS.length; i++) {
-      const e = PREVIEW_EMBERS[i];
-      const p = (nowSec * e.speed + e.phase) % 1;
-      const ex = pivotX + e.xOff + Math.sin(nowSec * 4 + i) * 8;
-      const ey = floorY - p * (cssH * 0.72);
-      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.92;
-      ctx.fillStyle = (i % 3 === 0) ? '#fffbeb' : ((i % 2 === 0) ? '#facc15' : '#ff7614');
-      ctx.fillRect(ex - e.size * 0.5, ey - e.size * 0.5, e.size, e.size * 1.4);
-    }
-    ctx.globalAlpha = 1;
-  }
+  drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec);
 
   ctx.restore();
 }
@@ -327,6 +347,7 @@ function startShopPreviewLoop(canvas, item) {
   if (!canvas || !item || typeof requestAnimationFrame !== 'function') return;
   previewRuntime.canvas = canvas;
   previewRuntime.lastItemId = item.id;
+  preloadLegendaryCosmeticSprites();
 
   const tick = () => {
     if (!shopState.isOpen || previewRuntime.canvas !== canvas || !canvas.isConnected) {
@@ -344,6 +365,7 @@ function startShopPreviewLoop(canvas, item) {
 export function renderShopUI() {
   const root = getShopContainer();
   if (!root) return;
+  preloadLegendaryCosmeticSprites();
 
   const filteredItems = getShopItemsByCategory(shopState.activeCategory);
   let selectedItem = getShopItemById(shopState.selectedItemId);
@@ -375,7 +397,7 @@ export function renderShopUI() {
           <span class="shop-slot-label">${item.shortSlotLabel}</span>
         </div>
         <div class="shop-card-art">
-          ${getItemArtworkSvg(item.iconType)}
+          ${getItemArtworkHtml(item)}
         </div>
         <div class="shop-card-footer">
           <span class="shop-card-name">${item.name}</span>

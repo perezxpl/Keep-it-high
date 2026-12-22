@@ -246,16 +246,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 98px;
-  padding: 8px 12px;
+  min-height: 118px;
+  padding: 6px 12px;
 }
 
+.shop-item-img,
 .shop-item-svg {
   display: block;
-  width: 102px;
-  height: 102px;
+  width: 150px;
+  height: 118px;
   max-width: 100%;
+  object-fit: contain;
   flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
+.shop-item-card:hover .shop-item-img,
+.shop-item-card.selected .shop-item-img {
+  transform: scale(1.06);
 }
 
 .shop-card-footer {
@@ -552,13 +560,14 @@
   }
 
   .shop-card-art {
-    min-height: 54px;
+    min-height: 60px;
     padding: 2px 6px;
   }
 
+  .shop-card-art .shop-item-img,
   .shop-card-art .shop-item-svg {
-    width: 60px;
-    height: 60px;
+    width: 84px;
+    height: 64px;
   }
 
   .shop-card-footer {

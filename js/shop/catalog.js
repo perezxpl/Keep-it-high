@@ -27,7 +27,8 @@ export const SHOP_CATALOG = Object.freeze([
     accentColor: '#f5c451',
     secondaryColor: '#fff3c4',
     spotlightColor: 'rgba(255, 232, 168, 0.22)',
-    iconType: 'angel_wings'
+    iconType: 'angel_wings',
+    iconUrl: './assets/shop/icon_angel_wings.webp'
   }),
   Object.freeze({
     id: 'obsidian_cyber_wings',
@@ -45,7 +46,8 @@ export const SHOP_CATALOG = Object.freeze([
     accentColor: '#ff5c18',
     secondaryColor: '#ff9d2e',
     spotlightColor: 'rgba(255, 92, 24, 0.24)',
-    iconType: 'obsidian_cyber_wings'
+    iconType: 'obsidian_cyber_wings',
+    iconUrl: './assets/shop/icon_obsidian_wings.webp'
   }),
   Object.freeze({
     id: 'hermes_boots',
@@ -63,7 +65,8 @@ export const SHOP_CATALOG = Object.freeze([
     accentColor: '#f5c451',
     secondaryColor: '#fde68a',
     spotlightColor: 'rgba(245, 196, 81, 0.24)',
-    iconType: 'hermes_boots'
+    iconType: 'hermes_boots',
+    iconUrl: './assets/shop/icon_hermes_boots.webp'
   }),
   Object.freeze({
     id: 'phoenix_trail',
@@ -81,7 +84,8 @@ export const SHOP_CATALOG = Object.freeze([
     accentColor: '#ff7614',
     secondaryColor: '#facc15',
     spotlightColor: 'rgba(255, 118, 20, 0.26)',
-    iconType: 'phoenix_trail'
+    iconType: 'phoenix_trail',
+    iconUrl: './assets/shop/icon_phoenix_trail.webp'
   })
 ]);
 
