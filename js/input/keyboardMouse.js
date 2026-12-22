@@ -51,6 +51,7 @@ import { equipPocket1Slot, cyclePocket1, quickSwitchPocket1 } from '../loadout/i
 import { pickupPromptState } from '../pickup/index.js';
 import { notifyKeyboardMouseActivity } from './gamepad.js';
 import { queueJumpBuffer } from '../player/movementFeel.js';
+import { resetTurboFlightState } from '../player/turboFlight.js';
 
 export const mouseState = {
   lmbDown: false,
@@ -88,7 +89,10 @@ export const inputSession = {
   isJetpackActive: false,
   ctrlPressStartTime: 0,
   ctrlWasToggledOnKeyDown: false,
-  lastKeyboardMouseTime: 0
+  lastKeyboardMouseTime: 0,
+  shiftAirHoldStart: -1,
+  shiftTurboHold: false,
+  shiftTurboLockedUntilRelease: false
 };
 
 if (typeof window !== 'undefined') {
@@ -103,8 +107,12 @@ export function resetInputState() {
   inputSession.isJetpackActive = false;
   inputSession.ctrlPressStartTime = 0;
   inputSession.ctrlWasToggledOnKeyDown = false;
+  inputSession.shiftAirHoldStart = -1;
+  inputSession.shiftTurboHold = false;
+  inputSession.shiftTurboLockedUntilRelease = false;
   if (player) {
     player.isJetpacking = false;
+    resetTurboFlightState(player);
     player.crouchToggled = false;
     if (player.isCharging) {
       player.isCharging = false;
@@ -591,7 +599,9 @@ export function initKeyboardMouseHandlers({
       keys.up = false;
       player.jetpackKeyNeutralized = true;
       inputSession.isJetpackActive = false;
-      player.isJetpacking = false;
+      if (!player.isTurboFlying) {
+        player.isJetpacking = false;
+      }
     }
     if (e.code === 'Space' || e.key === ' ') {
       keys.space = false;
@@ -601,6 +611,13 @@ export function initKeyboardMouseHandlers({
     }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC' || e.key === 'Shift') {
       keys.shift = false;
+      inputSession.shiftAirHoldStart = -1;
+      inputSession.shiftTurboHold = false;
+      inputSession.shiftTurboLockedUntilRelease = false;
+      if (player) {
+        player.turboFlightHold = false;
+        player.isTurboFlying = false;
+      }
     }
     if (e.code === 'KeyX' || e.key === 'x' || e.key === 'X') {
       keys.KeyX = false;

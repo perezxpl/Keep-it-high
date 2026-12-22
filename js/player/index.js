@@ -40,6 +40,7 @@ import {
 } from './movementFeel.js';
 import { updatePlayerFeedback } from './feedback.js';
 import { updatePlayerRoll, getRollPoseTransform } from './roll.js';
+import { resetTurboFlightState, syncTurboFlightLifecycle } from './turboFlight.js';
 import {
   startJumpCharge, playerJump, executeReleaseJump,
   startKickCharge, executeReleaseKick,
@@ -58,6 +59,7 @@ export * from './ik.js';
 export * from './locomotion.js';
 export * from './actions.js';
 export * from './roll.js';
+export * from './turboFlight.js';
 export * from './death.js';
 export * from './renderer.js';
 export * from './marker.js';
@@ -87,6 +89,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       player.raptorFlight.jukeTimer = 0;
       player.raptorFlight.isBraking = false;
     }
+    resetTurboFlightState(player);
     handlePlayerDeath(player, GROUND_Y, targets || player._targets);
     return;
   }
@@ -104,6 +107,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.jumpTakeoffTimer = 0;
     player.landingSquatTimer = 0;
     player.isJetpacking = false;
+    syncTurboFlightLifecycle(player);
     player.isProne = false;
     player.isCrouching = false;
     player.dropThroughTimer = 0;
@@ -128,6 +132,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.jumpSquatTimer = 0;
     player.jumpTakeoffTimer = 0;
     player.isJetpacking = false;
+    syncTurboFlightLifecycle(player);
     if (player.keys) {
       player.keys.left = false; player.keys.right = false;
       player.keys.up = false; player.keys.down = false;
@@ -248,6 +253,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.jumpTakeoffTimer = 0;
     player.landingSquatTimer = 0;
     player.isJetpacking = false;
+    syncTurboFlightLifecycle(player);
     player.jetpackPower = 0;
     if (player.raptorFlight) {
       player.raptorFlight.jukeTimer = 0;
@@ -293,6 +299,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   updateWeaponState(player);
   updatePlayerThrow(player);
   updatePlayerRoll(player, (pl) => !isCeilingBlockingStand(pl, GROUND_Y));
+  syncTurboFlightLifecycle(player);
 
   const targetHolster = (player.isHolstered || !player.currentWeapon) ? 1.0 : 0.0;
   if (typeof player.holsterWeight !== 'number') {

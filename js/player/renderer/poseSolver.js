@@ -342,12 +342,23 @@ export function smoothAndFinalizePose(
       );
       pose.headPitch += (targetProneHeadPitch - pose.headPitch) * 0.34;
     } else {
-      const canTorsoAssist = !p.isRemote && !p.isJumping && !p.isJetpacking && !(p.raptorFlight && p.raptorFlight.jukeTimer > 0) && !p.isJumpCharging && !(p.throwAnim && p.throwAnim.active);
+      const turboInt = (!p.isRolling && !p.isDead && !p.isProne && typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
+        ? Math.min(1, p.turboIntensity)
+        : 0;
+      const isTurboLean = turboInt > 0.05;
+      const canTorsoAssist = !p.isRemote && !p.isJumping && !p.isJetpacking && !p.isTurboFlying && !(p.raptorFlight && p.raptorFlight.jukeTimer > 0) && !p.isJumpCharging && !(p.throwAnim && p.throwAnim.active);
       const localAimPitch = resolveLocalAimPitch(p, currentFacingDir, hipX, hipY - 24);
       const appliedAssist = (typeof p._aimTorsoAssistApplied === 'number' && Number.isFinite(p._aimTorsoAssistApplied))
         ? p._aimTorsoAssistApplied
         : 0;
-      const baseWorldTorso = (Number.isFinite(p.torsoTilt) ? p.torsoTilt : 0) - appliedAssist;
+      let baseWorldTorso = (Number.isFinite(p.torsoTilt) ? p.torsoTilt : 0) - appliedAssist;
+      if (isTurboLean) {
+        const vxAbs = Math.abs(p.vx || 0);
+        const leanDir = vxAbs > 0.6 ? Math.sign(p.vx) : (currentFacingDir * 0.45);
+        const leanMag = vxAbs > 0.6 ? Math.min(1, vxAbs / 6.0) : 1.0;
+        const turboLean = leanDir * leanMag * 0.262 * turboInt;
+        baseWorldTorso = Math.max(-0.78, Math.min(0.78, baseWorldTorso + turboLean));
+      }
       const aimT = computeHeadAimTargets(localAimPitch, baseWorldTorso * currentFacingDir, canTorsoAssist);
       const targetWorldTorso = baseWorldTorso + (canTorsoAssist ? (aimT.torsoAssist * currentFacingDir) : 0);
 

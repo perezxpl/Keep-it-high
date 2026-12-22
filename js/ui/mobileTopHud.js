@@ -113,4 +113,31 @@ export function drawMobileTopLeftHUD(ctx, player, hudX, hudY, options = {}) {
   ctx.fillStyle = '#ffffff';
   ctx.fillText(hpTxt, hpBoxX + 4, hpBoxY + hpBoxH / 2 + 0.5);
   ctx.restore();
+
+  // 2. ULTRA-CIENKI PASEK PALIWA JETPACK / TURBO
+  const maxJet = player.jetMax || 125;
+  if (player.equipment?.jetpack !== false && maxJet > 0) {
+    const jetY = hpBoxY + hpBoxH + 2;
+    const jetH = 5;
+    const curJet = Math.max(0, player.jetFuel ?? 0);
+    const jetRatio = Math.max(0, Math.min(1, curJet / maxJet));
+    const isTurboHud = !player.isRolling && (!!player.isTurboFlying || (player.turboIntensity || 0) > 0.05);
+
+    ctx.fillStyle = isTurboHud ? 'rgba(6, 22, 34, 0.80)' : 'rgba(6, 12, 22, 0.68)';
+    ctx.fillRect(hpBoxX, jetY, hpBoxW, jetH);
+
+    if (jetRatio > 0) {
+      const fillW = Math.max(2, (hpBoxW - 2) * jetRatio);
+      ctx.fillStyle = isTurboHud ? '#00e5ff' : (jetRatio < 0.20 ? '#ef4444' : '#f59e0b');
+      ctx.fillRect(hpBoxX + 1, jetY + 1, fillW, jetH - 2);
+      if (isTurboHud) {
+        ctx.fillStyle = '#7ef9ff';
+        ctx.fillRect(hpBoxX + 1, jetY + 1, fillW, 1.5);
+      }
+    }
+
+    ctx.strokeStyle = isTurboHud ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(hpBoxX, jetY, hpBoxW, jetH);
+  }
 }

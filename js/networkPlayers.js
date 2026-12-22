@@ -812,6 +812,8 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       remotePlayer.isProne = firstActive.isProne;
       remotePlayer.isJumping = firstActive.isJumping;
       remotePlayer.isJetpacking = firstActive.isJetpacking;
+      remotePlayer.isTurboFlying = !!firstActive.isTurboFlying;
+      remotePlayer.turboIntensity = firstActive.turboIntensity || 0;
       remotePlayer.onGround = firstActive.onGround;
       remotePlayer.currentGroundY = firstActive.currentGroundY;
       remotePlayer.groundY = firstActive.groundY;

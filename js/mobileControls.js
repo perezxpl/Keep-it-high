@@ -298,14 +298,17 @@ export function updateMobileControlStates(player, lStick = leftStick, bCluster =
   if (!player) return;
 
   const isAirborne = isActionPlayerAirborne(player);
-  if (isRaptorPlayer(player) && isAirborne && !player.isDead) {
+  if (isRaptorPlayer(player) && isAirborne && !player.isDead && !player.isRolling) {
     const rf = ensureRaptorFlightState(player);
     pockets.action.currentMode = 'JUKE';
     pockets.action.label = pockets.action.gestureState === 'ARMED_KICK'
       ? 'KICK'
       : (pockets.action.gestureState === 'HOLDING_TURBO' ? 'TURBO' : 'DASH');
     pockets.action.cooldownRatio = rf ? Math.max(0, Math.min(1, (rf.jukeCooldown || 0) / RAPTOR_JUKE_COOLDOWN)) : 0;
-    pockets.action.disabled = Boolean((rf && (rf.jukeCooldown > 0 || rf.jukeTimer > 0)) || (player.jetFuel || 0) < RAPTOR_JUKE_FUEL_COST);
+    const minTurboFuel = (player.jetMax || 125) * 0.08;
+    pockets.action.disabled = pockets.action.gestureState === 'HOLDING_TURBO'
+      ? Boolean(!player.isTurboFlying && (player.jetFuel || 0) < minTurboFuel)
+      : Boolean((rf && (rf.jukeCooldown > 0 || rf.jukeTimer > 0)) || (player.jetFuel || 0) < RAPTOR_JUKE_FUEL_COST);
     return;
   }
 
@@ -363,7 +366,7 @@ export function tickActionButtonHold(player, nowMs = (typeof performance !== 'un
   if (act.gestureState !== 'PRESSED') return false;
   if ((nowMs - (act.startTime || 0)) < ACTION_BUTTON_CONFIG.HOLD_THRESHOLD_MS) return false;
   if (act.dragDist >= ACTION_BUTTON_CONFIG.DRAG_ARM_PX) return false;
-  if (!player || player.isDead || !isActionPlayerAirborne(player)) return false;
+  if (!player || player.isDead || player.isRolling || !isActionPlayerAirborne(player)) return false;
 
   act.gestureState = 'HOLDING_TURBO';
   act.label = 'TURBO';

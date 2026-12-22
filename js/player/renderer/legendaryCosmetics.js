@@ -103,7 +103,7 @@ export function hasPhoenixTrailEquipped(p, v = null) {
 function getWingAnimState(p, timeSec) {
   const isGrounded = (p.onGround !== undefined) ? (p.onGround && !p.isJumping) : true;
   const rf = p.raptorFlight;
-  const isThrusting = !!(p.isJetpacking || (rf && rf.jukeTimer > 0));
+  const isThrusting = !!(p.isJetpacking || p.isTurboFlying || (rf && rf.jukeTimer > 0));
   const isFalling = !isGrounded && !isThrusting;
 
   if (isThrusting) {

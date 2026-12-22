@@ -144,6 +144,8 @@ function normalizeSnapshot(raw, now) {
     isRunning: !!raw.isRunning,
     isAiming: !!raw.isAiming,
     isJetpacking: !!raw.isJetpacking,
+    isTurboFlying: !!raw.isTurboFlying,
+    turboIntensity: (typeof raw.turboIntensity === 'number' && !Number.isNaN(raw.turboIntensity)) ? raw.turboIntensity : 0,
     isKickCharging: !!raw.isKickCharging,
     kickCharge: (typeof raw.kickCharge === 'number' && !Number.isNaN(raw.kickCharge)) ? raw.kickCharge : 0,
     isHolstered: !!raw.isHolstered,
@@ -521,6 +523,8 @@ export function applyRemoteSampleToPlayer(rp, sample, weaponsRegistry = null) {
   rp.isRunning = sample.isRunning;
   rp.isAiming = sample.isAiming;
   rp.isJetpacking = sample.isJetpacking;
+  rp.isTurboFlying = !!sample.isTurboFlying;
+  rp.turboIntensity = (typeof sample.turboIntensity === 'number' && !Number.isNaN(sample.turboIntensity)) ? sample.turboIntensity : 0;
   rp.isKickCharging = sample.isKickCharging;
   rp.kickCharge = sample.kickCharge;
   rp.isHolstered = sample.isHolstered;

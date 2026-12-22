@@ -3,7 +3,7 @@
 // Wydzielony moduł z js/world.js i zdeduplikowany z js/player/renderer.js
 // =========================================================================
 
-import { isTouchDevice } from '../config.js';
+import { CONFIG, isTouchDevice } from '../config.js';
 import { camera, worldToScreen } from '../camera.js';
 import { W, H, weaponButtons, currentFps, updateFps, _worldArenaState } from '../world/state.js';
 import { isNetworkActive, getNetworkPingInfo } from '../network.js';
@@ -13,6 +13,7 @@ import { drawMobileTopLeftHUD } from './mobileTopHud.js';
 import { drawDeathmatchHUD, drawDeathmatchPodium, deathmatchState } from '../deathmatch/index.js';
 import { getJetpackFlamePalette } from '../player/jetpack.js';
 import { getStrikerFlameColor } from '../classes/striker.js';
+import { hasJetpackEquipped } from '../classes/aero.js';
 import { drawCombatFeedBanner } from './combatFeed.js';
 import { isPerfMonitorEnabled } from '../dev/mobilePerfMonitor.js';
 import { pickupPromptState } from '../pickup/state.js';
@@ -1289,9 +1290,13 @@ export function drawHUD(ctx, player, leftStick, btnCluster, rightStick, ball, in
   const barH = isMobile ? 15 : 18;
   const wepBoxH = isMobile ? 0 : 36;
 
+  const showJetBar = hasJetpackEquipped(player) && (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) > 0;
+  const jetBarH = showJetBar ? 8 : 0;
+  const jetBarGap = showJetBar ? 3 : 0;
+
   // Proximity Auto-Fade: automatyczne przenikanie HUD-u, gdy postać, wróg lub piłka zbliża się do lewego górnego rogu
   const hudRight = isMobile ? (hudX + 76) : (hudX + barW + 10);
-  const hudBottom = isMobile ? (hudY + ((player.hasVest && (player.vestHp || 0) > 0) ? 29 : 18)) : (hudY + barH + (player.hasVest ? 18 : 0) + 5 + wepBoxH + 38);
+  const hudBottom = isMobile ? (hudY + ((player.hasVest && (player.vestHp || 0) > 0) ? 29 : 18) + (showJetBar ? 7 : 0)) : (hudY + barH + (player.hasVest ? 18 : 0) + jetBarH + jetBarGap + 5 + wepBoxH + 38);
   const fadeMargin = isMobile ? 35 : 70;
 
   let minHudDist = Infinity;
@@ -1587,8 +1592,50 @@ export function drawHUD(ctx, player, leftStick, btnCluster, rightStick, ball, in
     ctx.fillText(`${Math.round(curHp)} / ${maxHp}`, hudX + barW - 6, hpY + barH / 2 + 0.5);
     ctx.restore();
 
-    // --- B. WYBRANA BROŃ Z LICZBĄ AMUNICJI (POD PASEK HP) ---
-    const wepBoxY = hpY + barH + 5;
+    // --- A2. PASEK PALIWA JETPACK / TURBO (ZNORMALIZOWANY DO player.jetMax) ---
+    if (showJetBar) {
+      const jetY = hpY + barH + jetBarGap;
+      const maxJet = player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125;
+      const curJet = Math.max(0, player.jetFuel ?? 0);
+      const jetRatio = Math.max(0, Math.min(1, curJet / maxJet));
+      const isTurboHud = !player.isRolling && (!!player.isTurboFlying || (player.turboIntensity || 0) > 0.05);
+
+      ctx.beginPath();
+      ctx.fillStyle = isTurboHud ? 'rgba(6, 22, 34, 0.94)' : 'rgba(6, 9, 17, 0.92)';
+      if (ctx.roundRect) ctx.roundRect(hudX, jetY, barW, jetBarH, 2.5);
+      else ctx.rect(hudX, jetY, barW, jetBarH);
+      ctx.fill();
+
+      if (jetRatio > 0) {
+        const jFillW = Math.max(2, (barW - 2) * jetRatio);
+        ctx.fillStyle = isTurboHud ? '#00e5ff' : (jetRatio < 0.20 ? '#ef4444' : '#f59e0b');
+        ctx.fillRect(hudX + 1, jetY + 1, jFillW, jetBarH - 2);
+        if (isTurboHud) {
+          ctx.fillStyle = '#7ef9ff';
+          ctx.fillRect(hudX + 1, jetY + 1, jFillW, (jetBarH - 2) * 0.45);
+        }
+      }
+
+      ctx.beginPath();
+      ctx.strokeStyle = isTurboHud ? '#38bdf8' : 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = isTurboHud ? 1.2 : 0.9;
+      if (ctx.roundRect) ctx.roundRect(hudX, jetY, barW, jetBarH, 2.5);
+      else ctx.rect(hudX, jetY, barW, jetBarH);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.font = 'bold 7.5px monospace';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isTurboHud ? '#e0f2fe' : '#e2e8f0';
+      ctx.fillText(isTurboHud ? 'TURBO' : 'JET', hudX + 4, jetY + jetBarH / 2 + 0.5);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${Math.round(jetRatio * 100)}%`, hudX + barW - 4, jetY + jetBarH / 2 + 0.5);
+      ctx.restore();
+    }
+
+    // --- B. WYBRANA BROŃ Z LICZBĄ AMUNICJI (POD PASEK HP / JET) ---
+    const wepBoxY = hpY + barH + jetBarH + jetBarGap + 5;
     const wepBoxW = barW;
 
     // Tło kafelka broni z wyraźnym kontrastem

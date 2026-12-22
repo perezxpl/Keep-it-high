@@ -142,6 +142,8 @@ export function sendPlayerState(localPlayer) {
       currentWeaponId: localPlayer.currentWeapon ? localPlayer.currentWeapon.id : 'AK47',
       isHolstered: !!localPlayer.isHolstered,
       isJetpacking: !!localPlayer.isJetpacking,
+      isTurboFlying: !!localPlayer.isTurboFlying,
+      turboIntensity: Math.round((localPlayer.turboIntensity || 0) * 100) / 100,
       jetFuel: Math.round(localPlayer.jetFuel || 0),
       burnTimer: Math.max(0, Math.round(localPlayer.burnTimer || 0)),
       burnIntensity: Math.round((localPlayer.burnIntensity || 0) * 100) / 100,

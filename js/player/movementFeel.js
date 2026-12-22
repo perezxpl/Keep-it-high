@@ -7,6 +7,7 @@
 
 import { triggerSquash, PLAYER_FEEDBACK_CONFIG } from './feedback.js';
 import { isLocalHumanEntity, triggerLandingCameraThump } from '../camera/impulse.js';
+import { resetTurboFlightState } from './turboFlight.js';
 
 export const MOVEMENT_FEEL_CONFIG = Object.freeze({
   JUMP_BUFFER_FRAMES: 6,
@@ -35,7 +36,7 @@ export const MOVEMENT_FEEL_CONFIG = Object.freeze({
   LANDING_IMPACT_REF_VY: 8.5,
   LANDING_SQUAT_MIN_FRAMES: 2,
   LANDING_SQUAT_MAX_FRAMES: 5,
-  LANDING_JET_FUEL_REGEN: 2.5,
+  LANDING_JET_FUEL_REGEN: 2.85,
   MEDIUM_LANDING_PUFF_VY: 2.5,
   HARD_LANDING_PUFF_VY: 5.0
 });
@@ -294,4 +295,5 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
 
   p.jetpackUsedInAir = false;
   p.jumpAgeFrames = 0;
+  resetTurboFlightState(p);
 }

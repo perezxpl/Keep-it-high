@@ -259,6 +259,10 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
     getPlatformSurfaceY = null
   } = opts;
 
+  if (player.isTurboFlying && !player.isRolling) {
+    return;
+  }
+
   if (!isFlightActive || player.isRolling) {
     if (player.isRolling) {
       player.isJetpacking = false;
@@ -483,7 +487,7 @@ export function updateRaptorFlightTimers(player) {
       rf.jukeTimer = 0;
       player.airVx = player.vx;
     }
-  } else if (!player.isJetpacking) {
+  } else if (!player.isJetpacking && !player.isTurboFlying) {
     rf.isBraking = false;
     rf.nozzleAngleOffset *= 0.80;
     if (Math.abs(rf.nozzleAngleOffset) < 0.005) rf.nozzleAngleOffset = 0;
@@ -571,7 +575,7 @@ export const RaptorClass = {
     chargeSpeed: 0.045,
     hitReach: 60,
     whiffReach: 90,
-    jetMax: 100,
+    jetMax: CONFIG.JETPACK_MAX_FUEL,
     spartanKnockback: 12.0,
     spartanStagger: 18,
     spartanDamage: 14,

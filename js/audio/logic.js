@@ -520,10 +520,14 @@ function updateEntityJetpack(entity, isPlaying, dt) {
   const rf = entity.raptorFlight;
   const isRaptorJuking = !!(rf && rf.jukeTimer > 0);
   const isRaptorIgniting = !!(rf && rf.ignitionTimer > 0);
+  const turboInt = (typeof entity.turboIntensity === 'number' && entity.turboIntensity > 0)
+    ? Math.min(1, entity.turboIntensity)
+    : 0;
+  const isTurbo = !!entity.isTurboFlying || turboInt > 0.05;
   const shouldPlay = isPlaying
     && !audioState.muted
     && !entity.isDead
-    && (!!entity.isJetpacking || isRaptorJuking)
+    && (!!entity.isJetpacking || isRaptorJuking || isTurbo)
     && audioState.hasUserGesture;
 
   let record = audioState.jetpackVoices.get(entity);
@@ -565,7 +569,7 @@ function updateEntityJetpack(entity, isPlaying, dt) {
   const power = Math.max(0.25, Math.min(1.4, entity.jetpackPower ?? 1.0));
   const isLocalEntity = (typeof window !== 'undefined' && window.player && entity === window.player);
   const entityWeight = isLocalEntity ? 1.0 : 0.45;
-  const targetGain = def.volume * spatial.gainScale * entityWeight * (0.55 + 0.55 * power);
+  const targetGain = def.volume * spatial.gainScale * entityWeight * (0.55 + 0.55 * power) * (1.0 + turboInt * 0.22);
 
   if (!record) {
     const voice = createJetpackVoice(ctx, audioState.sfxGain, spatial.pan, 0.0001);
@@ -591,15 +595,16 @@ function updateEntityJetpack(entity, isPlaying, dt) {
     if (isRaptorJuking || isRaptorIgniting) {
       targetPitch = Math.max(targetPitch, isRaptorJuking ? 1.32 : 1.30);
     }
-    targetPitch = Math.max(0.82, Math.min(1.38, targetPitch));
+    targetPitch *= (1.0 + turboInt * 0.25);
+    targetPitch = Math.max(0.82, Math.min(turboInt > 0.05 ? 1.58 : 1.38, targetPitch));
     v.source.playbackRate.setTargetAtTime(targetPitch, now, 0.04);
   }
   if (v.type === 'synth') {
     if (v.filter) {
-      v.filter.frequency.setTargetAtTime(380 + power * 420, now, 0.04);
+      v.filter.frequency.setTargetAtTime(380 + power * 420 + turboInt * 320, now, 0.04);
     }
     if (v.humOsc) {
-      v.humOsc.frequency.setTargetAtTime(72 + power * 36, now, 0.04);
+      v.humOsc.frequency.setTargetAtTime(72 + power * 36 + turboInt * 28, now, 0.04);
     }
   }
 }

@@ -18,6 +18,7 @@ import { pollGamepadInput, gamepadState } from './gamepad.js';
 import { activateNextAvailableStreak, isPlayerHoldingFlare, isFlareThrowType } from '../killstreaks/index.js';
 import { isDeathmatchCountdown } from '../deathmatch/index.js';
 import { MOVEMENT_FEEL_CONFIG, applyVariableJumpCut, updateTouchJumpBuffer } from '../player/movementFeel.js';
+import { updatePlayerTurboFlight, updatePcShiftTurboHold, resetTurboFlightState } from '../player/turboFlight.js';
 
 export function triggerPlayerShoot(p, wep) {
   if (!p || p.isRolling) {
@@ -60,12 +61,16 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     player.isShooting = false;
     player.isAiming = false;
     player.isJetpacking = false;
+    resetTurboFlightState(player);
     mouseState.lmbDown = false;
     mouseState.rmbDown = false;
     keys.left = false;
     keys.right = false;
     keys.up = false;
     keys.down = false;
+    keys.shift = false;
+    inputSession.shiftAirHoldStart = -1;
+    inputSession.shiftTurboHold = false;
     if (leftStick) {
       leftStick.active = false;
       leftStick.isJetpacking = false;
@@ -258,12 +263,14 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   }
 
   // SILNIK JETPACKA (Działa w powietrzu po uprzednim puszczeniu / odchyleniu drążka po skoku z ziemi)
+  const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
   const isAirborne = (!player.onGround || player.isJumping || Math.abs(player.vy) > 0.5);
+  const pcShiftTurbo = updatePcShiftTurboHold(inputSession, keys, isAirborne, player.isDead || isRollBlocking, nowMs);
   player.turboFlightHold = Boolean(
     !player.isDead &&
     !isRollBlocking &&
     isAirborne &&
-    (mobileInput.turboFlightHold || (keys && keys.shift))
+    (mobileInput.turboFlightHold || pcShiftTurbo)
   );
 
   if (player.onGround && !player.isJumping) {
@@ -288,11 +295,21 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   const isKeyFlight = !!(keys && (keys.up || keys.KeyW) && isAirborne && player.jetpackKeyNeutralized);
   const hasJetpack = hasJetpackEquipped(player);
   if (hasJetpack) {
-    const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     updateRaptorAirJukeInput(player, keys, leftStick, isAirborne, nowMs, networkState.isHost);
   }
-  const isFlightActive = !isRollBlocking && hasJetpack && (isKeyFlight || isTouchFlight) && !player.isDead && (player.jetFuel > 0) && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
-  if (hasJetpack) {
+  const isTurboActive = hasJetpack
+    ? updatePlayerTurboFlight(player, {
+        turboHoldActive: player.turboFlightHold,
+        keys,
+        leftStick,
+        activeArenaId,
+        camera,
+        isTouchDevice,
+        rightStick
+      })
+    : false;
+  const isFlightActive = !isTurboActive && !isRollBlocking && hasJetpack && (isKeyFlight || isTouchFlight) && !player.isDead && (player.jetFuel > 0) && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  if (hasJetpack && !isTurboActive) {
     applyRaptorJetpackThrust(player, {
       isFlightActive,
       isTouchFlight,
@@ -309,7 +326,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
       getPlatformSurfaceY
     });
   }
-  if (isFlightActive) {
+  if (isFlightActive || isTurboActive) {
     player.jetpackUsedInAir = true;
   } else {
     inputSession.isJetpackActive = false;
@@ -328,6 +345,8 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   const isJumpHeld = isPcJumpHeld || isGpJumpHeld || isTouchJumpHeld;
   const canCutJump = !player.isDead &&
     !isRollBlocking &&
+    !isTurboActive &&
+    !player.isTurboFlying &&
     !player.isJetpacking &&
     !isFlightActive &&
     !player.jetpackUsedInAir &&

@@ -355,6 +355,8 @@ export function createPlayerInstance(overrides = {}) {
     rollProgress: 0,
     rollPrevHeight: 0,
     turboFlightHold: false,
+    isTurboFlying: false,
+    turboIntensity: 0,
     state: 'STAND',
     hitboxHeight: mergedClass.body.h,
     crouchHoldTimer: 0,

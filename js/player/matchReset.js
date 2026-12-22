@@ -11,6 +11,7 @@ import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { resetMovementFeelState } from './movementFeel.js';
 import { resetPlayerFeedbackState } from './feedback.js';
 import { resetPlayerRollState } from './roll.js';
+import { resetTurboFlightState } from './turboFlight.js';
 import { resetCameraImpulses } from '../camera/impulse.js';
 import { extinguishCombatant } from '../weapons/flamethrower/burn.js';
 import { clearFlamethrowerState } from '../weapons/flamethrower/state.js';
@@ -185,7 +186,7 @@ export function resetCombatantMatchState(entity, options = {}) {
   const baseMaxHp = entity.currentClass?.stats?.maxHp || entity.currentClass?.stats?.hp || 100;
   entity.maxHp = baseMaxHp;
   entity.hp = baseMaxHp;
-  const baseJetMax = entity.currentClass?.stats?.jetMax || entity.jetMax || 100;
+  const baseJetMax = entity.currentClass?.stats?.jetMax || entity.jetMax || 125;
   entity.jetMax = baseJetMax;
   entity.jetFuel = baseJetMax;
 
@@ -193,7 +194,7 @@ export function resetCombatantMatchState(entity, options = {}) {
   resetMovementFeelState(entity);
   resetPlayerFeedbackState(entity);
   resetPlayerRollState(entity);
-  entity.turboFlightHold = false;
+  resetTurboFlightState(entity);
   entity.shootCooldown = 0;
   entity.grenadeCooldown = 0;
 

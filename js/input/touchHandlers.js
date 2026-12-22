@@ -647,7 +647,7 @@ canvas.addEventListener('touchmove', (e) => {
           } else {
             leftStick.isJetpacking = false;
             setJetpackActive(false);
-            player.isJetpacking = false;
+            if (!player.isTurboFlying) player.isJetpacking = false;
           }
           if (leftStick.axisY < -0.55 && !leftStick.jumpTriggered && (player.vy || 0) > -0.5) {
             queueJumpBuffer(player, true);
@@ -712,7 +712,7 @@ canvas.addEventListener('touchmove', (e) => {
         leftStick.jetpackNeutralized = true;
         leftStick.isJetpacking = false;
         setJetpackActive(false);
-        player.isJetpacking = false;
+        if (!player.isTurboFlying) player.isJetpacking = false;
       }
 
       // Podwójne szybkie szarpnięcie w dół (Double flick w oknie 80-350ms): zeskakiwanie z platformy
@@ -775,7 +775,7 @@ function endTouch(e) {
 
       setJetpackActive(false);
       leftStick.isJetpacking = false;
-      player.isJetpacking = false;
+      if (!player.isTurboFlying) player.isJetpacking = false;
 
       if (player.rocketBoots) {
         player.rocketBoots.isTouchCharging = false;

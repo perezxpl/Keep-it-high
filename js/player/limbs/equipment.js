@@ -265,6 +265,8 @@ export function getJetpackNozzlePos(p) {
   };
 }
 
+const _plumeOpts = { dynamicRaptor: true, boost: false, jukeBoost: false, turboIntensity: 0 };
+
 /**
  * Rysuje plecak odrzutowy (Jetpack) z paskami, dyszami, plomieniem i 4-segmentowym wskaznikiem paliwa LED
  */
@@ -276,17 +278,23 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
   const rf = p.raptorFlight;
   const isJuking = !!(rf && rf.jukeTimer > 0);
   const isIgniting = !!(rf && rf.ignitionTimer > 0);
-  const isFiring = !p.isRolling && (!!p.isJetpacking || isJuking);
+  const turboInt = (!p.isRolling && typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
+    ? Math.min(1, p.turboIntensity)
+    : 0;
+  const isTurbo = !p.isRolling && (!!p.isTurboFlying || turboInt > 0.05);
+  const isFiring = !p.isRolling && (!!p.isJetpacking || isJuking || isTurbo);
   const nozzleAngle = Math.PI / 2 + (rf?.nozzleAngleOffset || 0);
-  const plumePower = isJuking ? 1.2 : (p.jetpackPower || 1.0);
-  const plumeOpts = { dynamicRaptor: true, boost: isJuking || isIgniting, jukeBoost: isJuking };
+  const plumePower = (isJuking || isTurbo) ? Math.max(1.2, p.jetpackPower || 1.2) : (p.jetpackPower || 1.0);
+  _plumeOpts.boost = isJuking || isIgniting || isTurbo;
+  _plumeOpts.jukeBoost = isJuking;
+  _plumeOpts.turboIntensity = turboInt;
   const isHost = (p.team === 'CYAN' || (!p.team && (p.isLocal !== false)));
   const defaultCol = isHost ? '#00e5ff' : '#f97316';
   const flameCol = v.jetpackColor || p.customVisuals?.jetpackColor || defaultCol;
   const flamePal = getJetpackFlamePalette(flameCol);
   const themeColor = flamePal.base;
 
-  const maxJet = p.jetMax || 100;
+  const maxJet = p.jetMax || 125;
   const curJet = Math.max(0, p.jetFuel ?? 0);
   const jetRatio = Math.max(0, Math.min(1, curJet / maxJet));
 
@@ -296,6 +304,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
   const blinkLow = !isLowFuel || (Math.floor(timeNow / 150) % 2 === 0);
 
   const getSegmentColor = (idx) => {
+    if (isTurbo) return idx >= 2 ? '#7ef9ff' : '#00e5ff';
     if (idx === 0) return isLowFuel ? '#ef4444' : (jetRatio < 0.35 ? '#f59e0b' : themeColor);
     if (idx === 1) return (jetRatio < 0.50 ? '#f59e0b' : themeColor);
     return themeColor;
@@ -376,7 +385,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
           nozzleAngle,
           plumePower,
           flamePal,
-          plumeOpts
+          _plumeOpts
         );
       }
     }
@@ -550,7 +559,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
         nozzleAngle,
         plumePower,
         flamePal,
-        plumeOpts
+        _plumeOpts
       );
     }
   }

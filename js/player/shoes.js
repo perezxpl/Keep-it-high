@@ -389,8 +389,8 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   ctx.strokeRect(gaugeX, gaugeY, gaugeW, gaugeH);
 
   // Obliczenie poziomu paliwa / gotowości do Dashu
-  const curFuel = (typeof v.jetFuel === 'number') ? v.jetFuel : 100;
-  const maxFuel = (typeof v.jetMax === 'number' && v.jetMax > 0) ? v.jetMax : 100;
+  const curFuel = (typeof v.jetFuel === 'number') ? v.jetFuel : 125;
+  const maxFuel = (typeof v.jetMax === 'number' && v.jetMax > 0) ? v.jetMax : 125;
   const ratio = Math.max(0, Math.min(1.0, curFuel / maxFuel));
 
   // 4 segmenty LED wskaźnika energii

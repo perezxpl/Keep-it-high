@@ -148,6 +148,9 @@ export function drawJetpackThrustPlume(
   const isBoost = !!options.boost;
   const isJukeBoost = !!options.jukeBoost;
   const isDynamicRaptor = !!options.dynamicRaptor;
+  const turboInt = (typeof options.turboIntensity === 'number' && options.turboIntensity > 0)
+    ? Math.min(1, options.turboIntensity)
+    : 0;
 
   let plumeLen;
   if (typeof options.length === 'number') {
@@ -167,48 +170,88 @@ export function drawJetpackThrustPlume(
   } else {
     plumeLen = 14.0 * (0.88 + pwr * 0.25 + jitter * 0.10);
   }
+  if (turboInt > 0.01) {
+    plumeLen *= (1.0 + turboInt * 0.85);
+  }
 
-  const mouthW = Math.max(nozzleWidth * (isBoost ? 1.05 : 0.90), 3.6);
+  const mouthW = Math.max(nozzleWidth * (isBoost ? 1.05 : 0.90) * (1.0 + turboInt * 0.16), 3.6);
 
   ctx.save();
   ctx.translate(originX, originY);
   ctx.rotate(angle - Math.PI / 2);
 
   const halfW = mouthW * 0.5;
+  const baseMixAlpha = 1.0 - turboInt * 0.85;
 
   // 1. Zewnetrzny plaszcz gazowy (bez alokacji gradientow co klatke)
-  ctx.globalAlpha = isBoost ? 0.68 : 0.60;
-  ctx.fillStyle = pal.base;
-  ctx.beginPath();
-  ctx.moveTo(-halfW, 0);
-  ctx.quadraticCurveTo(-halfW * 0.95, plumeLen * 0.48, 0, plumeLen);
-  ctx.quadraticCurveTo(halfW * 0.95, plumeLen * 0.48, halfW, 0);
-  ctx.closePath();
-  ctx.fill();
+  if (baseMixAlpha > 0.02) {
+    ctx.globalAlpha = (isBoost ? 0.68 : 0.60) * baseMixAlpha;
+    ctx.fillStyle = pal.base;
+    ctx.beginPath();
+    ctx.moveTo(-halfW, 0);
+    ctx.quadraticCurveTo(-halfW * 0.95, plumeLen * 0.48, 0, plumeLen);
+    ctx.quadraticCurveTo(halfW * 0.95, plumeLen * 0.48, halfW, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (turboInt > 0.01) {
+    ctx.globalAlpha = 0.78 * turboInt;
+    ctx.fillStyle = '#00b7ff';
+    ctx.beginPath();
+    ctx.moveTo(-halfW, 0);
+    ctx.quadraticCurveTo(-halfW * 0.95, plumeLen * 0.48, 0, plumeLen);
+    ctx.quadraticCurveTo(halfW * 0.95, plumeLen * 0.48, halfW, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // 2. Srodkowa warstwa blasku
   const midLen = plumeLen * 0.76;
   const midW = halfW * 0.78;
-  ctx.globalAlpha = isBoost ? 0.82 : 0.75;
-  ctx.fillStyle = pal.glow || pal.base;
-  ctx.beginPath();
-  ctx.moveTo(-midW, 0);
-  ctx.quadraticCurveTo(-midW * 0.75, midLen * 0.50, 0, midLen);
-  ctx.quadraticCurveTo(midW * 0.75, midLen * 0.50, midW, 0);
-  ctx.closePath();
-  ctx.fill();
+  if (baseMixAlpha > 0.02) {
+    ctx.globalAlpha = (isBoost ? 0.82 : 0.75) * baseMixAlpha;
+    ctx.fillStyle = pal.glow || pal.base;
+    ctx.beginPath();
+    ctx.moveTo(-midW, 0);
+    ctx.quadraticCurveTo(-midW * 0.75, midLen * 0.50, 0, midLen);
+    ctx.quadraticCurveTo(midW * 0.75, midLen * 0.50, midW, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (turboInt > 0.01) {
+    ctx.globalAlpha = 0.86 * turboInt;
+    ctx.fillStyle = '#7ef9ff';
+    ctx.beginPath();
+    ctx.moveTo(-midW, 0);
+    ctx.quadraticCurveTo(-midW * 0.75, midLen * 0.50, 0, midLen);
+    ctx.quadraticCurveTo(midW * 0.75, midLen * 0.50, midW, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // 3. Wewnetrzny goracy stozek
   const lightLen = plumeLen * 0.54;
   const lightW = halfW * 0.56;
-  ctx.globalAlpha = 0.88;
-  ctx.fillStyle = pal.light;
-  ctx.beginPath();
-  ctx.moveTo(-lightW, 0);
-  ctx.lineTo(0, lightLen);
-  ctx.lineTo(lightW, 0);
-  ctx.closePath();
-  ctx.fill();
+  if (baseMixAlpha > 0.02) {
+    ctx.globalAlpha = 0.88 * baseMixAlpha;
+    ctx.fillStyle = pal.light;
+    ctx.beginPath();
+    ctx.moveTo(-lightW, 0);
+    ctx.lineTo(0, lightLen);
+    ctx.lineTo(lightW, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (turboInt > 0.01) {
+    ctx.globalAlpha = 0.90 * turboInt;
+    ctx.fillStyle = '#7ef9ff';
+    ctx.beginPath();
+    ctx.moveTo(-lightW, 0);
+    ctx.lineTo(0, lightLen);
+    ctx.lineTo(lightW, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // 4. Biala iglica rdzenia plazmowego
   const coreLen = plumeLen * (isBoost ? 0.44 : 0.36);
@@ -251,6 +294,34 @@ export function drawJetpackThrustPlume(
       ctx.closePath();
       ctx.fill();
     }
+  }
+
+  // 7. Pierscienie uderzeniowe i smugi pedu podczas Turbo lotu (zero gradientow/alokacji)
+  if (turboInt > 0.08 && typeof ctx.stroke === 'function') {
+    ctx.strokeStyle = '#7ef9ff';
+    ctx.lineWidth = 1.1;
+    const phase = (timeSec * 14.0) % 1.0;
+    for (let i = 0; i < 3; i++) {
+      const ringT = (0.20 + i * 0.24 + phase * 0.18);
+      if (ringT > 0.94) continue;
+      const ry = plumeLen * ringT;
+      const rx = halfW * (0.95 + ringT * 0.85);
+      ctx.globalAlpha = (1.0 - ringT) * 0.72 * turboInt;
+      ctx.beginPath();
+      ctx.ellipse(0, ry, rx, rx * 0.26, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 0.9;
+    ctx.globalAlpha = 0.55 * turboInt;
+    ctx.beginPath();
+    ctx.moveTo(-halfW * 1.15, plumeLen * 0.16);
+    ctx.lineTo(-halfW * 1.45, plumeLen * 0.62);
+    ctx.moveTo(halfW * 1.15, plumeLen * 0.18);
+    ctx.lineTo(halfW * 1.45, plumeLen * 0.66);
+    ctx.moveTo(0, plumeLen * 0.42);
+    ctx.lineTo(0, plumeLen * 1.08);
+    ctx.stroke();
   }
 
   ctx.restore();

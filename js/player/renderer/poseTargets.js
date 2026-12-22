@@ -357,24 +357,30 @@ export function resolveBasePoseTargets(
       const isJuking = !!(rf && rf.jukeTimer > 0);
       const isIgniting = !!(rf && rf.ignitionTimer > 0);
       const isBraking = !!(rf && rf.isBraking);
-      const isFlight = !!p.isJetpacking || isJuking;
+      const turboInt = (!p.isRolling && !p.isDead && typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
+        ? Math.min(1, p.turboIntensity)
+        : 0;
+      const isTurbo = turboInt > 0.05;
+      const isFlight = !!p.isJetpacking || isJuking || isTurbo;
       const riseBlend = isFlight ? Math.max(0.28, rawRise * 0.85) : rawRise;
       const curTilt = (p.pose && typeof p.pose.torsoTilt === 'number') ? p.pose.torsoTilt : (p.torsoTilt || 0);
-      const maxTrail = isJuking ? 22.0 : (isFlight ? 16.0 : 5.5);
-      const rawTrail = (p.vx || 0) * (isFlight ? 1.45 : 0.55);
+      const maxTrail = isJuking ? 22.0 : (isTurbo ? (16.0 + turboInt * 10.0) : (isFlight ? 16.0 : 5.5));
+      const rawTrail = (p.vx || 0) * (isTurbo ? (1.45 + turboInt * 0.75) : (isFlight ? 1.45 : 0.55));
       let flightTrailX = -Math.sin(curTilt) * 17.5 - Math.max(-maxTrail, Math.min(maxTrail, rawTrail));
       if (isBraking) {
         flightTrailX += Math.sign(p.vx || p.facing || 1) * 8.0;
       }
       const igniteTuck = isFlight && (isIgniting || vyVal < -2.5) ? (isIgniting ? 8.5 : 5.5) : 0;
+      const turboTuck = isTurbo ? (turboInt * 7.5) : 0;
+      const turboAnkle = isTurbo ? (turboInt * 0.18 * (Math.sign(p.vx || p.facing || 1) || 1)) : 0;
 
       rawFootFrontTargetX = hipX + lerp(3, 10, riseBlend) * p.facing + flightTrailX;
-      rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend) - igniteTuck;
-      rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35;
+      rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend) - igniteTuck - turboTuck;
+      rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35 + turboAnkle;
 
       rawFootBackTargetX = hipX + lerp(-3, -7, riseBlend) * p.facing + flightTrailX;
-      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend) - igniteTuck * 0.4;
-      rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35;
+      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend) - igniteTuck * 0.4 - turboTuck * 0.6;
+      rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35 + turboAnkle;
 
       rawFrontSwing = lerp(-0.15, -0.35, riseBlend);
       rawFrontElbow = lerp(0.45, 0.75, riseBlend);
