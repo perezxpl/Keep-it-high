@@ -30,6 +30,7 @@ import {
 } from './particles.js';
 import { spawnRpgRocket } from './weapons/rocket.js';
 import { spawnFlamethrowerStream, spawnSurfaceFire, updateFlamethrower } from './weapons/flamethrower.js';
+import { resolveEntityCosmetics } from './player/renderer/legendaryCosmetics.js';
 import { computeMuzzleOcclusion, registerOcclusionSources } from './weapons/muzzleOcclusion.js';
 registerOcclusionSources({
   getArenaPlatforms: () => ARENA_PLATFORMS,
@@ -844,6 +845,7 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
 
   const activeSpread = weapon.spread * (isCrouch ? weapon.crouchSpreadMult : 1.0);
   const shotBurstId = _nextShotBurstId++;
+  const shooterTracerSkin = shooter ? resolveEntityCosmetics(shooter).tracerSkin : null;
 
   for (let i = 0; i < weapon.pellets; i++) {
     const dev = (Math.random() * 2 - 1) * activeSpread;
@@ -866,6 +868,7 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
       bodyPush: weapon.bodyPush || (weapon.id === 'SNIPER' ? 0.22 : 0.03),
       ragdollPushMult: weapon.ragdollPushMult || (weapon.id === 'SNIPER' ? 3.5 : 1.0),
       color: weapon.bulletColor,
+      tracerSkin: shooterTracerSkin,
       shooter: shooter,
       life: weapon.id === 'SNIPER' ? 95 : 75,
       isSniper: (weapon.id === 'SNIPER'),

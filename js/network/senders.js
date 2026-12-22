@@ -321,9 +321,13 @@ export function sendDamageEvent(damageData) {
 export function sendKillBroadcast(killData) {
   if (!isNetworkActive()) return;
   try {
+    const localKillFx = (typeof window !== 'undefined' && window.player?.customVisuals?.killFxSkin) || null;
+    const myId = getLocalNetworkId();
+    const isLocalKiller = !killData?.killerId || killData.killerId === 'player' || (myId && killData.killerId === myId);
     broadcastNetworkPacket({
       type: 'kill_event',
-      ...killData
+      ...killData,
+      killFxSkin: killData?.killFxSkin || (isLocalKiller ? localKillFx : null)
     });
   } catch (_) {}
 }

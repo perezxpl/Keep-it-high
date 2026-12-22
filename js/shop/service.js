@@ -1,10 +1,9 @@
 // =========================================================================
 // JS/SHOP/SERVICE.JS - WARSTWA ABSTRAKCJI PLATNOSCI (STRIPE + SUPABASE READY)
-// Etap 1/2: lokalny adapter sandbox bez prawdziwych kluczy ani pobierania oplat.
-// W Etapie 2 wystarczy zarejestrowac adapter Stripe/Supabase przez registerPaymentAdapter().
+// Obsluguje pojedyncze przedmioty oraz zestawy (bundles).
 // =========================================================================
 
-import { getShopItemById } from './catalog.js';
+import { getShopEntryById } from './catalog.js';
 import {
   shopState,
   isItemOwned,
@@ -31,20 +30,22 @@ export function registerPaymentAdapter(adapter) {
 }
 
 /**
- * Uruchamia zakup przedmiotu przez aktywny adapter (sandbox lub docelowy Stripe + Supabase).
+ * Uruchamia zakup przedmiotu lub zestawu przez aktywny adapter.
  */
-export async function requestPurchase(itemId) {
-  const item = getShopItemById(itemId);
-  if (!item) {
+export async function requestPurchase(entryId) {
+  const entry = getShopEntryById(entryId);
+  if (!entry) {
     shopState.checkoutStatus = 'error';
-    shopState.checkoutMessage = 'Nie znaleziono przedmiotu w katalogu.';
+    shopState.checkoutMessage = 'Nie znaleziono pozycji w katalogu.';
     return { ok: false, status: 'error', reason: 'NOT_FOUND' };
   }
 
-  if (isItemOwned(item.id)) {
+  if (isItemOwned(entry.id)) {
     shopState.checkoutStatus = 'success';
-    shopState.checkoutMessage = 'Ten przedmiot znajduje się już w Twoim ekwipunku.';
-    return { ok: true, status: 'already_owned', itemId: item.id };
+    shopState.checkoutMessage = entry.isBundle
+      ? 'Posiadasz już wszystkie elementy tego zestawu.'
+      : 'Ten przedmiot znajduje się już w Twoim ekwipunku.';
+    return { ok: true, status: 'already_owned', itemId: entry.id };
   }
 
   shopState.checkoutStatus = 'pending';
@@ -52,19 +53,20 @@ export async function requestPurchase(itemId) {
 
   if (paymentConfig.customAdapter && typeof paymentConfig.customAdapter.purchase === 'function') {
     try {
-      const result = await paymentConfig.customAdapter.purchase(item);
+      const result = await paymentConfig.customAdapter.purchase(entry);
       if (result && result.ok) {
-        unlockShopItem(item.id);
-        equipShopItem(item.id);
+        unlockShopItem(entry.id);
+        equipShopItem(entry.id);
         shopState.checkoutStatus = 'success';
-        shopState.checkoutMessage = result.message || `Odblokowano i założono: ${item.name}`;
+        shopState.checkoutMessage = result.message || `Odblokowano i założono: ${entry.name}.`;
         shopState.lastTransaction = {
-          itemId: item.id,
+          itemId: entry.id,
+          isBundle: !!entry.isBundle,
           provider: paymentConfig.provider,
           txId: result.txId || null,
           at: Date.now()
         };
-        return { ok: true, status: 'completed', itemId: item.id };
+        return { ok: true, status: 'completed', itemId: entry.id };
       }
       const cancelled = result?.status === 'cancelled';
       shopState.checkoutStatus = cancelled ? 'cancelled' : 'error';
@@ -77,23 +79,26 @@ export async function requestPurchase(itemId) {
     }
   }
 
-  // Adapter sandbox (Etap 1/2): lokalne odblokowanie bez obciążania konta
-  unlockShopItem(item.id);
-  equipShopItem(item.id);
+  // Lokalny zakup natychmiastowy (do czasu podpiecia produkcyjnej bramki)
+  unlockShopItem(entry.id);
+  equipShopItem(entry.id);
   shopState.checkoutStatus = 'success';
-  shopState.checkoutMessage = `Tryb podglądu (Sandbox): odblokowano i założono ${item.name}.`;
+  shopState.checkoutMessage = entry.isBundle
+    ? `Odblokowano i założono cały zestaw: ${entry.name}.`
+    : `Odblokowano i założono: ${entry.name}.`;
   shopState.lastTransaction = {
-    itemId: item.id,
+    itemId: entry.id,
+    isBundle: !!entry.isBundle,
     provider: 'sandbox',
-    txId: `sandbox_${item.id}_${Date.now()}`,
+    txId: `sandbox_${entry.id}_${Date.now()}`,
     at: Date.now()
   };
 
-  return { ok: true, status: 'completed', provider: 'sandbox', itemId: item.id };
+  return { ok: true, status: 'completed', provider: 'sandbox', itemId: entry.id };
 }
 
 /**
- * Punkt integracji pod przyszłą synchronizację uprawnień z bazy Supabase.
+ * Punkt integracji pod przyszłą synchronizację uprawnień z bazy.
  */
 export async function syncEntitlementsFromRemote() {
   if (paymentConfig.customAdapter && typeof paymentConfig.customAdapter.fetchEntitlements === 'function') {

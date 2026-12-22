@@ -11,6 +11,7 @@ import { camera, getCanvasLogicalWidth, getCanvasLogicalHeight, triggerScreenSha
 import { bullets, bulletParticles, getMuzzlePosition } from './transform.js';
 import { playSound } from '../audio/index.js';
 import { drawSurfaceFires, drawFlamethrowerStreams } from './flamethrower.js';
+import { resolveEntityCosmetics } from '../player/renderer/legendaryCosmetics.js';
 
 /**
  * Profile balistyczne i wizualne dla poszczególnych rodzajów broni
@@ -883,6 +884,12 @@ export function drawBullets(ctx) {
         needleLen = Math.max(46, Math.min(64, spd * 1.35));
       }
 
+      const isGoldenTracer = !!(b.tracerSkin === 'golden_tracers' || (b.shooter && resolveEntityCosmetics(b.shooter).tracerSkin === 'golden_tracers'));
+      if (isGoldenTracer) {
+        halfW *= 1.18;
+        needleLen *= 1.16;
+      }
+
       const tipX = b.x;
       const tipY = b.y;
       const shDist = needleLen * 0.20;
@@ -892,15 +899,17 @@ export function drawBullets(ctx) {
       const tailY = tipY - dirY * needleLen;
 
       // Warstwa 1: Ultra-cienka smuga rozcinanego powietrza za ogonem igly (air-wake)
-      ctx.strokeStyle = airWakeColor;
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = isGoldenTracer ? 'rgba(250, 204, 21, 0.46)' : airWakeColor;
+      ctx.lineWidth = isGoldenTracer ? 1.65 : 1.0;
       ctx.beginPath();
-      ctx.moveTo(tipX - dirX * (needleLen * 0.82), tipY - dirY * (needleLen * 0.82));
-      ctx.lineTo(tipX - dirX * (needleLen * 1.55), tipY - dirY * (needleLen * 1.55));
+      ctx.moveTo(tipX - dirX * (needleLen * 0.78), tipY - dirY * (needleLen * 0.78));
+      ctx.lineTo(tipX - dirX * (needleLen * (isGoldenTracer ? 1.85 : 1.55)), tipY - dirY * (needleLen * (isGoldenTracer ? 1.85 : 1.55)));
       ctx.stroke();
 
       // Warstwa 2: Ostry 4-punktowy wielokat igly (czubek 0 px -> bark 20% -> ogon 0 px)
-      const bodyColor = b.color || (isSniper ? '#0284c7' : (isShotgun ? '#ea580c' : '#f97316'));
+      const bodyColor = isGoldenTracer
+        ? '#f5c451'
+        : (b.color || (isSniper ? '#0284c7' : (isShotgun ? '#ea580c' : '#f97316')));
       ctx.fillStyle = bodyColor;
       ctx.beginPath();
       ctx.moveTo(tipX, tipY);
@@ -911,17 +920,17 @@ export function drawBullets(ctx) {
       ctx.fill();
 
       // Warstwa 3: Cienki, ostry kontur miter wycinajacy igle z jasnych chmur
-      ctx.strokeStyle = outlineColor;
+      ctx.strokeStyle = isGoldenTracer ? 'rgba(113, 63, 18, 0.88)' : outlineColor;
       ctx.lineWidth = isSniper ? 1.25 : 1.1;
       ctx.stroke();
 
       // Wewnetrzna, jeszcze wezsza igla goracego rdzenia w przedniej polowie grotu
-      const coreLen = needleLen * 0.54;
+      const coreLen = needleLen * (isGoldenTracer ? 0.62 : 0.54);
       const coreShDist = coreLen * 0.26;
       const coreHalfW = halfW * 0.48;
       const coreShX = tipX - dirX * coreShDist;
       const coreShY = tipY - dirY * coreShDist;
-      ctx.fillStyle = isSniper ? '#f0f9ff' : '#fffbeb';
+      ctx.fillStyle = isGoldenTracer ? '#fffdf2' : (isSniper ? '#f0f9ff' : '#fffbeb');
       ctx.beginPath();
       ctx.moveTo(tipX - dirX * 0.8, tipY - dirY * 0.8);
       ctx.lineTo(coreShX + perpX * coreHalfW, coreShY + perpY * coreHalfW);
@@ -929,6 +938,23 @@ export function drawBullets(ctx) {
       ctx.lineTo(coreShX - perpX * coreHalfW, coreShY - perpY * coreHalfW);
       ctx.closePath();
       ctx.fill();
+
+      if (isGoldenTracer) {
+        // Zloty blysk 4-ramienny na grocie pocisku (zero shadowBlur)
+        const gs = 3.6 * zoomScale;
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY - gs);
+        ctx.lineTo(tipX + gs * 0.3, tipY - gs * 0.3);
+        ctx.lineTo(tipX + gs, tipY);
+        ctx.lineTo(tipX + gs * 0.3, tipY + gs * 0.3);
+        ctx.lineTo(tipX, tipY + gs);
+        ctx.lineTo(tipX - gs * 0.3, tipY + gs * 0.3);
+        ctx.lineTo(tipX - gs, tipY);
+        ctx.lineTo(tipX - gs * 0.3, tipY - gs * 0.3);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
   } finally {
     ctx.restore();

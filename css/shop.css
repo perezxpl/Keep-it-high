@@ -164,6 +164,8 @@
 .shop-cards-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 14px;
   overflow-y: auto;
   padding-right: 4px;
@@ -308,12 +310,171 @@
   color: #4ade80;
 }
 
+/* Flagowa karta zestawu (Bundle Hero Card) */
+.shop-bundle-card {
+  grid-column: 1 / -1;
+  min-height: 170px;
+  border-color: rgba(245, 196, 81, 0.34);
+}
+
+.shop-bundle-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shop-discount-tag {
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: #ff8a00;
+  color: #0b0e14;
+}
+
+.shop-bundle-body {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px 8px;
+}
+
+.shop-bundle-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shop-bundle-art .shop-item-img {
+  width: 104px;
+  height: 92px;
+}
+
+.shop-bundle-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shop-bundle-title {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fffbeb;
+}
+
+.shop-bundle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.shop-bundle-chip {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(11, 15, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #cbd5e1;
+}
+
+.shop-bundle-chip.is-owned {
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #4ade80;
+}
+
+.shop-bundle-price-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shop-old-price {
+  font-family: 'Orbitron', monospace;
+  font-size: 9.5px;
+  color: #7c8aa0;
+  text-decoration: line-through;
+}
+
+.shop-bundle-contents {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.shop-bundle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #0e1219;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 2px;
+}
+
+.shop-bundle-row.is-own {
+  border-color: rgba(250, 204, 21, 0.32);
+}
+
+.shop-bundle-row.is-eq {
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.shop-bundle-row-name {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shop-bundle-row-tag {
+  font-family: 'Orbitron', monospace;
+  font-size: 8px;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.shop-bundle-row.is-eq .shop-bundle-row-tag {
+  color: #4ade80;
+}
+
+.shop-secondary-btn {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  border-radius: 2px;
+  background: #1a2230;
+  color: #fde047;
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+
+.shop-secondary-btn:hover {
+  background: #232d40;
+}
+
 /* Prawy panel: zywa przymierzalnia 1:1 (bez zoltej ramki wokol calego panelu) */
 .shop-detail-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: 9px;
+  padding: 14px 16px;
   background: #141a24;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-top: 3px solid var(--shop-accent, #ff8a00);
@@ -333,7 +494,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 208px;
+  min-height: 184px;
+  height: 184px;
+  flex-shrink: 0;
   background:
     radial-gradient(ellipse 68% 62% at 50% 56%, var(--shop-spot, rgba(255, 232, 168, 0.22)) 0%, transparent 74%),
     repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 24px),
@@ -570,6 +733,34 @@
     height: 64px;
   }
 
+  .shop-bundle-card {
+    min-height: 118px;
+  }
+
+  .shop-bundle-body {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+    padding: 4px 8px 6px;
+  }
+
+  .shop-bundle-art .shop-item-img {
+    width: 60px;
+    height: 54px;
+  }
+
+  .shop-bundle-title {
+    font-size: 11px;
+  }
+
+  .shop-bundle-chip {
+    font-size: 9px;
+    padding: 1px 5px;
+  }
+
+  .shop-bundle-contents {
+    display: none;
+  }
+
   .shop-card-footer {
     padding: 6px 8px;
   }
@@ -584,27 +775,31 @@
   }
 
   .shop-detail-col {
-    padding: 10px;
-    gap: 8px;
+    padding: 8px 10px;
+    gap: 6px;
   }
 
   .shop-detail-stage {
-    min-height: 112px;
-    height: 120px;
+    min-height: 98px;
+    height: 102px;
     flex-shrink: 0;
   }
 
   .shop-detail-info {
-    gap: 6px;
+    gap: 5px;
   }
 
   .shop-detail-name {
-    font-size: 13.5px;
+    font-size: 13px;
   }
 
   .shop-detail-desc {
-    font-size: 11.5px;
-    line-height: 1.22;
+    font-size: 11px;
+    line-height: 1.18;
+  }
+
+  .shop-detail-specs {
+    display: none;
   }
 
   .shop-spec-cell {

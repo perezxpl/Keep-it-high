@@ -1,25 +1,33 @@
 // =========================================================================
-// JS/SHOP/UI.JS - PRZEPROJEKTOWANY SKLEP LEGENDARNY + ZYWA PRZYMIERZALNIA
-// Glebia 3 warstw, czyste polskie etykiety, brak tekstow deweloperskich,
-// live <canvas> operatora z drawPlayer() + malarskie ikony WebP na kartach.
+// JS/SHOP/UI.JS - SKLEP LEGENDARNY, ZESTAWY (BUNDLES) I ZYWA PRZYMIERZALNIA
+// Obsluguje pojedyncze przedmioty, Zestaw Archaniola (1-click equip),
+// Aureole Archaniola, 3 efekty eliminacji (Kill FX) oraz Zlote Smugi.
 // ZERO emotikonow, ZERO backdrop-filter, ZERO ciezkich cieni
 // =========================================================================
 
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, getLocalPlayerCustomVisuals } from '../player/renderer.js';
 import { preloadLegendaryCosmeticSprites } from '../player/renderer/legendaryCosmetics.js';
+import { drawKillFxPreviewDemo } from '../player/renderer/killEffects.js';
 import { CLASSES } from '../classes/index.js';
+import { WEAPONS } from '../weapons/transform.js';
 import {
   SHOP_CATALOG,
+  SHOP_BUNDLES,
   SHOP_CATEGORIES,
-  getShopItemById,
+  getShopEntryById,
+  getBundleItems,
   getShopItemsByCategory,
   formatShopPrice
 } from './catalog.js';
 import {
   shopState,
   isItemOwned,
+  isBundleOwned,
+  getBundleOwnedCount,
   isItemEquipped,
+  isBundleFullyEquipped,
+  equipShopBundle,
   toggleEquipShopItem,
   syncShopCosmeticsToPlayer
 } from './state.js';
@@ -130,24 +138,98 @@ function ensurePreviewDummy() {
     currentWeapon: null,
     isHolstered: true,
     holsterWeight: 1.0,
-    aimAngle: 0.16,
-    aimX: 120,
-    aimY: -36,
+    aimAngle: 0.04,
+    aimX: 160,
+    aimY: -44,
     rocketBoots: { dashing: false, isKeyCharging: false, isTouchCharging: false },
     pose: { initialized: false }
   };
   return previewRuntime.dummy;
 }
 
-function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
-  const isAngel = item.id === 'angel_wings';
-  const isObsidian = item.id === 'obsidian_cyber_wings';
-  const isPhoenix = item.id === 'phoenix_trail';
-  const isHermes = item.id === 'hermes_boots';
+function drawGoldenTracersDemo(ctx, startX, startY, cssW, nowSec) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const span = Math.max(90, cssW - startX - 18);
+  for (let i = 0; i < 3; i++) {
+    const p = (nowSec * 2.1 + i * 0.33) % 1;
+    const tipX = startX + p * span;
+    const tipY = startY + (i - 1) * 4 + Math.sin(i * 2.1) * 2;
+    const len = 56;
+    const tailX = Math.max(startX - 8, tipX - len);
+    const fade = Math.sin(p * Math.PI);
+
+    // Zlota smuga powietrza
+    ctx.globalAlpha = fade * 0.48;
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(Math.max(startX - 12, tipX - len * 1.45), tipY);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+
+    // Igla pocisku
+    ctx.globalAlpha = fade * 0.96;
+    ctx.fillStyle = '#f5c451';
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - 12, tipY - 2.6);
+    ctx.lineTo(tailX, tipY);
+    ctx.lineTo(tipX - 12, tipY + 2.6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fffdf2';
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - 9, tipY - 1.2);
+    ctx.lineTo(tipX - 30, tipY);
+    ctx.lineTo(tipX - 9, tipY + 1.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Blysk 4-ramienny na grocie
+    const gs = 5.0;
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY - gs);
+    ctx.lineTo(tipX + 1.4, tipY - 1.4);
+    ctx.lineTo(tipX + gs, tipY);
+    ctx.lineTo(tipX + 1.4, tipY + 1.4);
+    ctx.lineTo(tipX, tipY + gs);
+    ctx.lineTo(tipX - 1.4, tipY + 1.4);
+    ctx.lineTo(tipX - gs, tipY);
+    ctx.lineTo(tipX - 1.4, tipY - 1.4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPreviewAmbientFx(ctx, entry, pivotX, floorY, cssW, cssH, scale, nowSec) {
+  const isBundle = !!entry.isBundle;
+  const isAngel = entry.id === 'angel_wings' || isBundle;
+  const isObsidian = entry.id === 'obsidian_cyber_wings';
+  const isPhoenix = entry.id === 'phoenix_trail';
+  const isHermes = entry.id === 'hermes_boots';
+  const isKillFx = entry.category === 'KILL_FX';
+  const isTracers = entry.id === 'golden_tracers' || isBundle;
 
   ctx.save();
+  if (isKillFx) {
+    drawKillFxPreviewDemo(ctx, entry.id, pivotX, floorY - cssH * 0.36, nowSec);
+  }
+  if (isBundle) {
+    // Delikatny pokaz Spopielenia po prawej stronie kadru zestawu
+    drawKillFxPreviewDemo(ctx, 'killfx_solar', cssW * 0.80, floorY - cssH * 0.36, nowSec);
+  }
+  if (isTracers) {
+    const muzzleX = pivotX + 34 * Math.min(1.3, scale * 0.65);
+    const muzzleY = floorY - 46 * scale;
+    drawGoldenTracersDemo(ctx, muzzleX, muzzleY, cssW, nowSec);
+  }
+
   if (isPhoenix) {
-    // Pulsujace pierscienie zaru plazmy pod stopami operatora
     ctx.globalCompositeOperation = 'lighter';
     for (let r = 0; r < 2; r++) {
       const rp = (nowSec * 0.85 + r * 0.5) % 1;
@@ -160,7 +242,6 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
       ctx.ellipse(pivotX, floorY, rx, ry, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // Smukle jezyki ognia i plonace piora feniksa unoszace sie wokol sylwetki
     for (let i = 0; i < PREVIEW_PARTICLES.length; i++) {
       const e = PREVIEW_PARTICLES[i];
       const p = (nowSec * e.speed + e.phase) % 1;
@@ -171,7 +252,6 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
 
       ctx.globalAlpha = fade * 0.82;
       if (i % 3 === 0) {
-        // Plonace pioro feniksa
         ctx.save();
         ctx.translate(ex, ey);
         ctx.rotate(nowSec * 2.2 * e.rotDir + i);
@@ -184,7 +264,6 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
         ctx.fill();
         ctx.restore();
       } else {
-        // Smukly jezyk ognia plazmy
         ctx.fillStyle = (i % 2 === 0) ? '#ff5c18' : '#ff8a00';
         ctx.beginPath();
         ctx.moveTo(ex, ey - sz * 1.6);
@@ -204,7 +283,6 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
       }
     }
   } else if (isAngel || isObsidian) {
-    // Rozchodzacy sie pierscien powiewu zsynchronizowany z rytmem machniec skrzydel
     const ringP = (nowSec * 1.15) % 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -216,8 +294,7 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
     ctx.stroke();
     ctx.restore();
 
-    // Charakterystyczne czasteczki skrzydel: piora + gwiazdki swiatla vs igly plazmy + odlamki obsydianu
-    const count = 16;
+    const count = 14;
     for (let i = 0; i < count; i++) {
       const e = PREVIEW_PARTICLES[i];
       const p = (nowSec * (e.speed * 0.8) + e.phase) % 1;
@@ -227,13 +304,12 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
 
       if (isAngel) {
         if (i % 2 === 0) {
-          // Kolyszace sie pioro ze stosina
           ctx.globalCompositeOperation = 'source-over';
           ctx.globalAlpha = fade * 0.92;
           ctx.save();
           ctx.translate(ex, ey);
           ctx.rotate(Math.sin(nowSec * 5.2 + i) * 0.65);
-          const sz = e.size * 1.15;
+          const sz = e.size * 1.1;
           ctx.fillStyle = (i % 4 === 0) ? '#f5c451' : '#faf6ec';
           ctx.strokeStyle = '#222733';
           ctx.lineWidth = 0.6;
@@ -246,10 +322,9 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
           ctx.stroke();
           ctx.restore();
         } else {
-          // 4-ramienna iskra swiatla
           ctx.globalCompositeOperation = 'lighter';
           const twinkle = 0.65 + 0.35 * Math.sin(nowSec * 14 + i);
-          const sz = e.size * 0.85 * twinkle;
+          const sz = e.size * 0.82 * twinkle;
           ctx.globalAlpha = fade * 0.9;
           ctx.fillStyle = (i % 3 === 0) ? '#fffbeb' : '#f5c451';
           ctx.beginPath();
@@ -266,7 +341,6 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
         }
       } else {
         if (i % 3 === 0) {
-          // Wirujacy odlamek obsydianu z bursztynowa krawedzia
           ctx.globalCompositeOperation = 'source-over';
           ctx.globalAlpha = fade * 0.9;
           ctx.save();
@@ -286,7 +360,6 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
           ctx.stroke();
           ctx.restore();
         } else {
-          // Smuga stopionej plazmy skierowana w dol-lewo
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = fade * 0.92;
           ctx.save();
@@ -306,7 +379,6 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
       }
     }
   } else if (isHermes) {
-    // Zlote linie predkosci przelatujace u stop podczas podgladu Butow Hermesa
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 6; i++) {
       const p = (nowSec * 1.8 + i * 0.17) % 1;
@@ -320,8 +392,8 @@ function drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec) {
   ctx.restore();
 }
 
-function drawPreviewFrame(canvas, item) {
-  if (!canvas || !item || typeof canvas.getContext !== 'function') return;
+function drawPreviewFrame(canvas, entry) {
+  if (!canvas || !entry || typeof canvas.getContext !== 'function') return;
   const stage = canvas.parentElement;
   const cssW = Math.max(120, Math.round((stage && stage.clientWidth) || canvas.width || 300));
   const cssH = Math.max(96, Math.round((stage && stage.clientHeight) || canvas.height || 200));
@@ -340,18 +412,22 @@ function drawPreviewFrame(canvas, item) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const isWingItem = (item.id === 'angel_wings' || item.id === 'obsidian_cyber_wings');
-  const isHermes = (item.id === 'hermes_boots');
-  const isPhoenix = (item.id === 'phoenix_trail');
+  const isBundle = !!entry.isBundle;
+  const isWingItem = (entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings' || isBundle);
+  const isHermes = (entry.id === 'hermes_boots');
+  const isPhoenix = (entry.id === 'phoenix_trail');
+  const isHalo = (entry.id === 'archangel_halo' || isBundle);
+  const isTracers = (entry.id === 'golden_tracers' || isBundle);
+  const isKillFx = (entry.category === 'KILL_FX');
 
-  const floorY = Math.round(cssH * (isWingItem ? 0.89 : 0.88));
-  const baseScale = Math.max(0.74, Math.min(2.15, (cssH * 0.64) / 88, (cssW * 0.66) / 92));
-  const scale = isHermes ? Math.min(2.28, baseScale * 1.08) : baseScale;
-  const pivotX = cssW * (isWingItem ? 0.59 : (isHermes ? 0.54 : 0.50));
+  const floorY = Math.round(cssH * (isWingItem || isHalo ? 0.90 : 0.88));
+  const baseScale = Math.max(0.72, Math.min(2.05, (cssH * 0.62) / 88, (cssW * 0.64) / 92));
+  const scale = isHermes ? Math.min(2.22, baseScale * 1.08) : (entry.id === 'archangel_halo' ? Math.min(2.12, baseScale * 1.04) : baseScale);
+  const pivotX = cssW * (isBundle ? 0.44 : (isTracers ? 0.34 : (isWingItem ? 0.59 : (isHermes ? 0.54 : 0.50))));
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 
   // Podest swietlny pod stopami operatora
-  ctx.strokeStyle = item.accentColor;
+  ctx.strokeStyle = entry.accentColor;
   ctx.globalAlpha = 0.55;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -359,15 +435,16 @@ function drawPreviewFrame(canvas, item) {
   ctx.stroke();
 
   ctx.globalAlpha = 0.16;
-  ctx.fillStyle = item.accentColor;
+  ctx.fillStyle = entry.accentColor;
   ctx.beginPath();
   ctx.ellipse(pivotX, floorY, 28 * Math.min(1.3, scale * 0.65), 5.0, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  // Ustawienie przymierzanego przedmiotu na manekinie operatora
+  // Konfiguracja manekina operatora w przymierzalni
   const dummy = ensurePreviewDummy();
   const baseVis = (typeof getLocalPlayerCustomVisuals === 'function' ? getLocalPlayerCustomVisuals() : {}) || {};
+  const wingSkin = isBundle ? 'angel_wings' : ((entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings') ? entry.id : null);
 
   dummy.gender = (typeof window !== 'undefined' && window.player?.gender) || baseVis.gender || 'male';
   dummy.facing = 1;
@@ -377,12 +454,15 @@ function drawPreviewFrame(canvas, item) {
   dummy.isJetpacking = isWingItem;
   dummy.vy = isWingItem ? (Math.cos(nowSec * 3.8) * 2.2 - 1.2) : 0;
   dummy.vx = isHermes ? 3.2 : 0;
-  dummy.hasJetpack = !isHermes;
+  dummy.hasJetpack = isWingItem || isPhoenix;
   dummy.hasRocketBoots = isHermes;
-  dummy.equipment.jetpack = !isHermes;
+  dummy.equipment.jetpack = isWingItem || isPhoenix;
   dummy.equipment.rocketBoots = isHermes;
   dummy.rocketBoots.dashing = isHermes && (Math.sin(nowSec * 3.0) > -0.25);
   dummy.rocketBoots.isKeyCharging = isHermes && !dummy.rocketBoots.dashing;
+  dummy.currentWeapon = isTracers ? (WEAPONS?.AK47 || null) : null;
+  dummy.isHolstered = !isTracers;
+  dummy.holsterWeight = isTracers ? 0.0 : 1.0;
   dummy.customVisuals = {
     ...baseVis,
     gender: dummy.gender,
@@ -390,31 +470,34 @@ function drawPreviewFrame(canvas, item) {
     hasHelmet: false,
     hasRocketBoots: isHermes,
     jetpackColor: isPhoenix ? '#f97316' : (baseVis.jetpackColor || '#00e5ff'),
-    jetpackSkin: isWingItem ? item.id : null,
+    jetpackSkin: wingSkin,
     bootsSkin: isHermes ? 'hermes_boots' : null,
-    trailEffect: isPhoenix ? 'phoenix_trail' : null
+    trailEffect: isPhoenix ? 'phoenix_trail' : null,
+    headSkin: isHalo ? 'archangel_halo' : null,
+    killFxSkin: isKillFx ? entry.id : (isBundle ? 'killfx_solar' : null),
+    tracerSkin: isTracers ? 'golden_tracers' : null
   };
   dummy._visualsDirty = true;
 
-  // Subtelna animacja uniesienia przy podgladzie skrzydel
-  const bobY = isWingItem ? (Math.sin(nowSec * 3.8) * 3.2 - 3.5) : 0;
+  const bobY = isWingItem ? (Math.sin(nowSec * 3.8) * 3.0 - 3.0) : 0;
 
   ctx.save();
   ctx.translate(pivotX, floorY + bobY);
   ctx.scale(scale, scale);
+  if (isKillFx) ctx.globalAlpha = 0.85;
   drawPlayer(ctx, 0, dummy);
   ctx.restore();
 
-  drawPreviewAmbientFx(ctx, item, pivotX, floorY, cssH, scale, nowSec);
+  drawPreviewAmbientFx(ctx, entry, pivotX, floorY, cssW, cssH, scale, nowSec);
 
   ctx.restore();
 }
 
-function startShopPreviewLoop(canvas, item) {
+function startShopPreviewLoop(canvas, entry) {
   stopShopPreviewLoop();
-  if (!canvas || !item || typeof requestAnimationFrame !== 'function') return;
+  if (!canvas || !entry || typeof requestAnimationFrame !== 'function') return;
   previewRuntime.canvas = canvas;
-  previewRuntime.lastItemId = item.id;
+  previewRuntime.lastItemId = entry.id;
   preloadLegendaryCosmeticSprites();
 
   const tick = () => {
@@ -422,12 +505,53 @@ function startShopPreviewLoop(canvas, item) {
       previewRuntime.rafId = null;
       return;
     }
-    const activeItem = getShopItemById(shopState.selectedItemId) || item;
-    drawPreviewFrame(canvas, activeItem);
+    const activeEntry = getShopEntryById(shopState.selectedItemId) || entry;
+    drawPreviewFrame(canvas, activeEntry);
     previewRuntime.rafId = requestAnimationFrame(tick);
   };
-  drawPreviewFrame(canvas, item);
+  drawPreviewFrame(canvas, entry);
   previewRuntime.rafId = requestAnimationFrame(tick);
+}
+
+function renderBundleCardHtml(bundle, selected) {
+  const ownedAll = isBundleOwned(bundle.id);
+  const ownedPartial = getBundleOwnedCount(bundle.id);
+  const equippedAll = isBundleFullyEquipped(bundle.id);
+  const items = getBundleItems(bundle.id);
+  const statusText = equippedAll
+    ? 'ZESTAW ZAŁOŻONY'
+    : (ownedAll ? 'POSIADANE' : formatShopPrice(bundle.pricePln, bundle.currency));
+  const statusCls = equippedAll ? 'is-equipped' : (ownedAll ? 'is-owned' : 'is-price');
+  const chipsHtml = items.map((it) => {
+    const owned = isItemOwned(it.id);
+    return `<span class="shop-bundle-chip${owned ? ' is-owned' : ''}">${it.name}</span>`;
+  }).join('');
+
+  return `
+    <button type="button" class="shop-item-card shop-bundle-card${selected ? ' selected' : ''}${equippedAll ? ' equipped' : ''}" data-shop-item="${bundle.id}" style="--shop-accent:${bundle.accentColor};--shop-spot:${bundle.spotlightColor};">
+      <div class="shop-card-top">
+        <span class="shop-rarity-inline"><span class="shop-rarity-dot"></span>${bundle.badgeText}</span>
+        <span class="shop-bundle-badges">
+          <span class="shop-discount-tag">${bundle.discountLabel}</span>
+          <span class="shop-slot-label">${ownedAll ? 'KOMPLET' : `${ownedPartial} / ${items.length}`}</span>
+        </span>
+      </div>
+      <div class="shop-bundle-body">
+        <div class="shop-bundle-art">${getItemArtworkHtml(bundle)}</div>
+        <div class="shop-bundle-meta">
+          <div class="shop-bundle-title">${bundle.name}</div>
+          <div class="shop-bundle-chips">${chipsHtml}</div>
+        </div>
+      </div>
+      <div class="shop-card-footer">
+        <span class="shop-card-name">${bundle.mobilityLabel}</span>
+        <span class="shop-bundle-price-wrap">
+          ${ownedAll ? '' : `<span class="shop-old-price">${formatShopPrice(bundle.regularPricePln, bundle.currency)}</span>`}
+          <span class="shop-card-status ${statusCls}">${statusText}</span>
+        </span>
+      </div>
+    </button>
+  `;
 }
 
 export function renderShopUI() {
@@ -435,56 +559,80 @@ export function renderShopUI() {
   if (!root) return;
   preloadLegendaryCosmeticSprites();
 
-  const filteredItems = getShopItemsByCategory(shopState.activeCategory);
-  let selectedItem = getShopItemById(shopState.selectedItemId);
-  if (!selectedItem || !filteredItems.some((i) => i.id === selectedItem.id)) {
-    selectedItem = filteredItems[0] || SHOP_CATALOG[0];
-    shopState.selectedItemId = selectedItem.id;
+  const filteredEntries = getShopItemsByCategory(shopState.activeCategory);
+  let selectedEntry = getShopEntryById(shopState.selectedItemId);
+  if (!selectedEntry || !filteredEntries.some((i) => i.id === selectedEntry.id)) {
+    selectedEntry = filteredEntries[0] || SHOP_BUNDLES[0] || SHOP_CATALOG[0];
+    shopState.selectedItemId = selectedEntry.id;
   }
 
   const ownedCount = shopState.ownedIds.length;
   const totalCount = SHOP_CATALOG.length;
-  const selectedOwned = isItemOwned(selectedItem.id);
-  const selectedEquipped = isItemEquipped(selectedItem.id);
+  const isSelectedBundle = !!selectedEntry.isBundle;
+  const selectedOwned = isItemOwned(selectedEntry.id);
+  const selectedEquipped = isItemEquipped(selectedEntry.id);
 
   const tabsHtml = SHOP_CATEGORIES.map((cat) => {
     const active = shopState.activeCategory === cat.id ? ' active' : '';
     return `<button type="button" class="shop-cat-btn${active}" data-shop-cat="${cat.id}">${cat.label}</button>`;
   }).join('');
 
-  const cardsHtml = filteredItems.map((item) => {
-    const owned = isItemOwned(item.id);
-    const equipped = isItemEquipped(item.id);
-    const selected = item.id === selectedItem.id;
-    const statusText = equipped ? 'ZAŁOŻONO' : (owned ? 'POSIADANE' : formatShopPrice(item.pricePln, item.currency));
+  const cardsHtml = filteredEntries.map((entry) => {
+    const selected = entry.id === selectedEntry.id;
+    if (entry.isBundle) {
+      return renderBundleCardHtml(entry, selected);
+    }
+    const owned = isItemOwned(entry.id);
+    const equipped = isItemEquipped(entry.id);
+    const statusText = equipped ? 'ZAŁOŻONO' : (owned ? 'POSIADANE' : formatShopPrice(entry.pricePln, entry.currency));
     const statusCls = equipped ? 'is-equipped' : (owned ? 'is-owned' : 'is-price');
     return `
-      <button type="button" class="shop-item-card${selected ? ' selected' : ''}${equipped ? ' equipped' : ''}" data-shop-item="${item.id}" style="--shop-accent:${item.accentColor};--shop-spot:${item.spotlightColor};">
+      <button type="button" class="shop-item-card${selected ? ' selected' : ''}${equipped ? ' equipped' : ''}" data-shop-item="${entry.id}" style="--shop-accent:${entry.accentColor};--shop-spot:${entry.spotlightColor};">
         <div class="shop-card-top">
-          <span class="shop-rarity-inline"><span class="shop-rarity-dot"></span>${item.badgeText}</span>
-          <span class="shop-slot-label">${item.shortSlotLabel}</span>
+          <span class="shop-rarity-inline"><span class="shop-rarity-dot"></span>${entry.badgeText}</span>
+          <span class="shop-slot-label">${entry.shortSlotLabel}</span>
         </div>
         <div class="shop-card-art">
-          ${getItemArtworkHtml(item)}
+          ${getItemArtworkHtml(entry)}
         </div>
         <div class="shop-card-footer">
-          <span class="shop-card-name">${item.name}</span>
+          <span class="shop-card-name">${entry.name}</span>
           <span class="shop-card-status ${statusCls}">${statusText}</span>
         </div>
       </button>
     `;
   }).join('');
 
-  let ctaLabel = `KUP — ${formatShopPrice(selectedItem.pricePln, selectedItem.currency)}`;
-  if (selectedEquipped) {
-    ctaLabel = 'ZAŁOŻONO';
-  } else if (selectedOwned) {
-    ctaLabel = 'ZAŁÓŻ';
+  let ctaLabel;
+  if (isSelectedBundle) {
+    if (selectedEquipped) ctaLabel = 'ZESTAW ZAŁOŻONY';
+    else if (selectedOwned) ctaLabel = 'ZAŁÓŻ CAŁY ZESTAW';
+    else ctaLabel = `KUP ZESTAW — ${formatShopPrice(selectedEntry.pricePln, selectedEntry.currency)}`;
+  } else {
+    if (selectedEquipped) ctaLabel = 'ZAŁOŻONO';
+    else if (selectedOwned) ctaLabel = 'ZAŁÓŻ';
+    else ctaLabel = `KUP — ${formatShopPrice(selectedEntry.pricePln, selectedEntry.currency)}`;
   }
 
   const ctaClass = selectedEquipped ? 'shop-cta-btn is-equipped' : (selectedOwned ? 'shop-cta-btn is-owned' : 'shop-cta-btn is-primary');
   const statusBanner = shopState.checkoutMessage
     ? `<div class="shop-status-toast status-${shopState.checkoutStatus}">${shopState.checkoutMessage}</div>`
+    : '';
+
+  const bundleItemsListHtml = isSelectedBundle
+    ? `<div class="shop-bundle-contents">
+        ${getBundleItems(selectedEntry.id).map((it) => {
+          const itOwned = isItemOwned(it.id);
+          const itEq = isItemEquipped(it.id);
+          const tag = itEq ? 'ZAŁOŻONO' : (itOwned ? 'POSIADANE' : it.shortSlotLabel);
+          const cls = itEq ? 'is-eq' : (itOwned ? 'is-own' : '');
+          return `<div class="shop-bundle-row ${cls}"><span class="shop-bundle-row-name">${it.name}</span><span class="shop-bundle-row-tag">${tag}</span></div>`;
+        }).join('')}
+      </div>`
+    : '';
+
+  const partialOwnedBundleBtn = (isSelectedBundle && !selectedOwned && getBundleOwnedCount(selectedEntry.id) > 0)
+    ? `<button type="button" class="shop-secondary-btn" id="shop-equip-bundle-btn" data-bundle-id="${selectedEntry.id}">ZAŁÓŻ POSIADANE ELEMENTY (${getBundleOwnedCount(selectedEntry.id)}/${selectedEntry.itemIds.length})</button>`
     : '';
 
   root.innerHTML = `
@@ -506,31 +654,33 @@ export function renderShopUI() {
           <div class="shop-cards-grid" id="shop-cards-grid">${cardsHtml}</div>
         </section>
 
-        <aside class="shop-detail-col" style="--shop-accent:${selectedItem.accentColor};--shop-spot:${selectedItem.spotlightColor};">
+        <aside class="shop-detail-col" style="--shop-accent:${selectedEntry.accentColor};--shop-spot:${selectedEntry.spotlightColor};">
           <div class="shop-detail-top">
-            <span class="shop-rarity-inline"><span class="shop-rarity-dot"></span>${selectedItem.badgeText}</span>
-            <span class="shop-slot-label">${selectedItem.mobilityLabel}</span>
+            <span class="shop-rarity-inline"><span class="shop-rarity-dot"></span>${selectedEntry.badgeText}</span>
+            <span class="shop-slot-label">${selectedEntry.mobilityLabel}</span>
           </div>
           <div class="shop-detail-stage">
             <canvas id="shop-preview-canvas" width="320" height="220"></canvas>
           </div>
           <div class="shop-detail-info">
-            <h3 class="shop-detail-name">${selectedItem.name}</h3>
-            <p class="shop-detail-desc">${selectedItem.description}</p>
+            <h3 class="shop-detail-name">${selectedEntry.name}</h3>
+            <p class="shop-detail-desc">${selectedEntry.description}</p>
+            ${bundleItemsListHtml}
             <div class="shop-detail-specs">
               <div class="shop-spec-cell">
                 <span class="shop-spec-lbl">KATEGORIA</span>
-                <span class="shop-spec-val">${selectedItem.categoryLabel}</span>
+                <span class="shop-spec-val">${selectedEntry.categoryLabel}</span>
               </div>
               <div class="shop-spec-cell">
                 <span class="shop-spec-lbl">CENA</span>
-                <span class="shop-spec-val ${selectedOwned ? 'is-owned' : 'is-gold'}">${selectedOwned ? 'POSIADANE' : formatShopPrice(selectedItem.pricePln, selectedItem.currency)}</span>
+                <span class="shop-spec-val ${selectedOwned ? 'is-owned' : 'is-gold'}">${selectedOwned ? 'POSIADANE' : formatShopPrice(selectedEntry.pricePln, selectedEntry.currency)}</span>
               </div>
             </div>
             ${statusBanner}
-            <button type="button" class="${ctaClass}" id="shop-primary-cta" data-item-id="${selectedItem.id}">
+            <button type="button" class="${ctaClass}" id="shop-primary-cta" data-item-id="${selectedEntry.id}">
               ${ctaLabel}
             </button>
+            ${partialOwnedBundleBtn}
             <div class="shop-cosmetic-note">Przedmiot wyłącznie kosmetyczny — brak przewagi w walce.</div>
           </div>
         </aside>
@@ -538,13 +688,11 @@ export function renderShopUI() {
     </div>
   `;
 
-  // Start zywego podgladu operatora z zalozonym wybranym przedmiotem
   const previewCanvas = root.querySelector('#shop-preview-canvas');
   if (previewCanvas) {
-    startShopPreviewLoop(previewCanvas, selectedItem);
+    startShopPreviewLoop(previewCanvas, selectedEntry);
   }
 
-  // Podpiecie zdarzen
   const closeBtn = root.querySelector('#shop-close-btn');
   if (closeBtn) {
     closeBtn.addEventListener('mouseenter', () => playUiHover());
@@ -571,6 +719,21 @@ export function renderShopUI() {
     });
   });
 
+  const equipBundleBtn = root.querySelector('#shop-equip-bundle-btn');
+  if (equipBundleBtn) {
+    equipBundleBtn.addEventListener('mouseenter', () => playUiHover());
+    equipBundleBtn.addEventListener('click', () => {
+      playUiClick();
+      const bId = equipBundleBtn.getAttribute('data-bundle-id');
+      if (bId && equipShopBundle(bId)) {
+        syncShopCosmeticsToPlayer();
+        shopState.checkoutStatus = 'success';
+        shopState.checkoutMessage = `Założono posiadane elementy zestawu: ${selectedEntry.name}.`;
+        renderShopUI();
+      }
+    });
+  }
+
   const ctaBtn = root.querySelector('#shop-primary-cta');
   if (ctaBtn) {
     ctaBtn.addEventListener('mouseenter', () => playUiHover());
@@ -584,8 +747,8 @@ export function renderShopUI() {
         syncShopCosmeticsToPlayer();
         shopState.checkoutStatus = 'success';
         shopState.checkoutMessage = wasEq
-          ? `Zdjęto: ${selectedItem.name}.`
-          : `Założono: ${selectedItem.name}.`;
+          ? `Zdjęto: ${selectedEntry.name}.`
+          : (selectedEntry.isBundle ? `Założono cały zestaw: ${selectedEntry.name}.` : `Założono: ${selectedEntry.name}.`);
         renderShopUI();
         return;
       }

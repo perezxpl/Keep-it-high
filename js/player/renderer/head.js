@@ -24,6 +24,7 @@ import {
   drawJuggernautHelmetFront,
   drawJuggernautHelmetBack
 } from '../juggernaut.js';
+import { drawArchangelHalo } from './legendaryCosmetics.js';
 
 /**
  * Renderuje glowe (w widoku profilu, z tylu lub z przodu) wraz z helmem, wlosami,
@@ -485,6 +486,12 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         drawHeadWoundsFront(ctx, dmgRatio);
       }
     }
+  }
+
+  // Legendarna Aureola Archaniola lewitujaca nad glowa / helmem
+  if (!p.isZombie && v && v.headSkin === 'archangel_halo' && (!p.isDead || p.hasHead)) {
+    const hasHelmetVisual = Boolean((p.hasHelmet && (p.helmetHits === undefined || p.helmetHits > 0)) || v.hasHelmet);
+    drawArchangelHalo(ctx, p, v, hasHelmetVisual);
   }
 
   ctx.restore();

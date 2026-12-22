@@ -389,7 +389,10 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
     hasHelmet: false,
     jetpackSkin: eqCos.wingsId,
     bootsSkin: eqCos.bootsId,
-    trailEffect: eqCos.effectId
+    trailEffect: eqCos.effectId,
+    headSkin: eqCos.headSkin,
+    killFxSkin: eqCos.killFxSkin,
+    tracerSkin: eqCos.tracerSkin
   };
   dummy.hasVest = false;
   dummy.vestHp = 0;

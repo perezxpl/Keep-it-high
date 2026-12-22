@@ -32,6 +32,7 @@ import { clearBulletCasings, clearExplosionParticles } from '../particles.js';
 import { clearGore } from '../world/gore.js';
 import { clearWorldParticles } from '../world/state.js';
 import { clearBulletRendererEffects } from '../weapons/bulletRenderer.js';
+import { clearKillEffects } from './renderer/killEffects.js';
 import { clearBarrelExplosionParticles } from '../obstacles/state.js';
 import { clearLightingState } from '../lighting/state.js';
 import { hazardsState, resetHazardsState } from '../hazards/state.js';
@@ -232,6 +233,7 @@ export function clearAllVisualEffects() {
   clearBulletCasings();
   clearExplosionParticles();
   clearBulletRendererEffects();
+  clearKillEffects();
   clearWorldParticles();
   clearBarrelExplosionParticles();
   clearGore();

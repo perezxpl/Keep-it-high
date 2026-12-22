@@ -1,11 +1,15 @@
 // =========================================================================
-// JS/SHOP/INDEX.JS - PUBLICZNA FASADA PODSYSTEMU SKLEPU (ETAP 1/2)
+// JS/SHOP/INDEX.JS - PUBLICZNA FASADA PODSYSTEMU SKLEPU
 // =========================================================================
 
 import {
   SHOP_CATALOG,
+  SHOP_BUNDLES,
   SHOP_CATEGORIES,
   getShopItemById,
+  getShopBundleById,
+  getShopEntryById,
+  getBundleItems,
   getShopItemsByCategory,
   formatShopPrice
 } from './catalog.js';
@@ -15,9 +19,14 @@ import {
   loadShopState,
   saveShopState,
   isItemOwned,
+  isBundleOwned,
+  getBundleOwnedCount,
   isItemEquipped,
+  isBundleFullyEquipped,
   unlockShopItem,
+  unlockShopBundle,
   equipShopItem,
+  equipShopBundle,
   unequipShopItem,
   toggleEquipShopItem,
   resetShopInventory,
@@ -69,8 +78,16 @@ export function isShopOpen() {
 if (typeof window !== 'undefined') {
   window.madOpsShop = {
     getCatalog: () => SHOP_CATALOG,
+    getBundles: () => SHOP_BUNDLES,
     getEquipped: getEquippedShopCosmetics,
     isOwned: isItemOwned,
+    isBundleOwned,
+    equipBundle: (id) => {
+      const ok = equipShopBundle(id);
+      syncShopCosmeticsToPlayer();
+      if (shopState.isOpen) renderShopUI();
+      return ok;
+    },
     registerPaymentAdapter,
     resetInventory: () => {
       resetShopInventory();
@@ -82,19 +99,28 @@ if (typeof window !== 'undefined') {
 
 export {
   SHOP_CATALOG,
+  SHOP_BUNDLES,
   SHOP_CATEGORIES,
   SHOP_STORAGE_KEY,
   shopState,
   paymentConfig,
   getShopItemById,
+  getShopBundleById,
+  getShopEntryById,
+  getBundleItems,
   getShopItemsByCategory,
   formatShopPrice,
   loadShopState,
   saveShopState,
   isItemOwned,
+  isBundleOwned,
+  getBundleOwnedCount,
   isItemEquipped,
+  isBundleFullyEquipped,
   unlockShopItem,
+  unlockShopBundle,
   equipShopItem,
+  equipShopBundle,
   unequipShopItem,
   toggleEquipShopItem,
   resetShopInventory,
