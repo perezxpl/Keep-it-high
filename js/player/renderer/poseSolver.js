@@ -36,13 +36,16 @@ export function smoothAndFinalizePose(
     pose.footFrontX = targets.footFrontX;
     pose.footFrontY = targets.footFrontY;
     pose.footFrontAnkle = targets.footFrontAnkle;
+    pose.footFrontToeBend = targets.footFrontToeBend || 0;
     pose.footBackX = targets.footBackX;
     pose.footBackY = targets.footBackY;
     pose.footBackAnkle = targets.footBackAnkle;
+    pose.footBackToeBend = targets.footBackToeBend || 0;
+    pose.groundSlopeAngle = Number.isFinite(p.groundSlopeAngle) ? p.groundSlopeAngle : (Number.isFinite(p.groundSlope) ? Math.atan(p.groundSlope) : 0);
     pose.effAnkleFront = targets.footFrontAnkle;
     pose.effAnkleBack = targets.footBackAnkle;
-    pose.flexFront = 0;
-    pose.flexBack = 0;
+    pose.flexFront = Math.max(0, -(targets.footFrontToeBend || 0));
+    pose.flexBack = Math.max(0, -(targets.footBackToeBend || 0));
     pose.armFrontSwing = targets.frontSwing;
     pose.armFrontElbow = targets.frontElbow;
     pose.armBackSwing = targets.backSwing;
@@ -89,6 +92,8 @@ export function smoothAndFinalizePose(
     } else if (p.isProne) {
       footBlend = 0.55;
       armBlend = 0.45;
+    } else if (p.isCrouching || p.gaitMode === 'CROUCH' || p.gaitMode === 'CROUCH_WALK') {
+      footBlend = 0.54;
     }
 
     if (p.throwAnim && p.throwAnim.active) {
@@ -113,6 +118,22 @@ export function smoothAndFinalizePose(
     pose.footBackX += (targets.footBackX - pose.footBackX) * footBlend;
     pose.footBackY += (targets.footBackY - pose.footBackY) * footBlend;
     pose.footBackAnkle = lerpAngle(pose.footBackAnkle, targets.footBackAnkle, footBlend);
+
+    const targetFrontToe = p.isRolling ? 0 : (targets.footFrontToeBend || 0);
+    const targetBackToe = p.isRolling ? 0 : (targets.footBackToeBend || 0);
+    if (typeof pose.footFrontToeBend !== 'number' || Number.isNaN(pose.footFrontToeBend)) pose.footFrontToeBend = targetFrontToe;
+    if (typeof pose.footBackToeBend !== 'number' || Number.isNaN(pose.footBackToeBend)) pose.footBackToeBend = targetBackToe;
+    const frontToeSmooth = Math.abs(targetFrontToe) < Math.abs(pose.footFrontToeBend) ? 0.72 : 0.58;
+    const backToeSmooth = Math.abs(targetBackToe) < Math.abs(pose.footBackToeBend) ? 0.72 : 0.58;
+    pose.footFrontToeBend += (targetFrontToe - pose.footFrontToeBend) * frontToeSmooth;
+    pose.footBackToeBend += (targetBackToe - pose.footBackToeBend) * backToeSmooth;
+
+    const rawWorldSlope = isGrounded
+      ? (Number.isFinite(p.groundSlopeAngle) ? p.groundSlopeAngle : (Number.isFinite(p.groundSlope) ? Math.atan(p.groundSlope) : 0))
+      : 0;
+    const clampedSlope = Math.max(-0.62, Math.min(0.62, rawWorldSlope));
+    if (typeof pose.groundSlopeAngle !== 'number' || Number.isNaN(pose.groundSlopeAngle)) pose.groundSlopeAngle = clampedSlope;
+    pose.groundSlopeAngle += (clampedSlope - pose.groundSlopeAngle) * (isGrounded ? 0.42 : 0.25);
 
     pose.armFrontSwing = lerpAngle(pose.armFrontSwing, targets.frontSwing, armBlend);
     pose.armFrontElbow = lerpAngle(pose.armFrontElbow, targets.frontElbow, armBlend);

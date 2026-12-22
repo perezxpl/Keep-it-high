@@ -768,49 +768,67 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   }
 
   const flex = (typeof flexAngle === 'number' && flexAngle > 0.03)
-    ? Math.min(1.22, flexAngle)
+    ? Math.min(1.18, flexAngle)
     : 0;
 
   if (flex > 0) {
-    const hingeX = 3.4 * sizeScale;
-    const hingeY = 2.6;
+    // Przegub srodstopia (metatarsal pivot) dokladnie na linii styku podeszwy z podlozem:
+    // tylna czesc buta unosi piete, a przednia (palce + przednia podeszwa) zgina sie w gore o -flex,
+    // pozostajac 100% plasko na ziemi / zboczu bez wystajacego naroznika i bez szpary w przegubie.
+    const hingeX = 3.8 * sizeScale;
+    const solePivotY = 4.1;
+    const soleCol = (style === 'sneakers' || style === 'hitops') ? '#e4e4e7' : '#09090b';
 
-    // 1. Tylna polowa buta (pieta, srodstopie, podbicie)
+    // 1. Tylna czesc buta (pieta, cholewka, srodstopie - obcieta czysto na osi przegubu)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(-7.5, -8.0, hingeX + 8.3, 15.0);
+    ctx.moveTo(-8.0, -8.0);
+    ctx.lineTo(hingeX - 0.15, -8.0);
+    ctx.lineTo(hingeX + 0.15, solePivotY + 2.4);
+    ctx.lineTo(-8.0, solePivotY + 2.4);
+    ctx.closePath();
     ctx.clip();
     drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
     ctx.restore();
 
-    // 2. Przednia polowa buta (palce i nosek zginane w przegubie srodstopia)
+    // 1b. Zaokraglony lacznik przegubu srodstopia (eliminuje dziure/szpare przy zgieciu)
+    ctx.fillStyle = isFrontLeg ? bCol : pal.dark;
+    ctx.beginPath();
+    ctx.arc(hingeX, 1.4, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = soleCol;
+    ctx.beginPath();
+    ctx.arc(hingeX, solePivotY - 0.85, 1.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Przednia czesc buta (palce / toe box + przednia podeszwa obracane w przegubie srodstopia)
     ctx.save();
-    ctx.translate(hingeX, hingeY);
+    ctx.translate(hingeX, solePivotY);
     ctx.rotate(-flex);
-    ctx.translate(-hingeX, -hingeY);
+    ctx.translate(-hingeX, -solePivotY);
     ctx.beginPath();
-    ctx.rect(hingeX - 0.8, -8.0, bootLen + 5.0, 15.0);
+    ctx.rect(hingeX - 0.25, -8.0, bootLen + 5.5, solePivotY + 10.5);
     ctx.clip();
     drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
     ctx.restore();
 
-    // 3. Zalamanie skory / materialu na podbiciu (toe-break crease)
+    // 3. Wyrazne zalamanie skory / materialu na podbiciu (toe-break crease)
     if (flex > 0.06) {
       const foldAlpha = Math.min(1.0, (flex - 0.06) / 0.24);
-      const creaseX = hingeX - 0.3;
+      const creaseX = hingeX - 0.4;
       const creaseY = -1.6;
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.32 * foldAlpha})`;
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.34 * foldAlpha})`;
+      ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(creaseX - 0.5, creaseY + 0.3);
-      ctx.lineTo(creaseX + 0.5, creaseY + 2.3);
+      ctx.lineTo(creaseX + 0.4, creaseY + 2.5);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(0, 0, 0, ${0.58 * foldAlpha})`;
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = `rgba(0, 0, 0, ${0.62 * foldAlpha})`;
+      ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(creaseX + 0.5, creaseY + 0.4);
-      ctx.lineTo(creaseX + 1.5, creaseY + 2.4);
+      ctx.lineTo(creaseX + 1.4, creaseY + 2.6);
       ctx.stroke();
     }
   } else {

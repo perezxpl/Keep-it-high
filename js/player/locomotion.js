@@ -66,7 +66,7 @@ export function getSprintFootTrajectory(p, strideMult = 1.0) {
     ankle = lerp(0.10, 0.08, eu);
   }
 
-  return { lx, ly, ankle };
+  return { lx, ly, ankle, toeBend: 0 };
 }
 
 /**
@@ -81,53 +81,62 @@ export function getBiomechanicFootTrajectory(phase, mode, speed, playerRef) {
     return getSprintFootTrajectory(p, strideMult);
   }
 
-  let lx = 0, ly = 0, ankle = 0;
+  let lx = 0, ly = 0, ankle = 0, toeBend = 0;
 
   if (mode === 'CROUCH_WALK') {
-    // Chód w niskim pochyleniu (tactical prowl / hunched stalker walk):
-    // Stopy stąpają cicho i stabilnie po ziemi (ly = 0 w fazie podparcia, brak sztucznego unoszenia stóp w powietrzu),
-    // unosząc się płasko i miękko (stepHeight = 4.8 px) w fazie wykroku.
-    let strideLen = 15.0;
-    let ankleOffset = 0;
-    if (playerRef && playerRef.isMovingBackwards) {
-      strideLen = 12.0;
-      ankleOffset = 0.05;
-    }
-    const stanceRatio = 0.58;
-    const stanceLimit = stanceRatio;
+    // Chod w niskim pochyleniu (tactical prowl / hunched stalker walk):
+    // Stopy stapaja cicho i stabilnie po ziemi (ly = 0 w midstance),
+    // w push-off pieta unosi sie realistycznie (~32 deg) z pelnym ugieciem palcow (toeBend = -ankle)
+    // utrzymujacym przod podeszwy plasko na ziemi/zboczu, a w swing stopa szybko wraca rownolegle do podloza.
+    const isBack = !!(playerRef && playerRef.isMovingBackwards);
+    const strideLen = isBack ? 11.5 : 14.5;
+    const stanceRatio = 0.56;
     const pr = p / (Math.PI * 2);
+    const peakHeelLift = 0.56; // ~32 deg (w zakresie 25-42 deg, nigdy pionowo)
+    // Dokladna kompensacja wysokosci kostki wokol przegubu srodstopia (hingeX=3.8, solePivotY=4.1)
+    const calcPivotLiftY = (hl) => (3.8 * Math.sin(hl) + 4.1 * (Math.cos(hl) - 1));
 
-    if (pr < stanceLimit) {
-      const u = pr / stanceLimit;
+    if (pr < stanceRatio) {
+      const u = pr / stanceRatio;
       lx = (0.5 - u) * (strideLen * 2);
-      // Plynne przetoczenie stopy: miekkie ladowanie -> plaskie podparcie -> uniesienie piety z ugieciem palcow
-      if (u < 0.20) {
-        const hu = ease(u / 0.20);
-        ankle = lerp(-0.08, 0.0, hu) + ankleOffset;
+      if (u < 0.16) {
+        const hu = ease(u / 0.16);
+        ankle = lerp(-0.06, 0.0, hu);
         ly = 0;
-      } else if (u < 0.54) {
-        ankle = 0.0 + ankleOffset;
+        toeBend = 0;
+      } else if (u < 0.58) {
+        ankle = 0.0;
         ly = 0;
+        toeBend = 0;
       } else {
-        const tu = ease((u - 0.54) / 0.46);
-        ankle = lerp(0.0, 0.62, tu) + ankleOffset;
-        ly = -Math.sin(ankle) * 5.2;
+        const tu = ease((u - 0.58) / 0.42);
+        const heelLift = lerp(0.0, peakHeelLift, tu);
+        ankle = heelLift;
+        toeBend = -heelLift;
+        ly = -calcPivotLiftY(heelLift);
       }
     } else {
-      const u = (pr - stanceLimit) / (1.0 - stanceLimit);
+      const u = (pr - stanceRatio) / (1.0 - stanceRatio);
       const eu = ease(u);
       lx = (-0.5 + eu) * (strideLen * 2);
-      const stepHeight = 6.0; // Niski, zwinny krok skradania (stealth prowl)
-      const endLift = Math.sin(0.62 + ankleOffset) * 5.2;
+      const stepHeight = 5.5;
+      const endLift = calcPivotLiftY(peakHeelLift);
       ly = -Math.sin(u * Math.PI) * stepHeight - endLift * (1.0 - u) * (1.0 - u);
-      if (u < 0.28) {
-        const su = ease(u / 0.28);
-        ankle = lerp(0.62, 0.03, su) + ankleOffset;
-      } else if (u < 0.72) {
-        ankle = 0.03 + ankleOffset;
+      if (u < 0.20) {
+        const su = ease(u / 0.20);
+        ankle = lerp(peakHeelLift * 0.65, 0.02, su);
+      } else if (u < 0.78) {
+        const mu = (u - 0.20) / 0.58;
+        ankle = lerp(0.02, -0.04, mu);
       } else {
-        const prep = ease((u - 0.72) / 0.28);
-        ankle = lerp(0.03, -0.08, prep) + ankleOffset;
+        const prep = ease((u - 0.78) / 0.22);
+        ankle = lerp(-0.04, -0.06, prep);
+      }
+      if (u < 0.16) {
+        const tuRel = ease(u / 0.16);
+        toeBend = lerp(-peakHeelLift * 0.55, 0.0, tuRel);
+      } else {
+        toeBend = 0;
       }
     }
   } else if (mode === 'WALK') {
@@ -216,7 +225,7 @@ export function getBiomechanicFootTrajectory(phase, mode, speed, playerRef) {
     }
   }
 
-  return { lx, ly, ankle };
+  return { lx, ly, ankle, toeBend };
 }
 
 /**

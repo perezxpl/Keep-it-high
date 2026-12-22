@@ -27,9 +27,11 @@ const _poseOut = {
   footFrontX: 0,
   footFrontY: 0,
   footFrontAnkle: 0,
+  footFrontToeBend: 0,
   footBackX: 0,
   footBackY: 0,
   footBackAnkle: 0,
+  footBackToeBend: 0,
   frontSwing: 0.05,
   frontElbow: 0.32,
   backSwing: -0.03,
@@ -39,6 +41,17 @@ const _poseOut = {
   hasActiveWeapon: false,
   weaponHold: null
 };
+
+function getCrouchWorldSlopeTan(p) {
+  if (!p) return 0;
+  let tanSlope = 0;
+  if (Number.isFinite(p.groundSlope)) {
+    tanSlope = p.groundSlope;
+  } else if (Number.isFinite(p.groundSlopeAngle)) {
+    tanSlope = Math.tan(p.groundSlopeAngle);
+  }
+  return Math.max(-0.72, Math.min(0.72, tanSlope));
+}
 
 /**
  * Oblicza surowe docelowe wspolrzedne stop, katy ramion oraz kinematyke broni i rzutu.
@@ -50,6 +63,8 @@ export function resolveBasePoseTargets(
 ) {
   let rawFootBackTargetX, rawFootBackTargetY, rawFootBackAnkle;
   let rawFootFrontTargetX, rawFootFrontTargetY, rawFootFrontAnkle;
+  let rawFootFrontToeBend = 0;
+  let rawFootBackToeBend = 0;
   let rawFrontSwing = 0.05, rawFrontElbow = 0.32;
   let rawBackSwing = -0.03, rawBackElbow = 0.26;
 
@@ -361,15 +376,25 @@ export function resolveBasePoseTargets(
     }
   } else if (p.gaitMode === 'CROUCH') {
     const braceW = (p.shootPoseWeight || 0);
-    // Przednia stopa oparta stabilnie i plasko na ziemi, przejmuje ciezar ciala
-    rawFootFrontTargetX = hipX + (lerp(8, 14, braceW) * p.facing);
-    rawFootFrontTargetY = plantFloorY;
-    rawFootFrontAnkle = lerp(0.0, 0.04, braceW) * p.facing;
+    const slopeTan = getCrouchWorldSlopeTan(p);
+    const frontDx = lerp(8, 13, braceW) * p.facing;
+    const backDx = -lerp(9, 14, braceW) * p.facing;
+    const frontSlopeY = Math.max(-9, Math.min(9, frontDx * slopeTan));
+    const backSlopeY = Math.max(-9, Math.min(9, backDx * slopeTan));
 
-    // Tylna stopa cofnieta, kolano obnizone, wsparta na palcach z uniesiona pieta (aktywne ugiecie toe-break)
-    rawFootBackTargetX = hipX - (lerp(9, 15, braceW) * p.facing);
-    rawFootBackTargetY = plantFloorY - 3.8;
-    rawFootBackAnkle = lerp(0.64, 0.74, braceW) * p.facing;
+    // Przednia stopa oparta stabilnie i plasko na ziemi/zboczu, przejmuje ciezar ciala
+    rawFootFrontTargetX = hipX + frontDx;
+    rawFootFrontTargetY = plantFloorY + frontSlopeY;
+    rawFootFrontAnkle = 0;
+    rawFootFrontToeBend = 0;
+
+    // Tylna stopa cofnieta, wsparta na zgietych palcach z realistycznym uniesieniem piety (~30-34 deg)
+    const rearHeelLift = lerp(0.52, 0.58, braceW);
+    const rearAnkleLiftY = 3.8 * Math.sin(rearHeelLift) + 4.1 * (Math.cos(rearHeelLift) - 1);
+    rawFootBackTargetX = hipX + backDx;
+    rawFootBackTargetY = plantFloorY + backSlopeY - rearAnkleLiftY;
+    rawFootBackAnkle = rearHeelLift * p.facing;
+    rawFootBackToeBend = -rearHeelLift;
 
     rawFrontSwing = 0.12;
     rawFrontElbow = 0.55;
@@ -417,13 +442,22 @@ export function resolveBasePoseTargets(
     const legBackTraj = getBlendedFootTrajectory(p.stridePhase + Math.PI, p.gaitMode, speed, p);
     const legFrontTraj = getBlendedFootTrajectory(p.stridePhase, p.gaitMode, speed, p);
 
-    rawFootBackTargetX = hipX + (legBackTraj.lx * p.facing);
-    rawFootBackTargetY = plantFloorY + legBackTraj.ly;
-    rawFootBackAnkle = legBackTraj.ankle * p.facing;
+    const isCrouchWalkGait = (p.gaitMode === 'CROUCH_WALK');
+    const slopeTan = isCrouchWalkGait ? getCrouchWorldSlopeTan(p) : 0;
+    const backDx = legBackTraj.lx * p.facing;
+    const frontDx = legFrontTraj.lx * p.facing;
+    const backSlopeY = isCrouchWalkGait ? Math.max(-9, Math.min(9, backDx * slopeTan)) : 0;
+    const frontSlopeY = isCrouchWalkGait ? Math.max(-9, Math.min(9, frontDx * slopeTan)) : 0;
 
-    rawFootFrontTargetX = hipX + (legFrontTraj.lx * p.facing);
-    rawFootFrontTargetY = plantFloorY + legFrontTraj.ly;
+    rawFootBackTargetX = hipX + backDx;
+    rawFootBackTargetY = plantFloorY + backSlopeY + legBackTraj.ly;
+    rawFootBackAnkle = legBackTraj.ankle * p.facing;
+    rawFootBackToeBend = isCrouchWalkGait ? (legBackTraj.toeBend || 0) : 0;
+
+    rawFootFrontTargetX = hipX + frontDx;
+    rawFootFrontTargetY = plantFloorY + frontSlopeY + legFrontTraj.ly;
     rawFootFrontAnkle = legFrontTraj.ankle * p.facing;
+    rawFootFrontToeBend = isCrouchWalkGait ? (legFrontTraj.toeBend || 0) : 0;
 
     const armPhase = Math.sin(p.stridePhase);
 
@@ -658,9 +692,11 @@ export function resolveBasePoseTargets(
   _poseOut.footFrontX = rawFootFrontTargetX;
   _poseOut.footFrontY = rawFootFrontTargetY;
   _poseOut.footFrontAnkle = rawFootFrontAnkle;
+  _poseOut.footFrontToeBend = rawFootFrontToeBend;
   _poseOut.footBackX = rawFootBackTargetX;
   _poseOut.footBackY = rawFootBackTargetY;
   _poseOut.footBackAnkle = rawFootBackAnkle;
+  _poseOut.footBackToeBend = rawFootBackToeBend;
   _poseOut.frontSwing = rawFrontSwing;
   _poseOut.frontElbow = rawFrontElbow;
   _poseOut.backSwing = rawBackSwing;

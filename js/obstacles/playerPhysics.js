@@ -220,6 +220,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
   // =========================================================================
   let landedSurface = null;
   let landedSlope = 0;
+  let landedWorldSlope = 0;
   let landedPlatform = null;
 
   const prevBottom = feetY - p.vy;
@@ -272,6 +273,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
     if (centerX >= bnds.minX - horizMargin && centerX <= bnds.maxX + horizMargin) {
       let surf = null;
+      let surfWorldSlope = 0;
       if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
         // Wielopoziomowe chodzone krawedzie poligonu (gorny grzbiet ORAZ wewnetrzne polki pod nawisami).
         // Twarda zasada: ZADNEGO fallbacku na AABB (plat.y / plat.x..plat.x+plat.w) ani surfacePoints!
@@ -286,9 +288,11 @@ export function checkPlayerPlatformLanding(p, groundY) {
           horizEps: Math.max(4, halfW * 0.65)
         });
         if (!surf) continue;
+        surfWorldSlope = Number.isFinite(surf.slope) ? surf.slope : 0;
       } else {
         surf = getPlatformSurfaceInfo(plat, centerX, groundY);
         if (!surf || typeof surf.surfaceY !== 'number') continue;
+        surfWorldSlope = Number.isFinite(surf.slope) ? -surf.slope : 0;
       }
       let topY = surf.surfaceY;
 
@@ -390,12 +394,14 @@ export function checkPlayerPlatformLanding(p, groundY) {
         if (p.onGround && p.currentPlatform === plat) {
           landedSurface = topY;
           landedSlope = surf.slope;
+          landedWorldSlope = surfWorldSlope;
           landedPlatform = plat;
           break;
         }
         if (landedSurface === null || topY < landedSurface) {
           landedSurface = topY;
           landedSlope = surf.slope;
+          landedWorldSlope = surfWorldSlope;
           landedPlatform = plat;
         }
       }
@@ -433,6 +439,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
               landedSurface = rampSurfaceY;
               landedPlatform = obs;
               landedSlope = obs.h / (obs.w || 1);
+              landedWorldSlope = landedSlope;
             }
           }
         }
@@ -453,6 +460,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
               landedSurface = rampSurfaceY;
               landedPlatform = obs;
               landedSlope = -obs.h / (obs.w || 1);
+              landedWorldSlope = landedSlope;
             }
           }
         }
@@ -471,6 +479,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
               landedSurface = baseTopY;
               landedPlatform = obs;
               landedSlope = 0;
+              landedWorldSlope = 0;
             }
           }
         }
@@ -579,6 +588,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
             const isGrounded = p.onGround && !(p.isJumping && p.vy < -2.0) && Math.abs(feetY - tierTopY) <= 30;
             if (isAirLanding || isGrounded) {
               landedSurface = tierTopY;
+              landedSlope = 0;
+              landedWorldSlope = 0;
               landedPlatform = plat;
               break;
             }
@@ -605,6 +616,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
         if ((isAirLand || isKeepStand) && (landedSurface === null || barTop < landedSurface)) {
           landedSurface = barTop;
           landedSlope = 0;
+          landedWorldSlope = 0;
           landedPlatform = { id: bar.id, x: bar.x, y: bar.y, w: bw, h: bar.h || 38, isBarrelPlatform: true, solid: true, isPlatform: true };
           standingBarrel = bar;
         }
@@ -656,6 +668,9 @@ export function checkPlayerPlatformLanding(p, groundY) {
     } else {
       p.slopeAngle = 0;
     }
+    const clampedWorldSlope = Math.max(-1.0, Math.min(1.0, Number.isFinite(landedWorldSlope) ? landedWorldSlope : 0));
+    p.groundSlope = Math.abs(clampedWorldSlope) > 0.005 ? clampedWorldSlope : 0;
+    p.groundSlopeAngle = p.groundSlope !== 0 ? Math.atan(p.groundSlope) : 0;
 
     applyLandingFeedback(p, impactVy, {
       wasGrounded,
@@ -668,6 +683,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
     p._ridingFallingVy = 0;
     p.currentPlatform = null;
     p.slopeAngle = 0;
+    p.groundSlope = 0;
+    p.groundSlopeAngle = 0;
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
     const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
     const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN');
