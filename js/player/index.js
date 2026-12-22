@@ -311,7 +311,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     }
   }
 
-  const isShootingStance = (!player.isHolstered) && ((player.isShooting) || (player.shootPoseTimer > 0) || (player.shootCooldown > 0) || (player.muzzleFlashTimer > 0) || (player.isAiming) || (player.meleeState) || (player.isReloading));
+  const isShootingStance = (!player.isHolstered && !player.isTurboFlying) && ((player.isShooting) || (player.shootPoseTimer > 0) || (player.shootCooldown > 0) || (player.muzzleFlashTimer > 0) || (player.isAiming) || (player.meleeState) || (player.isReloading));
   const targetWeight = isShootingStance ? 1.0 : 0.0;
   const weightRate = (targetWeight > (player.shootPoseWeight || 0)) ? 0.32 : 0.14;
   player.shootPoseWeight = (typeof player.shootPoseWeight === 'number')
@@ -607,6 +607,8 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.facingDir = rollDirLock;
     player.yaw = rollDirLock < 0 ? Math.PI : 0;
     targetFacing = rollDirLock;
+  } else if (player.isTurboFlying) {
+    targetFacing = (player.facing < 0) ? -1 : 1;
   } else if (isTouchDevice && !player.isBot) {
     if (touchRightStickActive && typeof player.aimX === 'number' && !isNaN(player.aimX)) {
       targetFacing = (player.aimX < player.x + player.w / 2) ? -1 : 1;

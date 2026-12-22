@@ -21,7 +21,7 @@ import { MOVEMENT_FEEL_CONFIG, applyVariableJumpCut, updateTouchJumpBuffer } fro
 import { updatePlayerTurboFlight, updatePcShiftTurboHold, resetTurboFlightState } from '../player/turboFlight.js';
 
 export function triggerPlayerShoot(p, wep) {
-  if (!p || p.isRolling) {
+  if (!p || p.isRolling || p.isTurboFlying) {
     return;
   }
   if (typeof isDeathmatchCountdown === 'function' && isDeathmatchCountdown()) {
@@ -228,33 +228,38 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   }
 
   const isRollBlocking = Boolean(player.isRolling);
-  const isTouchFiring = !isRollBlocking && !isFlareBlockingFire && rightStick.active && rightStick.isShooting && (rightStick.power >= 0.90) && (rightStick.armedMode === 'FIREARM') && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
-  const isGamepadFiring = !isRollBlocking && !isFlareBlockingFire && !!(gamepadState && gamepadState.connected && gamepadState.r2);
-  const isHoldingMeleeBtn = !isRollBlocking && !isFlareBlockingFire && !!(pockets.melee && pockets.melee.active && !player.isDead && !player.isHolstered && curWep?.isMelee);
-  const isHoldingFire = !isRollBlocking && !isFlareBlockingFire && (mouseState.lmbDown || isTouchFiring || isGamepadFiring || isHoldingMeleeBtn) && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  const isTurboBlocking = Boolean(player.isTurboFlying || player.turboFlightHold);
+  const isActionBlocking = isRollBlocking || isTurboBlocking;
+  const isTouchFiring = !isActionBlocking && !isFlareBlockingFire && rightStick.active && rightStick.isShooting && (rightStick.power >= 0.90) && (rightStick.armedMode === 'FIREARM') && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
+  const isGamepadFiring = !isActionBlocking && !isFlareBlockingFire && !!(gamepadState && gamepadState.connected && gamepadState.r2);
+  const isHoldingMeleeBtn = !isActionBlocking && !isFlareBlockingFire && !!(pockets.melee && pockets.melee.active && !player.isDead && !player.isHolstered && curWep?.isMelee);
+  const isHoldingFire = !isActionBlocking && !isFlareBlockingFire && (mouseState.lmbDown || isTouchFiring || isGamepadFiring || isHoldingMeleeBtn) && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
 
   if (!mouseState.lmbDown && !isTouchFiring && !isGamepadFiring && !(pockets.action && pockets.action.active) && !(pockets.melee && pockets.melee.active)) {
     player.meleeNeedRelease = false;
   }
 
   player.isShooting = isHoldingFire;
+  if (isTurboBlocking) {
+    player.isAiming = false;
+  }
 
   const curAmmoObj = player.ammo?.[curWep.id];
   const isOutOfAmmo = curAmmoObj && curAmmoObj.currentAmmo <= 0;
   const isReloading = curAmmoObj ? curAmmoObj.isReloading : !!player.isReloading;
 
-  if (!isRollBlocking && isTouchFiring && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
+  if (!isActionBlocking && isTouchFiring && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
     // Automatyczne przeładowanie w boju, gdy amunicja spadnie do 0
     if (isOutOfAmmo && !isReloading && curAmmoObj.reserveAmmo > 0) {
       reloadWeapon(player, curWep);
     } else if (!isReloading && player.shootCooldown <= 0 && (!curAmmoObj || curAmmoObj.currentAmmo > 0)) {
       triggerPlayerShoot(player, curWep);
     }
-  } else if (!isRollBlocking && isHoldingMeleeBtn && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
+  } else if (!isActionBlocking && isHoldingMeleeBtn && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
     if (player.shootCooldown <= 0 && !player.meleeNeedRelease && !(player.meleeState && player.meleeState.phase !== 'RECOVERY')) {
       triggerPlayerShoot(player, curWep);
     }
-  } else if (!isRollBlocking && mouseState.lmbDown && !player.isDead && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
+  } else if (!isActionBlocking && mouseState.lmbDown && !player.isDead && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0)) {
     if (isOutOfAmmo && !isReloading && curAmmoObj.reserveAmmo > 0) {
       reloadWeapon(player, curWep);
     } else if (!isReloading && player.shootCooldown <= 0 && (!curAmmoObj || curAmmoObj.currentAmmo > 0)) {

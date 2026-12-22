@@ -1,7 +1,7 @@
 // =========================================================================
-// PLAYER/TURBOFLIGHT.JS - TURBO FLIGHT AFTERBURNER PHYSICS & STATE
-// Independent afterburner thrust triggered by turboFlightHold (mobile action
-// hold >= 170ms or PC Shift hold >= 150ms airborne).
+// PLAYER/TURBOFLIGHT.JS - 360-DEGREE IRON MAN TURBO FLIGHT PHYSICS & STATE
+// Independent 360-degree afterburner triggered by turboFlightHold (mobile
+// action hold >= 170ms or PC Shift hold >= 150ms airborne).
 // Standard: ES module, zero emojis, zero per-frame allocations.
 // =========================================================================
 
@@ -12,6 +12,8 @@ import { getJetpackNozzlePos } from './limbs/equipment.js';
 import { playSound } from '../audio/index.js';
 import { triggerSquash, PLAYER_FEEDBACK_CONFIG } from './feedback.js';
 
+const DEG_TO_RAD = Math.PI / 180;
+
 export const TURBO_FLIGHT_CONFIG = Object.freeze({
   BASE_MAX_FUEL: 144,
   MIN_ENGAGE_FUEL_RATIO: 0.08,
@@ -21,29 +23,78 @@ export const TURBO_FLIGHT_CONFIG = Object.freeze({
   BASE_FUEL_BURN_PER_FRAME: 0.70,
   FUEL_BURN_PER_FRAME: 1.48,
   FUEL_BURN_MULT: Number((1.48 / 0.70).toFixed(4)),
-  HORIZ_SPEED_MULT: 1.85,
-  HORIZ_LERP_RATE: 0.33,
-  COUNTER_LERP_RATE: 0.46,
-  AIR_GLIDE_DECAY: 0.975,
-  LIFT_MULT: 1.75,
+  TURBO_MAX_SPEED: 13.6,
+  TURBO_MIN_STICK_SCALE: 0.65,
+  TURBO_NEUTRAL_CLIMB_SPEED: 10.6,
+  INPUT_DEADZONE: 0.14,
+  ACCEL_LERP_RATE: 0.28,
+  COUNTER_LERP_RATE: 0.42,
+  NEUTRAL_VX_DECAY: 0.90,
   IGNITION_FRAMES: 5,
-  IGNITION_LIFT_MULT: 1.35,
+  IGNITION_SPEED_BOOST: 1.18,
+  IGNITION_LERP_BOOST: 1.55,
   IGNITION_COOLDOWN_FRAMES: 18,
-  MAX_CLIMB_VY_UP: -10.8,
-  MAX_CLIMB_VY_NEUTRAL: -9.6,
-  CLIMB_CAP_LERP: 0.65,
-  FALL_ARREST_MULT: 1.40,
-  DOWN_AXIS_THRESHOLD: 0.45,
-  MAX_DIVE_VY: 2.4,
-  TORSO_LEAN_RAD: 0.262,
+  ANGLE_SMOOTH_RATE: 0.26,
+  ANGLE_EXIT_DECAY: 0.22,
+  MAX_DIVE_DOWN_ANGLE_RAD: 168 * DEG_TO_RAD,
   TURBO_PARTICLE_COLORS: Object.freeze(['#ffffff', '#7ef9ff', '#00b7ff', '#38bdf8'])
 });
+
+function lerpShortestAngle(cur, target, t) {
+  let diff = (target - cur) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  else if (diff < -Math.PI) diff += Math.PI * 2;
+  return cur + diff * t;
+}
 
 export function getMaxJetFuel(p) {
   const raw = p?.jetMax ?? p?.currentClass?.stats?.jetMax ?? CONFIG.JETPACK_MAX_FUEL ?? TURBO_FLIGHT_CONFIG.BASE_MAX_FUEL;
   return (typeof raw === 'number' && Number.isFinite(raw) && raw > 0)
     ? raw
     : TURBO_FLIGHT_CONFIG.BASE_MAX_FUEL;
+}
+
+export function computeTargetTurboFlightAngle(flightX, flightY, facing = 1) {
+  const fx = Number.isFinite(flightX) ? flightX : 0;
+  const fy = Number.isFinite(flightY) ? flightY : -1;
+  const mag = Math.hypot(fx, fy);
+  if (mag < 0.001) return 0;
+
+  const nx = fx / mag;
+  const ny = fy / mag;
+  const maxAng = TURBO_FLIGHT_CONFIG.MAX_DIVE_DOWN_ANGLE_RAD;
+  const faceSign = (facing < 0) ? -1 : 1;
+
+  // Straight-down dive: preserve current facing side to prevent +-180 deg sign snap
+  if (Math.abs(nx) < 0.08 && ny > 0.5) {
+    return faceSign * maxAng;
+  }
+
+  const raw = Math.atan2(nx, -ny);
+  return Math.max(-maxAng, Math.min(maxAng, raw));
+}
+
+export function resolveTurboFlightAngle(p) {
+  if (!p || p.isRolling || p.isDead) return 0;
+  if (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
+    return p.turboFlightAngle;
+  }
+  const vx = Number.isFinite(p.vx) ? p.vx : 0;
+  const vy = Number.isFinite(p.vy) ? p.vy : -1;
+  if (Math.hypot(vx, vy) > 0.5) {
+    return computeTargetTurboFlightAngle(vx, vy, p.facing || 1);
+  }
+  return 0;
+}
+
+export function getTurboBodyRotation(p) {
+  if (!p || p.isRolling || p.isDead || p.isProne) return 0;
+  const tInt = (typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
+    ? Math.min(1, p.turboIntensity)
+    : 0;
+  if (tInt <= 0.005) return 0;
+  const easeOut = tInt * (2 - tInt);
+  return resolveTurboFlightAngle(p) * easeOut;
 }
 
 export function resetTurboFlightState(p) {
@@ -53,6 +104,9 @@ export function resetTurboFlightState(p) {
   p.turboFlightHold = false;
   p.turboIgnitionTimer = 0;
   p.turboIgnitionCooldown = 0;
+  p.turboFlightAngle = 0;
+  p.turboDirX = 0;
+  p.turboDirY = -1;
 }
 
 export function canUseTurboFlight(p) {
@@ -119,6 +173,11 @@ export function syncTurboFlightLifecycle(p, dtScale = 1) {
   if (!p.isTurboFlying && (p.turboIntensity || 0) > 0) {
     const next = Math.max(0, (p.turboIntensity || 0) - TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_DOWN * scale);
     p.turboIntensity = next < 0.005 ? 0 : next;
+    if (p.turboIntensity === 0) {
+      p.turboFlightAngle = 0;
+    } else if (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
+      p.turboFlightAngle = lerpShortestAngle(p.turboFlightAngle, 0, Math.min(1, TURBO_FLIGHT_CONFIG.ANGLE_EXIT_DECAY * scale));
+    }
   }
 }
 
@@ -131,9 +190,7 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
     keys = null,
     leftStick = null,
     activeArenaId = 'ARENA_2',
-    camera = null,
-    isTouchDevice = false,
-    rightStick = null
+    camera = null
   } = input;
 
   if (p.isDead || p.isAcidDying || (p.acidDeath && p.acidDeath.active) || p.isRolling || p.onGround) {
@@ -153,6 +210,13 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
     if (prevInt > 0) {
       const next = Math.max(0, prevInt - TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_DOWN * scale);
       p.turboIntensity = next < 0.005 ? 0 : next;
+      if (p.turboIntensity === 0) {
+        p.turboFlightAngle = 0;
+      } else if (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
+        p.turboFlightAngle = lerpShortestAngle(p.turboFlightAngle, 0, Math.min(1, TURBO_FLIGHT_CONFIG.ANGLE_EXIT_DECAY * scale));
+      }
+    } else {
+      p.turboFlightAngle = 0;
     }
     return false;
   }
@@ -162,6 +226,8 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
 
   p.isTurboFlying = true;
   p.isJetpacking = true;
+  p.isAiming = false;
+  p.isShooting = false;
   p.jetpackPower = 1.3;
   p.jetpackUsedInAir = true;
   const prevInt = (typeof p.turboIntensity === 'number' && Number.isFinite(p.turboIntensity)) ? p.turboIntensity : 0;
@@ -198,19 +264,31 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   rf.wasJetpacking = true;
   rf.horizControlledThisFrame = true;
 
-  let inputAxisX = 0;
-  if (keys?.left || keys?.KeyA) inputAxisX -= 1;
-  if (keys?.right || keys?.KeyD) inputAxisX += 1;
-  let inputAxisY = 0;
-  if (keys?.up || keys?.KeyW) inputAxisY -= 1;
-  if (keys?.down || keys?.KeyS) inputAxisY += 1;
+  // 1. Resolve 360-degree input vector (PC WASD normalized on diagonals, or analog leftStick)
+  let inX = 0;
+  let inY = 0;
+  if (keys?.left || keys?.KeyA) inX -= 1;
+  if (keys?.right || keys?.KeyD) inX += 1;
+  if (keys?.up || keys?.KeyW) inY -= 1;
+  if (keys?.down || keys?.KeyS) inY += 1;
+  const keyMag = Math.hypot(inX, inY);
+  if (keyMag > 1) {
+    inX /= keyMag;
+    inY /= keyMag;
+  }
 
   if (leftStick && leftStick.active) {
-    if (Math.abs(leftStick.axisX || 0) > 0.08) {
-      inputAxisX = Math.max(-1, Math.min(1, leftStick.axisX));
-    }
-    if (Math.abs(leftStick.axisY || 0) > 0.08) {
-      inputAxisY = Math.max(-1, Math.min(1, leftStick.axisY));
+    const sx = Number.isFinite(leftStick.axisX) ? leftStick.axisX : 0;
+    const sy = Number.isFinite(leftStick.axisY) ? leftStick.axisY : 0;
+    const sMag = Math.hypot(sx, sy);
+    if (sMag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
+      if (sMag > 1) {
+        inX = sx / sMag;
+        inY = sy / sMag;
+      } else {
+        inX = sx;
+        inY = sy;
+      }
     }
   }
 
@@ -222,73 +300,93 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   const minClampedY = (isA5Flight || isA4Flight) ? (camTopY + 12) : 20;
 
   const grav = CONFIG.GRAVITY || 0.38;
-  const baseLift = grav + 0.32;
-  const turboLift = baseLift * TURBO_FLIGHT_CONFIG.LIFT_MULT;
-
   if (!Number.isFinite(p.vy)) p.vy = 0;
   if (!Number.isFinite(p.vx)) p.vx = 0;
 
-  if (inputAxisY > TURBO_FLIGHT_CONFIG.DOWN_AXIS_THRESHOLD) {
-    const diveT = Math.min(1, (inputAxisY - TURBO_FLIGHT_CONFIG.DOWN_AXIS_THRESHOLD) / (1 - TURBO_FLIGHT_CONFIG.DOWN_AXIS_THRESHOLD));
-    const targetVy = diveT * TURBO_FLIGHT_CONFIG.MAX_DIVE_VY;
-    // Compensate gravity applied later in player/index.js for flat cruise or controlled slight dive
-    p.vy -= grav * scale;
-    p.vy += (targetVy - p.vy) * Math.min(1, 0.28 * scale);
-  } else {
-    const isUp = inputAxisY < -0.15;
-    const maxClimbVy = isUp ? TURBO_FLIGHT_CONFIG.MAX_CLIMB_VY_UP : TURBO_FLIGHT_CONFIG.MAX_CLIMB_VY_NEUTRAL;
-    const fallArrestMult = (p.vy > 0) ? TURBO_FLIGHT_CONFIG.FALL_ARREST_MULT : 1.0;
-    const ignitionMult = ((p.turboIgnitionTimer || 0) > 0) ? TURBO_FLIGHT_CONFIG.IGNITION_LIFT_MULT : 1.0;
-
-    p.vy -= turboLift * fallArrestMult * ignitionMult * scale;
-    if ((p.turboIgnitionTimer || 0) > 0) {
-      p.turboIgnitionTimer = Math.max(0, p.turboIgnitionTimer - scale);
-    }
-    const preGravCap = maxClimbVy - grav;
-    if (p.vy < preGravCap) {
-      p.vy += (preGravCap - p.vy) * Math.min(1, TURBO_FLIGHT_CONFIG.CLIMB_CAP_LERP * scale);
-    }
-    if (p.y <= dynamicCeilingY && p.vy < 0) {
-      p.vy = 0;
-    }
+  const isIgniting = (p.turboIgnitionTimer || 0) > 0;
+  const ignSpeedBoost = isIgniting ? TURBO_FLIGHT_CONFIG.IGNITION_SPEED_BOOST : 1.0;
+  const ignLerpBoost = isIgniting ? TURBO_FLIGHT_CONFIG.IGNITION_LERP_BOOST : 1.0;
+  if (isIgniting) {
+    p.turboIgnitionTimer = Math.max(0, p.turboIgnitionTimer - scale);
   }
 
-  const normalMaxAirVx = (p.currentClass?.stats?.sprintMax || CONFIG.SPRINT_MAX || 6.6) * 1.1;
-  const turboMaxVx = normalMaxAirVx * TURBO_FLIGHT_CONFIG.HORIZ_SPEED_MULT;
-  let targetNozzleOffset = 0;
+  const inputMag = Math.hypot(inX, inY);
+  let dirX = 0;
+  let dirY = -1;
+  let nextVy = p.vy;
 
-  if (Math.abs(inputAxisX) > 0.04) {
-    const isCounter = Math.sign(inputAxisX) !== 0
-      && Math.sign(inputAxisX) !== Math.sign(p.vx)
-      && Math.abs(p.vx) > 0.8;
+  if (inputMag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
+    dirX = inX / inputMag;
+    dirY = inY / inputMag;
+    const clampedMag = Math.min(1, inputMag);
+    const stickFrac = (clampedMag - TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) / (1 - TURBO_FLIGHT_CONFIG.INPUT_DEADZONE);
+    const speedScale = TURBO_FLIGHT_CONFIG.TURBO_MIN_STICK_SCALE + (1 - TURBO_FLIGHT_CONFIG.TURBO_MIN_STICK_SCALE) * stickFrac;
+    const targetSpeed = TURBO_FLIGHT_CONFIG.TURBO_MAX_SPEED * speedScale * ignSpeedBoost;
+
+    const targetVx = dirX * targetSpeed;
+    const targetVy = dirY * targetSpeed;
+
+    const curSpeed = Math.hypot(p.vx, p.vy);
+    const velDot = p.vx * dirX + p.vy * dirY;
+    const isCounter = curSpeed > 1.2 && velDot < 0;
     rf.isBraking = isCounter;
 
-    const targetVx = inputAxisX * turboMaxVx;
-    if (!(Math.abs(p.vx) > turboMaxVx && Math.sign(inputAxisX) === Math.sign(p.vx) && !isCounter)) {
-      const lerpRate = isCounter ? TURBO_FLIGHT_CONFIG.COUNTER_LERP_RATE : TURBO_FLIGHT_CONFIG.HORIZ_LERP_RATE;
-      p.vx += (targetVx - p.vx) * Math.min(1, lerpRate * scale);
-    }
+    const baseRate = isCounter ? TURBO_FLIGHT_CONFIG.COUNTER_LERP_RATE : TURBO_FLIGHT_CONFIG.ACCEL_LERP_RATE;
+    const lerpRate = Math.min(1, baseRate * ignLerpBoost * scale);
 
-    const effectiveMaxVx = Math.max(turboMaxVx, Math.abs(p.vx));
-    p.vx = Math.max(-effectiveMaxVx, Math.min(effectiveMaxVx, p.vx));
-    p.airVx = p.vx;
+    p.vx += (targetVx - p.vx) * lerpRate;
+    nextVy = p.vy + (targetVy - p.vy) * lerpRate;
 
-    const isAimingNow = (p.isAiming || p.isShooting || (p.shootPoseTimer > 0))
-      && !(p.meleeState && !(isTouchDevice && rightStick && rightStick.active));
-    if (!isAimingNow) {
-      if (inputAxisX > 0.1) p.facing = 1;
-      else if (inputAxisX < -0.1) p.facing = -1;
-    }
-
-    targetNozzleOffset = Math.max(-0.56, Math.min(0.56, -inputAxisX * (isCounter ? 0.50 : 0.40)));
+    // Auto-orient character along horizontal flight direction (no backwards Iron Man flight)
+    if (dirX > 0.15) p.facing = 1;
+    else if (dirX < -0.15) p.facing = -1;
   } else {
+    // Neutral stick/keys: clean upward climb while gently damping horizontal drift
     rf.isBraking = false;
-    p.vx *= Math.pow(TURBO_FLIGHT_CONFIG.AIR_GLIDE_DECAY, scale);
+    dirX = 0;
+    dirY = -1;
+    const targetVy = -TURBO_FLIGHT_CONFIG.TURBO_NEUTRAL_CLIMB_SPEED * ignSpeedBoost;
+    const baseRate = (p.vy > 0) ? TURBO_FLIGHT_CONFIG.COUNTER_LERP_RATE : TURBO_FLIGHT_CONFIG.ACCEL_LERP_RATE;
+    const lerpRate = Math.min(1, baseRate * ignLerpBoost * scale);
+
+    nextVy = p.vy + (targetVy - p.vy) * lerpRate;
+    p.vx *= Math.pow(TURBO_FLIGHT_CONFIG.NEUTRAL_VX_DECAY, scale);
     if (Math.abs(p.vx) < 0.04) p.vx = 0;
-    p.airVx = p.vx;
   }
 
-  rf.nozzleAngleOffset += (targetNozzleOffset - rf.nozzleAngleOffset) * Math.min(1, 0.28 * scale);
+  if (p.y <= dynamicCeilingY && nextVy < 0) {
+    nextVy = 0;
+  }
+
+  // Neutralize CONFIG.GRAVITY applied later in player/index.js so post-gravity velocity hits nextVy exactly
+  p.vy = (p.y <= dynamicCeilingY && nextVy === 0) ? 0 : (nextVy - grav * scale);
+  p.airVx = p.vx;
+  p.turboDirX = dirX;
+  p.turboDirY = dirY;
+
+  // Smooth full-body Iron Man orientation angle (0 = straight up, +PI/2 = right, -PI/2 = left)
+  const postSpeed = Math.hypot(p.vx, nextVy);
+  let aimAngleX = dirX;
+  let aimAngleY = dirY;
+  if (postSpeed > 0.5) {
+    const velWeight = Math.min(1, postSpeed / 5.5);
+    const vnx = p.vx / postSpeed;
+    const vny = nextVy / postSpeed;
+    aimAngleX = dirX * (1 - velWeight) + vnx * velWeight;
+    aimAngleY = dirY * (1 - velWeight) + vny * velWeight;
+  }
+  const targetFlightAngle = computeTargetTurboFlightAngle(aimAngleX, aimAngleY, p.facing || 1);
+  const curFlightAngle = (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle))
+    ? p.turboFlightAngle
+    : 0;
+  p.turboFlightAngle = lerpShortestAngle(
+    curFlightAngle,
+    targetFlightAngle,
+    Math.min(1, TURBO_FLIGHT_CONFIG.ANGLE_SMOOTH_RATE * scale)
+  );
+
+  // Subtle rear nozzle gimbal staying well clear of legs (clamped in equipment.js)
+  rf.nozzleAngleOffset += (0 - rf.nozzleAngleOffset) * Math.min(1, 0.25 * scale);
 
   if (!Number.isFinite(p.vx)) p.vx = 0;
   if (!Number.isFinite(p.vy)) p.vy = 0;
@@ -317,7 +415,7 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
     5,
     TURBO_FLIGHT_CONFIG.TURBO_PARTICLE_COLORS,
     p.vx,
-    p.vy,
+    nextVy,
     nozzle.angle,
     null,
     true

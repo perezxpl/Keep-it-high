@@ -27,6 +27,7 @@ import {
 import { MOVEMENT_FEEL_CONFIG } from './movementFeel.js';
 import { drawHitFlashSilhouette } from './feedback.js';
 import { getRollPoseTransform } from './roll.js';
+import { getTurboBodyRotation } from './turboFlight.js';
 
 export {
   DEFAULT_VISUALS,
@@ -365,12 +366,23 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   const curHp = Math.max(0, p.hp ?? 100);
   const dmgRatio = p.isDead ? 1.0 : (p.isZombie ? Math.max(0.75, 1.0 - (curHp / maxHp)) : Math.max(0, Math.min(1.0, 1.0 - (curHp / maxHp))));
 
+  const turboBodyAngle = (!isRollingVisual && !p.isZombie && !p.isDead && !p.isProne)
+    ? getTurboBodyRotation(p)
+    : 0;
+  const isTurboRotated = Math.abs(turboBodyAngle) > 0.002;
+
   if (isRollingVisual && rollPose) {
     const rollPivotY = floorY - rollPose.pivotOffsetY;
     ctx.save();
     ctx.translate(centerX, rollPivotY);
     ctx.rotate(rollPose.angle);
     ctx.translate(-centerX, -rollPivotY);
+  } else if (isTurboRotated) {
+    const turboPivotY = finalHipY - 8;
+    ctx.save();
+    ctx.translate(finalHipX, turboPivotY);
+    ctx.rotate(turboBodyAngle);
+    ctx.translate(-finalHipX, -turboPivotY);
   }
 
   drawBackgroundLimbs(
@@ -411,7 +423,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     });
   }
 
-  if (isRollingVisual && rollPose) {
+  if ((isRollingVisual && rollPose) || isTurboRotated) {
     ctx.restore();
   }
 

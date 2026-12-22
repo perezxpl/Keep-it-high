@@ -239,8 +239,84 @@ export function drawPlateCarrierOverlay(ctx, p, v, absCos, absSin, cosYaw, isLoo
   }
 }
 
+export const JETPACK_NOZZLE_CONFIG = Object.freeze({
+  PACK_W: 7.5,
+  PACK_H: 20,
+  PACK_TOP_Y: -22,
+  NOZZLE_LEN: 5.0,
+  THROAT_W: 4.2,
+  MOUTH_W: 6.4,
+  BASE_BACK_TILT_RAD: 0.50,
+  MIN_BACK_TILT_RAD: 0.38,
+  MAX_BACK_TILT_RAD: 0.64,
+  REAR_OFFSET_X: 0.8
+});
+
+const _nozzleGeomOut = {
+  throatX: 0,
+  throatY: 0,
+  nozzleX: 0,
+  nozzleY: 0,
+  theta: 0,
+  angle: Math.PI / 2,
+  plumeDx: 0,
+  plumeDy: 1
+};
+
 /**
- * Zwraca pozycje dyszy jetpacka w przestrzeni swiata postaci
+ * Wylicza w lokalnym ukladzie tulowia (srodek bioder = (0,0), +Y w dol, +facingDir w przod)
+ * dokladny punkt wylotu dyszy oraz wektor osi plomienia odchylony wyraznie w tyl od nog.
+ */
+export function computeJetpackNozzleGeometry(p, facingDir = 1, waistHalfW = 5.0, isLookingAway = false, out = null) {
+  const dst = out || _nozzleGeomOut;
+  const fDir = (facingDir === 'left' || facingDir < 0) ? -1 : 1;
+  const backSign = -fDir;
+
+  if (isLookingAway) {
+    dst.throatX = 0;
+    dst.throatY = JETPACK_NOZZLE_CONFIG.PACK_TOP_Y + 18;
+    dst.nozzleX = 0;
+    dst.nozzleY = dst.throatY + 4.5;
+    dst.theta = 0;
+    dst.angle = Math.PI / 2;
+    dst.plumeDx = 0;
+    dst.plumeDy = 1;
+    return dst;
+  }
+
+  const wHalf = (typeof waistHalfW === 'number' && Number.isFinite(waistHalfW) && waistHalfW > 0) ? waistHalfW : 5.0;
+  const anchorX = backSign * (wHalf * 0.85);
+  const outerX = anchorX + backSign * JETPACK_NOZZLE_CONFIG.PACK_W;
+  const throatX = (anchorX + outerX) * 0.5 + backSign * JETPACK_NOZZLE_CONFIG.REAR_OFFSET_X;
+  const throatY = JETPACK_NOZZLE_CONFIG.PACK_TOP_Y + JETPACK_NOZZLE_CONFIG.PACK_H;
+
+  const rawDyn = (p && p.raptorFlight && Number.isFinite(p.raptorFlight.nozzleAngleOffset))
+    ? p.raptorFlight.nozzleAngleOffset
+    : 0;
+  // W Canvas 2D obrot osi +Y o +theta daje (-sin(theta), cos(theta)),
+  // wiec theta o znaku +fDir kieruje strumien w tyl (-fDir) z dala od ud i lydek.
+  const rawTheta = fDir * JETPACK_NOZZLE_CONFIG.BASE_BACK_TILT_RAD + rawDyn;
+  const clampedBack = Math.max(
+    JETPACK_NOZZLE_CONFIG.MIN_BACK_TILT_RAD,
+    Math.min(JETPACK_NOZZLE_CONFIG.MAX_BACK_TILT_RAD, rawTheta * fDir)
+  );
+  const theta = fDir * clampedBack;
+  const plumeDx = -Math.sin(theta);
+  const plumeDy = Math.cos(theta);
+
+  dst.throatX = throatX;
+  dst.throatY = throatY;
+  dst.nozzleX = throatX + plumeDx * JETPACK_NOZZLE_CONFIG.NOZZLE_LEN;
+  dst.nozzleY = throatY + plumeDy * JETPACK_NOZZLE_CONFIG.NOZZLE_LEN;
+  dst.theta = theta;
+  dst.angle = Math.PI / 2 + theta;
+  dst.plumeDx = plumeDx;
+  dst.plumeDy = plumeDy;
+  return dst;
+}
+
+/**
+ * Zwraca pozycje dyszy jetpacka i kat wylotu w przestrzeni swiata postaci
  */
 export function getJetpackNozzlePos(p) {
   const hipX = p.x + p.w / 2;
@@ -250,18 +326,36 @@ export function getJetpackNozzlePos(p) {
     ? p.pose.torsoTilt
     : (p.torsoTilt || 0);
 
-  // Wektor dyszy w lokalnym ukladzie tulowia (na plecach postaci, u wylotu dyszy):
-  const localX = -facingDir * 7.5;
-  const localY = 2.5;
-
+  const geo = computeJetpackNozzleGeometry(p, facingDir, 5.0, false);
   const cosA = Math.cos(tilt);
   const sinA = Math.sin(tilt);
-  const nozzleOffset = p.raptorFlight?.nozzleAngleOffset || 0;
+  let wx = hipX + (geo.nozzleX * cosA - geo.nozzleY * sinA);
+  let wy = hipY + (geo.nozzleX * sinA + geo.nozzleY * cosA);
+  let worldAngle = tilt + geo.angle;
+
+  // Uwzglednij pelny obrot sylwetki Iron Mana w Turbo wokol (hipX, hipY - 8)
+  const tInt = (!p.isRolling && !p.isDead && !p.isProne && typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
+    ? Math.min(1, p.turboIntensity)
+    : 0;
+  if (tInt > 0.005 && typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
+    const easeOut = tInt * (2 - tInt);
+    const turboRot = p.turboFlightAngle * easeOut;
+    if (Math.abs(turboRot) > 0.002) {
+      const pivotY = hipY - 8;
+      const dxP = wx - hipX;
+      const dyP = wy - pivotY;
+      const cosR = Math.cos(turboRot);
+      const sinR = Math.sin(turboRot);
+      wx = hipX + (dxP * cosR - dyP * sinR);
+      wy = pivotY + (dxP * sinR + dyP * cosR);
+      worldAngle += turboRot;
+    }
+  }
 
   return {
-    x: hipX + (localX * cosA - localY * sinA),
-    y: hipY + (localX * sinA + localY * cosA),
-    angle: tilt + Math.PI / 2 + nozzleOffset
+    x: wx,
+    y: wy,
+    angle: worldAngle
   };
 }
 
@@ -520,44 +614,50 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
       }
     }
 
-    // 3. Stozkowa dysza wylotowa (nozzle) u dolu plecaka
-    const nzCenterX = (leftX + rightX) / 2;
-    const nzTopY = packBottomY;
-    const nzH = 4.5;
-    const throatW = 4.2;
-    const mouthW = 6.4;
+    // 3. Stozkowa dysza wylotowa (nozzle) odchylona wyraznie w tyl od nog postaci
+    const nzGeo = computeJetpackNozzleGeometry(p, facingDir, waistHalfW, false);
+    const nzH = JETPACK_NOZZLE_CONFIG.NOZZLE_LEN;
+    const throatW = JETPACK_NOZZLE_CONFIG.THROAT_W;
+    const mouthW = JETPACK_NOZZLE_CONFIG.MOUTH_W;
+
+    ctx.save();
+    ctx.translate(nzGeo.throatX, nzGeo.throatY);
+    ctx.rotate(nzGeo.theta);
 
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.moveTo(nzCenterX - throatW / 2, nzTopY);
-    ctx.lineTo(nzCenterX + throatW / 2, nzTopY);
-    ctx.lineTo(nzCenterX + mouthW / 2, nzTopY + nzH);
-    ctx.lineTo(nzCenterX - mouthW / 2, nzTopY + nzH);
+    ctx.moveTo(-throatW / 2, 0);
+    ctx.lineTo(throatW / 2, 0);
+    ctx.lineTo(mouthW / 2, nzH);
+    ctx.lineTo(-mouthW / 2, nzH);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#090d16';
     ctx.lineWidth = 0.9;
     ctx.stroke();
 
-    ctx.strokeStyle = '#d97706';
+    ctx.strokeStyle = isTurbo ? '#38bdf8' : '#d97706';
     ctx.lineWidth = 1.0;
     ctx.beginPath();
-    ctx.moveTo(nzCenterX - mouthW / 2, nzTopY + nzH);
-    ctx.lineTo(nzCenterX + mouthW / 2, nzTopY + nzH);
+    ctx.moveTo(-mouthW / 2, nzH);
+    ctx.lineTo(mouthW / 2, nzH);
     ctx.stroke();
 
     if (isFiring) {
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.ellipse(nzCenterX, nzTopY + nzH, mouthW * 0.42, 1.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, nzH, mouthW * 0.42, 1.8, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+    ctx.restore();
 
+    if (isFiring) {
       drawJetpackThrustPlume(
         ctx,
-        nzCenterX,
-        nzTopY + nzH,
+        nzGeo.nozzleX,
+        nzGeo.nozzleY,
         mouthW,
-        nozzleAngle,
+        nzGeo.angle,
         plumePower,
         flamePal,
         _plumeOpts

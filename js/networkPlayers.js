@@ -5,7 +5,7 @@
 // =============================================================================
 
 import { CONFIG } from './config.js';
-import { createPlayerInstance, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos } from './player.js';
+import { createPlayerInstance, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos, computeTargetTurboFlightAngle } from './player.js';
 import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
 import { updatePlayerFeedback } from './player/feedback.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
@@ -767,6 +767,23 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       if (!rp.isJumping && (!sample || typeof sample.stridePhase !== 'number')) {
         rp.stridePhase = (rp.stridePhase || 0) + rSpeed * 0.04;
       }
+    }
+
+    // Plynna orientacja sylwetki Iron Mana dla zdalnego gracza podczas Turbo (z wektora vx/vy, bez rozbudowy pakietow)
+    const remoteTurboInt = (typeof rp.turboIntensity === 'number' && rp.turboIntensity > 0) ? rp.turboIntensity : 0;
+    if ((rp.isTurboFlying || remoteTurboInt > 0.05) && !rp.isDead && !rp.isRolling) {
+      const rSpd = Math.hypot(rp.vx || 0, rp.vy || 0);
+      const targetTurboAng = rSpd > 0.6
+        ? computeTargetTurboFlightAngle(rp.vx || 0, rp.vy || -1, rp.facing || 1)
+        : 0;
+      const curAng = (typeof rp.turboFlightAngle === 'number' && Number.isFinite(rp.turboFlightAngle)) ? rp.turboFlightAngle : 0;
+      let dAng = (targetTurboAng - curAng) % (Math.PI * 2);
+      if (dAng > Math.PI) dAng -= Math.PI * 2;
+      else if (dAng < -Math.PI) dAng += Math.PI * 2;
+      rp.turboFlightAngle = curAng + dAng * 0.28;
+    } else if (typeof rp.turboFlightAngle === 'number' && Math.abs(rp.turboFlightAngle) > 0.005) {
+      rp.turboFlightAngle *= 0.78;
+      if (Math.abs(rp.turboFlightAngle) <= 0.005) rp.turboFlightAngle = 0;
     }
 
     // Czasteczki plomienia jetpacka u zdalnego gracza (pomin domyslny ogien przy legendarnych skrzydlach)

@@ -23,6 +23,19 @@ const _rollWeaponHold = {
   leftHandTarget: { x: 0, y: 0 }
 };
 
+const _turboWeaponHold = {
+  pivotX: 0,
+  pivotY: 0,
+  angle: 0,
+  charFacing: 1,
+  weight: 0,
+  boltOffset: 0,
+  isMagInGun: true,
+  heldMag: null,
+  rightHandTarget: { x: 0, y: 0 },
+  leftHandTarget: { x: 0, y: 0 }
+};
+
 const _poseOut = {
   footFrontX: 0,
   footFrontY: 0,
@@ -364,28 +377,50 @@ export function resolveBasePoseTargets(
       const isFlight = !!p.isJetpacking || isJuking || isTurbo;
       const riseBlend = isFlight ? Math.max(0.28, rawRise * 0.85) : rawRise;
       const curTilt = (p.pose && typeof p.pose.torsoTilt === 'number') ? p.pose.torsoTilt : (p.torsoTilt || 0);
-      const maxTrail = isJuking ? 22.0 : (isTurbo ? (16.0 + turboInt * 10.0) : (isFlight ? 16.0 : 5.5));
-      const rawTrail = (p.vx || 0) * (isTurbo ? (1.45 + turboInt * 0.75) : (isFlight ? 1.45 : 0.55));
+      const maxTrail = isJuking ? 22.0 : (isFlight ? 16.0 : 5.5);
+      const rawTrail = (p.vx || 0) * (isFlight ? 1.45 : 0.55);
       let flightTrailX = -Math.sin(curTilt) * 17.5 - Math.max(-maxTrail, Math.min(maxTrail, rawTrail));
       if (isBraking) {
         flightTrailX += Math.sign(p.vx || p.facing || 1) * 8.0;
       }
       const igniteTuck = isFlight && (isIgniting || vyVal < -2.5) ? (isIgniting ? 8.5 : 5.5) : 0;
-      const turboTuck = isTurbo ? (turboInt * 7.5) : 0;
-      const turboAnkle = isTurbo ? (turboInt * 0.18 * (Math.sign(p.vx || p.facing || 1) || 1)) : 0;
 
       rawFootFrontTargetX = hipX + lerp(3, 10, riseBlend) * p.facing + flightTrailX;
-      rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend) - igniteTuck - turboTuck;
-      rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35 + turboAnkle;
+      rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend) - igniteTuck;
+      rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35;
 
       rawFootBackTargetX = hipX + lerp(-3, -7, riseBlend) * p.facing + flightTrailX;
-      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend) - igniteTuck * 0.4 - turboTuck * 0.6;
-      rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35 + turboAnkle;
+      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend) - igniteTuck * 0.4;
+      rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35;
 
       rawFrontSwing = lerp(-0.15, -0.35, riseBlend);
       rawFrontElbow = lerp(0.45, 0.75, riseBlend);
       rawBackSwing = lerp(0.15, 0.35, riseBlend);
       rawBackElbow = lerp(0.45, 0.65, riseBlend);
+
+      if (isTurbo) {
+        // Aerodynamic Iron Man streamlined leg extension (front leg ~14 deg bend, back leg ~25 deg bend, plantarflexed boots)
+        const fDir = currentFacingDir;
+        const imFrontX = hipX + 4.0 * fDir;
+        const imFrontY = hipY + 48.8;
+        const imBackX = hipX - 2.5 * fDir;
+        const imBackY = hipY + 46.8;
+
+        rawFootFrontTargetX = lerp(rawFootFrontTargetX, imFrontX, turboInt);
+        rawFootFrontTargetY = lerp(rawFootFrontTargetY, imFrontY, turboInt);
+        rawFootFrontAnkle = lerp(rawFootFrontAnkle, 0.62 * fDir, turboInt);
+        rawFootFrontToeBend = 0;
+
+        rawFootBackTargetX = lerp(rawFootBackTargetX, imBackX, turboInt);
+        rawFootBackTargetY = lerp(rawFootBackTargetY, imBackY, turboInt);
+        rawFootBackAnkle = lerp(rawFootBackAnkle, 0.68 * fDir, turboInt);
+        rawFootBackToeBend = 0;
+
+        rawFrontSwing = lerp(rawFrontSwing, -0.26, turboInt);
+        rawFrontElbow = lerp(rawFrontElbow, 0.28, turboInt);
+        rawBackSwing = lerp(rawBackSwing, -0.34, turboInt);
+        rawBackElbow = lerp(rawBackElbow, 0.22, turboInt);
+      }
     }
   } else if (p.gaitMode === 'CROUCH') {
     const braceW = (p.shootPoseWeight || 0);
@@ -563,6 +598,39 @@ export function resolveBasePoseTargets(
         hold = _rollWeaponHold;
         weaponHold = _rollWeaponHold;
       }
+    } else if (!p.isRolling && (p.turboIntensity || 0) > 0.05 && hold) {
+      const wt = Math.min(1, p.turboIntensity || 0);
+      const fDir = currentFacingDir;
+      const tTilt = p.pose?.torsoTilt || 0;
+      const cosTT = Math.cos(tTilt);
+      const sinTT = Math.sin(tTilt);
+      const chestLX = 4.5 * fDir;
+      const chestLY = -11.5;
+      const tuckedPivotX = hipX + (chestLX * cosTT - chestLY * sinTT);
+      const tuckedPivotY = hipY + (chestLX * sinTT + chestLY * cosTT);
+      const tuckedAngle = -1.05;
+      const cosWA = Math.cos(tuckedAngle);
+      const sinWA = Math.sin(tuckedAngle);
+
+      _turboWeaponHold.pivotX = lerp(hold.pivotX, tuckedPivotX, wt);
+      _turboWeaponHold.pivotY = lerp(hold.pivotY, tuckedPivotY, wt);
+      _turboWeaponHold.angle = lerpAngle(hold.angle, tuckedAngle, wt);
+      _turboWeaponHold.charFacing = fDir;
+      _turboWeaponHold.weight = lerp(hold.weight || 0, 0, wt);
+      _turboWeaponHold.boltOffset = hold.boltOffset || 0;
+      _turboWeaponHold.isMagInGun = hold.isMagInGun !== false;
+      _turboWeaponHold.heldMag = wt > 0.35 ? null : hold.heldMag;
+
+      const rTuckX = tuckedPivotX - fDir * cosWA * 1.5;
+      const rTuckY = tuckedPivotY + 2.0 - sinWA * 1.5;
+      const lTuckX = tuckedPivotX + fDir * cosWA * 7.2;
+      const lTuckY = tuckedPivotY + 1.0 + sinWA * 7.2;
+      _turboWeaponHold.rightHandTarget.x = lerp(hold.rightHandTarget.x, rTuckX, wt);
+      _turboWeaponHold.rightHandTarget.y = lerp(hold.rightHandTarget.y, rTuckY, wt);
+      _turboWeaponHold.leftHandTarget.x = lerp(hold.leftHandTarget.x, lTuckX, wt);
+      _turboWeaponHold.leftHandTarget.y = lerp(hold.leftHandTarget.y, lTuckY, wt);
+      hold = _turboWeaponHold;
+      weaponHold = _turboWeaponHold;
     }
 
     const tiltWep = p.pose?.torsoTilt || p.torsoTilt || 0;

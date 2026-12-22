@@ -66,6 +66,15 @@ export function solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef,
     targetEffAnkle = localFootAngle * f;
     targetToeBend = 0;
     targetFlex = 0;
+  } else if (playerRef && !playerRef.isRolling && (playerRef.turboIntensity || 0) > 0.05) {
+    // Iron Man Turbo: plantarflexed aerodynamic boots aligned cleanly along shins (toeBend = 0)
+    const shinPerp = localShinAng - Math.PI / 2;
+    const localAnkleBias = (Number.isFinite(ankleRot) ? ankleRot : 0) * f;
+    const localFootAngle = shinPerp + localAnkleBias * 0.85;
+    targetLocalFootAngle = localFootAngle;
+    targetEffAnkle = localFootAngle * f;
+    targetToeBend = 0;
+    targetFlex = 0;
   } else if (playerRef && !playerRef.isRolling && (
     playerRef.isCrouching ||
     playerRef.gaitMode === 'CROUCH' ||

@@ -395,7 +395,7 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
       else if (inputAxisX < -0.1) player.facing = -1;
     }
 
-    targetNozzleOffset = Math.max(-0.48, Math.min(0.48, -inputAxisX * (isCounter ? 0.44 : 0.28)));
+    targetNozzleOffset = Math.max(-0.22, Math.min(0.22, inputAxisX * (isCounter ? 0.16 : 0.12)));
   } else {
     rf.isBraking = false;
     if (Math.abs(player.vx) < 1.0) {

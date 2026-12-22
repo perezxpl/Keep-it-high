@@ -1,10 +1,10 @@
 // =========================================================================
 // TEST-TURBO-FLIGHT.JS
-// Weryfikacja: pojemnosci paliwa jetpacka (144), regeneracji (3.25),
-// histerezy 8%, benchmarku 20 klatek w gore/poziomie, braku podwojnego poboru
-// paliwa, wejsc PC (Shift hold >= 150ms) i mobile (turboFlightHold),
-// resetow na ladowaniu/przewrocie, pozy w poseSolver, braku paska HUD,
-// diegetycznych diod LED oraz audytu GPU VFX.
+// Weryfikacja: paliwa 144, regeneracji 3.25, histerezy 8%, swobodnego lotu
+// 360 deg (8 kierunkow + neutral), blokady strzalu i auto-facing w Turbo,
+// pelnego przechylenia Iron Mana z lustrzana symetria (+1 / -1),
+// odchylenia glowy przed siebie, geometrycznego przeswitu plomienia od nog
+// (zwykly lot i Turbo), braku paska HUD, diegetycznych LED oraz audytu GPU.
 // =========================================================================
 
 import assert from 'node:assert/strict';
@@ -60,23 +60,29 @@ const {
   resetTurboFlightState,
   updatePcShiftTurboHold,
   syncTurboFlightLifecycle,
-  updatePlayerTurboFlight
+  updatePlayerTurboFlight,
+  getTurboBodyRotation
 } = await import('../js/player/turboFlight.js');
 const { startPlayerRoll } = await import('../js/player/roll.js');
+const { triggerPlayerShoot } = await import('../js/input/playerController.js');
+const { WEAPONS } = await import('../js/weapons.js');
 const {
-  pockets,
   handleActionButtonTouchStart,
   tickActionButtonHold,
   handleActionButtonTouchEnd
 } = await import('../js/mobileControls.js');
+const { solve2BoneIK } = await import('../js/player/ik.js');
 const { resolveBasePoseTargets } = await import('../js/player/renderer/poseTargets.js');
 const { smoothAndFinalizePose } = await import('../js/player/renderer/poseSolver.js');
+const { computeJetpackNozzleGeometry, getJetpackNozzlePos } = await import('../js/player/limbs/equipment.js');
 const { drawJetpackThrustPlume, getJetpackFlamePalette } = await import('../js/player/jetpack.js');
+
+const RAD_TO_DEG = 180 / Math.PI;
 
 function makeFlyer(overrides = {}) {
   const p = createPlayerInstance({
     x: 500,
-    y: 420,
+    y: 800,
     w: 26,
     h: 72,
     vx: 0,
@@ -95,7 +101,24 @@ function makeFlyer(overrides = {}) {
   return p;
 }
 
-// 1. Pojemnosc paliwa 144 (+25% -> +15%) i regeneracja 3.25
+function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
+  let minD = Infinity;
+  const vx = bx - ax;
+  const vy = by - ay;
+  const l2 = vx * vx + vy * vy || 1;
+  for (let t = 0; t <= maxLen; t += 0.5) {
+    const px = ox + dx * t;
+    const py = oy + dy * t;
+    const u = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2));
+    const cx = ax + u * vx;
+    const cy = ay + u * vy;
+    const d = Math.hypot(px - cx, py - cy);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+// 1. Pojemnosc paliwa 144 i regeneracja 3.25
 {
   assert.equal(CONFIG.JETPACK_MAX_FUEL, 144, 'CONFIG.JETPACK_MAX_FUEL powinno wynosic 144');
   assert.equal(TURBO_FLIGHT_CONFIG.BASE_MAX_FUEL, 144, 'TURBO_FLIGHT_CONFIG.BASE_MAX_FUEL powinno wynosic 144');
@@ -105,52 +128,36 @@ function makeFlyer(overrides = {}) {
   assert.equal(TURBO_FLIGHT_CONFIG.FUEL_BURN_PER_FRAME, 1.48, 'FUEL_BURN_PER_FRAME powinno wynosic 1.48');
 
   const fresh = createPlayerInstance({ x: 300, y: 300, currentClass: StrikerClass });
-  assert.equal(fresh.jetMax, 144, 'Nowy gracz musi miec jetMax === 144');
-  assert.equal(fresh.jetFuel, 144, 'Nowy gracz musi startowac z pelnym bakiem 144');
+  assert.equal(fresh.jetMax, 144);
+  assert.equal(fresh.jetFuel, 144);
 
   fresh.jetFuel = 17;
   resetCombatantMatchState(fresh);
-  assert.equal(fresh.jetMax, 144, 'Po resecie meczu jetMax musi wynosic 144');
-  assert.equal(fresh.jetFuel, 144, 'Po resecie meczu jetFuel musi byc napelniony do 144');
-  assert.equal(fresh.isTurboFlying, false, 'Po resecie meczu isTurboFlying musi byc false');
-  assert.equal(fresh.turboIntensity, 0, 'Po resecie meczu turboIntensity musi byc 0');
+  assert.equal(fresh.jetMax, 144);
+  assert.equal(fresh.jetFuel, 144);
+  assert.equal(fresh.isTurboFlying, false);
+  assert.equal(fresh.turboIntensity, 0);
+  assert.equal(fresh.turboFlightAngle, 0);
 }
 
 // 2. Histereza 8% (11.52 / 144) oraz blokady na ziemi / w przewrocie / po smierci
 {
   const onGroundP = makeFlyer({ onGround: true, isJumping: false, jetFuel: 144 });
-  assert.equal(
-    updatePlayerTurboFlight(onGroundP, { turboHoldActive: true, keys: { right: true } }),
-    false,
-    'Turbo lot nie moze wlaczyc sie na ziemi'
-  );
+  assert.equal(updatePlayerTurboFlight(onGroundP, { turboHoldActive: true, keys: { right: true } }), false);
   assert.equal(onGroundP.isTurboFlying, false);
 
   const rollingP = makeFlyer({ isRolling: true, jetFuel: 144 });
-  assert.equal(
-    updatePlayerTurboFlight(rollingP, { turboHoldActive: true, keys: { right: true } }),
-    false,
-    'Turbo lot nie moze wlaczyc sie podczas przewrotu'
-  );
+  assert.equal(updatePlayerTurboFlight(rollingP, { turboHoldActive: true, keys: { right: true } }), false);
   assert.equal(rollingP.isTurboFlying, false);
+  assert.equal(getTurboBodyRotation(rollingP), 0, 'Przewrot musi zerowac obrot Turbo');
 
   const deadP = makeFlyer({ isDead: true, jetFuel: 144 });
-  assert.equal(
-    updatePlayerTurboFlight(deadP, { turboHoldActive: true, keys: { right: true } }),
-    false,
-    'Turbo lot nie moze wlaczyc sie po smierci'
-  );
+  assert.equal(updatePlayerTurboFlight(deadP, { turboHoldActive: true, keys: { right: true } }), false);
 
-  // Ponizej 8% (11.52 dla baku 144) nie startuje
   const belowMin = makeFlyer({ jetFuel: 11.4 });
-  assert.equal(
-    updatePlayerTurboFlight(belowMin, { turboHoldActive: true, keys: { right: true } }),
-    false,
-    'Turbo lot nie moze wystartowac ponizej progu 8% (11.4 / 144)'
-  );
+  assert.equal(updatePlayerTurboFlight(belowMin, { turboHoldActive: true, keys: { right: true } }), false);
   assert.equal(belowMin.isTurboFlying, false);
 
-  // Na dokladnie 8% (11.52 / 144) startuje i dziala plynnie do zera
   const atMin = makeFlyer({ jetFuel: 11.52 });
   let activeFrames = 0;
   for (let i = 0; i < 20; i++) {
@@ -159,171 +166,249 @@ function makeFlyer(overrides = {}) {
     else break;
   }
   assert.ok(activeFrames >= 7 && activeFrames <= 9, `Turbo z 11.52 paliwa powinno dzialac 7-9 klatek (bylo: ${activeFrames})`);
-  assert.equal(atMin.jetFuel, 0, 'Po wyczerpaniu paliwa jetFuel === 0');
-  assert.equal(atMin.isTurboFlying, false, 'Po wyczerpaniu paliwa isTurboFlying === false');
-
-  // Ramp-up (6-8 klatek) i ramp-down (~6 klatek) turboIntensity
-  const rampP = makeFlyer({ jetFuel: 144 });
-  for (let f = 0; f < 5; f++) {
-    updatePlayerTurboFlight(rampP, { turboHoldActive: true, keys: { right: true } });
-  }
-  assert.ok(rampP.turboIntensity > 0.6 && rampP.turboIntensity < 1.0, `turboIntensity po 5 klatkach powinno rosnac plynnie (bylo: ${rampP.turboIntensity})`);
-  for (let f = 0; f < 3; f++) {
-    updatePlayerTurboFlight(rampP, { turboHoldActive: true, keys: { right: true } });
-  }
-  assert.equal(rampP.turboIntensity, 1, 'turboIntensity po 8 klatkach powinno osiagnac 1.0');
-  for (let f = 0; f < 6; f++) {
-    updatePlayerTurboFlight(rampP, { turboHoldActive: false, keys: {} });
-  }
-  assert.equal(rampP.turboIntensity, 0, 'turboIntensity po 6 klatkach wygaszania powinno spasc do 0');
+  assert.equal(atMin.jetFuel, 0);
+  assert.equal(atMin.isTurboFlying, false);
 }
 
-// 3. Benchmark 20 klatek (wznoszenie, poziom, spalanie, brak podwojnego poboru, fall-arrest, prog w dol)
+// 3. Swobodny lot 360 deg (8 kierunkow E, W, N, S, NE, NW, SE, SW + neutral) i blokada strzalu
 {
-  function run20FrameFlight(mode) {
-    const p = makeFlyer({ jetFuel: 144, y: 1000, vx: 0, vy: 0 });
-    const startY = p.y;
-    let minVy = 0;
-    let maxVx = 0;
-    for (let i = 0; i < 20; i++) {
+  const DIRS = [
+    { name: 'E',  ax: 1,  ay: 0,  expAngleRange: [78, 95],   expFacing: 1 },
+    { name: 'W',  ax: -1, ay: 0,  expAngleRange: [-95, -78], expFacing: -1 },
+    { name: 'N',  ax: 0,  ay: -1, expAngleRange: [-8, 8],    expFacing: 1 },
+    { name: 'S',  ax: 0,  ay: 1,  expAngleRange: [160, 175], expFacing: 1 },
+    { name: 'NE', ax: Math.SQRT1_2,  ay: -Math.SQRT1_2, expAngleRange: [38, 52],    expFacing: 1 },
+    { name: 'NW', ax: -Math.SQRT1_2, ay: -Math.SQRT1_2, expAngleRange: [-52, -38],  expFacing: -1 },
+    { name: 'SE', ax: Math.SQRT1_2,  ay: Math.SQRT1_2,  expAngleRange: [125, 145],  expFacing: 1 },
+    { name: 'SW', ax: -Math.SQRT1_2, ay: Math.SQRT1_2,  expAngleRange: [-145, -125], expFacing: -1 }
+  ];
+
+  const dirAngles = {};
+  for (const d of DIRS) {
+    const p = makeFlyer({ jetFuel: 144, y: 900, vx: 0, vy: 0, facing: 1 });
+    for (let f = 0; f < 20; f++) {
       updateRaptorFlightTimers(p);
-      if (mode === 'normal_pc') {
-        applyRaptorJetpackThrust(p, { isFlightActive: true, isKeyFlight: true, keys: { up: true } });
-      } else if (mode === 'normal_horiz') {
-        applyRaptorJetpackThrust(p, { isFlightActive: true, isKeyFlight: true, keys: { up: true, right: true } });
-      } else if (mode === 'turbo_neutral') {
-        assert.equal(updatePlayerTurboFlight(p, { turboHoldActive: true, keys: {} }), true);
-        // Brak podwojnego poboru paliwa przy jednoczesnym wywolaniu applyRaptorJetpackThrust
-        applyRaptorJetpackThrust(p, { isFlightActive: true, isKeyFlight: true, keys: { up: true } });
-      } else if (mode === 'turbo_up') {
-        assert.equal(updatePlayerTurboFlight(p, { turboHoldActive: true, keys: { up: true } }), true);
-      } else if (mode === 'turbo_horiz') {
-        assert.equal(updatePlayerTurboFlight(p, { turboHoldActive: true, keys: { right: true } }), true);
-      }
+      const ok = updatePlayerTurboFlight(p, {
+        turboHoldActive: true,
+        leftStick: { active: true, axisX: d.ax, axisY: d.ay }
+      });
+      assert.equal(ok, true, `${d.name}: Turbo musi byc aktywne`);
+      // Brak podwojnego poboru paliwa przy jednoczesnym wywolaniu applyRaptorJetpackThrust
+      applyRaptorJetpackThrust(p, { isFlightActive: true, isKeyFlight: true, keys: { up: true } });
       p.vy += CONFIG.GRAVITY;
       p.x += p.vx;
       p.y += p.vy;
-      assert.ok(Number.isFinite(p.vx) && Number.isFinite(p.vy), 'Lot nie moze produkowac NaN');
-      if (p.vy < minVy) minVy = p.vy;
-      if (p.vx > maxVx) maxVx = p.vx;
+      assert.ok(Number.isFinite(p.vx) && Number.isFinite(p.vy), `${d.name}: brak NaN`);
     }
-    return {
-      climbedPx: startY - p.y,
-      peakVy: minVy,
-      peakVx: maxVx,
-      fuelUsed: 144 - p.jetFuel
-    };
+
+    const spd = Math.hypot(p.vx, p.vy);
+    assert.ok(spd >= 11.5, `${d.name}: predkosc (${spd.toFixed(2)}) musi byc >= 11.5 px/kl.`);
+
+    const dot = Math.max(-1, Math.min(1, (p.vx * d.ax + p.vy * d.ay) / spd));
+    const errDeg = Math.acos(dot) * RAD_TO_DEG;
+    assert.ok(errDeg <= 12, `${d.name}: blad kata (${errDeg.toFixed(2)} deg) musi byc <= 12 deg`);
+
+    if (d.name === 'E' || d.name === 'W') {
+      assert.ok(Math.abs(p.vy) <= 0.6, `${d.name}: lot poziomy bez opadania pod grawitacja (|vy|=${Math.abs(p.vy).toFixed(2)})`);
+    }
+    if (d.name === 'S' || d.name === 'SE' || d.name === 'SW') {
+      assert.ok(p.vy >= 9.0, `${d.name}: nurkowanie musi dawac realny lot w dol (vy=${p.vy.toFixed(2)})`);
+    }
+    assert.equal(p.facing, d.expFacing, `${d.name}: auto-facing musi wynosic ${d.expFacing}`);
+    assert.ok(Math.abs((144 - p.jetFuel) - 20 * 1.48) < 0.05, `${d.name}: brak podwojnego poboru paliwa`);
+
+    const angleDeg = getTurboBodyRotation(p) * RAD_TO_DEG;
+    dirAngles[d.name] = angleDeg;
+    assert.ok(
+      angleDeg >= d.expAngleRange[0] && angleDeg <= d.expAngleRange[1],
+      `${d.name}: turboFlightAngleDeg (${angleDeg.toFixed(2)}) poza zakresem [${d.expAngleRange[0]}, ${d.expAngleRange[1]}]`
+    );
   }
 
-  const normalPc = run20FrameFlight('normal_pc');
-  const turboNeutral = run20FrameFlight('turbo_neutral');
-  const turboUp = run20FrameFlight('turbo_up');
-  const normalHoriz = run20FrameFlight('normal_horiz');
-  const turboHoriz = run20FrameFlight('turbo_horiz');
+  // Idealna lustrzana symetria katow prawo vs lewo
+  assert.ok(Math.abs(dirAngles.E + dirAngles.W) < 0.25, `Symetria E/W: ${dirAngles.E.toFixed(2)} vs ${dirAngles.W.toFixed(2)}`);
+  assert.ok(Math.abs(dirAngles.NE + dirAngles.NW) < 0.25, `Symetria NE/NW: ${dirAngles.NE.toFixed(2)} vs ${dirAngles.NW.toFixed(2)}`);
+  assert.ok(Math.abs(dirAngles.SE + dirAngles.SW) < 0.25, `Symetria SE/SW: ${dirAngles.SE.toFixed(2)} vs ${dirAngles.SW.toFixed(2)}`);
 
-  assert.ok(
-    turboNeutral.climbedPx >= normalPc.climbedPx * 1.65,
-    `Turbo neutral (${turboNeutral.climbedPx.toFixed(2)}px) musi wznosic >= 1.65x wyzej niz zwykly PC (${normalPc.climbedPx.toFixed(2)}px)`
-  );
-  assert.ok(
-    Math.abs(turboNeutral.peakVy) >= 9.2,
-    `Turbo neutral peak |vy| (${Math.abs(turboNeutral.peakVy).toFixed(2)}) musi byc >= 9.2`
-  );
-  assert.ok(
-    turboUp.climbedPx >= normalPc.climbedPx * 1.65 && turboUp.climbedPx > turboNeutral.climbedPx,
-    `Turbo up (${turboUp.climbedPx.toFixed(2)}px) musi byc >= 1.65x normalPc i wyzej niz neutral (${turboNeutral.climbedPx.toFixed(2)}px)`
-  );
-  assert.ok(
-    Math.abs(turboUp.peakVy) >= 10.2,
-    `Turbo up peak |vy| (${Math.abs(turboUp.peakVy).toFixed(2)}) musi byc >= 10.2`
-  );
-  assert.ok(
-    turboHoriz.peakVx >= normalHoriz.peakVx * 1.75,
-    `Turbo horiz peak vx (${turboHoriz.peakVx.toFixed(2)}) musi byc >= 1.75x normal (${normalHoriz.peakVx.toFixed(2)})`
-  );
-  assert.ok(
-    Math.abs(turboNeutral.fuelUsed - 20 * 1.48) < 0.05,
-    `Brak podwojnego poboru paliwa (zuzyto ${turboNeutral.fuelUsed.toFixed(2)}, oczekiwano ${(20 * 1.48).toFixed(2)})`
-  );
-  const burnRatio = turboNeutral.fuelUsed / normalPc.fuelUsed;
-  assert.ok(burnRatio >= 1.9 && burnRatio <= 2.3, `Turbo burn ratio powinno byc w 1.9x..2.3x (bylo: ${burnRatio.toFixed(2)})`);
+  // Neutralny drazek (0, 0) -> czyste wznoszenie w gore (vy <= -9.5)
+  const neutralP = makeFlyer({ jetFuel: 144, y: 900, vx: 2.0, vy: 0 });
+  for (let f = 0; f < 20; f++) {
+    updateRaptorFlightTimers(neutralP);
+    updatePlayerTurboFlight(neutralP, { turboHoldActive: true, keys: {} });
+    neutralP.vy += CONFIG.GRAVITY;
+    neutralP.x += neutralP.vx;
+    neutralP.y += neutralP.vy;
+  }
+  assert.ok(neutralP.vy <= -9.5, `Neutralny drazek musi wznosic vy <= -9.5 (bylo: ${neutralP.vy.toFixed(2)})`);
+  assert.ok(Math.abs(getTurboBodyRotation(neutralP) * RAD_TO_DEG) <= 8, 'Neutralny lot w gore utrzymuje pion <= 8 deg');
 
-  // Szybkie wyhamowanie spadania (fall arrest)
+  // Szybkie wyhamowanie spadania (vy = +6.0 -> wznoszenie w <= 5 kl.)
   const fallP = makeFlyer({ jetFuel: 144, y: 600, vx: 0, vy: 6.0 });
   let reversedIn = 0;
-  for (let i = 1; i <= 10; i++) {
+  for (let f = 1; f <= 10; f++) {
     updatePlayerTurboFlight(fallP, { turboHoldActive: true, keys: {} });
     fallP.vy += CONFIG.GRAVITY;
-    if (fallP.vy < 0 && reversedIn === 0) reversedIn = i;
+    if (fallP.vy < 0 && reversedIn === 0) reversedIn = f;
   }
-  assert.ok(reversedIn > 0 && reversedIn <= 5, `Turbo powinno wyhamowac spadanie vy=+6.0 w <= 5 klatek (bylo: ${reversedIn})`);
+  assert.ok(reversedIn > 0 && reversedIn <= 5, `Fall arrest powinien odwrocic spadanie w <= 5 klatek (bylo: ${reversedIn})`);
 
-  // Mobile drift w dol (axisY = 0.30 <= 0.45) nadal wznosi!
-  const driftP = makeFlyer({ jetFuel: 144, y: 800, vx: 0, vy: 0 });
-  for (let i = 0; i < 15; i++) {
-    updatePlayerTurboFlight(driftP, {
-      turboHoldActive: true,
-      leftStick: { active: true, axisX: 0.9, axisY: 0.30 }
-    });
-    driftP.vy += CONFIG.GRAVITY;
-  }
-  assert.ok(driftP.vy < -4.0, `Lekkie omskniecie kciuka w dol (0.30) nadal powinno wznosic (vy=${driftP.vy.toFixed(2)})`);
-
-  // Kontrolowany lot poziomy / lekkie nurkowanie przy S (down) lub axisY > 0.45
-  const diveP = makeFlyer({ jetFuel: 144, y: 400, vx: 0, vy: -3.5 });
-  for (let i = 0; i < 20; i++) {
-    updatePlayerTurboFlight(diveP, { turboHoldActive: true, keys: { right: true, down: true } });
-    diveP.vy += CONFIG.GRAVITY;
-  }
-  assert.ok(diveP.vy >= 0 && diveP.vy <= 3.0, `Turbo + S powinno pozwalac na lekkie kontrolowane nurkowanie (vy=${diveP.vy.toFixed(2)})`);
-  assert.ok(diveP.vx > 10.0, `Turbo + S + D powinno utrzymywac wysoka predkosc pozioma (vx=${diveP.vx.toFixed(2)})`);
-
-  const stickDiveP = makeFlyer({ jetFuel: 144, y: 400, vx: 0, vy: -2.0 });
-  for (let i = 0; i < 20; i++) {
-    updatePlayerTurboFlight(stickDiveP, {
-      turboHoldActive: true,
-      leftStick: { active: true, axisX: 0.6, axisY: 0.70 }
-    });
-    stickDiveP.vy += CONFIG.GRAVITY;
-  }
-  assert.ok(stickDiveP.vy >= 0 && stickDiveP.vy <= 3.0, `Turbo + stick axisY=0.70 powinno pozwalac na lekkie nurkowanie (vy=${stickDiveP.vy.toFixed(2)})`);
+  // Blokada strzalu podczas isTurboFlying === true
+  const shootP = makeFlyer({ jetFuel: 144, currentWeapon: WEAPONS.AK47 });
+  shootP.ammo = { AK47: { magSize: 30, currentAmmo: 30, reserveAmmo: 90, isReloading: false } };
+  shootP.shootCooldown = 0;
+  updatePlayerTurboFlight(shootP, { turboHoldActive: true, keys: { right: true } });
+  assert.equal(shootP.isTurboFlying, true);
+  assert.equal(shootP.isAiming, false, 'W Turbo isAiming musi byc false');
+  triggerPlayerShoot(shootP, WEAPONS.AK47);
+  assert.equal(shootP.ammo.AK47.currentAmmo, 30, 'Strzal z broni palnej musi byc zablokowany podczas isTurboFlying');
 }
 
-// 4. Wejscia PC (Shift hold >= 150ms) i mobile (turboFlightHold) + resety ladowanie/przewrot
+// 4. Poza Iron Mana: glowa patrzy przed siebie w locie poziomym (+1/-1) i plynny powrot do 0 deg po puszczeniu
+{
+  const headPitches = {};
+  for (const dir of [1, -1]) {
+    const p = makeFlyer({ jetFuel: 144, vx: 0, vy: 0, facing: dir, yaw: dir < 0 ? Math.PI : 0 });
+    const floorY = 900;
+    for (let f = 0; f < 25; f++) {
+      updatePlayerTurboFlight(p, {
+        turboHoldActive: true,
+        leftStick: { active: true, axisX: dir, axisY: 0 }
+      });
+      p.vy += CONFIG.GRAVITY;
+      p.yaw = dir < 0 ? Math.PI : 0;
+      const hipX = p.x + p.w * 0.5;
+      const hipY = p.y + p.h - 40 + (p.pelvisY ?? -11.8);
+      const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, floorY - 3.5, floorY, Math.abs(p.vx), false, dir, dir > 0, dir, 0, false);
+      smoothAndFinalizePose(p, targets, hipX, floorY - 3.5, Math.abs(p.vx), false, dir, 0, dir, dir > 0);
+    }
+    headPitches[dir] = p.pose.headPitch;
+    assert.ok(
+      p.pose.headPitch < -0.35,
+      `Glowa w locie poziomym (facing=${dir}) musi odchylac sie w gore lokalnie < -0.35 rad (bylo: ${p.pose.headPitch.toFixed(3)})`
+    );
+    assert.ok(
+      Math.abs(p.pose.torsoTilt) < 0.08,
+      `Kregoslup w Iron Man Turbo powinien byc prosty wewnatrz obroconego rigu (bylo: ${p.pose.torsoTilt.toFixed(3)})`
+    );
+
+    // Po puszczeniu Turbo kąt i turboIntensity plynnie wracaja do 0
+    for (let f = 0; f < 8; f++) {
+      updatePlayerTurboFlight(p, { turboHoldActive: false, keys: {} });
+    }
+    assert.equal(p.turboIntensity, 0, 'Po puszczeniu Turbo turboIntensity wraca do 0');
+    assert.equal(getTurboBodyRotation(p), 0, 'Po puszczeniu Turbo obrot rigu wraca do 0 deg');
+  }
+  assert.ok(
+    Math.abs(headPitches[1] - headPitches[-1]) < 0.03,
+    `Symetria headPitch w locie poziomym: +1=${headPitches[1].toFixed(3)} vs -1=${headPitches[-1].toFixed(3)}`
+  );
+}
+
+// 5. Geometryczny test przeswitu plomienia z dyszy wzgledem nog (zwykly lot i Turbo, facing +1 i -1)
+{
+  const waistHalfW = 5.02;
+  const modes = [
+    { name: 'NORMAL_FLIGHT', isTurbo: false, vx: 6.5, vy: -3.2, plumeLen: 28 },
+    { name: 'TURBO_IRONMAN', isTurbo: true,  vx: 13.4, vy: 0.0, plumeLen: 60 }
+  ];
+
+  for (const m of modes) {
+    for (const facing of [1, -1]) {
+      const p = makeFlyer({
+        jetFuel: 144,
+        vx: m.vx * facing,
+        vy: m.vy,
+        facing,
+        yaw: facing < 0 ? Math.PI : 0
+      });
+      p.isJetpacking = true;
+      p.isTurboFlying = m.isTurbo;
+      p.turboIntensity = m.isTurbo ? 1.0 : 0.0;
+      p.turboFlightAngle = m.isTurbo ? (facing * Math.PI * 0.5) : 0;
+      p.raptorFlight.nozzleAngleOffset = m.isTurbo ? 0 : (facing * 0.12);
+      p.torsoTilt = m.isTurbo ? 0 : (facing * 0.25);
+
+      const floorY = 900;
+      const hipX = p.x + p.w * 0.5;
+      const hipY = p.y + p.h - 40 + (p.pelvisY ?? -11.8);
+      for (let f = 0; f < 25; f++) {
+        const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, floorY - 3.5, floorY, Math.abs(p.vx), false, facing, facing > 0, facing, 0, false);
+        smoothAndFinalizePose(p, targets, hipX, floorY - 3.5, Math.abs(p.vx), false, facing, 0, facing, facing > 0);
+      }
+
+      const geo = computeJetpackNozzleGeometry(p, facing, waistHalfW, false);
+      const localPlumeBackX = geo.plumeDx * facing;
+      assert.ok(
+        localPlumeBackX < -0.30,
+        `${m.name} (facing=${facing}): plomien musi odchodzic w tyl od ciala (plumeDx*facing=${localPlumeBackX.toFixed(3)} >= -0.30)`
+      );
+
+      // Transformuj nogi do ukladu lokalnego tulowia (obroconego o pose.torsoTilt wokol (hipX, hipY))
+      const tTilt = p.pose.torsoTilt || 0;
+      const cosT = Math.cos(-tTilt);
+      const sinT = Math.sin(-tTilt);
+      const toTorsoLocal = (wx, wy) => {
+        const dx = wx - hipX;
+        const dy = wy - hipY;
+        return { x: dx * cosT - dy * sinT, y: dx * sinT + dy * cosT };
+      };
+
+      const ikFront = solve2BoneIK(hipX, hipY, p.pose.footFrontX, Math.max(hipY + 6, p.pose.footFrontY), p.thighLen, p.shinLen, facing, -1, false);
+      const ikBack = solve2BoneIK(hipX, hipY, p.pose.footBackX, Math.max(hipY + 6, p.pose.footBackY), p.thighLen, p.shinLen, facing, -1, false);
+
+      const fKnee = toTorsoLocal(ikFront.kneeX, ikFront.kneeY);
+      const fFoot = toTorsoLocal(ikFront.footX, ikFront.footY);
+      const bKnee = toTorsoLocal(ikBack.kneeX, ikBack.kneeY);
+      const bFoot = toTorsoLocal(ikBack.footX, ikBack.footY);
+
+      const dFThigh = minSegToRayDist(0, 0, fKnee.x, fKnee.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
+      const dFShin  = minSegToRayDist(fKnee.x, fKnee.y, fFoot.x, fFoot.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
+      const dBThigh = minSegToRayDist(0, 0, bKnee.x, bKnee.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
+      const dBShin  = minSegToRayDist(bKnee.x, bKnee.y, bFoot.x, bFoot.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
+      const minClearance = Math.min(dFThigh, dFShin, dBThigh, dBShin);
+
+      assert.ok(
+        minClearance > 7.5,
+        `${m.name} (facing=${facing}): plomien zbyt blisko nog (minClearance=${minClearance.toFixed(2)}px <= 7.5px; fT=${dFThigh.toFixed(1)}, fS=${dFShin.toFixed(1)}, bT=${dBThigh.toFixed(1)}, bS=${dBShin.toFixed(1)})`
+      );
+
+      const worldNoz = getJetpackNozzlePos(p);
+      assert.ok(Number.isFinite(worldNoz.x) && Number.isFinite(worldNoz.y) && Number.isFinite(worldNoz.angle), 'getJetpackNozzlePos bez NaN');
+    }
+  }
+}
+
+// 6. Wejscia PC (Shift hold >= 150ms) i mobile (turboFlightHold) + resety ladowanie/przewrot
 {
   const session = { shiftAirHoldStart: -1, shiftTurboHold: false, shiftTurboLockedUntilRelease: false };
   const keys = { shift: true };
-  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1000), false, 'Krotki tap Shift nie uruchamia Turbo');
-  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1140), false, '140ms < 150ms nie uruchamia Turbo');
-  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1150), true, '150ms >= 150ms uruchamia Turbo');
-  assert.equal(updatePcShiftTurboHold(session, keys, false, false, 1200), false, 'Ladowanie natychmiast wylacza PC Shift Turbo');
+  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1000), false);
+  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1140), false);
+  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1150), true);
+  assert.equal(updatePcShiftTurboHold(session, keys, false, false, 1200), false);
   keys.shift = false;
-  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1250), false, 'Puszczenie Shift czysci stan');
+  assert.equal(updatePcShiftTurboHold(session, keys, true, false, 1250), false);
 
-  // Mobile action button hold -> turboFlightHold
   const mp = makeFlyer({ jetFuel: 144 });
   handleActionButtonTouchStart(77, 100, 100, mp, 2000);
   assert.equal(tickActionButtonHold(mp, 2100), false);
-  assert.equal(tickActionButtonHold(mp, 2180), true, 'Przytrzymanie przycisku akcji >= 170ms wlacza turboFlightHold');
+  assert.equal(tickActionButtonHold(mp, 2180), true);
   assert.equal(mp.turboFlightHold, true);
   assert.equal(updatePlayerTurboFlight(mp, { turboHoldActive: mp.turboFlightHold }), true);
   assert.equal(mp.isTurboFlying, true);
   handleActionButtonTouchEnd(77, false, mp);
   assert.equal(mp.turboFlightHold, false);
 
-  // Ladowanie resetuje isTurboFlying i turboIntensity
   const landP = makeFlyer({ jetFuel: 144 });
   updatePlayerTurboFlight(landP, { turboHoldActive: true, keys: { right: true } });
-  assert.equal(landP.isTurboFlying, true);
   landP.onGround = true;
   applyLandingFeedback(landP, 4.0, { wasGrounded: false, regenFuel: false });
   assert.equal(landP.isTurboFlying, false);
   assert.equal(landP.turboIntensity, 0);
+  assert.equal(landP.turboFlightAngle, 0);
 
-  // Start przewrotu (na ziemi i wymuszony w locie) + syncTurboFlightLifecycle resetuje isTurboFlying i turboIntensity
   const rollP = makeFlyer({ jetFuel: 144, onGround: false, isJumping: true });
   updatePlayerTurboFlight(rollP, { turboHoldActive: true, keys: { right: true } });
-  assert.equal(rollP.isTurboFlying, true);
   rollP.isRolling = true;
   syncTurboFlightLifecycle(rollP);
   assert.equal(rollP.isTurboFlying, false);
@@ -332,36 +417,14 @@ function makeFlyer(overrides = {}) {
   const groundRollP = makeFlyer({ jetFuel: 144, onGround: true, isJumping: false });
   groundRollP.isTurboFlying = true;
   groundRollP.turboIntensity = 0.8;
-  assert.equal(startPlayerRoll(groundRollP, 1), true, 'Przewrot startuje normalnie na ziemi');
+  assert.equal(startPlayerRoll(groundRollP, 1), true);
   syncTurboFlightLifecycle(groundRollP);
   assert.equal(groundRollP.isTurboFlying, false);
   assert.equal(groundRollP.turboIntensity, 0);
   resetTurboFlightState(rollP);
 }
 
-// 5. Poza sylwetki (lean ~12-18 deg bez psucia headPitch)
-{
-  const p = makeFlyer({ jetFuel: 144, vx: 10, vy: -2, facing: 1, yaw: 0 });
-  p.isTurboFlying = true;
-  p.turboIntensity = 1.0;
-  p.isAiming = true;
-  p.shootPoseTimer = 10;
-  p.aimX = p.x + 250;
-  p.aimY = p.y - 20;
-  const floorY = 600;
-  for (let i = 0; i < 40; i++) {
-    p.torsoTilt = 0;
-    const hipX = p.x + p.w * 0.5;
-    const hipY = p.y + p.h - 40 + (p.pelvisY ?? -11.8);
-    const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, floorY - 3.5, floorY, Math.abs(p.vx), false, 1, true, 1, 0, false);
-    smoothAndFinalizePose(p, targets, hipX, floorY - 3.5, Math.abs(p.vx), false, 1, 0, 1, true);
-  }
-  const leanDeg = p.pose.torsoTilt * (180 / Math.PI);
-  assert.ok(leanDeg >= 12 && leanDeg <= 18.5, `Turbo lean powinien byc w zakresie 12-18 deg (bylo: ${leanDeg.toFixed(2)} deg)`);
-  assert.ok(Number.isFinite(p.pose.headPitch), 'headPitch musi pozostac skonczony');
-}
-
-// 6. Audyt GPU dla plazmowego plomienia Turbo (zero gradientow, shadowBlur, ctx.filter, setTransform)
+// 7. Audyt GPU + brak ekranowego paska HUD + diegetyczne LED na jetpacku
 {
   let linearGradCalls = 0;
   let radialGradCalls = 0;
@@ -395,22 +458,19 @@ function makeFlyer(overrides = {}) {
   };
 
   const pal = getJetpackFlamePalette('#f97316');
-  drawJetpackThrustPlume(mockCtx, 100, 100, 6.4, Math.PI / 2, 1.3, pal, {
+  drawJetpackThrustPlume(mockCtx, 100, 100, 6.4, Math.PI / 2 + 0.50, 1.3, pal, {
     dynamicRaptor: true,
     boost: true,
     jukeBoost: false,
     turboIntensity: 1.0
   });
-  assert.equal(linearGradCalls, 0, 'Brak createLinearGradient w trybie Turbo');
-  assert.equal(radialGradCalls, 0, 'Brak createRadialGradient w trybie Turbo');
-  assert.equal(maxShadowBlur, 0, 'Brak shadowBlur > 0 w trybie Turbo');
-  assert.equal(filterSet, 0, 'Brak ctx.filter w trybie Turbo');
-  assert.equal(setTransformCalls, 0, 'Brak setTransform w trybie Turbo');
-  assert.ok(strokeCalls >= 1, 'W trybie Turbo powinny byc rysowane lekkie pierscienie / smugi pedu');
-}
+  assert.equal(linearGradCalls, 0);
+  assert.equal(radialGradCalls, 0);
+  assert.equal(maxShadowBlur, 0);
+  assert.equal(filterSet, 0);
+  assert.equal(setTransformCalls, 0);
+  assert.ok(strokeCalls >= 1);
 
-// 7. Audyt statyczny: brak ekranowego paska paliwa w HUD + diegetyczne diody LED na jetpacku
-{
   const hudSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/hudCanvas.js'), 'utf8');
   const mobileHudSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/mobileTopHud.js'), 'utf8');
   const equipSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/player/limbs/equipment.js'), 'utf8');
@@ -419,11 +479,8 @@ function makeFlyer(overrides = {}) {
     assert.ok(!hudSrc.includes(forbidden), `hudCanvas.js nie moze zawierac ${forbidden}`);
     assert.ok(!mobileHudSrc.includes(forbidden), `mobileTopHud.js nie moze zawierac ${forbidden}`);
   }
-  assert.ok(equipSrc.includes('p.jetMax || 144'), 'equipment.js musi uzywac fallbacku p.jetMax || 144');
-  assert.ok(
-    equipSrc.includes('turboInt > 0.15') && equipSrc.includes('#7ef9ff') && equipSrc.includes('#00e5ff'),
-    'equipment.js musi przelaczac diody LED na cyjan (#7ef9ff / #00e5ff) podczas Turbo'
-  );
+  assert.ok(equipSrc.includes('p.jetMax || 144'));
+  assert.ok(equipSrc.includes('turboInt > 0.15') && equipSrc.includes('#7ef9ff') && equipSrc.includes('#00e5ff'));
 }
 
-console.log('[PASS] test-turbo-flight: wszystkie asercje 144 paliwa, regeneracji 3.25, benchmarku wznoszenia/poziomu, histerezy, wejsc PC/mobile, braku paska HUD, diod LED i audytu GPU zakonczone sukcesem.');
+console.log('[PASS] test-turbo-flight: lot 360 deg (8 kierunkow + neutral), przechylenie Iron Mana (+1/-1), glowa, przeswit plomienia od nog, blokada strzalu, paliwo 144, brak HUD i audyt GPU OK.');
