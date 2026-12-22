@@ -240,20 +240,85 @@ function bulletHitsCharacterAABB(ch, bulletY) {
 }
 
 // -------------------------------------------------------------------------
-// 2b. Skok szczupakiem z krawedzi klifu -> czyste przerwanie w locie po 18 kl.
+// 2b. Skok szczupakiem w przepasc (floorY = +9999) -> plynne salto ROLL po 18 kl. (360 deg, 0 kurzu)
 // -------------------------------------------------------------------------
 {
   const p = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72 });
+  let airShoulderPuffs = 0;
+  let airMidPuffs = 0;
+  let airTotalPuffs = 0;
+  const mockAirPuff = (_x, _y, opts) => {
+    airTotalPuffs++;
+    if (opts && opts.count === 8) airShoulderPuffs++;
+    if (opts && opts.count === 3) airMidPuffs++;
+  };
+
+  assert.equal(ROLL_CONFIG.AUTO_AIR_ROLL_FRAMES, 18, 'AUTO_AIR_ROLL_FRAMES musi wynosic 18 klatek');
   assert.equal(startPlayerRoll(p, 1, { isCeilingBlocked: false }), true);
   assert.equal(p.rollStage, 'DIVE');
-  for (let i = 0; i < ROLL_CONFIG.MAX_DIVE_AIR_FRAMES; i++) {
-    p.onGround = false; // brak ziemi pod soba (klif)
-    updatePlayerRoll(p, () => true);
+
+  let lastDivePose = null;
+  for (let i = 0; i < ROLL_CONFIG.AUTO_AIR_ROLL_FRAMES - 1; i++) {
+    p.onGround = false;
+    updatePlayerRoll(p, () => true, { spawnGroundPuffFn: mockAirPuff });
+    p.vy += CONFIG.GRAVITY;
+    p.y += p.vy;
+    assert.equal(p.isRolling, true);
+    assert.equal(p.rollStage, 'DIVE');
+    lastDivePose = { ...getRollPoseTransform(p) };
   }
-  assert.equal(p.isRolling, false, 'Po 18 klatkach bez ziemi przewrot musi zakonczyc sie czysto w locie');
+
+  // Klatka 18 bez ziemi: przejscie DIVE -> ROLL z ciagloscia C0/C1 (NIE abort do 0 deg!)
+  p.onGround = false;
+  updatePlayerRoll(p, () => true, { spawnGroundPuffFn: mockAirPuff });
+  assert.equal(p.isRolling, true, 'Po 18 kl. w przepasci postac NIE moze przerywac przewrotu do stania');
+  assert.equal(p.rollStage, 'ROLL', 'Po 18 kl. bez ziemi DIVE musi plynnie przejsc w salto ROLL');
+  const airRollFrame0 = { ...getRollPoseTransform(p) };
+  assert.ok(Math.abs(airRollFrame0.angleDeg - lastDivePose.angleDeg) <= 18, 'C0/C1 dAngleDeg <= 18 na wejsciu w salto');
+  assert.ok(Math.abs(airRollFrame0.hipDropY - lastDivePose.hipDropY) <= 6, 'C0/C1 dHipDropY <= 6 na wejsciu w salto');
+  assert.ok(Math.abs(airRollFrame0.legTuck - lastDivePose.legTuck) <= 0.18, 'C0/C1 dLegTuck <= 0.18 na wejsciu w salto');
+  assert.equal(airTotalPuffs, 0, 'W przepasci podczas przejscia w salto nie moze byc zadnego kurzu');
+
+  // 22 klatki salta w powietrzu: pelna kulka, brak DIVE_EXTRA_GRAVITY, pelne 360 deg, 0 kurzu
+  let prevAngle = airRollFrame0.angleDeg;
+  let maxAngle = prevAngle;
+  let sawBall = false;
+  let airRollSteps = 0;
+  let checkedFirstStepC1 = false;
+  for (let i = 0; i < 30 && p.isRolling; i++) {
+    p.onGround = false;
+    const vyBefore = p.vy;
+    updatePlayerRoll(p, () => true, { spawnGroundPuffFn: mockAirPuff });
+    assert.equal(p.vy, vyBefore, 'Podczas salta ROLL nie wolno juz dodawac DIVE_EXTRA_GRAVITY');
+    airRollSteps++;
+    if (p.isRolling) {
+      const rp = getRollPoseTransform(p);
+      if (!checkedFirstStepC1) {
+        checkedFirstStepC1 = true;
+        assert.ok(Math.abs(rp.angleDeg - lastDivePose.angleDeg) <= 18, `Salto frame1 |dAngleDeg| <= 18 (got ${Math.abs(rp.angleDeg - lastDivePose.angleDeg).toFixed(2)})`);
+        assert.ok(Math.abs(rp.hipDropY - lastDivePose.hipDropY) <= 6, `Salto frame1 |dHipDropY| <= 6 (got ${Math.abs(rp.hipDropY - lastDivePose.hipDropY).toFixed(2)})`);
+        assert.ok(Math.abs(rp.legTuck - lastDivePose.legTuck) <= 0.18, `Salto frame1 |dLegTuck| <= 0.18 (got ${Math.abs(rp.legTuck - lastDivePose.legTuck).toFixed(3)})`);
+      }
+      assert.ok(rp.angleDeg >= prevAngle - 1e-6, 'Kat obrotu podczas salta musi byc monotoniczny');
+      prevAngle = rp.angleDeg;
+      if (rp.angleDeg > maxAngle) maxAngle = rp.angleDeg;
+      if (rp.legTuck >= 0.95) sawBall = true;
+    }
+    p.vy += CONFIG.GRAVITY;
+    p.y += p.vy;
+  }
+
+  assert.equal(airRollSteps, ROLL_CONFIG.GROUND_ROLL_FRAMES, 'Salto w przepasci musi trwac dokladnie 22 klatki');
+  assert.equal(sawBall, true, 'Salto w przepasci musi zwinac sylwetke w pelna kulke (legTuck >= 0.95)');
+  assert.ok(maxAngle >= 355, `Salto w przepasci musi domknac pelny obrot ~360 deg (got ${maxAngle.toFixed(1)})`);
+  assert.equal(airShoulderPuffs, 0, 'Zero kurzu barku w przepasci');
+  assert.equal(airMidPuffs, 0, 'Zero kurzu w polowie salta w przepasci');
+  assert.equal(airTotalPuffs, 0, 'Zero jakiegokolwiek kurzu podczas salta w przepasci');
+  assert.equal(p.isRolling, false, 'Po 22 kl. salta przewrot konczy sie czysto');
   assert.equal(p.rollStage, 'NONE');
-  assert.equal(p.h, 72, 'Po przerwaniu na klifie musi wrocic pelny hitbox');
-  assert.ok(p.rollCooldown > 0, 'Cooldown przewrotu musi zostac naliczony po przerwaniu na klifie');
+  assert.equal(p.state, 'JUMP', 'Po zakonczeniu salta w powietrzu stan wraca do JUMP');
+  assert.equal(p.h, 72, 'Po zakonczeniu salta musi wrocic pelny hitbox');
+  assert.ok(p.rollCooldown > 0, 'Cooldown przewrotu musi zostac naliczony po salcie');
   resetPlayerRollState(p);
 }
 
@@ -617,19 +682,75 @@ function bulletHitsCharacterAABB(ch, bulletY) {
   assert.equal(uphillSim.enteredRoll, true, 'Pod gore musi przejsc w ROLL');
   assert.equal(uphillSim.sawFullBall, true, 'Pod gore musi wykonac pelna kulke');
 
-  // Prawdziwy klif (floorY = +9999) nadal konczy czysto po MAX_DIVE_AIR_FRAMES
-  const cliffP = makePlayer({ onGround: true, currentGroundY: 500, y: 428, h: 72, lastColH: 72, groundSlope: 0.45 });
-  assert.equal(startPlayerRoll(cliffP, 1), true);
-  let cliffSteps = 0;
-  for (let i = 0; i < 30 && cliffP.isRolling; i++) {
-    cliffP.onGround = false;
-    updatePlayerRoll(cliffP, () => true);
-    cliffP.vy += CONFIG.GRAVITY;
-    cliffP.y += cliffP.vy;
-    cliffSteps++;
+  // Zeskok z gzymsu (ledgeDrop = 35 px oraz 75 px, stopien 15 px przed graczem):
+  // niezaleznie czy ladowanie wypada przed czy po 18. kl., postac wchodzi w ROLL,
+  // emituje dokladnie 1 rozbryzg barku bez resetu kata i domyka pelne 360 deg.
+  for (const ledgeDrop of [35, 75]) {
+    const startX = 400;
+    const upperFloorY = 500;
+    const lowerFloorY = upperFloorY + ledgeDrop;
+    const ledgeEdgeX = startX + 15;
+    const p = makePlayer({
+      x: startX,
+      y: upperFloorY - 72,
+      h: 72,
+      lastColH: 72,
+      onGround: true,
+      currentGroundY: upperFloorY,
+      groundSlope: 0,
+      facing: 1
+    });
+    let shoulderPuffs = 0;
+    const mockLedgePuff = (_x, _y, opts) => {
+      if (opts && opts.count === 8 && opts.dirX === -1) shoulderPuffs++;
+    };
+    assert.equal(startPlayerRoll(p, 1), true);
+
+    let enteredRoll = false;
+    let landingFrame = -1;
+    let prevAngle = 0;
+    let maxAngle = 0;
+    let sawBall = false;
+
+    for (let frame = 1; frame <= 65 && p.isRolling; frame++) {
+      updatePlayerRoll(p, () => true, { spawnGroundPuffFn: mockLedgePuff });
+      if (p.isRolling) {
+        if (p.rollStage === 'ROLL') enteredRoll = true;
+        const rp = getRollPoseTransform(p);
+        assert.ok(rp.angleDeg >= prevAngle - 1e-6, `Ledge ${ledgeDrop}px: kat obrotu nie moze sie cofnac ani zresetowac przy ladowaniu (f=${frame}, prev=${prevAngle.toFixed(1)}, cur=${rp.angleDeg.toFixed(1)})`);
+        prevAngle = rp.angleDeg;
+        if (rp.angleDeg > maxAngle) maxAngle = rp.angleDeg;
+        if (rp.legTuck >= 0.95) sawBall = true;
+
+        p.x += p.vx;
+        const floorAtX = p.x >= ledgeEdgeX ? lowerFloorY : upperFloorY;
+        if (!p.onGround) {
+          p.vy += CONFIG.GRAVITY;
+          p.y += p.vy;
+          if (p.y + p.h >= floorAtX) {
+            p.y = floorAtX - p.h;
+            p.vy = 0;
+            p.onGround = true;
+            p.currentGroundY = floorAtX;
+            if (landingFrame < 0) landingFrame = frame;
+          }
+        } else {
+          p.y = floorAtX - p.h;
+          p.currentGroundY = floorAtX;
+        }
+      }
+    }
+
+    assert.equal(enteredRoll, true, `Ledge ${ledgeDrop}px: postac musi wejsc w ROLL bez abortu do stania`);
+    assert.ok(landingFrame > 0, `Ledge ${ledgeDrop}px: postac musi wyladowac na dolnym gzymsie`);
+    assert.equal(shoulderPuffs, 1, `Ledge ${ledgeDrop}px: dokladnie 1 rozbryzg barku przy kontakcie z dolnym poziomem (got ${shoulderPuffs})`);
+    assert.equal(sawBall, true, `Ledge ${ledgeDrop}px: pelna kulka podczas przewrotu`);
+    assert.ok(maxAngle >= 355, `Ledge ${ledgeDrop}px: domkniecie pelnych ~360 deg (got ${maxAngle.toFixed(1)})`);
+    assert.equal(p.isRolling, false, `Ledge ${ledgeDrop}px: czyste zakonczenie przewrotu`);
+    assert.equal(p.h, 72);
+    assert.equal(p.y + p.h, lowerFloorY, `Ledge ${ledgeDrop}px: stopy na dolnym poziomie`);
+    resetPlayerRollState(p);
   }
-  assert.equal(cliffP.isRolling, false, 'Klif musi przerwac przewrot w powietrzu');
-  assert.equal(cliffSteps, ROLL_CONFIG.MAX_DIVE_AIR_FRAMES, 'Klif przerywa dokladnie po MAX_DIVE_AIR_FRAMES');
 }
 
 // -------------------------------------------------------------------------

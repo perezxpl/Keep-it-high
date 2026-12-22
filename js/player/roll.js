@@ -1,8 +1,8 @@
 // =========================================================================
-// PLAYER/ROLL.JS - 2-ETAPOWY PRZEWROT PO ZIEMI (DIVE -> ROLL) + IK
-// Etap 1 ('DIVE'): krotki, sprezysty szczupak w locie (ZERO salta w powietrzu,
-//   kat zablokowany na <= 75 deg, zabezpieczenie klifu po 18 klatkach).
-// Etap 2 ('ROLL'): pelny obrot 75->360 deg i zwinięcie w kulkę WYLACZNIE NA ZIEMI.
+// PLAYER/ROLL.JS - 2-ETAPOWY PRZEWROT (DIVE -> ROLL / SALTO W POWIETRZU) + IK
+// Etap 1 ('DIVE'): krotki, sprezysty szczupak w locie (oplywowy bez skorpiona);
+//   kontakt z ziemia lub limit AUTO_AIR_ROLL_FRAMES = 18 -> plynne wejscie C0/C1 w 'ROLL'.
+// Etap 2 ('ROLL'): pelny obrot -> 360 deg i zwinięcie w kulkę (na ziemi lub jako salto).
 // Zero emojis, ES Module, zero export let, zero alokacji per-frame.
 // =========================================================================
 
@@ -13,16 +13,19 @@ import { isCeilingBlockingStand } from './state.js';
 
 export const ROLL_CONFIG = Object.freeze({
   DURATION_FRAMES: 34,        // Orientacyjna dlugosc calego przewrotu (~12 kl. DIVE + 22 kl. ROLL)
-  GROUND_ROLL_FRAMES: 22,     // Staly czas toczenia po ziemi (etap 'ROLL')
+  GROUND_ROLL_FRAMES: 22,     // Staly czas obrotu 360 deg w etapie 'ROLL' (~0.37 s)
   DIVE_POSE_FRAMES: 10,       // Liczba klatek na osiagniecie pelnej pozy szczupaka
-  MAX_DIVE_AIR_FRAMES: 18,    // Zabezpieczenie przed skokiem z krawedzi klifu
+  AUTO_AIR_ROLL_FRAMES: 18,   // Po 18 kl. bez ziemi plynne przejscie DIVE -> ROLL (salto)
+  MAX_DIVE_AIR_FRAMES: 18,    // Alias wstecznej kompatybilnosci dla AUTO_AIR_ROLL_FRAMES
   COOLDOWN_FRAMES: 60,        // ~1.00 s niezaleznie od paliwa jetpacka
   ROLL_HEIGHT: 30,            // Obnizony hitbox (brak i-frames - trafialny ponizej 30 px + zapas)
   INITIAL_SPEED: 8.6,         // Predkosc pozioma w etapie 'DIVE'
-  ROLL_START_SPEED: 7.4,      // Predkosc pozioma przy kontakcie barku ('ROLL')
-  ROLL_END_SPEED: 2.0,        // Plynne wygaszenie przy wyjsciu z przewrotu
+  ROLL_START_SPEED: 7.4,      // Predkosc pozioma na wejsciu w etap 'ROLL'
+  ROLL_END_SPEED: 1.4,        // Lagodne wygaszenie na ziemi (ratio ~0.16, dystans ~207 px)
+  AIR_ROLL_END_SPEED: 4.8,    // Podtrzymanie naturalnej paraboli podczas salta w powietrzu
+  EXIT_SPEED_RATIO: 0.16,     // Docelowy stosunek predkosci wyjsciowej na ziemi do INITIAL_SPEED
   DIVE_HOP_VY: -4.1,          // Sprezyste wybicie w przod (z EXTRA_GRAVITY = 0.28 -> szczyt ~12.7 px, ~12 kl.)
-  DIVE_EXTRA_GRAVITY: 0.28,   // Efektywna grawitacja ~0.66 zamiast 0.38 w etapie 'DIVE'
+  DIVE_EXTRA_GRAVITY: 0.28,   // Efektywna grawitacja ~0.66 zamiast 0.38 wylacznie w etapie 'DIVE'
   EXIT_SQUASH: 0.11,
   PIVOT_OFFSET_Y: 16,         // Srodek zwartej kulki nad linia podloza (floorY)
   DIR_DEADZONE: 0.15,
@@ -90,6 +93,39 @@ function suppressJetpackDuringRoll(p) {
   }
 }
 
+function captureRollEntryPose(p, rollDir) {
+  const entryPose = getRollPoseTransform(p);
+  p._rollHasEntryPose = true;
+  p._rollEntryAngle = Math.abs(entryPose.angleDeg);
+  p._rollEntryHipDrop = entryPose.hipDropY;
+  p._rollEntryHipBack = entryPose.hipBackOffsetX * rollDir;
+  p._rollEntryLegTuck = entryPose.legTuck;
+  p._rollEntryTorsoCurl = entryPose.torsoCurl;
+  p._rollEntryHeadPitch = entryPose.headTuckPitch;
+  p._rollEntryHeadOffsetY = entryPose.headOffsetY;
+  p._rollEntryWeaponTuck = entryPose.weaponTuck;
+  p._rollEntryPivotOffsetY = entryPose.pivotOffsetY;
+  p._rollEntryFrontFootX = entryPose.frontFootOffsetX * rollDir;
+  p._rollEntryFrontFootY = entryPose.frontFootOffsetY;
+  p._rollEntryBackFootX = entryPose.backFootOffsetX * rollDir;
+  p._rollEntryBackFootY = entryPose.backFootOffsetY;
+}
+
+function emitShoulderContactPuff(p, rollDir, puffFn) {
+  if (p._rollContactPuffDone) return;
+  p._rollContactPuffDone = true;
+  p._rollShoulderPuffDone = true;
+  if (typeof puffFn === 'function') {
+    const floorY = (typeof p.currentGroundY === 'number') ? p.currentGroundY : (p.y + (p.h || ROLL_CONFIG.ROLL_HEIGHT));
+    puffFn(p.x + (p.w || 24) * 0.5, floorY, {
+      count: 8,
+      dirX: -rollDir,
+      spreadDir: 'roll',
+      speedScale: 1.35
+    });
+  }
+}
+
 /**
  * Inicjalizuje lub zeruje stan przewrotu na encji postaci.
  * @param {Object} p
@@ -118,8 +154,10 @@ export function resetPlayerRollState(p) {
   p.rollPrevHeight = 0;
   p._rollMidPuffDone = false;
   p._rollShoulderPuffDone = false;
+  p._rollContactPuffDone = false;
   p._rollDiveAirborne = false;
   p._rollStartedOnGround = false;
+  p._rollStartedAirRoll = false;
   p._rollDiveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
   p._rollDiveInitVy = ROLL_CONFIG.DIVE_HOP_VY;
   p._rollDiveApexReached = false;
@@ -205,6 +243,8 @@ export function startPlayerRoll(p, preferredDir = 0, opts = {}) {
   p.rollProgress = 0;
   p._rollMidPuffDone = false;
   p._rollShoulderPuffDone = false;
+  p._rollContactPuffDone = false;
+  p._rollStartedAirRoll = false;
   p._rollDiveApexReached = false;
   p._rollDiveDescendFrames = 0;
   clearRollEntryPose(p);
@@ -249,6 +289,8 @@ export function startPlayerRoll(p, preferredDir = 0, opts = {}) {
     // Pod niskim sufitem: od razu etap 'ROLL' bez wybicia w gore
     p.rollStage = 'ROLL';
     p._rollStartedOnGround = true;
+    p._rollContactPuffDone = true;
+    p._rollShoulderPuffDone = true;
     p._rollDiveInitVy = 0;
     p._rollDiveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
     p.rollProgress = 0.28;
@@ -274,14 +316,14 @@ export function startPlayerRoll(p, preferredDir = 0, opts = {}) {
   return true;
 }
 
-function finishPlayerRoll(p, canStandUpFn, opts = {}, isCliffAbort = false) {
+function finishPlayerRoll(p, canStandUpFn, opts = {}) {
   const standH = (typeof p.rollPrevHeight === 'number' && p.rollPrevHeight > 0) ? p.rollPrevHeight : (p.h || 70);
   const currentH = (typeof p.h === 'number' && p.h > 0) ? p.h : ROLL_CONFIG.ROLL_HEIGHT;
   const floorY = (p.onGround && typeof p.currentGroundY === 'number')
     ? p.currentGroundY
     : (p.y + currentH);
 
-  const blockedByCeiling = (!isCliffAbort && typeof canStandUpFn === 'function') ? !canStandUpFn(p, standH) : false;
+  const blockedByCeiling = (p.onGround && typeof canStandUpFn === 'function') ? !canStandUpFn(p, standH) : false;
 
   p.h = standH;
   p.height = standH;
@@ -296,8 +338,10 @@ function finishPlayerRoll(p, canStandUpFn, opts = {}, isCliffAbort = false) {
   p.rollPrevHeight = 0;
   p._rollMidPuffDone = false;
   p._rollShoulderPuffDone = false;
+  p._rollContactPuffDone = false;
   p._rollDiveAirborne = false;
   p._rollStartedOnGround = false;
+  p._rollStartedAirRoll = false;
   p._rollDiveExtraGravity = ROLL_CONFIG.DIVE_EXTRA_GRAVITY;
   p._rollDiveInitVy = ROLL_CONFIG.DIVE_HOP_VY;
   p._rollDiveApexReached = false;
@@ -317,13 +361,13 @@ function finishPlayerRoll(p, canStandUpFn, opts = {}, isCliffAbort = false) {
     p.crouchToggled = false;
     p.state = p.onGround ? 'STAND' : 'JUMP';
     p.hitboxHeight = standH;
-    if (!isCliffAbort) {
+    if (p.onGround) {
       triggerSquash(p, ROLL_CONFIG.EXIT_SQUASH);
     }
   }
 
   const puffFn = opts.spawnGroundPuffFn || spawnGroundPuff;
-  if (!isCliffAbort && p.onGround && typeof puffFn === 'function') {
+  if (p.onGround && typeof puffFn === 'function') {
     puffFn(p.x + (p.w || 24) * 0.5, floorY, {
       count: 4,
       dirX: p.rollDir || 1,
@@ -335,9 +379,9 @@ function finishPlayerRoll(p, canStandUpFn, opts = {}, isCliffAbort = false) {
 
 /**
  * Aktualizuje 2-etapowy przewrot:
- * - 'DIVE': sprezysty lot szczupakiem, bez obrotu w kulke; laduje -> 'ROLL';
- *           po MAX_DIVE_AIR_FRAMES bez ziemi (klif) konczy przewrot czysto w locie.
- * - 'ROLL': 22 klatki przetoczenia wylacznie po ziemi (75->360 deg).
+ * - 'DIVE': sprezysty lot szczupakiem; kontakt z ziemia lub AUTO_AIR_ROLL_FRAMES (18 kl.)
+ *           plynnie przechodzi z ciagloscia C0/C1 w etap 'ROLL' (nigdy nie przerywa do stania).
+ * - 'ROLL': 22 klatki obrotu -> 360 deg na ziemi albo jako zwarte salto w powietrzu.
  */
 export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
   if (!p) return;
@@ -367,47 +411,37 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
   p.hitboxHeight = p.h || ROLL_CONFIG.ROLL_HEIGHT;
 
   if (p.rollStage === 'DIVE') {
-    // Przejscie 'DIVE' -> 'ROLL' wylacznie po faktycznym kontakcie z podlozem (po min. 2 klatkach)
+    // Scenariusz A: kontakt z podlozem (po min. 2 klatkach) -> plynne C0/C1 wejscie w 'ROLL' z kurzem barku
     if (p.onGround && p.rollStageFrames >= 2) {
-      const entryPose = getRollPoseTransform(p);
-      p._rollHasEntryPose = true;
-      p._rollEntryAngle = Math.abs(entryPose.angleDeg);
-      p._rollEntryHipDrop = entryPose.hipDropY;
-      p._rollEntryHipBack = entryPose.hipBackOffsetX * rollDir;
-      p._rollEntryLegTuck = entryPose.legTuck;
-      p._rollEntryTorsoCurl = entryPose.torsoCurl;
-      p._rollEntryHeadPitch = entryPose.headTuckPitch;
-      p._rollEntryHeadOffsetY = entryPose.headOffsetY;
-      p._rollEntryWeaponTuck = entryPose.weaponTuck;
-      p._rollEntryPivotOffsetY = entryPose.pivotOffsetY;
-      p._rollEntryFrontFootX = entryPose.frontFootOffsetX * rollDir;
-      p._rollEntryFrontFootY = entryPose.frontFootOffsetY;
-      p._rollEntryBackFootX = entryPose.backFootOffsetX * rollDir;
-      p._rollEntryBackFootY = entryPose.backFootOffsetY;
-
+      captureRollEntryPose(p, rollDir);
       p.rollStage = 'ROLL';
       p.rollStageFrames = 0;
       p._rollDiveAirborne = false;
       p._rollStartedOnGround = false;
+      p._rollStartedAirRoll = false;
       p.rollProgress = 0.28;
       p.vx = rollDir * ROLL_CONFIG.ROLL_START_SPEED;
       p.airVx = p.vx;
-      if (!p._rollShoulderPuffDone && typeof puffFn === 'function') {
-        p._rollShoulderPuffDone = true;
-        const floorY = (typeof p.currentGroundY === 'number') ? p.currentGroundY : (p.y + (p.h || ROLL_CONFIG.ROLL_HEIGHT));
-        puffFn(p.x + (p.w || 24) * 0.5, floorY, {
-          count: 8,
-          dirX: -rollDir,
-          spreadDir: 'roll',
-          speedScale: 1.35
-        });
-      }
+      emitShoulderContactPuff(p, rollDir, puffFn);
       return;
     }
 
-    // Zabezpieczenie przed skokiem z krawedzi klifu (czysto konczy w locie bez salta)
-    if (p.rollStageFrames >= ROLL_CONFIG.MAX_DIVE_AIR_FRAMES && !p.onGround) {
-      finishPlayerRoll(p, canStandUpFn, opts, true);
+    // Scenariusz B: brak podloza po AUTO_AIR_ROLL_FRAMES (18 kl.) -> plynne wejscie C0/C1 w salto 'ROLL' (bez abortu i bez kurzu)
+    if (p.rollStageFrames >= ROLL_CONFIG.AUTO_AIR_ROLL_FRAMES && !p.onGround) {
+      captureRollEntryPose(p, rollDir);
+      p.rollStage = 'ROLL';
+      p.rollStageFrames = 0;
+      p._rollDiveAirborne = false;
+      p._rollStartedOnGround = false;
+      p._rollStartedAirRoll = true;
+      p._rollContactPuffDone = false;
+      p._rollShoulderPuffDone = false;
+      p.rollProgress = 0.28;
+      const hitWallAtAirEntry = Math.abs(p.vx || 0) < 0.25;
+      if (!hitWallAtAirEntry) {
+        p.vx = rollDir * ROLL_CONFIG.ROLL_START_SPEED;
+        p.airVx = p.vx;
+      }
       return;
     }
 
@@ -445,20 +479,26 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
     return;
   }
 
-  // Etap 2: 'ROLL' (przetoczenie wylacznie po ziemi - GROUND_ROLL_FRAMES klatek)
+  // Etap 2: 'ROLL' (22 klatki obrotu -> 360 deg: na ziemi lub jako zwarte salto w powietrzu)
   const gDur = Math.max(1, p.rollGroundDuration || ROLL_CONFIG.GROUND_ROLL_FRAMES);
   const groundT = clamp01(p.rollStageFrames / gDur);
   p.rollProgress = 0.28 + groundT * 0.72;
   p.rollTimer = Math.max(0, gDur - p.rollStageFrames);
 
+  // Pozne ladowanie w trakcie salta z gzymsu: jednorazowy rozbryzg barku bez resetowania obrotu
+  if (!p._rollContactPuffDone && p.onGround) {
+    emitShoulderContactPuff(p, rollDir, puffFn);
+  }
+
   const hitWallStop = (p.rollStageFrames > 3) && Math.abs(p.vx || 0) < 0.25;
   if (!hitWallStop) {
-    const targetSpeed = rollDir * lerpNum(ROLL_CONFIG.ROLL_START_SPEED, ROLL_CONFIG.ROLL_END_SPEED, groundT);
+    const endSpeed = p.onGround ? ROLL_CONFIG.ROLL_END_SPEED : ROLL_CONFIG.AIR_ROLL_END_SPEED;
+    const targetSpeed = rollDir * lerpNum(ROLL_CONFIG.ROLL_START_SPEED, endSpeed, groundT);
     p.vx = targetSpeed;
     p.airVx = targetSpeed;
   }
 
-  // Drobny oblok kurzu w polowie przetoczenia po ziemi
+  // Drobny oblok kurzu w polowie przetoczenia wylacznie przy kontakcie z ziemia
   if (!p._rollMidPuffDone && p.onGround && groundT >= 0.5) {
     p._rollMidPuffDone = true;
     if (typeof puffFn === 'function') {
@@ -473,7 +513,7 @@ export function updatePlayerRoll(p, canStandUpFn, opts = {}) {
   }
 
   if (p.rollStageFrames >= gDur) {
-    finishPlayerRoll(p, canStandUpFn, opts, false);
+    finishPlayerRoll(p, canStandUpFn, opts);
   }
 }
 
