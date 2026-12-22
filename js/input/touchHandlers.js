@@ -86,6 +86,7 @@ function applyRightStickAimAndFire(power, aimDirX, aimDirY, baseAimDist) {
   player.aimOffsetY = aimDirY * aimDist;
   player.aimX = player.x + player.w / 2 + player.aimOffsetX;
   player.aimY = player.y + player.h / 2 + player.aimOffsetY;
+  player.aimAngle = Math.atan2(aimDirY, aimDirX);
   player.isAiming = true;
 
   if (Math.abs(aimDirX) > 0.08) {
@@ -442,11 +443,13 @@ canvas.addEventListener('touchstart', (e) => {
 
         if (sDist > 6) {
           const factor = Math.min(1.0, (sDist - 6) / (maxR - 6));
-          rightStick.axisX = (dx / sDist) * factor;
-          rightStick.axisY = (dy / sDist) * factor;
+          const nx = dx / sDist;
+          const ny = dy / sDist;
+          rightStick.axisX = nx * factor;
+          rightStick.axisY = ny * factor;
           rightStick.power = factor;
 
-          applyRightStickAimAndFire(factor, rightStick.axisX, rightStick.axisY, 180);
+          applyRightStickAimAndFire(factor, nx, ny, 180);
         } else {
           rightStick.axisX = 0;
           rightStick.axisY = 0;
@@ -1005,6 +1008,7 @@ function endTouch(e) {
       rightStick.power = 0;
       rightStick.movedDist = 0;
       player.isAiming = false;
+      player.aimAngle = (player.facing < 0) ? Math.PI : 0;
     }
   }
 

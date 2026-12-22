@@ -123,11 +123,13 @@ export function drawTorsoAndGear(
     ctx.fillStyle = neckGrad;
   }
 
+  const neckTopBackY = (p.isDead && (!p.hasHead || p.decapitated || p.severedHead)) ? -28.8 : -30.0;
+  const neckTopFrontY = (p.isDead && (!p.hasHead || p.decapitated || p.severedHead)) ? -27.8 : -29.0;
   ctx.beginPath();
-  ctx.moveTo(neckBackX * 0.96, -28.8);
+  ctx.moveTo(neckBackX * 0.96, neckTopBackY);
   ctx.quadraticCurveTo(neckBackX * 0.90, -26.0, neckBackX * 1.08, -23.6);
   ctx.lineTo(neckFrontX * 1.15, -22.6);
-  ctx.quadraticCurveTo(neckFrontX * 0.92, -25.2, neckFrontX * 0.95, -27.8);
+  ctx.quadraticCurveTo(neckFrontX * 0.92, -25.2, neckFrontX * 0.95, neckTopFrontY);
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = '#09090b';

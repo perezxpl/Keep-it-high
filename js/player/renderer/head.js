@@ -13,6 +13,7 @@ import { drawCharacterHeadgearProfile } from '../headgear.js';
 import { drawCharacterMaskProfile } from '../mask.js';
 import { drawCharacterNeckProfile } from '../neck.js';
 import { getRollPoseTransform } from '../roll.js';
+import { resolveLocalAimPitch } from './poseSolver.js';
 import {
   drawHeadWoundsProfile,
   drawHeadWoundsFront,
@@ -56,7 +57,14 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
     const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
     ctx.scale(currentFacingDir, 1);
-    ctx.rotate(pose.headPitch + headKick);
+    if (!p.isRolling && !p.isDead) {
+      // Pivot u podstawy czaszki (staw szczytowo-potyliczny) zapobiega odrywaniu glowy od szyi przy skrajnych katach
+      ctx.translate(0, 2.4);
+      ctx.rotate(pose.headPitch + headKick);
+      ctx.translate(0, -2.4);
+    } else {
+      ctx.rotate(pose.headPitch + headKick);
+    }
 
     // 1. ANATOMICZNA CZASZKA (LYSA GLOWA / MILITARY SHAVED HEAD)
     if (p.isZombie) {
@@ -185,14 +193,9 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     let lookX = 0.55;
     let lookY = 0.0;
 
-    if (!p.isDead && typeof p.aimX === 'number' && typeof p.aimY === 'number' && !isNaN(p.aimX) && !isNaN(p.aimY)) {
-      const headWorldX = hipX + (28 * Math.sin(pose.torsoTilt));
-      const headWorldY = hipY - (28 * Math.cos(pose.torsoTilt)) - 10;
-      const dxLook = (p.aimX - headWorldX) * p.facing;
-      const dyLook = p.aimY - headWorldY;
-
-      const lookAngle = Math.atan2(dyLook, Math.max(6, dxLook));
-      const relAngle = lookAngle - (pose.torsoTilt * p.facing) - pose.headPitch;
+    if (!p.isDead && !p.isRolling) {
+      const lookAngle = resolveLocalAimPitch(p, currentFacingDir, hipX, hipY - 24);
+      const relAngle = lookAngle - (pose.torsoTilt * currentFacingDir) - pose.headPitch;
       lookX = Math.cos(relAngle) * 0.65;
       lookY = Math.sin(relAngle) * 0.45;
     }

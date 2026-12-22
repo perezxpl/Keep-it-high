@@ -140,6 +140,8 @@ export function resetCharacterPoseToStanding(entity, options = {}) {
   entity.aimAngle = neutralAim;
   entity.aimWorldX = (entity.x || 0) + facing * 120;
   entity.aimWorldY = (entity.y || 0) + standH * 0.35;
+  entity.aimX = entity.aimWorldX;
+  entity.aimY = entity.aimWorldY;
 
   // 5. Twarde wyzerowanie buforow poprzedniej klatki i wygladzania pozy (zero lerpa z trupa)
   entity.prevX = entity.x;

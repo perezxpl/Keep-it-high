@@ -2,8 +2,140 @@
 // PLAYER/RENDERER/POSESOLVER.JS - INTERPOLACJA POZY, BARKI I IK ZOMBIE
 // =========================================================================
 
+import { isTouchDevice } from '../../config.js';
+import { rightStick } from '../../mobileControls.js';
 import { getArmAnglesForTarget, lerp, lerpAngle } from '../ik.js';
 import { getRollPoseTransform } from '../roll.js';
+
+const DEG_TO_RAD = Math.PI / 180;
+
+export const HEAD_AIM_CONFIG = Object.freeze({
+  MAX_HEAD_UP: 0.96,               // ~55.0 deg w gore (zakres 53-57 deg)
+  MAX_HEAD_DOWN: 0.72,             // ~41.3 deg w dol (zakres 39-44 deg)
+  FULL_AIM_RAD: 85 * DEG_TO_RAD,
+  UP_ASSIST_START_RAD: 35 * DEG_TO_RAD,
+  UP_ASSIST_FULL_RAD: 85 * DEG_TO_RAD,
+  MAX_TORSO_ASSIST: 0.18,          // ~10.3 deg odchylenia tulowia w tyl przy 85 deg w gore
+  HEAD_SMOOTH_RATE: 0.40,          // responsywne wygladzanie glowy (0.35-0.45)
+  TORSO_SMOOTH_RATE: 0.24,
+  PRONE_AIM_UP_MIN: -0.75,
+  PRONE_AIM_DOWN_MAX: 0.38,
+  PRONE_HEAD_MIN: -1.52,
+  PRONE_HEAD_MAX: -0.40
+});
+
+// Statyczny bufor zwracany synchronicznie bez alokacji w petli 60 FPS
+const _aimTargetsOut = {
+  headPitch: 0,
+  torsoAssist: 0,
+  upAssistRatio: 0
+};
+
+/**
+ * Rozwiazuje lokalny kat celowania wzgledem kierunku patrzenia facingDir:
+ * ujemny = w gore (0 .. -PI/2), dodatni = w dol (0 .. +PI/2), 0 = poziom / neutral.
+ * Jedno spojne zrodlo dla myszy PC, prawego drazka mobile, auto-aim, bota i MP.
+ */
+export function resolveLocalAimPitch(p, facingDir = 1, originX = null, originY = null) {
+  if (!p || p.isDead || p.isZombie || p._isCreatorPreview || p._isLobbyPreview) return 0;
+  const hWeight = (typeof p.holsterWeight === 'number') ? p.holsterWeight : (p.isHolstered ? 1.0 : 0.0);
+  if (!p.currentWeapon || p.isHolstered || hWeight >= 0.99) return 0;
+
+  const fDir = (facingDir < 0) ? -1 : 1;
+  const isLocalHuman = !p.isBot && !p.isRemote;
+
+  // 1. Aktywny prawy drazek (mobile / touch) - bezposredni wektor bez paralaksy i bez kursora PC
+  if (isLocalHuman && rightStick && rightStick.active) {
+    const sx = rightStick.axisX || 0;
+    const sy = rightStick.axisY || 0;
+    if (sx * sx + sy * sy > 0.0004) {
+      return Math.max(-Math.PI * 0.5, Math.min(Math.PI * 0.5, Math.atan2(sy, Math.max(0.0001, sx * fDir))));
+    }
+    return 0;
+  }
+
+  // 2. Tryb dotykowy (mobile) bez aktywnego drazka: neutralny powrot do 0 albo jawny aimAngle/aimOffset
+  if (isLocalHuman && isTouchDevice) {
+    if (!p.isAiming && !p.isShooting && !(p.shootPoseTimer > 0)) {
+      return 0;
+    }
+    if (typeof p.aimAngle === 'number' && Number.isFinite(p.aimAngle)) {
+      const dx = Math.cos(p.aimAngle);
+      const dy = Math.sin(p.aimAngle);
+      return Math.max(-Math.PI * 0.5, Math.min(Math.PI * 0.5, Math.atan2(dy, Math.max(0.0001, dx * fDir))));
+    }
+    if (typeof p.aimOffsetX === 'number' && Number.isFinite(p.aimOffsetX) && typeof p.aimOffsetY === 'number' && Number.isFinite(p.aimOffsetY)) {
+      if (p.aimOffsetX * p.aimOffsetX + p.aimOffsetY * p.aimOffsetY > 4) {
+        return Math.max(-Math.PI * 0.5, Math.min(Math.PI * 0.5, Math.atan2(p.aimOffsetY, Math.max(0.0001, p.aimOffsetX * fDir))));
+      }
+      return 0;
+    }
+  }
+
+  // 3. Celowanie ze wspolrzednych swiata (PC mysz, bot, zdalny gracz)
+  const hasWorldAim = (typeof p.aimX === 'number' && Number.isFinite(p.aimX) && typeof p.aimY === 'number' && Number.isFinite(p.aimY));
+  if (hasWorldAim) {
+    const ox = (typeof originX === 'number' && Number.isFinite(originX)) ? originX : ((p.x || 0) + (p.w || 24) * 0.5);
+    const oy = (typeof originY === 'number' && Number.isFinite(originY)) ? originY : ((p.y || 0) + (p.h || 70) * 0.35);
+    const dx = p.aimX - ox;
+    const dy = p.aimY - oy;
+    if (dx * dx + dy * dy > 16) {
+      const localDx = Math.max(0.0001, dx * fDir);
+      return Math.max(-Math.PI * 0.5, Math.min(Math.PI * 0.5, Math.atan2(dy, localDx)));
+    }
+    return 0;
+  }
+
+  // 4. Fallback: jawny p.aimAngle
+  if (typeof p.aimAngle === 'number' && Number.isFinite(p.aimAngle)) {
+    const dx = Math.cos(p.aimAngle);
+    const dy = Math.sin(p.aimAngle);
+    return Math.max(-Math.PI * 0.5, Math.min(Math.PI * 0.5, Math.atan2(dy, Math.max(0.0001, dx * fDir))));
+  }
+
+  return 0;
+}
+
+/**
+ * Wyznacza anatomiczny kat pochylenia glowy oraz subtelne wsteczne wsparcie gornego tulowia.
+ * Zapisuje wynik do wspoldzielonego bufora _aimTargetsOut (zero alokacji na klatke).
+ */
+export function computeHeadAimTargets(localAimPitch, baseLocalTorsoTilt = 0, allowTorsoAssist = true) {
+  const pitch = Number.isFinite(localAimPitch)
+    ? Math.max(-Math.PI * 0.5, Math.min(Math.PI * 0.5, localAimPitch))
+    : 0;
+  const baseTorso = Number.isFinite(baseLocalTorsoTilt) ? baseLocalTorsoTilt : 0;
+
+  let upAssistRatio = 0;
+  let torsoAssist = 0;
+  if (allowTorsoAssist && pitch < -HEAD_AIM_CONFIG.UP_ASSIST_START_RAD) {
+    const span = HEAD_AIM_CONFIG.UP_ASSIST_FULL_RAD - HEAD_AIM_CONFIG.UP_ASSIST_START_RAD;
+    const t = Math.max(0, Math.min(1, (-pitch - HEAD_AIM_CONFIG.UP_ASSIST_START_RAD) / span));
+    upAssistRatio = t * t * (3 - 2 * t);
+    torsoAssist = -HEAD_AIM_CONFIG.MAX_TORSO_ASSIST * upAssistRatio;
+  }
+
+  // Kompensuj wylacznie pochylenie tulowia w przod (kucanie/bieg),
+  // aby wsteczne wsparcie tulowia w niebo dodawalo sie do kata glowy
+  const forwardTorsoComp = Math.max(0, baseTorso + torsoAssist) * 0.40;
+  const effPitch = pitch - forwardTorsoComp;
+
+  let headPitch = 0;
+  if (effPitch < 0) {
+    const u = Math.min(1, (-effPitch) / HEAD_AIM_CONFIG.FULL_AIM_RAD);
+    const curve = 0.35 * u + 0.65 * Math.sin(u * Math.PI * 0.5);
+    headPitch = -HEAD_AIM_CONFIG.MAX_HEAD_UP * curve;
+  } else if (effPitch > 0) {
+    const u = Math.min(1, effPitch / HEAD_AIM_CONFIG.FULL_AIM_RAD);
+    const curve = 0.25 * u + 0.75 * Math.sin(u * Math.PI * 0.5);
+    headPitch = HEAD_AIM_CONFIG.MAX_HEAD_DOWN * curve;
+  }
+
+  _aimTargetsOut.headPitch = headPitch;
+  _aimTargetsOut.torsoAssist = torsoAssist;
+  _aimTargetsOut.upAssistRatio = upAssistRatio;
+  return _aimTargetsOut;
+}
 
 // Statyczny bufor zwracany synchronicznie bez alokacji w petli 60 FPS
 const _jointsOut = {
@@ -181,15 +313,12 @@ export function smoothAndFinalizePose(
       const isCrawlingNow = speed > 0.08;
       const crawlP = p.crawlPhase || 0;
 
-      let proneWorldAimPitch = isCrawlingNow ? (0.06 + Math.sin(crawlP * 2) * 0.03) : 0.0;
-      if (typeof p.aimX === 'number' && typeof p.aimY === 'number' && !isNaN(p.aimX) && !isNaN(p.aimY)) {
-        const shEstX = hipX + 20 * currentFacingDir;
-        const shEstY = hipY - 7;
-        const dxAim = (p.aimX - shEstX) * currentFacingDir;
-        const dyAim = p.aimY - shEstY;
-        const rawAimP = Math.atan2(dyAim, Math.max(12, dxAim));
-        proneWorldAimPitch = Math.max(-1.18, Math.min(0.42, rawAimP));
-      }
+      const rawProneAim = resolveLocalAimPitch(p, currentFacingDir, hipX + 20 * currentFacingDir, hipY - 7);
+      const crawlBasePitch = isCrawlingNow ? (0.06 + Math.sin(crawlP * 2) * 0.03) : 0.0;
+      const proneWorldAimPitch = Math.max(
+        HEAD_AIM_CONFIG.PRONE_AIM_UP_MIN,
+        Math.min(HEAD_AIM_CONFIG.PRONE_AIM_DOWN_MAX, rawProneAim !== 0 ? rawProneAim : crawlBasePitch)
+      );
 
       let targetProneTilt = isCrawlingNow
         ? (1.28 + Math.sin(crawlP * 2) * 0.025)
@@ -205,17 +334,25 @@ export function smoothAndFinalizePose(
       pose.torsoTilt += (finalProneTilt - pose.torsoTilt) * 0.28;
 
       const absTorso = Math.abs(pose.torsoTilt);
-      const proneCheekWeld = (hasActiveWeapon && (p.shootPoseWeight || 0) > 0.05) ? (0.12 * p.shootPoseWeight) : 0;
-      const targetProneHeadPitch = -absTorso + proneWorldAimPitch + proneCheekWeld;
-      pose.headPitch += (targetProneHeadPitch - pose.headPitch) * 0.28;
+      const proneCheekWeld = (hasActiveWeapon && (p.shootPoseWeight || 0) > 0.05) ? (0.06 * p.shootPoseWeight) : 0;
+      const rawProneHead = -absTorso + proneWorldAimPitch + proneCheekWeld;
+      const targetProneHeadPitch = Math.max(
+        HEAD_AIM_CONFIG.PRONE_HEAD_MIN,
+        Math.min(HEAD_AIM_CONFIG.PRONE_HEAD_MAX, rawProneHead)
+      );
+      pose.headPitch += (targetProneHeadPitch - pose.headPitch) * 0.34;
     } else {
-      pose.torsoTilt += (p.torsoTilt - pose.torsoTilt) * 0.24;
-      pose.headPitch += (p.headPitch - pose.headPitch) * 0.22;
+      const canTorsoAssist = !p.isRemote && !p.isJumping && !p.isJetpacking && !(p.raptorFlight && p.raptorFlight.jukeTimer > 0) && !p.isJumpCharging && !(p.throwAnim && p.throwAnim.active);
+      const localAimPitch = resolveLocalAimPitch(p, currentFacingDir, hipX, hipY - 24);
+      const appliedAssist = (typeof p._aimTorsoAssistApplied === 'number' && Number.isFinite(p._aimTorsoAssistApplied))
+        ? p._aimTorsoAssistApplied
+        : 0;
+      const baseWorldTorso = (Number.isFinite(p.torsoTilt) ? p.torsoTilt : 0) - appliedAssist;
+      const aimT = computeHeadAimTargets(localAimPitch, baseWorldTorso * currentFacingDir, canTorsoAssist);
+      const targetWorldTorso = baseWorldTorso + (canTorsoAssist ? (aimT.torsoAssist * currentFacingDir) : 0);
 
-      if (hasActiveWeapon && (p.shootPoseWeight || 0) > 0.05) {
-        const cheekWeld = 0.10 * p.shootPoseWeight * currentFacingDir;
-        pose.headPitch += (cheekWeld - pose.headPitch) * 0.25;
-      }
+      pose.torsoTilt += (targetWorldTorso - pose.torsoTilt) * HEAD_AIM_CONFIG.TORSO_SMOOTH_RATE;
+      pose.headPitch += (aimT.headPitch - pose.headPitch) * HEAD_AIM_CONFIG.HEAD_SMOOTH_RATE;
     }
 
     if (p.meleeTorsoTilt) {

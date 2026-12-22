@@ -50,6 +50,7 @@ import {
 } from './actions.js';
 import { handlePlayerDeath, getRagdollRenderPose } from './death.js';
 import { renderArm, renderIKLeg, drawFrontLegOnly, drawPlayer, drawLimbStump, DEFAULT_VISUALS } from './renderer.js';
+import { resolveLocalAimPitch, computeHeadAimTargets, HEAD_AIM_CONFIG } from './renderer/poseSolver.js';
 
 // Re-eksporty modułów dla zachowania pełnej kompatybilności wstecznej
 export * from './state.js';
@@ -971,10 +972,16 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     else if (player.gaitMode === 'SPRINT') targetTilt = (0.28 + ((speed - jogMax) / 2.6) * 0.10) * player.facing;
   }
 
+  const canAimTorsoAssist = !player.isProne && !player.isRolling && !player.isJumping && !player.isJetpacking && !(player.raptorFlight?.jukeTimer > 0) && !player.isJumpCharging && !(player.staggerTimer > 0) && !(player.kickMode === 'SPARTAN' && player.kickState !== 'IDLE') && !(player.throwAnim && player.throwAnim.active);
+  const localAimPitch = resolveLocalAimPitch(player, player.facing || 1, hipX, hipY - 24);
+  const aimTorsoTargets = computeHeadAimTargets(localAimPitch, targetTilt * (player.facing || 1), canAimTorsoAssist);
+  player._aimTorsoAssistApplied = canAimTorsoAssist ? (aimTorsoTargets.torsoAssist * (player.facing || 1)) : 0;
+
   if (player.shootPoseWeight > 0 && !player.isProne && !player.isJumping && !player.isJetpacking) {
-    const shootingLean = player.isCrouching ? 0.09 : 0.075;
+    const shootingLean = (player.isCrouching ? 0.09 : 0.075) * (1 - aimTorsoTargets.upAssistRatio);
     targetTilt += shootingLean * player.facing * player.shootPoseWeight;
   }
+  targetTilt += player._aimTorsoAssistApplied;
 
   if ((player.kickMode === 'SPARTAN' && player.kickState !== 'IDLE') || player.staggerTimer > 0) {
     player.torsoTilt = targetTilt;
@@ -1318,33 +1325,19 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   player.height = player.h || 70;
   if (!player.width) player.width = player.w || 24;
 
-  let targetLookX, targetLookY;
-  if (typeof player.aimX === 'number' && !isNaN(player.aimX) && typeof player.aimY === 'number' && !isNaN(player.aimY)) {
-    targetLookX = player.aimX;
-    targetLookY = player.aimY;
-  } else {
-    targetLookX = headX + 60 * player.facing;
-    targetLookY = headY;
-  }
-
-  const dxLook = (targetLookX - headX) * player.facing;
-  const dyLook = targetLookY - headY;
-
   let desiredPitch = 0;
   if (player.isRolling) {
     desiredPitch = getRollPoseTransform(player).headTuckPitch;
   } else if (player.isProne) {
-    const worldPitch = Math.max(-1.18, Math.min(0.42, Math.atan2(dyLook, Math.max(12, dxLook))));
+    const pronePitch = Math.max(HEAD_AIM_CONFIG.PRONE_AIM_UP_MIN, Math.min(HEAD_AIM_CONFIG.PRONE_AIM_DOWN_MAX, localAimPitch));
     const absTorso = Math.abs(player.torsoTilt) || 1.25;
-    desiredPitch = -absTorso + worldPitch;
+    desiredPitch = Math.max(HEAD_AIM_CONFIG.PRONE_HEAD_MIN, Math.min(HEAD_AIM_CONFIG.PRONE_HEAD_MAX, -absTorso + pronePitch));
   } else {
-    const worldPitch = Math.atan2(dyLook, Math.max(8, dxLook));
-    const compensatedPitch = worldPitch - (player.torsoTilt * player.facing);
-    desiredPitch = Math.max(-0.80, Math.min(0.55, compensatedPitch));
+    const baseLocalTorso = (player.torsoTilt - (player._aimTorsoAssistApplied || 0)) * (player.facing || 1);
+    desiredPitch = computeHeadAimTargets(localAimPitch, baseLocalTorso, canAimTorsoAssist).headPitch;
   }
 
-  const pitchLerp = 0.30;
-  player.headPitch += (desiredPitch - player.headPitch) * pitchLerp;
+  player.headPitch += (desiredPitch - player.headPitch) * HEAD_AIM_CONFIG.HEAD_SMOOTH_RATE;
 
   const isArena5 = (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
   const isArena4 = (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'USS_TITAN' || activeArenaId === 'TITAN' || activeArenaId === 'LOTNISKOWIEC' || activeArenaId === 'ARMORED_TRAIN' || activeArenaId === 'SPACE_STATION' || activeArenaId === 'ARES');

@@ -88,6 +88,15 @@ export function updatePlayerInputAndCombat(activeArenaId) {
     const worldMouseY = camera.y + mouseState.screenY / camera.zoom;
     player.aimX = worldMouseX;
     player.aimY = worldMouseY;
+    if (!player.isDead && !player.isHolstered) {
+      const aimOriginX = player.x + (player.w || 24) * 0.5;
+      const aimOriginY = player.y + (player.h || 70) * 0.35;
+      const dxM = worldMouseX - aimOriginX;
+      const dyM = worldMouseY - aimOriginY;
+      if (dxM * dxM + dyM * dyM > 16) {
+        player.aimAngle = Math.atan2(dyM, dxM);
+      }
+    }
     const isGamepadAim = !!(gamepadState && gamepadState.connected && (gamepadState.buttons?.l2 || gamepadState.buttons?.r2 || (gamepadState.rightStick?.magnitude || 0) > 0.25));
     const isMouseAim = mouseState.rmbDown || mouseState.lmbDown || (player.shootPoseTimer > 0) || player.isShooting;
     player.isAiming = !player.isHolstered && (isMouseAim || isGamepadAim);
@@ -103,22 +112,31 @@ export function updatePlayerInputAndCombat(activeArenaId) {
 
     if (typeof player.aimOffsetX !== 'number' || isNaN(player.aimOffsetX)) {
       player.aimOffsetX = (player.facing || 1) * 180;
-      player.aimOffsetY = -20;
+      player.aimOffsetY = 0;
     }
 
-    if (!rightStick.active && isMeleeActiveOrEquipped) {
+    if (rightStick.active && ((rightStick.axisX * rightStick.axisX + rightStick.axisY * rightStick.axisY) > 0.0004)) {
+      const mag = Math.hypot(rightStick.axisX, rightStick.axisY) || 1;
+      const nx = rightStick.axisX / mag;
+      const ny = rightStick.axisY / mag;
+      const aimDist = Math.max(160, Math.hypot(player.aimOffsetX || 0, player.aimOffsetY || 0));
+      player.aimOffsetX = nx * aimDist;
+      player.aimOffsetY = ny * aimDist;
+      player.aimAngle = Math.atan2(ny, nx);
+      player.isAiming = true;
+    } else if (!rightStick.active && isMeleeActiveOrEquipped) {
       if (leftStick.active && Math.abs(leftStick.axisX) > 0.1) {
         player.facing = leftStick.axisX > 0 ? 1 : -1;
       }
       const aimDist = Math.max(120, Math.abs(player.aimOffsetX || 160));
       player.aimOffsetX = (player.facing || 1) * aimDist;
       player.aimOffsetY = 0;
-    } else if (!rightStick.active && (!player.isShooting && !player.isAiming)) {
-      if (player.facing === 1 && player.aimOffsetX < 0) {
-        player.aimOffsetX = Math.abs(player.aimOffsetX);
-      } else if (player.facing === -1 && player.aimOffsetX > 0) {
-        player.aimOffsetX = -Math.abs(player.aimOffsetX);
-      }
+      player.aimAngle = (player.facing < 0) ? Math.PI : 0;
+    } else if (!rightStick.active && (!player.isShooting && !player.isAiming && !(player.shootPoseTimer > 0))) {
+      const aimDist = Math.max(160, Math.hypot(player.aimOffsetX || 0, player.aimOffsetY || 0));
+      player.aimOffsetY = (Math.abs(player.aimOffsetY || 0) < 0.5) ? 0 : (player.aimOffsetY * 0.80);
+      player.aimOffsetX = (player.facing < 0 ? -1 : 1) * Math.sqrt(Math.max(100, aimDist * aimDist - player.aimOffsetY * player.aimOffsetY));
+      player.aimAngle = Math.atan2(player.aimOffsetY, player.aimOffsetX);
     }
 
     player.aimX = hipX + player.aimOffsetX;
