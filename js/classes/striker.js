@@ -339,7 +339,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
         rb.touchAirDashReady = true;
       } else if (rb.touchAirDashReady && stickMag >= 0.55) {
         // Nowe, świadome wychylenie ze środka na zewnątrz w zadanym kierunku!
-        const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50;
+        const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50;
         if ((player.jetFuel || 0) >= fuelCost) {
           player.jetFuel = Math.max(0, player.jetFuel - fuelCost);
           const nx = stickX / stickMag;
@@ -368,7 +368,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
             const FULL_CHARGE = 460;
             if (holdMs >= CHARGE_DELAY) {
               const rawRatio = Math.min(1.0, (holdMs - CHARGE_DELAY) / FULL_CHARGE);
-              const maxFuelRatio = Math.min(1.0, Math.max(0.1, (player.jetFuel || 0) / ((player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50)));
+              const maxFuelRatio = Math.min(1.0, Math.max(0.1, (player.jetFuel || 0) / ((player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50)));
               rb.touchChargeRatio = Math.min(rawRatio, maxFuelRatio);
               rb.touchChargePower = 0.35 + 0.65 * rb.touchChargeRatio;
             } else {
@@ -393,7 +393,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
 
           if (stickY <= -0.50) {
             // Celowo naładowany wyskok dashem w górę:
-            const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50 * power;
+            const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50 * power;
             player.jetFuel = Math.max(0, player.jetFuel - fuelCost);
             player.onGround = false;
             player.isJumping = true;
@@ -449,7 +449,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
         const holdMs = now - rb.keyChargeStartTime;
         const FULL_CHARGE = 450;
         const rawRatio = Math.min(1.0, holdMs / FULL_CHARGE);
-        const maxFuelRatio = Math.min(1.0, Math.max(0.1, (player.jetFuel || 0) / ((player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50)));
+        const maxFuelRatio = Math.min(1.0, Math.max(0.1, (player.jetFuel || 0) / ((player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50)));
         rb.keyChargeRatio = Math.min(rawRatio, maxFuelRatio);
         rb.keyChargePower = 0.35 + 0.65 * rb.keyChargeRatio;
       }
@@ -496,7 +496,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
           nx = 1.0; ny = 0;
         }
 
-        const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50 * power;
+        const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50 * power;
         if ((player.jetFuel || 0) >= fuelCost) {
           player.jetFuel = Math.max(0, player.jetFuel - fuelCost);
           triggerStrikerAirDash(player, nx, ny, power);
@@ -510,7 +510,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
           if (dirLeft) { nx = -0.707; ny = -0.707; }
           else if (dirRight) { nx = 0.707; ny = -0.707; }
 
-          const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50 * power;
+          const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50 * power;
           if ((player.jetFuel || 0) >= fuelCost) {
             player.jetFuel = Math.max(0, player.jetFuel - fuelCost);
             player.onGround = false;
@@ -657,7 +657,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
     }
 
     if (reqAirX !== 0 || reqAirY !== 0) {
-      const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50;
+      const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50;
       if ((player.jetFuel || 0) >= fuelCost) {
         player.jetFuel = Math.max(0, player.jetFuel - fuelCost);
         triggerStrikerAirDash(player, reqAirX, reqAirY, 1.0);
@@ -716,7 +716,7 @@ export function updateStrikerBootsInput(player, keys, leftStick, gamepadState) {
           const dt = now - (rb.lastGroundUpFlickTime || 0);
           if (dt > 0 && dt <= FLICK_WINDOW_MS) {
             rb.lastGroundUpFlickTime = 0;
-            const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 125) * 0.50;
+            const fuelCost = (player.jetMax || CONFIG.JETPACK_MAX_FUEL || 144) * 0.50;
             if ((player.jetFuel || 0) >= fuelCost) {
               player.jetFuel = Math.max(0, player.jetFuel - fuelCost);
               player.onGround = false;

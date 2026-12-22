@@ -282,6 +282,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     ? Math.min(1, p.turboIntensity)
     : 0;
   const isTurbo = !p.isRolling && (!!p.isTurboFlying || turboInt > 0.05);
+  const isTurboLed = !p.isRolling && (!!p.isTurboFlying || turboInt > 0.15);
   const isFiring = !p.isRolling && (!!p.isJetpacking || isJuking || isTurbo);
   const nozzleAngle = Math.PI / 2 + (rf?.nozzleAngleOffset || 0);
   const plumePower = (isJuking || isTurbo) ? Math.max(1.2, p.jetpackPower || 1.2) : (p.jetpackPower || 1.0);
@@ -294,7 +295,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
   const flamePal = getJetpackFlamePalette(flameCol);
   const themeColor = flamePal.base;
 
-  const maxJet = p.jetMax || 125;
+  const maxJet = p.jetMax || 144;
   const curJet = Math.max(0, p.jetFuel ?? 0);
   const jetRatio = Math.max(0, Math.min(1, curJet / maxJet));
 
@@ -304,7 +305,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
   const blinkLow = !isLowFuel || (Math.floor(timeNow / 150) % 2 === 0);
 
   const getSegmentColor = (idx) => {
-    if (isTurbo) return idx >= 2 ? '#7ef9ff' : '#00e5ff';
+    if (isTurboLed) return idx >= 2 ? '#7ef9ff' : '#00e5ff';
     if (idx === 0) return isLowFuel ? '#ef4444' : (jetRatio < 0.35 ? '#f59e0b' : themeColor);
     if (idx === 1) return (jetRatio < 0.50 ? '#f59e0b' : themeColor);
     return themeColor;

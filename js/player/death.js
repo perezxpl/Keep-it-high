@@ -719,7 +719,7 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
       }
       player.facing = player.isBot ? -1 : 1;
     }
-    const baseJetMax = player.currentClass?.stats?.jetMax || player.jetMax || 125;
+    const baseJetMax = player.currentClass?.stats?.jetMax || player.jetMax || 144;
     player.jetMax = baseJetMax;
     player.jetFuel = baseJetMax;
     resetCharacterPoseToStanding(player, { facing: player.facing, onGround: true });

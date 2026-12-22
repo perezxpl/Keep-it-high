@@ -13,22 +13,27 @@ import { playSound } from '../audio/index.js';
 import { triggerSquash, PLAYER_FEEDBACK_CONFIG } from './feedback.js';
 
 export const TURBO_FLIGHT_CONFIG = Object.freeze({
-  BASE_MAX_FUEL: 125,
+  BASE_MAX_FUEL: 144,
   MIN_ENGAGE_FUEL_RATIO: 0.08,
   INTENSITY_RAMP_UP: 1 / 7,
   INTENSITY_RAMP_DOWN: 1 / 6,
   PC_SHIFT_HOLD_MS: 150,
   BASE_FUEL_BURN_PER_FRAME: 0.70,
-  FUEL_BURN_MULT: 2.15,
-  HORIZ_SPEED_MULT: 1.62,
-  HORIZ_LERP_RATE: 0.26,
-  COUNTER_LERP_RATE: 0.38,
+  FUEL_BURN_PER_FRAME: 1.48,
+  FUEL_BURN_MULT: Number((1.48 / 0.70).toFixed(4)),
+  HORIZ_SPEED_MULT: 1.85,
+  HORIZ_LERP_RATE: 0.33,
+  COUNTER_LERP_RATE: 0.46,
   AIR_GLIDE_DECAY: 0.975,
-  LIFT_MULT: 1.30,
-  MAX_CLIMB_VY_UP: -7.8,
-  MAX_CLIMB_VY_NEUTRAL: -7.2,
-  FALL_ARREST_MULT: 1.65,
-  DOWN_AXIS_THRESHOLD: 0.20,
+  LIFT_MULT: 1.75,
+  IGNITION_FRAMES: 5,
+  IGNITION_LIFT_MULT: 1.35,
+  IGNITION_COOLDOWN_FRAMES: 18,
+  MAX_CLIMB_VY_UP: -10.8,
+  MAX_CLIMB_VY_NEUTRAL: -9.6,
+  CLIMB_CAP_LERP: 0.65,
+  FALL_ARREST_MULT: 1.40,
+  DOWN_AXIS_THRESHOLD: 0.45,
   MAX_DIVE_VY: 2.4,
   TORSO_LEAN_RAD: 0.262,
   TURBO_PARTICLE_COLORS: Object.freeze(['#ffffff', '#7ef9ff', '#00b7ff', '#38bdf8'])
@@ -46,6 +51,8 @@ export function resetTurboFlightState(p) {
   p.isTurboFlying = false;
   p.turboIntensity = 0;
   p.turboFlightHold = false;
+  p.turboIgnitionTimer = 0;
+  p.turboIgnitionCooldown = 0;
 }
 
 export function canUseTurboFlight(p) {
@@ -105,6 +112,10 @@ export function syncTurboFlightLifecycle(p, dtScale = 1) {
     return;
   }
 
+  if ((p.turboIgnitionCooldown || 0) > 0) {
+    p.turboIgnitionCooldown = Math.max(0, p.turboIgnitionCooldown - scale);
+  }
+
   if (!p.isTurboFlying && (p.turboIntensity || 0) > 0) {
     const next = Math.max(0, (p.turboIntensity || 0) - TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_DOWN * scale);
     p.turboIntensity = next < 0.005 ? 0 : next;
@@ -158,6 +169,10 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
 
   const nozzlePre = getJetpackNozzlePos(p);
   if (!wasTurbo) {
+    if (!((p.turboIgnitionCooldown || 0) > 0)) {
+      p.turboIgnitionTimer = TURBO_FLIGHT_CONFIG.IGNITION_FRAMES;
+      p.turboIgnitionCooldown = TURBO_FLIGHT_CONFIG.IGNITION_COOLDOWN_FRAMES;
+    }
     triggerSquash(p, PLAYER_FEEDBACK_CONFIG.JETPACK_IGNITE_STRETCH);
     spawnJetpackSparks(
       nozzlePre.x,
@@ -174,6 +189,10 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
     const cx = p.x + (p.w || 24) * 0.5;
     const cy = p.y + (p.h || 70) * 0.5;
     playSound('rocket_boots_dash', { x: cx, y: cy, pitch: 1.56, gainScale: 0.36, cooldownMs: 260 });
+  }
+
+  if ((p.turboIgnitionCooldown || 0) > 0 && wasTurbo) {
+    p.turboIgnitionCooldown = Math.max(0, p.turboIgnitionCooldown - scale);
   }
 
   rf.wasJetpacking = true;
@@ -218,11 +237,16 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   } else {
     const isUp = inputAxisY < -0.15;
     const maxClimbVy = isUp ? TURBO_FLIGHT_CONFIG.MAX_CLIMB_VY_UP : TURBO_FLIGHT_CONFIG.MAX_CLIMB_VY_NEUTRAL;
-    const fallArrestMult = (p.vy > 1.2) ? TURBO_FLIGHT_CONFIG.FALL_ARREST_MULT : 1.0;
+    const fallArrestMult = (p.vy > 0) ? TURBO_FLIGHT_CONFIG.FALL_ARREST_MULT : 1.0;
+    const ignitionMult = ((p.turboIgnitionTimer || 0) > 0) ? TURBO_FLIGHT_CONFIG.IGNITION_LIFT_MULT : 1.0;
 
-    p.vy -= turboLift * fallArrestMult * scale;
-    if (p.vy < maxClimbVy) {
-      p.vy += (maxClimbVy - p.vy) * Math.min(1, 0.26 * scale);
+    p.vy -= turboLift * fallArrestMult * ignitionMult * scale;
+    if ((p.turboIgnitionTimer || 0) > 0) {
+      p.turboIgnitionTimer = Math.max(0, p.turboIgnitionTimer - scale);
+    }
+    const preGravCap = maxClimbVy - grav;
+    if (p.vy < preGravCap) {
+      p.vy += (preGravCap - p.vy) * Math.min(1, TURBO_FLIGHT_CONFIG.CLIMB_CAP_LERP * scale);
     }
     if (p.y <= dynamicCeilingY && p.vy < 0) {
       p.vy = 0;
@@ -278,7 +302,7 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
     if (p.vy < 0) p.vy = 0;
   }
 
-  const burn = TURBO_FLIGHT_CONFIG.BASE_FUEL_BURN_PER_FRAME * TURBO_FLIGHT_CONFIG.FUEL_BURN_MULT * scale;
+  const burn = TURBO_FLIGHT_CONFIG.FUEL_BURN_PER_FRAME * scale;
   p.jetFuel = Math.max(0, curFuel - burn);
   if (p.jetFuel <= 0) {
     p.jetFuel = 0;

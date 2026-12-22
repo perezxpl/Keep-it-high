@@ -215,7 +215,7 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
 
   let wantsJetpack = false;
   let hoverMode = false;
-  const jetMax = botTarget.jetMax || 125;
+  const jetMax = botTarget.jetMax || 144;
   const curFuel = botTarget.jetFuel || 0;
   const hasFuelReserve = curFuel > jetMax * 0.28;
   const feetY = botTarget.y + (botTarget.h || 70);

@@ -305,7 +305,7 @@ export function updateMobileControlStates(player, lStick = leftStick, bCluster =
       ? 'KICK'
       : (pockets.action.gestureState === 'HOLDING_TURBO' ? 'TURBO' : 'DASH');
     pockets.action.cooldownRatio = rf ? Math.max(0, Math.min(1, (rf.jukeCooldown || 0) / RAPTOR_JUKE_COOLDOWN)) : 0;
-    const minTurboFuel = (player.jetMax || 125) * 0.08;
+    const minTurboFuel = (player.jetMax || 144) * 0.08;
     pockets.action.disabled = pockets.action.gestureState === 'HOLDING_TURBO'
       ? Boolean(!player.isTurboFlying && (player.jetFuel || 0) < minTurboFuel)
       : Boolean((rf && (rf.jukeCooldown > 0 || rf.jukeTimer > 0)) || (player.jetFuel || 0) < RAPTOR_JUKE_FUEL_COST);

@@ -376,8 +376,8 @@ export function createBotInstance(index = 0, isActive = undefined) {
 
     isJetpacking: false,
     jetpackPower: 0,
-    jetFuel: botClass?.stats?.jetMax || 125,
-    jetMax: botClass?.stats?.jetMax || 125,
+    jetFuel: botClass?.stats?.jetMax || 144,
+    jetMax: botClass?.stats?.jetMax || 144,
 
     difficulty: getBotDifficulty(),
     decisionTimer: 0,
@@ -791,7 +791,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   );
 
   // Priorytety maszyny stanow: RECOVER > EVADE_HAZARD > UNSTUCK > LOOT > ENGAGE/FLANK > PATROL
-  const jetMax = botTarget.jetMax || 125;
+  const jetMax = botTarget.jetMax || 144;
   const curFuel = botTarget.jetFuel || 0;
   const isAirborne = botTarget.isJumping || !botTarget.onGround;
   const safeUnderFeet = isAirborne ? getWalkableSurfaceBelow(botCenterX, feetY + 8, currentArenaId) : 0;

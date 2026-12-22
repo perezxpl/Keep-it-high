@@ -186,7 +186,7 @@ export function resetCombatantMatchState(entity, options = {}) {
   const baseMaxHp = entity.currentClass?.stats?.maxHp || entity.currentClass?.stats?.hp || 100;
   entity.maxHp = baseMaxHp;
   entity.hp = baseMaxHp;
-  const baseJetMax = entity.currentClass?.stats?.jetMax || entity.jetMax || 125;
+  const baseJetMax = entity.currentClass?.stats?.jetMax || entity.jetMax || 144;
   entity.jetMax = baseJetMax;
   entity.jetFuel = baseJetMax;
 

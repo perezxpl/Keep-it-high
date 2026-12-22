@@ -263,7 +263,7 @@ console.log('--- TEST 2: Pelna wysokosc zwykłego wyskoku (v0=9.8) dla gracza i 
     assert.strictEqual(gp.equipment.rocketBoots, false, `${gender}: rocketBoots domyslnie wylaczone`);
   }
 
-  assert.strictEqual(StrikerClass.stats.jetMax, 125, 'Zasobnik jetpacka bazowego profilu musi wynosic 125 (+25%)');
+  assert.strictEqual(StrikerClass.stats.jetMax, 144, 'Zasobnik jetpacka bazowego profilu musi wynosic 144 (+25% -> +15%)');
   assert.strictEqual(CONFIG.GRAVITY, 0.38, 'Grawitacja nie moze byc zmieniona');
   console.log('PASS: Zwykly wyskok ma polowe wysokosci dla obu plci i botow, jetpack bez zmian.');
 }
