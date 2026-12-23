@@ -75,6 +75,8 @@ const { resolveBasePoseTargets } = await import('../js/player/renderer/poseTarge
 const { smoothAndFinalizePose } = await import('../js/player/renderer/poseSolver.js');
 const { JETPACK_NOZZLE_CONFIG, computeJetpackNozzleGeometry, getJetpackNozzlePos } = await import('../js/player/limbs/equipment.js');
 const { computeJetpackPlumeMetrics, drawJetpackThrustPlume, getJetpackFlamePalette } = await import('../js/player/jetpack.js');
+const { ARENA_PLATFORMS } = await import('../js/obstacles/state.js');
+const { checkPlayerPlatformLanding } = await import('../js/obstacles/playerPhysics.js');
 
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -521,4 +523,86 @@ function makeFlyer(overrides = {}) {
   assert.ok(equipSrc.includes('turboInt > 0.15') && equipSrc.includes('#7ef9ff') && equipSrc.includes('#00e5ff'));
 }
 
-console.log('[PASS] test-turbo-flight: lot 360 deg (8 kierunkow + neutral), przechylenie Iron Mana (+1/-1), glowa, wyprostowana dysza i zwarty plomien Beziera, blokada strzalu, paliwo 144, brak HUD i audyt GPU OK.');
+// 8. Benchmark porownawczy: Swobodny spadek vs Nurkowanie Turbo (dirY = +1) + brak hamowania + kolizja z cienka platforma
+{
+  const startY = 100;
+  const freefallP = makeFlyer({ y: startY, vx: 0, vy: 0, jetFuel: 144 });
+  const turboDiveP = makeFlyer({ y: startY, vx: 0, vy: 0, jetFuel: 144 });
+  const checkpoints = [15, 30, 50];
+
+  assert.ok(
+    TURBO_FLIGHT_CONFIG.TURBO_MAX_DIVE_VY >= 20.5 && TURBO_FLIGHT_CONFIG.TURBO_MAX_DIVE_VY <= 24.0,
+    `TURBO_MAX_DIVE_VY (${TURBO_FLIGHT_CONFIG.TURBO_MAX_DIVE_VY}) musi miescic sie w bezpiecznym zakresie [20.5, 24.0]`
+  );
+
+  for (let f = 1; f <= 50; f++) {
+    // Swobodny spadek grawitacyjny (jak w player/index.js + clamp [-28, 28] w playerPhysics.js)
+    freefallP.vy = Math.min(28, freefallP.vy + CONFIG.GRAVITY);
+    freefallP.y += freefallP.vy;
+
+    // Nurkowanie Turbo w dol (dirY = +1)
+    updateRaptorFlightTimers(turboDiveP);
+    const active = updatePlayerTurboFlight(turboDiveP, {
+      turboHoldActive: true,
+      leftStick: { active: true, axisX: 0, axisY: 1 }
+    });
+    assert.equal(active, true, `Klatka ${f}: Turbo nurkowanie musi byc aktywne`);
+    turboDiveP.vy = Math.min(28, turboDiveP.vy + CONFIG.GRAVITY);
+    turboDiveP.y += turboDiveP.vy;
+
+    if (checkpoints.includes(f)) {
+      const freeDist = freefallP.y - startY;
+      const turboDist = turboDiveP.y - startY;
+      assert.ok(
+        turboDist > freeDist * 1.4,
+        `Klatka ${f}: dystans Turbo (${turboDist.toFixed(1)}px) musi byc wyraznie wiekszy niz swobodny spadek (${freeDist.toFixed(1)}px)`
+      );
+      assert.ok(
+        turboDiveP.vy > freefallP.vy,
+        `Klatka ${f}: predkosc Turbo (${turboDiveP.vy.toFixed(2)}) musi byc wieksza niz swobodny spadek (${freefallP.vy.toFixed(2)})`
+      );
+    }
+  }
+  assert.ok(
+    turboDiveP.vy >= 22.5 && turboDiveP.vy <= 24.0,
+    `Predkosc koncowa nurkowania Turbo (${turboDiveP.vy.toFixed(2)}) musi byc w [22.5, 24.0] px/kl.`
+  );
+
+  // Odpalenie Turbo w trakcie szybkiego spadania (vy = 16 oraz vy = 25) - ZAKAZ hamowania w gore
+  const midFallP = makeFlyer({ y: 200, vx: 0, vy: 16.0, jetFuel: 144 });
+  for (let f = 1; f <= 10; f++) {
+    updatePlayerTurboFlight(midFallP, { turboHoldActive: true, leftStick: { active: true, axisX: 0, axisY: 1 } });
+    midFallP.vy += CONFIG.GRAVITY;
+    assert.ok(midFallP.vy >= 16.0, `Klatka ${f}: Turbo w dol nie moze hamowac spadania z vy=16 (bylo: ${midFallP.vy.toFixed(2)})`);
+  }
+  assert.ok(midFallP.vy >= 22.5, `Nurkowanie z vy=16 powinno rozpedzic sie do >= 22.5 (bylo: ${midFallP.vy.toFixed(2)})`);
+
+  const fastFallP = makeFlyer({ y: 200, vx: 0, vy: 25.0, jetFuel: 144 });
+  updatePlayerTurboFlight(fastFallP, { turboHoldActive: true, leftStick: { active: true, axisX: 0, axisY: 1 } });
+  fastFallP.vy += CONFIG.GRAVITY;
+  assert.ok(fastFallP.vy >= 24.99 && fastFallP.vy <= 28.0, `Turbo w dol przy vy=25 nie moze hamowac w gore (bylo: ${fastFallP.vy.toFixed(2)})`);
+
+  const diagFallP = makeFlyer({ y: 200, vx: 5.0, vy: 18.0, jetFuel: 144 });
+  updatePlayerTurboFlight(diagFallP, { turboHoldActive: true, leftStick: { active: true, axisX: Math.SQRT1_2, axisY: Math.SQRT1_2 } });
+  diagFallP.vy += CONFIG.GRAVITY;
+  assert.ok(diagFallP.vy >= 18.0, `Skosne nurkowanie SE przy vy=18 nie moze hamowac spadku w gore (bylo: ${diagFallP.vy.toFixed(2)})`);
+
+  // Bezpieczenstwo kolizji z cienka platforma (12px) przy maksymalnej predkosci nurkowania Turbo
+  const savedPlatforms = ARENA_PLATFORMS.slice();
+  try {
+    ARENA_PLATFORMS.length = 0;
+    const thinPlat = { id: 'test_thin_dive_plat', x: 400, y: 600, w: 300, h: 12, thickness: 12, solid: true, isPlatform: true };
+    ARENA_PLATFORMS.push(thinPlat);
+
+    const diveLandP = makeFlyer({ x: 520, y: 600 - 72 - 10, w: 26, h: 72, vx: 0, vy: TURBO_FLIGHT_CONFIG.TURBO_MAX_DIVE_VY, jetFuel: 144 });
+    diveLandP.y += diveLandP.vy;
+    checkPlayerPlatformLanding(diveLandP, 1200);
+    assert.equal(diveLandP.onGround, true, 'Nurkowanie Turbo 23.5 px/kl. musi bezpiecznie wyladowac na cienkiej platformie 12px bez tunelowania');
+    assert.equal(diveLandP.y + diveLandP.h, thinPlat.y, 'Stopy po wyladowaniu na cienkiej platformie musza stac dokladnie na thinPlat.y');
+  } finally {
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push(...savedPlatforms);
+  }
+}
+
+console.log('[PASS] test-turbo-flight: lot 360 deg (8 kierunkow + neutral), nurkowanie Turbo > swobodny spadek (15/30/50 kl. + brak hamowania + kolizja), przechylenie Iron Mana (+1/-1), glowa, wyprostowana dysza i zwarty plomien Beziera, blokada strzalu, paliwo 144, brak HUD i audyt GPU OK.');

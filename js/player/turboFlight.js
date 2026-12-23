@@ -25,6 +25,11 @@ export const TURBO_FLIGHT_CONFIG = Object.freeze({
   FUEL_BURN_PER_FRAME: 1.48,
   FUEL_BURN_MULT: Number((1.48 / 0.70).toFixed(4)),
   TURBO_MAX_SPEED: 13.6,
+  TURBO_MAX_DIVE_VY: 23.5,
+  DIVE_SPEED_BONUS: 9.9,
+  DIVE_HORIZ_BONUS: 3.2,
+  DIVE_ACCEL_LERP_RATE: 0.34,
+  DIVE_NO_BRAKE_DIR_Y: 0.15,
   TURBO_MIN_STICK_SCALE: 0.65,
   TURBO_NEUTRAL_CLIMB_SPEED: 10.6,
   INPUT_DEADZONE: 0.14,
@@ -320,6 +325,7 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   let dirX = 0;
   let dirY = -1;
   let nextVy = p.vy;
+  let gravCancel = 1.0;
 
   if (inputMag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
     dirX = inX / inputMag;
@@ -329,8 +335,20 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
     const speedScale = TURBO_FLIGHT_CONFIG.TURBO_MIN_STICK_SCALE + (1 - TURBO_FLIGHT_CONFIG.TURBO_MIN_STICK_SCALE) * stickFrac;
     const targetSpeed = TURBO_FLIGHT_CONFIG.TURBO_MAX_SPEED * speedScale * ignSpeedBoost;
 
-    const targetVx = dirX * targetSpeed;
-    const targetVy = dirY * targetSpeed;
+    const isDiving = dirY > 0;
+    const targetVx = isDiving
+      ? dirX * (TURBO_FLIGHT_CONFIG.TURBO_MAX_SPEED + TURBO_FLIGHT_CONFIG.DIVE_HORIZ_BONUS * dirY) * speedScale * ignSpeedBoost
+      : dirX * targetSpeed;
+    let targetVy;
+    if (isDiving) {
+      // Smoothly disable gravity cancellation as dirY -> 1 so gravity assists the dive thrust
+      gravCancel = Math.max(0, 1 - dirY);
+      const diveBonus = TURBO_FLIGHT_CONFIG.DIVE_SPEED_BONUS * dirY;
+      const rawDiveVy = dirY * (TURBO_FLIGHT_CONFIG.TURBO_MAX_SPEED + diveBonus) * speedScale;
+      targetVy = Math.min(TURBO_FLIGHT_CONFIG.TURBO_MAX_DIVE_VY, rawDiveVy);
+    } else {
+      targetVy = dirY * targetSpeed;
+    }
 
     const curSpeed = Math.hypot(p.vx, p.vy);
     const velDot = p.vx * dirX + p.vy * dirY;
@@ -339,9 +357,18 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
 
     const baseRate = isCounter ? TURBO_FLIGHT_CONFIG.COUNTER_LERP_RATE : TURBO_FLIGHT_CONFIG.ACCEL_LERP_RATE;
     const lerpRate = Math.min(1, baseRate * ignLerpBoost * scale);
+    const diveBaseRate = isCounter
+      ? TURBO_FLIGHT_CONFIG.COUNTER_LERP_RATE
+      : (TURBO_FLIGHT_CONFIG.ACCEL_LERP_RATE + (TURBO_FLIGHT_CONFIG.DIVE_ACCEL_LERP_RATE - TURBO_FLIGHT_CONFIG.ACCEL_LERP_RATE) * Math.max(0, dirY));
+    const lerpRateY = isDiving ? Math.min(1, diveBaseRate * ignLerpBoost * scale) : lerpRate;
 
     p.vx += (targetVx - p.vx) * lerpRate;
-    nextVy = p.vy + (targetVy - p.vy) * lerpRate;
+    if (dirY > TURBO_FLIGHT_CONFIG.DIVE_NO_BRAKE_DIR_Y && p.vy > targetVy) {
+      // Never brake an existing fast fall upward when diving; keep momentum and accelerate toward TURBO_MAX_DIVE_VY
+      nextVy = p.vy;
+    } else {
+      nextVy = p.vy + (targetVy - p.vy) * lerpRateY;
+    }
 
     // Auto-orient character along horizontal flight direction (no backwards Iron Man flight)
     if (dirX > 0.15) p.facing = 1;
@@ -364,20 +391,34 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
     nextVy = 0;
   }
 
-  // Neutralize CONFIG.GRAVITY applied later in player/index.js so post-gravity velocity hits nextVy exactly
-  p.vy = (p.y <= dynamicCeilingY && nextVy === 0) ? 0 : (nextVy - grav * scale);
+  // Directional gravity compensation:
+  // dirY <= 0: full cancel (gravCancel = 1) so horizontal/upward flight stays exact.
+  // dirY > 0: gravCancel = 1 - dirY so gravity assists dive thrust up to safe dive cap (never braking existing fall).
+  const gravStep = grav * scale;
+  let postGravVy = nextVy + (1 - gravCancel) * gravStep;
+  if (dirY > 0) {
+    const dirDiveCap = Math.min(
+      TURBO_FLIGHT_CONFIG.TURBO_MAX_DIVE_VY,
+      dirY * (TURBO_FLIGHT_CONFIG.TURBO_MAX_SPEED + TURBO_FLIGHT_CONFIG.DIVE_SPEED_BONUS * dirY)
+    );
+    const safeDiveCap = Math.max(dirDiveCap, p.vy > 0 ? Math.min(27.5, p.vy) : 0);
+    if (postGravVy > safeDiveCap) {
+      postGravVy = safeDiveCap;
+    }
+  }
+  p.vy = (p.y <= dynamicCeilingY && nextVy === 0) ? 0 : (postGravVy - gravStep);
   p.airVx = p.vx;
   p.turboDirX = dirX;
   p.turboDirY = dirY;
 
   // Smooth full-body Iron Man orientation angle (0 = straight up, +PI/2 = right, -PI/2 = left)
-  const postSpeed = Math.hypot(p.vx, nextVy);
+  const postSpeed = Math.hypot(p.vx, postGravVy);
   let aimAngleX = dirX;
   let aimAngleY = dirY;
   if (postSpeed > 0.5) {
     const velWeight = Math.min(1, postSpeed / 5.5);
     const vnx = p.vx / postSpeed;
-    const vny = nextVy / postSpeed;
+    const vny = postGravVy / postSpeed;
     aimAngleX = dirX * (1 - velWeight) + vnx * velWeight;
     aimAngleY = dirY * (1 - velWeight) + vny * velWeight;
   }
@@ -424,7 +465,7 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
       5,
       TURBO_FLIGHT_CONFIG.TURBO_PARTICLE_COLORS,
       p.vx,
-      nextVy,
+      postGravVy,
       nozzle.angle,
       null,
       true
