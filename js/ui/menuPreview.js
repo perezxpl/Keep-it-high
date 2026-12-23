@@ -158,7 +158,7 @@ export function renderMenuHeroPreviewFrame(ui = menuPreviewState.uiRef) {
   const botExtent = 8;
   const worldSpanW = leftExtent + rightExtent;
   const worldSpanH = topExtent + botExtent;
-  const heroScale = Math.max(0.55, Math.min(1.68, availW / worldSpanW, availH / worldSpanH));
+  const heroScale = Math.max(0.65, Math.min(2.45, availW / worldSpanW, availH / worldSpanH));
 
   const pivotX = (cssW * 0.5) + ((leftExtent - rightExtent) * 0.5) * heroScale;
   const floorY = (cssH * 0.5) + ((topExtent - botExtent) * 0.5) * heroScale;

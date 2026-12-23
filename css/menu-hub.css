@@ -243,8 +243,9 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 152px;
-  height: 164px;
+  width: 240px;
+  height: 260px;
+  max-height: calc(100dvh - 184px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -902,8 +903,9 @@
 
   .menu-hero-preview-card {
     top: calc(100% + 6px);
-    width: 104px;
-    height: 114px;
+    width: 156px;
+    height: 168px;
+    max-height: calc(100dvh - 132px);
   }
 
   #menu-main-view .hub-hero-play-btn {
@@ -1080,14 +1082,16 @@
   }
 
   .menu-hero-preview-card {
-    width: 92px;
-    height: 100px;
+    width: 138px;
+    height: 150px;
+    max-height: calc(100dvh - 128px);
   }
 }
 
 @media (max-height: 340px) {
   .menu-hero-preview-card {
-    width: 82px;
-    height: 88px;
+    width: 118px;
+    height: 126px;
+    max-height: calc(100dvh - 118px);
   }
 }
