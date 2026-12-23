@@ -120,12 +120,101 @@ export function getJetpackFlamePalette(color = '#00e5ff') {
   }
 }
 
+const _plumeMetricsOut = {
+  plumeLen: 19.0,
+  mouthW: 6.0,
+  turboInt: 0,
+  isBoost: false,
+  isJukeBoost: false
+};
+
 /**
- * Renderuje wielowarstwowy naddźwiękowy strumień ognia/plazmy z dyszy:
- * - wielostopniowy płaszcz gazowy o kształcie naddźwiękowej fali rozprężnej
- * - diamenty uderzeniowe Macha (Shock Diamonds) pulsujące w osi ciągu
- * - biały jaskrawy rdzeń plazmowy (Hot Core Needle)
- * - radialna poświata i addytywny blask (Bloom Glow)
+ * Wylicza zwarte wymiary strumienia odrzutowego (dlugosc i szerokosc u wylotu)
+ * dla zwyklego lotu, zrywu i Turbo bez alokacji co klatke.
+ */
+export function computeJetpackPlumeMetrics(nozzleWidth = 5.0, power = 1.0, options = null, jitter = 0, out = null) {
+  const dst = out || _plumeMetricsOut;
+  const opts = options || {};
+  const pwr = Math.max(0.28, Math.min(1.3, power));
+  const isBoost = !!opts.boost;
+  const isJukeBoost = !!opts.jukeBoost;
+  const isDynamicRaptor = !!opts.dynamicRaptor;
+  const turboInt = (typeof opts.turboIntensity === 'number' && opts.turboIntensity > 0)
+    ? Math.min(1, opts.turboIntensity)
+    : 0;
+
+  let plumeLen;
+  if (typeof opts.length === 'number') {
+    plumeLen = opts.length * (0.88 + pwr * 0.22 + jitter * 0.08);
+  } else if (isDynamicRaptor) {
+    let normalLen;
+    if (pwr <= 0.45) {
+      const hoverT = Math.max(0, (pwr - 0.28) / 0.17);
+      normalLen = 9.5 + hoverT * 2.0;
+    } else {
+      const climbT = Math.min(1.0, (pwr - 0.45) / 0.55);
+      normalLen = 11.5 + climbT * 7.5;
+    }
+
+    if (turboInt > 0.01) {
+      // Zwarte Turbo: ~1.32x zwyklego lotu (~25.2 px), moc nadrabiana szerokoscia i blaskiem
+      const turboTarget = 25.0 + Math.max(0, Math.min(1.2, (pwr - 1.0) * 1.0));
+      const baseRef = isJukeBoost ? Math.max(normalLen, 24.0) : normalLen;
+      plumeLen = baseRef + (turboTarget - baseRef) * turboInt + jitter * (1.05 + turboInt * 0.45);
+    } else if (isJukeBoost) {
+      plumeLen = 26.5 + Math.min(2.8, pwr * 2.1) + jitter * 1.35;
+    } else if (isBoost) {
+      plumeLen = 22.0 + Math.min(2.4, pwr * 1.8) + jitter * 1.2;
+    } else {
+      plumeLen = normalLen + jitter * (pwr <= 0.45 ? 0.65 : 1.05);
+    }
+  } else {
+    plumeLen = 12.5 * (0.88 + pwr * 0.22 + jitter * 0.08);
+    if (turboInt > 0.01) {
+      plumeLen *= (1.0 + turboInt * 0.32);
+    }
+  }
+
+  const widthBoost = (isBoost && turboInt <= 0.01) ? 1.04 : 0.94;
+  const turboWidthScale = 1.0 + turboInt * 0.34;
+  const mouthW = Math.max(nozzleWidth * widthBoost * turboWidthScale, 3.6);
+
+  dst.plumeLen = plumeLen;
+  dst.mouthW = mouthW;
+  dst.turboInt = turboInt;
+  dst.isBoost = isBoost;
+  dst.isJukeBoost = isJukeBoost;
+  return dst;
+}
+
+function traceOrganicPlumePath(ctx, hasBezier, baseHalfW, bulgeHalfW, len, tipX, asymL, asymR) {
+  ctx.beginPath();
+  ctx.moveTo(-baseHalfW, 0);
+  if (hasBezier) {
+    ctx.bezierCurveTo(
+      -bulgeHalfW * asymL, len * 0.24,
+      -bulgeHalfW * 0.50 * asymL + tipX * 0.42, len * 0.68,
+      tipX, len
+    );
+    ctx.bezierCurveTo(
+      bulgeHalfW * 0.50 * asymR + tipX * 0.42, len * 0.68,
+      bulgeHalfW * asymR, len * 0.24,
+      baseHalfW, 0
+    );
+  } else {
+    ctx.quadraticCurveTo(-bulgeHalfW * asymL, len * 0.40, tipX, len);
+    ctx.quadraticCurveTo(bulgeHalfW * asymR, len * 0.40, baseHalfW, 0);
+  }
+  ctx.quadraticCurveTo(0, -1.1, -baseHalfW, 0);
+  ctx.closePath();
+}
+
+/**
+ * Renderuje wielowarstwowy, swietlisty strumien odrzutowy z dyszy:
+ * - miekka poswiata addytywna ('lighter') bez shadowBlur i gradientow
+ * - 3 wspolosiowe warstwy organicznych krzywych Beziera (otoczka, goracy plaszcz, rdzen)
+ * - zar w kielichu dyszy (nozzle throat glow)
+ * - wewnetrzne romby Macha (shock diamonds) i deterministyczne mikro-iskry (zero alokacji)
  */
 export function drawJetpackThrustPlume(
   ctx,
@@ -141,189 +230,283 @@ export function drawJetpackThrustPlume(
   const pwr = Math.max(0.28, Math.min(1.3, power));
   const pal = palette || getJetpackFlamePalette('#00e5ff');
   const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-
   const timeSec = now * 0.001;
-  const jitter = (Math.sin(timeSec * 48.0) * 0.5 + Math.cos(timeSec * 73.0) * 0.5);
 
-  const isBoost = !!options.boost;
-  const isJukeBoost = !!options.jukeBoost;
   const isDynamicRaptor = !!options.dynamicRaptor;
-  const turboInt = (typeof options.turboIntensity === 'number' && options.turboIntensity > 0)
+  const useCustomPalette = !!options.preservePalette || !isDynamicRaptor;
+  const turboIntRaw = (typeof options.turboIntensity === 'number' && options.turboIntensity > 0)
     ? Math.min(1, options.turboIntensity)
     : 0;
 
-  let plumeLen;
-  if (typeof options.length === 'number') {
-    plumeLen = options.length * (0.88 + pwr * 0.25 + jitter * 0.10);
-  } else if (isDynamicRaptor) {
-    if (isJukeBoost) {
-      plumeLen = (42.0 + Math.min(6.0, pwr * 4.5)) + jitter * 2.4;
-    } else if (isBoost) {
-      plumeLen = (34.0 + Math.min(6.0, pwr * 4.5)) + jitter * 2.2;
-    } else if (pwr <= 0.45) {
-      const hoverT = Math.max(0, (pwr - 0.28) / 0.17);
-      plumeLen = 13.0 + hoverT * 2.2 + jitter * 0.9;
-    } else {
-      const climbT = Math.min(1.0, (pwr - 0.45) / 0.55);
-      plumeLen = 16.0 + climbT * 11.0 + jitter * 1.5;
-    }
-  } else {
-    plumeLen = 14.0 * (0.88 + pwr * 0.25 + jitter * 0.10);
-  }
-  if (turboInt > 0.01) {
-    plumeLen *= (1.0 + turboInt * 0.85);
-  }
+  const freqScale = 1.0 + turboIntRaw * 0.58;
+  const t1 = timeSec * (34.0 * freqScale);
+  const t2 = timeSec * (57.0 * freqScale);
+  const t3 = timeSec * (89.0 * freqScale);
+  const jitter = Math.sin(t1) * 0.45 + Math.cos(t2) * 0.35 + Math.sin(t3) * 0.20;
+  const widthPulse = Math.cos(t1 * 0.85) * 0.5 + Math.sin(t2 * 1.15) * 0.5;
 
-  const mouthW = Math.max(nozzleWidth * (isBoost ? 1.05 : 0.90) * (1.0 + turboInt * 0.16), 3.6);
+  const metrics = computeJetpackPlumeMetrics(nozzleWidth, pwr, options, jitter);
+  const plumeLen = metrics.plumeLen;
+  const mouthW = metrics.mouthW;
+  const turboInt = metrics.turboInt;
+  const isBoost = metrics.isBoost;
+  const halfW = mouthW * 0.5;
+  const normalMix = Math.max(0, 1.0 - turboInt);
+
+  const tipBendNorm = (typeof options.tipBend === 'number' && Number.isFinite(options.tipBend))
+    ? Math.max(-1, Math.min(1, options.tipBend))
+    : 0;
+  const dragTipX = tipBendNorm * Math.min(3.0, plumeLen * 0.085);
+
+  const swayOuter = (Math.sin(t1 * 0.72) * 0.6 + Math.cos(t2 * 0.91) * 0.4) * (halfW * 0.26);
+  const swayMid = (Math.sin(t1 * 0.72 + 1.35) * 0.55 + Math.cos(t2 * 0.91 + 0.9) * 0.45) * (halfW * 0.16);
+  const swayCore = (Math.sin(t1 * 0.88 + 2.5) * 0.5 + Math.cos(t3 * 0.65) * 0.5) * (halfW * 0.07);
+  const asymL1 = 1.0 + Math.sin(t1 * 0.95 + 0.4) * 0.09;
+  const asymR1 = 1.0 + Math.cos(t1 * 0.95 + 1.9) * 0.09;
+  const asymL2 = 1.0 + Math.sin(t2 * 0.82 + 1.7) * 0.07;
+  const asymR2 = 1.0 + Math.cos(t2 * 0.82 + 2.9) * 0.07;
+
+  const outerDeepNormal = useCustomPalette ? (pal.deep || pal.base) : '#ff4e0c';
+  const outerWarmNormal = useCustomPalette ? pal.base : '#ff9119';
+  const midNormal = useCustomPalette ? (pal.glow || pal.light) : '#ffd44a';
+  const coreNormal = useCustomPalette ? (pal.light || '#fffcee') : '#fffcee';
+  const throatNormal = useCustomPalette ? (pal.glow || pal.base) : '#ffad33';
+
+  const hasBezier = typeof ctx.bezierCurveTo === 'function';
+  const hasStroke = typeof ctx.stroke === 'function';
+  const prevComposite = ctx.globalCompositeOperation || 'source-over';
+  const prevAlpha = (typeof ctx.globalAlpha === 'number') ? ctx.globalAlpha : 1.0;
 
   ctx.save();
   ctx.translate(originX, originY);
   ctx.rotate(angle - Math.PI / 2);
 
-  const halfW = mouthW * 0.5;
-  const baseMixAlpha = 1.0 - turboInt * 0.85;
+  // 1. Miekka poswiata addytywna ('lighter') wokol gornej czesci strumienia (zero shadowBlur)
+  ctx.globalCompositeOperation = 'lighter';
+  const haloRx = halfW * (1.72 + turboInt * 0.38 + widthPulse * 0.08);
+  const haloRy = plumeLen * (0.50 + turboInt * 0.06);
+  const haloY = plumeLen * 0.30;
 
-  // 1. Zewnetrzny plaszcz gazowy (bez alokacji gradientow co klatke)
-  if (baseMixAlpha > 0.02) {
-    ctx.globalAlpha = (isBoost ? 0.68 : 0.60) * baseMixAlpha;
-    ctx.fillStyle = pal.base;
+  if (normalMix > 0.02) {
+    ctx.globalAlpha = (isBoost ? 0.24 : 0.19) * normalMix;
+    ctx.fillStyle = outerDeepNormal;
     ctx.beginPath();
-    ctx.moveTo(-halfW, 0);
-    ctx.quadraticCurveTo(-halfW * 0.95, plumeLen * 0.48, 0, plumeLen);
-    ctx.quadraticCurveTo(halfW * 0.95, plumeLen * 0.48, halfW, 0);
-    ctx.closePath();
+    ctx.ellipse(dragTipX * 0.25, haloY, haloRx, haloRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = (isBoost ? 0.24 : 0.18) * normalMix;
+    ctx.fillStyle = outerWarmNormal;
+    traceOrganicPlumePath(
+      ctx, hasBezier,
+      halfW * 1.15, halfW * (1.42 + widthPulse * 0.08),
+      plumeLen * 1.05, swayOuter + dragTipX,
+      asymL1, asymR1
+    );
     ctx.fill();
   }
   if (turboInt > 0.01) {
-    ctx.globalAlpha = 0.78 * turboInt;
-    ctx.fillStyle = '#00b7ff';
+    ctx.globalAlpha = 0.28 * turboInt;
+    ctx.fillStyle = '#008cff';
     ctx.beginPath();
-    ctx.moveTo(-halfW, 0);
-    ctx.quadraticCurveTo(-halfW * 0.95, plumeLen * 0.48, 0, plumeLen);
-    ctx.quadraticCurveTo(halfW * 0.95, plumeLen * 0.48, halfW, 0);
-    ctx.closePath();
+    ctx.ellipse(dragTipX * 0.22, haloY, haloRx * 1.08, haloRy * 1.05, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = 0.26 * turboInt;
+    ctx.fillStyle = '#26e0ff';
+    traceOrganicPlumePath(
+      ctx, hasBezier,
+      halfW * 1.18, halfW * (1.46 + widthPulse * 0.10),
+      plumeLen * 1.06, swayOuter * 0.85 + dragTipX,
+      asymL1, asymR1
+    );
     ctx.fill();
   }
 
-  // 2. Srodkowa warstwa blasku
-  const midLen = plumeLen * 0.76;
-  const midW = halfW * 0.78;
-  if (baseMixAlpha > 0.02) {
-    ctx.globalAlpha = (isBoost ? 0.82 : 0.75) * baseMixAlpha;
-    ctx.fillStyle = pal.glow || pal.base;
-    ctx.beginPath();
-    ctx.moveTo(-midW, 0);
-    ctx.quadraticCurveTo(-midW * 0.75, midLen * 0.50, 0, midLen);
-    ctx.quadraticCurveTo(midW * 0.75, midLen * 0.50, midW, 0);
-    ctx.closePath();
+  // 2. Warstwa 1 (zewnetrzna otoczka ognia / plazmy) - pelny kontrast na jasnym i ciemnym tle
+  ctx.globalCompositeOperation = prevComposite;
+  const outerBulge = halfW * (1.22 + widthPulse * 0.08);
+  const outerTipX = swayOuter + dragTipX;
+
+  if (normalMix > 0.02) {
+    ctx.globalAlpha = (isBoost ? 0.82 : 0.76) * normalMix;
+    ctx.fillStyle = outerDeepNormal;
+    traceOrganicPlumePath(ctx, hasBezier, halfW, outerBulge, plumeLen, outerTipX, asymL1, asymR1);
+    ctx.fill();
+
+    ctx.globalAlpha = (isBoost ? 0.78 : 0.72) * normalMix;
+    ctx.fillStyle = outerWarmNormal;
+    traceOrganicPlumePath(
+      ctx, hasBezier,
+      halfW * 0.86, outerBulge * 0.86,
+      plumeLen * 0.90, swayOuter * 0.8 + dragTipX * 0.82,
+      asymL2, asymR2
+    );
     ctx.fill();
   }
   if (turboInt > 0.01) {
-    ctx.globalAlpha = 0.86 * turboInt;
-    ctx.fillStyle = '#7ef9ff';
-    ctx.beginPath();
-    ctx.moveTo(-midW, 0);
-    ctx.quadraticCurveTo(-midW * 0.75, midLen * 0.50, 0, midLen);
-    ctx.quadraticCurveTo(midW * 0.75, midLen * 0.50, midW, 0);
-    ctx.closePath();
+    ctx.globalAlpha = 0.84 * turboInt;
+    ctx.fillStyle = '#008cff';
+    traceOrganicPlumePath(ctx, hasBezier, halfW, outerBulge * 1.04, plumeLen, outerTipX * 0.85, asymL1, asymR1);
+    ctx.fill();
+
+    ctx.globalAlpha = 0.80 * turboInt;
+    ctx.fillStyle = '#26e0ff';
+    traceOrganicPlumePath(
+      ctx, hasBezier,
+      halfW * 0.86, outerBulge * 0.88,
+      plumeLen * 0.90, swayOuter * 0.7 + dragTipX * 0.78,
+      asymL2, asymR2
+    );
     ctx.fill();
   }
 
-  // 3. Wewnetrzny goracy stozek
-  const lightLen = plumeLen * 0.54;
-  const lightW = halfW * 0.56;
-  if (baseMixAlpha > 0.02) {
-    ctx.globalAlpha = 0.88 * baseMixAlpha;
-    ctx.fillStyle = pal.light;
-    ctx.beginPath();
-    ctx.moveTo(-lightW, 0);
-    ctx.lineTo(0, lightLen);
-    ctx.lineTo(lightW, 0);
-    ctx.closePath();
+  // 3. Warstwa 2 (goracy plaszcz srodkowy: ~68% szerokosci, ~78% dlugosci, przesuniety fazowo)
+  const midHalfW = halfW * 0.68;
+  const midBulge = halfW * (0.82 + widthPulse * 0.05);
+  const midLen = plumeLen * 0.78;
+  const midTipX = swayMid + dragTipX * 0.55;
+
+  if (normalMix > 0.02) {
+    ctx.globalAlpha = (isBoost ? 0.92 : 0.86) * normalMix;
+    ctx.fillStyle = midNormal;
+    traceOrganicPlumePath(ctx, hasBezier, midHalfW, midBulge, midLen, midTipX, asymL2, asymR2);
     ctx.fill();
   }
   if (turboInt > 0.01) {
-    ctx.globalAlpha = 0.90 * turboInt;
-    ctx.fillStyle = '#7ef9ff';
-    ctx.beginPath();
-    ctx.moveTo(-lightW, 0);
-    ctx.lineTo(0, lightLen);
-    ctx.lineTo(lightW, 0);
-    ctx.closePath();
+    ctx.globalAlpha = 0.92 * turboInt;
+    ctx.fillStyle = '#9bf8ff';
+    traceOrganicPlumePath(ctx, hasBezier, midHalfW * 1.04, midBulge * 1.06, midLen, midTipX * 0.85, asymL2, asymR2);
     ctx.fill();
   }
 
-  // 4. Biala iglica rdzenia plazmowego
-  const coreLen = plumeLen * (isBoost ? 0.44 : 0.36);
-  const coreW = halfW * 0.34;
-  ctx.globalAlpha = 0.96;
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.moveTo(-coreW, 0);
-  ctx.lineTo(0, coreLen);
-  ctx.lineTo(coreW, 0);
-  ctx.closePath();
+  // 4. Warstwa 3 (bialo-goracy rdzen u nasady: ~42% szerokosci, ~46-52% dlugosci)
+  const coreHalfW = halfW * (0.42 + turboInt * 0.05);
+  const coreBulge = coreHalfW * (1.18 + widthPulse * 0.06);
+  const coreLen = plumeLen * (0.46 + (isBoost ? 0.03 : 0) + turboInt * 0.06);
+  const coreTipX = swayCore + dragTipX * 0.18;
+
+  ctx.globalAlpha = 0.95 + turboInt * 0.04;
+  ctx.fillStyle = turboInt >= 0.45 ? '#f2fdff' : coreNormal;
+  traceOrganicPlumePath(ctx, hasBezier, coreHalfW, coreBulge, coreLen, coreTipX, asymR1, asymL1);
   ctx.fill();
 
-  // 5. Rozblysk u wylotu dyszy podczas zaplonu / Air Juke (bez shadowBlur)
-  if (isBoost) {
-    ctx.globalAlpha = 0.75;
-    ctx.fillStyle = '#ffffff';
+  // 5. Zar w kielichu dyszy (nozzle throat glow) + wewnetrzne romby Macha + mikro-iskry ('lighter')
+  ctx.globalCompositeOperation = 'lighter';
+
+  const throatY = 0.75;
+  const throatRx = halfW * (0.98 + turboInt * 0.16 + widthPulse * 0.04);
+  const throatRy = 1.9 + turboInt * 0.55;
+  if (normalMix > 0.02) {
+    ctx.globalAlpha = 0.58 * normalMix;
+    ctx.fillStyle = throatNormal;
     ctx.beginPath();
-    ctx.ellipse(0, 1.2, halfW * 0.95, 2.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, throatY, throatRx, throatRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (turboInt > 0.01) {
+    ctx.globalAlpha = 0.74 * turboInt;
+    ctx.fillStyle = '#26e0ff';
+    ctx.beginPath();
+    ctx.ellipse(0, throatY, throatRx * 1.08, throatRy * 1.08, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 0.82 + turboInt * 0.14;
+  ctx.fillStyle = turboInt >= 0.45 ? '#f2fdff' : '#fffcee';
+  ctx.beginPath();
+  ctx.ellipse(0, throatY, halfW * 0.58, 1.25 + turboInt * 0.25, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wewnetrzne romby / soczewki Macha (scisle wewnatrz plaszcza, zgrupowane do 2 draw calls)
+  if (plumeLen >= 11.5) {
+    const diamondCount = (turboInt > 0.15 || isBoost) ? 3 : 2;
+    const machPulse = ((timeSec * (8.5 + turboInt * 7.5)) % 1.0) * 0.06;
+    const machGlowCol = turboInt >= 0.35 ? '#9bf8ff' : midNormal;
+    const machCoreCol = turboInt >= 0.35 ? '#f2fdff' : '#fffcee';
+    const machStrength = 0.50 + turboInt * 0.42 + (isBoost ? 0.10 : 0);
+
+    ctx.globalAlpha = Math.min(0.58, 0.46 * machStrength);
+    ctx.fillStyle = machGlowCol;
+    ctx.beginPath();
+    for (let i = 0; i < diamondCount; i++) {
+      const frac = 0.25 + i * 0.21 + machPulse;
+      if (frac >= 0.82) break;
+      const dy = plumeLen * frac;
+      const dx = midTipX * (frac * 0.65);
+      const scaleD = 1.0 - i * 0.26;
+      const dw = Math.min(halfW * 0.40, (1.15 + turboInt * 0.55) * scaleD);
+      const dh = (1.85 + turboInt * 0.65) * scaleD;
+      ctx.moveTo(dx + dw * 1.25, dy);
+      ctx.ellipse(dx, dy, dw * 1.25, dh * 0.85, 0, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.globalAlpha = Math.min(0.88, 0.70 * machStrength);
+    ctx.fillStyle = machCoreCol;
+    ctx.beginPath();
+    for (let i = 0; i < diamondCount; i++) {
+      const frac = 0.25 + i * 0.21 + machPulse;
+      if (frac >= 0.82) break;
+      const dy = plumeLen * frac;
+      const dx = midTipX * (frac * 0.65);
+      const scaleD = 1.0 - i * 0.26;
+      const dw = Math.min(halfW * 0.40, (1.15 + turboInt * 0.55) * scaleD);
+      const dh = (1.85 + turboInt * 0.65) * scaleD;
+      ctx.moveTo(dx, dy - dh);
+      ctx.quadraticCurveTo(dx + dw * 0.85, dy, dx, dy + dh);
+      ctx.quadraticCurveTo(dx - dw * 0.85, dy, dx, dy - dh);
+      ctx.closePath();
+    }
     ctx.fill();
   }
 
-  // 6. Diamenty uderzeniowe Macha (1 w zawisie, 2 przy pelnym ciagu, 3 na dopalaczu)
-  if (plumeLen > 10.0) {
-    const diamondCount = isBoost ? 3 : (plumeLen >= 21.0 ? 2 : 1);
-    ctx.fillStyle = '#ffffff';
-    for (let i = 0; i < diamondCount; i++) {
-      const t = (0.34 + i * 0.22);
-      if (t >= 0.92) break;
-      const diamondY = plumeLen * t + jitter * 0.35;
-      const scaleD = 1.0 - i * 0.22;
-      const dw = (isBoost ? 1.7 : 1.4) * scaleD;
-      const dh = (isBoost ? 2.6 : 2.2) * scaleD;
-      ctx.globalAlpha = Math.max(0.55, 0.95 - i * 0.18);
+  // Deterministyczne mikro-iskry / smugi pedu odrywajace sie z koncowki (zero tablic, 2 zgrupowane sciezki)
+  const sparkCount = (turboInt > 0.15 || isBoost) ? 6 : 4;
+  const sparkSpeed = 3.4 + turboInt * 2.8;
+  const sparkCol = turboInt >= 0.40 ? '#9bf8ff' : midNormal;
+  const sparkHotCol = turboInt >= 0.40 ? '#f2fdff' : '#fffcee';
+
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.globalAlpha = (pass === 0 ? 0.68 : 0.48) + turboInt * 0.16;
+    if (hasStroke) {
+      ctx.strokeStyle = pass === 0 ? sparkHotCol : sparkCol;
+      ctx.lineWidth = pass === 0 ? 1.15 : 0.9;
       ctx.beginPath();
-      ctx.moveTo(0, diamondY - dh);
-      ctx.lineTo(dw, diamondY);
-      ctx.lineTo(0, diamondY + dh);
-      ctx.lineTo(-dw, diamondY);
-      ctx.closePath();
+      for (let i = pass; i < sparkCount; i += 2) {
+        const rawPhase = timeSec * sparkSpeed + i * 0.173;
+        const cycle = Math.floor(rawPhase);
+        const phase = rawPhase - cycle;
+        if (phase > 0.92) continue;
+        const seed = Math.sin(i * 12.9898 + cycle * 7.231);
+        const startFrac = 0.56 + (i & 1) * 0.12;
+        const sy = plumeLen * (startFrac + phase * (0.72 + turboInt * 0.16));
+        const sx = seed * halfW * (0.42 + phase * 0.72) + dragTipX * (0.55 + phase * 0.65);
+        const streakLen = (2.3 + turboInt * 1.4) * (1.0 - phase * 0.72);
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + dragTipX * 0.09 + seed * 0.45, sy + streakLen);
+      }
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = pass === 0 ? sparkHotCol : sparkCol;
+      ctx.beginPath();
+      for (let i = pass; i < sparkCount; i += 2) {
+        const rawPhase = timeSec * sparkSpeed + i * 0.173;
+        const cycle = Math.floor(rawPhase);
+        const phase = rawPhase - cycle;
+        if (phase > 0.92) continue;
+        const seed = Math.sin(i * 12.9898 + cycle * 7.231);
+        const startFrac = 0.56 + (i & 1) * 0.12;
+        const sy = plumeLen * (startFrac + phase * (0.72 + turboInt * 0.16));
+        const sx = seed * halfW * (0.42 + phase * 0.72) + dragTipX * (0.55 + phase * 0.65);
+        const r = Math.max(0.35, (1.0 - phase) * 1.0);
+        ctx.moveTo(sx + r, sy);
+        ctx.ellipse(sx, sy, r * 0.75, r * 1.4, 0, 0, Math.PI * 2);
+      }
       ctx.fill();
     }
   }
 
-  // 7. Pierscienie uderzeniowe i smugi pedu podczas Turbo lotu (zero gradientow/alokacji)
-  if (turboInt > 0.08 && typeof ctx.stroke === 'function') {
-    ctx.strokeStyle = '#7ef9ff';
-    ctx.lineWidth = 1.1;
-    const phase = (timeSec * 14.0) % 1.0;
-    for (let i = 0; i < 3; i++) {
-      const ringT = (0.20 + i * 0.24 + phase * 0.18);
-      if (ringT > 0.94) continue;
-      const ry = plumeLen * ringT;
-      const rx = halfW * (0.95 + ringT * 0.85);
-      ctx.globalAlpha = (1.0 - ringT) * 0.72 * turboInt;
-      ctx.beginPath();
-      ctx.ellipse(0, ry, rx, rx * 0.26, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 0.9;
-    ctx.globalAlpha = 0.55 * turboInt;
-    ctx.beginPath();
-    ctx.moveTo(-halfW * 1.15, plumeLen * 0.16);
-    ctx.lineTo(-halfW * 1.45, plumeLen * 0.62);
-    ctx.moveTo(halfW * 1.15, plumeLen * 0.18);
-    ctx.lineTo(halfW * 1.45, plumeLen * 0.66);
-    ctx.moveTo(0, plumeLen * 0.42);
-    ctx.lineTo(0, plumeLen * 1.08);
-    ctx.stroke();
-  }
-
+  ctx.globalCompositeOperation = prevComposite;
+  ctx.globalAlpha = prevAlpha;
   ctx.restore();
 }
 
@@ -428,12 +611,12 @@ export function drawJetpackPreview(
     drawJetpackThrustPlume(
       ctx,
       nzX + nzW * 0.5,
-      nzY + nzH,
+      nzY + nzH - 1.2,
       nzW,
       Math.PI / 2,
       1.0,
       flamePal,
-      { length: 13.5 }
+      { length: 13.5, preservePalette: true }
     );
   });
 
@@ -574,12 +757,12 @@ export function drawRocketBootsPreview(
   drawJetpackThrustPlume(
     ctx,
     nzX + nzW * 0.5,
-    nzY + nzH,
+    nzY + nzH - 1.0,
     nzW,
-    Math.PI * 0.5 + 0.16,
+    Math.PI * 0.5 + 0.12,
     1.0,
     flamePal,
-    { length: 12.0 }
+    { length: 12.0, preservePalette: true }
   );
 
   ctx.restore();

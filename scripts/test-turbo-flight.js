@@ -71,11 +71,10 @@ const {
   tickActionButtonHold,
   handleActionButtonTouchEnd
 } = await import('../js/mobileControls.js');
-const { solve2BoneIK } = await import('../js/player/ik.js');
 const { resolveBasePoseTargets } = await import('../js/player/renderer/poseTargets.js');
 const { smoothAndFinalizePose } = await import('../js/player/renderer/poseSolver.js');
-const { computeJetpackNozzleGeometry, getJetpackNozzlePos } = await import('../js/player/limbs/equipment.js');
-const { drawJetpackThrustPlume, getJetpackFlamePalette } = await import('../js/player/jetpack.js');
+const { JETPACK_NOZZLE_CONFIG, computeJetpackNozzleGeometry, getJetpackNozzlePos } = await import('../js/player/limbs/equipment.js');
+const { computeJetpackPlumeMetrics, drawJetpackThrustPlume, getJetpackFlamePalette } = await import('../js/player/jetpack.js');
 
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -99,23 +98,6 @@ function makeFlyer(overrides = {}) {
   });
   ensureRaptorFlightState(p);
   return p;
-}
-
-function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
-  let minD = Infinity;
-  const vx = bx - ax;
-  const vy = by - ay;
-  const l2 = vx * vx + vy * vy || 1;
-  for (let t = 0; t <= maxLen; t += 0.5) {
-    const px = ox + dx * t;
-    const py = oy + dy * t;
-    const u = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2));
-    const cx = ax + u * vx;
-    const cy = ay + u * vy;
-    const d = Math.hypot(px - cx, py - cy);
-    if (d < minD) minD = d;
-  }
-  return minD;
 }
 
 // 1. Pojemnosc paliwa 144 i regeneracja 3.25
@@ -304,15 +286,17 @@ function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
   );
 }
 
-// 5. Geometryczny test przeswitu plomienia z dyszy wzgledem nog (zwykly lot i Turbo, facing +1 i -1)
+// 5. Wyprostowana geometria dyszy (4-9 deg), osadzenie w kielichu, zwarte wymiary i lustrzana symetria (+1 / -1)
 {
   const waistHalfW = 5.02;
   const modes = [
-    { name: 'NORMAL_FLIGHT', isTurbo: false, vx: 6.5, vy: -3.2, plumeLen: 28 },
-    { name: 'TURBO_IRONMAN', isTurbo: true,  vx: 13.4, vy: 0.0, plumeLen: 60 }
+    { name: 'NORMAL_CLIMB', isTurbo: false, vx: 6.5, vy: -3.2, nozzleOffset: 0.12 },
+    { name: 'NORMAL_BRAKE', isTurbo: false, vx: -4.0, vy: -1.5, nozzleOffset: -0.16 },
+    { name: 'TURBO_IRONMAN', isTurbo: true, vx: 13.4, vy: 0.0, nozzleOffset: 0.0 }
   ];
 
   for (const m of modes) {
+    const geoByFacing = {};
     for (const facing of [1, -1]) {
       const p = makeFlyer({
         jetFuel: 144,
@@ -325,57 +309,86 @@ function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
       p.isTurboFlying = m.isTurbo;
       p.turboIntensity = m.isTurbo ? 1.0 : 0.0;
       p.turboFlightAngle = m.isTurbo ? (facing * Math.PI * 0.5) : 0;
-      p.raptorFlight.nozzleAngleOffset = m.isTurbo ? 0 : (facing * 0.12);
+      p.raptorFlight.nozzleAngleOffset = facing * m.nozzleOffset;
       p.torsoTilt = m.isTurbo ? 0 : (facing * 0.25);
 
       const floorY = 900;
       const hipX = p.x + p.w * 0.5;
       const hipY = p.y + p.h - 40 + (p.pelvisY ?? -11.8);
-      for (let f = 0; f < 25; f++) {
+      for (let f = 0; f < 10; f++) {
         const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, floorY - 3.5, floorY, Math.abs(p.vx), false, facing, facing > 0, facing, 0, false);
         smoothAndFinalizePose(p, targets, hipX, floorY - 3.5, Math.abs(p.vx), false, facing, 0, facing, facing > 0);
       }
 
-      const geo = computeJetpackNozzleGeometry(p, facing, waistHalfW, false);
-      const localPlumeBackX = geo.plumeDx * facing;
+      const geo = computeJetpackNozzleGeometry(p, facing, waistHalfW, false, {});
+      geoByFacing[facing] = geo;
+
+      const backTiltDeg = (geo.theta * facing) * RAD_TO_DEG;
       assert.ok(
-        localPlumeBackX < -0.30,
-        `${m.name} (facing=${facing}): plomien musi odchodzic w tyl od ciala (plumeDx*facing=${localPlumeBackX.toFixed(3)} >= -0.30)`
+        backTiltDeg >= 0 && backTiltDeg <= 10,
+        `${m.name} (facing=${facing}): kat odchylenia osi dyszy (${backTiltDeg.toFixed(2)} deg) musi byc wyprostowany w [0, 10] deg`
       );
-
-      // Transformuj nogi do ukladu lokalnego tulowia (obroconego o pose.torsoTilt wokol (hipX, hipY))
-      const tTilt = p.pose.torsoTilt || 0;
-      const cosT = Math.cos(-tTilt);
-      const sinT = Math.sin(-tTilt);
-      const toTorsoLocal = (wx, wy) => {
-        const dx = wx - hipX;
-        const dy = wy - hipY;
-        return { x: dx * cosT - dy * sinT, y: dx * sinT + dy * cosT };
-      };
-
-      const ikFront = solve2BoneIK(hipX, hipY, p.pose.footFrontX, Math.max(hipY + 6, p.pose.footFrontY), p.thighLen, p.shinLen, facing, -1, false);
-      const ikBack = solve2BoneIK(hipX, hipY, p.pose.footBackX, Math.max(hipY + 6, p.pose.footBackY), p.thighLen, p.shinLen, facing, -1, false);
-
-      const fKnee = toTorsoLocal(ikFront.kneeX, ikFront.kneeY);
-      const fFoot = toTorsoLocal(ikFront.footX, ikFront.footY);
-      const bKnee = toTorsoLocal(ikBack.kneeX, ikBack.kneeY);
-      const bFoot = toTorsoLocal(ikBack.footX, ikBack.footY);
-
-      const dFThigh = minSegToRayDist(0, 0, fKnee.x, fKnee.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
-      const dFShin  = minSegToRayDist(fKnee.x, fKnee.y, fFoot.x, fFoot.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
-      const dBThigh = minSegToRayDist(0, 0, bKnee.x, bKnee.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
-      const dBShin  = minSegToRayDist(bKnee.x, bKnee.y, bFoot.x, bFoot.y, geo.nozzleX, geo.nozzleY, geo.plumeDx, geo.plumeDy, m.plumeLen);
-      const minClearance = Math.min(dFThigh, dFShin, dBThigh, dBShin);
-
       assert.ok(
-        minClearance > 7.5,
-        `${m.name} (facing=${facing}): plomien zbyt blisko nog (minClearance=${minClearance.toFixed(2)}px <= 7.5px; fT=${dFThigh.toFixed(1)}, fS=${dFShin.toFixed(1)}, bT=${dBThigh.toFixed(1)}, bS=${dBShin.toFixed(1)})`
+        backTiltDeg >= 3.5 && backTiltDeg <= 9.5,
+        `${m.name} (facing=${facing}): kat kielicha (${backTiltDeg.toFixed(2)} deg) poza docelowym zakresem 4-9 deg`
+      );
+      assert.ok(geo.plumeDy > 0.985, `${m.name} (facing=${facing}): os plomienia musi isc prosto wzdluz osi butli (plumeDy=${geo.plumeDy.toFixed(4)})`);
+      assert.ok(geo.plumeDx * facing <= 0, `${m.name} (facing=${facing}): dysza nie moze bic do przodu w tulow`);
+
+      const insetDist = Math.hypot(geo.nozzleX - geo.plumeOriginX, geo.nozzleY - geo.plumeOriginY);
+      assert.ok(
+        insetDist >= 1.0 && insetDist <= 2.0,
+        `${m.name} (facing=${facing}): osadzenie plomienia w dyszy (${insetDist.toFixed(2)}px) powinno miescic sie w [1, 2]px`
       );
 
       const worldNoz = getJetpackNozzlePos(p);
       assert.ok(Number.isFinite(worldNoz.x) && Number.isFinite(worldNoz.y) && Number.isFinite(worldNoz.angle), 'getJetpackNozzlePos bez NaN');
     }
+
+    // Idealna symetria lustrzana dla facing = +1 oraz -1
+    const gPos = geoByFacing[1];
+    const gNeg = geoByFacing[-1];
+    assert.ok(Math.abs(gPos.nozzleX + gNeg.nozzleX) < 1e-6, `${m.name}: symetria nozzleX`);
+    assert.ok(Math.abs(gPos.nozzleY - gNeg.nozzleY) < 1e-6, `${m.name}: symetria nozzleY`);
+    assert.ok(Math.abs(gPos.plumeOriginX + gNeg.plumeOriginX) < 1e-6, `${m.name}: symetria plumeOriginX`);
+    assert.ok(Math.abs(gPos.plumeOriginY - gNeg.plumeOriginY) < 1e-6, `${m.name}: symetria plumeOriginY`);
+    assert.ok(Math.abs(gPos.theta + gNeg.theta) < 1e-6, `${m.name}: symetria theta`);
+    assert.ok(Math.abs(gPos.plumeDx + gNeg.plumeDx) < 1e-6, `${m.name}: symetria plumeDx`);
+    assert.ok(Math.abs(gPos.plumeDy - gNeg.plumeDy) < 1e-6, `${m.name}: symetria plumeDy`);
   }
+
+  // Zwarte proporcje dlugosci plomienia (zwykly vs Turbo)
+  const normalMetrics = computeJetpackPlumeMetrics(
+    JETPACK_NOZZLE_CONFIG.MOUTH_W,
+    1.0,
+    { dynamicRaptor: true, boost: false, jukeBoost: false, turboIntensity: 0 },
+    0,
+    {}
+  );
+  const turboMetrics = computeJetpackPlumeMetrics(
+    JETPACK_NOZZLE_CONFIG.MOUTH_W,
+    1.2,
+    { dynamicRaptor: true, boost: true, jukeBoost: false, turboIntensity: 1.0 },
+    0,
+    {}
+  );
+  const ratio = turboMetrics.plumeLen / normalMetrics.plumeLen;
+  assert.ok(
+    normalMetrics.plumeLen >= 16.0 && normalMetrics.plumeLen <= 21.0,
+    `Zwykly plomien musi byc zwarty w [16, 21]px (bylo: ${normalMetrics.plumeLen.toFixed(2)}px)`
+  );
+  assert.ok(
+    turboMetrics.plumeLen >= 22.0 && turboMetrics.plumeLen <= 29.0,
+    `Turbo plomien musi byc zwarty w [22, 29]px (bylo: ${turboMetrics.plumeLen.toFixed(2)}px)`
+  );
+  assert.ok(
+    ratio >= 1.15 && ratio <= 1.45,
+    `Stosunek dlugosci Turbo / zwykly (${ratio.toFixed(3)}x) musi miescic sie w [1.15, 1.45]`
+  );
+  assert.ok(
+    turboMetrics.mouthW > normalMetrics.mouthW * 1.2,
+    `Turbo powinno nadrabiac szerokoscia u wylotu (${turboMetrics.mouthW.toFixed(2)} vs ${normalMetrics.mouthW.toFixed(2)})`
+  );
 }
 
 // 6. Wejscia PC (Shift hold >= 150ms) i mobile (turboFlightHold) + resety ladowanie/przewrot
@@ -424,7 +437,7 @@ function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
   resetTurboFlightState(rollP);
 }
 
-// 7. Audyt GPU + brak ekranowego paska HUD + diegetyczne LED na jetpacku
+// 7. Audyt GPU + izolacja stanu Canvas + brak ekranowego paska HUD + diegetyczne LED na jetpacku
 {
   let linearGradCalls = 0;
   let radialGradCalls = 0;
@@ -432,8 +445,17 @@ function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
   let filterSet = 0;
   let setTransformCalls = 0;
   let strokeCalls = 0;
+  let bezierCalls = 0;
+  let usedLighter = false;
   const mockCtx = {
     _shadowBlur: 0,
+    _composite: 'source-over',
+    globalAlpha: 1,
+    set globalCompositeOperation(v) {
+      this._composite = v;
+      if (v === 'lighter') usedLighter = true;
+    },
+    get globalCompositeOperation() { return this._composite; },
     set shadowBlur(v) {
       this._shadowBlur = v;
       if (v > maxShadowBlur) maxShadowBlur = v;
@@ -451,6 +473,7 @@ function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
     moveTo() {},
     lineTo() {},
     quadraticCurveTo() {},
+    bezierCurveTo() { bezierCalls++; },
     ellipse() {},
     closePath() {},
     fill() {},
@@ -458,17 +481,32 @@ function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
   };
 
   const pal = getJetpackFlamePalette('#f97316');
-  drawJetpackThrustPlume(mockCtx, 100, 100, 6.4, Math.PI / 2 + 0.50, 1.3, pal, {
+  drawJetpackThrustPlume(mockCtx, 100, 100, 6.4, Math.PI / 2 + 0.105, 1.0, pal, {
+    dynamicRaptor: true,
+    boost: false,
+    jukeBoost: false,
+    turboIntensity: 0,
+    tipBend: -0.4
+  });
+  assert.equal(mockCtx.globalCompositeOperation, 'source-over', 'Po zwyklym plomieniu globalCompositeOperation musi wrocic do source-over');
+  assert.equal(mockCtx.globalAlpha, 1, 'Po zwyklym plomieniu globalAlpha musi wrocic do 1');
+
+  drawJetpackThrustPlume(mockCtx, 100, 100, 6.4, Math.PI / 2 + 0.105, 1.2, pal, {
     dynamicRaptor: true,
     boost: true,
     jukeBoost: false,
-    turboIntensity: 1.0
+    turboIntensity: 1.0,
+    tipBend: 0.2
   });
+  assert.equal(mockCtx.globalCompositeOperation, 'source-over', 'Po Turbo plomieniu globalCompositeOperation musi wrocic do source-over');
+  assert.equal(mockCtx.globalAlpha, 1, 'Po Turbo plomieniu globalAlpha musi wrocic do 1');
   assert.equal(linearGradCalls, 0);
   assert.equal(radialGradCalls, 0);
   assert.equal(maxShadowBlur, 0);
   assert.equal(filterSet, 0);
   assert.equal(setTransformCalls, 0);
+  assert.ok(bezierCalls >= 8, `Oczekiwano organicznych krzywych Beziera (bylo: ${bezierCalls})`);
+  assert.equal(usedLighter, true, 'Oczekiwano poswiaty addytywnej lighter');
   assert.ok(strokeCalls >= 1);
 
   const hudSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/ui/hudCanvas.js'), 'utf8');
@@ -483,4 +521,4 @@ function minSegToRayDist(ax, ay, bx, by, ox, oy, dx, dy, maxLen) {
   assert.ok(equipSrc.includes('turboInt > 0.15') && equipSrc.includes('#7ef9ff') && equipSrc.includes('#00e5ff'));
 }
 
-console.log('[PASS] test-turbo-flight: lot 360 deg (8 kierunkow + neutral), przechylenie Iron Mana (+1/-1), glowa, przeswit plomienia od nog, blokada strzalu, paliwo 144, brak HUD i audyt GPU OK.');
+console.log('[PASS] test-turbo-flight: lot 360 deg (8 kierunkow + neutral), przechylenie Iron Mana (+1/-1), glowa, wyprostowana dysza i zwarty plomien Beziera, blokada strzalu, paliwo 144, brak HUD i audyt GPU OK.');

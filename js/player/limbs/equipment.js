@@ -244,12 +244,14 @@ export const JETPACK_NOZZLE_CONFIG = Object.freeze({
   PACK_H: 20,
   PACK_TOP_Y: -22,
   NOZZLE_LEN: 5.0,
+  PLUME_INSET: 1.5,
   THROAT_W: 4.2,
   MOUTH_W: 6.4,
-  BASE_BACK_TILT_RAD: 0.50,
-  MIN_BACK_TILT_RAD: 0.38,
-  MAX_BACK_TILT_RAD: 0.64,
-  REAR_OFFSET_X: 0.8
+  BASE_BACK_TILT_RAD: 0.105,
+  MIN_BACK_TILT_RAD: 0.07,
+  MAX_BACK_TILT_RAD: 0.155,
+  DYN_GIMBAL_SCALE: 0.22,
+  REAR_OFFSET_X: 0.45
 });
 
 const _nozzleGeomOut = {
@@ -257,6 +259,8 @@ const _nozzleGeomOut = {
   throatY: 0,
   nozzleX: 0,
   nozzleY: 0,
+  plumeOriginX: 0,
+  plumeOriginY: 0,
   theta: 0,
   angle: Math.PI / 2,
   plumeDx: 0,
@@ -265,7 +269,7 @@ const _nozzleGeomOut = {
 
 /**
  * Wylicza w lokalnym ukladzie tulowia (srodek bioder = (0,0), +Y w dol, +facingDir w przod)
- * dokladny punkt wylotu dyszy oraz wektor osi plomienia odchylony wyraznie w tyl od nog.
+ * dokladny punkt wylotu dyszy, osadzenie plomienia w kielichu oraz wyprostowana os dyszy.
  */
 export function computeJetpackNozzleGeometry(p, facingDir = 1, waistHalfW = 5.0, isLookingAway = false, out = null) {
   const dst = out || _nozzleGeomOut;
@@ -277,6 +281,8 @@ export function computeJetpackNozzleGeometry(p, facingDir = 1, waistHalfW = 5.0,
     dst.throatY = JETPACK_NOZZLE_CONFIG.PACK_TOP_Y + 18;
     dst.nozzleX = 0;
     dst.nozzleY = dst.throatY + 4.5;
+    dst.plumeOriginX = 0;
+    dst.plumeOriginY = dst.nozzleY - JETPACK_NOZZLE_CONFIG.PLUME_INSET;
     dst.theta = 0;
     dst.angle = Math.PI / 2;
     dst.plumeDx = 0;
@@ -293,9 +299,9 @@ export function computeJetpackNozzleGeometry(p, facingDir = 1, waistHalfW = 5.0,
   const rawDyn = (p && p.raptorFlight && Number.isFinite(p.raptorFlight.nozzleAngleOffset))
     ? p.raptorFlight.nozzleAngleOffset
     : 0;
-  // W Canvas 2D obrot osi +Y o +theta daje (-sin(theta), cos(theta)),
-  // wiec theta o znaku +fDir kieruje strumien w tyl (-fDir) z dala od ud i lydek.
-  const rawTheta = fDir * JETPACK_NOZZLE_CONFIG.BASE_BACK_TILT_RAD + rawDyn;
+  // W Canvas 2D obrot osi +Y o +theta daje (-sin(theta), cos(theta));
+  // utrzymujemy os wyprostowana wzdluz butli z subtelnym pochyleniem kielicha 4-9 deg.
+  const rawTheta = fDir * JETPACK_NOZZLE_CONFIG.BASE_BACK_TILT_RAD + rawDyn * JETPACK_NOZZLE_CONFIG.DYN_GIMBAL_SCALE;
   const clampedBack = Math.max(
     JETPACK_NOZZLE_CONFIG.MIN_BACK_TILT_RAD,
     Math.min(JETPACK_NOZZLE_CONFIG.MAX_BACK_TILT_RAD, rawTheta * fDir)
@@ -308,6 +314,8 @@ export function computeJetpackNozzleGeometry(p, facingDir = 1, waistHalfW = 5.0,
   dst.throatY = throatY;
   dst.nozzleX = throatX + plumeDx * JETPACK_NOZZLE_CONFIG.NOZZLE_LEN;
   dst.nozzleY = throatY + plumeDy * JETPACK_NOZZLE_CONFIG.NOZZLE_LEN;
+  dst.plumeOriginX = dst.nozzleX - plumeDx * JETPACK_NOZZLE_CONFIG.PLUME_INSET;
+  dst.plumeOriginY = dst.nozzleY - plumeDy * JETPACK_NOZZLE_CONFIG.PLUME_INSET;
   dst.theta = theta;
   dst.angle = Math.PI / 2 + theta;
   dst.plumeDx = plumeDx;
@@ -359,7 +367,7 @@ export function getJetpackNozzlePos(p) {
   };
 }
 
-const _plumeOpts = { dynamicRaptor: true, boost: false, jukeBoost: false, turboIntensity: 0 };
+const _plumeOpts = { dynamicRaptor: true, boost: false, jukeBoost: false, turboIntensity: 0, tipBend: 0 };
 
 /**
  * Rysuje plecak odrzutowy (Jetpack) z paskami, dyszami, plomieniem i 4-segmentowym wskaznikiem paliwa LED
@@ -378,11 +386,12 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
   const isTurbo = !p.isRolling && (!!p.isTurboFlying || turboInt > 0.05);
   const isTurboLed = !p.isRolling && (!!p.isTurboFlying || turboInt > 0.15);
   const isFiring = !p.isRolling && (!!p.isJetpacking || isJuking || isTurbo);
-  const nozzleAngle = Math.PI / 2 + (rf?.nozzleAngleOffset || 0);
+  const nozzleAngle = Math.PI / 2 + (rf?.nozzleAngleOffset || 0) * JETPACK_NOZZLE_CONFIG.DYN_GIMBAL_SCALE;
   const plumePower = (isJuking || isTurbo) ? Math.max(1.2, p.jetpackPower || 1.2) : (p.jetpackPower || 1.0);
   _plumeOpts.boost = isJuking || isIgniting || isTurbo;
   _plumeOpts.jukeBoost = isJuking;
   _plumeOpts.turboIntensity = turboInt;
+  _plumeOpts.tipBend = 0;
   const isHost = (p.team === 'CYAN' || (!p.team && (p.isLocal !== false)));
   const defaultCol = isHost ? '#00e5ff' : '#f97316';
   const flameCol = v.jetpackColor || p.customVisuals?.jetpackColor || defaultCol;
@@ -469,13 +478,10 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
       ctx.stroke();
 
       if (isFiring) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(nzX, nzY + nzH - 1.5, nzW, 2.0);
-
         drawJetpackThrustPlume(
           ctx,
           nzX + nzW * 0.5,
-          nzY + nzH,
+          nzY + nzH - JETPACK_NOZZLE_CONFIG.PLUME_INSET,
           nzW,
           nozzleAngle,
           plumePower,
@@ -614,7 +620,7 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
       }
     }
 
-    // 3. Stozkowa dysza wylotowa (nozzle) odchylona wyraznie w tyl od nog postaci
+    // 3. Stozkowa dysza wylotowa (nozzle) w osi butli plecaka (subtelny kat kielicha 4-9 deg)
     const nzGeo = computeJetpackNozzleGeometry(p, facingDir, waistHalfW, false);
     const nzH = JETPACK_NOZZLE_CONFIG.NOZZLE_LEN;
     const throatW = JETPACK_NOZZLE_CONFIG.THROAT_W;
@@ -642,20 +648,24 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     ctx.moveTo(-mouthW / 2, nzH);
     ctx.lineTo(mouthW / 2, nzH);
     ctx.stroke();
-
-    if (isFiring) {
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(0, nzH, mouthW * 0.42, 1.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
 
     if (isFiring) {
+      const vx = Number.isFinite(p.vx) ? p.vx : 0;
+      const vy = Number.isFinite(p.vy) ? p.vy : 0;
+      const torsoTilt = (p.pose && typeof p.pose.torsoTilt === 'number') ? p.pose.torsoTilt : (p.torsoTilt || 0);
+      let worldPlumeAngle = torsoTilt + nzGeo.angle;
+      if (turboInt > 0.005 && typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
+        const easeOut = turboInt * (2 - turboInt);
+        worldPlumeAngle += p.turboFlightAngle * easeOut;
+      }
+      const airCross = -vx * Math.sin(worldPlumeAngle) + vy * Math.cos(worldPlumeAngle);
+      _plumeOpts.tipBend = Math.max(-1, Math.min(1, airCross / 14.0));
+
       drawJetpackThrustPlume(
         ctx,
-        nzGeo.nozzleX,
-        nzGeo.nozzleY,
+        nzGeo.plumeOriginX,
+        nzGeo.plumeOriginY,
         mouthW,
         nzGeo.angle,
         plumePower,
