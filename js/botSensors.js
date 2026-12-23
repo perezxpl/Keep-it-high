@@ -4,37 +4,14 @@
 // ZERO alokacji obiektow/tablic na klatke w petli AI, obsluga ARENA_1..5
 // =========================================================================
 
-import {
-  arena1AirshipCombatState,
-  VTOL_GUNSHIP_DANGER_ZONE,
-  VTOL_AIRSTRIKE_CONFIG
-} from './arenas/arena1/airshipCombat.js';
-import { ARENA_PLATFORMS, customObstacles, activeArenaId, getPlatformSurfaceY } from './obstacles/state.js';
+import { ARENA_PLATFORMS, activeArenaId, getPlatformSurfaceY } from './obstacles/state.js';
 import { getActiveArena } from './arenas/index.js';
 import { WALKABLE_POLYGON_NY_THRESHOLD, getPolygonEdgeOutwardNormal, getSegmentPolygonIntersection, getActivePolygonPlatforms, getActivePolygonCovers, hasActiveClosedPolygons, getActivePolygonArenaId, refreshActivePolygonCache } from './obstacles/polygonCollision.js';
 import { hasClearLineOfSight, getSegmentAABBIntersection } from './obstacles/raycast.js';
-import { activeProjectiles } from './projectiles/state.js';
-import { killstreakState } from './killstreaks/state.js';
 import { hazardsState } from './hazards/state.js';
-import { pickupState } from './pickup/state.js';
 import { ARENA_2_CONFIG, ACID_SURGE_SYSTEM } from './arenas/arena2/state.js';
 import { ARENA_3_BRIDGE_BLOCKS } from './arenas/arena3/state.js';
-
-const WEAPON_TIER_MAP = {
-  MINIGUN: 6,
-  FLAMETHROWER: 5,
-  RPG7: 5,
-  SNIPER: 4,
-  SHOTGUN: 3,
-  AK47: 3,
-  SAWED_OFF: 2,
-  REVOLVER: 2,
-  GLOCK: 1,
-  KNIFE: 0,
-  MACHETE: 0,
-  AXE: 0,
-  NANO_SABER: 0
-};
+import { arena5State, CELL_SIZE, COLS, BASE_FLOOR_Y } from './arenas/arena5/state.js';
 
 let _a1WalkableLedges = null, _ledgesArenaId = null, _ledgesPolyCount = -1, _lastSyncPlatLen = -1, _lastSyncPlatHead = null;
 function getSyncedPolys() {
@@ -225,6 +202,11 @@ export function ensureBotBrainState(botTarget) {
     edgeDropSurfaceY: Infinity,
     edgeBrakeTimer: 0,
     edgeTurnDir: 0,
+    edgeBounceCount: 0,
+    edgeBounceDir: 0,
+    edgeBounceWindowTimer: 0,
+    edgeCommitDir: 0,
+    edgeCommitTimer: 0,
 
     verticalFlankMode: 'NONE',
     verticalFlankDir: 0,
@@ -232,6 +214,11 @@ export function ensureBotBrainState(botTarget) {
     verticalFlankOriginY: botTarget.y || 1000,
     verticalFlankLockTimer: 0,
     climbThrustActive: false,
+    climbPhase: 'NONE',
+    climbExitX: 0,
+    climbClearY: 0,
+    climbDir: 0,
+    climbPhaseTimer: 0,
 
     gapCrossTimer: 0,
     gapCrossDir: 0,
@@ -243,6 +230,7 @@ export function ensureBotBrainState(botTarget) {
     allySeparateDir: 0,
     patrolTargetX: 2000,
     patrolTargetY: 1850,
+    patrolOffsetX: (((botTarget.botIndex || 0) % 5) - 2) * 85,
 
     stuckAnchorX: botTarget.x || 0,
     stuckAnchorY: botTarget.y || 0,
@@ -252,6 +240,32 @@ export function ensureBotBrainState(botTarget) {
     stuckRepeatCount: 0,
     lastStuckZoneX: 0,
     lastStuckZoneY: 0,
+
+    macroAnchorX: botTarget.x || 0,
+    macroAnchorY: botTarget.y || 0,
+    macroStallFrames: 0,
+    headBonkCount: 0,
+    headBonkWindowTimer: 0,
+    prevVyForBonk: 0,
+    macroDetourTimer: 0,
+    macroDetourDir: 0,
+
+    tacticsMode: 'NONE',
+    coverTimer: 0,
+    coverCooldown: 0,
+    coverTargetX: 0,
+    coverTargetY: 0,
+    coverFacingDir: 1,
+    coverIsLow: false,
+    retreatTimer: 0,
+    retreatTargetX: 0,
+    retreatTargetY: 0,
+
+    hazardEvadeUp: false,
+    sentryThreatActive: false,
+    sentryThreatX: 0,
+    sentryThreatY: 0,
+    sentryThreatRef: null,
 
     facingLockTimer: 0,
     desiredFacing: botTarget.facing || 1,
@@ -264,7 +278,7 @@ export function ensureBotBrainState(botTarget) {
 /**
  * Zwraca wysokosc najblizszej bezpiecznej, chodzonej powierzchni pod (x, feetY) lub null nad przepascia/zagrozeniem.
  */
-export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
+export function getWalkableSurfaceBelow(x, feetY, arenaId = '', allowVines = true) {
   const effectiveId = resolveArenaId(arenaId);
   const polys = getSyncedPolys();
   if (polys.length > 0) {
@@ -301,16 +315,19 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
       : (typeof window !== 'undefined' && Array.isArray(window.ARENA_PLATFORMS) ? window.ARENA_PLATFORMS : []);
     for (let i = 0; i < plats.length; i++) {
       const plat = plats[i];
-      if (!plat || plat.isClosedPolygon || plat.solid === false || plat.isWall || plat.isVine || plat.intact === false) continue;
+      if (!plat || plat.isClosedPolygon || plat.solid === false || plat.isWall || plat.intact === false) continue;
+      if (plat.isVine && !allowVines) continue;
       if (typeof plat.hp === 'number' && plat.hp <= 0) continue;
       const pLeft = plat.x || 0;
       const pWidth = plat.width || plat.w || 0;
-      if (x >= pLeft - 6 && x <= pLeft + pWidth + 6) {
+      const xPad = plat.isVine ? 20 : 6;
+      const upTol = plat.isVine ? 110 : 42;
+      if (x >= pLeft - xPad && x <= pLeft + pWidth + xPad) {
         let pTopY = typeof plat.y === 'number' ? plat.y : 2100;
         if ((plat.isSlope || Array.isArray(plat.surfacePoints)) && typeof getPlatformSurfaceY === 'function') {
           pTopY = getPlatformSurfaceY(plat, x, 3960);
         }
-        if (typeof pTopY === 'number' && !isNaN(pTopY) && pTopY >= feetY - 42 && pTopY < closestTopY && pTopY < 3620) {
+        if (typeof pTopY === 'number' && !isNaN(pTopY) && pTopY >= feetY - upTol && pTopY < closestTopY && pTopY < 3620) {
           closestTopY = pTopY;
         }
       }
@@ -394,11 +411,13 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
     return closestTopY < Infinity ? closestTopY : null;
   }
 
+  const isA5 = isArena5Id(effectiveId);
   let closestTopY = Infinity;
   if (Array.isArray(ARENA_PLATFORMS)) {
     for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
       const plat = ARENA_PLATFORMS[i];
       if (!plat || plat.solid === false || plat.isWall || plat.intact === false) continue;
+      if (isA5 && plat.isA5Block) continue;
       if (x >= plat.x - 10 && x <= plat.x + (plat.w || 0) + 10) {
         if (typeof plat.y === 'number' && plat.y >= feetY - 18 && plat.y < closestTopY) {
           closestTopY = plat.y;
@@ -406,14 +425,27 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '') {
       }
     }
   }
-  if (isArena5Id(effectiveId)) {
-    const a5Floor = (typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number')
-      ? window.arena5State.currentFloorY
-      : 1200;
-    if (x >= 0 && x <= 1600 && a5Floor >= feetY - 12 && a5Floor < closestTopY) {
+  if (isA5) {
+    const a5 = (typeof window !== 'undefined' && window.arena5State) ? window.arena5State : arena5State;
+    if (x >= 0 && x <= COLS * CELL_SIZE && a5 && a5.gridRows && a5.gridRows.size > 0) {
+      const col = Math.max(0, Math.min(COLS - 1, Math.floor(x / CELL_SIZE)));
+      for (const [r, rowData] of a5.gridRows.entries()) {
+        if (!rowData) continue;
+        const cell = rowData[col];
+        if (!cell || cell.hp <= 0 || cell.isFalling) continue;
+        const rowAbove = a5.gridRows.get(r + 1);
+        if (rowAbove && rowAbove[col] && rowAbove[col].hp > 0 && !rowAbove[col].isFalling) continue;
+        const cellTopY = typeof cell.y === 'number' ? cell.y : (BASE_FLOOR_Y - (r + 1) * CELL_SIZE);
+        if (cellTopY >= feetY - 42 && cellTopY < closestTopY) {
+          closestTopY = cellTopY;
+        }
+      }
+    }
+    const a5Floor = (typeof a5?.currentFloorY === 'number') ? a5.currentFloorY : BASE_FLOOR_Y;
+    if (x >= 0 && x <= COLS * CELL_SIZE && a5Floor >= feetY - 12 && a5Floor < closestTopY) {
       closestTopY = a5Floor;
     }
-    return closestTopY < Infinity ? closestTopY : 1200;
+    return closestTopY < Infinity ? closestTopY : BASE_FLOOR_Y;
   }
   return closestTopY < Infinity ? closestTopY : 1000;
 }
@@ -613,8 +645,16 @@ export function checkOverheadClearance(botTarget, targetY, arenaId = '', outBrai
   }
 
   const arenaW = getArenaHorizontalWidth(effectiveId);
-  const rawLeftX = obsMinX - 65;
-  const rawRightX = obsMaxX + 65;
+  const rawLeftWide = obsMinX - 115;
+  const rawRightWide = obsMaxX + 115;
+  const rawLeftNarrow = obsMinX - 65;
+  const rawRightNarrow = obsMaxX + 65;
+  const rawLeftX = (rawLeftWide >= 120 && (!hasPolys || !isPointInsideOtherArena1Mountain(rawLeftWide, botCenterY, obsMountainIdx)))
+    ? rawLeftWide
+    : rawLeftNarrow;
+  const rawRightX = (rawRightWide <= arenaW - 120 && (!hasPolys || !isPointInsideOtherArena1Mountain(rawRightWide, botCenterY, obsMountainIdx)))
+    ? rawRightWide
+    : rawRightNarrow;
   const leftInBounds = rawLeftX >= 120;
   const rightInBounds = rawRightX <= arenaW - 120;
   let leftClear = leftInBounds && (!hasPolys || !isPointInsideOtherArena1Mountain(rawLeftX, botCenterY, obsMountainIdx));
@@ -995,7 +1035,7 @@ export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain =
   return bestX;
 }
 
-function traceArena1Ray(x1, y1, x2, y2) {
+export function traceArena1Ray(x1, y1, x2, y2) {
   const polys = getSyncedPolys();
   const activeCovers = getActivePolygonCovers();
   const rayMinX = Math.min(x1, x2) - 4;
@@ -1167,7 +1207,7 @@ function isSameTeam(a, b) {
   return tA === tB;
 }
 
-function isBotHoldingOverheadCover(botCenterX, feetY, arenaId) {
+export function isBotHoldingOverheadCover(botCenterX, feetY, arenaId) {
   const polys = getSyncedPolys();
   if (polys.length > 0) {
     for (let i = 0; i < polys.length; i++) {
@@ -1187,256 +1227,4 @@ function isBotHoldingOverheadCover(botCenterX, feetY, arenaId) {
     }
   }
   return false;
-}
-
-/**
- * Skanuje zagrozenia (granaty 2.5s, flary #2/#3, VTOL, palace beczki, kwas, suwnice),
- * okazje wysadzenia beczek przy wrogu oraz zrzuty/bronie do przejecia (ZERO alokacji).
- */
-export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY, diffCfg, brain) {
-  if (!botTarget || !brain) return;
-  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
-  const botCenterY = botTarget.y + (botTarget.h || 70) * 0.5;
-  const feetY = botTarget.y + (botTarget.h || 70);
-  const effectiveId = resolveArenaId(arenaId);
-  const isA1 = isArena1Id(effectiveId);
-
-  brain.hazardActive = false;
-  brain.hazardType = null;
-  brain.needsOverheadCover = false;
-  brain.hazardUrgency = 0;
-
-  // 1A. Lecace / tykajace granaty odlamkowe (lont 2.5 s)
-  if (Array.isArray(activeProjectiles)) {
-    for (let i = 0; i < activeProjectiles.length; i++) {
-      const proj = activeProjectiles[i];
-      if (!proj || proj.detonated || proj.state === 'GROUNDED' || typeof proj.fuse !== 'number') continue;
-      const dist = Math.hypot(botCenterX - proj.x, botCenterY - proj.y);
-      if (dist <= 195) {
-        brain.hazardActive = true;
-        brain.hazardType = 'GRENADE';
-        brain.hazardX = proj.x;
-        brain.hazardY = proj.y;
-        brain.hazardRadius = 195;
-        brain.hazardSafeDir = botCenterX >= proj.x ? 1 : -1;
-        brain.hazardUrgency = proj.fuse < 55 ? 2 : 1;
-        break;
-      }
-    }
-  }
-
-  // 1B. Rzucone flary sygnalizacyjne (#2 NALOT oraz #3 DZIALKO VTOL)
-  const flaresList = killstreakState?.activeTacticalFlares;
-  if (!brain.hazardActive && Array.isArray(flaresList)) {
-    for (let i = 0; i < flaresList.length; i++) {
-      const flare = flaresList[i];
-      if (!flare) continue;
-      if (flare.flareType === 'MORTAR_STRIKE') {
-        const dx = Math.abs(botCenterX - flare.x);
-        const dy = Math.abs(botCenterY - flare.y);
-        if (dx < 255 && dy < 320) {
-          brain.hazardActive = true;
-          brain.hazardType = 'FLARE_NALOT';
-          brain.hazardX = flare.x;
-          brain.hazardY = flare.y;
-          brain.hazardRadius = 255;
-          brain.hazardSafeDir = botCenterX >= flare.x ? 1 : -1;
-          brain.hazardUrgency = 2;
-          break;
-        }
-      } else if (flare.flareType === 'GUNSHIP_SUPPORT' && flare.state === 'BURNING') {
-        if (!isSameTeam(botTarget, flare.owner)) {
-          const dist = Math.hypot(botCenterX - flare.x, botCenterY - flare.y);
-          if (dist < 380 && !isBotHoldingOverheadCover(botCenterX, feetY, effectiveId)) {
-            brain.hazardActive = true;
-            brain.hazardType = 'FLARE_VTOL';
-            brain.hazardX = flare.x;
-            brain.hazardY = flare.y;
-            brain.hazardRadius = 380;
-            brain.hazardSafeDir = botCenterX >= flare.x ? 1 : -1;
-            brain.needsOverheadCover = true;
-            brain.hazardUrgency = 1;
-            break;
-          }
-        }
-      }
-    }
-  }
-
-  // 1C. Aktywny nalot lub strefa ognia #3 DZIALKO VTOL na ARENA_1
-  if (!brain.hazardActive && isA1 && arena1AirshipCombatState) {
-    const strike = arena1AirshipCombatState.strike;
-    if (strike && strike.active) {
-      const stripHalf = (VTOL_AIRSTRIKE_CONFIG?.stripHalfWidthPx || 230) + 35;
-      if (Math.abs(botCenterX - strike.targetX) < stripHalf && Math.abs(botCenterY - strike.targetY) < 360) {
-        brain.hazardActive = true;
-        brain.hazardType = 'FLARE_NALOT';
-        brain.hazardX = strike.targetX;
-        brain.hazardY = strike.targetY;
-        brain.hazardRadius = stripHalf;
-        brain.hazardSafeDir = botCenterX >= strike.targetX ? 1 : -1;
-        brain.hazardUrgency = 2;
-      }
-    }
-    const gun = arena1AirshipCombatState.gunship;
-    if (!brain.hazardActive && gun && gun.active && gun.aimPoint && gun.aimPoint.active && !isSameTeam(botTarget, gun.owner)) {
-      const dzRadius = (VTOL_GUNSHIP_DANGER_ZONE?.radius || 86) + 100;
-      const dist = Math.hypot(botCenterX - gun.aimPoint.x, botCenterY - gun.aimPoint.y);
-      if (dist < dzRadius) {
-        brain.hazardActive = true;
-        brain.hazardType = 'VTOL_GUNSHIP';
-        brain.hazardX = gun.aimPoint.x;
-        brain.hazardY = gun.aimPoint.y;
-        brain.hazardRadius = dzRadius;
-        brain.hazardSafeDir = botCenterX >= gun.aimPoint.x ? 1 : -1;
-        brain.needsOverheadCover = true;
-        brain.hazardUrgency = 2;
-      }
-    }
-  }
-
-  // 1D. Aktywne salwy mozdzierzowe (#2 NALOT na A2..5)
-  const mortarList = killstreakState?.activeMortarStrikes;
-  if (!brain.hazardActive && Array.isArray(mortarList)) {
-    for (let i = 0; i < mortarList.length; i++) {
-      const ms = mortarList[i];
-      if (!ms || ms.detonated) continue;
-      const mx = typeof ms.targetX === 'number' ? ms.targetX : ms.x;
-      const my = typeof ms.targetY === 'number' ? ms.targetY : ms.y;
-      if (typeof mx === 'number' && Math.hypot(botCenterX - mx, botCenterY - (my || botCenterY)) < 215) {
-        brain.hazardActive = true;
-        brain.hazardType = 'MORTAR';
-        brain.hazardX = mx;
-        brain.hazardY = my || botCenterY;
-        brain.hazardRadius = 215;
-        brain.hazardSafeDir = botCenterX >= mx ? 1 : -1;
-        brain.hazardUrgency = 2;
-        break;
-      }
-    }
-  }
-
-  // 1E. Palace sie lub uszkodzone beczki wybuchowe + okazja wysadzenia beczki przy wrogu
-  brain.barrelOppActive = false;
-  brain.barrelOppRef = null;
-  const barrels = hazardsState?.barrels;
-  if (Array.isArray(barrels) && barrels.length > 0) {
-    let bestOppDistToEnemy = 150;
-    const enemyX = targetEnemy ? targetEnemy.x + (targetEnemy.w || 24) * 0.5 : 0;
-    const enemyY = targetEnemy ? targetEnemy.y + (targetEnemy.h || 70) * 0.5 : 0;
-
-    for (let i = 0; i < barrels.length; i++) {
-      const b = barrels[i];
-      if (!b || b.isDead) continue;
-      const bx = b.x + (b.w || 26) * 0.5;
-      const by = b.y + (b.h || 38) * 0.5;
-      const rad = (b.typeDef?.radius || 155) + 35;
-      const distBot = Math.hypot(botCenterX - bx, botCenterY - by);
-
-      if (!brain.hazardActive && (b.isExploding || b.fuseTimer > 0 || b.isKicked || b.hp < b.maxHp) && distBot <= rad) {
-        brain.hazardActive = true;
-        brain.hazardType = 'BARREL_FIRE';
-        brain.hazardX = bx;
-        brain.hazardY = by;
-        brain.hazardRadius = rad;
-        brain.hazardSafeDir = botCenterX >= bx ? 1 : -1;
-        brain.hazardUrgency = (b.isExploding || b.fuseTimer > 0) ? 2 : 1;
-      }
-
-      if (targetEnemy && !targetEnemy.isDead && distBot > 195 && distBot < 920 && !b.isExploding && b.hp > 0) {
-        const distEnemy = Math.hypot(enemyX - bx, enemyY - by);
-        if (distEnemy < bestOppDistToEnemy) {
-          const ox = botCenterX;
-          const oy = botTarget.y + 20;
-          const clear = hasActiveClosedPolygons() ? !traceArena1Ray(ox, oy, bx, by) : hasClearLineOfSight(ox, oy, bx, by, groundY);
-          if (clear) {
-            bestOppDistToEnemy = distEnemy;
-            brain.barrelOppActive = true;
-            brain.barrelOppX = bx;
-            brain.barrelOppY = by;
-            brain.barrelOppRef = b;
-          }
-        }
-      }
-    }
-  }
-
-  // 1F. Fala kwasu na ARENA_2 i suwnica na ARENA_5
-  if (!brain.hazardActive && isArena2Id(effectiveId) && ACID_SURGE_SYSTEM) {
-    if ((ACID_SURGE_SYSTEM.state === 'WARNING' || ACID_SURGE_SYSTEM.state === 'RISING' || ACID_SURGE_SYSTEM.state === 'FLOODED') && botTarget.y > 880) {
-      brain.hazardActive = true;
-      brain.hazardType = 'ACID';
-      brain.hazardX = 2000;
-      brain.hazardY = ACID_SURGE_SYSTEM.currentY || 720;
-      brain.hazardRadius = 400;
-      brain.hazardSafeDir = botCenterX < 2000 ? 1 : -1;
-      brain.hazardUrgency = 2;
-    }
-  }
-  if (!brain.hazardActive && isArena5Id(effectiveId) && typeof window !== 'undefined' && window.arena5State?.crane) {
-    const crane = window.arena5State.crane;
-    if ((crane.phase === 'WARNING' || crane.phase === 'FALLING') && crane.shape) {
-      const dropLeft = crane.dropX - 18;
-      const dropRight = crane.dropX + crane.shape.w * 100 + 18;
-      if (botCenterX >= dropLeft && botCenterX <= dropRight) {
-        brain.hazardActive = true;
-        brain.hazardType = 'CRANE';
-        brain.hazardX = (dropLeft + dropRight) * 0.5;
-        brain.hazardY = crane.currentY || 0;
-        brain.hazardRadius = (dropRight - dropLeft) * 0.5;
-        brain.hazardSafeDir = Math.abs(botCenterX - dropLeft) <= Math.abs(botCenterX - dropRight) ? -1 : 1;
-        brain.hazardUrgency = 2;
-      }
-    }
-  }
-
-  // 2. Zrzuty (Care Package) i ulepszenia broni w bezpiecznym zasiegu
-  brain.lootActive = false;
-  brain.lootType = null;
-  brain.lootRef = null;
-  const lootRange = diffCfg?.lootSearchRange || 0;
-  if (!brain.hazardActive && lootRange > 0) {
-    let bestLootDist = lootRange;
-    const carePkgList = killstreakState?.activeCarePackages;
-    if (Array.isArray(carePkgList)) {
-      for (let i = 0; i < carePkgList.length; i++) {
-        const c = carePkgList[i];
-        if (!c || c.isOpen || !c.isGrounded || c.awaitingVtol) continue;
-        const cx = c.x + (c.w || 38) * 0.5;
-        const cy = c.y + (c.h || 34) * 0.5;
-        if (Math.abs(cy - botCenterY) > 260) continue;
-        const d = Math.hypot(cx - botCenterX, cy - botCenterY);
-        if (d < bestLootDist) {
-          bestLootDist = d;
-          brain.lootActive = true;
-          brain.lootType = 'CARE_PACKAGE';
-          brain.lootX = cx;
-          brain.lootY = cy;
-          brain.lootRef = c;
-        }
-      }
-    }
-
-    if (!brain.lootActive && Array.isArray(pickupState?.droppedWeapons)) {
-      const curTier = WEAPON_TIER_MAP[botTarget.currentWeapon?.id || 'AK47'] ?? 2;
-      const distToEnemy = targetEnemy ? Math.hypot((targetEnemy.x + (targetEnemy.w || 24) * 0.5) - botCenterX, (targetEnemy.y + (targetEnemy.h || 70) * 0.5) - botCenterY) : Infinity;
-      for (let i = 0; i < pickupState.droppedWeapons.length; i++) {
-        const dw = pickupState.droppedWeapons[i];
-        if (!dw || !dw.isGrounded || dw.life <= 0) continue;
-        if (dw.weaponId === 'RPG7' && distToEnemy < 200) continue;
-        const tier = WEAPON_TIER_MAP[dw.weaponId] ?? 1;
-        if (tier <= curTier) continue;
-        if (Math.abs(dw.y - feetY) > 220) continue;
-        const d = Math.hypot(dw.x - botCenterX, dw.y - feetY);
-        if (d < bestLootDist) {
-          bestLootDist = d;
-          brain.lootActive = true;
-          brain.lootType = 'WEAPON';
-          brain.lootX = dw.x;
-          brain.lootY = dw.y;
-          brain.lootRef = dw;
-        }
-      }
-    }
-  }
 }

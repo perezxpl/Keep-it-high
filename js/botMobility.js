@@ -67,7 +67,7 @@ export const BOT_MOBILITY_PROFILES = Object.freeze({
     turboMinEngageFuelRatio: 0.55,
     turboExitFuelRatio: 0.28,
     turboRecoverMinFuelRatio: 0.085,
-    turboGapCrossMinFuelRatio: 0.35,
+    turboGapCrossMinFuelRatio: 0.32,
     turboRotateEnabled: true,
     turboRotateMinDist: 560,
     turboRotateStopDist: 240,
@@ -87,7 +87,7 @@ export const BOT_MOBILITY_PROFILES = Object.freeze({
     turboMinEngageFuelRatio: 0.48,
     turboExitFuelRatio: 0.24,
     turboRecoverMinFuelRatio: 0.085,
-    turboGapCrossMinFuelRatio: 0.35,
+    turboGapCrossMinFuelRatio: 0.32,
     turboRotateEnabled: true,
     turboRotateMinDist: 520,
     turboRotateStopDist: 230,
@@ -106,7 +106,7 @@ export function ensureBotMobilityState(botTarget, brain) {
     brain.mobilityInitialized = true;
     brain.mobilityRollCd = 0;
     brain.mobilityJukeCd = 0;
-    brain.mobilityTurboCd = 0;
+    brain.mobilityTurboCd = ((botTarget?.botIndex || 0) * 9) % 22;
     brain.mobilityTurboHoldFrames = 0;
     brain.mobilityLastHp = (typeof botTarget?.hp === 'number') ? botTarget.hp : 100;
     brain.recentDamageTimer = 0;
@@ -183,8 +183,8 @@ export function isRollDirectionSafe(botTarget, rollDir, currentArenaId = '', all
   if (edge === 'ABYSS_CLIFF') return false;
   if (edge === 'DROP_TO_LEDGE' && !allowDropToLedge) return false;
 
-  const surf120 = getWalkableSurfaceBelow(botCenterX + dir * 120, feetY - 12, currentArenaId);
-  const surf185 = getWalkableSurfaceBelow(botCenterX + dir * 185, feetY - 12, currentArenaId);
+  const surf120 = getWalkableSurfaceBelow(botCenterX + dir * 120, feetY - 12, currentArenaId, false);
+  const surf185 = getWalkableSurfaceBelow(botCenterX + dir * 185, feetY - 12, currentArenaId, false);
   const maxDrop = allowDropToLedge ? 520 : 175;
   const ok120 = surf120 !== null && (surf120 - feetY) <= maxDrop;
   const ok185 = surf185 !== null && (surf185 - feetY) <= maxDrop;
@@ -213,7 +213,7 @@ export function tryBotTacticalRoll(botTarget, targetEnemy, bKeys, ctx = {}) {
   const inHazard = (brain.state === 'EVADE_HAZARD');
   if (inHazard) {
     const prefDir = brain.hazardSafeDir ? (brain.hazardSafeDir > 0 ? 1 : -1) : (brain.hazardX > botCenterX ? -1 : 1);
-    const allowDrop = brain.hazardType !== 'ACID';
+    const allowDrop = brain.hazardType !== 'ACID' && brain.hazardType !== 'FIRE';
     if (isRollDirectionSafe(botTarget, prefDir, currentArenaId, allowDrop)) {
       chosenDir = prefDir;
     } else {
@@ -225,6 +225,13 @@ export function tryBotTacticalRoll(botTarget, targetEnemy, bKeys, ctx = {}) {
     }
     if (chosenDir !== 0 && rng() >= profile.rollHazardChance) {
       chosenDir = 0;
+    }
+  } else if (brain.state === 'RETREAT' && profile.turboRotateEnabled && !(brain.backstabReactTimer > 0)) {
+    const awayDir = (typeof brain.retreatTargetX === 'number' && Math.abs(brain.retreatTargetX - botCenterX) > 20)
+      ? (brain.retreatTargetX >= botCenterX ? 1 : -1)
+      : (targetEnemy ? (targetEnemy.x >= botCenterX ? -1 : 1) : (botTarget.facing ? -botTarget.facing : -1));
+    if (isRollDirectionSafe(botTarget, awayDir, currentArenaId, false) && rng() < profile.rollDamageChance) {
+      chosenDir = awayDir;
     }
   } else if (
     brain.recentDamageTimer > 0 &&
@@ -315,6 +322,10 @@ export function tryBotAirJuke(botTarget, targetEnemy, ctx = {}) {
       if (brain.hazardType === 'ACID') {
         dirX = (targetX - botCenterX) || (brain.hazardSafeDir || 1) * 120;
         dirY = -0.7;
+        shouldJuke = true;
+      } else if (brain.hazardType === 'ROCKET' || brain.hazardType === 'FIRE' || brain.hazardType === 'MOLOTOV') {
+        dirX = (brain.hazardSafeDir || 1) * 0.72;
+        dirY = -0.75;
         shouldJuke = true;
       } else {
         const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
@@ -437,6 +448,8 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
     profile.turboRotateEnabled &&
     !brain.overheadBlocked &&
     !brain.edgeCliffAhead &&
+    brain.state !== 'TAKE_COVER' &&
+    brain.climbPhase !== 'EXIT_SHADOW' &&
     (brain.mobilityTurboCd || 0) <= 0 &&
     (brain.borderBounceTimer || 0) <= 0 &&
     botCenterX > 150 &&
@@ -462,6 +475,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
   if (isAirborne && canUseTurboFlight(botTarget)) {
     const isRecover = Boolean(brain.state === 'RECOVER' || brain.rescueActive);
     const isGapCross = Boolean(brain.verticalFlankMode === 'GAP_CROSS' && (brain.gapCrossTimer || 0) > 0 && !brain.overheadBlocked);
+    const isAscendClear = Boolean(brain.climbPhase === 'ASCEND_CLEAR' && !brain.overheadBlocked && botTarget.y > (brain.climbClearY || targetY) + 24);
     const inHazard = (brain.state === 'EVADE_HAZARD');
 
     if (isRecover) {
@@ -510,6 +524,10 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
           vecY = -gapDistX * 0.24;
         }
       }
+    } else if (isAscendClear && fuelRatio >= (wasTurbo ? 0.18 : 0.35)) {
+      wantsTurbo = true;
+      vecX = ((brain.climbDir || 1) * 36) + ((brain.climbExitX || botCenterX) - botCenterX) * 0.25;
+      vecY = -140;
     } else if (inHazard && profile.turboEvadeHazardAir) {
       const hasHazFuel = wasTurbo ? (fuelRatio > 0.16) : (fuelRatio >= 0.30);
       if (hasHazFuel) {
@@ -517,6 +535,16 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
           wantsTurbo = true;
           vecX = targetX - botCenterX;
           vecY = (targetY - 40) - botCenterY;
+        } else if (brain.hazardType === 'ROCKET' || brain.hazardType === 'FIRE' || brain.hazardType === 'MOLOTOV' || brain.hazardType === 'FALLING_BLOCK') {
+          const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
+          const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
+          const hDist = Math.hypot(botCenterX - hx, botCenterY - hy);
+          const closeRadius = Math.max(180, brain.hazardRadius || 180);
+          if (hDist <= closeRadius) {
+            wantsTurbo = true;
+            vecX = (brain.hazardSafeDir || (botCenterX >= hx ? 1 : -1)) * 140;
+            vecY = (brain.hazardType === 'FALLING_BLOCK') ? -24 : -110;
+          }
         } else {
           const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
           const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
@@ -541,9 +569,16 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
           vecY = 0;
         }
       }
+    } else if (brain.state === 'RETREAT' && profile.turboRotateEnabled && !brain.overheadBlocked && fuelRatio >= (wasTurbo ? 0.20 : 0.35)) {
+      wantsTurbo = true;
+      vecX = (brain.retreatTargetX || targetX) - botCenterX;
+      vecY = -48;
+      if (botTarget.x < 140 && vecX < 0) vecX = Math.abs(vecX) || 120;
+      else if (botTarget.x > arenaW - 140 && vecX > 0) vecX = -(Math.abs(vecX) || 120);
     } else if (
       profile.turboRotateEnabled &&
       !brain.overheadBlocked &&
+      brain.climbPhase !== 'EXIT_SHADOW' &&
       brain.verticalFlankMode !== 'DROP_DOWN' &&
       (brain.state === 'FLANK' || brain.state === 'LOOT' || brain.state === 'PATROL')
     ) {

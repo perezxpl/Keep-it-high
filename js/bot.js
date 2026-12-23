@@ -22,6 +22,7 @@ import {
   hasAnyAliveEnemy,
   fillBotModeInputs,
   resolveBotModeObjective,
+  resolveBotClimbAroundTarget,
   updateCornerEscapeAndAllySeparation,
   evaluateArena2AcidEscapeTarget
 } from './botNavigation.js';
@@ -35,7 +36,6 @@ import {
   findCurrentIslandDropTarget,
   findNearestSafeLedge,
   evaluateBotLineOfSight,
-  scanTacticalEnvironment,
   getArenaHorizontalWidth,
   isArena1Id,
   isArena2Id,
@@ -43,6 +43,13 @@ import {
   isArena4Id,
   isArena5Id
 } from './botSensors.js';
+import {
+  scanTacticalEnvironment,
+  tickBotTacticsTimers,
+  evaluateBotSurvivalTactics,
+  handleBotAbyssCliffEdge,
+  updateArena5BotStepJump
+} from './botTactics.js';
 import { START_X } from './config.js';
 import { shootWeapon, updateWeaponState } from './weapons.js';
 import { WEAPONS, getWeaponAmmo, cancelReload } from './weapons/transform.js';
@@ -99,6 +106,7 @@ export const botKeys = {
   right: false,
   up: false,
   down: false,
+  crouch: false,
   space: false
 };
 
@@ -337,7 +345,7 @@ export function createBotInstance(index = 0, isActive = undefined) {
   const botClass = DEFAULT_CLASS || CLASSES.STRIKER;
   const botGender = normalizeGender(profile.gender || (index % 2 === 1 ? 'female' : 'male'));
   const botRole = resolveBotCombatRole(profile.role || profile.classKey);
-  const instanceKeys = (index === 0) ? botKeys : { left: false, right: false, up: false, down: false, space: false };
+  const instanceKeys = (index === 0) ? botKeys : { left: false, right: false, up: false, down: false, crouch: false, space: false };
   const initialName = profile.name || `OPERATOR ${index + 1}`;
   const initialRank = resolveDeterministicBotRank(index, initialName);
 
@@ -381,12 +389,12 @@ export function createBotInstance(index = 0, isActive = undefined) {
     jetMax: botClass?.stats?.jetMax || 144,
 
     difficulty: getBotDifficulty(),
-    decisionTimer: 0,
+    decisionTimer: (index * 7) % 19,
     aimErrorAngle: 0,
     strafeTimer: 0,
     strafeDir: 0,
     chargeTarget: 0.55,
-    idleDecisionTimer: 0,
+    idleDecisionTimer: (index * 11) % 27,
     crouchTimer: 0,
     shootHesitationTimer: 0,
     strikerDashCooldown: 0,
@@ -619,6 +627,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   botTarget.isHolstered = false;
   botTarget.holsterWeight = 0.0;
 
+  bKeys.crouch = false;
   if (!window?.isMenuShowcase && deathmatchState && deathmatchState.active && deathmatchState.matchPhase === 'COUNTDOWN') {
     bKeys.left = false;
     bKeys.right = false;
@@ -724,6 +733,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   if (brain.lastOverhangClearTimer > 0) brain.lastOverhangClearTimer--;
   if (brain.verticalFlankLockTimer > 0) brain.verticalFlankLockTimer--;
   if (brain.gapCrossTimer > 0) brain.gapCrossTimer--;
+  tickBotTacticsTimers(brain);
 
   const hasJetpack = hasJetpackEquipped(botTarget);
   const isEnforcer = false;
@@ -865,6 +875,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
 
   let overheadCheckedThisTick = false;
 
+  let survivalCrouch = false;
   if (shouldRecover) {
     brain.rescueActive = true;
     brain.state = 'RECOVER';
@@ -879,6 +890,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   } else {
     brain.rescueActive = false;
+    const survivalRes = (brain.hazardActive || activeGapCrossFinal)
+      ? null
+      : evaluateBotSurvivalTactics(botTarget, targetEnemy, currentArenaId, groundY, diffCfg, brain);
 
     if (brain.hazardActive && (brain.hazardDelayCounter >= (diffCfg.hazardDelayFrames || 0) || (a2Escape && a2Escape.shouldEscape))) {
       brain.state = 'EVADE_HAZARD';
@@ -890,6 +904,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       } else {
         targetX = botCenterX + (brain.hazardSafeDir || 1) * 260;
         targetY = (brain.hazardType === 'ACID') ? 420 : botTarget.y;
+        if (brain.hazardEvadeUp && botTarget.onGround && !botTarget.isJumping && !brain.overheadBlocked) {
+          bKeys.up = true;
+        }
       }
     } else if (activeGapCrossFinal) {
       brain.state = (targetEnemy && !targetEnemy.isDead) ? 'FLANK' : 'PATROL';
@@ -897,6 +914,13 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       brain.edgeBrakeTimer = 0;
       targetX = brain.gapCrossTargetX;
       targetY = brain.gapCrossTargetY - 56;
+    } else if (survivalRes && survivalRes.active) {
+      brain.state = survivalRes.mode;
+      brain.verticalFlankMode = 'NONE';
+      targetX = survivalRes.targetX;
+      targetY = survivalRes.targetY;
+      survivalCrouch = survivalRes.shouldCrouch;
+      if (survivalRes.facingDir) applyFacingHysteresis(botTarget, survivalRes.facingDir, brain, false);
     } else if (brain.lootActive && (!targetEnemy || distToEnemy > 190 || !brain.hasLos)) {
       brain.state = 'LOOT';
       brain.verticalFlankMode = 'NONE';
@@ -925,30 +949,21 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
         const dyToGoal = goalY - botTarget.y;
 
         if (dyToGoal > 95) {
-          // Cel pietro nizej za sufitem/podloga: idz do bezpiecznej krawedzi i zeskocz na nizsza polke (DROP_DOWN)
           brain.verticalFlankMode = 'DROP_DOWN';
-          if (botTarget.onGround) {
-            targetX = findCurrentIslandDropTarget(botTarget, goalX, goalY, currentArenaId, brain);
-          } else if (botTarget.y < brain.verticalFlankOriginY + 55) {
-            targetX = brain.verticalFlankTargetX;
-          } else {
-            targetX = goalX;
-          }
+          brain.climbPhase = 'NONE';
+          if (botTarget.onGround) targetX = findCurrentIslandDropTarget(botTarget, goalX, goalY, currentArenaId, brain);
+          else if (botTarget.y < brain.verticalFlankOriginY + 55) targetX = brain.verticalFlankTargetX;
+          else targetX = goalX;
           targetY = goalY;
         } else if (dyToGoal < -95) {
-          // Cel pietro wyzej: sprawdz nawis nad glowa, najpierw wyjdz poza obrys skaly, dopiero potem lec w gore
           brain.verticalFlankMode = 'CLIMB_AROUND';
-          checkOverheadClearance(botTarget, goalY, currentArenaId, brain);
-          overheadCheckedThisTick = true;
-          if (brain.overheadBlocked) {
-            targetX = brain.overheadExitX;
-            targetY = botTarget.y;
-          } else {
-            targetX = goalX;
-            targetY = goalY;
-          }
+          const climbRes = resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentArenaId, brain);
+          overheadCheckedThisTick = climbRes.overheadChecked;
+          targetX = climbRes.x;
+          targetY = climbRes.y;
         } else {
           if (brain.verticalFlankMode !== 'GAP_CROSS') brain.verticalFlankMode = 'NONE';
+          if (brain.climbPhase !== 'ASCEND_CLEAR') brain.climbPhase = 'NONE';
           if (brain.memoryTimer > 0) {
             targetX = brain.lastKnownX;
             targetY = brain.lastKnownY;
@@ -962,6 +977,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
         }
       } else {
         brain.state = 'ENGAGE';
+        brain.climbPhase = 'NONE';
         if (brain.verticalFlankMode !== 'GAP_CROSS') brain.verticalFlankMode = 'NONE';
         const wepId = botTarget.currentWeapon?.id || 'AK47';
         if (isEnemyDown) {
@@ -990,27 +1006,20 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
         const dyToObj = objY - botTarget.y;
         if (dyToObj > 95) {
           brain.verticalFlankMode = 'DROP_DOWN';
-          if (botTarget.onGround) {
-            targetX = findCurrentIslandDropTarget(botTarget, objX, objY, currentArenaId, brain);
-          } else if (botTarget.y < brain.verticalFlankOriginY + 55) {
-            targetX = brain.verticalFlankTargetX;
-          } else {
-            targetX = objX;
-          }
+          brain.climbPhase = 'NONE';
+          if (botTarget.onGround) targetX = findCurrentIslandDropTarget(botTarget, objX, objY, currentArenaId, brain);
+          else if (botTarget.y < brain.verticalFlankOriginY + 55) targetX = brain.verticalFlankTargetX;
+          else targetX = objX;
           targetY = objY;
         } else if (dyToObj < -95) {
           brain.verticalFlankMode = 'CLIMB_AROUND';
-          checkOverheadClearance(botTarget, objY, currentArenaId, brain);
-          overheadCheckedThisTick = true;
-          if (brain.overheadBlocked) {
-            targetX = brain.overheadExitX;
-            targetY = botTarget.y;
-          } else {
-            targetX = objX;
-            targetY = objY;
-          }
+          const climbRes = resolveBotClimbAroundTarget(botTarget, objX, objY, currentArenaId, brain);
+          overheadCheckedThisTick = climbRes.overheadChecked;
+          targetX = climbRes.x;
+          targetY = climbRes.y;
         } else {
           brain.verticalFlankMode = 'NONE';
+          brain.climbPhase = 'NONE';
           targetX = objX;
           targetY = objY;
         }
@@ -1039,7 +1048,18 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   botTarget.lastTargetY = targetY;
 
   const diffX = targetX - botCenterX;
-  if (brain.edgeBrakeTimer > 0 && !brain.rescueActive) {
+  if (survivalCrouch) {
+    bKeys.left = false;
+    bKeys.right = false;
+    bKeys.crouch = true;
+    bKeys.down = true;
+    botTarget.crouchHoldTimer = 0;
+    botTarget._crouchStartTime = 0;
+  } else if (brain.edgeCommitTimer > 0 && brain.edgeCommitDir !== 0 && !brain.rescueActive) {
+    bKeys.left = brain.edgeCommitDir < 0;
+    bKeys.right = brain.edgeCommitDir > 0;
+    applyFacingHysteresis(botTarget, brain.edgeCommitDir, brain, false);
+  } else if (brain.edgeBrakeTimer > 0 && !brain.rescueActive) {
     bKeys.left = false;
     bKeys.right = false;
   } else if (brain.unstuckActionTimer <= 0) {
@@ -1057,22 +1077,14 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  if (isA5 && typeof window !== 'undefined' && window.arena5State) {
-    const a5 = window.arena5State;
-    if (a5.recyclerY < 1200 && botTarget.y > a5.recyclerY - 120) {
-      bKeys.up = true;
-    }
-    if (botTarget._jumpAttemptCooldown > 0) botTarget._jumpAttemptCooldown--;
-    if (botTarget.onGround && !botTarget.isJumping && Math.abs(botTarget.vx || 0) < 0.25 && (bKeys.left || bKeys.right) && (!botTarget._jumpAttemptCooldown || botTarget._jumpAttemptCooldown <= 0)) {
-      bKeys.up = true;
-      botTarget._jumpAttemptCooldown = 22;
-    }
+  if (isA5) {
+    updateArena5BotStepJump(botTarget, bKeys, brain);
   }
 
   const isUnderFigure = evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentArenaId, groundY, spawnGrass, brain);
   if (!isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && botTarget.onGround && !botTarget.isJumping) {
     const covMoveDir = bKeys.right ? 1 : (bKeys.left ? -1 : 0);
-    if (covMoveDir !== 0 && shouldBotJumpOverLowCover(botTarget, covMoveDir)) {
+    if (covMoveDir !== 0 && shouldBotJumpOverLowCover(botTarget, covMoveDir, currentArenaId)) {
       bKeys.up = true;
     }
   }
@@ -1106,41 +1118,21 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
           brain.allySeparateTimer > 0 ||
           (brain.state === 'PATROL' && (hasAliveEnemy || brain.tickCounter > 45))
         );
-        const hasCrossFuel = (curFuel >= jetMax * 0.42) || (isEnforcer && botTarget.enforcerBlastCooldown <= 0);
         const isLocalDropDown = !!(
           (brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) &&
           Math.abs(((targetEnemy && !targetEnemy.isDead) ? (targetEnemy.x + (targetEnemy.w || 24) * 0.5) : targetX) - botCenterX) < 420
         );
-        const canCross = !isLocalDropDown && hasCrossIntent && hasCrossFuel && findGapCrossIslandTarget(botTarget, moveDir, currentArenaId, brain);
-        if (canCross) {
-          const crossDist = Math.abs((brain.gapCrossTargetX || botCenterX) - botCenterX);
-          brain.gapCrossTimer = Math.min(75, Math.max(48, Math.round(crossDist / 6.5)));
-          brain.gapCrossDir = moveDir;
-          brain.verticalFlankMode = 'GAP_CROSS';
-          brain.edgeBrakeTimer = 0;
-          targetX = brain.gapCrossTargetX;
-          targetY = brain.gapCrossTargetY - 56;
-          if (isEnforcer && botTarget.enforcerBlastCooldown <= 0) {
-            triggerEnforcerBlastJump(botTarget, moveDir * 0.95, spawnGrass);
-            botTarget.enforcerBlastCooldown = 85;
-          } else {
-            bKeys.up = true;
-          }
-        } else {
-          bKeys.left = false;
-          bKeys.right = false;
-          brain.edgeBrakeTimer = 14;
-          if (brain.verticalFlankMode === 'DROP_DOWN' || brain.verticalFlankMode === 'CLIMB_AROUND' || brain.state === 'FLANK') {
-            brain.verticalFlankDir = -moveDir;
-            brain.verticalFlankLockTimer = 60;
-            brain.flankDir = -moveDir;
-          }
-          if (brain.overheadBlocked || brain.underhangLockTimer > 0 || brain.underhangEscapeDir === moveDir) {
-            brain.underhangEscapeDir = -moveDir;
-            brain.underhangLockTimer = 60;
-          }
-          applyFacingHysteresis(botTarget, -moveDir, brain, false);
-        }
+        const edgeRes = handleBotAbyssCliffEdge(
+          botTarget,
+          bKeys,
+          moveDir,
+          targetX,
+          targetY,
+          { brain, currentArenaId, botCenterX, curFuel, jetMax, isEnforcer, isLocalDropDown, hasCrossIntent, spawnGrass },
+          { findGapCrossIslandTarget, triggerEnforcerBlastJump, applyFacingHysteresis }
+        );
+        targetX = edgeRes.targetX;
+        targetY = edgeRes.targetY;
       }
     } else {
       brain.edgeCliffAhead = false;
@@ -1161,7 +1153,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead) {
+  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch) {
     if (!botTarget.isJumping) {
       if (isEnforcer && botTarget.enforcerBlastCooldown <= 0 && botTarget.onGround) {
         const blastDirX = Math.abs(diffX) > 25 ? (Math.sign(diffX) * 0.9) : (botTarget.facing || 1) * 0.3;

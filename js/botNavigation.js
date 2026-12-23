@@ -12,9 +12,13 @@ import { triggerEnforcerBlastJump } from './classes/enforcer.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/state.js';
 import { killstreakState } from './killstreaks/state.js';
 import { normalizeActiveGameMode } from './gameModes.js';
+import { hazardsState } from './hazards/state.js';
 import {
   getArena1WalkableLedges,
   getArenaHorizontalWidth,
+  getWalkableSurfaceBelow,
+  evaluateLookAheadEdge,
+  checkOverheadClearance,
   isArena1Id,
   isArena2Id,
   isArena3Id,
@@ -271,11 +275,18 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   botTarget._overheadEscapeLockTimer = botTarget._overheadEscapeLockTimer || 0;
   botTarget._overheadEscapeDir = botTarget._overheadEscapeDir || 0;
 
-  // Okno 0.45 s (27 klatek) i prog przemieszczenia < 12 px
+  // Okno 0.45 s (27 klatek) i prog przemieszczenia < 12 px + detektor makro-stagnacji / head-bonk
   const isTryingToMove = !!(bKeys.left || bKeys.right || bKeys.up);
   if (brain) {
     if (brain.unstuckActionTimer > 0) {
       brain.unstuckActionTimer--;
+    }
+    if (brain.headBonkWindowTimer > 0) {
+      brain.headBonkWindowTimer--;
+      if (brain.headBonkWindowTimer <= 0) brain.headBonkCount = 0;
+    }
+    if (brain.macroDetourTimer > 0) {
+      brain.macroDetourTimer--;
     }
     if (isTryingToMove && !botTarget.isCrouching) {
       brain.stuckWindowFrames++;
@@ -289,6 +300,75 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
       brain.stuckAnchorX = botTarget.x;
       brain.stuckAnchorY = botTarget.y;
       brain.stuckWindowFrames = 0;
+    }
+
+    // Wykrycie odbicia glowa o sufit w locie
+    const curVy = botTarget.vy || 0;
+    if ((!botTarget.onGround || botTarget.isJumping) && brain.prevVyForBonk < -1.8 && curVy >= -0.2 && (brain.overheadBlocked || (botTarget._cachedOverheadInfo && botTarget._cachedOverheadInfo.isUnderOverhead))) {
+      brain.headBonkCount = (brain.headBonkCount || 0) + 1;
+      brain.headBonkWindowTimer = 110;
+    }
+    brain.prevVyForBonk = curVy;
+
+    // Makro-postep: jesli bot przez >= 150 kl. nie opuszcza promienia < 130 px przy dalekim celu (> 180 px)
+    const goalDist = (typeof targetX === 'number' && typeof targetY === 'number')
+      ? Math.hypot(targetX - botCenterX, targetY - botTarget.y)
+      : 0;
+    const exemptFromMacro = (
+      (brain.state === 'ENGAGE' && brain.hasLos) ||
+      brain.state === 'TAKE_COVER' ||
+      brain.state === 'RECOVER' ||
+      botTarget.isCrouching
+    );
+    if (!exemptFromMacro && goalDist > 180) {
+      const macroDisp = Math.hypot(botTarget.x - brain.macroAnchorX, botTarget.y - brain.macroAnchorY);
+      if (macroDisp >= 130) {
+        brain.macroAnchorX = botTarget.x;
+        brain.macroAnchorY = botTarget.y;
+        brain.macroStallFrames = 0;
+      } else {
+        brain.macroStallFrames++;
+      }
+    } else {
+      brain.macroAnchorX = botTarget.x;
+      brain.macroAnchorY = botTarget.y;
+      brain.macroStallFrames = 0;
+    }
+
+    if ((brain.macroStallFrames >= 150 || brain.headBonkCount >= 2) && brain.macroDetourTimer <= 0) {
+      const baseDir = brain.climbDir || brain.underhangEscapeDir || brain.verticalFlankDir || (bKeys.right ? 1 : (bKeys.left ? -1 : 1));
+      let flipDir = -baseDir;
+      if (botTarget.x < 180 && flipDir < 0) flipDir = 1;
+      else if (botTarget.x > arenaW - 180 && flipDir > 0) flipDir = -1;
+      brain.macroDetourDir = flipDir;
+      brain.macroDetourTimer = 75;
+      brain.verticalFlankDir = flipDir;
+      brain.verticalFlankLockTimer = 75;
+      brain.underhangEscapeDir = flipDir;
+      brain.underhangLockTimer = 75;
+      brain.flankDir = flipDir;
+      if (brain.climbPhase === 'EXIT_SHADOW' || brain.climbPhase === 'ASCEND_CLEAR') {
+        brain.climbDir = flipDir;
+        brain.climbPhase = 'EXIT_SHADOW';
+        brain.climbPhaseTimer = 75;
+        const obsMinX = brain.overheadObstacleMinX || brain.lastOverhangMinX || botCenterX - 120;
+        const obsMaxX = brain.overheadObstacleMaxX || brain.lastOverhangMaxX || botCenterX + 120;
+        brain.climbExitX = flipDir < 0
+          ? Math.max(120, obsMinX - 120)
+          : Math.min(arenaW - 120, obsMaxX + 120);
+      }
+      brain.macroAnchorX = botTarget.x;
+      brain.macroAnchorY = botTarget.y;
+      brain.macroStallFrames = 0;
+      brain.headBonkCount = 0;
+      brain.headBonkWindowTimer = 0;
+    }
+
+    if (brain.macroDetourTimer > 0 && brain.macroDetourDir !== 0) {
+      bKeys.left = brain.macroDetourDir < 0;
+      bKeys.right = brain.macroDetourDir > 0;
+      if (brain.overheadBlocked) bKeys.up = false;
+      applyFacingHysteresis(botTarget, brain.macroDetourDir, brain, false);
     }
   }
 
@@ -546,9 +626,8 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   return false;
 }
 
-export function shouldBotJumpOverLowCover(botTarget, moveDir) {
+export function shouldBotJumpOverLowCover(botTarget, moveDir, currentArenaId = '') {
   if (!botTarget || !moveDir || !botTarget.onGround || botTarget.isJumping || botTarget.isDead) return false;
-  if (!Array.isArray(ARENA_PLATFORMS) || ARENA_PLATFORMS.length === 0) return false;
   const bw = botTarget.w || 24;
   const bh = botTarget.h || 70;
   const botLeft = botTarget.x;
@@ -556,24 +635,132 @@ export function shouldBotJumpOverLowCover(botTarget, moveDir) {
   const botTop = botTarget.y;
   const feetY = botTop + bh;
 
-  for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
-    const p = ARENA_PLATFORMS[i];
-    if (!p || !p.isCover || p.blocksMovement === false || p.solid === false || p.intact === false || p.oneWay) continue;
-    const pw = p.w ?? p.width ?? 0;
-    const ph = p.h ?? p.height ?? 0;
-    if (pw <= 0 || ph <= 0 || ph > 68) continue;
-    const pLeft = p.x;
-    const pRight = pLeft + pw;
-    const pTop = p.y;
-    const pBottom = pTop + ph;
-    if (feetY <= pTop + 6 || botTop >= pBottom - 4) continue;
-    if (moveDir > 0) {
-      if (pLeft >= botRight - 6 && pLeft <= botRight + 30) return true;
-    } else if (pRight <= botLeft + 6 && pRight >= botLeft - 30) {
-      return true;
+  if (Array.isArray(ARENA_PLATFORMS) && ARENA_PLATFORMS.length > 0) {
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const p = ARENA_PLATFORMS[i];
+      if (!p || !p.isCover || p.blocksMovement === false || p.solid === false || p.intact === false || p.oneWay) continue;
+      const pw = p.w ?? p.width ?? 0;
+      const ph = p.h ?? p.height ?? 0;
+      if (pw <= 0 || ph <= 0 || ph > 68) continue;
+      const pLeft = p.x;
+      const pRight = pLeft + pw;
+      const pTop = p.y;
+      const pBottom = pTop + ph;
+      if (feetY <= pTop + 6 || botTop >= pBottom - 4) continue;
+      if (moveDir > 0) {
+        if (pLeft >= botRight - 6 && pLeft <= botRight + 30) return true;
+      } else if (pRight <= botLeft + 6 && pRight >= botLeft - 30) {
+        return true;
+      }
+    }
+  }
+
+  // Przeskakiwanie fizycznych beczek przed botem (zamiast bezradnego pchania ich na krawedzi)
+  const barrels = hazardsState?.barrels;
+  if (Array.isArray(barrels) && barrels.length > 0 && Math.abs(botTarget.vx || 0) < 0.85) {
+    for (let i = 0; i < barrels.length; i++) {
+      const b = barrels[i];
+      if (!b || b.isDead || b.isExploding || b.fuseTimer > 0) continue;
+      const bW = b.w || 26;
+      const bH = b.h || 38;
+      const bLeft = b.x;
+      const bRight = bLeft + bW;
+      const bTop = b.y;
+      const bBottom = bTop + bH;
+      if (feetY <= bTop + 6 || botTop >= bBottom - 4) continue;
+      const inFront = moveDir > 0
+        ? (bLeft >= botRight - 6 && bLeft <= botRight + 45)
+        : (bRight <= botLeft + 6 && bRight >= botLeft - 45);
+      if (!inFront) continue;
+      const beyondX = moveDir > 0 ? (bRight + 24) : (bLeft - 24);
+      const surfBeyond = getWalkableSurfaceBelow(beyondX, feetY - 10, currentArenaId);
+      if (surfBeyond !== null && evaluateLookAheadEdge(botTarget, moveDir, currentArenaId, null) !== 'ABYSS_CLIFF') {
+        return true;
+      }
     }
   }
   return false;
+}
+
+const _climbTargetScratch = { x: 0, y: 0, overheadChecked: false };
+
+/**
+ * 2-etapowe obejscie nawisu:
+ * - Faza A (EXIT_SHADOW): wyjdz 120 px poza krawedz cienia nawisu bez skakania w sufit
+ * - Faza B (ASCEND_CLEAR): wznies sie w czystym niebie powyzej gornej polki/celu przed powrotem
+ */
+export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentArenaId, brain, outPos = null) {
+  const out = outPos || _climbTargetScratch;
+  out.x = goalX;
+  out.y = goalY;
+  out.overheadChecked = false;
+  if (!botTarget || !brain) return out;
+
+  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const arenaW = getArenaHorizontalWidth(resolveArenaId(currentArenaId));
+  checkOverheadClearance(botTarget, goalY, currentArenaId, brain);
+  out.overheadChecked = true;
+
+  if (brain.climbPhaseTimer > 0) brain.climbPhaseTimer--;
+
+  if (brain.climbPhase === 'EXIT_SHADOW') {
+    const passedExit = brain.climbDir < 0
+      ? (botCenterX <= brain.climbExitX + 18)
+      : (botCenterX >= brain.climbExitX - 18);
+    if ((passedExit && !brain.overheadBlocked) || brain.climbPhaseTimer <= 0) {
+      brain.climbPhase = 'ASCEND_CLEAR';
+      brain.climbPhaseTimer = 75;
+    } else {
+      out.x = brain.climbExitX;
+      out.y = botTarget.y;
+      return out;
+    }
+  }
+
+  if (brain.climbPhase === 'ASCEND_CLEAR') {
+    if (botTarget.y <= brain.climbClearY + 24 || brain.climbPhaseTimer <= 0) {
+      brain.climbPhase = 'NONE';
+      brain.climbPhaseTimer = 0;
+    } else if (brain.overheadBlocked) {
+      brain.climbPhase = 'EXIT_SHADOW';
+      brain.climbPhaseTimer = 95;
+      const dir = brain.climbDir || brain.underhangEscapeDir || 1;
+      brain.climbDir = dir;
+      brain.climbExitX = dir < 0
+        ? Math.max(120, (brain.overheadObstacleMinX || botCenterX - 120) - 120)
+        : Math.min(arenaW - 120, (brain.overheadObstacleMaxX || botCenterX + 120) + 120);
+      out.x = brain.climbExitX;
+      out.y = botTarget.y;
+      return out;
+    } else {
+      out.x = brain.climbExitX;
+      out.y = brain.climbClearY - 40;
+      return out;
+    }
+  }
+
+  if (brain.overheadBlocked && goalY < botTarget.y - 60) {
+    const dir = brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1);
+    const obsMinX = brain.overheadObstacleMinX || (botCenterX - 120);
+    const obsMaxX = brain.overheadObstacleMaxX || (botCenterX + 120);
+    const obsTopY = brain.overheadObstacleTopY || goalY;
+    brain.climbPhase = 'EXIT_SHADOW';
+    brain.climbDir = dir;
+    brain.climbExitX = dir < 0
+      ? Math.max(120, obsMinX - 120)
+      : Math.min(arenaW - 120, obsMaxX + 120);
+    brain.climbClearY = Math.min(goalY, obsTopY - 45);
+    brain.climbPhaseTimer = 95;
+    out.x = brain.climbExitX;
+    out.y = botTarget.y;
+    return out;
+  }
+
+  if (brain.overheadBlocked) {
+    out.x = brain.overheadExitX;
+    out.y = botTarget.y;
+  }
+  return out;
 }
 
 export function shouldBotJetpackAssistStep(botTarget, bKeys, isUnderFigure, isA5) {
@@ -771,31 +958,32 @@ export function updateCornerEscapeAndAllySeparation(botTarget, allCombatants, ta
   }
 
   const inDirectLosFight = !!(targetEnemy && !targetEnemy.isDead && brain.hasLos);
-  if (!inDirectLosFight && !brain.rescueActive && !brain.hazardActive && brain.gapCrossTimer <= 0) {
+  if (!inDirectLosFight && !brain.rescueActive && !brain.hazardActive && brain.gapCrossTimer <= 0 && brain.state !== 'TAKE_COVER') {
     if (brain.allySeparateTimer > 0) {
       brain.allySeparateTimer--;
-    } else if (Array.isArray(allCombatants) && ((brain.tickCounter + (botTarget.botIndex || 0)) % 4 === 0)) {
+    } else if (Array.isArray(allCombatants) && ((brain.tickCounter + (botTarget.botIndex || 0)) % 2 === 0)) {
       for (let i = 0; i < allCombatants.length; i++) {
         const other = allCombatants[i];
         if (!other || other === botTarget || other.isDead || (other.isBot && !other.active)) continue;
         if (!botTarget.team || !other.team || String(botTarget.team).startsWith('FFA_') || botTarget.team !== other.team) continue;
         const dx = botCenterX - (other.x + (other.w || 24) * 0.5);
         const dy = botCenterY - (other.y + (other.h || 70) * 0.5);
-        if (Math.abs(dx) < 36 && Math.abs(dy) < 48) {
+        if (Math.abs(dx) < 95 && Math.abs(dy) < 75) {
           let sepDir = Math.abs(dx) >= 4
             ? (dx > 0 ? 1 : -1)
             : (((botTarget.botIndex || 0) < (other.botIndex || 0)) ? -1 : 1);
           if (botCenterX > arenaW - 240 && sepDir > 0) sepDir = -1;
           else if (botCenterX < 240 && sepDir < 0) sepDir = 1;
           brain.allySeparateDir = sepDir;
-          brain.allySeparateTimer = 28;
+          brain.allySeparateTimer = 34;
           break;
         }
       }
     }
     if (brain.allySeparateTimer > 0 && brain.allySeparateDir !== 0) {
-      if (brain.state === 'PATROL' || Math.abs(outX - botCenterX) < 120 || nearCorner) {
-        outX = Math.max(200, Math.min(arenaW - 200, botCenterX + brain.allySeparateDir * 180));
+      if (brain.state === 'PATROL' || brain.state === 'FLANK' || Math.abs(outX - botCenterX) < 160 || nearCorner) {
+        const offsetMag = 180 + Math.abs((brain.patrolOffsetX || 0) * 0.35);
+        outX = Math.max(200, Math.min(arenaW - 200, botCenterX + brain.allySeparateDir * offsetMag));
       }
     }
   } else {
@@ -949,7 +1137,8 @@ export function resolveBotModeObjective(bot, brain, enemies, teammates, arenaCon
   }
 
   const botIdx = bot.botIndex || 0;
-  obj.refreshTimer = 32 + (botIdx * 5) % 14;
+  const wasInactive = !obj.active;
+  obj.refreshTimer = wasInactive ? (10 + (botIdx * 7) % 25) : (32 + (botIdx * 5) % 14);
   obj.active = true;
 
   // 1. Opcjonalne tryby obiektowe (strefy / flagi), jesli przekazane w arenaContext

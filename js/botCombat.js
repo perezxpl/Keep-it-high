@@ -356,7 +356,10 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     } else if (!overheadBlocked) {
       // 2B. Ciagly ciag w CLIMB_AROUND (ceilClearance >= 115, start >= 35%, rezerwa 25%) oraz zwykly lot (> 28%)
       const isClimbAround = !!(brain && brain.verticalFlankMode === 'CLIMB_AROUND');
-      const clearingClimbLip = !!(isClimbAround && brain.lastOverhangClearTimer > 0 && feetY > targetY + 16 && botTarget.y > (brain.lastOverhangTopY || -Infinity));
+      const isExitShadow = !!(brain && brain.climbPhase === 'EXIT_SHADOW');
+      const isAscendClear = !!(brain && brain.climbPhase === 'ASCEND_CLEAR' && !isUnderFigure && botTarget.y > (brain.climbClearY || targetY) + 24);
+      const isTakeCover = !!(brain && brain.state === 'TAKE_COVER');
+      const clearingClimbLip = !!(isClimbAround && !isExitShadow && brain.lastOverhangClearTimer > 0 && feetY > targetY + 16 && botTarget.y > (brain.lastOverhangTopY || -Infinity));
       if (clearingClimbLip) {
         if (brain.lastOverhangExitDir < 0 && botCenterX > brain.lastOverhangMinX - 32) {
           bKeys.left = true;
@@ -367,7 +370,12 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
         }
       }
 
-      if (isClimbAround && ceilClearance >= 115) {
+      if (isExitShadow || isTakeCover) {
+        brain.climbThrustActive = false;
+      } else if (isAscendClear && curFuel > jetMax * 0.16) {
+        wantsJetpack = true;
+        brain.climbThrustActive = true;
+      } else if (isClimbAround && ceilClearance >= 115) {
         if (!brain.climbThrustActive && curFuel >= jetMax * 0.35 && targetY < botTarget.y - 38) {
           brain.climbThrustActive = true;
         }
@@ -380,7 +388,7 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
         }
       }
 
-      if (!wantsJetpack && hasFuelReserve) {
+      if (!wantsJetpack && hasFuelReserve && !isExitShadow && !isTakeCover) {
         const isGapCross = !!(brain && brain.verticalFlankMode === 'GAP_CROSS');
         if (
           clearingClimbLip ||
@@ -455,6 +463,11 @@ export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, ctx) {
     brain && (
       brain.rescueActive ||
       brain.hazardActive ||
+      brain.state === 'TAKE_COVER' ||
+      brain.state === 'RETREAT' ||
+      (brain.edgeCommitTimer || 0) > 0 ||
+      (brain.macroDetourTimer || 0) > 0 ||
+      brain.climbPhase === 'EXIT_SHADOW' ||
       brain.unstuckActionTimer > 0 ||
       (brain.borderBounceTimer || 0) > 0 ||
       (brain.edgeBrakeTimer || 0) > 0 ||
