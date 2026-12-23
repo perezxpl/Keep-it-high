@@ -605,32 +605,6 @@ export function drawLegendaryFarWing(ctx, p, v, facingDir, isLookingAway, absCos
   if (!ctx || !p || !skinId) return;
   const nowMs = (typeof performance !== 'undefined') ? performance.now() : Date.now();
   const st = stepWingPhysics(p, skinId, nowMs);
-
-  if (p._isFrontShowcase) {
-    // Widok en face: oba skrzydła symetrycznie rozpostarte za plecami w lewo i w prawo
-    const anchorY = -18.5;
-    const spreadX = Math.max(0.86, st.spreadX * 1.12);
-    const spreadY = Math.max(0.86, st.spreadY * 1.06);
-    const frontPitch = st.pitch * 0.45 + 0.08;
-    const offsetX = shoulderHalfW * 0.52 + 2.0;
-
-    ctx.save();
-    ctx.translate(-offsetX, anchorY);
-    ctx.rotate(frontPitch);
-    ctx.scale(spreadX, spreadY);
-    drawSingleWingGraphic(ctx, skinId, true, 0);
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(offsetX, anchorY);
-    ctx.scale(-1, 1);
-    ctx.rotate(frontPitch);
-    ctx.scale(spreadX, spreadY);
-    drawSingleWingGraphic(ctx, skinId, true, 0);
-    ctx.restore();
-    return;
-  }
-
   const fDir = facingDir >= 0 ? 1 : -1;
   const anchorX = isLookingAway ? 0 : (-fDir * (shoulderHalfW * 0.56 + 1.8));
   const anchorY = -17.8;

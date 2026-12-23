@@ -480,11 +480,10 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         ctx.ellipse(2.0, -1.5, 1.2, 0.8, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        const pupilShift = p._isFrontShowcase ? 0 : 0.2;
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
-        ctx.arc(-2.0 + pupilShift, -1.5, 0.55, 0, Math.PI * 2);
-        ctx.arc(2.0 + pupilShift, -1.5, 0.55, 0, Math.PI * 2);
+        ctx.arc(-1.8, -1.5, 0.55, 0, Math.PI * 2);
+        ctx.arc(2.2, -1.5, 0.55, 0, Math.PI * 2);
         ctx.fill();
       }
 
