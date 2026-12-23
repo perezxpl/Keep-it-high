@@ -3,8 +3,17 @@
 // Czysty modul bez importow zwrotnych do bot.js / player.js / obstacles.js
 // =========================================================================
 
-import { WEAPONS, reloadWeapon, getWeaponAmmo } from './weapons/transform.js';
+import { WEAPONS } from './weapons/transform.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/state.js';
+import { checkBotRayClear, ensureBotBrainState, isSameCombatTeam } from './botSensors.js';
+import {
+  selectBotFairWeapon,
+  computeBallisticLeadPoint,
+  stepBotAngularAim,
+  getBotPerceptionRange,
+  detectCombatAudioStimulus,
+  evaluateExplosiveShotSafety
+} from './botCombat.js';
 import { camera } from './camera.js';
 import { W, H } from './world/state.js';
 
@@ -126,17 +135,22 @@ export const BOT_PROFILES = [
 export const BOT_DIFFICULTY_CONFIG = {
   easy: {
     level: 1,
-    reactionFramesMin: 19,  // ~320 ms @ 60 FPS
-    reactionFramesMax: 26,  // ~440 ms @ 60 FPS
-    memoryFrames: 108,      // ~1.8 s
+    reactionFramesMin: 18,  // ~300 ms @ 60 FPS
+    reactionFramesMax: 24,  // ~400 ms @ 60 FPS
+    targetAcquireFrames: 18,
+    memoryFrames: 180,      // ~3.0 s
     decisionMin: 22,
     decisionMax: 34,
     aimErrorMin: 16,
     aimErrorMax: 28,
     aimLerp: 0.065,
+    maxTurnRadPerFrame: 0.075,
     aimFocusRate: 0.25,
     aimMinFloorDeg: 11.0,
-    leadPrediction: 0.0,
+    leadPrediction: 0.20,
+    perceptionRange: 880,
+    hearingRange: 760,
+    weaponSwitchCooldown: 72,
     grenadeChance: 0.04,
     grenadeCooldown: 22.0,
     barrelHuntChance: 0.10,
@@ -156,17 +170,22 @@ export const BOT_DIFFICULTY_CONFIG = {
   },
   medium: {
     level: 2,
-    reactionFramesMin: 11,  // ~183 ms @ 60 FPS
-    reactionFramesMax: 16,  // ~267 ms @ 60 FPS
-    memoryFrames: 168,      // ~2.8 s
+    reactionFramesMin: 10,  // ~167 ms @ 60 FPS
+    reactionFramesMax: 15,  // ~250 ms @ 60 FPS
+    targetAcquireFrames: 10,
+    memoryFrames: 260,      // ~4.3 s
     decisionMin: 12,
     decisionMax: 20,
     aimErrorMin: 7,
     aimErrorMax: 15,
     aimLerp: 0.125,
+    maxTurnRadPerFrame: 0.135,
     aimFocusRate: 0.55,
     aimMinFloorDeg: 4.5,
-    leadPrediction: 0.38,
+    leadPrediction: 0.58,
+    perceptionRange: 1080,
+    hearingRange: 860,
+    weaponSwitchCooldown: 56,
     grenadeChance: 0.14,
     grenadeCooldown: 14.0,
     barrelHuntChance: 0.45,
@@ -186,17 +205,22 @@ export const BOT_DIFFICULTY_CONFIG = {
   },
   hard: {
     level: 3,
-    reactionFramesMin: 7,   // ~117 ms @ 60 FPS (NIGDY 0 ms!)
-    reactionFramesMax: 10,  // ~167 ms @ 60 FPS
-    memoryFrames: 228,      // ~3.8 s
+    reactionFramesMin: 6,   // ~100 ms @ 60 FPS (NIGDY 0 ms!)
+    reactionFramesMax: 9,   // ~150 ms @ 60 FPS
+    targetAcquireFrames: 6,
+    memoryFrames: 330,      // ~5.5 s
     decisionMin: 6,
     decisionMax: 11,
     aimErrorMin: 2.8,
     aimErrorMax: 7.0,
     aimLerp: 0.195,
+    maxTurnRadPerFrame: 0.24,
     aimFocusRate: 0.85,
     aimMinFloorDeg: 2.2,
-    leadPrediction: 0.78,
+    leadPrediction: 0.92,
+    perceptionRange: 1280,
+    hearingRange: 960,
+    weaponSwitchCooldown: 45,
     grenadeChance: 0.30,
     grenadeCooldown: 9.5,
     barrelHuntChance: 0.88,
@@ -247,75 +271,155 @@ export function isBotVisibleToPlayer(botTarget, margin = 24) {
   return (botR >= camL && botL <= camR && botB >= camT && botT <= camB);
 }
 
+function isValidTargetCandidate(botTarget, c, isFFA) {
+  if (!c || c === botTarget) return false;
+  const isLyingZombie = !!(c.isZombie && c.isDead && c.hasHead && !c.decapitated);
+  if ((c.isDead || (c.isBot && !c.active)) && !isLyingZombie) return false;
+  if (!isFFA && !c.isZombie && isSameCombatTeam(botTarget, c)) return false;
+  return true;
+}
+
+function writeBrainLkp(brain, target, memFrames, keepHigher = false) {
+  if (!brain || !target) return;
+  brain.lastKnownTargetRef = target;
+  brain.lastKnownX = target.x + (target.w || 24) * 0.5;
+  brain.lastKnownY = target.y + (target.h || 70) * 0.5;
+  brain.lastKnownVx = target.vx || 0;
+  brain.lastKnownVy = target.vy || 0;
+  brain.lastKnownTimer = keepHigher ? Math.max(brain.lastKnownTimer || 0, memFrames) : memFrames;
+  brain.memoryTimer = brain.lastKnownTimer;
+  brain.hasValidLkp = true;
+  brain.lostLosFrames = 0;
+}
+
 /**
- * Wyszukuje wrogi cel dla bota (z pamiecia celu na ~14-20 klatek)
+ * Wyszukuje wrogi cel z priorytetem LOS, bodzcami obrazen/sluchu i zamrozona pamiecia LKP.
  */
-export function acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants) {
+export function acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants, ctx = null) {
+  if (!botTarget) return null;
   const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
     (typeof deathmatchState !== 'undefined' && deathmatchState.mode === 'FFA') ||
     (typeof deathmatchConfig !== 'undefined' && deathmatchConfig.mode === 'FFA') ||
     (typeof window !== 'undefined' && window.deathmatchState?.mode === 'FFA');
-  botTarget._targetScanTimer = (botTarget._targetScanTimer || 0) - 1;
-  let targetEnemy = botTarget._lockedTarget;
+  const brain = ctx?.brain || ensureBotBrainState(botTarget);
+  const diffCfg = ctx?.diffCfg || getBotDifficultyConfig(botTarget);
+  const arenaId = ctx?.arenaId || '';
+  const groundY = (typeof ctx?.groundY === 'number') ? ctx.groundY : 3960;
 
-  const isLockedLyingZombie = !!(targetEnemy && targetEnemy.isZombie && targetEnemy.isDead && targetEnemy.hasHead && !targetEnemy.decapitated);
-  if (!targetEnemy || (targetEnemy.isDead && !isLockedLyingZombie) || (targetEnemy.isBot && !targetEnemy.active && !isLockedLyingZombie) || (!isFFA && !targetEnemy.isZombie && botTarget.team && targetEnemy.team && botTarget.team === targetEnemy.team)) {
-    targetEnemy = null;
+  let curTarget = botTarget._lockedTarget;
+  if (curTarget && !isValidTargetCandidate(botTarget, curTarget, isFFA)) {
+    curTarget = null;
     botTarget._lockedTarget = null;
-    botTarget._targetScanTimer = 0;
   }
 
-  if (!targetEnemy || botTarget._targetScanTimer <= 0) {
-    botTarget._targetScanTimer = 14 + Math.floor(Math.random() * 8);
-    let closestDist = Infinity;
-    let closestCand = (humanPlayer && !humanPlayer.isDead && (isFFA || !botTarget.team || !humanPlayer.team || botTarget.team !== humanPlayer.team)) ? humanPlayer : null;
-    const botMidX = botTarget.x + botTarget.w / 2;
-    const botMidY = botTarget.y + botTarget.h / 2;
+  const scanCd = botTarget._targetScanTimer || 0;
+  if (curTarget && !brain.forceSensorRefresh && !(brain.attackerAwarenessTimer > 0) && scanCd > 0) {
+    botTarget._targetScanTimer = scanCd - 1;
+    return curTarget;
+  }
 
-    if (closestCand) {
-      closestDist = Math.hypot((closestCand.x + (closestCand.w || 24) / 2) - botMidX, (closestCand.y + (closestCand.h || 70) / 2) - botMidY);
-    }
+  detectCombatAudioStimulus(botTarget, humanPlayer, allCombatants, brain, isFFA);
 
-    if (Array.isArray(allCombatants) && allCombatants.length > 0) {
-      for (let i = 0; i < allCombatants.length; i++) {
-        const c = allCombatants[i];
-        const cIsLyingZombie = !!(c && c.isZombie && c.isDead && c.hasHead && !c.decapitated);
-        if (!c || c === botTarget || (c.isDead && !cIsLyingZombie) || (c.isBot && !c.active && !cIsLyingZombie)) continue;
-        if (!isFFA && !c.isZombie && botTarget.team && c.team && botTarget.team === c.team) continue;
-        const d = Math.hypot((c.x + (c.w || 24) / 2) - botMidX, (c.y + (c.h || 70) / 2) - botMidY);
-        if (d < closestDist) {
-          closestDist = d;
-          closestCand = c;
-        }
+  const perceptionRange = getBotPerceptionRange(botTarget);
+  const botMidX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const eyeY = botTarget.y + 20;
+  let bestLosEnemy = null;
+  let bestLosScore = Infinity;
+
+  const evalCandidate = (c) => {
+    if (!isValidTargetCandidate(botTarget, c, isFFA) || c === bestLosEnemy) return;
+    const cx = c.x + (c.w || 24) * 0.5;
+    const cy = c.y + (c.h || 70) * 0.45;
+    const dist = Math.hypot(cx - botMidX, cy - eyeY);
+    if (dist <= perceptionRange && checkBotRayClear(botMidX, eyeY, cx, cy, arenaId, groundY)) {
+      const score = dist + ((c === curTarget) ? -65 : 0);
+      if (score < bestLosScore) {
+        bestLosScore = score;
+        bestLosEnemy = c;
       }
     }
-    targetEnemy = closestCand;
-    botTarget._lockedTarget = targetEnemy;
+  };
+
+  if (humanPlayer) evalCandidate(humanPlayer);
+  if (Array.isArray(allCombatants)) {
+    for (let i = 0; i < allCombatants.length; i++) evalCandidate(allCombatants[i]);
   }
 
-  return targetEnemy;
+  const memFrames = diffCfg?.memoryFrames || 260;
+  let chosen = null;
+  if (bestLosEnemy) {
+    // Tier 1: Bezposredni kontakt wzrokowy (LOS)
+    chosen = bestLosEnemy;
+    brain.hasLos = true;
+    brain.targetHasLos = true;
+    writeBrainLkp(brain, chosen, memFrames);
+    botTarget._targetScanTimer = 7;
+  } else if (brain.attackerAwarenessTimer > 0 && brain.recentAttackerRef && isValidTargetCandidate(botTarget, brain.recentAttackerRef, isFFA)) {
+    // Tier 2: Reakcja na ostatniego napastnika (otrzymane obrazenia)
+    chosen = brain.recentAttackerRef;
+    brain.hasLos = false;
+    brain.targetHasLos = false;
+    botTarget._targetScanTimer = 4;
+  } else if (brain.heardStimulusTimer > 0 && brain.heardTargetRef && isValidTargetCandidate(botTarget, brain.heardTargetRef, isFFA)) {
+    // Tier 3: Bodziec dzwiekowy (bliski wystrzal / rakieta)
+    chosen = brain.heardTargetRef;
+    brain.hasLos = false;
+    brain.targetHasLos = false;
+    brain.lastKnownTargetRef = chosen;
+    brain.lastKnownX = brain.heardX;
+    brain.lastKnownY = brain.heardY;
+    brain.lastKnownVx = chosen.vx || 0;
+    brain.lastKnownVy = chosen.vy || 0;
+    brain.lastKnownTimer = Math.max(brain.lastKnownTimer || 0, Math.round(memFrames * 0.7));
+    brain.memoryTimer = brain.lastKnownTimer;
+    brain.hasValidLkp = true;
+    brain.lostLosFrames = 0;
+    botTarget._targetScanTimer = 4;
+  } else if (brain.hasValidLkp && brain.lastKnownTimer > 0 && brain.lastKnownTargetRef && isValidTargetCandidate(botTarget, brain.lastKnownTargetRef, isFFA)) {
+    // Tier 4: Zamrozone LKP (NIE aktualizujemy lastKnownX/Y przez sciany)
+    chosen = brain.lastKnownTargetRef;
+    brain.hasLos = false;
+    brain.targetHasLos = false;
+    botTarget._targetScanTimer = 4;
+  } else {
+    // Tier 5: Brak kontaktu -> PATROL
+    chosen = null;
+    brain.hasLos = false;
+    brain.targetHasLos = false;
+    botTarget._targetScanTimer = 4;
+  }
+
+  botTarget._lockedTarget = chosen;
+  return chosen;
 }
 
 /**
- * Aktualizuje swiadomosc celu, pamiec ostatniej pozycji oraz ludzki czas reakcji przy strzale w plecy.
+ * Aktualizuje swiadomosc celu, zamrozone LKP oraz ludzki czas reakcji.
  */
 export function updateBotAwarenessAndReaction(botTarget, targetEnemy, brain, diffCfg) {
   if (!botTarget || !brain || !diffCfg) return;
   const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
   const curHp = typeof botTarget.hp === 'number' ? botTarget.hp : 100;
-  const minReact = Math.max(1, diffCfg.reactionFramesMin || 7);
-  const maxReact = Math.max(minReact, diffCfg.reactionFramesMax || 10);
+  const minReact = Math.max(1, diffCfg.reactionFramesMin || 6);
+  const maxReact = Math.max(minReact, diffCfg.reactionFramesMax || 9);
+  const memFrames = diffCfg.memoryFrames || 260;
+
+  if (brain.attackerAwarenessTimer > 0) brain.attackerAwarenessTimer--;
+  if (brain.heardStimulusTimer > 0) brain.heardStimulusTimer--;
 
   if (curHp < brain.prevHp && botTarget.lastAttacker && botTarget.lastAttacker !== botTarget && !botTarget.lastAttacker.isDead) {
     const atk = botTarget.lastAttacker;
-    const sameTeam = botTarget.team && atk.team && !String(botTarget.team).startsWith('FFA_') && botTarget.team === atk.team;
-    if (!sameTeam) {
-      const atkCenterX = atk.x + (atk.w || 24) * 0.5;
-      const dx = atkCenterX - botCenterX;
+    if (!isSameCombatTeam(botTarget, atk)) {
+      const dx = (atk.x + (atk.w || 24) * 0.5) - botCenterX;
+      brain.recentAttackerRef = atk;
+      brain.attackerAwarenessTimer = 95;
+      writeBrainLkp(brain, atk, memFrames);
       if (dx * (botTarget.facing || 1) < -8 && !brain.backstabAttacker) {
         brain.backstabAttacker = atk;
         brain.backstabDir = dx < 0 ? -1 : 1;
         brain.backstabReactTimer = minReact + Math.floor(Math.random() * (maxReact - minReact + 1));
+      } else {
+        brain.forceSensorRefresh = true;
       }
     }
   }
@@ -325,12 +429,15 @@ export function updateBotAwarenessAndReaction(botTarget, targetEnemy, brain, dif
     brain.backstabReactTimer--;
     if (brain.backstabReactTimer <= 0 && brain.backstabAttacker && !brain.backstabAttacker.isDead) {
       const atk = brain.backstabAttacker;
+      const turnFacing = brain.backstabDir || (atk.x < botTarget.x ? -1 : 1);
       botTarget._lockedTarget = atk;
-      botTarget.facing = brain.backstabDir || (atk.x < botTarget.x ? -1 : 1);
+      botTarget.facing = turnFacing;
+      brain.desiredFacing = turnFacing;
+      brain.facingLockTimer = 0;
+      brain.reactionTimer = 0;
+      brain.targetAcquireTimer = 0;
       brain.knownTargetId = atk.id || 'enemy';
-      brain.lastKnownX = atk.x + (atk.w || 24) * 0.5;
-      brain.lastKnownY = atk.y + (atk.h || 70) * 0.5;
-      brain.memoryTimer = diffCfg.memoryFrames || 168;
+      writeBrainLkp(brain, atk, memFrames);
       brain.forceSensorRefresh = true;
       brain.backstabAttacker = null;
     }
@@ -340,86 +447,53 @@ export function updateBotAwarenessAndReaction(botTarget, targetEnemy, brain, dif
     const tId = targetEnemy.id || targetEnemy.name || 'target';
     if (brain.knownTargetId !== tId) {
       brain.knownTargetId = tId;
+      brain.targetAcquireTimer = Math.max(minReact, diffCfg.targetAcquireFrames || minReact);
       brain.reactionTimer = minReact + Math.floor(Math.random() * (maxReact - minReact + 1));
       brain.focusFrames = 0;
     }
-    if (brain.reactionTimer > 0) {
-      brain.reactionTimer--;
-    }
+    if (brain.targetAcquireTimer > 0) brain.targetAcquireTimer--;
+    if (brain.reactionTimer > 0) brain.reactionTimer--;
     if (brain.hasLos) {
-      brain.lastKnownX = targetEnemy.x + (targetEnemy.w || 24) * 0.5;
-      brain.lastKnownY = targetEnemy.y + (targetEnemy.h || 70) * 0.5;
-      brain.memoryTimer = diffCfg.memoryFrames || 168;
+      writeBrainLkp(brain, targetEnemy, memFrames);
       brain.focusFrames = Math.min(180, brain.focusFrames + 1);
     } else {
-      if (brain.memoryTimer > 0) brain.memoryTimer--;
+      // Brak LOS: NIE przesuwaj lastKnownX/Y w slad za wrogiem za sciana
+      brain.lostLosFrames = (brain.lostLosFrames || 0) + 1;
+      if (brain.lastKnownTimer > 0) brain.lastKnownTimer--;
+      brain.memoryTimer = brain.lastKnownTimer;
       brain.focusFrames = Math.max(0, brain.focusFrames - 1);
+      if (brain.lastKnownTimer <= 0) {
+        brain.hasValidLkp = false;
+        brain.lastKnownTargetRef = null;
+        if (botTarget._lockedTarget === targetEnemy) botTarget._lockedTarget = null;
+      }
     }
   } else {
     brain.knownTargetId = null;
     brain.reactionTimer = 0;
-    if (brain.memoryTimer > 0) brain.memoryTimer--;
+    brain.targetAcquireTimer = 0;
+    if (brain.lastKnownTimer > 0) brain.lastKnownTimer--;
+    brain.memoryTimer = brain.lastKnownTimer;
+    if (brain.lastKnownTimer <= 0) {
+      brain.hasValidLkp = false;
+      brain.lastKnownTargetRef = null;
+    }
     brain.focusFrames = Math.max(0, brain.focusFrames - 2);
   }
 }
 
 /**
- * Dobor broni bota na bazie dystansu, ochrony przed samobojstwem z RPG-7 oraz aktywnego przeladowania.
+ * Dobor broni wylacznie w ramach posiadanego loadoutu bota z cooldownem i ochrona RPG-7.
  */
 export function selectBotWeaponForRange(botTarget, distToEnemy, opts = {}) {
-  if (!botTarget) return;
-  const { isRaptor, isEnforcer, hasLos = true, muzzleObstacleDist = Infinity } = opts;
-  const curWep = botTarget.currentWeapon || WEAPONS.AK47;
-  const curWepId = curWep.id || 'AK47';
-
-  // Twarda ochrona przed samobojstwem z RPG-7 na wszystkich 3 poziomach
-  if (curWepId === 'RPG7') {
-    if (distToEnemy < 190 || muzzleObstacleDist < 125) {
-      botTarget.currentWeapon = distToEnemy < 170 ? WEAPONS.SHOTGUN : WEAPONS.AK47;
-    }
-  } else if (curWepId !== 'MINIGUN' && curWepId !== 'FLAMETHROWER' && !curWep.isMelee) {
-    if (isRaptor) {
-      if (curWepId === 'SNIPER' && distToEnemy <= 180) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId !== 'SNIPER' && distToEnemy >= 250) {
-        botTarget.currentWeapon = WEAPONS.SNIPER;
-      }
-    } else if (isEnforcer) {
-      if (curWepId === 'SHOTGUN' && distToEnemy >= 300) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId !== 'SHOTGUN' && distToEnemy <= 220) {
-        botTarget.currentWeapon = WEAPONS.SHOTGUN;
-      }
-    } else {
-      if (curWepId === 'SHOTGUN' && distToEnemy >= 210) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId === 'SNIPER' && distToEnemy < 440) {
-        botTarget.currentWeapon = WEAPONS.AK47;
-      } else if (curWepId === 'AK47') {
-        if (distToEnemy <= 140) botTarget.currentWeapon = WEAPONS.SHOTGUN;
-        else if (distToEnemy > 520) botTarget.currentWeapon = WEAPONS.SNIPER;
-      }
-    }
-  }
-
-  // Aktywne przeladowanie za oslona lub przy pustym magazynku
-  const activeWep = botTarget.currentWeapon;
-  if (activeWep && !activeWep.isMelee && !botTarget.isReloading) {
-    const ammo = getWeaponAmmo(botTarget, activeWep);
-    if (ammo && ammo.reserveAmmo > 0) {
-      const magCap = activeWep.magSize || 12;
-      if (ammo.currentAmmo <= 0 || (!hasLos && ammo.currentAmmo < magCap * 0.45)) {
-        reloadWeapon(botTarget, activeWep);
-      }
-    }
-  }
+  return selectBotFairWeapon(botTarget, distToEnemy, opts);
 }
 
 /**
- * Celowanie z wyprzedzeniem (lead prediction), naturalnym dryfem i scisla blokada ognia w sciane / RPG z bliska.
+ * Balistyczne celowanie z wyprzedzeniem, limitem predkosci obrotu celownika i ochrona RPG-7.
  */
 export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
-  const { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain } = ctx;
+  const { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain, allCombatants = null, arenaId = '', groundY = 3960 } = ctx;
   const { shootWeapon } = deps;
 
   if (!botTarget || botTarget.isTurboFlying || botTarget.turboFlightHold || botTarget.isRolling) {
@@ -432,8 +506,9 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
     return;
   }
 
-  const isReacting = !!(brain && (brain.reactionTimer > 0 || brain.backstabReactTimer > 0));
+  const isReacting = !!(brain && (brain.reactionTimer > 0 || brain.targetAcquireTimer > 0 || brain.backstabReactTimer > 0));
   const huntingBarrel = !!(brain && brain.barrelOppActive && brain.barrelRollAccepted && !isReacting && canEngageTarget);
+  const hasEnemyLos = !!(targetEnemy && (!brain || brain.hasLos));
 
   let aimTargetX;
   let aimTargetY;
@@ -444,19 +519,17 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
     aimTargetY = brain.barrelOppY;
     engagingPoint = true;
   } else if (targetEnemy && !isReacting) {
-    if (canEngageTarget) {
-      const isLyingZombie = !!(targetEnemy.isZombie && (targetEnemy.isDead || (targetEnemy.riseTimer && targetEnemy.riseTimer > 0.4)));
-      const isEnemyDown = ((targetEnemy.staggerTimer > 0) || targetEnemy.isProne || isLyingZombie);
-      const targetFacing = targetEnemy.facing || 1;
-      const baseTx = isLyingZombie ? (targetEnemy.x + (targetEnemy.w || 24) / 2 + targetFacing * 18) : (targetEnemy.x + (targetEnemy.w || 24) / 2);
-      const baseTy = isLyingZombie ? (targetEnemy.y + (targetEnemy.h || 70) - 8) : (isEnemyDown ? (targetEnemy.y + 8) : (targetEnemy.y + (targetEnemy.h || 70) / 2));
-      const leadT = Math.min(18, distToEnemy / 28) * (diffCfg.leadPrediction || 0);
-      aimTargetX = baseTx + (targetEnemy.vx || 0) * leadT;
-      aimTargetY = baseTy + (targetEnemy.vy || 0) * leadT * 0.45;
+    if (canEngageTarget && hasEnemyLos) {
+      const lead = computeBallisticLeadPoint(botTarget, targetEnemy, distToEnemy, diffCfg, arenaId, groundY);
+      aimTargetX = lead.x;
+      aimTargetY = lead.y;
       engagingPoint = true;
+    } else if (brain && brain.hasValidLkp && brain.lastKnownTimer > 0) {
+      const projT = Math.min(22, brain.lostLosFrames || 0);
+      aimTargetX = brain.lastKnownX + Math.max(-120, Math.min(120, (brain.lastKnownVx || 0) * projT));
+      aimTargetY = brain.lastKnownY + Math.max(-70, Math.min(70, (brain.lastKnownVy || 0) * projT * 0.5));
     } else {
-      const lookDir = Math.sign((targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX) || botTarget.facing || 1;
-      aimTargetX = botCenterX + lookDir * 160;
+      aimTargetX = botCenterX + (botTarget.facing || 1) * 160;
       aimTargetY = botCenterY;
     }
   } else {
@@ -468,46 +541,35 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
     brain.aimDriftPhase = (brain.aimDriftPhase || 0) + 0.08;
   }
 
-  const dxAim = aimTargetX - botCenterX;
-  const dyAim = aimTargetY - botCenterY;
-  const baseAngle = Math.atan2(dyAim, dxAim);
-
+  const baseAngle = Math.atan2(aimTargetY - botCenterY, aimTargetX - botCenterX);
   const focusFactor = brain ? Math.min(1, (brain.focusFrames || 0) / 75) : 0;
   const focusRate = diffCfg.aimFocusRate || 0.45;
   const minFloorRad = (diffCfg.aimMinFloorDeg || 4) * (Math.PI / 180);
   const rawErr = botTarget.aimErrorAngle || 0;
-  const absScaled = Math.max(Math.min(Math.abs(rawErr), minFloorRad), Math.abs(rawErr) * (1 - focusFactor * focusRate));
+  let moveSpreadMult = 1.0;
+  if (!botTarget.onGround || botTarget.isJumping) moveSpreadMult = 1.45;
+  else if (botTarget.isCrouching || botTarget.isProne) moveSpreadMult = 0.62;
+  else if (Math.abs(botTarget.vx || 0) > 2.2) moveSpreadMult = 1.18;
+  else if (Math.abs(botTarget.vx || 0) < 0.3) moveSpreadMult = 0.85;
+
+  const absScaled = Math.max(Math.min(Math.abs(rawErr), minFloorRad), Math.abs(rawErr) * (1 - focusFactor * focusRate)) * moveSpreadMult;
   const scaledErr = (rawErr >= 0 ? 1 : -1) * absScaled;
-  const driftAmp = (diffCfg.level === 1 ? 0.055 : (diffCfg.level === 2 ? 0.025 : 0.012));
+  const driftAmp = (diffCfg.level === 1 ? 0.055 : (diffCfg.level === 2 ? 0.025 : 0.012)) * moveSpreadMult;
   const driftOffset = brain ? Math.sin(brain.aimDriftPhase) * driftAmp : 0;
   const finalAimAngle = baseAngle + (huntingBarrel ? 0 : (scaledErr + driftOffset));
 
-  const aimDist = 160;
-  const desiredAimX = botCenterX + Math.cos(finalAimAngle) * aimDist;
-  const desiredAimY = botCenterY + Math.sin(finalAimAngle) * aimDist;
+  const currentAimAngle = stepBotAngularAim(botTarget, finalAimAngle, diffCfg, brain, botCenterX, botCenterY);
 
-  if (typeof botTarget.aimX !== 'number' || isNaN(botTarget.aimX)) botTarget.aimX = desiredAimX;
-  if (typeof botTarget.aimY !== 'number' || isNaN(botTarget.aimY)) botTarget.aimY = desiredAimY;
-
-  const aimLerp = diffCfg.aimLerp || 0.125;
-  botTarget.aimX += (desiredAimX - botTarget.aimX) * aimLerp;
-  botTarget.aimY += (desiredAimY - botTarget.aimY) * aimLerp;
-
-  // Swobodny obrot przy walce wrecz
   const isMeleeWeapon = !!botTarget.currentWeapon?.isMelee;
   if (isMeleeWeapon && targetEnemy && !targetEnemy.isDead && distToEnemy < 85 && !isReacting) {
-    const enemyMidX = targetEnemy.x + (targetEnemy.w || 24) * 0.5;
-    botTarget.facing = enemyMidX >= botCenterX ? 1 : -1;
+    botTarget.facing = (targetEnemy.x + (targetEnemy.w || 24) * 0.5) >= botCenterX ? 1 : -1;
   }
 
   const isLyingZombieTarget = !!(targetEnemy && targetEnemy.isZombie && targetEnemy.isDead && targetEnemy.hasHead && !targetEnemy.decapitated);
   const hasValidTarget = huntingBarrel || (targetEnemy && (!targetEnemy.isDead || isLyingZombieTarget));
 
   if (hasValidTarget && engagingPoint && canEngageTarget && !isReacting) {
-    const shooterOriginY = botTarget.y + 20;
-    const angleToTarget = Math.atan2(aimTargetY - shooterOriginY, aimTargetX - botCenterX);
-    const currentAimAngle = Math.atan2(botTarget.aimY - shooterOriginY, botTarget.aimX - botCenterX);
-
+    const angleToTarget = Math.atan2(aimTargetY - (botTarget.y + 20), aimTargetX - botCenterX);
     let angleDiff = Math.abs(currentAimAngle - finalAimAngle);
     let guardAngle = 0;
     while (angleDiff > Math.PI && ++guardAngle < 20) angleDiff = Math.abs(angleDiff - Math.PI * 2);
@@ -518,14 +580,10 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
 
     const toleranceRad = (botTarget.currentWeapon === WEAPONS.SNIPER ? 9 : 15) * (Math.PI / 180);
     const isAimed = (angleDiff <= toleranceRad) || (directDiff <= toleranceRad);
-
-    // Twarda blokada ognia przy braku LOS (chyba ze strzal do widocznej beczki)
     const hasClearShot = huntingBarrel || isMeleeWeapon || !brain || brain.hasLos;
-    // Twardy zakaz odpalania RPG-7 z bliska lub przed przeszkoda
     const isRpgBlocked = (botTarget.currentWeapon?.id === 'RPG7') && (
-      distToEnemy < 185 ||
-      (brain && brain.muzzleObstacleDist < 120) ||
-      !hasClearShot
+      !hasClearShot ||
+      !evaluateExplosiveShotSafety(botTarget, aimTargetX, aimTargetY, { weaponType: 'RPG7', arenaId, groundY, allCombatants, brain }).safe
     );
 
     if (isAimed && hasClearShot && !isRpgBlocked) {
@@ -541,9 +599,7 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
             if (botTarget.shootCooldown <= 0) {
               shootWeapon(botTarget, botTarget.currentWeapon);
               botTarget.burstShotsRemaining--;
-              if (botTarget.burstShotsRemaining <= 0) {
-                botTarget.burstPauseTimer = diffCfg.akBurstPause;
-              }
+              if (botTarget.burstShotsRemaining <= 0) botTarget.burstPauseTimer = diffCfg.akBurstPause;
             }
           } else if (botTarget.burstPauseTimer <= 0 && botTarget.shootCooldown <= 0) {
             botTarget.burstShotsRemaining = diffCfg.akBurstShots;
@@ -553,34 +609,22 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
         } else if (botTarget.currentWeapon === WEAPONS.SHOTGUN) {
           if (distToEnemy < 200 && botTarget.shootCooldown <= 0) {
             shootWeapon(botTarget, botTarget.currentWeapon);
-            if (diffCfg.level === 1) {
-              botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 35);
-            }
+            if (diffCfg.level === 1) botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 35);
           }
         } else if (botTarget.currentWeapon === WEAPONS.SNIPER) {
           if (botTarget.shootCooldown <= 0) {
             shootWeapon(botTarget, botTarget.currentWeapon);
-            if (diffCfg.level === 1) {
-              botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 45);
-            }
+            if (diffCfg.level === 1) botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 45);
           }
         } else if (botTarget.currentWeapon?.id === 'FLAMETHROWER' || botTarget.currentWeapon?.isFlamethrower) {
-          if (distToEnemy < 260 && botTarget.shootCooldown <= 0) {
-            shootWeapon(botTarget, botTarget.currentWeapon);
-          }
+          if (distToEnemy < 260 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
         } else if (botTarget.currentWeapon?.id === 'MINIGUN') {
           botTarget.isShooting = true;
-          if (distToEnemy < 420 && botTarget.shootCooldown <= 0) {
-            shootWeapon(botTarget, botTarget.currentWeapon);
-          }
+          if (distToEnemy < 420 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
         } else if (isMeleeWeapon) {
-          if (distToEnemy < 85 && botTarget.shootCooldown <= 0) {
-            shootWeapon(botTarget, botTarget.currentWeapon);
-          }
-        } else {
-          if (botTarget.shootCooldown <= 0) {
-            shootWeapon(botTarget, botTarget.currentWeapon);
-          }
+          if (distToEnemy < 85 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
+        } else if (botTarget.shootCooldown <= 0) {
+          shootWeapon(botTarget, botTarget.currentWeapon);
         }
       }
     } else {

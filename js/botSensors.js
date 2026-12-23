@@ -270,8 +270,33 @@ export function ensureBotBrainState(botTarget) {
     facingLockTimer: 0,
     desiredFacing: botTarget.facing || 1,
 
+    loadout: null,
+    activeLoadoutIndex: 0,
+    weaponSwitchCooldown: 0,
+    lastObservedWeaponId: null,
+
+    aimAngle: (botTarget.facing || 1) < 0 ? Math.PI : 0,
+    aimInitialized: false,
+    targetAcquireTimer: 0,
+    lostLosFrames: 0,
+
+    lastKnownVx: 0,
+    lastKnownVy: 0,
+    lastKnownTimer: 0,
+    lastKnownTargetRef: null,
+    hasValidLkp: false,
+    targetHasLos: false,
+
+    attackerAwarenessTimer: 0,
+    recentAttackerRef: null,
+    heardStimulusTimer: 0,
+    heardX: 0,
+    heardY: 0,
+    heardTargetRef: null,
+
     meleeTargetsScratch: []
   };
+  botTarget.ai = botTarget._brain;
   return botTarget._brain;
 }
 
@@ -1095,7 +1120,7 @@ export function traceArena1Ray(x1, y1, x2, y2) {
   return { t: bestT, source: bestSource };
 }
 
-function getMuzzleBarrelBlockingDist(ox, oy, dirX, dirY, probeLen) {
+export function getMuzzleBarrelBlockingDist(ox, oy, dirX, dirY, probeLen) {
   const barrels = hazardsState?.barrels;
   if (!Array.isArray(barrels) || barrels.length === 0) return Infinity;
   const ex = ox + dirX * probeLen;
@@ -1198,13 +1223,24 @@ export function evaluateBotLineOfSight(botTarget, targetX, targetY, arenaId, gro
   return hasLos;
 }
 
-function isSameTeam(a, b) {
+export function checkBotRayClear(x1, y1, x2, y2, arenaId = '', groundY = 3960) {
+  if (getSyncedPolys().length > 0) {
+    return !traceArena1Ray(x1, y1, x2, y2);
+  }
+  return hasClearLineOfSight(x1, y1, x2, y2, groundY);
+}
+
+export function isSameCombatTeam(a, b) {
   if (!a || !b) return false;
   const tA = a.team;
   const tB = b.team;
   if (!tA || !tB) return false;
   if (String(tA).startsWith('FFA_') || String(tB).startsWith('FFA_')) return false;
   return tA === tB;
+}
+
+function isSameTeam(a, b) {
+  return isSameCombatTeam(a, b);
 }
 
 export function isBotHoldingOverheadCover(botCenterX, feetY, arenaId) {

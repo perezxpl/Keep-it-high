@@ -77,6 +77,10 @@ import {
   updateBotAimAndFire
 } from './botTargeting.js';
 import {
+  initBotFairLoadout,
+  registerBotPickedUpWeapon,
+  isTargetWithinEngagementRange,
+  isFriendlyInBlastRadius,
   tryBotGrenadeThrow,
   updateBotClassAbilities,
   updateBotJetpackFlight,
@@ -156,17 +160,7 @@ export function applyBotClassAndConfig(botTarget, classKey, team = 'ORANGE') {
   botTarget.rankId = botRank.rankId;
   botTarget.rankIndex = botRank.rankIndex;
 
-  if (role === 'RECON') {
-    botTarget.currentWeapon = WEAPONS.SNIPER;
-  } else if (role === 'BREACHER') {
-    botTarget.currentWeapon = WEAPONS.SHOTGUN;
-  } else {
-    botTarget.currentWeapon = WEAPONS.AK47;
-  }
-  if (botTarget.loadout?.pocket1) {
-    botTarget.loadout.pocket1.slots = [botTarget.currentWeapon.id, 'GLOCK', 'KNIFE'];
-    botTarget.loadout.pocket1.activeSlotIndex = 0;
-  }
+  initBotFairLoadout(botTarget, role);
 
   const prof = BOT_CLASS_PROFILES[role] || BOT_CLASS_PROFILES.ASSAULT;
   const profVis = prof.visuals || {};
@@ -420,6 +414,7 @@ export function createBotInstance(index = 0, isActive = undefined) {
   instance.aimX = instance.x + (instance.w || 24) * 0.5 + (instance.facing || 1) * 160;
   instance.aimY = instance.y + 20;
   ensureBotBrainState(instance);
+  initBotFairLoadout(instance, botRole);
   return instance;
 }
 
@@ -584,10 +579,7 @@ function equipDroppedWeaponForBot(botTarget, droppedWeapon) {
     botTarget._previousFirearm = targetWep;
   }
   botTarget.isHolstered = false;
-  if (botTarget.loadout?.pocket1?.slots) {
-    const activeIdx = Math.max(0, Math.min(2, botTarget.loadout.pocket1.activeSlotIndex || 0));
-    botTarget.loadout.pocket1.slots[activeIdx] = droppedWeapon.weaponId || targetWep.id;
-  }
+  registerBotPickedUpWeapon(botTarget, droppedWeapon.weaponId || targetWep.id, botTarget._brain || null);
   const newAmmo = getWeaponAmmo(botTarget, targetWep);
   if (newAmmo) {
     newAmmo.currentAmmo = droppedWeapon.currentAmmo;
@@ -615,6 +607,17 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const bKeys = botTarget.botKeys || botKeys;
   const brain = ensureBotBrainState(botTarget);
   brain.tickCounter++;
+  if (typeof botTarget._lifeEpoch === 'number') {
+    if (brain._lastLifeEpoch === undefined) {
+      brain._lastLifeEpoch = botTarget._lifeEpoch;
+    } else if (brain._lastLifeEpoch !== botTarget._lifeEpoch) {
+      brain._lastLifeEpoch = botTarget._lifeEpoch;
+      initBotFairLoadout(botTarget, botTarget.combatRole);
+      brain.lastKnownTimer = 0; brain.memoryTimer = 0;
+      brain.hasValidLkp = false; brain.lastKnownTargetRef = null;
+      brain.aimInitialized = false;
+    }
+  }
 
   const curArenaObj = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const currentArenaId = (curArenaObj?.id) || activeArenaId || 'ARENA_2';
@@ -649,7 +652,8 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     return;
   }
 
-  const targetEnemy = acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants);
+  const diffCfg = getBotDifficultyConfig(botTarget);
+  const targetEnemy = acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants, { arenaId: currentArenaId, groundY, brain, diffCfg });
   const meleeTargets = brain.meleeTargetsScratch;
   meleeTargets.length = 0;
   if (targetEnemy) meleeTargets[0] = targetEnemy;
@@ -739,8 +743,6 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const isEnforcer = false;
   const isStriker = hasRocketBootsEquipped(botTarget);
   const isRaptor = hasJetpack && (botTarget.combatRole === 'RECON');
-  const diffCfg = getBotDifficultyConfig(botTarget);
-
   const distToEnemy = targetEnemy
     ? Math.hypot((targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX, (targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY)
     : Infinity;
@@ -749,16 +751,16 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const sensorDue = ((brain.tickCounter + (botTarget.botIndex || 0)) % 5 === 0) || brain.forceSensorRefresh;
   if (sensorDue) {
     brain.forceSensorRefresh = false;
-    let losTx = botCenterX + (botTarget.facing || 1) * 160;
-    let losTy = botTarget.y + 20;
     if (targetEnemy && !targetEnemy.isDead) {
-      losTx = targetEnemy.x + (targetEnemy.w || 24) * 0.5;
-      losTy = targetEnemy.y + (targetEnemy.h || 70) * 0.4;
-    } else if (brain.memoryTimer > 0) {
-      losTx = brain.lastKnownX;
-      losTy = brain.lastKnownY;
+      evaluateBotLineOfSight(botTarget, targetEnemy.x + (targetEnemy.w || 24) * 0.5, targetEnemy.y + (targetEnemy.h || 70) * 0.4, currentArenaId, groundY, brain);
+    } else if ((brain.lastKnownTimer || brain.memoryTimer) > 0) {
+      evaluateBotLineOfSight(botTarget, brain.lastKnownX, brain.lastKnownY, currentArenaId, groundY, brain);
+      brain.hasLos = false;
+    } else {
+      brain.hasLos = false;
+      brain.canLobGrenadeOverCover = false;
+      brain.muzzleObstacleDist = Infinity;
     }
-    evaluateBotLineOfSight(botTarget, losTx, losTy, currentArenaId, groundY, brain);
     scanTacticalEnvironment(botTarget, targetEnemy, currentArenaId, groundY, diffCfg, brain);
     brain.barrelRollAccepted = brain.barrelOppActive && (Math.random() < (diffCfg.barrelHuntChance || 0));
   }
@@ -786,21 +788,19 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const modeArenaCtx = fillBotModeInputs(botTarget, humanPlayer, allCombatants, currentArenaId, brain);
   const modeObj = resolveBotModeObjective(botTarget, brain, brain._enemiesScratch, brain._teammatesScratch, modeArenaCtx);
 
+  const allyNearTarget = !!(targetEnemy && !targetEnemy.isDead && isFriendlyInBlastRadius(botTarget, targetEnemy.x + (targetEnemy.w || 24) * 0.5, targetEnemy.y + (targetEnemy.h || 70) * 0.5, 145, allCombatants));
   selectBotWeaponForRange(botTarget, distToEnemy, {
-    isRaptor,
-    isEnforcer,
-    hasLos: brain.hasLos,
-    muzzleObstacleDist: brain.muzzleObstacleDist
+    hasLos: brain.hasLos, muzzleObstacleDist: brain.muzzleObstacleDist,
+    allyNearTarget, diffCfg, brain
   });
 
   const isShowcase = (typeof window !== 'undefined' && window.isMenuShowcase);
-  const isTargetingHuman = targetEnemy ? (!targetEnemy.isBot || targetEnemy === humanPlayer) : false;
-  const canEngageTarget = targetEnemy ? (isShowcase || !isTargetingHuman || isBotVisibleToPlayer(botTarget)) : false;
+  const canEngageTarget = targetEnemy ? (isShowcase || isTargetWithinEngagementRange(botTarget, targetEnemy, distToEnemy, brain)) : false;
 
   tryBotGrenadeThrow(
     botTarget,
     targetEnemy,
-    { canEngageTarget, distToEnemy, diffCfg, brain },
+    { canEngageTarget, distToEnemy, diffCfg, brain, allCombatants, currentArenaId, groundY },
     { throwTacticalGrenade }
   );
 
@@ -830,9 +830,13 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   let targetX = typeof botTarget.lastTargetX === 'number' ? botTarget.lastTargetX : botCenterX;
   let targetY = targetEnemy ? targetEnemy.y : (isA1 ? 1850 : (isA2 ? 420 : (isA3 ? 1130 : groundY)));
 
+  const lkpActiveDrop = !!(brain.hasValidLkp && (brain.lastKnownTimer || brain.memoryTimer || 0) > 0);
+  const dropRefX = (targetEnemy && !targetEnemy.isDead)
+    ? (targetEnemy.x + (targetEnemy.w || 24) * 0.5)
+    : ((!lkpActiveDrop && modeObj && modeObj.active) ? modeObj.x : targetX);
   const isDroppingDown = !!(
     (brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) &&
-    Math.abs(((targetEnemy && !targetEnemy.isDead) ? (targetEnemy.x + (targetEnemy.w || 24) * 0.5) : targetX) - botCenterX) < 420
+    Math.abs(dropRefX - botCenterX) < 420
   );
   if (!activeGapCross && !isDroppingDown && isAirborne && safeUnderFeet === null && !brain.rescueActive && Math.abs(botTarget.vx || 0) >= 1.8 && (botTarget.vy || 0) < 2.0 && feetY < 3250) {
     const airMoveDir = (botTarget.vx || 0) < 0 ? -1 : 1;
@@ -943,9 +947,11 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       const arenaW = getArenaHorizontalWidth(currentArenaId);
       if (!brain.hasLos) {
         brain.state = 'FLANK';
-        const useModeGoal = !!(brain.memoryTimer <= 0 && modeObj && modeObj.active && (modeObj.kind === 'SUPPLY' || distToEnemy > 380));
-        const goalX = useModeGoal ? modeObj.x : (brain.memoryTimer > 0 ? brain.lastKnownX : enemyX);
-        const goalY = useModeGoal ? modeObj.y : (brain.memoryTimer > 0 ? brain.lastKnownY : targetEnemy.y);
+        const lkpActive = !!(brain.hasValidLkp && (brain.lastKnownTimer || brain.memoryTimer || 0) > 0);
+        const useModeGoal = !lkpActive && modeObj && modeObj.active;
+        const projT = lkpActive ? Math.min(22, brain.lostLosFrames || 0) : 0;
+        const goalX = useModeGoal ? modeObj.x : (lkpActive ? (brain.lastKnownX + Math.max(-120, Math.min(120, (brain.lastKnownVx || 0) * projT))) : botCenterX + (brain.flankDir || 1) * 180);
+        const goalY = useModeGoal ? modeObj.y : (lkpActive ? (brain.lastKnownY + Math.max(-70, Math.min(70, (brain.lastKnownVy || 0) * projT * 0.5))) : botTarget.y);
         const dyToGoal = goalY - botTarget.y;
 
         if (dyToGoal > 95) {
@@ -964,12 +970,12 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
         } else {
           if (brain.verticalFlankMode !== 'GAP_CROSS') brain.verticalFlankMode = 'NONE';
           if (brain.climbPhase !== 'ASCEND_CLEAR') brain.climbPhase = 'NONE';
-          if (brain.memoryTimer > 0) {
-            targetX = brain.lastKnownX;
-            targetY = brain.lastKnownY;
+          if (lkpActive) {
+            targetX = goalX;
+            targetY = goalY;
           } else if (brain.verticalFlankLockTimer > 0 && brain.verticalFlankDir !== 0) {
             targetX = botCenterX + brain.verticalFlankDir * 240;
-          } else if (distToEnemy > 420) {
+          } else if (useModeGoal) {
             targetX = Math.max(200, Math.min(arenaW - 200, goalX));
           } else {
             targetX = Math.max(200, Math.min(arenaW - 200, botCenterX + (brain.flankDir || 1) * 180));
@@ -1027,7 +1033,11 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  targetX = updateCornerEscapeAndAllySeparation(botTarget, allCombatants, targetEnemy, currentArenaId, brain, targetX);
+  if (isAirborne && safeUnderFeet === null) {
+    brain.allySeparateTimer = 0;
+  } else {
+    targetX = updateCornerEscapeAndAllySeparation(botTarget, allCombatants, targetEnemy, currentArenaId, brain, targetX);
+  }
 
   if (!overheadCheckedThisTick && (isAirborne || targetY < botTarget.y - 52)) {
     checkOverheadClearance(botTarget, targetY, currentArenaId, brain);
@@ -1120,7 +1130,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
         );
         const isLocalDropDown = !!(
           (brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) &&
-          Math.abs(((targetEnemy && !targetEnemy.isDead) ? (targetEnemy.x + (targetEnemy.w || 24) * 0.5) : targetX) - botCenterX) < 420
+          Math.abs(dropRefX - botCenterX) < 420
         );
         const edgeRes = handleBotAbyssCliffEdge(
           botTarget,
@@ -1262,7 +1272,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   updateBotAimAndFire(
     botTarget,
     targetEnemy,
-    { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain },
+    { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain, allCombatants, arenaId: currentArenaId, groundY },
     { shootWeapon }
   );
 
@@ -1297,6 +1307,8 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       bKeys.right = inwardDir > 0;
       bKeys.up = false;
       applyFacingHysteresis(botTarget, inwardDir, brain, false);
+    } else if (botTarget.x < 110 || botTarget.x > borderArenaW - 110) {
+      bKeys.up = false;
     }
   }
 

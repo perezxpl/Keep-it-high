@@ -636,6 +636,7 @@ async function run() {
     assert.ok(finalX < startX - 280, `Bot musi odleciec w lewo z prawego rogu (finalX=${finalX} vs startX=${startX})`);
 
     // Podtest 10B: 3 sklejone sojusznicze boty w prawym rogu bez LOS musza sie rozproszyc i opuscic rog
+    activeProjectiles.length = 0;
     const allies = [0, 1, 2].map((idx) => {
       const a = createBotInstance(idx, true);
       applyBotClassAndConfig(a, 'STRIKER', 'ORANGE');

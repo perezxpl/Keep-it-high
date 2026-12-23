@@ -1,62 +1,646 @@
 // =========================================================================
-// BOTCOMBAT.JS - UMIEJETNOSCI KLASOWE, JETPACK RECOVER, STRAFE, GRANATY 2.5S
+// BOTCOMBAT.JS - LOADOUT, BALISTYKA, PERCEPCJA, GRANATY, KLASY I JETPACK
 // Czysty modul bez importow zwrotnych do bot.js / player.js / botNavigation.js
 // =========================================================================
 
-import { WEAPONS } from './weapons/transform.js';
+import { WEAPONS, bullets, getWeaponAmmo, reloadWeapon, cancelReload } from './weapons/transform.js';
 import { getJetpackFlamePalette } from './player/jetpack.js';
+import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from './deathmatch/state.js';
+import { checkBotRayClear, ensureBotBrainState, isSameCombatTeam, getMuzzleBarrelBlockingDist } from './botSensors.js';
+import { explosionEffects, activeProjectiles } from './projectiles/state.js';
+
+const _ballisticsScratch = { speed: 39, gravity: 0.045, isRocket: false, isShortRange: false, maxLeadFrames: 18 };
+const _leadScratch = { x: 0, y: 0, leadFrames: 0, projSpeed: 39, clamped: false };
+const _explosiveSafetyOut = { safe: true, reason: 'OK' };
+
+const BOT_PERCEPTION_RANGE_BY_WEAPON = {
+  SNIPER: 1350, AK47: 1050, MINIGUN: 1050, RPG7: 1050,
+  GLOCK: 920, REVOLVER: 920, SHOTGUN: 880, SAWED_OFF: 880,
+  FLAMETHROWER: 880, KNIFE: 880, MACHETE: 880, AXE: 880, NANO_SABER: 880
+};
+
+function isFfaModeActive() {
+  return (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
+    (typeof deathmatchState !== 'undefined' && deathmatchState.mode === 'FFA') ||
+    (typeof deathmatchConfig !== 'undefined' && deathmatchConfig.mode === 'FFA') ||
+    (typeof window !== 'undefined' && window.deathmatchState?.mode === 'FFA');
+}
+
+function getBotIndexNumber(botTarget) {
+  if (typeof botTarget?.botIndex === 'number') return Math.abs(botTarget.botIndex);
+  if (botTarget?.id) {
+    const parsed = parseInt(String(botTarget.id).replace('bot_', ''), 10);
+    if (!isNaN(parsed)) return Math.abs(parsed - 1);
+  }
+  return 0;
+}
+
+function isWeaponExplosive(wepOrId) {
+  if (!wepOrId) return false;
+  const id = typeof wepOrId === 'string' ? wepOrId : wepOrId.id;
+  return id === 'RPG7' || Boolean(typeof wepOrId === 'object' && wepOrId.isRocket);
+}
+
+function isWeaponLoaded(botTarget, wepId) {
+  const wep = WEAPONS[wepId];
+  if (!wep) return false;
+  if (wep.isMelee) return true;
+  const ammo = getWeaponAmmo(botTarget, wep);
+  return !ammo || (!ammo.isReloading && ammo.currentAmmo > 0);
+}
+
+function hasWeaponAnyAmmo(botTarget, wepId) {
+  const wep = WEAPONS[wepId];
+  if (!wep) return false;
+  if (wep.isMelee) return true;
+  const ammo = getWeaponAmmo(botTarget, wep);
+  return !ammo || ammo.currentAmmo > 0 || ammo.reserveAmmo > 0;
+}
+
+function syncBotLoadoutSlots(botTarget, brain) {
+  if (!botTarget || !brain || !Array.isArray(brain.loadout) || !botTarget.loadout?.pocket1) return;
+  if (!Array.isArray(botTarget.loadout.pocket1.slots)) {
+    botTarget.loadout.pocket1.slots = ['AK47', 'GLOCK', 'KNIFE'];
+  }
+  const len = brain.loadout.length;
+  botTarget.loadout.pocket1.slots.length = len;
+  for (let i = 0; i < len; i++) {
+    botTarget.loadout.pocket1.slots[i] = brain.loadout[i];
+  }
+  botTarget.loadout.pocket1.activeSlotIndex = Math.max(0, Math.min(len - 1, brain.activeLoadoutIndex || 0));
+}
+
+function switchBotToOwnedSlot(botTarget, brain, slotIdx, cooldownFrames) {
+  if (!botTarget || !brain || !Array.isArray(brain.loadout)) return false;
+  if (slotIdx < 0 || slotIdx >= brain.loadout.length) return false;
+  const nextId = brain.loadout[slotIdx];
+  const nextWep = WEAPONS[nextId];
+  if (!nextWep) return false;
+  if (botTarget.currentWeapon && botTarget.currentWeapon.id !== nextId) {
+    cancelReload(botTarget, botTarget.currentWeapon);
+  }
+  botTarget.currentWeapon = nextWep;
+  if (!nextWep.isMelee && nextId !== 'GRENADE') botTarget._previousFirearm = nextWep;
+  botTarget.isReloading = false;
+  botTarget.reloadTimer = 0;
+  botTarget.reloadProgress = 0;
+  botTarget.burstShotsRemaining = 0;
+  brain.activeLoadoutIndex = slotIdx;
+  brain.lastObservedWeaponId = nextId;
+  brain.weaponSwitchCooldown = Math.max(0, cooldownFrames || 0);
+  syncBotLoadoutSlots(botTarget, brain);
+  return true;
+}
 
 /**
- * Taktyczny rzut granatem 2.5s (bez gotowania do wybuchu w dloni, obsluga rzutu za oslone)
+ * Przydziela uczciwy, trwaly zestaw broni przy spawnie bota (zero magicznego wyczarowywania w walce).
  */
-export function tryBotGrenadeThrow(botTarget, targetEnemy, ctx, deps) {
-  const { canEngageTarget, distToEnemy, diffCfg, brain } = ctx;
-  const { throwTacticalGrenade } = deps;
-  if (!botTarget || typeof throwTacticalGrenade !== 'function') return;
-  if (botTarget.isRolling || botTarget.isTurboFlying || botTarget.turboFlightHold) return;
+export function initBotFairLoadout(botTarget, role = 'ASSAULT', opts = {}) {
+  if (!botTarget) return null;
+  const brain = ensureBotBrainState(botTarget);
+  const idx = getBotIndexNumber(botTarget);
+  const normRole = String(role || botTarget.combatRole || 'ASSAULT').toUpperCase();
 
-  // Zawsze natychmiast wypuszczaj granat jesli jest juz odbezpieczony (nigdy nie gotuj 2.5s w dloni)
-  if (botTarget.throwAnim && botTarget.throwAnim.active && botTarget.throwAnim.aiming) {
-    throwTacticalGrenade(
-      botTarget,
-      botTarget.throwAnim.targetX,
-      botTarget.throwAnim.targetY,
-      botTarget.throwAnim.power || 1.0
-    );
-    return;
+  let primaryId = 'AK47';
+  let secondaryId = (idx % 2 === 1) ? 'REVOLVER' : 'GLOCK';
+  if (normRole === 'RECON') {
+    primaryId = 'SNIPER';
+    secondaryId = 'GLOCK';
+  } else if (normRole === 'BREACHER') {
+    primaryId = 'SHOTGUN';
+    secondaryId = (idx % 2 === 1) ? 'GLOCK' : 'REVOLVER';
   }
 
-  if (botTarget.grenadeCooldown > 0) return;
-  if (brain && (brain.rescueActive || brain.hazardActive || brain.backstabReactTimer > 0 || brain.reactionTimer > 0)) return;
-  if (distToEnemy < 180) return;
-  if (!canEngageTarget || botTarget.decisionTimer > 1) return;
-
-  const chance = diffCfg.grenadeChance || 0;
-  if (chance <= 0) return;
-
-  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
-  const botCenterY = botTarget.y + (botTarget.h || 70) * 0.5;
-
-  if (targetEnemy && !targetEnemy.isDead && (!brain || brain.hasLos) && distToEnemy >= 220 && distToEnemy <= 520) {
-    if (Math.random() < chance) {
-      throwTacticalGrenade(botTarget, targetEnemy.x + (targetEnemy.w || 24) * 0.5, targetEnemy.y + (targetEnemy.h || 70) * 0.5, 1.0);
-      botTarget.grenadeCooldown = diffCfg.grenadeCooldown;
+  if (opts.preserveCurrentWeapon && botTarget.currentWeapon?.id && WEAPONS[botTarget.currentWeapon.id]) {
+    const curId = botTarget.currentWeapon.id;
+    if (curId !== primaryId && curId !== 'GRENADE') {
+      primaryId = curId;
+      if (secondaryId === curId) secondaryId = (curId === 'GLOCK') ? 'REVOLVER' : 'GLOCK';
     }
-    return;
   }
 
-  // Rzut lobem za oslone gdy bot pamieta ostatnia pozycje wroga (poziom 2 i 3 czesciej)
-  if (brain && !brain.hasLos && brain.memoryTimer > 35 && brain.canLobGrenadeOverCover) {
-    const distLast = Math.hypot(brain.lastKnownX - botCenterX, brain.lastKnownY - botCenterY);
-    if (distLast >= 190 && distLast <= 480) {
-      const lobChance = chance * (diffCfg.level === 3 ? 1.45 : (diffCfg.level === 2 ? 1.1 : 0.4));
-      if (Math.random() < lobChance) {
-        const arcLift = Math.max(32, Math.min(110, distLast * 0.24));
-        throwTacticalGrenade(botTarget, brain.lastKnownX, brain.lastKnownY - arcLift, 1.0);
-        botTarget.grenadeCooldown = diffCfg.grenadeCooldown;
+  if (!Array.isArray(brain.loadout)) {
+    brain.loadout = [primaryId, secondaryId, 'KNIFE'];
+  } else {
+    brain.loadout.length = 3;
+    brain.loadout[0] = primaryId;
+    brain.loadout[1] = secondaryId;
+    brain.loadout[2] = 'KNIFE';
+  }
+
+  brain.activeLoadoutIndex = 0;
+  brain.lastObservedWeaponId = primaryId;
+  brain.weaponSwitchCooldown = 0;
+  botTarget.currentWeapon = WEAPONS[primaryId] || WEAPONS.AK47;
+  if (!botTarget.currentWeapon.isMelee) botTarget._previousFirearm = botTarget.currentWeapon;
+
+  if (botTarget.loadout?.pocket2) {
+    const throwType = ((normRole === 'BREACHER' || normRole === 'ASSAULT') && (idx % 3 === 2)) ? 'MOLOTOV' : 'GRENADE';
+    if (!Array.isArray(botTarget.loadout.pocket2.throwables)) {
+      botTarget.loadout.pocket2.throwables = [throwType];
+    } else {
+      botTarget.loadout.pocket2.throwables[0] = throwType;
+      botTarget.loadout.pocket2.throwables.length = 1;
+    }
+    botTarget.loadout.pocket2.activeThrowableIndex = 0;
+  }
+
+  syncBotLoadoutSlots(botTarget, brain);
+  return brain.loadout;
+}
+
+/**
+ * Aktualizuje aktywny slot po faktycznym podniesieniu broni z mapy.
+ */
+export function registerBotPickedUpWeapon(botTarget, weaponId, brainArg = null) {
+  if (!botTarget || !weaponId || !WEAPONS[weaponId]) return false;
+  const brain = brainArg || ensureBotBrainState(botTarget);
+  if (!Array.isArray(brain.loadout) || brain.loadout.length === 0) {
+    initBotFairLoadout(botTarget, botTarget.combatRole || 'ASSAULT');
+  }
+
+  const existingIdx = brain.loadout.indexOf(weaponId);
+  if (existingIdx !== -1) {
+    brain.activeLoadoutIndex = existingIdx;
+  } else {
+    const activeIdx = Math.max(0, Math.min(brain.loadout.length - 1, brain.activeLoadoutIndex || 0));
+    const slotToReplace = (WEAPONS[brain.loadout[activeIdx]]?.isMelee && brain.loadout.length > 0) ? 0 : activeIdx;
+    brain.loadout[slotToReplace] = weaponId;
+    brain.activeLoadoutIndex = slotToReplace;
+  }
+
+  brain.lastObservedWeaponId = weaponId;
+  brain.weaponSwitchCooldown = 45;
+  botTarget.currentWeapon = WEAPONS[weaponId];
+  if (!botTarget.currentWeapon.isMelee && weaponId !== 'GRENADE') {
+    botTarget._previousFirearm = botTarget.currentWeapon;
+  }
+  syncBotLoadoutSlots(botTarget, brain);
+  return true;
+}
+
+function scoreOwnedWeaponForRange(wepId, distToEnemy, hasLos, muzzleObstacleDist, allyNearTarget) {
+  const wep = WEAPONS[wepId];
+  if (!wep) return -999;
+  if (wep.isMelee) return distToEnemy < 82 ? 85 : -40;
+  if (wepId === 'RPG7' || wep.isRocket) {
+    if (distToEnemy < 220 || muzzleObstacleDist < 125 || allyNearTarget || !hasLos) return -120;
+    return distToEnemy <= 780 ? 84 : 62;
+  }
+  if (wepId === 'SNIPER') return distToEnemy > 500 ? 96 : (distToEnemy > 380 ? 82 : (distToEnemy > 250 ? 54 : 24));
+  if (wepId === 'SHOTGUN' || wepId === 'SAWED_OFF') return distToEnemy < 165 ? 94 : (distToEnemy < 215 ? 76 : 28);
+  if (wepId === 'FLAMETHROWER' || wep.isFlamethrower) return distToEnemy < 210 ? 92 : (distToEnemy < 255 ? 60 : 10);
+  if (wepId === 'MINIGUN') return (distToEnemy >= 120 && distToEnemy <= 520) ? 90 : 58;
+  if (wepId === 'AK47') return (distToEnemy >= 140 && distToEnemy <= 620) ? 82 : (distToEnemy < 140 ? 64 : 68);
+  if (wepId === 'GLOCK' || wepId === 'REVOLVER') return distToEnemy <= 260 ? 66 : (distToEnemy <= 380 ? 58 : 44);
+  return 50;
+}
+
+/**
+ * Uczciwy dobor broni bota wylacznie sposrod posiadanych slotow w brain.loadout
+ * z realistycznym cooldownem przelaczania i twarda ochrona przed samobojstwem z RPG-7.
+ */
+export function selectBotFairWeapon(botTarget, distToEnemy, opts = {}) {
+  if (!botTarget) return;
+  const { hasLos = true, muzzleObstacleDist = Infinity, allyNearTarget = false, diffCfg = null } = opts;
+  const brain = opts.brain || ensureBotBrainState(botTarget);
+  if (brain.weaponSwitchCooldown > 0) brain.weaponSwitchCooldown--;
+
+  const curWep = botTarget.currentWeapon || WEAPONS.AK47;
+  const curWepId = curWep.id || 'AK47';
+
+  if (!Array.isArray(brain.loadout) || brain.loadout.length === 0) {
+    const srcSlots = botTarget.loadout?.pocket1?.slots;
+    if (Array.isArray(srcSlots) && srcSlots.length > 0) {
+      brain.loadout = srcSlots.slice(0, 3).map((id) => (id && WEAPONS[id]) ? id : 'AK47');
+    } else {
+      brain.loadout = [curWepId, curWepId === 'GLOCK' ? 'AK47' : 'GLOCK', 'KNIFE'];
+    }
+    const existingIdx = brain.loadout.indexOf(curWepId);
+    brain.activeLoadoutIndex = existingIdx >= 0 ? existingIdx : 0;
+    brain.lastObservedWeaponId = curWepId;
+  }
+
+  // Synchronizacja gdy bron zostala przypisana z zewnatrz (np. zrzut lub test)
+  if (brain.lastObservedWeaponId !== curWepId && WEAPONS[curWepId]) {
+    const foundIdx = brain.loadout.indexOf(curWepId);
+    if (foundIdx !== -1) {
+      brain.activeLoadoutIndex = foundIdx;
+    } else {
+      brain.loadout[0] = curWepId;
+      brain.activeLoadoutIndex = 0;
+      if (isWeaponExplosive(curWepId)) {
+        if (brain.loadout.length < 2) brain.loadout.push('GLOCK');
+        else if (isWeaponExplosive(brain.loadout[1]) || WEAPONS[brain.loadout[1]]?.isMelee) brain.loadout[1] = 'GLOCK';
+      }
+      syncBotLoadoutSlots(botTarget, brain);
+    }
+    brain.lastObservedWeaponId = curWepId;
+  }
+
+  const switchCdFrames = diffCfg?.weaponSwitchCooldown || (diffCfg?.level === 3 ? 46 : (diffCfg?.level === 1 ? 72 : 58));
+  const activeAmmo = !curWep.isMelee ? getWeaponAmmo(botTarget, curWep) : null;
+
+  // Priorytet 1: natychmiastowa ochrona przed samobojstwem / friendly fire z RPG-7 (tylko posiadane sloty)
+  if (isWeaponExplosive(curWep) && (distToEnemy < 190 || muzzleObstacleDist < 125 || allyNearTarget)) {
+    let bestSafeIdx = -1;
+    let bestSafeTier = -1;
+    let bestSafeScore = -999;
+    for (let i = 0; i < brain.loadout.length; i++) {
+      const candId = brain.loadout[i];
+      const candWep = WEAPONS[candId];
+      if (!candWep || isWeaponExplosive(candWep)) continue;
+      const tier = !candWep.isMelee
+        ? (isWeaponLoaded(botTarget, candId) ? 3 : (hasWeaponAnyAmmo(botTarget, candId) ? 2 : 0))
+        : 1;
+      const sc = scoreOwnedWeaponForRange(candId, distToEnemy, hasLos, muzzleObstacleDist, false);
+      if (tier > bestSafeTier || (tier === bestSafeTier && sc > bestSafeScore)) {
+        bestSafeTier = tier;
+        bestSafeScore = sc;
+        bestSafeIdx = i;
+      }
+    }
+    if (bestSafeIdx !== -1) switchBotToOwnedSlot(botTarget, brain, bestSafeIdx, 50);
+  } else if (brain.weaponSwitchCooldown <= 0) {
+    // Priorytet 2: pusty magazynek lub przeladowanie pod bliskim ostrzalem z LOS -> bron zapasowa z loadoutu
+    const magEmptyOrReloading = !!(!curWep.isMelee && ((activeAmmo && activeAmmo.currentAmmo <= 0) || botTarget.isReloading));
+    let switched = false;
+    if (magEmptyOrReloading && hasLos && distToEnemy < 320) {
+      let bestBackupIdx = -1;
+      let bestBackupScore = -999;
+      for (let i = 0; i < brain.loadout.length; i++) {
+        if (i === brain.activeLoadoutIndex) continue;
+        const candId = brain.loadout[i];
+        const candWep = WEAPONS[candId];
+        if (!candWep || candWep.isMelee || !isWeaponLoaded(botTarget, candId)) continue;
+        if (isWeaponExplosive(candWep) && (distToEnemy < 220 || muzzleObstacleDist < 125 || allyNearTarget)) continue;
+        const sc = scoreOwnedWeaponForRange(candId, distToEnemy, hasLos, muzzleObstacleDist, allyNearTarget);
+        if (sc > bestBackupScore) { bestBackupScore = sc; bestBackupIdx = i; }
+      }
+      if (bestBackupIdx !== -1) switched = switchBotToOwnedSlot(botTarget, brain, bestBackupIdx, switchCdFrames);
+    }
+
+    // Priorytet 3: optymalizacja dystansu wylacznie w ramach posiadanych slotow z histereza +14
+    if (!switched && isFinite(distToEnemy)) {
+      const curScore = scoreOwnedWeaponForRange(curWepId, distToEnemy, hasLos, muzzleObstacleDist, allyNearTarget) + 14;
+      let bestIdx = brain.activeLoadoutIndex;
+      let bestScore = curScore;
+      for (let i = 0; i < brain.loadout.length; i++) {
+        if (i === brain.activeLoadoutIndex) continue;
+        const candId = brain.loadout[i];
+        const candWep = WEAPONS[candId];
+        if (!candWep || (!candWep.isMelee && !isWeaponLoaded(botTarget, candId))) continue;
+        if (isWeaponExplosive(candWep) && (distToEnemy < 220 || muzzleObstacleDist < 125 || allyNearTarget)) continue;
+        const sc = scoreOwnedWeaponForRange(candId, distToEnemy, hasLos, muzzleObstacleDist, allyNearTarget);
+        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+      }
+      if (bestIdx !== brain.activeLoadoutIndex) switchBotToOwnedSlot(botTarget, brain, bestIdx, switchCdFrames);
+    }
+  }
+
+  // Aktywne przeladowanie za oslona lub przy pustym magazynku
+  const activeWep = botTarget.currentWeapon;
+  if (activeWep && !activeWep.isMelee && !botTarget.isReloading) {
+    const ammo = getWeaponAmmo(botTarget, activeWep);
+    if (ammo && ammo.reserveAmmo > 0) {
+      const magCap = activeWep.magSize || 12;
+      if (ammo.currentAmmo <= 0 || (!hasLos && ammo.currentAmmo < magCap * 0.45)) {
+        reloadWeapon(botTarget, activeWep);
       }
     }
   }
+}
+
+/**
+ * Zwraca parametry balistyczne aktywnej broni bezalokacyjnie.
+ */
+export function getWeaponBallistics(weapon) {
+  const wep = weapon || WEAPONS.AK47;
+  const id = wep.id || 'AK47';
+  const speed = (typeof wep.bulletSpeed === 'number' && wep.bulletSpeed > 1) ? wep.bulletSpeed : 39;
+  const gravity = (typeof wep.gravity === 'number') ? wep.gravity : 0.045;
+  const isRocket = Boolean(wep.isRocket || id === 'RPG7');
+  const isShortRange = Boolean(wep.isFlamethrower || id === 'FLAMETHROWER' || id === 'SHOTGUN' || id === 'SAWED_OFF');
+  _ballisticsScratch.speed = speed;
+  _ballisticsScratch.gravity = gravity;
+  _ballisticsScratch.isRocket = isRocket;
+  _ballisticsScratch.isShortRange = isShortRange;
+  _ballisticsScratch.maxLeadFrames = isRocket ? 42 : (isShortRange ? 16 : 30);
+  return _ballisticsScratch;
+}
+
+/**
+ * Oblicza balistyczny punkt wyprzedzenia celu z korekta na sciany oraz splash RPG w nogi.
+ */
+export function computeBallisticLeadPoint(botTarget, targetEnemy, distToEnemy, diffCfg, arenaId = '', groundY = 3960, out = _leadScratch) {
+  const res = out || _leadScratch;
+  const wep = botTarget?.currentWeapon || WEAPONS.AK47;
+  const ball = getWeaponBallistics(wep);
+  const tW = targetEnemy?.w || 24;
+  const tH = targetEnemy?.h || 70;
+  const isLyingZombie = !!(targetEnemy?.isZombie && (targetEnemy.isDead || (targetEnemy.riseTimer && targetEnemy.riseTimer > 0.4)));
+  const isEnemyDown = !!((targetEnemy?.staggerTimer > 0) || targetEnemy?.isProne || isLyingZombie);
+  const tFacing = targetEnemy?.facing || 1;
+
+  const baseTx = isLyingZombie ? (targetEnemy.x + tW * 0.5 + tFacing * 18) : (targetEnemy.x + tW * 0.5);
+  let baseTy = isLyingZombie ? (targetEnemy.y + tH - 8) : (isEnemyDown ? (targetEnemy.y + 8) : (targetEnemy.y + tH * 0.5));
+  if (ball.isRocket && targetEnemy?.onGround && !targetEnemy.isJumping && !isLyingZombie) {
+    baseTy = targetEnemy.y + tH - 8;
+  }
+
+  let rawLead = Math.max(0, Math.min(ball.maxLeadFrames, (distToEnemy || 0) / ball.speed));
+  let leadFactor = (diffCfg && typeof diffCfg.leadPrediction === 'number') ? diffCfg.leadPrediction : 0.38;
+  if ((wep.id === 'SHOTGUN' || wep.id === 'SAWED_OFF') && distToEnemy < 170) leadFactor *= 0.45;
+  if (wep.id === 'FLAMETHROWER' || wep.isFlamethrower) rawLead = Math.min(18, rawLead);
+
+  const effLead = rawLead * leadFactor;
+  const gravComp = Math.min(48, 0.5 * ball.gravity * rawLead * rawLead * (0.4 + 0.6 * leadFactor));
+
+  let predX = baseTx + (targetEnemy?.vx || 0) * effLead;
+  let predY = baseTy + (targetEnemy?.vy || 0) * effLead * 0.65 - gravComp;
+  let clamped = false;
+
+  if ((Math.abs(predX - baseTx) > 4 || Math.abs(predY - baseTy) > 4) && !checkBotRayClear(baseTx, baseTy, predX, predY, arenaId, groundY)) {
+    const pullX = baseTx + (predX - baseTx) * 0.35;
+    const pullY = baseTy + (predY - baseTy) * 0.35;
+    clamped = true;
+    if (checkBotRayClear(baseTx, baseTy, pullX, pullY, arenaId, groundY)) { predX = pullX; predY = pullY; }
+    else { predX = baseTx; predY = baseTy; }
+  }
+
+  res.x = predX;
+  res.y = predY;
+  res.leadFrames = effLead;
+  res.projSpeed = ball.speed;
+  res.clamped = clamped;
+  return res;
+}
+
+/**
+ * Plynne, ograniczone predkoscia katowa sledzenie celu (brak przeskokow 180 st. w 1 klatce).
+ */
+export function stepBotAngularAim(botTarget, desiredAngle, diffCfg, brain, originX, originY) {
+  if (!botTarget || !brain) return desiredAngle;
+  if (!brain.aimInitialized) {
+    if (typeof botTarget.aimX === 'number' && !isNaN(botTarget.aimX) && typeof botTarget.aimY === 'number' && !isNaN(botTarget.aimY)) {
+      brain.aimAngle = Math.atan2(botTarget.aimY - originY, botTarget.aimX - originX);
+    } else {
+      brain.aimAngle = (botTarget.facing || 1) >= 0 ? 0 : Math.PI;
+    }
+    brain.aimInitialized = true;
+  }
+
+  let delta = desiredAngle - brain.aimAngle;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+
+  const maxTurn = diffCfg?.maxTurnRadPerFrame || 0.145;
+  const aimLerp = diffCfg?.aimLerp || 0.125;
+  let step = delta * Math.min(1, aimLerp * 2.2);
+  if (step > maxTurn) step = maxTurn;
+  else if (step < -maxTurn) step = -maxTurn;
+
+  brain.aimAngle += step;
+  while (brain.aimAngle > Math.PI) brain.aimAngle -= Math.PI * 2;
+  while (brain.aimAngle < -Math.PI) brain.aimAngle += Math.PI * 2;
+
+  botTarget.aimAngle = brain.aimAngle;
+  botTarget.aimX = originX + Math.cos(brain.aimAngle) * 160;
+  botTarget.aimY = originY + Math.sin(brain.aimAngle) * 160;
+  return brain.aimAngle;
+}
+
+export function getBotPerceptionRange(botTarget) {
+  return BOT_PERCEPTION_RANGE_BY_WEAPON[botTarget?.currentWeapon?.id || 'AK47'] || 1000;
+}
+
+export function isTargetWithinEngagementRange(botTarget, targetEnemy, distToEnemy, brain) {
+  if (!botTarget || !targetEnemy) return false;
+  if (distToEnemy <= getBotPerceptionRange(botTarget)) return true;
+  if (brain) {
+    if (brain.recentAttackerRef === targetEnemy && brain.attackerAwarenessTimer > 0) return true;
+    if (brain.heardTargetRef === targetEnemy && brain.heardStimulusTimer > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Wykrywa bodzce dzwiekowe (bliskie wystrzaly i eksplozje wrogow) bez alokacji na klatke.
+ */
+export function detectCombatAudioStimulus(botTarget, humanPlayer, allCombatants, brain, isFFA = false) {
+  if (!botTarget || !brain) return false;
+  const botMidX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const botMidY = botTarget.y + (botTarget.h || 70) * 0.5;
+  let bestEnemy = null;
+  let bestDist = Infinity;
+  let bestX = 0;
+  let bestY = 0;
+
+  const checkShooter = (c) => {
+    if (!c || c === botTarget || c.isDead || (c.isBot && !c.active)) return;
+    if (!isFFA && !c.isZombie && isSameCombatTeam(botTarget, c)) return;
+    const wep = c.currentWeapon;
+    if (!wep || wep.isMelee) return;
+    if (!(c.muzzleFlashTimer > 0 || c.isShooting || (c.shootPoseTimer || 0) >= 18)) return;
+    const cx = c.x + (c.w || 24) * 0.5;
+    const cy = c.y + (c.h || 70) * 0.5;
+    const d = Math.hypot(cx - botMidX, cy - botMidY);
+    const id = wep.id || '';
+    const hearRange = (id === 'SNIPER' || id === 'RPG7' || id === 'SHOTGUN' || id === 'MINIGUN') ? 950 : 820;
+    if (d <= hearRange && d < bestDist) { bestDist = d; bestEnemy = c; bestX = cx; bestY = cy; }
+  };
+
+  if (humanPlayer) checkShooter(humanPlayer);
+  if (Array.isArray(allCombatants)) {
+    for (let i = 0; i < allCombatants.length; i++) {
+      if (allCombatants[i] !== humanPlayer) checkShooter(allCombatants[i]);
+    }
+  }
+  if (!bestEnemy && Array.isArray(bullets)) {
+    for (let i = bullets.length - 1; i >= 0 && i >= bullets.length - 20; i--) {
+      const b = bullets[i];
+      if (!b || !b.shooter || b.shooter === botTarget || b.shooter.isDead) continue;
+      if (!isFFA && !b.shooter.isZombie && isSameCombatTeam(botTarget, b.shooter)) continue;
+      const d = Math.hypot(((typeof b.originX === 'number') ? b.originX : b.x) - botMidX, ((typeof b.originY === 'number') ? b.originY : b.y) - botMidY);
+      if (d <= 850 && d < bestDist) {
+        bestDist = d;
+        bestEnemy = b.shooter;
+        bestX = b.shooter.x + (b.shooter.w || 24) * 0.5;
+        bestY = b.shooter.y + (b.shooter.h || 70) * 0.5;
+      }
+    }
+  }
+  if (!bestEnemy && Array.isArray(activeProjectiles)) {
+    for (let i = 0; i < activeProjectiles.length; i++) {
+      const p = activeProjectiles[i];
+      if (!p || p.detonated || p.type !== 'ROCKET' || !p.shooter || p.shooter === botTarget || p.shooter.isDead) continue;
+      if (!isFFA && isSameCombatTeam(botTarget, p.shooter)) continue;
+      const d = Math.hypot(p.x - botMidX, p.y - botMidY);
+      if (d <= 900 && d < bestDist) {
+        bestDist = d;
+        bestEnemy = p.shooter;
+        bestX = p.shooter.x + (p.shooter.w || 24) * 0.5;
+        bestY = p.shooter.y + (p.shooter.h || 70) * 0.5;
+      }
+    }
+  }
+  if (!bestEnemy && Array.isArray(explosionEffects) && explosionEffects.length > 0) {
+    for (let i = explosionEffects.length - 1; i >= 0 && i >= explosionEffects.length - 6; i--) {
+      const ex = explosionEffects[i];
+      if (!ex || typeof ex.x !== 'number' || typeof ex.y !== 'number') continue;
+      if (Math.hypot(ex.x - botMidX, ex.y - botMidY) <= 920) {
+        brain.heardStimulusTimer = Math.max(brain.heardStimulusTimer || 0, 90);
+        brain.heardX = ex.x;
+        brain.heardY = ex.y;
+        break;
+      }
+    }
+  }
+  if (bestEnemy) {
+    brain.heardStimulusTimer = 120;
+    brain.heardX = bestX;
+    brain.heardY = bestY;
+    brain.heardTargetRef = bestEnemy;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Sprawdza, czy w promieniu razenia (blastRadius + 30 px) stoi zywy sojusznik.
+ */
+export function isFriendlyInBlastRadius(botTarget, targetX, targetY, blastRadius, allCombatants) {
+  if (!botTarget || !Array.isArray(allCombatants) || allCombatants.length === 0 || isFfaModeActive()) return false;
+  const safeR = (blastRadius || 145) + 30;
+  for (let i = 0; i < allCombatants.length; i++) {
+    const c = allCombatants[i];
+    if (!c || c === botTarget || c.isDead || !isSameCombatTeam(botTarget, c)) continue;
+    if (Math.hypot((c.x + (c.w || 24) * 0.5) - targetX, (c.y + (c.h || 70) * 0.5) - targetY) <= safeR) return true;
+  }
+  return false;
+}
+
+/**
+ * Twardy filtr bezpieczenstwa dla granatow, Molotowa i RPG-7 (min dystans, czysty tor, sufit, sojusznicy).
+ */
+export function evaluateExplosiveShotSafety(botTarget, aimX, aimY, opts = {}) {
+  const out = _explosiveSafetyOut;
+  out.safe = true;
+  out.reason = 'OK';
+  if (!botTarget) return out;
+
+  const { weaponType = 'GRENADE', arenaId = '', groundY = 3960, allCombatants = null, brain = null, launchAimX = null, launchAimY = null } = opts;
+  const ox = botTarget.x + (botTarget.w || 24) * 0.5;
+  const oy = botTarget.y + 20;
+  const dx = aimX - ox;
+  const dy = aimY - oy;
+  const distToAim = Math.hypot(dx, dy);
+  const minSafeDist = weaponType === 'RPG7' ? 190 : 175;
+  const blastRadius = weaponType === 'MOLOTOV' ? 140 : 145;
+
+  if (distToAim < minSafeDist) {
+    out.safe = false;
+    out.reason = 'TOO_CLOSE';
+    return out;
+  }
+
+  if (launchAimX !== null && launchAimY !== null && weaponType !== 'RPG7') {
+    if (brain && brain.overheadBlocked && (botTarget.y - brain.overheadCeilingY) < 55) {
+      out.safe = false;
+      out.reason = 'PATH_BLOCKED';
+      return out;
+    }
+    const ldx = launchAimX - ox;
+    const ldy = launchAimY - oy;
+    const lLen = Math.hypot(ldx, ldy) || 1;
+    const probeLen = Math.min(105, lLen);
+    if (!checkBotRayClear(ox, oy, ox + (ldx / lLen) * probeLen, oy + (ldy / lLen) * probeLen, arenaId, groundY)) {
+      out.safe = false;
+      out.reason = 'PATH_BLOCKED';
+      return out;
+    }
+  } else {
+    const dirX = dx / (distToAim || 1);
+    const dirY = dy / (distToAim || 1);
+    const probeLen = weaponType === 'RPG7' ? 135 : 115;
+    if ((brain && brain.muzzleObstacleDist < (weaponType === 'RPG7' ? 125 : 95)) ||
+        !checkBotRayClear(ox, oy, ox + dirX * probeLen, oy + dirY * probeLen, arenaId, groundY) ||
+        getMuzzleBarrelBlockingDist(ox, oy, dirX, dirY, weaponType === 'RPG7' ? 125 : 95) < Infinity) {
+      out.safe = false;
+      out.reason = 'PATH_BLOCKED';
+      return out;
+    }
+  }
+
+  if (isFriendlyInBlastRadius(botTarget, aimX, aimY, blastRadius, allCombatants)) {
+    out.safe = false;
+    out.reason = 'ALLY_IN_BLAST';
+    return out;
+  }
+  return out;
+}
+
+/**
+ * Taktyczny i bezpieczny rzut granatem 2.5s / Molotowem (czysty tor, brak friendly fire, lob na LKP).
+ */
+export function tryBotGrenadeThrow(botTarget, targetEnemy, ctx, deps) {
+  const {
+    canEngageTarget, distToEnemy, diffCfg, brain,
+    allCombatants = null, currentArenaId = '', groundY = 3960, rng = Math.random
+  } = ctx;
+  const { throwTacticalGrenade } = deps;
+  if (!botTarget || typeof throwTacticalGrenade !== 'function') return false;
+  if (botTarget.isRolling || botTarget.isTurboFlying || botTarget.turboFlightHold) return false;
+
+  if (botTarget.throwAnim && botTarget.throwAnim.active && botTarget.throwAnim.aiming) {
+    throwTacticalGrenade(botTarget, botTarget.throwAnim.targetX, botTarget.throwAnim.targetY, botTarget.throwAnim.power || 1.0);
+    return true;
+  }
+  if (botTarget.grenadeCooldown > 0 || !botTarget.onGround) return false;
+  if (brain && (brain.rescueActive || brain.hazardActive || brain.backstabReactTimer > 0 || brain.reactionTimer > 0 || brain.targetAcquireTimer > 0 || brain.gapCrossTimer > 0 || brain.verticalFlankMode === 'GAP_CROSS')) return false;
+  if (!canEngageTarget || botTarget.decisionTimer > 1) return false;
+
+  const chance = diffCfg?.grenadeChance || 0;
+  if (chance <= 0) return false;
+
+  const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+  const botCenterY = botTarget.y + (botTarget.h || 70) * 0.5;
+  const oy = botTarget.y + 20;
+  const throwable = botTarget.loadout?.pocket2?.throwables?.[botTarget.loadout?.pocket2?.activeThrowableIndex || 0] || 'GRENADE';
+  const weaponType = throwable === 'MOLOTOV' ? 'MOLOTOV' : 'GRENADE';
+
+  if (targetEnemy && !targetEnemy.isDead && (!brain || brain.hasLos) && distToEnemy >= 190 && distToEnemy <= 520) {
+    const aimX = targetEnemy.x + (targetEnemy.w || 24) * 0.5 + (targetEnemy.vx || 0) * 12;
+    const aimY = targetEnemy.y + (targetEnemy.h || 70) * 0.5;
+    if (!evaluateExplosiveShotSafety(botTarget, aimX, aimY, { weaponType, arenaId: currentArenaId, groundY, allCombatants, brain }).safe) return false;
+    if (rng() < chance) {
+      throwTacticalGrenade(botTarget, aimX, aimY, 1.0);
+      botTarget.grenadeCooldown = diffCfg.grenadeCooldown;
+      return true;
+    }
+    return false;
+  }
+
+  const lkpActiveTimer = brain ? Math.max(brain.lastKnownTimer || 0, brain.memoryTimer || 0) : 0;
+  if (brain && !brain.hasLos && (diffCfg?.level || 2) >= 2 && lkpActiveTimer > 35) {
+    const lkpX = brain.lastKnownX;
+    const lkpY = brain.lastKnownY;
+    const distLast = Math.hypot(lkpX - botCenterX, lkpY - botCenterY);
+    if (distLast >= 180 && distLast <= 520) {
+      const apexX = (botCenterX + lkpX) * 0.5;
+      const apexY = Math.min(botCenterY, lkpY) - Math.max(95, Math.min(155, distLast * 0.30));
+      const arcClear = checkBotRayClear(botCenterX, oy, apexX, apexY, currentArenaId, groundY) &&
+        checkBotRayClear(apexX, apexY, lkpX, lkpY - 12, currentArenaId, groundY);
+      if (!arcClear) return false;
+      if (!evaluateExplosiveShotSafety(botTarget, lkpX, lkpY, { weaponType, arenaId: currentArenaId, groundY, allCombatants, brain, launchAimX: apexX, launchAimY: apexY }).safe) return false;
+      if (rng() < chance * (diffCfg.level === 3 ? 1.45 : 1.1)) {
+        throwTacticalGrenade(botTarget, apexX, apexY, 1.0);
+        botTarget.grenadeCooldown = diffCfg.grenadeCooldown;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
