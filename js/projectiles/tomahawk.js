@@ -306,6 +306,7 @@ export class ThrownTomahawk {
             if (ch.hp <= 0 && !ch.isDead) {
               ch.isDead = true;
               ch.killer = this.shooter;
+              ch.killerWeaponId = 'TOMAHAWK';
               ch.killerBulletId = null;
               ch.killedByHeadshot = Boolean(isHeadshot && !helmetAbsorbed);
               ch.respawnTimer = 180;

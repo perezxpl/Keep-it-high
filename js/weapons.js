@@ -442,6 +442,7 @@ function updateMeleeCollision(shooter, ms) {
       if (t.hp <= 0 && !t.isDead) {
         t.isDead = true;
         t.killer = shooter;
+        t.killerWeaponId = ms.weaponId;
         t.killerBulletId = null;
         t.killedByHeadshot = false;
         t.respawnTimer = 180;

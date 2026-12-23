@@ -6,6 +6,12 @@ import { CLASSES } from '../classes/index.js';
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, setLocalPlayerCustomVisuals } from '../player/renderer.js';
 import { STORAGE_KEY_LOADOUT, getStoredLoadout, saveStoredLoadout, initPlayerLoadout } from '../loadout/state.js';
+import { getShopItemById } from '../shop/catalog.js';
+import {
+  getEquippedShopCosmetics,
+  unequipShopItem,
+  syncShopCosmeticsToPlayer
+} from '../shop/state.js';
 import {
   MIN_PREVIEW_STAGE_PX,
   syncPreviewCanvasSize,
@@ -136,18 +142,30 @@ export function applyAppearance(ui, genderId = ui.activeCreatorGender) {
   const gid = toGenderId(genderId);
   const app = ui.genderAppearances[gid] || ui.appearance || DEFAULT_GENDER_APPEARANCES.male;
   const custom = { ...buildCustomVisualsPayload(app, gid), gender: gid };
+  const eqCos = getEquippedShopCosmetics();
+  const mergedWithCos = {
+    ...custom,
+    jetpackSkin: eqCos.jetpackSkin,
+    bootsSkin: eqCos.bootsSkin,
+    trailEffect: eqCos.effectSkin,
+    headSkin: eqCos.headSkin,
+    costumeSkin: eqCos.costumeSkin
+  };
   setLocalPlayerCustomVisuals(custom);
   if (ui.creatorDummyPlayer) {
-    ui.creatorDummyPlayer.customVisuals = { ...custom };
+    ui.creatorDummyPlayer.customVisuals = { ...mergedWithCos };
     ui.creatorDummyPlayer.gender = gid;
+    ui.creatorDummyPlayer._visualsDirty = true;
     ui.creatorDummyPlayer._hairImpulse = 1.0;
   }
   if (typeof window !== 'undefined' && window.player) {
     if (toGenderId(window.player.gender) === gid) {
-      window.player.customVisuals = { ...(window.player.customVisuals || {}), ...custom };
+      window.player.customVisuals = { ...(window.player.customVisuals || {}), ...mergedWithCos };
+      window.player._visualsDirty = true;
       window.player._hairImpulse = 1.0;
     }
   }
+  syncCreatorCostumeNotice(ui);
   if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
     window.refreshLobbyHeroPreview();
   }
@@ -500,6 +518,7 @@ export function startCreatorPreview(ui) {
     ui.creatorDummyPlayer._hairImpulse = 1.0;
   }
 
+  syncCreatorCostumeNotice(ui);
   applyAppearance(ui);
   updatePersonalGearTabUI(ui);
   updateBeardTabVisibility(ui, ui.activeCreatorGender);
@@ -608,6 +627,24 @@ export function drawCreatorPreviewFrame(ui) {
   dummy.shinLen = bodyDef.shinLen;
   dummy.upperArmLen = bodyDef.upperArmLen;
   dummy.forearmLen = bodyDef.forearmLen;
+
+  const liveCos = getEquippedShopCosmetics();
+  if (!dummy.customVisuals) dummy.customVisuals = {};
+  if (
+    dummy.customVisuals.costumeSkin !== liveCos.costumeSkin ||
+    dummy.customVisuals.jetpackSkin !== liveCos.jetpackSkin ||
+    dummy.customVisuals.headSkin !== liveCos.headSkin ||
+    dummy.customVisuals.bootsSkin !== liveCos.bootsSkin ||
+    dummy.customVisuals.trailEffect !== liveCos.effectSkin
+  ) {
+    dummy.customVisuals.costumeSkin = liveCos.costumeSkin;
+    dummy.customVisuals.jetpackSkin = liveCos.jetpackSkin;
+    dummy.customVisuals.headSkin = liveCos.headSkin;
+    dummy.customVisuals.bootsSkin = liveCos.bootsSkin;
+    dummy.customVisuals.trailEffect = liveCos.effectSkin;
+    dummy._visualsDirty = true;
+    syncCreatorCostumeNotice(ui);
+  }
 
   dummy._isCreatorDummy = true;
   dummy.isJetpacking = false;
@@ -760,4 +797,57 @@ export function bindCreatorDOM(ui) {
       switchCreatorTab(ui, tabId);
     });
   });
+}
+
+/**
+ * Wyswietla dyskretny pasek w Kreatorze Postaci, gdy zalozony jest legendarny kostium
+ * nadpisujacy bazowy ubior operatora, z mozliwoscia natychmiastowego zdjecia.
+ */
+export function syncCreatorCostumeNotice(ui) {
+  if (typeof document === 'undefined') return;
+  const previewCol = document.querySelector('.creator-preview-col');
+  if (!previewCol) return;
+
+  const eq = getEquippedShopCosmetics();
+  const costumeId = eq.costumeSkin || null;
+  let notice = document.getElementById('creator-costume-notice');
+
+  if (!costumeId) {
+    if (notice) notice.style.display = 'none';
+    return;
+  }
+
+  const item = getShopItemById(costumeId);
+  const costumeName = item ? item.name : 'KOSTIUM';
+
+  if (!notice) {
+    notice = document.createElement('div');
+    notice.id = 'creator-costume-notice';
+    notice.className = 'creator-costume-notice';
+    notice.innerHTML = `
+      <div class="creator-costume-notice-text"></div>
+      <button type="button" class="creator-costume-unequip-btn" id="creator-costume-unequip-btn">ZDEJMIJ</button>
+    `;
+    previewCol.appendChild(notice);
+    const btn = notice.querySelector('#creator-costume-unequip-btn');
+    if (btn) {
+      btn.addEventListener('mouseenter', () => playUiHover());
+      btn.addEventListener('click', () => {
+        playUiClick();
+        const cur = getEquippedShopCosmetics().costumeSkin;
+        if (cur) {
+          unequipShopItem(cur);
+          syncShopCosmeticsToPlayer();
+          applyAppearance(ui);
+        }
+      });
+    }
+  }
+
+  notice.style.display = 'flex';
+  const textEl = notice.querySelector('.creator-costume-notice-text');
+  if (textEl) {
+    textEl.textContent = `AKTYWNY KOSTIUM: ${costumeName}`;
+    textEl.title = 'Kostium nadpisuje bazowy ubior operatora.';
+  }
 }

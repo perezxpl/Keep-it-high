@@ -55,7 +55,7 @@ export async function requestPurchase(entryId) {
     try {
       const result = await paymentConfig.customAdapter.purchase(entry);
       if (result && result.ok) {
-        unlockShopItem(entry.id);
+        unlockShopItem(entry.id, null, 'purchase');
         equipShopItem(entry.id);
         shopState.checkoutStatus = 'success';
         shopState.checkoutMessage = result.message || `Odblokowano i założono: ${entry.name}.`;
@@ -80,7 +80,7 @@ export async function requestPurchase(entryId) {
   }
 
   // Lokalny zakup natychmiastowy (do czasu podpiecia produkcyjnej bramki)
-  unlockShopItem(entry.id);
+  unlockShopItem(entry.id, null, 'purchase');
   equipShopItem(entry.id);
   shopState.checkoutStatus = 'success';
   shopState.checkoutMessage = entry.isBundle
@@ -104,7 +104,7 @@ export async function syncEntitlementsFromRemote() {
   if (paymentConfig.customAdapter && typeof paymentConfig.customAdapter.fetchEntitlements === 'function') {
     const ids = await paymentConfig.customAdapter.fetchEntitlements();
     if (Array.isArray(ids)) {
-      ids.forEach((id) => unlockShopItem(id));
+      ids.forEach((id) => unlockShopItem(id, null, 'purchase'));
       return { ok: true, count: ids.length };
     }
   }

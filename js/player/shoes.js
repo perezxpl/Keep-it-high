@@ -6,6 +6,7 @@
 import { DEFAULT_VISUALS } from './hair.js';
 import { getJetpackFlamePalette, drawJetpackThrustPlume } from './jetpack.js';
 import { drawHermesAnkleWings } from './renderer/legendaryCosmetics.js';
+import { drawCostumeBootCollar, drawCostumeBoot } from './renderer/costumes.js';
 
 export const SHOES_STYLE_LIST = [
   'combat_boots',
@@ -59,6 +60,16 @@ export function isHighBoot(style = 'combat_boots') {
 export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l2, achillesHalfW, v, facing = 1) {
   const pal = getShoesPalette(color || v.shoesColor || '#18181b');
   const bCol = color || v.shoesColor || '#18181b';
+
+  if (v && v.costumeSkin && v.bootsSkin !== 'hermes_boots') {
+    drawCostumeBootCollar(ctx, isFrontLeg, muscle, l2, achillesHalfW, v.costumeSkin);
+    if (v.hasRocketBoots === true) {
+      drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle, l2, achillesHalfW, v, facing);
+    } else if (v.hasKineticPistons === true) {
+      drawKineticPistonCalfBrace(ctx, isFrontLeg, muscle, l2, achillesHalfW, v, facing, v.pistonCompression);
+    }
+    return;
+  }
 
   const collarGrad = ctx.createLinearGradient(0, -3.4, 0, 3.4);
   collarGrad.addColorStop(0.0, isFrontLeg ? pal.light : pal.base);
@@ -511,6 +522,11 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.lineTo(-4.6, 4.4);
     ctx.closePath();
     ctx.fill();
+    return;
+  }
+
+  if (v && v.costumeSkin) {
+    drawCostumeBoot(ctx, bootLen, isFrontLeg, v.costumeSkin);
     return;
   }
 

@@ -18,6 +18,7 @@ import { ARENA_PLATFORMS, getPlatformBounds, getPlatformSurfaceY } from './obsta
 import { GROUND_Y, spawnJetpackSparks, spawnBloodDrip, spawnBloodFountain } from './world.js';
 import { getJetpackFlamePalette } from './player/jetpack.js';
 import { resolveRankBadgeInfo } from './progression.js';
+import { isValidShopSkinForSlot } from './shop/catalog.js';
 import {
   resetRemoteInterpolationBuffer,
   sampleRemoteSnapshotState,
@@ -95,6 +96,33 @@ export function applyRemoteRankMetadata(target, rankId = null, rankXp = null) {
 }
 
 /**
+ * Waliduje i scala zdalne customVisuals / kompaktowe sc (shopCosmetics) wg katalogu sklepu.
+ * Pominiete klucze przy pelnym snapshocie customVisuals czyszcza dany slot kosmetyczny (null).
+ */
+export function sanitizeRemoteVisualsMerge(existingVisuals, incomingVisuals = null, incomingSc = null) {
+  const merged = { ...(existingVisuals || {}) };
+  const hasFullIncoming = Boolean(incomingVisuals && typeof incomingVisuals === 'object');
+  if (hasFullIncoming) {
+    Object.assign(merged, incomingVisuals);
+  }
+  const scObj = (incomingSc && typeof incomingSc === 'object') ? incomingSc : null;
+  if (hasFullIncoming || scObj) {
+    const rawJetpack = scObj?.jetpackSkin !== undefined ? scObj.jetpackSkin : (hasFullIncoming ? incomingVisuals.jetpackSkin : merged.jetpackSkin);
+    const rawBoots = scObj?.bootsSkin !== undefined ? scObj.bootsSkin : (hasFullIncoming ? incomingVisuals.bootsSkin : merged.bootsSkin);
+    const rawTrail = scObj?.trailEffect !== undefined ? scObj.trailEffect : (hasFullIncoming ? incomingVisuals.trailEffect : merged.trailEffect);
+    const rawHead = scObj?.headSkin !== undefined ? scObj.headSkin : (hasFullIncoming ? incomingVisuals.headSkin : merged.headSkin);
+    const rawCostume = scObj?.costumeSkin !== undefined ? scObj.costumeSkin : (hasFullIncoming ? incomingVisuals.costumeSkin : merged.costumeSkin);
+
+    merged.jetpackSkin = isValidShopSkinForSlot('jetpackSkin', rawJetpack) ? rawJetpack : null;
+    merged.bootsSkin = isValidShopSkinForSlot('bootsSkin', rawBoots) ? rawBoots : null;
+    merged.trailEffect = isValidShopSkinForSlot('effectSkin', rawTrail) ? rawTrail : null;
+    merged.headSkin = isValidShopSkinForSlot('headSkin', rawHead) ? rawHead : null;
+    merged.costumeSkin = isValidShopSkinForSlot('costumeSkin', rawCostume) ? rawCostume : null;
+  }
+  return merged;
+}
+
+/**
  * Pobiera lub tworzy instancje zdalnego gracza dla danego ID i slotu
  * @param {string} id - Identyfikator gracza (peerId lub socketId)
  * @param {number} slotIndex - Numer slotu na arenie (1..5)
@@ -116,7 +144,7 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
     if (name) existing.name = name;
     if (team) existing.team = team;
     if (customVisuals && typeof customVisuals === 'object') {
-      existing.customVisuals = { ...(existing.customVisuals || {}), ...customVisuals };
+      existing.customVisuals = sanitizeRemoteVisualsMerge(existing.customVisuals, customVisuals, null);
       existing._visualsDirty = true;
     }
     if (resolvedIncomingGender && existing.gender !== resolvedIncomingGender) {
@@ -212,7 +240,7 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
   applyRemoteRankMetadata(newPlayer, rankId, rankXp);
 
   if (customVisuals && typeof customVisuals === 'object' && Object.keys(customVisuals).length > 0) {
-    newPlayer.customVisuals = { ...customVisuals, gender: initialGender };
+    newPlayer.customVisuals = { ...sanitizeRemoteVisualsMerge(null, customVisuals, null), gender: initialGender };
   } else {
     applyTeamVisualsToRemotePlayer(newPlayer, effectiveTeam);
     if (newPlayer.customVisuals) newPlayer.customVisuals.gender = initialGender;

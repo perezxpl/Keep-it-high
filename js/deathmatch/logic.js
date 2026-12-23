@@ -13,6 +13,7 @@ import {
   deathmatchState
 } from './state.js';
 import { addPlayerXP, recordMatchResult, recordKill, recordDeath, buildCurrentMatchStatsContext } from '../progression.js';
+import { recordCostumeMatchWin, recordCostumeMeleeKill } from '../shop/challenges.js';
 import { registerKillstreakKill, resetKillstreak } from '../killstreaks/index.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
 import { ARENA_2_CONFIG } from '../arenas/arena2/state.js';
@@ -493,6 +494,9 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
 
           if (killerRef === player) {
             recordKill(c);
+            if (c.killerWeaponId) {
+              recordCostumeMeleeKill(c.killerWeaponId, c);
+            }
             if (!c.killedByKillstreak) {
               registerKillstreakKill();
             }
@@ -602,6 +606,7 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
       c._progKillRecorded = false;
       c.killedByKillstreak = false;
       c.killer = null;
+      c.killerWeaponId = null;
       c.killerBulletId = null;
       c.killedByHeadshot = false;
       if (c === player) c._calloutDeathRecorded = false;
@@ -705,6 +710,7 @@ export function finishDeathmatch(reason = 'TIME_LIMIT') {
 
   if (isTeamWinner || isFfaWinner) {
     recordMatchResult('WIN', finalMatchCtx);
+    recordCostumeMatchWin(finalMatchCtx);
     playSound('ui_match_victory');
   } else {
     recordMatchResult('LOSS', finalMatchCtx);

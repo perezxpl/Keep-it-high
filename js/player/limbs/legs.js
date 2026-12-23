@@ -183,6 +183,7 @@ import {
   drawJuggernautShinArmor
 } from '../juggernaut.js';
 import { drawThighWounds, drawShinWounds } from './wounds.js';
+import { drawCostumeThigh, drawCostumeShin } from '../renderer/costumes.js';
 
 /**
  * Renderuje cala noge z 2-kostnym IK (udo, lydka, spodnie/spodenki, rany, kabury, pancerz i but)
@@ -254,6 +255,7 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   ctx.rotate(thighAng);
   if (facing < 0) ctx.scale(1, -1);
 
+  const activeCostumeId = (!isZombie && v && v.costumeSkin) ? v.costumeSkin : null;
   const thighHalfH = (isFemale ? 4.45 : 4.15) * muscle;
   const pantsStyle = v.pantsStyle || 'cargo_long';
   const pantsColor = v.pantsColor || (isFrontLeg ? v.legThighFront : v.legThighBack) || '#18181b';
@@ -263,7 +265,9 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   const shoesStyle = v.shoesStyle || 'combat_boots';
   const shoesColor = v.shoesColor || colorBoot || v.bootColor || '#18181b';
 
-  if (isShorts) {
+  if (activeCostumeId) {
+    drawCostumeThigh(ctx, l1, thighHalfH, muscle, isFrontLeg, activeCostumeId);
+  } else if (isShorts) {
     // 1. KROTKIE SPODENKI BOJOWKI
     const shortsEnd = l1 * 0.90;
     const shortsCuffHalfW = thighHalfH * 1.15;
@@ -548,7 +552,9 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   const calfBulge = baseCalf * muscle;
   const achillesHalfW = (isFemale ? 2.0 : 2.35) * muscle;
 
-  if (isShorts) {
+  if (activeCostumeId) {
+    drawCostumeShin(ctx, l2, calfBulge, achillesHalfW, muscle, isFrontLeg, activeCostumeId);
+  } else if (isShorts) {
     const kneeR = 2.8 * muscle;
 
     ctx.beginPath();

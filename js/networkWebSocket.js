@@ -43,6 +43,7 @@ import { triggerCombatFeedBanner } from './ui/combatFeed.js';
 import { addChatMessageToUI, updatePingUI } from './networkUI.js';
 import { playUiClick } from './audio/index.js';
 import { getLocalPlayerRankInfo, getPlayerXP } from './progression.js';
+import { isValidShopSkinForSlot } from './shop/catalog.js';
 import { normalizeActiveGameMode } from './gameModes.js';
 import { enqueueNetworkPacket, clearNetworkQueue } from './networkQueue.js';
 import {
@@ -92,6 +93,11 @@ export {
 function buildLocalJoinProfile(playerName) {
   const gender = normalizeGender(player?.gender || player?.customVisuals?.gender);
   const currentVisuals = { ...(getLocalPlayerCustomVisuals() || {}), ...(player?.customVisuals || {}), gender };
+  if (!isValidShopSkinForSlot('jetpackSkin', currentVisuals.jetpackSkin)) delete currentVisuals.jetpackSkin;
+  if (!isValidShopSkinForSlot('bootsSkin', currentVisuals.bootsSkin)) delete currentVisuals.bootsSkin;
+  if (!isValidShopSkinForSlot('effectSkin', currentVisuals.trailEffect)) delete currentVisuals.trailEffect;
+  if (!isValidShopSkinForSlot('headSkin', currentVisuals.headSkin)) delete currentVisuals.headSkin;
+  if (!isValidShopSkinForSlot('costumeSkin', currentVisuals.costumeSkin)) delete currentVisuals.costumeSkin;
   const rankInfo = getLocalPlayerRankInfo();
   const rankXp = getPlayerXP();
   if (player) {

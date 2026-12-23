@@ -23,6 +23,7 @@ import {
   removeRemotePlayer,
   applyTeamVisualsToRemotePlayer,
   applyRemoteRankMetadata,
+  sanitizeRemoteVisualsMerge,
   triggerRemotePlayerDeathRagdoll,
   resetRemotePlayerRespawnState,
   resetRemotePlayerMatchState,
@@ -324,8 +325,12 @@ export function handleNetworkData(data, senderPeerId = null) {
       }
 
       targetRp.active = true;
-      if (data.customVisuals) {
-        targetRp.customVisuals = { ...(targetRp.customVisuals || {}), ...data.customVisuals };
+      if (data.customVisuals || data.sc || data.shopCosmetics) {
+        targetRp.customVisuals = sanitizeRemoteVisualsMerge(
+          targetRp.customVisuals,
+          data.customVisuals || null,
+          data.sc || data.shopCosmetics || null
+        );
         if (targetRp.gender) targetRp.customVisuals.gender = targetRp.gender;
         targetRp._visualsDirty = true;
       }

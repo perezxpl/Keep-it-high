@@ -485,5 +485,57 @@
   .creator-modal-box .settings-footer {
     padding: 6px 12px;
   }
+  .creator-costume-notice {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .creator-costume-notice-text {
+    font-size: 7.5px;
+  }
+  .creator-costume-unequip-btn {
+    font-size: 7.5px;
+    padding: 3px 5px;
+  }
 }
+
+.creator-costume-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  background: rgba(255, 138, 0, 0.10);
+  border: 1px solid rgba(255, 168, 38, 0.45);
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+
+.creator-costume-notice-text {
+  font-family: 'Orbitron', monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #facc15;
+  line-height: 1.25;
+}
+
+.creator-costume-unequip-btn {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  background: #161c26;
+  color: #f1f5f9;
+  font-family: 'Orbitron', monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  cursor: pointer;
+}
+
+.creator-costume-unequip-btn:hover {
+  background: #1d2533;
+  border-color: rgba(255, 168, 38, 0.7);
+  color: #facc15;
+}
+
 

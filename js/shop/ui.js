@@ -1,7 +1,7 @@
 // =========================================================================
-// JS/SHOP/UI.JS - SKLEP LEGENDARNY, ZESTAWY (BUNDLES) I ZYWA PRZYMIERZALNIA
-// Obsluguje pojedyncze przedmioty, Zestaw Archaniola (1-click equip)
-// oraz Aureole Archaniola.
+// JS/SHOP/UI.JS - SKLEP LEGENDARNY, KOSTIUMY, ZESTAWY I ZYWA PRZYMIERZALNIA
+// Obsluguje pojedyncze przedmioty, 3 Legendarne Kostiumy (wyzwania + zakup),
+// Zestaw Archaniola (1-click equip) oraz Aureole Archaniola.
 // ZERO emotikonow, ZERO backdrop-filter, ZERO ciezkich cieni
 // =========================================================================
 
@@ -21,14 +21,17 @@ import {
 import {
   shopState,
   isItemOwned,
+  isItemEarnedByChallenge,
   isBundleOwned,
   getBundleOwnedCount,
   isItemEquipped,
   isBundleFullyEquipped,
   equipShopBundle,
   toggleEquipShopItem,
+  getEquippedShopCosmetics,
   syncShopCosmeticsToPlayer
 } from './state.js';
+import { getChallengeStatusForItem } from './challenges.js';
 import { requestPurchase } from './service.js';
 
 const previewRuntime = {
@@ -50,8 +53,95 @@ for (let i = 0; i < 22; i++) {
   });
 }
 
+// Wielowarstwowe ikony inline SVG dla 3 legendarnych kostiumow (bez <defs> ID)
+const COSTUME_SVG_ICONS = Object.freeze({
+  costume_seraphim: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M22 114 L32 82 L49 74 L79 74 L96 82 L106 114 Z" fill="#1A202B"/>
+      <path d="M26 106 L34 80 L50 75 L46 98 L30 110 Z" fill="#EDEAE0"/>
+      <path d="M102 106 L94 80 L78 75 L82 98 L98 110 Z" fill="#B8C0CC"/>
+      <path d="M46 78 L82 78 L78 114 L50 114 Z" fill="#EDEAE0"/>
+      <path d="M64 78 L82 78 L78 114 L64 114 Z" fill="#D4D9E2"/>
+      <path d="M51 82 L64 88 L77 82 L75 88 L64 94 L53 88 Z" fill="#F5C451"/>
+      <path d="M64 94 L71 101 L64 109 L57 101 Z" fill="#F5C451"/>
+      <path d="M64 97 L68 101 L64 105 L60 101 Z" fill="#FFF6CC" stroke="none"/>
+      <path d="M54 66 L74 66 L76 80 L52 80 Z" fill="#1A202B"/>
+      <path d="M40 48 C40 24 51 14 64 14 C77 14 88 24 88 48 L85 68 L64 76 L43 68 Z" fill="#EDEAE0"/>
+      <path d="M64 14 C77 14 88 24 88 48 L85 68 L64 76 Z" fill="#C4CBD6"/>
+      <path d="M60 12 L68 12 L67 42 L61 42 Z" fill="#F5C451"/>
+      <path d="M43 44 L64 38 L85 44 L81 60 L64 65 L47 60 Z" fill="#F5C451"/>
+      <path d="M48 47 L63 42 L61 49 L49 53 Z" fill="#FFF6CC" stroke="none"/>
+      <path d="M66 43 L81 47 L79 52 L66 48 Z" fill="#D49B2A" stroke="none"/>
+      <path d="M48 63 L64 68 L80 63 L76 72 L64 76 L52 72 Z" fill="#252E3D"/>
+      <path d="M29 86 L46 80 L45 85 L31 90 Z" fill="#F5C451"/>
+      <path d="M99 86 L82 80 L83 85 L97 90 Z" fill="#C99428"/>
+    </g>
+  </svg>`,
+
+  costume_cyber_ronin: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M16 112 L26 84 L48 76 L80 76 L102 84 L112 112 Z" fill="#171C26"/>
+      <path d="M14 96 L28 76 L49 74 L44 90 L22 104 Z" fill="#2A3345"/>
+      <path d="M114 96 L100 76 L79 74 L84 90 L106 104 Z" fill="#1E2534"/>
+      <path d="M18 106 L30 92 L46 89 L42 102 L24 114 Z" fill="#232B3B"/>
+      <path d="M110 106 L98 92 L82 89 L86 102 L104 114 Z" fill="#171D29"/>
+      <path d="M26 78 L47 75 L46 80 L25 83 Z" fill="#FF5C18"/>
+      <path d="M102 78 L81 75 L82 80 L103 83 Z" fill="#FF8A00"/>
+      <path d="M47 79 L81 79 L77 114 L51 114 Z" fill="#222A3A"/>
+      <path d="M51 89 L77 89 L76 96 L52 96 Z" fill="#323D52"/>
+      <path d="M52 100 L76 100 L75 107 L53 107 Z" fill="#2A3345"/>
+      <path d="M56 83 L72 83 L69 87 L59 87 Z" fill="#FF8A00"/>
+      <path d="M36 52 L28 70 L46 74 L82 74 L100 70 L92 52 Z" fill="#1F2736"/>
+      <path d="M38 46 L44 22 L64 14 L84 22 L90 46 L84 62 L64 70 L44 62 Z" fill="#171C26"/>
+      <path d="M44 24 L64 16 L84 24 L88 42 L64 36 L40 42 Z" fill="#2A3345"/>
+      <path d="M64 10 L70 28 L64 35 L58 28 Z" fill="#FF5C18"/>
+      <path d="M42 26 L56 32 L54 36 L39 32 Z" fill="#FF8A00"/>
+      <path d="M86 26 L72 32 L74 36 L89 32 Z" fill="#FF8A00"/>
+      <path d="M44 43 L64 39 L84 43 L81 50 L64 47 L47 50 Z" fill="#0B0E14"/>
+      <path d="M47 45 L64 42 L81 45 L79 48 L64 45 L49 48 Z" fill="#FF8A00" stroke="none"/>
+      <path d="M53 45 L64 43 L75 45 L64 45.6 Z" fill="#FFE082" stroke="none"/>
+      <path d="M45 53 L64 50 L83 53 L79 69 L64 75 L49 69 Z" fill="#2A3242"/>
+      <path d="M50 58 L56 64 L60 58 L64 65 L68 58 L72 64 L78 58 L75 68 L64 72 L53 68 Z" fill="#D6D1C4"/>
+      <path d="M54 64 L58 58 L61 65 L64 59 L67 65 L70 58 L74 64" stroke="#0A0D12" stroke-width="1.6" fill="none"/>
+    </g>
+  </svg>`,
+
+  costume_reaper_ghost: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M18 114 L29 80 L48 72 L80 72 L99 80 L110 114 Z" fill="#1A1F28"/>
+      <path d="M36 74 L48 64 L80 64 L92 74 L84 86 L44 86 Z" fill="#272F3E"/>
+      <path d="M44 84 L84 84 L80 114 L48 114 Z" fill="#353F50"/>
+      <path d="M49 74 L57 74 L55 114 L47 114 Z" fill="#7D889B"/>
+      <path d="M71 74 L79 74 L81 114 L73 114 Z" fill="#7D889B"/>
+      <rect x="52" y="94" width="24" height="14" rx="1" fill="#222936"/>
+      <path d="M35 66 C34 32 45 14 64 14 C83 14 94 32 93 66 L85 78 L64 82 L43 78 Z" fill="#1A1F28"/>
+      <path d="M40 42 C41 24 50 18 64 18 C78 18 87 24 88 42 L84 48 L44 48 Z" fill="#2A3240"/>
+      <path d="M44 46 L84 46 L82 64 L74 74 L64 78 L54 74 L46 64 Z" fill="#E8E4D8"/>
+      <path d="M64 46 L84 46 L82 64 L74 74 L64 78 Z" fill="#CFCAC0"/>
+      <path d="M49 52 L60 54 L58 61 L50 59 Z" fill="#0B0E14"/>
+      <path d="M79 52 L68 54 L70 61 L78 59 Z" fill="#0B0E14"/>
+      <path d="M64 59 L67 65 L61 65 Z" fill="#0B0E14"/>
+      <path d="M55 69 L73 69 M57 67 L57 74 M61 67 L61 75 M67 67 L67 75 M71 67 L71 74" stroke="#0B0E14" stroke-width="1.8"/>
+      <rect x="39" y="29" width="50" height="14" rx="3" fill="#232B38"/>
+      <circle cx="48" cy="36" r="6" fill="#12161E"/>
+      <circle cx="64" cy="34" r="6.5" fill="#12161E"/>
+      <circle cx="80" cy="36" r="6" fill="#12161E"/>
+      <circle cx="48" cy="36" r="3.4" fill="#FF9E1B" stroke="none"/>
+      <circle cx="64" cy="34" r="3.8" fill="#FF9E1B" stroke="none"/>
+      <circle cx="80" cy="36" r="3.4" fill="#FF9E1B" stroke="none"/>
+      <circle cx="47.5" cy="35.3" r="1.4" fill="#FFF0B8" stroke="none"/>
+      <circle cx="63.5" cy="33.2" r="1.6" fill="#FFF0B8" stroke="none"/>
+      <circle cx="79.5" cy="35.3" r="1.4" fill="#FFF0B8" stroke="none"/>
+    </g>
+  </svg>`
+});
+
 function getItemArtworkHtml(item) {
-  if (!item || !item.iconUrl) return '';
+  if (!item) return '';
+  if (item.iconType && COSTUME_SVG_ICONS[item.iconType]) {
+    return COSTUME_SVG_ICONS[item.iconType];
+  }
+  if (!item.iconUrl) return '';
   return `<img class="shop-item-img" src="${item.iconUrl}" alt="${item.name}" loading="eager" decoding="async" draggable="false" />`;
 }
 
@@ -145,12 +235,12 @@ function ensurePreviewDummy() {
   return previewRuntime.dummy;
 }
 
-function drawPreviewAmbientFx(ctx, entry, pivotX, floorY, cssW, cssH, scale, nowSec) {
-  const isBundle = !!entry.isBundle;
-  const isAngel = entry.id === 'angel_wings' || isBundle;
-  const isObsidian = entry.id === 'obsidian_cyber_wings';
-  const isPhoenix = entry.id === 'phoenix_trail';
-  const isHermes = entry.id === 'hermes_boots';
+function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH, scale, nowSec) {
+  const isAngel = activeCos.jetpackSkin === 'angel_wings';
+  const isObsidian = activeCos.jetpackSkin === 'obsidian_cyber_wings';
+  const isPhoenix = activeCos.trailEffect === 'phoenix_trail';
+  const isHermes = activeCos.bootsSkin === 'hermes_boots';
+  const isCostume = entry.category === 'COSTUME';
 
   ctx.save();
 
@@ -207,7 +297,7 @@ function drawPreviewAmbientFx(ctx, entry, pivotX, floorY, cssW, cssH, scale, now
         ctx.fill();
       }
     }
-  } else if (isAngel || isObsidian) {
+  } else if ((isAngel || isObsidian) && !isCostume) {
     const ringP = (nowSec * 1.15) % 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -303,7 +393,7 @@ function drawPreviewAmbientFx(ctx, entry, pivotX, floorY, cssW, cssH, scale, now
         }
       }
     }
-  } else if (isHermes) {
+  } else if (isHermes && !isCostume) {
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 6; i++) {
       const p = (nowSec * 1.8 + i * 0.17) % 1;
@@ -337,16 +427,32 @@ function drawPreviewFrame(canvas, entry) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
+  const eq = getEquippedShopCosmetics();
   const isBundle = !!entry.isBundle;
-  const isWingItem = (entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings' || isBundle);
-  const isHermes = (entry.id === 'hermes_boots');
-  const isPhoenix = (entry.id === 'phoenix_trail');
-  const isHalo = (entry.id === 'archangel_halo' || isBundle);
+  const isCostumeEntry = entry.category === 'COSTUME';
 
-  const floorY = Math.round(cssH * (isWingItem || isHalo ? 0.90 : 0.88));
+  // Przymierzalnia laczy klikniety przedmiot z aktualnie zalozonymi pozostalymi slotami
+  const previewWingSkin = isBundle
+    ? 'angel_wings'
+    : ((entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings') ? entry.id : eq.jetpackSkin);
+  const previewBootsSkin = (entry.id === 'hermes_boots') ? 'hermes_boots' : eq.bootsSkin;
+  const previewTrail = (entry.id === 'phoenix_trail') ? 'phoenix_trail' : eq.effectSkin;
+  const previewHalo = (entry.id === 'archangel_halo' || isBundle) ? 'archangel_halo' : eq.headSkin;
+  const previewCostume = isCostumeEntry ? entry.id : eq.costumeSkin;
+
+  const isWingFocus = (entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings' || isBundle);
+  const isHermesFocus = (entry.id === 'hermes_boots');
+  const isPhoenixFocus = (entry.id === 'phoenix_trail');
+  const hasWingsVisible = !!previewWingSkin;
+  const hasHaloVisible = !!previewHalo;
+  const hasHermesVisible = previewBootsSkin === 'hermes_boots';
+
+  const floorY = Math.round(cssH * (hasWingsVisible || hasHaloVisible ? 0.90 : 0.88));
   const baseScale = Math.max(0.72, Math.min(2.05, (cssH * 0.62) / 88, (cssW * 0.64) / 92));
-  const scale = isHermes ? Math.min(2.22, baseScale * 1.08) : (entry.id === 'archangel_halo' ? Math.min(2.12, baseScale * 1.04) : baseScale);
-  const pivotX = cssW * (isWingItem ? 0.59 : (isHermes ? 0.54 : 0.50));
+  const scale = isCostumeEntry
+    ? Math.min(2.14, baseScale * 1.06)
+    : (isHermesFocus ? Math.min(2.22, baseScale * 1.08) : (entry.id === 'archangel_halo' ? Math.min(2.12, baseScale * 1.04) : baseScale));
+  const pivotX = cssW * (hasWingsVisible ? 0.58 : (isHermesFocus ? 0.54 : 0.50));
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 
   // Podest swietlny pod stopami operatora
@@ -367,22 +473,21 @@ function drawPreviewFrame(canvas, entry) {
   // Konfiguracja manekina operatora w przymierzalni
   const dummy = ensurePreviewDummy();
   const baseVis = (typeof getLocalPlayerCustomVisuals === 'function' ? getLocalPlayerCustomVisuals() : {}) || {};
-  const wingSkin = isBundle ? 'angel_wings' : ((entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings') ? entry.id : null);
 
   dummy.gender = (typeof window !== 'undefined' && window.player?.gender) || baseVis.gender || 'male';
   dummy.facing = 1;
   dummy.yaw = 0;
-  dummy.onGround = !isWingItem;
-  dummy.isJumping = isWingItem;
-  dummy.isJetpacking = isWingItem;
-  dummy.vy = isWingItem ? (Math.cos(nowSec * 3.8) * 2.2 - 1.2) : 0;
-  dummy.vx = isHermes ? 3.2 : 0;
-  dummy.hasJetpack = isWingItem || isPhoenix;
-  dummy.hasRocketBoots = isHermes;
-  dummy.equipment.jetpack = isWingItem || isPhoenix;
-  dummy.equipment.rocketBoots = isHermes;
-  dummy.rocketBoots.dashing = isHermes && (Math.sin(nowSec * 3.0) > -0.25);
-  dummy.rocketBoots.isKeyCharging = isHermes && !dummy.rocketBoots.dashing;
+  dummy.onGround = !isWingFocus;
+  dummy.isJumping = isWingFocus;
+  dummy.isJetpacking = isWingFocus;
+  dummy.vy = isWingFocus ? (Math.cos(nowSec * 3.8) * 2.2 - 1.2) : 0;
+  dummy.vx = isHermesFocus ? 3.2 : 0;
+  dummy.hasJetpack = hasWingsVisible || isPhoenixFocus;
+  dummy.hasRocketBoots = hasHermesVisible;
+  dummy.equipment.jetpack = hasWingsVisible || isPhoenixFocus;
+  dummy.equipment.rocketBoots = hasHermesVisible;
+  dummy.rocketBoots.dashing = isHermesFocus && (Math.sin(nowSec * 3.0) > -0.25);
+  dummy.rocketBoots.isKeyCharging = isHermesFocus && !dummy.rocketBoots.dashing;
   dummy.currentWeapon = null;
   dummy.isHolstered = true;
   dummy.holsterWeight = 1.0;
@@ -391,16 +496,17 @@ function drawPreviewFrame(canvas, entry) {
     gender: dummy.gender,
     hasVest: false,
     hasHelmet: false,
-    hasRocketBoots: isHermes,
-    jetpackColor: isPhoenix ? '#f97316' : (baseVis.jetpackColor || '#00e5ff'),
-    jetpackSkin: wingSkin,
-    bootsSkin: isHermes ? 'hermes_boots' : null,
-    trailEffect: isPhoenix ? 'phoenix_trail' : null,
-    headSkin: isHalo ? 'archangel_halo' : null
+    hasRocketBoots: hasHermesVisible,
+    jetpackColor: isPhoenixFocus ? '#f97316' : (baseVis.jetpackColor || '#00e5ff'),
+    jetpackSkin: previewWingSkin,
+    bootsSkin: previewBootsSkin,
+    trailEffect: previewTrail,
+    headSkin: previewHalo,
+    costumeSkin: previewCostume
   };
   dummy._visualsDirty = true;
 
-  const bobY = isWingItem ? (Math.sin(nowSec * 3.8) * 3.0 - 3.0) : 0;
+  const bobY = isWingFocus ? (Math.sin(nowSec * 3.8) * 3.0 - 3.0) : 0;
 
   ctx.save();
   ctx.translate(pivotX, floorY + bobY);
@@ -408,7 +514,7 @@ function drawPreviewFrame(canvas, entry) {
   drawPlayer(ctx, 0, dummy);
   ctx.restore();
 
-  drawPreviewAmbientFx(ctx, entry, pivotX, floorY, cssW, cssH, scale, nowSec);
+  drawPreviewAmbientFx(ctx, entry, dummy.customVisuals, pivotX, floorY, cssW, cssH, scale, nowSec);
 
   ctx.restore();
 }
@@ -431,6 +537,47 @@ function startShopPreviewLoop(canvas, entry) {
   };
   drawPreviewFrame(canvas, entry);
   previewRuntime.rafId = requestAnimationFrame(tick);
+}
+
+function renderCardChallengeBarHtml(entry) {
+  const ch = entry && entry.challengeId ? getChallengeStatusForItem(entry.id) : null;
+  if (!ch) return '';
+  const pct = Math.round(ch.ratio * 100);
+  const earned = ch.earnedByChallenge || ch.completed;
+  const text = earned
+    ? 'UKOŃCZONO — ZDOBYTO W WALCE'
+    : `${ch.current} / ${ch.target} ${ch.unitLabel}`;
+  return `
+    <div class="shop-card-challenge${earned ? ' is-done' : ''}">
+      <div class="shop-challenge-track">
+        <div class="shop-challenge-fill" style="width:${pct}%"></div>
+      </div>
+      <span class="shop-challenge-counter">${text}</span>
+    </div>
+  `;
+}
+
+function renderDetailChallengeBoxHtml(entry) {
+  const ch = entry && entry.challengeId ? getChallengeStatusForItem(entry.id) : null;
+  if (!ch) return '';
+  const pct = Math.round(ch.ratio * 100);
+  const earned = ch.earnedByChallenge || ch.completed;
+  const counterText = earned
+    ? 'UKOŃCZONO — ZDOBYTO W WALCE'
+    : `${ch.current} / ${ch.target} ${ch.unitLabel}`;
+  return `
+    <div class="shop-detail-challenge${earned ? ' is-done' : ''}">
+      <div class="shop-detail-challenge-hdr">
+        <span class="shop-detail-challenge-lbl">WYZWANIE PVP</span>
+        ${earned ? '<span class="shop-earned-badge">ZDOBYTO W WALCE</span>' : `<span class="shop-detail-challenge-pct">${pct}%</span>`}
+      </div>
+      <div class="shop-detail-challenge-title">${ch.title}</div>
+      <div class="shop-challenge-track">
+        <div class="shop-challenge-fill" style="width:${pct}%"></div>
+      </div>
+      <div class="shop-detail-challenge-counter">${counterText}</div>
+    </div>
+  `;
 }
 
 function renderBundleCardHtml(bundle, selected) {
@@ -489,8 +636,10 @@ export function renderShopUI() {
   const ownedCount = shopState.ownedIds.length;
   const totalCount = SHOP_CATALOG.length;
   const isSelectedBundle = !!selectedEntry.isBundle;
+  const isSelectedCostume = selectedEntry.category === 'COSTUME';
   const selectedOwned = isItemOwned(selectedEntry.id);
   const selectedEquipped = isItemEquipped(selectedEntry.id);
+  const selectedEarned = isItemEarnedByChallenge(selectedEntry.id);
 
   const tabsHtml = SHOP_CATEGORIES.map((cat) => {
     const active = shopState.activeCategory === cat.id ? ' active' : '';
@@ -504,17 +653,24 @@ export function renderShopUI() {
     }
     const owned = isItemOwned(entry.id);
     const equipped = isItemEquipped(entry.id);
+    const earned = isItemEarnedByChallenge(entry.id);
     const statusText = equipped ? 'ZAŁOŻONO' : (owned ? 'POSIADANE' : formatShopPrice(entry.pricePln, entry.currency));
     const statusCls = equipped ? 'is-equipped' : (owned ? 'is-owned' : 'is-price');
+    const rightTopBadge = earned
+      ? '<span class="shop-earned-badge">ZDOBYTO W WALCE</span>'
+      : `<span class="shop-slot-label">${entry.shortSlotLabel}</span>`;
+    const challengeBarHtml = renderCardChallengeBarHtml(entry);
+
     return `
-      <button type="button" class="shop-item-card${selected ? ' selected' : ''}${equipped ? ' equipped' : ''}" data-shop-item="${entry.id}" style="--shop-accent:${entry.accentColor};--shop-spot:${entry.spotlightColor};">
+      <button type="button" class="shop-item-card${entry.category === 'COSTUME' ? ' shop-costume-card' : ''}${selected ? ' selected' : ''}${equipped ? ' equipped' : ''}" data-shop-item="${entry.id}" style="--shop-accent:${entry.accentColor};--shop-spot:${entry.spotlightColor};">
         <div class="shop-card-top">
           <span class="shop-rarity-inline"><span class="shop-rarity-dot"></span>${entry.badgeText}</span>
-          <span class="shop-slot-label">${entry.shortSlotLabel}</span>
+          ${rightTopBadge}
         </div>
         <div class="shop-card-art">
           ${getItemArtworkHtml(entry)}
         </div>
+        ${challengeBarHtml}
         <div class="shop-card-footer">
           <span class="shop-card-name">${entry.name}</span>
           <span class="shop-card-status ${statusCls}">${statusText}</span>
@@ -528,6 +684,10 @@ export function renderShopUI() {
     if (selectedEquipped) ctaLabel = 'ZESTAW ZAŁOŻONY';
     else if (selectedOwned) ctaLabel = 'ZAŁÓŻ CAŁY ZESTAW';
     else ctaLabel = `KUP ZESTAW — ${formatShopPrice(selectedEntry.pricePln, selectedEntry.currency)}`;
+  } else if (isSelectedCostume) {
+    if (selectedEquipped) ctaLabel = 'ZAŁOŻONO (ZDEJMIJ)';
+    else if (selectedOwned) ctaLabel = 'ZAŁÓŻ KOSTIUM';
+    else ctaLabel = `KUP NATYCHMIAST — ${formatShopPrice(selectedEntry.pricePln, selectedEntry.currency)}`;
   } else {
     if (selectedEquipped) ctaLabel = 'ZAŁOŻONO';
     else if (selectedOwned) ctaLabel = 'ZAŁÓŻ';
@@ -551,9 +711,15 @@ export function renderShopUI() {
       </div>`
     : '';
 
+  const detailChallengeHtml = renderDetailChallengeBoxHtml(selectedEntry);
+
   const partialOwnedBundleBtn = (isSelectedBundle && !selectedOwned && getBundleOwnedCount(selectedEntry.id) > 0)
     ? `<button type="button" class="shop-secondary-btn" id="shop-equip-bundle-btn" data-bundle-id="${selectedEntry.id}">ZAŁÓŻ POSIADANE ELEMENTY (${getBundleOwnedCount(selectedEntry.id)}/${selectedEntry.itemIds.length})</button>`
     : '';
+
+  const detailPriceText = selectedOwned
+    ? (selectedEarned ? 'ZDOBYTO W WALCE' : 'POSIADANE')
+    : formatShopPrice(selectedEntry.pricePln, selectedEntry.currency);
 
   root.innerHTML = `
     <div class="shop-shell">
@@ -583,8 +749,12 @@ export function renderShopUI() {
             <canvas id="shop-preview-canvas" width="320" height="220"></canvas>
           </div>
           <div class="shop-detail-info">
-            <h3 class="shop-detail-name">${selectedEntry.name}</h3>
+            <div class="shop-detail-name-row">
+              <h3 class="shop-detail-name">${selectedEntry.name}</h3>
+              ${selectedEarned ? '<span class="shop-earned-badge">ZDOBYTO W WALCE</span>' : ''}
+            </div>
             <p class="shop-detail-desc">${selectedEntry.description}</p>
+            ${detailChallengeHtml}
             ${bundleItemsListHtml}
             <div class="shop-detail-specs">
               <div class="shop-spec-cell">
@@ -592,8 +762,8 @@ export function renderShopUI() {
                 <span class="shop-spec-val">${selectedEntry.categoryLabel}</span>
               </div>
               <div class="shop-spec-cell">
-                <span class="shop-spec-lbl">CENA</span>
-                <span class="shop-spec-val ${selectedOwned ? 'is-owned' : 'is-gold'}">${selectedOwned ? 'POSIADANE' : formatShopPrice(selectedEntry.pricePln, selectedEntry.currency)}</span>
+                <span class="shop-spec-lbl">STATUS / CENA</span>
+                <span class="shop-spec-val ${selectedOwned ? 'is-owned' : 'is-gold'}">${detailPriceText}</span>
               </div>
             </div>
             ${statusBanner}

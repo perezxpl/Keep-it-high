@@ -40,6 +40,12 @@ import {
   setPropEditorEnabled,
   registerPropEditorSync
 } from '../arenas/arena2/propEditor.js';
+import {
+  advanceCostumeChallengesHalfwayForDev,
+  syncShopCosmeticsToPlayer,
+  renderShopUI,
+  isShopOpen
+} from '../shop/index.js';
 
 export function syncDevPanelPosition() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -915,6 +921,33 @@ export function initModularGearDevUI() {
   vestBtn.addEventListener('touchend', handleVest);
   host.appendChild(vestBtn);
   updateVestUI();
+
+  // Narzedzie testowe DEV: podbija postep wszystkich wyzwan kostiumowych o polowe celu
+  const costumeChallengeBtn = document.createElement('button');
+  costumeChallengeBtn.className = 'dev-btn';
+  costumeChallengeBtn.id = 'dev-costume-challenges-btn';
+  costumeChallengeBtn.style.cssText = 'border-color: #f59e0b; color: #facc15; font-weight: 700;';
+  costumeChallengeBtn.title = 'Podbija postep wszystkich 3 wyzwan kostiumowych o 50% celu (2 klikniecia odblokuja wyzwaniem)';
+  costumeChallengeBtn.textContent = 'KOSTIUMY: +POSTĘP WYZWAŃ';
+  let lastCostumeStepMs = 0;
+  const handleCostumeStep = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastCostumeStepMs < 200) return;
+    lastCostumeStepMs = now;
+    const results = advanceCostumeChallengesHalfwayForDev();
+    syncShopCosmeticsToPlayer();
+    if (isShopOpen()) renderShopUI();
+    const anyUnlocked = Array.isArray(results) && results.some((r) => r && r.unlocked);
+    costumeChallengeBtn.textContent = anyUnlocked ? 'KOSTIUMY: ODBLOKOWANO!' : 'KOSTIUMY: +50% WYZWAŃ';
+    setTimeout(() => {
+      costumeChallengeBtn.textContent = 'KOSTIUMY: +POSTĘP WYZWAŃ';
+    }, 1500);
+  };
+  costumeChallengeBtn.addEventListener('click', handleCostumeStep);
+  costumeChallengeBtn.addEventListener('touchend', handleCostumeStep);
+  host.appendChild(costumeChallengeBtn);
 
   if (typeof window !== 'undefined') {
     window.syncArmorDevButtons = () => {

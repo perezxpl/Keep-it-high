@@ -245,6 +245,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   v.bootsSkin = legCos.bootsSkin;
   v.trailEffect = legCos.trailEffect;
   v.headSkin = legCos.headSkin;
+  v.costumeSkin = legCos.costumeSkin;
   v.hasRocketBoots = rocketBootsOn;
   v.hasJetpack = !p.isZombie && hasJetpackEquipped(p);
   v.bootsDashing = rocketBootsOn && !!(p.rocketBoots && p.rocketBoots.dashing);

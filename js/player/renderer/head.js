@@ -25,6 +25,7 @@ import {
   drawJuggernautHelmetBack
 } from '../juggernaut.js';
 import { drawArchangelHalo } from './legendaryCosmetics.js';
+import { drawCostumeHead } from './costumes.js';
 
 /**
  * Renderuje glowe (w widoku profilu, z tylu lub z przodu) wraz z helmem, wlosami,
@@ -41,6 +42,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     ctx.translate(0.0, -30.5 + ((p.headBob || 0) * 0.35));
   }
 
+  const activeCostumeId = (!p.isZombie && v && v.costumeSkin) ? v.costumeSkin : null;
   if (p.isDead && (!p.hasHead || p.decapitated || p.severedHead)) {
     ctx.fillStyle = '#7f1d1d';
     ctx.beginPath();
@@ -54,6 +56,26 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
 
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-1.0, 2.5, 2.0, 2.0);
+  } else if (activeCostumeId && !(p.isJuggernaut && (p.hasHelmet || v.hasHelmet))) {
+    const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
+    const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
+    if (isNearProfile) {
+      ctx.scale(currentFacingDir, 1);
+      if (!p.isRolling && !p.isDead) {
+        ctx.translate(0, 2.4);
+        ctx.rotate(pose.headPitch + headKick);
+        ctx.translate(0, -2.4);
+      } else {
+        ctx.rotate(pose.headPitch + headKick);
+      }
+      drawCostumeHead(ctx, p, activeCostumeId, 'profile', isFemale);
+    } else if (isLookingAway) {
+      ctx.rotate((pose.headPitch + headKick) * 0.5);
+      drawCostumeHead(ctx, p, activeCostumeId, 'back', isFemale);
+    } else {
+      ctx.rotate((pose.headPitch + headKick) * 0.5);
+      drawCostumeHead(ctx, p, activeCostumeId, 'front', isFemale);
+    }
   } else if (isNearProfile) {
     const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !p.isZombie);
     const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
@@ -488,16 +510,16 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     }
   }
 
-  // Legendarna Aureola Archaniola lewitujaca nad glowa / helmem
+  // Legendarna Aureola Archaniola lewitujaca nad glowa / helmem (w tym nad helmem kostiumu)
   if (!p.isZombie && v && v.headSkin === 'archangel_halo' && (!p.isDead || p.hasHead)) {
-    const hasHelmetVisual = Boolean((p.hasHelmet && (p.helmetHits === undefined || p.helmetHits > 0)) || v.hasHelmet);
+    const hasHelmetVisual = Boolean(activeCostumeId || (p.hasHelmet && (p.helmetHits === undefined || p.helmetHits > 0)) || v.hasHelmet);
     drawArchangelHalo(ctx, p, v, hasHelmetVisual);
   }
 
   ctx.restore();
 
-  // OZDOBA SZYI I KLATKI PIERSIOWEJ (niesmiertelnik wojskowy / zloty lancuch)
-  if (!p.isZombie && isNearProfile && (!p.isDead || p.hasHead)) {
+  // OZDOBA SZYI I KLATKI PIERSIOWEJ (ukrywana gdy zalozony jest pelny kostium opancerzony)
+  if (!p.isZombie && !activeCostumeId && isNearProfile && (!p.isDead || p.hasHead)) {
     const headBobOffset = (p.headBob || 0);
     const neckBaseX = (p.isProne && !p.isDead) ? -2.0 * currentFacingDir : 0.0;
     const neckBaseY = (p.isProne && !p.isDead) ? -29.4 + (headBobOffset * 0.25) : -30.5 + (headBobOffset * 0.35);

@@ -34,6 +34,7 @@ import {
 import { spawnRemoteBurningFlare } from '../killstreaks/tacticalFlare.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
 import { recordKill } from '../progression.js';
+import { recordCostumeMeleeKill } from '../shop/challenges.js';
 import {
   remotePlayers,
   getActiveRemotePlayers,
@@ -467,6 +468,7 @@ export function applyRemoteBotDamage(data, senderPeerId = null) {
       victimTeam: b.team || null,
       victimType: b.isZombie ? 'ZOMBIE' : 'BOT',
       bulletId: data.bulletId || null,
+      weaponId: data.weaponId || null,
       isHeadshot: fatalHeadshot,
       x: b.x,
       y: b.y - 52
@@ -625,6 +627,9 @@ export function handleKillEventPacket(data, senderPeerId) {
       victim: victimObj,
       victimId: data.victimId || null
     });
+    if (data.weaponId) {
+      recordCostumeMeleeKill(data.weaponId, victimObj || resolvedVictimType);
+    }
     registerKillstreakKill();
     registerCalloutKill(player, null, {
       killerIsLocal: true,

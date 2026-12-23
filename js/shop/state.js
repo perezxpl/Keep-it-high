@@ -1,7 +1,7 @@
 // =========================================================================
-// JS/SHOP/STATE.JS - STAN SKLEPU, NOWYCH SLOTOW I ZESTAWOW (BUNDLES)
+// JS/SHOP/STATE.JS - STAN SKLEPU, SLOTOW (W TYM KOSTIUMOW) I ZESTAWOW
 // Wspoldzielony stan wylacznie jako wlasciwosci obiektu shopState (brak export let)
-// Pelna kompatybilnosc wsteczna ze starym zapisem localStorage (WINGS/BOOTS/EFFECT)
+// Pelna kompatybilnosc wsteczna ze starym zapisem localStorage
 // =========================================================================
 
 import {
@@ -14,14 +14,16 @@ import {
 
 export const SHOP_STORAGE_KEY = 'kih_shop_state_v1';
 
-const EQUIP_SLOTS = ['jetpackSkin', 'bootsSkin', 'effectSkin', 'headSkin'];
+const EQUIP_SLOTS = ['jetpackSkin', 'bootsSkin', 'effectSkin', 'headSkin', 'costumeSkin'];
+const VALID_UNLOCK_SOURCES = { challenge: true, purchase: true, dev: true };
 
 function createEmptyEquipped() {
   return {
     jetpackSkin: null,
     bootsSkin: null,
     effectSkin: null,
-    headSkin: null
+    headSkin: null,
+    costumeSkin: null
   };
 }
 
@@ -31,6 +33,7 @@ export const shopState = {
   activeCategory: 'ALL',
   selectedItemId: SHOP_BUNDLES[0]?.id || SHOP_CATALOG[0].id,
   ownedIds: [],
+  unlockSources: {}, // { [itemId]: 'challenge' | 'purchase' | 'dev' }
   equipped: createEmptyEquipped(),
   checkoutStatus: 'idle', // 'idle' | 'pending' | 'success' | 'cancelled' | 'error'
   checkoutMessage: '',
@@ -55,16 +58,30 @@ function sanitizeOwnedIds(rawList) {
   return valid;
 }
 
+function sanitizeUnlockSources(rawSources, ownedIds) {
+  const clean = {};
+  if (!rawSources || typeof rawSources !== 'object') return clean;
+  for (let i = 0; i < ownedIds.length; i++) {
+    const id = ownedIds[i];
+    const src = rawSources[id];
+    if (typeof src === 'string' && VALID_UNLOCK_SOURCES[src]) {
+      clean[id] = src;
+    }
+  }
+  return clean;
+}
+
 function sanitizeEquipped(rawEq, ownedIds) {
   const clean = createEmptyEquipped();
   if (!rawEq || typeof rawEq !== 'object') return clean;
 
-  // Kompatybilnosc wsteczna: stare klucze WINGS / BOOTS / EFFECT -> nowe klucze slotow
+  // Kompatybilnosc wsteczna: stare klucze WINGS / BOOTS / EFFECT / HEAD / COSTUME -> nowe klucze slotow
   const legacyMap = {
     WINGS: 'jetpackSkin',
     BOOTS: 'bootsSkin',
     EFFECT: 'effectSkin',
-    HEAD: 'headSkin'
+    HEAD: 'headSkin',
+    COSTUME: 'costumeSkin'
   };
 
   const candidates = {};
@@ -98,6 +115,7 @@ export function loadShopState(storageOverride = null) {
     const parsed = JSON.parse(raw);
     const owned = sanitizeOwnedIds(parsed?.ownedIds);
     shopState.ownedIds = owned;
+    shopState.unlockSources = sanitizeUnlockSources(parsed?.unlockSources, owned);
     shopState.equipped = sanitizeEquipped(parsed?.equipped, owned);
     if (parsed?.selectedItemId && getShopEntryById(parsed.selectedItemId)) {
       shopState.selectedItemId = parsed.selectedItemId;
@@ -112,6 +130,7 @@ export function saveShopState(storageOverride = null) {
   try {
     storage.setItem(SHOP_STORAGE_KEY, JSON.stringify({
       ownedIds: shopState.ownedIds,
+      unlockSources: shopState.unlockSources,
       equipped: shopState.equipped,
       selectedItemId: shopState.selectedItemId
     }));
@@ -125,6 +144,16 @@ export function isItemOwned(itemId) {
   const bundle = getShopBundleById(itemId);
   if (bundle) return isBundleOwned(bundle.id);
   return shopState.ownedIds.includes(String(itemId || ''));
+}
+
+export function getItemUnlockSource(itemId) {
+  const key = String(itemId || '').trim();
+  const src = shopState.unlockSources?.[key];
+  return (typeof src === 'string' && VALID_UNLOCK_SOURCES[src]) ? src : null;
+}
+
+export function isItemEarnedByChallenge(itemId) {
+  return getItemUnlockSource(itemId) === 'challenge';
 }
 
 export function isBundleOwned(bundleId) {
@@ -163,27 +192,48 @@ export function isBundleFullyEquipped(bundleId) {
   return true;
 }
 
-export function unlockShopItem(itemId, storageOverride = null) {
+export function unlockShopItem(itemId, storageOverride = null, source = null) {
   const bundle = getShopBundleById(itemId);
-  if (bundle) return unlockShopBundle(bundle.id, storageOverride);
+  if (bundle) return unlockShopBundle(bundle.id, storageOverride, source);
   const item = getShopItemById(itemId);
   if (!item) return false;
+
+  const validSource = (typeof source === 'string' && VALID_UNLOCK_SOURCES[source]) ? source : null;
+  let changed = false;
   if (!shopState.ownedIds.includes(item.id)) {
     shopState.ownedIds.push(item.id);
-    saveShopState(storageOverride);
+    if (validSource) {
+      shopState.unlockSources[item.id] = validSource;
+    }
+    changed = true;
+  } else if (validSource === 'challenge' && shopState.unlockSources[item.id] !== 'challenge') {
+    // Jesli gracz wywalczyl przedmiot wyzwaniem, nadajemy prestizowa odznake ZDOBYTO W WALCE
+    shopState.unlockSources[item.id] = 'challenge';
+    changed = true;
+  } else if (validSource && !shopState.unlockSources[item.id]) {
+    shopState.unlockSources[item.id] = validSource;
+    changed = true;
   }
+  if (changed) saveShopState(storageOverride);
   return true;
 }
 
-export function unlockShopBundle(bundleId, storageOverride = null) {
+export function unlockShopBundle(bundleId, storageOverride = null, source = null) {
   const bundle = getShopBundleById(bundleId);
   if (!bundle) return false;
+  const validSource = (typeof source === 'string' && VALID_UNLOCK_SOURCES[source]) ? source : null;
   let changed = false;
   for (let i = 0; i < bundle.itemIds.length; i++) {
     const id = bundle.itemIds[i];
-    if (getShopItemById(id) && !shopState.ownedIds.includes(id)) {
-      shopState.ownedIds.push(id);
-      changed = true;
+    if (getShopItemById(id)) {
+      if (!shopState.ownedIds.includes(id)) {
+        shopState.ownedIds.push(id);
+        if (validSource) shopState.unlockSources[id] = validSource;
+        changed = true;
+      } else if (validSource && !shopState.unlockSources[id]) {
+        shopState.unlockSources[id] = validSource;
+        changed = true;
+      }
     }
   }
   if (changed) saveShopState(storageOverride);
@@ -248,6 +298,7 @@ export function toggleEquipShopItem(itemId, storageOverride = null) {
 
 export function resetShopInventory(storageOverride = null) {
   shopState.ownedIds = [];
+  shopState.unlockSources = {};
   shopState.equipped = createEmptyEquipped();
   shopState.checkoutStatus = 'idle';
   shopState.checkoutMessage = '';
@@ -263,11 +314,13 @@ export function getEquippedShopCosmetics() {
     bootsId: eq.bootsSkin || null,
     effectId: eq.effectSkin || null,
     headId: eq.headSkin || null,
+    costumeId: eq.costumeSkin || null,
     // Kanoniczne nazwy slotow
     jetpackSkin: eq.jetpackSkin || null,
     bootsSkin: eq.bootsSkin || null,
     effectSkin: eq.effectSkin || null,
-    headSkin: eq.headSkin || null
+    headSkin: eq.headSkin || null,
+    costumeSkin: eq.costumeSkin || null
   };
 }
 
@@ -285,8 +338,12 @@ export function syncShopCosmeticsToPlayer(targetPlayer = (typeof window !== 'und
   targetPlayer.customVisuals.bootsSkin = eq.bootsSkin;
   targetPlayer.customVisuals.trailEffect = eq.effectSkin;
   targetPlayer.customVisuals.headSkin = eq.headSkin;
+  targetPlayer.customVisuals.costumeSkin = eq.costumeSkin;
   delete targetPlayer.customVisuals.killFxSkin;
   delete targetPlayer.customVisuals.tracerSkin;
   targetPlayer._visualsDirty = true;
+  if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
+    window.refreshLobbyHeroPreview();
+  }
   return eq;
 }

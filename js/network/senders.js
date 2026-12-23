@@ -12,6 +12,7 @@ import { mpMatchConfig, getTotalMpBotCount, setMpTeamBots } from '../networkMatc
 import { getActiveRemotePlayers } from '../networkPlayers.js';
 import { wsState } from '../networkWebSocket.js';
 import { getLocalPlayerRankInfo, getPlayerXP } from '../progression.js';
+import { isValidShopSkinForSlot } from '../shop/catalog.js';
 import {
   networkState,
   applyTeamVisuals,
@@ -42,16 +43,47 @@ export function sendPlayerState(localPlayer) {
   networkState._pStateSeq = (networkState._pStateSeq || 0) + 1;
 
   const resolvedGender = normalizeGender(localPlayer.gender || localPlayer.customVisuals?.gender);
-  const activeVisuals = {
+  const rawActiveVisuals = {
     ...(typeof getLocalPlayerCustomVisuals === 'function' ? getLocalPlayerCustomVisuals() : {}),
     ...(localPlayer.customVisuals || {}),
     gender: resolvedGender
   };
+  // Kompaktowa walidacja kosmetykow sklepowych: pomijamy null, aby nie marnowac bajtow w WS (limit 2048 B)
+  const activeVisuals = { ...rawActiveVisuals };
+  const compactShopCosmetics = {};
+  if (isValidShopSkinForSlot('jetpackSkin', activeVisuals.jetpackSkin)) {
+    compactShopCosmetics.jetpackSkin = activeVisuals.jetpackSkin;
+  } else {
+    delete activeVisuals.jetpackSkin;
+  }
+  if (isValidShopSkinForSlot('bootsSkin', activeVisuals.bootsSkin)) {
+    compactShopCosmetics.bootsSkin = activeVisuals.bootsSkin;
+  } else {
+    delete activeVisuals.bootsSkin;
+  }
+  if (isValidShopSkinForSlot('effectSkin', activeVisuals.trailEffect)) {
+    compactShopCosmetics.trailEffect = activeVisuals.trailEffect;
+  } else {
+    delete activeVisuals.trailEffect;
+  }
+  if (isValidShopSkinForSlot('headSkin', activeVisuals.headSkin)) {
+    compactShopCosmetics.headSkin = activeVisuals.headSkin;
+  } else {
+    delete activeVisuals.headSkin;
+  }
+  if (isValidShopSkinForSlot('costumeSkin', activeVisuals.costumeSkin)) {
+    compactShopCosmetics.costumeSkin = activeVisuals.costumeSkin;
+  } else {
+    delete activeVisuals.costumeSkin;
+  }
+  const hasCompactSc = Object.keys(compactShopCosmetics).length > 0;
   let visualsToSend = undefined;
+  let scToSend = undefined;
   if (Object.keys(activeVisuals).length > 0) {
     const visualsKey = JSON.stringify(activeVisuals);
     if (visualsKey !== networkState._lastSentVisualsKey || (now - (networkState._lastVisualsSent || 0)) > 2500) {
       visualsToSend = activeVisuals;
+      scToSend = hasCompactSc ? compactShopCosmetics : undefined;
       networkState._lastSentVisualsKey = visualsKey;
       networkState._lastVisualsSent = now;
     }
@@ -135,6 +167,7 @@ export function sendPlayerState(localPlayer) {
       classId: localPlayer.currentClass?.id || localPlayer.selectedClass || 'STRIKER',
       gender: resolvedGender,
       ...(visualsToSend ? { customVisuals: visualsToSend } : {}),
+      ...(scToSend ? { sc: scToSend } : {}),
       team: localPlayer.team,
       name: localPlayer.name,
       rankId: localPlayer.rankId || getLocalPlayerRankInfo().rankId,

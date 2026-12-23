@@ -23,6 +23,7 @@ import {
   drawLegendaryWings,
   drawPhoenixBodyAura
 } from './legendaryCosmetics.js';
+import { drawCostumeTorso } from './costumes.js';
 
 /**
  * Rysuje kaluze krwi (u powalonego zombie) oraz konczyny w tle
@@ -112,10 +113,18 @@ export function drawTorsoAndGear(
     drawPhoenixBodyAura(ctx, p, v, currentFacingDir, shoulderHalfW);
   }
 
-  // SZYJA
+  const activeCostumeId = (!p.isZombie && v && v.costumeSkin) ? v.costumeSkin : null;
   const neckMult = isFemale ? (muscle * 0.76) : muscle;
   const neckBackX = -fDir * (3.1 * absCos + 2.6 * (1 - absCos)) * neckMult;
   const neckFrontX = fDir * (1.9 * absCos + 2.6 * (1 - absCos)) * neckMult;
+  const beltTopY = -4.6;
+  const beltBotY = -1.4;
+
+  if (activeCostumeId) {
+    drawCostumeTorso(ctx, p, v, activeCostumeId, shoulderHalfW, waistHalfW, waistY, fDir, neckBackX, neckFrontX, isLookingAway);
+    p.currentClass?.onDrawBelt?.(ctx, p, v, fDir, waistHalfW, beltTopY, beltBotY);
+  } else {
+  // SZYJA
   if (p.isZombie) {
     ctx.fillStyle = v.skinMid || '#4a5d4e';
   } else {
@@ -282,8 +291,6 @@ export function drawTorsoAndGear(
   );
 
   // PAS TAKTYCZNY PMC
-  const beltTopY = -4.6;
-  const beltBotY = -1.4;
   if (p.isZombie) {
     ctx.fillStyle = '#18181b';
   } else {
@@ -312,6 +319,7 @@ export function drawTorsoAndGear(
   ctx.fillRect(buckleX - 0.9, beltTopY + 1.0, 1.8, 1.5);
 
   p.currentClass?.onDrawBelt?.(ctx, p, v, fDir, waistHalfW, beltTopY, beltBotY);
+  }
 
   const hasEquippedVest = !!(p.hasVest || v.hasVest);
   if (hasEquippedVest) {

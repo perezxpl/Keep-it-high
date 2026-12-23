@@ -1,5 +1,5 @@
 // =========================================================================
-// JS/SHOP/INDEX.JS - PUBLICZNA FASADA PODSYSTEMU SKLEPU
+// JS/SHOP/INDEX.JS - PUBLICZNA FASADA PODSYSTEMU SKLEPU I WYZWAN KOSTIUMOWYCH
 // =========================================================================
 
 import {
@@ -7,6 +7,8 @@ import {
   SHOP_BUNDLES,
   SHOP_CATEGORIES,
   getShopItemById,
+  isValidCostumeSkin,
+  isValidShopSkinForSlot,
   getShopBundleById,
   getShopEntryById,
   getBundleItems,
@@ -19,6 +21,8 @@ import {
   loadShopState,
   saveShopState,
   isItemOwned,
+  getItemUnlockSource,
+  isItemEarnedByChallenge,
   isBundleOwned,
   getBundleOwnedCount,
   isItemEquipped,
@@ -34,6 +38,24 @@ import {
   syncShopCosmeticsToPlayer
 } from './state.js';
 import {
+  COSTUME_CHALLENGES_STORAGE_KEY,
+  MELEE_CHALLENGE_WEAPONS,
+  COSTUME_CHALLENGES,
+  costumeChallengeState,
+  getChallengeById,
+  getChallengeByItemId,
+  isFairChallengeContext,
+  isMeleeOrTomahawkWeapon,
+  loadCostumeChallenges,
+  saveCostumeChallenges,
+  getChallengeStatusForItem,
+  recordCostumeMatchWin,
+  recordCostumeMeleeKill,
+  recordCostumeJuggernautCall,
+  advanceCostumeChallengesHalfwayForDev,
+  resetCostumeChallenges
+} from './challenges.js';
+import {
   paymentConfig,
   registerPaymentAdapter,
   requestPurchase,
@@ -44,6 +66,7 @@ import { renderShopUI, stopShopPreviewLoop } from './ui.js';
 export function initShop() {
   if (!shopState.isInitialized) {
     loadShopState();
+    loadCostumeChallenges();
     shopState.isInitialized = true;
   }
   syncShopCosmeticsToPlayer();
@@ -79,9 +102,18 @@ if (typeof window !== 'undefined') {
   window.madOpsShop = {
     getCatalog: () => SHOP_CATALOG,
     getBundles: () => SHOP_BUNDLES,
+    getChallenges: () => COSTUME_CHALLENGES,
+    getChallengeStatus: getChallengeStatusForItem,
     getEquipped: getEquippedShopCosmetics,
     isOwned: isItemOwned,
+    getUnlockSource: getItemUnlockSource,
     isBundleOwned,
+    advanceChallengesForDev: () => {
+      const res = advanceCostumeChallengesHalfwayForDev();
+      syncShopCosmeticsToPlayer();
+      if (shopState.isOpen) renderShopUI();
+      return res;
+    },
     equipBundle: (id) => {
       const ok = equipShopBundle(id);
       syncShopCosmeticsToPlayer();
@@ -91,6 +123,7 @@ if (typeof window !== 'undefined') {
     registerPaymentAdapter,
     resetInventory: () => {
       resetShopInventory();
+      resetCostumeChallenges();
       syncShopCosmeticsToPlayer();
       if (shopState.isOpen) renderShopUI();
     }
@@ -102,9 +135,15 @@ export {
   SHOP_BUNDLES,
   SHOP_CATEGORIES,
   SHOP_STORAGE_KEY,
+  COSTUME_CHALLENGES_STORAGE_KEY,
+  MELEE_CHALLENGE_WEAPONS,
+  COSTUME_CHALLENGES,
   shopState,
+  costumeChallengeState,
   paymentConfig,
   getShopItemById,
+  isValidCostumeSkin,
+  isValidShopSkinForSlot,
   getShopBundleById,
   getShopEntryById,
   getBundleItems,
@@ -113,6 +152,8 @@ export {
   loadShopState,
   saveShopState,
   isItemOwned,
+  getItemUnlockSource,
+  isItemEarnedByChallenge,
   isBundleOwned,
   getBundleOwnedCount,
   isItemEquipped,
@@ -126,6 +167,18 @@ export {
   resetShopInventory,
   getEquippedShopCosmetics,
   syncShopCosmeticsToPlayer,
+  getChallengeById,
+  getChallengeByItemId,
+  isFairChallengeContext,
+  isMeleeOrTomahawkWeapon,
+  loadCostumeChallenges,
+  saveCostumeChallenges,
+  getChallengeStatusForItem,
+  recordCostumeMatchWin,
+  recordCostumeMeleeKill,
+  recordCostumeJuggernautCall,
+  advanceCostumeChallengesHalfwayForDev,
+  resetCostumeChallenges,
   registerPaymentAdapter,
   requestPurchase,
   syncEntitlementsFromRemote,

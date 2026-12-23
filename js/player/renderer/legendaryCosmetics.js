@@ -5,6 +5,7 @@
 // =========================================================================
 
 import { getEquippedShopCosmetics } from '../../shop/state.js';
+import { isValidCostumeId } from './costumes.js';
 import {
   MAX_COSMETIC_PARTICLES,
   cosmeticState,
@@ -105,7 +106,8 @@ export function resolveEntityCosmetics(p, v = null) {
       jetpackSkin: null,
       bootsSkin: null,
       trailEffect: null,
-      headSkin: null
+      headSkin: null,
+      costumeSkin: null
     };
   }
   const cv = p.customVisuals || null;
@@ -127,13 +129,21 @@ export function resolveEntityCosmetics(p, v = null) {
   const rawHead = (cv && cv.headSkin !== undefined)
     ? cv.headSkin
     : ((v && v.headSkin !== undefined) ? v.headSkin : (localEquipped ? localEquipped.headSkin : null));
+  const rawCostume = (cv && cv.costumeSkin !== undefined)
+    ? cv.costumeSkin
+    : ((v && v.costumeSkin !== undefined) ? v.costumeSkin : (localEquipped ? localEquipped.costumeSkin : null));
 
   return {
     jetpackSkin: VALID_WING_SKINS[rawWings] ? rawWings : null,
     bootsSkin: VALID_BOOT_SKINS[rawBoots] ? rawBoots : null,
     trailEffect: VALID_TRAILS[rawTrail] ? rawTrail : null,
-    headSkin: VALID_HEAD_SKINS[rawHead] ? rawHead : null
+    headSkin: VALID_HEAD_SKINS[rawHead] ? rawHead : null,
+    costumeSkin: isValidCostumeId(rawCostume) ? rawCostume : null
   };
+}
+
+export function hasLegendaryCostumeEquipped(p, v = null) {
+  return !!resolveEntityCosmetics(p, v).costumeSkin;
 }
 
 export function hasLegendaryWingsEquipped(p, v = null) {

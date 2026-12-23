@@ -12,6 +12,7 @@ import {
 import { drawHandheldGrenade, drawHandheldTomahawk } from './equipment.js';
 import { drawHandheldTacticalFlare } from '../../killstreaks/tacticalFlare.js';
 import { drawUpperArmWounds, drawForearmWounds } from './wounds.js';
+import { drawCostumeUpperArm, drawCostumeForearm } from '../renderer/costumes.js';
 
 /**
  * Renderuje anatomiczna, taktyczna dlon bojowa w rekawicy taktycznej z protektorem kostek
@@ -214,6 +215,12 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
   ctx.translate(shX, shY);
   ctx.rotate(armDir);
 
+  const activeCostumeId = (!isZombie && v && v.costumeSkin) ? v.costumeSkin : null;
+  const armHalfH = 2.8 * muscle;
+
+  if (activeCostumeId) {
+    drawCostumeUpperArm(ctx, upperLen, muscle, isFront, activeCostumeId);
+  } else {
   const isSleevelessArm = isSleeveless(v.torsoStyle) || (Boolean(v.sleeveless) && !v.torsoStyle);
   const isLong = !isZombie && !isSleevelessArm && isLongSleeve(v.torsoStyle);
   const camoType = getCamoType(v.torsoStyle);
@@ -222,7 +229,6 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
   const sleeveMult = (typeof v.sleeveLengthMult === 'number' && v.sleeveLengthMult > 0) ? v.sleeveLengthMult : 1.0;
   const sleeveLen = isSleevelessArm ? 0 : (isLong ? upperLen * 1.04 : (upperLen * 0.58 * sleeveMult));
   const sleeveHalfH = 3.9 * muscle;
-  const armHalfH = 2.8 * muscle;
 
   const deltoidW = armHalfH * (isSculpted ? 1.48 : 1.32);
   const deltoidLen = upperLen * (isSculpted ? 0.48 : 0.42);
@@ -390,6 +396,7 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     ctx.quadraticCurveTo(sleeveLen * 0.50, -sleeveHalfH * 0.65, sleeveLen * 0.85, -sleeveHalfH * 0.45);
     ctx.stroke();
   }
+  }
 
   // Rany i slady krwi na ramieniu / bicepsie
   drawUpperArmWounds(ctx, upperLen, armHalfH, armDmgRatio, isFront);
@@ -406,6 +413,14 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
 
   const elbowR = 2.9 * muscle;
   const wristR = 1.9 * (isSculpted ? Math.max(1.1, muscle * 0.85) : muscle);
+
+  if (activeCostumeId) {
+    drawCostumeForearm(ctx, foreLen, elbowR, wristR, isFront, activeCostumeId);
+  } else {
+  const isSleevelessFore = isSleeveless(v.torsoStyle) || (Boolean(v.sleeveless) && !v.torsoStyle);
+  const isLong = !isZombie && !isSleevelessFore && isLongSleeve(v.torsoStyle);
+  const camoType = getCamoType(v.torsoStyle);
+  const pal = getTorsoPalette(v.torsoColor || upperCol || v.armColorFront);
 
   if (isLong) {
     // 1. Lokiec w bluzie bojowej
@@ -539,6 +554,7 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.lineWidth = 0.8;
     ctx.strokeRect(bandX, -wristR - 0.5, bandW, (wristR + 0.5) * 2);
+  }
   }
 
   if (isJuggernaut) {

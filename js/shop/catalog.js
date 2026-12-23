@@ -1,11 +1,12 @@
 // =========================================================================
-// JS/SHOP/CATALOG.JS - KATALOG PRZEDMIOTOW LEGENDARNYCH I ZESTAWOW MAD OPS
+// JS/SHOP/CATALOG.JS - KATALOG PRZEDMIOTOW LEGENDARNYCH, KOSTIUMOW I ZESTAWOW
 // Czyste polskie etykiety, indywidualny spotlight i zero emotikonow
 // =========================================================================
 
 export const SHOP_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'ALL', label: 'WSZYSTKIE' }),
   Object.freeze({ id: 'BUNDLES', label: 'ZESTAWY' }),
+  Object.freeze({ id: 'COSTUME', label: 'KOSTIUMY' }),
   Object.freeze({ id: 'WINGS', label: 'SKRZYDŁA' }),
   Object.freeze({ id: 'HEAD', label: 'GŁOWA' }),
   Object.freeze({ id: 'BOOTS', label: 'BUTY' }),
@@ -13,6 +14,66 @@ export const SHOP_CATEGORIES = Object.freeze([
 ]);
 
 export const SHOP_CATALOG = Object.freeze([
+  Object.freeze({
+    id: 'costume_seraphim',
+    name: 'SERAFIN',
+    category: 'COSTUME',
+    categoryLabel: 'KOSTIUM',
+    equipSlot: 'costumeSkin',
+    mobilitySlot: 'any',
+    mobilityLabel: 'PEŁNY STRÓJ OPERATORA',
+    shortSlotLabel: 'KOSTIUM',
+    rarity: 'LEGENDARY',
+    pricePln: 24.99,
+    currency: 'PLN',
+    badgeText: 'LEGENDARNY',
+    challengeId: 'seraphim_wins',
+    description: 'Biało-złoty egzopancerz ceramiczny z gładkim złotym wizjerem i rdzeniem energetycznym.',
+    accentColor: '#f5c451',
+    secondaryColor: '#edeae0',
+    spotlightColor: 'rgba(255, 232, 168, 0.24)',
+    iconType: 'costume_seraphim'
+  }),
+  Object.freeze({
+    id: 'costume_cyber_ronin',
+    name: 'CYBER-RONIN',
+    category: 'COSTUME',
+    categoryLabel: 'KOSTIUM',
+    equipSlot: 'costumeSkin',
+    mobilitySlot: 'any',
+    mobilityLabel: 'PEŁNY STRÓJ OPERATORA',
+    shortSlotLabel: 'KOSTIUM',
+    rarity: 'LEGENDARY',
+    pricePln: 24.99,
+    currency: 'PLN',
+    badgeText: 'LEGENDARNY',
+    challengeId: 'ronin_melee',
+    description: 'Karbonowy pancerz taktycznego samuraja z półmaską Oni, bursztynowym wizjerem i naramiennikami.',
+    accentColor: '#ff8a00',
+    secondaryColor: '#ff5c18',
+    spotlightColor: 'rgba(255, 92, 24, 0.24)',
+    iconType: 'costume_cyber_ronin'
+  }),
+  Object.freeze({
+    id: 'costume_reaper_ghost',
+    name: 'ŻNIWIARZ',
+    category: 'COSTUME',
+    categoryLabel: 'KOSTIUM',
+    equipSlot: 'costumeSkin',
+    mobilitySlot: 'any',
+    mobilityLabel: 'PEŁNY STRÓJ OPERATORA',
+    shortSlotLabel: 'KOSTIUM',
+    rarity: 'LEGENDARY',
+    pricePln: 29.99,
+    currency: 'PLN',
+    badgeText: 'LEGENDARNY',
+    challengeId: 'reaper_juggernaut',
+    description: 'Elitarny pancerz Spec-Ops z balistyczną maską czaszki, wysokim kołnierzem i potrójnymi goglami NVG.',
+    accentColor: '#ff9e1b',
+    secondaryColor: '#e8e4d8',
+    spotlightColor: 'rgba(232, 228, 216, 0.20)',
+    iconType: 'costume_reaper_ghost'
+  }),
   Object.freeze({
     id: 'angel_wings',
     name: 'SKRZYDŁA ANIOŁA',
@@ -146,6 +207,16 @@ export function getShopItemById(itemId) {
     if (SHOP_CATALOG[i].id === key) return SHOP_CATALOG[i];
   }
   return null;
+}
+
+export function isValidCostumeSkin(id) {
+  const item = getShopItemById(id);
+  return !!(item && item.equipSlot === 'costumeSkin');
+}
+
+export function isValidShopSkinForSlot(equipSlot, id) {
+  const item = getShopItemById(id);
+  return !!(item && item.equipSlot === equipSlot);
 }
 
 export function getShopBundleById(bundleId) {
