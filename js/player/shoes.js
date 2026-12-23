@@ -359,7 +359,7 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   ctx.fill();
   ctx.stroke();
 
-  // Krawędź wzmacniająca z fazowaniem (kute zloto dla Butow Hermesa)
+  // Krawędź wzmacniająca z fazowaniem (kute zloto dla Butow Serafina)
   ctx.strokeStyle = isHermes ? (isFrontLeg ? '#f5c451' : '#b88924') : '#475569';
   ctx.lineWidth = isHermes ? 0.95 : 0.6;
   ctx.beginPath();
@@ -444,7 +444,7 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
 function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad) {
   if (v && v.bootsSkin === 'hermes_boots') {
     // =========================================================================
-    // LEGENDARNE TAKTYCZNE BUTY HERMESA (OBSYDIAN + KUTE ZLOTO)
+    // LEGENDARNE TAKTYCZNE BUTY SERAFINA (OBSYDIAN + KUTE ZLOTO)
     // =========================================================================
     const goldBright = isFrontLeg ? '#f5c451' : '#c58f1a';
     const goldDark = isFrontLeg ? '#a87618' : '#78520e';
@@ -951,7 +951,7 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     const isHermes = v.bootsSkin === 'hermes_boots';
     const thrusterColor = isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff');
     ctx.save();
-    // Metalowa obudowa dyszy na pięcie (obsydian + zlote fazowanie dla Hermesa)
+    // Metalowa obudowa dyszy na pięcie (obsydian + zlote fazowanie dla Butow Serafina)
     ctx.fillStyle = isHermes ? '#1b2230' : '#27272a';
     ctx.strokeStyle = isHermes ? '#f5c451' : '#09090b';
     ctx.lineWidth = 0.8;
@@ -998,7 +998,7 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.restore();
   }
 
-  // Legendarne skrzydelka przy kostkach dla butow Hermesa
+  // Legendarne skrzydelka przy kostkach dla Butow Serafina
   if (v && v.bootsSkin === 'hermes_boots') {
     drawHermesAnkleWings(ctx, v, isFrontLeg);
   }

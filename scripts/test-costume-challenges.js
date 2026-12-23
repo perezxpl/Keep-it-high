@@ -167,19 +167,21 @@ console.log('--- TEST 4: Zakup natychmiastowy zapisuje zrodlo purchase, a DEV +5
   console.log('PASS');
 }
 
-console.log('--- TEST 5: ZESTAW SERAFINA (3w1: kostium SERAFIN + Skrzydla Serafina + Aureola Serafina) ---');
+console.log('--- TEST 5: ZESTAW SERAFINA (4w1: kostium SERAFIN + Skrzydla Serafina + Aureola Serafina + Buty Serafina) ---');
 {
   resetAll();
   const wings = getShopItemById('angel_wings');
   const halo = getShopItemById('archangel_halo');
+  const boots = getShopItemById('hermes_boots');
   const bundle = getShopBundleById('bundle_archangel');
 
   assert.strictEqual(wings?.name, 'SKRZYDŁA SERAFINA');
   assert.strictEqual(halo?.name, 'AUREOLA SERAFINA');
+  assert.strictEqual(boots?.name, 'BUTY SERAFINA');
   assert.strictEqual(bundle?.name, 'ZESTAW SERAFINA');
-  assert.deepStrictEqual(bundle?.itemIds, ['costume_seraphim', 'angel_wings', 'archangel_halo']);
-  assert.strictEqual(bundle?.pricePln, 44.99);
-  assert.strictEqual(bundle?.regularPricePln, 59.97);
+  assert.deepStrictEqual(bundle?.itemIds, ['costume_seraphim', 'angel_wings', 'archangel_halo', 'hermes_boots']);
+  assert.strictEqual(bundle?.pricePln, 59.99);
+  assert.strictEqual(bundle?.regularPricePln, 79.96);
   assert.strictEqual(bundle?.discountLabel, '-25%');
 
   const res = await requestPurchase('bundle_archangel');
@@ -188,16 +190,19 @@ console.log('--- TEST 5: ZESTAW SERAFINA (3w1: kostium SERAFIN + Skrzydla Serafi
   assert.strictEqual(isItemOwned('costume_seraphim'), true);
   assert.strictEqual(isItemOwned('angel_wings'), true);
   assert.strictEqual(isItemOwned('archangel_halo'), true);
+  assert.strictEqual(isItemOwned('hermes_boots'), true);
 
   const eq = getEquippedShopCosmetics();
   assert.strictEqual(eq.costumeSkin, 'costume_seraphim');
   assert.strictEqual(eq.jetpackSkin, 'angel_wings');
   assert.strictEqual(eq.headSkin, 'archangel_halo');
+  assert.strictEqual(eq.bootsSkin, 'hermes_boots');
 
   syncShopCosmeticsToPlayer(globalThis.window.player);
   assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_seraphim');
   assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'angel_wings');
   assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'archangel_halo');
+  assert.strictEqual(globalThis.window.player.customVisuals.bootsSkin, 'hermes_boots');
   console.log('PASS');
 }
 

@@ -1,5 +1,5 @@
 // =========================================================================
-// PLAYER/RENDERER/LEGENDARYCOSMETICS.JS - FIZYKA SKRZYDEL, AUREOLA I BUTY HERMESA
+// PLAYER/RENDERER/LEGENDARYCOSMETICS.JS - FIZYKA SKRZYDEL, AUREOLA I BUTY SERAFINA
 // Pula i emisja czasteczek wydzielona do ./cosmeticParticles.js (<= 800 linii).
 // ZERO ctx.shadowBlur, ZERO ctx.clip(), ZERO export let, ZERO alokacji w draw()
 // =========================================================================
