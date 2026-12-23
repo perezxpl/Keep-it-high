@@ -13,6 +13,7 @@ export function tryBotGrenadeThrow(botTarget, targetEnemy, ctx, deps) {
   const { canEngageTarget, distToEnemy, diffCfg, brain } = ctx;
   const { throwTacticalGrenade } = deps;
   if (!botTarget || typeof throwTacticalGrenade !== 'function') return;
+  if (botTarget.isRolling || botTarget.isTurboFlying || botTarget.turboFlightHold) return;
 
   // Zawsze natychmiast wypuszczaj granat jesli jest juz odbezpieczony (nigdy nie gotuj 2.5s w dloni)
   if (botTarget.throwAnim && botTarget.throwAnim.active && botTarget.throwAnim.aiming) {
@@ -26,7 +27,7 @@ export function tryBotGrenadeThrow(botTarget, targetEnemy, ctx, deps) {
   }
 
   if (botTarget.grenadeCooldown > 0) return;
-  if (brain && (brain.rescueActive || brain.hazardActive)) return;
+  if (brain && (brain.rescueActive || brain.hazardActive || brain.backstabReactTimer > 0 || brain.reactionTimer > 0)) return;
   if (distToEnemy < 180) return;
   if (!canEngageTarget || botTarget.decisionTimer > 1) return;
 
@@ -85,6 +86,8 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
     getSafeSurfaceBelow
   } = deps;
 
+  if (!botTarget || botTarget.isRolling || botTarget.isTurboFlying || botTarget.turboFlightHold) return;
+
   if (isEnforcer) {
     if (botTarget.onGround && !botTarget.isJumping && botTarget.enforcerBlastCooldown <= 0) {
       let shouldBlast = false;
@@ -123,8 +126,11 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
   if (isStriker && botTarget.strikerDashCooldown <= 0) {
     const isAirborneNow = botTarget.isJumping || !botTarget.onGround;
     const isGroundedNow = botTarget.onGround && !botTarget.isJumping;
+    const jetMax = botTarget.jetMax || 144;
+    const airDashCost = jetMax * 0.50;
+    const groundDashCost = jetMax * 0.15;
 
-    if (isAirborneNow && (botTarget.jetFuel || 0) >= 50) {
+    if (isAirborneNow && (botTarget.jetFuel || 0) >= airDashCost) {
       let triggerAir = false;
       let nx = 0;
       let ny = 0;
@@ -146,7 +152,7 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
             triggerAir = true;
           }
         }
-      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 140 && distToEnemy <= 380 && (!brain || (brain.hasLos && !brain.overheadBlocked)) && (botTarget.jetFuel || 0) >= 75) {
+      } else if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 140 && distToEnemy <= 380 && (!brain || (brain.hasLos && !brain.overheadBlocked)) && (botTarget.jetFuel || 0) >= jetMax * 0.75) {
         const dxE = (targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX;
         const dyE = (targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY;
         const dMag = Math.hypot(dxE, dyE) || 1;
@@ -156,11 +162,11 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
       }
 
       if (triggerAir) {
-        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - 50);
+        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - airDashCost);
         triggerStrikerAirDash(botTarget, nx, ny, 1.0);
         botTarget.strikerDashCooldown = diffCfg.strikerAirCooldown;
       }
-    } else if (isGroundedNow && (botTarget.jetFuel || 0) >= 42) {
+    } else if (isGroundedNow && (botTarget.jetFuel || 0) >= jetMax * 0.42) {
       let triggerGround = false;
       let gDir = 0;
 
@@ -177,7 +183,7 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
       }
 
       if (triggerGround && gDir !== 0) {
-        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - 15);
+        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - groundDashCost);
         triggerStrikerGroundDash(botTarget, gDir, 'STICK', 1.0);
         botTarget.strikerDashCooldown = diffCfg.strikerGroundCooldown;
       }
@@ -213,6 +219,14 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     spawnJetpackSparks
   } = deps;
 
+  if (botTarget.isTurboFlying || botTarget.turboFlightHold || botTarget.isRolling) {
+    if (botTarget.isRolling) {
+      botTarget.isJetpacking = false;
+      botTarget.jetpackPower = 0;
+    }
+    return;
+  }
+
   let wantsJetpack = false;
   let hoverMode = false;
   const jetMax = botTarget.jetMax || 144;
@@ -227,7 +241,7 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     brain.climbThrustActive = false;
   }
 
-  if (!isEnforcer && isAirborne && curFuel > 2.5) {
+  if (!isEnforcer && isAirborne && curFuel > jetMax * 0.02) {
     const safeDirectlyUnder = getSafeSurfaceBelow(botCenterX, feetY + 8, currentArenaId);
     const extremeDanger = !!(
       (isA2 && feetY > acidHazardY - 120) ||
@@ -425,11 +439,38 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
  * Strafe bojowy skalowany po trudnosci oraz bezpieczny wzgledem krawedzi
  */
 export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, ctx) {
-  const { distToEnemy, diffCfg, brain, currentArenaId, checkLookAheadEdge } = ctx;
+  const { distToEnemy, diffCfg, brain, currentArenaId, checkLookAheadEdge, evaluateLookAheadEdge, isUnderFigure } = ctx;
   if (!targetEnemy || targetEnemy.isDead) return;
-  if (brain && (brain.rescueActive || brain.hazardActive || brain.unstuckActionTimer > 0)) return;
+  if (botTarget.isRolling || botTarget.isTurboFlying || botTarget.turboFlightHold) {
+    botTarget.strafeDir = 0;
+    botTarget.strafeTimer = 0;
+    return;
+  }
+  if (isUnderFigure) {
+    botTarget.strafeDir = 0;
+    botTarget.strafeTimer = 0;
+    return;
+  }
+  if (
+    brain && (
+      brain.rescueActive ||
+      brain.hazardActive ||
+      brain.unstuckActionTimer > 0 ||
+      (brain.borderBounceTimer || 0) > 0 ||
+      (brain.edgeBrakeTimer || 0) > 0 ||
+      brain.edgeCliffAhead ||
+      brain.overheadBlocked ||
+      (brain.underhangLockTimer || 0) > 0 ||
+      (brain.overheadBlocked === undefined && brain.overheadExitX !== null && brain.overheadExitX !== undefined && brain.overheadExitX !== 0)
+    )
+  ) {
+    botTarget.strafeDir = 0;
+    botTarget.strafeTimer = 0;
+    return;
+  }
   if (brain && !brain.hasLos) return;
 
+  const jetMax = botTarget.jetMax || 144;
   const strafeFreq = diffCfg?.strafeFreq ?? 0.6;
   if (botTarget.idleDecisionTimer <= 0) {
     botTarget.idleDecisionTimer = Math.floor(Math.random() * 38 + 24);
@@ -444,7 +485,7 @@ export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, ctx) {
     } else if (Math.random() < strafeFreq) {
       botTarget.strafeDir = Math.random() < 0.5 ? -1 : 1;
       botTarget.strafeTimer = Math.floor(Math.random() * 16 + 10);
-      if (diffCfg?.level === 3 && botTarget.onGround && !botTarget.isJumping && Math.random() < 0.25 && (botTarget.jetFuel || 0) > 45) {
+      if (diffCfg?.level === 3 && botTarget.onGround && !botTarget.isJumping && Math.random() < 0.25 && (botTarget.jetFuel || 0) > jetMax * 0.35) {
         bKeys.up = true;
       }
     } else {
@@ -455,9 +496,19 @@ export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, ctx) {
 
   if (botTarget.strafeTimer > 0 && botTarget.strafeDir !== 0) {
     let dir = botTarget.strafeDir;
-    if (typeof checkLookAheadEdge === 'function' && botTarget.onGround && checkLookAheadEdge(botTarget, dir, currentArenaId)) {
+    const isDirUnsafe = (checkDir) => {
+      if (!botTarget.onGround) return false;
+      if (typeof evaluateLookAheadEdge === 'function') {
+        return evaluateLookAheadEdge(botTarget, checkDir, currentArenaId, null) !== 'SAFE_WALK';
+      }
+      if (typeof checkLookAheadEdge === 'function') {
+        return Boolean(checkLookAheadEdge(botTarget, checkDir, currentArenaId));
+      }
+      return false;
+    };
+    if (isDirUnsafe(dir)) {
       dir = -dir;
-      if (checkLookAheadEdge(botTarget, dir, currentArenaId)) {
+      if (isDirUnsafe(dir)) {
         botTarget.strafeDir = 0;
         botTarget.strafeTimer = 0;
         return;
@@ -480,6 +531,14 @@ export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, ctx) {
 export function tryBotSpartanKick(botTarget, targetEnemy, ctx, deps) {
   const { hitReach, hipX, hipY, diffCfg, meleeTargets } = ctx;
   const { executeReleaseKick } = deps;
+
+  if (!botTarget || botTarget.isRolling || botTarget.isTurboFlying || botTarget.turboFlightHold) {
+    if (botTarget) {
+      botTarget.isCharging = false;
+      botTarget.chargePower = 0;
+    }
+    return;
+  }
 
   if (targetEnemy && !targetEnemy.isDead) {
     const isTargetVulnerableToKick = !(targetEnemy.staggerTimer > 0) && !((targetEnemy.staggerImmunityTimer || 0) > 0) && !targetEnemy.isProne;

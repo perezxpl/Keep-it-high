@@ -422,6 +422,16 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
   const { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain } = ctx;
   const { shootWeapon } = deps;
 
+  if (!botTarget || botTarget.isTurboFlying || botTarget.turboFlightHold || botTarget.isRolling) {
+    if (botTarget) {
+      botTarget.isShooting = false;
+      botTarget.isAiming = false;
+      botTarget.burstShotsRemaining = 0;
+      botTarget._aimLocked = false;
+    }
+    return;
+  }
+
   const isReacting = !!(brain && (brain.reactionTimer > 0 || brain.backstabReactTimer > 0));
   const huntingBarrel = !!(brain && brain.barrelOppActive && brain.barrelRollAccepted && !isReacting && canEngageTarget);
 

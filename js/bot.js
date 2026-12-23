@@ -76,6 +76,7 @@ import {
   updateBotCombatStrafe,
   tryBotSpartanKick
 } from './botCombat.js';
+import { updateBotMobility, resetBotMobilityState } from './botMobility.js';
 
 export {
   DEFAULT_OPEN_MATCH_DIFFICULTY,
@@ -655,6 +656,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     botTarget.isShooting = false;
     botTarget.isCharging = false;
     botTarget.isJumpCharging = false;
+    resetBotMobilityState(botTarget, brain);
     updatePlayer(bKeys, null, groundY, null, spawnGrass, botTarget, allCombatants || meleeTargets);
     return;
   }
@@ -671,6 +673,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     botTarget.isCharging = false;
     botTarget.decisionTimer = 0;
     botTarget.shootPoseTimer = 0;
+    resetBotMobilityState(botTarget, brain);
     updatePlayer(bKeys, null, groundY, null, spawnGrass, botTarget, meleeTargets);
     return;
   }
@@ -688,6 +691,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     botTarget.isShooting = false;
     botTarget.isCharging = false;
     botTarget.shootPoseTimer = 0;
+    resetBotMobilityState(botTarget, brain);
     updatePlayer(bKeys, null, groundY, null, spawnGrass, botTarget, meleeTargets);
     return;
   }
@@ -1219,6 +1223,11 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   );
 
+  updateBotMobility(botTarget, targetEnemy, bKeys, {
+    isAirborne, isUnderFigure, currentArenaId, botCenterX, botCenterY,
+    feetY, targetX, targetY, distToEnemy, safeUnderFeet, diffCfg, brain
+  });
+
   updateBotJetpackFlight(
     botTarget,
     targetEnemy,
@@ -1253,7 +1262,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     diffCfg,
     brain,
     currentArenaId,
-    checkLookAheadEdge
+    checkLookAheadEdge,
+    evaluateLookAheadEdge,
+    isUnderFigure
   });
 
   updateBotAimAndFire(
@@ -1272,7 +1283,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
 
   // Nadrzedny bezpiecznik granicy mapy: blokuje pchanie w niewidzialna sciane konca swiata (poza RECOVER nad przepascia)
   const borderArenaW = modeArenaCtx.worldWidth || getArenaHorizontalWidth(currentArenaId);
-  if (brain.state !== 'RECOVER' && !brain.rescueActive) {
+  if (brain.state !== 'RECOVER' && !brain.rescueActive && !botTarget.isRolling) {
     if (brain.borderBounceTimer > 0) {
       brain.borderBounceTimer--;
       const bounceDir = brain.borderBounceDir || (botTarget.x < borderArenaW * 0.5 ? 1 : -1);

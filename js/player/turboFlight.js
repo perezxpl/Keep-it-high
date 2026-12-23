@@ -232,10 +232,56 @@ export function resetTurboFlightState(p) {
   p.turboReleaseFrames = 0;
   p.turboDirX = 0;
   p.turboDirY = -1;
+  p._botTurboDirX = 0;
+  p._botTurboDirY = 0;
   p._flightAccelX = 0;
   p._flightAccelY = 0;
   p._turboLegWhip = 0;
   p._turboSteppedThisFrame = false;
+}
+
+const _turboInputScratch = { x: 0, y: 0 };
+
+export function resolveTurboInputVector(p, keys, leftStick, out = _turboInputScratch) {
+  if (p && (p.isBot || p.isAiTestControlled) && Number.isFinite(p._botTurboDirX) && Number.isFinite(p._botTurboDirY)) {
+    const bMag = Math.hypot(p._botTurboDirX, p._botTurboDirY);
+    if (bMag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
+      out.x = p._botTurboDirX / bMag;
+      out.y = p._botTurboDirY / bMag;
+      return out;
+    }
+  }
+
+  let inX = 0;
+  let inY = 0;
+  if (keys?.left || keys?.KeyA) inX -= 1;
+  if (keys?.right || keys?.KeyD) inX += 1;
+  if (keys?.up || keys?.KeyW) inY -= 1;
+  if (keys?.down || keys?.KeyS) inY += 1;
+  const keyMag = Math.hypot(inX, inY);
+  if (keyMag > 1) {
+    inX /= keyMag;
+    inY /= keyMag;
+  }
+
+  if (leftStick && leftStick.active) {
+    const sx = Number.isFinite(leftStick.axisX) ? leftStick.axisX : 0;
+    const sy = Number.isFinite(leftStick.axisY) ? leftStick.axisY : 0;
+    const sMag = Math.hypot(sx, sy);
+    if (sMag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
+      if (sMag > 1) {
+        inX = sx / sMag;
+        inY = sy / sMag;
+      } else {
+        inX = sx;
+        inY = sy;
+      }
+    }
+  }
+
+  out.x = inX;
+  out.y = inY;
+  return out;
 }
 
 export function canUseTurboFlight(p) {
@@ -425,33 +471,10 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   rf.wasJetpacking = true;
   rf.horizControlledThisFrame = true;
 
-  // 1. Resolve 360-degree input vector (PC WASD normalized on diagonals, or analog leftStick)
-  let inX = 0;
-  let inY = 0;
-  if (keys?.left || keys?.KeyA) inX -= 1;
-  if (keys?.right || keys?.KeyD) inX += 1;
-  if (keys?.up || keys?.KeyW) inY -= 1;
-  if (keys?.down || keys?.KeyS) inY += 1;
-  const keyMag = Math.hypot(inX, inY);
-  if (keyMag > 1) {
-    inX /= keyMag;
-    inY /= keyMag;
-  }
-
-  if (leftStick && leftStick.active) {
-    const sx = Number.isFinite(leftStick.axisX) ? leftStick.axisX : 0;
-    const sy = Number.isFinite(leftStick.axisY) ? leftStick.axisY : 0;
-    const sMag = Math.hypot(sx, sy);
-    if (sMag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
-      if (sMag > 1) {
-        inX = sx / sMag;
-        inY = sy / sMag;
-      } else {
-        inX = sx;
-        inY = sy;
-      }
-    }
-  }
+  // 1. Resolve 360-degree input vector (bot target vector, PC WASD normalized on diagonals, or analog leftStick)
+  const resolvedInput = resolveTurboInputVector(p, keys, leftStick, _turboInputScratch);
+  const inX = resolvedInput.x;
+  const inY = resolvedInput.y;
 
   const curArenaId = activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : 'ARENA_2');
   const isA5Flight = (curArenaId === 'ARENA_5' || curArenaId === 'arena-5' || curArenaId === 'PREFAB_TOWER');

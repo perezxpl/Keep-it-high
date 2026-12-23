@@ -421,8 +421,10 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
         applyFacingHysteresis(botTarget, inwardDir, brain, false);
         return true;
       }
-      if (isStriker && botTarget.strikerDashCooldown <= 0 && (botTarget.jetFuel || 0) >= 15 && !botTarget.isCrouching) {
-        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - 15);
+      const jetMax = botTarget.jetMax || 144;
+      const groundDashCost = jetMax * 0.15;
+      if (isStriker && botTarget.strikerDashCooldown <= 0 && (botTarget.jetFuel || 0) >= groundDashCost && !botTarget.isCrouching) {
+        botTarget.jetFuel = Math.max(0, botTarget.jetFuel - groundDashCost);
         triggerStrikerGroundDash(botTarget, botTarget._overheadEscapeDir || 1, 'STICK', 1.0);
         botTarget.strikerDashCooldown = 50;
       } else if (isEnforcer && botTarget.enforcerBlastCooldown <= 0 && botTarget.onGround) {
@@ -1142,12 +1144,13 @@ export function evaluateArena2AcidEscapeTarget(botTarget, arenaObj, brain, outTa
   const leftVentX = esc.leftGeyserX || 820;
   const rightVentX = esc.rightGeyserX || 3250;
 
+  const jetMax = botTarget.jetMax || 144;
   if (botCenterX < 1050) {
     if (esc.leftGeyserActive && Math.abs(botCenterX - leftVentX) < 520) {
       out.targetX = leftVentX;
       out.targetY = 980;
       out.useAirflow = true;
-    } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > 25) {
+    } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > jetMax * 0.25) {
       out.targetX = 820;
       out.targetY = 980;
     } else {
@@ -1159,7 +1162,7 @@ export function evaluateArena2AcidEscapeTarget(botTarget, arenaObj, brain, outTa
       out.targetX = rightVentX;
       out.targetY = 1000;
       out.useAirflow = true;
-    } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > 25) {
+    } else if (!botTarget.onGround && (botTarget.jetFuel || 0) > jetMax * 0.25) {
       out.targetX = 2860;
       out.targetY = 1000;
     } else {
