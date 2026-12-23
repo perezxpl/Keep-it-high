@@ -145,21 +145,23 @@ export function renderMenuHeroPreviewFrame(ui = menuPreviewState.uiRef) {
   const hasWings = !!eqCos.jetpackSkin;
   const hasHalo = !!eqCos.headSkin;
   const hasBoots = !!eqCos.bootsSkin;
+  const isSniper = loadoutInfo.primaryId === 'SNIPER';
 
-  const padX = Math.max(8, cssW * 0.06);
-  const padY = Math.max(8, cssH * 0.06);
+  const padX = Math.max(8, cssW * 0.045);
+  const padY = Math.max(8, cssH * 0.045);
   const availW = Math.max(36, cssW - padX * 2);
   const availH = Math.max(36, cssH - padY * 2);
 
-  // Symetryczne kadrowanie en face (na wprost ekranu) z zapasem na rozpostarte skrzydła i aureolę
-  const halfSpanW = hasWings ? 60 : 28;
-  const topExtent = hasHalo ? 96 : (hasWings ? 90 : 80);
+  // Rzeczywiste granice sylwetki w drawPlayer: hipY=-51.8, glowa=-82.3, helm=-93, aureola=-108, skrzydla x=-64..y=-104
+  const leftExtent = hasWings ? 64 : 24;
+  const rightExtent = isSniper ? 52 : 40;
+  const topExtent = hasHalo ? 114 : (hasWings ? 108 : 98);
   const botExtent = 8;
-  const worldSpanW = halfSpanW * 2;
+  const worldSpanW = leftExtent + rightExtent;
   const worldSpanH = topExtent + botExtent;
-  const heroScale = Math.max(0.65, Math.min(2.45, availW / worldSpanW, availH / worldSpanH));
+  const heroScale = Math.max(0.65, Math.min(2.65, availW / worldSpanW, availH / worldSpanH));
 
-  const pivotX = cssW * 0.5;
+  const pivotX = (cssW * 0.5) + ((leftExtent - rightExtent) * 0.5) * heroScale;
   const floorY = (cssH * 0.5) + ((topExtent - botExtent) * 0.5) * heroScale;
 
   // Subtelna siatka taktyczna i linia podstawy w palecie Industrial Hazard
@@ -222,22 +224,17 @@ export function renderMenuHeroPreviewFrame(ui = menuPreviewState.uiRef) {
     costumeSkin: eqCos.costumeSkin
   };
   dummy._visualsDirty = true;
-  dummy._isFrontShowcase = true;
-  dummy.facing = 1;
-  dummy.yaw = Math.PI * 0.5;
-  dummy.torsoTilt = 0;
-  dummy.headPitch = 0;
   dummy.loadout.pocket1.slots[0] = loadoutInfo.primaryId;
   dummy.loadout.pocket1.slots[1] = loadoutInfo.secondaryId;
   dummy.loadout.pocket1.slots[2] = loadoutInfo.meleeId;
   dummy.loadout.pocket1.activeSlotIndex = 0;
   dummy.loadout.pocket2.throwables[0] = loadoutInfo.throwableId;
-  dummy.currentWeapon = null;
-  dummy.isHolstered = true;
-  dummy.holsterWeight = 1.0;
-  dummy.aimAngle = 0;
-  dummy.aimX = 0;
-  dummy.aimY = -36;
+  dummy.currentWeapon = loadoutInfo.primaryObj;
+  dummy.isHolstered = !loadoutInfo.primaryObj;
+  dummy.holsterWeight = loadoutInfo.primaryObj ? 0.0 : 1.0;
+  dummy.aimAngle = 0.22;
+  dummy.aimX = Math.cos(dummy.aimAngle) * 140;
+  dummy.aimY = -36 + Math.sin(dummy.aimAngle) * 140;
 
   ctx.save();
   ctx.translate(pivotX, floorY);
