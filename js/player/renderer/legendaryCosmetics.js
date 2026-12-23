@@ -163,7 +163,7 @@ export function hasArchangelHaloEquipped(p, v = null) {
 }
 
 /**
- * Rysuje lewitujaca Aureole Archaniola nad glowa / helmem operatora.
+ * Rysuje lewitujaca Aureole Serafina nad glowa / helmem operatora.
  */
 export function drawArchangelHalo(ctx, p, v, hasHelmet = false) {
   if (!ctx || !p || p.isZombie) return;

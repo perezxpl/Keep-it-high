@@ -27,7 +27,11 @@ const {
   getEquippedShopCosmetics,
   syncShopCosmeticsToPlayer
 } = await import('../js/shop/state.js');
-const { isValidCostumeSkin } = await import('../js/shop/catalog.js');
+const {
+  isValidCostumeSkin,
+  getShopItemById,
+  getShopBundleById
+} = await import('../js/shop/catalog.js');
 const {
   COSTUME_CHALLENGES_STORAGE_KEY,
   loadCostumeChallenges,
@@ -163,4 +167,39 @@ console.log('--- TEST 4: Zakup natychmiastowy zapisuje zrodlo purchase, a DEV +5
   console.log('PASS');
 }
 
+console.log('--- TEST 5: ZESTAW SERAFINA (3w1: kostium SERAFIN + Skrzydla Serafina + Aureola Serafina) ---');
+{
+  resetAll();
+  const wings = getShopItemById('angel_wings');
+  const halo = getShopItemById('archangel_halo');
+  const bundle = getShopBundleById('bundle_archangel');
+
+  assert.strictEqual(wings?.name, 'SKRZYDŁA SERAFINA');
+  assert.strictEqual(halo?.name, 'AUREOLA SERAFINA');
+  assert.strictEqual(bundle?.name, 'ZESTAW SERAFINA');
+  assert.deepStrictEqual(bundle?.itemIds, ['costume_seraphim', 'angel_wings', 'archangel_halo']);
+  assert.strictEqual(bundle?.pricePln, 44.99);
+  assert.strictEqual(bundle?.regularPricePln, 59.97);
+  assert.strictEqual(bundle?.discountLabel, '-25%');
+
+  const res = await requestPurchase('bundle_archangel');
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(isItemOwned('bundle_archangel'), true);
+  assert.strictEqual(isItemOwned('costume_seraphim'), true);
+  assert.strictEqual(isItemOwned('angel_wings'), true);
+  assert.strictEqual(isItemOwned('archangel_halo'), true);
+
+  const eq = getEquippedShopCosmetics();
+  assert.strictEqual(eq.costumeSkin, 'costume_seraphim');
+  assert.strictEqual(eq.jetpackSkin, 'angel_wings');
+  assert.strictEqual(eq.headSkin, 'archangel_halo');
+
+  syncShopCosmeticsToPlayer(globalThis.window.player);
+  assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_seraphim');
+  assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'angel_wings');
+  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'archangel_halo');
+  console.log('PASS');
+}
+
 console.log('ALL COSTUME CHALLENGE TESTS PASSED');
+

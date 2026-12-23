@@ -547,6 +547,10 @@
   gap: 6px;
 }
 
+.shop-bundle-contents .shop-bundle-row:first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .shop-bundle-row {
   display: flex;
   align-items: center;

@@ -510,7 +510,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     }
   }
 
-  // Legendarna Aureola Archaniola lewitujaca nad glowa / helmem (w tym nad helmem kostiumu)
+  // Legendarna Aureola Serafina lewitujaca nad glowa / helmem (w tym nad helmem kostiumu)
   if (!p.isZombie && v && v.headSkin === 'archangel_halo' && (!p.isDead || p.hasHead)) {
     const hasHelmetVisual = Boolean(activeCostumeId || (p.hasHelmet && (p.helmetHits === undefined || p.helmetHits > 0)) || v.hasHelmet);
     drawArchangelHalo(ctx, p, v, hasHelmetVisual);

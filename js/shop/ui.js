@@ -1,7 +1,7 @@
 // =========================================================================
 // JS/SHOP/UI.JS - SKLEP LEGENDARNY, KOSTIUMY, ZESTAWY I ZYWA PRZYMIERZALNIA
 // Obsluguje pojedyncze przedmioty, 3 Legendarne Kostiumy (wyzwania + zakup),
-// Zestaw Archaniola (1-click equip) oraz Aureole Archaniola.
+// Zestaw Serafina (1-click equip) oraz Aureole Serafina.
 // ZERO emotikonow, ZERO backdrop-filter, ZERO ciezkich cieni
 // =========================================================================
 
@@ -431,16 +431,31 @@ function drawPreviewFrame(canvas, entry) {
   const isBundle = !!entry.isBundle;
   const isCostumeEntry = entry.category === 'COSTUME';
 
+  const bundleItems = isBundle ? getBundleItems(entry.id) : [];
+  const bundleSlotMap = {};
+  for (let i = 0; i < bundleItems.length; i++) {
+    const bi = bundleItems[i];
+    if (bi && bi.equipSlot) bundleSlotMap[bi.equipSlot] = bi.id;
+  }
+
   // Przymierzalnia laczy klikniety przedmiot z aktualnie zalozonymi pozostalymi slotami
   const previewWingSkin = isBundle
-    ? 'angel_wings'
+    ? (bundleSlotMap.jetpackSkin || eq.jetpackSkin)
     : ((entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings') ? entry.id : eq.jetpackSkin);
-  const previewBootsSkin = (entry.id === 'hermes_boots') ? 'hermes_boots' : eq.bootsSkin;
-  const previewTrail = (entry.id === 'phoenix_trail') ? 'phoenix_trail' : eq.effectSkin;
-  const previewHalo = (entry.id === 'archangel_halo' || isBundle) ? 'archangel_halo' : eq.headSkin;
-  const previewCostume = isCostumeEntry ? entry.id : eq.costumeSkin;
+  const previewBootsSkin = isBundle
+    ? (bundleSlotMap.bootsSkin || eq.bootsSkin)
+    : ((entry.id === 'hermes_boots') ? 'hermes_boots' : eq.bootsSkin);
+  const previewTrail = isBundle
+    ? (bundleSlotMap.effectSkin || eq.effectSkin)
+    : ((entry.id === 'phoenix_trail') ? 'phoenix_trail' : eq.effectSkin);
+  const previewHalo = isBundle
+    ? (bundleSlotMap.headSkin || eq.headSkin)
+    : ((entry.id === 'archangel_halo') ? 'archangel_halo' : eq.headSkin);
+  const previewCostume = isBundle
+    ? (bundleSlotMap.costumeSkin || eq.costumeSkin)
+    : (isCostumeEntry ? entry.id : eq.costumeSkin);
 
-  const isWingFocus = (entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings' || isBundle);
+  const isWingFocus = (entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings' || (isBundle && !!bundleSlotMap.jetpackSkin));
   const isHermesFocus = (entry.id === 'hermes_boots');
   const isPhoenixFocus = (entry.id === 'phoenix_trail');
   const hasWingsVisible = !!previewWingSkin;
