@@ -541,26 +541,42 @@ export function resolveBasePoseTargets(
     rawBackSwing = 0.12 + cp * 0.30;
     rawBackElbow = 0.60 + cp * 0.40;
   } else if (p.gaitMode === 'IDLE') {
-    let braceW = (p.shootPoseWeight || 0);
-    if (p.meleeState) {
-      braceW = Math.max(braceW, 0.85);
+    if (p._isFrontShowcase) {
+      rawFootFrontTargetX = hipX - 5.2;
+      rawFootFrontTargetY = plantFloorY;
+      rawFootFrontAnkle = 0;
+
+      rawFootBackTargetX = hipX + 5.2;
+      rawFootBackTargetY = plantFloorY;
+      rawFootBackAnkle = 0;
+
+      const breathe = Math.sin(performance.now() * 0.0026) * 0.022;
+      rawFrontSwing = 0.16 + breathe;
+      rawFrontElbow = -0.10;
+      rawBackSwing = 0.16 + breathe;
+      rawBackElbow = -0.10;
+    } else {
+      let braceW = (p.shootPoseWeight || 0);
+      if (p.meleeState) {
+        braceW = Math.max(braceW, 0.85);
+      }
+      const frontOffset = lerp(3, 16, braceW) * p.facing;
+      const backOffset = lerp(-3, -15, braceW) * p.facing;
+
+      rawFootFrontTargetX = hipX + frontOffset;
+      rawFootFrontTargetY = plantFloorY;
+      rawFootFrontAnkle = lerp(0, 0.06, braceW) * p.facing;
+
+      rawFootBackTargetX = hipX + backOffset;
+      rawFootBackTargetY = plantFloorY;
+      rawFootBackAnkle = lerp(0, -0.14, braceW) * p.facing;
+
+      const breathe = Math.sin(performance.now() * 0.003) * 0.03;
+      rawFrontSwing = 0.05 + breathe;
+      rawFrontElbow = 0.35;
+      rawBackSwing = -0.05 - breathe;
+      rawBackElbow = 0.30;
     }
-    const frontOffset = lerp(3, 16, braceW) * p.facing;
-    const backOffset = lerp(-3, -15, braceW) * p.facing;
-
-    rawFootFrontTargetX = hipX + frontOffset;
-    rawFootFrontTargetY = plantFloorY;
-    rawFootFrontAnkle = lerp(0, 0.06, braceW) * p.facing;
-
-    rawFootBackTargetX = hipX + backOffset;
-    rawFootBackTargetY = plantFloorY;
-    rawFootBackAnkle = lerp(0, -0.14, braceW) * p.facing;
-
-    const breathe = Math.sin(performance.now() * 0.003) * 0.03;
-    rawFrontSwing = 0.05 + breathe;
-    rawFrontElbow = 0.35;
-    rawBackSwing = -0.05 - breathe;
-    rawBackElbow = 0.30;
   } else {
     const legBackTraj = getBlendedFootTrajectory(p.stridePhase + Math.PI, p.gaitMode, speed, p);
     const legFrontTraj = getBlendedFootTrajectory(p.stridePhase, p.gaitMode, speed, p);

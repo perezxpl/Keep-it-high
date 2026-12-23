@@ -457,7 +457,7 @@ export function drawCostumeTorso(ctx, p, v, costumeId, shoulderHalfW, waistHalfW
 
     // Zloto-bialy rdzen energetyczny na klatce piersiowej
     if (!isLookingAway) {
-      const cx = fDir * (shW * 0.56);
+      const cx = p && p._isFrontShowcase ? 0 : fDir * (shW * 0.56);
       const cy = -16.8;
       ctx.fillStyle = pal.dark;
       ctx.strokeStyle = pal.accent;

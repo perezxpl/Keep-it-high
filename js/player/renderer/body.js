@@ -51,6 +51,20 @@ export function drawBackgroundLimbs(
     ctx.restore();
   }
 
+  if (p._isFrontShowcase) {
+    // Symetryczny widok en face: obie nogi pod miednica i pasem, rowno oswietlone
+    const legThighFront = v.legThighFront || '#dc2626';
+    const legShinFront = v.legShinFront || '#e53935';
+    const bootFront = v.bootColor || '#18181b';
+    if (!legFrontDis) {
+      renderIKLeg(ctx, hipRightX, hipY, pose.footFrontX, pose.footFrontY, p.thighLen, p.shinLen, pose.footFrontAnkle, -1, legThighFront, legShinFront, bootFront, true, v, p, 'right');
+    }
+    if (!legBackDis) {
+      renderIKLeg(ctx, hipLeftX, hipY, pose.footBackX, pose.footBackY, p.thighLen, p.shinLen, pose.footBackAnkle, 1, legThighFront, legShinFront, bootFront, true, v, p, 'left');
+    }
+    return;
+  }
+
   if (isRightLimbForeground) {
     if (!armBackDis) {
       if (!p.isReloading && Number.isFinite(joints.shLeftX) && Number.isFinite(joints.shLeftY)) {
@@ -339,11 +353,15 @@ export function drawTorsoAndGear(
   const hasJetpackOnBack = !p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack || !!wingSkin);
   const isLegendaryWings = hasPreLegendaryWings;
   if (isLegendaryWings) {
-    drawLegendaryWings(ctx, p, v, currentFacingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, wingSkin, true);
-  } else if (hasJetpackOnBack) {
+    if (!p._isFrontShowcase) {
+      drawLegendaryWings(ctx, p, v, currentFacingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, wingSkin, true);
+    }
+  } else if (hasJetpackOnBack && !p._isFrontShowcase) {
     drawJetpack(ctx, p, currentFacingDir, isLookingAway, absCos, absSin, waistHalfW, shoulderHalfW, v);
   }
-  drawBackWeapon(ctx, p, currentFacingDir, waistHalfW, shoulderHalfW, v, hasJetpackOnBack && !isLegendaryWings);
+  if (!p._isFrontShowcase) {
+    drawBackWeapon(ctx, p, currentFacingDir, waistHalfW, shoulderHalfW, v, hasJetpackOnBack && !isLegendaryWings);
+  }
 
   // GLOWA, TWARZ, HELM, MASKA I OZDOBA SZYI
   drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, isLookingAway, isNearProfile, dmgRatio);
@@ -363,6 +381,18 @@ export function drawForegroundLimbsAndWeapon(
   const legThighFront = v.legThighFront || '#dc2626';
   const legShinFront = v.legShinFront || '#e53935';
   const bootFront = v.bootColor || '#18181b';
+
+  if (p._isFrontShowcase) {
+    // Symetryczna poza stojąca na wprost ekranu: ramiona na pierwszym planie po bokach torsu
+    if (!armFrontDis && Number.isFinite(joints.shRightX) && Number.isFinite(joints.shRightY)) {
+      renderArm(ctx, joints.shRightX, joints.shRightY, pose.armFrontSwing, pose.armFrontElbow, -1, armColFront, null, true, v, joints.effUpperArmLen, joints.effForearmLen, p);
+    }
+    if (!armBackDis && Number.isFinite(joints.shLeftX) && Number.isFinite(joints.shLeftY)) {
+      renderArm(ctx, joints.shLeftX, joints.shLeftY, pose.armBackSwing, pose.armBackElbow, 1, armColFront, null, true, v, joints.effUpperArmLen, joints.effForearmLen, p);
+    }
+    p.currentClass?.onDrawOverlay?.(ctx, p);
+    return;
+  }
 
   if (isRightLimbForeground) {
     // 1. PATRZENIE W PRAWO:
