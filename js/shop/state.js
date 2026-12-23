@@ -14,16 +14,14 @@ import {
 
 export const SHOP_STORAGE_KEY = 'kih_shop_state_v1';
 
-const EQUIP_SLOTS = ['jetpackSkin', 'bootsSkin', 'effectSkin', 'headSkin', 'killFxSkin', 'tracerSkin'];
+const EQUIP_SLOTS = ['jetpackSkin', 'bootsSkin', 'effectSkin', 'headSkin'];
 
 function createEmptyEquipped() {
   return {
     jetpackSkin: null,
     bootsSkin: null,
     effectSkin: null,
-    headSkin: null,
-    killFxSkin: null,
-    tracerSkin: null
+    headSkin: null
   };
 }
 
@@ -66,9 +64,7 @@ function sanitizeEquipped(rawEq, ownedIds) {
     WINGS: 'jetpackSkin',
     BOOTS: 'bootsSkin',
     EFFECT: 'effectSkin',
-    HEAD: 'headSkin',
-    KILL_FX: 'killFxSkin',
-    TRACER: 'tracerSkin'
+    HEAD: 'headSkin'
   };
 
   const candidates = {};
@@ -267,15 +263,11 @@ export function getEquippedShopCosmetics() {
     bootsId: eq.bootsSkin || null,
     effectId: eq.effectSkin || null,
     headId: eq.headSkin || null,
-    killFxId: eq.killFxSkin || null,
-    tracerId: eq.tracerSkin || null,
     // Kanoniczne nazwy slotow
     jetpackSkin: eq.jetpackSkin || null,
     bootsSkin: eq.bootsSkin || null,
     effectSkin: eq.effectSkin || null,
-    headSkin: eq.headSkin || null,
-    killFxSkin: eq.killFxSkin || null,
-    tracerSkin: eq.tracerSkin || null
+    headSkin: eq.headSkin || null
   };
 }
 
@@ -293,8 +285,8 @@ export function syncShopCosmeticsToPlayer(targetPlayer = (typeof window !== 'und
   targetPlayer.customVisuals.bootsSkin = eq.bootsSkin;
   targetPlayer.customVisuals.trailEffect = eq.effectSkin;
   targetPlayer.customVisuals.headSkin = eq.headSkin;
-  targetPlayer.customVisuals.killFxSkin = eq.killFxSkin;
-  targetPlayer.customVisuals.tracerSkin = eq.tracerSkin;
+  delete targetPlayer.customVisuals.killFxSkin;
+  delete targetPlayer.customVisuals.tracerSkin;
   targetPlayer._visualsDirty = true;
   return eq;
 }

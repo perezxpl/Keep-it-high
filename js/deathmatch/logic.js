@@ -22,8 +22,6 @@ import { mpMatchConfig, getMpBotTeamsList } from '../networkMatch.js';
 import { getActiveRemotePlayers } from '../networkPlayers.js';
 import { playSound } from '../audio/index.js';
 import { getSafeArena3Spawn, isArena3SpawnSafe } from '../arenas/arena3/state.js';
-import { resolveEntityCosmetics } from '../player/renderer/legendaryCosmetics.js';
-import { triggerKillEffect } from '../player/renderer/killEffects.js';
 
 let _dmSyncTimer = 0;
 
@@ -481,12 +479,6 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
         const isFriendlyFire = (deathmatchState.mode === DEATHMATCH_MODES.TDM) && killerRef && (killerRef.team === c.team);
 
         if (!isSelfKill && !isFriendlyFire) {
-          // Legendarny efekt eliminacji (Kill FX) w punkcie smierci celu
-          const killerFx = (killerRef && typeof killerRef === 'object') ? resolveEntityCosmetics(killerRef).killFxSkin : null;
-          if (killerFx) {
-            triggerKillEffect(killerFx, (c.x || 0) + (c.w || 24) * 0.5, (c.y || 0) + (c.h || 70) * 0.45);
-          }
-
           // FAKTYCZNE ZABÓJSTWO: zabójca otrzymuje 1 punkt, a jego drużyna +1
           const killerData = deathmatchState.participants.find(p => p.ref === killerRef);
           if (killerData) {

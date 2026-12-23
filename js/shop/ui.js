@@ -1,16 +1,14 @@
 // =========================================================================
 // JS/SHOP/UI.JS - SKLEP LEGENDARNY, ZESTAWY (BUNDLES) I ZYWA PRZYMIERZALNIA
-// Obsluguje pojedyncze przedmioty, Zestaw Archaniola (1-click equip),
-// Aureole Archaniola, 3 efekty eliminacji (Kill FX) oraz Zlote Smugi.
+// Obsluguje pojedyncze przedmioty, Zestaw Archaniola (1-click equip)
+// oraz Aureole Archaniola.
 // ZERO emotikonow, ZERO backdrop-filter, ZERO ciezkich cieni
 // =========================================================================
 
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, getLocalPlayerCustomVisuals } from '../player/renderer.js';
 import { preloadLegendaryCosmeticSprites } from '../player/renderer/legendaryCosmetics.js';
-import { drawKillFxPreviewDemo } from '../player/renderer/killEffects.js';
 import { CLASSES } from '../classes/index.js';
-import { WEAPONS } from '../weapons/transform.js';
 import {
   SHOP_CATALOG,
   SHOP_BUNDLES,
@@ -147,87 +145,14 @@ function ensurePreviewDummy() {
   return previewRuntime.dummy;
 }
 
-function drawGoldenTracersDemo(ctx, startX, startY, cssW, nowSec) {
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  const span = Math.max(90, cssW - startX - 18);
-  for (let i = 0; i < 3; i++) {
-    const p = (nowSec * 2.1 + i * 0.33) % 1;
-    const tipX = startX + p * span;
-    const tipY = startY + (i - 1) * 4 + Math.sin(i * 2.1) * 2;
-    const len = 56;
-    const tailX = Math.max(startX - 8, tipX - len);
-    const fade = Math.sin(p * Math.PI);
-
-    // Zlota smuga powietrza
-    ctx.globalAlpha = fade * 0.48;
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(Math.max(startX - 12, tipX - len * 1.45), tipY);
-    ctx.lineTo(tipX, tipY);
-    ctx.stroke();
-
-    // Igla pocisku
-    ctx.globalAlpha = fade * 0.96;
-    ctx.fillStyle = '#f5c451';
-    ctx.beginPath();
-    ctx.moveTo(tipX, tipY);
-    ctx.lineTo(tipX - 12, tipY - 2.6);
-    ctx.lineTo(tailX, tipY);
-    ctx.lineTo(tipX - 12, tipY + 2.6);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#fffdf2';
-    ctx.beginPath();
-    ctx.moveTo(tipX, tipY);
-    ctx.lineTo(tipX - 9, tipY - 1.2);
-    ctx.lineTo(tipX - 30, tipY);
-    ctx.lineTo(tipX - 9, tipY + 1.2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Blysk 4-ramienny na grocie
-    const gs = 5.0;
-    ctx.fillStyle = '#fffbeb';
-    ctx.beginPath();
-    ctx.moveTo(tipX, tipY - gs);
-    ctx.lineTo(tipX + 1.4, tipY - 1.4);
-    ctx.lineTo(tipX + gs, tipY);
-    ctx.lineTo(tipX + 1.4, tipY + 1.4);
-    ctx.lineTo(tipX, tipY + gs);
-    ctx.lineTo(tipX - 1.4, tipY + 1.4);
-    ctx.lineTo(tipX - gs, tipY);
-    ctx.lineTo(tipX - 1.4, tipY - 1.4);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 function drawPreviewAmbientFx(ctx, entry, pivotX, floorY, cssW, cssH, scale, nowSec) {
   const isBundle = !!entry.isBundle;
   const isAngel = entry.id === 'angel_wings' || isBundle;
   const isObsidian = entry.id === 'obsidian_cyber_wings';
   const isPhoenix = entry.id === 'phoenix_trail';
   const isHermes = entry.id === 'hermes_boots';
-  const isKillFx = entry.category === 'KILL_FX';
-  const isTracers = entry.id === 'golden_tracers' || isBundle;
 
   ctx.save();
-  if (isKillFx) {
-    drawKillFxPreviewDemo(ctx, entry.id, pivotX, floorY - cssH * 0.36, nowSec);
-  }
-  if (isBundle) {
-    // Delikatny pokaz Spopielenia po prawej stronie kadru zestawu
-    drawKillFxPreviewDemo(ctx, 'killfx_solar', cssW * 0.80, floorY - cssH * 0.36, nowSec);
-  }
-  if (isTracers) {
-    const muzzleX = pivotX + 34 * Math.min(1.3, scale * 0.65);
-    const muzzleY = floorY - 46 * scale;
-    drawGoldenTracersDemo(ctx, muzzleX, muzzleY, cssW, nowSec);
-  }
 
   if (isPhoenix) {
     ctx.globalCompositeOperation = 'lighter';
@@ -417,13 +342,11 @@ function drawPreviewFrame(canvas, entry) {
   const isHermes = (entry.id === 'hermes_boots');
   const isPhoenix = (entry.id === 'phoenix_trail');
   const isHalo = (entry.id === 'archangel_halo' || isBundle);
-  const isTracers = (entry.id === 'golden_tracers' || isBundle);
-  const isKillFx = (entry.category === 'KILL_FX');
 
   const floorY = Math.round(cssH * (isWingItem || isHalo ? 0.90 : 0.88));
   const baseScale = Math.max(0.72, Math.min(2.05, (cssH * 0.62) / 88, (cssW * 0.64) / 92));
   const scale = isHermes ? Math.min(2.22, baseScale * 1.08) : (entry.id === 'archangel_halo' ? Math.min(2.12, baseScale * 1.04) : baseScale);
-  const pivotX = cssW * (isBundle ? 0.44 : (isTracers ? 0.34 : (isWingItem ? 0.59 : (isHermes ? 0.54 : 0.50))));
+  const pivotX = cssW * (isWingItem ? 0.59 : (isHermes ? 0.54 : 0.50));
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 
   // Podest swietlny pod stopami operatora
@@ -460,9 +383,9 @@ function drawPreviewFrame(canvas, entry) {
   dummy.equipment.rocketBoots = isHermes;
   dummy.rocketBoots.dashing = isHermes && (Math.sin(nowSec * 3.0) > -0.25);
   dummy.rocketBoots.isKeyCharging = isHermes && !dummy.rocketBoots.dashing;
-  dummy.currentWeapon = isTracers ? (WEAPONS?.AK47 || null) : null;
-  dummy.isHolstered = !isTracers;
-  dummy.holsterWeight = isTracers ? 0.0 : 1.0;
+  dummy.currentWeapon = null;
+  dummy.isHolstered = true;
+  dummy.holsterWeight = 1.0;
   dummy.customVisuals = {
     ...baseVis,
     gender: dummy.gender,
@@ -473,9 +396,7 @@ function drawPreviewFrame(canvas, entry) {
     jetpackSkin: wingSkin,
     bootsSkin: isHermes ? 'hermes_boots' : null,
     trailEffect: isPhoenix ? 'phoenix_trail' : null,
-    headSkin: isHalo ? 'archangel_halo' : null,
-    killFxSkin: isKillFx ? entry.id : (isBundle ? 'killfx_solar' : null),
-    tracerSkin: isTracers ? 'golden_tracers' : null
+    headSkin: isHalo ? 'archangel_halo' : null
   };
   dummy._visualsDirty = true;
 
@@ -484,7 +405,6 @@ function drawPreviewFrame(canvas, entry) {
   ctx.save();
   ctx.translate(pivotX, floorY + bobY);
   ctx.scale(scale, scale);
-  if (isKillFx) ctx.globalAlpha = 0.85;
   drawPlayer(ctx, 0, dummy);
   ctx.restore();
 

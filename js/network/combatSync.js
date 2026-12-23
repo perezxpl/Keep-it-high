@@ -18,8 +18,6 @@ import {
 } from '../world.js';
 import { getJetpackFlamePalette } from '../player/jetpack.js';
 import { applyHitReaction, updatePlayerFeedback } from '../player/feedback.js';
-import { resolveEntityCosmetics } from '../player/renderer/legendaryCosmetics.js';
-import { triggerKillEffect } from '../player/renderer/killEffects.js';
 import { getActiveBots } from '../bot.js';
 import { triggerCombatFeedBanner, triggerCombatFeedEvent } from '../ui/combatFeed.js';
 import {
@@ -602,24 +600,6 @@ export function handleKillEventPacket(data, senderPeerId) {
       decapitated: !!data.decapitated,
       groundY: resolveRemotePhysicsGroundY(GROUND_Y)
     });
-  }
-
-  // Wyzwolenie legendarnego efektu eliminacji (Kill FX) w Multiplayer
-  const killerRefForFx = isKillerMe
-    ? player
-    : resolveRemoteSender(data.killerId || data.senderId || senderPeerId);
-  const netKillFx = data.killFxSkin || (killerRefForFx ? resolveEntityCosmetics(killerRefForFx).killFxSkin : null);
-  if (netKillFx) {
-    const fxTarget = isVictimMe ? player : victimObj;
-    const fxX = fxTarget
-      ? ((fxTarget.x || 0) + (fxTarget.w || 24) * 0.5)
-      : (typeof data.victimX === 'number' ? data.victimX : (typeof data.x === 'number' ? data.x : null));
-    const fxY = fxTarget
-      ? ((fxTarget.y || 0) + (fxTarget.h || 70) * 0.45)
-      : (typeof data.victimY === 'number' ? data.victimY : (typeof data.y === 'number' ? data.y : null));
-    if (typeof fxX === 'number' && typeof fxY === 'number') {
-      triggerKillEffect(netKillFx, fxX, fxY);
-    }
   }
 
   if (isVictimMe) {

@@ -24,7 +24,6 @@ import {
   emitPhoenixTrailIfNeeded,
   stepAndDrawCosmeticParticles
 } from './renderer/legendaryCosmetics.js';
-import { stepAndDrawKillEffects } from './renderer/killEffects.js';
 import { MOVEMENT_FEEL_CONFIG } from './movementFeel.js';
 import { drawHitFlashSilhouette } from './feedback.js';
 import { getRollPoseTransform } from './roll.js';
@@ -246,8 +245,6 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   v.bootsSkin = legCos.bootsSkin;
   v.trailEffect = legCos.trailEffect;
   v.headSkin = legCos.headSkin;
-  v.killFxSkin = legCos.killFxSkin;
-  v.tracerSkin = legCos.tracerSkin;
   v.hasRocketBoots = rocketBootsOn;
   v.hasJetpack = !p.isZombie && hasJetpackEquipped(p);
   v.bootsDashing = rocketBootsOn && !!(p.rocketBoots && p.rocketBoots.dashing);
@@ -437,6 +434,5 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   ctx.restore();
   if (!p._isCreatorPreview && !p._isLobbyPreview) {
     stepAndDrawCosmeticParticles(ctx);
-    stepAndDrawKillEffects(ctx);
   }
 }

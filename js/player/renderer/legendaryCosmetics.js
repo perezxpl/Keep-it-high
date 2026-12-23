@@ -91,8 +91,6 @@ const VALID_WING_SKINS = { angel_wings: true, obsidian_cyber_wings: true };
 const VALID_BOOT_SKINS = { hermes_boots: true };
 const VALID_TRAILS = { phoenix_trail: true };
 const VALID_HEAD_SKINS = { archangel_halo: true };
-const VALID_KILL_FX_SKINS = { killfx_solar: true, killfx_tesla: true, killfx_glitch: true };
-const VALID_TRACER_SKINS = { golden_tracers: true };
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -107,9 +105,7 @@ export function resolveEntityCosmetics(p, v = null) {
       jetpackSkin: null,
       bootsSkin: null,
       trailEffect: null,
-      headSkin: null,
-      killFxSkin: null,
-      tracerSkin: null
+      headSkin: null
     };
   }
   const cv = p.customVisuals || null;
@@ -131,20 +127,12 @@ export function resolveEntityCosmetics(p, v = null) {
   const rawHead = (cv && cv.headSkin !== undefined)
     ? cv.headSkin
     : ((v && v.headSkin !== undefined) ? v.headSkin : (localEquipped ? localEquipped.headSkin : null));
-  const rawKillFx = (cv && cv.killFxSkin !== undefined)
-    ? cv.killFxSkin
-    : ((v && v.killFxSkin !== undefined) ? v.killFxSkin : (localEquipped ? localEquipped.killFxSkin : null));
-  const rawTracer = (cv && cv.tracerSkin !== undefined)
-    ? cv.tracerSkin
-    : ((v && v.tracerSkin !== undefined) ? v.tracerSkin : (localEquipped ? localEquipped.tracerSkin : null));
 
   return {
     jetpackSkin: VALID_WING_SKINS[rawWings] ? rawWings : null,
     bootsSkin: VALID_BOOT_SKINS[rawBoots] ? rawBoots : null,
     trailEffect: VALID_TRAILS[rawTrail] ? rawTrail : null,
-    headSkin: VALID_HEAD_SKINS[rawHead] ? rawHead : null,
-    killFxSkin: VALID_KILL_FX_SKINS[rawKillFx] ? rawKillFx : null,
-    tracerSkin: VALID_TRACER_SKINS[rawTracer] ? rawTracer : null
+    headSkin: VALID_HEAD_SKINS[rawHead] ? rawHead : null
   };
 }
 

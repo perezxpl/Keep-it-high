@@ -21,8 +21,6 @@ import { setPlayerClass } from './state.js';
 import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { onCharacterRespawnCorpse } from '../zombie/index.js';
 import { clearJuggernautMode } from './juggernaut.js';
-import { resolveEntityCosmetics } from './renderer/legendaryCosmetics.js';
-import { triggerKillEffect } from './renderer/killEffects.js';
 
 const _ragPolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
 const _ragSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
@@ -481,18 +479,6 @@ export function getFarthestSpawnPoint(activeArena, respawningChar, combatantsLis
  * Pętla aktualizacji stanu śmierci i respawnu (wywoływana w pętli gracza)
  */
 export function handlePlayerDeath(player, groundY, combatants = null) {
-  // Jednorazowe wyzwolenie legendarnego Kill FX zabojcy (z deduplikacja 90ms)
-  if (!player._killFxTriggeredThisDeath) {
-    player._killFxTriggeredThisDeath = true;
-    const killerRef = player.killer || player.lastAttacker;
-    if (killerRef && typeof killerRef === 'object' && killerRef !== player && !killerRef.isHazard) {
-      const fx = resolveEntityCosmetics(killerRef).killFxSkin;
-      if (fx) {
-        triggerKillEffect(fx, (player.x || 0) + (player.w || 24) * 0.5, (player.y || 0) + (player.h || 70) * 0.45);
-      }
-    }
-  }
-
   // Gwarantowane jednorazowe upuszczenie broni przy zgonie postaci
   if (!player._droppedWeaponThisDeath && player.currentWeapon) {
     player._droppedWeaponThisDeath = true;
@@ -574,7 +560,6 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
     onCharacterRespawnCorpse(player, groundY);
     extinguishCombatant(player);
     player._lifeEpoch = (player._lifeEpoch || 0) + 1;
-    player._killFxTriggeredThisDeath = false;
     player.lastDamageImpulse = null;
     player.lastDamageHitPoint = null;
     player.isDead = false;
