@@ -17,6 +17,7 @@ import {
   spawnLimbGib
 } from '../world.js';
 import { getJetpackFlamePalette } from '../player/jetpack.js';
+import { applyHitReaction, updatePlayerFeedback } from '../player/feedback.js';
 import { resolveEntityCosmetics } from '../player/renderer/legendaryCosmetics.js';
 import { triggerKillEffect } from '../player/renderer/killEffects.js';
 import { getActiveBots } from '../bot.js';
@@ -80,6 +81,9 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
   if (isKick) {
     const isSpartan = (data.weaponId === 'SPARTAN_KICK');
     player.hp = Math.max(0, (player.hp !== undefined ? player.hp : 100) - (data.damage || 14));
+    if (player.hp > 0 && !player.isDead) {
+      applyHitReaction(player, { damage: data.damage || 14, dirX: attackerFacing, isArmorHit: false, isHeadshot: false });
+    }
     player.lastAttacker = attacker;
     const isPlayerImmune = !!(player.staggerImmunityTimer && player.staggerImmunityTimer > 0);
     player.staggerTimer = isPlayerImmune ? 0 : (isSpartan ? (data.stagger || 50) : (data.stagger || 22));
@@ -214,6 +218,14 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
   player.lastDamageHitPoint = { x: hitPtX, y: hitPtY };
 
   player.hp = Math.max(0, (player.hp !== undefined ? player.hp : 100) - totalDamage);
+  if (player.hp > 0 && !player.isDead) {
+    applyHitReaction(player, {
+      damage: totalDamage,
+      dirX: attackerFacing,
+      isArmorHit: !!(helmetAbsorbed || vestAbsorbed),
+      isHeadshot: !!data.isHeadshot
+    });
+  }
   player.lastAttacker = attacker;
   player.lastAttackerTimer = 240;
 
@@ -297,6 +309,9 @@ export function applyRemoteBotDamage(data, senderPeerId = null) {
   if (isKick) {
     const isSpartan = (data.weaponId === 'SPARTAN_KICK');
     b.hp = Math.max(0, (b.hp !== undefined ? b.hp : 100) - (data.damage || 14));
+    if (b.hp > 0 && !b.isDead) {
+      applyHitReaction(b, { damage: data.damage || 14, dirX: attackerFacing, isArmorHit: false, isHeadshot: false });
+    }
     b.lastAttacker = attacker;
     const isBotImmune = !!(b.staggerImmunityTimer && b.staggerImmunityTimer > 0);
     b.staggerTimer = isBotImmune ? 0 : (isSpartan ? (data.stagger || 50) : (data.stagger || 22));
@@ -393,6 +408,14 @@ export function applyRemoteBotDamage(data, senderPeerId = null) {
   botVestAbsorbed = vestRes.vestAbsorbed;
 
   b.hp = Math.max(0, (b.hp !== undefined ? b.hp : 100) - dmg);
+  if (b.hp > 0 && !b.isDead) {
+    applyHitReaction(b, {
+      damage: dmg,
+      dirX: attackerFacing,
+      isArmorHit: !!(botHelmetAbsorbed || botVestAbsorbed),
+      isHeadshot: !!data.isHeadshot
+    });
+  }
   b.lastAttacker = attacker;
   b.lastAttackerTimer = 240;
 
@@ -479,6 +502,12 @@ export function updateRemoteBots(activeBots, groundY) {
     if (b.weaponKickback > 0.05) b.weaponKickback *= 0.65; else b.weaponKickback = 0;
     if (b.muzzleRise > 0.005) b.muzzleRise *= 0.72; else b.muzzleRise = 0;
     if (b.pumpTimer > 0) b.pumpTimer--;
+    if (b.isDead) {
+      b.hitFlash = 0;
+      b.hitFlashJustTriggered = false;
+    } else {
+      updatePlayerFeedback(b);
+    }
 
     const effColH = resolveEffectiveCollisionHeight(b);
     if (typeof b._lastColH === 'number' && b._lastColH !== effColH && b.onGround && b.hasReceivedState) {

@@ -14,11 +14,12 @@ import {
 } from './state.js';
 
 import {
-  updateZombieSystem,
+  updateZombieSystem as updateZombieSystemLogic,
   getActiveZombies,
   onCharacterRespawnCorpse,
   cureInfection
 } from './logic.js';
+import { updatePlayerFeedback } from '../player/feedback.js';
 
 import {
   drawZombieSystem,
@@ -42,8 +43,21 @@ export {
   registerCorpseForReanimation
 };
 
+export function updateZombieSystem(dt, player, bots = [], groundY = 800) {
+  updateZombieSystemLogic(dt, player, bots, groundY);
+  for (let i = 0; i < zombieState.zombies.length; i++) {
+    const z = zombieState.zombies[i];
+    if (!z) continue;
+    if (z.isDead) {
+      z.hitFlash = 0;
+      z.hitFlashJustTriggered = false;
+    } else {
+      updatePlayerFeedback(z);
+    }
+  }
+}
+
 export {
-  updateZombieSystem,
   getActiveZombies,
   onCharacterRespawnCorpse,
   cureInfection

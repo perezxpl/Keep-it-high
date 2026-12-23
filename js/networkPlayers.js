@@ -7,7 +7,7 @@
 import { CONFIG } from './config.js';
 import { createPlayerInstance, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos, computeTargetTurboFlightAngle } from './player.js';
 import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
-import { updatePlayerFeedback } from './player/feedback.js';
+import { updatePlayerFeedback, resetPlayerFeedbackState } from './player/feedback.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
 import { WEAPONS } from './weapons.js';
 import { spawnDroppedWeapon } from './pickup/index.js';
@@ -389,6 +389,8 @@ export function triggerRemotePlayerDeathRagdoll(rp, options = {}) {
 
   rp.isDead = true;
   rp.hp = 0;
+  rp.hitFlash = 0;
+  rp.hitFlashJustTriggered = false;
   rp.onGround = false;
   rp.isJumping = false;
   rp.isJetpacking = false;
@@ -458,6 +460,7 @@ export function triggerRemotePlayerDeathRagdoll(rp, options = {}) {
 export function resetRemotePlayerRespawnState(rp, spawnOpts = {}) {
   if (!rp) return;
   resetRemoteInterpolationBuffer(rp, true);
+  resetPlayerFeedbackState(rp);
   rp.isDead = false;
   rp._droppedWeaponThisDeath = false;
   rp._ragdollDeathActive = false;
@@ -615,6 +618,8 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
 
     if (rp.isDead) {
       rp.hp = 0;
+      rp.hitFlash = 0;
+      rp.hitFlashJustTriggered = false;
       rp.burnTimer = 0;
       rp.burnIntensity = 0;
       rp.burnAttacker = null;

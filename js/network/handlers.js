@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { player, setPlayerClass, setPlayerGender, normalizeGender } from '../player.js';
+import { resetPlayerFeedbackState } from '../player/feedback.js';
 import { WEAPONS, shootWeapon } from '../weapons.js';
 import { customObstacles, obstacles, setCustomObstacles, clearCustomObstacles, undoCustomObstacle, activeArenaId, switchArena, normalizeObstacleType } from '../obstacles.js';
 import { spawnJetpackSparks, GROUND_Y, triggerScreenShake, resize } from '../world.js';
@@ -721,7 +722,12 @@ export function handleNetworkData(data, senderPeerId = null) {
         if (wepId && WEAPONS[wepId]) {
           localBot.currentWeapon = WEAPONS[wepId];
         }
+        if (localBot.isDead) {
+          localBot.hitFlash = 0;
+          localBot.hitFlashJustTriggered = false;
+        }
         if (!localBot.hasReceivedState || (wasBotDead && !localBot.isDead)) {
+          resetPlayerFeedbackState(localBot);
           localBot.x = localBot.targetX;
           localBot.y = localBot.targetY;
           if (localBot.targetGroundY !== undefined) {
