@@ -22,7 +22,6 @@ import { spawnMortarStrike, updateMortarStrikes, spawnAttackDrone, updateAttackD
 import { initSentryGuns, spawnSentryGun, updateSentryGuns } from './sentryGun.js';
 import { resetDroneTransports, updateDroneTransports } from './droneTransports.js';
 import { activateJuggernautMode } from '../player/juggernaut.js';
-import { recordCostumeJuggernautCall } from '../shop/challenges.js';
 import { playSound } from '../audio/index.js';
 import {
   activateArena1VtolGunship,
@@ -404,7 +403,6 @@ export function activateKillstreak(streakId) {
   if (streakId === 'JUGGERNAUT') {
     killstreakState.availableStreaks.splice(idx, 1);
     activateJuggernautMode(player);
-    recordCostumeJuggernautCall();
     triggerKillstreakActivateAnim('JUGGERNAUT');
 
     setKillstreakNotification('[KOLOS] PANCERZ JUGGERNAUT', 'OSOBNE 250 HP PANCERZA + M134 MINIGUN!', def.accent || '#eab308', 4.5, 'JUGGERNAUT');

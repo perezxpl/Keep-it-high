@@ -62,7 +62,7 @@ export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l
   const bCol = color || v.shoesColor || '#18181b';
 
   const bootSkin = v && v.bootsSkin;
-  const isLegendBoot = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots' || bootSkin === 'reaper_boots');
+  const isLegendBoot = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots');
   if (v && v.costumeSkin && !isLegendBoot) {
     drawCostumeBootCollar(ctx, isFrontLeg, muscle, l2, achillesHalfW, v.costumeSkin);
     if (v.hasRocketBoots === true) {
@@ -339,10 +339,9 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   const strutTop = l2 - 13.0 * muscle;
   const strutH = 12.8 * muscle;
   const bootSkin = v && v.bootsSkin;
-  const isHermes = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots' || bootSkin === 'reaper_boots');
+  const isHermes = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots');
   const isRonin = bootSkin === 'ronin_boots';
-  const isReaper = bootSkin === 'reaper_boots';
-  const flameCol = isRonin ? '#ff5c18' : (isReaper ? '#ff9e1b' : (isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff')));
+  const flameCol = isRonin ? '#ff5c18' : (isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff'));
   const flamePal = getJetpackFlamePalette ? getJetpackFlamePalette(flameCol) : { base: flameCol, glow: flameCol };
 
   ctx.save();
@@ -364,10 +363,10 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   ctx.fill();
   ctx.stroke();
 
-  // Krawędź wzmacniająca z fazowaniem (zloto / bursztyn / kosc dla legendarnych butow)
+  // Krawędź wzmacniająca z fazowaniem (zloto / bursztyn dla legendarnych butow)
   ctx.strokeStyle = isRonin
     ? (isFrontLeg ? '#ff8a00' : '#c2560a')
-    : (isReaper ? (isFrontLeg ? '#e8e4d8' : '#9e998d') : (isHermes ? (isFrontLeg ? '#f5c451' : '#b88924') : '#475569'));
+    : (isHermes ? (isFrontLeg ? '#f5c451' : '#b88924') : '#475569');
   ctx.lineWidth = isHermes ? 0.95 : 0.6;
   ctx.beginPath();
   ctx.moveTo(strutTop + 0.8, greaveY + greaveW * 0.9 - 0.5);
@@ -375,10 +374,10 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   ctx.stroke();
 
   // 2. METALOWE KLAMRY MOCUJĄCE DO ŁYDKI
-  const strapCol = isRonin ? '#141820' : (isReaper ? '#151922' : (isHermes ? '#2c1e12' : '#0f172a'));
+  const strapCol = isRonin ? '#141820' : (isHermes ? '#2c1e12' : '#0f172a');
   const clampCol = isRonin
     ? (isFrontLeg ? '#ff8a00' : '#c2560a')
-    : (isReaper ? (isFrontLeg ? '#e8e4d8' : '#a8a397') : (isHermes ? (isFrontLeg ? '#f5c451' : '#c58f1a') : '#94a3b8'));
+    : (isHermes ? (isFrontLeg ? '#f5c451' : '#c58f1a') : '#94a3b8');
   // Górna klamra obejmująca całą łydkę
   ctx.fillStyle = strapCol;
   ctx.fillRect(strutTop + 1.6, -achillesHalfW * 0.95, 1.8, achillesHalfW * 2.2);
@@ -452,22 +451,21 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
  */
 function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad) {
   const legendBootSkin = v && v.bootsSkin;
-  if (legendBootSkin === 'hermes_boots' || legendBootSkin === 'ronin_boots' || legendBootSkin === 'reaper_boots') {
+  if (legendBootSkin === 'hermes_boots' || legendBootSkin === 'ronin_boots') {
     // =========================================================================
-    // LEGENDARNE BUTY (SERAFIN / CYBER-RONIN / ZNIWIARZ)
+    // LEGENDARNE BUTY (SERAFIN / CYBER-RONIN)
     // =========================================================================
     const isRonin = legendBootSkin === 'ronin_boots';
-    const isReaper = legendBootSkin === 'reaper_boots';
     const goldBright = isRonin
       ? (isFrontLeg ? '#ff8a00' : '#c2560a')
-      : (isReaper ? (isFrontLeg ? '#e8e4d8' : '#a8a397') : (isFrontLeg ? '#f5c451' : '#c58f1a'));
+      : (isFrontLeg ? '#f5c451' : '#c58f1a');
     const goldDark = isRonin
       ? (isFrontLeg ? '#b84208' : '#7a2b04')
-      : (isReaper ? (isFrontLeg ? '#9c978b' : '#6e6a61') : (isFrontLeg ? '#a87618' : '#78520e'));
+      : (isFrontLeg ? '#a87618' : '#78520e');
     const armorDark = isFrontLeg ? '#1b2230' : '#111620';
     const armorMid = isFrontLeg ? '#2c3648' : '#1c2330';
-    const specularCol = isRonin ? '#ffe082' : (isReaper ? '#ffffff' : '#fff3c4');
-    const strapCol = isRonin ? '#181e28' : (isReaper ? '#151922' : '#3b2514');
+    const specularCol = isRonin ? '#ffe082' : '#fff3c4';
+    const strapCol = isRonin ? '#181e28' : '#3b2514';
 
     // Cholewka z ciemnego pancerza
     ctx.beginPath();
@@ -967,16 +965,16 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   // =========================================================================
   if (v && v.hasRocketBoots === true) {
     const bootSkin = v.bootsSkin;
-    const isHermes = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots' || bootSkin === 'reaper_boots');
+    const isHermes = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots');
     const thrusterColor = bootSkin === 'ronin_boots'
       ? '#ff5c18'
-      : (bootSkin === 'reaper_boots' ? '#ff9e1b' : (isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff')));
+      : (isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff'));
     ctx.save();
     // Metalowa obudowa dyszy na pięcie (obsydian + akcent dla legendarnych butow)
     ctx.fillStyle = isHermes ? '#1b2230' : '#27272a';
     ctx.strokeStyle = bootSkin === 'ronin_boots'
       ? '#ff8a00'
-      : (bootSkin === 'reaper_boots' ? '#e8e4d8' : (isHermes ? '#f5c451' : '#09090b'));
+      : (isHermes ? '#f5c451' : '#09090b');
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.rect(-5.8, -0.4, 1.8, 2.6);
@@ -1021,8 +1019,8 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.restore();
   }
 
-  // Legendarne skrzydelka przy kostkach dla butow (Serafin / Cyber-Ronin / Zniwiarz)
-  if (v && (v.bootsSkin === 'hermes_boots' || v.bootsSkin === 'ronin_boots' || v.bootsSkin === 'reaper_boots')) {
+  // Legendarne skrzydelka przy kostkach dla butow (Serafin / Cyber-Ronin)
+  if (v && (v.bootsSkin === 'hermes_boots' || v.bootsSkin === 'ronin_boots')) {
     drawHermesAnkleWings(ctx, v, isFrontLeg);
   }
 }

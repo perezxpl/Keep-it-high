@@ -545,9 +545,7 @@ export function drawJetpackJukeAfterimages(ctx, player) {
     ? '#eab308'
     : (wingSkin === 'obsidian_cyber_wings'
       ? '#f97316'
-      : (wingSkin === 'reaper_wings'
-        ? '#ff9e1b'
-        : (player.customVisuals?.jetpackColor || (player.team === 'ORANGE' ? '#f97316' : '#00e5ff'))));
+      : (player.customVisuals?.jetpackColor || (player.team === 'ORANGE' ? '#f97316' : '#00e5ff')));
   const pal = getJetpackFlamePalette(flameCol);
 
   ctx.save();

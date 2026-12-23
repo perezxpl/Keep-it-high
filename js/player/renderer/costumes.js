@@ -1,14 +1,13 @@
 // =========================================================================
-// PLAYER/RENDERER/COSTUMES.JS - DEDYKOWANY RENDERER 2.5D 3 LEGENDARNYCH KOSTIUMOW
-// SERAFIN (costume_seraphim), CYBER-RONIN (costume_cyber_ronin), ZNIWIARZ (costume_reaper_ghost)
-// Pelna zgodnosc z 2-bone IK, celowaniem, odbiciem lewo/prawo, Skrzydlami, Aureola i Butami Hermesa
+// PLAYER/RENDERER/COSTUMES.JS - DEDYKOWANY RENDERER 2.5D LEGENDARNYCH KOSTIUMOW
+// SERAFIN (costume_seraphim), CYBER-RONIN (costume_cyber_ronin)
+// Pelna zgodnosc z 2-bone IK, celowaniem, odbiciem lewo/prawo, Skrzydlami, Aureola i Butami
 // WYDAJNOSC 60 FPS MOBILE: ZERO ctx.shadowBlur, ZERO ctx.clip(), ZERO alokacji w draw()
 // =========================================================================
 
 export const VALID_COSTUME_SKINS = Object.freeze({
   costume_seraphim: true,
-  costume_cyber_ronin: true,
-  costume_reaper_ghost: true
+  costume_cyber_ronin: true
 });
 
 export function isValidCostumeId(id) {
@@ -42,19 +41,6 @@ const COSTUME_PALETTES = Object.freeze({
     backBase: '#10141C',
     backPlate: '#1E2534',
     backAccent: '#C2560A'
-  }),
-  costume_reaper_ghost: Object.freeze({
-    base: '#1A1F28',
-    plate: '#353F50',
-    plateLight: '#4C5A70',
-    strap: '#8B96A8',
-    skull: '#E8E4D8',
-    skullShade: '#C8C3B6',
-    accent: '#FF9E1B',
-    highlight: '#FFF0B8',
-    backBase: '#12161D',
-    backPlate: '#252C39',
-    backStrap: '#606B7D'
   })
 });
 
@@ -78,8 +64,6 @@ export function drawCostumeHead(ctx, p, costumeId, mode = 'profile', isFemale = 
     drawSeraphimHead(ctx, pal, mode, isFemale);
   } else if (costumeId === 'costume_cyber_ronin') {
     drawCyberRoninHead(ctx, pal, mode, isFemale);
-  } else if (costumeId === 'costume_reaper_ghost') {
-    drawReaperGhostHead(ctx, pal, mode, isFemale);
   }
 
   ctx.restore();
@@ -382,157 +366,6 @@ function drawCyberRoninHead(ctx, pal, mode, isFemale) {
   }
 }
 
-function drawReaperGhostHead(ctx, pal, mode, isFemale) {
-  const sx = isFemale ? 0.94 : 1.0;
-  if (mode === 'profile') {
-    // Ciemny kaptur / helm balistyczny Spec-Ops
-    ctx.fillStyle = pal.base;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-5.6 * sx, 3.6);
-    ctx.quadraticCurveTo(-7.6 * sx, -1.2, -6.6 * sx, -6.4);
-    ctx.quadraticCurveTo(-4.4 * sx, -10.2, 0.4 * sx, -10.0);
-    ctx.quadraticCurveTo(4.6 * sx, -9.6, 5.6 * sx, -5.4);
-    ctx.lineTo(5.6 * sx, 2.6);
-    ctx.lineTo(2.0 * sx, 4.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Krawedz skorupy helmu / kaptura (kontrastowa stal)
-    ctx.fillStyle = pal.plate;
-    ctx.beginPath();
-    ctx.moveTo(-5.4 * sx, -4.6);
-    ctx.quadraticCurveTo(-3.6 * sx, -9.2, 0.8 * sx, -9.2);
-    ctx.quadraticCurveTo(4.2 * sx, -8.8, 5.2 * sx, -5.2);
-    ctx.lineTo(-1.2 * sx, -3.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Bialo-kostna balistyczna maska czaszki
-    ctx.fillStyle = pal.skull;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(-0.6 * sx, -4.2);
-    ctx.lineTo(5.6 * sx, -4.2);
-    ctx.lineTo(6.4 * sx, -0.6);
-    ctx.lineTo(5.2 * sx, 4.4);
-    ctx.lineTo(0.2 * sx, 3.8);
-    ctx.lineTo(-1.2 * sx, 0.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Ciemny oczodol, jama nosowa i zeby czaszki
-    ctx.fillStyle = '#0B0E14';
-    ctx.beginPath();
-    ctx.ellipse(3.3 * sx, -2.0, 1.75, 1.35, -0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(5.1 * sx, -0.2);
-    ctx.lineTo(6.1 * sx, 0.6);
-    ctx.lineTo(4.9 * sx, 0.9);
-    ctx.closePath();
-    ctx.fill();
-
-    // Rzad linii zebow na szczece czaszki
-    ctx.strokeStyle = '#0B0E14';
-    ctx.lineWidth = 0.95;
-    ctx.beginPath();
-    ctx.moveTo(1.2 * sx, 2.2);
-    ctx.lineTo(5.5 * sx, 2.2);
-    ctx.moveTo(2.2 * sx, 1.5);
-    ctx.lineTo(2.2 * sx, 3.4);
-    ctx.moveTo(3.5 * sx, 1.5);
-    ctx.lineTo(3.5 * sx, 3.6);
-    ctx.moveTo(4.7 * sx, 1.5);
-    ctx.lineTo(4.7 * sx, 3.4);
-    ctx.stroke();
-
-    // Potrojne gogle NVG na czole z 3 ostrymi bursztynowymi soczewkami
-    ctx.fillStyle = pal.plate;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(2.2 * sx, -8.8);
-    ctx.lineTo(7.4 * sx, -8.4);
-    ctx.lineTo(7.8 * sx, -4.4);
-    ctx.lineTo(2.6 * sx, -4.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // 3 soczewki NVG (natychmiast rozpoznawalny znak Zniwiarza)
-    ctx.fillStyle = pal.accent;
-    ctx.beginPath();
-    ctx.arc(4.2 * sx, -6.8, 1.25, 0, Math.PI * 2);
-    ctx.arc(6.6 * sx, -7.2, 1.35, 0, Math.PI * 2);
-    ctx.arc(6.5 * sx, -5.0, 1.20, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = pal.highlight;
-    ctx.beginPath();
-    ctx.arc(4.2 * sx, -6.8, 0.55, 0, Math.PI * 2);
-    ctx.arc(6.6 * sx, -7.2, 0.60, 0, Math.PI * 2);
-    ctx.arc(6.5 * sx, -5.0, 0.52, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-
-  // Widok front / back
-  ctx.fillStyle = pal.base;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.ellipse(0, -1.6, 6.0 * sx, 7.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  if (mode === 'front') {
-    // Maska czaszki
-    ctx.fillStyle = pal.skull;
-    ctx.beginPath();
-    ctx.moveTo(-4.4 * sx, -3.2);
-    ctx.lineTo(4.4 * sx, -3.2);
-    ctx.lineTo(3.8 * sx, 3.6);
-    ctx.lineTo(0, 5.0);
-    ctx.lineTo(-3.8 * sx, 3.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Oczodoly
-    ctx.fillStyle = '#0B0E14';
-    ctx.beginPath();
-    ctx.ellipse(-2.0 * sx, -1.2, 1.4, 1.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(2.0 * sx, -1.2, 1.4, 1.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Potrojne gogle NVG nad czolem
-    ctx.fillStyle = pal.plate;
-    ctx.fillRect(-5.2 * sx, -7.8, 10.4 * sx, 3.4);
-    ctx.strokeRect(-5.2 * sx, -7.8, 10.4 * sx, 3.4);
-
-    ctx.fillStyle = pal.accent;
-    ctx.beginPath();
-    ctx.arc(-3.2 * sx, -6.1, 1.2, 0, Math.PI * 2);
-    ctx.arc(0, -6.5, 1.35, 0, Math.PI * 2);
-    ctx.arc(3.2 * sx, -6.1, 1.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = pal.highlight;
-    ctx.beginPath();
-    ctx.arc(-3.2 * sx, -6.1, 0.5, 0, Math.PI * 2);
-    ctx.arc(0, -6.5, 0.55, 0, Math.PI * 2);
-    ctx.arc(3.2 * sx, -6.1, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-// =========================================================================
 // 2. TULOW, MIEDNICA, PAS I KOLNIERZ KOSTIUMU
 // =========================================================================
 
@@ -549,7 +382,7 @@ export function drawCostumeTorso(ctx, p, v, costumeId, shoulderHalfW, waistHalfW
   const waW = waistHalfW;
 
   // 1. SZYJA / KOLNIERZ OPANCERZONY
-  ctx.fillStyle = costumeId === 'costume_seraphim' ? pal.dark : (costumeId === 'costume_reaper_ghost' ? pal.plate : pal.base);
+  ctx.fillStyle = costumeId === 'costume_seraphim' ? pal.dark : pal.base;
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -560,19 +393,6 @@ export function drawCostumeTorso(ctx, p, v, costumeId, shoulderHalfW, waistHalfW
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-
-  // Wysoki kolnierz balistyczny Zniwiarza
-  if (costumeId === 'costume_reaper_ghost') {
-    ctx.fillStyle = pal.plateLight;
-    ctx.beginPath();
-    ctx.moveTo(-fDir * (shW * 0.96), -23.6);
-    ctx.lineTo(-fDir * (shW * 0.72), -28.4);
-    ctx.lineTo(fDir * (shW * 0.65), -27.2);
-    ctx.lineTo(fDir * (shW * 0.92), -22.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
 
   // 2. MIEDNICA I OSLONY BIODROWE
   ctx.fillStyle = costumeId === 'costume_seraphim' ? pal.dark : pal.base;
@@ -733,64 +553,6 @@ export function drawCostumeTorso(ctx, p, v, costumeId, shoulderHalfW, waistHalfW
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else if (costumeId === 'costume_reaper_ghost') {
-    // Gleboki matowy grafit bazowy
-    ctx.fillStyle = pal.base;
-    ctx.beginPath();
-    ctx.moveTo(-fDir * (shW * 1.08), torsoTopY);
-    ctx.lineTo(fDir * (shW * 1.12), torsoTopY + 0.8);
-    ctx.lineTo(fDir * (waW * 1.06), torsoBotY);
-    ctx.lineTo(-fDir * (waW * 1.06), torsoBotY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Wyrazne stalowe plyty kamizelki taktycznej #353F50
-    ctx.fillStyle = pal.plate;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-fDir * (shW * 0.94), -21.8);
-    ctx.lineTo(fDir * (shW * 1.04), -21.2);
-    ctx.lineTo(fDir * (waW * 1.06), -6.4);
-    ctx.lineTo(-fDir * (waW * 0.96), -6.8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Kontrastowy stalowy skos gornej plyty
-    ctx.fillStyle = pal.plateLight;
-    ctx.beginPath();
-    ctx.moveTo(-fDir * (shW * 0.80), -21.4);
-    ctx.lineTo(fDir * (shW * 0.96), -20.8);
-    ctx.lineTo(fDir * (shW * 0.84), -14.8);
-    ctx.lineTo(-fDir * (shW * 0.72), -15.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Kontrastowe szare pasy nosne (czytelnosc na ciemnych mapach)
-    ctx.fillStyle = pal.strap;
-    ctx.fillRect(fDir * (shW * 0.22) - 1.2, -23.0, 2.4, 16.5);
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 0.9;
-    ctx.strokeRect(fDir * (shW * 0.22) - 1.2, -23.0, 2.4, 16.5);
-
-    // Ladownice magazynkow na dole kamizelki
-    ctx.fillStyle = pal.base;
-    ctx.strokeStyle = pal.strap;
-    ctx.lineWidth = 0.85;
-    ctx.fillRect(-waW * 0.72, -12.6, waW * 1.48, 4.8);
-    ctx.strokeRect(-waW * 0.72, -12.6, waW * 1.48, 4.8);
-
-    // Pas Spec-Ops z kontrastowa klamra
-    ctx.fillStyle = pal.plate;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.3;
-    ctx.fillRect(-waW - 0.5, -5.0, (waW + 0.5) * 2, 3.5);
-    ctx.strokeRect(-waW - 0.5, -5.0, (waW + 0.5) * 2, 3.5);
-    ctx.fillStyle = pal.strap;
-    ctx.fillRect(fDir * (waW * 0.45) - 1.4, -4.4, 2.8, 2.3);
   }
 
   ctx.restore();
@@ -877,29 +639,6 @@ export function drawCostumeUpperArm(ctx, upperLen, muscle, isFront, costumeId) {
     ctx.moveTo(upperLen * 0.64, -pauldronH * 0.82);
     ctx.lineTo(upperLen * 0.64, pauldronH * 0.82);
     ctx.stroke();
-  } else if (costumeId === 'costume_reaper_ghost') {
-    // Matowy rekaw Spec-Ops z naramiennikiem i pasem taktycznym
-    ctx.fillStyle = isFront ? pal.base : pal.backBase;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.35;
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(-1.2, -armH * 0.96, upperLen + 2.0, armH * 1.92, 2.0) : ctx.rect(-1.2, -armH * 0.96, upperLen + 2.0, armH * 1.92);
-    ctx.fill();
-    ctx.stroke();
-
-    // Stalowa plyta naramienna
-    ctx.fillStyle = isFront ? pal.plate : pal.backPlate;
-    ctx.beginPath();
-    ctx.arc(0, 0, armH * 1.08, Math.PI * 0.5, -Math.PI * 0.5, false);
-    ctx.lineTo(upperLen * 0.54, -armH * 1.02);
-    ctx.lineTo(upperLen * 0.54, armH * 1.02);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Szara naszywka / pasek kontrastowy
-    ctx.fillStyle = isFront ? pal.strap : pal.backStrap;
-    ctx.fillRect(upperLen * 0.22, -armH * 0.55, 2.4, armH * 1.1);
   }
 
   ctx.restore();
@@ -944,12 +683,6 @@ export function drawCostumeForearm(ctx, foreLen, elbowR, wristR, isFront, costum
     ctx.strokeRect(foreLen * 0.14, -elbowR * 0.82, foreLen * 0.62, elbowR * 1.64);
     ctx.fillStyle = isFront ? pal.accent : pal.backAccent;
     ctx.fillRect(foreLen * 0.64, -wristR * 0.95, 1.5, wristR * 1.9);
-  } else if (costumeId === 'costume_reaper_ghost') {
-    ctx.fillStyle = isFront ? pal.plate : pal.backPlate;
-    ctx.fillRect(foreLen * 0.12, -elbowR * 0.72, foreLen * 0.55, elbowR * 1.44);
-    ctx.strokeRect(foreLen * 0.12, -elbowR * 0.72, foreLen * 0.55, elbowR * 1.44);
-    ctx.fillStyle = isFront ? pal.strap : pal.backStrap;
-    ctx.fillRect(foreLen * 0.66, -wristR * 0.92, 1.6, wristR * 1.84);
   }
 
   ctx.restore();
@@ -1022,15 +755,6 @@ export function drawCostumeThigh(ctx, l1, thighHalfH, muscle, isFront, costumeId
     ctx.moveTo(l1 * 0.20, -thighHalfH * 0.65);
     ctx.lineTo(l1 * 0.82, -2.0 * muscle);
     ctx.stroke();
-  } else if (costumeId === 'costume_reaper_ghost') {
-    // Panel udowy Spec-Ops z pasami kontrastowymi
-    ctx.fillStyle = isFront ? pal.plate : pal.backPlate;
-    ctx.fillRect(l1 * 0.22, -thighHalfH * 0.78, l1 * 0.52, thighHalfH * 1.48);
-    ctx.strokeRect(l1 * 0.22, -thighHalfH * 0.78, l1 * 0.52, thighHalfH * 1.48);
-
-    ctx.fillStyle = isFront ? pal.strap : pal.backStrap;
-    ctx.fillRect(l1 * 0.30, -thighHalfH * 0.92, 1.8, thighHalfH * 1.82);
-    ctx.fillRect(l1 * 0.60, -thighHalfH * 0.84, 1.8, thighHalfH * 1.66);
   }
 
   ctx.restore();
@@ -1104,17 +828,6 @@ export function drawCostumeShin(ctx, l2, calfBulge, achillesHalfW, muscle, isFro
     ctx.moveTo(2.6, -3.5 * muscle);
     ctx.lineTo(endX - 0.8, -achillesHalfW * 1.15);
     ctx.stroke();
-  } else if (costumeId === 'costume_reaper_ghost') {
-    // Nakolannik i wzmocnienie piszczeli Spec-Ops
-    ctx.fillStyle = isFront ? pal.plateLight : pal.backPlate;
-    ctx.beginPath();
-    ctx.ellipse(1.2, -2.4 * muscle, 3.0 * muscle, 1.8 * muscle, 0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = isFront ? pal.strap : pal.backStrap;
-    ctx.fillRect(l2 * 0.25, -2.8 * muscle, 1.5, 5.4 * muscle);
-    ctx.fillRect(l2 * 0.56, -2.4 * muscle, 1.5, 4.8 * muscle);
   }
 
   ctx.restore();
@@ -1140,9 +853,7 @@ export function drawCostumeBootCollar(ctx, isFront, muscle, l2, achillesHalfW, c
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = costumeId === 'costume_reaper_ghost'
-    ? (isFront ? pal.strap : pal.backStrap)
-    : (isFront ? pal.accent : pal.backAccent);
+  ctx.fillStyle = isFront ? pal.accent : pal.backAccent;
   ctx.fillRect(collarTop + 0.8, -collarHalfW, 1.4, collarHalfW * 2);
   ctx.restore();
 }
@@ -1193,9 +904,6 @@ export function drawCostumeBoot(ctx, bootLen, isFront, costumeId) {
   if (costumeId === 'costume_cyber_ronin') {
     ctx.fillStyle = isFront ? pal.accent : pal.backAccent;
     ctx.fillRect(-3.4, -3.6, 5.4, 1.1);
-  } else if (costumeId === 'costume_reaper_ghost') {
-    ctx.fillStyle = isFront ? pal.strap : pal.backStrap;
-    ctx.fillRect(-2.4, -2.8, 4.4, 1.1);
   }
 
   // Podeszwa taktyczna
@@ -1204,3 +912,4 @@ export function drawCostumeBoot(ctx, bootLen, isFront, costumeId) {
 
   ctx.restore();
 }
+

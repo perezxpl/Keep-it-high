@@ -55,26 +55,6 @@ export const SHOP_CATALOG = Object.freeze([
     iconType: 'costume_cyber_ronin'
   }),
   Object.freeze({
-    id: 'costume_reaper_ghost',
-    name: 'ŻNIWIARZ',
-    category: 'COSTUME',
-    categoryLabel: 'KOSTIUM',
-    equipSlot: 'costumeSkin',
-    mobilitySlot: 'any',
-    mobilityLabel: 'PEŁNY STRÓJ OPERATORA',
-    shortSlotLabel: 'KOSTIUM',
-    rarity: 'LEGENDARY',
-    pricePln: 29.99,
-    currency: 'PLN',
-    badgeText: 'LEGENDARNY',
-    challengeId: 'reaper_juggernaut',
-    description: 'Elitarny pancerz Spec-Ops z balistyczną maską czaszki, wysokim kołnierzem i potrójnymi goglami NVG.',
-    accentColor: '#ff9e1b',
-    secondaryColor: '#e8e4d8',
-    spotlightColor: 'rgba(232, 228, 216, 0.20)',
-    iconType: 'costume_reaper_ghost'
-  }),
-  Object.freeze({
     id: 'angel_wings',
     name: 'SKRZYDŁA SERAFINA',
     category: 'WINGS',
@@ -113,26 +93,6 @@ export const SHOP_CATALOG = Object.freeze([
     spotlightColor: 'rgba(255, 92, 24, 0.24)',
     iconType: 'obsidian_cyber_wings',
     iconUrl: './assets/shop/icon_obsidian_wings.webp'
-  }),
-  Object.freeze({
-    id: 'reaper_wings',
-    name: 'SKRZYDŁA ŻNIWIARZA',
-    category: 'WINGS',
-    categoryLabel: 'SKRZYDŁA',
-    equipSlot: 'jetpackSkin',
-    mobilitySlot: 'jetpack',
-    mobilityLabel: 'ZAMIENNIK JETPACKA',
-    shortSlotLabel: 'JETPACK',
-    rarity: 'LEGENDARY',
-    pricePln: 19.99,
-    currency: 'PLN',
-    badgeText: 'LEGENDARNY',
-    description: 'Taktyczne skrzydła Żniwiarza z poszarpanych kruczych piór i kościanych ostrzy kosy. Zostawiają widmową smugę piór i popiołu w locie.',
-    accentColor: '#ff9e1b',
-    secondaryColor: '#e8e4d8',
-    spotlightColor: 'rgba(232, 228, 216, 0.22)',
-    iconType: 'reaper_wings',
-    iconUrl: './assets/shop/icon_reaper_wings.webp'
   }),
   Object.freeze({
     id: 'archangel_halo',
@@ -175,26 +135,6 @@ export const SHOP_CATALOG = Object.freeze([
     iconUrl: './assets/shop/icon_ronin_halo.webp'
   }),
   Object.freeze({
-    id: 'reaper_halo',
-    name: 'AUREOLA ŻNIWIARZA',
-    category: 'HEAD',
-    categoryLabel: 'GŁOWA',
-    equipSlot: 'headSkin',
-    mobilitySlot: 'any',
-    mobilityLabel: 'OZDOBA GŁOWY',
-    shortSlotLabel: 'GŁOWA',
-    rarity: 'LEGENDARY',
-    pricePln: 14.99,
-    currency: 'PLN',
-    badgeText: 'LEGENDARNY',
-    description: 'Lewitująca korona z ciemnej stali i ostrych kościanych kolców z bursztynowym blaskiem NVG nad hełmem.',
-    accentColor: '#ff9e1b',
-    secondaryColor: '#e8e4d8',
-    spotlightColor: 'rgba(232, 228, 216, 0.22)',
-    iconType: 'reaper_halo',
-    iconUrl: './assets/shop/icon_reaper_halo.webp'
-  }),
-  Object.freeze({
     id: 'hermes_boots',
     name: 'BUTY SERAFINA',
     category: 'BOOTS',
@@ -233,26 +173,6 @@ export const SHOP_CATALOG = Object.freeze([
     spotlightColor: 'rgba(255, 92, 24, 0.24)',
     iconType: 'ronin_boots',
     iconUrl: './assets/shop/icon_ronin_boots.webp'
-  }),
-  Object.freeze({
-    id: 'reaper_boots',
-    name: 'BUTY ŻNIWIARZA',
-    category: 'BOOTS',
-    categoryLabel: 'BUTY',
-    equipSlot: 'bootsSkin',
-    mobilitySlot: 'rocketBoots',
-    mobilityLabel: 'MOBILNOŚĆ NAZIEMNA',
-    shortSlotLabel: 'BUTY',
-    rarity: 'LEGENDARY',
-    pricePln: 19.99,
-    currency: 'PLN',
-    badgeText: 'LEGENDARNY',
-    description: 'Elitarne buty Spec-Ops z kościanym pancerzem, ostrzami-lotkami Żniwiarza przy kostkach i widmową smugą przy zrywie.',
-    accentColor: '#ff9e1b',
-    secondaryColor: '#e8e4d8',
-    spotlightColor: 'rgba(232, 228, 216, 0.22)',
-    iconType: 'reaper_boots',
-    iconUrl: './assets/shop/icon_reaper_boots.webp'
   }),
   Object.freeze({
     id: 'phoenix_trail',
@@ -320,28 +240,6 @@ export const SHOP_BUNDLES = Object.freeze([
     spotlightColor: 'rgba(255, 92, 24, 0.28)',
     iconType: 'bundle_cyber_ronin',
     iconUrl: './assets/shop/icon_bundle_cyber_ronin.webp'
-  }),
-  Object.freeze({
-    id: 'bundle_reaper_ghost',
-    isBundle: true,
-    name: 'ZESTAW ŻNIWIARZA',
-    category: 'BUNDLES',
-    categoryLabel: 'ZESTAW (4 ELEMENTY)',
-    mobilityLabel: 'KOMPLET LEGENDARNY',
-    shortSlotLabel: 'PAKIET 4w1',
-    rarity: 'LEGENDARY',
-    itemIds: Object.freeze(['costume_reaper_ghost', 'reaper_wings', 'reaper_halo', 'reaper_boots']),
-    pricePln: 63.99,
-    regularPricePln: 84.96,
-    discountLabel: '-25%',
-    currency: 'PLN',
-    badgeText: 'ZESTAW LEGENDARNY',
-    description: 'Kompletny rynsztunek Żniwiarza: kostium ŻNIWIARZ, Skrzydła Żniwiarza, Aureola Żniwiarza oraz Buty Żniwiarza.',
-    accentColor: '#ff9e1b',
-    secondaryColor: '#e8e4d8',
-    spotlightColor: 'rgba(232, 228, 216, 0.24)',
-    iconType: 'bundle_reaper_ghost',
-    iconUrl: './assets/shop/icon_bundle_reaper_ghost.webp'
   })
 ]);
 

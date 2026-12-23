@@ -1,6 +1,6 @@
 // =========================================================================
 // TEST-COSTUME-CHALLENGES.JS
-// Weryfikacja systemu 3 legendarnych kostiumow, wyzwan fair PvP, kompatybilnosci
+// Weryfikacja systemu legendarnych kostiumow, wyzwan fair PvP, kompatybilnosci
 // wstecznej localStorage oraz walidacji synchronizacji MP.
 // =========================================================================
 
@@ -40,7 +40,6 @@ const {
   isMeleeOrTomahawkWeapon,
   recordCostumeMatchWin,
   recordCostumeMeleeKill,
-  recordCostumeJuggernautCall,
   advanceCostumeChallengesHalfwayForDev
 } = await import('../js/shop/challenges.js');
 const { requestPurchase } = await import('../js/shop/service.js');
@@ -76,7 +75,7 @@ console.log('--- TEST 1: Kompatybilnosc wsteczna starego zapisu localStorage (be
   assert.strictEqual(isItemOwned('costume_seraphim'), false);
   assert.strictEqual(isValidCostumeSkin('costume_seraphim'), true);
   assert.strictEqual(isValidCostumeSkin('costume_cyber_ronin'), true);
-  assert.strictEqual(isValidCostumeSkin('costume_reaper_ghost'), true);
+  assert.strictEqual(isValidCostumeSkin('costume_reaper_ghost'), false);
   assert.strictEqual(isValidCostumeSkin('fake_costume'), false);
   console.log('PASS');
 }
@@ -93,22 +92,20 @@ console.log('--- TEST 2: Bramka uczciwosci blokuje offline, boty easy, brak ludz
   assert.strictEqual(recordCostumeMatchWin(soloMpCtx).updated, false);
   assert.strictEqual(recordCostumeMeleeKill('KNIFE', { isBot: true }, offlineCtx).updated, false);
   assert.strictEqual(recordCostumeMeleeKill('TOMAHAWK', { isBot: true }, easyCtx).updated, false);
-  assert.strictEqual(recordCostumeJuggernautCall(offlineCtx).updated, false);
 
   // ?aiTest=1 musi blokowac nawet uczciwy kontekst MP
   globalThis.window.location = { search: '?arena=4&aiTest=1' };
   assert.strictEqual(recordCostumeMatchWin(FAIR_MP_CTX).updated, false);
   assert.strictEqual(recordCostumeMeleeKill('MACHETE', { isBot: false, isRemote: true }, FAIR_MP_CTX).updated, false);
-  assert.strictEqual(recordCostumeJuggernautCall(FAIR_MP_CTX).updated, false);
   globalThis.window.location = { search: '' };
 
   assert.strictEqual(getChallengeStatusForItem('costume_seraphim').current, 0);
   assert.strictEqual(getChallengeStatusForItem('costume_cyber_ronin').current, 0);
-  assert.strictEqual(getChallengeStatusForItem('costume_reaper_ghost').current, 0);
+  assert.strictEqual(getChallengeStatusForItem('costume_reaper_ghost'), null);
   console.log('PASS');
 }
 
-console.log('--- TEST 3: Lista broni bialych/Tomahawk + wykluczenie zombie + auto-unlock ZDOBYTO W WALCE ---');
+console.log('--- TEST 3: Lista broni bialych/Tomahawk + wykluczenie zombie + persystencja wyzwan ---');
 {
   resetAll();
   for (const w of ['KNIFE', 'MACHETE', 'AXE', 'NANO_SABER', 'TOMAHAWK']) {
@@ -121,22 +118,13 @@ console.log('--- TEST 3: Lista broni bialych/Tomahawk + wykluczenie zombie + aut
   assert.strictEqual(recordCostumeMeleeKill('KNIFE', { isZombie: true }, FAIR_MP_CTX).updated, false);
   assert.strictEqual(recordCostumeMeleeKill('AK47', { isRemote: true }, FAIR_MP_CTX).updated, false);
 
-  // 5 wezwan JUGGERNAUT odblokowuje ZNIWIARZ z unlockSources = 'challenge'
-  for (let i = 0; i < 4; i++) {
-    const r = recordCostumeJuggernautCall(FAIR_MP_CTX);
-    assert.strictEqual(r.updated, true);
-    assert.strictEqual(r.unlocked, false);
-  }
-  const finalJug = recordCostumeJuggernautCall(FAIR_MP_CTX);
-  assert.strictEqual(finalJug.unlocked, true);
-  assert.strictEqual(isItemOwned('costume_reaper_ghost'), true);
-  assert.strictEqual(isItemEarnedByChallenge('costume_reaper_ghost'), true);
-  assert.strictEqual(getItemUnlockSource('costume_reaper_ghost'), 'challenge');
-
-  // Persystencja w localStorage
+  // Trafienie bronia biala zalicza wyzwanie CYBER-RONIN i zapisuje w localStorage
+  const meleeHit = recordCostumeMeleeKill('KNIFE', { isRemote: true }, FAIR_MP_CTX);
+  assert.strictEqual(meleeHit.updated, true);
+  assert.strictEqual(meleeHit.unlocked, false);
   assert.ok(storage.has(COSTUME_CHALLENGES_STORAGE_KEY));
   loadCostumeChallenges();
-  assert.strictEqual(getChallengeStatusForItem('costume_reaper_ghost').current, 5);
+  assert.strictEqual(getChallengeStatusForItem('costume_cyber_ronin').current, 1);
   console.log('PASS');
 }
 
@@ -152,7 +140,7 @@ console.log('--- TEST 4: Zakup natychmiastowy zapisuje zrodlo purchase, a DEV +5
   syncShopCosmeticsToPlayer(globalThis.window.player);
   assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_seraphim');
 
-  // 1. klikniecie DEV -> polowa celu, jeszcze nie odblokowuje cyber_ronin / reaper_ghost
+  // 1. klikniecie DEV -> polowa celu, jeszcze nie odblokowuje cyber_ronin
   advanceCostumeChallengesHalfwayForDev();
   assert.strictEqual(getChallengeStatusForItem('costume_cyber_ronin').current, 25);
   assert.strictEqual(isItemOwned('costume_cyber_ronin'), false);
@@ -206,28 +194,26 @@ console.log('--- TEST 5: ZESTAW SERAFINA (4w1: kostium SERAFIN + Skrzydla Serafi
   console.log('PASS');
 }
 
-console.log('--- TEST 6: ZESTAW CYBER-RONINA i ZESTAW ZNIWIARZA (pelne pakiety 4w1 + nowe skrzydla, aureole i buty) ---');
+console.log('--- TEST 6: ZESTAW CYBER-RONINA (pelny pakiet 4w1) i brak ZNIWIARZA w katalogu ---');
 {
   resetAll();
   const roninBundle = getShopBundleById('bundle_cyber_ronin');
-  const reaperBundle = getShopBundleById('bundle_reaper_ghost');
 
   assert.strictEqual(roninBundle?.name, 'ZESTAW CYBER-RONINA');
   assert.deepStrictEqual(roninBundle?.itemIds, ['costume_cyber_ronin', 'obsidian_cyber_wings', 'ronin_halo', 'ronin_boots']);
   assert.strictEqual(roninBundle?.pricePln, 59.99);
   assert.strictEqual(roninBundle?.regularPricePln, 79.96);
 
-  assert.strictEqual(reaperBundle?.name, 'ZESTAW ŻNIWIARZA');
-  assert.deepStrictEqual(reaperBundle?.itemIds, ['costume_reaper_ghost', 'reaper_wings', 'reaper_halo', 'reaper_boots']);
-  assert.strictEqual(reaperBundle?.pricePln, 63.99);
-  assert.strictEqual(reaperBundle?.regularPricePln, 84.96);
-
   assert.strictEqual(getShopItemById('obsidian_cyber_wings')?.name, 'SKRZYDŁA CYBER-RONINA');
   assert.strictEqual(getShopItemById('ronin_halo')?.name, 'AUREOLA CYBER-RONINA');
   assert.strictEqual(getShopItemById('ronin_boots')?.name, 'BUTY CYBER-RONINA');
-  assert.strictEqual(getShopItemById('reaper_wings')?.name, 'SKRZYDŁA ŻNIWIARZA');
-  assert.strictEqual(getShopItemById('reaper_halo')?.name, 'AUREOLA ŻNIWIARZA');
-  assert.strictEqual(getShopItemById('reaper_boots')?.name, 'BUTY ŻNIWIARZA');
+
+  // Zniwiarz i jego zestaw/przedmioty nie istnieja juz w katalogu
+  assert.strictEqual(getShopBundleById('bundle_reaper_ghost'), null);
+  assert.strictEqual(getShopItemById('costume_reaper_ghost'), null);
+  assert.strictEqual(getShopItemById('reaper_wings'), null);
+  assert.strictEqual(getShopItemById('reaper_halo'), null);
+  assert.strictEqual(getShopItemById('reaper_boots'), null);
 
   // Zakup i zalozenie ZESTAWU CYBER-RONINA
   const buyRonin = await requestPurchase('bundle_cyber_ronin');
@@ -238,16 +224,6 @@ console.log('--- TEST 6: ZESTAW CYBER-RONINA i ZESTAW ZNIWIARZA (pelne pakiety 4
   assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'obsidian_cyber_wings');
   assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'ronin_halo');
   assert.strictEqual(globalThis.window.player.customVisuals.bootsSkin, 'ronin_boots');
-
-  // Zakup i zalozenie ZESTAWU ZNIWIARZA
-  const buyReaper = await requestPurchase('bundle_reaper_ghost');
-  assert.strictEqual(buyReaper.ok, true);
-  assert.strictEqual(isItemOwned('bundle_reaper_ghost'), true);
-  syncShopCosmeticsToPlayer(globalThis.window.player);
-  assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_reaper_ghost');
-  assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'reaper_wings');
-  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'reaper_halo');
-  assert.strictEqual(globalThis.window.player.customVisuals.bootsSkin, 'reaper_boots');
   console.log('PASS');
 }
 

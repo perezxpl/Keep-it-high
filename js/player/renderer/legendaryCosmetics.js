@@ -30,25 +30,19 @@ export {
 const SPRITE_URLS = Object.freeze({
   angel_wings: './assets/shop/sprite_angel_wing.webp',
   obsidian_cyber_wings: './assets/shop/sprite_obsidian_wing.webp',
-  reaper_wings: './assets/shop/sprite_reaper_wing.webp',
   hermes_boots: './assets/shop/sprite_hermes_wing.webp',
   ronin_boots: './assets/shop/sprite_ronin_wing.webp',
-  reaper_boots: './assets/shop/sprite_reaper_boot_wing.webp',
   archangel_halo: './assets/shop/sprite_archangel_halo.webp',
-  ronin_halo: './assets/shop/sprite_ronin_halo.webp',
-  reaper_halo: './assets/shop/sprite_reaper_halo.webp'
+  ronin_halo: './assets/shop/sprite_ronin_halo.webp'
 });
 
 const spriteCache = {
   angel_wings: { img: null, darkCanvas: null, ready: false, loading: false },
   obsidian_cyber_wings: { img: null, darkCanvas: null, ready: false, loading: false },
-  reaper_wings: { img: null, darkCanvas: null, ready: false, loading: false },
   hermes_boots: { img: null, darkCanvas: null, ready: false, loading: false },
   ronin_boots: { img: null, darkCanvas: null, ready: false, loading: false },
-  reaper_boots: { img: null, darkCanvas: null, ready: false, loading: false },
   archangel_halo: { img: null, darkCanvas: null, ready: false, loading: false },
-  ronin_halo: { img: null, darkCanvas: null, ready: false, loading: false },
-  reaper_halo: { img: null, darkCanvas: null, ready: false, loading: false }
+  ronin_halo: { img: null, darkCanvas: null, ready: false, loading: false }
 };
 
 function buildDarkenedSpriteCopy(img, tintAlpha = 0.34) {
@@ -94,19 +88,16 @@ function getCosmeticSpriteEntry(key) {
 export function preloadLegendaryCosmeticSprites() {
   getCosmeticSpriteEntry('angel_wings');
   getCosmeticSpriteEntry('obsidian_cyber_wings');
-  getCosmeticSpriteEntry('reaper_wings');
   getCosmeticSpriteEntry('hermes_boots');
   getCosmeticSpriteEntry('ronin_boots');
-  getCosmeticSpriteEntry('reaper_boots');
   getCosmeticSpriteEntry('archangel_halo');
   getCosmeticSpriteEntry('ronin_halo');
-  getCosmeticSpriteEntry('reaper_halo');
 }
 
-const VALID_WING_SKINS = { angel_wings: true, obsidian_cyber_wings: true, reaper_wings: true };
-const VALID_BOOT_SKINS = { hermes_boots: true, ronin_boots: true, reaper_boots: true };
+const VALID_WING_SKINS = { angel_wings: true, obsidian_cyber_wings: true };
+const VALID_BOOT_SKINS = { hermes_boots: true, ronin_boots: true };
 const VALID_TRAILS = { phoenix_trail: true };
-const VALID_HEAD_SKINS = { archangel_halo: true, ronin_halo: true, reaper_halo: true };
+const VALID_HEAD_SKINS = { archangel_halo: true, ronin_halo: true };
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -178,7 +169,7 @@ export function hasArchangelHaloEquipped(p, v = null) {
 }
 
 /**
- * Rysuje lewitujaca legendarna aureole (Serafin / Cyber-Ronin / Zniwiarz) nad glowa / helmem operatora.
+ * Rysuje lewitujaca legendarna aureole (Serafin / Cyber-Ronin) nad glowa / helmem operatora.
  */
 export function drawArchangelHalo(ctx, p, v, hasHelmet = false) {
   if (!ctx || !p || p.isZombie) return;
@@ -187,7 +178,6 @@ export function drawArchangelHalo(ctx, p, v, hasHelmet = false) {
     ? v.headSkin
     : ((p.customVisuals && VALID_HEAD_SKINS[p.customVisuals.headSkin]) ? p.customVisuals.headSkin : 'archangel_halo');
   const isRonin = haloId === 'ronin_halo';
-  const isReaper = haloId === 'reaper_halo';
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
   const bobY = Math.sin(nowSec * 3.4 + ((p.x || 0) * 0.02)) * 1.15;
   const tilt = Math.sin(nowSec * 2.1) * 0.045;
@@ -200,7 +190,7 @@ export function drawArchangelHalo(ctx, p, v, hasHelmet = false) {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 0.28 + 0.10 * Math.sin(nowSec * 5.2);
-  ctx.strokeStyle = isRonin ? '#ff5c18' : (isReaper ? '#e8e4d8' : '#facc15');
+  ctx.strokeStyle = isRonin ? '#ff5c18' : '#facc15';
   ctx.lineWidth = 3.2;
   ctx.beginPath();
   ctx.ellipse(0, 0, 9.6, 3.6, 0, 0, Math.PI * 2);
@@ -219,13 +209,13 @@ export function drawArchangelHalo(ctx, p, v, hasHelmet = false) {
     ctx.ellipse(0, 0, 8.8, 3.1, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = isRonin ? '#2a3345' : (isReaper ? '#353f50' : '#f5c451');
+    ctx.strokeStyle = isRonin ? '#2a3345' : '#f5c451';
     ctx.lineWidth = 1.9;
     ctx.beginPath();
     ctx.ellipse(0, 0, 8.8, 3.1, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = isRonin ? '#ff8a00' : (isReaper ? '#e8e4d8' : '#fffbeb');
+    ctx.strokeStyle = isRonin ? '#ff8a00' : '#fffbeb';
     ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.ellipse(0, -0.3, 8.5, 2.7, 0, Math.PI * 1.08, Math.PI * 1.92);
@@ -242,7 +232,7 @@ export function drawArchangelHalo(ctx, p, v, hasHelmet = false) {
     ctx.globalAlpha = 0.72 + 0.25 * Math.sin(ang);
     ctx.fillStyle = isRonin
       ? ((i === 0) ? '#ffe082' : '#ff5c18')
-      : (isReaper ? ((i === 0) ? '#e8e4d8' : '#ff9e1b') : ((i === 0) ? '#fffbeb' : '#f5c451'));
+      : ((i === 0) ? '#fffbeb' : '#f5c451');
     ctx.beginPath();
     ctx.moveTo(sx, sy - s);
     ctx.lineTo(sx + s * 0.35, sy - s * 0.35);
@@ -319,8 +309,6 @@ function stepWingPhysics(p, skinId, nowMs) {
       for (let i = 0; i < 2; i++) {
         if (skinId === 'angel_wings') {
           spawnCosmeticParticle(orig.x + (Math.random() - 0.5) * 20, orig.y + 4, (Math.random() - 0.5) * 36, -12 - Math.random() * 18, 4.5 + Math.random() * 1.8, 0.72 + Math.random() * 0.3, (i === 0) ? '#F5C451' : '#FAF6EC', 'angel_feather', '#FFFFFF');
-        } else if (skinId === 'reaper_wings') {
-          spawnCosmeticParticle(orig.x + (Math.random() - 0.5) * 20, orig.y + 4, (Math.random() - 0.5) * 38, -12 - Math.random() * 18, 4.5 + Math.random() * 1.8, 0.70 + Math.random() * 0.3, '#1A1F28', 'reaper_feather', '#E8E4D8');
         } else {
           spawnCosmeticParticle(orig.x + (Math.random() - 0.5) * 20, orig.y + 4, (Math.random() - 0.5) * 44, -14 - Math.random() * 22, 3.6 + Math.random() * 1.8, 0.45 + Math.random() * 0.22, '#161B26', 'obsidian_shard', '#FF8A00');
         }
@@ -387,8 +375,6 @@ function stepWingPhysics(p, skinId, nowMs) {
       const orig = getWingWorldOrigin(p);
       if (skinId === 'angel_wings') {
         spawnCosmeticParticle(orig.x - fDir * 14, orig.y - 6, -fDir * 16 + (Math.random() - 0.5) * 20, 12 + Math.random() * 18, 4.4 + Math.random() * 1.8, 0.9 + Math.random() * 0.35, '#FAF6EC', 'angel_feather', '#FFFFFF');
-      } else if (skinId === 'reaper_wings') {
-        spawnCosmeticParticle(orig.x - fDir * 14, orig.y - 6, -fDir * 18 + (Math.random() - 0.5) * 20, 12 + Math.random() * 18, 4.4 + Math.random() * 1.8, 0.85 + Math.random() * 0.35, '#1A1F28', 'reaper_feather', '#E8E4D8');
       } else {
         spawnCosmeticParticle(orig.x - fDir * 14, orig.y - 4, -fDir * 20 + (Math.random() - 0.5) * 24, 14 + Math.random() * 20, 2.4 + Math.random() * 1.4, 0.45 + Math.random() * 0.2, '#FF8A00', 'obsidian_ember', '#FFFBEB');
       }
@@ -454,24 +440,6 @@ function drawWingThrustPlume(ctx, skinId, glowIntensity) {
     ctx.quadraticCurveTo(-24, -6, -10, 4);
     ctx.closePath();
     ctx.fill();
-  } else if (skinId === 'reaper_wings') {
-    ctx.globalAlpha = 0.26 * g;
-    ctx.fillStyle = '#CBD5E1';
-    ctx.beginPath();
-    ctx.moveTo(-5, -2);
-    ctx.quadraticCurveTo(-22, -14, -44, -24);
-    ctx.quadraticCurveTo(-30, 0, -14, 14);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.globalAlpha = 0.42 * g;
-    ctx.fillStyle = '#FF9E1B';
-    ctx.beginPath();
-    ctx.moveTo(-3, -1);
-    ctx.quadraticCurveTo(-18, -11, -34, -19);
-    ctx.quadraticCurveTo(-18, -3, -8, 6);
-    ctx.closePath();
-    ctx.fill();
   } else {
     ctx.globalAlpha = 0.52 * Math.min(1.1, g);
     ctx.fillStyle = '#FF5C18';
@@ -526,25 +494,6 @@ function drawProceduralWingFallback(ctx, skinId, isFront) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else if (skinId === 'reaper_wings') {
-    ctx.fillStyle = isFront ? '#1E2430' : '#10141C';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(-12, -18, -28, -32, -44, -32);
-    ctx.lineTo(-34, -12);
-    ctx.lineTo(-40, 0);
-    ctx.lineTo(-18, 16);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = isFront ? '#E8E4D8' : '#A6A195';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(-10, -16, -24, -28, -42, -32);
-    ctx.bezierCurveTo(-26, -20, -14, -10, -2, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
   } else {
     ctx.fillStyle = isFront ? '#242B3A' : '#131722';
     ctx.beginPath();
@@ -572,8 +521,6 @@ function drawSingleWingGraphic(ctx, skinId, isFront, glowIntensity) {
     const src = (!isFront && entry.darkCanvas) ? entry.darkCanvas : entry.img;
     if (skinId === 'angel_wings') {
       ctx.drawImage(src, -54 * 0.93, -50.4 * 0.74, 54, 50.4);
-    } else if (skinId === 'reaper_wings') {
-      ctx.drawImage(src, -41 * 0.94, -72 * 0.54, 41, 72);
     } else {
       ctx.drawImage(src, -51 * 0.92, -53.5 * 0.65, 51, 53.5);
     }
@@ -618,34 +565,6 @@ function drawWingSpineMount(ctx, skinId) {
     ctx.fill();
     ctx.fillStyle = '#FFF7D6';
     ctx.fillRect(-0.7, -1.6, 1.4, 3.4);
-  } else if (skinId === 'reaper_wings') {
-    ctx.fillStyle = '#1A1F28';
-    ctx.strokeStyle = '#0A0D12';
-    ctx.lineWidth = 0.95;
-    ctx.beginPath();
-    ctx.moveTo(0, -6.8);
-    ctx.lineTo(4.0, -3.2);
-    ctx.lineTo(3.4, 4.8);
-    ctx.lineTo(0, 7.8);
-    ctx.lineTo(-3.4, 4.8);
-    ctx.lineTo(-4.0, -3.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = '#C8C3B6';
-    ctx.lineWidth = 0.75;
-    ctx.stroke();
-
-    ctx.fillStyle = '#FF9E1B';
-    ctx.beginPath();
-    ctx.moveTo(0, -2.8);
-    ctx.lineTo(1.6, 0.2);
-    ctx.lineTo(0, 3.6);
-    ctx.lineTo(-1.6, 0.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#FFF0B8';
-    ctx.fillRect(-0.6, -1.0, 1.2, 2.2);
   } else {
     ctx.fillStyle = '#181D26';
     ctx.strokeStyle = '#0A0D12';
@@ -736,7 +655,6 @@ export function drawHermesAnkleWings(ctx, v, isFrontLeg = true) {
   const bootSkin = v && v.bootsSkin;
   if (!ctx || !bootSkin || !VALID_BOOT_SKINS[bootSkin]) return;
   const isRonin = bootSkin === 'ronin_boots';
-  const isReaper = bootSkin === 'reaper_boots';
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
   const isDash = !!v.bootsDashing;
   const isCharge = !!v.bootsCharging;
@@ -750,7 +668,7 @@ export function drawHermesAnkleWings(ctx, v, isFrontLeg = true) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = isDash ? 0.72 : 0.45;
-    ctx.fillStyle = isRonin ? '#FF4500' : (isReaper ? '#94A3B8' : '#FF8A00');
+    ctx.fillStyle = isRonin ? '#FF4500' : '#FF8A00';
     ctx.beginPath();
     ctx.moveTo(-2, 0.2);
     ctx.lineTo(-2 - len, -2.6);
@@ -759,7 +677,7 @@ export function drawHermesAnkleWings(ctx, v, isFrontLeg = true) {
     ctx.fill();
 
     ctx.globalAlpha = isDash ? 0.85 : 0.6;
-    ctx.fillStyle = isRonin ? '#FF8A00' : (isReaper ? '#FF9E1B' : '#FACC15');
+    ctx.fillStyle = isRonin ? '#FF8A00' : '#FACC15';
     ctx.beginPath();
     ctx.moveTo(-2, 0.4);
     ctx.lineTo(-2 - len * 0.82, -1.0);
@@ -787,7 +705,7 @@ export function drawHermesAnkleWings(ctx, v, isFrontLeg = true) {
     ctx.lineWidth = 0.8;
     ctx.fillStyle = isRonin
       ? (isFrontLeg ? '#FF8A00' : '#B84A0A')
-      : (isReaper ? (isFrontLeg ? '#E8E4D8' : '#9E998D') : (isFrontLeg ? '#F5C451' : '#C58F1A'));
+      : (isFrontLeg ? '#F5C451' : '#C58F1A');
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.bezierCurveTo(-5, -4, -11, -7, -16, -6);

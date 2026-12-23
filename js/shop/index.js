@@ -51,7 +51,6 @@ import {
   getChallengeStatusForItem,
   recordCostumeMatchWin,
   recordCostumeMeleeKill,
-  recordCostumeJuggernautCall,
   advanceCostumeChallengesHalfwayForDev,
   resetCostumeChallenges
 } from './challenges.js';
@@ -176,7 +175,6 @@ export {
   getChallengeStatusForItem,
   recordCostumeMatchWin,
   recordCostumeMeleeKill,
-  recordCostumeJuggernautCall,
   advanceCostumeChallengesHalfwayForDev,
   resetCostumeChallenges,
   registerPaymentAdapter,

@@ -1,7 +1,7 @@
 // =========================================================================
 // JS/SHOP/UI.JS - SKLEP LEGENDARNY, KOSTIUMY, ZESTAWY I ZYWA PRZYMIERZALNIA
-// Obsluguje pojedyncze przedmioty, 3 Legendarne Kostiumy (wyzwania + zakup),
-// Zestaw Serafina (1-click equip) oraz Aureole Serafina.
+// Obsluguje pojedyncze przedmioty, Legendarne Kostiumy (wyzwania + zakup),
+// Zestaw Serafina (1-click equip) oraz Zestaw Cyber-Ronina.
 // ZERO emotikonow, ZERO backdrop-filter, ZERO ciezkich cieni
 // =========================================================================
 
@@ -53,7 +53,7 @@ for (let i = 0; i < 22; i++) {
   });
 }
 
-// Wielowarstwowe ikony inline SVG dla 3 legendarnych kostiumow (bez <defs> ID)
+// Wielowarstwowe ikony inline SVG dla legendarnych kostiumow (bez <defs> ID)
 const COSTUME_SVG_ICONS = Object.freeze({
   costume_seraphim: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
@@ -103,35 +103,6 @@ const COSTUME_SVG_ICONS = Object.freeze({
       <path d="M45 53 L64 50 L83 53 L79 69 L64 75 L49 69 Z" fill="#2A3242"/>
       <path d="M50 58 L56 64 L60 58 L64 65 L68 58 L72 64 L78 58 L75 68 L64 72 L53 68 Z" fill="#D6D1C4"/>
       <path d="M54 64 L58 58 L61 65 L64 59 L67 65 L70 58 L74 64" stroke="#0A0D12" stroke-width="1.6" fill="none"/>
-    </g>
-  </svg>`,
-
-  costume_reaper_ghost: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
-      <path d="M18 114 L29 80 L48 72 L80 72 L99 80 L110 114 Z" fill="#1A1F28"/>
-      <path d="M36 74 L48 64 L80 64 L92 74 L84 86 L44 86 Z" fill="#272F3E"/>
-      <path d="M44 84 L84 84 L80 114 L48 114 Z" fill="#353F50"/>
-      <path d="M49 74 L57 74 L55 114 L47 114 Z" fill="#7D889B"/>
-      <path d="M71 74 L79 74 L81 114 L73 114 Z" fill="#7D889B"/>
-      <rect x="52" y="94" width="24" height="14" rx="1" fill="#222936"/>
-      <path d="M35 66 C34 32 45 14 64 14 C83 14 94 32 93 66 L85 78 L64 82 L43 78 Z" fill="#1A1F28"/>
-      <path d="M40 42 C41 24 50 18 64 18 C78 18 87 24 88 42 L84 48 L44 48 Z" fill="#2A3240"/>
-      <path d="M44 46 L84 46 L82 64 L74 74 L64 78 L54 74 L46 64 Z" fill="#E8E4D8"/>
-      <path d="M64 46 L84 46 L82 64 L74 74 L64 78 Z" fill="#CFCAC0"/>
-      <path d="M49 52 L60 54 L58 61 L50 59 Z" fill="#0B0E14"/>
-      <path d="M79 52 L68 54 L70 61 L78 59 Z" fill="#0B0E14"/>
-      <path d="M64 59 L67 65 L61 65 Z" fill="#0B0E14"/>
-      <path d="M55 69 L73 69 M57 67 L57 74 M61 67 L61 75 M67 67 L67 75 M71 67 L71 74" stroke="#0B0E14" stroke-width="1.8"/>
-      <rect x="39" y="29" width="50" height="14" rx="3" fill="#232B38"/>
-      <circle cx="48" cy="36" r="6" fill="#12161E"/>
-      <circle cx="64" cy="34" r="6.5" fill="#12161E"/>
-      <circle cx="80" cy="36" r="6" fill="#12161E"/>
-      <circle cx="48" cy="36" r="3.4" fill="#FF9E1B" stroke="none"/>
-      <circle cx="64" cy="34" r="3.8" fill="#FF9E1B" stroke="none"/>
-      <circle cx="80" cy="36" r="3.4" fill="#FF9E1B" stroke="none"/>
-      <circle cx="47.5" cy="35.3" r="1.4" fill="#FFF0B8" stroke="none"/>
-      <circle cx="63.5" cy="33.2" r="1.6" fill="#FFF0B8" stroke="none"/>
-      <circle cx="79.5" cy="35.3" r="1.4" fill="#FFF0B8" stroke="none"/>
     </g>
   </svg>`
 });
@@ -238,7 +209,6 @@ function ensurePreviewDummy() {
 function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH, scale, nowSec) {
   const isAngel = activeCos.jetpackSkin === 'angel_wings';
   const isObsidian = activeCos.jetpackSkin === 'obsidian_cyber_wings';
-  const isReaper = activeCos.jetpackSkin === 'reaper_wings';
   const isPhoenix = activeCos.trailEffect === 'phoenix_trail';
   const bootSkin = activeCos.bootsSkin || null;
   const isHermes = !!bootSkin;
@@ -299,12 +269,12 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
         ctx.fill();
       }
     }
-  } else if ((isAngel || isObsidian || isReaper) && !isCostume) {
+  } else if ((isAngel || isObsidian) && !isCostume) {
     const ringP = (nowSec * 1.15) % 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = (1 - ringP) * 0.45;
-    ctx.strokeStyle = isAngel ? '#f5c451' : (isReaper ? '#e8e4d8' : '#ff5c18');
+    ctx.strokeStyle = isAngel ? '#f5c451' : '#ff5c18';
     ctx.lineWidth = 1.8 - ringP * 1.0;
     ctx.beginPath();
     ctx.ellipse(pivotX - 10, floorY - 6, (22 + ringP * 38) * Math.min(1.25, scale * 0.65), 5 + ringP * 5, 0, 0, Math.PI * 2);
@@ -319,7 +289,7 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
       const ey = floorY - cssH * (0.14 + (1 - p) * 0.58);
       const fade = Math.sin(p * Math.PI);
 
-      if (isAngel || isReaper) {
+      if (isAngel) {
         if (i % 2 === 0) {
           ctx.globalCompositeOperation = 'source-over';
           ctx.globalAlpha = fade * 0.92;
@@ -327,10 +297,8 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
           ctx.translate(ex, ey);
           ctx.rotate(Math.sin(nowSec * 5.2 + i) * 0.65);
           const sz = e.size * 1.1;
-          ctx.fillStyle = isReaper
-            ? ((i % 4 === 0) ? '#334155' : '#1a1f28')
-            : ((i % 4 === 0) ? '#f5c451' : '#faf6ec');
-          ctx.strokeStyle = isReaper ? '#e8e4d8' : '#222733';
+          ctx.fillStyle = (i % 4 === 0) ? '#f5c451' : '#faf6ec';
+          ctx.strokeStyle = '#222733';
           ctx.lineWidth = 0.6;
           ctx.beginPath();
           ctx.moveTo(-sz * 1.35, 0.2);
@@ -344,10 +312,8 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
           ctx.globalCompositeOperation = 'lighter';
           const twinkle = 0.65 + 0.35 * Math.sin(nowSec * 14 + i);
           const sz = e.size * 0.82 * twinkle;
-          ctx.globalAlpha = fade * (isReaper ? 0.78 : 0.9);
-          ctx.fillStyle = isReaper
-            ? ((i % 3 === 0) ? '#ff9e1b' : '#e8e4d8')
-            : ((i % 3 === 0) ? '#fffbeb' : '#f5c451');
+          ctx.globalAlpha = fade * 0.9;
+          ctx.fillStyle = (i % 3 === 0) ? '#fffbeb' : '#f5c451';
           ctx.beginPath();
           ctx.moveTo(ex, ey - sz * 1.4);
           ctx.lineTo(ex + sz * 0.35, ey - sz * 0.35);
@@ -400,8 +366,8 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
       }
     }
   } else if (isHermes && !isCostume) {
-    const streakA = bootSkin === 'ronin_boots' ? '#ff5c18' : (bootSkin === 'reaper_boots' ? '#e8e4d8' : '#f5c451');
-    const streakB = bootSkin === 'ronin_boots' ? '#ff9d2e' : (bootSkin === 'reaper_boots' ? '#ff9e1b' : '#fff3c4');
+    const streakA = bootSkin === 'ronin_boots' ? '#ff5c18' : '#f5c451';
+    const streakB = bootSkin === 'ronin_boots' ? '#ff9d2e' : '#fff3c4';
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 6; i++) {
       const p = (nowSec * 1.8 + i * 0.17) % 1;

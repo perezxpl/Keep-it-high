@@ -36,22 +36,13 @@ export const COSTUME_CHALLENGES = Object.freeze([
     title: '50 eliminacji bronią białą lub Tomahawkiem w uczciwych meczach',
     shortDesc: 'BROŃ BIAŁA / TOMAHAWK',
     unitLabel: 'ELIMINACJI'
-  }),
-  Object.freeze({
-    id: 'reaper_juggernaut',
-    itemId: 'costume_reaper_ghost',
-    target: 5,
-    title: 'Wezwij serię JUGGERNAUT 5 razy w uczciwych meczach',
-    shortDesc: 'SERIA JUGGERNAUT',
-    unitLabel: 'WEZWAŃ JUGGERNAUTA'
   })
 ]);
 
 function createEmptyProgress() {
   return {
     seraphim_wins: 0,
-    ronin_melee: 0,
-    reaper_juggernaut: 0
+    ronin_melee: 0
   };
 }
 
@@ -267,17 +258,7 @@ export function recordCostumeMeleeKill(weaponId, victim = null, matchContext = n
 }
 
 /**
- * Zlicza wezwanie serii JUGGERNAUT w uczciwym meczu (wyzwanie ZNIWIARZ: 5 wezwan).
- */
-export function recordCostumeJuggernautCall(matchContext = null, storageOverride = null) {
-  if (!isFairChallengeContext(matchContext, { requireOtherHuman: false })) {
-    return { updated: false, unlocked: false, reason: 'UNFAIR_MATCH' };
-  }
-  return incrementChallengeProgress('reaper_juggernaut', 1, storageOverride);
-}
-
-/**
- * Narzedzie DEV: podbija postep wszystkich 3 wyzwan o polowe celu,
+ * Narzedzie DEV: podbija postep wszystkich wyzwan o polowe celu,
  * aby mozna bylo przetestowac pasek postepu oraz odblokowanie wyzwaniem w 2 klikniecia.
  */
 export function advanceCostumeChallengesHalfwayForDev(storageOverride = null) {
@@ -297,3 +278,4 @@ export function resetCostumeChallenges(storageOverride = null) {
   saveCostumeChallenges(storageOverride);
   return costumeChallengeState;
 }
+
