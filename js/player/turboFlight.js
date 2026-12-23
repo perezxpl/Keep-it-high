@@ -43,14 +43,124 @@ export const TURBO_FLIGHT_CONFIG = Object.freeze({
   ANGLE_SMOOTH_RATE: 0.26,
   ANGLE_EXIT_DECAY: 0.22,
   MAX_DIVE_DOWN_ANGLE_RAD: 168 * DEG_TO_RAD,
+  // Critically damped second-order angular spring-damper (zeta ~ 0.90-0.92)
+  SPRING_ACTIVE_K: 0.145,
+  SPRING_ACTIVE_DAMP: 0.685,
+  SPRING_ACTIVE_MAX_VEL: 0.25,
+  SPRING_EXIT_K: 0.055,
+  SPRING_EXIT_DAMP: 0.432,
+  SPRING_EXIT_MAX_VEL: 0.22,
+  EXIT_VX_LEAN_FACTOR: 0.025,
+  EXIT_VX_LEAN_MAX: 0.22,
+  EXIT_VX_LEAN_FADE_FRAMES: 18,
+  // Soft aerodynamic momentum arc in sharp high-speed turns
+  TURN_ARC_MIN_SPEED: 6.0,
+  TURN_ARC_DOT_THRESHOLD: 0.50,
+  TURN_ARC_PAR_RATE: 0.24,
+  TURN_ARC_LAT_RATE: 0.17,
+  ACCEL_SMOOTH_RATE: 0.34,
+  ACCEL_MAX_CLAMP: 6.0,
   TURBO_PARTICLE_COLORS: Object.freeze(['#ffffff', '#7ef9ff', '#00b7ff', '#38bdf8'])
 });
 
-function lerpShortestAngle(cur, target, t) {
+function computeShortestFlightDelta(cur, target, vy = 0) {
+  // For horizontal / upward reversals across opposite sides (e.g. +90 deg -> -90 deg),
+  // always route smoothly through upright vertical (0 deg) rather than flipping upside-down
+  if (cur * target < 0 && (Math.abs(cur) + Math.abs(target)) <= 3.46 && vy < 4.0) {
+    return target - cur;
+  }
   let diff = (target - cur) % (Math.PI * 2);
   if (diff > Math.PI) diff -= Math.PI * 2;
   else if (diff < -Math.PI) diff += Math.PI * 2;
-  return cur + diff * t;
+  return diff;
+}
+
+function wrapAnglePi(ang) {
+  let a = ang % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  else if (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function stepFlightKinematicsTelemetry(p, effectiveVy, dtScale = 1) {
+  if (!p) return;
+  const vx = Number.isFinite(p.vx) ? p.vx : 0;
+  const vy = Number.isFinite(effectiveVy) ? effectiveVy : (Number.isFinite(p.vy) ? p.vy : 0);
+
+  if (p.onGround || p.isDead || p.isRolling) {
+    p._flightAccelX = 0;
+    p._flightAccelY = 0;
+    p._prevFlightVx = vx;
+    p._prevFlightVy = vy;
+    return;
+  }
+
+  const scale = (typeof dtScale === 'number' && Number.isFinite(dtScale) && dtScale > 0) ? dtScale : 1;
+  const hasPrev = (typeof p._prevFlightVx === 'number' && Number.isFinite(p._prevFlightVx) &&
+                   typeof p._prevFlightVy === 'number' && Number.isFinite(p._prevFlightVy));
+  const rawAx = hasPrev ? Math.max(-TURBO_FLIGHT_CONFIG.ACCEL_MAX_CLAMP, Math.min(TURBO_FLIGHT_CONFIG.ACCEL_MAX_CLAMP, (vx - p._prevFlightVx) / scale)) : 0;
+  const rawAy = hasPrev ? Math.max(-TURBO_FLIGHT_CONFIG.ACCEL_MAX_CLAMP, Math.min(TURBO_FLIGHT_CONFIG.ACCEL_MAX_CLAMP, (vy - p._prevFlightVy) / scale)) : 0;
+
+  const smooth = Math.min(1, TURBO_FLIGHT_CONFIG.ACCEL_SMOOTH_RATE * scale);
+  const prevAx = (typeof p._flightAccelX === 'number' && Number.isFinite(p._flightAccelX)) ? p._flightAccelX : 0;
+  const prevAy = (typeof p._flightAccelY === 'number' && Number.isFinite(p._flightAccelY)) ? p._flightAccelY : 0;
+  p._flightAccelX = prevAx + (rawAx - prevAx) * smooth;
+  p._flightAccelY = prevAy + (rawAy - prevAy) * smooth;
+  p._prevFlightVx = vx;
+  p._prevFlightVy = vy;
+}
+
+export function stepTurboBodySpring(p, targetAngle, isActive, dtScale = 1, vyHint = 0) {
+  if (!p) return 0;
+  const scale = (typeof dtScale === 'number' && Number.isFinite(dtScale) && dtScale > 0) ? Math.min(2.0, dtScale) : 1;
+  const curAng = (typeof p.turboBodyAngle === 'number' && Number.isFinite(p.turboBodyAngle))
+    ? p.turboBodyAngle
+    : ((typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) ? p.turboFlightAngle : 0);
+  const curVel = (typeof p.turboBodyAngVel === 'number' && Number.isFinite(p.turboBodyAngVel))
+    ? p.turboBodyAngVel
+    : 0;
+  const target = Number.isFinite(targetAngle) ? targetAngle : 0;
+
+  if (!isActive && Math.abs(curAng) <= 0.005 && Math.abs(curVel) <= 0.005 && Math.abs(target) <= 0.005) {
+    p.turboBodyAngle = 0;
+    p.turboBodyAngVel = 0;
+    p.turboFlightAngle = 0;
+    return 0;
+  }
+
+  const k = isActive ? TURBO_FLIGHT_CONFIG.SPRING_ACTIVE_K : TURBO_FLIGHT_CONFIG.SPRING_EXIT_K;
+  const damp = isActive ? TURBO_FLIGHT_CONFIG.SPRING_ACTIVE_DAMP : TURBO_FLIGHT_CONFIG.SPRING_EXIT_DAMP;
+  const maxVel = isActive ? TURBO_FLIGHT_CONFIG.SPRING_ACTIVE_MAX_VEL : TURBO_FLIGHT_CONFIG.SPRING_EXIT_MAX_VEL;
+
+  const delta = computeShortestFlightDelta(curAng, target, vyHint);
+  const acc = delta * k - curVel * damp;
+  let nextVel = curVel + acc * scale;
+  if (nextVel > maxVel) nextVel = maxVel;
+  else if (nextVel < -maxVel) nextVel = -maxVel;
+
+  let nextAng = wrapAnglePi(curAng + nextVel * scale);
+  if (!isActive && Math.abs(nextAng) <= 0.005 && Math.abs(nextVel) <= 0.005 && Math.abs(target) <= 0.005) {
+    nextAng = 0;
+    nextVel = 0;
+  }
+
+  p.turboBodyAngle = nextAng;
+  p.turboBodyAngVel = nextVel;
+  p.turboFlightAngle = nextAng;
+  return nextAng;
+}
+
+function computeExitTargetBodyAngle(p) {
+  const vx = Number.isFinite(p.vx) ? p.vx : 0;
+  const rawLean = Math.max(
+    -TURBO_FLIGHT_CONFIG.EXIT_VX_LEAN_MAX,
+    Math.min(TURBO_FLIGHT_CONFIG.EXIT_VX_LEAN_MAX, vx * TURBO_FLIGHT_CONFIG.EXIT_VX_LEAN_FACTOR)
+  );
+  const relFrames = (typeof p.turboReleaseFrames === 'number' && Number.isFinite(p.turboReleaseFrames))
+    ? p.turboReleaseFrames
+    : 0;
+  const carry = Math.max(0, 1 - relFrames / TURBO_FLIGHT_CONFIG.EXIT_VX_LEAN_FADE_FRAMES);
+  return rawLean * carry;
 }
 
 export function getMaxJetFuel(p) {
@@ -82,6 +192,9 @@ export function computeTargetTurboFlightAngle(flightX, flightY, facing = 1) {
 
 export function resolveTurboFlightAngle(p) {
   if (!p || p.isRolling || p.isDead) return 0;
+  if (typeof p.turboBodyAngle === 'number' && Number.isFinite(p.turboBodyAngle)) {
+    return p.turboBodyAngle;
+  }
   if (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
     return p.turboFlightAngle;
   }
@@ -94,7 +207,10 @@ export function resolveTurboFlightAngle(p) {
 }
 
 export function getTurboBodyRotation(p) {
-  if (!p || p.isRolling || p.isDead || p.isProne) return 0;
+  if (!p || p.isRolling || p.isDead || p.isProne || p.onGround) return 0;
+  if (typeof p.turboBodyAngle === 'number' && Number.isFinite(p.turboBodyAngle)) {
+    return Math.abs(p.turboBodyAngle) > 0.002 ? p.turboBodyAngle : 0;
+  }
   const tInt = (typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
     ? Math.min(1, p.turboIntensity)
     : 0;
@@ -111,8 +227,15 @@ export function resetTurboFlightState(p) {
   p.turboIgnitionTimer = 0;
   p.turboIgnitionCooldown = 0;
   p.turboFlightAngle = 0;
+  p.turboBodyAngle = 0;
+  p.turboBodyAngVel = 0;
+  p.turboReleaseFrames = 0;
   p.turboDirX = 0;
   p.turboDirY = -1;
+  p._flightAccelX = 0;
+  p._flightAccelY = 0;
+  p._turboLegWhip = 0;
+  p._turboSteppedThisFrame = false;
 }
 
 export function canUseTurboFlight(p) {
@@ -169,6 +292,13 @@ export function syncTurboFlightLifecycle(p, dtScale = 1) {
 
   if (p.isDead || p.isAcidDying || (p.acidDeath && p.acidDeath.active) || p.isRolling || p.onGround) {
     resetTurboFlightState(p);
+    stepFlightKinematicsTelemetry(p, p.vy || 0, scale);
+    return;
+  }
+
+  // Prevent double-stepping spring/decay within the same frame when updatePlayerTurboFlight already ran
+  if (p._turboSteppedThisFrame) {
+    p._turboSteppedThisFrame = false;
     return;
   }
 
@@ -176,15 +306,24 @@ export function syncTurboFlightLifecycle(p, dtScale = 1) {
     p.turboIgnitionCooldown = Math.max(0, p.turboIgnitionCooldown - scale);
   }
 
-  if (!p.isTurboFlying && (p.turboIntensity || 0) > 0) {
-    const next = Math.max(0, (p.turboIntensity || 0) - TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_DOWN * scale);
-    p.turboIntensity = next < 0.005 ? 0 : next;
-    if (p.turboIntensity === 0) {
+  if (!p.isTurboFlying) {
+    if ((p.turboIntensity || 0) > 0) {
+      const next = Math.max(0, (p.turboIntensity || 0) - TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_DOWN * scale);
+      p.turboIntensity = next < 0.005 ? 0 : next;
+    }
+    const curAng = (typeof p.turboBodyAngle === 'number' && Number.isFinite(p.turboBodyAngle)) ? p.turboBodyAngle : 0;
+    const curVel = (typeof p.turboBodyAngVel === 'number' && Number.isFinite(p.turboBodyAngVel)) ? p.turboBodyAngVel : 0;
+    if (Math.abs(curAng) > 0.005 || Math.abs(curVel) > 0.005) {
+      p.turboReleaseFrames = (p.turboReleaseFrames || 0) + scale;
+      stepTurboBodySpring(p, computeExitTargetBodyAngle(p), false, scale, p.vy || 0);
+    } else {
+      p.turboBodyAngle = 0;
+      p.turboBodyAngVel = 0;
       p.turboFlightAngle = 0;
-    } else if (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
-      p.turboFlightAngle = lerpShortestAngle(p.turboFlightAngle, 0, Math.min(1, TURBO_FLIGHT_CONFIG.ANGLE_EXIT_DECAY * scale));
     }
   }
+
+  stepFlightKinematicsTelemetry(p, p.vy || 0, scale);
 }
 
 export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
@@ -201,6 +340,8 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
 
   if (p.isDead || p.isAcidDying || (p.acidDeath && p.acidDeath.active) || p.isRolling || p.onGround) {
     resetTurboFlightState(p);
+    stepFlightKinematicsTelemetry(p, p.vy || 0, scale);
+    p._turboSteppedThisFrame = true;
     return false;
   }
 
@@ -212,18 +353,26 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
 
   if (!turboHoldActive || !canUseTurboFlight(p) || !hasFuel) {
     p.isTurboFlying = false;
+    if ((p.turboIgnitionCooldown || 0) > 0) {
+      p.turboIgnitionCooldown = Math.max(0, p.turboIgnitionCooldown - scale);
+    }
     const prevInt = (typeof p.turboIntensity === 'number' && Number.isFinite(p.turboIntensity)) ? p.turboIntensity : 0;
     if (prevInt > 0) {
       const next = Math.max(0, prevInt - TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_DOWN * scale);
       p.turboIntensity = next < 0.005 ? 0 : next;
-      if (p.turboIntensity === 0) {
-        p.turboFlightAngle = 0;
-      } else if (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
-        p.turboFlightAngle = lerpShortestAngle(p.turboFlightAngle, 0, Math.min(1, TURBO_FLIGHT_CONFIG.ANGLE_EXIT_DECAY * scale));
-      }
+    }
+    const curAng = (typeof p.turboBodyAngle === 'number' && Number.isFinite(p.turboBodyAngle)) ? p.turboBodyAngle : 0;
+    const curVel = (typeof p.turboBodyAngVel === 'number' && Number.isFinite(p.turboBodyAngVel)) ? p.turboBodyAngVel : 0;
+    if (Math.abs(curAng) > 0.005 || Math.abs(curVel) > 0.005) {
+      p.turboReleaseFrames = (p.turboReleaseFrames || 0) + scale;
+      stepTurboBodySpring(p, computeExitTargetBodyAngle(p), false, scale, p.vy || 0);
     } else {
+      p.turboBodyAngle = 0;
+      p.turboBodyAngVel = 0;
       p.turboFlightAngle = 0;
     }
+    stepFlightKinematicsTelemetry(p, p.vy || 0, scale);
+    p._turboSteppedThisFrame = true;
     return false;
   }
 
@@ -236,6 +385,7 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   p.isShooting = false;
   p.jetpackPower = 1.3;
   p.jetpackUsedInAir = true;
+  p.turboReleaseFrames = 0;
   const prevInt = (typeof p.turboIntensity === 'number' && Number.isFinite(p.turboIntensity)) ? p.turboIntensity : 0;
   p.turboIntensity = Math.min(1, prevInt + TURBO_FLIGHT_CONFIG.INTENSITY_RAMP_UP * scale);
 
@@ -352,6 +502,7 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
 
     const curSpeed = Math.hypot(p.vx, p.vy);
     const velDot = p.vx * dirX + p.vy * dirY;
+    const velDirDot = curSpeed > 0.001 ? (velDot / curSpeed) : 1;
     const isCounter = curSpeed > 1.2 && velDot < 0;
     rf.isBraking = isCounter;
 
@@ -362,17 +513,47 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
       : (TURBO_FLIGHT_CONFIG.ACCEL_LERP_RATE + (TURBO_FLIGHT_CONFIG.DIVE_ACCEL_LERP_RATE - TURBO_FLIGHT_CONFIG.ACCEL_LERP_RATE) * Math.max(0, dirY));
     const lerpRateY = isDiving ? Math.min(1, diveBaseRate * ignLerpBoost * scale) : lerpRate;
 
-    p.vx += (targetVx - p.vx) * lerpRate;
-    if (dirY > TURBO_FLIGHT_CONFIG.DIVE_NO_BRAKE_DIR_Y && p.vy > targetVy) {
-      // Never brake an existing fast fall upward when diving; keep momentum and accelerate toward TURBO_MAX_DIVE_VY
-      nextVy = p.vy;
+    const isSharpTurnArc = curSpeed > TURBO_FLIGHT_CONFIG.TURN_ARC_MIN_SPEED &&
+      velDirDot < TURBO_FLIGHT_CONFIG.TURN_ARC_DOT_THRESHOLD &&
+      !(dirY > TURBO_FLIGHT_CONFIG.DIVE_NO_BRAKE_DIR_Y && p.vy > targetVy);
+
+    if (isSharpTurnArc) {
+      // Soft aerodynamic momentum arc: decompose into longitudinal thrust + gentle lateral damping
+      const turnSharpness = Math.min(1, (TURBO_FLIGHT_CONFIG.TURN_ARC_DOT_THRESHOLD - velDirDot) / 1.5);
+      const vPar = velDot;
+      const vtPar = targetVx * dirX + targetVy * dirY;
+      const vLatX = p.vx - vPar * dirX;
+      const vLatY = p.vy - vPar * dirY;
+      const vtLatX = targetVx - vtPar * dirX;
+      const vtLatY = targetVy - vtPar * dirY;
+
+      const parRate = Math.min(1, (lerpRate + (TURBO_FLIGHT_CONFIG.TURN_ARC_PAR_RATE - lerpRate) * turnSharpness) * scale);
+      const latRate = Math.min(1, (lerpRate + (TURBO_FLIGHT_CONFIG.TURN_ARC_LAT_RATE - lerpRate) * turnSharpness) * scale);
+      const newPar = vPar + (vtPar - vPar) * parRate;
+      const newLatX = vLatX + (vtLatX - vLatX) * latRate;
+      const newLatY = vLatY + (vtLatY - vLatY) * latRate;
+
+      p.vx = newPar * dirX + newLatX;
+      nextVy = newPar * dirY + newLatY;
     } else {
-      nextVy = p.vy + (targetVy - p.vy) * lerpRateY;
+      p.vx += (targetVx - p.vx) * lerpRate;
+      if (dirY > TURBO_FLIGHT_CONFIG.DIVE_NO_BRAKE_DIR_Y && p.vy > targetVy) {
+        // Never brake an existing fast fall upward when diving; keep momentum and accelerate toward TURBO_MAX_DIVE_VY
+        nextVy = p.vy;
+      } else {
+        nextVy = p.vy + (targetVy - p.vy) * lerpRateY;
+      }
     }
 
-    // Auto-orient character along horizontal flight direction (no backwards Iron Man flight)
-    if (dirX > 0.15) p.facing = 1;
-    else if (dirX < -0.15) p.facing = -1;
+    // Smooth auto-facing: flip cleanly as the body passes upright vertical during wide turnarounds
+    const curBodyAng = (typeof p.turboBodyAngle === 'number' && Number.isFinite(p.turboBodyAngle)) ? p.turboBodyAngle : 0;
+    if (Math.abs(curBodyAng) > 0.22 && Math.abs(curBodyAng) < 2.65) {
+      p.facing = curBodyAng > 0 ? 1 : -1;
+    } else if (dirX > 0.15) {
+      p.facing = 1;
+    } else if (dirX < -0.15) {
+      p.facing = -1;
+    }
   } else {
     // Neutral stick/keys: clean upward climb while gently damping horizontal drift
     rf.isBraking = false;
@@ -411,26 +592,28 @@ export function updatePlayerTurboFlight(p, input = {}, dtScale = 1) {
   p.turboDirX = dirX;
   p.turboDirY = dirY;
 
-  // Smooth full-body Iron Man orientation angle (0 = straight up, +PI/2 = right, -PI/2 = left)
+  // Critically damped spring-damper Iron Man orientation driven by real flight momentum (vx, postGravVy)
   const postSpeed = Math.hypot(p.vx, postGravVy);
   let aimAngleX = dirX;
   let aimAngleY = dirY;
   if (postSpeed > 0.5) {
-    const velWeight = Math.min(1, postSpeed / 5.5);
+    const velWeight = Math.min(1, postSpeed / 4.8);
     const vnx = p.vx / postSpeed;
     const vny = postGravVy / postSpeed;
     aimAngleX = dirX * (1 - velWeight) + vnx * velWeight;
     aimAngleY = dirY * (1 - velWeight) + vny * velWeight;
   }
   const targetFlightAngle = computeTargetTurboFlightAngle(aimAngleX, aimAngleY, p.facing || 1);
-  const curFlightAngle = (typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle))
-    ? p.turboFlightAngle
-    : 0;
-  p.turboFlightAngle = lerpShortestAngle(
-    curFlightAngle,
-    targetFlightAngle,
-    Math.min(1, TURBO_FLIGHT_CONFIG.ANGLE_SMOOTH_RATE * scale)
-  );
+  stepTurboBodySpring(p, targetFlightAngle, true, scale, postGravVy);
+
+  // Sync facing right after body spring crosses vertical
+  if (Math.abs(p.turboBodyAngle) > 0.22 && Math.abs(p.turboBodyAngle) < 2.65) {
+    p.facing = p.turboBodyAngle > 0 ? 1 : -1;
+  }
+
+  // Record smoothed flight acceleration for secondary leg/torso motion (zero allocations)
+  stepFlightKinematicsTelemetry(p, postGravVy, scale);
+  p._turboSteppedThisFrame = true;
 
   // Subtle rear nozzle gimbal staying well clear of legs (clamped in equipment.js)
   rf.nozzleAngleOffset += (0 - rf.nozzleAngleOffset) * Math.min(1, 0.25 * scale);

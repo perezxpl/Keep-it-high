@@ -7,6 +7,7 @@ import { getBlendedFootTrajectory } from '../locomotion.js';
 import { getSpartanKickTargets, getProneIKTargets } from '../actions.js';
 import { getRollPoseTransform } from '../roll.js';
 import { getRagdollRenderPose } from '../death.js';
+import { getTurboBodyRotation } from '../turboFlight.js';
 import { getWeaponHoldTransform } from '../../weapons.js';
 
 // Statyczne bufory zwracane synchronicznie bez alokacji w petli 60 FPS
@@ -365,6 +366,9 @@ export function resolveBasePoseTargets(
       }
     } else {
       const vyVal = (typeof p.vy === 'number' && p.vy < 90) ? p.vy : 1.0;
+      const vxVal = Number.isFinite(p.vx) ? p.vx : 0;
+      const axVal = Number.isFinite(p._flightAccelX) ? p._flightAccelX : 0;
+      const ayVal = Number.isFinite(p._flightAccelY) ? p._flightAccelY : 0;
       const rawRise = Math.max(0, Math.min(1, (-vyVal + 0.6) / 4.2));
       const rf = p.raptorFlight;
       const isJuking = !!(rf && rf.jukeTimer > 0);
@@ -373,53 +377,122 @@ export function resolveBasePoseTargets(
       const turboInt = (!p.isRolling && !p.isDead && typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
         ? Math.min(1, p.turboIntensity)
         : 0;
+      const turboRot = (!p.isRolling && !p.isDead && !p.isProne) ? getTurboBodyRotation(p) : 0;
+      const turboRotW = Math.min(1, Math.abs(turboRot) / 0.48);
+      const turboPoseW = Math.max(turboInt, turboRotW * 0.65);
       const isTurbo = turboInt > 0.05;
       const isFlight = !!p.isJetpacking || isJuking || isTurbo;
       const riseBlend = isFlight ? Math.max(0.28, rawRise * 0.85) : rawRise;
       const curTilt = (p.pose && typeof p.pose.torsoTilt === 'number') ? p.pose.torsoTilt : (p.torsoTilt || 0);
-      const maxTrail = isJuking ? 22.0 : (isFlight ? 16.0 : 5.5);
-      const rawTrail = (p.vx || 0) * (isFlight ? 1.45 : 0.55);
-      let flightTrailX = -Math.sin(curTilt) * 17.5 - Math.max(-maxTrail, Math.min(maxTrail, rawTrail));
+      const maxTrail = isJuking ? 22.0 : (isFlight ? 17.5 : 5.5);
+      const rawTrail = vxVal * (isFlight ? 1.55 : 0.55);
+      let flightTrailX = -Math.sin(curTilt) * 18.0 - Math.max(-maxTrail, Math.min(maxTrail, rawTrail));
       if (isBraking) {
-        flightTrailX += Math.sign(p.vx || p.facing || 1) * 8.0;
+        flightTrailX += Math.sign(vxVal || p.facing || 1) * 8.5;
       }
-      const igniteTuck = isFlight && (isIgniting || vyVal < -2.5) ? (isIgniting ? 8.5 : 5.5) : 0;
+      // Acceleration pendulum drag in normal flight: torso leads while legs swing with inertia
+      const accelTrailX = isFlight ? -Math.max(-10.5, Math.min(10.5, axVal * 5.2)) : 0;
+      const frontTrailX = flightTrailX * (isFlight ? 0.85 : 1.0) + accelTrailX * 0.72;
+      const backTrailX = flightTrailX * (isFlight ? 1.16 : 1.0) + accelTrailX * 1.18;
+      const burstTuck = (isFlight && ayVal < -0.25) ? Math.min(5.5, (-ayVal - 0.25) * 4.5) : 0;
+      const igniteTuck = isFlight && (isIgniting || vyVal < -2.5) ? ((isIgniting ? 8.5 : 5.5) + burstTuck) : burstTuck;
 
-      rawFootFrontTargetX = hipX + lerp(3, 10, riseBlend) * p.facing + flightTrailX;
+      rawFootFrontTargetX = hipX + lerp(3, 10, riseBlend) * p.facing + frontTrailX;
       rawFootFrontTargetY = hipY + lerp(44.5, 26.0, riseBlend) - igniteTuck;
-      rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35;
+      rawFootFrontAnkle = lerp(0.15, 0.22, riseBlend) * p.facing + curTilt * 0.35 - accelTrailX * 0.022;
 
-      rawFootBackTargetX = hipX + lerp(-3, -7, riseBlend) * p.facing + flightTrailX;
-      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend) - igniteTuck * 0.4;
-      rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35;
+      rawFootBackTargetX = hipX + lerp(-3, -7, riseBlend) * p.facing + backTrailX;
+      rawFootBackTargetY = hipY + lerp(45.0, 34.5, riseBlend) - igniteTuck * 0.42;
+      rawFootBackAnkle = lerp(0.08, -0.12, riseBlend) * p.facing + curTilt * 0.35 - accelTrailX * 0.028;
 
       rawFrontSwing = lerp(-0.15, -0.35, riseBlend);
       rawFrontElbow = lerp(0.45, 0.75, riseBlend);
       rawBackSwing = lerp(0.15, 0.35, riseBlend);
       rawBackElbow = lerp(0.45, 0.65, riseBlend);
 
-      if (isTurbo) {
-        // Aerodynamic Iron Man streamlined leg extension (front leg ~14 deg bend, back leg ~25 deg bend, plantarflexed boots)
+      // Alive long freefall silhouette (vy > 4.5 -> 16+): asymmetric landing-ready knees, air-rush flutter & balance arms
+      if (!isFlight && turboPoseW < 0.15 && vyVal > 4.5) {
+        const fallBlend = Math.max(0, Math.min(1, (vyVal - 4.5) / 11.5));
         const fDir = currentFacingDir;
-        const imFrontX = hipX + 4.0 * fDir;
-        const imFrontY = hipY + 48.8;
-        const imBackX = hipX - 2.5 * fDir;
-        const imBackY = hipY + 46.8;
+        const fallDriftX = -Math.max(-8.0, Math.min(8.0, vxVal * 0.75)) * fallBlend;
+        const flutterAmp = vyVal > 11.0 ? Math.min(1.0, (vyVal - 11.0) / 8.0) * 1.9 : 0;
+        const flutterPhase = (typeof performance !== 'undefined' ? performance.now() * 0.022 : 0) + (p.animTimer || 0);
+        const fFlutterX = flutterAmp > 0 ? Math.sin(flutterPhase) * flutterAmp : 0;
+        const bFlutterX = flutterAmp > 0 ? Math.sin(flutterPhase + 1.7) * flutterAmp * 1.15 : 0;
+        const fFlutterY = flutterAmp > 0 ? Math.cos(flutterPhase * 1.15) * flutterAmp * 0.65 : 0;
+        const bFlutterY = flutterAmp > 0 ? Math.cos(flutterPhase * 1.15 + 1.9) * flutterAmp * 0.7 : 0;
 
-        rawFootFrontTargetX = lerp(rawFootFrontTargetX, imFrontX, turboInt);
-        rawFootFrontTargetY = lerp(rawFootFrontTargetY, imFrontY, turboInt);
-        rawFootFrontAnkle = lerp(rawFootFrontAnkle, 0.62 * fDir, turboInt);
+        rawFootFrontTargetX = lerp(rawFootFrontTargetX, hipX + 12.5 * fDir + fallDriftX + fFlutterX, fallBlend);
+        rawFootFrontTargetY = lerp(rawFootFrontTargetY, hipY + 31.5 + fFlutterY, fallBlend);
+        rawFootFrontAnkle = lerp(rawFootFrontAnkle, 0.12 * fDir, fallBlend);
+
+        rawFootBackTargetX = lerp(rawFootBackTargetX, hipX - 10.5 * fDir + fallDriftX + bFlutterX, fallBlend);
+        rawFootBackTargetY = lerp(rawFootBackTargetY, hipY + 47.0 + bFlutterY, fallBlend);
+        rawFootBackAnkle = lerp(rawFootBackAnkle, 0.42 * fDir, fallBlend);
+
+        rawFrontSwing = lerp(rawFrontSwing, -0.52, fallBlend);
+        rawFrontElbow = lerp(rawFrontElbow, 0.62, fallBlend);
+        rawBackSwing = lerp(rawBackSwing, 0.48, fallBlend);
+        rawBackElbow = lerp(rawBackElbow, 0.58, fallBlend);
+      }
+
+      if (turboPoseW > 0.05) {
+        // Aerodynamic Iron Man legs with angular-drag whip and G-load knee compression
+        const fDir = currentFacingDir;
+        const angVel = Number.isFinite(p.turboBodyAngVel) ? p.turboBodyAngVel : 0;
+        const cosR = Math.cos(-turboRot);
+        const sinR = Math.sin(-turboRot);
+        const localAx = axVal * cosR - ayVal * sinR;
+        const localAy = axVal * sinR + ayVal * cosR;
+
+        const rawWhip = Math.max(-0.38, Math.min(0.38, angVel * 1.45 - localAx * 0.055));
+        const prevWhip = Number.isFinite(p._turboLegWhip) ? p._turboLegWhip : 0;
+        const whip = prevWhip + (rawWhip - prevWhip) * 0.36;
+        p._turboLegWhip = whip;
+
+        const gLoad = Math.min(1, Math.abs(angVel) * 4.5 + Math.abs(localAx) * 0.16);
+        const baseFrontDx = 4.0 * fDir;
+        const baseFrontDy = 48.8 - gLoad * 7.2;
+        const baseBackDx = -2.5 * fDir;
+        const baseBackDy = 46.8 - gLoad * 2.4;
+
+        const fWhipAng = whip * 0.85;
+        const bWhipAng = whip * 1.25;
+        const cosFW = Math.cos(fWhipAng);
+        const sinFW = Math.sin(fWhipAng);
+        const cosBW = Math.cos(bWhipAng);
+        const sinBW = Math.sin(bWhipAng);
+
+        const imFrontX = hipX + (baseFrontDx * cosFW - baseFrontDy * sinFW);
+        const imFrontY = hipY + (baseFrontDx * sinFW + baseFrontDy * cosFW);
+        const imBackX = hipX + (baseBackDx * cosBW - baseBackDy * sinBW);
+        const imBackY = hipY + (baseBackDx * sinBW + baseBackDy * cosBW);
+
+        rawFootFrontTargetX = lerp(rawFootFrontTargetX, imFrontX, turboPoseW);
+        rawFootFrontTargetY = lerp(rawFootFrontTargetY, imFrontY, turboPoseW);
+        rawFootFrontAnkle = lerp(rawFootFrontAnkle, (0.62 * fDir) - fWhipAng * 0.38, turboPoseW);
         rawFootFrontToeBend = 0;
 
-        rawFootBackTargetX = lerp(rawFootBackTargetX, imBackX, turboInt);
-        rawFootBackTargetY = lerp(rawFootBackTargetY, imBackY, turboInt);
-        rawFootBackAnkle = lerp(rawFootBackAnkle, 0.68 * fDir, turboInt);
+        rawFootBackTargetX = lerp(rawFootBackTargetX, imBackX, turboPoseW);
+        rawFootBackTargetY = lerp(rawFootBackTargetY, imBackY, turboPoseW);
+        rawFootBackAnkle = lerp(rawFootBackAnkle, (0.68 * fDir) - bWhipAng * 0.45, turboPoseW);
         rawFootBackToeBend = 0;
 
-        rawFrontSwing = lerp(rawFrontSwing, -0.26, turboInt);
-        rawFrontElbow = lerp(rawFrontElbow, 0.28, turboInt);
-        rawBackSwing = lerp(rawBackSwing, -0.34, turboInt);
-        rawBackElbow = lerp(rawBackElbow, 0.22, turboInt);
+        // Sleek swept arms during thrust, slightly opened for balance on exit or deceleration
+        const thrustTuck = Math.max(0, Math.min(1, (-localAy - 0.15) * 0.65));
+        const exitOpen = Math.max(0, 1 - turboInt);
+        const armFSwing = lerp(-0.26 - thrustTuck * 0.10, -0.14, exitOpen);
+        const armBSwing = lerp(-0.34 - thrustTuck * 0.10, -0.20, exitOpen);
+        const armFElbow = lerp(0.28 + gLoad * 0.10, 0.38, exitOpen);
+        const armBElbow = lerp(0.22 + gLoad * 0.10, 0.34, exitOpen);
+
+        rawFrontSwing = lerp(rawFrontSwing, armFSwing, turboPoseW);
+        rawFrontElbow = lerp(rawFrontElbow, armFElbow, turboPoseW);
+        rawBackSwing = lerp(rawBackSwing, armBSwing, turboPoseW);
+        rawBackElbow = lerp(rawBackElbow, armBElbow, turboPoseW);
+      } else if (p._turboLegWhip) {
+        p._turboLegWhip *= 0.72;
+        if (Math.abs(p._turboLegWhip) < 0.004) p._turboLegWhip = 0;
       }
     }
   } else if (p.gaitMode === 'CROUCH') {

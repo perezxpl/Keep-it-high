@@ -275,12 +275,18 @@ function makeFlyer(overrides = {}) {
       `Kregoslup w Iron Man Turbo powinien byc prosty wewnatrz obroconego rigu (bylo: ${p.pose.torsoTilt.toFixed(3)})`
     );
 
-    // Po puszczeniu Turbo kąt i turboIntensity plynnie wracaja do 0
+    // Po puszczeniu Turbo intensity wygasa w ~6-8 kl., a sprezyna katowa miekko prostuje cialo bez skoku
     for (let f = 0; f < 8; f++) {
       updatePlayerTurboFlight(p, { turboHoldActive: false, keys: {} });
     }
-    assert.equal(p.turboIntensity, 0, 'Po puszczeniu Turbo turboIntensity wraca do 0');
-    assert.equal(getTurboBodyRotation(p), 0, 'Po puszczeniu Turbo obrot rigu wraca do 0 deg');
+    assert.equal(p.turboIntensity, 0, 'Po puszczeniu Turbo turboIntensity wraca do 0 w <= 8 kl.');
+    for (let f = 0; f < 22; f++) {
+      updatePlayerTurboFlight(p, { turboHoldActive: false, keys: {} });
+    }
+    assert.ok(
+      Math.abs(getTurboBodyRotation(p) * RAD_TO_DEG) <= 8,
+      `Po 30 klatkach od puszczenia Turbo cialo powinno wrocic blisko pionu <= 8 deg (bylo: ${(getTurboBodyRotation(p) * RAD_TO_DEG).toFixed(2)})`
+    );
   }
   assert.ok(
     Math.abs(headPitches[1] - headPitches[-1]) < 0.03,
@@ -605,4 +611,178 @@ function makeFlyer(overrides = {}) {
   }
 }
 
-console.log('[PASS] test-turbo-flight: lot 360 deg (8 kierunkow + neutral), nurkowanie Turbo > swobodny spadek (15/30/50 kl. + brak hamowania + kolizja), przechylenie Iron Mana (+1/-1), glowa, wyprostowana dysza i zwarty plomien Beziera, blokada strzalu, paliwo 144, brak HUD i audyt GPU OK.');
+// 9. Sprezyna katowa po puszczeniu Turbo (lot poziomy i nurkowanie): brak skoku, miekkie prostowanie, brak podwojnego kroku i czyste zerowanie
+{
+  for (const scenario of [
+    { name: 'HORIZONTAL_E', ax: 1, ay: 0, minStartDeg: 75 },
+    { name: 'DIVE_SE', ax: Math.SQRT1_2, ay: Math.SQRT1_2, minStartDeg: 115 }
+  ]) {
+    const p = makeFlyer({ jetFuel: 144, y: 200, vx: 0, vy: 0, facing: 1 });
+    for (let f = 0; f < 22; f++) {
+      updatePlayerTurboFlight(p, { turboHoldActive: true, leftStick: { active: true, axisX: scenario.ax, axisY: scenario.ay } });
+      syncTurboFlightLifecycle(p);
+      p.vy += CONFIG.GRAVITY;
+    }
+    const startDeg = getTurboBodyRotation(p) * RAD_TO_DEG;
+    assert.ok(Math.abs(startDeg) >= scenario.minStartDeg, `${scenario.name}: startowy kat (${startDeg.toFixed(1)} deg) za maly`);
+
+    let prevDeg = startDeg;
+    let maxStepDeg = 0;
+    let degAt1 = 0;
+    let degAt3 = 0;
+    let signFlips = 0;
+    let prevSign = Math.sign(startDeg);
+    for (let f = 1; f <= 30; f++) {
+      updatePlayerTurboFlight(p, { turboHoldActive: false, keys: {} });
+      // Jednoczesne wywolanie syncTurboFlightLifecycle w tej samej klatce nie moze podwajac kroku sprezyny
+      syncTurboFlightLifecycle(p);
+      p.vx *= 0.96;
+      const curDeg = getTurboBodyRotation(p) * RAD_TO_DEG;
+      assert.ok(Number.isFinite(curDeg) && Number.isFinite(p.turboBodyAngVel), `${scenario.name} f=${f}: brak NaN w sprezynie`);
+      const step = Math.abs(curDeg - prevDeg);
+      if (step > maxStepDeg) maxStepDeg = step;
+      if (f === 1) degAt1 = curDeg;
+      if (f === 3) degAt3 = curDeg;
+      const s = Math.abs(curDeg) > 1.5 ? Math.sign(curDeg) : 0;
+      if (s !== 0 && prevSign !== 0 && s !== prevSign) signFlips++;
+      if (s !== 0) prevSign = s;
+      prevDeg = curDeg;
+    }
+    assert.ok(Math.abs(degAt1 - startDeg) <= 16, `${scenario.name}: w 1. kl. po puszczeniu |dAngle| (${Math.abs(degAt1 - startDeg).toFixed(2)} deg) musi byc <= 16 deg`);
+    assert.ok(maxStepDeg <= 16, `${scenario.name}: maks. zmiana kata na klatke (${maxStepDeg.toFixed(2)} deg) musi byc <= 16 deg`);
+    assert.ok(Math.abs(degAt3) > 15, `${scenario.name}: po 3 kl. cialo nadal sie prostuje > 15 deg (bylo: ${degAt3.toFixed(2)} deg)`);
+    assert.ok(Math.abs(prevDeg) <= 8, `${scenario.name}: po 30 kl. cialo wraca blisko pionu <= 8 deg (bylo: ${prevDeg.toFixed(2)} deg)`);
+    assert.ok(signFlips <= 1, `${scenario.name}: brak dzikich oscylacji sprezyny (signFlips=${signFlips})`);
+  }
+
+  // Natychmiastowe zerowanie sprezyny na ladowaniu i starcie przewrotu
+  const landSpring = makeFlyer({ jetFuel: 144, y: 400, vx: 12, vy: 0, facing: 1 });
+  for (let f = 0; f < 15; f++) {
+    updatePlayerTurboFlight(landSpring, { turboHoldActive: true, leftStick: { active: true, axisX: 1, axisY: 0 } });
+    landSpring.vy += CONFIG.GRAVITY;
+  }
+  assert.ok(Math.abs(landSpring.turboBodyAngle) > 1.0);
+  landSpring.onGround = true;
+  syncTurboFlightLifecycle(landSpring);
+  assert.equal(landSpring.turboBodyAngle, 0, 'Ladowanie musi natychmiast wyzerowac turboBodyAngle');
+  assert.equal(landSpring.turboBodyAngVel, 0, 'Ladowanie musi natychmiast wyzerowac turboBodyAngVel');
+
+  const rollSpring = makeFlyer({ jetFuel: 144, y: 400, vx: 12, vy: 0, facing: 1 });
+  for (let f = 0; f < 15; f++) {
+    updatePlayerTurboFlight(rollSpring, { turboHoldActive: true, leftStick: { active: true, axisX: 1, axisY: 0 } });
+    rollSpring.vy += CONFIG.GRAVITY;
+  }
+  rollSpring.isRolling = true;
+  syncTurboFlightLifecycle(rollSpring);
+  assert.equal(rollSpring.turboBodyAngle, 0, 'Przewrot musi natychmiast wyzerowac turboBodyAngle');
+  assert.equal(rollSpring.turboBodyAngVel, 0, 'Przewrot musi natychmiast wyzerowac turboBodyAngVel');
+}
+
+// 10. Miekki luk aerodynamiczny w ostrych zwrotach Turbo (SE -> N oraz E -> W)
+{
+  // Zwrot SE -> N (wyrywanie z nurkowania skosnego do pionowego wznoszenia)
+  const seToN = makeFlyer({ jetFuel: 144, y: 300, vx: 0, vy: 0, facing: 1 });
+  for (let f = 0; f < 20; f++) {
+    updatePlayerTurboFlight(seToN, { turboHoldActive: true, leftStick: { active: true, axisX: Math.SQRT1_2, axisY: Math.SQRT1_2 } });
+    seToN.vy += CONFIG.GRAVITY;
+  }
+  let vxAfter2 = 0;
+  for (let f = 1; f <= 20; f++) {
+    updatePlayerTurboFlight(seToN, { turboHoldActive: true, leftStick: { active: true, axisX: 0, axisY: -1 } });
+    seToN.vy += CONFIG.GRAVITY;
+    if (f === 2) vxAfter2 = seToN.vx;
+  }
+  assert.ok(vxAfter2 > 2.5, `SE->N: po 2 kl. zwrotu powinien zostac miekki luk pedu (vx=${vxAfter2.toFixed(2)})`);
+  const spdN = Math.hypot(seToN.vx, seToN.vy);
+  const errN = Math.acos(Math.max(-1, Math.min(1, (-seToN.vy) / Math.max(0.001, spdN)))) * RAD_TO_DEG;
+  assert.ok(spdN >= 11.5 && errN <= 12, `SE->N: do 20. kl. czyste wejscie na N (spd=${spdN.toFixed(2)}, err=${errN.toFixed(2)} deg)`);
+
+  // Zwrot 180 deg E -> W
+  const eToW = makeFlyer({ jetFuel: 144, y: 500, vx: 0, vy: 0, facing: 1 });
+  for (let f = 0; f < 20; f++) {
+    updatePlayerTurboFlight(eToW, { turboHoldActive: true, leftStick: { active: true, axisX: 1, axisY: 0 } });
+    eToW.vy += CONFIG.GRAVITY;
+  }
+  let vxAfter1 = 0;
+  for (let f = 1; f <= 20; f++) {
+    updatePlayerTurboFlight(eToW, { turboHoldActive: true, leftStick: { active: true, axisX: -1, axisY: 0 } });
+    eToW.vy += CONFIG.GRAVITY;
+    if (f === 1) vxAfter1 = eToW.vx;
+  }
+  assert.ok(vxAfter1 > 2.0, `E->W: w 1. kl. po odwroceniu drazka nie wolno teleportowac pedu (vx=${vxAfter1.toFixed(2)})`);
+  const spdW = Math.hypot(eToW.vx, eToW.vy);
+  const errW = Math.acos(Math.max(-1, Math.min(1, (-eToW.vx) / Math.max(0.001, spdW)))) * RAD_TO_DEG;
+  assert.ok(spdW >= 11.5 && errW <= 12, `E->W: do 20. kl. czyste wejscie na W (spd=${spdW.toFixed(2)}, err=${errW.toFixed(2)} deg)`);
+  assert.equal(eToW.facing, -1, 'E->W: facing musi plynnie przejsc na -1');
+  assert.ok(Math.abs(eToW.vy) <= 0.6, `E->W: brak opadania w poziomie (|vy|=${Math.abs(eToW.vy).toFixed(2)})`);
+}
+
+// 11. Wtorny ruch nog (secondary motion) w zakrecie Turbo (+1/-1 symetria) oraz poza dlugiego spadania
+{
+  const legByFacing = {};
+  const archByFacing = {};
+  for (const dir of [1, -1]) {
+    const straightP = makeFlyer({ jetFuel: 144, vx: 13.5 * dir, vy: 0, facing: dir, yaw: dir < 0 ? Math.PI : 0 });
+    straightP.isTurboFlying = true;
+    straightP.turboIntensity = 1.0;
+    straightP.turboBodyAngle = dir * Math.PI * 0.5;
+    straightP.turboFlightAngle = straightP.turboBodyAngle;
+    straightP.turboBodyAngVel = 0;
+    straightP._flightAccelX = 0;
+    straightP._flightAccelY = 0;
+
+    const turnP = makeFlyer({ jetFuel: 144, vx: 10.0 * dir, vy: 4.0, facing: dir, yaw: dir < 0 ? Math.PI : 0 });
+    turnP.isTurboFlying = true;
+    turnP.turboIntensity = 1.0;
+    turnP.turboBodyAngle = dir * Math.PI * 0.5;
+    turnP.turboFlightAngle = turnP.turboBodyAngle;
+    turnP.turboBodyAngVel = -0.22 * dir; // wyrywanie nosem w gore z nurkowania
+    turnP._flightAccelX = -1.6 * dir;
+    turnP._flightAccelY = -2.2;
+
+    const floorY = 900;
+    const hipX = straightP.x + straightP.w * 0.5;
+    const hipY = straightP.y + straightP.h - 40 + (straightP.pelvisY ?? -11.8);
+    let tStraight, tTurn;
+    for (let f = 0; f < 16; f++) {
+      tStraight = resolveBasePoseTargets(straightP, hipX, hipX, hipY, floorY, floorY - 3.5, floorY, Math.abs(straightP.vx), false, dir, dir > 0, dir, 0, false);
+      smoothAndFinalizePose(straightP, tStraight, hipX, floorY - 3.5, Math.abs(straightP.vx), false, dir, 0, dir, dir > 0);
+
+      tTurn = resolveBasePoseTargets(turnP, hipX, hipX, hipY, floorY, floorY - 3.5, floorY, Math.abs(turnP.vx), false, dir, dir > 0, dir, 0, false);
+      smoothAndFinalizePose(turnP, tTurn, hipX, floorY - 3.5, Math.abs(turnP.vx), false, dir, 0, dir, dir > 0);
+    }
+
+    const frontDelta = Math.hypot(turnP.pose.footFrontX - straightP.pose.footFrontX, turnP.pose.footFrontY - straightP.pose.footFrontY);
+    const backDelta = Math.hypot(turnP.pose.footBackX - straightP.pose.footBackX, turnP.pose.footBackY - straightP.pose.footBackY);
+    assert.ok(frontDelta >= 5.0 && backDelta >= 5.0, `Secondary motion (facing=${dir}): odchylenie nog musi wynosic >= 5px (front=${frontDelta.toFixed(2)}, back=${backDelta.toFixed(2)})`);
+    assert.ok(Math.abs(turnP.pose.torsoTilt) > 0.05, `Secondary motion (facing=${dir}): wygiecie kregoslupa pod przeciazeniem > 0.05 rad (bylo: ${turnP.pose.torsoTilt.toFixed(3)})`);
+
+    legByFacing[dir] = {
+      fDx: (turnP.pose.footFrontX - hipX) * dir,
+      fDy: turnP.pose.footFrontY - hipY,
+      bDx: (turnP.pose.footBackX - hipX) * dir,
+      bDy: turnP.pose.footBackY - hipY
+    };
+    archByFacing[dir] = turnP.pose.torsoTilt * dir;
+  }
+  assert.ok(Math.abs(legByFacing[1].fDx - legByFacing[-1].fDx) < 0.25, 'Symetria +1/-1 secondary motion przedniej nogi X');
+  assert.ok(Math.abs(legByFacing[1].fDy - legByFacing[-1].fDy) < 0.25, 'Symetria +1/-1 secondary motion przedniej nogi Y');
+  assert.ok(Math.abs(legByFacing[1].bDx - legByFacing[-1].bDx) < 0.25, 'Symetria +1/-1 secondary motion tylnej nogi X');
+  assert.ok(Math.abs(archByFacing[1] - archByFacing[-1]) < 0.02, 'Symetria +1/-1 wygiecia kregoslupa w zakrecie');
+
+  // Dlugie swobodne spadanie (vy = 14) daje naturalna, asymetryczna poze gotowa do ladowania
+  const fallP = makeFlyer({ jetFuel: 144, vx: 3.0, vy: 14.0, facing: 1, yaw: 0 });
+  fallP.isJetpacking = false;
+  fallP.isTurboFlying = false;
+  fallP.turboIntensity = 0;
+  fallP.turboBodyAngle = 0;
+  const fHipX = fallP.x + fallP.w * 0.5;
+  const fHipY = fallP.y + fallP.h - 40 + (fallP.pelvisY ?? -11.8);
+  const fallTargets = resolveBasePoseTargets(fallP, fHipX, fHipX, fHipY, 1200, 1196.5, 1200, 3.0, false, 1, true, 1, 0, false);
+  assert.ok(
+    fallTargets.footBackY - fallTargets.footFrontY >= 8.0,
+    `Dlugie spadanie (vy=14) musi tworzyc wyraznie asymetryczne nogi pod amortyzacje (backY-frontY=${(fallTargets.footBackY - fallTargets.footFrontY).toFixed(2)})`
+  );
+}
+
+console.log('[PASS] test-turbo-flight: lot 360 deg (8 kierunkow + neutral), sprezyna katowa bez skoku, luki aerodynamiczne w zwrotach, secondary motion (+1/-1), dlugie spadanie, nurkowanie Turbo > swobodny spadek, wyprostowana dysza i zwarty plomien Beziera, paliwo 144, brak HUD i audyt GPU OK.');

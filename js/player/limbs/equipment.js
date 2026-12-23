@@ -342,12 +342,19 @@ export function getJetpackNozzlePos(p) {
   let worldAngle = tilt + geo.angle;
 
   // Uwzglednij pelny obrot sylwetki Iron Mana w Turbo wokol (hipX, hipY - 8)
-  const tInt = (!p.isRolling && !p.isDead && !p.isProne && typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
-    ? Math.min(1, p.turboIntensity)
-    : 0;
-  if (tInt > 0.005 && typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
-    const easeOut = tInt * (2 - tInt);
-    const turboRot = p.turboFlightAngle * easeOut;
+  if (!p.isRolling && !p.isDead && !p.isProne && !p.onGround) {
+    let turboRot = 0;
+    if (typeof p.turboBodyAngle === 'number' && Number.isFinite(p.turboBodyAngle)) {
+      turboRot = p.turboBodyAngle;
+    } else {
+      const tInt = (typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
+        ? Math.min(1, p.turboIntensity)
+        : 0;
+      if (tInt > 0.005 && typeof p.turboFlightAngle === 'number' && Number.isFinite(p.turboFlightAngle)) {
+        const easeOut = tInt * (2 - tInt);
+        turboRot = p.turboFlightAngle * easeOut;
+      }
+    }
     if (Math.abs(turboRot) > 0.002) {
       const pivotY = hipY - 8;
       const dxP = wx - hipX;

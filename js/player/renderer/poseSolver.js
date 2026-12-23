@@ -6,7 +6,7 @@ import { isTouchDevice } from '../../config.js';
 import { rightStick } from '../../mobileControls.js';
 import { getArmAnglesForTarget, lerp, lerpAngle } from '../ik.js';
 import { getRollPoseTransform } from '../roll.js';
-import { resolveTurboFlightAngle } from '../turboFlight.js';
+import { resolveTurboFlightAngle, getTurboBodyRotation } from '../turboFlight.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -346,7 +346,10 @@ export function smoothAndFinalizePose(
       const turboInt = (!p.isRolling && !p.isDead && !p.isProne && typeof p.turboIntensity === 'number' && p.turboIntensity > 0)
         ? Math.min(1, p.turboIntensity)
         : 0;
-      const isTurboIronMan = turboInt > 0.05;
+      const turboRot = (!p.isRolling && !p.isDead && !p.isProne) ? getTurboBodyRotation(p) : 0;
+      const turboRotW = Math.min(1, Math.abs(turboRot) / 0.48);
+      const turboPoseW = Math.max(turboInt, turboRotW * 0.65);
+      const isTurboIronMan = turboPoseW > 0.05;
       const canTorsoAssist = !p.isRemote && !p.isJumping && !p.isJetpacking && !p.isTurboFlying && !isTurboIronMan && !(p.raptorFlight && p.raptorFlight.jukeTimer > 0) && !p.isJumpCharging && !(p.throwAnim && p.throwAnim.active);
       const localAimPitch = resolveLocalAimPitch(p, currentFacingDir, hipX, hipY - 24);
       const appliedAssist = (typeof p._aimTorsoAssistApplied === 'number' && Number.isFinite(p._aimTorsoAssistApplied))
@@ -358,12 +361,33 @@ export function smoothAndFinalizePose(
       let targetHeadPitch = aimT.headPitch;
 
       if (isTurboIronMan) {
-        // Full-body rotation is applied on the whole rig in renderer.js -> keep spine straight and pitch head forward along flight path
-        targetWorldTorso = lerp(targetWorldTorso, 0, turboInt);
-        const turboAng = resolveTurboFlightAngle(p);
+        // Full-body spring rotation is applied on the rig in renderer.js -> add live G-load spine arch (+-5..12 deg) and forward look-ahead head pitch
+        const angVel = Number.isFinite(p.turboBodyAngVel) ? p.turboBodyAngVel : 0;
+        const ax = Number.isFinite(p._flightAccelX) ? p._flightAccelX : 0;
+        const ay = Number.isFinite(p._flightAccelY) ? p._flightAccelY : 0;
+        const cosR = Math.cos(-turboRot);
+        const sinR = Math.sin(-turboRot);
+        const localAx = ax * cosR - ay * sinR;
+        const spineArch = Math.max(-0.21, Math.min(0.21, -angVel * 0.58 + localAx * 0.025));
+
+        targetWorldTorso = lerp(targetWorldTorso, spineArch, turboPoseW);
+        const turboAng = Math.abs(turboRot) > 0.002 ? turboRot : resolveTurboFlightAngle(p);
         const sinTilt = Math.sin(Math.min(Math.PI * 0.5, Math.abs(turboAng)));
         const ironManHeadPitch = -(0.16 + 0.48 * sinTilt);
-        targetHeadPitch = lerp(targetHeadPitch, ironManHeadPitch, turboInt);
+        targetHeadPitch = lerp(targetHeadPitch, ironManHeadPitch, turboPoseW);
+      } else if (p.isJetpacking && !p.isRolling && !p.isProne && !p.isDead) {
+        // Subtle acceleration-driven lean during regular jetpack flight (preserving independent head aim)
+        const ax = Number.isFinite(p._flightAccelX) ? p._flightAccelX : 0;
+        if (Math.abs(ax) > 0.02) {
+          const accelLean = Math.max(-0.24, Math.min(0.24, ax * 0.14));
+          targetWorldTorso = Math.max(-0.58, Math.min(0.58, targetWorldTorso + accelLean));
+        }
+      } else if (!isGrounded && !p.isRolling && !p.isProne && !p.isDead && (p.vy || 0) > 4.5) {
+        // Natural dynamic body lean during long freefall (vy > 4.5)
+        const fallBlend = Math.max(0, Math.min(1, ((p.vy || 0) - 4.5) / 11.5));
+        const vxLean = Math.max(-0.22, Math.min(0.22, (p.vx || 0) * 0.032));
+        const fallLean = (vxLean + 0.09 * currentFacingDir) * fallBlend;
+        targetWorldTorso = Math.max(-0.42, Math.min(0.42, targetWorldTorso + fallLean));
       }
 
       pose.torsoTilt += (targetWorldTorso - pose.torsoTilt) * HEAD_AIM_CONFIG.TORSO_SMOOTH_RATE;

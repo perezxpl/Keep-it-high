@@ -6,6 +6,7 @@
 
 import { CONFIG } from './config.js';
 import { createPlayerInstance, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos, computeTargetTurboFlightAngle } from './player.js';
+import { stepTurboBodySpring, resetTurboFlightState, stepFlightKinematicsTelemetry } from './player/turboFlight.js';
 import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
 import { updatePlayerFeedback, resetPlayerFeedbackState } from './player/feedback.js';
 import { initPlayerRagdoll, updatePlayerRagdoll } from './player/death.js';
@@ -774,22 +775,27 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       }
     }
 
-    // Plynna orientacja sylwetki Iron Mana dla zdalnego gracza podczas Turbo (z wektora vx/vy, bez rozbudowy pakietow)
+    // Plynna orientacja sylwetki Iron Mana ze sprezyna katowa dla zdalnego gracza (bez rozbudowy pakietow)
     const remoteTurboInt = (typeof rp.turboIntensity === 'number' && rp.turboIntensity > 0) ? rp.turboIntensity : 0;
-    if ((rp.isTurboFlying || remoteTurboInt > 0.05) && !rp.isDead && !rp.isRolling) {
+    if (rp.isDead || rp.isRolling || rp.onGround) {
+      resetTurboFlightState(rp);
+    } else if (rp.isTurboFlying || remoteTurboInt > 0.05) {
+      rp.turboReleaseFrames = 0;
       const rSpd = Math.hypot(rp.vx || 0, rp.vy || 0);
       const targetTurboAng = rSpd > 0.6
         ? computeTargetTurboFlightAngle(rp.vx || 0, rp.vy || -1, rp.facing || 1)
         : 0;
-      const curAng = (typeof rp.turboFlightAngle === 'number' && Number.isFinite(rp.turboFlightAngle)) ? rp.turboFlightAngle : 0;
-      let dAng = (targetTurboAng - curAng) % (Math.PI * 2);
-      if (dAng > Math.PI) dAng -= Math.PI * 2;
-      else if (dAng < -Math.PI) dAng += Math.PI * 2;
-      rp.turboFlightAngle = curAng + dAng * 0.28;
-    } else if (typeof rp.turboFlightAngle === 'number' && Math.abs(rp.turboFlightAngle) > 0.005) {
-      rp.turboFlightAngle *= 0.78;
-      if (Math.abs(rp.turboFlightAngle) <= 0.005) rp.turboFlightAngle = 0;
+      stepTurboBodySpring(rp, targetTurboAng, true, 1, rp.vy || 0);
+    } else if (Math.abs(rp.turboBodyAngle || 0) > 0.005 || Math.abs(rp.turboBodyAngVel || 0) > 0.005) {
+      rp.turboReleaseFrames = (rp.turboReleaseFrames || 0) + 1;
+      const exitLean = Math.max(-0.22, Math.min(0.22, (rp.vx || 0) * 0.025)) * Math.max(0, 1 - rp.turboReleaseFrames / 18);
+      stepTurboBodySpring(rp, exitLean, false, 1, rp.vy || 0);
+    } else {
+      rp.turboBodyAngle = 0;
+      rp.turboBodyAngVel = 0;
+      rp.turboFlightAngle = 0;
     }
+    stepFlightKinematicsTelemetry(rp, rp.vy || 0, 1);
 
     // Czasteczki plomienia jetpacka u zdalnego gracza (pomin domyslny ogien przy legendarnych skrzydlach)
     const remoteWings = rp.customVisuals?.jetpackSkin;
