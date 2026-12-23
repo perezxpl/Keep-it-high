@@ -15,6 +15,7 @@ import { ensureLobbyServerProbe, stopLobbyPingProbe } from '../networkWebSocket.
 import { isNetworkActive } from '../network/state.js';
 import { initAllCreatorTiles } from './creatorTiles.js';
 import { openCreatorGenderEditor, stopCreatorPreview } from './creatorUI.js';
+import { initMenuHeroPreview, startMenuHeroPreview, stopMenuHeroPreview } from './menuPreview.js';
 import { shouldStartOnboarding } from './uiState.js';
 import { initShop, openShop, closeShop } from '../shop/index.js';
 
@@ -75,6 +76,7 @@ export function syncUI(ui, gameState) {
   }
   if (gameState === 'PLAYING') closeRanksModal();
   if (gameState !== 'SHOP') closeShop();
+  if (gameState !== 'MENU') stopMenuHeroPreview();
   stopCreatorPreview(ui);
   if (typeof syncCopyButtonVisibility === 'function') {
     syncCopyButtonVisibility(gameState);
@@ -110,6 +112,7 @@ export function syncUI(ui, gameState) {
         }
         if (arenaSelectNode) arenaSelectNode.classList.add('hidden');
       }
+      startMenuHeroPreview(ui);
       break;
 
     case 'ARENA_SELECT':
@@ -200,6 +203,7 @@ export function bindMenuAndPauseDOM(ui) {
 
   // Menu główne
   bindCallbackBtn('menu-btn-play', 'onStartGame');
+  initMenuHeroPreview(ui);
 
   initShop();
   const menuShopBtn = document.getElementById('menu-btn-shop');

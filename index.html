@@ -216,7 +216,7 @@
       "./js/renderer.js": "./js/renderer.js?v=v578_universal_collision_editor_and_dev_panel",
       "./js/shop/catalog.js": "./js/shop/catalog.js?v=v646_remove_reaper",
       "./js/shop/challenges.js": "./js/shop/challenges.js?v=v646_remove_reaper",
-      "./js/shop/state.js": "./js/shop/state.js?v=v642_costumes_and_challenges",
+      "./js/shop/state.js": "./js/shop/state.js?v=v647_menu_tr_hero_preview",
       "./js/shop/service.js": "./js/shop/service.js?v=v642_costumes_and_challenges",
       "./js/shop/ui.js": "./js/shop/ui.js?v=v646_remove_reaper",
       "./js/shop/index.js": "./js/shop/index.js?v=v646_remove_reaper",
@@ -229,12 +229,13 @@
       "./js/ui/lobbyPreview.js": "./js/ui/lobbyPreview.js?v=v642_costumes_and_challenges",
       "./js/ui/lobbyTemplate.js": "./js/ui/lobbyTemplate.js?v=v9r_rank_badges_svg11",
       "./js/ui/menuPreloadGate.js": "./js/ui/menuPreloadGate.js?v=v9g_menu_attract_preload_gate",
+      "./js/ui/menuPreview.js": "./js/ui/menuPreview.js?v=v647_menu_tr_hero_preview",
       "./js/ui/mobileTopHud.js": "./js/ui/mobileTopHud.js?v=v633_turbo_boost_fuel_144",
       "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v9o_unified_industrial_ui",
       "./js/ui/rankBadges.js": "./js/ui/rankBadges.js?v=v9s_inline_svg_badges",
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v9s_inline_svg_badges",
       "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9s_inline_svg_badges",
-      "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v9u_shop_stage1",
+      "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v647_menu_tr_hero_preview",
       "./js/ui/settingsUI.js": "./js/ui/settingsUI.js?v=v9V_simple_audio_sliders",
       "./js/ui/uiState.js": "./js/ui/uiState.js?v=v9V_simple_audio_sliders",
       "./js/uiManager.js": "./js/uiManager.js?v=v9f_fix_menu_return_centering",
@@ -264,7 +265,7 @@
   <link rel="stylesheet" href="./css/base.css?v=v9o_unified_industrial_ui">
   <link rel="stylesheet" href="./css/multiplayer.css?v=v9o_unified_industrial_ui">
   <link rel="stylesheet" href="./css/menu.css?v=v9s_inline_svg_badges">
-  <link rel="stylesheet" href="./css/menu-hub.css?v=v9s_inline_svg_badges">
+  <link rel="stylesheet" href="./css/menu-hub.css?v=v647_menu_tr_hero_preview">
   <link rel="stylesheet" href="./css/briefing.css?v=v9o_unified_industrial_ui">
   <link rel="stylesheet" href="./css/lobby-hub.css?v=v9s_inline_svg_badges">
   <link rel="stylesheet" href="./css/settings.css?v=v9o_unified_industrial_ui">
@@ -829,6 +830,11 @@
                   <span class="btn-text sr-only">USTAWIENIA</span>
                   <span class="deck-tile-sub sr-only">OPCJE</span>
                 </button>
+
+                <!-- PODGLĄD POSTACI OPERATORA POD PASKIEM POZIOMU (TR) -->
+                <div class="menu-hero-preview-card" id="menu-hero-preview-card" role="button" tabindex="0" title="Kliknij, aby edytować postać w Kreatorze" aria-label="Podgląd postaci operatora">
+                  <canvas id="menu-hero-preview-canvas" width="152" height="164"></canvas>
+                </div>
               </div>
 
               <!-- STREFA MID: SAM PRZYCISK GRAJ (BEZ ZEWNĘTRZNEJ KARTY) -->

@@ -225,6 +225,7 @@
    2. PRAWY GÓRNY RÓG (TR): KOMPAKTOWA RANGA + KWADRATOWY PRZYCISK USTAWIENIA
    ========================================================================= */
 .hud-zone-tr {
+  position: relative;
   grid-area: tr;
   justify-self: end;
   align-self: start;
@@ -235,6 +236,47 @@
   max-width: 100%;
   pointer-events: auto;
   z-index: 25;
+}
+
+/* Podgląd postaci dokowany wyłącznie pod paskiem rangi/poziomu w prawym górnym rogu */
+.menu-hero-preview-card {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 152px;
+  height: 164px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--hud-bg);
+  background-image:
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong)),
+    linear-gradient(var(--hud-border-strong), var(--hud-border-strong));
+  background-size: 9px 1px, 1px 9px, 9px 1px, 1px 9px;
+  background-position: top right, top right, bottom left, bottom left;
+  background-repeat: no-repeat;
+  border: 1px solid var(--hud-border);
+  border-radius: 0;
+  box-sizing: border-box;
+  cursor: pointer;
+  overflow: hidden;
+  pointer-events: auto;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.menu-hero-preview-card:hover,
+.menu-hero-preview-card:focus-visible {
+  border-color: var(--hud-accent);
+  background-color: var(--hud-bg-strong);
+  outline: none;
+}
+
+#menu-hero-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 #menu-main-view .hub-rank-box {
@@ -858,6 +900,12 @@
     min-height: 44px;
   }
 
+  .menu-hero-preview-card {
+    top: calc(100% + 6px);
+    width: 104px;
+    height: 114px;
+  }
+
   #menu-main-view .hub-hero-play-btn {
     min-width: 192px;
     min-height: 48px;
@@ -1029,5 +1077,17 @@
     font-size: 9.5px;
     letter-spacing: 0.5px;
     white-space: nowrap;
+  }
+
+  .menu-hero-preview-card {
+    width: 92px;
+    height: 100px;
+  }
+}
+
+@media (max-height: 340px) {
+  .menu-hero-preview-card {
+    width: 82px;
+    height: 88px;
   }
 }
