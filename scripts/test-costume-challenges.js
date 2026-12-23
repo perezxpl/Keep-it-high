@@ -206,5 +206,50 @@ console.log('--- TEST 5: ZESTAW SERAFINA (4w1: kostium SERAFIN + Skrzydla Serafi
   console.log('PASS');
 }
 
+console.log('--- TEST 6: ZESTAW CYBER-RONINA i ZESTAW ZNIWIARZA (pelne pakiety 4w1 + nowe skrzydla, aureole i buty) ---');
+{
+  resetAll();
+  const roninBundle = getShopBundleById('bundle_cyber_ronin');
+  const reaperBundle = getShopBundleById('bundle_reaper_ghost');
+
+  assert.strictEqual(roninBundle?.name, 'ZESTAW CYBER-RONINA');
+  assert.deepStrictEqual(roninBundle?.itemIds, ['costume_cyber_ronin', 'obsidian_cyber_wings', 'ronin_halo', 'ronin_boots']);
+  assert.strictEqual(roninBundle?.pricePln, 59.99);
+  assert.strictEqual(roninBundle?.regularPricePln, 79.96);
+
+  assert.strictEqual(reaperBundle?.name, 'ZESTAW ŻNIWIARZA');
+  assert.deepStrictEqual(reaperBundle?.itemIds, ['costume_reaper_ghost', 'reaper_wings', 'reaper_halo', 'reaper_boots']);
+  assert.strictEqual(reaperBundle?.pricePln, 63.99);
+  assert.strictEqual(reaperBundle?.regularPricePln, 84.96);
+
+  assert.strictEqual(getShopItemById('obsidian_cyber_wings')?.name, 'SKRZYDŁA CYBER-RONINA');
+  assert.strictEqual(getShopItemById('ronin_halo')?.name, 'AUREOLA CYBER-RONINA');
+  assert.strictEqual(getShopItemById('ronin_boots')?.name, 'BUTY CYBER-RONINA');
+  assert.strictEqual(getShopItemById('reaper_wings')?.name, 'SKRZYDŁA ŻNIWIARZA');
+  assert.strictEqual(getShopItemById('reaper_halo')?.name, 'AUREOLA ŻNIWIARZA');
+  assert.strictEqual(getShopItemById('reaper_boots')?.name, 'BUTY ŻNIWIARZA');
+
+  // Zakup i zalozenie ZESTAWU CYBER-RONINA
+  const buyRonin = await requestPurchase('bundle_cyber_ronin');
+  assert.strictEqual(buyRonin.ok, true);
+  assert.strictEqual(isItemOwned('bundle_cyber_ronin'), true);
+  syncShopCosmeticsToPlayer(globalThis.window.player);
+  assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_cyber_ronin');
+  assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'obsidian_cyber_wings');
+  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'ronin_halo');
+  assert.strictEqual(globalThis.window.player.customVisuals.bootsSkin, 'ronin_boots');
+
+  // Zakup i zalozenie ZESTAWU ZNIWIARZA
+  const buyReaper = await requestPurchase('bundle_reaper_ghost');
+  assert.strictEqual(buyReaper.ok, true);
+  assert.strictEqual(isItemOwned('bundle_reaper_ghost'), true);
+  syncShopCosmeticsToPlayer(globalThis.window.player);
+  assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_reaper_ghost');
+  assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'reaper_wings');
+  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'reaper_halo');
+  assert.strictEqual(globalThis.window.player.customVisuals.bootsSkin, 'reaper_boots');
+  console.log('PASS');
+}
+
 console.log('ALL COSTUME CHALLENGE TESTS PASSED');
 

@@ -61,7 +61,9 @@ export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l
   const pal = getShoesPalette(color || v.shoesColor || '#18181b');
   const bCol = color || v.shoesColor || '#18181b';
 
-  if (v && v.costumeSkin && v.bootsSkin !== 'hermes_boots') {
+  const bootSkin = v && v.bootsSkin;
+  const isLegendBoot = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots' || bootSkin === 'reaper_boots');
+  if (v && v.costumeSkin && !isLegendBoot) {
     drawCostumeBootCollar(ctx, isFrontLeg, muscle, l2, achillesHalfW, v.costumeSkin);
     if (v.hasRocketBoots === true) {
       drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle, l2, achillesHalfW, v, facing);
@@ -336,13 +338,16 @@ export function drawKineticPistonCalfBrace(ctx, isFrontLeg, muscle = 1.0, l2 = 2
 export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24.0, achillesHalfW = 2.4, v = {}, facing = 1) {
   const strutTop = l2 - 13.0 * muscle;
   const strutH = 12.8 * muscle;
-  const isHermes = !!(v && v.bootsSkin === 'hermes_boots');
-  const flameCol = isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff');
+  const bootSkin = v && v.bootsSkin;
+  const isHermes = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots' || bootSkin === 'reaper_boots');
+  const isRonin = bootSkin === 'ronin_boots';
+  const isReaper = bootSkin === 'reaper_boots';
+  const flameCol = isRonin ? '#ff5c18' : (isReaper ? '#ff9e1b' : (isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff')));
   const flamePal = getJetpackFlamePalette ? getJetpackFlamePalette(flameCol) : { base: flameCol, glow: flameCol };
 
   ctx.save();
 
-  // 1. TYTANOWA / OBSYDIANOWO-ZLOTA SZYNOPŁYTA EGZOSZKIELETU NA TYLE ŁYDKI
+  // 1. TYTANOWA / LEGENDARNA SZYNOPŁYTA EGZOSZKIELETU NA TYLE ŁYDKI
   ctx.fillStyle = isHermes
     ? (isFrontLeg ? '#181e29' : '#0f131b')
     : (isFrontLeg ? '#1f2937' : '#111827');
@@ -359,8 +364,10 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   ctx.fill();
   ctx.stroke();
 
-  // Krawędź wzmacniająca z fazowaniem (kute zloto dla Butow Serafina)
-  ctx.strokeStyle = isHermes ? (isFrontLeg ? '#f5c451' : '#b88924') : '#475569';
+  // Krawędź wzmacniająca z fazowaniem (zloto / bursztyn / kosc dla legendarnych butow)
+  ctx.strokeStyle = isRonin
+    ? (isFrontLeg ? '#ff8a00' : '#c2560a')
+    : (isReaper ? (isFrontLeg ? '#e8e4d8' : '#9e998d') : (isHermes ? (isFrontLeg ? '#f5c451' : '#b88924') : '#475569'));
   ctx.lineWidth = isHermes ? 0.95 : 0.6;
   ctx.beginPath();
   ctx.moveTo(strutTop + 0.8, greaveY + greaveW * 0.9 - 0.5);
@@ -368,8 +375,10 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
   ctx.stroke();
 
   // 2. METALOWE KLAMRY MOCUJĄCE DO ŁYDKI
-  const strapCol = isHermes ? '#2c1e12' : '#0f172a';
-  const clampCol = isHermes ? (isFrontLeg ? '#f5c451' : '#c58f1a') : '#94a3b8';
+  const strapCol = isRonin ? '#141820' : (isReaper ? '#151922' : (isHermes ? '#2c1e12' : '#0f172a'));
+  const clampCol = isRonin
+    ? (isFrontLeg ? '#ff8a00' : '#c2560a')
+    : (isReaper ? (isFrontLeg ? '#e8e4d8' : '#a8a397') : (isHermes ? (isFrontLeg ? '#f5c451' : '#c58f1a') : '#94a3b8'));
   // Górna klamra obejmująca całą łydkę
   ctx.fillStyle = strapCol;
   ctx.fillRect(strutTop + 1.6, -achillesHalfW * 0.95, 1.8, achillesHalfW * 2.2);
@@ -442,16 +451,25 @@ export function drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle = 1.0, l2 = 24
  * Renderuje geometrie cholewki i podeszwy danego modelu buta w ukladzie stopy
  */
 function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad) {
-  if (v && v.bootsSkin === 'hermes_boots') {
+  const legendBootSkin = v && v.bootsSkin;
+  if (legendBootSkin === 'hermes_boots' || legendBootSkin === 'ronin_boots' || legendBootSkin === 'reaper_boots') {
     // =========================================================================
-    // LEGENDARNE TAKTYCZNE BUTY SERAFINA (OBSYDIAN + KUTE ZLOTO)
+    // LEGENDARNE BUTY (SERAFIN / CYBER-RONIN / ZNIWIARZ)
     // =========================================================================
-    const goldBright = isFrontLeg ? '#f5c451' : '#c58f1a';
-    const goldDark = isFrontLeg ? '#a87618' : '#78520e';
+    const isRonin = legendBootSkin === 'ronin_boots';
+    const isReaper = legendBootSkin === 'reaper_boots';
+    const goldBright = isRonin
+      ? (isFrontLeg ? '#ff8a00' : '#c2560a')
+      : (isReaper ? (isFrontLeg ? '#e8e4d8' : '#a8a397') : (isFrontLeg ? '#f5c451' : '#c58f1a'));
+    const goldDark = isRonin
+      ? (isFrontLeg ? '#b84208' : '#7a2b04')
+      : (isReaper ? (isFrontLeg ? '#9c978b' : '#6e6a61') : (isFrontLeg ? '#a87618' : '#78520e'));
     const armorDark = isFrontLeg ? '#1b2230' : '#111620';
     const armorMid = isFrontLeg ? '#2c3648' : '#1c2330';
+    const specularCol = isRonin ? '#ffe082' : (isReaper ? '#ffffff' : '#fff3c4');
+    const strapCol = isRonin ? '#181e28' : (isReaper ? '#151922' : '#3b2514');
 
-    // Cholewka z ciemnego obsydianowego pancerza
+    // Cholewka z ciemnego pancerza
     ctx.beginPath();
     ctx.moveTo(-3.8, -4.4);
     ctx.quadraticCurveTo(-4.6, -1.2, -4.5, 2.4);
@@ -466,14 +484,14 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.lineWidth = 1.0;
     ctx.stroke();
 
-    // Zlocony kolnierz cholewki
+    // Akcentowany kolnierz cholewki
     ctx.fillStyle = goldBright;
     ctx.fillRect(-3.6, -4.4, 6.0, 1.3);
     ctx.strokeStyle = '#09090b';
     ctx.lineWidth = 0.6;
     ctx.strokeRect(-3.6, -4.4, 6.0, 1.3);
 
-    // Kuty zloty pancerz noska (toe cap)
+    // Pancerz noska (toe cap)
     ctx.beginPath();
     ctx.moveTo(bootLen - 3.6, -1.4);
     ctx.quadraticCurveTo(bootLen + 0.3, -1.3, bootLen + 0.9, 0.2);
@@ -481,20 +499,20 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.lineTo(bootLen - 3.8, 2.3);
     ctx.quadraticCurveTo(bootLen - 4.2, 0.4, bootLen - 3.6, -1.4);
     ctx.closePath();
-    ctx.fillStyle = goldBright;
+    ctx.fillStyle = isRonin ? armorMid : goldBright;
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
+    ctx.strokeStyle = isRonin ? goldBright : '#09090b';
     ctx.lineWidth = 0.75;
     ctx.stroke();
 
-    // Blik na zlotym nosku
-    ctx.fillStyle = '#fff3c4';
+    // Blik na nosku
+    ctx.fillStyle = specularCol;
     ctx.fillRect(bootLen - 2.4, -0.7, 2.1, 0.7);
 
-    // Pancerne wstawki na podbiciu i skorzane pasy ze zlotymi klamrami
+    // Pancerne wstawki na podbiciu i pasy z klamrami
     ctx.fillStyle = armorMid;
     ctx.fillRect(-2.4, -2.4, 4.8, 3.6);
-    ctx.strokeStyle = '#3b2514';
+    ctx.strokeStyle = strapCol;
     ctx.lineWidth = 1.15;
     ctx.beginPath();
     ctx.moveTo(-1.2, -2.5); ctx.lineTo(3.4, -0.4);
@@ -504,7 +522,7 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.fillRect(0.6, -2.2, 1.6, 1.4);
     ctx.fillRect(2.7, -1.6, 1.5, 1.3);
 
-    // Ciezka podeszwa z kutym zlotym otokiem (welt)
+    // Ciezka podeszwa z akcentowanym otokiem (welt)
     ctx.fillStyle = goldDark;
     ctx.fillRect(-4.6, 2.1, bootLen + 5.2, 1.05);
     ctx.fillStyle = goldBright;
@@ -948,12 +966,17 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   // DYSZA BUTA ODRZUTOWEGO (ROCKET BOOTS DLA KLASY STRIKER)
   // =========================================================================
   if (v && v.hasRocketBoots === true) {
-    const isHermes = v.bootsSkin === 'hermes_boots';
-    const thrusterColor = isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff');
+    const bootSkin = v.bootsSkin;
+    const isHermes = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots' || bootSkin === 'reaper_boots');
+    const thrusterColor = bootSkin === 'ronin_boots'
+      ? '#ff5c18'
+      : (bootSkin === 'reaper_boots' ? '#ff9e1b' : (isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff')));
     ctx.save();
-    // Metalowa obudowa dyszy na pięcie (obsydian + zlote fazowanie dla Butow Serafina)
+    // Metalowa obudowa dyszy na pięcie (obsydian + akcent dla legendarnych butow)
     ctx.fillStyle = isHermes ? '#1b2230' : '#27272a';
-    ctx.strokeStyle = isHermes ? '#f5c451' : '#09090b';
+    ctx.strokeStyle = bootSkin === 'ronin_boots'
+      ? '#ff8a00'
+      : (bootSkin === 'reaper_boots' ? '#e8e4d8' : (isHermes ? '#f5c451' : '#09090b'));
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.rect(-5.8, -0.4, 1.8, 2.6);
@@ -998,8 +1021,8 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.restore();
   }
 
-  // Legendarne skrzydelka przy kostkach dla Butow Serafina
-  if (v && v.bootsSkin === 'hermes_boots') {
+  // Legendarne skrzydelka przy kostkach dla butow (Serafin / Cyber-Ronin / Zniwiarz)
+  if (v && (v.bootsSkin === 'hermes_boots' || v.bootsSkin === 'ronin_boots' || v.bootsSkin === 'reaper_boots')) {
     drawHermesAnkleWings(ctx, v, isFrontLeg);
   }
 }

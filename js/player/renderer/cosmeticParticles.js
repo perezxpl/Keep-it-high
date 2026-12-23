@@ -1,6 +1,6 @@
 // =========================================================================
 // PLAYER/RENDERER/COSMETICPARTICLES.JS - PULA CZASTECZEK KOSMETYCZNYCH (60 FPS)
-// Obsluguje czasteczki angel_wings, obsidian_cyber_wings i phoenix_trail.
+// Obsluguje czasteczki angel_wings, obsidian_cyber_wings, reaper_wings i phoenix_trail.
 // ZERO ctx.shadowBlur, ZERO ctx.clip(), ZERO export let, ZERO alokacji w draw()
 // =========================================================================
 
@@ -33,7 +33,7 @@ for (let i = 0; i < MAX_COSMETIC_PARTICLES; i++) {
   });
 }
 
-const VALID_WING_SKINS = { angel_wings: true, obsidian_cyber_wings: true };
+const VALID_WING_SKINS = { angel_wings: true, obsidian_cyber_wings: true, reaper_wings: true };
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -163,6 +163,94 @@ export function emitWingFlightBurst(p, skinId, mode = 'thrust', exhaustAngle = M
     return;
   }
 
+  if (skinId === 'reaper_wings') {
+    if (mode === 'ignite' || mode === 'juke' || mode === 'turbo_ignite') {
+      spawnCosmeticParticle(
+        orig.cx, orig.cy + 14,
+        exCos * 36, exSin * 36 + 16,
+        mode === 'juke' ? 28 : 22,
+        0.34, '#E8E4D8', 'reaper_ring', '#FF9E1B', exhaustAngle
+      );
+      const featherCount = mode === 'juke' ? 6 : 4;
+      for (let i = 0; i < featherCount; i++) {
+        const spread = (Math.random() - 0.5) * 1.45;
+        const spd = 55 + Math.random() * 88;
+        spawnCosmeticParticle(
+          orig.x + (Math.random() - 0.5) * 26,
+          orig.y + (Math.random() - 0.5) * 20,
+          Math.cos(exhaustAngle + spread) * spd - baseVx * 0.25,
+          Math.sin(exhaustAngle + spread) * spd + 14,
+          5.2 + Math.random() * 2.8,
+          0.78 + Math.random() * 0.44,
+          (i % 4 === 0) ? '#334155' : '#1A1F28',
+          'reaper_feather', (i % 3 === 0) ? '#E8E4D8' : '#94A3B8'
+        );
+      }
+      const wispCount = mode === 'juke' ? 6 : 4;
+      for (let i = 0; i < wispCount; i++) {
+        const spread = (Math.random() - 0.5) * 1.7;
+        const spd = 45 + Math.random() * 95;
+        spawnCosmeticParticle(
+          orig.x + (Math.random() - 0.5) * 28,
+          orig.y + (Math.random() - 0.5) * 22,
+          Math.cos(exhaustAngle + spread) * spd,
+          Math.sin(exhaustAngle + spread) * spd,
+          3.2 + Math.random() * 2.6,
+          0.42 + Math.random() * 0.26,
+          (i % 3 === 0) ? '#FF9E1B' : '#E8E4D8',
+          'reaper_wisp', '#FFF0B8'
+        );
+      }
+      return;
+    }
+
+    if (mode === 'turbo_stream') {
+      if (Math.random() < 0.68) {
+        const spd = 95 + Math.random() * 85;
+        const sp = (Math.random() - 0.5) * 0.62;
+        spawnCosmeticParticle(
+          orig.x + (Math.random() - 0.5) * 22,
+          orig.y + (Math.random() - 0.5) * 18,
+          Math.cos(exhaustAngle + sp) * spd,
+          Math.sin(exhaustAngle + sp) * spd,
+          3.4 + Math.random() * 2.6,
+          0.34 + Math.random() * 0.22,
+          (Math.random() < 0.38) ? '#FF9E1B' : '#E8E4D8',
+          'reaper_wisp', '#FFF0B8'
+        );
+      }
+      if (Math.random() < 0.46) {
+        const spd = 52 + Math.random() * 68;
+        const sp = (Math.random() - 0.5) * 0.9;
+        spawnCosmeticParticle(
+          orig.x + (Math.random() - 0.5) * 26,
+          orig.y + (Math.random() - 0.5) * 20,
+          Math.cos(exhaustAngle + sp) * spd,
+          Math.sin(exhaustAngle + sp) * spd,
+          4.8 + Math.random() * 2.4,
+          0.74 + Math.random() * 0.38,
+          '#1A1F28',
+          'reaper_feather', '#E8E4D8'
+        );
+      }
+      return;
+    }
+
+    if (Math.random() < 0.42) {
+      spawnCosmeticParticle(
+        orig.x - orig.fDir * (4 + Math.random() * 18) + (Math.random() - 0.5) * 14,
+        orig.y + (Math.random() - 0.5) * 18,
+        (Math.random() - 0.5) * 36 - baseVx * 0.15,
+        24 + Math.random() * 42,
+        2.8 + Math.random() * 2.2,
+        0.38 + Math.random() * 0.24,
+        (Math.random() < 0.36) ? '#FF9E1B' : '#E8E4D8',
+        'reaper_wisp', '#FFF0B8'
+      );
+    }
+    return;
+  }
+
   // OBSIDIAN CYBER WINGS
   if (mode === 'ignite' || mode === 'juke' || mode === 'turbo_ignite') {
     spawnCosmeticParticle(
@@ -274,6 +362,17 @@ export function emitWingGroundWash(cx, floorY, skinId, power = 1.0) {
         (Math.random() < 0.4) ? '#F5C451' : '#FAF6EC', 'angel_feather', '#FFFFFF'
       );
     }
+  } else if (skinId === 'reaper_wings') {
+    spawnCosmeticParticle(cx, floorY - 3, 0, -4, 20 * pScale, 0.32, '#E8E4D8', 'reaper_ring', '#FF9E1B', 0);
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      spawnCosmeticParticle(
+        cx + side * (8 + Math.random() * 14), floorY - 4,
+        side * (50 + Math.random() * 56) * pScale, -18 - Math.random() * 28,
+        4.6 + Math.random() * 2.0, 0.62 + Math.random() * 0.28,
+        '#1A1F28', 'reaper_feather', '#E8E4D8'
+      );
+    }
   } else {
     spawnCosmeticParticle(cx, floorY - 3, 0, -4, 20 * pScale, 0.28, '#FF5C18', 'obsidian_ring', '#FACC15', 0);
     for (let i = 0; i < 3; i++) {
@@ -311,6 +410,25 @@ export function emitWingDownstrokeBurst(p, skinId, fDir, intensity = 1.0) {
         -fDir * (18 + Math.random() * 38) + (Math.random() - 0.5) * 26,
         28 + Math.random() * 52, 3.2 + Math.random() * 2.4, 0.44 + Math.random() * 0.28,
         (i % 2 === 0) ? '#FFFBEB' : '#F5C451', 'angel_mote', '#FFFFFF'
+      );
+    }
+  } else if (skinId === 'reaper_wings') {
+    spawnCosmeticParticle(orig.cx - fDir * 6, orig.cy + 16, -fDir * 14, 26, 19 * intensity, 0.34, '#E8E4D8', 'reaper_ring', '#FF9E1B', 0);
+    const count = intensity > 1.1 ? 4 : 3;
+    for (let i = 0; i < count; i++) {
+      spawnCosmeticParticle(
+        tipX + (Math.random() - 0.5) * 24, tipY + (Math.random() - 0.5) * 16,
+        -fDir * (26 + Math.random() * 48) + (Math.random() - 0.5) * 32,
+        42 + Math.random() * 56, 5.0 + Math.random() * 2.6, 0.80 + Math.random() * 0.44,
+        (i === 0) ? '#2C3546' : '#1A1F28', 'reaper_feather', '#E8E4D8'
+      );
+    }
+    for (let i = 0; i < 3; i++) {
+      spawnCosmeticParticle(
+        tipX + (Math.random() - 0.5) * 28, tipY + (Math.random() - 0.5) * 18,
+        -fDir * (18 + Math.random() * 38) + (Math.random() - 0.5) * 26,
+        26 + Math.random() * 50, 3.0 + Math.random() * 2.2, 0.42 + Math.random() * 0.26,
+        (i === 0) ? '#FF9E1B' : '#E8E4D8', 'reaper_wisp', '#FFF0B8'
       );
     }
   } else {
@@ -384,14 +502,14 @@ export function stepAndDrawCosmeticParticles(ctx) {
     const alpha = Math.max(0, 1 - progress);
     const kind = pt.kind;
 
-    if (kind === 'angel_feather') {
+    if (kind === 'angel_feather' || kind === 'reaper_feather') {
       const sway = Math.sin(pt.life * 8.2 + pt.seed);
       pt.vx = pt.vx * Math.pow(0.18, dt) + sway * 26 * dt;
       pt.vy = pt.vy * Math.pow(0.24, dt) + 28 * dt;
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.angle = sway * 0.65;
-    } else if (kind === 'angel_ring' || kind === 'obsidian_ring') {
+    } else if (kind === 'angel_ring' || kind === 'obsidian_ring' || kind === 'reaper_ring') {
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.vx *= Math.pow(0.25, dt);
@@ -412,7 +530,7 @@ export function stepAndDrawCosmeticParticles(ctx) {
       pt.y += pt.vy * dt;
       pt.vx *= Math.pow(0.42, dt);
       pt.vy *= Math.pow(0.42, dt);
-    } else if (kind === 'angel_mote') {
+    } else if (kind === 'angel_mote' || kind === 'reaper_wisp') {
       pt.vx *= Math.pow(0.32, dt);
       pt.vy = pt.vy * Math.pow(0.35, dt) - 10 * dt;
       pt.x += pt.vx * dt;
@@ -426,7 +544,7 @@ export function stepAndDrawCosmeticParticles(ctx) {
       }
     }
 
-    if (kind === 'angel_feather') {
+    if (kind === 'angel_feather' || kind === 'reaper_feather') {
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = Math.min(1, alpha * 1.25);
       ctx.save();
@@ -434,7 +552,7 @@ export function stepAndDrawCosmeticParticles(ctx) {
       ctx.rotate(pt.angle);
       const s = pt.size;
       ctx.fillStyle = pt.color;
-      ctx.strokeStyle = '#222733';
+      ctx.strokeStyle = kind === 'reaper_feather' ? '#0A0D12' : '#222733';
       ctx.lineWidth = 0.65;
       ctx.beginPath();
       ctx.moveTo(-s * 1.4, 0.2);
@@ -450,11 +568,11 @@ export function stepAndDrawCosmeticParticles(ctx) {
       ctx.quadraticCurveTo(0, -0.1, s * 1.15, -0.2);
       ctx.stroke();
       ctx.restore();
-    } else if (kind === 'angel_mote') {
+    } else if (kind === 'angel_mote' || kind === 'reaper_wisp') {
       ctx.globalCompositeOperation = 'lighter';
       const twinkle = 0.62 + 0.38 * Math.sin(pt.life * 22 + pt.seed);
       const s = pt.size * twinkle * (0.45 + alpha * 0.65);
-      ctx.globalAlpha = alpha * 0.92;
+      ctx.globalAlpha = alpha * (kind === 'reaper_wisp' ? 0.78 : 0.92);
       ctx.fillStyle = pt.color;
       ctx.beginPath();
       ctx.moveTo(pt.x, pt.y - s * 1.45);
@@ -467,7 +585,7 @@ export function stepAndDrawCosmeticParticles(ctx) {
       ctx.lineTo(pt.x - s * 0.36, pt.y - s * 0.36);
       ctx.closePath();
       ctx.fill();
-    } else if (kind === 'angel_ring' || kind === 'obsidian_ring') {
+    } else if (kind === 'angel_ring' || kind === 'obsidian_ring' || kind === 'reaper_ring') {
       ctx.globalCompositeOperation = 'lighter';
       const rx = pt.size * (0.55 + progress * 1.65);
       const ry = rx * 0.28;

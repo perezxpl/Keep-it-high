@@ -238,8 +238,10 @@ function ensurePreviewDummy() {
 function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH, scale, nowSec) {
   const isAngel = activeCos.jetpackSkin === 'angel_wings';
   const isObsidian = activeCos.jetpackSkin === 'obsidian_cyber_wings';
+  const isReaper = activeCos.jetpackSkin === 'reaper_wings';
   const isPhoenix = activeCos.trailEffect === 'phoenix_trail';
-  const isHermes = activeCos.bootsSkin === 'hermes_boots';
+  const bootSkin = activeCos.bootsSkin || null;
+  const isHermes = !!bootSkin;
   const isCostume = entry.category === 'COSTUME';
 
   ctx.save();
@@ -297,12 +299,12 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
         ctx.fill();
       }
     }
-  } else if ((isAngel || isObsidian) && !isCostume) {
+  } else if ((isAngel || isObsidian || isReaper) && !isCostume) {
     const ringP = (nowSec * 1.15) % 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = (1 - ringP) * 0.45;
-    ctx.strokeStyle = isAngel ? '#f5c451' : '#ff5c18';
+    ctx.strokeStyle = isAngel ? '#f5c451' : (isReaper ? '#e8e4d8' : '#ff5c18');
     ctx.lineWidth = 1.8 - ringP * 1.0;
     ctx.beginPath();
     ctx.ellipse(pivotX - 10, floorY - 6, (22 + ringP * 38) * Math.min(1.25, scale * 0.65), 5 + ringP * 5, 0, 0, Math.PI * 2);
@@ -317,7 +319,7 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
       const ey = floorY - cssH * (0.14 + (1 - p) * 0.58);
       const fade = Math.sin(p * Math.PI);
 
-      if (isAngel) {
+      if (isAngel || isReaper) {
         if (i % 2 === 0) {
           ctx.globalCompositeOperation = 'source-over';
           ctx.globalAlpha = fade * 0.92;
@@ -325,8 +327,10 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
           ctx.translate(ex, ey);
           ctx.rotate(Math.sin(nowSec * 5.2 + i) * 0.65);
           const sz = e.size * 1.1;
-          ctx.fillStyle = (i % 4 === 0) ? '#f5c451' : '#faf6ec';
-          ctx.strokeStyle = '#222733';
+          ctx.fillStyle = isReaper
+            ? ((i % 4 === 0) ? '#334155' : '#1a1f28')
+            : ((i % 4 === 0) ? '#f5c451' : '#faf6ec');
+          ctx.strokeStyle = isReaper ? '#e8e4d8' : '#222733';
           ctx.lineWidth = 0.6;
           ctx.beginPath();
           ctx.moveTo(-sz * 1.35, 0.2);
@@ -340,8 +344,10 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
           ctx.globalCompositeOperation = 'lighter';
           const twinkle = 0.65 + 0.35 * Math.sin(nowSec * 14 + i);
           const sz = e.size * 0.82 * twinkle;
-          ctx.globalAlpha = fade * 0.9;
-          ctx.fillStyle = (i % 3 === 0) ? '#fffbeb' : '#f5c451';
+          ctx.globalAlpha = fade * (isReaper ? 0.78 : 0.9);
+          ctx.fillStyle = isReaper
+            ? ((i % 3 === 0) ? '#ff9e1b' : '#e8e4d8')
+            : ((i % 3 === 0) ? '#fffbeb' : '#f5c451');
           ctx.beginPath();
           ctx.moveTo(ex, ey - sz * 1.4);
           ctx.lineTo(ex + sz * 0.35, ey - sz * 0.35);
@@ -394,13 +400,15 @@ function drawPreviewAmbientFx(ctx, entry, activeCos, pivotX, floorY, cssW, cssH,
       }
     }
   } else if (isHermes && !isCostume) {
+    const streakA = bootSkin === 'ronin_boots' ? '#ff5c18' : (bootSkin === 'reaper_boots' ? '#e8e4d8' : '#f5c451');
+    const streakB = bootSkin === 'ronin_boots' ? '#ff9d2e' : (bootSkin === 'reaper_boots' ? '#ff9e1b' : '#fff3c4');
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 6; i++) {
       const p = (nowSec * 1.8 + i * 0.17) % 1;
       const lx = pivotX - 8 - p * 95;
       const ly = floorY - 6 - (i % 3) * 11;
       ctx.globalAlpha = (1 - p) * 0.58;
-      ctx.fillStyle = (i % 2 === 0) ? '#f5c451' : '#fff3c4';
+      ctx.fillStyle = (i % 2 === 0) ? streakA : streakB;
       ctx.fillRect(lx - 18, ly, 22 * (1 - p * 0.4), 1.6);
     }
   }
@@ -441,32 +449,33 @@ function drawPreviewFrame(canvas, entry) {
   // Przymierzalnia laczy klikniety przedmiot z aktualnie zalozonymi pozostalymi slotami
   const previewWingSkin = isBundle
     ? (bundleSlotMap.jetpackSkin || eq.jetpackSkin)
-    : ((entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings') ? entry.id : eq.jetpackSkin);
+    : (entry.equipSlot === 'jetpackSkin' ? entry.id : eq.jetpackSkin);
   const previewBootsSkin = isBundle
     ? (bundleSlotMap.bootsSkin || eq.bootsSkin)
-    : ((entry.id === 'hermes_boots') ? 'hermes_boots' : eq.bootsSkin);
+    : (entry.equipSlot === 'bootsSkin' ? entry.id : eq.bootsSkin);
   const previewTrail = isBundle
     ? (bundleSlotMap.effectSkin || eq.effectSkin)
-    : ((entry.id === 'phoenix_trail') ? 'phoenix_trail' : eq.effectSkin);
+    : (entry.equipSlot === 'effectSkin' ? entry.id : eq.effectSkin);
   const previewHalo = isBundle
     ? (bundleSlotMap.headSkin || eq.headSkin)
-    : ((entry.id === 'archangel_halo') ? 'archangel_halo' : eq.headSkin);
+    : (entry.equipSlot === 'headSkin' ? entry.id : eq.headSkin);
   const previewCostume = isBundle
     ? (bundleSlotMap.costumeSkin || eq.costumeSkin)
     : (isCostumeEntry ? entry.id : eq.costumeSkin);
 
-  const isWingFocus = (entry.id === 'angel_wings' || entry.id === 'obsidian_cyber_wings' || (isBundle && !!bundleSlotMap.jetpackSkin));
-  const isHermesFocus = (entry.id === 'hermes_boots');
+  const isWingFocus = (entry.equipSlot === 'jetpackSkin' || (isBundle && !!bundleSlotMap.jetpackSkin));
+  const isHermesFocus = (entry.equipSlot === 'bootsSkin');
+  const isHaloFocus = (entry.equipSlot === 'headSkin');
   const isPhoenixFocus = (entry.id === 'phoenix_trail');
   const hasWingsVisible = !!previewWingSkin;
   const hasHaloVisible = !!previewHalo;
-  const hasHermesVisible = previewBootsSkin === 'hermes_boots';
+  const hasHermesVisible = !!previewBootsSkin;
 
   const floorY = Math.round(cssH * (hasWingsVisible || hasHaloVisible ? 0.90 : 0.88));
   const baseScale = Math.max(0.72, Math.min(2.05, (cssH * 0.62) / 88, (cssW * 0.64) / 92));
   const scale = isCostumeEntry
     ? Math.min(2.14, baseScale * 1.06)
-    : (isHermesFocus ? Math.min(2.22, baseScale * 1.08) : (entry.id === 'archangel_halo' ? Math.min(2.12, baseScale * 1.04) : baseScale));
+    : (isHermesFocus ? Math.min(2.22, baseScale * 1.08) : (isHaloFocus ? Math.min(2.12, baseScale * 1.04) : baseScale));
   const pivotX = cssW * (hasWingsVisible ? 0.58 : (isHermesFocus ? 0.54 : 0.50));
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 

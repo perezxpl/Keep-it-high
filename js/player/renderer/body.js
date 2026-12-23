@@ -105,7 +105,7 @@ export function drawTorsoAndGear(
   const preWingSkin = (!p.isZombie && (hasJetpackEquipped(p) || !!v.forceJetpackBackpack || hasLegendaryWingsEquipped(p, v)))
     ? (v.jetpackSkin || p.customVisuals?.jetpackSkin || null)
     : null;
-  const hasPreLegendaryWings = (preWingSkin === 'angel_wings' || preWingSkin === 'obsidian_cyber_wings');
+  const hasPreLegendaryWings = (preWingSkin === 'angel_wings' || preWingSkin === 'obsidian_cyber_wings' || preWingSkin === 'reaper_wings');
   if (hasPreLegendaryWings) {
     drawLegendaryFarWing(ctx, p, v, currentFacingDir, isLookingAway, absCos, waistHalfW, shoulderHalfW, preWingSkin);
   }
