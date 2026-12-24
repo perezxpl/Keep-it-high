@@ -2,6 +2,7 @@
 // SCRIPTS/VERIFY-SYNTAX.JS - AUTOMATYCZNA KOMPLEKSOWA WERYFIKACJA KODU
 // 1. Składnia ECMAScript (SourceTextModule - brak zduplikowanych deklaracji)
 // 2. Poprawność importów i eksportów (Module Linking - brak nieistniejących symboli)
+// 2.2. Bramka anty-cyklowa ES Modules (0 cykli w AI js/bot*.js + ratchet legacy)
 // 2.5. Wykonanie startowe gry w V8 (Runtime Evaluation)
 // 3. Brak emotikonów w git diff (ZERO EMOJIS)
 // 4. Twardy limit rozmiaru plików .js/.css/.html (MAX_LINES = 1500 + LEGACY_CAPS)
@@ -12,6 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildImportGraphFromDisk, evaluateImportCycleGate } from './lib/import-cycle-check.mjs';
+import { LEGACY_IMPORT_CYCLES, LEGACY_SMALL_CYCLES } from './lib/legacy-import-cycles.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -113,6 +116,70 @@ for (const [filePath, mod] of modulesMap.entries()) {
   }
 }
 console.log(`Powiazano i zweryfikowano importy w ${linkedCount} modulach.`);
+
+// -----------------------------------------------------------------------------
+// 2.2. Bramka anty-cyklowa ES Modules (Import Cycle Gate)
+// - Wymusza 0 wewnetrznych cykli w modulach AI (js/bot*.js)
+// - Pilnuje mechanizmu zapadkowego (ratchet) dla historycznych cykli legacy
+// -----------------------------------------------------------------------------
+console.log('\n--- 2.2. Weryfikacja cykli importow ES Modules (Import Cycle Gate) ---');
+try {
+  const importGraph = buildImportGraphFromDisk(rootDir, {
+    scanDirs: ['js', 'server'],
+    importMapHtmlPath: 'index.html'
+  });
+  const cycleGate = evaluateImportCycleGate(importGraph, {
+    forbiddenPattern: (f) => /^js\/bot[^/]*\.js$/.test(f),
+    enforceStrictSubgraph: true,
+    legacyCyclicEdges: LEGACY_IMPORT_CYCLES,
+    legacyCycles: LEGACY_SMALL_CYCLES
+  });
+
+  if (!cycleGate.ok) {
+    for (const cyc of cycleGate.forbiddenSubgraphCycles) {
+      console.error(`[IMPORT CYCLE ERROR] Wykryto zabroniony cykl wewnatrz modulow AI (js/bot*.js): ${cyc}`);
+    }
+    for (const cyc of cycleGate.forbiddenCycles) {
+      console.error(`[IMPORT CYCLE ERROR] Wykryto zabroniony cykl dotykajacy modulow AI (js/bot*.js): ${cyc}`);
+    }
+    for (const cyc of cycleGate.newCycles) {
+      console.error(`[IMPORT CYCLE ERROR] Wykryto nowy cykl importow: ${cyc}`);
+    }
+    if (cycleGate.newCyclicEdges.length > 0) {
+      console.error(`[IMPORT CYCLE ERROR] Nowe krawedzie cykliczne (${cycleGate.newCyclicEdges.length}):`);
+      const shown = cycleGate.newCyclicEdges.slice(0, 25);
+      for (const edge of shown) {
+        console.error(`  ${edge}`);
+      }
+      if (cycleGate.newCyclicEdges.length > shown.length) {
+        console.error(`  ... oraz ${cycleGate.newCyclicEdges.length - shown.length} kolejnych.`);
+      }
+    }
+    hasErrors = true;
+  } else {
+    const sccSummary = cycleGate.sccs.map((c) => `${c.length}w`).join(', ') || 'brak';
+    console.log(
+      `Przeskanowano graf ${importGraph.size} modulow (js/ + server/). ` +
+      `AI js/bot*.js: 0 cykli wewnetrznych. ` +
+      `SCC legacy: [${sccSummary}], zamrozonych krawedzi ratchet: ${cycleGate.knownLegacyEdgeCount} (OK).`
+    );
+  }
+
+  if (cycleGate.staleLegacyEntries.length > 0) {
+    const shownStale = cycleGate.staleLegacyEntries.slice(0, 25);
+    for (const entry of shownStale) {
+      console.log(`[INFO] Stale LEGACY_IMPORT_CYCLES entry resolved - remove from allowlist: ${entry}`);
+    }
+    if (cycleGate.staleLegacyEntries.length > shownStale.length) {
+      console.log(
+        `[INFO] ... oraz ${cycleGate.staleLegacyEntries.length - shownStale.length} kolejnych wpisow LEGACY_IMPORT_CYCLES do usuniecia.`
+      );
+    }
+  }
+} catch (cycleErr) {
+  console.error(`[IMPORT CYCLE ERROR] Nie udalo sie zbudowac grafu importow: ${cycleErr.message}`);
+  hasErrors = true;
+}
 
 // -----------------------------------------------------------------------------
 // 2.5. Weryfikacja wykonania modulow w srodowisku V8 (Runtime Module Evaluation)
@@ -441,6 +508,6 @@ if (hasErrors) {
   console.error('\n[BLAD] Weryfikacja zakonczona niepowodzeniem! Popraw powyzsze bledy przed commitem.');
   process.exit(1);
 } else {
-  console.log('\n[SUKCES] Kod przeszedl pelna weryfikacje (skladnia, importy/eksporty, zero emotikonow, limit linii).');
+  console.log('\n[SUKCES] Kod przeszedl pelna weryfikacje (skladnia, importy/eksporty, bramka cykli, zero emotikonow, limit linii).');
   process.exit(0);
 }
