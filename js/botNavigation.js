@@ -268,7 +268,9 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
 
   const botCenterX = botTarget.x + (botTarget.w || 24) / 2;
   const arenaW = getArenaHorizontalWidth(resolveArenaId(currentArenaId));
-  const nearWorldBorder = botTarget.x < 110 || botTarget.x > arenaW - 110;
+  const isFireEvade = !!(brain && brain.state === 'EVADE_HAZARD' && brain.hazardType === 'FIRE');
+  const allowBorderClimb = !!(brain && (brain.climbPhase === 'ASCEND_CLEAR' || (brain.climbPhase === 'EXIT_SHADOW' && brain.climbShaftExitActive) || brain.verticalEscapeActive || isFireEvade));
+  const nearWorldBorder = !allowBorderClimb && (botTarget.x < 110 || botTarget.x > arenaW - 110);
 
   if (typeof botTarget._lastNavX !== 'number') botTarget._lastNavX = botTarget.x;
   if (typeof botTarget._lastNavY !== 'number') botTarget._lastNavY = botTarget.y;
@@ -310,6 +312,8 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
       brain.headBonkWindowTimer = 110;
     }
     brain.prevVyForBonk = curVy;
+
+    if (isFireEvade) return false;
 
     // Makro-postep: takze w PATROL i przy bliskim celu w X za sufitem (promien < 85 px przez >= 105 kl.)
     const exemptFromMacro = (
@@ -687,7 +691,10 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
       : (botCenterX >= brain.climbExitX - 18);
     if ((passedExit && !isBlockedAbove) || brain.climbPhaseTimer <= 0) {
       brain.climbPhase = 'ASCEND_CLEAR';
-      brain.climbPhaseTimer = 75;
+      brain.climbPhaseTimer = brain.climbShaftExitActive ? 115 : 80;
+      brain.borderBounceTimer = 0;
+      brain.edgeBrakeTimer = 0;
+      brain.edgeCommitTimer = 0;
     } else {
       out.x = brain.climbExitX;
       out.y = botTarget.y;
@@ -699,9 +706,11 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
     if (botTarget.y <= brain.climbClearY + 24 || brain.climbPhaseTimer <= 0) {
       brain.climbPhase = 'NONE';
       brain.climbPhaseTimer = 0;
+      brain.climbShaftExitActive = false;
     } else if (isBlockedAbove) {
       brain.climbPhase = 'EXIT_SHADOW';
-      brain.climbPhaseTimer = 95;
+      brain.climbShaftExitActive = !!(ceilInfo.blocked && ceilInfo.isBorderShaft);
+      brain.climbPhaseTimer = brain.climbShaftExitActive ? 115 : 95;
       const dir = ceilInfo.blocked
         ? ceilInfo.chosenDir
         : (brain.climbDir || brain.underhangEscapeDir || 1);
@@ -727,12 +736,13 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
     const obsMaxX = ceilInfo.blocked ? ceilInfo.obsMaxX : (brain.overheadObstacleMaxX || (botCenterX + 120));
     const obsTopY = ceilInfo.blocked ? ceilInfo.obsTopY : (brain.overheadObstacleTopY || goalY);
     brain.climbPhase = 'EXIT_SHADOW';
+    brain.climbShaftExitActive = !!(ceilInfo.blocked && ceilInfo.isBorderShaft);
     brain.climbDir = dir;
     brain.climbExitX = ceilInfo.blocked
       ? ceilInfo.chosenExitX
       : (dir < 0 ? Math.max(75, obsMinX - 128) : Math.min(arenaW - 75, obsMaxX + 128));
     brain.climbClearY = Math.min(goalY, obsTopY - 45);
-    brain.climbPhaseTimer = 95;
+    brain.climbPhaseTimer = brain.climbShaftExitActive ? 115 : 95;
     out.x = brain.climbExitX;
     out.y = botTarget.y;
     return out;
@@ -919,8 +929,9 @@ export function updateCornerEscapeAndAllySeparation(botTarget, allCombatants, ta
   const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
   const botCenterY = botTarget.y + (botTarget.h || 70) * 0.5;
 
+  const inClimbOrEscape = !!(brain.climbPhase === 'EXIT_SHADOW' || brain.climbPhase === 'ASCEND_CLEAR' || brain.verticalEscapeActive);
   const nearCorner = botCenterX < 220 || botCenterX > arenaW - 220;
-  if (nearCorner && (Math.abs(botTarget.vx || 0) < 2.4 || !targetEnemy || !brain.hasLos)) {
+  if (nearCorner && !inClimbOrEscape && (Math.abs(botTarget.vx || 0) < 2.4 || !targetEnemy || !brain.hasLos)) {
     brain.cornerTime++;
     if (brain.cornerTime >= 72) {
       brain.cornerEscapeTimer = 95;
@@ -934,13 +945,13 @@ export function updateCornerEscapeAndAllySeparation(botTarget, allCombatants, ta
   if (brain.cornerEscapeTimer > 0) {
     brain.cornerEscapeTimer--;
     const dirToCenter = botCenterX < arenaW * 0.5 ? 1 : -1;
-    if (!brain.rescueActive && !brain.hazardActive && (!targetEnemy || !brain.hasLos || (outX - botCenterX) * dirToCenter <= 0 || Math.abs(outX - botCenterX) < 90)) {
+    if (!inClimbOrEscape && !brain.rescueActive && !brain.hazardActive && (!targetEnemy || !brain.hasLos || (outX - botCenterX) * dirToCenter <= 0 || Math.abs(outX - botCenterX) < 90)) {
       outX = Math.max(240, Math.min(arenaW - 240, botCenterX + dirToCenter * 520));
     }
   }
 
   const inDirectLosFight = !!(targetEnemy && !targetEnemy.isDead && brain.hasLos);
-  if (!inDirectLosFight && !brain.rescueActive && !brain.hazardActive && brain.gapCrossTimer <= 0 && brain.state !== 'TAKE_COVER') {
+  if (!inDirectLosFight && !inClimbOrEscape && !brain.rescueActive && !brain.hazardActive && brain.gapCrossTimer <= 0 && brain.state !== 'TAKE_COVER') {
     if (brain.allySeparateTimer > 0) {
       brain.allySeparateTimer--;
     } else if (Array.isArray(allCombatants) && ((brain.tickCounter + (botTarget.botIndex || 0)) % 2 === 0)) {
@@ -975,7 +986,7 @@ export function updateCornerEscapeAndAllySeparation(botTarget, allCombatants, ta
     brain.allySeparateTimer = 0;
   }
 
-  if ((brain.state === 'PATROL' || brain.state === 'FLANK') && !brain.rescueActive && !brain.hazardActive) {
+  if ((brain.state === 'PATROL' || brain.state === 'FLANK') && !inClimbOrEscape && !brain.rescueActive && !brain.hazardActive) {
     outX = Math.max(190, Math.min(arenaW - 190, outX));
   }
   return outX;

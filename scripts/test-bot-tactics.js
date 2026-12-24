@@ -553,7 +553,82 @@ async function run() {
     arena5State.gridRows.clear();
   }
 
-  console.log('\n[SUKCES] Wszystkie testy Etapu 2 AI (most A1, krawedzie, nawis 2-etapowy, makro anti-loop, RPG/ogien/Molotow/Sentry, TAKE_COVER/RETREAT, Arena 5 gridRows) przeszly!');
+  console.log('--- TEST 6: Ucieczka z ognia Molotowa przy lewej granicy Areny 2 ---');
+  {
+    const { checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+    switchArena('ARENA_2', player);
+    deathmatchState.active = true;
+    deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE;
+    deathmatchState.countdownTimer = 0;
+    camera.viewWidth = 4000;
+    camera.viewHeight = 2400;
+    clearDynamicHazards();
+
+    // 6A: Ogien Molotowa x=0..160 na PIPE_01_H1 (y=241, w=605), wolna platforma x=160..605 po prawej
+    setBotDifficulty('medium');
+    const fireBot = createBotInstance(0, true);
+    applyBotClassAndConfig(fireBot, 'STRIKER', 'ORANGE');
+    const pipeTopY = 241;
+    resetActor(fireBot, 45, pipeTopY - (fireBot.h || 72), 'ORANGE', -1);
+    const enemy = createBotInstance(1, true);
+    resetActor(enemy, 420, pipeTopY - (enemy.h || 72), 'CYAN', -1);
+
+    for (let fx = 15; fx <= 155; fx += 35) {
+      activeSurfaceFires.push({ x: fx, y: pipeTopY, nx: 0, ny: -1, width: 42, life: 240, dead: false });
+    }
+    const brFire = ensureBotBrainState(fireBot);
+    scanTacticalEnvironment(fireBot, enemy, 'ARENA_2', 2400, { lootSearchRange: 0 }, brFire);
+    assert.strictEqual(brFire.hazardActive, true, 'Bot w kaluzy Molotowa przy x=0 musi wykryc zagrozenie');
+    assert.strictEqual(brFire.hazardType, 'FIRE', 'Typ zagrozenia musi byc FIRE');
+    assert.strictEqual(brFire.hazardSafeDir, 1, 'Przy zablokowanej lewej granicy bot musi wybrac otwarta prawa strone (+1)');
+
+    let minX = fireBot.x;
+    let maxX = fireBot.x;
+    let returnedToFire = false;
+    let leftFireOnce = false;
+    for (let f = 0; f < 120; f++) {
+      enemy.x = 420;
+      enemy.y = pipeTopY - (enemy.h || 72);
+      enemy.isDead = false;
+      enemy.hp = 100;
+      updateBotBrain(null, enemy, 2400, () => {}, fireBot, [enemy, fireBot]);
+      checkPlayerPlatformLanding(fireBot, 2400);
+      if (fireBot.x < minX) minX = fireBot.x;
+      if (fireBot.x > maxX) maxX = fireBot.x;
+      if (fireBot.x >= 220) leftFireOnce = true;
+      else if (leftFireOnce && fireBot.x < 185) returnedToFire = true;
+    }
+    console.log(`[TEST 6A] minX=${Math.round(minX)}, maxX=${Math.round(maxX)}, end=(${Math.round(fireBot.x)},${Math.round(fireBot.y)}), returnedToFire=${returnedToFire}`);
+    assert.ok(minX >= 10, `Bot nie moze pchac sie w lewa sciane swiata (minX=${Math.round(minX)})`);
+    assert.ok(maxX >= 220, `Bot musi opuscic strefe ognia w prawo (maxX=${Math.round(maxX)})`);
+    assert.strictEqual(returnedToFire, false, 'Bot nie moze natychmiast wracac w plomienie po wyjsciu');
+    clearDynamicHazards();
+
+    // 6B: Obie strony po ziemi zablokowane (lewa sciana x=0, prawa TUNNEL_DSW_V1_LEFT x=220) -> wymuszony jetpack w gore
+    const trapBot = createBotInstance(2, true);
+    applyBotClassAndConfig(trapBot, 'STRIKER', 'ORANGE');
+    const trapStartY = 2327 - (trapBot.h || 72);
+    resetActor(trapBot, 55, trapStartY, 'ORANGE', 1);
+    for (let fx = 15; fx <= 205; fx += 38) {
+      activeSurfaceFires.push({ x: fx, y: 2327, nx: 0, ny: -1, width: 42, life: 240, dead: false });
+    }
+    const brTrap = ensureBotBrainState(trapBot);
+    scanTacticalEnvironment(trapBot, null, 'ARENA_2', 2400, { lootSearchRange: 0 }, brTrap);
+    assert.strictEqual(brTrap.hazardEvadeUp, true, 'Gdy obie strony po ziemi sa zablokowane, hazardEvadeUp musi byc true');
+    assert.strictEqual(brTrap.fireForceJetpack, true, 'Gdy obie strony po ziemi sa zablokowane, fireForceJetpack musi byc true');
+
+    let minY = trapBot.y;
+    for (let f = 0; f < 80; f++) {
+      updateBotBrain(null, null, 2400, () => {}, trapBot, [trapBot]);
+      checkPlayerPlatformLanding(trapBot, 2400);
+      if (trapBot.y < minY) minY = trapBot.y;
+    }
+    console.log(`[TEST 6B] startY=${trapStartY}, minY=${Math.round(minY)}, end=(${Math.round(trapBot.x)},${Math.round(trapBot.y)})`);
+    assert.ok(minY < trapStartY - 120, `Bot zamkniety w ogniu musi wystartowac pionowo w gore (minY=${Math.round(minY)} vs startY=${trapStartY})`);
+    clearDynamicHazards();
+  }
+
+  console.log('\n[SUKCES] Wszystkie testy Etapu 2 AI (most A1, krawedzie, nawis 2-etapowy, makro anti-loop, RPG/ogien/Molotow/Sentry, TAKE_COVER/RETREAT, Arena 5 gridRows, ogien przy krawedzi A2) przeszly!');
 }
 
 run().catch((err) => {

@@ -345,6 +345,77 @@ async function run() {
     assert.ok(turboBot._botTurboDirY < -0.35, `Bot w Turbo musi poderwac nos w gore przed rura (_botTurboDirY=${turboBot._botTurboDirY.toFixed(2)})`);
   }
 
+  console.log('--- TEST 5: Nawis grubej rury przy lewej granicy swiata Areny 2 ---');
+  {
+    setBotDifficulty('medium');
+    // 5A: Bot + sojusznik na PIPE_02_H1 (x=140..720, y=1093) pod DW-H1 (x=220..960, y=673..880), wrog na gorze DW-H1
+    const edgeBot = createBotInstance(0, true);
+    applyBotClassAndConfig(edgeBot, 'STRIKER', 'ORANGE');
+    const startX = 235;
+    const startY = 1093 - (edgeBot.h || 72);
+    resetActor(edgeBot, startX, startY, 'ORANGE', -1);
+
+    const allyBot = createBotInstance(2, true);
+    applyBotClassAndConfig(allyBot, 'STRIKER', 'ORANGE');
+    resetActor(allyBot, 275, startY, 'ORANGE', -1);
+
+    const enemyTop = createBotInstance(1, true);
+    resetActor(enemyTop, 310, 673 - (enemyTop.h || 72), 'CYAN', -1);
+
+    const br = ensureBotBrainState(edgeBot);
+    const ceilInfo = evaluateTargetAboveBlocked(edgeBot, enemyTop.x + 12, enemyTop.y, 'ARENA_2', br);
+    console.log(`[TEST 5A geom] blocked=${ceilInfo.blocked}, leftOpen=${ceilInfo.leftOpen}, rightOpen=${ceilInfo.rightOpen}, chosenDir=${ceilInfo.chosenDir}, chosenExitX=${Math.round(ceilInfo.chosenExitX)}, isBorderShaft=${ceilInfo.isBorderShaft}`);
+    assert.strictEqual(ceilInfo.blocked, true, 'Bot pod DW-H1 musi wykryc targetAboveBlocked');
+    assert.strictEqual(ceilInfo.leftOpen, true, 'Lewa szczelina x=0..220 przy DW-H1 musi byc uznana za otwarta');
+    assert.strictEqual(ceilInfo.rightOpen, false, 'Prawa strona DW-H1 (zamknieta kolankiem) musi byc odrzucona');
+    assert.strictEqual(ceilInfo.chosenDir, -1, 'Bot musi wybrac lewy komin x=0..220');
+    assert.ok(ceilInfo.chosenExitX > 18 && ceilInfo.chosenExitX < 220, `chosenExitX musi lezec w szczelinie (got ${ceilInfo.chosenExitX})`);
+
+    br.hasValidLkp = true;
+    br.lastKnownTargetRef = enemyTop;
+    br.lastKnownX = enemyTop.x + 12;
+    br.lastKnownY = enemyTop.y + 20;
+    br.lastKnownTimer = 260;
+    br.memoryTimer = 260;
+
+    let minY = edgeBot.y;
+    let lastDir = 0;
+    let oscillationFlips = 0;
+    for (let f = 0; f < 240; f++) {
+      enemyTop.x = 310;
+      enemyTop.y = 673 - (enemyTop.h || 72);
+      enemyTop.vx = 0;
+      enemyTop.vy = 0;
+      enemyTop.isDead = false;
+      enemyTop.hp = 100;
+
+      updateBotBrain(null, enemyTop, 2400, () => {}, edgeBot, [enemyTop, edgeBot, allyBot]);
+      checkPlayerPlatformLanding(edgeBot, 2400);
+      if (edgeBot.y < minY) minY = edgeBot.y;
+      if (edgeBot.x < 240 && edgeBot.y > 880) {
+        const curDir = edgeBot.botKeys.left ? -1 : (edgeBot.botKeys.right ? 1 : 0);
+        if (curDir !== 0 && lastDir !== 0 && curDir !== lastDir) oscillationFlips++;
+        if (curDir !== 0) lastDir = curDir;
+      }
+    }
+    console.log(`[TEST 5A sim] end=(${Math.round(edgeBot.x)},${Math.round(edgeBot.y)}), minY=${Math.round(minY)}, oscillationFlips=${oscillationFlips}`);
+    assert.strictEqual(edgeBot.isDead, false, 'Bot pod nawisem przy krawedzi nie moze zginac');
+    assert.ok(minY < 680, `Bot powinien wyleciec przez lewa szczeline ponad DW-H1 (minY=${Math.round(minY)})`);
+    assert.ok(oscillationFlips <= 4, `Bot nie moze oscylowac lewo-prawo w lewej kieszonce (oscillationFlips=${oscillationFlips})`);
+
+    // 5B: PIPE_01_H1 (x=0..605, y=241..296, gapWidth=0 przy lewej granicy) -> lewa strona musi byc odrzucona
+    const flushBot = createBotInstance(3, true);
+    applyBotClassAndConfig(flushBot, 'STRIKER', 'ORANGE');
+    resetActor(flushBot, 140, 500, 'ORANGE', -1);
+    const brFlush = ensureBotBrainState(flushBot);
+    const flushCeil = evaluateTargetAboveBlocked(flushBot, 220, 169, 'ARENA_2', brFlush);
+    console.log(`[TEST 5B geom] blocked=${flushCeil.blocked}, leftOpen=${flushCeil.leftOpen}, rightOpen=${flushCeil.rightOpen}, chosenDir=${flushCeil.chosenDir}, chosenExitX=${Math.round(flushCeil.chosenExitX)}`);
+    assert.strictEqual(flushCeil.blocked, true, 'Bot pod PIPE_01_H1 musi wykryc targetAboveBlocked');
+    assert.strictEqual(flushCeil.leftOpen, false, 'Zerowa szczelina przy x=0 pod PIPE_01_H1 musi byc odrzucona');
+    assert.strictEqual(flushCeil.rightOpen, true, 'Prawa strona PIPE_01_H1 powinna byc otwarta');
+    assert.strictEqual(flushCeil.chosenDir, 1, 'Bot musi zdecydowanie wyjsc w prawo pod PIPE_01_H1');
+  }
+
   console.log('\n[SUKCES] Wszystkie testy nawigacji botow na Arenie 2 przeszly!');
 }
 

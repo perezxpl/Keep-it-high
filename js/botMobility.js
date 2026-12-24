@@ -213,11 +213,12 @@ export function tryBotTacticalRoll(botTarget, targetEnemy, bKeys, ctx = {}) {
 
   const inHazard = (brain.state === 'EVADE_HAZARD');
   if (inHazard) {
+    if (brain.hazardType === 'FIRE' && brain.fireForceJetpack) return false;
     const prefDir = brain.hazardSafeDir ? (brain.hazardSafeDir > 0 ? 1 : -1) : (brain.hazardX > botCenterX ? -1 : 1);
     const allowDrop = brain.hazardType !== 'ACID' && brain.hazardType !== 'FIRE';
     if (isRollDirectionSafe(botTarget, prefDir, currentArenaId, allowDrop)) {
       chosenDir = prefDir;
-    } else {
+    } else if (brain.hazardType !== 'FIRE') {
       const altDir = -prefDir;
       const altLandingX = botCenterX + altDir * 140;
       if (Math.abs(altLandingX - (brain.hazardX || 0)) > 75 && isRollDirectionSafe(botTarget, altDir, currentArenaId, false)) {
@@ -366,7 +367,10 @@ export function tryBotAirJuke(botTarget, targetEnemy, ctx = {}) {
   dirY /= len;
 
   const arenaW = getArenaHorizontalWidth(currentArenaId);
-  if (inHazard && ((botTarget.x > arenaW - 850 && dirX > 0) || (botTarget.x < 850 && dirX < 0))) {
+  if (inHazard && brain.hazardType === 'FIRE') {
+    dirX = (brain.hazardSafeDir || (botTarget.x < arenaW * 0.5 ? 1 : -1)) * (brain.fireForceJetpack ? 0.35 : 0.72);
+    dirY = brain.fireForceJetpack ? -0.92 : -0.68;
+  } else if (inHazard && ((botTarget.x > arenaW - 850 && dirX > 0) || (botTarget.x < 850 && dirX < 0))) {
     dirX = (botTarget.x > arenaW * 0.5 ? -1 : 1) * 0.30;
     dirY = -0.95;
   }
@@ -540,18 +544,35 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
         vecX = (brain.verticalEscapeClearX || targetX) - botCenterX;
         vecY = Math.min(0, (brain.verticalEscapeTargetY - botTarget.y) * 1.2);
       }
-    } else if (isAscendClear && fuelRatio >= (wasTurbo ? 0.18 : 0.35)) {
+    } else if (isAscendClear && fuelRatio >= (brain.climbShaftExitActive ? (wasTurbo ? 0.14 : 0.25) : (wasTurbo ? 0.18 : 0.35))) {
       wantsTurbo = true;
-      vecX = ((brain.climbDir || 1) * 36) + ((brain.climbExitX || botCenterX) - botCenterX) * 0.25;
-      vecY = -140;
-    } else if (inHazard && profile.turboEvadeHazardAir) {
-      const hasHazFuel = wasTurbo ? (fuelRatio > 0.16) : (fuelRatio >= 0.30);
+      if (brain.climbShaftExitActive) {
+        skipForwardAvoid = true;
+        vecX = ((brain.climbExitX || botCenterX) - botCenterX) * 0.65;
+        vecY = -180;
+      } else {
+        vecX = ((brain.climbDir || 1) * 36) + ((brain.climbExitX || botCenterX) - botCenterX) * 0.25;
+        vecY = -140;
+      }
+    } else if (inHazard && (profile.turboEvadeHazardAir || (brain.hazardType === 'FIRE' && brain.fireForceJetpack))) {
+      const hasHazFuel = wasTurbo ? (fuelRatio > 0.14) : (fuelRatio >= (brain.hazardType === 'FIRE' && brain.fireForceJetpack ? 0.22 : 0.30));
       if (hasHazFuel) {
         if (brain.hazardType === 'ACID') {
           wantsTurbo = true;
           vecX = targetX - botCenterX;
           vecY = (targetY - 40) - botCenterY;
-        } else if (brain.hazardType === 'ROCKET' || brain.hazardType === 'FIRE' || brain.hazardType === 'MOLOTOV' || brain.hazardType === 'FALLING_BLOCK') {
+        } else if (brain.hazardType === 'FIRE') {
+          const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
+          const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
+          const hDist = Math.hypot(botCenterX - hx, botCenterY - hy);
+          const closeRadius = Math.max(180, brain.hazardRadius || 180);
+          if (brain.fireForceJetpack || hDist <= closeRadius) {
+            wantsTurbo = true;
+            const fDir = brain.hazardSafeDir || (botCenterX >= hx ? 1 : -1);
+            vecX = fDir * (brain.fireForceJetpack ? 95 : 155);
+            vecY = brain.fireForceJetpack ? -170 : -95;
+          }
+        } else if (brain.hazardType === 'ROCKET' || brain.hazardType === 'MOLOTOV' || brain.hazardType === 'FALLING_BLOCK') {
           const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
           const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
           const hDist = Math.hypot(botCenterX - hx, botCenterY - hy);
@@ -581,7 +602,9 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
           }
         }
         if (wantsTurbo && brain.overheadBlocked && vecY < 0) {
-          vecX = (brain.overheadExitX - botCenterX) || ((brain.underhangEscapeDir || 1) * 120);
+          vecX = brain.hazardType === 'FIRE'
+            ? (brain.hazardSafeDir || 1) * 140
+            : ((brain.overheadExitX - botCenterX) || ((brain.underhangEscapeDir || 1) * 120));
           vecY = 0;
         }
       }

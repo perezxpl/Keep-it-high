@@ -943,6 +943,8 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
       } else if (brain.verticalEscapePhase === 'CLEAR_LIP' && botTarget.y > (brain.verticalEscapeWallTopY || targetY) - 42) {
         wantsJetpack = true;
       }
+    } else if (brain && brain.state === 'EVADE_HAZARD' && brain.hazardType === 'FIRE' && brain.fireForceJetpack && curFuel > jetMax * 0.08 && !overheadBlocked) {
+      wantsJetpack = true;
     } else if (!overheadBlocked && !(brain && brain.targetAboveBlocked)) {
       // 2B. Ciagly ciag w CLIMB_AROUND (ceilClearance >= 115, start >= 35%, rezerwa 25%) oraz zwykly lot (> 28%)
       const isClimbAround = !!(brain && brain.verticalFlankMode === 'CLIMB_AROUND');
@@ -962,7 +964,7 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
 
       if (isExitShadow || isTakeCover) {
         brain.climbThrustActive = false;
-      } else if (isAscendClear && curFuel > jetMax * 0.16) {
+      } else if (isAscendClear && curFuel > jetMax * (brain.climbShaftExitActive ? 0.12 : 0.16)) {
         wantsJetpack = true;
         brain.climbThrustActive = true;
       } else if (isClimbAround && ceilClearance >= 115) {

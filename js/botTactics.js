@@ -10,7 +10,7 @@ import {
 } from './arenas/arena1/airshipCombat.js';
 import { arena5State, CELL_SIZE, COLS, BASE_FLOOR_Y } from './arenas/arena5/state.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY } from './obstacles/state.js';
-import { getActivePolygonCovers, hasActiveClosedPolygons } from './obstacles/polygonCollision.js';
+import { getActivePolygonCovers, hasActiveClosedPolygons, getPolygonVerticalSpanAtX, isPlatformDropThroughAllowed } from './obstacles/polygonCollision.js';
 import { hasClearLineOfSight } from './obstacles/raycast.js';
 import { activeProjectiles } from './projectiles/state.js';
 import { killstreakState } from './killstreaks/state.js';
@@ -127,6 +127,28 @@ function isSameTeamValue(teamA, teamB) {
   return teamA === teamB;
 }
 
+const _fireBoundsScratch = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+const _fireSideLeftScratch = { open: false, cost: Infinity, exitX: 0, isDrop: false };
+const _fireSideRightScratch = { open: false, cost: Infinity, exitX: 0, isDrop: false };
+
+function getSurfaceFireBounds(f, out) {
+  const w = f.width || 34;
+  if (Math.abs(f.nx || 0) > 0.55) {
+    const halfSpan = w * 0.60;
+    out.minX = f.nx > 0 ? (f.x - 4) : (f.x - 28);
+    out.maxX = f.nx > 0 ? (f.x + 28) : (f.x + 4);
+    out.minY = f.y - halfSpan - 22;
+    out.maxY = f.y + halfSpan + 4;
+  } else {
+    const halfW = w * 0.55;
+    out.minX = f.x - halfW;
+    out.maxX = f.x + halfW;
+    out.minY = f.y - 36;
+    out.maxY = f.y + 18;
+  }
+  return out;
+}
+
 export function tickBotTacticsTimers(brain) {
   if (!brain) return;
   if (brain.edgeBounceWindowTimer > 0) {
@@ -145,14 +167,20 @@ export function tickBotTacticsTimers(brain) {
   if (brain.coverCooldown > 0) {
     brain.coverCooldown--;
   }
+  if (brain.fireEvadeHoldTimer > 0) {
+    brain.fireEvadeHoldTimer--;
+    if (brain.fireEvadeHoldTimer <= 0) {
+      brain.fireEvadeDir = 0;
+    }
+  }
 }
 
 export function isFireZoneAt(x, feetY) {
   for (let i = 0; i < activeSurfaceFires.length; i++) {
     const f = activeSurfaceFires[i];
     if (!f || f.dead || f.life <= 0) continue;
-    const halfW = (f.width || 34) * 0.55 + 55;
-    if (Math.abs(x - f.x) <= halfW && feetY >= f.y - 68 && feetY <= f.y + 42) {
+    const b = getSurfaceFireBounds(f, _fireBoundsScratch);
+    if (x >= b.minX - 75 && x <= b.maxX + 75 && feetY >= b.minY - 32 && feetY <= b.maxY + 26) {
       return true;
     }
   }
@@ -201,68 +229,100 @@ function isBotCurrentlyReloading(botTarget) {
   return !!(st && st.isReloading);
 }
 
+function isFireCorridorBlocked(fromX, toX, bodyTopY, bodyBottomY, arenaW) {
+  const minX = fromX < toX ? fromX : toX;
+  const maxX = fromX > toX ? fromX : toX;
+  if (minX < 14 || maxX > arenaW - 14) return true;
+  const yTop = bodyTopY + 10, yBot = bodyBottomY - 10;
+  if (yBot <= yTop || !Array.isArray(ARENA_PLATFORMS)) return false;
+  for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+    const p = ARENA_PLATFORMS[i];
+    if (!p || p.solid === false || p.intact === false || p.destroyed || p.isVine || p.type === 'water' || p.type === 'acid' || p.blocksMovement === false || isPlatformDropThroughAllowed(p)) continue;
+    if (typeof p.hp === 'number' && p.hp <= 0) continue;
+    const h = p.h ?? p.height ?? p.thickness ?? 24;
+    if (p.isCover && h <= 68) continue;
+    const bMinX = p._polyBounds ? p._polyBounds.minX : (p.x || 0), bMaxX = p._polyBounds ? p._polyBounds.maxX : ((p.x || 0) + (p.w ?? p.width ?? 0));
+    const bMinY = p._polyBounds ? p._polyBounds.minY : (p.y || 0), bMaxY = p._polyBounds ? p._polyBounds.maxY : ((p.y || 0) + h);
+    if (bMaxX <= minX || bMinX >= maxX || bMaxY <= yTop || bMinY >= yBot) continue;
+    if (p.isClosedPolygon && Array.isArray(p.polygon) && p.polygon.length >= 3) {
+      const sx0 = Math.max(minX, bMinX), sx1 = Math.min(maxX, bMaxX);
+      if (sx1 < sx0) continue;
+      for (let s = 0; s < 4; s++) {
+        const sp = getPolygonVerticalSpanAtX(p.polygon, sx0 + ((sx1 - sx0) * s) / 3);
+        if (sp && sp.maxY > yTop && sp.minY < yBot) return true;
+      }
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function evaluateFireEscapeSide(exitX, botCenterX, botTop, feetY, arenaW, effectiveId, out) {
+  out.open = false; out.cost = Infinity; out.exitX = exitX; out.isDrop = false;
+  const dir = exitX >= botCenterX ? 1 : -1;
+  if (exitX < 40 || exitX > arenaW - 40 || isFireCorridorBlocked(botCenterX, exitX + dir * 28, botTop - 6, feetY, arenaW) || isFireZoneAt(exitX, feetY)) return out;
+  const surfExit = getWalkableSurfaceBelow(exitX, feetY - 12, effectiveId);
+  if (surfExit === null || (surfExit - feetY) > 520) return out;
+  const surfMid = getWalkableSurfaceBelow((botCenterX + exitX) * 0.5, feetY - 12, effectiveId);
+  if (surfMid === null || (surfMid - feetY) > 520) return out;
+  out.open = true; out.isDrop = (surfExit - feetY) > 45;
+  out.cost = Math.abs(exitX - botCenterX) + (out.isDrop ? 110 : 0);
+  return out;
+}
+
+function setFireHazardState(brain, x, y, rad, dir, urg, up, forceJet, escapeX) {
+  brain.hazardActive = true; brain.hazardType = 'FIRE';
+  brain.hazardX = x; brain.hazardY = y; brain.hazardRadius = rad;
+  brain.hazardSafeDir = dir; brain.hazardUrgency = urg;
+  brain.hazardEvadeUp = up; brain.fireForceJetpack = forceJet;
+  brain.fireEscapeTargetX = escapeX;
+  return true;
+}
+
 /**
  * Skanuje rozszerzone zagrozenia: rakiety RPG-7 (bez fuse), Mołotowy (bez fuse),
  * strefy ognia, wrogie wiezyczki Sentry Gun oraz spadajace bloki na Arenie 5.
  */
 export function scanExtendedBotHazards(botTarget, targetEnemy, arenaId, groundY, diffCfg, brain) {
   if (!botTarget || !brain) return false;
-  const bW = botTarget.w || 24;
-  const bH = botTarget.h || 70;
-  const botCenterX = botTarget.x + bW * 0.5;
-  const botCenterY = botTarget.y + bH * 0.5;
-  const botTop = botTarget.y;
-  const feetY = botTop + bH;
-  const effectiveId = resolveArenaId(arenaId);
-  const hasPolys = hasActiveClosedPolygons();
-  const maxHp = botTarget.maxHp || 100;
+  const bW = botTarget.w || 24, bH = botTarget.h || 70;
+  const botLeft = botTarget.x, botRight = botTarget.x + bW;
+  const botCenterX = botLeft + bW * 0.5, botCenterY = botTarget.y + bH * 0.5;
+  const botTop = botTarget.y, feetY = botTop + bH;
+  const effectiveId = resolveArenaId(arenaId), arenaW = getArenaHorizontalWidth(effectiveId);
+  const hasPolys = hasActiveClosedPolygons(), maxHp = botTarget.maxHp || 100;
   const hpRatio = maxHp > 0 ? ((botTarget.hp || 0) / maxHp) : 1;
 
-  brain.hazardEvadeUp = false;
-  brain.sentryThreatActive = false;
-  brain.sentryThreatRef = null;
+  brain.hazardEvadeUp = false; brain.fireForceJetpack = false;
+  brain.sentryThreatActive = false; brain.sentryThreatRef = null;
 
   // 1. Lecace rakiety RPG-7 oraz koktajle Molotowa (pociski bez pola fuse)
   if (!brain.hazardActive && Array.isArray(activeProjectiles)) {
     for (let i = 0; i < activeProjectiles.length; i++) {
       const proj = activeProjectiles[i];
-      if (!proj || proj.detonated || proj.state === 'GROUNDED') continue;
-      if (typeof proj.fuse === 'number') continue;
-
+      if (!proj || proj.detonated || proj.state === 'GROUNDED' || typeof proj.fuse === 'number') continue;
       const projId = proj.id ? String(proj.id) : '';
       const isRocket = (proj.type === 'ROCKET' || projId.startsWith('rpg_rocket') || (typeof proj.motorBurnTime === 'number' && proj.motorBurnTime > 0));
       const isMolotov = !isRocket && (proj.type === 'MOLOTOV' || projId.startsWith('molotov_') || (typeof proj.flameTimer === 'number' && (proj.blastRadius || 0) >= 100));
-
       if (isRocket) {
         if (proj.shooter === botTarget || isSameTeamValue(botTarget.team, proj.team)) continue;
         if (checkProjectileTrajectoryHit(proj, botCenterX, botCenterY, 42, 95)) {
-          brain.hazardActive = true;
-          brain.hazardType = 'ROCKET';
-          brain.hazardX = proj.x;
-          brain.hazardY = proj.y;
-          brain.hazardRadius = (proj.blastRadius || 145) + 35;
-          const vx = proj.vx || 0;
-          const vy = proj.vy || 0;
+          const vx = proj.vx || 0, vy = proj.vy || 0;
           const cross = vx * (botCenterY - proj.y) - vy * (botCenterX - proj.x);
-          brain.hazardSafeDir = Math.abs(vx) > Math.abs(vy) * 1.6
-            ? (botCenterX >= proj.x ? 1 : -1)
-            : (cross >= 0 ? -1 : 1);
-          brain.hazardUrgency = 2;
-          brain.hazardEvadeUp = true;
+          brain.hazardActive = true; brain.hazardType = 'ROCKET'; brain.hazardX = proj.x; brain.hazardY = proj.y;
+          brain.hazardRadius = (proj.blastRadius || 145) + 35;
+          brain.hazardSafeDir = Math.abs(vx) > Math.abs(vy) * 1.6 ? (botCenterX >= proj.x ? 1 : -1) : (cross >= 0 ? -1 : 1);
+          brain.hazardUrgency = 2; brain.hazardEvadeUp = true;
           return true;
         }
       } else if (isMolotov) {
         if (proj.shooter === botTarget || isSameTeamValue(botTarget.team, proj.team)) continue;
-        const dist = Math.hypot(botCenterX - proj.x, botCenterY - proj.y);
-        if (dist <= 170 || checkProjectileTrajectoryHit(proj, botCenterX, botCenterY, 32, 115)) {
-          brain.hazardActive = true;
-          brain.hazardType = 'MOLOTOV';
-          brain.hazardX = proj.x;
-          brain.hazardY = proj.y;
+        if (Math.hypot(botCenterX - proj.x, botCenterY - proj.y) <= 170 || checkProjectileTrajectoryHit(proj, botCenterX, botCenterY, 32, 115)) {
+          brain.hazardActive = true; brain.hazardType = 'MOLOTOV'; brain.hazardX = proj.x; brain.hazardY = proj.y;
           brain.hazardRadius = (proj.blastRadius || 140) + 30;
           brain.hazardSafeDir = botCenterX >= proj.x ? 1 : -1;
-          brain.hazardUrgency = 2;
-          brain.hazardEvadeUp = true;
+          brain.hazardUrgency = 2; brain.hazardEvadeUp = true;
           return true;
         }
       }
@@ -271,53 +331,82 @@ export function scanExtendedBotHazards(botTarget, targetEnemy, arenaId, groundY,
 
   // 2. Plonace strefy ognia, krople paliwa i strumienie miotacza ognia
   if (!brain.hazardActive) {
+    let fireMatched = false, inFireCore = false, spanMinX = Infinity, spanMaxX = -Infinity, spanY = feetY;
     for (let i = 0; i < activeSurfaceFires.length; i++) {
       const f = activeSurfaceFires[i];
       if (!f || f.dead || f.life <= 0) continue;
-      const rad = (f.width || 34) * 0.55 + 55;
-      if (Math.abs(botCenterX - f.x) <= rad && feetY >= f.y - 68 && feetY <= f.y + 42) {
-        brain.hazardActive = true;
-        brain.hazardType = 'FIRE';
-        brain.hazardX = f.x;
-        brain.hazardY = f.y;
-        brain.hazardRadius = rad;
-        brain.hazardSafeDir = botCenterX >= f.x ? 1 : -1;
-        brain.hazardUrgency = 2;
-        brain.hazardEvadeUp = true;
-        return true;
+      const b = getSurfaceFireBounds(f, _fireBoundsScratch);
+      if (feetY < b.minY - 36 || botTop > b.maxY + 24) continue;
+      if (botCenterX >= b.minX - 78 && botCenterX <= b.maxX + 78) {
+        fireMatched = true; spanY = f.y;
+        if (b.minX < spanMinX) spanMinX = b.minX;
+        if (b.maxX > spanMaxX) spanMaxX = b.maxX;
+        if (botLeft <= b.maxX + 6 && botRight >= b.minX - 6) inFireCore = true;
       }
     }
+
+    if (fireMatched) {
+      for (let pass = 0; pass < 3; pass++) {
+        let grew = false;
+        for (let i = 0; i < activeSurfaceFires.length; i++) {
+          const f = activeSurfaceFires[i];
+          if (!f || f.dead || f.life <= 0) continue;
+          const b = getSurfaceFireBounds(f, _fireBoundsScratch);
+          if (feetY < b.minY - 36 || botTop > b.maxY + 24) continue;
+          if (b.minX <= spanMaxX + 95 && b.maxX >= spanMinX - 95) {
+            if (b.minX < spanMinX) { spanMinX = b.minX; grew = true; }
+            if (b.maxX > spanMaxX) { spanMaxX = b.maxX; grew = true; }
+          }
+        }
+        if (!grew) break;
+      }
+      brain.fireStuckFrames = (inFireCore || (botTarget.burnTimer || 0) > 0) ? ((brain.fireStuckFrames || 0) + 1) : Math.max(0, (brain.fireStuckFrames || 0) - 1);
+      const lSide = evaluateFireEscapeSide(spanMinX - 82, botCenterX, botTop, feetY, arenaW, effectiveId, _fireSideLeftScratch);
+      const rSide = evaluateFireEscapeSide(spanMaxX + 82, botCenterX, botTop, feetY, arenaW, effectiveId, _fireSideRightScratch);
+      let safeDir = 1, escapeX = spanMaxX + 82, forceJetpack = false;
+      if (rSide.open && !lSide.open) { safeDir = 1; escapeX = rSide.exitX; }
+      else if (lSide.open && !rSide.open) { safeDir = -1; escapeX = lSide.exitX; }
+      else if (lSide.open && rSide.open) {
+        if (lSide.cost <= rSide.cost) { safeDir = -1; escapeX = lSide.exitX; }
+        else { safeDir = 1; escapeX = rSide.exitX; }
+      } else {
+        safeDir = botCenterX < arenaW * 0.5 ? 1 : -1;
+        escapeX = Math.max(48, Math.min(arenaW - 48, botCenterX + safeDir * 160));
+        forceJetpack = true;
+      }
+      if (brain.fireStuckFrames >= 15) forceJetpack = true;
+      brain.fireEvadeHoldTimer = 25; brain.fireEvadeDir = safeDir;
+      return setFireHazardState(brain, (spanMinX + spanMaxX) * 0.5, spanY, Math.max(95, (spanMaxX - spanMinX) * 0.5 + 78), safeDir, 2, true, forceJetpack, escapeX);
+    }
+
+    brain.fireStuckFrames = 0;
+    if (activeSurfaceFires.length === 0) {
+      brain.fireEvadeHoldTimer = 0; brain.fireEvadeDir = 0;
+    } else if ((brain.fireEvadeHoldTimer || 0) > 0 && brain.fireEvadeDir !== 0) {
+      const hDir = brain.fireEvadeDir;
+      return setFireHazardState(brain, botCenterX - hDir * 100, feetY, 95, hDir, 1, false, false, Math.max(48, Math.min(arenaW - 48, botCenterX + hDir * 120)));
+    }
+
     for (let i = 0; i < activeFuelGlobs.length; i++) {
       const g = activeFuelGlobs[i];
       if (!g || g.dead || g.life <= 0) continue;
       const rad = (g.radius || 4) + 55;
       if (Math.abs(botCenterX - g.x) <= rad && feetY >= g.y - 48 && feetY <= g.y + 95) {
-        brain.hazardActive = true;
-        brain.hazardType = 'FIRE';
-        brain.hazardX = g.x;
-        brain.hazardY = g.y;
-        brain.hazardRadius = rad;
-        brain.hazardSafeDir = botCenterX >= g.x ? 1 : -1;
-        brain.hazardUrgency = 2;
-        brain.hazardEvadeUp = true;
-        return true;
+        let gDir = botCenterX >= g.x ? 1 : -1;
+        if (botCenterX < 95 && gDir < 0) gDir = 1;
+        else if (botCenterX > arenaW - 95 && gDir > 0) gDir = -1;
+        return setFireHazardState(brain, g.x, g.y, rad, gDir, 2, true, false, Math.max(48, Math.min(arenaW - 48, botCenterX + gDir * 140)));
       }
     }
     for (let i = 0; i < activeFlameStreams.length; i++) {
       const s = activeFlameStreams[i];
-      if (!s || s.dead || s.life <= 0) continue;
-      if (s.shooter === botTarget || isSameTeamValue(botTarget.team, s.team)) continue;
+      if (!s || s.dead || s.life <= 0 || s.shooter === botTarget || isSameTeamValue(botTarget.team, s.team)) continue;
       const rad = (s.radius || 18) + 55;
       if (Math.hypot(botCenterX - s.x, botCenterY - s.y) <= rad) {
-        brain.hazardActive = true;
-        brain.hazardType = 'FIRE';
-        brain.hazardX = s.x;
-        brain.hazardY = s.y;
-        brain.hazardRadius = rad;
-        brain.hazardSafeDir = botCenterX >= s.x ? 1 : -1;
-        brain.hazardUrgency = 2;
-        brain.hazardEvadeUp = true;
-        return true;
+        let sDir = botCenterX >= s.x ? 1 : -1;
+        if (botCenterX < 95 && sDir < 0) sDir = 1;
+        else if (botCenterX > arenaW - 95 && sDir > 0) sDir = -1;
+        return setFireHazardState(brain, s.x, s.y, rad, sDir, 2, true, false, Math.max(48, Math.min(arenaW - 48, botCenterX + sDir * 140)));
       }
     }
   }
@@ -1045,6 +1134,44 @@ export function updateArena5BotStepJump(botTarget, bKeys, brain) {
   if (brain && brain.stuckWindowFrames >= 20 && Math.abs(botTarget.vx || 0) < 0.25 && (!botTarget._jumpAttemptCooldown || botTarget._jumpAttemptCooldown <= 0)) {
     bKeys.up = true;
     botTarget._jumpAttemptCooldown = 36;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Obsluguje krawedz ABYSS_CLIFF podczas ucieczki z ognia lub wyjscia przez waski komin przy granicy swiata.
+ */
+export function handleBotEdgeDuringClimbOrFire(botTarget, bKeys, moveDir, currentArenaId, brain) {
+  if (!botTarget || !brain) return false;
+  if (brain.state === 'EVADE_HAZARD' && brain.hazardType === 'FIRE') {
+    brain.fireForceJetpack = true;
+    if (bKeys) bKeys.up = true;
+    brain.edgeCliffAhead = false;
+    return true;
+  }
+  const activeShaftDir = brain.climbDir || brain.targetAboveExitDir;
+  if ((brain.climbPhase === 'EXIT_SHADOW' || brain.targetAboveBlocked) && brain.climbShaftExitActive && moveDir === activeShaftDir) {
+    const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
+    const feetY = botTarget.y + (botTarget.h || 70);
+    const exitX = brain.climbPhase === 'EXIT_SHADOW' ? brain.climbExitX : (brain.targetAboveExitX || botCenterX);
+    const shortStepX = botCenterX + moveDir * 16;
+    const notReached = moveDir < 0 ? (botCenterX > exitX + 18) : (botCenterX < exitX - 18);
+    if (notReached && getWalkableSurfaceBelow(shortStepX, feetY - 12, currentArenaId) !== null) {
+      brain.edgeCliffAhead = false;
+      return true;
+    }
+    brain.climbPhase = 'ASCEND_CLEAR';
+    brain.climbDir = activeShaftDir;
+    brain.climbExitX = exitX;
+    if (brain.targetAboveClearY) brain.climbClearY = brain.targetAboveClearY;
+    else if (!brain.climbClearY) brain.climbClearY = botTarget.y - 220;
+    brain.climbPhaseTimer = 115;
+    brain.borderBounceTimer = 0;
+    brain.edgeBrakeTimer = 0;
+    brain.edgeCommitTimer = 0;
+    if (bKeys) bKeys.up = true;
+    brain.edgeCliffAhead = false;
     return true;
   }
   return false;

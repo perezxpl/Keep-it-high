@@ -11,6 +11,7 @@ import { arena5State, CELL_SIZE, COLS, BASE_FLOOR_Y } from './arenas/arena5/stat
 import {
   getArena1WalkableLedges,
   getArenaHorizontalWidth,
+  getWalkableSurfaceBelow,
   evaluateLookAheadEdge,
   isArena1Id,
   isArena2Id,
@@ -65,7 +66,8 @@ const _ceilCheckScratch = {
   leftOpen: false,
   rightOpen: false,
   chosenDir: 0,
-  chosenExitX: 0
+  chosenExitX: 0,
+  isBorderShaft: false
 };
 const _patrolOutScratch = {
   x: 2000,
@@ -200,7 +202,7 @@ export function isHorizontalCorridorBlocked(fromX, toX, bodyTopY, bodyBottomY, a
   const arenaW = getArenaHorizontalWidth(effectiveId);
   const minX = Math.min(fromX, toX);
   const maxX = Math.max(fromX, toX);
-  if (minX < 32 || maxX > arenaW - 32) return true;
+  if (minX < 14 || maxX > arenaW - 14) return true;
 
   const yTop = bodyTopY + 10;
   const yBot = bodyBottomY - 10;
@@ -443,17 +445,22 @@ export function checkVerticalShaftClearance(botTarget, climbX, targetTopY, arena
 
   const effectiveId = resolveArenaId(arenaId);
   const arenaW = getArenaHorizontalWidth(effectiveId);
+  const bW = botTarget.w || 24;
+  const halfW = bW * 0.5;
+  const edgePad = halfW + 6;
+  const probeHalf = Math.max(12, halfW + 2);
   const headY = botTarget.y;
   const topLim = Math.min(targetTopY, headY - 120);
 
   let bestClear = false;
-  let bestX = Math.max(44, Math.min(arenaW - 44, climbX));
+  let bestX = Math.max(edgePad, Math.min(arenaW - edgePad, climbX));
   let bestCeilY = -Infinity;
   let bestClearance = -1;
 
   for (let o = 0; o < 3; o++) {
-    const offset = o === 0 ? 0 : (o === 1 ? -24 : 24);
-    const cx = Math.max(44, Math.min(arenaW - 44, climbX + offset));
+    const offset = o === 0 ? 0 : (o === 1 ? -20 : 20);
+    if (o > 0 && (climbX + offset < edgePad || climbX + offset > arenaW - edgePad)) continue;
+    const cx = Math.max(edgePad, Math.min(arenaW - edgePad, climbX + offset));
     let lowestCeil = -Infinity;
 
     if (Array.isArray(ARENA_PLATFORMS)) {
@@ -461,7 +468,7 @@ export function checkVerticalShaftClearance(botTarget, climbX, targetTopY, arena
         const plat = ARENA_PLATFORMS[i];
         if (!isSolidStructuralObstacle(plat)) continue;
         const b = getPlatformAABB(plat, _boxScratch);
-        if (cx + 16 <= b.minX || cx - 16 >= b.maxX) continue;
+        if (cx + probeHalf <= b.minX || cx - probeHalf >= b.maxX) continue;
         if (b.minY >= headY - 4) continue;
         let ceilY = b.maxY;
         if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
@@ -698,6 +705,38 @@ export function resolveActivePatrolWaypoint(botTarget, brain, modeObj, currentAr
 }
 
 function resolveOpenSideExit(botTarget, botCenterX, botCenterY, headY, feetY, edgeX, dir, targetTopY, arenaW, effectiveId) {
+  const bW = botTarget.w || 24;
+  const botHalfW = bW * 0.5;
+  const gapWidth = dir < 0 ? edgeX : (arenaW - edgeX);
+  if (gapWidth < bW + 16) return NaN;
+
+  if (gapWidth <= 240) {
+    const rawMid = dir < 0 ? (edgeX - gapWidth * 0.5) : (edgeX + gapWidth * 0.5);
+    const midGapX = dir < 0
+      ? Math.max(botHalfW + 8, Math.min(edgeX - botHalfW - 6, rawMid))
+      : Math.min(arenaW - botHalfW - 8, Math.max(edgeX + botHalfW + 6, rawMid));
+    const hasFuelForAir = hasBotJetpack(botTarget) && (botTarget.jetFuel || 0) >= (botTarget.jetMax || 144) * 0.25;
+    const groundedCand = edgeX + dir * 52;
+    const tightCand = edgeX + dir * Math.min(44, Math.max(botHalfW + 8, gapWidth * 0.35));
+    for (let i = 0; i < 3; i++) {
+      const candX = i === 0 ? groundedCand : (i === 1 ? midGapX : tightCand);
+      if (candX < botHalfW + 8 || candX > arenaW - botHalfW - 8) continue;
+      if (i === 0) {
+        if (!botTarget.onGround || gapWidth < 90) continue;
+        const gSurf = getWalkableSurfaceBelow(candX, feetY - 12, effectiveId);
+        if (gSurf === null || gSurf > feetY + 45) continue;
+      } else if (botTarget.onGround) {
+        const surf = getWalkableSurfaceBelow(candX, feetY - 12, effectiveId);
+        if (surf === null && !hasFuelForAir) continue;
+      }
+      if (isHorizontalCorridorBlocked(botCenterX, candX, headY, feetY, effectiveId)) continue;
+      if (isPointBlockedBySolidObstacle(candX, botCenterY, botHalfW, 24, effectiveId)) continue;
+      const shaft = checkVerticalShaftClearance(botTarget, candX, targetTopY, effectiveId, _shaftCheckScratch);
+      if (shaft.clear) return shaft.safeClimbX;
+    }
+    return NaN;
+  }
+
   for (let i = 0; i < 3; i++) {
     const m = i === 0 ? 128 : (i === 1 ? 72 : 44);
     const candX = edgeX + dir * m;
@@ -726,6 +765,7 @@ export function evaluateTargetAboveBlocked(botTarget, goalX, goalY, currentArena
   out.rightOpen = false;
   out.chosenDir = 0;
   out.chosenExitX = goalX;
+  out.isBorderShaft = false;
 
   if (!botTarget || botTarget.isDead || (brain && brain.state === 'RECOVER')) {
     if (brain) brain.targetAboveBlocked = false;
@@ -758,7 +798,9 @@ export function evaluateTargetAboveBlocked(botTarget, goalX, goalY, currentArena
       const plat = ARENA_PLATFORMS[i];
       if (!isSolidStructuralObstacle(plat)) continue;
       const b = getPlatformAABB(plat, _boxScratch);
-      if (botCenterX + 35 <= b.minX || botCenterX - 35 >= b.maxX) continue;
+      const inBorderChimney = (b.minX <= 260 && botCenterX < b.minX) || (arenaW - b.maxX <= 260 && botCenterX > b.maxX);
+      const bodyCheckHalf = inBorderChimney ? (bW * 0.5 + 4) : 35;
+      if (botCenterX + bodyCheckHalf <= b.minX || botCenterX - bodyCheckHalf >= b.maxX) continue;
       if (b.minY >= headY - 4) continue;
 
       let ceilY = b.maxY;
@@ -832,22 +874,26 @@ export function evaluateTargetAboveBlocked(botTarget, goalX, goalY, currentArena
   const exitLeftX = leftOpen ? resolvedLeftX : Math.max(75, obsMinX - 128);
   const exitRightX = rightOpen ? resolvedRightX : Math.min(arenaW - 75, obsMaxX + 128);
 
-  // Jesli nad wyjsciem jest przeszkoda wyzej, nadal preferuj droge bez pionowej sciany obok
+  // Jesli nad wyjsciem jest przeszkoda wyzej, nadal preferuj droge bez pionowej sciany obok (nie otwieraj za waskiej szczeliny)
   if (!leftOpen && !rightOpen) {
-    const leftWallBlocked = (obsMinX - 44 < 65) ||
-      isHorizontalCorridorBlocked(botCenterX, Math.max(65, obsMinX - 44), headY, feetY, effectiveId) ||
-      isPointBlockedBySolidObstacle(Math.max(65, obsMinX - 44), botCenterY, 13, 24, effectiveId);
-    const rightWallBlocked = (obsMaxX + 44 > arenaW - 65) ||
-      isHorizontalCorridorBlocked(botCenterX, Math.min(arenaW - 65, obsMaxX + 44), headY, feetY, effectiveId) ||
-      isPointBlockedBySolidObstacle(Math.min(arenaW - 65, obsMaxX + 44), botCenterY, 13, 24, effectiveId);
+    const leftGapWidth = obsMinX;
+    const rightGapWidth = arenaW - obsMaxX;
+    const leftCandX = Math.max(bW * 0.5 + 8, obsMinX - 44);
+    const rightCandX = Math.min(arenaW - bW * 0.5 - 8, obsMaxX + 44);
+    const leftWallBlocked = (leftGapWidth < bW + 16) ||
+      isHorizontalCorridorBlocked(botCenterX, leftCandX, headY, feetY, effectiveId) ||
+      isPointBlockedBySolidObstacle(leftCandX, botCenterY, 13, 24, effectiveId);
+    const rightWallBlocked = (rightGapWidth < bW + 16) ||
+      isHorizontalCorridorBlocked(botCenterX, rightCandX, headY, feetY, effectiveId) ||
+      isPointBlockedBySolidObstacle(rightCandX, botCenterY, 13, 24, effectiveId);
     leftOpen = !leftWallBlocked;
     rightOpen = !rightWallBlocked;
   }
 
   if (botTarget.onGround) {
-    if (leftOpen && evaluateLookAheadEdge(botTarget, -1, effectiveId, null) === 'ABYSS_CLIFF' && rightOpen) {
+    if (leftOpen && rightOpen && evaluateLookAheadEdge(botTarget, -1, effectiveId, null) === 'ABYSS_CLIFF' && getWalkableSurfaceBelow(exitLeftX, feetY - 12, effectiveId) === null) {
       leftOpen = false;
-    } else if (rightOpen && evaluateLookAheadEdge(botTarget, 1, effectiveId, null) === 'ABYSS_CLIFF' && leftOpen) {
+    } else if (rightOpen && leftOpen && evaluateLookAheadEdge(botTarget, 1, effectiveId, null) === 'ABYSS_CLIFF' && getWalkableSurfaceBelow(exitRightX, feetY - 12, effectiveId) === null) {
       rightOpen = false;
     }
   }
@@ -872,6 +918,7 @@ export function evaluateTargetAboveBlocked(botTarget, goalX, goalY, currentArena
   }
 
   const chosenExitX = chosenDir < 0 ? exitLeftX : exitRightX;
+  const isBorderShaft = (chosenDir < 0 && leftOpen && obsMinX <= 260) || (chosenDir > 0 && rightOpen && (arenaW - obsMaxX) <= 260);
   out.blocked = true;
   out.ceilingY = lowestCeilingY;
   out.obsMinX = obsMinX;
@@ -883,13 +930,18 @@ export function evaluateTargetAboveBlocked(botTarget, goalX, goalY, currentArena
   out.rightOpen = rightOpen;
   out.chosenDir = chosenDir;
   out.chosenExitX = chosenExitX;
+  out.isBorderShaft = isBorderShaft;
 
   if (brain) {
     brain.targetAboveBlocked = true;
     brain.targetAboveExitX = chosenExitX;
     brain.targetAboveExitDir = chosenDir;
     brain.targetAboveClearY = Math.min(goalY, obsTopY - 52);
-    brain.targetAboveLockTimer = Math.max(brain.targetAboveLockTimer || 0, 55);
+    brain.targetAboveLockTimer = Math.max(brain.targetAboveLockTimer || 0, leftOpen !== rightOpen ? 95 : 55);
+    if (leftOpen !== rightOpen) {
+      brain.underhangLockTimer = Math.max(brain.underhangLockTimer || 0, 80);
+    }
+    brain.climbShaftExitActive = isBorderShaft;
     brain.overheadObstacleMinX = obsMinX;
     brain.overheadObstacleMaxX = obsMaxX;
     brain.overheadObstacleTopY = obsTopY;
@@ -1228,9 +1280,21 @@ export function handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, 
   let flipDir = -baseDir;
 
   // Priorytet 2: sufit / kolanko nad botem lub powtarzajace sie head-bonk
+  let ceilBlocked = false;
+  let ceilLeftOpen = false;
+  let ceilRightOpen = false;
+  let ceilExitLeftX = 0;
+  let ceilExitRightX = 0;
+  let ceilIsBorderShaft = false;
   if (brain.overheadBlocked || brain.targetAboveBlocked || (brain.headBonkCount || 0) >= 2) {
     const ceil = evaluateTargetAboveBlocked(botTarget, targetX, Math.min(targetY, botTarget.y - 120), effectiveId, brain);
     if (ceil.blocked) {
+      ceilBlocked = true;
+      ceilLeftOpen = ceil.leftOpen;
+      ceilRightOpen = ceil.rightOpen;
+      ceilExitLeftX = ceil.exitLeftX;
+      ceilExitRightX = ceil.exitRightX;
+      ceilIsBorderShaft = ceil.isBorderShaft;
       if (ceil.leftOpen && !ceil.rightOpen) flipDir = -1;
       else if (ceil.rightOpen && !ceil.leftOpen) flipDir = 1;
       else if (flipDir < 0 && !ceil.leftOpen && ceil.rightOpen) flipDir = 1;
@@ -1238,10 +1302,13 @@ export function handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, 
     }
     brain.climbDir = flipDir;
     brain.climbPhase = 'EXIT_SHADOW';
-    brain.climbPhaseTimer = 100;
+    brain.climbShaftExitActive = ceilBlocked && ceilIsBorderShaft;
+    brain.climbPhaseTimer = brain.climbShaftExitActive ? 115 : 100;
     const obsMinX = brain.overheadObstacleMinX || brain.lastOverhangMinX || botCenterX - 120;
     const obsMaxX = brain.overheadObstacleMaxX || brain.lastOverhangMaxX || botCenterX + 120;
-    brain.climbExitX = flipDir < 0 ? Math.max(75, obsMinX - 128) : Math.min(arenaW - 75, obsMaxX + 128);
+    brain.climbExitX = ceilBlocked
+      ? (flipDir < 0 ? ceilExitLeftX : ceilExitRightX)
+      : (flipDir < 0 ? Math.max(75, obsMinX - 128) : Math.min(arenaW - 75, obsMaxX + 128));
     if (bKeys) bKeys.up = false;
   } else if (brain.state === 'PATROL') {
     // Priorytet 3: zamrozony patrol -> natychmiastowy wybor nowego dalekiego waypointu
@@ -1253,9 +1320,9 @@ export function handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, 
     else if (lw.hit && !rw.hit) flipDir = 1;
   }
 
-  // Priorytet 4: standardowy obrot kierunku objazdu (zachowuje kontrakt test-bot-tactics.js)
-  if (botTarget.x < 180 && flipDir < 0) flipDir = 1;
-  else if (botTarget.x > arenaW - 180 && flipDir > 0) flipDir = -1;
+  // Priorytet 4: standardowy obrot kierunku objazdu (nie nadpisuj otwartego komina przy krawedzi swiata)
+  if (botTarget.x < 180 && flipDir < 0 && !(ceilBlocked && ceilLeftOpen)) flipDir = 1;
+  else if (botTarget.x > arenaW - 180 && flipDir > 0 && !(ceilBlocked && ceilRightOpen)) flipDir = -1;
 
   brain.macroDetourDir = flipDir;
   brain.macroDetourTimer = 75;
@@ -1270,7 +1337,9 @@ export function handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, 
     brain.climbPhaseTimer = Math.max(brain.climbPhaseTimer || 0, 75);
     const obsMinX = brain.overheadObstacleMinX || brain.lastOverhangMinX || botCenterX - 120;
     const obsMaxX = brain.overheadObstacleMaxX || brain.lastOverhangMaxX || botCenterX + 120;
-    brain.climbExitX = flipDir < 0 ? Math.max(75, obsMinX - 128) : Math.min(arenaW - 75, obsMaxX + 128);
+    brain.climbExitX = ceilBlocked
+      ? (flipDir < 0 ? ceilExitLeftX : ceilExitRightX)
+      : (flipDir < 0 ? Math.max(75, obsMinX - 128) : Math.min(arenaW - 75, obsMaxX + 128));
   }
   brain.macroAnchorX = botTarget.x;
   brain.macroAnchorY = botTarget.y;

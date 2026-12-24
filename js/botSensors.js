@@ -246,12 +246,19 @@ export function ensureBotBrainState(botTarget) {
     verticalEscapeTimer: 0,
     verticalEscapeCooldown: 0,
     verticalEscapeFuelRest: false,
+    climbShaftExitActive: false,
 
     targetAboveBlocked: false,
     targetAboveExitX: 0,
     targetAboveExitDir: 0,
     targetAboveClearY: 0,
     targetAboveLockTimer: 0,
+
+    fireEvadeHoldTimer: 0,
+    fireEvadeDir: 0,
+    fireStuckFrames: 0,
+    fireForceJetpack: false,
+    fireEscapeTargetX: 0,
 
     stuckAnchorX: botTarget.x || 0,
     stuckAnchorY: botTarget.y || 0,
