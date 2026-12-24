@@ -22,6 +22,7 @@ import {
   getArenaHorizontalWidth
 } from './botSensors.js';
 import { normalizeBotDifficulty } from './botTargeting.js';
+import { adjustTurboVectorForObstacles } from './botVerticalNav.js';
 import { camera } from './camera.js';
 
 const _botTurboInputScratch = {
@@ -446,7 +447,9 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
   if (
     !isAirborne &&
     profile.turboRotateEnabled &&
+    !brain.hazardActive &&
     !brain.overheadBlocked &&
+    !brain.targetAboveBlocked &&
     !brain.edgeCliffAhead &&
     brain.state !== 'TAKE_COVER' &&
     brain.climbPhase !== 'EXIT_SHADOW' &&
@@ -469,13 +472,15 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
 
   let wantsTurbo = false;
   let isRecoverTurbo = false;
+  let skipForwardAvoid = false;
   let vecX = 0;
   let vecY = -1;
 
   if (isAirborne && canUseTurboFlight(botTarget)) {
     const isRecover = Boolean(brain.state === 'RECOVER' || brain.rescueActive);
+    const isVerticalEscape = Boolean(brain.verticalEscapeActive && !brain.verticalEscapeFuelRest);
     const isGapCross = Boolean(brain.verticalFlankMode === 'GAP_CROSS' && (brain.gapCrossTimer || 0) > 0 && !brain.overheadBlocked);
-    const isAscendClear = Boolean(brain.climbPhase === 'ASCEND_CLEAR' && !brain.overheadBlocked && botTarget.y > (brain.climbClearY || targetY) + 24);
+    const isAscendClear = Boolean(brain.climbPhase === 'ASCEND_CLEAR' && !brain.overheadBlocked && !brain.targetAboveBlocked && botTarget.y > (brain.climbClearY || targetY) + 24);
     const inHazard = (brain.state === 'EVADE_HAZARD');
 
     if (isRecover) {
@@ -523,6 +528,17 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
         if (gapDistX > 120 && vecY > -gapDistX * 0.18) {
           vecY = -gapDistX * 0.24;
         }
+      }
+    } else if (isVerticalEscape) {
+      if (brain.verticalEscapePhase === 'CLIMB' && (botTarget.y - brain.verticalEscapeTargetY) > 160 && fuelRatio >= (wasTurbo ? 0.14 : 0.30)) {
+        wantsTurbo = true;
+        skipForwardAvoid = true;
+        vecX = (brain.verticalEscapeTargetX - botCenterX) * 0.5;
+        vecY = -180;
+      } else if (brain.verticalEscapePhase === 'CLEAR_LIP' && wasTurbo && fuelRatio > 0.16) {
+        wantsTurbo = true;
+        vecX = (brain.verticalEscapeClearX || targetX) - botCenterX;
+        vecY = Math.min(0, (brain.verticalEscapeTargetY - botTarget.y) * 1.2);
       }
     } else if (isAscendClear && fuelRatio >= (wasTurbo ? 0.18 : 0.35)) {
       wantsTurbo = true;
@@ -578,6 +594,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
     } else if (
       profile.turboRotateEnabled &&
       !brain.overheadBlocked &&
+      !brain.targetAboveBlocked &&
       brain.climbPhase !== 'EXIT_SHADOW' &&
       brain.verticalFlankMode !== 'DROP_DOWN' &&
       (brain.state === 'FLANK' || brain.state === 'LOOT' || brain.state === 'PATROL')
@@ -606,6 +623,13 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
   }
 
   if (wantsTurbo) {
+    if (!skipForwardAvoid) {
+      const avoid = adjustTurboVectorForObstacles(botTarget, vecX, vecY, currentArenaId, brain);
+      if (avoid.adjusted) {
+        vecX = avoid.vecX;
+        vecY = avoid.vecY;
+      }
+    }
     const mag = Math.hypot(vecX, vecY);
     if (mag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
       botTarget._botTurboDirX = vecX / mag;

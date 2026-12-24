@@ -26,6 +26,11 @@ import {
   updateCornerEscapeAndAllySeparation,
   evaluateArena2AcidEscapeTarget
 } from './botNavigation.js';
+import {
+  resolveActivePatrolWaypoint,
+  updateBotVerticalEscape,
+  evaluateTargetAboveBlocked
+} from './botVerticalNav.js';
 import { isPlatformDropThroughAllowed } from './obstacles/polygonCollision.js';
 import {
   ensureBotBrainState,
@@ -736,6 +741,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   if (brain.underhangLockTimer > 0) brain.underhangLockTimer--;
   if (brain.lastOverhangClearTimer > 0) brain.lastOverhangClearTimer--;
   if (brain.verticalFlankLockTimer > 0) brain.verticalFlankLockTimer--;
+  if (brain.targetAboveLockTimer > 0) brain.targetAboveLockTimer--;
   if (brain.gapCrossTimer > 0) brain.gapCrossTimer--;
   tickBotTacticsTimers(brain);
 
@@ -961,7 +967,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
           else if (botTarget.y < brain.verticalFlankOriginY + 55) targetX = brain.verticalFlankTargetX;
           else targetX = goalX;
           targetY = goalY;
-        } else if (dyToGoal < -95) {
+        } else if (dyToGoal < -65) {
           brain.verticalFlankMode = 'CLIMB_AROUND';
           const climbRes = resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentArenaId, brain);
           overheadCheckedThisTick = climbRes.overheadChecked;
@@ -1007,8 +1013,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
         brain.verticalFlankMode = 'NONE';
         targetX = botCenterX + (botTarget.facing || 1) * 100;
       } else {
-        const objX = modeObj && modeObj.active ? modeObj.x : (isA1 ? 2000 : (isA2 ? 2000 : (isA3 ? 2200 : (isA5 ? 800 : 1600))));
-        const objY = modeObj && modeObj.active ? modeObj.y : (isA1 ? 1850 : (isA2 ? 420 : (isA3 ? 1130 : groundY)));
+        const patrolWp = resolveActivePatrolWaypoint(botTarget, brain, modeObj, currentArenaId, groundY);
+        const objX = patrolWp.x;
+        const objY = patrolWp.y;
         const dyToObj = objY - botTarget.y;
         if (dyToObj > 95) {
           brain.verticalFlankMode = 'DROP_DOWN';
@@ -1017,7 +1024,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
           else if (botTarget.y < brain.verticalFlankOriginY + 55) targetX = brain.verticalFlankTargetX;
           else targetX = objX;
           targetY = objY;
-        } else if (dyToObj < -95) {
+        } else if (dyToObj < -65) {
           brain.verticalFlankMode = 'CLIMB_AROUND';
           const climbRes = resolveBotClimbAroundTarget(botTarget, objX, objY, currentArenaId, brain);
           overheadCheckedThisTick = climbRes.overheadChecked;
@@ -1091,8 +1098,18 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     updateArena5BotStepJump(botTarget, bKeys, brain);
   }
 
+  if (targetY < botTarget.y - 65 && !brain.hasLos && !brain.rescueActive) {
+    evaluateTargetAboveBlocked(botTarget, targetX, targetY, currentArenaId, brain);
+  } else {
+    brain.targetAboveBlocked = false;
+  }
+
   const isUnderFigure = evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentArenaId, groundY, spawnGrass, brain);
-  if (!isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && botTarget.onGround && !botTarget.isJumping) {
+  const vEsc = updateBotVerticalEscape(botTarget, bKeys, targetX, targetY, currentArenaId, brain);
+  if (vEsc.active) {
+    targetX = vEsc.targetX;
+    targetY = vEsc.targetY;
+  } else if (!isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && botTarget.onGround && !botTarget.isJumping) {
     const covMoveDir = bKeys.right ? 1 : (bKeys.left ? -1 : 0);
     if (covMoveDir !== 0 && shouldBotJumpOverLowCover(botTarget, covMoveDir, currentArenaId)) {
       bKeys.up = true;
@@ -1100,7 +1117,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   }
 
   // Sonda wyprzedzajaca krawedz (ALL 3 levels): rozroznia SAFE_WALK / DROP_TO_LEDGE / ABYSS_CLIFF
-  if (botTarget.onGround && !botTarget.isJumping && !brain.rescueActive && brain.gapCrossTimer <= 0) {
+  if (!vEsc.active && botTarget.onGround && !botTarget.isJumping && !brain.rescueActive && brain.gapCrossTimer <= 0) {
     const moveDir = bKeys.right ? 1 : (bKeys.left ? -1 : 0);
     if (moveDir !== 0) {
       const edgeStatus = evaluateLookAheadEdge(botTarget, moveDir, currentArenaId, brain);
@@ -1110,7 +1127,10 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
           brain.verticalFlankMode === 'DROP_DOWN' ||
           (brain.state === 'EVADE_HAZARD' && brain.hazardType !== 'ACID') ||
           (targetEnemy && !targetEnemy.isDead && targetEnemy.y > botTarget.y + 85) ||
-          (brain.state === 'FLANK' && targetY > botTarget.y + 75)
+          (brain.state === 'FLANK' && targetY > botTarget.y + 75) ||
+          brain.climbPhase === 'EXIT_SHADOW' ||
+          brain.targetAboveBlocked ||
+          (brain.state === 'PATROL' && (targetY >= botTarget.y - 60 || brain.patrolWaypointStallFrames > 35 || brain.macroDetourTimer > 0))
         );
         if (!allowIntentionalDrop) {
           bKeys.left = false;
@@ -1163,7 +1183,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch) {
+  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.targetAboveBlocked && !brain.edgeCliffAhead && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch && !(brain.state === 'PATROL' && brain.hazardActive)) {
     if (!botTarget.isJumping) {
       if (isEnforcer && botTarget.enforcerBlastCooldown <= 0 && botTarget.onGround) {
         const blastDirX = Math.abs(diffX) > 25 ? (Math.sign(diffX) * 0.9) : (botTarget.facing || 1) * 0.3;
@@ -1283,9 +1303,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     { executeReleaseKick }
   );
 
-  // Nadrzedny bezpiecznik granicy mapy: blokuje pchanie w niewidzialna sciane konca swiata (poza RECOVER nad przepascia)
+  // Nadrzedny bezpiecznik granicy mapy: blokuje pchanie w niewidzialna sciane konca swiata (poza RECOVER nad przepascia i VERTICAL_ESCAPE w szybie)
   const borderArenaW = modeArenaCtx.worldWidth || getArenaHorizontalWidth(currentArenaId);
-  if (brain.state !== 'RECOVER' && !brain.rescueActive && !botTarget.isRolling) {
+  if (brain.state !== 'RECOVER' && !brain.rescueActive && !botTarget.isRolling && !brain.verticalEscapeActive) {
     if (brain.borderBounceTimer > 0) {
       brain.borderBounceTimer--;
       const bounceDir = brain.borderBounceDir || (botTarget.x < borderArenaW * 0.5 ? 1 : -1);

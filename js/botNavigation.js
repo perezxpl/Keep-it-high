@@ -25,6 +25,7 @@ import {
   isArena5Id,
   resolveArenaId
 } from './botSensors.js';
+import { evaluateTargetAboveBlocked, handleBotMacroStallRecovery } from './botVerticalNav.js';
 
 function writeOverheadResult(out, isUnderOverhead, overheadBottomY, clearance, exitLeftX, exitRightX, isLeftBlocked, isRightBlocked, structureType) {
   const target = out || {};
@@ -304,25 +305,23 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
 
     // Wykrycie odbicia glowa o sufit w locie
     const curVy = botTarget.vy || 0;
-    if ((!botTarget.onGround || botTarget.isJumping) && brain.prevVyForBonk < -1.8 && curVy >= -0.2 && (brain.overheadBlocked || (botTarget._cachedOverheadInfo && botTarget._cachedOverheadInfo.isUnderOverhead))) {
+    if ((!botTarget.onGround || botTarget.isJumping) && brain.prevVyForBonk < -1.8 && curVy >= -0.2 && (brain.overheadBlocked || brain.targetAboveBlocked || (botTarget._cachedOverheadInfo && botTarget._cachedOverheadInfo.isUnderOverhead))) {
       brain.headBonkCount = (brain.headBonkCount || 0) + 1;
       brain.headBonkWindowTimer = 110;
     }
     brain.prevVyForBonk = curVy;
 
-    // Makro-postep: jesli bot przez >= 150 kl. nie opuszcza promienia < 130 px przy dalekim celu (> 180 px)
-    const goalDist = (typeof targetX === 'number' && typeof targetY === 'number')
-      ? Math.hypot(targetX - botCenterX, targetY - botTarget.y)
-      : 0;
+    // Makro-postep: takze w PATROL i przy bliskim celu w X za sufitem (promien < 85 px przez >= 105 kl.)
     const exemptFromMacro = (
       (brain.state === 'ENGAGE' && brain.hasLos) ||
       brain.state === 'TAKE_COVER' ||
       brain.state === 'RECOVER' ||
+      brain.verticalEscapeActive ||
       botTarget.isCrouching
     );
-    if (!exemptFromMacro && goalDist > 180) {
+    if (!exemptFromMacro) {
       const macroDisp = Math.hypot(botTarget.x - brain.macroAnchorX, botTarget.y - brain.macroAnchorY);
-      if (macroDisp >= 130) {
+      if (macroDisp >= 85) {
         brain.macroAnchorX = botTarget.x;
         brain.macroAnchorY = botTarget.y;
         brain.macroStallFrames = 0;
@@ -335,39 +334,14 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
       brain.macroStallFrames = 0;
     }
 
-    if ((brain.macroStallFrames >= 150 || brain.headBonkCount >= 2) && brain.macroDetourTimer <= 0) {
-      const baseDir = brain.climbDir || brain.underhangEscapeDir || brain.verticalFlankDir || (bKeys.right ? 1 : (bKeys.left ? -1 : 1));
-      let flipDir = -baseDir;
-      if (botTarget.x < 180 && flipDir < 0) flipDir = 1;
-      else if (botTarget.x > arenaW - 180 && flipDir > 0) flipDir = -1;
-      brain.macroDetourDir = flipDir;
-      brain.macroDetourTimer = 75;
-      brain.verticalFlankDir = flipDir;
-      brain.verticalFlankLockTimer = 75;
-      brain.underhangEscapeDir = flipDir;
-      brain.underhangLockTimer = 75;
-      brain.flankDir = flipDir;
-      if (brain.climbPhase === 'EXIT_SHADOW' || brain.climbPhase === 'ASCEND_CLEAR') {
-        brain.climbDir = flipDir;
-        brain.climbPhase = 'EXIT_SHADOW';
-        brain.climbPhaseTimer = 75;
-        const obsMinX = brain.overheadObstacleMinX || brain.lastOverhangMinX || botCenterX - 120;
-        const obsMaxX = brain.overheadObstacleMaxX || brain.lastOverhangMaxX || botCenterX + 120;
-        brain.climbExitX = flipDir < 0
-          ? Math.max(120, obsMinX - 120)
-          : Math.min(arenaW - 120, obsMaxX + 120);
-      }
-      brain.macroAnchorX = botTarget.x;
-      brain.macroAnchorY = botTarget.y;
-      brain.macroStallFrames = 0;
-      brain.headBonkCount = 0;
-      brain.headBonkWindowTimer = 0;
+    if ((brain.macroStallFrames >= 105 || brain.headBonkCount >= 2) && brain.macroDetourTimer <= 0) {
+      handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, currentArenaId, brain);
     }
 
     if (brain.macroDetourTimer > 0 && brain.macroDetourDir !== 0) {
       bKeys.left = brain.macroDetourDir < 0;
       bKeys.right = brain.macroDetourDir > 0;
-      if (brain.overheadBlocked) bKeys.up = false;
+      if (brain.overheadBlocked || brain.targetAboveBlocked) bKeys.up = false;
       applyFacingHysteresis(botTarget, brain.macroDetourDir, brain, false);
     }
   }
@@ -395,15 +369,17 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
     botTarget._overheadCacheTimer = 5;
   }
 
-  // SYTUACJA A0: ZSYNCHRONIZOWANA EWAKUACJA SPOD NAWISU (z checkOverheadClearance w botSensors)
-  if (brain && brain.overheadBlocked) {
+  // SYTUACJA A0: ZSYNCHRONIZOWANA EWAKUACJA SPOD NAWISU / RURY NAD CELEM
+  if (brain && (brain.overheadBlocked || brain.targetAboveBlocked)) {
     const isAirborneUnder = !botTarget.onGround || botTarget.isJumping;
-    const wantsClimbUnder = (typeof targetY === 'number' && !isNaN(targetY) && targetY < botTarget.y - 55) || brain.rescueActive || brain.verticalFlankMode === 'CLIMB_AROUND';
-    const ceilGap = botTarget.y - brain.overheadCeilingY;
+    const wantsClimbUnder = brain.targetAboveBlocked || (typeof targetY === 'number' && !isNaN(targetY) && targetY < botTarget.y - 55) || brain.rescueActive || brain.verticalFlankMode === 'CLIMB_AROUND';
+    const ceilGap = brain.overheadBlocked ? (botTarget.y - brain.overheadCeilingY) : 999;
     bKeys.up = false;
 
     if (isAirborneUnder || wantsClimbUnder || ceilGap < 30) {
-      const escDir = brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1);
+      const escDir = brain.targetAboveBlocked
+        ? (brain.targetAboveExitDir || (brain.targetAboveExitX >= botCenterX ? 1 : -1))
+        : (brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1));
       botTarget._overheadEscapeDir = escDir;
       if (escDir < 0) {
         bKeys.left = true;
@@ -699,6 +675,8 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
   const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
   const arenaW = getArenaHorizontalWidth(resolveArenaId(currentArenaId));
   checkOverheadClearance(botTarget, goalY, currentArenaId, brain);
+  const ceilInfo = evaluateTargetAboveBlocked(botTarget, goalX, goalY, currentArenaId, brain);
+  const isBlockedAbove = !!(brain.overheadBlocked || ceilInfo.blocked);
   out.overheadChecked = true;
 
   if (brain.climbPhaseTimer > 0) brain.climbPhaseTimer--;
@@ -707,7 +685,7 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
     const passedExit = brain.climbDir < 0
       ? (botCenterX <= brain.climbExitX + 18)
       : (botCenterX >= brain.climbExitX - 18);
-    if ((passedExit && !brain.overheadBlocked) || brain.climbPhaseTimer <= 0) {
+    if ((passedExit && !isBlockedAbove) || brain.climbPhaseTimer <= 0) {
       brain.climbPhase = 'ASCEND_CLEAR';
       brain.climbPhaseTimer = 75;
     } else {
@@ -721,14 +699,16 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
     if (botTarget.y <= brain.climbClearY + 24 || brain.climbPhaseTimer <= 0) {
       brain.climbPhase = 'NONE';
       brain.climbPhaseTimer = 0;
-    } else if (brain.overheadBlocked) {
+    } else if (isBlockedAbove) {
       brain.climbPhase = 'EXIT_SHADOW';
       brain.climbPhaseTimer = 95;
-      const dir = brain.climbDir || brain.underhangEscapeDir || 1;
+      const dir = ceilInfo.blocked
+        ? ceilInfo.chosenDir
+        : (brain.climbDir || brain.underhangEscapeDir || 1);
       brain.climbDir = dir;
-      brain.climbExitX = dir < 0
-        ? Math.max(120, (brain.overheadObstacleMinX || botCenterX - 120) - 120)
-        : Math.min(arenaW - 120, (brain.overheadObstacleMaxX || botCenterX + 120) + 120);
+      brain.climbExitX = ceilInfo.blocked
+        ? ceilInfo.chosenExitX
+        : (dir < 0 ? Math.max(75, (brain.overheadObstacleMinX || botCenterX - 120) - 128) : Math.min(arenaW - 75, (brain.overheadObstacleMaxX || botCenterX + 120) + 128));
       out.x = brain.climbExitX;
       out.y = botTarget.y;
       return out;
@@ -739,16 +719,18 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
     }
   }
 
-  if (brain.overheadBlocked && goalY < botTarget.y - 60) {
-    const dir = brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1);
-    const obsMinX = brain.overheadObstacleMinX || (botCenterX - 120);
-    const obsMaxX = brain.overheadObstacleMaxX || (botCenterX + 120);
-    const obsTopY = brain.overheadObstacleTopY || goalY;
+  if (isBlockedAbove && goalY < botTarget.y - 60) {
+    const dir = ceilInfo.blocked
+      ? ceilInfo.chosenDir
+      : (brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1));
+    const obsMinX = ceilInfo.blocked ? ceilInfo.obsMinX : (brain.overheadObstacleMinX || (botCenterX - 120));
+    const obsMaxX = ceilInfo.blocked ? ceilInfo.obsMaxX : (brain.overheadObstacleMaxX || (botCenterX + 120));
+    const obsTopY = ceilInfo.blocked ? ceilInfo.obsTopY : (brain.overheadObstacleTopY || goalY);
     brain.climbPhase = 'EXIT_SHADOW';
     brain.climbDir = dir;
-    brain.climbExitX = dir < 0
-      ? Math.max(120, obsMinX - 120)
-      : Math.min(arenaW - 120, obsMaxX + 120);
+    brain.climbExitX = ceilInfo.blocked
+      ? ceilInfo.chosenExitX
+      : (dir < 0 ? Math.max(75, obsMinX - 128) : Math.min(arenaW - 75, obsMaxX + 128));
     brain.climbClearY = Math.min(goalY, obsTopY - 45);
     brain.climbPhaseTimer = 95;
     out.x = brain.climbExitX;
@@ -756,8 +738,8 @@ export function resolveBotClimbAroundTarget(botTarget, goalX, goalY, currentAren
     return out;
   }
 
-  if (brain.overheadBlocked) {
-    out.x = brain.overheadExitX;
+  if (isBlockedAbove) {
+    out.x = ceilInfo.blocked ? ceilInfo.chosenExitX : brain.overheadExitX;
     out.y = botTarget.y;
   }
   return out;
@@ -972,8 +954,11 @@ export function updateCornerEscapeAndAllySeparation(botTarget, allCombatants, ta
           let sepDir = Math.abs(dx) >= 4
             ? (dx > 0 ? 1 : -1)
             : (((botTarget.botIndex || 0) < (other.botIndex || 0)) ? -1 : 1);
+          const objX = (brain.modeObjective && brain.modeObjective.active) ? brain.modeObjective.x : outX;
           if (botCenterX > arenaW - 240 && sepDir > 0) sepDir = -1;
           else if (botCenterX < 240 && sepDir < 0) sepDir = 1;
+          else if (botCenterX > arenaW - 900 && sepDir > 0 && (outX < botCenterX - 180 || objX < botCenterX - 180)) sepDir = -1;
+          else if (botCenterX < 900 && sepDir < 0 && (outX > botCenterX + 180 || objX > botCenterX + 180)) sepDir = 1;
           brain.allySeparateDir = sepDir;
           brain.allySeparateTimer = 34;
           break;

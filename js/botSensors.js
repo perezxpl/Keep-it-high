@@ -231,6 +231,27 @@ export function ensureBotBrainState(botTarget) {
     patrolTargetX: 2000,
     patrolTargetY: 1850,
     patrolOffsetX: (((botTarget.botIndex || 0) % 5) - 2) * 85,
+    patrolWaypointActive: false,
+    patrolWaypointStallFrames: 0,
+    patrolWaypointBestDist: Infinity,
+    patrolWaypointHoldIndex: -1,
+
+    verticalEscapeActive: false,
+    verticalEscapePhase: 'NONE',
+    verticalEscapeWallDir: 0,
+    verticalEscapeTargetX: 0,
+    verticalEscapeTargetY: 0,
+    verticalEscapeWallTopY: 0,
+    verticalEscapeClearX: 0,
+    verticalEscapeTimer: 0,
+    verticalEscapeCooldown: 0,
+    verticalEscapeFuelRest: false,
+
+    targetAboveBlocked: false,
+    targetAboveExitX: 0,
+    targetAboveExitDir: 0,
+    targetAboveClearY: 0,
+    targetAboveLockTimer: 0,
 
     stuckAnchorX: botTarget.x || 0,
     stuckAnchorY: botTarget.y || 0,
@@ -854,11 +875,12 @@ export function findCurrentIslandDropTarget(botTarget, targetX, targetY, arenaId
         }
       }
     }
-  } else if (Array.isArray(ARENA_PLATFORMS)) {
+  }
+  if (!foundIsland && Array.isArray(ARENA_PLATFORMS)) {
     let bestVertDist = Infinity;
     for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
       const plat = ARENA_PLATFORMS[i];
-      if (!plat || plat.solid === false || plat.isWall || plat.isVine || plat.intact === false) continue;
+      if (!plat || plat.isClosedPolygon || plat.solid === false || plat.isWall || plat.isVine || plat.intact === false) continue;
       const pLeft = plat.x || 0;
       const pRight = pLeft + (plat.w || plat.width || 0);
       if (botCenterX < pLeft - 12 || botCenterX > pRight + 12) continue;
@@ -1085,17 +1107,19 @@ export function traceArena1Ray(x1, y1, x2, y2) {
   const plats = Array.isArray(ARENA_PLATFORMS) ? ARENA_PLATFORMS : [];
   for (let i = 0; i < plats.length; i++) {
     const cov = plats[i];
-    if (!cov || !cov.isCover || cov.solid === false || cov.intact === false) continue;
+    if (!cov || cov.isClosedPolygon || cov.solid === false || cov.intact === false || cov.isVine || cov.type === 'water') continue;
+    if (cov.blocksBullets === false || cov.passThroughBullets || cov.ignoreProjectiles) continue;
+    if (!cov.isCover && (cov.oneWay || cov.isDropThrough)) continue;
     if (typeof cov.hp === 'number' && cov.hp <= 0) continue;
     const left = cov.x || 0;
     const top = cov.y || 0;
-    const right = left + (cov.w || 40);
-    const bottom = top + (cov.h || 40);
+    const right = left + (cov.w || cov.width || 40);
+    const bottom = top + (cov.h || cov.height || cov.thickness || 40);
     if (rayMaxX < left || rayMinX > right || rayMaxY < top || rayMinY > bottom) continue;
     const hit = getSegmentAABBIntersection(x1, y1, x2, y2, left, top, right, bottom);
     if (hit && hit.hit && hit.t < bestT) {
       bestT = hit.t;
-      bestSource = 'cover';
+      bestSource = cov.isCover ? 'cover' : 'obstacle';
     }
   }
 
