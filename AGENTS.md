@@ -78,7 +78,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/arenas/index.js` — rejestr i przełączanie aren (`getActiveArena`).
 - `js/arenas/arena1/` i `js/arenas/arena1.js` — Arena 1 (Gory Alleluja / Sektor 01: `layout.js`, `state.js`, `geometry.js`, `background.js`, `airship.js`, `vtolAirstrike.js`, `vtolDelivery.js`, `airshipCombat.js`, `renderer.js`).
 - `js/arenas/arena2/` — Arena 2 (Toksyczna Rafineria / Sektor X: `layout.js`, `state.js`, `renderer.js`, `sewerPipes.js`, `submergedSkeletons.js`).
-- `js/arenas/arena3/` — Arena 3 (Tajemnicza Dżungla): `layout.js`, `destructibles.js`, `state.js`, `background.js`, `destruction.js`, `weatheredAssets.js`, `rubbleRenderer.js`, `terrainRenderer.js`, `towersRenderer.js`, `rampsRenderer.js`, `bridgeRenderer.js` i koordynator `renderer.js`.
+- `js/arenas/arena3/` — Arena 3 (Tajemnicza Dżungla): `layout.js`, `destructibles.js`, `state.js`, `backdrop.js`, `background.js`, `water.js`, `destruction.js`, `weatheredAssets.js`, `rubbleRenderer.js`, `terrainRenderer.js`, `towersRenderer.js`, `rampsRenderer.js`, `bridgeRenderer.js` i koordynator `renderer.js`.
 - `js/arenas/arena4/` i `js/arenas/arena4.js` — Arena 4 (Obsidian Caldera).
 - `js/arenas/arena5/` — Arena 5 (Prefabrykator Orbitalny / Sektor 05).
 

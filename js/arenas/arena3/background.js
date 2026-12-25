@@ -1,14 +1,11 @@
 // =========================================================================
-// ARENAS/ARENA3/BACKGROUND.JS - PROCEDURALNE NOCNE TŁO ARENY 3 (CANVAS 2D)
-// 100% proceduralny, zoptymalizowany silnik nocnego nieba:
-// - Aksamitne nocne niebo (głęboki kosmiczny granat, ciemny petrol, szmaragd dżungli)
-// - Dwuwarstwowe gwiazdy z paralaksą i organicznym migotaniem (twinkle)
-// - Subtelna sporadyczna spadająca gwiazda (meteor)
-// - Blady sierp księżyca z chłodną aureolą i światłem popielatym
-// - Srebrzyste smugi księżycowe (moonbeams)
-// - Wielowarstwowe zbuforowane sylwetki gór i prastarej dżungli w paralaksie
-// - Bioluminescencyjne świetliki (fireflies) unoszące się w mroku
-// - Nocne odbicie światła księżyca w toni rzeki
+// ARENAS/ARENA3/BACKGROUND.JS - KOORDYNATOR TLA, ROZLEWISKA I OKRETU PATROLOWEGO
+// Wspolpracuje z backdrop.js (Warstwy 1 i 2) i renderuje:
+// - Perspektywiczne rozlewisko i rzeke bez ctx.clip() ani per-frame gradientow
+// - Okret patrolowy z ruchomymi wiezami mozdzierzowymi, swiatlami nawigacyjnymi,
+//   szperaczem, sladem kilwateru i odbiciem ksiezycowym w wodzie
+// - Salwy mozdzierzy i drony transportowe + bioluminescencyjne swietliki
+// ZERO ctx.shadowBlur, ZERO ctx.clip(), ZERO alokacji gradientow w petli draw().
 // =========================================================================
 
 import { animTime } from './state.js';
@@ -30,21 +27,54 @@ import {
   drawBackgroundShipDrones,
   resetDroneTransports
 } from '../../killstreaks/droneTransports.js';
+import {
+  getArena3BackdropSprites,
+  drawArena3SkyAndFarMidParallax,
+  drawArena3NearParallaxAndMist,
+  resetArena3BackdropCache
+} from './backdrop.js';
 
 export { ARENA3_SHIP_MORTAR_STAGGER, ARENA3_SHIP_MORTAR_ASCENT };
 
 // =========================================================================
-// 0. ŁADOWANIE KADŁUBA OKRĘTU + RUCHOME WIEŻE MOŹDZIERZOWE I SALWY
+// 0. LADOWANIE KADLUBA OKRETU + RUCHOME WIEZE MOZDZIERZOWE I SALWY
 // =========================================================================
 const WARSHIP_CELL_W = 768;
 const WARSHIP_CELL_H = 256;
-// Pozycje osi obrotu ruchomych wież na pokładzie (w klatce 768x256)
+// Pozycje osi obrotu ruchomych wiez na pokladzie (w klatce 768x256)
 const WARSHIP_TURRET_FWD = { u: 0.786, v: 0.672, barrelLen: 34 };
 const WARSHIP_TURRET_AFT = { u: 0.167, v: 0.726, barrelLen: 30 };
-const WARSHIP_HULL_BOTTOM_V = 0.953; // Linia wodna stępki w klatce 768x256
+const WARSHIP_HULL_BOTTOM_V = 0.953; // Linia wodna stepki w klatce 768x256
 
 let _warshipNightCanvas = null;
 let _warshipLoadStarted = false;
+let _searchlightSprite = null;
+
+function ensureSearchlightSprite() {
+  if (_searchlightSprite || typeof document === 'undefined') return _searchlightSprite;
+  const w = 180;
+  const h = 64;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const sctx = c.getContext('2d');
+  if (sctx) {
+    const g = sctx.createLinearGradient(0, h * 0.5, w, h * 0.5);
+    g.addColorStop(0.00, 'rgba(196, 242, 255, 0.26)');
+    g.addColorStop(0.45, 'rgba(136, 218, 236, 0.10)');
+    g.addColorStop(1.00, 'rgba(84, 184, 206, 0.00)');
+    sctx.fillStyle = g;
+    sctx.beginPath();
+    sctx.moveTo(0, h * 0.45);
+    sctx.lineTo(w, 2);
+    sctx.lineTo(w, h - 2);
+    sctx.lineTo(0, h * 0.55);
+    sctx.closePath();
+    sctx.fill();
+  }
+  _searchlightSprite = c;
+  return _searchlightSprite;
+}
 
 function ensureWarshipSpriteSheet() {
   if (_warshipNightCanvas || typeof document === 'undefined' || typeof Image === 'undefined') return _warshipNightCanvas;
@@ -62,8 +92,7 @@ function ensureWarshipSpriteSheet() {
         const octx = off.getContext('2d');
         if (!octx) return;
 
-        // Pobieramy bazową klatkę kadłuba (0) i usuwamy starą nieruchomą wieżę dziobową z lufą,
-        // aby zastąpić ją ruchomymi wieżami celującymi w stronę celu
+        // Pobieramy bazowa klatke kadluba (0) i usuwamy stara nieruchoma wieze dziobowa z lufa
         octx.drawImage(img, 0, 0, w, h, 0, 0, w, h);
         octx.clearRect(580, 140, 102, 37);
 
@@ -76,9 +105,9 @@ function ensureWarshipSpriteSheet() {
           const isCyanLight = (b > 170 && g > 170 && r < 150);
           const isRedBeacon = (r > 175 && g < 115 && b < 115);
           if (isCyanLight || isRedBeacon) continue;
-          d[i] = Math.round(r * 0.46 + 4);
-          d[i + 1] = Math.round(g * 0.56 + 11);
-          d[i + 2] = Math.round(b * 0.68 + 18);
+          d[i] = Math.round(r * 0.44 + 6);
+          d[i + 1] = Math.round(g * 0.58 + 14);
+          d[i + 2] = Math.round(b * 0.70 + 22);
         }
         octx.putImageData(imgData, 0, 0);
         _warshipNightCanvas = off;
@@ -115,9 +144,13 @@ export function resetArena3ShipMortars() {
   resetDroneTransports();
 }
 
+export function resetArena3BackgroundCaches() {
+  resetArena3BackdropCache();
+  _searchlightSprite = null;
+}
+
 /**
- * Uruchamia wizualną salwę moździerzy z okrętu wojennego w tle Areny 3.
- * Ruchome lufy kierują się dokładnie w stronę celu, a pociski lecą zsynchronizowanym łukiem.
+ * Uruchamia wizualna salwe mozdzierzy z okretu wojennego w tle Areny 3.
  */
 export function triggerArena3ShipMortarSalvo(targetX, offsets = [], arcs = []) {
   const safeTargetX = (typeof targetX === 'number' && !isNaN(targetX)) ? targetX : ARENA3_SHIP_WORLD_X;
@@ -130,7 +163,7 @@ export function triggerArena3ShipMortarSalvo(targetX, offsets = [], arcs = []) {
       ? offsets[i]
       : Math.round((i - 2) * 58);
     const destX = safeTargetX + off;
-    const turretIdx = i % 2; // 0 = dziobowa wieża, 1 = rufowa wyrzutnia
+    const turretIdx = i % 2;
     const arc = (Array.isArray(arcs) && arcs[i])
       ? arcs[i]
       : computeUnifiedShipMortarArc(destX, 1200, cam, turretIdx);
@@ -167,7 +200,7 @@ function getArena3WarshipLayout(W_screen, H_screen, camera, time) {
     : (W_screen / Math.max(0.25, camZoom));
   const viewCenterX = camX + viewW * 0.5;
 
-  // Zakotwiczenie rozlewiska i okrętu w osi doliny (X = 2200) z subtelną paralaksą 0.12
+  // Zakotwiczenie rozlewiska i okretu w osi doliny (X = 2200) z paralaksa 0.12
   const arenaCenterShift = viewCenterX - ARENA3_SHIP_WORLD_X;
   const estuaryCenterX = W_screen * 0.5 - arenaCenterShift * 0.12;
   const estuaryHorizonY = H_screen * 0.52 - (camY * 0.025);
@@ -197,6 +230,10 @@ function getArena3WarshipLayout(W_screen, H_screen, camera, time) {
   const fwdPivot = uvToScreen(WARSHIP_TURRET_FWD.u, WARSHIP_TURRET_FWD.v);
   const aftPivot = uvToScreen(WARSHIP_TURRET_AFT.u, WARSHIP_TURRET_AFT.v);
   const padPos = uvToScreen(0.085, 0.728);
+  const bridgePos = uvToScreen(0.54, 0.45);
+  const mastPos = uvToScreen(0.49, 0.24);
+  const bowLightPos = uvToScreen(0.92, 0.74);
+  const sternLightPos = uvToScreen(0.06, 0.76);
   setWarshipHelipadScreenAnchor(padPos.x, padPos.y, shipScale);
 
   const fwdAngle = arena3ShipMortarState.turretAngleFwd + pitch;
@@ -225,6 +262,10 @@ function getArena3WarshipLayout(W_screen, H_screen, camera, time) {
     shipDrawH,
     shipScale,
     pitch,
+    bridgePos,
+    mastPos,
+    bowLightPos,
+    sternLightPos,
     pivots: [fwdPivot, aftPivot],
     angles: [fwdAngle, aftAngle],
     turrets: [fwdTip, aftTip]
@@ -232,7 +273,7 @@ function getArena3WarshipLayout(W_screen, H_screen, camera, time) {
 }
 
 /**
- * Aktualizuje obrót luf okrętu (śledzenie celownika / celu), odrzut oraz lot pocisków.
+ * Aktualizuje obrot luf okretu (sledzenie celownika / celu), odrzut oraz lot pociskow.
  */
 export function updateArena3ShipMortars(dt = (1 / 60), camera = null) {
   const safeDt = (typeof dt === 'number' && dt > 0 && dt < 0.5) ? dt : (1 / 60);
@@ -253,7 +294,6 @@ export function updateArena3ShipMortars(dt = (1 / 60), camera = null) {
 
   const cam = camera || (typeof window !== 'undefined' ? window.camera : null);
 
-  // Płynne kierowanie ruchomych luf w stronę aktywnego celu lub celownika gracza
   let desiredAngle = -Math.PI * 0.5 + 0.14 + Math.sin(time * 0.4) * 0.07;
   if (arena3ShipMortarState.salvos.length > 0) {
     const activeSalvo = arena3ShipMortarState.salvos[arena3ShipMortarState.salvos.length - 1];
@@ -317,13 +357,11 @@ export function updateArena3ShipMortars(dt = (1 / 60), camera = null) {
         allFinished = false;
         sh.activePhase1 = true;
         const p = Math.max(0, Math.min(1, (salvo.age - sh.delay) / sh.flightDuration));
-        // Krzywa przyspieszenia perspektywicznego: wolny wylot z oddali (0.25x) -> szybsze zbliżanie (2.50x)
         const sCurve = 0.25 * p + 0.75 * p * p * p;
         const startPos = layout.turrets[sh.turretIdx] || layout.turrets[0];
         const apexScreenX = (sh.apexWorldX - camX) * camZoom;
         const apexScreenY = (sh.apexWorldY - camY) * camZoom;
 
-        // Krzywa Beziera startująca z lufy okrętu i przechodząca poziomo przez szczyt pod sufitem areny
         const dirX = Math.cos(sh.barrelAngle);
         const dirY = Math.sin(sh.barrelAngle);
         const barrelLead = Math.max(70 * layout.shipScale, (startPos.y - apexScreenY) * 0.36);
@@ -364,7 +402,6 @@ export function updateArena3ShipMortars(dt = (1 / 60), camera = null) {
         sh.activePhase1 = false;
       }
 
-      // Wygaszanie smugi dymu wznoszącego się pocisku
       for (let tIdx = sh.smokeTrail.length - 1; tIdx >= 0; tIdx--) {
         const smk = sh.smokeTrail[tIdx];
         smk.alpha -= safeDt * 1.15;
@@ -385,342 +422,57 @@ export function updateArena3ShipMortars(dt = (1 / 60), camera = null) {
 }
 
 // =========================================================================
-// 1. ZAINICJALIZOWANE WARSTWY GWIAZD (DETERMINISTYCZNY STARFIELD)
+// 1. BIOLUMINESCENCYJNE SWIETLIKI I SPORY DZUNGLI (PRE-ALOKOWANA PULA)
 // =========================================================================
-const STAR_COUNT_FAR = 140;
-const STAR_COUNT_NEAR = 36;
-const STARS_FAR = [];
-const STARS_NEAR = [];
-
-// Prosty generator pseudolosowy (LCCG), aby układ gwiazd był stały i powtarzalny
-let _seed = 48291;
-function lcgRandom() {
-  _seed = (_seed * 1664525 + 1013904223) % 4294967296;
-  return _seed / 4294967296;
-}
-
-// Inicjalizacja gwiazd dalekich (mikro-gwiazdy, subtelne migotanie)
-for (let i = 0; i < STAR_COUNT_FAR; i++) {
-  STARS_FAR.push({
-    xNorm: lcgRandom(), // 0.0 - 1.0 (rozpiętość horyzontu)
-    yNorm: Math.pow(lcgRandom(), 1.35) * 0.72, // Skupione w górnych 72% nieba
-    size: 0.75 + lcgRandom() * 0.65,
-    speed: 1.2 + lcgRandom() * 2.4,
-    phase: lcgRandom() * Math.PI * 2,
-    baseAlpha: 0.35 + lcgRandom() * 0.50,
-    colorType: Math.floor(lcgRandom() * 4) // 0: ice cyan, 1: pure white, 2: warm cream, 3: mint
-  });
-}
-
-// Inicjalizacja gwiazd bliższych (wyraźniejsze punkty, konstelacje)
-for (let i = 0; i < STAR_COUNT_NEAR; i++) {
-  STARS_NEAR.push({
-    xNorm: lcgRandom(),
-    yNorm: Math.pow(lcgRandom(), 1.4) * 0.68,
-    size: 1.5 + lcgRandom() * 0.7,
-    speed: 0.8 + lcgRandom() * 1.6,
-    phase: lcgRandom() * Math.PI * 2,
-    baseAlpha: 0.55 + lcgRandom() * 0.40,
-    hasCrossFlare: i < 5 // 5 najjaśniejszych gwiazd ma subtelny krzyżyk
-  });
-}
-
-// Paleta odcieni gwiazd
-const STAR_PALETTE = [
-  '224, 242, 254', // Lodowy błękit (Sky-100)
-  '248, 250, 252', // Czysta biel
-  '254, 240, 138', // Ciepły blady bursztyn
-  '187, 247, 208'  // Szmaragdowa mięta
-];
-
-// =========================================================================
-// 2. BIOLUMINESCENCYJNE ŚWIETLIKI DŻUNGLI (FIREFLIES)
-// =========================================================================
-const FIREFLY_COUNT = 30;
+const FIREFLY_COUNT = 32;
 const FIREFLIES = [];
+let _ffSeed = 48291;
+function ffRand() {
+  _ffSeed = (_ffSeed * 1664525 + 1013904223) % 4294967296;
+  return _ffSeed / 4294967296;
+}
+
 for (let i = 0; i < FIREFLY_COUNT; i++) {
   FIREFLIES.push({
-    baseX: 250 + lcgRandom() * 3900,
-    baseY: 480 + lcgRandom() * 780,
-    ampX: 25 + lcgRandom() * 45,
-    ampY: 18 + lcgRandom() * 30,
-    freqX: 0.4 + lcgRandom() * 0.7,
-    freqY: 0.3 + lcgRandom() * 0.6,
-    phaseX: lcgRandom() * Math.PI * 2,
-    phaseY: lcgRandom() * Math.PI * 2,
-    glowSpeed: 1.4 + lcgRandom() * 2.2,
-    glowPhase: lcgRandom() * Math.PI * 2,
-    size: 1.8 + lcgRandom() * 1.4
+    baseX: 200 + ffRand() * 4000,
+    baseY: 460 + ffRand() * 800,
+    ampX: 24 + ffRand() * 48,
+    ampY: 16 + ffRand() * 32,
+    freqX: 0.35 + ffRand() * 0.65,
+    freqY: 0.28 + ffRand() * 0.55,
+    phaseX: ffRand() * Math.PI * 2,
+    phaseY: ffRand() * Math.PI * 2,
+    glowSpeed: 1.2 + ffRand() * 2.0,
+    glowPhase: ffRand() * Math.PI * 2,
+    size: 1.6 + ffRand() * 1.4,
+    isCyanSpore: (i % 4 === 0)
   });
 }
 
 // =========================================================================
-// 3. BUFOROWANIE SYLWETEK GÓR, DŻUNGLI I NOCNEGO NIEBA (OFFSCREEN CANVAS CACHING)
-// Gwarantuje 60/120 FPS bez narzutu na CPU / GC w pętli renderowania
-// =========================================================================
-let _cachedSkyStarsMoonCanvas = null;
-let _cachedMountainsCanvas = null;
-let _cachedJungleCanvas = null;
-
-function ensureSkyStarsMoonCanvas() {
-  if (_cachedSkyStarsMoonCanvas || typeof document === 'undefined') return;
-
-  const w = 2400;
-  const h = 1080;
-  _cachedSkyStarsMoonCanvas = document.createElement('canvas');
-  _cachedSkyStarsMoonCanvas.width = w;
-  _cachedSkyStarsMoonCanvas.height = h;
-  const sc = _cachedSkyStarsMoonCanvas.getContext('2d');
-  if (!sc) return;
-
-  sc.save();
-
-  // 1. Aksamitny gradient nocnego nieba
-  const sGrad = sc.createLinearGradient(0, 0, 0, h);
-  sGrad.addColorStop(0.00, '#02050c'); // Kosmiczny granat
-  sGrad.addColorStop(0.35, '#050e1a'); // Ciemny indygo
-  sGrad.addColorStop(0.65, '#08171c'); // Ciemny petrol
-  sGrad.addColorStop(0.85, '#0b211a'); // Szmaragd nocnej dżungli
-  sGrad.addColorStop(1.00, '#071511'); // Podstawa horyzontu
-  sc.fillStyle = sGrad;
-  sc.fillRect(0, 0, w, h);
-
-  // 2. Dalekie mikro-gwiazdy
-  for (let i = 0; i < STAR_COUNT_FAR; i++) {
-    const st = STARS_FAR[i];
-    const sx = st.xNorm * w;
-    const sy = st.yNorm * h;
-    const alpha = st.baseAlpha * 0.75;
-    sc.fillStyle = `rgba(${STAR_PALETTE[st.colorType]}, ${alpha.toFixed(2)})`;
-    sc.fillRect(sx, sy, st.size, st.size);
-  }
-
-  // 3. Bliższe wyraźniejsze gwiazdy i konstelacje
-  for (let i = 0; i < STAR_COUNT_NEAR; i++) {
-    const st = STARS_NEAR[i];
-    const sx = st.xNorm * w;
-    const sy = st.yNorm * h;
-    const alpha = st.baseAlpha * 0.85;
-
-    sc.fillStyle = `rgba(240, 249, 255, ${alpha.toFixed(2)})`;
-    sc.fillRect(sx - st.size * 0.5, sy - st.size * 0.5, st.size, st.size);
-
-    if (st.hasCrossFlare) {
-      sc.strokeStyle = `rgba(224, 242, 254, ${(alpha * 0.40).toFixed(2)})`;
-      sc.lineWidth = 1;
-      sc.beginPath();
-      sc.moveTo(sx - 4.5, sy);
-      sc.lineTo(sx + 4.5, sy);
-      sc.moveTo(sx, sy - 4.5);
-      sc.lineTo(sx, sy + 4.5);
-      sc.stroke();
-    }
-  }
-
-  // 4. Księżyc (Crescent Moon)
-  const moonX = w * 0.74;
-  const moonY = h * 0.22;
-  const moonRadius = 24;
-
-  // Miękka poświata księżycowa (Halo)
-  const haloGrad = sc.createRadialGradient(moonX, moonY, moonRadius * 0.5, moonX, moonY, moonRadius * 5.5);
-  haloGrad.addColorStop(0.0, 'rgba(186, 230, 253, 0.08)');
-  haloGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.02)');
-  haloGrad.addColorStop(1.0, 'rgba(186, 230, 253, 0)');
-  sc.fillStyle = haloGrad;
-  sc.beginPath();
-  sc.arc(moonX, moonY, moonRadius * 5.5, 0, Math.PI * 2);
-  sc.fill();
-
-  // Ciemna tarcza księżyca (Earthshine)
-  sc.fillStyle = 'rgba(12, 20, 34, 0.55)';
-  sc.beginPath();
-  sc.arc(moonX, moonY, moonRadius, 0, Math.PI * 2);
-  sc.fill();
-
-  // Jasny, ostry srebrzysty sierp
-  sc.fillStyle = '#f0f9ff';
-  sc.beginPath();
-  sc.arc(moonX, moonY, moonRadius, -Math.PI * 0.42, Math.PI * 0.42, false);
-  sc.quadraticCurveTo(moonX - moonRadius * 0.15, moonY, moonX + Math.cos(-Math.PI * 0.42) * moonRadius, moonY + Math.sin(-Math.PI * 0.42) * moonRadius);
-  sc.closePath();
-  sc.fill();
-
-  // 5. Srebrzyste promienie księżycowe (Moonbeams)
-  sc.globalCompositeOperation = 'screen';
-  for (let r = 0; r < 5; r++) {
-    const beamAlpha = 0.025;
-    const bx = (moonX - 180) + r * 160;
-
-    const bGrad = sc.createLinearGradient(bx, 0, bx + 220, h);
-    bGrad.addColorStop(0.0, `rgba(186, 230, 253, ${(beamAlpha * 1.5).toFixed(3)})`);
-    bGrad.addColorStop(0.6, `rgba(186, 230, 253, ${beamAlpha.toFixed(3)})`);
-    bGrad.addColorStop(1.0, 'rgba(186, 230, 253, 0)');
-    sc.fillStyle = bGrad;
-
-    sc.beginPath();
-    sc.moveTo(bx, 0);
-    sc.lineTo(bx + 90, 0);
-    sc.lineTo(bx + 380, h);
-    sc.lineTo(bx + 180, h);
-    sc.closePath();
-    sc.fill();
-  }
-
-  sc.restore();
-}
-
-function ensureMountainsCanvas() {
-  if (_cachedMountainsCanvas || typeof document === 'undefined') return;
-
-  const w = 2400;
-  const h = 580;
-  _cachedMountainsCanvas = document.createElement('canvas');
-  _cachedMountainsCanvas.width = w;
-  _cachedMountainsCanvas.height = h;
-  const mc = _cachedMountainsCanvas.getContext('2d');
-  if (!mc) return;
-
-  // Pełne nocne pasmo górskie z naturalną przełęczą / doliną rzeczną w centrum (X: ~1100-1320)
-  mc.save();
-  const grad = mc.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#07101c'); // Ciemny granat szczytów
-  grad.addColorStop(0.45, '#08141d');
-  grad.addColorStop(0.78, '#091c1b'); // Ciemny petrol
-  grad.addColorStop(1.0, '#0a221e'); // Mgła doliny
-  mc.fillStyle = grad;
-
-  mc.beginPath();
-  mc.moveTo(0, h);
-  mc.lineTo(0, h * 0.56);
-
-  // Pasmo zachodnie wznoszące się ponad dżunglę
-  mc.bezierCurveTo(220, h * 0.44, 420, h * 0.30, 620, h * 0.28);
-  mc.bezierCurveTo(790, h * 0.27, 920, h * 0.46, 1080, h * 0.72);
-
-  // Przełęcz / dolina rzeki opadająca ku rozlewisku
-  mc.bezierCurveTo(1140, h * 0.80, 1260, h * 0.80, 1340, h * 0.68);
-
-  // Monumentalny szczyt wschodni (wulkan / turnia dżungli)
-  mc.bezierCurveTo(1480, h * 0.42, 1620, h * 0.14, 1760, h * 0.11);
-  mc.bezierCurveTo(1860, h * 0.10, 1950, h * 0.26, 2100, h * 0.34);
-  mc.bezierCurveTo(2230, h * 0.42, 2320, h * 0.48, w, h * 0.56);
-
-  mc.lineTo(w, h);
-  mc.closePath();
-  mc.fill();
-
-  // Srebrzyste światło księżyca na grani (rim lighting)
-  mc.strokeStyle = 'rgba(186, 230, 253, 0.16)';
-  mc.lineWidth = 1.6;
-  mc.stroke();
-
-  // Pasmo mgły u stóp szczytów
-  const mistGrad = mc.createLinearGradient(0, h * 0.70, 0, h);
-  mistGrad.addColorStop(0.0, 'rgba(10, 28, 24, 0)');
-  mistGrad.addColorStop(1.0, 'rgba(10, 28, 24, 0.62)');
-  mc.fillStyle = mistGrad;
-  mc.fillRect(0, h * 0.65, w, h * 0.35);
-
-  mc.restore();
-}
-
-function ensureJungleCanvas() {
-  if (_cachedJungleCanvas || typeof document === 'undefined') return;
-
-  const w = 2400;
-  const h = 640;
-  _cachedJungleCanvas = document.createElement('canvas');
-  _cachedJungleCanvas.width = w;
-  _cachedJungleCanvas.height = h;
-  const jc = _cachedJungleCanvas.getContext('2d');
-  if (!jc) return;
-
-  jc.save();
-  const jGrad = jc.createLinearGradient(0, 0, 0, h);
-  jGrad.addColorStop(0.0, '#040d0a'); // Najciemniejszy szmaragd cienia
-  jGrad.addColorStop(0.5, '#06130f');
-  jGrad.addColorStop(1.0, '#071813');
-  jc.fillStyle = jGrad;
-
-  jc.beginPath();
-  jc.moveTo(0, h);
-  jc.lineTo(0, h * 0.48);
-
-  // Lewy ciąg koron dżungli schodzący ku dolinie rozlewiska (X: 0..950)
-  const leftNodes = [
-    { x: 110, hRatio: 0.32, r: 125 },
-    { x: 320, hRatio: 0.38, r: 115 },
-    { x: 540, hRatio: 0.28, r: 140 },
-    { x: 760, hRatio: 0.36, r: 120 },
-    { x: 940, hRatio: 0.50, r: 85 }
-  ];
-  for (let i = 0; i < leftNodes.length; i++) {
-    const node = leftNodes[i];
-    jc.arc(node.x, h * node.hRatio, node.r, Math.PI * 0.88, Math.PI * 0.14, false);
-  }
-
-  // Prześwit na odległe rozlewisko w dolinie (X: 980..1420)
-  jc.bezierCurveTo(1060, h * 0.78, 1340, h * 0.78, 1420, h * 0.54);
-
-  // Prawy ciąg koron dżungli z prastarymi ruinami świątyni (X: 1440..2400)
-  const rightNodes = [
-    { x: 1480, hRatio: 0.44, r: 90 },
-    { x: 1680, hRatio: 0.30, r: 135 },
-    { x: 1920, hRatio: 0.38, r: 120 },
-    { x: 2140, hRatio: 0.29, r: 140 },
-    { x: 2330, hRatio: 0.36, r: 120 }
-  ];
-  for (let i = 0; i < rightNodes.length; i++) {
-    const node = rightNodes[i];
-    jc.arc(node.x, h * node.hRatio, node.r, Math.PI * 0.86, Math.PI * 0.12, false);
-  }
-
-  jc.lineTo(w, h * 0.52);
-  jc.lineTo(w, h);
-  jc.closePath();
-  jc.fill();
-
-  // Sylwetka prastarej świątyni / ruiny kamiennej w stylu Khmer w głębi prawej dżungli (X: ~1760..1920)
-  jc.fillStyle = '#030a08';
-  jc.fillRect(1770, h * 0.38, 150, h * 0.62);
-  jc.fillRect(1795, h * 0.29, 100, h * 0.09);
-  jc.fillRect(1820, h * 0.22, 50, h * 0.07);
-  jc.fillStyle = '#010403';
-  jc.fillRect(1824, h * 0.54, 42, h * 0.46);
-
-  // Liście palmowe na grzbietach koron
-  jc.strokeStyle = '#051410';
-  jc.lineWidth = 3.6;
-  for (let px = 120; px < w; px += 250) {
-    if (px > 930 && px < 1450) continue;
-    jc.beginPath();
-    jc.moveTo(px, h * 0.35);
-    jc.quadraticCurveTo(px + 42, h * 0.27, px + 76, h * 0.31);
-    jc.stroke();
-    jc.beginPath();
-    jc.moveTo(px, h * 0.35);
-    jc.quadraticCurveTo(px - 42, h * 0.27, px - 76, h * 0.31);
-    jc.stroke();
-  }
-
-  jc.restore();
-}
-
-// =========================================================================
-// 4. PERSPEKTYWICZNA RZEKA, ROZLEWISKO I OKRĘT WOJENNY (SPRITE SHEET)
+// 2. PERSPEKTYWICZNE ROZLEWISKO I RZEKA (ZERO CTX.CLIP, ZERO PER-FRAME GRADIENTOW)
 // =========================================================================
 let _cachedRiverGrad = null;
 let _cachedRiverTopY = -1;
 let _cachedRiverBotY = -1;
 
-function drawArena3EstuaryAndRiver(ctx, layout, W_screen, H_screen, camera, time) {
+function evalCubicXY(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, t, out) {
+  const u = 1 - t;
+  const uu = u * u;
+  const tt = t * t;
+  out.x = uu * u * p0x + 3 * uu * t * p1x + 3 * u * tt * p2x + tt * t * p3x;
+  out.y = uu * u * p0y + 3 * uu * t * p1y + 3 * u * tt * p2y + tt * t * p3y;
+}
+
+const _ptLScratch = { x: 0, y: 0 };
+const _ptRScratch = { x: 0, y: 0 };
+
+function drawArena3EstuaryAndRiver(ctx, layout, W_screen, H_screen, camera, time, moonScreenX) {
   const { estuaryCenterX, estuaryHorizonY, estuaryHalfW } = layout;
   const camX = camera ? (camera.x || 0) : 0;
   const camY = camera ? (camera.y || 0) : 0;
   const camZoom = camera ? (camera.zoom || 1) : 1;
 
-  // Współrzędne pierwszego planu rzeki (X: 1600..2800, Y: 1300 w przestrzeni świata)
   const nearLeftX = (1600 - camX) * camZoom;
   const nearRightX = (2800 - camX) * camZoom;
   const nearCenterX = (nearLeftX + nearRightX) * 0.5;
@@ -728,7 +480,6 @@ function drawArena3EstuaryAndRiver(ctx, layout, W_screen, H_screen, camera, time
   const rawNearY = (1302 - camY) * camZoom;
   const nearY = Math.max(estuaryHorizonY + 90, rawNearY);
 
-  // Punkty kontrolne S-krzywizny rzeki wijącej się między brzegami dżungli od rozlewiska do mostu
   const estuaryFrontY = estuaryHorizonY + Math.max(46, (nearY - estuaryHorizonY) * 0.26);
   const farLeftX = estuaryCenterX - estuaryHalfW;
   const farRightX = estuaryCenterX + estuaryHalfW;
@@ -737,161 +488,199 @@ function drawArena3EstuaryAndRiver(ctx, layout, W_screen, H_screen, camera, time
 
   const qTop = Math.round(estuaryHorizonY);
   const qBot = Math.round(nearY + 40);
-  if (!_cachedRiverGrad || Math.abs(_cachedRiverTopY - qTop) > 2 || Math.abs(_cachedRiverBotY - qBot) > 2) {
+  if (!_cachedRiverGrad || Math.abs(_cachedRiverTopY - qTop) > 4 || Math.abs(_cachedRiverBotY - qBot) > 4) {
     const rGrad = ctx.createLinearGradient(0, qTop, 0, qBot);
-    rGrad.addColorStop(0.00, '#071b2d'); // Zamglone dalekie rozlewisko
-    rGrad.addColorStop(0.26, '#092a44'); // Środkowy bieg rzeki
-    rGrad.addColorStop(0.68, '#0f4770'); // Nocny granat/cyjan nurtu
-    rGrad.addColorStop(1.00, '#1a6ea3'); // Płynne przejście w powierzchnię rzeki na arenie
+    rGrad.addColorStop(0.00, '#0a202c'); // Zamglone dalekie rozlewisko
+    rGrad.addColorStop(0.24, '#0b2c3d'); // Srodkowy bieg rzeki
+    rGrad.addColorStop(0.65, '#0e3f58'); // Nocny turkus/granat nurtu
+    rGrad.addColorStop(1.00, '#135472'); // Plynne przejscie w strefe wody areny
     _cachedRiverGrad = rGrad;
     _cachedRiverTopY = qTop;
     _cachedRiverBotY = qBot;
   }
 
-  const lP0 = { x: farLeftX - 24, y: estuaryHorizonY + 10 };
-  const lP1 = { x: farLeftX - 42, y: estuaryFrontY + 18 };
-  const lP2 = { x: estuaryCenterX - neckHalfW * 1.15 - bendOffset * 0.6, y: estuaryFrontY + (nearY - estuaryFrontY) * 0.42 };
-  const lP3 = { x: nearLeftX, y: nearY };
+  const l0x = farLeftX - 24, l0y = estuaryHorizonY + 10;
+  const l1x = farLeftX - 42, l1y = estuaryFrontY + 18;
+  const l2x = estuaryCenterX - neckHalfW * 1.15 - bendOffset * 0.6, l2y = estuaryFrontY + (nearY - estuaryFrontY) * 0.42;
+  const l3x = nearLeftX, l3y = nearY;
 
-  const rP0 = { x: farRightX + 24, y: estuaryHorizonY + 9 };
-  const rP1 = { x: farRightX + 42, y: estuaryFrontY + 22 };
-  const rP2 = { x: estuaryCenterX + neckHalfW * 1.38 + bendOffset, y: estuaryFrontY + (nearY - estuaryFrontY) * 0.34 };
-  const rP3 = { x: nearRightX, y: nearY };
+  const r0x = farRightX + 24, r0y = estuaryHorizonY + 9;
+  const r1x = farRightX + 42, r1y = estuaryFrontY + 22;
+  const r2x = estuaryCenterX + neckHalfW * 1.38 + bendOffset, r2y = estuaryFrontY + (nearY - estuaryFrontY) * 0.34;
+  const r3x = nearRightX, r3y = nearY;
 
-  const evalCubic = (p0, p1, p2, p3, t) => {
-    const u = 1 - t;
-    const uu = u * u;
-    const tt = t * t;
-    return {
-      x: uu * u * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + tt * t * p3.x,
-      y: uu * u * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + tt * t * p3.y
-    };
-  };
-
-  // 1. Zarys rozlewiska w dolinie oraz wijącego się koryta rzeki
   ctx.save();
+
+  // 1. Zarys rozlewiska i wijacego sie koryta rzeki (bez ctx.clip!)
   ctx.beginPath();
-  ctx.moveTo(lP0.x, lP0.y);
+  ctx.moveTo(l0x, l0y);
   ctx.quadraticCurveTo(estuaryCenterX - estuaryHalfW * 0.52, estuaryHorizonY - 6, estuaryCenterX, estuaryHorizonY + 3);
-  ctx.quadraticCurveTo(estuaryCenterX + estuaryHalfW * 0.52, estuaryHorizonY - 7, rP0.x, rP0.y);
-  ctx.bezierCurveTo(rP1.x, rP1.y, rP2.x, rP2.y, rP3.x, rP3.y);
+  ctx.quadraticCurveTo(estuaryCenterX + estuaryHalfW * 0.52, estuaryHorizonY - 7, r0x, r0y);
+  ctx.bezierCurveTo(r1x, r1y, r2x, r2y, r3x, r3y);
   ctx.lineTo(nearRightX, Math.max(nearY + 35, H_screen));
   ctx.lineTo(nearLeftX, Math.max(nearY + 35, H_screen));
-  ctx.lineTo(lP3.x, lP3.y);
-  ctx.bezierCurveTo(lP2.x, lP2.y, lP1.x, lP1.y, lP0.x, lP0.y);
+  ctx.lineTo(l3x, l3y);
+  ctx.bezierCurveTo(l2x, l2y, l1x, l1y, l0x, l0y);
   ctx.closePath();
-
   ctx.fillStyle = _cachedRiverGrad;
   ctx.fill();
 
-  // 2. Perspektywiczne refleksy księżyca i mgła dolinna (w przycięciu do koryta)
-  ctx.save();
-  ctx.clip();
-
-  const skyW = 2400;
-  const skyParallaxX = ((camX * 0.02) % skyW + skyW) % skyW;
-  let moonScreenX = (skyW * 0.74) - skyParallaxX;
-  if (moonScreenX < -100) moonScreenX += skyW;
-  if (moonScreenX > W_screen + 100) moonScreenX -= skyW;
-
-  // Miękka mgiełka nad dalekim brzegiem rozlewiska (płynne przejście wody w dolinę górską)
-  const hazeH = Math.max(36, (estuaryFrontY - estuaryHorizonY) * 0.85);
-  const hazeGrad = ctx.createLinearGradient(0, estuaryHorizonY - 10, 0, estuaryHorizonY + hazeH);
-  hazeGrad.addColorStop(0.0, 'rgba(9, 28, 27, 0.88)');
-  hazeGrad.addColorStop(0.35, 'rgba(10, 34, 42, 0.35)');
-  hazeGrad.addColorStop(1.0, 'rgba(12, 42, 54, 0)');
-  ctx.fillStyle = hazeGrad;
-  ctx.fillRect(farLeftX - 80, estuaryHorizonY - 12, estuaryHalfW * 2 + 160, hazeH + 12);
-
-  // Niskie zalesione wysepki / półwyspy przy dalekim brzegu rozlewiska
-  ctx.fillStyle = '#061512';
+  // 2. Glebokie cienie nurtu pod liniami brzegowymi (nadaja 2.5D glebie korytu)
+  ctx.strokeStyle = 'rgba(4, 15, 22, 0.52)';
+  ctx.lineWidth = 14;
   ctx.beginPath();
-  ctx.moveTo(farLeftX - 30, estuaryHorizonY + 14);
-  ctx.quadraticCurveTo(farLeftX + estuaryHalfW * 0.30, estuaryHorizonY - 3, farLeftX + estuaryHalfW * 0.62, estuaryHorizonY + 9);
-  ctx.lineTo(farLeftX - 30, estuaryHorizonY + 14);
-  ctx.moveTo(farRightX + 30, estuaryHorizonY + 14);
-  ctx.quadraticCurveTo(farRightX - estuaryHalfW * 0.26, estuaryHorizonY - 4, farRightX - estuaryHalfW * 0.56, estuaryHorizonY + 10);
-  ctx.lineTo(farRightX + 30, estuaryHorizonY + 14);
+  ctx.moveTo(l0x + 4, l0y + 4);
+  ctx.bezierCurveTo(l1x + 6, l1y + 4, l2x + 8, l2y, l3x + 8, l3y);
+  ctx.moveTo(r0x - 4, r0y + 4);
+  ctx.bezierCurveTo(r1x - 6, r1y + 4, r2x - 8, r2y, r3x - 8, r3y);
+  ctx.stroke();
+
+  // 3. Niskie zalesione wysepki przy dalekim brzegu rozlewiska
+  ctx.fillStyle = '#061717';
+  ctx.beginPath();
+  ctx.moveTo(farLeftX - 20, estuaryHorizonY + 14);
+  ctx.quadraticCurveTo(farLeftX + estuaryHalfW * 0.30, estuaryHorizonY - 2, farLeftX + estuaryHalfW * 0.62, estuaryHorizonY + 10);
+  ctx.lineTo(farLeftX - 20, estuaryHorizonY + 14);
+  ctx.moveTo(farRightX + 20, estuaryHorizonY + 14);
+  ctx.quadraticCurveTo(farRightX - estuaryHalfW * 0.26, estuaryHorizonY - 3, farRightX - estuaryHalfW * 0.56, estuaryHorizonY + 11);
+  ctx.lineTo(farRightX + 20, estuaryHorizonY + 14);
   ctx.fill();
 
-  // Perspektywiczne fale w głąb rzeki (1 batch stroke)
-  ctx.strokeStyle = 'rgba(148, 226, 255, 0.22)';
+  // 4. Perspektywiczne fale i srebrzysta sciezka blasku ksiezyca (clamped do koryta - ZERO ctx.clip!)
+  ctx.strokeStyle = 'rgba(148, 226, 245, 0.20)';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   const rows = 14;
   for (let r = 0; r < rows; r++) {
     const t = r / (rows - 1);
     const pt = t * t;
-    const wy = estuaryHorizonY + 14 + pt * (nearY - estuaryHorizonY - 20);
-    const centerAtY = estuaryCenterX + (nearCenterX - estuaryCenterX) * pt;
-    const spanAtY = Math.max(40, (t < 0.25 ? estuaryHalfW * 0.7 : (neckHalfW + (nearHalfW - neckHalfW) * pt)) * 0.72);
+    evalCubicXY(l0x, l0y, l1x, l1y, l2x, l2y, l3x, l3y, t, _ptLScratch);
+    evalCubicXY(r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y, t, _ptRScratch);
+    const wy = (_ptLScratch.y + _ptRScratch.y) * 0.5;
+    const minX = _ptLScratch.x + 12;
+    const maxX = _ptRScratch.x - 12;
+    const span = maxX - minX;
+    if (span <= 20) continue;
+
     const segCount = t < 0.3 ? 3 : 4;
     for (let k = 0; k < segCount; k++) {
-      const frac = ((k + 0.5) / segCount) * 2 - 1;
-      const sx = centerAtY + frac * spanAtY * 0.65 + Math.sin(time * 1.9 + r + k) * (4 + pt * 12);
-      const len = (10 + pt * 36) * (0.8 + 0.3 * Math.cos(time * 2.3 + r * 1.7 + k));
-      ctx.moveTo(sx - len * 0.5, wy);
-      ctx.lineTo(sx + len * 0.5, wy);
+      const frac = (k + 0.5) / segCount;
+      const sx = minX + frac * span + Math.sin(time * 1.9 + r + k) * (3 + pt * 10);
+      const halfLen = (5 + pt * 18) * (0.8 + 0.3 * Math.cos(time * 2.3 + r * 1.7 + k));
+      const x0 = Math.max(minX, sx - halfLen);
+      const x1 = Math.min(maxX, sx + halfLen);
+      if (x1 > x0 + 2) {
+        ctx.moveTo(x0, wy);
+        ctx.lineTo(x1, wy);
+      }
     }
-  }
-  // Ścieżka księżycowego blasku na rozlewisku
-  for (let r = 0; r < 7; r++) {
-    const wy = estuaryHorizonY + 13 + r * 6.5;
-    const drift = Math.sin(time * 2.2 + r * 1.2) * (3 + r * 1.4);
-    const segW = 14 + r * 3.5;
-    ctx.moveTo(moonScreenX + drift - segW * 0.5, wy);
-    ctx.lineTo(moonScreenX + drift + segW * 0.5, wy);
   }
   ctx.stroke();
 
-  ctx.restore(); // koniec clip
-
-  // 3. Organiczne zalesione brzegi dżungli wzdłuż wijącej się rzeki (jednolity kolor #06130f z koronami dokładnie po zewnętrznej stronie krzywej)
-  ctx.fillStyle = '#06130f';
+  // Srebrzysta kolumna odbicia ksiezyca na powierzchni rozlewiska (clamped wewnatrz brzegow)
+  ctx.strokeStyle = 'rgba(202, 242, 255, 0.30)';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(lP0.x, lP0.y);
-  ctx.bezierCurveTo(lP1.x, lP1.y, lP2.x, lP2.y, lP3.x, lP3.y);
-  ctx.lineTo(lP3.x - 360, nearY + 45);
+  for (let r = 0; r < 9; r++) {
+    const t = 0.03 + r * 0.065;
+    evalCubicXY(l0x, l0y, l1x, l1y, l2x, l2y, l3x, l3y, t, _ptLScratch);
+    evalCubicXY(r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y, t, _ptRScratch);
+    const wy = (_ptLScratch.y + _ptRScratch.y) * 0.5;
+    const minX = _ptLScratch.x + 10;
+    const maxX = _ptRScratch.x - 10;
+    const drift = Math.sin(time * 2.2 + r * 1.15) * (3 + r * 1.5);
+    const halfW = 9 + r * 2.6;
+    const clampedCenter = Math.max(minX + halfW, Math.min(maxX - halfW, moonScreenX * 0.65 + estuaryCenterX * 0.35 + drift));
+    if (maxX - minX > halfW * 2) {
+      ctx.moveTo(clampedCenter - halfW, wy);
+      ctx.lineTo(clampedCenter + halfW, wy);
+    }
+  }
+  ctx.stroke();
+
+  // 5. Zbuforowana mgielka horyzontu nad rozlewiskiem (ZERO per-frame gradientow!)
+  const sprites = getArena3BackdropSprites();
+  if (sprites.mistPuffSprite) {
+    ctx.save();
+    ctx.globalAlpha = 0.52;
+    ctx.drawImage(
+      sprites.mistPuffSprite,
+      farLeftX - 70,
+      estuaryHorizonY - 28,
+      estuaryHalfW * 2 + 140,
+      78
+    );
+    ctx.restore();
+  }
+
+  // 6. Organiczne, wielowarstwowe zalesione brzegi dzungli maskujace krawedzie koryta (bez plaskich linii i koleczek!)
+  ctx.fillStyle = '#051210';
+  ctx.beginPath();
+  ctx.moveTo(l0x, l0y);
+  ctx.bezierCurveTo(l1x, l1y, l2x, l2y, l3x, l3y);
+  ctx.lineTo(l3x - 360, nearY + 45);
   ctx.lineTo(Math.min(-120, farLeftX - 520), nearY + 45);
-  ctx.lineTo(Math.min(-120, farLeftX - 520), estuaryHorizonY + 26);
-  ctx.quadraticCurveTo(farLeftX - 180, estuaryHorizonY + 12, lP0.x, lP0.y);
+  ctx.lineTo(Math.min(-120, farLeftX - 520), estuaryHorizonY - 24);
+  // Falista linia zarośli przechodzaca lagodnie w korony sredniego planu
+  ctx.lineTo(farLeftX - 300, estuaryHorizonY - 12);
+  ctx.lineTo(farLeftX - 210, estuaryHorizonY - 28);
+  ctx.lineTo(farLeftX - 130, estuaryHorizonY - 8);
+  ctx.lineTo(farLeftX - 65, estuaryHorizonY - 16);
+  ctx.lineTo(l0x, l0y);
   ctx.closePath();
   ctx.fill();
 
   ctx.beginPath();
-  ctx.moveTo(rP0.x, rP0.y);
-  ctx.bezierCurveTo(rP1.x, rP1.y, rP2.x, rP2.y, rP3.x, rP3.y);
-  ctx.lineTo(rP3.x + 360, nearY + 45);
+  ctx.moveTo(r0x, r0y);
+  ctx.bezierCurveTo(r1x, r1y, r2x, r2y, r3x, r3y);
+  ctx.lineTo(r3x + 360, nearY + 45);
   ctx.lineTo(Math.max(W_screen + 120, farRightX + 520), nearY + 45);
-  ctx.lineTo(Math.max(W_screen + 120, farRightX + 520), estuaryHorizonY + 26);
-  ctx.quadraticCurveTo(farRightX + 180, estuaryHorizonY + 12, rP0.x, rP0.y);
+  ctx.lineTo(Math.max(W_screen + 120, farRightX + 520), estuaryHorizonY - 24);
+  ctx.lineTo(farRightX + 300, estuaryHorizonY - 14);
+  ctx.lineTo(farRightX + 205, estuaryHorizonY - 30);
+  ctx.lineTo(farRightX + 125, estuaryHorizonY - 10);
+  ctx.lineTo(farRightX + 60, estuaryHorizonY - 18);
+  ctx.lineTo(r0x, r0y);
   ctx.closePath();
   ctx.fill();
 
-  // Krzewy i korony dżungli wyprofilowane dokładnie wzdłuż obu krzywych brzegu (nigdy nie wchodzą na wodę)
+  // Miekka, organiczna linia trzcin i niskich krzewow przy brzegu (bez przeskalowanych kul!)
+  ctx.fillStyle = '#071915';
   ctx.beginPath();
-  for (let s = 0; s <= 9; s++) {
-    const t = s / 9;
-    const radL = 14 + (t * t) * 26 + (s % 2) * 8;
-    const ptL = evalCubic(lP0, lP1, lP2, lP3, t);
-    ctx.moveTo(ptL.x - radL * 0.55 + radL, ptL.y);
-    ctx.arc(ptL.x - radL * 0.55, ptL.y, radL, 0, Math.PI * 2);
+  for (let s = 0; s <= 11; s++) {
+    const t = s / 11;
+    const radL = 7 + (t * t) * 14 + (s % 2) * 4;
+    evalCubicXY(l0x, l0y, l1x, l1y, l2x, l2y, l3x, l3y, t, _ptLScratch);
+    ctx.moveTo(_ptLScratch.x - radL * 0.8 + radL, _ptLScratch.y);
+    ctx.ellipse(_ptLScratch.x - radL * 0.8, _ptLScratch.y, radL, radL * 0.52, -0.15, 0, Math.PI * 2);
 
-    const radR = 14 + (t * t) * 26 + ((s + 1) % 2) * 8;
-    const ptR = evalCubic(rP0, rP1, rP2, rP3, t);
-    ctx.moveTo(ptR.x + radR * 0.55 + radR, ptR.y);
-    ctx.arc(ptR.x + radR * 0.55, ptR.y, radR, 0, Math.PI * 2);
+    const radR = 7 + (t * t) * 14 + ((s + 1) % 2) * 4;
+    evalCubicXY(r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y, t, _ptRScratch);
+    ctx.moveTo(_ptRScratch.x + radR * 0.8 + radR, _ptRScratch.y);
+    ctx.ellipse(_ptRScratch.x + radR * 0.8, _ptRScratch.y, radR, radR * 0.52, 0.15, 0, Math.PI * 2);
   }
   ctx.fill();
+
+  // Subtelna srebrzysta linia piany/odbicia na styku wody z brzegiem
+  ctx.strokeStyle = 'rgba(138, 212, 224, 0.18)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(l0x, l0y);
+  ctx.bezierCurveTo(l1x, l1y, l2x, l2y, l3x, l3y);
+  ctx.moveTo(r0x, r0y);
+  ctx.bezierCurveTo(r1x, r1y, r2x, r2y, r3x, r3y);
+  ctx.stroke();
 
   ctx.restore();
 }
 
+// =========================================================================
+// 3. OKRET PATROLOWY Z RUCHOMYMI WIEZAMI, SZPERACZEM I SWIATLAMI NAWIGACYJNYMI
+// =========================================================================
 function drawArticulatedWarshipTurret(ctx, pivot, angle, barrelLen, recoil, flashTimer, scale, isAft = false) {
   ctx.save();
   ctx.translate(pivot.x, pivot.y);
 
-  // 1. Ruchoma lufa z odrzutem wzdłuż osi strzału
   ctx.save();
   ctx.rotate(angle);
   const recoilShift = recoil * 5.5 * scale;
@@ -904,14 +693,12 @@ function drawArticulatedWarshipTurret(ctx, pivot, angle, barrelLen, recoil, flas
   ctx.fillRect(0, -bThick * 0.5, bLen, bThick);
   ctx.strokeRect(0, -bThick * 0.5, bLen, bThick);
 
-  // Księżycowe rozjaśnienie górnej krawędzi lufy + hamulec wylotowy
-  ctx.fillStyle = '#476582';
+  ctx.fillStyle = '#5a829e';
   ctx.fillRect(2 * scale, -bThick * 0.5 + 0.5, Math.max(4, bLen - 4 * scale), Math.max(1, bThick * 0.28));
   ctx.fillStyle = '#25394f';
   ctx.fillRect(bLen - 4.2 * scale, -bThick * 0.72, 4.2 * scale, bThick * 1.44);
   ctx.strokeRect(bLen - 4.2 * scale, -bThick * 0.72, 4.2 * scale, bThick * 1.44);
 
-  // Kierunkowy błysk wystrzału u wylotu obróconej lufy
   if (flashTimer > 0) {
     const fT = Math.min(1, flashTimer / ARENA3_SHIP_FLASH_DURATION);
     ctx.fillStyle = `rgba(249, 115, 22, ${(0.55 * fT).toFixed(2)})`;
@@ -929,7 +716,6 @@ function drawArticulatedWarshipTurret(ctx, pivot, angle, barrelLen, recoil, flas
   }
   ctx.restore();
 
-  // 2. Opancerzona kopuła wieży na pokładzie
   const cupW = (isAft ? 16 : 19) * scale;
   const cupH = (isAft ? 9 : 10.5) * scale;
   ctx.fillStyle = '#182635';
@@ -944,38 +730,74 @@ function drawArticulatedWarshipTurret(ctx, pivot, angle, barrelLen, recoil, flas
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#3b5773';
+  ctx.fillStyle = '#4e7491';
   ctx.fillRect(-cupW * 0.36, -cupH + 1.2 * scale, cupW * 0.64, 1.4 * scale);
 
   ctx.restore();
 }
 
+function drawFallbackPatrolBoatHull(ctx, shipDrawW, shipDrawH) {
+  const hw = shipDrawW * 0.46;
+  const hullH = shipDrawH * 0.22;
+  ctx.fillStyle = '#0d1b28';
+  ctx.beginPath();
+  ctx.moveTo(-hw, -hullH);
+  ctx.lineTo(hw * 0.85, -hullH);
+  ctx.lineTo(hw, -hullH * 0.35);
+  ctx.lineTo(hw * 0.88, 0);
+  ctx.lineTo(-hw * 0.92, 0);
+  ctx.closePath();
+  ctx.fill();
+  // Nadbudowka i mostek
+  ctx.fillStyle = '#132638';
+  ctx.fillRect(-hw * 0.30, -hullH * 2.1, hw * 0.58, hullH * 1.15);
+  ctx.fillStyle = '#1a3247';
+  ctx.fillRect(-hw * 0.14, -hullH * 2.75, hw * 0.34, hullH * 0.70);
+  // Rim-light ksiezycowy na krawedzi pokladu
+  ctx.strokeStyle = 'rgba(164, 224, 242, 0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-hw, -hullH);
+  ctx.lineTo(hw * 0.85, -hullH);
+  ctx.stroke();
+}
+
 function drawArena3Warship(ctx, layout, time) {
-  const { shipX, shipY, shipWaterY, shipDrawW, shipDrawH, shipScale, pitch, pivots, angles, turrets } = layout;
+  const {
+    shipX, shipY, shipWaterY, shipDrawW, shipDrawH, shipScale,
+    pitch, pivots, angles, turrets, bridgePos, mastPos, bowLightPos, sternLightPos
+  } = layout;
   const sheet = ensureWarshipSpriteSheet();
+  const sprites = getArena3BackdropSprites();
 
   const flashF = arena3ShipMortarState.muzzleFlashForward;
   const flashA = arena3ShipMortarState.muzzleFlashAft;
 
   ctx.save();
 
-  // 1. Odbicie kadłuba i błysków wystrzału w wodzie rozlewiska
+  // 1. Subtelny snop szperacza z mostka przeczesujacy zamglone brzegi (pre-baked sprite)
+  const searchlight = ensureSearchlightSprite();
+  if (searchlight && bridgePos) {
+    const sweepAngle = -0.10 + Math.sin(time * 0.42) * 0.24;
+    ctx.save();
+    ctx.translate(bridgePos.x, bridgePos.y);
+    ctx.rotate(sweepAngle);
+    ctx.globalAlpha = 0.68;
+    ctx.drawImage(searchlight, 0, -28 * shipScale, 150 * shipScale, 56 * shipScale);
+    ctx.restore();
+  }
+
+  // 2. Odbicie kadluba i blyskow wystrzalu w wodzie rozlewiska
   if (sheet) {
     ctx.save();
     ctx.translate(shipX, shipWaterY + 2);
     ctx.rotate(-pitch * 0.5);
     ctx.scale(1, -0.34);
-    ctx.globalAlpha = 0.25;
+    ctx.globalAlpha = 0.28;
     ctx.drawImage(
-      sheet,
-      0,
-      0,
-      WARSHIP_CELL_W,
-      WARSHIP_CELL_H,
-      -shipDrawW * 0.5,
-      -shipDrawH * WARSHIP_HULL_BOTTOM_V,
-      shipDrawW,
-      shipDrawH
+      sheet, 0, 0, WARSHIP_CELL_W, WARSHIP_CELL_H,
+      -shipDrawW * 0.5, -shipDrawH * WARSHIP_HULL_BOTTOM_V,
+      shipDrawW, shipDrawH
     );
     ctx.restore();
   }
@@ -995,63 +817,76 @@ function drawArena3Warship(ctx, layout, time) {
     ctx.fill();
   }
 
-  // 2. Kadłub okrętu ze sprite sheetu + dwie ruchome wieże kierujące się na cel
+  // 3. Kadlub okretu patrolowego ze sprite sheetu + ruchome wieze
   ctx.save();
   ctx.translate(shipX, shipY);
   ctx.rotate(pitch);
-
   if (sheet) {
-    ctx.globalAlpha = 0.94;
+    ctx.globalAlpha = 0.95;
     ctx.drawImage(
-      sheet,
-      0,
-      0,
-      WARSHIP_CELL_W,
-      WARSHIP_CELL_H,
-      -shipDrawW * 0.5,
-      -shipDrawH * WARSHIP_HULL_BOTTOM_V,
-      shipDrawW,
-      shipDrawH
+      sheet, 0, 0, WARSHIP_CELL_W, WARSHIP_CELL_H,
+      -shipDrawW * 0.5, -shipDrawH * WARSHIP_HULL_BOTTOM_V,
+      shipDrawW, shipDrawH
     );
   } else {
-    ctx.fillStyle = '#0c1824';
-    ctx.fillRect(-shipDrawW * 0.42, -14, shipDrawW * 0.84, 14);
-    ctx.fillRect(-shipDrawW * 0.12, -32, shipDrawW * 0.24, 18);
+    drawFallbackPatrolBoatHull(ctx, shipDrawW, shipDrawH);
   }
   ctx.restore();
 
-  // Ruchoma wieża dziobowa i rufowa na pokładzie
   if (pivots && pivots[0]) {
     drawArticulatedWarshipTurret(
-      ctx,
-      pivots[0],
-      angles[0],
-      WARSHIP_TURRET_FWD.barrelLen,
-      arena3ShipMortarState.recoilForward,
-      flashF,
-      shipScale,
-      false
+      ctx, pivots[0], angles[0], WARSHIP_TURRET_FWD.barrelLen,
+      arena3ShipMortarState.recoilForward, flashF, shipScale, false
     );
   }
   if (pivots && pivots[1]) {
     drawArticulatedWarshipTurret(
-      ctx,
-      pivots[1],
-      angles[1],
-      WARSHIP_TURRET_AFT.barrelLen,
-      arena3ShipMortarState.recoilAft,
-      flashA,
-      shipScale,
-      true
+      ctx, pivots[1], angles[1], WARSHIP_TURRET_AFT.barrelLen,
+      arena3ShipMortarState.recoilAft, flashA, shipScale, true
     );
   }
 
-  // 3. Delikatny ślad kilwateru na linii wody pod kadłubem
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.24)';
-  ctx.lineWidth = 1.4;
+  // 4. Swiatla nawigacyjne i masztowy stroboskop (pre-baked glow sprites, ZERO shadowBlur)
+  if (sprites.greenGlowSprite && bowLightPos) {
+    const sz = 11 * shipScale;
+    ctx.drawImage(sprites.greenGlowSprite, bowLightPos.x - sz * 0.5, bowLightPos.y - sz * 0.5, sz, sz);
+  }
+  if (sprites.redGlowSprite && sternLightPos) {
+    const sz = 11 * shipScale;
+    ctx.drawImage(sprites.redGlowSprite, sternLightPos.x - sz * 0.5, sternLightPos.y - sz * 0.5, sz, sz);
+  }
+  if (sprites.cyanGlowSprite && bridgePos) {
+    const sz = 16 * shipScale;
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(sprites.cyanGlowSprite, bridgePos.x - sz * 0.5, bridgePos.y - sz * 0.5, sz, sz);
+    ctx.restore();
+  }
+  if (sprites.amberGlowSprite && mastPos) {
+    const blink = 0.25 + 0.75 * Math.max(0, Math.sin(time * 3.4));
+    const sz = (10 + blink * 5) * shipScale;
+    ctx.save();
+    ctx.globalAlpha = 0.45 + blink * 0.5;
+    ctx.drawImage(sprites.amberGlowSprite, mastPos.x - sz * 0.5, mastPos.y - sz * 0.5, sz, sz);
+    ctx.restore();
+  }
+
+  // 5. Zywy kilwater i fale dziobowe na linii wody pod kadlubem
+  const wakePhase = Math.sin(time * 2.4) * 3.0 * shipScale;
+  ctx.strokeStyle = 'rgba(186, 236, 250, 0.34)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(shipX - shipDrawW * 0.48, shipWaterY + 1.5);
-  ctx.lineTo(shipX + shipDrawW * 0.48, shipWaterY + 1.5);
+  ctx.moveTo(shipX - shipDrawW * 0.52, shipWaterY + 1.5);
+  ctx.lineTo(shipX + shipDrawW * 0.49, shipWaterY + 1.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(136, 214, 232, 0.20)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(shipX - shipDrawW * 0.62 - wakePhase, shipWaterY + 4.5);
+  ctx.lineTo(shipX + shipDrawW * 0.44 + wakePhase * 0.5, shipWaterY + 4.5);
+  ctx.moveTo(shipX - shipDrawW * 0.42 + wakePhase, shipWaterY + 8.0);
+  ctx.lineTo(shipX + shipDrawW * 0.32 - wakePhase, shipWaterY + 8.0);
   ctx.stroke();
 
   ctx.restore();
@@ -1063,7 +898,6 @@ function drawArena3ShipMortars(ctx, layout) {
   ctx.save();
   for (const salvo of arena3ShipMortarState.salvos) {
     for (const sh of salvo.shells) {
-      // Smuga dymu po locie pocisku wznoszącego się z okrętu
       for (const smk of sh.smokeTrail) {
         ctx.fillStyle = `rgba(203, 213, 225, ${Math.max(0, smk.alpha * 0.45).toFixed(2)})`;
         ctx.beginPath();
@@ -1081,10 +915,10 @@ function drawArena3ShipMortars(ctx, layout) {
 }
 
 // =========================================================================
-// 5. GŁÓWNA FUNKCJA RENDEROWANIA TŁA ARENY 3 (EXPORT DRAWARENA3BACKGROUND)
+// 4. GLOWNA FUNKCJA RENDEROWANIA TLA ARENY 3 (EXPORT DRAWARENA3BACKGROUND)
 // =========================================================================
-let _cachedSkyGrad = null;
-let _cachedSkyH = -1;
+const _ffAmberBuf = [];
+const _ffCyanBuf = [];
 
 export function drawArena3Background(ctx, camera) {
   if (!ctx) return;
@@ -1104,164 +938,93 @@ export function drawArena3Background(ctx, camera) {
   ctx.globalAlpha = 1.0;
   ctx.globalCompositeOperation = 'source-over';
 
-  // -----------------------------------------------------------------------
-  // WARSTWA 0-3: ZBUFOROWANE NOCNE NIEBO, GWIAZDY, KSIĘŻYC I PROMIENIE (OFFSCREEN CACHING)
-  // -----------------------------------------------------------------------
-  ensureSkyStarsMoonCanvas();
-  if (_cachedSkyStarsMoonCanvas) {
-    const skyW = 2400;
-    const skyParallaxX = ((camX * 0.02) % skyW + skyW) % skyW;
-    const drawSkyX = -skyParallaxX;
-    ctx.drawImage(_cachedSkyStarsMoonCanvas, drawSkyX, 0, skyW, H_screen);
-    if (drawSkyX + skyW < W_screen) {
-      ctx.drawImage(_cachedSkyStarsMoonCanvas, drawSkyX + skyW, 0, skyW, H_screen);
-    }
-  }
-
-  // 1C. Sporadyczna spadająca gwiazda (Meteor co ~17 sekund - lekki pojedynczy stroke)
-  const meteorInterval = 17.0;
-  const meteorCycle = time % meteorInterval;
-  if (meteorCycle < 0.75) {
-    const mProg = meteorCycle / 0.75;
-    const mAlpha = Math.sin(mProg * Math.PI) * 0.75;
-    const startX = W_screen * 0.45;
-    const startY = H_screen * 0.08;
-    const len = 70;
-    const dx = 140 * mProg;
-    const dy = 85 * mProg;
-    const curX = startX + dx;
-    const curY = startY + dy;
-
-    ctx.save();
-    ctx.strokeStyle = `rgba(240, 249, 255, ${mAlpha.toFixed(2)})`;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(curX - len * 0.85, curY - len * 0.52);
-    ctx.lineTo(curX, curY);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   const warshipLayout = getArena3WarshipLayout(W_screen, H_screen, camera, time);
   const estuaryHorizonY = warshipLayout.estuaryHorizonY;
 
-  // -----------------------------------------------------------------------
-  // WARSTWA 4: PEŁNE NOCNE PASMO GÓRSKIE Z DOLINĄ NAD ROZLEWISKIEM
-  // -----------------------------------------------------------------------
-  ensureMountainsCanvas();
-  if (_cachedMountainsCanvas) {
-    const mPeriod = 2400;
-    const mBaseX = (W_screen * 0.5 - mPeriod * 0.5) - (arenaCenterShift * 0.04);
-    const mHeight = H_screen * 0.44;
-    const mY = estuaryHorizonY - mHeight * 0.84 - (camY * 0.015);
+  // WARSTWY 1 + 2A + 2B: Niebo, ksiezyc z kraterami, chmury, smugi swiatla, gory (0.12x) i korony/ruiny (0.28x)
+  const moonScreenX = drawArena3SkyAndFarMidParallax(
+    ctx, W_screen, H_screen, camX, camY, arenaCenterShift, estuaryHorizonY, time
+  );
 
-    for (let loop = -1; loop <= 1; loop++) {
-      const drawX = mBaseX + loop * mPeriod;
-      if (drawX + mPeriod < -100 || drawX > W_screen + 100) continue;
-      ctx.drawImage(_cachedMountainsCanvas, drawX, mY, mPeriod, mHeight);
-    }
-  }
-
-  // -----------------------------------------------------------------------
-  // WARSTWA 5: KORONY DRZEW DŻUNGLI I RUINY OTACZAJĄCE DOLINĘ
-  // -----------------------------------------------------------------------
-  ensureJungleCanvas();
-  if (_cachedJungleCanvas) {
-    const jPeriod = 2400;
-    const jBaseX = (W_screen * 0.5 - jPeriod * 0.5) - (arenaCenterShift * 0.08);
-    const jHeight = H_screen * 0.62;
-    const jY = estuaryHorizonY - H_screen * 0.16 - (camY * 0.02);
-
-    for (let loop = -1; loop <= 1; loop++) {
-      const drawX = jBaseX + loop * jPeriod;
-      if (drawX + jPeriod < -100 || drawX > W_screen + 100) continue;
-      ctx.drawImage(_cachedJungleCanvas, drawX, jY, jPeriod, jHeight);
-    }
-  }
-
-  // -----------------------------------------------------------------------
-  // WARSTWA 5.2: PERSPEKTYWICZNA RZEKA ŁĄCZĄCA ARENĘ Z ROZLEWISKIEM + OKRĘT
-  // -----------------------------------------------------------------------
-  drawArena3EstuaryAndRiver(ctx, warshipLayout, W_screen, H_screen, camera, time);
+  // WARSTWA 4A: Perspektywiczna rzeka w dolinie + okret patrolowy
+  drawArena3EstuaryAndRiver(ctx, warshipLayout, W_screen, H_screen, camera, time, moonScreenX);
   drawArena3Warship(ctx, warshipLayout, time);
 
-  // -----------------------------------------------------------------------
-  // WARSTWA 5.5: WZNOSZĄCE SIĘ POCISKI MOŹDZIERZOWE Z OKRĘTU PONAD EKRAN
-  // -----------------------------------------------------------------------
+  // WARSTWA 2C: Bliski plan tla (0.48x paprocie/zarosla) i dryfujaca mgla nad linia wody
+  drawArena3NearParallaxAndMist(
+    ctx, W_screen, H_screen, camY, arenaCenterShift, estuaryHorizonY, time
+  );
+
+  // Wznoszace sie pociski mozdzierzowe i drony startujace z okretu
   drawArena3ShipMortars(ctx, warshipLayout);
   drawBackgroundShipDrones(ctx, camera);
 
-  // -----------------------------------------------------------------------
-  // WARSTWA 6: ELEMENTY W PRZESTRZENI ŚWIATA (TRANSFORMACJA KAMERY)
-  // -----------------------------------------------------------------------
+  // WARSTWA 5 (przestrzen swiata): swietliki i bioluminescencyjne spory dzungli
   ctx.save();
   if (camera) {
     ctx.scale(camZoom, camZoom);
     ctx.translate(-camX, -camY);
   }
 
-  // 6A. Srebrzyste refleksy światła księżyca na powierzchni rzeki (X: 1600 do 2800) - zgrupowany 1 stroke
-  ctx.save();
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  for (let wx = 1660; wx < 2740; wx += 60) {
-    const wy = 1302 + Math.sin(wx * 0.02 + time * 2.2) * 3.5;
-    const glintLen = 14 + Math.sin(wx * 0.05 + time * 3.0) * 8;
-    ctx.moveTo(wx, wy);
-    ctx.lineTo(wx + glintLen, wy);
-  }
-  ctx.stroke();
-  ctx.restore();
-
-  // 6B. Bioluminescencyjne świetliki (Fireflies) - zgrupowane w 2 wywołania fill (poświata + rdzeń)
   const isTouchDevice = typeof window !== 'undefined' && ((window.innerWidth <= 1024) && (('ontouchstart' in window) || (navigator && navigator.maxTouchPoints > 0)));
-  const maxFireflies = isTouchDevice ? 8 : FIREFLY_COUNT;
-
-  const visibleFireflies = [];
+  const maxFireflies = isTouchDevice ? 10 : FIREFLY_COUNT;
   const minCamX = camX - 80;
   const maxCamX = camX + (W_screen / camZoom) + 80;
   const minCamY = camY - 80;
   const maxCamY = camY + (H_screen / camZoom) + 80;
 
+  _ffAmberBuf.length = 0;
+  _ffCyanBuf.length = 0;
+
   for (let i = 0; i < maxFireflies; i++) {
     const ff = FIREFLIES[i];
     const fx = ff.baseX + Math.sin(time * ff.freqX + ff.phaseX) * ff.ampX;
     const fy = ff.baseY + Math.cos(time * ff.freqY + ff.phaseY) * ff.ampY;
-
     if (fx < minCamX || fx > maxCamX || fy < minCamY || fy > maxCamY) continue;
 
-    const glowRad = ff.size * 3.5;
-    const coreRad = ff.size * 0.7;
-    visibleFireflies.push(fx, fy, glowRad, coreRad);
+    const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * ff.glowSpeed + ff.glowPhase));
+    const glowRad = ff.size * (2.8 + pulse * 1.4);
+    const coreRad = ff.size * (0.55 + pulse * 0.25);
+    const targetBuf = ff.isCyanSpore ? _ffCyanBuf : _ffAmberBuf;
+    targetBuf.push(fx, fy, glowRad, coreRad);
   }
 
-  if (visibleFireflies.length > 0) {
-    // 1. Wspólna miękka poświata
-    ctx.fillStyle = 'rgba(163, 230, 53, 0.22)';
+  if (_ffAmberBuf.length > 0) {
+    ctx.fillStyle = 'rgba(174, 232, 74, 0.20)';
     ctx.beginPath();
-    for (let i = 0; i < visibleFireflies.length; i += 4) {
-      const fx = visibleFireflies[i];
-      const fy = visibleFireflies[i + 1];
-      const glowRad = visibleFireflies[i + 2];
-      ctx.moveTo(fx + glowRad, fy);
-      ctx.arc(fx, fy, glowRad, 0, Math.PI * 2);
+    for (let i = 0; i < _ffAmberBuf.length; i += 4) {
+      ctx.moveTo(_ffAmberBuf[i] + _ffAmberBuf[i + 2], _ffAmberBuf[i + 1]);
+      ctx.arc(_ffAmberBuf[i], _ffAmberBuf[i + 1], _ffAmberBuf[i + 2], 0, Math.PI * 2);
     }
     ctx.fill();
 
-    // 2. Wspólny jasny rdzeń
-    ctx.fillStyle = 'rgba(255, 255, 220, 0.85)';
+    ctx.fillStyle = 'rgba(246, 255, 210, 0.86)';
     ctx.beginPath();
-    for (let i = 0; i < visibleFireflies.length; i += 4) {
-      const fx = visibleFireflies[i];
-      const fy = visibleFireflies[i + 1];
-      const coreRad = visibleFireflies[i + 3];
-      ctx.moveTo(fx + coreRad, fy);
-      ctx.arc(fx, fy, coreRad, 0, Math.PI * 2);
+    for (let i = 0; i < _ffAmberBuf.length; i += 4) {
+      ctx.moveTo(_ffAmberBuf[i] + _ffAmberBuf[i + 3], _ffAmberBuf[i + 1]);
+      ctx.arc(_ffAmberBuf[i], _ffAmberBuf[i + 1], _ffAmberBuf[i + 3], 0, Math.PI * 2);
     }
     ctx.fill();
   }
 
-  ctx.restore(); // Przywrócenie transformacji kamery
-  ctx.restore(); // Przywrócenie stanu nadrzędnego
+  if (_ffCyanBuf.length > 0) {
+    ctx.fillStyle = 'rgba(92, 224, 218, 0.18)';
+    ctx.beginPath();
+    for (let i = 0; i < _ffCyanBuf.length; i += 4) {
+      ctx.moveTo(_ffCyanBuf[i] + _ffCyanBuf[i + 2], _ffCyanBuf[i + 1]);
+      ctx.arc(_ffCyanBuf[i], _ffCyanBuf[i + 1], _ffCyanBuf[i + 2], 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(210, 252, 250, 0.82)';
+    ctx.beginPath();
+    for (let i = 0; i < _ffCyanBuf.length; i += 4) {
+      ctx.moveTo(_ffCyanBuf[i] + _ffCyanBuf[i + 3], _ffCyanBuf[i + 1]);
+      ctx.arc(_ffCyanBuf[i], _ffCyanBuf[i + 1], _ffCyanBuf[i + 3], 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+
+  ctx.restore();
+  ctx.restore();
 }

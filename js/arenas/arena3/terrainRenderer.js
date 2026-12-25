@@ -1,10 +1,8 @@
 // =============================================================================
-// ARENAS/ARENA3/TERRAINRENDERER.JS - Klify bazaltowe, kratery, trawa i rzeka
+// ARENAS/ARENA3/TERRAINRENDERER.JS - Klify bazaltowe 2.5D, kratery i flora brzegu
 // =============================================================================
 
 import {
-  animTime,
-  WATER_RIPPLES,
   GROUND_LEFT_POINTS,
   GROUND_RIGHT_POINTS,
   LEFT_OVAL_POINTS,
@@ -15,11 +13,11 @@ import {
   setArena3CliffDirty
 } from './state.js';
 
-let _cachedShoreGrad = null;
-let _cachedDeepAbyssGrad = null;
-let _cachedSurfGrad = null;
-let _cachedPoolGrad = null;
+import { drawRiverWaterZone, resetWaterRenderCache } from './water.js';
 
+export { drawRiverWaterZone };
+
+let _cachedPoolGrad = null;
 let _leftCliffCache = null;
 let _rightCliffCache = null;
 
@@ -54,8 +52,8 @@ function drawGroundwaterPool(ctx, seg) {
   ctx.save();
   if (!_cachedPoolGrad) {
     _cachedPoolGrad = ctx.createLinearGradient(0, GROUND_WATER_TABLE_Y, 0, GROUND_BEDROCK_Y);
-    _cachedPoolGrad.addColorStop(0, 'rgba(10, 42, 48, 0.88)');
-    _cachedPoolGrad.addColorStop(1, 'rgba(4, 18, 22, 0.98)');
+    _cachedPoolGrad.addColorStop(0, 'rgba(14, 54, 68, 0.90)');
+    _cachedPoolGrad.addColorStop(1, 'rgba(4, 18, 26, 0.98)');
   }
   ctx.fillStyle = _cachedPoolGrad;
 
@@ -68,14 +66,14 @@ function drawGroundwaterPool(ctx, seg) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(125, 215, 235, 0.75)';
+  ctx.strokeStyle = 'rgba(154, 228, 242, 0.78)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(xStart, GROUND_WATER_TABLE_Y);
   ctx.lineTo(xEnd, GROUND_WATER_TABLE_Y);
   ctx.stroke();
 
-  ctx.fillStyle = '#0a1012';
+  ctx.fillStyle = '#081014';
   ctx.fillRect(xStart - 1, GROUND_WATER_TABLE_Y - 1, 3, 3);
   ctx.fillRect(xEnd - 2, GROUND_WATER_TABLE_Y - 1, 3, 3);
 
@@ -86,7 +84,7 @@ function renderCraterSegment(ctx, seg) {
   if (seg.length < 2) return;
   ctx.save();
 
-  ctx.strokeStyle = 'rgba(5, 7, 10, 0.95)';
+  ctx.strokeStyle = 'rgba(5, 8, 12, 0.95)';
   ctx.lineWidth = 7.5;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -97,7 +95,7 @@ function renderCraterSegment(ctx, seg) {
   }
   ctx.stroke();
 
-  ctx.strokeStyle = '#151c24';
+  ctx.strokeStyle = '#16202a';
   ctx.lineWidth = 4.0;
   ctx.beginPath();
   ctx.moveTo(seg[0].x, seg[0].y);
@@ -106,7 +104,7 @@ function renderCraterSegment(ctx, seg) {
   }
   ctx.stroke();
 
-  ctx.strokeStyle = '#273444';
+  ctx.strokeStyle = '#33485a';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(seg[0].x, seg[0].y + 1);
@@ -117,7 +115,7 @@ function renderCraterSegment(ctx, seg) {
   }
   ctx.stroke();
 
-  ctx.fillStyle = '#0a0f15';
+  ctx.fillStyle = '#0a1016';
   ctx.beginPath();
   for (let i = 1; i < seg.length - 1; i += 2) {
     const pt = seg[i];
@@ -131,7 +129,7 @@ function renderCraterSegment(ctx, seg) {
 
   const lipL = seg[0];
   const lipR = seg[seg.length - 1];
-  ctx.fillStyle = 'rgba(15, 10, 5, 0.85)';
+  ctx.fillStyle = 'rgba(12, 9, 6, 0.85)';
   ctx.beginPath();
   ctx.ellipse(lipL.x, lipL.y, 8, 3, 0, 0, Math.PI * 2);
   ctx.moveTo(lipR.x + 8, lipR.y);
@@ -244,8 +242,9 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
 
   ctx.save();
 
-  ctx.strokeStyle = '#0a160d';
-  ctx.lineWidth = 4.5;
+  // Gruba warstwa nocnej darni i mchu (z chlodnym swiatlem krawedziowym)
+  ctx.strokeStyle = '#091610';
+  ctx.lineWidth = 6.0;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -255,10 +254,10 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
     const pOrigY = (pt.origY !== undefined) ? pt.origY : 1200;
     if (pt.y <= pOrigY + 2.0 && pt.y < 1315 && pt.x >= startX - 20 && pt.x <= endX + 20) {
       if (!inTurf) {
-        ctx.moveTo(pt.x, pt.y);
+        ctx.moveTo(pt.x, pt.y + 1);
         inTurf = true;
       } else {
-        ctx.lineTo(pt.x, pt.y);
+        ctx.lineTo(pt.x, pt.y + 1);
       }
     } else {
       inTurf = false;
@@ -266,8 +265,8 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
   }
   ctx.stroke();
 
-  ctx.strokeStyle = '#142d1b';
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = '#183c26';
+  ctx.lineWidth = 2.8;
   ctx.beginPath();
   inTurf = false;
   for (let i = 0; i < ovalPoints.length; i++) {
@@ -275,10 +274,31 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
     const pOrigY = (pt.origY !== undefined) ? pt.origY : 1200;
     if (pt.y <= pOrigY + 2.0 && pt.y < 1315 && pt.x >= startX - 20 && pt.x <= endX + 20) {
       if (!inTurf) {
-        ctx.moveTo(pt.x, pt.y - 1);
+        ctx.moveTo(pt.x, pt.y - 0.6);
         inTurf = true;
       } else {
-        ctx.lineTo(pt.x, pt.y - 1);
+        ctx.lineTo(pt.x, pt.y - 0.6);
+      }
+    } else {
+      inTurf = false;
+    }
+  }
+  ctx.stroke();
+
+  // Ksiezycowy rim-light na krawedzi trawiastego podloza (czytelna linia chodzenia!)
+  ctx.strokeStyle = 'rgba(148, 224, 212, 0.42)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  inTurf = false;
+  for (let i = 0; i < ovalPoints.length; i++) {
+    const pt = ovalPoints[i];
+    const pOrigY = (pt.origY !== undefined) ? pt.origY : 1200;
+    if (pt.y <= pOrigY + 2.0 && pt.y < 1315 && pt.x >= startX - 20 && pt.x <= endX + 20) {
+      if (!inTurf) {
+        ctx.moveTo(pt.x, pt.y - 1.4);
+        inTurf = true;
+      } else {
+        ctx.lineTo(pt.x, pt.y - 1.4);
       }
     } else {
       inTurf = false;
@@ -316,20 +336,20 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
     const n3 = Math.sin(x * 45.164 + (isL ? 2.0 : 64.3)) * 43758.5453;
     const f3 = n3 - Math.floor(n3);
 
-    const bladeH = 9.0 + f1 * 13.0;
+    const bladeH = 8.5 + f1 * 12.5;
     const naturalBend = Math.sin(x * 0.17) * (bladeH * 0.28);
     const lean = (f2 - 0.5) * 5.0;
     const swayX = lean + naturalBend;
 
     blades.push(x, y, x + swayX, y - bladeH);
 
-    if (f3 > 0.74 && x > minX + 30 && x < maxX - 30) {
+    if (f3 > 0.72 && x > minX + 30 && x < maxX - 30) {
       ferns.push({ x, y, f1, f2 });
     }
   }
 
   if (stubbles.length > 0) {
-    ctx.strokeStyle = '#1e140d';
+    ctx.strokeStyle = '#1b130d';
     ctx.lineWidth = 1.4;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -341,8 +361,8 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
   }
 
   if (blades.length > 0) {
-    ctx.strokeStyle = '#112f18';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#0f2d1c';
+    ctx.lineWidth = 1.9;
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (let bi = 0; bi < blades.length; bi += 4) {
@@ -351,8 +371,9 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
     }
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(126, 212, 146, 0.70)';
-    ctx.lineWidth = 1.1;
+    // Ksiezycowe srebrzysto-szmaragdowe koncowki zdzbel trawy
+    ctx.strokeStyle = 'rgba(124, 212, 186, 0.58)';
+    ctx.lineWidth = 1.05;
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (let bi = 0; bi < blades.length; bi += 4) {
@@ -363,12 +384,12 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
   }
 
   if (ferns.length > 0) {
-    ctx.strokeStyle = '#173c1f';
+    ctx.strokeStyle = '#143822';
     ctx.lineWidth = 2.0;
     ctx.beginPath();
     for (let fi = 0; fi < ferns.length; fi++) {
       const fn = ferns[fi];
-      const fernH = 15 + fn.f1 * 10;
+      const fernH = 15 + fn.f1 * 11;
       const dir = fn.f2 > 0.5 ? 1 : -1;
       const fSway = Math.sin(fn.x * 0.17) * 3.5;
       const endFx = fn.x + (dir * (fernH * 0.65)) + fSway;
@@ -382,8 +403,8 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
     }
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(82, 168, 102, 0.85)';
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = 'rgba(92, 186, 148, 0.72)';
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     for (let fi = 0; fi < ferns.length; fi++) {
       const fn = ferns[fi];
@@ -403,22 +424,22 @@ function drawJungleGrass(ctx, ovalPoints, isL, camL, camR) {
 }
 
 const LEFT_RIVER_STONES = [
-  { x: 1620, y: 1290, rx: 14, ry: 8 },
-  { x: 1655, y: 1298, rx: 16, ry: 9 },
-  { x: 1690, y: 1308, rx: 18, ry: 10 },
-  { x: 1725, y: 1320, rx: 20, ry: 11 },
-  { x: 1745, y: 1332, rx: 15, ry: 9 }
+  { x: 1620, y: 1290, rx: 15, ry: 8.5 },
+  { x: 1655, y: 1298, rx: 17, ry: 9.5 },
+  { x: 1690, y: 1308, rx: 19, ry: 10.5 },
+  { x: 1725, y: 1320, rx: 21, ry: 11.5 },
+  { x: 1745, y: 1332, rx: 16, ry: 9 }
 ];
 
 const RIGHT_RIVER_STONES = [
-  { x: 2660, y: 1332, rx: 15, ry: 9 },
-  { x: 2685, y: 1320, rx: 19, ry: 11 },
-  { x: 2720, y: 1308, rx: 17, ry: 10 },
-  { x: 2755, y: 1298, rx: 16, ry: 9 },
-  { x: 2790, y: 1290, rx: 14, ry: 8 }
+  { x: 2660, y: 1332, rx: 16, ry: 9 },
+  { x: 2685, y: 1320, rx: 20, ry: 11.5 },
+  { x: 2720, y: 1308, rx: 18, ry: 10.5 },
+  { x: 2755, y: 1298, rx: 17, ry: 9.5 },
+  { x: 2790, y: 1290, rx: 15, ry: 8.5 }
 ];
 
-const STRATA_Y = [1235, 1275, 1315, 1355];
+const STRATA_Y = [1232, 1272, 1314, 1356];
 
 function renderBasaltCliffVectors(targetCtx, isL, ovalPoints) {
   const startX = isL ? 0 : 4400;
@@ -441,48 +462,90 @@ function renderBasaltCliffVectors(targetCtx, isL, ovalPoints) {
   targetCtx.lineTo(edgeX, 1400);
   targetCtx.closePath();
 
-  const cGrad = targetCtx.createLinearGradient(0, 1200, 0, 1400);
-  cGrad.addColorStop(0.00, '#131c26');
-  cGrad.addColorStop(0.20, '#0e161f');
-  cGrad.addColorStop(0.55, '#090e13');
-  cGrad.addColorStop(1.00, '#04070a');
+  // Bogatszy profil skalno-bazaltowy 2.5D (chlodny nocny bazalt -> glebia podloza)
+  const cGrad = targetCtx.createLinearGradient(0, 1196, 0, 1400);
+  cGrad.addColorStop(0.00, '#16242d');
+  cGrad.addColorStop(0.18, '#101b24');
+  cGrad.addColorStop(0.54, '#0a1219');
+  cGrad.addColorStop(1.00, '#04080c');
   targetCtx.fillStyle = cGrad;
   targetCtx.fill();
 
-  targetCtx.strokeStyle = 'rgba(4, 7, 10, 0.70)';
-  targetCtx.lineWidth = 2.4;
+  // Fasetowane polki skalne i warstwy geologiczne (2.5D)
+  const xMin = isL ? 0 : 2700;
+  const xMax = isL ? 1700 : 4400;
+
   for (let si = 0; si < STRATA_Y.length; si++) {
     const sy = STRATA_Y[si];
+    // Ciemna szczelina warstwy
+    targetCtx.strokeStyle = 'rgba(4, 8, 12, 0.78)';
+    targetCtx.lineWidth = 2.6;
     targetCtx.beginPath();
-    const x0 = isL ? 0 : 2700;
-    const x1 = isL ? 1700 : 4400;
-    targetCtx.moveTo(x0, sy);
-    for (let sx = x0; sx <= x1; sx += 80) {
-      const wave = Math.sin(sx * 0.015 + sy) * 5;
+    targetCtx.moveTo(xMin, sy);
+    for (let sx = xMin; sx <= xMax; sx += 75) {
+      const wave = Math.sin(sx * 0.015 + sy) * 5.5;
       targetCtx.lineTo(sx, sy + wave);
+    }
+    targetCtx.stroke();
+
+    // Chlodny fasetowy grzbiet zaraz pod szczelina
+    targetCtx.strokeStyle = 'rgba(128, 186, 204, 0.11)';
+    targetCtx.lineWidth = 1.2;
+    targetCtx.beginPath();
+    targetCtx.moveTo(xMin, sy + 2.5);
+    for (let sx = xMin; sx <= xMax; sx += 75) {
+      const wave = Math.sin(sx * 0.015 + sy) * 5.5;
+      targetCtx.lineTo(sx, sy + wave + 2.5);
     }
     targetCtx.stroke();
   }
 
+  // Pionowe ciosy bazaltowe i splywajace korzenie pod linia darni
+  targetCtx.strokeStyle = 'rgba(5, 10, 14, 0.72)';
+  targetCtx.lineWidth = 1.8;
+  targetCtx.beginPath();
+  for (let bx = xMin + 45; bx < xMax - 30; bx += 92) {
+    const sy = getSurfaceYFromPoints(ovalPoints, bx);
+    if (sy > 1300) continue;
+    const hCrack = 26 + ((bx * 7) % 34);
+    targetCtx.moveTo(bx, sy + 4);
+    targetCtx.lineTo(bx + ((bx % 184) === 45 ? 6 : -6), sy + hCrack * 0.55);
+    targetCtx.lineTo(bx + 2, sy + hCrack);
+  }
+  targetCtx.stroke();
+
+  // Zwisajace korzenie dżungli pod gornej krawedzia skarpy
+  targetCtx.strokeStyle = '#1b150e';
+  targetCtx.lineWidth = 2.2;
+  targetCtx.beginPath();
+  for (let rx = xMin + 80; rx < xMax - 60; rx += 145) {
+    const sy = getSurfaceYFromPoints(ovalPoints, rx);
+    if (sy > 1280) continue;
+    targetCtx.moveTo(rx, sy + 2);
+    targetCtx.quadraticCurveTo(rx + 8, sy + 18, rx - 4, sy + 32);
+  }
+  targetCtx.stroke();
+
   drawCraterWalls(targetCtx, ovalPoints);
 
+  // Kratka drenazowa z rdza i saczaca sie woda
   const drainX = isL ? 1520 : 2880;
   const drainY = 1310;
   targetCtx.save();
-  targetCtx.fillStyle = '#1e293b';
-  targetCtx.strokeStyle = '#0f172a';
+  targetCtx.fillStyle = '#1e2c3a';
+  targetCtx.strokeStyle = '#091118';
   targetCtx.lineWidth = 2.5;
   targetCtx.beginPath();
   targetCtx.arc(drainX, drainY, 15, 0, Math.PI * 2);
   targetCtx.fill();
   targetCtx.stroke();
 
-  targetCtx.fillStyle = '#020408';
+  targetCtx.fillStyle = '#020509';
   targetCtx.beginPath();
   targetCtx.arc(drainX, drainY, 11, 0, Math.PI * 2);
   targetCtx.fill();
 
-  targetCtx.strokeStyle = '#475569';
+  targetCtx.strokeStyle = '#476175';
   targetCtx.lineWidth = 1.8;
   targetCtx.beginPath();
   targetCtx.moveTo(drainX - 11, drainY);
@@ -491,40 +554,42 @@ function renderBasaltCliffVectors(targetCtx, isL, ovalPoints) {
   targetCtx.lineTo(drainX, drainY + 11);
   targetCtx.stroke();
 
-  targetCtx.fillStyle = '#94a3b8';
+  targetCtx.fillStyle = '#9ec5d8';
   for (let a = 0; a < Math.PI * 2; a += Math.PI / 3) {
     targetCtx.fillRect(drainX + Math.cos(a) * 13 - 1, drainY + Math.sin(a) * 13 - 1, 2, 2);
   }
 
-  targetCtx.strokeStyle = 'rgba(30, 80, 115, 0.40)';
-  targetCtx.lineWidth = 2.2;
+  targetCtx.strokeStyle = 'rgba(116, 206, 224, 0.44)';
+  targetCtx.lineWidth = 2.4;
   targetCtx.beginPath();
   targetCtx.moveTo(drainX, drainY + 11);
   targetCtx.quadraticCurveTo(drainX + (isL ? 8 : -8), drainY + 25, drainX + (isL ? 15 : -15), 1345);
   targetCtx.stroke();
   targetCtx.restore();
 
+  // Mokre glazy rzeczne z chlodnym polyskiem ksiezycowym
   const riverStones = isL ? LEFT_RIVER_STONES : RIGHT_RIVER_STONES;
   targetCtx.save();
   for (let i = 0; i < riverStones.length; i++) {
     const st = riverStones[i];
-    targetCtx.fillStyle = '#16202b';
-    targetCtx.strokeStyle = '#090e14';
-    targetCtx.lineWidth = 1.4;
+    targetCtx.fillStyle = '#182630';
+    targetCtx.strokeStyle = '#070d12';
+    targetCtx.lineWidth = 1.5;
     targetCtx.beginPath();
     targetCtx.ellipse(st.x, st.y, st.rx, st.ry, isL ? 0.1 : -0.1, 0, Math.PI * 2);
     targetCtx.fill();
     targetCtx.stroke();
 
-    targetCtx.strokeStyle = 'rgba(186, 230, 253, 0.25)';
-    targetCtx.lineWidth = 1.0;
+    targetCtx.strokeStyle = 'rgba(176, 232, 246, 0.36)';
+    targetCtx.lineWidth = 1.2;
     targetCtx.beginPath();
-    targetCtx.arc(st.x, st.y - 1, st.rx * 0.65, Math.PI * 1.1, Math.PI * 1.9);
+    targetCtx.arc(st.x, st.y - 1.2, st.rx * 0.68, Math.PI * 1.1, Math.PI * 1.9);
     targetCtx.stroke();
   }
   targetCtx.restore();
 
-  targetCtx.strokeStyle = '#05080c';
+  // Glowna linia obrysu skarpy
+  targetCtx.strokeStyle = '#050a0e';
   targetCtx.lineWidth = 2.5;
   targetCtx.beginPath();
   targetCtx.moveTo(startX, startY);
@@ -612,80 +677,11 @@ export function drawBasaltRiverCliff(ctx, isLeft, ovalPoints, leftOvalPoints, ri
   }
 }
 
-export function drawRiverWaterZone(ctx, camL, camR) {
-  if (camL >= 2850 || camR <= 1550) return;
-
-  if (!_cachedShoreGrad) {
-    _cachedShoreGrad = ctx.createLinearGradient(1600, 1300, 1600, 1400);
-    _cachedShoreGrad.addColorStop(0.0, 'rgba(28, 120, 180, 0.70)');
-    _cachedShoreGrad.addColorStop(0.5, 'rgba(16, 85, 145, 0.82)');
-    _cachedShoreGrad.addColorStop(1.0, 'rgba(8, 48, 92, 0.90)');
-
-    _cachedDeepAbyssGrad = ctx.createLinearGradient(2200, 1315, 2200, 1400);
-    _cachedDeepAbyssGrad.addColorStop(0.0, 'rgba(12, 55, 95, 0.75)');
-    _cachedDeepAbyssGrad.addColorStop(0.3, 'rgba(6, 32, 65, 0.92)');
-    _cachedDeepAbyssGrad.addColorStop(1.0, 'rgba(3, 14, 34, 0.98)');
-
-    _cachedSurfGrad = ctx.createLinearGradient(1600, 1292, 1600, 1340);
-    _cachedSurfGrad.addColorStop(0.0, 'rgba(96, 210, 255, 0.92)');
-    _cachedSurfGrad.addColorStop(0.4, 'rgba(32, 150, 220, 0.75)');
-    _cachedSurfGrad.addColorStop(1.0, 'rgba(16, 90, 160, 0.50)');
-  }
-
-  ctx.fillStyle = _cachedShoreGrad;
-  ctx.fillRect(1600, 1300, 1200, 100);
-
-  ctx.fillStyle = _cachedDeepAbyssGrad;
-  ctx.fillRect(1750, 1315, 900, 85);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(1600, 1300);
-  const waveStep = 30;
-  for (let wx = 1600; wx <= 2800; wx += waveStep) {
-    const wave1 = Math.sin((wx * 0.022) + animTime * 2.8) * 5.5;
-    const wave2 = Math.cos((wx * 0.011) - animTime * 1.9) * 3.5;
-    ctx.lineTo(wx, 1300 + wave1 + wave2);
-  }
-  ctx.lineTo(2800, 1400);
-  ctx.lineTo(1600, 1400);
-  ctx.closePath();
-
-  ctx.fillStyle = _cachedSurfGrad;
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(200, 245, 255, 0.85)';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  for (let wx = 1630; wx < 2770; wx += 95) {
-    const wy = 1300 + Math.sin((wx * 0.022) + animTime * 2.8) * 5.5;
-    ctx.moveTo(wx, wy);
-    ctx.lineTo(wx + 45, wy - 1);
-  }
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.beginPath();
-  for (let i = 0; i < WATER_RIPPLES.length; i++) {
-    const rip = WATER_RIPPLES[i];
-    const ry = rip.y + Math.sin(animTime * 2 + rip.phase) * 6;
-    ctx.moveTo(rip.x + rip.r, ry);
-    ctx.arc(rip.x, ry, rip.r, 0, Math.PI * 2);
-  }
-  ctx.fill();
-  ctx.restore();
-
-  ctx.save();
-  ctx.font = 'bold 20px monospace';
-  ctx.fillStyle = 'rgba(239, 68, 68, 0.50)';
-  ctx.textAlign = 'center';
-  ctx.fillText('GŁĘBIA RZEKI (ŚMIERTELNA)', 2200, 1370);
-  ctx.restore();
-}
-
 export function resetTerrainRenderCache() {
   _leftCliffCache = null;
   _rightCliffCache = null;
   _cachedLeftOvalPoints = null;
   _cachedRightOvalPoints = null;
+  _cachedPoolGrad = null;
+  resetWaterRenderCache();
 }
