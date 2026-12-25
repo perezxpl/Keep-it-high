@@ -102,7 +102,7 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/killstreaks/` — `state.js`, `carePackage.js`, `carePackageVisuals.js`, `droneModel.js`, `dronePhysics.js`, `droneTransports.js`, `supportStrikes.js`, `sentryGun.js`, `tacticalFlare.js` (rzucana flara sygnalizacyjna dla `#2 NALOT` i `#3 DZIALKO VTOL`), `logic.js`, `renderer.js`, `index.js`.
 - `js/callouts/` — `state.js`, `logic.js`, `renderer.js`, `index.js` (medale bojowe i dymki).
 - `js/pickup/` — `state.js`, `logic.js`, `renderer.js`, `index.js`.
-- `js/menuShowcase.js`, `js/menuFight/index.js` — żywy zwiastun w tle menu.
+- `js/menuShowcase.js`, `js/menuShowcaseGlitch.js`, `js/menuFight/index.js` — żywy zwiastun w tle menu i efekt taktycznego zacięcia ekranu przy zmianie mapy.
 - `js/audio/` (`state.js`, `samples.js`, `synth.js`, `logic.js`, `music.js`, `index.js`) oraz `assets/audio/`.
 - `js/dev/` — `devPanel.js`, `obstacleEditor.js`, `weaponEditor.js`, `killstreakDevUI.js`, `mobilePerfMonitor.js`, `physicsWatchdog.js`, `collisionEditor.js`, `arena1CollisionEditor.js`.
 

@@ -50,6 +50,11 @@ import {
   drawBloodDecals 
 } from './world/gore.js';
 import { clearAllVisualEffects } from './player/matchReset.js';
+import {
+  resetMenuShowcaseGlitch,
+  shouldFreezeMenuShowcaseFrame,
+  drawMenuShowcaseGlitchTransition
+} from './menuShowcaseGlitch.js';
 import { 
   updateLighting, 
   drawLighting, 
@@ -167,9 +172,9 @@ export const SHOWCASE_ARENA_CONFIG = {
   }
 };
 
-const ARENA_CYCLE_DURATION = 9.5; // Czas bitwy na arenie przed plynna zmiana sektora
-const TRANSITION_OUT_DURATION = 0.35; // 350ms plynnego sciemnienia kurtyny
-const TRANSITION_IN_DURATION = 0.38; // 380ms plynnego rozjasnienia nowej areny
+const ARENA_CYCLE_DURATION = 9.5; // Czas bitwy na arenie przed zacieciem i zmiana sektora
+const TRANSITION_OUT_DURATION = 0.28; // 280ms zaciecia sygnalu (stutter freeze + slice tear)
+const TRANSITION_IN_DURATION = 0.34; // 340ms dociagniecia sygnalu nowej areny (de-glitch lock-in)
 const TRANSITION_TOTAL_DURATION = TRANSITION_OUT_DURATION + TRANSITION_IN_DURATION;
 
 // Parametry filmowej kamery reżyserskiej w menu głównym (odporne na niestabilny dt)
@@ -573,6 +578,7 @@ export function stopMenuShowcase() {
   menuShowcaseState.active = false;
   menuShowcaseState.initialized = false;
   menuShowcaseState.transition.phase = 'NONE';
+  resetMenuShowcaseGlitch(0);
   menuShowcaseState.camera.initialized = false;
   menuShowcaseState.camera.focusBotIndex = -1;
   menuShowcaseState.camera.holdTimer = 0;
@@ -616,6 +622,7 @@ export function updateMenuShowcase(dt = 1 / 60) {
     menuShowcaseState.transition.phase = 'OUT';
     menuShowcaseState.transition.timer = 0;
     menuShowcaseState.transition.hasSwapped = false;
+    resetMenuShowcaseGlitch(menuShowcaseState.totalTime + 1);
 
     const available = SHOWCASE_ARENAS.filter(id => id !== currentArenaId);
     const nextArena = available[Math.floor(Math.random() * available.length)] || 'ARENA_2';
@@ -662,6 +669,7 @@ export function updateMenuShowcase(dt = 1 / 60) {
       menuShowcaseState.transition.phase = 'NONE';
       menuShowcaseState.transition.timer = 0;
       menuShowcaseState.arenaTimer = 0;
+      resetMenuShowcaseGlitch(menuShowcaseState.totalTime);
     }
   }
 
@@ -809,48 +817,67 @@ export function drawMenuShowcase(ctx, camera) {
   // Żelazna gwarancja 60 FPS: zero shadowBlur
   ctx.shadowBlur = 0;
 
+  const trans = menuShowcaseState.transition;
+  const isFrozenGlitch = shouldFreezeMenuShowcaseFrame(trans, TRANSITION_OUT_DURATION);
+
   // -------------------------------------------------------------------------
-  // 1. TŁO I GEOMETRIA ARENY W PRZESTRZENI ŚWIATA
+  // 1. TŁO I GEOMETRIA ARENY W PRZESTRZENI ŚWIATA (POMIJANE NA KLATKACH ZACIĘCIA)
   // -------------------------------------------------------------------------
-  renderArenaBackground(ctx, camera);
+  if (!isFrozenGlitch) {
+    renderArenaBackground(ctx, camera);
 
-  ctx.save();
-  ctx.shadowBlur = 0;
-  ctx.scale(camera.zoom, camera.zoom);
-  ctx.translate(-camera.x, -camera.y);
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
 
-  // Platformy i geometria areny
-  drawObstacles(ctx, effectiveGroundY);
-  renderArenaForeground(ctx, camera);
+    // Platformy i geometria areny
+    drawObstacles(ctx, effectiveGroundY);
+    renderArenaForeground(ctx, camera);
 
-  // Cząsteczki, krew, smugi pocisków i rakiet
-  drawParticles(ctx);
-  drawBloodDecals(ctx);
-  drawBullets(ctx);
-  drawProjectiles(ctx);
+    // Cząsteczki, krew, smugi pocisków i rakiet
+    drawParticles(ctx);
+    drawBloodDecals(ctx);
+    drawBullets(ctx);
+    drawProjectiles(ctx);
 
-  // Postacie botów bojowych (bez HUD-a, bez pasków zdrowia, bez celowników)
-  for (let i = 0; i < activeBots.length; i++) {
-    const b = activeBots[i];
-    if (b && b.active && !b.isDead) {
-      drawPlayer(ctx, effectiveGroundY, b);
+    // Postacie botów bojowych (bez HUD-a, bez pasków zdrowia, bez celowników)
+    for (let i = 0; i < activeBots.length; i++) {
+      const b = activeBots[i];
+      if (b && b.active && !b.isDead) {
+        drawPlayer(ctx, effectiveGroundY, b);
+      }
     }
+
+    drawBurningEffects(ctx, activeBots, null);
+    drawGore(ctx);
+    drawJetpackParticles(ctx);
+    drawShockwaves(ctx, camera);
+    drawLighting(ctx, camera, currentArenaId);
+
+    ctx.restore();
+
+    // Winieta kinowa na krawędziach
+    ctx.shadowBlur = 0;
+    drawCinematicVignette(ctx);
   }
 
-  drawBurningEffects(ctx, activeBots, null);
-  drawGore(ctx);
-  drawJetpackParticles(ctx);
-  drawShockwaves(ctx, camera);
-  drawLighting(ctx, camera, currentArenaId);
-
-  ctx.restore();
-
-  // Winieta kinowa na krawędziach
-  ctx.shadowBlur = 0;
-  drawCinematicVignette(ctx);
+  // -------------------------------------------------------------------------
+  // 2. TAKTYCZNE ZACIĘCIE EKRANU PRZY ZMIANIE MAPY (SLICE TEAR + RGB + SCANLINES)
+  // -------------------------------------------------------------------------
+  if (trans.phase !== 'NONE') {
+    drawMenuShowcaseGlitchTransition(
+      ctx,
+      canvasWidth,
+      canvasHeight,
+      trans,
+      TRANSITION_OUT_DURATION,
+      TRANSITION_IN_DURATION
+    );
+  }
 
   // -------------------------------------------------------------------------
-  // 2. DYSKRETNY NAPIS W LEWYM DOLNYM ROGU (LIVE FEED INDICATOR)
+  // 3. DYSKRETNY NAPIS W LEWYM DOLNYM ROGU (LIVE FEED INDICATOR)
   // -------------------------------------------------------------------------
   const badgeTimer = menuShowcaseState.badge.timer;
   if (badgeTimer < 3.8) {
@@ -895,29 +922,6 @@ export function drawMenuShowcase(ctx, camera) {
       ctx.textBaseline = 'middle';
       ctx.fillText(text, badgeX + 22, badgeY + badgeH * 0.5 + 0.5);
 
-      ctx.restore();
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // 3. CZYSTE PRZEJŚCIE MIĘDZY ARENAMI (CIEMNA KURTYNA CROSSFADE, ZERO BLUR)
-  // -------------------------------------------------------------------------
-  const trans = menuShowcaseState.transition;
-  if (trans.phase === 'OUT') {
-    const p = Math.min(1.0, Math.max(0.0, trans.timer / TRANSITION_OUT_DURATION));
-    const darkAlpha = 0.5 * (1 - Math.cos(p * Math.PI));
-    ctx.save();
-    ctx.fillStyle = `rgba(8, 10, 14, ${darkAlpha})`;
-    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-    ctx.restore();
-  } else if (trans.phase === 'IN') {
-    const elapsed = trans.timer - TRANSITION_OUT_DURATION;
-    const p = Math.min(1.0, Math.max(0.0, elapsed / TRANSITION_IN_DURATION));
-    const darkAlpha = 1.0 - 0.5 * (1 - Math.cos(p * Math.PI));
-    if (darkAlpha > 0.005) {
-      ctx.save();
-      ctx.fillStyle = `rgba(8, 10, 14, ${darkAlpha})`;
-      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
       ctx.restore();
     }
   }

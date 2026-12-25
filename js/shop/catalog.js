@@ -28,7 +28,7 @@ export const SHOP_CATALOG = Object.freeze([
     currency: 'PLN',
     badgeText: 'LEGENDARNY',
     challengeId: 'seraphim_wins',
-    description: 'Biało-złoty egzopancerz ceramiczny z gładkim złotym wizjerem i rdzeniem energetycznym.',
+    description: 'Biało-złoty egzopancerz ceramiczny ze skrzydlatym hełmem bojowym Serafina, złotym diademem i rdzeniem energetycznym.',
     accentColor: '#f5c451',
     secondaryColor: '#edeae0',
     spotlightColor: 'rgba(255, 232, 168, 0.24)',

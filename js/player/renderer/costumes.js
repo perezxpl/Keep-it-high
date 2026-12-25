@@ -72,140 +72,270 @@ export function drawCostumeHead(ctx, p, costumeId, mode = 'profile', isFemale = 
 function drawSeraphimHead(ctx, pal, mode, isFemale) {
   const sx = isFemale ? 0.94 : 1.0;
   if (mode === 'profile') {
-    // Opływowy ceramiczny helm taktyczny ze zlotym grzebieniem i gladkim zlotym wizjerem
+    // Smukly tytanowy kolnierz pod helmem
     ctx.fillStyle = pal.dark;
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(-4.8 * sx, 3.8);
-    ctx.lineTo(3.8 * sx, 4.8);
-    ctx.lineTo(5.6 * sx, 1.4);
-    ctx.lineTo(-5.2 * sx, 0.8);
+    ctx.moveTo(-4.6 * sx, 3.4);
+    ctx.lineTo(3.4 * sx, 4.6);
+    ctx.lineTo(4.8 * sx, 1.4);
+    ctx.lineTo(-4.4 * sx, 0.8);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Glowna skorupa ceramiczna
+    // Kanciasty, wieloplaszczyznowy helm bojowy Walkirii/Serafina (bez kulistego ksztaltu kasku)
     ctx.fillStyle = pal.base;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.45;
     ctx.beginPath();
-    ctx.moveTo(-5.2 * sx, 2.2);
-    ctx.quadraticCurveTo(-7.2 * sx, -1.6, -6.2 * sx, -6.2);
-    ctx.quadraticCurveTo(-4.2 * sx, -10.2, 0.2 * sx, -10.2);
-    ctx.quadraticCurveTo(5.0 * sx, -9.8, 6.2 * sx, -5.2);
-    ctx.lineTo(6.6 * sx, -0.4);
-    ctx.lineTo(4.8 * sx, 3.8);
-    ctx.lineTo(-1.8 * sx, 3.2);
+    ctx.moveTo(-6.8 * sx, 1.8);      // Ostra tylna oslona karku
+    ctx.lineTo(-6.2 * sx, -4.6);     // Tylna sciana helmu
+    ctx.lineTo(-3.2 * sx, -9.4);     // Gorny grzbiet korony
+    ctx.lineTo(2.4 * sx, -10.2);     // Ostry szczyt czolowy
+    ctx.lineTo(6.6 * sx, -6.2);      // Wysuniety daszek / diadem nad oczami
+    ctx.lineTo(4.2 * sx, -4.2);      // Wciecie na wizjer
+    ctx.lineTo(1.2 * sx, -1.6);
+    ctx.lineTo(-1.8 * sx, 2.2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Chlodny cien na tylnej i dolnej krzywiznie helmu
+    // Cieniowana tylna faseta skorupy ceramicznej
     ctx.fillStyle = pal.shade;
     ctx.beginPath();
-    ctx.moveTo(-5.0 * sx, 1.8);
-    ctx.quadraticCurveTo(-6.6 * sx, -1.6, -5.6 * sx, -5.8);
-    ctx.lineTo(-1.4 * sx, -5.6);
-    ctx.lineTo(-1.0 * sx, 2.6);
+    ctx.moveTo(-6.6 * sx, 1.4);
+    ctx.lineTo(-6.0 * sx, -4.4);
+    ctx.lineTo(-3.0 * sx, -9.0);
+    ctx.lineTo(-0.4 * sx, -8.4);
+    ctx.lineTo(-1.8 * sx, 1.6);
     ctx.closePath();
     ctx.fill();
 
-    // Zloty grzebien na gorze helmu
-    ctx.fillStyle = pal.accent;
+    // Gleboka, ciemna wneka wizjera T-slit pod ostrym daszkiem
+    ctx.fillStyle = '#0C1018';
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
-    ctx.moveTo(-4.4 * sx, -8.8);
-    ctx.quadraticCurveTo(-0.4 * sx, -11.4, 4.6 * sx, -8.2);
-    ctx.lineTo(3.4 * sx, -6.4);
-    ctx.quadraticCurveTo(-0.4 * sx, -8.6, -3.6 * sx, -7.2);
+    ctx.moveTo(0.8 * sx, -5.0);
+    ctx.lineTo(6.2 * sx, -5.6);
+    ctx.lineTo(5.8 * sx, -1.4);
+    ctx.lineTo(1.6 * sx, -0.4);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Gladki, odbijajacy swiatlo zloty wizjer
+    // Ostre, swiecace zloto-biale oko bojowe w ciemnej szparze
     ctx.fillStyle = pal.accent;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.moveTo(0.2 * sx, -5.2);
-    ctx.lineTo(6.1 * sx, -4.8);
-    ctx.lineTo(6.5 * sx, -0.6);
-    ctx.lineTo(1.4 * sx, 0.2);
-    ctx.lineTo(-0.5 * sx, -2.6);
+    ctx.moveTo(2.2 * sx, -4.2);
+    ctx.lineTo(6.0 * sx, -4.6);
+    ctx.lineTo(5.5 * sx, -3.1);
+    ctx.lineTo(2.0 * sx, -2.9);
     ctx.closePath();
     ctx.fill();
-    ctx.stroke();
-
-    // Ostry blysk na wizjerze (czytelnosc na ciemnych arenach)
     ctx.fillStyle = pal.highlight;
     ctx.beginPath();
-    ctx.moveTo(1.2 * sx, -4.3);
-    ctx.lineTo(5.3 * sx, -4.0);
-    ctx.lineTo(4.7 * sx, -2.6);
-    ctx.lineTo(0.8 * sx, -3.0);
+    ctx.moveTo(3.0 * sx, -4.0);
+    ctx.lineTo(5.6 * sx, -4.3);
+    ctx.lineTo(5.3 * sx, -3.5);
+    ctx.lineTo(2.9 * sx, -3.4);
     ctx.closePath();
     ctx.fill();
 
-    // Tytanowa szczeka z cienka zlota linia
-    ctx.fillStyle = pal.joint;
+    // Rzezbiona biala plyta policzkowa i zaostrzony podbrodek paladyna
+    ctx.fillStyle = pal.base;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-0.6 * sx, -2.4);
+    ctx.lineTo(2.6 * sx, -1.6);
+    ctx.lineTo(5.8 * sx, -1.0);
+    ctx.lineTo(4.4 * sx, 4.2);       // Ostry szpic szczeki
+    ctx.lineTo(-1.4 * sx, 2.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Zlote obramowanie szczeki i nosala
+    ctx.strokeStyle = pal.accent;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(0.2 * sx, 2.3);
+    ctx.lineTo(4.2 * sx, 3.6);
+    ctx.lineTo(5.4 * sx, -0.8);
+    ctx.stroke();
+
+    // Ostry zloty diadem / korona czolowa
+    ctx.fillStyle = pal.accent;
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(0.4 * sx, 0.8);
-    ctx.lineTo(5.8 * sx, 0.2);
-    ctx.lineTo(4.8 * sx, 3.6);
-    ctx.lineTo(-0.4 * sx, 2.8);
+    ctx.moveTo(-2.2 * sx, -9.2);
+    ctx.lineTo(3.2 * sx, -11.4);     // Wyrazny szpic korony
+    ctx.lineTo(7.2 * sx, -6.2);      // Ostry dziob daszka
+    ctx.lineTo(5.4 * sx, -5.2);
+    ctx.lineTo(2.2 * sx, -9.2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Boczna oslona ucha z akcentem zlota
-    ctx.fillStyle = pal.dark;
+    // Charakterystyczne zlote skrzydlo skroniowe (Walkiria/Serafin) zamias okraglej sruby kasku
+    ctx.fillStyle = pal.accent;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.arc(-2.4 * sx, -1.6, 2.1, 0, Math.PI * 2);
+    ctx.moveTo(-1.2 * sx, -3.0);
+    ctx.lineTo(-5.8 * sx, -7.8);
+    ctx.lineTo(-9.8 * sx, -10.8);    // Gorne pioro skrzydla skroniowego
+    ctx.lineTo(-7.2 * sx, -6.4);
+    ctx.lineTo(-9.0 * sx, -6.8);     // Srodkowe pioro
+    ctx.lineTo(-6.2 * sx, -3.6);
+    ctx.lineTo(-7.6 * sx, -3.4);     // Dolne pioro
+    ctx.lineTo(-3.2 * sx, -0.6);
+    ctx.lineTo(-0.6 * sx, -1.4);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = pal.accent;
+
+    // Jasny blysk krawedzi skrzydla skroniowego
+    ctx.strokeStyle = pal.highlight;
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.arc(-2.4 * sx, -1.6, 0.9, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(-1.6 * sx, -3.2);
+    ctx.lineTo(-8.4 * sx, -9.6);
+    ctx.stroke();
     return;
   }
 
-  // Widok front / back
+  // Widok front / back: symetryczne zlote skrzydla skroniowe za korona
+  ctx.fillStyle = pal.accent;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.15;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * 4.6 * sx, -2.6);
+    ctx.lineTo(side * 8.4 * sx, -7.4);
+    ctx.lineTo(side * 10.4 * sx, -11.2);
+    ctx.lineTo(side * 7.6 * sx, -6.0);
+    ctx.lineTo(side * 9.0 * sx, -6.4);
+    ctx.lineTo(side * 6.4 * sx, -2.6);
+    ctx.lineTo(side * 4.8 * sx, -0.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Kanciasta, rzezbiona bryla helmu paladyna (pieciokat + ostry podbrodek)
   ctx.fillStyle = pal.base;
   ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.45;
   ctx.beginPath();
-  ctx.ellipse(0, -1.6, 5.8 * sx, 7.0, 0, 0, Math.PI * 2);
+  ctx.moveTo(0, -10.4);
+  ctx.lineTo(5.4 * sx, -6.6);
+  ctx.lineTo(5.6 * sx, -0.4);
+  ctx.lineTo(3.6 * sx, 4.0);
+  ctx.lineTo(0, 5.4);
+  ctx.lineTo(-3.6 * sx, 4.0);
+  ctx.lineTo(-5.6 * sx, -0.4);
+  ctx.lineTo(-5.4 * sx, -6.6);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
+  // Prawa cieniowana polowa fasety
   ctx.fillStyle = pal.shade;
   ctx.beginPath();
-  ctx.ellipse(1.6 * sx, -1.4, 3.2 * sx, 6.2, 0, -Math.PI * 0.45, Math.PI * 0.45);
+  ctx.moveTo(0, -10.2);
+  ctx.lineTo(5.2 * sx, -6.4);
+  ctx.lineTo(5.4 * sx, -0.4);
+  ctx.lineTo(3.4 * sx, 3.8);
+  ctx.lineTo(0, 5.2);
+  ctx.closePath();
   ctx.fill();
 
-  // Zloty grzebien
-  ctx.fillStyle = pal.accent;
-  ctx.fillRect(-1.1, -9.2, 2.2, 5.2);
-  ctx.strokeRect(-1.1, -9.2, 2.2, 5.2);
-
   if (mode === 'front') {
-    ctx.fillStyle = pal.accent;
+    // Ciemna wneka wizjera T-slit
+    ctx.fillStyle = '#0C1018';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(-4.6 * sx, -3.6);
-    ctx.lineTo(0, -4.6);
-    ctx.lineTo(4.6 * sx, -3.6);
-    ctx.lineTo(3.8 * sx, 0.2);
-    ctx.lineTo(0, 1.0);
-    ctx.lineTo(-3.8 * sx, 0.2);
+    ctx.moveTo(-4.4 * sx, -4.4);
+    ctx.lineTo(0, -3.2);
+    ctx.lineTo(4.4 * sx, -4.4);
+    ctx.lineTo(3.6 * sx, -1.2);
+    ctx.lineTo(1.2 * sx, -0.6);
+    ctx.lineTo(0.8 * sx, 3.4);
+    ctx.lineTo(-0.8 * sx, 3.4);
+    ctx.lineTo(-1.2 * sx, -0.6);
+    ctx.lineTo(-3.6 * sx, -1.2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
+    // Ostre, swiecace blizniacze oczy Serafina
+    ctx.fillStyle = pal.accent;
+    ctx.beginPath();
+    ctx.moveTo(-4.0 * sx, -3.6);
+    ctx.lineTo(-1.1 * sx, -2.5);
+    ctx.lineTo(-1.5 * sx, -1.5);
+    ctx.lineTo(-3.6 * sx, -2.1);
+    ctx.closePath();
+    ctx.moveTo(4.0 * sx, -3.6);
+    ctx.lineTo(1.1 * sx, -2.5);
+    ctx.lineTo(1.5 * sx, -1.5);
+    ctx.lineTo(3.6 * sx, -2.1);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.fillStyle = pal.highlight;
-    ctx.fillRect(-3.2 * sx, -3.1, 3.0 * sx, 1.2);
+    ctx.fillRect(-3.2 * sx, -3.0, 1.6 * sx, 0.8);
+    ctx.fillRect(1.6 * sx, -3.0, 1.6 * sx, 0.8);
+
+    // Zloty diadem V i nosal dzielacy wizjer
+    ctx.fillStyle = pal.accent;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(0, -11.4);
+    ctx.lineTo(1.8 * sx, -7.2);
+    ctx.lineTo(4.6 * sx, -5.8);
+    ctx.lineTo(0.9 * sx, -4.0);
+    ctx.lineTo(0.6 * sx, 1.8);
+    ctx.lineTo(0, 2.8);
+    ctx.lineTo(-0.6 * sx, 1.8);
+    ctx.lineTo(-0.9 * sx, -4.0);
+    ctx.lineTo(-4.6 * sx, -5.8);
+    ctx.lineTo(-1.8 * sx, -7.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Blyszczacy klejnot na czole diademu
+    ctx.fillStyle = pal.highlight;
+    ctx.beginPath();
+    ctx.moveTo(0, -8.8);
+    ctx.lineTo(0.9 * sx, -7.2);
+    ctx.lineTo(0, -5.6);
+    ctx.lineTo(-0.9 * sx, -7.2);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Widok z tylu: zloty grzebien grzbietowy
+    ctx.fillStyle = pal.accent;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(0, -11.0);
+    ctx.lineTo(1.4 * sx, -6.4);
+    ctx.lineTo(1.0 * sx, 2.2);
+    ctx.lineTo(0, 3.6);
+    ctx.lineTo(-1.0 * sx, 2.2);
+    ctx.lineTo(-1.4 * sx, -6.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 }
 

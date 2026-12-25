@@ -66,13 +66,19 @@ const COSTUME_SVG_ICONS = Object.freeze({
       <path d="M64 94 L71 101 L64 109 L57 101 Z" fill="#F5C451"/>
       <path d="M64 97 L68 101 L64 105 L60 101 Z" fill="#FFF6CC" stroke="none"/>
       <path d="M54 66 L74 66 L76 80 L52 80 Z" fill="#1A202B"/>
-      <path d="M40 48 C40 24 51 14 64 14 C77 14 88 24 88 48 L85 68 L64 76 L43 68 Z" fill="#EDEAE0"/>
-      <path d="M64 14 C77 14 88 24 88 48 L85 68 L64 76 Z" fill="#C4CBD6"/>
-      <path d="M60 12 L68 12 L67 42 L61 42 Z" fill="#F5C451"/>
-      <path d="M43 44 L64 38 L85 44 L81 60 L64 65 L47 60 Z" fill="#F5C451"/>
-      <path d="M48 47 L63 42 L61 49 L49 53 Z" fill="#FFF6CC" stroke="none"/>
-      <path d="M66 43 L81 47 L79 52 L66 48 Z" fill="#D49B2A" stroke="none"/>
-      <path d="M48 63 L64 68 L80 63 L76 72 L64 76 L52 72 Z" fill="#252E3D"/>
+      <path d="M42 48 L22 24 L14 8 L34 26 L21 26 L39 42 L29 43 L44 58 Z" fill="#F5C451"/>
+      <path d="M86 48 L106 24 L114 8 L94 26 L107 26 L89 42 L99 43 L84 58 Z" fill="#D49B2A"/>
+      <path d="M64 10 L86 27 L88 53 L78 70 L64 78 L50 70 L40 53 L42 27 Z" fill="#EDEAE0"/>
+      <path d="M64 10 L86 27 L88 53 L78 70 L64 78 Z" fill="#C4CBD6"/>
+      <path d="M45 41 L64 46 L83 41 L79 54 L69 57 L67 73 L61 73 L59 57 L49 54 Z" fill="#0C1018"/>
+      <path d="M47 44 L60 49 L58 53 L49 51 Z" fill="#F5C451" stroke="none"/>
+      <path d="M81 44 L68 49 L70 53 L79 51 Z" fill="#F5C451" stroke="none"/>
+      <path d="M50 46 L58 49 L57 51 L51 50 Z" fill="#FFF6CC" stroke="none"/>
+      <path d="M78 46 L70 49 L71 51 L77 50 Z" fill="#FFF6CC" stroke="none"/>
+      <path d="M64 6 L72 24 L86 32 L68 42 L67 66 L64 71 L61 66 L60 42 L42 32 L56 24 Z" fill="#F5C451"/>
+      <path d="M64 15 L68 25 L64 34 L60 25 Z" fill="#FFF6CC" stroke="none"/>
+      <path d="M42 54 L59 58 L61 74 L51 69 Z" fill="#EDEAE0"/>
+      <path d="M86 54 L69 58 L67 74 L77 69 Z" fill="#B8C0CC"/>
       <path d="M29 86 L46 80 L45 85 L31 90 Z" fill="#F5C451"/>
       <path d="M99 86 L82 80 L83 85 L97 90 Z" fill="#C99428"/>
     </g>
