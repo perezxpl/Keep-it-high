@@ -910,3 +910,4 @@ export function enforceNavWorldBorderGuard(botTarget, bKeys, brain, worldWidth) 
   brain.climbPhase = 'NONE';
   brain.edgeCommitTimer = 0;
 }
+export function getCachedArenaNavGraph() { return _cachedGraph; }

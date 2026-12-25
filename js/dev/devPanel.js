@@ -25,6 +25,7 @@ import { uiManager } from '../uiManager.js';
 import { updateButtonLayout } from '../mobileControls.js';
 import { editorState, renderEditorPalette } from './obstacleEditor.js';
 import { isPerfMonitorEnabled, setPerfMonitorEnabled, togglePerfMonitor, copyPerfReportToClipboard } from './mobilePerfMonitor.js';
+import { isBotNavOverlayEnabled, toggleBotNavOverlay } from './botNavDebugOverlay.js';
 import { initDevErrorLog, registerDevErrorCopyButton, copyDevErrorsToClipboard } from './errorLog.js';
 import {
   isCollisionPreviewEnabled,
@@ -402,6 +403,7 @@ export function initDevMainControls({ teleportToDistance, devSetClass }) {
   });
 
   initDevCollisionUI();
+  initDevBotNavOverlayUI();
   syncDevPanelPosition();
 }
 
@@ -696,6 +698,55 @@ export function initDevPerfUI() {
     }
     registerDevErrorCopyButton(devErrorCopyBtn);
   }
+}
+
+export function syncDevBotNavOverlayButtonUI() {
+  const btn = document.getElementById('dev-bot-nav-overlay-btn');
+  if (!btn) return;
+  const active = (typeof isBotNavOverlayEnabled === 'function') ? isBotNavOverlayEnabled() : false;
+  if (active) {
+    btn.textContent = 'NAVGRAPH A*: ON';
+    btn.style.background = 'rgba(16, 185, 129, 0.35)';
+    btn.style.borderColor = '#34d399';
+    btn.style.color = '#ffffff';
+    btn.style.boxShadow = '0 0 10px rgba(52, 211, 153, 0.5)';
+  } else {
+    btn.textContent = 'NAVGRAPH A*: OFF';
+    btn.style.background = '';
+    btn.style.borderColor = 'rgba(52, 211, 153, 0.45)';
+    btn.style.color = '#6ee7b7';
+    btn.style.boxShadow = '';
+  }
+}
+if (typeof window !== 'undefined') {
+  window.syncDevBotNavOverlayButtonUI = syncDevBotNavOverlayButtonUI;
+}
+
+export function initDevBotNavOverlayUI() {
+  const host = document.getElementById('dev-sec-diag') || document.getElementById('dev-menu');
+  if (!host) return;
+  let btn = document.getElementById('dev-bot-nav-overlay-btn');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.className = 'dev-btn';
+    btn.id = 'dev-bot-nav-overlay-btn';
+    btn.title = 'Podglad aktywnych sciezek NavGraph A*, biezacego waypointu i stanu AI botow (nad tunelami Areny 2)';
+    btn.style.fontWeight = '700';
+    host.appendChild(btn);
+  }
+  let lastToggleTime = 0;
+  const handleToggle = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastToggleTime < 250) return;
+    lastToggleTime = now;
+    toggleBotNavOverlay();
+    syncDevBotNavOverlayButtonUI();
+  };
+  btn.addEventListener('click', handleToggle);
+  btn.addEventListener('touchend', handleToggle);
+  syncDevBotNavOverlayButtonUI();
 }
 
 // =========================================================================

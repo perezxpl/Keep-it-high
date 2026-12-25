@@ -159,6 +159,7 @@ import { getActiveBots } from './bot.js';
 import { remotePlayer } from './network.js';
 import { activeCarePackages } from './killstreaks/carePackage.js';
 import { activeSentryGuns } from './killstreaks/sentryGun.js';
+import { drawBotNavDebugOverlay } from './dev/botNavDebugOverlay.js';
 
 export { getActiveArena, setActiveArena, ARENAS };
 
@@ -211,6 +212,7 @@ export function renderArenaForeground(ctx, camera) {
   if (ctx) {
     ctx.restore();
   }
+  drawBotNavDebugOverlay(ctx, getActiveBots(), camera);
 }
 
 // =========================================================================
