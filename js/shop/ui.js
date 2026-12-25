@@ -8,6 +8,8 @@
 import { playUiClick, playUiHover } from '../audio/index.js';
 import { drawPlayer, getLocalPlayerCustomVisuals } from '../player/renderer.js';
 import { preloadLegendaryCosmeticSprites } from '../player/renderer/legendaryCosmetics.js';
+import { drawKillEffectPreview } from '../player/renderer/killEffects.js';
+import { playKillEffectSound } from '../player/renderer/killEffectAudio.js';
 import { CLASSES } from '../classes/index.js';
 import {
   SHOP_CATALOG,
@@ -109,6 +111,52 @@ const COSTUME_SVG_ICONS = Object.freeze({
       <path d="M45 53 L64 50 L83 53 L79 69 L64 75 L49 69 Z" fill="#2A3242"/>
       <path d="M50 58 L56 64 L60 58 L64 65 L68 58 L72 64 L78 58 L75 68 L64 72 L53 68 Z" fill="#D6D1C4"/>
       <path d="M54 64 L58 58 L61 65 L64 59 L67 65 L70 58 L74 64" stroke="#0A0D12" stroke-width="1.6" fill="none"/>
+    </g>
+  </svg>`,
+
+  killfx_gravity: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+      <circle cx="64" cy="64" r="46" stroke="#7E22CE" stroke-width="3.2" stroke-dasharray="14 9"/>
+      <circle cx="64" cy="64" r="34" stroke="#C084FC" stroke-width="2.2"/>
+      <path d="M18 32 L44 50 L40 54 L14 38 Z" fill="#A855F7"/>
+      <path d="M110 32 L84 50 L88 54 L114 38 Z" fill="#C084FC"/>
+      <path d="M18 96 L44 78 L40 74 L14 90 Z" fill="#C084FC"/>
+      <path d="M110 96 L84 78 L88 74 L114 90 Z" fill="#A855F7"/>
+      <path d="M64 12 L68 38 L60 38 Z" fill="#F3E8FF"/>
+      <path d="M64 116 L68 90 L60 90 Z" fill="#F3E8FF"/>
+      <circle cx="64" cy="64" r="21" fill="#06080E" stroke="#A855F7" stroke-width="4.2"/>
+      <circle cx="64" cy="64" r="25" stroke="#F3E8FF" stroke-width="1.4"/>
+      <path d="M55 57 L64 51 L73 57 L73 71 L64 77 L55 71 Z" fill="#1E1035" stroke="#C084FC" stroke-width="1.6"/>
+      <circle cx="64" cy="64" r="6" fill="#06080E" stroke="#F3E8FF" stroke-width="1.5"/>
+    </g>
+  </svg>`,
+
+  killfx_katana: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M14 102 L58 54 L114 22 L70 72 Z" fill="#E11D48"/>
+      <path d="M24 94 L62 56 L106 28 L68 68 Z" fill="#FFFFFF" stroke="none"/>
+      <path d="M22 24 L68 58 L110 104 L60 68 Z" fill="#FF6B1A"/>
+      <path d="M30 32 L66 60 L102 96 L62 66 Z" fill="#FFF7ED" stroke="none"/>
+      <path d="M10 66 L64 58 L118 62 L64 70 Z" fill="#E11D48"/>
+      <path d="M22 65 L64 60 L106 63 L64 67 Z" fill="#FFFFFF" stroke="none"/>
+      <path d="M40 24 L46 32 L38 34 Z" fill="#FF8A00"/>
+      <path d="M90 36 L98 30 L94 42 Z" fill="#FACC15"/>
+      <path d="M88 94 L98 92 L92 102 Z" fill="#E11D48"/>
+      <path d="M32 90 L38 102 L26 98 Z" fill="#FF6B1A"/>
+      <path d="M64 46 L70 64 L64 82 L58 64 Z" fill="#FFFFFF"/>
+    </g>
+  </svg>`,
+
+  killfx_cryo: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M64 10 L76 42 L112 34 L86 64 L114 92 L76 86 L64 118 L52 86 L14 92 L42 64 L16 34 L52 42 Z" fill="#0284C7"/>
+      <path d="M64 20 L73 48 L100 42 L80 64 L100 86 L73 80 L64 108 L55 80 L28 86 L48 64 L28 42 L55 48 Z" fill="#38BDF8"/>
+      <path d="M64 34 L72 54 L90 64 L72 74 L64 94 L56 74 L38 64 L56 54 Z" fill="#E0F7FF"/>
+      <path d="M64 44 L70 64 L64 84 L58 64 Z" fill="#FFFFFF" stroke="none"/>
+      <path d="M18 18 L32 22 L24 34 Z" fill="#7DD3FC"/>
+      <path d="M108 18 L114 32 L98 26 Z" fill="#E0F7FF"/>
+      <path d="M106 104 L116 114 L98 114 Z" fill="#7DD3FC"/>
+      <path d="M22 104 L34 112 L16 116 Z" fill="#38BDF8"/>
     </g>
   </svg>`
 });
@@ -507,6 +555,11 @@ function drawPreviewFrame(canvas, entry) {
 
   drawPreviewAmbientFx(ctx, entry, dummy.customVisuals, pivotX, floorY, cssW, cssH, scale, nowSec);
 
+  if (entry.category === 'KILL_FX') {
+    const fxCenterY = Math.round(floorY - 40 * scale);
+    drawKillEffectPreview(ctx, entry.id, pivotX, fxCenterY, nowSec, Math.min(1.5, scale * 0.92));
+  }
+
   ctx.restore();
 }
 
@@ -738,6 +791,7 @@ export function renderShopUI() {
           </div>
           <div class="shop-detail-stage">
             <canvas id="shop-preview-canvas" width="320" height="220"></canvas>
+            ${selectedEntry.category === 'KILL_FX' ? `<button type="button" class="shop-sfx-preview-btn" id="shop-sfx-preview-btn" data-sfx-id="${selectedEntry.id}">PODGLĄD DŹWIĘKU</button>` : ''}
           </div>
           <div class="shop-detail-info">
             <div class="shop-detail-name-row">
@@ -799,6 +853,17 @@ export function renderShopUI() {
       renderShopUI();
     });
   });
+
+  const sfxPreviewBtn = root.querySelector('#shop-sfx-preview-btn');
+  if (sfxPreviewBtn) {
+    sfxPreviewBtn.addEventListener('mouseenter', () => playUiHover());
+    sfxPreviewBtn.addEventListener('click', () => {
+      const fxId = sfxPreviewBtn.getAttribute('data-sfx-id');
+      if (fxId) {
+        playKillEffectSound(fxId, { forcePreview: true });
+      }
+    });
+  }
 
   const equipBundleBtn = root.querySelector('#shop-equip-bundle-btn');
   if (equipBundleBtn) {

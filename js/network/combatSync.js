@@ -33,6 +33,8 @@ import {
 } from '../killstreaks/index.js';
 import { spawnRemoteBurningFlare } from '../killstreaks/tacticalFlare.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
+import { triggerKillEffect } from '../player/renderer/killEffects.js';
+import { isValidKillFxSkin } from '../shop/catalog.js';
 import { recordKill } from '../progression.js';
 import { recordCostumeMeleeKill } from '../shop/challenges.js';
 import {
@@ -270,6 +272,7 @@ export function applyLocalPlayerDamage(data, senderPeerId = null) {
       victimType: 'PLAYER',
       bulletId: data.bulletId || null,
       weaponId: data.weaponId || null,
+      killerKillFx: isValidKillFxSkin(attacker?.customVisuals?.killFxSkin) ? attacker.customVisuals.killFxSkin : null,
       isHeadshot: fatalHeadshot,
       decapitated: !!player.decapitated,
       impVx: Math.round(resolvedImpVx * 100) / 100,
@@ -469,6 +472,7 @@ export function applyRemoteBotDamage(data, senderPeerId = null) {
       victimType: b.isZombie ? 'ZOMBIE' : 'BOT',
       bulletId: data.bulletId || null,
       weaponId: data.weaponId || null,
+      killerKillFx: isValidKillFxSkin(attacker?.customVisuals?.killFxSkin) ? attacker.customVisuals.killFxSkin : null,
       isHeadshot: fatalHeadshot,
       x: b.x,
       y: b.y - 52
@@ -602,6 +606,29 @@ export function handleKillEventPacket(data, senderPeerId) {
       decapitated: !!data.decapitated,
       groundY: resolveRemotePhysicsGroundY(GROUND_Y)
     });
+  }
+
+  const killerObjForFx = isKillerMe
+    ? player
+    : ((data.killerId && remotePlayers.get(data.killerId)) || resolveRemoteSender(data.killerId || data.senderId || senderPeerId));
+  const resolvedKillFx = isValidKillFxSkin(data.killerKillFx)
+    ? data.killerKillFx
+    : (isValidKillFxSkin(killerObjForFx?.customVisuals?.killFxSkin) ? killerObjForFx.customVisuals.killFxSkin : null);
+  if (resolvedKillFx) {
+    const fxTarget = isVictimMe ? player : victimObj;
+    const decVictimY = decodeNetworkY(data.victimY, data.relVictimY, GROUND_Y);
+    const fxX = (typeof data.victimX === 'number')
+      ? data.victimX + ((fxTarget?.w || 24) * 0.5)
+      : (fxTarget ? (fxTarget.x + (fxTarget.w || 24) * 0.5) : (typeof data.x === 'number' ? data.x : null));
+    const fxY = (typeof decVictimY === 'number')
+      ? decVictimY + ((fxTarget?.h || 70) * 0.45)
+      : (fxTarget ? (fxTarget.y + (fxTarget.h || 70) * 0.45) : (typeof data.y === 'number' ? data.y + 32 : null));
+    if (typeof fxX === 'number' && typeof fxY === 'number' && Number.isFinite(fxX) && Number.isFinite(fxY)) {
+      triggerKillEffect(fxX, fxY, resolvedKillFx, {
+        isHeadshot: Boolean(data.isHeadshot),
+        isLocalKiller: isKillerMe
+      });
+    }
   }
 
   if (isVictimMe) {

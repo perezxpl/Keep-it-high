@@ -76,6 +76,11 @@ export function sendPlayerState(localPlayer) {
   } else {
     delete activeVisuals.costumeSkin;
   }
+  if (isValidShopSkinForSlot('killFxSkin', activeVisuals.killFxSkin)) {
+    compactShopCosmetics.killFxSkin = activeVisuals.killFxSkin;
+  } else {
+    delete activeVisuals.killFxSkin;
+  }
   const hasCompactSc = Object.keys(compactShopCosmetics).length > 0;
   let visualsToSend = undefined;
   let scToSend = undefined;

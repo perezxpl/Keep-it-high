@@ -25,6 +25,7 @@ import {
 } from './player.js';
 import { resetAllMatchState } from './player/matchReset.js';
 import { drawPlayerNameplate } from './player/renderer/nameplate.js';
+import { updateKillEffects, drawKillEffects, triggerKillEffect } from './player/renderer/killEffects.js';
 import { updateProjectiles, drawProjectiles } from './projectiles.js';
 import { renderArenaBackground, renderArenaForeground, getActiveArena, DEBUG_COLLIDERS, drawDebugColliders, isDebugCollidersEnabled, drawArenaOverscrollMaskAndFrame } from './renderer.js';
 import {
@@ -697,6 +698,7 @@ function update() {
   updateJetpackParticles();
   updateMovableObstacles(effectiveGroundY);
   updateGore(effectiveGroundY, ARENA_PLATFORMS, customObstacles);
+  updateKillEffects((FRAME_DURATION / 1000) || (1 / 60));
 
   const headEntities = [player, ...activeBots, ...activeZombies, ...activeRemotePlayers];
   updateSeveredHeads(headEntities, effectiveGroundY, ARENA_PLATFORMS);
@@ -977,6 +979,7 @@ function draw() {
   beginSection('fx_gore');
   // Renderowanie efektów gore (krew w locie, odcięte głowy, urwane kończyny, upuszczona broń)
   drawGore(ctx);
+  drawKillEffects(ctx, camera);
   endSection('fx_gore');
 
   beginSection('fx_pickups');
@@ -1438,6 +1441,10 @@ if (typeof window !== 'undefined') {
       return `ARENA: ${arenaName.toUpperCase()}${goalText}${roomText}`;
     }
   });
+
+  if (typeof window !== 'undefined') {
+    window.triggerKillEffect = triggerKillEffect;
+  }
 
   balanceBotClasses(player, (typeof getActiveBots === 'function') ? getActiveBots() : [bot]);
 

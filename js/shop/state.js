@@ -14,7 +14,7 @@ import {
 
 export const SHOP_STORAGE_KEY = 'kih_shop_state_v1';
 
-const EQUIP_SLOTS = ['jetpackSkin', 'bootsSkin', 'effectSkin', 'headSkin', 'costumeSkin'];
+const EQUIP_SLOTS = ['jetpackSkin', 'bootsSkin', 'effectSkin', 'headSkin', 'costumeSkin', 'killFxSkin'];
 const VALID_UNLOCK_SOURCES = { challenge: true, purchase: true, dev: true };
 
 function createEmptyEquipped() {
@@ -23,7 +23,8 @@ function createEmptyEquipped() {
     bootsSkin: null,
     effectSkin: null,
     headSkin: null,
-    costumeSkin: null
+    costumeSkin: null,
+    killFxSkin: null
   };
 }
 
@@ -75,13 +76,14 @@ function sanitizeEquipped(rawEq, ownedIds) {
   const clean = createEmptyEquipped();
   if (!rawEq || typeof rawEq !== 'object') return clean;
 
-  // Kompatybilnosc wsteczna: stare klucze WINGS / BOOTS / EFFECT / HEAD / COSTUME -> nowe klucze slotow
+  // Kompatybilnosc wsteczna: stare klucze WINGS / BOOTS / EFFECT / HEAD / COSTUME / KILL_FX -> nowe klucze slotow
   const legacyMap = {
     WINGS: 'jetpackSkin',
     BOOTS: 'bootsSkin',
     EFFECT: 'effectSkin',
     HEAD: 'headSkin',
-    COSTUME: 'costumeSkin'
+    COSTUME: 'costumeSkin',
+    KILL_FX: 'killFxSkin'
   };
 
   const candidates = {};
@@ -119,6 +121,8 @@ export function loadShopState(storageOverride = null) {
     shopState.equipped = sanitizeEquipped(parsed?.equipped, owned);
     if (parsed?.selectedItemId && getShopEntryById(parsed.selectedItemId)) {
       shopState.selectedItemId = parsed.selectedItemId;
+    } else if (!getShopEntryById(shopState.selectedItemId)) {
+      shopState.selectedItemId = SHOP_BUNDLES[0]?.id || SHOP_CATALOG[0].id;
     }
   } catch (_) {}
   return shopState;
@@ -315,12 +319,14 @@ export function getEquippedShopCosmetics() {
     effectId: eq.effectSkin || null,
     headId: eq.headSkin || null,
     costumeId: eq.costumeSkin || null,
+    killFxId: eq.killFxSkin || null,
     // Kanoniczne nazwy slotow
     jetpackSkin: eq.jetpackSkin || null,
     bootsSkin: eq.bootsSkin || null,
     effectSkin: eq.effectSkin || null,
     headSkin: eq.headSkin || null,
-    costumeSkin: eq.costumeSkin || null
+    costumeSkin: eq.costumeSkin || null,
+    killFxSkin: eq.killFxSkin || null
   };
 }
 
@@ -339,7 +345,7 @@ export function syncShopCosmeticsToPlayer(targetPlayer = (typeof window !== 'und
   targetPlayer.customVisuals.trailEffect = eq.effectSkin;
   targetPlayer.customVisuals.headSkin = eq.headSkin;
   targetPlayer.customVisuals.costumeSkin = eq.costumeSkin;
-  delete targetPlayer.customVisuals.killFxSkin;
+  targetPlayer.customVisuals.killFxSkin = eq.killFxSkin;
   delete targetPlayer.customVisuals.tracerSkin;
   targetPlayer._visualsDirty = true;
   if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {

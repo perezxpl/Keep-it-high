@@ -23,6 +23,8 @@ import { mpMatchConfig, getMpBotTeamsList } from '../networkMatch.js';
 import { getActiveRemotePlayers } from '../networkPlayers.js';
 import { playSound } from '../audio/index.js';
 import { getSafeArena3Spawn, isArena3SpawnSafe } from '../arenas/arena3/state.js';
+import { triggerKillEffect } from '../player/renderer/killEffects.js';
+import { isValidKillFxSkin } from '../shop/catalog.js';
 
 let _dmSyncTimer = 0;
 
@@ -491,6 +493,18 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
 
           const killerName = (typeof killerRef === 'string') ? killerRef : (killerRef?.name || killerData?.name || 'OPERATOR');
           const killerTeam = killerRef?.team || killerData?.team || null;
+          const killerKillFx = (killerRef && typeof killerRef === 'object') ? killerRef.customVisuals?.killFxSkin : null;
+          if (isValidKillFxSkin(killerKillFx)) {
+            triggerKillEffect(
+              c.x + (c.w || 24) * 0.5,
+              c.y + (c.h || 70) * 0.45,
+              killerKillFx,
+              {
+                isHeadshot: Boolean(c.killedByHeadshot),
+                isLocalKiller: killerRef === player
+              }
+            );
+          }
 
           if (killerRef === player) {
             recordKill(c);

@@ -112,12 +112,14 @@ export function sanitizeRemoteVisualsMerge(existingVisuals, incomingVisuals = nu
     const rawTrail = scObj?.trailEffect !== undefined ? scObj.trailEffect : (hasFullIncoming ? incomingVisuals.trailEffect : merged.trailEffect);
     const rawHead = scObj?.headSkin !== undefined ? scObj.headSkin : (hasFullIncoming ? incomingVisuals.headSkin : merged.headSkin);
     const rawCostume = scObj?.costumeSkin !== undefined ? scObj.costumeSkin : (hasFullIncoming ? incomingVisuals.costumeSkin : merged.costumeSkin);
+    const rawKillFx = scObj?.killFxSkin !== undefined ? scObj.killFxSkin : (hasFullIncoming ? incomingVisuals.killFxSkin : merged.killFxSkin);
 
     merged.jetpackSkin = isValidShopSkinForSlot('jetpackSkin', rawJetpack) ? rawJetpack : null;
     merged.bootsSkin = isValidShopSkinForSlot('bootsSkin', rawBoots) ? rawBoots : null;
     merged.trailEffect = isValidShopSkinForSlot('effectSkin', rawTrail) ? rawTrail : null;
     merged.headSkin = isValidShopSkinForSlot('headSkin', rawHead) ? rawHead : null;
     merged.costumeSkin = isValidShopSkinForSlot('costumeSkin', rawCostume) ? rawCostume : null;
+    merged.killFxSkin = isValidShopSkinForSlot('killFxSkin', rawKillFx) ? rawKillFx : null;
   }
   return merged;
 }

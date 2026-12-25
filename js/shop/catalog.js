@@ -9,6 +9,7 @@ export const SHOP_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'COSTUME', label: 'KOSTIUMY' }),
   Object.freeze({ id: 'WINGS', label: 'SKRZYDŁA' }),
   Object.freeze({ id: 'BOOTS', label: 'BUTY' }),
+  Object.freeze({ id: 'KILL_FX', label: 'ELIMINACJE' }),
   Object.freeze({ id: 'EFFECT', label: 'EFEKTY' })
 ]);
 
@@ -134,6 +135,63 @@ export const SHOP_CATALOG = Object.freeze([
     iconUrl: './assets/shop/icon_ronin_boots.webp'
   }),
   Object.freeze({
+    id: 'killfx_gravity',
+    name: 'IMPLOZJA GRAWITACYJNA',
+    category: 'KILL_FX',
+    categoryLabel: 'ELIMINACJA',
+    equipSlot: 'killFxSkin',
+    mobilitySlot: 'any',
+    mobilityLabel: 'EFEKT ELIMINACJI',
+    shortSlotLabel: 'ELIMINACJA',
+    rarity: 'LEGENDARY',
+    pricePln: 19.99,
+    currency: 'PLN',
+    badgeText: 'LEGENDARNY',
+    description: 'Eliminacja zasysa otoczenie do punktu osobliwości i zapada się z falą uderzeniową.',
+    accentColor: '#a855f7',
+    secondaryColor: '#f3e8ff',
+    spotlightColor: 'rgba(139, 92, 246, 0.30)',
+    iconType: 'killfx_gravity'
+  }),
+  Object.freeze({
+    id: 'killfx_katana',
+    name: 'CIĘCIE KATANY',
+    category: 'KILL_FX',
+    categoryLabel: 'ELIMINACJA',
+    equipSlot: 'killFxSkin',
+    mobilitySlot: 'any',
+    mobilityLabel: 'EFEKT ELIMINACJI',
+    shortSlotLabel: 'ELIMINACJA',
+    rarity: 'LEGENDARY',
+    pricePln: 19.99,
+    currency: 'PLN',
+    badgeText: 'LEGENDARNY',
+    description: 'Przez cel przechodzą błyskawiczne szramy ostrza zostawiające karmazynowe iskry.',
+    accentColor: '#e11d48',
+    secondaryColor: '#ff6b1a',
+    spotlightColor: 'rgba(225, 29, 72, 0.30)',
+    iconType: 'killfx_katana'
+  }),
+  Object.freeze({
+    id: 'killfx_cryo',
+    name: 'KRIOGENICZNE ROZBICIE',
+    category: 'KILL_FX',
+    categoryLabel: 'ELIMINACJA',
+    equipSlot: 'killFxSkin',
+    mobilitySlot: 'any',
+    mobilityLabel: 'EFEKT ELIMINACJI',
+    shortSlotLabel: 'ELIMINACJA',
+    rarity: 'LEGENDARY',
+    pricePln: 19.99,
+    currency: 'PLN',
+    badgeText: 'LEGENDARNY',
+    description: 'Cel zamarza w krystalicznym błysku i rozpada się na wirujące odłamki lodu.',
+    accentColor: '#38bdf8',
+    secondaryColor: '#e0f7ff',
+    spotlightColor: 'rgba(56, 189, 248, 0.30)',
+    iconType: 'killfx_cryo'
+  }),
+  Object.freeze({
     id: 'phoenix_trail',
     name: 'PLAZMA FENIKSA',
     category: 'EFFECT',
@@ -213,6 +271,11 @@ export function getShopItemById(itemId) {
 export function isValidCostumeSkin(id) {
   const item = getShopItemById(id);
   return !!(item && item.equipSlot === 'costumeSkin');
+}
+
+export function isValidKillFxSkin(id) {
+  const item = getShopItemById(id);
+  return !!(item && item.equipSlot === 'killFxSkin');
 }
 
 export function isValidShopSkinForSlot(equipSlot, id) {
