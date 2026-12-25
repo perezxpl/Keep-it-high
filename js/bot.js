@@ -622,7 +622,7 @@ const _navCtxScratch = {
   platforms: null, solidRects: null, polygons: null,
   activeSurfaceFires: null, activeFuelGlobs: null, activeFlameStreams: null, activeProjectiles: null, activeRockets: null
 };
-const _navIntentScratch = { mode: 0, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: null };
+const _navIntentScratch = { mode: 0, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: null, onOneWay: false };
 
 function advanceNavFrameIfNewTick(botTarget) {
   const slot = botTarget.isBot ? (Math.abs(botTarget.botIndex | 0) % 29) : 29;
@@ -1097,6 +1097,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   _navIntentScratch.frameCounter = _navFrameCounter;
   _navIntentScratch.hasJetpack = hasJetpack;
   _navIntentScratch.safeUnderFeet = safeUnderFeet;
+  _navIntentScratch.onOneWay = !!(botTarget.currentPlatform && isPlatformDropThroughAllowed(botTarget.currentPlatform));
   const _bH = botTarget.h || 70;
   if (!shouldRecover && brain.state === 'EVADE_HAZARD' && brain.hazardType === 'FIRE') {
     _navIntentScratch.mode = NAV_MODE.FIRE_ESCAPE;
@@ -1136,7 +1137,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     } else if (navStep.mode === NAV_MODE.PATROL) {
       brain.patrolWaypointActive = true; brain.patrolTargetX = navStep.goalX; brain.patrolTargetY = navStep.goalY - _bH;
     } else if (navStep.mode === NAV_MODE.PURSUIT) {
-      const wantsDropMode = navStep.wantsDrop || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95);
+      const wantsDropMode = navStep.wantsDrop || (!brain.hasLos && ((targetEnemy && !targetEnemy.isDead && targetEnemy.y > botTarget.y + 95) || (navStep.goalY > botTarget.y + 160 && Math.abs(navStep.goalX - botCenterX) < 320)));
       brain.verticalFlankMode = wantsDropMode ? 'DROP_DOWN' : (((navStep.wantsFly || navStep.wantsJump) && safeUnderFeet === null && Math.abs(navStep.targetX - botCenterX) > 120) ? 'GAP_CROSS' : 'NONE');
     }
   }
@@ -1169,10 +1170,22 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   if (!brain.navActive && targetY < botTarget.y - 65 && !brain.hasLos && !brain.rescueActive && !(brain.state === 'EVADE_HAZARD' && brain.hazardType === 'FIRE')) {
     evaluateTargetAboveBlocked(botTarget, targetX, targetY, currentArenaId, brain);
   } else { brain.targetAboveBlocked = false; }
+  if (brain.navActive && brain.navMode !== NAV_MODE.FIRE_ESCAPE && brain.navWantsFly && brain.overheadBlocked) {
+    targetX = brain.overheadExitX;
+    navStep.targetX = brain.overheadExitX;
+    navStep.wantsJump = false; brain.navWantsJump = false;
+    navStep.wantsTurbo = false; brain.navWantsTurbo = false;
+    brain.navFlyVecX = brain.overheadExitX - botCenterX;
+    brain.navFlyVecY = 1;
+    const ovDir = brain.overheadExitX >= botCenterX ? 1 : -1;
+    bKeys.left = ovDir < 0; bKeys.right = ovDir > 0;
+    if (botTarget.onGround || (botTarget.y - brain.overheadCeilingY) < 38) bKeys.up = false;
+  }
   const isUnderFigure = evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentArenaId, groundY, spawnGrass, brain);
+  if (brain.navActive && brain.navWantsDrop && botTarget.onGround) bKeys.up = false;
   const vEsc = updateBotVerticalEscape(botTarget, bKeys, targetX, targetY, currentArenaId, brain);
   if (vEsc.active) { targetX = vEsc.targetX; targetY = vEsc.targetY; }
-  else if (!isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && botTarget.onGround && !botTarget.isJumping) {
+  else if (!isUnderFigure && !brain.overheadBlocked && !brain.edgeCliffAhead && !(brain.navActive && brain.navWantsDrop) && botTarget.onGround && !botTarget.isJumping) {
     const covMoveDir = bKeys.right ? 1 : (bKeys.left ? -1 : 0);
     if (covMoveDir !== 0 && shouldBotJumpOverLowCover(botTarget, covMoveDir, currentArenaId)) bKeys.up = true;
   }
@@ -1229,13 +1242,15 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  if (targetY > botTarget.y + 70) {
+  if (targetY > botTarget.y + 70 || (brain.navActive && brain.navWantsDrop && targetY > botTarget.y + 12)) {
     if (botTarget.onGround && botTarget.currentPlatform && isPlatformDropThroughAllowed(botTarget.currentPlatform)) {
       const platThick = botTarget.currentPlatform.thickness || botTarget.currentPlatform.h || 20;
       const testFeetY = botTarget.y + botTarget.h + platThick + 14;
       const safeBelow = getSafeSurfaceBelow(botCenterX, testFeetY, currentArenaId);
-      if (safeBelow !== null && safeBelow <= targetY + 140) {
-        botTarget.dropThroughTimer = 20;
+      if (safeBelow !== null && ((brain.navActive && brain.navWantsDrop) || safeBelow <= targetY + 140)) {
+        bKeys.up = false;
+        bKeys.down = true;
+        botTarget.dropThroughTimer = 22;
         botTarget.dropThroughPlatform = botTarget.currentPlatform;
         botTarget._dropThroughOriginY = (typeof botTarget.currentGroundY === 'number') ? botTarget.currentGroundY : feetY;
         botTarget.y += 4;

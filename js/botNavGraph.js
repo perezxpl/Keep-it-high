@@ -21,25 +21,18 @@ function computePolygonBounds(poly) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < poly.length; i++) {
     const p = poly[i];
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.y > maxY) maxY = p.y;
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
   }
   return { minX, maxX, minY, maxY };
 }
 function getPolygonSignedArea2(poly) {
   let area2 = 0;
-  for (let i = 0, n = poly.length; i < n; i++) {
-    const a = poly[i], b = poly[(i + 1) % n];
-    area2 += (b.x - a.x) * (b.y + a.y);
-  }
+  for (let i = 0, n = poly.length; i < n; i++) { const a = poly[i], b = poly[(i + 1) % n]; area2 += (b.x - a.x) * (b.y + a.y); }
   return area2;
 }
 function getEdgeOutwardNy(poly, i, windingSign) {
-  const a = poly[i], b = poly[(i + 1) % poly.length];
-  const ex = b.x - a.x, ey = b.y - a.y;
-  const len = Math.hypot(ex, ey);
+  const a = poly[i], b = poly[(i + 1) % poly.length], ex = b.x - a.x, len = Math.hypot(ex, b.y - a.y);
   return len <= 1e-5 ? 0 : (-ex / len) * windingSign;
 }
 function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
@@ -64,25 +57,19 @@ function segmentIntersectsAABB(ax, ay, bx, by, minX, minY, maxX, maxY) {
   if ((ay > maxY && by > maxY) || (ay < minY && by < minY)) return false;
   let t0 = 0, t1 = 1;
   const dx = bx - ax, dy = by - ay;
-  if (Math.abs(dx) <= 1e-8) {
-    if (ax < minX || ax > maxX) return false;
-  } else {
+  if (Math.abs(dx) <= 1e-8) { if (ax < minX || ax > maxX) return false; }
+  else {
     const inv = 1 / dx;
     let r1 = (minX - ax) * inv, r2 = (maxX - ax) * inv;
     if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp; }
-    if (r1 > t0) t0 = r1;
-    if (r2 < t1) t1 = r2;
-    if (t0 > t1) return false;
+    if (r1 > t0) t0 = r1; if (r2 < t1) t1 = r2; if (t0 > t1) return false;
   }
-  if (Math.abs(dy) <= 1e-8) {
-    if (ay < minY || ay > maxY) return false;
-  } else {
+  if (Math.abs(dy) <= 1e-8) { if (ay < minY || ay > maxY) return false; }
+  else {
     const inv = 1 / dy;
     let r1 = (minY - ay) * inv, r2 = (maxY - ay) * inv;
     if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp; }
-    if (r1 > t0) t0 = r1;
-    if (r2 < t1) t1 = r2;
-    if (t0 > t1) return false;
+    if (r1 > t0) t0 = r1; if (r2 < t1) t1 = r2; if (t0 > t1) return false;
   }
   return t0 <= t1;
 }
@@ -93,13 +80,7 @@ function aabbOverlapsPolygon(minX, minY, maxX, maxY, poly, bounds) {
   const lx = minX + 0.5, rx = maxX - 0.5, ty = minY + 0.5, by = maxY - 0.5;
   if (rx <= lx || by <= ty) return false;
   if (rx <= bounds.minX || lx >= bounds.maxX || by <= bounds.minY || ty >= bounds.maxY) return false;
-  if (
-    pointInPolygon(lx, ty, poly, bounds) ||
-    pointInPolygon(rx, ty, poly, bounds) ||
-    pointInPolygon(lx, by, poly, bounds) ||
-    pointInPolygon(rx, by, poly, bounds) ||
-    pointInPolygon((lx + rx) * 0.5, (ty + by) * 0.5, poly, bounds)
-  ) return true;
+  if (pointInPolygon(lx, ty, poly, bounds) || pointInPolygon(rx, ty, poly, bounds) || pointInPolygon(lx, by, poly, bounds) || pointInPolygon(rx, by, poly, bounds) || pointInPolygon((lx + rx) * 0.5, (ty + by) * 0.5, poly, bounds)) return true;
   for (let i = 0, n = poly.length; i < n; i++) {
     const a = poly[i];
     if (a.x > lx && a.x < rx && a.y > ty && a.y < by) return true;
@@ -158,34 +139,42 @@ function sweptBoxHitsSegment(x1, y1, x2, y2, hx, yMinOff, yMaxOff, ax, ay, bx, b
   if ((p1Dot > p2Dot ? p1Dot : p2Dot) + rEdge < eRef || (p1Dot < p2Dot ? p1Dot : p2Dot) - rEdge > eRef) return false;
   return true;
 }
-function isCorridorClear(x1, y1, x2, y2, geom) {
+function isCorridorClear(x1, y1, x2, y2, geom, footLift = FOOT_LIFT, slopeMask = 0) {
   const halfW = geom.halfW, bodyH = geom.botHeight;
   const minBX = geom.worldMinX + halfW + 4, maxBX = geom.worldMaxX - halfW - 4;
   if (x1 < minBX || x1 > maxBX || x2 < minBX || x2 > maxBX) return false;
   if (y1 >= geom.lethalY - 4 || y2 >= geom.lethalY - 4) return false;
   if (y1 - bodyH < geom.minYBound - 24 || y2 - bodyH < geom.minYBound - 24) return false;
-  const expX = halfW - 1;
-  const rects = geom.solidRects;
+  const expX = halfW - 1, rects = geom.solidRects, hazards = geom.hazardBoxes, polys = geom.polygons;
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i];
-    if (segmentIntersectsAABB(x1, y1, x2, y2, r.minX - expX, r.minY + FOOT_LIFT, r.maxX + expX, r.maxY + bodyH - 1)) return false;
+    if (segmentIntersectsAABB(x1, y1, x2, y2, r.minX - expX, r.minY + footLift, r.maxX + expX, r.maxY + bodyH - 1)) return false;
   }
-  const hazards = geom.hazardBoxes;
   for (let i = 0; i < hazards.length; i++) {
     const h = hazards[i];
     if (segmentIntersectsAABB(x1, y1, x2, y2, h.minX - 2, h.minY, h.maxX + 2, h.maxY + bodyH)) return false;
   }
-  const yMinOff = -bodyH + 1, yMaxOff = -16;
-  const midX = (x1 + x2) * 0.5, midY = (y1 + y2) * 0.5 + (yMinOff + yMaxOff) * 0.5;
-  const polys = geom.polygons;
+  const yMinOff = -bodyH + 1, bodyYMax = -16, cyB = (yMinOff + bodyYMax) * 0.5;
+  const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+  const fT0 = ((slopeMask & 1) && len > 1e-4) ? Math.min(0.45, 22 / len) : 0;
+  const fT1 = ((slopeMask & 2) && len > 1e-4) ? Math.max(0.55, 1 - 22 / len) : 1;
+  const fx1 = x1 + dx * fT0, fy1 = y1 + dy * fT0, fx2 = x1 + dx * fT1, fy2 = y1 + dy * fT1;
+  const footActive = footLift < 16 && fT0 < fT1;
+  const cyF = (bodyYMax - footLift) * 0.5, midX = (x1 + x2) * 0.5, mCyB = (y1 + y2) * 0.5 + cyB;
   for (let pi = 0; pi < polys.length; pi++) {
     const p = polys[pi], b = p.bounds;
-    if (!segmentIntersectsAABB(x1, y1, x2, y2, b.minX - expX, b.minY + 16, b.maxX + expX, b.maxY + bodyH - 1)) continue;
+    if (!segmentIntersectsAABB(x1, y1, x2, y2, b.minX - expX, b.minY + footLift, b.maxX + expX, b.maxY + bodyH - 1)) continue;
     const poly = p.polygon;
-    if (pointInPolygon(midX, midY, poly, b)) return false;
+    if (pointInPolygon(midX, mCyB, poly, b) || pointInPolygon(x1, y1 + cyB, poly, b) || pointInPolygon(x2, y2 + cyB, poly, b)) return false;
+    const onP = (slopeMask & 1 && aabbOverlapsPolygon(x1 - expX, y1 - 16, x1 + expX, y1 - footLift, poly, b)) ||
+                (slopeMask & 2 && aabbOverlapsPolygon(x2 - expX, y2 - 16, x2 + expX, y2 - footLift, poly, b));
+    const sx1 = onP ? fx1 : x1, sy1 = onP ? fy1 : y1, sx2 = onP ? fx2 : x2, sy2 = onP ? fy2 : y2;
+    const chkFeet = footLift < 16 && (!onP || footActive);
+    if (chkFeet && pointInPolygon((sx1 + sx2) * 0.5, (sy1 + sy2) * 0.5 + cyF, poly, b)) return false;
     for (let i = 0, n = poly.length; i < n; i++) {
       const a = poly[i], c = poly[(i + 1) % n];
-      if (sweptBoxHitsSegment(x1, y1, x2, y2, expX, yMinOff, yMaxOff, a.x, a.y, c.x, c.y)) return false;
+      if (sweptBoxHitsSegment(x1, y1, x2, y2, expX, yMinOff, bodyYMax, a.x, a.y, c.x, c.y)) return false;
+      if (chkFeet && sweptBoxHitsSegment(sx1, sy1, sx2, sy2, expX, bodyYMax, -footLift, a.x, a.y, c.x, c.y)) return false;
     }
   }
   return true;
@@ -193,11 +182,7 @@ function isCorridorClear(x1, y1, x2, y2, geom) {
 
 // 2. Geometry normalization
 function isOneWayPlatform(p) {
-  return !!(p && (
-    p.oneWay === true || p.isDropThrough === true || p.dropThrough === true ||
-    p.allowDropThrough === true || p.type === 'catwalk' || p.type === 'cyber_catwalk' ||
-    p.type === 'floating_hex' || p.isVine === true
-  ));
+  return !!(p && (p.oneWay === true || p.isDropThrough === true || p.dropThrough === true || p.allowDropThrough === true || p.type === 'catwalk' || p.type === 'cyber_catwalk' || p.type === 'floating_hex' || p.isVine === true));
 }
 function hasVaryingSurfacePoints(p) {
   if (!p || !Array.isArray(p.surfacePoints) || p.surfacePoints.length < 2) return false;
@@ -492,23 +477,20 @@ function hasContinuousSurfaceSupport(x1, y1, x2, y2, spans) {
   }
   return true;
 }
-function isJumpArcClear(x1, y1, x2, y2, geom) {
+function isJumpArcClear(x1, y1, x2, y2, geom, sm = 0) {
   const peakLift = Math.max(46, Math.min(130, 56 + Math.max(0, y1 - y2) * 0.45));
   const topY = Math.min(y1, y2) - peakLift;
   let px = x1, py = y1;
   for (let s = 1; s <= 5; s++) {
     const t = s / 5, nx = x1 + (x2 - x1) * t, linY = y1 + (y2 - y1) * t;
     const ny = linY - 4 * t * (1 - t) * (linY - topY);
-    if (!isCorridorClear(px, py, nx, ny, geom)) return false;
+    if (!isCorridorClear(px, py, nx, ny, geom, FOOT_LIFT, (s === 1 ? (sm & 1) : 0) | (s === 5 ? (sm & 2) : 0))) return false;
     px = nx; py = ny;
   }
   return true;
 }
-function isDropCorridorClear(x1, y1, x2, y2, geom) {
-  if (isCorridorClear(x1, y1, x2, y2, geom)) return true;
-  const dir = x2 >= x1 ? 1 : -1;
-  const stepX = x1 + dir * Math.min(Math.abs(x2 - x1), Math.max(46, geom.halfW * 2 + 18));
-  return isCorridorClear(x1, y1, stepX, y1, geom) && isCorridorClear(stepX, y1, x2, y2, geom);
+function isDropCorridorClear(x1, y1, x2, y2, geom, sm = 0) {
+  return isCorridorClear(x1, y1, x2, y2, geom, FOOT_LIFT, sm);
 }
 function computeConnectedComponents(n, adj) {
   const comp = new Int32Array(n);
@@ -566,18 +548,19 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       if (i === j) continue;
       const b = nodes[j], bPortal = b.type === NAV_NODE_TYPE.AIR_PORTAL;
       const dx = b.x - a.x, dy = b.y - a.y, absDx = Math.abs(dx), dist = Math.hypot(dx, dy);
-      if (!aPortal && !bPortal) {
-        if (absDx <= maxWalkDx && Math.abs(dy) <= Math.max(24, absDx * 1.15) &&
-            isCorridorClear(a.x, a.y, b.x, b.y, geom) &&
+      const sm = (a.type === NAV_NODE_TYPE.SLOPE ? 1 : 0) | (b.type === NAV_NODE_TYPE.SLOPE ? 2 : 0);
+      if (!bPortal && (!aPortal || dy >= 24)) {
+        if (!aPortal && absDx <= maxWalkDx && Math.abs(dy) <= Math.max(24, absDx * 1.15) &&
+            isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, sm) &&
             hasContinuousSurfaceSupport(a.x, a.y, b.x, b.y, geom.walkableSpans)) {
           pushEdge(i, j, NAV_EDGE_TYPE.WALK, dist);
           continue;
         }
         if (dy >= 24 && dy <= 950 && absDx <= Math.min(480, 140 + dy * 0.65)) {
-          dropList.push({ to: j, dist, cost: dist * 1.12 + 18 });
+          dropList.push({ to: j, dist, cost: dist * 1.12 + 18, sm });
         }
-        if (dy >= -160 && dy <= 120 && absDx <= (dy < -40 ? 280 : 340) && dist >= 40) {
-          jumpList.push({ to: j, dist, cost: dist * 1.35 + 35 + Math.max(0, -dy) * 0.45 });
+        if (!aPortal && dy >= -160 && dy <= 120 && absDx <= (dy < -40 ? 280 : 340) && dist >= 40) {
+          jumpList.push({ to: j, dist, cost: dist * 1.35 + 35 + Math.max(0, -dy) * 0.45, sm });
         }
       }
       if (dist <= cfg.maxFlyDist && absDx <= cfg.maxFlyHoriz && dy >= -cfg.maxFlyUp && dy <= cfg.maxFlyDown) {
@@ -597,7 +580,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
           let ang = Math.atan2(dy, dx);
           if (ang < 0) ang += Math.PI * 2;
           const oct = clamp(Math.floor((ang / (Math.PI * 2)) * 8), 0, 7);
-          if (dist < octDist[oct] && isCorridorClear(a.x, a.y, b.x, b.y, geom)) {
+          if (dist < octDist[oct] && isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, sm)) {
             octDist[oct] = dist; octTo[oct] = j; octCost[oct] = flyCost;
           }
         }
@@ -606,19 +589,19 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
     dropList.sort((u, v) => u.dist - v.dist);
     for (let k = 0, added = 0; k < dropList.length && added < 6; k++) {
       const b = nodes[dropList[k].to];
-      if (isDropCorridorClear(a.x, a.y, b.x, b.y, geom)) { pushEdge(i, dropList[k].to, NAV_EDGE_TYPE.DROP, dropList[k].cost); added++; }
+      if (isDropCorridorClear(a.x, a.y, b.x, b.y, geom, dropList[k].sm)) { pushEdge(i, dropList[k].to, NAV_EDGE_TYPE.DROP, dropList[k].cost); added++; }
     }
     jumpList.sort((u, v) => u.dist - v.dist);
     for (let k = 0, added = 0; k < jumpList.length && added < 6; k++) {
       const b = nodes[jumpList[k].to];
-      if (isJumpArcClear(a.x, a.y, b.x, b.y, geom)) { pushEdge(i, jumpList[k].to, NAV_EDGE_TYPE.JUMP, jumpList[k].cost); added++; }
+      if (isJumpArcClear(a.x, a.y, b.x, b.y, geom, jumpList[k].sm)) { pushEdge(i, jumpList[k].to, NAV_EDGE_TYPE.JUMP, jumpList[k].cost); added++; }
     }
     for (let oct = 0; oct < 8; oct++) {
       if (octTo[oct] !== -1) pushEdge(i, octTo[oct], NAV_EDGE_TYPE.FLY, octCost[oct]);
     }
     for (let p = 0; p < 4 && portalTo[p] !== -1; p++) {
       const b = nodes[portalTo[p]];
-      if (isCorridorClear(a.x, a.y, b.x, b.y, geom)) pushEdge(i, portalTo[p], NAV_EDGE_TYPE.FLY, portalCost[p]);
+      if (isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, (a.type === NAV_NODE_TYPE.SLOPE ? 1 : 0))) pushEdge(i, portalTo[p], NAV_EDGE_TYPE.FLY, portalCost[p]);
     }
   }
   const bridgeNodeTo = (srcIdx, tgtIdx, mode, px, py) => {
@@ -646,14 +629,18 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       if (!poolMask[j] || j === i) continue;
       const b = nodes[j], dy = b.y - a.y, d = Math.hypot(b.x - a.x, dy);
       if (d > bDist || d >= bestD) continue;
-      if (dy >= -bUp && isCorridorClear(a.x, a.y, b.x, b.y, geom)) {
+      const sm = (a.type === NAV_NODE_TYPE.SLOPE ? 1 : 0) | (b.type === NAV_NODE_TYPE.SLOPE ? 2 : 0);
+      if (dy >= -bUp && isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, sm)) {
         bestD = d; bestJ = j; mode = 0;
       } else if (allowDogleg && d <= 900) {
-        const topY = Math.min(a.y, b.y) - 32;
-        if (isCorridorClear(a.x, a.y, a.x, topY, geom) && isCorridorClear(a.x, topY, b.x, b.y, geom)) {
-          bestD = d; bestJ = j; mode = 1; px = a.x; py = topY;
-        } else if (isCorridorClear(a.x, a.y, b.x, topY, geom) && isCorridorClear(b.x, topY, b.x, b.y, geom)) {
-          bestD = d; bestJ = j; mode = 1; px = b.x; py = topY;
+        for (let up = 32; up <= 96; up += 64) {
+          const topY = Math.min(a.y, b.y) - up;
+          if (isCorridorClear(a.x, a.y, a.x, topY, geom, FOOT_LIFT, sm & 1) && isCorridorClear(a.x, topY, b.x, b.y, geom, FOOT_LIFT, sm & 2)) {
+            bestD = d; bestJ = j; mode = 1; px = a.x; py = topY; break;
+          }
+          if (isCorridorClear(a.x, a.y, b.x, topY, geom, FOOT_LIFT, sm & 1) && isCorridorClear(b.x, topY, b.x, b.y, geom, FOOT_LIFT, sm & 2)) {
+            bestD = d; bestJ = j; mode = 1; px = b.x; py = topY; break;
+          }
         }
       }
     }
@@ -668,16 +655,18 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       if (br) bridgeNodeTo(i, br.j, br.mode, br.px, br.py);
     }
     cc = computeConnectedComponents(adj.length, adj);
-    if (cc.compCount > 1) {
+    for (let pass = 0; pass < 2 && cc.compCount > 1; pass++) {
       inMain.fill(0);
       for (let i = 0; i < n; i++) if (cc.comp[i] === cc.mainId) inMain[i] = 1;
       const bridged = new Set();
+      let added = 0;
       for (let i = 0; i < n; i++) {
         const ci = cc.comp[i];
         if (ci === cc.mainId || bridged.has(ci)) continue;
         const br = findBestBridge(i, inMain, true);
-        if (br) { bridgeNodeTo(i, br.j, br.mode, br.px, br.py); bridged.add(ci); }
+        if (br) { bridgeNodeTo(i, br.j, br.mode, br.px, br.py); bridged.add(ci); added++; }
       }
+      if (!added) break;
       cc = computeConnectedComponents(adj.length, adj);
     }
   }
@@ -785,7 +774,7 @@ export function buildArenaNavGraph(geometrySnapshot) {
       visitedStamp: new Int32Array(nodeCount), closedStamp: new Int32Array(nodeCount),
       heapStamp: new Int32Array(nodeCount), heapPos: new Int32Array(nodeCount),
       heapNodes: new Int32Array(nodeCount), heapF: new Float32Array(nodeCount),
-      revBuf: new Int32Array(nodeCount), nearIds: new Int32Array(6), nearScores: new Float32Array(6),
+      revBuf: new Int32Array(nodeCount), nearIds: new Int32Array(12), nearScores: new Float32Array(12),
       lastPathMeta: { found: false, nodeCount: 0, totalCost: 0, startNode: -1, goalNode: -1, firstEdgeType: -1, firstEdgeName: 'NONE', nextX: 0, nextY: 0, goalX: 0, goalY: 0, usedHazardFallback: false },
       lastEscapeMeta: { found: false, nodeIndex: -1, x: 0, y: 0, edgeType: -1, edgeName: 'NONE', dist: 0, hopCount: 0 },
       lastStats: { arenaId: geom.arenaId, nodeCount, edgeCount: totalEdges, walkEdges, dropEdges, jumpEdges, flyEdges, componentCount: cc.compCount, mainComponentSize: cc.mainSize, mainComponentPct, buildTimeMs }
@@ -907,12 +896,19 @@ export function findNearestNavNode(graph, x, y, options = null) {
     }
   }
   if (count === 0) return -1;
-  if (geom) {
-    for (let k = 0; k < count; k++) {
-      const id = nearIds[k];
-      if (isCorridorClear(x, y, nodeX[id], nodeY[id], geom)) return id;
+    if (geom) {
+      for (let k = 0; k < count; k++) if (isCorridorClear(x, y, nodeX[nearIds[k]], nodeY[nearIds[k]], geom)) return nearIds[k];
+      let bestClearId = -1, bestClearScore = Infinity;
+      for (let i = 0, n = graph.nodeCount; i < n; i++) {
+        const isPortal = nodeType[i] === NAV_NODE_TYPE.AIR_PORTAL, pen = nodePenalty[i];
+        if ((!allowAirPortals && isPortal) || (reqComp >= 0 && nodeComponent[i] !== reqComp) || (strictSafe && pen > 0)) continue;
+        const dx = nodeX[i] - x, dy = nodeY[i] - y, distSq = dx * dx + dy * dy;
+        if (distSq > maxDistSq) continue;
+        const score = Math.sqrt(distSq) + (preferSurface && isPortal ? 90 : 0) + (avoidHazards && pen > 0 ? pen * 0.6 : 0);
+        if (score < bestClearScore && isCorridorClear(x, y, nodeX[i], nodeY[i], geom)) { bestClearScore = score; bestClearId = i; }
+      }
+      if (bestClearId >= 0) return bestClearId;
     }
-  }
   return nearIds[0];
 }
 
