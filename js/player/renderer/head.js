@@ -24,7 +24,6 @@ import {
   drawJuggernautHelmetFront,
   drawJuggernautHelmetBack
 } from '../juggernaut.js';
-import { drawArchangelHalo } from './legendaryCosmetics.js';
 import { drawCostumeHead } from './costumes.js';
 
 /**
@@ -508,12 +507,6 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         drawHeadWoundsFront(ctx, dmgRatio);
       }
     }
-  }
-
-  // Legendarna aureola (Serafin / Cyber-Ronin) lewitujaca nad glowa / helmem
-  if (!p.isZombie && v && (v.headSkin === 'archangel_halo' || v.headSkin === 'ronin_halo') && (!p.isDead || p.hasHead)) {
-    const hasHelmetVisual = Boolean(activeCostumeId || (p.hasHelmet && (p.helmetHits === undefined || p.helmetHits > 0)) || v.hasHelmet);
-    drawArchangelHalo(ctx, p, v, hasHelmetVisual);
   }
 
   ctx.restore();

@@ -155,21 +155,21 @@ console.log('--- TEST 4: Zakup natychmiastowy zapisuje zrodlo purchase, a DEV +5
   console.log('PASS');
 }
 
-console.log('--- TEST 5: ZESTAW SERAFINA (4w1: kostium SERAFIN + Skrzydla Serafina + Aureola Serafina + Buty Serafina) ---');
+console.log('--- TEST 5: ZESTAW SERAFINA (3w1: kostium SERAFIN + Skrzydla Serafina + Buty Serafina) ---');
 {
   resetAll();
   const wings = getShopItemById('angel_wings');
-  const halo = getShopItemById('archangel_halo');
   const boots = getShopItemById('hermes_boots');
   const bundle = getShopBundleById('bundle_archangel');
 
   assert.strictEqual(wings?.name, 'SKRZYDŁA SERAFINA');
-  assert.strictEqual(halo?.name, 'AUREOLA SERAFINA');
   assert.strictEqual(boots?.name, 'BUTY SERAFINA');
+  assert.strictEqual(getShopItemById('archangel_halo'), null);
+  assert.strictEqual(getShopItemById('ronin_halo'), null);
   assert.strictEqual(bundle?.name, 'ZESTAW SERAFINA');
-  assert.deepStrictEqual(bundle?.itemIds, ['costume_seraphim', 'angel_wings', 'archangel_halo', 'hermes_boots']);
-  assert.strictEqual(bundle?.pricePln, 59.99);
-  assert.strictEqual(bundle?.regularPricePln, 79.96);
+  assert.deepStrictEqual(bundle?.itemIds, ['costume_seraphim', 'angel_wings', 'hermes_boots']);
+  assert.strictEqual(bundle?.pricePln, 48.99);
+  assert.strictEqual(bundle?.regularPricePln, 64.97);
   assert.strictEqual(bundle?.discountLabel, '-25%');
 
   const res = await requestPurchase('bundle_archangel');
@@ -177,43 +177,43 @@ console.log('--- TEST 5: ZESTAW SERAFINA (4w1: kostium SERAFIN + Skrzydla Serafi
   assert.strictEqual(isItemOwned('bundle_archangel'), true);
   assert.strictEqual(isItemOwned('costume_seraphim'), true);
   assert.strictEqual(isItemOwned('angel_wings'), true);
-  assert.strictEqual(isItemOwned('archangel_halo'), true);
   assert.strictEqual(isItemOwned('hermes_boots'), true);
 
   const eq = getEquippedShopCosmetics();
   assert.strictEqual(eq.costumeSkin, 'costume_seraphim');
   assert.strictEqual(eq.jetpackSkin, 'angel_wings');
-  assert.strictEqual(eq.headSkin, 'archangel_halo');
+  assert.strictEqual(eq.headSkin, null);
   assert.strictEqual(eq.bootsSkin, 'hermes_boots');
 
   syncShopCosmeticsToPlayer(globalThis.window.player);
   assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_seraphim');
   assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'angel_wings');
-  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'archangel_halo');
+  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, null);
   assert.strictEqual(globalThis.window.player.customVisuals.bootsSkin, 'hermes_boots');
   console.log('PASS');
 }
 
-console.log('--- TEST 6: ZESTAW CYBER-RONINA (pelny pakiet 4w1) i brak ZNIWIARZA w katalogu ---');
+console.log('--- TEST 6: ZESTAW CYBER-RONINA (pelny pakiet 3w1) i brak ZNIWIARZA oraz aureol w katalogu ---');
 {
   resetAll();
   const roninBundle = getShopBundleById('bundle_cyber_ronin');
 
   assert.strictEqual(roninBundle?.name, 'ZESTAW CYBER-RONINA');
-  assert.deepStrictEqual(roninBundle?.itemIds, ['costume_cyber_ronin', 'obsidian_cyber_wings', 'ronin_halo', 'ronin_boots']);
-  assert.strictEqual(roninBundle?.pricePln, 59.99);
-  assert.strictEqual(roninBundle?.regularPricePln, 79.96);
+  assert.deepStrictEqual(roninBundle?.itemIds, ['costume_cyber_ronin', 'obsidian_cyber_wings', 'ronin_boots']);
+  assert.strictEqual(roninBundle?.pricePln, 48.99);
+  assert.strictEqual(roninBundle?.regularPricePln, 64.97);
 
   assert.strictEqual(getShopItemById('obsidian_cyber_wings')?.name, 'SKRZYDŁA CYBER-RONINA');
-  assert.strictEqual(getShopItemById('ronin_halo')?.name, 'AUREOLA CYBER-RONINA');
   assert.strictEqual(getShopItemById('ronin_boots')?.name, 'BUTY CYBER-RONINA');
 
-  // Zniwiarz i jego zestaw/przedmioty nie istnieja juz w katalogu
+  // Zniwiarz oraz obie aureole nie istnieja juz w katalogu
   assert.strictEqual(getShopBundleById('bundle_reaper_ghost'), null);
   assert.strictEqual(getShopItemById('costume_reaper_ghost'), null);
   assert.strictEqual(getShopItemById('reaper_wings'), null);
   assert.strictEqual(getShopItemById('reaper_halo'), null);
   assert.strictEqual(getShopItemById('reaper_boots'), null);
+  assert.strictEqual(getShopItemById('archangel_halo'), null);
+  assert.strictEqual(getShopItemById('ronin_halo'), null);
 
   // Zakup i zalozenie ZESTAWU CYBER-RONINA
   const buyRonin = await requestPurchase('bundle_cyber_ronin');
@@ -222,7 +222,7 @@ console.log('--- TEST 6: ZESTAW CYBER-RONINA (pelny pakiet 4w1) i brak ZNIWIARZA
   syncShopCosmeticsToPlayer(globalThis.window.player);
   assert.strictEqual(globalThis.window.player.customVisuals.costumeSkin, 'costume_cyber_ronin');
   assert.strictEqual(globalThis.window.player.customVisuals.jetpackSkin, 'obsidian_cyber_wings');
-  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, 'ronin_halo');
+  assert.strictEqual(globalThis.window.player.customVisuals.headSkin, null);
   assert.strictEqual(globalThis.window.player.customVisuals.bootsSkin, 'ronin_boots');
   console.log('PASS');
 }

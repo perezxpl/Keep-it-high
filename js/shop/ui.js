@@ -428,26 +428,21 @@ function drawPreviewFrame(canvas, entry) {
   const previewTrail = isBundle
     ? (bundleSlotMap.effectSkin || eq.effectSkin)
     : (entry.equipSlot === 'effectSkin' ? entry.id : eq.effectSkin);
-  const previewHalo = isBundle
-    ? (bundleSlotMap.headSkin || eq.headSkin)
-    : (entry.equipSlot === 'headSkin' ? entry.id : eq.headSkin);
   const previewCostume = isBundle
     ? (bundleSlotMap.costumeSkin || eq.costumeSkin)
     : (isCostumeEntry ? entry.id : eq.costumeSkin);
 
   const isWingFocus = (entry.equipSlot === 'jetpackSkin' || (isBundle && !!bundleSlotMap.jetpackSkin));
   const isHermesFocus = (entry.equipSlot === 'bootsSkin');
-  const isHaloFocus = (entry.equipSlot === 'headSkin');
   const isPhoenixFocus = (entry.id === 'phoenix_trail');
   const hasWingsVisible = !!previewWingSkin;
-  const hasHaloVisible = !!previewHalo;
   const hasHermesVisible = !!previewBootsSkin;
 
-  const floorY = Math.round(cssH * (hasWingsVisible || hasHaloVisible ? 0.90 : 0.88));
+  const floorY = Math.round(cssH * (hasWingsVisible ? 0.90 : 0.88));
   const baseScale = Math.max(0.72, Math.min(2.05, (cssH * 0.62) / 88, (cssW * 0.64) / 92));
   const scale = isCostumeEntry
     ? Math.min(2.14, baseScale * 1.06)
-    : (isHermesFocus ? Math.min(2.22, baseScale * 1.08) : (isHaloFocus ? Math.min(2.12, baseScale * 1.04) : baseScale));
+    : (isHermesFocus ? Math.min(2.22, baseScale * 1.08) : baseScale);
   const pivotX = cssW * (hasWingsVisible ? 0.58 : (isHermesFocus ? 0.54 : 0.50));
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 
@@ -497,7 +492,7 @@ function drawPreviewFrame(canvas, entry) {
     jetpackSkin: previewWingSkin,
     bootsSkin: previewBootsSkin,
     trailEffect: previewTrail,
-    headSkin: previewHalo,
+    headSkin: null,
     costumeSkin: previewCostume
   };
   dummy._visualsDirty = true;

@@ -1,5 +1,5 @@
 // =========================================================================
-// PLAYER/RENDERER/LEGENDARYCOSMETICS.JS - FIZYKA SKRZYDEL, AUREOLA I BUTY SERAFINA
+// PLAYER/RENDERER/LEGENDARYCOSMETICS.JS - FIZYKA SKRZYDEL I BUTOW LEGENDARNYCH
 // Pula i emisja czasteczek wydzielona do ./cosmeticParticles.js (<= 800 linii).
 // ZERO ctx.shadowBlur, ZERO ctx.clip(), ZERO export let, ZERO alokacji w draw()
 // =========================================================================
@@ -31,18 +31,14 @@ const SPRITE_URLS = Object.freeze({
   angel_wings: './assets/shop/sprite_angel_wing.webp',
   obsidian_cyber_wings: './assets/shop/sprite_obsidian_wing.webp',
   hermes_boots: './assets/shop/sprite_hermes_wing.webp',
-  ronin_boots: './assets/shop/sprite_ronin_wing.webp',
-  archangel_halo: './assets/shop/sprite_archangel_halo.webp',
-  ronin_halo: './assets/shop/sprite_ronin_halo.webp'
+  ronin_boots: './assets/shop/sprite_ronin_wing.webp'
 });
 
 const spriteCache = {
   angel_wings: { img: null, darkCanvas: null, ready: false, loading: false },
   obsidian_cyber_wings: { img: null, darkCanvas: null, ready: false, loading: false },
   hermes_boots: { img: null, darkCanvas: null, ready: false, loading: false },
-  ronin_boots: { img: null, darkCanvas: null, ready: false, loading: false },
-  archangel_halo: { img: null, darkCanvas: null, ready: false, loading: false },
-  ronin_halo: { img: null, darkCanvas: null, ready: false, loading: false }
+  ronin_boots: { img: null, darkCanvas: null, ready: false, loading: false }
 };
 
 function buildDarkenedSpriteCopy(img, tintAlpha = 0.34) {
@@ -90,14 +86,12 @@ export function preloadLegendaryCosmeticSprites() {
   getCosmeticSpriteEntry('obsidian_cyber_wings');
   getCosmeticSpriteEntry('hermes_boots');
   getCosmeticSpriteEntry('ronin_boots');
-  getCosmeticSpriteEntry('archangel_halo');
-  getCosmeticSpriteEntry('ronin_halo');
 }
 
 const VALID_WING_SKINS = { angel_wings: true, obsidian_cyber_wings: true };
 const VALID_BOOT_SKINS = { hermes_boots: true, ronin_boots: true };
 const VALID_TRAILS = { phoenix_trail: true };
-const VALID_HEAD_SKINS = { archangel_halo: true, ronin_halo: true };
+const VALID_HEAD_SKINS = {};
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -162,92 +156,6 @@ export function hasHermesBootsEquipped(p, v = null) {
 
 export function hasPhoenixTrailEquipped(p, v = null) {
   return resolveEntityCosmetics(p, v).trailEffect === 'phoenix_trail';
-}
-
-export function hasArchangelHaloEquipped(p, v = null) {
-  return !!resolveEntityCosmetics(p, v).headSkin;
-}
-
-/**
- * Rysuje lewitujaca legendarna aureole (Serafin / Cyber-Ronin) nad glowa / helmem operatora.
- */
-export function drawArchangelHalo(ctx, p, v, hasHelmet = false) {
-  if (!ctx || !p || p.isZombie) return;
-  if (p.isDead && (!p.hasHead || p.decapitated || p.severedHead)) return;
-  const haloId = (v && VALID_HEAD_SKINS[v.headSkin])
-    ? v.headSkin
-    : ((p.customVisuals && VALID_HEAD_SKINS[p.customVisuals.headSkin]) ? p.customVisuals.headSkin : 'archangel_halo');
-  const isRonin = haloId === 'ronin_halo';
-  const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
-  const bobY = Math.sin(nowSec * 3.4 + ((p.x || 0) * 0.02)) * 1.15;
-  const tilt = Math.sin(nowSec * 2.1) * 0.045;
-  const baseY = (hasHelmet ? -16.8 : -14.8) + bobY;
-
-  ctx.save();
-  ctx.translate(0, baseY);
-  ctx.rotate(tilt);
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.28 + 0.10 * Math.sin(nowSec * 5.2);
-  ctx.strokeStyle = isRonin ? '#ff5c18' : '#facc15';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 9.6, 3.6, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  const entry = getCosmeticSpriteEntry(haloId);
-  if (entry && entry.ready && entry.img) {
-    const drawW = isRonin ? 20.5 : 21.5;
-    const drawH = drawW * (entry.img.naturalHeight / Math.max(1, entry.img.naturalWidth));
-    ctx.drawImage(entry.img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-  } else {
-    ctx.strokeStyle = '#181006';
-    ctx.lineWidth = 3.0;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 8.8, 3.1, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = isRonin ? '#2a3345' : '#f5c451';
-    ctx.lineWidth = 1.9;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 8.8, 3.1, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = isRonin ? '#ff8a00' : '#fffbeb';
-    ctx.lineWidth = 0.85;
-    ctx.beginPath();
-    ctx.ellipse(0, -0.3, 8.5, 2.7, 0, Math.PI * 1.08, Math.PI * 1.92);
-    ctx.stroke();
-  }
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 2; i++) {
-    const ang = nowSec * 2.6 + i * Math.PI;
-    const sx = Math.cos(ang) * 10.6;
-    const sy = Math.sin(ang) * 3.8;
-    const s = 1.45 + 0.45 * Math.sin(nowSec * 9 + i * 2.1);
-    ctx.globalAlpha = 0.72 + 0.25 * Math.sin(ang);
-    ctx.fillStyle = isRonin
-      ? ((i === 0) ? '#ffe082' : '#ff5c18')
-      : ((i === 0) ? '#fffbeb' : '#f5c451');
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - s);
-    ctx.lineTo(sx + s * 0.35, sy - s * 0.35);
-    ctx.lineTo(sx + s, sy);
-    ctx.lineTo(sx + s * 0.35, sy + s * 0.35);
-    ctx.lineTo(sx, sy + s);
-    ctx.lineTo(sx - s * 0.35, sy + s * 0.35);
-    ctx.lineTo(sx - s, sy);
-    ctx.lineTo(sx - s * 0.35, sy - s * 0.35);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-
-  ctx.restore();
 }
 
 // =========================================================================
