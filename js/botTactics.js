@@ -1176,3 +1176,17 @@ export function handleBotEdgeDuringClimbOrFire(botTarget, bKeys, moveDir, curren
   }
   return false;
 }
+
+/**
+ * Bezalokacyjnie wypelnia kontekst zywych zagrozen i przeszkod dla botNavRunner.js
+ * bez dodawania nowych importow cyklicznych w js/bot.js.
+ */
+export function fillNavLiveHazardContext(outCtx) {
+  if (!outCtx) return outCtx;
+  outCtx.activeSurfaceFires = activeSurfaceFires;
+  outCtx.activeFuelGlobs = activeFuelGlobs;
+  outCtx.activeFlameStreams = activeFlameStreams;
+  outCtx.activeProjectiles = activeProjectiles;
+  outCtx.solidRects = customObstacles;
+  return outCtx;
+}

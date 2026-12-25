@@ -993,7 +993,7 @@ export function updateBotVerticalEscape(botTarget, bKeys, targetX, targetY, curr
         chosenWallDir = 1;
         wall = right;
       }
-    } else if (brain.verticalFlankMode === 'DROP_DOWN' && (brain.stuckWindowFrames || 0) < 20) {
+    } else if (brain.navActive || (brain.verticalFlankMode === 'DROP_DOWN' && (brain.stuckWindowFrames || 0) < 20)) {
       return outTarget;
     } else {
       const wantDir = (bKeys && bKeys.right) ? 1 : ((bKeys && bKeys.left) ? -1 : (targetX > botCenterX + 35 ? 1 : (targetX < botCenterX - 35 ? -1 : 0)));
@@ -1254,6 +1254,16 @@ export function adjustTurboVectorForObstacles(botTarget, vecX, vecY, currentAren
  */
 export function handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, currentArenaId, brain) {
   if (!botTarget || !brain) return;
+  if (brain.navActive) {
+    brain.navRepathTimer = 0;
+    brain.navWaypointStuckFrames = 99;
+    brain.macroAnchorX = botTarget.x;
+    brain.macroAnchorY = botTarget.y;
+    brain.macroStallFrames = 0;
+    brain.headBonkCount = 0;
+    brain.headBonkWindowTimer = 0;
+    return;
+  }
   const effectiveId = resolveArenaId(currentArenaId);
   const arenaW = getArenaHorizontalWidth(effectiveId);
   const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;

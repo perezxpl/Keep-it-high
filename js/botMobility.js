@@ -213,8 +213,11 @@ export function tryBotTacticalRoll(botTarget, targetEnemy, bKeys, ctx = {}) {
 
   const inHazard = (brain.state === 'EVADE_HAZARD');
   if (inHazard) {
+    if (brain.navActive && brain.navMode === 3 && (brain.navWantsFly || brain.navWantsTurbo)) return false;
     if (brain.hazardType === 'FIRE' && brain.fireForceJetpack) return false;
-    const prefDir = brain.hazardSafeDir ? (brain.hazardSafeDir > 0 ? 1 : -1) : (brain.hazardX > botCenterX ? -1 : 1);
+    const prefDir = (brain.navActive && brain.navMode === 3)
+      ? (brain.navWaypointX >= botCenterX ? 1 : -1)
+      : (brain.hazardSafeDir ? (brain.hazardSafeDir > 0 ? 1 : -1) : (brain.hazardX > botCenterX ? -1 : 1));
     const allowDrop = brain.hazardType !== 'ACID' && brain.hazardType !== 'FIRE';
     if (isRollDirectionSafe(botTarget, prefDir, currentArenaId, allowDrop)) {
       chosenDir = prefDir;
@@ -459,6 +462,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
     brain.climbPhase !== 'EXIT_SHADOW' &&
     (brain.mobilityTurboCd || 0) <= 0 &&
     (brain.borderBounceTimer || 0) <= 0 &&
+    !(brain.navActive && !brain.navWantsTurbo) &&
     botCenterX > 150 &&
     botCenterX < arenaW - 150
   ) {
@@ -554,6 +558,11 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
         vecX = ((brain.climbDir || 1) * 36) + ((brain.climbExitX || botCenterX) - botCenterX) * 0.25;
         vecY = -140;
       }
+    } else if (brain.navActive && brain.navWantsTurbo && !brain.navFuelRest && fuelRatio >= (wasTurbo ? 0.12 : 0.24)) {
+      wantsTurbo = true;
+      vecX = brain.navFlyVecX || 0;
+      vecY = brain.navFlyVecY || -120;
+      skipForwardAvoid = Math.abs(vecX) < 40 && vecY < -80;
     } else if (inHazard && (profile.turboEvadeHazardAir || (brain.hazardType === 'FIRE' && brain.fireForceJetpack))) {
       const hasHazFuel = wasTurbo ? (fuelRatio > 0.14) : (fuelRatio >= (brain.hazardType === 'FIRE' && brain.fireForceJetpack ? 0.22 : 0.30));
       if (hasHazFuel) {
@@ -616,6 +625,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
       else if (botTarget.x > arenaW - 140 && vecX > 0) vecX = -(Math.abs(vecX) || 120);
     } else if (
       profile.turboRotateEnabled &&
+      !(brain.navActive && !brain.navWantsTurbo) &&
       !brain.overheadBlocked &&
       !brain.targetAboveBlocked &&
       brain.climbPhase !== 'EXIT_SHADOW' &&

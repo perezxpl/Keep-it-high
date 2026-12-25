@@ -850,13 +850,10 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
 
     // 0. NAJWYZSZY PRIORYTET POD NAWISEM: wylot poziomy do exitX + delikatny hover bez walenia w brzuch gory
     if (overheadBlocked && wantsClimb) {
-      const escDir = (brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1));
-      if (escDir < 0) {
-        bKeys.left = true;
-        bKeys.right = false;
-      } else {
-        bKeys.right = true;
-        bKeys.left = false;
+      if (!brain || !brain.navActive || brain.rescueActive) {
+        const escDir = (brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1));
+        bKeys.left = escDir < 0;
+        bKeys.right = escDir > 0;
       }
 
       const vy = botTarget.vy || 0;
@@ -943,6 +940,12 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
       } else if (brain.verticalEscapePhase === 'CLEAR_LIP' && botTarget.y > (brain.verticalEscapeWallTopY || targetY) - 42) {
         wantsJetpack = true;
       }
+    } else if (brain && brain.navActive && brain.navWantsFly && !brain.navFuelRest && curFuel > jetMax * 0.08 && (!overheadBlocked || brain.navMode === 3)) {
+      if (brain.navWaypointY < feetY - 12 || (botTarget.vy || 0) > -0.6) {
+        wantsJetpack = true;
+      }
+    } else if (brain && brain.navActive && brain.navFuelRest) {
+      wantsJetpack = false;
     } else if (brain && brain.state === 'EVADE_HAZARD' && brain.hazardType === 'FIRE' && brain.fireForceJetpack && curFuel > jetMax * 0.08 && !overheadBlocked) {
       wantsJetpack = true;
     } else if (!overheadBlocked && !(brain && brain.targetAboveBlocked)) {
@@ -1053,6 +1056,7 @@ export function updateBotCombatStrafe(botTarget, targetEnemy, bKeys, ctx) {
   }
   if (
     brain && (
+      brain.navActive ||
       brain.rescueActive ||
       brain.hazardActive ||
       brain.state === 'TAKE_COVER' ||

@@ -374,7 +374,11 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   }
 
   // SYTUACJA A0: ZSYNCHRONIZOWANA EWAKUACJA SPOD NAWISU / RURY NAD CELEM
-  if (brain && (brain.overheadBlocked || brain.targetAboveBlocked)) {
+  if (brain && brain.navActive && brain.overheadBlocked) {
+    if ((botTarget.y - brain.overheadCeilingY) < 34) bKeys.up = false;
+    return false;
+  }
+  if (brain && !brain.navActive && (brain.overheadBlocked || brain.targetAboveBlocked)) {
     const isAirborneUnder = !botTarget.onGround || botTarget.isJumping;
     const wantsClimbUnder = brain.targetAboveBlocked || (typeof targetY === 'number' && !isNaN(targetY) && targetY < botTarget.y - 55) || brain.rescueActive || brain.verticalFlankMode === 'CLIMB_AROUND';
     const ceilGap = brain.overheadBlocked ? (botTarget.y - brain.overheadCeilingY) : 999;
@@ -385,26 +389,19 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
         ? (brain.targetAboveExitDir || (brain.targetAboveExitX >= botCenterX ? 1 : -1))
         : (brain.underhangEscapeDir || (brain.overheadExitX >= botCenterX ? 1 : -1));
       botTarget._overheadEscapeDir = escDir;
-      if (escDir < 0) {
-        bKeys.left = true;
-        bKeys.right = false;
-      } else {
-        bKeys.right = true;
-        bKeys.left = false;
-      }
+      bKeys.left = escDir < 0; bKeys.right = escDir > 0;
       applyFacingHysteresis(botTarget, escDir, brain, false);
-      if (!isAirborneUnder && ceilGap > -10 && ceilGap < 30) {
-        bKeys.down = true;
-        botTarget.crouchTimer = 12;
-      }
+      if (!isAirborneUnder && ceilGap > -10 && ceilGap < 30) { bKeys.down = true; botTarget.crouchTimer = 12; }
       return true;
     }
-    // Bot stoi na przestronnej polce pod skala i walczy na tym samym pietrze: nie zmuszaj do ucieczki, tylko zablokuj skok w sufit
     return false;
   }
 
   // SYTUACJA A: BOT ZNAJDUJE SIE POD FIGURA LUB SUFITEM (np. ARENA_5 Tetris / tunele ARENA_3)
   if (info.isUnderOverhead) {
+    if (brain && brain.navActive && (brain.navEdgeType === 0 || brain.navEdgeType === 1) && botTarget.onGround && info.clearance >= 4) {
+      bKeys.up = false; if (info.clearance < 16) { bKeys.down = true; botTarget.crouchTimer = 12; } return false;
+    }
     const hasPolys = hasActiveClosedPolygons();
     const isA1 = (currentArenaId === 'arena-1' || currentArenaId === 'ARENA_1' || currentArenaId === 'HALLELUJAH' || currentArenaId === 'HALLELUJAH_MOUNTAINS');
     if (hasPolys && info.structureType === 'ROCK_OVERHANG' && info.clearance >= 115) {
@@ -526,6 +523,9 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
 
   const triggeredStuck = (brain && brain.stuckWindowFrames >= 27) || (botTarget._stuckTimer >= 27);
   if (triggeredStuck && (bKeys.left || bKeys.right || (nearWorldBorder && bKeys.up))) {
+    if (brain && brain.navActive) {
+      brain.navRepathTimer = 0;
+    }
     if (nearWorldBorder) {
       const inwardDir = botTarget.x < 110 ? 1 : -1;
       bKeys.up = false;
@@ -924,6 +924,11 @@ export function resolvePatrolTarget(botTarget, humanPlayer, allCombatants, arena
  */
 export function updateCornerEscapeAndAllySeparation(botTarget, allCombatants, targetEnemy, arenaId, brain, targetX) {
   if (!botTarget || !brain) return targetX;
+  if (brain.navActive) {
+    brain.allySeparateTimer = 0;
+    brain.cornerEscapeTimer = 0;
+    return targetX;
+  }
   const effectiveId = resolveArenaId(arenaId);
   const arenaW = getArenaHorizontalWidth(effectiveId);
   const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;

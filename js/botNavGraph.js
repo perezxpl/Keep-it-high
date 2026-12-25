@@ -446,9 +446,11 @@ function generateAirPortals(nodes, geom, portalDedupDist, maxAirPortals) {
       const rightDist = geom.worldMaxX - r.maxX;
       if (rightDist >= geom.botWidth + 30 && rightDist <= 260) shaftCands.push({ x: geom.worldMaxX - rightDist * 0.5, y: py });
     }
-    if (r.w >= 140 && r.h >= 24 && r.h <= 100 && r.minY < geom.lethalY - 140) {
-      lipCands.push({ x: r.minX - (halfW + 28), fallbackX: r.minX - (halfW + 18), y: r.minY });
-      lipCands.push({ x: r.maxX + (halfW + 28), fallbackX: r.maxX + (halfW + 18), y: r.minY });
+    if (r.w >= 140 && r.h >= 12 && r.h <= 100 && r.minY < geom.lethalY - 140) {
+      const lc = { x: r.minX - (halfW + 28), fallbackX: r.minX - (halfW + 18), y: r.minY };
+      const rc = { x: r.maxX + (halfW + 28), fallbackX: r.maxX + (halfW + 18), y: r.minY };
+      (r.minX <= 260 ? shaftCands : lipCands).push(lc);
+      ((geom.worldMaxX - r.maxX) <= 260 ? shaftCands : lipCands).push(rc);
     }
   }
   for (let i = 0; i < rects.length; i++) {
@@ -740,7 +742,7 @@ export function buildArenaNavGraph(geometrySnapshot) {
   const minNodeDist = typeof cfgIn.minNodeDist === 'number' ? cfgIn.minNodeDist : (dense ? clamp(Math.round(geom.worldWidth / 38), 72, 106) : clamp(Math.round(geom.worldWidth / 52), 66, 78));
   const portalDedupDist = typeof cfgIn.portalDedupDist === 'number' ? cfgIn.portalDedupDist : (dense ? 112 : 92);
   const maxAirPortals = typeof cfgIn.maxAirPortals === 'number' ? cfgIn.maxAirPortals : (dense ? 46 : 44);
-  const edgeCfg = { maxFlyUp: typeof cfgIn.maxFlyUp === 'number' ? cfgIn.maxFlyUp : 960, maxFlyDown: typeof cfgIn.maxFlyDown === 'number' ? cfgIn.maxFlyDown : 700, maxFlyHoriz: typeof cfgIn.maxFlyHoriz === 'number' ? cfgIn.maxFlyHoriz : 920, maxFlyDist: typeof cfgIn.maxFlyDist === 'number' ? cfgIn.maxFlyDist : 1100 };
+  const edgeCfg = { maxFlyUp: typeof cfgIn.maxFlyUp === 'number' ? cfgIn.maxFlyUp : 1180, maxFlyDown: typeof cfgIn.maxFlyDown === 'number' ? cfgIn.maxFlyDown : 700, maxFlyHoriz: typeof cfgIn.maxFlyHoriz === 'number' ? cfgIn.maxFlyHoriz : 920, maxFlyDist: typeof cfgIn.maxFlyDist === 'number' ? cfgIn.maxFlyDist : 1280 };
   const nodes = generateSurfaceNodes(geom, sampleStep, minNodeDist);
   generateAirPortals(nodes, geom, portalDedupDist, maxAirPortals);
   const { adj, cc } = generateEdges(nodes, geom, sampleStep, edgeCfg);
