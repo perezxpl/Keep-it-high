@@ -415,21 +415,16 @@ function tryAddAirPortal(nodes, portalStartIdx, cx, feetY, geom, portalDedupSq, 
   return true;
 }
 function generateAirPortals(nodes, geom, portalDedupDist, maxAirPortals) {
-  const portalStartIdx = nodes.length;
-  const portalDedupSq = portalDedupDist * portalDedupDist, surfaceDedupSq = 60 * 60;
+  const portalStartIdx = nodes.length, portalDedupSq = portalDedupDist * portalDedupDist, surfaceDedupSq = 3600;
   const rects = geom.solidRects, halfW = geom.halfW, sideOff = Math.max(halfW + 38, 54);
   const shaftCands = [], breachCands = [], lipCands = [];
   for (let i = 0; i < rects.length; i++) {
-    const r = rects[i];
-    const isBoundary = (r.minX <= geom.worldMinX + 2 || r.maxX >= geom.worldMaxX - 2);
+    const r = rects[i], isBoundary = (r.minX <= geom.worldMinX + 2 || r.maxX >= geom.worldMaxX - 2);
     if (!isBoundary && r.h >= 140 && r.w <= 180 && r.minY >= geom.minYBound + geom.botHeight + 24) {
-      const py = r.minY - 24;
-      shaftCands.push({ x: r.minX - sideOff, y: py });
-      shaftCands.push({ x: r.maxX + sideOff, y: py });
-      const leftDist = r.minX - geom.worldMinX;
-      if (leftDist >= geom.botWidth + 30 && leftDist <= 260) shaftCands.push({ x: geom.worldMinX + leftDist * 0.5, y: py });
-      const rightDist = geom.worldMaxX - r.maxX;
-      if (rightDist >= geom.botWidth + 30 && rightDist <= 260) shaftCands.push({ x: geom.worldMaxX - rightDist * 0.5, y: py });
+      const py = r.minY - 24, lDist = r.minX - geom.worldMinX, rDist = geom.worldMaxX - r.maxX;
+      shaftCands.push({ x: r.minX - sideOff, y: py }, { x: r.maxX + sideOff, y: py });
+      if (lDist >= geom.botWidth + 30 && lDist <= 260) shaftCands.push({ x: geom.worldMinX + lDist * 0.5, y: py });
+      if (rDist >= geom.botWidth + 30 && rDist <= 260) shaftCands.push({ x: geom.worldMaxX - rDist * 0.5, y: py });
     }
     if (r.w >= 140 && r.h >= 12 && r.h <= 100 && r.minY < geom.lethalY - 140) {
       const lc = { x: r.minX - (halfW + 28), fallbackX: r.minX - (halfW + 18), y: r.minY };
@@ -443,13 +438,11 @@ function generateAirPortals(nodes, geom, portalDedupDist, maxAirPortals) {
     for (let j = i + 1; j < rects.length; j++) {
       const r2 = rects[j];
       if (r1.h <= 90 && r2.h <= 90 && Math.abs(r1.minY - r2.minY) <= 24) {
-        const left = r1.minX <= r2.minX ? r1 : r2, right = left === r1 ? r2 : r1;
-        const gap = right.minX - left.maxX;
+        const left = r1.minX <= r2.minX ? r1 : r2, right = left === r1 ? r2 : r1, gap = right.minX - left.maxX;
         if (gap >= geom.botWidth + 32 && gap <= 260) breachCands.push({ x: left.maxX + gap * 0.5, y: Math.min(left.minY, right.minY) + 12 });
       }
       if (r1.w <= 64 && r2.w <= 64 && Math.abs(r1.minX - r2.minX) <= 24) {
-        const top = r1.minY <= r2.minY ? r1 : r2, bot = top === r1 ? r2 : r1;
-        const gap = bot.minY - top.maxY;
+        const top = r1.minY <= r2.minY ? r1 : r2, bot = top === r1 ? r2 : r1, gap = bot.minY - top.maxY;
         if (gap >= geom.botHeight + 24 && gap <= 300) breachCands.push({ x: (top.minX + top.maxX) * 0.5, y: bot.minY - 12 });
       }
     }
@@ -457,9 +450,7 @@ function generateAirPortals(nodes, geom, portalDedupDist, maxAirPortals) {
   for (let i = 0; i < shaftCands.length; i++) tryAddAirPortal(nodes, portalStartIdx, shaftCands[i].x, shaftCands[i].y, geom, portalDedupSq, surfaceDedupSq, maxAirPortals);
   for (let i = 0; i < lipCands.length; i++) {
     const c = lipCands[i];
-    if (!tryAddAirPortal(nodes, portalStartIdx, c.x, c.y, geom, portalDedupSq, surfaceDedupSq, maxAirPortals)) {
-      tryAddAirPortal(nodes, portalStartIdx, c.fallbackX, c.y, geom, portalDedupSq, surfaceDedupSq, maxAirPortals);
-    }
+    if (!tryAddAirPortal(nodes, portalStartIdx, c.x, c.y, geom, portalDedupSq, surfaceDedupSq, maxAirPortals)) tryAddAirPortal(nodes, portalStartIdx, c.fallbackX, c.y, geom, portalDedupSq, surfaceDedupSq, maxAirPortals);
   }
   for (let i = 0; i < breachCands.length; i++) tryAddAirPortal(nodes, portalStartIdx, breachCands[i].x, breachCands[i].y, geom, portalDedupSq, surfaceDedupSq, maxAirPortals);
 }
@@ -489,33 +480,74 @@ function isJumpArcClear(x1, y1, x2, y2, geom, sm = 0) {
   }
   return true;
 }
-function isDropCorridorClear(x1, y1, x2, y2, geom, sm = 0) {
-  return isCorridorClear(x1, y1, x2, y2, geom, FOOT_LIFT, sm);
-}
-function computeConnectedComponents(n, adj) {
-  const comp = new Int32Array(n);
-  comp.fill(-1);
-  const undir = Array.from({ length: n }, () => []);
-  for (let u = 0; u < n; u++) {
-    for (let k = 0; k < adj[u].length; k++) {
-      const v = adj[u][k].to;
-      undir[u].push(v);
-      undir[v].push(u);
+function isWalkCorridorClear(x1, y1, x2, y2, geom, sm = 0) {
+  if (!isCorridorClear(x1, y1, x2, y2, geom, FOOT_LIFT, sm)) return false;
+  const hw = geom.halfW, bH = geom.botHeight, dist = Math.hypot(x2 - x1, y2 - y1), steps = dist > 60 ? 5 : 3;
+  const rects = geom.solidRects, polys = geom.polygons, spans = geom.walkableSpans;
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps, cx = x1 + (x2 - x1) * t, fy = y1 + (y2 - y1) * t;
+    const lx = cx - hw, rx = cx + hw, ty = fy - bH - 2, by = fy - 16;
+    for (let i = 0; i < rects.length; i++) if (aabbOverlapsRect(lx, ty, rx, by, rects[i])) return false;
+    for (let i = 0; i < polys.length; i++) if (aabbOverlapsPolygon(lx, ty, rx, by, polys[i].polygon, polys[i].bounds)) return false;
+  }
+  if (sm !== 0) {
+    for (let s = 0; s <= 4; s++) {
+      const t = 0.15 + s * 0.175, cx = x1 + (x2 - x1) * t, fy = y1 + (y2 - y1) * t;
+      const lx = cx - hw + 1, rx = cx + hw - 1, ty = fy - bH, by = fy - 12;
+      for (let i = 0; i < polys.length; i++) {
+        if (!aabbOverlapsPolygon(lx, ty, rx, by, polys[i].polygon, polys[i].bounds)) continue;
+        let ok = false;
+        for (let k = 0; k < spans.length; k++) { const sy = sampleSpanY(spans[k], cx); if (sy !== null && Math.abs(sy - fy) <= 10) { ok = true; break; } }
+        if (!ok) return false;
+      }
     }
   }
+  return true;
+}
+function isFlyDownThroughSolid(x1, y1, x2, y2, geom) {
+  if (y2 <= y1 + 24) return false;
+  const hw = geom.halfW, rects = geom.solidRects;
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (Math.abs(y1 - r.minY) <= 12 && x1 >= r.minX - 72 && x1 <= r.maxX + 72 && x2 > r.minX - hw && x2 < r.maxX + hw && y2 > r.maxY - 2) return true;
+  }
+  return false;
+}
+function isDropExitClear(x1, y1, x2, y2, geom) {
+  const hw = geom.halfW, bH = geom.botHeight, rs = geom.solidRects, ps = geom.polygons, dir = x2 >= x1 ? 1 : -1;
+  for (let i = 0; i < rs.length; i++) {
+    const r = rs[i];
+    if (r.w < 40 || r.h > 180 || Math.abs(y1 - r.minY) > 12 || x1 < r.minX - hw - 10 || x1 > r.maxX + hw + 10) continue;
+    const eX = dir < 0 ? r.minX - hw - 4 : r.maxX + hw + 4;
+    if (eX < geom.worldMinX + hw + 6 || eX > geom.worldMaxX - hw - 6) return false;
+    const loX = (x1 < eX ? x1 : eX) - hw + 1, hiX = (x1 > eX ? x1 : eX) + hw - 1;
+    const hT = r.minY - bH + 4, hB = r.minY - 6, dB = y2 < r.maxY + 24 ? y2 : r.maxY + 24;
+    for (let j = 0; j < rs.length; j++) {
+      if (j === i) continue; const o = rs[j];
+      if ((loX < o.maxX && hiX > o.minX && hT < o.maxY && hB > o.minY) || (eX - hw + 1 < o.maxX && eX + hw - 1 > o.minX && hT < o.maxY && dB > o.minY)) return false;
+    }
+    for (let j = 0; j < ps.length; j++) {
+      const p = ps[j];
+      if (aabbOverlapsPolygon(loX, hT, hiX, hB, p.polygon, p.bounds) || aabbOverlapsPolygon(eX - hw + 1, hT, eX + hw - 1, dB, p.polygon, p.bounds)) return false;
+    }
+  }
+  return true;
+}
+function isDropCorridorClear(x1, y1, x2, y2, geom, sm = 0) {
+  return isCorridorClear(x1, y1, x2, y2, geom, FOOT_LIFT, sm) && isDropExitClear(x1, y1, x2, y2, geom);
+}
+function computeConnectedComponents(n, adj) {
+  const comp = new Int32Array(n); comp.fill(-1);
+  const undir = Array.from({ length: n }, () => []);
+  for (let u = 0; u < n; u++) for (let k = 0; k < adj[u].length; k++) { const v = adj[u][k].to; undir[u].push(v); undir[v].push(u); }
   const queue = new Int32Array(n);
   let compCount = 0, mainId = 0, mainSize = 0;
   for (let start = 0; start < n; start++) {
     if (comp[start] !== -1) continue;
-    let head = 0, tail = 0;
-    queue[tail++] = start;
-    comp[start] = compCount;
+    let head = 0, tail = 0; queue[tail++] = start; comp[start] = compCount;
     while (head < tail) {
       const nbrs = undir[queue[head++]];
-      for (let k = 0; k < nbrs.length; k++) {
-        const v = nbrs[k];
-        if (comp[v] === -1) { comp[v] = compCount; queue[tail++] = v; }
-      }
+      for (let k = 0; k < nbrs.length; k++) { const v = nbrs[k]; if (comp[v] === -1) { comp[v] = compCount; queue[tail++] = v; } }
     }
     if (tail > mainSize) { mainSize = tail; mainId = compCount; }
     compCount++;
@@ -532,10 +564,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
   const pushEdge = (u, v, type, cost) => {
     const list = adj[u];
     for (let k = 0; k < list.length; k++) {
-      if (list[k].to === v) {
-        if (cost < list[k].cost) { list[k].type = type; list[k].cost = cost; }
-        return;
-      }
+      if (list[k].to === v) { if (cost < list[k].cost) { list[k].type = type; list[k].cost = cost; } return; }
     }
     list.push({ to: v, type, cost });
   };
@@ -551,7 +580,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       const sm = (a.type === NAV_NODE_TYPE.SLOPE ? 1 : 0) | (b.type === NAV_NODE_TYPE.SLOPE ? 2 : 0);
       if (!bPortal && (!aPortal || dy >= 24)) {
         if (!aPortal && absDx <= maxWalkDx && Math.abs(dy) <= Math.max(24, absDx * 1.15) &&
-            isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, sm) &&
+            isWalkCorridorClear(a.x, a.y, b.x, b.y, geom, sm) &&
             hasContinuousSurfaceSupport(a.x, a.y, b.x, b.y, geom.walkableSpans)) {
           pushEdge(i, j, NAV_EDGE_TYPE.WALK, dist);
           continue;
@@ -563,7 +592,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
           jumpList.push({ to: j, dist, cost: dist * 1.35 + 35 + Math.max(0, -dy) * 0.45, sm });
         }
       }
-      if (dist <= cfg.maxFlyDist && absDx <= cfg.maxFlyHoriz && dy >= -cfg.maxFlyUp && dy <= cfg.maxFlyDown) {
+      if (dist <= cfg.maxFlyDist && absDx <= cfg.maxFlyHoriz && dy >= -cfg.maxFlyUp && dy <= cfg.maxFlyDown && !isFlyDownThroughSolid(a.x, a.y, b.x, b.y, geom)) {
         const flyCost = dist * 1.95 + 115 + Math.max(0, -dy) * 0.55;
         if (bPortal) {
           if (dist < portalDist[3]) {
@@ -630,7 +659,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       const b = nodes[j], dy = b.y - a.y, d = Math.hypot(b.x - a.x, dy);
       if (d > bDist || d >= bestD) continue;
       const sm = (a.type === NAV_NODE_TYPE.SLOPE ? 1 : 0) | (b.type === NAV_NODE_TYPE.SLOPE ? 2 : 0);
-      if (dy >= -bUp && isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, sm)) {
+      if (dy >= -bUp && !isFlyDownThroughSolid(a.x, a.y, b.x, b.y, geom) && !isFlyDownThroughSolid(b.x, b.y, a.x, a.y, geom) && isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, sm)) {
         bestD = d; bestJ = j; mode = 0;
       } else if (allowDogleg && d <= 900) {
         for (let up = 32; up <= 96; up += 64) {
@@ -677,6 +706,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       const e = list[k];
       if (e.type !== NAV_EDGE_TYPE.FLY) continue;
       const a = nodes[u], b = nodes[e.to], d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (isFlyDownThroughSolid(b.x, b.y, a.x, a.y, geom)) continue;
       pushEdge(e.to, u, NAV_EDGE_TYPE.FLY, d * 1.95 + 115 + Math.max(0, b.y - a.y) * 0.55);
     }
   }
@@ -725,35 +755,24 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
 // 5. Graph builder (packed CSR TypedArrays + preallocated search buffers)
 export function buildArenaNavGraph(geometrySnapshot) {
   const tStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  const snap = geometrySnapshot || {}, cfgIn = snap.config || {}, geom = normalizeGeometry(snap);
-  const dense = geom.walkableSpans.length > 50;
+  const snap = geometrySnapshot || {}, cfgIn = snap.config || {}, geom = normalizeGeometry(snap), dense = geom.walkableSpans.length > 50;
   const sampleStep = typeof cfgIn.sampleStep === 'number' ? cfgIn.sampleStep : (dense ? clamp(Math.round(geom.worldWidth / 16), 140, 250) : clamp(Math.round(geom.worldWidth / 21), 120, 190));
   const minNodeDist = typeof cfgIn.minNodeDist === 'number' ? cfgIn.minNodeDist : (dense ? clamp(Math.round(geom.worldWidth / 38), 72, 106) : clamp(Math.round(geom.worldWidth / 52), 66, 78));
-  const portalDedupDist = typeof cfgIn.portalDedupDist === 'number' ? cfgIn.portalDedupDist : (dense ? 112 : 92);
-  const maxAirPortals = typeof cfgIn.maxAirPortals === 'number' ? cfgIn.maxAirPortals : (dense ? 46 : 44);
+  const portalDedupDist = typeof cfgIn.portalDedupDist === 'number' ? cfgIn.portalDedupDist : (dense ? 112 : 92), maxAirPortals = typeof cfgIn.maxAirPortals === 'number' ? cfgIn.maxAirPortals : (dense ? 46 : 44);
   const edgeCfg = { maxFlyUp: typeof cfgIn.maxFlyUp === 'number' ? cfgIn.maxFlyUp : 1180, maxFlyDown: typeof cfgIn.maxFlyDown === 'number' ? cfgIn.maxFlyDown : 700, maxFlyHoriz: typeof cfgIn.maxFlyHoriz === 'number' ? cfgIn.maxFlyHoriz : 920, maxFlyDist: typeof cfgIn.maxFlyDist === 'number' ? cfgIn.maxFlyDist : 1280 };
   const nodes = generateSurfaceNodes(geom, sampleStep, minNodeDist);
   generateAirPortals(nodes, geom, portalDedupDist, maxAirPortals);
-  const { adj, cc } = generateEdges(nodes, geom, sampleStep, edgeCfg);
-  const nodeCount = nodes.length;
-  let totalEdges = 0;
-  for (let i = 0; i < nodeCount; i++) totalEdges += adj[i].length;
-  const nodeX = new Float32Array(nodeCount), nodeY = new Float32Array(nodeCount);
-  const nodeType = new Uint8Array(nodeCount), nodePenalty = new Float32Array(nodeCount);
-  const nodeComponent = new Int32Array(nodeCount), edgeOffset = new Int32Array(nodeCount + 1);
-  const edgeTo = new Int32Array(totalEdges), edgeType = new Uint8Array(totalEdges), edgeCost = new Float32Array(totalEdges);
+  const { adj, cc } = generateEdges(nodes, geom, sampleStep, edgeCfg), nodeCount = nodes.length;
+  let totalEdges = 0; for (let i = 0; i < nodeCount; i++) totalEdges += adj[i].length;
+  const nodeX = new Float32Array(nodeCount), nodeY = new Float32Array(nodeCount), nodeType = new Uint8Array(nodeCount), nodePenalty = new Float32Array(nodeCount);
+  const nodeComponent = new Int32Array(nodeCount), edgeOffset = new Int32Array(nodeCount + 1), edgeTo = new Int32Array(totalEdges), edgeType = new Uint8Array(totalEdges), edgeCost = new Float32Array(totalEdges);
   let walkEdges = 0, dropEdges = 0, jumpEdges = 0, flyEdges = 0, cursor = 0;
   for (let i = 0; i < nodeCount; i++) {
-    nodeX[i] = nodes[i].x; nodeY[i] = nodes[i].y; nodeType[i] = nodes[i].type;
-    nodeComponent[i] = cc.comp[i]; edgeOffset[i] = cursor;
+    nodeX[i] = nodes[i].x; nodeY[i] = nodes[i].y; nodeType[i] = nodes[i].type; nodeComponent[i] = cc.comp[i]; edgeOffset[i] = cursor;
     const list = adj[i];
     for (let k = 0; k < list.length; k++) {
-      const e = list[k];
-      edgeTo[cursor] = e.to; edgeType[cursor] = e.type; edgeCost[cursor] = e.cost;
-      if (e.type === NAV_EDGE_TYPE.WALK) walkEdges++;
-      else if (e.type === NAV_EDGE_TYPE.DROP) dropEdges++;
-      else if (e.type === NAV_EDGE_TYPE.JUMP) jumpEdges++;
-      else flyEdges++;
+      const e = list[k]; edgeTo[cursor] = e.to; edgeType[cursor] = e.type; edgeCost[cursor] = e.cost;
+      if (e.type === NAV_EDGE_TYPE.WALK) walkEdges++; else if (e.type === NAV_EDGE_TYPE.DROP) dropEdges++; else if (e.type === NAV_EDGE_TYPE.JUMP) jumpEdges++; else flyEdges++;
       cursor++;
     }
   }
@@ -764,17 +783,13 @@ export function buildArenaNavGraph(geometrySnapshot) {
     arenaId: geom.arenaId, worldMinX: geom.worldMinX, worldMaxX: geom.worldMaxX, worldWidth: geom.worldWidth,
     worldMinY: geom.worldMinY, worldHeight: geom.worldHeight, minYBound: geom.minYBound, lethalY: geom.lethalY,
     botWidth: geom.botWidth, botHeight: geom.botHeight, halfW: geom.halfW,
-    nodeCount, edgeCount: totalEdges, nodeX, nodeY, nodeType, nodePenalty, nodeComponent,
-    edgeOffset, edgeTo, edgeType, edgeCost,
+    nodeCount, edgeCount: totalEdges, nodeX, nodeY, nodeType, nodePenalty, nodeComponent, edgeOffset, edgeTo, edgeType, edgeCost,
     componentCount: cc.compCount, mainComponentId: cc.mainId, mainComponentSize: cc.mainSize, mainComponentPct,
     buildTimeMs, edgeCounts: { WALK: walkEdges, DROP: dropEdges, JUMP: jumpEdges, FLY: flyEdges }, _geom: geom,
     _search: {
-      stamp: 0, gScore: new Float32Array(nodeCount), fScore: new Float32Array(nodeCount),
-      cameFrom: new Int32Array(nodeCount), cameEdgeType: new Uint8Array(nodeCount),
-      visitedStamp: new Int32Array(nodeCount), closedStamp: new Int32Array(nodeCount),
-      heapStamp: new Int32Array(nodeCount), heapPos: new Int32Array(nodeCount),
-      heapNodes: new Int32Array(nodeCount), heapF: new Float32Array(nodeCount),
-      revBuf: new Int32Array(nodeCount), nearIds: new Int32Array(12), nearScores: new Float32Array(12),
+      stamp: 0, gScore: new Float32Array(nodeCount), fScore: new Float32Array(nodeCount), cameFrom: new Int32Array(nodeCount), cameEdgeType: new Uint8Array(nodeCount),
+      visitedStamp: new Int32Array(nodeCount), closedStamp: new Int32Array(nodeCount), heapStamp: new Int32Array(nodeCount), heapPos: new Int32Array(nodeCount),
+      heapNodes: new Int32Array(nodeCount), heapF: new Float32Array(nodeCount), revBuf: new Int32Array(nodeCount), nearIds: new Int32Array(12), nearScores: new Float32Array(12),
       lastPathMeta: { found: false, nodeCount: 0, totalCost: 0, startNode: -1, goalNode: -1, firstEdgeType: -1, firstEdgeName: 'NONE', nextX: 0, nextY: 0, goalX: 0, goalY: 0, usedHazardFallback: false },
       lastEscapeMeta: { found: false, nodeIndex: -1, x: 0, y: 0, edgeType: -1, edgeName: 'NONE', dist: 0, hopCount: 0 },
       lastStats: { arenaId: geom.arenaId, nodeCount, edgeCount: totalEdges, walkEdges, dropEdges, jumpEdges, flyEdges, componentCount: cc.compCount, mainComponentSize: cc.mainSize, mainComponentPct, buildTimeMs }
@@ -784,53 +799,36 @@ export function buildArenaNavGraph(geometrySnapshot) {
 
 // 6. Zero-allocation binary min-heap & stamp helpers
 function nextSearchStamp(search) {
-  search.stamp++;
-  if (search.stamp >= MAX_STAMP) {
-    search.visitedStamp.fill(0); search.closedStamp.fill(0); search.heapStamp.fill(0);
-    search.stamp = 1;
-  }
+  if (++search.stamp >= MAX_STAMP) { search.visitedStamp.fill(0); search.closedStamp.fill(0); search.heapStamp.fill(0); search.stamp = 1; }
   return search.stamp;
 }
 function heapSiftUp(search, idx) {
-  const heapNodes = search.heapNodes, heapF = search.heapF, heapPos = search.heapPos;
-  const node = heapNodes[idx], fVal = heapF[idx];
+  const heapNodes = search.heapNodes, heapF = search.heapF, heapPos = search.heapPos, node = heapNodes[idx], fVal = heapF[idx];
   while (idx > 0) {
     const parent = (idx - 1) >> 1, pf = heapF[parent];
     if (fVal >= pf) break;
     const pNode = heapNodes[parent];
-    heapNodes[idx] = pNode; heapF[idx] = pf; heapPos[pNode] = idx;
-    idx = parent;
+    heapNodes[idx] = pNode; heapF[idx] = pf; heapPos[pNode] = idx; idx = parent;
   }
   heapNodes[idx] = node; heapF[idx] = fVal; heapPos[node] = idx;
 }
 function heapInsertOrUpdate(search, stamp, node, fVal, size) {
-  if (search.heapStamp[node] === stamp) {
-    const pos = search.heapPos[node];
-    if (fVal < search.heapF[pos]) { search.heapF[pos] = fVal; heapSiftUp(search, pos); }
-    return size;
-  }
-  search.heapNodes[size] = node; search.heapF[size] = fVal;
-  search.heapPos[node] = size; search.heapStamp[node] = stamp;
-  heapSiftUp(search, size);
-  return size + 1;
+  if (search.heapStamp[node] === stamp) { const pos = search.heapPos[node]; if (fVal < search.heapF[pos]) { search.heapF[pos] = fVal; heapSiftUp(search, pos); } return size; }
+  search.heapNodes[size] = node; search.heapF[size] = fVal; search.heapPos[node] = size; search.heapStamp[node] = stamp;
+  heapSiftUp(search, size); return size + 1;
 }
 function heapPop(search, size) {
-  const heapNodes = search.heapNodes, heapF = search.heapF, heapPos = search.heapPos;
-  const top = heapNodes[0];
+  const heapNodes = search.heapNodes, heapF = search.heapF, heapPos = search.heapPos, top = heapNodes[0];
   search.heapStamp[top] = -1;
   const nextSize = size - 1;
   if (nextSize > 0) {
-    const lastNode = heapNodes[nextSize], lastF = heapF[nextSize];
+    const lastNode = heapNodes[nextSize], lastF = heapF[nextSize], half = nextSize >> 1;
     let idx = 0;
-    const half = nextSize >> 1;
     while (idx < half) {
-      let child = (idx << 1) + 1;
-      const right = child + 1;
+      let child = (idx << 1) + 1; const right = child + 1;
       if (right < nextSize && heapF[right] < heapF[child]) child = right;
       if (lastF <= heapF[child]) break;
-      const cNode = heapNodes[child];
-      heapNodes[idx] = cNode; heapF[idx] = heapF[child]; heapPos[cNode] = idx;
-      idx = child;
+      const cNode = heapNodes[child]; heapNodes[idx] = cNode; heapF[idx] = heapF[child]; heapPos[cNode] = idx; idx = child;
     }
     heapNodes[idx] = lastNode; heapF[idx] = lastF; heapPos[lastNode] = idx;
   }
@@ -873,45 +871,40 @@ export function findNearestNavNode(graph, x, y, options = null) {
   const reqComp = (options && typeof options.componentId === 'number') ? options.componentId : -1;
   const nodeX = graph.nodeX, nodeY = graph.nodeY, nodeType = graph.nodeType;
   const nodePenalty = graph.nodePenalty, nodeComponent = graph.nodeComponent, geom = graph._geom;
-  const nearIds = graph._search.nearIds, nearScores = graph._search.nearScores;
-  const K = nearIds.length;
+  const nearIds = graph._search.nearIds, nearScores = graph._search.nearScores, K = nearIds.length;
   let count = 0;
   for (let i = 0, n = graph.nodeCount; i < n; i++) {
-    const isPortal = nodeType[i] === NAV_NODE_TYPE.AIR_PORTAL;
-    if (!allowAirPortals && isPortal) continue;
-    if (reqComp >= 0 && nodeComponent[i] !== reqComp) continue;
-    const pen = nodePenalty[i];
-    if (strictSafe && pen > 0) continue;
-    const dx = nodeX[i] - x, dy = nodeY[i] - y, distSq = dx * dx + dy * dy;
-    if (distSq > maxDistSq) continue;
-    let score = Math.sqrt(distSq);
-    if (preferSurface && isPortal) score += 90;
-    if (avoidHazards && pen > 0) score += pen * 0.6;
+    const isP = nodeType[i] === NAV_NODE_TYPE.AIR_PORTAL, pen = nodePenalty[i];
+    if ((!allowAirPortals && isP) || (reqComp >= 0 && nodeComponent[i] !== reqComp) || (strictSafe && pen > 0)) continue;
+    const dx = nodeX[i] - x, dy = nodeY[i] - y, dSq = dx * dx + dy * dy;
+    if (dSq > maxDistSq) continue;
+    const score = Math.sqrt(dSq) + (preferSurface && isP ? 90 : 0) + (avoidHazards && pen > 0 ? pen * 0.6 : 0);
     if (count < K || score < nearScores[K - 1]) {
       let pos = count < K ? count++ : K - 1;
-      while (pos > 0 && score < nearScores[pos - 1]) {
-        nearIds[pos] = nearIds[pos - 1]; nearScores[pos] = nearScores[pos - 1]; pos--;
-      }
+      while (pos > 0 && score < nearScores[pos - 1]) { nearIds[pos] = nearIds[pos - 1]; nearScores[pos] = nearScores[pos - 1]; pos--; }
       nearIds[pos] = i; nearScores[pos] = score;
     }
   }
   if (count === 0) return -1;
-    if (geom) {
-      for (let k = 0; k < count; k++) if (isCorridorClear(x, y, nodeX[nearIds[k]], nodeY[nearIds[k]], geom)) return nearIds[k];
-      let bestClearId = -1, bestClearScore = Infinity;
-      for (let i = 0, n = graph.nodeCount; i < n; i++) {
-        const isPortal = nodeType[i] === NAV_NODE_TYPE.AIR_PORTAL, pen = nodePenalty[i];
-        if ((!allowAirPortals && isPortal) || (reqComp >= 0 && nodeComponent[i] !== reqComp) || (strictSafe && pen > 0)) continue;
-        const dx = nodeX[i] - x, dy = nodeY[i] - y, distSq = dx * dx + dy * dy;
-        if (distSq > maxDistSq) continue;
-        const score = Math.sqrt(distSq) + (preferSurface && isPortal ? 90 : 0) + (avoidHazards && pen > 0 ? pen * 0.6 : 0);
-        if (score < bestClearScore && isCorridorClear(x, y, nodeX[i], nodeY[i], geom)) { bestClearScore = score; bestClearId = i; }
-      }
-      if (bestClearId >= 0) return bestClearId;
+  if (geom) {
+    for (let k = 0; k < count; k++) if (isCorridorClear(x, y, nodeX[nearIds[k]], nodeY[nearIds[k]], geom)) return nearIds[k];
+    let bestClearId = -1, bestClearScore = Infinity, bestSameSide = -1;
+    for (let i = 0, n = graph.nodeCount; i < n; i++) {
+      const isP = nodeType[i] === NAV_NODE_TYPE.AIR_PORTAL, pen = nodePenalty[i];
+      if ((!allowAirPortals && isP) || (reqComp >= 0 && nodeComponent[i] !== reqComp) || (strictSafe && pen > 0)) continue;
+      const dx = nodeX[i] - x, dy = nodeY[i] - y, dSq = dx * dx + dy * dy;
+      if (dSq > maxDistSq) continue;
+      const score = Math.sqrt(dSq) + (preferSurface && isP ? 90 : 0) + (avoidHazards && pen > 0 ? pen * 0.6 : 0);
+      if (score < bestClearScore && isCorridorClear(x, y, nodeX[i], nodeY[i], geom)) { bestClearScore = score; bestClearId = i; }
     }
+    if (bestClearId >= 0) return bestClearId;
+    for (let k = 0; k < count; k++) if (!isFlyDownThroughSolid(x, y, nodeX[nearIds[k]], nodeY[nearIds[k]], geom)) { bestSameSide = nearIds[k]; break; }
+    if (bestSameSide >= 0) return bestSameSide;
+  }
   return nearIds[0];
 }
 
+const _findNearOpts = { avoidHazards: true };
 export function findNavPath(graph, startX, startY, goalX, goalY, outNodeIndices, maxOutLen, options = null) {
   const search = graph ? graph._search : null;
   if (!graph || !search || graph.nodeCount === 0 || !outNodeIndices || maxOutLen <= 0) {
@@ -928,8 +921,10 @@ export function findNavPath(graph, startX, startY, goalX, goalY, outNodeIndices,
   const avoidHazards = (options && typeof options.avoidHazards === 'boolean') ? options.avoidHazards : true;
   const allowFly = (options && typeof options.allowFly === 'boolean') ? options.allowFly : true;
   const flyCostScale = (options && typeof options.flyCostScale === 'number') ? options.flyCostScale : 1.0;
+  const banCount = (options && options.banCount > 0 && options.banFrom && options.banTo && options.banUntil) ? options.banCount : 0;
+  const banFrom = banCount > 0 ? options.banFrom : null, banTo = banCount > 0 ? options.banTo : null, banUntil = banCount > 0 ? options.banUntil : null, banTick = banCount > 0 ? (options.banTick | 0) : 0;
   const startNode = (options && typeof options.startNode === 'number' && options.startNode >= 0) ? options.startNode : findNearestNavNode(graph, startX, startY, null);
-  const goalNode = (options && typeof options.goalNode === 'number' && options.goalNode >= 0) ? options.goalNode : findNearestNavNode(graph, goalX, goalY, null);
+  const goalNode = (options && typeof options.goalNode === 'number' && options.goalNode >= 0) ? options.goalNode : findNearestNavNode(graph, goalX, goalY, avoidHazards ? _findNearOpts : null);
   if (startNode < 0 || startNode >= graph.nodeCount || goalNode < 0 || goalNode >= graph.nodeCount) return 0;
   meta.startNode = startNode; meta.goalNode = goalNode;
   const nodeX = graph.nodeX, nodeY = graph.nodeY, nodePenalty = graph.nodePenalty;
@@ -963,9 +958,16 @@ export function findNavPath(graph, startX, startY, goalX, goalY, outNodeIndices,
       if (!allowFly && eType === NAV_EDGE_TYPE.FLY) continue;
       const v = edgeTo[eIdx];
       if (closedStamp[v] === stamp) continue;
+      if (banCount > 0) {
+        let banned = false;
+        for (let bi = 0; bi < banCount; bi++) {
+          if (banUntil[bi] > banTick && banTo[bi] === v && (banFrom[bi] === u || banFrom[bi] === -1)) { banned = true; break; }
+        }
+        if (banned) continue;
+      }
       let stepCost = edgeCost[eIdx];
       if (eType === NAV_EDGE_TYPE.FLY && flyCostScale !== 1.0) stepCost *= flyCostScale;
-      if (avoidHazards && nodePenalty[v] > 0) stepCost += nodePenalty[v];
+      if (avoidHazards && nodePenalty[v] > 0) stepCost += nodePenalty[v] * 4;
       const tentativeG = baseG + stepCost;
       if (visitedStamp[v] !== stamp || tentativeG < gScore[v]) {
         visitedStamp[v] = stamp; cameFrom[v] = u; cameEdgeType[v] = eType; gScore[v] = tentativeG;
@@ -1051,43 +1053,28 @@ export function findSafeEscapeNode(graph, botX, botY, minSafeDist = 140, outResu
 
 export function getPatrolTargetNode(graph, botX, botY, botIndex = 0, lastNodeIdx = -1, minDist = 360) {
   if (!graph || graph.nodeCount === 0) return -1;
-  const n = graph.nodeCount;
-  const startNode = findNearestNavNode(graph, botX, botY, null);
+  const n = graph.nodeCount, startNode = findNearestNavNode(graph, botX, botY, null);
   const reqComp = startNode >= 0 ? graph.nodeComponent[startNode] : graph.mainComponentId;
-  const nodeX = graph.nodeX, nodeY = graph.nodeY, nodeType = graph.nodeType;
-  const nodePenalty = graph.nodePenalty, nodeComponent = graph.nodeComponent;
-  const stride = 17 + ((Math.abs(botIndex) * 7) % 13);
-  const offset = Math.abs(botIndex * 31 + (lastNodeIdx >= 0 ? lastNodeIdx * 13 + 11 : 5)) % n;
+  const nodeX = graph.nodeX, nodeY = graph.nodeY, nodeType = graph.nodeType, nodePenalty = graph.nodePenalty, nodeComponent = graph.nodeComponent;
+  const stride = 17 + ((Math.abs(botIndex) * 7) % 13), offset = Math.abs(botIndex * 31 + (lastNodeIdx >= 0 ? lastNodeIdx * 13 + 11 : 5)) % n;
   for (let k = 0; k < n; k++) {
     const idx = (offset + k * stride) % n;
-    if (idx === lastNodeIdx || idx === startNode || nodeComponent[idx] !== reqComp) continue;
-    if (nodeType[idx] === NAV_NODE_TYPE.AIR_PORTAL || nodePenalty[idx] > 0) continue;
+    if (idx === lastNodeIdx || idx === startNode || nodeComponent[idx] !== reqComp || nodeType[idx] === NAV_NODE_TYPE.AIR_PORTAL || nodePenalty[idx] > 0) continue;
     if (Math.hypot(nodeX[idx] - botX, nodeY[idx] - botY) >= minDist) return idx;
   }
   for (let k = 0; k < n; k++) {
     const idx = (offset + k * stride) % n;
-    if (idx === lastNodeIdx || nodeComponent[idx] !== reqComp) continue;
-    if (nodeType[idx] === NAV_NODE_TYPE.AIR_PORTAL || nodePenalty[idx] > 0) continue;
-    return idx;
+    if (idx !== lastNodeIdx && nodeComponent[idx] === reqComp && nodeType[idx] !== NAV_NODE_TYPE.AIR_PORTAL && nodePenalty[idx] === 0) return idx;
   }
-  for (let k = 0; k < n; k++) {
-    const idx = (offset + k) % n;
-    if (nodeComponent[idx] === reqComp && nodePenalty[idx] === 0) return idx;
-  }
+  for (let k = 0; k < n; k++) { const idx = (offset + k) % n; if (nodeComponent[idx] === reqComp && nodePenalty[idx] === 0) return idx; }
   return startNode;
 }
-
 export function getNavGraphStats(graph, outStats = null) {
   if (!graph || !graph._search) return null;
   const d = outStats || graph._search.lastStats;
   d.arenaId = graph.arenaId; d.nodeCount = graph.nodeCount; d.edgeCount = graph.edgeCount;
-  d.walkEdges = graph.edgeCounts.WALK; d.dropEdges = graph.edgeCounts.DROP;
-  d.jumpEdges = graph.edgeCounts.JUMP; d.flyEdges = graph.edgeCounts.FLY;
-  d.componentCount = graph.componentCount; d.mainComponentSize = graph.mainComponentSize;
-  d.mainComponentPct = graph.mainComponentPct; d.buildTimeMs = graph.buildTimeMs;
+  d.walkEdges = graph.edgeCounts.WALK; d.dropEdges = graph.edgeCounts.DROP; d.jumpEdges = graph.edgeCounts.JUMP; d.flyEdges = graph.edgeCounts.FLY;
+  d.componentCount = graph.componentCount; d.mainComponentSize = graph.mainComponentSize; d.mainComponentPct = graph.mainComponentPct; d.buildTimeMs = graph.buildTimeMs;
   return d;
 }
-
-export function getLastPathMeta(graph) {
-  return graph && graph._search ? graph._search.lastPathMeta : null;
-}
+export function getLastPathMeta(graph) { return graph && graph._search ? graph._search.lastPathMeta : null; }

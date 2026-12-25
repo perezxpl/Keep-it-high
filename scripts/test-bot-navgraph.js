@@ -691,6 +691,221 @@ async function run() {
     }
   }
 
+  console.log('\n=== SUITE 7: Arena 2 WALK Headroom, FLY-Down, T-Junction DROP, Corner Overhang & STALL Blacklist ===');
+  {
+    const {
+      NAV_MODE,
+      updateBotNavRunner,
+      invalidateArenaNavGraphCache,
+      resetBotNavState
+    } = await import('../js/botNavRunner.js');
+    const { checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+    const { ensureBotBrainState } = await import('../js/botSensors.js');
+    const { resetBotMobilityState } = await import('../js/botMobility.js');
+    const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
+    const { deathmatchState, DEATHMATCH_PHASES, setDeathmatchMode, DEATHMATCH_MODES } = await import('../js/deathmatch/state.js');
+    const { camera } = await import('../js/camera.js');
+
+    const a2Snap = createArenaSnapshot('ARENA_2');
+    const g2s = buildArenaNavGraph(a2Snap);
+    const geom = g2s._geom;
+    const hw = geom.halfW, bH = geom.botHeight;
+
+    const segHitAABB = (ax, ay, bx, by, minX, minY, maxX, maxY) => {
+      let t0 = 0, t1 = 1;
+      const dx = bx - ax, dy = by - ay;
+      if (Math.abs(dx) <= 1e-8) { if (ax < minX || ax > maxX) return false; }
+      else { let r1 = (minX - ax) / dx, r2 = (maxX - ax) / dx; if (r1 > r2) { const t = r1; r1 = r2; r2 = t; } t0 = Math.max(t0, r1); t1 = Math.min(t1, r2); if (t0 > t1) return false; }
+      if (Math.abs(dy) <= 1e-8) { if (ay < minY || ay > maxY) return false; }
+      else { let r1 = (minY - ay) / dy, r2 = (maxY - ay) / dy; if (r1 > r2) { const t = r1; r1 = r2; r2 = t; } t0 = Math.max(t0, r1); t1 = Math.min(t1, r2); if (t0 > t1) return false; }
+      return t0 <= t1;
+    };
+    const ptInPoly = (px, py, poly) => {
+      let inside = false;
+      for (let i = 0, n = poly.length, j = n - 1; i < n; j = i++) {
+        const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+        if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    const boxHitPoly = (lx, ty, rx, by, p) => {
+      const b = p.bounds;
+      if (rx <= b.minX || lx >= b.maxX || by <= b.minY || ty >= b.maxY) return false;
+      const poly = p.polygon;
+      if (ptInPoly(lx, ty, poly) || ptInPoly(rx, ty, poly) || ptInPoly(lx, by, poly) || ptInPoly(rx, by, poly) || ptInPoly((lx + rx) * 0.5, (ty + by) * 0.5, poly)) return true;
+      for (let i = 0, n = poly.length; i < n; i++) {
+        const a = poly[i], c = poly[(i + 1) % n];
+        if ((a.x > lx && a.x < rx && a.y > ty && a.y < by) || segHitAABB(a.x, a.y, c.x, c.y, lx, ty, rx, by)) return true;
+      }
+      return false;
+    };
+
+    // 7a. Strict Arena 2 audit: 0 illegal WALK (full bodyH headroom), 0 FLY-down-through-solid, 0 blind T-junction DROP
+    let badWalk = 0, badFlyDown = 0, badTJuncDrop = 0;
+    for (let u = 0; u < g2s.nodeCount; u++) {
+      const ax = g2s.nodeX[u], ay = g2s.nodeY[u];
+      for (let e = g2s.edgeOffset[u]; e < g2s.edgeOffset[u + 1]; e++) {
+        const v = g2s.edgeTo[e], et = g2s.edgeType[e];
+        const bx = g2s.nodeX[v], by = g2s.nodeY[v];
+        if (et === NAV_EDGE_TYPE.WALK) {
+          const dist = Math.hypot(bx - ax, by - ay);
+          const steps = Math.max(6, Math.ceil(dist / 6));
+          for (let s = 1; s < steps; s++) {
+            const t = s / steps, cx = ax + (bx - ax) * t, fy = ay + (by - ay) * t;
+            const lx = cx - hw, rx = cx + hw, ty = fy - bH - 1, bodyBy = fy - 16;
+            let hit = false;
+            for (const r of geom.solidRects) { if (lx < r.maxX && rx > r.minX && ty < r.maxY && bodyBy > r.minY) { hit = true; break; } }
+            if (!hit) for (const p of geom.polygons) { if (boxHitPoly(lx, ty, rx, bodyBy, p)) { hit = true; break; } }
+            if (hit) { badWalk++; break; }
+          }
+        } else if (et === NAV_EDGE_TYPE.FLY && by > ay + 24) {
+          for (const r of geom.solidRects) {
+            if (Math.abs(ay - r.minY) <= 12 && ax >= r.minX - 72 && ax <= r.maxX + 72 && bx > r.minX - hw && bx < r.maxX + hw && by > r.maxY - 2) {
+              badFlyDown++; break;
+            }
+          }
+        } else if (et === NAV_EDGE_TYPE.DROP) {
+          const dir = bx >= ax ? 1 : -1;
+          for (let i = 0; i < geom.solidRects.length; i++) {
+            const r = geom.solidRects[i];
+            if (r.w < 40 || r.h > 180 || Math.abs(ay - r.minY) > 12 || ax < r.minX - hw - 10 || ax > r.maxX + hw + 10) continue;
+            const eX = dir < 0 ? r.minX - hw - 4 : r.maxX + hw + 4;
+            const loX = (ax < eX ? ax : eX) - hw + 1, hiX = (ax > eX ? ax : eX) + hw - 1;
+            const hT = r.minY - bH + 4, hB = r.minY - 6, dB = by < r.maxY + 24 ? by : r.maxY + 24;
+            let blocked = eX < geom.worldMinX + hw + 6 || eX > geom.worldMaxX - hw - 6;
+            if (!blocked) {
+              for (let j = 0; j < geom.solidRects.length; j++) {
+                if (j === i) continue;
+                const o = geom.solidRects[j];
+                if ((loX < o.maxX && hiX > o.minX && hT < o.maxY && hB > o.minY) || (eX - hw + 1 < o.maxX && eX + hw - 1 > o.minX && hT < o.maxY && dB > o.minY)) { blocked = true; break; }
+              }
+            }
+            if (!blocked) {
+              for (const p of geom.polygons) {
+                if (boxHitPoly(loX, hT, hiX, hB, p) || boxHitPoly(eX - hw + 1, hT, eX + hw - 1, dB, p)) { blocked = true; break; }
+              }
+            }
+            if (blocked) { badTJuncDrop++; break; }
+          }
+        }
+      }
+    }
+    console.log(`[A2 SUITE 7 AUDIT] illegal WALK=${badWalk} FLY_DOWN_SOLID=${badFlyDown} BLIND_T_DROP=${badTJuncDrop}`);
+    assert.strictEqual(badWalk, 0, `Arena 2 must have 0 low-headroom WALK edges (got ${badWalk})`);
+    assert.strictEqual(badFlyDown, 0, `Arena 2 must have 0 FLY edges piercing downward through solid pipes (got ${badFlyDown})`);
+    assert.strictEqual(badTJuncDrop, 0, `Arena 2 must have 0 blind T-junction DROP edges (got ${badTJuncDrop})`);
+
+    // 7b. Simulation 1: Bot on upper mossy pipe PIPE_01_H1 near portal 162 with goal directly below (564, 673)
+    const setupBot = (idx, x, y, team, facing) => {
+      const b = createBotInstance(idx, true);
+      applyBotClassAndConfig(b, 'STRIKER', team);
+      b.x = x; b.y = y; b.prevX = x; b.prevY = y; b.oldX = x; b.oldY = y;
+      b.vx = 0; b.vy = 0; b.airVx = 0; b.isDead = false; b.isAcidDying = false; b.active = true; b.frozen = false;
+      b.hp = 100; b.maxHp = 100; b.facing = facing; b.onGround = true; b.currentGroundY = y + 72; b.currentPlatform = null;
+      b.isJumping = false; b.isJetpacking = false; b.isRolling = false; b.isTurboFlying = false; b.turboFlightHold = false;
+      b.jetFuel = 144; b.jetMax = 144; b.weaponAmmoState = {}; b._brain = null;
+      resetBotMobilityState(b, ensureBotBrainState(b));
+      return b;
+    };
+    const initDm = () => {
+      setDeathmatchMode(DEATHMATCH_MODES.TDM);
+      deathmatchState.active = true;
+      deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE;
+      deathmatchState.countdownTimer = 0;
+      camera.x = 0; camera.y = 0; camera.zoom = 1; camera.viewWidth = 4000; camera.viewHeight = 2400;
+    };
+
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player); initDm();
+      const b = setupBot(0, 575 - 13, 241 - 72, 'ORANGE', 1);
+      const tgt = setupBot(1, 564 - 13, 673 - 72, 'CYAN', -1);
+      checkPlayerPlatformLanding(b, 2400);
+      let exited = false, maxS = 0, s = 0, ax = b.x, ay = b.y;
+      for (let f = 0; f < 180; f++) {
+        tgt.x = 564 - 13; tgt.y = 673 - 72; tgt.vx = 0; tgt.vy = 0; tgt.hp = 100; tgt.isDead = false;
+        updateBotBrain(null, tgt, 2400, () => {}, b, [tgt, b]);
+        checkPlayerPlatformLanding(b, 2400);
+        if (b.y > 260 || b.x + 13 > 610) exited = true;
+        if (Math.hypot(b.x - ax, b.y - ay) >= 85) { ax = b.x; ay = b.y; s = 0; }
+        else { s++; if (s > maxS) maxS = s; }
+      }
+      console.log(`[7b FLY-DOWN] PIPE_01_H1->below exited=${exited} maxStall=${maxS} final=(${Math.round(b.x)},${Math.round(b.y)})`);
+      assert.strictEqual(exited, true, 'Bot on PIPE_01_H1 must exit open edge instead of bouncing on FLY-down');
+      assert.ok(maxS < 100, `Bot on PIPE_01_H1 stalled too long (maxStall=${maxS})`);
+    }
+
+    // 7c. Simulation 2: Bot on T-junction PIPE_02_H2 (680..960) touching vertical shaft TUNNEL_DW_V1_LEFT (960..976)
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player); initDm();
+      const br = {}; resetBotNavState(br);
+      const stub = { x: 910 - 13, y: 1371 - 72, w: 26, h: 72, onGround: true, isJumping: false, jetFuel: 144, jetMax: 144 };
+      const step = updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: 0 }, { mode: NAV_MODE.PURSUIT, goalX: 900, goalY: 1613, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: 0 });
+      console.log(`[7c T-JUNCTION] PIPE_02_H2 targetX=${Math.round(step.targetX)} edge=${NAV_EDGE_TYPE_NAMES[step.edgeType]}`);
+      assert.ok(step.active && step.targetX < 910, `T-junction bot must route toward open LEFT end (targetX=${step.targetX})`);
+
+      // Also test direct DROP edge exit forcing with bot right next to TUNNEL_DW_V1_LEFT wall
+      const b = setupBot(0, 910 - 13, 1371 - 72, 'ORANGE', 1);
+      const tgt = setupBot(1, 880 - 13, 1613 - 72, 'CYAN', -1);
+      checkPlayerPlatformLanding(b, 2400);
+      let wentLeft = false, maxS = 0, s = 0, ax = b.x, ay = b.y;
+      for (let f = 0; f < 200; f++) {
+        tgt.x = 880 - 13; tgt.y = 1613 - 72; tgt.vx = 0; tgt.vy = 0; tgt.hp = 100; tgt.isDead = false;
+        updateBotBrain(null, tgt, 2400, () => {}, b, [tgt, b]);
+        checkPlayerPlatformLanding(b, 2400);
+        if (b.x + 13 < 680) wentLeft = true;
+        if (Math.hypot(b.x - ax, b.y - ay) >= 85) { ax = b.x; ay = b.y; s = 0; }
+        else { s++; if (s > maxS) maxS = s; }
+      }
+      console.log(`[7c T-JUNCTION SIM] wentOpenLeft=${wentLeft} maxStall=${maxS} final=(${Math.round(b.x)},${Math.round(b.y)})`);
+      assert.strictEqual(wentLeft, true, 'Bot on T-junction PIPE_02_H2 must exit open LEFT side');
+      assert.ok(maxS < 120, `Bot on T-junction PIPE_02_H2 stalled (maxStall=${maxS})`);
+    }
+
+    // 7d. Simulation 3: Bot in bottom-left corner of Arena 2 under overhang with goal above
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player); initDm();
+      const b = setupBot(0, 240 - 13, 2327 - 72, 'ORANGE', -1);
+      const tgt = setupBot(1, 590 - 13, 1880 - 72, 'CYAN', 1);
+      checkPlayerPlatformLanding(b, 2400);
+      let minX = b.x, maxS = 0, s = 0, ax = b.x, ay = b.y;
+      for (let f = 0; f < 220; f++) {
+        tgt.x = 590 - 13; tgt.y = 1880 - 72; tgt.vx = 0; tgt.vy = 0; tgt.hp = 100; tgt.isDead = false;
+        updateBotBrain(null, tgt, 2400, () => {}, b, [tgt, b]);
+        checkPlayerPlatformLanding(b, 2400);
+        if (b.x < minX) minX = b.x;
+        if (Math.hypot(b.x - ax, b.y - ay) >= 85) { ax = b.x; ay = b.y; s = 0; }
+        else { s++; if (s > maxS) maxS = s; }
+      }
+      console.log(`[7d BL CORNER] minX=${Math.round(minX)} maxStall=${maxS} final=(${Math.round(b.x)},${Math.round(b.y)})`);
+      assert.ok(minX >= 14, `Bot must never clip into world left border (minX=${minX})`);
+      assert.ok(maxS < 120, `Bot in bottom-left corner stalled (maxStall=${maxS})`);
+    }
+
+    // 7e. Simulation 4: STALL edge blacklist fuse (zero alloc, bans in <= 120 frames, reroutes A*, clears on reset)
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const br = {}; resetBotNavState(br);
+      assert.ok(br.navBanFrom instanceof Int16Array && br.navBanTo instanceof Int16Array && br.navBanUntil instanceof Int32Array, 'Blacklist must use preallocated TypedArrays');
+      const stub = { x: 2000, y: 2255, w: 26, h: 72, onGround: true, isJumping: false, jetFuel: 144, jetMax: 144 };
+      let bannedFrame = -1, origWp = -1, newWp = -1;
+      for (let f = 0; f < 130; f++) {
+        updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: f }, { mode: NAV_MODE.PURSUIT, goalX: 3400, goalY: 2327, botIndex: 0, frameCounter: f, hasJetpack: true, safeUnderFeet: 0 });
+        if (f === 1) origWp = br.navPathNodes[br.navPathCursor];
+        if (bannedFrame === -1 && br.navBanTo[0] !== -1) bannedFrame = f;
+        if (bannedFrame !== -1 && f > bannedFrame + 2 && br.navPathLen > 0) {
+          const curWp = br.navPathNodes[br.navPathCursor];
+          if (curWp !== origWp) { newWp = curWp; break; }
+        }
+      }
+      console.log(`[7e STALL BLACKLIST] bannedFrame=${bannedFrame} origWp=${origWp} bannedTo=${br.navBanTo[0]} reroutedWp=${newWp}`);
+      assert.ok(bannedFrame > 0 && bannedFrame <= 120, `STALL blacklist must trigger within 120 frames (got ${bannedFrame})`);
+      assert.ok(newWp !== -1 && newWp !== origWp, `A* must reroute around banned edge (orig=${origWp}, new=${newWp})`);
+      resetBotNavState(br);
+      assert.strictEqual(br.navBanTo[0], -1, 'resetBotNavState must clear blacklist');
+      assert.strictEqual(br.navBanUntil[0], 0, 'resetBotNavState must clear blacklist expiry');
+    }
+  }
+
   console.log('\nALL NAVGRAPH TESTS PASSED.');
 }
 

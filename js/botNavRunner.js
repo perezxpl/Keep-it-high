@@ -4,29 +4,11 @@
 // ZERO EMOJIS, zero per-tick allocations.
 // =========================================================================
 
-import {
-  NAV_NODE_TYPE,
-  NAV_EDGE_TYPE,
-  buildArenaNavGraph,
-  resetDynamicPenalties,
-  addHazardPenaltyCircle,
-  addHazardPenaltyBox,
-  findNearestNavNode,
-  findNavPath,
-  findSafeEscapeNode,
-  getPatrolTargetNode
-} from './botNavGraph.js';
+import { NAV_NODE_TYPE, NAV_EDGE_TYPE, buildArenaNavGraph, resetDynamicPenalties, addHazardPenaltyCircle, addHazardPenaltyBox, findNearestNavNode, findNavPath, findSafeEscapeNode, getPatrolTargetNode } from './botNavGraph.js';
 
-export const NAV_MODE = Object.freeze({
-  NONE: 0,
-  PATROL: 1,
-  PURSUIT: 2,
-  FIRE_ESCAPE: 3
-});
-
-const NAV_PATH_CAPACITY = 24;
-const REBUILD_COOLDOWN_FRAMES = 20;
-const MAX_ASTAR_PER_FRAME = 1;
+export const NAV_MODE = Object.freeze({ NONE: 0, PATROL: 1, PURSUIT: 2, FIRE_ESCAPE: 3 });
+const NAV_PATH_CAPACITY = 24, REBUILD_COOLDOWN_FRAMES = 20, MAX_ASTAR_PER_FRAME = 1;
+const NAV_BAN_CAP = 6, STALL_BAN_THRESHOLD = 96, BAN_DURATION_FRAMES = 420;
 
 // Module-level cached arena graph state (zero allocations in tick)
 let _cachedGraph = null;
@@ -86,94 +68,79 @@ function tryConsumeAstarBudget(frameCounter) {
   return true;
 }
 
-// Preallocated scratches
-const _snapshotScratch = {
-  arenaId: '',
-  worldMinX: 0,
-  worldWidth: 4000,
-  worldMinY: 0,
-  worldHeight: 2400,
-  killY: 2700,
-  acidY: undefined,
-  botWidth: 26,
-  botHeight: 72,
-  platforms: null,
-  solidRects: null,
-  polygons: null
-};
-
-const _pathMetaScratch = {
-  found: false,
-  nodeCount: 0,
-  totalCost: 0,
-  startNode: -1,
-  goalNode: -1,
-  firstEdgeType: -1,
-  firstEdgeName: 'NONE',
-  nextX: 0,
-  nextY: 0,
-  goalX: 0,
-  goalY: 0,
-  usedHazardFallback: false
-};
-
-const _pathOptsScratch = {
-  avoidHazards: true,
-  allowFly: true,
-  flyCostScale: 1.0,
-  startNode: -1,
-  goalNode: -1,
-  outMeta: _pathMetaScratch
-};
-
-const _escapeScratch = {
-  found: false,
-  nodeIndex: -1,
-  x: 0,
-  y: 0,
-  edgeType: -1,
-  edgeName: 'NONE',
-  dist: 0,
-  hopCount: 0
-};
-
-const _nearestOptsScratch = {
-  avoidHazards: true,
-  strictSafe: false,
-  maxDist: Infinity,
-  preferSurface: false,
-  allowAirPortals: true,
-  componentId: -1
-};
-
-const _stepResultScratch = {
-  active: false,
-  mode: 0,
-  edgeType: 0,
-  targetX: 0,
-  targetY: 0,
-  goalX: 0,
-  goalY: 0,
-  isPortal: false,
-  wantsJump: false,
-  wantsDrop: false,
-  wantsFly: false,
-  wantsTurbo: false,
-  flyVecX: 0,
-  flyVecY: 0
-};
-
+// Preallocated scratches (zero per-tick allocations)
+const _snapshotScratch = { arenaId: '', worldMinX: 0, worldWidth: 4000, worldMinY: 0, worldHeight: 2400, killY: 2700, acidY: undefined, botWidth: 26, botHeight: 72, platforms: null, solidRects: null, polygons: null };
+const _pathMetaScratch = { found: false, nodeCount: 0, totalCost: 0, startNode: -1, goalNode: -1, firstEdgeType: -1, firstEdgeName: 'NONE', nextX: 0, nextY: 0, goalX: 0, goalY: 0, usedHazardFallback: false };
+const _pathOptsScratch = { avoidHazards: true, allowFly: true, flyCostScale: 1.0, startNode: -1, goalNode: -1, outMeta: _pathMetaScratch, banFrom: null, banTo: null, banUntil: null, banTick: 0, banCount: 0 };
+const _escapeScratch = { found: false, nodeIndex: -1, x: 0, y: 0, edgeType: -1, edgeName: 'NONE', dist: 0, hopCount: 0 };
+const _nearestOptsScratch = { avoidHazards: true, strictSafe: false, maxDist: Infinity, preferSurface: false, allowAirPortals: true, componentId: -1 };
+const _stepResultScratch = { active: false, mode: 0, edgeType: 0, targetX: 0, targetY: 0, goalX: 0, goalY: 0, isPortal: false, wantsJump: false, wantsDrop: false, wantsFly: false, wantsTurbo: false, flyVecX: 0, flyVecY: 0 };
 const _geomOvScratch = { blocked: false, ceilY: -Infinity, minX: 0, maxX: 0, topY: 0, exitX: 0, dir: 0 };
-function isHorizExitClear(geom, fromX, toX, topY, botY) {
-  if (toX < geom.worldMinX + geom.halfW + 6 || toX > geom.worldMaxX - geom.halfW - 6) return false;
-  const loX = fromX < toX ? fromX : toX, hiX = fromX > toX ? fromX : toX;
-  for (let i = 0, rs = geom.solidRects; i < rs.length; i++) {
-    const r = rs[i];
-    if (r.maxX > loX && r.minX < hiX && r.maxY > topY + 8 && r.minY < botY - 8) return false;
+
+function ptInPoly2(px, py, poly, b) {
+  if (px < b.minX || px > b.maxX || py < b.minY || py > b.maxY) return false;
+  let inside = false;
+  for (let i = 0, n = poly.length, j = n - 1; i < n; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)) inside = !inside;
   }
+  return inside;
+}
+function segHitAABB2(ax, ay, bx, by, minX, minY, maxX, maxY) {
+  let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
+  if (Math.abs(dx) <= 1e-8) { if (ax < minX || ax > maxX) return false; }
+  else { let r1 = (minX - ax) / dx, r2 = (maxX - ax) / dx; if (r1 > r2) { const t = r1; r1 = r2; r2 = t; } if (r1 > t0) t0 = r1; if (r2 < t1) t1 = r2; if (t0 > t1) return false; }
+  if (Math.abs(dy) <= 1e-8) { if (ay < minY || ay > maxY) return false; }
+  else { let r1 = (minY - ay) / dy, r2 = (maxY - ay) / dy; if (r1 > r2) { const t = r1; r1 = r2; r2 = t; } if (r1 > t0) t0 = r1; if (r2 < t1) t1 = r2; if (t0 > t1) return false; }
+  return t0 <= t1;
+}
+function aabbHitPoly2(lx, ty, rx, by, p) {
+  const b = p.bounds; if (rx <= b.minX || lx >= b.maxX || by <= b.minY || ty >= b.maxY) return false;
+  const poly = p.polygon;
+  if (ptInPoly2(lx, ty, poly, b) || ptInPoly2(rx, ty, poly, b) || ptInPoly2(lx, by, poly, b) || ptInPoly2(rx, by, poly, b) || ptInPoly2((lx + rx) * 0.5, (ty + by) * 0.5, poly, b)) return true;
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const a = poly[i], c = poly[(i + 1) % n];
+    if ((a.x > lx && a.x < rx && a.y > ty && a.y < by) || segHitAABB2(a.x, a.y, c.x, c.y, lx, ty, rx, by)) return true;
+  }
+  return false;
+}
+function boxClearOfGeom(geom, lx, ty, rx, by, ignoreRect) {
+  const rs = geom.solidRects, ps = geom.polygons;
+  for (let i = 0; i < rs.length; i++) {
+    const r = rs[i];
+    if (r !== ignoreRect && rx > r.minX && lx < r.maxX && by > r.minY && ty < r.maxY) return false;
+  }
+  for (let i = 0; i < ps.length; i++) if (aabbHitPoly2(lx, ty, rx, by, ps[i])) return false;
   return true;
 }
-function probeGeomOverhead(geom, cx, headY, halfW, goalY, wpX) {
+function isHorizExitClear(geom, fromX, toX, topY, botY, ignoreRect = null) {
+  if (toX < geom.worldMinX + geom.halfW + 6 || toX > geom.worldMaxX - geom.halfW - 6) return false;
+  const hw = geom.halfW - 1, loX = (fromX < toX ? fromX : toX) - hw, hiX = (fromX > toX ? fromX : toX) + hw;
+  return boxClearOfGeom(geom, loX, topY + 6, hiX, botY - 6, ignoreRect);
+}
+function isVerticalClimbOpen(geom, cx, feetY, halfW, targetTopY) {
+  const topY = targetTopY < feetY - 120 ? targetTopY : feetY - 120;
+  return boxClearOfGeom(geom, cx - halfW + 1, topY, cx + halfW - 1, feetY - 14, null);
+}
+function isSolidFloorBlockingDown(geom, cx, feetY, halfW, wpX, wpY) {
+  if (!geom || wpY <= feetY + 24) return null;
+  const rs = geom.solidRects;
+  for (let i = 0; i < rs.length; i++) {
+    const r = rs[i];
+    if (r.w < 40 || r.h > 180) continue;
+    if (cx >= r.minX - halfW && cx <= r.maxX + halfW && Math.abs(feetY - r.minY) <= 14 && wpY > r.maxY - 2 && wpX > r.minX - halfW && wpX < r.maxX + halfW) return r;
+  }
+  return null;
+}
+function isDropExitSideOpen(geom, cx, r, sideDir, halfW) {
+  const exitX = sideDir < 0 ? r.minX - halfW - 24 : r.maxX + halfW + 24;
+  if (exitX < geom.worldMinX + halfW + 6 || exitX > geom.worldMaxX - halfW - 6) return false;
+  const hTop = r.minY - geom.botHeight + 4, hBot = r.minY - 4;
+  const loX = (cx < exitX ? cx : exitX) - halfW + 1, hiX = (cx > exitX ? cx : exitX) + halfW - 1;
+  if (!boxClearOfGeom(geom, loX, hTop, hiX, hBot, r)) return false;
+  return boxClearOfGeom(geom, exitX - halfW + 1, hTop, exitX + halfW - 1, r.maxY + 24, r);
+}
+function probeGeomOverhead(geom, cx, headY, halfW, goalY, wpX, brain) {
   const o = _geomOvScratch; o.blocked = false; o.ceilY = -Infinity; o.dir = 0; o.exitX = cx;
   if (!geom || goalY >= headY - 24) return o;
   const topLim = Math.max(headY - 260, goalY - 12), rs = geom.solidRects, ps = geom.polygons;
@@ -192,32 +159,47 @@ function probeGeomOverhead(geom, cx, headY, halfW, goalY, wpX) {
       if (cx + halfW - 1 < eMinX || cx - halfW + 1 > eMaxX) continue;
       const dx = c.x - a.x, t = Math.abs(dx) <= 1e-5 ? 0.5 : (cx < eMinX ? 0 : (cx > eMaxX ? 1 : (cx - a.x) / dx));
       const ey = a.y + (c.y - a.y) * (t < 0 ? 0 : (t > 1 ? 1 : t));
-      if (ey < pMinY) pMinY = ey;
-      if (ey > pCeil) pCeil = ey;
+      if (ey < pMinY) pMinY = ey; if (ey > pCeil) pCeil = ey;
     }
     if (pMinY < headY - 4 && pCeil <= headY + 14 && pCeil >= topLim && pCeil > o.ceilY) {
       o.blocked = true; o.ceilY = pCeil; o.minX = b.minX; o.maxX = b.maxX; o.topY = b.minY;
     }
   }
   if (!o.blocked || headY - o.ceilY >= 115) { o.blocked = false; return o; }
+  const minBX = geom.worldMinX + halfW + 12, maxBX = geom.worldMaxX - halfW - 12;
   const lX = o.minX - halfW - 22, rX = o.maxX + halfW + 22, botY = headY + geom.botHeight;
-  const lOk = isHorizExitClear(geom, cx, lX, headY, botY), rOk = isHorizExitClear(geom, cx, rX, headY, botY);
-  const dL = Math.abs(cx - lX), dR = Math.abs(rX - cx);
-  o.dir = (lOk && !rOk) ? -1 : ((rOk && !lOk) ? 1 : (Math.abs(dL - dR) < 56 ? (wpX < cx ? -1 : 1) : (dL <= dR ? -1 : 1)));
-  o.exitX = o.dir < 0 ? lX : rX;
+  const lOk = lX >= minBX && isHorizExitClear(geom, cx, lX, headY, botY);
+  const rOk = rX <= maxBX && isHorizExitClear(geom, cx, rX, headY, botY);
+  const lUp = lOk && isVerticalClimbOpen(geom, lX, botY, halfW, o.topY);
+  const rUp = rOk && isVerticalClimbOpen(geom, rX, botY, halfW, o.topY);
+  const dL = Math.abs(cx - lX), dR = Math.abs(rX - cx), hDir = (brain && brain.navOvTimer > 0) ? brain.navOvDir : 0;
+  if (lUp && !rUp) o.dir = -1;
+  else if (rUp && !lUp) o.dir = 1;
+  else if (lOk && !rOk) o.dir = -1;
+  else if (rOk && !lOk) o.dir = 1;
+  else if (hDir !== 0 && ((hDir < 0 && lOk) || (hDir > 0 && rOk))) o.dir = hDir;
+  else if (!lOk && !rOk) o.dir = cx < (geom.worldMinX + geom.worldMaxX) * 0.5 ? 1 : -1;
+  else o.dir = Math.abs(dL - dR) < 56 ? (wpX < cx ? -1 : 1) : (dL <= dR ? -1 : 1);
+  const rawX = o.dir < 0 ? lX : rX;
+  o.exitX = rawX < minBX ? minBX : (rawX > maxBX ? maxBX : rawX);
   return o;
 }
-function findSolidPlatformExitX(geom, cx, feetY, halfW, wpX) {
+function findSolidPlatformExitX(geom, cx, feetY, halfW, wpX, brain) {
   if (!geom) return cx;
   const rs = geom.solidRects;
   for (let i = 0; i < rs.length; i++) {
     const r = rs[i];
-    if (cx >= r.minX - halfW && cx <= r.maxX + halfW && Math.abs(feetY - r.minY) <= 10) {
-      const lX = r.minX - halfW - 28, rX = r.maxX + halfW + 28;
-      const lOk = lX >= geom.worldMinX + halfW + 6, rOk = rX <= geom.worldMaxX - halfW - 6;
-      const dL = Math.abs(cx - lX), dR = Math.abs(rX - cx);
-      return (lOk && !rOk) ? lX : ((rOk && !lOk) ? rX : (Math.abs(dL - dR) < 56 ? (wpX < cx ? lX : rX) : (dL <= dR ? lX : rX)));
-    }
+    if (cx < r.minX - halfW || cx > r.maxX + halfW || Math.abs(feetY - r.minY) > 12 || r.w < 40 || r.h > 180) continue;
+    const lX = r.minX - halfW - 24, rX = r.maxX + halfW + 24;
+    const lOk = isDropExitSideOpen(geom, cx, r, -1, halfW), rOk = isDropExitSideOpen(geom, cx, r, 1, halfW);
+    if (!lOk && !rOk) return cx;
+    let dir = 0;
+    if (lOk && !rOk) dir = -1;
+    else if (rOk && !lOk) dir = 1;
+    else if (brain && brain.navDropExitRectMinX === r.minX && brain.navDropExitDir !== 0) dir = brain.navDropExitDir;
+    else { const dL = Math.abs(cx - lX), dR = Math.abs(rX - cx); dir = Math.abs(dL - dR) < 56 ? (wpX < cx ? -1 : 1) : (dL <= dR ? -1 : 1); }
+    if (brain) { brain.navDropExitDir = dir; brain.navDropExitRectMinX = r.minX; }
+    return dir < 0 ? lX : rX;
   }
   return cx;
 }
@@ -232,27 +214,46 @@ export function ensureBotNavState(brain) {
   if (!brain) return null;
   if (!brain.navInitialized) {
     brain.navInitialized = true; brain.navPathNodes = new Int32Array(NAV_PATH_CAPACITY);
+    brain.navBanFrom = new Int16Array(NAV_BAN_CAP); brain.navBanFrom.fill(-1);
+    brain.navBanTo = new Int16Array(NAV_BAN_CAP); brain.navBanTo.fill(-1);
+    brain.navBanUntil = new Int32Array(NAV_BAN_CAP); brain.navBanCursor = 0;
     brain.navPathLen = 0; brain.navPathCursor = 0; brain.navGoalX = 0; brain.navGoalY = 0; brain.navRepathTimer = 0;
     brain.navActive = false; brain.navMode = 0; brain.navEdgeType = 0; brain.navWaypointX = 0; brain.navWaypointY = 0;
     brain.navWaypointIsPortal = false; brain.navWaypointStuckFrames = 0; brain.navWaypointBestDist = Infinity;
+    brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
     brain.navPatrolNode = -1; brain.navPatrolStallFrames = 0; brain.navPatrolBestDist = Infinity; brain.navBorderPinFrames = 0;
     brain.navFuelRest = false; brain.navWantsFly = false; brain.navWantsJump = false; brain.navWantsDrop = false; brain.navWantsTurbo = false;
     brain.navFlyVecX = 0; brain.navFlyVecY = 0; brain.navLastGraphVersion = -1;
     brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
+    brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
   }
   return brain;
 }
-
 export function resetBotNavState(brain) {
   if (!brain) return;
   if (!brain.navInitialized) { ensureBotNavState(brain); return; }
+  brain.navBanFrom.fill(-1); brain.navBanTo.fill(-1); brain.navBanUntil.fill(0); brain.navBanCursor = 0;
   brain.navPathLen = 0; brain.navPathCursor = 0; brain.navGoalX = 0; brain.navGoalY = 0; brain.navRepathTimer = 0;
   brain.navActive = false; brain.navMode = 0; brain.navEdgeType = 0; brain.navWaypointX = 0; brain.navWaypointY = 0;
   brain.navWaypointIsPortal = false; brain.navWaypointStuckFrames = 0; brain.navWaypointBestDist = Infinity;
+  brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
   brain.navPatrolNode = -1; brain.navPatrolStallFrames = 0; brain.navPatrolBestDist = Infinity; brain.navBorderPinFrames = 0;
   brain.navFuelRest = false; brain.navWantsFly = false; brain.navWantsJump = false; brain.navWantsDrop = false; brain.navWantsTurbo = false;
   brain.navFlyVecX = 0; brain.navFlyVecY = 0;
   brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
+  brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
+}
+function banNavEdge(brain, fromNode, toNode, frameCounter) {
+  const c = brain.navBanCursor % NAV_BAN_CAP;
+  brain.navBanFrom[c] = fromNode === toNode ? -1 : fromNode;
+  brain.navBanTo[c] = toNode;
+  brain.navBanUntil[c] = (frameCounter | 0) + BAN_DURATION_FRAMES;
+  brain.navBanCursor = (c + 1) % NAV_BAN_CAP;
+}
+function countActiveBans(brain, frameCounter) {
+  const until = brain.navBanUntil; let cnt = 0;
+  for (let i = 0; i < NAV_BAN_CAP; i++) if (until[i] > frameCounter) cnt++;
+  return cnt;
 }
 
 export function invalidateArenaNavGraphCache() {
@@ -530,26 +531,26 @@ function findEdgeTypeBetween(graph, u, v) {
   return NAV_EDGE_TYPE.WALK;
 }
 
-function computePath(graph, brain, botCenterX, botBottomY, goalX, goalY, goalNode, allowFly) {
-  _pathOptsScratch.avoidHazards = true;
-  _pathOptsScratch.allowFly = !!allowFly;
-  _pathOptsScratch.flyCostScale = 1.0;
-  _pathOptsScratch.startNode = -1;
-  _pathOptsScratch.goalNode = goalNode;
-  _pathOptsScratch.outMeta = _pathMetaScratch;
-
-  const len = findNavPath(graph, botCenterX, botBottomY, goalX, goalY, brain.navPathNodes, NAV_PATH_CAPACITY, _pathOptsScratch);
-  if (len <= 0 || !_pathMetaScratch.found) {
-    brain.navPathLen = 0;
-    brain.navPathCursor = 0;
-    return false;
+function computePath(graph, brain, botCenterX, botBottomY, goalX, goalY, goalNode, allowFly, frameCounter) {
+  const prevCur = brain.navPathCursor < brain.navPathLen ? brain.navPathCursor : -1;
+  const prevWp = prevCur >= 0 ? brain.navPathNodes[prevCur] : -1;
+  const prevFrom = prevCur > 0 ? brain.navPathNodes[prevCur - 1] : prevWp;
+  const hasBans = countActiveBans(brain, frameCounter) > 0;
+  _pathOptsScratch.avoidHazards = true; _pathOptsScratch.allowFly = !!allowFly; _pathOptsScratch.flyCostScale = 1.0;
+  _pathOptsScratch.startNode = -1; _pathOptsScratch.goalNode = goalNode; _pathOptsScratch.outMeta = _pathMetaScratch;
+  _pathOptsScratch.banFrom = hasBans ? brain.navBanFrom : null; _pathOptsScratch.banTo = hasBans ? brain.navBanTo : null;
+  _pathOptsScratch.banUntil = hasBans ? brain.navBanUntil : null; _pathOptsScratch.banTick = frameCounter | 0; _pathOptsScratch.banCount = hasBans ? NAV_BAN_CAP : 0;
+  let len = findNavPath(graph, botCenterX, botBottomY, goalX, goalY, brain.navPathNodes, NAV_PATH_CAPACITY, _pathOptsScratch);
+  if ((len <= 0 || !_pathMetaScratch.found) && hasBans && brain.navMode !== NAV_MODE.PATROL) {
+    _pathOptsScratch.banCount = 0;
+    len = findNavPath(graph, botCenterX, botBottomY, goalX, goalY, brain.navPathNodes, NAV_PATH_CAPACITY, _pathOptsScratch);
   }
-  brain.navPathLen = len;
-  brain.navPathCursor = len >= 2 ? 1 : 0;
-  brain.navGoalX = _pathMetaScratch.goalX;
-  brain.navGoalY = _pathMetaScratch.goalY;
-  brain.navWaypointBestDist = Infinity;
-  brain.navWaypointStuckFrames = 0;
+  if (len <= 0 || !_pathMetaScratch.found) { brain.navPathLen = 0; brain.navPathCursor = 0; return false; }
+  if (brain.navMode === NAV_MODE.PATROL && _pathMetaScratch.usedHazardFallback) { brain.navPathLen = 0; brain.navPathCursor = 0; return false; }
+  const nextCur = len >= 2 ? 1 : 0, nextWp = brain.navPathNodes[nextCur], nextFrom = nextCur > 0 ? brain.navPathNodes[nextCur - 1] : nextWp;
+  const sameEdge = (prevWp === nextWp && prevFrom === nextFrom);
+  brain.navPathLen = len; brain.navPathCursor = nextCur; brain.navGoalX = _pathMetaScratch.goalX; brain.navGoalY = _pathMetaScratch.goalY;
+  if (!sameEdge) { brain.navWaypointBestDist = Infinity; brain.navWaypointStuckFrames = 0; }
   return true;
 }
 
@@ -622,68 +623,43 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   if (mode === NAV_MODE.FIRE_ESCAPE) {
     const curGoalIdx = pathOk ? brain.navPathNodes[brain.navPathLen - 1] : -1;
     const goalBad = curGoalIdx < 0 || curGoalIdx >= graph.nodeCount || nodePenalty[curGoalIdx] > 0;
-    const needRepath = !pathOk || goalBad || brain.navRepathTimer <= 0 || brain.navWaypointStuckFrames > 30;
-    if (needRepath) {
+    if (!pathOk || goalBad || brain.navRepathTimer <= 0 || brain.navWaypointStuckFrames > 30) {
       if (tryConsumeAstarBudget(frameCounter)) {
         const esc = findSafeEscapeNode(graph, botCenterX, botBottomY, 150, _escapeScratch);
-        if (esc && esc.found && esc.nodeIndex >= 0) {
-          pathOk = computePath(graph, brain, botCenterX, botBottomY, esc.x, esc.y, esc.nodeIndex, hasJetpack);
-          brain.navRepathTimer = 14 + (Math.abs(botIndex) % 4);
-        } else {
-          return deactivateNav(brain);
-        }
-      } else {
-        // Deferred to next frame (strict <= 1 A* per frame budget)
-        deferredByBudget = true;
-        brain.navRepathTimer = 0;
-      }
+        if (esc && esc.found && esc.nodeIndex >= 0) { pathOk = computePath(graph, brain, botCenterX, botBottomY, esc.x, esc.y, esc.nodeIndex, hasJetpack, frameCounter); brain.navRepathTimer = 14 + (Math.abs(botIndex) % 4); }
+        else return deactivateNav(brain);
+      } else { deferredByBudget = true; brain.navRepathTimer = 0; }
     }
   } else if (mode === NAV_MODE.PATROL) {
     let pIdx = brain.navPatrolNode;
     let needNewPatrol = (pIdx < 0 || pIdx >= graph.nodeCount || nodePenalty[pIdx] > 0);
     if (!needNewPatrol) {
       const pDist = Math.hypot(nodeX[pIdx] - botCenterX, nodeY[pIdx] - botBottomY);
-      if (pDist < 65) {
-        needNewPatrol = true;
-      } else if (pDist < brain.navPatrolBestDist - 22) {
-        brain.navPatrolBestDist = pDist;
-        brain.navPatrolStallFrames = 0;
-      } else {
-        brain.navPatrolStallFrames++;
-        if (brain.navPatrolStallFrames >= 100) needNewPatrol = true;
-      }
+      if (pDist < 65) needNewPatrol = true;
+      else if (pDist < brain.navPatrolBestDist - 22) { brain.navPatrolBestDist = pDist; brain.navPatrolStallFrames = 0; }
+      else if (++brain.navPatrolStallFrames >= 100) needNewPatrol = true;
     }
     if (needNewPatrol) {
       pIdx = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, brain.navPatrolNode, 380);
-      brain.navPatrolNode = pIdx;
-      brain.navPatrolStallFrames = 0;
+      brain.navPatrolNode = pIdx; brain.navPatrolStallFrames = 0;
       brain.navPatrolBestDist = pIdx >= 0 ? Math.hypot(nodeX[pIdx] - botCenterX, nodeY[pIdx] - botBottomY) : Infinity;
-      brain.navRepathTimer = 0;
-      pathOk = false;
+      brain.navRepathTimer = 0; brain.navEdgeStallFrames = 0; pathOk = false;
     }
     if (pIdx >= 0 && (!pathOk || brain.navRepathTimer <= 0 || brain.navWaypointStuckFrames > 55)) {
       if (tryConsumeAstarBudget(frameCounter)) {
-        pathOk = computePath(graph, brain, botCenterX, botBottomY, nodeX[pIdx], nodeY[pIdx], pIdx, hasJetpack);
-        brain.navRepathTimer = 26 + (Math.abs(botIndex) % 5) * 3;
-      } else {
-        deferredByBudget = true;
-        brain.navRepathTimer = 0;
-      }
+        pathOk = computePath(graph, brain, botCenterX, botBottomY, nodeX[pIdx], nodeY[pIdx], pIdx, hasJetpack, frameCounter);
+        if (!pathOk) { brain.navPatrolNode = -1; brain.navRepathTimer = 0; }
+        else brain.navRepathTimer = 26 + (Math.abs(botIndex) % 5) * 3;
+      } else { deferredByBudget = true; brain.navRepathTimer = 0; }
     }
   } else {
-    // NAV_MODE.PURSUIT
-    const gX = intent.goalX;
-    const gY = intent.goalY;
-    const goalShift = Math.hypot(gX - brain.navGoalX, gY - brain.navGoalY);
-    const needRepath = !pathOk || brain.navRepathTimer <= 0 || goalShift > 140 || brain.navWaypointStuckFrames > 55;
-    if (needRepath) {
+    const gX = intent.goalX, gY = intent.goalY, goalShift = Math.hypot(gX - brain.navGoalX, gY - brain.navGoalY);
+    if (goalShift > 140) brain.navEdgeStallFrames = 0;
+    if (!pathOk || brain.navRepathTimer <= 0 || goalShift > 140 || brain.navWaypointStuckFrames > 55) {
       if (tryConsumeAstarBudget(frameCounter)) {
-        pathOk = computePath(graph, brain, botCenterX, botBottomY, gX, gY, -1, hasJetpack);
+        pathOk = computePath(graph, brain, botCenterX, botBottomY, gX, gY, -1, hasJetpack, frameCounter);
         brain.navRepathTimer = 22 + (Math.abs(botIndex) % 5) * 2;
-      } else {
-        deferredByBudget = true;
-        brain.navRepathTimer = 0;
-      }
+      } else { deferredByBudget = true; brain.navRepathTimer = 0; }
     }
   }
 
@@ -701,40 +677,39 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
     return deactivateNav(brain);
   }
 
-  // Advance cursor through reached waypoints
+  const isAirborneInit = !botTarget.onGround || !!botTarget.isJumping;
+  // Advance cursor through reached waypoints (never skip portal over solid floor blocking downward next node)
   while (brain.navPathCursor < brain.navPathLen) {
     const wpNode = brain.navPathNodes[brain.navPathCursor];
-    const wx = nodeX[wpNode];
-    const wy = nodeY[wpNode];
-    const isP = nodeType[wpNode] === NAV_NODE_TYPE.AIR_PORTAL;
-    const dx = wx - botCenterX;
-    const dy = wy - botBottomY;
-    const dist = Math.hypot(dx, dy);
-    const reached = isP ? (dist < 72) : (Math.abs(dx) < 48 && Math.abs(dy) < 62);
+    const wx = nodeX[wpNode], wy = nodeY[wpNode], isP = nodeType[wpNode] === NAV_NODE_TYPE.AIR_PORTAL;
+    const dx = wx - botCenterX, dy = wy - botBottomY, dist = Math.hypot(dx, dy);
+    let reached = isP ? (dist < 72) : (Math.abs(dx) < 48 && Math.abs(dy) < 62);
+    if (reached && isP && !isAirborneInit && brain.navPathCursor + 1 < brain.navPathLen) {
+      const nextN = brain.navPathNodes[brain.navPathCursor + 1];
+      if (isSolidFloorBlockingDown(graph._geom, botCenterX, botBottomY, graph.halfW, nodeX[nextN], nodeY[nextN])) reached = dist < 24;
+    }
     if (reached && brain.navPathCursor + 1 < brain.navPathLen) {
-      brain.navPathCursor++;
-      brain.navWaypointBestDist = Infinity;
-      brain.navWaypointStuckFrames = 0;
-      continue;
+      brain.navPathCursor++; brain.navWaypointBestDist = Infinity; brain.navWaypointStuckFrames = 0; brain.navEdgeStallFrames = 0; continue;
     }
     break;
   }
 
   const cursor = brain.navPathCursor < brain.navPathLen ? brain.navPathCursor : (brain.navPathLen - 1);
-  const wpNode = brain.navPathNodes[cursor];
-  const prevNode = cursor > 0 ? brain.navPathNodes[cursor - 1] : wpNode;
-  const wpX = nodeX[wpNode];
-  const wpY = nodeY[wpNode];
-  const isPortal = nodeType[wpNode] === NAV_NODE_TYPE.AIR_PORTAL;
-  const dx = wpX - botCenterX;
-  const dy = wpY - botBottomY;
-  const dist = Math.hypot(dx, dy);
+  const wpNode = brain.navPathNodes[cursor], prevNode = cursor > 0 ? brain.navPathNodes[cursor - 1] : wpNode;
+  if (mode === NAV_MODE.PATROL && nodePenalty[wpNode] > 0) { brain.navPatrolNode = -1; brain.navPathLen = 0; brain.navRepathTimer = 0; return deactivateNav(brain); }
+  const wpX = nodeX[wpNode], wpY = nodeY[wpNode], isPortal = nodeType[wpNode] === NAV_NODE_TYPE.AIR_PORTAL;
+  const dx = wpX - botCenterX, dy = wpY - botBottomY, dist = Math.hypot(dx, dy);
 
-  if (dist < brain.navWaypointBestDist - 12) {
-    brain.navWaypointBestDist = dist;
-    brain.navWaypointStuckFrames = 0;
-  } else {
-    brain.navWaypointStuckFrames++;
+  if (dist < brain.navWaypointBestDist - 12) { brain.navWaypointBestDist = dist; brain.navWaypointStuckFrames = 0; }
+  else brain.navWaypointStuckFrames++;
+  if (brain.navEdgeStallFrom !== prevNode || brain.navEdgeStallTo !== wpNode) {
+    brain.navEdgeStallFrom = prevNode; brain.navEdgeStallTo = wpNode; brain.navEdgeStallBestDist = dist; brain.navEdgeStallFrames = 0;
+  } else if (dist < brain.navEdgeStallBestDist - 12) { brain.navEdgeStallBestDist = dist; brain.navEdgeStallFrames = 0; }
+  else if (++brain.navEdgeStallFrames >= STALL_BAN_THRESHOLD) {
+    banNavEdge(brain, prevNode, wpNode, frameCounter);
+    brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
+    brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0; brain.navWaypointStuckFrames = 0;
+    if (mode === NAV_MODE.PATROL && wpNode === brain.navPatrolNode) brain.navPatrolNode = -1;
   }
 
   let edgeType = cursor > 0 ? findEdgeTypeBetween(graph, prevNode, wpNode) : NAV_EDGE_TYPE.WALK;
@@ -762,37 +737,44 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   let flyVecY = 0;
 
   if (edgeType === NAV_EDGE_TYPE.DROP) {
-    wantsDrop = true;
-    targetY = (brain.navPathLen === 1 ? intent.goalY : wpY) - botH + 30;
-    if (!isAirborne && !intent.onOneWay && nodeType[prevNode] !== NAV_NODE_TYPE.ONE_WAY && Math.abs(dx) <= 44) {
-      const eX = findSolidPlatformExitX(graph._geom, botCenterX, botBottomY, graph.halfW, wpX);
+    wantsDrop = true; targetY = (brain.navPathLen === 1 ? intent.goalY : wpY) - botH + 30;
+    if (!isAirborne && !intent.onOneWay && nodeType[prevNode] !== NAV_NODE_TYPE.ONE_WAY && (Math.abs(dx) <= 48 || isSolidFloorBlockingDown(graph._geom, botCenterX, botBottomY, graph.halfW, wpX, wpY))) {
+      const eX = findSolidPlatformExitX(graph._geom, botCenterX, botBottomY, graph.halfW, wpX, brain);
       if (Math.abs(eX - botCenterX) > 4) { targetX = eX; brain.navRepathTimer = 0; }
     }
   } else if (edgeType === NAV_EDGE_TYPE.JUMP) {
-    const ovJ = (dy < -30 && !brain.navFuelRest) ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, wpY - botH, wpX) : null;
+    const ovJ = (dy < -30 && !brain.navFuelRest) ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, wpY - botH, wpX, brain) : null;
     if (ovJ && ovJ.blocked) { targetX = ovJ.exitX; targetY = botTarget.y; }
     else {
       wantsJump = !isAirborne && dy <= 24 && (Math.abs(dx) < 260 || dy < -28);
       wantsFly = isAirborne && botBottomY > wpY + 12 && (botTarget.vy || 0) > -1.2 && fuelRatio > 0.18 && !brain.navFuelRest;
     }
   } else if (edgeType === NAV_EDGE_TYPE.FLY && !brain.navFuelRest && hasJetpack) {
-    const ov = mode !== NAV_MODE.FIRE_ESCAPE ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, wpY - botH, wpX) : null;
-    if (ov && ov.blocked) {
-      brain.navOvTimer = 36; brain.navOvDir = ov.dir; brain.navOvExitX = ov.exitX;
-      brain.navOvMinX = ov.minX; brain.navOvMaxX = ov.maxX; brain.navOvTopY = ov.topY;
-      targetX = ov.exitX; targetY = botTarget.y; wantsJump = false; wantsFly = isAirborne; wantsTurbo = false;
-      flyVecX = ov.exitX - botCenterX; flyVecY = 1;
-    } else if (mode !== NAV_MODE.FIRE_ESCAPE && (brain.navOvTimer || 0) > 0 && isAirborne && botBottomY > brain.navOvTopY + 8 && wpY < botBottomY - 24 && (brain.navOvDir < 0 ? wpX > brain.navOvMinX - 8 : wpX < brain.navOvMaxX + 8)) {
-      brain.navOvTimer--;
-      targetX = brain.navOvExitX; wantsJump = false; wantsFly = true; wantsTurbo = false;
-      flyVecX = (brain.navOvExitX - botCenterX) * 0.35; flyVecY = -180;
+    const floorBlock = (dy > 24) ? isSolidFloorBlockingDown(graph._geom, botCenterX, botBottomY, graph.halfW, wpX, wpY) : null;
+    if (floorBlock) {
+      const eX = findSolidPlatformExitX(graph._geom, botCenterX, botBottomY, graph.halfW, wpX, brain);
+      wantsDrop = true; wantsJump = false; wantsFly = false; wantsTurbo = false;
+      targetX = Math.abs(eX - botCenterX) > 4 ? eX : (wpX < botCenterX ? floorBlock.minX - graph.halfW - 24 : floorBlock.maxX + graph.halfW + 24);
+      targetY = wpY - botH + 30;
     } else {
-      if ((brain.navOvTimer || 0) > 0) brain.navOvTimer--;
-      wantsJump = !isAirborne; wantsFly = isAirborne;
-      const isTurbo = !!botTarget.isTurboFlying;
-      wantsTurbo = isAirborne && (dist > 150 || dy < -140 || mode === NAV_MODE.FIRE_ESCAPE) && fuelRatio >= (isTurbo ? 0.12 : 0.24);
-      flyVecX = Math.abs(dx) < 30 && dy < -60 ? dx * 0.35 : dx;
-      flyVecY = (wpY - botH * 0.5 - (isPortal ? 0 : 26)) - (botTarget.y + botH * 0.5);
+      const ov = mode !== NAV_MODE.FIRE_ESCAPE ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, wpY - botH, wpX, brain) : null;
+      if (ov && ov.blocked) {
+        brain.navOvTimer = 36; brain.navOvDir = ov.dir; brain.navOvExitX = ov.exitX;
+        brain.navOvMinX = ov.minX; brain.navOvMaxX = ov.maxX; brain.navOvTopY = ov.topY;
+        targetX = ov.exitX; targetY = botTarget.y; wantsJump = false; wantsFly = isAirborne; wantsTurbo = false;
+        flyVecX = ov.exitX - botCenterX; flyVecY = 1;
+      } else if (mode !== NAV_MODE.FIRE_ESCAPE && (brain.navOvTimer || 0) > 0 && isAirborne && botBottomY > brain.navOvTopY + 8 && wpY < botBottomY - 24 && (brain.navOvDir < 0 ? wpX > brain.navOvMinX - 8 : wpX < brain.navOvMaxX + 8)) {
+        brain.navOvTimer--;
+        targetX = brain.navOvExitX; wantsJump = false; wantsFly = true; wantsTurbo = false;
+        flyVecX = (brain.navOvExitX - botCenterX) * 0.35; flyVecY = -180;
+      } else {
+        if ((brain.navOvTimer || 0) > 0) brain.navOvTimer--;
+        wantsJump = !isAirborne; wantsFly = isAirborne;
+        const isTurbo = !!botTarget.isTurboFlying;
+        wantsTurbo = isAirborne && (dist > 150 || dy < -140 || mode === NAV_MODE.FIRE_ESCAPE) && fuelRatio >= (isTurbo ? 0.12 : 0.24);
+        flyVecX = Math.abs(dx) < 30 && dy < -60 ? dx * 0.35 : dx;
+        flyVecY = (wpY - botH * 0.5 - (isPortal ? 0 : 26)) - (botTarget.y + botH * 0.5);
+      }
     }
   }
 

@@ -1171,13 +1171,14 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     evaluateTargetAboveBlocked(botTarget, targetX, targetY, currentArenaId, brain);
   } else { brain.targetAboveBlocked = false; }
   if (brain.navActive && brain.navMode !== NAV_MODE.FIRE_ESCAPE && brain.navWantsFly && brain.overheadBlocked) {
-    targetX = brain.overheadExitX;
-    navStep.targetX = brain.overheadExitX;
+    const safeOvX = (brain.navOvTimer || 0) > 0 ? brain.navOvExitX : brain.overheadExitX;
+    targetX = safeOvX;
+    navStep.targetX = safeOvX;
     navStep.wantsJump = false; brain.navWantsJump = false;
     navStep.wantsTurbo = false; brain.navWantsTurbo = false;
-    brain.navFlyVecX = brain.overheadExitX - botCenterX;
+    brain.navFlyVecX = safeOvX - botCenterX;
     brain.navFlyVecY = 1;
-    const ovDir = brain.overheadExitX >= botCenterX ? 1 : -1;
+    const ovDir = safeOvX >= botCenterX ? 1 : -1;
     bKeys.left = ovDir < 0; bKeys.right = ovDir > 0;
     if (botTarget.onGround || (botTarget.y - brain.overheadCeilingY) < 38) bKeys.up = false;
   }
