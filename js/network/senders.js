@@ -182,6 +182,23 @@ export function sendPlayerState(localPlayer) {
       isJetpacking: !!localPlayer.isJetpacking,
       isTurboFlying: !!localPlayer.isTurboFlying,
       turboIntensity: Math.round((localPlayer.turboIntensity || 0) * 100) / 100,
+      ...((localPlayer.isTurboFlying || (localPlayer.turboIntensity || 0) > 0.01 || Math.abs(localPlayer.turboBodyAngle || 0) > 0.002) ? {
+        ...(typeof localPlayer.turboBodyAngle === 'number' && Number.isFinite(localPlayer.turboBodyAngle)
+          ? { turboBodyAngle: Math.round(localPlayer.turboBodyAngle * 1000) / 1000 }
+          : {}),
+        ...(typeof localPlayer.turboFlightAngle === 'number' && Number.isFinite(localPlayer.turboFlightAngle)
+          ? { turboFlightAngle: Math.round(localPlayer.turboFlightAngle * 1000) / 1000 }
+          : {})
+      } : {}),
+      ...(localPlayer.isRolling ? {
+        isRolling: true,
+        rollStage: (localPlayer.rollStage === 'DIVE' || localPlayer.rollStage === 'ROLL') ? localPlayer.rollStage : 'ROLL',
+        rollProgress: Math.round(Math.max(0, Math.min(1, Number.isFinite(localPlayer.rollProgress) ? localPlayer.rollProgress : 0)) * 1000) / 1000,
+        rollDir: (localPlayer.rollDir && localPlayer.rollDir < 0) ? -1 : 1,
+        ...((typeof localPlayer.rollPrevHeight === 'number' && Number.isFinite(localPlayer.rollPrevHeight) && localPlayer.rollPrevHeight > 0)
+          ? { rollPrevHeight: Math.round(localPlayer.rollPrevHeight * 10) / 10 }
+          : {})
+      } : {}),
       jetFuel: Math.round(localPlayer.jetFuel || 0),
       burnTimer: Math.max(0, Math.round(localPlayer.burnTimer || 0)),
       burnIntensity: Math.round((localPlayer.burnIntensity || 0) * 100) / 100,
@@ -310,6 +327,25 @@ export function sendBotsState(activeBotsList, options = {}) {
           gaitMode: b.gaitMode || 'IDLE',
           isRunning: !!b.isRunning,
           isJetpacking: !!b.isJetpacking,
+          isTurboFlying: !!b.isTurboFlying,
+          turboIntensity: Math.round((b.turboIntensity || 0) * 100) / 100,
+          ...((b.isTurboFlying || (b.turboIntensity || 0) > 0.01 || Math.abs(b.turboBodyAngle || 0) > 0.002) ? {
+            ...(typeof b.turboBodyAngle === 'number' && Number.isFinite(b.turboBodyAngle)
+              ? { turboBodyAngle: Math.round(b.turboBodyAngle * 1000) / 1000 }
+              : {}),
+            ...(typeof b.turboFlightAngle === 'number' && Number.isFinite(b.turboFlightAngle)
+              ? { turboFlightAngle: Math.round(b.turboFlightAngle * 1000) / 1000 }
+              : {})
+          } : {}),
+          ...(b.isRolling ? {
+            isRolling: true,
+            rollStage: (b.rollStage === 'DIVE' || b.rollStage === 'ROLL') ? b.rollStage : 'ROLL',
+            rollProgress: Math.round(Math.max(0, Math.min(1, Number.isFinite(b.rollProgress) ? b.rollProgress : 0)) * 1000) / 1000,
+            rollDir: (b.rollDir && b.rollDir < 0) ? -1 : 1,
+            ...((typeof b.rollPrevHeight === 'number' && Number.isFinite(b.rollPrevHeight) && b.rollPrevHeight > 0)
+              ? { rollPrevHeight: Math.round(b.rollPrevHeight * 10) / 10 }
+              : {})
+          } : {}),
           hp: (typeof b.hp === 'number') ? b.hp : 100,
           maxHp: b.maxHp || 100,
           hasVest: !!b.hasVest,

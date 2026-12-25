@@ -15,6 +15,56 @@ export const INTERP_CONFIG = Object.freeze({
   DEFAULT_GRAVITY: 0.38
 });
 
+const _sampleOut = {
+  mode: 'hold',
+  x: 0,
+  y: undefined,
+  vx: 0,
+  vy: 0,
+  aimX: 0,
+  aimY: undefined,
+  aimAngle: 0,
+  yaw: 0,
+  targetYaw: 0,
+  headPitch: 0,
+  torsoTilt: 0,
+  shootPoseWeight: undefined,
+  holsterWeight: undefined,
+  stridePhase: undefined,
+  facing: 1,
+  onGround: true,
+  isJumping: false,
+  isCrouching: false,
+  isProne: false,
+  isRunning: false,
+  isAiming: false,
+  isJetpacking: false,
+  isTurboFlying: false,
+  turboIntensity: 0,
+  turboBodyAngle: 0,
+  turboFlightAngle: 0,
+  hasTurboBodyAngle: false,
+  hasTurboFlightAngle: false,
+  isRolling: false,
+  rollStage: 'NONE',
+  rollProgress: 0,
+  rollDir: 1,
+  rollPrevHeight: 0,
+  isKickCharging: false,
+  kickCharge: 0,
+  isHolstered: false,
+  currentWeapon: null,
+  currentWeaponId: null,
+  gaitMode: 'IDLE',
+  h: undefined,
+  hitboxHeight: undefined,
+  pelvisY: undefined,
+  staggerTimer: 0,
+  staggerLanded: false,
+  groundY: undefined,
+  currentGroundY: null
+};
+
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
@@ -145,7 +195,20 @@ function normalizeSnapshot(raw, now) {
     isAiming: !!raw.isAiming,
     isJetpacking: !!raw.isJetpacking,
     isTurboFlying: !!raw.isTurboFlying,
-    turboIntensity: (typeof raw.turboIntensity === 'number' && !Number.isNaN(raw.turboIntensity)) ? raw.turboIntensity : 0,
+    turboIntensity: (typeof raw.turboIntensity === 'number' && Number.isFinite(raw.turboIntensity)) ? raw.turboIntensity : 0,
+    turboBodyAngle: (typeof raw.turboBodyAngle === 'number' && Number.isFinite(raw.turboBodyAngle)) ? raw.turboBodyAngle : undefined,
+    turboFlightAngle: (typeof raw.turboFlightAngle === 'number' && Number.isFinite(raw.turboFlightAngle)) ? raw.turboFlightAngle : undefined,
+    isRolling: !!raw.isRolling,
+    rollStage: raw.isRolling
+      ? ((raw.rollStage === 'DIVE' || raw.rollStage === 'ROLL') ? raw.rollStage : 'ROLL')
+      : 'NONE',
+    rollProgress: (raw.isRolling && typeof raw.rollProgress === 'number' && Number.isFinite(raw.rollProgress))
+      ? Math.max(0, Math.min(1, raw.rollProgress))
+      : 0,
+    rollDir: (raw.rollDir && raw.rollDir < 0) ? -1 : ((raw.rollDir && raw.rollDir > 0) ? 1 : facing),
+    rollPrevHeight: (raw.isRolling && typeof raw.rollPrevHeight === 'number' && Number.isFinite(raw.rollPrevHeight) && raw.rollPrevHeight > 0)
+      ? raw.rollPrevHeight
+      : 0,
     isKickCharging: !!raw.isKickCharging,
     kickCharge: (typeof raw.kickCharge === 'number' && !Number.isNaN(raw.kickCharge)) ? raw.kickCharge : 0,
     isHolstered: !!raw.isHolstered,
@@ -256,44 +319,57 @@ function decodeSnapshotAt(snap, refGroundY, mode = 'hold') {
     }
   }
 
-  return {
-    mode,
-    x: snap.x,
-    y,
-    vx: snap.vx,
-    vy: snap.vy,
-    aimX: snap.aimX,
-    aimY,
-    aimAngle: snap.aimAngle,
-    yaw: snap.yaw,
-    targetYaw: snap.targetYaw,
-    headPitch: snap.headPitch,
-    torsoTilt: snap.torsoTilt,
-    shootPoseWeight: snap.shootPoseWeight,
-    holsterWeight: snap.holsterWeight,
-    stridePhase: snap.stridePhase,
-    facing: snap.facing,
-    onGround: snap.onGround,
-    isJumping: snap.isJumping,
-    isCrouching: snap.isCrouching,
-    isProne: snap.isProne,
-    isRunning: snap.isRunning,
-    isAiming: snap.isAiming,
-    isJetpacking: snap.isJetpacking,
-    isKickCharging: snap.isKickCharging,
-    kickCharge: snap.kickCharge,
-    isHolstered: snap.isHolstered,
-    currentWeapon: snap.currentWeapon,
-    currentWeaponId: snap.currentWeaponId,
-    gaitMode: snap.gaitMode,
-    h: snap.h,
-    hitboxHeight: snap.hitboxHeight,
-    pelvisY: snap.pelvisY,
-    staggerTimer: snap.staggerTimer,
-    staggerLanded: snap.staggerLanded,
-    groundY,
-    currentGroundY
-  };
+  const hasBodyAng = (typeof snap.turboBodyAngle === 'number' && Number.isFinite(snap.turboBodyAngle));
+  const hasFlightAng = (typeof snap.turboFlightAngle === 'number' && Number.isFinite(snap.turboFlightAngle));
+
+  _sampleOut.mode = mode;
+  _sampleOut.x = snap.x;
+  _sampleOut.y = y;
+  _sampleOut.vx = snap.vx;
+  _sampleOut.vy = snap.vy;
+  _sampleOut.aimX = snap.aimX;
+  _sampleOut.aimY = aimY;
+  _sampleOut.aimAngle = snap.aimAngle;
+  _sampleOut.yaw = snap.yaw;
+  _sampleOut.targetYaw = snap.targetYaw;
+  _sampleOut.headPitch = snap.headPitch;
+  _sampleOut.torsoTilt = snap.torsoTilt;
+  _sampleOut.shootPoseWeight = snap.shootPoseWeight;
+  _sampleOut.holsterWeight = snap.holsterWeight;
+  _sampleOut.stridePhase = snap.stridePhase;
+  _sampleOut.facing = snap.facing;
+  _sampleOut.onGround = snap.onGround;
+  _sampleOut.isJumping = snap.isJumping;
+  _sampleOut.isCrouching = snap.isCrouching;
+  _sampleOut.isProne = snap.isProne;
+  _sampleOut.isRunning = snap.isRunning;
+  _sampleOut.isAiming = snap.isAiming;
+  _sampleOut.isJetpacking = snap.isJetpacking;
+  _sampleOut.isTurboFlying = !!snap.isTurboFlying;
+  _sampleOut.turboIntensity = snap.turboIntensity;
+  _sampleOut.turboBodyAngle = hasBodyAng ? snap.turboBodyAngle : 0;
+  _sampleOut.turboFlightAngle = hasFlightAng ? snap.turboFlightAngle : 0;
+  _sampleOut.hasTurboBodyAngle = hasBodyAng;
+  _sampleOut.hasTurboFlightAngle = hasFlightAng;
+  _sampleOut.isRolling = !!snap.isRolling;
+  _sampleOut.rollStage = snap.isRolling ? snap.rollStage : 'NONE';
+  _sampleOut.rollProgress = snap.isRolling ? snap.rollProgress : 0;
+  _sampleOut.rollDir = snap.isRolling ? snap.rollDir : snap.facing;
+  _sampleOut.rollPrevHeight = snap.isRolling ? snap.rollPrevHeight : 0;
+  _sampleOut.isKickCharging = snap.isKickCharging;
+  _sampleOut.kickCharge = snap.kickCharge;
+  _sampleOut.isHolstered = snap.isHolstered;
+  _sampleOut.currentWeapon = snap.currentWeapon;
+  _sampleOut.currentWeaponId = snap.currentWeaponId;
+  _sampleOut.gaitMode = snap.gaitMode;
+  _sampleOut.h = snap.h;
+  _sampleOut.hitboxHeight = snap.hitboxHeight;
+  _sampleOut.pelvisY = snap.pelvisY;
+  _sampleOut.staggerTimer = snap.staggerTimer;
+  _sampleOut.staggerLanded = snap.staggerLanded;
+  _sampleOut.groundY = groundY;
+  _sampleOut.currentGroundY = currentGroundY;
+  return _sampleOut;
 }
 
 function interpolatePair(s0, s1, alpha, refGroundY) {
@@ -349,44 +425,89 @@ function interpolatePair(s0, s1, alpha, refGroundY) {
     }
   }
 
-  return {
-    mode: 'interpolated',
-    x: lerp(s0.x, s1.x, alpha),
-    y,
-    vx: lerp(s0.vx, s1.vx, alpha),
-    vy: lerp(s0.vy, s1.vy, alpha),
-    aimX: lerp(s0.aimX, s1.aimX, alpha),
-    aimY,
-    aimAngle: lerpAngle(s0.aimAngle, s1.aimAngle, alpha),
-    yaw: lerpAngle(s0.yaw, s1.yaw, alpha),
-    targetYaw: targetSnap.targetYaw,
-    headPitch: lerp(s0.headPitch, s1.headPitch, alpha),
-    torsoTilt: lerp(s0.torsoTilt, s1.torsoTilt, alpha),
-    shootPoseWeight: lerpOptional(s0.shootPoseWeight, s1.shootPoseWeight, alpha),
-    holsterWeight: lerpOptional(s0.holsterWeight, s1.holsterWeight, alpha),
-    stridePhase: lerpOptional(s0.stridePhase, s1.stridePhase, alpha),
-    facing: targetSnap.facing,
-    onGround: targetSnap.onGround,
-    isJumping: targetSnap.isJumping,
-    isCrouching: targetSnap.isCrouching,
-    isProne: targetSnap.isProne,
-    isRunning: targetSnap.isRunning,
-    isAiming: targetSnap.isAiming,
-    isJetpacking: targetSnap.isJetpacking,
-    isKickCharging: targetSnap.isKickCharging,
-    kickCharge: targetSnap.kickCharge,
-    isHolstered: targetSnap.isHolstered,
-    currentWeapon: targetSnap.currentWeapon,
-    currentWeaponId: targetSnap.currentWeaponId,
-    gaitMode: targetSnap.gaitMode,
-    h: targetSnap.h,
-    hitboxHeight: targetSnap.hitboxHeight,
-    pelvisY: targetSnap.pelvisY,
-    staggerTimer: targetSnap.staggerTimer,
-    staggerLanded: targetSnap.staggerLanded,
-    groundY,
-    currentGroundY
-  };
+  const hasBodyA = (typeof s0.turboBodyAngle === 'number' && Number.isFinite(s0.turboBodyAngle));
+  const hasBodyB = (typeof s1.turboBodyAngle === 'number' && Number.isFinite(s1.turboBodyAngle));
+  const hasBodyAng = hasBodyA || hasBodyB;
+  const turboBodyAngle = hasBodyA && hasBodyB
+    ? lerpAngle(s0.turboBodyAngle, s1.turboBodyAngle, alpha)
+    : (hasBodyB ? s1.turboBodyAngle : (hasBodyA ? s0.turboBodyAngle : 0));
+
+  const hasFlightA = (typeof s0.turboFlightAngle === 'number' && Number.isFinite(s0.turboFlightAngle));
+  const hasFlightB = (typeof s1.turboFlightAngle === 'number' && Number.isFinite(s1.turboFlightAngle));
+  const hasFlightAng = hasFlightA || hasFlightB;
+  const turboFlightAngle = hasFlightA && hasFlightB
+    ? lerpAngle(s0.turboFlightAngle, s1.turboFlightAngle, alpha)
+    : (hasFlightB ? s1.turboFlightAngle : (hasFlightA ? s0.turboFlightAngle : 0));
+
+  const isRolling = !!targetSnap.isRolling;
+  let rollStage = 'NONE';
+  let rollProgress = 0;
+  let rollDir = targetSnap.facing;
+  let rollPrevHeight = 0;
+  if (isRolling) {
+    rollStage = targetSnap.rollStage;
+    rollDir = targetSnap.rollDir;
+    rollPrevHeight = targetSnap.rollPrevHeight;
+    if (s0.isRolling && s1.isRolling) {
+      const forwardStage = (s0.rollStage === s1.rollStage) || (s0.rollStage === 'DIVE' && s1.rollStage === 'ROLL');
+      if (forwardStage && s1.rollProgress >= s0.rollProgress) {
+        rollProgress = lerp(s0.rollProgress, s1.rollProgress, alpha);
+      } else {
+        rollProgress = targetSnap.rollProgress;
+      }
+    } else {
+      rollProgress = targetSnap.rollProgress;
+    }
+  }
+
+  _sampleOut.mode = 'interpolated';
+  _sampleOut.x = lerp(s0.x, s1.x, alpha);
+  _sampleOut.y = y;
+  _sampleOut.vx = lerp(s0.vx, s1.vx, alpha);
+  _sampleOut.vy = lerp(s0.vy, s1.vy, alpha);
+  _sampleOut.aimX = lerp(s0.aimX, s1.aimX, alpha);
+  _sampleOut.aimY = aimY;
+  _sampleOut.aimAngle = lerpAngle(s0.aimAngle, s1.aimAngle, alpha);
+  _sampleOut.yaw = lerpAngle(s0.yaw, s1.yaw, alpha);
+  _sampleOut.targetYaw = targetSnap.targetYaw;
+  _sampleOut.headPitch = lerp(s0.headPitch, s1.headPitch, alpha);
+  _sampleOut.torsoTilt = lerp(s0.torsoTilt, s1.torsoTilt, alpha);
+  _sampleOut.shootPoseWeight = lerpOptional(s0.shootPoseWeight, s1.shootPoseWeight, alpha);
+  _sampleOut.holsterWeight = lerpOptional(s0.holsterWeight, s1.holsterWeight, alpha);
+  _sampleOut.stridePhase = lerpOptional(s0.stridePhase, s1.stridePhase, alpha);
+  _sampleOut.facing = targetSnap.facing;
+  _sampleOut.onGround = targetSnap.onGround;
+  _sampleOut.isJumping = targetSnap.isJumping;
+  _sampleOut.isCrouching = targetSnap.isCrouching;
+  _sampleOut.isProne = targetSnap.isProne;
+  _sampleOut.isRunning = targetSnap.isRunning;
+  _sampleOut.isAiming = targetSnap.isAiming;
+  _sampleOut.isJetpacking = targetSnap.isJetpacking;
+  _sampleOut.isTurboFlying = !!targetSnap.isTurboFlying;
+  _sampleOut.turboIntensity = lerp(s0.turboIntensity, s1.turboIntensity, alpha);
+  _sampleOut.turboBodyAngle = turboBodyAngle;
+  _sampleOut.turboFlightAngle = turboFlightAngle;
+  _sampleOut.hasTurboBodyAngle = hasBodyAng;
+  _sampleOut.hasTurboFlightAngle = hasFlightAng;
+  _sampleOut.isRolling = isRolling;
+  _sampleOut.rollStage = rollStage;
+  _sampleOut.rollProgress = rollProgress;
+  _sampleOut.rollDir = rollDir;
+  _sampleOut.rollPrevHeight = rollPrevHeight;
+  _sampleOut.isKickCharging = targetSnap.isKickCharging;
+  _sampleOut.kickCharge = targetSnap.kickCharge;
+  _sampleOut.isHolstered = targetSnap.isHolstered;
+  _sampleOut.currentWeapon = targetSnap.currentWeapon;
+  _sampleOut.currentWeaponId = targetSnap.currentWeaponId;
+  _sampleOut.gaitMode = targetSnap.gaitMode;
+  _sampleOut.h = targetSnap.h;
+  _sampleOut.hitboxHeight = targetSnap.hitboxHeight;
+  _sampleOut.pelvisY = targetSnap.pelvisY;
+  _sampleOut.staggerTimer = targetSnap.staggerTimer;
+  _sampleOut.staggerLanded = targetSnap.staggerLanded;
+  _sampleOut.groundY = groundY;
+  _sampleOut.currentGroundY = currentGroundY;
+  return _sampleOut;
 }
 
 function extrapolateFromLatest(latest, rawExtrapMs, refGroundY, options) {
@@ -430,16 +551,14 @@ function extrapolateFromLatest(latest, rawExtrapMs, refGroundY, options) {
     }
   }
 
-  return {
-    ...base,
-    x: predX,
-    y: predY,
-    vx: limitReached ? 0 : decVx,
-    vy: limitReached ? 0 : predVy,
-    isRunning: limitReached ? false : base.isRunning,
-    onGround: predOnGround,
-    currentGroundY: predCurGround
-  };
+  base.x = predX;
+  base.y = predY;
+  base.vx = limitReached ? 0 : decVx;
+  base.vy = limitReached ? 0 : predVy;
+  base.isRunning = limitReached ? false : base.isRunning;
+  base.onGround = predOnGround;
+  base.currentGroundY = predCurGround;
+  return base;
 }
 
 function isSynchronousBurst(snaps, now) {
@@ -524,7 +643,33 @@ export function applyRemoteSampleToPlayer(rp, sample, weaponsRegistry = null) {
   rp.isAiming = sample.isAiming;
   rp.isJetpacking = sample.isJetpacking;
   rp.isTurboFlying = !!sample.isTurboFlying;
-  rp.turboIntensity = (typeof sample.turboIntensity === 'number' && !Number.isNaN(sample.turboIntensity)) ? sample.turboIntensity : 0;
+  rp.turboIntensity = (typeof sample.turboIntensity === 'number' && Number.isFinite(sample.turboIntensity)) ? sample.turboIntensity : 0;
+  rp._hasNetTurboBodyAngle = !!sample.hasTurboBodyAngle;
+  rp._hasNetTurboFlightAngle = !!sample.hasTurboFlightAngle;
+  if (sample.hasTurboBodyAngle && typeof sample.turboBodyAngle === 'number' && Number.isFinite(sample.turboBodyAngle)) {
+    rp.turboBodyAngle = sample.turboBodyAngle;
+  } else if (!rp.isTurboFlying && rp.turboIntensity <= 0.01) {
+    rp.turboBodyAngle = 0;
+  }
+  if (sample.hasTurboFlightAngle && typeof sample.turboFlightAngle === 'number' && Number.isFinite(sample.turboFlightAngle)) {
+    rp.turboFlightAngle = sample.turboFlightAngle;
+  } else if (!rp.isTurboFlying && rp.turboIntensity <= 0.01) {
+    rp.turboFlightAngle = 0;
+  }
+  if (sample.isRolling) {
+    rp.isRolling = true;
+    rp.rollStage = (sample.rollStage === 'DIVE' || sample.rollStage === 'ROLL') ? sample.rollStage : 'ROLL';
+    rp.rollProgress = (typeof sample.rollProgress === 'number' && Number.isFinite(sample.rollProgress)) ? sample.rollProgress : 0;
+    rp.rollDir = (sample.rollDir && sample.rollDir < 0) ? -1 : 1;
+    if (typeof sample.rollPrevHeight === 'number' && Number.isFinite(sample.rollPrevHeight) && sample.rollPrevHeight > 0) {
+      rp.rollPrevHeight = sample.rollPrevHeight;
+    }
+  } else {
+    rp.isRolling = false;
+    rp.rollStage = 'NONE';
+    rp.rollProgress = 0;
+    rp.rollPrevHeight = 0;
+  }
   rp.isKickCharging = sample.isKickCharging;
   rp.kickCharge = sample.kickCharge;
   rp.isHolstered = sample.isHolstered;

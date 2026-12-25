@@ -805,18 +805,20 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       }
     }
 
-    // Plynna orientacja sylwetki Iron Mana ze sprezyna katowa dla zdalnego gracza (bez rozbudowy pakietow)
+    // Plynna orientacja sylwetki Iron Mana: zachowaj autorytatywny kat z sieci lub fallback do sprezyny katowej
     const remoteTurboInt = (typeof rp.turboIntensity === 'number' && rp.turboIntensity > 0) ? rp.turboIntensity : 0;
     if (rp.isDead || rp.isRolling || rp.onGround) {
       resetTurboFlightState(rp);
     } else if (rp.isTurboFlying || remoteTurboInt > 0.05) {
       rp.turboReleaseFrames = 0;
-      const rSpd = Math.hypot(rp.vx || 0, rp.vy || 0);
-      const targetTurboAng = rSpd > 0.6
-        ? computeTargetTurboFlightAngle(rp.vx || 0, rp.vy || -1, rp.facing || 1)
-        : 0;
-      stepTurboBodySpring(rp, targetTurboAng, true, 1, rp.vy || 0);
-    } else if (Math.abs(rp.turboBodyAngle || 0) > 0.005 || Math.abs(rp.turboBodyAngVel || 0) > 0.005) {
+      if (!rp._hasNetTurboBodyAngle) {
+        const rSpd = Math.hypot(rp.vx || 0, rp.vy || 0);
+        const targetTurboAng = rp._hasNetTurboFlightAngle
+          ? rp.turboFlightAngle
+          : (rSpd > 0.6 ? computeTargetTurboFlightAngle(rp.vx || 0, rp.vy || -1, rp.facing || 1) : 0);
+        stepTurboBodySpring(rp, targetTurboAng, true, 1, rp.vy || 0);
+      }
+    } else if (!rp._hasNetTurboBodyAngle && (Math.abs(rp.turboBodyAngle || 0) > 0.005 || Math.abs(rp.turboBodyAngVel || 0) > 0.005)) {
       rp.turboReleaseFrames = (rp.turboReleaseFrames || 0) + 1;
       const exitLean = Math.max(-0.22, Math.min(0.22, (rp.vx || 0) * 0.025)) * Math.max(0, 1 - rp.turboReleaseFrames / 18);
       stepTurboBodySpring(rp, exitLean, false, 1, rp.vy || 0);
@@ -872,6 +874,13 @@ export function updateAllRemotePlayers(groundY, physicsGroundY = null, now = nul
       remotePlayer.isJetpacking = firstActive.isJetpacking;
       remotePlayer.isTurboFlying = !!firstActive.isTurboFlying;
       remotePlayer.turboIntensity = firstActive.turboIntensity || 0;
+      remotePlayer.turboBodyAngle = (typeof firstActive.turboBodyAngle === 'number' && Number.isFinite(firstActive.turboBodyAngle)) ? firstActive.turboBodyAngle : 0;
+      remotePlayer.turboFlightAngle = (typeof firstActive.turboFlightAngle === 'number' && Number.isFinite(firstActive.turboFlightAngle)) ? firstActive.turboFlightAngle : 0;
+      remotePlayer.isRolling = !!firstActive.isRolling;
+      remotePlayer.rollStage = firstActive.isRolling ? (firstActive.rollStage || 'ROLL') : 'NONE';
+      remotePlayer.rollProgress = firstActive.isRolling ? (firstActive.rollProgress || 0) : 0;
+      remotePlayer.rollDir = firstActive.rollDir || firstActive.facing || 1;
+      remotePlayer.rollPrevHeight = firstActive.isRolling ? (firstActive.rollPrevHeight || 0) : 0;
       remotePlayer.onGround = firstActive.onGround;
       remotePlayer.currentGroundY = firstActive.currentGroundY;
       remotePlayer.groundY = firstActive.groundY;

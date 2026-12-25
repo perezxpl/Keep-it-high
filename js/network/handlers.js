@@ -706,6 +706,44 @@ export function handleNetworkData(data, senderPeerId = null) {
         }
         localBot.isRunning = !!rBot.isRunning;
         localBot.isJetpacking = !!rBot.isJetpacking;
+        localBot.isTurboFlying = !!rBot.isTurboFlying;
+        localBot.turboIntensity = (typeof rBot.turboIntensity === 'number' && Number.isFinite(rBot.turboIntensity))
+          ? rBot.turboIntensity
+          : (localBot.isTurboFlying ? 1 : 0);
+        if (typeof rBot.turboBodyAngle === 'number' && Number.isFinite(rBot.turboBodyAngle)) {
+          localBot.turboBodyAngle = rBot.turboBodyAngle;
+          localBot._hasNetTurboBodyAngle = true;
+        } else {
+          localBot._hasNetTurboBodyAngle = false;
+          if (!localBot.isTurboFlying && localBot.turboIntensity <= 0.01) {
+            localBot.turboBodyAngle = 0;
+          }
+        }
+        if (typeof rBot.turboFlightAngle === 'number' && Number.isFinite(rBot.turboFlightAngle)) {
+          localBot.turboFlightAngle = rBot.turboFlightAngle;
+          localBot._hasNetTurboFlightAngle = true;
+        } else {
+          localBot._hasNetTurboFlightAngle = false;
+          if (!localBot.isTurboFlying && localBot.turboIntensity <= 0.01) {
+            localBot.turboFlightAngle = 0;
+          }
+        }
+        if (rBot.isRolling) {
+          localBot.isRolling = true;
+          localBot.rollStage = (rBot.rollStage === 'DIVE' || rBot.rollStage === 'ROLL') ? rBot.rollStage : 'ROLL';
+          localBot.rollProgress = (typeof rBot.rollProgress === 'number' && Number.isFinite(rBot.rollProgress))
+            ? Math.max(0, Math.min(1, rBot.rollProgress))
+            : 0;
+          localBot.rollDir = (rBot.rollDir && rBot.rollDir < 0) ? -1 : ((rBot.rollDir && rBot.rollDir > 0) ? 1 : (rBot.facing || 1));
+          if (typeof rBot.rollPrevHeight === 'number' && Number.isFinite(rBot.rollPrevHeight) && rBot.rollPrevHeight > 0) {
+            localBot.rollPrevHeight = rBot.rollPrevHeight;
+          }
+        } else {
+          localBot.isRolling = false;
+          localBot.rollStage = 'NONE';
+          localBot.rollProgress = 0;
+          localBot.rollPrevHeight = 0;
+        }
         localBot.hp = rBot.hp;
         localBot.maxHp = rBot.maxHp;
         if (rBot.hasVest !== undefined) {

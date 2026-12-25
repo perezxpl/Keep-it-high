@@ -253,4 +253,184 @@ console.log('--- TEST 4: Pelna izolacja ragdolla martwego gracza (bufor nie nadp
   assert.strictEqual(rp.isDead, true, 'Spozniony pakiet p_state po smierci nie moze wybudzic interpolacji ani wskrzesic gracza');
 }
 
+console.log('--- TEST 5: Interpolacja 360 Turbo (shortest-angle ±PI), przewrot (roll) i kompatybilnosc wsteczna ---');
+{
+  const { drawLocalPlayerThermalVision } = await import('../js/arenas/arena2/tunnelThermalXray.js');
+  const { getActiveBots, setBotCount } = await import('../js/bot.js');
+
+  function createThermalCaptureCtx() {
+    const arcs = [];
+    const segments = [];
+    let curX = 0;
+    let curY = 0;
+    let nanDetected = false;
+    const checkNums = (...vals) => {
+      for (const v of vals) {
+        if (typeof v !== 'number' || !Number.isFinite(v)) nanDetected = true;
+      }
+    };
+    const ctx = {
+      globalAlpha: 1, fillStyle: '#000', strokeStyle: '#000', lineWidth: 1,
+      lineCap: 'round', lineJoin: 'round', imageSmoothingEnabled: true,
+      save() {}, restore() {}, translate(x, y) { checkNums(x, y); },
+      rotate(a) { checkNums(a); }, scale(x, y) { checkNums(x, y); },
+      clearRect(x, y, w, h) { checkNums(x, y, w, h); },
+      beginPath() {}, closePath() {},
+      moveTo(x, y) { checkNums(x, y); curX = x; curY = y; },
+      lineTo(x, y) {
+        checkNums(x, y);
+        segments.push({ x1: curX, y1: curY, x2: x, y2: y, alpha: ctx.globalAlpha, lineWidth: ctx.lineWidth });
+        curX = x; curY = y;
+      },
+      arc(x, y, r, sa, ea) { checkNums(x, y, r, sa, ea); arcs.push({ x, y, r, alpha: ctx.globalAlpha }); },
+      stroke() {}, fill() {}, drawImage() {}
+    };
+    return { ctx, arcs, segments, hasNaN: () => nanDetected };
+  }
+
+  function measureThermalBodyAngle(cap) {
+    const head = cap.arcs.find(a => Math.abs(a.alpha - 0.72) < 0.05);
+    const torso = cap.segments.find(s => Math.abs(s.alpha - 0.72) < 0.05 && Math.abs(s.lineWidth - 14.5) < 0.2);
+    assert.ok(head && torso, 'Termowizja powinna narysowac glowe i tulow');
+    return Math.atan2(head.x - torso.x1, -(head.y - torso.y1));
+  }
+
+  // 5a. Zdalny gracz: 360 Turbo przez granice ±Math.PI (3.0 -> -3.0 rad)
+  clearAllRemotePlayers();
+  const rp = getOrCreateRemotePlayer('peer_turbo', 1, 'Turbo', 'CYAN');
+  handleNetworkData(makePState({
+    seq: 1, x: 1000, y: 800, vx: 0, vy: 12, onGround: false, isJumping: true, isJetpacking: true,
+    isTurboFlying: true, turboIntensity: 0.8, turboBodyAngle: 3.0, turboFlightAngle: 3.0,
+    _receiptTime: 7000
+  }), 'peer_turbo');
+  handleNetworkData(makePState({
+    seq: 2, x: 1000, y: 820, vx: 0, vy: 12, onGround: false, isJumping: true, isJetpacking: true,
+    isTurboFlying: true, turboIntensity: 1.0, turboBodyAngle: -3.0, turboFlightAngle: -3.0,
+    _receiptTime: 7100
+  }), 'peer_turbo');
+  rp._interpState.interpDelayMs = 70;
+  // now = 7120 -> renderTime = 7050 -> alpha = 0.5
+  updateRemotePlayer(GROUND_Y, 1600, 7120);
+  assert.strictEqual(rp.isTurboFlying, true, 'Interpolacja musi zachowac isTurboFlying');
+  assert.ok(Math.abs(rp.turboIntensity - 0.9) < 0.01, `Oczekiwano turboIntensity~0.9, jest ${rp.turboIntensity}`);
+  assert.ok(Math.abs(Math.abs(rp.turboBodyAngle) - Math.PI) < 0.05, `turboBodyAngle musi przejsc przez ±PI, jest ${rp.turboBodyAngle}`);
+  assert.ok(Math.abs(Math.abs(rp.turboFlightAngle) - Math.PI) < 0.05, `turboFlightAngle musi przejsc przez ±PI, jest ${rp.turboFlightAngle}`);
+
+  const capTurbo = createThermalCaptureCtx();
+  drawLocalPlayerThermalVision(capTurbo.ctx, rp, 1);
+  assert.strictEqual(capTurbo.hasNaN(), false, 'Brak NaN w termowizji zdalnego gracza Turbo');
+  const turboAngleDrawn = measureThermalBodyAngle(capTurbo);
+  assert.ok(Math.abs(Math.abs(turboAngleDrawn) - Math.PI) < 0.12, `Termowizja zdalnego Turbo musi byc obrocona ~±PI, jest ${turboAngleDrawn}`);
+
+  // 5b. Zdalny gracz: przewrot (isRolling: true) i czyste wyjscie (!isRolling)
+  handleNetworkData(makePState({
+    seq: 3, x: 1020, y: 1040, onGround: true, isJumping: false, isJetpacking: false,
+    isTurboFlying: false, turboIntensity: 0, h: 30,
+    isRolling: true, rollStage: 'ROLL', rollProgress: 0.4, rollDir: 1, rollPrevHeight: 70,
+    _receiptTime: 7200
+  }), 'peer_turbo');
+  handleNetworkData(makePState({
+    seq: 4, x: 1040, y: 1040, onGround: true, isJumping: false, isJetpacking: false,
+    isTurboFlying: false, turboIntensity: 0, h: 30,
+    isRolling: true, rollStage: 'ROLL', rollProgress: 0.6, rollDir: 1, rollPrevHeight: 70,
+    _receiptTime: 7300
+  }), 'peer_turbo');
+  rp._interpState.interpDelayMs = 70;
+  // renderTime = 7250 -> alpha = 0.5 -> rollProgress = 0.5
+  updateRemotePlayer(GROUND_Y, 1600, 7320);
+  assert.strictEqual(rp.isRolling, true, 'Interpolacja musi zachowac isRolling');
+  assert.strictEqual(rp.rollStage, 'ROLL');
+  assert.ok(Math.abs(rp.rollProgress - 0.5) < 0.02, `Oczekiwano rollProgress~0.5, jest ${rp.rollProgress}`);
+  assert.strictEqual(rp.rollDir, 1);
+  assert.strictEqual(rp.rollPrevHeight, 70);
+
+  const capRoll = createThermalCaptureCtx();
+  drawLocalPlayerThermalVision(capRoll.ctx, rp, 1);
+  assert.strictEqual(capRoll.hasNaN(), false, 'Brak NaN w termowizji zdalnego przewrotu');
+  const rollAngleDrawn = measureThermalBodyAngle(capRoll);
+  assert.ok(Math.abs(rollAngleDrawn) > 1.0, `Termowizja zdalnego przewrotu musi wyraznie obracac cialo, jest ${rollAngleDrawn}`);
+
+  // Zakonczenie przewrotu (nowy pakiet bez pol roll*)
+  handleNetworkData(makePState({
+    seq: 5, x: 1055, y: 1000, onGround: true, isJumping: false, _receiptTime: 7400
+  }), 'peer_turbo');
+  updateRemotePlayer(GROUND_Y, 1600, 7470);
+  assert.strictEqual(rp.isRolling, false, 'Po zakonczeniu przewrotu isRolling musi byc false');
+  assert.strictEqual(rp.rollStage, 'NONE');
+  assert.strictEqual(rp.rollProgress, 0);
+  assert.strictEqual(rp.rollPrevHeight, 0);
+
+  // 5c. Kompatybilnosc wsteczna: stary pakiet bez pol Turbo / roll
+  const legacyRp = getOrCreateRemotePlayer('peer_legacy', 2, 'Legacy', 'ORANGE');
+  handleNetworkData(makePState({
+    seq: 1, x: 600, y: 500, _receiptTime: 8000
+  }), 'peer_legacy');
+  assert.strictEqual(legacyRp.isTurboFlying, false);
+  assert.strictEqual(legacyRp.turboIntensity, 0);
+  assert.strictEqual(Number.isFinite(legacyRp.turboBodyAngle || 0), true);
+  assert.strictEqual(legacyRp.isRolling, false);
+  assert.strictEqual(legacyRp.rollProgress, 0);
+
+  // 5d. Klient MP: bots_state z Turbo i przewrotem
+  const { networkState } = await import('../js/network/state.js');
+  const prevNetConnected = networkState.isConnected;
+  const prevNetHost = networkState.isHost;
+  networkState.isConnected = true;
+  networkState.isHost = false;
+  try {
+    setBotCount(1, { isRemote: true, skipStorage: true });
+    handleNetworkData({
+      type: 'bots_state',
+      bots: [{
+        idx: 0, id: 'bot_0', x: 900, y: 800, vx: 10, vy: -10, facing: 1,
+        onGround: false, isJumping: true, isJetpacking: true,
+        isTurboFlying: true, turboIntensity: 1, turboBodyAngle: 0.785, turboFlightAngle: 0.785,
+        hp: 100, maxHp: 100, isDead: false, team: 'ORANGE', name: 'Bot1'
+      }]
+    }, 'host_peer');
+    const clientBot = getActiveBots()[0];
+    assert.ok(clientBot, 'Bot klienta MP musi istniec');
+    assert.strictEqual(clientBot.isTurboFlying, true);
+    assert.strictEqual(clientBot.turboIntensity, 1);
+    assert.ok(Math.abs(clientBot.turboBodyAngle - 0.785) < 0.001);
+    const capBotTurbo = createThermalCaptureCtx();
+    drawLocalPlayerThermalVision(capBotTurbo.ctx, clientBot, 1);
+    assert.strictEqual(capBotTurbo.hasNaN(), false, 'Brak NaN w termowizji bota Turbo');
+    assert.ok(Math.abs(measureThermalBodyAngle(capBotTurbo) - 0.785) < 0.12, 'Termowizja bota Turbo powinna zachowac kat ~0.785');
+
+    handleNetworkData({
+      type: 'bots_state',
+      bots: [{
+        idx: 0, id: 'bot_0', x: 920, y: 1040, vx: 7, vy: 0, facing: 1,
+        onGround: true, isJumping: false, isJetpacking: false,
+        isRolling: true, rollStage: 'ROLL', rollProgress: 0.55, rollDir: 1, rollPrevHeight: 70,
+        hp: 100, maxHp: 100, isDead: false, team: 'ORANGE', name: 'Bot1'
+      }]
+    }, 'host_peer');
+    assert.strictEqual(clientBot.isRolling, true);
+    assert.strictEqual(clientBot.rollStage, 'ROLL');
+    assert.strictEqual(clientBot.rollProgress, 0.55);
+    assert.strictEqual(clientBot.rollPrevHeight, 70);
+
+    // Stary pakiet bots_state bez pol Turbo/roll -> czysty reset bez NaN
+    handleNetworkData({
+      type: 'bots_state',
+      bots: [{
+        idx: 0, id: 'bot_0', x: 930, y: 1000, vx: 0, vy: 0, facing: 1,
+        onGround: true, isJumping: false, isJetpacking: false,
+        hp: 100, maxHp: 100, isDead: false, team: 'ORANGE', name: 'Bot1'
+      }]
+    }, 'host_peer');
+    assert.strictEqual(clientBot.isTurboFlying, false);
+    assert.strictEqual(clientBot.turboIntensity, 0);
+    assert.strictEqual(clientBot.turboBodyAngle, 0);
+    assert.strictEqual(clientBot.isRolling, false);
+    assert.strictEqual(clientBot.rollStage, 'NONE');
+    assert.strictEqual(clientBot.rollProgress, 0);
+  } finally {
+    networkState.isConnected = prevNetConnected;
+    networkState.isHost = prevNetHost;
+  }
+}
+
 console.log('[SUKCES] Wszystkie testy bufora interpolacji, jittera, dead reckoning (<=140ms), snapa i izolacji ragdolla przeszly!');
