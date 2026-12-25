@@ -58,7 +58,8 @@ const { explosionEffects } = await import('../js/projectiles/state.js');
 const { updateExplosionEffects, drawExplosionEffects } = await import('../js/projectiles/effects.js');
 const { createPlayerInstance } = await import('../js/player/state.js');
 const { updatePlayer } = await import('../js/player/index.js');
-const { handlePlayerDeath, initPlayerRagdoll, updatePlayerRagdoll } = await import('../js/player/death.js');
+const { handlePlayerDeath, initPlayerRagdoll, updatePlayerRagdoll, _setRagdollBroadphaseStatsEnabled, _resetRagdollBroadphaseStats, _getRagdollBroadphaseStats } = await import('../js/player/death.js');
+const { perfState, setPerfMonitorEnabled, beginFrame, recordUpdTimings, endFrame, generatePerfReportText } = await import('../js/dev/mobilePerfMonitor.js');
 const { resetCharacterPoseToStanding } = await import('../js/player/spawnGrounder.js');
 const { ARENA_PLATFORMS, switchArena } = await import('../js/obstacles.js');
 const { pointInPolygon } = await import('../js/obstacles/polygonCollision.js');
@@ -474,4 +475,111 @@ for (const id of ['custom_arc_1', 'custom_arc_6']) {
   }
 }
 
-console.log('[OK] test-kinetic-gore: kinetyka ziemia vs powietrze, bezposrednie RPG (>=11 gibs + mgla), brak przycinania knockbacku, limity FIFO, rygor GPU oraz regresja ragdolla Areny 2 (TUNNEL_* / custom_arc_*) zaliczone.');
+console.log('--- TEST 11: Broadphase AABB dla 4 jednoczesnych szybkich ragdolli na Arenie 2 + raport Podział UPD ---');
+_setRagdollBroadphaseStatsEnabled(true);
+_resetRagdollBroadphaseStats();
+const wallV1 = getA2Plat('TUNNEL_DSW_V1_LEFT');
+const wallH1 = getA2Plat('TUNNEL_DW_H1_TOP_L');
+const arc1 = getA2Plat('custom_arc_1');
+const arcO = arc1.polygon[4];
+const arcI = arc1.polygon[13];
+const arcMx = (arcO.x + arcI.x) * 0.5;
+const arcMy = (arcO.y + arcI.y) * 0.5;
+const arcLen = Math.hypot(arcO.x - arcI.x, arcO.y - arcI.y);
+const arcNx = (arcO.x - arcI.x) / arcLen;
+const arcNy = (arcO.y - arcI.y) / arcLen;
+const arcStartSign = pointInPolygon(arcMx + arcNx * 22, arcMy + arcNy * 22, arc1.polygon) ? -1 : 1;
+const arcStartX = arcMx + arcNx * arcStartSign * 22;
+const arcStartY = arcMy + arcNy * arcStartSign * 22;
+const arcStartSide = (arcStartX - arcMx) * arcNx + (arcStartY - arcMy) * arcNy;
+
+const quad = [
+  makeRagdollTestCorpse(wallV1.x - 16, wallV1.y + wallV1.h * 0.5, 32, 0),
+  makeRagdollTestCorpse(wallH1.x + wallH1.w * 0.5, wallH1.y - 16, 0, 32),
+  makeRagdollTestCorpse(arcStartX, arcStartY, -arcNx * arcStartSign * 28, -arcNy * arcStartSign * 28),
+  makeRagdollTestCorpse(1800, 900, 28, -4)
+];
+for (let f = 0; f < 10; f++) {
+  for (let qi = 0; qi < quad.length; qi++) {
+    updatePlayerRagdoll(quad[qi].corpse, A2_GROUND_Y);
+  }
+}
+const bpStats = _getRagdollBroadphaseStats();
+_setRagdollBroadphaseStatsEnabled(false);
+for (let qi = 0; qi < quad.length; qi++) {
+  assertRagdollFinite(quad[qi].nodes, `TEST11 ragdoll ${qi}`);
+}
+for (let ni = 0; ni < quad[0].nodes.length; ni++) {
+  assert.ok(quad[0].nodes[ni].x + quad[0].nodes[ni].r <= wallV1.x + 0.5, `TEST11 V1: wezel ${ni} przelacial przez 16 px scianke`);
+}
+for (let ni = 0; ni < quad[1].nodes.length; ni++) {
+  assert.ok(quad[1].nodes[ni].y + quad[1].nodes[ni].r <= wallH1.y + 0.5, `TEST11 H1: wezel ${ni} przelacial przez 16 px strop`);
+}
+for (let ni = 0; ni < quad[2].nodes.length; ni++) {
+  const n = quad[2].nodes[ni];
+  assert.strictEqual(pointInPolygon(n.x, n.y, arc1.polygon), false, `TEST11 arc1: wezel ${ni} utknal wewnatrz luku 12 px`);
+  const endSide = (n.x - arcMx) * arcNx + (n.y - arcMy) * arcNy;
+  if (Math.abs(endSide) > 2 && Math.hypot(n.x - arcMx, n.y - arcMy) < 60) {
+    assert.strictEqual(Math.sign(endSide), Math.sign(arcStartSide), `TEST11 arc1: wezel ${ni} przelacial przez luk 12 px`);
+  }
+}
+const avgCheckedPerSolidCall = (bpStats.rectChecks + bpStats.polyChecks) / Math.max(1, bpStats.solidCalls);
+const avgFloorPerCall = bpStats.floorChecks / Math.max(1, bpStats.floorCalls);
+assert.ok(
+  avgCheckedPerSolidCall < ARENA_PLATFORMS.length * 0.25,
+  `Broadphase musi mocno redukowac sprawdzane przeszkody (avg=${avgCheckedPerSolidCall.toFixed(2)} vs cala mapa ${ARENA_PLATFORMS.length})`
+);
+assert.ok(
+  avgFloorPerCall < ARENA_PLATFORMS.length * 0.25,
+  `Broadphase floor musi mocno redukowac sprawdzane platformy (avg=${avgFloorPerCall.toFixed(2)} vs cala mapa ${ARENA_PLATFORMS.length})`
+);
+
+// Sprawdzenie formatowania wiersza "Podział UPD:" w raporcie Perf Blackbox
+const prevGameState = globalThis.window.GAME_STATE;
+const prevPerfEnabled = perfState.enabled;
+const prevFrameCount = perfState.frameCount;
+const prevRoundStart = perfState.roundStartTime;
+const prevLastFrame = perfState.lastFrameTime;
+const prevSpikes = perfState.spikes;
+const prevLastSnap = perfState.lastSnapshot;
+const prevLastGameState = perfState.lastGameState;
+const prevLastSpikeT = perfState.lastSpikeTimeMs;
+const prevLastRecent = perfState.lastRecentSpike;
+globalThis.window.GAME_STATE = { current: 'PLAYING' };
+perfState.lastGameState = 'PLAYING';
+perfState.spikes = [];
+perfState.lastSnapshot = null;
+perfState.lastSpikeTimeMs = 0;
+perfState.lastRecentSpike = null;
+const origPerfNow = performance.now;
+const tTestNow = 10000;
+performance.now = () => tTestNow;
+perfState.roundStartTime = tTestNow - 5000;
+perfState.lastFrameTime = tTestNow - 35;
+perfState.frameCount = 59;
+setPerfMonitorEnabled(true);
+beginFrame(tTestNow);
+perfState.currentTimings.updateMs = 8.4;
+recordUpdTimings(2.1, 1.4, 3.2, 0.9, 0.8);
+endFrame();
+performance.now = origPerfNow;
+const perfReport = generatePerfReportText();
+const updLines = perfReport.split('\n').filter((line) => line.includes('Podział UPD:'));
+assert.ok(updLines.length >= 2, `Raport Perf Blackbox musi zawierac "Podział UPD:" w zacieciu oraz biezacym stanie (znaleziono ${updLines.length})`);
+const updLineRe = /Podział UPD: ai=\d+(\.\d+)?ms, phys=\d+(\.\d+)?ms, rag=\d+(\.\d+)?ms, proj=\d+(\.\d+)?ms, other=\d+(\.\d+)?ms/;
+for (const line of updLines) {
+  assert.match(line, updLineRe, `Niepoprawny format wiersza Podział UPD: "${line}"`);
+  assert.ok(!line.includes('NaN') && !line.includes('undefined'), `Wiersz Podział UPD zawiera NaN/undefined: "${line}"`);
+}
+setPerfMonitorEnabled(prevPerfEnabled);
+globalThis.window.GAME_STATE = prevGameState;
+perfState.lastGameState = prevLastGameState;
+perfState.frameCount = prevFrameCount;
+perfState.roundStartTime = prevRoundStart;
+perfState.lastFrameTime = prevLastFrame;
+perfState.spikes = prevSpikes;
+perfState.lastSnapshot = prevLastSnap;
+perfState.lastSpikeTimeMs = prevLastSpikeT;
+perfState.lastRecentSpike = prevLastRecent;
+
+console.log(`[OK] test-kinetic-gore: kinetyka ziemia vs powietrze, bezposrednie RPG (>=11 gibs + mgla), brak przycinania knockbacku, limity FIFO, rygor GPU, regresja ragdolla Areny 2 (TUNNEL_* / custom_arc_*), broadphase AABB (avg=${avgCheckedPerSolidCall.toFixed(1)}/${ARENA_PLATFORMS.length} przeszkod, floor=${avgFloorPerCall.toFixed(1)}/${ARENA_PLATFORMS.length}) oraz Podział UPD w Perf Blackbox zaliczone.`);

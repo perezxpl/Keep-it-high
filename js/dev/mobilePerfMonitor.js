@@ -55,6 +55,11 @@ export const perfState = {
   },
   currentTimings: {
     updateMs: 0,
+    upd_aiMs: 0,
+    upd_physMs: 0,
+    upd_ragMs: 0,
+    upd_projMs: 0,
+    upd_otherMs: 0,
     bgMs: 0,
     fgMs: 0,
     playersMs: 0,
@@ -63,6 +68,11 @@ export const perfState = {
   },
   lastTimings: {
     updateMs: 0,
+    upd_aiMs: 0,
+    upd_physMs: 0,
+    upd_ragMs: 0,
+    upd_projMs: 0,
+    upd_otherMs: 0,
     bgMs: 0,
     fgMs: 0,
     playersMs: 0,
@@ -188,6 +198,11 @@ export function beginFrame(now) {
 
   // Zerowanie czasów bieżącej klatki
   perfState.currentTimings.updateMs = 0;
+  perfState.currentTimings.upd_aiMs = 0;
+  perfState.currentTimings.upd_physMs = 0;
+  perfState.currentTimings.upd_ragMs = 0;
+  perfState.currentTimings.upd_projMs = 0;
+  perfState.currentTimings.upd_otherMs = 0;
   perfState.currentTimings.bgMs = 0;
   perfState.currentTimings.fgMs = 0;
   perfState.currentTimings.playersMs = 0;
@@ -231,6 +246,19 @@ export function endSection(name) {
     }
     perfState.sectionStarts[name] = 0;
   }
+}
+
+/**
+ * Zapisuje bezalokacyjnie rozbicie czasu update() dla bieżącej klatki
+ */
+export function recordUpdTimings(aiMs, physMs, ragMs, projMs, otherMs) {
+  if (!perfState.enabled) return;
+  const ct = perfState.currentTimings;
+  ct.upd_aiMs += aiMs > 0 ? aiMs : 0;
+  ct.upd_physMs += physMs > 0 ? physMs : 0;
+  ct.upd_ragMs += ragMs > 0 ? ragMs : 0;
+  ct.upd_projMs += projMs > 0 ? projMs : 0;
+  ct.upd_otherMs += otherMs > 0 ? otherMs : 0;
 }
 
 /**
@@ -363,6 +391,13 @@ function createSnapshotEntry(now, timingSource) {
       playersMs: Number(timingSource.playersMs.toFixed(1)),
       fxMs: Number(timingSource.fxMs.toFixed(1)),
       hudMs: Number(timingSource.hudMs.toFixed(1))
+    },
+    updBreakdown: {
+      ai: Number((Number.isFinite(timingSource.upd_aiMs) ? timingSource.upd_aiMs : 0).toFixed(1)),
+      phys: Number((Number.isFinite(timingSource.upd_physMs) ? timingSource.upd_physMs : 0).toFixed(1)),
+      rag: Number((Number.isFinite(timingSource.upd_ragMs) ? timingSource.upd_ragMs : 0).toFixed(1)),
+      proj: Number((Number.isFinite(timingSource.upd_projMs) ? timingSource.upd_projMs : 0).toFixed(1)),
+      other: Number((Number.isFinite(timingSource.upd_otherMs) ? timingSource.upd_otherMs : 0).toFixed(1))
     },
     fxBreakdown: {
       obst: Number((timingSource.fx_obstaclesMs || 0).toFixed(1)),
@@ -692,6 +727,9 @@ export function generatePerfReportText() {
       lines.push(`[#${idx + 1}] Czas: ${sp.timeSec}s rundy | Delta: ${sp.frameDeltaMs}ms (${sp.fps} FPS) | JS Exec: ${sp.execTotalMs}ms | GPU Wait: ${sp.gpuGapMs}ms`);
       lines.push(`     Współrzędne: Kamera (${sp.cam.x}, ${sp.cam.y}), Gracz (${sp.player.x}, ${sp.player.y}, HP: ${sp.player.hp})`);
       lines.push(`     Podział JS: update=${sp.timings.updateMs}ms, bg=${sp.timings.bgMs}ms, fg=${sp.timings.fgMs}ms, players=${sp.timings.playersMs}ms, fx=${sp.timings.fxMs}ms, hud=${sp.timings.hudMs}ms${sp.isStallFrame ? ' [STALL PRZED KLATKĄ / GPU WAIT]' : ''}`);
+      if (sp.updBreakdown) {
+        lines.push(`     Podział UPD: ai=${sp.updBreakdown.ai}ms, phys=${sp.updBreakdown.phys}ms, rag=${sp.updBreakdown.rag}ms, proj=${sp.updBreakdown.proj}ms, other=${sp.updBreakdown.other}ms`);
+      }
       if (sp.fxBreakdown) {
         lines.push(`     Podział FX: obst=${sp.fxBreakdown.obst}ms, part=${sp.fxBreakdown.part}ms, decal=${sp.fxBreakdown.decal}ms, bul=${sp.fxBreakdown.bul}ms, proj=${sp.fxBreakdown.proj}ms, jet=${sp.fxBreakdown.jet}ms, gore=${sp.fxBreakdown.gore}ms, pick=${sp.fxBreakdown.pick}ms, haz=${sp.fxBreakdown.haz}ms, zomb=${sp.fxBreakdown.zomb}ms, misc=${sp.fxBreakdown.misc}ms, light=${sp.fxBreakdown.light}ms, vig=${sp.fxBreakdown.vig}ms`);
       }
@@ -717,6 +755,9 @@ export function generatePerfReportText() {
     lines.push(`BIEŻĄCY STAN PODSYSTEMÓW (OSTATNIA PRÓBKA):`);
     lines.push(`------------------------------------------------------------------------`);
     lines.push(`Podział JS: update=${ls.timings.updateMs}ms, bg=${ls.timings.bgMs}ms, fg=${ls.timings.fgMs}ms, players=${ls.timings.playersMs}ms, fx=${ls.timings.fxMs}ms, hud=${ls.timings.hudMs}ms`);
+    if (ls.updBreakdown) {
+      lines.push(`Podział UPD: ai=${ls.updBreakdown.ai}ms, phys=${ls.updBreakdown.phys}ms, rag=${ls.updBreakdown.rag}ms, proj=${ls.updBreakdown.proj}ms, other=${ls.updBreakdown.other}ms`);
+    }
     if (ls.fxBreakdown) {
       lines.push(`Podział FX: obst=${ls.fxBreakdown.obst}ms, part=${ls.fxBreakdown.part}ms, decal=${ls.fxBreakdown.decal}ms, bul=${ls.fxBreakdown.bul}ms, proj=${ls.fxBreakdown.proj}ms, jet=${ls.fxBreakdown.jet}ms, gore=${ls.fxBreakdown.gore}ms, pick=${ls.fxBreakdown.pick}ms, haz=${ls.fxBreakdown.haz}ms, zomb=${ls.fxBreakdown.zomb}ms, misc=${ls.fxBreakdown.misc}ms, light=${ls.fxBreakdown.light}ms, vig=${ls.fxBreakdown.vig}ms`);
     }

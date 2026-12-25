@@ -29,13 +29,157 @@ const _ragPreX = [0, 0, 0, 0, 0, 0];
 const _ragPreY = [0, 0, 0, 0, 0, 0];
 const _ragStepState = { hitWalkable: false, hitFxDone: false };
 
+const _RAG_BROAD_MARGIN = 64;
+const _ragBroadBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+const _ragBroadRects = new Array(64);
+let _ragBroadRectCount = 0;
+const _ragBroadPolys = new Array(64);
+let _ragBroadPolyCount = 0;
+const _ragBroadFloor = new Array(64);
+let _ragBroadFloorCount = 0;
+const _ragBroadFloorObs = new Array(32);
+let _ragBroadFloorObsCount = 0;
+
+export const ragdollPerf = { enabled: false, accMs: 0 };
+
+const _ragBroadStats = {
+  enabled: false,
+  broadBuilds: 0,
+  solidCalls: 0,
+  floorCalls: 0,
+  rectChecks: 0,
+  polyChecks: 0,
+  floorChecks: 0
+};
+
+export function _setRagdollBroadphaseStatsEnabled(flag) {
+  _ragBroadStats.enabled = !!flag;
+}
+
+export function _resetRagdollBroadphaseStats() {
+  _ragBroadStats.broadBuilds = 0;
+  _ragBroadStats.solidCalls = 0;
+  _ragBroadStats.floorCalls = 0;
+  _ragBroadStats.rectChecks = 0;
+  _ragBroadStats.polyChecks = 0;
+  _ragBroadStats.floorChecks = 0;
+}
+
+export function _getRagdollBroadphaseStats() {
+  return {
+    broadBuilds: _ragBroadStats.broadBuilds,
+    solidCalls: _ragBroadStats.solidCalls,
+    floorCalls: _ragBroadStats.floorCalls,
+    rectChecks: _ragBroadStats.rectChecks,
+    polyChecks: _ragBroadStats.polyChecks,
+    floorChecks: _ragBroadStats.floorChecks,
+    lastRectCount: _ragBroadRectCount,
+    lastPolyCount: _ragBroadPolyCount,
+    lastFloorCount: _ragBroadFloorCount
+  };
+}
+
+function isArena3ExcludedPlat(plat) {
+  const id = plat.id;
+  return id === 'ground_left' || id === 'ground_right' || id === 'riverbank_left_oval' || id === 'riverbank_right_oval' || id === 'world_boundary_left' || id === 'world_boundary_right';
+}
+
+function buildRagdollBroadphase(minX, maxX, minY, maxY, groundY, isA3) {
+  _ragBroadBounds.minX = minX;
+  _ragBroadBounds.maxX = maxX;
+  _ragBroadBounds.minY = minY;
+  _ragBroadBounds.maxY = maxY;
+  _ragBroadRectCount = 0;
+  _ragBroadPolyCount = 0;
+  _ragBroadFloorCount = 0;
+  _ragBroadFloorObsCount = 0;
+  if (_ragBroadStats.enabled) _ragBroadStats.broadBuilds++;
+
+  if (Array.isArray(ARENA_PLATFORMS)) {
+    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+      const plat = ARENA_PLATFORMS[i];
+      if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
+      const isA3Excl = isA3 && isArena3ExcludedPlat(plat);
+      const isPoly = !!(plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3);
+
+      if (isPoly) {
+        const pb = plat._polyBounds;
+        if (!pb || (pb.maxX >= minX && pb.minX <= maxX && pb.maxY >= minY && pb.minY <= maxY)) {
+          _ragBroadPolys[_ragBroadPolyCount++] = plat;
+        }
+        continue;
+      }
+
+      if (isA3Excl) continue;
+
+      const hasSurfPts = Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2;
+      const isAngled = Math.abs(plat.angle || 0) > 0.01;
+      const bw = plat.w !== undefined ? plat.w : (plat.width || 0);
+      const bh = plat.h !== undefined ? plat.h : (plat.height !== undefined ? plat.height : (plat.thickness || 20));
+      const bx = plat.x !== undefined ? plat.x : 0;
+      const by = plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0));
+
+      if (!hasSurfPts && !isAngled && bw > 0 && bh > 0 && isSolidFourSidedRect(plat, false)) {
+        if (bx + bw >= minX && bx <= maxX && by + bh >= minY && by <= maxY) {
+          _ragBroadRects[_ragBroadRectCount++] = plat;
+        }
+      }
+
+      if (!plat.isWall && plat.isPlatform !== false) {
+        if (isAngled || hasSurfPts) {
+          const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : null;
+          if (!bnds || (bnds.maxX + 6 >= minX && bnds.minX - 6 <= maxX && bnds.maxY + 16 >= minY && bnds.minY <= maxY)) {
+            _ragBroadFloor[_ragBroadFloorCount++] = plat;
+          }
+        } else if (bx + bw + 6 >= minX && bx - 6 <= maxX && by + bh + 16 >= minY && by <= maxY) {
+          _ragBroadFloor[_ragBroadFloorCount++] = plat;
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(customObstacles)) {
+    for (let i = 0; i < customObstacles.length; i++) {
+      const obs = customObstacles[i];
+      if (!obs) continue;
+      const bx = obs.x !== undefined ? obs.x : 0;
+      const bw = obs.w !== undefined ? obs.w : (obs.width || 0);
+      const by = obs.y !== undefined ? obs.y : (groundY - (obs.relY || 0));
+      const bh = obs.h !== undefined ? obs.h : (obs.height !== undefined ? obs.height : (obs.thickness || 20));
+      if (bw > 0 && bh > 0 && isSolidFourSidedRect(obs, isA3)) {
+        if (bx + bw >= minX && bx <= maxX && by + bh >= minY && by <= maxY) {
+          _ragBroadRects[_ragBroadRectCount++] = obs;
+        }
+      }
+      if (bx + bw + 6 >= minX && bx - 6 <= maxX && by + 16 >= minY && by <= maxY) {
+        _ragBroadFloorObs[_ragBroadFloorObsCount++] = obs;
+      }
+    }
+  }
+}
+
+function ensureRagdollBroadphaseCovers(n, prevX, prevY, groundY, isA3) {
+  const pad = n.r + 12;
+  const loX = (n.x < prevX ? n.x : prevX) - pad;
+  const hiX = (n.x > prevX ? n.x : prevX) + pad;
+  const loY = (n.y < prevY ? n.y : prevY) - pad;
+  const hiY = (n.y > prevY ? n.y : prevY) + pad;
+  if (loX < _ragBroadBounds.minX || hiX > _ragBroadBounds.maxX || loY < _ragBroadBounds.minY || hiY > _ragBroadBounds.maxY) {
+    const eMinX = (loX < _ragBroadBounds.minX ? loX : _ragBroadBounds.minX) - _RAG_BROAD_MARGIN;
+    const eMaxX = (hiX > _ragBroadBounds.maxX ? hiX : _ragBroadBounds.maxX) + _RAG_BROAD_MARGIN;
+    const eMinY = (loY < _ragBroadBounds.minY ? loY : _ragBroadBounds.minY) - _RAG_BROAD_MARGIN;
+    const eMaxY = (hiY > _ragBroadBounds.maxY ? hiY : _ragBroadBounds.maxY) + _RAG_BROAD_MARGIN;
+    buildRagdollBroadphase(eMinX, eMaxX, eMinY, eMaxY, groundY, isA3);
+  }
+}
+
 function isSolidFourSidedRect(plat, isA3) {
   if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) return false;
   if (plat.blocksMovement === false || plat.isHull || plat.isVine || plat.holeCx !== undefined || plat.type === 'goal') return false;
   if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) return false;
   if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) return false;
   if (Math.abs(plat.angle || 0) > 0.01) return false;
-  if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) return false;
+  if (isA3 && isArena3ExcludedPlat(plat)) return false;
   if (plat.oneWay === true || plat.isDropThrough === true || plat.dropThrough === true || plat.allowDropThrough === true) return false;
   if (plat.type === 'catwalk' || plat.type === 'cyber_catwalk' || plat.type === 'floating_hex') return false;
   return true;
@@ -70,8 +214,7 @@ function applyRagdollVelocityResponse(n, nx, ny, hitX, hitY, isWalkable, groundY
   }
 }
 
-function resolveRagdollNodeVsRectList(n, prevX, prevY, list, applyImpulse, groundY, isA3, rag) {
-  if (!Array.isArray(list)) return false;
+function resolveRagdollNodeVsRectList(n, prevX, prevY, list, count, applyImpulse, groundY, rag) {
   let anyHit = false;
   const r = n.r;
   const dx = n.x - prevX;
@@ -80,10 +223,10 @@ function resolveRagdollNodeVsRectList(n, prevX, prevY, list, applyImpulse, groun
   const moveMaxX = prevX > n.x ? prevX : n.x;
   const moveMinY = prevY < n.y ? prevY : n.y;
   const moveMaxY = prevY > n.y ? prevY : n.y;
+  if (_ragBroadStats.enabled) _ragBroadStats.rectChecks += count;
 
-  for (let i = 0; i < list.length; i++) {
+  for (let i = 0; i < count; i++) {
     const plat = list[i];
-    if (!isSolidFourSidedRect(plat, isA3)) continue;
     const bx = plat.x !== undefined ? plat.x : 0;
     const bw = plat.w !== undefined ? plat.w : (plat.width || 0);
     const by = plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0));
@@ -223,12 +366,12 @@ function resolveRagdollNodeVsRectList(n, prevX, prevY, list, applyImpulse, groun
 }
 
 function resolveRagdollNodePolygons(n, prevX, prevY, applyImpulse, groundY, rag = null) {
-  if (!Array.isArray(ARENA_PLATFORMS)) return false;
+  const count = _ragBroadPolyCount;
+  if (count === 0) return false;
+  if (_ragBroadStats.enabled) _ragBroadStats.polyChecks += count;
   let anyHit = false;
-  for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
-    const plat = ARENA_PLATFORMS[i];
-    if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
-    if (!(plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3)) continue;
+  for (let i = 0; i < count; i++) {
+    const plat = _ragBroadPolys[i];
     const hit = resolveCircleVsClosedPolygon(n.x, n.y, n.r, plat.polygon, plat._polyBounds || null, _ragPolyHit, prevX, prevY);
     if (!hit) continue;
     anyHit = true;
@@ -249,61 +392,68 @@ function resolveRagdollNodePolygons(n, prevX, prevY, applyImpulse, groundY, rag 
 }
 
 function resolveRagdollNodeSolidCollisions(n, prevX, prevY, applyImpulse, groundY, isA3, rag) {
+  ensureRagdollBroadphaseCovers(n, prevX, prevY, groundY, isA3);
+  if (_ragBroadStats.enabled) _ragBroadStats.solidCalls++;
   for (let pass = 0; pass < 2; pass++) {
     const pX = pass === 0 ? prevX : n.x;
     const pY = pass === 0 ? prevY : n.y;
-    const hitRect = resolveRagdollNodeVsRectList(n, pX, pY, ARENA_PLATFORMS, applyImpulse, groundY, isA3, rag);
-    const hitObs = resolveRagdollNodeVsRectList(n, pX, pY, customObstacles, applyImpulse, groundY, isA3, rag);
+    const hitRect = _ragBroadRectCount > 0
+      ? resolveRagdollNodeVsRectList(n, pX, pY, _ragBroadRects, _ragBroadRectCount, applyImpulse, groundY, rag)
+      : false;
     const hitPoly = resolveRagdollNodePolygons(n, pX, pY, applyImpulse, groundY, rag);
-    if (!hitRect && !hitObs && !hitPoly) break;
+    if (!hitRect && !hitPoly) break;
+    ensureRagdollBroadphaseCovers(n, pX, pY, groundY, isA3);
   }
 }
 
 /**
  * Zwraca wysokość najbliższej platformy lub ziemi pod danym punktem (x, y)
  */
-function getSurfaceUnderPoint(x, y, groundY) {
-  const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-  const isA1 = (curArena?.id === 'arena-1');
-  const isA2 = (curArena?.id === 'arena-2');
-  const isA3 = (curArena?.id === 'arena-3');
+function getSurfaceUnderPoint(x, y, groundY, isA1, isA2, isA3, arenaAbyssFloor) {
   let baseGroundY = groundY;
   if (isA3 && typeof getRiverbankGroundY === 'function') {
     baseGroundY = getRiverbankGroundY(x);
   }
   const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(x) : true;
-  const arenaAbyssFloor = Math.max(
-    groundY + 600,
-    ((curArena?.abyssDeathY ?? curArena?.height ?? 2400) + 600)
-  );
   let floor = isA1
-    ? ((curArena?.abyssDeathY ?? 3960) + 900)
+    ? arenaAbyssFloor
     : ((isA2 || (!hasGround && !isA3)) ? arenaAbyssFloor : baseGroundY);
 
-  if (Array.isArray(ARENA_PLATFORMS)) {
-    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
-      const plat = ARENA_PLATFORMS[i];
-      if (!plat || plat.isWall || plat.solid === false || plat.isPlatform === false || plat.intact === false || plat.destroyed) continue;
-      if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) continue;
-      if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) continue;
-      const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : { minX: plat.x, maxX: plat.x + plat.w };
-      if (x >= bnds.minX - 6 && x <= bnds.maxX + 6) {
-        const topY = (plat.surfacePoints && plat.surfacePoints.length >= 2 && typeof getPlatformSurfaceY === 'function')
-          ? getPlatformSurfaceY(plat, x, groundY)
-          : ((plat.y !== undefined) ? (typeof getPlatformSurfaceY === 'function' ? getPlatformSurfaceY(plat, x, groundY) : plat.y) : (groundY - (plat.relY || 0)));
-        if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 16 && topY < floor) {
-          floor = topY;
-        }
+  const floorCount = _ragBroadFloorCount;
+  const obsCount = _ragBroadFloorObsCount;
+  if (_ragBroadStats.enabled) {
+    _ragBroadStats.floorCalls++;
+    _ragBroadStats.floorChecks += floorCount + obsCount;
+  }
+
+  for (let i = 0; i < floorCount; i++) {
+    const plat = _ragBroadFloor[i];
+    const isAngled = Math.abs(plat.angle || 0) > 0.01;
+    const hasSurfPts = Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2;
+    let minX, maxX;
+    if (isAngled || hasSurfPts) {
+      const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : null;
+      minX = bnds ? bnds.minX : plat.x;
+      maxX = bnds ? bnds.maxX : (plat.x + plat.w);
+    } else {
+      minX = plat.x !== undefined ? plat.x : 0;
+      maxX = minX + (plat.w !== undefined ? plat.w : (plat.width || 0));
+    }
+    if (x >= minX - 6 && x <= maxX + 6) {
+      const topY = (hasSurfPts && typeof getPlatformSurfaceY === 'function')
+        ? getPlatformSurfaceY(plat, x, groundY)
+        : ((plat.y !== undefined) ? (typeof getPlatformSurfaceY === 'function' ? getPlatformSurfaceY(plat, x, groundY) : plat.y) : (groundY - (plat.relY || 0)));
+      if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 16 && topY < floor) {
+        floor = topY;
       }
     }
   }
-  if (Array.isArray(customObstacles)) {
-    for (const obs of customObstacles) {
-      const topY = obs.y !== undefined ? obs.y : (groundY - obs.relY);
-      if (x >= obs.x - 6 && x <= obs.x + obs.w + 6) {
-        if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 16 && topY < floor) {
-          floor = topY;
-        }
+  for (let i = 0; i < obsCount; i++) {
+    const obs = _ragBroadFloorObs[i];
+    const topY = obs.y !== undefined ? obs.y : (groundY - obs.relY);
+    if (x >= obs.x - 6 && x <= obs.x + obs.w + 6) {
+      if (typeof topY === 'number' && !Number.isNaN(topY) && y <= topY + 16 && topY < floor) {
+        floor = topY;
       }
     }
   }
@@ -416,6 +566,8 @@ export function initPlayerRagdoll(p, groundY) {
  * Krok fizyki cząsteczkowej Verlet: grawitacja, tarcie, kolizje z ziemią i więzy
  */
 export function updatePlayerRagdoll(p, groundY) {
+  const _pm = ragdollPerf.enabled;
+  const _ragT0 = _pm ? performance.now() : 0;
   if (!p.ragdoll) {
     initPlayerRagdoll(p, groundY);
   }
@@ -429,8 +581,47 @@ export function updatePlayerRagdoll(p, groundY) {
   _ragNodes[5] = rag.handBack;
 
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+  const isA1 = (curArena?.id === 'arena-1');
+  const isA2 = (curArena?.id === 'arena-2');
   const isA3 = (curArena?.id === 'arena-3');
+  const arenaAbyssFloor = isA1
+    ? ((curArena?.abyssDeathY ?? 3960) + 900)
+    : Math.max(groundY + 600, ((curArena?.abyssDeathY ?? curArena?.height ?? 2400) + 600));
   const wallRight = isA3 ? 4400 : ((typeof curArena?.width === 'number') ? curArena.width : ARENA_RIGHT);
+
+  // 0. Jednorazowy bezalokacyjny broadphase AABB dla wszystkich wezlow ragdolla (biezaca + przewidywana pozycja + margines)
+  let ragMinX = Infinity;
+  let ragMaxX = -Infinity;
+  let ragMinY = Infinity;
+  let ragMaxY = -Infinity;
+  for (let ni = 0; ni < 6; ni++) {
+    const n = _ragNodes[ni];
+    let vx = (n.x - n.oldX) * 0.985;
+    let vy = (n.y - n.oldY) * 0.985 + 0.38;
+    if (vx < -28) vx = -28;
+    else if (vx > 28) vx = 28;
+    if (vy < -5.5) vy = -5.5;
+    else if (vy > 28) vy = 28;
+    const r = n.r;
+    const x1 = n.x + vx;
+    const y1 = n.y + vy;
+    const loX = (n.x < x1 ? n.x : x1) - r;
+    const hiX = (n.x > x1 ? n.x : x1) + r;
+    const loY = (n.y < y1 ? n.y : y1) - r;
+    const hiY = (n.y > y1 ? n.y : y1) + r;
+    if (loX < ragMinX) ragMinX = loX;
+    if (hiX > ragMaxX) ragMaxX = hiX;
+    if (loY < ragMinY) ragMinY = loY;
+    if (hiY > ragMaxY) ragMaxY = hiY;
+  }
+  buildRagdollBroadphase(
+    ragMinX - _RAG_BROAD_MARGIN,
+    ragMaxX + _RAG_BROAD_MARGIN,
+    ragMinY - _RAG_BROAD_MARGIN,
+    ragMaxY + _RAG_BROAD_MARGIN,
+    groundY,
+    isA3
+  );
 
   // 1. Integracja pozycji z tlumieniem, grawitacja i adaptacyjnymi podkrokami dla szybkiego ruchu
   for (let ni = 0; ni < 6; ni++) {
@@ -464,7 +655,7 @@ export function updatePlayerRagdoll(p, groundY) {
       resolveRagdollNodeSolidCollisions(n, stepPrevX, stepPrevY, true, groundY, isA3, rag);
 
       // Kolizja z podłożem / platformami jednokierunkowymi / brzegami rzeki (A3)
-      const floorY = getSurfaceUnderPoint(n.x, n.y, groundY);
+      const floorY = getSurfaceUnderPoint(n.x, n.y, groundY, isA1, isA2, isA3, arenaAbyssFloor);
       if (!_ragStepState.hitWalkable && n.y >= floorY - n.r) {
         n.y = floorY - n.r;
         if (isA3 && typeof getRiverbankGroundY === 'function') {
@@ -518,7 +709,7 @@ export function updatePlayerRagdoll(p, groundY) {
       if (n.x !== prevX || n.y !== prevY) {
         resolveRagdollNodeSolidCollisions(n, prevX, prevY, false, groundY, isA3, rag);
       }
-      const fl = getSurfaceUnderPoint(n.x, n.y, groundY);
+      const fl = getSurfaceUnderPoint(n.x, n.y, groundY, isA1, isA2, isA3, arenaAbyssFloor);
       const minY = fl - n.r;
       if (n.y > minY) {
         const delta = n.y - minY;
@@ -542,6 +733,7 @@ export function updatePlayerRagdoll(p, groundY) {
   p.y = rag.pelvis.y - p.h + 20;
   p.vx = Math.max(-28, Math.min(28, rag.pelvis.x - rag.pelvis.oldX));
   p.vy = Math.max(-28, Math.min(28, rag.pelvis.y - rag.pelvis.oldY));
+  if (_pm) ragdollPerf.accMs += performance.now() - _ragT0;
 }
 
 /**

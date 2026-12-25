@@ -21,7 +21,7 @@ import {
   performKick, kick,
   updatePlayer, drawPlayer, drawPlayerMarker, setPlayerClass, setPlayerGender, normalizeGender, getJetpackNozzlePos,
   throwTacticalGrenade, prepareGrenadeThrow, releaseGrenadeThrow,
-  drawGrenadeTrajectory, isCeilingBlockingStand
+  drawGrenadeTrajectory, isCeilingBlockingStand, ragdollPerf
 } from './player.js';
 import { resetAllMatchState } from './player/matchReset.js';
 import { drawPlayerNameplate } from './player/renderer/nameplate.js';
@@ -112,7 +112,8 @@ import {
   endSection,
   drawMobilePerfHUD,
   initMobilePerfMonitor,
-  notifyRoundStart
+  notifyRoundStart,
+  recordUpdTimings
 } from './dev/mobilePerfMonitor.js';
 import { initKillstreaksDevUI } from './dev/killstreakDevUI.js';
 import { recordDevError } from './dev/errorLog.js';
@@ -597,6 +598,8 @@ function drawCrosshair(ctx, x, y, customCol) {
 }
 
 function update() {
+  const _pm = isPerfMonitorEnabled(), _u0 = _pm ? performance.now() : 0;
+  let _uAi = 0, _uPhys = 0, _uGore = 0, _uProj = 0, _t = 0, _r0 = 0; ragdollPerf.enabled = _pm; ragdollPerf.accMs = 0;
   flushNetworkQueue();
   const currentArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const gravMult = (typeof currentArena?.gravityMultiplier === 'number') ? currentArena.gravityMultiplier : 1.0;
@@ -670,10 +673,12 @@ function update() {
 
   const activeRemotePlayers = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : (remotePlayer?.active ? [remotePlayer] : []);
   if (activeRemotePlayers.length > 0) {
+    if (_pm) { _t = performance.now(); _r0 = ragdollPerf.accMs; }
     updateRemotePlayer(GROUND_Y, effectiveGroundY);
     for (const rp of activeRemotePlayers) {
       updateWeaponState(rp);
     }
+    if (_pm) _uPhys += Math.max(0, (performance.now() - _t) - (ragdollPerf.accMs - _r0));
   }
 
   const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
@@ -685,30 +690,32 @@ function update() {
   const activeZombies = (typeof getActiveZombies === 'function') ? getActiveZombies() : [];
   const mainMeleeTargets = [...activeBots, ...activeRemotePlayers, ...activeZombies].filter(Boolean);
 
+  if (_pm) { _t = performance.now(); _r0 = ragdollPerf.accMs; }
   if (player.isAiTestControlled) {
     const aiCombatants = [player, ...activeBots, ...activeRemotePlayers, ...activeZombies];
     updateBotBrain(null, activeBots[0] || null, effectiveGroundY, spawnGrass, player, aiCombatants);
+    if (_pm) _uAi += Math.max(0, (performance.now() - _t) - (ragdollPerf.accMs - _r0));
   } else {
     updateMobileControlStates(player, leftStick, btnCluster);
     updatePlayer(keys, leftStick, effectiveGroundY, null, spawnGrass, player, mainMeleeTargets);
+    if (_pm) _uPhys += Math.max(0, (performance.now() - _t) - (ragdollPerf.accMs - _r0));
   }
   sendPlayerState(player);
 
   updateParticles();
   updateJetpackParticles();
   updateMovableObstacles(effectiveGroundY);
-  updateGore(effectiveGroundY, ARENA_PLATFORMS, customObstacles);
+  if (_pm) _t = performance.now(); updateGore(effectiveGroundY, ARENA_PLATFORMS, customObstacles); if (_pm) _uGore += performance.now() - _t;
   updateKillEffects((FRAME_DURATION / 1000) || (1 / 60));
 
   const headEntities = [player, ...activeBots, ...activeZombies, ...activeRemotePlayers];
-  updateSeveredHeads(headEntities, effectiveGroundY, ARENA_PLATFORMS);
+  if (_pm) _t = performance.now(); updateSeveredHeads(headEntities, effectiveGroundY, ARENA_PLATFORMS); if (_pm) _uGore += performance.now() - _t;
 
   // Aktualizacja cyklu życia specyficznego dla aktywnej areny (np. spadające skały, łańcuchy, wózki)
   const activeArena = getActiveArena();
   activeArena?.update?.((FRAME_DURATION / 1000) || (1 / 60), headEntities);
 
-  checkPlayerPlatformLanding(player, effectiveGroundY);
-  checkObstacleCollisions(null, effectiveGroundY, null, null);
+  if (_pm) _t = performance.now(); checkPlayerPlatformLanding(player, effectiveGroundY); checkObstacleCollisions(null, effectiveGroundY, null, null); if (_pm) _uPhys += performance.now() - _t;
 
   // Aktualizacja logiki serii zabójstw (Killstreaks) oraz podnoszenia broni (Pickups)
   const curActiveBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot?.active ? [bot] : []);
@@ -748,6 +755,7 @@ function update() {
     window.combatants = combatants;
   }
 
+  if (_pm) { _t = performance.now(); _r0 = ragdollPerf.accMs; }
   if (!isMatchClient() || shouldClientRunLocalBotFallback()) {
     for (const b of activeBots) {
       try {
@@ -761,20 +769,21 @@ function update() {
     if (isMatchHost() && isMatchActive() && activeBots.length > 0) {
       sendBotsState(activeBots);
     }
+    if (_pm) _uAi += Math.max(0, (performance.now() - _t) - (ragdollPerf.accMs - _r0));
   } else {
     // Klient w grze sieciowej: odbiera autorytatywne pozycje botów od Hosta
     updateRemoteBots(activeBots, effectiveGroundY);
     for (const b of activeBots) {
       if (!b._hasNetGroundState) checkPlayerPlatformLanding(b, effectiveGroundY);
     }
+    if (_pm) _uPhys += Math.max(0, (performance.now() - _t) - (ragdollPerf.accMs - _r0));
   }
 
   if (isA5Active) {
     activeArena?.resolvePenetration?.(combatants);
   }
 
-  updateBullets(effectiveGroundY, obstacles, null, combatants);
-  updateProjectiles(effectiveGroundY, ARENA_PLATFORMS, customObstacles, combatants, null);
+  if (_pm) _t = performance.now(); updateBullets(effectiveGroundY, obstacles, null, combatants); updateProjectiles(effectiveGroundY, ARENA_PLATFORMS, customObstacles, combatants, null); if (_pm) _uProj += performance.now() - _t;
   updateLighting(1 / 60);
   if (isZombieModeActive()) {
     updateZombieSystem(1 / 60, player, activeBots, effectiveGroundY);
@@ -788,6 +797,7 @@ function update() {
   });
   updateDeathmatch(1 / 60, player, activeBots, activeRemotePlayers, arenaScore);
   updateCallouts(1 / 60);
+  if (_pm) { const _uRag = ragdollPerf.accMs + _uGore; recordUpdTimings(_uAi, _uPhys, _uRag, _uProj, Math.max(0, (performance.now() - _u0) - _uAi - _uPhys - _uRag - _uProj)); }
 }
 
 function draw() {
