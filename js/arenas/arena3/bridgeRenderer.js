@@ -1,5 +1,8 @@
 // =============================================================================
-// ARENAS/ARENA3/BRIDGERENDERER.JS - Pylony 2.5D, lampy sygnalizacyjne i most
+// ARENAS/ARENA3/BRIDGERENDERER.JS - Pylony 2.5D, tabliczki ostrzegawcze i most
+// - Realistyczne, asymetryczne siodla stalowe i zniszczona kratownica mostu
+// - Srodowiskowe tabliczki ostrzegawcze (zolto-czarne pasy + czerwona lampka)
+//   na obu pylonach nad lustrem wody zamiast surowego napisu w rzece
 // =============================================================================
 
 import {
@@ -24,15 +27,140 @@ import { getArena3BackdropSprites } from './backdrop.js';
 
 let _cachedPylonLeftCanvas = null;
 let _cachedPylonRightCanvas = null;
+let _cachedHazardSignCanvas = null;
 
 export function resetPylonsRenderCache() {
   _cachedPylonLeftCanvas = null;
   _cachedPylonRightCanvas = null;
+  _cachedHazardSignCanvas = null;
+}
+
+/**
+ * Pre-baked podniszczona zolto-czarna tabliczka ostrzegawcza (pasy hazardowe +
+ * geometryczny trojkat ostrzegawczy + fala, ZERO emotikonow) montowana na kesonach pylonow.
+ */
+function ensureHazardSignSprite() {
+  if (_cachedHazardSignCanvas || typeof document === 'undefined') return _cachedHazardSignCanvas;
+  const w = 44;
+  const h = 24;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  // Ciemna stalowa plyta z obrysem
+  ctx.fillStyle = '#14191f';
+  ctx.fillRect(0, 0, w, h);
+
+  // Zolto-czarne pasy hazardowe u gory i u dolu (przygaszone nocne zolcie)
+  ctx.fillStyle = '#c28d18';
+  ctx.fillRect(2, 2, w - 4, 4);
+  ctx.fillRect(2, h - 6, w - 4, 4);
+  ctx.fillStyle = '#12161b';
+  for (let sx = 4; sx < w - 4; sx += 8) {
+    ctx.beginPath();
+    ctx.moveTo(sx, 2);
+    ctx.lineTo(sx + 4, 2);
+    ctx.lineTo(sx + 2, 6);
+    ctx.lineTo(sx - 2, 6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(sx, h - 6);
+    ctx.lineTo(sx + 4, h - 6);
+    ctx.lineTo(sx + 2, h - 2);
+    ctx.lineTo(sx - 2, h - 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Srodkowe pole z prostym geometrycznym znakiem ostrzegawczym (trojkat + linia fal)
+  ctx.fillStyle = '#1b2229';
+  ctx.fillRect(2, 6, w - 4, h - 12);
+
+  // Trojkat ostrzegawczy po lewej
+  ctx.strokeStyle = '#d49a1a';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(11, 8);
+  ctx.lineTo(16, 16);
+  ctx.lineTo(6, 16);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = '#d49a1a';
+  ctx.fillRect(10.3, 10.5, 1.4, 3.0);
+  ctx.fillRect(10.3, 14.3, 1.4, 1.2);
+
+  // Dwie geometryczne fale wody po prawej
+  ctx.strokeStyle = '#6ec6dc';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(21, 11);
+  ctx.quadraticCurveTo(25, 9, 29, 11);
+  ctx.quadraticCurveTo(33, 13, 37, 11);
+  ctx.moveTo(21, 14.8);
+  ctx.quadraticCurveTo(25, 12.8, 29, 14.8);
+  ctx.quadraticCurveTo(33, 16.8, 37, 14.8);
+  ctx.stroke();
+
+  // Slady rdzy i zadrapan + nity w rogach
+  ctx.fillStyle = 'rgba(142, 54, 16, 0.45)';
+  ctx.fillRect(2, 2, 7, 5);
+  ctx.fillRect(w - 10, h - 8, 8, 6);
+  ctx.fillStyle = '#8fa9b8';
+  ctx.fillRect(2, 2, 1.5, 1.5);
+  ctx.fillRect(w - 3.5, 2, 1.5, 1.5);
+  ctx.fillRect(2, h - 3.5, 1.5, 1.5);
+  ctx.fillRect(w - 3.5, h - 3.5, 1.5, 1.5);
+
+  ctx.strokeStyle = '#070b0f';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(0.6, 0.6, w - 1.2, h - 1.2);
+
+  _cachedHazardSignCanvas = c;
+  return c;
+}
+
+/**
+ * Rysuje srodowiskowy zestaw ostrzegawczy (tabliczka + pulsujaca czerwona lampka)
+ * bezposrednio na kamiennym kesonie pylonu tuz nad lustrem wody.
+ */
+function drawPylonWaterHazardBeacon(ctx, px, pylonKey) {
+  const signY = 1244;
+  const sign = ensureHazardSignSprite();
+  if (sign) {
+    ctx.drawImage(sign, px - 22, signY);
+  }
+
+  // Klosz malej czerwonej lampki ostrzegawczej obok tabliczki (od strony nurtu rzeki)
+  const lampX = (pylonKey === 'left') ? (px + 25) : (px - 25);
+  const lampY = signY + 12;
+  ctx.fillStyle = '#1b2632';
+  ctx.fillRect(lampX - 3, lampY - 4, 6, 8);
+  ctx.strokeStyle = '#080e14';
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(lampX - 3, lampY - 4, 6, 8);
+
+  const phase = (pylonKey === 'left') ? 0.0 : Math.PI;
+  const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(animTime * 3.6 + phase));
+  const sprites = getArena3BackdropSprites();
+  if (sprites.redGlowSprite) {
+    const sz = 18 + pulse * 10;
+    ctx.save();
+    ctx.globalAlpha = 0.34 + pulse * 0.50;
+    ctx.drawImage(sprites.redGlowSprite, lampX - sz * 0.5, lampY - sz * 0.5, sz, sz);
+    ctx.restore();
+  }
+  ctx.fillStyle = pulse > 0.55 ? '#ff5a5a' : '#6e1414';
+  ctx.beginPath();
+  ctx.arc(lampX, lampY, 2.2, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawPylonSignalLamp(ctx, px, pylonTopY, pylonKey) {
   const lampY = pylonTopY - 22;
-  // Stalowy klosz lampy sygnalizacyjnej na koronie pylonu
   ctx.fillStyle = '#1b2836';
   ctx.fillRect(px - 6, pylonTopY - 18, 12, 5);
   ctx.fillStyle = '#2f4357';
@@ -55,6 +183,297 @@ function drawPylonSignalLamp(ctx, px, pylonTopY, pylonKey) {
   ctx.beginPath();
   ctx.arc(px, lampY, 2.4, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/**
+ * Rysuje realistyczny, asymetryczny szczyt zniszczonego kamiennego pylonu:
+ * masywne zardzewiale siodlo stalowe przykrecone do kamienia + nieregularnie
+ * strzaskane belki nosne ze slojami, wygiety stalowy wspornik i zwisajace pnacza.
+ * (Koniec kreskowkowych spiczastych brazowych zebow!)
+ */
+function drawDestroyedPylonCrown(ctx, px, caissonTopY, isLeft) {
+  ctx.save();
+
+  // 1. Masywna stalowa plyta kotwiaca / siodlo mostowe przykrecone do korony kesonu
+  ctx.fillStyle = '#1c2a36';
+  ctx.fillRect(px - 32, caissonTopY - 8, 64, 12);
+  ctx.fillStyle = 'rgba(164, 220, 236, 0.24)';
+  ctx.fillRect(px - 31, caissonTopY - 7, 62, 2);
+  ctx.strokeStyle = '#081017';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(px - 32, caissonTopY - 8, 64, 12);
+
+  // Scinane sruby kotwiace i zacieki rdzy splywajace po kamieniu
+  ctx.fillStyle = '#92b9cc';
+  ctx.fillRect(px - 27, caissonTopY - 5, 3, 4);
+  ctx.fillRect(px - 11, caissonTopY - 5, 3, 4);
+  ctx.fillRect(px + 8, caissonTopY - 5, 3, 4);
+  ctx.fillRect(px + 24, caissonTopY - 5, 3, 4);
+  ctx.fillStyle = 'rgba(154, 62, 16, 0.58)';
+  ctx.fillRect(px - 27, caissonTopY + 4, 3.5, 11);
+  ctx.fillRect(px + 8, caissonTopY + 4, 3.0, 9);
+  ctx.fillRect(px + 23, caissonTopY + 4, 3.5, 14);
+
+  // 2. Asymetryczne kute uchwyty / gniazda belek + strzaskane krotkie kikuty
+  if (isLeft) {
+    // Lewy pylon: lewy wspornik lekko wyzszy z ukosnym zlamaniem, prawy niemal wyrwany z gniazda
+    // Lewa belka nosna (krotki, zroznicowany fragment ze slojami)
+    ctx.fillStyle = '#331e10';
+    ctx.beginPath();
+    ctx.moveTo(px - 24, caissonTopY - 7);
+    ctx.lineTo(px - 24, caissonTopY - 34);
+    ctx.lineTo(px - 17, caissonTopY - 39);
+    ctx.lineTo(px - 11, caissonTopY - 26);
+    ctx.lineTo(px - 6, caissonTopY - 30);
+    ctx.lineTo(px - 6, caissonTopY - 7);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sloje i jasne wlokna zlamania
+    ctx.strokeStyle = '#0e0703';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(182, 146, 100, 0.52)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(px - 22, caissonTopY - 33);
+    ctx.lineTo(px - 17, caissonTopY - 37);
+    ctx.lineTo(px - 11, caissonTopY - 25);
+    ctx.stroke();
+
+    // Stalowy katownik obejmujacy zlamana belke + wygiety stalowy plaskownik po prawej
+    ctx.fillStyle = '#253647';
+    ctx.fillRect(px - 26, caissonTopY - 18, 22, 11);
+    ctx.strokeStyle = '#091018';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(px - 26, caissonTopY - 18, 22, 11);
+    ctx.fillStyle = '#9ec5d8';
+    ctx.fillRect(px - 22, caissonTopY - 14, 2.5, 2.5);
+    ctx.fillRect(px - 10, caissonTopY - 14, 2.5, 2.5);
+
+    // Prawy wygiety stalowy uchwyt + bardzo niski odprysk drewna
+    ctx.strokeStyle = '#2c3f52';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(px + 10, caissonTopY - 8);
+    ctx.lineTo(px + 15, caissonTopY - 22);
+    ctx.lineTo(px + 25, caissonTopY - 19);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(164, 222, 238, 0.40)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(px + 10, caissonTopY - 9);
+    ctx.lineTo(px + 15, caissonTopY - 23);
+    ctx.stroke();
+
+    // Zwisajace pnacze i zerwana lina po lewej stronie korony
+    ctx.strokeStyle = '#1b4722';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(px - 26, caissonTopY - 2);
+    ctx.quadraticCurveTo(px - 34, caissonTopY + 24, px - 28, caissonTopY + 46);
+    ctx.moveTo(px - 22, caissonTopY - 4);
+    ctx.quadraticCurveTo(px - 18, caissonTopY + 18, px - 24, caissonTopY + 34);
+    ctx.stroke();
+  } else {
+    // Prawy pylon: prawy wspornik z zachowanym zardzewialym jarzmem i ukosnym zastrzalem, lewy nisko strzaskany
+    ctx.fillStyle = '#2d1a0d';
+    ctx.beginPath();
+    ctx.moveTo(px + 6, caissonTopY - 7);
+    ctx.lineTo(px + 6, caissonTopY - 24);
+    ctx.lineTo(px + 13, caissonTopY - 29);
+    ctx.lineTo(px + 20, caissonTopY - 21);
+    ctx.lineTo(px + 24, caissonTopY - 27);
+    ctx.lineTo(px + 24, caissonTopY - 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#0d0602';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Masywne zardzewiale jarzmo stalowe + przekrzywiony stalowy zastrzal kratownicy
+    ctx.fillStyle = '#233344';
+    ctx.fillRect(px + 4, caissonTopY - 17, 22, 10);
+    ctx.strokeStyle = '#081018';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(px + 4, caissonTopY - 17, 22, 10);
+    ctx.fillStyle = 'rgba(154, 62, 16, 0.52)';
+    ctx.fillRect(px + 6, caissonTopY - 15, 10, 6);
+
+    ctx.strokeStyle = '#2b3e50';
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.moveTo(px - 18, caissonTopY - 8);
+    ctx.lineTo(px - 23, caissonTopY - 26);
+    ctx.lineTo(px - 8, caissonTopY - 34);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(164, 222, 238, 0.38)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(px - 22, caissonTopY - 27);
+    ctx.lineTo(px - 8, caissonTopY - 35);
+    ctx.stroke();
+
+    // Zwisajace pnacze i kępki mchu splywajace po prawej stronie korony
+    ctx.strokeStyle = '#1b4722';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(px + 26, caissonTopY - 3);
+    ctx.quadraticCurveTo(px + 34, caissonTopY + 26, px + 29, caissonTopY + 52);
+    ctx.moveTo(px + 18, caissonTopY - 2);
+    ctx.quadraticCurveTo(px + 24, caissonTopY + 18, px + 19, caissonTopY + 34);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Rysuje zroznicowana, asymetryczna kratownice zawalonego pylonu wpadajaca do rzeki:
+ * nierowno polamane deski, wygiete stalowe katowniki z nitami, zwisajace liny/lancuchy
+ * wchodzace pod wode i kepy mchu (koniec dwoch lustrzanych plaskich brazowych belek!).
+ */
+function drawCollapsedPylonTrussWreckage(ctx, px, caissonTopY, pylonTopY, p, isLeft) {
+  const dropY = p.fallDropY || 0;
+  // Asymetryczne przesuniecie i zanurzenie obu zawalonych pylonow w rzece
+  const sinkExtra = p.collapsed ? (isLeft ? 22 : 14) : 0;
+  const pivotX = px + (isLeft ? (dropY * 0.34 + 6) : (-dropY * 0.28 - 14));
+  const pivotY = caissonTopY - 22 + dropY + sinkExtra;
+  const towerLen = caissonTopY - pylonTopY;
+  const asymTilt = p.collapsed ? (isLeft ? 0.14 : -0.22) : (isLeft ? 0.04 : -0.06);
+
+  ctx.save();
+  ctx.translate(pivotX, pivotY);
+  ctx.rotate(p.tiltAngle + asymTilt);
+
+  // 1. Dwie nierowne, strzaskane belki nosne z wyraznym ciemnym obrysem i slojami
+  const lenA = isLeft ? towerLen * 0.94 : towerLen * 0.82;
+  const lenB = isLeft ? towerLen * 0.76 : towerLen * 0.96;
+
+  // Belka A (lewa)
+  ctx.fillStyle = '#2d1b0e';
+  ctx.beginPath();
+  ctx.moveTo(-23, -lenA);
+  ctx.lineTo(-9, -lenA + 10);
+  ctx.lineTo(-7, -22);
+  ctx.lineTo(-14, -8);
+  ctx.lineTo(-22, -26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#0a0502';
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+
+  // Belka B (prawa)
+  ctx.fillStyle = '#24150a';
+  ctx.beginPath();
+  ctx.moveTo(7, -lenB + 6);
+  ctx.lineTo(22, -lenB);
+  ctx.lineTo(23, -18);
+  ctx.lineTo(15, -30);
+  ctx.lineTo(8, -14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Sloje i jasne zadry na zlamanych krawedziach
+  ctx.strokeStyle = 'rgba(176, 144, 102, 0.45)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-18, -lenA + 4);
+  ctx.lineTo(-16, -42);
+  ctx.moveTo(14, -lenB + 8);
+  ctx.lineTo(16, -38);
+  ctx.stroke();
+
+  // 2. Wygiete stalowe katowniki kratownicy z nitami i rdza (asymetryczne ukosy)
+  ctx.strokeStyle = '#20303f';
+  ctx.lineWidth = 5.2;
+  ctx.beginPath();
+  ctx.moveTo(-20, -lenA + 38);
+  ctx.lineTo(20, -lenB + 95);
+  ctx.moveTo(18, -lenB + 46);
+  ctx.lineTo(-16, -lenA + 128);
+  if (isLeft) {
+    ctx.moveTo(-19, -lenA + 140);
+    ctx.lineTo(14, -lenA + 188);
+  } else {
+    ctx.moveTo(20, -lenB + 126);
+    ctx.lineTo(-14, -lenB + 178);
+  }
+  ctx.stroke();
+
+  // Ksiezycowe krawedzie na stalowych katownikach + nity
+  ctx.strokeStyle = 'rgba(164, 222, 238, 0.36)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-20, -lenA + 36);
+  ctx.lineTo(20, -lenB + 93);
+  ctx.stroke();
+
+  // Polamane poprzeczne deski pomostu wbite w kratownice
+  ctx.fillStyle = '#382211';
+  ctx.strokeStyle = '#0b0502';
+  ctx.lineWidth = 1.5;
+  const plankOffsets = isLeft ? [-lenA + 62, -lenA + 112] : [-lenB + 54, -lenB + 132];
+  for (let i = 0; i < plankOffsets.length; i++) {
+    const py = plankOffsets[i];
+    const pw = isLeft ? (52 - i * 8) : (48 + i * 6);
+    ctx.fillRect(-pw * 0.5, py, pw, 9);
+    ctx.strokeRect(-pw * 0.5, py, pw, 9);
+    ctx.fillStyle = '#9ec5d8';
+    ctx.fillRect(-pw * 0.5 + 4, py + 3, 2, 2);
+    ctx.fillRect(pw * 0.5 - 6, py + 3, 2, 2);
+    ctx.fillStyle = '#382211';
+  }
+
+  // Kepy mokrego mchu przyczepione do konstrukcji
+  ctx.fillStyle = '#1e4e28';
+  ctx.fillRect(-23, -lenA + 76, 12, 5);
+  ctx.fillRect(10, -lenB + 108, 13, 5);
+
+  // Zniszczone stalowe siodlo glowicy na koncu zawalonego pylonu (przekrzywione)
+  const capY = -Math.max(lenA, lenB) - 10;
+  ctx.fillStyle = '#1b2836';
+  ctx.fillRect(-28, capY, 56, 13);
+  ctx.strokeStyle = '#091018';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(-28, capY, 56, 13);
+  ctx.fillStyle = 'rgba(154, 62, 16, 0.52)';
+  ctx.fillRect(-22, capY + 2, 16, 8);
+
+  // Zwisajace zerwane liny i lancuchy wchodzace w glab wody
+  ctx.strokeStyle = '#2d4052';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-20, capY + 12);
+  ctx.quadraticCurveTo(-36, capY + 54, -44, capY + 96);
+  ctx.moveTo(18, capY + 12);
+  ctx.quadraticCurveTo(32, capY + 48, 42, capY + 86);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Delikatna, zroznicowana piana wodna wylacznie w punkcie wejscia wraku w tafle (alpha 0.28-0.36)
+  if (p.collapsed || pivotY >= 1260) {
+    const waterImpactX = px + (isLeft ? 155 : -148);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(202, 240, 250, 0.34)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(waterImpactX - 48, 1303);
+    ctx.quadraticCurveTo(waterImpactX, 1306, waterImpactX + 46, 1302);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(176, 232, 244, 0.22)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(waterImpactX - 30, 1307);
+    ctx.lineTo(waterImpactX + 26, 1307);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function renderIntactPylonToBuffer(targetCtx, pylonKey, pylonTopY) {
@@ -141,7 +560,6 @@ function renderIntactPylonToBuffer(targetCtx, pylonKey, pylonTopY) {
     targetCtx.fillRect(px - 2, crossY - 2, 4, 4);
   }
 
-  // Stalowa glowica siodla lin nosnych
   targetCtx.fillStyle = '#1b2734';
   targetCtx.fillRect(px - 32, pylonTopY - 14, 64, 16);
   targetCtx.strokeStyle = '#091018';
@@ -195,6 +613,7 @@ export function drawBridgePylon(ctx, pylonKey, camL, camR, pylonTopY) {
     if (pylonCanvas) {
       ctx.drawImage(pylonCanvas, px - 44, 820);
       drawPylonSignalLamp(ctx, px, pylonTopY, pylonKey);
+      drawPylonWaterHazardBeacon(ctx, px, pylonKey);
       return;
     }
   }
@@ -331,113 +750,13 @@ export function drawBridgePylon(ctx, pylonKey, camL, camR, pylonTopY) {
 
     drawPylonSignalLamp(ctx, px, pylonTopY, pylonKey);
   } else {
-    ctx.save();
-    ctx.fillStyle = '#301b0c';
-    ctx.beginPath();
-    ctx.moveTo(px - 26, caissonTopY);
-    ctx.lineTo(px - 26, caissonTopY - 32);
-    ctx.lineTo(px - 20, caissonTopY - 55);
-    ctx.lineTo(px - 14, caissonTopY - 22);
-    ctx.lineTo(px - 8, caissonTopY - 45);
-    ctx.lineTo(px - 4, caissonTopY - 18);
-    ctx.lineTo(px - 4, caissonTopY);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(px + 4, caissonTopY);
-    ctx.lineTo(px + 4, caissonTopY - 20);
-    ctx.lineTo(px + 10, caissonTopY - 50);
-    ctx.lineTo(px + 16, caissonTopY - 26);
-    ctx.lineTo(px + 22, caissonTopY - 60);
-    ctx.lineTo(px + 26, caissonTopY - 35);
-    ctx.lineTo(px + 26, caissonTopY);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(8, 4, 2, 0.85)';
-    ctx.fillRect(px - 26, caissonTopY - 14, 22, 14);
-    ctx.fillRect(px + 4, caissonTopY - 14, 22, 14);
-
-    ctx.strokeStyle = '#0d0602';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-    ctx.restore();
-
-    const dropY = p.fallDropY || 0;
     const isL = (pylonKey === 'left');
-    const pivotX = px + (isL ? dropY * 0.35 : -dropY * 0.35);
-    const pivotY = caissonTopY - 25 + dropY;
-
-    ctx.save();
-    ctx.translate(pivotX, pivotY);
-    ctx.rotate(p.tiltAngle);
-
-    const towerLen = caissonTopY - pylonTopY;
-    ctx.fillStyle = '#311d0e';
-
-    ctx.beginPath();
-    ctx.moveTo(-24, -towerLen);
-    ctx.lineTo(-6, -towerLen);
-    ctx.lineTo(-6, -25);
-    ctx.lineTo(-12, -10);
-    ctx.lineTo(-18, -35);
-    ctx.lineTo(-24, -18);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#0e0703';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(6, -towerLen);
-    ctx.lineTo(24, -towerLen);
-    ctx.lineTo(24, -20);
-    ctx.lineTo(18, -38);
-    ctx.lineTo(12, -12);
-    ctx.lineTo(6, -28);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = '#361f0e';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-20, -towerLen + 50);
-    ctx.lineTo(10, -towerLen + 100);
-    ctx.lineTo(18, -towerLen + 130);
-    ctx.stroke();
-
-    ctx.fillStyle = '#1b2734';
-    ctx.fillRect(-32, -towerLen - 14, 64, 16);
-    ctx.strokeStyle = '#091018';
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(-32, -towerLen - 14, 64, 16);
-
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(-20, -towerLen - 14);
-    ctx.quadraticCurveTo(-35, -towerLen + 20, -45, -towerLen + 55);
-    ctx.moveTo(20, -towerLen - 14);
-    ctx.quadraticCurveTo(35, -towerLen + 20, 48, -towerLen + 60);
-    ctx.stroke();
-    ctx.restore();
-
-    if (p.collapsed || pivotY >= 1260) {
-      const waterImpactX = px + (isL ? 170 : -170);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(182, 238, 250, 0.72)';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.ellipse(waterImpactX, 1306, 70, 7, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(waterImpactX + (isL ? -40 : 40), 1308, 45, 4.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
+    drawDestroyedPylonCrown(ctx, px, caissonTopY, isL);
+    drawCollapsedPylonTrussWreckage(ctx, px, caissonTopY, pylonTopY, p, isL);
   }
+
+  // Tabliczka ostrzegawcza + pulsujaca czerwona lampka na kesonie (zawsze widoczna nad woda)
+  drawPylonWaterHazardBeacon(ctx, px, pylonKey);
 
   ctx.restore();
 }
@@ -463,7 +782,6 @@ export function drawAnchorCables(ctx, anchorLeftX, anchorRightX, pylonLeftX, pyl
   ctx.save();
   const anchorCableY = 1154;
 
-  // Ciezka stalowo-konopna lina odciagowa z ksiezycowym grzbietem
   ctx.strokeStyle = '#182430';
   ctx.lineWidth = 6.2;
   ctx.beginPath();
@@ -589,7 +907,6 @@ export function drawBridgeMainCables(ctx, camL, camR, pylonLeftX, pylonRightX, p
   const rightAnchorY = pylonTopY - 6;
   const midSagY = 970;
 
-  // Glowna stalowa lina nosna mostu
   ctx.strokeStyle = '#111b25';
   ctx.lineWidth = 6.5;
   ctx.beginPath();
@@ -611,7 +928,6 @@ export function drawBridgeMainCables(ctx, camL, camR, pylonLeftX, pylonRightX, p
   ctx.quadraticCurveTo(2200, midSagY - 1.5, rightAnchorX, rightAnchorY - 1.5);
   ctx.stroke();
 
-  // Porecz linowa wzdluz pomostu
   ctx.strokeStyle = '#382210';
   ctx.lineWidth = 3.5;
   ctx.beginPath();
@@ -649,7 +965,6 @@ export function drawBridgeMainCables(ctx, camL, camR, pylonLeftX, pylonRightX, p
   }
   ctx.stroke();
 
-  // Pionowe wieszaki stalowe z obejmami i szeklami
   ctx.strokeStyle = '#2c3f52';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
@@ -666,7 +981,6 @@ export function drawBridgeMainCables(ctx, camL, camR, pylonLeftX, pylonRightX, p
   }
   ctx.stroke();
 
-  // Stalowe klamry na glownej linie oraz szekle przy pomoscie (zgrupowane w 2 fill!)
   ctx.fillStyle = '#1f2d3c';
   ctx.beginPath();
   for (let i = 0; i < ARENA_3_BRIDGE_BLOCKS.length; i++) {
@@ -695,7 +1009,6 @@ export function drawBridgeMainCables(ctx, camL, camR, pylonLeftX, pylonRightX, p
   }
   ctx.fill();
 
-  // Zerwane koncowki wieszakow
   ctx.strokeStyle = '#384c60';
   ctx.lineWidth = 2.0;
   ctx.beginPath();
@@ -763,7 +1076,6 @@ export function drawBridgeBlocks(ctx, camL, camR, camT, camB) {
     }
   }
 
-  // Zgrupowane siodla wieszakow na pomoscie (2 fill + 1 stroke zamiast 72 wywolan!)
   if (hasHangers) {
     ctx.fillStyle = '#1f2d3c';
     ctx.strokeStyle = '#091018';

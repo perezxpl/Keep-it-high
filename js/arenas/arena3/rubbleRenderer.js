@@ -1,5 +1,8 @@
 // =============================================================================
-// ARENAS/ARENA3/RUBBLERENDERER.JS - Zniszczone elementy 2.5D, odlamki i piana
+// ARENAS/ARENA3/RUBBLERENDERER.JS - Zroznicowany gruz mostowy 2.5D i delikatna piana
+// Bez przelewajacych sie czarnych kolek i ostrych bialych elips na wodzie.
+// 4 asymetryczne, zbuforowane warianty gruzu: nasiakniete belki z gwozdziami,
+// polamane deski, omszale odlamki/glazy i pogiety stalowy zlom z nitami.
 // =============================================================================
 
 import {
@@ -22,110 +25,247 @@ function getSplinteredWoodCanvas(variant, isWet) {
   let c = _woodRubbleCanvases.get(key);
   if (!c && typeof document !== 'undefined') {
     c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 44;
+    c.width = 72;
+    c.height = 48;
     const tctx = c.getContext('2d');
     if (tctx) {
-      renderWoodRubbleVector(tctx, 32, 22, 40, 22, variant, isWet);
+      renderDebrisVariantVector(tctx, 36, 24, 42, 20, variant, isWet);
     }
     _woodRubbleCanvases.set(key, c);
   }
   return c;
 }
 
-function renderWoodRubbleVector(ctx, ox, oy, w, h, seed, isWet, hasMetal = true) {
+/**
+ * Rysuje 4 wyraznie zroznicowane, asymetryczne warianty gruzu mostowego (0 czarnych kolek!):
+ * 0: Nasiaknieta, popekana belka drewniana ze slojami i wygiętymi gwozdziami
+ * 1: Poszarpana podwojna deska ze stalowym okuciem, rdza i mchem
+ * 2: Na wpol zanurzony omszaly glaz / fragment betonowego przyczolka
+ * 3: Pogiety stalowy katownik / zlom kratownicy z nitami i rdzawymi zaciekami
+ */
+function renderDebrisVariantVector(ctx, ox, oy, w, h, variant, isWet) {
   ctx.save();
   ctx.translate(ox, oy);
-  const halfW = w / 2;
-  const halfH = h / 2;
-  const scorchSide = (seed % 2 === 0 ? 'left' : 'right');
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const v = Math.abs(variant) % 4;
+
+  if (v === 2) {
+    // Wariant 2: Asymetryczny omszaly glaz / fragment kamiennego bloku mostu
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.85, hh * 0.35);
+    ctx.lineTo(-hw * 0.95, -hh * 0.25);
+    ctx.lineTo(-hw * 0.42, -hh * 0.88);
+    ctx.lineTo(hw * 0.28, -hh * 0.72);
+    ctx.lineTo(hw * 0.92, -hh * 0.15);
+    ctx.lineTo(hw * 0.76, hh * 0.52);
+    ctx.lineTo(-hw * 0.15, hh * 0.65);
+    ctx.closePath();
+
+    ctx.fillStyle = isWet ? '#1b282c' : '#2c393a';
+    ctx.fill();
+
+    // Faza ksiezycowa gornej krawedzi
+    ctx.fillStyle = 'rgba(154, 214, 226, 0.20)';
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.90, -hh * 0.22);
+    ctx.lineTo(-hw * 0.42, -hh * 0.88);
+    ctx.lineTo(hw * 0.28, -hh * 0.72);
+    ctx.lineTo(hw * 0.10, -hh * 0.25);
+    ctx.lineTo(-hw * 0.55, -hh * 0.18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ciemna strefa dolna (zamoczona)
+    ctx.fillStyle = 'rgba(6, 13, 17, 0.52)';
+    ctx.fillRect(-hw * 0.82, hh * 0.10, hw * 1.56, hh * 0.48);
+
+    // Pekniecie na kamieniu
+    ctx.strokeStyle = '#070d10';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.25, -hh * 0.72);
+    ctx.lineTo(-hw * 0.05, -hh * 0.05);
+    ctx.lineTo(hw * 0.24, hh * 0.32);
+    ctx.stroke();
+
+    // Kepy ciemnego mchu na grzbiecie
+    ctx.fillStyle = '#1e4b27';
+    ctx.fillRect(-hw * 0.52, -hh * 0.78, hw * 0.68, 3.2);
+    ctx.fillStyle = '#3b7d44';
+    ctx.fillRect(-hw * 0.44, -hh * 0.78, hw * 0.44, 1.8);
+
+    ctx.strokeStyle = '#070d10';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.85, hh * 0.35);
+    ctx.lineTo(-hw * 0.95, -hh * 0.25);
+    ctx.lineTo(-hw * 0.42, -hh * 0.88);
+    ctx.lineTo(hw * 0.28, -hh * 0.72);
+    ctx.lineTo(hw * 0.92, -hh * 0.15);
+    ctx.lineTo(hw * 0.76, hh * 0.52);
+    ctx.lineTo(-hw * 0.15, hh * 0.65);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (v === 3) {
+    // Wariant 3: Pogiety stalowy katownik / zlom kratownicy z nitami i rdza
+    ctx.beginPath();
+    ctx.moveTo(-hw * 1.02, -hh * 0.35);
+    ctx.lineTo(-hw * 0.10, -hh * 0.62);
+    ctx.lineTo(hw * 0.98, -hh * 0.12);
+    ctx.lineTo(hw * 0.88, hh * 0.48);
+    ctx.lineTo(-hw * 0.14, hh * 0.12);
+    ctx.lineTo(-hw * 0.92, hh * 0.36);
+    ctx.closePath();
+
+    ctx.fillStyle = isWet ? '#1a2733' : '#253646';
+    ctx.fill();
+
+    // Rdzawe plamy na stali
+    ctx.fillStyle = 'rgba(138, 56, 18, 0.58)';
+    ctx.fillRect(-hw * 0.65, -hh * 0.32, hw * 0.42, hh * 0.48);
+    ctx.fillRect(hw * 0.20, -hh * 0.16, hw * 0.38, hh * 0.40);
+
+    // Chlodny metaliczny blysk krawedzi
+    ctx.strokeStyle = 'rgba(166, 224, 240, 0.48)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.96, -hh * 0.32);
+    ctx.lineTo(-hw * 0.10, -hh * 0.58);
+    ctx.lineTo(hw * 0.92, -hh * 0.10);
+    ctx.stroke();
+
+    // Kute nity
+    ctx.fillStyle = '#9ec5d8';
+    ctx.fillRect(-hw * 0.72, -hh * 0.12, 2.2, 2.2);
+    ctx.fillRect(-hw * 0.14, -hh * 0.28, 2.2, 2.2);
+    ctx.fillRect(hw * 0.52, -hh * 0.04, 2.2, 2.2);
+
+    ctx.strokeStyle = '#081018';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 1.02, -hh * 0.35);
+    ctx.lineTo(-hw * 0.10, -hh * 0.62);
+    ctx.lineTo(hw * 0.98, -hh * 0.12);
+    ctx.lineTo(hw * 0.88, hh * 0.48);
+    ctx.lineTo(-hw * 0.14, hh * 0.12);
+    ctx.lineTo(-hw * 0.92, hh * 0.36);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // Warianty 0 i 1: Asymetryczne, popekane, nasiakniete belki drewniane ze slojami i gwozdziami
+  const flip = (v === 1) ? -1 : 1;
+  if (flip < 0 && typeof ctx.scale === 'function') {
+    ctx.scale(-1, 1);
+  }
 
   ctx.beginPath();
-  ctx.moveTo(-halfW + 4, -halfH + ((seed % 3) - 1));
-  ctx.lineTo(-halfW * 0.3, -halfH + ((seed % 2) - 0.5));
-  ctx.lineTo(0, -halfH);
-  ctx.lineTo(halfW * 0.4, -halfH + (((seed + 1) % 3) - 1));
-  ctx.lineTo(halfW - 3, -halfH + 1);
-
-  ctx.lineTo(halfW + 5, -halfH * 0.4);
-  ctx.lineTo(halfW - 3, -halfH * 0.1);
-  ctx.lineTo(halfW + 6, halfH * 0.2);
-  ctx.lineTo(halfW - 2, halfH * 0.6);
-  ctx.lineTo(halfW + 2, halfH);
-
-  ctx.lineTo(halfW * 0.5, halfH + (((seed + 2) % 3) - 1));
-  ctx.lineTo(0, halfH);
-  ctx.lineTo(-halfW * 0.4, halfH - (seed % 2));
-  ctx.lineTo(-halfW + 3, halfH);
-
-  ctx.lineTo(-halfW - 3, halfH * 0.5);
-  ctx.lineTo(-halfW + 4, halfH * 0.2);
-  ctx.lineTo(-halfW - 5, -halfH * 0.2);
-  ctx.lineTo(-halfW + 1, -halfH * 0.6);
+  ctx.moveTo(-hw + 2, -hh * 0.68);
+  ctx.lineTo(-hw * 0.18, -hh * 0.84);
+  ctx.lineTo(hw * 0.52, -hh * 0.64);
+  ctx.lineTo(hw + 4, -hh * 0.36);
+  ctx.lineTo(hw - 4, -hh * 0.04);
+  ctx.lineTo(hw + 6, hh * 0.24);
+  ctx.lineTo(hw - 3, hh * 0.68);
+  ctx.lineTo(hw * 0.10, hh * 0.76);
+  ctx.lineTo(-hw * 0.62, hh * 0.60);
+  ctx.lineTo(-hw - 3, hh * 0.28);
+  ctx.lineTo(-hw + 3, -hh * 0.10);
+  ctx.lineTo(-hw - 4, -hh * 0.40);
   ctx.closePath();
 
-  ctx.fillStyle = isWet ? '#201309' : '#3d2411';
+  ctx.fillStyle = isWet ? '#23160d' : '#3d2513';
   ctx.fill();
 
-  const sx = scorchSide === 'left' ? -halfW + 4 : halfW - 4;
-  ctx.fillStyle = 'rgba(10, 5, 2, 0.72)';
+  // Dolny cien grubosci 2.5D (nasiaknieta spodnia czesc belki)
+  ctx.fillStyle = 'rgba(7, 4, 2, 0.56)';
+  ctx.fillRect(-hw + 1, hh * 0.15, w - 3, hh * 0.55);
+
+  // Sloje drewna i glebokie pekniecia wzdluzne
+  ctx.strokeStyle = '#0b0502';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.arc(sx, -halfH * 0.2, w * 0.45, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#0d0602';
-  ctx.lineWidth = 2.0;
+  ctx.moveTo(-hw + 5, -hh * 0.28);
+  ctx.lineTo(hw * 0.25, -hh * 0.12);
+  ctx.lineTo(hw - 6, -hh * 0.34);
+  ctx.moveTo(-hw + 9, hh * 0.24);
+  ctx.lineTo(hw * 0.45, hh * 0.34);
   ctx.stroke();
 
-  if (!isWet) {
-    ctx.strokeStyle = '#090301';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-halfW + 8, -halfH * 0.3);
-    ctx.lineTo(halfW * 0.2, -halfH * 0.1);
-    ctx.lineTo(halfW - 10, -halfH * 0.4);
-    ctx.moveTo(-halfW + 12, halfH * 0.3);
-    ctx.lineTo(-halfW * 0.1, halfH * 0.15);
-    ctx.lineTo(halfW - 6, halfH * 0.4);
-    ctx.stroke();
+  // Jasniejsze wlokna przy zlamanych drzazgach
+  ctx.strokeStyle = isWet ? 'rgba(136, 114, 88, 0.44)' : 'rgba(196, 158, 106, 0.58)';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(hw - 3, -hh * 0.30);
+  ctx.lineTo(hw + 3, -hh * 0.33);
+  ctx.moveTo(hw - 2, hh * 0.20);
+  ctx.lineTo(hw + 5, hh * 0.22);
+  ctx.stroke();
 
-    // Swieze jasne odlamki + ksiezycowy rim na gornej krawedzi
-    ctx.strokeStyle = 'rgba(168, 224, 238, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(-halfW + 6, -halfH + 1);
-    ctx.lineTo(halfW - 6, -halfH + 1);
-    ctx.stroke();
+  // Ksiezycowy chlodny rim-light wzdluz gornej krawedzi
+  ctx.strokeStyle = 'rgba(164, 224, 240, 0.45)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-hw + 3, -hh * 0.65);
+  ctx.lineTo(-hw * 0.18, -hh * 0.80);
+  ctx.lineTo(hw * 0.50, -hh * 0.60);
+  ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(196, 158, 102, 0.65)';
-    ctx.lineWidth = 1.0;
-    ctx.beginPath();
-    ctx.moveTo(halfW - 1, -halfH * 0.35);
-    ctx.lineTo(halfW + 4, -halfH * 0.38);
-    ctx.moveTo(halfW - 1, halfH * 0.18);
-    ctx.lineTo(halfW + 5, halfH * 0.2);
-    ctx.stroke();
+  // Stalowa obejma / wygiete wystajace gwozdzie z rdza
+  const metalX = (v === 0) ? (-hw * 0.55) : (hw * 0.22);
+  ctx.fillStyle = '#20303f';
+  ctx.fillRect(metalX, -hh * 0.72, 4.5, h * 0.70);
+  ctx.strokeStyle = '#091018';
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(metalX, -hh * 0.72, 4.5, h * 0.70);
+
+  // Wystajace wygiete gwozdzie
+  ctx.strokeStyle = '#8eb8cc';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(metalX + 2, -hh * 0.72);
+  ctx.lineTo(metalX + 4, -hh * 1.12);
+  ctx.lineTo(metalX + 7, -hh * 1.18);
+  if (v === 0) {
+    ctx.moveTo(hw * 0.42, -hh * 0.62);
+    ctx.lineTo(hw * 0.48, -hh * 1.02);
+  }
+  ctx.stroke();
+
+  // Rdza i mokry mech przy okuciu
+  ctx.fillStyle = 'rgba(148, 60, 16, 0.56)';
+  ctx.fillRect(metalX + 0.5, -hh * 0.15, 3, 5);
+  if (v === 1) {
+    ctx.fillStyle = '#1f5028';
+    ctx.fillRect(-hw * 0.60, -hh * 0.78, 12, 3.0);
   }
 
-  if (!isWet && hasMetal) {
-    const metalX = (seed % 2 === 0) ? -halfW + 7 : halfW - 11;
-    ctx.fillStyle = '#243445';
-    ctx.fillRect(metalX, -halfH - 2, 5, 7);
-    ctx.strokeStyle = '#0b121b';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(metalX, -halfH - 2, 5, 7);
+  // Glowny ciemny obrys belki
+  ctx.strokeStyle = '#0b0502';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-hw + 2, -hh * 0.68);
+  ctx.lineTo(-hw * 0.18, -hh * 0.84);
+  ctx.lineTo(hw * 0.52, -hh * 0.64);
+  ctx.lineTo(hw + 4, -hh * 0.36);
+  ctx.lineTo(hw - 4, -hh * 0.04);
+  ctx.lineTo(hw + 6, hh * 0.24);
+  ctx.lineTo(hw - 3, hh * 0.68);
+  ctx.lineTo(hw * 0.10, hh * 0.76);
+  ctx.lineTo(-hw * 0.62, hh * 0.60);
+  ctx.lineTo(-hw - 3, hh * 0.28);
+  ctx.lineTo(-hw + 3, -hh * 0.10);
+  ctx.lineTo(-hw - 4, -hh * 0.40);
+  ctx.closePath();
+  ctx.stroke();
 
-    ctx.strokeStyle = '#9ec5d8';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(metalX + 2, -halfH - 2);
-    ctx.lineTo(metalX + 3, -halfH - 6);
-    ctx.lineTo(metalX + 6, -halfH - 7);
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(154, 62, 16, 0.68)';
-    ctx.fillRect(metalX + 1, -halfH + 4, 3, 2.5);
-  }
   ctx.restore();
 }
 
@@ -139,12 +279,12 @@ export function drawSplinteredWoodRubble(ctx, cx, cy, w, h, angle, seedArg) {
   ctx.translate(cx, cy);
   ctx.rotate(angle || 0);
   if (canv) {
-    const scaleX = (w || 40) / 40;
-    const scaleY = (h || 22) / 22;
+    const scaleX = (w || 42) / 42;
+    const scaleY = (h || 20) / 20;
     ctx.scale(scaleX, scaleY);
-    ctx.drawImage(canv, -32, -22);
+    ctx.drawImage(canv, -36, -24);
   } else {
-    renderWoodRubbleVector(ctx, 0, 0, w, h, seed, isWet, true);
+    renderDebrisVariantVector(ctx, 0, 0, w || 42, h || 20, variant, isWet);
   }
   ctx.restore();
 }
@@ -196,7 +336,7 @@ function renderRockSlabVector(ctx, ox, oy, w, h) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(5, 10, 12, 0.58)';
+  ctx.fillStyle = 'rgba(5, 10, 12, 0.56)';
   ctx.beginPath();
   ctx.moveTo(-halfW - 5, halfH - 4);
   ctx.lineTo(halfW - 4, halfH - 2);
@@ -205,13 +345,20 @@ function renderRockSlabVector(ctx, ox, oy, w, h) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(8, 13, 14, 0.62)';
-  ctx.beginPath();
-  ctx.arc(-halfW * 0.3, -halfH * 0.3, halfW * 0.52, 0, Math.PI * 2);
-  ctx.fill();
-
   ctx.strokeStyle = '#091112';
   ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-halfW + 10, -halfH + 2);
+  ctx.lineTo(-halfW * 0.2, -halfH - 3);
+  ctx.lineTo(halfW * 0.4, -halfH + 1);
+  ctx.lineTo(halfW - 6, -halfH + 5);
+  ctx.lineTo(halfW + 4, 0);
+  ctx.lineTo(halfW - 4, halfH - 2);
+  ctx.lineTo(halfW * 0.2, halfH + 4);
+  ctx.lineTo(-halfW * 0.3, halfH + 2);
+  ctx.lineTo(-halfW - 5, halfH - 4);
+  ctx.lineTo(-halfW - 2, -halfH * 0.2);
+  ctx.closePath();
   ctx.stroke();
 
   ctx.strokeStyle = '#060a0b';
@@ -251,15 +398,36 @@ export function drawSplinteredRockSlab(ctx, slab) {
   ctx.restore();
 }
 
+/**
+ * Delikatna, naturalna piana wodna (alpha ~0.28-0.36) oplywajaca wylacznie
+ * przednia linie styku unoszacego sie gruzu z tafla rzeki (bez bialych elips!).
+ */
 export function flushWaterFoamEllipses(ctx) {
   if (waterFoamEllipses.length > 0) {
-    ctx.strokeStyle = 'rgba(186, 238, 250, 0.72)';
-    ctx.lineWidth = 1.8;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(205, 242, 250, 0.34)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let fi = 0; fi < waterFoamEllipses.length; fi += 2) {
-      ctx.ellipse(waterFoamEllipses[fi], 1306, waterFoamEllipses[fi + 1], 4.2, 0, 0, Math.PI * 2);
+      const fx = waterFoamEllipses[fi];
+      const fw = Math.min(28, waterFoamEllipses[fi + 1] * 0.65);
+      ctx.moveTo(fx - fw, 1303);
+      ctx.quadraticCurveTo(fx, 1305.5, fx + fw, 1302.5);
     }
     ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(182, 232, 244, 0.20)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (let fi = 0; fi < waterFoamEllipses.length; fi += 2) {
+      const fx = waterFoamEllipses[fi];
+      const fw = Math.min(20, waterFoamEllipses[fi + 1] * 0.45);
+      ctx.moveTo(fx - fw * 0.8, 1306.5);
+      ctx.lineTo(fx + fw * 0.6, 1306.5);
+    }
+    ctx.stroke();
+    ctx.restore();
     waterFoamEllipses.length = 0;
   }
 }

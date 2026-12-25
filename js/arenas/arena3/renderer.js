@@ -12,6 +12,7 @@ import {
   getLeftOvalPoints,
   getRightOvalPoints,
   drawBasaltRiverCliff,
+  drawShorelineEmbankmentCaps,
   resetTerrainRenderCache
 } from './terrainRenderer.js';
 import { drawRiverWaterZone } from './water.js';
@@ -153,8 +154,9 @@ export function drawArena3Foreground(ctx, camera) {
     drawBasaltRiverCliff(ctx, false, rightOvalPoints, leftOvalPoints, rightOvalPoints);
   }
 
-  // WARSTWA 3: ZYWA RZEKA I GLEBIA SMIERTELNA
+  // WARSTWA 3: ZYWA RZEKA I NATURALNE POLACZENIE SKARP BRZEGOWYCH Z TAFLA WODY
   drawRiverWaterZone(ctx, camL, camR);
+  drawShorelineEmbankmentCaps(ctx, camL, camR);
 
   // WARSTWA 4: POMOSTY 2.5D, KLADKI RAMP, GNIAZDA OBSERWACYJNE I LINY/LANCUCHY NOSNE
   drawGentleBridgeApproach(ctx, true, camL, camR, camT, camB);

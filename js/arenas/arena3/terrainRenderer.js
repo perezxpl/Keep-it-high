@@ -20,6 +20,8 @@ export { drawRiverWaterZone };
 let _cachedPoolGrad = null;
 let _leftCliffCache = null;
 let _rightCliffCache = null;
+let _leftShoreCapCache = null;
+let _rightShoreCapCache = null;
 
 let _cachedLeftOvalPoints = null;
 let _cachedRightOvalPoints = null;
@@ -528,42 +530,73 @@ function renderBasaltCliffVectors(targetCtx, isL, ovalPoints) {
 
   drawCraterWalls(targetCtx, ovalPoints);
 
-  // Kratka drenazowa z rdza i saczaca sie woda
-  const drainX = isL ? 1520 : 2880;
-  const drainY = 1310;
+  // Masywna zardzewiala rura odplywowa wmurowana w betonowa obudowe z krata i struzka wody
+  const drainX = isL ? 1516 : 2884;
+  const drainY = 1316;
+  const outDir = isL ? 1 : -1;
   targetCtx.save();
-  targetCtx.fillStyle = '#1e2c3a';
-  targetCtx.strokeStyle = '#091118';
-  targetCtx.lineWidth = 2.5;
-  targetCtx.beginPath();
-  targetCtx.arc(drainX, drainY, 15, 0, Math.PI * 2);
-  targetCtx.fill();
-  targetCtx.stroke();
 
-  targetCtx.fillStyle = '#020509';
-  targetCtx.beginPath();
-  targetCtx.arc(drainX, drainY, 11, 0, Math.PI * 2);
-  targetCtx.fill();
+  // Betonowo-kamienna obudowa przyczolka odplywu z pionowymi zaciekami wilgoci
+  targetCtx.fillStyle = '#253134';
+  targetCtx.fillRect(drainX - 24, drainY - 20, 48, 40);
+  targetCtx.fillStyle = '#334245';
+  targetCtx.fillRect(drainX - 26, drainY - 22, 52, 6);
+  targetCtx.fillStyle = 'rgba(7, 13, 16, 0.52)';
+  targetCtx.fillRect(drainX - 24, drainY + 12, 48, 8);
+  // Pionowe slady wilgoci i rdzy na betonie
+  targetCtx.fillStyle = 'rgba(6, 14, 18, 0.45)';
+  targetCtx.fillRect(drainX - 18, drainY - 14, 4, 34);
+  targetCtx.fillRect(drainX + 12, drainY - 14, 5, 34);
+  targetCtx.fillStyle = 'rgba(138, 56, 16, 0.42)';
+  targetCtx.fillRect(drainX - 20, drainY + 6, 4, 14);
+  targetCtx.fillRect(drainX + 16, drainY + 4, 4, 16);
+  targetCtx.strokeStyle = '#091014';
+  targetCtx.lineWidth = 2.0;
+  targetCtx.strokeRect(drainX - 24, drainY - 20, 48, 40);
 
-  targetCtx.strokeStyle = '#476175';
-  targetCtx.lineWidth = 1.8;
-  targetCtx.beginPath();
-  targetCtx.moveTo(drainX - 11, drainY);
-  targetCtx.lineTo(drainX + 11, drainY);
-  targetCtx.moveTo(drainX, drainY - 11);
-  targetCtx.lineTo(drainX, drainY + 11);
-  targetCtx.stroke();
+  // Kute stalowe sruby i mech na gzymsie obudowy
+  targetCtx.fillStyle = '#8db4c4';
+  targetCtx.fillRect(drainX - 21, drainY - 16, 2.5, 2.5);
+  targetCtx.fillRect(drainX + 18.5, drainY - 16, 2.5, 2.5);
+  targetCtx.fillStyle = '#1c4723';
+  targetCtx.fillRect(drainX - 25, drainY - 23, 50, 4);
+  targetCtx.fillStyle = '#377a42';
+  targetCtx.fillRect(drainX - 18, drainY - 23, 28, 2);
 
-  targetCtx.fillStyle = '#9ec5d8';
-  for (let a = 0; a < Math.PI * 2; a += Math.PI / 3) {
-    targetCtx.fillRect(drainX + Math.cos(a) * 13 - 1, drainY + Math.sin(a) * 13 - 1, 2, 2);
-  }
-
-  targetCtx.strokeStyle = 'rgba(116, 206, 224, 0.44)';
+  // Masywny zardzewialy kolnierz rury + ciemne wnetrze kanalu
+  targetCtx.fillStyle = '#202d38';
+  targetCtx.strokeStyle = '#080e14';
   targetCtx.lineWidth = 2.4;
   targetCtx.beginPath();
-  targetCtx.moveTo(drainX, drainY + 11);
-  targetCtx.quadraticCurveTo(drainX + (isL ? 8 : -8), drainY + 25, drainX + (isL ? 15 : -15), 1345);
+  targetCtx.arc(drainX, drainY + 1, 14.5, 0, Math.PI * 2);
+  targetCtx.fill();
+  targetCtx.stroke();
+
+  targetCtx.fillStyle = '#03070b';
+  targetCtx.beginPath();
+  targetCtx.arc(drainX, drainY + 1, 11.2, 0, Math.PI * 2);
+  targetCtx.fill();
+
+  // Ciezka pionowa krata stalowa (3 grube prety zamiast cienkiego krzyzyka)
+  targetCtx.strokeStyle = '#3c5162';
+  targetCtx.lineWidth = 2.4;
+  targetCtx.beginPath();
+  targetCtx.moveTo(drainX - 5.5, drainY - 9);
+  targetCtx.lineTo(drainX - 5.5, drainY + 11);
+  targetCtx.moveTo(drainX, drainY - 10);
+  targetCtx.lineTo(drainX, drainY + 12);
+  targetCtx.moveTo(drainX + 5.5, drainY - 9);
+  targetCtx.lineTo(drainX + 5.5, drainY + 11);
+  targetCtx.stroke();
+
+  // Zacieki rdzy pod kolnierzem i cienka struzka sciekajacej wody do rzeki
+  targetCtx.fillStyle = 'rgba(146, 58, 16, 0.56)';
+  targetCtx.fillRect(drainX - 9, drainY + 12, 18, 6);
+  targetCtx.strokeStyle = 'rgba(136, 214, 232, 0.42)';
+  targetCtx.lineWidth = 2.2;
+  targetCtx.beginPath();
+  targetCtx.moveTo(drainX + outDir * 2, drainY + 11);
+  targetCtx.quadraticCurveTo(drainX + outDir * 14, drainY + 26, drainX + outDir * 26, 1362);
   targetCtx.stroke();
   targetCtx.restore();
 
@@ -677,9 +710,185 @@ export function drawBasaltRiverCliff(ctx, isLeft, ovalPoints, leftOvalPoints, ri
   }
 }
 
+/**
+ * Pre-baked nakladka naturalnego polaczenia obu brzegow z rzeka (rysowana PO rzece):
+ * betonowo-stalowe przyczolki ze sladami wilgoci, mokre omszale glazy, zwisajace
+ * korzenie oraz kepy trzcin i paproci lekko nachodzace na krawedz tafli wody.
+ * Calkowicie likwiduje ostre pionowe 90-stopniowe odciecie wody od brzegow!
+ */
+function buildShorelineCapCanvas(isLeft) {
+  if (typeof document === 'undefined') return null;
+  const w = 270;
+  const h = 150;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const baseX = isLeft ? 1520 : 2610;
+  const baseY = 1255;
+  const lx = (wx) => wx - baseX;
+  const ly = (wy) => wy - baseY;
+
+  ctx.save();
+
+  // 1. Betonowo-stalowy przyczolek oporowy na zejsciu skarpy ku rzece
+  const abX = isLeft ? 1564 : 2786;
+  const abY = 1292;
+  ctx.fillStyle = '#243034';
+  ctx.beginPath();
+  if (isLeft) {
+    ctx.moveTo(lx(abX), ly(abY));
+    ctx.lineTo(lx(abX + 54), ly(abY + 10));
+    ctx.lineTo(lx(abX + 68), ly(abY + 62));
+    ctx.lineTo(lx(abX - 6), ly(abY + 62));
+  } else {
+    ctx.moveTo(lx(abX + 50), ly(abY));
+    ctx.lineTo(lx(abX - 4), ly(abY + 10));
+    ctx.lineTo(lx(abX - 18), ly(abY + 62));
+    ctx.lineTo(lx(abX + 56), ly(abY + 62));
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#081014';
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+
+  // Pionowe slady wilgoci i stalowe klamry na przyczolku
+  ctx.fillStyle = 'rgba(5, 13, 18, 0.50)';
+  ctx.fillRect(lx(abX + 8), ly(abY + 10), 6, 48);
+  ctx.fillRect(lx(abX + 26), ly(abY + 12), 8, 46);
+  ctx.fillStyle = '#1e2c3a';
+  ctx.fillRect(lx(abX + 4), ly(abY + 16), 40, 6);
+  ctx.fillStyle = 'rgba(154, 62, 16, 0.50)';
+  ctx.fillRect(lx(abX + 10), ly(abY + 22), 3, 12);
+  ctx.fillRect(lx(abX + 34), ly(abY + 22), 3, 14);
+
+  // 2. Wielowarstwowe ciemne mokre glazy porośnięte mchem nachodzace na krawedz wody
+  const boulders = isLeft
+    ? [
+        { x: 1588, y: 1304, rx: 24, ry: 13, rot: 0.14 },
+        { x: 1622, y: 1312, rx: 28, ry: 15, rot: 0.20 },
+        { x: 1662, y: 1322, rx: 24, ry: 13, rot: 0.16 },
+        { x: 1700, y: 1334, rx: 22, ry: 12, rot: 0.12 },
+        { x: 1602, y: 1338, rx: 32, ry: 17, rot: 0.08 },
+        { x: 1646, y: 1352, rx: 30, ry: 16, rot: 0.10 }
+      ]
+    : [
+        { x: 2812, y: 1304, rx: 24, ry: 13, rot: -0.14 },
+        { x: 2778, y: 1312, rx: 28, ry: 15, rot: -0.20 },
+        { x: 2738, y: 1322, rx: 24, ry: 13, rot: -0.16 },
+        { x: 2700, y: 1334, rx: 22, ry: 12, rot: -0.12 },
+        { x: 2798, y: 1338, rx: 32, ry: 17, rot: -0.08 },
+        { x: 2754, y: 1352, rx: 30, ry: 16, rot: -0.10 }
+      ];
+
+  for (let i = 0; i < boulders.length; i++) {
+    const b = boulders[i];
+    const bx = lx(b.x);
+    const by = ly(b.y);
+
+    ctx.fillStyle = (i % 2 === 0) ? '#15222a' : '#1b2b32';
+    ctx.strokeStyle = '#060c10';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(bx, by, b.rx, b.ry, b.rot, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Mokry blysk ksiezycowy na gornej krawedzi glazu
+    ctx.strokeStyle = 'rgba(154, 218, 232, 0.30)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(bx, by - 1, b.rx * 0.62, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+
+    // Mech na wyzszych glazach nad lustrem wody
+    if (b.y <= 1324) {
+      ctx.fillStyle = '#1d4d27';
+      ctx.beginPath();
+      ctx.ellipse(bx - 2, by - b.ry * 0.55, b.rx * 0.58, 3.8, b.rot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3b7f46';
+      ctx.fillRect(bx - b.rx * 0.35, by - b.ry * 0.68, b.rx * 0.52, 1.8);
+    }
+  }
+
+  // 3. Zwisajace korzenie ze skarpy nad mokrymi glazami
+  ctx.strokeStyle = '#1b140d';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  const rootXs = isLeft ? [1560, 1582, 1606] : [2840, 2818, 2794];
+  const rDir = isLeft ? 1 : -1;
+  for (let i = 0; i < rootXs.length; i++) {
+    const rx = lx(rootXs[i]);
+    const ry = ly(1288 + i * 5);
+    ctx.moveTo(rx, ry);
+    ctx.quadraticCurveTo(rx + rDir * 12, ry + 18, rx + rDir * (18 + i * 4), ry + 32);
+  }
+  ctx.stroke();
+
+  // 4. Kepy trzcin i paproci lekko nachodzace na krawedz tafli wody
+  const reedXs = isLeft ? [1574, 1594, 1612, 1632, 1650] : [2826, 2806, 2788, 2768, 2750];
+  for (let i = 0; i < reedXs.length; i++) {
+    const rx = lx(reedXs[i]);
+    const ry = ly(1296 + i * 4);
+    const lean = rDir * (5 + (i % 3) * 4);
+    const reedH = 22 + (i % 3) * 9;
+
+    ctx.strokeStyle = '#0f2f1c';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(rx, ry + 4);
+    ctx.quadraticCurveTo(rx + lean * 0.4, ry - reedH * 0.5, rx + lean, ry - reedH);
+    ctx.moveTo(rx + rDir * 4, ry + 5);
+    ctx.quadraticCurveTo(rx + rDir * 4 + lean * 0.6, ry - reedH * 0.35, rx + rDir * 4 + lean * 1.15, ry - reedH * 0.78);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(116, 206, 178, 0.44)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(rx + lean * 0.5, ry - reedH * 0.55);
+    ctx.lineTo(rx + lean, ry - reedH);
+    ctx.stroke();
+  }
+
+  // 5. Delikatna piana obmywajaca kamienie na linii styku z woda (alpha ~0.28)
+  ctx.strokeStyle = 'rgba(192, 238, 248, 0.28)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  if (isLeft) {
+    ctx.moveTo(lx(1584), ly(1303));
+    ctx.quadraticCurveTo(lx(1624), ly(1307), lx(1668), ly(1304));
+  } else {
+    ctx.moveTo(lx(2816), ly(1303));
+    ctx.quadraticCurveTo(lx(2776), ly(1307), lx(2732), ly(1304));
+  }
+  ctx.stroke();
+
+  ctx.restore();
+  return c;
+}
+
+export function drawShorelineEmbankmentCaps(ctx, camL, camR) {
+  if (typeof document === 'undefined') return;
+  if (camL < 1800 && camR > 1500) {
+    if (!_leftShoreCapCache) _leftShoreCapCache = buildShorelineCapCanvas(true);
+    if (_leftShoreCapCache) ctx.drawImage(_leftShoreCapCache, 1520, 1255);
+  }
+  if (camL < 2900 && camR > 2600) {
+    if (!_rightShoreCapCache) _rightShoreCapCache = buildShorelineCapCanvas(false);
+    if (_rightShoreCapCache) ctx.drawImage(_rightShoreCapCache, 2610, 1255);
+  }
+}
+
 export function resetTerrainRenderCache() {
   _leftCliffCache = null;
   _rightCliffCache = null;
+  _leftShoreCapCache = null;
+  _rightShoreCapCache = null;
   _cachedLeftOvalPoints = null;
   _cachedRightOvalPoints = null;
   _cachedPoolGrad = null;

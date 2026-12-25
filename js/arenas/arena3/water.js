@@ -1,7 +1,9 @@
 // =============================================================================
-// ARENAS/ARENA3/WATER.JS - WARSTWA 4: ZYWA NOCNA RZEKA ARENY 3
-// Wielowarstwowa tafla z pre-baked glebia, podwodnymi pradami, dwoma falami,
-// tanczacymi refleksami ksiezyca, falami wokol pylonow i dryfujaca mgla.
+// ARENAS/ARENA3/WATER.JS - WARSTWA 4: NATURALNA NOCNA RZEKA ARENY 3
+// - Organiczny kształt koryta dopasowany do skarp (ZERO 90-stopniowego odciecia)
+// - Plynny gradient glebi (#1B4B5A -> #040D12) + zatopione wraki mostu pod woda
+// - Brak powtarzalnej siatki falek, brak kolek i brak surowego napisu debugowego
+// - Nieregularne, cienkie refleksy ksiezyca wylacznie przy samej powierzchni
 // ZERO ctx.shadowBlur, ZERO ctx.clip(), ZERO alokacji gradientow w petli draw().
 // =============================================================================
 
@@ -12,30 +14,34 @@ import {
 
 import { getArena3BackdropSprites } from './backdrop.js';
 
+const BASIN_LEFT_X = 1580;
+const BASIN_TOP_Y = 1292;
+const BASIN_W = 1240;
+const BASIN_H = 112;
+
 const waterCache = {
   ready: false,
-  riverBodyStrip: null,
-  surfaceMistStrip: null,
-  causticTile: null
+  riverBasinCanvas: null,
+  surfaceMistStrip: null
 };
 
-// Pre-alokowane dryfujace liscie / galazki na powierzchni rzeki (0 alokacji w draw)
-const FLOATING_FOLIAGE = [
-  { baseX: 1710, span: 90, speed: 0.28, phase: 0.4, rx: 9, ry: 3.2 },
-  { baseX: 1940, span: 130, speed: 0.22, phase: 1.9, rx: 11, ry: 3.5 },
-  { baseX: 2180, span: 150, speed: 0.25, phase: 3.2, rx: 8, ry: 2.8 },
-  { baseX: 2410, span: 120, speed: 0.20, phase: 4.7, rx: 10, ry: 3.4 },
-  { baseX: 2680, span: 85, speed: 0.30, phase: 5.5, rx: 8, ry: 3.0 }
-];
-
-// Podwodne glazy przy obu skarpach (widoczne przez polprzezroczysta wode)
-const SUBMERGED_BOULDERS = [
-  { x: 1650, y: 1358, rx: 46, ry: 24 },
-  { x: 1730, y: 1372, rx: 58, ry: 26 },
-  { x: 1845, y: 1384, rx: 44, ry: 18 },
-  { x: 2555, y: 1382, rx: 48, ry: 19 },
-  { x: 2670, y: 1370, rx: 56, ry: 25 },
-  { x: 2748, y: 1356, rx: 44, ry: 22 }
+// Deterministyczne, nieregularne refleksy swiatla ksiezyca wylacznie przy powierzchni
+const SURFACE_GLINTS = [
+  { x: 1658, dy: 2.2, len: 18, phase: 0.4, speed: 2.1 },
+  { x: 1712, dy: 5.5, len: 11, phase: 1.9, speed: 2.8 },
+  { x: 1796, dy: 3.1, len: 24, phase: 3.1, speed: 1.8 },
+  { x: 1864, dy: 7.4, len: 14, phase: 0.8, speed: 2.5 },
+  { x: 1938, dy: 2.8, len: 29, phase: 4.2, speed: 2.0 },
+  { x: 2022, dy: 6.1, len: 16, phase: 2.3, speed: 2.9 },
+  { x: 2110, dy: 2.4, len: 34, phase: 5.1, speed: 1.7 },
+  { x: 2186, dy: 5.8, len: 21, phase: 1.1, speed: 2.4 },
+  { x: 2258, dy: 3.0, len: 38, phase: 3.7, speed: 1.9 },
+  { x: 2344, dy: 7.2, len: 15, phase: 0.2, speed: 2.6 },
+  { x: 2426, dy: 2.6, len: 27, phase: 4.8, speed: 2.2 },
+  { x: 2512, dy: 5.4, len: 19, phase: 2.6, speed: 2.7 },
+  { x: 2594, dy: 3.3, len: 23, phase: 5.7, speed: 2.0 },
+  { x: 2690, dy: 4.8, len: 14, phase: 1.5, speed: 2.3 },
+  { x: 2746, dy: 2.5, len: 16, phase: 3.9, speed: 2.1 }
 ];
 
 function createOffscreen(w, h) {
@@ -46,62 +52,144 @@ function createOffscreen(w, h) {
   return c;
 }
 
+/**
+ * Pre-bakuje ksztalt koryta rzeki dopasowany do obu nachylonych skarp,
+ * plynny gradient glebi (#1B4B5A -> #040D12) oraz niskokontrastowe
+ * zatopione fragmenty konstrukcji mostu na dnie rzeki.
+ */
+function buildRiverBasinCanvas() {
+  const c = createOffscreen(BASIN_W, BASIN_H);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const lx = (wx) => wx - BASIN_LEFT_X;
+  const ly = (wy) => wy - BASIN_TOP_Y;
+
+  ctx.save();
+
+  // 1. Organiczny kontur koryta dokladnie wpasowany w nachylone skarpy brzegowe
+  ctx.beginPath();
+  ctx.moveTo(lx(1592), ly(1298));
+  ctx.lineTo(lx(2808), ly(1298));
+  ctx.lineTo(lx(2772), ly(1309));
+  ctx.lineTo(lx(2714), ly(1324));
+  ctx.lineTo(lx(2652), ly(1338));
+  ctx.lineTo(lx(2644), ly(1404));
+  ctx.lineTo(lx(1756), ly(1404));
+  ctx.lineTo(lx(1748), ly(1338));
+  ctx.lineTo(lx(1686), ly(1324));
+  ctx.lineTo(lx(1628), ly(1309));
+  ctx.closePath();
+
+  // Plynny gradient od chlodnego ciemno-szmaragdowego lustra (#1B4B5A) do czarnej toni (#040D12)
+  const g = ctx.createLinearGradient(0, ly(1298), 0, ly(1404));
+  g.addColorStop(0.00, 'rgba(27, 75, 90, 0.84)');
+  g.addColorStop(0.18, 'rgba(18, 56, 70, 0.91)');
+  g.addColorStop(0.48, 'rgba(10, 32, 43, 0.96)');
+  g.addColorStop(0.78, 'rgba(6, 19, 26, 0.98)');
+  g.addColorStop(1.00, 'rgba(4, 13, 18, 1.00)');
+  ctx.fillStyle = g;
+  ctx.fill();
+
+  // 2. Glebsze, niskokontrastowe zatopione fragmenty konstrukcji mostu (pre-baked pod woda)
+  // Zatopiona skosna kratownica stalowa (lewa czesc koryta)
+  ctx.save();
+  ctx.globalAlpha = 0.24;
+  ctx.strokeStyle = '#081820';
+  ctx.lineWidth = 6.0;
+  ctx.beginPath();
+  ctx.moveTo(lx(1830), ly(1396));
+  ctx.lineTo(lx(1975), ly(1336));
+  ctx.moveTo(lx(1862), ly(1398));
+  ctx.lineTo(lx(2005), ly(1344));
+  ctx.stroke();
+
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(lx(1875), ly(1378)); ctx.lineTo(lx(1910), ly(1382));
+  ctx.moveTo(lx(1916), ly(1360)); ctx.lineTo(lx(1952), ly(1366));
+  ctx.moveTo(lx(1956), ly(1344)); ctx.lineTo(lx(1988), ly(1352));
+  ctx.stroke();
+
+  // Subtelna rozproszona krawedz swiatla na zatopionej belce
+  ctx.strokeStyle = 'rgba(72, 138, 152, 0.22)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(lx(1830), ly(1393));
+  ctx.lineTo(lx(1975), ly(1334));
+  ctx.stroke();
+
+  // Zatopiony zlamany dzwigar i kamienne bloki na srodku i po prawej
+  ctx.fillStyle = '#07141b';
+  ctx.beginPath();
+  ctx.moveTo(lx(2110), ly(1388));
+  ctx.lineTo(lx(2245), ly(1358));
+  ctx.lineTo(lx(2252), ly(1372));
+  ctx.lineTo(lx(2118), ly(1400));
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#091b24';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(lx(2380), ly(1396));
+  ctx.lineTo(lx(2535), ly(1346));
+  ctx.moveTo(lx(2420), ly(1398));
+  ctx.lineTo(lx(2560), ly(1358));
+  ctx.stroke();
+
+  // Zatopione glazy i bloki na dnie kanalu
+  ctx.fillStyle = '#040f15';
+  const sunkenRocks = [
+    { x: 1790, y: 1382, rx: 42, ry: 18 },
+    { x: 2050, y: 1392, rx: 36, ry: 14 },
+    { x: 2310, y: 1390, rx: 46, ry: 16 },
+    { x: 2595, y: 1382, rx: 44, ry: 19 }
+  ];
+  ctx.beginPath();
+  for (let i = 0; i < sunkenRocks.length; i++) {
+    const r = sunkenRocks[i];
+    ctx.moveTo(lx(r.x) + r.rx, ly(r.y));
+    ctx.ellipse(lx(r.x), ly(r.y), r.rx, r.ry, 0, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Miekki cien przy obu skarpach pod woda (glebia 2.5D przy brzegach)
+  const leftShadow = ctx.createLinearGradient(lx(1600), 0, lx(1790), 0);
+  leftShadow.addColorStop(0.0, 'rgba(3, 10, 14, 0.72)');
+  leftShadow.addColorStop(1.0, 'rgba(3, 10, 14, 0.00)');
+  ctx.fillStyle = leftShadow;
+  ctx.fillRect(lx(1600), ly(1298), 190, 106);
+
+  const rightShadow = ctx.createLinearGradient(lx(2800), 0, lx(2610), 0);
+  rightShadow.addColorStop(0.0, 'rgba(3, 10, 14, 0.72)');
+  rightShadow.addColorStop(1.0, 'rgba(3, 10, 14, 0.00)');
+  ctx.fillStyle = rightShadow;
+  ctx.fillRect(lx(2610), ly(1298), 190, 106);
+
+  ctx.restore();
+  return c;
+}
+
 function initWaterCaches() {
   if (waterCache.ready || typeof document === 'undefined') return;
 
-  // 1. Pre-baked pionowy profil glebi nocnej rzeki (1 x 110)
-  const body = createOffscreen(1, 110);
-  if (body) {
-    const bctx = body.getContext('2d');
-    if (bctx) {
-      const g = bctx.createLinearGradient(0, 0, 0, 110);
-      g.addColorStop(0.00, 'rgba(34, 124, 148, 0.74)');
-      g.addColorStop(0.18, 'rgba(18, 78, 108, 0.86)');
-      g.addColorStop(0.50, 'rgba(9, 42, 66, 0.94)');
-      g.addColorStop(0.82, 'rgba(5, 22, 38, 0.97)');
-      g.addColorStop(1.00, 'rgba(3, 12, 22, 0.99)');
-      bctx.fillStyle = g;
-      bctx.fillRect(0, 0, 1, 110);
-    }
-    waterCache.riverBodyStrip = body;
-  }
+  waterCache.riverBasinCanvas = buildRiverBasinCanvas();
 
-  // 2. Pre-baked miekka poswiata wilgotnej mgly znad rzeki (1 x 72)
-  const mist = createOffscreen(1, 72);
+  const mist = createOffscreen(1, 68);
   if (mist) {
     const mctx = mist.getContext('2d');
     if (mctx) {
-      const mg = mctx.createLinearGradient(0, 0, 0, 72);
-      mg.addColorStop(0.00, 'rgba(116, 206, 222, 0.00)');
-      mg.addColorStop(0.55, 'rgba(84, 178, 198, 0.07)');
-      mg.addColorStop(1.00, 'rgba(128, 218, 232, 0.16)');
+      const mg = mctx.createLinearGradient(0, 0, 0, 68);
+      mg.addColorStop(0.00, 'rgba(84, 162, 178, 0.00)');
+      mg.addColorStop(0.55, 'rgba(64, 142, 158, 0.06)');
+      mg.addColorStop(1.00, 'rgba(104, 186, 202, 0.14)');
       mctx.fillStyle = mg;
-      mctx.fillRect(0, 0, 1, 72);
+      mctx.fillRect(0, 0, 1, 68);
     }
     waterCache.surfaceMistStrip = mist;
-  }
-
-  // 3. Pre-baked wstegi podwodnych pradow i załamań swiatla ksiezyca (600 x 80)
-  const caustics = createOffscreen(600, 80);
-  if (caustics) {
-    const cctx = caustics.getContext('2d');
-    if (cctx) {
-      cctx.lineCap = 'round';
-      for (let row = 0; row < 4; row++) {
-        const yBase = 12 + row * 17;
-        const alpha = 0.14 - row * 0.025;
-        cctx.strokeStyle = `rgba(126, 222, 238, ${alpha.toFixed(3)})`;
-        cctx.lineWidth = 3.2 - row * 0.5;
-        cctx.beginPath();
-        for (let seg = 0; seg < 6; seg++) {
-          const sx = seg * 100 + (row % 2) * 35;
-          cctx.moveTo(sx + 8, yBase);
-          cctx.quadraticCurveTo(sx + 44, yBase + (row % 2 === 0 ? 5 : -5), sx + 82, yBase);
-        }
-        cctx.stroke();
-      }
-    }
-    waterCache.causticTile = caustics;
   }
 
   waterCache.ready = true;
@@ -109,13 +197,12 @@ function initWaterCaches() {
 
 export function resetWaterRenderCache() {
   waterCache.ready = false;
-  waterCache.riverBodyStrip = null;
+  waterCache.riverBasinCanvas = null;
   waterCache.surfaceMistStrip = null;
-  waterCache.causticTile = null;
 }
 
 function getWaveY(wx, t) {
-  return 1300 + Math.sin(wx * 0.021 + t * 2.5) * 4.2 + Math.cos(wx * 0.010 - t * 1.7) * 2.4;
+  return 1300 + Math.sin(wx * 0.020 + t * 2.3) * 3.4 + Math.cos(wx * 0.009 - t * 1.5) * 2.0;
 }
 
 export function drawRiverWaterZone(ctx, camL, camR) {
@@ -123,77 +210,52 @@ export function drawRiverWaterZone(ctx, camL, camR) {
 
   initWaterCaches();
 
-  const x0 = Math.max(1600, Math.floor((camL - 40) / 40) * 40);
-  const x1 = Math.min(2800, Math.ceil((camR + 40) / 40) * 40);
+  const x0 = Math.max(1596, Math.floor((camL - 40) / 36) * 36);
+  const x1 = Math.min(2804, Math.ceil((camR + 40) / 36) * 36);
   const spanW = x1 - x0;
   if (spanW <= 0) return;
 
   ctx.save();
 
-  // 1. Subtelna wilgotna poswiata unoszaca sie nad powierzchnia rzeki
+  // 1. Subtelna wilgotna mgielka unoszaca sie nad powierzchnia rzeki
   if (waterCache.surfaceMistStrip) {
-    ctx.drawImage(waterCache.surfaceMistStrip, x0, 1236, spanW, 72);
+    ctx.drawImage(waterCache.surfaceMistStrip, x0, 1236, spanW, 68);
   }
 
-  // 2. Tylna, ciemniejsza fala na dalszym planie tafli
-  ctx.fillStyle = 'rgba(11, 56, 82, 0.72)';
+  // 2. Tylna, ciemniejsza fala przy lustrze wody
+  ctx.fillStyle = 'rgba(16, 52, 66, 0.72)';
   ctx.beginPath();
-  ctx.moveTo(x0, 1326);
+  ctx.moveTo(x0, 1310);
   for (let wx = x0; wx <= x1; wx += 36) {
-    const backY = 1296 + Math.sin(wx * 0.017 - animTime * 1.9 + 1.2) * 3.2;
+    const backY = 1297 + Math.sin(wx * 0.016 - animTime * 1.7 + 1.1) * 2.6;
     ctx.lineTo(wx, backY);
   }
-  ctx.lineTo(x1, 1326);
+  ctx.lineTo(x1, 1310);
   ctx.closePath();
   ctx.fill();
 
-  // 3. Glowne cialo rzeki (pre-baked strip, ZERO per-frame gradient!)
-  if (waterCache.riverBodyStrip) {
-    ctx.drawImage(waterCache.riverBodyStrip, x0, 1298, spanW, 102);
+  // 3. Organiczne, pre-baked koryto rzeki (#1B4B5A -> #040D12 + zatopione wraki, ZERO 90-deg ciecia!)
+  if (waterCache.riverBasinCanvas) {
+    ctx.drawImage(waterCache.riverBasinCanvas, BASIN_LEFT_X, BASIN_TOP_Y);
   } else {
-    ctx.fillStyle = 'rgba(14, 68, 98, 0.88)';
+    ctx.fillStyle = 'rgba(18, 56, 70, 0.90)';
     ctx.fillRect(x0, 1298, spanW, 102);
   }
 
-  // 4. Podwodne glazy przy skarpach widoczne w ciemnej toni
-  ctx.fillStyle = 'rgba(4, 16, 24, 0.65)';
+  // 4. Waska polprzezroczysta fala powierzchniowa (tylko gorny pas 1298..1314)
+  ctx.fillStyle = 'rgba(34, 104, 124, 0.36)';
   ctx.beginPath();
-  for (let i = 0; i < SUBMERGED_BOULDERS.length; i++) {
-    const b = SUBMERGED_BOULDERS[i];
-    if (b.x + b.rx < x0 || b.x - b.rx > x1) continue;
-    ctx.moveTo(b.x + b.rx, b.y);
-    ctx.ellipse(b.x, b.y, b.rx, b.ry, 0, 0, Math.PI * 2);
-  }
-  ctx.fill();
-
-  // 5. Plynace podwodne pasma swiatla i pradu (pre-baked causticTile)
-  if (waterCache.causticTile) {
-    const drift = ((animTime * 22) % 600 + 600) % 600;
-    const startTileX = 1600 - drift;
-    for (let tx = startTileX; tx < 2800; tx += 600) {
-      const drawL = Math.max(1600, tx);
-      const drawR = Math.min(2800, tx + 600);
-      const dw = drawR - drawL;
-      if (dw <= 2 || drawR < x0 || drawL > x1) continue;
-      const sx = drawL - tx;
-      ctx.drawImage(waterCache.causticTile, sx, 0, dw, 80, drawL, 1310, dw, 78);
-    }
-  }
-
-  // 6. Polprzezroczysta przednia fala tafli
-  ctx.fillStyle = 'rgba(38, 142, 168, 0.42)';
-  ctx.beginPath();
-  ctx.moveTo(x0, 1336);
+  ctx.moveTo(x0, 1314);
   for (let wx = x0; wx <= x1; wx += 28) {
     ctx.lineTo(wx, getWaveY(wx, animTime));
   }
-  ctx.lineTo(x1, 1336);
+  ctx.lineTo(x1, 1314);
   ctx.closePath();
   ctx.fill();
 
-  // 7. Chlodny ksiezycowy grzbiet piany na linii fal (1 batch stroke)
-  ctx.strokeStyle = 'rgba(186, 242, 252, 0.78)';
-  ctx.lineWidth = 2.0;
+  // 5. Cienki, chlodny ksiezycowy grzbiet tafli (1 batch stroke)
+  ctx.strokeStyle = 'rgba(164, 224, 236, 0.62)';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   for (let wx = x0; wx <= x1; wx += 28) {
     const wy = getWaveY(wx, animTime);
@@ -202,81 +264,66 @@ export function drawRiverWaterZone(ctx, camL, camR) {
   }
   ctx.stroke();
 
-  // 8. Tanczace ksiezycowe refleksy na tafli wody (1 batch stroke)
-  ctx.strokeStyle = 'rgba(218, 250, 255, 0.46)';
-  ctx.lineWidth = 1.6;
+  // 6. Nieregularne, cienkie refleksy swiatla ksiezyca wylacznie przy samej powierzchni
+  ctx.strokeStyle = 'rgba(196, 238, 248, 0.36)';
+  ctx.lineWidth = 1.2;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  for (let wx = Math.max(1620, x0); wx < Math.min(2780, x1); wx += 54) {
-    const wy = getWaveY(wx, animTime) + 4 + ((wx % 108) === 0 ? 4 : 0);
-    const len = 14 + Math.sin(wx * 0.04 + animTime * 3.1) * 9;
-    ctx.moveTo(wx, wy);
-    ctx.lineTo(wx + len, wy);
+  for (let i = 0; i < SURFACE_GLINTS.length; i++) {
+    const gl = SURFACE_GLINTS[i];
+    const gx = gl.x + Math.sin(animTime * gl.speed * 0.4 + gl.phase) * 10;
+    if (gx + gl.len < x0 || gx - gl.len > x1) continue;
+    const gy = getWaveY(gx, animTime) + gl.dy;
+    const curLen = gl.len * (0.72 + 0.28 * Math.sin(animTime * gl.speed + gl.phase));
+    ctx.moveTo(gx - curLen * 0.5, gy);
+    ctx.lineTo(gx + curLen * 0.5, gy);
   }
   ctx.stroke();
 
-  // 9. Kregi fal wokol obu kesonow pylonow mostu (X=1755, X=2645)
-  ctx.strokeStyle = 'rgba(176, 236, 248, 0.44)';
-  ctx.lineWidth = 1.4;
+  // 7. Delikatne kregi nurtu wokol obu kesonow pylonow mostu (X=1755, X=2645)
+  ctx.strokeStyle = 'rgba(162, 224, 236, 0.34)';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
   const pylonXs = [1755, 2645];
   for (let pi = 0; pi < pylonXs.length; pi++) {
     const px = pylonXs[pi];
     if (px + 70 < x0 || px - 70 > x1) continue;
-    const pPhase1 = (animTime * 0.55 + pi * 0.5) % 1;
-    const pPhase2 = (animTime * 0.55 + pi * 0.5 + 0.5) % 1;
-    const r1 = 34 + pPhase1 * 32;
-    const r2 = 34 + pPhase2 * 32;
-    ctx.moveTo(px + r1, 1304);
-    ctx.ellipse(px, 1304, r1, 4.5 + pPhase1 * 2.5, 0, 0, Math.PI * 2);
-    ctx.moveTo(px + r2, 1305);
-    ctx.ellipse(px, 1305, r2, 4.5 + pPhase2 * 2.5, 0, 0, Math.PI * 2);
+    const pPhase1 = (animTime * 0.48 + pi * 0.5) % 1;
+    const pPhase2 = (animTime * 0.48 + pi * 0.5 + 0.5) % 1;
+    const r1 = 34 + pPhase1 * 28;
+    const r2 = 34 + pPhase2 * 28;
+    ctx.moveTo(px + r1, 1303);
+    ctx.ellipse(px, 1303, r1, 3.8 + pPhase1 * 2.0, 0, 0, Math.PI * 2);
+    ctx.moveTo(px + r2, 1304);
+    ctx.ellipse(px, 1304, r2, 3.8 + pPhase2 * 2.0, 0, 0, Math.PI * 2);
   }
   ctx.stroke();
 
-  // 10. Delikatne babelki / refleksy nurtu (WATER_RIPPLES)
-  ctx.fillStyle = 'rgba(196, 244, 255, 0.34)';
+  // 8. Subtelne mikro-zmarszczki nurtu blisko powierzchni (bez kolek na glebi)
+  ctx.strokeStyle = 'rgba(166, 224, 236, 0.16)';
+  ctx.lineWidth = 1.0;
   ctx.beginPath();
   for (let i = 0; i < WATER_RIPPLES.length; i++) {
     const rip = WATER_RIPPLES[i];
     if (rip.x < x0 - 10 || rip.x > x1 + 10) continue;
-    const ry = rip.y + Math.sin(animTime * 2.0 + rip.phase) * 5;
-    ctx.moveTo(rip.x + rip.r, ry);
-    ctx.ellipse(rip.x, ry, rip.r * 1.15, rip.r * 0.45, 0, 0, Math.PI * 2);
+    const ry = 1304 + (rip.y - 1300) * 0.22 + Math.sin(animTime * 1.6 + rip.phase) * 1.5;
+    const rw = rip.r * 1.6;
+    ctx.moveTo(rip.x - rw, ry);
+    ctx.lineTo(rip.x + rw, ry);
   }
-  ctx.fill();
+  ctx.stroke();
 
-  // 11. Dryfujace ciemne liscie wodne na fali
-  ctx.fillStyle = '#0e2d1b';
-  ctx.beginPath();
-  for (let i = 0; i < FLOATING_FOLIAGE.length; i++) {
-    const fl = FLOATING_FOLIAGE[i];
-    const fx = fl.baseX + Math.sin(animTime * fl.speed + fl.phase) * fl.span;
-    if (fx < x0 - 16 || fx > x1 + 16) continue;
-    const fy = getWaveY(fx, animTime) + 1;
-    ctx.moveTo(fx + fl.rx, fy);
-    ctx.ellipse(fx, fy, fl.rx, fl.ry, 0, 0, Math.PI * 2);
-  }
-  ctx.fill();
-
-  // 12. Niska dryfujaca mgla nad powierzchnia rzeki (pre-baked mistPuffSprite)
+  // 9. Niska dryfujaca mgla dzungli nad powierzchnia rzeki (pre-baked mistPuffSprite)
   const sprites = getArena3BackdropSprites();
   if (sprites.mistPuffSprite) {
     ctx.save();
     for (let m = 0; m < 3; m++) {
-      const mx = 1760 + m * 420 + Math.sin(animTime * 0.24 + m * 2.1) * 75;
+      const mx = 1760 + m * 420 + Math.sin(animTime * 0.22 + m * 2.1) * 75;
       if (mx + 220 < x0 || mx - 220 > x1) continue;
-      ctx.globalAlpha = 0.20 + 0.06 * Math.sin(animTime * 0.6 + m);
-      ctx.drawImage(sprites.mistPuffSprite, mx - 190, 1252, 380, 74);
+      ctx.globalAlpha = 0.22 + 0.06 * Math.sin(animTime * 0.55 + m);
+      ctx.drawImage(sprites.mistPuffSprite, mx - 190, 1250, 380, 74);
     }
     ctx.restore();
-  }
-
-  // 13. Subtelny wojskowy napis ostrzegawczy na dnie kanalu
-  if (2200 >= x0 - 180 && 2200 <= x1 + 180) {
-    ctx.font = 'bold 14px monospace';
-    ctx.fillStyle = 'rgba(226, 98, 98, 0.36)';
-    ctx.textAlign = 'center';
-    ctx.fillText('GLEBIA RZEKI // ZAGROZENIE', 2200, 1378);
   }
 
   ctx.restore();

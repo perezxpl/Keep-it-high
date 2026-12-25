@@ -490,10 +490,10 @@ function drawArena3EstuaryAndRiver(ctx, layout, W_screen, H_screen, camera, time
   const qBot = Math.round(nearY + 40);
   if (!_cachedRiverGrad || Math.abs(_cachedRiverTopY - qTop) > 4 || Math.abs(_cachedRiverBotY - qBot) > 4) {
     const rGrad = ctx.createLinearGradient(0, qTop, 0, qBot);
-    rGrad.addColorStop(0.00, '#0a202c'); // Zamglone dalekie rozlewisko
-    rGrad.addColorStop(0.24, '#0b2c3d'); // Srodkowy bieg rzeki
-    rGrad.addColorStop(0.65, '#0e3f58'); // Nocny turkus/granat nurtu
-    rGrad.addColorStop(1.00, '#135472'); // Plynne przejscie w strefe wody areny
+    rGrad.addColorStop(0.00, '#071720'); // Zamglone dalekie rozlewisko
+    rGrad.addColorStop(0.28, '#091f2a'); // Srodkowy bieg rzeki w mgle
+    rGrad.addColorStop(0.68, '#0c2a36'); // Gleboki nocny szmaragd-granat
+    rGrad.addColorStop(1.00, '#103542'); // Plynne przejscie w strefe rzeki areny
     _cachedRiverGrad = rGrad;
     _cachedRiverTopY = qTop;
     _cachedRiverBotY = qBot;
@@ -546,72 +546,50 @@ function drawArena3EstuaryAndRiver(ctx, layout, W_screen, H_screen, camera, time
   ctx.lineTo(farRightX + 20, estuaryHorizonY + 14);
   ctx.fill();
 
-  // 4. Perspektywiczne fale i srebrzysta sciezka blasku ksiezyca (clamped do koryta - ZERO ctx.clip!)
-  ctx.strokeStyle = 'rgba(148, 226, 245, 0.20)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  const rows = 14;
-  for (let r = 0; r < rows; r++) {
-    const t = r / (rows - 1);
-    const pt = t * t;
-    evalCubicXY(l0x, l0y, l1x, l1y, l2x, l2y, l3x, l3y, t, _ptLScratch);
-    evalCubicXY(r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y, t, _ptRScratch);
-    const wy = (_ptLScratch.y + _ptRScratch.y) * 0.5;
-    const minX = _ptLScratch.x + 12;
-    const maxX = _ptRScratch.x - 12;
-    const span = maxX - minX;
-    if (span <= 20) continue;
-
-    const segCount = t < 0.3 ? 3 : 4;
-    for (let k = 0; k < segCount; k++) {
-      const frac = (k + 0.5) / segCount;
-      const sx = minX + frac * span + Math.sin(time * 1.9 + r + k) * (3 + pt * 10);
-      const halfLen = (5 + pt * 18) * (0.8 + 0.3 * Math.cos(time * 2.3 + r * 1.7 + k));
-      const x0 = Math.max(minX, sx - halfLen);
-      const x1 = Math.min(maxX, sx + halfLen);
-      if (x1 > x0 + 2) {
-        ctx.moveTo(x0, wy);
-        ctx.lineTo(x1, wy);
-      }
-    }
-  }
-  ctx.stroke();
-
-  // Srebrzysta kolumna odbicia ksiezyca na powierzchni rozlewiska (clamped wewnatrz brzegow)
-  ctx.strokeStyle = 'rgba(202, 242, 255, 0.30)';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  for (let r = 0; r < 9; r++) {
-    const t = 0.03 + r * 0.065;
-    evalCubicXY(l0x, l0y, l1x, l1y, l2x, l2y, l3x, l3y, t, _ptLScratch);
-    evalCubicXY(r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y, t, _ptRScratch);
-    const wy = (_ptLScratch.y + _ptRScratch.y) * 0.5;
-    const minX = _ptLScratch.x + 10;
-    const maxX = _ptRScratch.x - 10;
-    const drift = Math.sin(time * 2.2 + r * 1.15) * (3 + r * 1.5);
-    const halfW = 9 + r * 2.6;
-    const clampedCenter = Math.max(minX + halfW, Math.min(maxX - halfW, moonScreenX * 0.65 + estuaryCenterX * 0.35 + drift));
-    if (maxX - minX > halfW * 2) {
-      ctx.moveTo(clampedCenter - halfW, wy);
-      ctx.lineTo(clampedCenter + halfW, wy);
-    }
-  }
-  ctx.stroke();
-
-  // 5. Zbuforowana mgielka horyzontu nad rozlewiskiem (ZERO per-frame gradientow!)
+  // 4. Wilgotna mgla nocnej dzungli i ciemna sylwetka odleglego brzegu (ZERO wiszacych kresek w powietrzu!)
   const sprites = getArena3BackdropSprites();
   if (sprites.mistPuffSprite) {
     ctx.save();
-    ctx.globalAlpha = 0.52;
+    // Pasma mgly nad dalekim rozlewiskiem
+    ctx.globalAlpha = 0.56;
     ctx.drawImage(
       sprites.mistPuffSprite,
-      farLeftX - 70,
-      estuaryHorizonY - 28,
-      estuaryHalfW * 2 + 140,
-      78
+      farLeftX - 80,
+      estuaryHorizonY - 26,
+      estuaryHalfW * 2 + 160,
+      82
+    );
+    // Miekka mgla unoszaca sie nizej w dolinie za mostem
+    const mistDrift = Math.sin(time * 0.18) * 34;
+    ctx.globalAlpha = 0.34;
+    ctx.drawImage(
+      sprites.mistPuffSprite,
+      estuaryCenterX - estuaryHalfW * 1.15 + mistDrift,
+      estuaryFrontY - 12,
+      estuaryHalfW * 2.3,
+      96
+    );
+    ctx.globalAlpha = 0.24;
+    ctx.drawImage(
+      sprites.mistPuffSprite,
+      nearCenterX - nearHalfW * 0.65 - mistDrift * 0.7,
+      nearY - 110,
+      nearHalfW * 1.3,
+      92
     );
     ctx.restore();
   }
+
+  // Delikatny, bardzo odlegly blysk ksiezyca wylacznie na linii dalekiego horyzontu rozlewiska
+  const moonMirrorX = Math.max(farLeftX + 26, Math.min(farRightX - 26, moonScreenX * 0.55 + estuaryCenterX * 0.45));
+  ctx.strokeStyle = 'rgba(176, 228, 240, 0.16)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(moonMirrorX - 18, estuaryHorizonY + 14);
+  ctx.lineTo(moonMirrorX + 18, estuaryHorizonY + 14);
+  ctx.moveTo(moonMirrorX - 11 + Math.sin(time * 1.8) * 3, estuaryHorizonY + 19);
+  ctx.lineTo(moonMirrorX + 11 + Math.sin(time * 1.8) * 3, estuaryHorizonY + 19);
+  ctx.stroke();
 
   // 6. Organiczne, wielowarstwowe zalesione brzegi dzungli maskujace krawedzie koryta (bez plaskich linii i koleczek!)
   ctx.fillStyle = '#051210';
