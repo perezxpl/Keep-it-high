@@ -906,6 +906,99 @@ async function run() {
     }
   }
 
+  console.log('\n=== SUITE 8: Bot Blackbox Arena 2 Trap Regressions & Spatial Box Anti-Oscillation ===');
+  {
+    const {
+      NAV_MODE,
+      updateBotNavRunner,
+      invalidateArenaNavGraphCache,
+      resetBotNavState
+    } = await import('../js/botNavRunner.js');
+    const { checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+    const { ensureBotBrainState } = await import('../js/botSensors.js');
+    const { resetBotMobilityState } = await import('../js/botMobility.js');
+    const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
+    const { deathmatchState, DEATHMATCH_PHASES, setDeathmatchMode, DEATHMATCH_MODES } = await import('../js/deathmatch/state.js');
+    const { camera } = await import('../js/camera.js');
+    const a2Snap = createArenaSnapshot('ARENA_2');
+
+    const setupS8Bot = (idx, x, y, team, facing, fuel = 144) => {
+      const b = createBotInstance(idx, true);
+      applyBotClassAndConfig(b, 'STRIKER', team);
+      b.x = x; b.y = y; b.prevX = x; b.prevY = y; b.oldX = x; b.oldY = y;
+      b.vx = 0; b.vy = 0; b.airVx = 0; b.isDead = false; b.isAcidDying = false; b.active = true; b.frozen = false;
+      b.hp = 100; b.maxHp = 100; b.facing = facing; b.onGround = true; b.currentGroundY = y + 72; b.currentPlatform = null;
+      b.isJumping = false; b.isJetpacking = false; b.isRolling = false; b.isTurboFlying = false; b.turboFlightHold = false;
+      b.jetFuel = fuel; b.jetMax = 144; b.weaponAmmoState = {}; b._brain = null;
+      resetBotMobilityState(b, ensureBotBrainState(b));
+      return b;
+    };
+    const runTrapSim = (label, bx, by, tx, ty, fuel = 144, maxFrames = 240, checkUnstuckConflict = false) => {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      setDeathmatchMode(DEATHMATCH_MODES.TDM);
+      deathmatchState.active = true; deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE; deathmatchState.countdownTimer = 0;
+      camera.x = 0; camera.y = 0; camera.zoom = 1; camera.viewWidth = 4000; camera.viewHeight = 2400;
+      const b = setupS8Bot(0, bx, by, 'ORANGE', 1, fuel);
+      const t = setupS8Bot(1, tx, ty, 'CYAN', -1, 144);
+      checkPlayerPlatformLanding(b, 2400);
+      const br = ensureBotBrainState(b);
+      let escFrame = -1, maxDisp = 0, unstuckConflict = 0, navActiveFrames = 0;
+      for (let f = 0; f < maxFrames; f++) {
+        t.x = tx; t.y = ty; t.vx = 0; t.vy = 0; t.hp = 100; t.isDead = false; t.active = true; t.onGround = true;
+        updateBotBrain(null, t, 2400, () => {}, b, [t, b]);
+        checkPlayerPlatformLanding(b, 2400);
+        if (br.navActive) navActiveFrames++;
+        if (checkUnstuckConflict && br.navActive && br.navDropExitDir > 0 && br.unstuckActionTimer > 0 && br.unstuckDir < 0 && b.botKeys.left) unstuckConflict++;
+        const d = Math.max(Math.abs(b.x - bx), Math.abs(b.y - by));
+        if (d > maxDisp) maxDisp = d;
+        if (escFrame === -1 && d > 75) escFrame = f;
+      }
+      console.log(`[S8 ${label}] escFrame=${escFrame} maxDisp=${Math.round(maxDisp)} navActive=${navActiveFrames}/${maxFrames} end=(${Math.round(b.x)},${Math.round(b.y)})`);
+      assert.ok(escFrame !== -1 && escFrame < maxFrames, `${label}: bot failed to exit 150x150px box within ${maxFrames} frames`);
+      assert.ok(navActiveFrames > 0, `${label}: NavGraph must remain active during escape`);
+      if (checkUnstuckConflict) assert.strictEqual(unstuckConflict, 0, `${label}: unstuck must never invert horizontal keys against navDropExitDir=1`);
+    };
+
+    // 8a. B3/C (950, 1541) -> (2810, 1386) (former 100.5s WALL_PUSH)
+    runTrapSim('8a_B3C_950_1541', 950, 1541, 2810, 1386, 144, 240);
+    // 8b. B4/O (3974, 2255) fuel 12% -> (2810, 1549) (former 19.4s WALL_PUSH + navActive=0%)
+    runTrapSim('8b_B4O_3974_2255', 3974, 2255, 2810, 1549, 17, 240);
+    // 8c. B1/O (2950, 1302) -> (3597, 2020) and (2933, 1541) -> (2776, 2252) (former 7.4s OSCILLATION)
+    runTrapSim('8c1_B1O_2950_1302', 2950, 1302, 3597, 2020, 144, 240);
+    runTrapSim('8c2_B1O_2933_1541', 2933, 1541, 2776, 2252, 144, 240);
+    // 8d. B2/O upper pipe (550, 169) -> (847, 673) (former 4x STALL_LOOP unstuck vs dropExit=1)
+    runTrapSim('8d_B2O_550_169', 550, 169, 847, 673, 144, 240, true);
+
+    // 8e. Spatial Box Anti-Oscillation unit test: 80x60px loop despite PURSUIT repath every 20 frames
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const br = {}; resetBotNavState(br);
+      const stub = { x: 2000, y: 2255, w: 26, h: 72, onGround: true, isJumping: false, jetFuel: 144, jetMax: 144 };
+      let bannedFrame = -1, origWp = -1, newWp = -1;
+      for (let f = 0; f < 135; f++) {
+        // Oscillate inside an 80x60px box (resets ordinary 12px stall every ~8 frames)
+        stub.x = 2000 + Math.sin(f * 0.35) * 40;
+        stub.y = 2255 + Math.cos(f * 0.35) * 30;
+        // Force routine PURSUIT goal shift > 140px every 20 frames
+        const shiftGoalX = (Math.floor(f / 20) % 2 === 0) ? 3400 : 3620;
+        updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: f }, {
+          mode: NAV_MODE.PURSUIT, goalX: shiftGoalX, goalY: 2327,
+          botIndex: 0, frameCounter: f, hasJetpack: true, safeUnderFeet: 0,
+          hasLos: false, inMeleeOrDodge: false
+        });
+        if (f === 1) origWp = br.navPathNodes[br.navPathCursor];
+        if (bannedFrame === -1 && br.navBanTo[0] !== -1) bannedFrame = f;
+        if (bannedFrame !== -1 && f > bannedFrame + 2 && br.navPathLen > 0) {
+          const curWp = br.navPathNodes[br.navPathCursor];
+          if (curWp !== origWp) { newWp = curWp; break; }
+        }
+      }
+      console.log(`[S8 8e SPATIAL BOX] bannedFrame=${bannedFrame} origWp=${origWp} bannedTo=${br.navBanTo[0]} reroutedWp=${newWp}`);
+      assert.ok(bannedFrame > 0 && bannedFrame <= 130, `Spatial Box Anti-Oscillation must ban within 130 frames (got ${bannedFrame})`);
+      assert.ok(newWp !== -1 && newWp !== origWp, `Spatial Box guard must reroute path/goal (orig=${origWp}, new=${newWp})`);
+    }
+  }
+
   console.log('\nALL NAVGRAPH TESTS PASSED.');
 }
 

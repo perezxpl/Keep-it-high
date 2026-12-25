@@ -342,7 +342,7 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
       handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, currentArenaId, brain);
     }
 
-    if (brain.macroDetourTimer > 0 && brain.macroDetourDir !== 0) {
+    if (brain.macroDetourTimer > 0 && brain.macroDetourDir !== 0 && !(brain.navActive && (brain.navDropExitDir !== 0 || (brain.navOvTimer || 0) > 0))) {
       bKeys.left = brain.macroDetourDir < 0;
       bKeys.right = brain.macroDetourDir > 0;
       if (brain.overheadBlocked || brain.targetAboveBlocked) bKeys.up = false;
@@ -505,7 +505,20 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   // SYTUACJA B: DETEKTOR ZACIECIA NA OTWARTEJ PRZESTRZENI (GLAZ / PROG / SCIANA KOMINA)
   botTarget._overheadEscapeDir = 0;
 
+  const navOwnsExit = !!(brain && brain.navActive && (brain.navDropExitDir !== 0 || (brain.navOvTimer || 0) > 0));
+  if (navOwnsExit) return false;
+
   if (brain && brain.unstuckActionTimer > 0 && brain.unstuckDir !== 0) {
+    if (!brain.navActive) {
+      if (brain.unstuckNoMoveFrames === undefined || Math.abs(botTarget.x - (brain.unstuckLastX || 0)) >= 8) {
+        brain.unstuckLastX = botTarget.x; brain.unstuckNoMoveFrames = 0;
+      } else if (++brain.unstuckNoMoveFrames >= 35) {
+        const atBorder = (botTarget.x < 110 && brain.unstuckDir < 0) || (botTarget.x > arenaW - 110 && brain.unstuckDir > 0);
+        if (!nearWorldBorder || atBorder) brain.unstuckDir = -brain.unstuckDir;
+        if ((botTarget.jetFuel || 0) > 12 && !brain.overheadBlocked) bKeys.up = true;
+        brain.unstuckLastX = botTarget.x; brain.unstuckNoMoveFrames = 0;
+      }
+    }
     if (nearWorldBorder && ((botTarget.x < 110 && brain.unstuckDir < 0) || (botTarget.x > arenaW - 110 && brain.unstuckDir > 0))) {
       brain.unstuckDir = -brain.unstuckDir;
       bKeys.up = false;

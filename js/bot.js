@@ -623,7 +623,7 @@ const _navCtxScratch = {
   platforms: null, solidRects: null, polygons: null,
   activeSurfaceFires: null, activeFuelGlobs: null, activeFlameStreams: null, activeProjectiles: null, activeRockets: null
 };
-const _navIntentScratch = { mode: 0, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: null, onOneWay: false };
+const _navIntentScratch = { mode: 0, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: null, onOneWay: false, hasLos: false, inMeleeOrDodge: false };
 
 function advanceNavFrameIfNewTick(botTarget) {
   const slot = botTarget.isBot ? (Math.abs(botTarget.botIndex | 0) % 29) : 29;
@@ -866,6 +866,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const curFuel = botTarget.jetFuel || 0;
   const isAirborne = botTarget.isJumping || !botTarget.onGround;
   const safeUnderFeet = isAirborne ? getWalkableSurfaceBelow(botCenterX, feetY + 8, currentArenaId) : 0;
+  const overDeepAbyss = isAirborne && (safeUnderFeet === null || (safeUnderFeet - feetY) > 450);
 
   if (brain.gapCrossTimer > 0) {
     const landedOnTargetIsland = !!(botTarget.onGround && brain.gapCrossTimer < 52 && Math.abs(botCenterX - brain.gapCrossTargetX) < 240);
@@ -895,7 +896,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     (brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) &&
     Math.abs(dropRefX - botCenterX) < 420
   );
-  if (!activeGapCross && !isDroppingDown && isAirborne && safeUnderFeet === null && !brain.rescueActive && Math.abs(botTarget.vx || 0) >= 1.8 && (botTarget.vy || 0) < 2.0 && feetY < 3250) {
+  if (!activeGapCross && !isDroppingDown && overDeepAbyss && !brain.rescueActive && Math.abs(botTarget.vx || 0) >= 1.8 && (botTarget.vy || 0) < 2.0 && feetY < 3250) {
     const airMoveDir = (botTarget.vx || 0) < 0 ? -1 : 1;
     const hasAirCrossFuel = (curFuel >= jetMax * 0.42) || (isEnforcer && botTarget.enforcerBlastCooldown <= 0);
     if (hasAirCrossFuel && findGapCrossIslandTarget(botTarget, airMoveDir, currentArenaId, brain)) {
@@ -1099,6 +1100,8 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   _navIntentScratch.hasJetpack = hasJetpack;
   _navIntentScratch.safeUnderFeet = safeUnderFeet;
   _navIntentScratch.onOneWay = !!(botTarget.currentPlatform && isPlatformDropThroughAllowed(botTarget.currentPlatform));
+  _navIntentScratch.hasLos = !!brain.hasLos;
+  _navIntentScratch.inMeleeOrDodge = !!(brain.state === 'ENGAGE' && distToEnemy < 90);
   const _bH = botTarget.h || 70;
   if (!shouldRecover && brain.state === 'EVADE_HAZARD' && brain.hazardType === 'FIRE') {
     _navIntentScratch.mode = NAV_MODE.FIRE_ESCAPE;
@@ -1139,7 +1142,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       brain.patrolWaypointActive = true; brain.patrolTargetX = navStep.goalX; brain.patrolTargetY = navStep.goalY - _bH;
     } else if (navStep.mode === NAV_MODE.PURSUIT) {
       const wantsDropMode = navStep.wantsDrop || (!brain.hasLos && ((targetEnemy && !targetEnemy.isDead && targetEnemy.y > botTarget.y + 95) || (navStep.goalY > botTarget.y + 160 && Math.abs(navStep.goalX - botCenterX) < 320)));
-      brain.verticalFlankMode = wantsDropMode ? 'DROP_DOWN' : (((navStep.wantsFly || navStep.wantsJump) && safeUnderFeet === null && Math.abs(navStep.targetX - botCenterX) > 120) ? 'GAP_CROSS' : 'NONE');
+      brain.verticalFlankMode = wantsDropMode ? 'DROP_DOWN' : (((navStep.wantsFly || navStep.wantsJump) && overDeepAbyss && Math.abs(navStep.targetX - botCenterX) > 120) ? 'GAP_CROSS' : 'NONE');
     }
   }
   if (isAirborne && safeUnderFeet === null) brain.allySeparateTimer = 0;
@@ -1152,10 +1155,11 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   }
   botTarget.lastTargetX = targetX; botTarget.lastTargetY = targetY;
   const diffX = targetX - botCenterX;
+  const navOwnsExit = !!(brain.navActive && (brain.navDropExitDir !== 0 || (brain.navOvTimer || 0) > 0 || navStep.mode === NAV_MODE.FIRE_ESCAPE));
   if (survivalCrouch) {
     bKeys.left = false; bKeys.right = false; bKeys.crouch = true; bKeys.down = true;
     botTarget.crouchHoldTimer = 0; botTarget._crouchStartTime = 0;
-  } else if (brain.navActive && (brain.unstuckActionTimer <= 0 || navStep.mode === NAV_MODE.FIRE_ESCAPE)) {
+  } else if (brain.navActive && (brain.unstuckActionTimer <= 0 || navOwnsExit)) {
     applyNavControlToKeys(botTarget, bKeys, brain, navStep);
     if (Math.abs(diffX) > 22) applyFacingHysteresis(botTarget, diffX > 0 ? 1 : -1, brain, false);
   } else if (!brain.navActive && brain.edgeCommitTimer > 0 && brain.edgeCommitDir !== 0 && !brain.rescueActive && brain.state !== 'EVADE_HAZARD' && !brain.climbShaftExitActive) {
@@ -1172,14 +1176,19 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     evaluateTargetAboveBlocked(botTarget, targetX, targetY, currentArenaId, brain);
   } else { brain.targetAboveBlocked = false; }
   if (brain.navActive && brain.navMode !== NAV_MODE.FIRE_ESCAPE && brain.navWantsFly && brain.overheadBlocked) {
-    const safeOvX = (brain.navOvTimer || 0) > 0 ? brain.navOvExitX : brain.overheadExitX;
+    if ((brain.navOvTimer || 0) <= 0) {
+      brain.navOvDir = brain.overheadExitX >= botCenterX ? 1 : -1;
+      brain.navOvExitX = brain.overheadExitX;
+      brain.navOvTimer = 24;
+    }
+    const safeOvX = brain.navOvExitX;
     targetX = safeOvX;
     navStep.targetX = safeOvX;
     navStep.wantsJump = false; brain.navWantsJump = false;
     navStep.wantsTurbo = false; brain.navWantsTurbo = false;
     brain.navFlyVecX = safeOvX - botCenterX;
     brain.navFlyVecY = 1;
-    const ovDir = safeOvX >= botCenterX ? 1 : -1;
+    const ovDir = brain.navOvDir !== 0 ? brain.navOvDir : (safeOvX >= botCenterX ? 1 : -1);
     bKeys.left = ovDir < 0; bKeys.right = ovDir > 0;
     if (botTarget.onGround || (botTarget.y - brain.overheadCeilingY) < 38) bKeys.up = false;
   }
