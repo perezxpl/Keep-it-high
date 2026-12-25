@@ -345,8 +345,5 @@ export function syncShopCosmeticsToPlayer(targetPlayer = (typeof window !== 'und
   if (typeof window !== 'undefined' && typeof window.refreshLobbyHeroPreview === 'function') {
     window.refreshLobbyHeroPreview();
   }
-  if (typeof window !== 'undefined' && typeof window.refreshMenuHeroPreview === 'function') {
-    window.refreshMenuHeroPreview();
-  }
   return eq;
 }
