@@ -40,7 +40,8 @@ import { resetCalloutMatchState } from '../callouts/logic.js';
 import { initKillstreaks } from '../killstreaks/logic.js';
 import { deathmatchState, resetDeathmatchState } from '../deathmatch/state.js';
 import { isZombieModeActive, resetZombieState } from '../zombie/state.js';
-import { combatFeedState } from '../ui/combatFeed.js';
+import { combatFeedState, resetCombatFeed } from '../ui/combatFeed.js';
+import { clearXpPopups } from '../ui/rankHud.js';
 
 export const DEFAULT_MATCH_WEAPON_AMMO = Object.freeze({
   AK47: { magSize: 30, currentAmmo: 30, reserveAmmo: 90, reloadTime: 2.0 },
@@ -294,11 +295,9 @@ export function resetAllMatchState(context = {}) {
   }
 
   if (combatFeedState) {
-    combatFeedState.active = false;
-    combatFeedState.timer = 0;
-    combatFeedState.rawText = '';
-    combatFeedState.subtext = '';
+    resetCombatFeed();
   }
+  clearXpPopups();
 
   // 3. Reset postaci lokalnego gracza i botów
   if (player) {

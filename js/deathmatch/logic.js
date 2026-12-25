@@ -15,10 +15,10 @@ import {
 import { addPlayerXP, recordMatchResult, recordKill, recordDeath, buildCurrentMatchStatsContext } from '../progression.js';
 import { recordCostumeMatchWin, recordCostumeMeleeKill } from '../shop/challenges.js';
 import { registerKillstreakKill, resetKillstreak } from '../killstreaks/index.js';
-import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
+import { registerCalloutKill, onPlayerDeathCallout, clearPendingCallouts } from '../callouts/index.js';
 import { ARENA_2_CONFIG } from '../arenas/arena2/state.js';
 import { balanceBotClasses } from '../bot.js';
-import { triggerCombatFeedBanner, triggerCombatFeedEvent, updateCombatFeed, isHazardName } from '../ui/combatFeed.js';
+import { triggerCombatFeedBanner, triggerCombatFeedEvent, updateCombatFeed, resetCombatFeed, isHazardName } from '../ui/combatFeed.js';
 import { mpMatchConfig, getMpBotTeamsList } from '../networkMatch.js';
 import { getActiveRemotePlayers } from '../networkPlayers.js';
 import { playSound } from '../audio/index.js';
@@ -660,6 +660,8 @@ export function finishDeathmatch(reason = 'TIME_LIMIT') {
   deathmatchState.matchEnded = true;
   deathmatchState.endReason = reason;
   deathmatchState.endCelebrationTimer = deathmatchState.maxEndCelebrationTimer;
+  clearPendingCallouts();
+  resetCombatFeed();
   updateLeaderboard();
 
   // Ustalenie zwycięzcy

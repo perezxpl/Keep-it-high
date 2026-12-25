@@ -5,6 +5,11 @@
 
 import { getEquippedShopCosmetics } from '../shop/state.js';
 
+export const COMBAT_FEED_CONFIG = {
+  MIN_DISPLAY_MS: 800,
+  MAX_QUEUE: 6
+};
+
 export const combatFeedState = {
   active: false,
   type: 'PLAYER_KILL', // 'PLAYER_KILL' | 'PLAYER_DEATH' | 'COMBAT_KILL' | 'COMBAT_HAZARD' | 'SYSTEM'
@@ -16,8 +21,40 @@ export const combatFeedState = {
   rawText: '',
   subtext: '',
   timer: 0,
-  maxTimer: 160
+  maxTimer: 160,
+  elapsedMs: 0,
+  queue: []
 };
+
+function getFeedPriority(type) {
+  if (type === 'PLAYER_KILL' || type === 'PLAYER_DEATH') return 3;
+  if (type === 'SYSTEM') return 2;
+  return 1;
+}
+
+function applyCombatFeedEntry(entry) {
+  combatFeedState.active = true;
+  combatFeedState.type = entry.type;
+  combatFeedState.killerName = entry.killerName;
+  combatFeedState.killerTeam = entry.killerTeam;
+  combatFeedState.victimName = entry.victimName;
+  combatFeedState.victimTeam = entry.victimTeam;
+  combatFeedState.cause = entry.cause;
+  combatFeedState.rawText = entry.rawText;
+  combatFeedState.subtext = entry.subtext;
+  combatFeedState.maxTimer = entry.duration;
+  combatFeedState.timer = entry.duration;
+  combatFeedState.elapsedMs = 0;
+}
+
+export function resetCombatFeed() {
+  combatFeedState.active = false;
+  combatFeedState.timer = 0;
+  combatFeedState.elapsedMs = 0;
+  combatFeedState.rawText = '';
+  combatFeedState.subtext = '';
+  combatFeedState.queue.length = 0;
+}
 
 export function getTeamColor(team) {
   if (!team) return '#cbd5e1';
@@ -117,37 +154,73 @@ export function triggerCombatFeedEvent({
     cause = cause || kInfo.cause || kInfo.name;
   }
 
-  // Priorytetyzacja: nie nadpisuj aktywnego powiadomienia gracza przez powiadomienie bota
-  const isHighPri = (resolvedType === 'PLAYER_KILL' || resolvedType === 'PLAYER_DEATH' || resolvedType === 'SYSTEM');
-  const currentIsHighPri = (combatFeedState.type === 'PLAYER_KILL' || combatFeedState.type === 'PLAYER_DEATH');
-  if (combatFeedState.active && currentIsHighPri && !isHighPri && combatFeedState.timer > 35) {
+  const incomingPri = getFeedPriority(resolvedType);
+  const currentPri = getFeedPriority(combatFeedState.type);
+  const isHighPri = incomingPri >= 2;
+  const resolvedCause = cause || kInfo.cause || vInfo.cause || '';
+  const duration = isHighPri ? 160 : 125;
+
+  let resolvedSubtext;
+  if (resolvedType === 'PLAYER_KILL') {
+    resolvedSubtext = subtext || 'ELIMINACJA // FRAG +1';
+  } else if (resolvedType === 'PLAYER_DEATH') {
+    resolvedSubtext = subtext || (resolvedCause ? 'ZAGROŻENIE ARENY // POLEGŁEŚ' : 'STRATA OPERATORA // POLEGŁEŚ');
+  } else if (resolvedType === 'COMBAT_KILL') {
+    resolvedSubtext = subtext || 'STATUS BITWY // RAPORT BOJOWY';
+  } else if (resolvedType === 'COMBAT_HAZARD') {
+    resolvedSubtext = subtext || 'ZAGROŻENIE ARENY // STRATA JEDNOSTKI';
+  } else {
+    resolvedSubtext = subtext || 'STATUS BITWY // KOMUNIKAT';
+  }
+
+  const entry = {
+    type: resolvedType,
+    priority: incomingPri,
+    killerName: kInfo.name,
+    killerTeam: kInfo.team,
+    victimName: vInfo.name,
+    victimTeam: vInfo.team,
+    cause: resolvedCause,
+    rawText: text,
+    subtext: resolvedSubtext,
+    duration
+  };
+
+  // Jeśli żaden baner nie jest aktywny, pokaż natychmiast
+  if (!combatFeedState.active) {
+    applyCombatFeedEntry(entry);
     return;
   }
 
-  combatFeedState.active = true;
-  combatFeedState.type = resolvedType;
-  combatFeedState.killerName = kInfo.name;
-  combatFeedState.killerTeam = kInfo.team;
-  combatFeedState.victimName = vInfo.name;
-  combatFeedState.victimTeam = vInfo.team;
-  combatFeedState.cause = cause || kInfo.cause || vInfo.cause || '';
-  combatFeedState.rawText = text;
-
-  const duration = isHighPri ? 160 : 125;
-  combatFeedState.maxTimer = duration;
-  combatFeedState.timer = duration;
-
-  if (resolvedType === 'PLAYER_KILL') {
-    combatFeedState.subtext = subtext || 'ELIMINACJA // FRAG +1';
-  } else if (resolvedType === 'PLAYER_DEATH') {
-    combatFeedState.subtext = subtext || (combatFeedState.cause ? 'ZAGROŻENIE ARENY // POLEGŁEŚ' : 'STRATA OPERATORA // POLEGŁEŚ');
-  } else if (resolvedType === 'COMBAT_KILL') {
-    combatFeedState.subtext = subtext || 'STATUS BITWY // RAPORT BOJOWY';
-  } else if (resolvedType === 'COMBAT_HAZARD') {
-    combatFeedState.subtext = subtext || 'ZAGROŻENIE ARENY // STRATA JEDNOSTKI';
-  } else {
-    combatFeedState.subtext = subtext || 'STATUS BITWY // KOMUNIKAT';
+  // Priorytetyzacja: nie zakłócaj powiadomienia gracza powiadomieniem bota
+  if (currentPri >= 3 && incomingPri < 2 && combatFeedState.timer > 35) {
+    return;
   }
+
+  // Jeśli aktywny baner był już widoczny >= 800ms i kolejka jest pusta, przełącz od razu
+  if (combatFeedState.queue.length === 0 && combatFeedState.elapsedMs >= COMBAT_FEED_CONFIG.MIN_DISPLAY_MS) {
+    applyCombatFeedEntry(entry);
+    return;
+  }
+
+  // Kolejkuj w ramach bezpiecznego limitu z priorytetem na eliminacje/zgony gracza
+  if (combatFeedState.queue.length >= COMBAT_FEED_CONFIG.MAX_QUEUE) {
+    let lowestIdx = -1;
+    let lowestPri = Infinity;
+    for (let i = 0; i < combatFeedState.queue.length; i++) {
+      const p = combatFeedState.queue[i].priority || 1;
+      if (p < lowestPri) {
+        lowestPri = p;
+        lowestIdx = i;
+      }
+    }
+    if (lowestIdx >= 0 && incomingPri >= lowestPri) {
+      combatFeedState.queue.splice(lowestIdx, 1);
+    } else {
+      return;
+    }
+  }
+  combatFeedState.queue.push(entry);
 }
 
 export function triggerCombatFeedBanner(type, name) {
@@ -173,12 +246,31 @@ export function triggerCombatFeedBanner(type, name) {
 }
 
 export function updateCombatFeed(dt) {
-  if (!combatFeedState.active) return;
-  if (combatFeedState.timer > 0) {
-    combatFeedState.timer--;
-    if (combatFeedState.timer <= 0) {
-      combatFeedState.active = false;
+  const stepSec = (typeof dt === 'number' && dt > 0 && dt < 0.25) ? dt : (1 / 60);
+  const stepMs = stepSec * 1000;
+
+  if (!combatFeedState.active) {
+    if (combatFeedState.queue.length > 0) {
+      applyCombatFeedEntry(combatFeedState.queue.shift());
     }
+    return;
+  }
+
+  combatFeedState.elapsedMs += stepMs;
+  if (combatFeedState.timer > 0) {
+    combatFeedState.timer -= stepSec * 60;
+  }
+
+  // Jeśli w kolejce czekają kolejne powiadomienia, promuj następne po upływie 800ms
+  if (combatFeedState.queue.length > 0 &&
+      (combatFeedState.elapsedMs >= COMBAT_FEED_CONFIG.MIN_DISPLAY_MS - 0.001 || combatFeedState.timer <= 0)) {
+    applyCombatFeedEntry(combatFeedState.queue.shift());
+    return;
+  }
+
+  if (combatFeedState.timer <= 0) {
+    combatFeedState.timer = 0;
+    combatFeedState.active = false;
   }
 }
 

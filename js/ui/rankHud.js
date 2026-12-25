@@ -8,8 +8,21 @@ import { drawRankBadge } from './rankBadges.js';
 
 // Pływające powiadomienia o zyskanym XP w HUD
 const floatingXpPopups = [];
+const XP_POPUP_MIN_GAP_PX = 16;
+const XP_POPUP_MAX_ACTIVE = 6;
+
+export function clearXpPopups() {
+  floatingXpPopups.length = 0;
+}
 
 export function spawnXpPopup(text, amount, color = '#facc15') {
+  // Rozsuń istniejące powiadomienia w górę, jeśli nowe mogłoby na nie nachodzić
+  for (let i = floatingXpPopups.length - 1; i >= 0; i--) {
+    const prev = floatingXpPopups[i];
+    if (prev.yOffset > -XP_POPUP_MIN_GAP_PX) {
+      prev.yOffset -= XP_POPUP_MIN_GAP_PX;
+    }
+  }
   floatingXpPopups.push({
     text: text || `+${amount} XP`,
     amount,
@@ -18,6 +31,9 @@ export function spawnXpPopup(text, amount, color = '#facc15') {
     alpha: 1.0,
     life: 90
   });
+  while (floatingXpPopups.length > XP_POPUP_MAX_ACTIVE) {
+    floatingXpPopups.shift();
+  }
 }
 
 // Rejestracja callbacku do wyświetlania pływających powiadomień XP z modułu progresji

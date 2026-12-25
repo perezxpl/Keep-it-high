@@ -194,42 +194,103 @@ function getHeadshotDescriptor() {
   };
 }
 
-function computeStaggerOffset(worldX, worldY, kind) {
-  let nearbyCount = 0;
-  for (const b of calloutState.bubbles) {
-    if (b.age > 1.25) continue;
-    const dx = Math.abs(b.worldX - worldX);
-    const dy = Math.abs(b.worldY - worldY);
-    if (dx < 190 && dy < 150) {
-      nearbyCount++;
+function estimateBubbleHeight(descriptor) {
+  let maxRow = 0;
+  const words = descriptor && Array.isArray(descriptor.words) ? descriptor.words : [];
+  for (let i = 0; i < words.length; i++) {
+    const r = words[i].row || 0;
+    if (r > maxRow) maxRow = r;
+  }
+  const baseH = maxRow >= 1
+    ? CALLOUT_CONFIG.ESTIMATED_TWO_ROW_H
+    : CALLOUT_CONFIG.ESTIMATED_SINGLE_ROW_H;
+  const xpPad = (descriptor && descriptor.xp > 0) ? CALLOUT_CONFIG.XP_BADGE_TOP_PAD_PX : 0;
+  return baseH + xpPad;
+}
+
+function computeStaggerOffset(worldX, worldY, descriptor) {
+  const estH = estimateBubbleHeight(descriptor);
+  const gap = CALLOUT_CONFIG.MIN_VERTICAL_GAP_PX;
+  const halfH = estH * 0.5;
+  const kind = descriptor ? descriptor.kind : '';
+
+  // Zbierz pobliskie aktywne dymki (w poziomie) aby dobrać pierwszy bezkolizyjny slot Y
+  const nearby = [];
+  for (let i = 0; i < calloutState.bubbles.length; i++) {
+    const b = calloutState.bubbles[i];
+    if ((b.lifetime - b.age) <= 0.12) continue;
+    const dx = Math.abs((b.worldX + b.offsetX) - worldX);
+    if (dx < 260) {
+      nearby.push(b);
     }
   }
+
+  let chosenOffsetY = 0;
+  const stepY = Math.max(estH + gap, 68);
+  for (let slot = 0; slot < 8; slot++) {
+    const candidateY = -(slot * stepY);
+    const candCenterY = worldY + candidateY;
+    let collides = false;
+    for (let i = 0; i < nearby.length; i++) {
+      const other = nearby[i];
+      const otherH = other.estHeight || CALLOUT_CONFIG.ESTIMATED_TWO_ROW_H;
+      const otherCenterY = other.worldY + other.offsetY;
+      const minDist = halfH + otherH * 0.5 + gap;
+      if (Math.abs(candCenterY - otherCenterY) < minDist) {
+        collides = true;
+        break;
+      }
+    }
+    if (!collides) {
+      chosenOffsetY = candidateY;
+      break;
+    }
+    if (slot === 7) {
+      chosenOffsetY = -(nearby.length * stepY);
+    }
+  }
+
+  const nearbyCount = nearby.length;
   const sideDir = (nearbyCount % 2 === 0) ? 1 : -1;
-  const horizontalNudge = nearbyCount > 0 ? sideDir * (34 + nearbyCount * 14) : (kind === 'REVENGE' ? -22 : 14);
-  const verticalNudge = -(nearbyCount * 54);
+  const horizontalNudge = nearbyCount > 0
+    ? sideDir * (26 + Math.min(3, nearbyCount) * 12)
+    : (kind === 'REVENGE' ? -20 : 12);
+
   return {
     offsetX: horizontalNudge,
-    offsetY: verticalNudge
+    offsetY: chosenOffsetY,
+    estHeight: estH
   };
 }
 
 function findBubbleById(id) {
   if (!id) return null;
-  for (const b of calloutState.bubbles) {
-    if (b.id === id) return b;
+  for (let i = 0; i < calloutState.bubbles.length; i++) {
+    if (calloutState.bubbles[i].id === id) return calloutState.bubbles[i];
   }
   return null;
 }
 
-function spawnCalloutBubble(descriptor, worldX, worldY) {
-  const { offsetX, offsetY } = computeStaggerOffset(worldX, worldY, descriptor.kind);
+function findQueuedById(id) {
+  if (!id) return null;
+  for (let i = 0; i < calloutState.pendingQueue.length; i++) {
+    if (calloutState.pendingQueue[i].id === id) return calloutState.pendingQueue[i];
+  }
+  return null;
+}
+
+function spawnCalloutBubble(descriptor, worldX, worldY, forcedId = null) {
+  const { offsetX, offsetY, estHeight } = computeStaggerOffset(worldX, worldY, descriptor);
+  const bubbleId = (forcedId !== null && forcedId !== undefined) ? forcedId : calloutState.nextBubbleId++;
   const bubble = {
-    id: calloutState.nextBubbleId++,
+    id: bubbleId,
     kind: descriptor.kind,
+    priority: descriptor.priority || 1,
     worldX,
     worldY,
     offsetX,
     offsetY,
+    estHeight,
     age: 0,
     lifetime: CALLOUT_CONFIG.BUBBLE_LIFETIME_SEC,
     popAge: 0,
@@ -237,14 +298,18 @@ function spawnCalloutBubble(descriptor, worldX, worldY) {
       ? -0.055
       : (descriptor.kind === 'HEADSHOT'
         ? -0.045
-        : (descriptor.kind === 'ONESHOT' ? 0.045 : ((calloutState.nextBubbleId % 2 === 0) ? -0.035 : 0.035))),
-    tailDir: (calloutState.nextBubbleId % 2 === 0) ? -1 : 1,
+        : (descriptor.kind === 'ONESHOT' ? 0.045 : ((bubbleId % 2 === 0) ? -0.035 : 0.035))),
+    tailDir: (bubbleId % 2 === 0) ? -1 : 1,
     accentColor: descriptor.accentColor,
     secondaryColor: descriptor.secondaryColor,
     bgTop: descriptor.bgTop,
     bgBottom: descriptor.bgBottom,
     words: descriptor.words,
-    xpText: descriptor.xp > 0 ? `+${descriptor.xp} XP` : ''
+    xpText: descriptor.xp > 0 ? `+${descriptor.xp} XP` : '',
+    layoutVersion: 1,
+    _cachedLayout: null,
+    smoothResolveY: 0,
+    _hasResolvedPos: false
   };
 
   calloutState.bubbles.push(bubble);
@@ -254,18 +319,75 @@ function spawnCalloutBubble(descriptor, worldX, worldY) {
   return bubble;
 }
 
+function enqueueCalloutBubble(descriptor, worldX, worldY, soundId = null) {
+  const now = getNowMs();
+  const id = calloutState.nextBubbleId++;
+  const intervalMs = CALLOUT_CONFIG.MIN_CALLOUT_INTERVAL_MS;
+
+  // Pierwszy dymek po przerwie >= 800ms pojawia się natychmiast
+  if (calloutState.releaseCooldownMs <= 0 && calloutState.pendingQueue.length === 0) {
+    const bubble = spawnCalloutBubble(descriptor, worldX, worldY, id);
+    calloutState.releaseCooldownMs = intervalMs;
+    calloutState.lastReleaseAtMs = now;
+    if (soundId) playSound(soundId);
+    return { id: bubble.id, bubble, queued: false };
+  }
+
+  const priority = descriptor.priority || 1;
+  const maxQueue = CALLOUT_CONFIG.MAX_PENDING_QUEUE;
+  if (calloutState.pendingQueue.length >= maxQueue) {
+    let lowestIdx = -1;
+    let lowestPri = Infinity;
+    for (let i = 0; i < calloutState.pendingQueue.length; i++) {
+      const p = calloutState.pendingQueue[i].priority || 1;
+      if (p < lowestPri) {
+        lowestPri = p;
+        lowestIdx = i;
+      }
+    }
+    if (lowestIdx >= 0 && priority >= lowestPri) {
+      calloutState.pendingQueue.splice(lowestIdx, 1);
+    } else {
+      return null;
+    }
+  }
+
+  calloutState.pendingQueue.push({
+    id,
+    descriptor,
+    worldX,
+    worldY,
+    soundId,
+    priority,
+    enqueuedAtMs: now
+  });
+  return { id, bubble: null, queued: true };
+}
+
 function upgradeCalloutBubble(bubble, descriptor, newWorldX, newWorldY) {
   bubble.worldX = newWorldX;
   bubble.worldY = newWorldY;
   bubble.age = 0;
   bubble.popAge = 0;
+  bubble.priority = descriptor.priority || bubble.priority || 1;
+  bubble.estHeight = estimateBubbleHeight(descriptor);
   bubble.accentColor = descriptor.accentColor;
   bubble.secondaryColor = descriptor.secondaryColor;
   bubble.bgTop = descriptor.bgTop;
   bubble.bgBottom = descriptor.bgBottom;
   bubble.words = descriptor.words;
   bubble.xpText = descriptor.xp > 0 ? `+${descriptor.xp} XP` : '';
+  bubble.layoutVersion = (bubble.layoutVersion || 1) + 1;
+  bubble._cachedLayout = null;
   return bubble;
+}
+
+function upgradeQueuedCallout(entry, descriptor, newWorldX, newWorldY) {
+  entry.descriptor = descriptor;
+  entry.worldX = newWorldX;
+  entry.worldY = newWorldY;
+  entry.priority = descriptor.priority || entry.priority || 1;
+  return entry;
 }
 
 function grantCalloutXp(label, deltaXp, color) {
@@ -278,8 +400,16 @@ export function initCallouts() {
   resetCalloutMatchState();
 }
 
+export function clearPendingCallouts() {
+  calloutState.pendingQueue.length = 0;
+  calloutState.releaseCooldownMs = 0;
+}
+
 export function resetCalloutMatchState() {
   calloutState.bubbles = [];
+  calloutState.pendingQueue = [];
+  calloutState.releaseCooldownMs = 0;
+  calloutState.lastReleaseAtMs = 0;
   calloutState.multiKillCount = 0;
   calloutState.lastKillAtMs = 0;
   calloutState.lastMultiKillBubbleId = null;
@@ -384,17 +514,20 @@ export function registerCalloutKill(killer, victim, opts = {}) {
       bEntry.xpAwarded = desc.xp;
 
       const existing = findBubbleById(bEntry.bubbleId);
+      const existingQueued = !existing ? findQueuedById(bEntry.bubbleId) : null;
       if (existing) {
         upgradeCalloutBubble(existing, desc, midX, midY);
+        playSound('ui_callout_oneshot');
+      } else if (existingQueued) {
+        upgradeQueuedCallout(existingQueued, desc, midX, midY);
       } else {
-        const created = spawnCalloutBubble(desc, midX, midY);
-        bEntry.bubbleId = created.id;
+        const res = enqueueCalloutBubble(desc, midX, midY, 'ui_callout_oneshot');
+        if (res) bEntry.bubbleId = res.id;
       }
 
       if (xpDelta > 0) {
         grantCalloutXp(desc.notifyLabel, xpDelta, desc.notifyColor);
       }
-      playSound('ui_callout_oneshot');
     }
   }
 
@@ -412,6 +545,7 @@ export function registerCalloutKill(killer, victim, opts = {}) {
     const desc = getMultiKillDescriptor(count);
     const sameBurst = (now - calloutState.lastMultiKillSpawnAtMs) <= CALLOUT_CONFIG.SAME_BURST_MERGE_MS;
     const existing = sameBurst ? findBubbleById(calloutState.lastMultiKillBubbleId) : null;
+    const existingQueued = (!existing && sameBurst) ? findQueuedById(calloutState.lastMultiKillBubbleId) : null;
 
     let xpDelta = desc.xp;
     if (existing) {
@@ -420,16 +554,24 @@ export function registerCalloutKill(killer, victim, opts = {}) {
       const avgX = (existing.worldX + worldX) * 0.5;
       const avgY = (existing.worldY + worldY) * 0.5;
       upgradeCalloutBubble(existing, desc, avgX, avgY);
+      playSound('ui_callout_multikill');
+    } else if (existingQueued) {
+      const prevDesc = getMultiKillDescriptor(Math.max(2, count - 1));
+      xpDelta = Math.max(0, desc.xp - prevDesc.xp);
+      const avgX = (existingQueued.worldX + worldX) * 0.5;
+      const avgY = (existingQueued.worldY + worldY) * 0.5;
+      upgradeQueuedCallout(existingQueued, desc, avgX, avgY);
     } else {
-      const created = spawnCalloutBubble(desc, worldX, worldY);
-      calloutState.lastMultiKillBubbleId = created.id;
-      calloutState.lastMultiKillSpawnAtMs = now;
+      const res = enqueueCalloutBubble(desc, worldX, worldY, 'ui_callout_multikill');
+      if (res) {
+        calloutState.lastMultiKillBubbleId = res.id;
+        calloutState.lastMultiKillSpawnAtMs = now;
+      }
     }
 
     if (xpDelta > 0) {
       grantCalloutXp(desc.notifyLabel, xpDelta, desc.notifyColor);
     }
-    playSound('ui_callout_multikill');
   }
 
   // 3. Zemsta (ważna wyłącznie przed kolejną śmiercią lokalnego gracza)
@@ -437,30 +579,47 @@ export function registerCalloutKill(killer, victim, opts = {}) {
     const revName = calloutState.revengeTarget.name || (victim && victim.name) || opts.victimName || '';
     calloutState.revengeTarget = null;
     const revDesc = getRevengeDescriptor(revName);
-    spawnCalloutBubble(revDesc, worldX, worldY);
+    enqueueCalloutBubble(revDesc, worldX, worldY, 'ui_callout_revenge');
     grantCalloutXp(revDesc.notifyLabel, revDesc.xp, revDesc.notifyColor);
-    playSound('ui_callout_revenge');
   }
 
   // 4. Śmiertelny strzał w głowę ("HEADSHOT" - wyświetla się niezależnie od tego czy głowa odpadła)
   const isHeadshotKill = Boolean(opts.isHeadshot || (victim && victim.killedByHeadshot));
   if (isHeadshotKill) {
     const hsDesc = getHeadshotDescriptor();
-    spawnCalloutBubble(hsDesc, worldX, worldY);
+    enqueueCalloutBubble(hsDesc, worldX, worldY, 'ui_callout_headshot');
     grantCalloutXp(hsDesc.notifyLabel, hsDesc.xp, hsDesc.notifyColor);
-    playSound('ui_callout_headshot');
   }
 }
 
 export function updateCallouts(dt = 1 / 60) {
-  if (!calloutState.bubbles.length) return;
   const step = (typeof dt === 'number' && dt > 0 && dt < 0.25) ? dt : (1 / 60);
+  const stepMs = step * 1000;
+
+  if (calloutState.releaseCooldownMs > 0) {
+    calloutState.releaseCooldownMs = calloutState.releaseCooldownMs - stepMs;
+    if (calloutState.releaseCooldownMs <= 0.001) {
+      calloutState.releaseCooldownMs = 0;
+    }
+  }
+
   for (let i = calloutState.bubbles.length - 1; i >= 0; i--) {
     const b = calloutState.bubbles[i];
     b.age += step;
     b.popAge += step;
     if (b.age >= b.lifetime) {
       calloutState.bubbles.splice(i, 1);
+    }
+  }
+
+  // Wypuść kolejny dymek z kolejki po upływie odstępu 800ms
+  if (calloutState.pendingQueue.length > 0 && calloutState.releaseCooldownMs <= 0) {
+    const next = calloutState.pendingQueue.shift();
+    if (next && next.descriptor) {
+      spawnCalloutBubble(next.descriptor, next.worldX, next.worldY, next.id);
+      calloutState.releaseCooldownMs = CALLOUT_CONFIG.MIN_CALLOUT_INTERVAL_MS;
+      calloutState.lastReleaseAtMs = getNowMs();
+      if (next.soundId) playSound(next.soundId);
     }
   }
 }

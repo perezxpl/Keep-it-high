@@ -4,10 +4,34 @@
 // ogonkiem kierunkowym oraz bez użycia shadowBlur i emoji (stałe 60 FPS).
 // =============================================================================
 
-import { calloutState } from './state.js';
+import { CALLOUT_CONFIG, calloutState } from './state.js';
 import { isTouchDevice } from '../config.js';
 import { W as stateW, H as stateH } from '../world/state.js';
 import { camera as globalCamera, worldToScreen } from '../camera.js';
+
+// Pre-alokowane bufory robocze — zero alokacji co klatkę w pętli renderującej
+const _viewportOut = { W: 800, H: 600 };
+const _MAX_SLOTS = 8;
+const _screenSlots = [];
+for (let i = 0; i < _MAX_SLOTS; i++) {
+  _screenSlots.push({
+    bubble: null,
+    layout: null,
+    anchorX: 0,
+    anchorY: 0,
+    rawBx: 0,
+    rawBy: 0,
+    bx: 0,
+    by: 0,
+    halfW: 0,
+    halfH: 0,
+    topPad: 0,
+    safeTop: 0,
+    safeBottom: 0,
+    finalScale: 1,
+    alpha: 1
+  });
+}
 
 function getViewportSize(canvas) {
   let w = (typeof stateW === 'number' && stateW > 0) ? stateW : 0;
@@ -16,10 +40,9 @@ function getViewportSize(canvas) {
   if (!h && typeof window !== 'undefined') h = window.innerHeight;
   if (!w && canvas && canvas.clientWidth) w = canvas.clientWidth;
   if (!h && canvas && canvas.clientHeight) h = canvas.clientHeight;
-  return {
-    W: w || 800,
-    H: h || 600
-  };
+  _viewportOut.W = w || 800;
+  _viewportOut.H = h || 600;
+  return _viewportOut;
 }
 
 function clamp(val, min, max) {
@@ -34,6 +57,158 @@ function computePopScale(popAge) {
   }
   const t = (popAge - 0.10) / 0.14;
   return 1.16 - 0.16 * (1 - Math.pow(1 - t, 2));
+}
+
+function getOrMeasureBubbleLayout(ctx, b, isMobile) {
+  const version = b.layoutVersion || 1;
+  const cached = b._cachedLayout;
+  if (cached && cached.isMobile === isMobile && cached.version === version) {
+    return cached;
+  }
+
+  const baseFontPx = isMobile ? 14 : 16;
+  const wordGap = 6;
+  const rowGap = 3;
+  const rows = [];
+
+  for (let i = 0; i < b.words.length; i++) {
+    const w = b.words[i];
+    const rIdx = w.row || 0;
+    if (!rows[rIdx]) rows[rIdx] = [];
+    rows[rIdx].push(w);
+  }
+
+  let maxRowW = 0;
+  let totalH = 0;
+  const measuredRows = [];
+  for (let idx = 0; idx < rows.length; idx++) {
+    const rowWords = rows[idx];
+    if (!rowWords || !rowWords.length) continue;
+    let rowW = 0;
+    let rowMaxH = 0;
+    const items = [];
+    for (let wIdx = 0; wIdx < rowWords.length; wIdx++) {
+      const w = rowWords[wIdx];
+      const px = Math.round(baseFontPx * (w.scale || 1));
+      ctx.font = `900 ${px}px "Segoe UI", Roboto, "Arial Black", sans-serif`;
+      const m = ctx.measureText(w.text);
+      const tw = m.width;
+      const th = px * 1.05;
+      rowW += tw + (wIdx > 0 ? wordGap : 0);
+      if (th > rowMaxH) rowMaxH = th;
+      items.push({
+        text: w.text,
+        tilt: w.tilt || 0,
+        color: w.color || '#ffffff',
+        px,
+        tw,
+        th,
+        idx: wIdx
+      });
+    }
+    if (rowW > maxRowW) maxRowW = rowW;
+    totalH += rowMaxH + (measuredRows.length > 0 ? rowGap : 0);
+    measuredRows.push({ items, rowW, rowMaxH });
+  }
+
+  let xpW = 0;
+  if (b.xpText) {
+    ctx.font = '900 10px "Segoe UI", Roboto, Arial, sans-serif';
+    xpW = Math.max(42, ctx.measureText(b.xpText).width + 12);
+  }
+
+  const padX = 16;
+  const padY = 10;
+  const boxW = Math.max(96, maxRowW + padX * 2);
+  const boxH = Math.max(38, totalH + padY * 2);
+
+  const layout = {
+    isMobile,
+    version,
+    wordGap,
+    rowGap,
+    totalH,
+    measuredRows,
+    boxW,
+    boxH,
+    halfW: boxW * 0.5,
+    halfH: boxH * 0.5,
+    xpW
+  };
+  b._cachedLayout = layout;
+  return layout;
+}
+
+function hasScreenSlotCollision(curr, candY, slots, upToIdx, horizPad, gapPx) {
+  for (let k = 0; k < upToIdx; k++) {
+    const other = slots[k];
+    const minDistX = other.halfW + curr.halfW + horizPad;
+    if (Math.abs(curr.bx - other.bx) >= minDistX) continue;
+    const extraTop = Math.max(other.topPad || 0, curr.topPad || 0);
+    const minDistY = other.halfH + curr.halfH + extraTop + gapPx;
+    if (Math.abs(candY - other.by) < minDistY - 0.01) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Rozwiązuje kolizje pionowe między jednocześnie widocznymi dymkami w przestrzeni ekranu.
+ * Operuje w miejscu na przekazanej tablicy slotów (zero alokacji).
+ */
+export function resolveCalloutScreenPositions(slots, count, gapPx = CALLOUT_CONFIG.MIN_VERTICAL_GAP_PX) {
+  if (!slots || count <= 1) return;
+  const horizPad = 12;
+
+  for (let i = 1; i < count; i++) {
+    const curr = slots[i];
+    if (!hasScreenSlotCollision(curr, curr.by, slots, i, horizPad, gapPx)) {
+      continue;
+    }
+
+    const desiredY = curr.by;
+    let bestY = desiredY;
+    let bestScore = Infinity;
+    let foundFree = false;
+
+    for (let j = 0; j < i; j++) {
+      const prev = slots[j];
+      const minDistX = prev.halfW + curr.halfW + horizPad;
+      if (Math.abs(curr.bx - prev.bx) >= minDistX) continue;
+
+      const extraTop = Math.max(prev.topPad || 0, curr.topPad || 0);
+      const minDistY = prev.halfH + curr.halfH + extraTop + gapPx;
+
+      // Kandydat nad starszym dymkiem (lekka preferencja -2px w score)
+      const candUp = prev.by - minDistY;
+      if (candUp >= curr.safeTop && candUp <= curr.safeBottom &&
+          !hasScreenSlotCollision(curr, candUp, slots, i, horizPad, gapPx)) {
+        const score = Math.abs(candUp - desiredY) - 2;
+        if (score < bestScore) {
+          bestScore = score;
+          bestY = candUp;
+          foundFree = true;
+        }
+      }
+
+      // Kandydat pod starszym dymkiem
+      const candDown = prev.by + minDistY;
+      if (candDown >= curr.safeTop && candDown <= curr.safeBottom &&
+          !hasScreenSlotCollision(curr, candDown, slots, i, horizPad, gapPx)) {
+        const score = Math.abs(candDown - desiredY);
+        if (score < bestScore) {
+          bestScore = score;
+          bestY = candDown;
+          foundFree = true;
+        }
+      }
+    }
+
+    if (foundFree) {
+      curr.by = bestY;
+    }
+  }
 }
 
 function traceBubblePolygon(ctx, halfW, halfH, kind) {
@@ -105,75 +280,20 @@ function drawPointerTail(ctx, bx, by, halfW, halfH, targetX, targetY, b) {
   ctx.fill();
 }
 
-function layoutAndDrawBubble(ctx, b, cam, W, H, isMobile) {
-  const remaining = b.lifetime - b.age;
-  if (remaining <= 0) return;
-
-  const fadeOut = remaining < 0.38 ? clamp(remaining / 0.38, 0, 1) : 1;
-  const fadeIn = b.age < 0.08 ? clamp(b.age / 0.08, 0.2, 1) : 1;
-  const alpha = fadeIn * fadeOut;
-
-  const popScale = computePopScale(b.popAge);
-  const baseScale = isMobile ? 0.78 : 0.94;
-  const finalScale = baseScale * popScale;
-
-  const baseFontPx = isMobile ? 14 : 16;
-  const wordGap = 6;
-  const rowGap = 3;
-
-  // Podział wyrazów na wiersze i pomiar szerokości każdego wiersza
-  const rows = [];
-  for (const w of b.words) {
-    const rIdx = w.row || 0;
-    if (!rows[rIdx]) rows[rIdx] = [];
-    rows[rIdx].push(w);
-  }
-
-  let maxRowW = 0;
-  let totalH = 0;
-  const measuredRows = rows.map((rowWords, idx) => {
-    let rowW = 0;
-    let rowMaxH = 0;
-    const items = rowWords.map((w, wIdx) => {
-      const px = Math.round(baseFontPx * (w.scale || 1));
-      ctx.font = `900 ${px}px "Segoe UI", Roboto, "Arial Black", sans-serif`;
-      const m = ctx.measureText(w.text);
-      const tw = m.width;
-      const th = px * 1.05;
-      rowW += tw + (wIdx > 0 ? wordGap : 0);
-      if (th > rowMaxH) rowMaxH = th;
-      return { ...w, px, tw, th, idx: wIdx };
-    });
-    if (rowW > maxRowW) maxRowW = rowW;
-    totalH += rowMaxH + (idx > 0 ? rowGap : 0);
-    return { items, rowW, rowMaxH };
-  });
-
-  const padX = 16;
-  const padY = 10;
-  const boxW = Math.max(96, maxRowW + padX * 2);
-  const boxH = Math.max(38, totalH + padY * 2);
-  const halfW = boxW * 0.5;
-  const halfH = boxH * 0.5;
-
-  // Rzutowanie ze świata gry w pobliże miejsca eliminacji
-  const anchor = worldToScreen(b.worldX + b.offsetX, b.worldY + b.offsetY, cam);
-  const driftY = Math.min(26, b.age * 15);
-  const rawX = anchor.x;
-  const rawY = anchor.y - 46 - driftY;
-
-  const safeMarginX = halfW * baseScale + (isMobile ? 14 : 20);
-  const safeTop = halfH * baseScale + (isMobile ? 46 : 74);
-  const safeBottom = H - halfH * baseScale - (isMobile ? 76 : 86);
-
-  const bx = clamp(rawX, safeMarginX, Math.max(safeMarginX, W - safeMarginX));
-  const by = clamp(rawY, safeTop, Math.max(safeTop, safeBottom));
+function drawResolvedBubbleSlot(ctx, slot) {
+  const b = slot.bubble;
+  const layout = slot.layout;
+  const halfW = layout.halfW;
+  const halfH = layout.halfH;
+  const finalScale = slot.finalScale;
+  const bx = slot.bx;
+  const by = slot.by;
 
   ctx.save();
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = slot.alpha;
 
   // Ogon dymka wskazujący w stronę eliminacji
-  drawPointerTail(ctx, bx, by, halfW * finalScale, halfH * finalScale, anchor.x, anchor.y, b);
+  drawPointerTail(ctx, bx, by, halfW * finalScale, halfH * finalScale, slot.anchorX, slot.anchorY, b);
 
   ctx.translate(bx, by);
   ctx.scale(finalScale, finalScale);
@@ -220,10 +340,11 @@ function layoutAndDrawBubble(ctx, b, cam, W, H, isMobile) {
   ctx.stroke();
 
   // 4. Wyrazy w dymku — każdy delikatnie pochylony i przesunięty w pionie (nie w płaskiej linii)
-  let curY = -totalH * 0.5;
+  let curY = -layout.totalH * 0.5;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  const measuredRows = layout.measuredRows;
   for (let r = 0; r < measuredRows.length; r++) {
     const row = measuredRows[r];
     if (!row || !row.items.length) continue;
@@ -247,10 +368,10 @@ function layoutAndDrawBubble(ctx, b, cam, W, H, isMobile) {
       ctx.fillText(item.text, 0, 0);
       ctx.restore();
 
-      curX += item.tw + wordGap;
+      curX += item.tw + layout.wordGap;
     }
 
-    curY += row.rowMaxH + rowGap;
+    curY += row.rowMaxH + layout.rowGap;
   }
 
   // 5. Kompaktowy znaczek bonusowego XP w rogu dymka
@@ -259,7 +380,7 @@ function layoutAndDrawBubble(ctx, b, cam, W, H, isMobile) {
     ctx.translate(halfW - 6, -halfH - 2);
     ctx.rotate(0.08);
     ctx.font = '900 10px "Segoe UI", Roboto, Arial, sans-serif';
-    const xpW = Math.max(42, ctx.measureText(b.xpText).width + 12);
+    const xpW = layout.xpW || 42;
     const xpH = 16;
 
     ctx.fillStyle = '#090d16';
@@ -284,10 +405,79 @@ function layoutAndDrawBubble(ctx, b, cam, W, H, isMobile) {
 export function drawCallouts(ctx, camera, canvas) {
   if (!ctx || !calloutState.bubbles.length) return;
   const cam = camera || globalCamera;
-  const { W, H } = getViewportSize(canvas);
+  const vp = getViewportSize(canvas);
+  const W = vp.W;
+  const H = vp.H;
   const isMobile = isTouchDevice || W < 820;
+  const baseScale = isMobile ? 0.78 : 0.94;
+  const bubbles = calloutState.bubbles;
 
-  for (let i = 0; i < calloutState.bubbles.length; i++) {
-    layoutAndDrawBubble(ctx, calloutState.bubbles[i], cam, W, H, isMobile);
+  let slotCount = 0;
+  for (let i = 0; i < bubbles.length && slotCount < _MAX_SLOTS; i++) {
+    const b = bubbles[i];
+    const remaining = b.lifetime - b.age;
+    if (remaining <= 0) continue;
+
+    const layout = getOrMeasureBubbleLayout(ctx, b, isMobile);
+    const fadeOut = remaining < 0.38 ? clamp(remaining / 0.38, 0, 1) : 1;
+    const fadeIn = b.age < 0.08 ? clamp(b.age / 0.08, 0.2, 1) : 1;
+    const popScale = computePopScale(b.popAge);
+    const finalScale = baseScale * popScale;
+
+    const anchor = worldToScreen(b.worldX + b.offsetX, b.worldY + b.offsetY, cam);
+    const driftY = Math.min(26, b.age * 15);
+    const rawX = anchor.x;
+    const rawY = anchor.y - 46 - driftY;
+
+    const scaledHalfW = layout.halfW * baseScale;
+    const scaledHalfH = layout.halfH * baseScale;
+    const topPad = b.xpText ? (CALLOUT_CONFIG.XP_BADGE_TOP_PAD_PX * baseScale) : 0;
+
+    const safeMarginX = scaledHalfW + (isMobile ? 14 : 20);
+    const safeTop = scaledHalfH + topPad + (isMobile ? 46 : 74);
+    const safeBottom = H - scaledHalfH - (isMobile ? 76 : 86);
+
+    const clampedX = clamp(rawX, safeMarginX, Math.max(safeMarginX, W - safeMarginX));
+    const clampedY = clamp(rawY, safeTop, Math.max(safeTop, safeBottom));
+
+    const slot = _screenSlots[slotCount++];
+    slot.bubble = b;
+    slot.layout = layout;
+    slot.anchorX = anchor.x;
+    slot.anchorY = anchor.y;
+    slot.rawBx = clampedX;
+    slot.rawBy = clampedY;
+    slot.bx = clampedX;
+    slot.by = clampedY;
+    slot.halfW = scaledHalfW;
+    slot.halfH = scaledHalfH;
+    slot.topPad = topPad;
+    slot.safeTop = safeTop;
+    slot.safeBottom = Math.max(safeTop, safeBottom);
+    slot.finalScale = finalScale;
+    slot.alpha = fadeIn * fadeOut;
+  }
+
+  if (slotCount === 0) return;
+
+  // Rozdziel nakładające się dymki w przestrzeni ekranu (również po clampie do krawędzi)
+  const gapPx = isMobile ? 12 : CALLOUT_CONFIG.MIN_VERTICAL_GAP_PX;
+  resolveCalloutScreenPositions(_screenSlots, slotCount, gapPx);
+
+  // Płynne wygładzenie przesunięcia pionowego i rysowanie
+  for (let i = 0; i < slotCount; i++) {
+    const slot = _screenSlots[i];
+    const b = slot.bubble;
+    const targetDeltaY = slot.by - slot.rawBy;
+    if (!b._hasResolvedPos) {
+      b.smoothResolveY = targetDeltaY;
+      b._hasResolvedPos = true;
+    } else {
+      b.smoothResolveY += (targetDeltaY - b.smoothResolveY) * 0.28;
+    }
+    slot.by = clamp(slot.rawBy + b.smoothResolveY, slot.safeTop, slot.safeBottom);
+    drawResolvedBubbleSlot(ctx, slot);
+    slot.bubble = null;
+    slot.layout = null;
   }
 }

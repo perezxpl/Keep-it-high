@@ -221,7 +221,7 @@ console.log('--- TEST 4: Dymek HEADSHOT w callouts (pojawia sie ludziom, NIE poj
   });
   assert.strictEqual(calloutState.bubbles.length, beforeCount, 'Zabojstwo zombie headshotem NIE moze generowac dymka HEADSHOT');
 
-  // Drugie zabojstwo headshotem w oknie czasowym (Podwojne zabojstwo + Headshot bez nakladania)
+  // Drugie zabojstwo headshotem w oknie czasowym (Podwojne zabojstwo + Headshot z pacingiem 800ms bez nakladania)
   const botVictim2 = {
     id: 'bot_callout_2',
     name: 'RIVAL_BOT_2',
@@ -238,6 +238,11 @@ console.log('--- TEST 4: Dymek HEADSHOT w callouts (pojawia sie ludziom, NIE poj
     x: 520,
     y: 650
   });
+
+  // Po 800ms wypuszczany jest dymek PODWOJNE ZABOJSTWO, a po kolejnych 800ms drugi HEADSHOT
+  const { updateCallouts } = await import('../js/callouts/logic.js');
+  for (let i = 0; i < 48; i++) updateCallouts(1 / 60); // ~800ms
+  for (let i = 0; i < 48; i++) updateCallouts(1 / 60); // ~1600ms
 
   const multiBubbles = calloutState.bubbles.filter((b) => b.kind === 'MULTIKILL');
   const allHsBubbles = calloutState.bubbles.filter((b) => b.kind === 'HEADSHOT');
