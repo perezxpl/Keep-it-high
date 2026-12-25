@@ -399,11 +399,11 @@ function aabbOverlapsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds) {
   return false;
 }
 
-function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing = false, centerInside = false) {
+function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing = false, centerInside = false, refCx = null, refCy = null) {
   const boxRight = boxX + boxW;
   const boxBottom = boxY + boxH;
-  const cx = boxX + boxW * 0.5;
-  const cy = boxY + boxH * 0.5;
+  const cx = (typeof refCx === 'number') ? refCx : (boxX + boxW * 0.5);
+  const cy = (typeof refCy === 'number') ? refCy : (boxY + boxH * 0.5);
   const n = poly.length;
   const corners = [
     { x: boxX, y: boxY },
@@ -503,8 +503,8 @@ function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingS
   return { bestClear, bestFallback };
 }
 
-function tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing, centerInside) {
-  const pass1 = findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing, centerInside);
+function tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing, centerInside, refCx = null, refCy = null) {
+  const pass1 = findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing, centerInside, refCx, refCy);
   let best = pass1.bestClear;
 
   // Wielokrotna projekcja MTV (do 3 krokow) dla wkleslych naroznikow i lukow,
@@ -512,9 +512,13 @@ function tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSig
   if (pass1.bestFallback && (!best || pass1.bestFallback.pen < best.pen)) {
     let accDx = pass1.bestFallback.dx;
     let accDy = pass1.bestFallback.dy;
+    const hasRef = (typeof refCx === 'number' && typeof refCy === 'number');
     for (let step = 0; step < 2; step++) {
-      const curCenterIn = pointInPolygon(boxX + accDx + boxW * 0.5, boxY + accDy + boxH * 0.5, poly);
-      const next = findSinglePassPolygonMtv(boxX + accDx, boxY + accDy, boxW, boxH, poly, bounds, windingSign, allowBackFacing, curCenterIn);
+      const curCenterIn = hasRef ? false : pointInPolygon(boxX + accDx + boxW * 0.5, boxY + accDy + boxH * 0.5, poly);
+      const next = findSinglePassPolygonMtv(
+        boxX + accDx, boxY + accDy, boxW, boxH, poly, bounds, windingSign, allowBackFacing, curCenterIn,
+        hasRef ? (refCx + accDx) : null, hasRef ? (refCy + accDy) : null
+      );
       const pick = next.bestClear || next.bestFallback;
       if (!pick) break;
       accDx += pick.dx;
@@ -561,6 +565,10 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
   const centerX = boxX + boxW * 0.5;
   const centerY = boxY + boxH * 0.5;
   const centerInside = pointInPolygon(centerX, centerY, poly);
+  const hasPrevPos = (typeof opts.prevX === 'number' && typeof opts.prevY === 'number' && Number.isFinite(opts.prevX) && Number.isFinite(opts.prevY));
+  const prevCx = hasPrevPos ? (opts.prevX + boxW * 0.5) : centerX;
+  const prevCy = hasPrevPos ? (opts.prevY + boxH * 0.5) : centerY;
+  const prevCenterOutside = hasPrevPos && !pointInPolygon(prevCx, prevCy, poly);
 
   // Ochrona plynnego chodu po grzbiecie gornym ORAZ po wewnetrznych polkach pod nawisami:
   // wylacznie gdy srodek postaci jest NA ZEWNATRZ bryly, gorny korpus nie zahacza o sciane luku,
@@ -582,9 +590,12 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
     }
   }
 
-  // 1. Preferuj krawedzie frontowe (po stronie srodka AABB) + wielokrotne rozkladanie naroznikow wkleslych
-  if (!centerInside) {
-    const frontRes = tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, b, windingSign, false, false);
+  // 1. Preferuj krawedzie frontowe (po stronie pozycji startowej podkroku prevX/prevY lub srodka AABB)
+  //    aby cienki luk (12px) przy szybkim locie Turbo nigdy nie wypychal postaci na druga strone rury.
+  if (prevCenterOutside || !centerInside) {
+    const refCx = prevCenterOutside ? prevCx : centerX;
+    const refCy = prevCenterOutside ? prevCy : centerY;
+    const frontRes = tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, b, windingSign, false, false, refCx, refCy);
     if (frontRes.best) return frontRes.best;
   }
 
