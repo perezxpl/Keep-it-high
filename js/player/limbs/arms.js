@@ -14,6 +14,50 @@ import { drawHandheldTacticalFlare } from '../../killstreaks/tacticalFlare.js';
 import { drawUpperArmWounds, drawForearmWounds } from './wounds.js';
 import { drawCostumeUpperArm, drawCostumeForearm } from '../renderer/costumes.js';
 
+const _ARM_GRAD_CAP = 24;
+const _armGradCaches = new WeakMap();
+
+function getCachedArmGrad(ctx, tag, x0, y0, x1, y1, s1, c0, c1, c2, s2 = -1, c3 = null) {
+  const rx0 = Math.round(x0 * 10) * 0.1;
+  const ry0 = Math.round(y0 * 10) * 0.1;
+  const rx1 = Math.round(x1 * 10) * 0.1;
+  const ry1 = Math.round(y1 * 10) * 0.1;
+  let cache = _armGradCaches.get(ctx);
+  if (!cache) {
+    cache = { slots: [], cursor: 0 };
+    _armGradCaches.set(ctx, cache);
+  }
+  const slots = cache.slots;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (
+      s.tag === tag &&
+      s.x0 === rx0 && s.y0 === ry0 && s.x1 === rx1 && s.y1 === ry1 &&
+      s.s1 === s1 && s.s2 === s2 &&
+      s.c0 === c0 && s.c1 === c1 && s.c2 === c2 && s.c3 === c3
+    ) {
+      return s.grad;
+    }
+  }
+  const grad = ctx.createLinearGradient(rx0, ry0, rx1, ry1);
+  grad.addColorStop(0.0, c0);
+  grad.addColorStop(s1, c1);
+  if (s2 >= 0 && c3 !== null) {
+    grad.addColorStop(s2, c2);
+    grad.addColorStop(1.0, c3);
+  } else {
+    grad.addColorStop(1.0, c2);
+  }
+  const entry = { tag, x0: rx0, y0: ry0, x1: rx1, y1: ry1, s1, s2, c0, c1, c2, c3, grad };
+  if (slots.length < _ARM_GRAD_CAP) {
+    slots.push(entry);
+  } else {
+    slots[cache.cursor] = entry;
+    cache.cursor = (cache.cursor + 1) % _ARM_GRAD_CAP;
+  }
+  return grad;
+}
+
 /**
  * Renderuje anatomiczna, taktyczna dlon bojowa w rekawicy taktycznej z protektorem kostek
  */
@@ -55,18 +99,23 @@ export function drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpt
   if (isZombieHand) {
     palmFill = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
   } else {
-    const palmGrad = ctx.createLinearGradient(hX, palmTop, hX + palmLen, palmBottom);
     if (useGloves) {
-      palmGrad.addColorStop(0.0, isFront ? gloveCol1 : gloveCol0);
-      palmGrad.addColorStop(0.4, isFront ? gloveCol2 : gloveCol1);
-      palmGrad.addColorStop(0.85, isFront ? gloveCol1 : gloveCol0);
-      palmGrad.addColorStop(1.0, '#09090b');
+      palmFill = getCachedArmGrad(
+        ctx, 1, hX, palmTop, hX + palmLen, palmBottom, 0.4,
+        isFront ? gloveCol1 : gloveCol0,
+        isFront ? gloveCol2 : gloveCol1,
+        isFront ? gloveCol1 : gloveCol0,
+        0.85,
+        '#09090b'
+      );
     } else {
-      palmGrad.addColorStop(0.0, isFront ? v.skinLight : v.skinMid);
-      palmGrad.addColorStop(0.55, isFront ? v.skinMid : v.skinBack);
-      palmGrad.addColorStop(1.0, v.skinDark);
+      palmFill = getCachedArmGrad(
+        ctx, 2, hX, palmTop, hX + palmLen, palmBottom, 0.55,
+        isFront ? v.skinLight : v.skinMid,
+        isFront ? v.skinMid : v.skinBack,
+        v.skinDark
+      );
     }
-    palmFill = palmGrad;
   }
 
   // Anatomiczny profil dloni w chwycie bojowym
@@ -260,18 +309,17 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     if (isZombie) {
       bicepFill = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
     } else {
-      const bicepGrad = ctx.createLinearGradient(0, -armHalfH * 1.4, 0, armHalfH * 1.4);
       if (isFront) {
-        bicepGrad.addColorStop(0.0, v.skinLight);
-        bicepGrad.addColorStop(0.35, v.skinMid);
-        bicepGrad.addColorStop(0.85, v.skinDark);
-        bicepGrad.addColorStop(1.0, '#78350f');
+        bicepFill = getCachedArmGrad(
+          ctx, 3, 0, -armHalfH * 1.4, 0, armHalfH * 1.4, 0.35,
+          v.skinLight, v.skinMid, v.skinDark, 0.85, '#78350f'
+        );
       } else {
-        bicepGrad.addColorStop(0.0, v.skinMid);
-        bicepGrad.addColorStop(0.4, v.skinBack);
-        bicepGrad.addColorStop(1.0, v.skinDark);
+        bicepFill = getCachedArmGrad(
+          ctx, 4, 0, -armHalfH * 1.4, 0, armHalfH * 1.4, 0.4,
+          v.skinMid, v.skinBack, v.skinDark
+        );
       }
-      bicepFill = bicepGrad;
     }
 
     ctx.beginPath();
@@ -322,11 +370,7 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     if (isZombie) {
       sleeveFill = pal.base || '#27272a';
     } else {
-      const sleeveGrad = ctx.createLinearGradient(0, -deltoidW, 0, deltoidW);
-      sleeveGrad.addColorStop(0.0, pal.light);
-      sleeveGrad.addColorStop(0.45, pal.base);
-      sleeveGrad.addColorStop(1.0, pal.dark);
-      sleeveFill = sleeveGrad;
+      sleeveFill = getCachedArmGrad(ctx, 5, 0, -deltoidW, 0, deltoidW, 0.45, pal.light, pal.base, pal.dark);
     }
 
     const traceSleeve = () => {
@@ -458,11 +502,7 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
       if (isZombie) {
         ctx.fillStyle = pal.base || '#27272a';
       } else {
-        const foreSleeveGrad = ctx.createLinearGradient(0, -elbowR, 0, elbowR);
-        foreSleeveGrad.addColorStop(0.0, pal.light);
-        foreSleeveGrad.addColorStop(0.5, pal.base);
-        foreSleeveGrad.addColorStop(1.0, pal.dark);
-        ctx.fillStyle = foreSleeveGrad;
+        ctx.fillStyle = getCachedArmGrad(ctx, 6, 0, -elbowR, 0, elbowR, 0.5, pal.light, pal.base, pal.dark);
       }
       ctx.fill();
     }
@@ -497,17 +537,11 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     if (isZombie) {
       forearmFill = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
     } else {
-      const forearmGrad = ctx.createLinearGradient(0, -elbowR * 1.4, 0, elbowR * 1.4);
       if (isFront) {
-        forearmGrad.addColorStop(0.0, v.skinLight);
-        forearmGrad.addColorStop(0.35, v.skinMid);
-        forearmGrad.addColorStop(1.0, v.skinDark);
+        forearmFill = getCachedArmGrad(ctx, 7, 0, -elbowR * 1.4, 0, elbowR * 1.4, 0.35, v.skinLight, v.skinMid, v.skinDark);
       } else {
-        forearmGrad.addColorStop(0.0, v.skinMid);
-        forearmGrad.addColorStop(0.4, v.skinBack);
-        forearmGrad.addColorStop(1.0, v.skinDark);
+        forearmFill = getCachedArmGrad(ctx, 8, 0, -elbowR * 1.4, 0, elbowR * 1.4, 0.4, v.skinMid, v.skinBack, v.skinDark);
       }
-      forearmFill = forearmGrad;
     }
 
     ctx.beginPath();

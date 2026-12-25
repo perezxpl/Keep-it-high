@@ -613,6 +613,9 @@ function equipDroppedWeaponForBot(botTarget, droppedWeapon) {
 }
 
 let _navFrameCounter = 0;
+let _tickSeenMask = 0;
+let _sensorBudgetFrame = -9999;
+let _sensorBudgetUsed = 0;
 const _navCtxScratch = {
   arenaId: '', frameCounter: 0, worldMinX: 0, worldWidth: 4000, worldMinY: 0, worldHeight: 2400,
   killY: 2700, acidY: undefined, botWidth: 26, botHeight: 72,
@@ -620,6 +623,21 @@ const _navCtxScratch = {
   activeSurfaceFires: null, activeFuelGlobs: null, activeFlameStreams: null, activeProjectiles: null, activeRockets: null
 };
 const _navIntentScratch = { mode: 0, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: null };
+
+function advanceNavFrameIfNewTick(botTarget) {
+  const slot = botTarget.isBot ? (Math.abs(botTarget.botIndex | 0) % 29) : 29;
+  const bit = 1 << slot;
+  if ((_tickSeenMask & bit) !== 0) {
+    _navFrameCounter++;
+    _tickSeenMask = bit;
+  } else {
+    _tickSeenMask |= bit;
+  }
+  if (_sensorBudgetFrame !== _navFrameCounter) {
+    _sensorBudgetFrame = _navFrameCounter;
+    _sensorBudgetUsed = 0;
+  }
+}
 
 /**
  * Glowna petla AI bota (zero alokacji na klatke, rozsynchronizowany skan co 5 klatek)
@@ -630,7 +648,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const bKeys = botTarget.botKeys || botKeys;
   const brain = ensureBotBrainState(botTarget);
   brain.tickCounter++;
-  _navFrameCounter++;
+  advanceNavFrameIfNewTick(botTarget);
   if (typeof botTarget._lifeEpoch === 'number') {
     if (brain._lastLifeEpoch === undefined) {
       brain._lastLifeEpoch = botTarget._lifeEpoch;
@@ -776,9 +794,18 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     ? Math.hypot((targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX, (targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY)
     : Infinity;
 
-  // Rozsynchronizowane ciezkie zapytania (raycast LOS + skan zagrozen/beczek/zrzutow co 5 klatek per bot)
-  const sensorDue = ((brain.tickCounter + (botTarget.botIndex || 0)) % 5 === 0) || brain.forceSensorRefresh || brain.hazardType === 'FIRE' || (brain.fireEvadeHoldTimer || 0) > 0 || (botTarget.burnTimer || 0) > 0;
+  // Rozsynchronizowane ciezkie zapytania (raycast LOS + skan zagrozen/beczek/zrzutow co 5 klatek per bot + limit 1 skanu na klatke przy starcie)
+  const botIdxPhase = Math.abs(botTarget.botIndex || 0) % 5;
+  const urgentHazard = (
+    brain.hazardType === 'FIRE' ||
+    (brain.fireEvadeHoldTimer || 0) > 0 ||
+    (botTarget.burnTimer || 0) > 0 ||
+    botTarget.currentWeapon?.id === 'RPG7'
+  );
+  const sensorWanted = (((brain.tickCounter + botIdxPhase) % 5 === 0) || brain.forceSensorRefresh || urgentHazard);
+  const sensorDue = sensorWanted && (urgentHazard || _sensorBudgetUsed < 1);
   if (sensorDue) {
+    if (!urgentHazard) _sensorBudgetUsed++;
     brain.forceSensorRefresh = false;
     if (targetEnemy && !targetEnemy.isDead) {
       evaluateBotLineOfSight(botTarget, targetEnemy.x + (targetEnemy.w || 24) * 0.5, targetEnemy.y + (targetEnemy.h || 70) * 0.4, currentArenaId, groundY, brain);
@@ -1190,7 +1217,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.targetAboveBlocked && !brain.edgeCliffAhead && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch && !(brain.state === 'PATROL' && brain.hazardActive)) {
+  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.targetAboveBlocked && !brain.edgeCliffAhead && !brain.navFuelRest && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch && !(brain.state === 'PATROL' && brain.hazardActive)) {
     if (!botTarget.isJumping) {
       if (isEnforcer && botTarget.enforcerBlastCooldown <= 0 && botTarget.onGround) {
         const blastDirX = Math.abs(diffX) > 25 ? (Math.sign(diffX) * 0.9) : (botTarget.facing || 1) * 0.3;

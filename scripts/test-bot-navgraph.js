@@ -379,6 +379,113 @@ async function run() {
     assert.ok(elapsed < 50, `500x A* took ${elapsed.toFixed(2)}ms (limit < 50ms)`);
   }
 
+  console.log('\n=== SUITE 5: Mobile Startup Perf Guard (A* Frame Budget & drawPlayer Canvas2D) ===');
+  {
+    const {
+      NAV_MODE,
+      updateBotNavRunner,
+      invalidateArenaNavGraphCache,
+      resetBotNavState,
+      getNavRunnerPerfStats,
+      resetNavRunnerPerfStats
+    } = await import('../js/botNavRunner.js');
+    const { drawPlayer } = await import('../js/player/renderer.js');
+    const { camera } = await import('../js/camera.js');
+    const { WEAPONS } = await import('../js/weapons/transform.js');
+    const { createBotInstance, balanceBotClasses } = await import('../js/bot.js');
+
+    // 5a. Simultaneous 5-bot start on Arena 2: strict <= 1 A* search per frame
+    const snap2 = createArenaSnapshot('ARENA_2');
+    invalidateArenaNavGraphCache();
+    resetNavRunnerPerfStats();
+    const starts = [[300, 1100], [900, 1500], [2000, 2200], [3200, 2200], [3800, 2200]];
+    const brains = starts.map(() => {
+      const br = {};
+      resetBotNavState(br);
+      return br;
+    });
+    const targets = starts.map(([x, y]) => ({ x, y, w: 24, h: 70, onGround: true, isJumping: false, jetFuel: 144, jetMax: 144 }));
+
+    let maxAstarInFrame = 0;
+    let totalAstar = 0;
+    for (let f = 0; f < 30; f++) {
+      const prevTotal = getNavRunnerPerfStats().totalAstarCount;
+      for (let i = 0; i < 5; i++) {
+        updateBotNavRunner(
+          targets[i],
+          brains[i],
+          { ...snap2, frameCounter: f },
+          { mode: NAV_MODE.PURSUIT, goalX: 2000, goalY: 960, botIndex: i, frameCounter: f, hasJetpack: true, safeUnderFeet: 0 }
+        );
+      }
+      const frameAstar = getNavRunnerPerfStats().totalAstarCount - prevTotal;
+      if (frameAstar > maxAstarInFrame) maxAstarInFrame = frameAstar;
+      totalAstar += frameAstar;
+    }
+    const allHavePaths = brains.every(br => br.navPathLen > 0);
+    console.log(`[A* BUDGET] maxPerFrame=${maxAstarInFrame} total30Frames=${totalAstar} allHavePaths=${allHavePaths}`);
+    assert.ok(maxAstarInFrame <= 1, `Expected <= 1 A* search per frame on 5-bot start, got ${maxAstarInFrame}`);
+    assert.ok(allHavePaths, 'All 5 bots must acquire valid NavGraph paths within 30 frames');
+
+    // 5b. drawPlayer x 6 characters Canvas2D overhead guard (post-warmup steady state)
+    const gradObj = { addColorStop() {} };
+    const counts = { save: 0, restore: 0, linGrad: 0, radGrad: 0, shadowPos: 0, nanArgs: 0 };
+    const checkFinite = (args) => {
+      for (let i = 0; i < args.length; i++) {
+        if (typeof args[i] === 'number' && !Number.isFinite(args[i])) counts.nanArgs++;
+      }
+    };
+    const mockCtx = {
+      font: '10px monospace', textAlign: 'left', textBaseline: 'alphabetic', imageSmoothingEnabled: true,
+      fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalAlpha: 1,
+      globalCompositeOperation: 'source-over', filter: 'none',
+      _sb: 0, get shadowBlur() { return this._sb; }, set shadowBlur(v) { if (v > 0) counts.shadowPos++; this._sb = v; },
+      save() { counts.save++; }, restore() { counts.restore++; },
+      createLinearGradient() { counts.linGrad++; return gradObj; },
+      createRadialGradient() { counts.radGrad++; return gradObj; },
+      createPattern() { return {}; },
+      beginPath() {}, closePath() {},
+      moveTo(...a) { checkFinite(a); }, lineTo(...a) { checkFinite(a); },
+      quadraticCurveTo(...a) { checkFinite(a); }, bezierCurveTo(...a) { checkFinite(a); },
+      arc(...a) { checkFinite(a); }, ellipse(...a) { checkFinite(a); },
+      rect(...a) { checkFinite(a); }, roundRect(...a) { checkFinite(a); },
+      fill() {}, stroke() {}, fillRect(...a) { checkFinite(a); }, strokeRect(...a) { checkFinite(a); }, clearRect(...a) { checkFinite(a); },
+      fillText() {}, strokeText() {}, measureText() { return { width: 40 }; }, drawImage() {}, clip() {},
+      translate(...a) { checkFinite(a); }, rotate(...a) { checkFinite(a); }, scale(...a) { checkFinite(a); },
+      setTransform() {}, resetTransform() {}, getTransform() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; },
+      setLineDash() {}, getLineDash() { return []; }
+    };
+
+    camera.x = 1200; camera.y = 600; camera.zoom = 0.72;
+    camera.viewWidth = 1115 / 0.72; camera.viewHeight = 478 / 0.72;
+    const testBots = [0, 1, 2, 3, 4].map(i => createBotInstance(i, true));
+    balanceBotClasses(player, testBots, 'TDM');
+    const chars = [player, ...testBots];
+    chars.forEach((c, i) => {
+      c.x = 1500 + i * 150; c.y = 950; c.vx = i % 2 === 0 ? 3.2 : -2.8; c.vy = 0;
+      c.onGround = true; c.isJumping = false; c.isDead = false; c.hp = 100; c.maxHp = 100;
+      c.hasVest = true; c.hasHelmet = true; c.currentGroundY = 1020;
+      c.currentWeapon = i % 2 === 0 ? WEAPONS.AK47 : WEAPONS.M4A1;
+      c.facing = i % 2 === 0 ? 1 : -1; c.aimX = c.x + c.facing * 200; c.aimY = c.y + 18;
+      c.isJetpacking = (i === 1 || i === 4); c.jetFuel = 120; c.jetMax = 144;
+    });
+
+    // Warm up gradient caches across 2 frames
+    for (let f = 0; f < 2; f++) {
+      for (let i = 0; i < chars.length; i++) drawPlayer(mockCtx, 1600, chars[i]);
+    }
+    counts.save = 0; counts.restore = 0; counts.linGrad = 0; counts.radGrad = 0; counts.shadowPos = 0; counts.nanArgs = 0;
+    for (let i = 0; i < chars.length; i++) drawPlayer(mockCtx, 1600, chars[i]);
+
+    console.log(`[DRAW 6 CHARS] save=${counts.save} restore=${counts.restore} linGrad=${counts.linGrad} radGrad=${counts.radGrad} shadowPos=${counts.shadowPos} nan=${counts.nanArgs}`);
+    assert.strictEqual(counts.save, counts.restore, 'drawPlayer save/restore must stay balanced');
+    assert.strictEqual(counts.nanArgs, 0, 'drawPlayer must not emit NaN/Infinity canvas args');
+    assert.strictEqual(counts.shadowPos, 0, 'drawPlayer must not use shadowBlur > 0');
+    assert.strictEqual(counts.radGrad, 0, 'drawPlayer must not allocate radial gradients');
+    assert.ok(counts.linGrad <= 50, `drawPlayer x6 linearGradient regression: ${counts.linGrad} > 50 (baseline was 158)`);
+    assert.ok(counts.save <= 175, `drawPlayer x6 save/restore regression: ${counts.save} > 175 (baseline was 182)`);
+  }
+
   console.log('\nALL NAVGRAPH TESTS PASSED.');
 }
 

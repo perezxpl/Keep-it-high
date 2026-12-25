@@ -53,6 +53,50 @@ export function isHighBoot(style = 'combat_boots') {
   return style === 'high_boots' || style === 'combat_boots' || style === 'hitops';
 }
 
+const _SHOE_GRAD_CAP = 24;
+const _shoeGradCaches = new WeakMap();
+const _CREASE_LIGHT_LUT = Array.from({ length: 17 }, (_, i) => `rgba(255, 255, 255, ${(0.36 * (i / 16)).toFixed(3)})`);
+const _CREASE_DARK_LUT = Array.from({ length: 17 }, (_, i) => `rgba(0, 0, 0, ${(0.65 * (i / 16)).toFixed(3)})`);
+
+function getCachedShoeGrad(ctx, tag, x0, y0, x1, y1, s1, c0, c1, c2) {
+  const rx0 = Math.round(x0 * 10) * 0.1;
+  const ry0 = Math.round(y0 * 10) * 0.1;
+  const rx1 = Math.round(x1 * 10) * 0.1;
+  const ry1 = Math.round(y1 * 10) * 0.1;
+  let cache = _shoeGradCaches.get(ctx);
+  if (!cache) {
+    cache = { slots: [], cursor: 0 };
+    _shoeGradCaches.set(ctx, cache);
+  }
+  const slots = cache.slots;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (
+      s.tag === tag &&
+      s.x0 === rx0 && s.y0 === ry0 && s.x1 === rx1 && s.y1 === ry1 &&
+      s.s1 === s1 && s.c0 === c0 && s.c1 === c1 && s.c2 === c2
+    ) {
+      return s.grad;
+    }
+  }
+  const grad = ctx.createLinearGradient(rx0, ry0, rx1, ry1);
+  grad.addColorStop(0.0, c0);
+  if (s1 >= 0 && c2 !== null) {
+    grad.addColorStop(s1, c1);
+    grad.addColorStop(1.0, c2);
+  } else {
+    grad.addColorStop(1.0, c1);
+  }
+  const entry = { tag, x0: rx0, y0: ry0, x1: rx1, y1: ry1, s1, c0, c1, c2, grad };
+  if (slots.length < _SHOE_GRAD_CAP) {
+    slots.push(entry);
+  } else {
+    slots[cache.cursor] = entry;
+    cache.cursor = (cache.cursor + 1) % _SHOE_GRAD_CAP;
+  }
+  return grad;
+}
+
 /**
  * Renderuje cholewkę buta w układzie współrzędnych łydki (shin frame),
  * wywoływane PO narysowaniu nogawki spodni, tak aby wyższe buty zakrywały nogawkę.
@@ -73,10 +117,7 @@ export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l
     return;
   }
 
-  const collarGrad = ctx.createLinearGradient(0, -3.4, 0, 3.4);
-  collarGrad.addColorStop(0.0, isFrontLeg ? pal.light : pal.base);
-  collarGrad.addColorStop(0.5, bCol);
-  collarGrad.addColorStop(1.0, pal.dark);
+  const collarGrad = getCachedShoeGrad(ctx, 1, 0, -3.4, 0, 3.4, 0.5, isFrontLeg ? pal.light : pal.base, bCol, pal.dark);
 
   if (style === 'high_boots') {
     // 1. WYSOKIE GLANY Z KLAMRAMI - najwyższa cholewa sięgająca wysoko na łydkę i zakrywająca nogawkę
@@ -875,15 +916,9 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   const pal = getShoesPalette(color || v.shoesColor || '#18181b');
   const bCol = color || v.shoesColor || '#18181b';
 
-  const bootGrad = ctx.createLinearGradient(-4.5, -4.2, bootLen, 3.4);
-  if (isFrontLeg) {
-    bootGrad.addColorStop(0.0, pal.light);
-    bootGrad.addColorStop(0.45, bCol);
-    bootGrad.addColorStop(1.0, pal.dark);
-  } else {
-    bootGrad.addColorStop(0.0, pal.base);
-    bootGrad.addColorStop(1.0, pal.dark);
-  }
+  const bootGrad = isFrontLeg
+    ? getCachedShoeGrad(ctx, 2, -4.5, -4.2, bootLen, 3.4, 0.45, pal.light, bCol, pal.dark)
+    : getCachedShoeGrad(ctx, 3, -4.5, -4.2, bootLen, 3.4, -1, pal.base, pal.dark, null);
 
   const flex = (typeof flexAngle === 'number' && flexAngle > 0.03)
     ? Math.min(1.15, flexAngle)
@@ -940,16 +975,17 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     // 3. Wyrazne zalamanie skory / materialu na podbiciu (toe-break crease)
     if (flex > 0.06) {
       const foldAlpha = Math.min(1.0, (flex - 0.06) / 0.24);
+      const lutIdx = Math.max(0, Math.min(16, Math.round(foldAlpha * 16)));
       const creaseX = hingeX - 0.35;
       const creaseY = -1.6;
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.36 * foldAlpha})`;
+      ctx.strokeStyle = _CREASE_LIGHT_LUT[lutIdx];
       ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(creaseX - 0.5, creaseY + 0.3);
       ctx.lineTo(creaseX + 0.4, creaseY + 2.6);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(0, 0, 0, ${0.65 * foldAlpha})`;
+      ctx.strokeStyle = _CREASE_DARK_LUT[lutIdx];
       ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(creaseX + 0.5, creaseY + 0.4);

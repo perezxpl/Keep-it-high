@@ -25,6 +25,50 @@ import {
 } from './legendaryCosmetics.js';
 import { drawCostumeTorso } from './costumes.js';
 
+const _BODY_GRAD_CAP = 24;
+const _bodyGradCaches = new WeakMap();
+
+function getCachedBodyGrad(ctx, tag, x0, y0, x1, y1, s1, c0, c1, c2, s2 = -1, c3 = null) {
+  const rx0 = Math.round(x0 * 10) * 0.1;
+  const ry0 = Math.round(y0 * 10) * 0.1;
+  const rx1 = Math.round(x1 * 10) * 0.1;
+  const ry1 = Math.round(y1 * 10) * 0.1;
+  let cache = _bodyGradCaches.get(ctx);
+  if (!cache) {
+    cache = { slots: [], cursor: 0 };
+    _bodyGradCaches.set(ctx, cache);
+  }
+  const slots = cache.slots;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (
+      s.tag === tag &&
+      s.x0 === rx0 && s.y0 === ry0 && s.x1 === rx1 && s.y1 === ry1 &&
+      s.s1 === s1 && s.s2 === s2 &&
+      s.c0 === c0 && s.c1 === c1 && s.c2 === c2 && s.c3 === c3
+    ) {
+      return s.grad;
+    }
+  }
+  const grad = ctx.createLinearGradient(rx0, ry0, rx1, ry1);
+  grad.addColorStop(0.0, c0);
+  grad.addColorStop(s1, c1);
+  if (s2 >= 0 && c3 !== null) {
+    grad.addColorStop(s2, c2);
+    grad.addColorStop(1.0, c3);
+  } else {
+    grad.addColorStop(1.0, c2);
+  }
+  const entry = { tag, x0: rx0, y0: ry0, x1: rx1, y1: ry1, s1, s2, c0, c1, c2, c3, grad };
+  if (slots.length < _BODY_GRAD_CAP) {
+    slots.push(entry);
+  } else {
+    slots[cache.cursor] = entry;
+    cache.cursor = (cache.cursor + 1) % _BODY_GRAD_CAP;
+  }
+  return grad;
+}
+
 /**
  * Rysuje kaluze krwi (u powalonego zombie) oraz konczyny w tle
  */
@@ -127,23 +171,16 @@ export function drawTorsoAndGear(
   // SZYJA
   if (p.isZombie) {
     ctx.fillStyle = v.skinMid || '#4a5d4e';
-  } else {
-    const neckGrad = ctx.createLinearGradient(
-      Math.min(neckBackX, neckFrontX), 0,
-      Math.max(neckBackX, neckFrontX), 0
+  } else if (fDir > 0) {
+    ctx.fillStyle = getCachedBodyGrad(
+      ctx, 1, Math.min(neckBackX, neckFrontX), 0, Math.max(neckBackX, neckFrontX), 0,
+      0.45, v.skinDark, v.skinBack, v.skinMid, 0.85, v.skinLight
     );
-    if (fDir > 0) {
-      neckGrad.addColorStop(0.0, v.skinDark);
-      neckGrad.addColorStop(0.45, v.skinBack);
-      neckGrad.addColorStop(0.85, v.skinMid);
-      neckGrad.addColorStop(1.0, v.skinLight);
-    } else {
-      neckGrad.addColorStop(0.0, v.skinLight);
-      neckGrad.addColorStop(0.15, v.skinMid);
-      neckGrad.addColorStop(0.55, v.skinBack);
-      neckGrad.addColorStop(1.0, v.skinDark);
-    }
-    ctx.fillStyle = neckGrad;
+  } else {
+    ctx.fillStyle = getCachedBodyGrad(
+      ctx, 2, Math.min(neckBackX, neckFrontX), 0, Math.max(neckBackX, neckFrontX), 0,
+      0.15, v.skinLight, v.skinMid, v.skinBack, 0.55, v.skinDark
+    );
   }
 
   const neckTopBackY = (p.isDead && (!p.hasHead || p.decapitated || p.severedHead)) ? -28.8 : -30.0;
@@ -236,11 +273,10 @@ export function drawTorsoAndGear(
     if (p.isZombie) {
       ctx.fillStyle = pantsPal.base || '#27272a';
     } else {
-      const pelvisGrad = ctx.createLinearGradient(0, pelvisTopY, -fDir * waistHalfW, pelvisBottomY);
-      pelvisGrad.addColorStop(0.0, pantsPal.light);
-      pelvisGrad.addColorStop(0.45, pantsPal.base);
-      pelvisGrad.addColorStop(1.0, pantsPal.dark);
-      ctx.fillStyle = pelvisGrad;
+      ctx.fillStyle = getCachedBodyGrad(
+        ctx, 3, 0, pelvisTopY, -fDir * waistHalfW, pelvisBottomY,
+        0.45, pantsPal.light, pantsPal.base, pantsPal.dark
+      );
     }
     ctx.fill();
   }
@@ -294,11 +330,7 @@ export function drawTorsoAndGear(
   if (p.isZombie) {
     ctx.fillStyle = '#18181b';
   } else {
-    const beltGrad = ctx.createLinearGradient(-waistHalfW, 0, waistHalfW, 0);
-    beltGrad.addColorStop(0.0, '#09090b');
-    beltGrad.addColorStop(0.5, '#18181b');
-    beltGrad.addColorStop(1.0, '#09090b');
-    ctx.fillStyle = beltGrad;
+    ctx.fillStyle = getCachedBodyGrad(ctx, 4, -waistHalfW, 0, waistHalfW, 0, 0.5, '#09090b', '#18181b', '#09090b');
   }
 
   ctx.beginPath();

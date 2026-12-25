@@ -185,6 +185,44 @@ import {
 import { drawThighWounds, drawShinWounds } from './wounds.js';
 import { drawCostumeThigh, drawCostumeShin } from '../renderer/costumes.js';
 
+const _LEG_GRAD_CAP = 24;
+const _legGradCaches = new WeakMap();
+
+function getCachedLegGrad(ctx, tag, x0, y0, x1, y1, s1, c0, c1, c2) {
+  const rx0 = Math.round(x0 * 10) * 0.1;
+  const ry0 = Math.round(y0 * 10) * 0.1;
+  const rx1 = Math.round(x1 * 10) * 0.1;
+  const ry1 = Math.round(y1 * 10) * 0.1;
+  let cache = _legGradCaches.get(ctx);
+  if (!cache) {
+    cache = { slots: [], cursor: 0 };
+    _legGradCaches.set(ctx, cache);
+  }
+  const slots = cache.slots;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (
+      s.tag === tag &&
+      s.x0 === rx0 && s.y0 === ry0 && s.x1 === rx1 && s.y1 === ry1 &&
+      s.s1 === s1 && s.c0 === c0 && s.c1 === c1 && s.c2 === c2
+    ) {
+      return s.grad;
+    }
+  }
+  const grad = ctx.createLinearGradient(rx0, ry0, rx1, ry1);
+  grad.addColorStop(0.0, c0);
+  grad.addColorStop(s1, c1);
+  grad.addColorStop(1.0, c2);
+  const entry = { tag, x0: rx0, y0: ry0, x1: rx1, y1: ry1, s1, c0, c1, c2, grad };
+  if (slots.length < _LEG_GRAD_CAP) {
+    slots.push(entry);
+  } else {
+    slots[cache.cursor] = entry;
+    cache.cursor = (cache.cursor + 1) % _LEG_GRAD_CAP;
+  }
+  return grad;
+}
+
 /**
  * Renderuje cala noge z 2-kostnym IK (udo, lydka, spodnie/spodenki, rany, kabury, pancerz i but)
  */
@@ -247,8 +285,6 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   const thighAng = Math.atan2(ik.kneeY - hipY, ik.kneeX - hipX);
   const shinAng = Math.atan2(ik.footY - ik.kneeY, ik.footX - ik.kneeX);
 
-  ctx.save();
-
   // UDO - BOJOWKI CARGO PMC
   ctx.save();
   ctx.translate(hipX, hipY);
@@ -276,17 +312,11 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
     if (isZombie) {
       skinFill = v.skinMid || '#4a5d4e';
     } else {
-      const skinGrad = ctx.createLinearGradient(0, -3.2 * muscle, 0, 3.2 * muscle);
       if (isFrontLeg) {
-        skinGrad.addColorStop(0.0, v.skinLight);
-        skinGrad.addColorStop(0.42, v.skinMid);
-        skinGrad.addColorStop(1.0, v.skinDark);
+        skinFill = getCachedLegGrad(ctx, 1, 0, -3.2 * muscle, 0, 3.2 * muscle, 0.42, v.skinLight, v.skinMid, v.skinDark);
       } else {
-        skinGrad.addColorStop(0.0, v.skinMid);
-        skinGrad.addColorStop(0.45, v.skinBack);
-        skinGrad.addColorStop(1.0, v.skinDark);
+        skinFill = getCachedLegGrad(ctx, 2, 0, -3.2 * muscle, 0, 3.2 * muscle, 0.45, v.skinMid, v.skinBack, v.skinDark);
       }
-      skinFill = skinGrad;
     }
 
     ctx.beginPath();
@@ -348,11 +378,7 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
       if (isZombie) {
         ctx.fillStyle = pantsPal.base || '#27272a';
       } else {
-        const pantsGrad = ctx.createLinearGradient(0, -shortsCuffHalfW, 0, shortsCuffHalfW);
-        pantsGrad.addColorStop(0.0, pantsPal.light);
-        pantsGrad.addColorStop(0.4, pantsPal.base);
-        pantsGrad.addColorStop(1.0, pantsPal.dark);
-        ctx.fillStyle = pantsGrad;
+        ctx.fillStyle = getCachedLegGrad(ctx, 3, 0, -shortsCuffHalfW, 0, shortsCuffHalfW, 0.4, pantsPal.light, pantsPal.base, pantsPal.dark);
       }
       ctx.fill();
     }
@@ -462,11 +488,7 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
       if (isZombie) {
         ctx.fillStyle = pantsPal.base || '#27272a';
       } else {
-        const pantsGrad = ctx.createLinearGradient(0, -thighHalfH, 0, thighHalfH);
-        pantsGrad.addColorStop(0.0, pantsPal.light);
-        pantsGrad.addColorStop(0.4, pantsPal.base);
-        pantsGrad.addColorStop(1.0, pantsPal.dark);
-        ctx.fillStyle = pantsGrad;
+        ctx.fillStyle = getCachedLegGrad(ctx, 4, 0, -thighHalfH, 0, thighHalfH, 0.4, pantsPal.light, pantsPal.base, pantsPal.dark);
       }
       ctx.fill();
     }
@@ -566,17 +588,11 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
     if (isZombie) {
       calfFill = v.skinMid || '#4a5d4e';
     } else {
-      const calfGrad = ctx.createLinearGradient(0, -calfBulge, 0, calfBulge);
       if (isFrontLeg) {
-        calfGrad.addColorStop(0.0, v.skinLight);
-        calfGrad.addColorStop(0.40, v.skinMid);
-        calfGrad.addColorStop(1.0, v.skinDark);
+        calfFill = getCachedLegGrad(ctx, 5, 0, -calfBulge, 0, calfBulge, 0.40, v.skinLight, v.skinMid, v.skinDark);
       } else {
-        calfGrad.addColorStop(0.0, v.skinMid);
-        calfGrad.addColorStop(0.45, v.skinBack);
-        calfGrad.addColorStop(1.0, v.skinDark);
+        calfFill = getCachedLegGrad(ctx, 6, 0, -calfBulge, 0, calfBulge, 0.45, v.skinMid, v.skinBack, v.skinDark);
       }
-      calfFill = calfGrad;
     }
 
     ctx.beginPath();
@@ -629,11 +645,7 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
       if (isZombie) {
         ctx.fillStyle = pantsPal.base || '#27272a';
       } else {
-        const kneeGrad = ctx.createLinearGradient(0, -kneeCapR, 0, kneeCapR);
-        kneeGrad.addColorStop(0.0, pantsPal.light);
-        kneeGrad.addColorStop(0.5, pantsPal.base);
-        kneeGrad.addColorStop(1.0, pantsPal.dark);
-        ctx.fillStyle = kneeGrad;
+        ctx.fillStyle = getCachedLegGrad(ctx, 7, 0, -kneeCapR, 0, kneeCapR, 0.5, pantsPal.light, pantsPal.base, pantsPal.dark);
       }
       ctx.fill();
     }
@@ -676,11 +688,7 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
       if (isZombie) {
         ctx.fillStyle = pantsPal.base || '#27272a';
       } else {
-        const pantsShinGrad = ctx.createLinearGradient(0, -4.8 * muscle, 0, 4.4 * muscle);
-        pantsShinGrad.addColorStop(0.0, pantsPal.light);
-        pantsShinGrad.addColorStop(0.5, pantsPal.base);
-        pantsShinGrad.addColorStop(1.0, pantsPal.dark);
-        ctx.fillStyle = pantsShinGrad;
+        ctx.fillStyle = getCachedLegGrad(ctx, 8, 0, -4.8 * muscle, 0, 4.4 * muscle, 0.5, pantsPal.light, pantsPal.base, pantsPal.dark);
       }
       ctx.fill();
     }
@@ -797,7 +805,6 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
 
   drawFootwear(ctx, shoesStyle, shoesColor, isFrontLeg, muscle, isSculpted, v, flexAngle);
 
-  ctx.restore();
   ctx.restore();
 
   return ik;

@@ -26,6 +26,7 @@ export const NAV_MODE = Object.freeze({
 
 const NAV_PATH_CAPACITY = 24;
 const REBUILD_COOLDOWN_FRAMES = 20;
+const MAX_ASTAR_PER_FRAME = 1;
 
 // Module-level cached arena graph state (zero allocations in tick)
 let _cachedGraph = null;
@@ -36,12 +37,54 @@ let _cachedSolidLen = -1;
 let _cachedPolyLen = -1;
 let _cachedGraphVersion = 0;
 let _lastRebuildFrame = -9999;
+let _lastSigCheckFrame = -9999;
+
+// Per-frame A* budget guard (strict <= 1 full path search per game tick)
+let _astarBudgetFrame = -9999;
+let _astarBudgetUsed = 0;
+let _lastFrameAstarCount = 0;
+let _totalAstarCount = 0;
 
 // Dynamic hazard sync guard (shared across all bots on same frame)
 let _lastHazardSyncFrame = -9999;
 let _lastHazardSig = 0;
 let _lastHazardGraphVersion = -1;
 let _hadDynamicHazards = false;
+
+export function getNavRunnerPerfStats() {
+  return {
+    lastFrameAstarCount: _lastFrameAstarCount,
+    currentFrameAstarCount: _astarBudgetUsed,
+    totalAstarCount: _totalAstarCount,
+    budgetFrame: _astarBudgetFrame
+  };
+}
+
+export function resetNavRunnerPerfStats() {
+  _astarBudgetFrame = -9999;
+  _astarBudgetUsed = 0;
+  _lastFrameAstarCount = 0;
+  _totalAstarCount = 0;
+}
+
+function beginFrameAstarBudget(frameCounter) {
+  if (_astarBudgetFrame !== frameCounter) {
+    _lastFrameAstarCount = _astarBudgetUsed;
+    _astarBudgetFrame = frameCounter;
+    _astarBudgetUsed = 0;
+  }
+}
+
+function tryConsumeAstarBudget(frameCounter) {
+  beginFrameAstarBudget(frameCounter);
+  if (_astarBudgetUsed >= MAX_ASTAR_PER_FRAME) return false;
+  _astarBudgetUsed++;
+  _totalAstarCount++;
+  if (_astarBudgetUsed > _lastFrameAstarCount) {
+    _lastFrameAstarCount = _astarBudgetUsed;
+  }
+  return true;
+}
 
 // Preallocated scratches
 const _snapshotScratch = {
@@ -212,10 +255,14 @@ export function invalidateArenaNavGraphCache() {
   _cachedSolidLen = -1;
   _cachedPolyLen = -1;
   _lastRebuildFrame = -9999;
+  _lastSigCheckFrame = -9999;
   _lastHazardSyncFrame = -9999;
   _lastHazardSig = 0;
   _lastHazardGraphVersion = -1;
   _hadDynamicHazards = false;
+  _astarBudgetFrame = -9999;
+  _astarBudgetUsed = 0;
+  _lastFrameAstarCount = 0;
 }
 
 function hashMix(h, v) {
@@ -267,9 +314,22 @@ export function ensureArenaNavGraph(navCtx) {
   const platLen = Array.isArray(navCtx.platforms) ? navCtx.platforms.length : 0;
   const solidLen = Array.isArray(navCtx.solidRects) ? navCtx.solidRects.length : 0;
   const polyLen = Array.isArray(navCtx.polygons) ? navCtx.polygons.length : 0;
-  const geomSig = computeGeometrySignature(navCtx);
-
   const arenaChanged = arenaId !== _cachedArenaId;
+
+  // Avoid scanning all platforms/solids 5x inside the same game tick when nothing resized
+  if (
+    !arenaChanged &&
+    _cachedGraph !== null &&
+    _lastSigCheckFrame === frameCounter &&
+    platLen === _cachedPlatLen &&
+    solidLen === _cachedSolidLen &&
+    polyLen === _cachedPolyLen
+  ) {
+    return _cachedGraph;
+  }
+  _lastSigCheckFrame = frameCounter;
+
+  const geomSig = computeGeometrySignature(navCtx);
   const geomChanged = (geomSig !== _cachedGeomSig || platLen !== _cachedPlatLen || solidLen !== _cachedSolidLen || polyLen !== _cachedPolyLen);
 
   if (!arenaChanged && !geomChanged) {
@@ -512,15 +572,8 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   }
 
   const frameCounter = intent.frameCounter | 0;
+  beginFrameAstarBudget(frameCounter);
   syncDynamicNavHazards(graph, navCtx, frameCounter);
-
-  if (brain.navLastGraphVersion !== _cachedGraphVersion) {
-    brain.navLastGraphVersion = _cachedGraphVersion;
-    brain.navPathLen = 0;
-    brain.navPathCursor = 0;
-    brain.navPatrolNode = -1;
-    brain.navRepathTimer = 0;
-  }
 
   const botW = botTarget.w || 24;
   const botH = botTarget.h || 70;
@@ -529,6 +582,15 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   const botIndex = intent.botIndex | 0;
   const hasJetpack = !!intent.hasJetpack;
   const mode = intent.mode;
+
+  if (brain.navLastGraphVersion !== _cachedGraphVersion) {
+    brain.navLastGraphVersion = _cachedGraphVersion;
+    brain.navPathLen = 0;
+    brain.navPathCursor = 0;
+    brain.navPatrolNode = -1;
+    // Phase-stagger initial repath across bots to avoid simultaneous startup bursts
+    brain.navRepathTimer = Math.abs(botIndex) % 5;
+  }
 
   if (brain.navMode !== mode) {
     brain.navMode = mode;
@@ -547,18 +609,25 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   const nodePenalty = graph.nodePenalty;
 
   let pathOk = brain.navPathLen > 0 && brain.navPathCursor < brain.navPathLen;
+  let deferredByBudget = false;
 
   if (mode === NAV_MODE.FIRE_ESCAPE) {
     const curGoalIdx = pathOk ? brain.navPathNodes[brain.navPathLen - 1] : -1;
     const goalBad = curGoalIdx < 0 || curGoalIdx >= graph.nodeCount || nodePenalty[curGoalIdx] > 0;
     const needRepath = !pathOk || goalBad || brain.navRepathTimer <= 0 || brain.navWaypointStuckFrames > 30;
     if (needRepath) {
-      const esc = findSafeEscapeNode(graph, botCenterX, botBottomY, 150, _escapeScratch);
-      if (esc && esc.found && esc.nodeIndex >= 0) {
-        pathOk = computePath(graph, brain, botCenterX, botBottomY, esc.x, esc.y, esc.nodeIndex, hasJetpack);
-        brain.navRepathTimer = 14;
+      if (tryConsumeAstarBudget(frameCounter)) {
+        const esc = findSafeEscapeNode(graph, botCenterX, botBottomY, 150, _escapeScratch);
+        if (esc && esc.found && esc.nodeIndex >= 0) {
+          pathOk = computePath(graph, brain, botCenterX, botBottomY, esc.x, esc.y, esc.nodeIndex, hasJetpack);
+          brain.navRepathTimer = 14 + (Math.abs(botIndex) % 4);
+        } else {
+          return deactivateNav(brain);
+        }
       } else {
-        return deactivateNav(brain);
+        // Deferred to next frame (strict <= 1 A* per frame budget)
+        deferredByBudget = true;
+        brain.navRepathTimer = 0;
       }
     }
   } else if (mode === NAV_MODE.PATROL) {
@@ -585,8 +654,13 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       pathOk = false;
     }
     if (pIdx >= 0 && (!pathOk || brain.navRepathTimer <= 0 || brain.navWaypointStuckFrames > 55)) {
-      pathOk = computePath(graph, brain, botCenterX, botBottomY, nodeX[pIdx], nodeY[pIdx], pIdx, hasJetpack);
-      brain.navRepathTimer = 26 + (Math.abs(botIndex) % 5) * 3;
+      if (tryConsumeAstarBudget(frameCounter)) {
+        pathOk = computePath(graph, brain, botCenterX, botBottomY, nodeX[pIdx], nodeY[pIdx], pIdx, hasJetpack);
+        brain.navRepathTimer = 26 + (Math.abs(botIndex) % 5) * 3;
+      } else {
+        deferredByBudget = true;
+        brain.navRepathTimer = 0;
+      }
     }
   } else {
     // NAV_MODE.PURSUIT
@@ -595,12 +669,27 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
     const goalShift = Math.hypot(gX - brain.navGoalX, gY - brain.navGoalY);
     const needRepath = !pathOk || brain.navRepathTimer <= 0 || goalShift > 140 || brain.navWaypointStuckFrames > 55;
     if (needRepath) {
-      pathOk = computePath(graph, brain, botCenterX, botBottomY, gX, gY, -1, hasJetpack);
-      brain.navRepathTimer = 22 + (Math.abs(botIndex) % 5) * 2;
+      if (tryConsumeAstarBudget(frameCounter)) {
+        pathOk = computePath(graph, brain, botCenterX, botBottomY, gX, gY, -1, hasJetpack);
+        brain.navRepathTimer = 22 + (Math.abs(botIndex) % 5) * 2;
+      } else {
+        deferredByBudget = true;
+        brain.navRepathTimer = 0;
+      }
     }
   }
 
   if (!pathOk || brain.navPathLen <= 0) {
+    if (deferredByBudget) {
+      brain.navActive = false;
+      brain.navWantsFly = false;
+      brain.navWantsJump = false;
+      brain.navWantsDrop = false;
+      brain.navWantsTurbo = false;
+      brain.navFlyVecX = 0;
+      brain.navFlyVecY = 0;
+      return clearStepResult(_stepResultScratch);
+    }
     return deactivateNav(brain);
   }
 
