@@ -308,4 +308,111 @@ const getPlat = (id) => {
   }
 }
 
-console.log('[PASS] test-arena2-turbo-collision: 0 przebic cienkich scianek tuneli (~16 px) oraz lukow custom_arc_* na pelnej predkosci 360 deg Turbo (1x i 2x krok), plynny slizg, 0 NaN.');
+// 4. Plynny przejazd przez szwy prostych scian rur z lukami kolanek (w obie strony, Turbo + jetpack + chod)
+{
+  const seamCases = [
+    // [label, startX, startY, thrustVx, thrustVy, frames, axis, seam, dir, onGround]
+    // TUNNEL_DW_H1_TOP_R <-> custom_arc_1 (x=823, 4 px prog sufitu)
+    ['DW_H1_TOP_R -> arc_1 (under, turbo)', 760, 689, 10, -2, 35, 'x', 823, 1, false],
+    ['arc_1 -> DW_H1_TOP_R (under, turbo)', 860, 686, -10, -2, 35, 'x', 823, -1, false],
+    ['arc_1 -> DW_H1_TOP_R (under, walk)', 860, 686, -4, -2, 45, 'x', 823, -1, false],
+    ['DW_H1_TOP_R -> arc_1 (top, turbo)', 760, 673 - PH, 10, 1, 35, 'x', 823, 1, true],
+    ['arc_1 -> DW_H1_TOP_R (top, turbo)', 860, 673 - PH, -10, 1, 35, 'x', 823, -1, true],
+    // TUNNEL_DW_V1_RIGHT_T <-> custom_arc_1 (y=968, 6 px end-cap z zewnatrz)
+    ['DW_V1_RIGHT_T -> arc_1 (outside up, turbo)', 1171, 1020, -2, -10, 35, 'y', 968, -1, false],
+    ['DW_V1_RIGHT_T -> arc_1 (outside up, turboMax)', 1171, 1020, -2, -TURBO_FLIGHT_CONFIG.TURBO_MAX_SPEED, 35, 'y', 968, -1, false],
+    ['DW_V1_RIGHT_T -> arc_1 (outside up, walk)', 1171, 1020, -2, -4, 45, 'y', 968, -1, false],
+    ['arc_1 -> DW_V1_RIGHT_T (outside down, turbo)', 1177, 920, -2, 10, 35, 'y', 968, 1, false],
+    // TUNNEL_DW_H1_BOT <-> custom_arc_2 (x=825, 4 px prog sufitu)
+    ['DW_H1_BOT -> arc_2 (top, turbo)', 760, 864 - PH, 10, 2, 35, 'x', 825, 1, true],
+    ['arc_2 -> DW_H1_BOT (top, turbo)', 870, 862 - PH, -10, 2, 35, 'x', 825, -1, true],
+    ['DW_H1_BOT -> arc_2 (under, turbo)', 760, 880, 10, -2, 35, 'x', 825, 1, false],
+    ['arc_2 -> DW_H1_BOT (under, turbo)', 860, 876, -10, -2, 35, 'x', 825, -1, false],
+    ['arc_2 -> DW_H1_BOT (under, walk)', 860, 876, -4, -2, 45, 'x', 825, -1, false],
+    // TUNNEL_DW_V1_LEFT <-> custom_arc_2 (y=968, 6 px end-cap z zewnatrz)
+    ['DW_V1_LEFT -> arc_2 (outside up, turbo)', 960 - PW, 1020, 2, -10, 35, 'y', 968, -1, false],
+    ['DW_V1_LEFT -> arc_2 (outside up, walk)', 960 - PW, 1020, 2, -4, 45, 'y', 968, -1, false],
+    ['arc_2 -> DW_V1_LEFT (outside down, turbo)', 954 - PW, 920, 2, 10, 35, 'y', 968, 1, false],
+    // TUNNEL_DSW_V1_LEFT <-> custom_arc_6 (y=2008, 2 px prog)
+    ['DSW_V1_LEFT -> arc_6 (outside down, turbo)', 220 - PW, 1950, 2, 10, 35, 'y', 2008, 1, false],
+    ['arc_6 -> DSW_V1_LEFT (outside up, turbo)', 222 - PW, 2040, 2, -10, 35, 'y', 2008, -1, false],
+    ['arc_6 -> DSW_V1_LEFT (outside up, walk)', 220 - PW, 2024, 2, -4, 45, 'y', 2008, -1, false],
+    ['DSW_V1_LEFT -> arc_6 (inside down, turbo)', 236, 1950, -2, 10, 35, 'y', 2008, 1, false],
+    ['arc_6 -> DSW_V1_LEFT (inside up, turbo)', 234, 2040, -2, -10, 35, 'y', 2008, -1, false],
+    // TUNNEL_DSW_V1_RIGHT_B <-> custom_arc_5 (y=2002..2007, 2 px prog)
+    ['DSW_V1_RIGHT_B -> arc_5 (left down, turbo)', 404 - PW, 1950, 2, 10, 35, 'y', 2007, 1, false],
+    ['arc_5 -> DSW_V1_RIGHT_B (left up, turbo)', 406 - PW, 2040, 2, -10, 35, 'y', 2002, -1, false],
+    ['arc_5 -> DSW_V1_RIGHT_B (left up, walk)', 404 - PW, 2024, 2, -4, 45, 'y', 2002, -1, false],
+    // TUNNEL_DSW_H1_TOP_L <-> custom_arc_5 (x=560, 4 px prog sufitu)
+    ['arc_5 -> DSW_H1_TOP_L (under left, turbo)', 610, 2130, -10, -2, 35, 'x', 560, -1, false],
+    ['DSW_H1_TOP_L -> arc_5 (under right, turbo)', 510, 2134, 10, -2, 35, 'x', 560, 1, false],
+    ['DSW_H1_TOP_L -> arc_5 (under right, walk)', 510, 2134, 4, -2, 45, 'x', 560, 1, false],
+    // TUNNEL_DW_H2_BOT <-> custom_arc_10 (x=1322, 4 px prog)
+    ['DW_H2_BOT -> arc_10 (under left, turbo)', 1380, 1800, -10, -2, 35, 'x', 1322, -1, false],
+    ['arc_10 -> DW_H2_BOT (under right, turbo)', 1250, 1796, 10, -2, 35, 'x', 1322, 1, false],
+    ['arc_10 -> DW_H2_BOT (under right, walk)', 1250, 1796, 4, -2, 45, 'x', 1322, 1, false],
+    // TUNNEL_DW_V1_RIGHT_B <-> custom_arc_11 (y=1497..1504, 2 px prog)
+    ['DW_V1_RIGHT_B -> arc_11 (inside down, turbo)', 1155 - PW, 1450, 2, 10, 35, 'y', 1504, 1, false],
+    ['arc_11 -> DW_V1_RIGHT_B (inside up, turbo)', 1157 - PW, 1530, 2, -10, 35, 'y', 1497, -1, false],
+    ['arc_11 -> DW_V1_RIGHT_B (inside up, walk)', 1155 - PW, 1520, 2, -4, 45, 'y', 1497, -1, false],
+    // TUNNEL_DC_V1_LEFT_T <-> custom_arc_27 (y=1564..1567, 3 px end-cap)
+    ['DC_V1_LEFT_T -> arc_27 (outside up, turbo)', 2679 - PW, 1610, 2, -10, 35, 'y', 1564, -1, false],
+    ['DC_V1_LEFT_T -> arc_27 (outside up, walk)', 2679 - PW, 1610, 2, -4, 45, 'y', 1564, -1, false],
+    ['arc_27 -> DC_V1_LEFT_T (outside down, turbo)', 2676 - PW, 1510, 2, 10, 35, 'y', 1564, 1, false],
+    // TUNNEL_DC_H2_BOT_L <-> custom_arc_28 (x=2993, 5 px prog)
+    ['DC_H2_BOT_L -> arc_28 (under left, turbo)', 3050, 1435, -10, -2, 35, 'x', 2993, -1, false],
+    ['arc_28 -> DC_H2_BOT_L (under right, turbo)', 2940, 1430, 10, -2, 35, 'x', 2993, 1, false],
+    ['arc_28 -> DC_H2_BOT_L (under right, walk)', 2940, 1430, 4, -2, 45, 'x', 2993, 1, false],
+    // TUNNEL_DC_V1_RIGHT <-> custom_arc_7 (y=1987, 4 px prog)
+    ['DC_V1_RIGHT -> arc_7 (outside down, turbo)', 2880, 1930, -2, 10, 35, 'y', 1987, 1, false],
+    ['arc_7 -> DC_V1_RIGHT (outside up, turbo)', 2876, 2040, -2, -10, 35, 'y', 1987, -1, false],
+    ['arc_7 -> DC_V1_RIGHT (outside up, walk)', 2880, 2010, -2, -4, 45, 'y', 1987, -1, false],
+    // TUNNEL_DE_H2_TOP_L <-> custom_arc_23 (x=2919, 4 px prog)
+    ['DE_H2_TOP_L -> arc_23 (under left, turbo)', 2970, 756, -10, -2, 35, 'x', 2919, -1, false],
+    ['arc_23 -> DE_H2_TOP_L (under right, turbo)', 2880, 752, 10, -2, 35, 'x', 2919, 1, false],
+    // PIPE_01_H2 / PIPE_01_V1 <-> custom_arc_4 (grube kolanko rury, 3 px / 6 px naroznik)
+    ['PIPE_01_H2 -> arc_4 (under right, turbo)', 1370, 299, 10, -2, 35, 'x', 1426, 1, false],
+    ['arc_4 -> PIPE_01_H2 (under left, turbo)', 1460, 302, -10, -2, 35, 'x', 1426, -1, false],
+    ['PIPE_01_V1 -> arc_4 (left up, turbo)', 1487 - PW, 390, 2, -10, 35, 'y', 340, -1, false],
+    ['arc_4 -> PIPE_01_V1 (left down, turbo)', 1481 - PW, 290, 2, 10, 35, 'y', 340, 1, false]
+  ];
+
+  for (const [label, sx, sy, tvx, tvy, frames, axis, seam, dir, onGround] of seamCases) {
+    const p = makeTurboActor(sx, sy, tvx, tvy);
+    p.onGround = onGround;
+    p.isJumping = !onGround;
+    let crossed = false;
+
+    for (let f = 0; f < frames; f++) {
+      p.vx = tvx;
+      p.vy = tvy;
+      p.x += p.vx;
+      p.y += p.vy;
+      checkPlayerPlatformLanding(p, GROUND_Y);
+      assertFinite(p, `seam ${label} f=${f}`);
+
+      const probeX = p.x + PW * 0.5;
+      const probeY = p.y + PH * 0.5;
+      for (const pl of ARENA_PLATFORMS) {
+        if (!pl || pl.solid === false || pl.oneWay) continue;
+        assert.equal(
+          isPointInsideSolidPlatform(probeX, probeY, pl, GROUND_Y),
+          false,
+          `seam ${label} f=${f}: przebicie przez ${pl.id} (${probeX.toFixed(1)}, ${probeY.toFixed(1)})`
+        );
+      }
+
+      const val = axis === 'x' ? (dir > 0 ? p.x + PW : p.x) : (dir > 0 ? p.y + PH : p.y);
+      if ((val - seam) * dir >= 10) {
+        crossed = true;
+      }
+    }
+
+    assert.ok(
+      crossed,
+      `seam ${label}: postac zablokowala sie przed szwem ${seam} (end=(${p.x.toFixed(1)}, ${p.y.toFixed(1)}), v=(${p.vx.toFixed(1)}, ${p.vy.toFixed(1)}))`
+    );
+  }
+}
+
+console.log('[PASS] test-arena2-turbo-collision: 0 przebic cienkich scianek tuneli (~16 px) oraz lukow custom_arc_* na pelnej predkosci 360 deg Turbo (1x i 2x krok), plynny przejazd przez szwy w obie strony, 0 NaN.');

@@ -416,6 +416,194 @@ function aabbOverlapsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds) {
   return false;
 }
 
+const GHOST_CAP_MAX_LEN = 26;
+const GHOST_CAP_MAX_PEN = 8;
+const THICK_CORNER_MAX_LEN = 76;
+const THICK_CORNER_MAX_PEN = 7;
+export const SEAM_BEVEL_MAX_OVERLAP = 7;
+const _ghostCapBevelOut = { hit: true, axis: 'x', dx: 0, dy: 0, nx: 0, ny: 0, pen: 0, edgeIdx: -1 };
+
+function tryGhostEndCapBevel(boxX, boxY, boxW, boxH, poly, bounds, windingSign, capRes, refCx, refCy, hasPrevPos, moveDx, moveDy) {
+  const capEdgeIdx = capRes.edgeIdx;
+  if (capEdgeIdx < 0 || capRes.pen > GHOST_CAP_MAX_PEN) return null;
+  const n = poly.length;
+  const capA = poly[capEdgeIdx];
+  const capB = poly[(capEdgeIdx + 1) % n];
+  const capLen = Math.hypot(capB.x - capA.x, capB.y - capA.y);
+  const isShortCap = (capLen > 1e-5 && capLen <= GHOST_CAP_MAX_LEN);
+  const isThickCorner = (!isShortCap && capLen <= THICK_CORNER_MAX_LEN && capRes.pen <= THICK_CORNER_MAX_PEN);
+  if (!isShortCap && !isThickCorner) return null;
+
+  const moveLen = hasPrevPos ? Math.hypot(moveDx, moveDy) : 0;
+  if (moveLen > 0.1) {
+    const intoCap = (moveDx * capRes.nx + moveDy * capRes.ny) / moveLen;
+    if (intoCap > -0.4) return null;
+  }
+
+  const maxAdjPen = isShortCap ? GHOST_CAP_MAX_PEN : THICK_CORNER_MAX_PEN;
+  const maxMoveDotAdj = isShortCap ? 0.65 : 0.55;
+  const boxRight = boxX + boxW;
+  const boxBottom = boxY + boxH;
+  let bestPen = Infinity;
+  let bestDx = 0;
+  let bestDy = 0;
+  let bestNx = 0;
+  let bestNy = 0;
+  let bestIdx = -1;
+
+  for (let side = 0; side < 2; side++) {
+    const adjIdx = (side === 0) ? ((capEdgeIdx - 1 + n) % n) : ((capEdgeIdx + 1) % n);
+    const aa = poly[adjIdx];
+    const ab = poly[(adjIdx + 1) % n];
+    const aex = ab.x - aa.x;
+    const aey = ab.y - aa.y;
+    const aLen = Math.hypot(aex, aey);
+    if (aLen < 10) continue;
+
+    const anx = (aey / aLen) * windingSign;
+    const any = (-aex / aLen) * windingSign;
+    if (Math.abs(anx * capRes.nx + any * capRes.ny) > 0.65) continue;
+
+    // Uzyj wierzcholka styku miedzy capEdge a adjEdge i kardynalnej odleglosci,
+    // aby nachylenie sasiedniej krawedzi nie zawyzalo penetracji na odleglym narozniku AABB (colH = 72 px).
+    const v = (side === 0) ? ab : aa;
+    let pushNx = 0;
+    let pushNy = 0;
+    let rawPen = 0;
+    if (Math.abs(anx) >= Math.abs(any)) {
+      pushNx = anx >= 0 ? 1 : -1;
+      rawPen = pushNx > 0 ? (v.x - boxX) : (boxRight - v.x);
+    } else {
+      pushNy = any >= 0 ? 1 : -1;
+      rawPen = pushNy > 0 ? (v.y - boxY) : (boxBottom - v.y);
+    }
+
+    if (rawPen <= 0 || rawPen > maxAdjPen) continue;
+    if ((refCx - v.x) * pushNx + (refCy - v.y) * pushNy < -2) continue;
+    if (moveLen > 0.1 && Math.abs((moveDx * pushNx + moveDy * pushNy) / moveLen) > maxMoveDotAdj) continue;
+
+    const pushDist = rawPen + 0.35;
+    if (pushDist >= bestPen) continue;
+    const dx = pushNx * pushDist;
+    const dy = pushNy * pushDist;
+    if (!aabbOverlapsClosedPolygon(boxX + dx, boxY + dy, boxW, boxH, poly, bounds)) {
+      bestPen = pushDist;
+      bestDx = dx;
+      bestDy = dy;
+      bestNx = pushNx;
+      bestNy = pushNy;
+      bestIdx = adjIdx;
+    }
+  }
+
+  if (bestIdx < 0) return null;
+  _ghostCapBevelOut.axis = Math.abs(bestNx) >= Math.abs(bestNy) ? 'x' : 'y';
+  _ghostCapBevelOut.dx = bestDx;
+  _ghostCapBevelOut.dy = bestDy;
+  _ghostCapBevelOut.nx = bestNx;
+  _ghostCapBevelOut.ny = bestNy;
+  _ghostCapBevelOut.pen = bestPen;
+  _ghostCapBevelOut.edgeIdx = bestIdx;
+  return _ghostCapBevelOut;
+}
+
+export function isRectClearOfSolidPlatforms(nx, ny, pW, colH, ignorePlat, platforms, groundY, isA5) {
+  if (!platforms) return true;
+  const eps = 0.5;
+  const rMinX = nx + eps;
+  const rMaxX = nx + pW - eps;
+  const rMinY = ny + eps;
+  const rMaxY = ny + colH - eps;
+  const rW = rMaxX - rMinX;
+  const rH = rMaxY - rMinY;
+  if (rW <= 0 || rH <= 0) return true;
+  for (let i = 0; i < platforms.length; i++) {
+    const o = platforms[i];
+    if (!o || o === ignorePlat || o.solid === false || o.blocksMovement === false || o.oneWay || o.isJumpPad || o.type === 'jump_pad' || o.type === 'water' || o.isPlatform === false) continue;
+    if (isA5 && !o.isA5Block && o.id !== 'a5_base_floor' && !o.isWall) continue;
+    if (o.id === 'ground_left' || o.id === 'ground_right' || o.id === 'riverbank_left_oval' || o.id === 'riverbank_right_oval' || o.isTerrain || o.kind === 'floor') continue;
+    if (o.w > 600 && !o.isWall && !o.isClosedPolygon && o.kind !== 'tunnel_shell' && o.kind !== 'pipe_h') continue;
+    if (o.isClosedPolygon && Array.isArray(o.polygon)) {
+      const b = o._polyBounds || o._cachedBounds || fillPolygonBoundsFast(o.polygon, _tmpSegPolyBounds);
+      if (rMaxX <= b.minX || rMinX >= b.maxX || rMaxY <= b.minY || rMinY >= b.maxY) continue;
+      if (aabbOverlapsClosedPolygon(rMinX, rMinY, rW, rH, o.polygon, b)) return false;
+    } else if (o.isWall) {
+      const topY = (o.y !== undefined) ? o.y : (groundY - (o.relY || 0));
+      const botY = topY + (o.h || o.thickness || 200);
+      if (rMaxX > o.x && rMinX < o.x + o.w && rMaxY > topY + 4 && rMinY < botY - 4) return false;
+    } else {
+      const isSolid = (o.intact === false && !o.isTowerBlock) || o.isA5Block || (o.blocksMovement === true);
+      if (!isSolid) continue;
+      const b = o._cachedBounds;
+      const minX = b ? b.minX : o.x;
+      const maxX = b ? b.maxX : (o.x + (o.w !== undefined ? o.w : (o.width || 100)));
+      const minY = b ? b.minY : (o.y !== undefined ? o.y : 0);
+      const maxY = b ? b.maxY : (minY + (o.h !== undefined ? o.h : (o.height !== undefined ? o.height : (o.thickness || 20))));
+      if (rMaxX > minX && rMinX < maxX && rMaxY > minY && rMinY < maxY) return false;
+    }
+  }
+  return true;
+}
+
+export function resolveSolidRectSeamBevel(boxX, boxY, pW, colH, bnds, prevX, prevY, vx, vy, hitSide, plat, platforms, groundY, isA5, out) {
+  if (!plat || plat.isA5Block || isA5) return 0;
+  const rectW = bnds.maxX - bnds.minX;
+  const rectH = bnds.maxY - bnds.minY;
+  const rectCx = (bnds.minX + bnds.maxX) * 0.5;
+  const rectCy = (bnds.minY + bnds.maxY) * 0.5;
+  const absVx = Math.abs(vx || 0);
+  const absVy = Math.abs(vy || 0);
+
+  if (hitSide === 3 || hitSide === 4) {
+    if (absVx <= 0.1 || absVx <= absVy * 1.1 || rectH < 12) return 0;
+    const maxOv = Math.min(SEAM_BEVEL_MAX_OVERLAP, rectH * 0.48);
+    const ovTop = (boxY + colH) - bnds.minY;
+    const ovBot = bnds.maxY - boxY;
+    const prevCy = prevY + colH * 0.5;
+    let targetY = NaN;
+    let dir = 0;
+    if (ovTop > 0 && ovTop <= maxOv && ovTop <= ovBot && prevY + colH <= bnds.minY + SEAM_BEVEL_MAX_OVERLAP + 0.5 && prevCy < rectCy) {
+      targetY = bnds.minY - colH;
+      dir = -1;
+    } else if (ovBot > 0 && ovBot <= maxOv && ovBot < ovTop && prevY >= bnds.maxY - SEAM_BEVEL_MAX_OVERLAP - 0.5 && prevCy > rectCy) {
+      targetY = bnds.maxY;
+      dir = 1;
+    } else {
+      return 0;
+    }
+    if (!isRectClearOfSolidPlatforms(boxX, targetY, pW, colH, plat, platforms, groundY, isA5)) return 0;
+    out.x = boxX;
+    out.y = targetY;
+    out.dir = dir;
+    return 2;
+  }
+
+  if (hitSide === 1 || hitSide === 2) {
+    if (absVy <= 0.1 || absVy <= absVx * 1.1 || rectW < 12) return 0;
+    const maxOv = Math.min(SEAM_BEVEL_MAX_OVERLAP, rectW * 0.48);
+    const ovLeft = (boxX + pW) - bnds.minX;
+    const ovRight = bnds.maxX - boxX;
+    const prevCx = prevX + pW * 0.5;
+    let targetX = NaN;
+    let dir = 0;
+    if (ovLeft > 0 && ovLeft <= maxOv && ovLeft <= ovRight && prevX + pW <= bnds.minX + SEAM_BEVEL_MAX_OVERLAP + 0.5 && prevCx < rectCx) {
+      targetX = bnds.minX - pW;
+      dir = -1;
+    } else if (ovRight > 0 && ovRight <= maxOv && ovRight < ovLeft && prevX >= bnds.maxX - SEAM_BEVEL_MAX_OVERLAP - 0.5 && prevCx > rectCx) {
+      targetX = bnds.maxX;
+      dir = 1;
+    } else {
+      return 0;
+    }
+    if (!isRectClearOfSolidPlatforms(targetX, boxY, pW, colH, plat, platforms, groundY, isA5)) return 0;
+    out.x = targetX;
+    out.y = boxY;
+    out.dir = dir;
+    return 1;
+  }
+  return 0;
+}
+
 function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing = false, centerInside = false, refCx = null, refCy = null) {
   const boxRight = boxX + boxW;
   const boxBottom = boxY + boxH;
@@ -505,7 +693,8 @@ function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingS
       dy,
       nx,
       ny,
-      pen: pushDist
+      pen: pushDist,
+      edgeIdx
     };
 
     if (cleared) {
@@ -551,7 +740,8 @@ function tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSig
           dy: accDy,
           nx: effNx,
           ny: effNy,
-          pen: totalPen
+          pen: totalPen,
+          edgeIdx: -1
         };
         if (!best || multiCand.pen < best.pen) {
           best = multiCand;
@@ -613,7 +803,18 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
     const refCx = prevCenterOutside ? prevCx : centerX;
     const refCy = prevCenterOutside ? prevCy : centerY;
     const frontRes = tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, b, windingSign, false, false, refCx, refCy);
-    if (frontRes.best) return frontRes.best;
+    if (frontRes.best) {
+      if (!centerInside) {
+        const bevel = tryGhostEndCapBevel(
+          boxX, boxY, boxW, boxH, poly, b, windingSign,
+          frontRes.best, refCx, refCy, hasPrevPos,
+          hasPrevPos ? (boxX - opts.prevX) : 0,
+          hasPrevPos ? (boxY - opts.prevY) : 0
+        );
+        if (bevel) return bevel;
+      }
+      return frontRes.best;
+    }
   }
 
   // 2. Pelna projekcja po wszystkich krawedziach (takze dla srodka wewnatrz SOLID poligonu)

@@ -29,13 +29,15 @@ import {
   WALKABLE_POLYGON_NY_THRESHOLD,
   resolveAABBvsClosedPolygon,
   getWalkablePolygonSurfaceYAtX,
-  isPlatformDropThroughAllowed
+  isPlatformDropThroughAllowed,
+  resolveSolidRectSeamBevel
 } from './polygonCollision.js';
 import { recordHitboxHeightVisualOffset, applyLandingFeedback } from '../player/movementFeel.js';
 
 const MAX_SUBSTEP_PX = 6;
 const MAX_SUBSTEPS = 8;
 const _polyOptsScratch = { prevBottom: 0, prevTop: 0, prevX: 0, prevY: 0, vy: 0 };
+const _seamBevelScratch = { x: 0, y: 0, dir: 0 };
 const _stepUpOptsScratch = {
   vy: 0, headY: 0, wasGrounded: true, oneWay: false,
   isGroundedStep: true, maxStepUp: 12, maxRetentionDiff: 12, horizEps: 4
@@ -59,7 +61,7 @@ function isWideTerrainSkip(plat) {
   return (plat.w > 600 && !plat.isWall && !plat.isClosedPolygon && plat.kind !== 'tunnel_shell' && plat.kind !== 'pipe_h');
 }
 
-function resolveSolidRectSwept(p, plat, bnds, pW, colH, stepPrevX, stepPrevY, isA5, state) {
+function resolveSolidRectSwept(p, plat, bnds, pW, colH, stepPrevX, stepPrevY, isA5, state, groundY) {
   const prevLeft = stepPrevX;
   const prevRight = stepPrevX + pW;
   const prevTop = stepPrevY;
@@ -120,6 +122,21 @@ function resolveSolidRectSwept(p, plat, bnds, pW, colH, stepPrevX, stepPrevY, is
       if (Math.abs(penLeft - penRight) <= 6) hitSide = (prevCx <= rectCx) ? 3 : 4;
       else hitSide = (penLeft <= penRight) ? 3 : 4;
     }
+  }
+
+  const bevelAxis = resolveSolidRectSeamBevel(p.x, p.y, pW, colH, bnds, stepPrevX, stepPrevY, p.vx, p.vy, hitSide, plat, ARENA_PLATFORMS, groundY, isA5, _seamBevelScratch);
+  if (bevelAxis === 2) {
+    p.y = _seamBevelScratch.y;
+    if ((_seamBevelScratch.dir < 0 && p.vy > 0) || (_seamBevelScratch.dir > 0 && p.vy < 0)) p.vy = 0;
+    state.collided = true;
+    return;
+  }
+  if (bevelAxis === 1) {
+    p.x = _seamBevelScratch.x;
+    if ((_seamBevelScratch.dir < 0 && p.vx > 0) || (_seamBevelScratch.dir > 0 && p.vx < 0)) p.vx = 0;
+    if (typeof p.airVx === 'number' && ((_seamBevelScratch.dir < 0 && p.airVx > 0) || (_seamBevelScratch.dir > 0 && p.airVx < 0))) p.airVx = 0;
+    state.collided = true;
+    return;
   }
 
   state.collided = true;
@@ -582,7 +599,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
             }
           }
 
-          resolveSolidRectSwept(p, plat, bnds, pW, colH, stepPrevX, stepPrevY, isA5, _substepState);
+          resolveSolidRectSwept(p, plat, bnds, pW, colH, stepPrevX, stepPrevY, isA5, _substepState, groundY);
           pBottom = p.y + colH;
         }
 
@@ -699,7 +716,16 @@ export function checkPlayerPlatformLanding(p, groundY) {
         const bottomY = topY + platThickness;
         const headY = p.y;
         const prevHeadY = headY - p.vy;
-        if (headY <= bottomY && prevHeadY >= bottomY - 4 && feetY > topY) {
+        const pWCeil = p.w || 24;
+        const insideCeilX = (isA5 && plat.isA5Block) || (p.x + pWCeil > bnds.minX + 1 && p.x < bnds.maxX - 1);
+        if (insideCeilX && headY <= bottomY && prevHeadY >= bottomY - 4 && feetY > topY) {
+          const ceilBevel = (isA5 && plat.isA5Block) ? 0 : resolveSolidRectSeamBevel(p.x, headY, pWCeil, colH, bnds, frameStartX, frameStartY, p.vx, p.vy, 2, plat, ARENA_PLATFORMS, groundY, isA5, _seamBevelScratch);
+          if (ceilBevel === 1) {
+            p.x = _seamBevelScratch.x;
+            centerX = p.x + pWCeil * 0.5;
+            if ((_seamBevelScratch.dir < 0 && p.vx > 0) || (_seamBevelScratch.dir > 0 && p.vx < 0)) p.vx = 0;
+            continue;
+          }
           p.y = bottomY;
           p.vy = 0.5;
           if (p.rocketBoots?.dashing && p.rocketBoots.dashDirY < -0.1) {
@@ -1324,7 +1350,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
           _substepState.landed = false;
           _substepState.landedSurface = null;
           _substepState.impactVy = p.vy || 0;
-          resolveSolidRectSwept(p, plat, bnds, pW, colH, frameStartX, frameStartY, isA5, _substepState);
+          resolveSolidRectSwept(p, plat, bnds, pW, colH, frameStartX, frameStartY, isA5, _substepState, groundY);
           collided = collided || _substepState.collided;
           playerBottom = p.y + colH;
           if (_substepState.landed && _substepState.landedSurface !== null) {
