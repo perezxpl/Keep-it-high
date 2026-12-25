@@ -26,6 +26,13 @@ import { updateButtonLayout } from '../mobileControls.js';
 import { editorState, renderEditorPalette } from './obstacleEditor.js';
 import { isPerfMonitorEnabled, setPerfMonitorEnabled, togglePerfMonitor, copyPerfReportToClipboard } from './mobilePerfMonitor.js';
 import { isBotNavOverlayEnabled, toggleBotNavOverlay } from './botNavDebugOverlay.js';
+import {
+  isBotBlackboxEnabled,
+  toggleBotBlackbox,
+  resetBotBlackbox,
+  copyBotBlackboxReportToClipboard,
+  getBotBlackboxStats
+} from './botBlackbox.js';
 import { initDevErrorLog, registerDevErrorCopyButton, copyDevErrorsToClipboard } from './errorLog.js';
 import {
   isCollisionPreviewEnabled,
@@ -404,6 +411,7 @@ export function initDevMainControls({ teleportToDistance, devSetClass }) {
 
   initDevCollisionUI();
   initDevBotNavOverlayUI();
+  initDevBotBlackboxUI();
   syncDevPanelPosition();
 }
 
@@ -747,6 +755,104 @@ export function initDevBotNavOverlayUI() {
   btn.addEventListener('click', handleToggle);
   btn.addEventListener('touchend', handleToggle);
   syncDevBotNavOverlayButtonUI();
+}
+
+export function syncDevBotBlackboxButtonUI() {
+  const btn = document.getElementById('dev-bot-blackbox-btn');
+  if (!btn) return;
+  const active = (typeof isBotBlackboxEnabled === 'function') ? isBotBlackboxEnabled() : false;
+  if (active) {
+    const stats = (typeof getBotBlackboxStats === 'function') ? getBotBlackboxStats() : null;
+    const cnt = stats ? stats.incidentCount : 0;
+    btn.textContent = `BOT BLACKBOX: ON (${cnt})`;
+    btn.style.background = 'rgba(249, 115, 22, 0.35)';
+    btn.style.borderColor = '#fb923c';
+    btn.style.color = '#ffffff';
+    btn.style.boxShadow = '0 0 10px rgba(249, 115, 22, 0.5)';
+  } else {
+    btn.textContent = 'BOT BLACKBOX: OFF';
+    btn.style.background = '';
+    btn.style.borderColor = 'rgba(251, 146, 60, 0.45)';
+    btn.style.color = '#fdba74';
+    btn.style.boxShadow = '';
+  }
+}
+if (typeof window !== 'undefined') {
+  window.syncDevBotBlackboxButtonUI = syncDevBotBlackboxButtonUI;
+}
+
+export function initDevBotBlackboxUI() {
+  const host = document.getElementById('dev-sec-diag') || document.getElementById('dev-menu');
+  if (!host) return;
+
+  let toggleBtn = document.getElementById('dev-bot-blackbox-btn');
+  if (!toggleBtn) {
+    toggleBtn = document.createElement('button');
+    toggleBtn.className = 'dev-btn';
+    toggleBtn.id = 'dev-bot-blackbox-btn';
+    toggleBtn.title = 'Wlacz / Wylacz rejestrator zacięc botow (WALL_PUSH, OSCILLATION, STALL_LOOP)';
+    toggleBtn.style.fontWeight = '700';
+    host.appendChild(toggleBtn);
+  }
+  let lastToggle = 0;
+  const handleToggle = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastToggle < 250) return;
+    lastToggle = now;
+    toggleBotBlackbox();
+    syncDevBotBlackboxButtonUI();
+  };
+  toggleBtn.addEventListener('click', handleToggle);
+  toggleBtn.addEventListener('touchend', handleToggle);
+
+  let copyBtn = document.getElementById('dev-bot-blackbox-copy-btn');
+  if (!copyBtn) {
+    copyBtn = document.createElement('button');
+    copyBtn.className = 'dev-btn';
+    copyBtn.id = 'dev-bot-blackbox-copy-btn';
+    copyBtn.style.cssText = 'border-color: rgba(251, 146, 60, 0.55); color: #fdba74; font-weight: 700;';
+    copyBtn.title = 'Skopiuj raport diagnostyki AI botow (Bot Blackbox) do schowka';
+    copyBtn.textContent = 'KOPIUJ RAPORT BOTOW';
+    host.appendChild(copyBtn);
+  }
+  let lastCopy = 0;
+  const handleCopy = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastCopy < 250) return;
+    lastCopy = now;
+    copyBotBlackboxReportToClipboard(copyBtn);
+  };
+  copyBtn.addEventListener('click', handleCopy);
+  copyBtn.addEventListener('touchend', handleCopy);
+
+  let resetBtn = document.getElementById('dev-bot-blackbox-reset-btn');
+  if (!resetBtn) {
+    resetBtn = document.createElement('button');
+    resetBtn.className = 'dev-btn';
+    resetBtn.id = 'dev-bot-blackbox-reset-btn';
+    resetBtn.style.cssText = 'border-color: rgba(148, 163, 184, 0.45); color: #cbd5e1;';
+    resetBtn.title = 'Wyczysc zapisane incydenty Bot Blackbox bez przeladowywania mapy';
+    resetBtn.textContent = 'RESET BOT BLACKBOX';
+    host.appendChild(resetBtn);
+  }
+  let lastReset = 0;
+  const handleReset = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastReset < 250) return;
+    lastReset = now;
+    resetBotBlackbox();
+    syncDevBotBlackboxButtonUI();
+  };
+  resetBtn.addEventListener('click', handleReset);
+  resetBtn.addEventListener('touchend', handleReset);
+
+  syncDevBotBlackboxButtonUI();
 }
 
 // =========================================================================

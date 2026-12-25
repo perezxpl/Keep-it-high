@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { createPlayerInstance, updatePlayer, executeReleaseKick, throwTacticalGrenade, getJetpackNozzlePos, player, setPlayerClass } from './player.js';
+import { recordBotBlackboxTick } from './dev/botBlackbox.js';
 import { resetCharacterPoseToStanding } from './player/spawnGrounder.js';
 import {
   CLASSES,
@@ -1386,6 +1387,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   enforceNavWorldBorderGuard(botTarget, bKeys, brain, borderArenaW);
 
   updatePlayer(bKeys, null, groundY, null, spawnGrass, botTarget, meleeTargets);
+  recordBotBlackboxTick(botTarget, brain, bKeys, currentArenaId, _navFrameCounter);
 }
 
 if (typeof window !== 'undefined') {
