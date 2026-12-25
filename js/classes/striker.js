@@ -167,6 +167,11 @@ export const StrikerClass = {
     }
     if (hasRocketBootsEquipped(player)) {
       updateRocketBootsPhysics(player);
+    } else if (player?.rocketBoots?.dashing) {
+      player.rocketBoots.dashing = false;
+      player.rocketBoots.dashType = 'NONE';
+      player.rocketBoots.dashInputSource = 'NONE';
+      player.rocketBoots.dashTimer = 0;
     }
   },
 
@@ -823,7 +828,7 @@ function emitBootsChargeSparks(player, chargeRatio = 0.5) {
  * Odpala Super Dash w powietrzu ze skalowaną siłą (power: 0.35 .. 1.0)
  */
 export function triggerStrikerAirDash(player, dirX, dirY, power = 1.0) {
-  if (isPlayerCrouchingOrProne(player)) return;
+  if (!hasRocketBootsEquipped(player) || isPlayerCrouchingOrProne(player)) return;
 
   const rb = player.rocketBoots;
   rb.dashing = true;
@@ -862,7 +867,7 @@ export function triggerStrikerAirDash(player, dirX, dirY, power = 1.0) {
  * Odpala dopalacz w butach na ziemi (Ground Rocket Dash) ze skalowaną siłą
  */
 export function triggerStrikerGroundDash(player, dir, source = 'STICK', power = 1.0) {
-  if (isPlayerCrouchingOrProne(player)) return;
+  if (!hasRocketBootsEquipped(player) || isPlayerCrouchingOrProne(player)) return;
 
   const rb = player.rocketBoots;
   rb.dashing = true;
@@ -872,6 +877,7 @@ export function triggerStrikerGroundDash(player, dir, source = 'STICK', power = 
   rb.dashDir = dir;
   rb.dashDirX = dir;
   rb.dashDirY = 0;
+  rb.dashTimer = (player && (player.isBot || player.isAiTestControlled)) ? Math.round(14 + 10 * power) : 0;
   // Zbalansowana prędkość naziemna wyższa od sprintu Raptora (7.4): 10.1 .. 11.8 px/klatkę
   rb.dashSpeed = 9.2 + 2.6 * power;
   player.facing = dir;
@@ -951,6 +957,18 @@ export function updateRocketBootsPhysics(player) {
       rb.dashType = 'NONE';
     }
   } else if (rb.dashType === 'GROUND') {
+    if (player.isBot || player.isAiTestControlled) {
+      const bk = player.botKeys || player.keys;
+      const holdingDir = !bk || (rb.dashDir < 0 ? !!bk.left : !!bk.right);
+      if ((player.jetFuel || 0) <= 0 || !holdingDir || typeof rb.dashTimer !== 'number' || rb.dashTimer <= 0) {
+        rb.dashing = false;
+        rb.dashType = 'NONE';
+        rb.dashInputSource = 'NONE';
+        rb.dashTimer = 0;
+        return;
+      }
+      rb.dashTimer--;
+    }
     // Na ziemi: ciągła prędkość rakietowa dopóki gracz trzyma przycisk lub drążek
     player.vx = rb.dashDirX * rb.dashSpeed;
     player.airVx = player.vx;

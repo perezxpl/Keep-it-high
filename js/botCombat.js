@@ -6,7 +6,7 @@
 import { WEAPONS, bullets, getWeaponAmmo, reloadWeapon, cancelReload } from './weapons/transform.js';
 import { getJetpackFlamePalette } from './player/jetpack.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from './deathmatch/state.js';
-import { checkBotRayClear, ensureBotBrainState, isSameCombatTeam, getMuzzleBarrelBlockingDist } from './botSensors.js';
+import { checkBotRayClear, ensureBotBrainState, isSameCombatTeam, getMuzzleBarrelBlockingDist, getArenaHorizontalWidth } from './botSensors.js';
 import { explosionEffects, activeProjectiles } from './projectiles/state.js';
 
 const _ballisticsScratch = { speed: 39, gravity: 0.045, isRocket: false, isShortRange: false, maxLeadFrames: 18 };
@@ -750,7 +750,7 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
         triggerStrikerAirDash(botTarget, nx, ny, 1.0);
         botTarget.strikerDashCooldown = diffCfg.strikerAirCooldown;
       }
-    } else if (isGroundedNow && (botTarget.jetFuel || 0) >= jetMax * 0.42) {
+    } else if (isGroundedNow && !(botTarget.rocketBoots && botTarget.rocketBoots.dashing) && (botTarget.jetFuel || 0) >= jetMax * 0.42) {
       let triggerGround = false;
       let gDir = 0;
 
@@ -766,7 +766,9 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
         triggerGround = true;
       }
 
-      if (triggerGround && gDir !== 0) {
+      const arenaW = getArenaHorizontalWidth(currentArenaId);
+      const hitsBorder = (gDir < 0 && botTarget.x < 140) || (gDir > 0 && botTarget.x > arenaW - 140);
+      if (triggerGround && gDir !== 0 && !hitsBorder) {
         botTarget.jetFuel = Math.max(0, botTarget.jetFuel - groundDashCost);
         triggerStrikerGroundDash(botTarget, gDir, 'STICK', 1.0);
         botTarget.strikerDashCooldown = diffCfg.strikerGroundCooldown;

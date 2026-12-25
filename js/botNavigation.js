@@ -7,7 +7,7 @@
 import { arena5State, CELL_SIZE, COLS } from './arenas/arena5/state.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY } from './obstacles/state.js';
 import { getPolygonVerticalSpanAtX, hasActiveClosedPolygons } from './obstacles/polygonCollision.js';
-import { triggerStrikerGroundDash } from './classes/striker.js';
+import { triggerStrikerGroundDash, hasRocketBootsEquipped } from './classes/striker.js';
 import { triggerEnforcerBlastJump } from './classes/enforcer.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/state.js';
 import { killstreakState } from './killstreaks/state.js';
@@ -281,6 +281,71 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   // Okno 0.45 s (27 klatek) i prog przemieszczenia < 12 px + detektor makro-stagnacji / head-bonk
   const isTryingToMove = !!(bKeys.left || bKeys.right || bKeys.up);
   if (brain) {
+    // Low-headroom auto-crouch continuation (keeps horizontal movement, suppresses jump)
+    if ((brain.lowHeadCrouchTimer || 0) > 0) {
+      brain.lowHeadCrouchTimer--;
+      bKeys.down = true;
+      bKeys.up = false;
+      botTarget.crouchTimer = Math.max(botTarget.crouchTimer || 0, 2);
+    }
+    // Hard-Pin Recovery: zero-alloc escape when bot stays pinned inside <=12x12px for >=75 frames
+    if ((brain.hardPinTimer || 0) > 0) {
+      brain.hardPinTimer--;
+      if (botTarget.rocketBoots && botTarget.rocketBoots.dashing) {
+        botTarget.rocketBoots.dashing = false;
+        botTarget.rocketBoots.dashType = 'NONE';
+        botTarget.rocketBoots.dashInputSource = 'NONE';
+        botTarget.rocketBoots.dashTimer = 0;
+      }
+      const hpDir = brain.hardPinDir || (botCenterX < arenaW * 0.5 ? 1 : -1);
+      bKeys.left = hpDir < 0;
+      bKeys.right = hpDir > 0;
+      if (brain.hardPinTimer >= 18) {
+        bKeys.down = true;
+        bKeys.up = false;
+        botTarget.crouchTimer = Math.max(botTarget.crouchTimer || 0, 2);
+      } else if (!brain.overheadBlocked && (botTarget.jetFuel || 0) > 12) {
+        bKeys.up = true;
+      }
+      applyFacingHysteresis(botTarget, hpDir, brain, false);
+      return true;
+    }
+    const pinActive = (!brain.hasLos && (bKeys.left || bKeys.right || bKeys.up || !botTarget.onGround));
+    if (pinActive && !botTarget.isDead) {
+      const hpDx = Math.abs(botTarget.x - (brain.hardPinX ?? botTarget.x));
+      const hpDy = Math.abs(botTarget.y - (brain.hardPinY ?? botTarget.y));
+      if (brain.hardPinX === undefined || hpDx > 6 || hpDy > 6) {
+        brain.hardPinX = botTarget.x;
+        brain.hardPinY = botTarget.y;
+        brain.hardPinFrames = 0;
+      } else if (++brain.hardPinFrames >= 75) {
+        if (botTarget.rocketBoots && botTarget.rocketBoots.dashing) {
+          botTarget.rocketBoots.dashing = false;
+          botTarget.rocketBoots.dashType = 'NONE';
+          botTarget.rocketBoots.dashInputSource = 'NONE';
+          botTarget.rocketBoots.dashTimer = 0;
+        }
+        const openDir = (botTarget.x < 110) ? 1 : ((botTarget.x > arenaW - 110) ? -1 : ((brain.hardPinDir ? -brain.hardPinDir : (botCenterX < arenaW * 0.5 ? 1 : -1))));
+        brain.hardPinDir = openDir;
+        brain.hardPinTimer = 36;
+        brain.hardPinFrames = 0;
+        brain.navFuelRest = false;
+        brain.navFuelRestCooldown = 90;
+        brain.navRepathTimer = 0;
+        bKeys.left = openDir < 0;
+        bKeys.right = openDir > 0;
+        bKeys.down = true;
+        bKeys.up = false;
+        botTarget.crouchTimer = Math.max(botTarget.crouchTimer || 0, 2);
+        applyFacingHysteresis(botTarget, openDir, brain, false);
+        return true;
+      }
+    } else {
+      brain.hardPinX = botTarget.x;
+      brain.hardPinY = botTarget.y;
+      brain.hardPinFrames = 0;
+    }
+
     if (brain.unstuckActionTimer > 0) {
       brain.unstuckActionTimer--;
     }
@@ -373,6 +438,25 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
     botTarget._overheadCacheTimer = 5;
   }
 
+  // Low-headroom auto-crouch: if grounded and pushing left/right under a low overhang with zero X progress for >= 18 frames
+  if (brain && botTarget.onGround && (bKeys.left || bKeys.right) && (brain.overheadBlocked || (info.isUnderOverhead && info.clearance <= 20))) {
+    const lhDx = Math.abs(botTarget.x - (brain.lowHeadX ?? botTarget.x));
+    if (brain.lowHeadX === undefined || lhDx >= 2) {
+      brain.lowHeadX = botTarget.x;
+      brain.lowHeadFrames = 0;
+    } else if (++brain.lowHeadFrames >= 18) {
+      brain.lowHeadFrames = 0;
+      brain.lowHeadCrouchTimer = 30;
+      bKeys.down = true;
+      bKeys.up = false;
+      botTarget.crouchTimer = Math.max(botTarget.crouchTimer || 0, 2);
+      return false;
+    }
+  } else if (brain) {
+    brain.lowHeadX = botTarget.x;
+    brain.lowHeadFrames = 0;
+  }
+
   // SYTUACJA A0: ZSYNCHRONIZOWANA EWAKUACJA SPOD NAWISU / RURY NAD CELEM
   if (brain && brain.navActive && brain.overheadBlocked) {
     if ((botTarget.y - brain.overheadCeilingY) < 34) bKeys.up = false;
@@ -452,7 +536,7 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
     }
 
     const botClassId = (botTarget.currentClass?.id || '').toUpperCase();
-    const isStriker = (botClassId === 'STRIKER' || botClassId === 'PLAYMAKER' || botClassId === 'SWEEPER');
+    const isStriker = hasRocketBootsEquipped(botTarget);
     const isEnforcer = (botClassId === 'ENFORCER');
 
     if (botTarget._stuckTimer > 15 || (brain && brain.stuckWindowFrames >= 27)) {
@@ -480,7 +564,7 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
       }
       const jetMax = botTarget.jetMax || 144;
       const groundDashCost = jetMax * 0.15;
-      if (isStriker && botTarget.strikerDashCooldown <= 0 && (botTarget.jetFuel || 0) >= groundDashCost && !botTarget.isCrouching) {
+      if (isStriker && !(botTarget.rocketBoots && botTarget.rocketBoots.dashing) && botTarget.strikerDashCooldown <= 0 && (botTarget.jetFuel || 0) >= groundDashCost && !botTarget.isCrouching) {
         botTarget.jetFuel = Math.max(0, botTarget.jetFuel - groundDashCost);
         triggerStrikerGroundDash(botTarget, botTarget._overheadEscapeDir || 1, 'STICK', 1.0);
         botTarget.strikerDashCooldown = 50;

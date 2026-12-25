@@ -999,6 +999,147 @@ async function run() {
     }
   }
 
+  console.log('\n=== SUITE 9: Arena 2 Bot Blackbox Post-a3bfb07 (5 Exact Coordinates) ===');
+  {
+    const {
+      NAV_MODE,
+      updateBotNavRunner,
+      invalidateArenaNavGraphCache,
+      resetBotNavState
+    } = await import('../js/botNavRunner.js');
+    const { checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+    const { ensureBotBrainState } = await import('../js/botSensors.js');
+    const { resetBotMobilityState } = await import('../js/botMobility.js');
+    const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
+    const { triggerStrikerGroundDash } = await import('../js/classes/striker.js');
+    const { deathmatchState, DEATHMATCH_PHASES, setDeathmatchMode, DEATHMATCH_MODES } = await import('../js/deathmatch/state.js');
+    const { camera } = await import('../js/camera.js');
+    const a2Snap = createArenaSnapshot('ARENA_2');
+
+    const setupS9Bot = (idx, x, y, team, fuel, onGround = true) => {
+      const b = createBotInstance(idx, true);
+      applyBotClassAndConfig(b, 'STRIKER', team);
+      b.x = x; b.y = y; b.prevX = x; b.prevY = y; b.oldX = x; b.oldY = y;
+      b.vx = 0; b.vy = 0; b.airVx = 0; b.isDead = false; b.isAcidDying = false; b.active = true; b.frozen = false;
+      b.hp = 100; b.maxHp = 100; b.facing = 1; b.onGround = onGround; b.currentGroundY = onGround ? y + 72 : null; b.currentPlatform = null;
+      b.isJumping = !onGround; b.isJetpacking = false; b.isRolling = false; b.isTurboFlying = false; b.turboFlightHold = false;
+      b.jetFuel = fuel; b.jetMax = 144; b.weaponAmmoState = {}; b._brain = null;
+      resetBotMobilityState(b, ensureBotBrainState(b));
+      return b;
+    };
+    const initS9Dm = () => {
+      setDeathmatchMode(DEATHMATCH_MODES.TDM);
+      deathmatchState.active = true; deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE; deathmatchState.countdownTimer = 0;
+      camera.x = 0; camera.y = 0; camera.zoom = 1; camera.viewWidth = 4000; camera.viewHeight = 2400;
+    };
+    const runS9Box = (label, bx, by, tx, ty, fuel, onGround, staleDashDir, maxFrames = 240, checkFuelRegen = false) => {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player); initS9Dm();
+      const b = setupS9Bot(0, bx, by, 'ORANGE', fuel, onGround);
+      const t = setupS9Bot(1, tx, ty, 'CYAN', 144, true);
+      if (onGround) checkPlayerPlatformLanding(b, 2400);
+      // Verify triggerStrikerGroundDash is blocked when rocketBoots are not equipped
+      triggerStrikerGroundDash(b, staleDashDir, 'STICK', 1.0);
+      assert.strictEqual(b.rocketBoots.dashing, false, `${label}: triggerStrikerGroundDash must not arm dashing without rocketBoots`);
+      // Also inject stale dashing state to prove onUpdate clears it safely
+      b.rocketBoots.dashing = true;
+      b.rocketBoots.dashType = 'GROUND';
+      b.rocketBoots.dashDir = staleDashDir;
+      b.rocketBoots.dashDirX = staleDashDir;
+      b.rocketBoots.dashSpeed = 11.8;
+      let escFrame = -1, maxFuelSeen = fuel, maxDisp = 0, stuckDashFrames = 0;
+      for (let f = 0; f < maxFrames; f++) {
+        t.x = tx; t.y = ty; t.vx = 0; t.vy = 0; t.hp = 100; t.isDead = false; t.active = true; t.onGround = true;
+        updateBotBrain(null, t, 2400, () => {}, b, [t, b]);
+        checkPlayerPlatformLanding(b, 2400);
+        if (b.rocketBoots.dashing) stuckDashFrames++;
+        if (b.jetFuel > maxFuelSeen) maxFuelSeen = b.jetFuel;
+        const d = Math.max(Math.abs(b.x - bx), Math.abs(b.y - by));
+        if (d > maxDisp) maxDisp = d;
+        if (escFrame === -1 && d > 75) escFrame = f;
+      }
+      console.log(`[S9 ${label}] escFrame=${escFrame} maxDisp=${Math.round(maxDisp)} maxFuel=${((maxFuelSeen / 144) * 100).toFixed(1)}% stuckDash=${stuckDashFrames} end=(${Math.round(b.x)},${Math.round(b.y)})`);
+      assert.strictEqual(stuckDashFrames, 0, `${label}: stale rocketBoots.dashing must be cleared immediately when rocketBoots=false`);
+      assert.ok(escFrame !== -1 && escFrame < maxFrames, `${label}: bot failed to leave 150x150px box within ${maxFrames} frames (escFrame=${escFrame})`);
+      if (checkFuelRegen) assert.ok(maxFuelSeen > fuel + 5, `${label}: fuel must regenerate above initial ${(fuel / 144 * 100).toFixed(1)}% (max=${(maxFuelSeen / 144 * 100).toFixed(1)}%)`);
+    };
+
+    // 9a. B3/C (0, 2255) fuel=8% -> fuel regenerates and bot leaves 150x150px box in < 240 frames
+    runS9Box('9a_B3C_0_2255', 0, 2255, 2000, 1500, 0.08 * 144, true, -1, 240, true);
+    // 9a-unit. navFuelRest deadlock fuse: stalled fuel at 8% on ground must release rest within 65 frames
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const br = {}; resetBotNavState(br);
+      const stub = { x: 0, y: 2255, w: 26, h: 72, onGround: true, isJumping: false, jetFuel: 0.08 * 144, jetMax: 144 };
+      let entered = false, releasedFrame = -1;
+      for (let f = 0; f < 90; f++) {
+        updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: f }, {
+          mode: NAV_MODE.PURSUIT, goalX: 2000, goalY: 1500, botIndex: 0, frameCounter: f,
+          hasJetpack: true, safeUnderFeet: 0, hasLos: false, inMeleeOrDodge: false
+        });
+        if (br.navFuelRest) entered = true;
+        else if (entered && releasedFrame === -1) { releasedFrame = f; break; }
+      }
+      assert.ok(entered && releasedFrame > 0 && releasedFrame <= 65, `9a-unit: navFuelRest deadlock fuse must release within 65 frames (entered=${entered}, released=${releasedFrame})`);
+      console.log(`[S9 9a-unit FUEL_REST_FUSE] releasedFrame=${releasedFrame} cooldown=${br.navFuelRestCooldown}`);
+    }
+    // 9b. B1/O (228, 2007) ground=false, fuel=10%
+    runS9Box('9b_B1O_228_2007', 228, 2007, 2000, 1500, 0.10 * 144, false, -1, 240, false);
+    // 9c. B5/C (2848, 1990) ground=false, fuel=16%
+    runS9Box('9c_B5C_2848_1990', 2848, 1990, 2000, 1500, 0.16 * 144, false, 1, 240, false);
+    // 9d. B3/C (950, 1541) moving left -> clears point in < 120 frames
+    runS9Box('9d_B3C_950_1541', 950, 1541, 400, 1541, 144, true, 1, 120, false);
+
+    // 9e. B5/C (1609, 848) state=FLANK, wp 1/1 (1616, 920), LOS=false -> exits idle wp 1/1 in < 60 frames
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player); initS9Dm();
+      const b = setupS9Bot(0, 1609, 848, 'ORANGE', 144, true);
+      const t = setupS9Bot(1, 200, 2255, 'CYAN', 144, true);
+      checkPlayerPlatformLanding(b, 2400);
+      const br = ensureBotBrainState(b);
+      br.hasValidLkp = true;
+      br.lastKnownX = 1616;
+      br.lastKnownY = 920 - 72;
+      br.lastKnownVx = 0;
+      br.lastKnownVy = 0;
+      br.lastKnownTimer = 400;
+      br.memoryTimer = 400;
+      br.lastKnownTargetRef = t;
+      br.hasLos = false;
+      br.state = 'FLANK';
+      let resumedFrame = -1, leftFlank = false, maxDisp = 0;
+      for (let f = 0; f < 80; f++) {
+        t.x = 200; t.y = 2255; t.vx = 0; t.vy = 0; t.hp = 100; t.isDead = false; t.active = true; t.onGround = true;
+        updateBotBrain(null, t, 2400, () => {}, b, [t, b]);
+        checkPlayerPlatformLanding(b, 2400);
+        const k = b.botKeys;
+        const d = Math.hypot(b.x - 1609, b.y - 848);
+        if (d > maxDisp) maxDisp = d;
+        if (br.state === 'PATROL' && br.navMode === NAV_MODE.PATROL && (k.left || k.right || k.up)) leftFlank = true;
+        if (resumedFrame === -1 && (k.left || k.right || k.up || d > 30)) resumedFrame = f;
+      }
+      console.log(`[S9 9e_B5C_1609_848] resumedFrame=${resumedFrame} leftFlank=${leftFlank} maxDisp=${Math.round(maxDisp)} end=(${Math.round(b.x)},${Math.round(b.y)}) st=${br.state}`);
+      assert.ok(resumedFrame !== -1 && resumedFrame < 60, `9e: bot must resume active movement within 60 frames (got ${resumedFrame})`);
+      assert.ok(leftFlank && maxDisp > 30, `9e: bot must leave idle FLANK wp 1/1 and actively move (leftFlank=${leftFlank}, maxDisp=${Math.round(maxDisp)})`);
+    }
+
+    // 9e-unit. Direct NavRunner check: FLANK/PURSUIT wp 1/1 with LOS=false and dist<=40 aborts within 30 frames
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const br = {}; resetBotNavState(br);
+      const stub = { x: 1609, y: 848, w: 26, h: 72, onGround: true, isJumping: false, jetFuel: 144, jetMax: 144 };
+      let abortedFrame = -1;
+      for (let f = 0; f < 45; f++) {
+        updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: f }, {
+          mode: NAV_MODE.PURSUIT, goalX: 1616, goalY: 920, botIndex: 0, frameCounter: f,
+          hasJetpack: true, safeUnderFeet: 0, hasLos: false, inMeleeOrDodge: false
+        });
+        if (br.navIdleGoalAborted && abortedFrame === -1) { abortedFrame = f; break; }
+      }
+      console.log(`[S9 9e-unit IDLE_WP_ABORT] abortedFrame=${abortedFrame} forcePatrolUntil=${br.navForcePatrolUntil}`);
+      assert.ok(abortedFrame > 0 && abortedFrame <= 30, `9e-unit: idle wp 1/1 must abort within 30 frames (got ${abortedFrame})`);
+    }
+  }
+
   console.log('\nALL NAVGRAPH TESTS PASSED.');
 }
 

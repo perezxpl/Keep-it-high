@@ -1130,6 +1130,14 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   _navCtxScratch.platforms = ARENA_PLATFORMS; _navCtxScratch.polygons = null; _navCtxScratch.activeRockets = null;
   fillNavLiveHazardContext(_navCtxScratch);
   const navStep = updateBotNavRunner(botTarget, brain, _navCtxScratch, _navIntentScratch);
+  if (brain.navIdleGoalAborted) {
+    brain.navIdleGoalAborted = false;
+    brain.hasValidLkp = false;
+    brain.lastKnownTimer = 0;
+    brain.memoryTimer = 0;
+    brain.lastKnownTargetRef = null;
+    if (brain.state === 'FLANK') brain.state = 'PATROL';
+  }
   if (navStep.active) {
     targetX = navStep.targetX; targetY = navStep.targetY;
     brain.climbPhase = 'NONE'; brain.climbShaftExitActive = false;
@@ -1241,7 +1249,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.targetAboveBlocked && !brain.edgeCliffAhead && !brain.navFuelRest && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch && !(brain.state === 'PATROL' && brain.hazardActive)) {
+  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.targetAboveBlocked && !brain.edgeCliffAhead && !brain.navFuelRest && !((brain.lowHeadCrouchTimer || 0) > 0) && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch && !(brain.state === 'PATROL' && brain.hazardActive)) {
     if (!botTarget.isJumping) {
       if (isEnforcer && botTarget.enforcerBlastCooldown <= 0 && botTarget.onGround) {
         const blastDirX = Math.abs(diffX) > 25 ? (Math.sign(diffX) * 0.9) : (botTarget.facing || 1) * 0.3;

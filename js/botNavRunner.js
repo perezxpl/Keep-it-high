@@ -223,6 +223,7 @@ export function ensureBotNavState(brain) {
     brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
     brain.navPatrolNode = -1; brain.navPatrolStallFrames = 0; brain.navPatrolBestDist = Infinity; brain.navBorderPinFrames = 0;
     brain.navFuelRest = false; brain.navWantsFly = false; brain.navWantsJump = false; brain.navWantsDrop = false; brain.navWantsTurbo = false;
+  brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestStartFuel = 0; brain.navFuelRestCooldown = 0; brain.navIdleGoalAborted = false;
     brain.navFlyVecX = 0; brain.navFlyVecY = 0; brain.navLastGraphVersion = -1;
     brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
     brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
@@ -240,6 +241,7 @@ export function resetBotNavState(brain) {
   brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
   brain.navPatrolNode = -1; brain.navPatrolStallFrames = 0; brain.navPatrolBestDist = Infinity; brain.navBorderPinFrames = 0;
   brain.navFuelRest = false; brain.navWantsFly = false; brain.navWantsJump = false; brain.navWantsDrop = false; brain.navWantsTurbo = false;
+  brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestStartFuel = 0; brain.navFuelRestCooldown = 0; brain.navIdleGoalAborted = false;
   brain.navFlyVecX = 0; brain.navFlyVecY = 0;
   brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
   brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
@@ -708,11 +710,23 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   if (brain.navEdgeStallFrom !== prevNode || brain.navEdgeStallTo !== wpNode) {
     brain.navEdgeStallFrom = prevNode; brain.navEdgeStallTo = wpNode; brain.navEdgeStallBestDist = dist; brain.navEdgeStallFrames = 0;
   } else if (dist < brain.navEdgeStallBestDist - 12) { brain.navEdgeStallBestDist = dist; brain.navEdgeStallFrames = 0; }
-  else if (++brain.navEdgeStallFrames >= STALL_BAN_THRESHOLD && (prevNode !== wpNode || dist > 36)) {
-    banNavEdge(brain, prevNode, wpNode, frameCounter);
-    brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
-    brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0; brain.navWaypointStuckFrames = 0;
-    if (mode === NAV_MODE.PATROL && wpNode === brain.navPatrolNode) brain.navPatrolNode = -1;
+  else {
+    brain.navEdgeStallFrames++;
+    const idleFinalWp = (mode === NAV_MODE.PURSUIT && !intent.hasLos && !intent.inMeleeOrDodge && brain.navPathLen <= 1 && dist <= 40);
+    if (idleFinalWp && brain.navEdgeStallFrames >= 24) {
+      banNavEdge(brain, prevNode, wpNode, frameCounter);
+      brain.navForcePatrolUntil = frameCounter + 210; brain.navIdleGoalAborted = true;
+      brain.navPatrolNode = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, wpNode, 420);
+      brain.navPatrolStallFrames = 0;
+      brain.navPatrolBestDist = brain.navPatrolNode >= 0 ? Math.hypot(nodeX[brain.navPatrolNode] - botCenterX, nodeY[brain.navPatrolNode] - botBottomY) : Infinity;
+      brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
+      brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0; brain.navWaypointStuckFrames = 0;
+    } else if (brain.navEdgeStallFrames >= STALL_BAN_THRESHOLD && (prevNode !== wpNode || dist > 36)) {
+      banNavEdge(brain, prevNode, wpNode, frameCounter);
+      brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
+      brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0; brain.navWaypointStuckFrames = 0;
+      if (mode === NAV_MODE.PATROL && wpNode === brain.navPatrolNode) brain.navPatrolNode = -1;
+    }
   }
   const trackTrap = (!intent.hasLos && !intent.inMeleeOrDodge && mode !== NAV_MODE.FIRE_ESCAPE && (prevNode !== wpNode || dist > 36));
   const ancDx = Math.abs(botCenterX - brain.navAnchorX), ancDy = Math.abs(botBottomY - brain.navAnchorY);
@@ -744,10 +758,21 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   const fuelRatio = jetMax > 0 ? ((botTarget.jetFuel || 0) / jetMax) : 0;
   const isAirborne = !botTarget.onGround || !!botTarget.isJumping;
 
-  if (fuelRatio < 0.10 && intent.safeUnderFeet !== null) {
-    brain.navFuelRest = true;
-  } else if (brain.navFuelRest && ((!isAirborne && fuelRatio >= 0.36) || intent.safeUnderFeet === null)) {
-    brain.navFuelRest = false;
+  const curFuel = botTarget.jetFuel || 0;
+  if ((brain.navFuelRestCooldown || 0) > 0) brain.navFuelRestCooldown--;
+  if (!brain.navFuelRest) {
+    if (fuelRatio < 0.10 && intent.safeUnderFeet !== null && (brain.navFuelRestCooldown || 0) <= 0) {
+      brain.navFuelRest = true; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestStartFuel = curFuel;
+    }
+  } else if ((!isAirborne && fuelRatio >= 0.36) || intent.safeUnderFeet === null) {
+    brain.navFuelRest = false; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0;
+  } else {
+    brain.navFuelRestAirFrames = isAirborne ? ((brain.navFuelRestAirFrames || 0) + 1) : 0;
+    if (curFuel >= (brain.navFuelRestStartFuel || 0) + jetMax * 0.05) { brain.navFuelRestStartFuel = curFuel; brain.navFuelRestFrames = 0; }
+    else brain.navFuelRestFrames = (brain.navFuelRestFrames || 0) + 1;
+    if (brain.navFuelRestAirFrames > 45 || brain.navFuelRestFrames >= 60) {
+      brain.navFuelRest = false; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestCooldown = 90; brain.navRepathTimer = 0;
+    }
   }
 
   let targetX = wpX;
