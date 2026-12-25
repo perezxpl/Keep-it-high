@@ -185,34 +185,43 @@ const pipe04H1 = ARENA_PLATFORMS.find(p => p && p.id === 'PIPE_04_H1');
 assert.strictEqual(pipe04H1.blocksBullets, false);
 
 console.log('--- TEST 5: Rysowanie nowej linii 2-pkt (A->B), przesuwanie, grubosc, fizyka i log dla agenta ---');
-const line = createCustomDrawnLine(1000, 800, 1200, 800, { presetKey: 'ONEWAY', thickness: 24 }, true);
+// Otwarty obszar testowy [1000..1240, 420..568] na Arenie 2 (>= 105 px nad custom_arc_1 [823..1177, 673..968])
+const test5Blocked = ARENA_PLATFORMS.some(p => {
+  if (!p) return false;
+  const pts = p.polygon?.length ? p.polygon : [{ x: p.x, y: p.y }, { x: p.x + (p.w || 0), y: p.y + (p.h || 0) }];
+  const minX = Math.min(...pts.map(pt => pt.x)), maxX = Math.max(...pts.map(pt => pt.x));
+  const minY = Math.min(...pts.map(pt => pt.y)), maxY = Math.max(...pts.map(pt => pt.y));
+  return maxX >= 1000 && minX <= 1240 && maxY >= 420 && minY <= 568;
+});
+assert.strictEqual(test5Blocked, false, 'Strefa testowa TEST 5 [1000..1240, 420..568] nie moze kolidowac ze statyczna geometria Areny 2');
+const line = createCustomDrawnLine(1000, 500, 1200, 500, { presetKey: 'ONEWAY', thickness: 24 }, true);
 assert.ok(line && line.isCustomDrawn, 'Nowa linia musi miec flage isCustomDrawn');
 assert.strictEqual(line.polygon.length, 4, 'Linia musi tworzyc 4-punktowy zamkniety wielokat');
-assert.deepStrictEqual(line.polygon[0], { x: 1000, y: 800 });
-assert.deepStrictEqual(line.polygon[1], { x: 1200, y: 800 });
-assert.deepStrictEqual(line.polygon[2], { x: 1200, y: 824 });
+assert.deepStrictEqual(line.polygon[0], { x: 1000, y: 500 });
+assert.deepStrictEqual(line.polygon[1], { x: 1200, y: 500 });
+assert.deepStrictEqual(line.polygon[2], { x: 1200, y: 524 });
 
 // Fizyka na narysowanej linii (stanie na gorze + przelot od spodu)
-const testP = { x: 1088, y: 720, w: 24, h: 72, vx: 0, vy: 5, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
+const testP = { x: 1088, y: 420, w: 24, h: 72, vx: 0, vy: 5, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
 for (let f = 0; f < 6; f++) { testP.y += testP.vy; checkPlayerPlatformLanding(testP, 2400); }
 assert.strictEqual(testP.onGround, true, 'Postac musi stanac na nowo narysowanej linii kolizji');
-assert.strictEqual(Math.round(testP.y + testP.h), 800, 'Stopy musza stac dokladnie na odcinku A->B (y=800)');
+assert.strictEqual(Math.round(testP.y + testP.h), 500, 'Stopy musza stac dokladnie na odcinku A->B (y=500)');
 
-const flyUp = { x: 1010, y: 770, w: 24, h: 72, vx: 0, vy: -7, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
+const flyUp = { x: 1010, y: 470, w: 24, h: 72, vx: 0, vy: -7, airVx: 0, onGround: false, isJumping: true, dropThroughTimer: 0, staggerTimer: 0 };
 for (let f = 0; f < 10; f++) { flyUp.vy = -7; flyUp.y += flyUp.vy; checkPlayerPlatformLanding(flyUp, 2400); }
-assert.ok(flyUp.y + flyUp.h < 790, 'Przelot od spodu przez nowa linie ONEWAY musi dzialac natychmiast');
+assert.ok(flyUp.y + flyUp.h < 490, 'Przelot od spodu przez nowa linie ONEWAY musi dzialac natychmiast');
 
 // Edycja uchwytu B i grubosci
-assert.strictEqual(moveCustomLineHandle(line.id, 'end', 1240, 760, true), true);
+assert.strictEqual(moveCustomLineHandle(line.id, 'end', 1240, 460, true), true);
 assert.strictEqual(setCustomLineThickness(line.id, 48, true), true);
 assert.strictEqual(line.lineThickness, 48);
-assert.strictEqual(line.polygon[2].y, 808);
+assert.strictEqual(line.polygon[2].y, 508);
 
 // Log dla agenta
 const agentLog = generateAgentCollisionLog();
 assert.ok(agentLog.includes('js/arenas/arena2/layout.js'), 'Log musi wskazywac plik layout.js Areny 2');
 assert.ok(agentLog.includes('[ZMIENIONE ISTNIEJACE KOLIZJE]') && agentLog.includes('PIPE_04_H1'), 'Log musi zawierac zmodyfikowana istniejaca kolizje PIPE_04_H1');
-assert.ok(agentLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]') && agentLog.includes(line.id) && agentLog.includes('A(1000, 800) -> B(1240, 760)'), 'Log musi zawierac nowa linie z A->B, gruboscia i poligonem');
+assert.ok(agentLog.includes('[NOWE NARYSOWANE KOLIZJE (LINIE / LUKI / WIELOKATY)]') && agentLog.includes(line.id) && agentLog.includes('A(1000, 500) -> B(1240, 460)'), 'Log musi zawierac nowa linie z A->B, gruboscia i poligonem');
 
 // Usuniecie linii + czysty powrot
 assert.strictEqual(deleteCustomDrawnLine(line.id, true), true);
