@@ -100,6 +100,23 @@ function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
   return { distSq: ex * ex + ey * ey, qx, qy };
 }
 
+function pointToSegmentDistSqVal(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-8) {
+    const ex = px - ax;
+    const ey = py - ay;
+    return ex * ex + ey * ey;
+  }
+  let t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const ex = px - (ax + t * dx);
+  const ey = py - (ay + t * dy);
+  return ex * ex + ey * ey;
+}
+
 export function pointInPolygon(px, py, poly) {
   if (!Array.isArray(poly) || poly.length < 3) return false;
   let inside = false;
@@ -111,7 +128,7 @@ export function pointInPolygon(px, py, poly) {
     const yj = poly[j].y;
 
     // Punkt lezacy dokladnie na krawedzi uznajemy za bedacy wewnatrz
-    if (pointToSegmentDistSq(px, py, xi, yi, xj, yj).distSq <= 1e-4) {
+    if (pointToSegmentDistSqVal(px, py, xi, yi, xj, yj) <= 1e-4) {
       return true;
     }
 
@@ -715,18 +732,82 @@ function fillPolygonBoundsFast(poly, outBounds) {
   return outBounds;
 }
 
-export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null, out = null) {
+export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null, out = null, prevX = null, prevY = null) {
   if (!Array.isArray(poly) || poly.length < 3) return null;
   const b = bounds || fillPolygonBoundsFast(poly, _tmpCirclePolyBounds);
-  if (cx + r < b.minX || cx - r > b.maxX || cy + r < b.minY || cy - r > b.maxY) {
+  const hasPrev = (typeof prevX === 'number' && typeof prevY === 'number' && Number.isFinite(prevX) && Number.isFinite(prevY));
+  if (hasPrev) {
+    const mMinX = (prevX < cx ? prevX : cx) - r;
+    const mMaxX = (prevX > cx ? prevX : cx) + r;
+    const mMinY = (prevY < cy ? prevY : cy) - r;
+    const mMaxY = (prevY > cy ? prevY : cy) + r;
+    if (mMaxX < b.minX || mMinX > b.maxX || mMaxY < b.minY || mMinY > b.maxY) {
+      return null;
+    }
+  } else if (cx + r < b.minX || cx - r > b.maxX || cy + r < b.minY || cy - r > b.maxY) {
     return null;
+  }
+
+  const n = poly.length;
+  const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
+
+  // Jesli przekazano pozycje poczatkowa kroku (prevX, prevY) spoza bryly, najpierw wykryj
+  // pierwsza frontowa krawedz wejscia, aby cienki luk (12 px) nigdy nie wypychal na druga strone.
+  if (hasPrev) {
+    const d1x = cx - prevX;
+    const d1y = cy - prevY;
+    if (d1x * d1x + d1y * d1y > 1e-8 && !pointInPolygon(prevX, prevY, poly)) {
+      let bestT = Infinity;
+      let bestSegIdx = -1;
+      let bestSegNx = 0;
+      let bestSegNy = -1;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i];
+        const c = poly[(i + 1) % n];
+        const d2x = c.x - a.x;
+        const d2y = c.y - a.y;
+        const denom = d1x * d2y - d1y * d2x;
+        if (Math.abs(denom) < 1e-6) continue;
+        const u = ((a.x - prevX) * d2y - (a.y - prevY) * d2x) / denom;
+        const v = ((a.x - prevX) * d1y - (a.y - prevY) * d1x) / denom;
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestT) {
+          const len = Math.hypot(d2x, d2y);
+          if (len <= 1e-5) continue;
+          const enx = (d2y / len) * windingSign;
+          const eny = (-d2x / len) * windingSign;
+          // Akceptuj tylko krawedz frontowa (normalna skierowana w strone pozycji startowej)
+          if (enx * d1x + eny * d1y < 0) {
+            bestT = u;
+            bestSegIdx = i;
+            bestSegNx = enx;
+            bestSegNy = eny;
+          }
+        }
+      }
+      if (bestSegIdx >= 0) {
+        const hx = prevX + d1x * bestT;
+        const hy = prevY + d1y * bestT;
+        const pen = ((hx - cx) * bestSegNx + (hy - cy) * bestSegNy) + r;
+        if (pen > 0) {
+          const res = out || {};
+          res.hit = true;
+          res.nx = bestSegNx;
+          res.ny = bestSegNy;
+          res.pen = pen;
+          res.hitX = hx;
+          res.hitY = hy;
+          res.edgeIndex = bestSegIdx;
+          res.walkable = bestSegNy < WALKABLE_POLYGON_NY_THRESHOLD;
+          return res;
+        }
+      }
+    }
   }
 
   let minDistSq = Infinity;
   let closestX = cx;
   let closestY = cy;
   let bestEdgeIdx = -1;
-  const n = poly.length;
 
   for (let i = 0; i < n; i++) {
     const a = poly[i];
@@ -758,7 +839,6 @@ export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null, out
   const inside = pointInPolygon(cx, cy, poly);
   if (!inside && minDist >= r) return null;
 
-  const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
   let edgeNx = 0;
   let edgeNy = -1;
   if (bestEdgeIdx >= 0) {

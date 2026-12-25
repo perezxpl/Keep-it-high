@@ -6,7 +6,7 @@
 import { CONFIG, ARENA_LEFT, ARENA_RIGHT, START_X } from '../config.js';
 import { GROUND_Y, triggerScreenShake, spawnBloodDecal, spawnBloodFountain, spawnBloodDrip, spawnBloodSpurt, isGroundAt } from '../world.js';
 import { ARENA_PLATFORMS, customObstacles, getPlatformSurfaceY, getPlatformBounds, getActiveArena } from '../obstacles.js';
-import { resolveCircleVsClosedPolygon, intersectSegmentWithClosedPolygon } from '../obstacles/polygonCollision.js';
+import { resolveCircleVsClosedPolygon } from '../obstacles/polygonCollision.js';
 import { getArmAnglesForTarget } from './ik.js';
 import { WEAPONS } from '../weapons.js';
 import { extinguishCombatant } from '../weapons/flamethrower.js';
@@ -23,61 +23,239 @@ import { onCharacterRespawnCorpse } from '../zombie/index.js';
 import { clearJuggernautMode } from './juggernaut.js';
 
 const _ragPolyHit = { hit: false, nx: 0, ny: 0, pen: 0, hitX: 0, hitY: 0, edgeIndex: -1, walkable: false };
-const _ragSegHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
 const _ragNodes = [null, null, null, null, null, null];
+const _ragVel = { vx: 0, vy: 0 };
+const _ragPreX = [0, 0, 0, 0, 0, 0];
+const _ragPreY = [0, 0, 0, 0, 0, 0];
+const _ragStepState = { hitWalkable: false, hitFxDone: false };
 
-function resolveRagdollNodePolygons(n, applyImpulse, rag = null) {
-  if (!Array.isArray(ARENA_PLATFORMS)) return;
-  for (let pass = 0; pass < 2; pass++) {
-    let anyHit = false;
-    const stepVx = n.x - n.oldX;
-    const stepVy = n.y - n.oldY;
-    const swept = applyImpulse && pass === 0 && (stepVx * stepVx + stepVy * stepVy > n.r * n.r);
-    for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
-      const plat = ARENA_PLATFORMS[i];
-      if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
-      if (!(plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3)) continue;
-      if (swept) {
-        const seg = intersectSegmentWithClosedPolygon(n.oldX, n.oldY, n.x, n.y, plat.polygon, plat._polyBounds || null, _ragSegHit);
-        if (seg) {
-          n.x = seg.hitX + seg.nx * n.r;
-          n.y = seg.hitY + seg.ny * n.r;
+function isSolidFourSidedRect(plat, isA3) {
+  if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) return false;
+  if (plat.blocksMovement === false || plat.isHull || plat.isVine || plat.holeCx !== undefined || plat.type === 'goal') return false;
+  if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) return false;
+  if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) return false;
+  if (Math.abs(plat.angle || 0) > 0.01) return false;
+  if (isA3 && (plat.id === 'ground_left' || plat.id === 'ground_right' || plat.id === 'riverbank_left_oval' || plat.id === 'riverbank_right_oval' || plat.id === 'world_boundary_left' || plat.id === 'world_boundary_right')) return false;
+  if (plat.oneWay === true || plat.isDropThrough === true || plat.dropThrough === true || plat.allowDropThrough === true) return false;
+  if (plat.type === 'catwalk' || plat.type === 'cyber_catwalk' || plat.type === 'floating_hex') return false;
+  return true;
+}
+
+function applyRagdollVelocityResponse(n, nx, ny, hitX, hitY, isWalkable, groundY, rag) {
+  const vx = _ragVel.vx;
+  const vy = _ragVel.vy;
+  const vn = vx * nx + vy * ny;
+  if (vn >= 0) return;
+
+  const absVn = -vn;
+  let outVn = 0;
+  if (absVn > 1.2) {
+    outVn = absVn * 0.15;
+    if (isWalkable && outVn > 1.2) outVn = 1.2;
+  }
+  const friction = isWalkable ? 0.68 : 0.85;
+  const tx = -ny;
+  const ty = nx;
+  const vt = (vx * tx + vy * ty) * friction;
+  _ragVel.vx = tx * vt + nx * outVn;
+  _ragVel.vy = ty * vt + ny * outVn;
+
+  if (!_ragStepState.hitFxDone && absVn > 1.4 && rag && (n === rag.chest || n === rag.pelvis)) {
+    _ragStepState.hitFxDone = true;
+    triggerScreenShake(1.5);
+    if (isWalkable && hitY < groundY + 500) {
+      spawnBloodDecal(hitX, hitY, 1.4, vx);
+    }
+    spawnBloodSpurt(hitX, hitY, (Math.random() - 0.5) * 4, -2.0, 7, 0.9);
+  }
+}
+
+function resolveRagdollNodeVsRectList(n, prevX, prevY, list, applyImpulse, groundY, isA3, rag) {
+  if (!Array.isArray(list)) return false;
+  let anyHit = false;
+  const r = n.r;
+  const dx = n.x - prevX;
+  const dy = n.y - prevY;
+  const moveMinX = prevX < n.x ? prevX : n.x;
+  const moveMaxX = prevX > n.x ? prevX : n.x;
+  const moveMinY = prevY < n.y ? prevY : n.y;
+  const moveMaxY = prevY > n.y ? prevY : n.y;
+
+  for (let i = 0; i < list.length; i++) {
+    const plat = list[i];
+    if (!isSolidFourSidedRect(plat, isA3)) continue;
+    const bx = plat.x !== undefined ? plat.x : 0;
+    const bw = plat.w !== undefined ? plat.w : (plat.width || 0);
+    const by = plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0));
+    const bh = plat.h !== undefined ? plat.h : (plat.height !== undefined ? plat.height : (plat.thickness || 20));
+    if (bw <= 0 || bh <= 0) continue;
+
+    const minX = bx - r;
+    const maxX = bx + bw + r;
+    const minY = by - r;
+    const maxY = by + bh + r;
+
+    const curIn = n.x > minX && n.x < maxX && n.y > minY && n.y < maxY;
+    if (!curIn && (moveMaxX < minX || moveMinX > maxX || moveMaxY < minY || moveMinY > maxY)) continue;
+
+    const prevIn = prevX > minX && prevX < maxX && prevY > minY && prevY < maxY;
+    let nx = 0;
+    let ny = 0;
+    let hitX = n.x;
+    let hitY = n.y;
+    let resolved = false;
+
+    // 1. Swept slab entry od strony pozycji poczatkowej podkroku (prevX, prevY)
+    if (!prevIn && (dx !== 0 || dy !== 0)) {
+      let tMin = -Infinity;
+      let tMax = Infinity;
+      let entryNx = 0;
+      let entryNy = 0;
+      let miss = false;
+
+      if (Math.abs(dx) <= 1e-8) {
+        if (prevX <= minX || prevX >= maxX) miss = true;
+      } else {
+        const invX = 1 / dx;
+        let t1 = (minX - prevX) * invX;
+        let t2 = (maxX - prevX) * invX;
+        let sx = -1;
+        if (t1 > t2) {
+          const tmp = t1; t1 = t2; t2 = tmp;
+          sx = 1;
+        }
+        if (t1 > tMin) {
+          tMin = t1;
+          entryNx = sx;
+          entryNy = 0;
+        }
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) miss = true;
+      }
+
+      if (!miss) {
+        if (Math.abs(dy) <= 1e-8) {
+          if (prevY <= minY || prevY >= maxY) miss = true;
+        } else {
+          const invY = 1 / dy;
+          let t1 = (minY - prevY) * invY;
+          let t2 = (maxY - prevY) * invY;
+          let sy = -1;
+          if (t1 > t2) {
+            const tmp = t1; t1 = t2; t2 = tmp;
+            sy = 1;
+          }
+          if (t1 > tMin) {
+            tMin = t1;
+            entryNx = 0;
+            entryNy = sy;
+          }
+          if (t2 < tMax) tMax = t2;
+          if (tMin > tMax) miss = true;
         }
       }
-      const hit = resolveCircleVsClosedPolygon(n.x, n.y, n.r, plat.polygon, plat._polyBounds || null, _ragPolyHit);
-      if (!hit) continue;
-      anyHit = true;
-      const pushX = hit.nx * hit.pen;
-      const pushY = hit.ny * hit.pen;
+
+      if (!miss && tMin >= 0 && tMin <= 1 && (entryNx !== 0 || entryNy !== 0)) {
+        const oldNodeX = n.x;
+        const oldNodeY = n.y;
+        nx = entryNx;
+        ny = entryNy;
+        if (nx < 0) {
+          n.x = minX;
+          hitX = bx;
+          hitY = prevY + dy * tMin;
+        } else if (nx > 0) {
+          n.x = maxX;
+          hitX = bx + bw;
+          hitY = prevY + dy * tMin;
+        } else if (ny < 0) {
+          n.y = minY;
+          hitX = prevX + dx * tMin;
+          hitY = by;
+        } else {
+          n.y = maxY;
+          hitX = prevX + dx * tMin;
+          hitY = by + bh;
+        }
+        if (!applyImpulse) {
+          n.oldX += (n.x - oldNodeX);
+          n.oldY += (n.y - oldNodeY);
+        }
+        resolved = true;
+      }
+    }
+
+    // 2. Pozycyjne wypchniecie po najblizszej sciance (gdy wezel zaczal juz wewnatrz)
+    if (!resolved && curIn) {
+      const dLeft = n.x - minX;
+      const dRight = maxX - n.x;
+      const dTop = n.y - minY;
+      const dBot = maxY - n.y;
+      let minPen = dLeft;
+      nx = -1; ny = 0;
+      if (dRight < minPen) { minPen = dRight; nx = 1; ny = 0; }
+      if (dTop < minPen) { minPen = dTop; nx = 0; ny = -1; }
+      if (dBot < minPen) { minPen = dBot; nx = 0; ny = 1; }
+
+      const pushX = nx * minPen;
+      const pushY = ny * minPen;
       n.x += pushX;
       n.y += pushY;
-
-      if (applyImpulse) {
-        const vx = n.x - n.oldX;
-        const vy = n.y - n.oldY;
-        const vn = vx * hit.nx + vy * hit.ny;
-        if (vn < 0) {
-          const bounce = (Math.abs(vn) > 1.2) ? 0.15 : 0;
-          const friction = hit.walkable ? 0.68 : 0.85;
-          const tx = -hit.ny;
-          const ty = hit.nx;
-          const vt = (vx * tx + vy * ty) * friction;
-          const outVn = -vn * bounce;
-          const newVx = tx * vt + hit.nx * outVn;
-          const newVy = ty * vt + hit.ny * outVn;
-          n.oldX = n.x - newVx;
-          n.oldY = n.y - newVy;
-          if (Math.abs(vn) > 1.4 && rag && (n === rag.chest || n === rag.pelvis)) {
-            triggerScreenShake(1.5);
-            spawnBloodSpurt(hit.hitX, hit.hitY, (Math.random() - 0.5) * 4, -2.0, 7, 0.9);
-          }
-        }
-      } else {
+      hitX = nx < 0 ? bx : (nx > 0 ? bx + bw : n.x);
+      hitY = ny < 0 ? by : (ny > 0 ? by + bh : n.y);
+      if (!applyImpulse) {
         n.oldX += pushX;
         n.oldY += pushY;
       }
+      resolved = true;
     }
-    if (!anyHit) break;
+
+    if (resolved) {
+      anyHit = true;
+      const isWalkable = ny < -0.62;
+      if (isWalkable) _ragStepState.hitWalkable = true;
+      if (applyImpulse) {
+        applyRagdollVelocityResponse(n, nx, ny, hitX, hitY, isWalkable, groundY, rag);
+      }
+    }
+  }
+  return anyHit;
+}
+
+function resolveRagdollNodePolygons(n, prevX, prevY, applyImpulse, groundY, rag = null) {
+  if (!Array.isArray(ARENA_PLATFORMS)) return false;
+  let anyHit = false;
+  for (let i = 0; i < ARENA_PLATFORMS.length; i++) {
+    const plat = ARENA_PLATFORMS[i];
+    if (!plat || plat.solid === false || plat.intact === false || plat.destroyed) continue;
+    if (!(plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3)) continue;
+    const hit = resolveCircleVsClosedPolygon(n.x, n.y, n.r, plat.polygon, plat._polyBounds || null, _ragPolyHit, prevX, prevY);
+    if (!hit) continue;
+    anyHit = true;
+    const pushX = hit.nx * hit.pen;
+    const pushY = hit.ny * hit.pen;
+    n.x += pushX;
+    n.y += pushY;
+    if (hit.walkable) _ragStepState.hitWalkable = true;
+
+    if (applyImpulse) {
+      applyRagdollVelocityResponse(n, hit.nx, hit.ny, hit.hitX, hit.hitY, hit.walkable, groundY, rag);
+    } else {
+      n.oldX += pushX;
+      n.oldY += pushY;
+    }
+  }
+  return anyHit;
+}
+
+function resolveRagdollNodeSolidCollisions(n, prevX, prevY, applyImpulse, groundY, isA3, rag) {
+  for (let pass = 0; pass < 2; pass++) {
+    const pX = pass === 0 ? prevX : n.x;
+    const pY = pass === 0 ? prevY : n.y;
+    const hitRect = resolveRagdollNodeVsRectList(n, pX, pY, ARENA_PLATFORMS, applyImpulse, groundY, isA3, rag);
+    const hitObs = resolveRagdollNodeVsRectList(n, pX, pY, customObstacles, applyImpulse, groundY, isA3, rag);
+    const hitPoly = resolveRagdollNodePolygons(n, pX, pY, applyImpulse, groundY, rag);
+    if (!hitRect && !hitObs && !hitPoly) break;
   }
 }
 
@@ -250,7 +428,11 @@ export function updatePlayerRagdoll(p, groundY) {
   _ragNodes[4] = rag.handFront;
   _ragNodes[5] = rag.handBack;
 
-  // 1. Integracja pozycji z tłumieniem i grawitacją
+  const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+  const isA3 = (curArena?.id === 'arena-3');
+  const wallRight = isA3 ? 4400 : ((typeof curArena?.width === 'number') ? curArena.width : ARENA_RIGHT);
+
+  // 1. Integracja pozycji z tlumieniem, grawitacja i adaptacyjnymi podkrokami dla szybkiego ruchu
   for (let ni = 0; ni < 6; ni++) {
     const n = _ragNodes[ni];
     let vx = (n.x - n.oldX) * 0.985;
@@ -261,57 +443,66 @@ export function updatePlayerRagdoll(p, groundY) {
     if (vy < -5.5) vy = -5.5;
     if (vy > 28) vy = 28;
 
-    n.oldX = n.x;
-    n.oldY = n.y;
-    n.x += vx;
-    n.y += vy;
+    const absVx = vx < 0 ? -vx : vx;
+    const absVy = vy < 0 ? -vy : vy;
+    const maxDisp = absVx > absVy ? absVx : absVy;
+    const steps = maxDisp > 6 ? Math.min(8, Math.ceil(maxDisp / 6)) : 1;
+    const invSteps = 1 / steps;
 
-    // Kolizja z zamknietymi wielokatami (luki, rury, skaly)
-    resolveRagdollNodePolygons(n, true, rag);
+    _ragVel.vx = vx;
+    _ragVel.vy = vy;
+    _ragStepState.hitFxDone = false;
 
-    // Kolizja z podłożem
-    const floorY = getSurfaceUnderPoint(n.x, n.y, groundY);
-    if (n.y >= floorY - n.r) {
-      n.y = floorY - n.r;
+    for (let s = 0; s < steps; s++) {
+      const stepPrevX = n.x;
+      const stepPrevY = n.y;
+      n.x += _ragVel.vx * invSteps;
+      n.y += _ragVel.vy * invSteps;
+      _ragStepState.hitWalkable = false;
 
-      const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
-      let slope = 0;
-      if (curArena?.id === 'arena-3' && typeof getRiverbankGroundY === 'function') {
-        slope = (getRiverbankGroundY(n.x + 4) - getRiverbankGroundY(n.x - 4)) / 8;
-      }
-      if (Math.abs(slope) > 0.03) {
-        n.oldX -= slope * 0.25;
-      }
+      // Kolizje ze wszystkimi solidnymi prostokatami (w tym 16 px TUNNEL_*, rury) oraz wielokatami (12 px custom_arc_*)
+      resolveRagdollNodeSolidCollisions(n, stepPrevX, stepPrevY, true, groundY, isA3, rag);
 
-      const curVx = n.x - n.oldX;
-      n.oldX = n.x - curVx * 0.68; // Tarcie o podłoże
-
-      const curVy = n.y - n.oldY;
-      if (curVy > 1.2) {
-        n.oldY = n.y + Math.min(curVy * 0.15, 1.2); // Tłumiony, realistyczny odskok
-        if (n === rag.chest || n === rag.pelvis) {
-          triggerScreenShake(1.5);
-          if (floorY < groundY + 500) {
-            spawnBloodDecal(n.x, floorY, 1.4, curVx);
-            spawnBloodSpurt(n.x, floorY, (Math.random() - 0.5) * 4, -2.0, 7, 0.9);
+      // Kolizja z podłożem / platformami jednokierunkowymi / brzegami rzeki (A3)
+      const floorY = getSurfaceUnderPoint(n.x, n.y, groundY);
+      if (!_ragStepState.hitWalkable && n.y >= floorY - n.r) {
+        n.y = floorY - n.r;
+        if (isA3 && typeof getRiverbankGroundY === 'function') {
+          const slope = (getRiverbankGroundY(n.x + 4) - getRiverbankGroundY(n.x - 4)) / 8;
+          if (Math.abs(slope) > 0.03) {
+            _ragVel.vx += slope * 0.25;
           }
         }
-      } else {
-        if (n.oldY > n.y) {
-          n.oldY = n.y; // Spoczynek – zapobiegaj fałszywemu pędowi ku górze
+        applyRagdollVelocityResponse(n, 0, -1, n.x, floorY, true, groundY, rag);
+      }
+
+      // Ściany areny
+      if (n.x < ARENA_LEFT + n.r) {
+        n.x = ARENA_LEFT + n.r;
+        if (_ragVel.vx < 0) {
+          _ragVel.vx = -_ragVel.vx * 0.15;
+          _ragVel.vy *= 0.85;
+        }
+      } else if (n.x > wallRight - n.r) {
+        n.x = wallRight - n.r;
+        if (_ragVel.vx > 0) {
+          _ragVel.vx = -_ragVel.vx * 0.15;
+          _ragVel.vy *= 0.85;
         }
       }
     }
 
-    // Ściany areny
-    const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
-    const wallRight = (curArena?.id === 'arena-3') ? 4400 : ((typeof curArena?.width === 'number') ? curArena.width : ARENA_RIGHT);
-    if (n.x < ARENA_LEFT + n.r) { n.x = ARENA_LEFT + n.r; n.oldX = n.x; }
-    if (n.x > wallRight - n.r) { n.x = wallRight - n.r; n.oldX = n.x; }
+    n.oldX = n.x - _ragVel.vx;
+    n.oldY = n.y - _ragVel.vy;
   }
 
-  // 2. Relaksacja więzów szkieletu
+  // 2. Relaksacja więzów szkieletu (z ochrona przed przepychaniem przez cienkie scianki)
   for (let i = 0; i < 6; i++) {
+    for (let ni = 0; ni < 6; ni++) {
+      _ragPreX[ni] = _ragNodes[ni].x;
+      _ragPreY[ni] = _ragNodes[ni].y;
+    }
+
     solveDistanceConstraint(rag.pelvis, rag.chest, rag.torsoLen);
 
     solveMaxDistanceConstraint(rag.pelvis, rag.footFront, rag.legMax);
@@ -319,16 +510,29 @@ export function updatePlayerRagdoll(p, groundY) {
     solveMaxDistanceConstraint(rag.chest, rag.handFront, rag.armMax);
     solveMaxDistanceConstraint(rag.chest, rag.handBack, rag.armMax);
 
-    // Zabezpieczenie przed zapadaniem się stawów
+    // Zabezpieczenie przed zapadaniem się stawów i przepychaniem przez rury/tunnels/luki
     for (let ni = 0; ni < 6; ni++) {
       const n = _ragNodes[ni];
-      resolveRagdollNodePolygons(n, false, rag);
+      const prevX = _ragPreX[ni];
+      const prevY = _ragPreY[ni];
+      if (n.x !== prevX || n.y !== prevY) {
+        resolveRagdollNodeSolidCollisions(n, prevX, prevY, false, groundY, isA3, rag);
+      }
       const fl = getSurfaceUnderPoint(n.x, n.y, groundY);
       const minY = fl - n.r;
       if (n.y > minY) {
         const delta = n.y - minY;
         n.y = minY;
         n.oldY -= delta; // Przesuń oldY o tę samą deltę – zapobiega wstrzykiwaniu energii kinetycznej w górę
+      }
+      if (n.x < ARENA_LEFT + n.r) {
+        const delta = (ARENA_LEFT + n.r) - n.x;
+        n.x = ARENA_LEFT + n.r;
+        n.oldX += delta;
+      } else if (n.x > wallRight - n.r) {
+        const delta = (wallRight - n.r) - n.x;
+        n.x = wallRight - n.r;
+        n.oldX += delta;
       }
     }
   }

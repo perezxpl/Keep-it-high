@@ -58,8 +58,10 @@ const { explosionEffects } = await import('../js/projectiles/state.js');
 const { updateExplosionEffects, drawExplosionEffects } = await import('../js/projectiles/effects.js');
 const { createPlayerInstance } = await import('../js/player/state.js');
 const { updatePlayer } = await import('../js/player/index.js');
-const { handlePlayerDeath } = await import('../js/player/death.js');
+const { handlePlayerDeath, initPlayerRagdoll, updatePlayerRagdoll } = await import('../js/player/death.js');
 const { resetCharacterPoseToStanding } = await import('../js/player/spawnGrounder.js');
+const { ARENA_PLATFORMS, switchArena } = await import('../js/obstacles.js');
+const { pointInPolygon } = await import('../js/obstacles/polygonCollision.js');
 
 CONFIG.GORE_ENABLED = true;
 
@@ -332,4 +334,144 @@ assert.ok(bloodMistPuffs.length <= MAX_BLOOD_MIST, `bloodMistPuffs (${bloodMistP
 clearGore();
 explosionEffects.length = 0;
 
-console.log('[OK] test-kinetic-gore: kinetyka ziemia vs powietrze, bezposrednie RPG (>=11 gibs + mgla), brak przycinania knockbacku, limity FIFO i rygor GPU zaliczone.');
+console.log('--- TEST 10: Arena 2 — brak tunelowania zwlok/ragdolli przez cienkie scianki TUNNEL_* (16 px) i luki custom_arc_* (12 px) ---');
+switchArena('ARENA_2');
+const A2_GROUND_Y = 2327;
+
+function makeRagdollTestCorpse(cx, cy, vx, vy) {
+  const corpse = createPlayerInstance({ x: cx - 13, y: cy - 32, isDead: true, hp: 0, vx, vy, facing: vx < 0 ? -1 : 1 });
+  corpse.deathImpulse = { vx: 0, vy: 0 };
+  initPlayerRagdoll(corpse, A2_GROUND_Y);
+  const rag = corpse.ragdoll;
+  const nodes = [rag.pelvis, rag.chest, rag.footFront, rag.footBack, rag.handFront, rag.handBack];
+  for (let ni = 0; ni < nodes.length; ni++) {
+    const n = nodes[ni];
+    n.x = cx;
+    n.y = cy + (ni === 1 ? -14 : 0);
+    n.oldX = n.x - vx;
+    n.oldY = n.y - vy;
+  }
+  return { corpse, nodes };
+}
+
+function assertRagdollFinite(nodes, label) {
+  for (let ni = 0; ni < nodes.length; ni++) {
+    const n = nodes[ni];
+    assert.ok(
+      Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.oldX) && Number.isFinite(n.oldY),
+      `${label}: wykryto NaN/Infinity w wezle ${ni} (${n.x}, ${n.y}, ${n.oldX}, ${n.oldY})`
+    );
+  }
+}
+
+const getA2Plat = (id) => {
+  const pl = ARENA_PLATFORMS.find((item) => item && item.id === id);
+  assert.ok(pl, `Brak platformy ${id} na Arenie 2`);
+  return pl;
+};
+
+// 10A. Cienkie pionowe scianki TUNNEL_DSW_V1_LEFT / TUNNEL_DW_V1_LEFT (16 px) z obu stron przy 20-35 px/kl.
+for (const id of ['TUNNEL_DSW_V1_LEFT', 'TUNNEL_DW_V1_LEFT']) {
+  const wall = getA2Plat(id);
+  const cy = wall.y + wall.h * 0.5;
+  for (const spd of [22, 28, 35]) {
+    const { corpse: cRight, nodes: nRight } = makeRagdollTestCorpse(wall.x - 16, cy, spd, 0);
+    for (let f = 0; f < 12; f++) updatePlayerRagdoll(cRight, A2_GROUND_Y);
+    assertRagdollFinite(nRight, `${id} RIGHT spd=${spd}`);
+    for (let ni = 0; ni < nRight.length; ni++) {
+      assert.ok(
+        nRight[ni].x + nRight[ni].r <= wall.x + 0.5,
+        `${id} RIGHT spd=${spd}: wezel ${ni} przelacial na prawa strone sciany (x=${nRight[ni].x.toFixed(1)}, r=${nRight[ni].r}, wallX=${wall.x})`
+      );
+    }
+    const endSpdR = Math.hypot(cRight.ragdoll.pelvis.x - cRight.ragdoll.pelvis.oldX, cRight.ragdoll.pelvis.y - cRight.ragdoll.pelvis.oldY);
+    assert.ok(endSpdR < spd * 0.5, `${id} RIGHT spd=${spd}: zwloki musza wytracic energie (endSpd=${endSpdR.toFixed(2)})`);
+
+    const { corpse: cLeft, nodes: nLeft } = makeRagdollTestCorpse(wall.x + wall.w + 16, cy, -spd, 0);
+    for (let f = 0; f < 12; f++) updatePlayerRagdoll(cLeft, A2_GROUND_Y);
+    assertRagdollFinite(nLeft, `${id} LEFT spd=${spd}`);
+    for (let ni = 0; ni < nLeft.length; ni++) {
+      assert.ok(
+        nLeft[ni].x - nLeft[ni].r >= wall.x + wall.w - 0.5,
+        `${id} LEFT spd=${spd}: wezel ${ni} przelacial na lewa strone sciany (x=${nLeft[ni].x.toFixed(1)}, r=${nLeft[ni].r}, wallRight=${wall.x + wall.w})`
+      );
+    }
+  }
+}
+
+// 10B. Cienkie poziome scianki TUNNEL_DW_H1_TOP_L / TUNNEL_DW_H1_BOT (16 px) od gory i od dolu
+for (const id of ['TUNNEL_DW_H1_TOP_L', 'TUNNEL_DW_H1_BOT']) {
+  const wall = getA2Plat(id);
+  const cx = wall.x + wall.w * 0.5;
+  for (const spd of [22, 28, 35]) {
+    // Od gory (spadanie z duza predkoscia)
+    const { corpse: cDown, nodes: nDown } = makeRagdollTestCorpse(cx, wall.y - 16, 0, spd);
+    for (let f = 0; f < 14; f++) updatePlayerRagdoll(cDown, A2_GROUND_Y);
+    assertRagdollFinite(nDown, `${id} DOWN spd=${spd}`);
+    for (let ni = 0; ni < nDown.length; ni++) {
+      assert.ok(
+        nDown[ni].y + nDown[ni].r <= wall.y + 0.5,
+        `${id} DOWN spd=${spd}: wezel ${ni} przelacial przez sufit/podloge tunelu (y=${nDown[ni].y.toFixed(1)}, r=${nDown[ni].r}, wallY=${wall.y})`
+      );
+    }
+    const endVyD = Math.abs(cDown.ragdoll.pelvis.y - cDown.ragdoll.pelvis.oldY);
+    assert.ok(endVyD < 4.0, `${id} DOWN spd=${spd}: zwloki musza sie ustabilizowac na sciance (endVy=${endVyD.toFixed(2)})`);
+
+    // Od dolu (uderzenie w spod cienkiej scianki)
+    const { corpse: cUp, nodes: nUp } = makeRagdollTestCorpse(cx, wall.y + wall.h + 18, 0, -spd);
+    for (let f = 0; f < 10; f++) updatePlayerRagdoll(cUp, A2_GROUND_Y);
+    assertRagdollFinite(nUp, `${id} UP spd=${spd}`);
+    for (let ni = 0; ni < nUp.length; ni++) {
+      assert.ok(
+        nUp[ni].y - nUp[ni].r >= wall.y + wall.h - 0.5,
+        `${id} UP spd=${spd}: wezel ${ni} przelacial od dolu przez scianke tunelu (y=${nUp[ni].y.toFixed(1)}, r=${nUp[ni].r}, wallBot=${wall.y + wall.h})`
+      );
+    }
+  }
+}
+
+// 10C. Zaokraglone kolanka custom_arc_1 / custom_arc_6 (12 px) pod skosem z wysoka predkoscia
+for (const id of ['custom_arc_1', 'custom_arc_6']) {
+  const arc = getA2Plat(id);
+  const poly = arc.polygon;
+  const oPt = poly[4];
+  const iPt = poly[13];
+  const mx = (oPt.x + iPt.x) * 0.5;
+  const my = (oPt.y + iPt.y) * 0.5;
+  let nx = oPt.x - iPt.x;
+  let ny = oPt.y - iPt.y;
+  const len = Math.hypot(nx, ny);
+  nx /= len;
+  ny /= len;
+
+  for (const sideSign of [1, -1]) {
+    const startX = mx + nx * sideSign * 22;
+    const startY = my + ny * sideSign * 22;
+    if (pointInPolygon(startX, startY, poly)) continue;
+    const spd = 28;
+    const vx = -nx * sideSign * spd;
+    const vy = -ny * sideSign * spd;
+    const { corpse, nodes } = makeRagdollTestCorpse(startX, startY, vx, vy);
+    const startSide = (startX - mx) * nx + (startY - my) * ny;
+    updatePlayerRagdoll(corpse, A2_GROUND_Y);
+    assertRagdollFinite(nodes, `${id} side=${sideSign}`);
+    for (let ni = 0; ni < nodes.length; ni++) {
+      const n = nodes[ni];
+      assert.strictEqual(
+        pointInPolygon(n.x, n.y, poly),
+        false,
+        `${id} side=${sideSign}: wezel ${ni} utknal wewnatrz luku 12 px (${n.x.toFixed(1)}, ${n.y.toFixed(1)})`
+      );
+      const endSide = (n.x - mx) * nx + (n.y - my) * ny;
+      if (Math.abs(endSide) > 2 && Math.hypot(n.x - mx, n.y - my) < 60) {
+        assert.strictEqual(
+          Math.sign(endSide),
+          Math.sign(startSide),
+          `${id} side=${sideSign}: wezel ${ni} przelacial na druga strone luku 12 px (startSide=${startSide.toFixed(1)}, endSide=${endSide.toFixed(1)})`
+        );
+      }
+    }
+  }
+}
+
+console.log('[OK] test-kinetic-gore: kinetyka ziemia vs powietrze, bezposrednie RPG (>=11 gibs + mgla), brak przycinania knockbacku, limity FIFO, rygor GPU oraz regresja ragdolla Areny 2 (TUNNEL_* / custom_arc_*) zaliczone.');
