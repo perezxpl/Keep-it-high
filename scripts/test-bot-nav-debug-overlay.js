@@ -55,7 +55,7 @@ function createMockCtx() {
     fillText(text, ...args) {
       checkNums(args);
       texts.push(String(text));
-      ops.push(['fillText', text, ...args]);
+      ops.push(['fillText', text, ctx.fillStyle, ...args]);
     }
   };
 
@@ -101,10 +101,13 @@ const sampleBots = [
     w: 24,
     h: 54,
     isTurboFlying: true,
+    jetFuel: 98,
+    jetMax: 144,
     _brain: {
       state: 'COMBAT',
       navActive: true,
       navMode: 2,
+      navEdgeType: 3, // FLY
       navPathNodes: pathNodes,
       navPathLen: 3,
       navPathCursor: 1,
@@ -198,9 +201,112 @@ const hasWaypointArc = onMock.ops.some((o) => o[0] === 'arc');
 assert.ok(hasWaypointArc, 'Overlay must draw waypoint marker ring');
 
 assert.equal(onMock.texts.length, 3, 'Expected 3 labels (B1 active, B2 no-path, B4 remote); dead and NaN skipped');
-assert.ok(onMock.texts[0].includes('B1/C [COMBAT] wp 2/3 STALL FUEL LOS TURBO'), `Unexpected B1 label: ${onMock.texts[0]}`);
-assert.ok(onMock.texts[1].includes('B2/O [PATROL] wp -'), `Unexpected B2 label: ${onMock.texts[1]}`);
+assert.ok(onMock.texts[0].includes('B1/C [COMBAT] wp 2/3 FLY F:68% STALL FUEL LOS TURBO'), `Unexpected B1 label: ${onMock.texts[0]}`);
+assert.ok(onMock.texts[1].includes('B2/O [PATROL] wp - - F:-'), `Unexpected B2 label: ${onMock.texts[1]}`);
 assert.ok(onMock.texts[2].includes('B4/C [REMOTE]'), `Unexpected B4 label: ${onMock.texts[2]}`);
+
+// 2b. Edge type lookup from graph + fuel clamp/NaN + low-fuel color highlight
+let dropFrom = -1;
+let dropTo = -1;
+for (let u = 0; u < graph.nodeCount && dropFrom === -1; u++) {
+  const start = graph.edgeOffset[u];
+  const end = graph.edgeOffset[u + 1];
+  for (let e = start; e < end; e++) {
+    if (graph.edgeType[e] === 1) {
+      dropFrom = u;
+      dropTo = graph.edgeTo[e];
+      break;
+    }
+  }
+}
+const dropPath = new Int32Array(24);
+if (dropFrom >= 0) {
+  dropPath[0] = dropFrom;
+  dropPath[1] = dropTo;
+} else {
+  dropPath[0] = 0;
+  dropPath[1] = 1;
+}
+const edgeBots = [
+  {
+    active: true,
+    isDead: false,
+    botIndex: 5,
+    team: 'CYAN',
+    x: 200,
+    y: 700,
+    w: 24,
+    h: 54,
+    jetFuel: 200,
+    jetMax: 100,
+    _brain: {
+      state: 'CHASE',
+      navActive: false,
+      navMode: 2,
+      navPathNodes: dropPath,
+      navPathLen: 2,
+      navPathCursor: 1
+    }
+  },
+  {
+    active: true,
+    isDead: false,
+    botIndex: 6,
+    team: 'ORANGE',
+    x: 400,
+    y: 700,
+    w: 24,
+    h: 54,
+    jetFuel: -10,
+    jetMax: 100,
+    _brain: {
+      state: 'PATROL',
+      navActive: true,
+      navMode: 1,
+      navEdgeType: 0, // WALK
+      navPathNodes: pathNodes,
+      navPathLen: 2,
+      navPathCursor: 0
+    }
+  },
+  {
+    active: true,
+    isDead: false,
+    botIndex: 7,
+    team: 'ORANGE',
+    x: 500,
+    y: 700,
+    w: 24,
+    h: 54,
+    jetFuel: NaN,
+    jetMax: 144,
+    _brain: {
+      state: 'PATROL',
+      navActive: false,
+      navMode: 1,
+      navPathLen: 0
+    }
+  }
+];
+const edgeMock = createMockCtx();
+drawBotNavDebugOverlay(edgeMock.ctx, edgeBots, camera);
+assert.equal(edgeMock.shadowBlurWrites, 0, 'Overlay must never use shadowBlur (edge check)');
+assert.equal(edgeMock.nanArgs, 0, 'Overlay must never pass NaN to Canvas2D (edge check)');
+const expectedEdge = dropFrom >= 0 ? 'DROP' : 'WALK';
+assert.ok(
+  edgeMock.texts[0].includes(`B6/C [CHASE] wp 2/2 ${expectedEdge} F:100%`),
+  `Unexpected B6 label (expected ${expectedEdge} and clamped F:100%): ${edgeMock.texts[0]}`
+);
+assert.ok(
+  edgeMock.texts[1].includes('B7/O [PATROL] wp 1/2 WALK F:0%'),
+  `Unexpected B7 label (expected WALK and clamped F:0%): ${edgeMock.texts[1]}`
+);
+assert.ok(
+  edgeMock.texts[2].includes('B8/O [PATROL] wp - - F:-'),
+  `Unexpected B8 label (expected NaN fuel -> F:-): ${edgeMock.texts[2]}`
+);
+const b7FillOp = edgeMock.ops.find((o) => o[0] === 'fillText' && o[1] === edgeMock.texts[1]);
+assert.equal(b7FillOp && b7FillOp[2], '#f87171', 'Low fuel (0%) must highlight label text in red');
 
 // 3. Disable back to OFF -> 0 ops again
 setBotNavOverlayEnabled(false);

@@ -6,6 +6,7 @@
 // =========================================================================
 
 import { getCachedArenaNavGraph, NAV_MODE } from '../botNavRunner.js';
+import { NAV_EDGE_TYPE, NAV_EDGE_TYPE_NAMES } from '../botNavGraph.js';
 
 const STORAGE_KEY = 'madops_dev_bot_nav_overlay';
 
@@ -14,6 +15,17 @@ const TEAM_COLORS = {
   ORANGE: '#fb923c',
   DEFAULT: '#a78bfa'
 };
+
+const EDGE_COLORS = [
+  '#e2e8f0', // 0: WALK
+  '#f59e0b', // 1: DROP
+  '#34d399', // 2: JUMP
+  '#22d3ee'  // 3: FLY
+];
+
+const DEFAULT_JET_MAX = 144;
+const LOW_FUEL_RED_PCT = 20;
+const LOW_FUEL_AMBER_PCT = 40;
 
 const BOT_PALETTE = [
   '#38bdf8',
@@ -98,7 +110,59 @@ function getTeamTag(bot) {
   return '';
 }
 
-function buildStatusLabel(bot, index, brain, pathLen, pathCursor) {
+function findEdgeTypeInGraph(graph, fromNode, toNode) {
+  if (!graph || !graph.edgeOffset || !graph.edgeTo || !graph.edgeType) return -1;
+  const nodeCount = graph.nodeCount | 0;
+  if (fromNode < 0 || fromNode >= nodeCount || toNode < 0 || toNode >= nodeCount) return -1;
+  const start = graph.edgeOffset[fromNode] | 0;
+  const end = graph.edgeOffset[fromNode + 1] | 0;
+  const edgeTo = graph.edgeTo;
+  const edgeType = graph.edgeType;
+  for (let e = start; e < end; e++) {
+    if ((edgeTo[e] | 0) === toNode) {
+      return edgeType[e] | 0;
+    }
+  }
+  return -1;
+}
+
+function resolveActiveEdgeType(graph, brain, pathNodes, pathLen, pathCursor) {
+  if (!brain) return -1;
+  if (brain.navActive && isFiniteNum(brain.navEdgeType)) {
+    const t = brain.navEdgeType | 0;
+    if (t >= 0 && t < NAV_EDGE_TYPE_NAMES.length) return t;
+  }
+  if (graph && pathNodes && pathLen > 0) {
+    const cursor = Math.max(0, Math.min(pathLen - 1, pathCursor | 0));
+    if (cursor > 0) {
+      const found = findEdgeTypeInGraph(graph, pathNodes[cursor - 1] | 0, pathNodes[cursor] | 0);
+      if (found >= 0 && found < NAV_EDGE_TYPE_NAMES.length) return found;
+    }
+    return NAV_EDGE_TYPE.WALK;
+  }
+  return -1;
+}
+
+function computeFuelPct(bot) {
+  if (!bot || !isFiniteNum(bot.jetFuel)) return -1;
+  const maxFuel = (isFiniteNum(bot.jetMax) && bot.jetMax > 0) ? bot.jetMax : DEFAULT_JET_MAX;
+  const ratio = bot.jetFuel / maxFuel;
+  if (!isFiniteNum(ratio)) return -1;
+  const clamped = ratio < 0 ? 0 : (ratio > 1 ? 1 : ratio);
+  return Math.round(clamped * 100);
+}
+
+function getLabelTextColor(brain, fuelPct) {
+  if (brain && (brain.navFuelRest || (fuelPct >= 0 && fuelPct < LOW_FUEL_RED_PCT))) {
+    return '#f87171';
+  }
+  if (fuelPct >= 0 && fuelPct < LOW_FUEL_AMBER_PCT) {
+    return '#fbbf24';
+  }
+  return '#f8fafc';
+}
+
+function buildStatusLabel(bot, index, brain, pathLen, pathCursor, edgeType, fuelPct) {
   const idStr = getBotLabelId(bot, index);
   const teamTag = getTeamTag(bot);
   const header = teamTag ? `${idStr}/${teamTag}` : idStr;
@@ -117,6 +181,17 @@ function buildStatusLabel(bot, index, brain, pathLen, pathCursor) {
     text += ` wp ${shownCursor}/${pathLen}`;
   } else {
     text += ' wp -';
+  }
+
+  const edgeLabel = (edgeType >= 0 && edgeType < NAV_EDGE_TYPE_NAMES.length)
+    ? NAV_EDGE_TYPE_NAMES[edgeType]
+    : '-';
+  text += ` ${edgeLabel}`;
+
+  if (fuelPct >= 0) {
+    text += ` F:${fuelPct}%`;
+  } else {
+    text += ' F:-';
   }
 
   const stuckFrames = brain.navWaypointStuckFrames || 0;
@@ -181,6 +256,8 @@ export function drawBotNavDebugOverlay(ctx, bots, camera) {
     const rawLen = brain ? (brain.navPathLen | 0) : 0;
     const pathLen = (pathNodes && rawLen > 0) ? Math.min(rawLen, pathNodes.length) : 0;
     const pathCursor = brain ? (brain.navPathCursor | 0) : 0;
+    const activeEdgeType = resolveActiveEdgeType(hasGraph ? graph : null, brain, pathNodes, pathLen, pathCursor);
+    const fuelPct = brain ? computeFuelPct(b) : -1;
 
     // 1. Active NavGraph A* polyline + node dots
     if (hasGraph && pathLen > 0) {
@@ -241,8 +318,10 @@ export function drawBotNavDebugOverlay(ctx, bots, camera) {
       const cross = 4.5 * lineScale;
 
       ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6 * lineScale;
+      ctx.strokeStyle = (activeEdgeType >= 0 && activeEdgeType < EDGE_COLORS.length)
+        ? EDGE_COLORS[activeEdgeType]
+        : '#ffffff';
+      ctx.lineWidth = 1.9 * lineScale;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(wpX, wpY);
@@ -260,7 +339,7 @@ export function drawBotNavDebugOverlay(ctx, bots, camera) {
     }
 
     // 3. Compact status label above bot head
-    const label = buildStatusLabel(b, i, brain, pathLen, pathCursor);
+    const label = buildStatusLabel(b, i, brain, pathLen, pathCursor, activeEdgeType, fuelPct);
     const labelX = cx;
     const labelY = by - 26;
     const estWidth = Math.max(60, label.length * 6.8 + 10);
@@ -275,7 +354,7 @@ export function drawBotNavDebugOverlay(ctx, bots, camera) {
     ctx.lineWidth = 1.0 * lineScale;
     ctx.strokeRect(labelX - estWidth * 0.5, labelY - boxH * 0.5, estWidth, boxH);
 
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = getLabelTextColor(brain, fuelPct);
     ctx.fillText(label, labelX, labelY);
   }
 
