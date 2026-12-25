@@ -602,12 +602,80 @@ export function groundEntityAtSafeSpawn(entity, candidateSpawn, activeArena, pla
   return applyGroundedPose(entity, fbX, fbY, null, candidateSpawn?.facing || 1, arenaKey, activeArena, groundY);
 }
 
+const ARENA2_MIN_START_DIST = 500;
+
+function getMinDistToPositions(sp, usedPositions) {
+  if (!usedPositions || usedPositions.length === 0) return Infinity;
+  let minD = Infinity;
+  for (let i = 0; i < usedPositions.length; i++) {
+    const u = usedPositions[i];
+    const d = Math.hypot((sp.x || 0) - u.x, (sp.y || 0) - u.y);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+/**
+ * Wybiera unikalny punkt spawnu dla Areny 2 metoda farthest-first z preferencja
+ * strony druzyny w TDM (CYAN: zachod, ORANGE: wschod) oraz twardym min. odstepem.
+ */
+function pickArena2SpreadSpawnIndex(spawns, usedIndices, usedPositions, options = {}) {
+  const { preferSide = null, minDistTarget = ARENA2_MIN_START_DIST, midX = 2000 } = options;
+  if (!Array.isArray(spawns) || spawns.length === 0) return -1;
+
+  const pickBest = (requireUnused, requireSide, requireMinDist) => {
+    let bestIdx = -1;
+    let bestMinDist = -1;
+    for (let i = 0; i < spawns.length; i++) {
+      if (requireUnused && usedIndices.has(i)) continue;
+      const sp = spawns[i];
+      if (!sp || typeof sp.x !== 'number' || typeof sp.y !== 'number') continue;
+      if (requireSide !== null) {
+        const isLeft = sp.x < midX;
+        if (requireSide === 'LEFT' && !isLeft) continue;
+        if (requireSide === 'RIGHT' && isLeft) continue;
+      }
+      const d = getMinDistToPositions(sp, usedPositions);
+      if (requireMinDist && d < minDistTarget) continue;
+      if (d > bestMinDist) {
+        bestMinDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  };
+
+  let idx = -1;
+  if (preferSide) {
+    idx = pickBest(true, preferSide, true);
+    if (idx !== -1) return idx;
+  }
+  idx = pickBest(true, null, true);
+  if (idx !== -1) return idx;
+  if (preferSide) {
+    idx = pickBest(true, preferSide, false);
+    if (idx !== -1) return idx;
+  }
+  idx = pickBest(true, null, false);
+  if (idx !== -1) return idx;
+  return pickBest(false, null, false);
+}
+
+function orderSpawnsFarthestFirst(spawns, usedPositions) {
+  if (!Array.isArray(spawns) || spawns.length === 0) return [];
+  if (!usedPositions || usedPositions.length === 0) return spawns;
+  return [...spawns].sort((a, b) => getMinDistToPositions(b, usedPositions) - getMinDistToPositions(a, usedPositions));
+}
+
 /**
  * Rozmieszcza i uziemia gracza oraz wszystkie aktywne boty na starcie/resecie meczu.
  */
 export function groundMatchCombatants(activeArena, playerObj = null, activeBots = [], platforms = [], customObstacles = [], groundY = 1000, isClientFn = null, isFFA = false) {
   const arenaKey = normalizeSpawnArenaKeyBase(activeArena);
   const spawns = Array.isArray(activeArena?.spawns) ? activeArena.spawns : [];
+  const arena2MidX = (activeArena?.width || 4000) * 0.5;
+  const arena2UsedIndices = new Set();
+  const arena2UsedPositions = [];
 
   if (playerObj) {
     const isClient = typeof isClientFn === 'function' ? !!isClientFn(playerObj) : false;
@@ -615,12 +683,36 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
     if (arenaKey === 'ARENA_1') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 0) : (isClient ? 1 : 0);
     else if (arenaKey === 'ARENA_5') pIdx = isClient ? 2 : 0;
     else if (arenaKey === 'ARENA_4') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 1) : (isClient ? 2 : 0);
+    else if (arenaKey === 'ARENA_2' && spawns.length >= 2) {
+      if (isClient) {
+        let bestFarIdx = 1;
+        let bestFarDist = -1;
+        const p0 = spawns[0];
+        for (let i = 1; i < spawns.length; i++) {
+          const d = Math.hypot((spawns[i].x || 0) - (p0.x || 0), (spawns[i].y || 0) - (p0.y || 0));
+          if (d > bestFarDist) {
+            bestFarDist = d;
+            bestFarIdx = i;
+          }
+        }
+        pIdx = bestFarIdx;
+      } else {
+        pIdx = 0;
+      }
+    }
     const preferred = spawns[pIdx] || spawns[0] || { x: isClient ? 1200 : 400, y: groundY - (playerObj.h || 70), facing: isClient ? -1 : 1 };
+    const fallbackOrder = (arenaKey === 'ARENA_2' && spawns.length > 0)
+      ? orderSpawnsFarthestFirst(spawns, [preferred])
+      : spawns;
     groundEntityAtSafeSpawn(playerObj, {
       ...preferred,
       facing: preferred.facing !== undefined ? preferred.facing : (isClient ? -1 : 1)
-    }, activeArena, platforms, customObstacles, groundY, spawns);
+    }, activeArena, platforms, customObstacles, groundY, fallbackOrder);
     playerObj.isIntro = false;
+    if (arenaKey === 'ARENA_2') {
+      if (spawns[pIdx]) arena2UsedIndices.add(pIdx);
+      arena2UsedPositions.push({ x: playerObj.x, y: playerObj.y });
+    }
   }
 
   const botList = Array.isArray(activeBots) ? activeBots : [];
@@ -634,6 +726,7 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
     const isCyan = (b.team === 'CYAN');
     const stepShift = (Math.floor(idx / 2) + 1) * 55;
     let cand = null;
+    let fallbackPool = spawns;
 
     if (arenaKey === 'ARENA_1') {
       if (isFFA && spawns.length > 0) {
@@ -669,15 +762,26 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
         cand = { x: base.x + (isCyan ? -stepShift : stepShift), y: base.y, facing: isCyan ? 1 : -1 };
       }
     } else {
-      if (isFFA && spawns.length > 2) {
-        const s = spawns[((idx + 1) % (spawns.length - 1)) + 1] || spawns[1];
-        cand = { x: s.x, y: s.y, facing: s.facing || (s.x < 2000 ? 1 : -1) };
+      if (spawns.length >= 2) {
+        const preferSide = isFFA ? null : (isCyan ? 'LEFT' : 'RIGHT');
+        const chosenIdx = pickArena2SpreadSpawnIndex(spawns, arena2UsedIndices, arena2UsedPositions, {
+          preferSide,
+          minDistTarget: ARENA2_MIN_START_DIST,
+          midX: arena2MidX
+        });
+        const s = (chosenIdx >= 0 ? spawns[chosenIdx] : null) || spawns[idx % spawns.length];
+        if (chosenIdx >= 0) arena2UsedIndices.add(chosenIdx);
+        cand = { x: s.x, y: s.y, facing: s.facing !== undefined ? s.facing : (s.x < arena2MidX ? 1 : -1) };
+        fallbackPool = orderSpawnsFarthestFirst(spawns, arena2UsedPositions);
       } else {
-        const base = isCyan ? (spawns[0] || { x: 320, y: 828, facing: 1 }) : (spawns[1] || { x: 3654, y: 928, facing: -1 });
+        const base = isCyan ? (spawns[0] || { x: 260, y: 168, facing: 1 }) : (spawns[1] || { x: 3640, y: 2255, facing: -1 });
         cand = { x: base.x + (isCyan ? stepShift : -stepShift), y: base.y, facing: isCyan ? 1 : -1 };
       }
     }
 
-    groundEntityAtSafeSpawn(b, cand, activeArena, platforms, customObstacles, groundY, spawns);
+    groundEntityAtSafeSpawn(b, cand, activeArena, platforms, customObstacles, groundY, fallbackPool);
+    if (arenaKey === 'ARENA_2') {
+      arena2UsedPositions.push({ x: b.x, y: b.y });
+    }
   }
 }

@@ -63,7 +63,10 @@ const {
   updateFlamethrower,
   hasFireHazardInBox
 } = await import('../js/weapons/flamethrower.js');
-const { switchArena, getActiveArena, customObstacles } = await import('../js/obstacles.js');
+const { switchArena, getActiveArena, ARENA_PLATFORMS, customObstacles } = await import('../js/obstacles.js');
+const { groundMatchCombatants } = await import('../js/player/spawnGrounder.js');
+const { createBotInstance } = await import('../js/bot.js');
+const { deathmatchConfig, deathmatchState } = await import('../js/deathmatch/state.js');
 const { groundSegments } = await import('../js/world.js');
 const { ACID_SURGE_SYSTEM } = await import('../js/arenas/arena2/state.js');
 const { carveTerrainCrater, ARENA_3_BRIDGE_BLOCKS, getRiverbankGroundY } = await import('../js/arenas/arena3/state.js');
@@ -313,6 +316,95 @@ console.log('--- TEST 7: Arena 5 - unikanie suwnicy (crane WARNING/FALLING) oraz
   assert.ok(chosenA5.x + 26 < 200 - 15 || chosenA5.x > 400 + 15, 'Wybrany spawn A5 nie moze znajdowac sie pod suwnica');
   assert.strictEqual(isSpawnPointSafe(chosenA5, activeArena, p, groundY), true, 'Wybrany spawn A5 musi byc w pelni bezpieczny');
   console.log('PASS: Respawn A5 omija opadajaca suwnice oraz utylizator.');
+}
+
+console.log('--- TEST 8: Arena 2 - rozsuniety start 1 gracz + 5 botow (TDM, FFA, MP client, 0 kolizji i <= 1 bot w kadrze) ---');
+{
+  clearFlamethrowerState();
+  resetHazardsState();
+  customObstacles.length = 0;
+
+  const prevMode = deathmatchConfig.mode;
+  const scenarios = [
+    { name: 'TDM (SP/Host)', mode: 'TDM', playerTeam: 'CYAN', isClient: false },
+    { name: 'TDM (MP Client)', mode: 'TDM', playerTeam: 'ORANGE', isClient: true },
+    { name: 'FFA', mode: 'FFA', playerTeam: 'FFA_PLAYER', isClient: false }
+  ];
+
+  const MIN_PAIR_DIST = 450;
+  for (const sc of scenarios) {
+    deathmatchConfig.mode = sc.mode;
+    deathmatchState.mode = sc.mode;
+    const p = createPlayerInstance({ isBot: false, team: sc.playerTeam });
+    const bots = [0, 1, 2, 3, 4].map(i => createBotInstance(i, true));
+
+    switchArena('ARENA_2', p, bots);
+    const activeArena = getActiveArena();
+    const isFFA = sc.mode === 'FFA';
+    groundMatchCombatants(activeArena, p, bots, ARENA_PLATFORMS, customObstacles, 1350, () => sc.isClient, isFFA);
+
+    const all = [p, ...bots];
+    assert.strictEqual(all.length, 6, `${sc.name}: powinno byc 6 uczestnikow`);
+
+    // 1. Bezpieczenstwo, brak kolizji z solid/custom_arc_*, stabilne podloze, brak NaN
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i];
+      assert.ok(Number.isFinite(c.x) && Number.isFinite(c.y), `${sc.name}: uczestnik #${i} ma nieprawidlowe wspolrzedne`);
+      assert.strictEqual(c.onGround, true, `${sc.name}: uczestnik #${i} musi stac na stabilnym podlozu`);
+      assert.strictEqual(c.vy, 0, `${sc.name}: uczestnik #${i} musi miec vy=0 na starcie`);
+      const safety = evaluateSpawnSafety({ x: c.x, y: c.y, facing: c.facing }, activeArena, c, 2400);
+      assert.strictEqual(safety.safe, true, `${sc.name}: uczestnik #${i} (${c.x}, ${c.y}) musi przejsc walidacje bezpieczenstwa`);
+      assert.strictEqual(safety.lethalSafe, true, `${sc.name}: uczestnik #${i} nie moze byc w strefie smiertelnej`);
+    }
+
+    // 2. Minimalny dystans pomiedzy dowolna para startujacych >= MIN_PAIR_DIST
+    let measuredMinDist = Infinity;
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const d = Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y);
+        if (d < measuredMinDist) measuredMinDist = d;
+        assert.ok(
+          d >= MIN_PAIR_DIST,
+          `${sc.name}: para (#${i}, #${j}) zbyt blisko siebie (${Math.round(d)} px < ${MIN_PAIR_DIST} px)`
+        );
+      }
+    }
+
+    // 3. W startowym kadrze gracza (|dx| <= 650 && |dy| <= 350) co najwyzej 1 bot
+    let botsInFrame = 0;
+    for (const b of bots) {
+      if (Math.abs(b.x - p.x) <= 650 && Math.abs(b.y - p.y) <= 350) {
+        botsInFrame++;
+      }
+    }
+    assert.ok(botsInFrame <= 1, `${sc.name}: w startowym kadrze gracza nie moze byc wiecej niz 1 bot (jest ${botsInFrame})`);
+    console.log(`PASS: ${sc.name} -> minDist=${Math.round(measuredMinDist)}px, botsInFrame=${botsInFrame}`);
+  }
+
+  // 4. Test z przesunieciem startu gracza na kazdy z 8 punktow spawnu (najblizsza imitacja losowego startu)
+  const a2 = getActiveArena();
+  for (let startIdx = 0; startIdx < a2.spawns.length; startIdx++) {
+    const rotated = [...a2.spawns.slice(startIdx), ...a2.spawns.slice(0, startIdx)];
+    const arenaVariant = { ...a2, spawns: rotated };
+    const p = createPlayerInstance({ isBot: false, team: 'FFA_PLAYER' });
+    const bots = [0, 1, 2, 3, 4].map(i => createBotInstance(i, true));
+    bots.forEach((b, i) => { b.team = `FFA_BOT_${i + 1}`; });
+
+    groundMatchCombatants(arenaVariant, p, bots, ARENA_PLATFORMS, customObstacles, 1350, null, true);
+    const all = [p, ...bots];
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const d = Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y);
+        assert.ok(d >= MIN_PAIR_DIST, `Rotacja #${startIdx}: para (${i}, ${j}) zbyt blisko (${Math.round(d)} px)`);
+      }
+    }
+    const inFrame = bots.filter(b => Math.abs(b.x - p.x) <= 650 && Math.abs(b.y - p.y) <= 350).length;
+    assert.ok(inFrame <= 1, `Rotacja #${startIdx}: za duzo botow w kadrze (${inFrame})`);
+  }
+
+  deathmatchConfig.mode = prevMode;
+  deathmatchState.mode = prevMode;
+  console.log('PASS: Startowe spawny Areny 2 (wszystkie tryby i 8 rotacji) sa szeroko rozdzielone i bezpieczne.');
 }
 
 console.log('\n[SUKCES] Wszystkie testy bezpieczenstwa respawnu i gaszenia ognia zaliczone!');
