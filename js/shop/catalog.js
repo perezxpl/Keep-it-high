@@ -147,10 +147,10 @@ export const SHOP_CATALOG = Object.freeze([
     pricePln: 19.99,
     currency: 'PLN',
     badgeText: 'LEGENDARNY',
-    description: 'Cel rozpada się na grube pikselowe kostki odbijające się od podłoża w rytmie retro 8-bit.',
-    accentColor: '#22c55e',
-    secondaryColor: '#38bdf8',
-    spotlightColor: 'rgba(34, 197, 94, 0.28)',
+    description: 'Cel rozpada się na gęstą chmurę ostrych pikseli pancerza i krwi odbijających się od podłoża.',
+    accentColor: '#dc2626',
+    secondaryColor: '#94a3b8',
+    spotlightColor: 'rgba(185, 28, 28, 0.24)',
     iconType: 'killfx_8bit'
   }),
   Object.freeze({

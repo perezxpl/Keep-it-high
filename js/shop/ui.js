@@ -115,24 +115,41 @@ const COSTUME_SVG_ICONS = Object.freeze({
   </svg>`,
 
   killfx_8bit: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <g stroke="#0A0D12" stroke-width="2.4" stroke-linejoin="miter">
-      <rect x="44" y="44" width="18" height="18" fill="#22C55E"/>
-      <rect x="64" y="44" width="18" height="18" fill="#FFFFFF"/>
-      <rect x="44" y="64" width="18" height="18" fill="#38BDF8"/>
-      <rect x="64" y="64" width="18" height="18" fill="#FF8A00"/>
-      <rect x="24" y="34" width="14" height="14" fill="#38BDF8"/>
-      <rect x="88" y="30" width="14" height="14" fill="#FF8A00"/>
-      <rect x="54" y="22" width="14" height="14" fill="#22C55E"/>
-      <rect x="18" y="62" width="14" height="14" fill="#1E293B"/>
-      <rect x="94" y="60" width="14" height="14" fill="#22C55E"/>
-      <rect x="28" y="88" width="14" height="14" fill="#FF8A00"/>
-      <rect x="84" y="86" width="14" height="14" fill="#38BDF8"/>
-      <rect x="56" y="92" width="14" height="14" fill="#FFFFFF"/>
-      <rect x="14" y="18" width="10" height="10" fill="#FFFFFF"/>
-      <rect x="104" y="18" width="10" height="10" fill="#38BDF8"/>
-      <rect x="104" y="98" width="10" height="10" fill="#1E293B"/>
-      <rect x="14" y="102" width="10" height="10" fill="#22C55E"/>
-      <rect x="58" y="58" width="12" height="12" fill="#FFF5C4"/>
+    <g stroke="#0A0D12" stroke-width="1.8" stroke-linejoin="miter">
+      <rect x="54" y="16" width="10" height="10" fill="#262F3F"/>
+      <rect x="64" y="16" width="10" height="10" fill="#475569"/>
+      <rect x="52" y="26" width="10" height="10" fill="#12161E"/>
+      <rect x="62" y="26" width="10" height="10" fill="#DC2626"/>
+      <rect x="74" y="22" width="8" height="8" fill="#B91C1C"/>
+      <rect x="40" y="20" width="7" height="7" fill="#7F1D1D"/>
+      <rect x="44" y="40" width="10" height="10" fill="#12161E"/>
+      <rect x="54" y="40" width="10" height="10" fill="#262F3F"/>
+      <rect x="64" y="40" width="10" height="10" fill="#B91C1C"/>
+      <rect x="74" y="40" width="10" height="10" fill="#475569"/>
+      <rect x="46" y="50" width="10" height="10" fill="#262F3F"/>
+      <rect x="56" y="50" width="10" height="10" fill="#DC2626"/>
+      <rect x="66" y="50" width="10" height="10" fill="#7F1D1D"/>
+      <rect x="76" y="50" width="10" height="10" fill="#CBD5E1"/>
+      <rect x="48" y="60" width="10" height="10" fill="#12161E"/>
+      <rect x="58" y="60" width="10" height="10" fill="#B91C1C"/>
+      <rect x="68" y="60" width="10" height="10" fill="#262F3F"/>
+      <rect x="48" y="72" width="10" height="10" fill="#262F3F"/>
+      <rect x="68" y="72" width="10" height="10" fill="#12161E"/>
+      <rect x="46" y="84" width="10" height="10" fill="#12161E"/>
+      <rect x="70" y="84" width="10" height="10" fill="#262F3F"/>
+      <rect x="44" y="96" width="9" height="9" fill="#475569"/>
+      <rect x="72" y="96" width="9" height="9" fill="#12161E"/>
+      <rect x="26" y="38" width="8" height="8" fill="#475569"/>
+      <rect x="92" y="34" width="8" height="8" fill="#DC2626"/>
+      <rect x="22" y="56" width="9" height="9" fill="#7F1D1D"/>
+      <rect x="96" y="54" width="9" height="9" fill="#262F3F"/>
+      <rect x="30" y="74" width="8" height="8" fill="#CBD5E1"/>
+      <rect x="90" y="72" width="8" height="8" fill="#B91C1C"/>
+      <rect x="18" y="90" width="7" height="7" fill="#262F3F"/>
+      <rect x="102" y="88" width="7" height="7" fill="#7F1D1D"/>
+      <rect x="32" y="106" width="7" height="7" fill="#12161E"/>
+      <rect x="86" y="106" width="7" height="7" fill="#475569"/>
+      <rect x="58" y="104" width="8" height="8" fill="#B91C1C"/>
     </g>
   </svg>`,
 

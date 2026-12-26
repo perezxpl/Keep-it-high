@@ -68,73 +68,49 @@ function createStage(ctx, destNode, pan) {
 }
 
 function play8BitSynth(ctx, out, now, gain, isHeadshot) {
-  // 1. Schodkowe zejscie fali prostokatnej (540 Hz -> 400 Hz -> 270 Hz -> 140 Hz, ~220 ms)
+  // 1. Niski, miesisty cyfrowy spadek fali prostokatnej (260 -> 140 -> 75 Hz, ~160 ms)
   const osc = ctx.createOscillator();
   const oscG = ctx.createGain();
   osc.type = 'square';
-  osc.frequency.setValueAtTime(540, now);
-  osc.frequency.setValueAtTime(400, now + 0.052);
-  osc.frequency.setValueAtTime(270, now + 0.106);
-  osc.frequency.setValueAtTime(140, now + 0.162);
+  osc.frequency.setValueAtTime(260, now);
+  osc.frequency.setValueAtTime(140, now + 0.048);
+  osc.frequency.setValueAtTime(75, now + 0.102);
 
+  const toneGain = gain * (isHeadshot ? 0.38 : 0.32);
   oscG.gain.setValueAtTime(0.0001, now);
-  oscG.gain.linearRampToValueAtTime(gain * 0.52, now + 0.006);
-  oscG.gain.setValueAtTime(gain * 0.46, now + 0.175);
-  oscG.gain.exponentialRampToValueAtTime(0.0001, now + 0.228);
+  oscG.gain.linearRampToValueAtTime(toneGain, now + 0.005);
+  oscG.gain.setValueAtTime(toneGain * 0.82, now + 0.108);
+  oscG.gain.exponentialRampToValueAtTime(0.0001, now + 0.162);
 
   const lpf = ctx.createBiquadFilter();
   lpf.type = 'lowpass';
-  lpf.frequency.setValueAtTime(3400, now);
+  lpf.frequency.setValueAtTime(1750, now);
 
   osc.connect(lpf);
   lpf.connect(oscG);
   oscG.connect(out);
   osc.start(now);
-  osc.stop(now + 0.235);
+  osc.stop(now + 0.168);
 
-  // 2. Krotki, ostry trzask szumu 8-bit na starcie rozpadu
+  // 2. Krotki przefiltrowany cyfrowy trzask / rozbicie pikseli (~95 ms)
   const noise = ctx.createBufferSource();
   noise.buffer = getSharedNoiseBuffer(ctx);
   const flt = ctx.createBiquadFilter();
   flt.type = 'bandpass';
-  flt.Q.setValueAtTime(1.8, now);
-  flt.frequency.setValueAtTime(2400, now);
+  flt.Q.setValueAtTime(1.6, now);
+  flt.frequency.setValueAtTime(isHeadshot ? 1750 : 1450, now);
+  flt.frequency.exponentialRampToValueAtTime(620, now + 0.09);
 
   const nG = ctx.createGain();
   nG.gain.setValueAtTime(0.0001, now);
-  nG.gain.linearRampToValueAtTime(gain * 0.62, now + 0.004);
-  nG.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
+  nG.gain.linearRampToValueAtTime(gain * (isHeadshot ? 0.62 : 0.50), now + 0.004);
+  nG.gain.exponentialRampToValueAtTime(0.0001, now + 0.098);
 
   noise.connect(flt);
   flt.connect(nG);
   nG.connect(out);
-  noise.start(now, 0.02, 0.075);
-  noise.stop(now + 0.078);
-
-  // 3. Headshot: klasyczny 2-tonowy dzwiek monety (988 Hz -> 1318 Hz, ~140 ms)
-  if (isHeadshot) {
-    const coinStart = now + 0.075;
-    const coin = ctx.createOscillator();
-    const coinG = ctx.createGain();
-    coin.type = 'square';
-    coin.frequency.setValueAtTime(988, coinStart);
-    coin.frequency.setValueAtTime(1318, coinStart + 0.055);
-
-    coinG.gain.setValueAtTime(0.0001, coinStart);
-    coinG.gain.linearRampToValueAtTime(gain * 0.42, coinStart + 0.006);
-    coinG.gain.setValueAtTime(gain * 0.36, coinStart + 0.095);
-    coinG.gain.exponentialRampToValueAtTime(0.0001, coinStart + 0.145);
-
-    const coinLpf = ctx.createBiquadFilter();
-    coinLpf.type = 'lowpass';
-    coinLpf.frequency.setValueAtTime(4200, coinStart);
-
-    coin.connect(coinLpf);
-    coinLpf.connect(coinG);
-    coinG.connect(out);
-    coin.start(coinStart);
-    coin.stop(coinStart + 0.155);
-  }
+  noise.start(now, 0.02, 0.11);
+  noise.stop(now + 0.115);
 }
 
 function playCardsSynth(ctx, out, now, gain, isHeadshot) {
