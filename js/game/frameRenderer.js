@@ -139,16 +139,15 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
     const worldWidth = worldRight - worldLeft;
 
     const isArena5Active = (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
-    const isArena4Active = (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'USS_TITAN' || activeArenaId === 'TITAN' || activeArenaId === 'LOTNISKOWIEC' || activeArenaId === 'ARMORED_TRAIN');
     const isArena2Active = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
     const isArena3Active = (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
     const isArena1Active = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
     const effectiveDrawGroundY = isArena5Active
       ? ((typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') ? window.arena5State.currentFloorY : 1200)
-      : (isArena1Active ? 3960 : (isArena2Active ? 1600 : (isArena3Active ? 1200 : (isArena4Active ? 1200 : GROUND_Y))));
+      : (isArena1Active ? 3960 : (isArena2Active ? 1600 : (isArena3Active ? 1200 : GROUND_Y)));
 
     beginSection('fx_obstacles');
-    if (!isArena1Active && !isArena2Active && !isArena3Active && !isArena4Active && !isArena5Active) {
+    if (!isArena1Active && !isArena2Active && !isArena3Active && !isArena5Active) {
       drawGround(ctx, worldLeft, worldWidth);
     }
     drawDistanceMarkers(ctx, worldLeft, worldRight);

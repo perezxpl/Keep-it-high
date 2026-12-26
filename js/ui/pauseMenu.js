@@ -504,9 +504,8 @@ export function mountSettingsIntoPause(ui = pauseMenuState._uiRef) {
   if (ui) {
     syncFormControls(ui);
   }
-  // Ustawiamy zakladke dzwieku jesli wczesniej otwarta byla przedmeczowa zakladka rozgrywki
-  const gameplayPane = document.getElementById('tab-gameplay');
-  if (gameplayPane && gameplayPane.classList.contains('active')) {
+  const activeTabBtn = settingsBox.querySelector('.settings-tab-btn.active');
+  if (!activeTabBtn) {
     switchSettingsTab('audio');
   }
 }

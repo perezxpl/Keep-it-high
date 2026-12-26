@@ -186,9 +186,6 @@ export function handleNetworkData(data, senderPeerId = null) {
       if (data.a3State && typeof window !== 'undefined' && typeof window.applyArena3StateSnapshot === 'function') {
         window.applyArena3StateSnapshot(data.a3State);
       }
-      if (data.a4State && typeof window !== 'undefined' && typeof window.applyArena4StateSnapshot === 'function') {
-        window.applyArena4StateSnapshot(data.a4State);
-      }
       if (data.a5Grid && typeof window !== 'undefined' && typeof window.applyArena5GridSnapshot === 'function') {
         window.applyArena5GridSnapshot(data.a5Grid);
       }
@@ -927,30 +924,6 @@ export function handleNetworkData(data, senderPeerId = null) {
     case 'a5_grid_sync': {
       if (typeof window !== 'undefined' && typeof window.applyArena5GridSnapshot === 'function') {
         window.applyArena5GridSnapshot(data.snapshot);
-      }
-      break;
-    }
-
-    case 'a4_geyser_sync': {
-      if (typeof window !== 'undefined' && window.arena4 && Array.isArray(window.arena4.geysers)) {
-        const g = window.arena4.geysers[data.geyserIdx];
-        if (g) {
-          g.state = data.state;
-          if (typeof data.timer === 'number') g.timer = data.timer;
-          if (data.state === 'ERUPTING') {
-            triggerScreenShake(2.5);
-            if (typeof window.arena4.spawnMagmaSplash === 'function') {
-              window.arena4.spawnMagmaSplash(g.x, g.y, 22, true);
-            }
-          }
-        }
-      }
-      break;
-    }
-
-    case 'a4_sync': {
-      if (typeof window !== 'undefined' && typeof window.applyArena4StateSnapshot === 'function') {
-        window.applyArena4StateSnapshot(data.snapshot);
       }
       break;
     }

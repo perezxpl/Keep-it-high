@@ -79,7 +79,6 @@ Arkusze ładowane kolejno w `index.html` przez `<link rel="stylesheet">` (bez `@
 - `js/arenas/arena1/` i `js/arenas/arena1.js` — Arena 1 (Gory Alleluja / Sektor 01: `layout.js`, `state.js`, `geometry.js`, `background.js`, `airship.js`, `vtolAirstrike.js`, `vtolDelivery.js`, `airshipCombat.js`, `renderer.js`).
 - `js/arenas/arena2/` — Arena 2 (Toksyczna Rafineria / Sektor X: `layout.js`, `state.js`, `renderer.js`, `sewerPipes.js`, `submergedSkeletons.js`).
 - `js/arenas/arena3/` — Arena 3 (Tajemnicza Dżungla): `layout.js`, `destructibles.js`, `state.js`, `backdrop.js`, `background.js`, `water.js`, `destruction.js`, `weatheredAssets.js`, `rubbleRenderer.js`, `terrainRenderer.js`, `towersRenderer.js`, `rampsRenderer.js`, `bridgeRenderer.js` i koordynator `renderer.js`.
-- `js/arenas/arena4/` i `js/arenas/arena4.js` — Arena 4 (Obsidian Caldera).
 - `js/arenas/arena5/` — Arena 5 (Prefabrykator Orbitalny / Sektor 05).
 
 ### Tryb Deathmatch (`js/deathmatch/`)
@@ -147,7 +146,7 @@ node scripts/ai-playtest.js --arena=arena-3 --duration=25
 npm run playtest:a5
 npm run playtest:a3
 ```
-Opcje CLI: `--arena=arena-5|arena-3|arena-4`, `--duration=25`, `--bots=5`, `--headless=true|false`, `--port=8000`.
+Opcje CLI: `--arena=arena-5|arena-3|arena-2|arena-1`, `--duration=25`, `--bots=5`, `--headless=true|false`, `--port=8000`.
 Watchdog monitoruje: `TELEPORT_ANOMALY`, `BLOCK_PENETRATION`, `FALLING_BLOCK_GLITCH`, `SURFACE_JITTER`, `BLOCK_STATE_DESYNC`, `FRAME_STUTTER` (> 28 ms) i zapisuje raport do `reports/latest-playtest.md` oraz `reports/latest-playtest.json`. Po zmianach w fizyce lub renderowaniu uruchom test i usuń wykryte anomalie przed zakończeniem zadania.
 
 ## 8. Build Produkcyjny (`esbuild`) i Bramka CI (`.github/workflows/static.yml`)

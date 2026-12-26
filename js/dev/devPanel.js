@@ -125,12 +125,6 @@ export function syncDevArenaButtonUI() {
     devArenaBtn.style.borderColor = '#eab308';
     devArenaBtn.style.color = '#fef08a';
     devArenaBtn.style.boxShadow = '0 0 12px rgba(234, 179, 8, 0.45)';
-  } else if (curId === 'arena-4' || curId === 'ARENA_4' || curId === 'ARMORED_TRAIN' || curId === 'SPACE_STATION' || curId === 'ARES') {
-    devArenaBtn.textContent = 'Arena: 4 (Ares)';
-    devArenaBtn.style.background = 'linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(14, 165, 233, 0.25))';
-    devArenaBtn.style.borderColor = '#38bdf8';
-    devArenaBtn.style.color = '#bae6fd';
-    devArenaBtn.style.boxShadow = '0 0 12px rgba(56, 189, 248, 0.45)';
   } else if (curId === 'arena-3' || curId === 'ARENA_3' || curId === 'ARENA_FOUNDRY') {
     devArenaBtn.textContent = 'Arena: 3 (Dżungla)';
     devArenaBtn.style.background = 'linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(16, 185, 129, 0.25))';
@@ -170,8 +164,6 @@ export const toggleArena = (e) => {
   } else if (curId === 'arena-2' || curId === 'ARENA_2' || curId === 'ARENA_2_PANDORA' || curId === 'ARENA_2_SECTOR_X') {
     nextArena = 'ARENA_3';
   } else if (curId === 'arena-3' || curId === 'ARENA_3' || curId === 'ARENA_FOUNDRY') {
-    nextArena = 'ARENA_4';
-  } else if (curId === 'arena-4' || curId === 'ARENA_4' || curId === 'ARMORED_TRAIN' || curId === 'SPACE_STATION' || curId === 'ARES') {
     nextArena = 'ARENA_5';
   } else {
     nextArena = 'ARENA_1';
@@ -194,8 +186,7 @@ export const toggleArena = (e) => {
   if (nextArena !== 'ARENA_5') {
     camera.targetX = player.x - (camera.viewWidth || (W / camera.zoom)) / 2;
     camera.x = camera.targetX;
-    const curVAnchor = (nextArena === 'ARENA_4' || nextArena === 'arena-4' || nextArena === 'SPACE_STATION' || nextArena === 'ARES') ? 0.60 : 0.72;
-    camera.targetY = player.y - (camera.viewHeight || (H / camera.zoom)) * curVAnchor;
+    camera.targetY = player.y - (camera.viewHeight || (H / camera.zoom)) * 0.72;
     camera.y = camera.targetY;
     clampCamera();
   }
@@ -370,9 +361,8 @@ export function initDevMainControls({ teleportToDistance, devSetClass }) {
     if (typeof uiManager !== 'undefined' && uiManager && !uiManager._isSwitchingArena) {
       if (typeof uiManager.updateMpArenaUI === 'function') uiManager.updateMpArenaUI(id);
       const norm = (id === 'ARENA_5' || id === 'arena-5' || id === 'PREFAB_TOWER') ? 'ARENA_5' :
-                   ((id === 'ARENA_4' || id === 'arena-4') ? 'ARENA_4' :
                    ((id === 'ARENA_3' || id === 'arena-3') ? 'ARENA_3' :
-                   ((id === 'ARENA_1' || id === 'arena-1' || id === 'HALLELUJAH' || id === 'HALLELUJAH_MOUNTAINS') ? 'ARENA_1' : 'ARENA_2')));
+                   ((id === 'ARENA_1' || id === 'arena-1' || id === 'HALLELUJAH' || id === 'HALLELUJAH_MOUNTAINS') ? 'ARENA_1' : 'ARENA_2'));
       const curSelected = uiManager.briefingArenas?.[uiManager.currentBriefingIndex]?.id;
       if (curSelected !== norm && typeof uiManager.updateArenaSelectUI === 'function') {
         uiManager.updateArenaSelectUI(id);

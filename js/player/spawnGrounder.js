@@ -198,7 +198,6 @@ export function normalizeSpawnArenaKeyBase(activeArena) {
   if (s.includes('ARENA_1') || s === 'ARENA-1' || s.includes('HALLELUJAH') || s.includes('ALLELUJA')) return 'ARENA_1';
   if (s.includes('ARENA_2') || s === 'ARENA-2' || s.includes('SECTOR_X') || s.includes('PANDORA')) return 'ARENA_2';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s.includes('JUNGLE') || s.includes('FOUNDRY')) return 'ARENA_3';
-  if (s.includes('ARENA_4') || s === 'ARENA-4' || s.includes('CALDERA') || s.includes('OBSIDIAN')) return 'ARENA_4';
   if (s.includes('ARENA_5') || s === 'ARENA-5' || s.includes('PREFAB') || s.includes('TOWER')) return 'ARENA_5';
   return 'ARENA_2';
 }
@@ -456,7 +455,6 @@ function getSafeSurfaceAtX(x, refFeetY, arenaKey, activeArena, platforms, ground
   if (bestTopY < Infinity) {
     if (arenaKey === 'ARENA_1' && bestTopY >= ((activeArena?.cloudFogY ?? 3680) - 60)) return null;
     if (arenaKey === 'ARENA_2' && bestTopY >= getAcidYForArena(activeArena) - 40) return null;
-    if (arenaKey === 'ARENA_4' && bestTopY >= ((activeArena?.deathY || 1400) - 80)) return null;
     return { surfaceY: bestTopY, platform: bestPlat };
   }
 
@@ -488,17 +486,6 @@ export function findGroundedSurfaceForCandidate(candX, refFeetY, entityW, entity
   if (arenaKey === 'ARENA_3') {
     const cx = candX + entityW * 0.5;
     if (cx >= 1560 && cx <= 2840 && surfaceY >= 1250) return null;
-  } else if (arenaKey === 'ARENA_4' && Array.isArray(activeArena?.geysers)) {
-    for (let i = 0; i < activeArena.geysers.length; i++) {
-      const g = activeArena.geysers[i];
-      if (!g) continue;
-      const imminent = (g.state === 'ERUPTING' || g.state === 'TELEGRAPH' || (g.state === 'DORMANT' && g.timer <= 1.2));
-      if (!imminent) continue;
-      const gxHalf = (g.width || 60) * 0.5 + 28;
-      if (candX + entityW >= g.x - gxHalf && candX <= g.x + gxHalf && surfaceY >= (g.y - (g.height || 450) - 30)) {
-        return null;
-      }
-    }
   } else if (arenaKey === 'ARENA_5') {
     const crane = arena5State.crane;
     if (crane && crane.shape && (crane.phase === 'WARNING' || crane.phase === 'FALLING')) {
@@ -682,7 +669,6 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
     let pIdx = isClient ? 1 : 0;
     if (arenaKey === 'ARENA_1') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 0) : (isClient ? 1 : 0);
     else if (arenaKey === 'ARENA_5') pIdx = isClient ? 2 : 0;
-    else if (arenaKey === 'ARENA_4') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 1) : (isClient ? 2 : 0);
     else if (arenaKey === 'ARENA_2' && spawns.length >= 2) {
       if (isClient) {
         let bestFarIdx = 1;
@@ -740,19 +726,6 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
     } else if (arenaKey === 'ARENA_5') {
       const base = spawns[(idx + 1) % Math.max(1, spawns.length)] || { x: 800, y: (arena5State.currentFloorY || BASE_FLOOR_Y) - (b.h || 70), facing: -1 };
       cand = { x: base.x + ((idx % 2 === 0 ? -1 : 1) * ((idx + 1) * 28)), y: base.y, facing: (idx % 2 === 0) ? -1 : 1 };
-    } else if (arenaKey === 'ARENA_4') {
-      if (spawns.length >= 4) {
-        const s = isFFA
-          ? spawns[(idx + 1) % spawns.length]
-          : (isCyan ? (idx % 2 === 0 ? spawns[0] : spawns[1]) : (idx % 2 === 0 ? spawns[3] : spawns[2]));
-        cand = { x: s.x + (idx % 2 === 0 ? 0 : 40), y: s.y, facing: isCyan ? 1 : -1 };
-      } else {
-        const s0 = spawns[0] || { x: 500, y: groundY - (b.h || 70) };
-        const s3 = spawns[3] || { x: 1650, y: groundY - (b.h || 70) };
-        cand = isCyan
-          ? { x: s0.x + stepShift, y: s0.y, facing: 1 }
-          : { x: s3.x - stepShift, y: s3.y, facing: -1 };
-      }
     } else if (arenaKey === 'ARENA_3') {
       if (isFFA && spawns.length > 2) {
         const s = spawns[((idx + 1) % (spawns.length - 1)) + 1] || spawns[1];

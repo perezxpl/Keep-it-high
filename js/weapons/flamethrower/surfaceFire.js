@@ -89,7 +89,6 @@ export class BurningFuelGlob {
     const isA1 = curArena?.id === 'arena-1';
     const isA2 = curArena?.id === 'arena-2';
     const isA3 = curArena?.id === 'arena-3';
-    const isA4 = curArena?.id === 'arena-4';
 
     if (isA1 && this.y >= (curArena?.abyssDeathY ?? 3960)) {
       this.dead = true;
@@ -112,10 +111,6 @@ export class BurningFuelGlob {
         this.dead = true;
         return false;
       }
-    }
-    if (isA4 && this.y >= 1380) {
-      this.dead = true;
-      return false;
     }
 
     // 2. Kolizje z przeszkodami i zniszczalnymi klockami
@@ -234,7 +229,7 @@ export class BurningFuelGlob {
           gNy = -1 / sLen;
           hit = { hit: true, x: this.x, y: groundSurfaceY, nx: gNx, ny: gNy };
         }
-      } else if (!isA1 && !isA2 && !isA4 && this.y >= groundY) {
+      } else if (!isA1 && !isA2 && this.y >= groundY) {
         hit = { hit: true, x: this.x, y: groundY, nx: 0, ny: -1 };
       }
     }
@@ -501,7 +496,6 @@ export class SurfaceFire {
       const isA1 = curArena?.id === 'arena-1';
       const isA2 = curArena?.id === 'arena-2';
       const isA3 = curArena?.id === 'arena-3';
-      const isA4 = curArena?.id === 'arena-4';
       const obs = customObs || obstacles;
       let hasSupport = false;
 
@@ -559,7 +553,7 @@ export class SurfaceFire {
           const terrY = getRiverbankGroundY(this.x);
           if (Math.abs(terrY - this.y) < 14) hasSupport = true;
         }
-        if (!hasSupport && !isA1 && !isA2 && !isA4 && Math.abs(this.y - groundY) < 14) {
+        if (!hasSupport && !isA1 && !isA2 && Math.abs(this.y - groundY) < 14) {
           hasSupport = true;
         }
         if (!hasSupport && Array.isArray(ARENA_PLATFORMS)) {
@@ -624,7 +618,7 @@ export class SurfaceFire {
           if (supportHit) hasSupport = true;
         }
 
-        if (!hasSupport && (isA1 || isA2 || isA4 || this.y < groundY - 20)) {
+        if (!hasSupport && (isA1 || isA2 || this.y < groundY - 20)) {
           const childLife = Math.floor(this.life - 16);
           const childGen = (this.generation || 0) + 1;
           if (childLife > 18 && childGen <= 2) {
@@ -672,11 +666,10 @@ export class SurfaceFire {
       const isA1 = (curArena?.id === 'arena-1');
       const isA2 = (curArena?.id === 'arena-2');
       const isA3 = (curArena?.id === 'arena-3');
-      const isA4 = (curArena?.id === 'arena-4');
       if (isA3 && typeof getRiverbankGroundY === 'function') {
         const ry = getRiverbankGroundY(baseFootX);
         if (this.y >= ry - 3 && ry < 1300) floorTouchY = ry;
-      } else if (!isA1 && !isA2 && !isA4 && this.y >= groundY - 3) {
+      } else if (!isA1 && !isA2 && this.y >= groundY - 3) {
         floorTouchY = groundY;
       }
 

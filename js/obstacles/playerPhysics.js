@@ -22,7 +22,6 @@ import {
   getPlatformSurfaceY
 } from './state.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
-import { killByHazard } from '../arenas/arena4.js';
 import { executeEnforcerGroundSlamImpact } from '../classes/enforcer.js';
 import { hazardsState } from '../hazards/state.js';
 import {
@@ -231,10 +230,9 @@ export function checkPlayerPlatformLanding(p, groundY) {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA5 = (curArena?.id === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
-  const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN');
   const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
   const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
-  const hasNoFloor = isA4 || isA3 || isA2 || isA1;
+  const hasNoFloor = isA3 || isA2 || isA1;
 
   if (wantDrop && p.onGround && p.currentPlatform) {
     const curPlat = p.currentPlatform;
@@ -1107,10 +1105,9 @@ export function checkPlayerPlatformLanding(p, groundY) {
     p.groundSlopeAngle = 0;
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
     const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-    const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN');
     const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
     const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
-    const hasNoFloor = isA4 || isA3 || isA2 || isA1;
+    const hasNoFloor = isA3 || isA2 || isA1;
 
     if (p.inMinecart || p._inCart) {
       // Pasażer w wagoniku kopalnianym stoi stabilnie na podłodze wózka
@@ -1386,7 +1383,6 @@ export function checkPlayerPlatformLanding(p, groundY) {
     (typeof window !== 'undefined' ? (window.curArenaObj || window.currentArena) : null);
 
   const activeArenaRefId = activeArena?.id || (typeof activeArenaId !== 'undefined' ? activeArenaId : null);
-  const isA4Active = (activeArenaRefId === 'arena-4' || activeArenaRefId === 'ARENA_4' || activeArenaRefId === 'ARMORED_TRAIN');
   const isA2Active = (activeArenaRefId === 'arena-2' || activeArenaRefId === 'ARENA_2' || activeArenaRefId === 'ARENA_2_PANDORA' || activeArenaRefId === 'ARENA_2_SECTOR_X');
   const isA3Active = (activeArenaRefId === 'arena-3' || activeArenaRefId === 'ARENA_3' || activeArenaRefId === 'ARENA_FOUNDRY');
 
@@ -1410,16 +1406,6 @@ export function checkPlayerPlatformLanding(p, groundY) {
           window.triggerPlayerAcidDeath(p, exactSurfaceY);
         }
       }
-    }
-  }
-
-  // Obsługa śmiertelnej strefy oceanu w Arenie 4 (Lotniskowiec // USS Titan)
-  if (isA4 && !p.isDead) {
-    const curA = typeof getActiveArena === 'function' ? getActiveArena() : null;
-    const deathY = (curA && typeof curA.deathY === 'number') ? curA.deathY : 1080;
-    const isOverboard = ((p.x < 200 || p.x > 3000) && p.y > deathY) || (p.y > 1150);
-    if (isOverboard) {
-      killByHazard(p, "WZBURZONY OCEAN // ZA BURTĄ");
     }
   }
 
@@ -1466,7 +1452,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
   }
 
   // Wpadnięcie do strefy śmierci poniżej spągu (Arena 1 obsługiwana w updateArena1, Arena 4 przez próżnię, Arena 2 przez kwas, Arena 5 przez utylizator)
-  if (!isA1 && !isA4 && !isA2 && !isA5 && !p.inMinecart && !p._inCart && !p.isDead) {
+  if (!isA1 && !isA2 && !isA5 && !p.inMinecart && !p._inCart && !p.isDead) {
     const deathLimitY = isA3 ? 1420 : (groundY + 160);
     if (p.y > deathLimitY) {
       p.hp = 0;

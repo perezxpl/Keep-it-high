@@ -147,25 +147,26 @@ console.log('--- TEST 1: Arena 3 beczki przez 120 klatek z aktywnym arena5State 
   console.log('PASS: Wszystkie beczki na Arenie 3 stabilne przez 120 klatek (brak 1574/3600 i wiszenia pod rampa).');
 }
 
-console.log('--- TEST 2: Brak przecieku arena5State na Arenach 2 i 4 ---');
+console.log('--- TEST 2: Brak przecieku arena5State na Arenach 2 i 3 ---');
 {
-  for (const aId of ['arena-2', 'arena-4']) {
+  for (const aId of ['arena-2', 'arena-3']) {
     setActiveArena(aId);
     resetArena();
     resetHazardsState();
     hazardsState.currentArenaId = aId;
 
-    const testY = (aId === 'arena-2') ? 1112 : 952;
-    const b = createBarrelInstance({ type: 'EXPLOSIVE', x: 2400, y: testY });
+    const testX = (aId === 'arena-2') ? 2400 : 3900;
+    const testY = (aId === 'arena-2') ? 1112 : 1162;
+    const b = createBarrelInstance({ type: 'EXPLOSIVE', x: testX, y: testY });
     b.onGround = true;
     hazardsState.barrels.push(b);
 
     for (let f = 0; f < 30; f++) {
       updateHazards(1 / 60, [], 1200);
     }
-    assert.ok(Math.abs(b.x - 2400) < 5, `Na ${aId} beczka przy X=2400 nie moze zderzac sie z niewidzialna sciana a5_wall_right (obecnie x=${b.x})`);
+    assert.ok(Math.abs(b.x - testX) < 5, `Na ${aId} beczka przy X=${testX} nie moze zderzac sie z niewidzialna sciana a5_wall_right (obecnie x=${b.x})`);
   }
-  console.log('PASS: Areny 2 i 4 wolne od przecieku sciany Areny 5.');
+  console.log('PASS: Areny 2 i 3 wolne od przecieku sciany Areny 5.');
 }
 
 console.log('--- TEST 3: Renderowanie wieloklatkowe (desktop + mobile 844x390 + overscroll + brudny globalAlpha) ---');

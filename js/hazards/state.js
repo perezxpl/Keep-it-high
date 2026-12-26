@@ -261,12 +261,6 @@ export const ARENA_BARREL_SPAWNS = {
     { type: 'EXPLOSIVE', x: 3820, y: 1162, id: 'a3_barrel_flat_e1' },  // Płaski grunt wschodni (bezpieczna strefa bazy Bravo)
     { type: 'EXPLOSIVE', x: 3980, y: 1162, id: 'a3_barrel_flat_e2' }   // Płaski grunt wschodni (strefa bazy Bravo)
   ],
-  // Arena 4 - Obsidian Caldera (Wulkan)
-  'arena-4': [
-    { type: 'EXPLOSIVE', x: 920,  y: 674, id: 'a4_barrel_column_w' },  // Kolumna bazaltowa lewa
-    { type: 'EXPLOSIVE', x: 2880, y: 674, id: 'a4_barrel_column_e' },  // Kolumna bazaltowa prawa
-    { type: 'EXPLOSIVE', x: 1900, y: 574, id: 'a4_barrel_hanging_plat' } // Środek platformy na łańcuchach
-  ],
   // Arena 5 - Prefabrykator Orbitalny (Tetris): CZYSTY SZYB (Zero stałych platform!)
   'arena-5': []
 };

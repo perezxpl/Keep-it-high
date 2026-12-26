@@ -79,7 +79,7 @@ export class GlassShard {
     this.rot += this.vRot;
 
     const curArena = getActiveArena?.();
-    const noFlatGround = (curArena?.id === 'arena-1' || curArena?.id === 'arena-2' || curArena?.id === 'arena-4');
+    const noFlatGround = (curArena?.id === 'arena-1' || curArena?.id === 'arena-2');
     const activePlats = Array.isArray(platforms) ? platforms : ARENA_PLATFORMS;
     let bouncedPoly = false;
     if (Array.isArray(activePlats)) {
@@ -234,7 +234,6 @@ export class MolotovCocktail {
     // Granice aktualnej areny
     const curArena = getActiveArena?.();
     const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-    const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN');
     const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
     const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'ARENA_2_SECTOR_X');
     const activePlats = platforms || ARENA_PLATFORMS;
@@ -273,19 +272,7 @@ export class MolotovCocktail {
       }
     }
 
-    // 3. Magma (Arena 4)
-    if (isA4) {
-      const oceanSurfaceY = 1380;
-      if (this.y + this.radius >= oceanSurfaceY) {
-        if (typeof window.spawnMagmaSplash === 'function') {
-          window.spawnMagmaSplash(this.x, oceanSurfaceY, 18);
-        }
-        this.shatter(oceanSurfaceY, activePlats, customObs, combatants, ball, { nx: 0, ny: -1 });
-        return false;
-      }
-    }
-
-    // 4. Rzeka / Woda (Arena 3)
+    // 3. Rzeka / Woda (Arena 3)
     if (isA3) {
       const gx = this.x;
       const terrainY = (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(gx) : 1200;
@@ -320,7 +307,7 @@ export class MolotovCocktail {
     }
 
     // 5. Uderzenie w standardowe podłoże areny (wyłącznie na arenach ze stałym płaskim gruntem)
-    if (!isA1 && !isA2 && !isA3 && !isA4 && this.y + this.radius >= groundY) {
+    if (!isA1 && !isA2 && !isA3 && this.y + this.radius >= groundY) {
       this.y = groundY - this.radius;
       this.shatter(groundY, activePlats, customObs, combatants, ball, { nx: 0, ny: -1 });
       return false;

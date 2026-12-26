@@ -23,7 +23,6 @@ import { selectGender } from './creatorUI.js';
 
 export function updateMpArenaUI(arenaId) {
   const norm = (arenaId === 'ARENA_5' || arenaId === 'arena-5' || arenaId === 'PREFAB_TOWER') ? 'arena-5' :
-               (arenaId === 'ARENA_4' || arenaId === 'arena-4') ? 'arena-4' :
                (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'arena-3' :
                (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS') ? 'arena-1' : 'arena-2';
   document.querySelectorAll('.mp-arena-card').forEach(b => {
@@ -34,7 +33,6 @@ export function updateMpArenaUI(arenaId) {
 
 export function updateArenaSelectUI(ui, arenaId) {
   const norm = (arenaId === 'ARENA_5' || arenaId === 'arena-5' || arenaId === 'PREFAB_TOWER') ? 'ARENA_5' :
-               (arenaId === 'ARENA_4' || arenaId === 'arena-4') ? 'ARENA_4' :
                (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'ARENA_3' :
                (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS') ? 'ARENA_1' : 'ARENA_2';
   const foundIdx = ui.briefingArenas.findIndex(a => a.id === norm);
@@ -262,17 +260,6 @@ export function syncDeathmatchUI(ui) {
   document.querySelectorAll('.dm-duration-row').forEach(row => {
     row.style.display = isFragsOnly ? 'none' : '';
   });
-
-
-  // 7. Dwukierunkowa synchronizacja z kontrolkami <select> w oknie Ustawień (jeśli istnieją)
-  const winCondSelect = document.getElementById('setting-win-condition');
-  if (winCondSelect && winCondSelect.value !== curWinCond) winCondSelect.value = curWinCond;
-  const fragLimitSelect = document.getElementById('setting-frag-limit');
-  if (fragLimitSelect && parseInt(fragLimitSelect.value, 10) !== curFragLimit) fragLimitSelect.value = String(curFragLimit);
-  const durationSelect = document.getElementById('setting-match-duration');
-  if (durationSelect && parseInt(durationSelect.value, 10) !== curDuration) durationSelect.value = String(curDuration);
-  const modeSelect = document.getElementById('setting-game-mode');
-  if (modeSelect && modeSelect.value !== curMode) modeSelect.value = curMode;
 }
 
 /**

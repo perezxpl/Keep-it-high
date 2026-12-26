@@ -360,9 +360,7 @@ export const ARENA_FOUNDRY_BARRICADES = [];
 const _initArena = getActiveArena();
 export let activeArenaId = (_initArena && (_initArena.id === 'arena-5' || _initArena.id === 'ARENA_5'))
   ? 'ARENA_5'
-  : ((_initArena && (_initArena.id === 'arena-4' || _initArena.id === 'ARENA_4'))
-    ? 'ARENA_4'
-    : ((_initArena && _initArena.id === 'arena-3') ? 'ARENA_3' : 'ARENA_2'));
+  : ((_initArena && _initArena.id === 'arena-3') ? 'ARENA_3' : 'ARENA_2');
 setActiveArenaId(activeArenaId);
 export const ARENA_PLATFORMS = [...(_initArena?.platforms || ARENA_2_PLATFORMS)];
 if (typeof window !== 'undefined') {
@@ -387,8 +385,6 @@ onArenaChange((newArena) => {
     activeArenaId = 'ARENA_1';
   } else if (newArena && (newArena.id === 'arena-5' || newArena.id === 'ARENA_5')) {
     activeArenaId = 'ARENA_5';
-  } else if (newArena && (newArena.id === 'arena-4' || newArena.id === 'ARENA_4')) {
-    activeArenaId = 'ARENA_4';
   } else if (newArena && (newArena.id === 'arena-3' || newArena.id === 'ARENA_3')) {
     activeArenaId = 'ARENA_3';
   } else {
@@ -468,17 +464,6 @@ export function resetArena() {
     customObstacles.length = 0;
     obstacles.length = 0;
     GROUND_BARRICADES.length = 0;
-  } else if (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN') {
-    const curArena = getActiveArena();
-    if (typeof curArena?.reset === 'function') {
-      curArena.reset();
-    }
-    if (curArena && Array.isArray(curArena.platforms)) {
-      ARENA_PLATFORMS.push(...curArena.platforms);
-    }
-    customObstacles.length = 0;
-    obstacles.length = 0;
-    GROUND_BARRICADES.length = 0;
   } else if (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY') {
     if (typeof arena3 !== 'undefined' && typeof arena3.reset === 'function') {
       arena3.reset();
@@ -514,9 +499,7 @@ export function resetArena() {
     ? (curArenaReset?.mainDeckY ?? 2100)
     : ((activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER')
       ? (curArenaReset?.mainDeckY ?? 1200)
-      : ((activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARMORED_TRAIN')
-        ? (curArenaReset?.mainDeckY ?? 1040)
-        : ((activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3') ? 1200 : 1350)));
+      : ((activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3') ? 1200 : 1350));
   const botsListReset = (typeof getActiveBots === 'function')
     ? getActiveBots()
     : ((typeof window !== 'undefined' && typeof window.getActiveBots === 'function')
@@ -568,8 +551,6 @@ export function switchArena(arenaId, playerObj, botObj) {
     activeArenaId = 'ARENA_1';
   } else if (currentArena.id === 'arena-5' || currentArena.id === 'ARENA_5') {
     activeArenaId = 'ARENA_5';
-  } else if (currentArena.id === 'arena-4' || currentArena.id === 'ARENA_4') {
-    activeArenaId = 'ARENA_4';
   } else if (currentArena.id === 'arena-3') {
     activeArenaId = 'ARENA_3';
   } else {
@@ -726,27 +707,6 @@ export function switchArena(arenaId, playerObj, botObj) {
     initDeathmatch(playerObj, activeBots, rPlayer);
     balanceBotClasses(playerObj, activeBots, 'FFA');
     groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, floorY, isLocalClientPlayer, true);
-    if (playerObj) restorePlayerArmoryLoadout(playerObj);
-  } else if (activeArenaId === 'ARENA_4') {
-    resetDeathmatchState();
-    arenaScore.cyan = 0;
-    arenaScore.orange = 0;
-
-    if (typeof currentArena?.reset === 'function') {
-      currentArena.reset();
-    }
-    ARENA_PLATFORMS.length = 0;
-    if (currentArena && Array.isArray(currentArena.platforms)) {
-      ARENA_PLATFORMS.push(...currentArena.platforms);
-    }
-    refreshActivePolygonCache(currentArena);
-
-    const isA4 = (currentArena?.id === 'arena-4' || currentArena?.alias === 'OBSIDIAN_CALDERA' || currentArena?.alias === 'CALDERA' || currentArena?.alias === 'OBSIDIAN' || currentArena?.alias === 'OFFSHORE_RIG' || currentArena?.alias === 'USS_TITAN' || currentArena?.alias === 'TITAN' || currentArena?.alias === 'OIL_RIG_TYPHOON' || currentArena?.alias === 'TYPHOON' || currentArena?.alias === 'ARES_ORBITAL_STATION');
-    const deckY = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : (isA4 ? 1040 : 820);
-    initDeathmatch(playerObj, activeBots, rPlayer);
-    balanceBotClasses(playerObj, activeBots, 'TDM');
-    const isFFA4 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (deathmatchState && deathmatchState.mode === 'FFA');
-    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, deckY, isLocalClientPlayer, isFFA4);
     if (playerObj) restorePlayerArmoryLoadout(playerObj);
   } else if (activeArenaId === 'ARENA_3') {
     resetDeathmatchState();

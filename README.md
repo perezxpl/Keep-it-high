@@ -17,9 +17,9 @@ Taktyczna strzelanka aren 2D oparta na fizyce, kinematyce odwrotnej (IK) i natyw
 - **Multiplayer Online** — sesje wieloosobowe P2P (`PeerJS` WebRTC) oraz opcjonalny dedykowany serwer matchmakingu WebSocket (`server/`) dla maksymalnie 6 graczy na mecz, z czatem meczowym i automatycznym uzupełnianiem składu botami.
 
 ### 4 aktywne areny bojowe
-1. **Toksyczna Rafineria (`SEKTOR 02` / `arena-2`)** — przemysłowy kompleks z centralnym wentylatorem i zrzutami żrącego kwasu.
-2. **Tajemnicza Dżungla (`SEKTOR 03` / `arena-3`)** — nocna arena ze zniszczalnymi mostami linowymi, rampami i wieżami strażniczymi.
-3. **Obsidian Caldera (`SEKTOR 04` / `arena-4`)** — wulkaniczny krater z aktywnymi gejzerami i jeziorem magmy.
+1. **Góry Alleluja (`SEKTOR 01` / `arena-1`)** — wiszące góry ponad chmurami, skośne liany i przelot Rozerwanej Góry.
+2. **Toksyczna Rafineria (`SEKTOR 02` / `arena-2`)** — przemysłowy kompleks z centralnym wentylatorem i zrzutami żrącego kwasu.
+3. **Tajemnicza Dżungla (`SEKTOR 03` / `arena-3`)** — nocna arena ze zniszczalnymi mostami linowymi, rampami i wieżami strażniczymi.
 4. **Prefabrykator Orbitalny (`SEKTOR 05` / `arena-5`)** — dynamicznie rosnąca wieża kontenerów z suwnicą oraz detonacjami pełnych linii.
 
 ### Klasy operatorów
@@ -117,7 +117,7 @@ Keep-it-high/
 ├── css/                        # 10 tematycznych arkuszy stylów ładowanych kaskadowo
 ├── js/
 │   ├── main.js                 # Koordynator pętli gry (update / draw) i inicjalizacji
-│   ├── arenas/                 # Implementacje 4 aren (arena2, arena3, arena4, arena5)
+│   ├── arenas/                 # Implementacje 4 aren (arena1, arena2, arena3, arena5)
 │   ├── audio/                  # Silnik Web Audio API utwardzony pod iOS Safari / WebKit
 │   ├── classes/                # Klasy operatorów: Raptor, Striker, Enforcer
 │   ├── deathmatch/             # Logika trybów TDM / FFA, HUD i podium

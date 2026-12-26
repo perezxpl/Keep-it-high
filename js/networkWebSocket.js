@@ -163,7 +163,6 @@ function buildTargetedInitSyncPayload(targetId) {
       relCurrentY: Math.round((GROUND_Y - ACID_SURGE_SYSTEM.currentY) * 10) / 10
     } : null,
     a3State: (typeof window !== 'undefined' && typeof window.serializeArena3State === 'function') ? window.serializeArena3State() : null,
-    a4State: (typeof window !== 'undefined' && typeof window.serializeArena4State === 'function') ? window.serializeArena4State() : null,
     a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
     hostProfile: {
       id: wsState.socketId || null, slotIndex: typeof wsState.slotIndex === 'number' ? wsState.slotIndex : 0,
@@ -453,7 +452,7 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
 export function startQuickMatchSearch(playerName, options = {}) {
   const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
   const mode = gameMode === 'ffa' ? 'FFA' : 'TEAMS';
-  const arenaPool = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5'];
+  const arenaPool = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_5'];
   const preferredArena = options.arenaId || arenaPool[Math.floor(Math.random() * arenaPool.length)];
   const botFillEnabled = options.botFillEnabled !== false;
   const targetBotCount = typeof options.targetBotCount === 'number' ? options.targetBotCount : null;

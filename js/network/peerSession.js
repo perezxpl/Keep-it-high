@@ -235,7 +235,6 @@ function setupConnection(conn, isHost) {
         } : null,
         zombieMode: isZombieModeActive(),
         a3State: (typeof window !== 'undefined' && typeof window.serializeArena3State === 'function') ? window.serializeArena3State() : null,
-        a4State: (typeof window !== 'undefined' && typeof window.serializeArena4State === 'function') ? window.serializeArena4State() : null,
         a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
         hostProfile: {
           peerId: networkState.myId || 'host',

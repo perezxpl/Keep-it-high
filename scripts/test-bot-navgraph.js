@@ -90,7 +90,6 @@ function createArenaSnapshot(arenaKey, overrides = {}) {
   if (arenaKey === 'ARENA_1') killY = 3620;
   else if (arenaKey === 'ARENA_2') { acidY = 2600; killY = 2700; }
   else if (arenaKey === 'ARENA_3') killY = 1300;
-  else if (arenaKey === 'ARENA_4') killY = 1380;
   else if (arenaKey === 'ARENA_5') killY = 1300;
 
   return {
@@ -152,7 +151,7 @@ function assertPathEdgeIntegrity(graph, outBuf, len, label) {
 async function run() {
   console.log('=== SUITE 1: Build, Quality & Connectivity (Arena 1-5) ===');
   const graphs = {};
-  const arenaKeys = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5'];
+  const arenaKeys = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_5'];
   const statsRows = [];
 
   for (const key of arenaKeys) {
@@ -652,20 +651,20 @@ async function run() {
       assert.ok(maxStall2 < 120, `Scenario 2a bot stalled on solid pipe (maxStall=${maxStall2})`);
     }
 
-    // Scenario 2b: Bot on middle of real one-way platform (ARENA_4 caldera_bridge_high) with goal directly beneath
+    // Scenario 2b: Bot on middle of real one-way platform (ARENA_3 bridge_skywalk_left) with goal directly beneath
     {
-      invalidateArenaNavGraphCache(); switchArena('ARENA_4', player); initDm();
-      const b = setupSimBot(0, 1520, 520 - 72, 'ORANGE', 1);
-      const tgt = setupSimBot(1, 1520, 640, 'CYAN', -1);
-      checkPlayerPlatformLanding(b, 1380);
+      invalidateArenaNavGraphCache(); switchArena('ARENA_3', player); initDm();
+      const b = setupSimBot(0, 2000, 620 - 72, 'ORANGE', 1);
+      const tgt = setupSimBot(1, 2000, 760, 'CYAN', -1);
+      checkPlayerPlatformLanding(b, 1200);
       let droppedFrame = -1;
       for (let f = 0; f < 90; f++) {
-        tgt.x = 1520; tgt.y = 640; tgt.vx = 0; tgt.vy = 0; tgt.hp = 100; tgt.isDead = false;
-        updateBotBrain(null, tgt, 1380, () => {}, b, [tgt, b]);
-        checkPlayerPlatformLanding(b, 1380);
-        if (droppedFrame === -1 && b.y > 540) droppedFrame = f;
+        tgt.x = 2000; tgt.y = 760; tgt.vx = 0; tgt.vy = 0; tgt.hp = 100; tgt.isDead = false;
+        updateBotBrain(null, tgt, 1200, () => {}, b, [tgt, b]);
+        checkPlayerPlatformLanding(b, 1200);
+        if (droppedFrame === -1 && b.y > 640) droppedFrame = f;
       }
-      console.log(`[SCENARIO 2b] A4 one-way drop-through droppedFrame=${droppedFrame} finalY=${Math.round(b.y)}`);
+      console.log(`[SCENARIO 2b] A3 one-way drop-through droppedFrame=${droppedFrame} finalY=${Math.round(b.y)}`);
       assert.ok(droppedFrame !== -1 && droppedFrame <= 60, `Scenario 2b bot must drop through one-way platform cleanly (droppedFrame=${droppedFrame})`);
     }
 

@@ -158,21 +158,11 @@ if (typeof window !== 'undefined' && window.location) {
 }
 
 // =========================================================================
-// UNIFIED ARENA CAMERA PROFILES (JEDNO ŹRÓDŁO PRAWDY DLA 5 AREN)
+// UNIFIED ARENA CAMERA PROFILES (JEDNO ŹRÓDŁO PRAWDY DLA 4 AREN)
 // =========================================================================
 const ARENA5_ALIASES = new Set([
   'ARENA_5', 'ARENA-5', '5', 'PREFAB_TOWER', 'PREFABRYKATOR',
   'PREFABRYKATOR_ORBITALNY', 'SEKTOR_05'
-]);
-
-const ARENA4_ALIASES = new Set([
-  'ARENA_4', 'ARENA-4', '4', 'OBSIDIAN_CALDERA', 'CALDERA', 'OBSIDIAN',
-  'KRATER', 'WULKAN', 'MAGMA', 'USS_TITAN', 'TITAN', 'LOTNISKOWIEC',
-  'AIRCRAFT_CARRIER', 'CARRIER', 'OIL_RIG_TYPHOON', 'TYPHOON', 'TYFON',
-  'OIL_RIG', 'RIG', 'RIG_08', 'OFFSHORE_RIG', 'PLATFORMA_WIERTNICZA',
-  'PLATFORMA_MORSKA', 'PLATFORMA', 'ARMORED_TRAIN', 'TRAIN', 'POCIAG',
-  'POCIĄG', 'PEDZACY_POCIAG', 'PĘDZĄCY_POCIĄG', 'SPACE_STATION', 'SPACE',
-  'ARES', 'ARES_STATION', 'ARES_ORBITAL_STATION', 'STACJA_ARES', 'STACJA_ORBITALNA_ARES'
 ]);
 
 const ARENA3_ALIASES = new Set([
@@ -194,7 +184,6 @@ const ARENA1_ALIASES = new Set([
 export function normalizeCameraArenaKey(arenaId) {
   const key = String(arenaId || 'ARENA_2').trim().toUpperCase();
   if (ARENA5_ALIASES.has(key)) return 'ARENA_5';
-  if (ARENA4_ALIASES.has(key)) return 'ARENA_4';
   if (ARENA3_ALIASES.has(key)) return 'ARENA_3';
   if (ARENA1_ALIASES.has(key)) return 'ARENA_1';
   if (ARENA2_ALIASES.has(key)) return 'ARENA_2';
@@ -231,36 +220,6 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
         targetBottomY: isMobile ? 1290 : 1270,
         targetWorldHeight: isMobile ? 1040 : 1100,
         targetWorldWidth: isMobile ? 1550 : 1600
-      })
-    };
-  }
-
-  if (key === 'ARENA_4') {
-    return {
-      key: 'ARENA_4',
-      minX: 0,
-      maxX: 3800,
-      width: 3800,
-      minY: 0,
-      maxY: 1500,
-      height: 1500,
-      baseFloorY: 1040,
-      isVerticalTower: false,
-      hardBottomY: 1500,
-      lockTopZero: true,
-      minZoomHeightLimit: 1500,
-      elevAnchorDeltaPC: 0.20,
-      elevAnchorDeltaMobile: 0.22,
-      safeMarginTopRatio: 0.18,
-      safeMarginBottomRatio: 0.16,
-      safeMarginBottomMin: 65,
-      getMinCamY: () => 0,
-      getMaxCamY: (viewHeight) => Math.max(0, 1500 - viewHeight),
-      getMenuTarget: (isMobile) => ({
-        centerX: 1600,
-        targetBottomY: isMobile ? 1420 : 1400,
-        targetWorldHeight: isMobile ? 1160 : 1220,
-        targetWorldWidth: isMobile ? 2150 : 2260
       })
     };
   }
@@ -893,7 +852,7 @@ export function updateCamera(player, ball, options = {}) {
   const baseFloorY = profile.baseFloorY;
   const focusEntity = (typeof window !== 'undefined' && window._cameraFocusTarget) ? window._cameraFocusTarget : player;
   const target = focusEntity || ball;
-  const fallbackY = profile.key === 'ARENA_1' ? 2100 : (profile.key === 'ARENA_2' ? 1320 : (profile.key === 'ARENA_4' ? 1040 : groundFloor - 50));
+  const fallbackY = profile.key === 'ARENA_1' ? 2100 : (profile.key === 'ARENA_2' ? 1320 : groundFloor - 50);
   const rawTargetY = target ? (target.y !== undefined ? target.y : fallbackY) : fallbackY;
   const playerFootY = rawTargetY + (target && target.h ? target.h : 70);
   const altitude = Math.max(0, baseFloorY - playerFootY);
@@ -1338,9 +1297,6 @@ export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
       ? Math.max(a5FloorY + 24, arena5State.recyclerY + 36)
       : (a5FloorY + 24);
     return { key: 'ARENA_5', left: 0, right: 1600, top: null, bottom };
-  }
-  if (key === 'ARENA_4') {
-    return { key: 'ARENA_4', left: 0, right: 3800, top: 0, bottom: 1500 };
   }
   if (key === 'ARENA_3') {
     return { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 };

@@ -325,7 +325,7 @@ console.log('--- TEST 3: Czysta mapa po resecie i uziemione spawny z przeswitem 
 
   for (const mode of ['TDM', 'FFA']) {
     deathmatchConfig.mode = mode;
-    for (const arenaId of ['ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5']) {
+    for (const arenaId of ['ARENA_2', 'ARENA_3', 'ARENA_5']) {
       switchArena(arenaId, player, activeBots);
       resetAllMatchState({
         player,
@@ -339,7 +339,7 @@ console.log('--- TEST 3: Czysta mapa po resecie i uziemione spawny z przeswitem 
 
       const activeArena = getActiveArena();
       const arenaKey = normalizeSpawnArenaKeyBase(activeArena);
-      const groundY = (arenaKey === 'ARENA_5') ? 1200 : (arenaKey === 'ARENA_4' ? 1040 : (arenaKey === 'ARENA_3' ? 1200 : 1350));
+      const groundY = (arenaKey === 'ARENA_5') ? 1200 : ((arenaKey === 'ARENA_3') ? 1200 : 1350);
 
       const entities = [player, ...activeBots];
       for (const ent of entities) {

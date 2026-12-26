@@ -94,7 +94,6 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
       : String(rawId || 'arena-2').toLowerCase().replace(/_/g, '-');
   }
   const isA5 = (arenaKey === 'arena-5' || arenaKey === 'prefab-tower');
-  const isA4 = (arenaKey === 'arena-4' || arenaKey === 'armored-train');
   const isA3 = (arenaKey === 'arena-3' || arenaKey === 'arena-foundry');
   const isA2 = (arenaKey === 'arena-2' || arenaKey === 'arena-2-pandora' || arenaKey === 'arena-2-sector-x');
   const isA1 = (arenaKey === 'arena-1' || arenaKey === 'hallelujah-mountains');
@@ -113,7 +112,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
       // Przestrzeń nad rzeką: dno rzeki to 1380
       floor = 1380;
     }
-  } else if (!isA1 && !isA2 && !isA3 && !isA4 && !isA5 && !hasActiveClosedPolygons()) {
+  } else if (!isA1 && !isA2 && !isA3 && !isA5 && !hasActiveClosedPolygons()) {
     const hasGround = (typeof window !== 'undefined' && typeof window.isGroundAt === 'function')
       ? (window.isGroundAt(x - 6, 2) || window.isGroundAt(x + 6, 2))
       : true;
@@ -224,7 +223,6 @@ export function getValidBarrelSpawnSurfaceY(midX, testY, groundY, arenaId) {
   const normArena = String(arenaId || '').toLowerCase().replace(/_/g, '-');
   const isA2 = (normArena === 'arena-2' || normArena === 'refinery');
   const isA3 = (normArena === 'arena-3' || normArena === 'arena-foundry');
-  const isA4 = (normArena === 'arena-4' || normArena === 'obsidian-caldera');
   const isA5 = (normArena === 'arena-5' || normArena === 'prefab-tower');
 
   // 1. Twarda blokada strefy centralnej Areny 3 (rampy podejściowe, pale, pylony, most i rzeka)
@@ -261,9 +259,6 @@ export function getValidBarrelSpawnSurfaceY(midX, testY, groundY, arenaId) {
     return null;
   }
   if (isA3 && (yCenter >= 1260 || yLeft >= 1260 || yRight >= 1260)) {
-    return null;
-  }
-  if (isA4 && (yCenter >= 1340 || yLeft >= 1340 || yRight >= 1340)) {
     return null;
   }
   if (isA5 && (yCenter >= 1250 || yLeft >= 1250 || yRight >= 1250)) {
@@ -391,9 +386,8 @@ export function getAcidPoolSupportBounds(centerX, surfaceY, maxRadius, groundY, 
       const sampleY = Math.min(surfaceY, prevY) - 12;
       const yVal = getBarrelSurfaceY(x, sampleY, groundY, arenaKey);
       const inRiver = (arenaKey === 'arena-3' && yVal >= 1280);
-      const inLava = (arenaKey === 'arena-4' && yVal >= 1390);
       const inAcid = (arenaKey === 'arena-2' && yVal >= acidLimitY);
-      if (yVal === Infinity || inRiver || inLava || inAcid || Math.abs(yVal - prevY) > 22) {
+      if (yVal === Infinity || inRiver || inAcid || Math.abs(yVal - prevY) > 22) {
         curLeft = x + step;
         break;
       }
@@ -407,9 +401,8 @@ export function getAcidPoolSupportBounds(centerX, surfaceY, maxRadius, groundY, 
       const sampleY = Math.min(surfaceY, prevY) - 12;
       const yVal = getBarrelSurfaceY(x, sampleY, groundY, arenaKey);
       const inRiver = (arenaKey === 'arena-3' && yVal >= 1280);
-      const inLava = (arenaKey === 'arena-4' && yVal >= 1390);
       const inAcid = (arenaKey === 'arena-2' && yVal >= acidLimitY);
-      if (yVal === Infinity || inRiver || inLava || inAcid || Math.abs(yVal - prevY) > 22) {
+      if (yVal === Infinity || inRiver || inAcid || Math.abs(yVal - prevY) > 22) {
         curRight = x - step;
         break;
       }
@@ -476,10 +469,9 @@ export function fitAcidPoolToTerrain(pool, groundY, arenaKey) {
     ? curAAcid.acidSurge.currentY
     : (curAAcid?.hazardZoneY ?? 2160)) - 20;
   const inRiver = (arenaKey === 'arena-3' && (yLeft >= 1280 || yRight >= 1280 || yMid >= 1280));
-  const inLava = (arenaKey === 'arena-4' && (yLeft >= 1390 || yRight >= 1390 || yMid >= 1390));
   const inAcid = (arenaKey === 'arena-2' && (yLeft >= acidLimitY || yRight >= acidLimitY || yMid >= acidLimitY));
 
-  if (yLeft === Infinity || yRight === Infinity || yMid === Infinity || inRiver || inLava || inAcid) {
+  if (yLeft === Infinity || yRight === Infinity || yMid === Infinity || inRiver || inAcid) {
     return false;
   }
 
@@ -687,7 +679,6 @@ export function initHazardsForArena(arenaId, groundY = 800) {
   const isA1 = (normalizedId === 'arena-1' || normalizedId === 'hallelujah-mountains');
   const isA2 = (normalizedId === 'arena-2' || normalizedId === 'refinery');
   const isA3 = (normalizedId === 'arena-3' || normalizedId === 'arena-foundry');
-  const isA4 = (normalizedId === 'arena-4' || normalizedId === 'obsidian-caldera');
   const isA5 = (normalizedId === 'arena-5' || normalizedId === 'prefab-tower');
 
   // Arena 1 (Gory Alleluja): deterministyczne, taktyczne kotwice na realnych poligonach gor
@@ -728,8 +719,6 @@ export function initHazardsForArena(arenaId, groundY = 800) {
     let testY;
     if (isA5) {
       testY = (Math.random() < 0.5 ? 400 : 900);
-    } else if (isA4) {
-      testY = Math.random() < 0.35 ? 180 : (Math.random() < 0.70 ? 550 : 850);
     } else {
       testY = Math.random() < 0.5 ? 200 : (groundY - 220);
     }
@@ -1029,10 +1018,9 @@ export function detonateBarrel(barrel, combatants = [], groundY = 800, options =
     const arenaKey = String(rawId || 'arena-2').toLowerCase().replace(/_/g, '-');
     const surfaceY = getBarrelSurfaceY(bx, by, groundY);
     const inRiverA3 = (arenaKey === 'arena-3' && surfaceY >= 1280);
-    const inLavaA4 = (arenaKey === 'arena-4' && surfaceY >= 1390);
     const inAcidLakeA2 = (arenaKey === 'arena-2' && surfaceY >= 1420);
 
-    if (surfaceY !== Infinity && !inRiverA3 && !inLavaA4 && !inAcidLakeA2) {
+    if (surfaceY !== Infinity && !inRiverA3 && !inAcidLakeA2) {
       const baseR = typeDef.poolRadius || 65;
       const pool = {
         x: bx,
@@ -1343,11 +1331,9 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
       if (b.y + b.h >= 1290) {
         envDestroy = true;
         if (typeof window !== 'undefined' && typeof window.spawnArena3WaterSplash === 'function') {
-          window.spawnArena3WaterSplash(midX, 1300, 24, true);
+          window.spawnArena3WaterSplash(b.x + (b.w || 30) * 0.5, 1300, 24, true);
         }
       }
-    } else if (arenaId === 'arena-4') {
-      if (b.y + b.h >= 1390) envDestroy = true;
     } else if (arenaId === 'arena-5' || arenaId === 'prefab-tower') {
       const recY = (typeof window !== 'undefined' && window.arena5State?.recyclerY) ? window.arena5State.recyclerY : (groundY + 80);
       if (b.y + b.h >= recY - 4) envDestroy = true;

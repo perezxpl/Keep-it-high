@@ -71,69 +71,6 @@ function stepPickups(frames) {
 
 async function run() {
   // =========================================================================
-  // 1. ARENA 4 (OBSIDIAN CALDERA): RAMPY, MOSTY, OSŁONY I PRZEPAŚĆ MAGMOWA
-  // =========================================================================
-  switchArena('ARENA_4');
-  resetPickups();
-
-  // 1a. Smierc nad zachodnia rampa lawowa (caldera_slope_west: x 150..850, y 600->1040)
-  // W punkcie x=500 powierzchnia rampy to ok. 820 (nie plat.y = 600!).
-  const slopeDropWest = spawnDroppedWeapon(500, 620, 0, 0, WEAPONS.AK47, 1, null, null);
-  assert.ok(slopeDropWest, 'Spawn dropu na zachodniej rampie A4 powinien zadzialac');
-  stepPickups(140);
-  assert.strictEqual(slopeDropWest.isGrounded, true, 'Bron nad zachodnia rampa A4 powinna spasc i sie uziemic');
-  const expectedWestY = 600 + ((slopeDropWest.x - 150) / 700) * 440 - 4;
-  assert.ok(
-    Math.abs(slopeDropWest.y - expectedWestY) <= 6,
-    `Bron na rampie A4 nie moze teleportowac sie do plat.y=596; oczekiwano ~${expectedWestY.toFixed(1)}, otrzymano ${slopeDropWest.y.toFixed(1)}`
-  );
-  // Dodatkowe 60 klatek sprawdza stabilnosc bez dryfu / podbicia w powietrze
-  stepPickups(60);
-  assert.strictEqual(slopeDropWest.isGrounded, true, 'Bron na rampie A4 musi pozostac uziemiona po kolejnych klatkach');
-  assert.ok(
-    Math.abs(slopeDropWest.y - expectedWestY) <= 6,
-    `Po 60 klatkach na rampie A4 wysokosc powinna nadal wynosic ~${expectedWestY.toFixed(1)}, otrzymano ${slopeDropWest.y.toFixed(1)}`
-  );
-
-  // 1b. Smierc nad wschodnia rampa lawowa (caldera_slope_east: x 2350..3050, y 1040->600)
-  resetPickups();
-  const slopeDropEast = spawnDroppedWeapon(2700, 640, 0, 0, WEAPONS.SHOTGUN, -1, null, null);
-  stepPickups(140);
-  assert.strictEqual(slopeDropEast.isGrounded, true, 'Bron nad wschodnia rampa A4 powinna sie uziemic');
-  const expectedEastY = 1040 + ((slopeDropEast.x - 2350) / 700) * (600 - 1040) - 4;
-  assert.ok(
-    Math.abs(slopeDropEast.y - expectedEastY) <= 6,
-    `Bron na wschodniej rampie A4 powinna spoczywac przy ${expectedEastY.toFixed(1)}, otrzymano ${slopeDropEast.y.toFixed(1)}`
-  );
-
-  // 1c. Zniszczenie osłony (caldera_cover_container y=975) pod lezaca bronia -> opadniecie na dolna polke (1040)
-  resetPickups();
-  const coverPlat = ARENA_PLATFORMS.find(p => p && p.id === 'caldera_cover_container');
-  assert.ok(coverPlat, 'Powinna istniec oslona caldera_cover_container na A4');
-  const coverDrop = spawnDroppedWeapon(960, 910, 0, 0, WEAPONS.GLOCK, 1, null, null);
-  coverDrop.vx = 0;
-  stepPickups(80);
-  assert.strictEqual(coverDrop.isGrounded, true, 'Bron powinna wyladowac na kontenerze na A4');
-  assert.ok(Math.abs(coverDrop.y - 971) <= 4, `Oczekiwano y~971 na kontenerze, jest ${coverDrop.y}`);
-  coverPlat.isDestroyed = true;
-  coverPlat.solid = false;
-  stepPickups(80);
-  assert.strictEqual(coverDrop.isGrounded, true, 'Po zniszczeniu kontenera bron powinna spasc na nizsza polke A4');
-  assert.ok(Math.abs(coverDrop.y - 1036) <= 4, `Po zniszczeniu kontenera oczekiwano y~1036, jest ${coverDrop.y}`);
-  coverPlat.isDestroyed = false;
-  coverPlat.solid = true;
-
-  // 1d. Smierc nad srodkowa przepascia magmowa ponizej dolnego mostu (x=1600, y=960)
-  // Bron NIE moze zatrzymac sie w powietrzu na phantom mainDeckY=1040!
-  resetPickups();
-  const calderaAbyssDrop = spawnDroppedWeapon(1600, 960, 0, 0, WEAPONS.SNIPER, 1, null, null);
-  stepPickups(100);
-  assert.ok(
-    !pickupState.droppedWeapons.includes(calderaAbyssDrop) || (calderaAbyssDrop.isGrounded === false && calderaAbyssDrop.y > 1400),
-    `Bron nad jeziorem magmy na A4 powinna wpasc w przepasc (>1400), a nie wisiec na 1036; stan: grounded=${calderaAbyssDrop.isGrounded}, y=${calderaAbyssDrop.y}`
-  );
-
-  // =========================================================================
   // 2. ARENA 2 (SEKTOR X): RURY LABIRYNTU V8 ORAZ PODLOGA FLOOR
   // =========================================================================
   switchArena('ARENA_2');
@@ -230,13 +167,13 @@ async function run() {
   // =========================================================================
   // 5. MULTIPLAYER: DROP BRONI ZDALNEGO GRACZA PO ŚMIERCI W POWIETRZU
   // =========================================================================
-  switchArena('ARENA_4');
+  switchArena('ARENA_2');
   resetPickups();
   remotePlayers.clear();
 
   const rp = getOrCreateRemotePlayer('peer-air-drop', 1, 'PEER_TEST', 'CYAN');
-  rp.x = 120;
-  rp.y = 300;
+  rp.x = 1960;
+  rp.y = 1380;
   rp.facing = 1;
   rp.currentWeapon = WEAPONS.AK47;
   rp._droppedWeaponThisDeath = false;
@@ -252,18 +189,18 @@ async function run() {
   triggerRemotePlayerDeathRagdoll(rp, { attackerId: 'attacker-peer' });
   assert.strictEqual(pickupState.droppedWeapons.length, 1, 'Nie wolno duplikowac broni przy wielokrotnym pakiecie smierci');
 
-  // Symulacja lotu broni na gorna polke zachodnią A4 (x ~ 120..200, y = 600)
+  // Symulacja lotu broni na rure PIPE_04_H2 na A2 (x ~ 1960, y = 1580)
   const mpDrop = pickupState.droppedWeapons[0];
-  mpDrop.vx = 0; // utrzymanie nad polka caldera_shelf_west (x: 40..200)
+  mpDrop.vx = 0;
   stepPickups(140);
-  assert.strictEqual(mpDrop.isGrounded, true, 'Bron upuszczona przez zdalnego gracza w powietrzu musi spasc na platforme A4');
-  assert.ok(Math.abs(mpDrop.y - 596) <= 5, `Bron zdalnego gracza powinna lezec na gornej polce A4 (y~596), jest ${mpDrop.y}`);
+  assert.strictEqual(mpDrop.isGrounded, true, 'Bron upuszczona przez zdalnego gracza w powietrzu musi spasc na platforme A2');
+  assert.ok(Math.abs(mpDrop.y - 1576) <= 6, `Bron zdalnego gracza powinna lezec na rurze PIPE_04_H2 (y~1576), jest ${mpDrop.y}`);
 
   // Respawn zdalnego gracza resetuje flage jednorazowego dropu na kolejne zycie
   resetRemotePlayerRespawnState(rp, { x: 2220, y: 970 });
   assert.strictEqual(rp._droppedWeaponThisDeath, false, 'Respawn zdalnego gracza musi resetowac _droppedWeaponThisDeath');
 
-  console.log('TEST PASSED: fizyka opadania upuszczonych broni (ARENA_2-5 + Multiplayer + destrukcja platform) OK.');
+  console.log('TEST PASSED: fizyka opadania upuszczonych broni (ARENA_2/3/5 + Multiplayer + destrukcja platform) OK.');
 }
 
 run().catch((err) => {

@@ -83,14 +83,6 @@ function normalizeServerArenaId(rawId) {
     return 'ARENA_3';
   }
   if (
-    cleaned === '4' || cleaned === 'arena4' || cleaned === 'obsidian' ||
-    cleaned === 'caldera' || cleaned === 'obsidiancaldera' || cleaned === 'krater' ||
-    cleaned === 'wulkan' || cleaned === 'magma' || cleaned === 'ares' ||
-    cleaned === 'spacestation' || cleaned === 'armoredtrain' || cleaned === 'train'
-  ) {
-    return 'ARENA_4';
-  }
-  if (
     cleaned === '5' || cleaned === 'arena5' || cleaned === 'prefab' ||
     cleaned === 'prefabtower' || cleaned === 'prefabrykator' || cleaned === 'tetris' ||
     cleaned === 'tower' || cleaned === 'sektor5' || cleaned === 'sektor05' || cleaned === 'sector05'
@@ -996,8 +988,6 @@ wss.on('connection', (ws, req) => {
       case 'a3_block_break':
       case 'a3_pylon_destroy':
       case 'a3_sync':
-      case 'a4_geyser_sync':
-      case 'a4_sync':
       case 'arena_sync':
       case 'deathmatch_sync':
       case 'dm_sync':

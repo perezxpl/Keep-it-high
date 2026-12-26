@@ -17,7 +17,6 @@ export function normalizeArenaTag(arenaId) {
   if (up.includes('ARENA1') || up.includes('HALLELUJAH')) return 'ARENA_1';
   if (up.includes('ARENA2') || up.includes('PANDORA') || up.includes('SECTORX')) return 'ARENA_2';
   if (up.includes('ARENA3') || up.includes('FOUNDRY') || up.includes('JUNGLE')) return 'ARENA_3';
-  if (up.includes('ARENA4') || up.includes('CALDERA') || up.includes('OBSIDIAN') || up.includes('TITAN') || up.includes('TRAIN')) return 'ARENA_4';
   if (up.includes('ARENA5') || up.includes('PREFAB') || up.includes('ORBITAL')) return 'ARENA_5';
   return up;
 }
@@ -32,7 +31,6 @@ export function extractArenaAssetTag(url) {
   if (/\/?assets\/arena1[_/]/.test(clean)) return 'ARENA_1';
   if (/\/?assets\/arena2[_/]/.test(clean)) return 'ARENA_2';
   if (/\/?assets\/arena3[_/]/.test(clean)) return 'ARENA_3';
-  if (/\/?assets\/arena4[_/]/.test(clean)) return 'ARENA_4';
   if (/\/?assets\/arena5[_/]/.test(clean)) return 'ARENA_5';
   return null;
 }

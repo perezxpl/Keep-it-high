@@ -318,10 +318,9 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
 
   const curArenaId = activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : 'ARENA_2');
   const isA5Flight = (curArenaId === 'ARENA_5' || curArenaId === 'arena-5' || curArenaId === 'PREFAB_TOWER');
-  const isA4Flight = (curArenaId === 'ARENA_4' || curArenaId === 'arena-4' || curArenaId === 'ARMORED_TRAIN' || curArenaId === 'SPACE_STATION' || curArenaId === 'ARES');
   const camTopY = (camera && typeof camera.y === 'number') ? camera.y : 0;
-  const dynamicCeilingY = (isA5Flight || isA4Flight) ? (camTopY + 12) : 30;
-  const minClampedY = (isA5Flight || isA4Flight) ? (camTopY + 12) : 20;
+  const dynamicCeilingY = isA5Flight ? (camTopY + 12) : 30;
+  const minClampedY = isA5Flight ? (camTopY + 12) : 20;
 
   const grav = CONFIG.GRAVITY || 0.38;
   const ignitionMult = rf.ignitionTimer > 0 ? 1.55 : 1.0;

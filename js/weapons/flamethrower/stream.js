@@ -326,7 +326,6 @@ export class FlameParticle {
     const isA1 = (curArena?.id === 'arena-1');
     const isA2 = (curArena?.id === 'arena-2');
     const isA3 = (curArena?.id === 'arena-3');
-    const isA4 = (curArena?.id === 'arena-4');
 
     if (isA1) {
       if (this.y >= (curArena?.abyssDeathY ?? 3960)) {
@@ -340,13 +339,6 @@ export class FlameParticle {
         ? curArena.acidSurge.currentY
         : (curArena?.hazardZoneY ?? 2600);
       if (this.y >= acidY) {
-        this.dead = true;
-        return false;
-      }
-      return true;
-    }
-    if (isA4) {
-      if (this.y >= 1380) {
         this.dead = true;
         return false;
       }

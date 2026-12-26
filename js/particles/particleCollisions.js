@@ -98,8 +98,7 @@ export function findPlatformLandingY(x, prevY, currentY, groundY = 500, obstacle
   const isA3 = (typeof window !== 'undefined' && (window.activeArenaId === 'arena-3' || window.activeArenaId === 'ARENA_3'));
   const isNoFlatGround = (typeof window !== 'undefined' && (
     window.activeArenaId === 'arena-1' || window.activeArenaId === 'ARENA_1' ||
-    window.activeArenaId === 'arena-2' || window.activeArenaId === 'ARENA_2' ||
-    window.activeArenaId === 'arena-4' || window.activeArenaId === 'ARENA_4'
+    window.activeArenaId === 'arena-2' || window.activeArenaId === 'ARENA_2'
   ));
   let bestFloorY = Infinity;
 
@@ -181,8 +180,7 @@ export function findPlatformLandingY(x, prevY, currentY, groundY = 500, obstacle
 export function checkShrapnelRayHit(x1, y1, x2, y2, groundY = 500, platforms = null) {
   const isNoFlatGround = (typeof window !== 'undefined' && (
     window.activeArenaId === 'arena-1' || window.activeArenaId === 'ARENA_1' ||
-    window.activeArenaId === 'arena-2' || window.activeArenaId === 'ARENA_2' ||
-    window.activeArenaId === 'arena-4' || window.activeArenaId === 'ARENA_4'
+    window.activeArenaId === 'arena-2' || window.activeArenaId === 'ARENA_2'
   ));
   const hasGround = !isNoFlatGround && (groundY < 1500) && (
     typeof window !== 'undefined' && typeof window.isGroundAt === 'function'

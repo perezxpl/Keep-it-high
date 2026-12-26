@@ -300,14 +300,12 @@ function assertHeightWithinTolerance(actualRelHeight, expectedRelHeight, label) 
 }
 
 // =========================================================================
-// TEST 3: Pozostale aktywne areny (Arena 3, Arena 4, Arena 5) przy roznych GROUND_Y
+// TEST 3: Pozostale aktywne areny (Arena 3, Arena 5) przy roznych GROUND_Y
 // =========================================================================
 {
   const arenaCases = [
     { arenaId: 'ARENA_3', label: 'Arena 3 (Dzungla)', x: 1050, floorY: 1150 },
     { arenaId: 'ARENA_3', label: 'Arena 3 (Most)', x: 2200, floorY: 1160 },
-    { arenaId: 'ARENA_4', label: 'Arena 4 (Kaldera deck)', x: 980, floorY: 1040 },
-    { arenaId: 'ARENA_4', label: 'Arena 4 (Gorny most)', x: 1600, floorY: 520 },
     { arenaId: 'ARENA_5', label: 'Arena 5 (Podloga wiezy)', x: 500, floorY: 1200 },
     { arenaId: 'ARENA_5', label: 'Arena 5 (Klocek R2)', x: 700, floorY: 1000 }
   ];

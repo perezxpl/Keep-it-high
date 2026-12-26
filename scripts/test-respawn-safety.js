@@ -265,29 +265,6 @@ console.log('--- TEST 5: Arena 3 - unikanie rzeki/wody, zerwanego mostu i zalane
   console.log('PASS: Respawn A3 bezpiecznie omija wode, zerwany most i zalane kratery.');
 }
 
-console.log('--- TEST 6: Arena 4 - unikanie magmy i wybuchajacych gejzerow ---');
-{
-  clearFlamethrowerState();
-  resetHazardsState();
-  switchArena('ARENA_4');
-  const activeArena = getActiveArena();
-  const groundY = 1400;
-  const p = createPlayerInstance({ isBot: false, team: 'CYAN', x: 980, y: 970 });
-
-  // Test w jeziorze magmy
-  const magmaCheck = evaluateSpawnSafety({ x: 1600, y: 1350, facing: 1 }, activeArena, p, groundY);
-  assert.strictEqual(magmaCheck.lethalSafe, false, 'Spawn przy jeziorze magmy musi byc odrzucony');
-
-  // Test przy wybuchajacym gejzerze na x=1300 (na wysokosci rampy/pomostu)
-  activeArena.geysers[0].state = 'ERUPTING';
-  const geyserCheck = evaluateSpawnSafety({ x: 1295, y: 850, facing: 1 }, activeArena, p, groundY);
-  assert.strictEqual(geyserCheck.lethalSafe, false, 'Spawn w kolumnie erupcji gejzeru musi byc odrzucony');
-
-  const chosenA4 = getFarthestSpawnPoint(activeArena, p, [p], groundY);
-  assert.strictEqual(isSpawnPointSafe(chosenA4, activeArena, p, groundY), true, 'Wybrany spawn A4 musi byc bezpieczny');
-  console.log('PASS: Respawn A4 omija jezioro magmy oraz aktywne gejzery.');
-}
-
 console.log('--- TEST 7: Arena 5 - unikanie suwnicy (crane WARNING/FALLING) oraz dolnego utylizatora ---');
 {
   clearFlamethrowerState();

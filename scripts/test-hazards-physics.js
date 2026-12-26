@@ -438,12 +438,12 @@ console.log('--- TEST 16: Jednorazowe losowe rozstawienie beczek na start meczu 
 {
   const { initHazardsForArena } = await import('../js/hazards/logic.js');
 
-  for (const aId of ['arena-2', 'arena-3', 'arena-4', 'arena-5']) {
+  for (const aId of ['arena-2', 'arena-3', 'arena-5']) {
     hazardsState.currentArenaId = null;
     hazardsState.barrels.length = 0;
     setActiveArena(aId);
 
-    const groundY = (aId === 'arena-3' || aId === 'arena-4') ? 1380 : (aId === 'arena-5' ? 1200 : 738);
+    const groundY = (aId === 'arena-3') ? 1380 : (aId === 'arena-5' ? 1200 : 738);
     initHazardsForArena(aId, groundY);
 
     const count = hazardsState.barrels.length;

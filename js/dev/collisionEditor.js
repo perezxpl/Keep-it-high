@@ -52,7 +52,7 @@ const MAX_UNDO_STEPS = 60, TOUCH_HIT_RADIUS_PX = 24, MOUSE_HIT_RADIUS_PX = 14, S
 
 const ARENA_LAYOUT_FILES = {
   ARENA_1: 'js/arenas/arena1/layout.js', ARENA_2: 'js/arenas/arena2/layout.js',
-  ARENA_3: 'js/arenas/arena3/layout.js', ARENA_4: 'js/arenas/arena4/geometry.js', ARENA_5: 'js/arenas/arena5/state.js'
+  ARENA_3: 'js/arenas/arena3/layout.js', ARENA_5: 'js/arenas/arena5/state.js'
 };
 
 export const collisionEditorState = {
@@ -101,7 +101,6 @@ export function getActiveCollisionArenaKey() {
   if (raw === 'ARENA-1' || raw === 'ARENA_1' || raw === 'HALLELUJAH' || raw === 'HALLELUJAH_MOUNTAINS') return 'ARENA_1';
   if (raw === 'ARENA-2' || raw === 'ARENA_2' || raw === 'ARENA_2_PANDORA' || raw === 'ARENA_2_SECTOR_X') return 'ARENA_2';
   if (raw === 'ARENA-3' || raw === 'ARENA_3' || raw === 'ARENA_FOUNDRY') return 'ARENA_3';
-  if (raw === 'ARENA-4' || raw === 'ARENA_4' || raw === 'OBSIDIAN_CALDERA' || raw === 'ARES') return 'ARENA_4';
   if (raw === 'ARENA-5' || raw === 'ARENA_5' || raw === 'PREFAB_TOWER') return 'ARENA_5';
   return raw || 'ARENA_2';
 }

@@ -210,7 +210,6 @@ function getArenaKeyForFlares(curArena) {
   if (s.includes('ARENA_1') || s === 'ARENA-1' || s.includes('HALLELUJAH')) return 'ARENA_1';
   if (s.includes('ARENA_2') || s === 'ARENA-2' || s.includes('SECTOR_X') || s.includes('PANDORA')) return 'ARENA_2';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s.includes('FOUNDRY') || s.includes('JUNGLE')) return 'ARENA_3';
-  if (s.includes('ARENA_4') || s === 'ARENA-4' || s.includes('CALDERA') || s.includes('OBSIDIAN') || s.includes('SPACE') || s.includes('TITAN')) return 'ARENA_4';
   if (s.includes('ARENA_5') || s === 'ARENA-5' || s.includes('PREFAB') || s.includes('TOWER')) return 'ARENA_5';
   return 'ARENA_2';
 }
@@ -222,9 +221,6 @@ function getAbyssResetY(arenaKey, curArena) {
   if (arenaKey === 'ARENA_2') {
     if (typeof curArena?.acidSurge?.currentY === 'number') return curArena.acidSurge.currentY;
     return curArena?.hazardZoneY ?? 1440;
-  }
-  if (arenaKey === 'ARENA_4') {
-    return curArena?.deathY ?? 1380;
   }
   if (arenaKey === 'ARENA_5') {
     const baseH = curArena?.height || 1600;
@@ -530,7 +526,7 @@ function stepFlareSubstep(flare, subFrames, arenaKey, curArena) {
         flare.y = groundY - r;
         applySurfaceResponse(flare, 0, -1, hitWalkable);
       }
-    } else if (arenaKey !== 'ARENA_2' && arenaKey !== 'ARENA_4' && arenaKey !== 'ARENA_5') {
+    } else if (arenaKey !== 'ARENA_2' && arenaKey !== 'ARENA_5') {
       const hasGround = (typeof isGroundAt === 'function') ? isGroundAt(flare.x, 2) : true;
       if (hasGround && flare.y + r >= groundY) {
         flare.y = groundY - r;
@@ -743,7 +739,7 @@ function tracePreviewSegmentHit(x1, y1, x2, y2, arenaKey, groundY) {
 
   if (y2 >= groundY && y1 <= groundY) {
     const gx = (x1 + x2) * 0.5;
-    const hasG = (arenaKey !== 'ARENA_2' && arenaKey !== 'ARENA_4' && arenaKey !== 'ARENA_5') &&
+    const hasG = (arenaKey !== 'ARENA_2' && arenaKey !== 'ARENA_5') &&
       ((typeof isGroundAt === 'function') ? isGroundAt(gx, 2) : true);
     if (hasG) {
       const dy = y2 - y1;

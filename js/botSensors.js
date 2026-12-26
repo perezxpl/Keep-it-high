@@ -38,15 +38,6 @@ export function isArena3Id(arenaId) {
   return id === 'ARENA_3' || id === 'arena-3' || id === 'ARENA_FOUNDRY';
 }
 
-export function isArena4Id(arenaId) {
-  const id = arenaId || (typeof activeArenaId !== 'undefined' ? activeArenaId : '');
-  return (
-    id === 'ARENA_4' || id === 'arena-4' || id === 'OBSIDIAN_CALDERA' || id === 'CALDERA' ||
-    id === 'OBSIDIAN' || id === 'KRATER' || id === 'USS_TITAN' || id === 'TITAN' ||
-    id === 'OIL_RIG_TYPHOON' || id === 'TYPHOON' || id === 'OIL_RIG' || id === 'SPACE_STATION' || id === 'ARES'
-  );
-}
-
 export function isArena5Id(arenaId) {
   const id = arenaId || (typeof activeArenaId !== 'undefined' ? activeArenaId : '');
   return id === 'ARENA_5' || id === 'arena-5' || id === 'PREFAB_TOWER' || id === 'orbital_prefab';
@@ -445,29 +436,6 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '', allowVines = tru
     return closestTopY < Infinity ? closestTopY : 1200;
   }
 
-  if (isArena4Id(effectiveId)) {
-    let closestTopY = Infinity;
-    const plats = (Array.isArray(ARENA_PLATFORMS) && ARENA_PLATFORMS.length > 0)
-      ? ARENA_PLATFORMS
-      : (typeof window !== 'undefined' && window.arena4 && Array.isArray(window.arena4.platforms) ? window.arena4.platforms : []);
-    for (let i = 0; i < plats.length; i++) {
-      const plat = plats[i];
-      if (!plat || plat.solid === false || plat.isWall) continue;
-      const pLeft = plat.x || 0;
-      const pWidth = plat.width || plat.w || 0;
-      let pTopY = typeof plat.y === 'number' ? plat.y : 780;
-      if (plat.isSlope && typeof getPlatformSurfaceY === 'function') {
-        pTopY = getPlatformSurfaceY(plat, x, 1400);
-      }
-      if (x >= pLeft - 8 && x <= pLeft + pWidth + 8) {
-        if (pTopY >= feetY - 38 && pTopY < closestTopY && pTopY < 1375) {
-          closestTopY = pTopY;
-        }
-      }
-    }
-    return closestTopY < Infinity ? closestTopY : null;
-  }
-
   const isA5 = isArena5Id(effectiveId);
   let closestTopY = Infinity;
   if (Array.isArray(ARENA_PLATFORMS)) {
@@ -510,7 +478,6 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '', allowVines = tru
 export function getArenaHorizontalWidth(effectiveId) {
   if (isArena1Id(effectiveId) || isArena2Id(effectiveId)) return 4000;
   if (isArena3Id(effectiveId)) return 4400;
-  if (isArena4Id(effectiveId)) return 3200;
   if (isArena5Id(effectiveId)) return 1600;
   const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;
   return (cur && typeof cur.width === 'number') ? cur.width : 4000;
@@ -994,7 +961,7 @@ export function hasJumpableIslandAhead(botCenterX, feetY, moveDir, arenaId = '')
 export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain = null) {
   const effectiveId = resolveArenaId(arenaId);
   const polys = getSyncedPolys();
-  let bestX = isArena4Id(effectiveId) ? 1600 : (isArena5Id(effectiveId) ? 800 : 2000);
+  let bestX = isArena5Id(effectiveId) ? 800 : 2000;
   let bestY = isArena1Id(effectiveId) ? 1850 : 900;
   let bestCost = Infinity;
   const headY = feetY - 70;
@@ -1045,7 +1012,6 @@ export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain =
       ? ((ACID_SURGE_SYSTEM && typeof ACID_SURGE_SYSTEM.currentY === 'number' ? ACID_SURGE_SYSTEM.currentY : 1440) - 45)
       : 9999;
     const isA3 = isArena3Id(effectiveId);
-    const isA4 = isArena4Id(effectiveId);
 
     for (let i = 0; i < plats.length; i++) {
       const plat = plats[i];
@@ -1061,7 +1027,6 @@ export function findNearestSafeLedge(botCenterX, feetY, arenaId = '', outBrain =
         : (plat.y ?? 900);
       if (typeof topY !== 'number' || isNaN(topY)) continue;
       if (isArena2Id(effectiveId) && topY >= acidLimit) continue;
-      if (isA4 && topY >= 1365) continue;
 
       const dx = Math.abs(clampedX - botCenterX);
       const dy = topY - feetY;

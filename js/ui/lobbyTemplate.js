@@ -31,14 +31,6 @@ export const ACTIVE_LOBBY_ARENAS = [
     img: './assets/arena3_preview.svg?v=v221_nocturnal_jungle_preview'
   },
   {
-    id: 'ARENA_4',
-    key: 'arena-4',
-    sector: 'SEKTOR 04',
-    name: 'OBSIDIAN CALDERA',
-    shortDesc: 'Wulkaniczny krater, gejzery i magma',
-    img: './assets/arena4_preview.svg?v=v410_obsidian_caldera'
-  },
-  {
     id: 'ARENA_5',
     key: 'arena-5',
     sector: 'SEKTOR 05',
@@ -60,7 +52,6 @@ export function loadSavedVisibility() {
 export function normalizeLobbyArenaId(arenaId) {
   const key = String(arenaId || 'ARENA_2').trim().toUpperCase();
   if (key === 'ARENA_5' || key === 'ARENA-5' || key === '5' || key === 'PREFAB_TOWER') return 'ARENA_5';
-  if (key === 'ARENA_4' || key === 'ARENA-4' || key === '4' || key === 'OBSIDIAN_CALDERA' || key === 'CALDERA') return 'ARENA_4';
   if (key === 'ARENA_3' || key === 'ARENA-3' || key === '3' || key === 'ARENA_FOUNDRY') return 'ARENA_3';
   if (key === 'ARENA_1' || key === 'ARENA-1' || key === '1' || key === 'HALLELUJAH' || key === 'HALLELUJAH_MOUNTAINS' || key === 'GORY_ALLELUJA') return 'ARENA_1';
   return 'ARENA_2';
@@ -164,7 +155,7 @@ export function ensureLobbyHubDOM() {
                   </svg>
                   <span>Arena: <strong>rotacja losowa</strong></span>
                 </div>
-                <span class="lobby-rotation-tag">SEKTOR 01 / 02 / 03 / 04 / 05</span>
+                <span class="lobby-rotation-tag">SEKTOR 01 / 02 / 03 / 05</span>
               </div>
               <div class="lobby-mode-cards-grid" id="lobby-quick-modes-grid">
                 <button type="button" class="lobby-mode-card active" data-quick-mode="TDM">
@@ -222,9 +213,9 @@ export function ensureLobbyHubDOM() {
               <span class="lobby-rotation-tag">WŁASNY MECZ / ZE ZNAJOMYMI</span>
             </div>
             <div class="lobby-pane-scroll" id="lobby-room-setup-view">
-              <div id="lobby-room-create-pane" style="display: flex; flex-direction: column; gap: 8px; height: 100%; justify-content: space-between;">
+              <div id="lobby-room-create-pane" style="display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; justify-content: space-between;">
                 <div style="display: flex; flex-direction: column; gap: 8px;">
-                  <div class="lobby-section-label">WYBIERZ MAPĘ (5 AREN)</div>
+                  <div class="lobby-section-label">WYBIERZ MAPĘ (4 ARENY)</div>
                   <div class="lobby-arena-grid" id="lobby-room-arenas-grid"></div>
                   <div class="lobby-quick-controls-grid">
                     <div class="lobby-control-box">
@@ -239,6 +230,47 @@ export function ensureLobbyHubDOM() {
                       <div class="lobby-seg-group">
                         <button type="button" class="lobby-seg-btn active" data-room-visibility="private">PRYWATNY</button>
                         <button type="button" class="lobby-seg-btn vis-public" data-room-visibility="public">OTWARTY</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="lobby-quick-controls-grid">
+                    <div class="lobby-control-box" id="lobby-room-team-box">
+                      <span class="lobby-control-label">DRUŻYNA (TDM)</span>
+                      <div class="lobby-seg-group">
+                        <button type="button" class="lobby-seg-btn team-cyan active" data-room-team="CYAN">NIEBIESCY</button>
+                        <button type="button" class="lobby-seg-btn team-orange" data-room-team="ORANGE">CZERWONI</button>
+                      </div>
+                    </div>
+                    <div class="lobby-control-box">
+                      <span class="lobby-control-label">WARUNEK WYGRANEJ</span>
+                      <div class="lobby-seg-group">
+                        <button type="button" class="lobby-seg-btn active" data-room-win-cond="BOTH">CZAS / FRAGI</button>
+                        <button type="button" class="lobby-seg-btn" data-room-win-cond="FRAGS">FRAGI</button>
+                        <button type="button" class="lobby-seg-btn" data-room-win-cond="TIME">CZAS</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="lobby-quick-controls-grid">
+                    <div class="lobby-control-box" id="lobby-room-frag-box">
+                      <span class="lobby-control-label">LIMIT FRAGÓW</span>
+                      <div class="lobby-seg-group">
+                        <button type="button" class="lobby-seg-btn" data-room-frag-limit="10">10</button>
+                        <button type="button" class="lobby-seg-btn" data-room-frag-limit="15">15</button>
+                        <button type="button" class="lobby-seg-btn" data-room-frag-limit="20">20</button>
+                        <button type="button" class="lobby-seg-btn active" data-room-frag-limit="25">25</button>
+                        <button type="button" class="lobby-seg-btn" data-room-frag-limit="30">30</button>
+                        <button type="button" class="lobby-seg-btn" data-room-frag-limit="40">40</button>
+                        <button type="button" class="lobby-seg-btn" data-room-frag-limit="50">50</button>
+                      </div>
+                    </div>
+                    <div class="lobby-control-box" id="lobby-room-duration-box">
+                      <span class="lobby-control-label">CZAS BITWY</span>
+                      <div class="lobby-seg-group">
+                        <button type="button" class="lobby-seg-btn" data-room-duration="180">3M</button>
+                        <button type="button" class="lobby-seg-btn active" data-room-duration="300">5M</button>
+                        <button type="button" class="lobby-seg-btn" data-room-duration="420">7M</button>
+                        <button type="button" class="lobby-seg-btn" data-room-duration="600">10M</button>
+                        <button type="button" class="lobby-seg-btn" data-room-duration="900">15M</button>
                       </div>
                     </div>
                   </div>

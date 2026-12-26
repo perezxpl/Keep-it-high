@@ -86,7 +86,6 @@ export function getCarePackageSurfaceY(x, options = {}) {
   const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
   const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
-  const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'ARMORED_TRAIN');
   const isA5 = isActiveArena5(curArena);
 
   const crateW = (typeof options.crateW === 'number' && options.crateW > 0) ? options.crateW : 38;
@@ -108,8 +107,6 @@ export function getCarePackageSurfaceY(x, options = {}) {
       : (curArena?.hazardZoneY ?? 1440);
   } else if (isA3) {
     groundY = (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 1200;
-  } else if (isA4) {
-    groundY = curArena?.deathY ?? 1400;
   } else if (isA5) {
     groundY = (typeof arena5State?.currentFloorY === 'number')
       ? arena5State.currentFloorY

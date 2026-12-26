@@ -169,7 +169,6 @@ function getArenaGroundY(arenaKey, arena) {
   if (arenaKey === 'ARENA_1') return 3960;
   if (arenaKey === 'ARENA_2') return 2400;
   if (arenaKey === 'ARENA_3') return 1300;
-  if (arenaKey === 'ARENA_4') return 1380;
   if (arenaKey === 'ARENA_5') return BASE_FLOOR_Y;
   return arena.height || 1400;
 }
@@ -285,11 +284,10 @@ async function run() {
     assert.ok(maxPin <= 60, `A2_PATROL_6 maxBorderPinFrames=${maxPin} > 60`);
   }
 
-  // 4. Arenas 1, 3, 4, 5 (with stacked Tetris blocks) — 2 bots, 180f patrol + 180f pursuit
+  // 4. Arenas 1, 3, 5 (with stacked Tetris blocks) — 2 bots, 180f patrol + 180f pursuit
   const multiArenas = [
     { key: 'ARENA_1', spawns: [[970, 1740], [3820, 310]], enemyPos: [2000, 1800] },
     { key: 'ARENA_3', spawns: [[350, 900], [3600, 900]], enemyPos: [2200, 500] },
-    { key: 'ARENA_4', spawns: [[400, 820], [2600, 820]], enemyPos: [1500, 620] },
     { key: 'ARENA_5', spawns: [[180, 1000], [1360, 1000]], enemyPos: [800, 600] }
   ];
   for (const cfg of multiArenas) {

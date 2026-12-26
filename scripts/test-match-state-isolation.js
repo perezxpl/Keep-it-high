@@ -210,8 +210,8 @@ async function run() {
     assert.strictEqual(getPlayerXP(), xpEarned, 'Zdobyte XP musi przetrwac po resecie meczu');
     assert.strictEqual(getLocalPlayerRankInfo().rankId, rankEarned.rankId, 'Ranga wojskowa musi przetrwac po resecie meczu');
 
-    // Start kolejnego meczu (np. na Arenie 4) nadal zachowuje czysty pancerz i zero killstreakow
-    switchArena('ARENA_4', player, [testBot]);
+    // Start kolejnego meczu (np. na Arenie 3) nadal zachowuje czysty pancerz i zero killstreakow
+    switchArena('ARENA_3', player, [testBot]);
     resetAllMatchState({
       player,
       bots: [testBot],

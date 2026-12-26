@@ -109,7 +109,7 @@ function pickArenaDustVariant() {
   if (id.includes('ARENA_1') || id.includes('ARENA-1') || id.includes('ARENA_5') || id.includes('ARENA-5') || id.includes('PREFAB')) {
     return Math.random() < 0.78 ? 1 : 0;
   }
-  if (id.includes('ARENA_3') || id.includes('ARENA-3') || id.includes('FOUNDRY') || id.includes('ARENA_4') || id.includes('CALDERA')) {
+  if (id.includes('ARENA_3') || id.includes('ARENA-3') || id.includes('FOUNDRY')) {
     return Math.random() < 0.76 ? 0 : 1;
   }
   return Math.random() < 0.5 ? 0 : 1;

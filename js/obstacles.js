@@ -36,7 +36,6 @@ export * from './obstacles/state.js';
 export * from './obstacles/playerPhysics.js';
 export * from './obstacles/raycast.js';
 export * from './obstacles/renderer.js';
-export { killByHazard } from './arenas/arena4.js';
 
 export function drawObstacles(ctx, groundY) {
   const curArenaObj = typeof getActiveArena === 'function' ? getActiveArena() : null;
@@ -53,9 +52,8 @@ export function drawObstacles(ctx, groundY) {
   const viewRight = (camera && typeof camera.x === 'number') ? camera.x + viewW + 100 : 5000;
 
   const isA1 = (curArenaObj?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-  const isA4 = (curArenaObj?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'ARMORED_TRAIN');
 
-  if (!isA4 && !isA1) {
+  if (!isA1) {
     for (const bar of GROUND_BARRICADES) {
       if (!bar) continue;
       const barW = bar.w || bar.size || 60;
@@ -82,10 +80,6 @@ export function drawObstacles(ctx, groundY) {
     }
     if (isA1) {
       // W Arenie 1 (Gory Alleluja) gory i liany rysowane sa w module arena1
-      continue;
-    }
-    if (isA4) {
-      // W Arenie 4 (Pędzący Pociąg) cała autorska architektura i wagony pociągu rysowane są w module arena4
       continue;
     }
     if (plat.type === 'catwalk') {

@@ -46,7 +46,6 @@ import {
   isArena1Id,
   isArena2Id,
   isArena3Id,
-  isArena4Id,
   isArena5Id
 } from './botSensors.js';
 import {
@@ -676,7 +675,6 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const isA1 = isArena1Id(currentArenaId);
   const isA2 = isArena2Id(currentArenaId);
   const isA3 = isArena3Id(currentArenaId);
-  const isA4 = isArena4Id(currentArenaId);
   const isA5 = isArena5Id(currentArenaId);
 
   botTarget.isHolstered = false;
@@ -1146,7 +1144,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   _navCtxScratch.arenaId = currentArenaId; _navCtxScratch.frameCounter = _navFrameCounter;
   _navCtxScratch.worldWidth = navW; _navCtxScratch.worldMinY = isA5 ? -2000 : 0;
   _navCtxScratch.worldHeight = isA5 ? 3200 : (curArenaObj?.height || 2400);
-  _navCtxScratch.killY = isA1 ? 3620 : (isA2 ? 2700 : (isA3 ? 1300 : (isA4 ? 1380 : (isA5 ? 1300 : groundY + 200))));
+  _navCtxScratch.killY = isA1 ? 3620 : (isA2 ? 2700 : (isA3 ? 1300 : (isA5 ? 1300 : groundY + 200)));
   _navCtxScratch.acidY = isA2 ? (acidHazardY > 2340 ? acidHazardY : 2600) : undefined;
   _navCtxScratch.botWidth = botTarget.w || 26; _navCtxScratch.botHeight = _bH;
   _navCtxScratch.platforms = ARENA_PLATFORMS; _navCtxScratch.polygons = null; _navCtxScratch.activeRockets = null;

@@ -27,7 +27,6 @@ function getSentryArenaSupportInfo(x, curY) {
   const isA1 = (aid === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (aid === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X' || activeArenaId === 'ARENA_2_PANDORA');
   const isA3 = (aid === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
-  const isA4 = (aid === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER');
   const isA5 = (aid === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
 
   let groundY = GROUND_Y || 960;
@@ -45,9 +44,6 @@ function getSentryArenaSupportInfo(x, curY) {
   } else if (isA3) {
     groundY = (typeof getRiverbankGroundY === 'function') ? getRiverbankGroundY(x) : 1200;
     hazardY = 1315;
-  } else if (isA4) {
-    groundY = 1400;
-    hazardY = 1380;
   } else if (isA5) {
     const a5Floor = (typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number')
       ? window.arena5State.currentFloorY
@@ -88,7 +84,6 @@ function getSentryArenaSupportInfo(x, curY) {
     hazardY,
     isA2,
     isA3,
-    isA4,
     isA5
   };
 }

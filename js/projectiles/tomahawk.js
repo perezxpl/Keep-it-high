@@ -491,9 +491,9 @@ export class ThrownTomahawk {
         }
       }
 
-      // 5. Kolizja z podlozem (wbicie w ziemie / spod areny — bez falszywego gruntu na A1/A2/A4)
+      // 5. Kolizja z podlozem (wbicie w ziemie / spod areny — bez falszywego gruntu na A1/A2)
       if (this.state === 'FLYING') {
-        const isNoFlatGround = (curArena?.id === 'arena-1' || curArena?.id === 'arena-2' || curArena?.id === 'arena-4');
+        const isNoFlatGround = (curArena?.id === 'arena-1' || curArena?.id === 'arena-2');
         const floorY = (isA3 && typeof getRiverbankGroundY === 'function')
           ? getRiverbankGroundY(this.x)
           : (isNoFlatGround ? (curArena?.abyssDeathY ?? curArena?.hazardZoneY ?? 2600) : groundY);

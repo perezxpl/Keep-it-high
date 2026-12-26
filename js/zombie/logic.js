@@ -30,7 +30,6 @@ function getArenaContext() {
     arenaId: rawId,
     arenaKey,
     isA5: (arenaKey === 'arena-5' || arenaKey === 'prefab-tower'),
-    isA4: (arenaKey === 'arena-4' || arenaKey === 'armored-train'),
     isA3: (arenaKey === 'arena-3' || arenaKey === 'arena-foundry'),
     isA2: (arenaKey === 'arena-2' || arenaKey === 'arena-2-pandora' || arenaKey === 'arena-2-sector-x')
   };
@@ -60,8 +59,6 @@ function checkZombieEnvironmentalHazard(z) {
     if (feetY >= acidY - 4) return true;
   } else if (arenaKey === 'arena-3' || arenaKey === 'arena-foundry') {
     if (feetY >= 1315) return true;
-  } else if (arenaKey === 'arena-4' || arenaKey === 'armored-train') {
-    if (feetY >= 1390) return true;
   } else if (arenaKey === 'arena-5' || arenaKey === 'prefab-tower') {
     const a5Floor = (typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') ? window.arena5State.currentFloorY : 1200;
     if (feetY >= a5Floor + 90) return true;
@@ -138,7 +135,6 @@ export function getZombieSurfaceY(x, y, baseGroundY) {
   const rawId = curArena?.id || (typeof window !== 'undefined' ? window.activeArenaId : 'arena-2');
   const arenaKey = String(rawId || 'arena-2').toLowerCase().replace(/_/g, '-');
   const isA5 = (arenaKey === 'arena-5' || arenaKey === 'prefab-tower');
-  const isA4 = (arenaKey === 'arena-4' || arenaKey === 'armored-train');
   const isA3 = (arenaKey === 'arena-3' || arenaKey === 'arena-foundry');
   const isA2 = (arenaKey === 'arena-2' || arenaKey === 'arena-2-pandora' || arenaKey === 'arena-2-sector-x');
 
@@ -152,7 +148,7 @@ export function getZombieSurfaceY(x, y, baseGroundY) {
         floor = riverbankY;
       }
     }
-  } else if (!isA2 && !isA3 && !isA4 && !isA5) {
+  } else if (!isA2 && !isA3 && !isA5) {
     const groundCheckFn = (typeof isGroundAt === 'function')
       ? isGroundAt
       : ((typeof window !== 'undefined' && typeof window.isGroundAt === 'function') ? window.isGroundAt : null);
@@ -1572,7 +1568,6 @@ export function onCharacterRespawnCorpse(char, groundY) {
   const { arenaKey } = getArenaContext();
   if ((arenaKey === 'arena-2' || arenaKey === 'arena-2-pandora' || arenaKey === 'arena-2-sector-x') && surfaceY >= 1430) return;
   if ((arenaKey === 'arena-3' || arenaKey === 'arena-foundry') && surfaceY >= 1300) return;
-  if ((arenaKey === 'arena-4' || arenaKey === 'armored-train') && surfaceY >= 1385) return;
 
   registerCorpseForReanimation(char, surfaceY);
   refreshActiveZombiesCache();

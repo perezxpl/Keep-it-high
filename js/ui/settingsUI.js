@@ -107,50 +107,6 @@ export function applySettings(ui) {
 }
 
 export function syncFormControls(ui) {
-  const winCondSelect = document.getElementById('setting-win-condition');
-  if (winCondSelect && ui.settings.winCondition) winCondSelect.value = ui.settings.winCondition;
-
-  const fragLimitSelect = document.getElementById('setting-frag-limit');
-  if (fragLimitSelect && ui.settings.fragLimit) fragLimitSelect.value = String(ui.settings.fragLimit);
-
-  const matchDurationSelect = document.getElementById('setting-match-duration');
-  if (matchDurationSelect && ui.settings.matchDuration) matchDurationSelect.value = String(ui.settings.matchDuration);
-
-  const gameModeSelect = document.getElementById('setting-game-mode');
-  if (gameModeSelect && ui.settings.deathmatchMode) gameModeSelect.value = ui.settings.deathmatchMode;
-
-  const playerTeamSelect = document.getElementById('setting-player-team');
-  if (playerTeamSelect && ui.settings.playerTeam) playerTeamSelect.value = ui.settings.playerTeam;
-
-  const botDiffSelect = document.getElementById('setting-bot-difficulty');
-  if (botDiffSelect && ui.settings.botDifficulty) {
-    botDiffSelect.value = ui.settings.botDifficulty === 'normal' ? 'medium' : ui.settings.botDifficulty;
-  }
-  const rowBotDiff = document.getElementById('row-bot-difficulty');
-  if (rowBotDiff) {
-    rowBotDiff.style.display = 'none';
-  }
-
-  const botCountSlider = document.getElementById('setting-bot-count');
-  const botCountVal = document.getElementById('val-bot-count');
-  if (botCountSlider && ui.settings.botCount !== undefined) {
-    botCountSlider.value = ui.settings.botCount;
-    if (botCountVal) botCountVal.textContent = String(ui.settings.botCount);
-  }
-
-  const rowFragLimit = document.getElementById('row-frag-limit');
-  if (rowFragLimit) {
-    rowFragLimit.style.opacity = (ui.settings.winCondition === 'TIME') ? '0.4' : '1.0';
-  }
-  const rowMatchDuration = document.getElementById('row-match-duration');
-  if (rowMatchDuration) {
-    rowMatchDuration.style.opacity = (ui.settings.winCondition === 'FRAGS') ? '0.4' : '1.0';
-  }
-  const rowPlayerTeam = document.getElementById('row-player-team');
-  if (rowPlayerTeam) {
-    rowPlayerTeam.style.display = (ui.settings.deathmatchMode === 'FFA') ? 'none' : 'flex';
-  }
-
   const sfxSlider = document.getElementById('setting-sfx-vol');
   const sfxVal = document.getElementById('val-sfx-vol');
   if (sfxSlider) sfxSlider.value = ui.settings.sfxVolume;
@@ -177,75 +133,20 @@ export function syncFormControls(ui) {
   const collidersToggle = document.getElementById('setting-debug-colliders');
   if (collidersToggle) collidersToggle.checked = !!ui.settings.debugColliders;
 
-  syncSettingsChips();
-}
-
-export function initSettingsChips() {
-  const selectsToChip = [
-    'setting-win-condition',
-    'setting-frag-limit',
-    'setting-match-duration',
-    'setting-game-mode',
-    'setting-player-team',
-    'setting-bot-difficulty'
-  ];
-
-  selectsToChip.forEach(id => {
-    const select = document.getElementById(id);
-    if (!select || select.dataset.chipsInit) return;
-    select.dataset.chipsInit = 'true';
-
-    const parentCol = select.parentElement;
-    if (!parentCol) return;
-
-    select.style.display = 'none';
-
-    const group = document.createElement('div');
-    group.className = 'setting-chips-group';
-    group.dataset.chipFor = id;
-
-    Array.from(select.options).forEach(opt => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'setting-chip-btn' + (opt.value === select.value ? ' active' : '');
-      btn.textContent = opt.textContent.trim();
-      btn.dataset.val = opt.value;
-
-      btn.addEventListener('click', () => {
-        playUiClick();
-        select.value = opt.value;
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        group.querySelectorAll('.setting-chip-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-      });
-
-      group.appendChild(btn);
-    });
-
-    parentCol.appendChild(group);
-  });
-}
-
-export function syncSettingsChips() {
-  document.querySelectorAll('.setting-chips-group').forEach(group => {
-    const forId = group.dataset.chipFor;
-    const sel = document.getElementById(forId);
-    if (sel) {
-      group.querySelectorAll('.setting-chip-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.val === sel.value);
-      });
-    }
-  });
+  if (typeof window !== 'undefined' && typeof window.syncLobbyRoomUI === 'function') {
+    window.syncLobbyRoomUI();
+  }
 }
 
 export function switchTab(tabName) {
+  const safeTab = (tabName === 'video' || tabName === 'controls') ? tabName : 'audio';
   document.querySelectorAll('.settings-tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tab === tabName);
+    btn.classList.toggle('active', btn.dataset.tab === safeTab);
   });
 
   document.querySelectorAll('.tab-pane').forEach(pane => {
-    pane.style.display = (pane.id === `tab-${tabName}`) ? 'block' : 'none';
-    pane.classList.toggle('active', pane.id === `tab-${tabName}`);
+    pane.style.display = (pane.id === `tab-${safeTab}`) ? 'block' : 'none';
+    pane.classList.toggle('active', pane.id === `tab-${safeTab}`);
   });
 }
 
@@ -321,22 +222,7 @@ export function bindSettingsDOM(ui) {
   bindCheckboxSetting('setting-camera-lead', 'cameraLead');
   bindCheckboxSetting('setting-camera-smooth', 'cameraSmooth');
   bindCheckboxSetting('setting-debug-colliders', 'debugColliders');
-
-  const bindSelectSetting = (elId, settingKey, parseIntValue = false) => {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    el.addEventListener('change', (e) => {
-      playUiClick();
-      ui.settings[settingKey] = parseIntValue ? parseInt(e.target.value, 10) : e.target.value;
-      saveSettings(ui);
-      applySettings(ui);
-    });
-  };
-
-  bindSelectSetting('setting-win-condition', 'winCondition');
-  bindSelectSetting('setting-frag-limit', 'fragLimit', true);
-  bindSelectSetting('setting-match-duration', 'matchDuration', true);
-  bindSelectSetting('setting-game-mode', 'deathmatchMode');
-  bindSelectSetting('setting-player-team', 'playerTeam');
-  bindSelectSetting('setting-bot-difficulty', 'botDifficulty');
 }
+
+export function initSettingsChips() {}
+export function syncSettingsChips() {}

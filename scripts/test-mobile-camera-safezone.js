@@ -2,7 +2,7 @@
 // TEST-MOBILE-CAMERA-SAFEZONE.JS - WERYFIKACJA KAMERY MOBILNEJ I STREF KCIUKOW
 // Testuje:
 // 1. Brak wchodzenia sylwetki gracza w lewa i prawa strefe kciukow na mobile (844x390, 667x375)
-//    na wszystkich 4 aktywnych arenach (ARENA_2, ARENA_3, ARENA_4, ARENA_5)
+//    na wszystkich 4 aktywnych arenach (ARENA_1, ARENA_2, ARENA_3, ARENA_5)
 //    - w centrum mapy, przy lewej i prawej scianie, na dole/podlodze, w skoku oraz przy max aim look-ahead
 // 2. Poprawna izolacje desktopu (1920x1080, 1280x720): brak overscrollu, identyczne granice i clamping
 // 3. Zgodnosc worldToScreen <-> screenToWorld oraz cullingu (isPlayerCulledByCamera, getProjectileViewBounds)
@@ -169,9 +169,9 @@ function stepAndAssertMobileSafeZone(label, player, width, height, stickConfig =
 }
 
 const ARENA_SCENARIOS = [
+  { id: 'ARENA_1', groundY: 2100, floorY: 2028, airY: 1400 },
   { id: 'ARENA_2', groundY: 1150, floorY: 1080, airY: 640 },
   { id: 'ARENA_3', groundY: 1200, floorY: 1130, airY: 680 },
-  { id: 'ARENA_4', groundY: 1040, floorY: 970, airY: 560 },
   { id: 'ARENA_5', groundY: 1200, floorY: 1130, airY: 320 }
 ];
 
@@ -323,7 +323,6 @@ arena5State.currentFloorY = 1200;
 arena5State.recyclerY = 1600;
 assert.deepStrictEqual(getArenaVisualBounds('ARENA_2'), { key: 'ARENA_2', left: 0, right: 4000, top: 0, bottom: 2400 });
 assert.deepStrictEqual(getArenaVisualBounds('ARENA_3'), { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 });
-assert.deepStrictEqual(getArenaVisualBounds('ARENA_4'), { key: 'ARENA_4', left: 0, right: 3800, top: 0, bottom: 1500 });
 assert.deepStrictEqual(getArenaVisualBounds('ARENA_5'), { key: 'ARENA_5', left: 0, right: 1600, top: null, bottom: 1224 });
 
 // Arena 5 z podniesiona wieza i aktywnym utylizatorem nie obcina utylizatora

@@ -93,7 +93,6 @@ export class AeroSuperGrenade {
 
     const curArena = getActiveArena?.();
     const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-    const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'OIL_RIG' || activeArenaId === 'PLATFORMA_MORSKA' || activeArenaId === 'PLATFORMA_WIERTNICZA');
     const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
     const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'ARENA_2_SECTOR_X');
     const activePlats = platforms || ARENA_PLATFORMS;
@@ -132,22 +131,6 @@ export class AeroSuperGrenade {
         this.vx *= 0.82;
         this.vy = Math.min(1.2, (this.vy + 0.06) * 0.74);
         this.vRot *= 0.72;
-      }
-    } else if (isA4) {
-      const oceanSurfaceY = 1380;
-      if (this.y + this.radius >= oceanSurfaceY) {
-        if (this.prevY + this.radius < oceanSurfaceY) {
-          if (typeof window.spawnMagmaSplash === 'function' || typeof window.spawnOceanSplash === 'function') {
-            const splashFn = window.spawnMagmaSplash || window.spawnOceanSplash;
-            splashFn(this.x, oceanSurfaceY, 16);
-          }
-        }
-        this.vx *= 0.82;
-        this.vy = Math.min(1.4, (this.vy + 0.08) * 0.74);
-        this.vRot *= 0.72;
-        if (this.fuse > 0.05) {
-          this.fuse = 0.02;
-        }
       }
     } else if (isA3) {
       const gx = this.x;

@@ -82,8 +82,8 @@ import { resetCameraImpulses } from './camera/impulse.js';
 import { updateArena2 } from './arenas/arena2/state.js';
 import { updateArena3 } from './arenas/arena3.js';
 
-// Cykl aren: wszystkie 4 aktywne areny
-export const SHOWCASE_ARENAS = ['ARENA_2', 'ARENA_3', 'ARENA_4', 'ARENA_5'];
+// Cykl aren: aktywne areny w podgladzie menu
+export const SHOWCASE_ARENAS = ['ARENA_2', 'ARENA_3', 'ARENA_5'];
 
 export const SHOWCASE_ARENA_CONFIG = {
   ARENA_2: {
@@ -126,27 +126,6 @@ export const SHOWCASE_ARENA_CONFIG = {
       { x: 2280, y: 928, facing: -1, classKey: 'ENFORCER', team: 'ORANGE' },
       { x: 2420, y: 928, facing: -1, classKey: 'STRIKER', team: 'ORANGE' },
       { x: 2580, y: 928, facing: -1, classKey: 'RAPTOR', team: 'ORANGE' }
-    ]
-  },
-  ARENA_4: {
-    id: 'ARENA_4',
-    name: 'OBSIDIAN CALDERA // KRATER MAGMOWY',
-    tag: 'LIVE FEED // SEKTOR 04: OBSIDIAN CALDERA',
-    deathY: 1400,
-    safeFloorY: 960,
-    minX: 700,
-    maxX: 2500,
-    centerX: 1600,
-    centerY: 850,
-    zoom: 0.86,
-    hasBall: false,
-    spawns: [
-      { x: 1000, y: 968, facing: 1, classKey: 'RAPTOR', team: 'CYAN' },
-      { x: 1450, y: 448, facing: 1, classKey: 'STRIKER', team: 'CYAN' },
-      { x: 1480, y: 848, facing: 1, classKey: 'ENFORCER', team: 'CYAN' },
-      { x: 1720, y: 848, facing: -1, classKey: 'ENFORCER', team: 'ORANGE' },
-      { x: 1750, y: 448, facing: -1, classKey: 'STRIKER', team: 'ORANGE' },
-      { x: 2200, y: 968, facing: -1, classKey: 'RAPTOR', team: 'ORANGE' }
     ]
   },
   ARENA_5: {

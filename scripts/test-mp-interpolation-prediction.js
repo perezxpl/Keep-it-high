@@ -188,7 +188,7 @@ console.log('--- TEST 2: Ograniczona predykcja predkosci i grawitacji (limit 140
 
 console.log('--- TEST 3: Natychmiastowy przeskok (Snap) i czyszczenie bufora przy respawnie oraz skoku > 260 px ---');
 {
-  switchArena('ARENA_4');
+  switchArena('ARENA_3');
   clearAllRemotePlayers();
   const rp = getOrCreateRemotePlayer('peer_snap', 2, 'Charlie', 'CYAN');
 

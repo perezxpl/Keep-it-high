@@ -361,7 +361,7 @@ export function resolveRemotePhysicsGroundY(fallbackGroundY = GROUND_Y) {
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
   const aId = curArena?.id || curArena?.alias || '';
   if (aId === 'arena-2' || aId === 'ARENA_2') return Math.max(baseY, 1600);
-  if (aId === 'arena-3' || aId === 'arena-4') return Math.max(baseY, 1200);
+  if (aId === 'arena-3') return Math.max(baseY, 1200);
   if (aId === 'arena-5') {
     if (typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') {
       return window.arena5State.currentFloorY;

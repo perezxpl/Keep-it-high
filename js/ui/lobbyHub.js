@@ -11,7 +11,11 @@ import {
   deathmatchConfig,
   setDeathmatchMode,
   setDeathmatchPlayerTeam,
-  DEATHMATCH_MODES
+  setDeathmatchWinCondition,
+  setDeathmatchFragLimit,
+  setDeathmatchDuration,
+  DEATHMATCH_MODES,
+  WIN_CONDITIONS
 } from '../deathmatch/index.js';
 import {
   DEFAULT_OPEN_MATCH_DIFFICULTY,
@@ -320,6 +324,36 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       btn.classList.toggle('active', btn.dataset.roomVisibility === lobbyHubState.roomVisibility);
     });
 
+    const curTeam = deathmatchConfig.playerTeam || 'CYAN';
+    const roomTeamBox = document.getElementById('lobby-room-team-box');
+    if (roomTeamBox) {
+      roomTeamBox.style.display = (lobbyHubState.roomMode === 'FFA') ? 'none' : 'flex';
+    }
+    document.querySelectorAll('[data-room-team]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.roomTeam === curTeam);
+    });
+
+    const curWinCond = deathmatchConfig.winCondition || WIN_CONDITIONS.BOTH;
+    const curFragLimit = deathmatchConfig.fragLimit || 25;
+    const curDuration = deathmatchConfig.duration || 300;
+    document.querySelectorAll('[data-room-win-cond]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.roomWinCond === curWinCond);
+    });
+    const fragDisabled = (curWinCond === WIN_CONDITIONS.TIME);
+    const durDisabled = (curWinCond === WIN_CONDITIONS.FRAGS);
+    const fragBox = document.getElementById('lobby-room-frag-box');
+    if (fragBox) fragBox.style.opacity = fragDisabled ? '0.45' : '1';
+    const durBox = document.getElementById('lobby-room-duration-box');
+    if (durBox) durBox.style.opacity = durDisabled ? '0.45' : '1';
+    document.querySelectorAll('[data-room-frag-limit]').forEach((btn) => {
+      btn.disabled = fragDisabled;
+      btn.classList.toggle('active', parseInt(btn.dataset.roomFragLimit, 10) === curFragLimit);
+    });
+    document.querySelectorAll('[data-room-duration]').forEach((btn) => {
+      btn.disabled = durDisabled;
+      btn.classList.toggle('active', parseInt(btn.dataset.roomDuration, 10) === curDuration);
+    });
+
     const botActive = isBotEnabled();
     const botCnt = getBotCount();
     document.querySelectorAll('[data-room-bot-enabled]').forEach((btn) => {
@@ -361,9 +395,16 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       const toggleVisHtml = (useWs && isHost)
         ? `<button type="button" id="lobby-room-live-vis-btn" class="lobby-meta-pill" style="cursor:pointer;border-color:rgba(255,138,0,0.62);color:#EEF2F6;">ZMIEN NA: ${isOpenVis ? 'PRYWATNY' : 'OTWARTY'}</button>`
         : '';
+      const curCond = deathmatchConfig.winCondition || WIN_CONDITIONS.BOTH;
+      const curFrags = deathmatchConfig.fragLimit || 25;
+      const curMins = Math.round((deathmatchConfig.duration || 300) / 60);
+      const goalPillText = curCond === WIN_CONDITIONS.FRAGS
+        ? `CEL: ${curFrags} FRAGOW`
+        : (curCond === WIN_CONDITIONS.TIME ? `CZAS: ${curMins} MIN` : `CEL: ${curFrags} FRAGOW / ${curMins} MIN`);
       metaStrip.innerHTML = `
         <span class="lobby-meta-pill">MAPA: ${arenaInfo.name}</span>
         <span class="lobby-meta-pill">TRYB: ${effectiveMode}</span>
+        <span class="lobby-meta-pill">${goalPillText}</span>
         <span class="lobby-meta-pill">WIDOCZNOSC: ${visText}</span>
         ${liveDiffHtml}
         ${toggleVisHtml}
@@ -732,6 +773,67 @@ export function initLobbyHub(ui) {
       lobbyHubState.roomVisibility = btn.dataset.roomVisibility === 'public' ? 'public' : 'private';
       try { localStorage.setItem(ROOM_VISIBILITY_KEY, lobbyHubState.roomVisibility); } catch (_) {}
       applyLobbyBotDifficultyPolicy();
+      syncCreateRoomPane(ui);
+    });
+  });
+
+  document.querySelectorAll('[data-room-team]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      playUiClick();
+      const team = btn.dataset.roomTeam;
+      if (!team) return;
+      setDeathmatchPlayerTeam(team);
+      if (ui && ui.settings) {
+        ui.settings.playerTeam = team;
+        saveSettings(ui);
+      }
+      syncDeathmatchUI(ui);
+      syncQuickMatchPane(ui);
+      syncCreateRoomPane(ui);
+    });
+  });
+
+  document.querySelectorAll('[data-room-win-cond]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      playUiClick();
+      const cond = btn.dataset.roomWinCond;
+      if (!cond) return;
+      setDeathmatchWinCondition(cond);
+      if (ui && ui.settings) {
+        ui.settings.winCondition = cond;
+        saveSettings(ui);
+      }
+      syncDeathmatchUI(ui);
+      syncCreateRoomPane(ui);
+    });
+  });
+
+  document.querySelectorAll('[data-room-frag-limit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      playUiClick();
+      const lim = parseInt(btn.dataset.roomFragLimit, 10);
+      if (!Number.isFinite(lim) || lim <= 0) return;
+      setDeathmatchFragLimit(lim);
+      if (ui && ui.settings) {
+        ui.settings.fragLimit = lim;
+        saveSettings(ui);
+      }
+      syncDeathmatchUI(ui);
+      syncCreateRoomPane(ui);
+    });
+  });
+
+  document.querySelectorAll('[data-room-duration]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      playUiClick();
+      const dur = parseInt(btn.dataset.roomDuration, 10);
+      if (!Number.isFinite(dur) || dur <= 0) return;
+      setDeathmatchDuration(dur);
+      if (ui && ui.settings) {
+        ui.settings.matchDuration = dur;
+        saveSettings(ui);
+      }
+      syncDeathmatchUI(ui);
       syncCreateRoomPane(ui);
     });
   });

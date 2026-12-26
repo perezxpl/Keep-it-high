@@ -427,18 +427,10 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
 
   // 3. FIZYCZNE NISZCZENIE PLATFORM I WYCINKA PODLOZA
   const isA1Explosion = (activeArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-  const isA4Explosion = (activeArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'OIL_RIG' || activeArenaId === 'PLATFORMA_MORSKA');
   const isA3Explosion = (activeArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
   const isA2Explosion = (activeArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'ARENA_2_SECTOR_X');
   if (isA1Explosion) {
     // Arena 1 obsluguje zniszczenia oslon przez activeArena.onExplosion
-  } else if (isA4Explosion) {
-    if (expY >= 1360) {
-      if (typeof window.spawnMagmaSplash === 'function' || typeof window.spawnOceanSplash === 'function') {
-        const splashFn = window.spawnMagmaSplash || window.spawnOceanSplash;
-        splashFn(expX, 1380, 36, true);
-      }
-    }
   } else if (isA3Explosion) {
     if (expY >= 1290 && expX >= 1620 && expX <= 2780) {
       if (typeof window.spawnArena3WaterSplash === 'function') {
@@ -480,7 +472,7 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
       const obsDist = Math.hypot(obsCenterX - expX, obsCenterY - expY);
 
       if (obsDist <= radius * 0.95) {
-        if (obs.type === 'tech_container' || obs.type === 'rotary_unit' || obs.type === 'supplies_crate' || obs.type === 'vulcan_container' || obs.type === 'obsidian_boulder' || obs.type === 'seismic_crate') {
+        if (obs.type === 'tech_container' || obs.type === 'rotary_unit' || obs.type === 'supplies_crate' || obs.type === 'vulcan_container' || obs.type === 'seismic_crate') {
           spawnConcreteDebris(obsCenterX, obsCenterY, 10);
           if (typeof spawnObstacleSparks === 'function') {
             spawnObstacleSparks(obsCenterX, obsCenterY, 8);
