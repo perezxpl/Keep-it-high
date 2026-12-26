@@ -4,6 +4,17 @@
 // =============================================================================
 
 export const ROOM_VISIBILITY_KEY = 'kih_lobby_room_visibility_v1';
+export const QUICK_ARENA_KEY = 'kih_lobby_quick_arena_v1';
+
+export function loadSavedQuickArenaId() {
+  try {
+    const val = String(localStorage.getItem(QUICK_ARENA_KEY) || '').trim().toUpperCase();
+    if (!val || val === 'RANDOM') return 'RANDOM';
+    return normalizeLobbyArenaId(val);
+  } catch (_) {
+    return 'RANDOM';
+  }
+}
 
 export const ACTIVE_LOBBY_ARENAS = [
   {
@@ -148,15 +159,12 @@ export function ensureLobbyHubDOM() {
             <div class="lobby-pane-scroll">
               <div class="lobby-rotation-banner">
                 <div class="lobby-rotation-left">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--hud-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 4 23 10 17 10"></polyline>
-                    <polyline points="1 20 1 14 7 14"></polyline>
-                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-                  </svg>
-                  <span>Arena: <strong>rotacja losowa</strong></span>
+                  <span class="lobby-section-label" style="margin: 0;">WYBIERZ MAPĘ</span>
+                  <button type="button" class="lobby-seg-btn active" id="lobby-quick-random-btn" data-quick-arena="RANDOM">LOSOWA</button>
                 </div>
-                <span class="lobby-rotation-tag">SEKTOR 01 / 02 / 03 / 05</span>
+                <span class="lobby-rotation-tag" id="lobby-quick-arena-tag">ROTACJA: SEKTOR 01 / 02 / 03 / 05</span>
               </div>
+              <div class="lobby-arena-grid" id="lobby-quick-arenas-grid"></div>
               <div class="lobby-mode-cards-grid" id="lobby-quick-modes-grid">
                 <button type="button" class="lobby-mode-card active" data-quick-mode="TDM">
                   <div class="lobby-mode-card-top"><span class="lobby-mode-title">TEAM DEATHMATCH</span><span class="lobby-mode-badge">TDM</span></div>
@@ -358,6 +366,26 @@ export function ensureLobbyHubDOM() {
       </div>
     </div>
   `;
+}
+
+export function buildDynamicQuickArenasGrid(selectedArenaId = 'RANDOM') {
+  const grid = document.getElementById('lobby-quick-arenas-grid');
+  if (!grid || !grid.children || grid.children.length > 0 || typeof document.createElement !== 'function') return;
+
+  for (const arena of ACTIVE_LOBBY_ARENAS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `lobby-arena-card${arena.id === selectedArenaId ? ' active' : ''}`;
+    btn.dataset.quickArena = arena.id;
+    btn.innerHTML = `
+      <div class="lobby-arena-thumb">
+        <img src="${arena.img}" alt="${arena.name}" loading="lazy">
+      </div>
+      <div class="lobby-arena-card-title">${arena.name}</div>
+      <div class="lobby-arena-card-sub">${arena.sector} · ${arena.shortDesc}</div>
+    `;
+    grid.appendChild(btn);
+  }
 }
 
 export function buildDynamicRoomArenasGrid(selectedArenaId = 'ARENA_2') {

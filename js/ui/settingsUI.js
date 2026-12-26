@@ -23,6 +23,11 @@ export function loadSettings(ui) {
       const parsed = JSON.parse(saved);
       ui.settings = { ...DEFAULT_SETTINGS, ...parsed };
       delete ui.settings.zombieMode;
+      ui.settings.goreEnabled = true;
+      ui.settings.screenShake = true;
+      ui.settings.cameraLead = true;
+      ui.settings.cameraSmooth = true;
+      ui.settings.debugColliders = false;
       ui.settings.deathmatchMode = normalizeActiveGameMode(ui.settings.deathmatchMode);
     }
   } catch (e) {
@@ -77,13 +82,13 @@ export function applySettings(ui) {
   // 1. Audio głośności
   syncAudioSettings(ui.settings);
 
-  // 2. Opcje rozgrywki i silnika
-  CONFIG.GORE_ENABLED = !!ui.settings.goreEnabled;
-  CONFIG.CAMERA_AIM_LEAD_ENABLED = !!ui.settings.cameraLead;
-  CONFIG.CAMERA_CLAMPING = !!ui.settings.cameraSmooth;
+  // 2. Domyslne parametry silnika (bez recznych przelacznikow grafiki w oknie Ustawien)
+  CONFIG.GORE_ENABLED = true;
+  CONFIG.CAMERA_AIM_LEAD_ENABLED = true;
+  CONFIG.CAMERA_CLAMPING = true;
 
   if (typeof window !== 'undefined') {
-    window.DEBUG_COLLIDERS = !!ui.settings.debugColliders;
+    window.DEBUG_COLLIDERS = false;
     window.ACID_SIREN_ENABLED = !!ui.settings.acidSiren;
   }
 
@@ -118,28 +123,13 @@ export function syncFormControls(ui) {
   if (musicSlider) musicSlider.value = musicVol;
   if (musicVal) musicVal.textContent = `${musicVol}%`;
 
-  const goreToggle = document.getElementById('setting-gore-enabled');
-  if (goreToggle) goreToggle.checked = !!ui.settings.goreEnabled;
-
-  const shakeToggle = document.getElementById('setting-screen-shake');
-  if (shakeToggle) shakeToggle.checked = !!ui.settings.screenShake;
-
-  const leadToggle = document.getElementById('setting-camera-lead');
-  if (leadToggle) leadToggle.checked = !!ui.settings.cameraLead;
-
-  const smoothToggle = document.getElementById('setting-camera-smooth');
-  if (smoothToggle) smoothToggle.checked = !!ui.settings.cameraSmooth;
-
-  const collidersToggle = document.getElementById('setting-debug-colliders');
-  if (collidersToggle) collidersToggle.checked = !!ui.settings.debugColliders;
-
   if (typeof window !== 'undefined' && typeof window.syncLobbyRoomUI === 'function') {
     window.syncLobbyRoomUI();
   }
 }
 
 export function switchTab(tabName) {
-  const safeTab = (tabName === 'video' || tabName === 'controls') ? tabName : 'audio';
+  const safeTab = (tabName === 'controls') ? 'controls' : 'audio';
   document.querySelectorAll('.settings-tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === safeTab);
   });
@@ -205,23 +195,6 @@ export function bindSettingsDOM(ui) {
 
   bindVolumeSlider('setting-sfx-vol', 'val-sfx-vol', 'sfxVolume');
   bindVolumeSlider('setting-music-vol', 'val-music-vol', 'musicVolume');
-
-  const bindCheckboxSetting = (elId, settingKey) => {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    el.addEventListener('change', (e) => {
-      playUiClick();
-      ui.settings[settingKey] = e.target.checked;
-      saveSettings(ui);
-      applySettings(ui);
-    });
-  };
-
-  bindCheckboxSetting('setting-gore-enabled', 'goreEnabled');
-  bindCheckboxSetting('setting-screen-shake', 'screenShake');
-  bindCheckboxSetting('setting-camera-lead', 'cameraLead');
-  bindCheckboxSetting('setting-camera-smooth', 'cameraSmooth');
-  bindCheckboxSetting('setting-debug-colliders', 'debugColliders');
 }
 
 export function initSettingsChips() {}

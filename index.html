@@ -242,9 +242,9 @@
       "./js/ui/crosshairCreatorTab.js": "./js/ui/crosshairCreatorTab.js?v=v672_crosshair_customization",
       "./js/ui/fullscreen.js": "./js/ui/fullscreen.js?v=v551_auto_landscape_fullscreen_pwa",
       "./js/ui/hudCanvas.js": "./js/ui/hudCanvas.js?v=v633_turbo_boost_fuel_144",
-      "./js/ui/lobbyHub.js": "./js/ui/lobbyHub.js?v=v673_ctf_mode",
+      "./js/ui/lobbyHub.js": "./js/ui/lobbyHub.js?v=v674_quick_maps_clean_settings",
       "./js/ui/lobbyPreview.js": "./js/ui/lobbyPreview.js?v=v642_costumes_and_challenges",
-      "./js/ui/lobbyTemplate.js": "./js/ui/lobbyTemplate.js?v=v673_ctf_mode",
+      "./js/ui/lobbyTemplate.js": "./js/ui/lobbyTemplate.js?v=v674_quick_maps_clean_settings",
       "./js/ui/menuPreloadGate.js": "./js/ui/menuPreloadGate.js?v=v670_remove_arena4_and_room_rules",
       "./js/ui/mobileTopHud.js": "./js/ui/mobileTopHud.js?v=v633_turbo_boost_fuel_144",
       "./js/ui/pauseMenu.js": "./js/ui/pauseMenu.js?v=v670_remove_arena4_and_room_rules",
@@ -252,7 +252,7 @@
       "./js/ui/rankHud.js": "./js/ui/rankHud.js?v=v643_kill_callout_queue_800ms",
       "./js/ui/ranksUI.js": "./js/ui/ranksUI.js?v=v9s_inline_svg_badges",
       "./js/ui/screenRouter.js": "./js/ui/screenRouter.js?v=v652_remove_menu_preview",
-      "./js/ui/settingsUI.js": "./js/ui/settingsUI.js?v=v670_remove_arena4_and_room_rules",
+      "./js/ui/settingsUI.js": "./js/ui/settingsUI.js?v=v674_quick_maps_clean_settings",
       "./js/ui/uiState.js": "./js/ui/uiState.js?v=v671_webp_previews",
       "./js/uiManager.js": "./js/uiManager.js?v=v9f_fix_menu_return_centering",
       "./js/vfx/groundDust.js": "./js/vfx/groundDust.js?v=v621_vfx_contrast_a1_dust",
@@ -938,7 +938,7 @@
             <div class="settings-title-group">
               <div>
                 <h2>KONFIGURACJA GRY // SETTINGS</h2>
-                <p>Dźwięk, Grafika, Silnik i Klawiszologia</p>
+                <p>Dźwięk i Klawiszologia</p>
               </div>
             </div>
             <button id="settings-close-btn" class="ui-close-btn" type="button" title="Zamknij (ESC)">✕</button>
@@ -946,7 +946,6 @@
 
           <div class="settings-tabs">
             <button class="settings-tab-btn active" data-tab="audio" type="button">DŹWIĘK</button>
-            <button class="settings-tab-btn" data-tab="video" type="button">GRAFIKA &amp; SILNIK</button>
             <button class="settings-tab-btn" data-tab="controls" type="button">KLAWISZOLOGIA</button>
           </div>
 
@@ -972,74 +971,6 @@
                 <div class="setting-control-col">
                   <input type="range" id="setting-music-vol" min="0" max="100" value="55" class="ui-slider">
                   <span class="slider-val" id="val-music-vol">55%</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Zakładka: GRAFIKA & SILNIK -->
-            <div class="tab-pane" id="tab-video" style="display: none;">
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <div class="setting-name">Efekty Gore / Krew i Dekale</div>
-                  <div class="setting-desc">Plamy krwi, rozczłonkowanie i odcięte głowy</div>
-                </div>
-                <div class="setting-control-col">
-                  <label class="ui-switch">
-                    <input type="checkbox" id="setting-gore-enabled" checked>
-                    <span class="ui-slider-switch"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <div class="setting-name">Wstrząsy Ekranu (Screen Shake)</div>
-                  <div class="setting-desc">Dynamiczne wstrząsy przy wybuchach i mocnych uderzeniach</div>
-                </div>
-                <div class="setting-control-col">
-                  <label class="ui-switch">
-                    <input type="checkbox" id="setting-screen-shake" checked>
-                    <span class="ui-slider-switch"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <div class="setting-name">Wiodące Celowanie Kamery (Aim Lead)</div>
-                  <div class="setting-desc">Przesunięcie widoku w stronę celownika w stylu Soldat</div>
-                </div>
-                <div class="setting-control-col">
-                  <label class="ui-switch">
-                    <input type="checkbox" id="setting-camera-lead" checked>
-                    <span class="ui-slider-switch"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <div class="setting-name">Płynne Śledzenie Kamery (Camera Clamping)</div>
-                  <div class="setting-desc">Dynamiczna interpolacja wygładzania pozycji kamery</div>
-                </div>
-                <div class="setting-control-col">
-                  <label class="ui-switch">
-                    <input type="checkbox" id="setting-camera-smooth" checked>
-                    <span class="ui-slider-switch"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <div class="setting-name">Pokaż Obrysy Kolizji (Debug Colliders)</div>
-                  <div class="setting-desc">Zielone obrysy hitboxów graczy, przeszkód i platform [F1]</div>
-                </div>
-                <div class="setting-control-col">
-                  <label class="ui-switch">
-                    <input type="checkbox" id="setting-debug-colliders">
-                    <span class="ui-slider-switch"></span>
-                  </label>
                 </div>
               </div>
             </div>

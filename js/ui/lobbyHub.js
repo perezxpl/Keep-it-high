@@ -55,12 +55,15 @@ import {
 import { formatPingLabel } from '../network/ping.js';
 import {
   ROOM_VISIBILITY_KEY,
+  QUICK_ARENA_KEY,
   ACTIVE_LOBBY_ARENAS,
   loadSavedVisibility,
+  loadSavedQuickArenaId,
   normalizeLobbyArenaId,
   copyTextSafely,
   getEffectivePlayerNick,
   ensureLobbyHubDOM,
+  buildDynamicQuickArenasGrid,
   buildDynamicRoomArenasGrid
 } from './lobbyTemplate.js';
 import {
@@ -73,7 +76,8 @@ export { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId, copyTextSafely };
 
 export const lobbyHubState = {
   activeTab: 'quick', // 'quick' | 'room' | 'armory' | 'creator'
-  quickMode: 'TDM',   // 'TDM' | 'FFA'
+  quickMode: 'TDM',   // 'TDM' | 'FFA' | 'CTF'
+  quickArenaId: loadSavedQuickArenaId(), // 'RANDOM' | 'ARENA_1' | 'ARENA_2' | 'ARENA_3' | 'ARENA_5'
   quickSource: 'online', // 'online' | 'bots'
   quickBotCount: 3,
   roomSubMode: 'create', // 'create' | 'join'
@@ -233,6 +237,22 @@ export function applyLobbyBotDifficultyPolicy() {
 
 export function syncQuickMatchPane(ui = lobbyHubState._uiRef) {
   const mode = lobbyHubState.quickMode;
+  const selectedArena = lobbyHubState.quickArenaId || 'RANDOM';
+
+  document.querySelectorAll('[data-quick-arena]').forEach((el) => {
+    el.classList.toggle('active', el.dataset.quickArena === selectedArena);
+  });
+
+  const arenaTag = document.getElementById('lobby-quick-arena-tag');
+  if (arenaTag) {
+    if (selectedArena === 'RANDOM') {
+      arenaTag.textContent = 'ROTACJA: SEKTOR 01 / 02 / 03 / 05';
+    } else {
+      const info = ACTIVE_LOBBY_ARENAS.find(a => a.id === selectedArena);
+      arenaTag.textContent = info ? `${info.sector} // ${info.name}` : selectedArena;
+    }
+  }
+
   document.querySelectorAll('#lobby-quick-modes-grid .lobby-mode-card').forEach((card) => {
     card.classList.toggle('active', card.dataset.quickMode === mode);
   });
@@ -521,7 +541,9 @@ export function openLobbyTab(tabId = 'quick', options = {}) {
 function startQuickMatchFlow(ui) {
   applyLobbyModeToEngine(ui, lobbyHubState.quickMode);
   enforceOpenMatchBotDifficulty();
-  const chosenArenaId = pickRandomActiveArenaId();
+  const chosenArenaId = (lobbyHubState.quickArenaId && lobbyHubState.quickArenaId !== 'RANDOM')
+    ? normalizeLobbyArenaId(lobbyHubState.quickArenaId)
+    : pickRandomActiveArenaId();
   const genderId = (ui && ui.selectedGender) || window.player?.gender || 'male';
   const gameMode = normalizeActiveGameMode(lobbyHubState.quickMode).toLowerCase();
   const isCtfQuick = (gameMode === 'ctf');
@@ -609,6 +631,7 @@ function startCustomRoomMatch(ui) {
 export function initLobbyHub(ui) {
   lobbyHubState._uiRef = ui;
   ensureLobbyHubDOM();
+  buildDynamicQuickArenasGrid(lobbyHubState.quickArenaId);
   buildDynamicRoomArenasGrid(lobbyHubState.roomArenaId);
 
   if (typeof window !== 'undefined') {
@@ -706,6 +729,20 @@ export function initLobbyHub(ui) {
   }
 
   // Zakladka 1: SZYBKI MECZ
+  document.querySelectorAll('[data-quick-arena]').forEach((el) => {
+    el.addEventListener('mouseenter', () => playUiHover());
+    el.addEventListener('click', () => {
+      playUiClick();
+      const raw = el.dataset.quickArena || 'RANDOM';
+      lobbyHubState.quickArenaId = (raw === 'RANDOM') ? 'RANDOM' : normalizeLobbyArenaId(raw);
+      try { localStorage.setItem(QUICK_ARENA_KEY, lobbyHubState.quickArenaId); } catch (_) {}
+      if (lobbyHubState.quickArenaId !== 'RANDOM' && typeof window.switchArena === 'function') {
+        window.switchArena(lobbyHubState.quickArenaId, window.player);
+      }
+      syncQuickMatchPane(ui);
+    });
+  });
+
   document.querySelectorAll('#lobby-quick-modes-grid .lobby-mode-card').forEach((card) => {
     card.addEventListener('mouseenter', () => playUiHover());
     card.addEventListener('click', () => {
