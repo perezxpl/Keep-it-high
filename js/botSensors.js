@@ -355,10 +355,12 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '', allowVines = tru
         if (x < minEx - 4 || x > maxEx + 4) continue;
         const dx = c.x - a.x;
         if (Math.abs(dx) <= 1e-4) continue;
-        const norm = getPolygonEdgeOutwardNormal(poly, i, windingSign);
-        if (!norm || norm.ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
+        const dy = c.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len <= 1e-5) continue;
+        if (((-dx / len) * windingSign) >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
         const t = Math.max(0, Math.min(1, (x - a.x) / dx));
-        const edgeY = a.y + t * (c.y - a.y);
+        const edgeY = a.y + t * dy;
         if (edgeY >= feetY - 42 && edgeY < closestTopY && edgeY < 3620) {
           closestTopY = edgeY;
         }

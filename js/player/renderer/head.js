@@ -4,6 +4,7 @@
 
 import {
   getHairPalette,
+  getCachedLinearGrad,
   drawCharacterHairProfile,
   drawCharacterHairOverEarProfile,
   drawCharacterHairFrontOrBack
@@ -92,11 +93,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     if (p.isZombie) {
       ctx.fillStyle = v.skinMid || '#4a5d4e';
     } else {
-      const faceGrad = ctx.createLinearGradient(-5.0, 0, 7.0, 0);
-      faceGrad.addColorStop(0.0, v.skinBack);
-      faceGrad.addColorStop(0.5, v.skinMid);
-      faceGrad.addColorStop(1.0, v.skinLight);
-      ctx.fillStyle = faceGrad;
+      ctx.fillStyle = getCachedLinearGrad(ctx, 40, -5.0, 0, 7.0, 0, 0.5, v.skinBack, v.skinMid, v.skinLight);
     }
 
     ctx.beginPath();
@@ -168,11 +165,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       if (p.isZombie) {
         ctx.fillStyle = v.helmetColor || '#27272a';
       } else {
-        const helmGrad = ctx.createLinearGradient(-6.0, -11.0, 6.0, -2.0);
-        helmGrad.addColorStop(0.0, '#18181b');
-        helmGrad.addColorStop(0.5, v.helmetColor || '#27272a');
-        helmGrad.addColorStop(1.0, '#09090b');
-        ctx.fillStyle = helmGrad;
+        ctx.fillStyle = getCachedLinearGrad(ctx, 41, -6.0, -11.0, 6.0, -2.0, 0.5, '#18181b', v.helmetColor || '#27272a', '#09090b');
       }
 
       ctx.beginPath();
@@ -343,11 +336,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     if (p.isZombie) {
       ctx.fillStyle = v.skinMid || '#4a5d4e';
     } else {
-      const headBackGrad = ctx.createLinearGradient(-4.8, -8.0, 4.8, 4.0);
-      headBackGrad.addColorStop(0.0, v.skinBack);
-      headBackGrad.addColorStop(0.5, v.skinMid);
-      headBackGrad.addColorStop(1.0, v.skinLight);
-      ctx.fillStyle = headBackGrad;
+      ctx.fillStyle = getCachedLinearGrad(ctx, 42, -4.8, -8.0, 4.8, 4.0, 0.5, v.skinBack, v.skinMid, v.skinLight);
     }
 
     ctx.beginPath();
@@ -366,11 +355,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       if (p.isZombie) {
         ctx.fillStyle = v.helmetColor || '#27272a';
       } else {
-        const helmBackGrad = ctx.createLinearGradient(-5.5, -9.0, 5.5, 0);
-        helmBackGrad.addColorStop(0.0, '#18181b');
-        helmBackGrad.addColorStop(0.5, v.helmetColor || '#27272a');
-        helmBackGrad.addColorStop(1.0, '#09090b');
-        ctx.fillStyle = helmBackGrad;
+        ctx.fillStyle = getCachedLinearGrad(ctx, 43, -5.5, -9.0, 5.5, 0, 0.5, '#18181b', v.helmetColor || '#27272a', '#09090b');
       }
 
       ctx.beginPath();
@@ -399,11 +384,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     if (p.isZombie) {
       ctx.fillStyle = v.skinMid || '#4a5d4e';
     } else {
-      const faceFrontGrad = ctx.createLinearGradient(-4.8, -6.0, 4.8, 6.0);
-      faceFrontGrad.addColorStop(0.0, v.skinBack);
-      faceFrontGrad.addColorStop(0.5, v.skinMid);
-      faceFrontGrad.addColorStop(1.0, v.skinLight);
-      ctx.fillStyle = faceFrontGrad;
+      ctx.fillStyle = getCachedLinearGrad(ctx, 44, -4.8, -6.0, 4.8, 6.0, 0.5, v.skinBack, v.skinMid, v.skinLight);
     }
 
     ctx.beginPath();
@@ -425,11 +406,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         if (p.isZombie) {
           ctx.fillStyle = v.helmetColor || '#27272a';
         } else {
-          const helmFrontGrad = ctx.createLinearGradient(-5.5, -8.0, 5.5, 0);
-          helmFrontGrad.addColorStop(0.0, '#18181b');
-          helmFrontGrad.addColorStop(0.5, v.helmetColor || '#27272a');
-          helmFrontGrad.addColorStop(1.0, '#09090b');
-          ctx.fillStyle = helmFrontGrad;
+          ctx.fillStyle = getCachedLinearGrad(ctx, 45, -5.5, -8.0, 5.5, 0, 0.5, '#18181b', v.helmetColor || '#27272a', '#09090b');
         }
 
         ctx.beginPath();

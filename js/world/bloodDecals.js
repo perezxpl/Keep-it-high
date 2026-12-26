@@ -381,40 +381,65 @@ export function findBloodSegmentHit(x0, y0, x1, y1, groundY = GROUND_Y, platform
 
   let best = null;
 
-  const testEntity = (ent, isPlatform) => {
-    if (!ent || ent.holeCx !== undefined || ent.type === 'goal') return;
-    if (isSurfaceEntityDestroyed(ent)) return;
-    if (ent.isVine) return; // Cienkie liany przepuszczaja krople (brak szerokich rozbryzgow w powietrzu)
-
-    const pb = ent._polyBounds;
-    const ex = pb ? pb.minX : (ent.x !== undefined ? ent.x : 0);
-    const ey = pb ? pb.minY : (ent.y !== undefined ? ent.y : 0);
-    const ew = pb ? (pb.maxX - pb.minX) : (ent.w !== undefined ? ent.w : (ent.width || 0));
-    const eh = pb ? (pb.maxY - pb.minY) : (ent.h !== undefined ? ent.h : (ent.height || ent.thickness || 20));
-    if (maxX < ex - 6 || minX > ex + ew + 6 || maxY < ey - 6 || minY > ey + eh + 6) return;
-
-    let hit = null;
-    if (ent.isClosedPolygon || (Array.isArray(ent.polygon) && ent.polygon.length >= 3)) {
-      if (Array.isArray(ent.polygon) && ent.polygon.length >= 3) {
-        hit = intersectSegmentWithPolygon(x0, y0, x1, y1, ent.polygon, ent, isPlatform);
-      } else {
-        return;
-      }
-    } else if (Array.isArray(ent.surfacePoints) && ent.surfacePoints.length >= 2) {
-      hit = intersectSegmentWithPolyline(x0, y0, x1, y1, ent.surfacePoints, ent, isPlatform);
-    } else {
-      hit = intersectSegmentWithBox(x0, y0, x1, y1, ent, isPlatform);
-    }
-    if (hit && (!best || hit.t < best.t)) {
-      best = hit;
-    }
-  };
-
   if (Array.isArray(plats)) {
-    for (let i = 0; i < plats.length; i++) testEntity(plats[i], true);
+    for (let i = 0; i < plats.length; i++) {
+      const ent = plats[i];
+      if (!ent || ent.holeCx !== undefined || ent.type === 'goal' || ent.isVine) continue;
+      if (isSurfaceEntityDestroyed(ent)) continue;
+
+      const pb = ent._polyBounds;
+      const ex = pb ? pb.minX : (ent.x !== undefined ? ent.x : 0);
+      const ey = pb ? pb.minY : (ent.y !== undefined ? ent.y : 0);
+      const ew = pb ? (pb.maxX - pb.minX) : (ent.w !== undefined ? ent.w : (ent.width || 0));
+      const eh = pb ? (pb.maxY - pb.minY) : (ent.h !== undefined ? ent.h : (ent.height || ent.thickness || 20));
+      if (maxX < ex - 6 || minX > ex + ew + 6 || maxY < ey - 6 || minY > ey + eh + 6) continue;
+
+      let hit = null;
+      if (ent.isClosedPolygon || (Array.isArray(ent.polygon) && ent.polygon.length >= 3)) {
+        if (Array.isArray(ent.polygon) && ent.polygon.length >= 3) {
+          hit = intersectSegmentWithPolygon(x0, y0, x1, y1, ent.polygon, ent, true);
+        } else {
+          continue;
+        }
+      } else if (Array.isArray(ent.surfacePoints) && ent.surfacePoints.length >= 2) {
+        hit = intersectSegmentWithPolyline(x0, y0, x1, y1, ent.surfacePoints, ent, true);
+      } else {
+        hit = intersectSegmentWithBox(x0, y0, x1, y1, ent, true);
+      }
+      if (hit && (!best || hit.t < best.t)) {
+        best = hit;
+      }
+    }
   }
   if (Array.isArray(obsList)) {
-    for (let i = 0; i < obsList.length; i++) testEntity(obsList[i], false);
+    for (let i = 0; i < obsList.length; i++) {
+      const ent = obsList[i];
+      if (!ent || ent.holeCx !== undefined || ent.type === 'goal' || ent.isVine) continue;
+      if (isSurfaceEntityDestroyed(ent)) continue;
+
+      const pb = ent._polyBounds;
+      const ex = pb ? pb.minX : (ent.x !== undefined ? ent.x : 0);
+      const ey = pb ? pb.minY : (ent.y !== undefined ? ent.y : 0);
+      const ew = pb ? (pb.maxX - pb.minX) : (ent.w !== undefined ? ent.w : (ent.width || 0));
+      const eh = pb ? (pb.maxY - pb.minY) : (ent.h !== undefined ? ent.h : (ent.height || ent.thickness || 20));
+      if (maxX < ex - 6 || minX > ex + ew + 6 || maxY < ey - 6 || minY > ey + eh + 6) continue;
+
+      let hit = null;
+      if (ent.isClosedPolygon || (Array.isArray(ent.polygon) && ent.polygon.length >= 3)) {
+        if (Array.isArray(ent.polygon) && ent.polygon.length >= 3) {
+          hit = intersectSegmentWithPolygon(x0, y0, x1, y1, ent.polygon, ent, false);
+        } else {
+          continue;
+        }
+      } else if (Array.isArray(ent.surfacePoints) && ent.surfacePoints.length >= 2) {
+        hit = intersectSegmentWithPolyline(x0, y0, x1, y1, ent.surfacePoints, ent, false);
+      } else {
+        hit = intersectSegmentWithBox(x0, y0, x1, y1, ent, false);
+      }
+      if (hit && (!best || hit.t < best.t)) {
+        best = hit;
+      }
+    }
   }
 
   // Grunt bazowy (jesli arena go posiada)

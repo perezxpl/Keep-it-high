@@ -799,12 +799,16 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
 
   // Rozsynchronizowane ciezkie zapytania (raycast LOS + skan zagrozen/beczek/zrzutow co 5 klatek per bot + limit 1 skanu na klatke przy starcie)
   const botIdxPhase = Math.abs(botTarget.botIndex || 0) % 5;
-  const urgentHazard = (
-    brain.hazardActive ||
+  const criticalHazard = (
     brain.hazardType === 'FIRE' ||
     (brain.fireEvadeHoldTimer || 0) > 0 ||
-    (botTarget.burnTimer || 0) > 0 ||
-    botTarget.currentWeapon?.id === 'RPG7'
+    (botTarget.burnTimer || 0) > 0
+  );
+  const urgentHazard = criticalHazard || (
+    ((brain.tickCounter + botIdxPhase) % 3 === 0) && (
+      brain.hazardActive ||
+      botTarget.currentWeapon?.id === 'RPG7'
+    )
   );
   const sensorWanted = (((brain.tickCounter + botIdxPhase) % 5 === 0) || brain.forceSensorRefresh || urgentHazard);
   const sensorDue = sensorWanted && (urgentHazard || _sensorBudgetUsed < 1);

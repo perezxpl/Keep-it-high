@@ -51,6 +51,11 @@ import { mouseState } from '../input/index.js';
 
 const _crosshairAimHit = { blocked: false, x: 0, y: 0, dist: 0, nx: 0, ny: 0, dangerClose: false, originX: 0, originY: 0 };
 const _crosshairAimOpts = { clearanceRadius: 0, rpgSelfBlastRadius: 0, groundY: 1200 };
+const _nameplateOptsScratch = { localPlayer: null, camera: null, isMobile: false, isFFA: false };
+const _drawActorsScratch = [];
+const _drawBurnScratch = [];
+const _drawKsCombatantsScratch = [];
+let _cachedDevMenuEl = null;
 
 function drawCrosshair(targetCtx, x, y, customCol) {
   if (typeof x !== 'number' || isNaN(x)) return;
@@ -238,7 +243,11 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
     beginSection('fx_jetpack');
     const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
     const activeRemotePlayers = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : (remotePlayer?.active ? [remotePlayer] : []);
-    drawSeveredHeads(ctx, [player, ...activeBots, ...activeRemotePlayers]);
+    _drawActorsScratch.length = 0;
+    _drawActorsScratch.push(player);
+    for (let i = 0; i < activeBots.length; i++) _drawActorsScratch.push(activeBots[i]);
+    for (let i = 0; i < activeRemotePlayers.length; i++) _drawActorsScratch.push(activeRemotePlayers[i]);
+    drawSeveredHeads(ctx, _drawActorsScratch);
     drawJetpackParticles(ctx);
     endSection('fx_jetpack');
 
@@ -270,21 +279,21 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
     drawPlayerMarker(ctx, player);
 
     const isFfaMatch = (typeof isDeathmatchFFA === 'function' && isDeathmatchFFA()) || (wsState?.connected && wsState.mode === 'FFA');
-    const nameplateOpts = {
-      localPlayer: player,
-      camera,
-      isMobile: isTouchDevice,
-      isFFA: isFfaMatch
-    };
+    _nameplateOptsScratch.localPlayer = player;
+    _nameplateOptsScratch.camera = camera;
+    _nameplateOptsScratch.isMobile = isTouchDevice;
+    _nameplateOptsScratch.isFFA = isFfaMatch;
 
-    for (const rp of activeRemotePlayers) {
+    for (let i = 0; i < activeRemotePlayers.length; i++) {
+      const rp = activeRemotePlayers[i];
       drawPlayer(ctx, GROUND_Y, rp);
-      drawPlayerNameplate(ctx, rp, nameplateOpts);
+      drawPlayerNameplate(ctx, rp, _nameplateOptsScratch);
     }
 
-    for (const b of activeBots) {
+    for (let i = 0; i < activeBots.length; i++) {
+      const b = activeBots[i];
       drawPlayer(ctx, GROUND_Y, b);
-      drawPlayerNameplate(ctx, b, nameplateOpts);
+      drawPlayerNameplate(ctx, b, _nameplateOptsScratch);
     }
     endSection('players');
 
@@ -304,12 +313,20 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
 
     beginSection('fx_misc');
 
-    drawBurningEffects(ctx, [player, ...activeBots, ...activeRemotePlayers, ...(typeof getActiveZombies === 'function' ? getActiveZombies() : [])], null);
+    _drawBurnScratch.length = 0;
+    _drawBurnScratch.push(player);
+    for (let i = 0; i < activeBots.length; i++) _drawBurnScratch.push(activeBots[i]);
+    for (let i = 0; i < activeRemotePlayers.length; i++) _drawBurnScratch.push(activeRemotePlayers[i]);
+    if (typeof getActiveZombies === 'function') {
+      const az = getActiveZombies();
+      for (let i = 0; i < az.length; i++) _drawBurnScratch.push(az[i]);
+    }
+    drawBurningEffects(ctx, _drawBurnScratch, null);
     drawBarrelSmoke(ctx);
 
-    const devMenuEl = document.getElementById('dev-menu');
-    const modalEl = document.getElementById('mp-modal') || mpModal;
-    const isDevOpenForCrosshair = devMenuEl && !devMenuEl.classList.contains('dev-menu-hidden');
+    if (!_cachedDevMenuEl) _cachedDevMenuEl = document.getElementById('dev-menu');
+    const modalEl = mpModal || document.getElementById('mp-modal');
+    const isDevOpenForCrosshair = _cachedDevMenuEl && !_cachedDevMenuEl.classList.contains('dev-menu-hidden');
     const isMpOpenForCrosshair = modalEl && !modalEl.classList.contains('mp-modal-hidden');
     const isEditorActive = !!(weaponEditorState?.isOpen);
     const isEditorFreezeActive = !!(weaponEditorState?.isOpen && weaponEditorState?.freezeAim);
@@ -391,11 +408,15 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
       drawHUD(ctx, player, leftStick, btnCluster, rightStick, null, false, { activeArenaId, arenaScore, bot, remotePlayer });
       const currentActiveBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
       const activeRemotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : (remotePlayer.active ? [remotePlayer] : []);
-      const combatants = [player, ...currentActiveBots, ...activeRemotes];
+      _drawKsCombatantsScratch.length = 0;
+      _drawKsCombatantsScratch.push(player);
+      for (let i = 0; i < currentActiveBots.length; i++) _drawKsCombatantsScratch.push(currentActiveBots[i]);
+      for (let i = 0; i < activeRemotes.length; i++) _drawKsCombatantsScratch.push(activeRemotes[i]);
       if (typeof getActiveZombies === 'function') {
-        combatants.push(...getActiveZombies());
+        const az = getActiveZombies();
+        for (let i = 0; i < az.length; i++) _drawKsCombatantsScratch.push(az[i]);
       }
-      drawKillstreakWorld(ctx, camera, combatants, player);
+      drawKillstreakWorld(ctx, camera, _drawKsCombatantsScratch, player);
       drawKillstreakHUD(ctx, canvas, player);
       drawCallouts(ctx, camera, canvas);
       drawPickupPrompt(ctx, camera, isTouchDevice);

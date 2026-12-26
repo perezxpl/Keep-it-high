@@ -8,6 +8,7 @@
 import {
   DEFAULT_VISUALS,
   getHairPalette,
+  getCachedLinearGrad,
   drawCharacterHairProfile,
   drawCharacterHairOverEarProfile
 } from './hair.js';
@@ -90,10 +91,7 @@ export function drawCharacterMaskProfile(
   const colorHex = (v && v.maskColor) || '#18181b';
   const pal = getMaskPalette(colorHex);
 
-  const maskGrad = ctx.createLinearGradient(-3.0, -1.0, 4.0, 8.0);
-  maskGrad.addColorStop(0.0, pal.light);
-  maskGrad.addColorStop(0.55, pal.base);
-  maskGrad.addColorStop(1.0, pal.dark);
+  const maskGrad = getCachedLinearGrad(ctx, 50, -3.0, -1.0, 4.0, 8.0, 0.55, pal.light, pal.base, pal.dark);
 
   ctx.save();
 

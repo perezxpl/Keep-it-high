@@ -3,6 +3,51 @@
 // Wydzielony moduł z js/player/renderer.js
 // =========================================================================
 
+// Wspoldzielony bezalokacyjny cache gradientow liniowych per kontekst Canvas2D
+const _GRAD_CACHE_CAP = 64;
+const _linearGradCaches = new WeakMap();
+
+export function getCachedLinearGrad(ctx, tag, x0, y0, x1, y1, s1, c0, c1, c2, s2 = -1, c3 = null) {
+  const rx0 = Math.round(x0 * 10) * 0.1;
+  const ry0 = Math.round(y0 * 10) * 0.1;
+  const rx1 = Math.round(x1 * 10) * 0.1;
+  const ry1 = Math.round(y1 * 10) * 0.1;
+  let cache = _linearGradCaches.get(ctx);
+  if (!cache) {
+    cache = { slots: [], cursor: 0 };
+    _linearGradCaches.set(ctx, cache);
+  }
+  const slots = cache.slots;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (
+      s.tag === tag &&
+      s.x0 === rx0 && s.y0 === ry0 && s.x1 === rx1 && s.y1 === ry1 &&
+      s.s1 === s1 && s.s2 === s2 &&
+      s.c0 === c0 && s.c1 === c1 && s.c2 === c2 && s.c3 === c3
+    ) {
+      return s.grad;
+    }
+  }
+  const grad = ctx.createLinearGradient(rx0, ry0, rx1, ry1);
+  grad.addColorStop(0.0, c0);
+  grad.addColorStop(s1, c1);
+  if (s2 >= 0 && c3 !== null) {
+    grad.addColorStop(s2, c2);
+    grad.addColorStop(1.0, c3);
+  } else {
+    grad.addColorStop(1.0, c2);
+  }
+  const entry = { tag, x0: rx0, y0: ry0, x1: rx1, y1: ry1, s1, s2, c0, c1, c2, c3, grad };
+  if (slots.length < _GRAD_CACHE_CAP) {
+    slots.push(entry);
+  } else {
+    slots[cache.cursor] = entry;
+    cache.cursor = (cache.cursor + 1) % _GRAD_CACHE_CAP;
+  }
+  return grad;
+}
+
 export const DEFAULT_VISUALS = {
   gender: 'male',
   sculptedMuscles: false,
@@ -571,10 +616,7 @@ export function drawCharacterHairProfile(ctx, p, v, currentFacingDir, torsoTilt,
 
   // 1. Subtelne cieniowanie wygolonych skroni / potylicy (fade bazowy dla krótkich/podgolonych fryzur)
   if (style === 'buzzcut' || style === 'crewcut' || style === 'mohawk' || style === 'slickback' || style === 'topknot') {
-    const buzzGrad = ctx.createLinearGradient(-6.2, -6.5, 2.2, 0.5);
-    buzzGrad.addColorStop(0.0, pal.fadeStart);
-    buzzGrad.addColorStop(0.6, pal.fadeMid);
-    buzzGrad.addColorStop(1.0, pal.fadeEnd);
+    const buzzGrad = getCachedLinearGrad(ctx, 10, -6.2, -6.5, 2.2, 0.5, 0.6, pal.fadeStart, pal.fadeMid, pal.fadeEnd);
 
     ctx.beginPath();
     ctx.moveTo(-6.0, -1.8);
@@ -590,10 +632,7 @@ export function drawCharacterHairProfile(ctx, p, v, currentFacingDir, torsoTilt,
     return;
   }
 
-  const hairGrad = ctx.createLinearGradient(-6.5, -10.5, 4.5, 2.5);
-  hairGrad.addColorStop(0.0, pal.dark);
-  hairGrad.addColorStop(0.55, pal.base);
-  hairGrad.addColorStop(1.0, pal.light);
+  const hairGrad = getCachedLinearGrad(ctx, 11, -6.5, -10.5, 4.5, 2.5, 0.55, pal.dark, pal.base, pal.light);
 
   // 2. KRÓTKIE FRYZURY NA CZASZCE (ukrywane gdy nałożony jest pełny hełm balistyczny, beret, czapka lub kapelusz)
   if (!hasHelmet && !hasHat) {

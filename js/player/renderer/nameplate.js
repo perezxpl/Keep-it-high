@@ -29,33 +29,56 @@ function getRankInfoForEntity(p) {
   return resolveRankBadgeInfo(null);
 }
 
-/**
- * Wylicza kotwice tabliczki dynamicznie nad aktualna pozycja glowy/helmu
- * (automatycznie obniza sie podczas kucania isCrouching, lezenia prone i skoku).
- */
-export function resolveNameplateAnchor(p) {
-  if (!p) return { x: 0, y: 0 };
+const _ALLY_PALETTE = Object.freeze({
+  isAlly: true,
+  bg: 'rgba(6, 22, 38, 0.78)',
+  border: 'rgba(34, 211, 238, 0.78)',
+  text: '#e0f2fe',
+  accent: '#22d3ee'
+});
+
+const _ENEMY_PALETTE = Object.freeze({
+  isAlly: false,
+  bg: 'rgba(32, 10, 14, 0.78)',
+  border: 'rgba(248, 113, 113, 0.80)',
+  text: '#fee2e2',
+  accent: '#f87171'
+});
+
+const _NP_FONT = '800 10px Rajdhani, Orbitron, monospace';
+const _npAnchorScratch = { x: 0, y: 0 };
+
+function resolveNameplateAnchorInto(p, out) {
+  if (!p) { out.x = 0; out.y = 0; return out; }
 
   const hasPoseHead = !!(p.head && typeof p.head.x === 'number' && typeof p.head.y === 'number' && Number.isFinite(p.head.x) && Number.isFinite(p.head.y));
-  const x = hasPoseHead ? p.head.x : (p.x + (p.w || 24) * 0.5);
+  out.x = hasPoseHead ? p.head.x : (p.x + (p.w || 24) * 0.5);
 
-  let y;
   if (hasPoseHead) {
     let clearance = p.isJuggernaut ? 18 : 13;
     if ((p.spawnProtectionTimer && p.spawnProtectionTimer > 0) || (p.emptyAmmoAlert && p.emptyAmmoAlert > 0)) {
       clearance += 10;
     }
-    y = p.head.y - clearance;
+    out.y = p.head.y - clearance;
   } else {
     const postureShift = p.isProne ? 26 : (p.isCrouching ? 16 : 0);
     let clearance = p.isJuggernaut ? 22 : 16;
     if ((p.spawnProtectionTimer && p.spawnProtectionTimer > 0) || (p.emptyAmmoAlert && p.emptyAmmoAlert > 0)) {
       clearance += 10;
     }
-    y = p.y + postureShift - clearance;
+    out.y = p.y + postureShift - clearance;
   }
 
-  return { x, y };
+  return out;
+}
+
+/**
+ * Wylicza kotwice tabliczki dynamicznie nad aktualna pozycja glowy/helmu
+ * (automatycznie obniza sie podczas kucania isCrouching, lezenia prone i skoku).
+ */
+export function resolveNameplateAnchor(p) {
+  const out = { x: 0, y: 0 };
+  return resolveNameplateAnchorInto(p, out);
 }
 
 /**
@@ -65,23 +88,7 @@ export function resolveNameplatePalette(p, localPlayer, isFFA = false) {
   const localTeam = localPlayer?.team || 'CYAN';
   const entityTeam = p?.team || 'ORANGE';
   const isAlly = !isFFA && !!entityTeam && entityTeam === localTeam;
-
-  if (isAlly) {
-    return {
-      isAlly: true,
-      bg: 'rgba(6, 22, 38, 0.78)',
-      border: 'rgba(34, 211, 238, 0.78)',
-      text: '#e0f2fe',
-      accent: '#22d3ee'
-    };
-  }
-  return {
-    isAlly: false,
-    bg: 'rgba(32, 10, 14, 0.78)',
-    border: 'rgba(248, 113, 113, 0.80)',
-    text: '#fee2e2',
-    accent: '#f87171'
-  };
+  return isAlly ? _ALLY_PALETTE : _ENEMY_PALETTE;
 }
 
 function drawMiniChevron(ctx, cx, cy, halfW, riseH) {
@@ -119,12 +126,12 @@ function drawMiniStar4(ctx, cx, cy, outerR, innerR) {
 /**
  * Rysuje czysta wektorowa odznake stopnia wojskowego (zero emotikon / rasterow).
  */
-export function drawVectorRankInsignia(ctx, rankInfo, cx, cy, size = 12) {
+export function drawVectorRankInsignia(ctx, rankInfo, cx, cy, size = 12, skipSave = false) {
   if (!ctx || !rankInfo) return;
   const half = size * 0.5;
   const r = Math.max(1.5, size * 0.18);
 
-  ctx.save();
+  if (!skipSave) ctx.save();
   // Tarcza naramiennika
   ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
   ctx.strokeStyle = rankInfo.borderColor || '#38bdf8';
@@ -205,7 +212,7 @@ export function drawVectorRankInsignia(ctx, rankInfo, cx, cy, size = 12) {
     }
   }
 
-  ctx.restore();
+  if (!skipSave) ctx.restore();
 }
 
 /**
@@ -233,38 +240,54 @@ export function drawPlayerNameplate(ctx, p, options = {}) {
   const isFFA = !!options.isFFA;
   const palette = resolveNameplatePalette(p, localPlayer, isFFA);
   const rankInfo = getRankInfoForEntity(p);
-  const rawName = (p.name && typeof p.name === 'string' && p.name.trim())
-    ? p.name.trim()
-    : (p.isBot ? `BOT ${(p.botIndex || 0) + 1}` : (palette.isAlly ? 'SOJUSZNIK' : 'GRACZ'));
-  const displayName = rawName.length > 18 ? `${rawName.slice(0, 17)}.` : rawName;
+  const rawNameKey = (p.name && typeof p.name === 'string') ? p.name : '';
+  const cachedKey = p._npRawKey;
+  const cachedAlly = p._npIsAlly;
+  let displayName = p._npDisplay;
+  if (cachedKey !== rawNameKey || cachedAlly !== palette.isAlly || !displayName) {
+    const trimmed = rawNameKey ? rawNameKey.trim() : '';
+    const baseName = trimmed
+      ? trimmed
+      : (p.isBot ? `BOT ${(p.botIndex || 0) + 1}` : (palette.isAlly ? 'SOJUSZNIK' : 'GRACZ'));
+    displayName = baseName.length > 18 ? `${baseName.slice(0, 17)}.` : baseName;
+    p._npRawKey = rawNameKey;
+    p._npIsAlly = palette.isAlly;
+    p._npDisplay = displayName;
+    p._npTextW = -1;
+  }
 
   // Delikatne przygaszenie na duzym dystansie, aby odlegli rywale nie zaslaniali kadru
   let distAlpha = 1.0;
-  if (!palette.isAlly && localPlayer && typeof localPlayer.x === 'number' && typeof localPlayer.y === 'number') {
-    const dist = Math.hypot((p.x || 0) - localPlayer.x, (p.y || 0) - localPlayer.y);
-    if (dist > 550) {
+  if (localPlayer && typeof localPlayer.x === 'number' && typeof localPlayer.y === 'number') {
+    const dx = (p.x || 0) - localPlayer.x;
+    const dy = (p.y || 0) - localPlayer.y;
+    const distSq = dx * dx + dy * dy;
+    if (!palette.isAlly && distSq > 302500) {
+      const dist = Math.sqrt(distSq);
       const t = clamp((dist - 550) / 800, 0, 1);
       distAlpha = 1.0 - t * 0.45; // do 0.55
-    }
-  } else if (palette.isAlly && localPlayer && typeof localPlayer.x === 'number' && typeof localPlayer.y === 'number') {
-    const dist = Math.hypot((p.x || 0) - localPlayer.x, (p.y || 0) - localPlayer.y);
-    if (dist > 700) {
+    } else if (palette.isAlly && distSq > 490000) {
+      const dist = Math.sqrt(distSq);
       const t = clamp((dist - 700) / 900, 0, 1);
       distAlpha = 1.0 - t * 0.22; // min 0.78 dla sojusznikow
     }
   }
 
-  const anchor = resolveNameplateAnchor(p);
+  const anchor = resolveNameplateAnchorInto(p, _npAnchorScratch);
   if (!Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return false;
 
   ctx.save();
   try {
-    ctx.globalAlpha *= distAlpha;
+    if (distAlpha < 0.999) ctx.globalAlpha *= distAlpha;
     ctx.translate(anchor.x, anchor.y);
     ctx.scale(invScale, invScale);
 
-    ctx.font = '800 10px Rajdhani, Orbitron, monospace';
-    const textWidth = Math.ceil(ctx.measureText(displayName).width);
+    if (ctx.font !== _NP_FONT) ctx.font = _NP_FONT;
+    let textWidth = p._npTextW;
+    if (!(textWidth >= 0)) {
+      textWidth = Math.ceil(ctx.measureText(displayName).width);
+      p._npTextW = textWidth;
+    }
     const badgeSize = 11.5;
     const padX = 5;
     const gap = 4;
@@ -283,10 +306,10 @@ export function drawPlayerNameplate(ctx, p, options = {}) {
     ctx.fill();
     ctx.stroke();
 
-    // Wektorowa odznaka rangi po lewej stronie
+    // Wektorowa odznaka rangi po lewej stronie (bez zagniezdzonego save/restore)
     const badgeCx = pillX + padX + badgeSize * 0.5;
     const midY = pillY + pillH * 0.5;
-    drawVectorRankInsignia(ctx, rankInfo, badgeCx, midY, badgeSize);
+    drawVectorRankInsignia(ctx, rankInfo, badgeCx, midY, badgeSize, true);
 
     // Nick gracza po prawej stronie
     ctx.fillStyle = palette.text;

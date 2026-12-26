@@ -176,6 +176,8 @@ function resolveSolidRectSwept(p, plat, bnds, pW, colH, stepPrevX, stepPrevY, is
 // =========================================================================
 // OBSŁUGA LĄDOWANIA I ZESKOKU (DROP-THROUGH)
 // =========================================================================
+let _jpCacheArr = null, _jpCacheLen = -1, _jpCacheHead = null, _jpCacheHas = false;
+
 export function checkPlayerPlatformLanding(p, groundY) {
   if (!p) return;
 
@@ -254,22 +256,32 @@ export function checkPlayerPlatformLanding(p, groundY) {
   }
 
   // Obsługa wyrzutni / gejzerów na platformach areny (np. industrial steam vents w tunelu Areny 3)
-  if (!isA5) {
-    for (const plat of ARENA_PLATFORMS) {
-      if (plat && (plat.isJumpPad || plat.type === 'jump_pad')) {
-        const topY = (plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0));
-        if (centerX >= plat.x - 6 && centerX <= plat.x + plat.w + 6) {
-          if (feetY >= topY - 14 && feetY <= topY + Math.max(22, p.vy + 12)) {
-            p.y = topY - p.h - 4;
-            p.vy = plat.launchVy || -12.5;
-            p.isJumping = true;
-            p.onGround = false;
-            p.currentPlatform = null;
-            p.isCrouching = false;
-            p.airVx = p.vx;
-            triggerScreenShake(5.0);
-            spawnJetpackSparks(centerX, topY, 0, 8);
-            return;
+  if (!isA5 && ARENA_PLATFORMS.length > 0) {
+    if (_jpCacheArr !== ARENA_PLATFORMS || _jpCacheLen !== ARENA_PLATFORMS.length || _jpCacheHead !== ARENA_PLATFORMS[0]) {
+      _jpCacheArr = ARENA_PLATFORMS; _jpCacheLen = ARENA_PLATFORMS.length; _jpCacheHead = ARENA_PLATFORMS[0];
+      _jpCacheHas = false;
+      for (let ji = 0; ji < ARENA_PLATFORMS.length; ji++) {
+        const jp = ARENA_PLATFORMS[ji];
+        if (jp && (jp.isJumpPad || jp.type === 'jump_pad')) { _jpCacheHas = true; break; }
+      }
+    }
+    if (_jpCacheHas) {
+      for (const plat of ARENA_PLATFORMS) {
+        if (plat && (plat.isJumpPad || plat.type === 'jump_pad')) {
+          const topY = (plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0));
+          if (centerX >= plat.x - 6 && centerX <= plat.x + plat.w + 6) {
+            if (feetY >= topY - 14 && feetY <= topY + Math.max(22, p.vy + 12)) {
+              p.y = topY - p.h - 4;
+              p.vy = plat.launchVy || -12.5;
+              p.isJumping = true;
+              p.onGround = false;
+              p.currentPlatform = null;
+              p.isCrouching = false;
+              p.airVx = p.vx;
+              triggerScreenShake(5.0);
+              spawnJetpackSparks(centerX, topY, 0, 8);
+              return;
+            }
           }
         }
       }
@@ -1214,6 +1226,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
       // bez sztywnego snapowania do AABB maxY ani falszywego onGround na dolnych/stromych skosach.
       if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
         const bnds = getPlatformBounds(plat);
+        if (p.x + pW <= bnds.minX || p.x >= bnds.maxX || playerBottom <= bnds.minY || p.y >= bnds.maxY) continue;
         for (let iter = 0; iter < 4; iter++) {
           _polyOptsScratch.prevBottom = frameStartY + colH;
           _polyOptsScratch.prevTop = frameStartY;

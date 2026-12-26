@@ -268,6 +268,12 @@ window.selectPlayerClass = selectPlayerClass;
 window.openClassSelect = openClassSelect;
 
 const mpModal = document.getElementById('mp-modal') || document.getElementById('multi-panel') || document.querySelector('.mp-modal');
+const _cachedDevMenuEl = document.getElementById('dev-menu');
+const _mainMeleeTargetsScratch = [];
+const _headEntitiesScratch = [];
+const _curCombatantsScratch = [];
+const _combatantsScratch = [];
+const _aiCombatantsScratch = [];
 
 // Inicjalizacja narzędzi deweloperskich, sieci i urządzeń wejścia
 initDevMainControls({ teleportToDistance, devSetClass });
@@ -342,10 +348,8 @@ function update() {
   }
 
   // Wymuszenie stanu kursora systemowego w menu DEV / MULTI / CZAT / MENU TAKTYCZNE (PAUZA) / USTAWIENIA
-  const mpModalEl = document.getElementById('mp-modal');
-  const devMenuEl = document.getElementById('dev-menu');
-  const isMpOpen = mpModalEl && !mpModalEl.classList.contains('mp-modal-hidden');
-  const isDevOpen = (devMenuEl && !devMenuEl.classList.contains('dev-menu-hidden')) || weaponEditorState.isOpen;
+  const isMpOpen = mpModal && !mpModal.classList.contains('mp-modal-hidden');
+  const isDevOpen = (_cachedDevMenuEl && !_cachedDevMenuEl.classList.contains('dev-menu-hidden')) || weaponEditorState.isOpen;
   const isPauseOrSettingsOverlay = (GAME_STATE.current === 'PAUSED' || isSettingsInLiveMatch);
 
   if (isMpOpen || isDevOpen || isChatActive || isPauseOrSettingsOverlay) {
@@ -389,16 +393,23 @@ function update() {
     }
   }
   const activeZombies = (typeof getActiveZombies === 'function') ? getActiveZombies() : [];
-  const mainMeleeTargets = [...activeBots, ...activeRemotePlayers, ...activeZombies].filter(Boolean);
+  _mainMeleeTargetsScratch.length = 0;
+  for (let i = 0; i < activeBots.length; i++) if (activeBots[i]) _mainMeleeTargetsScratch.push(activeBots[i]);
+  for (let i = 0; i < activeRemotePlayers.length; i++) if (activeRemotePlayers[i]) _mainMeleeTargetsScratch.push(activeRemotePlayers[i]);
+  for (let i = 0; i < activeZombies.length; i++) if (activeZombies[i]) _mainMeleeTargetsScratch.push(activeZombies[i]);
 
   if (_pm) { _t = performance.now(); _r0 = ragdollPerf.accMs; }
   if (player.isAiTestControlled) {
-    const aiCombatants = [player, ...activeBots, ...activeRemotePlayers, ...activeZombies];
-    updateBotBrain(null, activeBots[0] || null, effectiveGroundY, spawnGrass, player, aiCombatants);
+    _aiCombatantsScratch.length = 0;
+    _aiCombatantsScratch.push(player);
+    for (let i = 0; i < activeBots.length; i++) _aiCombatantsScratch.push(activeBots[i]);
+    for (let i = 0; i < activeRemotePlayers.length; i++) _aiCombatantsScratch.push(activeRemotePlayers[i]);
+    for (let i = 0; i < activeZombies.length; i++) _aiCombatantsScratch.push(activeZombies[i]);
+    updateBotBrain(null, activeBots[0] || null, effectiveGroundY, spawnGrass, player, _aiCombatantsScratch);
     if (_pm) _uAi += Math.max(0, (performance.now() - _t) - (ragdollPerf.accMs - _r0));
   } else {
     updateMobileControlStates(player, leftStick, btnCluster);
-    updatePlayer(keys, leftStick, effectiveGroundY, null, spawnGrass, player, mainMeleeTargets);
+    updatePlayer(keys, leftStick, effectiveGroundY, null, spawnGrass, player, _mainMeleeTargetsScratch);
     if (_pm) _uPhys += Math.max(0, (performance.now() - _t) - (ragdollPerf.accMs - _r0));
   }
   sendPlayerState(player);
@@ -409,23 +420,28 @@ function update() {
   if (_pm) _t = performance.now(); updateGore(effectiveGroundY, ARENA_PLATFORMS, customObstacles); if (_pm) _uGore += performance.now() - _t;
   updateKillEffects((FRAME_DURATION / 1000) || (1 / 60), effectiveGroundY, ARENA_PLATFORMS);
 
-  const headEntities = [player, ...activeBots, ...activeZombies, ...activeRemotePlayers];
-  if (_pm) _t = performance.now(); updateSeveredHeads(headEntities, effectiveGroundY, ARENA_PLATFORMS); if (_pm) _uGore += performance.now() - _t;
+  _headEntitiesScratch.length = 0;
+  _headEntitiesScratch.push(player);
+  for (let i = 0; i < activeBots.length; i++) _headEntitiesScratch.push(activeBots[i]);
+  for (let i = 0; i < activeZombies.length; i++) _headEntitiesScratch.push(activeZombies[i]);
+  for (let i = 0; i < activeRemotePlayers.length; i++) _headEntitiesScratch.push(activeRemotePlayers[i]);
+  if (_pm) _t = performance.now(); updateSeveredHeads(_headEntitiesScratch, effectiveGroundY, ARENA_PLATFORMS); if (_pm) _uGore += performance.now() - _t;
 
   // Aktualizacja cyklu życia specyficznego dla aktywnej areny (np. spadające skały, łańcuchy, wózki)
   const activeArena = getActiveArena();
-  activeArena?.update?.((FRAME_DURATION / 1000) || (1 / 60), headEntities);
+  activeArena?.update?.((FRAME_DURATION / 1000) || (1 / 60), _headEntitiesScratch);
 
   if (_pm) _t = performance.now(); checkPlayerPlatformLanding(player, effectiveGroundY); checkObstacleCollisions(null, effectiveGroundY, null, null); if (_pm) _uPhys += performance.now() - _t;
 
   // Aktualizacja logiki serii zabójstw (Killstreaks) oraz podnoszenia broni (Pickups)
   const curActiveBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot?.active ? [bot] : []);
-  const curCombatants = [player, ...curActiveBots, ...activeRemotePlayers];
-  if (typeof getActiveZombies === 'function') {
-    curCombatants.push(...getActiveZombies());
-  }
-  updateKillstreaks((FRAME_DURATION / 1000) || (1 / 60), player, curCombatants);
-  updatePickups((FRAME_DURATION / 1000) || (1 / 60), player, curCombatants, camera);
+  _curCombatantsScratch.length = 0;
+  _curCombatantsScratch.push(player);
+  for (let i = 0; i < curActiveBots.length; i++) _curCombatantsScratch.push(curActiveBots[i]);
+  for (let i = 0; i < activeRemotePlayers.length; i++) _curCombatantsScratch.push(activeRemotePlayers[i]);
+  for (let i = 0; i < activeZombies.length; i++) _curCombatantsScratch.push(activeZombies[i]);
+  updateKillstreaks((FRAME_DURATION / 1000) || (1 / 60), player, _curCombatantsScratch);
+  updatePickups((FRAME_DURATION / 1000) || (1 / 60), player, _curCombatantsScratch, camera);
 
   // RESET SESJI POWIETRZNEJ JETPACKA DOPIERO PO WYLĄDOWANIU
   const curArenaObj = typeof getActiveArena === 'function' ? getActiveArena() : null;
@@ -448,10 +464,12 @@ function update() {
     player.isJetpacking = false;
   }
 
-  const combatants = [player, ...activeBots, ...activeRemotePlayers];
-  if (typeof getActiveZombies === 'function') {
-    combatants.push(...getActiveZombies());
-  }
+  _combatantsScratch.length = 0;
+  _combatantsScratch.push(player);
+  for (let i = 0; i < activeBots.length; i++) _combatantsScratch.push(activeBots[i]);
+  for (let i = 0; i < activeRemotePlayers.length; i++) _combatantsScratch.push(activeRemotePlayers[i]);
+  for (let i = 0; i < activeZombies.length; i++) _combatantsScratch.push(activeZombies[i]);
+  const combatants = _combatantsScratch;
   if (typeof window !== 'undefined') {
     window.combatants = combatants;
   }

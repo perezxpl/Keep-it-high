@@ -2,7 +2,7 @@
 // PLAYER/TORSO.JS - UBRANIE TORSU: KRÓTKI / DŁUGI RĘKAW ORAZ MORO JASNE I CIEMNE
 // =========================================================================
 
-import { DEFAULT_VISUALS } from './hair.js';
+import { DEFAULT_VISUALS, getCachedLinearGrad } from './hair.js';
 
 export const TORSO_STYLE_LIST = [
   'sleeveless',            // Bezrękawnik bojowy (tank-top odsłaniający ramiona)
@@ -388,12 +388,7 @@ export function drawTorsoShirt(
     if (p && p.isZombie) {
       ctx.fillStyle = pal.base || '#27272a';
     } else {
-      const shirtGrad = ctx.createLinearGradient(-shoulderHalfW, 0, shoulderHalfW, 0);
-      shirtGrad.addColorStop(0.0, pal.dark);
-      shirtGrad.addColorStop(0.35, pal.base);
-      shirtGrad.addColorStop(0.75, pal.light);
-      shirtGrad.addColorStop(1.0, pal.dark);
-      ctx.fillStyle = shirtGrad;
+      ctx.fillStyle = getCachedLinearGrad(ctx, 20, -shoulderHalfW, 0, shoulderHalfW, 0, 0.35, pal.dark, pal.base, pal.light, 0.75, pal.dark);
     }
     ctx.fill();
   }

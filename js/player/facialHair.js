@@ -3,7 +3,7 @@
 // Zarządza stylami zarostu (brody, wąsy, kilkudniowy zarost) oraz renderowaniem
 // =========================================================================
 
-import { DEFAULT_VISUALS, getHairPalette, drawCharacterHairProfile, drawCharacterHairOverEarProfile } from './hair.js';
+import { DEFAULT_VISUALS, getHairPalette, getCachedLinearGrad, drawCharacterHairProfile, drawCharacterHairOverEarProfile } from './hair.js';
 
 export const BEARD_STYLE_LIST = [
   'clean',              // 1. Gładko ogolony (brak zarostu)
@@ -80,20 +80,14 @@ export function drawCharacterFacialHairProfile(ctx, v, hasHelmet = false) {
   const colorHex = v.beardColor || v.hairColor || '#18181b';
   const pal = getBeardPalette(colorHex);
 
-  const beardGrad = ctx.createLinearGradient(0, 0, 5.5, 5.0);
-  beardGrad.addColorStop(0.0, pal.dark);
-  beardGrad.addColorStop(0.55, pal.base);
-  beardGrad.addColorStop(1.0, pal.light);
+  const beardGrad = getCachedLinearGrad(ctx, 70, 0, 0, 5.5, 5.0, 0.55, pal.dark, pal.base, pal.light);
 
   ctx.save();
 
   if (style === 'stubble') {
     // 1. DELIKATNY, JEDNOLITY 3-DNIOWY ZAROST (STUBBLE - GŁADKI I MIĘKKI CIEŃ BEZ KROPEK)
     // Miękki, półprzezroczysty gradient rozłożony wzdłuż żuchwy, podbródka i nad wargą.
-    const stubGrad = ctx.createLinearGradient(-0.8, 1.0, 5.0, 4.5);
-    stubGrad.addColorStop(0.0, pal.stubbleDark);
-    stubGrad.addColorStop(0.65, pal.stubbleMid);
-    stubGrad.addColorStop(1.0, pal.stubbleFade);
+    const stubGrad = getCachedLinearGrad(ctx, 71, -0.8, 1.0, 5.0, 4.5, 0.65, pal.stubbleDark, pal.stubbleMid, pal.stubbleFade);
 
     ctx.beginPath();
     // Baczki ściśle przed uchem (ucho kończy się na x = -1.0)

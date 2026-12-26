@@ -581,9 +581,41 @@ export function updatePlayerRagdoll(p, groundY) {
   _ragNodes[5] = rag.handBack;
 
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
-  const isA1 = (curArena?.id === 'arena-1');
-  const isA2 = (curArena?.id === 'arena-2');
-  const isA3 = (curArena?.id === 'arena-3');
+  const arenaIdNow = curArena?.id || '';
+  const platLenNow = Array.isArray(ARENA_PLATFORMS) ? ARENA_PLATFORMS.length : 0;
+
+  // Szybki sleep dla ustabilizowanych zwlok (bez zamrazania w powietrzu)
+  if (rag.asleep) {
+    const pxNow = rag.pelvis.x;
+    const pyNow = rag.pelvis.y;
+    const cxNow = rag.chest.x;
+    const cyNow = rag.chest.y;
+    const sp = rag._sleepPlat;
+    const supportValid = !sp || (!sp.destroyed && !sp.isDestroyed && sp.intact !== false && sp.solid !== false && (sp.hp === undefined || sp.hp > 0) && sp.y === rag._sleepPlatY);
+    if (
+      supportValid &&
+      rag._sleepArenaId === arenaIdNow &&
+      rag._sleepGroundY === groundY &&
+      rag._sleepPlatLen === platLenNow &&
+      pxNow === rag._sleepPX && pyNow === rag._sleepPY &&
+      cxNow === rag._sleepCX && cyNow === rag._sleepCY &&
+      rag.pelvis.oldX === pxNow && rag.pelvis.oldY === pyNow &&
+      rag.chest.oldX === cxNow && rag.chest.oldY === cyNow &&
+      rag.footFront.x === rag.footFront.oldX && rag.footFront.y === rag.footFront.oldY &&
+      rag.footBack.x === rag.footBack.oldX && rag.footBack.y === rag.footBack.oldY &&
+      rag.handFront.x === rag.handFront.oldX && rag.handFront.y === rag.handFront.oldY &&
+      rag.handBack.x === rag.handBack.oldX && rag.handBack.y === rag.handBack.oldY
+    ) {
+      if (_pm) ragdollPerf.accMs += performance.now() - _ragT0;
+      return;
+    }
+    rag.asleep = false;
+    rag.sleepFrames = 0;
+  }
+
+  const isA1 = (arenaIdNow === 'arena-1');
+  const isA2 = (arenaIdNow === 'arena-2');
+  const isA3 = (arenaIdNow === 'arena-3');
   const arenaAbyssFloor = isA1
     ? ((curArena?.abyssDeathY ?? 3960) + 900)
     : Math.max(groundY + 600, ((curArena?.abyssDeathY ?? curArena?.height ?? 2400) + 600));
@@ -623,6 +655,9 @@ export function updatePlayerRagdoll(p, groundY) {
     isA3
   );
 
+  let _anyGrounded = false;
+  let _maxNodeSpeedSq = 0;
+
   // 1. Integracja pozycji z tlumieniem, grawitacja i adaptacyjnymi podkrokami dla szybkiego ruchu
   for (let ni = 0; ni < 6; ni++) {
     const n = _ragNodes[ni];
@@ -658,6 +693,7 @@ export function updatePlayerRagdoll(p, groundY) {
       const floorY = getSurfaceUnderPoint(n.x, n.y, groundY, isA1, isA2, isA3, arenaAbyssFloor);
       if (!_ragStepState.hitWalkable && n.y >= floorY - n.r) {
         n.y = floorY - n.r;
+        if (n === rag.pelvis || n === rag.chest) _anyGrounded = true;
         if (isA3 && typeof getRiverbankGroundY === 'function') {
           const slope = (getRiverbankGroundY(n.x + 4) - getRiverbankGroundY(n.x - 4)) / 8;
           if (Math.abs(slope) > 0.03) {
@@ -665,6 +701,8 @@ export function updatePlayerRagdoll(p, groundY) {
           }
         }
         applyRagdollVelocityResponse(n, 0, -1, n.x, floorY, true, groundY, rag);
+      } else if (_ragStepState.hitWalkable && (n === rag.pelvis || n === rag.chest)) {
+        _anyGrounded = true;
       }
 
       // Ściany areny
@@ -706,15 +744,19 @@ export function updatePlayerRagdoll(p, groundY) {
       const n = _ragNodes[ni];
       const prevX = _ragPreX[ni];
       const prevY = _ragPreY[ni];
-      if (n.x !== prevX || n.y !== prevY) {
+      const moved = (n.x !== prevX || n.y !== prevY);
+      if (moved) {
         resolveRagdollNodeSolidCollisions(n, prevX, prevY, false, groundY, isA3, rag);
       }
-      const fl = getSurfaceUnderPoint(n.x, n.y, groundY, isA1, isA2, isA3, arenaAbyssFloor);
-      const minY = fl - n.r;
-      if (n.y > minY) {
-        const delta = n.y - minY;
-        n.y = minY;
-        n.oldY -= delta; // Przesuń oldY o tę samą deltę – zapobiega wstrzykiwaniu energii kinetycznej w górę
+      if (moved || i === 0) {
+        const fl = getSurfaceUnderPoint(n.x, n.y, groundY, isA1, isA2, isA3, arenaAbyssFloor);
+        const minY = fl - n.r;
+        if (n.y > minY) {
+          const delta = n.y - minY;
+          n.y = minY;
+          n.oldY -= delta; // Przesuń oldY o tę samą deltę – zapobiega wstrzykiwaniu energii kinetycznej w górę
+          if (ni <= 1) _anyGrounded = true;
+        }
       }
       if (n.x < ARENA_LEFT + n.r) {
         const delta = (ARENA_LEFT + n.r) - n.x;
@@ -726,6 +768,50 @@ export function updatePlayerRagdoll(p, groundY) {
         n.oldX += delta;
       }
     }
+  }
+
+  // Aktualizacja licznika uspienia ustabilizowanych zwlok
+  for (let ni = 0; ni < 6; ni++) {
+    const n = _ragNodes[ni];
+    const dvx = n.x - n.oldX;
+    const dvy = n.y - n.oldY;
+    const spSq = dvx * dvx + dvy * dvy;
+    if (spSq > _maxNodeSpeedSq) _maxNodeSpeedSq = spSq;
+  }
+  if (_anyGrounded && _maxNodeSpeedSq < 0.04) {
+    rag.sleepFrames = (rag.sleepFrames || 0) + 1;
+    if (rag.sleepFrames >= 30) {
+      let sleepPlat = null;
+      for (let i = 0; i < _ragBroadFloorCount; i++) {
+        const plat = _ragBroadFloor[i];
+        const px = plat.x !== undefined ? plat.x : 0;
+        const pw = plat.w !== undefined ? plat.w : (plat.width || 0);
+        if (rag.pelvis.x >= px - 8 && rag.pelvis.x <= px + pw + 8) {
+          sleepPlat = plat;
+          break;
+        }
+      }
+      if (!sleepPlat && _ragBroadRectCount > 0) {
+        sleepPlat = _ragBroadRects[0];
+      }
+      for (let ni = 0; ni < 6; ni++) {
+        const n = _ragNodes[ni];
+        n.oldX = n.x;
+        n.oldY = n.y;
+      }
+      rag.asleep = true;
+      rag._sleepArenaId = arenaIdNow;
+      rag._sleepGroundY = groundY;
+      rag._sleepPlatLen = platLenNow;
+      rag._sleepPlat = sleepPlat;
+      rag._sleepPlatY = sleepPlat ? sleepPlat.y : undefined;
+      rag._sleepPX = rag.pelvis.x;
+      rag._sleepPY = rag.pelvis.y;
+      rag._sleepCX = rag.chest.x;
+      rag._sleepCY = rag.chest.y;
+    }
+  } else {
+    rag.sleepFrames = 0;
   }
 
   // Synchronizacja współrzędnych gracza z miednicą

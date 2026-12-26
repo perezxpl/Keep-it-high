@@ -8,6 +8,7 @@
 import {
   DEFAULT_VISUALS,
   getHairPalette,
+  getCachedLinearGrad,
   drawCharacterHairProfile,
   drawCharacterHairOverEarProfile,
   updateAndBuildHairChain
@@ -138,11 +139,7 @@ export function drawCharacterNeckProfile(
     ctx.fill();
 
     // Stalowy wkład blaszki z metalicznym odbiciem
-    const tagGrad1 = ctx.createLinearGradient(-1.3, 0, 1.3, 0);
-    tagGrad1.addColorStop(0.0, '#64748b');
-    tagGrad1.addColorStop(0.35, '#f1f5f9');
-    tagGrad1.addColorStop(0.75, '#cbd5e1');
-    tagGrad1.addColorStop(1.0, '#475569');
+    const tagGrad1 = getCachedLinearGrad(ctx, 60, -1.3, 0, 1.3, 0, 0.35, '#64748b', '#f1f5f9', '#cbd5e1', 0.75, '#475569');
 
     ctx.fillStyle = tagGrad1;
     ctx.beginPath();
@@ -191,10 +188,7 @@ export function drawCharacterNeckProfile(
     ctx.fill();
 
     // Stalowa blaszka
-    const tagGrad2 = ctx.createLinearGradient(-1.2, 0, 1.2, 0);
-    tagGrad2.addColorStop(0.0, '#475569');
-    tagGrad2.addColorStop(0.35, '#cbd5e1');
-    tagGrad2.addColorStop(1.0, '#64748b');
+    const tagGrad2 = getCachedLinearGrad(ctx, 61, -1.2, 0, 1.2, 0, 0.35, '#475569', '#cbd5e1', '#64748b');
 
     ctx.fillStyle = tagGrad2;
     ctx.beginPath();

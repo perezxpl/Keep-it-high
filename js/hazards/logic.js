@@ -77,10 +77,17 @@ export function spawnBarrelShrapnel(x, y, barrelType = 'EXPLOSIVE') {
 /**
  * Oblicza wysokość podłoża lub platformy pod beczką
  */
+let _lastBarrelSurfacePlat = null;
+
 export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
-  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
-  const rawId = arenaKeyOverride || curArena?.id || (typeof window !== 'undefined' ? window.activeArenaId : 'arena-2');
-  const arenaKey = String(rawId || 'arena-2').toLowerCase().replace(/_/g, '-');
+  let arenaKey = arenaKeyOverride;
+  if (!arenaKey) {
+    const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const rawId = curArena?.id || (typeof window !== 'undefined' ? window.activeArenaId : 'arena-2');
+    arenaKey = (typeof rawId === 'string' && rawId.indexOf('_') === -1 && rawId === rawId.toLowerCase())
+      ? rawId
+      : String(rawId || 'arena-2').toLowerCase().replace(/_/g, '-');
+  }
   const isA5 = (arenaKey === 'arena-5' || arenaKey === 'prefab-tower');
   const isA4 = (arenaKey === 'arena-4' || arenaKey === 'armored-train');
   const isA3 = (arenaKey === 'arena-3' || arenaKey === 'arena-foundry');
@@ -88,6 +95,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
   const isA1 = (arenaKey === 'arena-1' || arenaKey === 'hallelujah-mountains');
 
   let floor = Infinity;
+  _lastBarrelSurfacePlat = null;
 
   // 1. Podłoże naturalne
   if (isA3 && typeof getRiverbankGroundY === 'function') {
@@ -131,8 +139,17 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
         }
       }
 
-      const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : { minX: plat.x, maxX: plat.x + (plat.w !== undefined ? plat.w : 100) };
-      if (x >= bnds.minX - 2 && x <= bnds.maxX + 2) {
+      let minX, maxX;
+      const platAngle = plat.angle || 0;
+      if (Math.abs(platAngle) <= 0.01 && !plat._polyBounds && typeof plat.x === 'number') {
+        minX = plat.x;
+        maxX = plat.x + (plat.w !== undefined ? plat.w : (plat.width !== undefined ? plat.width : 100));
+      } else {
+        const bnds = (typeof getPlatformBounds === 'function') ? getPlatformBounds(plat) : null;
+        minX = bnds ? bnds.minX : plat.x;
+        maxX = bnds ? bnds.maxX : (plat.x + (plat.w !== undefined ? plat.w : 100));
+      }
+      if (x >= minX - 2 && x <= maxX + 2) {
         let topY;
         if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
           topY = getPolygonBarrelSurfaceY(plat.polygon, x, y);
@@ -145,36 +162,42 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
         } else if (plat.surfacePoints && typeof getPlatformSurfaceY === 'function') {
           topY = getPlatformSurfaceY(plat, x, baseGroundY);
         } else if (plat.y !== undefined) {
-          topY = (typeof getPlatformSurfaceY === 'function') ? getPlatformSurfaceY(plat, x, baseGroundY) : plat.y;
+          topY = (Math.abs(platAngle) > 0.01 && typeof getPlatformSurfaceY === 'function') ? getPlatformSurfaceY(plat, x, baseGroundY) : plat.y;
         } else {
           topY = baseGroundY - (plat.relY || 0);
         }
 
         if (plat.props && plat.props.length > 0) {
-          const tier = plat.props.find(pr => (pr.type === 'altar_pedestal' || pr.type === 'sandbag_trench'));
-          if (tier) {
-            const tierLeft = plat.x + tier.rx;
-            const tierRight = tierLeft + tier.w;
-            if (x >= tierLeft - 2 && x <= tierRight + 2) {
-              topY -= tier.h;
+          const props = plat.props;
+          for (let pi = 0; pi < props.length; pi++) {
+            const pr = props[pi];
+            if (pr && (pr.type === 'altar_pedestal' || pr.type === 'sandbag_trench')) {
+              const tierLeft = plat.x + pr.rx;
+              if (x >= tierLeft - 2 && x <= tierLeft + pr.w + 2) {
+                topY -= pr.h;
+              }
+              break;
             }
           }
         }
 
         if (y <= topY + 18 && topY < floor) {
           floor = topY;
+          _lastBarrelSurfacePlat = plat;
         }
       }
     }
   }
 
   if (Array.isArray(customObstacles)) {
-    for (const obs of customObstacles) {
+    for (let i = 0; i < customObstacles.length; i++) {
+      const obs = customObstacles[i];
       if (!obs || obs.destroyed || obs.isDestroyed || obs.intact === false || obs.solid === false || obs.isPlatform === false || (obs.hp !== undefined && obs.hp <= 0)) continue;
       const topY = obs.y !== undefined ? obs.y : (baseGroundY - obs.relY);
       if (x >= obs.x - 2 && x <= obs.x + obs.w + 2) {
         if (y <= topY + 18 && topY < floor) {
           floor = topY;
+          _lastBarrelSurfacePlat = obs;
         }
       }
     }
@@ -1080,118 +1103,69 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
       }
     }
 
-    const leftX = b.x + 3;
-    const rightX = b.x + b.w - 3;
-    const midX = b.x + b.w * 0.5;
-    const feetY = b.y + b.h;
-
-    const surfaceLeftY = getBarrelSurfaceY(leftX, feetY, groundY);
-    const surfaceMidY = getBarrelSurfaceY(midX, feetY, groundY);
-    const surfaceRightY = getBarrelSurfaceY(rightX, feetY, groundY);
-
-    // Dynamiczne podłoże: weryfikacja stabilnego podparcia pod stojącą beczką
-    if (b.onGround) {
-      const curMinSurfaceY = Math.min(surfaceLeftY, surfaceMidY, surfaceRightY);
-      const curMaxSurfaceY = Math.max(surfaceLeftY, surfaceMidY, surfaceRightY);
-
-      // Na pochyłej rampie różnica wysokości obu krawędzi wynosi > slopeMin (na A1 > 7.5px zeby lagodne stoki nie staczaly beczek samoczynnie)
-      const slopeRollMin = (arenaId === 'arena-1' || arenaId === 'hallelujah-mountains') ? 7.5 : 3;
-      const isRampSlope = (surfaceLeftY !== Infinity && surfaceRightY !== Infinity && Math.abs(surfaceLeftY - surfaceRightY) > slopeRollMin && Math.abs(surfaceLeftY - surfaceRightY) <= 22 && Math.abs(surfaceMidY - feetY) <= 8);
-
-      const lostGround = !isRampSlope && (
-        surfaceLeftY === Infinity ||
-        surfaceMidY === Infinity ||
-        surfaceRightY === Infinity ||
-        curMinSurfaceY > feetY + 6 ||
-        (curMaxSurfaceY - curMinSurfaceY > 16)
-      );
-
-      if (lostGround) {
-        // Podłoże zapadło się w krater, platforma runęła lub krawędź odpadła: natychmiastowe spadanie!
-        b.onGround = false;
-        b.vy = Math.max(b.vy, 1.0);
-      } else if (isRampSlope) {
-        // Płynne staczanie się po rampie w dół stoku (większe Y w Canvasie = niżej)
-        const slopeDir = (surfaceLeftY > surfaceRightY) ? -1 : 1;
-        b.vx += slopeDir * 0.35;
-        b.rotVel += slopeDir * 0.02;
-        b.y = surfaceMidY - b.h;
-        b.vy = 0;
-      } else if (surfaceMidY < feetY - 4) {
-        // Teren się podniósł
-        b.y = surfaceMidY - b.h;
-        b.vy = 0;
+    // Szybki O(1) cache podparcia dla stojacych nieruchomo beczek (pomija 6 skanow ARENA_PLATFORMS/klatke)
+    const isA5Now = (arenaId === 'arena-5' || arenaId === 'prefab-tower');
+    const platLenNow = Array.isArray(ARENA_PLATFORMS) ? ARENA_PLATFORMS.length : 0;
+    const obsLenNow = Array.isArray(customObstacles) ? customObstacles.length : 0;
+    const sp = b._restPlat;
+    const _restFast = !!(
+      b.onGround && !isA5Now && b.vx === 0 && b.vy === 0 && b.rotVel === 0 && !b.isKicked &&
+      b._restValid && b._restX === b.x && b._restY === b.y &&
+      b._restArenaId === arenaId && b._restGroundY === groundY &&
+      b._restPlatLen === platLenNow && b._restObsLen === obsLenNow &&
+      (!sp || (!sp.destroyed && !sp.isDestroyed && sp.intact !== false && sp.solid !== false && sp.isPlatform !== false && (sp.hp === undefined || sp.hp > 0) && sp.y === b._restPlatY))
+    );
+    if (!_restFast) {
+      b._restValid = false;
+      const leftX = b.x + 3, rightX = b.x + b.w - 3, midX = b.x + b.w * 0.5, feetY = b.y + b.h;
+      const surfaceLeftY = getBarrelSurfaceY(leftX, feetY, groundY, arenaId);
+      const surfaceMidY = getBarrelSurfaceY(midX, feetY, groundY, arenaId);
+      const midPlat = _lastBarrelSurfacePlat;
+      const surfaceRightY = getBarrelSurfaceY(rightX, feetY, groundY, arenaId);
+      if (b.onGround) {
+        const curMinSurfaceY = Math.min(surfaceLeftY, surfaceMidY, surfaceRightY);
+        const curMaxSurfaceY = Math.max(surfaceLeftY, surfaceMidY, surfaceRightY);
+        const slopeRollMin = (arenaId === 'arena-1' || arenaId === 'hallelujah-mountains') ? 7.5 : 3;
+        const isRampSlope = (surfaceLeftY !== Infinity && surfaceRightY !== Infinity && Math.abs(surfaceLeftY - surfaceRightY) > slopeRollMin && Math.abs(surfaceLeftY - surfaceRightY) <= 22 && Math.abs(surfaceMidY - feetY) <= 8);
+        const lostGround = !isRampSlope && (surfaceLeftY === Infinity || surfaceMidY === Infinity || surfaceRightY === Infinity || curMinSurfaceY > feetY + 6 || (curMaxSurfaceY - curMinSurfaceY > 16));
+        if (lostGround) { b.onGround = false; b.vy = Math.max(b.vy, 1.0); }
+        else if (isRampSlope) { const sd = (surfaceLeftY > surfaceRightY) ? -1 : 1; b.vx += sd * 0.35; b.rotVel += sd * 0.02; b.y = surfaceMidY - b.h; b.vy = 0; }
+        else if (surfaceMidY < feetY - 4) { b.y = surfaceMidY - b.h; b.vy = 0; }
       }
-    }
-
-    // Grawitacja
-    if (!b.onGround) {
-      b.vy += 0.55;
-      if (b.vy > 14) b.vy = 14;
-    }
-
-    // Prędkość i tłumienie
-    b.x += b.vx;
-    b.y += b.vy;
-    b.angle += b.rotVel;
-
-    b.vx *= BARREL_CONFIG.FRICTION;
-    b.rotVel *= 0.94;
-    if (Math.abs(b.vx) < 0.05) b.vx = 0;
-    if (Math.abs(b.rotVel) < 0.005) b.rotVel = 0;
-
-    // Reset statusu wykopania po wyhamowaniu na podłożu
-    if (b.onGround && Math.abs(b.vx) < 0.4) {
-      b.isKicked = false;
-    }
-
-    // Kolizja ze ścianami pionowymi, monolitami i klockami Areny 5
-    if (resolveBarrelWallCollisions(b, groundY, combatants)) {
-      continue;
-    }
-
-    // Lądowanie na podłożu i platformach: aktualny środek po przemieszczeniu
-    const curMidX = b.x + b.w * 0.5;
-    const newFeetY = b.y + b.h;
-    const newSurfaceY = getBarrelSurfaceY(curMidX, newFeetY, groundY);
-
-    if (newSurfaceY !== Infinity && newFeetY >= newSurfaceY - 1 && b.vy >= 0) {
-      if (b.vy > 3.0) {
-        // Sprężyste odbicie z utratą energii
-        b.vy = -b.vy * BARREL_CONFIG.BOUNCE_RESTITUTION;
-        b.vx *= 0.85;
-        b.rotVel *= 0.6;
-        spawnRicochetSparks(curMidX, newSurfaceY, (Math.random() - 0.5) * 3, -1, 3);
-      } else {
-        const checkL = getBarrelSurfaceY(b.x + 3, newFeetY, groundY);
-        const checkR = getBarrelSurfaceY(b.x + b.w - 3, newFeetY, groundY);
-        if (checkL !== Infinity && checkR !== Infinity && Math.abs(checkL - checkR) <= 8) {
-          // Płaska powierzchnia platformy / terenu
-          b.y = newSurfaceY - b.h;
-          b.vy = 0;
-          b.onGround = true;
-        } else if (checkL !== Infinity && checkR !== Infinity && Math.abs(checkL - checkR) <= 22) {
-          // Pochyła rampa z podparciem obu stron: płynne staczanie się w dół stoku
-          const slideDir = (checkL > checkR) ? -1 : 1;
-          b.vx += slideDir * 0.55;
-          b.rotVel += slideDir * 0.03;
-          b.y = newSurfaceY - b.h;
-          b.vy = 0;
-          b.onGround = true;
+      if (!b.onGround) { b.vy += 0.55; if (b.vy > 14) b.vy = 14; }
+      b.x += b.vx; b.y += b.vy; b.angle += b.rotVel;
+      b.vx *= BARREL_CONFIG.FRICTION; b.rotVel *= 0.94;
+      if (Math.abs(b.vx) < 0.05) b.vx = 0;
+      if (Math.abs(b.rotVel) < 0.005) b.rotVel = 0;
+      if (b.onGround && Math.abs(b.vx) < 0.4) b.isKicked = false;
+      if (resolveBarrelWallCollisions(b, groundY, combatants)) continue;
+      const curMidX = b.x + b.w * 0.5, newFeetY = b.y + b.h;
+      const sameXY = (b.vx === 0 && b.vy === 0 && curMidX === midX && newFeetY === feetY);
+      const newSurfaceY = sameXY ? surfaceMidY : getBarrelSurfaceY(curMidX, newFeetY, groundY, arenaId);
+      const newMidPlat = sameXY ? midPlat : _lastBarrelSurfacePlat;
+      if (newSurfaceY !== Infinity && newFeetY >= newSurfaceY - 1 && b.vy >= 0) {
+        if (b.vy > 3.0) {
+          b.vy = -b.vy * BARREL_CONFIG.BOUNCE_RESTITUTION; b.vx *= 0.85; b.rotVel *= 0.6;
+          spawnRicochetSparks(curMidX, newSurfaceY, (Math.random() - 0.5) * 3, -1, 3);
         } else {
-          // Krawędź przepaści / brak podparcia z jednej strony - zsuwanie grawitacyjne z krawędzi
-          const slideDir = (checkL === Infinity || checkL > checkR) ? -1 : 1;
-          b.vx += slideDir * 0.55;
-          b.rotVel += slideDir * 0.03;
-          b.y = newSurfaceY - b.h;
-          b.vy = 0;
+          const checkL = sameXY ? surfaceLeftY : getBarrelSurfaceY(b.x + 3, newFeetY, groundY, arenaId);
+          const checkR = sameXY ? surfaceRightY : getBarrelSurfaceY(b.x + b.w - 3, newFeetY, groundY, arenaId);
+          if (checkL !== Infinity && checkR !== Infinity && Math.abs(checkL - checkR) <= 8) {
+            b.y = newSurfaceY - b.h; b.vy = 0; b.onGround = true;
+            if (!isA5Now && b.vx === 0 && b.rotVel === 0) {
+              b._restValid = true; b._restX = b.x; b._restY = b.y; b._restArenaId = arenaId;
+              b._restGroundY = groundY; b._restPlatLen = platLenNow; b._restObsLen = obsLenNow;
+              b._restPlat = newMidPlat; b._restPlatY = newMidPlat ? newMidPlat.y : undefined;
+            }
+          } else if (checkL !== Infinity && checkR !== Infinity && Math.abs(checkL - checkR) <= 22) {
+            const sd = (checkL > checkR) ? -1 : 1; b.vx += sd * 0.55; b.rotVel += sd * 0.03; b.y = newSurfaceY - b.h; b.vy = 0; b.onGround = true;
+          } else {
+            const sd = (checkL === Infinity || checkL > checkR) ? -1 : 1; b.vx += sd * 0.55; b.rotVel += sd * 0.03; b.y = newSurfaceY - b.h; b.vy = 0;
+          }
         }
-      }
-    } else if (newSurfaceY !== Infinity && b.onGround && Math.abs(newFeetY - newSurfaceY) <= 8 && b.vy >= 0) {
-      b.y = newSurfaceY - b.h;
-      b.vy = 0;
-    } else if (b.vy > 0) {
-      b.onGround = false;
+      } else if (newSurfaceY !== Infinity && b.onGround && Math.abs(newFeetY - newSurfaceY) <= 8 && b.vy >= 0) {
+        b.y = newSurfaceY - b.h; b.vy = 0;
+      } else if (b.vy > 0) { b.onGround = false; }
     }
 
     // Odbicia od granic mapy

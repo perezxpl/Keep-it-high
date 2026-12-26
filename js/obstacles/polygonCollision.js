@@ -244,13 +244,22 @@ function getPolygonVerticalSpansAtX(poly, px, windingSign = null) {
 }
 
 function getPolygonSignedArea2(poly) {
-  let area2 = 0;
   const n = poly.length;
+  if (n < 3) return 0;
+  const p0 = poly[0];
+  if (poly._sa2Len === n && poly._sa2X0 === p0.x && poly._sa2Y0 === p0.y) {
+    return poly._sa2Val;
+  }
+  let area2 = 0;
   for (let i = 0; i < n; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % n];
     area2 += (b.x - a.x) * (b.y + a.y);
   }
+  poly._sa2Len = n;
+  poly._sa2X0 = p0.x;
+  poly._sa2Y0 = p0.y;
+  poly._sa2Val = area2;
   return area2;
 }
 
@@ -290,19 +299,22 @@ export function getPolygonWalkableSurfaceInfoAtX(poly, px) {
     const minEx = a.x < c.x ? a.x : c.x;
     const maxEx = a.x > c.x ? a.x : c.x;
     if (px < minEx - 1e-4 || px > maxEx + 1e-4) continue;
-    const norm = getPolygonEdgeOutwardNormal(poly, i, windingSign);
-    if (!norm || norm.ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
     const dx = c.x - a.x;
     if (Math.abs(dx) <= 1e-5) continue;
-    const t = Math.max(0, Math.min(1, (px - a.x) / dx));
     const dy = c.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-5) continue;
+    const ny = (-dx / len) * windingSign;
+    if (ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
+    const nx = (dy / len) * windingSign;
+    const t = Math.max(0, Math.min(1, (px - a.x) / dx));
     const edgeY = a.y + t * dy;
     if (!best || edgeY < best.surfaceY) {
       best = {
         surfaceY: edgeY,
         slope: -dy / dx,
-        nx: norm.nx,
-        ny: norm.ny,
+        nx,
+        ny,
         angle: Math.atan2(dy, dx)
       };
     }

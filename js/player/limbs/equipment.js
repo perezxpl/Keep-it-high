@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { getJetpackFlamePalette, drawJetpackThrustPlume } from '../jetpack.js';
+import { getCachedLinearGrad } from '../hair.js';
 import { hasJetpackEquipped } from '../../classes/index.js';
 
 const GRENADE_SPRITE_PATH = './assets/weapons/grenade.webp?v=v257_m67_grenade_gameplay_sprite';
@@ -153,14 +154,9 @@ export function drawPlateCarrierOverlay(ctx, p, v, absCos, absSin, cosYaw, isLoo
   if ((p && p.isZombie) || (v && v.isZombieVisuals)) {
     vestFill = vestBaseCol;
   } else {
-    const vestGrad = ctx.createLinearGradient(-shoulderHalfW, 0, shoulderHalfW, 0);
     const vestLightCol = isLookingAway ? (v.jerseyBack0 || '#27272a') : (v.jerseyFront2 || '#3f3f46');
     const vestDarkCol = isLookingAway ? (v.jerseyBack2 || '#09090b') : (v.jerseyFront0 || '#18181b');
-    vestGrad.addColorStop(0.0, vestDarkCol);
-    vestGrad.addColorStop(0.35, vestBaseCol);
-    vestGrad.addColorStop(0.75, vestLightCol);
-    vestGrad.addColorStop(1.0, vestDarkCol);
-    vestFill = vestGrad;
+    vestFill = getCachedLinearGrad(ctx, 30, -shoulderHalfW, 0, shoulderHalfW, 0, 0.35, vestDarkCol, vestBaseCol, vestLightCol, 0.75, vestDarkCol);
   }
 
   const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !(p && p.isZombie));
@@ -557,18 +553,9 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     ctx.stroke();
 
     // 2. Glowny korpus zbiornika jetpacka
-    const tankGrad = ctx.createLinearGradient(leftX, 0, rightX, 0);
-    if (facingDir > 0) {
-      tankGrad.addColorStop(0.0, '#0f172a');
-      tankGrad.addColorStop(0.35, '#334155');
-      tankGrad.addColorStop(0.70, '#475569');
-      tankGrad.addColorStop(1.0, '#1e293b');
-    } else {
-      tankGrad.addColorStop(0.0, '#1e293b');
-      tankGrad.addColorStop(0.30, '#475569');
-      tankGrad.addColorStop(0.65, '#334155');
-      tankGrad.addColorStop(1.0, '#0f172a');
-    }
+    const tankGrad = facingDir > 0
+      ? getCachedLinearGrad(ctx, 31, leftX, 0, rightX, 0, 0.35, '#0f172a', '#334155', '#475569', 0.70, '#1e293b')
+      : getCachedLinearGrad(ctx, 32, leftX, 0, rightX, 0, 0.30, '#1e293b', '#475569', '#334155', 0.65, '#0f172a');
 
     ctx.fillStyle = tankGrad;
     ctx.strokeStyle = '#090d16';
