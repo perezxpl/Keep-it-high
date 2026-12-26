@@ -41,9 +41,9 @@ const client = await import('../js/gameModes.js');
 const server = await import('../server/gameModes.js');
 const zombie = await import('../js/zombie/state.js');
 
-// a) aktywna lista trybow zawiera wylacznie TDM i FFA
-assert.deepStrictEqual([...client.ACTIVE_GAME_MODES], ['TDM', 'FFA']);
-assert.deepStrictEqual([...server.ACTIVE_GAME_MODES], ['tdm', 'ffa']);
+// a) aktywna lista trybow zawiera wylacznie TDM, FFA i CTF
+assert.deepStrictEqual([...client.ACTIVE_GAME_MODES], ['TDM', 'FFA', 'CTF']);
+assert.deepStrictEqual([...server.ACTIVE_GAME_MODES], ['tdm', 'ffa', 'ctf']);
 
 // b) zadanie ZOMBIE (klient i serwer) bezpiecznie spada do TDM
 for (const raw of ['ZOMBIE', 'zombie', ' Zombie ', 'plaga', '', null, undefined]) {
@@ -52,7 +52,9 @@ for (const raw of ['ZOMBIE', 'zombie', ' Zombie ', 'plaga', '', null, undefined]
 }
 assert.strictEqual(client.normalizeActiveGameMode('ffa'), 'FFA');
 assert.strictEqual(client.normalizeActiveGameMode('TDM'), 'TDM');
+assert.strictEqual(client.normalizeActiveGameMode('ctf'), 'CTF');
 assert.strictEqual(server.normalizeGameMode('FFA'), 'ffa');
+assert.strictEqual(server.normalizeGameMode('CTF'), 'ctf');
 assert.strictEqual(server.normalizeGameMode('TEAMS'), 'tdm');
 
 // mechanika zombie nie daje sie wlaczyc w zadnej sciezce

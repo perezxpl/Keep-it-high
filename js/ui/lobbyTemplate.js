@@ -166,6 +166,10 @@ export function ensureLobbyHubDOM() {
                   <div class="lobby-mode-card-top"><span class="lobby-mode-title">FREE-FOR-ALL</span><span class="lobby-mode-badge">FFA</span></div>
                   <div class="lobby-mode-desc">Każdy na każdego bez sojuszy, liczy się indywidualny wynik.</div>
                 </button>
+                <button type="button" class="lobby-mode-card" data-quick-mode="CTF">
+                  <div class="lobby-mode-card-top"><span class="lobby-mode-title">CAPTURE THE FLAG</span><span class="lobby-mode-badge">CTF 5v5</span></div>
+                  <div class="lobby-mode-desc">Przechwyć flagę wroga 10 razy. Format 5v5 z uzupełnianiem botami.</div>
+                </button>
               </div>
               <div class="lobby-quick-controls-grid">
                 <div class="lobby-control-box">
@@ -223,6 +227,7 @@ export function ensureLobbyHubDOM() {
                       <div class="lobby-seg-group">
                         <button type="button" class="lobby-seg-btn active" data-room-mode="TDM">TDM</button>
                         <button type="button" class="lobby-seg-btn" data-room-mode="FFA">FFA</button>
+                        <button type="button" class="lobby-seg-btn" data-room-mode="CTF">CTF 5v5</button>
                       </div>
                     </div>
                     <div class="lobby-control-box">
@@ -235,13 +240,13 @@ export function ensureLobbyHubDOM() {
                   </div>
                   <div class="lobby-quick-controls-grid">
                     <div class="lobby-control-box" id="lobby-room-team-box">
-                      <span class="lobby-control-label">DRUŻYNA (TDM)</span>
+                      <span class="lobby-control-label">DRUŻYNA (TDM / CTF)</span>
                       <div class="lobby-seg-group">
                         <button type="button" class="lobby-seg-btn team-cyan active" data-room-team="CYAN">NIEBIESCY</button>
                         <button type="button" class="lobby-seg-btn team-orange" data-room-team="ORANGE">CZERWONI</button>
                       </div>
                     </div>
-                    <div class="lobby-control-box">
+                    <div class="lobby-control-box" id="lobby-room-win-cond-box">
                       <span class="lobby-control-label">WARUNEK WYGRANEJ</span>
                       <div class="lobby-seg-group">
                         <button type="button" class="lobby-seg-btn active" data-room-win-cond="BOTH">CZAS / FRAGI</button>
@@ -283,6 +288,7 @@ export function ensureLobbyHubDOM() {
                       <button type="button" class="lobby-seg-btn" data-room-bot-count="2">2</button>
                       <button type="button" class="lobby-seg-btn" data-room-bot-count="4">4</button>
                       <button type="button" class="lobby-seg-btn" data-room-bot-count="5">5</button>
+                      <button type="button" class="lobby-seg-btn" data-room-bot-count="9">9 (5v5)</button>
                     </div>
                   </div>
                   <div class="lobby-control-box" id="lobby-room-bot-diff-box">

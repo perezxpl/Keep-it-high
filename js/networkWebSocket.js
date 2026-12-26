@@ -164,6 +164,7 @@ function buildTargetedInitSyncPayload(targetId) {
     } : null,
     a3State: (typeof window !== 'undefined' && typeof window.serializeArena3State === 'function') ? window.serializeArena3State() : null,
     a5Grid: (typeof window !== 'undefined' && typeof window.serializeArena5Grid === 'function') ? window.serializeArena5Grid() : null,
+    ctfState: (typeof window !== 'undefined' && typeof window.serializeCtfState === 'function') ? window.serializeCtfState() : null,
     hostProfile: {
       id: wsState.socketId || null, slotIndex: typeof wsState.slotIndex === 'number' ? wsState.slotIndex : 0,
       name: hostProfile.name, team: player?.team || 'CYAN', gender: hostProfile.gender, classId: hostProfile.classId,
@@ -409,7 +410,7 @@ function openWsConnectionAndSend(options = {}, onOpenSend) {
 export function startDedicatedMatchmaking(playerName, options = {}) {
   const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
   wsState.gameMode = gameMode;
-  wsState.mode = (gameMode === 'ffa' || options.mode === 'FFA') ? 'FFA' : 'TEAMS';
+  wsState.mode = (gameMode === 'ffa' || options.mode === 'FFA') ? 'FFA' : (gameMode === 'ctf' ? 'CTF' : 'TEAMS');
   wsState.arenaId = options.arenaId || activeArenaId || 'ARENA_2';
   wsState.isQuickMatch = !!options.isQuickMatch;
   wsState.botDifficulty = DEFAULT_OPEN_MATCH_DIFFICULTY;
@@ -451,7 +452,8 @@ export function startDedicatedMatchmaking(playerName, options = {}) {
  */
 export function startQuickMatchSearch(playerName, options = {}) {
   const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
-  const mode = gameMode === 'ffa' ? 'FFA' : 'TEAMS';
+  const mode = gameMode === 'ffa' ? 'FFA' : (gameMode === 'ctf' ? 'CTF' : 'TEAMS');
+  const maxPlayers = typeof options.maxPlayers === 'number' ? options.maxPlayers : (gameMode === 'ctf' ? 10 : MAX_MATCH_PLAYERS);
   const arenaPool = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_5'];
   const preferredArena = options.arenaId || arenaPool[Math.floor(Math.random() * arenaPool.length)];
   const botFillEnabled = options.botFillEnabled !== false;
@@ -506,6 +508,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
         arenaId: chosenArena,
         mode,
         gameMode,
+        maxPlayers,
         visibility: 'open',
         inProgress: true,
         botFillEnabled,
@@ -521,7 +524,8 @@ export function startQuickMatchSearch(playerName, options = {}) {
  */
 export function createDedicatedRoom(playerName, options = {}) {
   const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
-  const mode = (gameMode === 'ffa' || options.mode === 'FFA') ? 'FFA' : 'TEAMS';
+  const mode = (gameMode === 'ffa' || options.mode === 'FFA') ? 'FFA' : (gameMode === 'ctf' ? 'CTF' : 'TEAMS');
+  const maxPlayers = typeof options.maxPlayers === 'number' ? options.maxPlayers : (gameMode === 'ctf' ? 10 : MAX_MATCH_PLAYERS);
   const visibility = options.visibility === 'private' ? 'private' : 'open';
   const botFillEnabled = options.botFillEnabled !== false;
   const targetBotCount = typeof options.targetBotCount === 'number' ? options.targetBotCount : null;
@@ -553,6 +557,7 @@ export function createDedicatedRoom(playerName, options = {}) {
       arenaId,
       mode,
       gameMode,
+      maxPlayers,
       visibility,
       inProgress: !!options.inProgress,
       botFillEnabled,
@@ -722,6 +727,10 @@ export function enterMultiplayerMatch(options = {}) {
         deathmatchState.teamScores[TEAMS.ORANGE] = jipSnapshot.deathmatch.scoreOrange || 0;
       }
     }
+    if (jipSnapshot && jipSnapshot.ctfState && typeof window !== 'undefined' && typeof window.applyCtfStateSnapshot === 'function') {
+      const allCtfCombatants = [player, ...getActiveBots(), ...getActiveRemotePlayers()].filter(Boolean);
+      window.applyCtfStateSnapshot(jipSnapshot.ctfState, allCtfCombatants);
+    }
     deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE;
     deathmatchState.countdownTimer = 0;
 
@@ -845,7 +854,7 @@ function handleServerMessage(rawData) {
       if (msg.code || msg.roomId) wsState.roomCode = msg.code || msg.roomId;
       if (msg.visibility) wsState.visibility = msg.visibility;
       if (msg.gameMode) wsState.gameMode = msg.gameMode;
-      if (msg.mode) wsState.mode = msg.mode === 'FFA' ? 'FFA' : 'TEAMS';
+      if (msg.mode) wsState.mode = msg.mode === 'FFA' ? 'FFA' : ((msg.mode === 'CTF' || wsState.gameMode === 'ctf') ? 'CTF' : 'TEAMS');
       if (typeof msg.inProgress === 'boolean') wsState.inProgress = msg.inProgress;
       if (typeof msg.botFillEnabled === 'boolean') wsState.botFillEnabled = msg.botFillEnabled;
       if (msg.targetBotCount !== undefined) wsState.targetBotCount = msg.targetBotCount;
@@ -905,19 +914,22 @@ function handleServerMessage(rawData) {
       wsState.hostId = msg.hostId || null;
       wsState.slotIndex = msg.slotIndex;
       wsState.team = msg.team;
-      wsState.mode = msg.mode === 'FFA' ? 'FFA' : 'TEAMS';
+      wsState.mode = msg.mode === 'FFA' ? 'FFA' : ((msg.mode === 'CTF' || wsState.gameMode === 'ctf') ? 'CTF' : 'TEAMS');
       wsState.isHost = !!msg.isHost;
       wsState.playersCount = msg.playersCount || 1;
-      wsState.maxPlayers = msg.maxPlayers || MAX_MATCH_PLAYERS;
+      wsState.maxPlayers = msg.maxPlayers || (wsState.gameMode === 'ctf' ? 10 : MAX_MATCH_PLAYERS);
       wsState.arenaId = msg.arenaId || activeArenaId || 'ARENA_2';
       wsState.roomPlayers = Array.isArray(msg.players) ? msg.players : [];
 
+      const mappedDmMode = wsState.mode === 'FFA'
+        ? DEATHMATCH_MODES.FFA
+        : (wsState.mode === 'CTF' ? DEATHMATCH_MODES.CTF : DEATHMATCH_MODES.TDM);
       if (typeof setDeathmatchMode === 'function') {
-        setDeathmatchMode(wsState.mode === 'FFA' ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM);
+        setDeathmatchMode(mappedDmMode);
       }
       if (typeof window !== 'undefined' && window.uiManager) {
         if (window.uiManager.settings) {
-          window.uiManager.settings.deathmatchMode = wsState.mode === 'FFA' ? 'FFA' : 'TDM';
+          window.uiManager.settings.deathmatchMode = mappedDmMode;
         }
         if (typeof window.uiManager.syncDeathmatchUI === 'function') {
           window.uiManager.syncDeathmatchUI();

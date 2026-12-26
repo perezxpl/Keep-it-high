@@ -7,6 +7,7 @@
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/state.js';
 import { killstreakState } from './killstreaks/state.js';
 import { normalizeActiveGameMode } from './gameModes.js';
+import { ctfState, CTF_FLAG_STATES, getEnemyFlagKey, getTeamFlagKey, getCombatantCtfId } from './ctf/state.js';
 
 function isEnemyCombatant(botTarget, cand) {
   if (!cand || cand === botTarget) return false;
@@ -289,6 +290,45 @@ export function resolveBotModeObjectiveCore(bot, brain, enemies, teammates, aren
 
   const botIdx = bot.botIndex || 0;
   const wasInactive = !obj.active;
+
+  // 0. Aktywny tryb CTF (5v5): dynamiczne role przydzielane co 0.5s przez js/ctf/logic.js
+  if (ctfState.active && (bot.team === 'CYAN' || bot.team === 'ORANGE')) {
+    obj.refreshTimer = 16 + (botIdx * 3) % 8;
+    obj.active = true;
+    obj.kind = 'MODE_FLAG';
+    const bid = getCombatantCtfId(bot);
+    const assigned = bid ? ctfState.botRoles[bid] : null;
+    if (assigned && typeof assigned.x === 'number' && typeof assigned.y === 'number') {
+      obj.x = clampObjectiveX(assigned.x, arenaW);
+      obj.y = assigned.y;
+      obj.targetId = assigned.role || 'CTF_ROLE';
+      return obj;
+    }
+    const ownKey = getTeamFlagKey(bot.team);
+    const enemyKey = getEnemyFlagKey(bot.team);
+    const ownFlag = ownKey ? ctfState.flags[ownKey] : null;
+    const enemyFlag = enemyKey ? ctfState.flags[enemyKey] : null;
+    if (bot.carryingFlagTeam && ownFlag) {
+      obj.x = clampObjectiveX(ownFlag.baseX, arenaW);
+      obj.y = ownFlag.baseY - 40;
+      obj.targetId = 'CTF_CARRIER';
+      return obj;
+    }
+    if (ownFlag && ownFlag.state !== CTF_FLAG_STATES.AT_BASE && (botIdx % 2 === 0)) {
+      obj.x = clampObjectiveX(ownFlag.x, arenaW);
+      obj.y = ownFlag.y - 30;
+      obj.targetId = 'CTF_INTERCEPT';
+      return obj;
+    }
+    if (enemyFlag) {
+      const spread = ((botIdx % 3) === 0) ? 0 : (((botIdx % 2) === 0) ? -48 : 48);
+      obj.x = clampObjectiveX(enemyFlag.x + spread, arenaW);
+      obj.y = enemyFlag.y - 30;
+      obj.targetId = 'CTF_ATTACK';
+      return obj;
+    }
+  }
+
   obj.refreshTimer = wasInactive ? (10 + (botIdx * 7) % 25) : (32 + (botIdx * 5) % 14);
   obj.active = true;
 

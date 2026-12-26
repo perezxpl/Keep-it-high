@@ -38,6 +38,7 @@ import {
 } from './mobileControls.js';
 import { setAudioGameState, updateAudio } from './audio/index.js';
 import { updateDeathmatch, refreshDeathmatchParticipants, deathmatchState } from './deathmatch/index.js';
+import { updateCtf } from './ctf/logic.js';
 import { initKillstreaks, initKillstreakSelectorUI, updateKillstreaks } from './killstreaks/index.js';
 import { initPickups, updatePickups } from './pickup/index.js';
 import { initLighting, updateLighting } from './lighting/index.js';
@@ -514,6 +515,12 @@ function update() {
     disableAimLead: !!(editorState?.active || isChatActive || isPauseOrSettingsOverlay)
   });
   updateDeathmatch(1 / 60, player, activeBots, activeRemotePlayers, arenaScore);
+  updateCtf((FRAME_DURATION / 1000) || (1 / 60), combatants, {
+    groundY: effectiveGroundY,
+    platforms: ARENA_PLATFORMS,
+    activeArena,
+    arenaScore
+  });
   updateCallouts(1 / 60);
   if (_pm) { const _uRag = ragdollPerf.accMs + _uGore; recordUpdTimings(_uAi, _uPhys, _uRag, _uProj, Math.max(0, (performance.now() - _u0) - _uAi - _uPhys - _uRag - _uProj)); }
 }

@@ -189,6 +189,10 @@ export function handleNetworkData(data, senderPeerId = null) {
       if (data.a5Grid && typeof window !== 'undefined' && typeof window.applyArena5GridSnapshot === 'function') {
         window.applyArena5GridSnapshot(data.a5Grid);
       }
+      if (data.ctfState && typeof window !== 'undefined' && typeof window.applyCtfStateSnapshot === 'function') {
+        const allCtfCombatants = [player, ...getActiveBots(), ...getActiveRemotePlayers()].filter(Boolean);
+        window.applyCtfStateSnapshot(data.ctfState, allCtfCombatants);
+      }
       if (data.clientSpawn && player) {
         player.x = data.clientSpawn.x;
         const decodedSpawnY = decodeNetworkY(data.clientSpawn.y, data.clientSpawn.relY, GROUND_Y);
@@ -941,6 +945,27 @@ export function handleNetworkData(data, senderPeerId = null) {
     case 'a3_pylon_destroy': {
       if (typeof window !== 'undefined' && typeof window.destroyPylon === 'function') {
         window.destroyPylon(data.side || 'left');
+      }
+      break;
+    }
+
+    case 'ctf_sync': {
+      if (isMatchHost()) break;
+      if (data.snapshot && typeof window !== 'undefined' && typeof window.applyCtfStateSnapshot === 'function') {
+        const allCtfCombatants = [player, ...getActiveBots(), ...getActiveRemotePlayers()].filter(Boolean);
+        window.applyCtfStateSnapshot(data.snapshot, allCtfCombatants);
+      }
+      break;
+    }
+
+    case 'ctf_drop': {
+      if (!isMatchHost()) break;
+      const pid = data.senderId || senderPeerId;
+      let targetRp = (pid && remotePlayers.get(pid)) ? remotePlayers.get(pid) : null;
+      if (!targetRp) targetRp = resolveRemoteSender(null);
+      if (targetRp && targetRp.active && typeof window !== 'undefined' && typeof window.throwOrDropCarriedFlag === 'function') {
+        const aimY = (data.relAimY !== undefined) ? (GROUND_Y - data.relAimY) : data.aimY;
+        window.throwOrDropCarriedFlag(targetRp, data.aimX, aimY, { authoritative: true });
       }
       break;
     }

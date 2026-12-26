@@ -4,10 +4,10 @@
 // (lub flaga zombieMode) bezpiecznie spada do 'tdm'.
 // =============================================================================
 
-export const ACTIVE_GAME_MODES = Object.freeze(['tdm', 'ffa']);
+export const ACTIVE_GAME_MODES = Object.freeze(['tdm', 'ffa', 'ctf']);
 
 /**
- * Normalizuje tryb gry do aktywnej postaci kanonicznej: 'tdm' | 'ffa'.
+ * Normalizuje tryb gry do aktywnej postaci kanonicznej: 'tdm' | 'ffa' | 'ctf'.
  */
 export function normalizeGameMode(rawMode) {
   const m = String(rawMode || '').trim().toLowerCase();

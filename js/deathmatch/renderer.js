@@ -26,6 +26,12 @@ function formatTime(totalSeconds) {
 export function drawDeathmatchHUD(ctx, W, H, isMobile, player = null) {
   if (!deathmatchState.active) return;
 
+  // W trybie CTF górny HUD rysuje dedykowany renderer js/ctf/renderer.js (tutaj rysujemy tylko odliczanie startowe)
+  if (deathmatchState.mode === DEATHMATCH_MODES.CTF) {
+    drawDeathmatchCountdown(ctx, W, H, isMobile);
+    return;
+  }
+
   const isTdm = (deathmatchState.mode === DEATHMATCH_MODES.TDM);
   const winCond = deathmatchState.winCondition || 'BOTH';
   const fragLimit = deathmatchState.fragLimit || 25;
@@ -307,7 +313,8 @@ export function drawDeathmatchPodium(ctx, W, H, isMobile) {
   const cardX = (W - cardW) / 2;
   const cardY = (H - cardH) / 2;
 
-  const isTdm = (deathmatchState.mode === DEATHMATCH_MODES.TDM);
+  const isTdm = (deathmatchState.mode === DEATHMATCH_MODES.TDM || deathmatchState.mode === DEATHMATCH_MODES.CTF);
+  const isCtf = (deathmatchState.mode === DEATHMATCH_MODES.CTF);
   const cyanKills = deathmatchState.teamScores[TEAMS.CYAN] || 0;
   const orangeKills = deathmatchState.teamScores[TEAMS.ORANGE] || 0;
   const playerTeam = deathmatchState.playerTeam;
@@ -374,9 +381,11 @@ export function drawDeathmatchPodium(ctx, W, H, isMobile) {
   ctx.textAlign = 'center';
   ctx.font = isMobile ? 'bold 10px monospace' : 'bold 11px monospace';
   ctx.fillStyle = '#94a3b8';
-  const reasonText = (deathmatchState.endReason === 'FRAG_LIMIT')
-    ? `LIMIT FRAGÓW (${deathmatchState.fragLimit || 25})`
-    : `LIMIT CZASU (${formatTime(deathmatchState.matchDuration || 300)})`;
+  const reasonText = (deathmatchState.endReason === 'CTF_CAPTURE_LIMIT' || isCtf)
+    ? `CTF // LIMIT PRZEJĘĆ (${deathmatchState.fragLimit || 10})`
+    : ((deathmatchState.endReason === 'FRAG_LIMIT')
+      ? `LIMIT FRAGÓW (${deathmatchState.fragLimit || 25})`
+      : `LIMIT CZASU (${formatTime(deathmatchState.matchDuration || 300)})`);
   ctx.fillText(`BITWA ZAKOŃCZONA [ ${reasonText} ] // WYNIKI MECZU`, W / 2, cardY + (isMobile ? 22 : 26));
 
   // 2. Główny baner zwycięzcy (KTÓRA DRUŻYNA WYGRAŁA)

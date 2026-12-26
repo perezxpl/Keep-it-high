@@ -263,7 +263,7 @@ export function getStoredSinglePlayerBotCount() {
     const stored = localStorage.getItem('kih_bot_count_v1');
     if (stored !== null && stored !== undefined) {
       const parsed = parseInt(stored, 10);
-      if (parsed >= 1 && parsed <= 5) return parsed;
+      if (parsed >= 1 && parsed <= 9) return parsed;
     }
   } catch (_) {}
   return 1;
@@ -454,7 +454,7 @@ for (let i = 0; i < bots.length; i++) {
 
 export function setBotCount(count, options = {}) {
   const parsed = parseInt(count, 10);
-  const num = Math.max(0, Math.min(7, isNaN(parsed) ? 1 : parsed));
+  const num = Math.max(0, Math.min(9, isNaN(parsed) ? 1 : parsed));
   botCount = num;
   _cachedActiveBots = null;
   if (num > 0 && !options.isRemote && !botEnabled) {
@@ -510,7 +510,7 @@ export function getBotCount() {
     const stored = localStorage.getItem('kih_bot_count_v1');
     if (stored !== null && stored !== undefined) {
       const parsed = parseInt(stored, 10);
-      if (parsed >= 0 && parsed <= 7) {
+      if (parsed >= 0 && parsed <= 9) {
         if (botCount !== parsed) {
           setBotCount(parsed, { skipStorage: true });
         }

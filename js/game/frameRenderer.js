@@ -37,6 +37,7 @@ import {
 } from '../network.js';
 import { leftStick, rightStick, btnCluster } from '../mobileControls.js';
 import { isDeathmatchFFA } from '../deathmatch/index.js';
+import { drawCtfWorld, drawCtfHUD } from '../ctf/renderer.js';
 import { drawKillstreakWorld, drawKillstreakHUD } from '../killstreaks/index.js';
 import { drawPickupsWorld, drawPickupPrompt } from '../pickup/index.js';
 import { drawLighting, drawShockwaves, drawCinematicVignette } from '../lighting/index.js';
@@ -309,6 +310,7 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
 
     beginSection('fx_pickups');
     drawPickupsWorld(ctx, camera);
+    drawCtfWorld(ctx, camera);
     endSection('fx_pickups');
 
     if (isZombieModeActive()) {
@@ -424,6 +426,7 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
       }
       drawKillstreakWorld(ctx, camera, _drawKsCombatantsScratch, player);
       drawKillstreakHUD(ctx, canvas, player);
+      drawCtfHUD(ctx, W, H, isTouchDevice, player, camera);
       drawCallouts(ctx, camera, canvas);
       drawPickupPrompt(ctx, camera, isTouchDevice);
     }

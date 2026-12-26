@@ -14,6 +14,7 @@ import { evaluateSpawnSafety, findDynamicSafeSpawns } from './spawnSafety.js';
 import { ACID_SURGE_SYSTEM } from '../arenas/arena2/state.js';
 import { getRiverbankGroundY, getSafeArena3Spawn, getSafeSurfaceBelow } from '../arenas/arena3/state.js';
 import { deathmatchState } from '../deathmatch/state.js';
+import { ctfState } from '../ctf/state.js';
 import { clearPlayerThrownTomahawks } from '../projectiles.js';
 import { spawnDroppedWeapon } from '../pickup/index.js';
 import { restorePlayerArmoryLoadout, applyPendingMatchLoadoutOnRespawn } from '../loadout/index.js';
@@ -902,6 +903,25 @@ export function getFarthestSpawnPoint(activeArena, respawningChar, combatantsLis
 
   const isCyan = (respawningChar.team === 'CYAN' || (!respawningChar.team && !respawningChar.isBot));
   const isFFA = (typeof deathmatchState !== 'undefined' && deathmatchState.active && deathmatchState.mode === 'FFA');
+  const isCtf = Boolean(ctfState && ctfState.active);
+
+  // W trybie CTF przypisujemy spawny drużynom stronami do własnych baz
+  if (isCtf && candidates.length > 1) {
+    const blueBaseX = ctfState.flags.blue.baseX;
+    const redBaseX = ctfState.flags.red.baseX;
+    const midX = (blueBaseX + redBaseX) * 0.5;
+    const ownBaseX = isCyan ? blueBaseX : redBaseX;
+    const ownBaseY = isCyan ? ctfState.flags.blue.baseY : ctfState.flags.red.baseY;
+    const sidePool = candidates.filter((s) => (isCyan ? (s.x <= midX + 80) : (s.x >= midX - 80)));
+    if (sidePool.length > 0) {
+      candidates = sidePool;
+    } else {
+      // Fallback: posortuj najbliżej własnej bazy i weź pierwszą połowę
+      candidates = [...candidates].sort((a, b) =>
+        Math.hypot(a.x - ownBaseX, a.y - ownBaseY) - Math.hypot(b.x - ownBaseX, b.y - ownBaseY)
+      ).slice(0, Math.max(1, Math.ceil(candidates.length * 0.5)));
+    }
+  }
 
   // Wyszukaj wszystkich żywych przeciwników
   const livingEnemies = [];

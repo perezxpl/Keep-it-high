@@ -114,7 +114,10 @@ export function isRoomSessionActive() {
 
 function applyLobbyModeToEngine(ui, modeKey) {
   const normalized = normalizeActiveGameMode(modeKey);
-  setDeathmatchMode(normalized === 'FFA' ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM);
+  const dmMode = normalized === 'FFA'
+    ? DEATHMATCH_MODES.FFA
+    : (normalized === 'CTF' ? DEATHMATCH_MODES.CTF : DEATHMATCH_MODES.TDM);
+  setDeathmatchMode(dmMode);
   if (ui && ui.settings) {
     ui.settings.deathmatchMode = normalized;
   }
@@ -333,14 +336,18 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       btn.classList.toggle('active', btn.dataset.roomTeam === curTeam);
     });
 
+    const isCtfRoom = (lobbyHubState.roomMode === 'CTF');
     const curWinCond = deathmatchConfig.winCondition || WIN_CONDITIONS.BOTH;
     const curFragLimit = deathmatchConfig.fragLimit || 25;
     const curDuration = deathmatchConfig.duration || 300;
+    const winCondBox = document.getElementById('lobby-room-win-cond-box');
+    if (winCondBox) winCondBox.style.opacity = isCtfRoom ? '0.45' : '1';
     document.querySelectorAll('[data-room-win-cond]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.roomWinCond === curWinCond);
+      btn.disabled = isCtfRoom;
+      btn.classList.toggle('active', !isCtfRoom && btn.dataset.roomWinCond === curWinCond);
     });
-    const fragDisabled = (curWinCond === WIN_CONDITIONS.TIME);
-    const durDisabled = (curWinCond === WIN_CONDITIONS.FRAGS);
+    const fragDisabled = isCtfRoom || (curWinCond === WIN_CONDITIONS.TIME);
+    const durDisabled = isCtfRoom || (curWinCond === WIN_CONDITIONS.FRAGS);
     const fragBox = document.getElementById('lobby-room-frag-box');
     if (fragBox) fragBox.style.opacity = fragDisabled ? '0.45' : '1';
     const durBox = document.getElementById('lobby-room-duration-box');
@@ -383,8 +390,8 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       const effectiveArena = (useWs && wsState.arenaId) ? wsState.arenaId : lobbyHubState.roomArenaId;
       const arenaInfo = ACTIVE_LOBBY_ARENAS.find(a => a.id === normalizeLobbyArenaId(effectiveArena)) || ACTIVE_LOBBY_ARENAS[0];
       const effectiveMode = useWs
-        ? (wsState.mode === 'FFA' ? 'FFA' : 'TDM')
-        : lobbyHubState.roomMode;
+        ? (wsState.gameMode === 'ctf' || wsState.mode === 'CTF' ? 'CTF 5v5' : (wsState.mode === 'FFA' ? 'FFA' : 'TDM'))
+        : (lobbyHubState.roomMode === 'CTF' ? 'CTF 5v5' : lobbyHubState.roomMode);
       const visText = isOpenVis
         ? 'OTWARTY (MATCHMAKING)'
         : 'PRYWATNY (TYLKO KOD / LINK)';
@@ -398,9 +405,11 @@ export function syncCreateRoomPane(ui = lobbyHubState._uiRef) {
       const curCond = deathmatchConfig.winCondition || WIN_CONDITIONS.BOTH;
       const curFrags = deathmatchConfig.fragLimit || 25;
       const curMins = Math.round((deathmatchConfig.duration || 300) / 60);
-      const goalPillText = curCond === WIN_CONDITIONS.FRAGS
-        ? `CEL: ${curFrags} FRAGOW`
-        : (curCond === WIN_CONDITIONS.TIME ? `CZAS: ${curMins} MIN` : `CEL: ${curFrags} FRAGOW / ${curMins} MIN`);
+      const goalPillText = (effectiveMode === 'CTF 5v5')
+        ? 'CEL: 10 PRZEJEC // 5v5'
+        : (curCond === WIN_CONDITIONS.FRAGS
+          ? `CEL: ${curFrags} FRAGOW`
+          : (curCond === WIN_CONDITIONS.TIME ? `CZAS: ${curMins} MIN` : `CEL: ${curFrags} FRAGOW / ${curMins} MIN`));
       metaStrip.innerHTML = `
         <span class="lobby-meta-pill">MAPA: ${arenaInfo.name}</span>
         <span class="lobby-meta-pill">TRYB: ${effectiveMode}</span>
@@ -515,10 +524,15 @@ function startQuickMatchFlow(ui) {
   const chosenArenaId = pickRandomActiveArenaId();
   const genderId = (ui && ui.selectedGender) || window.player?.gender || 'male';
   const gameMode = normalizeActiveGameMode(lobbyHubState.quickMode).toLowerCase();
+  const isCtfQuick = (gameMode === 'ctf');
 
   if (lobbyHubState.quickSource === 'bots') {
     setBotEnabled(true);
-    if (getBotCount() < 1) setBotCount(lobbyHubState.quickBotCount || 3);
+    if (isCtfQuick) {
+      setBotCount(9);
+    } else if (getBotCount() < 1) {
+      setBotCount(lobbyHubState.quickBotCount || 3);
+    }
     if (typeof syncDevBotButtonUI === 'function') syncDevBotButtonUI();
     if (ui && ui.callbacks && typeof ui.callbacks.onSelectArena === 'function') {
       ui.callbacks.onSelectArena(chosenArenaId, genderId);
@@ -543,11 +557,16 @@ function startQuickMatchFlow(ui) {
   startQuickMatchSearch(getEffectivePlayerNick(), {
     arenaId: chosenArenaId,
     gameMode,
+    maxPlayers: isCtfQuick ? 10 : 6,
     botFillEnabled: true,
     searchWindowMs: 4500,
     onOfflineFallback: () => {
       setBotEnabled(true);
-      if (getBotCount() < 1) setBotCount(lobbyHubState.quickBotCount || 3);
+      if (isCtfQuick) {
+        setBotCount(9);
+      } else if (getBotCount() < 1) {
+        setBotCount(lobbyHubState.quickBotCount || 3);
+      }
       if (typeof syncDevBotButtonUI === 'function') syncDevBotButtonUI();
       const bStatus = document.getElementById('briefing-matchmake-status');
       if (bStatus) {
@@ -763,6 +782,10 @@ export function initLobbyHub(ui) {
       playUiClick();
       lobbyHubState.roomMode = normalizeActiveGameMode(btn.dataset.roomMode);
       applyLobbyModeToEngine(ui, lobbyHubState.roomMode);
+      if (lobbyHubState.roomMode === 'CTF' && isBotEnabled()) {
+        setBotCount(9);
+        if (typeof syncDevBotButtonUI === 'function') syncDevBotButtonUI();
+      }
       syncCreateRoomPane(ui);
     });
   });
@@ -909,15 +932,17 @@ export function initLobbyHub(ui) {
         window.switchArena(arenaId, window.player);
       }
       const gameMode = normalizeActiveGameMode(lobbyHubState.roomMode).toLowerCase();
+      const isCtfCreate = (gameMode === 'ctf');
       const visibility = lobbyHubState.roomVisibility === 'public' ? 'open' : 'private';
       const botFillEnabled = isBotEnabled();
-      const targetBotCount = botFillEnabled ? getBotCount() : 0;
+      const targetBotCount = botFillEnabled ? (isCtfCreate ? 9 : getBotCount()) : 0;
       const roomBotDifficulty = visibility === 'private'
         ? normalizeBotDifficulty(lobbyHubState.privateBotDifficulty)
         : enforceOpenMatchBotDifficulty();
       createDedicatedRoom(getEffectivePlayerNick(), {
         arenaId,
         gameMode,
+        maxPlayers: isCtfCreate ? 10 : 6,
         visibility,
         botFillEnabled,
         targetBotCount,

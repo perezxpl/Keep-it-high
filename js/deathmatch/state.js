@@ -15,7 +15,8 @@ export const DEATHMATCH_XP_REWARDS = {
 
 export const DEATHMATCH_MODES = {
   TDM: 'TDM', // Drużynowy Deathmatch (Niebiescy vs Czerwoni)
-  FFA: 'FFA'  // Każdy na Każdego (Free For All)
+  FFA: 'FFA', // Każdy na Każdego (Free For All)
+  CTF: 'CTF'  // Przechwyć Flagę (Capture the Flag 5v5 do 10 przejęć)
 };
 
 export const TEAMS = {
@@ -44,7 +45,7 @@ const STORAGE_KEY_DURATION = 'kih_deathmatch_duration_v1';
 function getStoredMode() {
   try {
     const val = localStorage.getItem(STORAGE_KEY_MODE);
-    if (val === 'FFA' || val === 'TDM') return val;
+    if (val === 'FFA' || val === 'TDM' || val === 'CTF') return val;
   } catch (_) {}
   return DEATHMATCH_MODES.TDM;
 }
@@ -103,7 +104,7 @@ export function isDeathmatchActive() {
 }
 
 export function setDeathmatchMode(mode) {
-  if (mode === DEATHMATCH_MODES.TDM || mode === DEATHMATCH_MODES.FFA) {
+  if (mode === DEATHMATCH_MODES.TDM || mode === DEATHMATCH_MODES.FFA || mode === DEATHMATCH_MODES.CTF) {
     deathmatchConfig.mode = mode;
     deathmatchState.mode = mode;
     try { localStorage.setItem(STORAGE_KEY_MODE, mode); } catch (_) {}

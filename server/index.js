@@ -10,6 +10,7 @@ import { normalizeGameMode } from './gameModes.js';
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS_PER_MATCH = 6;
+const MAX_PLAYERS_CTF = 10;
 const DROPPABLE_RELAY_TYPES = new Set(['p_state', 'bots_state', 'b_state']);
 const SERVER_DROPPABLE_BUFFER_THRESHOLD = 2048;
 const HEARTBEAT_INTERVAL_MS = 15000;
@@ -154,13 +155,14 @@ class GameRoom {
     this.code = id;
     this.arenaId = normalizeServerArenaId(arenaId);
     this.gameMode = normalizeGameMode(options.gameMode || mode);
-    this.mode = (this.gameMode === 'ffa') ? 'FFA' : 'TEAMS';
+    this.mode = (this.gameMode === 'ffa') ? 'FFA' : (this.gameMode === 'ctf' ? 'CTF' : 'TEAMS');
     this.visibility = (options.visibility === 'private') ? 'private' : 'open';
     this.privateBotDifficulty = normalizeServerBotDifficulty(options.botDifficulty);
     this.botDifficulty = resolveEffectiveRoomBotDifficulty(this.visibility, options.botDifficulty);
     this.inProgress = !!options.inProgress;
     this.status = this.inProgress ? 'PLAYING' : 'LOBBY';
-    this.maxPlayers = Math.max(2, Math.min(MAX_PLAYERS_PER_MATCH, parseInt(options.maxPlayers, 10) || MAX_PLAYERS_PER_MATCH));
+    const modeCap = (this.gameMode === 'ctf') ? MAX_PLAYERS_CTF : MAX_PLAYERS_PER_MATCH;
+    this.maxPlayers = Math.max(2, Math.min(modeCap, parseInt(options.maxPlayers, 10) || modeCap));
     this.players = new Map(); // key = socketId, value = PlayerEntry
     this.hostId = null;
     this.created = Date.now();
@@ -197,15 +199,22 @@ class GameRoom {
 
   findBalancedSlot(mode = 'TEAMS') {
     if (mode === 'FFA') return this.findAvailableSlot();
+    const halfCap = Math.max(1, Math.floor(this.maxPlayers / 2));
     const occupied = new Set();
     let cyanCount = 0;
     let orangeCount = 0;
     for (const p of this.players.values()) {
       occupied.add(p.slotIndex);
-      if (p.team === 'ORANGE' || p.slotIndex >= 3) orangeCount++;
+      if (p.team === 'ORANGE' || p.slotIndex >= halfCap) orangeCount++;
       else cyanCount++;
     }
-    const preferredOrder = (cyanCount <= orangeCount) ? [0, 1, 2, 3, 4, 5] : [3, 4, 5, 0, 1, 2];
+    const cyanSlots = [];
+    const orangeSlots = [];
+    for (let s = 0; s < this.maxPlayers; s++) {
+      if (s < halfCap) cyanSlots.push(s);
+      else orangeSlots.push(s);
+    }
+    const preferredOrder = (cyanCount <= orangeCount) ? [...cyanSlots, ...orangeSlots] : [...orangeSlots, ...cyanSlots];
     for (const slot of preferredOrder) {
       if (!occupied.has(slot)) return slot;
     }
@@ -269,10 +278,11 @@ class GameRoom {
         return { totalBots: desiredTotal, botTeams };
       }
 
+      const halfCap = Math.max(1, Math.floor(this.maxPlayers / 2));
       let cyanCount = 0;
       let orangeCount = 0;
       for (const p of this.players.values()) {
-        if (p.team === 'ORANGE' || p.slotIndex >= 3) orangeCount++;
+        if (p.team === 'ORANGE' || p.slotIndex >= halfCap) orangeCount++;
         else cyanCount++;
       }
       const botTeams = [];
@@ -297,13 +307,14 @@ class GameRoom {
       return { totalBots, botTeams };
     }
 
+    const halfCap = Math.max(1, Math.floor(this.maxPlayers / 2));
     let cyanHumans = 0;
     let orangeHumans = 0;
     for (const p of this.players.values()) {
-      if (p.team === 'ORANGE' || p.slotIndex >= 3) orangeHumans++;
+      if (p.team === 'ORANGE' || p.slotIndex >= halfCap) orangeHumans++;
       else cyanHumans++;
     }
-    const perTeamTarget = Math.max(1, Math.floor(this.maxPlayers / 2));
+    const perTeamTarget = halfCap;
     const botsCyan = Math.max(0, perTeamTarget - cyanHumans);
     const botsOrange = Math.max(0, perTeamTarget - orangeHumans);
     const botTeams = [
@@ -493,9 +504,10 @@ wss.on('connection', (ws, req) => {
     if (isHost) {
       room.hostId = targetSocketId;
     }
+    const halfCap = Math.max(1, Math.floor(room.maxPlayers / 2));
     const team = (effectiveMode === 'FFA')
       ? `FFA_${slotIndex + 1}`
-      : (slotIndex < 3 ? 'CYAN' : 'ORANGE');
+      : (slotIndex < halfCap ? 'CYAN' : 'ORANGE');
 
     const validGender = normalizeServerGender(playerInfo.gender, playerInfo.customVisuals);
     const sanitizedVisuals = (playerInfo.customVisuals && typeof playerInfo.customVisuals === 'object')
@@ -572,7 +584,7 @@ wss.on('connection', (ws, req) => {
       room.broadcast({
         type: 'ROOM_STATUS',
         status: 'FULL',
-        message: 'Pelny sklad (6/6 graczy)! Mecz gotowy do walki.'
+        message: `Pelny sklad (${room.count}/${room.maxPlayers} graczy)! Mecz gotowy do walki.`
       });
     }
     return true;
@@ -638,8 +650,9 @@ wss.on('connection', (ws, req) => {
         const inProgress = !!msg.inProgress;
         const botDifficulty = resolveEffectiveRoomBotDifficulty(visibility, msg.botDifficulty);
 
-        const room = new GameRoom(code, arenaId, gameMode === 'ffa' ? 'FFA' : 'TEAMS', {
+        const room = new GameRoom(code, arenaId, gameMode === 'ffa' ? 'FFA' : (gameMode === 'ctf' ? 'CTF' : 'TEAMS'), {
           gameMode,
+          maxPlayers: (typeof msg.maxPlayers === 'number') ? msg.maxPlayers : undefined,
           visibility,
           botFillEnabled,
           targetBotCount,
@@ -766,7 +779,7 @@ wss.on('connection', (ws, req) => {
 
         const preferredArena = normalizeServerArenaId(msg.preferredArena || msg.arenaId || 'ARENA_2');
         const gameMode = normalizeGameMode(msg.gameMode || msg.mode);
-        const wireMode = (gameMode === 'ffa') ? 'FFA' : 'TEAMS';
+        const wireMode = (gameMode === 'ffa') ? 'FFA' : (gameMode === 'ctf' ? 'CTF' : 'TEAMS');
         const requestedRoomId = normalizeRoomCode(msg.roomId);
         const playerInfo = {
           playerName: sanitizePlayerName(msg.name),
@@ -991,6 +1004,8 @@ wss.on('connection', (ws, req) => {
       case 'arena_sync':
       case 'deathmatch_sync':
       case 'dm_sync':
+      case 'ctf_sync':
+      case 'ctf_drop':
       case 'acid_sync':
       case 'bots_state':
       case 'bot_shoot':

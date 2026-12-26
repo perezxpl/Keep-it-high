@@ -290,7 +290,10 @@ export function applyLandingFeedback(p, impactVy, options = {}) {
   }
 
   if (regenFuel && !p.rocketBoots?.dashing && p.jetFuel < p.jetMax) {
-    p.jetFuel = Math.min(p.jetMax, p.jetFuel + MOVEMENT_FEEL_CONFIG.LANDING_JET_FUEL_REGEN);
+    const fuelRegenRate = p.carryingFlagTeam
+      ? MOVEMENT_FEEL_CONFIG.LANDING_JET_FUEL_REGEN * 0.75
+      : MOVEMENT_FEEL_CONFIG.LANDING_JET_FUEL_REGEN;
+    p.jetFuel = Math.min(p.jetMax, p.jetFuel + fuelRegenRate);
   }
 
   p.jetpackUsedInAir = false;

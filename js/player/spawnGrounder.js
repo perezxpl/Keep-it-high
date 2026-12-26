@@ -6,6 +6,7 @@
 // =========================================================================
 
 import { resetPlayerFeedbackState } from './feedback.js';
+import { ctfState } from '../ctf/state.js';
 
 /**
  * Jedno zrodlo prawdy: twardy reset pozy, katow ciala, stanow ruchu/lotu/kucania,
@@ -663,11 +664,25 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
   const arena2MidX = (activeArena?.width || 4000) * 0.5;
   const arena2UsedIndices = new Set();
   const arena2UsedPositions = [];
+  const isCtfActive = Boolean(ctfState && ctfState.active);
+  const ctfMidX = isCtfActive ? ((ctfState.flags.blue.baseX + ctfState.flags.red.baseX) * 0.5) : arena2MidX;
 
   if (playerObj) {
     const isClient = typeof isClientFn === 'function' ? !!isClientFn(playerObj) : false;
+    const playerIsOrange = !isFFA && playerObj.team === 'ORANGE';
     let pIdx = isClient ? 1 : 0;
-    if (arenaKey === 'ARENA_1') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 0) : (isClient ? 1 : 0);
+    if (isCtfActive && spawns.length >= 2) {
+      const targetBaseX = playerIsOrange ? ctfState.flags.red.baseX : ctfState.flags.blue.baseX;
+      const targetBaseY = playerIsOrange ? ctfState.flags.red.baseY : ctfState.flags.blue.baseY;
+      let bestDist = Infinity;
+      for (let i = 0; i < spawns.length; i++) {
+        const d = Math.hypot((spawns[i].x || 0) - targetBaseX, (spawns[i].y || 0) - targetBaseY);
+        if (d < bestDist) {
+          bestDist = d;
+          pIdx = i;
+        }
+      }
+    } else if (arenaKey === 'ARENA_1') pIdx = (spawns.length >= 4) ? (isClient ? 2 : 0) : (isClient ? 1 : 0);
     else if (arenaKey === 'ARENA_5') pIdx = isClient ? 2 : 0;
     else if (arenaKey === 'ARENA_2' && spawns.length >= 2) {
       if (isClient) {
@@ -692,7 +707,7 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
       : spawns;
     groundEntityAtSafeSpawn(playerObj, {
       ...preferred,
-      facing: preferred.facing !== undefined ? preferred.facing : (isClient ? -1 : 1)
+      facing: preferred.facing !== undefined ? preferred.facing : (playerIsOrange ? -1 : (isClient ? -1 : 1))
     }, activeArena, platforms, customObstacles, groundY, fallbackOrder);
     playerObj.isIntro = false;
     if (arenaKey === 'ARENA_2') {
@@ -724,8 +739,15 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
         cand = { x: (s?.x ?? 1120) + shift, y: s?.y ?? 2028, facing: isCyan ? 1 : -1 };
       }
     } else if (arenaKey === 'ARENA_5') {
-      const base = spawns[(idx + 1) % Math.max(1, spawns.length)] || { x: 800, y: (arena5State.currentFloorY || BASE_FLOOR_Y) - (b.h || 70), facing: -1 };
-      cand = { x: base.x + ((idx % 2 === 0 ? -1 : 1) * ((idx + 1) * 28)), y: base.y, facing: (idx % 2 === 0) ? -1 : 1 };
+      if (isCtfActive) {
+        const ownBaseX = isCyan ? ctfState.flags.blue.baseX : ctfState.flags.red.baseX;
+        const floorY = (arena5State.currentFloorY || BASE_FLOOR_Y) - (b.h || 70);
+        const offset = (idx % 4) * 34 * (isCyan ? 1 : -1);
+        cand = { x: Math.max(120, Math.min(1480, ownBaseX + offset)), y: floorY, facing: isCyan ? 1 : -1 };
+      } else {
+        const base = spawns[(idx + 1) % Math.max(1, spawns.length)] || { x: 800, y: (arena5State.currentFloorY || BASE_FLOOR_Y) - (b.h || 70), facing: -1 };
+        cand = { x: base.x + ((idx % 2 === 0 ? -1 : 1) * ((idx + 1) * 28)), y: base.y, facing: (idx % 2 === 0) ? -1 : 1 };
+      }
     } else if (arenaKey === 'ARENA_3') {
       if (isFFA && spawns.length > 2) {
         const s = spawns[((idx + 1) % (spawns.length - 1)) + 1] || spawns[1];
@@ -739,8 +761,8 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
         const preferSide = isFFA ? null : (isCyan ? 'LEFT' : 'RIGHT');
         const chosenIdx = pickArena2SpreadSpawnIndex(spawns, arena2UsedIndices, arena2UsedPositions, {
           preferSide,
-          minDistTarget: ARENA2_MIN_START_DIST,
-          midX: arena2MidX
+          minDistTarget: isCtfActive ? 220 : ARENA2_MIN_START_DIST,
+          midX: ctfMidX
         });
         const s = (chosenIdx >= 0 ? spawns[chosenIdx] : null) || spawns[idx % spawns.length];
         if (chosenIdx >= 0) arena2UsedIndices.add(chosenIdx);

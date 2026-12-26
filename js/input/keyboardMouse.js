@@ -47,6 +47,7 @@ import {
   isFlareThrowType
 } from '../killstreaks/index.js';
 import { deathmatchState } from '../deathmatch/index.js';
+import { ctfState } from '../ctf/state.js';
 import { equipPocket1Slot, cyclePocket1, quickSwitchPocket1 } from '../loadout/index.js';
 import { pickupPromptState } from '../pickup/index.js';
 import { notifyKeyboardMouseActivity } from './gamepad.js';
@@ -301,7 +302,7 @@ export function initKeyboardMouseHandlers({
       const isGameKey = (
         e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD' ||
         e.code === 'KeyC' || e.code === 'KeyR' || e.code === 'KeyG' || e.code === 'KeyE' ||
-        e.code === 'KeyQ' || e.code === 'KeyZ' ||
+        e.code === 'KeyF' || e.code === 'KeyQ' || e.code === 'KeyZ' ||
         e.code === 'Space' ||
         (typeof e.code === 'string' && (e.code.startsWith('Arrow') || e.code.startsWith('Digit') || e.code.startsWith('Numpad')))
       );
@@ -444,6 +445,14 @@ export function initKeyboardMouseHandlers({
         reloadWeapon(player, player.currentWeapon);
       }
     }
+    if (e.code === 'KeyF' && !e.repeat) {
+      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead && ctfState.active && player.carryingFlagTeam) {
+        if (typeof window !== 'undefined' && typeof window.throwOrDropCarriedFlag === 'function') {
+          window.throwOrDropCarriedFlag(player, player.aimX, player.aimY);
+        }
+      }
+    }
+
     if (e.code === 'KeyQ') {
       if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
         quickSwitchPocket1(player);

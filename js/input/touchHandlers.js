@@ -60,6 +60,7 @@ import {
   isFlareThrowType
 } from '../killstreaks/index.js';
 import { deathmatchState } from '../deathmatch/index.js';
+import { ctfState } from '../ctf/state.js';
 import {
   handlePickupTouchStart,
   handlePickupTouchMove,
@@ -252,8 +253,19 @@ canvas.addEventListener('touchstart', (e) => {
     }
 
     // =======================================================================
-    // 0a. DOTKNIĘCIE WIDGETU SERII ZABÓJSTW (KILLSTREAKS), #3 DZIALKO VTOL ORAZ POSTAW SENTRY
+    // 0a. DOTKNIĘCIE PRZYCISKU CTF (RZUĆ FLAGĘ), WIDGETU KILLSTREAKS, VTOL I SENTRY
     // =======================================================================
+    const ctfBtn = ctfState.active ? ctfState.mobileDropBtn : null;
+    if (ctfBtn && ctfBtn.visible && !player.isDead && player.carryingFlagTeam) {
+      const cPad = 10;
+      if (t.clientX >= (ctfBtn.x - cPad) && t.clientX <= (ctfBtn.x + ctfBtn.w + cPad) &&
+        t.clientY >= (ctfBtn.y - cPad) && t.clientY <= (ctfBtn.y + ctfBtn.h + cPad)) {
+        if (typeof window !== 'undefined' && typeof window.throwOrDropCarriedFlag === 'function') {
+          window.throwOrDropCarriedFlag(player, player.aimX, player.aimY);
+        }
+        continue;
+      }
+    }
     const sb = killstreakState.sentryPlaceHudButtonBounds;
     const sPad = 10;
     if (sb && t.clientX >= (sb.x - sPad) && t.clientX <= (sb.x + sb.w + sPad) &&

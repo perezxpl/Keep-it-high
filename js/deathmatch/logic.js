@@ -16,7 +16,7 @@ import { addPlayerXP, recordMatchResult, recordKill, recordDeath, buildCurrentMa
 import { recordCostumeMatchWin, recordCostumeMeleeKill } from '../shop/challenges.js';
 import { registerKillstreakKill, resetKillstreak } from '../killstreaks/index.js';
 import { registerCalloutKill, onPlayerDeathCallout, clearPendingCallouts } from '../callouts/index.js';
-import { ARENA_2_CONFIG } from '../arenas/arena2/state.js';
+import { ctfState, CTF_SCORE_LIMIT } from '../ctf/state.js';
 import { balanceBotClasses } from '../bot.js';
 import { triggerCombatFeedBanner, triggerCombatFeedEvent, updateCombatFeed, resetCombatFeed, isHazardName } from '../ui/combatFeed.js';
 import { mpMatchConfig, getMpBotTeamsList } from '../networkMatch.js';
@@ -50,19 +50,26 @@ export function initDeathmatch(player, botOrBots, remotePlayer) {
   const isMulti = rPlayersResolved.length > 0 || (remotePlayer && remotePlayer.active);
 
   if (ws) {
-    deathmatchState.mode = (ws.mode === 'FFA') ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM;
+    const wsRawMode = String(ws.gameMode || ws.mode || '').trim().toUpperCase();
+    deathmatchState.mode = (wsRawMode === 'FFA')
+      ? DEATHMATCH_MODES.FFA
+      : ((wsRawMode === 'CTF') ? DEATHMATCH_MODES.CTF : DEATHMATCH_MODES.TDM);
     deathmatchState.playerTeam = (deathmatchState.mode === DEATHMATCH_MODES.FFA)
       ? 'FFA_PLAYER'
       : (ws.team || player?.team || TEAMS.CYAN);
   } else if (isMulti && mpMatchConfig) {
-    deathmatchState.mode = (mpMatchConfig.mode === 'FFA') ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM;
+    const mpRawMode = String(mpMatchConfig.mode || '').trim().toUpperCase();
+    deathmatchState.mode = (mpRawMode === 'FFA')
+      ? DEATHMATCH_MODES.FFA
+      : ((mpRawMode === 'CTF') ? DEATHMATCH_MODES.CTF : DEATHMATCH_MODES.TDM);
     deathmatchState.playerTeam = player?.team || (mpMatchConfig.hostTeam || TEAMS.CYAN);
   } else {
     deathmatchState.mode = deathmatchConfig.mode || DEATHMATCH_MODES.TDM;
     deathmatchState.playerTeam = deathmatchConfig.playerTeam || TEAMS.CYAN;
   }
-  deathmatchState.winCondition = deathmatchConfig.winCondition || 'BOTH';
-  deathmatchState.fragLimit = deathmatchConfig.fragLimit || 25;
+  const isCtf = (deathmatchState.mode === DEATHMATCH_MODES.CTF);
+  deathmatchState.winCondition = isCtf ? 'CTF' : (deathmatchConfig.winCondition || 'BOTH');
+  deathmatchState.fragLimit = isCtf ? CTF_SCORE_LIMIT : (deathmatchConfig.fragLimit || 25);
   deathmatchState.matchDuration = deathmatchConfig.duration || DEATHMATCH_DURATION;
   deathmatchState.timeRemaining = deathmatchState.matchDuration;
   deathmatchState.elapsedTime = 0;
@@ -189,8 +196,20 @@ export function initDeathmatch(player, botOrBots, remotePlayer) {
   deathmatchState.participants = pList;
   updateLeaderboard();
 
+  if (typeof window !== 'undefined') {
+    if (isCtf && typeof window.initCtfMatch === 'function') {
+      const aId = window.activeArenaId || 'ARENA_2';
+      const activeA = (typeof window.getActiveArena === 'function') ? window.getActiveArena() : null;
+      const plats = Array.isArray(window.ARENA_PLATFORMS) ? window.ARENA_PLATFORMS : [];
+      const gY = (typeof window.GROUND_Y === 'number') ? window.GROUND_Y : 1000;
+      window.initCtfMatch(aId, activeA, plats, gY);
+    } else if (!isCtf && typeof window.stopCtfMatch === 'function') {
+      window.stopCtfMatch();
+    }
+  }
+
   // Wizualny komunikat taktyczny przy starcie fazy odliczania
-  triggerCombatFeedBanner('SYSTEM', 'PRZYGOTOWAC SIE // ODLICZANIE 3S');
+  triggerCombatFeedBanner('SYSTEM', isCtf ? 'CAPTURE THE FLAG 5v5 // ODLICZANIE 3S' : 'PRZYGOTOWAC SIE // ODLICZANIE 3S');
 }
 
 /**
@@ -200,7 +219,10 @@ export function refreshDeathmatchParticipants(player, botOrBots, remotePlayer) {
   if (!deathmatchState.active) return;
   const ws = (typeof window !== 'undefined' && window.wsState?.connected) ? window.wsState : null;
   if (ws) {
-    deathmatchState.mode = (ws.mode === 'FFA') ? DEATHMATCH_MODES.FFA : DEATHMATCH_MODES.TDM;
+    const wsRawMode = String(ws.gameMode || ws.mode || '').trim().toUpperCase();
+    deathmatchState.mode = (wsRawMode === 'FFA')
+      ? DEATHMATCH_MODES.FFA
+      : ((wsRawMode === 'CTF') ? DEATHMATCH_MODES.CTF : DEATHMATCH_MODES.TDM);
     if (deathmatchState.mode !== DEATHMATCH_MODES.FFA && ws.team) {
       deathmatchState.playerTeam = ws.team;
     }
@@ -386,11 +408,14 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
           playSound('ui_countdown_go');
         } catch (_) {}
       }
-      const condText = (deathmatchState.winCondition === 'FRAGS')
-        ? `LIMIT: ${deathmatchState.fragLimit} FRAGOW`
-        : (deathmatchState.winCondition === 'TIME')
-          ? `LIMIT: ${Math.round(deathmatchState.matchDuration / 60)} MINUT`
-          : `CEL: ${deathmatchState.fragLimit} FRAGOW / ${Math.round(deathmatchState.matchDuration / 60)} MIN`;
+      const isCtfStart = (deathmatchState.mode === DEATHMATCH_MODES.CTF);
+      const condText = isCtfStart
+        ? `CEL: ${CTF_SCORE_LIMIT} PRZEJEC FLAGI`
+        : ((deathmatchState.winCondition === 'FRAGS')
+          ? `LIMIT: ${deathmatchState.fragLimit} FRAGOW`
+          : (deathmatchState.winCondition === 'TIME')
+            ? `LIMIT: ${Math.round(deathmatchState.matchDuration / 60)} MINUT`
+            : `CEL: ${deathmatchState.fragLimit} FRAGOW / ${Math.round(deathmatchState.matchDuration / 60)} MIN`);
       triggerCombatFeedBanner('SYSTEM', `MISJA ROZPOCZETA // ${condText}`);
     }
 
@@ -414,8 +439,9 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
     deathmatchState.elapsedTime = (deathmatchState.elapsedTime || 0) + stepTime;
   }
 
-  const winCond = deathmatchState.winCondition || 'BOTH';
-  const hasTimeLimit = (winCond === 'BOTH' || winCond === 'TIME');
+  const isCtfMode = (deathmatchState.mode === DEATHMATCH_MODES.CTF);
+  const winCond = isCtfMode ? 'CTF' : (deathmatchState.winCondition || 'BOTH');
+  const hasTimeLimit = !isCtfMode && (winCond === 'BOTH' || winCond === 'TIME');
 
   if (hasTimeLimit && !isDevTimerFrozen) {
     deathmatchState.timeRemaining = Math.max(0, deathmatchState.timeRemaining - stepTime);
@@ -479,14 +505,14 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
         const killerRef = c.killer || c.lastAttacker;
         const isHazardKiller = typeof killerRef === 'string' || (killerRef && (killerRef.isHazard || isHazardName(killerRef.name || killerRef)));
         const isSelfKill = !killerRef || (killerRef === c) || (killerRef && killerRef.isSelf === true) || isHazardKiller;
-        const isFriendlyFire = (deathmatchState.mode === DEATHMATCH_MODES.TDM) && killerRef && (killerRef.team === c.team);
+        const isFriendlyFire = (deathmatchState.mode === DEATHMATCH_MODES.TDM || deathmatchState.mode === DEATHMATCH_MODES.CTF) && killerRef && (killerRef.team === c.team);
 
         if (!isSelfKill && !isFriendlyFire) {
-          // FAKTYCZNE ZABÓJSTWO: zabójca otrzymuje 1 punkt, a jego drużyna +1
+          // FAKTYCZNE ZABÓJSTWO: zabójca otrzymuje 1 fraga; w TDM drużyna +1 (w CTF punkty dają wyłącznie przejęcia flagi)
           const killerData = deathmatchState.participants.find(p => p.ref === killerRef);
           if (killerData) {
             killerData.kills++;
-            if (deathmatchState.teamScores[killerData.team] !== undefined) {
+            if (!isCtfMode && deathmatchState.teamScores[killerData.team] !== undefined) {
               deathmatchState.teamScores[killerData.team]++;
             }
           }
@@ -592,9 +618,9 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
 
         updateLeaderboard();
 
-        // 2.5. Sprawdzenie warunku zwycięstwa przez limit fragów (Frag Limit)
+        // 2.5. Sprawdzenie warunku zwycięstwa przez limit fragów (Frag Limit — wyłączone w CTF)
         const fragLimit = deathmatchState.fragLimit || 25;
-        const checksFrags = (winCond === 'BOTH' || winCond === 'FRAGS');
+        const checksFrags = !isCtfMode && (winCond === 'BOTH' || winCond === 'FRAGS');
         if (checksFrags && fragLimit > 0) {
           if (deathmatchState.mode === DEATHMATCH_MODES.TDM) {
             const cyanKills = deathmatchState.teamScores[TEAMS.CYAN] || 0;
@@ -679,7 +705,8 @@ export function finishDeathmatch(reason = 'TIME_LIMIT') {
   updateLeaderboard();
 
   // Ustalenie zwycięzcy
-  if (!deathmatchState.winningTeam && deathmatchState.mode === DEATHMATCH_MODES.TDM) {
+  const isTeamMode = (deathmatchState.mode === DEATHMATCH_MODES.TDM || deathmatchState.mode === DEATHMATCH_MODES.CTF);
+  if (!deathmatchState.winningTeam && isTeamMode) {
     const cScore = deathmatchState.teamScores[TEAMS.CYAN] || 0;
     const oScore = deathmatchState.teamScores[TEAMS.ORANGE] || 0;
     if (cScore > oScore) deathmatchState.winningTeam = TEAMS.CYAN;
@@ -715,7 +742,7 @@ export function finishDeathmatch(reason = 'TIME_LIMIT') {
   addPlayerXP(rewardXp);
 
   // Zapis do statystyk (wygrana przy 1. miejscu lub triumfie drużyny — bramka MP + min. 1 inny zywy gracz)
-  const isTeamWinner = (deathmatchState.mode === DEATHMATCH_MODES.TDM) &&
+  const isTeamWinner = isTeamMode &&
     (deathmatchState.teamScores[deathmatchState.playerTeam] > deathmatchState.teamScores[deathmatchState.playerTeam === TEAMS.CYAN ? TEAMS.ORANGE : TEAMS.CYAN]);
   const isFfaWinner = (deathmatchState.mode === DEATHMATCH_MODES.FFA) && (place === 1);
   const liveCtx = buildCurrentMatchStatsContext();

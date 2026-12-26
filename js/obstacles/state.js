@@ -391,6 +391,11 @@ onArenaChange((newArena) => {
     activeArenaId = 'ARENA_2';
   }
   setActiveArenaId(activeArenaId);
+  if (typeof window !== 'undefined') {
+    window.activeArenaId = activeArenaId;
+    window.ARENA_PLATFORMS = ARENA_PLATFORMS;
+    window.getActiveArena = getActiveArena;
+  }
   if (typeof window !== 'undefined' && window.camera && !window.isMenuShowcase) {
     window.camera._initialized = false;
     window.camera.aimZoomFactor = 0;
@@ -557,6 +562,11 @@ export function switchArena(arenaId, playerObj, botObj) {
     activeArenaId = 'ARENA_2';
   }
   setActiveArenaId(activeArenaId);
+  if (typeof window !== 'undefined') {
+    window.activeArenaId = activeArenaId;
+    window.ARENA_PLATFORMS = ARENA_PLATFORMS;
+    window.getActiveArena = getActiveArena;
+  }
   if (typeof window !== 'undefined' && window.camera && !window.isMenuShowcase) {
     window.camera._initialized = false;
     window.camera.aimZoomFactor = 0;
@@ -705,8 +715,9 @@ export function switchArena(arenaId, playerObj, botObj) {
 
     const floorY = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : 1200;
     initDeathmatch(playerObj, activeBots, rPlayer);
-    balanceBotClasses(playerObj, activeBots, 'FFA');
-    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, floorY, isLocalClientPlayer, true);
+    const isCtf5 = (deathmatchState && deathmatchState.mode === 'CTF');
+    balanceBotClasses(playerObj, activeBots, isCtf5 ? 'CTF' : 'FFA');
+    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, floorY, isLocalClientPlayer, !isCtf5);
     if (playerObj) restorePlayerArmoryLoadout(playerObj);
   } else if (activeArenaId === 'ARENA_3') {
     resetDeathmatchState();

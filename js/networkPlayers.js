@@ -170,20 +170,28 @@ export function getOrCreateRemotePlayer(id, slotIndex = 1, name = null, team = n
     return existing;
   }
 
-  // Weryfikacja limitu maksymalnie 5 zdalnych graczy (lacznie 6 z lokalnym graczem)
+  // Weryfikacja limitu zdalnych graczy (5 w TDM/FFA, 9 w CTF 5v5)
   const currentActiveCount = getActiveRemotePlayers().length;
-  if (currentActiveCount >= MAX_REMOTE_PLAYERS) {
-    console.warn(`[MULTIPLAYER] Osiagnieto limit ${MAX_MATCH_PLAYERS} graczy na mecz. Ignorowanie gracza: ${id}`);
+  const isCtfCap = (typeof window !== 'undefined') && Boolean(
+    (window.wsState && window.wsState.maxPlayers > MAX_MATCH_PLAYERS) ||
+    window.wsState?.gameMode === 'ctf' ||
+    window.deathmatchState?.mode === 'CTF' ||
+    window.ctfState?.active
+  );
+  const maxRemoteAllowed = isCtfCap ? 9 : MAX_REMOTE_PLAYERS;
+  if (currentActiveCount >= maxRemoteAllowed) {
+    console.warn(`[MULTIPLAYER] Osiagnieto limit ${maxRemoteAllowed + 1} graczy na mecz. Ignorowanie gracza: ${id}`);
     return null;
   }
 
-  const assignedSlot = (typeof slotIndex === 'number' && slotIndex >= 0 && slotIndex <= 5) ? slotIndex : (currentActiveCount + 1);
-  const defaultTeam = (assignedSlot <= 2) ? 'CYAN' : 'ORANGE';
+  const assignedSlot = (typeof slotIndex === 'number' && slotIndex >= 0 && slotIndex <= maxRemoteAllowed) ? slotIndex : (currentActiveCount + 1);
+  const halfCap = isCtfCap ? 5 : 3;
+  const defaultTeam = (assignedSlot < halfCap) ? 'CYAN' : 'ORANGE';
   const effectiveTeam = team || defaultTeam;
   const effectiveName = name || `Gracz ${assignedSlot + 1}`;
 
   // Wspolrzedne poczatkowe na podstawie slotu
-  const startX = (effectiveTeam === 'CYAN') ? (400 + assignedSlot * 70) : (2500 + (assignedSlot - 3) * 70);
+  const startX = (effectiveTeam === 'CYAN') ? (400 + assignedSlot * 70) : (2500 + Math.max(0, assignedSlot - halfCap) * 70);
   const startFacing = (effectiveTeam === 'CYAN') ? 1 : -1;
   const initialYaw = (startFacing < 0) ? Math.PI : 0;
 

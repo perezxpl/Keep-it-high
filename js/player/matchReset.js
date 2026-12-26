@@ -39,6 +39,7 @@ import { resetPickups } from '../pickup/index.js';
 import { resetCalloutMatchState } from '../callouts/logic.js';
 import { initKillstreaks } from '../killstreaks/logic.js';
 import { deathmatchState, resetDeathmatchState } from '../deathmatch/state.js';
+import { resetCtfState } from '../ctf/state.js';
 import { isZombieModeActive, resetZombieState } from '../zombie/state.js';
 import { combatFeedState, resetCombatFeed } from '../ui/combatFeed.js';
 import { clearXpPopups } from '../ui/rankHud.js';
@@ -175,6 +176,7 @@ export function resetCombatantMatchState(entity, options = {}) {
   entity.meleeBloodTimer = 0;
 
   // 3. Statystyki biezacego meczu
+  entity.carryingFlagTeam = null;
   entity.kills = 0;
   entity.deaths = 0;
   entity.score = 0;
@@ -272,6 +274,7 @@ export function resetAllMatchState(context = {}) {
 
   if (resetDeathmatch) {
     resetDeathmatchState();
+    resetCtfState();
   } else if (deathmatchState && deathmatchState.active) {
     deathmatchState.teamScores.CYAN = 0;
     deathmatchState.teamScores.ORANGE = 0;
