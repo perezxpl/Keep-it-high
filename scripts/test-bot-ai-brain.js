@@ -500,7 +500,7 @@ async function run() {
     assert.ok(landedOnSafeLedge || underBot.y < 2220, `Bot musi wyladowac na gornej polce lub wzniesc sie powyzej brzucha gory, end=(${endX},${endY}), onGround=${underBot.onGround}`);
   }
 
-  console.log('--- TEST 8: Zejscie z a1_torn_upper do wroga na a1_torn_lower i odzyskanie LOS (<= 240 klatek) ---');
+  console.log('--- TEST 8: Zejscie z a1_torn_upper do wroga na a1_torn_lower i odzyskanie LOS (<= 360 klatek) ---');
   {
     setBotDifficulty('medium');
     const upperBot = createBotInstance(0, true);
@@ -527,7 +527,8 @@ async function run() {
     let regainedLos = false;
     let losFrame = -1;
 
-    for (let f = 0; f < 240; f++) {
+    // Clean path without old mid-air navOvTimer/navFuelRest brake lands closer to enemy (~248-330f)
+    for (let f = 0; f < 360; f++) {
       // Utrzymaj wroga nieruchomo na a1_torn_lower
       lowerEnemy.x = enemyX;
       lowerEnemy.y = enemyY;

@@ -600,7 +600,8 @@ export function recordBotBlackboxTick(bot, brain, bKeys, arenaId, frameCounter) 
 
   if ((holdL >= 75 || holdR >= 75) && spanX < 32 && spanY < 55 && losPct < 40) {
     detectedType = TYPE_WALL_PUSH;
-  } else if (edgeStall >= 75 || activeBans >= 2 || (!navActive && losPct < 50 && spanX < 100 && spanY < 100 && cnt >= 120)) {
+  } else if (losPct < 50 && spanX < 180 && spanY < 180 && netDisp < 120 &&
+             (edgeStall >= 75 || activeBans >= 2 || (!navActive && spanX < 100 && spanY < 100 && cnt >= 120))) {
     detectedType = TYPE_STALL_LOOP;
   } else if (cnt >= 120 && spanX < 140 && spanY < 140 && netDisp < 85 && losPct < 50 &&
              (pathLen >= 130 || s.sumDirFlips >= 4 || s.sumWpFlips >= 3 || s.sumStateFlips >= 3)) {

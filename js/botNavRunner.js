@@ -559,14 +559,9 @@ function computePath(graph, brain, botCenterX, botBottomY, goalX, goalY, goalNod
 }
 
 function deactivateNav(brain) {
-  brain.navActive = false;
-  brain.navMode = NAV_MODE.NONE;
-  brain.navWantsFly = false;
-  brain.navWantsJump = false;
-  brain.navWantsDrop = false;
-  brain.navWantsTurbo = false;
-  brain.navFlyVecX = 0;
-  brain.navFlyVecY = 0;
+  brain.navActive = false; brain.navMode = NAV_MODE.NONE;
+  brain.navWantsFly = false; brain.navWantsJump = false; brain.navWantsDrop = false; brain.navWantsTurbo = false;
+  brain.navFlyVecX = 0; brain.navFlyVecY = 0; brain.navOvTimer = 0; brain.navOvDir = 0;
   return clearStepResult(_stepResultScratch);
 }
 
@@ -673,7 +668,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
 
   if (!pathOk || brain.navPathLen <= 0) {
     if (deferredByBudget) {
-      brain.navActive = false; brain.navWantsFly = false; brain.navWantsJump = false; brain.navWantsDrop = false; brain.navWantsTurbo = false; brain.navFlyVecX = 0; brain.navFlyVecY = 0;
+      brain.navActive = false; brain.navWantsFly = false; brain.navWantsJump = false; brain.navWantsDrop = false; brain.navWantsTurbo = false; brain.navFlyVecX = 0; brain.navFlyVecY = 0; brain.navOvTimer = 0; brain.navOvDir = 0;
       return clearStepResult(_stepResultScratch);
     }
     if (mode !== NAV_MODE.FIRE_ESCAPE) {
@@ -701,7 +696,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
 
   const cursor = brain.navPathCursor < brain.navPathLen ? brain.navPathCursor : (brain.navPathLen - 1);
   const wpNode = brain.navPathNodes[cursor], prevNode = cursor > 0 ? brain.navPathNodes[cursor - 1] : wpNode;
-  if (mode === NAV_MODE.PATROL && nodePenalty[wpNode] > 0) { brain.navPatrolNode = -1; brain.navPathLen = 0; brain.navRepathTimer = 0; return deactivateNav(brain); }
+  if ((mode === NAV_MODE.PATROL && nodePenalty[wpNode] > 0) || (mode === NAV_MODE.PURSUIT && nodePenalty[wpNode] >= 1200)) { brain.navPatrolNode = -1; brain.navPathLen = 0; brain.navRepathTimer = 0; if (mode === NAV_MODE.PURSUIT) brain.navForcePatrolUntil = frameCounter + 120; return deactivateNav(brain); }
   const wpX = nodeX[wpNode], wpY = nodeY[wpNode], isPortal = nodeType[wpNode] === NAV_NODE_TYPE.AIR_PORTAL;
   const dx = wpX - botCenterX, dy = wpY - botBottomY, dist = Math.hypot(dx, dy);
 
@@ -743,7 +738,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       brain.navPatrolStallFrames = 0;
       brain.navPatrolBestDist = brain.navPatrolNode >= 0 ? Math.hypot(nodeX[brain.navPatrolNode] - botCenterX, nodeY[brain.navPatrolNode] - botBottomY) : Infinity;
     }
-    brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999; brain.navOvTimer = 0; brain.unstuckActionTimer = 0;
+    brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999; brain.navOvTimer = 0; brain.navOvDir = 0; brain.unstuckActionTimer = 0;
     brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
     brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0; brain.navWaypointStuckFrames = 0;
     brain.navAnchorX = botCenterX; brain.navAnchorY = botBottomY; brain.navAnchorFrames = 1;
@@ -761,7 +756,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   const curFuel = botTarget.jetFuel || 0;
   if ((brain.navFuelRestCooldown || 0) > 0) brain.navFuelRestCooldown--;
   if (!brain.navFuelRest) {
-    if (fuelRatio < 0.10 && intent.safeUnderFeet !== null && (brain.navFuelRestCooldown || 0) <= 0) {
+    if (fuelRatio < 0.10 && !isAirborne && intent.safeUnderFeet !== null && (brain.navFuelRestCooldown || 0) <= 0) {
       brain.navFuelRest = true; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestStartFuel = curFuel;
     }
   } else if ((!isAirborne && fuelRatio >= 0.36) || intent.safeUnderFeet === null) {
@@ -785,7 +780,8 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   let flyVecY = 0;
 
   if (edgeType !== NAV_EDGE_TYPE.DROP || isAirborne || intent.onOneWay) { brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999; }
-  if (edgeType !== NAV_EDGE_TYPE.FLY && (brain.navOvTimer || 0) > 0) brain.navOvTimer--;
+  if (edgeType === NAV_EDGE_TYPE.WALK || edgeType === NAV_EDGE_TYPE.DROP) { brain.navOvTimer = 0; brain.navOvDir = 0; }
+  else if (edgeType !== NAV_EDGE_TYPE.FLY && (brain.navOvTimer || 0) > 0) brain.navOvTimer--;
   if (edgeType === NAV_EDGE_TYPE.DROP) {
     wantsDrop = true; targetY = (brain.navPathLen === 1 ? intent.goalY : wpY) - botH + 30;
     if (!isAirborne && !intent.onOneWay && nodeType[prevNode] !== NAV_NODE_TYPE.ONE_WAY && (Math.abs(dx) <= 48 || isSolidFloorBlockingDown(graph._geom, botCenterX, botBottomY, graph.halfW, wpX, wpY))) {
@@ -793,7 +789,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       if (Math.abs(eX - botCenterX) > 4) { targetX = eX; brain.navRepathTimer = 0; }
     }
   } else if (edgeType === NAV_EDGE_TYPE.JUMP) {
-    const ovJ = (dy < -30 && !brain.navFuelRest) ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, wpY - botH, wpX, brain) : null;
+    const ovJ = (wpY < botTarget.y - 24 && !brain.navFuelRest) ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, wpY - botH, wpX, brain) : null;
     if (ovJ && ovJ.blocked) { targetX = ovJ.exitX; targetY = botTarget.y; }
     else {
       wantsJump = !isAirborne && dy <= 24 && (Math.abs(dx) < 260 || dy < -28);
@@ -807,19 +803,19 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       targetX = Math.abs(eX - botCenterX) > 4 ? eX : (wpX < botCenterX ? floorBlock.minX - graph.halfW - 24 : floorBlock.maxX + graph.halfW + 24);
       targetY = wpY - botH + 30;
     } else {
-      const ovGoalY = (wpY - botH < botTarget.y - 24) ? (wpY - botH) : (isAirborne ? botTarget.y - 80 : wpY - botH);
-      const ov = mode !== NAV_MODE.FIRE_ESCAPE ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, ovGoalY, wpX, brain) : null;
+      const needsAscendOv = (wpY < botTarget.y - 24);
+      const ov = (mode !== NAV_MODE.FIRE_ESCAPE && needsAscendOv) ? probeGeomOverhead(graph._geom, botCenterX, botTarget.y, graph.halfW, wpY - botH, wpX, brain) : null;
       if (ov && ov.blocked) {
         brain.navOvTimer = 36; brain.navOvDir = ov.dir; brain.navOvExitX = ov.exitX;
         brain.navOvMinX = ov.minX; brain.navOvMaxX = ov.maxX; brain.navOvTopY = ov.topY;
         targetX = ov.exitX; targetY = botTarget.y; wantsJump = false; wantsFly = isAirborne; wantsTurbo = false;
         flyVecX = ov.exitX - botCenterX; flyVecY = 1;
-      } else if (mode !== NAV_MODE.FIRE_ESCAPE && (brain.navOvTimer || 0) > 0 && isAirborne && botBottomY > brain.navOvTopY + 8 && wpY < botBottomY - 24 && (brain.navOvDir < 0 ? wpX > brain.navOvMinX - 8 : wpX < brain.navOvMaxX + 8)) {
+      } else if (mode !== NAV_MODE.FIRE_ESCAPE && needsAscendOv && (brain.navOvTimer || 0) > 0 && isAirborne && botBottomY > brain.navOvTopY + 8 && (brain.navOvDir < 0 ? wpX > brain.navOvMinX - 8 : wpX < brain.navOvMaxX + 8)) {
         brain.navOvTimer--;
         targetX = brain.navOvExitX; wantsJump = false; wantsFly = true; wantsTurbo = false;
         flyVecX = (brain.navOvExitX - botCenterX) * 0.35; flyVecY = -180;
       } else {
-        if ((brain.navOvTimer || 0) > 0) brain.navOvTimer--;
+        brain.navOvTimer = 0; brain.navOvDir = 0;
         wantsJump = !isAirborne; wantsFly = isAirborne;
         const isTurbo = !!botTarget.isTurboFlying;
         wantsTurbo = isAirborne && (dist > 150 || dy < -140 || mode === NAV_MODE.FIRE_ESCAPE) && fuelRatio >= (isTurbo ? 0.12 : 0.24);
@@ -844,12 +840,7 @@ export function applyNavControlToKeys(botTarget, bKeys, brain, navStep) {
   const botCenterX = botTarget.x + (botTarget.w || 24) * 0.5;
   const dx = navStep.targetX - botCenterX;
 
-  if (brain.navFuelRest && botTarget.onGround) {
-    bKeys.left = false;
-    bKeys.right = false;
-    bKeys.up = false;
-    return;
-  }
+  if (brain.navFuelRest) { bKeys.left = false; bKeys.right = false; bKeys.up = false; return; }
 
   if (Math.abs(dx) <= (navStep.wantsDrop ? 10 : 22)) {
     bKeys.left = false;

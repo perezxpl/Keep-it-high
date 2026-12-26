@@ -1140,6 +1140,125 @@ async function run() {
     }
   }
 
+  console.log('\n=== SUITE 10: navOvTimer Lifecycle, TUNNEL_DC, JUMP 60->59 & Fuel Rest Calmness ===');
+  {
+    const {
+      NAV_MODE,
+      updateBotNavRunner,
+      invalidateArenaNavGraphCache,
+      resetBotNavState
+    } = await import('../js/botNavRunner.js');
+    const { checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+    const { ensureBotBrainState } = await import('../js/botSensors.js');
+    const { resetBotMobilityState } = await import('../js/botMobility.js');
+    const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
+    const { deathmatchState, DEATHMATCH_PHASES, setDeathmatchMode, DEATHMATCH_MODES } = await import('../js/deathmatch/state.js');
+    const { camera } = await import('../js/camera.js');
+    const a2Snap = createArenaSnapshot('ARENA_2');
+
+    // 10a. navOvTimer clears immediately on deactivateNav and on WALK transition (no #15 leak)
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const br = {}; resetBotNavState(br);
+      const stub = { x: 2315, y: 1623, w: 26, h: 72, onGround: true, isJumping: false, jetFuel: 144, jetMax: 144 };
+      br.navOvTimer = 32; br.navOvDir = 1;
+      updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: 1 }, {
+        mode: NAV_MODE.PURSUIT, goalX: 2552, goalY: 1720, botIndex: 0, frameCounter: 1,
+        hasJetpack: true, safeUnderFeet: 0, hasLos: false, inMeleeOrDodge: false
+      });
+      assert.strictEqual(br.navOvTimer, 0, `10a: WALK edge must immediately clear stale navOvTimer (got ${br.navOvTimer})`);
+      assert.strictEqual(br.navOvDir, 0, `10a: WALK edge must clear navOvDir (got ${br.navOvDir})`);
+      br.navOvTimer = 28; br.navOvDir = -1;
+      updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: 2 }, {
+        mode: NAV_MODE.NONE, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 2,
+        hasJetpack: true, safeUnderFeet: 0, hasLos: false, inMeleeOrDodge: false
+      });
+      assert.strictEqual(br.navOvTimer, 0, '10a: deactivateNav must clear navOvTimer');
+      assert.strictEqual(br.navOvDir, 0, '10a: deactivateNav must clear navOvDir');
+      console.log('[S10 10a OV_TIMER_CLEAR] OK');
+    }
+
+    // 10b. TUNNEL_DC (2930, 1477) -> (2500, 1500): no ovTimer=100% loop, exits 150x150px box in < 180 frames
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      setDeathmatchMode(DEATHMATCH_MODES.TDM);
+      deathmatchState.active = true; deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE; deathmatchState.countdownTimer = 0;
+      camera.x = 0; camera.y = 0; camera.zoom = 1; camera.viewWidth = 4000; camera.viewHeight = 2400;
+      const b = createBotInstance(0, true); applyBotClassAndConfig(b, 'STRIKER', 'ORANGE');
+      b.x = 2930; b.y = 1477; b.prevX = b.x; b.prevY = b.y; b.oldX = b.x; b.oldY = b.y;
+      b.vx = 0; b.vy = 0; b.airVx = 0; b.isDead = false; b.isAcidDying = false; b.active = true; b.frozen = false;
+      b.hp = 100; b.maxHp = 100; b.facing = -1; b.onGround = false; b.isJumping = true; b.jetFuel = 144; b.jetMax = 144;
+      b.weaponAmmoState = {}; b._brain = null; resetBotMobilityState(b, ensureBotBrainState(b));
+      const t = createBotInstance(1, true); applyBotClassAndConfig(t, 'STRIKER', 'CYAN');
+      t.x = 2500; t.y = 1500; t.onGround = true; t.hp = 100; t.isDead = false; t.active = true;
+      const br = ensureBotBrainState(b);
+      let escFrame = -1, ovFrames = 0;
+      for (let f = 0; f < 180; f++) {
+        t.x = 2500; t.y = 1500; t.vx = 0; t.vy = 0; t.hp = 100; t.isDead = false; t.active = true; t.onGround = true;
+        updateBotBrain(null, t, 2400, () => {}, b, [t, b]);
+        checkPlayerPlatformLanding(b, 2400);
+        if ((br.navOvTimer || 0) > 0) ovFrames++;
+        if (escFrame === -1 && Math.max(Math.abs(b.x - 2930), Math.abs(b.y - 1477)) > 75) escFrame = f;
+      }
+      console.log(`[S10 10b TUNNEL_DC] escFrame=${escFrame} ovFrames=${ovFrames}/180 end=(${Math.round(b.x)},${Math.round(b.y)})`);
+      assert.ok(escFrame !== -1 && escFrame < 180, `10b: TUNNEL_DC bot must exit 150x150px box in < 180 frames (got ${escFrame})`);
+      assert.ok(ovFrames < 90, `10b: TUNNEL_DC bot must not lock in ovTimer loop (ovFrames=${ovFrames})`);
+    }
+
+    // 10c. (865, 1541) on JUMP (60->59): must trigger bKeys.up and cross gap over PIPE_09_H2 -> PIPE_09_H1
+    {
+      const { activeProjectiles } = await import('../js/projectiles/state.js');
+      const { activeSurfaceFires } = await import('../js/weapons/flamethrower/state.js');
+      activeProjectiles.length = 0; activeSurfaceFires.length = 0;
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      setDeathmatchMode(DEATHMATCH_MODES.TDM);
+      deathmatchState.active = true; deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE; deathmatchState.countdownTimer = 0;
+      camera.x = 0; camera.y = 0; camera.zoom = 1; camera.viewWidth = 4000; camera.viewHeight = 2400;
+      const b = createBotInstance(0, true); applyBotClassAndConfig(b, 'STRIKER', 'ORANGE');
+      b.x = 865; b.y = 1541; b.prevX = b.x; b.prevY = b.y; b.oldX = b.x; b.oldY = b.y;
+      b.vx = 0; b.vy = 0; b.airVx = 0; b.isDead = false; b.isAcidDying = false; b.active = true; b.frozen = false;
+      b.hp = 100; b.maxHp = 100; b.facing = -1; b.onGround = true; b.currentGroundY = 1613; b.currentPlatform = null;
+      b.isJumping = false; b.jetFuel = 144; b.jetMax = 144; b.weaponAmmoState = {}; b._brain = null;
+      const br = ensureBotBrainState(b); resetBotMobilityState(b, br);
+      br.navPatrolNode = 59;
+      checkPlayerPlatformLanding(b, 2400);
+      let jumpedOnEdge = false, crossedGap = false;
+      const g = buildArenaNavGraph(a2Snap);
+      for (let f = 0; f < 65; f++) {
+        // Keep patrol pinned to node 59 so graph-version init doesn't pick a random rightward patrol
+        if (f === 0) {
+          br.navLastGraphVersion = -1;
+        }
+        updateBotBrain(null, null, 2400, () => {}, b, [b]);
+        if (f === 0) {
+          br.navPatrolNode = 59;
+          br.navPatrolBestDist = Math.hypot(g.nodeX[59] - (b.x + 13), g.nodeY[59] - (b.y + 72));
+          br.navPathLen = 0;
+          br.navRepathTimer = 0;
+        }
+        checkPlayerPlatformLanding(b, 2400);
+        if (br.navEdgeType === 2 && (b.botKeys.up || (!b.onGround && b.vy < -2))) jumpedOnEdge = true;
+        if (b.x <= 630 && b.y < 1650) { crossedGap = true; break; }
+      }
+      console.log(`[S10 10c JUMP_60_59] jumpedOnEdge=${jumpedOnEdge} crossedGap=${crossedGap} end=(${Math.round(b.x)},${Math.round(b.y)}) pat=${br.navPatrolNode} et=${br.navEdgeType} vy=${b.vy.toFixed(1)}`);
+      assert.ok(jumpedOnEdge, '10c: bot on JUMP (60->59) must trigger jump under PIPE_02_H2');
+      assert.ok(crossedGap, `10c: bot must cross gap onto PIPE_09_H1 (end x=${Math.round(b.x)}, y=${Math.round(b.y)})`);
+    }
+
+    // 10d. navFuelRest must not trigger while airborne (mid-air at (3502, 2240), fuel=8%)
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const br = {}; resetBotNavState(br);
+      const stub = { x: 3502, y: 2240, w: 26, h: 72, onGround: false, isJumping: true, jetFuel: 0.08 * 144, jetMax: 144 };
+      updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: 1 }, {
+        mode: NAV_MODE.PURSUIT, goalX: 3947, goalY: 2327, botIndex: 0, frameCounter: 1,
+        hasJetpack: true, safeUnderFeet: 2327, hasLos: false, inMeleeOrDodge: false
+      });
+      assert.strictEqual(br.navFuelRest, false, '10d: navFuelRest must not trigger while airborne');
+      console.log('[S10 10d FUEL_REST_NO_AIR] OK');
+    }
+  }
+
   console.log('\nALL NAVGRAPH TESTS PASSED.');
 }
 

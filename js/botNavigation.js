@@ -407,7 +407,7 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
       handleBotMacroStallRecovery(botTarget, bKeys, targetX, targetY, currentArenaId, brain);
     }
 
-    if (brain.macroDetourTimer > 0 && brain.macroDetourDir !== 0 && !(brain.navActive && (brain.navDropExitDir !== 0 || (brain.navOvTimer || 0) > 0))) {
+    if (brain.macroDetourTimer > 0 && brain.macroDetourDir !== 0 && !(brain.navActive && (brain.navDropExitDir !== 0 || (brain.navWantsFly && (brain.navOvTimer || 0) > 0)))) {
       bKeys.left = brain.macroDetourDir < 0;
       bKeys.right = brain.macroDetourDir > 0;
       if (brain.overheadBlocked || brain.targetAboveBlocked) bKeys.up = false;
@@ -483,8 +483,12 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
 
   // SYTUACJA A: BOT ZNAJDUJE SIE POD FIGURA LUB SUFITEM (np. ARENA_5 Tetris / tunele ARENA_3)
   if (info.isUnderOverhead) {
-    if (brain && brain.navActive && (brain.navEdgeType === 0 || brain.navEdgeType === 1) && botTarget.onGround && info.clearance >= 4) {
-      bKeys.up = false; if (info.clearance < 16) { bKeys.down = true; botTarget.crouchTimer = 12; } return false;
+    if (brain && brain.navActive && botTarget.onGround && (
+      ((brain.navEdgeType === 0 || brain.navEdgeType === 1) && info.clearance >= 4) ||
+      (brain.navEdgeType === 2 && info.clearance >= 48)
+    )) {
+      if (brain.navEdgeType !== 2) { bKeys.up = false; if (info.clearance < 16) { bKeys.down = true; botTarget.crouchTimer = 12; } }
+      return false;
     }
     const hasPolys = hasActiveClosedPolygons();
     const isA1 = (currentArenaId === 'arena-1' || currentArenaId === 'ARENA_1' || currentArenaId === 'HALLELUJAH' || currentArenaId === 'HALLELUJAH_MOUNTAINS');
@@ -589,7 +593,7 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   // SYTUACJA B: DETEKTOR ZACIECIA NA OTWARTEJ PRZESTRZENI (GLAZ / PROG / SCIANA KOMINA)
   botTarget._overheadEscapeDir = 0;
 
-  const navOwnsExit = !!(brain && brain.navActive && (brain.navDropExitDir !== 0 || (brain.navOvTimer || 0) > 0));
+  const navOwnsExit = !!(brain && brain.navActive && (brain.navDropExitDir !== 0 || (brain.navWantsFly && (brain.navOvTimer || 0) > 0)));
   if (navOwnsExit) return false;
 
   if (brain && brain.unstuckActionTimer > 0 && brain.unstuckDir !== 0) {

@@ -143,6 +143,8 @@ export function ensureBotBrainState(botTarget) {
     muzzleObstacleDist: Infinity,
     canLobGrenadeOverCover: false,
     flankDir: 1,
+    flankHoldTimer: 0,
+    flankCooldown: 0,
 
     hazardActive: false,
     hazardType: null,
@@ -1248,7 +1250,7 @@ export function evaluateBotLineOfSight(botTarget, targetX, targetY, arenaId, gro
     const rightClear = hasPolys ? !traceArena1Ray(ox + 105, oy, targetX, targetY) : hasClearLineOfSight(ox + 105, oy, targetX, targetY, groundY);
     if (leftClear && !rightClear) brain.flankDir = -1;
     else if (rightClear && !leftClear) brain.flankDir = 1;
-    else brain.flankDir = dx >= 0 ? 1 : -1;
+    else if ((brain.flankHoldTimer || 0) <= 0) brain.flankDir = dx >= 0 ? 1 : -1;
   }
 
   return hasLos;

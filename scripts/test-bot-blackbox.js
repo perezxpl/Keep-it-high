@@ -170,11 +170,35 @@ function run() {
     assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(report), 'Report must not contain emojis');
   }
 
+  // Test 6: STALL_LOOP false positive guard (activeBans=3 with high NetDisp or high LOS -> 0 STALL_LOOP)
+  resetBotBlackbox();
+  setBotBlackboxEnabled(true);
+  {
+    const escaper = makeBot({ botIndex: 1, name: 'ESCAPER', x: 500, y: 800 });
+    const escBrain = makeBrain({ hasLos: false, navActive: true, navEdgeStallFrames: 80 });
+    escBrain.navBanUntil[0] = 500; escBrain.navBanUntil[1] = 500; escBrain.navBanUntil[2] = 500;
+    const escKeys = makeKeys({ right: true });
+
+    const fighter = makeBot({ botIndex: 2, name: 'FIGHTER', x: 1800, y: 800 });
+    const figBrain = makeBrain({ state: 'ENGAGE', hasLos: true, navActive: true, navEdgeStallFrames: 90 });
+    figBrain.navBanUntil[0] = 500; figBrain.navBanUntil[1] = 500; figBrain.navBanUntil[2] = 500;
+    const figKeys = makeKeys();
+
+    for (let f = 1; f <= 150; f++) {
+      escaper.x = 500 + (f / 150) * 420;
+      escaper.vx = 2.8;
+      recordBotBlackboxTick(escaper, escBrain, escKeys, 'arena-2', f);
+      recordBotBlackboxTick(fighter, figBrain, figKeys, 'arena-2', f);
+    }
+    const stats = getBotBlackboxStats();
+    assert.equal(stats.stallLoop, 0, 'Escaping bot (NetDisp>300px) and fighting bot (LOS=100%) must yield 0 STALL_LOOP incidents');
+  }
+
   // Reset to clean OFF state
   resetBotBlackbox();
   setBotBlackboxEnabled(false);
 
-  console.log('test-bot-blackbox.js: ALL 5 TESTS PASSED');
+  console.log('test-bot-blackbox.js: ALL 6 TESTS PASSED');
 }
 
 run();
