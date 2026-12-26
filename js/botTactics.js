@@ -1188,5 +1188,6 @@ export function fillNavLiveHazardContext(outCtx) {
   outCtx.activeFlameStreams = activeFlameStreams;
   outCtx.activeProjectiles = activeProjectiles;
   outCtx.solidRects = customObstacles;
+  outCtx.barrels = hazardsState ? hazardsState.barrels : null;
   return outCtx;
 }

@@ -7,6 +7,7 @@
 
 import { getCachedArenaNavGraph, NAV_MODE } from '../botNavRunner.js';
 import { NAV_EDGE_TYPE, NAV_EDGE_TYPE_NAMES } from '../botNavGraph.js';
+import { getBotNavHeatmapBuffers } from '../botNavHeatmap.js';
 
 const STORAGE_KEY = 'madops_dev_bot_nav_overlay';
 
@@ -236,6 +237,25 @@ export function drawBotNavDebugOverlay(ctx, bots, camera) {
   ctx.font = 'bold 11px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+
+  const hm = hasGraph ? getBotNavHeatmapBuffers() : null;
+  if (hm && hm.hasAnyHeat && hm.nodeCount === nodeCount) {
+    const c0 = hm.costT0, c1 = hm.costT1, cf = hm.costFFA;
+    ctx.fillStyle = 'rgba(255, 80, 30, 1)';
+    for (let n = 0; n < nodeCount; n++) {
+      let h = c0[n];
+      if (c1[n] > h) h = c1[n];
+      if (cf[n] > h) h = cf[n];
+      if (h <= 0.1) continue;
+      const nx = nodeX[n], ny = nodeY[n];
+      if (!isFiniteNum(nx) || !isFiniteNum(ny)) continue;
+      ctx.globalAlpha = h > 1 ? 0.36 : (0.08 + h * 0.28);
+      ctx.beginPath();
+      ctx.arc(nx, ny, (14 + h * 26) * lineScale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+  }
 
   for (let i = 0; i < bots.length; i++) {
     const b = bots[i];

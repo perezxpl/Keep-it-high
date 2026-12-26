@@ -905,7 +905,7 @@ export function findNearestNavNode(graph, x, y, options = null) {
 }
 
 const _findNearOpts = { avoidHazards: true };
-export function findNavPath(graph, startX, startY, goalX, goalY, outNodeIndices, maxOutLen, options = null) {
+export function findNavPath(graph, startX, startY, goalX, goalY, outNodeIndices, maxOutLen, options = null, penaltyArr = null, penaltyWeight = 0) {
   const search = graph ? graph._search : null;
   if (!graph || !search || graph.nodeCount === 0 || !outNodeIndices || maxOutLen <= 0) {
     if (search) {
@@ -940,6 +940,7 @@ export function findNavPath(graph, startX, startY, goalX, goalY, outNodeIndices,
   const gScore = search.gScore, fScore = search.fScore, cameFrom = search.cameFrom, cameEdgeType = search.cameEdgeType;
   const visitedStamp = search.visitedStamp, closedStamp = search.closedStamp;
   const edgeOffset = graph.edgeOffset, edgeTo = graph.edgeTo, edgeType = graph.edgeType, edgeCost = graph.edgeCost;
+  const useHeat = (penaltyArr !== null && penaltyWeight > 0 && penaltyArr.length >= graph.nodeCount);
   const gx = nodeX[goalNode], gy = nodeY[goalNode];
   visitedStamp[startNode] = stamp; gScore[startNode] = 0;
   fScore[startNode] = Math.hypot(gx - nodeX[startNode], gy - nodeY[startNode]);
@@ -968,6 +969,7 @@ export function findNavPath(graph, startX, startY, goalX, goalY, outNodeIndices,
       let stepCost = edgeCost[eIdx];
       if (eType === NAV_EDGE_TYPE.FLY && flyCostScale !== 1.0) stepCost *= flyCostScale;
       if (avoidHazards && nodePenalty[v] > 0) stepCost += nodePenalty[v] * 4;
+      if (useHeat) stepCost += penaltyArr[v] * penaltyWeight;
       const tentativeG = baseG + stepCost;
       if (visitedStamp[v] !== stamp || tentativeG < gScore[v]) {
         visitedStamp[v] = stamp; cameFrom[v] = u; cameEdgeType[v] = eType; gScore[v] = tentativeG;

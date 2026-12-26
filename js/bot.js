@@ -63,8 +63,15 @@ import {
   updateBotNavRunner,
   applyNavControlToKeys,
   resetBotNavState,
-  enforceNavWorldBorderGuard
+  enforceNavWorldBorderGuard,
+  getCachedArenaNavGraph
 } from './botNavRunner.js';
+import {
+  tickBotNavHeatmap,
+  resetBotNavHeatmap,
+  resolveHeatmapTeamIndex,
+  getBotHeatmapQuery
+} from './botNavHeatmap.js';
 import { START_X } from './config.js';
 import { shootWeapon, updateWeaponState } from './weapons.js';
 import { WEAPONS, getWeaponAmmo, cancelReload } from './weapons/transform.js';
@@ -617,11 +624,12 @@ let _navFrameCounter = 0;
 let _tickSeenMask = 0;
 let _sensorBudgetFrame = -9999;
 let _sensorBudgetUsed = 0;
+let _hmResetInCountdown = false;
 const _navCtxScratch = {
   arenaId: '', frameCounter: 0, worldMinX: 0, worldWidth: 4000, worldMinY: 0, worldHeight: 2400,
   killY: 2700, acidY: undefined, botWidth: 26, botHeight: 72,
   platforms: null, solidRects: null, polygons: null,
-  activeSurfaceFires: null, activeFuelGlobs: null, activeFlameStreams: null, activeProjectiles: null, activeRockets: null
+  activeSurfaceFires: null, activeFuelGlobs: null, activeFlameStreams: null, activeProjectiles: null, activeRockets: null, barrels: null
 };
 const _navIntentScratch = { mode: 0, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: null, onOneWay: false, hasLos: false, inMeleeOrDodge: false };
 
@@ -676,6 +684,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
 
   bKeys.crouch = false;
   if (!window?.isMenuShowcase && deathmatchState && deathmatchState.active && deathmatchState.matchPhase === 'COUNTDOWN') {
+    if (!_hmResetInCountdown) { _hmResetInCountdown = true; resetBotNavHeatmap(currentArenaId); }
     bKeys.left = false;
     bKeys.right = false;
     bKeys.up = false;
@@ -695,6 +704,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
     return;
   }
+  _hmResetInCountdown = false;
 
   const diffCfg = getBotDifficultyConfig(botTarget);
   const targetEnemy = acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants, { arenaId: currentArenaId, groundY, brain, diffCfg });
@@ -1141,6 +1151,11 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   _navCtxScratch.botWidth = botTarget.w || 26; _navCtxScratch.botHeight = _bH;
   _navCtxScratch.platforms = ARENA_PLATFORMS; _navCtxScratch.polygons = null; _navCtxScratch.activeRockets = null;
   fillNavLiveHazardContext(_navCtxScratch);
+  const hmGraph = getCachedArenaNavGraph();
+  const isHmTeam = !(deathmatchState && deathmatchState.mode === 'FFA');
+  if (hmGraph) tickBotNavHeatmap(hmGraph, allCombatants || meleeTargets, isHmTeam, _navFrameCounter, humanPlayer, _navCtxScratch);
+  const hmHpRatio = botTarget.maxHp > 0 ? (botTarget.hp / botTarget.maxHp) : ((botTarget.hp || 0) / 100);
+  getBotHeatmapQuery(resolveHeatmapTeamIndex(botTarget.team, isHmTeam), isHmTeam, brain.state, hmHpRatio, botTarget.combatRole, brain);
   const navStep = updateBotNavRunner(botTarget, brain, _navCtxScratch, _navIntentScratch);
   if (!brain.navActive) { brain.navOvTimer = 0; brain.navOvDir = 0; }
   if (brain.navIdleGoalAborted) {

@@ -527,10 +527,11 @@ function computePath(graph, brain, botCenterX, botBottomY, goalX, goalY, goalNod
   _pathOptsScratch.startNode = -1; _pathOptsScratch.goalNode = goalNode; _pathOptsScratch.outMeta = _pathMetaScratch;
   _pathOptsScratch.banFrom = hasBans ? brain.navBanFrom : null; _pathOptsScratch.banTo = hasBans ? brain.navBanTo : null;
   _pathOptsScratch.banUntil = hasBans ? brain.navBanUntil : null; _pathOptsScratch.banTick = frameCounter | 0; _pathOptsScratch.banCount = hasBans ? NAV_BAN_CAP : 0;
-  let len = findNavPath(graph, botCenterX, botBottomY, goalX, goalY, brain.navPathNodes, NAV_PATH_CAPACITY, _pathOptsScratch);
+  const heatBuf = brain._navHeatBuf || null, heatW = heatBuf ? (brain._navHeatWeight || 0) : 0;
+  let len = findNavPath(graph, botCenterX, botBottomY, goalX, goalY, brain.navPathNodes, NAV_PATH_CAPACITY, _pathOptsScratch, heatBuf, heatW);
   if ((len <= 0 || !_pathMetaScratch.found) && hasBans && brain.navMode !== NAV_MODE.PATROL) {
     _pathOptsScratch.banCount = 0;
-    len = findNavPath(graph, botCenterX, botBottomY, goalX, goalY, brain.navPathNodes, NAV_PATH_CAPACITY, _pathOptsScratch);
+    len = findNavPath(graph, botCenterX, botBottomY, goalX, goalY, brain.navPathNodes, NAV_PATH_CAPACITY, _pathOptsScratch, heatBuf, heatW);
   }
   if (len <= 0 || !_pathMetaScratch.found) { brain.navPathLen = 0; brain.navPathCursor = 0; return false; }
   if (brain.navMode === NAV_MODE.PATROL && _pathMetaScratch.usedHazardFallback) { brain.navPathLen = 0; brain.navPathCursor = 0; return false; }
