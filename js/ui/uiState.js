@@ -223,7 +223,7 @@ export const BRIEFING_ARENAS = [
     name: 'GÓRY ALLELUJA',
     tag: 'WYSOKIE SZCZYTY',
     desc: 'Wiszące góry ponad chmurami, skośne liany i przelot Rozerwanej Góry',
-    img: './assets/arena1_preview.svg?v=v561_arena1_stage1'
+    img: './assets/arena1_preview.webp?v=v671_webp_previews'
   },
   {
     id: 'ARENA_2',
@@ -241,7 +241,7 @@ export const BRIEFING_ARENAS = [
     name: 'TAJEMNICZA DŻUNGLA',
     tag: 'ARENA TAKTYCZNA',
     desc: 'Dżungla nocą, mosty i platformy w koronach drzew',
-    img: './assets/arena3_preview.svg?v=v221_nocturnal_jungle_preview'
+    img: './assets/arena3_preview.webp?v=v671_webp_previews'
   },
   {
     id: 'ARENA_5',
@@ -250,7 +250,7 @@ export const BRIEFING_ARENAS = [
     name: 'PREFABRYKATOR ORBITALNY',
     tag: 'WIEŻA',
     desc: 'Rosnąca wieża kontenerów i detonacje linii',
-    img: './assets/arena5_preview.svg?v=v1_prefab_tower'
+    img: './assets/arena5_preview.webp?v=v671_webp_previews'
   }
 ];
 

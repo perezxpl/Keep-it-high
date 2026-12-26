@@ -12,7 +12,7 @@ export const ACTIVE_LOBBY_ARENAS = [
     sector: 'SEKTOR 01',
     name: 'GORY ALLELUJA',
     shortDesc: 'Wiszace szczyty ponad chmurami i skosne liany',
-    img: './assets/arena1_preview.svg?v=v561_arena1_stage1'
+    img: './assets/arena1_preview.webp?v=v671_webp_previews'
   },
   {
     id: 'ARENA_2',
@@ -28,7 +28,7 @@ export const ACTIVE_LOBBY_ARENAS = [
     sector: 'SEKTOR 03',
     name: 'TAJEMNICZA DZUNGLA',
     shortDesc: 'Mosty linowe, klify i nocna dzungla',
-    img: './assets/arena3_preview.svg?v=v221_nocturnal_jungle_preview'
+    img: './assets/arena3_preview.webp?v=v671_webp_previews'
   },
   {
     id: 'ARENA_5',
@@ -36,7 +36,7 @@ export const ACTIVE_LOBBY_ARENAS = [
     sector: 'SEKTOR 05',
     name: 'PREFABRYKATOR ORBITALNY',
     shortDesc: 'Rosnaca wieza kontenerow i utylizator',
-    img: './assets/arena5_preview.svg?v=v1_prefab_tower'
+    img: './assets/arena5_preview.webp?v=v671_webp_previews'
   }
 ];
 
