@@ -800,6 +800,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   // Rozsynchronizowane ciezkie zapytania (raycast LOS + skan zagrozen/beczek/zrzutow co 5 klatek per bot + limit 1 skanu na klatke przy starcie)
   const botIdxPhase = Math.abs(botTarget.botIndex || 0) % 5;
   const urgentHazard = (
+    brain.hazardActive ||
     brain.hazardType === 'FIRE' ||
     (brain.fireEvadeHoldTimer || 0) > 0 ||
     (botTarget.burnTimer || 0) > 0 ||
@@ -1259,9 +1260,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
 
-  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.targetAboveBlocked && !brain.edgeCliffAhead && !brain.navFuelRest && !((brain.lowHeadCrouchTimer || 0) > 0) && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch && !(brain.state === 'PATROL' && brain.hazardActive)) {
-    if (!botTarget.isJumping) {
-      if (isEnforcer && botTarget.enforcerBlastCooldown <= 0 && botTarget.onGround) {
+  if (targetY < botTarget.y - 48 && !isUnderFigure && !brain.overheadBlocked && !brain.targetAboveBlocked && !brain.edgeCliffAhead && !brain.navFuelRest && !(brain.navActive && brain.navWantsDrop) && !((brain.lowHeadCrouchTimer || 0) > 0) && brain.climbPhase !== 'EXIT_SHADOW' && !survivalCrouch && !(brain.state === 'PATROL' && brain.hazardActive)) {
+    if (botTarget.onGround && !botTarget.isJumping) {
+      if (isEnforcer && botTarget.enforcerBlastCooldown <= 0) {
         const blastDirX = Math.abs(diffX) > 25 ? (Math.sign(diffX) * 0.9) : (botTarget.facing || 1) * 0.3;
         triggerEnforcerBlastJump(botTarget, blastDirX, spawnGrass);
         botTarget.enforcerBlastCooldown = diffCfg.enforcerClimbCooldown;

@@ -1312,6 +1312,101 @@ async function run() {
     }
   }
 
+  console.log('\n=== SUITE 11: Arena 2 Vertical Yo-Yo Regressions (Node 176, EVADE_HAZARD Wall-Pin, Shaft Guard, Mid-Air Jump) ===');
+  {
+    const { createBotInstance, applyBotClassAndConfig, updateBotBrain } = await import('../js/bot.js');
+    const { ensureBotBrainState } = await import('../js/botSensors.js');
+    const { evaluateBotUnstuck } = await import('../js/botNavigation.js');
+    const { updateBotVerticalEscape } = await import('../js/botVerticalNav.js');
+    const { invalidateArenaNavGraphCache, resetBotNavState, updateBotNavRunner, NAV_MODE } = await import('../js/botNavRunner.js');
+    const { checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+    const { deathmatchState, deathmatchConfig, setDeathmatchMode, DEATHMATCH_MODES, DEATHMATCH_PHASES } = await import('../js/deathmatch/state.js');
+    const { activeProjectiles } = await import('../js/projectiles/state.js');
+    const { camera } = await import('../js/world.js');
+    const a2Snap = createArenaSnapshot('ARENA_2');
+
+    // 11a. DROP (176->55) between TUNNEL_DC_V1_RIGHT and PIPE_08_H1 must NOT be hijacked by verticalEscapeActive
+    {
+      activeProjectiles.length = 0;
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const b = createBotInstance(0, true); applyBotClassAndConfig(b, 'STRIKER', 'CYAN');
+      b.x = 2926; b.y = 1720; b.w = 26; b.h = 72; b.vy = 6.0; b.onGround = false; b.isJumping = true; b.isDead = false; b.jetFuel = 144; b.jetMax = 144;
+      const br = ensureBotBrainState(b); resetBotNavState(br);
+      br.navActive = true; br.navEdgeType = NAV_EDGE_TYPE.DROP; br.navWantsDrop = true; br.navWantsFly = false;
+      br.verticalFlankMode = 'DROP_DOWN'; br.state = 'PATROL'; br.hasLos = false;
+      const k = { left: false, right: true, up: false, down: false };
+      const res = updateBotVerticalEscape(b, k, 2984, 1950, 'ARENA_2', br);
+      assert.strictEqual(res.active, false, '11a: updateBotVerticalEscape must not hijack active DROP (176->55)');
+      assert.strictEqual(br.verticalEscapeActive, false, '11a: verticalEscapeActive must remain false during DROP (176->55)');
+      br.verticalEscapeActive = true; br.verticalEscapePhase = 'CLIMB';
+      updateBotVerticalEscape(b, k, 2984, 1950, 'ARENA_2', br);
+      assert.strictEqual(br.verticalEscapeActive, false, '11a: active verticalEscape must cancel when NavGraph switches to DROP');
+      console.log('[S11 11a DROP_176_55_NO_HIJACK] OK');
+    }
+
+    // 11b. Vertical yo-yo inside narrow X column triggers navShaftFrames ban even when wpY >= bot.y - 200
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const b = createBotInstance(0, true);
+      b.x = 1920; b.y = 1400; b.w = 26; b.h = 72; b.onGround = false; b.isJumping = true; b.jetFuel = 144; b.jetMax = 144;
+      const br = ensureBotBrainState(b); resetBotNavState(br);
+      let banned = false;
+      for (let f = 1; f <= 200; f++) {
+        b.x = 1920 + ((f % 4) * 8);
+        b.y = (f % 40 < 20) ? 1120 : 1490;
+        updateBotNavRunner(b, br, { ...a2Snap, frameCounter: f }, {
+          mode: NAV_MODE.PURSUIT, goalX: 987, goalY: 241, botIndex: 0, frameCounter: f,
+          hasJetpack: true, safeUnderFeet: 1584, hasLos: false, inMeleeOrDodge: false
+        });
+        for (let i = 0; i < br.navBanUntil.length; i++) {
+          if (br.navBanUntil[i] > f) { banned = true; break; }
+        }
+        if (banned) break;
+      }
+      assert.ok(banned, '11b: vertical yo-yo inside narrow X column must ban stuck edge via navShaftFrames');
+      console.log('[S11 11b SHAFT_YOYO_BAN] OK');
+    }
+
+    // 11c. EVADE_HAZARD (GRENADE) holding R=100% into wall while bouncing vertically must flip via horizStallFrames
+    {
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const b = createBotInstance(0, true);
+      b.x = 2836; b.y = 2063; b.w = 26; b.h = 72; b.onGround = false; b.isJumping = true; b.isDead = false; b.jetFuel = 144; b.jetMax = 144;
+      const br = ensureBotBrainState(b); resetBotNavState(br);
+      br.state = 'EVADE_HAZARD'; br.hazardActive = true; br.hazardType = 'GRENADE'; br.navActive = false; br.hasLos = false;
+      const k = { left: false, right: true, up: false, down: false };
+      let flipped = false;
+      for (let f = 0; f < 60; f++) {
+        b.y = (f % 16 < 8) ? 1660 : 2100;
+        k.left = false; k.right = true;
+        evaluateBotUnstuck(b, k, 3100, b.y, 'ARENA_2', 2400, null, br);
+        if (br.unstuckActionTimer > 0 && br.unstuckDir < 0 && k.left && !k.right) { flipped = true; break; }
+      }
+      assert.ok(flipped, '11c: EVADE_HAZARD wall-push with vertical yo-yo must flip away from blocked wall');
+      console.log('[S11 11c EVADE_HAZARD_WALL_FLIP] OK');
+    }
+
+    // 11d. Bot in mid-air with onGround=false and isJumping=false must NOT fire free initiatePlayerJump (-9.4 vy)
+    {
+      activeProjectiles.length = 0;
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      setDeathmatchMode(DEATHMATCH_MODES.TDM);
+      deathmatchState.active = true; deathmatchState.matchPhase = DEATHMATCH_PHASES.ACTIVE; deathmatchState.countdownTimer = 0;
+      camera.x = 0; camera.y = 0; camera.zoom = 1; camera.viewWidth = 4000; camera.viewHeight = 2400;
+      const b = createBotInstance(0, true); applyBotClassAndConfig(b, 'STRIKER', 'CYAN');
+      b.x = 1850; b.y = 1190; b.prevX = b.x; b.prevY = b.y; b.vy = 2.0; b.onGround = false; b.isJumping = false; b.isDead = false; b.active = true;
+      b.jetFuel = 0; b.jetMax = 144; b.hp = 100; b.maxHp = 100;
+      const t = createBotInstance(1, true); applyBotClassAndConfig(t, 'STRIKER', 'ORANGE');
+      t.x = 1850; t.y = 900; t.onGround = true; t.hp = 100; t.isDead = false; t.active = true;
+      const br = ensureBotBrainState(b); resetBotNavState(br);
+      br.hasValidLkp = true; br.lastKnownX = 1850; br.lastKnownY = 900; br.lastKnownTimer = 200;
+      updateBotBrain(null, t, 2400, () => {}, b, [t, b]);
+      checkPlayerPlatformLanding(b, 2400);
+      assert.ok(b.vy > 0, `11d: airborne bot (onGround=false, isJumping=false, fuel=0) must not free-jump mid-air (vy=${b.vy.toFixed(2)})`);
+      console.log(`[S11 11d NO_MIDAIR_FREE_JUMP] vy=${b.vy.toFixed(2)} OK`);
+    }
+  }
+
   console.log('\nALL NAVGRAPH TESTS PASSED.');
 }
 

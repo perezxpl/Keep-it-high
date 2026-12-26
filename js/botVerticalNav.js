@@ -966,6 +966,15 @@ export function updateBotVerticalEscape(botTarget, bKeys, targetX, targetY, curr
     return outTarget;
   }
 
+  const navWantsDrop = !!(brain.navActive && (brain.navWantsDrop || brain.navEdgeType === 1));
+  const navWantsWalk = !!(brain.navActive && brain.navEdgeType === 0 && !brain.navWantsFly);
+  if (brain.verticalEscapeActive && (navWantsDrop || (brain.verticalEscapePhase === 'CLEAR_LIP' && navWantsWalk && botTarget.y <= brain.verticalEscapeWallTopY + 12))) {
+    brain.verticalEscapeActive = false;
+    brain.verticalEscapePhase = 'NONE';
+    brain.verticalEscapeCooldown = 25;
+    return outTarget;
+  }
+
   const effectiveId = resolveArenaId(currentArenaId);
   const arenaW = getArenaHorizontalWidth(effectiveId);
   const bW = botTarget.w || 24;
@@ -976,6 +985,8 @@ export function updateBotVerticalEscape(botTarget, bKeys, targetX, targetY, curr
   if (!brain.verticalEscapeActive) {
     if ((brain.verticalEscapeCooldown || 0) > 0 || !hasBotJetpack(botTarget) || fuelRatio < 0.25) return outTarget;
     if (brain.state === 'ENGAGE' && brain.hasLos) return outTarget;
+    if (navWantsDrop || brain.overheadBlocked || (!botTarget.onGround && (botTarget.vy || 0) > 1.0 && brain.navActive && !brain.navWantsFly)) return outTarget;
+    if (brain.verticalFlankMode === 'DROP_DOWN' && (brain.stuckWindowFrames || 0) < 20) return outTarget;
 
     const left = probeTallWallAhead(botTarget, -1, 240, effectiveId, _leftWallScratch);
     const right = probeTallWallAhead(botTarget, 1, 240, effectiveId, _rightWallScratch);
@@ -985,7 +996,7 @@ export function updateBotVerticalEscape(botTarget, bKeys, targetX, targetY, curr
 
     let chosenWallDir = 0;
     let wall = null;
-    if (inShaftPocket) {
+    if (inShaftPocket && (!brain.navActive || botTarget.onGround || (brain.stuckWindowFrames || 0) >= 14)) {
       if (!left.isWorldBorder && (right.isWorldBorder || left.wallTopY >= right.wallTopY)) {
         chosenWallDir = -1;
         wall = left;
@@ -1073,6 +1084,12 @@ export function updateBotVerticalEscape(botTarget, bKeys, targetX, targetY, curr
   }
 
   if (brain.verticalEscapePhase === 'CLIMB') {
+    if (brain.overheadBlocked && (botTarget.y - brain.overheadCeilingY) < 42) {
+      brain.verticalEscapeActive = false;
+      brain.verticalEscapePhase = 'NONE';
+      brain.verticalEscapeCooldown = 25;
+      return outTarget;
+    }
     if (botTarget.y <= brain.verticalEscapeTargetY + 12) {
       brain.verticalEscapePhase = 'CLEAR_LIP';
     } else {

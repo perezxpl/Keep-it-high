@@ -209,7 +209,7 @@ export function ensureBotNavState(brain) {
     brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
     brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
     brain.navAnchorX = 0; brain.navAnchorY = 0; brain.navAnchorFrames = 0; brain.navTrapCount = 0; brain.navForcePatrolUntil = 0;
-    brain.navShaftAnchorX = 0; brain.navShaftFrames = 0;
+    brain.navShaftAnchorX = 0; brain.navShaftFrames = 0; brain.navShaftMinY = 0; brain.navShaftMaxY = 0;
   }
   return brain;
 }
@@ -228,7 +228,7 @@ export function resetBotNavState(brain) {
   brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
   brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
   brain.navAnchorX = 0; brain.navAnchorY = 0; brain.navAnchorFrames = 0; brain.navTrapCount = 0; brain.navForcePatrolUntil = 0;
-  brain.navShaftAnchorX = 0; brain.navShaftFrames = 0;
+  brain.navShaftAnchorX = 0; brain.navShaftFrames = 0; brain.navShaftMinY = 0; brain.navShaftMaxY = 0;
 }
 function banNavEdge(brain, fromNode, toNode, frameCounter) {
   const c = brain.navBanCursor % NAV_BAN_CAP;
@@ -754,15 +754,21 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       brain.navFuelRest = false; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestCooldown = 90; brain.navRepathTimer = 0;
     }
   }
-  const inShaftClimb = (!intent.hasLos && !brain.navFuelRest && edgeType === NAV_EDGE_TYPE.FLY && wpY < botTarget.y - 200);
-  if (!inShaftClimb || brain.navShaftFrames === 0 || Math.abs(botCenterX - brain.navShaftAnchorX) > 110) {
-    brain.navShaftAnchorX = botCenterX; brain.navShaftFrames = inShaftClimb ? 1 : 0;
-  } else if (++brain.navShaftFrames >= 270) {
-    banNavEdge(brain, prevNode, wpNode, frameCounter);
-    brain.navForcePatrolUntil = frameCounter + 210;
-    brain.navPatrolNode = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, wpNode, 420);
-    brain.navPatrolStallFrames = 0; brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0;
-    brain.navShaftAnchorX = botCenterX; brain.navShaftFrames = 0;
+  const inShaftClimb = (!intent.hasLos && !brain.navFuelRest && mode !== NAV_MODE.FIRE_ESCAPE && (edgeType === NAV_EDGE_TYPE.FLY || edgeType === NAV_EDGE_TYPE.DROP || (brain.overheadBlocked && isAirborne) || (isAirborne && wpY < botTarget.y - 120)));
+  if (!inShaftClimb || brain.navShaftFrames === 0 || Math.abs(botCenterX - brain.navShaftAnchorX) > 125) {
+    brain.navShaftAnchorX = botCenterX; brain.navShaftFrames = inShaftClimb ? 1 : 0; brain.navShaftMinY = botBottomY; brain.navShaftMaxY = botBottomY;
+  } else {
+    if (botBottomY < brain.navShaftMinY) brain.navShaftMinY = botBottomY;
+    if (botBottomY > brain.navShaftMaxY) brain.navShaftMaxY = botBottomY;
+    const isTallYoYo = (brain.navShaftMaxY - brain.navShaftMinY) >= 160;
+    const shaftLimit = (edgeType === NAV_EDGE_TYPE.FLY && wpY < botTarget.y - 200) ? 270 : (isTallYoYo ? 180 : 300);
+    if (++brain.navShaftFrames >= shaftLimit) {
+      banNavEdge(brain, prevNode, wpNode, frameCounter);
+      brain.navForcePatrolUntil = frameCounter + 210; brain.verticalEscapeActive = false; brain.verticalEscapePhase = 'NONE';
+      brain.navPatrolNode = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, wpNode, 420);
+      brain.navPatrolStallFrames = 0; brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0; brain.navOvTimer = 0; brain.navOvDir = 0;
+      brain.navShaftAnchorX = botCenterX; brain.navShaftFrames = 0; brain.navShaftMinY = botBottomY; brain.navShaftMaxY = botBottomY;
+    }
   }
 
   let targetX = wpX;

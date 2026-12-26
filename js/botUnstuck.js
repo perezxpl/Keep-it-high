@@ -164,6 +164,37 @@ export function evaluateBotUnstuckCore(
 
     if (isFireEvade) return false;
 
+    // Horizontal wall-pin / vertical yo-yo guard (catches R=100%/L=100% wall push even when Y bounces 260-460px)
+    const hMoveDir = bKeys.right ? 1 : (bKeys.left ? -1 : 0);
+    const inNonFireHazard = (brain.state === 'EVADE_HAZARD' && brain.hazardType !== 'FIRE');
+    if (hMoveDir !== 0 && (!brain.hasLos || inNonFireHazard) && !botTarget.isCrouching) {
+      if (brain.horizStallDir !== hMoveDir || Math.abs(botTarget.x - (brain.horizStallX ?? botTarget.x)) >= 24) {
+        brain.horizStallX = botTarget.x;
+        brain.horizStallDir = hMoveDir;
+        brain.horizStallFrames = 0;
+      } else if (++brain.horizStallFrames >= (inNonFireHazard ? 48 : 96)) {
+        const atB = (botTarget.x < 110 && hMoveDir < 0) || (botTarget.x > arenaW - 110 && hMoveDir > 0);
+        const flipH = (nearWorldBorder && !atB) ? (botTarget.x < 110 ? 1 : -1) : -hMoveDir;
+        brain.horizStallFrames = 0;
+        brain.horizStallX = botTarget.x;
+        brain.horizStallDir = flipH;
+        brain.unstuckDir = flipH;
+        brain.unstuckActionTimer = 42;
+        brain.verticalEscapeActive = false;
+        brain.verticalEscapePhase = 'NONE';
+        if (brain.navActive) brain.navRepathTimer = 0;
+        bKeys.left = flipH < 0;
+        bKeys.right = flipH > 0;
+        if (brain.overheadBlocked) bKeys.up = false;
+        applyFacingHysteresis(botTarget, flipH, brain, false);
+        return false;
+      }
+    } else {
+      brain.horizStallFrames = 0;
+      brain.horizStallDir = 0;
+      brain.horizStallX = botTarget.x;
+    }
+
     // Makro-postep: takze w PATROL i przy bliskim celu w X za sufitem (promien < 85 px przez >= 105 kl.)
     const exemptFromMacro = (
       (brain.state === 'ENGAGE' && brain.hasLos) ||
