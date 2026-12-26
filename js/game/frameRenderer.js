@@ -48,14 +48,40 @@ import { editorState } from '../dev/obstacleEditor.js';
 import { weaponEditorState } from '../dev/weaponEditor.js';
 import { beginSection, endSection, drawMobilePerfHUD } from '../dev/mobilePerfMonitor.js';
 import { mouseState } from '../input/index.js';
+import {
+  getCrosshairSettings,
+  updateCrosshairDynamicSpread,
+  renderCrosshairGraphic
+} from './crosshair.js';
 
 const _crosshairAimHit = { blocked: false, x: 0, y: 0, dist: 0, nx: 0, ny: 0, dangerClose: false, originX: 0, originY: 0 };
 const _crosshairAimOpts = { clearanceRadius: 0, rpgSelfBlastRadius: 0, groundY: 1200 };
+const _crosshairPosOut = { x: 0, y: 0, dangerClose: false };
 const _nameplateOptsScratch = { localPlayer: null, camera: null, isMobile: false, isFFA: false };
 const _drawActorsScratch = [];
 const _drawBurnScratch = [];
 const _drawKsCombatantsScratch = [];
 let _cachedDevMenuEl = null;
+
+/**
+ * Wyznacza pozycje ekranowa/swiata celownika:
+ * - PC (myszka): ZAWSZE dokladne wspolrzedne kursora bez raycastu i bez clampingu o sciany!
+ * - Mobile (dotyk): dotychczasowy wskaznik kierunku/trajektorii (computeCrosshairAimHit).
+ */
+export function resolveCrosshairPosition(isTouch, targetPlayer, opts, aimHitOut, computeAimHitFn, outPos) {
+  const out = outPos || _crosshairPosOut;
+  if (!isTouch) {
+    out.x = targetPlayer ? targetPlayer.aimX : 0;
+    out.y = targetPlayer ? targetPlayer.aimY : 0;
+    out.dangerClose = false;
+    return out;
+  }
+  computeAimHitFn(targetPlayer, targetPlayer.aimX, targetPlayer.aimY, opts, aimHitOut);
+  out.x = aimHitOut.x;
+  out.y = aimHitOut.y;
+  out.dangerClose = !!aimHitOut.dangerClose;
+  return out;
+}
 
 function drawCrosshair(targetCtx, x, y, customCol) {
   if (typeof x !== 'number' || isNaN(x)) return;
@@ -78,32 +104,11 @@ function drawCrosshair(targetCtx, x, y, customCol) {
     }
   }
 
-  const col = customCol || '#ef4444';
-
-  const kick = player.weaponKickback || 0;
-  const rise = player.muzzleRise || 0;
-  const spreadGap = Math.min(18, 4 + kick * 1.5 + rise * 16);
-
-  targetCtx.save();
-  targetCtx.strokeStyle = col;
-  targetCtx.lineWidth = 1.5;
-
-  targetCtx.beginPath();
-  targetCtx.arc(x, y, 7 + spreadGap * 0.35, 0, Math.PI * 2);
-  targetCtx.stroke();
-
-  targetCtx.beginPath();
-  targetCtx.moveTo(x - spreadGap - 7, y); targetCtx.lineTo(x - spreadGap, y);
-  targetCtx.moveTo(x + spreadGap, y); targetCtx.lineTo(x + spreadGap + 7, y);
-  targetCtx.moveTo(x, y - spreadGap - 7); targetCtx.lineTo(x, y - spreadGap);
-  targetCtx.moveTo(x, y + spreadGap); targetCtx.lineTo(x, y + spreadGap + 7);
-  targetCtx.stroke();
-
-  targetCtx.fillStyle = col;
-  targetCtx.beginPath();
-  targetCtx.arc(x, y, 2, 0, Math.PI * 2);
-  targetCtx.fill();
-  targetCtx.restore();
+  const settings = getCrosshairSettings();
+  const spreadPx = settings.dynamicSpread
+    ? updateCrosshairDynamicSpread(player, player.currentWeapon, 1)
+    : 0;
+  renderCrosshairGraphic(targetCtx, x, y, settings, spreadPx, 0, customCol || null);
 }
 
 export function createFrameRenderer({ GAME_STATE, mpModal }) {
@@ -357,8 +362,8 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
         _crosshairAimOpts.clearanceRadius = isRpg ? 7.5 : 0;
         _crosshairAimOpts.rpgSelfBlastRadius = isRpg ? 145 : 0;
         _crosshairAimOpts.groundY = effectiveDrawGroundY;
-        computeCrosshairAimHit(player, player.aimX, player.aimY, _crosshairAimOpts, _crosshairAimHit);
-        drawCrosshair(ctx, _crosshairAimHit.x, _crosshairAimHit.y, _crosshairAimHit.dangerClose ? '#f97316' : null);
+        resolveCrosshairPosition(isTouchDevice, player, _crosshairAimOpts, _crosshairAimHit, computeCrosshairAimHit, _crosshairPosOut);
+        drawCrosshair(ctx, _crosshairPosOut.x, _crosshairPosOut.y, _crosshairPosOut.dangerClose ? '#f97316' : null);
       }
     }
     // Beczki i kaluze renderujemy PRZED przednim planem (fg), aby tunele je naturalnie zaslanialy

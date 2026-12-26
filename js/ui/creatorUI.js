@@ -53,6 +53,12 @@ import {
   renderCreatorJetpackTiles,
   syncAllCreatorSelectionsUI
 } from './creatorTiles.js';
+import {
+  initCrosshairCreatorTab,
+  syncCrosshairCreatorTabUI,
+  startCrosshairPreviewIfActive,
+  stopCrosshairPreview
+} from './crosshairCreatorTab.js';
 
 function buildCustomVisualsPayload(app, genderId = 'male') {
   const isFemale = toGenderId(genderId) === 'female';
@@ -420,6 +426,8 @@ export function renderCurrentCreatorTabTiles(ui) {
   } else if (tabId === 'jetpack') {
     syncCreatorJetpackSelectionUI(ui);
     renderCreatorJetpackTiles(ui);
+  } else if (tabId === 'crosshair') {
+    syncCrosshairCreatorTabUI();
   }
 }
 
@@ -438,6 +446,11 @@ export function switchCreatorTab(ui, tabId = 'hair') {
     pane.classList.toggle('active', isTarget);
   });
   renderCurrentCreatorTabTiles(ui);
+  if (tabId === 'crosshair') {
+    startCrosshairPreviewIfActive();
+  } else {
+    stopCrosshairPreview();
+  }
 }
 
 export function startCreatorPreview(ui) {
@@ -524,6 +537,9 @@ export function startCreatorPreview(ui) {
   updateBeardTabVisibility(ui, ui.activeCreatorGender);
   syncAllCreatorSelectionsUI(ui);
   renderCurrentCreatorTabTiles(ui);
+  if (ui.activeCreatorTab === 'crosshair') {
+    startCrosshairPreviewIfActive();
+  }
 
   const tick = () => {
     if (!ui.creatorRafId) return;
@@ -536,6 +552,7 @@ export function startCreatorPreview(ui) {
 }
 
 export function stopCreatorPreview(ui) {
+  stopCrosshairPreview();
   if (ui && ui.creatorRafId) {
     cancelAnimationFrame(ui.creatorRafId);
     ui.creatorRafId = null;
@@ -787,6 +804,8 @@ export function bindCreatorDOM(ui) {
     editorDoneBtn.addEventListener('mouseenter', () => playUiHover());
     editorDoneBtn.addEventListener('click', confirmCreatorHandler);
   }
+
+  initCrosshairCreatorTab();
 
   document.querySelectorAll('.creator-tab-btn').forEach((btn) => {
     btn.addEventListener('mouseenter', () => playUiHover());
