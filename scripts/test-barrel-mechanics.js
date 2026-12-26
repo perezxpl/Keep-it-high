@@ -321,4 +321,42 @@ console.log('--- TEST 6: Kolejnosc warstw w frameRenderer.js (drawBarrels < fg <
   console.log('PASS: Kolejnosc warstw renderowania (drawBarrels < fg < drawBarrelTunnelWarnings) OK.');
 }
 
-console.log('\n[SUKCES] Wszystkie 6 testow regresyjnych mechaniki beczek zakonczone sukcesem!');
+console.log('--- TEST 7: Kontakt boczny postaci z beczka (regresja ReferenceError: midX is not defined) ---');
+withFlatPlatform('bm_test_side_contact', 300, 600, 400, () => {
+  setActiveArena('arena-2');
+  resetHazardsState();
+  hazardsState.currentArenaId = 'arena-2';
+
+  // 7a. Beczka w szybkim cache _restFast, postac wbiega z lewej strony (cMidX < bMidX)
+  const bLeft = createBarrelInstance({ id: 'side_left', type: 'EXPLOSIVE', x: 500, y: 600 - 38 });
+  bLeft.spawnSafeTimer = 0;
+  bLeft.onGround = true;
+  hazardsState.barrels.push(bLeft);
+  for (let f = 0; f < 3; f++) updateHazards(DT, [], 2400);
+  assert.strictEqual(bLeft._restValid, true, 'Beczka musi wejsc w cache _restValid przed testem kontaktu bocznego');
+
+  const runnerL = { x: 482, y: 600 - 70, w: 24, h: 70, vx: 4.0, vy: 0, hp: 100, isDead: false, onGround: true };
+  updateHazards(DT, [runnerL], 2400);
+  assert.ok(bLeft.vx > 0, `Beczka powinna zostac popchnieta w prawo (vx=${bLeft.vx})`);
+  assert.ok(runnerL.x + runnerL.w <= bLeft.x + 1e-6, 'Separacja AABB powinna wypchnac postac na lewo od beczki');
+  assert.strictEqual(runnerL.vx, 0, 'Predkosc pozioma postaci powinna zostac wyzerowana po kontakcie z lewej');
+
+  // 7b. Beczka poza cache _restFast, postac wbiega z prawej strony (cMidX > bMidX)
+  resetHazardsState();
+  hazardsState.currentArenaId = 'arena-2';
+  const bRight = createBarrelInstance({ id: 'side_right', type: 'EXPLOSIVE', x: 500, y: 600 - 38 });
+  bRight.spawnSafeTimer = 0;
+  bRight.onGround = true;
+  bRight._restValid = false;
+  hazardsState.barrels.push(bRight);
+
+  const runnerR = { x: 520, y: 600 - 70, w: 24, h: 70, vx: -4.0, vy: 0, hp: 100, isDead: false, onGround: true };
+  updateHazards(DT, [runnerR], 2400);
+  assert.ok(bRight.vx < 0, `Beczka powinna zostac popchnieta w lewo (vx=${bRight.vx})`);
+  assert.ok(runnerR.x >= bRight.x + bRight.w - 1e-6, 'Separacja AABB powinna wypchnac postac na prawo od beczki');
+  assert.strictEqual(runnerR.vx, 0, 'Predkosc pozioma postaci powinna zostac wyzerowana po kontakcie z prawej');
+
+  console.log('PASS: Kontakt boczny postaci z beczka dziala poprawnie w obu kierunkach (_restFast i poza nim).');
+});
+
+console.log('\n[SUKCES] Wszystkie 7 testow regresyjnych mechaniki beczek zakonczone sukcesem!');

@@ -1234,6 +1234,7 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
     const bRight = b.x + b.w;
     const bTop = b.y;
     const bBottom = b.y + b.h;
+    const bMidX = bLeft + b.w * 0.5;
 
     for (const c of combatants) {
       if (!c) continue;
@@ -1291,7 +1292,7 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
       if (horizOverlap && bodyVertOverlap) {
         const cMidX = cLeft + cW * 0.5;
         const cVx = c.vx || 0;
-        const pushDir = (cMidX < midX) ? 1 : -1;
+        const pushDir = (cMidX < bMidX) ? 1 : -1;
 
         if (!isLyingZombie) {
           // Łagodne przepchnięcie beczki
