@@ -9,6 +9,12 @@
 // =========================================================================
 
 import { hazardsState } from './state.js';
+import {
+  BARREL_SPAWN_FADE_FRAMES,
+  BARREL_MEDIUM_FUSE_SEC,
+  BARREL_TUNNEL_FUSE_SEC,
+  isBarrelBehindForeground
+} from './barrelMechanics.js';
 
 export const SPRITE_SHEET_URL = './assets/barrels_spritesheet.svg?v=v442_barrel_spritesheet';
 export const SPRITE_CELL_W = 128;
@@ -200,7 +206,9 @@ function drawSingleBarrel(ctx, b) {
 
   ctx.save();
   try {
-    ctx.globalAlpha = 1.0;
+    ctx.globalAlpha = (b.spawnFadeTimer > 0)
+      ? Math.max(0.15, Math.min(1.0, 1.0 - b.spawnFadeTimer / BARREL_SPAWN_FADE_FRAMES))
+      : 1.0;
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'transparent';
@@ -230,7 +238,13 @@ function drawSingleBarrel(ctx, b) {
     }
 
     // Dynamiczne cząsteczki i snopy iskier dla stanu krytycznego (lont) lub podpalenia
-    if (b.fuseTimer > 0 || b.isExploding || b.burnTimer > 0) {
+    if (b.fuseTimer > 0 || b.isExploding || b.burnTimer > 0 || b.cracked) {
+      if (b.fuseTimer > 0 || b.cracked) {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.032);
+        ctx.strokeStyle = b.type === 'TOXIC' ? '#4ade80' : '#ef4444';
+        ctx.lineWidth = 1.6 + pulse * 1.4;
+        ctx.strokeRect(-w * 0.5 - 2, -h * 0.5 - 2, w + 4, h + 4);
+      }
       drawDynamicFuseSparks(ctx, b, w, h);
       if (b.burnTimer > 0) {
         const now = performance.now() * 0.012;
@@ -311,10 +325,11 @@ function drawAcidPools(ctx, viewLeft, viewRight, viewTop, viewBottom) {
 }
 
 /**
- * Główna procedura renderowania zagrożeń na świecie gry z pełnym cullingiem 2D i izolacją stanu Canvas
+ * Wylicza prostokat widoku kamery z marginesem (zero alokacji - wpisuje do _viewBounds)
  */
-export function drawHazards(ctx, camera) {
-  if (!ctx) return;
+const _viewBounds = { left: 0, right: 0, top: 0, bottom: 0 };
+
+function computeHazardViewBounds(ctx, camera) {
   const zoom = (camera && typeof camera.zoom === 'number' && camera.zoom > 0) ? camera.zoom : 0.6;
   const fallbackW = (typeof window !== 'undefined' && window.innerWidth)
     ? window.innerWidth
@@ -326,11 +341,19 @@ export function drawHazards(ctx, camera) {
   const viewH = (camera && typeof camera.viewHeight === 'number' && camera.viewHeight > 0) ? camera.viewHeight : (fallbackH / zoom);
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
   const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
+  _viewBounds.left = camX - 120;
+  _viewBounds.right = camX + viewW + 120;
+  _viewBounds.top = camY - 120;
+  _viewBounds.bottom = camY + viewH + 120;
+  return _viewBounds;
+}
 
-  const viewLeft = camX - 120;
-  const viewRight = camX + viewW + 120;
-  const viewTop = camY - 120;
-  const viewBottom = camY + viewH + 120;
+/**
+ * Rysuje korpusy beczek i kaluze kwasu (PRZED warstwa przedniego planu fg)
+ */
+export function drawBarrels(ctx, camera) {
+  if (!ctx) return;
+  const vb = computeHazardViewBounds(ctx, camera);
 
   ctx.save();
   try {
@@ -340,7 +363,7 @@ export function drawHazards(ctx, camera) {
     ctx.shadowColor = 'transparent';
 
     // 1. Kałuże kwasu na podłożu (renderowane pod beczkami)
-    drawAcidPools(ctx, viewLeft, viewRight, viewTop, viewBottom);
+    drawAcidPools(ctx, vb.left, vb.right, vb.top, vb.bottom);
 
     // 2. Aktywne beczki ze sprite sheetu z cullingiem X i Y
     const barrels = hazardsState.barrels;
@@ -349,12 +372,105 @@ export function drawHazards(ctx, camera) {
       if (!b || b.isDead) continue;
       const bw = b.w || 26;
       const bh = b.h || 38;
-      if (b.x + bw < viewLeft || b.x > viewRight || b.y + bh < viewTop || b.y > viewBottom) continue;
+      if (b.x + bw < vb.left || b.x > vb.right || b.y + bh < vb.top || b.y > vb.bottom) continue;
       drawSingleBarrel(ctx, b);
     }
   } finally {
     ctx.restore();
   }
+}
+
+/**
+ * Rysuje bezalokacyjny znacznik ostrzegawczy NAD przednim planem (fg)
+ * dla beczek na loncie wewnatrz zakrytego tunelu.
+ */
+export function drawBarrelTunnelWarnings(ctx, camera) {
+  if (!ctx) return;
+  const barrels = hazardsState.barrels;
+  if (!barrels || barrels.length === 0) return;
+
+  const arenaId = hazardsState.currentArenaId;
+  let anyUrgent = false;
+  for (let i = 0; i < barrels.length; i++) {
+    const b = barrels[i];
+    if (b && !b.isDead && (b.fuseTimer > 0 || b.isExploding)) {
+      anyUrgent = true;
+      break;
+    }
+  }
+  if (!anyUrgent) return;
+
+  const vb = computeHazardViewBounds(ctx, camera);
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.036);
+
+  ctx.save();
+  try {
+    ctx.globalAlpha = 1.0;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+
+    for (let i = 0; i < barrels.length; i++) {
+      const b = barrels[i];
+      if (!b || b.isDead || !(b.fuseTimer > 0 || b.isExploding)) continue;
+      const bw = b.w || 26;
+      const bh = b.h || 38;
+      const cx = b.x + bw * 0.5;
+      const cy = b.y + bh * 0.5;
+      if (cx + 40 < vb.left || cx - 40 > vb.right || cy + 40 < vb.top || cy - 40 > vb.bottom) continue;
+      if (!b.inCoveredTunnel && !isBarrelBehindForeground(cx, cy, arenaId)) continue;
+
+      const isToxic = (b.type === 'TOXIC');
+      const ringColor = isToxic ? '#4ade80' : '#ef4444';
+      const maxFuse = b.inCoveredTunnel ? BARREL_TUNNEL_FUSE_SEC : BARREL_MEDIUM_FUSE_SEC;
+      const fuseFrac = Math.max(0, Math.min(1, (b.fuseTimer || 0) / maxFuse));
+
+      // Pulsujacy pierscien ostrzegawczy
+      ctx.globalAlpha = 0.55 + pulse * 0.45;
+      ctx.strokeStyle = ringColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18 + pulse * 9, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Trojkat ostrzegawczy z wykrzyknikiem (zero emotikonow, zero gradientow)
+      ctx.globalAlpha = 0.96;
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 13);
+      ctx.lineTo(cx + 12, cy + 8);
+      ctx.lineTo(cx - 12, cy + 8);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = ringColor;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(cx - 1.5, cy - 6, 3, 7);
+      ctx.fillRect(cx - 1.5, cy + 3, 3, 2.5);
+
+      // Kompaktowy pasek postepu lontu pod trojkatem
+      const barW = 28;
+      const barX = cx - barW * 0.5;
+      const barY = cy + 12;
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(barX - 1, barY - 1, barW + 2, 5);
+      ctx.fillStyle = ringColor;
+      ctx.fillRect(barX, barY, barW * fuseFrac, 3);
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+/**
+ * Kompatybilna procedura renderowania wszystkich zagrożeń (ciała beczek + ostrzeżenia tunelowe)
+ */
+export function drawHazards(ctx, camera) {
+  drawBarrels(ctx, camera);
+  drawBarrelTunnelWarnings(ctx, camera);
 }
 
 // Inicjalizacja przy ładowaniu modułu w przeglądarce

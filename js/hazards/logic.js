@@ -36,6 +36,11 @@ import { addDynamicLight } from '../lighting/index.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
 import { playSound } from '../audio/index.js';
+import {
+  isPointInCoveredTunnel, invalidateBarrelRestCache, tickBarrelLifecycleTimers,
+  trackBarrelAirborneFall, evaluateBarrelLandingImpact, checkAndTriggerBarrelTunnelClear,
+  applyBarrelShotKnockback, registerBarrelRespawnSlot, scheduleBarrelRespawn, updateBarrelRespawnSlots
+} from './barrelMechanics.js';
 
 /**
  * Rozrzuca rozerwane metalowe odłamki blachy zniszczonej beczki
@@ -675,6 +680,7 @@ export function initHazardsForArena(arenaId, groundY = 800) {
   hazardsState.currentArenaId = normalizedId;
   hazardsState.barrels.length = 0;
   hazardsState.acidPools.length = 0;
+  hazardsState.respawnSlots.length = 0;
   hazardsState.airdropTimer = 0;
 
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
@@ -690,9 +696,8 @@ export function initHazardsForArena(arenaId, groundY = 800) {
     const preset = ARENA_BARREL_SPAWNS['arena-1'] || [];
     for (let i = 0; i < preset.length; i++) {
       const inst = createBarrelInstance(preset[i]);
-      inst.onGround = true;
-      inst.vx = 0;
-      inst.vy = 0;
+      inst.onGround = true; inst.vx = 0; inst.vy = 0;
+      registerBarrelRespawnSlot(hazardsState.respawnSlots, inst, normalizedId);
       hazardsState.barrels.push(inst);
     }
     return;
@@ -731,6 +736,7 @@ export function initHazardsForArena(arenaId, groundY = 800) {
 
     const surfaceY = getValidBarrelSpawnSurfaceY(candX, testY, groundY, normalizedId);
     if (surfaceY === null || surfaceY === Infinity || surfaceY > 1320) continue;
+    if (isA2 && isPointInCoveredTunnel(candX, surfaceY - BARREL_CONFIG.HEIGHT * 0.5, normalizedId)) continue;
 
     // 1. Dystans min 220px do innych aktywnych beczek (na Arenie 5 z racji szerokości szybu: 180px)
     const minDist = isA5 ? 180 : 220;
@@ -777,9 +783,8 @@ export function initHazardsForArena(arenaId, groundY = 800) {
 
     inst.x = candX - inst.w * 0.5;
     inst.y = surfaceY - inst.h;
-    inst.onGround = true;
-    inst.vx = 0;
-    inst.vy = 0;
+    inst.onGround = true; inst.vx = 0; inst.vy = 0;
+    registerBarrelRespawnSlot(hazardsState.respawnSlots, inst, normalizedId);
     hazardsState.barrels.push(inst);
   }
 }
@@ -798,6 +803,7 @@ export function kickBarrel(barrel, kicker) {
   barrel.vy = kickVy;
   barrel.rotVel = facing * 0.24;
   barrel.onGround = false;
+  invalidateBarrelRestCache(barrel);
   barrel.lastAttacker = kicker;
   barrel.kickerGraceTimer = 0.20;
   barrel.isKicked = true;
@@ -813,19 +819,18 @@ export function kickBarrel(barrel, kicker) {
 export function damageBarrel(barrel, dmg, attacker = null, bulletVx = 0, bulletVy = 0) {
   if (!barrel || barrel.isDead) return;
 
+  const wasCracked = !!(barrel.cracked || barrel.fuseTimer > 0);
   barrel.hp -= dmg;
   if (attacker) barrel.lastAttacker = attacker;
-
-  // Przekazanie pędu kinetycznego od kuli
-  barrel.vx += (bulletVx || 0) * 0.04;
-  barrel.vy += (bulletVy || 0) * 0.04;
-
+  applyBarrelShotKnockback(barrel, dmg, bulletVx, bulletVy);
   spawnRicochetSparks(barrel.x + barrel.w / 2, barrel.y + barrel.h / 2, (Math.random() - 0.5) * 4, -2, 4);
 
-  // Gdy życie spadnie do 0 -> krótkie syczenie i wybuch
-  if (barrel.hp <= 0 && barrel.fuseTimer <= 0) {
-    barrel.fuseTimer = 0.07; // 70ms kinowego syczenia dymu przed wielkim wybuchem
+  // Rozszczelniona beczka (po srednim upadku / w tunelu) detonuje natychmiast po pojedynczym strzale
+  if (wasCracked && dmg > 0 && (Math.abs(bulletVx) > 0.01 || Math.abs(bulletVy) > 0.01)) {
+    barrel.hp = 0; barrel.fuseTimer = 0.001; return;
   }
+  // Gdy życie spadnie do 0 -> krótkie syczenie i wybuch
+  if (barrel.hp <= 0 && barrel.fuseTimer <= 0) barrel.fuseTimer = 0.07;
 }
 
 /**
@@ -1047,11 +1052,11 @@ export function detonateBarrel(barrel, combatants = [], groundY = 800, options =
     }
   }
 
-  // Usunięcie beczki z listy aktywnych
+  // Usunięcie beczki z listy aktywnych i zaplanowanie respawnu po 40 s (2400 kl.)
+  invalidateBarrelRestCache(barrel);
+  scheduleBarrelRespawn(hazardsState.respawnSlots, barrel);
   const idx = hazardsState.barrels.indexOf(barrel);
-  if (idx !== -1) {
-    hazardsState.barrels.splice(idx, 1);
-  }
+  if (idx !== -1) hazardsState.barrels.splice(idx, 1);
 
   triggerCombatFeedBanner('KILL', `[DETONACJA] ${typeDef.name.toUpperCase()} EKSPLODOWAŁA!`);
 }
@@ -1075,10 +1080,9 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
   for (let i = hazardsState.barrels.length - 1; i >= 0; i--) {
     const b = hazardsState.barrels[i];
 
-    // Czas ochronny dla kopiącego gracza
-    if (b.kickerGraceTimer > 0) {
-      b.kickerGraceTimer -= dt;
-    }
+    // Czas ochronny dla kopiącego gracza i ochrony startowej/pojawiania
+    if (b.kickerGraceTimer > 0) b.kickerGraceTimer -= dt;
+    const safeJustExpired = tickBarrelLifecycleTimers(b, dt);
 
     // Podpalenie beczki ogniem: cykliczne obrażenia termiczne prowadzące do detonacji
     if (b.burnTimer > 0) {
@@ -1132,7 +1136,7 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
         else if (isRampSlope) { const sd = (surfaceLeftY > surfaceRightY) ? -1 : 1; b.vx += sd * 0.35; b.rotVel += sd * 0.02; b.y = surfaceMidY - b.h; b.vy = 0; }
         else if (surfaceMidY < feetY - 4) { b.y = surfaceMidY - b.h; b.vy = 0; }
       }
-      if (!b.onGround) { b.vy += 0.55; if (b.vy > 14) b.vy = 14; }
+      if (!b.onGround) { b.vy += 0.55; if (b.vy > 14) b.vy = 14; trackBarrelAirborneFall(b); }
       b.x += b.vx; b.y += b.vy; b.angle += b.rotVel;
       b.vx *= BARREL_CONFIG.FRICTION; b.rotVel *= 0.94;
       if (Math.abs(b.vx) < 0.05) b.vx = 0;
@@ -1144,6 +1148,9 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
       const newSurfaceY = sameXY ? surfaceMidY : getBarrelSurfaceY(curMidX, newFeetY, groundY, arenaId);
       const newMidPlat = sameXY ? midPlat : _lastBarrelSurfacePlat;
       if (newSurfaceY !== Infinity && newFeetY >= newSurfaceY - 1 && b.vy >= 0) {
+        const impact = (!b.onGround) ? evaluateBarrelLandingImpact(b, newSurfaceY - b.h) : 'NONE';
+        if (impact === 'DETONATE') { detonateBarrel(b, combatants, groundY); continue; }
+        if (impact === 'CRACK') spawnRicochetSparks(curMidX, newSurfaceY - b.h * 0.5, (Math.random() - 0.5) * 4, -2.5, 6);
         if (b.vy > 3.0) {
           b.vy = -b.vy * BARREL_CONFIG.BOUNCE_RESTITUTION; b.vx *= 0.85; b.rotVel *= 0.6;
           spawnRicochetSparks(curMidX, newSurfaceY, (Math.random() - 0.5) * 3, -1, 3);
@@ -1167,6 +1174,9 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
         b.y = newSurfaceY - b.h; b.vy = 0;
       } else if (b.vy > 0) { b.onGround = false; }
     }
+
+    // Automatyczne czyszczenie zakrytych tuneli (lont 36 kl. / ostrzezenie nad fg)
+    if (!_restFast || safeJustExpired || b.inCoveredTunnel) checkAndTriggerBarrelTunnelClear(b, arenaId);
 
     // Odbicia od granic mapy
     const minX = curArena?.bounds?.minX ?? 0;
@@ -1402,7 +1412,7 @@ export function updateHazards(dt, combatants = [], groundY = 800) {
   while (hazardsState.barrels.length > maxBarrels) {
     hazardsState.barrels.shift();
   }
-
+  updateBarrelRespawnSlots(hazardsState.respawnSlots, hazardsState.barrels, arenaId, combatants, dt, BARREL_CONFIG.WIDTH, BARREL_CONFIG.HEIGHT, createBarrelInstance);
 }
 
 /**
@@ -1457,6 +1467,7 @@ if (typeof registerArenaResetCallback === 'function') {
     hazardsState.currentArenaId = null;
     hazardsState.barrels.length = 0;
     hazardsState.acidPools.length = 0;
+    hazardsState.respawnSlots.length = 0;
     hazardsState.airdropTimer = 28.0;
   });
 }

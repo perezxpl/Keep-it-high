@@ -201,7 +201,8 @@ console.log('--- TEST 6: Calkowity brak airdropu i respawnu beczek w trakcie mec
   setActiveArena('arena-2');
   resetHazardsState();
   hazardsState.currentArenaId = 'arena-2';
-  hazardsState.barrels.push(createBarrelInstance({ type: 'EXPLOSIVE', x: 500, y: 700 }));
+  // x=1500 poza zakrytym tunelem DW-H1 (220..830), aby sprawdzac wylacznie brak airdropu
+  hazardsState.barrels.push(createBarrelInstance({ type: 'EXPLOSIVE', x: 1500, y: 700 }));
 
   // Proba airdropu w trakcie meczu musi zostac calkowicie zablokowana (zwraca false)
   const spawned = spawnAirdropBarrel('arena-2', 738, []);

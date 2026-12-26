@@ -26,7 +26,9 @@ export {
 } from './logic.js';
 
 export {
-  drawHazards
+  drawHazards,
+  drawBarrels,
+  drawBarrelTunnelWarnings
 } from './renderer.js';
 
 import {

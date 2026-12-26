@@ -41,7 +41,7 @@ import { drawKillstreakWorld, drawKillstreakHUD } from '../killstreaks/index.js'
 import { drawPickupsWorld, drawPickupPrompt } from '../pickup/index.js';
 import { drawLighting, drawShockwaves, drawCinematicVignette } from '../lighting/index.js';
 import { drawZombieSystem, drawZombieHUD, getActiveZombies, isZombieModeActive } from '../zombie/index.js';
-import { drawHazards } from '../hazards/index.js';
+import { drawBarrels, drawBarrelTunnelWarnings } from '../hazards/index.js';
 import { drawMenuShowcase } from '../menuShowcase.js';
 import { drawCallouts } from '../callouts/index.js';
 import { editorState } from '../dev/obstacleEditor.js';
@@ -361,15 +361,17 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
         drawCrosshair(ctx, _crosshairAimHit.x, _crosshairAimHit.y, _crosshairAimHit.dangerClose ? '#f97316' : null);
       }
     }
+    // Beczki i kaluze renderujemy PRZED przednim planem (fg), aby tunele je naturalnie zaslanialy
+    drawBarrels(ctx, camera);
     endSection('fx_misc');
 
-    // Renderowanie elementów areny na pierwszym planie (np. łańcuchy, ołtarz, stemple)
+    // Renderowanie elementów areny na pierwszym planie (np. łańcuchy, ołtarz, stemple, ściany tuneli)
     beginSection('fg');
     renderArenaForeground(ctx, camera);
     endSection('fg');
 
     beginSection('fx_hazards');
-    drawHazards(ctx, camera);
+    drawBarrelTunnelWarnings(ctx, camera);
     endSection('fx_hazards');
 
     beginSection('fx_lighting');

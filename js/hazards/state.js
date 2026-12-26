@@ -278,6 +278,7 @@ export function refreshArena1BarrelSpawns() {
 export const hazardsState = {
   barrels: [],
   acidPools: [],
+  respawnSlots: [],
   airdropTimer: 0,
   currentArenaId: null
 };
@@ -315,7 +316,16 @@ export function createBarrelInstance(spawnDef) {
     fuseTimer: 0,        // Krótkie syczenie przy zniszczeniu przed detonacją (0.05-0.12s)
     lastAttacker: null,  // Gracz lub bot, który kopnął lub przestrzelił beczkę
     isKicked: false,     // Czy beczka została wykopana jako kinetyczny pocisk
-    kickerGraceTimer: 0  // Czas ochronny dla kopiącego gracza
+    kickerGraceTimer: 0, // Czas ochronny dla kopiącego gracza
+    originX: spawnDef.x,
+    originY: spawnDef.y,
+    spawnSafeTimer: 30,  // 0.5 s ochrony po spawnie/respawnie (klatki @ 60 Hz)
+    spawnFadeTimer: 0,   // Plynne pojawianie po respawnie (klatki @ 60 Hz)
+    fallStartY: null,    // Najwyzsze Y podczas biezacego spadku
+    peakFallVy: 0,       // Maksymalna predkosc pionowa spadku
+    cracked: false,      // Rozszczelniona po srednim upadku (1 strzal detonuje)
+    inCoveredTunnel: false,
+    respawnSlotIndex: -1
   };
 }
 
@@ -329,5 +339,6 @@ if (typeof window !== 'undefined') {
 export function resetHazardsState() {
   hazardsState.barrels.length = 0;
   hazardsState.acidPools.length = 0;
+  hazardsState.respawnSlots.length = 0;
   hazardsState.airdropTimer = 0;
 }
