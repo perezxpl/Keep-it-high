@@ -1,0 +1,434 @@
+// =============================================================================
+// JS/GAME/FRAMERENDERER.JS
+// Wydzielony potok renderowania klatki z js/main.js (bez nowych alokacji w pętli).
+// =============================================================================
+
+import {
+  canvas, ctx, W, H, GROUND_Y, camera,
+  applyCameraTransform,
+  drawGround, drawParticles, drawDistanceMarkers, drawHUD,
+  isTouchDevice,
+  drawJetpackParticles,
+  drawBloodDecals, drawGore, drawSeveredHeads
+} from '../world.js';
+import {
+  player, drawPlayer, drawPlayerMarker, drawGrenadeTrajectory
+} from '../player.js';
+import { drawPlayerNameplate } from '../player/renderer/nameplate.js';
+import { drawKillEffects } from '../player/renderer/killEffects.js';
+import { drawProjectiles } from '../projectiles.js';
+import {
+  renderArenaBackground, renderArenaForeground,
+  DEBUG_COLLIDERS, drawDebugColliders, isDebugCollidersEnabled,
+  drawArenaOverscrollMaskAndFrame
+} from '../renderer.js';
+import {
+  drawObstacles, activeArenaId, getObstacleDef,
+  drawSingleObstacleByType, arenaScore, calculateObstaclePlacement
+} from '../obstacles.js';
+import { bot, getActiveBots } from '../bot.js';
+import {
+  drawBullets, drawBarrelSmoke, getMuzzlePosition,
+  drawSniperLaserSight, drawBurningEffects
+} from '../weapons.js';
+import { computeCrosshairAimHit } from '../weapons/muzzleOcclusion.js';
+import {
+  remotePlayer, wsState, isChatActive, getActiveRemotePlayers
+} from '../network.js';
+import { leftStick, rightStick, btnCluster } from '../mobileControls.js';
+import { isDeathmatchFFA } from '../deathmatch/index.js';
+import { drawKillstreakWorld, drawKillstreakHUD } from '../killstreaks/index.js';
+import { drawPickupsWorld, drawPickupPrompt } from '../pickup/index.js';
+import { drawLighting, drawShockwaves, drawCinematicVignette } from '../lighting/index.js';
+import { drawZombieSystem, drawZombieHUD, getActiveZombies, isZombieModeActive } from '../zombie/index.js';
+import { drawHazards } from '../hazards/index.js';
+import { drawMenuShowcase } from '../menuShowcase.js';
+import { drawCallouts } from '../callouts/index.js';
+import { editorState } from '../dev/obstacleEditor.js';
+import { weaponEditorState } from '../dev/weaponEditor.js';
+import { beginSection, endSection, drawMobilePerfHUD } from '../dev/mobilePerfMonitor.js';
+import { mouseState } from '../input/index.js';
+
+const _crosshairAimHit = { blocked: false, x: 0, y: 0, dist: 0, nx: 0, ny: 0, dangerClose: false, originX: 0, originY: 0 };
+const _crosshairAimOpts = { clearanceRadius: 0, rpgSelfBlastRadius: 0, groundY: 1200 };
+
+function drawCrosshair(targetCtx, x, y, customCol) {
+  if (typeof x !== 'number' || isNaN(x)) return;
+
+  const isEditorActive = !!(weaponEditorState?.isOpen);
+
+  if (!isEditorActive) {
+    // Ukryj celownik podczas rzutu granatem lub gdy broń jest schowana
+    if (player.throwAnim && player.throwAnim.active) return;
+    if (player.isHolstered || !player.currentWeapon || (typeof player.holsterWeight === 'number' && player.holsterWeight >= 0.5)) return;
+
+    // Ukryj celownik w walce w zwarciu (broń biała)
+    const isMeleeWeapon = !!(player.currentWeapon?.isMelee || player.currentWeapon?.id === 'MACHETE' || player.currentWeapon?.id === 'KNIFE' || player.currentWeapon?.id === 'AXE' || player.meleeState);
+    if (isMeleeWeapon) return;
+
+    // Na urządzeniach dotykowych ukryj celownik każdej broni, gdy prawy drążek jest nieużywany lub w trybie granatu
+    if (isTouchDevice) {
+      const isAimingWithStick = rightStick && rightStick.active && (typeof rightStick.power === 'number' ? rightStick.power > 0.05 : true) && rightStick.armedMode !== 'GRENADE';
+      if (!isAimingWithStick) return;
+    }
+  }
+
+  const col = customCol || '#ef4444';
+
+  const kick = player.weaponKickback || 0;
+  const rise = player.muzzleRise || 0;
+  const spreadGap = Math.min(18, 4 + kick * 1.5 + rise * 16);
+
+  targetCtx.save();
+  targetCtx.strokeStyle = col;
+  targetCtx.lineWidth = 1.5;
+
+  targetCtx.beginPath();
+  targetCtx.arc(x, y, 7 + spreadGap * 0.35, 0, Math.PI * 2);
+  targetCtx.stroke();
+
+  targetCtx.beginPath();
+  targetCtx.moveTo(x - spreadGap - 7, y); targetCtx.lineTo(x - spreadGap, y);
+  targetCtx.moveTo(x + spreadGap, y); targetCtx.lineTo(x + spreadGap + 7, y);
+  targetCtx.moveTo(x, y - spreadGap - 7); targetCtx.lineTo(x, y - spreadGap);
+  targetCtx.moveTo(x, y + spreadGap); targetCtx.lineTo(x, y + spreadGap + 7);
+  targetCtx.stroke();
+
+  targetCtx.fillStyle = col;
+  targetCtx.beginPath();
+  targetCtx.arc(x, y, 2, 0, Math.PI * 2);
+  targetCtx.fill();
+  targetCtx.restore();
+}
+
+export function createFrameRenderer({ GAME_STATE, mpModal }) {
+  return function draw() {
+    // Podczas pobytu w menu przed rozpoczęciem gry renderujemy widowiskową walkę botów w tle
+    const isSettingsInLiveMatch = ((GAME_STATE.current === 'SETTINGS' || GAME_STATE.current === 'ARMORY') && (GAME_STATE.previous === 'PAUSED' || GAME_STATE.previous === 'PLAYING'));
+    const isGameLive = (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === 'PAUSED' || isSettingsInLiveMatch);
+
+    if (GAME_STATE.current === 'MENU' || (GAME_STATE.current === 'SETTINGS' && !isSettingsInLiveMatch)) {
+      drawMenuShowcase(ctx, camera);
+      return;
+    }
+
+    if (ctx) {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (!isGameLive) return;
+
+    beginSection('bg');
+    renderArenaBackground(ctx, camera);
+    endSection('bg');
+
+    applyCameraTransform(ctx, camera, W, H);
+
+    const worldLeft = camera.x;
+    const worldRight = camera.x + (camera.viewWidth || (W / camera.zoom));
+    const worldWidth = worldRight - worldLeft;
+
+    const isArena5Active = (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
+    const isArena4Active = (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'OBSIDIAN_CALDERA' || activeArenaId === 'CALDERA' || activeArenaId === 'OBSIDIAN' || activeArenaId === 'KRATER' || activeArenaId === 'USS_TITAN' || activeArenaId === 'TITAN' || activeArenaId === 'LOTNISKOWIEC' || activeArenaId === 'ARMORED_TRAIN');
+    const isArena2Active = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
+    const isArena3Active = (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
+    const isArena1Active = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
+    const effectiveDrawGroundY = isArena5Active
+      ? ((typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') ? window.arena5State.currentFloorY : 1200)
+      : (isArena1Active ? 3960 : (isArena2Active ? 1600 : (isArena3Active ? 1200 : (isArena4Active ? 1200 : GROUND_Y))));
+
+    beginSection('fx_obstacles');
+    if (!isArena1Active && !isArena2Active && !isArena3Active && !isArena4Active && !isArena5Active) {
+      drawGround(ctx, worldLeft, worldWidth);
+    }
+    drawDistanceMarkers(ctx, worldLeft, worldRight);
+    drawObstacles(ctx, GROUND_Y);
+    endSection('fx_obstacles');
+
+    beginSection('fx_particles');
+    drawParticles(ctx);
+    endSection('fx_particles');
+
+    beginSection('fx_decals');
+    drawBloodDecals(ctx);
+    endSection('fx_decals');
+
+    if (editorState.active) {
+      if (editorState.snapToGrid) {
+        ctx.save();
+        const step = editorState.gridSize;
+        const startX = Math.floor(worldLeft / step) * step;
+        const endX = Math.ceil(worldRight / step) * step;
+        const startY = Math.floor((camera.y - H / camera.zoom - GROUND_Y) / step) * step + GROUND_Y;
+        const endY = Math.ceil((camera.y + H / camera.zoom - GROUND_Y) / step) * step + GROUND_Y;
+
+        // Punkty siatki wyrównane do linii bazowej gruntu (GROUND_Y)
+        ctx.fillStyle = 'rgba(0, 229, 255, 0.15)';
+        for (let gx = startX; gx <= endX; gx += step) {
+          for (let gy = startY; gy <= endY; gy += step) {
+            if (gy === GROUND_Y) {
+              ctx.fillStyle = 'rgba(16, 185, 129, 0.50)';
+              ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
+              ctx.fillStyle = 'rgba(0, 229, 255, 0.15)';
+            } else {
+              ctx.fillRect(gx - 1, gy - 1, 2, 2);
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      if (editorState.selectedType) {
+        const def = getObstacleDef(editorState.selectedType);
+        if (def) {
+          const worldX = camera.x + mouseState.screenX / camera.zoom;
+          const worldY = camera.y + mouseState.screenY / camera.zoom;
+          const placement = calculateObstaclePlacement(def, worldX, worldY, {
+            snapToGrid: editorState.snapToGrid,
+            gridSize: editorState.gridSize,
+            groundY: GROUND_Y,
+            surfaceSnapActive: editorState.surfaceSnap,
+            snapThreshold: editorState.snapThreshold
+          });
+
+          const px = placement.x;
+          const py = placement.y;
+          const w = placement.w;
+          const h = placement.h;
+          const isSnapped = placement.isSnappedToSurface;
+
+          ctx.save();
+          ctx.globalAlpha = 0.65;
+          drawSingleObstacleByType(ctx, def.type, px, py, w, h, GROUND_Y);
+
+          ctx.strokeStyle = isSnapped ? '#10b981' : '#00e5ff';
+          ctx.lineWidth = isSnapped ? 2.2 : 1.8;
+          ctx.setLineDash([4, 4]);
+          ctx.strokeRect(px - 2, py - 2, w + 4, h + 4);
+          ctx.setLineDash([]);
+
+          // Efekt podglądu przylegania do podłoża / platformy (Bottom Anchor Contact)
+          if (isSnapped) {
+            ctx.strokeStyle = '#34d399';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(px - 3, py + h);
+            ctx.lineTo(px + w + 3, py + h);
+            ctx.stroke();
+          }
+
+          ctx.font = 'bold 10px monospace';
+          ctx.fillStyle = isSnapped ? '#34d399' : '#00e5ff';
+          ctx.textAlign = 'center';
+          const magnetBadge = isSnapped ? ` [SNAP: ${placement.surfaceName || 'POWIERZCHNIA'}]` : '';
+          ctx.fillText(`${def.name} (${w}x${h})${magnetBadge}`, px + w / 2, py - 6);
+          ctx.restore();
+        }
+      }
+    }
+
+    beginSection('fx_bullets');
+    drawBullets(ctx);
+    endSection('fx_bullets');
+
+    beginSection('fx_projectiles');
+    drawProjectiles(ctx);
+    endSection('fx_projectiles');
+
+    beginSection('fx_jetpack');
+    const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
+    const activeRemotePlayers = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : (remotePlayer?.active ? [remotePlayer] : []);
+    drawSeveredHeads(ctx, [player, ...activeBots, ...activeRemotePlayers]);
+    drawJetpackParticles(ctx);
+    endSection('fx_jetpack');
+
+    beginSection('players');
+    // Celownik laserowy snajperki Barrett .50 w stylu Soldat
+    const isAimingWithStick = rightStick && rightStick.active && (typeof rightStick.power === 'number' ? rightStick.power > 0.05 : true) && rightStick.armedMode !== 'GRENADE';
+    const isThrowingGrenade = !!(player.throwAnim && player.throwAnim.active);
+    const isWeaponHolstered = !!(player.isHolstered || !player.currentWeapon || (typeof player.holsterWeight === 'number' && player.holsterWeight >= 0.5));
+
+    const shouldDrawPlayerSniperLaser = !isThrowingGrenade && !isWeaponHolstered && (!isTouchDevice || isAimingWithStick);
+
+    if (shouldDrawPlayerSniperLaser) {
+      drawSniperLaserSight(ctx, player);
+    }
+    // Celowniki snajperskie botow i zdalnego gracza niewidoczne dla lokalnego gracza
+
+    // Trajektoria balistyczna rzutu bronią miotaną (granatem) - białe kropki Soldat
+    const isStickGrenadeAim = !!(rightStick && rightStick.active && rightStick.armedMode === 'GRENADE' && (typeof rightStick.power === 'number' ? rightStick.power > 0.03 : true));
+    const isAnimGrenadeAim = !!(player.throwAnim && player.throwAnim.active && player.throwAnim.aiming);
+
+    if (!player.isDead && (isStickGrenadeAim || isAnimGrenadeAim)) {
+      const throwPower = isAnimGrenadeAim
+        ? (player.throwAnim.power || 1.0)
+        : Math.min(1.8, Math.max(0.6, (rightStick.power || 0.5) * 1.3));
+      drawGrenadeTrajectory(ctx, player, player.aimX, player.aimY, throwPower, GROUND_Y);
+    }
+
+    drawPlayer(ctx, GROUND_Y, player);
+    drawPlayerMarker(ctx, player);
+
+    const isFfaMatch = (typeof isDeathmatchFFA === 'function' && isDeathmatchFFA()) || (wsState?.connected && wsState.mode === 'FFA');
+    const nameplateOpts = {
+      localPlayer: player,
+      camera,
+      isMobile: isTouchDevice,
+      isFFA: isFfaMatch
+    };
+
+    for (const rp of activeRemotePlayers) {
+      drawPlayer(ctx, GROUND_Y, rp);
+      drawPlayerNameplate(ctx, rp, nameplateOpts);
+    }
+
+    for (const b of activeBots) {
+      drawPlayer(ctx, GROUND_Y, b);
+      drawPlayerNameplate(ctx, b, nameplateOpts);
+    }
+    endSection('players');
+
+    beginSection('fx_gore');
+    // Renderowanie efektów gore (krew w locie, odcięte głowy, urwane kończyny, upuszczona broń)
+    drawGore(ctx);
+    drawKillEffects(ctx, camera);
+    endSection('fx_gore');
+
+    beginSection('fx_pickups');
+    drawPickupsWorld(ctx, camera);
+    endSection('fx_pickups');
+
+    if (isZombieModeActive()) {
+      beginSection('fx_zombies'); drawZombieSystem(ctx, camera); endSection('fx_zombies');
+    }
+
+    beginSection('fx_misc');
+
+    drawBurningEffects(ctx, [player, ...activeBots, ...activeRemotePlayers, ...(typeof getActiveZombies === 'function' ? getActiveZombies() : [])], null);
+    drawBarrelSmoke(ctx);
+
+    const devMenuEl = document.getElementById('dev-menu');
+    const modalEl = document.getElementById('mp-modal') || mpModal;
+    const isDevOpenForCrosshair = devMenuEl && !devMenuEl.classList.contains('dev-menu-hidden');
+    const isMpOpenForCrosshair = modalEl && !modalEl.classList.contains('mp-modal-hidden');
+    const isEditorActive = !!(weaponEditorState?.isOpen);
+    const isEditorFreezeActive = !!(weaponEditorState?.isOpen && weaponEditorState?.freezeAim);
+
+    let shouldDrawCrosshair = !player.isDead && !isDevOpenForCrosshair && !isMpOpenForCrosshair && !isChatActive && GAME_STATE.current === 'PLAYING';
+    const isMeleeCombat = !!(player.currentWeapon?.isMelee || player.currentWeapon?.id === 'MACHETE' || player.currentWeapon?.id === 'KNIFE' || player.currentWeapon?.id === 'AXE' || player.meleeState);
+    if (isThrowingGrenade || isWeaponHolstered || isMeleeCombat || (rightStick && rightStick.armedMode === 'GRENADE')) shouldDrawCrosshair = false;
+    if (isTouchDevice && !isAimingWithStick) shouldDrawCrosshair = false;
+
+    // Wymuś widoczność celownika w trybie edytora broni i zamrożonego celowania
+    if (!player.isDead && isEditorActive) {
+      if (isEditorFreezeActive) {
+        // W zamrożonym celowaniu rysuj celownik w pozie celowania (AIM)
+        shouldDrawCrosshair = (weaponEditorState.previewPose === 'AIM');
+      } else {
+        shouldDrawCrosshair = true;
+      }
+    }
+
+    if (shouldDrawCrosshair) {
+      if (isEditorFreezeActive && weaponEditorState?.previewPose === 'AIM') {
+        const muzzle = getMuzzlePosition(player, player.currentWeapon);
+        const chX = muzzle.muzzleX + Math.cos(muzzle.barrelAngle) * 300;
+        const chY = muzzle.muzzleY + Math.sin(muzzle.barrelAngle) * 300;
+        drawCrosshair(ctx, chX, chY);
+      } else {
+        const isRpg = !!(player.currentWeapon && player.currentWeapon.id === 'RPG7');
+        _crosshairAimOpts.clearanceRadius = isRpg ? 7.5 : 0;
+        _crosshairAimOpts.rpgSelfBlastRadius = isRpg ? 145 : 0;
+        _crosshairAimOpts.groundY = effectiveDrawGroundY;
+        computeCrosshairAimHit(player, player.aimX, player.aimY, _crosshairAimOpts, _crosshairAimHit);
+        drawCrosshair(ctx, _crosshairAimHit.x, _crosshairAimHit.y, _crosshairAimHit.dangerClose ? '#f97316' : null);
+      }
+    }
+    endSection('fx_misc');
+
+    // Renderowanie elementów areny na pierwszym planie (np. łańcuchy, ołtarz, stemple)
+    beginSection('fg');
+    renderArenaForeground(ctx, camera);
+    endSection('fg');
+
+    beginSection('fx_hazards');
+    drawHazards(ctx, camera);
+    endSection('fx_hazards');
+
+    beginSection('fx_lighting');
+    const isDebugCol = (typeof isDebugCollidersEnabled === 'function') ? isDebugCollidersEnabled() : DEBUG_COLLIDERS;
+    if (isDebugCol && typeof drawDebugColliders === 'function') {
+      drawDebugColliders(ctx, effectiveDrawGroundY, player, { activeBots, remotePlayer });
+    }
+
+    drawShockwaves(ctx, camera);
+    drawLighting(ctx, camera, activeArenaId);
+    drawArenaOverscrollMaskAndFrame(ctx, camera, activeArenaId);
+    endSection('fx_lighting');
+
+    ctx.restore();
+
+    beginSection('fx_vignette');
+    drawCinematicVignette(ctx);
+    if (isZombieModeActive()) drawZombieHUD(ctx);
+
+    if (isDebugCol && (typeof window !== 'undefined' && !!window.DEBUG_MODE)) {
+      ctx.save();
+      ctx.font = 'bold 11px monospace';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2.5;
+      ctx.fillStyle = '#ffffff';
+      const dbgTxt = 'LINIE KOLIZJI: WŁ (PRZERYWANA BIAŁA LINIA) [F1 / ~ / DEV]';
+      ctx.strokeText(dbgTxt, 16, 24);
+      ctx.fillText(dbgTxt, 16, 24);
+      ctx.restore();
+    }
+    endSection('fx_vignette');
+
+    beginSection('hud');
+    const isMatchRunning = (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === 'PAUSED' || (GAME_STATE.current === 'SETTINGS' && GAME_STATE.previous !== 'MENU'));
+    if (isMatchRunning) {
+      drawHUD(ctx, player, leftStick, btnCluster, rightStick, null, false, { activeArenaId, arenaScore, bot, remotePlayer });
+      const currentActiveBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
+      const activeRemotes = (typeof getActiveRemotePlayers === 'function') ? getActiveRemotePlayers() : (remotePlayer.active ? [remotePlayer] : []);
+      const combatants = [player, ...currentActiveBots, ...activeRemotes];
+      if (typeof getActiveZombies === 'function') {
+        combatants.push(...getActiveZombies());
+      }
+      drawKillstreakWorld(ctx, camera, combatants, player);
+      drawKillstreakHUD(ctx, canvas, player);
+      drawCallouts(ctx, camera, canvas);
+      drawPickupPrompt(ctx, camera, isTouchDevice);
+    }
+
+    if (editorState.active) {
+      ctx.save();
+      const bannerW = 500;
+      const bannerH = 26;
+      const bannerX = (W - bannerW) / 2;
+      const bannerY = H - 38;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.45)';
+      ctx.lineWidth = 1.2;
+      if (ctx.roundRect) ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 6);
+      else ctx.rect(bannerX, bannerY, bannerW, bannerH);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#050810';
+      ctx.lineWidth = 2.5;
+      ctx.fillStyle = '#00e5ff';
+      const currentToolLabel = editorState.selectedType ? `[NARZĘDZIE: ${getObstacleDef(editorState.selectedType)?.name || editorState.selectedType}]` : '[WYBIERZ PRZESZKODĘ Z MENU DEV]';
+      const edTxt = `EDYTOR: ${currentToolLabel} | LPM: Postaw | PPM: Usuń/Anuluj | Ctrl+Z: Cofnij`;
+      ctx.strokeText(edTxt, W / 2, bannerY + 17);
+      ctx.fillText(edTxt, W / 2, bannerY + 17);
+      ctx.restore();
+    }
+    endSection('hud');
+
+    drawMobilePerfHUD(ctx);
+  };
+}
