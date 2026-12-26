@@ -407,7 +407,7 @@ function update() {
   updateJetpackParticles();
   updateMovableObstacles(effectiveGroundY);
   if (_pm) _t = performance.now(); updateGore(effectiveGroundY, ARENA_PLATFORMS, customObstacles); if (_pm) _uGore += performance.now() - _t;
-  updateKillEffects((FRAME_DURATION / 1000) || (1 / 60));
+  updateKillEffects((FRAME_DURATION / 1000) || (1 / 60), effectiveGroundY, ARENA_PLATFORMS);
 
   const headEntities = [player, ...activeBots, ...activeZombies, ...activeRemotePlayers];
   if (_pm) _t = performance.now(); updateSeveredHeads(headEntities, effectiveGroundY, ARENA_PLATFORMS); if (_pm) _uGore += performance.now() - _t;

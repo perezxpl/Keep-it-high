@@ -114,49 +114,52 @@ const COSTUME_SVG_ICONS = Object.freeze({
     </g>
   </svg>`,
 
-  killfx_gravity: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <g stroke="#0A0D12" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
-      <circle cx="64" cy="64" r="46" stroke="#7E22CE" stroke-width="3.2" stroke-dasharray="14 9"/>
-      <circle cx="64" cy="64" r="34" stroke="#C084FC" stroke-width="2.2"/>
-      <path d="M18 32 L44 50 L40 54 L14 38 Z" fill="#A855F7"/>
-      <path d="M110 32 L84 50 L88 54 L114 38 Z" fill="#C084FC"/>
-      <path d="M18 96 L44 78 L40 74 L14 90 Z" fill="#C084FC"/>
-      <path d="M110 96 L84 78 L88 74 L114 90 Z" fill="#A855F7"/>
-      <path d="M64 12 L68 38 L60 38 Z" fill="#F3E8FF"/>
-      <path d="M64 116 L68 90 L60 90 Z" fill="#F3E8FF"/>
-      <circle cx="64" cy="64" r="21" fill="#06080E" stroke="#A855F7" stroke-width="4.2"/>
-      <circle cx="64" cy="64" r="25" stroke="#F3E8FF" stroke-width="1.4"/>
-      <path d="M55 57 L64 51 L73 57 L73 71 L64 77 L55 71 Z" fill="#1E1035" stroke="#C084FC" stroke-width="1.6"/>
-      <circle cx="64" cy="64" r="6" fill="#06080E" stroke="#F3E8FF" stroke-width="1.5"/>
+  killfx_8bit: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.4" stroke-linejoin="miter">
+      <rect x="44" y="44" width="18" height="18" fill="#22C55E"/>
+      <rect x="64" y="44" width="18" height="18" fill="#FFFFFF"/>
+      <rect x="44" y="64" width="18" height="18" fill="#38BDF8"/>
+      <rect x="64" y="64" width="18" height="18" fill="#FF8A00"/>
+      <rect x="24" y="34" width="14" height="14" fill="#38BDF8"/>
+      <rect x="88" y="30" width="14" height="14" fill="#FF8A00"/>
+      <rect x="54" y="22" width="14" height="14" fill="#22C55E"/>
+      <rect x="18" y="62" width="14" height="14" fill="#1E293B"/>
+      <rect x="94" y="60" width="14" height="14" fill="#22C55E"/>
+      <rect x="28" y="88" width="14" height="14" fill="#FF8A00"/>
+      <rect x="84" y="86" width="14" height="14" fill="#38BDF8"/>
+      <rect x="56" y="92" width="14" height="14" fill="#FFFFFF"/>
+      <rect x="14" y="18" width="10" height="10" fill="#FFFFFF"/>
+      <rect x="104" y="18" width="10" height="10" fill="#38BDF8"/>
+      <rect x="104" y="98" width="10" height="10" fill="#1E293B"/>
+      <rect x="14" y="102" width="10" height="10" fill="#22C55E"/>
+      <rect x="58" y="58" width="12" height="12" fill="#FFF5C4"/>
     </g>
   </svg>`,
 
-  killfx_katana: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
-      <path d="M14 102 L58 54 L114 22 L70 72 Z" fill="#E11D48"/>
-      <path d="M24 94 L62 56 L106 28 L68 68 Z" fill="#FFFFFF" stroke="none"/>
-      <path d="M22 24 L68 58 L110 104 L60 68 Z" fill="#FF6B1A"/>
-      <path d="M30 32 L66 60 L102 96 L62 66 Z" fill="#FFF7ED" stroke="none"/>
-      <path d="M10 66 L64 58 L118 62 L64 70 Z" fill="#E11D48"/>
-      <path d="M22 65 L64 60 L106 63 L64 67 Z" fill="#FFFFFF" stroke="none"/>
-      <path d="M40 24 L46 32 L38 34 Z" fill="#FF8A00"/>
-      <path d="M90 36 L98 30 L94 42 Z" fill="#FACC15"/>
-      <path d="M88 94 L98 92 L92 102 Z" fill="#E11D48"/>
-      <path d="M32 90 L38 102 L26 98 Z" fill="#FF6B1A"/>
-      <path d="M64 46 L70 64 L64 82 L58 64 Z" fill="#FFFFFF"/>
-    </g>
-  </svg>`,
-
-  killfx_cryo: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <g stroke="#0A0D12" stroke-width="2.2" stroke-linejoin="round">
-      <path d="M64 10 L76 42 L112 34 L86 64 L114 92 L76 86 L64 118 L52 86 L14 92 L42 64 L16 34 L52 42 Z" fill="#0284C7"/>
-      <path d="M64 20 L73 48 L100 42 L80 64 L100 86 L73 80 L64 108 L55 80 L28 86 L48 64 L28 42 L55 48 Z" fill="#38BDF8"/>
-      <path d="M64 34 L72 54 L90 64 L72 74 L64 94 L56 74 L38 64 L56 54 Z" fill="#E0F7FF"/>
-      <path d="M64 44 L70 64 L64 84 L58 64 Z" fill="#FFFFFF" stroke="none"/>
-      <path d="M18 18 L32 22 L24 34 Z" fill="#7DD3FC"/>
-      <path d="M108 18 L114 32 L98 26 Z" fill="#E0F7FF"/>
-      <path d="M106 104 L116 114 L98 114 Z" fill="#7DD3FC"/>
-      <path d="M22 104 L34 112 L16 116 Z" fill="#38BDF8"/>
+  killfx_cards: `<svg class="shop-item-svg" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <g stroke="#0A0D12" stroke-width="2.4" stroke-linejoin="round">
+      <g transform="rotate(-22 44 74)">
+        <rect x="20" y="30" width="44" height="64" rx="3" fill="#181E2A"/>
+        <rect x="26" y="36" width="32" height="52" rx="1.5" fill="none" stroke="#F5C451" stroke-width="2"/>
+        <polygon points="42,50 51,62 42,74 33,62" fill="#F5C451" stroke="#0A0D12" stroke-width="1.6"/>
+      </g>
+      <g transform="rotate(20 84 74)">
+        <rect x="64" y="30" width="44" height="64" rx="3" fill="#F5F2EA"/>
+        <rect x="69" y="35" width="34" height="54" rx="1.5" fill="none" stroke="#CBD5E1" stroke-width="1.4"/>
+        <polygon points="86,49 95,62 86,75 77,62" fill="#141820" stroke="none"/>
+        <polygon points="73,39 76,43 73,47 70,43" fill="#141820" stroke="none"/>
+      </g>
+      <g transform="rotate(-2 64 68)">
+        <rect x="41" y="22" width="46" height="68" rx="3.5" fill="#F5F2EA"/>
+        <rect x="46" y="27" width="36" height="58" rx="1.5" fill="none" stroke="#F5C451" stroke-width="1.8"/>
+        <polygon points="64,40 76,56 64,72 52,56" fill="#E11D48" stroke="#0A0D12" stroke-width="1.8"/>
+        <polygon points="64,49 69,56 64,63 59,56" fill="#FFF1F2" stroke="none"/>
+        <polygon points="51,31 54.5,35.5 51,40 47.5,35.5" fill="#E11D48" stroke="none"/>
+        <polygon points="77,72 80.5,76.5 77,81 73.5,76.5" fill="#E11D48" stroke="none"/>
+      </g>
+      <polygon points="22,20 27,26 22,32 17,26" fill="#F5C451"/>
+      <polygon points="108,22 112,27 108,32 104,27" fill="#E11D48"/>
+      <polygon points="106,98 111,103 106,108 101,103" fill="#F5C451"/>
     </g>
   </svg>`
 });
@@ -557,7 +560,7 @@ function drawPreviewFrame(canvas, entry) {
 
   if (entry.category === 'KILL_FX') {
     const fxCenterY = Math.round(floorY - 40 * scale);
-    drawKillEffectPreview(ctx, entry.id, pivotX, fxCenterY, nowSec, Math.min(1.5, scale * 0.92));
+    drawKillEffectPreview(ctx, entry.id, pivotX, fxCenterY, nowSec, Math.min(1.5, scale * 0.92), floorY);
   }
 
   ctx.restore();

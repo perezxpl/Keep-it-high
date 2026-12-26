@@ -135,8 +135,8 @@ export const SHOP_CATALOG = Object.freeze([
     iconUrl: './assets/shop/icon_ronin_boots.webp'
   }),
   Object.freeze({
-    id: 'killfx_gravity',
-    name: 'IMPLOZJA GRAWITACYJNA',
+    id: 'killfx_8bit',
+    name: 'ROZPAD 8-BIT',
     category: 'KILL_FX',
     categoryLabel: 'ELIMINACJA',
     equipSlot: 'killFxSkin',
@@ -147,15 +147,15 @@ export const SHOP_CATALOG = Object.freeze([
     pricePln: 19.99,
     currency: 'PLN',
     badgeText: 'LEGENDARNY',
-    description: 'Eliminacja zasysa otoczenie do punktu osobliwości i zapada się z falą uderzeniową.',
-    accentColor: '#a855f7',
-    secondaryColor: '#f3e8ff',
-    spotlightColor: 'rgba(139, 92, 246, 0.30)',
-    iconType: 'killfx_gravity'
+    description: 'Cel rozpada się na grube pikselowe kostki odbijające się od podłoża w rytmie retro 8-bit.',
+    accentColor: '#22c55e',
+    secondaryColor: '#38bdf8',
+    spotlightColor: 'rgba(34, 197, 94, 0.28)',
+    iconType: 'killfx_8bit'
   }),
   Object.freeze({
-    id: 'killfx_katana',
-    name: 'CIĘCIE KATANY',
+    id: 'killfx_cards',
+    name: 'TALIA KART',
     category: 'KILL_FX',
     categoryLabel: 'ELIMINACJA',
     equipSlot: 'killFxSkin',
@@ -166,30 +166,11 @@ export const SHOP_CATALOG = Object.freeze([
     pricePln: 19.99,
     currency: 'PLN',
     badgeText: 'LEGENDARNY',
-    description: 'Przez cel przechodzą błyskawiczne szramy ostrza zostawiające karmazynowe iskry.',
+    description: 'Eliminacja zamienia przeciwnika w wirującą chmurę taktycznych kart do gry.',
     accentColor: '#e11d48',
-    secondaryColor: '#ff6b1a',
-    spotlightColor: 'rgba(225, 29, 72, 0.30)',
-    iconType: 'killfx_katana'
-  }),
-  Object.freeze({
-    id: 'killfx_cryo',
-    name: 'KRIOGENICZNE ROZBICIE',
-    category: 'KILL_FX',
-    categoryLabel: 'ELIMINACJA',
-    equipSlot: 'killFxSkin',
-    mobilitySlot: 'any',
-    mobilityLabel: 'EFEKT ELIMINACJI',
-    shortSlotLabel: 'ELIMINACJA',
-    rarity: 'LEGENDARY',
-    pricePln: 19.99,
-    currency: 'PLN',
-    badgeText: 'LEGENDARNY',
-    description: 'Cel zamarza w krystalicznym błysku i rozpada się na wirujące odłamki lodu.',
-    accentColor: '#38bdf8',
-    secondaryColor: '#e0f7ff',
-    spotlightColor: 'rgba(56, 189, 248, 0.30)',
-    iconType: 'killfx_cryo'
+    secondaryColor: '#f5c451',
+    spotlightColor: 'rgba(225, 29, 72, 0.28)',
+    iconType: 'killfx_cards'
   }),
   Object.freeze({
     id: 'phoenix_trail',
