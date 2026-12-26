@@ -281,12 +281,27 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   // Okno 0.45 s (27 klatek) i prog przemieszczenia < 12 px + detektor makro-stagnacji / head-bonk
   const isTryingToMove = !!(bKeys.left || bKeys.right || bKeys.up);
   if (brain) {
+    if ((brain.lowHeadCrouchCooldown || 0) > 0) brain.lowHeadCrouchCooldown--;
     // Low-headroom auto-crouch continuation (keeps horizontal movement, suppresses jump)
     if ((brain.lowHeadCrouchTimer || 0) > 0) {
       brain.lowHeadCrouchTimer--;
-      bKeys.down = true;
-      bKeys.up = false;
+      bKeys.down = true; bKeys.up = false;
       botTarget.crouchTimer = Math.max(botTarget.crouchTimer || 0, 2);
+      if (brain.lowHeadCrouchTimer <= 0 && Math.abs(botTarget.x - (brain.lowHeadCrouchStartX ?? botTarget.x)) < 12) {
+        brain.lowHeadCrouchCooldown = 84; brain.lowHeadFrames = 0;
+        bKeys.down = false; botTarget.crouchTimer = 0;
+        const flipDir = bKeys.left ? 1 : (bKeys.right ? -1 : (botCenterX < arenaW * 0.5 ? 1 : -1));
+        brain.unstuckDir = flipDir; brain.unstuckActionTimer = 30; brain.navRepathTimer = 0;
+        bKeys.left = flipDir < 0; bKeys.right = flipDir > 0;
+        applyFacingHysteresis(botTarget, flipDir, brain, false);
+      }
+    }
+    if (brain.navFuelRest && botTarget.onGround) {
+      brain.stuckWindowFrames = 0; brain.stuckAnchorX = botTarget.x; brain.stuckAnchorY = botTarget.y;
+      brain.macroStallFrames = 0; brain.macroAnchorX = botTarget.x; brain.macroAnchorY = botTarget.y;
+      brain.hardPinFrames = 0; brain.hardPinX = botTarget.x; brain.hardPinY = botTarget.y;
+      brain.unstuckActionTimer = 0; botTarget._stuckTimer = 0;
+      return false;
     }
     // Hard-Pin Recovery: zero-alloc escape when bot stays pinned inside <=12x12px for >=75 frames
     if ((brain.hardPinTimer || 0) > 0) {
@@ -439,23 +454,15 @@ export function evaluateBotUnstuck(botTarget, bKeys, targetX, targetY, currentAr
   }
 
   // Low-headroom auto-crouch: if grounded and pushing left/right under a low overhang with zero X progress for >= 18 frames
-  if (brain && botTarget.onGround && (bKeys.left || bKeys.right) && (brain.overheadBlocked || (info.isUnderOverhead && info.clearance <= 20))) {
+  if (brain && (brain.lowHeadCrouchTimer || 0) <= 0 && (brain.lowHeadCrouchCooldown || 0) <= 0 && botTarget.onGround && (bKeys.left || bKeys.right) && (brain.overheadBlocked || (info.isUnderOverhead && info.clearance <= 20))) {
     const lhDx = Math.abs(botTarget.x - (brain.lowHeadX ?? botTarget.x));
-    if (brain.lowHeadX === undefined || lhDx >= 2) {
-      brain.lowHeadX = botTarget.x;
-      brain.lowHeadFrames = 0;
-    } else if (++brain.lowHeadFrames >= 18) {
-      brain.lowHeadFrames = 0;
-      brain.lowHeadCrouchTimer = 30;
-      bKeys.down = true;
-      bKeys.up = false;
-      botTarget.crouchTimer = Math.max(botTarget.crouchTimer || 0, 2);
+    if (brain.lowHeadX === undefined || lhDx >= 2) { brain.lowHeadX = botTarget.x; brain.lowHeadFrames = 0; }
+    else if (++brain.lowHeadFrames >= 18) {
+      brain.lowHeadFrames = 0; brain.lowHeadCrouchTimer = 30; brain.lowHeadCrouchStartX = botTarget.x;
+      bKeys.down = true; bKeys.up = false; botTarget.crouchTimer = Math.max(botTarget.crouchTimer || 0, 2);
       return false;
     }
-  } else if (brain) {
-    brain.lowHeadX = botTarget.x;
-    brain.lowHeadFrames = 0;
-  }
+  } else if (brain) { brain.lowHeadX = botTarget.x; brain.lowHeadFrames = 0; }
 
   // SYTUACJA A0: ZSYNCHRONIZOWANA EWAKUACJA SPOD NAWISU / RURY NAD CELEM
   if (brain && brain.navActive && brain.overheadBlocked) {

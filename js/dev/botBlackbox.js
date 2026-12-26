@@ -597,14 +597,16 @@ export function recordBotBlackboxTick(bot, brain, bKeys, arenaId, frameCounter) 
   let detectedType = TYPE_NONE;
   const holdL = (s.sumL * 100) / cnt;
   const holdR = (s.sumR * 100) / cnt;
+  const fuelRestPctWin = (s.sumFuelRst * 100) / cnt;
+  const vertYoYo = (cnt >= 120 && losPct < 40 && fuelRestPctWin < 50 && spanX < 180 && spanY >= 140 && netDisp < 140 && pathLen >= 350);
 
   if ((holdL >= 75 || holdR >= 75) && spanX < 32 && spanY < 55 && losPct < 40) {
     detectedType = TYPE_WALL_PUSH;
   } else if (losPct < 50 && spanX < 180 && spanY < 180 && netDisp < 120 &&
              (edgeStall >= 75 || activeBans >= 2 || (!navActive && spanX < 100 && spanY < 100 && cnt >= 120))) {
     detectedType = TYPE_STALL_LOOP;
-  } else if (cnt >= 120 && spanX < 140 && spanY < 140 && netDisp < 85 && losPct < 50 &&
-             (pathLen >= 130 || s.sumDirFlips >= 4 || s.sumWpFlips >= 3 || s.sumStateFlips >= 3)) {
+  } else if (vertYoYo || (cnt >= 120 && spanX < 140 && spanY < 140 && netDisp < 85 && losPct < 50 &&
+             (pathLen >= 130 || s.sumDirFlips >= 4 || s.sumWpFlips >= 3 || s.sumStateFlips >= 3))) {
     detectedType = TYPE_OSCILLATION;
   }
 

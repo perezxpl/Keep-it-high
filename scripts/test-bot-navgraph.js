@@ -1257,6 +1257,59 @@ async function run() {
       assert.strictEqual(br.navFuelRest, false, '10d: navFuelRest must not trigger while airborne');
       console.log('[S10 10d FUEL_REST_NO_AIR] OK');
     }
+
+    // 10e. Chimney climb (163, 2255) -> (166, 1454) at fuel=24%: dynamic navFuelRest holds until high-climb fuel, unstuck never interrupts
+    {
+      const { evaluateBotUnstuck } = await import('../js/botNavigation.js');
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const br = ensureBotBrainState(createBotInstance(0, true)); resetBotNavState(br);
+      const stub = { x: 163, y: 2255, w: 26, h: 72, onGround: true, isJumping: false, jetFuel: 0.24 * 144, jetMax: 144, vy: 0 };
+      const k = { left: false, right: false, up: false, down: false };
+      let entered = false, stayedInRestAt50 = false, exitedAtFull = false, unstuckFired = false;
+      for (let f = 1; f <= 160; f++) {
+        if (br.navFuelRest) stub.jetFuel = Math.min(144, stub.jetFuel + 0.9);
+        updateBotNavRunner(stub, br, { ...a2Snap, frameCounter: f }, {
+          mode: NAV_MODE.PURSUIT, goalX: 166, goalY: 1454, botIndex: 0, frameCounter: f,
+          hasJetpack: true, safeUnderFeet: 2327, hasLos: false, inMeleeOrDodge: false
+        });
+        evaluateBotUnstuck(stub, k, 166, 1454, 'ARENA_2', 2400, null, br);
+        if (br.unstuckActionTimer > 0) unstuckFired = true;
+        if (f === 1) entered = !!br.navFuelRest;
+        if (entered && stub.jetFuel / 144 >= 0.48 && stub.jetFuel / 144 <= 0.65 && br.navFuelRest) stayedInRestAt50 = true;
+        if (entered && stub.jetFuel / 144 >= 0.90 && !br.navFuelRest) { exitedAtFull = true; break; }
+      }
+      console.log(`[S10 10e CHIMNEY_FUEL_REST] entered=${entered} stayedAt50=${stayedInRestAt50} exitedAtFull=${exitedAtFull} unstuckFired=${unstuckFired} fuel=${Math.round(stub.jetFuel / 144 * 100)}%`);
+      assert.ok(entered, '10e: tall chimney climb at 24% fuel must enter navFuelRest');
+      assert.ok(stayedInRestAt50, '10e: navFuelRest must NOT exit at old 36% threshold on tall climb');
+      assert.ok(!unstuckFired, '10e: unstuck must NOT interrupt grounded navFuelRest');
+      assert.ok(exitedAtFull, '10e: navFuelRest must release once high-climb fuel threshold is reached');
+    }
+
+    // 10f. lowHeadCrouch cooldown at (2715, 2303) with ovBlocked: after failed crouch, sets cooldown, clears down, and flips direction
+    {
+      const { evaluateBotUnstuck } = await import('../js/botNavigation.js');
+      invalidateArenaNavGraphCache(); switchArena('ARENA_2', player);
+      const b = createBotInstance(0, true);
+      b.x = 2715; b.y = 2303; b.w = 26; b.h = 72; b.onGround = true; b.isJumping = false; b.isDead = false;
+      const br = ensureBotBrainState(b); resetBotNavState(br);
+      br.overheadBlocked = true; br.navActive = false;
+      const k = { left: true, right: false, up: false, down: false };
+      let enteredCrouch = false, cooldownSet = false, downCleared = false, flipped = false;
+      for (let f = 0; f < 65; f++) {
+        k.left = br.unstuckDir > 0 ? false : true; k.right = br.unstuckDir > 0;
+        evaluateBotUnstuck(b, k, 2500, 2303, 'ARENA_2', 2400, null, br);
+        if ((br.lowHeadCrouchTimer || 0) > 0) enteredCrouch = true;
+        if (enteredCrouch && (br.lowHeadCrouchCooldown || 0) >= 60) {
+          cooldownSet = true;
+          downCleared = !k.down;
+          flipped = br.unstuckDir > 0;
+          break;
+        }
+      }
+      console.log(`[S10 10f LOW_HEAD_COOLDOWN] entered=${enteredCrouch} cooldownSet=${cooldownSet} downCleared=${downCleared} flipped=${flipped} cd=${br.lowHeadCrouchCooldown}`);
+      assert.ok(enteredCrouch, '10f: bot must enter lowHeadCrouch when pushing under low overhang');
+      assert.ok(cooldownSet && downCleared && flipped, '10f: failed lowHeadCrouch must trigger cooldown, clear down key, and flip direction');
+    }
   }
 
   console.log('\nALL NAVGRAPH TESTS PASSED.');

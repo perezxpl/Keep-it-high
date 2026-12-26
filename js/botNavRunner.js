@@ -10,28 +10,9 @@ export const NAV_MODE = Object.freeze({ NONE: 0, PATROL: 1, PURSUIT: 2, FIRE_ESC
 const NAV_PATH_CAPACITY = 24, REBUILD_COOLDOWN_FRAMES = 20, MAX_ASTAR_PER_FRAME = 1;
 const NAV_BAN_CAP = 6, STALL_BAN_THRESHOLD = 96, BAN_DURATION_FRAMES = 420;
 
-// Module-level cached arena graph state (zero allocations in tick)
-let _cachedGraph = null;
-let _cachedArenaId = '';
-let _cachedGeomSig = 0;
-let _cachedPlatLen = -1;
-let _cachedSolidLen = -1;
-let _cachedPolyLen = -1;
-let _cachedGraphVersion = 0;
-let _lastRebuildFrame = -9999;
-let _lastSigCheckFrame = -9999;
-
-// Per-frame A* budget guard (strict <= 1 full path search per game tick)
-let _astarBudgetFrame = -9999;
-let _astarBudgetUsed = 0;
-let _lastFrameAstarCount = 0;
-let _totalAstarCount = 0;
-
-// Dynamic hazard sync guard (shared across all bots on same frame)
-let _lastHazardSyncFrame = -9999;
-let _lastHazardSig = 0;
-let _lastHazardGraphVersion = -1;
-let _hadDynamicHazards = false;
+let _cachedGraph = null, _cachedArenaId = '', _cachedGeomSig = 0, _cachedPlatLen = -1, _cachedSolidLen = -1, _cachedPolyLen = -1, _cachedGraphVersion = 0, _lastRebuildFrame = -9999, _lastSigCheckFrame = -9999;
+let _astarBudgetFrame = -9999, _astarBudgetUsed = 0, _lastFrameAstarCount = 0, _totalAstarCount = 0;
+let _lastHazardSyncFrame = -9999, _lastHazardSig = 0, _lastHazardGraphVersion = -1, _hadDynamicHazards = false;
 
 export function getNavRunnerPerfStats() {
   return {
@@ -228,6 +209,7 @@ export function ensureBotNavState(brain) {
     brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
     brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
     brain.navAnchorX = 0; brain.navAnchorY = 0; brain.navAnchorFrames = 0; brain.navTrapCount = 0; brain.navForcePatrolUntil = 0;
+    brain.navShaftAnchorX = 0; brain.navShaftFrames = 0;
   }
   return brain;
 }
@@ -246,6 +228,7 @@ export function resetBotNavState(brain) {
   brain.navOvTimer = 0; brain.navOvDir = 0; brain.navOvExitX = 0; brain.navOvMinX = 0; brain.navOvMaxX = 0; brain.navOvTopY = 0;
   brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999;
   brain.navAnchorX = 0; brain.navAnchorY = 0; brain.navAnchorFrames = 0; brain.navTrapCount = 0; brain.navForcePatrolUntil = 0;
+  brain.navShaftAnchorX = 0; brain.navShaftFrames = 0;
 }
 function banNavEdge(brain, fromNode, toNode, frameCounter) {
   const c = brain.navBanCursor % NAV_BAN_CAP;
@@ -754,12 +737,14 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   const isAirborne = !botTarget.onGround || !!botTarget.isJumping;
 
   const curFuel = botTarget.jetFuel || 0;
+  const climbDy = (hasJetpack && edgeType === NAV_EDGE_TYPE.FLY && wpY < botTarget.y) ? (botTarget.y - wpY) : 0;
+  const reqFuel = climbDy > 220 ? Math.min(0.90, 0.36 + (climbDy - 220) * 0.00108) : 0.36;
   if ((brain.navFuelRestCooldown || 0) > 0) brain.navFuelRestCooldown--;
   if (!brain.navFuelRest) {
-    if (fuelRatio < 0.10 && !isAirborne && intent.safeUnderFeet !== null && (brain.navFuelRestCooldown || 0) <= 0) {
+    if ((fuelRatio < 0.10 || (climbDy > 220 && fuelRatio < reqFuel * 0.85)) && !isAirborne && intent.safeUnderFeet !== null && (brain.navFuelRestCooldown || 0) <= 0) {
       brain.navFuelRest = true; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestStartFuel = curFuel;
     }
-  } else if ((!isAirborne && fuelRatio >= 0.36) || intent.safeUnderFeet === null) {
+  } else if ((!isAirborne && fuelRatio >= reqFuel) || intent.safeUnderFeet === null) {
     brain.navFuelRest = false; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0;
   } else {
     brain.navFuelRestAirFrames = isAirborne ? ((brain.navFuelRestAirFrames || 0) + 1) : 0;
@@ -768,6 +753,16 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
     if (brain.navFuelRestAirFrames > 45 || brain.navFuelRestFrames >= 60) {
       brain.navFuelRest = false; brain.navFuelRestFrames = 0; brain.navFuelRestAirFrames = 0; brain.navFuelRestCooldown = 90; brain.navRepathTimer = 0;
     }
+  }
+  const inShaftClimb = (!intent.hasLos && !brain.navFuelRest && edgeType === NAV_EDGE_TYPE.FLY && wpY < botTarget.y - 200);
+  if (!inShaftClimb || brain.navShaftFrames === 0 || Math.abs(botCenterX - brain.navShaftAnchorX) > 110) {
+    brain.navShaftAnchorX = botCenterX; brain.navShaftFrames = inShaftClimb ? 1 : 0;
+  } else if (++brain.navShaftFrames >= 270) {
+    banNavEdge(brain, prevNode, wpNode, frameCounter);
+    brain.navForcePatrolUntil = frameCounter + 210;
+    brain.navPatrolNode = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, wpNode, 420);
+    brain.navPatrolStallFrames = 0; brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0;
+    brain.navShaftAnchorX = botCenterX; brain.navShaftFrames = 0;
   }
 
   let targetX = wpX;

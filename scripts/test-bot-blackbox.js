@@ -194,11 +194,38 @@ function run() {
     assert.equal(stats.stallLoop, 0, 'Escaping bot (NetDisp>300px) and fighting bot (LOS=100%) must yield 0 STALL_LOOP incidents');
   }
 
+  // Test 7: Vertical chimney yo-yo OSCILLATION vs single upward climb
+  resetBotBlackbox();
+  setBotBlackboxEnabled(true);
+  {
+    const yoyo = makeBot({ botIndex: 5, name: 'CHIMNEY', x: 163, y: 2255, onGround: false });
+    const yoyoBrain = makeBrain({ hasLos: false, navActive: true, navFuelRest: false });
+    const yoyoKeys = makeKeys({ up: true });
+
+    const climber = makeBot({ botIndex: 6, name: 'CLIMBER', x: 300, y: 2255, onGround: false });
+    const climberBrain = makeBrain({ hasLos: false, navActive: true, navFuelRest: false });
+    const climberKeys = makeKeys({ up: true });
+
+    for (let f = 1; f <= 180; f++) {
+      const goingUp = (Math.floor(f / 30) % 2) === 0;
+      const p = (f % 30) / 30;
+      yoyo.x = 163 + p * 17;
+      yoyo.y = goingUp ? (2255 - p * 405) : (1850 + p * 405);
+      recordBotBlackboxTick(yoyo, yoyoBrain, yoyoKeys, 'arena-2', f);
+
+      climber.y = 2255 - (f / 180) * 500;
+      recordBotBlackboxTick(climber, climberBrain, climberKeys, 'arena-2', f);
+    }
+    const stats = getBotBlackboxStats();
+    assert.equal(stats.oscillation, 1, 'Vertical chimney yo-yo must trigger exactly 1 OSCILLATION incident');
+    assert.equal(stats.incidentCount, 1, 'Single upward climb (NetDisp=500px) must trigger 0 incidents');
+  }
+
   // Reset to clean OFF state
   resetBotBlackbox();
   setBotBlackboxEnabled(false);
 
-  console.log('test-bot-blackbox.js: ALL 6 TESTS PASSED');
+  console.log('test-bot-blackbox.js: ALL 7 TESTS PASSED');
 }
 
 run();
