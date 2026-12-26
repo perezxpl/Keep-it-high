@@ -528,3 +528,398 @@ export function computeCrosshairAimHit(shooter, rawTargetX, rawTargetY, opts = n
 
   return out;
 }
+
+const _DEG_TO_RAD = Math.PI / 180;
+const _MAX_TURBO_DIVE_RAD = 168 * _DEG_TO_RAD;
+const _rotLocalHit = { t: 0, lx: 0, ly: 0 };
+const _rollHitPose = {
+  dir: 1,
+  angle: 0,
+  hipBack: 0,
+  hipDropY: 0,
+  legTuck: 0,
+  headOffsetY: 0,
+  pivotOffsetY: 20.0
+};
+
+function clamp01Local(v) {
+  return v <= 0 ? 0 : (v >= 1 ? 1 : v);
+}
+
+function segProgLocal(t, a, b) {
+  return clamp01Local((t - a) / (b - a));
+}
+
+function smoothstepLocal(u) {
+  return u * u * (3 - 2 * u);
+}
+
+function lerpLocal(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function readRollHitboxPose(ch, out) {
+  const dir = (ch.rollDir && ch.rollDir < 0) ? -1 : 1;
+  const stage = (ch.rollStage === 'DIVE' || ch.rollStage === 'ROLL')
+    ? ch.rollStage
+    : ((ch.rollProgress || 0) < 0.28 ? 'DIVE' : 'ROLL');
+  let angleDeg = 0;
+  let hipDropY = 0;
+  let hipBack = 0;
+  let legTuck = 0;
+  let headOffsetY = 0;
+  let pivotOffsetY = 20.0;
+
+  if (stage === 'DIVE') {
+    const diveT = clamp01Local(ch.rollProgress !== undefined ? (ch.rollProgress / 0.28) : ((ch.rollStageFrames || 0) / 14));
+    if (diveT <= 0.58) {
+      const uLin = segProgLocal(diveT, 0.0, 0.58);
+      const u = smoothstepLocal(uLin);
+      angleDeg = lerpLocal(0, 62, uLin * 0.40 + u * 0.60);
+      hipDropY = lerpLocal(0, -2.0, u);
+      hipBack = lerpLocal(0, -3.0, u);
+      legTuck = 0.0;
+      headOffsetY = lerpLocal(0, 1.2, u);
+      pivotOffsetY = lerpLocal(20.0, 18.8, u);
+    } else {
+      const uLin = segProgLocal(diveT, 0.58, 1.0);
+      const u = smoothstepLocal(uLin);
+      angleDeg = lerpLocal(62, 88, uLin * 0.45 + u * 0.55);
+      hipDropY = lerpLocal(-2.0, 12.0, u);
+      hipBack = lerpLocal(-3.0, -6.0, u);
+      legTuck = lerpLocal(0.0, 0.28, u);
+      headOffsetY = lerpLocal(1.2, 2.6, u);
+      pivotOffsetY = lerpLocal(18.8, 17.4, u);
+    }
+  } else {
+    const groundT = clamp01Local(((ch.rollProgress !== undefined ? ch.rollProgress : 0.28) - 0.28) / 0.72);
+    const useEntry = Boolean(ch._rollHasEntryPose && !ch._rollStartedOnGround);
+    const startAngle = useEntry ? ch._rollEntryAngle : (ch._rollStartedOnGround ? 0 : 88);
+    const startHipDrop = useEntry ? ch._rollEntryHipDrop : (ch._rollStartedOnGround ? 0 : 12.0);
+    const startHipBack = useEntry ? ch._rollEntryHipBack : (ch._rollStartedOnGround ? 0 : -6.0);
+    const startLegTuck = useEntry ? ch._rollEntryLegTuck : (ch._rollStartedOnGround ? 0 : 0.28);
+    const startHeadOff = useEntry ? ch._rollEntryHeadOffsetY : (ch._rollStartedOnGround ? 0 : 2.6);
+    const startPivotY = useEntry ? ch._rollEntryPivotOffsetY : (ch._rollStartedOnGround ? 20.0 : 17.4);
+
+    if (groundT <= 0.34) {
+      const uLin = segProgLocal(groundT, 0.0, 0.34);
+      const u = smoothstepLocal(uLin);
+      angleDeg = lerpLocal(startAngle, 195, uLin * 0.45 + u * 0.55);
+      hipDropY = lerpLocal(startHipDrop, 36.0, u);
+      hipBack = lerpLocal(startHipBack, -10.5, u);
+      legTuck = lerpLocal(startLegTuck, 1.0, u);
+      headOffsetY = lerpLocal(startHeadOff, 4.6, u);
+      pivotOffsetY = lerpLocal(startPivotY, 15.5, u);
+    } else if (groundT <= 0.66) {
+      const u = segProgLocal(groundT, 0.34, 0.66);
+      const uEase = smoothstepLocal(u);
+      const crest = Math.sin(u * Math.PI);
+      angleDeg = lerpLocal(195, 310, u * 0.80 + uEase * 0.20);
+      hipDropY = 36 + crest * 1.5;
+      hipBack = -10.5 - crest * 0.8;
+      legTuck = 1.0;
+      headOffsetY = 4.6 + crest * 0.6;
+      pivotOffsetY = 15.5 + u * 0.5;
+    } else if (groundT <= 0.86) {
+      const uLin = segProgLocal(groundT, 0.66, 0.86);
+      const u = smoothstepLocal(uLin);
+      angleDeg = lerpLocal(310, 355, uLin * 0.45 + u * 0.55);
+      hipDropY = lerpLocal(36, 14, u);
+      hipBack = lerpLocal(-10.5, -2.5, u);
+      legTuck = lerpLocal(1.0, 0.25, u);
+      headOffsetY = lerpLocal(4.6, 1.2, u);
+      pivotOffsetY = lerpLocal(16.0, 18.5, u);
+    } else {
+      const uLin = segProgLocal(groundT, 0.86, 1.0);
+      const u = smoothstepLocal(uLin);
+      angleDeg = lerpLocal(355, 360, uLin * 0.5 + u * 0.5);
+      hipDropY = lerpLocal(14, 0, u);
+      hipBack = lerpLocal(-2.5, 0, u);
+      legTuck = lerpLocal(0.25, 0.0, u);
+      headOffsetY = lerpLocal(1.2, 0.0, u);
+      pivotOffsetY = lerpLocal(18.5, 20.0, u);
+    }
+  }
+
+  out.dir = dir;
+  out.angle = angleDeg === 0 ? 0 : (dir * angleDeg * _DEG_TO_RAD);
+  out.hipBack = dir * hipBack;
+  out.hipDropY = hipDropY;
+  out.legTuck = legTuck;
+  out.headOffsetY = headOffsetY;
+  out.pivotOffsetY = pivotOffsetY;
+}
+
+function readTurboBodyAngleNoAlloc(ch) {
+  if (!ch || ch.isRolling || ch.isDead || ch.isProne || ch.onGround) return 0;
+  if (typeof ch.turboBodyAngle === 'number' && Number.isFinite(ch.turboBodyAngle)) {
+    return Math.abs(ch.turboBodyAngle) > 0.002 ? ch.turboBodyAngle : 0;
+  }
+  const tInt = (typeof ch.turboIntensity === 'number' && ch.turboIntensity > 0)
+    ? Math.min(1, ch.turboIntensity)
+    : 0;
+  if (tInt <= 0.005) return 0;
+  const easeOut = tInt * (2 - tInt);
+  if (typeof ch.turboFlightAngle === 'number' && Number.isFinite(ch.turboFlightAngle)) {
+    return ch.turboFlightAngle * easeOut;
+  }
+  const vx = Number.isFinite(ch.vx) ? ch.vx : 0;
+  const vy = Number.isFinite(ch.vy) ? ch.vy : -1;
+  const mag = Math.hypot(vx, vy);
+  if (mag <= 0.5) return 0;
+  const nx = vx / mag;
+  const ny = vy / mag;
+  if (Math.abs(nx) < 0.08 && ny > 0.5) {
+    return ((ch.facing < 0) ? -1 : 1) * _MAX_TURBO_DIVE_RAD * easeOut;
+  }
+  const raw = Math.atan2(nx, -ny);
+  const clamped = raw < -_MAX_TURBO_DIVE_RAD ? -_MAX_TURBO_DIVE_RAD : (raw > _MAX_TURBO_DIVE_RAD ? _MAX_TURBO_DIVE_RAD : raw);
+  return clamped * easeOut;
+}
+
+/**
+ * Bezalokacyjny test odcinka (x1,y1)->(x2,y2) przeciwko AABB (slab method).
+ * Zwraca parametr t in [0, 1] lub null przy braku trafienia.
+ */
+export function segmentAABBHitTNoAlloc(x1, y1, x2, y2, left, top, right, bottom) {
+  let t0 = 0.0;
+  let t1 = 1.0;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  for (let k = 0; k < 4; k++) {
+    let p, q;
+    if (k === 0) { p = -dx; q = x1 - left; }
+    else if (k === 1) { p = dx; q = right - x1; }
+    else if (k === 2) { p = -dy; q = y1 - top; }
+    else { p = dy; q = bottom - y1; }
+
+    if (p === 0) {
+      if (q < 0) return null;
+    } else {
+      const t = q / p;
+      if (p < 0) {
+        if (t > t1) return null;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return null;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  if (t0 <= t1) {
+    return (x1 >= left && x1 <= right && y1 >= top && y1 <= bottom) ? 0 : t0;
+  }
+  return null;
+}
+
+function segmentRotatedBoxHitNoAlloc(x1, y1, x2, y2, pivotX, pivotY, angle, left, top, right, bottom, outLocal) {
+  const c = Math.cos(-angle);
+  const s = Math.sin(-angle);
+  const rx1 = x1 - pivotX;
+  const ry1 = y1 - pivotY;
+  const rx2 = x2 - pivotX;
+  const ry2 = y2 - pivotY;
+  const lx1 = rx1 * c - ry1 * s;
+  const ly1 = rx1 * s + ry1 * c;
+  const lx2 = rx2 * c - ry2 * s;
+  const ly2 = rx2 * s + ry2 * c;
+  const t = segmentAABBHitTNoAlloc(lx1, ly1, lx2, ly2, left, top, right, bottom);
+  if (t === null) return false;
+  outLocal.t = t;
+  outLocal.lx = lx1 + (lx2 - lx1) * t;
+  outLocal.ly = ly1 + (ly2 - ly1) * t;
+  return true;
+}
+
+/**
+ * Bezalokacyjny test odcinka pocisku przeciwko sylwetce postaci (zombie / bot / gracz).
+ * Uwzględnia pochylenie tułowia (bieg, kucanie, chód w kucki, jetpack), obrót 360 turbo,
+ * przewrót (DIVE/ROLL) oraz przesunięcie wizualne visualYOffset.
+ * out = { hit, t, hitZone (0=auto, 1=head, 2=torso, 3=legs), zoneY }.
+ */
+export function testBulletVsCharacterNoAlloc(x1, y1, x2, y2, ch, isLyingZombie, minBx, maxBx, minBy, maxBy, out) {
+  out.hit = false;
+  out.t = 2.0;
+  out.hitZone = 0;
+  out.zoneY = 0;
+
+  const hitW = ch.w || 24;
+  const hitH = ch.h || 70;
+
+  // 1. Stany leżące / czołgające / zombie (zachowują dotychczasowy kontrakt hitboxów)
+  if (ch.isProne || ch.staggerTimer > 0 || isLyingZombie || (ch.isZombie && ch.isCrawling)) {
+    const charTop = ch.y + (ch.isCrawling ? (hitH - 26) : (hitH - 32));
+    const charBottom = ch.y + hitH + 8;
+    const charLeft = ch.x - (ch.facing === 1 ? 28 : 42);
+    const charRight = ch.x + hitW + (ch.facing === 1 ? 42 : 28);
+    if (maxBx < charLeft || minBx > charRight || maxBy < charTop || minBy > charBottom) return false;
+    const t = segmentAABBHitTNoAlloc(x1, y1, x2, y2, charLeft, charTop, charRight, charBottom);
+    if (t === null) return false;
+    out.hit = true;
+    out.t = t;
+    return true;
+  }
+
+  if (ch.isZombie && ch.riseTimer > 0) {
+    const progress = Math.max(0, Math.min(1, 1 - (ch.riseTimer / 1.4)));
+    const riseH = 32 + 42 * progress;
+    const charTop = ch.y + hitH - riseH;
+    const charBottom = ch.y + hitH + 8;
+    const lyingExtraL = (ch.facing === 1 ? 28 : 42) * (1 - progress);
+    const lyingExtraR = (ch.facing === 1 ? 42 : 28) * (1 - progress);
+    const standReachL = (ch.facing === -1 ? 22 : 10) * progress;
+    const standReachR = (ch.facing === 1 ? 22 : 10) * progress;
+    const charLeft = ch.x - lyingExtraL - standReachL;
+    const charRight = ch.x + hitW + lyingExtraR + standReachR;
+    if (maxBx < charLeft || minBx > charRight || maxBy < charTop || minBy > charBottom) return false;
+    const t = segmentAABBHitTNoAlloc(x1, y1, x2, y2, charLeft, charTop, charRight, charBottom);
+    if (t === null) return false;
+    out.hit = true;
+    out.t = t;
+    return true;
+  }
+
+  if (ch.isZombie) {
+    const forwardReach = 22;
+    const backwardReach = 10;
+    const charLeft = ch.x - (ch.facing === 1 ? backwardReach : forwardReach);
+    const charRight = ch.x + hitW + (ch.facing === 1 ? forwardReach : backwardReach);
+    const charTop = ch.y - 24;
+    const charBottom = ch.y + hitH + 6;
+    if (maxBx < charLeft || minBx > charRight || maxBy < charTop || minBy > charBottom) return false;
+    const t = segmentAABBHitTNoAlloc(x1, y1, x2, y2, charLeft, charTop, charRight, charBottom);
+    if (t === null) return false;
+    out.hit = true;
+    out.t = t;
+    return true;
+  }
+
+  // 2. Ludzie i boty: pełne dopasowanie do rysowanej sylwetki
+  const visOffY = (!ch.isDead && Number.isFinite(ch.visualYOffset)) ? ch.visualYOffset : 0;
+  const centerX = ch.x + hitW * 0.5;
+  const floorY = ch.y + hitH;
+  const vFloorY = floorY + visOffY;
+  const halfW = Math.max(hitW * 0.5, 12);
+  const headBobOff = Number.isFinite(ch.headBob) ? ch.headBob * 0.35 : 0;
+
+  // 2a. Przewrót (DIVE w powietrzu / ROLL na ziemi)
+  if (ch.isRolling && !ch.isDead) {
+    const midY = floorY - 20 + visOffY;
+    const pad = 74;
+    if (maxBx < centerX - pad || minBx > centerX + pad || maxBy < midY - pad || minBy > midY + pad) return false;
+
+    readRollHitboxPose(ch, _rollHitPose);
+    const rollPivotY = floorY - _rollHitPose.pivotOffsetY + visOffY;
+    const hipX = centerX + _rollHitPose.hipBack;
+    const hipY = floorY - 51.8 + _rollHitPose.hipDropY + visOffY;
+    const rollHalfW = Math.max(halfW, 14);
+    const localTop = (hipY - 39 + _rollHitPose.headOffsetY) - rollPivotY;
+    const localBot = (_rollHitPose.legTuck > 0.55 ? (hipY + 18) : (floorY + visOffY)) - rollPivotY;
+    const localL = (hipX - rollHalfW) - centerX;
+    const localR = (hipX + rollHalfW) - centerX;
+
+    if (segmentRotatedBoxHitNoAlloc(x1, y1, x2, y2, centerX, rollPivotY, _rollHitPose.angle, localL, localTop, localR, localBot, _rotLocalHit)) {
+      const worldLocalY = rollPivotY + _rotLocalHit.ly;
+      out.hit = true;
+      out.t = _rotLocalHit.t;
+      out.zoneY = worldLocalY - visOffY;
+      out.hitZone = (worldLocalY <= hipY - 22 + _rollHitPose.headOffsetY) ? 1 : (worldLocalY >= hipY + 8 ? 3 : 2);
+      return true;
+    }
+    return false;
+  }
+
+  const tilt = (ch.pose && Number.isFinite(ch.pose.torsoTilt)) ? ch.pose.torsoTilt : (Number.isFinite(ch.torsoTilt) ? ch.torsoTilt : 0);
+  const pelvisY = Number.isFinite(ch.pelvisY) ? ch.pelvisY : (ch.isCrouching ? 16.5 : -11.8);
+  const hipY = floorY - 40 + pelvisY + visOffY;
+  const turboAngle = readTurboBodyAngleNoAlloc(ch);
+
+  // 2b. Lot Turbo 360 (Iron Man rotation around (centerX, hipY - 8))
+  if (Math.abs(turboAngle) > 0.002) {
+    const turboPivotY = hipY - 8;
+    const pad = 68;
+    if (maxBx < centerX - pad || minBx > centerX + pad || maxBy < turboPivotY - pad || minBy > turboPivotY + pad) return false;
+
+    const c = Math.cos(-turboAngle);
+    const s = Math.sin(-turboAngle);
+    const rx1 = x1 - centerX;
+    const ry1 = y1 - turboPivotY;
+    const rx2 = x2 - centerX;
+    const ry2 = y2 - turboPivotY;
+    const tx1 = centerX + rx1 * c - ry1 * s;
+    const ty1 = turboPivotY + rx1 * s + ry1 * c;
+    const tx2 = centerX + rx2 * c - ry2 * s;
+    const ty2 = turboPivotY + rx2 * s + ry2 * c;
+
+    let bestT = 2.0;
+    let bestZone = 0;
+    let bestZoneY = 0;
+
+    const baseTop = (ch.isCrouching ? Math.min(hipY - 4, ch.y + 24 + visOffY) : (ch.y - 25 + visOffY));
+    const tBase = segmentAABBHitTNoAlloc(tx1, ty1, tx2, ty2, ch.x, baseTop, ch.x + hitW, vFloorY);
+    if (tBase !== null) {
+      bestT = tBase;
+      bestZone = 0;
+      bestZoneY = (ty1 + (ty2 - ty1) * tBase) - visOffY;
+    }
+
+    if ((ch.isCrouching || Math.abs(tilt) > 0.05) &&
+        segmentRotatedBoxHitNoAlloc(tx1, ty1, tx2, ty2, centerX, hipY, tilt, -halfW, -40 + headBobOff, halfW, 6, _rotLocalHit)) {
+      if (_rotLocalHit.t < bestT) {
+        bestT = _rotLocalHit.t;
+        bestZone = (_rotLocalHit.ly <= -22.5 + headBobOff) ? 1 : 2;
+        bestZoneY = hipY + _rotLocalHit.ly - visOffY;
+      }
+    }
+
+    if (bestT <= 1.0) {
+      out.hit = true;
+      out.t = bestT;
+      out.hitZone = bestZone;
+      out.zoneY = bestZoneY;
+      return true;
+    }
+    return false;
+  }
+
+  // 2c. Standardowe pozy: stanie, bieg, skok, jetpack, kucanie, chód w kucki
+  const isTilted = Math.abs(tilt) > 0.05;
+  const baseTop = (ch.isCrouching ? Math.min(hipY - 4, ch.y + 24 + visOffY) : (ch.y - 25 + visOffY));
+  if (ch.isCrouching || isTilted) {
+    const padX = halfW + (isTilted ? 34 : 2);
+    const topBound = Math.min(baseTop, hipY - 42 + headBobOff);
+    if (maxBx < centerX - padX || minBx > centerX + padX || maxBy < topBound || minBy > vFloorY) return false;
+  } else {
+    if (maxBx < ch.x || minBx > ch.x + hitW || maxBy < baseTop || minBy > vFloorY) return false;
+  }
+
+  let bestT = 2.0;
+  let bestZone = 0;
+  let bestZoneY = 0;
+
+  const tBase = segmentAABBHitTNoAlloc(x1, y1, x2, y2, ch.x, baseTop, ch.x + hitW, vFloorY);
+  if (tBase !== null) {
+    bestT = tBase;
+    bestZone = 0;
+    bestZoneY = (y1 + (y2 - y1) * tBase) - visOffY;
+  }
+
+  if ((ch.isCrouching || isTilted) &&
+      segmentRotatedBoxHitNoAlloc(x1, y1, x2, y2, centerX, hipY, tilt, -halfW, -40 + headBobOff, halfW, 6, _rotLocalHit)) {
+    if (_rotLocalHit.t < bestT) {
+      bestT = _rotLocalHit.t;
+      bestZone = (_rotLocalHit.ly <= -22.5 + headBobOff) ? 1 : 2;
+      bestZoneY = hipY + _rotLocalHit.ly - visOffY;
+    }
+  }
+
+  if (bestT <= 1.0) {
+    out.hit = true;
+    out.t = bestT;
+    out.hitZone = bestZone;
+    out.zoneY = bestZoneY;
+    return true;
+  }
+  return false;
+}

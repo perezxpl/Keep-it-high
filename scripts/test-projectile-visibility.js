@@ -34,7 +34,9 @@ if (typeof globalThis.Image === 'undefined') {
 const { camera } = await import('../js/camera.js');
 const { WEAPONS, bullets } = await import('../js/weapons/transform.js');
 const { drawBullets } = await import('../js/weapons/bulletRenderer.js');
-const { updateBullets } = await import('../js/weapons.js');
+const { updateBullets, shootWeapon } = await import('../js/weapons.js');
+const { testBulletVsCharacterNoAlloc } = await import('../js/weapons/muzzleOcclusion.js');
+const { drawStatusOverlays } = await import('../js/player/renderer/overlays.js');
 const { RpgRocket } = await import('../js/weapons/rocket.js');
 const { AeroSuperGrenade } = await import('../js/projectiles/grenade.js');
 const { checkRayObstacleCollision } = await import('../js/obstacles.js');
@@ -265,4 +267,167 @@ assert.strictEqual(arena1AirshipCombatState.projectiles.length, 0, 'Szybki pocis
 assert.strictEqual(shieldedTarget.hp, 100, 'Szybki pocisk VTOL nie moze przeleciec przez skale i trafic celu za nia');
 resetArena1AirshipCombat();
 
-console.log('[OK] test-projectile-visibility: smukle igly 4-punktowe, predkosci +50%, szybki VTOL z bliska/daleka, anti-tunneling i rygor mobilnego GPU zaliczone.');
+console.log('--- TEST 8: Hitbox vs Visual (standing, crouching, crouch_walk, turbo, roll, visualYOffset) ---');
+function makeBotTarget(overrides = {}) {
+  return {
+    id: 'bot_hitbox_test',
+    isBot: true,
+    active: true,
+    team: 'ORANGE',
+    x: 600,
+    y: 500,
+    w: 26,
+    h: 72,
+    hp: 100,
+    maxHp: 100,
+    isDead: false,
+    facing: 1,
+    hasHelmet: false,
+    hasVest: false,
+    isCrouching: false,
+    isProne: false,
+    isRolling: false,
+    onGround: true,
+    pelvisY: -11.8,
+    torsoTilt: 0,
+    pose: { torsoTilt: 0, headPitch: 0 },
+    headBob: 0,
+    visualYOffset: 0,
+    spawnProtectionTimer: 0,
+    ...overrides
+  };
+}
+
+function fireSingleBullet(target, x1, y1, vx, vy, obstacles = [], damage = 20) {
+  bullets.length = 0;
+  target.hp = 100;
+  target.isDead = false;
+  bullets.push({
+    bulletId: 9999,
+    x: x1, y: y1, prevX: x1, prevY: y1,
+    originX: x1, originY: y1,
+    vx, vy, damage,
+    weaponId: 'AK47',
+    gravity: 0, drag: 1,
+    life: 10,
+    shooter: { id: 'p_test', team: 'CYAN', spawnProtectionTimer: 0 }
+  });
+  updateBullets(1200, obstacles, null, [target]);
+  const hit = target.hp < 100;
+  const dmg = 100 - target.hp;
+  bullets.length = 0;
+  return { hit, dmg };
+}
+
+for (const f of [1, -1]) {
+  const stand = makeBotTarget({ facing: f });
+  const rHead = fireSingleBullet(stand, 560, 486.8, 100, 0);
+  const rTorso = fireSingleBullet(stand, 560, 506.7, 100, 0);
+  assert.ok(rHead.hit && rHead.dmg >= 25, `standing f=${f} head must hit as headshot (hit=${rHead.hit}, dmg=${rHead.dmg})`);
+  assert.ok(rTorso.hit, `standing f=${f} torso must hit (hit=${rTorso.hit})`);
+
+  const crouch = makeBotTarget({ facing: f, isCrouching: true, pelvisY: 16.5, torsoTilt: 0.20 * f, pose: { torsoTilt: 0.20 * f } });
+  const rcHead = fireSingleBullet(crouch, 560, 519.1, 100, 0);
+  const rcHelm = fireSingleBullet(crouch, 560, 510.8, 100, 0);
+  const rcTorso = fireSingleBullet(crouch, 560, 535.3, 100, 0);
+  assert.ok(rcHead.hit && rcHead.dmg >= 25, `crouching f=${f} head must hit as headshot (dmg=${rcHead.dmg})`);
+  assert.ok(rcHelm.hit && rcHelm.dmg >= 25, `crouching f=${f} helmet top must hit as headshot (dmg=${rcHelm.dmg})`);
+  assert.ok(rcTorso.hit, `crouching f=${f} torso must hit`);
+
+  const cw = makeBotTarget({ facing: f, isCrouching: true, pelvisY: 6.8, torsoTilt: 0.44 * f, pose: { torsoTilt: 0.44 * f } });
+  const cwHeadX = 613 + 13.3 * f;
+  const cwTorsoX = 613 + 5.8 * f;
+  const rcwHeadH = fireSingleBullet(cw, 560, 510.6, 120, 0);
+  const rcwHeadV = fireSingleBullet(cw, cwHeadX, 460, 0, 120);
+  const rcwTorso = fireSingleBullet(cw, cwTorsoX, 460, 0, 120);
+  assert.ok(rcwHeadH.hit && rcwHeadH.dmg >= 25, `crouch_walk f=${f} horizontal head must hit as headshot (dmg=${rcwHeadH.dmg})`);
+  assert.ok(rcwHeadV.hit && rcwHeadV.dmg >= 25, `crouch_walk f=${f} vertical head must hit as headshot (dmg=${rcwHeadV.dmg})`);
+  assert.ok(rcwTorso.hit, `crouch_walk f=${f} vertical torso must hit`);
+
+  const turboH = makeBotTarget({ facing: f, onGround: false, turboBodyAngle: (Math.PI / 2) * f });
+  const thHeadX = 613 + 24.5 * f;
+  const rtHeadV = fireSingleBullet(turboH, thHeadX, 470, 0, 100);
+  const rtTorsoV = fireSingleBullet(turboH, 613 + 5.5 * f, 470, 0, 100);
+  assert.ok(rtHeadV.hit && rtHeadV.dmg >= 25, `turbo_horiz f=${f} vertical head must hit as headshot (dmg=${rtHeadV.dmg})`);
+  assert.ok(rtTorsoV.hit, `turbo_horiz f=${f} vertical torso must hit`);
+
+  const turboD = makeBotTarget({ facing: f, onGround: false, turboBodyAngle: 0.94 * f });
+  const tdHeadX = 613 + 19.8 * f;
+  const rtdHeadV = fireSingleBullet(turboD, tdHeadX, 460, 0, 100);
+  assert.ok(rtdHeadV.hit && rtdHeadV.dmg >= 25, `turbo_diag f=${f} vertical head must hit as headshot (dmg=${rtdHeadV.dmg})`);
+
+  const rollDive = makeBotTarget({ facing: f, onGround: false, h: 30, y: 542, isRolling: true, rollStage: 'DIVE', rollProgress: 0.16, rollDir: f, rollPrevHeight: 72 });
+  const rdHeadX = 613 + 56.6 * f;
+  const rdTorsoX = 613 + 42.4 * f;
+  const rrdHeadH = fireSingleBullet(rollDive, 520, 526.2, 200, 0);
+  const rrdHeadV = fireSingleBullet(rollDive, rdHeadX, 480, 0, 120);
+  const rrdTorsoV = fireSingleBullet(rollDive, rdTorsoX, 480, 0, 120);
+  assert.ok(rrdHeadH.hit, `roll_dive f=${f} horizontal head must hit`);
+  assert.ok(rrdHeadV.hit, `roll_dive f=${f} vertical head must hit`);
+  assert.ok(rrdTorsoV.hit, `roll_dive f=${f} vertical torso must hit`);
+
+  const rollGround = makeBotTarget({ facing: f, onGround: true, h: 30, y: 542, isRolling: true, rollStage: 'ROLL', rollProgress: 0.55, rollDir: f, rollPrevHeight: 72 });
+  const rgHeadX = 613 - 12.0 * f;
+  const rrgHeadV = fireSingleBullet(rollGround, rgHeadX, 500, 0, 100);
+  assert.ok(rrgHeadV.hit, `roll_ground f=${f} vertical head must hit`);
+}
+
+const visShift = makeBotTarget({ visualYOffset: -27 });
+const rVisShift = fireSingleBullet(visShift, 560, 459.8, 100, 0);
+assert.ok(rVisShift.hit && rVisShift.dmg >= 25, `visualYOffset=-27 visual head must hit as headshot (dmg=${rVisShift.dmg})`);
+
+const fastBot = makeBotTarget({ x: 700, y: 500 });
+const rFast = fireSingleBullet(fastBot, 600, 525, 220, 0);
+assert.ok(rFast.hit, 'Ultra-fast single-step bullet (220 px/f) must hit 26px bot without tunneling');
+
+console.log('--- TEST 9: CQB origin sweep (muzzle past target) & wall ordering ---');
+const cqbShooter = {
+  id: 'cqb_p1', team: 'CYAN', x: 600, y: 500, w: 26, h: 72,
+  facing: 1, aimX: 780, aimY: 518, isCrouching: false, isProne: false,
+  onGround: true, groundY: 1200, spawnProtectionTimer: 0,
+  currentWeapon: WEAPONS.SNIPER, muzzleFlashTimer: 0
+};
+const cqbTarget = makeBotTarget({ x: 622, y: 500 });
+bullets.length = 0;
+shootWeapon(cqbShooter, WEAPONS.SNIPER);
+assert.strictEqual(bullets.length, 1, 'shootWeapon must spawn 1 SNIPER bullet');
+assert.strictEqual(bullets[0].needsOriginSweep, true, 'Free muzzle shot must enable first-frame origin sweep');
+updateBullets(1200, [], null, [cqbShooter, cqbTarget]);
+assert.ok(cqbTarget.hp < 100, `CQB SNIPER bullet whose muzzle spawns past target edge must still hit via origin sweep (hp=${cqbTarget.hp})`);
+bullets.length = 0;
+
+const wallBehind = { id: 'w_behind', x: 640, y: 450, w: 16, h: 160, solid: true, blocksBullets: true };
+const wallFront = { id: 'w_front', x: 580, y: 450, w: 16, h: 160, solid: true, blocksBullets: true };
+const rInFront = fireSingleBullet(makeBotTarget({ x: 600, y: 500 }), 540, 520, 140, 0, [wallBehind]);
+const rBehind = fireSingleBullet(makeBotTarget({ x: 600, y: 500 }), 540, 520, 140, 0, [wallFront]);
+const rBehindThin = fireSingleBullet(makeBotTarget({ x: 600, y: 500 }), 540, 520, 140, 0, [{ id: 'w_thin', x: 590, y: 450, w: 8, h: 160, solid: true, blocksBullets: true }]);
+assert.strictEqual(rInFront.hit, true, 'Bot standing in front of wall must be HIT');
+assert.strictEqual(rBehind.hit, false, 'Bot standing behind wall must be BLOCKED');
+assert.strictEqual(rBehindThin.hit, false, 'Bot standing 2px behind thin wall must be BLOCKED');
+
+console.log('--- TEST 10: Spawn protection overlay resets globalAlpha=1.0 ---');
+const shieldSpy = {
+  globalAlpha: 0.2,
+  font: '',
+  textAlign: '',
+  fillStyle: '',
+  strokeStyle: '',
+  lineWidth: 0,
+  alphaDuringEllipse: null,
+  alphaDuringText: null,
+  savedAlphas: [],
+  save() { this.savedAlphas.push(this.globalAlpha); },
+  restore() { this.globalAlpha = this.savedAlphas.pop(); },
+  beginPath() {},
+  ellipse() {},
+  fill() { this.alphaDuringEllipse = this.globalAlpha; },
+  stroke() {},
+  fillText() { this.alphaDuringText = this.globalAlpha; }
+};
+const shieldedBot = makeBotTarget({ spawnProtectionTimer: 120 });
+drawStatusOverlays(shieldSpy, 1200, shieldedBot, false, 0);
+assert.strictEqual(shieldSpy.alphaDuringEllipse, 1.0, 'Spawn protection ellipse must render with globalAlpha=1.0 (not dimmed by body pulse)');
+assert.strictEqual(shieldSpy.alphaDuringText, 1.0, 'Spawn protection OSLONA label must render with globalAlpha=1.0');
+assert.strictEqual(typeof testBulletVsCharacterNoAlloc, 'function', 'testBulletVsCharacterNoAlloc export must exist');
+
+console.log('[OK] test-projectile-visibility: smukle igly 4-punktowe, predkosci +50%, szybki VTOL z bliska/daleka, anti-tunneling, hitboxy (stand/crouch/crouch_walk/turbo/roll/CQB/wall/shield) i rygor mobilnego GPU zaliczone.');

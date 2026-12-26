@@ -122,13 +122,16 @@ export function drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgr
   }
 
   if (p.spawnProtectionTimer > 0 && !p.isDead) {
-    const shieldAlpha = (0.28 + 0.22 * Math.sin(performance.now() * 0.015)) * Math.min(1.0, p.spawnProtectionTimer / 30);
+    const pulse = 0.48 + 0.28 * Math.sin(performance.now() * 0.015);
+    const fadeOut = Math.min(1.0, p.spawnProtectionTimer / 30);
+    const shieldAlpha = pulse * fadeOut;
     const cx = p.x + (p.w || 24) * 0.5;
     const cy = p.y + (p.h || 70) * 0.5;
     ctx.save();
-    ctx.strokeStyle = `rgba(0, 240, 255, ${shieldAlpha * 1.6})`;
-    ctx.fillStyle = `rgba(0, 240, 255, ${shieldAlpha * 0.22})`;
-    ctx.lineWidth = 1.8;
+    ctx.globalAlpha = 1.0;
+    ctx.strokeStyle = `rgba(0, 240, 255, ${Math.min(1.0, shieldAlpha * 1.45)})`;
+    ctx.fillStyle = `rgba(0, 240, 255, ${shieldAlpha * 0.24})`;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.ellipse(cx, cy, (p.w || 24) * 0.9 + 12, (p.h || 70) * 0.55 + 6, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -137,7 +140,7 @@ export function drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgr
     // Wskaznik taktyczny OSLONA
     ctx.font = '900 9.5px monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle = `rgba(0, 240, 255, ${Math.min(1.0, shieldAlpha * 2.2)})`;
+    ctx.fillStyle = `rgba(0, 240, 255, ${Math.min(1.0, fadeOut * 0.95)})`;
     ctx.fillText('OS\u0141ONA', cx, p.y - 12);
     ctx.restore();
   }

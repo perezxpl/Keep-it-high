@@ -30,7 +30,12 @@ import {
 } from './particles.js';
 import { spawnRpgRocket } from './weapons/rocket.js';
 import { spawnFlamethrowerStream, spawnSurfaceFire, updateFlamethrower } from './weapons/flamethrower.js';
-import { computeMuzzleOcclusion, registerOcclusionSources } from './weapons/muzzleOcclusion.js';
+import {
+  computeMuzzleOcclusion,
+  registerOcclusionSources,
+  segmentAABBHitTNoAlloc,
+  testBulletVsCharacterNoAlloc
+} from './weapons/muzzleOcclusion.js';
 registerOcclusionSources({
   getArenaPlatforms: () => ARENA_PLATFORMS,
   getObstacles: () => obstacles,
@@ -39,6 +44,9 @@ registerOcclusionSources({
   getActiveArenaId: () => activeArenaId
 });
 const _shotOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, safeY: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, hitDist: 0, barrelLen: 0, originX: 0, originY: 0 };
+const _charHitOut = { hit: false, t: 2.0, hitZone: 0, zoneY: 0 };
+const _candHits = [];
+const _candHitPool = [];
 import { playSound, playWeaponFireSound } from './audio/index.js';
 import { addDynamicLight, LIGHT_PRESETS } from './lighting/index.js';
 import { updateBulletVisuals, spawnImpactVisuals, spawnBarrelSmoke, triggerWeaponBarrelSmoke } from './weapons/bulletRenderer.js';
@@ -860,6 +868,9 @@ export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle
       prevY: muzzleY,
       originX: muzzleX,
       originY: muzzleY,
+      originCheckX: _shotOcclusion.originX,
+      originCheckY: _shotOcclusion.originY,
+      needsOriginSweep: (overrideX === undefined && !_shotOcclusion.blocked && Number.isFinite(_shotOcclusion.originX) && Number.isFinite(_shotOcclusion.originY)),
       weaponId: weapon.id,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
@@ -1270,32 +1281,6 @@ function distPointToSegment(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - projX, py - projY);
 }
 
-function getSegmentAABBHitT(x1, y1, x2, y2, left, top, right, bottom) {
-  let t0 = 0.0, t1 = 1.0;
-  const dx = x2 - x1, dy = y2 - y1;
-  const p = [-dx, dx, -dy, dy];
-  const q = [x1 - left, right - x1, y1 - top, bottom - y1];
-  for (let k = 0; k < 4; k++) {
-    if (p[k] === 0) {
-      if (q[k] < 0) return null;
-    } else {
-      const t = q[k] / p[k];
-      if (p[k] < 0) {
-        if (t > t1) return null;
-        if (t > t0) t0 = t;
-      } else {
-        if (t < t0) return null;
-        if (t < t1) t1 = t;
-      }
-    }
-  }
-  if (t0 <= t1) {
-    const startInside = (x1 >= left && x1 <= right && y1 >= top && y1 <= bottom);
-    return startInside ? 0 : t0;
-  }
-  return null;
-}
-
 /**
  * Sprawdza, czy identyfikator broni dotyczy bezpośredniego ciosu wręcz (nie rzutu).
  */
@@ -1355,8 +1340,14 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
 
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
-    b.prevX = b.x;
-    b.prevY = b.y;
+    if (b.needsOriginSweep) {
+      b.prevX = b.originCheckX;
+      b.prevY = b.originCheckY;
+      b.needsOriginSweep = false;
+    } else {
+      b.prevX = b.x;
+      b.prevY = b.y;
+    }
 
     // Balistyka pocisku (grawitacja i opór powietrza):
     const grav = (b.gravity !== undefined) ? b.gravity : 0.045;
@@ -1389,7 +1380,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
       }
     }
 
-    const candidateHits = [];
+    _candHits.length = 0;
     const origEndX = b.x;
     const origEndY = b.y;
 
@@ -1408,7 +1399,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
         const bTop = bar.y;
         const bBottom = bar.y + bar.h;
         if (maxBx < bLeft || minBx > bRight || maxBy < bTop || minBy > bBottom) continue;
-        const barT = getSegmentAABBHitT(b.prevX, b.prevY, b.x, b.y, bLeft, bTop, bRight, bBottom);
+        const barT = segmentAABBHitTNoAlloc(b.prevX, b.prevY, b.x, b.y, bLeft, bTop, bRight, bBottom);
         if (barT !== null && barT <= maxT) {
           const hitX = b.prevX + (b.x - b.prevX) * barT;
           const hitY = b.prevY + (b.y - b.prevY) * barT;
@@ -1426,6 +1417,11 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
       }
     }
 
+    const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
+      (deathmatchState && deathmatchState.mode === 'FFA') ||
+      (deathmatchConfig && deathmatchConfig.mode === 'FFA') ||
+      (typeof window !== 'undefined' && window.deathmatchState?.mode === 'FFA');
+
     for (const ch of charList) {
       const isLyingZombie = !!(ch.isZombie && ch.isDead && ch.hasHead && !ch.decapitated);
       if (!ch || ch === b.shooter) continue;
@@ -1436,10 +1432,6 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
         if (ch.isDead) continue;
         if (ch.isBot && !ch.active) continue;
       }
-      const isFFA = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) ||
-        (deathmatchState && deathmatchState.mode === 'FFA') ||
-        (deathmatchConfig && deathmatchConfig.mode === 'FFA') ||
-        (typeof window !== 'undefined' && window.deathmatchState?.mode === 'FFA');
       // Ogień sojuszniczy: kule nie ranią sojuszników z tej samej drużyny, ALE zombie (ch.isZombie) NIGDY nie jest traktowany jako sojusznik
       if (!isFFA && !ch.isZombie && b.shooter && b.shooter.team && ch.team && b.shooter.team === ch.team) continue;
       // W trybie sieciowym kule zdalnego gracza oraz kule botów na maszynie klienta nie zadają bezpośrednich obrażeń lokalnemu graczowi
@@ -1451,70 +1443,47 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
       // Wyklucz postacie już trafione przez ten pocisk w poprzednich klatkach / penetracjach
       if (b.hitEntities && (b.hitEntities.has(ch) || (ch.id && b.hitEntities.has(ch.id)))) continue;
 
-      const hitW = ch.w || 24;
-      const hitH = ch.h || 70;
-      let charLeft = ch.x;
-      let charRight = ch.x + hitW;
-      let charTop = ch.y - 25;
-      let charBottom = ch.y + hitH;
-
-      if (ch.isProne || ch.staggerTimer > 0 || isLyingZombie || (ch.isZombie && ch.isCrawling)) {
-        // Obniżony profil kolizji dla pozycji leżącej na brzuchu, czołgającej się lub na plecach po powaleniu
-        charTop = ch.y + (ch.isCrawling ? (hitH - 26) : (hitH - 32));
-        charBottom = ch.y + hitH + 8;
-        charLeft = ch.x - (ch.facing === 1 ? 28 : 42);
-        charRight = ch.x + hitW + (ch.facing === 1 ? 42 : 28);
-      } else if (ch.isZombie && ch.riseTimer > 0) {
-        // Płynne podnoszenie się z ziemi: profil kolizji dopasowany do wstającej sylwetki
-        const progress = Math.max(0, Math.min(1, 1 - (ch.riseTimer / 1.4)));
-        const riseH = 32 + 42 * progress;
-        charTop = ch.y + hitH - riseH;
-        charBottom = ch.y + hitH + 8;
-        const lyingExtraL = (ch.facing === 1 ? 28 : 42) * (1 - progress);
-        const lyingExtraR = (ch.facing === 1 ? 42 : 28) * (1 - progress);
-        const standReachL = (ch.facing === -1 ? 22 : 10) * progress;
-        const standReachR = (ch.facing === 1 ? 22 : 10) * progress;
-        charLeft = ch.x - lyingExtraL - standReachL;
-        charRight = ch.x + hitW + lyingExtraR + standReachR;
-      } else if (ch.isZombie) {
-        // Stojący / człapiący zombie: zgarbiony tułów, ramiona i pazury wyciągnięte do przodu
-        const forwardReach = 22; // Zasięg wyciągniętych ramion i zgarbionego korpusu w stronę marszu
-        const backwardReach = 10;
-        if (ch.facing === 1) {
-          charLeft = ch.x - backwardReach;
-          charRight = ch.x + hitW + forwardReach;
-        } else {
-          charLeft = ch.x - forwardReach;
-          charRight = ch.x + hitW + backwardReach;
-        }
-        charTop = ch.y - 24;
-        charBottom = ch.y + hitH + 6;
-      } else if (ch.isCrouching) {
-        charTop = ch.y + 12;
-      }
-
-      // Szybkie odrzucenie AABB przed precyzyjnym testem odcinka (Broadphase rejection)
-      if (maxBx < charLeft || minBx > charRight || maxBy < charTop || minBy > charBottom) continue;
-
-      const charT = getSegmentAABBHitT(b.prevX, b.prevY, b.x, b.y, charLeft, charTop, charRight, charBottom);
+      if (!testBulletVsCharacterNoAlloc(b.prevX, b.prevY, b.x, b.y, ch, isLyingZombie, minBx, maxBx, minBy, maxBy, _charHitOut)) continue;
       // Bufor tolerancji (maxT + 0.04) chroni przed ucięciem trafień przy krawędzi podłoża
-      if (charT !== null && charT <= (maxT + 0.04)) {
-        candidateHits.push({ ch, charT });
+      if (_charHitOut.t <= (maxT + 0.04)) {
+        const slotIdx = _candHits.length;
+        let slot = _candHitPool[slotIdx];
+        if (!slot) {
+          slot = { ch: null, charT: 0, hitZone: 0, zoneY: 0 };
+          _candHitPool[slotIdx] = slot;
+        }
+        slot.ch = ch;
+        slot.charT = _charHitOut.t;
+        slot.hitZone = _charHitOut.hitZone;
+        slot.zoneY = _charHitOut.zoneY;
+        _candHits.push(slot);
       }
     }
 
-    if (candidateHits.length > 0) {
-      candidateHits.sort((c1, c2) => c1.charT - c2.charT);
+    if (_candHits.length > 1) {
+      for (let ci = 1; ci < _candHits.length; ci++) {
+        const key = _candHits[ci];
+        let cj = ci - 1;
+        while (cj >= 0 && _candHits[cj].charT > key.charT) {
+          _candHits[cj + 1] = _candHits[cj];
+          cj--;
+        }
+        _candHits[cj + 1] = key;
+      }
     }
 
     let bulletDestroyed = false;
     let bulletRicocheted = false;
 
-    for (const hitCandidate of candidateHits) {
+    for (let hi = 0; hi < _candHits.length; hi++) {
+      const hitCandidate = _candHits[hi];
       const closestChar = hitCandidate.ch;
       const closestCharT = hitCandidate.charT;
       const hitPtX = b.prevX + (origEndX - b.prevX) * closestCharT;
       const hitPtY = b.prevY + (origEndY - b.prevY) * closestCharT;
+      const zoneY = (hitCandidate.zoneY !== undefined && Number.isFinite(hitCandidate.zoneY) && !closestChar.isZombie)
+        ? hitCandidate.zoneY
+        : hitPtY;
 
       if (!b.hitEntities) b.hitEntities = new Set();
       b.hitEntities.add(closestChar);
@@ -1524,7 +1493,13 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
       let isLegshot = false;
       let isTorsoShot = false;
 
-      if (closestChar.isProne || (closestChar.staggerTimer > 0) || (closestChar.isZombie && (closestChar.isDead || closestChar.riseTimer > 0.4 || closestChar.isCrawling))) {
+      if (hitCandidate.hitZone === 1) {
+        isHeadshot = true;
+      } else if (hitCandidate.hitZone === 2) {
+        isTorsoShot = true;
+      } else if (hitCandidate.hitZone === 3) {
+        isLegshot = true;
+      } else if (closestChar.isProne || (closestChar.staggerTimer > 0) || (closestChar.isZombie && (closestChar.isDead || closestChar.riseTimer > 0.4 || closestChar.isCrawling))) {
         // Pozycja leżąca: sylwetka rozciągnięta wzdłuż osi X (dla ludzi węższa strefa przednia)
         const headFrac = closestChar.isZombie ? 0.50 : 0.62;
         const headFracNeg = closestChar.isZombie ? 0.50 : 0.38;
@@ -1539,14 +1514,14 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
         }
       } else if (closestChar.isCrouching) {
         const crouchHeadLimit = closestChar.isZombie ? 26 : 22;
-        isHeadshot = (hitPtY <= closestChar.y + crouchHeadLimit);
-        isLegshot = (hitPtY >= closestChar.y + 46);
+        isHeadshot = (zoneY <= closestChar.y + crouchHeadLimit);
+        isLegshot = (zoneY >= closestChar.y + 46);
         isTorsoShot = !isHeadshot && !isLegshot;
       } else {
         // Normalna sylwetka stojąca / w biegu: dla ludzi bez łapania górnego barku (y + 12)
         const standHeadLimit = closestChar.isZombie ? 16 : 12;
-        isHeadshot = (hitPtY <= closestChar.y + standHeadLimit);
-        isLegshot = (hitPtY >= closestChar.y + 40);
+        isHeadshot = (zoneY <= closestChar.y + standHeadLimit);
+        isLegshot = (zoneY >= closestChar.y + 40);
         isTorsoShot = !isHeadshot && !isLegshot;
       }
 
