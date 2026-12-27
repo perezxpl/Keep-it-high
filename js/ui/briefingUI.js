@@ -23,6 +23,7 @@ import { selectGender } from './creatorUI.js';
 
 export function updateMpArenaUI(arenaId) {
   const norm = (arenaId === 'ARENA_5' || arenaId === 'arena-5' || arenaId === 'PREFAB_TOWER') ? 'arena-5' :
+               (arenaId === 'ARENA_6' || arenaId === 'arena-6' || arenaId === 'CANYON_DAM' || arenaId === 'ARENA_6_CANYON_DAM') ? 'arena-6' :
                (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'arena-3' :
                (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS') ? 'arena-1' : 'arena-2';
   document.querySelectorAll('.mp-arena-card').forEach(b => {
@@ -33,6 +34,7 @@ export function updateMpArenaUI(arenaId) {
 
 export function updateArenaSelectUI(ui, arenaId) {
   const norm = (arenaId === 'ARENA_5' || arenaId === 'arena-5' || arenaId === 'PREFAB_TOWER') ? 'ARENA_5' :
+               (arenaId === 'ARENA_6' || arenaId === 'arena-6' || arenaId === 'CANYON_DAM' || arenaId === 'ARENA_6_CANYON_DAM') ? 'ARENA_6' :
                (arenaId === 'ARENA_3' || arenaId === 'arena-3') ? 'ARENA_3' :
                (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS') ? 'ARENA_1' : 'ARENA_2';
   const foundIdx = ui.briefingArenas.findIndex(a => a.id === norm);

@@ -37,6 +37,10 @@ export const CTF_ARENA_BASES = Object.freeze({
   ARENA_5: Object.freeze({
     blue: Object.freeze({ x: 220, y: 1200 }),
     red: Object.freeze({ x: 1380, y: 1200 })
+  }),
+  ARENA_6: Object.freeze({
+    blue: Object.freeze({ x: 480, y: 975 }),
+    red: Object.freeze({ x: 3520, y: 975 })
   })
 });
 
@@ -92,6 +96,7 @@ export function normalizeCtfArenaKey(arenaId) {
   if (s.includes('ARENA_1') || s === 'ARENA-1' || s === '1' || s.includes('HALLELUJAH') || s.includes('ALLELUJA')) return 'ARENA_1';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s === '3' || s.includes('JUNGLE') || s.includes('FOUNDRY')) return 'ARENA_3';
   if (s.includes('ARENA_5') || s === 'ARENA-5' || s === '5' || s.includes('PREFAB') || s.includes('TOWER')) return 'ARENA_5';
+  if (s.includes('ARENA_6') || s === 'ARENA-6' || s === '6' || s.includes('CANYON') || s.includes('ZAPORA')) return 'ARENA_6';
   return 'ARENA_2';
 }
 

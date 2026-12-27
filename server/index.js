@@ -90,6 +90,14 @@ function normalizeServerArenaId(rawId) {
   ) {
     return 'ARENA_5';
   }
+  if (
+    cleaned === '6' || cleaned === 'arena6' || cleaned === 'arena6canyondam' ||
+    cleaned === 'canyondam' || cleaned === 'canyon' || cleaned === 'zaporakanionu' ||
+    cleaned === 'zapora' || cleaned === 'kanion' || cleaned === 'sektor6' ||
+    cleaned === 'sektor06' || cleaned === 'sector6' || cleaned === 'sector06'
+  ) {
+    return 'ARENA_6';
+  }
   return 'ARENA_2';
 }
 

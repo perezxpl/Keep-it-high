@@ -454,7 +454,7 @@ export function startQuickMatchSearch(playerName, options = {}) {
   const gameMode = normalizeActiveGameMode(options.gameMode || options.mode).toLowerCase();
   const mode = gameMode === 'ffa' ? 'FFA' : (gameMode === 'ctf' ? 'CTF' : 'TEAMS');
   const maxPlayers = typeof options.maxPlayers === 'number' ? options.maxPlayers : (gameMode === 'ctf' ? 10 : MAX_MATCH_PLAYERS);
-  const arenaPool = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_5'];
+  const arenaPool = ['ARENA_1', 'ARENA_2', 'ARENA_3', 'ARENA_5', 'ARENA_6'];
   const preferredArena = options.arenaId || arenaPool[Math.floor(Math.random() * arenaPool.length)];
   const botFillEnabled = options.botFillEnabled !== false;
   const targetBotCount = typeof options.targetBotCount === 'number' ? options.targetBotCount : null;

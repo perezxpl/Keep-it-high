@@ -48,6 +48,14 @@ export const ACTIVE_LOBBY_ARENAS = [
     name: 'PREFABRYKATOR ORBITALNY',
     shortDesc: 'Rosnaca wieza kontenerow i utylizator',
     img: './assets/arena5_preview.webp?v=v671_webp_previews'
+  },
+  {
+    id: 'ARENA_6',
+    key: 'arena-6',
+    sector: 'SEKTOR 06',
+    name: 'ZAPORA KANIONU',
+    shortDesc: 'Symetryczne bunkry, zerwany most i 3 trasy CTF',
+    img: './assets/arena6_preview.webp?v=v675_arena6_canyon_ctf'
   }
 ];
 
@@ -63,6 +71,7 @@ export function loadSavedVisibility() {
 export function normalizeLobbyArenaId(arenaId) {
   const key = String(arenaId || 'ARENA_2').trim().toUpperCase();
   if (key === 'ARENA_5' || key === 'ARENA-5' || key === '5' || key === 'PREFAB_TOWER') return 'ARENA_5';
+  if (key === 'ARENA_6' || key === 'ARENA-6' || key === '6' || key === 'CANYON_DAM' || key === 'ZAPORA_KANIONU' || key === 'ARENA_6_CANYON_DAM') return 'ARENA_6';
   if (key === 'ARENA_3' || key === 'ARENA-3' || key === '3' || key === 'ARENA_FOUNDRY') return 'ARENA_3';
   if (key === 'ARENA_1' || key === 'ARENA-1' || key === '1' || key === 'HALLELUJAH' || key === 'HALLELUJAH_MOUNTAINS' || key === 'GORY_ALLELUJA') return 'ARENA_1';
   return 'ARENA_2';
@@ -162,7 +171,7 @@ export function ensureLobbyHubDOM() {
                   <span class="lobby-section-label" style="margin: 0;">WYBIERZ MAPĘ</span>
                   <button type="button" class="lobby-seg-btn active" id="lobby-quick-random-btn" data-quick-arena="RANDOM">LOSOWA</button>
                 </div>
-                <span class="lobby-rotation-tag" id="lobby-quick-arena-tag">ROTACJA: SEKTOR 01 / 02 / 03 / 05</span>
+                <span class="lobby-rotation-tag" id="lobby-quick-arena-tag">ROTACJA: SEKTOR 01 / 02 / 03 / 05 / 06</span>
               </div>
               <div class="lobby-arena-grid" id="lobby-quick-arenas-grid"></div>
               <div class="lobby-mode-cards-grid" id="lobby-quick-modes-grid">
@@ -227,7 +236,7 @@ export function ensureLobbyHubDOM() {
             <div class="lobby-pane-scroll" id="lobby-room-setup-view">
               <div id="lobby-room-create-pane" style="display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; justify-content: space-between;">
                 <div style="display: flex; flex-direction: column; gap: 8px;">
-                  <div class="lobby-section-label">WYBIERZ MAPĘ (4 ARENY)</div>
+                  <div class="lobby-section-label">WYBIERZ MAPĘ (5 AREN)</div>
                   <div class="lobby-arena-grid" id="lobby-room-arenas-grid"></div>
                   <div class="lobby-quick-controls-grid">
                     <div class="lobby-control-box">

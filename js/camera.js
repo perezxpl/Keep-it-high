@@ -181,9 +181,15 @@ const ARENA1_ALIASES = new Set([
   'GORY_ALLELUJA', 'ALLELUJA'
 ]);
 
+const ARENA6_ALIASES = new Set([
+  'ARENA_6', 'ARENA-6', '6', 'ARENA_6_CANYON_DAM', 'CANYON_DAM',
+  'ZAPORA_KANIONU', 'ZAPORA', 'KANION', 'SEKTOR_06', 'SECTOR_06'
+]);
+
 export function normalizeCameraArenaKey(arenaId) {
   const key = String(arenaId || 'ARENA_2').trim().toUpperCase();
   if (ARENA5_ALIASES.has(key)) return 'ARENA_5';
+  if (ARENA6_ALIASES.has(key)) return 'ARENA_6';
   if (ARENA3_ALIASES.has(key)) return 'ARENA_3';
   if (ARENA1_ALIASES.has(key)) return 'ARENA_1';
   if (ARENA2_ALIASES.has(key)) return 'ARENA_2';
@@ -250,6 +256,36 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
         targetBottomY: isMobile ? 1380 : 1340,
         targetWorldHeight: isMobile ? 1160 : 1200,
         targetWorldWidth: isMobile ? 2200 : 2280
+      })
+    };
+  }
+
+  if (key === 'ARENA_6') {
+    return {
+      key: 'ARENA_6',
+      minX: 0,
+      maxX: 4000,
+      width: 4000,
+      minY: 0,
+      maxY: 1714,
+      height: 1714,
+      baseFloorY: 1232,
+      isVerticalTower: false,
+      hardBottomY: 1714,
+      lockTopZero: true,
+      minZoomHeightLimit: 1714,
+      elevAnchorDeltaPC: 0.22,
+      elevAnchorDeltaMobile: 0.24,
+      safeMarginTopRatio: 0.20,
+      safeMarginBottomRatio: 0.18,
+      safeMarginBottomMin: 75,
+      getMinCamY: () => 0,
+      getMaxCamY: (viewHeight) => Math.max(0, 1714 - viewHeight),
+      getMenuTarget: (isMobile) => ({
+        centerX: 2000,
+        targetBottomY: isMobile ? 1680 : 1650,
+        targetWorldHeight: isMobile ? 1280 : 1340,
+        targetWorldWidth: isMobile ? 2250 : 2400
       })
     };
   }
@@ -1300,6 +1336,9 @@ export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
   }
   if (key === 'ARENA_3') {
     return { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 };
+  }
+  if (key === 'ARENA_6') {
+    return { key: 'ARENA_6', left: 0, right: 4000, top: 0, bottom: 1714 };
   }
   if (key === 'ARENA_1') {
     return { key: 'ARENA_1', left: 0, right: 4000, top: 0, bottom: 4000 };

@@ -125,6 +125,12 @@ export function syncDevArenaButtonUI() {
     devArenaBtn.style.borderColor = '#eab308';
     devArenaBtn.style.color = '#fef08a';
     devArenaBtn.style.boxShadow = '0 0 12px rgba(234, 179, 8, 0.45)';
+  } else if (curId === 'arena-6' || curId === 'ARENA_6' || curId === 'ARENA_6_CANYON_DAM') {
+    devArenaBtn.textContent = 'Arena: 6 (Kanion)';
+    devArenaBtn.style.background = 'linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(245, 158, 11, 0.25))';
+    devArenaBtn.style.borderColor = '#38bdf8';
+    devArenaBtn.style.color = '#e0f2fe';
+    devArenaBtn.style.boxShadow = '0 0 12px rgba(56, 189, 248, 0.45)';
   } else if (curId === 'arena-3' || curId === 'ARENA_3' || curId === 'ARENA_FOUNDRY') {
     devArenaBtn.textContent = 'Arena: 3 (Dżungla)';
     devArenaBtn.style.background = 'linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(16, 185, 129, 0.25))';
@@ -165,6 +171,8 @@ export const toggleArena = (e) => {
     nextArena = 'ARENA_3';
   } else if (curId === 'arena-3' || curId === 'ARENA_3' || curId === 'ARENA_FOUNDRY') {
     nextArena = 'ARENA_5';
+  } else if (curId === 'arena-5' || curId === 'ARENA_5' || curId === 'PREFAB_TOWER') {
+    nextArena = 'ARENA_6';
   } else {
     nextArena = 'ARENA_1';
   }

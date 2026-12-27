@@ -246,7 +246,7 @@ export function syncQuickMatchPane(ui = lobbyHubState._uiRef) {
   const arenaTag = document.getElementById('lobby-quick-arena-tag');
   if (arenaTag) {
     if (selectedArena === 'RANDOM') {
-      arenaTag.textContent = 'ROTACJA: SEKTOR 01 / 02 / 03 / 05';
+      arenaTag.textContent = 'ROTACJA: SEKTOR 01 / 02 / 03 / 05 / 06';
     } else {
       const info = ACTIVE_LOBBY_ARENAS.find(a => a.id === selectedArena);
       arenaTag.textContent = info ? `${info.sector} // ${info.name}` : selectedArena;

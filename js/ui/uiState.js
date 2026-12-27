@@ -246,11 +246,20 @@ export const BRIEFING_ARENAS = [
   {
     id: 'ARENA_5',
     badge: 'SEKTOR 05',
-    counter: 'MAPA 4 / 4',
+    counter: 'MAPA 4 / 5',
     name: 'PREFABRYKATOR ORBITALNY',
     tag: 'WIEŻA',
     desc: 'Rosnąca wieża kontenerów i detonacje linii',
     img: './assets/arena5_preview.webp?v=v671_webp_previews'
+  },
+  {
+    id: 'ARENA_6',
+    badge: 'SEKTOR 06',
+    counter: 'MAPA 5 / 5',
+    name: 'ZAPORA KANIONU',
+    tag: 'CTF 5v5',
+    desc: 'Symetryczne bunkry, zerwany most i 3 trasy taktyczne',
+    img: './assets/arena6_preview.webp?v=v675_arena6_canyon_ctf'
   }
 ];
 

@@ -27,6 +27,7 @@ export function normalizeSpawnArenaKey(activeArena) {
   if (s.includes('ARENA_2') || s === 'ARENA-2' || s.includes('SECTOR_X') || s.includes('PANDORA')) return 'ARENA_2';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s.includes('JUNGLE') || s.includes('FOUNDRY')) return 'ARENA_3';
   if (s.includes('ARENA_5') || s === 'ARENA-5' || s.includes('PREFAB') || s.includes('TOWER')) return 'ARENA_5';
+  if (s.includes('ARENA_6') || s === 'ARENA-6' || s.includes('CANYON') || s.includes('ZAPORA')) return 'ARENA_6';
   return 'ARENA_2';
 }
 

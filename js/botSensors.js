@@ -43,6 +43,11 @@ export function isArena5Id(arenaId) {
   return id === 'ARENA_5' || id === 'arena-5' || id === 'PREFAB_TOWER' || id === 'orbital_prefab';
 }
 
+export function isArena6Id(arenaId) {
+  const id = arenaId || (typeof activeArenaId !== 'undefined' ? activeArenaId : '');
+  return id === 'ARENA_6' || id === 'arena-6' || id === 'ARENA_6_CANYON_DAM' || id === 'CANYON_DAM';
+}
+
 export function resolveArenaId(arenaId) {
   if (arenaId) return arenaId;
   const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;
@@ -476,7 +481,7 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '', allowVines = tru
 }
 
 export function getArenaHorizontalWidth(effectiveId) {
-  if (isArena1Id(effectiveId) || isArena2Id(effectiveId)) return 4000;
+  if (isArena1Id(effectiveId) || isArena2Id(effectiveId) || isArena6Id(effectiveId)) return 4000;
   if (isArena3Id(effectiveId)) return 4400;
   if (isArena5Id(effectiveId)) return 1600;
   const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;
