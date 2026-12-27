@@ -31,7 +31,13 @@ const { getBlendedFootTrajectory } = await import('../js/player/locomotion.js');
 const { resolveBasePoseTargets, IDLE_BREATH_CONFIG } = await import('../js/player/renderer/poseTargets.js');
 const { smoothAndFinalizePose } = await import('../js/player/renderer/poseSolver.js');
 const { solveBootAnkleAndFlex } = await import('../js/player/limbs/legs.js');
-const { solve2BoneIK, lerpAngle, IDLE_LEG_SOFT_ZONE } = await import('../js/player/ik.js');
+const {
+  solve2BoneIK,
+  lerpAngle,
+  IDLE_LEG_SOFT_ZONE,
+  IDLE_REAR_LEG_SOFT_ZONE,
+  IDLE_REAR_LEG_MAX_REACH_RATIO
+} = await import('../js/player/ik.js');
 const { WEAPONS } = await import('../js/weapons/transform.js');
 const { CLASSES } = await import('../js/classes/index.js');
 const {
@@ -370,8 +376,10 @@ function createIdleTestPlayer(facing = 1, armed = true) {
   };
 }
 
-function measureIdleLegAngles(hx, hy, fx, fy, facing) {
-  const ik = solve2BoneIK(hx, hy, fx, fy, 25, 24, facing, -1, false, IDLE_LEG_SOFT_ZONE);
+function measureIdleLegAngles(hx, hy, fx, fy, facing, isRearBrace = false) {
+  const softZone = isRearBrace ? IDLE_REAR_LEG_SOFT_ZONE : IDLE_LEG_SOFT_ZONE;
+  const maxReachRatio = isRearBrace ? IDLE_REAR_LEG_MAX_REACH_RATIO : 0.998;
+  const ik = solve2BoneIK(hx, hy, fx, fy, 25, 24, facing, -1, false, softZone, maxReachRatio);
   const thighAng = Math.atan2(ik.kneeY - hy, (ik.kneeX - hx) * facing);
   const shinAng = Math.atan2(ik.footY - ik.kneeY, (ik.footX - ik.kneeX) * facing);
   const kneeBendDeg = (shinAng - thighAng) * DEG;
@@ -379,7 +387,7 @@ function measureIdleLegAngles(hx, hy, fx, fy, facing) {
   return { ik, kneeBendDeg, shinFromVertDeg, localShinAng: shinAng };
 }
 
-test('Tactical IDLE stance (facing = +1): lead left/back foot forward, rear right/front foot back, flat soles, 8-14 deg knee bend', () => {
+test('Tactical IDLE stance (facing = +1): straight rear brace leg (2-5.5 deg), athletic lead knee (12-19 deg, vertical shin), stance >= 20 px, flat soles, forward lean', () => {
   const floorY = 500;
   const plantFloorY = floorY - 3.5;
   const p = createIdleTestPlayer(1, true);
@@ -392,18 +400,23 @@ test('Tactical IDLE stance (facing = +1): lead left/back foot forward, rear righ
 
   assert.ok(targets.footBackX > targets.footFrontX, `facing=+1: left/far footBackX (${targets.footBackX}) must be ahead of right/near footFrontX (${targets.footFrontX})`);
   const stanceWidth = targets.footBackX - targets.footFrontX;
-  assert.ok(stanceWidth >= 15.0, `facing=+1: clear foot separation >= 15 px (got ${stanceWidth.toFixed(2)})`);
+  assert.ok(stanceWidth >= 20.0 && stanceWidth <= 22.5, `facing=+1: wide stance separation >= 20 px (got ${stanceWidth.toFixed(2)})`);
   assert.ok(Math.abs(targets.footBackY - plantFloorY) < 1e-6, 'facing=+1: back foot anchored on plantFloorY');
   assert.ok(Math.abs(targets.footFrontY - plantFloorY) < 1e-6, 'facing=+1: front foot anchored on plantFloorY');
+  assert.ok(
+    IDLE_BREATH_CONFIG.TORSO_BASE_LEAN_RAD >= 0.035 && IDLE_BREATH_CONFIG.TORSO_BASE_LEAN_RAD <= 0.05,
+    `base IDLE combat torso lean must be 0.035..0.05 rad (got ${IDLE_BREATH_CONFIG.TORSO_BASE_LEAN_RAD})`
+  );
+  assert.ok(targets.idleTorsoTilt >= 0.02 && targets.idleTorsoTilt <= 0.07, `IDLE torsoTilt must lean subtly forward (got ${targets.idleTorsoTilt.toFixed(4)})`);
 
-  const backM = measureIdleLegAngles(targets.hipX - 0.35, targets.hipY, targets.footBackX, targets.footBackY, 1);
-  const frontM = measureIdleLegAngles(targets.hipX + 0.35, targets.hipY, targets.footFrontX, targets.footFrontY, 1);
+  const backM = measureIdleLegAngles(targets.hipX - 0.35, targets.hipY, targets.footBackX, targets.footBackY, 1, false);
+  const frontM = measureIdleLegAngles(targets.hipX + 0.35, targets.hipY, targets.footFrontX, targets.footFrontY, 1, true);
 
-  assert.ok(backM.kneeBendDeg >= 8.0 && backM.kneeBendDeg <= 14.5, `lead knee bend must be ~8-14 deg (got ${backM.kneeBendDeg.toFixed(2)}deg)`);
-  assert.ok(frontM.kneeBendDeg >= 8.0 && frontM.kneeBendDeg <= 15.0, `rear knee bend must be ~8-15 deg (got ${frontM.kneeBendDeg.toFixed(2)}deg)`);
-  assert.ok(backM.shinFromVertDeg <= 2.0, `lead shin must stay near-vertical or slightly forward, never folded sharply back (got ${backM.shinFromVertDeg.toFixed(2)}deg)`);
-  assert.ok(Math.abs(backM.ik.footY - plantFloorY) <= 0.25, `lead boot planted flush on ground (lift=${Math.abs(backM.ik.footY - plantFloorY).toFixed(3)})`);
-  assert.ok(Math.abs(frontM.ik.footY - plantFloorY) <= 0.25, `rear boot planted flush on ground (lift=${Math.abs(frontM.ik.footY - plantFloorY).toFixed(3)})`);
+  assert.ok(frontM.kneeBendDeg >= 2.0 && frontM.kneeBendDeg <= 5.5, `rear brace knee must be nearly straight 2-5.5 deg (got ${frontM.kneeBendDeg.toFixed(2)}deg)`);
+  assert.ok(backM.kneeBendDeg >= 12.0 && backM.kneeBendDeg <= 19.0, `lead knee must be athletically bent 12-19 deg (got ${backM.kneeBendDeg.toFixed(2)}deg)`);
+  assert.ok(backM.shinFromVertDeg >= -4.5 && backM.shinFromVertDeg <= 4.5, `lead shin must stay nearly vertical -4.5..+4.5 deg (got ${backM.shinFromVertDeg.toFixed(2)}deg)`);
+  assert.ok(Math.abs(backM.ik.footY - plantFloorY) <= 0.15, `lead boot planted flush on ground (lift=${Math.abs(backM.ik.footY - plantFloorY).toFixed(3)})`);
+  assert.ok(Math.abs(frontM.ik.footY - plantFloorY) <= 0.15, `rear boot planted flush on ground (lift=${Math.abs(frontM.ik.footY - plantFloorY).toFixed(3)})`);
 
   const backBoot = solveBootAnkleAndFlex(backM.localShinAng, targets.footBackAnkle, 1, p, targets.footBackY, 0, 0);
   const frontBoot = solveBootAnkleAndFlex(frontM.localShinAng, targets.footFrontAnkle, 1, p, targets.footFrontY, 0, 0);
@@ -437,11 +450,12 @@ test('Tactical IDLE stance L/R mirror symmetry (facing = -1 vs facing = +1)', ()
   assert.ok(Math.abs((posBackX - hipX) + (negBackX - hipX)) < 1e-6, 'lead foot X must mirror cleanly across facing +1/-1');
   assert.ok(Math.abs((posFrontX - hipX) + (negFrontX - hipX)) < 1e-6, 'rear foot X must mirror cleanly across facing +1/-1');
   assert.ok(Math.abs(posHipY - negHipY) < 1e-6, 'hipY must match identically across facing +1/-1');
+  assert.ok(Math.abs(pPos.pose.torsoTilt + pNeg.pose.torsoTilt) < 1e-6, 'world torsoTilt must mirror cleanly across facing +1/-1');
 
-  const mPosB = measureIdleLegAngles(hipX - 0.35, posHipY, posBackX, plantFloorY, 1);
-  const mNegB = measureIdleLegAngles(hipX + 0.35, negHipY, negBackX, plantFloorY, -1);
-  const mPosF = measureIdleLegAngles(hipX + 0.35, posHipY, posFrontX, plantFloorY, 1);
-  const mNegF = measureIdleLegAngles(hipX - 0.35, negHipY, negFrontX, plantFloorY, -1);
+  const mPosB = measureIdleLegAngles(hipX - 0.35, posHipY, posBackX, plantFloorY, 1, false);
+  const mNegB = measureIdleLegAngles(hipX + 0.35, negHipY, negBackX, plantFloorY, -1, false);
+  const mPosF = measureIdleLegAngles(hipX + 0.35, posHipY, posFrontX, plantFloorY, 1, true);
+  const mNegF = measureIdleLegAngles(hipX - 0.35, negHipY, negFrontX, plantFloorY, -1, true);
 
   assert.ok(Math.abs(mPosB.kneeBendDeg - mNegB.kneeBendDeg) < 1e-4, 'lead knee bend must mirror identically');
   assert.ok(Math.abs(mPosF.kneeBendDeg - mNegF.kneeBendDeg) < 1e-4, 'rear knee bend must mirror identically');
@@ -474,10 +488,14 @@ test('Living IDLE animation varies torso/chest/weapon/head over time (0, 0.8, 1.
       weaponAngle: targets.weaponHold ? targets.weaponHold.angle : 0
     };
     smoothAndFinalizePose(p, targets, hipX, plantFloorY, 0, true, 1, 0, 1, true);
-    const backIK = solve2BoneIK(targets.hipX - 0.35, targets.hipY, targets.footBackX, targets.footBackY, 25, 24, 1, -1, false, IDLE_LEG_SOFT_ZONE);
-    const frontIK = solve2BoneIK(targets.hipX + 0.35, targets.hipY, targets.footFrontX, targets.footFrontY, 25, 24, 1, -1, false, IDLE_LEG_SOFT_ZONE);
-    snap.backKneeX = backIK.kneeX;
-    snap.frontKneeX = frontIK.kneeX;
+    const backM = measureIdleLegAngles(targets.hipX - 0.35, targets.hipY, targets.footBackX, targets.footBackY, 1, false);
+    const frontM = measureIdleLegAngles(targets.hipX + 0.35, targets.hipY, targets.footFrontX, targets.footFrontY, 1, true);
+    assert.ok(frontM.kneeBendDeg >= 2.0 && frontM.kneeBendDeg <= 5.5, `t=${tSec}s: rear knee must stay straight 2-5.5 deg (got ${frontM.kneeBendDeg.toFixed(2)})`);
+    assert.ok(backM.kneeBendDeg >= 12.0 && backM.kneeBendDeg <= 19.0, `t=${tSec}s: lead knee must stay 12-19 deg (got ${backM.kneeBendDeg.toFixed(2)})`);
+    assert.ok(Math.abs(backM.ik.footY - plantFloorY) <= 0.2, `t=${tSec}s: lead foot lift <= 0.2 px`);
+    assert.ok(Math.abs(frontM.ik.footY - plantFloorY) <= 0.2, `t=${tSec}s: rear foot lift <= 0.2 px`);
+    snap.backKneeX = backM.ik.kneeX;
+    snap.frontKneeX = frontM.ik.kneeX;
     samples.push(snap);
   }
 

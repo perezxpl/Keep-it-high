@@ -23,11 +23,13 @@ export function lerpAngle(a, b, t) {
 }
 
 export const IDLE_LEG_SOFT_ZONE = 0.25;
+export const IDLE_REAR_LEG_SOFT_ZONE = 0.05;
+export const IDLE_REAR_LEG_MAX_REACH_RATIO = 0.9998;
 
 /**
  * Analityczny solwer 2-Bone IK oparty na twierdzeniu cosinusów
  */
-export function solve2BoneIK(hx, hy, tx, ty, l1, l2, facing, bendDir = -1, allowRaised = false, softZone = 2.4) {
+export function solve2BoneIK(hx, hy, tx, ty, l1, l2, facing, bendDir = -1, allowRaised = false, softZone = 2.4, maxReachRatio = 0.998) {
   if (isNaN(tx) || isNaN(ty)) {
     tx = hx;
     ty = hy + l1 + l2 - 4;
@@ -50,7 +52,8 @@ export function solve2BoneIK(hx, hy, tx, ty, l1, l2, facing, bendDir = -1, allow
   }
 
   const maxTotalReach = l1 + l2;
-  const maxReach = maxTotalReach * 0.998;
+  const effMaxReachRatio = (typeof maxReachRatio === 'number' && maxReachRatio > 0.5 && maxReachRatio < 1.0) ? maxReachRatio : 0.998;
+  const maxReach = maxTotalReach * effMaxReachRatio;
   const minReach = Math.abs(l1 - l2) + 2;
 
   // SOFT IK: Płynne tłumienie wyprostu kolana w strefie granicznej (zapobiega knee snapping / popping)

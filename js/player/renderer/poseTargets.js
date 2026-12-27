@@ -65,18 +65,19 @@ export const IDLE_BREATH_CONFIG = Object.freeze({
   HEAD_SCAN_PERIOD_SEC: 6.7,        // asynchroniczny cykl czujnosci glowy (~5.5-7.5 s)
   BLINK_PERIOD_SEC: 4.6,            // subtelne mrugniecie co kilka sekund
   BLINK_DURATION_SEC: 0.14,
-  PELVIS_BASE_OFFSET_Y: 0.22,
-  PELVIS_BREATH_AMP_Y: 0.08,        // praca miednicy <= 0.16 px (kolana <= 0.5 px)
-  CHEST_LIFT_AMP_Y: 0.65,           // unoszenie/opadanie barkow i klatki (~1.46 px z miednica)
-  TORSO_TILT_AMP_RAD: 0.018,        // subtelna praca torsoTilt (~0.015-0.025 rad)
+  PELVIS_BASE_OFFSET_Y: 0.76,       // efektywne pelvisY ~ -11.04 bez ruszania p.pelvisY i hitboxow
+  PELVIS_BREATH_AMP_Y: 0.03,        // praca miednicy <= 0.06 px (kolana <= 0.3 px)
+  CHEST_LIFT_AMP_Y: 0.65,           // unoszenie/opadanie barkow i klatki (~1.36 px z miednica)
+  TORSO_BASE_LEAN_RAD: 0.042,       // subtelny przechył bojowy tulowia w przod (+0.035..0.05 rad)
+  TORSO_TILT_AMP_RAD: 0.018,        // subtelna praca torsoTilt wokol bazowego przechyłu
   WEAPON_HEAVE_AMP_Y: 0.72,         // pionowa praca ciezaru broni
   WEAPON_SWAY_AMP_X: 0.24,
   WEAPON_PITCH_AMP_RAD: 0.020,      // mikrorotacja lufy (~0.015-0.025 rad)
   HEAD_PITCH_AMP_RAD: 0.0155,       // subtelny mikroruch glowy (< 1 deg)
-  LEAD_FOOT_REST_X: 8.5,            // lewa / dalsza noga wykroczna (facing > 0)
+  LEAD_FOOT_REST_X: 9.5,            // lewa / dalsza noga wykroczna (facing > 0)
   LEAD_FOOT_BRACE_X: 13.5,
-  REAR_FOOT_REST_X: -7.8,           // prawa / blizsza noga zakroczna (facing > 0)
-  REAR_FOOT_BRACE_X: -13.0
+  REAR_FOOT_REST_X: -11.5,          // prawa / blizsza noga zakroczna, wyprostowana podpora (facing > 0)
+  REAR_FOOT_BRACE_X: -13.5
 });
 
 const _TWO_PI = Math.PI * 2;
@@ -146,6 +147,7 @@ export function computeIdleMotion(p, isGrounded, speed, out = _idleMotionOut) {
     : (typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
   const braceW = Math.max(0, Math.min(1, p.shootPoseWeight || 0));
   const aimDamp = 1.0 - braceW * 0.55;
+  const leanScale = 1.0 - braceW * 0.75;
 
   const bPhase = tSec * _BREATH_OMEGA;
   const breath = (Math.sin(bPhase) + 0.12 * Math.sin(bPhase * 2 - 0.5)) / 1.12;
@@ -165,7 +167,7 @@ export function computeIdleMotion(p, isGrounded, speed, out = _idleMotionOut) {
   out.weight = 1;
   out.pelvisOffsetY = (IDLE_BREATH_CONFIG.PELVIS_BASE_OFFSET_Y * (1 - braceW)) - breath * IDLE_BREATH_CONFIG.PELVIS_BREATH_AMP_Y;
   out.chestLiftY = breath * IDLE_BREATH_CONFIG.CHEST_LIFT_AMP_Y;
-  out.torsoTilt = -breath * IDLE_BREATH_CONFIG.TORSO_TILT_AMP_RAD * aimDamp;
+  out.torsoTilt = (IDLE_BREATH_CONFIG.TORSO_BASE_LEAN_RAD * leanScale) - (breath * IDLE_BREATH_CONFIG.TORSO_TILT_AMP_RAD * aimDamp);
   out.weaponX = wepBreath * IDLE_BREATH_CONFIG.WEAPON_SWAY_AMP_X * aimDamp;
   out.weaponY = -wepBreath * IDLE_BREATH_CONFIG.WEAPON_HEAVE_AMP_Y * aimDamp;
   out.weaponPitch = wepBreath * IDLE_BREATH_CONFIG.WEAPON_PITCH_AMP_RAD * aimDamp;

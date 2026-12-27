@@ -2,7 +2,13 @@
 // PLAYER/LIMBS/LEGS.JS - RENDEROWANIE NOG 2.5D IK, SPODNI, BUTOW I KABUR
 // =========================================================================
 
-import { solve2BoneIK, lerpAngle, IDLE_LEG_SOFT_ZONE } from '../ik.js';
+import {
+  solve2BoneIK,
+  lerpAngle,
+  IDLE_LEG_SOFT_ZONE,
+  IDLE_REAR_LEG_SOFT_ZONE,
+  IDLE_REAR_LEG_MAX_REACH_RATIO
+} from '../ik.js';
 
 // Wspoldzielony bufor wynikowy dla kata kostki i ugiecia palcow (zero alokacji na klatke)
 const _bootPoseOut = {
@@ -314,8 +320,11 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
     l1 = l1 * proneScale;
     l2 = l2 * proneScale;
   }
-  const legSoftZone = (!isSpecialKickOrProne && isGroundedStandingIdleLeg(playerRef)) ? IDLE_LEG_SOFT_ZONE : 2.4;
-  const ik = solve2BoneIK(hipX, hipY, targetFootX, safeFootY, l1, l2, facing, -1, isSpecialKickOrProne, legSoftZone);
+  const isIdleLeg = !isSpecialKickOrProne && isGroundedStandingIdleLeg(playerRef);
+  const isRearIdleBraceLeg = isIdleLeg && (legSide !== 'left');
+  const legSoftZone = isRearIdleBraceLeg ? IDLE_REAR_LEG_SOFT_ZONE : (isIdleLeg ? IDLE_LEG_SOFT_ZONE : 2.4);
+  const legMaxReachRatio = isRearIdleBraceLeg ? IDLE_REAR_LEG_MAX_REACH_RATIO : 0.998;
+  const ik = solve2BoneIK(hipX, hipY, targetFootX, safeFootY, l1, l2, facing, -1, isSpecialKickOrProne, legSoftZone, legMaxReachRatio);
   const thighAng = Math.atan2(ik.kneeY - hipY, ik.kneeX - hipX);
   const shinAng = Math.atan2(ik.footY - ik.kneeY, ik.footX - ik.kneeX);
 
