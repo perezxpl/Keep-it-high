@@ -21,7 +21,7 @@ export const ACTIVE_LOBBY_ARENAS = [
     id: 'ARENA_1',
     key: 'arena-1',
     sector: 'SEKTOR 01',
-    name: 'GORY ALLELUJA',
+    name: 'PODNIEBNE SZCZYTY',
     shortDesc: 'Wiszace szczyty ponad chmurami i skosne liany',
     img: './assets/arena1_preview.webp?v=v671_webp_previews'
   },
@@ -29,7 +29,7 @@ export const ACTIVE_LOBBY_ARENAS = [
     id: 'ARENA_2',
     key: 'arena-2',
     sector: 'SEKTOR 02',
-    name: 'TOKSYCZNE SCIEKI',
+    name: 'TOKSYCZNY LABIRYNT',
     shortDesc: 'Kanaly sciekowe, wielokatowe bastiony i zrzuty kwasu',
     img: './assets/arena2_preview.webp?v=clean_no_hud'
   },
@@ -73,7 +73,7 @@ export function normalizeLobbyArenaId(arenaId) {
   if (key === 'ARENA_5' || key === 'ARENA-5' || key === '5' || key === 'PREFAB_TOWER') return 'ARENA_5';
   if (key === 'ARENA_4' || key === 'ARENA-4' || key === '4' || key === 'ARENA_6' || key === 'ARENA-6' || key === '6' || key === 'CANYON_DAM' || key === 'ZAPORA_KANIONU' || key === 'ARENA_4_CANYON_DAM' || key === 'ARENA_6_CANYON_DAM') return 'ARENA_4';
   if (key === 'ARENA_3' || key === 'ARENA-3' || key === '3' || key === 'ARENA_FOUNDRY') return 'ARENA_3';
-  if (key === 'ARENA_1' || key === 'ARENA-1' || key === '1' || key === 'HALLELUJAH' || key === 'HALLELUJAH_MOUNTAINS' || key === 'GORY_ALLELUJA') return 'ARENA_1';
+  if (key === 'ARENA_1' || key === 'ARENA-1' || key === '1' || key === 'HALLELUJAH' || key === 'HALLELUJAH_MOUNTAINS' || key === 'GORY_ALLELUJA' || key === 'PODNIEBNE_SZCZYTY') return 'ARENA_1';
   return 'ARENA_2';
 }
 

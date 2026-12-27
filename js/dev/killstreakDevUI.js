@@ -48,7 +48,7 @@ export function syncKillstreakDevArenaUI() {
   vtolRewardBtn.textContent = onA1 ? 'DZIALKO VTOL (7)' : 'DZIALKO (TYLKO A1)';
   vtolRewardBtn.title = onA1
     ? '#3 DZIALKO VTOL (7 fragow) - 30s bliskiego wsparcia miniguna na ARENA_1'
-    : 'Dostepne wylacznie na ARENA_1 (Gory Alleluja)';
+    : 'Dostepne wylacznie na ARENA_1 (Podniebne Szczyty)';
 }
 
 if (typeof window !== 'undefined') {

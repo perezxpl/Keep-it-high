@@ -53,7 +53,7 @@ const arena1 = {
   id: 'arena-1',
   alias: 'HALLELUJAH_MOUNTAINS',
   mapId: 'hallelujah_mountains_01',
-  name: 'Gory Alleluja',
+  name: 'Podniebne Szczyty',
   width: ARENA_1_CONFIG.width,
   height: ARENA_1_CONFIG.height,
   bounds: ARENA_1_CONFIG.bounds,

@@ -807,8 +807,8 @@ export const ARENA_2_SUSPENSION_CABLES = [];
 export const ARENA_2_CONFIG = {
   id: 'ARENA_2',
   alias: 'ARENA_2_SECTOR_X',
-  name: 'Toksyczne Scieki',
-  subtitle: 'Sektor X // Toksyczny Labirynt v8',
+  name: 'Toksyczny Labirynt',
+  subtitle: 'Sektor 02 // Toksyczny Labirynt v8',
   width: 4000,
   height: 2400,
   bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 2400 },

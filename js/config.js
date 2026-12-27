@@ -80,9 +80,9 @@ export const ARENA_RIGHT = START_X + ARENA_WIDTH; // 3600
 export const ARENA_CONFIGS = {
   ARENA_2: {
     id: 'ARENA_2',
-    name: 'Toksyczne Scieki',
-    displayName: 'Toksyczne Scieki (Sektor X)',
-    sector: 'SEKTOR X',
+    name: 'Toksyczny Labirynt',
+    displayName: 'Toksyczny Labirynt (Sektor 02)',
+    sector: 'SEKTOR 02',
     desc: 'Ciężkie przemysłowe kanały ściekowe, centralny wentylator i okresowe zrzuty żrącego kwasu.'
   },
   ARENA_3: {
@@ -101,8 +101,8 @@ export const ARENA_CONFIGS = {
 export const ARENA_2_SECTOR_X = {
   id: 'ARENA_2',
   alias: 'ARENA_2_SECTOR_X',
-  name: 'Toksyczne Scieki',
-  subtitle: 'Sektor X // Stalowe Estakady',
+  name: 'Toksyczny Labirynt',
+  subtitle: 'Sektor 02 // Stalowe Estakady',
   width: 4000,
   height: 2400,
   bounds: { minX: 0, maxX: 4000, minY: 0, maxY: 2400 },

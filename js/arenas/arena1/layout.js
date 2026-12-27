@@ -889,7 +889,7 @@ function makeSpawn(x, mountainId, facing, team, label) {
 export const ARENA_1_CONFIG = {
   id: 'ARENA_1',
   alias: 'HALLELUJAH_MOUNTAINS',
-  name: 'Gory Alleluja',
+  name: 'Podniebne Szczyty',
   subtitle: 'Sektor 01 // Wiszace szczyty ponad chmurami',
   width: 4000,
   height: 4000,

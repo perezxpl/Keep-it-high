@@ -209,7 +209,7 @@ function makeGpuSpy() {
 switchArena('arena-2');
 const arena2 = getActiveArena();
 assert.strictEqual(arena2.id, 'arena-2');
-assert.strictEqual(arena2.name, 'Toksyczne Scieki');
+assert.strictEqual(arena2.name, 'Toksyczny Labirynt');
 assert.strictEqual(arena2.width, 4000);
 assert.strictEqual(arena2.height, 2400);
 

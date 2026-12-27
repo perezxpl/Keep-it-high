@@ -178,7 +178,7 @@ export function killByArena1Abyss(entity) {
   entity.hp = 0;
   entity.isDead = true;
   entity.respawnTimer = 90;
-  entity.killer = { name: 'OTCHLAN CHMUR // GORY ALLELUJA', isSelf: true, cause: 'FALL' };
+  entity.killer = { name: 'OTCHLAN CHMUR // PODNIEBNE SZCZYTY', isSelf: true, cause: 'FALL' };
   entity.onGround = false;
   entity.currentPlatform = null;
   entity._droppedWeaponThisDeath = true;
@@ -197,7 +197,7 @@ export function killByArena1Abyss(entity) {
     combatFeedState.addFeedMessage({
       type: 'HAZARD',
       victim: entity.name || (entity.isBot ? 'BOT' : 'OPERATOR'),
-      killer: 'OTCHLAN CHMUR // GORY ALLELUJA',
+      killer: 'OTCHLAN CHMUR // PODNIEBNE SZCZYTY',
       team: entity.team || 'ORANGE'
     });
   }
@@ -206,7 +206,7 @@ export function killByArena1Abyss(entity) {
       typeof window.isMatchActive === 'function' && window.isMatchActive()) {
     window.sendKillBroadcast({
       killerId: 'HAZARD',
-      killerName: 'OTCHLAN CHMUR // GORY ALLELUJA',
+      killerName: 'OTCHLAN CHMUR // PODNIEBNE SZCZYTY',
       killerTeam: null,
       victimId: entity.isRemote ? (entity.peerId || 'remotePlayer') : 'player',
       victimName: entity.name || 'OPERATOR',

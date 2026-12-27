@@ -138,13 +138,13 @@ export function syncDevArenaButtonUI() {
     devArenaBtn.style.color = '#86efac';
     devArenaBtn.style.boxShadow = '0 0 12px rgba(34, 197, 94, 0.45)';
   } else if (curId === 'arena-1' || curId === 'ARENA_1' || curId === 'HALLELUJAH' || curId === 'HALLELUJAH_MOUNTAINS') {
-    devArenaBtn.textContent = 'Arena: 1 (Alleluja)';
+    devArenaBtn.textContent = 'Arena: 1 (Szczyty)';
     devArenaBtn.style.background = 'linear-gradient(135deg, rgba(20, 184, 166, 0.28), rgba(56, 189, 248, 0.25))';
     devArenaBtn.style.borderColor = '#14b8a6';
     devArenaBtn.style.color = '#99f6e4';
     devArenaBtn.style.boxShadow = '0 0 12px rgba(20, 184, 166, 0.50)';
   } else {
-    devArenaBtn.textContent = 'Arena: 2 (Sektor X)';
+    devArenaBtn.textContent = 'Arena: 2 (Labirynt)';
     devArenaBtn.style.background = 'linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(16, 185, 129, 0.25))';
     devArenaBtn.style.borderColor = '#f59e0b';
     devArenaBtn.style.color = '#fde68a';

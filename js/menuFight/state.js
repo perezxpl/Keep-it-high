@@ -14,8 +14,8 @@ export const ARENA_ROTATION = ['ARENA_2', 'ARENA_3', 'ARENA_5'];
 
 export const ARENA_METADATA = {
   ARENA_2: {
-    name: 'SEKTOR 02 // TOKSYCZNE SCIEKI',
-    shortTag: 'C2 // SEKTOR 02 (SCIEKI)',
+    name: 'SEKTOR 02 // TOKSYCZNY LABIRYNT',
+    shortTag: 'C2 // SEKTOR 02 (LABIRYNT)',
     minX: 1620,
     maxX: 2460,
     deathY: 2240,

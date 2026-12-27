@@ -220,7 +220,7 @@ export const BRIEFING_ARENAS = [
     id: 'ARENA_1',
     badge: 'SEKTOR 01',
     counter: 'MAPA 1 / 5',
-    name: 'GÓRY ALLELUJA',
+    name: 'PODNIEBNE SZCZYTY',
     tag: 'WYSOKIE SZCZYTY',
     desc: 'Wiszące góry ponad chmurami, skośne liany i przelot Rozerwanej Góry',
     img: './assets/arena1_preview.webp?v=v671_webp_previews'
@@ -229,7 +229,7 @@ export const BRIEFING_ARENAS = [
     id: 'ARENA_2',
     badge: 'SEKTOR 02',
     counter: 'MAPA 2 / 5',
-    name: 'TOKSYCZNE SCIEKI',
+    name: 'TOKSYCZNY LABIRYNT',
     tag: 'DEATHMATCH',
     desc: 'Przemyslowe kanaly sciekowe z wielka turbina i zrzutami kwasu',
     img: './assets/arena2_preview.webp?v=clean_no_hud'

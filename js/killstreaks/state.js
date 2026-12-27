@@ -92,7 +92,7 @@ export const KILLSTREAKS = [
     icon: '*',
     accent: '#14b8a6',
     bgTint: 'rgba(8, 44, 42, 0.94)',
-    desc: 'Bliskie wsparcie autonomicznego dzialka pokladowego VTOL przez 30 s (wylacznie Gory Alleluja).',
+    desc: 'Bliskie wsparcie autonomicznego dzialka pokladowego VTOL przez 30 s (wylacznie Podniebne Szczyty).',
     implemented: true,
     arenaOnly: 'ARENA_1'
   }

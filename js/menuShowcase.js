@@ -88,8 +88,8 @@ export const SHOWCASE_ARENAS = ['ARENA_2', 'ARENA_3', 'ARENA_5'];
 export const SHOWCASE_ARENA_CONFIG = {
   ARENA_2: {
     id: 'ARENA_2',
-    name: 'TOKSYCZNE SCIEKI // SEKTOR X',
-    tag: 'LIVE FEED // SEKTOR 02: TOKSYCZNE SCIEKI',
+    name: 'TOKSYCZNY LABIRYNT // SEKTOR 02',
+    tag: 'LIVE FEED // SEKTOR 02: TOKSYCZNY LABIRYNT',
     deathY: 2240,
     safeFloorY: 1360,
     minX: 1600,
