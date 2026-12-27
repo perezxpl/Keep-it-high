@@ -14,174 +14,132 @@ import { drawHandheldTacticalFlare } from '../../killstreaks/tacticalFlare.js';
 import { drawUpperArmWounds, drawForearmWounds } from './wounds.js';
 import { drawCostumeUpperArm, drawCostumeForearm } from '../renderer/costumes.js';
 
-const _ARM_GRAD_CAP = 24;
-const _armGradCaches = new WeakMap();
-
-function getCachedArmGrad(ctx, tag, x0, y0, x1, y1, s1, c0, c1, c2, s2 = -1, c3 = null) {
-  const rx0 = Math.round(x0 * 10) * 0.1;
-  const ry0 = Math.round(y0 * 10) * 0.1;
-  const rx1 = Math.round(x1 * 10) * 0.1;
-  const ry1 = Math.round(y1 * 10) * 0.1;
-  let cache = _armGradCaches.get(ctx);
-  if (!cache) {
-    cache = { slots: [], cursor: 0 };
-    _armGradCaches.set(ctx, cache);
-  }
-  const slots = cache.slots;
-  for (let i = 0; i < slots.length; i++) {
-    const s = slots[i];
-    if (
-      s.tag === tag &&
-      s.x0 === rx0 && s.y0 === ry0 && s.x1 === rx1 && s.y1 === ry1 &&
-      s.s1 === s1 && s.s2 === s2 &&
-      s.c0 === c0 && s.c1 === c1 && s.c2 === c2 && s.c3 === c3
-    ) {
-      return s.grad;
-    }
-  }
-  const grad = ctx.createLinearGradient(rx0, ry0, rx1, ry1);
-  grad.addColorStop(0.0, c0);
-  grad.addColorStop(s1, c1);
-  if (s2 >= 0 && c3 !== null) {
-    grad.addColorStop(s2, c2);
-    grad.addColorStop(1.0, c3);
-  } else {
-    grad.addColorStop(1.0, c2);
-  }
-  const entry = { tag, x0: rx0, y0: ry0, x1: rx1, y1: ry1, s1, s2, c0, c1, c2, c3, grad };
-  if (slots.length < _ARM_GRAD_CAP) {
-    slots.push(entry);
-  } else {
-    slots[cache.cursor] = entry;
-    cache.cursor = (cache.cursor + 1) % _ARM_GRAD_CAP;
-  }
-  return grad;
-}
+const _ARM_OUTLINE = '#0c1117';
+const _ARM_SEAM = 'rgba(10, 14, 20, 0.50)';
+const _ARM_CEL_SHADE = 'rgba(5, 8, 14, 0.22)';
+const _ARM_BACK_DIM = 'rgba(4, 7, 12, 0.21)';
 
 /**
  * Renderuje anatomiczna, taktyczna dlon bojowa w rekawicy taktycznej z protektorem kostek
  */
-export function drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpted, v, playerRef = null) {
-  const isFemaleHand = !(Boolean((playerRef && playerRef.isZombie) || (v && v.isZombieVisuals))) && Boolean(v?.isFemale || v?.gender === 'female' || playerRef?.gender === 'female');
+export function drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpted, v, playerRef = null, facing = 1) {
+  const isZombieHand = Boolean((playerRef && playerRef.isZombie) || (v && v.isZombieVisuals));
+  const isFemaleHand = !isZombieHand && Boolean(v?.isFemale || v?.gender === 'female' || playerRef?.gender === 'female');
   const handScale = (isFront ? 1.0 : 0.88) * (isSculpted ? Math.max(1.0, muscle * 0.95) : muscle) * (isFemaleHand ? 0.90 : 1.0);
   const hX = foreLen - 0.4;
-  const isZombieHand = Boolean((playerRef && playerRef.isZombie) || (v && v.isZombieVisuals));
+  const fY = (facing < 0 ? -1 : 1); // +1 dla facing=+1 (-Y gora), -1 dla facing=-1 (+Y gora)
   const useGloves = !isZombieHand && (v.hasTacticalGloves !== false);
-  const gloveCol0 = v.gloveColor || '#18181b';
-  const gloveCol1 = '#27272a';
-  const gloveCol2 = '#3f3f46';
+  const gloveBase = v.gloveColor || '#1c232e';
+  const glovePanel = '#262f3b';
 
   // 1. MANKIET REKAWICY / PASEK Z RZEPEM VELCRO (Cuff & Wrist Strap)
   if (useGloves) {
-    const cuffW = 2.2 * handScale;
-    const cuffH = wristR * 1.12;
-    ctx.fillStyle = gloveCol0;
+    const cuffW = 2.35 * handScale;
+    const cuffH = wristR * 1.16;
+    ctx.fillStyle = '#181e26';
+    ctx.fillRect(hX - 0.95, -cuffH, cuffW, cuffH * 2);
+    ctx.fillStyle = glovePanel;
+    ctx.fillRect(hX - 0.5, -cuffH * 0.72, 1.25, cuffH * 1.44);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(hX + 0.35, -cuffH * 0.35, 0.55, cuffH * 0.7);
+    ctx.strokeStyle = _ARM_OUTLINE;
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(hX - 0.95, -cuffH, cuffW, cuffH * 2);
+  }
+
+  // 2. GLOWNA BRYLA DLONI / SRODRECZE (Metacarpus & Palm, ZERO gradientow)
+  const palmLen = 4.9 * handScale;
+  const palmTop = -2.45 * handScale * fY;
+  const palmBot = 2.2 * handScale * fY;
+
+  const tracePalm = () => {
     ctx.beginPath();
-    ctx.rect(hX - 0.8, -cuffH, cuffW, cuffH * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
+    ctx.moveTo(hX + 0.7, palmTop * 0.85);
+    ctx.lineTo(hX + palmLen * 0.65, palmTop * 1.12);
+    ctx.lineTo(hX + palmLen, palmTop * 0.52);
+    ctx.lineTo(hX + palmLen + 1.2, 0.0);
+    ctx.lineTo(hX + palmLen * 0.95, palmBot * 0.65);
+    ctx.lineTo(hX + palmLen * 0.75, palmBot * 0.95);
+    ctx.lineTo(hX + palmLen * 0.35, palmBot);
+    ctx.lineTo(hX + 0.7, palmBot * 0.75);
+    ctx.closePath();
+  };
 
-    // Pasek z rzepem Velcro na nadgarstku (Wrist Cinch Strap)
-    ctx.fillStyle = '#3f3f46';
-    ctx.fillRect(hX - 0.4, -cuffH * 0.7, 1.2, cuffH * 1.4);
-    ctx.fillStyle = '#71717a';
-    ctx.fillRect(hX + 0.4, -cuffH * 0.35, 0.6, cuffH * 0.7);
-  }
-
-  // 2. GLOWNA BRYLA DLONI / SRODRECZE (Metacarpus & Palm)
-  const palmLen = 4.8 * handScale;
-  const palmTop = -2.4 * handScale;
-  const palmBottom = 2.2 * handScale;
-
-  let palmFill;
+  tracePalm();
   if (isZombieHand) {
-    palmFill = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
+    ctx.fillStyle = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
+  } else if (useGloves) {
+    ctx.fillStyle = gloveBase;
   } else {
-    if (useGloves) {
-      palmFill = getCachedArmGrad(
-        ctx, 1, hX, palmTop, hX + palmLen, palmBottom, 0.4,
-        isFront ? gloveCol1 : gloveCol0,
-        isFront ? gloveCol2 : gloveCol1,
-        isFront ? gloveCol1 : gloveCol0,
-        0.85,
-        '#09090b'
-      );
-    } else {
-      palmFill = getCachedArmGrad(
-        ctx, 2, hX, palmTop, hX + palmLen, palmBottom, 0.55,
-        isFront ? v.skinLight : v.skinMid,
-        isFront ? v.skinMid : v.skinBack,
-        v.skinDark
-      );
-    }
+    ctx.fillStyle = isFront ? (v.skinMid || '#f5b078') : (v.skinBack || '#de935e');
   }
-
-  // Anatomiczny profil dloni w chwycie bojowym
-  ctx.beginPath();
-  ctx.moveTo(hX + 0.8, palmTop * 0.85);
-  ctx.lineTo(hX + palmLen * 0.65, palmTop * 1.15);
-  ctx.lineTo(hX + palmLen, palmTop * 0.55);
-  ctx.lineTo(hX + palmLen + 1.2, 0.0);
-  ctx.lineTo(hX + palmLen * 0.95, palmBottom * 0.65);
-  ctx.lineTo(hX + palmLen * 0.75, palmBottom * 0.95);
-  ctx.lineTo(hX + palmLen * 0.35, palmBottom);
-  ctx.lineTo(hX + 0.8, palmBottom * 0.75);
-  ctx.closePath();
-  ctx.fillStyle = palmFill;
   ctx.fill();
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 1.0;
+
+  // Cel-shading po spodniej stronie dloni
+  ctx.fillStyle = _ARM_CEL_SHADE;
+  ctx.beginPath();
+  ctx.moveTo(hX + 0.7, 0.1 * fY);
+  ctx.lineTo(hX + palmLen + 0.9, 0.0);
+  ctx.lineTo(hX + palmLen * 0.95, palmBot * 0.65);
+  ctx.lineTo(hX + palmLen * 0.75, palmBot * 0.95);
+  ctx.lineTo(hX + palmLen * 0.35, palmBot);
+  ctx.lineTo(hX + 0.7, palmBot * 0.75);
+  ctx.closePath();
+  ctx.fill();
+
+  tracePalm();
+  ctx.strokeStyle = _ARM_OUTLINE;
+  ctx.lineWidth = isFront ? 1.45 : 1.3;
   ctx.stroke();
 
-  // 3. PROTEKTOR KOSTEK (Tactical Knuckle Guard)
+  // 3. PROTEKTOR KOSTEK (Tactical Knuckle Guard - zawsze po grzbietowej stronie)
   if (useGloves) {
-    const kX = hX + palmLen * 0.35;
-    const kW = palmLen * 0.42;
-    const kH = Math.abs(palmTop) * 1.2;
+    const kX = hX + palmLen * 0.32;
+    const kW = palmLen * 0.45;
+    const kH = 2.85 * handScale * fY;
 
-    ctx.fillStyle = '#27272a';
+    ctx.fillStyle = glovePanel;
     ctx.beginPath();
-    ctx.moveTo(kX, -kH * 0.75);
-    ctx.quadraticCurveTo(kX + kW * 0.5, -kH * 1.05, kX + kW, -kH * 0.6);
-    ctx.lineTo(kX + kW * 0.85, 0.2);
+    ctx.moveTo(kX, -kH * 0.78);
+    ctx.quadraticCurveTo(kX + kW * 0.5, -kH * 1.06, kX + kW, -kH * 0.58);
+    ctx.lineTo(kX + kW * 0.85, 0.18 * fY);
     ctx.lineTo(kX + kW * 0.15, 0.0);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = _ARM_OUTLINE;
+    ctx.lineWidth = 0.85;
     ctx.stroke();
 
-    ctx.fillStyle = '#71717a';
+    // 3 wyraziste przetloczenia kostek + blik
+    ctx.fillStyle = isFront ? 'rgba(255, 255, 255, 0.24)' : 'rgba(255, 255, 255, 0.10)';
     for (let i = 0; i < 3; i++) {
-      const segX = kX + 0.4 + i * (kW * 0.28);
-      const segY = -kH * 0.65 + i * 0.2;
-      ctx.fillRect(segX, segY, 0.9, 1.6);
+      const segX = kX + 0.35 + i * (kW * 0.29);
+      const segY = fY > 0 ? (-Math.abs(kH) * 0.72 + i * 0.18) : (Math.abs(kH) * 0.28 - i * 0.18);
+      ctx.fillRect(segX, segY, 0.9, 1.35);
     }
   }
 
   // 4. KCIUK TAKTYCZNY (Tactical Thumb)
   const thumbBaseX = hX + palmLen * 0.20;
   const thumbTipX = hX + palmLen * 0.72;
-  const thumbColor = useGloves ? gloveCol1 : (isFront ? v.skinMid : v.skinBack);
+  const thumbColor = useGloves ? '#262f3b' : (isFront ? (v.skinMid || '#f5b078') : (v.skinBack || '#de935e'));
 
   ctx.beginPath();
-  ctx.moveTo(thumbBaseX, -0.6 * handScale);
-  ctx.quadraticCurveTo(hX + palmLen * 0.45, -1.8 * handScale, thumbTipX, -0.4 * handScale);
-  ctx.lineTo(hX + palmLen * 0.60, 0.8 * handScale);
-  ctx.lineTo(thumbBaseX + 0.4, 0.3 * handScale);
+  ctx.moveTo(thumbBaseX, -0.6 * handScale * fY);
+  ctx.quadraticCurveTo(hX + palmLen * 0.45, -1.85 * handScale * fY, thumbTipX, -0.4 * handScale * fY);
+  ctx.lineTo(hX + palmLen * 0.60, 0.8 * handScale * fY);
+  ctx.lineTo(thumbBaseX + 0.4, 0.3 * handScale * fY);
   ctx.closePath();
   ctx.fillStyle = thumbColor;
   ctx.fill();
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 0.85;
+  ctx.strokeStyle = _ARM_OUTLINE;
+  ctx.lineWidth = 0.95;
   ctx.stroke();
 
   if (useGloves) {
-    ctx.fillStyle = '#18181b';
+    ctx.fillStyle = '#181e26';
     ctx.beginPath();
-    ctx.arc(thumbTipX - 0.6, -0.2 * handScale, 0.8 * handScale, 0, Math.PI * 2);
+    ctx.arc(thumbTipX - 0.6, -0.2 * handScale * fY, 0.75 * handScale, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -189,31 +147,34 @@ export function drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpt
   const isReachingZombie = Boolean((playerRef?.isZombie || v?.isZombieVisuals) && !playerRef?.isCrawling && (playerRef?.reachBlend > 0.05));
   const clawExtend = isReachingZombie ? (Math.min(1.0, playerRef.reachBlend) * 1.4) : 0;
 
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = _ARM_OUTLINE;
+  ctx.lineWidth = 0.85;
   ctx.beginPath();
-  ctx.moveTo(hX + palmLen * 0.75, -0.2);
-  ctx.lineTo(hX + palmLen + 0.8 + clawExtend, -0.2);
-  ctx.moveTo(hX + palmLen * 0.70, 0.8);
-  ctx.lineTo(hX + palmLen + 0.4 + clawExtend, 0.8);
-  ctx.moveTo(hX + palmLen * 0.55, 1.6);
-  ctx.lineTo(hX + palmLen * 0.85 + clawExtend, 1.6);
+  ctx.moveTo(hX + palmLen * 0.72, -0.2 * fY);
+  ctx.lineTo(hX + palmLen + 0.85 + clawExtend, -0.2 * fY);
+  ctx.moveTo(hX + palmLen * 0.68, 0.8 * fY);
+  ctx.lineTo(hX + palmLen + 0.45 + clawExtend, 0.8 * fY);
+  ctx.moveTo(hX + palmLen * 0.54, 1.55 * fY);
+  ctx.lineTo(hX + palmLen * 0.85 + clawExtend, 1.55 * fY);
   ctx.stroke();
 
-  ctx.fillStyle = useGloves ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.4)';
-  ctx.fillRect(hX + palmLen * 0.8, -0.8, 1.4, 0.6);
+  if (!isFront) {
+    tracePalm();
+    ctx.fillStyle = _ARM_BACK_DIM;
+    ctx.fill();
+  }
 
-  // Krew na szponach i dloniach zombie (wyszarpane szpony w pozycji siegania ku ofierze)
+  // Krew na szponach i dloniach zombie
   if (isZombieHand) {
     const clawReachExtra = isReachingZombie ? (Math.min(1.0, playerRef.reachBlend) * 1.6) : 0;
     const clawR = (2.4 + (isReachingZombie ? playerRef.reachBlend * 0.6 : 0)) * handScale;
     ctx.fillStyle = '#b91c1c';
     ctx.beginPath();
-    ctx.arc(hX + palmLen + 0.6 + clawReachExtra, 0.4, clawR, 0, Math.PI * 2);
+    ctx.arc(hX + palmLen + 0.6 + clawReachExtra, 0.4 * fY, clawR, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ef4444';
     ctx.beginPath();
-    ctx.arc(hX + palmLen + 1.2 + clawReachExtra, 0.2, clawR * 0.65, 0, Math.PI * 2);
+    ctx.arc(hX + palmLen + 1.2 + clawReachExtra, 0.2 * fY, clawR * 0.65, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -259,13 +220,18 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
 
   const armDir = Math.atan2(elbowY - shY, elbowX - shX);
   const foreDir = Math.atan2(wristY - elbowY, wristX - elbowX);
+  // Kierunek oswietlenia w ukladzie ramienia: litSign = strona gorna/przednia, shadeSign = strona dolna/tylna
+  const litSign = (facing < 0) ? 1 : -1;
+  const shadeSign = -litSign;
+  const outerArmLW = isFront ? 1.65 : 1.45;
+  const armRimCol = isFront ? 'rgba(255, 255, 255, 0.15)' : 'rgba(255, 255, 255, 0.06)';
 
   ctx.save();
   ctx.translate(shX, shY);
   ctx.rotate(armDir);
 
   const activeCostumeId = (!isZombie && v && v.costumeSkin) ? v.costumeSkin : null;
-  const armHalfH = 2.8 * muscle;
+  const armHalfH = 2.85 * muscle;
 
   if (activeCostumeId) {
     drawCostumeUpperArm(ctx, upperLen, muscle, isFront, activeCostumeId);
@@ -281,111 +247,106 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
 
   const deltoidW = armHalfH * (isSculpted ? 1.48 : 1.32);
   const deltoidLen = upperLen * (isSculpted ? 0.48 : 0.42);
-  const deltoidColor = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
+  const skinBase = isFront ? (v.skinMid || '#f5b078') : (v.skinBack || '#de935e');
 
-  // 1. Odsloniety bark i biceps (rysowane pod rekawem, aby mankiet krotkiego rekawa czysto przykrywal skore)
+  // 1. Odsloniety bark i biceps (zwezany ksztalt: szerszy bark/biceps -> smuklejszy lokiec)
   if (!isLong) {
     if (isSleevelessArm) {
       ctx.beginPath();
       ctx.arc(0, 0, deltoidW * 0.92, Math.PI * 0.5, -Math.PI * 0.5, false);
-      ctx.quadraticCurveTo(deltoidLen * 0.55, -deltoidW * 0.92, deltoidLen, -armHalfH * 0.65);
-      ctx.lineTo(deltoidLen, armHalfH * 0.65);
+      ctx.quadraticCurveTo(deltoidLen * 0.55, -deltoidW * 0.92, deltoidLen, -armHalfH * 0.72);
+      ctx.lineTo(deltoidLen, armHalfH * 0.72);
       ctx.quadraticCurveTo(deltoidLen * 0.55, deltoidW * 0.92, 0, deltoidW * 0.92);
       ctx.closePath();
-      ctx.fillStyle = deltoidColor;
+      ctx.fillStyle = skinBase;
       ctx.fill();
+    }
 
+    const startX = isSleevelessArm ? (isSculpted ? deltoidLen * 0.35 : 0) : sleeveLen * 0.76;
+    const elbowHalfH = armHalfH * 0.82;
+    const traceBareUpper = () => {
+      ctx.beginPath();
       if (isSculpted) {
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.20)';
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.moveTo(deltoidLen * 0.15, -deltoidW * 0.55);
-        ctx.quadraticCurveTo(deltoidLen * 0.52, -deltoidW * 0.22, deltoidLen * 0.85, 0);
-        ctx.stroke();
-      }
-    }
-
-    let bicepFill;
-    if (isZombie) {
-      bicepFill = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
-    } else {
-      if (isFront) {
-        bicepFill = getCachedArmGrad(
-          ctx, 3, 0, -armHalfH * 1.4, 0, armHalfH * 1.4, 0.35,
-          v.skinLight, v.skinMid, v.skinDark, 0.85, '#78350f'
-        );
-      } else {
-        bicepFill = getCachedArmGrad(
-          ctx, 4, 0, -armHalfH * 1.4, 0, armHalfH * 1.4, 0.4,
-          v.skinMid, v.skinBack, v.skinDark
-        );
-      }
-    }
-
-    ctx.beginPath();
-    if (isSculpted) {
-      if (isSleevelessArm) {
-        const startX = deltoidLen * 0.35;
-        ctx.moveTo(startX, -armHalfH * 1.05);
-        ctx.quadraticCurveTo(upperLen * 0.35, -armHalfH * 1.55, upperLen * 0.65, -armHalfH * 1.25);
-        ctx.lineTo(upperLen, -armHalfH * 0.75);
-        ctx.lineTo(upperLen, armHalfH * 0.65);
-        ctx.quadraticCurveTo(upperLen * 0.55, armHalfH * 1.60, upperLen * 0.25, armHalfH * 1.15);
-        ctx.quadraticCurveTo(startX, armHalfH * 0.95, startX, -armHalfH * 1.05);
-      } else {
-        const startX = sleeveLen * 0.72;
         const midX1 = startX + (upperLen - startX) * 0.38;
         const midX2 = startX + (upperLen - startX) * 0.68;
-        ctx.moveTo(startX, -armHalfH * 0.95);
-        ctx.quadraticCurveTo(midX1, -armHalfH * 1.38, midX2, -armHalfH * 1.18);
-        ctx.lineTo(upperLen, -armHalfH * 0.75);
-        ctx.lineTo(upperLen, armHalfH * 0.65);
-        ctx.quadraticCurveTo(midX2, armHalfH * 1.38, midX1, armHalfH * 1.08);
-        ctx.quadraticCurveTo(startX, armHalfH * 0.90, startX, -armHalfH * 0.95);
+        ctx.moveTo(startX, -armHalfH * 1.04);
+        ctx.quadraticCurveTo(midX1, -armHalfH * 1.38, midX2, -armHalfH * 1.14);
+        ctx.lineTo(upperLen, -elbowHalfH);
+        ctx.lineTo(upperLen, elbowHalfH);
+        ctx.quadraticCurveTo(midX2, armHalfH * 1.34, midX1, armHalfH * 1.08);
+        ctx.quadraticCurveTo(startX, armHalfH * 0.96, startX, -armHalfH * 1.04);
+      } else {
+        const shoulderH = isSleevelessArm ? (armHalfH * 1.14) : (armHalfH * 1.02);
+        const midX = startX + (upperLen - startX) * 0.45;
+        ctx.moveTo(startX, -shoulderH);
+        ctx.quadraticCurveTo(midX, -armHalfH * 1.08, upperLen, -elbowHalfH);
+        ctx.lineTo(upperLen, elbowHalfH);
+        ctx.quadraticCurveTo(midX, armHalfH * 1.06, startX, shoulderH);
       }
-    } else {
-      const startX = isSleevelessArm ? 0 : sleeveLen * 0.85;
-      const bareLen = upperLen - startX + 1.2;
-      if (ctx.roundRect) ctx.roundRect(startX, -armHalfH, bareLen, armHalfH * 2, 2);
-      else ctx.rect(startX, -armHalfH, bareLen, armHalfH * 2);
-    }
-    ctx.closePath();
-    ctx.fillStyle = bicepFill;
+      ctx.closePath();
+    };
+
+    traceBareUpper();
+    ctx.fillStyle = skinBase;
     ctx.fill();
 
+    // Cel-shading po dolnej/tylnej stronie ramienia
+    ctx.fillStyle = _ARM_CEL_SHADE;
+    ctx.beginPath();
+    ctx.moveTo(startX, shadeSign * 0.15);
+    ctx.lineTo(upperLen, shadeSign * 0.15);
+    ctx.lineTo(upperLen, shadeSign * elbowHalfH);
+    ctx.quadraticCurveTo(startX + (upperLen - startX) * 0.45, shadeSign * armHalfH * 1.06, startX, shadeSign * armHalfH * 1.02);
+    ctx.closePath();
+    ctx.fill();
+
+    if (!isFront) {
+      traceBareUpper();
+      ctx.fillStyle = _ARM_BACK_DIM;
+      ctx.fill();
+    }
+
+    // Rim light po gornej/przedniej krawedzi bicepsa
+    ctx.strokeStyle = armRimCol;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(startX + 1.0, litSign * armHalfH * 0.85);
+    ctx.lineTo(upperLen - 0.8, litSign * elbowHalfH * 0.85);
+    ctx.stroke();
+
+    // Kontur zewnetrzny ramienia
+    traceBareUpper();
+    ctx.strokeStyle = _ARM_OUTLINE;
+    ctx.lineWidth = outerArmLW - 0.1;
+    ctx.stroke();
+
     if (isSculpted) {
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = 'rgba(10, 14, 20, 0.34)';
+      ctx.lineWidth = 0.85;
       ctx.beginPath();
       const creaseStartX = isSleevelessArm ? (upperLen * 0.38) : Math.max(sleeveLen + 0.6, upperLen * 0.60);
-      ctx.moveTo(creaseStartX, -armHalfH * 0.2);
-      ctx.quadraticCurveTo((creaseStartX + upperLen * 0.82) * 0.5, 0, upperLen * 0.82, armHalfH * 0.2);
+      ctx.moveTo(creaseStartX, -armHalfH * 0.18);
+      ctx.quadraticCurveTo((creaseStartX + upperLen * 0.82) * 0.5, 0, upperLen * 0.82, armHalfH * 0.18);
       ctx.stroke();
     }
   }
 
-  // 2. Rekaw koszulki / bluzy (krotki lub dlugi - rysowany na wierzchu ramienia)
+  // 2. Rekaw koszulki / bluzy (zwezany od barku do mankietu, cel-shading + rim light)
   if (!isSleevelessArm && sleeveLen > 0) {
-    let sleeveFill;
-    if (isZombie) {
-      sleeveFill = pal.base || '#27272a';
-    } else {
-      sleeveFill = getCachedArmGrad(ctx, 5, 0, -deltoidW, 0, deltoidW, 0.45, pal.light, pal.base, pal.dark);
-    }
-
+    const cuffHalfH = sleeveHalfH * (isLong ? 0.84 : 0.88);
     const traceSleeve = () => {
       ctx.beginPath();
-      ctx.arc(0, 0, sleeveHalfH * 0.92, Math.PI * 0.5, -Math.PI * 0.5, false);
+      ctx.arc(0, 0, sleeveHalfH * 0.98, Math.PI * 0.5, -Math.PI * 0.5, false);
       ctx.bezierCurveTo(
-        sleeveLen * 0.28, -sleeveHalfH * 1.02,
-        sleeveLen * 0.65, -sleeveHalfH * 1.06,
-        sleeveLen, -sleeveHalfH * 0.94
+        sleeveLen * 0.30, -sleeveHalfH * 1.04,
+        sleeveLen * 0.68, -cuffHalfH * 1.04,
+        sleeveLen, -cuffHalfH
       );
-      ctx.quadraticCurveTo(sleeveLen + 0.9, 0, sleeveLen - 0.3, sleeveHalfH * 0.98);
+      ctx.quadraticCurveTo(sleeveLen + 0.7, 0, sleeveLen - 0.25, cuffHalfH);
       ctx.bezierCurveTo(
-        sleeveLen * 0.62, sleeveHalfH * 1.06,
-        sleeveLen * 0.28, sleeveHalfH * 0.96,
-        0, sleeveHalfH * 0.92
+        sleeveLen * 0.65, cuffHalfH * 1.04,
+        sleeveLen * 0.28, sleeveHalfH * 0.98,
+        0, sleeveHalfH * 0.98
       );
       ctx.closePath();
     };
@@ -405,39 +366,50 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
         traceSleeve();
       }
     } else {
-      ctx.fillStyle = sleeveFill;
+      ctx.fillStyle = pal.base || '#27272a';
       ctx.fill();
     }
 
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
+    // Cel-shading po dolnej/tylnej stronie rekawa
+    ctx.fillStyle = _ARM_CEL_SHADE;
+    ctx.beginPath();
+    ctx.moveTo(0, shadeSign * 0.2);
+    ctx.lineTo(sleeveLen, shadeSign * 0.15);
+    ctx.lineTo(sleeveLen - 0.25, shadeSign * cuffHalfH);
+    ctx.bezierCurveTo(sleeveLen * 0.65, shadeSign * cuffHalfH * 1.04, sleeveLen * 0.28, shadeSign * sleeveHalfH * 0.98, 0, shadeSign * sleeveHalfH * 0.98);
+    ctx.closePath();
+    ctx.fill();
 
-    if (!isLong) {
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.38)';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(sleeveLen - 1.5, -sleeveHalfH * 0.92);
-      ctx.quadraticCurveTo(sleeveLen - 0.7, 0, sleeveLen - 1.7, sleeveHalfH * 0.94);
-      ctx.stroke();
+    if (!isFront) {
+      traceSleeve();
+      ctx.fillStyle = _ARM_BACK_DIM;
+      ctx.fill();
     }
 
-    // Faldy napiecia materialu pod pacha i w zgieciu ramienia
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.30)';
-    ctx.lineWidth = 0.75;
+    // Rim light po gornej/przedniej stronie rekawa
+    ctx.strokeStyle = armRimCol;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(sleeveLen * 0.18, sleeveHalfH * 0.65);
-    ctx.quadraticCurveTo(sleeveLen * 0.45, sleeveHalfH * 0.15, sleeveLen * 0.72, -sleeveHalfH * 0.20);
-    ctx.moveTo(sleeveLen * 0.35, sleeveHalfH * 0.78);
-    ctx.quadraticCurveTo(sleeveLen * 0.58, sleeveHalfH * 0.38, sleeveLen * 0.82, sleeveHalfH * 0.12);
+    ctx.moveTo(sleeveLen * 0.12, litSign * sleeveHalfH * 0.80);
+    ctx.quadraticCurveTo(sleeveLen * 0.52, litSign * sleeveHalfH * 0.82, sleeveLen - 0.8, litSign * cuffHalfH * 0.80);
     ctx.stroke();
 
-    // Subtelny blask na grzbiecie faldy rekawa
-    ctx.strokeStyle = isFront ? 'rgba(255, 255, 255, 0.10)' : 'rgba(255, 255, 255, 0.05)';
-    ctx.lineWidth = 0.7;
+    // Zewnetrzny kontur rekawa
+    traceSleeve();
+    ctx.strokeStyle = _ARM_OUTLINE;
+    ctx.lineWidth = outerArmLW;
+    ctx.stroke();
+
+    // Cienkie wewnetrzne szwy mankietu i faldy
+    ctx.strokeStyle = _ARM_SEAM;
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
-    ctx.moveTo(sleeveLen * 0.15, -sleeveHalfH * 0.55);
-    ctx.quadraticCurveTo(sleeveLen * 0.50, -sleeveHalfH * 0.65, sleeveLen * 0.85, -sleeveHalfH * 0.45);
+    if (!isLong) {
+      ctx.moveTo(sleeveLen - 1.5, -cuffHalfH * 0.92);
+      ctx.quadraticCurveTo(sleeveLen - 0.8, 0, sleeveLen - 1.7, cuffHalfH * 0.94);
+    }
+    ctx.moveTo(sleeveLen * 0.20, shadeSign * sleeveHalfH * 0.58);
+    ctx.quadraticCurveTo(sleeveLen * 0.48, shadeSign * sleeveHalfH * 0.12, sleeveLen * 0.74, litSign * sleeveHalfH * 0.18);
     ctx.stroke();
   }
   }
@@ -451,12 +423,13 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
 
   ctx.restore();
 
+  // PRZEDRAMIE (zwezane od lokcia ku nadgarstkowi + cel-shading + rim light)
   ctx.save();
   ctx.translate(elbowX, elbowY);
   ctx.rotate(foreDir);
 
-  const elbowR = 2.9 * muscle;
-  const wristR = 1.9 * (isSculpted ? Math.max(1.1, muscle * 0.85) : muscle);
+  const elbowR = 2.85 * muscle;
+  const wristR = 1.82 * (isSculpted ? Math.max(1.08, muscle * 0.85) : muscle);
 
   if (activeCostumeId) {
     drawCostumeForearm(ctx, foreLen, elbowR, wristR, isFront, activeCostumeId);
@@ -474,13 +447,13 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     ctx.fillStyle = elbowCol;
     ctx.fill();
 
-    // 2. Dlugi rekaw przedramienia z mankietem
+    // 2. Zwezany dlugi rekaw przedramienia z mankietem
     const traceForeSleeve = () => {
       ctx.beginPath();
-      ctx.moveTo(0, -elbowR);
-      ctx.lineTo(foreLen * 0.82, -wristR * 1.05);
-      ctx.lineTo(foreLen * 0.82, wristR * 1.05);
-      ctx.lineTo(0, elbowR);
+      ctx.moveTo(0, -elbowR * 0.96);
+      ctx.quadraticCurveTo(foreLen * 0.30, -elbowR * 0.92, foreLen * 0.82, -wristR * 1.02);
+      ctx.lineTo(foreLen * 0.82, wristR * 1.02);
+      ctx.quadraticCurveTo(foreLen * 0.30, elbowR * 0.92, 0, elbowR * 0.96);
       ctx.closePath();
     };
 
@@ -499,85 +472,121 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
         traceForeSleeve();
       }
     } else {
-      if (isZombie) {
-        ctx.fillStyle = pal.base || '#27272a';
-      } else {
-        ctx.fillStyle = getCachedArmGrad(ctx, 6, 0, -elbowR, 0, elbowR, 0.5, pal.light, pal.base, pal.dark);
-      }
+      ctx.fillStyle = pal.base || '#27272a';
       ctx.fill();
     }
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.85;
+
+    // Cel-shading po dolnej/tylnej stronie przedramienia
+    ctx.fillStyle = _ARM_CEL_SHADE;
+    ctx.beginPath();
+    ctx.moveTo(0, shadeSign * 0.15);
+    ctx.lineTo(foreLen * 0.82, shadeSign * 0.12);
+    ctx.lineTo(foreLen * 0.82, shadeSign * wristR * 1.02);
+    ctx.quadraticCurveTo(foreLen * 0.30, shadeSign * elbowR * 0.92, 0, shadeSign * elbowR * 0.96);
+    ctx.closePath();
+    ctx.fill();
+
+    if (!isFront) {
+      traceForeSleeve();
+      ctx.fillStyle = _ARM_BACK_DIM;
+      ctx.fill();
+    }
+
+    // Rim light po gornej/przedniej krawedzi przedramienia
+    ctx.strokeStyle = armRimCol;
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(1.2, litSign * elbowR * 0.78);
+    ctx.lineTo(foreLen * 0.76, litSign * wristR * 0.85);
+    ctx.stroke();
+
+    traceForeSleeve();
+    ctx.strokeStyle = _ARM_OUTLINE;
+    ctx.lineWidth = outerArmLW - 0.1;
     ctx.stroke();
 
     // 3. Wzmocniona lata ochronna na lokciu (Tactical Elbow Pad)
-    const patchCol = camoType === 'light' ? '#42372d' : (camoType === 'dark' ? '#090c09' : pal.dark);
-    ctx.fillStyle = patchCol;
+    ctx.fillStyle = '#181e26';
     ctx.beginPath();
-    ctx.ellipse(foreLen * 0.16, 0, elbowR * 0.75, elbowR * 0.55, 0, 0, Math.PI * 2);
+    ctx.ellipse(foreLen * 0.16, shadeSign * elbowR * 0.25, elbowR * 0.74, elbowR * 0.48, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.65;
+    ctx.strokeStyle = _ARM_SEAM;
+    ctx.lineWidth = 0.75;
     ctx.stroke();
 
     // Szew mankietu nad rekawica
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.strokeStyle = _ARM_SEAM;
     ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.moveTo(foreLen * 0.76, -wristR * 1.02);
-    ctx.lineTo(foreLen * 0.76, wristR * 1.02);
+    ctx.moveTo(foreLen * 0.75, -wristR * 0.98);
+    ctx.lineTo(foreLen * 0.75, wristR * 0.98);
     ctx.stroke();
   } else {
+    const skinFore = isFront ? (v.skinMid || '#f5b078') : (v.skinBack || '#de935e');
     ctx.beginPath();
     ctx.arc(0, 0, elbowR * 0.8, 0, Math.PI * 2);
-    ctx.fillStyle = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
+    ctx.fillStyle = skinFore;
     ctx.fill();
 
-    let forearmFill;
-    if (isZombie) {
-      forearmFill = isFront ? (v.skinMid || '#b6ceb0') : (v.skinBack || '#8ea888');
-    } else {
-      if (isFront) {
-        forearmFill = getCachedArmGrad(ctx, 7, 0, -elbowR * 1.4, 0, elbowR * 1.4, 0.35, v.skinLight, v.skinMid, v.skinDark);
+    // Zwezane anatomiczne przedramie (pelniejszy miesien przy lokciu -> smukly nadgarstek)
+    const traceBareForearm = () => {
+      ctx.beginPath();
+      if (isSculpted) {
+        ctx.moveTo(0, -elbowR * 0.88);
+        ctx.quadraticCurveTo(foreLen * 0.26, -elbowR * 1.32, foreLen * 0.64, -wristR * 1.12);
+        ctx.lineTo(foreLen * 0.84, -wristR * 0.96);
+        ctx.lineTo(foreLen * 0.84, wristR * 0.96);
+        ctx.quadraticCurveTo(foreLen * 0.34, elbowR * 1.18, 0, elbowR * 0.88);
       } else {
-        forearmFill = getCachedArmGrad(ctx, 8, 0, -elbowR * 1.4, 0, elbowR * 1.4, 0.4, v.skinMid, v.skinBack, v.skinDark);
+        ctx.moveTo(0, -elbowR * 0.94);
+        ctx.quadraticCurveTo(foreLen * 0.25, -elbowR * 1.04, foreLen * 0.80, -wristR * 0.94);
+        ctx.lineTo(foreLen * 0.80, wristR * 0.94);
+        ctx.quadraticCurveTo(foreLen * 0.28, elbowR * 1.00, 0, elbowR * 0.94);
       }
+      ctx.closePath();
+    };
+
+    traceBareForearm();
+    ctx.fillStyle = skinFore;
+    ctx.fill();
+
+    // Cel-shading po dolnej/tylnej stronie przedramienia
+    ctx.fillStyle = _ARM_CEL_SHADE;
+    ctx.beginPath();
+    ctx.moveTo(0, shadeSign * 0.15);
+    ctx.lineTo(foreLen * 0.80, shadeSign * 0.12);
+    ctx.lineTo(foreLen * 0.80, shadeSign * wristR * 0.94);
+    ctx.quadraticCurveTo(foreLen * 0.28, shadeSign * elbowR * 1.00, 0, shadeSign * elbowR * 0.94);
+    ctx.closePath();
+    ctx.fill();
+
+    if (!isFront) {
+      traceBareForearm();
+      ctx.fillStyle = _ARM_BACK_DIM;
+      ctx.fill();
     }
 
+    // Rim light na przedniej/gornej krawedzi przedramienia
+    ctx.strokeStyle = armRimCol;
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
-    if (isSculpted) {
-      ctx.moveTo(0, -elbowR * 0.85);
-      ctx.quadraticCurveTo(foreLen * 0.28, -elbowR * 1.45, foreLen * 0.65, -wristR * 1.15);
-      ctx.lineTo(foreLen * 0.85, -wristR);
-      ctx.lineTo(foreLen * 0.85, wristR);
-      ctx.quadraticCurveTo(foreLen * 0.35, elbowR * 1.25, 0, elbowR * 0.85);
-    } else {
-      ctx.moveTo(0, -elbowR);
-      ctx.lineTo(foreLen * 0.78, -wristR);
-      ctx.lineTo(foreLen * 0.78, wristR);
-      ctx.lineTo(0, elbowR);
-    }
-    ctx.closePath();
-    ctx.fillStyle = forearmFill;
-    ctx.fill();
+    ctx.moveTo(1.2, litSign * elbowR * 0.78);
+    ctx.lineTo(foreLen * 0.74, litSign * wristR * 0.82);
+    ctx.stroke();
+
+    traceBareForearm();
+    ctx.strokeStyle = _ARM_OUTLINE;
+    ctx.lineWidth = outerArmLW - 0.1;
+    ctx.stroke();
 
     if (isZombie) {
       ctx.strokeStyle = isFront ? '#d8ead2' : '#a7c0a1';
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.0;
       ctx.beginPath();
-      ctx.moveTo(0, -elbowR * 0.75);
-      ctx.lineTo(foreLen * 0.78, -wristR * 0.95);
+      ctx.moveTo(0, -elbowR * 0.72);
+      ctx.lineTo(foreLen * 0.76, -wristR * 0.90);
       ctx.stroke();
     }
-  }
-
-  if (isSculpted) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(foreLen * 0.20, -elbowR * 0.3);
-    ctx.lineTo(foreLen * 0.60, -wristR * 0.2);
-    ctx.stroke();
   }
 
   if (isFront && v.hasWristband) {
@@ -585,7 +594,7 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     const bandW = 4.0;
     ctx.fillStyle = v.wristbandColor;
     ctx.fillRect(bandX, -wristR - 0.5, bandW, (wristR + 0.5) * 2);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.strokeStyle = _ARM_SEAM;
     ctx.lineWidth = 0.8;
     ctx.strokeRect(bandX, -wristR - 0.5, bandW, (wristR + 0.5) * 2);
   }
@@ -595,8 +604,8 @@ export function renderArm(ctx, shX, shY, swingAngle, elbowAngle, facing, upperCo
     drawJuggernautForearmArmor(ctx, foreLen, elbowR, wristR, isFront);
   }
 
-  // DLON BOJOWA W REKAWICY TAKTYCZNEJ
-  drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpted, v, playerRef);
+  // DLON BOJOWA W REKAWICY TAKTYCZNEJ (z poprawna orientacja dla facing=+1 i -1)
+  drawTacticalHand(ctx, foreLen, wristR, isFront, muscle, isSculpted, v, playerRef, facing);
 
   const hasHeldThrowable = !!(isFront && visuals && (visuals.heldFlareType || visuals.heldGrenade || visuals.heldTomahawk));
   if (hasHeldThrowable) {

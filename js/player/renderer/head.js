@@ -4,7 +4,6 @@
 
 import {
   getHairPalette,
-  getCachedLinearGrad,
   drawCharacterHairProfile,
   drawCharacterHairOverEarProfile,
   drawCharacterHairFrontOrBack
@@ -26,6 +25,10 @@ import {
   drawJuggernautHelmetBack
 } from '../juggernaut.js';
 import { drawCostumeHead } from './costumes.js';
+
+const _HEAD_OUTLINE = '#0c1117';
+const _HEAD_CEL_SHADE = 'rgba(5, 8, 14, 0.20)';
+const _HEAD_RIM_LIGHT = 'rgba(255, 255, 255, 0.15)';
 
 /**
  * Renderuje glowe (w widoku profilu, z tylu lub z przodu) wraz z helmem, wlosami,
@@ -89,45 +92,74 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       ctx.rotate(pose.headPitch + headKick);
     }
 
-    // 1. ANATOMICZNA CZASZKA (LYSA GLOWA / MILITARY SHAVED HEAD)
-    if (p.isZombie) {
-      ctx.fillStyle = v.skinMid || '#4a5d4e';
-    } else {
-      ctx.fillStyle = getCachedLinearGrad(ctx, 40, -5.0, 0, 7.0, 0, 0.5, v.skinBack, v.skinMid, v.skinLight);
-    }
+    // 1. ANATOMICZNA CZASZKA Z TWARDSZA LINIA SZCZEKI I PODBRODKA (ZERO gradientow)
+    const traceSkull = () => {
+      ctx.beginPath();
+      if (isFemale) {
+        ctx.moveTo(-4.0, 2.0);
+        ctx.quadraticCurveTo(-5.8, 0.1, -5.5, -2.9);
+        ctx.quadraticCurveTo(-5.0, -7.0, -1.0, -7.0);
+        ctx.quadraticCurveTo(2.7, -6.8, 3.9, -5.0);
+        ctx.lineTo(4.0, -3.4);
+        ctx.quadraticCurveTo(5.9, -1.5, 5.7, -0.8);
+        ctx.lineTo(4.5, -0.3);
+        ctx.quadraticCurveTo(5.0, 0.4, 4.7, 0.9);
+        ctx.quadraticCurveTo(5.0, 1.6, 4.5, 2.1);
+        ctx.lineTo(4.1, 3.85);
+        ctx.lineTo(2.9, 4.45);
+        ctx.lineTo(-0.2, 4.05);
+        ctx.lineTo(-3.1, 3.05);
+      } else {
+        ctx.moveTo(-4.5, 2.4);
+        ctx.quadraticCurveTo(-6.3, 0.1, -5.9, -2.9);
+        ctx.quadraticCurveTo(-5.3, -7.2, -1.1, -7.2);
+        ctx.quadraticCurveTo(2.9, -7.0, 4.25, -5.1);
+        ctx.lineTo(4.45, -3.4);
+        ctx.lineTo(6.8, -1.0);
+        ctx.lineTo(5.1, -0.35);
+        ctx.lineTo(5.45, 0.65);
+        ctx.lineTo(4.9, 1.4);
+        ctx.lineTo(5.25, 2.35);
+        ctx.lineTo(4.55, 4.65);
+        ctx.lineTo(3.55, 4.9);
+        ctx.lineTo(-0.5, 4.55);
+        ctx.lineTo(-3.45, 3.65);
+      }
+      ctx.closePath();
+    };
 
+    traceSkull();
+    ctx.fillStyle = p.isZombie ? (v.skinMid || '#4a5d4e') : (v.skinMid || '#f5b078');
+    ctx.fill();
+
+    // Cel-shading: tylny pas cienia czaszki + delikatny cien pod linia kosci policzkowej i zuchwy
+    ctx.fillStyle = _HEAD_CEL_SHADE;
     ctx.beginPath();
-    if (isFemale) {
-      ctx.moveTo(-4.0, 2.0);
-      ctx.quadraticCurveTo(-5.8, 0.1, -5.5, -2.9);
-      ctx.quadraticCurveTo(-5.0, -7.0, -1.0, -7.0);
-      ctx.quadraticCurveTo(2.7, -6.8, 3.9, -5.0);
-      ctx.lineTo(4.0, -3.4);
-      ctx.quadraticCurveTo(5.9, -1.5, 5.7, -0.8);
-      ctx.lineTo(4.5, -0.3);
-      ctx.quadraticCurveTo(5.0, 0.4, 4.7, 0.9);
-      ctx.quadraticCurveTo(5.0, 1.6, 4.5, 2.1);
-      ctx.quadraticCurveTo(4.2, 3.9, 2.8, 4.4);
-      ctx.quadraticCurveTo(0.2, 4.0, -3.0, 3.0);
-    } else {
-      ctx.moveTo(-4.6, 2.5);
-      ctx.quadraticCurveTo(-6.4, 0.2, -6.0, -2.8);
-      ctx.quadraticCurveTo(-5.4, -7.2, -1.2, -7.2);
-      ctx.quadraticCurveTo(2.8, -7.0, 4.2, -5.2);
-      ctx.lineTo(4.4, -3.4);
-      ctx.lineTo(6.8, -1.0);
-      ctx.lineTo(5.1, -0.4);
-      ctx.lineTo(5.5, 0.6);
-      ctx.lineTo(4.9, 1.4);
-      ctx.lineTo(5.3, 2.3);
-      ctx.lineTo(4.3, 4.8);
-      ctx.lineTo(0.2, 4.4);
-      ctx.lineTo(-3.5, 3.8);
-    }
+    ctx.moveTo(-4.4, 2.3);
+    ctx.quadraticCurveTo(-6.2, 0.1, -5.8, -2.9);
+    ctx.quadraticCurveTo(-5.2, -7.0, -1.1, -7.0);
+    ctx.lineTo(-0.4, -6.8);
+    ctx.quadraticCurveTo(-2.2, -2.0, -1.2, 2.6);
+    ctx.lineTo(3.8, 3.8);
+    ctx.lineTo(3.4, 4.7);
+    ctx.lineTo(-0.5, 4.45);
+    ctx.lineTo(-3.4, 3.55);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 1.0;
+
+    // Subtelny rim light na czole i grzbiecie nosa
+    ctx.strokeStyle = _HEAD_RIM_LIGHT;
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(1.2, -6.4);
+    ctx.quadraticCurveTo(3.4, -5.8, 4.05, -3.5);
+    ctx.lineTo(6.1, -1.2);
+    ctx.stroke();
+
+    // Zewnetrzny kontur glowy (grafit 1.6 px)
+    traceSkull();
+    ctx.strokeStyle = _HEAD_OUTLINE;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
     const hasHelmet = !!(p.hasHelmet || v.hasHelmet);
@@ -138,11 +170,11 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
 
     // Malzowina uszna (ukrywana gdy zalozona jest pelna kominiarka)
     if (!isBalaclava) {
-      ctx.fillStyle = v.skinBack;
+      ctx.fillStyle = v.skinBack || '#de935e';
       ctx.beginPath();
-      ctx.ellipse(-2.6, -0.6, isFemale ? 1.35 : 1.6, isFemale ? 1.95 : 2.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(-2.6, -0.6, isFemale ? 1.35 : 1.55, isFemale ? 1.9 : 2.15, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = v.skinDark;
+      ctx.strokeStyle = 'rgba(10, 14, 20, 0.45)';
       ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.arc(-2.5, -0.6, isFemale ? 0.92 : 1.1, 0.4 * Math.PI, 1.7 * Math.PI, false);
@@ -159,43 +191,78 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     // Nakrycie glowy
     drawCharacterHeadgearProfile(ctx, p, v, hasHelmet, currentFacingDir, pose.torsoTilt, pose.headPitch);
 
-    // 2. MODULARNE NAKRYCIE GLOWY: HELM BALISTYCZNY FAST
+    // 2. MODULARNE NAKRYCIE GLOWY: HELM BALISTYCZNY FAST (plaski cel-shading + rim light + cien na czole)
     const isJuggernautHelmet = !!(hasHelmet && p.isJuggernaut && !p.isZombie);
     if (hasHelmet && !isJuggernautHelmet) {
-      if (p.isZombie) {
-        ctx.fillStyle = v.helmetColor || '#27272a';
-      } else {
-        ctx.fillStyle = getCachedLinearGrad(ctx, 41, -6.0, -11.0, 6.0, -2.0, 0.5, '#18181b', v.helmetColor || '#27272a', '#09090b');
-      }
-
+      // Cien rzucany przez przedni rant helmu lekko na czolo
+      ctx.fillStyle = 'rgba(5, 8, 14, 0.28)';
       ctx.beginPath();
-      ctx.moveTo(-5.5, -1.8);
-      ctx.lineTo(-6.8, -6.5);
-      ctx.quadraticCurveTo(-6.5, -10.5, -1.2, -10.8);
-      ctx.quadraticCurveTo(4.5, -10.5, 5.5, -6.2);
-      ctx.lineTo(4.8, -3.2);
-      ctx.lineTo(2.0, -3.5);
-      ctx.quadraticCurveTo(-1.0, -3.0, -5.5, -1.8);
+      ctx.moveTo(4.7, -3.4);
+      ctx.lineTo(1.8, -3.6);
+      ctx.lineTo(1.6, -2.5);
+      ctx.lineTo(4.4, -2.4);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 1.0;
+
+      const traceFastHelmet = () => {
+        ctx.beginPath();
+        ctx.moveTo(-5.5, -1.7);
+        ctx.lineTo(-6.9, -6.5);
+        ctx.quadraticCurveTo(-6.5, -10.6, -1.2, -10.9);
+        ctx.quadraticCurveTo(4.5, -10.5, 5.6, -6.2);
+        ctx.lineTo(5.1, -3.1);
+        ctx.lineTo(2.0, -3.45);
+        ctx.quadraticCurveTo(-1.0, -2.9, -5.5, -1.7);
+        ctx.closePath();
+      };
+
+      traceFastHelmet();
+      ctx.fillStyle = v.helmetColor || '#27272a';
+      ctx.fill();
+
+      // Cel-shading po tylnej/dolnej czesci skorupy helmu
+      ctx.fillStyle = 'rgba(5, 8, 14, 0.24)';
+      ctx.beginPath();
+      ctx.moveTo(-5.5, -1.7);
+      ctx.lineTo(-6.9, -6.5);
+      ctx.quadraticCurveTo(-6.2, -9.8, -2.4, -10.6);
+      ctx.lineTo(-1.6, -3.2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cienki rim light wzdluz gornej przedniej kopuly helmu
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(-2.6, -10.2);
+      ctx.quadraticCurveTo(3.6, -9.9, 4.9, -6.2);
+      ctx.stroke();
+
+      // Zewnetrzny kontur helmu (grafit 1.65 px)
+      traceFastHelmet();
+      ctx.strokeStyle = _HEAD_OUTLINE;
+      ctx.lineWidth = 1.65;
       ctx.stroke();
 
       // Montaz czolowy noktowizora (NVG Shroud)
-      ctx.fillStyle = '#52525b';
-      ctx.fillRect(4.4, -7.5, 1.5, 3.2);
-      ctx.strokeStyle = '#71717a';
-      ctx.lineWidth = 0.6;
-      ctx.strokeRect(4.4, -7.5, 1.5, 3.2);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(4.5, -7.5, 1.5, 3.2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.fillRect(4.7, -7.3, 0.5, 2.8);
+      ctx.strokeStyle = _HEAD_OUTLINE;
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(4.5, -7.5, 1.5, 3.2);
 
-      // Boczna szyna montazowa ARC Rail
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(-4.5, -5.0, 6.5, 1.6);
+      // Boczna szyna montazowa ARC Rail + rzep
+      ctx.fillStyle = '#181e26';
+      ctx.fillRect(-4.6, -5.1, 6.6, 1.65);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(-4.6, -5.1, 6.6, 1.65);
 
       // Pasek podbrodkowy (Chinstrap)
-      ctx.strokeStyle = '#18181b';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = '#181e26';
+      ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.moveTo(-2.5, -1.5);
       ctx.lineTo(2.5, 3.6);
@@ -303,7 +370,7 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       }
 
       if (isFemale) {
-        ctx.strokeStyle = '#09090b';
+        ctx.strokeStyle = _HEAD_OUTLINE;
         ctx.lineWidth = 0.85;
         ctx.beginPath();
         ctx.moveTo(eyeCenterX - 1.62, eyeCenterY - 0.30);
@@ -311,7 +378,6 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         ctx.moveTo(eyeCenterX - 1.52, eyeCenterY - 0.30);
         ctx.lineTo(eyeCenterX - 2.25, eyeCenterY - 0.92);
         ctx.stroke();
-        // Subtelny naturalny akcent ust
         ctx.strokeStyle = 'rgba(136, 58, 66, 0.58)';
         ctx.lineWidth = 0.78;
         ctx.beginPath();
@@ -322,14 +388,14 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     }
 
     ctx.strokeStyle = hairPal.dark;
-    ctx.lineWidth = isFemale ? 0.68 : 1.1;
+    ctx.lineWidth = isFemale ? 0.68 : 1.15;
     ctx.beginPath();
     if (isFemale) {
       ctx.moveTo(1.25, -3.35);
       ctx.quadraticCurveTo(2.85, -4.05, 4.2, -3.5);
     } else {
-      ctx.moveTo(1.4, -3.3);
-      ctx.lineTo(4.4, -3.5);
+      ctx.moveTo(1.35, -3.25);
+      ctx.lineTo(4.45, -3.55);
     }
     ctx.stroke();
 
@@ -349,17 +415,18 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
     ctx.rotate((pose.headPitch + headKick) * 0.5);
 
-    if (p.isZombie) {
-      ctx.fillStyle = v.skinMid || '#4a5d4e';
-    } else {
-      ctx.fillStyle = getCachedLinearGrad(ctx, 42, -4.8, -8.0, 4.8, 4.0, 0.5, v.skinBack, v.skinMid, v.skinLight);
-    }
-
+    ctx.fillStyle = p.isZombie ? (v.skinMid || '#4a5d4e') : (v.skinMid || '#f5b078');
     ctx.beginPath();
     ctx.ellipse(0, -1.5, 4.9, 5.8, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 1.0;
+    ctx.fillStyle = _HEAD_CEL_SHADE;
+    ctx.beginPath();
+    ctx.ellipse(-1.4, -1.2, 3.2, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = _HEAD_OUTLINE;
+    ctx.lineWidth = 1.55;
+    ctx.beginPath();
+    ctx.ellipse(0, -1.5, 4.9, 5.8, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     const hasHelmet = !!(p.hasHelmet || v.hasHelmet);
@@ -368,23 +435,26 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     if (hasHelmet && p.isJuggernaut && !p.isZombie) {
       drawJuggernautHelmetBack(ctx);
     } else if (hasHelmet) {
-      if (p.isZombie) {
-        ctx.fillStyle = v.helmetColor || '#27272a';
-      } else {
-        ctx.fillStyle = getCachedLinearGrad(ctx, 43, -5.5, -9.0, 5.5, 0, 0.5, '#18181b', v.helmetColor || '#27272a', '#09090b');
-      }
-
+      ctx.fillStyle = v.helmetColor || '#27272a';
       ctx.beginPath();
       ctx.arc(0, -2.0, 5.5, Math.PI * 0.85, Math.PI * 0.15, true);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#09090b';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
       ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(0, -2.0, 4.8, Math.PI * 1.15, Math.PI * 1.85, false);
+      ctx.stroke();
+      ctx.strokeStyle = _HEAD_OUTLINE;
+      ctx.lineWidth = 1.55;
+      ctx.beginPath();
+      ctx.arc(0, -2.0, 5.5, Math.PI * 0.85, Math.PI * 0.15, true);
+      ctx.closePath();
       ctx.stroke();
 
-      ctx.fillStyle = '#09090b';
+      ctx.fillStyle = '#181e26';
       ctx.fillRect(-2.5, -4.5, 5.0, 2.0);
-      ctx.fillStyle = '#52525b';
+      ctx.fillStyle = '#64748b';
       ctx.beginPath();
       ctx.arc(0, -1.0, 1.0, 0, Math.PI * 2);
       ctx.fill();
@@ -397,17 +467,18 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     const headKick = (!p.isDead && !p.isZombie) ? (p.recoilHeadKick || 0) : 0;
     ctx.rotate((pose.headPitch + headKick) * 0.5);
 
-    if (p.isZombie) {
-      ctx.fillStyle = v.skinMid || '#4a5d4e';
-    } else {
-      ctx.fillStyle = getCachedLinearGrad(ctx, 44, -4.8, -6.0, 4.8, 6.0, 0.5, v.skinBack, v.skinMid, v.skinLight);
-    }
-
+    ctx.fillStyle = p.isZombie ? (v.skinMid || '#4a5d4e') : (v.skinMid || '#f5b078');
     ctx.beginPath();
     ctx.ellipse(0, -0.6, 4.8, 5.8, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 1.0;
+    ctx.fillStyle = _HEAD_CEL_SHADE;
+    ctx.beginPath();
+    ctx.ellipse(-1.4, -0.2, 3.0, 5.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = _HEAD_OUTLINE;
+    ctx.lineWidth = 1.55;
+    ctx.beginPath();
+    ctx.ellipse(0, -0.6, 4.8, 5.8, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     const hasHelmet = !!(p.hasHelmet || v.hasHelmet);
@@ -419,21 +490,24 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       drawJuggernautHelmetFront(ctx);
     } else {
       if (hasHelmet) {
-        if (p.isZombie) {
-          ctx.fillStyle = v.helmetColor || '#27272a';
-        } else {
-          ctx.fillStyle = getCachedLinearGrad(ctx, 45, -5.5, -8.0, 5.5, 0, 0.5, '#18181b', v.helmetColor || '#27272a', '#09090b');
-        }
-
+        ctx.fillStyle = v.helmetColor || '#27272a';
         ctx.beginPath();
         ctx.arc(0, -1.8, 5.4, Math.PI * 0.9, Math.PI * 0.1, true);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#09090b';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
         ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(0, -1.8, 4.7, Math.PI * 1.15, Math.PI * 1.85, false);
+        ctx.stroke();
+        ctx.strokeStyle = _HEAD_OUTLINE;
+        ctx.lineWidth = 1.55;
+        ctx.beginPath();
+        ctx.arc(0, -1.8, 5.4, Math.PI * 0.9, Math.PI * 0.1, true);
+        ctx.closePath();
         ctx.stroke();
 
-        ctx.fillStyle = '#52525b';
+        ctx.fillStyle = '#475569';
         ctx.fillRect(-1.4, -6.0, 2.8, 2.4);
       }
 

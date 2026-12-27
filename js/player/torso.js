@@ -2,7 +2,7 @@
 // PLAYER/TORSO.JS - UBRANIE TORSU: KRÓTKI / DŁUGI RĘKAW ORAZ MORO JASNE I CIEMNE
 // =========================================================================
 
-import { DEFAULT_VISUALS, getCachedLinearGrad } from './hair.js';
+import { DEFAULT_VISUALS } from './hair.js';
 
 export const TORSO_STYLE_LIST = [
   'sleeveless',            // Bezrękawnik bojowy (tank-top odsłaniający ramiona)
@@ -306,18 +306,18 @@ export function drawTorsoShirt(
   const backCollarY = -24.2;
   const frontCollarY = isFemale ? -22.2 : -22.8;
 
-  const frontShX = fDir * (shoulderHalfW * (isFemale ? (isTank ? 0.58 : 0.70) : (isTank ? 0.64 : 0.78)));
-  const backShX = -fDir * (shoulderHalfW * (isFemale ? (isTank ? 0.62 : 0.74) : (isTank ? 0.68 : 0.82)));
+  const frontShX = fDir * (shoulderHalfW * (isFemale ? (isTank ? 0.58 : 0.72) : (isTank ? 0.68 : 0.84)));
+  const backShX = -fDir * (shoulderHalfW * (isFemale ? (isTank ? 0.62 : 0.75) : (isTank ? 0.72 : 0.88)));
   const frontWaistX = fDir * (waistHalfW + (isFemale ? 0.15 : 0));
   const backWaistX = -fDir * (waistHalfW + (isFemale ? 0.45 : 0));
-  const chestOut = fDir * (shoulderHalfW + (isFemale ? (isTank ? 3.10 : 3.30) : (isTank ? 0.65 : 0.95)) * absCos);
-  const backOut = -fDir * (shoulderHalfW + (isFemale ? 0.15 : (isTank ? 0.45 : 0.65)) * absCos);
-  const ribInFront = fDir * (waistHalfW - (isFemale ? 0.05 : 0.25) * absCos);
-  const lumbarInBack = -fDir * (waistHalfW - (isFemale ? 0.95 : 0.45) * absCos);
-  const blouseFrontX = fDir * (waistHalfW + (isFemale ? 0.30 : 0.55));
-  const blouseBackX = -fDir * (waistHalfW + (isFemale ? 0.95 : 0.45));
+  const chestOut = fDir * (shoulderHalfW + (isFemale ? (isTank ? 3.05 : 3.25) : (isTank ? 0.80 : 1.15)) * absCos);
+  const backOut = -fDir * (shoulderHalfW + (isFemale ? 0.15 : (isTank ? 0.52 : 0.75)) * absCos);
+  const ribInFront = fDir * (waistHalfW - (isFemale ? 0.05 : 0.32) * absCos);
+  const lumbarInBack = -fDir * (waistHalfW - (isFemale ? 0.95 : 0.55) * absCos);
+  const blouseFrontX = fDir * (waistHalfW + (isFemale ? 0.28 : 0.42));
+  const blouseBackX = -fDir * (waistHalfW + (isFemale ? 0.90 : 0.35));
 
-  // 1. ŚCIEŻKA KONTURU KOSZULKI
+  // 1. SCIEZKA KONTURU KOSZULKI (twardszy, kanciasty kroj V)
   const buildShirtPath = () => {
     ctx.beginPath();
     ctx.moveTo(backWaistX, waistY);
@@ -329,19 +329,19 @@ export function drawTorsoShirt(
         backShX, -22.6
       );
     } else {
-      ctx.quadraticCurveTo(blouseBackX, waistY - 1.5, lumbarInBack, -8.5);
+      ctx.quadraticCurveTo(blouseBackX, waistY - 1.5, lumbarInBack, -8.6);
       ctx.bezierCurveTo(
-        backOut * 0.94, -13.5,
-        backOut, -19.0,
-        backShX, -22.8
+        backOut * 0.92, -13.8,
+        backOut * 1.03, -19.2,
+        backShX, -23.0
       );
     }
-    ctx.quadraticCurveTo(backCollarX * 1.05, -24.0, backCollarX, backCollarY);
+    ctx.quadraticCurveTo(backCollarX * 1.05, -24.1, backCollarX, backCollarY);
     ctx.quadraticCurveTo(
       (backCollarX + frontCollarX) * 0.5, -23.1,
       frontCollarX, frontCollarY
     );
-    ctx.quadraticCurveTo(frontShX * 0.92, -22.2, frontShX, -21.0);
+    ctx.quadraticCurveTo(frontShX * 0.95, -22.4, frontShX, -21.0);
     if (isFemale) {
       ctx.bezierCurveTo(
         chestOut * 1.02, -19.2,
@@ -354,8 +354,8 @@ export function drawTorsoShirt(
       );
     } else {
       ctx.bezierCurveTo(
-        chestOut, -17.5,
-        chestOut * 0.94, -12.5,
+        chestOut * 1.02, -17.4,
+        chestOut * 0.92, -12.4,
         ribInFront, -8.0
       );
     }
@@ -368,10 +368,9 @@ export function drawTorsoShirt(
     ctx.closePath();
   };
 
-  ctx.save();
   buildShirtPath();
 
-  // Wypełnienie tła koszulki
+  // Wypelnienie tla koszulki (plaski kolor bazowy / wzor camo - ZERO gradientow)
   if (camoType) {
     const pat = getCamoPattern(camoType, ctx);
     if (pat) {
@@ -385,20 +384,52 @@ export function drawTorsoShirt(
       buildShirtPath();
     }
   } else {
-    if (p && p.isZombie) {
-      ctx.fillStyle = pal.base || '#27272a';
-    } else {
-      ctx.fillStyle = getCachedLinearGrad(ctx, 20, -shoulderHalfW, 0, shoulderHalfW, 0, 0.35, pal.dark, pal.base, pal.light, 0.75, pal.dark);
-    }
+    ctx.fillStyle = pal.base || '#27272a';
     ctx.fill();
   }
 
-  // Obrys główny koszulki
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 1.0;
+  // Kierunkowy cel-shading 2D: ostre pasmo cienia po tylnej/dolnej stronie torsu
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(backWaistX, waistY);
+  ctx.quadraticCurveTo(blouseBackX, waistY - 1.5, lumbarInBack, -8.6);
+  ctx.bezierCurveTo(backOut * 0.92, -13.8, backOut * 1.02, -19.0, backShX, -22.8);
+  ctx.lineTo(backCollarX, backCollarY);
+  ctx.lineTo(-fDir * (shoulderHalfW * 0.10), -22.0);
+  ctx.quadraticCurveTo(-fDir * (waistHalfW * 0.20), -13.5, -fDir * (waistHalfW * 0.14), waistY + 0.4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtelny cien pod linia klatki piersiowej nad pasem
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(-fDir * (waistHalfW * 0.14), -7.6);
+  ctx.lineTo(ribInFront * 0.92, -7.8);
+  ctx.quadraticCurveTo(blouseFrontX * 0.95, waistY - 1.4, frontWaistX * 0.96, waistY);
+  ctx.lineTo(-fDir * (waistHalfW * 0.14), waistY + 0.3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cienka, ostra krawedz swiatla (rim light) po przedniej/gornej stronie
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(frontCollarX, frontCollarY + 0.5);
+  ctx.quadraticCurveTo(frontShX * 0.92, -21.8, frontShX * 0.94, -20.6);
+  if (isFemale) {
+    ctx.bezierCurveTo(chestOut * 0.94, -18.8, chestOut * 0.98, -14.2, ribInFront * 0.92, -11.4);
+  } else {
+    ctx.bezierCurveTo(chestOut * 0.94, -17.2, chestOut * 0.84, -12.4, ribInFront * 0.88, -8.4);
+  }
   ctx.stroke();
 
-  // 2. TAKTYCZNY ŚCIĄGACZ KOŁNIERZA (Ribbed Collar Band)
+  // Obrys glowny koszulki (hierarchia: czysty grafit 1.75 px)
+  buildShirtPath();
+  ctx.strokeStyle = '#0c1117';
+  ctx.lineWidth = 1.75;
+  ctx.stroke();
+
+  // 2. TAKTYCZNY SCIAGACZ KOLNIERZA (Ribbed Collar Band)
   const collarCol = camoType === 'light' ? '#4a3f35' : (camoType === 'dark' ? '#0f140f' : pal.dark);
   ctx.fillStyle = collarCol;
   ctx.beginPath();
@@ -407,47 +438,48 @@ export function drawTorsoShirt(
     (backCollarX + frontCollarX) * 0.5, -23.1,
     frontCollarX, frontCollarY
   );
-  ctx.lineTo(frontCollarX + fDir * 0.4, frontCollarY + 1.3);
+  ctx.lineTo(frontCollarX + fDir * 0.4, frontCollarY + 1.35);
   ctx.quadraticCurveTo(
     (backCollarX + frontCollarX) * 0.5, -21.7,
-    backCollarX - fDir * 0.3, backCollarY + 1.3
+    backCollarX - fDir * 0.3, backCollarY + 1.35
   );
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = 'rgba(10, 14, 20, 0.62)';
+  ctx.lineWidth = 0.9;
   ctx.stroke();
 
-  // 3. FAŁDY I ZAGIĘCIA TKANINY (Cloth Tension Creases)
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.38)';
-  ctx.lineWidth = 0.8;
+  // 3. WEWNETRZNE SZWY TAKTYCZNE I FALDY TKANINY (cienkie 0.85 px)
+  ctx.strokeStyle = 'rgba(10, 14, 20, 0.50)';
+  ctx.lineWidth = 0.85;
   ctx.beginPath();
-  // Ukośna fałda napięcia od pachy ku klatce piersiowej
-  ctx.moveTo(-fDir * shoulderHalfW * 0.10, -17.8);
-  ctx.quadraticCurveTo(fDir * shoulderHalfW * 0.42, -15.2, fDir * shoulderHalfW * 0.78, -12.8);
-  // Fałda materiału na żebrach / brzuchu
-  ctx.moveTo(-fDir * waistHalfW * 0.30, -12.2);
-  ctx.quadraticCurveTo(fDir * waistHalfW * 0.25, -10.2, fDir * waistHalfW * 0.68, -8.4);
+  // Szew karczka barkowego (shoulder yoke seam)
+  ctx.moveTo(backShX * 0.84, -20.2);
+  ctx.quadraticCurveTo(0, -19.2, frontShX * 0.84, -18.8);
+  // Ukosna falda napiecia od pachy ku klatce piersiowej
+  ctx.moveTo(-fDir * shoulderHalfW * 0.10, -17.5);
+  ctx.quadraticCurveTo(fDir * shoulderHalfW * 0.42, -15.0, fDir * shoulderHalfW * 0.76, -12.8);
+  // Falda materialu na zebrach / brzuchu
+  ctx.moveTo(-fDir * waistHalfW * 0.28, -12.0);
+  ctx.quadraticCurveTo(fDir * waistHalfW * 0.25, -10.1, fDir * waistHalfW * 0.66, -8.4);
   // Marszczenie nad pasem taktycznym
-  ctx.moveTo(-waistHalfW * 0.45, -7.2);
-  ctx.quadraticCurveTo(-waistHalfW * 0.30, -5.5, -waistHalfW * 0.40, waistY - 0.4);
-  ctx.moveTo(waistHalfW * 0.12, -7.6);
-  ctx.quadraticCurveTo(waistHalfW * 0.26, -5.6, waistHalfW * 0.18, waistY - 0.3);
-  ctx.moveTo(waistHalfW * 0.52, -6.8);
-  ctx.quadraticCurveTo(waistHalfW * 0.64, -5.2, waistHalfW * 0.48, waistY - 0.4);
+  ctx.moveTo(-waistHalfW * 0.42, -7.0);
+  ctx.quadraticCurveTo(-waistHalfW * 0.28, -5.5, -waistHalfW * 0.38, waistY - 0.5);
+  ctx.moveTo(waistHalfW * 0.14, -7.3);
+  ctx.quadraticCurveTo(waistHalfW * 0.26, -5.5, waistHalfW * 0.18, waistY - 0.4);
   ctx.stroke();
 
-  // Subtelne rozjaśnienia na grzbietach fałd koszulki
-  ctx.strokeStyle = pal.highlight;
+  // Subtelne rozjasnienia na grzbietach fald koszulki
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.lineWidth = 0.7;
   ctx.beginPath();
-  ctx.moveTo(fDir * shoulderHalfW * 0.12, -19.5);
-  ctx.quadraticCurveTo(chestOut * 0.80, -15.8, fDir * shoulderHalfW * 0.52, -13.2);
-  ctx.moveTo(-fDir * waistHalfW * 0.22, -11.2);
-  ctx.quadraticCurveTo(fDir * waistHalfW * 0.28, -9.2, fDir * waistHalfW * 0.64, -7.6);
+  ctx.moveTo(fDir * shoulderHalfW * 0.14, -19.0);
+  ctx.quadraticCurveTo(chestOut * 0.76, -15.6, fDir * shoulderHalfW * 0.50, -13.2);
+  ctx.moveTo(-fDir * waistHalfW * 0.20, -11.0);
+  ctx.quadraticCurveTo(fDir * waistHalfW * 0.26, -9.1, fDir * waistHalfW * 0.60, -7.6);
   ctx.stroke();
 
-  // Ściągacz wycięcia pachy bezrękawnika (Tank-top Armhole Binding)
+  // Sciagacz wyciecia pachy bezrekawnika (Tank-top Armhole Binding)
   if (isTank) {
     const armholeCol = camoType === 'light' ? '#4a3f35' : (camoType === 'dark' ? '#0f140f' : pal.dark);
     ctx.strokeStyle = armholeCol;
@@ -458,46 +490,41 @@ export function drawTorsoShirt(
     ctx.stroke();
   }
 
-  // 4. ANATOMICZNE RZEŹBIENIE KLATKI I BRZUCHA DLA POSTACI O ROZWINIĘTEJ MUSKULATURZE
+  // 4. ANATOMICZNE RZEZBIENIE KLATKI I BRZUCHA DLA POSTACI O ROZWINIETEJ MUSKULATURZE
   if (v.sculptedMuscles) {
     if (isFemale) {
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-      ctx.lineWidth = 0.88;
+      ctx.strokeStyle = 'rgba(10, 14, 20, 0.36)';
+      ctx.lineWidth = 0.85;
       ctx.beginPath();
       ctx.moveTo(fDir * (shoulderHalfW * 0.10), -12.9);
       ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.62), -11.4, chestOut * 0.86, -13.4);
       ctx.stroke();
 
-      ctx.strokeStyle = pal.highlight || 'rgba(255, 255, 255, 0.18)';
-      ctx.lineWidth = 0.82;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.moveTo(fDir * (shoulderHalfW * 0.16), -18.5);
       ctx.quadraticCurveTo(chestOut * 0.88, -17.2, chestOut * 0.84, -14.8);
       ctx.stroke();
     } else {
       const isHeavy = (v.muscleMult && v.muscleMult >= 1.35);
-      const shadowAlpha = isHeavy ? 0.34 : 0.22;
-      const highlightAlpha = isHeavy ? 0.18 : 0.12;
+      const shadowAlpha = isHeavy ? 0.34 : 0.24;
+      const highlightAlpha = isHeavy ? 0.16 : 0.12;
 
-      // Cienie pod dolnym łukiem klatki piersiowej (Pectoralis Major) i mostkiem
-      ctx.strokeStyle = `rgba(0, 0, 0, ${shadowAlpha})`;
+      ctx.strokeStyle = `rgba(10, 14, 20, ${shadowAlpha})`;
       ctx.lineWidth = 0.85;
       ctx.beginPath();
-      // Dolny kontur mięśnia piersiowego
       ctx.moveTo(fDir * (shoulderHalfW * 0.10), -14.6);
       ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.46), -13.6, fDir * (shoulderHalfW * 0.82), -15.0);
-      // Pionowa linia mostka
       ctx.moveTo(fDir * (shoulderHalfW * 0.10), -18.8);
       ctx.quadraticCurveTo(fDir * (shoulderHalfW * 0.06), -16.5, fDir * (shoulderHalfW * 0.10), -14.6);
-      // Zarys mięśni brzucha / zębatych pod koszulką
       ctx.moveTo(fDir * (waistHalfW * 0.12), -11.4);
       ctx.quadraticCurveTo(fDir * (waistHalfW * 0.36), -10.8, fDir * (waistHalfW * 0.65), -11.5);
       ctx.moveTo(fDir * (waistHalfW * 0.10), -8.6);
       ctx.quadraticCurveTo(fDir * (waistHalfW * 0.34), -8.0, fDir * (waistHalfW * 0.60), -8.7);
       ctx.stroke();
 
-      // Rozjaśnienia uwypuklające mięśnie klatki piersiowej
-      ctx.strokeStyle = pal.highlight || `rgba(255, 255, 255, ${highlightAlpha})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${highlightAlpha})`;
       ctx.lineWidth = 0.75;
       ctx.beginPath();
       ctx.moveTo(fDir * (shoulderHalfW * 0.14), -18.2);
@@ -505,8 +532,6 @@ export function drawTorsoShirt(
       ctx.stroke();
     }
   }
-
-  ctx.restore();
 }
 
 /**

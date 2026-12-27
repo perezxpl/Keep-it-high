@@ -3,8 +3,11 @@
 // =========================================================================
 
 import { getJetpackFlamePalette, drawJetpackThrustPlume } from '../jetpack.js';
-import { getCachedLinearGrad } from '../hair.js';
 import { hasJetpackEquipped } from '../../classes/index.js';
+
+const _JETPACK_TANK_X = [-5.5, 0.3];
+const _JETPACK_SEG_Y = [10.5, 7.5, 4.5, 1.5];
+const _JETPACK_RADII = [3, 3, 2, 2];
 
 const GRENADE_SPRITE_PATH = './assets/weapons/grenade.webp?v=v257_m67_grenade_gameplay_sprite';
 let _handheldGrenadeSprite = null;
@@ -98,18 +101,19 @@ export function drawHandheldGrenade(ctx, x, y, scale = 1.0, cookRatio = 0, facin
     ctx.arc(0.4, -5.8, 0.45, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Korpus granatu - fasetowany, ciemno-stalowy aero-kanister (fallback)
-    const gGrad = ctx.createLinearGradient(-3.5, -4, 3.5, 4);
-    gGrad.addColorStop(0.0, '#334155');
-    gGrad.addColorStop(0.4, '#1e293b');
-    gGrad.addColorStop(1.0, '#0f172a');
-
-    ctx.fillStyle = gGrad;
+    // Korpus granatu - fasetowany, ciemno-stalowy aero-kanister (fallback, ZERO gradientow)
+    ctx.fillStyle = '#262f3b';
     ctx.beginPath();
     ctx.ellipse(0, 0, 3.6, 4.8, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 0.8;
+    ctx.fillStyle = 'rgba(5, 8, 14, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(-1.1, 0.4, 2.2, 4.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0c1117';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 3.6, 4.8, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
@@ -150,88 +154,136 @@ export function drawHandheldGrenade(ctx, x, y, scale = 1.0, cookRatio = 0, facin
  */
 export function drawPlateCarrierOverlay(ctx, p, v, absCos, absSin, cosYaw, isLookingAway, shoulderHalfW, waistHalfW, waistY) {
   const vestBaseCol = isLookingAway ? (v.jerseyBack1 || '#18181b') : (v.jerseyFront1 || '#27272a');
-  let vestFill;
-  if ((p && p.isZombie) || (v && v.isZombieVisuals)) {
-    vestFill = vestBaseCol;
-  } else {
-    const vestLightCol = isLookingAway ? (v.jerseyBack0 || '#27272a') : (v.jerseyFront2 || '#3f3f46');
-    const vestDarkCol = isLookingAway ? (v.jerseyBack2 || '#09090b') : (v.jerseyFront0 || '#18181b');
-    vestFill = getCachedLinearGrad(ctx, 30, -shoulderHalfW, 0, shoulderHalfW, 0, 0.35, vestDarkCol, vestBaseCol, vestLightCol, 0.75, vestDarkCol);
-  }
-
   const isFemale = !!(v && (v.isFemale || v.gender === 'female') && !(p && p.isZombie));
   const fDir = (p && (p.facing === 'left' || p.facing === -1)) ? -1 : 1;
   const strapLeftX = -shoulderHalfW * 0.48;
   const strapRightX = shoulderHalfW * 0.48;
   const scoopCenterX = !isLookingAway ? (cosYaw * 1.0) : (-absSin * 0.8);
-  const scoopCenterY = !isLookingAway ? -21.5 : -23.2;
+  const scoopCenterY = !isLookingAway ? -21.2 : -23.0;
 
-  // Glowny korpus plate carriera
-  ctx.beginPath();
-  if (isFemale && !isLookingAway && absCos > 0.2) {
-    const bustOut = fDir * (shoulderHalfW + 2.35 * absCos);
-    const backX = -fDir * shoulderHalfW * 0.88;
-    const frontWaist = fDir * (waistHalfW + 0.20);
-    const backWaist = -fDir * (waistHalfW + 0.30);
-    ctx.moveTo(backWaist, waistY);
-    ctx.quadraticCurveTo(backX * 0.86, -13.5, backX, -24.0);
-    ctx.lineTo(-fDir * shoulderHalfW * 0.44, -24.0);
-    ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, fDir * shoulderHalfW * 0.44, -23.6);
-    ctx.lineTo(fDir * shoulderHalfW * 0.78, -22.2);
-    ctx.bezierCurveTo(bustOut, -18.2, bustOut * 0.98, -13.4, fDir * waistHalfW * 1.05, -9.8);
-    ctx.lineTo(frontWaist, waistY);
-    ctx.quadraticCurveTo(0, waistY + 0.8, backWaist, waistY);
-  } else {
-    ctx.moveTo(-waistHalfW, waistY);
-    ctx.lineTo(-shoulderHalfW, -24.4);
-    ctx.lineTo(strapLeftX, -24.4);
-    ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, strapRightX, -24.4);
-    ctx.lineTo(shoulderHalfW, -24.4);
-    ctx.lineTo(waistHalfW, waistY);
-    ctx.quadraticCurveTo(0, waistY + 0.8, -waistHalfW, waistY);
-  }
-  ctx.closePath();
-  ctx.fillStyle = vestFill;
+  // Glowny korpus plate carriera (ostrzejszy, kanciasty kroj SAPI V-taper)
+  const traceCarrier = () => {
+    ctx.beginPath();
+    if (isFemale && !isLookingAway && absCos > 0.2) {
+      const bustOut = fDir * (shoulderHalfW + 2.30 * absCos);
+      const backX = -fDir * shoulderHalfW * 0.92;
+      const frontWaist = fDir * (waistHalfW + 0.18);
+      const backWaist = -fDir * (waistHalfW + 0.26);
+      ctx.moveTo(backWaist, waistY);
+      ctx.quadraticCurveTo(backX * 0.88, -13.5, backX, -24.1);
+      ctx.lineTo(-fDir * shoulderHalfW * 0.44, -24.1);
+      ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, fDir * shoulderHalfW * 0.44, -23.7);
+      ctx.lineTo(fDir * shoulderHalfW * 0.84, -22.2);
+      ctx.bezierCurveTo(bustOut, -18.2, bustOut * 0.98, -13.4, fDir * waistHalfW * 1.04, -9.8);
+      ctx.lineTo(frontWaist, waistY);
+      ctx.quadraticCurveTo(0, waistY + 0.8, backWaist, waistY);
+    } else {
+      const topHalf = shoulderHalfW * 1.02;
+      const midHalf = (shoulderHalfW * 0.62 + waistHalfW * 0.38);
+      ctx.moveTo(-waistHalfW - 0.1, waistY);
+      ctx.lineTo(-midHalf, -14.2);
+      ctx.lineTo(-topHalf, -23.8);
+      ctx.lineTo(-topHalf * 0.82, -24.6);
+      ctx.lineTo(strapLeftX, -24.6);
+      ctx.quadraticCurveTo(scoopCenterX, scoopCenterY, strapRightX, -24.6);
+      ctx.lineTo(topHalf * 0.82, -24.6);
+      ctx.lineTo(topHalf, -23.8);
+      ctx.lineTo(midHalf, -14.2);
+      ctx.lineTo(waistHalfW + 0.1, waistY);
+      ctx.quadraticCurveTo(0, waistY + 0.8, -waistHalfW - 0.1, waistY);
+    }
+    ctx.closePath();
+  };
+
+  traceCarrier();
+  ctx.fillStyle = vestBaseCol;
   ctx.fill();
 
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 1.0;
+  // Kierunkowy cel-shading: tylny pas cienia kamizelki
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.24)';
+  ctx.beginPath();
+  ctx.moveTo(-fDir * waistHalfW, waistY);
+  ctx.lineTo(-fDir * shoulderHalfW, -23.8);
+  ctx.lineTo(-fDir * (shoulderHalfW * 0.15), -22.5);
+  ctx.lineTo(-fDir * (waistHalfW * 0.12), waistY + 0.4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Dolny cien plyty SAPI nad pasem
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.16)';
+  ctx.fillRect(-waistHalfW * 0.9, waistY - 2.6, waistHalfW * 1.8, 2.4);
+
+  // Naramienniki taktyczne (padded shoulder pads)
+  const padW = shoulderHalfW * 0.44;
+  ctx.fillStyle = '#181e26';
+  ctx.fillRect(-shoulderHalfW * 0.94, -24.7, padW, 2.5);
+  ctx.fillRect(shoulderHalfW * 0.94 - padW, -24.7, padW, 2.5);
+  ctx.strokeStyle = 'rgba(10, 14, 20, 0.60)';
+  ctx.lineWidth = 0.85;
+  ctx.strokeRect(-shoulderHalfW * 0.94, -24.7, padW, 2.5);
+  ctx.strokeRect(shoulderHalfW * 0.94 - padW, -24.7, padW, 2.5);
+
+  // Cienki rim light na przedniej krawedzi kamizelki
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.moveTo(fDir * (shoulderHalfW * 0.86), -23.4);
+  ctx.lineTo(fDir * (waistHalfW * 0.95), waistY - 0.8);
+  ctx.stroke();
+
+  // Zewnetrzny kontur kamizelki (hierarchia: czysty grafit 1.75 px)
+  traceCarrier();
+  ctx.strokeStyle = '#0c1117';
+  ctx.lineWidth = 1.75;
+  ctx.stroke();
+
+  // Wewnetrzny panel balistyczny SAPI (fazowany ksztalt) + cienki szew
+  const plateW = Math.min(shoulderHalfW, waistHalfW) * 1.56;
+  ctx.strokeStyle = 'rgba(10, 14, 20, 0.55)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(-plateW * 0.34, -21.2);
+  ctx.lineTo(plateW * 0.34, -21.2);
+  ctx.lineTo(plateW * 0.48, -18.2);
+  ctx.lineTo(plateW * 0.50, -5.8);
+  ctx.lineTo(-plateW * 0.50, -5.8);
+  ctx.lineTo(-plateW * 0.48, -18.2);
+  ctx.closePath();
   ctx.stroke();
 
   // Pasy nosne i tasmy MOLLE (Modular Lightweight Load-carrying Equipment)
-  const plateW = Math.min(shoulderHalfW, waistHalfW) * 1.5;
-  const molleCol = 'rgba(0, 0, 0, 0.45)';
-  const molleStitch = 'rgba(255, 255, 255, 0.15)';
+  const molleCol = 'rgba(10, 14, 20, 0.52)';
+  const molleStitch = 'rgba(255, 255, 255, 0.16)';
 
   // Pas piersiowy MOLLE 1
   ctx.fillStyle = molleCol;
-  ctx.fillRect(-plateW * 0.45, -17.0, plateW * 0.9, 1.8);
+  ctx.fillRect(-plateW * 0.46, -16.8, plateW * 0.92, 1.75);
   ctx.fillStyle = molleStitch;
-  ctx.fillRect(-plateW * 0.15, -17.0, 0.8, 1.8);
-  ctx.fillRect(plateW * 0.15, -17.0, 0.8, 1.8);
+  ctx.fillRect(-plateW * 0.18, -16.8, 0.75, 1.75);
+  ctx.fillRect(plateW * 0.16, -16.8, 0.75, 1.75);
 
   // Pas brzuszny MOLLE 2
   ctx.fillStyle = molleCol;
-  ctx.fillRect(-plateW * 0.48, -12.5, plateW * 0.96, 1.8);
+  ctx.fillRect(-plateW * 0.49, -12.4, plateW * 0.98, 1.75);
   ctx.fillStyle = molleStitch;
-  ctx.fillRect(-plateW * 0.18, -12.5, 0.8, 1.8);
-  ctx.fillRect(plateW * 0.18, -12.5, 0.8, 1.8);
+  ctx.fillRect(-plateW * 0.20, -12.4, 0.75, 1.75);
+  ctx.fillRect(plateW * 0.18, -12.4, 0.75, 1.75);
 
-  // Pas dolny MOLLE 3
+  // Pas dolny MOLLE 3 + kompaktowe kieszenie na magazynki
   ctx.fillStyle = molleCol;
-  ctx.fillRect(-plateW * 0.50, -8.0, plateW * 1.0, 1.8);
+  ctx.fillRect(-plateW * 0.50, -8.1, plateW * 1.0, 1.75);
   ctx.fillStyle = molleStitch;
-  ctx.fillRect(-plateW * 0.20, -8.0, 0.8, 1.8);
-  ctx.fillRect(plateW * 0.20, -8.0, 0.8, 1.8);
+  ctx.fillRect(-plateW * 0.20, -8.1, 0.75, 1.75);
+  ctx.fillRect(plateW * 0.18, -8.1, 0.75, 1.75);
 
   // Panel rzepu taktycznego / Velcro Morale Patch na klatce piersiowej
   if (!isLookingAway && absCos > 0.25) {
-    const patchX = (cosYaw * 2.0) - (plateW * 0.32);
-    ctx.fillStyle = '#18181b';
-    ctx.fillRect(patchX, -20.2, plateW * 0.64, 2.4);
-    ctx.strokeStyle = '#3f3f46';
-    ctx.lineWidth = 0.6;
-    ctx.strokeRect(patchX, -20.2, plateW * 0.64, 2.4);
+    const patchX = (cosYaw * 1.9) - (plateW * 0.32);
+    ctx.fillStyle = '#181e26';
+    ctx.fillRect(patchX, -20.2, plateW * 0.64, 2.35);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 0.65;
+    ctx.strokeRect(patchX, -20.2, plateW * 0.64, 2.35);
   }
 }
 
@@ -434,13 +486,9 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     const packX = -packW / 2;
     const packY = -22;
 
-    const plateGrad = ctx.createLinearGradient(packX, 0, packX + packW, 0);
-    plateGrad.addColorStop(0.0, '#1e293b');
-    plateGrad.addColorStop(0.5, '#334155');
-    plateGrad.addColorStop(1.0, '#1e293b');
-    ctx.fillStyle = plateGrad;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.0;
+    ctx.fillStyle = '#262f3b';
+    ctx.strokeStyle = '#0c1117';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(packX, packY, packW, packH, 3);
     else ctx.rect(packX, packY, packW, packH);
@@ -450,14 +498,16 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     // Dwa zbiorniki paliwa (lewy i prawy cylinder)
     const tankW = 5.2;
     const tankH = 18;
-    for (const tx of [-5.5, 0.3]) {
-      const tankGrad = ctx.createLinearGradient(tx, 0, tx + tankW, 0);
-      tankGrad.addColorStop(0.0, '#0f172a');
-      tankGrad.addColorStop(0.4, '#475569');
-      tankGrad.addColorStop(0.8, '#64748b');
-      tankGrad.addColorStop(1.0, '#1e293b');
-      ctx.fillStyle = tankGrad;
+    for (let ti = 0; ti < _JETPACK_TANK_X.length; ti++) {
+      const tx = _JETPACK_TANK_X[ti];
+      ctx.fillStyle = '#334155';
       ctx.fillRect(tx, packY + 1, tankW, tankH);
+      ctx.fillStyle = 'rgba(5, 8, 14, 0.26)';
+      ctx.fillRect(tx, packY + 1, tankW * 0.42, tankH);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillRect(tx + tankW - 1.1, packY + 1.4, 0.8, tankH - 0.8);
+      ctx.strokeStyle = '#0c1117';
+      ctx.lineWidth = 1.1;
       ctx.strokeRect(tx, packY + 1, tankW, tankH);
 
       ctx.fillStyle = '#94a3b8';
@@ -476,8 +526,8 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
       ctx.lineTo(nzX - 0.8, nzY + nzH);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = '#0c1117';
+      ctx.lineWidth = 0.9;
       ctx.stroke();
 
       if (isFiring) {
@@ -509,10 +559,9 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     const segW = 2.8;
     const segH = 2.2;
     const segX = -segW / 2;
-    const segOffsets = [10.5, 7.5, 4.5, 1.5];
 
     for (let i = 0; i < 4; i++) {
-      const sY = panelY + segOffsets[i];
+      const sY = panelY + _JETPACK_SEG_Y[i];
       const lit = isSegmentLit(i);
 
       if (lit) {
@@ -552,28 +601,40 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     ctx.lineTo(facingDir * (waistHalfW * 0.3), 1);
     ctx.stroke();
 
-    // 2. Glowny korpus zbiornika jetpacka
-    const tankGrad = facingDir > 0
-      ? getCachedLinearGrad(ctx, 31, leftX, 0, rightX, 0, 0.35, '#0f172a', '#334155', '#475569', 0.70, '#1e293b')
-      : getCachedLinearGrad(ctx, 32, leftX, 0, rightX, 0, 0.30, '#1e293b', '#475569', '#334155', 0.65, '#0f172a');
-
-    ctx.fillStyle = tankGrad;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 1.0;
+    // 2. Glowny korpus zbiornika jetpacka (plaski cel-shading + rim light, ZERO gradientow)
+    ctx.fillStyle = '#262f3b';
+    ctx.strokeStyle = '#0c1117';
+    ctx.lineWidth = 1.45;
     ctx.beginPath();
     if (ctx.roundRect) {
-      ctx.roundRect(leftX, packTopY, packW, packH, [3, 3, 2, 2]);
+      ctx.roundRect(leftX, packTopY, packW, packH, _JETPACK_RADII);
     } else {
       ctx.rect(leftX, packTopY, packW, packH);
     }
     ctx.fill();
+
+    // Tylny cien cylindra + przedni rim light
+    const shadeX = facingDir > 0 ? leftX + 0.5 : (rightX - packW * 0.44);
+    ctx.fillStyle = 'rgba(5, 8, 14, 0.28)';
+    ctx.fillRect(shadeX, packTopY + 0.8, packW * 0.40, packH - 1.6);
+    const rimX = facingDir > 0 ? (rightX - 1.4) : (leftX + 0.6);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(rimX, packTopY + 1.2, 0.85, packH - 2.4);
+
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(leftX, packTopY, packW, packH, _JETPACK_RADII);
+    } else {
+      ctx.rect(leftX, packTopY, packW, packH);
+    }
     ctx.stroke();
 
     ctx.fillStyle = '#64748b';
     ctx.fillRect(leftX + 1.2, packTopY - 2.0, packW - 2.4, 2.5);
+    ctx.lineWidth = 0.9;
     ctx.strokeRect(leftX + 1.2, packTopY - 2.0, packW - 2.4, 2.5);
 
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#181e26';
     ctx.fillRect(leftX, packTopY + 6, packW, 1.8);
     ctx.fillRect(leftX, packTopY + 13, packW, 1.8);
 
@@ -592,10 +653,9 @@ export function drawJetpack(ctx, p, facingDir, isLookingAway, absCos, absSin, wa
     const segW = 2.0;
     const segH = 2.2;
     const segX = panelX + (panelW - segW) / 2;
-    const segOffsets = [10.5, 7.5, 4.5, 1.5];
 
     for (let i = 0; i < 4; i++) {
-      const sY = panelY + segOffsets[i];
+      const sY = panelY + _JETPACK_SEG_Y[i];
       const lit = isSegmentLit(i);
 
       if (lit) {

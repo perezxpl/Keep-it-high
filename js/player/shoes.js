@@ -53,53 +53,17 @@ export function isHighBoot(style = 'combat_boots') {
   return style === 'high_boots' || style === 'combat_boots' || style === 'hitops';
 }
 
-const _SHOE_GRAD_CAP = 24;
-const _shoeGradCaches = new WeakMap();
 const _CREASE_LIGHT_LUT = Array.from({ length: 17 }, (_, i) => `rgba(255, 255, 255, ${(0.36 * (i / 16)).toFixed(3)})`);
 const _CREASE_DARK_LUT = Array.from({ length: 17 }, (_, i) => `rgba(0, 0, 0, ${(0.65 * (i / 16)).toFixed(3)})`);
-
-function getCachedShoeGrad(ctx, tag, x0, y0, x1, y1, s1, c0, c1, c2) {
-  const rx0 = Math.round(x0 * 10) * 0.1;
-  const ry0 = Math.round(y0 * 10) * 0.1;
-  const rx1 = Math.round(x1 * 10) * 0.1;
-  const ry1 = Math.round(y1 * 10) * 0.1;
-  let cache = _shoeGradCaches.get(ctx);
-  if (!cache) {
-    cache = { slots: [], cursor: 0 };
-    _shoeGradCaches.set(ctx, cache);
-  }
-  const slots = cache.slots;
-  for (let i = 0; i < slots.length; i++) {
-    const s = slots[i];
-    if (
-      s.tag === tag &&
-      s.x0 === rx0 && s.y0 === ry0 && s.x1 === rx1 && s.y1 === ry1 &&
-      s.s1 === s1 && s.c0 === c0 && s.c1 === c1 && s.c2 === c2
-    ) {
-      return s.grad;
-    }
-  }
-  const grad = ctx.createLinearGradient(rx0, ry0, rx1, ry1);
-  grad.addColorStop(0.0, c0);
-  if (s1 >= 0 && c2 !== null) {
-    grad.addColorStop(s1, c1);
-    grad.addColorStop(1.0, c2);
-  } else {
-    grad.addColorStop(1.0, c1);
-  }
-  const entry = { tag, x0: rx0, y0: ry0, x1: rx1, y1: ry1, s1, c0, c1, c2, grad };
-  if (slots.length < _SHOE_GRAD_CAP) {
-    slots.push(entry);
-  } else {
-    slots[cache.cursor] = entry;
-    cache.cursor = (cache.cursor + 1) % _SHOE_GRAD_CAP;
-  }
-  return grad;
-}
+const _SHOE_OUTLINE = '#0c1117';
+const _SHOE_SEAM = 'rgba(10, 14, 20, 0.55)';
+const _SHOE_CEL = 'rgba(5, 8, 14, 0.24)';
+const _SHOE_BACK_DIM = 'rgba(4, 7, 12, 0.22)';
+const _bootPlumeOpts = { length: 11.0 };
 
 /**
- * Renderuje cholewkę buta w układzie współrzędnych łydki (shin frame),
- * wywoływane PO narysowaniu nogawki spodni, tak aby wyższe buty zakrywały nogawkę.
+ * Renderuje cholewke buta w ukladzie wspolrzednych lydki (shin frame),
+ * wywolywane PO narysowaniu nogawki spodni, tak aby wyzsze buty zakrywaly nogawke.
  */
 export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l2, achillesHalfW, v, facing = 1) {
   const pal = getShoesPalette(color || v.shoesColor || '#18181b');
@@ -117,163 +81,203 @@ export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l
     return;
   }
 
-  const collarGrad = getCachedShoeGrad(ctx, 1, 0, -3.4, 0, 3.4, 0.5, isFrontLeg ? pal.light : pal.base, bCol, pal.dark);
+  const collarRim = isFrontLeg ? 'rgba(255, 255, 255, 0.15)' : 'rgba(255, 255, 255, 0.06)';
+  const collarLW = isFrontLeg ? 1.55 : 1.4;
 
   if (style === 'high_boots') {
-    // 1. WYSOKIE GLANY Z KLAMRAMI - najwyższa cholewa sięgająca wysoko na łydkę i zakrywająca nogawkę
+    // 1. WYSOKIE GLANY Z KLAMRAMI
     const collarTop = l2 - 9.4 * muscle;
     const collarH = 9.4 * muscle;
     const collarHalfW = achillesHalfW * 1.36;
 
-    ctx.fillStyle = collarGrad;
+    ctx.fillStyle = bCol;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(collarTop, -collarHalfW, collarH, collarHalfW * 2, 1.2);
+    if (ctx.roundRect) ctx.roundRect(collarTop, -collarHalfW, collarH, collarHalfW * 2, 1.1);
     else ctx.rect(collarTop, -collarHalfW, collarH, collarHalfW * 2);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.95;
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.fillRect(collarTop, 0.2, collarH, collarHalfW - 0.2);
+    if (!isFrontLeg) {
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+    ctx.strokeStyle = collarRim;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(collarTop + 0.8, -collarHalfW + 0.55);
+    ctx.lineTo(collarTop + collarH - 0.8, -collarHalfW + 0.55);
+    ctx.stroke();
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = collarLW;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(collarTop, -collarHalfW, collarH, collarHalfW * 2, 1.1);
+    else ctx.rect(collarTop, -collarHalfW, collarH, collarHalfW * 2);
     ctx.stroke();
 
-    // Dwa poprzeczne pasy z klamrami opinające nogawkę
-    // Górny pas
+    // Dwa poprzeczne pasy z klamrami opinajace nogawke
     const strap1X = collarTop + 1.8;
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(strap1X, -collarHalfW - 0.2, 1.8, collarHalfW * 2 + 0.4);
-    // Klamra górna
-    ctx.fillStyle = '#a1a1aa';
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(strap1X - 0.2, -1.3, 2.2, 2.6, 0.4);
-    else ctx.rect(strap1X - 0.2, -1.3, 2.2, 2.6);
-    ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-
-    // Dolny pas
     const strap2X = collarTop + 5.2;
-    ctx.fillStyle = '#09090b';
+    ctx.fillStyle = '#181e26';
+    ctx.fillRect(strap1X, -collarHalfW - 0.2, 1.8, collarHalfW * 2 + 0.4);
     ctx.fillRect(strap2X, -collarHalfW - 0.2, 1.8, collarHalfW * 2 + 0.4);
-    // Klamra dolna
-    ctx.fillStyle = '#a1a1aa';
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(strap2X - 0.2, -1.3, 2.2, 2.6, 0.4);
-    else ctx.rect(strap2X - 0.2, -1.3, 2.2, 2.6);
-    ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(strap1X - 0.15, -1.25, 2.1, 2.5);
+    ctx.fillRect(strap2X - 0.15, -1.25, 2.1, 2.5);
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.7;
+    ctx.strokeRect(strap1X - 0.15, -1.25, 2.1, 2.5);
+    ctx.strokeRect(strap2X - 0.15, -1.25, 2.1, 2.5);
 
   } else if (style === 'hitops') {
-    // 2. WYSOKIE TRAMPKI HI-TOP - cholewka canvas zakrywająca nogawkę ze sznurowaniem i naszywką
+    // 2. WYSOKIE TRAMPKI HI-TOP
     const collarTop = l2 - 7.6 * muscle;
     const collarH = 7.6 * muscle;
     const collarHalfW = achillesHalfW * 1.26;
 
-    ctx.fillStyle = collarGrad;
+    ctx.fillStyle = bCol;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(collarTop, -collarHalfW, collarH, collarHalfW * 2, 1.0);
     else ctx.rect(collarTop, -collarHalfW, collarH, collarHalfW * 2);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.9;
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.fillRect(collarTop, 0.2, collarH, collarHalfW - 0.2);
+    if (!isFrontLeg) {
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = collarLW;
     ctx.stroke();
 
-    // Okrągła naszywka All-Star z boku kostki
     if (isFrontLeg) {
       ctx.fillStyle = '#e4e4e7';
       ctx.beginPath();
-      ctx.arc(collarTop + 3.2, 0, 1.6, 0, Math.PI * 2);
+      ctx.arc(collarTop + 3.2, 0, 1.55, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 0.55;
+      ctx.strokeStyle = _SHOE_OUTLINE;
+      ctx.lineWidth = 0.6;
       ctx.stroke();
-
-      // Czerwona gwiazdka wewnątrz naszywki
       ctx.fillStyle = '#991b1b';
       ctx.beginPath();
-      ctx.arc(collarTop + 3.2, 0, 0.7, 0, Math.PI * 2);
+      ctx.arc(collarTop + 3.2, 0, 0.65, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Wysokie białe oczka i sznurowadła z przodu
     ctx.fillStyle = '#e4e4e7';
     for (let lx = collarTop + 1.2; lx <= l2 - 1.5; lx += 1.8) {
       ctx.fillRect(lx, -collarHalfW, 0.9, 0.6);
     }
 
   } else if (style === 'combat_boots') {
-    // 3. BUTY DESANTOWE - solidna wojskowa cholewka zakrywająca dół nogawki
-    const collarTop = l2 - 6.6 * muscle;
-    const collarH = 6.6 * muscle;
-    const collarHalfW = achillesHalfW * 1.30;
+    // 3. BUTY DESANTOWE - czysta, zwezana cholewka przy kostce z wyscielanym kolnierzem i haczykami
+    const collarTop = l2 - 6.8 * muscle;
+    const collarH = 6.8 * muscle;
+    const topHalfW = achillesHalfW * 1.24;
+    const botHalfW = achillesHalfW * 1.38;
 
-    ctx.fillStyle = collarGrad;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(collarTop, -collarHalfW, collarH, collarHalfW * 2, 1.0);
-    else ctx.rect(collarTop, -collarHalfW, collarH, collarHalfW * 2);
+    const traceBootCollar = () => {
+      ctx.beginPath();
+      ctx.moveTo(collarTop, -topHalfW);
+      ctx.lineTo(collarTop + collarH, -botHalfW);
+      ctx.lineTo(collarTop + collarH, botHalfW);
+      ctx.lineTo(collarTop, topHalfW);
+      ctx.closePath();
+    };
+
+    traceBootCollar();
+    ctx.fillStyle = bCol;
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.9;
+
+    // Tylny cien cholewki (+Y)
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.beginPath();
+    ctx.moveTo(collarTop, 0.15);
+    ctx.lineTo(collarTop + collarH, 0.15);
+    ctx.lineTo(collarTop + collarH, botHalfW);
+    ctx.lineTo(collarTop, topHalfW);
+    ctx.closePath();
+    ctx.fill();
+
+    if (!isFrontLeg) {
+      traceBootCollar();
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+
+    // Przedni rim light na krawedzi cholewki
+    ctx.strokeStyle = collarRim;
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(collarTop + 1.4, -topHalfW + 0.45);
+    ctx.lineTo(collarTop + collarH - 0.6, -botHalfW + 0.55);
     ctx.stroke();
 
-    // Skórzany wyściełany wałek kołnierza na górze
-    ctx.fillStyle = '#27272a';
-    ctx.fillRect(collarTop - 0.2, -collarHalfW - 0.2, 1.5, collarHalfW * 2 + 0.4);
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.6;
-    ctx.strokeRect(collarTop - 0.2, -collarHalfW - 0.2, 1.5, collarHalfW * 2 + 0.4);
+    traceBootCollar();
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = collarLW;
+    ctx.stroke();
 
-    // Przelotki szybkiego sznurowania (speed hooks)
+    // Wyscielany taktyczny walek kolnierza na gorze cholewki
+    ctx.fillStyle = '#181e26';
+    ctx.fillRect(collarTop - 0.35, -topHalfW - 0.25, 1.7, topHalfW * 2 + 0.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(collarTop - 0.15, -topHalfW, 1.2, 0.55);
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.85;
+    ctx.strokeRect(collarTop - 0.35, -topHalfW - 0.25, 1.7, topHalfW * 2 + 0.5);
+
+    // Pasek stabilizujacy kostke + przelotki szybkiego sznurowania (speed hooks)
+    ctx.fillStyle = 'rgba(10, 14, 20, 0.45)';
+    ctx.fillRect(collarTop + 2.6, -topHalfW * 0.85, 1.15, topHalfW * 1.7);
     if (isFrontLeg) {
-      ctx.fillStyle = '#71717a';
-      for (let lx = collarTop + 1.8; lx <= l2 - 1.2; lx += 1.8) {
-        ctx.fillRect(lx, -collarHalfW, 0.9, 0.7);
+      ctx.fillStyle = '#94a3b8';
+      for (let lx = collarTop + 1.8; lx <= l2 - 1.2; lx += 1.75) {
+        ctx.fillRect(lx, -botHalfW * 0.96, 0.95, 0.72);
       }
     }
 
   } else if (style === 'cleats') {
-    // 4. KORKI PIŁKARSKIE - elastyczny mankiet skarpety kompresyjnej (Dynamic Fit)
+    // 4. KORKI BOJOWE - elastyczny mankiet kompresyjny
     const collarTop = l2 - 4.2 * muscle;
     const collarH = 4.2 * muscle;
     const collarHalfW = achillesHalfW * 1.15;
 
-    ctx.fillStyle = '#18181b';
+    ctx.fillStyle = '#181e26';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(collarTop, -collarHalfW, collarH, collarHalfW * 2, 0.8);
     else ctx.rect(collarTop, -collarHalfW, collarH, collarHalfW * 2);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = collarLW - 0.1;
     ctx.stroke();
 
   } else {
-    // 5. SNEAKERSY MIEJSKIE - niski kołnierz pod kostką z widocznym ściągaczem sportowej skarpety
+    // 5. SNEAKERSY MIEJSKIE - niski kolnierz pod kostka ze sciagaczem skarpety
     const collarTop = l2 - 3.8 * muscle;
     const collarH = 3.8 * muscle;
     const collarHalfW = achillesHalfW * 1.15;
 
-    // Ściągacz białej skarpety sportowej
     ctx.fillStyle = '#e4e4e7';
     ctx.fillRect(collarTop - 1.4, -collarHalfW * 0.95, 1.4, collarHalfW * 1.9);
-    ctx.strokeStyle = '#71717a';
-    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = _SHOE_SEAM;
+    ctx.lineWidth = 0.6;
     ctx.strokeRect(collarTop - 1.4, -collarHalfW * 0.95, 1.4, collarHalfW * 1.9);
 
-    // Niski wyściełany kołnierz sneakera
-    ctx.fillStyle = collarGrad;
+    ctx.fillStyle = bCol;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(collarTop, -collarHalfW, collarH, collarHalfW * 2, 0.8);
     else ctx.rect(collarTop, -collarHalfW, collarH, collarHalfW * 2);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.85;
+    if (!isFrontLeg) {
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = collarLW - 0.1;
     ctx.stroke();
   }
 
-  // =========================================================================
-  // NAKŁADKA EGZOSZKIELETOWA I WSKAŹNIK MOCY LED NA ŁYDCE (KLASA STRIKER)
-  // Nakładka z buta wchodząca w górę łydki z pionowym wskaźnikiem energii
-  // =========================================================================
+  // NAKLADKA EGZOSZKIELETOWA I WSKAZNIK MOCY LED NA LYDCE (KLASA STRIKER / ENFORCER)
   if (v && v.hasRocketBoots === true) {
     drawRocketBootsCalfGreave(ctx, isFrontLeg, muscle, l2, achillesHalfW, v, facing);
   } else if (v && v.hasKineticPistons === true) {
@@ -282,8 +286,7 @@ export function drawBootCollarOverPants(ctx, style, color, isFrontLeg, muscle, l
 }
 
 /**
- * Renderuje przemysłowy siłownik pneumatyczny / hydrauliczny na tyle łydki i pięcie buta (Klasa Enforcer).
- * Tłok kompresuje się w czasie głębokiego siłowego przysiadu, a z bocznego zaworu ulatniają się obłoki pary!
+ * Renderuje przemyslowy silownik pneumatyczny / hydrauliczny na tyle lydki i piecie buta (Klasa Enforcer).
  */
 export function drawKineticPistonCalfBrace(ctx, isFrontLeg, muscle = 1.0, l2 = 26.0, achillesHalfW = 2.8, v = {}, facing = 1, compressionRatio = 0) {
   const strutTop = l2 - 14.2 * muscle;
@@ -292,43 +295,43 @@ export function drawKineticPistonCalfBrace(ctx, isFrontLeg, muscle = 1.0, l2 = 2
 
   ctx.save();
 
-  // 1. TYŁ ŁYDKI - PANCERNA PŁYTA MONTAŻOWA ZE STALI WĘGLOWEJ
+  // 1. TYL LYDKI - PANCERNA PLYTA MONTAZOWA ZE STALI WEGLOWEJ
   const greaveW = achillesHalfW * 1.25;
   const greaveY = achillesHalfW * 0.18;
-  ctx.fillStyle = isFrontLeg ? '#18181b' : '#09090b';
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 0.85;
+  ctx.fillStyle = isFrontLeg ? '#181e26' : '#0f131a';
+  ctx.strokeStyle = _SHOE_OUTLINE;
+  ctx.lineWidth = 1.0;
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(strutTop, greaveY, strutH, greaveW, 1.2);
   else ctx.rect(strutTop, greaveY, strutH, greaveW);
   ctx.fill();
   ctx.stroke();
 
-  // Klamry zaciskowe wokół łydki
-  ctx.fillStyle = '#27272a';
+  // Klamry zaciskowe wokol lydki
+  ctx.fillStyle = '#262f3b';
   ctx.fillRect(strutTop + 1.2, -achillesHalfW * 0.95, 1.6, achillesHalfW * 2.1);
   ctx.fillRect(l2 - 3.2, -achillesHalfW * 0.95, 1.6, achillesHalfW * 2.1);
   ctx.fillStyle = '#71717a';
   ctx.fillRect(strutTop + 1.4, greaveY + 0.3, 1.0, 1.0);
   ctx.fillRect(l2 - 3.0, greaveY + 0.3, 1.0, 1.0);
 
-  // 2. CYLINDER PNEUMATYCZNY (GÓRNA CZĘŚĆ SIŁOWNIKA)
+  // 2. CYLINDER PNEUMATYCZNY (ZERO gradientow - plaski metal + cel-shade + rim)
   const cylX = strutTop + 2.2;
   const cylLen = 6.0 * muscle;
   const cylY = greaveY + greaveW * 0.22;
   const cylH = greaveW * 0.58;
 
-  const cylGrad = ctx.createLinearGradient(cylX, cylY, cylX, cylY + cylH);
-  cylGrad.addColorStop(0.0, '#52525b');
-  cylGrad.addColorStop(0.5, '#71717a');
-  cylGrad.addColorStop(1.0, '#27272a');
-  ctx.fillStyle = cylGrad;
-  ctx.strokeStyle = '#09090b';
-  ctx.lineWidth = 0.7;
+  ctx.fillStyle = '#64748b';
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(cylX, cylY, cylLen, cylH, 0.8);
   else ctx.rect(cylX, cylY, cylLen, cylH);
   ctx.fill();
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.32)';
+  ctx.fillRect(cylX, cylY + cylH * 0.55, cylLen, cylH * 0.45);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.fillRect(cylX + 0.3, cylY + 0.2, cylLen - 0.6, cylH * 0.24);
+  ctx.strokeStyle = _SHOE_OUTLINE;
+  ctx.lineWidth = 0.75;
   ctx.stroke();
 
   // 3. TŁOK HYDRAULICZNY / CHROMOWANY RDZEŃ (ŚCIŚNIĘTY PROPORCJONALNIE DO PRZYSIADU)
@@ -587,69 +590,133 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     return;
   }
 
+  const bootOuterLW = isFrontLeg ? 1.6 : 1.45;
+  const bootRim = isFrontLeg ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.06)';
+
   if (style === 'combat_boots') {
     // =========================================================================
-    // 1. CIĘŻKIE BUTY DESANTOWE (Lowa / Vibram Combat Boots)
+    // 1. PRZEPROJEKTOWANE CIEZKIE BUTY BOJOWE (Tactical Combat Boots)
     // =========================================================================
-    ctx.beginPath();
-    ctx.moveTo(-3.6, -3.8);
-    ctx.quadraticCurveTo(-4.4, -1.0, -4.4, 2.5);
-    ctx.lineTo(bootLen - 0.6, 2.5);
-    ctx.quadraticCurveTo(bootLen + 1.2, 2.2, bootLen + 0.8, 0.3);
-    ctx.quadraticCurveTo(bootLen + 0.2, -1.3, bootLen - 2.6, -1.5);
-    ctx.quadraticCurveTo(3.4, -1.8, 2.2, -3.8);
-    ctx.lineTo(-3.6, -3.8);
-    ctx.closePath();
-    ctx.fillStyle = bootGrad;
+    const traceCombatUpper = () => {
+      ctx.beginPath();
+      ctx.moveTo(-3.8, -3.9);
+      ctx.lineTo(-4.45, -0.4);
+      ctx.lineTo(-4.45, 2.35);
+      ctx.lineTo(bootLen + 0.55, 2.35);
+      ctx.lineTo(bootLen + 0.85, 0.55);
+      ctx.lineTo(bootLen - 0.35, -1.05);
+      ctx.lineTo(bootLen - 2.9, -1.55);
+      ctx.lineTo(3.3, -2.15);
+      ctx.lineTo(2.15, -3.9);
+      ctx.closePath();
+    };
+
+    traceCombatUpper();
+    ctx.fillStyle = bCol;
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 1.0;
+
+    // Cel-shading: tylny/dolny pas cienia na piecie i boku cholewki
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.beginPath();
+    ctx.moveTo(-3.8, -3.9);
+    ctx.lineTo(-4.45, -0.4);
+    ctx.lineTo(-4.45, 2.35);
+    ctx.lineTo(bootLen + 0.4, 2.35);
+    ctx.lineTo(bootLen - 0.8, 1.05);
+    ctx.lineTo(-0.8, 0.95);
+    ctx.lineTo(-1.1, -3.9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wzmocniony kanciasty czubek buta (composite toe cap)
+    ctx.fillStyle = 'rgba(12, 17, 23, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(bootLen - 3.0, -1.5);
+    ctx.lineTo(bootLen - 0.35, -1.05);
+    ctx.lineTo(bootLen + 0.85, 0.55);
+    ctx.lineTo(bootLen + 0.55, 2.35);
+    ctx.lineTo(bootLen - 3.3, 2.35);
+    ctx.lineTo(bootLen - 2.6, 0.25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = _SHOE_SEAM;
+    ctx.lineWidth = 0.85;
     ctx.stroke();
 
-    // Przeszycia noska i pięty
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    // Wzmocnienie piety (heel counter) + pasek stabilizujacy na podbiciu
+    ctx.fillStyle = 'rgba(12, 17, 23, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(-4.4, -0.2);
+    ctx.lineTo(-1.4, 0.35);
+    ctx.lineTo(-0.9, 2.35);
+    ctx.lineTo(-4.45, 2.35);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#181e26';
+    ctx.beginPath();
+    ctx.moveTo(-0.3, -2.5);
+    ctx.lineTo(3.4, 0.9);
+    ctx.lineTo(2.4, 1.9);
+    ctx.lineTo(-1.3, -1.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = _SHOE_SEAM;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+
+    // Sznurowanie i metalowe oczka na podbiciu + rim light na nosku
+    ctx.strokeStyle = isFrontLeg ? '#94a3b8' : '#475569';
     ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.moveTo(-4.2, 0.2); ctx.quadraticCurveTo(-1.5, 0.4, -1.0, 2.4);
-    ctx.moveTo(bootLen - 3.0, -1.4); ctx.quadraticCurveTo(bootLen - 2.2, 0.5, bootLen - 2.6, 2.4);
+    ctx.moveTo(1.2, -3.15); ctx.lineTo(2.6, -2.85);
+    ctx.moveTo(1.9, -2.15); ctx.lineTo(3.4, -1.85);
+    ctx.moveTo(2.9, -1.25); ctx.lineTo(4.4, -0.95);
     ctx.stroke();
 
-    // Sznurowanie
-    if (isFrontLeg) {
-      ctx.strokeStyle = '#3f3f46';
-      ctx.lineWidth = 0.75;
-      ctx.beginPath();
-      ctx.moveTo(1.2, -3.0); ctx.lineTo(2.4, -2.8);
-      ctx.moveTo(1.8, -2.0); ctx.lineTo(3.0, -1.8);
-      ctx.moveTo(2.6, -1.1); ctx.lineTo(3.8, -0.9);
-      ctx.stroke();
+    ctx.strokeStyle = bootRim;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(2.4, -3.55);
+    ctx.lineTo(bootLen - 2.9, -1.25);
+    ctx.lineTo(bootLen - 0.55, -0.75);
+    ctx.lineTo(bootLen + 0.35, 0.5);
+    ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(bootLen - 2.0, -0.8);
-      ctx.quadraticCurveTo(bootLen + 0.1, -0.4, bootLen + 0.2, 0.8);
-      ctx.stroke();
+    if (!isFrontLeg) {
+      traceCombatUpper();
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
     }
 
-    // Gruba podeszwa Vibram z zębami
-    ctx.fillStyle = '#09090b';
+    // Zewnetrzny kontur cholewki buta
+    traceCombatUpper();
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = bootOuterLW;
+    ctx.stroke();
+
+    // Grubsza ciemna podeszwa Vibram z kontrastowym otokiem midsole i zabkami bieznika (dokladna linia y=4.3)
+    ctx.fillStyle = '#262f3b';
+    ctx.fillRect(-4.55, 2.05, bootLen + 5.3, 0.72);
+    ctx.fillStyle = '#0c1117';
     ctx.beginPath();
-    ctx.moveTo(-4.5, 2.3);
-    ctx.lineTo(bootLen + 0.8, 2.3);
-    ctx.lineTo(bootLen + 0.5, 4.2);
-    ctx.lineTo(2.2, 4.2);
-    ctx.lineTo(1.8, 3.6);
-    ctx.lineTo(-0.4, 3.6);
-    ctx.lineTo(-0.8, 4.3);
-    ctx.lineTo(-4.4, 4.3);
+    ctx.moveTo(-4.65, 2.65);
+    ctx.lineTo(bootLen + 0.85, 2.65);
+    ctx.lineTo(bootLen + 0.55, 4.3);
+    ctx.lineTo(2.2, 4.3);
+    ctx.lineTo(1.75, 3.65);
+    ctx.lineTo(-0.45, 3.65);
+    ctx.lineTo(-0.85, 4.35);
+    ctx.lineTo(-4.5, 4.35);
     ctx.closePath();
     ctx.fill();
 
-    // Ząbki protektora
-    ctx.fillStyle = '#000000';
-    for (let lx = -4.0; lx <= -1.4; lx += 1.3) ctx.fillRect(lx, 4.0, 0.9, 0.8);
-    for (let lx = 2.6; lx <= bootLen - 0.8; lx += 1.6) ctx.fillRect(lx, 3.9, 1.0, 0.8);
+    // Subtelny blik krawedzi podeszwy + zabki bieznika
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(-4.3, 2.15, bootLen + 4.7, 0.32);
+    ctx.fillStyle = '#05080c';
+    for (let lx = -4.2; lx <= -1.4; lx += 1.35) ctx.fillRect(lx, 4.05, 0.95, 0.72);
+    for (let lx = 2.5; lx <= bootLen - 0.6; lx += 1.55) ctx.fillRect(lx, 3.95, 1.05, 0.75);
 
   } else if (style === 'sneakers') {
     // =========================================================================
@@ -662,23 +729,26 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.quadraticCurveTo(bootLen + 1.0, 2.2, bootLen + 0.6, 0.4);
     ctx.quadraticCurveTo(bootLen + 0.0, -0.9, bootLen - 2.4, -1.1);
     ctx.quadraticCurveTo(2.8, -1.4, 1.8, -2.4);
-    ctx.lineTo(-3.4, -2.2);
     ctx.closePath();
-    ctx.fillStyle = bootGrad;
+    ctx.fillStyle = bCol;
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.95;
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.fillRect(-4.0, 0.4, bootLen + 4.4, 2.0);
+    if (!isFrontLeg) {
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = bootOuterLW - 0.1;
     ctx.stroke();
 
-    // Boczny pasek w stylu skate (Wave Stripe / Chevron)
     ctx.strokeStyle = pal.accent;
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.moveTo(-2.5, 0.4);
     ctx.quadraticCurveTo(1.5, 0.0, bootLen - 3.8, 1.6);
     ctx.stroke();
 
-    // Sportowe płaskie sznurowadła
     if (isFrontLeg) {
       ctx.strokeStyle = '#e4e4e7';
       ctx.lineWidth = 0.8;
@@ -689,19 +759,17 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
       ctx.stroke();
     }
 
-    // Płaska podeszwa miejska z gumowym otokiem
     ctx.fillStyle = '#e4e4e7';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(-4.2, 2.2, bootLen + 5.0, 2.0, 0.5);
     else ctx.rect(-4.2, 2.2, bootLen + 5.0, 2.0);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.9;
     ctx.stroke();
 
-    // Ciemny pasek pinstripe na podeszwie
-    ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = 0.6;
+    ctx.strokeStyle = '#181e26';
+    ctx.lineWidth = 0.65;
     ctx.beginPath();
     ctx.moveTo(-4.0, 3.1);
     ctx.lineTo(bootLen + 0.6, 3.1);
@@ -709,7 +777,7 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
 
   } else if (style === 'cleats') {
     // =========================================================================
-    // 3. KORKI PIŁKARSKIE (Predator Tactical Football Cleats)
+    // 3. KORKI BOJOWE (Predator Tactical Cleats)
     // =========================================================================
     ctx.beginPath();
     ctx.moveTo(-3.4, -2.4);
@@ -718,40 +786,40 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.quadraticCurveTo(bootLen + 1.4, 2.0, bootLen + 0.8, 0.2);
     ctx.quadraticCurveTo(bootLen - 0.5, -1.0, bootLen - 2.8, -1.2);
     ctx.quadraticCurveTo(2.4, -1.6, 1.6, -2.6);
-    ctx.lineTo(-3.4, -2.4);
     ctx.closePath();
-    ctx.fillStyle = bootGrad;
+    ctx.fillStyle = bCol;
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.95;
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.fillRect(-3.8, 0.5, bootLen + 4.4, 2.0);
+    if (!isFrontLeg) {
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = bootOuterLW - 0.1;
     ctx.stroke();
 
-    // Żebra strefy uderzenia piłki na nosku (Rubber Strike Fins)
     ctx.strokeStyle = pal.accent;
-    ctx.lineWidth = 1.1;
+    ctx.lineWidth = 1.05;
     ctx.beginPath();
     ctx.moveTo(bootLen - 4.6, -0.8); ctx.lineTo(bootLen - 3.4, 0.4);
     ctx.moveTo(bootLen - 3.2, -0.4); ctx.lineTo(bootLen - 2.0, 0.8);
     ctx.moveTo(bootLen - 1.8, 0.0); ctx.lineTo(bootLen - 0.6, 1.2);
     ctx.stroke();
 
-    // Dynamiczny błysk boczny (Speed Flash)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.strokeStyle = bootRim;
     ctx.lineWidth = 0.9;
     ctx.beginPath();
-    ctx.moveTo(-2.0, 1.2);
-    ctx.quadraticCurveTo(2.0, 0.2, bootLen - 3.0, 2.0);
+    ctx.moveTo(-2.0, 1.1);
+    ctx.quadraticCurveTo(2.0, 0.2, bootLen - 3.0, 1.9);
     ctx.stroke();
 
-    // Cienka płyta podeszwy (Soleplate)
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(-4.0, 2.4, bootLen + 4.6, 0.9);
+    ctx.fillStyle = _SHOE_OUTLINE;
+    ctx.fillRect(-4.0, 2.4, bootLen + 4.6, 0.95);
 
-    // Ostre kołki / korki do gry w piłkę (Cleat Studs)
     ctx.fillStyle = '#71717a';
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.6;
-
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.65;
     const drawStud = (sx) => {
       ctx.beginPath();
       ctx.moveTo(sx - 0.5, 3.2);
@@ -762,7 +830,6 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
       ctx.fill();
       ctx.stroke();
     };
-
     drawStud(-3.2);
     drawStud(-1.4);
     drawStud(bootLen - 4.2);
@@ -770,7 +837,7 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
 
   } else if (style === 'hitops') {
     // =========================================================================
-    // 4. WYSOKIE TRAMPKI HI-TOP (Chuck Taylor / Retro Action Hi-Tops)
+    // 4. WYSOKIE TRAMPKI HI-TOP
     // =========================================================================
     ctx.beginPath();
     ctx.moveTo(-3.6, -3.2);
@@ -779,15 +846,19 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.quadraticCurveTo(bootLen + 1.1, 2.1, bootLen + 0.7, 0.4);
     ctx.quadraticCurveTo(bootLen + 0.1, -1.0, bootLen - 2.5, -1.2);
     ctx.quadraticCurveTo(3.0, -1.6, 2.0, -3.2);
-    ctx.lineTo(-3.6, -3.2);
     ctx.closePath();
-    ctx.fillStyle = bootGrad;
+    ctx.fillStyle = bCol;
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.95;
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.fillRect(-4.2, 0.3, bootLen + 4.6, 2.1);
+    if (!isFrontLeg) {
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = bootOuterLW - 0.1;
     ctx.stroke();
 
-    // Gumowy biały nosek z przodu (Rubber Toe Cap)
     ctx.fillStyle = '#e4e4e7';
     ctx.beginPath();
     ctx.moveTo(bootLen - 3.0, -0.8);
@@ -796,11 +867,10 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.lineTo(bootLen - 3.0, 2.4);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.85;
     ctx.stroke();
 
-    // Sznurowanie w białych oczkach
     if (isFrontLeg) {
       ctx.strokeStyle = '#e4e4e7';
       ctx.lineWidth = 0.8;
@@ -812,18 +882,16 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
       ctx.stroke();
     }
 
-    // Gruba wulkanizowana biała podeszwa z paskiem
     ctx.fillStyle = '#e4e4e7';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(-4.4, 2.3, bootLen + 5.2, 2.1, 0.5);
     else ctx.rect(-4.4, 2.3, bootLen + 5.2, 2.1);
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.85;
     ctx.stroke();
 
-    // Pasek pinstripe
-    ctx.strokeStyle = '#18181b';
+    ctx.strokeStyle = '#181e26';
     ctx.lineWidth = 0.65;
     ctx.beginPath();
     ctx.moveTo(-4.2, 3.2);
@@ -832,64 +900,77 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
 
   } else {
     // =========================================================================
-    // 5. WYSOKIE GLANY Z KLAMRAMI (High Biker / Combat Jump Boots)
+    // 5. WYSOKIE GLANY Z KLAMRAMI (High Combat Jump Boots)
     // =========================================================================
     ctx.beginPath();
     ctx.moveTo(-3.8, -3.8);
-    ctx.quadraticCurveTo(-4.5, -1.2, -4.5, 2.5);
-    ctx.lineTo(bootLen - 0.4, 2.5);
-    ctx.quadraticCurveTo(bootLen + 1.2, 2.2, bootLen + 0.8, 0.2);
-    ctx.quadraticCurveTo(bootLen + 0.2, -1.4, bootLen - 2.6, -1.6);
-    ctx.quadraticCurveTo(3.2, -1.9, 2.2, -3.8);
-    ctx.lineTo(-3.8, -3.8);
+    ctx.lineTo(-4.5, -0.6);
+    ctx.lineTo(-4.5, 2.45);
+    ctx.lineTo(bootLen + 0.5, 2.45);
+    ctx.lineTo(bootLen + 0.85, 0.35);
+    ctx.lineTo(bootLen - 0.3, -1.2);
+    ctx.lineTo(bootLen - 2.7, -1.6);
+    ctx.lineTo(3.2, -2.0);
+    ctx.lineTo(2.2, -3.8);
     ctx.closePath();
-    ctx.fillStyle = bootGrad;
+    ctx.fillStyle = bCol;
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 1.05;
+    ctx.fillStyle = _SHOE_CEL;
+    ctx.fillRect(-4.4, 0.35, bootLen + 4.8, 2.1);
+    if (!isFrontLeg) {
+      ctx.fillStyle = _SHOE_BACK_DIM;
+      ctx.fill();
+    }
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = bootOuterLW;
     ctx.stroke();
 
-    // Stalowe okucie noska (Steel Toe Cap)
-    ctx.fillStyle = '#27272a';
+    // Stalowe okucie noska (Steel Toe Cap) + blik
+    ctx.fillStyle = '#262f3b';
     ctx.beginPath();
-    ctx.moveTo(bootLen - 2.8, -0.6);
-    ctx.quadraticCurveTo(bootLen + 0.3, -0.3, bootLen + 0.8, 0.2);
-    ctx.lineTo(bootLen + 0.5, 2.5);
-    ctx.lineTo(bootLen - 2.8, 2.5);
+    ctx.moveTo(bootLen - 2.9, -0.8);
+    ctx.lineTo(bootLen + 0.3, -0.35);
+    ctx.lineTo(bootLen + 0.85, 0.35);
+    ctx.lineTo(bootLen + 0.5, 2.45);
+    ctx.lineTo(bootLen - 2.9, 2.45);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = bootRim;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(bootLen - 2.4, -0.35);
+    ctx.lineTo(bootLen + 0.25, 0.15);
+    ctx.stroke();
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.8;
     ctx.stroke();
 
-    // Poprzeczny skórzany pas z metaliczną klamrą na podbiciu
-    ctx.fillStyle = '#09090b';
+    // Poprzeczny skorzany pas z metaliczna klamra na podbiciu
+    ctx.fillStyle = '#181e26';
     ctx.beginPath();
     ctx.moveTo(0.5, -1.4);
     ctx.lineTo(4.2, 1.8);
-    ctx.lineTo(3.2, 2.8);
+    ctx.lineTo(3.2, 2.75);
     ctx.lineTo(-0.5, -0.4);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.75;
     ctx.stroke();
 
-    // Srebrna klamra
-    ctx.fillStyle = '#a1a1aa';
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(1.4, 0.2, 2.2, 2.2, 0.4);
-    else ctx.rect(1.4, 0.2, 2.2, 2.2);
-    ctx.fill();
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(1.4, 0.2, 2.15, 2.15);
+    ctx.strokeStyle = _SHOE_OUTLINE;
+    ctx.lineWidth = 0.65;
+    ctx.strokeRect(1.4, 0.2, 2.15, 2.15);
 
-    // Gruba pancerna podeszwa platformowa z głębokim bieżnikiem
-    ctx.fillStyle = '#09090b';
+    // Gruba pancerna podeszwa platformowa z glebokim bieznikiem
+    ctx.fillStyle = '#262f3b';
+    ctx.fillRect(-4.6, 2.1, bootLen + 5.4, 0.65);
+    ctx.fillStyle = '#0c1117';
     ctx.beginPath();
-    ctx.moveTo(-4.6, 2.3);
-    ctx.lineTo(bootLen + 0.8, 2.3);
+    ctx.moveTo(-4.6, 2.6);
+    ctx.lineTo(bootLen + 0.8, 2.6);
     ctx.lineTo(bootLen + 0.5, 4.4);
     ctx.lineTo(2.2, 4.4);
     ctx.lineTo(1.8, 3.6);
@@ -899,16 +980,15 @@ function drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v,
     ctx.closePath();
     ctx.fill();
 
-    // Masywne nacięcia bieżnika
-    ctx.fillStyle = '#000000';
-    for (let lx = -4.2; lx <= -1.2; lx += 1.4) ctx.fillRect(lx, 4.1, 1.0, 0.9);
-    for (let lx = 2.4; lx <= bootLen - 0.6; lx += 1.5) ctx.fillRect(lx, 4.0, 1.0, 0.9);
+    ctx.fillStyle = '#05080c';
+    for (let lx = -4.2; lx <= -1.2; lx += 1.4) ctx.fillRect(lx, 4.1, 1.0, 0.8);
+    for (let lx = 2.4; lx <= bootLen - 0.6; lx += 1.5) ctx.fillRect(lx, 4.0, 1.0, 0.8);
   }
 }
 
 /**
- * Renderuje stopę obuwia w układzie współrzędnych stopy (foot frame: ik.footX, ik.footY, effAnkle, facing)
- * z opcjonalnym zginaniem palców / przegubu śródstopia (flexAngle > 0).
+ * Renderuje stope obuwia w ukladzie wspolrzednych stopy (foot frame: ik.footX, ik.footY, effAnkle, facing)
+ * z opcjonalnym zginaniem palcow / przegubu srodstopia (flexAngle > 0).
  */
 export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isFrontLeg = true, muscle = 1.0, isSculpted = false, v = {}, flexAngle = 0) {
   const sizeScale = isSculpted ? muscle * 0.95 : muscle;
@@ -916,23 +996,17 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
   const pal = getShoesPalette(color || v.shoesColor || '#18181b');
   const bCol = color || v.shoesColor || '#18181b';
 
-  const bootGrad = isFrontLeg
-    ? getCachedShoeGrad(ctx, 2, -4.5, -4.2, bootLen, 3.4, 0.45, pal.light, bCol, pal.dark)
-    : getCachedShoeGrad(ctx, 3, -4.5, -4.2, bootLen, 3.4, -1, pal.base, pal.dark, null);
-
   const flex = (typeof flexAngle === 'number' && flexAngle > 0.03)
     ? Math.min(1.15, flexAngle)
     : 0;
 
   if (flex > 0) {
     // Przegub srodstopia (metatarsal pivot) na linii styku podeszwy z podlozem:
-    // obsluguje czyste zgiecie az do ~65 deg (1.15 rad): tylna czesc buta unosi piete
-    // razem z lydka, a przednia (palce + przednia podeszwa) zgina sie o -flex i lezy plasko na ziemi.
+    // zachowana dokladna geometria osadzenia podeszwy przy zgieciu palcow
     const hingeX = 3.6 * sizeScale;
     const solePivotY = 4.1;
-    const soleCol = (style === 'sneakers' || style === 'hitops') ? '#e4e4e7' : '#09090b';
+    const soleCol = (style === 'sneakers' || style === 'hitops') ? '#e4e4e7' : '#0c1117';
 
-    // 1. Tylna czesc buta (pieta, cholewka, srodstopie - faza przy przegubie eliminuje wystawanie podeszwy pod grunt)
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(-8.0, -8.0);
@@ -942,10 +1016,9 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.lineTo(-8.0, solePivotY + 2.2);
     ctx.closePath();
     ctx.clip();
-    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
+    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bCol);
     ctx.restore();
 
-    // 1b. Zaokraglony lacznik przegubu srodstopia (bez szpary i rozrywania przy zgieciu 45-63 deg)
     ctx.fillStyle = isFrontLeg ? bCol : pal.dark;
     ctx.beginPath();
     ctx.arc(hingeX - 0.15, 1.35, 2.15, 0, Math.PI * 2);
@@ -955,7 +1028,6 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.arc(hingeX - 0.05, solePivotY - 0.9, 1.15, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Przednia czesc buta (palce / toe box + przednia podeszwa obracane w przegubie srodstopia)
     const upperTuck = Math.min(0.85, flex * 0.65);
     ctx.save();
     ctx.translate(hingeX, solePivotY);
@@ -969,10 +1041,9 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.lineTo(hingeX - 0.2, solePivotY - 1.5);
     ctx.closePath();
     ctx.clip();
-    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
+    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bCol);
     ctx.restore();
 
-    // 3. Wyrazne zalamanie skory / materialu na podbiciu (toe-break crease)
     if (flex > 0.06) {
       const foldAlpha = Math.min(1.0, (flex - 0.06) / 0.24);
       const lutIdx = Math.max(0, Math.min(16, Math.round(foldAlpha * 16)));
@@ -993,12 +1064,10 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
       ctx.stroke();
     }
   } else {
-    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bootGrad);
+    drawFootwearShape(ctx, style, color, isFrontLeg, muscle, isSculpted, v, bootLen, pal, bCol, bCol);
   }
 
-  // =========================================================================
   // DYSZA BUTA ODRZUTOWEGO (ROCKET BOOTS DLA KLASY STRIKER)
-  // =========================================================================
   if (v && v.hasRocketBoots === true) {
     const bootSkin = v.bootsSkin;
     const isHermes = (bootSkin === 'hermes_boots' || bootSkin === 'ronin_boots');
@@ -1006,19 +1075,17 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
       ? '#ff5c18'
       : (isHermes ? '#eab308' : (v.jetpackColor || '#00e5ff'));
     ctx.save();
-    // Metalowa obudowa dyszy na pięcie (obsydian + akcent dla legendarnych butow)
-    ctx.fillStyle = isHermes ? '#1b2230' : '#27272a';
+    ctx.fillStyle = isHermes ? '#1b2230' : '#262f3b';
     ctx.strokeStyle = bootSkin === 'ronin_boots'
       ? '#ff8a00'
-      : (isHermes ? '#f5c451' : '#09090b');
-    ctx.lineWidth = 0.8;
+      : (isHermes ? '#f5c451' : _SHOE_OUTLINE);
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.rect(-5.8, -0.4, 1.8, 2.6);
     ctx.fill();
     ctx.stroke();
 
-    // Wewnętrzny stożek wylotowy
-    ctx.fillStyle = '#18181b';
+    ctx.fillStyle = '#181e26';
     ctx.beginPath();
     ctx.moveTo(-5.8, -0.2);
     ctx.lineTo(-7.2, -0.7);
@@ -1026,30 +1093,28 @@ export function drawFootwear(ctx, style = 'combat_boots', color = '#18181b', isF
     ctx.lineTo(-5.8, 2.0);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#09090b';
+    ctx.strokeStyle = _SHOE_OUTLINE;
     ctx.stroke();
 
-    // Świecący rdzeń plazmowy
     ctx.fillStyle = thrusterColor;
     ctx.fillRect(-7.0, 0.2, 1.0, 1.4);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-6.8, 0.4, 0.6, 1.0);
 
-    // Dynamiczny płomień odrzutowy przy zrywie / ładowaniu Rocket Boots
     const isThrusting = !!(v.bootsDashing || v.bootsCharging);
     if (isThrusting) {
       const flamePal = getJetpackFlamePalette(thrusterColor);
       const isDash = !!v.bootsDashing;
-      const plumeLen = isDash ? 15.0 : (v.bootsCharging ? 8.0 : 11.0);
+      _bootPlumeOpts.length = isDash ? 15.0 : (v.bootsCharging ? 8.0 : 11.0);
       drawJetpackThrustPlume(
         ctx,
         -7.2,
         0.9,
         2.8,
-        Math.PI, // Kąt w tył za piętę buta
+        Math.PI,
         isDash ? 1.2 : 1.0,
         flamePal,
-        { length: plumeLen }
+        _bootPlumeOpts
       );
     }
     ctx.restore();
