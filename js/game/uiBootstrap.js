@@ -132,16 +132,21 @@ export function bootstrapGameUI({ GAME_STATE, setGameState, selectPlayerClass, s
     getMatchInfo: () => {
       const arena = getActiveArena();
       const arenaName = (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER') ? 'Prefabrykator Orbitalny' :
+                        (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_CANYON_DAM') ? 'Zapora Kanionu' :
                         (activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3') ? 'Tajemnicza Dżungla' :
                         (arena?.name || 'Toksyczna Rafineria');
       let goalText = '';
       if (deathmatchState && deathmatchState.active) {
-        const cond = deathmatchState.winCondition || 'BOTH';
-        const frags = deathmatchState.fragLimit || 25;
-        const mins = Math.round((deathmatchState.matchDuration || 300) / 60);
-        if (cond === 'FRAGS') goalText = `   CEL: ${frags} FRAGOW`;
-        else if (cond === 'TIME') goalText = `   CZAS: ${mins} MIN`;
-        else goalText = `   CEL: ${frags} FRAGOW / ${mins} MIN`;
+        if (deathmatchState.mode === 'CTF') {
+          goalText = '   CEL: 10 PRZEJEC // CTF 5v5';
+        } else {
+          const cond = deathmatchState.winCondition || 'BOTH';
+          const frags = deathmatchState.fragLimit || 25;
+          const mins = Math.round((deathmatchState.matchDuration || 300) / 60);
+          if (cond === 'FRAGS') goalText = `   CEL: ${frags} FRAGOW`;
+          else if (cond === 'TIME') goalText = `   CZAS: ${mins} MIN`;
+          else goalText = `   CEL: ${frags} FRAGOW / ${mins} MIN`;
+        }
       }
       const roomText = (wsState && wsState.connected && wsState.roomId)
         ? `   POKÓJ: ${String(wsState.roomId).toUpperCase()} [${wsState.playersCount || 1}/${wsState.maxPlayers || 6}]`

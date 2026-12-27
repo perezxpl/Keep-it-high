@@ -469,7 +469,7 @@ export function resetArena() {
     customObstacles.length = 0;
     obstacles.length = 0;
     GROUND_BARRICADES.length = 0;
-  } else if (activeArenaId === 'ARENA_6' || activeArenaId === 'arena-6' || activeArenaId === 'ARENA_6_CANYON_DAM') {
+  } else if (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_CANYON_DAM') {
     const curArena = getActiveArena();
     ARENA_PLATFORMS.length = 0;
     if (typeof curArena?.reset === 'function') {
@@ -516,7 +516,7 @@ export function resetArena() {
     ? (curArenaReset?.mainDeckY ?? 2100)
     : ((activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER')
       ? (curArenaReset?.mainDeckY ?? 1200)
-      : ((activeArenaId === 'ARENA_6' || activeArenaId === 'arena-6' || activeArenaId === 'ARENA_6_CANYON_DAM')
+      : ((activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_CANYON_DAM')
         ? (curArenaReset?.mainDeckY ?? 1232)
         : ((activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3') ? 1200 : 1350)));
   const botsListReset = (typeof getActiveBots === 'function')
@@ -570,8 +570,8 @@ export function switchArena(arenaId, playerObj, botObj) {
     activeArenaId = 'ARENA_1';
   } else if (currentArena.id === 'arena-5' || currentArena.id === 'ARENA_5') {
     activeArenaId = 'ARENA_5';
-  } else if (currentArena.id === 'arena-6' || currentArena.id === 'ARENA_6') {
-    activeArenaId = 'ARENA_6';
+  } else if (currentArena.id === 'arena-4' || currentArena.id === 'ARENA_4') {
+    activeArenaId = 'ARENA_4';
   } else if (currentArena.id === 'arena-3') {
     activeArenaId = 'ARENA_3';
   } else {
@@ -614,7 +614,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     currentArena.platforms.some(p => p && p.isClosedPolygon)
   );
   if (currentArena && Array.isArray(currentArena.platforms)) {
-    if (activeArenaId === 'ARENA_5' || activeArenaId === 'ARENA_1' || activeArenaId === 'ARENA_6' || (hasClosedPolyPlatforms && activeArenaId !== 'ARENA_2')) {
+    if (activeArenaId === 'ARENA_5' || activeArenaId === 'ARENA_1' || activeArenaId === 'ARENA_4' || (hasClosedPolyPlatforms && activeArenaId !== 'ARENA_2')) {
       ARENA_PLATFORMS.push(...currentArena.platforms);
     } else {
       const rawPlats = (activeArenaId === 'ARENA_2' && arenaSnapshot?.arena2Platforms)
@@ -735,7 +735,7 @@ export function switchArena(arenaId, playerObj, botObj) {
     balanceBotClasses(playerObj, activeBots, isCtf5 ? 'CTF' : 'FFA');
     groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, floorY, isLocalClientPlayer, !isCtf5);
     if (playerObj) restorePlayerArmoryLoadout(playerObj);
-  } else if (activeArenaId === 'ARENA_6') {
+  } else if (activeArenaId === 'ARENA_4') {
     resetDeathmatchState();
     GROUND_BARRICADES.length = 0;
     arenaScore.cyan = 0;
@@ -750,11 +750,11 @@ export function switchArena(arenaId, playerObj, botObj) {
     }
     refreshActivePolygonCache(currentArena);
 
-    const deckY6 = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : 1232;
+    const deckY4 = (currentArena && typeof currentArena.mainDeckY === 'number') ? currentArena.mainDeckY : 1232;
     initDeathmatch(playerObj, activeBots, rPlayer);
-    const isFFA6 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (deathmatchState && deathmatchState.mode === 'FFA');
-    balanceBotClasses(playerObj, activeBots, isFFA6 ? 'FFA' : (deathmatchState?.mode || 'TDM'));
-    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, deckY6, isLocalClientPlayer, isFFA6);
+    const isFFA4 = (typeof isDeathmatchFFA === 'function' ? isDeathmatchFFA() : false) || (deathmatchState && deathmatchState.mode === 'FFA');
+    balanceBotClasses(playerObj, activeBots, isFFA4 ? 'FFA' : (deathmatchState?.mode || 'TDM'));
+    groundMatchCombatants(currentArena, playerObj, activeBots, ARENA_PLATFORMS, customObstacles, deckY4, isLocalClientPlayer, isFFA4);
     if (playerObj) restorePlayerArmoryLoadout(playerObj);
   } else if (activeArenaId === 'ARENA_3') {
     resetDeathmatchState();

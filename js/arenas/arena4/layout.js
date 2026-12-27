@@ -1,29 +1,29 @@
 // =========================================================================
-// ARENAS/ARENA6/LAYOUT.JS - SEKTOR 06: ZAPORA KANIONU (4000x1714 PX)
+// ARENAS/ARENA4/LAYOUT.JS - SEKTOR 04: ZAPORA KANIONU (4000x1714 PX)
 // Symetryczna arena 2D zaprojektowana pod CTF 5v5, TDM i FFA.
 // Czysty modul lisciowy (0 importow). ZERO EMOJIS.
 // =========================================================================
 
-export const ARENA_6_WORLD_W = 4000;
-export const ARENA_6_WORLD_H = 1714; // Dokladna proporcja 2986:1280 obrazu arena6_canyon_ctf.webp
+export const ARENA_4_WORLD_W = 4000;
+export const ARENA_4_WORLD_H = 1714; // Dokladna proporcja 2986:1280 obrazu arena4_canyon_ctf.webp
 
-export const ARENA_6_CTF_BASES = Object.freeze({
+export const ARENA_4_CTF_BASES = Object.freeze({
   blue: Object.freeze({ x: 480, y: 975 }),
   red: Object.freeze({ x: 3520, y: 975 })
 });
 
-export const ARENA_6_CONFIG = {
-  id: 'arena-6',
-  alias: 'ARENA_6_CANYON_DAM',
+export const ARENA_4_CONFIG = {
+  id: 'arena-4',
+  alias: 'ARENA_4_CANYON_DAM',
   name: 'Zapora Kanionu',
-  subtitle: 'Sektor 06 // Zapora Kanionu CTF 5v5',
-  width: ARENA_6_WORLD_W,
-  height: ARENA_6_WORLD_H,
-  bounds: { minX: 0, maxX: ARENA_6_WORLD_W, minY: 0, maxY: ARENA_6_WORLD_H },
+  subtitle: 'Sektor 04 // Zapora Kanionu CTF 5v5',
+  width: ARENA_4_WORLD_W,
+  height: ARENA_4_WORLD_H,
+  bounds: { minX: 0, maxX: ARENA_4_WORLD_W, minY: 0, maxY: ARENA_4_WORLD_H },
   mainDeckY: 1232,
   hazardZoneY: 1625,
   abyssDeathY: 1670,
-  ctfBases: ARENA_6_CTF_BASES,
+  ctfBases: ARENA_4_CTF_BASES,
   // 10 symetrycznych punktow spawnu (5 Niebieskich w lewym bunkrze + 5 Czerwonych w prawym)
   // Konwencja Y = surfaceY - 72
   spawns: [
@@ -43,18 +43,18 @@ export const ARENA_6_CONFIG = {
 };
 
 /**
- * Symetryczne platformy kolizyjne dopasowane 1:1 do malarskiego tla assets/arena6_canyon_ctf.webp.
+ * Symetryczne platformy kolizyjne dopasowane 1:1 do malarskiego tla assets/arena4_canyon_ctf.webp.
  * Niewidoczne w renderze standardowym (cala grafika z .webp), w pelni wspierane przez
  * fizyke postaci, pociski, flagi CTF oraz automatyczny navgraph botow 5v5.
  */
-export const ARENA_6_PLATFORMS = [
+export const ARENA_4_PLATFORMS = [
   // === SCIANY KRAWEDZIOWE KANIONU ===
   {
-    id: 'a6_wall_left',
+    id: 'a4_wall_left',
     x: 0,
     y: 0,
     w: 110,
-    h: ARENA_6_WORLD_H,
+    h: ARENA_4_WORLD_H,
     solid: true,
     isWall: true,
     isPlatform: false,
@@ -62,11 +62,11 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_wall_right',
+    id: 'a4_wall_right',
     x: 3890,
     y: 0,
     w: 110,
-    h: ARENA_6_WORLD_H,
+    h: ARENA_4_WORLD_H,
     solid: true,
     isWall: true,
     isPlatform: false,
@@ -76,7 +76,7 @@ export const ARENA_6_PLATFORMS = [
 
   // === LEWY BUNKIER (BAZA NIEBIESKICH / CYAN) ===
   {
-    id: 'a6_bunker_left_roof',
+    id: 'a4_bunker_left_roof',
     x: 110,
     y: 375,
     w: 460,
@@ -87,7 +87,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_bunker_left_roof_lip',
+    id: 'a4_bunker_left_roof_lip',
     x: 570,
     y: 445,
     w: 155,
@@ -98,7 +98,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_bunker_left_floor3',
+    id: 'a4_bunker_left_floor3',
     x: 110,
     y: 708,
     w: 785,
@@ -109,7 +109,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_bunker_left_floor2',
+    id: 'a4_bunker_left_floor2',
     x: 110,
     y: 975,
     w: 885,
@@ -120,7 +120,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_bunker_left_floor1',
+    id: 'a4_bunker_left_floor1',
     x: 110,
     y: 1232,
     w: 680,
@@ -131,7 +131,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_bunker_left_tunnel_grate',
+    id: 'a4_bunker_left_tunnel_grate',
     x: 790,
     y: 1236,
     w: 165,
@@ -142,7 +142,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_rock_ledge_left',
+    id: 'a4_rock_ledge_left',
     x: 955,
     y: 1254,
     w: 730,
@@ -153,7 +153,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_lower_dock_left',
+    id: 'a4_lower_dock_left',
     x: 1685,
     y: 1272,
     w: 230,
@@ -164,7 +164,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_cliff_lower_left',
+    id: 'a4_cliff_lower_left',
     x: 0,
     y: 1274,
     w: 790,
@@ -176,7 +176,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_tunnel_left_floor',
+    id: 'a4_tunnel_left_floor',
     x: 790,
     y: 1572,
     w: 875,
@@ -189,7 +189,7 @@ export const ARENA_6_PLATFORMS = [
 
   // === PRAWY BUNKIER (BAZA CZERWONYCH / ORANGE - LUSTRZANE ODBICIE) ===
   {
-    id: 'a6_bunker_right_roof',
+    id: 'a4_bunker_right_roof',
     x: 3430,
     y: 375,
     w: 460,
@@ -200,7 +200,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_bunker_right_roof_lip',
+    id: 'a4_bunker_right_roof_lip',
     x: 3275,
     y: 445,
     w: 155,
@@ -211,7 +211,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_bunker_right_floor3',
+    id: 'a4_bunker_right_floor3',
     x: 3105,
     y: 708,
     w: 785,
@@ -222,7 +222,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_bunker_right_floor2',
+    id: 'a4_bunker_right_floor2',
     x: 3005,
     y: 975,
     w: 885,
@@ -233,7 +233,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_bunker_right_floor1',
+    id: 'a4_bunker_right_floor1',
     x: 3210,
     y: 1232,
     w: 680,
@@ -244,7 +244,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_bunker_right_tunnel_grate',
+    id: 'a4_bunker_right_tunnel_grate',
     x: 3045,
     y: 1236,
     w: 165,
@@ -255,7 +255,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_rock_ledge_right',
+    id: 'a4_rock_ledge_right',
     x: 2315,
     y: 1254,
     w: 730,
@@ -266,7 +266,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_lower_dock_right',
+    id: 'a4_lower_dock_right',
     x: 2085,
     y: 1272,
     w: 230,
@@ -277,7 +277,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_cliff_lower_right',
+    id: 'a4_cliff_lower_right',
     x: 3210,
     y: 1274,
     w: 790,
@@ -289,7 +289,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: true
   },
   {
-    id: 'a6_tunnel_right_floor',
+    id: 'a4_tunnel_right_floor',
     x: 2335,
     y: 1572,
     w: 875,
@@ -302,7 +302,7 @@ export const ARENA_6_PLATFORMS = [
 
   // === CENTRUM: 3 TRASY CTF (GORNY MOST, KLADKI + RAMPA, DOLNY MOSTEK) ===
   {
-    id: 'a6_bridge_top_left',
+    id: 'a4_bridge_top_left',
     x: 1040,
     y: 682,
     w: 825,
@@ -313,7 +313,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_bridge_top_right',
+    id: 'a4_bridge_top_right',
     x: 2135,
     y: 682,
     w: 825,
@@ -324,7 +324,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_catwalk_mid_left',
+    id: 'a4_catwalk_mid_left',
     x: 1390,
     y: 1016,
     w: 435,
@@ -335,7 +335,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_catwalk_mid_right',
+    id: 'a4_catwalk_mid_right',
     x: 2175,
     y: 1016,
     w: 435,
@@ -346,7 +346,7 @@ export const ARENA_6_PLATFORMS = [
     blocksBullets: false
   },
   {
-    id: 'a6_ramp_mid_center',
+    id: 'a4_ramp_mid_center',
     x: 1915,
     y: 1018,
     w: 300,
@@ -361,7 +361,7 @@ export const ARENA_6_PLATFORMS = [
     ]
   },
   {
-    id: 'a6_bridge_bottom_center',
+    id: 'a4_bridge_bottom_center',
     x: 1665,
     y: 1556,
     w: 670,

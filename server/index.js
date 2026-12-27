@@ -91,12 +91,14 @@ function normalizeServerArenaId(rawId) {
     return 'ARENA_5';
   }
   if (
+    cleaned === '4' || cleaned === 'arena4' || cleaned === 'arena4canyondam' ||
     cleaned === '6' || cleaned === 'arena6' || cleaned === 'arena6canyondam' ||
     cleaned === 'canyondam' || cleaned === 'canyon' || cleaned === 'zaporakanionu' ||
-    cleaned === 'zapora' || cleaned === 'kanion' || cleaned === 'sektor6' ||
-    cleaned === 'sektor06' || cleaned === 'sector6' || cleaned === 'sector06'
+    cleaned === 'zapora' || cleaned === 'kanion' || cleaned === 'sektor4' ||
+    cleaned === 'sektor04' || cleaned === 'sector4' || cleaned === 'sector04' ||
+    cleaned === 'sektor6' || cleaned === 'sektor06' || cleaned === 'sector6' || cleaned === 'sector06'
   ) {
-    return 'ARENA_6';
+    return 'ARENA_4';
   }
   return 'ARENA_2';
 }
@@ -334,7 +336,7 @@ class GameRoom {
   }
 }
 
-function findOpenRoomForMatchmake(gameMode, preferredArena) {
+function findOpenRoomForMatchmake(gameMode, preferredArena, strictArena = false) {
   let bestRoom = null;
   let bestScore = -Infinity;
   const now = Date.now();
@@ -342,6 +344,7 @@ function findOpenRoomForMatchmake(gameMode, preferredArena) {
     // TWARDA IZOLACJA: pokoje prywatne NIGDY nie trafiaja do Szybkiego meczu
     if (r.visibility !== 'open' || r.isFull || r.status === 'CLOSED') continue;
     if (r.gameMode !== gameMode) continue;
+    if (strictArena && normalizeServerArenaId(r.arenaId) !== preferredArena) continue;
     // Pomijamy martwe/zamrozone pokoje inProgress, w ktorych host nie wysyla stanu gry
     if (r.inProgress) {
       const hostSilentSinceCreate = (r.lastHostStateAt === 0 && (now - r.created) > 8000);
@@ -600,9 +603,11 @@ wss.on('connection', (ws, req) => {
 
   function drainSearchingQueueIntoRoom(room) {
     if (!room || room.visibility !== 'open' || room.isFull || room.status === 'CLOSED') return;
+    const roomArena = normalizeServerArenaId(room.arenaId);
     for (const [qId, qEntry] of Array.from(searchingQueue.entries())) {
       if (room.isFull) break;
       if (qEntry.gameMode !== room.gameMode) continue;
+      if (qEntry.strictArena && qEntry.preferredArena !== roomArena) continue;
       if (!qEntry.ws || qEntry.ws.readyState !== WebSocket.OPEN) {
         searchingQueue.delete(qId);
         continue;
@@ -823,8 +828,9 @@ wss.on('connection', (ws, req) => {
           }
         }
 
-        // Szukaj wylacznie wsrod otwartych pokojow (visibility === 'open') pasujacych do trybu
-        let room = findOpenRoomForMatchmake(gameMode, preferredArena);
+        // Szukaj wylacznie wsrod otwartych pokojow (visibility === 'open') pasujacych do trybu (i mapy przy wyborze konkretnej areny)
+        const strictArena = !!msg.strictArena;
+        let room = findOpenRoomForMatchmake(gameMode, preferredArena, strictArena);
 
         if (room) {
           joinPlayerIntoRoom(ws, socketId, connState, room, playerInfo);
@@ -833,19 +839,20 @@ wss.on('connection', (ws, req) => {
 
         // Tryb 4-5s okna szukania w SZYBKIM MECZU (searchOnly: true)
         if (msg.searchOnly) {
-          // Jesli w kolejce czeka juz inny gracz w tym samym trybie -> lacz ich od razu w otwartym pokoju
+          // Jesli w kolejce czeka juz inny gracz w tym samym trybie (i zgodnej mapie) -> lacz ich od razu w otwartym pokoju
           let waitingPeer = null;
           for (const [qId, qEntry] of searchingQueue.entries()) {
-            if (qEntry.gameMode === gameMode && qEntry.ws && qEntry.ws.readyState === WebSocket.OPEN) {
-              waitingPeer = qEntry;
-              searchingQueue.delete(qId);
-              break;
-            }
+            if (qEntry.gameMode !== gameMode || !qEntry.ws || qEntry.ws.readyState !== WebSocket.OPEN) continue;
+            if ((strictArena || qEntry.strictArena) && qEntry.preferredArena !== preferredArena) continue;
+            waitingPeer = qEntry;
+            searchingQueue.delete(qId);
+            break;
           }
 
           if (waitingPeer) {
             const code = generateUniqueRoomCode();
-            room = new GameRoom(code, waitingPeer.preferredArena || preferredArena, wireMode, {
+            const matchedArena = strictArena ? preferredArena : (waitingPeer.preferredArena || preferredArena);
+            room = new GameRoom(code, matchedArena, wireMode, {
               gameMode,
               visibility: 'open',
               botFillEnabled: true,
@@ -866,6 +873,7 @@ wss.on('connection', (ws, req) => {
             gameMode,
             mode: wireMode,
             preferredArena,
+            strictArena,
             ...playerInfo,
             enqueuedAt: Date.now()
           });

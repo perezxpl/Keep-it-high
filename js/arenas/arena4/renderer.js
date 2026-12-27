@@ -1,13 +1,13 @@
 // =========================================================================
-// ARENAS/ARENA6/RENDERER.JS - RENDERER TLA WEBP I MGIELEK WODOSPADU (60 FPS)
+// ARENAS/ARENA4/RENDERER.JS - RENDERER TLA WEBP I MGIELEK WODOSPADU (60 FPS)
 // ZERO shadowBlur, ZERO clip(), ZERO alokacji w draw(), ZERO gradientow per-frame.
 // =========================================================================
 
-import { ARENA_6_WORLD_W, ARENA_6_WORLD_H } from './layout.js';
-import { arena6State } from './state.js';
+import { ARENA_4_WORLD_W, ARENA_4_WORLD_H } from './layout.js';
+import { arena4State } from './state.js';
 import { getCanvasLogicalWidth, getCanvasLogicalHeight } from '../../camera.js';
 
-const BG_IMAGE_URL = 'assets/arena6_canyon_ctf.webp';
+const BG_IMAGE_URL = 'assets/arena4_canyon_ctf.webp';
 
 let _bgImg = null;
 let _bgLoadInit = false;
@@ -46,7 +46,7 @@ function bakeMobileBackdrop() {
   return _bgMobileCanvas;
 }
 
-export function preloadArena6Backdrop() {
+export function preloadArena4Backdrop() {
   if (_bgLoadInit || typeof Image === 'undefined') return;
   _bgLoadInit = true;
   const img = new Image();
@@ -61,12 +61,12 @@ export function preloadArena6Backdrop() {
 }
 
 /**
- * Rysuje malarskie tlo Areny 6 w przestrzeni swiata (skala 1:1 do 4000x1714)
+ * Rysuje malarskie tlo Areny 4 w przestrzeni swiata (skala 1:1 do 4000x1714)
  * wywolywane w renderArenaBackground przed transformacja kamery.
  */
-export function drawArena6Background(ctx, camera) {
+export function drawArena4Background(ctx, camera) {
   if (!ctx) return;
-  preloadArena6Backdrop();
+  preloadArena4Backdrop();
 
   const W = getCanvasLogicalWidth();
   const H = getCanvasLogicalHeight();
@@ -84,8 +84,8 @@ export function drawArena6Background(ctx, camera) {
     const sh = src.naturalHeight || src.height;
     const dx = -camX * zoom;
     const dy = -camY * zoom;
-    const dw = ARENA_6_WORLD_W * zoom;
-    const dh = ARENA_6_WORLD_H * zoom;
+    const dw = ARENA_4_WORLD_W * zoom;
+    const dh = ARENA_4_WORLD_H * zoom;
     ctx.drawImage(src, 0, 0, sw, sh, dx, dy, dw, dh);
   }
   ctx.restore();
@@ -95,7 +95,7 @@ export function drawArena6Background(ctx, camera) {
  * Rysuje lekkie animowane mgielki wodospadu i subtelne akcenty baz w przestrzeni swiata.
  * ZERO shadowBlur, ZERO clip(), ZERO alokacji.
  */
-export function drawArena6Foreground(ctx, camera) {
+export function drawArena4Foreground(ctx, camera) {
   if (!ctx) return;
   const camX = (camera && typeof camera.x === 'number') ? camera.x : 0;
   const camY = (camera && typeof camera.y === 'number') ? camera.y : 0;
@@ -109,8 +109,8 @@ export function drawArena6Foreground(ctx, camera) {
   const maxY = camY + viewH + 120;
 
   ctx.save();
-  const t = arena6State.animTime;
-  const pool = arena6State.mistPool;
+  const t = arena4State.animTime;
+  const pool = arena4State.mistPool;
 
   // 1. Lekkie, polprzezroczyste obloczki mgly znad wodospadu i przepasci
   ctx.fillStyle = '#d8e8ee';

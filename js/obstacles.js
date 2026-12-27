@@ -52,9 +52,9 @@ export function drawObstacles(ctx, groundY) {
   const viewRight = (camera && typeof camera.x === 'number') ? camera.x + viewW + 100 : 5000;
 
   const isA1 = (curArenaObj?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-  const isA6 = (curArenaObj?.id === 'arena-6' || activeArenaId === 'ARENA_6' || activeArenaId === 'arena-6' || activeArenaId === 'ARENA_6_CANYON_DAM');
+  const isA4 = (curArenaObj?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_CANYON_DAM');
 
-  if (!isA1 && !isA6) {
+  if (!isA1 && !isA4) {
     for (const bar of GROUND_BARRICADES) {
       if (!bar) continue;
       const barW = bar.w || bar.size || 60;
@@ -79,8 +79,8 @@ export function drawObstacles(ctx, groundY) {
       // W Arenie 2 (Święta Dżungla) cała autorska architektura, świątynia i mosty rysowane są w drawArena2Foreground
       continue;
     }
-    if (isA1 || isA6) {
-      // W Arenie 1 (Gory Alleluja) i Arenie 6 (Zapora Kanionu) wizualizacja pochodzi z dedykowanych modulow / tla .webp
+    if (isA1 || isA4) {
+      // W Arenie 1 (Gory Alleluja) i Arenie 4 (Zapora Kanionu) wizualizacja pochodzi z dedykowanych modulow / tla .webp
       continue;
     }
     if (plat.type === 'catwalk') {

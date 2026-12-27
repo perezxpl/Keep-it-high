@@ -199,8 +199,8 @@ export function normalizeSpawnArenaKeyBase(activeArena) {
   if (s.includes('ARENA_1') || s === 'ARENA-1' || s.includes('HALLELUJAH') || s.includes('ALLELUJA')) return 'ARENA_1';
   if (s.includes('ARENA_2') || s === 'ARENA-2' || s.includes('SECTOR_X') || s.includes('PANDORA')) return 'ARENA_2';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s.includes('JUNGLE') || s.includes('FOUNDRY')) return 'ARENA_3';
+  if (s.includes('ARENA_4') || s === 'ARENA-4' || s.includes('ARENA_6') || s === 'ARENA-6' || s.includes('CANYON') || s.includes('ZAPORA')) return 'ARENA_4';
   if (s.includes('ARENA_5') || s === 'ARENA-5' || s.includes('PREFAB') || s.includes('TOWER')) return 'ARENA_5';
-  if (s.includes('ARENA_6') || s === 'ARENA-6' || s.includes('CANYON') || s.includes('ZAPORA')) return 'ARENA_6';
   return 'ARENA_2';
 }
 
@@ -749,7 +749,7 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
         const base = spawns[(idx + 1) % Math.max(1, spawns.length)] || { x: 800, y: (arena5State.currentFloorY || BASE_FLOOR_Y) - (b.h || 70), facing: -1 };
         cand = { x: base.x + ((idx % 2 === 0 ? -1 : 1) * ((idx + 1) * 28)), y: base.y, facing: (idx % 2 === 0) ? -1 : 1 };
       }
-    } else if (arenaKey === 'ARENA_6') {
+    } else if (arenaKey === 'ARENA_4') {
       if (isFFA && spawns.length > 0) {
         const s = spawns[(idx + 1) % spawns.length] || spawns[0];
         cand = { x: s.x, y: s.y, facing: s.facing !== undefined ? s.facing : (s.x < 2000 ? 1 : -1) };

@@ -140,7 +140,7 @@ export function snapCtfPointToSurface(x, refY, arenaKey, activeArena, platforms,
 
 function getArenaHorizontalBounds(arenaKey, activeArena) {
   if (arenaKey === 'ARENA_5') return { minX: 40, maxX: 1560 };
-  if (arenaKey === 'ARENA_6') return { minX: 125, maxX: 3875 };
+  if (arenaKey === 'ARENA_4') return { minX: 125, maxX: 3875 };
   if (arenaKey === 'ARENA_3') return { minX: 40, maxX: 4360 };
   const w = (activeArena && typeof activeArena.width === 'number') ? activeArena.width : 4000;
   return { minX: 40, maxX: Math.max(800, w - 40) };
@@ -168,7 +168,7 @@ function isFlagInDeathZone(flag, arenaKey, activeArena) {
     const recY = (typeof arena5State?.recyclerY === 'number') ? arena5State.recyclerY : 1500;
     return flag.y >= recY - 10;
   }
-  if (arenaKey === 'ARENA_6') {
+  if (arenaKey === 'ARENA_4') {
     const hazardY = (activeArena && typeof activeArena.hazardZoneY === 'number') ? activeArena.hazardZoneY : 1625;
     return flag.y >= hazardY;
   }

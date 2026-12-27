@@ -181,15 +181,16 @@ const ARENA1_ALIASES = new Set([
   'GORY_ALLELUJA', 'ALLELUJA'
 ]);
 
-const ARENA6_ALIASES = new Set([
-  'ARENA_6', 'ARENA-6', '6', 'ARENA_6_CANYON_DAM', 'CANYON_DAM',
-  'ZAPORA_KANIONU', 'ZAPORA', 'KANION', 'SEKTOR_06', 'SECTOR_06'
+const ARENA4_ALIASES = new Set([
+  'ARENA_4', 'ARENA-4', '4', 'ARENA_4_CANYON_DAM', 'ARENA_6', 'ARENA-6', '6',
+  'ARENA_6_CANYON_DAM', 'CANYON_DAM', 'ZAPORA_KANIONU', 'ZAPORA', 'KANION',
+  'SEKTOR_04', 'SECTOR_04', 'SEKTOR_06', 'SECTOR_06'
 ]);
 
 export function normalizeCameraArenaKey(arenaId) {
   const key = String(arenaId || 'ARENA_2').trim().toUpperCase();
   if (ARENA5_ALIASES.has(key)) return 'ARENA_5';
-  if (ARENA6_ALIASES.has(key)) return 'ARENA_6';
+  if (ARENA4_ALIASES.has(key)) return 'ARENA_4';
   if (ARENA3_ALIASES.has(key)) return 'ARENA_3';
   if (ARENA1_ALIASES.has(key)) return 'ARENA_1';
   if (ARENA2_ALIASES.has(key)) return 'ARENA_2';
@@ -260,9 +261,9 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
     };
   }
 
-  if (key === 'ARENA_6') {
+  if (key === 'ARENA_4') {
     return {
-      key: 'ARENA_6',
+      key: 'ARENA_4',
       minX: 0,
       maxX: 4000,
       width: 4000,
@@ -1337,8 +1338,8 @@ export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
   if (key === 'ARENA_3') {
     return { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 };
   }
-  if (key === 'ARENA_6') {
-    return { key: 'ARENA_6', left: 0, right: 4000, top: 0, bottom: 1714 };
+  if (key === 'ARENA_4') {
+    return { key: 'ARENA_4', left: 0, right: 4000, top: 0, bottom: 1714 };
   }
   if (key === 'ARENA_1') {
     return { key: 'ARENA_1', left: 0, right: 4000, top: 0, bottom: 4000 };

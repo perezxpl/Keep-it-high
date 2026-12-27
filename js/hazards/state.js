@@ -263,12 +263,12 @@ export const ARENA_BARREL_SPAWNS = {
   ],
   // Arena 5 - Prefabrykator Orbitalny (Tetris): CZYSTY SZYB (Zero stałych platform!)
   'arena-5': [],
-  // Arena 6 - Zapora Kanionu (CTF 5v5): symetryczne taktyczne beczki na moscie i dolnych polkach
-  'arena-6': [
-    { type: 'EXPLOSIVE', x: 1460, y: 682 - 38,  id: 'a6_barrel_bridge_l' },
-    { type: 'EXPLOSIVE', x: 2540, y: 682 - 38,  id: 'a6_barrel_bridge_r' },
-    { type: 'EXPLOSIVE', x: 1280, y: 1254 - 38, id: 'a6_barrel_ledge_l' },
-    { type: 'EXPLOSIVE', x: 2720, y: 1254 - 38, id: 'a6_barrel_ledge_r' }
+  // Arena 4 - Zapora Kanionu (CTF 5v5): symetryczne taktyczne beczki na moscie i dolnych polkach
+  'arena-4': [
+    { type: 'EXPLOSIVE', x: 1460, y: 682 - 38,  id: 'a4_barrel_bridge_l' },
+    { type: 'EXPLOSIVE', x: 2540, y: 682 - 38,  id: 'a4_barrel_bridge_r' },
+    { type: 'EXPLOSIVE', x: 1280, y: 1254 - 38, id: 'a4_barrel_ledge_l' },
+    { type: 'EXPLOSIVE', x: 2720, y: 1254 - 38, id: 'a4_barrel_ledge_r' }
   ]
 };
 

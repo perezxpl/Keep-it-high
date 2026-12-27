@@ -1061,7 +1061,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
     const isA1 = (curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
     const isA5 = (curArena?.id === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
-    const isA6 = (curArena?.id === 'arena-6' || activeArenaId === 'ARENA_6' || activeArenaId === 'arena-6' || activeArenaId === 'ARENA_6_CANYON_DAM');
+    const isA4 = (curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_CANYON_DAM');
     const isA3 = (curArena?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
     const isA2 = (curArena?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
     if (isA5) {
@@ -1105,7 +1105,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
           allowHardLandingPuff: true
         });
       }
-    } else if (!isA3 && !isA2 && !isA1 && !isA6) {
+    } else if (!isA3 && !isA2 && !isA1 && !isA4) {
       const groundFloorLimit = GROUND_Y - colH;
       const isSupported = (typeof isGroundAt === 'function')
         ? (isGroundAt(player.x + 6) || isGroundAt(player.x + (player.w || 24) - 6))
@@ -1348,12 +1348,12 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   player.headPitch += (desiredPitch - player.headPitch) * HEAD_AIM_CONFIG.HEAD_SMOOTH_RATE;
 
   const isArena5 = (activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
-  const isArena6 = (activeArenaId === 'ARENA_6' || activeArenaId === 'arena-6' || activeArenaId === 'ARENA_6_CANYON_DAM');
+  const isArena4 = (activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_CANYON_DAM');
   const isArena3 = (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY' || activeArenaId === 'arena-3');
   const isArena2 = (activeArenaId === 'ARENA_2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_SECTOR_X');
   const isArena1 = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
-  const wallLeft = isArena5 ? 0 : (isArena6 ? 0 : (isArena3 ? 0 : (isArena2 ? 0 : (isArena1 ? 0 : ARENA_LEFT))));
-  const wallRight = isArena5 ? 1600 : (isArena6 ? 4000 : (isArena3 ? 4400 : (isArena2 ? 4000 : (isArena1 ? 4000 : ARENA_RIGHT))));
+  const wallLeft = isArena5 ? 0 : (isArena4 ? 0 : (isArena3 ? 0 : (isArena2 ? 0 : (isArena1 ? 0 : ARENA_LEFT))));
+  const wallRight = isArena5 ? 1600 : (isArena4 ? 4000 : (isArena3 ? 4400 : (isArena2 ? 4000 : (isArena1 ? 4000 : ARENA_RIGHT))));
 
   // Pułap / sufit areny:
   // W Arenie 5 gracz nie może wylecieć wyżej niż aktualny widok areny (górna krawędź kamery).

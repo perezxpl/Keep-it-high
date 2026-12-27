@@ -94,7 +94,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
       : String(rawId || 'arena-2').toLowerCase().replace(/_/g, '-');
   }
   const isA5 = (arenaKey === 'arena-5' || arenaKey === 'prefab-tower');
-  const isA6 = (arenaKey === 'arena-6' || arenaKey === 'arena-6-canyon-dam' || arenaKey === 'canyon-dam');
+  const isA4 = (arenaKey === 'arena-4' || arenaKey === 'arena-4-canyon-dam' || arenaKey === 'canyon-dam');
   const isA3 = (arenaKey === 'arena-3' || arenaKey === 'arena-foundry');
   const isA2 = (arenaKey === 'arena-2' || arenaKey === 'arena-2-pandora' || arenaKey === 'arena-2-sector-x');
   const isA1 = (arenaKey === 'arena-1' || arenaKey === 'hallelujah-mountains');
@@ -113,7 +113,7 @@ export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
       // Przestrzeń nad rzeką: dno rzeki to 1380
       floor = 1380;
     }
-  } else if (!isA1 && !isA2 && !isA3 && !isA5 && !isA6 && !hasActiveClosedPolygons()) {
+  } else if (!isA1 && !isA2 && !isA3 && !isA4 && !isA5 && !hasActiveClosedPolygons()) {
     const hasGround = (typeof window !== 'undefined' && typeof window.isGroundAt === 'function')
       ? (window.isGroundAt(x - 6, 2) || window.isGroundAt(x + 6, 2))
       : true;
@@ -680,8 +680,8 @@ export function initHazardsForArena(arenaId, groundY = 800) {
   const isA1 = (normalizedId === 'arena-1' || normalizedId === 'hallelujah-mountains');
   const isA2 = (normalizedId === 'arena-2' || normalizedId === 'refinery');
   const isA3 = (normalizedId === 'arena-3' || normalizedId === 'arena-foundry');
+  const isA4 = (normalizedId === 'arena-4' || normalizedId === 'arena-4-canyon-dam' || normalizedId === 'canyon-dam');
   const isA5 = (normalizedId === 'arena-5' || normalizedId === 'prefab-tower');
-  const isA6 = (normalizedId === 'arena-6' || normalizedId === 'arena-6-canyon-dam' || normalizedId === 'canyon-dam');
 
   // Arena 1 (Gory Alleluja): deterministyczne, taktyczne kotwice na realnych poligonach gor
   if (isA1) {
@@ -696,11 +696,11 @@ export function initHazardsForArena(arenaId, groundY = 800) {
     return;
   }
 
-  // Arena 6 (Zapora Kanionu): 4 symetryczne beczki na moscie i skalnych polkach
-  if (isA6) {
-    const preset6 = ARENA_BARREL_SPAWNS['arena-6'] || [];
-    for (let i = 0; i < preset6.length; i++) {
-      const inst = createBarrelInstance(preset6[i]);
+  // Arena 4 (Zapora Kanionu): 4 symetryczne beczki na moscie i skalnych polkach
+  if (isA4) {
+    const preset4 = ARENA_BARREL_SPAWNS['arena-4'] || [];
+    for (let i = 0; i < preset4.length; i++) {
+      const inst = createBarrelInstance(preset4[i]);
       inst.onGround = true; inst.vx = 0; inst.vy = 0;
       registerBarrelRespawnSlot(hazardsState.respawnSlots, inst, normalizedId);
       hazardsState.barrels.push(inst);

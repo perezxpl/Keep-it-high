@@ -60,8 +60,9 @@ function updateDevArenaButtonUI(arenaId) {
   if (!btn) return;
   const isA1 = (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS');
   const isA3 = (arenaId === 'ARENA_3' || arenaId === 'ARENA_FOUNDRY');
+  const isA4 = (arenaId === 'ARENA_4' || arenaId === 'arena-4' || arenaId === 'ARENA_4_CANYON_DAM');
   const isA2 = (arenaId === 'ARENA_2' || arenaId === 'ARENA_2_PANDORA' || arenaId === 'ARENA_2_SECTOR_X');
-  btn.textContent = isA1 ? 'Arena: 1 (Alleluja)' : (isA3 ? 'Arena: 3 (D\u017Cungla)' : (isA2 ? 'Arena: 2 (Sektor X)' : 'Arena: 4'));
+  btn.textContent = isA1 ? 'Arena: 1 (Alleluja)' : (isA3 ? 'Arena: 3 (D\u017Cungla)' : (isA4 ? 'Arena: 4 (Kanion)' : (isA2 ? 'Arena: 2 (Sektor X)' : 'Arena: 5 (Prefab)')));
   btn.style.background = isA1 ? 'linear-gradient(135deg, rgba(20, 184, 166, 0.28), rgba(56, 189, 248, 0.25))' : (isA3 ? 'linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(234, 179, 8, 0.25))' : (isA2 ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.25), rgba(239, 68, 68, 0.25))' : ''));
   btn.style.borderColor = isA1 ? '#14b8a6' : (isA3 ? '#22c55e' : (isA2 ? '#eab308' : '#06b6d4'));
   btn.style.color = isA1 ? '#99f6e4' : (isA3 ? '#86efac' : (isA2 ? '#fef08a' : '#22d3ee'));

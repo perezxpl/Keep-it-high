@@ -77,7 +77,7 @@ export { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId, copyTextSafely };
 export const lobbyHubState = {
   activeTab: 'quick', // 'quick' | 'room' | 'armory' | 'creator'
   quickMode: 'TDM',   // 'TDM' | 'FFA' | 'CTF'
-  quickArenaId: loadSavedQuickArenaId(), // 'RANDOM' | 'ARENA_1' | 'ARENA_2' | 'ARENA_3' | 'ARENA_5'
+  quickArenaId: loadSavedQuickArenaId(), // 'RANDOM' | 'ARENA_1' | 'ARENA_2' | 'ARENA_3' | 'ARENA_4' | 'ARENA_5'
   quickSource: 'online', // 'online' | 'bots'
   quickBotCount: 3,
   roomSubMode: 'create', // 'create' | 'join'
@@ -246,7 +246,7 @@ export function syncQuickMatchPane(ui = lobbyHubState._uiRef) {
   const arenaTag = document.getElementById('lobby-quick-arena-tag');
   if (arenaTag) {
     if (selectedArena === 'RANDOM') {
-      arenaTag.textContent = 'ROTACJA: SEKTOR 01 / 02 / 03 / 05 / 06';
+      arenaTag.textContent = 'ROTACJA: SEKTOR 01 / 02 / 03 / 04 / 05';
     } else {
       const info = ACTIVE_LOBBY_ARENAS.find(a => a.id === selectedArena);
       arenaTag.textContent = info ? `${info.sector} // ${info.name}` : selectedArena;
@@ -576,8 +576,10 @@ function startQuickMatchFlow(ui) {
   if (typeof window.switchArena === 'function') {
     window.switchArena(chosenArenaId, window.player);
   }
+  const hasExplicitArena = Boolean(lobbyHubState.quickArenaId && lobbyHubState.quickArenaId !== 'RANDOM');
   startQuickMatchSearch(getEffectivePlayerNick(), {
     arenaId: chosenArenaId,
+    strictArena: hasExplicitArena,
     gameMode,
     maxPlayers: isCtfQuick ? 10 : 6,
     botFillEnabled: true,

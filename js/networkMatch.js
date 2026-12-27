@@ -355,6 +355,7 @@ export function getMpSpawnPositions(arenaId, cfg = mpMatchConfig, groundY = 800)
   const isA1 = (arenaId === 'ARENA_1' || arenaId === 'arena-1' || arenaId === 'HALLELUJAH' || arenaId === 'HALLELUJAH_MOUNTAINS');
   const isA2 = (arenaId === 'ARENA_2' || arenaId === 'ARENA_2_SECTOR_X' || arenaId === 'ARENA_2_PANDORA');
   const isA3 = (arenaId === 'ARENA_3' || arenaId === 'ARENA_FOUNDRY');
+  const isA4 = (arenaId === 'ARENA_4' || arenaId === 'arena-4' || arenaId === 'ARENA_4_CANYON_DAM' || arenaId === 'CANYON_DAM');
 
   // Domyślne współrzędne bazowe (lewa = Team Alpha / Cyan, prawa = Team Beta / Orange)
   let alphaBaseX, betaBaseX, spawnY;
@@ -370,6 +371,10 @@ export function getMpSpawnPositions(arenaId, cfg = mpMatchConfig, groundY = 800)
     alphaBaseX = 400;
     betaBaseX = 3800;
     spawnY = 880;
+  } else if (isA4) {
+    alphaBaseX = 260;
+    betaBaseX = 3740;
+    spawnY = 975 - 72;
   } else {
     alphaBaseX = 500;
     betaBaseX = 2600;
