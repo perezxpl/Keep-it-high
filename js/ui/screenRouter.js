@@ -9,7 +9,7 @@ import { syncCopyButtonVisibility } from '../dev/mobilePerfMonitor.js';
 import { updateMenuRankDisplay, closeRanksModal } from './ranksUI.js';
 import { saveSettings, applySettings, syncFormControls } from './settingsUI.js';
 import { syncBriefingUI } from './briefingUI.js';
-import { initLobbyHub, syncLobbyHubUI, openLobbyTab, restoreEmbeddedModalsIfNeeded } from './lobbyHub.js';
+import { initLobbyHub, syncLobbyHubUI, openLobbyTab, restoreEmbeddedModalsIfNeeded, stopLobbyHeroPreview } from './lobbyHub.js';
 import { onEnterPausedState, onLeavePausedState, initPauseMenu } from './pauseMenu.js';
 import { ensureLobbyServerProbe, stopLobbyPingProbe } from '../networkWebSocket.js';
 import { isNetworkActive } from '../network/state.js';
@@ -76,6 +76,7 @@ export function syncUI(ui, gameState) {
   if (gameState === 'PLAYING') closeRanksModal();
   if (gameState !== 'SHOP') closeShop();
   stopCreatorPreview(ui);
+  stopLobbyHeroPreview();
   if (typeof syncCopyButtonVisibility === 'function') {
     syncCopyButtonVisibility(gameState);
   }

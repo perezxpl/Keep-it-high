@@ -69,7 +69,9 @@ import {
 import {
   renderLobbyHeroPreviewWithDeps,
   renderRoomPlayersListView,
-  cancelPendingLobbyPreviewRefresh
+  cancelPendingLobbyPreviewRefresh,
+  startLobbyHeroPreviewLoop,
+  stopLobbyHeroPreviewLoop
 } from './lobbyPreview.js';
 
 export { ACTIVE_LOBBY_ARENAS, normalizeLobbyArenaId, copyTextSafely };
@@ -134,6 +136,10 @@ function applyLobbyModeToEngine(ui, modeKey) {
 
 export function renderLobbyHeroPreview(ui = lobbyHubState._uiRef) {
   return renderLobbyHeroPreviewWithDeps(ui, lobbyHubState, { CLASSES, drawPlayer });
+}
+
+export function stopLobbyHeroPreview() {
+  stopLobbyHeroPreviewLoop(lobbyHubState);
 }
 
 export function restoreEmbeddedModalsIfNeeded() {
@@ -506,8 +512,9 @@ export function syncLobbyHubUI(ui = lobbyHubState._uiRef) {
 
   if (isSplit) {
     renderLobbyHeroPreview(ui);
+    startLobbyHeroPreviewLoop(ui, lobbyHubState, { CLASSES, drawPlayer });
   } else {
-    cancelPendingLobbyPreviewRefresh();
+    stopLobbyHeroPreviewLoop(lobbyHubState);
   }
   syncFullscreenButtonsUI();
   syncLobbyPingIndicator();

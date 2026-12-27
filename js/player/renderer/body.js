@@ -157,6 +157,7 @@ export function drawTorsoAndGear(
     drawPhoenixBodyAura(ctx, p, v, currentFacingDir, shoulderHalfW);
   }
 
+  const chestLiftY = -(pose && Number.isFinite(pose.idleChestLift) ? pose.idleChestLift : 0);
   const activeCostumeId = (!p.isZombie && v && v.costumeSkin) ? v.costumeSkin : null;
   const neckMult = isFemale ? (muscle * 0.76) : muscle;
   const neckBackX = -fDir * (3.1 * absCos + 2.6 * (1 - absCos)) * neckMult;
@@ -165,10 +166,13 @@ export function drawTorsoAndGear(
   const beltBotY = -1.4;
 
   if (activeCostumeId) {
+    if (chestLiftY !== 0) ctx.translate(0, chestLiftY * 0.55);
     drawCostumeTorso(ctx, p, v, activeCostumeId, shoulderHalfW, waistHalfW, waistY, fDir, neckBackX, neckFrontX, isLookingAway);
     p.currentClass?.onDrawBelt?.(ctx, p, v, fDir, waistHalfW, beltTopY, beltBotY);
+    if (chestLiftY !== 0) ctx.translate(0, chestLiftY * 0.45);
   } else {
   // SZYJA
+  if (chestLiftY !== 0) ctx.translate(0, chestLiftY);
   if (p.isZombie) {
     ctx.fillStyle = v.skinMid || '#4a5d4e';
   } else if (fDir > 0) {
@@ -211,6 +215,7 @@ export function drawTorsoAndGear(
   ctx.moveTo(-fDir * 0.8, -27.0);
   ctx.quadraticCurveTo(fDir * 0.4, -25.2, neckFrontX * 0.75, -23.2);
   ctx.stroke();
+  if (chestLiftY !== 0) ctx.translate(0, -chestLiftY);
 
   // MIEDNICA, POSLADKI I KROK
   const thighMatchHalfW = 4.15 * muscle * (isFemale ? 1.06 : 1.0);
@@ -320,13 +325,15 @@ export function drawTorsoAndGear(
   ctx.quadraticCurveTo(0, 3.2, fDir * waistHalfW * 0.55, 2.4);
   ctx.stroke();
 
-  // BAZA MUNDURU: TAKTYCZNY COMBAT SHIRT / T-SHIRT
+  // BAZA MUNDURU: TAKTYCZNY COMBAT SHIRT / T-SHIRT (unosi sie delikatnie z oddechem)
+  if (chestLiftY !== 0) ctx.translate(0, chestLiftY);
   drawTorsoShirt(
     ctx, p, v, absCos, absSin, cosYaw, isLookingAway,
     shoulderHalfW, waistHalfW, waistY, fDir, neckBackX, neckFrontX
   );
+  if (chestLiftY !== 0) ctx.translate(0, -chestLiftY);
 
-  // PAS TAKTYCZNY PMC
+  // PAS TAKTYCZNY PMC (zakotwiczony na miednicy)
   if (p.isZombie) {
     ctx.fillStyle = '#18181b';
   } else {
@@ -351,6 +358,7 @@ export function drawTorsoAndGear(
   ctx.fillRect(buckleX - 0.9, beltTopY + 1.0, 1.8, 1.5);
 
   p.currentClass?.onDrawBelt?.(ctx, p, v, fDir, waistHalfW, beltTopY, beltBotY);
+  if (chestLiftY !== 0) ctx.translate(0, chestLiftY);
   }
 
   const hasEquippedVest = !!(p.hasVest || v.hasVest);

@@ -23,12 +23,23 @@ globalThis.document = {
 };
 globalThis.Image = class { constructor() { this.complete = true; this.src = ''; } };
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+if (typeof globalThis.performance === 'undefined') {
+  globalThis.performance = { now: () => 1000 };
+}
 
 const { getBlendedFootTrajectory } = await import('../js/player/locomotion.js');
-const { resolveBasePoseTargets } = await import('../js/player/renderer/poseTargets.js');
+const { resolveBasePoseTargets, IDLE_BREATH_CONFIG } = await import('../js/player/renderer/poseTargets.js');
 const { smoothAndFinalizePose } = await import('../js/player/renderer/poseSolver.js');
 const { solveBootAnkleAndFlex } = await import('../js/player/limbs/legs.js');
-const { solve2BoneIK, lerpAngle } = await import('../js/player/ik.js');
+const { solve2BoneIK, lerpAngle, IDLE_LEG_SOFT_ZONE } = await import('../js/player/ik.js');
+const { WEAPONS } = await import('../js/weapons/transform.js');
+const { CLASSES } = await import('../js/classes/index.js');
+const {
+  renderLobbyHeroPreviewWithDeps,
+  startLobbyHeroPreviewLoop,
+  stopLobbyHeroPreviewLoop
+} = await import('../js/ui/lobbyPreview.js');
+const { startCreatorPreview, stopCreatorPreview } = await import('../js/ui/creatorUI.js');
 
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
@@ -315,4 +326,300 @@ test('solveBootAnkleAndFlex preserves rolling pose behavior unchanged and keeps 
   assert.equal(targets.footBackToeBend, 0, 'roll pose must keep footBackToeBend=0');
 });
 
-console.log(`All ${passed} shin-driven crouch foot alignment tests passed!`);
+function createIdleTestPlayer(facing = 1, armed = true) {
+  const floorY = 500;
+  return {
+    x: 100,
+    y: floorY - 70,
+    w: 24,
+    h: 70,
+    vx: 0,
+    vy: 0,
+    facing,
+    yaw: facing < 0 ? Math.PI : 0,
+    onGround: true,
+    isJumping: false,
+    isCrouching: false,
+    isProne: false,
+    isRolling: false,
+    isDead: false,
+    gaitMode: 'IDLE',
+    pelvisY: -11.8,
+    thighLen: 25,
+    shinLen: 24,
+    upperArmLen: 14,
+    forearmLen: 13,
+    stridePhase: 0,
+    idleTime: 0,
+    torsoTilt: 0,
+    headPitch: 0,
+    headBob: 0,
+    shootPoseWeight: 0,
+    currentGroundY: floorY,
+    groundSlope: 0,
+    groundSlopeAngle: 0,
+    currentWeapon: armed ? WEAPONS.AK47 : null,
+    isHolstered: !armed,
+    holsterWeight: armed ? 0 : 1,
+    aimAngle: 0,
+    aimX: 112 + facing * 160,
+    aimY: floorY - 40,
+    _isLobbyPreview: armed,
+    _isCreatorPreview: !armed,
+    pose: { initialized: false }
+  };
+}
+
+function measureIdleLegAngles(hx, hy, fx, fy, facing) {
+  const ik = solve2BoneIK(hx, hy, fx, fy, 25, 24, facing, -1, false, IDLE_LEG_SOFT_ZONE);
+  const thighAng = Math.atan2(ik.kneeY - hy, (ik.kneeX - hx) * facing);
+  const shinAng = Math.atan2(ik.footY - ik.kneeY, (ik.footX - ik.kneeX) * facing);
+  const kneeBendDeg = (shinAng - thighAng) * DEG;
+  const shinFromVertDeg = (shinAng - Math.PI * 0.5) * DEG;
+  return { ik, kneeBendDeg, shinFromVertDeg, localShinAng: shinAng };
+}
+
+test('Tactical IDLE stance (facing = +1): lead left/back foot forward, rear right/front foot back, flat soles, 8-14 deg knee bend', () => {
+  const floorY = 500;
+  const plantFloorY = floorY - 3.5;
+  const p = createIdleTestPlayer(1, true);
+  p.idleTime = 0;
+  const hipX = p.x + p.w * 0.5;
+  const hipY = p.y + p.h - 40 + p.pelvisY;
+
+  const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, plantFloorY, floorY, 0, true, 1, true, 1, 0, false);
+  smoothAndFinalizePose(p, targets, hipX, plantFloorY, 0, true, 1, 0, 1, true);
+
+  assert.ok(targets.footBackX > targets.footFrontX, `facing=+1: left/far footBackX (${targets.footBackX}) must be ahead of right/near footFrontX (${targets.footFrontX})`);
+  const stanceWidth = targets.footBackX - targets.footFrontX;
+  assert.ok(stanceWidth >= 15.0, `facing=+1: clear foot separation >= 15 px (got ${stanceWidth.toFixed(2)})`);
+  assert.ok(Math.abs(targets.footBackY - plantFloorY) < 1e-6, 'facing=+1: back foot anchored on plantFloorY');
+  assert.ok(Math.abs(targets.footFrontY - plantFloorY) < 1e-6, 'facing=+1: front foot anchored on plantFloorY');
+
+  const backM = measureIdleLegAngles(targets.hipX - 0.35, targets.hipY, targets.footBackX, targets.footBackY, 1);
+  const frontM = measureIdleLegAngles(targets.hipX + 0.35, targets.hipY, targets.footFrontX, targets.footFrontY, 1);
+
+  assert.ok(backM.kneeBendDeg >= 8.0 && backM.kneeBendDeg <= 14.5, `lead knee bend must be ~8-14 deg (got ${backM.kneeBendDeg.toFixed(2)}deg)`);
+  assert.ok(frontM.kneeBendDeg >= 8.0 && frontM.kneeBendDeg <= 15.0, `rear knee bend must be ~8-15 deg (got ${frontM.kneeBendDeg.toFixed(2)}deg)`);
+  assert.ok(backM.shinFromVertDeg <= 2.0, `lead shin must stay near-vertical or slightly forward, never folded sharply back (got ${backM.shinFromVertDeg.toFixed(2)}deg)`);
+  assert.ok(Math.abs(backM.ik.footY - plantFloorY) <= 0.25, `lead boot planted flush on ground (lift=${Math.abs(backM.ik.footY - plantFloorY).toFixed(3)})`);
+  assert.ok(Math.abs(frontM.ik.footY - plantFloorY) <= 0.25, `rear boot planted flush on ground (lift=${Math.abs(frontM.ik.footY - plantFloorY).toFixed(3)})`);
+
+  const backBoot = solveBootAnkleAndFlex(backM.localShinAng, targets.footBackAnkle, 1, p, targets.footBackY, 0, 0);
+  const frontBoot = solveBootAnkleAndFlex(frontM.localShinAng, targets.footFrontAnkle, 1, p, targets.footFrontY, 0, 0);
+  assert.ok(Math.abs(backBoot.targetEffAnkle) < 1e-6 && backBoot.targetToeBend === 0, 'lead boot sole must be flat on ground in IDLE');
+  assert.ok(Math.abs(frontBoot.targetEffAnkle) < 1e-6 && frontBoot.targetToeBend === 0, 'rear boot sole must be flat on ground in IDLE');
+});
+
+test('Tactical IDLE stance L/R mirror symmetry (facing = -1 vs facing = +1)', () => {
+  const floorY = 500;
+  const plantFloorY = floorY - 3.5;
+  const pPos = createIdleTestPlayer(1, true);
+  const pNeg = createIdleTestPlayer(-1, true);
+  pPos.idleTime = 0.5;
+  pNeg.idleTime = 0.5;
+  const hipX = 112;
+  const hipY = floorY - 40 - 11.8;
+
+  const tPos = resolveBasePoseTargets(pPos, hipX, hipX, hipY, floorY, plantFloorY, floorY, 0, true, 1, true, 1, 0, false);
+  const posBackX = tPos.footBackX;
+  const posFrontX = tPos.footFrontX;
+  const posHipY = tPos.hipY;
+  smoothAndFinalizePose(pPos, tPos, hipX, plantFloorY, 0, true, 1, 0, 1, true);
+
+  const tNeg = resolveBasePoseTargets(pNeg, hipX, hipX, hipY, floorY, plantFloorY, floorY, 0, true, -1, false, -1, 0, false);
+  const negBackX = tNeg.footBackX;
+  const negFrontX = tNeg.footFrontX;
+  const negHipY = tNeg.hipY;
+  smoothAndFinalizePose(pNeg, tNeg, hipX, plantFloorY, 0, true, -1, 0, -1, false);
+
+  assert.ok(negBackX < negFrontX, `facing=-1: lead footBackX (${negBackX}) must be ahead (left of) rear footFrontX (${negFrontX})`);
+  assert.ok(Math.abs((posBackX - hipX) + (negBackX - hipX)) < 1e-6, 'lead foot X must mirror cleanly across facing +1/-1');
+  assert.ok(Math.abs((posFrontX - hipX) + (negFrontX - hipX)) < 1e-6, 'rear foot X must mirror cleanly across facing +1/-1');
+  assert.ok(Math.abs(posHipY - negHipY) < 1e-6, 'hipY must match identically across facing +1/-1');
+
+  const mPosB = measureIdleLegAngles(hipX - 0.35, posHipY, posBackX, plantFloorY, 1);
+  const mNegB = measureIdleLegAngles(hipX + 0.35, negHipY, negBackX, plantFloorY, -1);
+  const mPosF = measureIdleLegAngles(hipX + 0.35, posHipY, posFrontX, plantFloorY, 1);
+  const mNegF = measureIdleLegAngles(hipX - 0.35, negHipY, negFrontX, plantFloorY, -1);
+
+  assert.ok(Math.abs(mPosB.kneeBendDeg - mNegB.kneeBendDeg) < 1e-4, 'lead knee bend must mirror identically');
+  assert.ok(Math.abs(mPosF.kneeBendDeg - mNegF.kneeBendDeg) < 1e-4, 'rear knee bend must mirror identically');
+  assert.ok(Math.abs((mPosB.ik.kneeX - hipX) + (mNegB.ik.kneeX - hipX)) < 1e-4, 'lead knee X must mirror identically');
+  assert.ok(Math.abs((mPosF.ik.kneeX - hipX) + (mNegF.ik.kneeX - hipX)) < 1e-4, 'rear knee X must mirror identically');
+});
+
+test('Living IDLE animation varies torso/chest/weapon/head over time (0, 0.8, 1.6, 3.2 s) with anchored feet and <= 0.5 px knee shift', () => {
+  const floorY = 500;
+  const plantFloorY = floorY - 3.5;
+  const hipX = 112;
+  const hipY = floorY - 40 - 11.8;
+  const p = createIdleTestPlayer(1, true);
+  const times = [0, 0.8, 1.6, 3.2];
+  const samples = [];
+
+  for (const tSec of times) {
+    p.idleTime = tSec;
+    p.pose.initialized = false;
+    const targets = resolveBasePoseTargets(p, hipX, hipX, hipY, floorY, plantFloorY, floorY, 0, true, 1, true, 1, 0, false);
+    const snap = {
+      tSec,
+      footFrontY: targets.footFrontY,
+      footBackY: targets.footBackY,
+      hipY: targets.hipY,
+      chestLiftY: targets.idleChestLiftY,
+      torsoTilt: targets.idleTorsoTilt,
+      headPitch: targets.idleHeadPitch,
+      weaponPivotY: targets.weaponHold ? targets.weaponHold.pivotY : 0,
+      weaponAngle: targets.weaponHold ? targets.weaponHold.angle : 0
+    };
+    smoothAndFinalizePose(p, targets, hipX, plantFloorY, 0, true, 1, 0, 1, true);
+    const backIK = solve2BoneIK(targets.hipX - 0.35, targets.hipY, targets.footBackX, targets.footBackY, 25, 24, 1, -1, false, IDLE_LEG_SOFT_ZONE);
+    const frontIK = solve2BoneIK(targets.hipX + 0.35, targets.hipY, targets.footFrontX, targets.footFrontY, 25, 24, 1, -1, false, IDLE_LEG_SOFT_ZONE);
+    snap.backKneeX = backIK.kneeX;
+    snap.frontKneeX = frontIK.kneeX;
+    samples.push(snap);
+  }
+
+  const span = (arr, key) => Math.max(...arr.map(s => s[key])) - Math.min(...arr.map(s => s[key]));
+  assert.ok(span(samples, 'footFrontY') < 1e-6, 'front footY must stay strictly anchored during idle breathing');
+  assert.ok(span(samples, 'footBackY') < 1e-6, 'back footY must stay strictly anchored during idle breathing');
+  assert.ok(span(samples, 'backKneeX') <= 0.5, `lead knee X compensation must be <= 0.5 px (got ${span(samples, 'backKneeX').toFixed(3)})`);
+  assert.ok(span(samples, 'frontKneeX') <= 0.5, `rear knee X compensation must be <= 0.5 px (got ${span(samples, 'frontKneeX').toFixed(3)})`);
+  assert.ok(span(samples, 'hipY') <= 0.5, `pelvis vertical travel must be <= 0.5 px (got ${span(samples, 'hipY').toFixed(3)})`);
+  assert.ok(span(samples, 'chestLiftY') >= 0.7, `chest breathing lift must visibly animate (span=${span(samples, 'chestLiftY').toFixed(3)})`);
+  assert.ok(span(samples, 'torsoTilt') >= 0.015, `torsoTilt breathing must animate (span=${span(samples, 'torsoTilt').toFixed(4)})`);
+  assert.ok(span(samples, 'weaponPivotY') >= 0.7, `weapon vertical weight heave must animate (span=${span(samples, 'weaponPivotY').toFixed(3)})`);
+  assert.ok(span(samples, 'weaponAngle') >= 0.015, `weapon barrel micro-pitch must animate (span=${span(samples, 'weaponAngle').toFixed(4)})`);
+  assert.ok(span(samples, 'headPitch') >= 0.010, `asynchronous head vigilance micro-pitch must animate (span=${span(samples, 'headPitch').toFixed(4)})`);
+  assert.ok(IDLE_BREATH_CONFIG.HEAD_SCAN_PERIOD_SEC !== IDLE_BREATH_CONFIG.BREATH_PERIOD_SEC, 'head scan period must be asynchronous with breath period');
+});
+
+test('Preview rAF lifecycle safety: lobby and creator previews avoid duplicate rAFs, advance idleTime, and cancel cleanly on stop/hidden', () => {
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCaf = globalThis.cancelAnimationFrame;
+  const origGetById = globalThis.document.getElementById;
+  const origHiddenDesc = Object.getOwnPropertyDescriptor(globalThis.document, 'hidden');
+
+  let nextId = 1;
+  const activeCallbacks = new Map();
+  let canceledCount = 0;
+
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = nextId++;
+    activeCallbacks.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    if (activeCallbacks.delete(id)) canceledCount++;
+  };
+
+  const noop = () => {};
+  const gradStub = { addColorStop: noop };
+  const mockCtx = {
+    save: noop, restore: noop, translate: noop, scale: noop, rotate: noop,
+    setTransform: noop, clearRect: noop, beginPath: noop, moveTo: noop, lineTo: noop,
+    bezierCurveTo: noop, quadraticCurveTo: noop, stroke: noop, fill: noop, ellipse: noop,
+    arc: noop, closePath: noop, rect: noop, roundRect: noop, fillRect: noop, strokeRect: noop,
+    clip: noop, drawImage: noop, setLineDash: noop, fillText: noop, strokeText: noop,
+    measureText: () => ({ width: 0 }),
+    createLinearGradient: () => gradStub,
+    createRadialGradient: () => gradStub,
+    createPattern: () => null
+  };
+  const makeMockCanvas = () => ({
+    isConnected: true,
+    width: 220,
+    height: 260,
+    parentElement: { clientWidth: 220, clientHeight: 260 },
+    getContext: () => mockCtx,
+    addEventListener: noop
+  });
+
+  const lobbyCanvas = makeMockCanvas();
+  const creatorCanvas = makeMockCanvas();
+  const domMap = new Map([
+    ['lobby-hero-preview-canvas', lobbyCanvas],
+    ['creator-preview-canvas', creatorCanvas],
+    ['screen-arena-select', { classList: { contains: () => false } }],
+    ['lobby-split-layout', { classList: { contains: () => false } }],
+    ['creator-overlay', { style: { display: 'flex' } }]
+  ]);
+
+  let drawCalls = 0;
+  const drawSpy = () => { drawCalls++; };
+
+  try {
+    Object.defineProperty(globalThis.document, 'hidden', { value: false, configurable: true, writable: true });
+    globalThis.document.getElementById = (id) => domMap.get(id) || null;
+
+    // 1. Lobby preview rAF safety
+    const lobbyState = { activeTab: 'quick', heroDummyPlayer: null, _heroCanvasSize: { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 } };
+    renderLobbyHeroPreviewWithDeps({ selectedGender: 'male' }, lobbyState, { CLASSES, drawPlayer: drawSpy });
+    assert.equal(activeCallbacks.size, 0, 'one-shot renderLobbyHeroPreviewWithDeps must not leak an unrequested rAF');
+
+    startLobbyHeroPreviewLoop({ selectedGender: 'male' }, lobbyState, { CLASSES, drawPlayer: drawSpy });
+    startLobbyHeroPreviewLoop({ selectedGender: 'male' }, lobbyState, { CLASSES, drawPlayer: drawSpy });
+    assert.equal(activeCallbacks.size, 1, 'calling startLobbyHeroPreviewLoop twice must keep exactly 1 active rAF');
+
+    const t0 = lobbyState.heroDummyPlayer.idleTime;
+    const [firstId, firstCb] = [...activeCallbacks.entries()][0];
+    activeCallbacks.delete(firstId);
+    firstCb(1016);
+    const [secondId, secondCb] = [...activeCallbacks.entries()][0];
+    activeCallbacks.delete(secondId);
+    secondCb(1048);
+    assert.ok(lobbyState.heroDummyPlayer.idleTime > t0, 'lobby preview rAF loop must advance heroDummyPlayer.idleTime');
+    assert.equal(activeCallbacks.size, 1, 'lobby preview loop must maintain single chained rAF');
+
+    stopLobbyHeroPreviewLoop(lobbyState);
+    assert.equal(activeCallbacks.size, 0, 'stopLobbyHeroPreviewLoop must cancel active rAF immediately');
+    assert.equal(lobbyState._heroRafId, null, 'lobbyState._heroRafId must be cleared after stop');
+    assert.ok(canceledCount >= 1, 'cancelAnimationFrame must be called on stop');
+
+    // 2. Creator preview rAF safety
+    const uiMock = {
+      activeCreatorGender: 'male',
+      selectedGender: 'male',
+      activeCreatorTab: 'hair',
+      appearance: {},
+      genderAppearances: { male: {}, female: {} },
+      creatorRafId: null
+    };
+    startCreatorPreview(uiMock);
+    startCreatorPreview(uiMock);
+    assert.equal(activeCallbacks.size, 1, 'calling startCreatorPreview twice must not create duplicate rAFs');
+
+    const [cId1, cCb1] = [...activeCallbacks.entries()][0];
+    activeCallbacks.delete(cId1);
+    cCb1(2000);
+    const [cId2, cCb2] = [...activeCallbacks.entries()][0];
+    activeCallbacks.delete(cId2);
+    cCb2(2032);
+    assert.ok(uiMock.creatorDummyPlayer.idleTime > 0, 'creator preview rAF loop must advance creatorDummyPlayer.idleTime');
+    assert.equal(activeCallbacks.size, 1, 'creator preview must maintain single chained rAF');
+
+    stopCreatorPreview(uiMock);
+    assert.equal(activeCallbacks.size, 0, 'stopCreatorPreview must cancel active rAF immediately');
+    assert.equal(uiMock.creatorRafId, null, 'ui.creatorRafId must be null after stop');
+
+    // 3. Hidden tab guard prevents scheduling rAF
+    globalThis.document.hidden = true;
+    startLobbyHeroPreviewLoop({ selectedGender: 'male' }, lobbyState, { CLASSES, drawPlayer: drawSpy });
+    startCreatorPreview(uiMock);
+    assert.equal(activeCallbacks.size, 0, 'hidden document must schedule 0 preview rAFs');
+    stopLobbyHeroPreviewLoop(lobbyState);
+    stopCreatorPreview(uiMock);
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCaf;
+    globalThis.document.getElementById = origGetById;
+    if (origHiddenDesc) {
+      Object.defineProperty(globalThis.document, 'hidden', origHiddenDesc);
+    } else {
+      delete globalThis.document.hidden;
+    }
+  }
+});
+
+console.log(`All ${passed} crouch & tactical idle alignment tests passed!`);

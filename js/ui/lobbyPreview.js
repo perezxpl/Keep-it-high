@@ -26,10 +26,24 @@ let _lobbyResizeObserver = null;
 let _observedStageEl = null;
 let _previewRefreshCallback = null;
 let _lobbyPreviewResizeRafId = null;
+let _lobbyVisibilityBound = false;
+let _activeLobbyLoopState = null;
 
 const _boundContextCanvases = new WeakSet();
 const _contextRestoreCallbacks = new WeakMap();
 const _contextSizeCaches = new WeakMap();
+
+const _syncSizeOut = {
+  cw: 0,
+  ch: 0,
+  cssW: 0,
+  cssH: 0,
+  dpr: 1,
+  scaleX: 1,
+  scaleY: 1,
+  resized: false,
+  skipped: true
+};
 
 export function isPreviewContextLost(ctx) {
   return !!(ctx && typeof ctx.isContextLost === 'function' && ctx.isContextLost());
@@ -79,7 +93,16 @@ export function cancelPendingLobbyPreviewRefresh() {
 
 export function syncPreviewCanvasSize(canvas, sizeCache) {
   if (!canvas) {
-    return { cw: 0, ch: 0, cssW: 0, cssH: 0, dpr: 1, scaleX: 1, scaleY: 1, resized: false, skipped: true };
+    _syncSizeOut.cw = 0;
+    _syncSizeOut.ch = 0;
+    _syncSizeOut.cssW = 0;
+    _syncSizeOut.cssH = 0;
+    _syncSizeOut.dpr = 1;
+    _syncSizeOut.scaleX = 1;
+    _syncSizeOut.scaleY = 1;
+    _syncSizeOut.resized = false;
+    _syncSizeOut.skipped = true;
+    return _syncSizeOut;
   }
   const stageEl = canvas.parentElement;
   const rawW = stageEl ? stageEl.clientWidth : 0;
@@ -91,17 +114,16 @@ export function syncPreviewCanvasSize(canvas, sizeCache) {
     rawW < MIN_PREVIEW_STAGE_PX ||
     rawH < MIN_PREVIEW_STAGE_PX
   ) {
-    return {
-      cw: canvas.width || 0,
-      ch: canvas.height || 0,
-      cssW: 0,
-      cssH: 0,
-      dpr: 1,
-      scaleX: 1,
-      scaleY: 1,
-      resized: false,
-      skipped: true
-    };
+    _syncSizeOut.cw = canvas.width || 0;
+    _syncSizeOut.ch = canvas.height || 0;
+    _syncSizeOut.cssW = 0;
+    _syncSizeOut.cssH = 0;
+    _syncSizeOut.dpr = 1;
+    _syncSizeOut.scaleX = 1;
+    _syncSizeOut.scaleY = 1;
+    _syncSizeOut.resized = false;
+    _syncSizeOut.skipped = true;
+    return _syncSizeOut;
   }
 
   const cssW = Math.round(rawW);
@@ -134,9 +156,16 @@ export function syncPreviewCanvasSize(canvas, sizeCache) {
     }
   }
 
-  const scaleX = activeW / cssW;
-  const scaleY = activeH / cssH;
-  return { cw: activeW, ch: activeH, cssW, cssH, dpr, scaleX, scaleY, resized, skipped: false };
+  _syncSizeOut.cw = activeW;
+  _syncSizeOut.ch = activeH;
+  _syncSizeOut.cssW = cssW;
+  _syncSizeOut.cssH = cssH;
+  _syncSizeOut.dpr = dpr;
+  _syncSizeOut.scaleX = activeW / cssW;
+  _syncSizeOut.scaleY = activeH / cssH;
+  _syncSizeOut.resized = resized;
+  _syncSizeOut.skipped = false;
+  return _syncSizeOut;
 }
 
 export function ensureLobbyPreviewObservers(canvas, onResize) {
@@ -190,6 +219,7 @@ export function isLobbyHeroStageVisible(canvas, lobbyState) {
     return false;
   }
   if (typeof document !== 'undefined') {
+    if (document.hidden) return false;
     const screenEl = document.getElementById('screen-arena-select');
     if (screenEl && screenEl.classList && screenEl.classList.contains('hidden')) {
       return false;
@@ -235,6 +265,167 @@ export function resolveLobbyHeroLoadout(p) {
   };
 }
 
+function drawLobbyHeroCanvasFrame(canvas, lobbyState, drawPlayer) {
+  if (!canvas || typeof canvas.getContext !== 'function') return false;
+  const dummy = lobbyState && lobbyState.heroDummyPlayer;
+  if (!dummy || typeof drawPlayer !== 'function') return false;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx || isPreviewContextLost(ctx)) return false;
+
+  const sizeInfo = syncPreviewCanvasSize(canvas, lobbyState._heroCanvasSize);
+  if (sizeInfo.skipped) return false;
+  const cssW = sizeInfo.cssW;
+  const cssH = sizeInfo.cssH;
+
+  if (typeof ctx.setTransform === 'function') {
+    ctx.setTransform(sizeInfo.scaleX, 0, 0, sizeInfo.scaleY, 0, 0);
+  }
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  // Jednolita skala (scaleX === scaleY) dla sylwetki z jetpackiem i bronia glowna w dloniach
+  const marginX = Math.max(8, cssW * 0.05);
+  const marginY = Math.max(8, cssH * 0.07);
+  const availW = Math.max(40, cssW - marginX * 2);
+  const availH = Math.max(40, cssH - marginY * 2);
+  const isSniper = lobbyState._heroPrimaryId === 'SNIPER';
+  const worldSpanW = isSniper ? 116 : 106;
+  const worldSpanH = 102;
+  const heroScale = Math.max(0.75, Math.min(2.15, availW / worldSpanW, availH / worldSpanH));
+  const pivotOffsetX = (isSniper ? 17 : 13) * heroScale;
+  const pivotX = (cssW * 0.5) - pivotOffsetX;
+  const floorY = Math.min(cssH - marginY - 4, (cssH * 0.5) + 41 * heroScale);
+
+  // Siatka taktyczna i linia gruntu
+  ctx.save();
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.06)';
+  ctx.lineWidth = 1;
+  const gridStep = 24;
+  for (let gx = gridStep; gx < cssW; gx += gridStep) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, cssH); ctx.stroke();
+  }
+  for (let gy = gridStep; gy < cssH; gy += gridStep) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cssW, gy); ctx.stroke();
+  }
+  const padX = Math.min(22, cssW * 0.1);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(padX, floorY); ctx.lineTo(cssW - padX, floorY); ctx.stroke();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+  ctx.beginPath(); ctx.ellipse(pivotX, floorY + 2, 18 * heroScale, 3.2 * heroScale, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(pivotX, floorY);
+  ctx.scale(heroScale, heroScale);
+  drawPlayer(ctx, 0, dummy);
+  ctx.restore();
+  return true;
+}
+
+function scheduleLobbyHeroTick(lobbyState) {
+  if (!lobbyState || !lobbyState._heroLoopActive) return;
+  if (lobbyState._heroRafId !== null && lobbyState._heroRafId !== undefined) return;
+  if (typeof requestAnimationFrame !== 'function') return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+
+  const tick = (nowMs) => {
+    lobbyState._heroRafId = null;
+    if (!lobbyState._heroLoopActive) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      lobbyState._heroLastFrameMs = 0;
+      return;
+    }
+    const canvas = (typeof document !== 'undefined')
+      ? document.getElementById('lobby-hero-preview-canvas')
+      : null;
+    if (!isLobbyHeroStageVisible(canvas, lobbyState)) {
+      stopLobbyHeroPreviewLoop(lobbyState);
+      return;
+    }
+    const prevMs = lobbyState._heroLastFrameMs || 0;
+    const curMs = Number.isFinite(nowMs) ? nowMs : (typeof performance !== 'undefined' ? performance.now() : 0);
+    const dtSec = (prevMs > 0 && curMs >= prevMs)
+      ? Math.max(0, Math.min(0.05, (curMs - prevMs) * 0.001))
+      : (1 / 60);
+    lobbyState._heroLastFrameMs = curMs;
+
+    const dummy = lobbyState.heroDummyPlayer;
+    if (dummy) {
+      dummy.idleTime = (Number.isFinite(dummy.idleTime) ? dummy.idleTime : 0) + dtSec;
+    }
+    const drawPlayerFn = lobbyState._heroLoopDeps && lobbyState._heroLoopDeps.drawPlayer;
+    drawLobbyHeroCanvasFrame(canvas, lobbyState, drawPlayerFn);
+
+    if (lobbyState._heroLoopActive) {
+      scheduleLobbyHeroTick(lobbyState);
+    }
+  };
+
+  lobbyState._heroRafId = requestAnimationFrame(tick);
+}
+
+function ensureLobbyVisibilityListener() {
+  if (_lobbyVisibilityBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  _lobbyVisibilityBound = true;
+  document.addEventListener('visibilitychange', () => {
+    const st = _activeLobbyLoopState;
+    if (!st) return;
+    if (document.hidden) {
+      if (st._heroRafId !== null && st._heroRafId !== undefined && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(st._heroRafId);
+      }
+      st._heroRafId = null;
+      st._heroLastFrameMs = 0;
+    } else if (st._heroLoopActive) {
+      const canvas = document.getElementById('lobby-hero-preview-canvas');
+      if (isLobbyHeroStageVisible(canvas, st)) {
+        st._heroLastFrameMs = 0;
+        scheduleLobbyHeroTick(st);
+      } else {
+        stopLobbyHeroPreviewLoop(st);
+      }
+    }
+  });
+}
+
+export function startLobbyHeroPreviewLoop(ui, lobbyState, deps) {
+  if (!lobbyState) return false;
+  lobbyState._heroLoopUi = ui || lobbyState._heroLoopUi || null;
+  if (deps) lobbyState._heroLoopDeps = deps;
+  _activeLobbyLoopState = lobbyState;
+  ensureLobbyVisibilityListener();
+
+  const canvas = (typeof document !== 'undefined')
+    ? document.getElementById('lobby-hero-preview-canvas')
+    : null;
+  if (!isLobbyHeroStageVisible(canvas, lobbyState)) {
+    stopLobbyHeroPreviewLoop(lobbyState);
+    return false;
+  }
+
+  lobbyState._heroLoopActive = true;
+  if (lobbyState._heroRafId !== null && lobbyState._heroRafId !== undefined) {
+    return true;
+  }
+  lobbyState._heroLastFrameMs = 0;
+  scheduleLobbyHeroTick(lobbyState);
+  return true;
+}
+
+export function stopLobbyHeroPreviewLoop(lobbyState) {
+  cancelPendingLobbyPreviewRefresh();
+  if (!lobbyState) return;
+  lobbyState._heroLoopActive = false;
+  lobbyState._heroLastFrameMs = 0;
+  if (lobbyState._heroRafId !== null && lobbyState._heroRafId !== undefined) {
+    if (typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(lobbyState._heroRafId);
+    }
+    lobbyState._heroRafId = null;
+  }
+}
+
 export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPlayer }) {
   const canvas = document.getElementById('lobby-hero-preview-canvas');
   const p = (typeof window !== 'undefined' && window.player) ? window.player : null;
@@ -244,6 +435,7 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   const nick = getEffectivePlayerNick();
   const rank = getCurrentRank(getPlayerXP());
   const loadoutInfo = resolveLobbyHeroLoadout(p);
+  lobbyState._heroPrimaryId = loadoutInfo.primaryId;
 
   // Aktualizacja identyfikatorow i karty profilu
   const heroNick = document.getElementById('lobby-hero-nick');
@@ -272,57 +464,13 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   ensureLobbyPreviewObservers(canvas, triggerRefresh);
 
   if (!isLobbyHeroStageVisible(canvas, lobbyState)) {
-    cancelPendingLobbyPreviewRefresh();
+    stopLobbyHeroPreviewLoop(lobbyState);
     return;
   }
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx || isPreviewContextLost(ctx)) return;
-
-  const sizeInfo = syncPreviewCanvasSize(canvas, lobbyState._heroCanvasSize);
-  if (sizeInfo.skipped) return;
-  const { cssW, cssH, scaleX, scaleY } = sizeInfo;
-
-  if (typeof ctx.setTransform === 'function') {
-    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-  }
-  ctx.clearRect(0, 0, cssW, cssH);
-
-  // Jednolita skala (scaleX === scaleY) dla sylwetki z jetpackiem i bronia glowna w dloniach
-  const marginX = Math.max(8, cssW * 0.05);
-  const marginY = Math.max(8, cssH * 0.07);
-  const availW = Math.max(40, cssW - marginX * 2);
-  const availH = Math.max(40, cssH - marginY * 2);
-  const worldSpanW = loadoutInfo.primaryId === 'SNIPER' ? 116 : 106;
-  const worldSpanH = 102;
-  const heroScale = Math.max(0.75, Math.min(2.15, availW / worldSpanW, availH / worldSpanH));
-  const pivotOffsetX = (loadoutInfo.primaryId === 'SNIPER' ? 17 : 13) * heroScale;
-  const pivotX = (cssW * 0.5) - pivotOffsetX;
-  const floorY = Math.min(cssH - marginY - 4, (cssH * 0.5) + 41 * heroScale);
-
-  // Siatka taktyczna i linia gruntu
-  ctx.save();
-  ctx.strokeStyle = 'rgba(0, 229, 255, 0.06)';
-  ctx.lineWidth = 1;
-  const gridStep = 24;
-  for (let gx = gridStep; gx < cssW; gx += gridStep) {
-    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, cssH); ctx.stroke();
-  }
-  for (let gy = gridStep; gy < cssH; gy += gridStep) {
-    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cssW, gy); ctx.stroke();
-  }
-  const padX = Math.min(22, cssW * 0.1);
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(padX, floorY); ctx.lineTo(cssW - padX, floorY); ctx.stroke();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
-  ctx.beginPath(); ctx.ellipse(pivotX, floorY + 2, 18 * heroScale, 3.2 * heroScale, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
 
   const bodyDef = classObj.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
   const app = (ui && ui.genderAppearances && ui.genderAppearances[genderId])
     || DEFAULT_GENDER_APPEARANCES[genderId];
-
 
   if (!lobbyState.heroDummyPlayer) {
     lobbyState.heroDummyPlayer = {
@@ -342,6 +490,7 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
       yaw: 0,
       gaitMode: 'IDLE',
       stridePhase: 0,
+      idleTime: 0,
       torsoTilt: 0,
       torsoTiltVel: 0,
       headPitch: 0,
@@ -415,11 +564,7 @@ export function renderLobbyHeroPreviewWithDeps(ui, lobbyState, { CLASSES, drawPl
   dummy.aimX = Math.cos(dummy.aimAngle) * 140;
   dummy.aimY = -36 + Math.sin(dummy.aimAngle) * 140;
 
-  ctx.save();
-  ctx.translate(pivotX, floorY);
-  ctx.scale(heroScale, heroScale);
-  drawPlayer(ctx, 0, dummy);
-  ctx.restore();
+  drawLobbyHeroCanvasFrame(canvas, lobbyState, drawPlayer);
 }
 
 export function renderRoomPlayersListView({

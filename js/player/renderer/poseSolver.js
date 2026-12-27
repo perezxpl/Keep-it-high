@@ -188,6 +188,10 @@ export function smoothAndFinalizePose(
     pose.torsoTilt = p.torsoTilt;
     pose.shoulderTilt = 0;
     pose.headPitch = p.headPitch;
+    pose.idleChestLift = targets.idleChestLiftY || 0;
+    pose.idleEyeLookX = targets.idleEyeLookX || 0;
+    pose.idleEyeLookY = targets.idleEyeLookY || 0;
+    pose.idleBlink = targets.idleBlink || 0;
     pose.initialized = true;
   }
 
@@ -287,9 +291,18 @@ export function smoothAndFinalizePose(
     pose.armBackSwing = lerpAngle(pose.armBackSwing, targets.backSwing, armBlend);
     pose.armBackElbow = lerpAngle(pose.armBackElbow, targets.backElbow, armBlend);
 
+    const targetIdleChest = targets.idleChestLiftY || 0;
+    if (typeof pose.idleChestLift !== 'number' || Number.isNaN(pose.idleChestLift)) pose.idleChestLift = targetIdleChest;
+    pose.idleChestLift += (targetIdleChest - pose.idleChestLift) * 0.28;
+    pose.idleEyeLookX = targets.idleEyeLookX || 0;
+    pose.idleEyeLookY = targets.idleEyeLookY || 0;
+    pose.idleBlink = targets.idleBlink || 0;
+
     if (p.isDead || p.isZombie) {
       pose.torsoTilt = p.torsoTilt;
       pose.headPitch = p.headPitch;
+      pose.idleChestLift = 0;
+      pose.idleBlink = 0;
     } else if (p.staggerTimer > 0) {
       pose.torsoTilt = -Math.PI / 2 * p.facing;
       pose.headPitch = 0;
@@ -359,6 +372,13 @@ export function smoothAndFinalizePose(
       const aimT = computeHeadAimTargets(localAimPitch, baseWorldTorso * currentFacingDir, canTorsoAssist);
       let targetWorldTorso = baseWorldTorso + (canTorsoAssist ? (aimT.torsoAssist * currentFacingDir) : 0);
       let targetHeadPitch = aimT.headPitch;
+
+      if ((targets.idleWeight || 0) > 0.01) {
+        targetWorldTorso += (targets.idleTorsoTilt || 0) * currentFacingDir;
+        if (Math.abs(localAimPitch) < 0.05 && (p.shootPoseWeight || 0) < 0.25) {
+          targetHeadPitch += (targets.idleHeadPitch || 0);
+        }
+      }
 
       if (isTurboIronMan) {
         // Full-body spring rotation is applied on the rig in renderer.js -> add live G-load spine arch (+-5..12 deg) and forward look-ahead head pitch
@@ -488,9 +508,10 @@ export function smoothAndFinalizePose(
 
   const cosTorsoT = Math.cos(pose.torsoTilt);
   const sinTorsoT = Math.sin(pose.torsoTilt);
+  const idleChestLift = Number.isFinite(pose.idleChestLift) ? pose.idleChestLift : 0;
 
-  const headTopX = hipX + (36 * sinTorsoT);
-  const headTopY = hipY - (36 * cosTorsoT) + ((p.headBob || 0) * 0.75);
+  const headTopX = hipX + ((36 + idleChestLift) * sinTorsoT);
+  const headTopY = hipY - ((36 + idleChestLift) * cosTorsoT) + ((p.headBob || 0) * 0.75);
   if (p.head) {
     p.head.x = headTopX;
     p.head.y = headTopY;
@@ -501,8 +522,8 @@ export function smoothAndFinalizePose(
   if (!p.width) p.width = p.w || 24;
 
   const shOffsetHoriz = (-cosYaw * 0.35) - (sinYaw * 4.5);
-  const lyRightSh = -19.5 - (pose.shoulderTilt * 7.5 * cosYaw);
-  const lyLeftSh = -19.5 + (pose.shoulderTilt * 7.5 * cosYaw);
+  const lyRightSh = -19.5 - idleChestLift - (pose.shoulderTilt * 7.5 * cosYaw);
+  const lyLeftSh = -19.5 - idleChestLift + (pose.shoulderTilt * 7.5 * cosYaw);
 
   let shRightX = hipX + (shOffsetHoriz * cosTorsoT - lyRightSh * sinTorsoT);
   let shRightY = hipY + (shOffsetHoriz * sinTorsoT + lyRightSh * cosTorsoT);
@@ -512,12 +533,12 @@ export function smoothAndFinalizePose(
   let shLeftY = hipY + ((-shOffsetHoriz + tacticalLeadSh) * sinTorsoT + lyLeftSh * cosTorsoT);
 
   if (!Number.isFinite(shRightX) || !Number.isFinite(shRightY)) {
-    shRightX = hipX + (shOffsetHoriz * cosTorsoT - (-19.5) * sinTorsoT);
-    shRightY = hipY + (shOffsetHoriz * sinTorsoT + (-19.5) * cosTorsoT);
+    shRightX = hipX + (shOffsetHoriz * cosTorsoT - (-19.5 - idleChestLift) * sinTorsoT);
+    shRightY = hipY + (shOffsetHoriz * sinTorsoT + (-19.5 - idleChestLift) * cosTorsoT);
   }
   if (!Number.isFinite(shLeftX) || !Number.isFinite(shLeftY)) {
-    shLeftX = hipX + ((-shOffsetHoriz + tacticalLeadSh) * cosTorsoT - (-19.5) * sinTorsoT);
-    shLeftY = hipY + ((-shOffsetHoriz + tacticalLeadSh) * sinTorsoT + (-19.5) * cosTorsoT);
+    shLeftX = hipX + ((-shOffsetHoriz + tacticalLeadSh) * cosTorsoT - (-19.5 - idleChestLift) * sinTorsoT);
+    shLeftY = hipY + ((-shOffsetHoriz + tacticalLeadSh) * sinTorsoT + (-19.5 - idleChestLift) * cosTorsoT);
   }
 
   const activeReach = (isLivingStandingZombie && ((p.biteWindupTimer && p.biteWindupTimer > 0) || (p.attackAnim && p.attackAnim > 0)))

@@ -37,6 +37,147 @@ const _turboWeaponHold = {
   leftHandTarget: { x: 0, y: 0 }
 };
 
+const _idleWeaponHold = {
+  pivotX: 0,
+  pivotY: 0,
+  angle: 0,
+  charFacing: 1,
+  weight: 0,
+  boltOffset: 0,
+  isMagInGun: true,
+  heldMag: null,
+  rightShoulderX: 0,
+  rightShoulderY: 0,
+  shoulderPocketX: 0,
+  shoulderPocketY: 0,
+  aimX: 0,
+  aimY: 0,
+  kickback: 0,
+  muzzleRise: 0,
+  barrelLen: 0,
+  rightHandTarget: { x: 0, y: 0 },
+  leftHandTarget: { x: 0, y: 0 }
+};
+
+export const IDLE_BREATH_CONFIG = Object.freeze({
+  BREATH_PERIOD_SEC: 3.25,          // spokojny oddech klatki piersiowej (~3.0-3.5 s)
+  WEAPON_PHASE_LAG_RAD: 0.50,       // opoznienie fazowe ciezaru broni (~0.4-0.6 rad)
+  HEAD_SCAN_PERIOD_SEC: 6.7,        // asynchroniczny cykl czujnosci glowy (~5.5-7.5 s)
+  BLINK_PERIOD_SEC: 4.6,            // subtelne mrugniecie co kilka sekund
+  BLINK_DURATION_SEC: 0.14,
+  PELVIS_BASE_OFFSET_Y: 0.22,
+  PELVIS_BREATH_AMP_Y: 0.08,        // praca miednicy <= 0.16 px (kolana <= 0.5 px)
+  CHEST_LIFT_AMP_Y: 0.65,           // unoszenie/opadanie barkow i klatki (~1.46 px z miednica)
+  TORSO_TILT_AMP_RAD: 0.018,        // subtelna praca torsoTilt (~0.015-0.025 rad)
+  WEAPON_HEAVE_AMP_Y: 0.72,         // pionowa praca ciezaru broni
+  WEAPON_SWAY_AMP_X: 0.24,
+  WEAPON_PITCH_AMP_RAD: 0.020,      // mikrorotacja lufy (~0.015-0.025 rad)
+  HEAD_PITCH_AMP_RAD: 0.0155,       // subtelny mikroruch glowy (< 1 deg)
+  LEAD_FOOT_REST_X: 8.5,            // lewa / dalsza noga wykroczna (facing > 0)
+  LEAD_FOOT_BRACE_X: 13.5,
+  REAR_FOOT_REST_X: -7.8,           // prawa / blizsza noga zakroczna (facing > 0)
+  REAR_FOOT_BRACE_X: -13.0
+});
+
+const _TWO_PI = Math.PI * 2;
+const _BREATH_OMEGA = _TWO_PI / IDLE_BREATH_CONFIG.BREATH_PERIOD_SEC;
+const _HEAD_OMEGA = _TWO_PI / IDLE_BREATH_CONFIG.HEAD_SCAN_PERIOD_SEC;
+
+const _idleMotionOut = {
+  weight: 0,
+  pelvisOffsetY: 0,
+  chestLiftY: 0,
+  torsoTilt: 0,
+  weaponX: 0,
+  weaponY: 0,
+  weaponPitch: 0,
+  headPitch: 0,
+  eyeLookX: 0,
+  eyeLookY: 0,
+  blink: 0,
+  armBreathSwing: 0,
+  armBreathElbow: 0
+};
+
+/**
+ * Wylicza bezalokacyjny, asynchroniczny mikroruch taktycznego IDLE (oddech klatki,
+ * opozniony w fazie ciezar broni, wolniejszy mikroruch glowy i oczu).
+ * Stopy pozostaja zakotwiczone na podlozu (zero zmiany footY).
+ */
+export function computeIdleMotion(p, isGrounded, speed, out = _idleMotionOut) {
+  const isStandingIdle = !!(
+    p &&
+    !p.isDead &&
+    !p.isZombie &&
+    !p.isRolling &&
+    !p.isProne &&
+    !p.isCrouching &&
+    isGrounded &&
+    !p.isJumping &&
+    !(p.staggerTimer > 0) &&
+    !p.isJumpCharging &&
+    !(p.kickMode === 'SPARTAN' && p.kickState !== 'IDLE') &&
+    !p.isGroundSlamming &&
+    !(p.throwAnim && p.throwAnim.active) &&
+    !((p.turboIntensity || 0) > 0.05) &&
+    p.gaitMode === 'IDLE' &&
+    speed < 0.2
+  );
+
+  if (!isStandingIdle) {
+    out.weight = 0;
+    out.pelvisOffsetY = 0;
+    out.chestLiftY = 0;
+    out.torsoTilt = 0;
+    out.weaponX = 0;
+    out.weaponY = 0;
+    out.weaponPitch = 0;
+    out.headPitch = 0;
+    out.eyeLookX = 0;
+    out.eyeLookY = 0;
+    out.blink = 0;
+    out.armBreathSwing = 0;
+    out.armBreathElbow = 0;
+    return out;
+  }
+
+  const tSec = (typeof p.idleTime === 'number' && Number.isFinite(p.idleTime))
+    ? p.idleTime
+    : (typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
+  const braceW = Math.max(0, Math.min(1, p.shootPoseWeight || 0));
+  const aimDamp = 1.0 - braceW * 0.55;
+
+  const bPhase = tSec * _BREATH_OMEGA;
+  const breath = (Math.sin(bPhase) + 0.12 * Math.sin(bPhase * 2 - 0.5)) / 1.12;
+
+  const wPhase = bPhase - IDLE_BREATH_CONFIG.WEAPON_PHASE_LAG_RAD;
+  const wepBreath = (Math.sin(wPhase) + 0.10 * Math.sin(wPhase * 2 - 0.5)) / 1.10;
+
+  const hPhase = tSec * _HEAD_OMEGA;
+  const headScan = Math.sin(hPhase + 0.7) * 0.72 + Math.sin(hPhase * 0.53 + 2.1) * 0.28;
+
+  const blinkPeriod = IDLE_BREATH_CONFIG.BLINK_PERIOD_SEC;
+  const blinkDur = IDLE_BREATH_CONFIG.BLINK_DURATION_SEC;
+  let blinkPhase = (tSec + 1.35) % blinkPeriod;
+  if (blinkPhase < 0) blinkPhase += blinkPeriod;
+  const blink = blinkPhase < blinkDur ? Math.sin((blinkPhase / blinkDur) * Math.PI) : 0;
+
+  out.weight = 1;
+  out.pelvisOffsetY = (IDLE_BREATH_CONFIG.PELVIS_BASE_OFFSET_Y * (1 - braceW)) - breath * IDLE_BREATH_CONFIG.PELVIS_BREATH_AMP_Y;
+  out.chestLiftY = breath * IDLE_BREATH_CONFIG.CHEST_LIFT_AMP_Y;
+  out.torsoTilt = -breath * IDLE_BREATH_CONFIG.TORSO_TILT_AMP_RAD * aimDamp;
+  out.weaponX = wepBreath * IDLE_BREATH_CONFIG.WEAPON_SWAY_AMP_X * aimDamp;
+  out.weaponY = -wepBreath * IDLE_BREATH_CONFIG.WEAPON_HEAVE_AMP_Y * aimDamp;
+  out.weaponPitch = wepBreath * IDLE_BREATH_CONFIG.WEAPON_PITCH_AMP_RAD * aimDamp;
+  out.headPitch = headScan * IDLE_BREATH_CONFIG.HEAD_PITCH_AMP_RAD;
+  out.eyeLookX = Math.cos(hPhase * 1.15) * 0.14;
+  out.eyeLookY = headScan * 0.16;
+  out.blink = blink;
+  out.armBreathSwing = wepBreath * 0.024;
+  out.armBreathElbow = -wepBreath * 0.018;
+  return out;
+}
+
 const _poseOut = {
   footFrontX: 0,
   footFrontY: 0,
@@ -55,7 +196,14 @@ const _poseOut = {
   hipX: 0,
   hipY: 0,
   hasActiveWeapon: false,
-  weaponHold: null
+  weaponHold: null,
+  idleWeight: 0,
+  idleChestLiftY: 0,
+  idleTorsoTilt: 0,
+  idleHeadPitch: 0,
+  idleEyeLookX: 0,
+  idleEyeLookY: 0,
+  idleBlink: 0
 };
 
 function getCrouchWorldSlopeTan(p) {
@@ -85,6 +233,7 @@ export function resolveBasePoseTargets(
   let rawFootBackSwingFactor = 0;
   let rawFrontSwing = 0.05, rawFrontElbow = 0.32;
   let rawBackSwing = -0.03, rawBackElbow = 0.26;
+  const idle = computeIdleMotion(p, isGrounded, speed);
 
   if (p.isDead) {
     if (p.isZombie) {
@@ -545,22 +694,27 @@ export function resolveBasePoseTargets(
     if (p.meleeState) {
       braceW = Math.max(braceW, 0.85);
     }
-    const frontOffset = lerp(3, 16, braceW) * p.facing;
-    const backOffset = lerp(-3, -15, braceW) * p.facing;
+    // Taktyczna postawa strzelecka: lewa/dalsza noga (backLeg przy facing > 0) wykroczna do przodu,
+    // prawa/blizsza (frontLeg) pewnie odstawiona w tyl jako podparcie odrzutu, pelne lustro dla facing < 0
+    const backOffset = lerp(IDLE_BREATH_CONFIG.LEAD_FOOT_REST_X, IDLE_BREATH_CONFIG.LEAD_FOOT_BRACE_X, braceW) * p.facing;
+    const frontOffset = lerp(IDLE_BREATH_CONFIG.REAR_FOOT_REST_X, IDLE_BREATH_CONFIG.REAR_FOOT_BRACE_X, braceW) * p.facing;
+
+    if (idle.weight > 0) {
+      hipY += idle.pelvisOffsetY;
+    }
 
     rawFootFrontTargetX = hipX + frontOffset;
     rawFootFrontTargetY = plantFloorY;
-    rawFootFrontAnkle = lerp(0, 0.06, braceW) * p.facing;
+    rawFootFrontAnkle = 0;
 
     rawFootBackTargetX = hipX + backOffset;
     rawFootBackTargetY = plantFloorY;
-    rawFootBackAnkle = lerp(0, -0.14, braceW) * p.facing;
+    rawFootBackAnkle = 0;
 
-    const breathe = Math.sin(performance.now() * 0.003) * 0.03;
-    rawFrontSwing = 0.05 + breathe;
-    rawFrontElbow = 0.35;
-    rawBackSwing = -0.05 - breathe;
-    rawBackElbow = 0.30;
+    rawFrontSwing = 0.05 + idle.armBreathSwing;
+    rawFrontElbow = 0.35 + idle.armBreathElbow;
+    rawBackSwing = -0.05 - idle.armBreathSwing * 0.85;
+    rawBackElbow = 0.30 + idle.armBreathElbow;
   } else {
     const legBackTraj = getBlendedFootTrajectory(p.stridePhase + Math.PI, p.gaitMode, speed, p);
     const legFrontTraj = getBlendedFootTrajectory(p.stridePhase, p.gaitMode, speed, p);
@@ -704,6 +858,48 @@ export function resolveBasePoseTargets(
       _turboWeaponHold.leftHandTarget.y = lerp(hold.leftHandTarget.y, lTuckY, wt);
       hold = _turboWeaponHold;
       weaponHold = _turboWeaponHold;
+    } else if (idle.weight > 0.01 && hold) {
+      const fDir = (hold.charFacing < 0) ? -1 : 1;
+      const dX = idle.weaponX * fDir;
+      const dY = idle.weaponY;
+      const dAng = idle.weaponPitch;
+      const cosD = Math.cos(dAng);
+      const sinD = Math.sin(dAng);
+      const basePX = hold.pivotX;
+      const basePY = hold.pivotY;
+      const newPX = basePX + dX;
+      const newPY = basePY + dY;
+
+      _idleWeaponHold.pivotX = newPX;
+      _idleWeaponHold.pivotY = newPY;
+      _idleWeaponHold.angle = hold.angle + dAng;
+      _idleWeaponHold.charFacing = hold.charFacing;
+      _idleWeaponHold.weight = hold.weight || 0;
+      _idleWeaponHold.boltOffset = hold.boltOffset || 0;
+      _idleWeaponHold.isMagInGun = hold.isMagInGun !== false;
+      _idleWeaponHold.heldMag = hold.heldMag || null;
+      _idleWeaponHold.rightShoulderX = hold.rightShoulderX || 0;
+      _idleWeaponHold.rightShoulderY = hold.rightShoulderY || 0;
+      _idleWeaponHold.shoulderPocketX = hold.shoulderPocketX || 0;
+      _idleWeaponHold.shoulderPocketY = hold.shoulderPocketY || 0;
+      _idleWeaponHold.aimX = hold.aimX || 0;
+      _idleWeaponHold.aimY = hold.aimY || 0;
+      _idleWeaponHold.kickback = hold.kickback || 0;
+      _idleWeaponHold.muzzleRise = hold.muzzleRise || 0;
+      _idleWeaponHold.barrelLen = hold.barrelLen || 0;
+
+      const rLocX = (hold.rightHandTarget.x - basePX) * fDir;
+      const rLocY = hold.rightHandTarget.y - basePY;
+      _idleWeaponHold.rightHandTarget.x = newPX + (rLocX * cosD - rLocY * sinD) * fDir;
+      _idleWeaponHold.rightHandTarget.y = newPY + (rLocX * sinD + rLocY * cosD);
+
+      const lLocX = (hold.leftHandTarget.x - basePX) * fDir;
+      const lLocY = hold.leftHandTarget.y - basePY;
+      _idleWeaponHold.leftHandTarget.x = newPX + (lLocX * cosD - lLocY * sinD) * fDir;
+      _idleWeaponHold.leftHandTarget.y = newPY + (lLocX * sinD + lLocY * cosD);
+
+      hold = _idleWeaponHold;
+      weaponHold = _idleWeaponHold;
     }
 
     const tiltWep = p.pose?.torsoTilt || p.torsoTilt || 0;
@@ -714,7 +910,7 @@ export function resolveBasePoseTargets(
     const shOffsetHorizWep = p.isProne
       ? ((-cosYaw * 0.35) - (sinYaw * 4.5))
       : ((cosYaw * 1.6) - (sinYaw * 4.6));
-    const lyBaseWep = p.isProne ? -19.5 : -24.0;
+    const lyBaseWep = p.isProne ? -19.5 : (-24.0 - idle.chestLiftY);
     const lyRightWep = lyBaseWep - (shTiltWep * 7.5 * cosYaw);
     const lyLeftWep = lyBaseWep + (shTiltWep * 7.5 * cosYaw);
 
@@ -865,5 +1061,12 @@ export function resolveBasePoseTargets(
   _poseOut.hipY = hipY;
   _poseOut.hasActiveWeapon = hasActiveWeapon;
   _poseOut.weaponHold = weaponHold;
+  _poseOut.idleWeight = idle.weight;
+  _poseOut.idleChestLiftY = idle.chestLiftY;
+  _poseOut.idleTorsoTilt = idle.torsoTilt;
+  _poseOut.idleHeadPitch = idle.headPitch;
+  _poseOut.idleEyeLookX = idle.eyeLookX;
+  _poseOut.idleEyeLookY = idle.eyeLookY;
+  _poseOut.idleBlink = idle.blink;
   return _poseOut;
 }

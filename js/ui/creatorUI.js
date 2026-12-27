@@ -8,6 +8,7 @@ import { drawPlayer, setLocalPlayerCustomVisuals } from '../player/renderer.js';
 import { STORAGE_KEY_LOADOUT, getStoredLoadout, saveStoredLoadout, initPlayerLoadout } from '../loadout/state.js';
 import { getShopItemById } from '../shop/catalog.js';
 import {
+  shopState,
   getEquippedShopCosmetics,
   unequipShopItem,
   syncShopCosmeticsToPlayer
@@ -453,8 +454,91 @@ export function switchCreatorTab(ui, tabId = 'hair') {
   }
 }
 
+let _creatorVisibilityBound = false;
+let _activeCreatorUi = null;
+
+function isCreatorPreviewCanvasVisible(canvas) {
+  if (!canvas || canvas.isConnected === false) return false;
+  if (typeof document !== 'undefined') {
+    if (document.hidden) return false;
+    const creatorBox = (typeof canvas.closest === 'function')
+      ? canvas.closest('.creator-modal-box')
+      : null;
+    const creatorMount = document.getElementById('lobby-creator-mount');
+    const isMounted = !!(creatorBox && creatorMount && creatorBox.parentElement === creatorMount);
+    if (isMounted) {
+      const screenEl = document.getElementById('screen-arena-select');
+      if (screenEl && screenEl.classList && screenEl.classList.contains('hidden')) return false;
+      const paneEl = document.getElementById('lobby-pane-creator');
+      if (paneEl && paneEl.classList && !paneEl.classList.contains('active')) return false;
+    } else {
+      const overlayEl = document.getElementById('creator-overlay');
+      if (overlayEl && overlayEl.style && overlayEl.style.display === 'none') return false;
+    }
+  }
+  const stageEl = canvas.parentElement;
+  if (!stageEl) return false;
+  return stageEl.clientWidth >= MIN_PREVIEW_STAGE_PX && stageEl.clientHeight >= MIN_PREVIEW_STAGE_PX;
+}
+
+function scheduleCreatorPreviewTick(ui) {
+  if (!ui || !ui._creatorPreviewActive) return;
+  if (ui.creatorRafId !== null && ui.creatorRafId !== undefined) return;
+  if (typeof requestAnimationFrame !== 'function') return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+
+  const tick = (nowMs) => {
+    ui.creatorRafId = null;
+    if (!ui._creatorPreviewActive) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      ui._creatorLastFrameMs = 0;
+      return;
+    }
+    const drawn = drawCreatorPreviewFrame(ui, nowMs);
+    if (drawn === false && ui._creatorPreviewActive) {
+      const canvas = (typeof document !== 'undefined') ? document.getElementById('creator-preview-canvas') : null;
+      if (!canvas || canvas.isConnected === false || !isCreatorPreviewCanvasVisible(canvas)) {
+        stopCreatorPreview(ui);
+        return;
+      }
+    }
+    if (ui._creatorPreviewActive) {
+      scheduleCreatorPreviewTick(ui);
+    }
+  };
+  ui.creatorRafId = requestAnimationFrame(tick);
+}
+
+function ensureCreatorVisibilityListener() {
+  if (_creatorVisibilityBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  _creatorVisibilityBound = true;
+  document.addEventListener('visibilitychange', () => {
+    const ui = _activeCreatorUi;
+    if (!ui) return;
+    if (document.hidden) {
+      if (ui.creatorRafId !== null && ui.creatorRafId !== undefined && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(ui.creatorRafId);
+      }
+      ui.creatorRafId = null;
+      ui._creatorLastFrameMs = 0;
+    } else if (ui._creatorPreviewActive) {
+      const canvas = document.getElementById('creator-preview-canvas');
+      if (isCreatorPreviewCanvasVisible(canvas)) {
+        ui._creatorLastFrameMs = 0;
+        scheduleCreatorPreviewTick(ui);
+      } else {
+        stopCreatorPreview(ui);
+      }
+    }
+  });
+}
+
 export function startCreatorPreview(ui) {
   stopCreatorPreview(ui);
+  if (!ui) return;
+  _activeCreatorUi = ui;
+  ensureCreatorVisibilityListener();
+
   const activeClassObj = CLASSES.STRIKER;
   const bodyDef = activeClassObj?.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
   if (!ui.creatorDummyPlayer) {
@@ -478,6 +562,7 @@ export function startCreatorPreview(ui) {
       yaw: 0,
       gaitMode: 'IDLE',
       stridePhase: 0,
+      idleTime: 0,
       torsoTilt: 0,
       torsoTiltVel: 0,
       headPitch: 0,
@@ -527,6 +612,9 @@ export function startCreatorPreview(ui) {
     ui.creatorDummyPlayer.shinLen = bodyDef.shinLen;
     ui.creatorDummyPlayer.upperArmLen = bodyDef.upperArmLen;
     ui.creatorDummyPlayer.forearmLen = bodyDef.forearmLen;
+    if (!Number.isFinite(ui.creatorDummyPlayer.idleTime)) {
+      ui.creatorDummyPlayer.idleTime = 0;
+    }
     ui.creatorDummyPlayer.customVisuals = { ...(ui.appearance || DEFAULT_GENDER_APPEARANCES.male) };
     ui.creatorDummyPlayer._hairImpulse = 1.0;
   }
@@ -541,27 +629,28 @@ export function startCreatorPreview(ui) {
     startCrosshairPreviewIfActive();
   }
 
-  const tick = () => {
-    if (!ui.creatorRafId) return;
-    drawCreatorPreviewFrame(ui);
-    if (ui.creatorRafId) {
-      ui.creatorRafId = requestAnimationFrame(tick);
-    }
-  };
-  ui.creatorRafId = requestAnimationFrame(tick);
+  ui._creatorPreviewActive = true;
+  ui._creatorLastFrameMs = 0;
+  scheduleCreatorPreviewTick(ui);
 }
 
 export function stopCreatorPreview(ui) {
   stopCrosshairPreview();
-  if (ui && ui.creatorRafId) {
-    cancelAnimationFrame(ui.creatorRafId);
-    ui.creatorRafId = null;
+  if (ui) {
+    ui._creatorPreviewActive = false;
+    ui._creatorLastFrameMs = 0;
+    if (ui.creatorRafId !== null && ui.creatorRafId !== undefined) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(ui.creatorRafId);
+      }
+      ui.creatorRafId = null;
+    }
   }
 }
 
-export function drawCreatorPreviewFrame(ui) {
+export function drawCreatorPreviewFrame(ui, nowMs = undefined) {
   const canvas = document.getElementById('creator-preview-canvas');
-  if (!canvas || canvas.isConnected === false) return;
+  if (!canvas || canvas.isConnected === false) return false;
 
   if (!ui._creatorCanvasSize) {
     ui._creatorCanvasSize = { cssW: 0, cssH: 0, dpr: 0, cw: 0, ch: 0 };
@@ -572,25 +661,32 @@ export function drawCreatorPreviewFrame(ui) {
 
   const stageEl = canvas.parentElement;
   if (!stageEl || stageEl.clientWidth < MIN_PREVIEW_STAGE_PX || stageEl.clientHeight < MIN_PREVIEW_STAGE_PX) {
-    return;
+    return false;
   }
 
   const ctx = canvas.getContext('2d');
-  if (!ctx || isPreviewContextLost(ctx)) return;
+  if (!ctx || isPreviewContextLost(ctx)) return false;
+
+  const curMs = Number.isFinite(nowMs) ? nowMs : (typeof performance !== 'undefined' ? performance.now() : 0);
+  const prevMs = ui._creatorLastFrameMs || 0;
+  const dtSec = (prevMs > 0 && curMs >= prevMs)
+    ? Math.max(0, Math.min(0.05, (curMs - prevMs) * 0.001))
+    : (1 / 60);
+  ui._creatorLastFrameMs = curMs;
 
   if (ui.activeCreatorTab === 'jetpack') {
-    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    if (!ui._lastJetpackTileTick || (now - ui._lastJetpackTileTick) > 35) {
-      ui._lastJetpackTileTick = now;
+    if (!ui._lastJetpackTileTick || (curMs - ui._lastJetpackTileTick) > 35) {
+      ui._lastJetpackTileTick = curMs;
       renderCreatorJetpackTiles(ui);
     }
   }
 
   const sizeInfo = syncPreviewCanvasSize(canvas, ui._creatorCanvasSize);
-  if (sizeInfo.skipped) return;
-  const { cssW: cw, cssH: ch, scaleX, scaleY } = sizeInfo;
+  if (sizeInfo.skipped) return false;
+  const cw = sizeInfo.cssW;
+  const ch = sizeInfo.cssH;
   if (typeof ctx.setTransform === 'function') {
-    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    ctx.setTransform(sizeInfo.scaleX, 0, 0, sizeInfo.scaleY, 0, 0);
   }
   ctx.clearRect(0, 0, cw, ch);
 
@@ -633,7 +729,7 @@ export function drawCreatorPreviewFrame(ui) {
   ctx.restore();
 
   const dummy = ui.creatorDummyPlayer;
-  if (!dummy) return;
+  if (!dummy) return false;
   const activeClassObj = CLASSES.STRIKER;
   const bodyDef = activeClassObj?.body || { w: 24, h: 70, thighLen: 25, shinLen: 24, upperArmLen: 14, forearmLen: 13 };
   dummy.currentClass = activeClassObj;
@@ -644,21 +740,27 @@ export function drawCreatorPreviewFrame(ui) {
   dummy.shinLen = bodyDef.shinLen;
   dummy.upperArmLen = bodyDef.upperArmLen;
   dummy.forearmLen = bodyDef.forearmLen;
+  dummy.idleTime = (Number.isFinite(dummy.idleTime) ? dummy.idleTime : 0) + dtSec;
 
-  const liveCos = getEquippedShopCosmetics();
+  const eq = shopState.equipped;
+  const eqCostume = eq.costumeSkin || null;
+  const eqJetpack = eq.jetpackSkin || null;
+  const eqHead = eq.headSkin || null;
+  const eqBoots = eq.bootsSkin || null;
+  const eqTrail = eq.effectSkin || null;
   if (!dummy.customVisuals) dummy.customVisuals = {};
   if (
-    dummy.customVisuals.costumeSkin !== liveCos.costumeSkin ||
-    dummy.customVisuals.jetpackSkin !== liveCos.jetpackSkin ||
-    dummy.customVisuals.headSkin !== liveCos.headSkin ||
-    dummy.customVisuals.bootsSkin !== liveCos.bootsSkin ||
-    dummy.customVisuals.trailEffect !== liveCos.effectSkin
+    dummy.customVisuals.costumeSkin !== eqCostume ||
+    dummy.customVisuals.jetpackSkin !== eqJetpack ||
+    dummy.customVisuals.headSkin !== eqHead ||
+    dummy.customVisuals.bootsSkin !== eqBoots ||
+    dummy.customVisuals.trailEffect !== eqTrail
   ) {
-    dummy.customVisuals.costumeSkin = liveCos.costumeSkin;
-    dummy.customVisuals.jetpackSkin = liveCos.jetpackSkin;
-    dummy.customVisuals.headSkin = liveCos.headSkin;
-    dummy.customVisuals.bootsSkin = liveCos.bootsSkin;
-    dummy.customVisuals.trailEffect = liveCos.effectSkin;
+    dummy.customVisuals.costumeSkin = eqCostume;
+    dummy.customVisuals.jetpackSkin = eqJetpack;
+    dummy.customVisuals.headSkin = eqHead;
+    dummy.customVisuals.bootsSkin = eqBoots;
+    dummy.customVisuals.trailEffect = eqTrail;
     dummy._visualsDirty = true;
     syncCreatorCostumeNotice(ui);
   }
@@ -677,6 +779,7 @@ export function drawCreatorPreviewFrame(ui) {
   ctx.scale(creatorScale, creatorScale);
   drawPlayer(ctx, 0, dummy);
   ctx.restore();
+  return true;
 }
 
 /**

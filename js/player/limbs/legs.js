@@ -2,7 +2,7 @@
 // PLAYER/LIMBS/LEGS.JS - RENDEROWANIE NOG 2.5D IK, SPODNI, BUTOW I KABUR
 // =========================================================================
 
-import { solve2BoneIK, lerpAngle } from '../ik.js';
+import { solve2BoneIK, lerpAngle, IDLE_LEG_SOFT_ZONE } from '../ik.js';
 
 // Wspoldzielony bufor wynikowy dla kata kostki i ugiecia palcow (zero alokacji na klatke)
 const _bootPoseOut = {
@@ -16,6 +16,27 @@ function wrapAnglePi(a) {
   let r = (a + Math.PI) % (Math.PI * 2);
   if (r < 0) r += Math.PI * 2;
   return r - Math.PI;
+}
+
+function isGroundedStandingIdleLeg(playerRef) {
+  return !!(
+    playerRef &&
+    !playerRef.isDead &&
+    !playerRef.isZombie &&
+    !playerRef.isRolling &&
+    !playerRef.isProne &&
+    !playerRef.isCrouching &&
+    playerRef.gaitMode === 'IDLE' &&
+    playerRef.onGround !== false &&
+    !playerRef.isJumping &&
+    !(playerRef.staggerTimer > 0) &&
+    !playerRef.isJumpCharging &&
+    !(playerRef.kickMode === 'SPARTAN' && playerRef.kickState !== 'IDLE') &&
+    playerRef.kickState !== 'SWING' &&
+    !playerRef.isCharging &&
+    !playerRef.isGroundSlamming &&
+    !((playerRef.turboIntensity || 0) > 0.05)
+  );
 }
 
 /**
@@ -153,6 +174,18 @@ export function solveBootAnkleAndFlex(localShinAng, ankleRot, facing, playerRef,
 
     targetLocalFootAngle = localEffAnkle;
     targetEffAnkle = localEffAnkle * f;
+  } else if (isGroundedStandingIdleLeg(playerRef)) {
+    // Taktyczna postawa stojacego IDLE: obie podeszwy plasko i sztywno osadzone na linii podloza / zbocza
+    const rawSlope = (playerRef.pose && Number.isFinite(playerRef.pose.groundSlopeAngle))
+      ? playerRef.pose.groundSlopeAngle
+      : (Number.isFinite(playerRef.groundSlopeAngle)
+        ? playerRef.groundSlopeAngle
+        : (Number.isFinite(playerRef.groundSlope) ? Math.atan(playerRef.groundSlope) : 0));
+    const worldSlope = Math.max(-0.62, Math.min(0.62, rawSlope));
+    targetEffAnkle = worldSlope;
+    targetLocalFootAngle = worldSlope * f;
+    targetToeBend = 0;
+    targetFlex = 0;
   } else {
     const shinPerp = localShinAng - Math.PI / 2;
     const heelToBall = shinPerp + (ankleRot * f * 0.28);
@@ -281,7 +314,8 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
     l1 = l1 * proneScale;
     l2 = l2 * proneScale;
   }
-  const ik = solve2BoneIK(hipX, hipY, targetFootX, safeFootY, l1, l2, facing, -1, isSpecialKickOrProne);
+  const legSoftZone = (!isSpecialKickOrProne && isGroundedStandingIdleLeg(playerRef)) ? IDLE_LEG_SOFT_ZONE : 2.4;
+  const ik = solve2BoneIK(hipX, hipY, targetFootX, safeFootY, l1, l2, facing, -1, isSpecialKickOrProne, legSoftZone);
   const thighAng = Math.atan2(ik.kneeY - hipY, ik.kneeX - hipX);
   const shinAng = Math.atan2(ik.footY - ik.kneeY, ik.footX - ik.kneeX);
 
@@ -790,6 +824,9 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
     const isReleasingFlex = targetFlex < (pose[flexProp] || 0);
     flexSmooth = isReleasingFlex ? 0.82 : 0.76;
     ankleSmooth = 0.72;
+  } else if (isGroundedStandingIdleLeg(playerRef)) {
+    flexSmooth = 0.68;
+    ankleSmooth = 0.68;
   }
 
   pose[flexProp] += (targetFlex - pose[flexProp]) * flexSmooth;

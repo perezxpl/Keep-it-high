@@ -213,6 +213,10 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
       const relAngle = lookAngle - (pose.torsoTilt * currentFacingDir) - pose.headPitch;
       lookX = Math.cos(relAngle) * 0.65;
       lookY = Math.sin(relAngle) * 0.45;
+      if (Math.abs(lookAngle) < 0.05 && (p.shootPoseWeight || 0) < 0.25 && pose) {
+        lookX += (pose.idleEyeLookX || 0);
+        lookY += (pose.idleEyeLookY || 0);
+      }
     }
 
     if (v.isZombieVisuals || p.isZombie) {
@@ -271,20 +275,32 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
         ctx.fillRect(4.4, mouthBottomY - 0.7, 0.8, 0.7);
       }
     } else {
-      ctx.fillStyle = '#ffffff';
+      const blinkAmt = (!p.isDead && !p.isRolling && pose && Number.isFinite(pose.idleBlink))
+        ? Math.max(0, Math.min(1, pose.idleBlink))
+        : 0;
+      const eyeOpenScale = 1.0 - blinkAmt * 0.88;
+      const eyeRx = isFemale ? 1.62 : 1.5;
+      const eyeRy = (isFemale ? 1.12 : 1.0) * eyeOpenScale;
+
+      ctx.fillStyle = blinkAmt > 0.72 ? (v.skinDark || '#7c533b') : '#ffffff';
       ctx.beginPath();
-      ctx.ellipse(eyeCenterX, eyeCenterY, isFemale ? 1.62 : 1.5, isFemale ? 1.12 : 1.0, 0, 0, Math.PI * 2);
+      ctx.ellipse(eyeCenterX, eyeCenterY, eyeRx, Math.max(0.16, eyeRy), 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.arc(eyeCenterX + lookX, eyeCenterY + lookY, isFemale ? 0.78 : 0.72, 0, Math.PI * 2);
-      ctx.fill();
+      if (blinkAmt <= 0.68) {
+        const pupilR = (isFemale ? 0.78 : 0.72) * Math.min(1, eyeOpenScale + 0.15);
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(eyeCenterX + lookX, eyeCenterY + lookY * eyeOpenScale, pupilR, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(eyeCenterX + lookX * 0.5 + 0.25, eyeCenterY + lookY * 0.5 - 0.25, 0.35, 0, Math.PI * 2);
-      ctx.fill();
+        if (blinkAmt <= 0.35) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(eyeCenterX + lookX * 0.5 + 0.25, eyeCenterY + lookY * 0.5 - 0.25, 0.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
 
       if (isFemale) {
         ctx.strokeStyle = '#09090b';

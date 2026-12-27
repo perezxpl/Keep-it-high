@@ -22,10 +22,12 @@ export function lerpAngle(a, b, t) {
   return a + diff * t;
 }
 
+export const IDLE_LEG_SOFT_ZONE = 0.25;
+
 /**
  * Analityczny solwer 2-Bone IK oparty na twierdzeniu cosinusów
  */
-export function solve2BoneIK(hx, hy, tx, ty, l1, l2, facing, bendDir = -1, allowRaised = false) {
+export function solve2BoneIK(hx, hy, tx, ty, l1, l2, facing, bendDir = -1, allowRaised = false, softZone = 2.4) {
   if (isNaN(tx) || isNaN(ty)) {
     tx = hx;
     ty = hy + l1 + l2 - 4;
@@ -53,15 +55,15 @@ export function solve2BoneIK(hx, hy, tx, ty, l1, l2, facing, bendDir = -1, allow
 
   // SOFT IK: Płynne tłumienie wyprostu kolana w strefie granicznej (zapobiega knee snapping / popping)
   // Gdy dystans zbliża się do pełnego wyprostu, odległość efektywna asymptotycznie zbiega do maxReach,
-  // zachowując subtelne ugięcie stawu (~3-5 stopni) i eliminując nagłe skoki pochodnej kąta.
-  const softZone = 2.4;
-  const softStart = maxReach - softZone;
+  // zachowując subtelne ugięcie stawu i eliminując nagłe skoki pochodnej kąta.
+  const effSoftZone = (typeof softZone === 'number' && softZone > 0.01) ? softZone : 2.4;
+  const softStart = maxReach - effSoftZone;
   let effD = d;
   let effFootX = tx;
   let effFootY = ty;
 
   if (d > softStart) {
-    effD = maxReach - softZone * Math.exp(-(d - softStart) / softZone);
+    effD = maxReach - effSoftZone * Math.exp(-(d - softStart) / effSoftZone);
     const scale = effD / d;
     effFootX = hx + dx * scale;
     effFootY = hy + dy * scale;
