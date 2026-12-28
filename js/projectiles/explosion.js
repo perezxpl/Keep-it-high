@@ -40,6 +40,7 @@ import {
 import { playSound } from '../audio/index.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { spawnExplosionEffect } from './effects.js';
+import { triggerFireBlastWake } from '../hazards/fireVisuals.js';
 
 /**
  * Glowna procedura wybuchu, obrazen i niszczenia terenu (AoE Destruction)
@@ -48,6 +49,7 @@ export function detonateGrenadeExplosion(expX, expY, radius, shooter, groundY, p
   const rocketVx = (options && typeof options.rocketVx === 'number') ? options.rocketVx : 0;
   const rocketVy = (options && typeof options.rocketVy === 'number') ? options.rocketVy : 0;
   playSound(sourceWeapon === 'RPG7' ? 'explosion_rpg' : 'explosion_grenade', { x: expX, y: expY });
+  triggerFireBlastWake(expX, expY, (radius || 140) * 1.5, sourceWeapon === 'RPG7' ? 28 : 22);
 
   const activeArena = getActiveArena();
   if (activeArena && typeof activeArena.onExplosion === 'function') {

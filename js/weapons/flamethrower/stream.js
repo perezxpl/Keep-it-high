@@ -2,8 +2,14 @@
 // WEAPONS/FLAMETHROWER/STREAM.JS - Strumień ognia w locie i główna pętla update
 // =============================================================================
 
-import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS } from '../../obstacles.js';
+import { checkRayObstacleCollision, obstacles, ARENA_PLATFORMS, getPlatformSurfaceInfo } from '../../obstacles.js';
 import { intersectSegmentWithClosedPolygon, resolveCircleVsClosedPolygon } from '../../obstacles/polygonCollision.js';
+import {
+  isWalkableFireNormal,
+  spawnFireEdgeDrip,
+  applyFireWake,
+  updateFireVisualPools
+} from '../../hazards/fireVisuals.js';
 import { computeMuzzleOcclusion } from '../muzzleOcclusion.js';
 const _flameOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, safeY: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, hitDist: 0, barrelLen: 0, originX: 0, originY: 0 };
 import { spawnBloodSpurt } from '../../world.js';
@@ -295,25 +301,33 @@ export class FlameParticle {
         return false;
       }
 
-      const isWall = Math.abs(mapHit.nx || 0) > 0.6;
+      const hNx = mapHit.nx || 0;
+      const hNy = mapHit.ny !== undefined ? mapHit.ny : -1;
       const customW = 26 + Math.random() * 12;
       const customLife = 180 + Math.floor(Math.random() * 70);
       const customIntensity = 0.65 + Math.random() * 0.55;
 
-      spawnSurfaceFire(mapHit.x, mapHit.y, mapHit.nx || 0, mapHit.ny || -1, this.shooter, this.team, customW, customLife, customIntensity);
-      spawnImpactSplash(mapHit.x, mapHit.y, mapHit.nx || 0, mapHit.ny || -1);
-
-      if (isWall && Math.random() < 0.50) {
-        spawnBurningFuelGlob(
-          mapHit.x + (mapHit.nx || 0) * 2,
-          mapHit.y,
-          (mapHit.nx || 0) * 1.2 + (Math.random() - 0.5) * 0.4,
-          0.8 + Math.random() * 0.6,
+      if (isWalkableFireNormal(hNx, hNy)) {
+        spawnSurfaceFire(mapHit.x, mapHit.y, hNx, hNy, this.shooter, this.team, customW, customLife, customIntensity, {
+          platforms: Array.isArray(platforms) ? platforms : ARENA_PLATFORMS,
+          customObs: obs,
+          groundY
+        });
+      } else {
+        // Pionowa sciana lub sufit: kropla grawitacyjna z puli zamiast pionowego paska ognia
+        spawnFireEdgeDrip(
+          mapHit.x + hNx * 3.0,
+          mapHit.y + (hNy > 0.4 ? 3.0 : 1.0),
+          hNx * (0.55 + Math.random() * 0.55),
+          0.9 + Math.random() * 0.8,
           this.shooter,
           this.team,
-          0.65 + Math.random() * 0.45
+          0.65 + Math.random() * 0.4,
+          customLife - 20,
+          1
         );
       }
+      spawnImpactSplash(mapHit.x, mapHit.y, hNx, hNy);
       return false;
     }
 
@@ -450,6 +464,18 @@ export function spawnFlamethrowerStream(shooter, muzzleX, muzzleY, theta, weapon
   activeFlameStreams.push(pBillow);
 }
 
+function _onDripIgniteSurface(hx, hy, nx, ny, drip) {
+  const fireW = 16 + drip.fuel * 18;
+  const fireLife = Math.min(150, Math.floor(drip.inheritedLife));
+  const fireIntensity = 0.55 + drip.fuel * 0.50;
+  if (fireLife > 16) {
+    spawnSurfaceFire(hx, hy, nx, ny, drip.shooter, drip.team, fireW, fireLife, fireIntensity, {
+      allowRefresh: false,
+      generation: drip.generation
+    });
+  }
+}
+
 /**
  * Główna pętla aktualizacji strumienia ognia i rozlanego ognia
  */
@@ -478,13 +504,33 @@ export function updateFlamethrower(groundY, platforms, customObs, combatants, ba
     }
   }
 
+  // Podmuch od przebiegajacych postaci, jetpacka/turbo oraz pobliskich eksplozji
+  applyFireWake(activeSurfaceFires, combatants);
+
   for (let i = activeSurfaceFires.length - 1; i >= 0; i--) {
     const fire = activeSurfaceFires[i];
-    const alive = fire.update(combatants, ball, groundY, customObs);
+    const alive = fire.update(combatants, ball, groundY, customObs, platforms);
     if (!alive || fire.dead) {
       activeSurfaceFires.splice(i, 1);
     }
   }
+
+  // Aktualizacja prealokowanych pul (krople grawitacyjne, dym, iskry, spalenizna)
+  const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
+  const activePlats = Array.isArray(platforms) ? platforms : ARENA_PLATFORMS;
+  const obsList = customObs || obstacles;
+  updateFireVisualPools(
+    groundY,
+    activePlats,
+    obsList,
+    curArena,
+    checkRayObstacleCollision,
+    intersectSegmentWithClosedPolygon,
+    resolveCircleVsClosedPolygon,
+    getPlatformSurfaceInfo,
+    getRiverbankGroundY,
+    _onDripIgniteSurface
+  );
 
   const targets = Array.isArray(combatants) ? combatants : [];
   for (const ch of targets) {

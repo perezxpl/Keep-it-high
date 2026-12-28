@@ -30,6 +30,10 @@ import {
   spawnBurningFuelGlob,
   igniteCombatant
 } from './flamethrower.js';
+import {
+  isWalkableFireNormal,
+  triggerFireBlastWake
+} from '../hazards/fireVisuals.js';
 
 export const MOLOTOV_SPRITE_PATH = './assets/weapons/molotov.webp?v=v492_molotov_cocktail_spritesheet';
 let _molotovSprite = null;
@@ -566,6 +570,7 @@ export function detonateMolotovExplosion(
   spawnShockwaveRing(expX, expY);
   spawnExplosionFirePuff(expX, expY, 14);
   spawnImpactSplash(expX, expY, hitNormal.nx || 0, hitNormal.ny || -1);
+  triggerFireBlastWake(expX, expY, (radius || 140) * 1.25, 16);
 
   // 3. Obrażenia bezpośrednie i podpalenie postaci
   const targets = Array.isArray(combatants) ? [...combatants] : [];
@@ -655,8 +660,11 @@ export function detonateMolotovExplosion(
   const hNx = hitNormal.nx || 0;
   const hNy = hitNormal.ny !== undefined ? hitNormal.ny : -1;
 
-  // 5A. W samym punkcie rozbicia (jeśli powierzchnia nośna ny < -0.3): 1-2 nieregularne ogniska bazowe
-  if (hNy < -0.3) {
+  // 5A. W samym punkcie rozbicia (wylacznie powierzchnia nosna isWalkableFireNormal): 1-2 ogniska bazowe
+  const activePlats = Array.isArray(platforms) ? platforms : ARENA_PLATFORMS;
+  const obsList = customObs || obstacles;
+  if (isWalkableFireNormal(hNx, hNy)) {
+    const baseOpts = { platforms: activePlats, customObs: obsList, groundY };
     spawnSurfaceFire(
       expX,
       expY,
@@ -666,11 +674,12 @@ export function detonateMolotovExplosion(
       shooter?.team,
       28 + Math.random() * 12,
       220 + Math.floor(Math.random() * 60),
-      0.95 + Math.random() * 0.35
+      0.95 + Math.random() * 0.35,
+      baseOpts
     );
     if (Math.random() < 0.60) {
       spawnSurfaceFire(
-        expX + (Math.random() - 0.5) * 16,
+        expX + (Math.random() - 0.5) * 14,
         expY,
         hNx,
         hNy,
@@ -678,7 +687,8 @@ export function detonateMolotovExplosion(
         shooter?.team,
         22 + Math.random() * 10,
         190 + Math.floor(Math.random() * 50),
-        0.80 + Math.random() * 0.30
+        0.80 + Math.random() * 0.30,
+        baseOpts
       );
     }
   }

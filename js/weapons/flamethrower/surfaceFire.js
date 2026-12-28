@@ -33,7 +33,31 @@ import {
   handleZombieFireDeath,
   handleFireDeath
 } from './burn.js';
-import { renderFireCluster } from './surfaceRenderer.js';
+import {
+  renderFireCluster,
+  drawSingleSurfaceFire
+} from './surfaceRenderer.js';
+import {
+  isWalkableFireNormal,
+  computePlatformHorizontalSpan,
+  measureCeilingClearance,
+  spawnFireEdgeDrip,
+  emitFireSmoke,
+  emitFireEmber,
+  spawnFireScorch,
+  FIRE_MAX_CEILING_PROBE
+} from '../../hazards/fireVisuals.js';
+
+const _spanScratch = {
+  valid: false,
+  leftX: 0,
+  rightX: 0,
+  clippedLeft: false,
+  clippedRight: false,
+  edgeLeftY: 0,
+  edgeRightY: 0,
+  platformId: null
+};
 
 /**
  * Klasa fizycznej kropli płonącego napalmu / ciekłego paliwa (Burning Fuel Glob)
@@ -241,43 +265,11 @@ export class BurningFuelGlob {
       const ny = hit.ny !== undefined ? hit.ny : -1;
 
       const spawnOpts = this.isSecondary
-        ? { allowRefresh: false, generation: this.generation }
-        : null;
-
-      if (Math.abs(nx) > 0.55) {
-        this.x = hx + nx * 3;
-        this.y = hy;
-        let wallLife = 145 + Math.floor(this.fuelAmount * 70);
-        if (this.inheritedLife !== null) {
-          wallLife = Math.min(wallLife, Math.floor(this.inheritedLife));
-        }
-        if (wallLife > 12) {
-          spawnSurfaceFire(
-            hx,
-            hy,
-            nx,
-            0,
-            this.shooter,
-            this.team,
-            18 + this.fuelAmount * 14,
-            wallLife,
-            0.60 + this.fuelAmount * 0.45,
-            spawnOpts
-          );
-        }
-        if (this.isSecondary) {
-          this.dead = true;
-          return false;
-        }
-        this.vx = nx * (0.25 + Math.random() * 0.45);
-        this.vy = 1.4 + Math.random() * 0.9;
-        this.fuelAmount *= 0.55;
-        this.life = Math.min(this.life, 36);
-        this.bounced = true;
-        return true;
-      }
+        ? { allowRefresh: false, generation: this.generation, platforms: activePlats, customObs: obs, groundY }
+        : { platforms: activePlats, customObs: obs, groundY };
 
       if (ny > 0.55) {
+        // Sufit: kropla odbija sie w dol bez klejenia ognia do stropu
         this.x = hx;
         this.y = hy + 3;
         this.vx *= 0.65;
@@ -286,6 +278,33 @@ export class BurningFuelGlob {
         this.bounced = true;
         spawnImpactSplash(hx, hy, nx, ny);
         return true;
+      }
+
+      if (!isWalkableFireNormal(nx, ny)) {
+        // Pionowa sciana lub stromy bok rury: brak pionowego paska WALL!
+        // Paliwo splywa grawitacyjnie w dol (lub konczy lot po odbiciu), nie klejac sie do sciany.
+        if (this.isSecondary || this.bounced) {
+          this.dead = true;
+          return false;
+        }
+        const dripLife = this.inheritedLife !== null
+          ? Math.min(130, Math.floor(this.inheritedLife - 14))
+          : (110 + Math.floor(this.fuelAmount * 50));
+        if (dripLife > 16 && (this.generation || 0) < 2) {
+          spawnFireEdgeDrip(
+            hx + nx * 3.0,
+            hy + 1.0,
+            nx * (0.40 + Math.random() * 0.45),
+            1.15 + Math.random() * 0.85,
+            this.shooter,
+            this.team,
+            this.fuelAmount * 0.65,
+            dripLife,
+            (this.generation || 0) + 1
+          );
+        }
+        this.dead = true;
+        return false;
       }
 
       const fireW = 16 + this.fuelAmount * 22;
@@ -450,27 +469,70 @@ export class SurfaceFire {
     this.flowTimer = 0;
     this.supportCheckTimer = Math.floor(Math.random() * 6);
     this.edgeDripTimer = 0;
+    this.fxEmitTimer = Math.floor(Math.random() * 10);
     this.generation = (options && typeof options.generation === 'number' && Number.isFinite(options.generation)) ? options.generation : 0;
     this.damageCooldown = new Map();
     this.dead = false;
+
+    // Nowe pola fizyczno-wizualne (sway, sufit cache'owany przy powstaniu, zasieg na krawedzi)
+    this.sway = 0;
+    this.windVx = 0;
+    this.wakeStir = 0;
+    this.spanLeft = (options && Number.isFinite(options.spanLeft)) ? options.spanLeft : (this.x - this.width * 0.5);
+    this.spanRight = (options && Number.isFinite(options.spanRight)) ? options.spanRight : (this.x + this.width * 0.5);
+    this.platformId = (options && options.platformId !== undefined) ? options.platformId : null;
+
+    if (options && Number.isFinite(options.ceilingClearance)) {
+      this.ceilingClearance = options.ceilingClearance;
+    } else {
+      const plats = (options && Array.isArray(options.platforms)) ? options.platforms : ARENA_PLATFORMS;
+      const obsList = (options && Array.isArray(options.customObs)) ? options.customObs : obstacles;
+      const gY = (options && Number.isFinite(options.groundY)) ? options.groundY : 1200;
+      this.ceilingClearance = measureCeilingClearance(this.x, this.y, gY, plats, obsList, checkRayObstacleCollision, FIRE_MAX_CEILING_PROBE);
+    }
+    this.ceilingY = (this.ceilingClearance < FIRE_MAX_CEILING_PROBE - 1) ? (this.y - this.ceilingClearance) : -Infinity;
   }
 
-  update(combatants, ball, groundY = 500, customObs = null) {
+  update(combatants, ball, groundY = 500, customObs = null, platforms = null) {
     if (this.dead) return false;
     if (!Number.isFinite(this.life) || !Number.isFinite(this.x) || !Number.isFinite(this.y)) {
       this.dead = true;
       return false;
     }
 
+    // Ochrona: gdyby pionowy segment zostal wstrzykniety z zewnatrz, natychmiast zamien go w krople
+    if (!isWalkableFireNormal(this.nx, this.ny)) {
+      const childLife = Math.floor(this.life - 16);
+      const childGen = (this.generation || 0) + 1;
+      if (childLife > 18 && childGen <= 2) {
+        spawnFireEdgeDrip(
+          this.x + (this.nx || 0) * 3,
+          this.y + 1,
+          (this.nx || 0) * 0.5,
+          1.1,
+          this.shooter,
+          this.team,
+          Math.max(0.45, this.intensity * 0.7),
+          childLife,
+          childGen
+        );
+      }
+      this.dead = true;
+      return false;
+    }
+
     this.life--;
     if (this.life <= 0) {
+      spawnFireScorch(this.x, this.y, this.spanLeft, this.spanRight, this.surfaceAngle);
       this.dead = true;
       return false;
     }
 
     this.animTimer += 0.22;
+    this.fxEmitTimer++;
 
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    const activePlats = Array.isArray(platforms) ? platforms : ARENA_PLATFORMS;
     if (curArena?.id === 'arena-1' && this.y >= 3860) {
       this.dead = true;
       return false;
@@ -487,10 +549,40 @@ export class SurfaceFire {
       return false;
     }
 
-    const isWall = Math.abs(this.nx) > 0.55;
-    const isSlope = !isWall && Math.abs(this.surfaceAngle) > 0.22;
+    const isSlope = Math.abs(this.surfaceAngle) > 0.22;
 
-    // Weryfikacja podparcia ściany lub podłoża (co 6 klatek)
+    // Emisja dymu i iskier do prealokowanych pul (staly niski budzet na 60 FPS)
+    const fadeOut = Math.min(1.0, this.life / 48);
+    const sway = Number.isFinite(this.sway) ? this.sway : 0;
+    const wakeBoost = Number.isFinite(this.wakeStir) ? this.wakeStir : 0;
+    const smokeEvery = (this.life < 48) ? 22 : 14;
+    if ((this.fxEmitTimer % smokeEvery) === 0 && Math.random() < (0.58 + wakeBoost * 0.25)) {
+      const sx = this.spanLeft + Math.random() * Math.max(4, this.spanRight - this.spanLeft);
+      const lift = Math.min(26, Math.max(10, (this.ceilingClearance || 60) * 0.45));
+      emitFireSmoke(
+        sx + sway * 0.35,
+        this.y - lift,
+        sway * 0.045 + (Math.random() - 0.5) * 0.24,
+        -0.55 - Math.random() * 0.45,
+        4.5 + Math.min(4.5, (this.width || 30) * 0.08),
+        this.ceilingY,
+        fadeOut * 0.55
+      );
+    }
+    const emberEvery = wakeBoost > 0.25 ? 7 : 15;
+    if ((this.fxEmitTimer % emberEvery) === 0 && fadeOut > 0.18 && Math.random() < (0.48 + wakeBoost * 0.35)) {
+      const ex = this.spanLeft + Math.random() * Math.max(4, this.spanRight - this.spanLeft);
+      emitFireEmber(
+        ex + sway * 0.25,
+        this.y - 8 - Math.random() * Math.min(18, (this.ceilingClearance || 50) * 0.35),
+        sway * 0.09 + (Math.random() - 0.5) * 0.8,
+        -0.95 - Math.random() * 1.15,
+        this.ceilingY,
+        fadeOut > 0.5 ? 1 : 0
+      );
+    }
+
+    // Weryfikacja podparcia podloza i kapania z krawedzi (co 6 klatek)
     this.supportCheckTimer++;
     if (this.supportCheckTimer % 6 === 0) {
       const isA1 = curArena?.id === 'arena-1';
@@ -499,206 +591,146 @@ export class SurfaceFire {
       const obs = customObs || obstacles;
       let hasSupport = false;
 
-      if (isWall) {
-        const wallHit = checkRayObstacleCollision(this.x + this.nx * 6, this.y, this.x - this.nx * 18, this.y, groundY, obs, null);
-        if (wallHit) hasSupport = true;
-
-        if (!hasSupport && Array.isArray(ARENA_PLATFORMS)) {
-          const probeX = this.x - this.nx * 6;
-          for (let pi = 0; pi < ARENA_PLATFORMS.length; pi++) {
-            const plat = ARENA_PLATFORMS[pi];
-            if (!plat || plat.intact === false || plat.destroyed || plat.solid === false) continue;
-            if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
-              if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
-                if (isPointInsideSolidPlatform(probeX, this.y, plat, groundY) || resolveCircleVsClosedPolygon(probeX, this.y, 4, plat.polygon, plat._polyBounds || null, _firePolyHit)) {
-                  hasSupport = true;
-                  break;
-                }
+      this.edgeDripTimer += 6;
+      if (isA3 && typeof getRiverbankGroundY === 'function') {
+        const terrY = getRiverbankGroundY(this.x);
+        if (Math.abs(terrY - this.y) < 14) hasSupport = true;
+      }
+      if (!hasSupport && !isA1 && !isA2 && Math.abs(this.y - groundY) < 14) {
+        hasSupport = true;
+      }
+      if (!hasSupport && Array.isArray(activePlats)) {
+        for (let pi = 0; pi < activePlats.length; pi++) {
+          const plat = activePlats[pi];
+          if (!plat || plat.intact === false || plat.destroyed || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
+          if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
+            if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+              const ph = resolveCircleVsClosedPolygon(this.x, this.y + 3, 10, plat.polygon, plat._polyBounds || null, _firePolyHit);
+              if (ph && ph.walkable) {
+                hasSupport = true;
+                break;
               }
-              continue;
             }
-            const pw = plat.w ?? plat.width ?? 0;
-            const ph = plat.h ?? plat.height ?? plat.thickness ?? 24;
-            if (!plat.isWall && plat.oneWay && ph < 24) continue;
-            const py = plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0));
-            if (probeX >= plat.x - 4 && probeX <= plat.x + pw + 4 && this.y >= py - 4 && this.y <= py + ph + 4) {
+            continue;
+          }
+          const pw = plat.w ?? plat.width ?? 0;
+          if (this.x >= plat.x - 4 && this.x <= plat.x + pw + 4) {
+            const isSloped = !!(plat.isSlope || (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2));
+            const platTopY = isSloped ? getPlatformSurfaceY(plat, this.x, groundY) : (plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0)));
+            if (typeof platTopY === 'number' && !Number.isNaN(platTopY) && Math.abs(platTopY - this.y) < 12) {
               hasSupport = true;
               break;
             }
           }
         }
-
-        if (!hasSupport) {
-          const childLife = Math.floor(this.life - 16);
-          const childGen = (this.generation || 0) + 1;
-          if (childLife > 18 && childGen <= 2) {
-            spawnBurningFuelGlob(
-              this.x + this.nx * 3,
-              this.y,
-              this.nx * 0.5,
-              1.0,
-              this.shooter,
-              this.team,
-              Math.max(0.45, this.intensity * 0.75),
-              null,
-              { isSecondary: true, inheritedLife: childLife, generation: childGen }
-            );
-          }
-          this.dead = true;
-          return false;
-        }
-      } else {
-        this.edgeDripTimer += 6;
-        if (isA3 && typeof getRiverbankGroundY === 'function') {
-          const terrY = getRiverbankGroundY(this.x);
-          if (Math.abs(terrY - this.y) < 14) hasSupport = true;
-        }
-        if (!hasSupport && !isA1 && !isA2 && Math.abs(this.y - groundY) < 14) {
+      }
+      if (!hasSupport) {
+        const supportHit = checkRayObstacleCollision(this.x, this.y - 4, this.x, this.y + 12, groundY, obs, null);
+        if (supportHit && isWalkableFireNormal(supportHit.nx || 0, supportHit.ny !== undefined ? supportHit.ny : -1)) {
           hasSupport = true;
         }
-        if (!hasSupport && Array.isArray(ARENA_PLATFORMS)) {
-          for (let pi = 0; pi < ARENA_PLATFORMS.length; pi++) {
-            const plat = ARENA_PLATFORMS[pi];
-            if (!plat || plat.intact === false || plat.destroyed || plat.solid === false || plat.isPlatform === false || plat.type === 'water') continue;
-            if (plat.isClosedPolygon || (Array.isArray(plat.polygon) && plat.polygon.length >= 3)) {
-              if (Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
-                const ph = resolveCircleVsClosedPolygon(this.x, this.y + 3, 10, plat.polygon, plat._polyBounds || null, _firePolyHit);
-                if (ph && ph.walkable) {
-                  hasSupport = true;
-                  break;
-                }
-              }
-              continue;
-            }
-            const pw = plat.w ?? plat.width ?? 0;
-            if (this.x >= plat.x - 4 && this.x <= plat.x + pw + 4) {
-              const isSloped = !!(plat.isSlope || (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2));
-              const platTopY = isSloped ? getPlatformSurfaceY(plat, this.x, groundY) : (plat.y !== undefined ? plat.y : (groundY - (plat.relY || 0)));
-              if (typeof platTopY === 'number' && !Number.isNaN(platTopY) && Math.abs(platTopY - this.y) < 12) {
-                hasSupport = true;
-                const canEdgeDrip = (this.generation === 0 && this.life > 36 && this.edgeDripTimer >= 36);
-                if (canEdgeDrip && this.x < plat.x + 4) {
-                  const rawEdgeY = isSloped ? getPlatformSurfaceY(plat, plat.x, groundY) : platTopY;
-                  const edgeY = (typeof rawEdgeY === 'number') ? rawEdgeY : platTopY;
-                  this.edgeDripTimer = 0;
-                  spawnBurningFuelGlob(
-                    plat.x - 2,
-                    edgeY + 2,
-                    -0.6 - Math.random() * 0.6,
-                    0.8,
-                    this.shooter,
-                    this.team,
-                    this.intensity * 0.6,
-                    null,
-                    { isSecondary: true, inheritedLife: Math.floor(this.life - 16), generation: 1 }
-                  );
-                } else if (canEdgeDrip && this.x > plat.x + pw - 4) {
-                  const rawEdgeY = isSloped ? getPlatformSurfaceY(plat, plat.x + pw, groundY) : platTopY;
-                  const edgeY = (typeof rawEdgeY === 'number') ? rawEdgeY : platTopY;
-                  this.edgeDripTimer = 0;
-                  spawnBurningFuelGlob(
-                    plat.x + pw + 2,
-                    edgeY + 2,
-                    0.6 + Math.random() * 0.6,
-                    0.8,
-                    this.shooter,
-                    this.team,
-                    this.intensity * 0.6,
-                    null,
-                    { isSecondary: true, inheritedLife: Math.floor(this.life - 16), generation: 1 }
-                  );
-                }
-                break;
-              }
-            }
-          }
-        }
-        if (!hasSupport) {
-          const supportHit = checkRayObstacleCollision(this.x, this.y - 4, this.x, this.y + 12, groundY, obs, null);
-          if (supportHit) hasSupport = true;
-        }
+      }
 
-        if (!hasSupport && (isA1 || isA2 || this.y < groundY - 20)) {
-          const childLife = Math.floor(this.life - 16);
-          const childGen = (this.generation || 0) + 1;
-          if (childLife > 18 && childGen <= 2) {
-            spawnBurningFuelGlob(
-              this.x,
-              this.y,
-              (Math.random() - 0.5) * 1.0,
-              0.8,
-              this.shooter,
-              this.team,
-              this.intensity * 0.8,
-              null,
-              { isSecondary: true, inheritedLife: childLife, generation: childGen }
-            );
-          }
-          this.dead = true;
-          return false;
+      if (!hasSupport && (isA1 || isA2 || this.y < groundY - 20)) {
+        const childLife = Math.floor(this.life - 16);
+        const childGen = (this.generation || 0) + 1;
+        if (childLife > 18 && childGen <= 2) {
+          spawnFireEdgeDrip(
+            this.x,
+            this.y + 1,
+            (Math.random() - 0.5) * 0.9,
+            0.9,
+            this.shooter,
+            this.team,
+            this.intensity * 0.75,
+            childLife,
+            childGen
+          );
+        }
+        this.dead = true;
+        return false;
+      }
+
+      // Przyciecie zasiegu do aktualnej krawedzi + grawitacyjne kapanie z urwiska/rury
+      const span = computePlatformHorizontalSpan(
+        this.x,
+        this.y,
+        this.width * 0.5,
+        groundY,
+        activePlats,
+        curArena?.id || null,
+        getPlatformSurfaceY,
+        getRiverbankGroundY,
+        _spanScratch
+      );
+      if (span.valid) {
+        this.spanLeft = span.leftX;
+        this.spanRight = span.rightX;
+        this.platformId = span.platformId;
+        const canEdgeDrip = (this.generation === 0 && this.life > 38 && this.edgeDripTimer >= 36);
+        if (canEdgeDrip && span.clippedLeft) {
+          this.edgeDripTimer = 0;
+          spawnFireEdgeDrip(
+            span.leftX - 3.0,
+            span.edgeLeftY + 2.0,
+            -0.55 - Math.random() * 0.55,
+            0.85,
+            this.shooter,
+            this.team,
+            this.intensity * 0.60,
+            Math.floor(this.life - 18),
+            1
+          );
+        } else if (canEdgeDrip && span.clippedRight) {
+          this.edgeDripTimer = 0;
+          spawnFireEdgeDrip(
+            span.rightX + 3.0,
+            span.edgeRightY + 2.0,
+            0.55 + Math.random() * 0.55,
+            0.85,
+            this.shooter,
+            this.team,
+            this.intensity * 0.60,
+            Math.floor(this.life - 18),
+            1
+          );
         }
       }
     }
 
-    // Dynamiczne spływanie napalmu po ścianach lub skarpach
-    if (isWall) {
-      const dripSpeed = 0.16 + Math.min(0.24, (this.intensity || 0.7) * 0.16);
-      this.y += dripSpeed;
-      this.flowTimer++;
-      if (this.flowTimer % 40 === 0 && Math.random() < 0.35 && this.life > 36 && (this.generation || 0) < 2) {
-        spawnBurningFuelGlob(
-          this.x + this.nx * 3,
-          this.y + Math.min(12, this.width * 0.25),
-          this.nx * (0.45 + Math.random() * 0.5),
-          1.1,
-          this.shooter,
-          this.team,
-          this.intensity * 0.5,
-          null,
-          { isSecondary: true, inheritedLife: Math.floor(this.life - 16), generation: (this.generation || 0) + 1 }
-        );
-      }
-
-      const baseFootX = this.x + this.nx * 10;
-      const obs = customObs || obstacles;
-      let floorTouchY = null;
-
-      const isA1 = (curArena?.id === 'arena-1');
-      const isA2 = (curArena?.id === 'arena-2');
-      const isA3 = (curArena?.id === 'arena-3');
-      if (isA3 && typeof getRiverbankGroundY === 'function') {
-        const ry = getRiverbankGroundY(baseFootX);
-        if (this.y >= ry - 3 && ry < 1300) floorTouchY = ry;
-      } else if (!isA1 && !isA2 && this.y >= groundY - 3) {
-        floorTouchY = groundY;
-      }
-
-      if (floorTouchY === null) {
-        const downHit = checkRayObstacleCollision(baseFootX, this.y - 6, baseFootX, this.y + 5, groundY, obs, null);
-        if (downHit && (downHit.ny === undefined || downHit.ny < -0.45)) {
-          floorTouchY = downHit.y;
-        }
-      }
-
-      if (floorTouchY !== null) {
-        this.x = this.x + this.nx * 16;
-        this.y = floorTouchY;
-        this.nx = 0;
-        this.ny = -1;
-        this.surfaceAngle = 0;
-        this.width = Math.max(24, this.width * 0.85);
-      }
-    } else if (isSlope) {
+    // Splywanie napalmu po lagodnych skarpach (nigdy po pionowej scianie)
+    if (isSlope) {
       const slideDir = this.surfaceAngle > 0 ? 1 : -1;
-      this.x += slideDir * 0.22;
+      const nextX = this.x + slideDir * 0.22;
       if (curArena?.id === 'arena-3' && typeof getRiverbankGroundY === 'function') {
+        this.x = nextX;
         this.y = getRiverbankGroundY(this.x);
       } else if (Array.isArray(ARENA_PLATFORMS)) {
-        for (const plat of ARENA_PLATFORMS) {
+        for (let pi = 0; pi < ARENA_PLATFORMS.length; pi++) {
+          const plat = ARENA_PLATFORMS[pi];
           if (!plat || plat.intact === false || (!plat.isClosedPolygon && !plat.isSlope && !Array.isArray(plat.surfacePoints))) continue;
-          if (this.x >= plat.x && this.x <= plat.x + (plat.w || 0)) {
-            const info = getPlatformSurfaceInfo(plat, this.x, groundY);
+          if (nextX >= plat.x && nextX <= plat.x + (plat.w || 0)) {
+            const info = getPlatformSurfaceInfo(plat, nextX, groundY);
             if (info && typeof info.surfaceY === 'number' && Number.isFinite(info.surfaceY) && Math.abs(info.surfaceY - this.y) < 16) {
+              if (plat.isClosedPolygon && Number.isFinite(info.nx) && Number.isFinite(info.ny) && !isWalkableFireNormal(info.nx, info.ny)) {
+                // Koniec chodzonego luku (przejscie w pionowa scianke) -> kropla grawitacyjna zamiast klejenia do sciany!
+                const childLife = Math.floor(this.life - 18);
+                if (childLife > 18 && (this.generation || 0) < 2) {
+                  spawnFireEdgeDrip(
+                    nextX + slideDir * 3.0,
+                    info.surfaceY + 2.0,
+                    slideDir * (0.6 + Math.random() * 0.5),
+                    0.95,
+                    this.shooter,
+                    this.team,
+                    this.intensity * 0.65,
+                    childLife,
+                    (this.generation || 0) + 1
+                  );
+                }
+                break;
+              }
+              this.x = nextX;
               this.y = info.surfaceY;
               if (plat.isClosedPolygon && Number.isFinite(info.nx) && Number.isFinite(info.ny) && Number.isFinite(info.angle)) {
                 this.nx = info.nx;
@@ -725,24 +757,12 @@ export class SurfaceFire {
       (deathmatchState && deathmatchState.mode === 'FFA') ||
       (deathmatchConfig && deathmatchConfig.mode === 'FFA');
 
-    let fireLeft, fireRight, fireTop, fireBottom, losOriginX, losOriginY;
-    if (isWall) {
-      const halfSpan = this.width * 0.60;
-      fireLeft = this.nx > 0 ? (this.x - 4) : (this.x - 28);
-      fireRight = this.nx > 0 ? (this.x + 28) : (this.x + 4);
-      fireTop = this.y - halfSpan - 22;
-      fireBottom = this.y + halfSpan + 4;
-      losOriginX = this.x + this.nx * 5;
-      losOriginY = this.y;
-    } else {
-      const halfW = this.width * 0.55;
-      fireLeft = this.x - halfW;
-      fireRight = this.x + halfW;
-      fireTop = this.y - 28;
-      fireBottom = this.y + 4;
-      losOriginX = this.x;
-      losOriginY = this.y - 6;
-    }
+    const fireLeft = Math.min(this.spanLeft, this.x - this.width * 0.52);
+    const fireRight = Math.max(this.spanRight, this.x + this.width * 0.52);
+    const fireTop = this.y - Math.min(28, Math.max(12, (this.ceilingClearance || 28) - 2));
+    const fireBottom = this.y + 4;
+    const losOriginX = this.x;
+    const losOriginY = this.y - 6;
     const obs = customObs || obstacles;
 
     for (const ch of targets) {
@@ -835,70 +855,136 @@ export class SurfaceFire {
 
   draw(ctx) {
     if (this.dead || !ctx) return;
-    const fadeIn = Math.min(1.0, (this.maxLife - this.life) / 12);
-    const fadeOut = Math.min(1.0, this.life / 36);
-    const alpha = fadeIn * fadeOut;
-    if (alpha <= 0.01) return;
-
-    renderFireCluster(ctx, {
-      fires: [this],
-      surfaceAngle: this.surfaceAngle,
-      cx: this.x,
-      cy: this.y,
-      minT: -this.width * 0.65,
-      maxT: this.width * 0.65,
-      totalW: this.width * 1.3,
-      avgTimer: this.animTimer,
-      maxLifeRatio: alpha,
-      clusterSeed: Math.abs(this.x * 12.9898 + this.y * 78.233) % 1000
-    });
+    if (typeof drawSingleSurfaceFire === 'function') {
+      drawSingleSurfaceFire(ctx, this);
+    } else if (typeof renderFireCluster === 'function') {
+      renderFireCluster(ctx, { fires: [this], nx: this.nx, surfaceAngle: this.surfaceAngle });
+    }
   }
 }
 
 /**
- * Spawnowanie rozlanego ognia na powierzchni
+ * Spawnowanie rozlanego ognia na powierzchni (wylacznie na gornych/poziomych lub lagodnie
+ * nachylonych powierzchniach; pionowe scianki i krawedzie zamieniaja nadmiar w grawitacyjne krople).
  */
 export function spawnSurfaceFire(x, y, nx, ny, shooter, team, customWidth = null, customLife = null, customIntensity = null, options = null) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const allowRefresh = !(options && options.allowRefresh === false);
   const generation = (options && typeof options.generation === 'number' && Number.isFinite(options.generation)) ? options.generation : 0;
 
-  if (typeof ny === 'number' && ny > 0.55) {
-    if (allowRefresh || (typeof customLife === 'number' && customLife > 28 && generation < 2)) {
-      spawnBurningFuelGlob(
-        x,
-        y + 3,
-        (Math.random() - 0.5) * 1.4,
-        0.7 + Math.random() * 0.7,
+  // Twarde odrzucenie pionowych scianek oraz sufitow: paliwo spada grawitacyjnie z puli kropel
+  if (!isWalkableFireNormal(nx, ny)) {
+    const dripLife = (typeof customLife === 'number' && Number.isFinite(customLife))
+      ? Math.floor(customLife - 16)
+      : 120;
+    if ((allowRefresh || dripLife > 20) && generation < 2) {
+      const safeNx = Number.isFinite(nx) ? nx : 0;
+      const safeNy = Number.isFinite(ny) ? ny : 0;
+      spawnFireEdgeDrip(
+        x + safeNx * 3.0,
+        y + (safeNy > 0.4 ? 3.0 : 1.0),
+        safeNx * (0.45 + Math.random() * 0.55) + (Math.random() - 0.5) * 0.5,
+        0.85 + Math.random() * 0.75,
         shooter,
         team,
-        0.65,
-        null,
-        allowRefresh ? null : { isSecondary: true, inheritedLife: Math.floor(customLife - 16), generation: generation + 1 }
+        Math.min(1.1, Math.max(0.45, (customIntensity || 0.75) * 0.75)),
+        dripLife,
+        generation + 1
       );
     }
     return null;
+  }
+
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const plats = (options && Array.isArray(options.platforms)) ? options.platforms : ARENA_PLATFORMS;
+  const obsList = (options && Array.isArray(options.customObs)) ? options.customObs : obstacles;
+  const groundY = (options && Number.isFinite(options.groundY))
+    ? options.groundY
+    : ((typeof curArena?.groundY === 'number') ? curArena.groundY : 1200);
+
+  let desiredWidth = (typeof customWidth === 'number' && Number.isFinite(customWidth) && customWidth > 0)
+    ? customWidth
+    : (34 + Math.random() * 10);
+
+  const span = computePlatformHorizontalSpan(
+    x,
+    y,
+    desiredWidth * 0.5,
+    groundY,
+    plats,
+    curArena?.id || null,
+    getPlatformSurfaceY,
+    getRiverbankGroundY,
+    _spanScratch
+  );
+
+  let fireX = x;
+  let spanLeft = x - desiredWidth * 0.5;
+  let spanRight = x + desiredWidth * 0.5;
+  let platformId = null;
+
+  if (span.valid) {
+    spanLeft = span.leftX;
+    spanRight = span.rightX;
+    platformId = span.platformId;
+    const clampedW = Math.max(8, spanRight - spanLeft);
+    desiredWidth = Math.min(desiredWidth, clampedW);
+    fireX = Math.max(spanLeft + 2, Math.min(spanRight - 2, x));
+
+    // Kapanie nadmiaru paliwa z krawedzi platformy / rury
+    const dripLife = (typeof customLife === 'number' && Number.isFinite(customLife))
+      ? Math.floor(customLife - 20)
+      : 130;
+    if (generation < 2 && dripLife > 20) {
+      if (span.clippedLeft) {
+        spawnFireEdgeDrip(
+          spanLeft - 3.0,
+          span.edgeLeftY + 2.0,
+          -0.65 - Math.random() * 0.65,
+          0.85,
+          shooter,
+          team,
+          0.65,
+          dripLife,
+          generation + 1
+        );
+      }
+      if (span.clippedRight) {
+        spawnFireEdgeDrip(
+          spanRight + 3.0,
+          span.edgeRightY + 2.0,
+          0.65 + Math.random() * 0.65,
+          0.85,
+          shooter,
+          team,
+          0.65,
+          dripLife,
+          generation + 1
+        );
+      }
+    }
   }
 
   while (activeSurfaceFires.length >= 65) {
     activeSurfaceFires.shift();
   }
 
-  const isIncomingWall = Math.abs(nx || 0) > 0.55;
-
-  for (const existing of activeSurfaceFires) {
+  for (let i = 0; i < activeSurfaceFires.length; i++) {
+    const existing = activeSurfaceFires[i];
     if (existing.dead) continue;
-    const isExistingWall = Math.abs(existing.nx || 0) > 0.55;
-    if (isIncomingWall !== isExistingWall) continue;
-    if (isIncomingWall && Math.sign(existing.nx || 0) !== Math.sign(nx || 0)) continue;
+    if (platformId && existing.platformId && existing.platformId !== platformId) continue;
 
-    const distSq = (existing.x - x) * (existing.x - x) + (existing.y - y) * (existing.y - y);
+    const distSq = (existing.x - fireX) * (existing.x - fireX) + (existing.y - y) * (existing.y - y);
     if (distSq < 18 * 18 && (!shooter || existing.shooter === shooter)) {
       if (!allowRefresh) {
         return existing;
       }
       existing.life = Math.min(existing.maxLife, existing.life + 45);
-      existing.width = Math.min(isIncomingWall ? 72 : 64, existing.width + 4);
+      existing.width = Math.min(64, existing.width + 4);
+      if (span.valid) {
+        existing.spanLeft = Math.max(spanLeft, Math.min(existing.spanLeft, fireX - existing.width * 0.5));
+        existing.spanRight = Math.min(spanRight, Math.max(existing.spanRight, fireX + existing.width * 0.5));
+      }
       if (typeof customIntensity === 'number' && Number.isFinite(customIntensity)) {
         existing.intensity = Math.min(1.6, Math.max(existing.intensity, customIntensity + 0.15));
       }
@@ -906,7 +992,21 @@ export function spawnSurfaceFire(x, y, nx, ny, shooter, team, customWidth = null
     }
   }
 
-  const fire = new SurfaceFire(x, y, nx, ny, shooter, team, customWidth, customLife, customIntensity, options);
+  const ceilingClearance = measureCeilingClearance(fireX, y, groundY, plats, obsList, checkRayObstacleCollision, FIRE_MAX_CEILING_PROBE);
+  const fire = new SurfaceFire(fireX, y, nx, ny, shooter, team, desiredWidth, customLife, customIntensity, {
+    generation,
+    spanLeft,
+    spanRight,
+    platformId,
+    ceilingClearance,
+    platforms: plats,
+    customObs: obsList,
+    groundY
+  });
   activeSurfaceFires.push(fire);
+
+  // Krotki wyrzut 1-2 iskier przy zaplonie (flare-in)
+  emitFireEmber(fireX, y - 6, (Math.random() - 0.5) * 1.4, -1.4 - Math.random() * 1.2, fire.ceilingY, 1);
+
   return fire;
 }

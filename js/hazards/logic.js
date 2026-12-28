@@ -41,6 +41,7 @@ import {
   trackBarrelAirborneFall, evaluateBarrelLandingImpact, checkAndTriggerBarrelTunnelClear,
   applyBarrelShotKnockback, registerBarrelRespawnSlot, scheduleBarrelRespawn, updateBarrelRespawnSlots
 } from './barrelMechanics.js';
+import { triggerFireBlastWake } from './fireVisuals.js';
 
 /**
  * Rozrzuca rozerwane metalowe odłamki blachy zniszczonej beczki
@@ -861,6 +862,7 @@ export function detonateBarrel(barrel, combatants = [], groundY = 800, options =
   const isToxic = (barrel.type === 'TOXIC');
 
   playSound(isToxic ? 'explosion_toxic' : 'explosion_heavy', { x: bx, y: by });
+  triggerFireBlastWake(bx, by, (typeDef.radius || 155) * 1.45, 24);
 
   // 1. Spektakularne efekty audiowizualne wybuchu (Kinowa eksplozja, Game Juice, kula ognia, błysk, szrapnel)
   triggerScreenShake(typeDef.screenShake || 20);

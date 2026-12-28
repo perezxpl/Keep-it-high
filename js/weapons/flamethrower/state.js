@@ -2,6 +2,8 @@
 // WEAPONS/FLAMETHROWER/STATE.JS - Stałe, spritesheet, żywe pule i helpery
 // =============================================================================
 
+import { clearFireVisualPools } from '../../hazards/fireVisuals.js';
+
 export const FLAME_SPRITESHEET_URL = './assets/weapons/flame_spritesheet.svg?v=v489_liquid_napalm_continuous_stream';
 export const FLAME_CELL_SIZE = 128;
 export const FLAME_COLS = 8;
@@ -84,6 +86,7 @@ export function clearFlamethrowerState() {
   activeFuelGlobs.length = 0;
   activeSurfaceFires.length = 0;
   activeImpactSplashes.length = 0;
+  clearFireVisualPools();
 }
 
 /**
