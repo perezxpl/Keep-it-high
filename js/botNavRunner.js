@@ -277,7 +277,7 @@ function computeGeometrySignature(navCtx) {
     h = hashMix(h, pLen);
     for (let i = 0; i < pLen; i++) {
       const p = plats[i];
-      if (!p) continue;
+      if (!p || p.isDynamicDebris || p.excludeFromNavGraph) continue;
       const aliveBit = (p.solid === false || p.intact === false || p.blocksMovement === false || (typeof p.hp === 'number' && p.hp <= 0)) ? 0 : 1;
       h = hashMix(h, (p.x || 0) | 0);
       h = hashMix(h, (p.y || 0) | 0);

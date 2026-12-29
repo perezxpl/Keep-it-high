@@ -183,8 +183,9 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
   const isA1 = (curArenaObj?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const isA3 = (curArenaObj?.id === 'arena-3' || activeArenaId === 'ARENA_3' || activeArenaId === 'arena-3' || activeArenaId === 'ARENA_FOUNDRY');
   const isA2 = (curArenaObj?.id === 'arena-2' || activeArenaId === 'ARENA_2' || activeArenaId === 'arena-2' || activeArenaId === 'ARENA_2_PANDORA' || activeArenaId === 'ARENA_2_SECTOR_X');
+  const isA4 = (curArenaObj?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_ORBITAL_BELT' || activeArenaId === 'ARENA_4_CANYON_DAM');
 
-  if (!isA3 && !isA2 && !isA1 && y2 >= groundY) {
+  if (!isA3 && !isA2 && !isA1 && !isA4 && y2 >= groundY) {
     if (y1 < groundY) {
       const dy = y2 - y1;
       const t = dy !== 0 ? Math.max(0, Math.min(1, (groundY - y1) / dy)) : 0;
@@ -247,6 +248,20 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
         recordHit({ hit: true, t, x: x1 + (x2 - x1) * t, y: a1AbyssY, nx: 0, ny: -1 }, 'cloud_abyss');
       } else {
         recordHit({ hit: true, t: 0, x: x1, y: a1AbyssY, nx: 0, ny: -1 }, 'cloud_abyss');
+      }
+    }
+  }
+
+  // W Arenie 4 (Pas Orbitalny) otchlan prozni (y >= abyssDeathY) pochlania pociski
+  if (isA4) {
+    const a4AbyssY = curArenaObj?.abyssDeathY ?? 3520;
+    if (y2 >= a4AbyssY) {
+      if (y1 < a4AbyssY) {
+        const dy = y2 - y1;
+        const t = dy !== 0 ? Math.max(0, Math.min(1, (a4AbyssY - y1) / dy)) : 0;
+        recordHit({ hit: true, t, x: x1 + (x2 - x1) * t, y: a4AbyssY, nx: 0, ny: -1 }, 'orbital_abyss');
+      } else {
+        recordHit({ hit: true, t: 0, x: x1, y: a4AbyssY, nx: 0, ny: -1 }, 'orbital_abyss');
       }
     }
   }
@@ -318,6 +333,11 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
         pMaxX = (plat.x !== undefined ? plat.x : 0) + pw + 2;
         pMinY = plat.y - tiltMargin;
         pMaxY = plat.y + ph + tiltMargin;
+      } else if (plat.isClosedPolygon && plat._polyBounds) {
+        pMinX = plat._polyBounds.minX;
+        pMaxX = plat._polyBounds.maxX;
+        pMinY = plat._polyBounds.minY;
+        pMaxY = plat._polyBounds.maxY;
       } else {
         // Jednorazowe zbuforowanie AABB platformy do odrzucania O(1)
         if (plat._minX === undefined) {

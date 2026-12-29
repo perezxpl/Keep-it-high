@@ -13,6 +13,10 @@ import {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_FLIGHT_DIR_X,
+  ARENA_4_FLIGHT_DIR_Y,
+  ARENA_4_TAIL_DIR_X,
+  ARENA_4_TAIL_DIR_Y,
   ARENA_4_PLANETOID_DEFS
 } from './layout.js';
 import {
@@ -28,6 +32,31 @@ import {
   resetAllPlanetoidPhysics,
   updateAllPlanetoidPhysics
 } from './planetoidPhysics.js';
+import {
+  MAX_DRIFTING_ASTEROIDS,
+  DRIFTING_ASTEROID_TTL,
+  DRIFTING_ASTEROID_MAX_SPEED,
+  DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
+  driftingAsteroids,
+  DRIFTING_ASTEROID_PLATFORMS,
+  driftingAsteroidStats,
+  resetDriftingAsteroids,
+  updateDriftingAsteroids,
+  getActiveDriftingAsteroidCount,
+  getDriftingAsteroidByPlatform,
+  applyBulletImpulseToDriftingAsteroid,
+  handleDriftingAsteroidBulletHit,
+  applyExplosionImpulseToDriftingAsteroids,
+  drawDriftingAsteroids
+} from './driftingAsteroids.js';
+import {
+  BELT_STREAM_DX,
+  BELT_STREAM_DY,
+  BELT_DEPTH_ROCK_COUNT,
+  getSpaceDustMinSpeed,
+  getBeltBackgroundStats,
+  resetBeltBackground
+} from './beltBackground.js';
 import {
   ORBITAL_CONTROL_DURATION,
   orbitalControlState,
@@ -48,6 +77,10 @@ import {
   getArena4LayerImages
 } from './renderer.js';
 
+// Prealokowana, stala lista wszystkich platform Areny 4 (statyczne planetoidy + 6 slotow odlamkow)
+// Zapewnia 0 mutacji dlugosci ARENA_PLATFORMS w locie!
+export const ARENA_4_ALL_PLATFORMS = [...ARENA_4_PLATFORMS, ...DRIFTING_ASTEROID_PLATFORMS];
+
 export {
   ARENA_4_CONFIG,
   ARENA_4_PLATFORMS,
@@ -58,6 +91,10 @@ export {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_FLIGHT_DIR_X,
+  ARENA_4_FLIGHT_DIR_Y,
+  ARENA_4_TAIL_DIR_X,
+  ARENA_4_TAIL_DIR_Y,
   ARENA_4_PLANETOID_DEFS,
   arena4State,
   resetArena4,
@@ -68,6 +105,27 @@ export {
   applyPlanetoidRotationInPlace,
   resetAllPlanetoidPhysics,
   updateAllPlanetoidPhysics,
+  MAX_DRIFTING_ASTEROIDS,
+  DRIFTING_ASTEROID_TTL,
+  DRIFTING_ASTEROID_MAX_SPEED,
+  DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
+  driftingAsteroids,
+  DRIFTING_ASTEROID_PLATFORMS,
+  driftingAsteroidStats,
+  resetDriftingAsteroids,
+  updateDriftingAsteroids,
+  getActiveDriftingAsteroidCount,
+  getDriftingAsteroidByPlatform,
+  applyBulletImpulseToDriftingAsteroid,
+  handleDriftingAsteroidBulletHit,
+  applyExplosionImpulseToDriftingAsteroids,
+  drawDriftingAsteroids,
+  BELT_STREAM_DX,
+  BELT_STREAM_DY,
+  BELT_DEPTH_ROCK_COUNT,
+  getSpaceDustMinSpeed,
+  getBeltBackgroundStats,
+  resetBeltBackground,
   ORBITAL_CONTROL_DURATION,
   orbitalControlState,
   orbitalProjectiles,
@@ -102,13 +160,13 @@ const arena4 = {
   ctfBases: ARENA_4_CTF_BASES,
   pickupSpawns: ARENA_4_PICKUP_SPAWNS,
   planetoids: ARENA_4_PLANETOID_DEFS,
-  platforms: ARENA_4_PLATFORMS,
+  platforms: ARENA_4_ALL_PLATFORMS,
   bridges: [],
   covers: [],
   barrels: ARENA_4_BARREL_SPAWNS,
   customObjects: [],
-  reset() {
-    resetArena4();
+  reset(seed) {
+    resetArena4(seed);
     preloadArena4Backdrop();
   },
   drawBackground(ctx, camera) {
@@ -119,6 +177,12 @@ const arena4 = {
   },
   update(dt, players) {
     updateArena4(dt, players);
+  },
+  onBulletHit(bullet) {
+    return handleDriftingAsteroidBulletHit(bullet);
+  },
+  onExplosion(expX, expY, radius, context = null) {
+    return applyExplosionImpulseToDriftingAsteroids(expX, expY, radius, context);
   },
   onKickHit() {
     return false;

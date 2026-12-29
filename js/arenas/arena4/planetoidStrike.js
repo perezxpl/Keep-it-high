@@ -18,6 +18,12 @@ import {
   applyPlanetoidRotationInPlace
 } from './planetoidPhysics.js';
 import {
+  DRIFTING_ASTEROID_PLATFORMS,
+  getDriftingAsteroidByPlatform,
+  applyBulletImpulseToDriftingAsteroid,
+  applyExplosionImpulseToDriftingAsteroids
+} from './driftingAsteroids.js';
+import {
   intersectSegmentWithClosedPolygon
 } from '../../obstacles/polygonCollision.js';
 import {
@@ -228,6 +234,7 @@ function raycastArena4Polygons(x1, y1, x2, y2, ignorePlanetoidId = null) {
   let bestY = y2;
   let bestNx = 0;
   let bestNy = -1;
+  let bestPlat = null;
   let hitAny = false;
 
   for (let i = 0; i < ARENA_4_PLATFORMS.length; i++) {
@@ -243,6 +250,7 @@ function raycastArena4Polygons(x1, y1, x2, y2, ignorePlanetoidId = null) {
         bestY = h.y;
         bestNx = h.nx;
         bestNy = h.ny;
+        bestPlat = plat;
         hitAny = true;
       }
     } else if (plat.isWall) {
@@ -256,13 +264,29 @@ function raycastArena4Polygons(x1, y1, x2, y2, ignorePlanetoidId = null) {
           bestY = y1 + (y2 - y1) * t;
           bestNx = dx > 0 ? -1 : 1;
           bestNy = 0;
+          bestPlat = plat;
           hitAny = true;
         }
       }
     }
   }
 
-  return hitAny ? { hit: true, t: bestT, x: bestX, y: bestY, nx: bestNx, ny: bestNy } : null;
+  for (let i = 0; i < DRIFTING_ASTEROID_PLATFORMS.length; i++) {
+    const plat = DRIFTING_ASTEROID_PLATFORMS[i];
+    if (!plat || !plat.blocksBullets || plat.solid === false || !Array.isArray(plat.polygon)) continue;
+    const h = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, plat._polyBounds, _polyRayHit);
+    if (h && h.hit && h.t < bestT) {
+      bestT = h.t;
+      bestX = h.x;
+      bestY = h.y;
+      bestNx = h.nx;
+      bestNy = h.ny;
+      bestPlat = plat;
+      hitAny = true;
+    }
+  }
+
+  return hitAny ? { hit: true, t: bestT, x: bestX, y: bestY, nx: bestNx, ny: bestNy, plat: bestPlat } : null;
 }
 
 function allocOrbitalProjectile() {
@@ -333,6 +357,13 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
     const wallHit = raycastArena4Polygons(mx, my, endX, endY, ps.id);
     const fx2 = wallHit ? wallHit.x : endX;
     const fy2 = wallHit ? wallHit.y : endY;
+
+    if (wallHit && wallHit.plat && wallHit.plat.isDriftingAsteroid) {
+      const hitRock = getDriftingAsteroidByPlatform(wallHit.plat);
+      if (hitRock) {
+        applyBulletImpulseToDriftingAsteroid(hitRock, fx2, fy2, cosA, sinA, 'ORBITAL_RAILGUN', tDef.damage);
+      }
+    }
 
     allocOrbitalBeam(mx, my, fx2, fy2, tDef.color, 0.32);
 
@@ -417,6 +448,8 @@ function detonateOrbitalMortar(proj, hitX, hitY, combatants) {
   const hooks = getOrbitalEngineHooks();
   const radius = proj.blastRadius || 135;
 
+  applyExplosionImpulseToDriftingAsteroids(hitX, hitY, radius, { sourceWeapon: 'ORBITAL_MORTAR' });
+
   if (hooks) {
     if (typeof hooks.spawnExplosion === 'function') hooks.spawnExplosion(hitX, hitY, radius);
     if (typeof hooks.screenShake === 'function') hooks.screenShake(11);
@@ -492,8 +525,16 @@ export function updateOrbitalProjectiles(dt, combatants) {
     if (wallHit && wallHit.hit) {
       if (p.kind === 'NAPALM_MORTAR') {
         detonateOrbitalMortar(p, wallHit.x, wallHit.y, combatants);
-      } else if (hooks && typeof hooks.spawnSparks === 'function') {
-        hooks.spawnSparks(wallHit.x, wallHit.y, p.color, 5);
+      } else {
+        if (wallHit.plat && wallHit.plat.isDriftingAsteroid) {
+          const hitRock = getDriftingAsteroidByPlatform(wallHit.plat);
+          if (hitRock) {
+            applyBulletImpulseToDriftingAsteroid(hitRock, wallHit.x, wallHit.y, p.vx, p.vy, 'ORBITAL_AUTOCANNON', p.damage);
+          }
+        }
+        if (hooks && typeof hooks.spawnSparks === 'function') {
+          hooks.spawnSparks(wallHit.x, wallHit.y, p.color, 5);
+        }
       }
       p.active = false;
       continue;
@@ -661,7 +702,7 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
 
   const hooks = getOrbitalEngineHooks();
   if (!owner.isBot && !owner.isRemote) {
-    const startZoom = ps.radius >= 800 ? 0.54 : (ps.radius >= 600 ? 0.57 : 0.60);
+    const startZoom = ps.radius >= 800 ? 0.50 : (ps.radius >= 600 ? 0.53 : 0.56);
     setCameraOverride(true, ps.cx, ps.cy, startZoom, true);
     if (hooks && typeof hooks.combatFeed === 'function') {
       hooks.combatFeed('KILL', `[ORBITA] PODPIETO: ${ps.def.name} // ${ps.def.turret.name} (${Math.round(duration)}S)`);
@@ -718,10 +759,10 @@ export function updateOrbitalStrike(dt, combatants) {
 
       // Aktualizacja kamery dla lokalnego operatora (szersze oddalenie na wieksze przeciwlegle planetoidy)
       if (!owner.isBot && !owner.isRemote) {
-        const lookDist = 360 + ps.radius * 0.24;
+        const lookDist = 420 + ps.radius * 0.28;
         const lookX = ps.cx + Math.cos(ps.turretWorldAngle) * lookDist;
         const lookY = ps.cy + Math.sin(ps.turretWorldAngle) * (lookDist * 0.52);
-        const zoomMult = ps.radius >= 800 ? 0.54 : (ps.radius >= 600 ? 0.57 : 0.60);
+        const zoomMult = ps.radius >= 800 ? 0.50 : (ps.radius >= 600 ? 0.53 : 0.56);
         setCameraOverride(true, lookX, lookY, zoomMult, true);
       }
 

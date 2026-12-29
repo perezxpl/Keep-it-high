@@ -88,6 +88,7 @@ const arena4Mod = await import('../js/arenas/arena4/index.js');
 const {
   ARENA_4_CONFIG,
   ARENA_4_PLATFORMS,
+  ARENA_4_ALL_PLATFORMS,
   ARENA_4_CTF_BASES,
   ARENA_4_BARREL_SPAWNS,
   ARENA_4_PICKUP_SPAWNS,
@@ -95,9 +96,27 @@ const {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_FLIGHT_DIR_X,
+  ARENA_4_FLIGHT_DIR_Y,
+  ARENA_4_TAIL_DIR_X,
+  ARENA_4_TAIL_DIR_Y,
   ORBITAL_CONTROL_DURATION,
   planetoidStates,
   getPlanetoidStateById,
+  MAX_DRIFTING_ASTEROIDS,
+  DRIFTING_ASTEROID_TTL,
+  DRIFTING_ASTEROID_MAX_SPEED,
+  DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
+  driftingAsteroids,
+  DRIFTING_ASTEROID_PLATFORMS,
+  driftingAsteroidStats,
+  resetDriftingAsteroids,
+  getActiveDriftingAsteroidCount,
+  applyBulletImpulseToDriftingAsteroid,
+  BELT_STREAM_DX,
+  BELT_STREAM_DY,
+  getSpaceDustMinSpeed,
+  getBeltBackgroundStats,
   orbitalControlState,
   orbitalProjectiles,
   orbitalBeams,
@@ -167,13 +186,21 @@ function test(name, fn) {
   console.log(`[PASS] ${name}`);
 }
 
-// 1. Przeskalowana mapa (4900x2250), 3 wieksze planetoidy (<=880), organiczne jaskinie i 0 jump-streams
-test('1. Scaled map (4900x2250), 3 organic planetoids (r=500/680/860 <= 880), low sloped cave ceiling (<136px), ZERO jump-streams', () => {
+// 1. Rozszerzona mapa (6600x3600), 3 planetoidy (r=500/680/860 <= 880), marginesy pelnych okregow obrotu, jaskinie i 0 jump-streams
+test('1. Expanded map (6600x3600), full-rotation margins, 3 organic planetoids (r=500/680/860), low sloped cave ceiling (<136px), ZERO jump-streams', () => {
   resetArena4();
-  assert.equal(ARENA_4_WORLD_W, 4900, 'Expected scaled width 4900');
-  assert.equal(ARENA_4_WORLD_H, 2250, 'Expected scaled height 2250');
-  assert.equal(ARENA_4_ABYSS_DEATH_Y, 2200, 'Expected abyssDeathY 2200');
+  assert.equal(ARENA_4_WORLD_W, 6600, 'Expected expanded width 6600');
+  assert.equal(ARENA_4_WORLD_H, 3600, 'Expected expanded height 3600');
+  assert.equal(ARENA_4_ABYSS_DEATH_Y, 3520, 'Expected abyssDeathY 3520');
   assert.equal(ORBITAL_CONTROL_DURATION, 16.0, 'Expected 16s orbital turret control duration');
+
+  // Odwrocony wektor lotu (planetoidy leca w lewy dol, ogon i wyprzedzane bryly w prawo-gore)
+  assert.equal(ARENA_4_FLIGHT_DIR_X, -0.96);
+  assert.equal(ARENA_4_FLIGHT_DIR_Y, 0.28);
+  assert.equal(ARENA_4_TAIL_DIR_X, 0.96);
+  assert.equal(ARENA_4_TAIL_DIR_Y, -0.28);
+  assert.equal(BELT_STREAM_DX, 0.96);
+  assert.equal(BELT_STREAM_DY, -0.28);
 
   // Twardy test: 0 strumieni przelotowych
   assert.equal('ARENA_4_JUMP_STREAMS' in arena4Mod, false, 'ARENA_4_JUMP_STREAMS must be completely removed');
@@ -190,15 +217,39 @@ test('1. Scaled map (4900x2250), 3 organic planetoids (r=500/680/860 <= 880), lo
   assert.equal(ARENA_4_PLANETOID_DEFS[2].radius, 860);
   for (const def of ARENA_4_PLANETOID_DEFS) {
     assert.ok(def.radius <= 880, `${def.id} radius ${def.radius} must not exceed 880`);
+    const topMargin = def.cy - def.radius;
+    const bottomMargin = ARENA_4_ABYSS_DEATH_Y - (def.cy + def.radius);
+    const leftMargin = def.cx - def.radius;
+    const rightMargin = ARENA_4_WORLD_W - (def.cx + def.radius);
+    assert.ok(topMargin >= 500, `${def.id} full-rotation top margin ${topMargin} must be >= 500 px`);
+    assert.ok(bottomMargin >= 500, `${def.id} full-rotation bottom margin to abyss ${bottomMargin} must be >= 500 px`);
+    assert.ok(leftMargin >= 900, `${def.id} full-rotation left margin ${leftMargin} must be >= 900 px`);
+    assert.ok(rightMargin >= 900, `${def.id} full-rotation right margin ${rightMargin} must be >= 900 px`);
+  }
+
+  // Dodatkowe wymogi marginesow szczegolowych: nad P-01 >= 600, pod P-02 >= 550, boki >= 1050
+  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy - ARENA_4_PLANETOID_DEFS[0].radius >= 600, 'P-01 top margin >= 600 px');
+  assert.ok(ARENA_4_ABYSS_DEATH_Y - (ARENA_4_PLANETOID_DEFS[1].cy + ARENA_4_PLANETOID_DEFS[1].radius) >= 550, 'P-02 bottom margin >= 550 px');
+  assert.ok(ARENA_4_PLANETOID_DEFS[1].cx - ARENA_4_PLANETOID_DEFS[1].radius >= 1050, 'P-02 left open space >= 1050 px');
+  assert.ok(ARENA_4_WORLD_W - (ARENA_4_PLANETOID_DEFS[2].cx + ARENA_4_PLANETOID_DEFS[2].radius) >= 1050, 'P-03 right open space >= 1050 px');
+
+  // Zadne 2 pelne okregi obrotu planetoid nie nakladaja sie na siebie
+  for (let i = 0; i < ARENA_4_PLANETOID_DEFS.length; i++) {
+    for (let j = i + 1; j < ARENA_4_PLANETOID_DEFS.length; j++) {
+      const a = ARENA_4_PLANETOID_DEFS[i];
+      const b = ARENA_4_PLANETOID_DEFS[j];
+      const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+      assert.ok(dist >= a.radius + b.radius, `Rotation circles ${a.id} and ${b.id} overlap (${dist.toFixed(1)} < ${a.radius + b.radius})`);
+    }
   }
 
   const turretTypes = new Set(ARENA_4_PLANETOID_DEFS.map((d) => d.turret.type));
   assert.equal(turretTypes.size, 3, 'Each planetoid must have a distinct turret weapon');
 
   // Uklad trojkata: 2 po lewej pietrowo, 1 najwieksza po prawej
-  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy < ARENA_4_PLANETOID_DEFS[1].cy - 700, 'ODLAMEK stacked well above KOPALNIA');
-  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[0].cx + 1400, 'BASTION on right side');
-  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[1].cx + 1400, 'BASTION right of KOPALNIA');
+  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy < ARENA_4_PLANETOID_DEFS[1].cy - 900, 'ODLAMEK stacked well above KOPALNIA');
+  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[0].cx + 1600, 'BASTION on right side');
+  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[1].cx + 1800, 'BASTION right of KOPALNIA');
 
   // Wszystkie wielokaty: poprawne CW (area2 < 0), walkable krawedz 0, wierzcholki mieszcza sie w promieniu
   const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
@@ -221,7 +272,7 @@ test('1. Scaled map (4900x2250), 3 organic planetoids (r=500/680/860 <= 880), lo
   const floorYs = new Set(mineFloor.surfacePoints.map((pt) => Math.round(pt.y)));
   assert.ok(floorYs.size >= 4, `KOPALNIA cave floor must be undulating, found only ${floorYs.size} distinct Y levels`);
 
-  const mineClearance = measureCeilingClearance(1615, 1698, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  const mineClearance = measureCeilingClearance(2395, 2398, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 105, `KOPALNIA low sloped cave ceiling clearance expected in [105..135], got ${mineClearance}`);
 });
 
@@ -310,7 +361,25 @@ test('3. NavGraph on ARENA_4 with ZERO jump-streams has 1 connected component (1
     platforms: ARENA_PLATFORMS.slice()
   });
 
+  // Sprawdz, ze dynamiczne odlamki sa w ARENA_PLATFORMS, ale 100% wykluczone ze statycznego NavGraphu
+  assert.equal(ARENA_PLATFORMS.length, ARENA_4_ALL_PLATFORMS.length, 'ARENA_PLATFORMS must include preallocated drifting asteroid slots');
+  assert.equal(ARENA_PLATFORMS.filter((p) => p && p.isDynamicDebris).length, MAX_DRIFTING_ASTEROIDS);
+  const staticOnlyGraph = buildArenaNavGraph({
+    arenaId: 'ARENA_4',
+    worldMinX: 0,
+    worldWidth: ARENA_4_WORLD_W,
+    worldMinY: 0,
+    worldHeight: ARENA_4_WORLD_H,
+    killY: ARENA_4_ABYSS_DEATH_Y,
+    botWidth: 26,
+    botHeight: 72,
+    platforms: ARENA_4_PLATFORMS.slice()
+  });
+
   const stats = getNavGraphStats(graph);
+  const staticStats = getNavGraphStats(staticOnlyGraph);
+  assert.equal(stats.nodeCount, staticStats.nodeCount, 'isDynamicDebris drifting asteroids must be excluded from static NavGraph nodes');
+  assert.equal(stats.edgeCount, staticStats.edgeCount, 'isDynamicDebris drifting asteroids must be excluded from static NavGraph edges');
   assert.ok(stats.nodeCount >= 45, `Expected >= 45 NavGraph nodes, got ${stats.nodeCount}`);
   assert.ok(stats.edgeCount >= 100, `Expected >= 100 NavGraph edges, got ${stats.edgeCount}`);
   assert.ok(stats.flyEdges >= 20, `Expected FLY edges linking planetoids, got ${stats.flyEdges}`);
@@ -431,17 +500,17 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   player.x = mine.terminalX - 12;
   player.y = mine.terminalY - 70;
 
-  // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI (x=1675, y=1300)
+  // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI (nowe wspolrzedne po rozszerzeniu)
   const bystander = {
-    x: 1675, y: 1300 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
+    x: 2455, y: 2000 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: false, onGround: true, currentPlatform: topRoof
   };
   const rescuedBot = {
-    x: 1520, y: 1286 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
+    x: 2300, y: 1986 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: true, jetFuel: 20, onGround: true, currentPlatform: topRoof
   };
   const testBarrel = {
-    id: 'test_barrel', x: 1825 - 13, y: 1315 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
+    id: 'test_barrel', x: 2605 - 13, y: 2015 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
     onGround: true, isDead: false, _restValid: true, _restPlat: topRoof
   };
   hazardsState.barrels.length = 0;
@@ -556,9 +625,16 @@ test('6. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
   assert.equal(shard.angle, 0, 'Planetoid must snap cleanly to exact 0 for static NavGraph parity');
 });
 
-// 7. Audyt renderera Canvas2D (4-warstwowy lot + organiczne jaskinie): 0 NaN, 0 shadowBlur > 0, 0 gradientow, 0 ctx.filter
-test('7. Flight-parallax & organic-cave Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients, 0 ctx.filter', () => {
-  resetArena4();
+// 7. Audyt renderera 2.5D pasa i odlamkow: 0 NaN, 0 shadowBlur > 0, 0 gradientow, 0 ctx.filter
+test('7. 2.5D receding belt tail & drifting asteroids Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients, 0 ctx.filter', () => {
+  resetArena4(12345);
+  const bgStats = getBeltBackgroundStats();
+  assert.equal(bgStats.streamDx, 0.96);
+  assert.equal(bgStats.streamDy, -0.28);
+  assert.ok(bgStats.ribbonCount >= 3 && bgStats.ribbonCount <= 5, `Expected 3..5 belt ribbons, got ${bgStats.ribbonCount}`);
+  assert.ok(bgStats.depthRockCount >= 60 && bgStats.depthRockCount <= 90, `Expected 60..90 depth rocks, got ${bgStats.depthRockCount}`);
+  assert.ok(bgStats.minDustSpeed >= 400, `Fast space dust must move much faster than overtaken rocks (minDustSpeed=${bgStats.minDustSpeed})`);
+
   let drawCalls = 0;
   let gradientCalls = 0;
   let nanCount = 0;
@@ -612,13 +688,12 @@ test('7. Flight-parallax & organic-cave Canvas2D renderer audit: 0 NaN, 0 shadow
   activateOrbitalTurretAtTerminal(op, { planetoidId: 'BASTION' });
 
   const cams = [
-    { x: 0, y: 0, zoom: 0.56 },
-    { x: 1100, y: 380, zoom: 0.65 },
-    { x: 2500, y: 420, zoom: 0.58 }
+    { x: 0, y: 0, zoom: 0.50 },
+    { x: 1800, y: 780, zoom: 0.58 },
+    { x: 3600, y: 920, zoom: 0.52 }
   ];
-  // Zasymuluj kilka klatek z aktywnym obrotem, hamowaniem i 4-warstwowym lotem
   for (let frame = 0; frame < 12; frame++) {
-    feedOrbitalInput(frame < 6 ? 0.9 : 0, 'WORLD', 1500, 900, frame < 4);
+    feedOrbitalInput(frame < 6 ? 0.9 : 0, 'WORLD', 2400, 1400, frame < 4);
     updateArena4(1 / 60, [op]);
     const cam = cams[frame % cams.length];
     drawArena4Background(mockCtx, cam);
@@ -630,7 +705,168 @@ test('7. Flight-parallax & organic-cave Canvas2D renderer audit: 0 NaN, 0 shadow
   assert.equal(maxShadowBlur, 0, `shadowBlur must stay 0, got ${maxShadowBlur}`);
   assert.equal(gradientCalls, 0, `Gradients forbidden in Arena 4 renderer, got ${gradientCalls}`);
   assert.equal(filterUsed, false, 'ctx.filter forbidden in Arena 4 renderer');
-  assert.ok(drawCalls > 1500, `Expected rich 4-layer flight + organic cutaway draw calls, got ${drawCalls}`);
+  assert.ok(drawCalls > 2200, `Expected rich 2.5D belt + drifting rocks + cutaway draw calls, got ${drawCalls}`);
+});
+
+// 8. Odlamki: kierunek wyprzedzania (+0.96, -0.28), sztywna pula <= 6, spawn lewy/dolny-lewy, despawn prawy/gorny-prawy i TTL bez alokacji
+test('8. Drifting asteroids: overtaking direction (+0.96,-0.28), rigid pool <= 6, front spawn, rear despawn, TTL safety, 0 alloc', () => {
+  switchArena('ARENA_4', player);
+  resetArena4(77777);
+
+  assert.equal(MAX_DRIFTING_ASTEROIDS, 6, 'Pool cap must be strictly 6');
+  assert.equal(DRIFTING_ASTEROID_TTL, 65.0, 'Safety TTL must be 65s');
+  assert.equal(getActiveDriftingAsteroidCount(), 4, 'Round must start with 4 active drifting asteroids in corridors');
+
+  const initialPlatLen = ARENA_PLATFORMS.length;
+  const rock0 = driftingAsteroids[0];
+  const poly0Pt0Ref = rock0.platform.polygon[0];
+  const poly0BoundsRef = rock0.platform._polyBounds;
+
+  // Sprawdz kierunek wyprzedzania (+0.96, -0.28) oraz predkosc mniejsza niz pyl tla
+  const minDustSpd = getSpaceDustMinSpeed();
+  for (let i = 0; i < 4; i++) {
+    const r = driftingAsteroids[i];
+    assert.equal(r.active, true);
+    assert.ok(r.baseSpeed >= 35 && r.baseSpeed <= 70, `Rock #${i} baseSpeed ${r.baseSpeed} must be in [35..70]`);
+    assert.ok(r.baseSpeed < minDustSpd * 0.25, `Rock #${i} (${r.baseSpeed}) must drift much slower than background dust (${minDustSpd})`);
+    assert.ok(r.vx > 0 && r.vy < 0, `Rock #${i} must drift toward top-right (+x, -y)`);
+    const dot = (r.vx * ARENA_4_TAIL_DIR_X + r.vy * ARENA_4_TAIL_DIR_Y) / Math.hypot(r.vx, r.vy);
+    assert.ok(dot > 0.99, `Rock #${i} velocity must align with (+0.96, -0.28), dot=${dot}`);
+  }
+
+  // Nieaktywne sloty sa zaparkowane poza swiatem z wylaczona kolizja
+  assert.equal(driftingAsteroids[4].active, false);
+  assert.equal(driftingAsteroids[4].platform.solid, false);
+  assert.equal(driftingAsteroids[4].platform.x, -99999);
+
+  // Zasymuluj 14 s gry (840 klatek po 1/60s): powinny doskoczyc brakujace 2 bryly ze strefy lewej / dolnej-lewej
+  let sawEdgeSpawn = false;
+  const prevActive = driftingAsteroids.map((r) => r.active);
+  for (let f = 0; f < 840; f++) {
+    updateArena4(1 / 60, []);
+    const activeCnt = getActiveDriftingAsteroidCount();
+    assert.ok(activeCnt <= MAX_DRIFTING_ASTEROIDS, `Active count ${activeCnt} exceeded cap ${MAX_DRIFTING_ASTEROIDS}`);
+    for (let i = 0; i < MAX_DRIFTING_ASTEROIDS; i++) {
+      if (!prevActive[i] && driftingAsteroids[i].active) {
+        const sp = driftingAsteroids[i];
+        const fromLeft = (sp.x >= -270 && sp.x <= -130);
+        const fromBottomLeft = (sp.x >= -10 && sp.x <= 4250 && sp.y >= ARENA_4_WORLD_H + 130 && sp.y <= ARENA_4_WORLD_H + 270);
+        assert.ok(fromLeft || fromBottomLeft, `New asteroid #${i} spawned outside front-of-flight zones at (${sp.x.toFixed(1)}, ${sp.y.toFixed(1)})`);
+        sawEdgeSpawn = true;
+      }
+      prevActive[i] = driftingAsteroids[i].active;
+    }
+  }
+  assert.equal(sawEdgeSpawn, true, 'At least one asteroid must spawn from left/bottom-left edge within 14s');
+  assert.equal(ARENA_PLATFORMS.length, initialPlatLen, 'ARENA_PLATFORMS.length must NEVER mutate at runtime');
+  assert.equal(rock0.platform.polygon[0], poly0Pt0Ref, 'Asteroid polygon vertex must be mutated in-place (0 alloc)');
+  assert.equal(rock0.platform._polyBounds, poly0BoundsRef, 'Asteroid _polyBounds must be mutated in-place (0 alloc)');
+
+  // Test despawnu po wylocie za prawa / gorna-prawa krawedz
+  const testOut = driftingAsteroids[0];
+  testOut.active = true;
+  testOut.x = ARENA_4_WORLD_W + 275;
+  testOut.y = 800;
+  testOut.vx = 55;
+  testOut.vy = -16;
+  const beforeBoundsDespawn = driftingAsteroidStats.totalDespawnedBounds;
+  for (let f = 0; f < 15; f++) updateArena4(1 / 60, []);
+  assert.equal(testOut.active, false, 'Asteroid flying past right edge + 280 must despawn back to pool');
+  assert.equal(testOut.platform.solid, false, 'Despawned asteroid must disable solid collision');
+  assert.ok(driftingAsteroidStats.totalDespawnedBounds > beforeBoundsDespawn);
+
+  // Test bezpiecznika TTL = 65s (zwrot do puli nawet w srodku mapy)
+  const testTtl = driftingAsteroids[1];
+  testTtl.active = true;
+  testTtl.x = 3200;
+  testTtl.y = 1400;
+  testTtl.age = DRIFTING_ASTEROID_TTL - 0.05;
+  const beforeTtlDespawn = driftingAsteroidStats.totalDespawnedTTL;
+  for (let f = 0; f < 10; f++) updateArena4(1 / 60, []);
+  assert.equal(testTtl.active, false, 'Asteroid exceeding TTL=65s must crumble and return to pool');
+  assert.ok(driftingAsteroidStats.totalDespawnedTTL > beforeTtlDespawn);
+});
+
+// 9. Fizyka odlamkow: pelne bryly (!oneWay, CW), odbicie od planetoidy bez wnikania w jaskinie, impulsy strzalow i wybuchow
+test('9. Drifting asteroids physics: solid CW polygons, planetoid outer-envelope bounce, bullet & explosion impulses (1/r^2 scaling, clamped, 0 NaN)', () => {
+  resetArena4(99991);
+  const arena4 = arena4Mod.default;
+
+  // A. Pelne wielokaty kolizyjne (NIE oneWay, isClosedPolygon, CW winding, isDynamicDebris)
+  for (const plat of DRIFTING_ASTEROID_PLATFORMS) {
+    assert.equal(plat.isClosedPolygon, true);
+    assert.equal(plat.oneWay, false);
+    assert.equal(plat.isDynamicDebris, true);
+    assert.equal(plat.excludeFromNavGraph, true);
+  }
+  for (let i = 0; i < 4; i++) {
+    const r = driftingAsteroids[i];
+    const area2 = getPolygonSignedArea2(r.platform.polygon);
+    assert.ok(area2 < 0, `Active asteroid #${i} must have CW winding (area2 < 0), got ${area2}`);
+  }
+
+  // B. Odbicie od zewnetrznej obwiedni glownej planetoidy (P-03 BASTION) bez wnikania w jej promien/jaskinie
+  const bastion = getPlanetoidStateById('BASTION');
+  const bouncer = driftingAsteroids[0];
+  bouncer.active = true;
+  bouncer.age = 0;
+  bouncer.x = bastion.cx - (bastion.radius + bouncer.radius + 18);
+  bouncer.y = bastion.cy;
+  bouncer.vx = 140; // leci prosto na Bastion
+  bouncer.vy = 0;
+  const bouncesBefore = driftingAsteroidStats.totalPlanetoidBounces;
+  for (let f = 0; f < 25; f++) {
+    updateArena4(1 / 60, []);
+    const distFromBastion = Math.hypot(bouncer.x - bastion.cx, bouncer.y - bastion.cy);
+    assert.ok(distFromBastion >= bastion.radius + bouncer.radius - 1,
+      `Drifting asteroid penetrated BASTION envelope (dist=${distFromBastion.toFixed(1)} < ${bastion.radius + bouncer.radius})`);
+  }
+  assert.ok(driftingAsteroidStats.totalPlanetoidBounces > bouncesBefore, 'Asteroid must register bounce off main planetoid');
+  assert.ok(bouncer.vx < 0, `Bounced asteroid must rebound away from BASTION (vx=${bouncer.vx.toFixed(1)})`);
+
+  // C. Impuls trafienia pociskiem: mniejsza bryla (r=54) odpycha sie mocniej niz ciezsza (r=90), limit predkosci i 0 NaN
+  resetDriftingAsteroids(424242);
+  const lightRock = driftingAsteroids[0]; // r = 54
+  const heavyRock = driftingAsteroids[5]; // r = 90
+  lightRock.active = true; lightRock.x = 1200; lightRock.y = 800; lightRock.vx = 0; lightRock.vy = 0; lightRock.angularVel = 0; lightRock.age = 0;
+  heavyRock.active = true; heavyRock.x = 1200; heavyRock.y = 1400; heavyRock.vx = 0; heavyRock.vy = 0; heavyRock.angularVel = 0; heavyRock.age = 0;
+  updateArena4(1 / 60, []); // zsynchronizuj wielokaty
+
+  const lightBeforeVx = lightRock.vx;
+  const heavyBeforeVx = heavyRock.vx;
+  const lightHit = arena4.onBulletHit({
+    prevX: lightRock.x - 120, prevY: lightRock.y - 18,
+    x: lightRock.x + 20, y: lightRock.y - 18,
+    vx: 30, vy: 0, weaponId: 'SNIPER', damage: 85
+  });
+  const heavyHit = arena4.onBulletHit({
+    prevX: heavyRock.x - 120, prevY: heavyRock.y - 18,
+    x: heavyRock.x + 20, y: heavyRock.y - 18,
+    vx: 30, vy: 0, weaponId: 'SNIPER', damage: 85
+  });
+  assert.equal(lightHit, true, 'arena4.onBulletHit must intercept hit on light drifting asteroid');
+  assert.equal(heavyHit, true, 'arena4.onBulletHit must intercept hit on heavy drifting asteroid');
+  const lightDeltaVx = lightRock.vx - lightBeforeVx;
+  const heavyDeltaVx = heavyRock.vx - heavyBeforeVx;
+  assert.ok(lightDeltaVx > heavyDeltaVx * 2.0, `Lighter asteroid (dvx=${lightDeltaVx.toFixed(1)}) must recoil significantly more than heavier (dvx=${heavyDeltaVx.toFixed(1)})`);
+  assert.ok(Math.abs(lightRock.angularVel) > 0.01, 'Off-center bullet hit must impart angular velocity');
+
+  // D. Impuls fali wybuchu (arena4.onExplosion) + twardy sufit predkosci i 0 NaN
+  const expTarget = driftingAsteroids[2];
+  expTarget.active = true; expTarget.x = 3200; expTarget.y = 1100; expTarget.vx = 0; expTarget.vy = 0; expTarget.angularVel = 0;
+  const expOk = arena4.onExplosion(expTarget.x - 95, expTarget.y + 10, 145, { sourceWeapon: 'RPG7' });
+  assert.equal(expOk, true, 'arena4.onExplosion must push nearby drifting asteroid');
+  assert.ok(expTarget.vx > 60, `Explosion must push asteroid away (vx=${expTarget.vx.toFixed(1)})`);
+
+  // Wielokrotne trafienia Railgunem nie moga przekroczyc maxSpeed ani wywolac NaN
+  for (let s = 0; s < 10; s++) {
+    applyBulletImpulseToDriftingAsteroid(lightRock, lightRock.x, lightRock.y - 30, 1, 0, 'ORBITAL_RAILGUN', 95);
+  }
+  const finalSpd = Math.hypot(lightRock.vx, lightRock.vy);
+  assert.ok(Number.isFinite(finalSpd) && finalSpd <= DRIFTING_ASTEROID_MAX_SPEED + 0.01,
+    `Asteroid speed ${finalSpd.toFixed(1)} must be finite and <= ${DRIFTING_ASTEROID_MAX_SPEED}`);
+  assert.ok(Number.isFinite(lightRock.angularVel) && Math.abs(lightRock.angularVel) <= DRIFTING_ASTEROID_MAX_ANGULAR_SPEED + 0.01,
+    `Asteroid angularVel ${lightRock.angularVel.toFixed(2)} must be finite and <= ${DRIFTING_ASTEROID_MAX_ANGULAR_SPEED}`);
 });
 
 console.log(`\nALL ARENA 4 ORBITAL BELT PLANETOIDS TESTS PASSED (${passed}/${passed}).`);

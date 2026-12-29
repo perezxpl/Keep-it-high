@@ -17,10 +17,17 @@ import {
   updateAllPlanetoidPhysics
 } from './planetoidPhysics.js';
 import {
+  driftingAsteroids,
+  driftingAsteroidStats,
+  resetDriftingAsteroids,
+  updateDriftingAsteroids
+} from './driftingAsteroids.js';
+import {
   orbitalControlState,
   resetOrbitalStrike,
   updateOrbitalStrike
 } from './planetoidStrike.js';
+import { resetBeltBackground } from './beltBackground.js';
 import { ARENA_BARREL_SPAWNS } from '../../hazards/state.js';
 
 export function syncArena4BarrelSpawns() {
@@ -46,15 +53,19 @@ export const arena4State = {
   lastDt: 1 / 60,
   abyssDeathY: ARENA_4_ABYSS_DEATH_Y,
   planetoids: planetoidStates,
+  driftingAsteroids,
+  driftingAsteroidStats,
   orbitalControl: orbitalControlState
 };
 
-export function resetArena4() {
+export function resetArena4(seed = undefined) {
   arena4State.animTime = 0;
   arena4State.lastDt = 1 / 60;
   arena4State.abyssDeathY = ARENA_4_ABYSS_DEATH_Y;
   resetOrbitalStrike();
   resetAllPlanetoidPhysics();
+  resetDriftingAsteroids(seed);
+  resetBeltBackground();
   syncArena4BarrelSpawns();
 }
 
@@ -81,7 +92,10 @@ export function updateArena4(dt, combatants) {
   // 1. Aktualizacja obrotu 3 planetoid (z bezwladnoscia), zsuwania postaci/beczek i ognia
   updateAllPlanetoidPhysics(safeDt, combatants, pinnedOperator);
 
-  // 2. Aktualizacja killstreaka orbitalnego (kontrola dziala, pociski, promienie Railguna)
+  // 2. Aktualizacja wyprzedzanych pelnych brylowych odlamkow (pula max 6, odbicia, TTL)
+  updateDriftingAsteroids(safeDt, combatants, pinnedOperator);
+
+  // 3. Aktualizacja killstreaka orbitalnego (kontrola dziala, pociski, promienie Railguna)
   updateOrbitalStrike(safeDt, combatants);
 
   // 3. Strefa smierci w prozni ponizej dolnej granicy areny

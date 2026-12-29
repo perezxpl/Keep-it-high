@@ -133,6 +133,10 @@ export function applyPlanetoidRotationInPlace(ps) {
         b.minY = minY;
         b.maxY = maxY;
       }
+      plat._minX = minX;
+      plat._maxX = maxX;
+      plat._minY = minY;
+      plat._maxY = maxY;
       const w = maxX - minX;
       const h = maxY - minY;
       plat.x = minX;

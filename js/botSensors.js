@@ -484,7 +484,7 @@ export function getArenaHorizontalWidth(effectiveId) {
   if (isArena1Id(effectiveId) || isArena2Id(effectiveId)) return 4000;
   if (isArena4Id(effectiveId)) {
     const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;
-    return (cur && typeof cur.width === 'number') ? cur.width : 4900;
+    return (cur && typeof cur.width === 'number') ? cur.width : 6600;
   }
   if (isArena3Id(effectiveId)) return 4400;
   if (isArena5Id(effectiveId)) return 1600;

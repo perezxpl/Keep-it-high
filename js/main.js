@@ -322,7 +322,7 @@ function update() {
   const isA1Active = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
   const effectiveGroundY = isA5Active
     ? ((typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') ? window.arena5State.currentFloorY : 1200)
-    : (isA1Active ? (currentArena?.abyssDeathY ?? 3960) : (isA4Active ? 1714 : (isA2Active ? 1600 : (isA3Active ? 1200 : GROUND_Y))));
+    : (isA1Active ? (currentArena?.abyssDeathY ?? 3960) : (isA4Active ? (currentArena?.abyssDeathY ?? 3520) : (isA2Active ? 1600 : (isA3Active ? 1200 : GROUND_Y))));
 
   // W grze sieciowej/online mecze toczą się bez zatrzymywania czasu (brak pauzy).
   // Wyświetlenie menu taktycznego (PAUSED) ani wejście w ustawienia w trakcie meczu nie wstrzymuje fizyki, botów ani odliczania.

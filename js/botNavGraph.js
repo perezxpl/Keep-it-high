@@ -237,6 +237,7 @@ function normalizeGeometry(snapshot) {
   const seenPolys = new Set(), seenPolyIds = new Set();
   const pushPolygon = (obj) => {
     if (!obj || obj.solid === false || obj.intact === false || obj.blocksMovement === false) return;
+    if (obj.isDynamicDebris || obj.excludeFromNavGraph) return;
     if (typeof obj.hp === 'number' && obj.hp <= 0) return;
     const pts = obj.polygon || obj.points;
     if (!Array.isArray(pts) || pts.length < 3 || seenPolys.has(pts)) return;
@@ -274,6 +275,7 @@ function normalizeGeometry(snapshot) {
     for (let i = 0; i < snapshot.platforms.length; i++) {
       const p = snapshot.platforms[i];
       if (!p) continue;
+      if (p.isDynamicDebris || p.excludeFromNavGraph) continue;
       if (p.type === 'water') {
         const w = getRectW(p), h = getRectH(p);
         if (w > 0 && h > 0) hazardBoxes.push({ minX: p.x || 0, minY: p.y || 0, maxX: (p.x || 0) + w, maxY: (p.y || 0) + h });

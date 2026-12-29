@@ -1,5 +1,5 @@
 // =========================================================================
-// ARENAS/ARENA4/LAYOUT.JS - SEKTOR 04: PAS ORBITALNY (4900x2250 PX)
+// ARENAS/ARENA4/LAYOUT.JS - SEKTOR 04: PAS ORBITALNY (6600x3600 PX)
 // 3 unikalne, masywne planetoidy z organicznymi jaskiniami/szczelinami w ukladzie trojkata:
 // - P-01 ODLAMEK (lewa gorna, r=500): rozszczepiona ukosna szczelina + Podwojne Dzialko
 // - P-02 KOPALNIA (lewa dolna, r=680): krety chodnik jaskiniowy z komora terminala,
@@ -7,12 +7,19 @@
 // - P-03 BASTION (prawa, r=860): asymetryczna grota centralna z ukosnymi arteriami
 //   i naturalnym nawisem skalnym + Dzialo Szynowe Railgun
 // Przeloty miedzy planetoidami wylacznie na jetpacku (ZERO strumieni wypychajacych).
+// Formacja leci w lewy dol (-0.96, +0.28); ogon pasa i wyprzedzane odlamki suna w (+0.96, -0.28).
 // Czysty modul lisciowy (0 importow, 0 cykli). ZERO EMOJIS.
 // =========================================================================
 
-export const ARENA_4_WORLD_W = 4900;
-export const ARENA_4_WORLD_H = 2250;
-export const ARENA_4_ABYSS_DEATH_Y = 2200;
+export const ARENA_4_WORLD_W = 6600;
+export const ARENA_4_WORLD_H = 3600;
+export const ARENA_4_ABYSS_DEATH_Y = 3520;
+
+// Wektor lotu formacji 3 planetoid (w strone lewego dolu) oraz przeciwny wektor ogona/wyprzedzania
+export const ARENA_4_FLIGHT_DIR_X = -0.96;
+export const ARENA_4_FLIGHT_DIR_Y = 0.28;
+export const ARENA_4_TAIL_DIR_X = 0.96;
+export const ARENA_4_TAIL_DIR_Y = -0.28;
 
 export const ARENA_4_ASSET_URLS = Object.freeze({
   preview: 'assets/arena4_preview.webp'
@@ -20,8 +27,8 @@ export const ARENA_4_ASSET_URLS = Object.freeze({
 
 // Bazy CTF: Blue na grzbiecie KOPALNI, Red w oslonietej wschodniej arterii BASTIONU
 export const ARENA_4_CTF_BASES = Object.freeze({
-  blue: Object.freeze({ x: 1520, y: 1286 }),
-  red: Object.freeze({ x: 3825, y: 1178 })
+  blue: Object.freeze({ x: 2300, y: 1986 }),
+  red: Object.freeze({ x: 4865, y: 1788 })
 });
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -34,8 +41,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     code: 'P-01',
     name: 'ODLAMEK',
     role: 'ZWIADOWCZA',
-    cx: 1520,
-    cy: 580,
+    cx: 2420,
+    cy: 1105,
     radius: 500,
     maxAngularSpeed: 0.52,        // ~29.8 deg/s (najlzejsza z 3 skal)
     angularAccel: 0.84,           // ~0.62 s rozpedzania do pelnej predkosci
@@ -95,8 +102,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     code: 'P-02',
     name: 'KOPALNIA',
     role: 'GORNICZA',
-    cx: 1360,
-    cy: 1560,
+    cx: 2140,
+    cy: 2260,
     radius: 680,
     maxAngularSpeed: 0.39,        // ~22.3 deg/s (srednia masa gornicza)
     angularAccel: 0.52,           // ~0.75 s rozpedzania do pelnej predkosci
@@ -159,8 +166,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     code: 'P-03',
     name: 'BASTION',
     role: 'DOWODZENIA',
-    cx: 3260,
-    cy: 1090,
+    cx: 4300,
+    cy: 1700,
     radius: 860,
     maxAngularSpeed: 0.29,        // ~16.6 deg/s (najciezszy kolos)
     angularAccel: 0.33,           // ~0.88 s rozpedzania do pelnej predkosci
@@ -190,7 +197,7 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       chargeTime: 0.42,
       fireInterval: 1.45,
       damage: 95,
-      range: 3400,
+      range: 4200,
       maxAmmo: 12,
       color: '#a855f7'
     }),
@@ -379,7 +386,7 @@ export const ARENA_4_PLATFORMS = [
   },
 
   // =========================================================================
-  // PLANETOIDA 1: P-01 ODLAMEK (LEWA GORNA, ZWIADOWCZA) - cx=1520, cy=580, r=500
+  // PLANETOIDA 1: P-01 ODLAMEK (LEWA GORNA, ZWIADOWCZA) - cx=2420, cy=1105, r=500
   // Rozszczepiona, lekko ukosna szczelina z rozszerzonymi wlotami, lekkim
   // przewezeniem przy rdzeniu (~123 px) i lagodnie zalamanym zejsciem ku Kopalni
   // =========================================================================
@@ -440,7 +447,7 @@ export const ARENA_4_PLATFORMS = [
   }),
 
   // =========================================================================
-  // PLANETOIDA 2: P-02 KOPALNIA (LEWA DOLNA, GORNICZA) - cx=1360, cy=1560, r=680
+  // PLANETOIDA 2: P-02 KOPALNIA (LEWA DOLNA, GORNICZA) - cx=2140, cy=2260, r=680
   // Krety chodnik jaskiniowy z komora terminala, pofalowanym dnem (4-12 deg)
   // i lokalnie schodzacym skosnym stropem skalnym (~117-122 px < 136 px)
   // =========================================================================
@@ -511,7 +518,7 @@ export const ARENA_4_PLATFORMS = [
   }),
 
   // =========================================================================
-  // PLANETOIDA 3: P-03 BASTION (PRAWA, DOWODZENIA) - cx=3260, cy=1090, r=860
+  // PLANETOIDA 3: P-03 BASTION (PRAWA, DOWODZENIA) - cx=4300, cy=1700, r=860
   // Asymetryczna wydrazona grota centralna z ukosnymi arteriami, naturalnym
   // nawisem skalnym jako oslona, wysunieta polka zachodnia i dolnym pokladem
   // =========================================================================
@@ -622,26 +629,26 @@ export const ARENA_4_PLATFORMS = [
 // 8 beczek wybuchowych rozmieszczonych na wszystkich 3 planetoidach
 // Konwencja: x = centerX - 13, y = surfaceY - 38 (BARREL_CONFIG: 26x38)
 export const ARENA_4_BARREL_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_barrel_shard_top',    type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 1455 - 13, y: 335 - 38,  angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_shard_shelf',  type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 1905 - 13, y: 682 - 38,  angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_ridge_w', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1365 - 13, y: 1280 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_ridge_e', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1825 - 13, y: 1315 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_cave',    type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1185 - 13, y: 1704 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_nw',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 2895 - 13, y: 662 - 38,  angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_ne',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 3505 - 13, y: 630 - 38,  angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_low',  type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 3355 - 13, y: 1468 - 38, angle: 0 })
+  Object.freeze({ id: 'a4_barrel_shard_top',    type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2355 - 13, y: 860 - 38,  angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_shard_shelf',  type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2805 - 13, y: 1207 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_ridge_w', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2145 - 13, y: 1980 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_ridge_e', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2605 - 13, y: 2015 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_cave',    type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1965 - 13, y: 2404 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_nw',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 3935 - 13, y: 1272 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_ne',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4545 - 13, y: 1240 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_low',  type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4395 - 13, y: 2078 - 38, angle: 0 })
 ]);
 
 // 8 punktow pojawiania sie broni / amunicji / power-upow na wszystkich 3 planetoidach
 export const ARENA_4_PICKUP_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_pickup_shard_top',     x: 1760, y: 362,  zone: 'odlamek' }),
-  Object.freeze({ id: 'a4_pickup_shard_fissure', x: 1365, y: 672,  zone: 'odlamek' }),
-  Object.freeze({ id: 'a4_pickup_mine_west',     x: 895,  y: 1296, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_mine_top',      x: 1675, y: 1300, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_mine_cave',     x: 1615, y: 1698, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_bastion_ne',    x: 3805, y: 678,  zone: 'bastion' }),
-  Object.freeze({ id: 'a4_pickup_bastion_sw',    x: 2885, y: 1136, zone: 'bastion' }),
-  Object.freeze({ id: 'a4_pickup_bastion_low',   x: 3175, y: 1462, zone: 'bastion' })
+  Object.freeze({ id: 'a4_pickup_shard_top',     x: 2660, y: 887,  zone: 'odlamek' }),
+  Object.freeze({ id: 'a4_pickup_shard_fissure', x: 2265, y: 1197, zone: 'odlamek' }),
+  Object.freeze({ id: 'a4_pickup_mine_west',     x: 1675, y: 1996, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_mine_top',      x: 2455, y: 2000, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_mine_cave',     x: 2395, y: 2398, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_bastion_ne',    x: 4845, y: 1288, zone: 'bastion' }),
+  Object.freeze({ id: 'a4_pickup_bastion_sw',    x: 3925, y: 1746, zone: 'bastion' }),
+  Object.freeze({ id: 'a4_pickup_bastion_low',   x: 4215, y: 2072, zone: 'bastion' })
 ]);
 
 export const ARENA_4_CONFIG = {
@@ -652,7 +659,7 @@ export const ARENA_4_CONFIG = {
   width: ARENA_4_WORLD_W,
   height: ARENA_4_WORLD_H,
   bounds: { minX: 0, maxX: ARENA_4_WORLD_W, minY: 0, maxY: ARENA_4_WORLD_H },
-  mainDeckY: 1286,
+  mainDeckY: 1986,
   waterLineY: ARENA_4_ABYSS_DEATH_Y,
   hazardZoneY: ARENA_4_ABYSS_DEATH_Y,
   abyssDeathY: ARENA_4_ABYSS_DEATH_Y,
@@ -664,18 +671,18 @@ export const ARENA_4_CONFIG = {
   // Konwencja: y = surfaceY - 72
   spawns: [
     // CYAN (lewe planetoidy: Odlamek + Kopalnia)
-    { x: 1310, y: 342 - 72,  facing: 1,  team: 'CYAN' },
-    { x: 1615, y: 348 - 72,  facing: 1,  team: 'CYAN' },
-    { x: 1210, y: 666 - 72,  facing: 1,  team: 'CYAN' },
-    { x: 895,  y: 1296 - 72, facing: 1,  team: 'CYAN' },
-    { x: 1675, y: 1300 - 72, facing: 1,  team: 'CYAN' },
-    { x: 1760, y: 1680 - 72, facing: 1,  team: 'CYAN' },
+    { x: 2210, y: 867 - 72,  facing: 1,  team: 'CYAN' },
+    { x: 2515, y: 873 - 72,  facing: 1,  team: 'CYAN' },
+    { x: 2110, y: 1191 - 72, facing: 1,  team: 'CYAN' },
+    { x: 1675, y: 1996 - 72, facing: 1,  team: 'CYAN' },
+    { x: 2455, y: 2000 - 72, facing: 1,  team: 'CYAN' },
+    { x: 2540, y: 2380 - 72, facing: 1,  team: 'CYAN' },
     // ORANGE (prawy Bastion: gorne grzbiety, arterie, dolna polka groty)
-    { x: 2755, y: 648 - 72,  facing: -1, team: 'ORANGE' },
-    { x: 3655, y: 652 - 72,  facing: -1, team: 'ORANGE' },
-    { x: 2735, y: 1152 - 72, facing: -1, team: 'ORANGE' },
-    { x: 3525, y: 1182 - 72, facing: -1, team: 'ORANGE' },
-    { x: 3965, y: 1160 - 72, facing: -1, team: 'ORANGE' },
-    { x: 3175, y: 1462 - 72, facing: -1, team: 'ORANGE' }
+    { x: 3795, y: 1258 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4695, y: 1262 - 72, facing: -1, team: 'ORANGE' },
+    { x: 3775, y: 1762 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4565, y: 1792 - 72, facing: -1, team: 'ORANGE' },
+    { x: 5005, y: 1770 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4215, y: 2072 - 72, facing: -1, team: 'ORANGE' }
   ]
 };
