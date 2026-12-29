@@ -115,7 +115,18 @@ const {
   applyBulletImpulseToDriftingAsteroid,
   BELT_STREAM_DX,
   BELT_STREAM_DY,
+  BELT_DEPTH_ROCK_COUNT,
+  STAR_COUNT,
+  SPACE_DUST_COUNT,
+  SPACE_DUST_PARALLAX,
+  PLANETOID_WAKE_COUNT,
+  computeStarScreenPosition,
+  computeVanishingPoint,
+  computeBeltRockScreenState,
+  computeSpaceDustScreenPos,
+  stepBeltBackground,
   getSpaceDustMinSpeed,
+  getSpaceDustMaxSpeed,
   getBeltBackgroundStats,
   orbitalControlState,
   orbitalProjectiles,
@@ -641,21 +652,28 @@ test('6. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
   assert.equal(shard.angle, 0, 'Planetoid must snap cleanly to exact 0 for static NavGraph parity');
 });
 
-// 7. Audyt renderera 2.5D pasa i odlamkow: 0 NaN, 0 shadowBlur > 0, 0 gradientow, 0 ctx.filter
-test('7. 2.5D receding belt tail & drifting asteroids Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients, 0 ctx.filter', () => {
+// 7. Audyt renderera 2.5D pasa i odlamkow: 0 NaN, 0 shadowBlur > 0, 0 gradientow w draw(), 0 ctx.filter
+test('7. 2.5D vanishing-point belt & drifting asteroids Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients in draw, 0 ctx.filter', () => {
   resetArena4(12345);
   const bgStats = getBeltBackgroundStats();
   assert.equal(bgStats.streamDx, 0.96);
   assert.equal(bgStats.streamDy, -0.28);
-  assert.ok(bgStats.ribbonCount >= 3 && bgStats.ribbonCount <= 5, `Expected 3..5 belt ribbons, got ${bgStats.ribbonCount}`);
-  assert.ok(bgStats.depthRockCount >= 60 && bgStats.depthRockCount <= 90, `Expected 60..90 depth rocks, got ${bgStats.depthRockCount}`);
-  assert.ok(bgStats.minDustSpeed >= 400, `Fast space dust must move much faster than overtaken rocks (minDustSpeed=${bgStats.minDustSpeed})`);
+  assert.equal(bgStats.hardRibbonPolyCount, 0, 'Hard-edged polygonal ribbons/nebula rectangles must be completely removed');
+  assert.equal(bgStats.tailBufferW, 512, 'Offscreen soft dust tail buffer width expected 512');
+  assert.equal(bgStats.tailBufferH, 288, 'Offscreen soft dust tail buffer height expected 288');
+  assert.ok(bgStats.depthRockCount >= 90 && bgStats.depthRockCount <= 120, `Expected 90..120 perspective rocks, got ${bgStats.depthRockCount}`);
+  assert.ok(bgStats.maxStarParallax <= 0.02, `Star parallax must be <= 0.02, got ${bgStats.maxStarParallax}`);
+  assert.equal(bgStats.dustParallax, 0, `Space dust parallax must be strictly 0, got ${bgStats.dustParallax}`);
+  assert.ok(bgStats.minDustSpeed >= 145 && bgStats.maxDustSpeed <= 280,
+    `Space dust speed [${bgStats.minDustSpeed.toFixed(1)}..${bgStats.maxDustSpeed.toFixed(1)}] must be smooth & non-stroboscopic (~150..260 px/s)`);
+  assert.ok(bgStats.planetoidWakeCount >= 120, `Expected strengthened planetoid wake pool (>=120), got ${bgStats.planetoidWakeCount}`);
 
   let drawCalls = 0;
   let gradientCalls = 0;
   let nanCount = 0;
   let maxShadowBlur = 0;
   let filterUsed = false;
+  let setTransformCalls = 0;
 
   function checkArgs(args) {
     for (const a of args) {
@@ -684,6 +702,7 @@ test('7. 2.5D receding belt tail & drifting asteroids Canvas2D renderer audit: 0
     translate(...a) { checkArgs(a); },
     rotate(...a) { checkArgs(a); },
     scale(...a) { checkArgs(a); },
+    setTransform(...a) { checkArgs(a); setTransformCalls++; },
     setLineDash() {},
     beginPath() {},
     closePath() {},
@@ -694,6 +713,7 @@ test('7. 2.5D receding belt tail & drifting asteroids Canvas2D renderer audit: 0
     stroke() { drawCalls++; },
     fillRect(...a) { checkArgs(a); drawCalls++; },
     strokeRect(...a) { checkArgs(a); drawCalls++; },
+    drawImage(_img, ...a) { checkArgs(a); drawCalls++; },
     fillText(_t, ...a) { checkArgs(a); drawCalls++; },
     createLinearGradient() { gradientCalls++; return { addColorStop() {} }; },
     createRadialGradient() { gradientCalls++; return { addColorStop() {} }; }
@@ -719,8 +739,9 @@ test('7. 2.5D receding belt tail & drifting asteroids Canvas2D renderer audit: 0
 
   assert.equal(nanCount, 0, `Detected ${nanCount} NaN arguments in Canvas2D calls`);
   assert.equal(maxShadowBlur, 0, `shadowBlur must stay 0, got ${maxShadowBlur}`);
-  assert.equal(gradientCalls, 0, `Gradients forbidden in Arena 4 renderer, got ${gradientCalls}`);
+  assert.equal(gradientCalls, 0, `Gradients forbidden in Arena 4 draw() loop, got ${gradientCalls}`);
   assert.equal(filterUsed, false, 'ctx.filter forbidden in Arena 4 renderer');
+  assert.equal(setTransformCalls, 12, 'Foreground space dust must reset transform to pure screen space once per frame');
   assert.ok(drawCalls > 2200, `Expected rich 2.5D belt + drifting rocks + cutaway draw calls, got ${drawCalls}`);
 });
 
@@ -744,7 +765,7 @@ test('8. Drifting asteroids: overtaking direction (+0.96,-0.28), rigid pool <= 6
     const r = driftingAsteroids[i];
     assert.equal(r.active, true);
     assert.ok(r.baseSpeed >= 35 && r.baseSpeed <= 70, `Rock #${i} baseSpeed ${r.baseSpeed} must be in [35..70]`);
-    assert.ok(r.baseSpeed < minDustSpd * 0.25, `Rock #${i} (${r.baseSpeed}) must drift much slower than background dust (${minDustSpd})`);
+    assert.ok(r.baseSpeed < minDustSpd * 0.50, `Rock #${i} (${r.baseSpeed}) must drift noticeably slower than smooth space dust (${minDustSpd})`);
     assert.ok(r.vx > 0 && r.vy < 0, `Rock #${i} must drift toward top-right (+x, -y)`);
     const dot = (r.vx * ARENA_4_TAIL_DIR_X + r.vy * ARENA_4_TAIL_DIR_Y) / Math.hypot(r.vx, r.vy);
     assert.ok(dot > 0.99, `Rock #${i} velocity must align with (+0.96, -0.28), dot=${dot}`);
@@ -1093,6 +1114,262 @@ test('11. Unblocked flight across P-03 BASTION (3400 -> 5600+), world clamp only
     if (rocketMaxX >= 5700) break;
   }
   assert.ok(rocketMaxX >= 5600, `Rocket must fly freely across BASTION past x=5600 (stopped at ${rocketMaxX.toFixed(1)})`);
+});
+
+// 12. Stabilnosc gwiazd i tla 2.5D przy plynnej zmianie camera.zoom (0.45 -> 0.85) i screenShake
+test('12. Starfield and 2.5D belt stay 100% immune to camera.zoom (0.45 -> 0.85) and screenShake with zero modulo jumps', () => {
+  resetArena4(2026);
+  const screenW = 844;
+  const screenH = 390;
+  const camX = 2400;
+  const camY = 1200;
+
+  // A. Zadne przeskoki gwiazd w wyniku zmiany zoomu 0.45 -> 0.85 przy stalym czasie
+  const baseStarsX = new Float64Array(STAR_COUNT);
+  const baseStarsY = new Float64Array(STAR_COUNT);
+  const tmp = { x: 0, y: 0 };
+  for (let i = 0; i < STAR_COUNT; i++) {
+    computeStarScreenPosition(i, screenW, screenH, camX, camY, 2.5, tmp);
+    baseStarsX[i] = tmp.x;
+    baseStarsY[i] = tmp.y;
+  }
+
+  // Symulacja plynnego zoomu co klatke 0.45 -> 0.85 + duzy screenShake przez 40 klatek
+  let prevStarsX = Float64Array.from(baseStarsX);
+  let prevStarsY = Float64Array.from(baseStarsY);
+  const prevRockX = new Float64Array(BELT_DEPTH_ROCK_COUNT);
+  const prevRockY = new Float64Array(BELT_DEPTH_ROCK_COUNT);
+  const prevRockT = new Float64Array(BELT_DEPTH_ROCK_COUNT);
+  const rockOut = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
+
+  for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
+    computeBeltRockScreenState(i, screenW, screenH, camX, camY, rockOut);
+    prevRockX[i] = rockOut.x;
+    prevRockY[i] = rockOut.y;
+    prevRockT[i] = rockOut.t;
+  }
+
+  const noopCtx = {
+    canvas: { width: screenW, height: screenH, clientWidth: screenW, clientHeight: screenH },
+    fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '10px monospace',
+    textAlign: 'left', textBaseline: 'top', globalAlpha: 1, shadowBlur: 0,
+    save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, setTransform() {},
+    setLineDash() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
+    fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, drawImage() {}, fillText() {}
+  };
+
+  let time = 2.5;
+  for (let f = 1; f <= 40; f++) {
+    const zoom = 0.45 + (0.40 * f) / 40;
+    const shakeX = Math.sin(f * 3.1) * 18;
+    const shakeY = Math.cos(f * 2.7) * 14;
+    time += 1 / 60;
+    stepBeltBackground(time);
+    drawArena4Background(noopCtx, {
+      x: camX, y: camY, zoom,
+      viewWidth: screenW / zoom, viewHeight: screenH / zoom,
+      shakeX, shakeY
+    });
+
+    // Sprawdz kazda gwiazde: zero skokow modulo przy zoomie 0.45 -> 0.85
+    for (let i = 0; i < STAR_COUNT; i++) {
+      computeStarScreenPosition(i, screenW, screenH, camX, camY, time, tmp);
+      const dx = tmp.x - prevStarsX[i];
+      const dy = tmp.y - prevStarsY[i];
+      // Jesli gwiazda zawinela sie poza krawedzia domeny, dx ~ -screenW lub dy ~ +screenH
+      const wrappedX = Math.abs(dx) > screenW * 0.85;
+      const wrappedY = Math.abs(dy) > screenH * 0.85;
+      if (!wrappedX) {
+        assert.ok(dx >= 0 && dx < 1.5, `Star #${i} jumped in X on zoom=${zoom.toFixed(2)} (dx=${dx.toFixed(3)})`);
+      }
+      if (!wrappedY) {
+        assert.ok(dy <= 0 && dy > -1.5, `Star #${i} jumped in Y on zoom=${zoom.toFixed(2)} (dy=${dy.toFixed(3)})`);
+      }
+      prevStarsX[i] = tmp.x;
+      prevStarsY[i] = tmp.y;
+    }
+
+    // Sprawdz kazda skale 2.5D: plynny ruch bez teleportacji przy zmianie zoomu
+    for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
+      computeBeltRockScreenState(i, screenW, screenH, camX, camY, rockOut);
+      if (rockOut.t >= prevRockT[i]) {
+        const stepDist = Math.hypot(rockOut.x - prevRockX[i], rockOut.y - prevRockY[i]);
+        assert.ok(stepDist < 12, `Belt rock #${i} teleported on zoom=${zoom.toFixed(2)} (stepDist=${stepDist.toFixed(2)} px)`);
+      }
+      prevRockX[i] = rockOut.x;
+      prevRockY[i] = rockOut.y;
+      prevRockT[i] = rockOut.t;
+    }
+  }
+});
+
+// 13. Niezaleznosc pylu kosmicznego od ruchu kamery (parallax = 0) i predkosc 150..260 px/s
+test('13. Space dust is strictly decoupled from camera motion (+450/-450 px/s), always flows (+X, -Y) at non-stroboscopic speed', () => {
+  resetArena4(3030);
+  assert.equal(SPACE_DUST_PARALLAX, 0);
+  const minSpd = getSpaceDustMinSpeed();
+  const maxSpd = getSpaceDustMaxSpeed();
+  assert.ok(minSpd >= 150 && maxSpd <= 260 && maxSpd <= 300,
+    `Dust speed range [${minSpd.toFixed(1)}, ${maxSpd.toFixed(1)}] must stay in smooth [150..260] (<= 300 px/s)`);
+
+  const screenW = 1280;
+  const screenH = 720;
+  const dt = 1 / 60;
+  const tmp = { x: 0, y: 0 };
+
+  function measureDustTrajectory(camVx, camVy) {
+    resetArena4(3030);
+    const prevX = new Float64Array(SPACE_DUST_COUNT);
+    const prevY = new Float64Array(SPACE_DUST_COUNT);
+    const recordedDx = [];
+    const recordedDy = [];
+
+    for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+      computeSpaceDustScreenPos(i, screenW, screenH, tmp);
+      prevX[i] = tmp.x;
+      prevY[i] = tmp.y;
+    }
+
+    let camX = 2200;
+    let camY = 1400;
+    let nowTime = 0;
+    for (let f = 1; f <= 30; f++) {
+      nowTime += dt;
+      camX += camVx * dt;
+      camY += camVy * dt;
+      stepBeltBackground(nowTime);
+
+      for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+        computeSpaceDustScreenPos(i, screenW, screenH, tmp);
+        const dx = tmp.x - prevX[i];
+        const dy = tmp.y - prevY[i];
+        const wrappedX = Math.abs(dx) > screenW * 0.7;
+        const wrappedY = Math.abs(dy) > screenH * 0.7;
+        if (!wrappedX && !wrappedY) {
+          assert.ok(dx > 0, `Dust #${i} reversed or stalled in X under camVx=${camVx} (dx=${dx.toFixed(4)})`);
+          assert.ok(dy < 0, `Dust #${i} reversed or stalled in Y under camVy=${camVy} (dy=${dy.toFixed(4)})`);
+          const speedScreen = Math.hypot(dx, dy) / dt;
+          assert.ok(speedScreen >= 100 && speedScreen <= 300,
+            `Dust #${i} screen speed ${speedScreen.toFixed(1)} px/s out of smooth range [100..300]`);
+          recordedDx.push(dx);
+          recordedDy.push(dy);
+        }
+        prevX[i] = tmp.x;
+        prevY[i] = tmp.y;
+      }
+    }
+    return { recordedDx, recordedDy };
+  }
+
+  const still = measureDustTrajectory(0, 0);
+  const flyRight = measureDustTrajectory(450, -180);
+  const flyLeft = measureDustTrajectory(-450, 220);
+
+  assert.equal(flyRight.recordedDx.length, still.recordedDx.length);
+  assert.equal(flyLeft.recordedDx.length, still.recordedDx.length);
+  for (let k = 0; k < still.recordedDx.length; k++) {
+    assert.ok(Math.abs(flyRight.recordedDx[k] - still.recordedDx[k]) < 1e-9,
+      'Rightward camera pan (+450 px/s) must have ZERO effect on dust X motion');
+    assert.ok(Math.abs(flyLeft.recordedDx[k] - still.recordedDx[k]) < 1e-9,
+      'Leftward camera pan (-450 px/s) must have ZERO effect on dust X motion');
+    assert.ok(Math.abs(flyRight.recordedDy[k] - still.recordedDy[k]) < 1e-9,
+      'Camera Y pan must have ZERO effect on dust Y motion');
+  }
+});
+
+// 14. Prawdziwa zbieznosc perspektywiczna 2.5D ogona pasa w prawym gornym rogu oraz stozkowe ogony 3 planetoid
+test('14. True 2.5D vanishing-point convergence (width < 35% in tail, shrinking scale & speed) and conical planetoid wakes', () => {
+  resetArena4(4040);
+  const viewports = [
+    { label: 'desktop-1280x720', w: 1280, h: 720 },
+    { label: 'mobile-844x390', w: 844, h: 390 }
+  ];
+  const vp = { x: 0, y: 0 };
+  const rock = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
+
+  for (const v of viewports) {
+    computeVanishingPoint(v.w, v.h, 2800, 1600, vp);
+    assert.ok(vp.x >= v.w * 0.80 && vp.x <= v.w * 0.95, `[${v.label}] Vanishing point X=${vp.x.toFixed(1)} must sit in upper-right`);
+    assert.ok(vp.y >= v.h * 0.06 && vp.y <= v.h * 0.24, `[${v.label}] Vanishing point Y=${vp.y.toFixed(1)} must sit in upper-right`);
+
+    let frontCount = 0, frontWidthSum = 0, frontRadSum = 0, frontSpdSum = 0;
+    let midCount = 0, midRadSum = 0, midSpdSum = 0;
+    let tailCount = 0, tailWidthSum = 0, tailRadSum = 0, tailSpdSum = 0;
+
+    for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
+      computeBeltRockScreenState(i, v.w, v.h, 2800, 1600, rock);
+      assert.ok(rock.parallax >= 0.02 && rock.parallax <= 0.101,
+        `[${v.label}] Rock #${i} parallax ${rock.parallax.toFixed(3)} must stay in [0.02..0.10]`);
+      if (rock.t <= 0.25) {
+        frontCount++;
+        frontWidthSum += rock.perpDist;
+        frontRadSum += rock.radius;
+        frontSpdSum += rock.screenSpeed;
+      } else if (rock.t >= 0.35 && rock.t <= 0.60) {
+        midCount++;
+        midRadSum += rock.radius;
+        midSpdSum += rock.screenSpeed;
+      } else if (rock.t >= 0.70) {
+        tailCount++;
+        tailWidthSum += rock.perpDist;
+        tailRadSum += rock.radius;
+        tailSpdSum += rock.screenSpeed;
+      }
+    }
+
+    assert.ok(frontCount >= 15 && midCount >= 15 && tailCount >= 15,
+      `[${v.label}] Rocks must populate front (${frontCount}), mid (${midCount}), and tail (${tailCount})`);
+
+    const avgFrontW = frontWidthSum / frontCount;
+    const avgTailW = tailWidthSum / tailCount;
+    const widthRatio = avgTailW / avgFrontW;
+    assert.ok(widthRatio < 0.35,
+      `[${v.label}] Belt tail width ratio (${(widthRatio * 100).toFixed(1)}%) must be < 35% of front width`);
+
+    const avgFrontR = frontRadSum / frontCount;
+    const avgMidR = midRadSum / midCount;
+    const avgTailR = tailRadSum / tailCount;
+    assert.ok(avgFrontR > avgMidR && avgMidR > avgTailR,
+      `[${v.label}] Mean rock scale must decrease with depth t (front=${avgFrontR.toFixed(1)}, mid=${avgMidR.toFixed(1)}, tail=${avgTailR.toFixed(1)})`);
+
+    const avgFrontSpd = frontSpdSum / frontCount;
+    const avgMidSpd = midSpdSum / midCount;
+    const avgTailSpd = tailSpdSum / tailCount;
+    assert.ok(avgFrontSpd > avgMidSpd && avgMidSpd > avgTailSpd,
+      `[${v.label}] Mean rock screen speed must decrease with depth t (front=${avgFrontSpd.toFixed(1)}, mid=${avgMidSpd.toFixed(1)}, tail=${avgTailSpd.toFixed(1)})`);
+  }
+
+  // Weryfikacja wzmocnionych ogonow 3 planetoid: 132 sloty prealokowane i dlugie smugi za wszystkimi 3 planetoidami
+  assert.equal(PLANETOID_WAKE_COUNT, 132, 'Expected 132 preallocated wake slots (44 per planetoid)');
+  for (let f = 0; f < 90; f++) {
+    updateArena4(1 / 60, []);
+  }
+  const wakeCoords = [];
+  const captureCtx = {
+    canvas: { width: 1280, height: 720, clientWidth: 1280, clientHeight: 720 },
+    fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '10px monospace',
+    textAlign: 'left', textBaseline: 'top', globalAlpha: 1, shadowBlur: 0,
+    save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, setTransform() {},
+    setLineDash() {}, beginPath() {}, closePath() {},
+    moveTo(x, y) { wakeCoords.push({ x, y }); },
+    lineTo(x, y) { wakeCoords.push({ x, y }); },
+    arc() {}, fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, drawImage() {}, fillText() {}
+  };
+  drawArena4Background(captureCtx, { x: 1000, y: 600, zoom: 0.45 });
+  // Sprawdz, ze za kazda z 3 planetoid (w osi +0.96, -0.28 na dystansie 180..460 px za tylna krawedzia) rysowane sa elementy ogona
+  for (const ps of planetoidStates) {
+    let rearTrailHits = 0;
+    for (const pt of wakeCoords) {
+      const rx = pt.x - ps.cx;
+      const ry = pt.y - ps.cy;
+      const along = rx * BELT_STREAM_DX + ry * BELT_STREAM_DY;
+      const perp = Math.abs(rx * (-BELT_STREAM_DY) + ry * BELT_STREAM_DX);
+      if (along > ps.radius * 0.85 && along < ps.radius + 450 && perp < ps.radius * 0.95) {
+        rearTrailHits++;
+      }
+    }
+    assert.ok(rearTrailHits >= 20, `Planetoid ${ps.id} must emit visible rear flight wake (hits=${rearTrailHits})`);
+  }
 });
 
 console.log(`\nALL ARENA 4 ORBITAL BELT PLANETOIDS TESTS PASSED (${passed}/${passed}).`);

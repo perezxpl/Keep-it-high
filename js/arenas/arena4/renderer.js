@@ -23,8 +23,9 @@ import {
 } from './planetoidStrike.js';
 import {
   stepBeltBackground,
+  initBeltTailBackdrop,
   drawScreenSpaceCosmos,
-  drawBeltDustRibbons,
+  drawBeltTailBackdrop,
   drawDepthBeltRiver,
   drawBackgroundSpaceDust,
   drawForegroundSpaceDust,
@@ -41,7 +42,8 @@ const _dashEmpty = [];
 let _fallbackTime = 0;
 
 export function preloadArena4Backdrop() {
-  // Etap 1.6: czysty bezalokacyjny Canvas2D bez ladowania nowych grafik WebP/PNG
+  // Wypieka raz bufor offscreen 512x288 z miekka smuga ogona pasa (bez grafik WebP/PNG)
+  initBeltTailBackdrop();
 }
 
 export function getArena4LayerImages() {
@@ -56,8 +58,9 @@ function getCurrentAnimTime() {
 }
 
 /**
- * Warstwa tla: kosmos 2.5D z uciekajacym ogonem pasa asteroidow ku (+0.96, -0.28),
- * strefa prozni, ogony planetoid, wyprzedzane pelne bryly odlamkow oraz 3 planetoidy.
+ * Warstwa tla: kosmos 2.5D z punktem zbiegu w prawym gornym rogu, miekka smuga ogona,
+ * perspektywiczna rzeka 108 skal 2.5D, pyl niezalezny od kamery (parallax = 0),
+ * strefa prozni, stozkowe ogony 3 planetoid, wyprzedzane bryly odlamkow oraz 3 planetoidy.
  * Wywolywana w przestrzeni ekranu PRZED applyCameraTransform().
  */
 export function drawArena4Background(ctx, camera) {
@@ -65,12 +68,13 @@ export function drawArena4Background(ctx, camera) {
   const camX = (camera && Number.isFinite(camera.x)) ? camera.x : 0;
   const camY = (camera && Number.isFinite(camera.y)) ? camera.y : 0;
   const zoom = (camera && Number.isFinite(camera.zoom) && camera.zoom > 0) ? camera.zoom : 1;
-  const canvasW = ctx.canvas ? (ctx.canvas.clientWidth || ctx.canvas.width || 1280) : 1280;
-  const canvasH = ctx.canvas ? (ctx.canvas.clientHeight || ctx.canvas.height || 720) : 720;
+  // Stabilny rozmiar ekranu niezalezny od camera.zoom (eliminuje skoki modulo gwiazd i tla)
+  const screenW = ctx.canvas ? Math.max(1, ctx.canvas.clientWidth || ctx.canvas.width || 1280) : 1280;
+  const screenH = ctx.canvas ? Math.max(1, ctx.canvas.clientHeight || ctx.canvas.height || 720) : 720;
   const camScreenW = (camera && Number.isFinite(camera.viewWidth) && camera.viewWidth > 0) ? Math.ceil(camera.viewWidth * zoom) : 0;
   const camScreenH = (camera && Number.isFinite(camera.viewHeight) && camera.viewHeight > 0) ? Math.ceil(camera.viewHeight * zoom) : 0;
-  const viewW = Math.max(canvasW, camScreenW, 1);
-  const viewH = Math.max(canvasH, camScreenH, 1);
+  const fillW = Math.max(screenW, camScreenW, 1);
+  const fillH = Math.max(screenH, camScreenH, 1);
 
   const nowTime = getCurrentAnimTime();
   stepBeltBackground(nowTime);
@@ -78,21 +82,21 @@ export function drawArena4Background(ctx, camera) {
   ctx.save();
   ctx.shadowBlur = 0;
 
-  // 1. Kosmos, pasma mglawicowe i gwiazdy w przestrzeni ekranu (dryf w strone +0.96, -0.28)
-  drawScreenSpaceCosmos(ctx, viewW, viewH, camX, camY, zoom, nowTime);
+  // 1. Gleboki kosmos i stabilne gwiazdy (stala domena niezalezna od zoomu i screenShake)
+  drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX, camY, nowTime);
 
-  // 2. Przestrzen swiata (transformacja kamery wewnatrz tla)
+  // 2. Miekka smuga/ogon pylu 2.5D w prawy gorny rog (1x drawImage z offscreen 512x288)
+  drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY);
+
+  // 3. Prawdziwy perspektywiczny strumien 108 skal 2.5D zbiezny do punktu zbiegu
+  drawDepthBeltRiver(ctx, screenW, screenH, camX, camY);
+
+  // 4. Pyl kosmiczny (parallax = 0, calkowicie odpiety od ruchu kamery, zoomu i screenShake)
+  drawBackgroundSpaceDust(ctx, screenW, screenH);
+
+  // 5. Przestrzen swiata (transformacja kamery wewnatrz tla)
   ctx.scale(zoom, zoom);
   ctx.translate(-camX, -camY);
-
-  // 2.5D wstega glebi pasa (szeroka z lewego dolu, zwezajaca sie w daleki ogon w prawo-gore)
-  drawBeltDustRibbons(ctx);
-
-  // Wielowarstwowy strumien glebi z (0.08..0.85) skal i okruchow tła
-  drawDepthBeltRiver(ctx);
-
-  // Szybki pyl kosmiczny i mikrometeory za planetoidami
-  drawBackgroundSpaceDust(ctx);
 
   // Pas ostrzegawczy prozni na dole mapy
   ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
@@ -527,7 +531,6 @@ export function drawArena4Foreground(ctx, camera) {
   ctx.save();
   ctx.shadowBlur = 0;
 
-  drawForegroundSpaceDust(ctx);
   drawPlanetoidTurretsAndCones(ctx);
   drawOrbitalProjectilesAndBeams(ctx);
 
@@ -549,6 +552,22 @@ export function drawArena4Foreground(ctx, camera) {
     ctx.textBaseline = 'top';
     ctx.fillText(`${ps.def.turret.short} ${Math.ceil(orbitalControlState.timer)}s`, ps.terminalX, by + 2);
   }
+
+  // Ultra-subtelny pyl pierwszoplanowy w czystej przestrzeni ekranu (parallax = 0, zero screenShake)
+  const screenW = ctx.canvas ? Math.max(1, ctx.canvas.clientWidth || ctx.canvas.width || 1280) : 1280;
+  const screenH = ctx.canvas ? Math.max(1, ctx.canvas.clientHeight || ctx.canvas.height || 720) : 720;
+  ctx.save();
+  if (typeof ctx.setTransform === 'function') {
+    const dprX = (ctx.canvas && ctx.canvas.clientWidth > 0 && ctx.canvas.width > 0)
+      ? (ctx.canvas.width / ctx.canvas.clientWidth)
+      : 1;
+    const dprY = (ctx.canvas && ctx.canvas.clientHeight > 0 && ctx.canvas.height > 0)
+      ? (ctx.canvas.height / ctx.canvas.clientHeight)
+      : 1;
+    ctx.setTransform(dprX, 0, 0, dprY, 0, 0);
+  }
+  drawForegroundSpaceDust(ctx, screenW, screenH);
+  ctx.restore();
 
   ctx.restore();
 }
