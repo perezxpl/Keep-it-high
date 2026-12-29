@@ -140,7 +140,7 @@ export function snapCtfPointToSurface(x, refY, arenaKey, activeArena, platforms,
 
 function getArenaHorizontalBounds(arenaKey, activeArena) {
   if (arenaKey === 'ARENA_5') return { minX: 40, maxX: 1560 };
-  if (arenaKey === 'ARENA_4') return { minX: 125, maxX: 3875 };
+  if (arenaKey === 'ARENA_4') return { minX: 65, maxX: 3735 };
   if (arenaKey === 'ARENA_3') return { minX: 40, maxX: 4360 };
   const w = (activeArena && typeof activeArena.width === 'number') ? activeArena.width : 4000;
   return { minX: 40, maxX: Math.max(800, w - 40) };

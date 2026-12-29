@@ -12,6 +12,7 @@ import { ROLL_CONFIG, startPlayerRoll } from './player/roll.js';
 import { startMeleeAttack, WEAPONS, cancelReload } from './weapons.js';
 import { activeArenaId as obstacleArenaId } from './obstacles.js';
 import { getActiveArena } from './arenas/index.js';
+import { isOrbitalControlActive } from './killstreaks/arenaSpecialBridge.js';
 
 export const leftStick = {
   active: false,
@@ -296,6 +297,13 @@ export function resetActionButtonState(player = null) {
  */
 export function updateMobileControlStates(player, lStick = leftStick, bCluster = btnCluster, extraOptions = {}) {
   if (!player) return;
+  if (isOrbitalControlActive(player)) {
+    pockets.action.currentMode = 'EXIT_ORBITAL';
+    pockets.action.label = 'WYJDZ';
+    pockets.action.cooldownRatio = 0;
+    pockets.action.disabled = false;
+    return;
+  }
 
   const isAirborne = isActionPlayerAirborne(player);
   if (isRaptorPlayer(player) && isAirborne && !player.isDead && !player.isRolling) {

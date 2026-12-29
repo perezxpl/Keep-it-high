@@ -1,5 +1,5 @@
 // =========================================================================
-// ARENAS/ARENA4/INDEX.JS - WTYCZKA ARENY 4 (SEKTOR 04: PRZECHYLONY WRAK)
+// ARENAS/ARENA4/INDEX.JS - WTYCZKA ARENY 4 (SEKTOR 04: PAS ORBITALNY)
 // Kontrakt wtyczki zgodny z js/arenas/index.js. ZERO EMOJIS.
 // =========================================================================
 
@@ -10,16 +10,11 @@ import {
   ARENA_4_BARREL_SPAWNS,
   ARENA_4_PICKUP_SPAWNS,
   ARENA_4_ASSET_URLS,
-  ARENA_4_DECK_TILES,
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
-  WRECK_WATER_LINE_Y,
-  WRECK_ROOF_ZONES,
-  WRECK_WIND_ZONES,
-  WRECK_SWING_LIGHTS,
-  WRECK_SPARK_NODES,
-  WRECK_STEAM_VENTS,
-  WRECK_STAGE2_ANCHORS
+  ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_PLANETOID_DEFS,
+  ARENA_4_JUMP_STREAMS
 } from './layout.js';
 import {
   arena4State,
@@ -27,6 +22,26 @@ import {
   updateArena4,
   syncArena4BarrelSpawns
 } from './state.js';
+import {
+  planetoidStates,
+  getPlanetoidStateById,
+  applyPlanetoidRotationInPlace,
+  resetAllPlanetoidPhysics,
+  updateAllPlanetoidPhysics
+} from './planetoidPhysics.js';
+import {
+  ORBITAL_CONTROL_DURATION,
+  orbitalControlState,
+  orbitalProjectiles,
+  orbitalBeams,
+  clampAngleToPlanetoidTurretArc,
+  findNearestPlanetoidTerminal,
+  activateOrbitalTurretAtTerminal,
+  deactivateOrbitalTurret,
+  feedOrbitalInput,
+  updateOrbitalStrike,
+  resetOrbitalStrike
+} from './planetoidStrike.js';
 import {
   preloadArena4Backdrop,
   drawArena4Background,
@@ -41,20 +56,31 @@ export {
   ARENA_4_BARREL_SPAWNS,
   ARENA_4_PICKUP_SPAWNS,
   ARENA_4_ASSET_URLS,
-  ARENA_4_DECK_TILES,
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
-  WRECK_WATER_LINE_Y,
-  WRECK_ROOF_ZONES,
-  WRECK_WIND_ZONES,
-  WRECK_SWING_LIGHTS,
-  WRECK_SPARK_NODES,
-  WRECK_STEAM_VENTS,
-  WRECK_STAGE2_ANCHORS,
+  ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_PLANETOID_DEFS,
+  ARENA_4_JUMP_STREAMS,
   arena4State,
   resetArena4,
   updateArena4,
   syncArena4BarrelSpawns,
+  planetoidStates,
+  getPlanetoidStateById,
+  applyPlanetoidRotationInPlace,
+  resetAllPlanetoidPhysics,
+  updateAllPlanetoidPhysics,
+  ORBITAL_CONTROL_DURATION,
+  orbitalControlState,
+  orbitalProjectiles,
+  orbitalBeams,
+  clampAngleToPlanetoidTurretArc,
+  findNearestPlanetoidTerminal,
+  activateOrbitalTurretAtTerminal,
+  deactivateOrbitalTurret,
+  feedOrbitalInput,
+  updateOrbitalStrike,
+  resetOrbitalStrike,
   preloadArena4Backdrop,
   drawArena4Background,
   drawArena4Foreground,
@@ -63,7 +89,7 @@ export {
 
 const arena4 = {
   id: 'arena-4',
-  alias: 'ARENA_4_TILTED_WRECK',
+  alias: 'ARENA_4_ORBITAL_BELT',
   name: ARENA_4_CONFIG.name,
   subtitle: ARENA_4_CONFIG.subtitle,
   width: ARENA_4_CONFIG.width,
@@ -77,7 +103,8 @@ const arena4 = {
   spawnPoints: ARENA_4_CONFIG.spawns,
   ctfBases: ARENA_4_CTF_BASES,
   pickupSpawns: ARENA_4_PICKUP_SPAWNS,
-  anchors: WRECK_STAGE2_ANCHORS,
+  planetoids: ARENA_4_PLANETOID_DEFS,
+  jumpStreams: ARENA_4_JUMP_STREAMS,
   platforms: ARENA_4_PLATFORMS,
   bridges: [],
   covers: [],

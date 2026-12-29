@@ -95,6 +95,20 @@ export const KILLSTREAKS = [
     desc: 'Bliskie wsparcie autonomicznego dzialka pokladowego VTOL przez 30 s (wylacznie Podniebne Szczyty).',
     implemented: true,
     arenaOnly: 'ARENA_1'
+  },
+  {
+    id: 'ORBITAL_TURRET',
+    name: 'Kontrola Planetoidy',
+    tag: '[ORBITA]',
+    short: 'ORBITA',
+    killsRequired: 5,
+    duration: 12,
+    icon: '+',
+    accent: '#a855f7',
+    bgTint: 'rgba(30, 14, 54, 0.94)',
+    desc: 'Podpiecie do terminala w rdzeniu planetoidy na 12 s: obracaj skale i prowadz ogien z jej dziala (wylacznie Pas Orbitalny).',
+    implemented: true,
+    arenaOnly: 'ARENA_4'
   }
 ];
 
@@ -199,6 +213,8 @@ export const killstreakState = {
   hudButtonBounds: null,
   vtolGunshipReady: 0,
   vtolHudButtonBounds: null,
+  orbitalTurretReady: 0,
+  orbitalHudButtonBounds: null,
   carriedSentryCount: 0,
   sentryPlaceHudButtonBounds: null
 };

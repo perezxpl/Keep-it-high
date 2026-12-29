@@ -65,6 +65,10 @@ function isActiveArena1(curArena) {
   return !!(curArena?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
 }
 
+function isActiveArena4(curArena) {
+  return !!(curArena?.id === 'arena-4' || activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' || activeArenaId === 'ARENA_4_ORBITAL_BELT');
+}
+
 function isActiveArena5(curArena) {
   return !!(curArena?.id === 'arena-5' || activeArenaId === 'ARENA_5' || activeArenaId === 'arena-5' || activeArenaId === 'PREFAB_TOWER');
 }
@@ -420,6 +424,15 @@ export function rollCarePackageLoot() {
     if (roll < 95) return 'VTOL_GUNSHIP'; // Rzadka nagroda 7% wylacznie na ARENA_1
     return 'JUGGERNAUT';
   }
+  if (isActiveArena4(curArena)) {
+    if (roll < 27) return 'HEAVY_ARMOR';
+    if (roll < 46) return 'FULL_AMMO';
+    if (roll < 64) return 'MORTAR_STRIKE';
+    if (roll < 76) return 'SENTRY_GUN';
+    if (roll < 85) return 'ATTACK_DRONE';
+    if (roll < 95) return 'ORBITAL_TURRET'; // Rzadka nagroda 10% wylacznie na ARENA_4
+    return 'JUGGERNAUT';
+  }
   if (roll < 30) return 'HEAVY_ARMOR';
   if (roll < 52) return 'FULL_AMMO';
   if (roll < 72) return 'MORTAR_STRIKE';
@@ -608,6 +621,21 @@ export function awardCarePackageLoot(crate, recipient, player) {
       } else {
         activateArena1VtolGunship(recipient);
         triggerCombatFeedBanner('DEATH', `[UWAGA] BOT WEZWAL: ${label}!`);
+      }
+      break;
+    }
+
+    case 'ORBITAL_TURRET': {
+      const label = 'KONTROLA PLANETOIDY [#3] (12S)';
+      crate.floatingNotice = { text: `[+] ${label}`, color: '#a855f7', y: crate.y - 12, alpha: 1.0 };
+
+      if (isPlayer) {
+        killstreakState.orbitalTurretReady = (killstreakState.orbitalTurretReady || 0) + 1;
+        triggerKillstreakUnlockAnim('ORBITAL_TURRET');
+        triggerCombatFeedBanner('KILL', '[ZRZUT] RZADKA NAGRODA: #3 KONTROLA PLANETOIDY! [TERMINAL + KLAWISZ 3]');
+        setKillstreakNotification('[ZRZUT] #3 KONTROLA PLANETOIDY', 'PODEJDZ DO TERMINALA W RDZENIU [KLAWISZ 3]', '#a855f7', 4.2, 'ORBITAL_TURRET');
+      } else {
+        triggerCombatFeedBanner('DEATH', `[UWAGA] BOT ZDOBYL: ${label}!`);
       }
       break;
     }

@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { killstreakState, getKillstreakDef, getEquippedKillstreakDefs, getNextKillstreakGoal } from './state.js';
-import { isKillstreakActive, isArena1ActiveForKillstreaks } from './logic.js';
+import { isKillstreakActive, isArena1ActiveForKillstreaks, isArena4ActiveForKillstreaks } from './logic.js';
 import { isTouchDevice } from '../config.js';
 import { W as stateW, H as stateH } from '../world/state.js';
 import { camera as globalCamera, worldToScreen } from '../camera.js';
@@ -24,6 +24,7 @@ import {
 import { drawForegroundShipDrones } from './droneTransports.js';
 import { isGamepadPrimaryInput } from '../input/gamepad.js';
 import { getArena1VtolGunshipStatus } from '../arenas/arena1/airshipCombat.js';
+import { drawOrbitalArena4HudButton } from './orbitalHud.js';
 
 export function drawKillstreakVectorIcon(ctx, streakId, cx, cy, radius = 8, color = '#00e5ff') {
   ctx.save();
@@ -621,6 +622,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
 
   ctx.save();
   killstreakState.vtolHudButtonBounds = null;
+  killstreakState.orbitalHudButtonBounds = null;
 
   const hasReadyStreak = (killstreakState.availableStreaks && killstreakState.availableStreaks.length > 0);
   const readyStreakId = hasReadyStreak ? killstreakState.availableStreaks[0] : null;
@@ -641,6 +643,7 @@ export function drawKillstreakHUD(ctx, canvas, player) {
 
     let pillXCursor = W - 36;
     pillXCursor = drawVtolArena1HudButton(ctx, W, H, true, pillXCursor, player);
+    pillXCursor = drawOrbitalArena4HudButton(ctx, W, H, true, pillXCursor, player, isArena4ActiveForKillstreaks());
 
     // Kompaktowe pigułki aktywnych systemów wsparcia obok przycisku pauzy
     for (let tIdx = 0; tIdx < activeTimers.length; tIdx++) {
@@ -695,7 +698,8 @@ export function drawKillstreakHUD(ctx, canvas, player) {
     h: widgetH
   };
 
-  const vtolLeftCursor = drawVtolArena1HudButton(ctx, W, H, isMobile, isMobile ? (posX - 5) : W, player);
+  let vtolLeftCursor = drawVtolArena1HudButton(ctx, W, H, isMobile, isMobile ? (posX - 5) : W, player);
+  vtolLeftCursor = drawOrbitalArena4HudButton(ctx, W, H, isMobile, isMobile ? vtolLeftCursor : W, player, isArena4ActiveForKillstreaks());
   const nowMs = performance.now();
   const unlockPop = Math.max(0, uiAnim.unlockPop || 0);
   const killBump = Math.max(0, uiAnim.killBump || 0);

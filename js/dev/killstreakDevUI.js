@@ -14,9 +14,12 @@ import {
   activateKillstreak,
   equipVtolGunshipFlare,
   grantVtolGunshipCharge,
+  grantOrbitalTurretCharge,
+  activateOrbitalTurret,
   registerKillstreakKill,
   initKillstreaks,
-  isArena1ActiveForKillstreaks
+  isArena1ActiveForKillstreaks,
+  isArena4ActiveForKillstreaks
 } from '../killstreaks/logic.js';
 import { player } from '../player.js';
 import { clearJuggernautMode } from '../player/juggernaut.js';
@@ -24,6 +27,7 @@ import { restorePlayerArmoryLoadout } from '../loadout/index.js';
 
 let instantActivateMode = true;
 let vtolRewardBtn = null;
+let orbitalRewardBtn = null;
 
 function bindDevAction(el, handler) {
   let lastTriggerMs = 0;
@@ -42,13 +46,22 @@ function bindDevAction(el, handler) {
 }
 
 export function syncKillstreakDevArenaUI() {
-  if (!vtolRewardBtn) return;
-  const onA1 = (typeof isArena1ActiveForKillstreaks === 'function') ? isArena1ActiveForKillstreaks() : true;
-  vtolRewardBtn.classList.toggle('dev-btn-disabled-hint', !onA1);
-  vtolRewardBtn.textContent = onA1 ? 'DZIALKO VTOL (7)' : 'DZIALKO (TYLKO A1)';
-  vtolRewardBtn.title = onA1
-    ? '#3 DZIALKO VTOL (7 fragow) - 30s bliskiego wsparcia miniguna na ARENA_1'
-    : 'Dostepne wylacznie na ARENA_1 (Podniebne Szczyty)';
+  if (vtolRewardBtn) {
+    const onA1 = (typeof isArena1ActiveForKillstreaks === 'function') ? isArena1ActiveForKillstreaks() : true;
+    vtolRewardBtn.classList.toggle('dev-btn-disabled-hint', !onA1);
+    vtolRewardBtn.textContent = onA1 ? 'DZIALKO VTOL (7)' : 'DZIALKO (TYLKO A1)';
+    vtolRewardBtn.title = onA1
+      ? '#3 DZIALKO VTOL (7 fragow) - 30s bliskiego wsparcia miniguna na ARENA_1'
+      : 'Dostepne wylacznie na ARENA_1 (Podniebne Szczyty)';
+  }
+  if (orbitalRewardBtn) {
+    const onA4 = (typeof isArena4ActiveForKillstreaks === 'function') ? isArena4ActiveForKillstreaks() : false;
+    orbitalRewardBtn.classList.toggle('dev-btn-disabled-hint', !onA4);
+    orbitalRewardBtn.textContent = onA4 ? 'ORBITA PLANETOIDA (5)' : 'ORBITA (TYLKO A4)';
+    orbitalRewardBtn.title = onA4
+      ? '#3 KONTROLA PLANETOIDY (5 fragow) - natychmiastowe podpiecie / nadanie ladunku na ARENA_4'
+      : 'Dostepne wylacznie na ARENA_4 (Pas Orbitalny)';
+  }
 }
 
 if (typeof window !== 'undefined') {
@@ -114,6 +127,7 @@ export function initKillstreaksDevUI() {
     ksBtn.style.cssText = `border-color: ${accent}; color: ${accent}; font-weight: 700;`;
     ksBtn.textContent = `${ks.short} (${ks.killsRequired})`;
     if (ks.id === 'VTOL_GUNSHIP') vtolRewardBtn = ksBtn;
+    if (ks.id === 'ORBITAL_TURRET') orbitalRewardBtn = ksBtn;
 
     bindDevAction(ksBtn, () => {
       if (ks.id === 'VTOL_GUNSHIP') {
@@ -128,6 +142,21 @@ export function initKillstreaksDevUI() {
           equipVtolGunshipFlare({ force: true });
         } else {
           grantVtolGunshipCharge('DEV', { force: true });
+        }
+        return;
+      }
+      if (ks.id === 'ORBITAL_TURRET') {
+        if (!isArena4ActiveForKillstreaks()) {
+          setKillstreakNotification('[DEV] ORBITA', 'DOSTEPNE TYLKO NA ARENA_4', '#94a3b8', 2.0, 'ORBITAL_TURRET');
+          return;
+        }
+        if (instantActivateMode) {
+          if ((killstreakState.orbitalTurretReady || 0) <= 0) {
+            grantOrbitalTurretCharge('DEV', { force: true });
+          }
+          activateOrbitalTurret(player, { fromDev: true, force: true });
+        } else {
+          grantOrbitalTurretCharge('DEV', { force: true });
         }
         return;
       }

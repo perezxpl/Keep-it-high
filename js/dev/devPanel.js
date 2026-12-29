@@ -125,8 +125,8 @@ export function syncDevArenaButtonUI() {
     devArenaBtn.style.borderColor = '#eab308';
     devArenaBtn.style.color = '#fef08a';
     devArenaBtn.style.boxShadow = '0 0 12px rgba(234, 179, 8, 0.45)';
-  } else if (curId === 'arena-4' || curId === 'ARENA_4' || curId === 'ARENA_4_CANYON_DAM') {
-    devArenaBtn.textContent = 'Arena: 4 (Kanion)';
+  } else if (curId === 'arena-4' || curId === 'ARENA_4' || curId === 'ARENA_4_ORBITAL_BELT' || curId === 'ARENA_4_CANYON_DAM') {
+    devArenaBtn.textContent = 'Arena: 4 (Orbita)';
     devArenaBtn.style.background = 'linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(245, 158, 11, 0.25))';
     devArenaBtn.style.borderColor = '#38bdf8';
     devArenaBtn.style.color = '#e0f2fe';

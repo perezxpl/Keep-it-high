@@ -19,6 +19,7 @@ import { activateNextAvailableStreak, isPlayerHoldingFlare, isFlareThrowType } f
 import { isDeathmatchCountdown } from '../deathmatch/index.js';
 import { MOVEMENT_FEEL_CONFIG, applyVariableJumpCut, updateTouchJumpBuffer } from '../player/movementFeel.js';
 import { updatePlayerTurboFlight, updatePcShiftTurboHold, resetTurboFlightState } from '../player/turboFlight.js';
+import { processOrbitalControlFrame } from './orbitalControlAdapter.js';
 
 export function triggerPlayerShoot(p, wep) {
   if (!p || p.isRolling || p.isTurboFlying) {
@@ -80,6 +81,10 @@ export function updatePlayerInputAndCombat(activeArenaId) {
 
   // Odczyt stanu kontrolera (Gamepad API), jeśli podłączony
   pollGamepadInput();
+
+  if (processOrbitalControlFrame({ player, keys, mouseState, leftStick, rightStick, gamepadState, camera, isTouchDevice })) {
+    return;
+  }
 
   if (gamepadState && gamepadState.buttons) {
     if (gamepadState.buttons.dpadUp && !gamepadState._lastDpadUp) {

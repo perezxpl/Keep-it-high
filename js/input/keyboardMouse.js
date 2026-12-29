@@ -41,11 +41,13 @@ import {
   killstreakState,
   activateNextAvailableStreak,
   equipVtolGunshipFlare,
+  activateOrbitalTurret,
   deployCarriedSentry,
   isPlayerHoldingFlare,
   cancelHeldTacticalFlare,
   isFlareThrowType
 } from '../killstreaks/index.js';
+import { tryCancelOrbitalControlOnEscape } from './orbitalControlAdapter.js';
 import { deathmatchState } from '../deathmatch/index.js';
 import { ctfState } from '../ctf/state.js';
 import { equipPocket1Slot, cyclePocket1, quickSwitchPocket1 } from '../loadout/index.js';
@@ -214,6 +216,10 @@ export function initKeyboardMouseHandlers({
 
     // Obsługa klawisza Escape oraz P dla Pauzy / Menu / Ustawień
     const isEscapeKey = (e.code === 'Escape' || e.key === 'Escape');
+    if (isEscapeKey && tryCancelOrbitalControlOnEscape(player)) {
+      e.preventDefault();
+      return;
+    }
     if (isEscapeKey && isPlayerHoldingFlare(player)) {
       e.preventDefault();
       cancelHeldTacticalFlare(player, { notify: true });
@@ -482,7 +488,7 @@ export function initKeyboardMouseHandlers({
     } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
       equipPocket1Slot(player, 1);
     } else if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
-      if (!equipVtolGunshipFlare()) {
+      if (!activateOrbitalTurret() && !equipVtolGunshipFlare()) {
         equipPocket1Slot(player, 2);
       }
     } else if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4' || e.code === 'KeyK') {
@@ -791,6 +797,12 @@ export function initKeyboardMouseHandlers({
     if (vb && e.clientX >= vb.x && e.clientX <= vb.x + vb.w &&
       e.clientY >= vb.y && e.clientY <= vb.y + vb.h) {
       equipVtolGunshipFlare();
+      return;
+    }
+    const ob = killstreakState.orbitalHudButtonBounds;
+    if (ob && e.clientX >= ob.x && e.clientX <= ob.x + ob.w &&
+      e.clientY >= ob.y && e.clientY <= ob.y + ob.h) {
+      activateOrbitalTurret();
       return;
     }
     const kb = killstreakState.hudButtonBounds;

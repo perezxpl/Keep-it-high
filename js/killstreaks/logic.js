@@ -34,11 +34,27 @@ import {
   updateTacticalFlares,
   registerTacticalFlareIgnitionHandler
 } from './tacticalFlare.js';
+import {
+  isOrbitalControlActive,
+  tryActivateOrbitalControl,
+  deactivateOrbitalControl,
+  resetOrbitalKillstreakBridge
+} from './arenaSpecialBridge.js';
 
 export function isArena1ActiveForKillstreaks() {
   const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
   const aid = curArena?.id || activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : null);
   return (aid === 'arena-1' || aid === 'ARENA_1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
+}
+
+export function isArena4ActiveForKillstreaks() {
+  const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
+  const aid = curArena?.id || activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : null);
+  return (
+    aid === 'arena-4' || aid === 'ARENA_4' ||
+    activeArenaId === 'ARENA_4' || activeArenaId === 'arena-4' ||
+    activeArenaId === 'ARENA_4_ORBITAL_BELT' || activeArenaId === 'ORBITAL_BELT'
+  );
 }
 
 registerTacticalFlareIgnitionHandler((flare) => {
@@ -113,6 +129,8 @@ export function initKillstreaks() {
   killstreakState.hudButtonBounds = null;
   killstreakState.vtolGunshipReady = 0;
   killstreakState.vtolHudButtonBounds = null;
+  killstreakState.orbitalTurretReady = 0;
+  killstreakState.orbitalHudButtonBounds = null;
   killstreakState.carriedSentryCount = 0;
   killstreakState.sentryPlaceHudButtonBounds = null;
   if (player) {
@@ -124,6 +142,7 @@ export function initKillstreaks() {
   initSentryGuns();
   resetDroneTransports();
   resetArena1AirshipCombat();
+  resetOrbitalKillstreakBridge();
 }
 
 /**
@@ -155,6 +174,15 @@ export function registerKillstreakKill() {
     triggerKillstreakUnlockAnim('VTOL_GUNSHIP');
   }
 
+  // ARENA_4: Bonusowa nagroda #3 KONTROLA PLANETOIDY dokladnie przy 5 zabojstwach z rzedu (tylko Pas Orbitalny)
+  let unlockedOrbital = false;
+  if (streak === 5 && isArena4ActiveForKillstreaks()) {
+    killstreakState.orbitalTurretReady = (killstreakState.orbitalTurretReady || 0) + 1;
+    killstreakState.lastAwardedThreshold = streak;
+    unlockedOrbital = true;
+    triggerKillstreakUnlockAnim('ORBITAL_TURRET');
+  }
+
   // Sprawdzamy czy osiągnięto próg którejkolwiek z wybranych nagród (max 3 w zestawie)
   const equippedDefs = getEquippedKillstreakDefs();
   const awarded = equippedDefs.find(k => k.killsRequired === streak);
@@ -164,11 +192,13 @@ export function registerKillstreakKill() {
     killstreakState.lastAwardedThreshold = streak;
     triggerKillstreakUnlockAnim(awarded.id);
 
-    const vtolSuffix = unlockedVtol ? ' + #3 DZIALKO VTOL [3]' : '';
-    const notifMsg = `SERIA ${streak}: ODBLOKOWANO ${awarded.name.toUpperCase()}! ${keyHint}${vtolSuffix}`;
+    const specialSuffix = unlockedVtol
+      ? ' + #3 DZIALKO VTOL [3]'
+      : (unlockedOrbital ? ' + #3 KONTROLA PLANETOIDY [3]' : '');
+    const notifMsg = `SERIA ${streak}: ODBLOKOWANO ${awarded.name.toUpperCase()}! ${keyHint}${specialSuffix}`;
     setKillstreakNotification(
       `SERIA ZABÓJSTW [${streak}]`,
-      `${awarded.tag} ${awarded.name.toUpperCase()} GOTOWY DO UŻYCIA ${keyHint}${vtolSuffix}`,
+      `${awarded.tag} ${awarded.name.toUpperCase()} GOTOWY DO UŻYCIA ${keyHint}${specialSuffix}`,
       awarded.accent || '#00e5ff',
       4.0,
       awarded.id
@@ -176,6 +206,21 @@ export function registerKillstreakKill() {
 
     triggerCombatFeedBanner('KILL', notifMsg);
     return awarded;
+  }
+
+  if (unlockedOrbital) {
+    const orbDef = getKillstreakDef('ORBITAL_TURRET');
+    const orbHint = isMobile ? '[TERMINAL + #3 ORBITA]' : '[TERMINAL + KLAWISZ 3]';
+    const orbMsg = `SERIA 5: ODBLOKOWANO #3 KONTROLA PLANETOIDY! ${orbHint}`;
+    setKillstreakNotification(
+      'SERIA ZABÓJSTW [5]',
+      `#3 KONTROLA PLANETOIDY GOTOWA ${orbHint}`,
+      orbDef?.accent || '#a855f7',
+      4.2,
+      'ORBITAL_TURRET'
+    );
+    triggerCombatFeedBanner('KILL', orbMsg);
+    return orbDef;
   }
 
   if (unlockedVtol) {
@@ -275,6 +320,75 @@ export function equipVtolGunshipFlare(options = {}) {
   return equipTacticalFlare(player, 'GUNSHIP_SUPPORT', { fromDev: !!options.fromDev });
 }
 
+export function grantOrbitalTurretCharge(sourceLabel = 'ZRZUT', options = {}) {
+  if (!isArena4ActiveForKillstreaks() && !options.force) return false;
+  killstreakState.orbitalTurretReady = (killstreakState.orbitalTurretReady || 0) + 1;
+  triggerKillstreakUnlockAnim('ORBITAL_TURRET');
+  const def = getKillstreakDef('ORBITAL_TURRET');
+  const isMobile = !!(
+    isTouchDevice ||
+    (typeof window !== 'undefined' && (window.innerWidth <= 850 || ('ontouchstart' in window) || (navigator && navigator.maxTouchPoints > 0)))
+  );
+  const hint = isMobile ? '[TERMINAL + #3 ORBITA]' : '[TERMINAL + KLAWISZ 3]';
+  setKillstreakNotification(
+    `[${sourceLabel}] #3 KONTROLA PLANETOIDY`,
+    `PODEPNIJ SIE W RDZENIU NA 12S ${hint}`,
+    def?.accent || '#a855f7',
+    4.0,
+    'ORBITAL_TURRET'
+  );
+  triggerCombatFeedBanner('KILL', `[${sourceLabel}] ZDOBYTO: #3 KONTROLA PLANETOIDY! ${hint}`);
+  return true;
+}
+
+export function activateOrbitalTurret(customOwner = null, options = {}) {
+  const owner = customOwner || player;
+  const isLocalOwner = Boolean(!customOwner || customOwner === player);
+  if (!isArena4ActiveForKillstreaks() && !options.force && !options.fromNetwork) {
+    return false;
+  }
+
+  // Ponowne nacisniecie podczas sterowania odpina operatora natychmiast
+  if (isLocalOwner && !options.fromNetwork && isOrbitalControlActive(owner)) {
+    deactivateOrbitalControl('toggle');
+    return true;
+  }
+
+  if (!options.fromNetwork && !options.fromDev && isLocalOwner) {
+    if ((killstreakState.orbitalTurretReady || 0) <= 0) {
+      return false;
+    }
+  }
+
+  const activated = tryActivateOrbitalControl(owner, {
+    planetoidId: options.planetoidId || null,
+    duration: options.duration,
+    fromNetwork: !!options.fromNetwork,
+    allowNearestFallback: !!options.fromDev
+  });
+
+  if (!activated) {
+    if (isLocalOwner && !options.fromNetwork) {
+      setKillstreakNotification(
+        '[ORBITA] BRAK TERMINALA',
+        'PODEJDZ DO TERMINALA W RDZENIU PLANETOIDY',
+        '#f59e0b',
+        2.4,
+        'ORBITAL_TURRET'
+      );
+    }
+    return false;
+  }
+
+  if (!options.fromNetwork && !options.fromDev && isLocalOwner) {
+    killstreakState.orbitalTurretReady = Math.max(0, (killstreakState.orbitalTurretReady || 0) - 1);
+  }
+  if (isLocalOwner && !options.fromNetwork) {
+    triggerKillstreakActivateAnim('ORBITAL_TURRET');
+  }
+  return true;
+}
+
 /**
  * Reset serii zabójstw po zgonie gracza.
  * Uwaga: odblokowane nagrody w `availableStreaks` NIE przepadają – gracz może ich użyć po odrodzeniu!
@@ -283,6 +397,9 @@ export function resetKillstreak() {
   killstreakState.currentStreak = 0;
   killstreakState.lastAwardedThreshold = 0;
   cancelHeldTacticalFlare(player, { notify: false });
+  if (isOrbitalControlActive(player)) {
+    deactivateOrbitalControl('operator_dead');
+  }
   if (killstreakState.uiAnim) {
     killstreakState.uiAnim.smoothProgress = 0;
     killstreakState.uiAnim.killBump = 0;
@@ -299,6 +416,9 @@ export function activateKillstreak(streakId) {
 
   if (streakId === 'VTOL_GUNSHIP') {
     return equipVtolGunshipFlare();
+  }
+  if (streakId === 'ORBITAL_TURRET') {
+    return activateOrbitalTurret();
   }
 
   const idx = killstreakState.availableStreaks.indexOf(streakId);

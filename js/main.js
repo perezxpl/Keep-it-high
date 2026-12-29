@@ -96,6 +96,7 @@ import {
 import { createFrameRenderer } from './game/frameRenderer.js';
 import { BIOME_TELEPORT_TARGETS, createMatchLifecycle } from './game/matchLifecycle.js';
 import { bootstrapGameUI } from './game/uiBootstrap.js';
+import { initOrbitalEngineHooks } from './game/orbitalBridgeInit.js';
 
 export {
   leftStick,
@@ -288,6 +289,7 @@ initWeaponEditorUI();
 initKillstreaksDevUI();
 initNetwork();
 initKillstreaks();
+initOrbitalEngineHooks();
 initKillstreakSelectorUI();
 initPickups();
 initLighting();

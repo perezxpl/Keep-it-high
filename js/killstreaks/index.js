@@ -21,6 +21,7 @@ export {
 export {
   initKillstreaks,
   isArena1ActiveForKillstreaks,
+  isArena4ActiveForKillstreaks,
   registerKillstreakKill,
   resetKillstreak,
   activateKillstreak,
@@ -28,6 +29,8 @@ export {
   grantVtolGunshipCharge,
   activateVtolGunship,
   equipVtolGunshipFlare,
+  grantOrbitalTurretCharge,
+  activateOrbitalTurret,
   isKillstreakActive,
   getKillstreakTimeRemaining,
   updateKillstreaks

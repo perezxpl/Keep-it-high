@@ -3,6 +3,7 @@
 // Warstwa 1: Środowisko fizyczne / Silnik kamery
 // =========================================================================
 
+import { getCameraOverride } from './cameraOverride.js';
 import { CONFIG, ARENA_LEFT as CFG_ARENA_LEFT, ARENA_RIGHT as CFG_ARENA_RIGHT, isTouchDevice } from './config.js';
 import { arena5State } from './arenas/arena5/state.js';
 import {
@@ -267,26 +268,26 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
     return {
       key: 'ARENA_4',
       minX: 0,
-      maxX: 4000,
-      width: 4000,
+      maxX: 3800,
+      width: 3800,
       minY: 0,
-      maxY: 1714,
-      height: 1714,
-      baseFloorY: 1067,
+      maxY: 1700,
+      height: 1700,
+      baseFloorY: 990,
       isVerticalTower: false,
-      hardBottomY: 1714,
+      hardBottomY: 1700,
       lockTopZero: true,
-      minZoomHeightLimit: 1714,
+      minZoomHeightLimit: 1700,
       elevAnchorDeltaPC: 0.22,
       elevAnchorDeltaMobile: 0.24,
       safeMarginTopRatio: 0.20,
       safeMarginBottomRatio: 0.18,
       safeMarginBottomMin: 75,
       getMinCamY: () => 0,
-      getMaxCamY: (viewHeight) => Math.max(0, 1714 - viewHeight),
+      getMaxCamY: (viewHeight) => Math.max(0, 1700 - viewHeight),
       getMenuTarget: (isMobile) => ({
-        centerX: 2000,
-        targetBottomY: isMobile ? 1680 : 1650,
+        centerX: 1900,
+        targetBottomY: isMobile ? 1660 : 1640,
         targetWorldHeight: isMobile ? 1280 : 1340,
         targetWorldWidth: isMobile ? 2250 : 2400
       })
@@ -985,6 +986,8 @@ export function updateCamera(player, ball, options = {}) {
     const desiredZoom = baseDesired * camera.sniperZoomFactor;
     camera.targetZoom = Math.max(minZoom, desiredZoom);
   }
+  const _camOv = getCameraOverride();
+  if (_camOv && _camOv.active) camera.targetZoom = Math.max(minZoom, camera.targetZoom * (_camOv.zoomMult || 0.78));
 
   if (!camera._initialized) {
     camera.zoom = camera.targetZoom;
@@ -1134,6 +1137,7 @@ export function updateCamera(player, ball, options = {}) {
     targetCamY = Math.max(minCamY, Math.min(targetCamY, maxCamY));
   }
 
+  if (_camOv && _camOv.active && _camOv.hasTarget) { targetCamX = Math.max(minCamX, Math.min(_camOv.x - viewWidth * 0.5, maxCamX)); targetCamY = Math.max(minCamY, Math.min(_camOv.y - viewHeight * 0.5, maxCamY)); }
   camera.targetX = targetCamX;
   camera.targetY = targetCamY;
 
@@ -1159,7 +1163,7 @@ export function updateCamera(player, ball, options = {}) {
   }
 
   // ŻELAZNA GWARANCJA: Gracz FIZYCZNIE ZAWSZE w bezpiecznej strefie kadru (Hard Player Boundary)
-  if (focusEntity && !focusEntity.isDead) {
+  if (focusEntity && !focusEntity.isDead && !(_camOv && _camOv.active)) {
     const halfW = focusEntity.w ? (focusEntity.w * 0.5) : 12;
     const halfH = focusEntity.h ? (focusEntity.h * 0.5) : 35;
     const pX = focusEntity.x + halfW;
@@ -1341,7 +1345,7 @@ export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
     return { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 };
   }
   if (key === 'ARENA_4') {
-    return { key: 'ARENA_4', left: 0, right: 4000, top: 0, bottom: 1714 };
+    return { key: 'ARENA_4', left: 0, right: 3800, top: 0, bottom: 1700 };
   }
   if (key === 'ARENA_1') {
     return { key: 'ARENA_1', left: 0, right: 4000, top: 0, bottom: 4000 };

@@ -247,10 +247,10 @@ export const BRIEFING_ARENAS = [
     id: 'ARENA_4',
     badge: 'SEKTOR 04',
     counter: 'MAPA 4 / 5',
-    name: 'PRZECHYLONY WRAK',
-    tag: 'SZTORMOWY WRAK',
-    desc: 'Rozbity statek na rafie, skosne poklady, zlamany szyb i zadaszona ladownia',
-    img: './assets/arena4_preview.webp?v=v680_tilted_wreck'
+    name: 'PAS ORBITALNY',
+    tag: 'PLANETOIDY 360',
+    desc: '3 uzbrojone planetoidy z kanalami, obracane z terminali w rdzeniu + 3 strumienie przelotu',
+    img: './assets/arena4_preview.webp?v=v685_orbital_belt'
   },
   {
     id: 'ARENA_5',

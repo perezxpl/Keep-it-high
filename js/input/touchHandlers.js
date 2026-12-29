@@ -54,11 +54,13 @@ import {
   killstreakState,
   activateNextAvailableStreak,
   equipVtolGunshipFlare,
+  activateOrbitalTurret,
   deployCarriedSentry,
   isPlayerHoldingFlare,
   cancelHeldTacticalFlare,
   isFlareThrowType
 } from '../killstreaks/index.js';
+import { isOrbitalControlActive, deactivateOrbitalControl } from '../killstreaks/arenaSpecialBridge.js';
 import { deathmatchState } from '../deathmatch/index.js';
 import { ctfState } from '../ctf/state.js';
 import {
@@ -280,6 +282,12 @@ canvas.addEventListener('touchstart', (e) => {
       equipVtolGunshipFlare();
       continue;
     }
+    const ob = killstreakState.orbitalHudButtonBounds;
+    if (ob && t.clientX >= (ob.x - vPad) && t.clientX <= (ob.x + ob.w + vPad) &&
+      t.clientY >= (ob.y - vPad) && t.clientY <= (ob.y + ob.h + vPad)) {
+      activateOrbitalTurret();
+      continue;
+    }
     const kb = killstreakState.hudButtonBounds;
     const pad = 12;
     if (kb && t.clientX >= (kb.x - pad) && t.clientX <= (kb.x + kb.w + pad) &&
@@ -396,6 +404,10 @@ canvas.addEventListener('touchstart', (e) => {
 
       const minDist = Math.min(distToAct, distToFarm, distToThrow, distToMelee);
       if (minDist === distToAct && pAct && distToAct < pAct.r + 18) {
+        if (isOrbitalControlActive(player)) {
+          deactivateOrbitalControl('touch_roll');
+          continue;
+        }
         handleActionButtonTouchStart(t.identifier, t.clientX, t.clientY, player, performance.now());
       } else if (minDist === distToMelee && pMelee && distToMelee < pMelee.r + 18) {
         if (isPlayerHoldingFlare(player)) {
@@ -461,7 +473,11 @@ canvas.addEventListener('touchstart', (e) => {
           rightStick.axisY = ny * factor;
           rightStick.power = factor;
 
-          applyRightStickAimAndFire(factor, nx, ny, 180);
+          if (isOrbitalControlActive(player)) {
+            rightStick.isShooting = factor >= 0.72;
+          } else {
+            applyRightStickAimAndFire(factor, nx, ny, 180);
+          }
         } else {
           rightStick.axisX = 0;
           rightStick.axisY = 0;
@@ -515,6 +531,7 @@ canvas.addEventListener('touchmove', (e) => {
         const factor = Math.min(1.0, (sDist - deadzone) / (maxR - deadzone));
         leftStick.axisX = (dx / sDist) * factor;
         leftStick.axisY = (dy / sDist) * factor;
+        if (isOrbitalControlActive(player)) continue;
 
         // Jeśli gracz trzyma niemiotaną broń białą po ataku, ruch lewym drążkiem również automatycznie przywraca broń palną
         if (player.currentWeapon?.isMelee && player.currentWeapon?.id !== 'AXE') {
@@ -754,7 +771,11 @@ canvas.addEventListener('touchmove', (e) => {
         rightStick.axisY = ny * power;
         rightStick.power = power;
 
-        applyRightStickAimAndFire(power, nx, ny, 160);
+        if (isOrbitalControlActive(player)) {
+          rightStick.isShooting = power >= 0.72;
+        } else {
+          applyRightStickAimAndFire(power, nx, ny, 160);
+        }
       } else {
         rightStick.axisX = 0;
         rightStick.axisY = 0;

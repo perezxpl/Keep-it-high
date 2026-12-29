@@ -32,6 +32,7 @@ import {
   activateVtolGunship
 } from '../killstreaks/index.js';
 import { spawnRemoteBurningFlare } from '../killstreaks/tacticalFlare.js';
+import { handleRemoteOrbitalKillstreakEvent } from '../killstreaks/arenaSpecialBridge.js';
 import { registerCalloutKill, onPlayerDeathCallout } from '../callouts/index.js';
 import { triggerKillEffect } from '../player/renderer/killEffects.js';
 import { isValidKillFxSkin } from '../shop/catalog.js';
@@ -776,6 +777,14 @@ export function handleKillstreakEventPacket(data, senderPeerId) {
         spawnRemoteBurningFlare('GUNSHIP_SUPPORT', data.flareX, data.flareY, owner);
       }
       triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} WEZWA\u0141 #3 DZIALKO VTOL!`);
+      break;
+    case 'ORBITAL_TURRET_START':
+    case 'ORBITAL_TURRET_STOP':
+    case 'ORBITAL_TURRET_FIRE':
+      handleRemoteOrbitalKillstreakEvent(data, owner);
+      if (data.subType === 'ORBITAL_TURRET_START') {
+        triggerCombatFeedBanner(bannerType, `${prefix} ${ownerName} PRZEJAL KONTROLE PLANETOIDY ${data.planetoidId || ''}!`);
+      }
       break;
     case 'JUGGERNAUT':
       if (owner) {

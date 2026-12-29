@@ -1,6 +1,7 @@
 // =========================================================================
-// ARENAS/ARENA4/STATE.JS - STAN ARENY 4 (PRZECHYLONY WRAK) I STREFA RAFY
-// Synchronizacja beczek bez dotykania chronionego js/hazards/*.
+// ARENAS/ARENA4/STATE.JS - STAN ARENY 4 (PAS ORBITALNY) I STREFA PROZNI
+// Koordynuje fizyke 3 obracajacych sie planetoid, killstreak orbitalny
+// oraz smiertelna strefe prozni ponizej dolnej granicy areny.
 // ZERO alokacji w petli update(). ZERO EMOJIS.
 // =========================================================================
 
@@ -8,8 +9,18 @@ import {
   ARENA_4_CONFIG,
   ARENA_4_BARREL_SPAWNS,
   ARENA_4_WORLD_H,
-  WRECK_WATER_LINE_Y
+  ARENA_4_ABYSS_DEATH_Y
 } from './layout.js';
+import {
+  planetoidStates,
+  resetAllPlanetoidPhysics,
+  updateAllPlanetoidPhysics
+} from './planetoidPhysics.js';
+import {
+  orbitalControlState,
+  resetOrbitalStrike,
+  updateOrbitalStrike
+} from './planetoidStrike.js';
 import { ARENA_BARREL_SPAWNS } from '../../hazards/state.js';
 
 export function syncArena4BarrelSpawns() {
@@ -32,21 +43,25 @@ syncArena4BarrelSpawns();
 
 export const arena4State = {
   animTime: 0,
-  waterLineY: WRECK_WATER_LINE_Y
+  abyssDeathY: ARENA_4_ABYSS_DEATH_Y,
+  planetoids: planetoidStates,
+  orbitalControl: orbitalControlState
 };
 
 export function resetArena4() {
   arena4State.animTime = 0;
-  arena4State.waterLineY = WRECK_WATER_LINE_Y;
+  arena4State.abyssDeathY = ARENA_4_ABYSS_DEATH_Y;
+  resetOrbitalStrike();
+  resetAllPlanetoidPhysics();
   syncArena4BarrelSpawns();
 }
 
-function killByArena4ReefWater(entity) {
+function killByArena4Void(entity) {
   if (!entity || entity.isDead) return;
   entity.hp = 0;
   entity.isDead = true;
   entity.respawnTimer = entity.isBot ? 180 : 150;
-  entity.killer = { name: 'SZTORMOWA RAFA', isHazard: true, cause: 'SZTORMOWA RAFA' };
+  entity.killer = { name: 'PROZNIA ORBITALNA', isHazard: true, cause: 'PROZNIA ORBITALNA' };
   entity.vx = 0;
   entity.vy = 0;
   entity.airVx = 0;
@@ -58,15 +73,24 @@ export function updateArena4(dt, combatants) {
   const safeDt = Math.min(0.05, Math.max(0.001, dt || (1 / 60)));
   arena4State.animTime += safeDt;
 
-  // Strefa smierci w wzburzonej wodzie i na skalach rafy ponizej dolnego korytarza
+  const pinnedOperator = orbitalControlState.active ? orbitalControlState.owner : null;
+
+  // 1. Aktualizacja obrotu 3 planetoid, zsuwania postaci/beczek, ognia i 3 strumieni przelotowych
+  updateAllPlanetoidPhysics(safeDt, combatants, pinnedOperator);
+
+  // 2. Aktualizacja killstreaka orbitalnego (kontrola dziala, pociski, promienie Railguna)
+  updateOrbitalStrike(safeDt, combatants);
+
+  // 3. Strefa smierci w prozni ponizej dolnej granicy areny
   if (!Array.isArray(combatants)) return;
   const deathY = ARENA_4_CONFIG.abyssDeathY;
   for (let i = 0; i < combatants.length; i++) {
     const c = combatants[i];
     if (!c || c.isDead || c.isRemote) continue;
+    if (c === pinnedOperator) continue;
     const feetY = (c.y || 0) + (c.h || 70);
     if (feetY >= deathY || (c.y || 0) >= ARENA_4_WORLD_H + 80) {
-      killByArena4ReefWater(c);
+      killByArena4Void(c);
     }
   }
 }
