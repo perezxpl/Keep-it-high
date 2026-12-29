@@ -481,7 +481,11 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '', allowVines = tru
 }
 
 export function getArenaHorizontalWidth(effectiveId) {
-  if (isArena1Id(effectiveId) || isArena2Id(effectiveId) || isArena4Id(effectiveId)) return 4000;
+  if (isArena1Id(effectiveId) || isArena2Id(effectiveId)) return 4000;
+  if (isArena4Id(effectiveId)) {
+    const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;
+    return (cur && typeof cur.width === 'number') ? cur.width : 4900;
+  }
   if (isArena3Id(effectiveId)) return 4400;
   if (isArena5Id(effectiveId)) return 1600;
   const cur = typeof getActiveArena === 'function' ? getActiveArena() : null;

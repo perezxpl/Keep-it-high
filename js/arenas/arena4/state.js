@@ -43,6 +43,7 @@ syncArena4BarrelSpawns();
 
 export const arena4State = {
   animTime: 0,
+  lastDt: 1 / 60,
   abyssDeathY: ARENA_4_ABYSS_DEATH_Y,
   planetoids: planetoidStates,
   orbitalControl: orbitalControlState
@@ -50,6 +51,7 @@ export const arena4State = {
 
 export function resetArena4() {
   arena4State.animTime = 0;
+  arena4State.lastDt = 1 / 60;
   arena4State.abyssDeathY = ARENA_4_ABYSS_DEATH_Y;
   resetOrbitalStrike();
   resetAllPlanetoidPhysics();
@@ -72,10 +74,11 @@ function killByArena4Void(entity) {
 export function updateArena4(dt, combatants) {
   const safeDt = Math.min(0.05, Math.max(0.001, dt || (1 / 60)));
   arena4State.animTime += safeDt;
+  arena4State.lastDt = safeDt;
 
   const pinnedOperator = orbitalControlState.active ? orbitalControlState.owner : null;
 
-  // 1. Aktualizacja obrotu 3 planetoid, zsuwania postaci/beczek, ognia i 3 strumieni przelotowych
+  // 1. Aktualizacja obrotu 3 planetoid (z bezwladnoscia), zsuwania postaci/beczek i ognia
   updateAllPlanetoidPhysics(safeDt, combatants, pinnedOperator);
 
   // 2. Aktualizacja killstreaka orbitalnego (kontrola dziala, pociski, promienie Railguna)

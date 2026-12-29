@@ -1,14 +1,17 @@
 // =========================================================================
 // SCRIPTS/TEST-ARENA4-PLANETOIDS.JS
-// Kompleksowy pakiet testow regresyjnych dla Areny 4 (SEKTOR 04 // PAS ORBITALNY):
-// 1. 3 unikalne planetoidy (ODLAMEK, KOPALNIA, BASTION), kanaly, dziala i 3 strumienie
-// 2. Spawny TDM/FFA, bazy CTF, beczki, pickupy i strefa smierci prozni
-// 3. NavGraph przy angle===0: 1 spojna skladowa (100%), sciezki CTF Blue <-> Red
-// 4. Fizyka obrotu: in-place bez alokacji (0 NaN), zsuwanie postaci i beczki,
-//    impuls ratunkowy bota, przypiecie operatora, strumienie przelotowe
-// 5. Killstreak ORBITAL_TURRET (prog 5), ograniczenie kata +/-maxArc, strzaly
-//    z flaga killedByKillstreak=true, zgon/odpiecie + auto-poziomowanie do 0 deg
-// 6. Audyt renderera Canvas2D: 0 NaN, 0 shadowBlur>0, 0 gradientow, 0 ctx.filter
+// Kompleksowy pakiet testow regresyjnych dla Areny 4 (SEKTOR 04 // PAS ORBITALNY - ETAP 1.5):
+// 1. Przeskalowana arena (4900x2250), 3 unikalne planetoidy (r=500/680/860 <= 880),
+//    organiczne jaskinie (pofalowane dno, niski skosny strop <136px), ZERO jump-streams
+// 2. Spawny TDM/FFA (6 CYAN + 6 ORANGE), bazy CTF, 8 beczek, 8 pickupow i strefa prozni
+// 3. NavGraph przy angle===0: 0 jump-streams, 1 spojna skladowa (100%), pelne dwukierunkowe
+//    trasy CTF Blue <-> Red i ze wszystkich 12 spawnow wylacznie skokiem i jetpackiem (FLY)
+// 4. Fizyka ciezkiego obrotu z bezwladnoscia: masa Bastion < Kopalnia < Odlamek (<= 0.60 rad/s),
+//    plynne rozpedzanie i wyhamowywanie po puszczeniu sterowania, in-place bez alokacji (0 NaN)
+// 5. Killstreak ORBITAL_TURRET (prog 5, 16s), luk +/-maxArc, killedByKillstreak=true,
+//    zgon/odpiecie + ciezki auto-powrot do 0 deg
+// 6. Audyt renderera Canvas2D (4 warstwy lotu + organiczne jaskinie):
+//    0 NaN, 0 shadowBlur>0, 0 gradientow, 0 ctx.filter
 // ZERO EMOJIS.
 // =========================================================================
 
@@ -81,6 +84,7 @@ await import('../js/config.js');
 await import('../js/world.js');
 const { switchArena, ARENA_PLATFORMS } = await import('../js/obstacles.js');
 const { getActiveArena } = await import('../js/arenas/index.js');
+const arena4Mod = await import('../js/arenas/arena4/index.js');
 const {
   ARENA_4_CONFIG,
   ARENA_4_PLATFORMS,
@@ -88,10 +92,10 @@ const {
   ARENA_4_BARREL_SPAWNS,
   ARENA_4_PICKUP_SPAWNS,
   ARENA_4_PLANETOID_DEFS,
-  ARENA_4_JUMP_STREAMS,
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
+  ORBITAL_CONTROL_DURATION,
   planetoidStates,
   getPlanetoidStateById,
   orbitalControlState,
@@ -105,7 +109,7 @@ const {
   drawArena4Foreground,
   updateArena4,
   resetArena4
-} = await import('../js/arenas/arena4/index.js');
+} = arena4Mod;
 const { ARENA_BARREL_SPAWNS, hazardsState } = await import('../js/hazards/state.js');
 const { measureCeilingClearance, FIRE_MAX_CEILING_PROBE } = await import('../js/hazards/fireSurface.js');
 const { pointInPolygon, getPolygonEdgeOutwardNormal } = await import('../js/obstacles/polygonCollision.js');
@@ -141,13 +145,19 @@ function getPolygonSignedArea2(poly) {
 function sampleTopSurfaceAtX(plat, x) {
   const pts = plat.surfacePoints;
   if (!Array.isArray(pts) || pts.length < 2) return null;
-  const a = pts[0];
-  const b = pts[pts.length - 1];
-  if (x < Math.min(a.x, b.x) - 1 || x > Math.max(a.x, b.x) + 1) return null;
-  const dx = b.x - a.x;
-  if (Math.abs(dx) < 1e-5) return a.y;
-  const t = Math.max(0, Math.min(1, (x - a.x) / dx));
-  return a.y + t * (b.y - a.y);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const minEx = Math.min(a.x, b.x);
+    const maxEx = Math.max(a.x, b.x);
+    if (x >= minEx - 1 && x <= maxEx + 1) {
+      const dx = b.x - a.x;
+      if (Math.abs(dx) < 1e-5) return Math.min(a.y, b.y);
+      const t = Math.max(0, Math.min(1, (x - a.x) / dx));
+      return a.y + t * (b.y - a.y);
+    }
+  }
+  return null;
 }
 
 let passed = 0;
@@ -157,43 +167,66 @@ function test(name, fn) {
   console.log(`[PASS] ${name}`);
 }
 
-// 1. 3 unikalne planetoidy, rozne rozmiary, rozne bronie, niskie kanaly (<136px) i 3 strumienie
-test('1. 3 unique planetoids (ODLAMEK, KOPALNIA, BASTION), distinct turrets, low L-channel (<136px), 3 jump-streams', () => {
+// 1. Przeskalowana mapa (4900x2250), 3 wieksze planetoidy (<=880), organiczne jaskinie i 0 jump-streams
+test('1. Scaled map (4900x2250), 3 organic planetoids (r=500/680/860 <= 880), low sloped cave ceiling (<136px), ZERO jump-streams', () => {
   resetArena4();
-  assert.equal(ARENA_4_PLANETOID_DEFS.length, 3, 'Expected exactly 3 planetoids');
-  assert.equal(ARENA_4_JUMP_STREAMS.length, 3, 'Expected exactly 3 directional jump-streams');
+  assert.equal(ARENA_4_WORLD_W, 4900, 'Expected scaled width 4900');
+  assert.equal(ARENA_4_WORLD_H, 2250, 'Expected scaled height 2250');
+  assert.equal(ARENA_4_ABYSS_DEATH_Y, 2200, 'Expected abyssDeathY 2200');
+  assert.equal(ORBITAL_CONTROL_DURATION, 16.0, 'Expected 16s orbital turret control duration');
 
+  // Twardy test: 0 strumieni przelotowych
+  assert.equal('ARENA_4_JUMP_STREAMS' in arena4Mod, false, 'ARENA_4_JUMP_STREAMS must be completely removed');
+  assert.equal(ARENA_4_CONFIG.jumpStreams, undefined, 'ARENA_4_CONFIG.jumpStreams must be absent');
+  assert.equal(arena4Mod.default.jumpStreams, undefined, 'arena4.jumpStreams must be absent');
+
+  assert.equal(ARENA_4_PLANETOID_DEFS.length, 3, 'Expected exactly 3 planetoids');
   const ids = ARENA_4_PLANETOID_DEFS.map((d) => d.id);
   assert.deepEqual(ids, ['ODLAMEK', 'KOPALNIA', 'BASTION']);
 
-  // Rozne promienie (Odlamek < Kopalnia < Bastion) i rozne typy dzial
-  assert.ok(ARENA_4_PLANETOID_DEFS[0].radius < ARENA_4_PLANETOID_DEFS[1].radius);
-  assert.ok(ARENA_4_PLANETOID_DEFS[1].radius < ARENA_4_PLANETOID_DEFS[2].radius);
+  // Promienie 500 / 680 / 860 i twardy sufit <= 880 px pod WebP <= 2048 px
+  assert.equal(ARENA_4_PLANETOID_DEFS[0].radius, 500);
+  assert.equal(ARENA_4_PLANETOID_DEFS[1].radius, 680);
+  assert.equal(ARENA_4_PLANETOID_DEFS[2].radius, 860);
+  for (const def of ARENA_4_PLANETOID_DEFS) {
+    assert.ok(def.radius <= 880, `${def.id} radius ${def.radius} must not exceed 880`);
+  }
+
   const turretTypes = new Set(ARENA_4_PLANETOID_DEFS.map((d) => d.turret.type));
   assert.equal(turretTypes.size, 3, 'Each planetoid must have a distinct turret weapon');
 
-  // Układ trojkata: 2 po lewej pietrowo, 1 wieksza po prawej
-  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy < ARENA_4_PLANETOID_DEFS[1].cy - 400, 'ODLAMEK above KOPALNIA');
-  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[0].cx + 1200, 'BASTION on right side');
-  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[1].cx + 1000, 'BASTION right of KOPALNIA');
+  // Uklad trojkata: 2 po lewej pietrowo, 1 najwieksza po prawej
+  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy < ARENA_4_PLANETOID_DEFS[1].cy - 700, 'ODLAMEK stacked well above KOPALNIA');
+  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[0].cx + 1400, 'BASTION on right side');
+  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[1].cx + 1400, 'BASTION right of KOPALNIA');
 
-  // Wszystkie wielokaty musza miec poprawne nawijanie CW (area2 < 0) oraz walkable gorna krawedz
+  // Wszystkie wielokaty: poprawne CW (area2 < 0), walkable krawedz 0, wierzcholki mieszcza sie w promieniu
   const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
   assert.ok(closedPolys.length >= 11, `Expected >= 11 closed polygons, got ${closedPolys.length}`);
   for (const p of closedPolys) {
+    const def = ARENA_4_PLANETOID_DEFS.find((d) => d.id === p.planetoidId);
+    assert.ok(def, `${p.id} must map to a planetoid`);
     const area2 = getPolygonSignedArea2(p.polygon);
     assert.ok(area2 < 0, `${p.id} must have CW winding (area2 < 0), got ${area2}`);
     const edgeNorm = getPolygonEdgeOutwardNormal(p.polygon, 0, 1);
     assert.ok(edgeNorm && edgeNorm.ny < -0.62, `${p.id} edge 0 must be walkable (ny=${edgeNorm?.ny})`);
+    for (const v of p.polygon) {
+      const dist = Math.hypot(v.localX, v.localY);
+      assert.ok(dist <= def.radius + 1, `${p.id} vertex (${v.localX},${v.localY}) exceeds radius ${def.radius} (dist=${dist.toFixed(1)})`);
+    }
   }
 
-  // Kanal serwisowy L w KOPALNI musi miec przeswit < FIRE_MAX_CEILING_PROBE (136 px) pod splaszczanie ognia!
-  const mineClearance = measureCeilingClearance(1280, 1292, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
-  assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 96, `KOPALNIA L-channel clearance expected in [96..135], got ${mineClearance}`);
+  // Organiczny chodnik KOPALNI: pofalowane dno (nie plaskie) oraz lokalny niski strop (< 136 px) pod splaszczanie ognia
+  const mineFloor = ARENA_4_PLATFORMS.find((p) => p.id === 'a4_p2_bottom_base');
+  const floorYs = new Set(mineFloor.surfacePoints.map((pt) => Math.round(pt.y)));
+  assert.ok(floorYs.size >= 4, `KOPALNIA cave floor must be undulating, found only ${floorYs.size} distinct Y levels`);
+
+  const mineClearance = measureCeilingClearance(1615, 1698, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 105, `KOPALNIA low sloped cave ceiling clearance expected in [105..135], got ${mineClearance}`);
 });
 
-// 2. Spawny, bazy CTF, beczki, pickupy i strefa smierci prozni
-test('2. Spawns (6 CYAN + 6 ORANGE), CTF bases, barrels, pickups are collision-free and void kills fallen players', () => {
+// 2. Spawny (12), bazy CTF, 8 beczek, 8 pickupow i strefa smierci prozni
+test('2. Spawns (6 CYAN + 6 ORANGE), CTF bases, 8 barrels, 8 pickups are collision-free and void kills fallen players', () => {
   resetArena4();
   assert.equal(ARENA_4_CONFIG.spawns.length, 12, 'Expected 12 spawns');
   const cyanSpawns = ARENA_4_CONFIG.spawns.filter((s) => s.team === 'CYAN');
@@ -240,7 +273,7 @@ test('2. Spawns (6 CYAN + 6 ORANGE), CTF bases, barrels, pickups are collision-f
   assert.equal(normalizeCtfArenaKey('PAS_ORBITALNY'), 'ARENA_4');
   assert.equal(normalizeCtfArenaKey('ORBITAL_BELT'), 'ARENA_4');
 
-  assert.ok(ARENA_4_BARREL_SPAWNS.length >= 6);
+  assert.ok(ARENA_4_BARREL_SPAWNS.length >= 6 && ARENA_4_BARREL_SPAWNS.length <= 8);
   assert.equal(ARENA_BARREL_SPAWNS['arena-4'].length, ARENA_4_BARREL_SPAWNS.length);
   for (const b of ARENA_4_BARREL_SPAWNS) {
     assertPointClear(b.id, b.x + 13, b.y + 38, 36);
@@ -251,18 +284,18 @@ test('2. Spawns (6 CYAN + 6 ORANGE), CTF bases, barrels, pickups are collision-f
     assertPointClear(pk.id, pk.x, pk.y, 32);
   }
 
-  // Smierc w prozni na dole
-  const fallen = { x: 1850, y: ARENA_4_ABYSS_DEATH_Y - 20, w: 24, h: 70, hp: 100, isDead: false, isBot: false };
+  const fallen = { x: 2250, y: ARENA_4_ABYSS_DEATH_Y - 20, w: 24, h: 70, hp: 100, isDead: false, isBot: false };
   updateArena4(1 / 60, [fallen]);
   assert.equal(fallen.isDead, true, 'Entity below abyssDeathY must die');
 });
 
-// 3. NavGraph przy angle===0: 1 spojna skladowa, pelne sciezki CTF Blue <-> Red i ze wszystkich spawnow
-test('3. NavGraph on ARENA_4 at angle===0 has 1 connected component (100%) and full CTF paths', () => {
+// 3. NavGraph przy angle===0 bez ani jednego strumienia: 1 spojna skladowa (100%), pelne trasy CTF i 12 spawnow
+test('3. NavGraph on ARENA_4 with ZERO jump-streams has 1 connected component (100%), bidirectional CTF and all 12 spawns via FLY/JUMP', () => {
   switchArena('ARENA_4', player);
   const arena = getActiveArena();
   assert.equal(arena.id, 'arena-4');
   assert.equal(arena.alias, 'ARENA_4_ORBITAL_BELT');
+  assert.equal(arena.jumpStreams, undefined, 'Active arena must have 0 jump-streams');
   assert.equal(isArena4ActiveForKillstreaks(), true);
 
   const graph = buildArenaNavGraph({
@@ -278,9 +311,10 @@ test('3. NavGraph on ARENA_4 at angle===0 has 1 connected component (100%) and f
   });
 
   const stats = getNavGraphStats(graph);
-  assert.ok(stats.nodeCount >= 40, `Expected >= 40 NavGraph nodes, got ${stats.nodeCount}`);
-  assert.ok(stats.edgeCount >= 80, `Expected >= 80 NavGraph edges, got ${stats.edgeCount}`);
-  assert.equal(stats.componentCount, 1, `Expected 1 connected NavGraph component, got ${stats.componentCount}`);
+  assert.ok(stats.nodeCount >= 45, `Expected >= 45 NavGraph nodes, got ${stats.nodeCount}`);
+  assert.ok(stats.edgeCount >= 100, `Expected >= 100 NavGraph edges, got ${stats.edgeCount}`);
+  assert.ok(stats.flyEdges >= 20, `Expected FLY edges linking planetoids, got ${stats.flyEdges}`);
+  assert.equal(stats.componentCount, 1, `Expected 1 connected NavGraph component without jump-streams, got ${stats.componentCount}`);
   assert.equal(stats.mainComponentPct, 100, `Expected 100% main component, got ${stats.mainComponentPct}%`);
 
   const pathBuf = new Int32Array(256);
@@ -304,13 +338,82 @@ test('3. NavGraph on ARENA_4 at angle===0 has 1 connected component (100%) and f
   }
 });
 
-// 4. Fizyka obrotu in-place (0 alokacji, 0 NaN), zsuwanie gracza/beczki, impuls ratunkowy bota i jump-streams
-test('4. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides unpinned player/barrel, rescues bot, pins operator', () => {
+// 4. Bezwladnosc i masa obrotu: Bastion < Kopalnia < Odlamek (<=0.60 rad/s), plynny wybieg po puszczeniu sterowania
+test('4. Heavy rotational inertia & mass hierarchy (Bastion < Kopalnia < Odlamek <= 0.60 rad/s, smooth coast-down)', () => {
+  resetArena4();
+
+  const shardDef = ARENA_4_PLANETOID_DEFS[0];
+  const mineDef = ARENA_4_PLANETOID_DEFS[1];
+  const bastionDef = ARENA_4_PLANETOID_DEFS[2];
+
+  assert.ok(bastionDef.maxAngularSpeed < mineDef.maxAngularSpeed, 'BASTION must spin slower than KOPALNIA');
+  assert.ok(mineDef.maxAngularSpeed < shardDef.maxAngularSpeed, 'KOPALNIA must spin slower than ODLAMEK');
+  assert.ok(shardDef.maxAngularSpeed <= 0.60, `ODLAMEK maxAngularSpeed (${shardDef.maxAngularSpeed}) must be <= 0.60 rad/s`);
+  assert.ok(mineDef.maxAngularSpeed <= 0.45, `KOPALNIA maxAngularSpeed (${mineDef.maxAngularSpeed}) must be <= 0.45 rad/s`);
+  assert.ok(bastionDef.maxAngularSpeed <= 0.34, `BASTION maxAngularSpeed (${bastionDef.maxAngularSpeed}) must be <= 0.34 rad/s`);
+
+  function measureSpinAndCoast(planetoidId) {
+    resetArena4();
+    const ps = getPlanetoidStateById(planetoidId);
+    const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: ps.terminalX - 12, y: ps.terminalY - 70 };
+    assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId }), true);
+
+    // Po 10 klatkach (0.167s) predkosc powinna byc wyraznie mniejsza niz max (rozpedzanie z bezwladnoscia)
+    for (let f = 0; f < 10; f++) {
+      feedOrbitalInput(1.0, 'NONE', 0, 0, false);
+      updateArena4(1 / 60, [op]);
+    }
+    const earlyVel = ps.angularVelocity;
+    assert.ok(earlyVel > 0.02 && earlyVel < ps.def.maxAngularSpeed * 0.65,
+      `${planetoidId} should accelerate gradually (earlyVel=${earlyVel.toFixed(3)}, max=${ps.def.maxAngularSpeed})`);
+
+    // Rozpedz do pelnej predkosci (90 klatek = 1.5s)
+    for (let f = 0; f < 80; f++) {
+      feedOrbitalInput(1.0, 'NONE', 0, 0, false);
+      updateArena4(1 / 60, [op]);
+    }
+    const peakVel = ps.angularVelocity;
+    assert.ok(Math.abs(peakVel - ps.def.maxAngularSpeed) < 0.015,
+      `${planetoidId} should reach maxAngularSpeed (got ${peakVel.toFixed(3)}, expected ${ps.def.maxAngularSpeed})`);
+    assert.equal(ps.omega, ps.angularVelocity, 'omega and angularVelocity must stay synchronized');
+
+    // Pusc sterowanie: po 1 klatce i po 10 klatkach nadal hamuje plynnie (nie spada skokowo do 0!)
+    feedOrbitalInput(0, 'NONE', 0, 0, false);
+    updateArena4(1 / 60, [op]);
+    const after1Frame = ps.angularVelocity;
+    assert.ok(after1Frame > peakVel * 0.85, `${planetoidId} must NOT snap to 0 on release (after1=${after1Frame.toFixed(3)}, peak=${peakVel.toFixed(3)})`);
+
+    for (let f = 0; f < 9; f++) {
+      feedOrbitalInput(0, 'NONE', 0, 0, false);
+      updateArena4(1 / 60, [op]);
+    }
+    const after10Frames = ps.angularVelocity;
+    assert.ok(after10Frames > 0.03 && after10Frames < after1Frame,
+      `${planetoidId} must coast down smoothly (after10=${after10Frames.toFixed(3)}, after1=${after1Frame.toFixed(3)})`);
+
+    // Po 65 klatkach (~1.08s) od puszczenia powinna wyhamowac do pelnego zera
+    for (let f = 0; f < 55; f++) {
+      feedOrbitalInput(0, 'NONE', 0, 0, false);
+      updateArena4(1 / 60, [op]);
+    }
+    assert.equal(ps.angularVelocity, 0, `${planetoidId} must finish braking to 0 after ~0.5-0.8s`);
+    deactivateOrbitalTurret('inertia_done');
+    return peakVel;
+  }
+
+  const peakShard = measureSpinAndCoast('ODLAMEK');
+  const peakMine = measureSpinAndCoast('KOPALNIA');
+  const peakBastion = measureSpinAndCoast('BASTION');
+  assert.ok(peakBastion < peakMine && peakMine < peakShard,
+    `Expected peakBastion (${peakBastion}) < peakMine (${peakMine}) < peakShard (${peakShard})`);
+});
+
+// 5. Fizyka obrotu in-place (0 alokacji, 0 NaN), zsuwanie gracza/beczki, impuls ratunkowy bota, przypiecie operatora
+test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides unpinned player/barrel, rescues bot, pins operator', () => {
   switchArena('ARENA_4', player);
   resetArena4();
   initKillstreaks();
 
-  // Próg 5 zabójstw odblokowuje ORBITAL_TURRET na ARENA_4
   for (let k = 0; k < 5; k++) registerKillstreakKill();
   assert.equal(killstreakState.orbitalTurretReady, 1, '5 kills on ARENA_4 must grant 1 ORBITAL_TURRET charge');
 
@@ -321,7 +424,6 @@ test('4. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   const origX0 = pt0Ref.x;
   const origY0 = pt0Ref.y;
 
-  // Ustawiamy operatora przy terminalu KOPALNI
   player.isDead = false;
   player.hp = 100;
   player.w = 24;
@@ -329,17 +431,17 @@ test('4. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   player.x = mine.terminalX - 12;
   player.y = mine.terminalY - 70;
 
-  // Nieprzypiety gracz i bot na gornej powierzchni KOPALNI + beczka
+  // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI (x=1675, y=1300)
   const bystander = {
-    x: 1320, y: 990 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
+    x: 1675, y: 1300 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: false, onGround: true, currentPlatform: topRoof
   };
   const rescuedBot = {
-    x: 1220, y: 990 - 70, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
+    x: 1520, y: 1286 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: true, jetFuel: 20, onGround: true, currentPlatform: topRoof
   };
   const testBarrel = {
-    id: 'test_barrel', x: 1380, y: 990 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
+    id: 'test_barrel', x: 1825 - 13, y: 1315 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
     onGround: true, isDead: false, _restValid: true, _restPlat: topRoof
   };
   hazardsState.barrels.length = 0;
@@ -350,10 +452,11 @@ test('4. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   assert.equal(killstreakState.orbitalTurretReady, 0, 'Charge must be consumed on activation');
   assert.equal(isOrbitalControlActive(player), true);
   assert.equal(getCameraOverride().active, true, 'Camera zoom override must activate during orbital control');
+  assert.ok(getCameraOverride().zoomMult <= 0.62, `Camera override zoomMult should zoom out for bigger planetoids (got ${getCameraOverride().zoomMult})`);
 
-  // Symulujemy obrot w prawo lewym drazkiem przez 0.7 s (42 klatki)
+  // Symulujemy ciezki obrot w prawo lewym drazkiem przez 1.4 s (84 klatki)
   const combatants = [player, bystander, rescuedBot];
-  for (let f = 0; f < 42; f++) {
+  for (let f = 0; f < 84; f++) {
     processOrbitalControlFrame({
       player,
       keys: { left: false, right: true },
@@ -361,43 +464,32 @@ test('4. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
       leftStick: { active: true, axisX: 1.0, axisY: 0 },
       rightStick: { active: false, axisX: 0, axisY: 0, power: 0, isShooting: false },
       gamepadState: { connected: false },
-      camera: { x: 600, y: 600, zoom: 0.75 },
+      camera: { x: 600, y: 800, zoom: 0.60 },
       isTouchDevice: true
     });
     updateArena4(1 / 60, combatants);
   }
 
-  // Weryfikacja bezalokacyjnej rotacji w miejscu i braku NaN
   assert.equal(topRoof.polygon[0], pt0Ref, 'Polygon vertex object reference must be mutated in-place');
   assert.equal(topRoof._polyBounds, boundsRef, '_polyBounds object reference must be mutated in-place');
-  assert.ok(Math.abs(mine.angle) > 0.35, `Planetoid must visibly rotate (angle=${mine.angle.toFixed(3)})`);
+  assert.ok(Math.abs(mine.angle) > 0.30, `Planetoid must visibly rotate with heavy inertia (angle=${mine.angle.toFixed(3)})`);
   assert.ok(Number.isFinite(pt0Ref.x) && Number.isFinite(pt0Ref.y));
   assert.ok(Math.hypot(pt0Ref.x - origX0, pt0Ref.y - origY0) > 40, 'Rotated vertex must move significantly');
 
-  // Operator nadal bezpiecznie przypiety w rdzeniu
   assert.ok(Math.hypot((player.x + 12) - mine.terminalX, (player.y + 70) - mine.terminalY) < 2, 'Operator must stay pinned to core terminal');
 
-  // Nieprzypiety gracz i beczka dostaly zsuw i beczka utracila _restValid
   assert.ok(bystander.vx > 0.5, `Unpinned player must slide on tilted rock (vx=${bystander.vx})`);
   assert.equal(testBarrel._restValid, false, 'Barrel rest cache must be invalidated on rotation');
   assert.ok(testBarrel.vx > 0.5, `Barrel must slide on tilted rock (vx=${testBarrel.vx})`);
 
-  // Bot otrzymal impuls ratunkowy jetpackiem przy |angle| > 0.14
   assert.equal(rescuedBot.isJetpacking, true, 'Bot on tilted planetoid must fire jetpack rescue');
   assert.ok(rescuedBot.vy < -2, `Bot rescue jetpack must push upward (vy=${rescuedBot.vy})`);
-
-  // Test strumienia przelotowego (jump-stream)
-  const jumper = { x: ARENA_4_JUMP_STREAMS[0].x - 12, y: ARENA_4_JUMP_STREAMS[0].y - 35, w: 24, h: 70, vx: 0, vy: 0, onGround: true, isDead: false };
-  updateArena4(1 / 60, [player, jumper]);
-  assert.ok(jumper.vy < -10, `Jump-stream must launch entity upward (vy=${jumper.vy})`);
-  assert.equal(jumper.onGround, false);
 });
 
-// 5. Ograniczenie kata celowania (+/-maxArc), strzaly z killedByKillstreak=true, smierc/odpiecie + auto-poziomowanie do 0 deg
-test('5. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator death abort, and auto-leveling to 0 deg', () => {
+// 6. Ograniczenie kata celowania (+/-maxArc), strzaly z killedByKillstreak=true, smierc/odpiecie + ciezki auto-powrot do 0 deg
+test('6. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator death abort, and weighty auto-leveling to 0 deg', () => {
   resetArena4();
 
-  // Sprawdzenie przycinania kata dla wszystkich 3 planetoid (w tym po obrocie planetoidy)
   for (const ps of planetoidStates) {
     ps.angle = 0.42;
     const center = ps.def.turret.baseAngle + ps.angle;
@@ -415,7 +507,6 @@ test('5. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
     assert.equal(inside.wasClamped, false, `${ps.id} must keep in-arc aim unclamped`);
   }
 
-  // Test strzalu z BASTION Railgun (ladowanie lasera + zabojstwo z flaga killedByKillstreak = true)
   resetArena4();
   const bastion = getPlanetoidStateById('BASTION');
   const operator = {
@@ -424,10 +515,10 @@ test('5. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
   };
   const enemy = {
     name: 'TARGET', team: 'CYAN', isDead: false, isBot: true, hp: 60, w: 24, h: 70,
-    x: bastion.turretX - 420, y: bastion.turretY - 35, vx: 0, vy: 0
+    x: bastion.turretX - 480, y: bastion.turretY - 35, vx: 0, vy: 0
   };
   assert.equal(activateOrbitalTurretAtTerminal(operator, { planetoidId: 'BASTION' }), true);
-  // Wyceluj w wroga na linii poziomej w lewo (w ramach +/-32 deg) i przytrzymaj ogien przez 0.6 s
+  assert.equal(orbitalControlState.duration, 16.0);
   for (let f = 0; f < 40; f++) {
     feedOrbitalInput(0.5, 'WORLD', enemy.x + 12, enemy.y + 35, true);
     updateArena4(1 / 60, [operator, enemy]);
@@ -436,15 +527,14 @@ test('5. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
   assert.equal(enemy.killedByKillstreak, true, 'Orbital turret kill MUST set killedByKillstreak = true');
   assert.ok(orbitalBeams.some((b) => b.active), 'Railgun shot must spawn visible beam');
 
-  // Test strzalu z ODLAMEK Podwojne Dzialko (pocisk z puli + killedByKillstreak)
   deactivateOrbitalTurret('test_switch');
   resetArena4();
   const shard = getPlanetoidStateById('ODLAMEK');
   const op2 = { name: 'OP2', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: shard.terminalX - 12, y: shard.terminalY - 70 };
-  const enemy2 = { name: 'T2', team: 'ORANGE', isDead: false, isBot: true, hp: 18, w: 24, h: 70, x: shard.turretX + 190, y: shard.turretY - 25, vx: 0, vy: 0 };
+  const enemy2 = { name: 'T2', team: 'ORANGE', isDead: false, isBot: true, hp: 18, w: 24, h: 70, x: shard.turretX + 210, y: shard.turretY - 25, vx: 0, vy: 0 };
   assert.equal(activateOrbitalTurretAtTerminal(op2, { planetoidId: 'ODLAMEK' }), true);
-  for (let f = 0; f < 28; f++) {
-    feedOrbitalInput(-0.8, 'WORLD', enemy2.x + 12, enemy2.y + 35, true);
+  for (let f = 0; f < 45; f++) {
+    feedOrbitalInput(-0.9, 'WORLD', enemy2.x + 12, enemy2.y + 35, true);
     updateArena4(1 / 60, [op2, enemy2]);
   }
   assert.ok(orbitalProjectiles.some((p) => p.active) || enemy2.isDead, 'Autocannon must spawn projectiles or hit target');
@@ -452,23 +542,22 @@ test('5. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
     assert.equal(enemy2.killedByKillstreak, true);
   }
 
-  // Zgon operatora natychmiast przerywa kontrole i planetoida plynnie wraca do 0 deg
-  assert.ok(Math.abs(shard.angle) > 0.1, 'Shard must be tilted before operator death');
+  assert.ok(Math.abs(shard.angle) > 0.1, `Shard must be tilted before operator death (angle=${shard.angle})`);
   op2.isDead = true;
   updateArena4(1 / 60, [op2]);
   assert.equal(orbitalControlState.active, false, 'Operator death must immediately terminate orbital control');
   assert.equal(getCameraOverride().active, false, 'Camera override must clear on abort');
 
-  // Symuluj 5.5 s auto-poziomowania
-  for (let f = 0; f < 330; f++) {
+  // Symuluj 6.5 s ciezkiego auto-poziomowania (390 klatek)
+  for (let f = 0; f < 390; f++) {
     updateArena4(1 / 60, []);
   }
   assert.ok(Math.abs(shard.angle) < 0.01, `Planetoid must smoothly auto-level back to 0 deg (got ${shard.angle})`);
   assert.equal(shard.angle, 0, 'Planetoid must snap cleanly to exact 0 for static NavGraph parity');
 });
 
-// 6. Audyt renderera Canvas2D: 0 NaN, 0 shadowBlur > 0, 0 gradientow, 0 ctx.filter
-test('6. Cutaway Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients, 0 ctx.filter', () => {
+// 7. Audyt renderera Canvas2D (4-warstwowy lot + organiczne jaskinie): 0 NaN, 0 shadowBlur > 0, 0 gradientow, 0 ctx.filter
+test('7. Flight-parallax & organic-cave Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients, 0 ctx.filter', () => {
   resetArena4();
   let drawCalls = 0;
   let gradientCalls = 0;
@@ -518,19 +607,20 @@ test('6. Cutaway Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients, 
     createRadialGradient() { gradientCalls++; return { addColorStop() {} }; }
   };
 
-  // Przetestuj takze klatke z aktywna kontrola planetoidy i ladowaniem Railguna
   const bastion = getPlanetoidStateById('BASTION');
   const op = { name: 'OP', isDead: false, hp: 100, w: 24, h: 70, x: bastion.terminalX - 12, y: bastion.terminalY - 70 };
   activateOrbitalTurretAtTerminal(op, { planetoidId: 'BASTION' });
-  feedOrbitalInput(0.7, 'WORLD', 1200, 700, true);
-  updateArena4(1 / 60, [op]);
 
   const cams = [
-    { x: 0, y: 0, zoom: 0.72 },
-    { x: 900, y: 200, zoom: 0.80 },
-    { x: 2100, y: 220, zoom: 0.75 }
+    { x: 0, y: 0, zoom: 0.56 },
+    { x: 1100, y: 380, zoom: 0.65 },
+    { x: 2500, y: 420, zoom: 0.58 }
   ];
-  for (const cam of cams) {
+  // Zasymuluj kilka klatek z aktywnym obrotem, hamowaniem i 4-warstwowym lotem
+  for (let frame = 0; frame < 12; frame++) {
+    feedOrbitalInput(frame < 6 ? 0.9 : 0, 'WORLD', 1500, 900, frame < 4);
+    updateArena4(1 / 60, [op]);
+    const cam = cams[frame % cams.length];
     drawArena4Background(mockCtx, cam);
     drawArena4Foreground(mockCtx, cam);
   }
@@ -540,7 +630,7 @@ test('6. Cutaway Canvas2D renderer audit: 0 NaN, 0 shadowBlur > 0, 0 gradients, 
   assert.equal(maxShadowBlur, 0, `shadowBlur must stay 0, got ${maxShadowBlur}`);
   assert.equal(gradientCalls, 0, `Gradients forbidden in Arena 4 renderer, got ${gradientCalls}`);
   assert.equal(filterUsed, false, 'ctx.filter forbidden in Arena 4 renderer');
-  assert.ok(drawCalls > 150, `Expected rich cutaway prototype draw calls, got ${drawCalls}`);
+  assert.ok(drawCalls > 1500, `Expected rich 4-layer flight + organic cutaway draw calls, got ${drawCalls}`);
 });
 
 console.log(`\nALL ARENA 4 ORBITAL BELT PLANETOIDS TESTS PASSED (${passed}/${passed}).`);

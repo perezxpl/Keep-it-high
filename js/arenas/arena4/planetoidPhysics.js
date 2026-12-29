@@ -1,15 +1,15 @@
 // =========================================================================
 // ARENAS/ARENA4/PLANETOIDPHYSICS.JS - BEZALOKACYJNA FIZYKA OBROTU PLANETOID
 // Obraca wielokaty w miejscu (0 alokacji), aktualizuje _polyBounds i AABB,
-// wypycha postacie i beczki (anty-zaklinowanie), ratuje boty jetpackiem,
-// gasi/zrzuca wiszacy ogien i obsluguje 3 kierunkowe strumienie grawitacyjne.
+// symuluje ciezka bezwladnosc katowa (rozpedzanie/hamowanie/powrot z masa),
+// wypycha postacie i beczki (anty-zaklinowanie), ratuje boty jetpackiem
+// i gasi/zrzuca wiszacy ogien. ZERO strumieni wypychajacych.
 // Czysty modul DAG (importuje tylko layout + moduly-liscie). ZERO EMOJIS.
 // =========================================================================
 
 import {
   ARENA_4_PLANETOID_DEFS,
   ARENA_4_PLATFORMS,
-  ARENA_4_JUMP_STREAMS,
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H
 } from './layout.js';
@@ -42,6 +42,11 @@ function createPlanetoidRuntimeState(def) {
     angle: 0,
     prevAngle: 0,
     omega: 0,
+    angularVelocity: 0,
+    angularAccelCurrent: 0,
+    torqueRumble: 0,
+    spinThrustLevel: 0,
+    isBrakingSpin: false,
     spinInput: 0,
     cos: 1,
     sin: 0,
@@ -183,6 +188,11 @@ export function resetAllPlanetoidPhysics() {
     ps.angle = 0;
     ps.prevAngle = 0;
     ps.omega = 0;
+    ps.angularVelocity = 0;
+    ps.angularAccelCurrent = 0;
+    ps.torqueRumble = 0;
+    ps.spinThrustLevel = 0;
+    ps.isBrakingSpin = false;
     ps.spinInput = 0;
     ps.isControlled = false;
     ps.returning = false;
@@ -458,59 +468,8 @@ function resolveSurfaceFiresAgainstPlanetoid(ps) {
 }
 
 /**
- * 3 kierunkowe strumienie grawitacyjne (jump-streams) umozliwiajace przelot miedzy
- * wszystkimi trzema planetoidami nawet bez pelnego paliwa jetpacka.
- */
-export function updateJumpStreams(combatants, pinnedOperator) {
-  if (!Array.isArray(combatants) || combatants.length === 0) return;
-
-  const hooks = getOrbitalEngineHooks();
-  for (let i = 0; i < combatants.length; i++) {
-    const c = combatants[i];
-    if (!c || c.isDead || c.isRemote) continue;
-    if (c._orbitalStreamCooldown > 0) {
-      c._orbitalStreamCooldown--;
-    }
-    if (isEntityPinnedOperator(c, pinnedOperator)) continue;
-    if (c._orbitalStreamCooldown > 0) continue;
-
-    const pW = c.w || 24;
-    const pH = c.h || 70;
-    const cx = c.x + pW * 0.5;
-    const cy = c.y + pH * 0.55;
-
-    for (let si = 0; si < ARENA_4_JUMP_STREAMS.length; si++) {
-      const st = ARENA_4_JUMP_STREAMS[si];
-      if (cx >= st.x - st.w * 0.5 && cx <= st.x + st.w * 0.5 &&
-          cy >= st.y - st.h * 0.5 && cy <= st.y + st.h * 0.5) {
-        c.vx = st.vx;
-        c.airVx = st.vx;
-        c.vy = st.vy;
-        c.onGround = false;
-        c.currentPlatform = null;
-        c.isJumping = true;
-        c.isCrouching = false;
-        c.isProne = false;
-        if (typeof c.jetFuel === 'number' && c.jetFuel < 65) {
-          c.jetFuel = 65;
-        }
-        c._orbitalStreamCooldown = 26;
-        if (hooks) {
-          if (typeof hooks.spawnSparks === 'function') {
-            hooks.spawnSparks(cx, cy, st.color, 8);
-          }
-          if (!c.isBot && typeof hooks.playSound === 'function') {
-            hooks.playSound('jetpack_boost', { x: cx, y: cy });
-          }
-        }
-        break;
-      }
-    }
-  }
-}
-
-/**
- * Klatkowa aktualizacja obrotu 3 planetoid, auto-poziomowania do 0 deg i fizyki kontaktowej.
+ * Klatkowa aktualizacja obrotu 3 planetoid z realna bezwladnoscia katowa,
+ * ciezkim rozruchem i wyhamowywaniem oraz auto-poziomowaniem do 0 deg.
  */
 export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
   const safeDt = (typeof dt === 'number' && dt > 0 && dt < 0.1) ? dt : (1 / 60);
@@ -527,37 +486,99 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
       ps.muzzleFlashTimer = Math.max(0, ps.muzzleFlashTimer - safeDt);
     }
 
+    const prevOmega = ps.angularVelocity;
+
     if (ps.isControlled) {
       ps.returning = false;
-      const targetOmega = ps.spinInput * def.maxAngularSpeed;
-      const accel = Math.abs(ps.spinInput) > 0.04 ? def.angularAccel : def.angularDamping;
-      const step = accel * safeDt;
-      const diff = targetOmega - ps.omega;
-      if (Math.abs(diff) <= step) {
-        ps.omega = targetOmega;
+      const input = ps.spinInput;
+      const hasInput = Math.abs(input) > 0.04;
+
+      if (hasInput) {
+        const targetOmega = input * def.maxAngularSpeed;
+        const isReversing = (Math.abs(prevOmega) > 0.02) &&
+          ((input > 0 && prevOmega < 0) || (input < 0 && prevOmega > 0));
+        const accelRate = isReversing
+          ? (def.angularAccel + def.angularDamping * 0.55)
+          : def.angularAccel;
+        const step = accelRate * safeDt;
+        const diff = targetOmega - prevOmega;
+        if (Math.abs(diff) <= step) {
+          ps.angularVelocity = targetOmega;
+        } else {
+          ps.angularVelocity = prevOmega + (diff > 0 ? step : -step);
+        }
+        ps.isBrakingSpin = isReversing;
+        ps.spinThrustLevel += (input - ps.spinThrustLevel) * Math.min(1, safeDt * 12);
       } else {
-        ps.omega += (diff > 0 ? step : -step);
+        // Ciezki wybieg i wyhamowywanie z realna masa po puszczeniu sterowania (~0.45-0.7 s)
+        const absPrev = Math.abs(prevOmega);
+        const dampRate = absPrev < 0.055 ? (def.angularDamping * 0.65) : def.angularDamping;
+        const dampStep = dampRate * safeDt;
+        if (absPrev <= dampStep) {
+          ps.angularVelocity = 0;
+          ps.isBrakingSpin = false;
+        } else {
+          ps.angularVelocity = prevOmega - (prevOmega > 0 ? dampStep : -dampStep);
+          ps.isBrakingSpin = true;
+        }
+        const brakeRatio = Math.min(0.65, Math.abs(ps.angularVelocity) / Math.max(0.15, def.maxAngularSpeed));
+        const targetThrust = ps.isBrakingSpin ? (ps.angularVelocity > 0 ? -brakeRatio : brakeRatio) : 0;
+        ps.spinThrustLevel += (targetThrust - ps.spinThrustLevel) * Math.min(1, safeDt * 10);
       }
-      ps.angle = normalizeAngleDelta(ps.angle + ps.omega * safeDt);
+
+      ps.omega = ps.angularVelocity;
+      ps.angularAccelCurrent = (ps.angularVelocity - prevOmega) / safeDt;
+
+      const accelRatio = Math.min(1, Math.abs(ps.angularAccelCurrent) / Math.max(0.15, def.angularAccel));
+      const targetRumble = (hasInput && accelRatio > 0.22)
+        ? (accelRatio * 0.9)
+        : (ps.isBrakingSpin ? 0.25 : 0);
+      ps.torqueRumble += (targetRumble - ps.torqueRumble) * Math.min(1, safeDt * 10);
+      ps.angle = normalizeAngleDelta(ps.angle + ps.angularVelocity * safeDt);
     } else {
       ps.spinInput = 0;
       const angleErr = normalizeAngleDelta(-ps.angle);
-      if (Math.abs(angleErr) > 0.0025 || Math.abs(ps.omega) > 0.004) {
+      if (Math.abs(angleErr) > 0.0025 || Math.abs(ps.angularVelocity) > 0.004) {
         ps.returning = true;
-        // Plynny powrot do 0 deg w ~3.0-3.8 s z tlumieniem (krytycznie tlumiony regulator PD)
-        const maxReturnSpeed = Math.PI / Math.max(2.2, def.returnDuration || 3.4);
-        const desiredOmega = Math.max(-maxReturnSpeed, Math.min(maxReturnSpeed, angleErr * 2.1));
-        const blend = Math.min(1, safeDt * 4.5);
-        ps.omega += (desiredOmega - ps.omega) * blend;
-        ps.angle = normalizeAngleDelta(ps.angle + ps.omega * safeDt);
-        if (Math.abs(ps.angle) < 0.003 && Math.abs(ps.omega) < 0.025) {
+        // Masywny, tlumiony powrot do 0 deg w ~4.5-6.0 s z zachowaniem bezwladnosci
+        const maxReturnSpeed = Math.min(
+          def.maxAngularSpeed * 0.92,
+          Math.PI / Math.max(4.2, def.returnDuration || 5.2)
+        );
+        const desiredOmega = Math.max(-maxReturnSpeed, Math.min(maxReturnSpeed, angleErr * 1.45));
+        const returnStep = Math.max(0.36, def.angularAccel * 1.25) * safeDt;
+        const diff = desiredOmega - ps.angularVelocity;
+        if (Math.abs(diff) <= returnStep) {
+          ps.angularVelocity = desiredOmega;
+        } else {
+          ps.angularVelocity += (diff > 0 ? returnStep : -returnStep);
+        }
+        ps.omega = ps.angularVelocity;
+        ps.angularAccelCurrent = (ps.angularVelocity - prevOmega) / safeDt;
+        ps.isBrakingSpin = false;
+        const retThrust = Math.max(-0.52, Math.min(0.52, ps.angularVelocity / Math.max(0.15, def.maxAngularSpeed)));
+        ps.spinThrustLevel += (retThrust - ps.spinThrustLevel) * Math.min(1, safeDt * 6);
+        ps.torqueRumble *= Math.max(0, 1 - safeDt * 8);
+        ps.angle = normalizeAngleDelta(ps.angle + ps.angularVelocity * safeDt);
+
+        if (Math.abs(ps.angle) < 0.003 && Math.abs(ps.angularVelocity) < 0.02) {
           ps.angle = 0;
+          ps.angularVelocity = 0;
           ps.omega = 0;
+          ps.angularAccelCurrent = 0;
+          ps.torqueRumble = 0;
+          ps.spinThrustLevel = 0;
+          ps.isBrakingSpin = false;
           ps.returning = false;
         }
       } else {
         ps.angle = 0;
+        ps.angularVelocity = 0;
         ps.omega = 0;
+        ps.angularAccelCurrent = 0;
+        ps.torqueRumble = 0;
+        ps.spinThrustLevel = 0;
+        ps.isBrakingSpin = false;
         ps.returning = false;
       }
     }
@@ -570,8 +591,6 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
       resolveSurfaceFiresAgainstPlanetoid(ps);
     }
   }
-
-  updateJumpStreams(combatants, pinnedOperator);
 }
 
 export function isPointInAbyss(x, y) {

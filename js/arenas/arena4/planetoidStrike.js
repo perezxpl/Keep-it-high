@@ -29,7 +29,7 @@ import {
   clearCameraOverride
 } from '../../cameraOverride.js';
 
-export const ORBITAL_CONTROL_DURATION = 12.0;
+export const ORBITAL_CONTROL_DURATION = 16.0;
 const MAX_ORBITAL_PROJECTILES = 48;
 const MAX_ORBITAL_BEAMS = 8;
 
@@ -387,7 +387,7 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
     p.gravity = tDef.gravity || 0;
     p.damage = tDef.damage;
     p.blastRadius = tDef.blastRadius || 0;
-    p.life = (tDef.type === 'NAPALM_MORTAR') ? 220 : 120;
+    p.life = (tDef.type === 'NAPALM_MORTAR') ? 280 : 165;
     p.color = tDef.color;
     p.owner = orbitalControlState.owner;
     p.ownerTeam = orbitalControlState.ownerTeam;
@@ -487,7 +487,8 @@ export function updateOrbitalProjectiles(dt, combatants) {
     }
 
     // 1. Kolizja z wielokatami planetoid (poza wlasna planetoida przy wylocie)
-    const wallHit = raycastArena4Polygons(p.prevX, p.prevY, p.x, p.y, p.life > 110 ? p.planetoidId : null);
+    const ignoreOwn = (p.kind === 'NAPALM_MORTAR') ? (p.life > 266) : (p.life > 152);
+    const wallHit = raycastArena4Polygons(p.prevX, p.prevY, p.x, p.y, ignoreOwn ? p.planetoidId : null);
     if (wallHit && wallHit.hit) {
       if (p.kind === 'NAPALM_MORTAR') {
         detonateOrbitalMortar(p, wallHit.x, wallHit.y, combatants);
@@ -660,7 +661,8 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
 
   const hooks = getOrbitalEngineHooks();
   if (!owner.isBot && !owner.isRemote) {
-    setCameraOverride(true, ps.cx, ps.cy, 0.72, true);
+    const startZoom = ps.radius >= 800 ? 0.54 : (ps.radius >= 600 ? 0.57 : 0.60);
+    setCameraOverride(true, ps.cx, ps.cy, startZoom, true);
     if (hooks && typeof hooks.combatFeed === 'function') {
       hooks.combatFeed('KILL', `[ORBITA] PODPIETO: ${ps.def.name} // ${ps.def.turret.name} (${Math.round(duration)}S)`);
     }
@@ -714,11 +716,13 @@ export function updateOrbitalStrike(dt, combatants) {
       // Operator pozostaje przypiety w rdzeniu planetoidy podczas jej obrotu
       pinOperatorToTerminal(ps, owner);
 
-      // Aktualizacja kamery dla lokalnego operatora (plynne oddalenie na sasiednie planetoidy)
+      // Aktualizacja kamery dla lokalnego operatora (szersze oddalenie na wieksze przeciwlegle planetoidy)
       if (!owner.isBot && !owner.isRemote) {
-        const lookX = ps.cx + Math.cos(ps.turretWorldAngle) * 260;
-        const lookY = ps.cy + Math.sin(ps.turretWorldAngle) * 140;
-        setCameraOverride(true, lookX, lookY, 0.72, true);
+        const lookDist = 360 + ps.radius * 0.24;
+        const lookX = ps.cx + Math.cos(ps.turretWorldAngle) * lookDist;
+        const lookY = ps.cy + Math.sin(ps.turretWorldAngle) * (lookDist * 0.52);
+        const zoomMult = ps.radius >= 800 ? 0.54 : (ps.radius >= 600 ? 0.57 : 0.60);
+        setCameraOverride(true, lookX, lookY, zoomMult, true);
       }
 
       // Celowanie w ograniczonym luku (+/- 32..38 deg wzgledem osi dziala na obracajacej sie planetoidzie)

@@ -13,8 +13,7 @@ import {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
-  ARENA_4_PLANETOID_DEFS,
-  ARENA_4_JUMP_STREAMS
+  ARENA_4_PLANETOID_DEFS
 } from './layout.js';
 import {
   arena4State,
@@ -60,7 +59,6 @@ export {
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
   ARENA_4_PLANETOID_DEFS,
-  ARENA_4_JUMP_STREAMS,
   arena4State,
   resetArena4,
   updateArena4,
@@ -104,7 +102,6 @@ const arena4 = {
   ctfBases: ARENA_4_CTF_BASES,
   pickupSpawns: ARENA_4_PICKUP_SPAWNS,
   planetoids: ARENA_4_PLANETOID_DEFS,
-  jumpStreams: ARENA_4_JUMP_STREAMS,
   platforms: ARENA_4_PLATFORMS,
   bridges: [],
   covers: [],
