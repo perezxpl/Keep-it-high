@@ -62,11 +62,15 @@ function getCurrentAnimTime() {
  */
 export function drawArena4Background(ctx, camera) {
   if (!ctx) return;
-  const viewW = ctx.canvas ? (ctx.canvas.clientWidth || ctx.canvas.width || 1280) : 1280;
-  const viewH = ctx.canvas ? (ctx.canvas.clientHeight || ctx.canvas.height || 720) : 720;
   const camX = (camera && Number.isFinite(camera.x)) ? camera.x : 0;
   const camY = (camera && Number.isFinite(camera.y)) ? camera.y : 0;
   const zoom = (camera && Number.isFinite(camera.zoom) && camera.zoom > 0) ? camera.zoom : 1;
+  const canvasW = ctx.canvas ? (ctx.canvas.clientWidth || ctx.canvas.width || 1280) : 1280;
+  const canvasH = ctx.canvas ? (ctx.canvas.clientHeight || ctx.canvas.height || 720) : 720;
+  const camScreenW = (camera && Number.isFinite(camera.viewWidth) && camera.viewWidth > 0) ? Math.ceil(camera.viewWidth * zoom) : 0;
+  const camScreenH = (camera && Number.isFinite(camera.viewHeight) && camera.viewHeight > 0) ? Math.ceil(camera.viewHeight * zoom) : 0;
+  const viewW = Math.max(canvasW, camScreenW, 1);
+  const viewH = Math.max(canvasH, camScreenH, 1);
 
   const nowTime = getCurrentAnimTime();
   stepBeltBackground(nowTime);

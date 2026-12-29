@@ -13,6 +13,7 @@ import { resetPlayerFeedbackState } from './feedback.js';
 import { resetPlayerRollState } from './roll.js';
 import { resetTurboFlightState } from './turboFlight.js';
 import { resetCameraImpulses } from '../camera/impulse.js';
+import { clearCameraOverride } from '../cameraOverride.js';
 import { extinguishCombatant } from '../weapons/flamethrower/burn.js';
 import { clearFlamethrowerState } from '../weapons/flamethrower/state.js';
 import { activeGlassShards } from '../weapons/molotov.js';
@@ -291,6 +292,7 @@ export function resetAllMatchState(context = {}) {
   // 2. Czyszczenie pociskow, granatow, ognia, odlamkow i krwawych sladow
   clearAllVisualEffects();
   resetCameraImpulses();
+  clearCameraOverride();
 
   if (resetHazards) {
     resetHazardsState();

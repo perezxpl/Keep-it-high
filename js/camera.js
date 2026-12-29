@@ -3,9 +3,10 @@
 // Warstwa 1: Środowisko fizyczne / Silnik kamery
 // =========================================================================
 
-import { getCameraOverride } from './cameraOverride.js';
+import { getCameraOverride, clearCameraOverride } from './cameraOverride.js';
 import { CONFIG, ARENA_LEFT as CFG_ARENA_LEFT, ARENA_RIGHT as CFG_ARENA_RIGHT, isTouchDevice } from './config.js';
 import { arena5State } from './arenas/arena5/state.js';
+import { ARENA_4_CONFIG } from './arenas/arena4/layout.js';
 import {
   cameraImpulseState,
   clearCameraTrauma,
@@ -183,10 +184,9 @@ const ARENA1_ALIASES = new Set([
 ]);
 
 const ARENA4_ALIASES = new Set([
-  'ARENA_4', 'ARENA-4', '4', 'ARENA_4_CANYON_DAM', 'ARENA_4_TILTED_WRECK',
-  'TILTED_WRECK', 'WRECK', 'PRZECHYLONY_WRAK', 'WRAK',
-  'ARENA_6', 'ARENA-6', '6', 'ARENA_6_CANYON_DAM', 'CANYON_DAM',
-  'ZAPORA_KANIONU', 'ZAPORA', 'KANION',
+  'ARENA_4', 'ARENA-4', '4', 'ARENA_4_ORBITAL_BELT', 'ORBITAL_BELT', 'PAS_ORBITALNY',
+  'ARENA_4_CANYON_DAM', 'ARENA_4_TILTED_WRECK', 'TILTED_WRECK', 'WRECK', 'PRZECHYLONY_WRAK', 'WRAK',
+  'ARENA_6', 'ARENA-6', '6', 'ARENA_6_CANYON_DAM', 'CANYON_DAM', 'ZAPORA_KANIONU', 'ZAPORA', 'KANION',
   'SEKTOR_04', 'SECTOR_04', 'SEKTOR_06', 'SECTOR_06'
 ]);
 
@@ -265,31 +265,28 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
   }
 
   if (key === 'ARENA_4') {
+    const a4 = (typeof window !== 'undefined' && window.getActiveArena?.()?.id === 'arena-4') ? window.getActiveArena() : ARENA_4_CONFIG;
+    const minX4 = a4?.bounds?.minX ?? 0, maxX4 = a4?.bounds?.maxX ?? a4?.width ?? ARENA_4_CONFIG.width;
+    const minY4 = a4?.bounds?.minY ?? 0, maxY4 = a4?.bounds?.maxY ?? a4?.height ?? ARENA_4_CONFIG.height;
     return {
-      key: 'ARENA_4',
-      minX: 0,
-      maxX: 3800,
-      width: 3800,
-      minY: 0,
-      maxY: 1700,
-      height: 1700,
-      baseFloorY: 990,
+      key: 'ARENA_4', minX: minX4, maxX: maxX4, width: maxX4 - minX4, minY: minY4, maxY: maxY4, height: maxY4 - minY4,
+      baseFloorY: a4?.mainDeckY ?? ARENA_4_CONFIG.mainDeckY ?? 1986,
       isVerticalTower: false,
-      hardBottomY: 1700,
+      hardBottomY: maxY4,
       lockTopZero: true,
-      minZoomHeightLimit: 1700,
+      minZoomHeightLimit: maxY4 - minY4,
       elevAnchorDeltaPC: 0.22,
       elevAnchorDeltaMobile: 0.24,
       safeMarginTopRatio: 0.20,
       safeMarginBottomRatio: 0.18,
       safeMarginBottomMin: 75,
-      getMinCamY: () => 0,
-      getMaxCamY: (viewHeight) => Math.max(0, 1700 - viewHeight),
+      getMinCamY: () => minY4,
+      getMaxCamY: (viewHeight) => Math.max(minY4, maxY4 - viewHeight),
       getMenuTarget: (isMobile) => ({
-        centerX: 1900,
-        targetBottomY: isMobile ? 1660 : 1640,
-        targetWorldHeight: isMobile ? 1280 : 1340,
-        targetWorldWidth: isMobile ? 2250 : 2400
+        centerX: (minX4 + maxX4) * 0.5,
+        targetBottomY: isMobile ? Math.round(maxY4 * 0.72) : Math.round(maxY4 * 0.70),
+        targetWorldHeight: isMobile ? 1560 : 1680,
+        targetWorldWidth: isMobile ? 2800 : 3000
       })
     };
   }
@@ -469,6 +466,7 @@ export function getCameraGroundY() {
 
 export function setCameraArenaId(id) {
   if (id) {
+    if (_cameraArenaId !== id) clearCameraOverride();
     _cameraArenaId = id;
     camera.activeArenaId = id;
   }
@@ -987,6 +985,7 @@ export function updateCamera(player, ball, options = {}) {
     camera.targetZoom = Math.max(minZoom, desiredZoom);
   }
   const _camOv = getCameraOverride();
+  if (_camOv && _camOv.active && player && player.isDead) clearCameraOverride();
   if (_camOv && _camOv.active) camera.targetZoom = Math.max(minZoom, camera.targetZoom * (_camOv.zoomMult || 0.78));
 
   if (!camera._initialized) {
@@ -1345,7 +1344,8 @@ export function getArenaVisualBounds(arenaId = getCameraArenaId()) {
     return { key: 'ARENA_3', left: 0, right: 4400, top: 0, bottom: 1400 };
   }
   if (key === 'ARENA_4') {
-    return { key: 'ARENA_4', left: 0, right: 3800, top: 0, bottom: 1700 };
+    const a4 = (typeof window !== 'undefined' && window.getActiveArena?.()?.id === 'arena-4') ? window.getActiveArena() : ARENA_4_CONFIG;
+    return { key: 'ARENA_4', left: a4?.bounds?.minX ?? 0, right: a4?.bounds?.maxX ?? a4?.width ?? ARENA_4_CONFIG.width, top: a4?.bounds?.minY ?? 0, bottom: a4?.bounds?.maxY ?? a4?.height ?? ARENA_4_CONFIG.height };
   }
   if (key === 'ARENA_1') {
     return { key: 'ARENA_1', left: 0, right: 4000, top: 0, bottom: 4000 };
@@ -1416,7 +1416,7 @@ export function computeArenaOverscrollState(
  * Na desktopie bez overscrollu zwraca natychmiast bez żadnego wpływu na obraz.
  */
 export function drawArenaOverscrollMaskAndFrame(ctx, cam = camera, arenaId = getCameraArenaId()) {
-  if (!ctx) return;
+  if (!ctx || normalizeCameraArenaKey(arenaId) === 'ARENA_4') return;
   const state = computeArenaOverscrollState(cam, arenaId);
   if (!state.hasAnyOverscroll) return;
 

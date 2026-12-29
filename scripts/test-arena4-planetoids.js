@@ -142,7 +142,18 @@ const {
 } = await import('../js/killstreaks/index.js');
 const { isOrbitalControlActive } = await import('../js/killstreaks/arenaSpecialBridge.js');
 const { processOrbitalControlFrame } = await import('../js/input/orbitalControlAdapter.js');
-const { getCameraOverride } = await import('../js/cameraOverride.js');
+const { getCameraOverride, setCameraOverride, clearCameraOverride } = await import('../js/cameraOverride.js');
+const {
+  camera,
+  updateCamera,
+  clampCamera,
+  setCameraArenaId,
+  setCameraCanvas,
+  updateCanvasDimensionsCache,
+  getArenaCameraProfile,
+  getArenaVisualBounds,
+  drawArenaOverscrollMaskAndFrame
+} = await import('../js/camera.js');
 const {
   buildArenaNavGraph,
   findNearestNavNode,
@@ -867,6 +878,141 @@ test('9. Drifting asteroids physics: solid CW polygons, planetoid outer-envelope
     `Asteroid speed ${finalSpd.toFixed(1)} must be finite and <= ${DRIFTING_ASTEROID_MAX_SPEED}`);
   assert.ok(Number.isFinite(lightRock.angularVel) && Math.abs(lightRock.angularVel) <= DRIFTING_ASTEROID_MAX_ANGULAR_SPEED + 0.01,
     `Asteroid angularVel ${lightRock.angularVel.toFixed(2)} must be finite and <= ${DRIFTING_ASTEROID_MAX_ANGULAR_SPEED}`);
+});
+
+// 10. Regresja kamery 6600x3600 (P-01, P-02, P-03) oraz pelne pokrycie tla bez czarnej linii odciecia
+test('10. Camera tracks player across full 6600x3600 map (P-01, P-02, P-03) without stale clamp or black horizontal cutoff', () => {
+  switchArena('ARENA_4', player);
+  resetArena4();
+  clearCameraOverride();
+  globalThis.GAME_STATE = { current: 'PLAYING', previous: 'MENU' };
+  globalThis.gameState = 'PLAYING';
+  globalThis.isMenuShowcase = false;
+  globalThis._cameraFocusTarget = null;
+
+  // A. Profil i granice wizualne ARENA_4 musza odzwierciedlac 6600x3600 (0 hardkodowanych 3800/1700)
+  for (const alias of ['ARENA_4', 'arena-4', 'ARENA_4_ORBITAL_BELT', 'PAS_ORBITALNY']) {
+    const prof = getArenaCameraProfile(alias);
+    assert.equal(prof.width, ARENA_4_WORLD_W, `${alias} profile width must be ${ARENA_4_WORLD_W}`);
+    assert.equal(prof.height, ARENA_4_WORLD_H, `${alias} profile height must be ${ARENA_4_WORLD_H}`);
+    assert.equal(prof.maxX, ARENA_4_WORLD_W);
+    assert.equal(prof.maxY, ARENA_4_WORLD_H);
+    const vb = getArenaVisualBounds(alias);
+    assert.equal(vb.right, ARENA_4_WORLD_W);
+    assert.equal(vb.bottom, ARENA_4_WORLD_H);
+  }
+
+  // B. Realna aktualizacja kamery na desktopie (1280x720) oraz telefonie (844x390 touch)
+  const testViewports = [
+    { label: 'desktop-1280x720', w: 1280, h: 720, touch: false },
+    { label: 'mobile-844x390', w: 844, h: 390, touch: true }
+  ];
+  const waypoints = [
+    { id: 'P-01 ODLAMEK', x: 2420, y: 1105 },
+    { id: 'P-02 KOPALNIA', x: 2140, y: 2260 },
+    { id: 'P-03 BASTION', x: 4300, y: 1700 }
+  ];
+
+  for (const vp of testViewports) {
+    globalThis.innerWidth = vp.w;
+    globalThis.innerHeight = vp.h;
+    globalThis.isTouchDevice = vp.touch;
+    globalThis.location.search = vp.touch ? '?mobile=1' : '';
+    setCameraCanvas({ clientWidth: vp.w, clientHeight: vp.h, width: vp.w, height: vp.h });
+    updateCanvasDimensionsCache();
+    setCameraArenaId('ARENA_4');
+    camera._initialized = false;
+
+    const settled = {};
+    for (const wp of waypoints) {
+      player.isDead = false;
+      player.w = 24;
+      player.h = 70;
+      player.x = wp.x - 12;
+      player.y = wp.y - 35;
+      player.vx = 0;
+      player.vy = 0;
+      for (let f = 0; f < 100; f++) {
+        updateCamera(player, null, { disableAimLead: true });
+      }
+      clampCamera(camera);
+      assert.ok(wp.x >= camera.x && wp.x <= camera.x + camera.viewWidth,
+        `[${vp.label}] ${wp.id} x=${wp.x} outside camera X [${camera.x.toFixed(1)}, ${(camera.x + camera.viewWidth).toFixed(1)}]`);
+      assert.ok(wp.y >= camera.y && wp.y <= camera.y + camera.viewHeight,
+        `[${vp.label}] ${wp.id} y=${wp.y} outside camera Y [${camera.y.toFixed(1)}, ${(camera.y + camera.viewHeight).toFixed(1)}]`);
+      settled[wp.id] = { x: camera.x, y: camera.y, vw: camera.viewWidth, vh: camera.viewHeight };
+    }
+
+    // Kamera MUSI realnie przesunac sie w dol na P-02 (nie ucieta na 1700/2250) i w prawo na P-03 (nie ucieta na 3800)
+    assert.ok(settled['P-02 KOPALNIA'].y > settled['P-01 ODLAMEK'].y + 600,
+      `[${vp.label}] Camera failed to pan down to P-02 (P-01 y=${settled['P-01 ODLAMEK'].y.toFixed(1)}, P-02 y=${settled['P-02 KOPALNIA'].y.toFixed(1)})`);
+    assert.ok(settled['P-02 KOPALNIA'].y + settled['P-02 KOPALNIA'].vh > 2350,
+      `[${vp.label}] Camera bottom clamped below P-02 (${(settled['P-02 KOPALNIA'].y + settled['P-02 KOPALNIA'].vh).toFixed(1)})`);
+    assert.ok(settled['P-03 BASTION'].x > settled['P-01 ODLAMEK'].x + 1200,
+      `[${vp.label}] Camera failed to pan right to P-03 (P-01 x=${settled['P-01 ODLAMEK'].x.toFixed(1)}, P-03 x=${settled['P-03 BASTION'].x.toFixed(1)})`);
+    assert.ok(settled['P-03 BASTION'].x + settled['P-03 BASTION'].vw > 4400,
+      `[${vp.label}] Camera right clamped below P-03 (${(settled['P-03 BASTION'].x + settled['P-03 BASTION'].vw).toFixed(1)})`);
+  }
+
+  // C. Zawieszone cameraOverride MUSI sie wyczyscic przy zgonie gracza i nie blokowac sledzenia
+  setCameraOverride(true, 2420, 1105, 0.50, true);
+  player.isDead = true;
+  updateCamera(player, null, { disableAimLead: true });
+  assert.equal(getCameraOverride().active, false, 'Dead player must clear stale cameraOverride');
+  player.isDead = false;
+
+  // D. Brak czarnego poziomego odciecia tla przy y=2260, y=3200 i szerokim zoomie (0.28)
+  const bgCheckCams = [
+    { label: 'P-02-y2260', x: 1300, y: 1850, zoom: 0.46, viewWidth: 844 / 0.46, viewHeight: 390 / 0.46 },
+    { label: 'bottom-y3200-overscroll', x: 1500, y: 2950, zoom: 0.46, viewWidth: 844 / 0.46, viewHeight: 390 / 0.46 },
+    { label: 'orbital-zoom-out', x: 1200, y: 1600, zoom: 0.28, viewWidth: 844 / 0.28, viewHeight: 390 / 0.28 }
+  ];
+
+  for (const c of bgCheckCams) {
+    const bgRects = [];
+    const maskRects = [];
+    const maskStrokes = [];
+    const spyCtx = {
+      canvas: { width: 844, height: 390, clientWidth: 844, clientHeight: 390 },
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      font: '10px monospace',
+      textAlign: 'left',
+      textBaseline: 'top',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      shadowBlur: 0,
+      _phase: 'bg',
+      save() {}, restore() {}, translate() {}, rotate() {}, scale() {},
+      setLineDash() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
+      fill() {},
+      stroke() { if (this._phase === 'mask') maskStrokes.push(this.strokeStyle); },
+      fillRect(x, y, w, h) {
+        if (this._phase === 'bg') bgRects.push({ x, y, w, h, fillStyle: this.fillStyle });
+        else maskRects.push({ x, y, w, h, fillStyle: this.fillStyle });
+      },
+      strokeRect() {}, fillText() {}
+    };
+
+    drawArena4Background(spyCtx, c);
+    assert.ok(bgRects.length > 0, `[${c.label}] Background must draw cosmos fillRect`);
+    const firstFill = bgRects[0];
+    assert.equal(firstFill.fillStyle, '#050912', `[${c.label}] First background fill must be deep space #050912`);
+    assert.ok(firstFill.x <= 0 && firstFill.y <= 0 && firstFill.w >= 844 && firstFill.h >= 390,
+      `[${c.label}] Space background must cover full viewport [0,0,844,390], got [${firstFill.x},${firstFill.y},${firstFill.w},${firstFill.h}]`);
+
+    spyCtx._phase = 'mask';
+    drawArenaOverscrollMaskAndFrame(spyCtx, c, 'ARENA_4');
+    assert.equal(maskRects.length, 0, `[${c.label}] ARENA_4 must NOT draw black overscroll mask over cosmos`);
+    assert.equal(maskStrokes.length, 0, `[${c.label}] ARENA_4 must NOT draw horizontal overscroll cutoff line`);
+  }
+
+  // Przywroc domyslne wymiary srodowiska testowego
+  globalThis.innerWidth = 1280;
+  globalThis.innerHeight = 720;
+  globalThis.isTouchDevice = false;
+  globalThis.location.search = '';
 });
 
 console.log(`\nALL ARENA 4 ORBITAL BELT PLANETOIDS TESTS PASSED (${passed}/${passed}).`);
