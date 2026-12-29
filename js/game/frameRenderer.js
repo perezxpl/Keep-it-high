@@ -146,7 +146,7 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
     const isArena1Active = (activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
     const effectiveDrawGroundY = isArena5Active
       ? ((typeof window !== 'undefined' && typeof window.arena5State?.currentFloorY === 'number') ? window.arena5State.currentFloorY : 1200)
-      : (isArena1Active ? 3960 : (isArena4Active ? 3520 : (isArena2Active ? 1600 : (isArena3Active ? 1200 : GROUND_Y))));
+      : (isArena1Active ? 3960 : (isArena4Active ? 4320 : (isArena2Active ? 1600 : (isArena3Active ? 1200 : GROUND_Y))));
 
     beginSection('fx_obstacles');
     if (!isArena1Active && !isArena2Active && !isArena3Active && !isArena4Active && !isArena5Active) {

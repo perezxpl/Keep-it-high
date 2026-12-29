@@ -254,7 +254,7 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
 
   // W Arenie 4 (Pas Orbitalny) otchlan prozni (y >= abyssDeathY) pochlania pociski
   if (isA4) {
-    const a4AbyssY = curArenaObj?.abyssDeathY ?? 3520;
+    const a4AbyssY = curArenaObj?.abyssDeathY ?? 4320;
     if (y2 >= a4AbyssY) {
       if (y1 < a4AbyssY) {
         const dy = y2 - y1;

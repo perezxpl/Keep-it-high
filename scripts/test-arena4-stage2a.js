@@ -138,8 +138,8 @@ function sampleTopSurfaceAtX(plat, x) {
   return null;
 }
 
-// 1. Terminale bojowe tuz za zamkami dzial, w przeswicie kanalu i chronione lita sciana od frontu
-test('1. All 3 terminals sit directly behind gun breeches (~90-185 px along -dir), inside clear chambers, and reject wall-through activation', () => {
+// 1. Terminale bojowe fizycznie na plecach zamkow dzial (55..95 px), w czystych izbach i chronione cienka grodzia kazamaty
+test('1. All 3 terminals sit directly behind gun breeches (55..95 px along -dir), inside clear chambers, and reject wall-through activation', () => {
   switchArena('ARENA_4', player);
   resetArena4();
 
@@ -150,7 +150,7 @@ test('1. All 3 terminals sit directly behind gun breeches (~90-185 px along -dir
     const tDef = def.turret;
     const term = def.terminal;
 
-    // A. Dystans wzdluz wektora wstecznego -dir(baseAngle) od gniazda lufy
+    // A. Dystans wzdluz wektora wstecznego -dir(baseAngle) od gniazda lufy ciasno w 55..95 px
     const dirX = Math.cos(tDef.baseAngle);
     const dirY = Math.sin(tDef.baseAngle);
     const backX = -dirX;
@@ -163,12 +163,12 @@ test('1. All 3 terminals sit directly behind gun breeches (~90-185 px along -dir
     const dist = Math.hypot(dx, dy);
     const backProj = dx * backX + dy * backY;
 
-    assert.ok(dist >= 90 && dist <= 185,
-      `${ps.id} terminal dist from turret (${dist.toFixed(1)} px) must be in [90..185]`);
-    assert.ok(backProj >= 90 && backProj <= 185,
-      `${ps.id} terminal projection along -dir(baseAngle) (${backProj.toFixed(1)} px) must be in [90..185]`);
-    assert.ok(backProj / dist > 0.85,
-      `${ps.id} terminal must align behind breech along -dir (cos=${(backProj / dist).toFixed(2)})`);
+    assert.ok(dist >= 55 && dist <= 95,
+      `${ps.id} terminal dist from turret (${dist.toFixed(1)} px) must be in [55..95]`);
+    assert.ok(backProj >= 55 && backProj <= 95,
+      `${ps.id} terminal projection along -dir(baseAngle) (${backProj.toFixed(1)} px) must be in [55..95]`);
+    assert.ok(backProj / dist > 0.90,
+      `${ps.id} terminal must align tightly behind breech along -dir (cos=${(backProj / dist).toFixed(2)})`);
 
     // B. Terminal stoi pewnie na wewnetrznej podlodze kanalu, w czystym przeswicie
     let nearestFloor = Infinity;
@@ -258,47 +258,64 @@ test('1. All 3 terminals sit directly behind gun breeches (~90-185 px along -dir
   }
 });
 
-// 2. Brak skrzyzowan i rozlacznosc stref w P-01, P-02 oraz P-03 + niski strop < 136 px w P-02
-test('2. Disjoint non-intersecting tunnel architecture: P-02 two isolated levels + low ceiling <136px; P-03 isolated west bunker & east grotto', () => {
+// 2. Powiekszone rozmiary (r=680/900/1120) i rozlaczna wielokorytarzowosc (P-01 >=2, P-02 >=3 + niski strop <136px, P-03 >=4 bez +)
+test('2. Enlarged planetoids & disjoint multi-corridor architecture: P-01 (>=2), P-02 (>=3 + low ceiling <136px), P-03 (>=4, zero + crossroad)', () => {
   resetArena4();
 
-  // A. P-02 KOPALNIA: ciagla lita przegroda miedzy gornym chodnikiem a dolna sztolnia (ZERO pionowego szybu)
-  const mine = getPlanetoidStateById('KOPALNIA');
-  const midDivider = mine.platforms.find((p) => p.id === 'a4_p2_mid_divider');
-  assert.ok(midDivider && midDivider.isClosedPolygon, 'KOPALNIA must have solid a4_p2_mid_divider separating levels');
-  assert.equal(mine.def.cavePolygons.length, 2, 'KOPALNIA must have 2 completely separate cave polygons');
-
-  // Na calej szerokosci wnetrza od localX = -540 do +560 przy localY = -60 musi byc lita skala przegrody!
-  for (let lx = -540; lx <= 560; lx += 40) {
-    const wx = mine.cx + lx;
-    const wy = mine.cy - 60;
-    assert.equal(pointInPolygon(wx, wy, midDivider.polygon), true,
-      `KOPALNIA solid divider broken at local (${lx}, -60) - vertical shaft forbidden`);
+  // A. P-01 ODLAMEK (r = 680): >= 2 rozlaczne korytarze oddzielone lita przegroda skalna (>= 120 px)
+  const shard = getPlanetoidStateById('ODLAMEK');
+  assert.equal(shard.radius, 680, 'ODLAMEK radius must be 680');
+  assert.ok(shard.def.cavePolygons.length >= 2, `ODLAMEK must have >= 2 disjoint corridors (got ${shard.def.cavePolygons.length})`);
+  const shardDivider = shard.platforms.find((p) => p.id === 'a4_p1_mid_divider');
+  assert.ok(shardDivider && shardDivider.isClosedPolygon, 'ODLAMEK must have solid a4_p1_mid_divider separating upper & lower corridors');
+  for (let lx = -480; lx <= 440; lx += 60) {
+    assert.equal(pointInPolygon(shard.cx + lx, shard.cy + 10, shardDivider.polygon), true,
+      `ODLAMEK solid divider broken at local (${lx}, 10) - corridor crossing forbidden`);
   }
 
-  // Niski skosny strop w dolnej sztolni P-02 (< 136 px i >= 105 px) dla splaszczania ognia
-  const lowClearance = measureCeilingClearance(mine.cx + 265, mine.cy + 212, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  // B. P-02 KOPALNIA (r = 900): >= 3 rozlaczne poziomy oddzielone 2 litymi przegrodami (ZERO pionowych szybow) + niski strop <136 px
+  const mine = getPlanetoidStateById('KOPALNIA');
+  assert.equal(mine.radius, 900, 'KOPALNIA radius must be 900');
+  assert.ok(mine.def.cavePolygons.length >= 3, `KOPALNIA must have >= 3 disjoint levels (got ${mine.def.cavePolygons.length})`);
+  const upperDiv = mine.platforms.find((p) => p.id === 'a4_p2_upper_divider');
+  const lowerDiv = mine.platforms.find((p) => p.id === 'a4_p2_lower_divider');
+  assert.ok(upperDiv && upperDiv.isClosedPolygon, 'KOPALNIA must have solid a4_p2_upper_divider (L1/L2)');
+  assert.ok(lowerDiv && lowerDiv.isClosedPolygon, 'KOPALNIA must have solid a4_p2_lower_divider (L2/L3)');
+
+  for (let lx = -520; lx <= 520; lx += 65) {
+    assert.equal(pointInPolygon(mine.cx + lx, mine.cy - 210, upperDiv.polygon), true,
+      `KOPALNIA upper divider broken at local (${lx}, -210) - vertical shaft forbidden`);
+  }
+  for (let lx = -600; lx <= 600; lx += 60) {
+    assert.equal(pointInPolygon(mine.cx + lx, mine.cy + 105, lowerDiv.polygon), true,
+      `KOPALNIA lower divider broken at local (${lx}, 105) - vertical shaft forbidden`);
+  }
+
+  const lowClearance = measureCeilingClearance(mine.cx + 320, mine.cy + 365, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(lowClearance < 136 && lowClearance >= 105,
-    `KOPALNIA lower tunnel low ceiling clearance expected in [105..135], got ${lowClearance.toFixed(1)}`);
+    `KOPALNIA Level 3 low ceiling clearance expected in [105..135], got ${lowClearance.toFixed(1)}`);
 
-  // B. P-03 BASTION: gruby lity rdzen oddzielajacy zachodni bunkier railguna od wschodniej groty lukowej
+  // C. P-03 BASTION (r = 1120): >= 4 rozlaczne strefy oddzielone litym rdzeniem centralnym i przegroda wschodnia (ZERO skrzyzowania +)
   const bastion = getPlanetoidStateById('BASTION');
+  assert.equal(bastion.radius, 1120, 'BASTION radius must be 1120');
+  assert.ok(bastion.def.cavePolygons.length >= 4, `BASTION must have >= 4 disjoint zones (got ${bastion.def.cavePolygons.length})`);
   const centralCore = bastion.platforms.find((p) => p.id === 'a4_p3_central_core');
+  const eastDiv = bastion.platforms.find((p) => p.id === 'a4_p3_east_divider');
   assert.ok(centralCore && centralCore.isClosedPolygon, 'BASTION must have solid a4_p3_central_core');
-  assert.equal(bastion.def.cavePolygons.length, 2, 'BASTION must have 2 completely separate cave zones');
+  assert.ok(eastDiv && eastDiv.isClosedPolygon, 'BASTION must have solid a4_p3_east_divider separating catacombs from CTF grotto');
 
-  // W pasie centralnego rdzenia (localX = -220..0, localY = -360..+360) musi byc lita skala (koniec ze skrzyzowaniem +!)
-  for (let ly = -340; ly <= 340; ly += 60) {
-    for (let lx = -240; lx <= -40; lx += 100) {
+  // Lity rdzen centralny w calym pasie X = -420..+80, Y = -280..+460 (brak skrzyzowania +!)
+  for (let ly = -280; ly <= 440; ly += 80) {
+    for (let lx = -420; lx <= 80; lx += 125) {
       assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, centralCore.polygon), true,
         `BASTION solid central core pierced at local (${lx}, ${ly}) - central crossroad forbidden`);
     }
   }
-
-  // C. P-01 ODLAMEK: pojedynczy niekrzyzujacy sie S-kanal (1 wielokat jaskini, 3 wielokaty skalne)
-  const shard = getPlanetoidStateById('ODLAMEK');
-  assert.equal(shard.def.cavePolygons.length, 1, 'ODLAMEK must have single non-intersecting S-channel');
-  assert.equal(shard.platforms.filter((p) => p.isClosedPolygon).length, 3, 'ODLAMEK expected 3 rock polygons');
+  // Lita przegroda miedzy srodkowo-wschodnimi katakumbami a dolna grota CTF (X = 240..840, Y = 100)
+  for (let lx = 240; lx <= 840; lx += 75) {
+    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + 100, eastDiv.polygon), true,
+      `BASTION east divider broken at local (${lx}, 100) - catacomb/grotto crossing forbidden`);
+  }
 });
 
 // 3. Fizyczny odrzut luf (recoil) + audyt turretRenderer.js (0 NaN, 0 shadowBlur>0, 0 gradientow, 0 ctx.filter)
@@ -521,6 +538,80 @@ test('4. 2.5D belt integration: opaque faceted rocks (no blue bubbles), graded p
   drawArena4Background(colorSpyCtx, { x: 2400, y: 1400, zoom: 0.55 });
   assert.equal(rockStrokes.has('#6c96c2'), false, 'Legacy hollow blue bubble outline #6c96c2 must be gone');
   assert.equal(rockStrokes.has('#4c6f96'), false, 'Legacy hollow blue bubble outline #4c6f96 must be gone');
+});
+
+// 5. Wolniejsze, ciezsze naprowadzanie luf dzial (P-01 > P-02 > P-03, wszystkie <= 1.25 rad/s, P-03 <= 0.72 rad/s, 0 NaN)
+test('5. Heavy, slower turret barrel traverse with inertia (P-01 > P-02 > P-03, all <= 1.25 rad/s, P-03 <= 0.72 rad/s, no snap, 0 NaN)', () => {
+  function measureTurretSlew(planetoidId) {
+    resetArena4();
+    const ps = getPlanetoidStateById(planetoidId);
+    const tDef = ps.def.turret;
+    const op = {
+      name: `SLEW_${planetoidId}`,
+      team: 'CYAN',
+      isDead: false,
+      hp: 100,
+      w: 24,
+      h: 70,
+      x: ps.terminalX - 12,
+      y: ps.terminalY - 70
+    };
+    assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId }), true);
+    assert.equal(ps.turretRelAngle, 0);
+
+    // Skokowa zmiana celu drazka o +0.48 rad wzgledem osi baseAngle
+    const stepTargetRel = Math.min(0.48, tDef.maxArcRad * 0.88);
+    const aimWorldAngle = tDef.baseAngle + stepTargetRel;
+    const vx = Math.cos(aimWorldAngle);
+    const vy = Math.sin(aimWorldAngle);
+    const dt = 1 / 60;
+
+    // Klatka 1: lufa NIE moze natychmiast przeskoczyc do celu!
+    feedOrbitalInput(0, 'VECTOR', vx, vy, false);
+    updateArena4(dt, [op]);
+    const frame1Rel = ps.turretRelAngle;
+    assert.ok(Number.isFinite(frame1Rel) && frame1Rel > 0 && frame1Rel < stepTargetRel * 0.15,
+      `${planetoidId} barrel must ramp gradually on frame 1 instead of snapping (frame1=${frame1Rel.toFixed(4)}, target=${stepTargetRel.toFixed(4)})`);
+
+    let peakRadPerSec = frame1Rel / dt;
+    let prevRel = frame1Rel;
+    let framesToArrive = -1;
+
+    for (let f = 2; f <= 120; f++) {
+      const fireNow = (f === 20 || f === 35);
+      feedOrbitalInput(0, 'VECTOR', vx, vy, fireNow);
+      updateArena4(dt, [op]);
+      assert.ok(Number.isFinite(ps.turretRelAngle) && Number.isFinite(ps.turretRelVel) && Number.isFinite(ps.turretWorldAngle),
+        `${planetoidId} turret traverse produced NaN on frame ${f}`);
+      assert.ok(Number.isFinite(ps.recoilL) && Number.isFinite(ps.recoilR) && Number.isFinite(ps.mortarRecoil) && Number.isFinite(ps.railRecoil),
+        `${planetoidId} turret recoil produced NaN on frame ${f}`);
+
+      const stepVel = Math.abs(ps.turretRelAngle - prevRel) / dt;
+      if (stepVel > peakRadPerSec) peakRadPerSec = stepVel;
+      assert.ok(ps.turretRelAngle <= stepTargetRel + 0.002,
+        `${planetoidId} barrel overshot target (${ps.turretRelAngle.toFixed(4)} > ${stepTargetRel.toFixed(4)})`);
+      if (framesToArrive < 0 && Math.abs(ps.turretRelAngle - stepTargetRel) < 0.015) {
+        framesToArrive = f;
+      }
+      prevRel = ps.turretRelAngle;
+    }
+
+    assert.ok(framesToArrive >= 20, `${planetoidId} arrived too fast (${framesToArrive} frames) - expected weighty mechanical traverse`);
+    assert.ok(Math.abs(ps.turretRelAngle - stepTargetRel) < 0.01,
+      `${planetoidId} must settle cleanly on target (${ps.turretRelAngle.toFixed(4)} vs ${stepTargetRel.toFixed(4)})`);
+    deactivateOrbitalTurret('slew_test_done');
+    return { peakRadPerSec, framesToArrive, configured: tDef.turretSlewSpeed };
+  }
+
+  const p1 = measureTurretSlew('ODLAMEK');
+  const p2 = measureTurretSlew('KOPALNIA');
+  const p3 = measureTurretSlew('BASTION');
+
+  assert.ok(p1.peakRadPerSec <= 1.25, `P-01 peak slew ${p1.peakRadPerSec.toFixed(3)} rad/s must be <= 1.25`);
+  assert.ok(p2.peakRadPerSec <= 1.25, `P-02 peak slew ${p2.peakRadPerSec.toFixed(3)} rad/s must be <= 1.25`);
+  assert.ok(p3.peakRadPerSec <= 0.72, `P-03 Railgun peak slew ${p3.peakRadPerSec.toFixed(3)} rad/s must be <= 0.72`);
+  assert.ok(p1.peakRadPerSec > p2.peakRadPerSec && p2.peakRadPerSec > p3.peakRadPerSec,
+    `Expected strict weight hierarchy P-01 (${p1.peakRadPerSec.toFixed(3)}) > P-02 (${p2.peakRadPerSec.toFixed(3)}) > P-03 (${p3.peakRadPerSec.toFixed(3)})`);
 });
 
 console.log(`\nALL ARENA 4 STAGE 2A TESTS PASSED (${passed}/${passed}).`);

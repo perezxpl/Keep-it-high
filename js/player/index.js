@@ -1362,7 +1362,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   const wallRight = isArena5
     ? 1600
     : (isArena4
-      ? (dynamicMaxX ?? 6600)
+      ? (dynamicMaxX ?? 7600)
       : (isArena3 ? 4400 : ((isArena2 || isArena1) ? 4000 : (dynamicMaxX ?? ARENA_RIGHT))));
 
   // Pułap / sufit areny:

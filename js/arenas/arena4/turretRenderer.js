@@ -68,67 +68,147 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   const pulse = 0.60 + 0.40 * Math.sin(nowTime * (isCtrl ? 11.5 : 4.8));
   const termColor = isCtrl ? '#facc15' : def.accentColor;
 
-  // 1. Pancerna grodz zamka dziala po wewnetrznej stronie sciany jaskini
+  // 1. Zintegrowany zamek dziala po wewnetrznej stronie grodzi kazamaty (tuz obok terminala)
+  // Orientacja wg baseAngle: +X w strone pancerza/lufy, -X do wnetrza izby bojowej (odrzut w glab!)
   const breech = term.breechAnchor;
   if (breech) {
     const bx = breech.localX;
     const by = breech.localY;
-    const sideSign = bx >= tx ? 1 : -1; // +1 sciana po prawej, -1 sciana po lewej
+    const charge = ps.chargeRatio || 0;
+    const heat = ps.railHeat || 0;
     ctx.save();
     ctx.translate(bx, by);
+    ctx.rotate(tDef.baseAngle);
 
-    // Gniazdo grodzi wtopione w sciane jaskini
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(sideSign > 0 ? -14 : -4, -26, 18, 52);
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(sideSign > 0 ? -14 : -4, -26, 18, 52);
-
-    // Wewnetrzna plyta zamka i zebra chlodzenia zamka
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(sideSign > 0 ? -11 : -1, -18, 12, 36);
+    // Rama grodzi kazamaty wtopiona w sciane skalna
     ctx.fillStyle = '#0f172a';
-    for (let r = -12; r <= 12; r += 8) {
-      ctx.fillRect(sideSign > 0 ? -9 : 1, r - 1.5, 8, 3);
+    ctx.fillRect(-6, -28, 16, 56);
+    ctx.strokeStyle = isCtrl ? termColor : '#64748b';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(-6, -28, 16, 56);
+
+    // Pancerny blok zamkowy wystajacy do wnetrza izby bojowej
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-20, -20, 18, 40);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(-20, -20, 18, 40);
+
+    // Oporopowrotnik / cylinder odrzutu cofajacy sie fizycznie do wnetrza izby przy kazdym strzale!
+    if (tDef.type === 'TWIN_AUTOCANNON') {
+      const recL = (ps.recoilL || 0) * 0.85;
+      const recR = (ps.recoilR || 0) * 0.85;
+      // Dwa rownolegle tloki zamkowe (lewa/prawa lufa)
+      for (let b = 0; b < 2; b++) {
+        const rec = b === 0 ? recL : recR;
+        const py = b === 0 ? -9 : 9;
+        // Prowadnica oporopowrotnika
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-24, py - 4.5, 22, 9);
+        // Ruchomy tlok cofajacy sie wzdluz -X do izby
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(-22 - rec, py - 2.6, 18, 5.2);
+        ctx.fillStyle = rec > 3 ? '#38bdf8' : '#475569';
+        ctx.fillRect(-25 - rec, py - 3.6, 4, 7.2);
+      }
+      // Diody statusu zamka
+      ctx.fillStyle = firePulse > 0.1 ? '#fef08a' : (isCtrl ? '#facc15' : '#38bdf8');
+      ctx.globalAlpha = 0.60 + Math.max(firePulse * 0.40, pulse * 0.30);
+      ctx.fillRect(-16, -18, 7, 3);
+      ctx.fillRect(-16, 15, 7, 3);
+      ctx.globalAlpha = 1;
+    } else if (tDef.type === 'NAPALM_MORTAR') {
+      const rec = (ps.mortarRecoil || 0) * 0.85;
+      // Masywny cylinder hydrauliczny oporopowrotnika i kurek zaplonowy
+      ctx.fillStyle = '#3b2d24';
+      ctx.fillRect(-26, -14, 24, 28);
+      ctx.strokeStyle = '#927962';
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(-26, -14, 24, 28);
+
+      // Ruchomy zamek mozdzierza wsuwajacy sie w glab izby przy odrzucie
+      ctx.fillStyle = '#6b5546';
+      ctx.fillRect(-24 - rec, -9, 20, 18);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-29 - rec, -6, 6, 12);
+      // Zbiornik zaplonowy / dioda cisnienia
+      ctx.fillStyle = (rec > 4 || firePulse > 0.1) ? '#fef08a' : '#f97316';
+      ctx.globalAlpha = 0.65 + Math.max(firePulse * 0.35, pulse * 0.25);
+      ctx.fillRect(-19 - rec, -4, 9, 8);
+      ctx.globalAlpha = 1;
+    } else {
+      // RAILGUN: podwojne szyny zamkowe, centralny amortyzator odrzutu + 4 diody ladowania!
+      const rec = (ps.railRecoil || 0) * 0.85;
+      ctx.fillStyle = '#29354a';
+      ctx.fillRect(-26, -18, 24, 36);
+      // Ruchomy blok zamka elektromagnetycznego
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-22 - rec, -12, 18, 24);
+      ctx.fillStyle = (heat > 0.2 || charge > 0.1) ? '#f0abfc' : '#22d3ee';
+      ctx.fillRect(-25 - rec, -10, 4, 20);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(-18 - rec, -3, 12, 6);
+
+      // 4 segmenty LED ladowania kondensatorow Railguna (widoczne bezposrednio z izby bojowej)
+      for (let seg = 0; seg < 4; seg++) {
+        const thresh = (seg + 1) * 0.24;
+        const lit = charge >= thresh || (firePulse > 0.15);
+        ctx.fillStyle = lit ? '#f0abfc' : (heat > 0.2 ? '#a855f7' : '#334155');
+        ctx.globalAlpha = lit ? 0.95 : 0.55;
+        ctx.fillRect(-18, -16 + seg * 9, 5, 6);
+      }
+      ctx.globalAlpha = 1;
     }
 
-    // Dioda zamka (pulsuje z moca podczas strzalu i przejecia)
-    ctx.fillStyle = firePulse > 0.1 ? '#fef08a' : (isCtrl ? '#facc15' : tDef.color);
-    ctx.globalAlpha = 0.55 + Math.max(firePulse * 0.45, pulse * 0.35);
-    ctx.fillRect(sideSign > 0 ? -12 : 4, -23, 6, 4);
-    ctx.globalAlpha = 1;
+    // Nity grodzi kazamaty
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-4, -24, 2.5, 2.5);
+    ctx.fillRect(-4, 21.5, 2.5, 2.5);
     ctx.restore();
   }
 
-  // 2. Gruby przewod zasilajaco-sterowniczy biegnacy po scianie/podlodze jaskini
+  // 2. Krotkie opancerzone przewody wpiete bezposrednio z korpusu zamka do stojacej obok konsoli
   const waypoints = term.cableWaypoints;
   if (Array.isArray(waypoints) && waypoints.length >= 2) {
-    // Zewnetrzny pancerz kabla
+    // Gorny przewod sterowniczy (bezposrednie wpiecie z zamka do ekranu konsoli)
     ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 6.5;
     ctx.beginPath();
-    ctx.moveTo(waypoints[0][0], waypoints[0][1] - 6);
+    ctx.moveTo(waypoints[0][0], waypoints[0][1] - 28);
     for (let w = 1; w < waypoints.length; w++) {
-      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? 0 : 4));
+      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? 4 : 18));
     }
     ctx.stroke();
 
-    // Wewnetrzna zyla kabla (pulsuje przy przejeciu / strzale)
-    ctx.strokeStyle = firePulse > 0.1 ? '#fef08a' : termColor;
-    ctx.globalAlpha = isCtrl ? (0.68 + pulse * 0.30) : (0.32 + pulse * 0.18);
-    ctx.lineWidth = 2.4;
+    // Dolny przewod zasilajacy po podlodze izby
+    ctx.lineWidth = 6.5;
     ctx.beginPath();
     ctx.moveTo(waypoints[0][0], waypoints[0][1] - 6);
     for (let w = 1; w < waypoints.length; w++) {
-      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? 0 : 4));
+      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? -6 : 4));
+    }
+    ctx.stroke();
+
+    // Wewnetrzna zyla sygnalowa (pulsuje przy przejeciu / strzale / ladowaniu)
+    ctx.strokeStyle = firePulse > 0.1 ? '#fef08a' : termColor;
+    ctx.globalAlpha = isCtrl ? (0.72 + pulse * 0.28) : (0.36 + pulse * 0.18);
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(waypoints[0][0], waypoints[0][1] - 28);
+    for (let w = 1; w < waypoints.length; w++) {
+      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? 4 : 18));
+    }
+    ctx.moveTo(waypoints[0][0], waypoints[0][1] - 6);
+    for (let w = 1; w < waypoints.length; w++) {
+      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? -6 : 4));
     }
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // Opaski mocujace przewod do skaly
+    // Opaski zaciskowe przewodow
     ctx.fillStyle = '#94a3b8';
     for (let w = 1; w < waypoints.length - 1; w++) {
-      ctx.fillRect(waypoints[w][0] - 3, waypoints[w][1] - 8, 6, 7);
+      ctx.fillRect(waypoints[w][0] - 2.5, waypoints[w][1] - 8, 5, 6);
     }
   }
 

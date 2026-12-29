@@ -199,12 +199,12 @@ const ROCK_SHAPES = Object.freeze([
   })
 ]);
 
-// 4 bezpieczne pozycje startowe w wolnych korytarzach miedzy 3 planetoidami
+// 4 bezpieczne pozycje startowe w wolnych korytarzach miedzy 3 powiekszonymi planetoidami (7600x4400)
 const INITIAL_CORRIDOR_SPAWNS = Object.freeze([
-  Object.freeze({ x: 3240, y: 1180 }), // Korytarz P-01 <-> P-03
-  Object.freeze({ x: 3280, y: 2340 }), // Korytarz P-02 <-> P-03 (dol)
-  Object.freeze({ x: 1180, y: 1260 }), // Otwarty kosmos na lewo od P-01/P-02
-  Object.freeze({ x: 4680, y: 680 })   // Otwarty kosmos nad P-03
+  Object.freeze({ x: 3560, y: 1320 }), // Korytarz P-01 <-> P-03
+  Object.freeze({ x: 3580, y: 3120 }), // Korytarz P-02 <-> P-03 (dol)
+  Object.freeze({ x: 1120, y: 1580 }), // Otwarty kosmos na lewo od P-01/P-02
+  Object.freeze({ x: 5260, y: 660 })   // Otwarty kosmos nad P-03
 ]);
 
 function buildPreallocatedAsteroidSlot(idx) {
@@ -483,7 +483,7 @@ function trySpawnOneAsteroidFromEdge() {
   }
   if (!freeSlot) return false;
 
-  // Strefa pojawiania sie z przodu lotu: lewy brzeg (-260..-140) lub dolny-lewy (x: 0..4200, y: worldH+140..260)
+  // Strefa pojawiania sie z przodu lotu: lewy brzeg (-260..-140) lub dolny-lewy (x: 0..4860, y: worldH+140..260)
   for (let attempt = 0; attempt < 10; attempt++) {
     const useLeftEdge = nextRand() < 0.58;
     let sx;
@@ -492,7 +492,7 @@ function trySpawnOneAsteroidFromEdge() {
       sx = -260 + nextRand() * 120; // -260 .. -140
       sy = 720 + nextRand() * (ARENA_4_WORLD_H - 960);
     } else {
-      sx = nextRand() * 4200;
+      sx = nextRand() * Math.round(ARENA_4_WORLD_W * 0.64);
       sy = ARENA_4_WORLD_H + 140 + nextRand() * 120; // worldH+140 .. worldH+260
     }
     if (isSpawnPosClear(sx, sy, freeSlot.radius, freeSlot.index)) {

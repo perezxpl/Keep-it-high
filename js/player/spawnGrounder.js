@@ -750,14 +750,14 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
         cand = { x: base.x + ((idx % 2 === 0 ? -1 : 1) * ((idx + 1) * 28)), y: base.y, facing: (idx % 2 === 0) ? -1 : 1 };
       }
     } else if (arenaKey === 'ARENA_4') {
-      const a4MidX = (activeArena?.bounds?.maxX ?? activeArena?.width ?? 6600) * 0.5;
+      const a4MidX = (activeArena?.bounds?.maxX ?? activeArena?.width ?? 7600) * 0.5;
       if (isFFA && spawns.length > 0) {
         const s = spawns[(idx + 1) % spawns.length] || spawns[0];
         cand = { x: s.x, y: s.y, facing: s.facing !== undefined ? s.facing : (s.x < a4MidX ? 1 : -1) };
       } else {
         const sideSpawns = spawns.filter(s => s && (isCyan ? (s.team === 'CYAN' || s.x < a4MidX) : (s.team === 'ORANGE' || s.x >= a4MidX)));
         const pool = sideSpawns.length > 0 ? sideSpawns : spawns;
-        const s = pool[(idx + 1) % Math.max(1, pool.length)] || { x: isCyan ? 2210 : 4350, y: 795, facing: isCyan ? 1 : -1 };
+        const s = pool[(idx + 1) % Math.max(1, pool.length)] || { x: isCyan ? 2330 : 4780, y: 816, facing: isCyan ? 1 : -1 };
         cand = { x: s.x, y: s.y, facing: isCyan ? 1 : -1 };
       }
     } else if (arenaKey === 'ARENA_3') {

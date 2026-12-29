@@ -372,9 +372,9 @@ export function getMpSpawnPositions(arenaId, cfg = mpMatchConfig, groundY = 800)
     betaBaseX = 3800;
     spawnY = 880;
   } else if (isA4) {
-    alphaBaseX = 2210;
-    betaBaseX = 4350;
-    spawnY = 867 - 72;
+    alphaBaseX = 2330;
+    betaBaseX = 4440;
+    spawnY = 888 - 72;
   } else {
     alphaBaseX = 500;
     betaBaseX = 2600;

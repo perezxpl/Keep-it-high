@@ -289,7 +289,7 @@ initBeltTailBackdrop();
 // Kazda skala ma wspolrzedna glebi t in [0, 1] (0 = przod lewy-dol, 1 = ogon
 // przy punkcie zbiegu prawy-gora), pelne fasetowane cieniowanie w palecie
 // ziemisto-bazaltowo-grafitowej (spojnej z 3 planetoidami i 6 odlamkami) oraz
-// stopniowany paralaks zakotwiczony w srodku mapy 6600x3600 (0.030 -> 0.36).
+// stopniowany paralaks zakotwiczony w srodku mapy 7600x4400 (0.030 -> 0.36).
 // =========================================================================
 export const BELT_DEPTH_ROCK_COUNT = 120;
 export const BELT_INTERMEDIATE_BOULDER_COUNT = 16;
@@ -441,7 +441,7 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
   const origY = nearY + BELT_PERP_Y * (lane * nearHalfW);
 
   const curve = Math.sin(u * Math.PI) * (screenH * BELT_CURVE_AMP_RATIO);
-  // Stopniowany paralaks zakotwiczony w srodku mapy 6600x3600 (0.030 w ogonie -> 0.36 na bliskich skalach)
+  // Stopniowany paralaks zakotwiczony w srodku mapy 7600x4400 (0.030 w ogonie -> 0.36 na bliskich skalach)
   const extraPar = (BELT_ROCK_MAX_PARALLAX - BELT_VP_PARALLAX) * Math.pow(u, BELT_PARALLAX_EXP);
   const extraShiftX = -camRelX * extraPar;
   const extraShiftY = -camRelY * extraPar;
@@ -584,24 +584,27 @@ function respawnWakeSlot(slot, pIdx, staggerLife) {
   let found = false;
 
   const startPlat = (slot + ((nextBgRand() * plats.length) | 0)) % plats.length;
-  for (let attempt = 0; attempt < plats.length && !found; attempt++) {
-    const plat = plats[(startPlat + attempt) % plats.length];
-    if (!plat || !plat.isClosedPolygon || !Array.isArray(plat.polygon)) continue;
-    const poly = plat.polygon;
-    const n = poly.length;
-    const startV = (nextBgRand() * n) | 0;
-    for (let k = 0; k < n; k++) {
-      const v = poly[(startV + k) % n];
-      const rx = v.x - ps.cx;
-      const ry = v.y - ps.cy;
-      const dot = rx * BELT_STREAM_DX + ry * BELT_STREAM_DY;
-      if (dot > ps.radius * 0.14) {
-        const nextV = poly[(startV + k + 1) % n];
-        const frac = nextBgRand();
-        pickX = v.x + (nextV.x - v.x) * frac;
-        pickY = v.y + (nextV.y - v.y) * frac;
-        found = true;
-        break;
+  for (let pass = 0; pass < 2 && !found; pass++) {
+    const dotThresh = pass === 0 ? (ps.radius * 0.58) : (ps.radius * 0.14);
+    for (let attempt = 0; attempt < plats.length && !found; attempt++) {
+      const plat = plats[(startPlat + attempt) % plats.length];
+      if (!plat || !plat.isClosedPolygon || !Array.isArray(plat.polygon)) continue;
+      const poly = plat.polygon;
+      const n = poly.length;
+      const startV = (nextBgRand() * n) | 0;
+      for (let k = 0; k < n; k++) {
+        const v = poly[(startV + k) % n];
+        const rx = v.x - ps.cx;
+        const ry = v.y - ps.cy;
+        const dot = rx * BELT_STREAM_DX + ry * BELT_STREAM_DY;
+        if (dot > dotThresh) {
+          const nextV = poly[(startV + k + 1) % n];
+          const frac = nextBgRand();
+          pickX = v.x + (nextV.x - v.x) * frac;
+          pickY = v.y + (nextV.y - v.y) * frac;
+          found = true;
+          break;
+        }
       }
     }
   }

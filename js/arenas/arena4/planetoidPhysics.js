@@ -57,6 +57,7 @@ function createPlanetoidRuntimeState(def) {
     turretX: def.cx + def.turret.localX,
     turretY: def.cy + def.turret.localY,
     turretRelAngle: 0,
+    turretRelVel: 0,
     turretWorldAngle: def.turret.baseAngle,
     turretRecoil: 0,
     recoilL: 0,
@@ -210,6 +211,7 @@ export function resetAllPlanetoidPhysics() {
     ps.isControlled = false;
     ps.returning = false;
     ps.turretRelAngle = 0;
+    ps.turretRelVel = 0;
     ps.turretRecoil = 0;
     ps.recoilL = 0;
     ps.recoilR = 0;

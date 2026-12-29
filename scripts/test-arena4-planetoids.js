@@ -213,12 +213,12 @@ function test(name, fn) {
   console.log(`[PASS] ${name}`);
 }
 
-// 1. Rozszerzona mapa (6600x3600), 3 planetoidy (r=500/680/860 <= 880), marginesy pelnych okregow obrotu, jaskinie i 0 jump-streams
-test('1. Expanded map (6600x3600), full-rotation margins, 3 organic planetoids (r=500/680/860), low sloped cave ceiling (<136px), ZERO jump-streams', () => {
+// 1. Rozszerzona mapa (7600x4400), 3 powiekszone planetoidy (r=680/900/1120 <= 1150), marginesy pelnych okregow obrotu, jaskinie i 0 jump-streams
+test('1. Expanded map (7600x4400), full-rotation margins, 3 organic planetoids (r=680/900/1120), low sloped cave ceiling (<136px), ZERO jump-streams', () => {
   resetArena4();
-  assert.equal(ARENA_4_WORLD_W, 6600, 'Expected expanded width 6600');
-  assert.equal(ARENA_4_WORLD_H, 3600, 'Expected expanded height 3600');
-  assert.equal(ARENA_4_ABYSS_DEATH_Y, 3520, 'Expected abyssDeathY 3520');
+  assert.equal(ARENA_4_WORLD_W, 7600, 'Expected expanded width 7600');
+  assert.equal(ARENA_4_WORLD_H, 4400, 'Expected expanded height 4400');
+  assert.equal(ARENA_4_ABYSS_DEATH_Y, 4320, 'Expected abyssDeathY 4320');
   assert.equal(ORBITAL_CONTROL_DURATION, 16.0, 'Expected 16s orbital turret control duration');
 
   // Odwrocony wektor lotu (planetoidy leca w lewy dol, ogon i wyprzedzane bryly w prawo-gore)
@@ -238,27 +238,29 @@ test('1. Expanded map (6600x3600), full-rotation margins, 3 organic planetoids (
   const ids = ARENA_4_PLANETOID_DEFS.map((d) => d.id);
   assert.deepEqual(ids, ['ODLAMEK', 'KOPALNIA', 'BASTION']);
 
-  // Promienie 500 / 680 / 860 i twardy sufit <= 880 px pod WebP <= 2048 px
-  assert.equal(ARENA_4_PLANETOID_DEFS[0].radius, 500);
-  assert.equal(ARENA_4_PLANETOID_DEFS[1].radius, 680);
-  assert.equal(ARENA_4_PLANETOID_DEFS[2].radius, 860);
+  // Promienie 680 / 900 / 1120 i sufit <= 1150 px pod WebP 2048x2048 w Etapie 2B
+  assert.equal(ARENA_4_PLANETOID_DEFS[0].radius, 680);
+  assert.equal(ARENA_4_PLANETOID_DEFS[1].radius, 900);
+  assert.equal(ARENA_4_PLANETOID_DEFS[2].radius, 1120);
   for (const def of ARENA_4_PLANETOID_DEFS) {
-    assert.ok(def.radius <= 880, `${def.id} radius ${def.radius} must not exceed 880`);
+    assert.ok(def.radius <= 1150, `${def.id} radius ${def.radius} must not exceed 1150`);
     const topMargin = def.cy - def.radius;
     const bottomMargin = ARENA_4_ABYSS_DEATH_Y - (def.cy + def.radius);
     const leftMargin = def.cx - def.radius;
     const rightMargin = ARENA_4_WORLD_W - (def.cx + def.radius);
-    assert.ok(topMargin >= 500, `${def.id} full-rotation top margin ${topMargin} must be >= 500 px`);
-    assert.ok(bottomMargin >= 500, `${def.id} full-rotation bottom margin to abyss ${bottomMargin} must be >= 500 px`);
-    assert.ok(leftMargin >= 900, `${def.id} full-rotation left margin ${leftMargin} must be >= 900 px`);
-    assert.ok(rightMargin >= 900, `${def.id} full-rotation right margin ${rightMargin} must be >= 900 px`);
+    assert.ok(topMargin >= 550, `${def.id} full-rotation top margin ${topMargin} must be >= 550 px`);
+    assert.ok(bottomMargin >= 550, `${def.id} full-rotation bottom margin to abyss ${bottomMargin} must be >= 550 px`);
+    assert.ok(leftMargin >= 1200, `${def.id} full-rotation left margin ${leftMargin} must be >= 1200 px`);
+    assert.ok(rightMargin >= 1200, `${def.id} full-rotation right margin ${rightMargin} must be >= 1200 px`);
   }
 
-  // Dodatkowe wymogi marginesow szczegolowych: nad P-01 >= 600, pod P-02 >= 550, boki >= 1050
-  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy - ARENA_4_PLANETOID_DEFS[0].radius >= 600, 'P-01 top margin >= 600 px');
+  // Dodatkowe wymogi marginesow szczegolowych: P-01 gora >= 550, P-02 dol >= 550 / lewo >= 1200, P-03 gora/dol >= 900 / prawo >= 1200
+  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy - ARENA_4_PLANETOID_DEFS[0].radius >= 550, 'P-01 top margin >= 550 px');
   assert.ok(ARENA_4_ABYSS_DEATH_Y - (ARENA_4_PLANETOID_DEFS[1].cy + ARENA_4_PLANETOID_DEFS[1].radius) >= 550, 'P-02 bottom margin >= 550 px');
-  assert.ok(ARENA_4_PLANETOID_DEFS[1].cx - ARENA_4_PLANETOID_DEFS[1].radius >= 1050, 'P-02 left open space >= 1050 px');
-  assert.ok(ARENA_4_WORLD_W - (ARENA_4_PLANETOID_DEFS[2].cx + ARENA_4_PLANETOID_DEFS[2].radius) >= 1050, 'P-03 right open space >= 1050 px');
+  assert.ok(ARENA_4_PLANETOID_DEFS[1].cx - ARENA_4_PLANETOID_DEFS[1].radius >= 1200, 'P-02 left open space >= 1200 px');
+  assert.ok(ARENA_4_PLANETOID_DEFS[2].cy - ARENA_4_PLANETOID_DEFS[2].radius >= 900, 'P-03 top margin >= 900 px');
+  assert.ok(ARENA_4_ABYSS_DEATH_Y - (ARENA_4_PLANETOID_DEFS[2].cy + ARENA_4_PLANETOID_DEFS[2].radius) >= 900, 'P-03 bottom margin >= 900 px');
+  assert.ok(ARENA_4_WORLD_W - (ARENA_4_PLANETOID_DEFS[2].cx + ARENA_4_PLANETOID_DEFS[2].radius) >= 1200, 'P-03 right open space >= 1200 px');
 
   // Zadne 2 pelne okregi obrotu planetoid nie nakladaja sie na siebie
   for (let i = 0; i < ARENA_4_PLANETOID_DEFS.length; i++) {
@@ -274,13 +276,13 @@ test('1. Expanded map (6600x3600), full-rotation margins, 3 organic planetoids (
   assert.equal(turretTypes.size, 3, 'Each planetoid must have a distinct turret weapon');
 
   // Uklad trojkata: 2 po lewej pietrowo, 1 najwieksza po prawej
-  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy < ARENA_4_PLANETOID_DEFS[1].cy - 900, 'ODLAMEK stacked well above KOPALNIA');
-  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[0].cx + 1600, 'BASTION on right side');
-  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[1].cx + 1800, 'BASTION right of KOPALNIA');
+  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy < ARENA_4_PLANETOID_DEFS[1].cy - 1200, 'ODLAMEK stacked well above KOPALNIA');
+  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[0].cx + 2000, 'BASTION on right side');
+  assert.ok(ARENA_4_PLANETOID_DEFS[2].cx > ARENA_4_PLANETOID_DEFS[1].cx + 2200, 'BASTION right of KOPALNIA');
 
   // Wszystkie wielokaty: poprawne CW (area2 < 0), walkable krawedz 0, wierzcholki mieszcza sie w promieniu
   const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
-  assert.ok(closedPolys.length >= 11, `Expected >= 11 closed polygons, got ${closedPolys.length}`);
+  assert.ok(closedPolys.length >= 16, `Expected >= 16 closed polygons, got ${closedPolys.length}`);
   for (const p of closedPolys) {
     const def = ARENA_4_PLANETOID_DEFS.find((d) => d.id === p.planetoidId);
     assert.ok(def, `${p.id} must map to a planetoid`);
@@ -299,7 +301,8 @@ test('1. Expanded map (6600x3600), full-rotation margins, 3 organic planetoids (
   const floorYs = new Set(mineFloor.surfacePoints.map((pt) => Math.round(pt.y)));
   assert.ok(floorYs.size >= 4, `KOPALNIA cave floor must be undulating, found only ${floorYs.size} distinct Y levels`);
 
-  const mineClearance = measureCeilingClearance(2405, 2472, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  const mineDef = ARENA_4_PLANETOID_DEFS[1];
+  const mineClearance = measureCeilingClearance(mineDef.cx + 320, mineDef.cy + 365, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 105, `KOPALNIA low sloped cave ceiling clearance expected in [105..135], got ${mineClearance}`);
 });
 
@@ -529,15 +532,15 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
 
   // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI
   const bystander = {
-    x: 2145, y: 1852 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
+    x: 2130, y: 2298 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: false, onGround: true, currentPlatform: topRoof
   };
   const rescuedBot = {
-    x: 2030, y: 1852 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
+    x: 2300, y: 2302 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: true, jetFuel: 20, onGround: true, currentPlatform: topRoof
   };
   const testBarrel = {
-    id: 'test_barrel', x: 1920 - 13, y: 1862 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
+    id: 'test_barrel', x: 1970 - 13, y: 2312 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
     onGround: true, isDead: false, _restValid: true, _restPlat: topRoof
   };
   hazardsState.barrels.length = 0;
@@ -568,7 +571,7 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
 
   assert.equal(topRoof.polygon[0], pt0Ref, 'Polygon vertex object reference must be mutated in-place');
   assert.equal(topRoof._polyBounds, boundsRef, '_polyBounds object reference must be mutated in-place');
-  assert.ok(Math.abs(mine.angle) > 0.30, `Planetoid must visibly rotate with heavy inertia (angle=${mine.angle.toFixed(3)})`);
+  assert.ok(Math.abs(mine.angle) > 0.22, `Planetoid must visibly rotate with heavy inertia (angle=${mine.angle.toFixed(3)})`);
   assert.ok(Number.isFinite(pt0Ref.x) && Number.isFinite(pt0Ref.y));
   assert.ok(Math.hypot(pt0Ref.x - origX0, pt0Ref.y - origY0) > 40, 'Rotated vertex must move significantly');
 
@@ -787,7 +790,7 @@ test('8. Drifting asteroids: overtaking direction (+0.96,-0.28), rigid pool <= 6
       if (!prevActive[i] && driftingAsteroids[i].active) {
         const sp = driftingAsteroids[i];
         const fromLeft = (sp.x >= -270 && sp.x <= -130);
-        const fromBottomLeft = (sp.x >= -10 && sp.x <= 4250 && sp.y >= ARENA_4_WORLD_H + 130 && sp.y <= ARENA_4_WORLD_H + 270);
+        const fromBottomLeft = (sp.x >= -10 && sp.x <= Math.round(ARENA_4_WORLD_W * 0.64) + 50 && sp.y >= ARENA_4_WORLD_H + 130 && sp.y <= ARENA_4_WORLD_H + 270);
         assert.ok(fromLeft || fromBottomLeft, `New asteroid #${i} spawned outside front-of-flight zones at (${sp.x.toFixed(1)}, ${sp.y.toFixed(1)})`);
         sawEdgeSpawn = true;
       }
@@ -906,8 +909,8 @@ test('9. Drifting asteroids physics: solid CW polygons, planetoid outer-envelope
     `Asteroid angularVel ${lightRock.angularVel.toFixed(2)} must be finite and <= ${DRIFTING_ASTEROID_MAX_ANGULAR_SPEED}`);
 });
 
-// 10. Regresja kamery 6600x3600 (P-01, P-02, P-03) oraz pelne pokrycie tla bez czarnej linii odciecia
-test('10. Camera tracks player across full 6600x3600 map (P-01, P-02, P-03) without stale clamp or black horizontal cutoff', () => {
+// 10. Regresja kamery 7600x4400 (P-01, P-02, P-03) oraz pelne pokrycie tla bez czarnej linii odciecia
+test('10. Camera tracks player across full 7600x4400 map (P-01, P-02, P-03) without stale clamp or black horizontal cutoff', () => {
   switchArena('ARENA_4', player);
   resetArena4();
   clearCameraOverride();
@@ -916,7 +919,7 @@ test('10. Camera tracks player across full 6600x3600 map (P-01, P-02, P-03) with
   globalThis.isMenuShowcase = false;
   globalThis._cameraFocusTarget = null;
 
-  // A. Profil i granice wizualne ARENA_4 musza odzwierciedlac 6600x3600 (0 hardkodowanych 3800/1700)
+  // A. Profil i granice wizualne ARENA_4 musza odzwierciedlac 7600x4400 (0 hardkodowanych 3800/1700)
   for (const alias of ['ARENA_4', 'arena-4', 'ARENA_4_ORBITAL_BELT', 'PAS_ORBITALNY']) {
     const prof = getArenaCameraProfile(alias);
     assert.equal(prof.width, ARENA_4_WORLD_W, `${alias} profile width must be ${ARENA_4_WORLD_W}`);
@@ -934,9 +937,9 @@ test('10. Camera tracks player across full 6600x3600 map (P-01, P-02, P-03) with
     { label: 'mobile-844x390', w: 844, h: 390, touch: true }
   ];
   const waypoints = [
-    { id: 'P-01 ODLAMEK', x: 2420, y: 1105 },
-    { id: 'P-02 KOPALNIA', x: 2140, y: 2260 },
-    { id: 'P-03 BASTION', x: 4300, y: 1700 }
+    { id: 'P-01 ODLAMEK', x: 2640, y: 1260 },
+    { id: 'P-02 KOPALNIA', x: 2280, y: 2860 },
+    { id: 'P-03 BASTION', x: 4820, y: 2080 }
   ];
 
   for (const vp of testViewports) {
@@ -969,14 +972,14 @@ test('10. Camera tracks player across full 6600x3600 map (P-01, P-02, P-03) with
       settled[wp.id] = { x: camera.x, y: camera.y, vw: camera.viewWidth, vh: camera.viewHeight };
     }
 
-    // Kamera MUSI realnie przesunac sie w dol na P-02 (nie ucieta na 1700/2250) i w prawo na P-03 (nie ucieta na 3800)
-    assert.ok(settled['P-02 KOPALNIA'].y > settled['P-01 ODLAMEK'].y + 600,
+    // Kamera MUSI realnie przesunac sie w dol na P-02 (nie ucieta na 2250/3600) i w prawo na P-03 (nie ucieta na 3800/6600)
+    assert.ok(settled['P-02 KOPALNIA'].y > settled['P-01 ODLAMEK'].y + 800,
       `[${vp.label}] Camera failed to pan down to P-02 (P-01 y=${settled['P-01 ODLAMEK'].y.toFixed(1)}, P-02 y=${settled['P-02 KOPALNIA'].y.toFixed(1)})`);
-    assert.ok(settled['P-02 KOPALNIA'].y + settled['P-02 KOPALNIA'].vh > 2350,
+    assert.ok(settled['P-02 KOPALNIA'].y + settled['P-02 KOPALNIA'].vh > 3000,
       `[${vp.label}] Camera bottom clamped below P-02 (${(settled['P-02 KOPALNIA'].y + settled['P-02 KOPALNIA'].vh).toFixed(1)})`);
-    assert.ok(settled['P-03 BASTION'].x > settled['P-01 ODLAMEK'].x + 1200,
+    assert.ok(settled['P-03 BASTION'].x > settled['P-01 ODLAMEK'].x + 1500,
       `[${vp.label}] Camera failed to pan right to P-03 (P-01 x=${settled['P-01 ODLAMEK'].x.toFixed(1)}, P-03 x=${settled['P-03 BASTION'].x.toFixed(1)})`);
-    assert.ok(settled['P-03 BASTION'].x + settled['P-03 BASTION'].vw > 4400,
+    assert.ok(settled['P-03 BASTION'].x + settled['P-03 BASTION'].vw > 5000,
       `[${vp.label}] Camera right clamped below P-03 (${(settled['P-03 BASTION'].x + settled['P-03 BASTION'].vw).toFixed(1)})`);
   }
 
@@ -1041,8 +1044,8 @@ test('10. Camera tracks player across full 6600x3600 map (P-01, P-02, P-03) with
   globalThis.location.search = '';
 });
 
-// 11. Regresja niewidzialnej sciany nad P-03 BASTION: swobodny przelot 3400 -> 5600+, realny clamp dopiero przy 6600
-test('11. Unblocked flight across P-03 BASTION (3400 -> 5600+), world clamp only at 6600, full 6600x3600 projectile/bot bounds', () => {
+// 11. Regresja niewidzialnej sciany nad P-03 BASTION: swobodny przelot 3600 -> 6400+, realny clamp dopiero przy 7600
+test('11. Unblocked flight across P-03 BASTION (3600 -> 6400+), world clamp only at 7600, full 7600x4400 projectile/bot bounds', () => {
   switchArena('ARENA_4', player);
   resetArena4();
   clearCameraOverride();
@@ -1054,15 +1057,15 @@ test('11. Unblocked flight across P-03 BASTION (3400 -> 5600+), world clamp only
   // A. Pelne granice horyzontalne botow i brak fantomowej plaskiej podlogi y=1000
   assert.equal(getArenaHorizontalWidth('ARENA_4'), ARENA_4_WORLD_W);
   assert.equal(getArenaHorizontalWidth('ARENA_4_ORBITAL_BELT'), ARENA_4_WORLD_W);
-  assert.equal(isGroundAt(2400), false, 'ARENA_4 must not have flat ground at y=1000');
-  assert.equal(isGroundAt(4300), false, 'ARENA_4 must not have flat ground over BASTION');
+  assert.equal(isGroundAt(2640), false, 'ARENA_4 must not have flat ground at y=1000');
+  assert.equal(isGroundAt(4820), false, 'ARENA_4 must not have flat ground over BASTION');
 
-  // B. Realny przelot gracza (updatePlayer + checkPlayerPlatformLanding) nad grzbietem P-03 BASTION od x=3400 poza x=5600
+  // B. Realny przelot gracza (updatePlayer + checkPlayerPlatformLanding) nad grzbietem P-03 BASTION od x=3600 poza x=6400
   player.isDead = false;
   player.hp = 100;
   player.w = 24;
   player.h = 70;
-  player.x = 3400;
+  player.x = 3600;
   player.y = 500;
   player.vx = 0;
   player.vy = 0;
@@ -1073,10 +1076,10 @@ test('11. Unblocked flight across P-03 BASTION (3400 -> 5600+), world clamp only
   player.jetMax = 144;
 
   const flightKeys = { left: false, right: true, up: false, down: false, shift: false, space: false };
-  const milestones = [3800, 4000, 4300, 4900, 5600];
+  const milestones = [4000, 4800, 5600, 6200, 6400];
   let maxReachedX = player.x;
 
-  for (let f = 0; f < 650; f++) {
+  for (let f = 0; f < 750; f++) {
     // Podtrzymanie wysokosci lotu jetpackiem ponad grzbietem Bastionu i odlamkami (y = 500)
     player.jetFuel = player.jetMax;
     player.isJetpacking = true;
@@ -1087,14 +1090,14 @@ test('11. Unblocked flight across P-03 BASTION (3400 -> 5600+), world clamp only
     updatePlayer(flightKeys, null, ARENA_4_ABYSS_DEATH_Y, null, null, player, []);
     checkPlayerPlatformLanding(player, ARENA_4_ABYSS_DEATH_Y);
     if (player.x > maxReachedX) maxReachedX = player.x;
-    if (maxReachedX >= 5700) break;
+    if (maxReachedX >= 6500) break;
   }
 
   for (const mx of milestones) {
     assert.ok(maxReachedX >= mx, `Player was blocked by invisible wall before x=${mx} (maxReachedX=${maxReachedX.toFixed(1)})`);
   }
 
-  // C. Realny clamp prawej krawedzi swiata w updatePlayer dziala dopiero przy 6600 (nie przy 4000/4900)
+  // C. Realny clamp prawej krawedzi swiata w updatePlayer dziala dopiero przy 7600 (nie przy 4000/6600)
   player.x = ARENA_4_WORLD_W + 120;
   player.y = 500;
   player.vx = 8;
@@ -1102,18 +1105,18 @@ test('11. Unblocked flight across P-03 BASTION (3400 -> 5600+), world clamp only
   updatePlayer(flightKeys, null, ARENA_4_ABYSS_DEATH_Y, null, null, player, []);
   assert.equal(player.x, ARENA_4_WORLD_W - player.w, `Right world clamp must trigger at ${ARENA_4_WORLD_W - player.w}, got ${player.x}`);
 
-  // D. Pocisk rakietowy RPG-7 leci swobodnie ponad Bastionem przez 4000/4300/4900 az poza 5600
-  player.x = 3860;
+  // D. Pocisk rakietowy RPG-7 leci swobodnie ponad Bastionem przez 4800/5600/6400 az poza 6400
+  player.x = 3960;
   player.y = 480;
-  const rocket = new RpgRocket(player, 3900, 500, 0, { id: 'RPG7', bulletSpeed: 18, damage: 110 });
+  const rocket = new RpgRocket(player, 4000, 500, 0, { id: 'RPG7', bulletSpeed: 18, damage: 110 });
   let rocketMaxX = rocket.x;
   let rocketAlive = true;
-  for (let f = 0; f < 160 && rocketAlive; f++) {
+  for (let f = 0; f < 180 && rocketAlive; f++) {
     rocketAlive = rocket.update(ARENA_4_ABYSS_DEATH_Y, ARENA_PLATFORMS, [], [], null);
     if (rocket.x > rocketMaxX) rocketMaxX = rocket.x;
-    if (rocketMaxX >= 5700) break;
+    if (rocketMaxX >= 6500) break;
   }
-  assert.ok(rocketMaxX >= 5600, `Rocket must fly freely across BASTION past x=5600 (stopped at ${rocketMaxX.toFixed(1)})`);
+  assert.ok(rocketMaxX >= 6400, `Rocket must fly freely across BASTION past x=6400 (stopped at ${rocketMaxX.toFixed(1)})`);
 });
 
 // 12. Stabilnosc gwiazd i tla 2.5D przy plynnej zmianie camera.zoom (0.45 -> 0.85) i screenShake

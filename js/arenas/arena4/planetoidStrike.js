@@ -423,8 +423,8 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
 
   if (tDef.type === 'RAILGUN') {
     // Przeszywajacy strzal szynowy: przebija wszystkie cele na linii az do grubej skaly
-    const endX = mx + cosA * (tDef.range || 2600);
-    const endY = my + sinA * (tDef.range || 2600);
+    const endX = mx + cosA * (tDef.range || 5000);
+    const endY = my + sinA * (tDef.range || 5000);
     const wallHit = raycastArena4Polygons(mx, my, endX, endY, ps.id);
     const fx2 = wallHit ? wallHit.x : endX;
     const fy2 = wallHit ? wallHit.y : endY;
@@ -674,6 +674,7 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   if (prevPs) {
     prevPs.isControlled = false;
     prevPs.spinInput = 0;
+    prevPs.turretRelVel = 0;
     prevPs.chargeRatio = 0;
   }
   if (prevOwner) {
@@ -772,13 +773,14 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
   ps.isControlled = true;
   ps.returning = false;
   ps.turretRelAngle = 0;
+  ps.turretRelVel = 0;
   ps.chargeRatio = 0;
   applyPlanetoidRotationInPlace(ps);
   pinOperatorToTerminal(ps, owner);
 
   const hooks = getOrbitalEngineHooks();
   if (!owner.isBot && !owner.isRemote) {
-    const startZoom = ps.radius >= 800 ? 0.50 : (ps.radius >= 600 ? 0.53 : 0.56);
+    const startZoom = ps.radius >= 1000 ? 0.44 : (ps.radius >= 800 ? 0.47 : 0.51);
     setCameraOverride(true, ps.cx, ps.cy, startZoom, true);
     if (hooks && typeof hooks.combatFeed === 'function') {
       hooks.combatFeed('KILL', `[ORBITA] PODPIETO: ${ps.def.name} // ${ps.def.turret.name} (${Math.round(duration)}S)`);
@@ -833,16 +835,19 @@ export function updateOrbitalStrike(dt, combatants) {
       // Operator pozostaje przypiety w rdzeniu planetoidy podczas jej obrotu
       pinOperatorToTerminal(ps, owner);
 
-      // Aktualizacja kamery dla lokalnego operatora (szersze oddalenie na wieksze przeciwlegle planetoidy)
+      // Aktualizacja kamery dla lokalnego operatora (szersze oddalenie na powiekszone przeciwlegle planetoidy)
       if (!owner.isBot && !owner.isRemote) {
-        const lookDist = 420 + ps.radius * 0.28;
+        const lookDist = 480 + ps.radius * 0.30;
         const lookX = ps.cx + Math.cos(ps.turretWorldAngle) * lookDist;
         const lookY = ps.cy + Math.sin(ps.turretWorldAngle) * (lookDist * 0.52);
-        const zoomMult = ps.radius >= 800 ? 0.50 : (ps.radius >= 600 ? 0.53 : 0.56);
+        const zoomMult = ps.radius >= 1000 ? 0.44 : (ps.radius >= 800 ? 0.47 : 0.51);
         setCameraOverride(true, lookX, lookY, zoomMult, true);
       }
 
-      // Celowanie w ograniczonym luku (+/- 32..38 deg wzgledem osi dziala na obracajacej sie planetoidzie)
+      // Ciezki, mechaniczny obrot lufy z bezwladnoscia i limitem predkosci sledzenia (P-01 > P-02 > P-03)
+      const tDef = ps.def.turret;
+      const maxSlew = tDef.turretSlewSpeed || 0.85;
+      const slewAccel = tDef.turretSlewAccel || 2.4;
       if (orbitalControlState.inputAimActive) {
         let desiredWorldAngle = ps.turretWorldAngle;
         if (orbitalControlState.inputAimMode === 'WORLD') {
@@ -859,13 +864,53 @@ export function updateOrbitalStrike(dt, combatants) {
           }
         }
         const clamped = clampAngleToPlanetoidTurretArc(ps, desiredWorldAngle);
-        ps.turretRelAngle = clamped.relAngle;
-        ps.turretWorldAngle = clamped.worldAngle;
+        const targetRel = clamped.relAngle;
+        const err = targetRel - ps.turretRelAngle;
+        const absErr = Math.abs(err);
+        if (absErr < 0.0008 && Math.abs(ps.turretRelVel) < 0.02) {
+          ps.turretRelAngle = targetRel;
+          ps.turretRelVel = 0;
+        } else {
+          // Profil hamowania kinematycznego bez przesterowania + ograniczenie predkosci katowej
+          const brakeSpeed = Math.sqrt(2 * slewAccel * absErr);
+          const desiredSpeed = Math.min(maxSlew, brakeSpeed);
+          const desiredVel = err >= 0 ? desiredSpeed : -desiredSpeed;
+          const isReversing = (ps.turretRelVel * desiredVel < 0);
+          const velStep = (isReversing ? slewAccel * 1.45 : slewAccel) * safeDt;
+          const velDiff = desiredVel - ps.turretRelVel;
+          if (Math.abs(velDiff) <= velStep) {
+            ps.turretRelVel = desiredVel;
+          } else {
+            ps.turretRelVel += (velDiff > 0 ? velStep : -velStep);
+          }
+          ps.turretRelVel = clamp(ps.turretRelVel, -maxSlew, maxSlew);
+          let nextRel = ps.turretRelAngle + ps.turretRelVel * safeDt;
+          // Zapobiegaj przestrzeleniu celu w pojedynczej klatce
+          if ((err > 0 && nextRel > targetRel) || (err < 0 && nextRel < targetRel)) {
+            nextRel = targetRel;
+            ps.turretRelVel = 0;
+          }
+          ps.turretRelAngle = clamp(nextRel, -tDef.maxArcRad, tDef.maxArcRad);
+          if ((ps.turretRelAngle >= tDef.maxArcRad && ps.turretRelVel > 0) ||
+              (ps.turretRelAngle <= -tDef.maxArcRad && ps.turretRelVel < 0)) {
+            ps.turretRelVel = 0;
+          }
+        }
+        ps.turretWorldAngle = tDef.baseAngle + ps.angle + ps.turretRelAngle;
       } else {
-        ps.turretWorldAngle = ps.def.turret.baseAngle + ps.angle + ps.turretRelAngle;
+        // Plynne wygaszenie bezwladnosci lufy po puszczeniu celowania
+        if (Math.abs(ps.turretRelVel) > 0.001) {
+          const dampStep = slewAccel * 1.25 * safeDt;
+          if (Math.abs(ps.turretRelVel) <= dampStep) {
+            ps.turretRelVel = 0;
+          } else {
+            ps.turretRelVel -= (ps.turretRelVel > 0 ? dampStep : -dampStep);
+          }
+          ps.turretRelAngle = clamp(ps.turretRelAngle + ps.turretRelVel * safeDt, -tDef.maxArcRad, tDef.maxArcRad);
+        }
+        ps.turretWorldAngle = tDef.baseAngle + ps.angle + ps.turretRelAngle;
       }
 
-      const tDef = ps.def.turret;
       if (tDef.type === 'RAILGUN') {
         // Krotki sygnal linii lasera przed strzalem
         if (orbitalControlState.railCharging) {
@@ -873,8 +918,8 @@ export function updateOrbitalStrike(dt, combatants) {
           const cTime = tDef.chargeTime || 0.42;
           ps.chargeRatio = Math.min(1, orbitalControlState.railChargeTimer / cTime);
           const aimA = ps.turretWorldAngle;
-          const ex = ps.turretX + Math.cos(aimA) * (tDef.range || 2600);
-          const ey = ps.turretY + Math.sin(aimA) * (tDef.range || 2600);
+          const ex = ps.turretX + Math.cos(aimA) * (tDef.range || 5000);
+          const ey = ps.turretY + Math.sin(aimA) * (tDef.range || 5000);
           const hit = raycastArena4Polygons(ps.turretX, ps.turretY, ex, ey, ps.id);
           orbitalControlState.railAimEndX = hit ? hit.x : ex;
           orbitalControlState.railAimEndY = hit ? hit.y : ey;
