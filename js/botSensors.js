@@ -45,7 +45,7 @@ export function isArena5Id(arenaId) {
 
 export function isArena4Id(arenaId) {
   const id = arenaId || (typeof activeArenaId !== 'undefined' ? activeArenaId : '');
-  return id === 'ARENA_4' || id === 'arena-4' || id === 'ARENA_4_CANYON_DAM' || id === 'CANYON_DAM' || id === 'ARENA_6' || id === 'arena-6';
+  return id === 'ARENA_4' || id === 'arena-4' || id === 'ARENA_4_ORBITAL_BELT' || id === 'ORBITAL_BELT' || id === 'PAS_ORBITALNY' || id === 'ARENA_4_CANYON_DAM' || id === 'CANYON_DAM' || id === 'ARENA_6' || id === 'arena-6';
 }
 
 export function resolveArenaId(arenaId) {

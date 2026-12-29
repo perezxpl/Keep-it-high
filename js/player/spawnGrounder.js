@@ -199,7 +199,7 @@ export function normalizeSpawnArenaKeyBase(activeArena) {
   if (s.includes('ARENA_1') || s === 'ARENA-1' || s.includes('HALLELUJAH') || s.includes('ALLELUJA')) return 'ARENA_1';
   if (s.includes('ARENA_2') || s === 'ARENA-2' || s.includes('SECTOR_X') || s.includes('PANDORA')) return 'ARENA_2';
   if (s.includes('ARENA_3') || s === 'ARENA-3' || s.includes('JUNGLE') || s.includes('FOUNDRY')) return 'ARENA_3';
-  if (s.includes('ARENA_4') || s === 'ARENA-4' || s.includes('ARENA_6') || s === 'ARENA-6' || s.includes('CANYON') || s.includes('ZAPORA')) return 'ARENA_4';
+  if (s.includes('ARENA_4') || s === 'ARENA-4' || s.includes('ORBITAL_BELT') || s.includes('PAS_ORBITALNY') || s.includes('ARENA_6') || s === 'ARENA-6' || s.includes('CANYON') || s.includes('ZAPORA')) return 'ARENA_4';
   if (s.includes('ARENA_5') || s === 'ARENA-5' || s.includes('PREFAB') || s.includes('TOWER')) return 'ARENA_5';
   return 'ARENA_2';
 }
@@ -750,13 +750,14 @@ export function groundMatchCombatants(activeArena, playerObj = null, activeBots 
         cand = { x: base.x + ((idx % 2 === 0 ? -1 : 1) * ((idx + 1) * 28)), y: base.y, facing: (idx % 2 === 0) ? -1 : 1 };
       }
     } else if (arenaKey === 'ARENA_4') {
+      const a4MidX = (activeArena?.bounds?.maxX ?? activeArena?.width ?? 6600) * 0.5;
       if (isFFA && spawns.length > 0) {
         const s = spawns[(idx + 1) % spawns.length] || spawns[0];
-        cand = { x: s.x, y: s.y, facing: s.facing !== undefined ? s.facing : (s.x < 2000 ? 1 : -1) };
+        cand = { x: s.x, y: s.y, facing: s.facing !== undefined ? s.facing : (s.x < a4MidX ? 1 : -1) };
       } else {
-        const sideSpawns = spawns.filter(s => s && (isCyan ? (s.team === 'CYAN' || s.x < 2000) : (s.team === 'ORANGE' || s.x >= 2000)));
+        const sideSpawns = spawns.filter(s => s && (isCyan ? (s.team === 'CYAN' || s.x < a4MidX) : (s.team === 'ORANGE' || s.x >= a4MidX)));
         const pool = sideSpawns.length > 0 ? sideSpawns : spawns;
-        const s = pool[(idx + 1) % Math.max(1, pool.length)] || { x: isCyan ? 260 : 3740, y: 903, facing: isCyan ? 1 : -1 };
+        const s = pool[(idx + 1) % Math.max(1, pool.length)] || { x: isCyan ? 2210 : 4350, y: 795, facing: isCyan ? 1 : -1 };
         cand = { x: s.x, y: s.y, facing: isCyan ? 1 : -1 };
       }
     } else if (arenaKey === 'ARENA_3') {

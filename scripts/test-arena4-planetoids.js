@@ -132,7 +132,12 @@ const {
 const { ARENA_BARREL_SPAWNS, hazardsState } = await import('../js/hazards/state.js');
 const { measureCeilingClearance, FIRE_MAX_CEILING_PROBE } = await import('../js/hazards/fireSurface.js');
 const { pointInPolygon, getPolygonEdgeOutwardNormal } = await import('../js/obstacles/polygonCollision.js');
-const { player } = await import('../js/player.js');
+const { player, updatePlayer } = await import('../js/player.js');
+const { checkPlayerPlatformLanding } = await import('../js/obstacles.js');
+const { isGroundAt } = await import('../js/world.js');
+const { getArenaHorizontalWidth } = await import('../js/botSensors.js');
+const { RpgRocket } = await import('../js/weapons/rocket.js');
+const { deathmatchState } = await import('../js/deathmatch/index.js');
 const {
   killstreakState,
   initKillstreaks,
@@ -1013,6 +1018,81 @@ test('10. Camera tracks player across full 6600x3600 map (P-01, P-02, P-03) with
   globalThis.innerHeight = 720;
   globalThis.isTouchDevice = false;
   globalThis.location.search = '';
+});
+
+// 11. Regresja niewidzialnej sciany nad P-03 BASTION: swobodny przelot 3400 -> 5600+, realny clamp dopiero przy 6600
+test('11. Unblocked flight across P-03 BASTION (3400 -> 5600+), world clamp only at 6600, full 6600x3600 projectile/bot bounds', () => {
+  switchArena('ARENA_4', player);
+  resetArena4();
+  clearCameraOverride();
+  if (deathmatchState) {
+    deathmatchState.countdownTimer = 0;
+    deathmatchState.matchPhase = 'ACTIVE';
+  }
+
+  // A. Pelne granice horyzontalne botow i brak fantomowej plaskiej podlogi y=1000
+  assert.equal(getArenaHorizontalWidth('ARENA_4'), ARENA_4_WORLD_W);
+  assert.equal(getArenaHorizontalWidth('ARENA_4_ORBITAL_BELT'), ARENA_4_WORLD_W);
+  assert.equal(isGroundAt(2400), false, 'ARENA_4 must not have flat ground at y=1000');
+  assert.equal(isGroundAt(4300), false, 'ARENA_4 must not have flat ground over BASTION');
+
+  // B. Realny przelot gracza (updatePlayer + checkPlayerPlatformLanding) nad grzbietem P-03 BASTION od x=3400 poza x=5600
+  player.isDead = false;
+  player.hp = 100;
+  player.w = 24;
+  player.h = 70;
+  player.x = 3400;
+  player.y = 500;
+  player.vx = 0;
+  player.vy = 0;
+  player.airVx = 0;
+  player.onGround = false;
+  player.isJumping = true;
+  player.jetFuel = 144;
+  player.jetMax = 144;
+
+  const flightKeys = { left: false, right: true, up: false, down: false, shift: false, space: false };
+  const milestones = [3800, 4000, 4300, 4900, 5600];
+  let maxReachedX = player.x;
+
+  for (let f = 0; f < 650; f++) {
+    // Podtrzymanie wysokosci lotu jetpackiem ponad grzbietem Bastionu i odlamkami (y = 500)
+    player.jetFuel = player.jetMax;
+    player.isJetpacking = true;
+    player.y = 500;
+    player.vy = 0;
+    player.onGround = false;
+    player.isJumping = true;
+    updatePlayer(flightKeys, null, ARENA_4_ABYSS_DEATH_Y, null, null, player, []);
+    checkPlayerPlatformLanding(player, ARENA_4_ABYSS_DEATH_Y);
+    if (player.x > maxReachedX) maxReachedX = player.x;
+    if (maxReachedX >= 5700) break;
+  }
+
+  for (const mx of milestones) {
+    assert.ok(maxReachedX >= mx, `Player was blocked by invisible wall before x=${mx} (maxReachedX=${maxReachedX.toFixed(1)})`);
+  }
+
+  // C. Realny clamp prawej krawedzi swiata w updatePlayer dziala dopiero przy 6600 (nie przy 4000/4900)
+  player.x = ARENA_4_WORLD_W + 120;
+  player.y = 500;
+  player.vx = 8;
+  player.vy = 0;
+  updatePlayer(flightKeys, null, ARENA_4_ABYSS_DEATH_Y, null, null, player, []);
+  assert.equal(player.x, ARENA_4_WORLD_W - player.w, `Right world clamp must trigger at ${ARENA_4_WORLD_W - player.w}, got ${player.x}`);
+
+  // D. Pocisk rakietowy RPG-7 leci swobodnie ponad Bastionem przez 4000/4300/4900 az poza 5600
+  player.x = 3860;
+  player.y = 480;
+  const rocket = new RpgRocket(player, 3900, 500, 0, { id: 'RPG7', bulletSpeed: 18, damage: 110 });
+  let rocketMaxX = rocket.x;
+  let rocketAlive = true;
+  for (let f = 0; f < 160 && rocketAlive; f++) {
+    rocketAlive = rocket.update(ARENA_4_ABYSS_DEATH_Y, ARENA_PLATFORMS, [], [], null);
+    if (rocket.x > rocketMaxX) rocketMaxX = rocket.x;
+    if (rocketMaxX >= 5700) break;
+  }
+  assert.ok(rocketMaxX >= 5600, `Rocket must fly freely across BASTION past x=5600 (stopped at ${rocketMaxX.toFixed(1)})`);
 });
 
 console.log(`\nALL ARENA 4 ORBITAL BELT PLANETOIDS TESTS PASSED (${passed}/${passed}).`);
