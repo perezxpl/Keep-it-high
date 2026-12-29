@@ -59,7 +59,16 @@ function createPlanetoidRuntimeState(def) {
     turretRelAngle: 0,
     turretWorldAngle: def.turret.baseAngle,
     turretRecoil: 0,
+    recoilL: 0,
+    recoilR: 0,
+    lastFiredBarrel: 0,
+    mortarRecoil: 0,
+    mortarSmokeTimer: 0,
+    railRecoil: 0,
+    railHeat: 0,
     muzzleFlashTimer: 0,
+    muzzleFlashMax: 0.08,
+    terminalPulseTimer: 0,
     chargeRatio: 0,
     platforms: plats
   };
@@ -202,7 +211,16 @@ export function resetAllPlanetoidPhysics() {
     ps.returning = false;
     ps.turretRelAngle = 0;
     ps.turretRecoil = 0;
+    ps.recoilL = 0;
+    ps.recoilR = 0;
+    ps.lastFiredBarrel = 0;
+    ps.mortarRecoil = 0;
+    ps.mortarSmokeTimer = 0;
+    ps.railRecoil = 0;
+    ps.railHeat = 0;
     ps.muzzleFlashTimer = 0;
+    ps.muzzleFlashMax = 0.08;
+    ps.terminalPulseTimer = 0;
     ps.chargeRatio = 0;
     applyPlanetoidRotationInPlace(ps);
   }
@@ -483,7 +501,39 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
     const def = ps.def;
     ps.prevAngle = ps.angle;
 
-    if (ps.turretRecoil > 0) {
+    // Fizyczny powrot odrzutu luf (P-01: ~0.14 s, P-02: ~0.38 s, P-03: ~0.24 s)
+    if (ps.recoilL > 0) {
+      const rate = (def.turret.recoilKick || 14) / Math.max(0.05, def.turret.recoilReturnSec || 0.14);
+      ps.recoilL = Math.max(0, ps.recoilL - safeDt * rate);
+    }
+    if (ps.recoilR > 0) {
+      const rate = (def.turret.recoilKick || 14) / Math.max(0.05, def.turret.recoilReturnSec || 0.14);
+      ps.recoilR = Math.max(0, ps.recoilR - safeDt * rate);
+    }
+    if (ps.mortarRecoil > 0) {
+      const rate = (def.turret.recoilKick || 20) / Math.max(0.08, def.turret.recoilReturnSec || 0.38);
+      ps.mortarRecoil = Math.max(0, ps.mortarRecoil - safeDt * rate);
+    }
+    if (ps.mortarSmokeTimer > 0) {
+      ps.mortarSmokeTimer = Math.max(0, ps.mortarSmokeTimer - safeDt);
+    }
+    if (ps.railRecoil > 0) {
+      const rate = (def.turret.recoilKick || 14) / Math.max(0.06, def.turret.recoilReturnSec || 0.24);
+      ps.railRecoil = Math.max(0, ps.railRecoil - safeDt * rate);
+    }
+    if (ps.railHeat > 0) {
+      ps.railHeat = Math.max(0, ps.railHeat - safeDt * 0.72);
+    }
+    if (ps.terminalPulseTimer > 0) {
+      ps.terminalPulseTimer = Math.max(0, ps.terminalPulseTimer - safeDt);
+    }
+    if (def.turret.type === 'TWIN_AUTOCANNON') {
+      ps.turretRecoil = ps.recoilL > ps.recoilR ? ps.recoilL : ps.recoilR;
+    } else if (def.turret.type === 'NAPALM_MORTAR') {
+      ps.turretRecoil = ps.mortarRecoil;
+    } else if (def.turret.type === 'RAILGUN') {
+      ps.turretRecoil = ps.railRecoil;
+    } else if (ps.turretRecoil > 0) {
       ps.turretRecoil = Math.max(0, ps.turretRecoil - safeDt * 38);
     }
     if (ps.muzzleFlashTimer > 0) {

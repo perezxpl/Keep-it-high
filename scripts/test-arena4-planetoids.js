@@ -299,7 +299,7 @@ test('1. Expanded map (6600x3600), full-rotation margins, 3 organic planetoids (
   const floorYs = new Set(mineFloor.surfacePoints.map((pt) => Math.round(pt.y)));
   assert.ok(floorYs.size >= 4, `KOPALNIA cave floor must be undulating, found only ${floorYs.size} distinct Y levels`);
 
-  const mineClearance = measureCeilingClearance(2395, 2398, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  const mineClearance = measureCeilingClearance(2405, 2472, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 105, `KOPALNIA low sloped cave ceiling clearance expected in [105..135], got ${mineClearance}`);
 });
 
@@ -527,17 +527,17 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   player.x = mine.terminalX - 12;
   player.y = mine.terminalY - 70;
 
-  // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI (nowe wspolrzedne po rozszerzeniu)
+  // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI
   const bystander = {
-    x: 2455, y: 2000 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
+    x: 2145, y: 1852 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: false, onGround: true, currentPlatform: topRoof
   };
   const rescuedBot = {
-    x: 2300, y: 1986 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
+    x: 2030, y: 1852 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: true, jetFuel: 20, onGround: true, currentPlatform: topRoof
   };
   const testBarrel = {
-    id: 'test_barrel', x: 2605 - 13, y: 2015 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
+    id: 'test_barrel', x: 1920 - 13, y: 1862 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
     onGround: true, isDead: false, _restValid: true, _restPlat: topRoof
   };
   hazardsState.barrels.length = 0;
@@ -1298,8 +1298,8 @@ test('14. True 2.5D vanishing-point convergence (width < 35% in tail, shrinking 
 
     for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
       computeBeltRockScreenState(i, v.w, v.h, 2800, 1600, rock);
-      assert.ok(rock.parallax >= 0.02 && rock.parallax <= 0.101,
-        `[${v.label}] Rock #${i} parallax ${rock.parallax.toFixed(3)} must stay in [0.02..0.10]`);
+      assert.ok(rock.parallax >= 0.025 && rock.parallax <= 0.381,
+        `[${v.label}] Rock #${i} parallax ${rock.parallax.toFixed(3)} must stay in [0.025..0.38]`);
       if (rock.t <= 0.25) {
         frontCount++;
         frontWidthSum += rock.perpDist;

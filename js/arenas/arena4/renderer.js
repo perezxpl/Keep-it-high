@@ -33,11 +33,13 @@ import {
   drawSpinDebris
 } from './beltBackground.js';
 import { drawDriftingAsteroids } from './driftingAsteroids.js';
+import {
+  drawPlanetoidTerminalAndBulkhead,
+  drawPlanetoidMovingBarrels,
+  drawPlanetoidCasemateShield,
+  drawPlanetoidTurretAimAndMuzzleFx
+} from './turretRenderer.js';
 import { arena4State } from './state.js';
-
-const _dashArc = [8, 6];
-const _dashRail = [6, 5];
-const _dashEmpty = [];
 
 let _fallbackTime = 0;
 
@@ -181,8 +183,6 @@ function drawMultiStageThrusterPlume(ctx, th, intensity, isBraking, nowTime, see
 }
 
 function drawPlanetoidCutawayBodies(ctx, nowTime) {
-  const pulse = 0.65 + 0.35 * Math.sin(nowTime * 5.2);
-
   for (let i = 0; i < planetoidStates.length; i++) {
     const ps = planetoidStates[i];
     const def = ps.def;
@@ -191,6 +191,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
     const vibX = rumble > 0.04 ? Math.sin(nowTime * 71 + i * 3.7) * (rumble * 1.25) : 0;
     const vibY = rumble > 0.04 ? Math.cos(nowTime * 89 + i * 2.3) * (rumble * 1.25) : 0;
 
+    // WARSTWA A (lokalna): wnetrze jaskini, grodz zamka, kable, terminal ORAZ ruchoma lufa z odrzutem
     ctx.save();
     ctx.translate(ps.cx + vibX, ps.cy + vibY);
     ctx.rotate(ps.angle);
@@ -260,43 +261,15 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       }
     }
 
-    // 4. Terminal w rdzeniu planetoidy
-    const tx = def.terminal.localX;
-    const ty = def.terminal.localY;
-    const isThisControlled = ps.isControlled;
-    const termColor = isThisControlled ? '#facc15' : def.accentColor;
+    // 4. Terminal bojowy za zamkiem dziala + pancerna grodz + przewody
+    drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime);
 
-    ctx.strokeStyle = termColor;
-    ctx.globalAlpha = isThisControlled ? 0.55 : (0.20 + pulse * 0.16);
-    ctx.lineWidth = isThisControlled ? 2.2 : 1.4;
-    ctx.beginPath();
-    ctx.arc(tx, ty - 28, def.terminal.interactRadius, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(tx - 16, ty - 48, 32, 48);
-    ctx.strokeStyle = termColor;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(tx - 16, ty - 48, 32, 48);
-
-    ctx.fillStyle = termColor;
-    ctx.globalAlpha = 0.72 + pulse * 0.28;
-    ctx.fillRect(tx - 11, ty - 42, 22, 16);
-    ctx.globalAlpha = 1;
-
-    ctx.font = 'bold 11px monospace';
-    ctx.fillStyle = '#f8fafc';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(`${def.code} ${def.name}`, tx, ty - 54);
-    ctx.font = 'bold 9px monospace';
-    ctx.fillStyle = termColor;
-    ctx.fillText(isThisControlled ? '[AKTYWNY]' : '[3] TERMINAL', tx, ty - 66);
+    // 5. Ruchoma lufa (lub para luf) z odrzutem - rysowana POD korpusem skaly i tarcza kazamaty!
+    drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
 
     ctx.restore();
 
-    // B. Surowe wielokaty skalne 1:1 z kolizjami
+    // WARSTWA B: Surowe wielokaty skalne 1:1 z kolizjami
     ctx.save();
     if (vibX !== 0 || vibY !== 0) {
       ctx.translate(vibX, vibY);
@@ -357,117 +330,19 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
     }
 
     ctx.restore();
+
+    // WARSTWA C: Nieruchoma przednia oslona pancernej kazamaty (przykrywa nasade lufy i wtapia sie w skale)
+    ctx.save();
+    ctx.translate(ps.cx + vibX, ps.cy + vibY);
+    ctx.rotate(ps.angle);
+    drawPlanetoidCasemateShield(ctx, ps, nowTime);
+    ctx.restore();
   }
 }
 
-function drawPlanetoidTurretsAndCones(ctx) {
+function drawPlanetoidTurretsAndCones(ctx, nowTime) {
   for (let i = 0; i < planetoidStates.length; i++) {
-    const ps = planetoidStates[i];
-    const def = ps.def;
-    const tDef = def.turret;
-    const tx = ps.turretX;
-    const ty = ps.turretY;
-    const centerAxis = tDef.baseAngle + ps.angle;
-    const arcMin = centerAxis - tDef.maxArcRad;
-    const arcMax = centerAxis + tDef.maxArcRad;
-    const isCtrl = ps.isControlled;
-
-    const coneRadius = isCtrl ? 920 : 210;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.arc(tx, ty, coneRadius, arcMin, arcMax);
-    ctx.closePath();
-    ctx.fillStyle = tDef.color;
-    ctx.globalAlpha = isCtrl ? 0.11 : 0.04;
-    ctx.fill();
-
-    ctx.globalAlpha = isCtrl ? 0.65 : 0.22;
-    ctx.strokeStyle = tDef.color;
-    ctx.lineWidth = isCtrl ? 1.8 : 1.1;
-    ctx.setLineDash(_dashArc);
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(tx + Math.cos(arcMin) * coneRadius, ty + Math.sin(arcMin) * coneRadius);
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(tx + Math.cos(arcMax) * coneRadius, ty + Math.sin(arcMax) * coneRadius);
-    ctx.stroke();
-    ctx.setLineDash(_dashEmpty);
-
-    if (isCtrl) {
-      ctx.globalAlpha = 0.45;
-      ctx.beginPath();
-      ctx.arc(tx, ty, coneRadius, arcMin, arcMax);
-      ctx.stroke();
-    }
-
-    if (isCtrl) {
-      const aimA = ps.turretWorldAngle;
-      const aimLen = tDef.type === 'RAILGUN' ? 2150 : 1240;
-      ctx.globalAlpha = 0.72;
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash(_dashRail);
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(tx + Math.cos(aimA) * aimLen, ty + Math.sin(aimA) * aimLen);
-      ctx.stroke();
-      ctx.setLineDash(_dashEmpty);
-
-      if (tDef.type === 'RAILGUN' && orbitalControlState.railCharging) {
-        const cr = ps.chargeRatio || 0;
-        ctx.globalAlpha = 0.45 + cr * 0.55;
-        ctx.strokeStyle = '#e879f9';
-        ctx.lineWidth = 2 + cr * 5;
-        ctx.beginPath();
-        ctx.moveTo(tx, ty);
-        ctx.lineTo(orbitalControlState.railAimEndX, orbitalControlState.railAimEndY);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(tx, ty);
-    ctx.rotate(ps.turretWorldAngle);
-    const recoil = ps.turretRecoil || 0;
-
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.arc(0, 0, 20, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = tDef.color;
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-
-    if (tDef.type === 'TWIN_AUTOCANNON') {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(6 - recoil, -11, 42, 6);
-      ctx.fillRect(6 - recoil, 5, 42, 6);
-      ctx.fillStyle = tDef.color;
-      ctx.fillRect(40 - recoil, -11, 8, 6);
-      ctx.fillRect(40 - recoil, 5, 8, 6);
-    } else if (tDef.type === 'NAPALM_MORTAR') {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(4 - recoil, -12, 40, 24);
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(38 - recoil, -14, 10, 28);
-    } else {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(4 - recoil, -12, 56, 6);
-      ctx.fillRect(4 - recoil, 6, 56, 6);
-      ctx.fillStyle = '#a855f7';
-      ctx.fillRect(10 - recoil, -3, 44, 6);
-    }
-
-    if (ps.muzzleFlashTimer > 0) {
-      const mLen = tDef.barrelLen || 48;
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(mLen + 6 - recoil, 0, 13, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    drawPlanetoidTurretAimAndMuzzleFx(ctx, planetoidStates[i], orbitalControlState, nowTime);
   }
 }
 
@@ -528,10 +403,11 @@ function drawOrbitalProjectilesAndBeams(ctx) {
 export function drawArena4Foreground(ctx, camera) {
   if (!ctx) return;
   void camera;
+  const nowTime = getCurrentAnimTime();
   ctx.save();
   ctx.shadowBlur = 0;
 
-  drawPlanetoidTurretsAndCones(ctx);
+  drawPlanetoidTurretsAndCones(ctx, nowTime);
   drawOrbitalProjectilesAndBeams(ctx);
 
   if (orbitalControlState.active && orbitalControlState.planetoid) {

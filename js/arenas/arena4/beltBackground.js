@@ -36,14 +36,15 @@ function nextBgRand() {
 // =========================================================================
 export const BELT_VP_NORM_X = 0.88;
 export const BELT_VP_NORM_Y = 0.14;
-export const BELT_VP_PARALLAX = 0.022;
-const BELT_NEAR_NORM_X = -0.08;
-const BELT_NEAR_NORM_Y = 0.96;
-const BELT_PERSP_K = 3.0;
-const BELT_CURVE_AMP_RATIO = 0.072;
-const BELT_NEAR_HALF_W_RATIO = 0.36;
-export const BELT_ROCK_MIN_PARALLAX = BELT_VP_PARALLAX; // 0.022 w ogonie
-export const BELT_ROCK_MAX_PARALLAX = 0.10;             // max 0.10 z przodu tla
+export const BELT_VP_PARALLAX = 0.030;
+const BELT_NEAR_NORM_X = -0.06;
+const BELT_NEAR_NORM_Y = 0.94;
+const BELT_PERSP_K = 3.2;
+const BELT_CURVE_AMP_RATIO = 0.068;
+const BELT_NEAR_HALF_W_RATIO = 0.62;
+const BELT_PARALLAX_EXP = 1.35;
+export const BELT_ROCK_MIN_PARALLAX = BELT_VP_PARALLAX; // 0.030 w dalekim ogonie
+export const BELT_ROCK_MAX_PARALLAX = 0.36;             // 0.28..0.36 na bliskich skalach tla
 
 // =========================================================================
 // WARSTWA 1: STABILNE GWIAZDY GLEBOKIEGO KOSMOSU (180 GWIAZD)
@@ -147,16 +148,16 @@ function bakeBeltTailTexture(bctx, W, H) {
     const aPeak = (0.022 + (1 - u) * 0.026) * edgeFade;
 
     const grad = bctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    grad.addColorStop(0.0, `rgba(32, 58, 102, ${aPeak.toFixed(4)})`);
-    grad.addColorStop(0.45, `rgba(22, 42, 78, ${(aPeak * 0.52).toFixed(4)})`);
-    grad.addColorStop(1.0, 'rgba(10, 20, 42, 0)');
+    grad.addColorStop(0.0, `rgba(42, 50, 66, ${aPeak.toFixed(4)})`);
+    grad.addColorStop(0.45, `rgba(30, 36, 48, ${(aPeak * 0.54).toFixed(4)})`);
+    grad.addColorStop(1.0, 'rgba(12, 16, 26, 0)');
     bctx.fillStyle = grad;
     bctx.beginPath();
     bctx.arc(cx, cy, rad, 0, Math.PI * 2);
     bctx.fill();
   }
 
-  // B. Wewnetrzna, gestsza i subtelnie rozswietlona smuga ogona zwezajaca sie w prawy gorny rog
+  // B. Wewnetrzna, gestsza smuga pylu bazaltowo-ziemistego zwezajaca sie w prawy gorny rog
   const coreSteps = 46;
   for (let i = 0; i < coreSteps; i++) {
     const t = 0.14 + (i / (coreSteps - 1)) * 0.84;
@@ -164,27 +165,27 @@ function bakeBeltTailTexture(bctx, W, H) {
     const u = pt.u;
     const cx = pt.x * W;
     const cy = pt.y * H;
-    const rad = H * (0.026 + 0.165 * Math.pow(u, 0.96));
+    const rad = H * (0.028 + 0.21 * Math.pow(u, 0.94));
     const tailGlow = Math.sin(Math.min(1, t) * Math.PI);
-    const aCore = 0.018 + tailGlow * 0.030;
+    const aCore = 0.016 + tailGlow * 0.024;
 
     const grad = bctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    grad.addColorStop(0.0, `rgba(88, 138, 188, ${aCore.toFixed(4)})`);
-    grad.addColorStop(0.40, `rgba(56, 94, 142, ${(aCore * 0.55).toFixed(4)})`);
-    grad.addColorStop(1.0, 'rgba(20, 38, 72, 0)');
+    grad.addColorStop(0.0, `rgba(74, 88, 110, ${aCore.toFixed(4)})`);
+    grad.addColorStop(0.42, `rgba(52, 62, 78, ${(aCore * 0.55).toFixed(4)})`);
+    grad.addColorStop(1.0, 'rgba(18, 24, 36, 0)');
     bctx.fillStyle = grad;
     bctx.beginPath();
     bctx.arc(cx, cy, rad, 0, Math.PI * 2);
     bctx.fill();
 
-    // Delikatny cieply rdzen kosmicznego pylu w glebi ogona
-    if (t > 0.35 && t < 0.96) {
-      const warmRad = rad * 0.58;
-      const aWarm = 0.012 + tailGlow * 0.018;
+    // Cieply, skalny pyl pasa w glebi ogona (spojny z paleta Kopalni i Bastionu)
+    if (t > 0.28 && t < 0.96) {
+      const warmRad = rad * 0.64;
+      const aWarm = 0.014 + tailGlow * 0.020;
       const wGrad = bctx.createRadialGradient(cx, cy, 0, cx, cy, warmRad);
-      wGrad.addColorStop(0.0, `rgba(164, 132, 102, ${aWarm.toFixed(4)})`);
-      wGrad.addColorStop(0.55, `rgba(116, 96, 84, ${(aWarm * 0.38).toFixed(4)})`);
-      wGrad.addColorStop(1.0, 'rgba(60, 50, 56, 0)');
+      wGrad.addColorStop(0.0, `rgba(146, 122, 98, ${aWarm.toFixed(4)})`);
+      wGrad.addColorStop(0.55, `rgba(102, 86, 74, ${(aWarm * 0.42).toFixed(4)})`);
+      wGrad.addColorStop(1.0, 'rgba(46, 42, 46, 0)');
       bctx.fillStyle = wGrad;
       bctx.beginPath();
       bctx.arc(cx, cy, warmRad, 0, Math.PI * 2);
@@ -196,9 +197,9 @@ function bakeBeltTailTexture(bctx, W, H) {
   const vpCx = BELT_VP_NORM_X * W;
   const vpCy = BELT_VP_NORM_Y * H;
   const vpGrad = bctx.createRadialGradient(vpCx, vpCy, 0, vpCx, vpCy, H * 0.16);
-  vpGrad.addColorStop(0.0, 'rgba(130, 178, 224, 0.11)');
-  vpGrad.addColorStop(0.38, 'rgba(72, 118, 172, 0.055)');
-  vpGrad.addColorStop(1.0, 'rgba(15, 30, 60, 0)');
+  vpGrad.addColorStop(0.0, 'rgba(118, 140, 168, 0.095)');
+  vpGrad.addColorStop(0.38, 'rgba(72, 88, 112, 0.048)');
+  vpGrad.addColorStop(1.0, 'rgba(15, 22, 36, 0)');
   bctx.fillStyle = vpGrad;
   bctx.beginPath();
   bctx.arc(vpCx, vpCy, H * 0.16, 0, Math.PI * 2);
@@ -284,29 +285,61 @@ export function initBeltTailBackdrop() {
 initBeltTailBackdrop();
 
 // =========================================================================
-// WARSTWA 3: PERSPEKTYWICZNY STRUMIEN SKAL 2.5D (108 OBIEKTOW W 3 PASMACH)
+// WARSTWA 3: PERSPEKTYWICZNY STRUMIEN PELNYCH SKAL 2.5D (120 BRYL W 4 PASMACH)
 // Kazda skala ma wspolrzedna glebi t in [0, 1] (0 = przod lewy-dol, 1 = ogon
-// przy punkcie zbiegu prawy-gora) oraz staly rozrzut katowy laneOffset.
+// przy punkcie zbiegu prawy-gora), pelne fasetowane cieniowanie w palecie
+// ziemisto-bazaltowo-grafitowej (spojnej z 3 planetoidami i 6 odlamkami) oraz
+// stopniowany paralaks zakotwiczony w srodku mapy 6600x3600 (0.030 -> 0.36).
 // =========================================================================
-export const BELT_DEPTH_ROCK_COUNT = 108;
+export const BELT_DEPTH_ROCK_COUNT = 120;
+export const BELT_INTERMEDIATE_BOULDER_COUNT = 16;
 const BELT_ROCK_MAX_VERTS = 8;
 const _rockT = new Float32Array(BELT_DEPTH_ROCK_COUNT);          // [0, 1) glebia 2.5D
-const _rockLane = new Float32Array(BELT_DEPTH_ROCK_COUNT);       // [-1, 1] rozrzut katowy
+const _rockLane = new Float32Array(BELT_DEPTH_ROCK_COUNT);       // [-1.25, 1.25] szeroki pas
 const _rockTSpeed = new Float32Array(BELT_DEPTH_ROCK_COUNT);     // predkosc dt po osi t
 const _rockNearR = new Float32Array(BELT_DEPTH_ROCK_COUNT);      // skala na bliskim planie (t=0)
 const _rockAngle = new Float32Array(BELT_DEPTH_ROCK_COUNT);
 const _rockSpin = new Float32Array(BELT_DEPTH_ROCK_COUNT);
-const _rockBand = new Uint8Array(BELT_DEPTH_ROCK_COUNT);         // 0=drobny ogon, 1=sredni, 2=duze sylwetki
+const _rockBand = new Uint8Array(BELT_DEPTH_ROCK_COUNT);         // 0=drobne, 1=srednie, 2=duze, 3=posrednie glazy
+const _rockMaterial = new Uint8Array(BELT_DEPTH_ROCK_COUNT);     // 0=bazalt-grafit, 1=ziemisto-gorniczy, 2=antracyt
 const _rockVertCount = new Uint8Array(BELT_DEPTH_ROCK_COUNT);
 const _rockUnitX = new Float32Array(BELT_DEPTH_ROCK_COUNT * BELT_ROCK_MAX_VERTS);
 const _rockUnitY = new Float32Array(BELT_DEPTH_ROCK_COUNT * BELT_ROCK_MAX_VERTS);
 
-// Paleta perspektywy powietrznej/kosmicznej:
-// tier 0 (daleko w ogonie, t -> 1): chlodny przymglony blekit/pyl
-// tier 4 (blisko przodu tla, t -> 0): ciemna wyrazista sylwetka skaly
-const _rockFills   = ['#334e73', '#253957', '#1a2942', '#121e33', '#0b1322'];
-const _rockStrokes = ['#6c96c2', '#4c6f96', '#365173', '#273d59', '#20324a'];
-const _rockAlphas  = [0.46, 0.58, 0.72, 0.84, 0.94];
+// Prealokowane bufory rzutowanych wierzcholkow (0 alokacji w draw())
+const _polyScreenX = new Float32Array(BELT_ROCK_MAX_VERTS);
+const _polyScreenY = new Float32Array(BELT_ROCK_MAX_VERTS);
+
+// Kierunek swiatla z gory-lewa (spojny ze swiatlem na planetoidach)
+const LIGHT_DIR_X = -0.64;
+const LIGHT_DIR_Y = -0.77;
+
+// Paleta pelnych, kryjacych bryl skalnych (3 materialy x 3 strefy: [0]=blisko, [1]=srednio, [2]=posrednie glazy)
+// Bez pustych niebieskich konturow "baniek" - pelne ziemisto-bazaltowo-grafitowe bryly.
+const _matBody   = [
+  ['#252d3b', '#202836', '#1b222e'], // 0: bazalt-grafit (P-01 / P-03)
+  ['#352d27', '#2d2622', '#26201c'], // 1: ziemisto-gorniczy (P-02)
+  ['#2b2e34', '#24272d', '#1e2127']  // 2: ciemny antracyt
+];
+const _matShadow = [
+  ['#131822', '#121720', '#0f131b'],
+  ['#1e1916', '#1a1614', '#161311'],
+  ['#16181d', '#14161a', '#111317']
+];
+const _matLitRim = [
+  ['#4e5b73', '#424e63', '#3b4659'],
+  ['#615246', '#50443b', '#473c34'],
+  ['#525761', '#454a54', '#3d424b']
+];
+const _matRidge  = [
+  ['#323d50', '#2b3545', '#252e3d'],
+  ['#463b33', '#3c332c', '#332b25'],
+  ['#393d45', '#31353d', '#2a2e35']
+];
+// Daleki ogon (t >= 0.65): lagodne przejscie w chlodna mgle przestrzeni
+const _tailBody   = ['#2f3b4d', '#273242'];
+const _tailShadow = ['#1d2533', '#18202c'];
+const _tailLitRim = ['#566882', '#47576e'];
 
 function seedDepthBeltRocks() {
   let seed = 918273;
@@ -316,32 +349,38 @@ function seedDepthBeltRocks() {
   };
 
   for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
-    // 3 pasma glebi: 0 (36 szt. drobne/iskierki), 1 (42 szt. srednie), 2 (30 szt. duze bliskie)
-    const band = i < 36 ? 0 : (i < 78 ? 1 : 2);
-    const bandStart = band === 0 ? 0 : (band === 1 ? 36 : 78);
-    const bandLen = band === 0 ? 36 : (band === 1 ? 42 : 30);
+    // 4 pasma glebi: 0 (36 drobne), 1 (38 srednie), 2 (30 duze), 3 (16 posrednie glazy bliskiego/sredniego tla)
+    const band = i < 36 ? 0 : (i < 74 ? 1 : (i < 104 ? 2 : 3));
+    const bandStart = band === 0 ? 0 : (band === 1 ? 36 : (band === 2 ? 74 : 104));
+    const bandLen = band === 0 ? 36 : (band === 1 ? 38 : (band === 2 ? 30 : BELT_INTERMEDIATE_BOULDER_COUNT));
     const localIdx = i - bandStart;
 
-    // Rownomierne stratyfikowanie t w [0, 1) z drobnym jitterem, aby nigdy nie bylo luk
-    _rockT[i] = ((localIdx + rand() * 0.85) / bandLen) % 1;
-    const laneSpread = band === 0 ? 0.82 : (band === 1 ? 0.96 : 1.06);
+    // Rownomierne stratyfikowanie t (pasmo 3 skupione nieco blizej, laczy skale z planetoidami)
+    if (band === 3) {
+      _rockT[i] = ((localIdx + rand() * 0.80) / bandLen) * 0.72;
+    } else {
+      _rockT[i] = ((localIdx + rand() * 0.85) / bandLen) % 1;
+    }
+    const laneSpread = band === 0 ? 0.90 : (band === 1 ? 1.04 : (band === 2 ? 1.14 : 1.24));
     _rockLane[i] = (rand() - rand()) * laneSpread;
     _rockTSpeed[i] = band === 0
-      ? (0.022 + rand() * 0.010)
-      : (band === 1 ? (0.025 + rand() * 0.010) : (0.027 + rand() * 0.011));
+      ? (0.021 + rand() * 0.009)
+      : (band === 1 ? (0.024 + rand() * 0.010) : (band === 2 ? (0.026 + rand() * 0.010) : (0.019 + rand() * 0.008)));
     _rockNearR[i] = band === 0
       ? (15 + rand() * 9)
-      : (band === 1 ? (24 + rand() * 12) : (34 + rand() * 14));
+      : (band === 1 ? (24 + rand() * 13) : (band === 2 ? (36 + rand() * 16) : (56 + rand() * 28)));
     _rockAngle[i] = rand() * Math.PI * 2;
-    _rockSpin[i] = (rand() - 0.5) * (band === 2 ? 0.36 : 0.55);
+    _rockSpin[i] = (rand() - 0.5) * (band === 3 ? 0.16 : (band === 2 ? 0.30 : 0.48));
     _rockBand[i] = band;
+    const matRoll = rand();
+    _rockMaterial[i] = matRoll < 0.44 ? 0 : (matRoll < 0.76 ? 1 : 2);
 
     const vc = 6 + (i % 3); // 6..8 wierzcholkow
     _rockVertCount[i] = vc;
     const base = i * BELT_ROCK_MAX_VERTS;
     for (let v = 0; v < vc; v++) {
       const a = (v / vc) * Math.PI * 2 + (rand() - 0.5) * 0.28;
-      const rad = 0.64 + rand() * 0.38;
+      const rad = 0.66 + rand() * 0.36;
       _rockUnitX[base + v] = Math.cos(a) * rad;
       _rockUnitY[base + v] = Math.sin(a) * rad;
     }
@@ -402,7 +441,8 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
   const origY = nearY + BELT_PERP_Y * (lane * nearHalfW);
 
   const curve = Math.sin(u * Math.PI) * (screenH * BELT_CURVE_AMP_RATIO);
-  const extraPar = (BELT_ROCK_MAX_PARALLAX - BELT_VP_PARALLAX) * u;
+  // Stopniowany paralaks zakotwiczony w srodku mapy 6600x3600 (0.030 w ogonie -> 0.36 na bliskich skalach)
+  const extraPar = (BELT_ROCK_MAX_PARALLAX - BELT_VP_PARALLAX) * Math.pow(u, BELT_PARALLAX_EXP);
   const extraShiftX = -camRelX * extraPar;
   const extraShiftY = -camRelY * extraPar;
 
@@ -772,22 +812,25 @@ function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax) {
     const sx = _rockStateScratch.x;
     const sy = _rockStateScratch.y;
     const rad = _rockStateScratch.radius;
-    if (sx < -rad - 24 || sx > screenW + rad + 24 || sy < -rad - 24 || sy > screenH + rad + 24) {
+    if (sx < -rad - 28 || sx > screenW + rad + 28 || sy < -rad - 28 || sy > screenH + rad + 28) {
       continue;
     }
 
-    const fadeIn = t < 0.04 ? (t / 0.04) : 1;
-    const fadeOut = t > 0.88 ? ((1 - t) / 0.12) : 1;
+    const fadeIn = t < 0.03 ? (t / 0.03) : 1;
+    const fadeOut = t > 0.86 ? ((1 - t) / 0.14) : 1;
     const fade = fadeIn * fadeOut;
     if (fade <= 0.02) continue;
 
-    // 5 poziomow kontrastu i koloru: od przymglonego blekitu w ogonie (0) do ciemnej sylwetki z przodu (4)
-    const tier = t >= 0.72 ? 0 : (t >= 0.52 ? 1 : (t >= 0.30 ? 2 : (t >= 0.12 ? 3 : 4)));
-    ctx.globalAlpha = _rockAlphas[tier] * fade;
+    const isFarTail = t >= 0.66;
+    const band = _rockBand[i];
+    const mat = _rockMaterial[i];
+    // Bliski i sredni plan: pelne kryjace bryly (alpha = 1.0 * fade), daleki ogon lagodnie gasnie w mgle
+    const baseAlpha = isFarTail ? (0.48 + (1 - (t - 0.66) / 0.34) * 0.44) : 1.0;
+    ctx.globalAlpha = baseAlpha * fade;
 
-    // Najdrobniejsze iskierki pylu w dalekim ogonie (~1.5..2.3 px)
-    if (rad <= 2.35) {
-      ctx.fillStyle = tier === 0 ? '#7fa8d4' : _rockStrokes[tier];
+    // Najdrobniejsze okruchy w dalekim ogonie (~1.5..2.4 px)
+    if (rad <= 2.4) {
+      ctx.fillStyle = isFarTail ? '#647690' : _matLitRim[mat][1];
       ctx.fillRect(sx - rad * 0.5, sy - rad * 0.5, rad, rad);
       continue;
     }
@@ -798,24 +841,104 @@ function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax) {
     const vc = _rockVertCount[i];
     const base = i * BELT_ROCK_MAX_VERTS;
 
-    ctx.beginPath();
-    ctx.moveTo(
-      sx + _rockUnitX[base] * c - _rockUnitY[base] * sn,
-      sy + _rockUnitX[base] * sn + _rockUnitY[base] * c
-    );
-    for (let v = 1; v < vc; v++) {
+    // 1. Projekcja wierzcholkow wielokata do bufora bez alokacji
+    for (let v = 0; v < vc; v++) {
       const ux = _rockUnitX[base + v];
       const uy = _rockUnitY[base + v];
-      ctx.lineTo(sx + ux * c - uy * sn, sy + ux * sn + uy * c);
+      _polyScreenX[v] = sx + ux * c - uy * sn;
+      _polyScreenY[v] = sy + ux * sn + uy * c;
+    }
+
+    const matVariant = band === 3 ? 2 : (t >= 0.32 ? 1 : 0);
+    const bodyCol = isFarTail ? _tailBody[t >= 0.80 ? 0 : 1] : _matBody[mat][matVariant];
+    const shadowCol = isFarTail ? _tailShadow[t >= 0.80 ? 0 : 1] : _matShadow[mat][matVariant];
+    const litRimCol = isFarTail ? _tailLitRim[t >= 0.80 ? 0 : 1] : _matLitRim[mat][matVariant];
+
+    // 2. Pelna, kryjaca bryla skalna (zero pustych baniek)
+    ctx.beginPath();
+    ctx.moveTo(_polyScreenX[0], _polyScreenY[0]);
+    for (let v = 1; v < vc; v++) {
+      ctx.lineTo(_polyScreenX[v], _polyScreenY[v]);
     }
     ctx.closePath();
-    ctx.fillStyle = _rockFills[tier];
+    ctx.fillStyle = bodyCol;
     ctx.fill();
 
-    if (rad >= 3.2) {
-      ctx.strokeStyle = _rockStrokes[tier];
-      ctx.lineWidth = tier >= 3 ? 1.4 : 0.95;
+    // 3. Ciemna strona cienia (faseta od strony przeciwnej do swiatla)
+    if (rad >= 4.5) {
+      let darkStart = -1;
+      let darkLen = 0;
+      let bestDot = -Infinity;
+      let darkestIdx = 0;
+      for (let v = 0; v < vc; v++) {
+        const vx = _polyScreenX[v] - sx;
+        const vy = _polyScreenY[v] - sy;
+        // Najbardziej zacieniony wierzcholek (maksymalny rzut przeciwnie do swiatla)
+        const shadowDot = -(vx * LIGHT_DIR_X + vy * LIGHT_DIR_Y);
+        if (shadowDot > bestDot) {
+          bestDot = shadowDot;
+          darkestIdx = v;
+        }
+      }
+      darkStart = (darkestIdx - 1 + vc) % vc;
+      darkLen = (vc >> 1) + 1;
+
+      const coreOffX = sx - LIGHT_DIR_X * (rad * 0.14);
+      const coreOffY = sy - LIGHT_DIR_Y * (rad * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(coreOffX, coreOffY);
+      for (let k = 0; k < darkLen; k++) {
+        const idx = (darkStart + k) % vc;
+        ctx.lineTo(_polyScreenX[idx], _polyScreenY[idx]);
+      }
+      ctx.closePath();
+      ctx.fillStyle = shadowCol;
+      ctx.fill();
+    }
+
+    // 4. Wewnetrzna gran / zalamanie dla wiekszych bryl (laczy wizualnie z odlamkami i planetoidami)
+    if (rad >= 11 && !isFarTail) {
+      ctx.strokeStyle = _matRidge[mat][matVariant];
+      ctx.lineWidth = rad >= 24 ? 1.6 : 1.1;
+      ctx.beginPath();
+      const m0 = 1;
+      const m1 = vc >> 1;
+      const m2 = vc - 2;
+      ctx.moveTo(_polyScreenX[m0] * 0.62 + sx * 0.38, _polyScreenY[m0] * 0.62 + sy * 0.38);
+      ctx.lineTo(_polyScreenX[m1] * 0.48 + sx * 0.52, _polyScreenY[m1] * 0.48 + sy * 0.52);
+      ctx.lineTo(_polyScreenX[m2] * 0.60 + sx * 0.40, _polyScreenY[m2] * 0.60 + sy * 0.40);
       ctx.stroke();
+    }
+
+    // 5. Subtelna rozjasniona krawedz TYLKO od strony swiatla (zero pelnego niebieskiego konturu!)
+    if (rad >= 3.8) {
+      ctx.strokeStyle = litRimCol;
+      ctx.lineWidth = rad >= 22 ? 1.5 : 1.05;
+      ctx.beginPath();
+      let litEdges = 0;
+      for (let v = 0; v < vc; v++) {
+        const nextV = (v + 1) % vc;
+        const ex = _polyScreenX[nextV] - _polyScreenX[v];
+        const ey = _polyScreenY[nextV] - _polyScreenY[v];
+        const len = Math.hypot(ex, ey) || 1;
+        // Normalna zewnetrzna krawedzi (dla wielokata CW/CCW sprawdzamy znak wzgledem srodka)
+        let nx = ey / len;
+        let ny = -ex / len;
+        const midX = (_polyScreenX[v] + _polyScreenX[nextV]) * 0.5 - sx;
+        const midY = (_polyScreenY[v] + _polyScreenY[nextV]) * 0.5 - sy;
+        if (nx * midX + ny * midY < 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        if (nx * LIGHT_DIR_X + ny * LIGHT_DIR_Y > 0.22) {
+          ctx.moveTo(_polyScreenX[v], _polyScreenY[v]);
+          ctx.lineTo(_polyScreenX[nextV], _polyScreenY[nextV]);
+          litEdges++;
+        }
+      }
+      if (litEdges > 0) {
+        ctx.stroke();
+      }
     }
   }
 }
@@ -942,6 +1065,10 @@ export function getBeltBackgroundStats() {
     starCount: STAR_COUNT,
     maxStarParallax: _maxStarParallax,
     depthRockCount: BELT_DEPTH_ROCK_COUNT,
+    intermediateBoulderCount: BELT_INTERMEDIATE_BOULDER_COUNT,
+    nearHalfWRatio: BELT_NEAR_HALF_W_RATIO,
+    opaqueFacetedRocks: true,
+    blueBubbleOutlines: false,
     rockMinParallax: BELT_ROCK_MIN_PARALLAX,
     rockMaxParallax: BELT_ROCK_MAX_PARALLAX,
     spaceDustCount: SPACE_DUST_COUNT,

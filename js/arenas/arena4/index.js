@@ -73,6 +73,7 @@ import {
   orbitalProjectiles,
   orbitalBeams,
   clampAngleToPlanetoidTurretArc,
+  hasTerminalLineOfSight,
   findNearestPlanetoidTerminal,
   activateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
@@ -80,6 +81,15 @@ import {
   updateOrbitalStrike,
   resetOrbitalStrike
 } from './planetoidStrike.js';
+import {
+  setTurretSpriteRegistry,
+  getTurretSpriteRegistry,
+  getTurretMountMetadata,
+  drawPlanetoidTerminalAndBulkhead,
+  drawPlanetoidMovingBarrels,
+  drawPlanetoidCasemateShield,
+  drawPlanetoidTurretAimAndMuzzleFx
+} from './turretRenderer.js';
 import {
   preloadArena4Backdrop,
   drawArena4Background,
@@ -151,12 +161,20 @@ export {
   orbitalProjectiles,
   orbitalBeams,
   clampAngleToPlanetoidTurretArc,
+  hasTerminalLineOfSight,
   findNearestPlanetoidTerminal,
   activateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
   feedOrbitalInput,
   updateOrbitalStrike,
   resetOrbitalStrike,
+  setTurretSpriteRegistry,
+  getTurretSpriteRegistry,
+  getTurretMountMetadata,
+  drawPlanetoidTerminalAndBulkhead,
+  drawPlanetoidMovingBarrels,
+  drawPlanetoidCasemateShield,
+  drawPlanetoidTurretAimAndMuzzleFx,
   preloadArena4Backdrop,
   drawArena4Background,
   drawArena4Foreground,

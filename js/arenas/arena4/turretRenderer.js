@@ -1,0 +1,689 @@
+// =========================================================================
+// ARENAS/ARENA4/TURRETRENDERER.JS - KAZAMATY, RUCHOME LUFY Z ODRZUTEM I TERMINALE
+// Czysty modul-lisc (0 importow, 0 cykli).
+// Kolejnosc warstw per planetoida (wywolywana przez renderer.js):
+//   1) drawPlanetoidTerminalAndBulkhead (wnetrze jaskini: grodz zamka, kable, konsola)
+//   2) drawPlanetoidMovingBarrels       (ruchome lufy na barrelPivot z odrzutem)
+//   3) [korpus wielokatow skalnych w renderer.js]
+//   4) drawPlanetoidCasemateShield      (nieruchoma przednia oslona pancernej kazamaty)
+//   5) drawPlanetoidTurretAimAndMuzzleFx (stozki celowania, blyski wylotu, dym, luki)
+// Gotowe sloty pod podmiane na sprite'y WebP w Etapie 2B (casemateAnchor, barrelPivot,
+// recoilAxis, muzzleOffset, setTurretSpriteRegistry).
+// ZERO shadowBlur > 0, ZERO gradientow, ZERO ctx.filter, ZERO alokacji w draw().
+// ZERO EMOJIS.
+// =========================================================================
+
+const _dashArc = [8, 6];
+const _dashRail = [6, 5];
+const _dashEmpty = [];
+
+let _turretSpriteRegistry = null;
+
+export function setTurretSpriteRegistry(registry) {
+  _turretSpriteRegistry = registry || null;
+}
+
+export function getTurretSpriteRegistry() {
+  return _turretSpriteRegistry;
+}
+
+export function getTurretMountMetadata(ps) {
+  if (!ps || !ps.def || !ps.def.turret) return null;
+  const t = ps.def.turret;
+  return {
+    planetoidId: ps.id,
+    type: t.type,
+    casemateAnchor: t.casemateAnchor || { localX: t.localX, localY: t.localY },
+    barrelPivot: t.barrelPivot || { localX: t.localX, localY: t.localY },
+    recoilAxis: t.recoilAxis || { dx: -1, dy: 0 },
+    muzzleOffset: t.muzzleOffset || { x: t.barrelLen || 52, y: 0 },
+    sprites: (_turretSpriteRegistry && _turretSpriteRegistry[ps.id]) || t.sprites || null
+  };
+}
+
+function getPlanetoidSprites(ps, overrideSlots) {
+  if (overrideSlots && overrideSlots[ps.id]) return overrideSlots[ps.id];
+  if (_turretSpriteRegistry && _turretSpriteRegistry[ps.id]) return _turretSpriteRegistry[ps.id];
+  return (ps.def && ps.def.turret && ps.def.turret.sprites) || null;
+}
+
+function isDrawableSprite(img) {
+  return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
+}
+
+/**
+ * WARSTWA 1 (w lokalnej przestrzeni planetoidy):
+ * Pancerna grodz z tylu gniazda dziala, gruby przewod zasilajaco-sterowniczy
+ * po scianie/podlodze jaskini oraz konsola terminala bojowego z pulsujaca dioda statusu.
+ */
+export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots = null) {
+  if (!ctx || !ps || !ps.def) return;
+  const def = ps.def;
+  const term = def.terminal;
+  const tDef = def.turret;
+  const tx = term.localX;
+  const ty = term.localY;
+  const isCtrl = !!ps.isControlled;
+  const firePulse = ps.terminalPulseTimer > 0 ? Math.min(1, ps.terminalPulseTimer / 0.30) : 0;
+  const pulse = 0.60 + 0.40 * Math.sin(nowTime * (isCtrl ? 11.5 : 4.8));
+  const termColor = isCtrl ? '#facc15' : def.accentColor;
+
+  // 1. Pancerna grodz zamka dziala po wewnetrznej stronie sciany jaskini
+  const breech = term.breechAnchor;
+  if (breech) {
+    const bx = breech.localX;
+    const by = breech.localY;
+    const sideSign = bx >= tx ? 1 : -1; // +1 sciana po prawej, -1 sciana po lewej
+    ctx.save();
+    ctx.translate(bx, by);
+
+    // Gniazdo grodzi wtopione w sciane jaskini
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(sideSign > 0 ? -14 : -4, -26, 18, 52);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(sideSign > 0 ? -14 : -4, -26, 18, 52);
+
+    // Wewnetrzna plyta zamka i zebra chlodzenia zamka
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(sideSign > 0 ? -11 : -1, -18, 12, 36);
+    ctx.fillStyle = '#0f172a';
+    for (let r = -12; r <= 12; r += 8) {
+      ctx.fillRect(sideSign > 0 ? -9 : 1, r - 1.5, 8, 3);
+    }
+
+    // Dioda zamka (pulsuje z moca podczas strzalu i przejecia)
+    ctx.fillStyle = firePulse > 0.1 ? '#fef08a' : (isCtrl ? '#facc15' : tDef.color);
+    ctx.globalAlpha = 0.55 + Math.max(firePulse * 0.45, pulse * 0.35);
+    ctx.fillRect(sideSign > 0 ? -12 : 4, -23, 6, 4);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  // 2. Gruby przewod zasilajaco-sterowniczy biegnacy po scianie/podlodze jaskini
+  const waypoints = term.cableWaypoints;
+  if (Array.isArray(waypoints) && waypoints.length >= 2) {
+    // Zewnetrzny pancerz kabla
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(waypoints[0][0], waypoints[0][1] - 6);
+    for (let w = 1; w < waypoints.length; w++) {
+      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? 0 : 4));
+    }
+    ctx.stroke();
+
+    // Wewnetrzna zyla kabla (pulsuje przy przejeciu / strzale)
+    ctx.strokeStyle = firePulse > 0.1 ? '#fef08a' : termColor;
+    ctx.globalAlpha = isCtrl ? (0.68 + pulse * 0.30) : (0.32 + pulse * 0.18);
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(waypoints[0][0], waypoints[0][1] - 6);
+    for (let w = 1; w < waypoints.length; w++) {
+      ctx.lineTo(waypoints[w][0], waypoints[w][1] - (w === waypoints.length - 1 ? 0 : 4));
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Opaski mocujace przewod do skaly
+    ctx.fillStyle = '#94a3b8';
+    for (let w = 1; w < waypoints.length - 1; w++) {
+      ctx.fillRect(waypoints[w][0] - 3, waypoints[w][1] - 8, 6, 7);
+    }
+  }
+
+  // 3. Konsola terminala bojowego (opcjonalny sprite WebP w Etapie 2B)
+  const sprites = getPlanetoidSprites(ps, spriteSlots);
+  if (sprites && isDrawableSprite(sprites.terminal) && typeof ctx.drawImage === 'function') {
+    ctx.drawImage(sprites.terminal, tx - 22, ty - 56, 44, 56);
+  } else {
+    // Subtelny znacznik zasiegu wewnatrz komory (bez wystajacego kolka przez sciane)
+    ctx.strokeStyle = termColor;
+    ctx.globalAlpha = isCtrl ? 0.52 : (0.20 + pulse * 0.14);
+    ctx.lineWidth = isCtrl ? 2.0 : 1.3;
+    ctx.beginPath();
+    ctx.arc(tx, ty - 26, 36, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Cokol pancerny
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(tx - 19, ty - 8, 38, 8);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(tx - 16, ty - 50, 32, 44);
+    ctx.strokeStyle = termColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tx - 16, ty - 50, 32, 44);
+
+    // Ekran taktyczny konsoli
+    ctx.fillStyle = '#0b1322';
+    ctx.fillRect(tx - 12, ty - 45, 24, 18);
+    ctx.fillStyle = termColor;
+    ctx.globalAlpha = 0.65 + Math.max(firePulse * 0.35, pulse * 0.25);
+    ctx.fillRect(tx - 10, ty - 43, 20, 14);
+    ctx.globalAlpha = 1;
+
+    // Pasek celownika na ekranie
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(tx - 8, ty - 37, 16, 2);
+    ctx.fillRect(tx - 1, ty - 41, 2, 10);
+
+    // Dioda statusu pulsujaca podczas przejecia/ostrzalu
+    const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.35);
+    ctx.fillStyle = firePulse > 0.15 ? '#ffffff' : (isCtrl ? '#fde047' : termColor);
+    ctx.globalAlpha = ledAlpha;
+    ctx.beginPath();
+    ctx.arc(tx + 10, ty - 18, isCtrl ? 3.8 : 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Panel klawiszy
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(tx - 11, ty - 22, 14, 7);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(tx - 9, ty - 20, 4, 3);
+    ctx.fillRect(tx - 3, ty - 20, 4, 3);
+  }
+
+  // Etykieta taktyczna konsoli
+  ctx.font = 'bold 10px monospace';
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(`${def.code} ${tDef.short}`, tx, ty - 54);
+  ctx.font = 'bold 9px monospace';
+  ctx.fillStyle = termColor;
+  ctx.fillText(isCtrl ? '[AKTYWNY]' : '[3] PANEL', tx, ty - 65);
+}
+
+/**
+ * WARSTWA 2 (w lokalnej przestrzeni planetoidy, PRZED wielokatami skaly i przednia tarcza kazamaty):
+ * Ruchome lufy obracajace sie na barrelPivot z fizycznym odrzutem wzdluz recoilAxis.
+ */
+export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime, spriteSlots = null) {
+  if (!ctx || !ps || !ps.def || !ps.def.turret) return;
+  const tDef = ps.def.turret;
+  const pivot = tDef.barrelPivot || { localX: tDef.localX, localY: tDef.localY };
+  const recoilAxis = tDef.recoilAxis || { dx: -1, dy: 0 };
+  const localBarrelAngle = tDef.baseAngle + (ps.turretRelAngle || 0);
+  const sprites = getPlanetoidSprites(ps, spriteSlots);
+
+  ctx.save();
+  ctx.translate(pivot.localX, pivot.localY);
+  ctx.rotate(localBarrelAngle);
+
+  if (tDef.type === 'TWIN_AUTOCANNON') {
+    const spacing = tDef.barrelSpacing || 8;
+    const recL = ps.recoilL || 0;
+    const recR = ps.recoilR || 0;
+    const len = tDef.barrelLen || 52;
+
+    if (sprites && isDrawableSprite(sprites.barrelLeft) && isDrawableSprite(sprites.barrelRight) && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(sprites.barrelLeft, recoilAxis.dx * recL, -spacing - 5, len + 12, 10);
+      ctx.drawImage(sprites.barrelRight, recoilAxis.dx * recR, spacing - 5, len + 12, 10);
+    } else {
+      // Dwie rownolegle lufy cofajace sie naprzemiennie (recoilL / recoilR)
+      for (let b = 0; b < 2; b++) {
+        const rec = b === 0 ? recL : recR;
+        const offX = recoilAxis.dx * rec;
+        const cy = b === 0 ? -spacing : spacing;
+
+        // Glowny korpus lufy (wsuwa sie w glab kazamaty podczas odrzutu)
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-4 + offX, cy - 4.2, len + 2, 8.4);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-2 + offX, cy - 3.6, len - 2, 5.0);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(4 + offX, cy - 3.2, len - 14, 1.8);
+
+        // Kolnierz chlodzacy po srodku lufy
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(16 + offX, cy - 5.0, 12, 10.0);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(19 + offX, cy - 4.5, 2, 9.0);
+        ctx.fillRect(23 + offX, cy - 4.5, 2, 9.0);
+
+        // Hamulec wylotowy
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(len - 10 + offX, cy - 4.8, 11, 9.6);
+        ctx.fillStyle = tDef.color;
+        ctx.fillRect(len - 8 + offX, cy - 3.2, 6, 2.0);
+        ctx.fillRect(len - 8 + offX, cy + 1.2, 6, 2.0);
+      }
+    }
+  } else if (tDef.type === 'NAPALM_MORTAR') {
+    const rec = ps.mortarRecoil || 0;
+    const offX = recoilAxis.dx * rec;
+    const len = tDef.barrelLen || 52;
+
+    if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(sprites.barrel, -8 + offX, -18, len + 18, 36);
+    } else {
+      // Zewnetrzna rura paliwowa u gory lufy (cofa sie razem z lufa)
+      ctx.fillStyle = '#7c2d12';
+      ctx.fillRect(2 + offX, -16, len - 14, 4.5);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(10 + offX, -15, len - 28, 2.2);
+
+      // Cylinder oporopowrotnika hydraulicznego u spodu
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-4 + offX * 0.55, 11, 34, 6);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(22 + offX, 12.2, 16, 3.6);
+
+      // Krotka, masywna, gruba lufa mozdzierza
+      ctx.fillStyle = '#3b2d24';
+      ctx.fillRect(-8 + offX, -13, len + 4, 26);
+      ctx.fillStyle = '#6b5546';
+      ctx.fillRect(-4 + offX, -11, len - 4, 15);
+      ctx.fillStyle = '#a68974';
+      ctx.fillRect(2 + offX, -10, len - 14, 4);
+
+      // Pierscienie wzmacniajace i ciezki kolnierz hamulca wylotowego
+      ctx.fillStyle = '#1f1916';
+      ctx.fillRect(14 + offX, -14.5, 7, 29);
+      ctx.fillRect(len - 12 + offX, -15.5, 13, 31);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(len - 9 + offX, -12, 6, 4);
+      ctx.fillRect(len - 9 + offX, 8, 6, 4);
+      // Wylot lufy (ciemny otwor kalibru)
+      ctx.fillStyle = '#0c0a09';
+      ctx.fillRect(len - 2 + offX, -9, 3, 18);
+    }
+  } else {
+    // P-03 RAILGUN: dluga, dwuszynowa (dzielona) lufa z wyraznym przeswitem posrodku
+    const rec = ps.railRecoil || 0;
+    const offX = recoilAxis.dx * rec;
+    const len = tDef.barrelLen || 72;
+    const halfGap = (tDef.railGap || 10) * 0.5; // 5 px -> 10 px przeswit po srodku
+    const charge = ps.chargeRatio || 0;
+    const heat = ps.railHeat || 0;
+
+    if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(sprites.barrel, -8 + offX, -18, len + 18, 36);
+    } else {
+      // Tylny jarzmowy mostek laczacy obie szyny (wsuwa sie w kazamate)
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-10 + offX, -14, 22, 28);
+
+      // Gorna szyna i dolna szyna z czystym przeswitem po srodku (-halfGap .. +halfGap)
+      for (let s = 0; s < 2; s++) {
+        const yTop = s === 0 ? -(halfGap + 7.5) : halfGap;
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0 + offX, yTop, len + 2, 7.5);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(2 + offX, yTop + (s === 0 ? 1.0 : 2.5), len - 4, 3.8);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(8 + offX, yTop + (s === 0 ? 1.0 : 4.8), len - 16, 1.4);
+
+        // Cewki elektromagnetyczne wzdluz szyn
+        ctx.fillStyle = heat > 0.15 ? '#e879f9' : '#64748b';
+        for (let cxPos = 18; cxPos <= len - 14; cxPos += 14) {
+          ctx.fillRect(cxPos + offX, yTop + (s === 0 ? -1.5 : 6.0), 5, 3.0);
+        }
+
+        // Krawedz przewodzaca od strony przeswitu
+        ctx.fillStyle = (charge > 0.02 || heat > 0.2) ? '#f0abfc' : '#22d3ee';
+        ctx.fillRect(10 + offX, s === 0 ? -(halfGap + 1.4) : halfGap, len - 12, 1.6);
+      }
+
+      // Przeswit miedzy szynami podczas fazy ladowania (0.42 s): narastajacy rdzen i luki!
+      if (charge > 0.02 || (orbitalControlState && orbitalControlState.railCharging && orbitalControlState.planetoid === ps)) {
+        const cVal = Math.max(0.08, charge);
+        const coreH = 1.6 + cVal * (halfGap * 1.45);
+        const coreLen = (len - 10) * (0.35 + 0.65 * cVal);
+
+        ctx.fillStyle = '#c084fc';
+        ctx.globalAlpha = 0.35 + cVal * 0.55;
+        ctx.fillRect(10 + offX, -coreH * 0.65, coreLen, coreH * 1.3);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.65 + cVal * 0.35;
+        ctx.fillRect(12 + offX, -coreH * 0.28, coreLen * 0.92, coreH * 0.56);
+
+        // Przeskakujace luki elektryczne miedzy gorna a dolna szyna (deterministyczne, 0 alokacji)
+        ctx.strokeStyle = '#f5d0fe';
+        ctx.lineWidth = 1.3 + cVal * 1.1;
+        ctx.beginPath();
+        for (let a = 0; a < 4; a++) {
+          const ax = 16 + a * ((len - 24) / 3.2) + Math.sin(nowTime * 42 + a * 3.1) * 4 + offX;
+          const midY = Math.sin(nowTime * 68 + a * 5.7) * (halfGap * 0.55);
+          ctx.moveTo(ax, -halfGap);
+          ctx.lineTo(ax + 3, midY);
+          ctx.lineTo(ax - 2, halfGap);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * WARSTWA 3 (w lokalnej przestrzeni planetoidy, PO korpusie skaly):
+ * Nieruchoma pancerna kazamata / jarzmo wtopione gleboko w skale:
+ * plyty pancerza, nity, zebra chlodzace i przednia oslona jarzma przykrywajaca nasade lufy.
+ */
+export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null) {
+  if (!ctx || !ps || !ps.def || !ps.def.turret) return;
+  const tDef = ps.def.turret;
+  const anchor = tDef.casemateAnchor || { localX: tDef.localX, localY: tDef.localY };
+  const sprites = getPlanetoidSprites(ps, spriteSlots);
+  const isCtrl = !!ps.isControlled;
+
+  ctx.save();
+  ctx.translate(anchor.localX, anchor.localY);
+  ctx.rotate(tDef.baseAngle);
+
+  if (sprites && isDrawableSprite(sprites.casemateShield) && typeof ctx.drawImage === 'function') {
+    ctx.drawImage(sprites.casemateShield, -36, -34, 64, 68);
+    ctx.restore();
+    return;
+  }
+
+  if (tDef.type === 'TWIN_AUTOCANNON') {
+    // Nieruchoma kazamata Podwojnego Dzialka (stalowo-bazaltowa)
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(-34, -28);
+    ctx.lineTo(6, -24);
+    ctx.lineTo(16, -15);
+    ctx.lineTo(16, 15);
+    ctx.lineTo(6, 24);
+    ctx.lineTo(-34, 28);
+    ctx.lineTo(-42, 16);
+    ctx.lineTo(-42, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = isCtrl ? tDef.color : '#64748b';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Przednia plyta oslony jarzma przykrywajaca nasady luf
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-20, -18, 30, 36);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(-20, -18, 30, 36);
+
+    // Zebra chlodzace kazamaty
+    ctx.fillStyle = '#0f172a';
+    for (let ry = -13; ry <= 13; ry += 6.5) {
+      ctx.fillRect(-35, ry - 1.5, 11, 3);
+    }
+    // Nity pancerne
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-17, -15, 2.5, 2.5);
+    ctx.fillRect(-17, 12.5, 2.5, 2.5);
+    ctx.fillRect(5, -15, 2.5, 2.5);
+    ctx.fillRect(5, 12.5, 2.5, 2.5);
+
+    // Akcent statusu
+    ctx.fillStyle = tDef.color;
+    ctx.fillRect(-8, -5, 12, 10);
+  } else if (tDef.type === 'NAPALM_MORTAR') {
+    // Masywna przemyslowo-gornicza kazamata Mozdzierza
+    ctx.fillStyle = '#29201a';
+    ctx.beginPath();
+    ctx.moveTo(-38, -32);
+    ctx.lineTo(4, -27);
+    ctx.lineTo(15, -17);
+    ctx.lineTo(15, 17);
+    ctx.lineTo(4, 27);
+    ctx.lineTo(-38, 32);
+    ctx.lineTo(-46, 18);
+    ctx.lineTo(-46, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = isCtrl ? '#f97316' : '#927962';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Ciezka tarcza jarzma
+    ctx.fillStyle = '#47362b';
+    ctx.fillRect(-22, -21, 32, 42);
+    ctx.strokeStyle = '#b48a68';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-22, -21, 32, 42);
+
+    // Zebra chlodzace i zbiornik zaplonowy
+    ctx.fillStyle = '#1c1512';
+    for (let ry = -16; ry <= 16; ry += 8) {
+      ctx.fillRect(-39, ry - 2, 13, 4);
+    }
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(-14, -8, 12, 16);
+    ctx.fillStyle = '#fef08a';
+    ctx.globalAlpha = 0.5 + 0.35 * Math.sin(nowTime * 6.5);
+    ctx.fillRect(-11, -5, 6, 10);
+    ctx.globalAlpha = 1;
+
+    // Ciezke sruby/nity
+    ctx.fillStyle = '#d6b892';
+    ctx.fillRect(-19, -18, 3, 3);
+    ctx.fillRect(-19, 15, 3, 3);
+    ctx.fillRect(5, -18, 3, 3);
+    ctx.fillRect(5, 15, 3, 3);
+  } else {
+    // Forteczna kazamata Dziala Szynowego (P-03) z rozgrzewanymi zebrami chlodzacymi
+    const heat = ps.railHeat || 0;
+    const charge = ps.chargeRatio || 0;
+    ctx.fillStyle = '#171f2e';
+    ctx.beginPath();
+    ctx.moveTo(-44, -36);
+    ctx.lineTo(8, -30);
+    ctx.lineTo(20, -18);
+    ctx.lineTo(20, 18);
+    ctx.lineTo(8, 30);
+    ctx.lineTo(-44, 36);
+    ctx.lineTo(-52, 20);
+    ctx.lineTo(-52, -20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = isCtrl ? '#a855f7' : '#64748b';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Przednia plyta opancerzenia jarzma
+    ctx.fillStyle = '#29354a';
+    ctx.fillRect(-24, -22, 38, 44);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-24, -22, 38, 44);
+
+    // Rozgrzewane zebra chlodzace po bokach kazamaty
+    const finColor = heat > 0.45 ? '#f0abfc' : (heat > 0.12 || charge > 0.25 ? '#c084fc' : '#22d3ee');
+    ctx.fillStyle = '#0f172a';
+    for (let ry = -22; ry <= 22; ry += 8.8) {
+      ctx.fillRect(-44, ry - 2.2, 16, 4.4);
+    }
+    ctx.fillStyle = finColor;
+    ctx.globalAlpha = 0.35 + Math.max(heat * 0.65, charge * 0.55);
+    for (let ry = -22; ry <= 22; ry += 8.8) {
+      ctx.fillRect(-42, ry - 1.2, 12, 2.4);
+    }
+    ctx.globalAlpha = 1;
+
+    // Kondensator centralny i nity
+    ctx.fillStyle = charge > 0.05 ? '#e879f9' : '#a855f7';
+    ctx.fillRect(-10, -7, 16, 14);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-21, -19, 3, 3);
+    ctx.fillRect(-21, 16, 3, 3);
+    ctx.fillRect(9, -19, 3, 3);
+    ctx.fillRect(9, 16, 3, 3);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * WARSTWA 4 (w przestrzeni swiata, po postaciach):
+ * Stozki limitu kata celowania, celownik, wiazka ladowania Railguna
+ * oraz efekty wylotu (blysk przy aktywnej lufie P-01, dym z hamulca P-02, impuls P-03).
+ */
+export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, nowTime) {
+  if (!ctx || !ps || !ps.def || !ps.def.turret) return;
+  const tDef = ps.def.turret;
+  const tx = ps.turretX;
+  const ty = ps.turretY;
+  const centerAxis = tDef.baseAngle + ps.angle;
+  const arcMin = centerAxis - tDef.maxArcRad;
+  const arcMax = centerAxis + tDef.maxArcRad;
+  const isCtrl = !!ps.isControlled;
+
+  // 1. Stozek katu celowania i linia lasera
+  const coneRadius = isCtrl ? 920 : 210;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.arc(tx, ty, coneRadius, arcMin, arcMax);
+  ctx.closePath();
+  ctx.fillStyle = tDef.color;
+  ctx.globalAlpha = isCtrl ? 0.11 : 0.04;
+  ctx.fill();
+
+  ctx.globalAlpha = isCtrl ? 0.65 : 0.22;
+  ctx.strokeStyle = tDef.color;
+  ctx.lineWidth = isCtrl ? 1.8 : 1.1;
+  ctx.setLineDash(_dashArc);
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(tx + Math.cos(arcMin) * coneRadius, ty + Math.sin(arcMin) * coneRadius);
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(tx + Math.cos(arcMax) * coneRadius, ty + Math.sin(arcMax) * coneRadius);
+  ctx.stroke();
+  ctx.setLineDash(_dashEmpty);
+
+  if (isCtrl) {
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.arc(tx, ty, coneRadius, arcMin, arcMax);
+    ctx.stroke();
+
+    const aimA = ps.turretWorldAngle;
+    const aimLen = tDef.type === 'RAILGUN' ? 2150 : 1240;
+    ctx.globalAlpha = 0.72;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash(_dashRail);
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx + Math.cos(aimA) * aimLen, ty + Math.sin(aimA) * aimLen);
+    ctx.stroke();
+    ctx.setLineDash(_dashEmpty);
+
+    if (tDef.type === 'RAILGUN' && orbitalControlState && orbitalControlState.railCharging) {
+      const cr = ps.chargeRatio || 0;
+      ctx.globalAlpha = 0.45 + cr * 0.55;
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 2 + cr * 5;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(orbitalControlState.railAimEndX, orbitalControlState.railAimEndY);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // 2. Efekty wylotowe na czubku lufy (w ukladzie obrotu lufy)
+  const hasFlash = ps.muzzleFlashTimer > 0;
+  const hasMortarSmoke = (tDef.type === 'NAPALM_MORTAR' && ps.mortarSmokeTimer > 0);
+  if (!hasFlash && !hasMortarSmoke) return;
+
+  ctx.save();
+  ctx.translate(tx, ty);
+  ctx.rotate(ps.turretWorldAngle);
+
+  const mLen = (tDef.muzzleOffset && tDef.muzzleOffset.x) || tDef.barrelLen || 52;
+  const flashFrac = hasFlash ? Math.min(1, ps.muzzleFlashTimer / Math.max(0.02, ps.muzzleFlashMax || 0.08)) : 0;
+
+  if (tDef.type === 'TWIN_AUTOCANNON' && hasFlash) {
+    const spacing = tDef.barrelSpacing || 8;
+    const isRight = ps.lastFiredBarrel === 1;
+    const activeRec = isRight ? (ps.recoilR || 0) : (ps.recoilL || 0);
+    const fy = isRight ? spacing : -spacing;
+    const fx = mLen - activeRec;
+
+    // Krotki blysk hamulca wylotowego dokladnie przy aktywnej lufie
+    ctx.fillStyle = '#38bdf8';
+    ctx.globalAlpha = flashFrac * 0.65;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - 7);
+    ctx.lineTo(fx + 22 * flashFrac + 6, fy);
+    ctx.lineTo(fx, fy + 7);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fef08a';
+    ctx.globalAlpha = flashFrac;
+    ctx.beginPath();
+    ctx.arc(fx + 4, fy, 7.5 * flashFrac + 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Boczne strumienie z hamulca wylotowego
+    ctx.fillRect(fx - 3, fy - 10 * flashFrac, 3, 20 * flashFrac);
+  } else if (tDef.type === 'NAPALM_MORTAR') {
+    const rec = ps.mortarRecoil || 0;
+    const fx = mLen - rec;
+
+    // Chmura goracego dymu z hamulca wylotowego po strzale
+    if (hasMortarSmoke) {
+      const sFrac = Math.min(1, ps.mortarSmokeTimer / 0.44);
+      const age = 1 - sFrac;
+      ctx.fillStyle = '#78716c';
+      for (let k = 0; k < 5; k++) {
+        const spreadA = (k - 2) * 0.34 + Math.sin(nowTime * 8 + k) * 0.08;
+        const dist = 10 + age * (46 + k * 7);
+        const px = fx + Math.cos(spreadA) * dist;
+        const py = Math.sin(spreadA) * dist * 0.85;
+        const rad = 6 + age * (11 + (k % 2) * 4);
+        ctx.globalAlpha = sFrac * (0.42 - (k % 3) * 0.06);
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#fb923c';
+      ctx.globalAlpha = sFrac * sFrac * 0.55;
+      ctx.beginPath();
+      ctx.arc(fx + 8 + age * 14, 0, 10 * sFrac + 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (hasFlash) {
+      ctx.fillStyle = '#f97316';
+      ctx.globalAlpha = flashFrac * 0.85;
+      ctx.beginPath();
+      ctx.arc(fx + 8, 0, 17 * flashFrac + 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.globalAlpha = flashFrac;
+      ctx.beginPath();
+      ctx.arc(fx + 6, 0, 9 * flashFrac + 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (hasFlash) {
+    // RAILGUN: ostry impuls plazmowy z przeswitu miedzy szynami
+    const rec = ps.railRecoil || 0;
+    const fx = mLen - rec;
+    ctx.fillStyle = '#c084fc';
+    ctx.globalAlpha = flashFrac * 0.78;
+    ctx.beginPath();
+    ctx.moveTo(fx - 6, -12 * flashFrac);
+    ctx.lineTo(fx + 32 * flashFrac + 10, 0);
+    ctx.lineTo(fx - 6, 12 * flashFrac);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = flashFrac;
+    ctx.beginPath();
+    ctx.arc(fx + 4, 0, 9 * flashFrac + 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}

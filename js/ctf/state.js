@@ -35,8 +35,8 @@ export const CTF_ARENA_BASES = Object.freeze({
     red: Object.freeze({ x: 3980, y: 1200 })
   }),
   ARENA_4: Object.freeze({
-    blue: Object.freeze({ x: 2300, y: 1986 }),
-    red: Object.freeze({ x: 4865, y: 1788 })
+    blue: Object.freeze({ x: 2145, y: 1852 }),
+    red: Object.freeze({ x: 4815, y: 1834 })
   }),
   ARENA_5: Object.freeze({
     blue: Object.freeze({ x: 220, y: 1200 }),

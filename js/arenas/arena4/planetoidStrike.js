@@ -24,7 +24,8 @@ import {
   applyExplosionImpulseToDriftingAsteroids
 } from './driftingAsteroids.js';
 import {
-  intersectSegmentWithClosedPolygon
+  intersectSegmentWithClosedPolygon,
+  pointInPolygon
 } from '../../obstacles/polygonCollision.js';
 import {
   registerArena4OrbitalHandler,
@@ -149,6 +150,50 @@ export function clampAngleToPlanetoidTurretArc(ps, desiredWorldAngle) {
   };
 }
 
+/**
+ * Sprawdza, czy operator ma bezposredni dostep do terminala wewnatrz komory
+ * (brak litej sciany skalnej / kazamaty miedzy operatorem a konsola terminala).
+ * Blokuje aktywacje terminala przez sciane z zewnatrz planetoidy.
+ */
+export function hasTerminalLineOfSight(ps, entity) {
+  if (!ps || !entity || entity.isDead) return false;
+  const ex = entity.x + (entity.w || 24) * 0.5;
+  const ey = entity.y + (entity.h || 70) * 0.5;
+  // Pozycja ekranu konsoli z uwzglednieniem aktualnego obrotu planetoidy (0, -26)
+  const consoleX = ps.terminalX + 26 * ps.sin;
+  const consoleY = ps.terminalY - 26 * ps.cos;
+
+  const plats = ps.platforms;
+  if (!Array.isArray(plats) || plats.length === 0) return true;
+
+  const dx = consoleX - ex;
+  const dy = consoleY - ey;
+  const distSq = dx * dx + dy * dy;
+
+  for (let i = 0; i < plats.length; i++) {
+    const plat = plats[i];
+    if (!plat || !plat.isClosedPolygon || plat.solid === false || !Array.isArray(plat.polygon)) continue;
+    const b = plat._polyBounds;
+    if (b) {
+      const segMinX = ex < consoleX ? ex : consoleX;
+      const segMaxX = ex > consoleX ? ex : consoleX;
+      const segMinY = ey < consoleY ? ey : consoleY;
+      const segMaxY = ey > consoleY ? ey : consoleY;
+      if (segMaxX < b.minX - 2 || segMinX > b.maxX + 2 || segMaxY < b.minY - 2 || segMinY > b.maxY + 2) {
+        continue;
+      }
+    }
+    if (pointInPolygon(ex, ey, plat.polygon)) return false;
+    if (distSq > 9) {
+      const hit = intersectSegmentWithClosedPolygon(ex, ey, consoleX, consoleY, plat.polygon, b, _polyRayHit);
+      if (hit && hit.hit && hit.t > 0.005 && hit.t < 0.995) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function findNearestPlanetoidTerminal(entity) {
   _terminalPromptScratch.near = false;
   _terminalPromptScratch.planetoidId = null;
@@ -166,10 +211,10 @@ export function findNearestPlanetoidTerminal(entity) {
   let bestDist = Infinity;
   for (let i = 0; i < planetoidStates.length; i++) {
     const ps = planetoidStates[i];
-    const tx = ps.terminalX;
-    const ty = ps.terminalY - 26;
+    const tx = ps.terminalX + 26 * ps.sin;
+    const ty = ps.terminalY - 26 * ps.cos;
     const d = Math.hypot(ex - tx, ey - ty);
-    if (d <= ps.def.terminal.interactRadius && d < bestDist) {
+    if (d <= ps.def.terminal.interactRadius && d < bestDist && hasTerminalLineOfSight(ps, entity)) {
       bestDist = d;
       bestPs = ps;
     }
@@ -333,17 +378,43 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
   const sinA = Math.sin(worldAngle);
   const muzzleLen = tDef.barrelLen || 44;
 
-  // Dla Podwojnego Dzialka lekki boczny offset naprzemiennych luf
+  // Dla Podwojnego Dzialka naprzemienne cofanie luf L/R oraz dokladny offset wylotu
   let sideOff = 0;
   if (tDef.type === 'TWIN_AUTOCANNON') {
-    orbitalControlState.barrelToggle = orbitalControlState.barrelToggle ? 0 : 1;
-    sideOff = orbitalControlState.barrelToggle ? 7 : -7;
+    const spacing = tDef.barrelSpacing || 8;
+    const kick = tDef.recoilKick || 14;
+    const firedIdx = orbitalControlState.barrelToggle ? 1 : 0;
+    orbitalControlState.barrelToggle = firedIdx ? 0 : 1;
+    ps.lastFiredBarrel = firedIdx;
+    if (firedIdx === 0) {
+      ps.recoilL = kick;
+      sideOff = -spacing;
+    } else {
+      ps.recoilR = kick;
+      sideOff = spacing;
+    }
+    ps.turretRecoil = kick;
+    ps.muzzleFlashTimer = 0.075;
+    ps.muzzleFlashMax = 0.075;
+  } else if (tDef.type === 'NAPALM_MORTAR') {
+    const kick = tDef.recoilKick || 20;
+    ps.mortarRecoil = kick;
+    ps.mortarSmokeTimer = 0.44;
+    ps.turretRecoil = kick;
+    ps.muzzleFlashTimer = 0.12;
+    ps.muzzleFlashMax = 0.12;
+  } else {
+    const kick = tDef.recoilKick || 14;
+    ps.railRecoil = kick;
+    ps.railHeat = 1.0;
+    ps.turretRecoil = kick;
+    ps.muzzleFlashTimer = 0.16;
+    ps.muzzleFlashMax = 0.16;
   }
+  ps.terminalPulseTimer = 0.30;
+
   const mx = ps.turretX + cosA * muzzleLen - sinA * sideOff;
   const my = ps.turretY + sinA * muzzleLen + cosA * sideOff;
-
-  ps.turretRecoil = (tDef.type === 'RAILGUN') ? 14 : ((tDef.type === 'NAPALM_MORTAR') ? 11 : 6);
-  ps.muzzleFlashTimer = (tDef.type === 'RAILGUN') ? 0.14 : 0.08;
 
   if (!fromNetwork) {
     orbitalControlState.ammoLeft = Math.max(0, orbitalControlState.ammoLeft - 1);
@@ -647,7 +718,12 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
 
   let ps = null;
   if (options.planetoidId) {
-    ps = getPlanetoidStateById(options.planetoidId);
+    const cand = getPlanetoidStateById(options.planetoidId);
+    if (cand) {
+      if (options.fromNetwork || options.allowNearestFallback || hasTerminalLineOfSight(cand, owner)) {
+        ps = cand;
+      }
+    }
   } else {
     const prompt = findNearestPlanetoidTerminal(owner);
     if (prompt.near) {

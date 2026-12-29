@@ -1,11 +1,13 @@
 // =========================================================================
 // ARENAS/ARENA4/LAYOUT.JS - SEKTOR 04: PAS ORBITALNY (6600x3600 PX)
-// 3 unikalne, masywne planetoidy z organicznymi jaskiniami/szczelinami w ukladzie trojkata:
-// - P-01 ODLAMEK (lewa gorna, r=500): rozszczepiona ukosna szczelina + Podwojne Dzialko
-// - P-02 KOPALNIA (lewa dolna, r=680): krety chodnik jaskiniowy z komora terminala,
-//   pofalowanym dnem (4-12 deg) i niskim skosnym stropem (<136 px) + Mozdzierz Napalmowy
-// - P-03 BASTION (prawa, r=860): asymetryczna grota centralna z ukosnymi arteriami
-//   i naturalnym nawisem skalnym + Dzialo Szynowe Railgun
+// 3 unikalne, masywne planetoidy z niekrzyzujacymi sie, organicznymi kanalami:
+// - P-01 ODLAMEK (lewa gorna, r=500): jedna wygieta szczelina (S-luk) od zachodu
+//   przez komore terminala za zamkiem wschodniego Podwojnego Dzialka na gorny grzbiet
+// - P-02 KOPALNIA (lewa dolna, r=680): 2 calkowicie rozlaczne poziomy oddzielone lita
+//   przegroda skalna (gorny chodnik bojowy za Mozdzierzem + dolna pofalowana sztolnia
+//   ze skosnym niskim stropem <136 px)
+// - P-03 BASTION (prawa, r=860): 2 calkowicie rozlaczne strefy oddzielone grubym litym
+//   rdzeniem (zachodni bunkier za Railgunem + wschodnia grota lukowa z baza Red CTF)
 // Przeloty miedzy planetoidami wylacznie na jetpacku (ZERO strumieni wypychajacych).
 // Formacja leci w lewy dol (-0.96, +0.28); ogon pasa i wyprzedzane odlamki suna w (+0.96, -0.28).
 // Czysty modul lisciowy (0 importow, 0 cykli). ZERO EMOJIS.
@@ -25,15 +27,15 @@ export const ARENA_4_ASSET_URLS = Object.freeze({
   preview: 'assets/arena4_preview.webp'
 });
 
-// Bazy CTF: Blue na grzbiecie KOPALNI, Red w oslonietej wschodniej arterii BASTIONU
+// Bazy CTF: Blue na grzbiecie KOPALNI, Red w oslonietej wschodniej grocie lukowej BASTIONU
 export const ARENA_4_CTF_BASES = Object.freeze({
-  blue: Object.freeze({ x: 2300, y: 1986 }),
-  red: Object.freeze({ x: 4865, y: 1788 })
+  blue: Object.freeze({ x: 2145, y: 1852 }),
+  red: Object.freeze({ x: 4815, y: 1834 })
 });
 
 const DEG_TO_RAD = Math.PI / 180;
 
-// Definicje 3 unikalnych planetoid (promienie <= 880 px pod bezszwowe WebP <= 2048 px w Etapie 2)
+// Definicje 3 unikalnych planetoid (promienie <= 880 px pod bezszwowe WebP <= 2048 px w Etapie 2B)
 // Ciezka fizyka obrotu z realna bezwladnoscia: Odlamek (~30 deg/s) > Kopalnia (~22 deg/s) > Bastion (~16.6 deg/s)
 export const ARENA_4_PLANETOID_DEFS = Object.freeze([
   Object.freeze({
@@ -55,20 +57,35 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     linerColor: '#38bdf8',
     accentColor: '#38bdf8',
     terminal: Object.freeze({
-      localX: -45,
-      localY: 97,
-      interactRadius: 92
+      localX: 268,
+      localY: -42,
+      interactRadius: 86,
+      breechAnchor: Object.freeze({ localX: 318, localY: -66 }),
+      cableWaypoints: Object.freeze([
+        Object.freeze([268, -42]),
+        Object.freeze([292, -42]),
+        Object.freeze([312, -50]),
+        Object.freeze([318, -66])
+      ])
     }),
     turret: Object.freeze({
       type: 'TWIN_AUTOCANNON',
       name: 'PODWOJNE DZIALKO',
       short: 'DZIALKO',
-      localX: 405,
-      localY: -152,
+      localX: 416,
+      localY: -58,
       baseAngle: 0.14,
       maxArcRad: 38 * DEG_TO_RAD,
       maxArcDeg: 38,
-      barrelLen: 48,
+      barrelLen: 52,
+      barrelSpacing: 8,
+      recoilKick: 14,
+      recoilReturnSec: 0.14,
+      casemateAnchor: Object.freeze({ localX: 416, localY: -58 }),
+      barrelPivot: Object.freeze({ localX: 416, localY: -58 }),
+      recoilAxis: Object.freeze({ dx: -1, dy: 0 }),
+      muzzleOffset: Object.freeze({ x: 52, y: 0 }),
+      sprites: null,
       fireInterval: 0.115,
       projectileSpeed: 29,
       damage: 24,
@@ -76,25 +93,24 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       color: '#38bdf8'
     }),
     thrusters: Object.freeze([
-      Object.freeze({ localX: -420, localY: -148, dirX: 0, dirY: -1, spinSign: 1 }),
-      Object.freeze({ localX: 410, localY: 174, dirX: 0, dirY: 1, spinSign: 1 }),
-      Object.freeze({ localX: 418, localY: -136, dirX: 0, dirY: -1, spinSign: -1 }),
-      Object.freeze({ localX: -395, localY: 176, dirX: 0, dirY: 1, spinSign: -1 })
+      Object.freeze({ localX: -375, localY: -195, dirX: 0, dirY: -1, spinSign: 1 }),
+      Object.freeze({ localX: 385, localY: 184, dirX: 0, dirY: 1, spinSign: 1 }),
+      Object.freeze({ localX: 392, localY: -186, dirX: 0, dirY: -1, spinSign: -1 }),
+      Object.freeze({ localX: -385, localY: 194, dirX: 0, dirY: 1, spinSign: -1 })
     ]),
-    // Organiczne wnetrze rozszczepionej szczeliny (wielokaty tla cutaway)
+    // Jedna wygieta szczelina (S-luk): zachod -> komora terminala za zamkiem -> gorny wylot
     cavePolygons: Object.freeze([
       Object.freeze([
-        [-435, -108], [-260, -64], [-110, -36], [35, -24], [175, -34], [310, -48], [445, -62],
-        [445, 108], [385, 102], [275, 112], [262, 188], [130, 192], [105, 108],
-        [-15, 98], [-155, 92], [-310, 86], [-440, 78]
+        [-382, -88], [-245, -104], [-105, -126], [48, -154], [55, -242],
+        [218, -232], [214, -172], [312, -162], [318, -42],
+        [195, -42], [75, -18], [-65, 8], [-205, 34], [-345, 60], [-465, 82]
       ])
     ]),
-    // Oszczedne, nierowne wregi wzmacniajace przy rdzeniu (bez prostych rur)
     caveBraces: Object.freeze([
-      Object.freeze({ x1: -185, y1: -48, x2: -172, y2: 91 }),
-      Object.freeze({ x1: -92, y1: -34, x2: -84, y2: 94 }),
-      Object.freeze({ x1: 68, y1: -26, x2: 78, y2: 105 }),
-      Object.freeze({ x1: 288, y1: -46, x2: 298, y2: 110 })
+      Object.freeze({ x1: -265, y1: -98, x2: -250, y2: 44 }),
+      Object.freeze({ x1: -108, y1: -124, x2: -94, y2: 14 }),
+      Object.freeze({ x1: 38, y1: -152, x2: 52, y2: -14 }),
+      Object.freeze({ x1: 218, y1: -170, x2: 224, y2: -42 })
     ])
   }),
   Object.freeze({
@@ -116,20 +132,34 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     linerColor: '#f97316',
     accentColor: '#f97316',
     terminal: Object.freeze({
-      localX: 40,
-      localY: 129,
-      interactRadius: 94
+      localX: 404,
+      localY: -158,
+      interactRadius: 86,
+      breechAnchor: Object.freeze({ localX: 448, localY: -206 }),
+      cableWaypoints: Object.freeze([
+        Object.freeze([404, -158]),
+        Object.freeze([428, -158]),
+        Object.freeze([444, -172]),
+        Object.freeze([448, -206])
+      ])
     }),
     turret: Object.freeze({
       type: 'NAPALM_MORTAR',
       name: 'MOZDZIERZ NAPALMOWY',
       short: 'MOZDZIERZ',
-      localX: 525,
-      localY: -232,
+      localX: 540,
+      localY: -222,
       baseAngle: -0.34,
       maxArcRad: 35 * DEG_TO_RAD,
       maxArcDeg: 35,
-      barrelLen: 50,
+      barrelLen: 52,
+      recoilKick: 20,
+      recoilReturnSec: 0.38,
+      casemateAnchor: Object.freeze({ localX: 540, localY: -222 }),
+      barrelPivot: Object.freeze({ localX: 540, localY: -222 }),
+      recoilAxis: Object.freeze({ dx: -1, dy: 0 }),
+      muzzleOffset: Object.freeze({ x: 52, y: 0 }),
+      sprites: null,
       fireInterval: 0.86,
       projectileSpeed: 19.2,
       gravity: 0.22,
@@ -139,26 +169,33 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       color: '#f97316'
     }),
     thrusters: Object.freeze([
-      Object.freeze({ localX: -600, localY: -192, dirX: 0, dirY: -1, spinSign: 1 }),
-      Object.freeze({ localX: 575, localY: 230, dirX: 0, dirY: 1, spinSign: 1 }),
-      Object.freeze({ localX: 585, localY: -178, dirX: 0, dirY: -1, spinSign: -1 }),
-      Object.freeze({ localX: -545, localY: 212, dirX: 0, dirY: 1, spinSign: -1 })
+      Object.freeze({ localX: -545, localY: -215, dirX: 0, dirY: -1, spinSign: 1 }),
+      Object.freeze({ localX: 515, localY: 318, dirX: 0, dirY: 1, spinSign: 1 }),
+      Object.freeze({ localX: 510, localY: -292, dirX: 0, dirY: -1, spinSign: -1 }),
+      Object.freeze({ localX: -510, localY: 288, dirX: 0, dirY: 1, spinSign: -1 })
     ]),
-    // Organiczny, krety chodnik jaskiniowy L z komora terminala i skosnym niskim stropem
+    // Dwa calkowicie rozlaczne poziomy: [0] gorny chodnik bojowy, [1] dolna sztolnia wydobywcza
     cavePolygons: Object.freeze([
       Object.freeze([
-        [-330, -252], [-140, -265], [-122, -135], [-135, -10], [-35, -56], [110, -48],
-        [225, 16], [365, 10], [495, -22], [615, -42],
-        [625, 128], [545, 138], [400, 120], [255, 138], [115, 134], [-30, 124], [-175, 144],
-        [-310, 128], [-332, -20], [-305, -140]
+        [-305, -296], [-210, -298], [-105, -300], [5, -302], [128, -296], [136, -388],
+        [324, -376], [326, -294], [448, -286], [450, -158],
+        [318, -158], [175, -162], [20, -156], [-140, -160], [-300, -152], [-445, -156]
+      ]),
+      Object.freeze([
+        [-508, 34], [-380, 44], [-225, 48], [-75, 38], [75, 42],
+        [205, 92], [345, 86], [468, 48], [520, 38],
+        [652, 204], [525, 200], [395, 198], [265, 212], [145, 206],
+        [5, 196], [-145, 206], [-295, 192], [-445, 198], [-648, 202]
       ])
     ]),
     caveBraces: Object.freeze([
-      Object.freeze({ x1: -292, y1: -115, x2: -132, y2: -102 }),
-      Object.freeze({ x1: -102, y1: -26, x2: -88, y2: 132 }),
-      Object.freeze({ x1: 118, y1: -44, x2: 126, y2: 134 }),
-      Object.freeze({ x1: 312, y1: 13, x2: 325, y2: 130 }),
-      Object.freeze({ x1: 482, y1: -18, x2: 496, y2: 132 })
+      Object.freeze({ x1: -275, y1: -294, x2: -268, y2: -154 }),
+      Object.freeze({ x1: -35, y1: -300, x2: -26, y2: -158 }),
+      Object.freeze({ x1: 332, y1: -292, x2: 338, y2: -158 }),
+      Object.freeze({ x1: -315, y1: 46, x2: -304, y2: 192 }),
+      Object.freeze({ x1: -45, y1: 39, x2: -34, y2: 198 }),
+      Object.freeze({ x1: 268, y1: 89, x2: 278, y2: 210 }),
+      Object.freeze({ x1: 468, y1: 48, x2: 480, y2: 204 })
     ])
   }),
   Object.freeze({
@@ -180,20 +217,35 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     linerColor: '#22d3ee',
     accentColor: '#a855f7',
     terminal: Object.freeze({
-      localX: 5,
-      localY: 84,
-      interactRadius: 96
+      localX: -628,
+      localY: -116,
+      interactRadius: 86,
+      breechAnchor: Object.freeze({ localX: -670, localY: -142 }),
+      cableWaypoints: Object.freeze([
+        Object.freeze([-628, -116]),
+        Object.freeze([-652, -116]),
+        Object.freeze([-666, -124]),
+        Object.freeze([-670, -142])
+      ])
     }),
     turret: Object.freeze({
       type: 'RAILGUN',
       name: 'DZIALO SZYNOWE',
       short: 'RAILGUN',
-      localX: -748,
-      localY: -222,
+      localX: -764,
+      localY: -142,
       baseAngle: Math.PI,
       maxArcRad: 32 * DEG_TO_RAD,
       maxArcDeg: 32,
-      barrelLen: 60,
+      barrelLen: 72,
+      railGap: 10,
+      recoilKick: 14,
+      recoilReturnSec: 0.24,
+      casemateAnchor: Object.freeze({ localX: -764, localY: -142 }),
+      barrelPivot: Object.freeze({ localX: -764, localY: -142 }),
+      recoilAxis: Object.freeze({ dx: -1, dy: 0 }),
+      muzzleOffset: Object.freeze({ x: 72, y: 0 }),
+      sprites: null,
       chargeTime: 0.42,
       fireInterval: 1.45,
       damage: 95,
@@ -202,29 +254,30 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       color: '#a855f7'
     }),
     thrusters: Object.freeze([
-      Object.freeze({ localX: -762, localY: -312, dirX: 0, dirY: -1, spinSign: 1 }),
-      Object.freeze({ localX: 735, localY: 242, dirX: 0, dirY: 1, spinSign: 1 }),
-      Object.freeze({ localX: 752, localY: -274, dirX: 0, dirY: -1, spinSign: -1 }),
-      Object.freeze({ localX: -740, localY: 222, dirX: 0, dirY: 1, spinSign: -1 })
+      Object.freeze({ localX: -725, localY: -328, dirX: 0, dirY: -1, spinSign: 1 }),
+      Object.freeze({ localX: 695, localY: 308, dirX: 0, dirY: 1, spinSign: 1 }),
+      Object.freeze({ localX: 685, localY: -355, dirX: 0, dirY: -1, spinSign: -1 }),
+      Object.freeze({ localX: -675, localY: 342, dirX: 0, dirY: 1, spinSign: -1 })
     ]),
-    // Asymetryczna grota centralna z ukosnymi arteriami i dolna komora
+    // Dwie rozlaczne strefy wnetrza oddzielone grubym litym rdzeniem:
+    // [0] zachodni bunkier railguna, [1] wschodnia grota lukowa
     cavePolygons: Object.freeze([
       Object.freeze([
-        [-785, -148], [-655, -108], [-495, -96], [-335, -128], [-195, -185], [-155, -305],
-        [-125, -432], [95, -448], [65, -335], [115, -225], [195, -158], [335, -82],
-        [505, -56], [665, -78], [810, -118],
-        [810, 84], [705, 70], [565, 88], [415, 74], [265, 92], [125, 84],
-        [105, 205], [205, 272], [235, 392], [-245, 385], [-255, 285], [-145, 220],
-        [-115, 84], [-245, 76], [-375, 46], [-525, 62], [-685, 48], [-795, 58]
+        [-676, -342], [-475, -372], [-398, -225], [-388, -45], [-395, 154],
+        [-515, 162], [-655, 158], [-805, 164], [-758, 26], [-670, 18], [-670, -116], [-668, -218]
+      ]),
+      Object.freeze([
+        [690, -24], [595, -22], [475, -30], [325, -18], [185, 38], [92, 138], [62, 285], [68, 435],
+        [275, 448], [238, 345], [245, 224], [375, 168], [515, 134], [665, 132], [812, 136]
       ])
     ]),
     caveBraces: Object.freeze([
-      Object.freeze({ x1: -595, y1: -102, x2: -578, y2: 56 }),
-      Object.freeze({ x1: -302, y1: -140, x2: -286, y2: 66 }),
-      Object.freeze({ x1: -148, y1: -332, x2: 72, y2: -322 }),
-      Object.freeze({ x1: 288, y1: -105, x2: 304, y2: 86 }),
-      Object.freeze({ x1: 608, y1: -72, x2: 622, y2: 80 }),
-      Object.freeze({ x1: -138, y1: 245, x2: 118, y2: 238 })
+      Object.freeze({ x1: -668, y1: -222, x2: -398, y2: -212 }),
+      Object.freeze({ x1: -518, y1: -62, x2: -388, y2: -54 }),
+      Object.freeze({ x1: -655, y1: 22, x2: -645, y2: 158 }),
+      Object.freeze({ x1: 585, y1: -24, x2: 598, y2: 132 }),
+      Object.freeze({ x1: 355, y1: -14, x2: 372, y2: 168 }),
+      Object.freeze({ x1: 72, y1: 298, x2: 242, y2: 308 })
     ])
   })
 ]);
@@ -313,45 +366,6 @@ function makePlanetoidPolygon({
   };
 }
 
-function makePlanetoidGrate({ id, name, planetoidId, localLeftX, localRightX, localY }) {
-  const pDef = PLANETOID_BY_ID[planetoidId];
-  const cx = pDef.cx;
-  const cy = pDef.cy;
-  const x0 = cx + localLeftX;
-  const x1 = cx + localRightX;
-  const y0 = cy + localY;
-  return {
-    id,
-    name,
-    zone: planetoidId.toLowerCase(),
-    planetoidId,
-    type: 'catwalk',
-    isOrbitalGrate: true,
-    x: x0,
-    y: y0,
-    w: x1 - x0,
-    h: 18,
-    width: x1 - x0,
-    height: 18,
-    thickness: 18,
-    startY: y0,
-    endY: y0,
-    solid: true,
-    isPlatform: true,
-    isSlope: true,
-    oneWay: true,
-    isDropThrough: true,
-    allowDropThrough: true,
-    blocksMovement: true,
-    blocksBullets: false,
-    indestructible: true,
-    surfacePoints: [
-      { x: x0, y: y0, localX: localLeftX, localY },
-      { x: x1, y: y0, localX: localRightX, localY }
-    ]
-  };
-}
-
 export const ARENA_4_PLATFORMS = [
   // === GRANICE SEKTORA KOSMICZNEGO (LEWA / PRAWA SCIANA POLA SILOWEGO) ===
   {
@@ -387,268 +401,291 @@ export const ARENA_4_PLATFORMS = [
 
   // =========================================================================
   // PLANETOIDA 1: P-01 ODLAMEK (LEWA GORNA, ZWIADOWCZA) - cx=2420, cy=1105, r=500
-  // Rozszczepiona, lekko ukosna szczelina z rozszerzonymi wlotami, lekkim
-  // przewezeniem przy rdzeniu (~123 px) i lagodnie zalamanym zejsciem ku Kopalni
+  // Jedna niekrzyzujaca sie, wygieta szczelina (S-luk): wejscie od zachodu
+  // z wysunieta polka ladowiskowa, komora terminala tuz za zamkiem i gorny wylot.
   // =========================================================================
   makePlanetoidPolygon({
-    id: 'a4_p1_top',
-    name: 'Odlamek - Gorny Pancerz Skalny',
+    id: 'a4_p1_nw_cap',
+    name: 'Odlamek - Gorny Pancerz Zachodni',
     planetoidId: 'ODLAMEK',
     localPoints: [
-      [-350, -218],
-      [-210, -238],
-      [-65, -245],
-      [95, -232],
-      [240, -218],
-      [360, -202],
-      [445, -104],
-      [445, -62],
-      [310, -48],
-      [175, -34],
-      [35, -24],
-      [-110, -36],
-      [-260, -64],
-      [-425, -108],
-      [-442, -162]
+      [-348, -222],
+      [-215, -242],
+      [-85, -252],
+      [55, -242],
+      [48, -154],
+      [-105, -126],
+      [-245, -104],
+      [-382, -88],
+      [-392, -158]
     ],
-    surfaceIndices: [0, 1, 2, 3, 4, 5]
+    surfaceIndices: [0, 1, 2, 3]
   }),
   makePlanetoidPolygon({
-    id: 'a4_p1_bot_left',
-    name: 'Odlamek - Podstawa Rdzenia',
+    id: 'a4_p1_east_casemate',
+    name: 'Odlamek - Wschodnia Kazamata Dzialka',
     planetoidId: 'ODLAMEK',
     localPoints: [
-      [-455, 76],
-      [-310, 86],
-      [-155, 92],
-      [-15, 98],
-      [105, 108],
-      [135, 186],
-      [45, 248],
-      [-125, 265],
-      [-295, 232],
-      [-420, 165]
-    ],
-    surfaceIndices: [0, 1, 2, 3, 4]
-  }),
-  makePlanetoidPolygon({
-    id: 'a4_p1_bot_right',
-    name: 'Odlamek - Polka Wschodnia Za Zejsciem',
-    planetoidId: 'ODLAMEK',
-    localPoints: [
-      [275, 112],
-      [385, 102],
-      [485, 114],
-      [445, 186],
-      [315, 212],
-      [255, 178]
+      [218, -232],
+      [345, -214],
+      [428, -198],
+      [454, -22],
+      [415, 86],
+      [318, 74],
+      [318, -42],
+      [312, -162],
+      [214, -172]
     ],
     surfaceIndices: [0, 1, 2]
+  }),
+  makePlanetoidPolygon({
+    id: 'a4_p1_bottom',
+    name: 'Odlamek - Podstawa i Podloga S-Kanalu',
+    planetoidId: 'ODLAMEK',
+    localPoints: [
+      [-465, 82],
+      [-345, 60],
+      [-205, 34],
+      [-65, 8],
+      [75, -18],
+      [195, -42],
+      [318, -42],
+      [318, 74],
+      [415, 86],
+      [378, 186],
+      [248, 268],
+      [75, 298],
+      [-115, 292],
+      [-288, 248],
+      [-435, 168]
+    ],
+    surfaceIndices: [0, 1, 2, 3, 4, 5, 6]
   }),
 
   // =========================================================================
   // PLANETOIDA 2: P-02 KOPALNIA (LEWA DOLNA, GORNICZA) - cx=2140, cy=2260, r=680
-  // Krety chodnik jaskiniowy z komora terminala, pofalowanym dnem (4-12 deg)
-  // i lokalnie schodzacym skosnym stropem skalnym (~117-122 px < 136 px)
+  // Dwa calkowicie rozlaczne poziomy oddzielone lita przegroda skalna (0 pionowych szybow):
+  // 1) Gorny chodnik bojowy (NW -> komora terminala za mozdzierzem + gorny wylot ewakuacyjny)
+  // 2) Dolna sztolnia wydobywcza (W <-> E, pofalowane dno + niski skosny strop <136 px)
   // =========================================================================
   makePlanetoidPolygon({
-    id: 'a4_p2_west_pillar',
-    name: 'Kopalnia - Zachodni Filar Szybu',
+    id: 'a4_p2_top_roof',
+    name: 'Kopalnia - Gorny Grzbiet Zachodni',
     planetoidId: 'KOPALNIA',
     localPoints: [
-      [-595, -242],
-      [-465, -264],
-      [-330, -252],
-      [-305, -140],
-      [-332, -20],
-      [-310, 118],
-      [-445, 134],
-      [-575, 102],
-      [-650, -35],
-      [-635, -155]
+      [-310, -396],
+      [-210, -398],
+      [-105, -408],
+      [5, -408],
+      [136, -388],
+      [128, -296],
+      [5, -302],
+      [-105, -300],
+      [-210, -298],
+      [-305, -296]
+    ],
+    surfaceIndices: [0, 1, 2, 3, 4]
+  }),
+  makePlanetoidPolygon({
+    id: 'a4_p2_mortar_casemate',
+    name: 'Kopalnia - Kazamata Mozdzierza Napalmowego',
+    planetoidId: 'KOPALNIA',
+    localPoints: [
+      [324, -376],
+      [445, -352],
+      [548, -330],
+      [592, -172],
+      [574, -104],
+      [454, -118],
+      [450, -158],
+      [448, -286],
+      [326, -294]
     ],
     surfaceIndices: [0, 1, 2]
   }),
   makePlanetoidPolygon({
-    id: 'a4_p2_top_roof',
-    name: 'Kopalnia - Grzbiet Nad Chodnikiem',
+    id: 'a4_p2_mid_divider',
+    name: 'Kopalnia - Lita Przegroda Skalna Miedzy Poziomami',
     planetoidId: 'KOPALNIA',
     localPoints: [
-      [-140, -265],
-      [5, -280],
-      [160, -274],
-      [315, -260],
-      [465, -245],
-      [595, -202],
-      [640, -112],
-      [615, -42],
-      [495, -22],
-      [365, 10],
-      [225, 16],
-      [110, -48],
-      [-35, -56],
-      [-135, -10],
-      [-122, -135]
+      [-580, -150],
+      [-445, -156],
+      [-300, -152],
+      [-140, -160],
+      [20, -156],
+      [175, -162],
+      [318, -158],
+      [450, -158],
+      [454, -118],
+      [574, -104],
+      [568, -36],
+      [520, 38],
+      [468, 48],
+      [345, 86],
+      [205, 92],
+      [75, 42],
+      [-75, 38],
+      [-225, 48],
+      [-380, 44],
+      [-508, 34],
+      [-548, -52]
     ],
-    surfaceIndices: [0, 1, 2, 3, 4, 5]
+    surfaceIndices: [0, 1, 2, 3, 4, 5, 6, 7]
   }),
   makePlanetoidPolygon({
     id: 'a4_p2_bottom_base',
-    name: 'Kopalnia - Pofalowane Dno Chodnika',
+    name: 'Kopalnia - Pofalowane Dno Dolnej Sztolni',
     planetoidId: 'KOPALNIA',
     localPoints: [
-      [-575, 118],
-      [-310, 128],
-      [-175, 144],
-      [-30, 124],
-      [115, 134],
-      [255, 138],
-      [400, 120],
-      [545, 138],
-      [655, 124],
-      [615, 226],
-      [460, 298],
-      [240, 332],
-      [-35, 335],
-      [-285, 310],
-      [-490, 248],
-      [-590, 185]
+      [-648, 202],
+      [-445, 198],
+      [-295, 192],
+      [-145, 206],
+      [5, 196],
+      [145, 206],
+      [265, 212],
+      [395, 198],
+      [525, 200],
+      [648, 204],
+      [564, 292],
+      [424, 366],
+      [215, 398],
+      [-25, 402],
+      [-265, 374],
+      [-465, 308],
+      [-612, 255]
     ],
-    surfaceIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    surfaceIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
   }),
 
   // =========================================================================
   // PLANETOIDA 3: P-03 BASTION (PRAWA, DOWODZENIA) - cx=4300, cy=1700, r=860
-  // Asymetryczna wydrazona grota centralna z ukosnymi arteriami, naturalnym
-  // nawisem skalnym jako oslona, wysunieta polka zachodnia i dolnym pokladem
+  // Dwie calkowicie rozlaczne strefy oddzielone grubym litym rdzeniem (0 skrzyzowan +):
+  // 1) Zachodni bunkier railguna: wejscie NW -> komora terminala za zamkiem -> wyjscie SW
+  // 2) Wschodnia grota lukowa: wschodnie wejscie -> baza Red CTF -> poludniowy wylot SE
   // =========================================================================
   makePlanetoidPolygon({
-    id: 'a4_p3_nw',
-    name: 'Bastion - Masyw Polnocno-Zachodni',
+    id: 'a4_p3_west_casemate',
+    name: 'Bastion - Zachodnia Kazamata Railguna',
     planetoidId: 'BASTION',
     localPoints: [
-      [-660, -428],
-      [-505, -442],
-      [-365, -428],
-      [-240, -440],
-      [-125, -432],
-      [-155, -305],
-      [-195, -185],
-      [-335, -128],
-      [-495, -96],
-      [-655, -108],
-      [-785, -148],
-      [-785, -252]
+      [-760, -328],
+      [-676, -342],
+      [-668, -218],
+      [-670, -116],
+      [-670, 18],
+      [-748, 26],
+      [-790, -56],
+      [-794, -168]
     ],
-    surfaceIndices: [0, 1, 2, 3, 4]
+    surfaceIndices: [0, 1]
   }),
   makePlanetoidPolygon({
-    id: 'a4_p3_ne',
-    name: 'Bastion - Masyw Polnocno-Wschodni',
+    id: 'a4_p3_bunker_shelf',
+    name: 'Bastion - Polka Terminala Zachodniego Bunkra',
     planetoidId: 'BASTION',
     localPoints: [
-      [95, -448],
-      [245, -460],
-      [395, -438],
-      [545, -412],
-      [675, -356],
-      [795, -238],
-      [810, -118],
-      [665, -78],
-      [505, -56],
-      [335, -82],
-      [195, -158],
-      [115, -225],
-      [65, -335]
+      [-670, -116],
+      [-528, -116],
+      [-518, -44],
+      [-565, 18],
+      [-670, 18]
     ],
-    surfaceIndices: [0, 1, 2, 3, 4]
+    surfaceIndices: [0, 1]
   }),
   makePlanetoidPolygon({
-    id: 'a4_p3_sw',
-    name: 'Bastion - Polka i Arteria Poludniowo-Zachodnia',
+    id: 'a4_p3_sw_ledge',
+    name: 'Bastion - Dolno-Zachodnia Polka Bunkra',
     planetoidId: 'BASTION',
     localPoints: [
-      [-835, 62],
-      [-685, 48],
-      [-525, 62],
-      [-375, 46],
-      [-245, 76],
-      [-115, 84],
-      [-145, 220],
-      [-255, 285],
-      [-445, 305],
-      [-645, 265],
-      [-785, 178]
-    ],
-    surfaceIndices: [0, 1, 2, 3, 4, 5]
-  }),
-  makePlanetoidPolygon({
-    id: 'a4_p3_se',
-    name: 'Bastion - Arteria Poludniowo-Wschodnia',
-    planetoidId: 'BASTION',
-    localPoints: [
-      [125, 84],
-      [265, 92],
-      [415, 74],
-      [565, 88],
-      [705, 70],
-      [825, 86],
-      [775, 215],
-      [615, 292],
-      [405, 315],
-      [205, 272],
-      [105, 205]
-    ],
-    surfaceIndices: [0, 1, 2, 3, 4, 5]
-  }),
-  makePlanetoidGrate({
-    id: 'a4_p3_core_grate',
-    name: 'Bastion - Kratownica Groty Centralnej',
-    planetoidId: 'BASTION',
-    localLeftX: -115,
-    localRightX: 125,
-    localY: 84
-  }),
-  makePlanetoidPolygon({
-    id: 'a4_p3_lower_deck',
-    name: 'Bastion - Dolna Polka Groty',
-    planetoidId: 'BASTION',
-    localPoints: [
-      [-245, 385],
-      [-85, 372],
-      [95, 378],
-      [235, 392],
-      [195, 488],
-      [25, 515],
-      [-175, 495]
+      [-838, 164],
+      [-655, 158],
+      [-515, 162],
+      [-395, 154],
+      [-352, 295],
+      [-428, 428],
+      [-576, 385],
+      [-706, 312],
+      [-810, 232]
     ],
     surfaceIndices: [0, 1, 2, 3]
+  }),
+  makePlanetoidPolygon({
+    id: 'a4_p3_central_core',
+    name: 'Bastion - Lity Rdzen Centralny i Strop Wschodniej Groty',
+    planetoidId: 'BASTION',
+    localPoints: [
+      [-475, -372],
+      [-318, -420],
+      [-155, -445],
+      [15, -445],
+      [185, -442],
+      [355, -432],
+      [515, -406],
+      [625, -398],
+      [718, -392],
+      [708, -135],
+      [690, -24],
+      [595, -22],
+      [475, -30],
+      [325, -18],
+      [185, 38],
+      [92, 138],
+      [62, 285],
+      [68, 435],
+      [-85, 488],
+      [-265, 472],
+      [-428, 428],
+      [-352, 295],
+      [-395, 154],
+      [-388, -45],
+      [-398, -225]
+    ],
+    surfaceIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  }),
+  makePlanetoidPolygon({
+    id: 'a4_p3_se_floor',
+    name: 'Bastion - Podloga Wschodniej Groty Lukowej',
+    planetoidId: 'BASTION',
+    localPoints: [
+      [245, 224],
+      [375, 168],
+      [515, 134],
+      [665, 132],
+      [812, 136],
+      [745, 255],
+      [618, 358],
+      [455, 428],
+      [275, 448],
+      [238, 345]
+    ],
+    surfaceIndices: [0, 1, 2, 3, 4]
   })
 ];
 
 // 8 beczek wybuchowych rozmieszczonych na wszystkich 3 planetoidach
 // Konwencja: x = centerX - 13, y = surfaceY - 38 (BARREL_CONFIG: 26x38)
 export const ARENA_4_BARREL_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_barrel_shard_top',    type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2355 - 13, y: 860 - 38,  angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_shard_shelf',  type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2805 - 13, y: 1207 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_ridge_w', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2145 - 13, y: 1980 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_ridge_e', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2605 - 13, y: 2015 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_cave',    type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1965 - 13, y: 2404 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_nw',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 3935 - 13, y: 1272 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_ne',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4545 - 13, y: 1240 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_low',  type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4395 - 13, y: 2078 - 38, angle: 0 })
+  Object.freeze({ id: 'a4_barrel_shard_top',    type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2335 - 13, y: 853 - 38,  angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_shard_shelf',  type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2495 - 13, y: 1087 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_ridge_w', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2030 - 13, y: 1852 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_ridge_e', type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2315 - 13, y: 2098 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_cave',    type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1995 - 13, y: 2466 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_nw',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4145 - 13, y: 1255 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_ne',   type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4815 - 13, y: 1294 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_low',  type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4675 - 13, y: 1868 - 38, angle: 0 })
 ]);
 
 // 8 punktow pojawiania sie broni / amunicji / power-upow na wszystkich 3 planetoidach
 export const ARENA_4_PICKUP_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_pickup_shard_top',     x: 2660, y: 887,  zone: 'odlamek' }),
-  Object.freeze({ id: 'a4_pickup_shard_fissure', x: 2265, y: 1197, zone: 'odlamek' }),
-  Object.freeze({ id: 'a4_pickup_mine_west',     x: 1675, y: 1996, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_mine_top',      x: 2455, y: 2000, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_mine_cave',     x: 2395, y: 2398, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_bastion_ne',    x: 4845, y: 1288, zone: 'bastion' }),
-  Object.freeze({ id: 'a4_pickup_bastion_sw',    x: 3925, y: 1746, zone: 'bastion' }),
-  Object.freeze({ id: 'a4_pickup_bastion_low',   x: 4215, y: 2072, zone: 'bastion' })
+  Object.freeze({ id: 'a4_pickup_shard_top',     x: 2425, y: 859,  zone: 'odlamek' }),
+  Object.freeze({ id: 'a4_pickup_shard_fissure', x: 2215, y: 1139, zone: 'odlamek' }),
+  Object.freeze({ id: 'a4_pickup_mine_west',     x: 1920, y: 1862, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_mine_top',      x: 2000, y: 2100, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_mine_cave',     x: 2405, y: 2472, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_bastion_ne',    x: 4485, y: 1258, zone: 'bastion' }),
+  Object.freeze({ id: 'a4_pickup_bastion_sw',    x: 3785, y: 1862, zone: 'bastion' }),
+  Object.freeze({ id: 'a4_pickup_bastion_low',   x: 4545, y: 1924, zone: 'bastion' })
 ]);
 
 export const ARENA_4_CONFIG = {
@@ -659,7 +696,7 @@ export const ARENA_4_CONFIG = {
   width: ARENA_4_WORLD_W,
   height: ARENA_4_WORLD_H,
   bounds: { minX: 0, maxX: ARENA_4_WORLD_W, minY: 0, maxY: ARENA_4_WORLD_H },
-  mainDeckY: 1986,
+  mainDeckY: 1852,
   waterLineY: ARENA_4_ABYSS_DEATH_Y,
   hazardZoneY: ARENA_4_ABYSS_DEATH_Y,
   abyssDeathY: ARENA_4_ABYSS_DEATH_Y,
@@ -671,18 +708,18 @@ export const ARENA_4_CONFIG = {
   // Konwencja: y = surfaceY - 72
   spawns: [
     // CYAN (lewe planetoidy: Odlamek + Kopalnia)
-    { x: 2210, y: 867 - 72,  facing: 1,  team: 'CYAN' },
-    { x: 2515, y: 873 - 72,  facing: 1,  team: 'CYAN' },
-    { x: 2110, y: 1191 - 72, facing: 1,  team: 'CYAN' },
-    { x: 1675, y: 1996 - 72, facing: 1,  team: 'CYAN' },
-    { x: 2455, y: 2000 - 72, facing: 1,  team: 'CYAN' },
-    { x: 2540, y: 2380 - 72, facing: 1,  team: 'CYAN' },
-    // ORANGE (prawy Bastion: gorne grzbiety, arterie, dolna polka groty)
-    { x: 3795, y: 1258 - 72, facing: -1, team: 'ORANGE' },
-    { x: 4695, y: 1262 - 72, facing: -1, team: 'ORANGE' },
-    { x: 3775, y: 1762 - 72, facing: -1, team: 'ORANGE' },
-    { x: 4565, y: 1792 - 72, facing: -1, team: 'ORANGE' },
-    { x: 5005, y: 1770 - 72, facing: -1, team: 'ORANGE' },
-    { x: 4215, y: 2072 - 72, facing: -1, team: 'ORANGE' }
+    { x: 2205, y: 863 - 72,  facing: 1,  team: 'CYAN' },
+    { x: 2765, y: 891 - 72,  facing: 1,  team: 'CYAN' },
+    { x: 2075, y: 1165 - 72, facing: 1,  team: 'CYAN' },
+    { x: 1695, y: 2104 - 72, facing: 1,  team: 'CYAN' },
+    { x: 2585, y: 1908 - 72, facing: 1,  team: 'CYAN' },
+    { x: 2535, y: 2458 - 72, facing: 1,  team: 'CYAN' },
+    // ORANGE (prawy Bastion: gorne grzbiety, dolno-zachodnia polka, wschodnia grota lukowa)
+    { x: 3982, y: 1280 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4655, y: 1268 - 72, facing: -1, team: 'ORANGE' },
+    { x: 3645, y: 1858 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4675, y: 1868 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4965, y: 1832 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4315, y: 1255 - 72, facing: -1, team: 'ORANGE' }
   ]
 };
