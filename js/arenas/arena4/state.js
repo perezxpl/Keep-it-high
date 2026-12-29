@@ -1,59 +1,52 @@
 // =========================================================================
-// ARENAS/ARENA4/STATE.JS - STAN, PULA MGIELEK WODOSPADU I STREFA PRZEPASCI
+// ARENAS/ARENA4/STATE.JS - STAN ARENY 4 (PRZECHYLONY WRAK) I STREFA RAFY
+// Synchronizacja beczek bez dotykania chronionego js/hazards/*.
 // ZERO alokacji w petli update(). ZERO EMOJIS.
 // =========================================================================
 
-import { ARENA_4_CONFIG, ARENA_4_WORLD_W, ARENA_4_WORLD_H } from './layout.js';
+import {
+  ARENA_4_CONFIG,
+  ARENA_4_BARREL_SPAWNS,
+  ARENA_4_WORLD_H,
+  WRECK_WATER_LINE_Y
+} from './layout.js';
+import { ARENA_BARREL_SPAWNS } from '../../hazards/state.js';
 
-const MIST_POOL_SIZE = 36;
-
-function createMistParticle(idx) {
-  const isWaterfallSpray = idx < 22;
-  const seed = (idx * 73 + 19) % 100;
-  return {
-    kind: isWaterfallSpray ? 0 : 1, // 0 = mgielka z wodospadu w centrum, 1 = dryfujaca mgla kanionu
-    x: isWaterfallSpray
-      ? (1740 + (seed / 100) * 520)
-      : (400 + (seed / 100) * (ARENA_4_WORLD_W - 800)),
-    y: isWaterfallSpray
-      ? (1280 + ((idx * 37) % 380))
-      : (1160 + ((idx * 29) % 340)),
-    vx: isWaterfallSpray ? ((idx % 2 === 0 ? 1 : -1) * (8 + (idx % 5) * 4)) : (10 + (idx % 4) * 5),
-    vy: isWaterfallSpray ? -(16 + (idx % 5) * 7) : -(2 + (idx % 3) * 1.5),
-    radius: isWaterfallSpray ? (24 + (idx % 5) * 10) : (48 + (idx % 4) * 16),
-    alpha: isWaterfallSpray ? (0.07 + (idx % 4) * 0.02) : (0.045 + (idx % 3) * 0.015),
-    phase: idx * 0.71
-  };
+export function syncArena4BarrelSpawns() {
+  if (!ARENA_BARREL_SPAWNS || !Array.isArray(ARENA_BARREL_SPAWNS['arena-4'])) return;
+  const target = ARENA_BARREL_SPAWNS['arena-4'];
+  target.length = 0;
+  for (let i = 0; i < ARENA_4_BARREL_SPAWNS.length; i++) {
+    const src = ARENA_4_BARREL_SPAWNS[i];
+    target.push({
+      id: src.id,
+      type: src.type,
+      x: src.x,
+      y: src.y,
+      angle: src.angle
+    });
+  }
 }
+
+syncArena4BarrelSpawns();
 
 export const arena4State = {
   animTime: 0,
-  mistPool: Array.from({ length: MIST_POOL_SIZE }, (_, i) => createMistParticle(i))
+  waterLineY: WRECK_WATER_LINE_Y
 };
 
 export function resetArena4() {
   arena4State.animTime = 0;
-  const pool = arena4State.mistPool;
-  for (let i = 0; i < pool.length; i++) {
-    const fresh = createMistParticle(i);
-    const p = pool[i];
-    p.kind = fresh.kind;
-    p.x = fresh.x;
-    p.y = fresh.y;
-    p.vx = fresh.vx;
-    p.vy = fresh.vy;
-    p.radius = fresh.radius;
-    p.alpha = fresh.alpha;
-    p.phase = fresh.phase;
-  }
+  arena4State.waterLineY = WRECK_WATER_LINE_Y;
+  syncArena4BarrelSpawns();
 }
 
-function killByArena4Abyss(entity) {
+function killByArena4ReefWater(entity) {
   if (!entity || entity.isDead) return;
   entity.hp = 0;
   entity.isDead = true;
   entity.respawnTimer = entity.isBot ? 180 : 150;
-  entity.killer = { name: 'PRZEPASC KANIONU', isHazard: true, cause: 'PRZEPASC KANIONU' };
+  entity.killer = { name: 'SZTORMOWA RAFA', isHazard: true, cause: 'SZTORMOWA RAFA' };
   entity.vx = 0;
   entity.vy = 0;
   entity.airVx = 0;
@@ -65,28 +58,7 @@ export function updateArena4(dt, combatants) {
   const safeDt = Math.min(0.05, Math.max(0.001, dt || (1 / 60)));
   arena4State.animTime += safeDt;
 
-  // 1. Aktualizacja pre-alokowanej puli mgielki wodospadu i mgly w kanionie
-  const pool = arena4State.mistPool;
-  for (let i = 0; i < pool.length; i++) {
-    const p = pool[i];
-    p.x += p.vx * safeDt;
-    p.y += p.vy * safeDt;
-    if (p.kind === 0) {
-      if (p.y < 1040 || p.x < 1640 || p.x > 2360) {
-        p.x = 1780 + ((i * 53 + Math.floor(arena4State.animTime * 27)) % 440);
-        p.y = 1650 + (i % 5) * 14;
-      }
-    } else {
-      if (p.x > ARENA_4_WORLD_W - 220) {
-        p.x = 220;
-      }
-      if (p.y < 1060) {
-        p.y = 1480;
-      }
-    }
-  }
-
-  // 2. Strefa smierci w glebokiej przepasci ponizej najnizszego mostka
+  // Strefa smierci w wzburzonej wodzie i na skalach rafy ponizej dolnego korytarza
   if (!Array.isArray(combatants)) return;
   const deathY = ARENA_4_CONFIG.abyssDeathY;
   for (let i = 0; i < combatants.length; i++) {
@@ -94,7 +66,7 @@ export function updateArena4(dt, combatants) {
     if (!c || c.isDead || c.isRemote) continue;
     const feetY = (c.y || 0) + (c.h || 70);
     if (feetY >= deathY || (c.y || 0) >= ARENA_4_WORLD_H + 80) {
-      killByArena4Abyss(c);
+      killByArena4ReefWater(c);
     }
   }
 }

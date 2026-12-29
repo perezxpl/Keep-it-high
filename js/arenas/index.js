@@ -56,6 +56,11 @@ export const ARENAS = {
   get 'ARENA_4'() { return arena4; },
   get '4'() { return arena4; },
   get 'ARENA_4_CANYON_DAM'() { return arena4; },
+  get 'ARENA_4_TILTED_WRECK'() { return arena4; },
+  get 'TILTED_WRECK'() { return arena4; },
+  get 'WRECK'() { return arena4; },
+  get 'PRZECHYLONY_WRAK'() { return arena4; },
+  get 'WRAK'() { return arena4; },
   get 'ARENA_6'() { return arena4; },
   get '6'() { return arena4; },
   get 'ARENA_6_CANYON_DAM'() { return arena4; },
@@ -78,7 +83,7 @@ function normalizeArenaId(rawId) {
   if (cleaned === '2' || cleaned === 'arena2' || cleaned === 'pandora' || cleaned === 'arena2pandora' || cleaned === 'cyber' || cleaned === 'cyberstadium' || cleaned === 'sectorx' || cleaned === 'sektorx' || cleaned === 'arena2sectorx') return 'arena-2';
   if (cleaned === '3' || cleaned === 'arena3' || cleaned === 'foundry' || cleaned === 'jungle' || cleaned === 'junglearena' || cleaned === 'dzungla' || cleaned === 'militarnadzungla' || cleaned === 'mine' || cleaned === 'aero' || cleaned === 'refinery' || cleaned === 'aerorafineria' || cleaned === 'sky' || cleaned === 'aerorefinery' || cleaned === 'skydistrict' || cleaned === 'podniebnydystrykt') return 'arena-3';
   if (cleaned === '5' || cleaned === 'arena5' || cleaned === 'prefab' || cleaned === 'prefaby' || cleaned === 'prefabrykaty' || cleaned === 'prefabrykat' || cleaned === 'prefabrykator' || cleaned === 'prefabtower' || cleaned === 'tetris' || cleaned === 'tower' || cleaned === 'sektor5' || cleaned === 'sektor05' || cleaned === 'sector5' || cleaned === 'sector05') return 'arena-5';
-  if (cleaned === '4' || cleaned === 'arena4' || cleaned === 'arena4canyondam' || cleaned === '6' || cleaned === 'arena6' || cleaned === 'arena6canyondam' || cleaned === 'canyondam' || cleaned === 'canyon' || cleaned === 'zaporakanionu' || cleaned === 'zapora' || cleaned === 'kanion' || cleaned === 'sektor4' || cleaned === 'sektor04' || cleaned === 'sector4' || cleaned === 'sector04' || cleaned === 'sektor6' || cleaned === 'sektor06' || cleaned === 'sector6' || cleaned === 'sector06') return 'arena-4';
+  if (cleaned === '4' || cleaned === 'arena4' || cleaned === 'arena4canyondam' || cleaned === 'arena4tiltedwreck' || cleaned === 'tiltedwreck' || cleaned === 'wreck' || cleaned === 'przechylonywrak' || cleaned === 'wrak' || cleaned === '6' || cleaned === 'arena6' || cleaned === 'arena6canyondam' || cleaned === 'canyondam' || cleaned === 'canyon' || cleaned === 'zaporakanionu' || cleaned === 'zapora' || cleaned === 'kanion' || cleaned === 'sektor4' || cleaned === 'sektor04' || cleaned === 'sector4' || cleaned === 'sector04' || cleaned === 'sektor6' || cleaned === 'sektor06' || cleaned === 'sector6' || cleaned === 'sector06') return 'arena-4';
   if (ARENAS[str]) return ARENAS[str].id;
   if (ARENAS[lower]) return ARENAS[lower].id;
   return 'arena-2';

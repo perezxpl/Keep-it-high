@@ -247,10 +247,10 @@ export const BRIEFING_ARENAS = [
     id: 'ARENA_4',
     badge: 'SEKTOR 04',
     counter: 'MAPA 4 / 5',
-    name: 'ZAPORA KANIONU',
-    tag: 'CTF 5v5',
-    desc: 'Symetryczne bunkry, zerwany most i 3 trasy taktyczne',
-    img: './assets/arena4_preview.webp?v=v676_arena4_online'
+    name: 'PRZECHYLONY WRAK',
+    tag: 'SZTORMOWY WRAK',
+    desc: 'Rozbity statek na rafie, skosne poklady, zlamany szyb i zadaszona ladownia',
+    img: './assets/arena4_preview.webp?v=v680_tilted_wreck'
   },
   {
     id: 'ARENA_5',

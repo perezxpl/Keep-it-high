@@ -182,8 +182,10 @@ const ARENA1_ALIASES = new Set([
 ]);
 
 const ARENA4_ALIASES = new Set([
-  'ARENA_4', 'ARENA-4', '4', 'ARENA_4_CANYON_DAM', 'ARENA_6', 'ARENA-6', '6',
-  'ARENA_6_CANYON_DAM', 'CANYON_DAM', 'ZAPORA_KANIONU', 'ZAPORA', 'KANION',
+  'ARENA_4', 'ARENA-4', '4', 'ARENA_4_CANYON_DAM', 'ARENA_4_TILTED_WRECK',
+  'TILTED_WRECK', 'WRECK', 'PRZECHYLONY_WRAK', 'WRAK',
+  'ARENA_6', 'ARENA-6', '6', 'ARENA_6_CANYON_DAM', 'CANYON_DAM',
+  'ZAPORA_KANIONU', 'ZAPORA', 'KANION',
   'SEKTOR_04', 'SECTOR_04', 'SEKTOR_06', 'SECTOR_06'
 ]);
 
@@ -270,7 +272,7 @@ export function getArenaCameraProfile(arenaId = getCameraArenaId()) {
       minY: 0,
       maxY: 1714,
       height: 1714,
-      baseFloorY: 1232,
+      baseFloorY: 1067,
       isVerticalTower: false,
       hardBottomY: 1714,
       lockTopZero: true,

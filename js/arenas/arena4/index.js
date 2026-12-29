@@ -1,5 +1,5 @@
 // =========================================================================
-// ARENAS/ARENA4/INDEX.JS - WTYCZKA ARENY 4 (SEKTOR 04: ZAPORA KANIONU)
+// ARENAS/ARENA4/INDEX.JS - WTYCZKA ARENY 4 (SEKTOR 04: PRZECHYLONY WRAK)
 // Kontrakt wtyczki zgodny z js/arenas/index.js. ZERO EMOJIS.
 // =========================================================================
 
@@ -7,50 +7,81 @@ import {
   ARENA_4_CONFIG,
   ARENA_4_PLATFORMS,
   ARENA_4_CTF_BASES,
+  ARENA_4_BARREL_SPAWNS,
+  ARENA_4_PICKUP_SPAWNS,
+  ARENA_4_ASSET_URLS,
+  ARENA_4_DECK_TILES,
   ARENA_4_WORLD_W,
-  ARENA_4_WORLD_H
+  ARENA_4_WORLD_H,
+  WRECK_WATER_LINE_Y,
+  WRECK_ROOF_ZONES,
+  WRECK_WIND_ZONES,
+  WRECK_SWING_LIGHTS,
+  WRECK_SPARK_NODES,
+  WRECK_STEAM_VENTS,
+  WRECK_STAGE2_ANCHORS
 } from './layout.js';
 import {
   arena4State,
   resetArena4,
-  updateArena4
+  updateArena4,
+  syncArena4BarrelSpawns
 } from './state.js';
 import {
   preloadArena4Backdrop,
   drawArena4Background,
-  drawArena4Foreground
+  drawArena4Foreground,
+  getArena4LayerImages
 } from './renderer.js';
 
 export {
   ARENA_4_CONFIG,
   ARENA_4_PLATFORMS,
   ARENA_4_CTF_BASES,
+  ARENA_4_BARREL_SPAWNS,
+  ARENA_4_PICKUP_SPAWNS,
+  ARENA_4_ASSET_URLS,
+  ARENA_4_DECK_TILES,
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
+  WRECK_WATER_LINE_Y,
+  WRECK_ROOF_ZONES,
+  WRECK_WIND_ZONES,
+  WRECK_SWING_LIGHTS,
+  WRECK_SPARK_NODES,
+  WRECK_STEAM_VENTS,
+  WRECK_STAGE2_ANCHORS,
   arena4State,
   resetArena4,
   updateArena4,
+  syncArena4BarrelSpawns,
   preloadArena4Backdrop,
   drawArena4Background,
-  drawArena4Foreground
+  drawArena4Foreground,
+  getArena4LayerImages
 };
 
 const arena4 = {
   id: 'arena-4',
-  alias: 'ARENA_4_CANYON_DAM',
+  alias: 'ARENA_4_TILTED_WRECK',
   name: ARENA_4_CONFIG.name,
+  subtitle: ARENA_4_CONFIG.subtitle,
   width: ARENA_4_CONFIG.width,
   height: ARENA_4_CONFIG.height,
   bounds: ARENA_4_CONFIG.bounds,
   mainDeckY: ARENA_4_CONFIG.mainDeckY,
+  waterLineY: ARENA_4_CONFIG.waterLineY,
   hazardZoneY: ARENA_4_CONFIG.hazardZoneY,
   abyssDeathY: ARENA_4_CONFIG.abyssDeathY,
   spawns: ARENA_4_CONFIG.spawns,
   spawnPoints: ARENA_4_CONFIG.spawns,
+  ctfBases: ARENA_4_CTF_BASES,
+  pickupSpawns: ARENA_4_PICKUP_SPAWNS,
+  anchors: WRECK_STAGE2_ANCHORS,
   platforms: ARENA_4_PLATFORMS,
   bridges: [],
   covers: [],
-  barrels: [],
+  barrels: ARENA_4_BARREL_SPAWNS,
   customObjects: [],
   reset() {
     resetArena4();
