@@ -28,6 +28,7 @@ import { MOVEMENT_FEEL_CONFIG } from './movementFeel.js';
 import { drawHitFlashSilhouette } from './feedback.js';
 import { getRollPoseTransform } from './roll.js';
 import { getTurboBodyRotation } from './turboFlight.js';
+import { getPlayerColliderHeight } from './postureClearance.js';
 
 export {
   DEFAULT_VISUALS,
@@ -279,7 +280,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
   if (!p.forearmLen) p.forearmLen = p.body?.forearmLen || 13;
   if (!p.pose) p.pose = { initialized: false };
 
-  const colH = (p.isZombie && !p.isDead) ? (p.isCrawling ? (p.h || 26) : 70) : ((p.staggerTimer > 0) ? 15 : ((p.isProne) ? (p.hitboxHeight || 26) : (p.h || 70)));
+  const colH = (p.isZombie && !p.isDead) ? (p.isCrawling ? (p.h || 26) : 70) : getPlayerColliderHeight(p);
   const centerX = p.x + p.w / 2;
   const isGrounded = (p.onGround !== undefined)
     ? (p.onGround && !p.isJumping)
@@ -372,6 +373,10 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     ? getTurboBodyRotation(p)
     : 0;
   const isTurboRotated = Math.abs(turboBodyAngle) > 0.002;
+  const crawlSlopeAngle = (!isRollingVisual && !p.isZombie && !p.isDead && p.isProne && Number.isFinite(p.crawlSlopeAngle))
+    ? p.crawlSlopeAngle
+    : 0;
+  const isCrawlSlopeRotated = Math.abs(crawlSlopeAngle) > 0.002;
 
   if (isRollingVisual && rollPose) {
     const rollPivotY = floorY - rollPose.pivotOffsetY;
@@ -385,6 +390,12 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     ctx.translate(finalHipX, turboPivotY);
     ctx.rotate(turboBodyAngle);
     ctx.translate(-finalHipX, -turboPivotY);
+  } else if (isCrawlSlopeRotated) {
+    // Obrot calego modelu czolgajacej sie postaci wokol punktu styku z podlozem (przed jakimkolwiek scale(facing, 1))
+    ctx.save();
+    ctx.translate(centerX, floorY);
+    ctx.rotate(crawlSlopeAngle);
+    ctx.translate(-centerX, -floorY);
   }
 
   drawBackgroundLimbs(
@@ -425,7 +436,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     });
   }
 
-  if ((isRollingVisual && rollPose) || isTurboRotated) {
+  if ((isRollingVisual && rollPose) || isTurboRotated || isCrawlSlopeRotated) {
     ctx.restore();
   }
 

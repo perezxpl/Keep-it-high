@@ -327,7 +327,8 @@ export function smoothAndFinalizePose(
       const isCrawlingNow = speed > 0.08;
       const crawlP = p.crawlPhase || 0;
 
-      const rawProneAim = resolveLocalAimPitch(p, currentFacingDir, hipX + 20 * currentFacingDir, hipY - 7);
+      const slopePitchComp = Number.isFinite(p.crawlSlopeAngle) ? (p.crawlSlopeAngle * currentFacingDir) : 0;
+      const rawProneAim = resolveLocalAimPitch(p, currentFacingDir, hipX + 20 * currentFacingDir, hipY - 7) - slopePitchComp;
       const crawlBasePitch = isCrawlingNow ? (0.06 + Math.sin(crawlP * 2) * 0.03) : 0.0;
       const proneWorldAimPitch = Math.max(
         HEAD_AIM_CONFIG.PRONE_AIM_UP_MIN,

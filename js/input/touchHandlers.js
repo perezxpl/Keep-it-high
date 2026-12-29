@@ -25,7 +25,8 @@ import {
   prepareTomahawkThrow,
   releaseTomahawkThrow,
   prepareTacticalFlareThrow,
-  releaseTacticalFlareThrow
+  releaseTacticalFlareThrow,
+  requestStandUpWithClearance
 } from '../player.js';
 import { triggerEnforcerBlastJump } from '../classes/enforcer.js';
 import { isPlatformDropThroughAllowed } from '../obstacles/polygonCollision.js';
@@ -570,17 +571,12 @@ canvas.addEventListener('touchmove', (e) => {
               player.state = 'CROUCH';
               player.hitboxHeight = 45;
             } else {
-              player.isCrouching = false;
-              player.isProne = false;
-              player.state = 'STAND';
-              player.hitboxHeight = player.h || 70;
+              requestStandUpWithClearance(player, null, null, GROUND_Y);
             }
           } else {
-            // Trzymane kucanie: powrót gałki stawia postać na nogi (o ile toggle nie jest aktywny)
+            // Trzymane kucanie: powrót gałki stawia postać na nogi (z poszanowaniem prześwitu stropu)
             if (!player.crouchToggled && !player.isProne) {
-              player.isCrouching = false;
-              player.state = 'STAND';
-              player.hitboxHeight = player.h || 70;
+              requestStandUpWithClearance(player, null, null, GROUND_Y);
             }
           }
           leftStick.downIntent = false;

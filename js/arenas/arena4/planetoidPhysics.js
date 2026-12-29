@@ -19,6 +19,7 @@ import {
 } from '../../obstacles/polygonCollision.js';
 import { spawnFireEdgeDrip } from '../../hazards/fireSurface.js';
 import { getOrbitalEngineHooks } from '../../killstreaks/arenaSpecialBridge.js';
+import { getPlayerColliderHeight } from '../../player/postureClearance.js';
 
 const _polyHitScratch = {
   hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false
@@ -279,7 +280,7 @@ function resolveEntitiesAgainstPlanetoid(ps, dt, deltaAngle, combatants, pinnedO
     if (isEntityPinnedOperator(c, pinnedOperator)) continue;
 
     const pW = c.w || 24;
-    const pH = (c.staggerTimer > 0) ? 15 : (c.isProne ? (c.hitboxHeight || 26) : (c.h || 70));
+    const pH = getPlayerColliderHeight(c);
     const cx = c.x + pW * 0.5;
     const cy = c.y + pH * 0.5;
     const dxC = cx - ps.cx;

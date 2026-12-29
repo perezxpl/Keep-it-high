@@ -78,8 +78,18 @@ setupEnv();
 
 await import('../js/config.js');
 await import('../js/world.js');
-const { switchArena } = await import('../js/obstacles.js');
-const { player } = await import('../js/player.js');
+const { switchArena, ARENA_PLATFORMS } = await import('../js/obstacles.js');
+const { player, createPlayerInstance, updatePlayer, initiatePlayerJump, drawPlayer } = await import('../js/player.js');
+const {
+  getPlayerColliderHeight,
+  measureCeilingClearance: measurePostureCeilingClearance,
+  enforcePlayerPostureClearance,
+  requestStandUpWithClearance,
+  NEED_STAND_CLEARANCE,
+  NEED_CROUCH_CLEARANCE
+} = await import('../js/player/postureClearance.js');
+const { getMuzzlePosition } = await import('../js/weapons/transform.js');
+const { handleDynamicActionButtonPress, updateMobileControlStates, pockets } = await import('../js/mobileControls.js');
 const {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
@@ -910,6 +920,406 @@ test('7. Anti-hamburger geometric audit (zero full-width horizontal slices) and 
     const toBlue = findNavPath(graph, sp.x, sp.y + 72, ARENA_4_CTF_BASES.blue.x, ARENA_4_CTF_BASES.blue.y, buf, 256, opts);
     assert.ok(toRed >= 1 && toBlue >= 1, `Spawn[${i}] must reach both CTF flags (toRed=${toRed}, toBlue=${toBlue})`);
   }
+});
+
+// 8. Etap 2A.4: kolizja kucania colH = 45 px na wielokatach (przechodzi 63 px, stojacy 72 px zablokowany)
+test('8. Stage 2A.4: crouching colH=45 traverses 63px crouch passages (p2_north_crouch_bypass, p3_upper_crouch_pinch) while standing 72px is blocked', () => {
+  switchArena('ARENA_4', player);
+  resetArena4();
+
+  const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
+  function sampleFloorLocalY(planetoidId, lx, hintLY) {
+    const ps = getPlanetoidStateById(planetoidId);
+    const plats = closedPolys.filter((p) => p.planetoidId === planetoidId);
+    let bestY = hintLY;
+    let bestD = Infinity;
+    for (const pl of plats) {
+      const sy = sampleTopSurfaceAtX(pl, ps.cx + lx);
+      if (sy !== null) {
+        const ly = sy - ps.cy;
+        const d = Math.abs(ly - hintLY);
+        if (d < 160 && d < bestD) { bestD = d; bestY = ly; }
+      }
+    }
+    return bestY;
+  }
+
+  function simulateCrouchVsStand(planetoidId, tpId, crouching) {
+    resetArena4();
+    const ps = getPlanetoidStateById(planetoidId);
+    const tp = ARENA_4_TACTICAL_PASSAGES.find((p) => p.id === tpId);
+    const startFloorY = ps.cy + sampleFloorLocalY(planetoidId, tp.localStartX, tp.probeFloorLocalY);
+    const endX = ps.cx + tp.localEndX;
+    const colH = crouching ? 45 : 72;
+    const actor = {
+      x: ps.cx + tp.localStartX - 13,
+      y: startFloorY - colH - 1,
+      w: 26,
+      h: 72,
+      hitboxHeight: colH,
+      isProne: false,
+      isCrouching: crouching,
+      vx: 3.2,
+      vy: 0,
+      onGround: true,
+      currentGroundY: startFloorY,
+      currentPlatform: null,
+      staggerTimer: 0
+    };
+    assert.equal(getPlayerColliderHeight(actor), colH, `Expected colH=${colH}`);
+    const maxSteps = Math.ceil((endX - (actor.x + 13)) / 3.2) + 80;
+    for (let s = 0; s < maxSteps && (actor.x + 13) < endX; s++) {
+      actor.vx = 3.2;
+      actor.vy = Math.min(8, actor.vy + 0.45);
+      actor.x += actor.vx;
+      actor.y += actor.vy;
+      checkPlayerPlatformLanding(actor, ARENA_4_ABYSS_DEATH_Y);
+    }
+    return { reached: (actor.x + 13) >= endX - 10, finalX: actor.x + 13, targetX: endX };
+  }
+
+  for (const [pid, tpId] of [
+    ['KOPALNIA', 'p2_north_crouch_bypass'],
+    ['BASTION', 'p3_upper_crouch_pinch']
+  ]) {
+    const crouchRes = simulateCrouchVsStand(pid, tpId, true);
+    assert.equal(crouchRes.reached, true,
+      `Crouching (colH=45) must pass smoothly through ${tpId} (finalX=${crouchRes.finalX.toFixed(1)} vs ${crouchRes.targetX.toFixed(1)})`);
+    const standRes = simulateCrouchVsStand(pid, tpId, false);
+    assert.equal(standRes.reached, false,
+      `Standing (colH=72) must be blocked in ${tpId} (finalX=${standRes.finalX.toFixed(1)} vs ${standRes.targetX.toFixed(1)})`);
+  }
+});
+
+// 9. Etap 2A.4: blokada wstawania i optymalna pozycja pod stropem (42 px -> PRONE, 63 px -> CROUCH, otwarta -> STAND, ignorowanie oneWay)
+test('9. Stage 2A.4: optimal ceiling-clearance posture enforcement (42px->PRONE, 63px->CROUCH, open->STAND, auto-duck, ignore oneWay)', () => {
+  switchArena('ARENA_4', player);
+  resetArena4();
+
+  const bastion = getPlanetoidStateById('BASTION');
+  const duct = ARENA_4_TACTICAL_PASSAGES.find((p) => p.id === 'p3_core_crawl_duct');
+  const mine = getPlanetoidStateById('KOPALNIA');
+  const bypass = ARENA_4_TACTICAL_PASSAGES.find((p) => p.id === 'p2_north_crouch_bypass');
+
+  function makeActorAt(cx, floorY, posture = 'PRONE') {
+    const p = createPlayerInstance({ x: cx - 13, y: floorY - 72 });
+    p.w = 26;
+    p.h = 72;
+    p.onGround = true;
+    p.isJumping = false;
+    p.currentGroundY = floorY;
+    p.vx = 0;
+    p.vy = 0;
+    if (posture === 'PRONE') {
+      p.isProne = true;
+      p.isCrouching = false;
+      p.hitboxHeight = 26;
+      p.state = 'PRONE';
+      p.y = floorY - 26;
+      p.lastColH = 26;
+    } else if (posture === 'CROUCH') {
+      p.isProne = false;
+      p.isCrouching = true;
+      p.hitboxHeight = 45;
+      p.state = 'CROUCH';
+      p.y = floorY - 45;
+      p.lastColH = 45;
+    } else {
+      p.isProne = false;
+      p.isCrouching = false;
+      p.hitboxHeight = 72;
+      p.state = 'STAND';
+      p.y = floorY - 72;
+      p.lastColH = 72;
+    }
+    return p;
+  }
+
+  // A. Szczelina 42 px (p3_core_crawl_duct): proba wstania, kucniecia, skoku i mobile STAND -> zostaje PRONE
+  const ductFloorY = bastion.cy + duct.probeFloorLocalY;
+  const pDuct = makeActorAt(bastion.cx + duct.probeLocalX, ductFloorY, 'PRONE');
+  const ductClear = measurePostureCeilingClearance(pDuct, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4');
+  assert.ok(ductClear < NEED_CROUCH_CLEARANCE, `p3_core_crawl_duct clearance (${ductClear.toFixed(1)}) must be < ${NEED_CROUCH_CLEARANCE}`);
+
+  assert.equal(requestStandUpWithClearance(pDuct, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'PRONE');
+  assert.equal(pDuct.isProne, true, 'Must stay prone on STAND request inside 42px duct');
+  assert.equal(pDuct.isCrouching, false, 'Must not crouch inside 42px duct');
+
+  assert.equal(initiatePlayerJump(pDuct, null), false, 'Jump must be blocked inside 42px duct');
+  assert.equal(pDuct.isProne, true, 'Jump attempt must keep actor prone inside 42px duct');
+  assert.equal(pDuct.isJumping, false, 'Blocked jump must not set isJumping');
+
+  updateMobileControlStates(pDuct);
+  assert.equal(pockets.action.currentMode, 'STAND');
+  handleDynamicActionButtonPress(pDuct, null, ARENA_4_ABYSS_DEATH_Y);
+  assert.equal(pDuct.isProne, true, 'Mobile STAND tap must keep actor prone inside 42px duct');
+  assert.equal(pockets.action.currentMode, 'STAND', 'Mobile STAND button must not flicker to ROLL in 42px duct');
+
+  // Automatyczne znizenie: stojacy aktor w 42 px przechodzi automatycznie w PRONE
+  const pAutoProne = makeActorAt(bastion.cx + duct.probeLocalX, ductFloorY, 'STAND');
+  enforcePlayerPostureClearance(pAutoProne, { platforms: ARENA_PLATFORMS, groundY: ARENA_4_ABYSS_DEATH_Y, arenaId: 'ARENA_4' });
+  assert.equal(pAutoProne.isProne, true, 'Standing actor inside 42px duct must auto-drop to PRONE');
+  assert.equal(pAutoProne.isCrouching, false);
+
+  // B. Przesmyk 63 px (p2_north_crouch_bypass): PRONE + STAND -> optymalnie CROUCH; CROUCH + STAND -> nadal CROUCH
+  const bypassFloorY = mine.cy + bypass.probeFloorLocalY;
+  const pBypass = makeActorAt(mine.cx + bypass.probeLocalX, bypassFloorY, 'PRONE');
+  const bypassClear = measurePostureCeilingClearance(pBypass, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4');
+  assert.ok(bypassClear >= NEED_CROUCH_CLEARANCE && bypassClear < NEED_STAND_CLEARANCE,
+    `p2_north_crouch_bypass clearance (${bypassClear.toFixed(1)}) must be in [${NEED_CROUCH_CLEARANCE}..${NEED_STAND_CLEARANCE})`);
+
+  assert.equal(requestStandUpWithClearance(pBypass, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'CROUCH');
+  assert.equal(pBypass.isProne, false, 'PRONE + STAND in 63px bypass must lift out of prone');
+  assert.equal(pBypass.isCrouching, true, 'PRONE + STAND in 63px bypass must rise optimally to CROUCH');
+  assert.equal(pBypass.hitboxHeight, 45);
+  assert.ok(Math.abs((pBypass.y + 45) - bypassFloorY) < 0.5, 'Feet must stay anchored when rising PRONE -> CROUCH');
+
+  // Ponowna proba wstania / skoku z CROUCH w 63 px -> zostaje w CROUCH, skok zablokowany
+  assert.equal(requestStandUpWithClearance(pBypass, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'CROUCH');
+  assert.equal(pBypass.isCrouching, true, 'CROUCH + STAND in 63px bypass must stay in CROUCH');
+  assert.equal(initiatePlayerJump(pBypass, null), false, 'Jump must be blocked in 63px bypass');
+  assert.equal(pBypass.isCrouching, true);
+
+  // Automatyczne znizenie: stojacy aktor w 63 px przechodzi automatycznie w CROUCH
+  const pAutoCrouch = makeActorAt(mine.cx + bypass.probeLocalX, bypassFloorY, 'STAND');
+  enforcePlayerPostureClearance(pAutoCrouch, { platforms: ARENA_PLATFORMS, groundY: ARENA_4_ABYSS_DEATH_Y, arenaId: 'ARENA_4' });
+  assert.equal(pAutoCrouch.isCrouching, true, 'Standing actor in 63px bypass must auto-duck to CROUCH');
+  assert.equal(pAutoCrouch.isProne, false);
+
+  // C. Wyjscie na otwarta przestrzen (>= 75 px): wymuszone kucanie zwalnia sie plynnie do STAND (72 px)
+  const openSpawn = ARENA_4_CONFIG.spawns[0];
+  const openFloorY = openSpawn.y + 72;
+  pAutoCrouch.x = openSpawn.x - 13;
+  pAutoCrouch.y = openFloorY - 45;
+  pAutoCrouch.currentGroundY = openFloorY;
+  pAutoCrouch.lastColH = 45;
+  enforcePlayerPostureClearance(pAutoCrouch, { platforms: ARENA_PLATFORMS, groundY: ARENA_4_ABYSS_DEATH_Y, arenaId: 'ARENA_4' });
+  assert.equal(pAutoCrouch.isCrouching, false, 'Forced crouch must release smoothly on open ground');
+  assert.equal(pAutoCrouch.isProne, false);
+  assert.equal(pAutoCrouch.hitboxHeight, 72);
+  assert.ok(Math.abs((pAutoCrouch.y + 72) - openFloorY) < 0.5, 'Feet must stay anchored when releasing to STAND');
+
+  // D. Ignorowanie platform oneWay (syntetyczna na wysokosci 40 px + realna platforma oneWay na ARENA_1)
+  const synthFloorY = 600;
+  const oneWayPlats = [
+    { id: 'floor', x: 0, y: synthFloorY, w: 600, h: 40, solid: true, isPlatform: true, oneWay: false },
+    { id: 'ow_low', x: 50, y: synthFloorY - 56, w: 200, h: 16, solid: true, isPlatform: true, oneWay: true, blocksCeiling: true }
+  ];
+  const pOneWay = makeActorAt(150, synthFloorY, 'PRONE');
+  const owClear = measurePostureCeilingClearance(pOneWay, oneWayPlats, null, synthFloorY, 'SYNTH');
+  assert.ok(owClear >= NEED_STAND_CLEARANCE, `oneWay platform must be ignored by measureCeilingClearance (got ${owClear})`);
+  assert.equal(requestStandUpWithClearance(pOneWay, oneWayPlats, null, synthFloorY, 'SYNTH'), 'STAND');
+  assert.equal(pOneWay.isProne, false);
+  assert.equal(pOneWay.isCrouching, false);
+
+  switchArena('ARENA_1', player);
+  const a1OneWay = ARENA_PLATFORMS.find((pl) => pl && pl.oneWay && pl.solid !== false && (pl.w || pl.width || 0) >= 60);
+  if (a1OneWay) {
+    const a1OwY = (a1OneWay.y !== undefined ? a1OneWay.y : 1200) + (a1OneWay.h || a1OneWay.thickness || 18);
+    const pA1 = makeActorAt((a1OneWay.x || 0) + (a1OneWay.w || a1OneWay.width) * 0.5, a1OwY + 38, 'PRONE');
+    const a1Clear = measurePostureCeilingClearance(pA1, ARENA_PLATFORMS, null, 2400, 'ARENA_1');
+    assert.ok(a1Clear >= NEED_STAND_CLEARANCE, `ARENA_1 oneWay platform must not block standing (got ${a1Clear.toFixed(1)})`);
+  }
+  switchArena('ARENA_4', player);
+  resetArena4();
+});
+
+// 10. Etap 2A.4: czolganie pod katem stoku (prawy/lewy skos, facing 1 vs -1, obrot planetoidy +20 deg, powrot do 0 w locie, renderer i wylot lufy)
+test('10. Stage 2A.4: crawlSlopeAngle matches right/left slopes for both facings, tracks +20 deg planetoid spin, resets to 0 airborne, aligns drawPlayer & muzzle', () => {
+  switchArena('ARENA_4', player);
+  resetArena4();
+
+  function makeSlopePolygon(id, x0, y0, x1, y1, depth = 120) {
+    // CW w Canvas2D (+Y w dol): top left -> top right -> bottom right -> bottom left
+    const poly = [
+      { x: x0, y: y0 },
+      { x: x1, y: y1 },
+      { x: x1, y: Math.max(y0, y1) + depth },
+      { x: x0, y: Math.max(y0, y1) + depth }
+    ];
+    const minY = Math.min(y0, y1);
+    const maxY = Math.max(y0, y1) + depth;
+    return {
+      id,
+      x: x0,
+      y: minY,
+      w: x1 - x0,
+      h: maxY - minY,
+      solid: true,
+      isPlatform: true,
+      oneWay: false,
+      isClosedPolygon: true,
+      polygon: poly,
+      _polyBounds: { minX: x0, maxX: x1, minY, maxY }
+    };
+  }
+
+  // A. Skos opadajacy w prawo (+30 deg: nx > 0, ny < 0) oraz w lewo (-30 deg: nx < 0, ny < 0) dla facing = 1 i facing = -1
+  const slope30Rad = Math.PI / 6; // 30 deg = 0.5236 rad
+  const dxSpan = 400;
+  const dySpan = Math.tan(slope30Rad) * dxSpan;
+  const savedPlats = ARENA_PLATFORMS.slice();
+
+  try {
+    const rightDownSlope = makeSlopePolygon('test_slope_right', 1000, 1000, 1000 + dxSpan, 1000 + dySpan);
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push(rightDownSlope);
+
+    for (const facing of [1, -1]) {
+      const p = createPlayerInstance({ x: 1180, y: 1000 + dySpan * 0.5 - 26 });
+      p.w = 26; p.h = 72; p.facing = facing; p.yaw = facing < 0 ? Math.PI : 0;
+      p.isProne = true; p.isCrouching = false; p.hitboxHeight = 26; p.lastColH = 26;
+      p.onGround = false; p.vx = 0; p.vy = 2;
+      for (let f = 0; f < 25; f++) {
+        p.vy = Math.min(6, p.vy + 0.4);
+        p.y += p.vy;
+        checkPlayerPlatformLanding(p, 2600);
+      }
+      assert.equal(p.onGround, true, `Prone actor (facing=${facing}) must ground on +30 deg slope`);
+      assert.ok(p.groundNormalX > 0.4 && p.groundNormalY < -0.7, `Right-descending slope normal expected nx>0, ny<0 (got ${p.groundNormalX.toFixed(3)}, ${p.groundNormalY.toFixed(3)})`);
+      assert.ok(Math.abs(p.crawlSlopeAngle - slope30Rad) < 0.03,
+        `Right-descending slope crawlSlopeAngle (facing=${facing}) expected ~+${slope30Rad.toFixed(3)}, got ${p.crawlSlopeAngle.toFixed(3)}`);
+
+      // Audyt renderera drawPlayer: dokladny obrot o +crawlSlopeAngle przed ewentualnym scale(facing, 1), 0 NaN
+      const capturedRotates = [];
+      let nanArgs = 0;
+      const checkA = (a) => { for (const v of a) if (typeof v === 'number' && !Number.isFinite(v)) nanArgs++; };
+      const spyCtx = {
+        save() {}, restore() {},
+        translate(...a) { checkA(a); },
+        rotate(ang) { checkA([ang]); capturedRotates.push(ang); },
+        scale(...a) { checkA(a); },
+        beginPath() {}, closePath() {}, moveTo(...a) { checkA(a); }, lineTo(...a) { checkA(a); },
+        quadraticCurveTo(...a) { checkA(a); }, bezierCurveTo(...a) { checkA(a); },
+        arc(...a) { checkA(a); }, ellipse(...a) { checkA(a); },
+        rect(...a) { checkA(a); }, roundRect(...a) { checkA(a); },
+        fill() {}, stroke() {}, clip() {},
+        fillRect(...a) { checkA(a); }, strokeRect(...a) { checkA(a); },
+        drawImage(_img, ...a) { checkA(a); }, fillText(_t, ...a) { checkA(a); }, strokeText(_t, ...a) { checkA(a); },
+        createLinearGradient(...a) { checkA(a); return { addColorStop() {} }; },
+        createRadialGradient(...a) { checkA(a); return { addColorStop() {} }; },
+        createPattern() { return '#333'; },
+        setLineDash() {}, fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, globalAlpha: 1, lineCap: 'round', lineJoin: 'round', font: '10px monospace', textAlign: 'center'
+      };
+      p.aimX = p.x + p.w * 0.5 + facing * 260;
+      p.aimY = p.currentGroundY - (facing > 0 ? 10 : 180);
+      p.shootPoseWeight = 1;
+      drawPlayer(spyCtx, 2600, p);
+      assert.equal(nanArgs, 0, `drawPlayer on slope (facing=${facing}) produced ${nanArgs} NaN args`);
+      assert.ok(capturedRotates.some((r) => Math.abs(r - p.crawlSlopeAngle) < 0.005),
+        `drawPlayer (facing=${facing}) must apply world ctx.rotate(+crawlSlopeAngle=${p.crawlSlopeAngle.toFixed(3)}) without mirroring sign`);
+
+      // Weryfikacja celowania i wylotu lufy w swiecie na stoku +30 deg dla obu zwrotow
+      const m = getMuzzlePosition(p, p.currentWeapon);
+      assert.ok(Number.isFinite(m.muzzleX) && Number.isFinite(m.muzzleY) && Number.isFinite(m.barrelAngle), 'Muzzle must stay finite on slope');
+      const targetWorldAngle = Math.atan2(p.aimY - m.gunPivotY, p.aimX - m.gunPivotX);
+      let angDiff = (m.barrelAngle - targetWorldAngle) % (Math.PI * 2);
+      if (angDiff > Math.PI) angDiff -= Math.PI * 2;
+      if (angDiff < -Math.PI) angDiff += Math.PI * 2;
+      assert.ok(Math.abs(angDiff) < 0.08,
+        `World barrelAngle on +30 deg slope (facing=${facing}) must aim at world crosshair (diff=${angDiff.toFixed(3)} rad)`);
+    }
+
+    // Skos opadajacy w lewo (-30 deg: nx < 0, ny < 0)
+    const leftDownSlope = makeSlopePolygon('test_slope_left', 1000, 1000 + dySpan, 1000 + dxSpan, 1000);
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push(leftDownSlope);
+    for (const facing of [1, -1]) {
+      const pL = createPlayerInstance({ x: 1180, y: 1000 + dySpan * 0.5 - 26 });
+      pL.w = 26; pL.h = 72; pL.facing = facing; pL.isProne = true; pL.hitboxHeight = 26; pL.lastColH = 26;
+      pL.onGround = false; pL.vy = 2;
+      for (let f = 0; f < 25; f++) {
+        pL.vy = Math.min(6, pL.vy + 0.4);
+        pL.y += pL.vy;
+        checkPlayerPlatformLanding(pL, 2600);
+      }
+      assert.equal(pL.onGround, true);
+      assert.ok(pL.groundNormalX < -0.4 && pL.groundNormalY < -0.7);
+      assert.ok(Math.abs(pL.crawlSlopeAngle - (-slope30Rad)) < 0.03,
+        `Left-descending slope crawlSlopeAngle (facing=${facing}) expected ~-${slope30Rad.toFixed(3)}, got ${pL.crawlSlopeAngle.toFixed(3)}`);
+    }
+
+    // Przyklejenie czolgania w dol po 30 deg stoku (brak mikropodskokow)
+    ARENA_PLATFORMS.length = 0;
+    ARENA_PLATFORMS.push(rightDownSlope);
+    const pDown = createPlayerInstance({ x: 1060, y: 1000 + Math.tan(slope30Rad) * 60 - 26 });
+    pDown.w = 26; pDown.h = 72; pDown.facing = 1; pDown.isProne = true; pDown.hitboxHeight = 26; pDown.lastColH = 26;
+    pDown.onGround = true; pDown.currentGroundY = 1000 + Math.tan(slope30Rad) * 73;
+    const keysRight = { right: true, left: false, up: false, down: false, ctrl: false, crouch: false, space: false };
+    let airFrames = 0;
+    for (let f = 0; f < 35; f++) {
+      updatePlayer(keysRight, null, 2600, null, null, pDown, null);
+      checkPlayerPlatformLanding(pDown, 2600);
+      if (f >= 2 && !pDown.onGround) airFrames++;
+    }
+    assert.equal(airFrames, 0, `Downhill 30 deg prone crawl must stay adhered to slope without micro-hops (airFrames=${airFrames})`);
+  } finally {
+    ARENA_PLATFORMS.length = 0;
+    for (const pl of savedPlats) ARENA_PLATFORMS.push(pl);
+  }
+
+  // B. Obrot planetoidy o +20 deg aktualizuje crawlSlopeAngle zgodnie z nowa normalna, a w powietrzu wraca do 0 (0 NaN)
+  switchArena('ARENA_4', player);
+  resetArena4();
+  const mine = getPlanetoidStateById('KOPALNIA');
+  const mineTopPlat = mine.platforms.find((pl) => pl.isClosedPolygon && sampleTopSurfaceAtX(pl, mine.cx) !== null);
+  assert.ok(mineTopPlat, 'KOPALNIA must have top walkable rock polygon');
+  const baseFloorY = sampleTopSurfaceAtX(mineTopPlat, mine.cx);
+  const pSpin = createPlayerInstance({ x: mine.cx - 13, y: baseFloorY - 26 });
+  pSpin.w = 26; pSpin.h = 72; pSpin.isProne = true; pSpin.hitboxHeight = 26; pSpin.lastColH = 26;
+  pSpin.onGround = true; pSpin.currentGroundY = baseFloorY; pSpin.currentPlatform = mineTopPlat;
+  for (let f = 0; f < 20; f++) {
+    pSpin.vy = 1.0;
+    pSpin.y += pSpin.vy;
+    checkPlayerPlatformLanding(pSpin, ARENA_4_ABYSS_DEATH_Y);
+  }
+  const initialSlopeAngle = pSpin.crawlSlopeAngle;
+
+  // Obroc KOPALNIE o +20 deg (+0.349 rad)
+  const targetSpin = 20 * (Math.PI / 180);
+  const opSpin = { name: 'SPIN_OP', team: 'CYAN', isDead: false, hp: 100, w: 26, h: 72, x: mine.terminalX - 13, y: mine.terminalY - 72 };
+  activateOrbitalTurretAtTerminal(opSpin, { planetoidId: 'KOPALNIA' });
+  for (let f = 0; f < 100 && mine.angle < targetSpin; f++) {
+    feedOrbitalInput(1, 'WORLD', mine.turretX + 400, mine.turretY, false);
+    updateArena4(1 / 60, [opSpin]);
+  }
+  deactivateOrbitalTurret('spin_slope_done');
+  assert.ok(mine.angle >= targetSpin - 0.03, `Planetoid must rotate to ~+20 deg (got ${(mine.angle * 180 / Math.PI).toFixed(1)} deg)`);
+
+  // Postaw lezacego gracza na tej samej obroconej krawedzi i przelicz fizyke
+  const rotCos = Math.cos(mine.angle);
+  const rotSin = Math.sin(mine.angle);
+  const localFloorY = baseFloorY - mine.cy;
+  const worldRotX = mine.cx - localFloorY * rotSin;
+  const worldRotY = mine.cy + localFloorY * rotCos;
+  pSpin.x = worldRotX - 13;
+  pSpin.y = worldRotY - 26 - 2;
+  pSpin.currentPlatform = mineTopPlat;
+  pSpin.onGround = true;
+  pSpin.currentGroundY = worldRotY;
+  for (let f = 0; f < 28; f++) {
+    pSpin.vy = 1.2;
+    pSpin.y += pSpin.vy;
+    checkPlayerPlatformLanding(pSpin, ARENA_4_ABYSS_DEATH_Y);
+    assert.ok(Number.isFinite(pSpin.crawlSlopeAngle), 'crawlSlopeAngle must never become NaN during planetoid spin');
+  }
+  const rotatedSlopeAngle = pSpin.crawlSlopeAngle;
+  const slopeDelta = rotatedSlopeAngle - initialSlopeAngle;
+  assert.ok(Math.abs(slopeDelta - mine.angle) < 0.09,
+    `crawlSlopeAngle must shift with +20 deg planetoid rotation (delta=${(slopeDelta * 180 / Math.PI).toFixed(1)} deg vs planetoid ${(mine.angle * 180 / Math.PI).toFixed(1)} deg)`);
+
+  // Oderwanie od ziemi -> crawlSlopeAngle plynnie wraca do 0 (0 NaN)
+  pSpin.x = 3500;
+  pSpin.y = 400;
+  pSpin.onGround = false;
+  pSpin.currentPlatform = null;
+  pSpin.vy = 0;
+  for (let f = 0; f < 30; f++) {
+    checkPlayerPlatformLanding(pSpin, ARENA_4_ABYSS_DEATH_Y);
+    assert.ok(Number.isFinite(pSpin.crawlSlopeAngle), 'crawlSlopeAngle must never become NaN while airborne');
+  }
+  assert.equal(pSpin.crawlSlopeAngle, 0, `Airborne crawlSlopeAngle must smoothly return to 0 (got ${pSpin.crawlSlopeAngle})`);
+  resetArena4();
 });
 
 console.log(`\nALL ARENA 4 STAGE 2A TESTS PASSED (${passed}/${passed}).`);

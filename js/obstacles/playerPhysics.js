@@ -32,6 +32,7 @@ import {
   resolveSolidRectSeamBevel
 } from './polygonCollision.js';
 import { recordHitboxHeightVisualOffset, applyLandingFeedback } from '../player/movementFeel.js';
+import { getPlayerColliderHeight, setPlayerGroundNormal, setPlayerGroundNormalFromSlope, clearPlayerGroundNormal } from '../player/postureClearance.js';
 
 const MAX_SUBSTEP_PX = 6;
 const MAX_SUBSTEPS = 8;
@@ -46,6 +47,9 @@ const _substepState = {
   landedSurface: null,
   landedSlope: 0,
   landedWorldSlope: 0,
+  landedNx: 0,
+  landedNy: -1,
+  hasNormal: false,
   landedPlatform: null,
   impactVy: 0,
   collided: false
@@ -190,7 +194,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
   p.vx = Math.max(-28, Math.min(28, p.vx));
   p.vy = Math.max(-28, Math.min(28, p.vy));
 
-  const colH = (p.staggerTimer > 0) ? 15 : ((p.isProne) ? (p.hitboxHeight || 26) : (p.h || 72));
+  const colH = getPlayerColliderHeight(p);
   let centerX = p.x + p.w / 2;
 
   // Korekta wysokości przy zmianie stanu (stagger / wstawanie ze staggara / prone oraz kładzenie się):
@@ -386,6 +390,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
   let landedSurface = null;
   let landedSlope = 0;
   let landedWorldSlope = 0;
+  let landedNx = 0, landedNy = -1, landedHasNormal = false;
   let landedPlatform = null;
   let substepImpactVy = null;
 
@@ -426,6 +431,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
     _substepState.landedSurface = null;
     _substepState.landedSlope = 0;
     _substepState.landedWorldSlope = 0;
+    _substepState.landedNx = 0; _substepState.landedNy = -1; _substepState.hasNormal = false;
     _substepState.landedPlatform = null;
     _substepState.impactVy = frameDy;
     _substepState.collided = false;
@@ -513,6 +519,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
                       _substepState.landedSurface = surf.surfaceY;
                       _substepState.landedSlope = Number.isFinite(surf.slope) ? surf.slope : 0;
                       _substepState.landedWorldSlope = _substepState.landedSlope;
+                      _substepState.landedNx = surf.nx || 0; _substepState.landedNy = surf.ny || -1; _substepState.hasNormal = typeof surf.ny === 'number';
                       _substepState.landedPlatform = plat;
                       break;
                     }
@@ -553,6 +560,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
                 _substepState.landedSurface = p.y + colH;
                 _substepState.landedSlope = Math.abs(nx) > 1e-4 ? -(nx / ny) : 0;
                 _substepState.landedWorldSlope = _substepState.landedSlope;
+                _substepState.landedNx = nx; _substepState.landedNy = ny; _substepState.hasNormal = true;
                 _substepState.landedPlatform = plat;
                 _substepState.impactVy = Math.max(_substepState.impactVy, prevVyPoly);
               }
@@ -624,6 +632,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
       landedSurface = _substepState.landedSurface;
       landedSlope = _substepState.landedSlope;
       landedWorldSlope = _substepState.landedWorldSlope;
+      landedNx = _substepState.landedNx; landedNy = _substepState.landedNy; landedHasNormal = _substepState.hasNormal;
       landedPlatform = _substepState.landedPlatform;
       substepImpactVy = _substepState.impactVy;
     }
@@ -761,7 +770,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
       // 2. Stabilne utrzymanie na bieżącej platformie (Ground Retention):
       // Gracz nie odpada od platformy przy mikro-wahaniach pionowych ani przy wstawaniu ze staggara
-      const maxRetentionDiff = isA3Ground ? 85 : ((p.staggerTimer > 0 || (p.staggerRecoveryTimer || 0) > 0) ? 60 : 36);
+      const maxRetentionDiff = isA3Ground ? 85 : ((p.staggerTimer > 0 || (p.staggerRecoveryTimer || 0) > 0) ? 60 : (p.isProne ? 42 : 36));
       const isGroundedRetention = isCurrent && !p.isJumping && !(p.rocketBoots?.dashing && p.rocketBoots.dashType === 'AIR' && p.rocketBoots.dashDirY < -0.1) && Math.abs(newBottom - topY) <= maxRetentionDiff;
 
       // 3. Płynne przejście między sąsiadującymi klockami/platformami (Step-over transition na modularnych kładkach i rampach):
@@ -814,6 +823,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
           landedSurface = topY;
           landedSlope = surf.slope;
           landedWorldSlope = surfWorldSlope;
+          landedNx = surf.nx || 0; landedNy = surf.ny || -1; landedHasNormal = (typeof surf.ny === 'number' && surf.ny < -1e-4);
           landedPlatform = plat;
           break;
         }
@@ -821,6 +831,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
           landedSurface = topY;
           landedSlope = surf.slope;
           landedWorldSlope = surfWorldSlope;
+          landedNx = surf.nx || 0; landedNy = surf.ny || -1; landedHasNormal = (typeof surf.ny === 'number' && surf.ny < -1e-4);
           landedPlatform = plat;
         }
       }
@@ -1087,9 +1098,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
     } else {
       p.slopeAngle = 0;
     }
-    const clampedWorldSlope = Math.max(-1.0, Math.min(1.0, Number.isFinite(landedWorldSlope) ? landedWorldSlope : 0));
-    p.groundSlope = Math.abs(clampedWorldSlope) > 0.005 ? clampedWorldSlope : 0;
-    p.groundSlopeAngle = p.groundSlope !== 0 ? Math.atan(p.groundSlope) : 0;
+    if (landedHasNormal && landedNy < -1e-4) setPlayerGroundNormal(p, landedNx, landedNy);
+    else setPlayerGroundNormalFromSlope(p, landedWorldSlope);
 
     applyLandingFeedback(p, impactVy, {
       wasGrounded,
@@ -1260,6 +1270,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
                   if (p.vy > 0) p.vy = 0;
                   p.currentGroundY = surf.surfaceY;
                   p.currentPlatform = plat;
+                  setPlayerGroundNormal(p, surf.nx, surf.ny);
                   break;
                 }
               }
@@ -1298,6 +1309,7 @@ export function checkPlayerPlatformLanding(p, groundY) {
             p.onGround = true;
             p.currentPlatform = plat;
             p.currentGroundY = p.y + colH;
+            setPlayerGroundNormal(p, nx, ny);
           }
         }
         continue;
@@ -1378,6 +1390,8 @@ export function checkPlayerPlatformLanding(p, groundY) {
   if (!needsAdaptiveSubstep) {
     resolveWallCollisionAtX(p.x);
   }
+  if (!p.onGround) clearPlayerGroundNormal(p);
+  else if (landedSurface === null && p.groundSlope === 0) setPlayerGroundNormal(p, 0, -1);
 
   // Bezpieczne pobranie referencji do aktywnej areny
   const activeArena = (typeof getActiveArena === 'function' ? getActiveArena() : null) ||

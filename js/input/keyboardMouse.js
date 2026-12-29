@@ -14,7 +14,7 @@ import {
   prepareGrenadeThrow, releaseGrenadeThrow,
   prepareTomahawkThrow, releaseTomahawkThrow,
   prepareTacticalFlareThrow, releaseTacticalFlareThrow,
-  throwTacticalGrenade, isCeilingBlockingStand, startPlayerRoll
+  throwTacticalGrenade, isCeilingBlockingStand, startPlayerRoll, requestStandUpWithClearance
 } from '../player.js';
 import {
   getObstacleDef, calculateObstaclePlacement, undoCustomObstacle
@@ -385,10 +385,8 @@ export function initKeyboardMouseHandlers({
       inputSession.jumpKeyPressed = true;
       keys.up = true;
 
-      // Klawisz W natychmiast podrywa postać do pionu
-      player.isProne = false;
-      player.isCrouching = false;
-      player.crouchToggled = false;
+      // Klawisz W podnosi postać do najwyższej pozycji dopuszczalnej przez prześwit stropu
+      requestStandUpWithClearance(player, null, null, GROUND_Y);
 
       const a5 = (typeof window !== 'undefined' && window.arena5State) ? window.arena5State : null;
       const crane = a5?.crane;
@@ -425,13 +423,13 @@ export function initKeyboardMouseHandlers({
     if (e.code === 'Space' && !e.repeat && !keys.space) {
       keys.space = true;
       if (!player.isRolling) {
-        // Spacja podrywa postac z lezenia/kucania do pionu i rozpoczyna wykop (dziala na ziemi i w locie)
-        player.isProne = false;
-        player.isCrouching = false;
-        player.crouchToggled = false;
-        const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
-        const meleeTargets = [...activeBots, remotePlayer.active ? remotePlayer : null].filter(Boolean);
-        startKickCharge(player, meleeTargets);
+        // Spacja podnosi postać do optymalnej pozycji pod stropem i rozpoczyna wykop
+        const kickPosture = requestStandUpWithClearance(player, null, null, GROUND_Y);
+        if (kickPosture === 'STAND') {
+          const activeBots = (typeof getActiveBots === 'function') ? getActiveBots() : (bot.active ? [bot] : []);
+          const meleeTargets = [...activeBots, remotePlayer.active ? remotePlayer : null].filter(Boolean);
+          startKickCharge(player, meleeTargets);
+        }
       }
     }
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC') && !e.repeat && !keys.shift) {
@@ -578,14 +576,8 @@ export function initKeyboardMouseHandlers({
       // Krótkie kliknięcie klawisza Ctrl (< 320 ms) przełącza stan kucania (Toggle Crouch)
       if (pressDuration < 320 && !player.isProne && !player.isJumping) {
         if (inputSession.ctrlWasToggledOnKeyDown) {
-          // Jeśli postać była już w trybie kucania, ponowne krótkie kliknięcie podrywa ją na nogi
-          if (!isCeilingBlockingStand(player, GROUND_Y)) {
-            player.crouchToggled = false;
-            player.isCrouching = false;
-            player.isProne = false;
-            player.state = 'STAND';
-            player.hitboxHeight = player.h || 70;
-          }
+          // Ponowne krótkie kliknięcie podnosi do najwyższej dopuszczalnej pozycji
+          requestStandUpWithClearance(player, null, null, GROUND_Y);
         } else {
           // Krótkie kliknięcie aktywuje kucanie
           player.crouchToggled = true;
@@ -595,14 +587,8 @@ export function initKeyboardMouseHandlers({
           player.hitboxHeight = 45;
         }
       } else {
-        // Długie przytrzymanie (hold-to-crouch / hold-to-prone) - zwolnienie klawisza stawia postać
-        if (!isCeilingBlockingStand(player, GROUND_Y)) {
-          player.crouchToggled = false;
-          player.isCrouching = false;
-          player.isProne = false;
-          player.state = 'STAND';
-          player.hitboxHeight = player.h || 70;
-        }
+        // Długie przytrzymanie (hold-to-crouch / hold-to-prone) - zwolnienie podnosi optymalnie (STAND lub CROUCH)
+        requestStandUpWithClearance(player, null, null, GROUND_Y);
       }
     }
     if (e.code === 'KeyS' || e.code === 'ArrowDown') {

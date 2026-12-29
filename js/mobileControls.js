@@ -9,6 +9,7 @@ import { performKick, kick, triggerSpartanKick, findMeleeTarget, prepareTomahawk
 import { triggerEnforcerGroundSlam } from './classes/enforcer.js';
 import { isRaptorPlayer, ensureRaptorFlightState, triggerRaptorButtonJuke, RAPTOR_JUKE_COOLDOWN, RAPTOR_JUKE_FUEL_COST } from './classes/aero.js';
 import { ROLL_CONFIG, startPlayerRoll } from './player/roll.js';
+import { requestStandUpWithClearance } from './player/postureClearance.js';
 import { startMeleeAttack, WEAPONS, cancelReload } from './weapons.js';
 import { activeArenaId as obstacleArenaId } from './obstacles.js';
 import { getActiveArena } from './arenas/index.js';
@@ -465,13 +466,9 @@ export function handleActionButtonTouchEnd(touchId, isCancel, player, spawnGrass
   }
 
   if (player.isProne) {
-    player.isProne = false;
-    player.isCrouching = false;
-    player.crouchToggled = false;
-    player.state = 'STAND';
-    player.hitboxHeight = player.h || 70;
-    act.currentMode = 'ROLL';
-    return 'STAND';
+    const nextPosture = requestStandUpWithClearance(player, null, null, GROUND_Y, obstacleArenaId);
+    act.currentMode = (nextPosture === 'PRONE') ? 'STAND' : (nextPosture === 'CROUCH' ? 'PRONE' : 'ROLL');
+    return nextPosture;
   }
 
   if (player.isCrouching) {
@@ -515,13 +512,9 @@ export function handleDynamicActionButtonPress(player, spawnGrass, GROUND_Y, ext
     return true;
   }
   if (mode === 'STAND') {
-    player.isProne = false;
-    player.isCrouching = false;
-    player.crouchToggled = false;
-    player.state = 'STAND';
-    player.hitboxHeight = player.h || 70;
-    pockets.action.currentMode = 'ROLL';
-    return true;
+    const nextPosture = requestStandUpWithClearance(player, null, null, GROUND_Y, obstacleArenaId);
+    pockets.action.currentMode = (nextPosture === 'PRONE') ? 'STAND' : (nextPosture === 'CROUCH' ? 'PRONE' : 'ROLL');
+    return nextPosture !== 'PRONE';
   }
   if (mode === 'KICK') {
     return triggerContextualSpartanKick(player, extraOptions);

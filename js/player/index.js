@@ -4,7 +4,7 @@
 // =========================================================================
 
 import { CONFIG, START_X, ARENA_LEFT, ARENA_RIGHT, isTouchDevice } from '../config.js';
-import { activeArenaId, customObstacles, getPlatformSurfaceY } from '../obstacles.js';
+import { activeArenaId, customObstacles, ARENA_PLATFORMS, getPlatformSurfaceY } from '../obstacles.js';
 import { triggerScreenShake, spawnGroundPuff, spawnBloodDrip, isGroundAt, getCaveCeilingY } from '../world.js';
 import { camera } from '../camera.js';
 import { DEFAULT_CLASS, CLASSES } from '../classes/index.js';
@@ -52,9 +52,24 @@ import {
 import { handlePlayerDeath, getRagdollRenderPose } from './death.js';
 import { renderArm, renderIKLeg, drawFrontLegOnly, drawPlayer, drawLimbStump, DEFAULT_VISUALS } from './renderer.js';
 import { resolveLocalAimPitch, computeHeadAimTargets, HEAD_AIM_CONFIG } from './renderer/poseSolver.js';
+import {
+  getPlayerColliderHeight,
+  enforcePlayerPostureClearance,
+  stepCrawlSlopeAngle
+} from './postureClearance.js';
+
+const _postureOptsScratch = {
+  wantStand: false,
+  crouchInputHeld: false,
+  platforms: null,
+  customObstacles: null,
+  groundY: 500,
+  arenaId: null
+};
 
 // Re-eksporty modułów dla zachowania pełnej kompatybilności wstecznej
 export * from './state.js';
+export * from './postureClearance.js';
 export * from './ik.js';
 export * from './locomotion.js';
 export * from './actions.js';
@@ -332,22 +347,26 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   let inputAxisX = 0;
   let inputAxisY = 0;
 
-  // Wciśnięcie skoku / wykopu natychmiast podrywa postać na nogi z leżenia i kucania
+  _postureOptsScratch.platforms = ARENA_PLATFORMS;
+  _postureOptsScratch.customObstacles = customObstacles;
+  _postureOptsScratch.groundY = GROUND_Y;
+  _postureOptsScratch.arenaId = activeArenaId;
+
+  // Wciśnięcie skoku / wykopu podnosi postać do najwyższej pozycji mieszczącej się pod stropem
   const standUpRequested = !player.isRolling && !!((keys && (keys.up || keys.space)) || (leftStick && leftStick.jumpTriggered) || (leftStick && leftStick.axisY < -0.40));
   if (standUpRequested && (player.isProne || player.isCrouching || player.crouchToggled)) {
-    player.isProne = false;
-    player.isCrouching = false;
-    player.crouchToggled = false;
-    player.enteredProneViaStickDown = false;
-    player.state = 'STAND';
-    player.hitboxHeight = player.h || 70;
+    _postureOptsScratch.wantStand = true;
+    _postureOptsScratch.crouchInputHeld = false;
+    enforcePlayerPostureClearance(player, _postureOptsScratch);
   }
 
-  // Wstawanie przy puszczeniu kierunku w dół na drążku
+  // Wstawanie przy puszczeniu kierunku w dół na drążku (z poszanowaniem prześwitu stropu)
   if (player.isProne && player.enteredProneViaStickDown) {
     if (!leftStick || !leftStick.active || leftStick.axisY < 0.25) {
-      player.isProne = false;
       player.enteredProneViaStickDown = false;
+      _postureOptsScratch.wantStand = true;
+      _postureOptsScratch.crouchInputHeld = false;
+      enforcePlayerPostureClearance(player, _postureOptsScratch);
     }
   }
 
@@ -532,6 +551,9 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   if (player.isProne) {
     player.isCrouching = false;
   }
+  _postureOptsScratch.wantStand = false;
+  _postureOptsScratch.crouchInputHeld = Boolean(crouchHeld || (keys && keys.down));
+  enforcePlayerPostureClearance(player, _postureOptsScratch);
 
   if (isStaggered) {
     inputAxisX = 0;
@@ -777,6 +799,11 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.vx = Math.max(-28, Math.min(28, player.vx || 0));
     player.x += player.vx;
 
+    // Automatyczne znizenie pozycji przy wejsciu w szczeline (przed kolizja) oraz zwolnienie po wyjsciu
+    _postureOptsScratch.wantStand = false;
+    _postureOptsScratch.crouchInputHeld = Boolean(crouchHeld || (keys && keys.down));
+    enforcePlayerPostureClearance(player, _postureOptsScratch);
+
     const speed = Math.abs(player.vx);
 
     isMovingBackwards = (player.vx * player.facing < -0.1);
@@ -834,7 +861,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     }
 
   const hipX = player.x + player.w / 2;
-  const hipY = player.y + player.h - 40 + player.pelvisY;
+  const hipY = player.y + getPlayerColliderHeight(player) - 40 + player.pelvisY;
 
   const classCooldownSec = player.kickCooldownTime ?? player.currentClass?.stats?.kickCooldown ?? player.classConfig?.stats?.kickCooldown ?? 0.50;
   const baseKickCd = Math.max(24, Math.round(classCooldownSec * 60));
@@ -915,7 +942,7 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       const shEstY = (player.currentGroundY || GROUND_Y) - 14;
       const dxAim = (player.aimX - shEstX) * player.facing;
       const dyAim = player.aimY - shEstY;
-      rawAimP = Math.atan2(dyAim, Math.max(12, dxAim));
+      rawAimP = Math.atan2(dyAim, Math.max(12, dxAim)) - (Number.isFinite(player.crawlSlopeAngle) ? player.crawlSlopeAngle * (player.facing || 1) : 0);
     }
     const clampedAimP = Math.max(-1.18, Math.min(0.42, rawAimP));
 
@@ -1006,7 +1033,10 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
     player.torsoTilt += player.torsoTiltVel;
   }
 
-  const colH = (player.staggerTimer > 0) ? 15 : ((player.isProne) ? (player.hitboxHeight || 26) : (player.h || 70));
+  const colH = getPlayerColliderHeight(player);
+  if (!player.isProne || !player.onGround) {
+    stepCrawlSlopeAngle(player, 0);
+  }
 
   if (player.inMinecart || player._inCart) {
     // Postać w wagoniku stoi stabilnie na podłodze wózka i porusza się razem z nim
@@ -1035,9 +1065,13 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
       player.y = player.currentGroundY - colH;
     }
   } else if (player.isProne && player.onGround && typeof player.currentGroundY === 'number') {
-    // W leżeniu na platformie/bloku stopy i brzuch przylegają dokładnie do dachu podłoża
-    if (player.y + colH > player.currentGroundY || Math.abs(player.y + colH - player.currentGroundY) < 3.0) {
-      player.y = player.currentGroundY - colH;
+    // W leżeniu na platformie/stoku podążaj płynnie za kątem nachylenia (bez mikropodskoków przy zejściu w dół)
+    const slopeDy = (Number.isFinite(player.groundSlope) && Math.abs(player.groundSlope) > 0.005)
+      ? Math.max(-6, Math.min(6, (player.vx || 0) * player.groundSlope))
+      : 0;
+    const expectedFloor = player.currentGroundY + slopeDy;
+    if (player.y + colH > expectedFloor || Math.abs(player.y + colH - expectedFloor) < 6.0) {
+      player.y = expectedFloor - colH;
       if (player.vy > 0) player.vy = 0;
     }
   } else if (player.isAcidDying || (player.acidDeath && player.acidDeath.active)) {

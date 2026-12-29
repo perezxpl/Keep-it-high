@@ -28,6 +28,7 @@ import {
   getPolygonEdgeOutwardNormal
 } from '../../obstacles/polygonCollision.js';
 import { getOrbitalEngineHooks } from '../../killstreaks/arenaSpecialBridge.js';
+import { getPlayerColliderHeight } from '../../player/postureClearance.js';
 
 export const MAX_DRIFTING_ASTEROIDS = 6;
 export const DRIFTING_ASTEROID_TTL = 65.0;
@@ -836,7 +837,7 @@ function resolveCombatantsAndBarrelsAgainstAsteroids(combatants, pinnedOperator)
         if (!c || c.isDead || c.isRemote || (pinnedOperator && c === pinnedOperator)) continue;
 
         const pW = c.w || 24;
-        const pH = (c.staggerTimer > 0) ? 15 : (c.isProne ? (c.hitboxHeight || 26) : (c.h || 70));
+        const pH = getPlayerColliderHeight(c);
         const standingOnRock = !!(c.onGround && c.currentPlatform === plat);
 
         if (standingOnRock) {

@@ -8,7 +8,10 @@ import { spawnDroppedMagazine } from '../particles.js';
 import { getArmAnglesForTarget } from '../player/ik.js';
 import { playSound } from '../audio/index.js';
 import { applyWeaponWallPullback } from './muzzleOcclusion.js';
+import { getPlayerColliderHeight, getProneSlopeTransformPivot, rotatePointAroundPivot, applySlopeAwareWeaponPullback, projectMuzzleToWorldOnSlope } from '../player/postureClearance.js';
 const _wallPullScratch = { pivotX: 0, pivotY: 0, angle: 0, pullback: 0, tuckAngle: 0, blocked: false };
+const _proneSlopePivot = { active: false, angle: 0, pivotX: 0, pivotY: 0, cos: 1, sin: 0 };
+const _proneAimScratch = { x: 0, y: 0 };
 
 export const WEAPONS = {
   AK47: {
@@ -421,7 +424,7 @@ function lerpAngle(a, b, t) {
 export function getShooterShoulderPos(shooter) {
   const charFacing = shooter.facing || 1;
   const hipX = shooter.x + shooter.w / 2;
-  const colH = shooter.isProne ? (shooter.hitboxHeight || 26) : (shooter.h || 70);
+  const colH = getPlayerColliderHeight(shooter);
   let hipY = shooter.y + colH - 40 + (shooter.pelvisY || 0);
   if (shooter.isProne) {
     const floorY = (typeof shooter.currentGroundY === 'number') ? shooter.currentGroundY : (shooter.groundY || (shooter.y + colH));
@@ -760,8 +763,13 @@ export function getWeaponHoldTransform(p) {
     };
   }
 
-  const aimX = (typeof p.aimX === 'number' && !isNaN(p.aimX)) ? p.aimX : (rightShoulderX + charFacing * 120);
-  const aimY = (typeof p.aimY === 'number' && !isNaN(p.aimY)) ? p.aimY : rightShoulderY;
+  let aimX = (typeof p.aimX === 'number' && !isNaN(p.aimX)) ? p.aimX : (rightShoulderX + charFacing * 120);
+  let aimY = (typeof p.aimY === 'number' && !isNaN(p.aimY)) ? p.aimY : rightShoulderY;
+  getProneSlopeTransformPivot(p, _proneSlopePivot);
+  if (_proneSlopePivot.active) {
+    rotatePointAroundPivot(aimX, aimY, _proneSlopePivot.pivotX, _proneSlopePivot.pivotY, _proneSlopePivot.cos, -_proneSlopePivot.sin, _proneAimScratch);
+    aimX = _proneAimScratch.x; aimY = _proneAimScratch.y;
+  }
 
   // DYNAMICZNA KINEMATYKA PORUSZANIA SIĘ I UGIĘCIA RAMION (LOCOMOTION & ARM FLEXION)
   const speed = Math.abs(p.vx || 0);
@@ -1861,7 +1869,7 @@ export function getWeaponHoldTransform(p) {
   const nominalPivotX = finalPivotX, nominalPivotY = finalPivotY, nominalAngle = proneAimAngle;
   _wallPullScratch.pullback = 0; _wallPullScratch.tuckAngle = 0; _wallPullScratch.blocked = false;
   if (!isMelee && !p._isCreatorPreview && slingWeight < 1.0) {
-    applyWeaponWallPullback(p, rightShoulderX, rightShoulderY, finalPivotX, finalPivotY, proneAimAngle, charFacing, gripCfg.barrelLen || 20, gripCfg.barrelOffsetY || 0, _wallPullScratch);
+    applySlopeAwareWeaponPullback(p, _proneSlopePivot, rightShoulderX, rightShoulderY, finalPivotX, finalPivotY, proneAimAngle, charFacing, gripCfg.barrelLen || 20, gripCfg.barrelOffsetY || 0, applyWeaponWallPullback, _wallPullScratch);
     finalPivotX = _wallPullScratch.pivotX; finalPivotY = _wallPullScratch.pivotY; proneAimAngle = _wallPullScratch.angle;
   }
 
@@ -1971,7 +1979,7 @@ export function getMuzzlePosition(shooter, weapon) {
   const nc = Math.cos(nomAng), ns = Math.sin(nomAng);
   const nomPivX = (typeof hold.nominalPivotX === 'number') ? hold.nominalPivotX : hold.pivotX;
   const nomPivY = (typeof hold.nominalPivotY === 'number') ? hold.nominalPivotY : hold.pivotY;
-  return {
+  return projectMuzzleToWorldOnSlope(shooter, {
     muzzleX, muzzleY,
     nominalMuzzleX: nomPivX + (nc * localMuzzleX - ns * localMuzzleY) * hold.charFacing,
     nominalMuzzleY: nomPivY + (ns * localMuzzleX + nc * localMuzzleY),
@@ -1981,7 +1989,7 @@ export function getMuzzlePosition(shooter, weapon) {
     barrelLen: localMuzzleX, barrelOffsetY: localMuzzleY,
     aimX: hold.aimX, aimY: hold.aimY,
     gunPivotX: hold.pivotX, gunPivotY: hold.pivotY
-  };
+  });
 }
 
 /**

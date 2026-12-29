@@ -4,7 +4,7 @@
 // =========================================================================
 
 import { CONFIG, START_X } from '../config.js';
-import { customObstacles } from '../obstacles.js';
+import { customObstacles, ARENA_PLATFORMS } from '../obstacles.js';
 import { spawnGroundPuff, triggerScreenShake, activeArenaId } from '../world.js';
 import {
   DEFAULT_CLASS,
@@ -23,6 +23,14 @@ import { getStoredLoadout } from '../loadout/index.js';
 import { playSound } from '../audio/index.js';
 import { resetMovementFeelState } from './movementFeel.js';
 import { resetPlayerFeedbackState, triggerSquash, PLAYER_FEEDBACK_CONFIG } from './feedback.js';
+import {
+  getPlayerColliderHeight,
+  getNeededStandClearance,
+  measureCeilingClearance,
+  requestStandUpWithClearance,
+  syncColliderHeightFootAnchor,
+  DEFAULT_CEILING_PROBE_MAX
+} from './postureClearance.js';
 
 export {
   STRIKER_BASELINE_BODY,
@@ -52,41 +60,8 @@ export var DEFAULT_CLASS_SCHEMA = {
  */
 export function isCeilingBlockingStand(player, groundY = 500) {
   if (!player) return false;
-  const currentFloor = player.currentGroundY || groundY || 500;
-  const standH = (player.isRolling && player.rollPrevHeight > 0) ? player.rollPrevHeight : (player.h || 70);
-  const standTopY = currentFloor - standH;
-  const crouchTopY = currentFloor - 45;
-  const px = player.x + (player.w || 24) / 2;
-  const halfW = (player.w || 24) / 2;
-
-  // Sprawdzenie stropu dolnego tunelu w Arenie 3 (The Foundry)
-  if (activeArenaId === 'ARENA_3' || activeArenaId === 'ARENA_FOUNDRY') {
-    const isUnderHatch = (px >= 750 && px <= 950) || (px >= 3450 && px <= 3650);
-    if (!isUnderHatch && currentFloor > 970) {
-      if (standTopY < 970 && crouchTopY >= 970 - 14) {
-        return true;
-      }
-    }
-  }
-
-  if (Array.isArray(customObstacles)) {
-    for (const obs of customObstacles) {
-      if (!obs || obs.exploded) continue;
-      if (obs.solid || obs.isPlatform) {
-        const obsTop = obs.y !== undefined ? obs.y : (groundY - obs.relY);
-        const obsBottom = obsTop + (obs.h || 20);
-        const obsLeft = obs.x;
-        const obsRight = obs.x + (obs.w || 40);
-
-        if (px + halfW > obsLeft && px - halfW < obsRight) {
-          if (obsBottom > standTopY && obsBottom <= crouchTopY + 5) {
-            return true;
-          }
-        }
-      }
-    }
-  }
-  return false;
+  const headroom = measureCeilingClearance(player, ARENA_PLATFORMS, customObstacles, groundY, activeArenaId);
+  return headroom < getNeededStandClearance(player);
 }
 
 export function mergeClassWithSchema(classDef) {
@@ -347,6 +322,11 @@ export function createPlayerInstance(overrides = {}) {
     isCrouching: false,
     crouchToggled: false,
     isProne: false,
+    groundNormalX: 0,
+    groundNormalY: -1,
+    crawlSlopeAngle: 0,
+    _forcedPosture: 'NONE',
+    _ceilingHeadroom: DEFAULT_CEILING_PROBE_MAX,
     isRolling: false,
     rollTimer: 0,
     rollDuration: 22,
@@ -582,7 +562,8 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
 
   const a5State = (typeof window !== 'undefined' && window.arena5State) ? window.arena5State : null;
   const crane = a5State?.crane;
-  const feetY = p.y + (p.h || 70);
+  const colH = getPlayerColliderHeight(p);
+  const feetY = p.y + colH;
   const craneW = (crane?.shape?.w || 1) * 100;
   const craneH = (crane?.shape?.h || 1) * 100;
   const isOnCraneFootprint = !!(
@@ -603,20 +584,28 @@ export function initiatePlayerJump(p = player, spawnGrass = null) {
   const craneVy = isCraneGround ? (crane.vy || 0) : 0;
   const relVy = (p.vy || 0) - craneVy;
 
-  const currentFloor = p.currentGroundY || p.groundY || p.lastGroundedFloorY || (p.y + (p.h || 70));
+  const currentFloor = p.currentGroundY || p.groundY || p.lastGroundedFloorY || (p.y + colH);
   const hasCoyote = ((p.coyoteTimer || 0) > 0 && !p.isJumping && Math.abs(relVy) < 4.5);
   const isGrounded = (p.onGround !== undefined)
     ? (p.onGround || hasCoyote)
-    : (p.y >= currentFloor - (p.h || 70) - 4 || hasCoyote);
+    : (p.y >= currentFloor - colH - 4 || hasCoyote);
 
   if (!isGrounded && Math.abs(relVy) > 0.8) return false;
 
-  // Przerwanie pozycji kucania i leżenia
+  // Blokada skoku w niski sufit (podnosi optymalnie z prone -> crouch jesli 48 <= headroom < 75)
+  const resolvedPosture = requestStandUpWithClearance(p, ARENA_PLATFORMS, customObstacles, currentFloor, activeArenaId);
+  if (resolvedPosture !== 'STAND') {
+    return false;
+  }
+
+  // Przerwanie pozycji kucania i leżenia (z kotwica stop w podlozu)
   p.isProne = false;
   p.isCrouching = false;
   p.crouchToggled = false;
+  p._forcedPosture = 'NONE';
   p.state = 'STAND';
-  p.hitboxHeight = p.h || 70;
+  p.hitboxHeight = p.h || 72;
+  syncColliderHeightFootAnchor(p);
 
   // Sprawdzenie, czy postać wyskakuje w super-biegu (sprint lub dopalacz Rocket Boots)
   const sprintMax = p.currentClass?.stats?.sprintMax || CONFIG.SPRINT_MAX || 6.8;
