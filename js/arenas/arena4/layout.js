@@ -30,7 +30,17 @@ export const ARENA_4_TAIL_DIR_X = 0.96;
 export const ARENA_4_TAIL_DIR_Y = -0.28;
 
 export const ARENA_4_ASSET_URLS = Object.freeze({
-  preview: 'assets/arena4_preview.webp'
+  preview: 'assets/arena4_preview.webp',
+  rockExteriorTile: 'assets/arena4/rock_exterior_tile.webp',
+  cavernInteriorTile: 'assets/arena4/cavern_interior_tile.webp',
+  debrisRocksSheet: 'assets/arena4/debris_rocks_sheet.webp',
+  spaceBackdrop: 'assets/arena4/space_backdrop.webp',
+  turretAutocannonCasemate: 'assets/arena4/turret_autocannon_casemate.webp',
+  turretAutocannonBarrel: 'assets/arena4/turret_autocannon_barrel.webp',
+  turretMortarCasemate: 'assets/arena4/turret_mortar_casemate.webp',
+  turretMortarBarrel: 'assets/arena4/turret_mortar_barrel.webp',
+  turretRailgunCasemate: 'assets/arena4/turret_railgun_casemate.webp',
+  turretRailgunBarrel: 'assets/arena4/turret_railgun_barrel.webp'
 });
 
 // Bazy CTF: Blue na polnocnym grzbiecie KOPALNI, Red w oslonietej wschodniej grocie BASTIONU
@@ -134,11 +144,11 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     angularAccel: 0.62,           // ~0.66 s rozpedzania do pelnej predkosci
     angularDamping: 0.80,         // ~0.51 s ciezkiego wyhamowywania po puszczeniu sterowania
     returnDuration: 4.8,          // ~4.8 s plynny powrot do 0 deg
-    rockFill: '#2c3545',
-    rockStroke: '#64748b',
-    rockRidgeColor: '#3f4d63',
-    channelFill: '#0e1524',
-    linerColor: '#38bdf8',
+    rockFill: '#2c3340',
+    rockStroke: '#505c6e',
+    rockRidgeColor: '#3d4758',
+    channelFill: '#221912',
+    linerColor: '#69768a',
     accentColor: '#38bdf8',
     terminal: Object.freeze({
       localX: 482,
@@ -222,11 +232,11 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     angularAccel: 0.40,           // ~0.78 s rozpedzania do pelnej predkosci
     angularDamping: 0.52,         // ~0.60 s ciezkiego wyhamowywania
     returnDuration: 5.4,          // ~5.4 s plynny powrot do 0 deg
-    rockFill: '#39312b',
-    rockStroke: '#927962',
-    rockRidgeColor: '#4e4239',
-    channelFill: '#120f0d',
-    linerColor: '#f97316',
+    rockFill: '#2c3340',
+    rockStroke: '#505c6e',
+    rockRidgeColor: '#3d4758',
+    channelFill: '#221912',
+    linerColor: '#69768a',
     accentColor: '#f97316',
     terminal: Object.freeze({
       localX: 590,
@@ -317,11 +327,11 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     angularAccel: 0.25,           // ~0.92 s rozpedzania do pelnej predkosci
     angularDamping: 0.34,         // ~0.68 s masywnego wyhamowywania
     returnDuration: 6.0,          // ~6.0 s ciezki powrot do 0 deg
-    rockFill: '#263042',
-    rockStroke: '#64748b',
-    rockRidgeColor: '#37465f',
-    channelFill: '#0c121e',
-    linerColor: '#22d3ee',
+    rockFill: '#2c3340',
+    rockStroke: '#505c6e',
+    rockRidgeColor: '#3d4758',
+    channelFill: '#221912',
+    linerColor: '#69768a',
     accentColor: '#a855f7',
     terminal: Object.freeze({
       localX: -880,
@@ -424,6 +434,8 @@ function makePlanetoidPolygon({
   name,
   planetoidId,
   type = 'orbital_rock',
+  surfaceStyle = 'rock',
+  catwalkSupports = null,
   localPoints,
   surfaceIndices = null,
   blocksBullets = true
@@ -467,6 +479,8 @@ function makePlanetoidPolygon({
     zone: planetoidId.toLowerCase(),
     planetoidId,
     type,
+    surfaceStyle,
+    catwalkSupports,
     isClosedPolygon: true,
     isOrbitalRock: true,
     polygon,
@@ -558,8 +572,15 @@ export const ARENA_4_PLATFORMS = [
   }),
   makePlanetoidPolygon({
     id: 'a4_p1_chimney_ledge',
-    name: 'Odlamek - Skalny Stopien Komina NNE',
+    name: 'Odlamek - Stalowy Pomost Komina NNE',
     planetoidId: 'ODLAMEK',
+    surfaceStyle: 'steel_catwalk',
+    catwalkSupports: Object.freeze([
+      Object.freeze({ x1: 226, y1: -206, x2: 148, y2: -252 }),
+      Object.freeze({ x1: 278, y1: -202, x2: 376, y2: -234 }),
+      Object.freeze({ x1: 234, y1: -202, x2: 204, y2: -136 }),
+      Object.freeze({ x1: 272, y1: -198, x2: 306, y2: -132 })
+    ]),
     localPoints: [
       [218, -238],
       [292, -234],
@@ -970,8 +991,14 @@ export const ARENA_4_PLATFORMS = [
   }),
   makePlanetoidPolygon({
     id: 'a4_p3_east_ledge',
-    name: 'Bastion - Gorny Balkon Wschodniej Groty',
+    name: 'Bastion - Stalowy Balkon Wschodniej Groty',
     planetoidId: 'BASTION',
+    surfaceStyle: 'steel_catwalk',
+    catwalkSupports: Object.freeze([
+      Object.freeze({ x1: 988, y1: -262, x2: 912, y2: -200 }),
+      Object.freeze({ x1: 1030, y1: -262, x2: 944, y2: -162 }),
+      Object.freeze({ x1: 974, y1: -294, x2: 896, y2: -328 })
+    ]),
     localPoints: [
       [965, -303],
       [1055, -303],
@@ -982,8 +1009,14 @@ export const ARENA_4_PLATFORMS = [
   }),
   makePlanetoidPolygon({
     id: 'a4_p3_east_step',
-    name: 'Bastion - Dolny Taras Skalny Wschodniej Groty',
+    name: 'Bastion - Stalowy Taras Wschodniej Groty',
     planetoidId: 'BASTION',
+    surfaceStyle: 'steel_catwalk',
+    catwalkSupports: Object.freeze([
+      Object.freeze({ x1: 892, y1: -32, x2: 800, y2: -62 }),
+      Object.freeze({ x1: 894, y1: -56, x2: 814, y2: -120 }),
+      Object.freeze({ x1: 940, y1: -32, x2: 982, y2: 44 })
+    ]),
     localPoints: [
       [870, -73],
       [965, -73],

@@ -299,8 +299,8 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const len = tDef.barrelLen || 52;
 
     if (sprites && isDrawableSprite(sprites.barrelLeft) && isDrawableSprite(sprites.barrelRight) && typeof ctx.drawImage === 'function') {
-      ctx.drawImage(sprites.barrelLeft, recoilAxis.dx * recL, -spacing - 5, len + 12, 10);
-      ctx.drawImage(sprites.barrelRight, recoilAxis.dx * recR, spacing - 5, len + 12, 10);
+      ctx.drawImage(sprites.barrelLeft, -6 + recoilAxis.dx * recL, -spacing - 8, len + 16, 16);
+      ctx.drawImage(sprites.barrelRight, -6 + recoilAxis.dx * recR, spacing - 8, len + 16, 16);
     } else {
       // Dwie rownolegle lufy cofajace sie naprzemiennie (recoilL / recoilR)
       for (let b = 0; b < 2; b++) {
@@ -337,7 +337,7 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const len = tDef.barrelLen || 52;
 
     if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
-      ctx.drawImage(sprites.barrel, -8 + offX, -18, len + 18, 36);
+      ctx.drawImage(sprites.barrel, -10 + offX, -20, len + 20, 40);
     } else {
       // Zewnetrzna rura paliwowa u gory lufy (cofa sie razem z lufa)
       ctx.fillStyle = '#7c2d12';
@@ -380,7 +380,7 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const heat = ps.railHeat || 0;
 
     if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
-      ctx.drawImage(sprites.barrel, -8 + offX, -18, len + 18, 36);
+      ctx.drawImage(sprites.barrel, -12 + offX, -21, len + 22, 42);
     } else {
       // Tylny jarzmowy mostek laczacy obie szyny (wsuwa sie w kazamate)
       ctx.fillStyle = '#1e293b';
@@ -406,35 +406,36 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
         ctx.fillStyle = (charge > 0.02 || heat > 0.2) ? '#f0abfc' : '#22d3ee';
         ctx.fillRect(10 + offX, s === 0 ? -(halfGap + 1.4) : halfGap, len - 12, 1.6);
       }
+    }
 
-      // Przeswit miedzy szynami podczas fazy ladowania (0.42 s): narastajacy rdzen i luki!
-      if (charge > 0.02 || (orbitalControlState && orbitalControlState.railCharging && orbitalControlState.planetoid === ps)) {
-        const cVal = Math.max(0.08, charge);
-        const coreH = 1.6 + cVal * (halfGap * 1.45);
-        const coreLen = (len - 10) * (0.35 + 0.65 * cVal);
+    // Przeswit miedzy szynami podczas fazy ladowania (0.42 s): narastajacy rdzen i luki!
+    // Rysowane rowniez przy aktywnym dzielonym sprite WebP (przezroczysty kanal posrodku lufy)
+    if (charge > 0.02 || (orbitalControlState && orbitalControlState.railCharging && orbitalControlState.planetoid === ps)) {
+      const cVal = Math.max(0.08, charge);
+      const coreH = 1.6 + cVal * (halfGap * 1.45);
+      const coreLen = (len - 10) * (0.35 + 0.65 * cVal);
 
-        ctx.fillStyle = '#c084fc';
-        ctx.globalAlpha = 0.35 + cVal * 0.55;
-        ctx.fillRect(10 + offX, -coreH * 0.65, coreLen, coreH * 1.3);
+      ctx.fillStyle = '#c084fc';
+      ctx.globalAlpha = 0.35 + cVal * 0.55;
+      ctx.fillRect(10 + offX, -coreH * 0.65, coreLen, coreH * 1.3);
 
-        ctx.fillStyle = '#ffffff';
-        ctx.globalAlpha = 0.65 + cVal * 0.35;
-        ctx.fillRect(12 + offX, -coreH * 0.28, coreLen * 0.92, coreH * 0.56);
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.65 + cVal * 0.35;
+      ctx.fillRect(12 + offX, -coreH * 0.28, coreLen * 0.92, coreH * 0.56);
 
-        // Przeskakujace luki elektryczne miedzy gorna a dolna szyna (deterministyczne, 0 alokacji)
-        ctx.strokeStyle = '#f5d0fe';
-        ctx.lineWidth = 1.3 + cVal * 1.1;
-        ctx.beginPath();
-        for (let a = 0; a < 4; a++) {
-          const ax = 16 + a * ((len - 24) / 3.2) + Math.sin(nowTime * 42 + a * 3.1) * 4 + offX;
-          const midY = Math.sin(nowTime * 68 + a * 5.7) * (halfGap * 0.55);
-          ctx.moveTo(ax, -halfGap);
-          ctx.lineTo(ax + 3, midY);
-          ctx.lineTo(ax - 2, halfGap);
-        }
-        ctx.stroke();
-        ctx.globalAlpha = 1;
+      // Przeskakujace luki elektryczne miedzy gorna a dolna szyna (deterministyczne, 0 alokacji)
+      ctx.strokeStyle = '#f5d0fe';
+      ctx.lineWidth = 1.3 + cVal * 1.1;
+      ctx.beginPath();
+      for (let a = 0; a < 4; a++) {
+        const ax = 16 + a * ((len - 24) / 3.2) + Math.sin(nowTime * 42 + a * 3.1) * 4 + offX;
+        const midY = Math.sin(nowTime * 68 + a * 5.7) * (halfGap * 0.55);
+        ctx.moveTo(ax, -halfGap);
+        ctx.lineTo(ax + 3, midY);
+        ctx.lineTo(ax - 2, halfGap);
       }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -458,7 +459,23 @@ export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null
   ctx.rotate(tDef.baseAngle);
 
   if (sprites && isDrawableSprite(sprites.casemateShield) && typeof ctx.drawImage === 'function') {
-    ctx.drawImage(sprites.casemateShield, -36, -34, 64, 68);
+    if (tDef.type === 'RAILGUN') {
+      ctx.drawImage(sprites.casemateShield, -54, -40, 84, 80);
+      const heat = ps.railHeat || 0;
+      const charge = ps.chargeRatio || 0;
+      if (heat > 0.10 || charge > 0.15) {
+        ctx.fillStyle = heat > 0.45 ? '#f0abfc' : '#c084fc';
+        ctx.globalAlpha = Math.min(0.85, 0.25 + Math.max(heat * 0.65, charge * 0.55));
+        for (let ry = -18; ry <= 18; ry += 9) {
+          ctx.fillRect(-48, ry - 1.2, 10, 2.4);
+        }
+        ctx.globalAlpha = 1;
+      }
+    } else if (tDef.type === 'NAPALM_MORTAR') {
+      ctx.drawImage(sprites.casemateShield, -48, -38, 76, 76);
+    } else {
+      ctx.drawImage(sprites.casemateShield, -44, -36, 70, 72);
+    }
     ctx.restore();
     return;
   }

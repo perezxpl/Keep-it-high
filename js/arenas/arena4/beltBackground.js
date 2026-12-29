@@ -17,6 +17,12 @@ import {
   ARENA_4_TAIL_DIR_Y
 } from './layout.js';
 import { planetoidStates } from './planetoidPhysics.js';
+import {
+  getSpaceBackdropImage,
+  getDebrisRocksSheetImage,
+  DEBRIS_SHEET_COLS,
+  DEBRIS_SHEET_ROWS
+} from './assets.js';
 
 export const BELT_STREAM_DX = ARENA_4_TAIL_DIR_X; // +0.96 (w prawo)
 export const BELT_STREAM_DY = ARENA_4_TAIL_DIR_Y; // -0.28 (w gore)
@@ -314,27 +320,27 @@ const _polyScreenY = new Float32Array(BELT_ROCK_MAX_VERTS);
 const LIGHT_DIR_X = -0.64;
 const LIGHT_DIR_Y = -0.77;
 
-// Paleta pelnych, kryjacych bryl skalnych (3 materialy x 3 strefy: [0]=blisko, [1]=srednio, [2]=posrednie glazy)
-// Bez pustych niebieskich konturow "baniek" - pelne ziemisto-bazaltowo-grafitowe bryly.
+// Jednolita chlodna paleta bazaltowo-grafitowa (3 odcienie bazaltu x 3 strefy glebi)
+// Spojna dla calego pasa asteroidow (P-01, P-02, P-03, 6 odlamkow i rzeka 2.5D).
 const _matBody   = [
-  ['#252d3b', '#202836', '#1b222e'], // 0: bazalt-grafit (P-01 / P-03)
-  ['#352d27', '#2d2622', '#26201c'], // 1: ziemisto-gorniczy (P-02)
-  ['#2b2e34', '#24272d', '#1e2127']  // 2: ciemny antracyt
+  ['#28303d', '#222935', '#1d232e'],
+  ['#2e3643', '#272e3a', '#212732'],
+  ['#242b36', '#1e242e', '#191e27']
 ];
 const _matShadow = [
-  ['#131822', '#121720', '#0f131b'],
-  ['#1e1916', '#1a1614', '#161311'],
-  ['#16181d', '#14161a', '#111317']
+  ['#131822', '#11161f', '#0e131b'],
+  ['#171c25', '#141921', '#11151d'],
+  ['#11151e', '#0f131b', '#0d1017']
 ];
 const _matLitRim = [
-  ['#4e5b73', '#424e63', '#3b4659'],
-  ['#615246', '#50443b', '#473c34'],
-  ['#525761', '#454a54', '#3d424b']
+  ['#516078', '#455268', '#3c475a'],
+  ['#596880', '#4c596f', '#424e62'],
+  ['#4a586e', '#3f4b5e', '#364152']
 ];
 const _matRidge  = [
-  ['#323d50', '#2b3545', '#252e3d'],
-  ['#463b33', '#3c332c', '#332b25'],
-  ['#393d45', '#31353d', '#2a2e35']
+  ['#364154', '#2e3848', '#27303e'],
+  ['#3c475a', '#343e4f', '#2c3544'],
+  ['#313b4b', '#2a3341', '#242b38']
 ];
 // Daleki ogon (t >= 0.65): lagodne przejscie w chlodna mgle przestrzeni
 const _tailBody   = ['#2f3b4d', '#273242'];
@@ -552,8 +558,8 @@ const _wakeRot = new Float32Array(PLANETOID_WAKE_COUNT);
 const _wakeSpin = new Float32Array(PLANETOID_WAKE_COUNT);
 const _wakeKind = new Uint8Array(PLANETOID_WAKE_COUNT); // 0=smuga pylu, 1=kamyk, 2=iskra rdzenia
 const _wakePlanetoidIdx = new Uint8Array(PLANETOID_WAKE_COUNT);
-const _wakeColors = ['#7c93b0', '#b89778', '#7d94b8'];
-const _wakePebbleColors = ['#475569', '#785a43', '#495a78'];
+const _wakeColors = ['#7c91ab', '#8598b0', '#7389a6'];
+const _wakePebbleColors = ['#455162', '#3d4757', '#4a5668'];
 let _wakesInitialized = false;
 
 const SPIN_DEBRIS_COUNT = 48;
@@ -764,6 +770,24 @@ export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX,
   ctx.fillStyle = '#050912';
   ctx.fillRect(0, 0, fillW, fillH);
 
+  // 1b. Malowana mglawica tla space_backdrop.webp (1x drawImage, minimalny paralaks ~0.02, 0 zoom/shake)
+  const backdropImg = getSpaceBackdropImage();
+  if (backdropImg && typeof ctx.drawImage === 'function') {
+    const camRelX = camX - ARENA_4_WORLD_W * 0.5;
+    const camRelY = camY - ARENA_4_WORLD_H * 0.5;
+    const padX = Math.max(screenW, fillW) * 0.04;
+    const padY = Math.max(screenH, fillH) * 0.04;
+    const shiftX = Math.max(-padX, Math.min(padX, -camRelX * 0.02));
+    const shiftY = Math.max(-padY, Math.min(padY, -camRelY * 0.02));
+    ctx.drawImage(
+      backdropImg,
+      -padX + shiftX,
+      -padY + shiftY,
+      Math.max(screenW, fillW) + padX * 2,
+      Math.max(screenH, fillH) + padY * 2
+    );
+  }
+
   // 2. Stabilne gwiazdy na stalej domenie (par <= 0.02, rozmiar 1.5..2.6 px, pulsacja +-6%)
   for (let tint = 0; tint < 3; tint++) {
     ctx.fillStyle = tint === 0 ? '#e2e8f0' : (tint === 1 ? '#7dd3fc' : '#fcd34d');
@@ -784,6 +808,7 @@ export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX,
 
 export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY) {
   if (!_tailCanvas || typeof ctx.drawImage !== 'function') return;
+  const hasBackdrop = !!getSpaceBackdropImage();
   const camRelX = camX - ARENA_4_WORLD_W * 0.5;
   const camRelY = camY - ARENA_4_WORLD_H * 0.5;
   const maxShiftX = screenW * 0.045;
@@ -792,6 +817,9 @@ export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY) {
   const shiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX));
   const padX = screenW * 0.05;
   const padY = screenH * 0.05;
+  if (hasBackdrop) {
+    ctx.globalAlpha = 0.36;
+  }
   ctx.drawImage(
     _tailCanvas,
     -padX + shiftX,
@@ -799,6 +827,9 @@ export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY) {
     screenW + padX * 2,
     screenH + padY * 2
   );
+  if (hasBackdrop) {
+    ctx.globalAlpha = 1;
+  }
 }
 
 // Zachowany alias dla wstepnej kompatybilnosci wywolan (deleguje do miekkiego bufora 2.5D)
@@ -807,6 +838,11 @@ export function drawBeltDustRibbons(ctx, screenW = 1280, screenH = 720, camX = 0
 }
 
 function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax) {
+  const debrisSheet = getDebrisRocksSheetImage();
+  const useSpriteSheet = !!(debrisSheet && typeof ctx.drawImage === 'function');
+  const cellW = useSpriteSheet ? (debrisSheet.naturalWidth / DEBRIS_SHEET_COLS) : 0;
+  const cellH = useSpriteSheet ? (debrisSheet.naturalHeight / DEBRIS_SHEET_ROWS) : 0;
+
   for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
     const t = _rockT[i];
     if (t < tMin || t >= tMax) continue;
@@ -839,6 +875,31 @@ function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax) {
     }
 
     const ang = _rockAngle[i];
+
+    // Malowane bryly WebP (debris_rocks_sheet.webp 4x2 = 8 wariantow) - 1x szybki drawImage!
+    if (useSpriteSheet) {
+      const variant = i & 7;
+      const col = variant & 3;
+      const row = variant >> 2;
+      const drawR = rad * 1.12;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(ang);
+      ctx.drawImage(
+        debrisSheet,
+        col * cellW,
+        row * cellH,
+        cellW,
+        cellH,
+        -drawR,
+        -drawR,
+        drawR * 2,
+        drawR * 2
+      );
+      ctx.restore();
+      continue;
+    }
+
     const c = Math.cos(ang) * rad;
     const sn = Math.sin(ang) * rad;
     const vc = _rockVertCount[i];
@@ -1064,6 +1125,8 @@ export function getBeltBackgroundStats() {
     tailBufferW: TAIL_BUFFER_W,
     tailBufferH: TAIL_BUFFER_H,
     hasTailCanvas: _tailCanvas !== null,
+    hasSpaceBackdrop: !!getSpaceBackdropImage(),
+    hasDebrisRocksSheet: !!getDebrisRocksSheetImage(),
     hardRibbonPolyCount: 0,
     starCount: STAR_COUNT,
     maxStarParallax: _maxStarParallax,

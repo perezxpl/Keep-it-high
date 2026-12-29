@@ -97,6 +97,15 @@ import {
   drawArena4Foreground,
   getArena4LayerImages
 } from './renderer.js';
+import {
+  initArena4Assets,
+  getArena4Assets,
+  getArena4AssetStatus,
+  getPlanetoidBakedLayers,
+  bakeAllPlanetoidLayers,
+  setArena4AssetsForTest,
+  resetArena4Assets
+} from './assets.js';
 
 // Prealokowana, stala lista wszystkich platform Areny 4 (statyczne planetoidy + 6 slotow odlamkow)
 // Zapewnia 0 mutacji dlugosci ARENA_PLATFORMS w locie!
@@ -180,7 +189,14 @@ export {
   preloadArena4Backdrop,
   drawArena4Background,
   drawArena4Foreground,
-  getArena4LayerImages
+  getArena4LayerImages,
+  initArena4Assets,
+  getArena4Assets,
+  getArena4AssetStatus,
+  getPlanetoidBakedLayers,
+  bakeAllPlanetoidLayers,
+  setArena4AssetsForTest,
+  resetArena4Assets
 };
 
 const arena4 = {

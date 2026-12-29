@@ -39,17 +39,23 @@ import {
   drawPlanetoidCasemateShield,
   drawPlanetoidTurretAimAndMuzzleFx
 } from './turretRenderer.js';
+import {
+  initArena4Assets,
+  getArena4Assets,
+  getPlanetoidBakedLayers
+} from './assets.js';
 import { arena4State } from './state.js';
 
 let _fallbackTime = 0;
 
 export function preloadArena4Backdrop() {
-  // Wypieka raz bufor offscreen 512x288 z miekka smuga ogona pasa (bez grafik WebP/PNG)
+  // Wypieka raz bufor offscreen 512x288 z miekka smuga ogona pasa + laduje WebP i wypieka warstwy planetoid
   initBeltTailBackdrop();
+  initArena4Assets();
 }
 
 export function getArena4LayerImages() {
-  return null;
+  return getArena4Assets();
 }
 
 function getCurrentAnimTime() {
@@ -182,66 +188,206 @@ function drawMultiStageThrusterPlume(ctx, th, intensity, isBraking, nowTime, see
   ctx.globalAlpha = 1;
 }
 
+/**
+ * Wariant 1: Przemyslowy stalowy pomost kratownicowy ze skosnymi wspornikami kotwionymi
+ * w tylnej scianie jaskini / sasiedniej skale (zamiast malych oderwanych kamykow).
+ * Rysowany w lokalnej przestrzeni planetoidy. ZERO alokacji, ZERO gradientow, ZERO shadowBlur.
+ */
+function drawSteelCatwalkPlatform(ctx, plat) {
+  const poly = plat.polygon;
+  if (!Array.isArray(poly) || poly.length < 4) return;
+
+  // 1. Ukosne stalowe wsporniki / kotwy konstrukcyjne (wysiegniki w sciane jaskini lub skale)
+  const supports = plat.catwalkSupports;
+  if (Array.isArray(supports) && supports.length > 0) {
+    ctx.lineCap = 'butt';
+    for (let si = 0; si < supports.length; si++) {
+      const s = supports[si];
+      // Ciemny kolnierz zewnetrzny wspornika
+      ctx.strokeStyle = '#141922';
+      ctx.lineWidth = 8.0;
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x2, s.y2);
+      ctx.stroke();
+
+      // Rdzen ze stali gunmetal
+      ctx.strokeStyle = '#485364';
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x2, s.y2);
+      ctx.stroke();
+
+      // Krawedz od strony swiatla
+      ctx.strokeStyle = '#7c8ba1';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(s.x1 - 1, s.y1 - 1);
+      ctx.lineTo(s.x2 - 1, s.y2 - 1);
+      ctx.stroke();
+
+      // Plyta kotwiczna ze srubami w punkcie mocowania w scianie
+      ctx.fillStyle = '#2d3542';
+      ctx.fillRect(s.x2 - 7, s.y2 - 5, 14, 10);
+      ctx.strokeStyle = '#11161f';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(s.x2 - 7, s.y2 - 5, 14, 10);
+      ctx.fillStyle = '#9aa8bd';
+      ctx.fillRect(s.x2 - 4.5, s.y2 - 2.5, 2.5, 2.5);
+      ctx.fillRect(s.x2 + 2.0, s.y2 - 2.5, 2.5, 2.5);
+    }
+  }
+
+  // 2. Rama kratownicowego pomostu dokladnie 1:1 z wielokatem kolizji (p0=TL, p1=TR, p2=BR, p3=BL)
+  const p0 = poly[0];
+  const p1 = poly[1];
+  const p2 = poly[2];
+  const p3 = poly[3];
+
+  ctx.beginPath();
+  ctx.moveTo(p0.localX, p0.localY);
+  for (let v = 1; v < poly.length; v++) {
+    ctx.lineTo(poly[v].localX, poly[v].localY);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#252c36';
+  ctx.fill();
+
+  // Wewnetrzna kratownica stalowa (skosne zastrzaly miedzy gornym a dolnym pasem)
+  ctx.strokeStyle = '#4e5a6b';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (let k = 0; k < 4; k++) {
+    const tA = k / 4;
+    const tB = (k + 1) / 4;
+    const topAx = p0.localX + (p1.localX - p0.localX) * tA;
+    const topAy = p0.localY + (p1.localY - p0.localY) * tA + 7;
+    const topBx = p0.localX + (p1.localX - p0.localX) * tB;
+    const topBy = p0.localY + (p1.localY - p0.localY) * tB + 7;
+    const botAx = p3.localX + (p2.localX - p3.localX) * tA;
+    const botAy = p3.localY + (p2.localY - p3.localY) * tA - 4;
+    const botBx = p3.localX + (p2.localX - p3.localX) * tB;
+    const botBy = p3.localY + (p2.localY - p3.localY) * tB - 4;
+    if ((k & 1) === 0) {
+      ctx.moveTo(topAx, topAy);
+      ctx.lineTo(botBx, botBy);
+    } else {
+      ctx.moveTo(botAx, botAy);
+      ctx.lineTo(topBx, topBy);
+    }
+  }
+  ctx.stroke();
+
+  // Gorna plyta pomostu + zuzyty bursztynowo-ciemny pas ostrzegawczy
+  const deckDx = p1.localX - p0.localX;
+  const deckDy = p1.localY - p0.localY;
+  ctx.strokeStyle = '#566275';
+  ctx.lineWidth = 7.5;
+  ctx.beginPath();
+  ctx.moveTo(p0.localX, p0.localY + 3.5);
+  ctx.lineTo(p1.localX, p1.localY + 3.5);
+  ctx.stroke();
+
+  // Krotkie zolto-bursztynowe pasy ostrzegawcze na czole pomostu (5 segmentow)
+  ctx.strokeStyle = '#d49022';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  for (let s = 0; s < 5; s++) {
+    const t0 = 0.08 + s * 0.18;
+    const t1 = Math.min(0.94, t0 + 0.09);
+    ctx.moveTo(p0.localX + deckDx * t0, p0.localY + deckDy * t0 + 4.5);
+    ctx.lineTo(p0.localX + deckDx * t1, p0.localY + deckDy * t1 + 4.5);
+  }
+  ctx.stroke();
+
+  // Dolny pas stalowy + nity konstrukcyjne + ciemny obrys ramy
+  ctx.strokeStyle = '#121720';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(p0.localX, p0.localY);
+  for (let v = 1; v < poly.length; v++) {
+    ctx.lineTo(poly[v].localX, poly[v].localY);
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  // Chlodna jasnosrebrna gorna krawedz kratownicy (kierunek swiatla z lewej-gory)
+  ctx.strokeStyle = '#9aa9be';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(p0.localX, p0.localY + 0.8);
+  ctx.lineTo(p1.localX, p1.localY + 0.8);
+  ctx.stroke();
+}
+
 function drawPlanetoidCutawayBodies(ctx, nowTime) {
   for (let i = 0; i < planetoidStates.length; i++) {
     const ps = planetoidStates[i];
     const def = ps.def;
+    const baked = getPlanetoidBakedLayers(ps.id);
 
     const rumble = ps.torqueRumble || 0;
     const vibX = rumble > 0.04 ? Math.sin(nowTime * 71 + i * 3.7) * (rumble * 1.25) : 0;
     const vibY = rumble > 0.04 ? Math.cos(nowTime * 89 + i * 2.3) * (rumble * 1.25) : 0;
 
-    // WARSTWA A (lokalna): wnetrze jaskini, grodz zamka, kable, terminal ORAZ ruchoma lufa z odrzutem
+    // WARSTWA 1..3 (lokalna): interiorCanvas -> wsporniki i pomosty stalowe (Wariant 1) -> ruchome lufy WebP
     ctx.save();
     ctx.translate(ps.cx + vibX, ps.cy + vibY);
     ctx.rotate(ps.angle);
 
-    // 1. Organiczne tlo jaskin
-    const caves = def.cavePolygons;
-    if (Array.isArray(caves)) {
-      ctx.fillStyle = def.channelFill;
-      for (let ci = 0; ci < caves.length; ci++) {
-        const cPoly = caves[ci];
-        if (!cPoly || cPoly.length < 3) continue;
-        ctx.beginPath();
-        ctx.moveTo(cPoly[0][0], cPoly[0][1]);
-        for (let v = 1; v < cPoly.length; v++) {
-          ctx.lineTo(cPoly[v][0], cPoly[v][1]);
+    // 1. Warstwa tylna: wypieczone cieple wnetrze jaskin (1x drawImage) lub cieply fallback Canvas2D
+    if (baked && baked.interiorCanvas && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(
+        baked.interiorCanvas,
+        baked.localMinX,
+        baked.localMinY,
+        baked.worldW,
+        baked.worldH
+      );
+    } else {
+      const caves = def.cavePolygons;
+      if (Array.isArray(caves)) {
+        ctx.fillStyle = def.channelFill;
+        for (let ci = 0; ci < caves.length; ci++) {
+          const cPoly = caves[ci];
+          if (!cPoly || cPoly.length < 3) continue;
+          ctx.beginPath();
+          ctx.moveTo(cPoly[0][0], cPoly[0][1]);
+          for (let v = 1; v < cPoly.length; v++) {
+            ctx.lineTo(cPoly[v][0], cPoly[v][1]);
+          }
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.closePath();
-        ctx.fill();
+      }
+
+      const braces = def.caveBraces;
+      if (Array.isArray(braces)) {
+        ctx.strokeStyle = '#3f4856';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        for (let bi = 0; bi < braces.length; bi++) {
+          const br = braces[bi];
+          ctx.moveTo(br.x1, br.y1);
+          ctx.lineTo(br.x2, br.y2);
+        }
+        ctx.stroke();
+
+        // Cieple bursztynowe punkty lamp roboczych w fallbacku
+        ctx.fillStyle = '#ffaa3b';
+        ctx.globalAlpha = 0.72;
+        for (let bi = 0; bi < braces.length; bi++) {
+          const br = braces[bi];
+          const lx = br.x1 * 0.82 + br.x2 * 0.18;
+          const ly = br.y1 * 0.82 + br.y2 * 0.18;
+          ctx.fillRect(lx - 4, ly - 2.5, 8, 5);
+        }
+        ctx.globalAlpha = 1;
       }
     }
 
-    // 2. Oszczedne wregi wzmacniajace w jaskiniach
-    const braces = def.caveBraces;
-    if (Array.isArray(braces)) {
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      for (let bi = 0; bi < braces.length; bi++) {
-        const br = braces[bi];
-        ctx.moveTo(br.x1, br.y1);
-        ctx.lineTo(br.x2, br.y2);
-      }
-      ctx.stroke();
-
-      ctx.strokeStyle = def.linerColor;
-      ctx.globalAlpha = 0.26;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (let bi = 0; bi < braces.length; bi++) {
-        const br = braces[bi];
-        ctx.moveTo(br.x1 - 4, br.y1);
-        ctx.lineTo(br.x1 + 4, br.y1);
-        ctx.moveTo(br.x2 - 4, br.y2);
-        ctx.lineTo(br.x2 + 4, br.y2);
-      }
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    // 3. Silniki korekcyjne
+    // 2. Silniki korekcyjne + stalowe wsporniki i kratownicowe pomosty (Wariant 1)
     const thrustLvl = ps.spinThrustLevel || 0;
     const thrustAbs = Math.abs(thrustLvl);
     const activeSpinSign = thrustAbs > 0.05 ? (thrustLvl > 0 ? 1 : -1) : 0;
@@ -261,81 +407,89 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       }
     }
 
-    // 4. Terminal bojowy za zamkiem dziala + pancerna grodz + przewody
-    drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime);
-
-    // 5. Ruchoma lufa (lub para luf) z odrzutem - rysowana POD korpusem skaly i tarcza kazamaty!
-    drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
-
-    ctx.restore();
-
-    // WARSTWA B: Surowe wielokaty skalne 1:1 z kolizjami
-    ctx.save();
-    if (vibX !== 0 || vibY !== 0) {
-      ctx.translate(vibX, vibY);
-    }
-
     const plats = ps.platforms;
     for (let pi = 0; pi < plats.length; pi++) {
       const plat = plats[pi];
-      if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
-        const poly = plat.polygon;
-        ctx.beginPath();
-        ctx.moveTo(poly[0].x, poly[0].y);
-        for (let v = 1; v < poly.length; v++) {
-          ctx.lineTo(poly[v].x, poly[v].y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = def.rockFill;
-        ctx.fill();
-
-        if (poly.length >= 6) {
-          ctx.strokeStyle = def.rockRidgeColor || '#475569';
-          ctx.globalAlpha = 0.35;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          const midA = poly[1];
-          const midB = poly[poly.length - 2];
-          const midC = poly[(poly.length >> 1)];
-          ctx.moveTo(midA.x * 0.72 + midC.x * 0.28, midA.y * 0.72 + midC.y * 0.28);
-          ctx.lineTo(midC.x * 0.65 + midB.x * 0.35, midC.y * 0.65 + midB.y * 0.35);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
-
-        ctx.strokeStyle = ps.isControlled ? def.accentColor : def.rockStroke;
-        ctx.lineWidth = ps.isControlled ? 3.2 : 2.5;
-        ctx.stroke();
-
-        if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
-          ctx.strokeStyle = def.linerColor;
-          ctx.lineWidth = 3.2;
-          ctx.beginPath();
-          ctx.moveTo(plat.surfacePoints[0].x, plat.surfacePoints[0].y);
-          for (let sp = 1; sp < plat.surfacePoints.length; sp++) {
-            ctx.lineTo(plat.surfacePoints[sp].x, plat.surfacePoints[sp].y);
-          }
-          ctx.stroke();
-        }
-      } else if (plat.isOrbitalGrate && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
-        const p0 = plat.surfacePoints[0];
-        const p1 = plat.surfacePoints[1];
-        ctx.strokeStyle = plat.solid ? '#22d3ee' : 'rgba(148, 163, 184, 0.35)';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
+      if (plat && plat.surfaceStyle === 'steel_catwalk') {
+        drawSteelCatwalkPlatform(ctx, plat);
       }
     }
 
-    ctx.restore();
+    // 3. Ruchoma lufa (lub para luf) WebP z odrzutem - rysowana POD lita skala i tarcza kazamaty!
+    drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
 
-    // WARSTWA C: Nieruchoma przednia oslona pancernej kazamaty (przykrywa nasade lufy i wtapia sie w skale)
-    ctx.save();
-    ctx.translate(ps.cx + vibX, ps.cy + vibY);
-    ctx.rotate(ps.angle);
+    // 4. Warstwa przednia litej skaly 1:1: wypieczony exteriorCanvas (1x drawImage) lub jednolity bazaltowy fallback
+    if (baked && baked.exteriorCanvas && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(
+        baked.exteriorCanvas,
+        baked.localMinX,
+        baked.localMinY,
+        baked.worldW,
+        baked.worldH
+      );
+    } else {
+      for (let pi = 0; pi < plats.length; pi++) {
+        const plat = plats[pi];
+        if (!plat || plat.surfaceStyle === 'steel_catwalk') continue;
+        if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
+          const poly = plat.polygon;
+          ctx.beginPath();
+          ctx.moveTo(poly[0].localX, poly[0].localY);
+          for (let v = 1; v < poly.length; v++) {
+            ctx.lineTo(poly[v].localX, poly[v].localY);
+          }
+          ctx.closePath();
+          ctx.fillStyle = def.rockFill;
+          ctx.fill();
+
+          if (poly.length >= 6) {
+            ctx.strokeStyle = def.rockRidgeColor || '#3d4758';
+            ctx.globalAlpha = 0.38;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            const midA = poly[1];
+            const midB = poly[poly.length - 2];
+            const midC = poly[(poly.length >> 1)];
+            ctx.moveTo(midA.localX * 0.72 + midC.localX * 0.28, midA.localY * 0.72 + midC.localY * 0.28);
+            ctx.lineTo(midC.localX * 0.65 + midB.localX * 0.35, midC.localY * 0.65 + midB.localY * 0.35);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+
+          // Jednolity chlodny obrys bazaltowy (ZERO cyjanu/pomaranczu/fioletu na skalach!)
+          ctx.strokeStyle = def.rockStroke;
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+
+          if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
+            ctx.strokeStyle = def.linerColor;
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(plat.surfacePoints[0].localX, plat.surfacePoints[0].localY);
+            for (let sp = 1; sp < plat.surfacePoints.length; sp++) {
+              ctx.lineTo(plat.surfacePoints[sp].localX, plat.surfacePoints[sp].localY);
+            }
+            ctx.stroke();
+          }
+        } else if (plat.isOrbitalGrate && Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
+          const p0 = plat.surfacePoints[0];
+          const p1 = plat.surfacePoints[1];
+          ctx.strokeStyle = plat.solid ? '#64748b' : 'rgba(148, 163, 184, 0.35)';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(p0.localX, p0.localY);
+          ctx.lineTo(p1.localX, p1.localY);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 5. Nieruchoma przednia pancerna tarcza kazamaty WebP (przykrywa nasade lufy i wtapia sie w skale)
     drawPlanetoidCasemateShield(ctx, ps, nowTime);
+
+    // 6. Zamek dziala od srodka izby bojowej, tloki odrzutu, opancerzone przewody i terminal
+    drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime);
+
     ctx.restore();
   }
 }
