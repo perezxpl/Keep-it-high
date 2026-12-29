@@ -302,7 +302,7 @@ test('1. Expanded map (7600x4400), full-rotation margins, 3 organic planetoids (
   assert.ok(floorYs.size >= 4, `KOPALNIA cave floor must be undulating, found only ${floorYs.size} distinct Y levels`);
 
   const mineDef = ARENA_4_PLANETOID_DEFS[1];
-  const mineClearance = measureCeilingClearance(mineDef.cx + 320, mineDef.cy + 365, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  const mineClearance = measureCeilingClearance(mineDef.cx + 280, mineDef.cy + 361, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 105, `KOPALNIA low sloped cave ceiling clearance expected in [105..135], got ${mineClearance}`);
 });
 
@@ -532,15 +532,15 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
 
   // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI
   const bystander = {
-    x: 2130, y: 2298 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
+    x: 2130, y: 2225 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: false, onGround: true, currentPlatform: topRoof
   };
   const rescuedBot = {
-    x: 2300, y: 2302 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
+    x: 2300, y: 2234 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: true, jetFuel: 20, onGround: true, currentPlatform: topRoof
   };
   const testBarrel = {
-    id: 'test_barrel', x: 1970 - 13, y: 2312 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
+    id: 'test_barrel', x: 1970 - 13, y: 2246 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
     onGround: true, isDead: false, _restValid: true, _restPlat: topRoof
   };
   hazardsState.barrels.length = 0;

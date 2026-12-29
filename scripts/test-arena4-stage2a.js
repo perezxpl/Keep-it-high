@@ -81,9 +81,14 @@ await import('../js/world.js');
 const { switchArena } = await import('../js/obstacles.js');
 const { player } = await import('../js/player.js');
 const {
+  ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
+  ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_CONFIG,
+  ARENA_4_CTF_BASES,
   ARENA_4_PLATFORMS,
   ARENA_4_PLANETOID_DEFS,
+  ARENA_4_TACTICAL_PASSAGES,
   planetoidStates,
   getPlanetoidStateById,
   orbitalControlState,
@@ -109,8 +114,11 @@ const {
 } = await import('../js/arenas/arena4/index.js');
 const {
   pointInPolygon,
-  intersectSegmentWithClosedPolygon
+  intersectSegmentWithClosedPolygon,
+  resolveAABBvsClosedPolygon
 } = await import('../js/obstacles/polygonCollision.js');
+const { checkPlayerPlatformLanding } = await import('../js/obstacles/playerPhysics.js');
+const { buildArenaNavGraph, getNavGraphStats, findNavPath } = await import('../js/botNavGraph.js');
 const { measureCeilingClearance, FIRE_MAX_CEILING_PROBE } = await import('../js/hazards/fireSurface.js');
 
 let passed = 0;
@@ -258,63 +266,73 @@ test('1. All 3 terminals sit directly behind gun breeches (55..95 px along -dir)
   }
 });
 
-// 2. Powiekszone rozmiary (r=680/900/1120) i rozlaczna wielokorytarzowosc (P-01 >=2, P-02 >=3 + niski strop <136px, P-03 >=4 bez +)
-test('2. Enlarged planetoids & disjoint multi-corridor architecture: P-01 (>=2), P-02 (>=3 + low ceiling <136px), P-03 (>=4, zero + crossroad)', () => {
+// 2. Powiekszone rozmiary (r=680/900/1120), organiczne skosne groty, niski strop <136px w P-02, brak +, czysta izba bojowa
+test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low ceiling <136px, P-03 monolithic core (zero +), breech unobstructed', () => {
   resetArena4();
 
-  // A. P-01 ODLAMEK (r = 680): >= 2 rozlaczne korytarze oddzielone lita przegroda skalna (>= 120 px)
+  // A. P-01 ODLAMEK (r = 680): skosna rozpadlina z centralna sklepiona grota i masywnymi blokami oslonowymi
   const shard = getPlanetoidStateById('ODLAMEK');
   assert.equal(shard.radius, 680, 'ODLAMEK radius must be 680');
-  assert.ok(shard.def.cavePolygons.length >= 2, `ODLAMEK must have >= 2 disjoint corridors (got ${shard.def.cavePolygons.length})`);
-  const shardDivider = shard.platforms.find((p) => p.id === 'a4_p1_mid_divider');
-  assert.ok(shardDivider && shardDivider.isClosedPolygon, 'ODLAMEK must have solid a4_p1_mid_divider separating upper & lower corridors');
-  for (let lx = -480; lx <= 440; lx += 60) {
-    assert.equal(pointInPolygon(shard.cx + lx, shard.cy + 10, shardDivider.polygon), true,
-      `ODLAMEK solid divider broken at local (${lx}, 10) - corridor crossing forbidden`);
-  }
+  assert.ok(shard.def.cavePolygons.length >= 2, `ODLAMEK must have >= 2 cave polygons (got ${shard.def.cavePolygons.length})`);
+  const shardWestJaw = shard.platforms.find((p) => p.id === 'a4_p1_west_jaw');
+  const shardSeBulwark = shard.platforms.find((p) => p.id === 'a4_p1_se_bulwark');
+  assert.ok(shardWestJaw && shardWestJaw.isClosedPolygon, 'ODLAMEK must have solid a4_p1_west_jaw shaping NW crawl & SW rift');
+  assert.ok(shardSeBulwark && shardSeBulwark.isClosedPolygon, 'ODLAMEK must have solid a4_p1_se_bulwark shaping gun chamber & SE crouch escape');
+  assert.equal(pointInPolygon(shard.cx - 420, shard.cy - 60, shardWestJaw.polygon), true, 'P-01 west jaw must be solid rock');
+  assert.equal(pointInPolygon(shard.cx + 340, shard.cy + 80, shardSeBulwark.polygon), true, 'P-01 SE bulwark must be solid rock');
 
-  // B. P-02 KOPALNIA (r = 900): >= 3 rozlaczne poziomy oddzielone 2 litymi przegrodami (ZERO pionowych szybow) + niski strop <136 px
+  // B. P-02 KOPALNIA (r = 900): sklepiona grota srodkowa z wewnetrznym glazem + niski strop <136 px w dolnej jaskini
   const mine = getPlanetoidStateById('KOPALNIA');
   assert.equal(mine.radius, 900, 'KOPALNIA radius must be 900');
-  assert.ok(mine.def.cavePolygons.length >= 3, `KOPALNIA must have >= 3 disjoint levels (got ${mine.def.cavePolygons.length})`);
-  const upperDiv = mine.platforms.find((p) => p.id === 'a4_p2_upper_divider');
-  const lowerDiv = mine.platforms.find((p) => p.id === 'a4_p2_lower_divider');
-  assert.ok(upperDiv && upperDiv.isClosedPolygon, 'KOPALNIA must have solid a4_p2_upper_divider (L1/L2)');
-  assert.ok(lowerDiv && lowerDiv.isClosedPolygon, 'KOPALNIA must have solid a4_p2_lower_divider (L2/L3)');
+  assert.ok(mine.def.cavePolygons.length >= 3, `KOPALNIA must have >= 3 cave zones (got ${mine.def.cavePolygons.length})`);
+  const mineBoulder = mine.platforms.find((p) => p.id === 'a4_p2_central_boulder');
+  const mineEastSpine = mine.platforms.find((p) => p.id === 'a4_p2_east_spine');
+  assert.ok(mineBoulder && mineBoulder.isClosedPolygon, 'KOPALNIA must have organic central cover boulder a4_p2_central_boulder');
+  assert.ok(mineEastSpine && mineEastSpine.isClosedPolygon, 'KOPALNIA must have diagonal spine a4_p2_east_spine separating gallery & lower cavern');
+  assert.equal(pointInPolygon(mine.cx - 100, mine.cy - 45, mineBoulder.polygon), true, 'P-02 central boulder core must be solid');
+  assert.equal(pointInPolygon(mine.cx + 420, mine.cy + 80, mineEastSpine.polygon), true, 'P-02 east spine must solidly divide gallery from lower cavern');
 
-  for (let lx = -520; lx <= 520; lx += 65) {
-    assert.equal(pointInPolygon(mine.cx + lx, mine.cy - 210, upperDiv.polygon), true,
-      `KOPALNIA upper divider broken at local (${lx}, -210) - vertical shaft forbidden`);
-  }
-  for (let lx = -600; lx <= 600; lx += 60) {
-    assert.equal(pointInPolygon(mine.cx + lx, mine.cy + 105, lowerDiv.polygon), true,
-      `KOPALNIA lower divider broken at local (${lx}, 105) - vertical shaft forbidden`);
-  }
-
-  const lowClearance = measureCeilingClearance(mine.cx + 320, mine.cy + 365, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  const lowClearance = measureCeilingClearance(mine.cx + 280, mine.cy + 361, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(lowClearance < 136 && lowClearance >= 105,
-    `KOPALNIA Level 3 low ceiling clearance expected in [105..135], got ${lowClearance.toFixed(1)}`);
+    `KOPALNIA lower cavern low sloped ceiling clearance expected in [105..135], got ${lowClearance.toFixed(1)}`);
 
-  // C. P-03 BASTION (r = 1120): >= 4 rozlaczne strefy oddzielone litym rdzeniem centralnym i przegroda wschodnia (ZERO skrzyzowania +)
+  // C. P-03 BASTION (r = 1120): monolityczny rdzen centralny (ZERO stojacego skrzyzowania +), filar wschodniej groty
   const bastion = getPlanetoidStateById('BASTION');
   assert.equal(bastion.radius, 1120, 'BASTION radius must be 1120');
-  assert.ok(bastion.def.cavePolygons.length >= 4, `BASTION must have >= 4 disjoint zones (got ${bastion.def.cavePolygons.length})`);
-  const centralCore = bastion.platforms.find((p) => p.id === 'a4_p3_central_core');
-  const eastDiv = bastion.platforms.find((p) => p.id === 'a4_p3_east_divider');
-  assert.ok(centralCore && centralCore.isClosedPolygon, 'BASTION must have solid a4_p3_central_core');
-  assert.ok(eastDiv && eastDiv.isClosedPolygon, 'BASTION must have solid a4_p3_east_divider separating catacombs from CTF grotto');
+  assert.ok(bastion.def.cavePolygons.length >= 4, `BASTION must have >= 4 cave zones (got ${bastion.def.cavePolygons.length})`);
+  const upperCore = bastion.platforms.find((p) => p.id === 'a4_p3_upper_core');
+  const lowerCore = bastion.platforms.find((p) => p.id === 'a4_p3_lower_core');
+  const eastPillar = bastion.platforms.find((p) => p.id === 'a4_p3_east_pillar');
+  assert.ok(upperCore && upperCore.isClosedPolygon, 'BASTION must have massive a4_p3_upper_core');
+  assert.ok(lowerCore && lowerCore.isClosedPolygon, 'BASTION must have massive a4_p3_lower_core');
+  assert.ok(eastPillar && eastPillar.isClosedPolygon, 'BASTION must have eastern grotto rock pillar a4_p3_east_pillar');
 
-  // Lity rdzen centralny w calym pasie X = -420..+80, Y = -280..+460 (brak skrzyzowania +!)
-  for (let ly = -280; ly <= 440; ly += 80) {
-    for (let lx = -420; lx <= 80; lx += 125) {
-      assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, centralCore.polygon), true,
-        `BASTION solid central core pierced at local (${lx}, ${ly}) - central crossroad forbidden`);
-    }
+  // Masywny rdzen ponad i ponizej szczeliny technicznej (ZERO pionowego przelotu ani skrzyzowania +)
+  for (const [lx, ly] of [[-420, -280], [-200, -260], [0, -240], [220, -260]]) {
+    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, upperCore.polygon), true,
+      `BASTION upper core broken at local (${lx}, ${ly})`);
   }
-  // Lita przegroda miedzy srodkowo-wschodnimi katakumbami a dolna grota CTF (X = 240..840, Y = 100)
-  for (let lx = 240; lx <= 840; lx += 75) {
-    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + 100, eastDiv.polygon), true,
-      `BASTION east divider broken at local (${lx}, 100) - catacomb/grotto crossing forbidden`);
+  for (const [lx, ly] of [[-380, 180], [-140, 260], [40, 320], [-120, 560]]) {
+    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, lowerCore.polygon), true,
+      `BASTION lower core broken at local (${lx}, ${ly})`);
+  }
+
+  // D. Weryfikacja wizualnej czystosci izby bojowej: zaden wielokat skaly nie zaslania wnetrza zamka ani konsoli terminala
+  const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
+  for (const ps of planetoidStates) {
+    const dirX = Math.cos(ps.def.turret.baseAngle);
+    const dirY = Math.sin(ps.def.turret.baseAngle);
+    const interiorBreechX = ps.cx + ps.def.terminal.breechAnchor.localX - dirX * 6;
+    const interiorBreechY = ps.cy + ps.def.terminal.breechAnchor.localY - dirY * 6;
+    const consoleCenterX = ps.terminalX;
+    const consoleCenterY = ps.terminalY - 24;
+    for (const poly of closedPolys) {
+      if (poly.planetoidId !== ps.id) continue;
+      assert.equal(pointInPolygon(interiorBreechX, interiorBreechY, poly.polygon), false,
+        `${ps.id} rock polygon ${poly.id} occludes interior gun breech / recoil pistons`);
+      assert.equal(pointInPolygon(consoleCenterX, consoleCenterY, poly.polygon), false,
+        `${ps.id} rock polygon ${poly.id} occludes combat chamber terminal console`);
+    }
   }
 });
 
@@ -612,6 +630,286 @@ test('5. Heavy, slower turret barrel traverse with inertia (P-01 > P-02 > P-03, 
   assert.ok(p3.peakRadPerSec <= 0.72, `P-03 Railgun peak slew ${p3.peakRadPerSec.toFixed(3)} rad/s must be <= 0.72`);
   assert.ok(p1.peakRadPerSec > p2.peakRadPerSec && p2.peakRadPerSec > p3.peakRadPerSec,
     `Expected strict weight hierarchy P-01 (${p1.peakRadPerSec.toFixed(3)}) > P-02 (${p2.peakRadPerSec.toFixed(3)}) > P-03 (${p3.peakRadPerSec.toFixed(3)})`);
+});
+
+// 6. Ciasne przejscia na kucaka (crouchH < h < standH) i szczeliny do czolgania (crawlH < h < crouchH)
+// + symulacja kolizji (stojacy zablokowany, kucajacy/czolgajacy przechodzi bez klinowania, rowniez na pochylonej skale)
+// + weryfikacja ze zaden z 12 spawnow nie wypada w ciasnej szczelinie (< standH)
+test('6. Tactical crouch (63 px) and crawl (42 px) passages: exact clearances, collision traversal (level + tilted), safe standing spawns', () => {
+  resetArena4();
+  const STAND_H = 72;
+  const CROUCH_H = 45;
+  const CRAWL_H = 26;
+  const BODY_W = 26;
+
+  assert.ok(Array.isArray(ARENA_4_TACTICAL_PASSAGES) && ARENA_4_TACTICAL_PASSAGES.length >= 6,
+    'ARENA_4 must define >= 6 tactical crouch/crawl passages across all 3 planetoids');
+  const crouchPassages = ARENA_4_TACTICAL_PASSAGES.filter((p) => p.kind === 'CROUCH');
+  const crawlPassages = ARENA_4_TACTICAL_PASSAGES.filter((p) => p.kind === 'CRAWL');
+  assert.ok(crouchPassages.length >= 3, `Expected >= 3 CROUCH passages, got ${crouchPassages.length}`);
+  assert.ok(crawlPassages.length >= 3, `Expected >= 3 CRAWL fissures, got ${crawlPassages.length}`);
+  for (const pid of ['ODLAMEK', 'KOPALNIA', 'BASTION']) {
+    assert.ok(ARENA_4_TACTICAL_PASSAGES.some((p) => p.planetoidId === pid && p.kind === 'CROUCH'),
+      `${pid} must have at least one CROUCH passage`);
+    assert.ok(ARENA_4_TACTICAL_PASSAGES.some((p) => p.planetoidId === pid && p.kind === 'CRAWL'),
+      `${pid} must have at least one CRAWL fissure`);
+  }
+
+  const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
+
+  function sampleSurfaceY(plat, wx) {
+    const pts = plat.surfacePoints;
+    if (!pts || pts.length < 2) return null;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (wx >= Math.min(a.x, b.x) - 1 && wx <= Math.max(a.x, b.x) + 1) {
+        const dx = b.x - a.x;
+        if (Math.abs(dx) < 1e-5) return Math.min(a.y, b.y);
+        const t = Math.max(0, Math.min(1, (wx - a.x) / dx));
+        return a.y + t * (b.y - a.y);
+      }
+    }
+    return null;
+  }
+
+  function raycastVerticalClearance(wx, floorY, plats) {
+    const sy = floorY - 1;
+    let minClear = Infinity;
+    for (const pl of plats) {
+      const hit = intersectSegmentWithClosedPolygon(wx, sy, wx, sy - 260, pl.polygon, pl._polyBounds);
+      if (hit && hit.hit) {
+        const d = sy - hit.y + 1;
+        if (d > 3 && d < minClear) minClear = d;
+      }
+    }
+    return minClear;
+  }
+
+  function sweepPassageAABB(tp, bodyH) {
+    const def = ARENA_4_PLANETOID_DEFS.find((d) => d.id === tp.planetoidId);
+    const plats = closedPolys.filter((p) => p.planetoidId === tp.planetoidId);
+    for (let lx = tp.localStartX; lx <= tp.localEndX; lx += 8) {
+      const wx = def.cx + lx;
+      let floorY = null;
+      let bestD = Infinity;
+      for (const pl of plats) {
+        const sy = sampleSurfaceY(pl, wx);
+        if (sy !== null) {
+          const d = Math.abs(sy - (def.cy + tp.probeFloorLocalY));
+          if (d < 160 && d < bestD) { bestD = d; floorY = sy; }
+        }
+      }
+      if (floorY === null) return false;
+      for (const pl of plats) {
+        const res = resolveAABBvsClosedPolygon(wx - BODY_W / 2, floorY - bodyH, BODY_W, bodyH - 2, pl.polygon, pl._polyBounds, {});
+        if (res && res.hit && (res.ny > 0.3 || Math.hypot(res.dx, res.dy) > 9)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  for (const tp of ARENA_4_TACTICAL_PASSAGES) {
+    const def = ARENA_4_PLANETOID_DEFS.find((d) => d.id === tp.planetoidId);
+    const plats = closedPolys.filter((p) => p.planetoidId === tp.planetoidId);
+    const clear = raycastVerticalClearance(def.cx + tp.probeLocalX, def.cy + tp.probeFloorLocalY, plats);
+    if (tp.kind === 'CROUCH') {
+      assert.ok(clear > CROUCH_H + 10 && clear < STAND_H - 4,
+        `CROUCH passage ${tp.id} vertical clearance must be strictly in (${CROUCH_H + 10}..${STAND_H - 4}), got ${clear.toFixed(1)}`);
+      assert.equal(sweepPassageAABB(tp, STAND_H), false, `Standing (h=${STAND_H}) must NOT fit through CROUCH passage ${tp.id}`);
+      assert.equal(sweepPassageAABB(tp, CROUCH_H), true, `Crouching (h=${CROUCH_H}) must pass smoothly through CROUCH passage ${tp.id}`);
+      assert.equal(sweepPassageAABB(tp, CRAWL_H), true, `Crawling (h=${CRAWL_H}) must pass smoothly through CROUCH passage ${tp.id}`);
+    } else {
+      assert.ok(clear > CRAWL_H + 10 && clear < CROUCH_H - 1,
+        `CRAWL fissure ${tp.id} vertical clearance must be strictly in (${CRAWL_H + 10}..${CROUCH_H - 1}), got ${clear.toFixed(1)}`);
+      assert.equal(sweepPassageAABB(tp, STAND_H), false, `Standing (h=${STAND_H}) must NOT fit through CRAWL fissure ${tp.id}`);
+      assert.equal(sweepPassageAABB(tp, CROUCH_H), false, `Crouching (h=${CROUCH_H}) must NOT fit through CRAWL fissure ${tp.id}`);
+      assert.equal(sweepPassageAABB(tp, CRAWL_H), true, `Crawling (h=${CRAWL_H}) must pass smoothly through CRAWL fissure ${tp.id}`);
+    }
+  }
+
+  // Pelna symulacja fizyki playerPhysics.checkPlayerPlatformLanding dla czolgania (isProne=true, colH=26)
+  // vs stojacego (h=72) w szczelinie p1_nw_crawl_fissure i p3_core_crawl_duct — na poziomie (0 deg) i przy pochyleniu planety
+  function simulateCrawlTraversal(planetoidId, tpId, tiltAngleRad, prone = true) {
+    resetArena4();
+    const ps = getPlanetoidStateById(planetoidId);
+    const tp = ARENA_4_TACTICAL_PASSAGES.find((p) => p.id === tpId);
+    const plats = closedPolys.filter((p) => p.planetoidId === planetoidId);
+    // Wyznacz rzeczywista wysokosc podlogi na wejsciu localStartX i wyjsciu localEndX (w lokalnym ukladzie przed obrotem)
+    const findLocalFloorY = (lx) => {
+      let bestY = tp.probeFloorLocalY;
+      let bestD = Infinity;
+      for (const pl of plats) {
+        const sy = sampleSurfaceY(pl, ps.cx + lx);
+        if (sy !== null) {
+          const ly = sy - ps.cy;
+          const d = Math.abs(ly - tp.probeFloorLocalY);
+          if (d < 160 && d < bestD) { bestD = d; bestY = ly; }
+        }
+      }
+      return bestY;
+    };
+    const startFloorLY = findLocalFloorY(tp.localStartX);
+    const endFloorLY = findLocalFloorY(tp.localEndX);
+
+    if (Math.abs(tiltAngleRad) > 1e-4) {
+      const op = { name: 'TILT_OP', team: 'CYAN', isDead: false, hp: 100, w: 26, h: 72, x: ps.terminalX - 13, y: ps.terminalY - 72 };
+      activateOrbitalTurretAtTerminal(op, { planetoidId });
+      const spinDir = tiltAngleRad > 0 ? 1 : -1;
+      for (let f = 0; f < 90 && Math.abs(ps.angle) < Math.abs(tiltAngleRad); f++) {
+        feedOrbitalInput(spinDir, 'WORLD', ps.turretX + 300, ps.turretY, false);
+        updateArena4(1 / 60, [op]);
+      }
+      deactivateOrbitalTurret('tilt_done');
+    }
+    const cos = Math.cos(ps.angle);
+    const sin = Math.sin(ps.angle);
+    const toWorld = (lx, ly) => ({ x: ps.cx + lx * cos - ly * sin, y: ps.cy + lx * sin + ly * cos });
+    const colH = prone ? CRAWL_H : STAND_H;
+    const startPt = toWorld(tp.localStartX, startFloorLY - 2);
+    const endPt = toWorld(tp.localEndX, endFloorLY - 2);
+
+    const actor = {
+      x: startPt.x - BODY_W * 0.5,
+      y: startPt.y - colH,
+      w: BODY_W,
+      h: STAND_H,
+      hitboxHeight: prone ? CRAWL_H : STAND_H,
+      isProne: prone,
+      isCrouching: false,
+      vx: 3.6,
+      vy: 0,
+      onGround: false,
+      currentPlatform: null,
+      staggerTimer: 0
+    };
+    const maxSteps = Math.ceil(Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y) / 3.6) + 90;
+    let steps = 0;
+    while (steps < maxSteps && (actor.x + BODY_W * 0.5) < endPt.x) {
+      const prevY = actor.y;
+      actor.vx = 3.6;
+      actor.vy = Math.min(8, actor.vy + 0.55);
+      actor.x += actor.vx;
+      actor.y += actor.vy;
+      checkPlayerPlatformLanding(actor, prevY, ARENA_4_PLATFORMS);
+      steps++;
+    }
+    return {
+      reached: (actor.x + BODY_W * 0.5) >= endPt.x - 8,
+      finalX: actor.x + BODY_W * 0.5,
+      targetX: endPt.x,
+      angleDeg: ps.angle * 180 / Math.PI
+    };
+  }
+
+  for (const [pid, tpId, tilt] of [
+    ['ODLAMEK', 'p1_nw_crawl_fissure', 0],
+    ['ODLAMEK', 'p1_nw_crawl_fissure', 0.22],
+    ['BASTION', 'p3_core_crawl_duct', 0],
+    ['BASTION', 'p3_core_crawl_duct', -0.18]
+  ]) {
+    const res = simulateCrawlTraversal(pid, tpId, tilt, true);
+    assert.equal(res.reached, true,
+      `Prone crawler snagged in ${tpId} at tilt ${res.angleDeg.toFixed(1)} deg (reached x=${res.finalX.toFixed(1)} vs target ${res.targetX.toFixed(1)})`);
+  }
+  const standRes = simulateCrawlTraversal('ODLAMEK', 'p1_nw_crawl_fissure', 0, false);
+  assert.equal(standRes.reached, false,
+    `Standing actor must be blocked by p1_nw_crawl_fissure ceiling (reached x=${standRes.finalX.toFixed(1)} vs target ${standRes.targetX.toFixed(1)})`);
+  resetArena4();
+
+  // Wszystkie 12 spawnow musza miec bezpieczny przeswit stojacy (>= standH + 4 = 76 px)
+  for (let i = 0; i < ARENA_4_CONFIG.spawns.length; i++) {
+    const sp = ARENA_4_CONFIG.spawns[i];
+    const feetY = sp.y + STAND_H;
+    const clear = raycastVerticalClearance(sp.x, feetY, closedPolys);
+    assert.ok(clear >= STAND_H + 4,
+      `Spawn[${i}] (${sp.x}, ${feetY}) has insufficient standing headroom ${clear.toFixed(1)} px (< ${STAND_H + 4} px)`);
+  }
+});
+
+// 7. Test anty-"hamburger" (brak poziomych przelotowych pasow na cala szerokosc skaly) + spojnosc NavGraph (1 skladowa 100%, 0 jump-streams)
+test('7. Anti-hamburger geometric audit (zero full-width horizontal slices) and 100% single-component NavGraph with 0 jump-streams', () => {
+  resetArena4();
+  const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
+
+  for (const def of ARENA_4_PLANETOID_DEFS) {
+    const plats = closedPolys.filter((p) => p.planetoidId === def.id);
+    const R = def.radius;
+    let rockMinLY = Infinity;
+    let rockMaxLY = -Infinity;
+    for (const pl of plats) {
+      for (const v of pl.polygon) {
+        if (v.localY < rockMinLY) rockMinLY = v.localY;
+        if (v.localY > rockMaxLY) rockMaxLY = v.localY;
+      }
+    }
+    let fullWidthHorizontalAirSlices = 0;
+    let totalInteriorScanlines = 0;
+
+    // Skanujemy poziome linie co 14 px przez cala rzeczywista wysokosc bryly (rockMinLY+24..rockMaxLY-24):
+    // zadna linia nie moze przeleciec przez cala szerokosc planetoidy bez trafienia w lita skale!
+    for (let ly = Math.round(rockMinLY) + 24; ly <= Math.round(rockMaxLY) - 24; ly += 14) {
+      totalInteriorScanlines++;
+      const halfSpan = Math.round(Math.sqrt(Math.max(0, R * R * 0.92 - ly * ly)));
+      if (halfSpan < 140) continue;
+      let hitSolidRock = false;
+      for (let lx = -halfSpan; lx <= halfSpan; lx += 16) {
+        const wx = def.cx + lx;
+        const wy = def.cy + ly;
+        for (const pl of plats) {
+          if (pointInPolygon(wx, wy, pl.polygon)) { hitSolidRock = true; break; }
+        }
+        if (hitSolidRock) break;
+      }
+      if (!hitSolidRock) fullWidthHorizontalAirSlices++;
+    }
+
+    assert.ok(totalInteriorScanlines >= 55, `${def.code} ${def.id} scanned too few interior lines (${totalInteriorScanlines})`);
+    assert.equal(fullWidthHorizontalAirSlices, 0,
+      `${def.code} ${def.id} failed anti-hamburger check: found ${fullWidthHorizontalAirSlices}/${totalInteriorScanlines} full-width horizontal air slices`);
+
+    // Sprawdzamy tez, ze glowne jaskinie maja zroznicowany, ukosny / sklepiony profil Y (nie plaskie polki)
+    const distinctSurfaceYs = new Set();
+    for (const pl of plats) {
+      for (const pt of pl.surfacePoints) distinctSurfaceYs.add(Math.round(pt.localY / 20));
+    }
+    assert.ok(distinctSurfaceYs.size >= 14,
+      `${def.code} ${def.id} silhouette/cavern Y-profile too flat (only ${distinctSurfaceYs.size} distinct 20px bands)`);
+  }
+
+  // NavGraph: dokladnie 1 spojna skladowa (100%), 0 jump-streams, dwukierunkowe trasy CTF i wszystkie 12 spawnow
+  const jumpStreams = ARENA_4_PLATFORMS.filter((p) => p.type === 'jump_stream' || p.isJumpStream);
+  assert.equal(jumpStreams.length, 0, `ARENA_4 must keep 0 jump-streams (found ${jumpStreams.length})`);
+
+  const graph = buildArenaNavGraph({
+    arenaId: 'ARENA_4',
+    worldMinX: 0,
+    worldWidth: ARENA_4_WORLD_W,
+    worldMinY: 0,
+    worldHeight: ARENA_4_WORLD_H,
+    killY: ARENA_4_ABYSS_DEATH_Y,
+    botWidth: 26,
+    botHeight: 72,
+    platforms: ARENA_4_PLATFORMS.slice()
+  });
+  const stats = getNavGraphStats(graph);
+  assert.equal(stats.componentCount, 1, `ARENA_4 NavGraph must have 1 component (got ${stats.componentCount})`);
+  assert.equal(stats.mainComponentPct, 100, `ARENA_4 NavGraph must be 100% connected (got ${stats.mainComponentPct}%)`);
+
+  const buf = new Int32Array(256);
+  const opts = { canFly: true, maxFlyFuel: 144 };
+  const bToR = findNavPath(graph, ARENA_4_CTF_BASES.blue.x, ARENA_4_CTF_BASES.blue.y, ARENA_4_CTF_BASES.red.x, ARENA_4_CTF_BASES.red.y, buf, 256, opts);
+  const rToB = findNavPath(graph, ARENA_4_CTF_BASES.red.x, ARENA_4_CTF_BASES.red.y, ARENA_4_CTF_BASES.blue.x, ARENA_4_CTF_BASES.blue.y, buf, 256, opts);
+  assert.ok(bToR >= 2, `Blue -> Red CTF route must exist (len=${bToR})`);
+  assert.ok(rToB >= 2, `Red -> Blue CTF route must exist (len=${rToB})`);
+  for (let i = 0; i < ARENA_4_CONFIG.spawns.length; i++) {
+    const sp = ARENA_4_CONFIG.spawns[i];
+    const toRed = findNavPath(graph, sp.x, sp.y + 72, ARENA_4_CTF_BASES.red.x, ARENA_4_CTF_BASES.red.y, buf, 256, opts);
+    const toBlue = findNavPath(graph, sp.x, sp.y + 72, ARENA_4_CTF_BASES.blue.x, ARENA_4_CTF_BASES.blue.y, buf, 256, opts);
+    assert.ok(toRed >= 1 && toBlue >= 1, `Spawn[${i}] must reach both CTF flags (toRed=${toRed}, toBlue=${toBlue})`);
+  }
 });
 
 console.log(`\nALL ARENA 4 STAGE 2A TESTS PASSED (${passed}/${passed}).`);

@@ -17,7 +17,8 @@ import {
   ARENA_4_FLIGHT_DIR_Y,
   ARENA_4_TAIL_DIR_X,
   ARENA_4_TAIL_DIR_Y,
-  ARENA_4_PLANETOID_DEFS
+  ARENA_4_PLANETOID_DEFS,
+  ARENA_4_TACTICAL_PASSAGES
 } from './layout.js';
 import {
   arena4State,
@@ -116,6 +117,7 @@ export {
   ARENA_4_TAIL_DIR_X,
   ARENA_4_TAIL_DIR_Y,
   ARENA_4_PLANETOID_DEFS,
+  ARENA_4_TACTICAL_PASSAGES,
   arena4State,
   resetArena4,
   updateArena4,
