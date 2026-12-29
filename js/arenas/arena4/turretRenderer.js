@@ -67,6 +67,34 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   const firePulse = ps.terminalPulseTimer > 0 ? Math.min(1, ps.terminalPulseTimer / 0.30) : 0;
   const pulse = 0.60 + 0.40 * Math.sin(nowTime * (isCtrl ? 11.5 : 4.8));
   const termColor = isCtrl ? '#facc15' : def.accentColor;
+  const sprites = getPlanetoidSprites(ps, spriteSlots);
+
+  // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 turret_p01_station.webp):
+  // ZERO niebieskiego pudelka konsoli, ZERO wektorowych kabli, ZERO szarych prostokatow zamka,
+  // ZERO wielkiego niebieskiego okregu! Wylacznie 2-3 px dioda statusu na monitorze + prompt [3] PANEL.
+  if (sprites && isDrawableSprite(sprites.station) && typeof ctx.drawImage === 'function') {
+    const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.30);
+    // Subtelna 2.5 px dioda statusu w rogu ramki namalowanego monitora konsoli
+    ctx.fillStyle = firePulse > 0.15 ? '#fef08a' : (isCtrl ? '#facc15' : '#38bdf8');
+    ctx.globalAlpha = ledAlpha;
+    ctx.fillRect(tx + 9.5, ty - 40.5, 2.6, 2.6);
+    // Delikatna pulsacja na ciemnym ekranie podczas aktywacji / strzalu
+    if (isCtrl || firePulse > 0.08) {
+      ctx.globalAlpha = 0.14 + Math.max(firePulse * 0.22, pulse * 0.10);
+      ctx.fillRect(tx - 12, ty - 50, 22, 13);
+    }
+    ctx.globalAlpha = 1;
+
+    // Minimalistyczny prompt tekstowy [3] PANEL wylacznie w zasiegu interakcji (lub gdy aktywny)
+    if (isCtrl || ps.localPlayerNearTerminal) {
+      ctx.font = 'bold 9px monospace';
+      ctx.fillStyle = isCtrl ? '#facc15' : '#e2e8f0';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(isCtrl ? '[AKTYWNY]' : '[3] PANEL', tx, ty - 62);
+    }
+    return;
+  }
 
   // 1. Zintegrowany zamek dziala po wewnetrznej stronie grodzi kazamaty (tuz obok terminala)
   // Orientacja wg baseAngle: +X w strone pancerza/lufy, -X do wnetrza izby bojowej (odrzut w glab!)
@@ -213,7 +241,6 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   }
 
   // 3. Konsola terminala bojowego (opcjonalny sprite WebP w Etapie 2B)
-  const sprites = getPlanetoidSprites(ps, spriteSlots);
   if (sprites && isDrawableSprite(sprites.terminal) && typeof ctx.drawImage === 'function') {
     ctx.drawImage(sprites.terminal, tx - 22, ty - 56, 44, 56);
   } else {
@@ -288,6 +315,18 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
   const localBarrelAngle = tDef.baseAngle + (ps.turretRelAngle || 0);
   const sprites = getPlanetoidSprites(ps, spriteSlots);
 
+  // Ruchomy malowany tlok odrzutu (turret_p01_recoil_bolt.webp) cofajacy sie w lozu zamka po wewnetrznej stronie!
+  // Rysowany przed turret_p01_station.webp, dzieki czemu prawa czesc tloczyska chowa sie czysto w korpusie zamka.
+  if (tDef.type === 'TWIN_AUTOCANNON' && sprites && isDrawableSprite(sprites.recoilBolt) && typeof ctx.drawImage === 'function') {
+    const anchor = tDef.casemateAnchor || pivot;
+    const activeRec = Math.max(ps.recoilL || 0, ps.recoilR || 0) * 0.85;
+    ctx.save();
+    ctx.translate(anchor.localX, anchor.localY);
+    ctx.rotate(tDef.baseAngle);
+    ctx.drawImage(sprites.recoilBolt, -61 + recoilAxis.dx * activeRec, -10, 40, 20);
+    ctx.restore();
+  }
+
   ctx.save();
   ctx.translate(pivot.localX, pivot.localY);
   ctx.rotate(localBarrelAngle);
@@ -299,8 +338,17 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const len = tDef.barrelLen || 52;
 
     if (sprites && isDrawableSprite(sprites.barrelLeft) && isDrawableSprite(sprites.barrelRight) && typeof ctx.drawImage === 'function') {
-      ctx.drawImage(sprites.barrelLeft, -6 + recoilAxis.dx * recL, -spacing - 8, len + 16, 16);
-      ctx.drawImage(sprites.barrelRight, -6 + recoilAxis.dx * recR, spacing - 8, len + 16, 16);
+      if (isDrawableSprite(sprites.station)) {
+        // Heroiczna skala P-01: 2 masywne malowane lufy (~108 px wystajace z jarzma, ~15.5 px grubosci kazda)
+        // wylaniajace sie czysto ze szczeliny jarzma kazamaty
+        const drawW = 128;
+        const drawH = 22;
+        ctx.drawImage(sprites.barrelLeft, 22 + recoilAxis.dx * recL, -spacing - drawH * 0.5, drawW, drawH);
+        ctx.drawImage(sprites.barrelRight, 22 + recoilAxis.dx * recR, spacing - drawH * 0.5, drawW, drawH);
+      } else {
+        ctx.drawImage(sprites.barrelLeft, -6 + recoilAxis.dx * recL, -spacing - 8, len + 16, 16);
+        ctx.drawImage(sprites.barrelRight, -6 + recoilAxis.dx * recR, spacing - 8, len + 16, 16);
+      }
     } else {
       // Dwie rownolegle lufy cofajace sie naprzemiennie (recoilL / recoilR)
       for (let b = 0; b < 2; b++) {
@@ -457,6 +505,14 @@ export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null
   ctx.save();
   ctx.translate(anchor.localX, anchor.localY);
   ctx.rotate(tDef.baseAngle);
+
+  // Zintegrowany malowany zespol stanowiska P-01 (kazamata + grodz + zamek + kable + konsola)
+  // Skala w swiecie: 204x102 px (proporcjonalnie do zolnierza 72 px!)
+  if (sprites && isDrawableSprite(sprites.station) && typeof ctx.drawImage === 'function') {
+    ctx.drawImage(sprites.station, -128, -52, 204, 102);
+    ctx.restore();
+    return;
+  }
 
   if (sprites && isDrawableSprite(sprites.casemateShield) && typeof ctx.drawImage === 'function') {
     if (tDef.type === 'RAILGUN') {

@@ -954,6 +954,23 @@ export function updateOrbitalStrike(dt, combatants) {
     }
   }
 
+  // Aktualizacja flagi zasiegu lokalnego gracza przy terminalu (dla czystego promptu tekstowego [3] PANEL)
+  for (let i = 0; i < planetoidStates.length; i++) {
+    planetoidStates[i].localPlayerNearTerminal = false;
+  }
+  if (!orbitalControlState.active && Array.isArray(combatants)) {
+    for (let i = 0; i < combatants.length; i++) {
+      const c = combatants[i];
+      if (!c || c.isDead || c.isBot || c.isRemote) continue;
+      const prompt = findNearestPlanetoidTerminal(c);
+      if (prompt.near && prompt.planetoidId) {
+        const nearPs = getPlanetoidStateById(prompt.planetoidId);
+        if (nearPs) nearPs.localPlayerNearTerminal = true;
+      }
+      break;
+    }
+  }
+
   updateOrbitalProjectiles(safeDt, combatants);
 }
 

@@ -42,7 +42,8 @@ import {
 import {
   initArena4Assets,
   getArena4Assets,
-  getPlanetoidBakedLayers
+  getPlanetoidBakedLayers,
+  getPlanetoidUnifiedSprite
 } from './assets.js';
 import { arena4State } from './state.js';
 
@@ -325,18 +326,56 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
   for (let i = 0; i < planetoidStates.length; i++) {
     const ps = planetoidStates[i];
     const def = ps.def;
-    const baked = getPlanetoidBakedLayers(ps.id);
+    const unifiedSprite = getPlanetoidUnifiedSprite(ps.id);
+    const baked = unifiedSprite ? null : getPlanetoidBakedLayers(ps.id);
 
     const rumble = ps.torqueRumble || 0;
     const vibX = rumble > 0.04 ? Math.sin(nowTime * 71 + i * 3.7) * (rumble * 1.25) : 0;
     const vibY = rumble > 0.04 ? Math.cos(nowTime * 89 + i * 2.3) * (rumble * 1.25) : 0;
 
-    // WARSTWA 1..3 (lokalna): interiorCanvas -> wsporniki i pomosty stalowe (Wariant 1) -> ruchome lufy WebP
     ctx.save();
     ctx.translate(ps.cx + vibX, ps.cy + vibY);
     ctx.rotate(ps.angle);
 
-    // 1. Warstwa tylna: wypieczone cieple wnetrze jaskin (1x drawImage) lub cieply fallback Canvas2D
+    // Silniki korekcyjne (aktywne piropiora przy obrocie planetoidy)
+    const thrustLvl = ps.spinThrustLevel || 0;
+    const thrustAbs = Math.abs(thrustLvl);
+    const activeSpinSign = thrustAbs > 0.05 ? (thrustLvl > 0 ? 1 : -1) : 0;
+    const omegaRatio = Math.min(1, Math.abs(ps.angularVelocity || 0) / Math.max(0.15, def.maxAngularSpeed));
+    const plumePower = Math.max(thrustAbs, omegaRatio * 0.65);
+
+    if (unifiedSprite && typeof ctx.drawImage === 'function') {
+      // TRYB ART-FIRST (np. P-01 ODLAMEK):
+      // 1. Pelna malowana grafika planetoid_p01.webp (1x drawImage, ZERO clip/interiorCanvas/exteriorCanvas/kladek!)
+      const spriteSize = def.unifiedSpriteWorldSize || 1536;
+      const halfSize = spriteSize * 0.5;
+      ctx.drawImage(unifiedSprite, -halfSize, -halfSize, spriteSize, spriteSize);
+
+      // Dysze korekcyjne tylko gdy planeta realnie przyspiesza/obraca sie
+      if (activeSpinSign !== 0 && plumePower > 0.05) {
+        for (let ti = 0; ti < def.thrusters.length; ti++) {
+          const th = def.thrusters[ti];
+          if (th.spinSign === activeSpinSign) {
+            drawMultiStageThrusterPlume(ctx, th, plumePower, !!ps.isBrakingSpin, nowTime, ti + i * 5);
+          }
+        }
+      }
+
+      // 2. Ruchome malowane lufy (2x turret_p01_barrel.webp) + malowany tlok odrzutu (turret_p01_recoil_bolt.webp)
+      drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
+
+      // 3. Zintegrowane stanowisko bojowe (turret_p01_station.webp: kazamata + grodz + zamek + przewody + konsola)
+      drawPlanetoidCasemateShield(ctx, ps, nowTime);
+
+      // 4. Minimalistyczne efekty dynamiczne stanowiska (2-3 px dioda statusu + prompt [3] PANEL w zasiegu)
+      drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime);
+
+      ctx.restore();
+      continue;
+    }
+
+    // TRYB LEGACY / FALLBACK (P-02, P-03 oraz fallback P-01 przed zaladowaniem WebP / w headless Node):
+    // 1. Warstwa tylna: wypieczone cieple wnetrze jaskin (1x drawImage) lub fallback Canvas2D
     if (baked && baked.interiorCanvas && typeof ctx.drawImage === 'function') {
       ctx.drawImage(
         baked.interiorCanvas,
@@ -363,7 +402,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       }
 
       const braces = def.caveBraces;
-      if (Array.isArray(braces)) {
+      if (Array.isArray(braces) && braces.length > 0) {
         ctx.strokeStyle = '#3f4856';
         ctx.lineWidth = 4.5;
         ctx.beginPath();
@@ -374,7 +413,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         }
         ctx.stroke();
 
-        // Cieple bursztynowe punkty lamp roboczych w fallbacku
+        // Cieple bursztynowe punkty lamp roboczych w fallbacku (P-02 / P-03)
         ctx.fillStyle = '#ffaa3b';
         ctx.globalAlpha = 0.72;
         for (let bi = 0; bi < braces.length; bi++) {
@@ -387,13 +426,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       }
     }
 
-    // 2. Silniki korekcyjne + stalowe wsporniki i kratownicowe pomosty (Wariant 1)
-    const thrustLvl = ps.spinThrustLevel || 0;
-    const thrustAbs = Math.abs(thrustLvl);
-    const activeSpinSign = thrustAbs > 0.05 ? (thrustLvl > 0 ? 1 : -1) : 0;
-    const omegaRatio = Math.min(1, Math.abs(ps.angularVelocity || 0) / Math.max(0.15, def.maxAngularSpeed));
-    const plumePower = Math.max(thrustAbs, omegaRatio * 0.65);
-
+    // 2. Silniki korekcyjne + stalowe wsporniki i kratownicowe pomosty (P-03)
     for (let ti = 0; ti < def.thrusters.length; ti++) {
       const th = def.thrusters[ti];
       ctx.fillStyle = '#334155';

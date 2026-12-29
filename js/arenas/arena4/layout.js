@@ -35,6 +35,10 @@ export const ARENA_4_ASSET_URLS = Object.freeze({
   cavernInteriorTile: 'assets/arena4/cavern_interior_tile.webp',
   debrisRocksSheet: 'assets/arena4/debris_rocks_sheet.webp',
   spaceBackdrop: 'assets/arena4/space_backdrop.webp',
+  planetoidP01: 'assets/arena4/planetoid_p01.webp',
+  turretP01Station: 'assets/arena4/turret_p01_station.webp',
+  turretP01Barrel: 'assets/arena4/turret_p01_barrel.webp',
+  turretP01RecoilBolt: 'assets/arena4/turret_p01_recoil_bolt.webp',
   turretAutocannonCasemate: 'assets/arena4/turret_autocannon_casemate.webp',
   turretAutocannonBarrel: 'assets/arena4/turret_autocannon_barrel.webp',
   turretMortarCasemate: 'assets/arena4/turret_mortar_casemate.webp',
@@ -150,37 +154,39 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     channelFill: '#221912',
     linerColor: '#69768a',
     accentColor: '#38bdf8',
+    unifiedSpriteUrl: 'assets/arena4/planetoid_p01.webp',
+    unifiedSpriteWorldSize: 1536,
     terminal: Object.freeze({
-      localX: 482,
+      localX: 472,
       localY: -84,
       interactRadius: 82,
-      breechAnchor: Object.freeze({ localX: 510, localY: -108 }),
+      breechAnchor: Object.freeze({ localX: 508, localY: -109 }),
       cableWaypoints: Object.freeze([
-        Object.freeze([482, -84]),
-        Object.freeze([496, -84]),
-        Object.freeze([505, -94]),
-        Object.freeze([510, -108])
+        Object.freeze([472, -84]),
+        Object.freeze([488, -84]),
+        Object.freeze([500, -94]),
+        Object.freeze([508, -109])
       ])
     }),
     turret: Object.freeze({
       type: 'TWIN_AUTOCANNON',
       name: 'PODWOJNE DZIALKO',
       short: 'DZIALKO',
-      localX: 556,
+      localX: 558,
       localY: -102,
       baseAngle: 0.14,
       maxArcRad: 38 * DEG_TO_RAD,
       maxArcDeg: 38,
       turretSlewSpeed: 1.05,      // rad/s (~60 deg/s, najlzejsze z 3 dzial)
       turretSlewAccel: 3.40,      // rad/s^2 plynny rozruch i hamowanie lufy
-      barrelLen: 56,
-      barrelSpacing: 8,
+      barrelLen: 148,
+      barrelSpacing: 10.5,
       recoilKick: 14,
       recoilReturnSec: 0.14,
-      casemateAnchor: Object.freeze({ localX: 556, localY: -102 }),
-      barrelPivot: Object.freeze({ localX: 556, localY: -102 }),
+      casemateAnchor: Object.freeze({ localX: 558, localY: -102 }),
+      barrelPivot: Object.freeze({ localX: 558, localY: -102 }),
       recoilAxis: Object.freeze({ dx: -1, dy: 0 }),
-      muzzleOffset: Object.freeze({ x: 56, y: 0 }),
+      muzzleOffset: Object.freeze({ x: 148, y: 0 }),
       sprites: null,
       fireInterval: 0.115,
       projectileSpeed: 29,
@@ -194,31 +200,26 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       Object.freeze({ localX: 445, localY: -355, dirX: 0, dirY: -1, spinSign: -1 }),
       Object.freeze({ localX: -390, localY: 455, dirX: 0, dirY: 1, spinSign: -1 })
     ]),
-    // Tlo wycietych jaskin: [0] glowna skosna szczelina + sklepiona grota + izba bojowa + komin NNE,
+    // Tlo wycietych jaskin (fallback gdy WebP planetoid_p01 sie laduje):
+    // [0] glowna skosna szczelina + sklepiona grota + izba bojowa + czysty komin NNE (bez polki),
     // [1] NW szczelina do czolgania (42 px), [2] SE przesmyk ucieczkowy na kucaka (63 px)
     cavePolygons: Object.freeze([
       Object.freeze([
-        [-545, 118], [-435, 76], [-315, 22], [-205, -28], [-205, -185], [-95, -240],
-        [40, -255], [145, -245], [165, -335], [185, -420], [335, -395], [350, -238],
-        [510, -230], [510, -84], [375, -84], [265, -66], [155, -26], [65, 18],
-        [70, 118], [-50, 95], [-170, 120], [-300, 185], [-435, 245], [-555, 286]
+        [-518, 102], [-435, 58], [-315, 6], [-208, -42], [-205, -185], [-98, -240],
+        [42, -258], [126, -248], [166, -334], [184, -398], [336, -396], [378, -242],
+        [496, -228], [514, -138], [512, -84], [368, -84], [265, -66], [155, -26],
+        [65, 18], [70, 118], [-50, 95], [-170, 120], [-300, 185], [-435, 245], [-530, 276]
       ]),
       Object.freeze([
-        [-505, -258], [-425, -218], [-350, -198], [-275, -178], [-200, -185],
-        [-200, -104], [-275, -136], [-350, -156], [-425, -176], [-495, -188], [-530, -185]
+        [-512, -250], [-425, -218], [-350, -198], [-275, -178], [-205, -185],
+        [-208, -108], [-275, -136], [-350, -156], [-425, -176], [-495, -188], [-512, -194]
       ]),
       Object.freeze([
         [65, 18], [95, 58], [155, 108], [240, 134], [340, 164], [430, 192], [512, 206],
-        [530, 298], [430, 255], [340, 227], [240, 197], [155, 171], [70, 118]
+        [516, 290], [430, 255], [340, 227], [240, 197], [155, 171], [70, 118]
       ])
     ]),
-    caveBraces: Object.freeze([
-      Object.freeze({ x1: -360, y1: 42, x2: -348, y2: 205 }),
-      Object.freeze({ x1: -115, y1: -236, x2: -108, y2: 108 }),
-      Object.freeze({ x1: 95, y1: -248, x2: 102, y2: 2 }),
-      Object.freeze({ x1: 375, y1: -234, x2: 378, y2: -84 }),
-      Object.freeze({ x1: 280, y1: 146, x2: 284, y2: 210 })
-    ])
+    caveBraces: Object.freeze([])
   }),
   Object.freeze({
     id: 'KOPALNIA',
@@ -541,8 +542,9 @@ export const ARENA_4_PLATFORMS = [
 
   // =========================================================================
   // PLANETOIDA 1: P-01 ODLAMEK (LEWA GORNA, ZWIADOWCZA) - cx=2640, cy=1260, r=680
-  // Rozlupana skosnie skala:
-  // - Glowna skosna szczelina SW -> sklepiona centralna grota -> izba Dzialka -> komin NNE
+  // Kolizje 1:1 dopasowane do malowanej grafiki planetoid_p01.webp (1536x1536):
+  // - Glowna skosna grota SW -> centralna sklepiona grota -> wneka bojowa Dzialka
+  // - Czysty otwarty gorny komin wyjsciowy NNE (ZERO polki / ZERO kladki!)
   // - NW szczelina do czolgania (42 px) na plecy operatora dzialka
   // - SE skosny przesmyk ucieczkowy na kucaka (63 px)
   // =========================================================================
@@ -551,43 +553,32 @@ export const ARENA_4_PLATFORMS = [
     name: 'Odlamek - Polnocna Korona Skalna',
     planetoidId: 'ODLAMEK',
     localPoints: [
-      [-525, -335],
-      [-380, -400],
-      [-200, -440],
-      [-20, -456],
-      [120, -444],
-      [185, -390],
-      [135, -315],
-      [120, -245],
-      [40, -255],
-      [-95, -240],
+      [-536, -326],
+      [-482, -372],
+      [-416, -386],
+      [-346, -438],
+      [-256, -468],
+      [-200, -456],
+      [-136, -448],
+      [-64, -484],
+      [-20, -468],
+      [46, -454],
+      [120, -452],
+      [184, -398],
+      [166, -334],
+      [140, -288],
+      [126, -248],
+      [42, -258],
+      [-44, -248],
+      [-98, -240],
       [-205, -185],
       [-275, -178],
       [-350, -198],
       [-425, -218],
-      [-490, -246],
-      [-545, -256]
+      [-494, -244],
+      [-550, -262]
     ],
-    surfaceIndices: [0, 1, 2, 3, 4, 5]
-  }),
-  makePlanetoidPolygon({
-    id: 'a4_p1_chimney_ledge',
-    name: 'Odlamek - Stalowy Pomost Komina NNE',
-    planetoidId: 'ODLAMEK',
-    surfaceStyle: 'steel_catwalk',
-    catwalkSupports: Object.freeze([
-      Object.freeze({ x1: 226, y1: -206, x2: 148, y2: -252 }),
-      Object.freeze({ x1: 278, y1: -202, x2: 376, y2: -234 }),
-      Object.freeze({ x1: 234, y1: -202, x2: 204, y2: -136 }),
-      Object.freeze({ x1: 272, y1: -198, x2: 306, y2: -132 })
-    ]),
-    localPoints: [
-      [218, -238],
-      [292, -234],
-      [282, -198],
-      [224, -202]
-    ],
-    surfaceIndices: [0, 1]
+    surfaceIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
   }),
   makePlanetoidPolygon({
     id: 'a4_p1_west_jaw',
@@ -599,13 +590,16 @@ export const ARENA_4_PLATFORMS = [
       [-425, -176],
       [-350, -156],
       [-275, -136],
-      [-215, -108],
-      [-205, -28],
-      [-315, 22],
-      [-435, 76],
-      [-545, 118],
-      [-628, 86],
-      [-642, -32],
+      [-212, -108],
+      [-198, -68],
+      [-208, -42],
+      [-315, 6],
+      [-435, 58],
+      [-545, 102],
+      [-604, 96],
+      [-654, 42],
+      [-624, -12],
+      [-642, -52],
       [-592, -122]
     ],
     surfaceIndices: [0, 1, 2, 3, 4, 5]
@@ -615,34 +609,44 @@ export const ARENA_4_PLATFORMS = [
     name: 'Odlamek - Wschodnia Kazamata Dzialka',
     planetoidId: 'ODLAMEK',
     localPoints: [
-      [340, -395],
-      [445, -355],
-      [565, -205],
-      [584, -155],
-      [582, -45],
-      [562, 18],
-      [510, 12],
-      [510, -84],
-      [510, -230],
-      [385, -238],
-      [365, -310]
+      [336, -396],
+      [392, -388],
+      [456, -352],
+      [516, -304],
+      [552, -242],
+      [590, -186],
+      [588, -140],
+      [574, -102],
+      [582, -46],
+      [570, 16],
+      [512, 12],
+      [512, -84],
+      [514, -138],
+      [510, -196],
+      [496, -228],
+      [442, -238],
+      [378, -242],
+      [364, -308],
+      [346, -358]
     ],
-    surfaceIndices: [0, 1, 2]
+    surfaceIndices: [0, 1, 2, 3]
   }),
   makePlanetoidPolygon({
     id: 'a4_p1_se_bulwark',
-    name: 'Odlamek - Wschodni Wał Izby Bojowej',
+    name: 'Odlamek - Wschodni Wal Izby Bojowej',
     planetoidId: 'ODLAMEK',
     localPoints: [
       [65, 18],
       [155, -26],
       [265, -66],
-      [375, -84],
-      [510, -84],
-      [510, 12],
-      [562, 18],
-      [604, 118],
-      [588, 198],
+      [368, -84],
+      [512, -84],
+      [512, 12],
+      [570, 16],
+      [612, 68],
+      [622, 126],
+      [596, 162],
+      [590, 202],
       [512, 206],
       [430, 192],
       [340, 164],
@@ -657,7 +661,7 @@ export const ARENA_4_PLATFORMS = [
     name: 'Odlamek - Poludniowy Kil i Dno Szczeliny',
     planetoidId: 'ODLAMEK',
     localPoints: [
-      [-560, 290],
+      [-556, 286],
       [-435, 245],
       [-300, 185],
       [-170, 120],
@@ -667,14 +671,22 @@ export const ARENA_4_PLATFORMS = [
       [240, 197],
       [340, 227],
       [430, 255],
-      [535, 305],
-      [465, 385],
-      [335, 480],
-      [155, 555],
-      [-45, 570],
-      [-245, 535],
-      [-415, 445],
-      [-530, 355]
+      [534, 304],
+      [510, 358],
+      [456, 404],
+      [412, 464],
+      [332, 488],
+      [256, 542],
+      [174, 554],
+      [98, 594],
+      [12, 578],
+      [-76, 592],
+      [-168, 556],
+      [-248, 544],
+      [-338, 492],
+      [-404, 468],
+      [-476, 406],
+      [-534, 344]
     ],
     surfaceIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   }),
@@ -1065,7 +1077,7 @@ export const ARENA_4_PLATFORMS = [
 // 8 beczek wybuchowych rozmieszczonych w grotach i na polkach wszystkich 3 planetoid
 // Konwencja: x = centerX - 13, y = surfaceY - 38 (BARREL_CONFIG: 26x38)
 export const ARENA_4_BARREL_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_barrel_shard_top',      type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2620 - 13, y: 804 - 38,  angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_shard_top',      type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2620 - 13, y: 792 - 38,  angle: 0 }),
   Object.freeze({ id: 'a4_barrel_shard_grotto',   type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2590 - 13, y: 1355 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_mine_ridge',     type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2310 - 13, y: 2235 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_mine_central',   type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2030 - 13, y: 3000 - 38, angle: 0 }),
@@ -1077,7 +1089,7 @@ export const ARENA_4_BARREL_SPAWNS = Object.freeze([
 
 // 8 punktow pojawiania sie broni / amunicji / power-upow na wszystkich 3 planetoidach
 export const ARENA_4_PICKUP_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_pickup_shard_top',      x: 2760, y: 816,  zone: 'odlamek' }),
+  Object.freeze({ id: 'a4_pickup_shard_top',      x: 2760, y: 808,  zone: 'odlamek' }),
   Object.freeze({ id: 'a4_pickup_shard_ramp',     x: 2905, y: 1194, zone: 'odlamek' }),
   Object.freeze({ id: 'a4_pickup_mine_boulder',   x: 2170, y: 2748, zone: 'kopalnia' }),
   Object.freeze({ id: 'a4_pickup_mine_gallery',   x: 2560, y: 2732, zone: 'kopalnia' }),
@@ -1108,7 +1120,7 @@ export const ARENA_4_CONFIG = {
   // Konwencja: y = surfaceY - 72
   spawns: [
     // CYAN (lewe planetoidy: Odlamek + Kopalnia)
-    { x: 2440, y: 820 - 72,  facing: 1,  team: 'CYAN' },
+    { x: 2440, y: 804 - 72,  facing: 1,  team: 'CYAN' },
     { x: 2470, y: 1380 - 72, facing: 1,  team: 'CYAN' },
     { x: 2205, y: 1505 - 72, facing: 1,  team: 'CYAN' },
     { x: 1940, y: 2250 - 72, facing: 1,  team: 'CYAN' },

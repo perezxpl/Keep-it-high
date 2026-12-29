@@ -40,6 +40,10 @@ export const ARENA4_ASSET_KEYS = Object.freeze([
   'cavernInteriorTile',
   'debrisRocksSheet',
   'spaceBackdrop',
+  'planetoidP01',
+  'turretP01Station',
+  'turretP01Barrel',
+  'turretP01RecoilBolt',
   'turretAutocannonCasemate',
   'turretAutocannonBarrel',
   'turretMortarCasemate',
@@ -57,6 +61,10 @@ const _images = {
   cavernInteriorTile: null,
   debrisRocksSheet: null,
   spaceBackdrop: null,
+  planetoidP01: null,
+  turretP01Station: null,
+  turretP01Barrel: null,
+  turretP01RecoilBolt: null,
   turretAutocannonCasemate: null,
   turretAutocannonBarrel: null,
   turretMortarCasemate: null,
@@ -72,7 +80,7 @@ const _bakedPlanetoids = {
 };
 
 const _turretRegistry = {
-  ODLAMEK: { casemateShield: null, barrelLeft: null, barrelRight: null, barrel: null },
+  ODLAMEK: { station: null, recoilBolt: null, casemateShield: null, barrelLeft: null, barrelRight: null, barrel: null },
   KOPALNIA: { casemateShield: null, barrel: null },
   BASTION: { casemateShield: null, barrel: null }
 };
@@ -85,10 +93,15 @@ export function isDrawableImage(img) {
 }
 
 function syncTurretSpriteRegistry() {
+  const p01Barrel = isDrawableImage(_images.turretP01Barrel)
+    ? _images.turretP01Barrel
+    : _images.turretAutocannonBarrel;
+  _turretRegistry.ODLAMEK.station = _images.turretP01Station;
+  _turretRegistry.ODLAMEK.recoilBolt = _images.turretP01RecoilBolt;
   _turretRegistry.ODLAMEK.casemateShield = _images.turretAutocannonCasemate;
-  _turretRegistry.ODLAMEK.barrelLeft = _images.turretAutocannonBarrel;
-  _turretRegistry.ODLAMEK.barrelRight = _images.turretAutocannonBarrel;
-  _turretRegistry.ODLAMEK.barrel = _images.turretAutocannonBarrel;
+  _turretRegistry.ODLAMEK.barrelLeft = p01Barrel;
+  _turretRegistry.ODLAMEK.barrelRight = p01Barrel;
+  _turretRegistry.ODLAMEK.barrel = p01Barrel;
 
   _turretRegistry.KOPALNIA.casemateShield = _images.turretMortarCasemate;
   _turretRegistry.KOPALNIA.barrel = _images.turretMortarBarrel;
@@ -483,12 +496,14 @@ function bakePlanetoidExterior(def, rockPlatforms, bounds) {
 export function bakeAllPlanetoidLayers(force = false) {
   const hasRock = isDrawableImage(_images.rockExteriorTile);
   const hasCavern = isDrawableImage(_images.cavernInteriorTile);
+  const hasP01Unified = isDrawableImage(_images.planetoidP01);
   if (!force && !hasRock && !hasCavern) {
     return false;
   }
 
-  const sig = `${hasRock ? 'R1' : 'R0'}_${hasCavern ? 'C1' : 'C0'}`;
-  if (!force && sig === _bakedSignature && _bakedPlanetoids.ODLAMEK && _bakedPlanetoids.KOPALNIA && _bakedPlanetoids.BASTION) {
+  const sig = `${hasRock ? 'R1' : 'R0'}_${hasCavern ? 'C1' : 'C0'}_${hasP01Unified ? 'P1U' : 'P1B'}`;
+  const oReady = hasP01Unified || !!_bakedPlanetoids.ODLAMEK;
+  if (!force && sig === _bakedSignature && oReady && _bakedPlanetoids.KOPALNIA && _bakedPlanetoids.BASTION) {
     return true;
   }
 
@@ -499,6 +514,12 @@ export function bakeAllPlanetoidLayers(force = false) {
   let bakedAny = false;
   for (let i = 0; i < ARENA_4_PLANETOID_DEFS.length; i++) {
     const def = ARENA_4_PLANETOID_DEFS[i];
+    // Jesli planetoida korzysta z pelnej malowanej grafiki unifiedSpriteUrl (np. P-01)
+    // i jest juz zaladowana, nie marnuj pamieci offscreen na wypiekanie exterior/interiorCanvas!
+    if (def.unifiedSpriteUrl && getPlanetoidUnifiedSprite(def.id)) {
+      _bakedPlanetoids[def.id] = null;
+      continue;
+    }
     const rockPlatforms = [];
     for (let pi = 0; pi < ARENA_4_PLATFORMS.length; pi++) {
       const plat = ARENA_4_PLATFORMS[pi];
@@ -604,6 +625,13 @@ export function getCavernInteriorTileImage() {
   return isDrawableImage(_images.cavernInteriorTile) ? _images.cavernInteriorTile : null;
 }
 
+export function getPlanetoidUnifiedSprite(planetoidId) {
+  if (planetoidId === 'ODLAMEK' && isDrawableImage(_images.planetoidP01)) {
+    return _images.planetoidP01;
+  }
+  return null;
+}
+
 export function getPlanetoidBakedLayers(planetoidId) {
   return _bakedPlanetoids[planetoidId] || null;
 }
@@ -617,6 +645,11 @@ export function getArena4AssetStatus() {
     initialized: _initialized,
     totalCount: ARENA4_ASSET_KEYS.length,
     loadedCount,
+    unifiedPlanetoids: {
+      ODLAMEK: !!getPlanetoidUnifiedSprite('ODLAMEK'),
+      KOPALNIA: !!getPlanetoidUnifiedSprite('KOPALNIA'),
+      BASTION: !!getPlanetoidUnifiedSprite('BASTION')
+    },
     bakedPlanetoids: {
       ODLAMEK: !!(_bakedPlanetoids.ODLAMEK && _bakedPlanetoids.ODLAMEK.baked),
       KOPALNIA: !!(_bakedPlanetoids.KOPALNIA && _bakedPlanetoids.KOPALNIA.baked),

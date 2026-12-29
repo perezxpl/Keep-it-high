@@ -102,6 +102,7 @@ import {
   getArena4Assets,
   getArena4AssetStatus,
   getPlanetoidBakedLayers,
+  getPlanetoidUnifiedSprite,
   bakeAllPlanetoidLayers,
   setArena4AssetsForTest,
   resetArena4Assets
@@ -194,6 +195,7 @@ export {
   getArena4Assets,
   getArena4AssetStatus,
   getPlanetoidBakedLayers,
+  getPlanetoidUnifiedSprite,
   bakeAllPlanetoidLayers,
   setArena4AssetsForTest,
   resetArena4Assets

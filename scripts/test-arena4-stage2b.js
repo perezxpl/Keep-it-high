@@ -52,6 +52,10 @@ const EXPECTED_WEBP_ASSETS = [
   { key: 'cavernInteriorTile', file: 'assets/arena4/cavern_interior_tile.webp', width: 1024, height: 1024, maxKB: 260 },
   { key: 'debrisRocksSheet', file: 'assets/arena4/debris_rocks_sheet.webp', width: 1024, height: 512, maxKB: 200 },
   { key: 'spaceBackdrop', file: 'assets/arena4/space_backdrop.webp', width: 1600, height: 900, maxKB: 220 },
+  { key: 'planetoidP01', file: 'assets/arena4/planetoid_p01.webp', width: 1536, height: 1536, minKB: 120, maxKB: 360 },
+  { key: 'turretP01Station', file: 'assets/arena4/turret_p01_station.webp', width: 512, height: 256, maxKB: 96 },
+  { key: 'turretP01Barrel', file: 'assets/arena4/turret_p01_barrel.webp', width: 384, height: 96, maxKB: 64 },
+  { key: 'turretP01RecoilBolt', file: 'assets/arena4/turret_p01_recoil_bolt.webp', width: 128, height: 64, maxKB: 48 },
   { key: 'turretAutocannonCasemate', file: 'assets/arena4/turret_autocannon_casemate.webp', width: 256, height: 256, maxKB: 64 },
   { key: 'turretAutocannonBarrel', file: 'assets/arena4/turret_autocannon_barrel.webp', width: 320, height: 96, maxKB: 64 },
   { key: 'turretMortarCasemate', file: 'assets/arena4/turret_mortar_casemate.webp', width: 256, height: 256, maxKB: 64 },
@@ -121,10 +125,12 @@ const {
   initArena4Assets,
   getArena4AssetStatus,
   getPlanetoidBakedLayers,
+  getPlanetoidUnifiedSprite,
   bakeAllPlanetoidLayers,
   setArena4AssetsForTest,
   resetArena4Assets,
   getTurretSpriteRegistry,
+  drawPlanetoidTerminalAndBulkhead,
   getBeltBackgroundStats
 } = await import('../js/arenas/arena4/index.js');
 const { buildArenaNavGraph, getNavGraphStats, findNavPath } = await import('../js/botNavGraph.js');
@@ -250,8 +256,8 @@ function createMockOffscreenDocument() {
   return { doc, createdCanvases };
 }
 
-// 1. Wszystkie 10 plikow WebP w assets/arena4/ (RIFF/WEBP, dokladne wymiary, lekka waga + build copy)
-test('1. All 10 Arena 4 WebP files exist on disk with valid RIFF/WEBP headers, exact dimensions, mobile-friendly size, and build copy config', () => {
+// 1. Wszystkie 14 plikow WebP w assets/arena4/ (w tym 4 nowe P-01 Art-First: RIFF/WEBP, wymiary, waga + dist/)
+test('1. All 14 Arena 4 WebP files (incl. 4 P-01 Art-First assets) exist with valid RIFF/WEBP headers, exact dimensions, mobile-friendly size, and dist/ build copy', () => {
   let totalBytes = 0;
   for (const spec of EXPECTED_WEBP_ASSETS) {
     assert.equal(ARENA_4_ASSET_URLS[spec.key], spec.file, `ARENA_4_ASSET_URLS.${spec.key} mismatch`);
@@ -260,6 +266,9 @@ test('1. All 10 Arena 4 WebP files exist on disk with valid RIFF/WEBP headers, e
     const buf = fs.readFileSync(absPath);
     assert.ok(buf.length > 512, `${spec.file} unexpectedly tiny (${buf.length} B)`);
     const kb = buf.length / 1024;
+    if (spec.minKB) {
+      assert.ok(kb >= spec.minKB, `${spec.file} unexpectedly small: ${kb.toFixed(1)} KB < ${spec.minKB} KB`);
+    }
     assert.ok(kb <= spec.maxKB, `${spec.file} too heavy for mobile: ${kb.toFixed(1)} KB > ${spec.maxKB} KB`);
     totalBytes += buf.length;
 
@@ -268,7 +277,7 @@ test('1. All 10 Arena 4 WebP files exist on disk with valid RIFF/WEBP headers, e
     assert.equal(dims.height, spec.height, `${spec.file} height expected ${spec.height}, got ${dims.height}`);
   }
   const totalKB = totalBytes / 1024;
-  assert.ok(totalKB <= 900, `Total Arena 4 WebP bundle (${totalKB.toFixed(1)} KB) should stay lightweight <= 900 KB`);
+  assert.ok(totalKB <= 1250, `Total Arena 4 WebP bundle (${totalKB.toFixed(1)} KB) should stay lightweight <= 1250 KB`);
 
   // Weryfikacja, ze scripts/build-static.mjs kopiuje rekurencyjnie caly katalog assets/ do dist/assets/
   const buildScript = fs.readFileSync(path.join(ROOT_DIR, 'scripts', 'build-static.mjs'), 'utf8');
@@ -311,16 +320,25 @@ test('2. Unified basalt exterior palette and warm cutaway cavern interior across
   }
 });
 
-// 3. Wariant 1: stalowe pomosty techniczne (steel_catwalk) bez zmian geometrii kolizji i przy 100% spojnym NavGraph
-test('3. Variant 1 steel_catwalk tags on detached ledges with 100% unchanged collision polygons and 1-component NavGraph (0 jump-streams)', () => {
+// 3. P-01 Art-First: calkowity brak steel_catwalk i a4_p1_chimney_ledge na P-01 (P-03 nietkniete), 1-skladowy NavGraph (100%)
+test('3. P-01 has ZERO steel_catwalk and ZERO a4_p1_chimney_ledge (P-03 catwalks untouched) with 1-component 100% NavGraph and 0 jump-streams', () => {
+  const p1Platforms = ARENA_4_PLATFORMS.filter((p) => p && p.planetoidId === 'ODLAMEK');
+  assert.equal(p1Platforms.some((p) => p.id === 'a4_p1_chimney_ledge'), false,
+    'a4_p1_chimney_ledge must be completely removed from P-01');
+  assert.equal(p1Platforms.some((p) => p.surfaceStyle === 'steel_catwalk'), false,
+    'P-01 must have ZERO steel_catwalk platforms');
+  assert.equal(ARENA_4_PLANETOID_DEFS[0].unifiedSpriteUrl, 'assets/arena4/planetoid_p01.webp',
+    'P-01 must declare unifiedSpriteUrl pointing to planetoid_p01.webp');
+  assert.equal(ARENA_4_PLANETOID_DEFS[0].caveBraces.length, 0,
+    'P-01 must have ZERO mining caveBraces');
+
+  // P-03 pozostaje nietkniete (2 stalowe pomosty)
   const catwalks = ARENA_4_PLATFORMS.filter((p) => p && p.surfaceStyle === 'steel_catwalk');
   const catwalkIds = catwalks.map((p) => p.id).sort();
-  assert.deepEqual(catwalkIds, ['a4_p1_chimney_ledge', 'a4_p3_east_ledge', 'a4_p3_east_step'],
-    'Exactly the 3 detached trapezoid steps must be tagged surfaceStyle=steel_catwalk');
+  assert.deepEqual(catwalkIds, ['a4_p3_east_ledge', 'a4_p3_east_step'],
+    'Only untouched P-03 detached steps may keep surfaceStyle=steel_catwalk');
 
-  // Kazdy pomost musi miec wsporniki konstrukcyjne oraz 100% niezmieniona geometrie wielokata kolizji
   const expectedCoords = {
-    a4_p1_chimney_ledge: [[218, -238], [292, -234], [282, -198], [224, -202]],
     a4_p3_east_ledge: [[965, -303], [1055, -303], [1035, -260], [985, -260]],
     a4_p3_east_step: [[870, -73], [965, -73], [945, -29], [890, -29]]
   };
@@ -411,8 +429,8 @@ test('4. Headless Node fallback (no Image, no document): zero crashes, clean Can
   globalThis.document = savedDocument;
 });
 
-// 5. Pelna integracja WebP z zamockowanymi obrazami + jednorazowy baking 1:1 + audyt drawImage i 0 rebakingu
-test('5. Loaded WebP sprites + one-time 1:1 planetoid baking: drawImage invoked for backdrop, debris sheet, all 3 planetoids & all 3 turrets with 0 draw() gradients/rebakes', () => {
+// 5. Pelna integracja WebP (P-01 Art-First unifiedSprite + station + barrel + recoilBolt bez pudelka Canvas2D, P-02/P-03 baking)
+test('5. Loaded WebP sprites: P-01 uses unifiedSprite + station + barrel + recoilBolt (zero Canvas2D terminal box), P-02/P-03 use 1:1 baking with 0 draw() gradients/rebakes', () => {
   const { doc, createdCanvases } = createMockOffscreenDocument();
   globalThis.document = doc;
 
@@ -429,6 +447,10 @@ test('5. Loaded WebP sprites + one-time 1:1 planetoid baking: drawImage invoked 
     cavernInteriorTile: mockImg('cavern_interior_tile.webp', 1024, 1024),
     debrisRocksSheet: mockImg('debris_rocks_sheet.webp', 1024, 512),
     spaceBackdrop: mockImg('space_backdrop.webp', 1600, 900),
+    planetoidP01: mockImg('planetoid_p01.webp', 1536, 1536),
+    turretP01Station: mockImg('turret_p01_station.webp', 512, 256),
+    turretP01Barrel: mockImg('turret_p01_barrel.webp', 384, 96),
+    turretP01RecoilBolt: mockImg('turret_p01_recoil_bolt.webp', 128, 64),
     turretAutocannonCasemate: mockImg('turret_autocannon_casemate.webp', 256, 256),
     turretAutocannonBarrel: mockImg('turret_autocannon_barrel.webp', 320, 96),
     turretMortarCasemate: mockImg('turret_mortar_casemate.webp', 256, 256),
@@ -441,13 +463,15 @@ test('5. Loaded WebP sprites + one-time 1:1 planetoid baking: drawImage invoked 
   setArena4AssetsForTest(mockSet);
 
   const status = getArena4AssetStatus();
-  assert.equal(status.loadedCount, 10, `Expected all 10 WebP assets ready, got ${status.loadedCount}`);
-  assert.equal(status.bakedPlanetoids.ODLAMEK, true, 'P-01 ODLAMEK must bake interiorCanvas + exteriorCanvas');
+  assert.equal(status.loadedCount, 14, `Expected all 14 WebP assets ready, got ${status.loadedCount}`);
+  assert.equal(status.unifiedPlanetoids.ODLAMEK, true, 'P-01 ODLAMEK must expose unified painted sprite');
+  assert.equal(getPlanetoidUnifiedSprite('ODLAMEK'), mockSet.planetoidP01);
+  assert.equal(status.bakedPlanetoids.ODLAMEK, false, 'P-01 must NOT waste offscreen canvas baking when unified sprite is ready');
   assert.equal(status.bakedPlanetoids.KOPALNIA, true, 'P-02 KOPALNIA must bake interiorCanvas + exteriorCanvas');
   assert.equal(status.bakedPlanetoids.BASTION, true, 'P-03 BASTION must bake interiorCanvas + exteriorCanvas');
 
-  // Limity rozdzielczosci buforow offscreen <= 2048x2048
-  for (const pid of ['ODLAMEK', 'KOPALNIA', 'BASTION']) {
+  // Limity rozdzielczosci buforow offscreen <= 2048x2048 dla P-02 i P-03
+  for (const pid of ['KOPALNIA', 'BASTION']) {
     const baked = getPlanetoidBakedLayers(pid);
     assert.ok(baked && baked.interiorCanvas && baked.exteriorCanvas, `${pid} must expose interiorCanvas & exteriorCanvas`);
     assert.ok(baked.canvasW <= 2048 && baked.canvasH <= 2048,
@@ -456,15 +480,45 @@ test('5. Loaded WebP sprites + one-time 1:1 planetoid baking: drawImage invoked 
     baked.exteriorCanvas._tag = `${pid}_exteriorCanvas`;
   }
 
-  // Rejestr sprite'ow dzial w turretRenderer.js
+  // Rejestr sprite'ow dzial w turretRenderer.js (P-01: station + barrel + recoilBolt)
   const reg = getTurretSpriteRegistry();
-  assert.equal(reg.ODLAMEK.casemateShield, mockSet.turretAutocannonCasemate);
-  assert.equal(reg.ODLAMEK.barrelLeft, mockSet.turretAutocannonBarrel);
-  assert.equal(reg.ODLAMEK.barrelRight, mockSet.turretAutocannonBarrel);
+  assert.equal(reg.ODLAMEK.station, mockSet.turretP01Station);
+  assert.equal(reg.ODLAMEK.recoilBolt, mockSet.turretP01RecoilBolt);
+  assert.equal(reg.ODLAMEK.barrelLeft, mockSet.turretP01Barrel);
+  assert.equal(reg.ODLAMEK.barrelRight, mockSet.turretP01Barrel);
   assert.equal(reg.KOPALNIA.casemateShield, mockSet.turretMortarCasemate);
   assert.equal(reg.KOPALNIA.barrel, mockSet.turretMortarBarrel);
   assert.equal(reg.BASTION.casemateShield, mockSet.turretRailgunCasemate);
   assert.equal(reg.BASTION.barrel, mockSet.turretRailgunBarrel);
+
+  // Audyt P-01 drawPlanetoidTerminalAndBulkhead przy zaladowanych sprite'ach:
+  // ZERO wektorowej skrzynki terminala (strokeRect=0, stroke=0, arc=0) — tylko minimalistyczna 2-3 px dioda + opcjonalny prompt!
+  {
+    let p1StrokeRects = 0;
+    let p1Strokes = 0;
+    let p1Arcs = 0;
+    let p1FillRects = 0;
+    let p1Texts = [];
+    const p1SpyCtx = {
+      fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '10px monospace',
+      textAlign: 'left', textBaseline: 'top', globalAlpha: 1,
+      save() {}, restore() {}, translate() {}, rotate() {}, beginPath() {}, closePath() {},
+      moveTo() {}, lineTo() {}, drawImage() {},
+      arc() { p1Arcs++; },
+      stroke() { p1Strokes++; },
+      strokeRect() { p1StrokeRects++; },
+      fillRect() { p1FillRects++; },
+      fillText(t) { p1Texts.push(t); }
+    };
+    resetArena4(2029);
+    planetoidStates[0].localPlayerNearTerminal = true;
+    drawPlanetoidTerminalAndBulkhead(p1SpyCtx, planetoidStates[0], 1.2);
+    assert.equal(p1StrokeRects, 0, 'P-01 painted station must NOT draw vector terminal strokeRect box');
+    assert.equal(p1Strokes, 0, 'P-01 painted station must NOT draw vector cables or range ring stroke');
+    assert.equal(p1Arcs, 0, 'P-01 painted station must NOT draw cyan range circle arc');
+    assert.ok(p1FillRects <= 2, `P-01 terminal overlay should only draw subtle LED/screen pulse (got ${p1FillRects} fillRects)`);
+    assert.equal(p1Texts.includes('[3] PANEL'), true, 'P-01 must show clean [3] PANEL prompt when player is near terminal');
+  }
 
   const bgStats = getBeltBackgroundStats();
   assert.equal(bgStats.hasSpaceBackdrop, true);
@@ -496,18 +550,18 @@ test('5. Loaded WebP sprites + one-time 1:1 planetoid baking: drawImage invoked 
   assert.equal(stats.filterUsed, false, 'ctx.filter strictly forbidden in draw() WebP mode');
   assert.ok(stats.drawImageCalls >= 80, `Expected heavy WebP drawImage usage, got ${stats.drawImageCalls}`);
 
-  // Potwierdz drawImage dla kazdej wymaganej kategorii grafik
+  // Potwierdz drawImage dla kazdej wymaganej kategorii grafik (w tym 4 nowe P-01 Art-First!)
   const requiredDrawn = [
     'space_backdrop.webp',
     'debris_rocks_sheet.webp',
-    'ODLAMEK_interiorCanvas',
-    'ODLAMEK_exteriorCanvas',
+    'planetoid_p01.webp',
+    'turret_p01_station.webp',
+    'turret_p01_barrel.webp',
+    'turret_p01_recoil_bolt.webp',
     'KOPALNIA_interiorCanvas',
     'KOPALNIA_exteriorCanvas',
     'BASTION_interiorCanvas',
     'BASTION_exteriorCanvas',
-    'turret_autocannon_casemate.webp',
-    'turret_autocannon_barrel.webp',
     'turret_mortar_casemate.webp',
     'turret_mortar_barrel.webp',
     'turret_railgun_casemate.webp',
@@ -516,6 +570,8 @@ test('5. Loaded WebP sprites + one-time 1:1 planetoid baking: drawImage invoked 
   for (const tag of requiredDrawn) {
     assert.equal(stats.drawnSources.has(tag), true, `Expected ctx.drawImage to draw ${tag}`);
   }
+  assert.equal(stats.drawnSources.has('ODLAMEK_interiorCanvas'), false, 'P-01 must NOT draw legacy interiorCanvas when planetoid_p01.webp is ready');
+  assert.equal(stats.drawnSources.has('ODLAMEK_exteriorCanvas'), false, 'P-01 must NOT draw legacy exteriorCanvas when planetoid_p01.webp is ready');
 
   // Powtorne wywolanie bakeAllPlanetoidLayers(false) jest idempotentne (0 nowych canvasow)
   const beforeRebakeCheck = createdCanvases.length;
