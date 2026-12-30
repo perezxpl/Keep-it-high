@@ -1,0 +1,330 @@
+// =========================================================================
+// ARENAS/ARENA4/TURRETP02MORTAR.JS - DZIALO P-02 KOPALNIA (SIEGE_MORTAR)
+// Logika bojowa ciezkiego mozdzierza termobarycznego (NAPALM_MORTAR):
+// - wystrzal co 1.48 s, odrzut i nagrzewanie lufy mortarHeat,
+// - glowna detonacja sejsmiczna (130 direct / 92 splash 210 px),
+// - wyrzut i fizyka 5 sub-pociskow kasetowych (34 DMG / 68 px),
+// - beczki paliwowe, VFX mortarFx.js oraz audio P-02.
+// ZERO importow zwrotnych (importuje wylacznie lisc ./mortarFx.js). ZERO EMOJIS.
+// =========================================================================
+
+import {
+  orbitalMortarBomblets,
+  P02_CLUSTER_COUNT,
+  P02_CLUSTER_DAMAGE,
+  P02_CLUSTER_RADIUS,
+  P02_IGNORE_OWN_DIST,
+  spawnMortarMuzzleFx,
+  spawnMortarTrail,
+  spawnMortarBlast,
+  spawnMortarClusterBomblets,
+  stepMortarBombletKinematics,
+  stepMortarFx,
+  tickP02BarrelSteam,
+  resetMortarFx
+} from './mortarFx.js';
+
+export const P02_SHAKE_FIRE = 6.0;
+export const P02_SHAKE_BLAST = 11.5;
+export const P02_SHAKE_SUB = 3.0;
+
+function applyP02SplashDamage(hitX, hitY, radius, splashDmg, combatants, directTarget, kbX, kbY, kbLift, edgeFloor, owner, ownerTeam, ownerName, deps) {
+  if (!Array.isArray(combatants)) return;
+  const span = 1 - edgeFloor;
+  for (let i = 0; i < combatants.length; i++) {
+    const tgt = combatants[i];
+    if (!tgt || tgt === directTarget || !deps.isHostile(tgt, owner, ownerTeam)) continue;
+    const cx = tgt.x + (tgt.w || 24) * 0.5;
+    const cy = tgt.y + (tgt.h || 70) * 0.5;
+    const d = Math.hypot(cx - hitX, cy - hitY);
+    if (d > radius) continue;
+    const factor = edgeFloor + span * (1 - d / Math.max(1, radius));
+    const px = d > 1 ? ((cx - hitX) / d) : 0;
+    const py = d > 1 ? ((cy - hitY) / d) : -1;
+    deps.applyDamage(
+      tgt,
+      Math.round(splashDmg * factor),
+      cx,
+      cy,
+      px * kbX * factor,
+      py * kbY * factor - kbLift * Math.max(0.42, factor),
+      owner,
+      ownerName,
+      'ORBITAL_MORTAR'
+    );
+  }
+}
+
+export function detonateP02Bomblet(b, hitX, hitY, combatants, nx, ny, directBarrel, deps) {
+  const hooks = deps.getHooks();
+  const radius = b.blastRadius || P02_CLUSTER_RADIUS;
+  spawnMortarBlast(hitX, hitY, radius, true, nx, ny);
+  deps.applyExplosionImpulseToAsteroids(hitX, hitY, radius, { sourceWeapon: 'ORBITAL_MORTAR' });
+  deps.damageBarrelsInRadius(hitX, hitY, radius, b.damage, b.damage, b.owner, directBarrel);
+  applyP02SplashDamage(hitX, hitY, radius, b.damage, combatants, null, 7.5, 4.5, 2.8, 0.35, b.owner, b.ownerTeam, b.ownerName, deps);
+  if (hooks) {
+    if (typeof hooks.screenShake === 'function') hooks.screenShake(deps.getScaledShake(P02_SHAKE_SUB, hitX, hitY, 1.0));
+    if (typeof hooks.playSound === 'function') {
+      hooks.playSound('explosion_grenade', {
+        x: hitX,
+        y: hitY,
+        pitch: 1.12 + (Math.abs(hitX * 0.013) % 0.26),
+        gainScale: 0.55,
+        cooldownMs: 45
+      });
+    }
+    if (typeof hooks.addLight === 'function') {
+      hooks.addLight({ x: hitX, y: hitY, radius: 190, color: '#fb923c', intensity: 0.80, duration: 0.16, expand: true });
+    }
+  }
+}
+
+export function detonateP02Mortar(proj, hitX, hitY, combatants, directTarget, nx, ny, directBarrel, deps) {
+  const hooks = deps.getHooks();
+  const radius = proj.blastRadius || 210;
+  const splashDmg = proj.splashDamage || 92;
+  const dirSpd = Math.hypot(proj.vx, proj.vy) || 1;
+
+  spawnMortarBlast(hitX, hitY, radius, false, nx, ny);
+  spawnMortarClusterBomblets(
+    hitX,
+    hitY,
+    nx,
+    ny,
+    proj.clusterCount || P02_CLUSTER_COUNT,
+    proj.clusterDamage || P02_CLUSTER_DAMAGE,
+    proj.clusterRadius || P02_CLUSTER_RADIUS,
+    proj.planetoidId,
+    proj.owner,
+    proj.ownerTeam,
+    proj.ownerName
+  );
+  deps.applyExplosionImpulseToAsteroids(hitX, hitY, radius, { sourceWeapon: 'ORBITAL_MORTAR' });
+  deps.damageBarrelsInRadius(hitX, hitY, radius, splashDmg, proj.damage || 130, proj.owner, directBarrel);
+
+  if (directTarget && deps.isHostile(directTarget, proj.owner, proj.ownerTeam)) {
+    deps.applyDamage(
+      directTarget,
+      proj.damage,
+      hitX,
+      hitY,
+      (proj.vx / dirSpd) * (proj.knockbackDirectX || 16.5),
+      (proj.vy / dirSpd) * (proj.knockbackDirectY || 9.0) - (proj.knockbackDirectLift || 5.5),
+      proj.owner,
+      proj.ownerName,
+      'ORBITAL_MORTAR'
+    );
+  }
+
+  applyP02SplashDamage(
+    hitX,
+    hitY,
+    radius,
+    splashDmg,
+    combatants,
+    directTarget,
+    proj.knockbackSplashX || 13.5,
+    proj.knockbackSplashY || 7.5,
+    proj.knockbackSplashLift || 4.8,
+    0.28,
+    proj.owner,
+    proj.ownerTeam,
+    proj.ownerName,
+    deps
+  );
+
+  if (hooks) {
+    if (typeof hooks.spawnExplosion === 'function') hooks.spawnExplosion(hitX, hitY, radius);
+    if (typeof hooks.screenShake === 'function') hooks.screenShake(deps.getScaledShake(P02_SHAKE_BLAST, hitX, hitY, 3.8));
+    if (typeof hooks.playSound === 'function') {
+      hooks.playSound('explosion_heavy', { x: hitX, y: hitY, pitch: 0.76, gainScale: 1.2, cooldownMs: 60 });
+    }
+    if (typeof hooks.addLight === 'function') {
+      hooks.addLight({ x: hitX, y: hitY, radius: 520, color: '#f97316', intensity: 1.0, duration: 0.42, expand: true });
+    }
+    if (typeof hooks.spawnNapalmFire === 'function') {
+      hooks.spawnNapalmFire(hitX, hitY, proj.owner, proj.ownerTeam);
+    }
+  }
+}
+
+export function fireP02MortarShot(ps, cosA, sinA, muzzleLen, fromNetwork, deps) {
+  const tDef = ps.def.turret;
+  const ctrl = deps.controlState;
+  const hooks = deps.getHooks();
+
+  const kick = tDef.recoilKick || 42;
+  ps.mortarRecoil = kick;
+  ps.mortarSmokeTimer = 0.58;
+  ps.mortarHeat = 1.0;
+  ps.turretRecoil = kick;
+  ps.muzzleFlashTimer = 0.16;
+  ps.muzzleFlashMax = 0.16;
+  ps.terminalPulseTimer = 0.30;
+
+  const mx = ps.turretX + cosA * muzzleLen;
+  const my = ps.turretY + sinA * muzzleLen;
+
+  if (!fromNetwork) {
+    ctrl.ammoLeft = Math.max(0, ctrl.ammoLeft - 1);
+    ctrl.fireCooldown = tDef.fireInterval;
+  }
+
+  const p = deps.allocProjectile();
+  p.active = true;
+  p.kind = tDef.type;
+  p.planetoidId = ps.id;
+  p.x = mx;
+  p.y = my;
+  p.prevX = mx;
+  p.prevY = my;
+  p.vx = cosA * tDef.projectileSpeed;
+  p.vy = sinA * tDef.projectileSpeed;
+  p.gravity = tDef.gravity || 0;
+  p.damage = tDef.damage;
+  p.splashDamage = tDef.splashDamage || 0;
+  p.blastRadius = tDef.blastRadius || 0;
+  p.airburstRadius = tDef.airburstRadius || 0;
+  p.airburstArmDist = tDef.airburstArmDist || 0;
+  p.distTraveled = 0;
+  p.knockbackDirectX = tDef.knockbackDirectX || 4.5;
+  p.knockbackDirectY = tDef.knockbackDirectY || 2.5;
+  p.knockbackDirectLift = tDef.knockbackDirectLift || 1.2;
+  p.knockbackSplashX = tDef.knockbackSplashX || 0;
+  p.knockbackSplashY = tDef.knockbackSplashY || 0;
+  p.knockbackSplashLift = tDef.knockbackSplashLift || 0;
+  p.clusterCount = tDef.clusterCount || 0;
+  p.clusterDamage = tDef.clusterDamage || 0;
+  p.clusterRadius = tDef.clusterRadius || 0;
+  p.life = 280;
+  p.color = tDef.color;
+  p.owner = ctrl.owner;
+  p.ownerTeam = ctrl.ownerTeam;
+  p.ownerName = ctrl.ownerName;
+
+  spawnMortarMuzzleFx(mx, my, cosA, sinA);
+  if (hooks) {
+    if (typeof hooks.screenShake === 'function') hooks.screenShake(P02_SHAKE_FIRE);
+    if (typeof hooks.playSound === 'function') {
+      hooks.playSound('mortar_ship_fire', { x: mx, y: my, pitch: 0.78, gainScale: 1.15, cooldownMs: 80 });
+      hooks.playSound('weapon_rpg7', { x: mx, y: my, pitch: 0.68, gainScale: 0.75, cooldownMs: 80 });
+    }
+    if (typeof hooks.addLight === 'function') {
+      hooks.addLight({ x: mx, y: my, radius: 340, color: '#fb923c', intensity: 0.95, duration: 0.18, expand: true });
+    }
+  }
+}
+
+export function updateP02Control(ps, combatants, fireFn, deps) {
+  const ctrl = deps.controlState;
+  ps.chargeRatio = 0;
+  if (ctrl.inputFiring && ctrl.fireCooldown <= 0 && ctrl.ammoLeft > 0) {
+    fireFn(ps, ps.turretWorldAngle, combatants, false);
+  }
+}
+
+export function stepP02Projectile(p, combatants, hooks, deps) {
+  spawnMortarTrail(p.x, p.y, p.vx, p.vy, false);
+
+  // 1. Kolizja z wielokatami planetoid (bezpieczenstwo wlasnej kazamaty: distTraveled < 180 px)
+  const ignoreOwn = p.distTraveled < P02_IGNORE_OWN_DIST;
+  const wallHit = deps.raycastPolygons(p.prevX, p.prevY, p.x, p.y, ignoreOwn ? p.planetoidId : null);
+  if (wallHit && wallHit.hit) {
+    detonateP02Mortar(p, wallHit.x, wallHit.y, combatants, null, wallHit.nx, wallHit.ny, null, deps);
+    p.active = false;
+    return;
+  }
+
+  // 1b. Bezposrednie trafienie P-02 w beczke paliwowa
+  const segHit = deps.segHitScratch;
+  const hitB = deps.findBarrelHitOnSegment(p.prevX, p.prevY, p.x, p.y, hooks);
+  if (hitB) {
+    detonateP02Mortar(p, segHit.qx, segHit.qy, combatants, null, 0, -1, hitB, deps);
+    p.active = false;
+    return;
+  }
+
+  // 2. Kolizja z wrogimi celami
+  if (Array.isArray(combatants)) {
+    for (let j = 0; j < combatants.length; j++) {
+      const tgt = combatants[j];
+      if (!deps.isHostile(tgt, p.owner, p.ownerTeam)) continue;
+      const tx = tgt.x;
+      const ty = tgt.y;
+      const tw = tgt.w || 24;
+      const th = tgt.h || 70;
+      const res = deps.closestPointOnSegmentToBox(p.prevX, p.prevY, p.x, p.y, tx - 10, ty - 10, tx + tw + 10, ty + th + 10, segHit);
+      if ((res && res.hit) || (p.x >= tx - 8 && p.x <= tx + tw + 8 && p.y >= ty - 8 && p.y <= ty + th + 8)) {
+        detonateP02Mortar(p, res ? res.qx : p.x, res ? res.qy : p.y, combatants, tgt, 0, -1, null, deps);
+        p.active = false;
+        return;
+      }
+    }
+  }
+}
+
+export function updateP02Bomblets(safeDt, stepScale, combatants, hooks, deps) {
+  const segHit = deps.segHitScratch;
+  for (let i = 0; i < orbitalMortarBomblets.length; i++) {
+    const b = orbitalMortarBomblets[i];
+    if (!b.active) continue;
+    stepMortarBombletKinematics(b, safeDt, stepScale);
+    if (b.x < -80 || b.x > deps.worldW + 80 || b.y < -260 || b.y > deps.worldH + 120) {
+      b.active = false;
+      continue;
+    }
+    const wHit = deps.raycastPolygons(b.prevX, b.prevY, b.x, b.y, null);
+    if (wHit && wHit.hit) {
+      detonateP02Bomblet(b, wHit.x, wHit.y, combatants, wHit.nx, wHit.ny, null, deps);
+      b.active = false;
+      continue;
+    }
+    const armed = (b.maxFuse - b.fuse) >= 0.08;
+    const hitB = armed ? deps.findBarrelHitOnSegment(b.prevX, b.prevY, b.x, b.y, hooks) : null;
+    if (hitB) {
+      detonateP02Bomblet(b, segHit.qx, segHit.qy, combatants, 0, -1, hitB, deps);
+      b.active = false;
+      continue;
+    }
+    let hitAny = false;
+    if (armed && Array.isArray(combatants)) {
+      for (let j = 0; j < combatants.length; j++) {
+        const tgt = combatants[j];
+        if (!deps.isHostile(tgt, b.owner, b.ownerTeam)) continue;
+        const res = deps.closestPointOnSegmentToBox(
+          b.prevX,
+          b.prevY,
+          b.x,
+          b.y,
+          tgt.x - 6,
+          tgt.y - 6,
+          tgt.x + (tgt.w || 24) + 6,
+          tgt.y + (tgt.h || 70) + 6,
+          segHit
+        );
+        if (res.hit) {
+          detonateP02Bomblet(b, res.qx, res.qy, combatants, 0, -1, null, deps);
+          b.active = false;
+          hitAny = true;
+          break;
+        }
+      }
+    }
+    if (!hitAny && b.fuse <= 0) {
+      detonateP02Bomblet(b, b.x, b.y, combatants, 0, -1, null, deps);
+      b.active = false;
+    }
+  }
+}
+
+export function updateP02Fx(safeDt, stepScale) {
+  stepMortarFx(safeDt, stepScale);
+}
+
+export function tickP02Ambient(safeDt, ps) {
+  tickP02BarrelSteam(safeDt, ps);
+}
+
+export function resetP02Turret() {
+  resetMortarFx();
+}
