@@ -335,6 +335,10 @@ test('3. P-01 has ZERO steel_catwalk and ZERO a4_p1_chimney_ledge (P-03 catwalks
     'P-01 must have ZERO steel_catwalk platforms');
   assert.equal(ARENA_4_PLANETOID_DEFS[0].unifiedSpriteUrl, 'assets/arena4/planetoid_p01.webp',
     'P-01 must declare unifiedSpriteUrl pointing to planetoid_p01.webp');
+  assert.equal(ARENA_4_PLANETOID_DEFS[0].unifiedSpriteOffsetX, 0,
+    'P-01 unifiedSpriteOffsetX must stay 0 (1:1 match with manual collisions)');
+  assert.equal(ARENA_4_PLANETOID_DEFS[0].unifiedSpriteOffsetY, 0,
+    'P-01 unifiedSpriteOffsetY must stay 0 (1:1 match with manual collisions)');
   assert.equal(ARENA_4_PLANETOID_DEFS[0].caveBraces.length, 0,
     'P-01 must have ZERO mining caveBraces');
 

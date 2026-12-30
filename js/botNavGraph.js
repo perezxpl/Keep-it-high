@@ -654,8 +654,12 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
   };
   let cc = computeConnectedComponents(adj.length, adj);
   const findBestBridge = (i, poolMask, allowDogleg) => {
-    const a = nodes[i], bDist = Math.max(cfg.maxFlyDist, 1400), bUp = Math.max(cfg.maxFlyUp, 1100);
+    const a = nodes[i], bDist = allowDogleg ? Math.max(cfg.maxFlyDist, 1550) : Math.max(cfg.maxFlyDist, 1400), bUp = Math.max(cfg.maxFlyUp, 1100);
     let bestJ = -1, bestD = Infinity, mode = 0, px = 0, py = 0;
+    const tryWp = (j, d, sm, wx, wy, lift) => {
+      if (isBodyBoxBlocked(wx, wy, geom.halfW, geom.botHeight, geom, 0) || !isCorridorClear(a.x, a.y, wx, wy, geom, lift, sm & 1) || !isCorridorClear(wx, wy, nodes[j].x, nodes[j].y, geom, lift, sm & 2)) return false;
+      bestD = d; bestJ = j; mode = 1; px = wx; py = wy; return true;
+    };
     for (let j = 0; j < n; j++) {
       if (!poolMask[j] || j === i) continue;
       const b = nodes[j], dy = b.y - a.y, d = Math.hypot(b.x - a.x, dy);
@@ -663,15 +667,22 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       const sm = (a.type === NAV_NODE_TYPE.SLOPE ? 1 : 0) | (b.type === NAV_NODE_TYPE.SLOPE ? 2 : 0);
       if (dy >= -bUp && !isFlyDownThroughSolid(a.x, a.y, b.x, b.y, geom) && !isFlyDownThroughSolid(b.x, b.y, a.x, a.y, geom) && isCorridorClear(a.x, a.y, b.x, b.y, geom, FOOT_LIFT, sm)) {
         bestD = d; bestJ = j; mode = 0;
-      } else if (allowDogleg && d <= 900) {
-        for (let up = 32; up <= 96; up += 64) {
-          const topY = Math.min(a.y, b.y) - up;
-          if (isCorridorClear(a.x, a.y, a.x, topY, geom, FOOT_LIFT, sm & 1) && isCorridorClear(a.x, topY, b.x, b.y, geom, FOOT_LIFT, sm & 2)) {
-            bestD = d; bestJ = j; mode = 1; px = a.x; py = topY; break;
+      } else if (allowDogleg && d <= 220 && isCorridorClear(a.x, a.y, b.x, b.y, geom, 14, sm)) {
+        bestD = d; bestJ = j; mode = 0;
+      } else if (allowDogleg && d <= 1500) {
+        let found = false;
+        if (d <= 900) {
+          for (let up = 32; up <= 96 && !found; up += 64) {
+            const topY = Math.min(a.y, b.y) - up;
+            if (isCorridorClear(a.x, a.y, a.x, topY, geom, FOOT_LIFT, sm & 1) && isCorridorClear(a.x, topY, b.x, b.y, geom, FOOT_LIFT, sm & 2)) { bestD = d; bestJ = j; mode = 1; px = a.x; py = topY; found = true; }
+            else if (isCorridorClear(a.x, a.y, b.x, topY, geom, FOOT_LIFT, sm & 1) && isCorridorClear(b.x, topY, b.x, b.y, geom, FOOT_LIFT, sm & 2)) { bestD = d; bestJ = j; mode = 1; px = b.x; py = topY; found = true; }
           }
-          if (isCorridorClear(a.x, a.y, b.x, topY, geom, FOOT_LIFT, sm & 1) && isCorridorClear(b.x, topY, b.x, b.y, geom, FOOT_LIFT, sm & 2)) {
-            bestD = d; bestJ = j; mode = 1; px = b.x; py = topY; break;
-          }
+        }
+        const dirX = b.x >= a.x ? 1 : -1;
+        if (!found) found = tryWp(j, d, sm, a.x + dirX * 140, a.y - 40, 14) || tryWp(j, d, sm, a.x - dirX * 140, a.y - 40, 14);
+        if (!found) {
+          const midX = (a.x + b.x) * 0.5, midY = (a.y + b.y) * 0.5;
+          for (const oy of [-180, 180, -320, 320]) if (tryWp(j, d, sm, midX, midY + oy, 14)) break;
         }
       }
     }

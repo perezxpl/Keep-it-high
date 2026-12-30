@@ -248,14 +248,28 @@ test('1. Expanded map (7600x4400), full-rotation margins, 3 organic planetoids (
     const bottomMargin = ARENA_4_ABYSS_DEATH_Y - (def.cy + def.radius);
     const leftMargin = def.cx - def.radius;
     const rightMargin = ARENA_4_WORLD_W - (def.cx + def.radius);
-    assert.ok(topMargin >= 550, `${def.id} full-rotation top margin ${topMargin} must be >= 550 px`);
+    const minTop = def.id === 'ODLAMEK' ? 220 : 550;
+    const minLeft = def.id === 'ODLAMEK' ? 650 : 1200;
+    assert.ok(topMargin >= minTop, `${def.id} full-rotation top margin ${topMargin} must be >= ${minTop} px`);
     assert.ok(bottomMargin >= 550, `${def.id} full-rotation bottom margin to abyss ${bottomMargin} must be >= 550 px`);
-    assert.ok(leftMargin >= 1200, `${def.id} full-rotation left margin ${leftMargin} must be >= 1200 px`);
+    assert.ok(leftMargin >= minLeft, `${def.id} full-rotation left margin ${leftMargin} must be >= ${minLeft} px`);
     assert.ok(rightMargin >= 1200, `${def.id} full-rotation right margin ${rightMargin} must be >= 1200 px`);
   }
 
-  // Dodatkowe wymogi marginesow szczegolowych: P-01 gora >= 550, P-02 dol >= 550 / lewo >= 1200, P-03 gora/dol >= 900 / prawo >= 1200
-  assert.ok(ARENA_4_PLANETOID_DEFS[0].cy - ARENA_4_PLANETOID_DEFS[0].radius >= 550, 'P-01 top margin >= 550 px');
+  // Dodatkowe wymogi marginesow szczegolowych i luzu luf P-01 od P-02 (przy offset=0,0 1:1)
+  const p1Def = ARENA_4_PLANETOID_DEFS[0];
+  const p2Def = ARENA_4_PLANETOID_DEFS[1];
+  const p1MuzzleR = Math.hypot(p1Def.turret.barrelPivot.localX + p1Def.turret.barrelLen, p1Def.turret.barrelPivot.localY);
+  let p2MaxRockR = 0;
+  for (const plat of ARENA_4_PLATFORMS) {
+    if (plat.planetoidId !== 'KOPALNIA' || !plat.polygon) continue;
+    for (const v of plat.polygon) p2MaxRockR = Math.max(p2MaxRockR, Math.hypot(v.localX, v.localY));
+  }
+  const p1ToP2BarrelGap = Math.hypot(p1Def.cx - p2Def.cx, p1Def.cy - p2Def.cy) - (p1MuzzleR + p2MaxRockR);
+  assert.equal(p1Def.unifiedSpriteOffsetX, 0, 'P-01 unifiedSpriteOffsetX must be 0');
+  assert.equal(p1Def.unifiedSpriteOffsetY, 0, 'P-01 unifiedSpriteOffsetY must be 0');
+  assert.ok(p1Def.cy - p1MuzzleR >= 0, `P-01 muzzle circle must stay inside top world edge (top=${(p1Def.cy - p1MuzzleR).toFixed(1)})`);
+  assert.ok(p1ToP2BarrelGap >= 220, `P-01 extended barrel clearance to P-02 must be >= 220 px (got ${p1ToP2BarrelGap.toFixed(1)})`);
   assert.ok(ARENA_4_ABYSS_DEATH_Y - (ARENA_4_PLANETOID_DEFS[1].cy + ARENA_4_PLANETOID_DEFS[1].radius) >= 550, 'P-02 bottom margin >= 550 px');
   assert.ok(ARENA_4_PLANETOID_DEFS[1].cx - ARENA_4_PLANETOID_DEFS[1].radius >= 1200, 'P-02 left open space >= 1200 px');
   assert.ok(ARENA_4_PLANETOID_DEFS[2].cy - ARENA_4_PLANETOID_DEFS[2].radius >= 900, 'P-03 top margin >= 900 px');
@@ -937,7 +951,7 @@ test('10. Camera tracks player across full 7600x4400 map (P-01, P-02, P-03) with
     { label: 'mobile-844x390', w: 844, h: 390, touch: true }
   ];
   const waypoints = [
-    { id: 'P-01 ODLAMEK', x: 2640, y: 1260 },
+    { id: 'P-01 ODLAMEK', x: 1400, y: 960 },
     { id: 'P-02 KOPALNIA', x: 2280, y: 2860 },
     { id: 'P-03 BASTION', x: 4820, y: 2080 }
   ];
@@ -1057,7 +1071,7 @@ test('11. Unblocked flight across P-03 BASTION (3600 -> 6400+), world clamp only
   // A. Pelne granice horyzontalne botow i brak fantomowej plaskiej podlogi y=1000
   assert.equal(getArenaHorizontalWidth('ARENA_4'), ARENA_4_WORLD_W);
   assert.equal(getArenaHorizontalWidth('ARENA_4_ORBITAL_BELT'), ARENA_4_WORLD_W);
-  assert.equal(isGroundAt(2640), false, 'ARENA_4 must not have flat ground at y=1000');
+  assert.equal(isGroundAt(1400), false, 'ARENA_4 must not have flat ground at y=1000');
   assert.equal(isGroundAt(4820), false, 'ARENA_4 must not have flat ground over BASTION');
 
   // B. Realny przelot gracza (updatePlayer + checkPlayerPlatformLanding) nad grzbietem P-03 BASTION od x=3600 poza x=6400

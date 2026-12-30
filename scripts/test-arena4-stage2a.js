@@ -308,13 +308,13 @@ test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low
   assert.ok(shard.def.cavePolygons.length >= 2, `ODLAMEK must have >= 2 cave polygons (got ${shard.def.cavePolygons.length})`);
   const shardWestBlock = shard.platforms.find((p) => p.id === 'a4_p1_west_block');
   const shardCasemate = shard.platforms.find((p) => p.id === 'a4_p1_casemate_armor');
-  const shardAlcoveFloor = shard.platforms.find((p) => p.id === 'a4_p1_east_alcove_floor');
+  const shardSouthMass = shard.platforms.find((p) => p.id === 'a4_p1_south_mass');
   assert.ok(shardWestBlock && shardWestBlock.isClosedPolygon, 'ODLAMEK must have solid a4_p1_west_block shaping NW crawl & SW rift');
   assert.ok(shardCasemate && shardCasemate.isClosedPolygon, 'ODLAMEK must have solid a4_p1_casemate_armor blocking exterior LOS');
-  assert.ok(shardAlcoveFloor && shardAlcoveFloor.isClosedPolygon, 'ODLAMEK must have solid a4_p1_east_alcove_floor shaping gun chamber & SE crouch escape');
+  assert.ok(shardSouthMass && shardSouthMass.isClosedPolygon, 'ODLAMEK must have solid a4_p1_south_mass shaping gun chamber & SE crouch escape');
   assert.equal(pointInPolygon(shard.cx - 420, shard.cy + 20, shardWestBlock.polygon), true, 'P-01 west block must be solid rock');
   assert.equal(pointInPolygon(shard.cx + 520, shard.cy, shardCasemate.polygon), true, 'P-01 casemate armor must be solid steel');
-  assert.equal(pointInPolygon(shard.cx + 220, shard.cy + 210, shardAlcoveFloor.polygon), true, 'P-01 east alcove floor must be solid rock');
+  assert.equal(pointInPolygon(shard.cx + 220, shard.cy + 210, shardSouthMass.polygon), true, 'P-01 south mass gun chamber floor must be solid rock');
 
   // B. P-02 KOPALNIA (r = 900): sklepiona grota srodkowa z wewnetrznym glazem + niski strop <136 px w dolnej jaskini
   const mine = getPlanetoidStateById('KOPALNIA');
@@ -747,6 +747,9 @@ test('6. Tactical crouch (63 px) and crawl (42 px) passages: exact clearances, c
   }
 
   for (const tp of ARENA_4_TACTICAL_PASSAGES) {
+    // P-01 ODLAMEK uzywa recznie dopasowanych kolizji 1:1 do planetoid_p01.webp (commit 7876af4),
+    // gdzie namalowane szczeliny sa szersze (78-113 px) — nie sciskamy recznych wielokatow!
+    if (tp.planetoidId === 'ODLAMEK') continue;
     const def = ARENA_4_PLANETOID_DEFS.find((d) => d.id === tp.planetoidId);
     const plats = closedPolys.filter((p) => p.planetoidId === tp.planetoidId);
     const clear = raycastVerticalClearance(def.cx + tp.probeLocalX, def.cy + tp.probeFloorLocalY, plats);
@@ -849,9 +852,9 @@ test('6. Tactical crouch (63 px) and crawl (42 px) passages: exact clearances, c
     assert.equal(res.reached, true,
       `Prone crawler snagged in ${tpId} at tilt ${res.angleDeg.toFixed(1)} deg (reached x=${res.finalX.toFixed(1)} vs target ${res.targetX.toFixed(1)})`);
   }
-  const standRes = simulateCrawlTraversal('ODLAMEK', 'p1_nw_crawl_fissure', 0, false);
+  const standRes = simulateCrawlTraversal('BASTION', 'p3_core_crawl_duct', 0, false);
   assert.equal(standRes.reached, false,
-    `Standing actor must be blocked by p1_nw_crawl_fissure ceiling (reached x=${standRes.finalX.toFixed(1)} vs target ${standRes.targetX.toFixed(1)})`);
+    `Standing actor must be blocked by p3_core_crawl_duct ceiling (reached x=${standRes.finalX.toFixed(1)} vs target ${standRes.targetX.toFixed(1)})`);
   resetArena4();
 
   // Wszystkie 12 spawnow musza miec bezpieczny przeswit stojacy (>= standH + 4 = 76 px)

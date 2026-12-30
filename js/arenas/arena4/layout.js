@@ -142,8 +142,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     code: 'P-01',
     name: 'ODLAMEK',
     role: 'ZWIADOWCZA',
-    cx: 2640,
-    cy: 1260,
+    cx: 1400,
+    cy: 960,
     radius: 680,
     maxAngularSpeed: 0.41,        // ~23.5 deg/s (krawedz ~279 px/s)
     angularAccel: 0.62,           // ~0.66 s rozpedzania do pelnej predkosci
@@ -157,20 +157,20 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     accentColor: '#38bdf8',
     unifiedSpriteUrl: 'assets/arena4/planetoid_p01.webp',
     unifiedSpriteWorldSize: 1536,
-    unifiedSpriteOffsetX: -16,
-    unifiedSpriteOffsetY: -10,
+    unifiedSpriteOffsetX: 0,
+    unifiedSpriteOffsetY: 0,
     hasBakedStation: true,
     terminal: Object.freeze({
-      localX: 74,
-      localY: 146,
+      localX: 72,
+      localY: 166,
       interactRadius: 88,
-      ledOffsetX: 8,
-      ledOffsetY: -150,
-      screenRect: Object.freeze({ x: -22, y: -156, w: 28, h: 28 }),
-      promptOffsetY: -172,
+      ledOffsetX: 10,
+      ledOffsetY: -170,
+      screenRect: Object.freeze({ x: -20, y: -176, w: 28, h: 28 }),
+      promptOffsetY: -192,
       breechAnchor: Object.freeze({ localX: 386, localY: -2 }),
       cableWaypoints: Object.freeze([
-        Object.freeze([74, 146]),
+        Object.freeze([72, 166]),
         Object.freeze([180, 146]),
         Object.freeze([310, 74]),
         Object.freeze([386, -2])
@@ -180,8 +180,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       type: 'TWIN_AUTOCANNON',
       name: 'PODWOJNE DZIALKO',
       short: 'DZIALKO',
-      localX: 620,
-      localY: -13,
+      localX: 636,
+      localY: -3,
       baseAngle: 0,
       maxArcRad: 30 * DEG_TO_RAD,
       maxArcDeg: 30,
@@ -197,8 +197,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       barrelTipRestX: 91,
       barrelDrawW: 218,
       barrelDrawH: 35,
-      casemateAnchor: Object.freeze({ localX: 620, localY: -13 }),
-      barrelPivot: Object.freeze({ localX: 620, localY: -13 }),
+      casemateAnchor: Object.freeze({ localX: 636, localY: -3 }),
+      barrelPivot: Object.freeze({ localX: 636, localY: -3 }),
       recoilAxis: Object.freeze({ dx: -1, dy: 0 }),
       muzzleOffset: Object.freeze({ x: 307, y: 0 }),
       sprites: null,
@@ -555,7 +555,7 @@ export const ARENA_4_PLATFORMS = [
   },
 
   // =========================================================================
-  // PLANETOIDA 1: P-01 ODLAMEK (LEWA GORNA, ZWIADOWCZA) - cx=2640, cy=1260, r=680
+  // PLANETOIDA 1: P-01 ODLAMEK (LEWA GORNA, ZWIADOWCZA) - cx=1400, cy=960, r=680
   // Czytelne bloki kolizji 1:1 pod nowa grafike planetoid_p01.webp (1536x1536):
   // - 5 osobnych blokow (CW area2 < 0, edge 0 chodliwa)
   // - Otwarty glowny wlot SW + otwarty gorny komin NNE (bez lewitujacej polki)
@@ -1105,8 +1105,8 @@ export const ARENA_4_PLATFORMS = [
 // 8 beczek wybuchowych rozmieszczonych w grotach i na polkach wszystkich 3 planetoid
 // Konwencja: x = centerX - 13, y = surfaceY - 38 (BARREL_CONFIG: 26x38)
 export const ARENA_4_BARREL_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_barrel_shard_top',      type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2420 - 13, y: 682 - 38,  angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_shard_grotto',   type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 2610 - 13, y: 1406 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_shard_top',      type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 1195 - 13, y: 406 - 38,  angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_shard_grotto',   type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 1369 - 13, y: 1115 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_mine_ridge',     type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2310 - 13, y: 2235 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_mine_central',   type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2030 - 13, y: 3000 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_mine_deep',      type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2170 - 13, y: 3256 - 38, angle: 0 }),
@@ -1117,8 +1117,8 @@ export const ARENA_4_BARREL_SPAWNS = Object.freeze([
 
 // 8 punktow pojawiania sie broni / amunicji / power-upow na wszystkich 3 planetoidach
 export const ARENA_4_PICKUP_SPAWNS = Object.freeze([
-  Object.freeze({ id: 'a4_pickup_shard_top',      x: 2580, y: 657,  zone: 'odlamek' }),
-  Object.freeze({ id: 'a4_pickup_shard_ramp',     x: 2855, y: 1406, zone: 'odlamek' }),
+  Object.freeze({ id: 'a4_pickup_shard_top',      x: 1339, y: 352,  zone: 'odlamek' }),
+  Object.freeze({ id: 'a4_pickup_shard_ramp',     x: 1614, y: 1119, zone: 'odlamek' }),
   Object.freeze({ id: 'a4_pickup_mine_boulder',   x: 2170, y: 2748, zone: 'kopalnia' }),
   Object.freeze({ id: 'a4_pickup_mine_gallery',   x: 2560, y: 2732, zone: 'kopalnia' }),
   Object.freeze({ id: 'a4_pickup_mine_deep',      x: 2560, y: 3222, zone: 'kopalnia' }),
@@ -1148,9 +1148,9 @@ export const ARENA_4_CONFIG = {
   // Konwencja: y = surfaceY - 72
   spawns: [
     // CYAN (lewe planetoidy: Odlamek + Kopalnia)
-    { x: 2340, y: 702 - 72,  facing: 1,  team: 'CYAN' },
-    { x: 2620, y: 1406 - 72, facing: 1,  team: 'CYAN' },
-    { x: 2350, y: 1609 - 72, facing: 1,  team: 'CYAN' },
+    { x: 1100, y: 411 - 72,  facing: 1,  team: 'CYAN' },
+    { x: 1379, y: 1116 - 72, facing: 1,  team: 'CYAN' },
+    { x: 1118, y: 1318 - 72, facing: 1,  team: 'CYAN' },
     { x: 1940, y: 2250 - 72, facing: 1,  team: 'CYAN' },
     { x: 1695, y: 2810 - 72, facing: 1,  team: 'CYAN' },
     { x: 2000, y: 3238 - 72, facing: 1,  team: 'CYAN' },
