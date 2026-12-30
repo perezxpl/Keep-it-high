@@ -3,6 +3,10 @@
 // =========================================================================
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SOUND_CATALOG } from '../js/audio/state.js';
 import { resetArena4, updateArena4 } from '../js/arenas/arena4/state.js';
 import { getPlanetoidStateById, planetoidStates } from '../js/arenas/arena4/planetoidPhysics.js';
 import {
@@ -124,8 +128,16 @@ test('1. P-01 HE-Flak stats, steady continuous alternating fire (no burst pause)
   }
   assert.ok(p1.barrelHeatL > 0.30 && p1.barrelHeatL < 1.0, `Left barrel must heat gradually over ~1.7s (got ${p1.barrelHeatL})`);
   assert.ok(p1.barrelHeatR > 0.30 && p1.barrelHeatR < 1.0, `Right barrel must heat gradually over ~1.7s (got ${p1.barrelHeatR})`);
-  assert.ok(played.some((s) => s.id === 'weapon_shotgun'), 'Must trigger valid weapon_shotgun audio ID');
-  assert.ok(played.some((s) => s.id === 'weapon_rpg7'), 'Must layer deep weapon_rpg7 bass punch');
+  const fireEvents = played.filter((s) => s.id === 'turret_p01_flak_fire');
+  assert.equal(fireEvents.length, 10, 'Must trigger dedicated turret_p01_flak_fire once per shot');
+  for (let i = 0; i < fireEvents.length; i++) {
+    const ev = fireEvents[i];
+    const expectedPitch = i % 2 === 0 ? 0.95 : 1.05;
+    assert.equal(ev.opts.pitch, expectedPitch, `Shot ${i + 1} must alternate L/R barrel pitch (${expectedPitch})`);
+    assert.equal(ev.opts.pitchJitter, 0.02, 'Fire sound pitchJitter must be 0.02');
+    assert.equal(ev.opts.spatial, false, 'Local P-01 operator fire sound must bypass orbital camera distance attenuation');
+  }
+  assert.ok(!played.some((s) => s.id === 'weapon_shotgun' || s.id === 'weapon_rpg7'), 'Old shotgun/rpg fallback sounds must no longer fire for P-01');
   assert.ok(shakes.some((v) => v >= 4), 'Must trigger weighty screenShake on P-01 fire');
 
   // Continue sustained fire to verify barrels reach high heat over several seconds
@@ -290,6 +302,87 @@ test('4. P-01 fixed barrel (turretRelAngle === 0) aims via planetoid rotation & 
   assert.ok(shots >= 4, `Right stick tilt in all 4 directions must fire continuous P-01 shots (got ${shots})`);
   assert.ok(p1.angle > 0.15, `Left stick must rotate planetoid to aim P-01 (angle=${p1.angle.toFixed(3)})`);
   deactivateOrbitalTurret('done');
+});
+
+test('5. P-01 audio catalog, manifest MP3 files, airburst/hit hooks & orbital panorama spatial bypass', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = path.resolve(__dirname, '..');
+  const audioDir = path.join(rootDir, 'assets', 'audio');
+  const manifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+  const expectedIds = ['turret_p01_flak_fire', 'turret_p01_flak_airburst', 'turret_p01_flak_hit'];
+
+  for (const id of expectedIds) {
+    assert.ok(SOUND_CATALOG[id], `SOUND_CATALOG must define '${id}'`);
+    assert.equal(SOUND_CATALOG[id].bus, 'sfx', `'${id}' must route to sfx bus`);
+    assert.ok(SOUND_CATALOG[id].cooldownMs >= 50, `'${id}' must have safe mobile cooldownMs`);
+    const entry = manifest.files && manifest.files[id];
+    assert.ok(entry && entry.src, `assets/audio/manifest.json must map '${id}'`);
+    const fullPath = path.join(audioDir, entry.src);
+    assert.ok(fs.existsSync(fullPath), `Missing audio file for '${id}': ${fullPath}`);
+    const buf = fs.readFileSync(fullPath);
+    assert.ok(buf.length > 1024, `Audio file for '${id}' looks too small (${buf.length} B)`);
+    const isId3 = buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33;
+    const isSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    assert.ok(isId3 || isSync, `Audio file '${entry.src}' must have valid MP3 header`);
+  }
+
+  // Verify airburst + hit events fire on direct hit, airburst, and barrel hit with spatial: false for local operator
+  const events = [];
+  registerOrbitalEngineHooks({
+    playSound(id, opts) { events.push({ id, opts }); },
+    getActiveBarrels: () => []
+  });
+
+  // 5a. Direct player hit
+  resetArena4();
+  const p1 = getPlanetoidStateById('ODLAMEK');
+  const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
+  const tgt = { name: 'E', team: 'ORANGE', isDead: false, isBot: true, hp: 100, w: 24, h: 70, x: p1.turretX + 520, y: p1.turretY - 35, vx: 0, vy: 0, onGround: true };
+  let p = orbitalProjectiles[0];
+  p.active = true; p.kind = 'TWIN_AUTOCANNON'; p.planetoidId = 'ODLAMEK';
+  p.x = p1.turretX + 530; p.y = p1.turretY; p.prevX = p1.turretX + 486; p.prevY = p1.turretY;
+  p.vx = 44; p.vy = 0; p.gravity = 0; p.damage = 72; p.splashDamage = 46;
+  p.blastRadius = 96; p.airburstRadius = 40; p.airburstArmDist = 260; p.distTraveled = 400;
+  p.life = 120; p.owner = op; p.ownerTeam = 'CYAN'; p.ownerName = 'OP';
+  updateArena4(1 / 60, [op, tgt]);
+  const directBurst = events.find((e) => e.id === 'turret_p01_flak_airburst');
+  const directHit = events.find((e) => e.id === 'turret_p01_flak_hit');
+  assert.ok(directBurst, 'Direct hit detonation must emit turret_p01_flak_airburst');
+  assert.ok(directBurst.opts.cooldownMs >= 75 && directBurst.opts.cooldownMs <= 90, 'Airburst cooldown must be ~75-90 ms');
+  assert.equal(directBurst.opts.spatial, false, 'Local operator airburst must bypass orbital camera distance attenuation');
+  assert.ok(directHit, 'Direct player hit must emit turret_p01_flak_hit');
+  assert.ok(directHit.opts.cooldownMs >= 60 && directHit.opts.cooldownMs <= 80, 'Hit cooldown must be ~60-80 ms');
+  assert.equal(directHit.opts.spatial, false, 'Local operator hit must bypass orbital camera distance attenuation');
+
+  // 5b. Airborne proximity airburst
+  events.length = 0;
+  resetArena4();
+  const airTgt = { name: 'AIR', team: 'ORANGE', isDead: false, isBot: true, hp: 100, w: 24, h: 70, x: p1.turretX + 600, y: p1.turretY - 2, vx: 0, vy: 0, onGround: false };
+  p = orbitalProjectiles[0];
+  p.active = true; p.kind = 'TWIN_AUTOCANNON'; p.planetoidId = 'ODLAMEK';
+  p.x = p1.turretX + 580; p.y = p1.turretY - 28; p.prevX = p1.turretX + 536; p.prevY = p1.turretY - 28;
+  p.vx = 44; p.vy = 0; p.gravity = 0; p.damage = 72; p.splashDamage = 46;
+  p.blastRadius = 96; p.airburstRadius = 40; p.airburstArmDist = 260; p.distTraveled = 400;
+  p.life = 120; p.owner = op; p.ownerTeam = 'CYAN'; p.ownerName = 'OP';
+  updateArena4(1 / 60, [op, airTgt]);
+  assert.ok(events.some((e) => e.id === 'turret_p01_flak_airburst'), 'Airburst must emit turret_p01_flak_airburst');
+  assert.ok(events.some((e) => e.id === 'turret_p01_flak_hit'), 'Airburst shrapnel damaging target must emit turret_p01_flak_hit');
+  assert.ok(!events.some((e) => e.id === 'explosion_grenade'), 'Old explosion_grenade must no longer fire for P-01');
+
+  // 5c. Remote operator uses spatial: true so distant shots attenuate naturally
+  events.length = 0;
+  resetArena4();
+  const remoteOp = { name: 'REMOTE', team: 'ORANGE', isRemote: true, isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
+  const localTgt = { name: 'ME', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.turretX + 520, y: p1.turretY - 35, vx: 0, vy: 0, onGround: true };
+  p = orbitalProjectiles[0];
+  p.active = true; p.kind = 'TWIN_AUTOCANNON'; p.planetoidId = 'ODLAMEK';
+  p.x = p1.turretX + 530; p.y = p1.turretY; p.prevX = p1.turretX + 486; p.prevY = p1.turretY;
+  p.vx = 44; p.vy = 0; p.gravity = 0; p.damage = 72; p.splashDamage = 46;
+  p.blastRadius = 96; p.airburstRadius = 40; p.airburstArmDist = 260; p.distTraveled = 400;
+  p.life = 120; p.owner = remoteOp; p.ownerTeam = 'ORANGE'; p.ownerName = 'REMOTE';
+  updateArena4(1 / 60, [remoteOp, localTgt]);
+  assert.equal(events.find((e) => e.id === 'turret_p01_flak_airburst').opts.spatial, true, 'Remote P-01 airburst must remain spatial');
+  assert.equal(events.find((e) => e.id === 'turret_p01_flak_hit').opts.spatial, true, 'Remote P-01 hit must remain spatial');
 });
 
 console.log(`\nALL P-01 HE-FLAK TESTS PASSED (${passed}/${passed}).`);

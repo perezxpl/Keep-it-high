@@ -216,6 +216,21 @@
       "src": "acid_siren.mp3",
       "volume": 0.88
     },
+    "turret_p01_flak_fire": {
+      "src": "turret_p01_flak_fire.mp3",
+      "volume": 0.96,
+      "pitchJitter": 0.02
+    },
+    "turret_p01_flak_airburst": {
+      "src": "turret_p01_flak_airburst.mp3",
+      "volume": 0.94,
+      "pitchJitter": 0.03
+    },
+    "turret_p01_flak_hit": {
+      "src": "turret_p01_flak_hit.mp3",
+      "volume": 0.92,
+      "pitchJitter": 0.04
+    },
     "ui_click": [
       "ui_click_1.mp3",
       "ui_click_2.mp3"

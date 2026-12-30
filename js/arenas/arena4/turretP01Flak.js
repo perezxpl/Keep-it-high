@@ -21,6 +21,12 @@ export const P01_IGNORE_OWN_DIST = 180;
 export const P01_SHAKE_FIRE = 4.2;
 export const P01_SHAKE_BLAST = 6.5;
 
+function isLocalP01Operator(owner) {
+  if (!owner || owner.isRemote || owner.isBot) return false;
+  if (typeof window !== 'undefined' && window.player) return owner === window.player;
+  return true;
+}
+
 export function detonateP01Flak(proj, hitX, hitY, combatants, directTarget, isAirburst, nx, ny, directBarrel, deps) {
   const hooks = deps.getHooks();
   const radius = proj.blastRadius || 96;
@@ -33,7 +39,9 @@ export function detonateP01Flak(proj, hitX, hitY, combatants, directTarget, isAi
   deps.applyExplosionImpulseToAsteroids(hitX, hitY, radius, { sourceWeapon: 'ORBITAL_AUTOCANNON' });
   deps.damageBarrelsInRadius(hitX, hitY, radius, splashDmg, proj.damage || 72, proj.owner, directBarrel);
 
+  let hitTargetOrBarrel = Boolean(directBarrel);
   if (directTarget && deps.isHostile(directTarget, proj.owner, proj.ownerTeam)) {
+    hitTargetOrBarrel = true;
     deps.applyDamage(
       directTarget,
       proj.damage,
@@ -56,6 +64,7 @@ export function detonateP01Flak(proj, hitX, hitY, combatants, directTarget, isAi
       const cy = tgt.y + (tgt.h || 70) * 0.5;
       const d = Math.hypot(cx - hitX, cy - hitY);
       if (d <= radius) {
+        hitTargetOrBarrel = true;
         const edgeRatio = 1 - (d / Math.max(1, radius));
         const factor = 0.30 + 0.70 * edgeRatio;
         const px = d > 1 ? ((cx - hitX) / d) : dirX;
@@ -75,15 +84,45 @@ export function detonateP01Flak(proj, hitX, hitY, combatants, directTarget, isAi
     }
   }
 
+  if (!hitTargetOrBarrel && hooks && typeof hooks.getActiveBarrels === 'function') {
+    const barrels = hooks.getActiveBarrels();
+    if (Array.isArray(barrels)) {
+      for (let i = 0; i < barrels.length; i++) {
+        const b = barrels[i];
+        if (!b || b.isDead) continue;
+        const bx = b.x + (b.w || 26) * 0.5;
+        const by = b.y + (b.h || 38) * 0.5;
+        if (Math.hypot(bx - hitX, by - hitY) <= radius) {
+          hitTargetOrBarrel = true;
+          break;
+        }
+      }
+    }
+  }
+
   if (hooks) {
     if (typeof hooks.playSound === 'function') {
-      hooks.playSound('explosion_grenade', {
+      const localOp = isLocalP01Operator(proj.owner);
+      hooks.playSound('turret_p01_flak_airburst', {
         x: hitX,
         y: hitY,
-        pitch: isAirburst ? 1.24 : 1.08,
-        gainScale: isAirburst ? 0.65 : 0.78,
-        cooldownMs: 55
+        pitch: isAirburst ? 1.06 : 0.96,
+        pitchJitter: 0.03,
+        gainScale: localOp ? (isAirburst ? 0.88 : 0.95) : (isAirburst ? 0.72 : 0.82),
+        cooldownMs: 80,
+        spatial: !localOp
       });
+      if (hitTargetOrBarrel) {
+        hooks.playSound('turret_p01_flak_hit', {
+          x: hitX,
+          y: hitY,
+          pitch: directTarget ? 1.04 : (directBarrel ? 0.92 : 1.0),
+          pitchJitter: 0.04,
+          gainScale: localOp ? (directTarget ? 1.0 : 0.92) : 0.80,
+          cooldownMs: 65,
+          spatial: !localOp
+        });
+      }
     }
     if (typeof hooks.screenShake === 'function') {
       hooks.screenShake(deps.getScaledShake(P01_SHAKE_BLAST, hitX, hitY, 2.0));
@@ -185,8 +224,16 @@ export function fireP01FlakShot(ps, cosA, sinA, muzzleLen, fromNetwork, deps) {
   if (hooks) {
     if (typeof hooks.screenShake === 'function') hooks.screenShake(P01_SHAKE_FIRE);
     if (typeof hooks.playSound === 'function') {
-      hooks.playSound('weapon_shotgun', { x: mx, y: my, pitch: 0.64, gainScale: 1.08, cooldownMs: 40 });
-      hooks.playSound('weapon_rpg7', { x: mx, y: my, pitch: 0.80, gainScale: 0.52, cooldownMs: 70 });
+      const localOp = !fromNetwork && isLocalP01Operator(ctrl.owner);
+      hooks.playSound('turret_p01_flak_fire', {
+        x: mx,
+        y: my,
+        pitch: firedIdx === 0 ? 0.95 : 1.05,
+        pitchJitter: 0.02,
+        gainScale: localOp ? 1.0 : 0.88,
+        cooldownMs: 55,
+        spatial: !localOp
+      });
     }
     if (typeof hooks.addLight === 'function') {
       hooks.addLight({ x: mx, y: my, radius: 220, color: '#fb923c', intensity: 0.85, duration: 0.09, expand: false });
