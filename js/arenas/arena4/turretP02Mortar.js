@@ -196,7 +196,7 @@ export function fireP02MortarShot(ps, cosA, sinA, muzzleLen, fromNetwork, deps) 
   p.clusterCount = tDef.clusterCount || 0;
   p.clusterDamage = tDef.clusterDamage || 0;
   p.clusterRadius = tDef.clusterRadius || 0;
-  p.life = 280;
+  p.life = 360; // 6.0 s przy 60 FPS - pelny zasieg luku mozdzierzowego bez przedwczesnego wygasania
   p.color = tDef.color;
   p.owner = ctrl.owner;
   p.ownerTeam = ctrl.ownerTeam;

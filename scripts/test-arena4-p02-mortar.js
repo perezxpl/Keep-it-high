@@ -8,6 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { resetArena4, updateArena4 } from '../js/arenas/arena4/state.js';
+import { ARENA_4_CTF_BASES, ARENA_4_PLATFORMS } from '../js/arenas/arena4/layout.js';
 import { getPlanetoidStateById, planetoidStates } from '../js/arenas/arena4/planetoidPhysics.js';
 import {
   orbitalControlState,
@@ -154,8 +155,8 @@ test('2. P-02 direct hit (130 DMG), seismic splash (92 DMG / 210 px), strong kno
   // Place shell directly in open space (ignoring gravity drift with vy=0) for exact damage verification
   const p = orbitalProjectiles[0];
   p.active = true; p.kind = 'NAPALM_MORTAR'; p.planetoidId = 'KOPALNIA';
-  p.x = directEnf.x - 20; p.y = directEnf.y + 35; p.prevX = p.x - 21.5; p.prevY = p.y;
-  p.vx = 21.5; p.vy = 0; p.gravity = 0; p.distTraveled = 260;
+  p.x = directEnf.x - 20; p.y = directEnf.y + 35; p.prevX = p.x - 34; p.prevY = p.y;
+  p.vx = 34; p.vy = 0; p.gravity = 0; p.distTraveled = 260;
   p.damage = 130; p.splashDamage = 92; p.blastRadius = 210;
   p.knockbackDirectX = 16.5; p.knockbackDirectY = 9.0; p.knockbackDirectLift = 5.5;
   p.knockbackSplashX = 13.5; p.knockbackSplashY = 7.5; p.knockbackSplashLift = 4.8;
@@ -183,8 +184,8 @@ test('2. P-02 direct hit (130 DMG), seismic splash (92 DMG / 210 px), strong kno
   // Verify Aero/Striker 100 HP instant kill
   const aero = { name: 'AERO', team: 'ORANGE', isDead: false, isBot: true, hp: 100, w: 24, h: 70, x: 3500, y: 2000, vx: 0, vy: 0, onGround: true };
   p.active = true; p.kind = 'NAPALM_MORTAR'; p.planetoidId = 'KOPALNIA';
-  p.x = aero.x - 10; p.y = aero.y + 35; p.prevX = p.x - 21.5; p.prevY = p.y;
-  p.vx = 21.5; p.vy = 0; p.gravity = 0; p.distTraveled = 400; p.damage = 130; p.life = 200;
+  p.x = aero.x - 10; p.y = aero.y + 35; p.prevX = p.x - 34; p.prevY = p.y;
+  p.vx = 34; p.vy = 0; p.gravity = 0; p.distTraveled = 400; p.damage = 130; p.life = 360;
   updateArena4(1 / 60, [op, aero]);
   assert.equal(aero.isDead, true, '130 DMG direct hit must instantly eliminate 100 HP Aero/Striker');
 
@@ -219,8 +220,8 @@ test('3. Cluster sub-bomblets fly, detonate (34 DMG / 68 px), detonate barrels, 
   // Main shell hits barrelMain
   const p = orbitalProjectiles[0];
   p.active = true; p.kind = 'NAPALM_MORTAR'; p.planetoidId = 'KOPALNIA';
-  p.x = barrelMain.x - 10; p.y = barrelMain.y + 18; p.prevX = p.x - 21.5; p.prevY = p.y;
-  p.vx = 21.5; p.vy = 0; p.gravity = 0; p.distTraveled = 500;
+  p.x = barrelMain.x - 10; p.y = barrelMain.y + 18; p.prevX = p.x - 34; p.prevY = p.y;
+  p.vx = 34; p.vy = 0; p.gravity = 0; p.distTraveled = 500;
   p.damage = 130; p.splashDamage = 92; p.blastRadius = 210;
   p.clusterCount = 5; p.clusterDamage = 34; p.clusterRadius = 68;
   p.life = 200; p.owner = op; p.ownerTeam = 'CYAN'; p.ownerName = 'OP';
@@ -286,7 +287,7 @@ test('4. No aiming cones/laser guides & spyCtx audit (0 NaN, 0 shadowBlur, 0 gra
   p2.muzzleFlashMax = 0.16;
   p2.mortarSmokeTimer = 0.45;
   const p = orbitalProjectiles[0];
-  p.active = true; p.kind = 'NAPALM_MORTAR'; p.x = 3400; p.y = 2600; p.vx = 21.5; p.vy = -3.0;
+  p.active = true; p.kind = 'NAPALM_MORTAR'; p.x = 3400; p.y = 2600; p.vx = 34; p.vy = -3.0;
   orbitalMortarBomblets[0].active = true; orbitalMortarBomblets[0].x = 3520; orbitalMortarBomblets[0].y = 2540;
   orbitalMortarBlasts[0].active = true; orbitalMortarBlasts[0].x = 3500; orbitalMortarBlasts[0].y = 2560; orbitalMortarBlasts[0].life = 0.56; orbitalMortarBlasts[0].maxLife = 0.62; orbitalMortarBlasts[0].radius = 210; orbitalMortarBlasts[0].isSub = false;
   orbitalMortarBlasts[1].active = true; orbitalMortarBlasts[1].x = 3580; orbitalMortarBlasts[1].y = 2580; orbitalMortarBlasts[1].life = 0.28; orbitalMortarBlasts[1].maxLife = 0.34; orbitalMortarBlasts[1].radius = 68; orbitalMortarBlasts[1].isSub = true;
@@ -305,6 +306,113 @@ test('4. No aiming cones/laser guides & spyCtx audit (0 NaN, 0 shadowBlur, 0 gra
   assert.equal(s.gradientCalls, 0, `Gradients forbidden in draw() (got ${s.gradientCalls})`);
   assert.equal(s.filterUsed, false, 'ctx.filter forbidden in draw()');
   assert.ok(s.drawCalls >= 40, `Expected rich P-02 seismic VFX draw calls (got ${s.drawCalls})`);
+});
+
+test('5. P-02 ballistic range reaches all of P-03 (west, center/CTF, east + margin) with visible mortar arc and zero self-hits', () => {
+  resetArena4();
+  const p2 = getPlanetoidStateById('KOPALNIA');
+  const t = p2.def.turret;
+  assert.equal(t.projectileSpeed, 34);
+  assert.equal(t.gravity, 0.14);
+  assert.equal(t.maxArcDeg, 28);
+
+  const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p2.terminalX - 12, y: p2.terminalY - 70 };
+  assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'KOPALNIA' }), true);
+
+  // Compute real P-03 polygon bounds directly from ARENA_4_PLATFORMS
+  let p3MinX = Infinity, p3MaxX = -Infinity, p3EastY = 0;
+  for (const pl of ARENA_4_PLATFORMS) {
+    if (pl.planetoidId !== 'BASTION' || !pl.isClosedPolygon) continue;
+    for (const v of pl.polygon) {
+      if (v.x < p3MinX) p3MinX = v.x;
+      if (v.x > p3MaxX) { p3MaxX = v.x; p3EastY = v.y; }
+    }
+  }
+  const p3Center = getPlanetoidStateById('BASTION');
+
+  // Verify fired projectile inherits updated life (360 frames = 6.0 s) and ballistics via real turretP02Mortar path
+  const maxElevRad = -t.maxArcDeg * Math.PI / 180;
+  p2.turretRelAngle = maxElevRad;
+  p2.turretWorldAngle = t.baseAngle + p2.angle + p2.turretRelAngle;
+  const aimFarX = p2.turretX + Math.cos(maxElevRad) * 2000;
+  const aimFarY = p2.turretY + Math.sin(maxElevRad) * 2000;
+  let fired = null;
+  for (let f = 0; f < 40; f++) {
+    feedOrbitalInput(0, 'WORLD', aimFarX, aimFarY, true);
+    updateArena4(1 / 60, [op]);
+    fired = orbitalProjectiles.find((pr) => pr.active && pr.kind === 'NAPALM_MORTAR');
+    if (fired) break;
+  }
+  assert.ok(fired, 'P-02 must fire real NAPALM_MORTAR projectile');
+  assert.ok(fired.life >= 355 && fired.life <= 360, `Expected new mortar life=360 (got ${fired.life})`);
+  assert.equal(fired.gravity, 0.14);
+  const muzzleLen = t.muzzleOffset.x;
+
+  // Real-world collision sweep across -28..+28 deg (step 2 deg) using updateArena4 / ARENA_4_PLATFORMS
+  const p2Hits = [];
+  const p3Hits = [];
+  for (let deg = -t.maxArcDeg; deg <= t.maxArcDeg; deg += 2) {
+    resetArena4();
+    const rad = deg * Math.PI / 180;
+    const ca = Math.cos(rad), sa = Math.sin(rad);
+    const sh = orbitalProjectiles[0];
+    sh.active = true; sh.kind = 'NAPALM_MORTAR'; sh.planetoidId = 'KOPALNIA';
+    sh.x = p2.turretX + ca * muzzleLen; sh.y = p2.turretY + sa * muzzleLen;
+    sh.prevX = sh.x; sh.prevY = sh.y;
+    sh.vx = ca * t.projectileSpeed; sh.vy = sa * t.projectileSpeed;
+    sh.gravity = t.gravity; sh.distTraveled = 0; sh.life = 360;
+    sh.damage = t.damage; sh.splashDamage = t.splashDamage; sh.blastRadius = t.blastRadius;
+    sh.clusterCount = t.clusterCount; sh.clusterDamage = t.clusterDamage; sh.clusterRadius = t.clusterRadius;
+    sh.owner = op; sh.ownerTeam = 'CYAN'; sh.ownerName = 'OP';
+
+    let hitPoint = null;
+    for (let f = 1; f <= 360; f++) {
+      updateArena4(1 / 60, [op]);
+      if (!sh.active) { hitPoint = { deg, x: sh.x, y: sh.y, f, t: f / 60 }; break; }
+    }
+    if (hitPoint) {
+      if (hitPoint.x <= 3150) p2Hits.push(hitPoint);
+      if (hitPoint.x >= p3MinX - 5 && hitPoint.x <= p3MaxX + 5 && hitPoint.y >= 1390 && hitPoint.y <= 2790) {
+        p3Hits.push(hitPoint);
+      }
+    }
+  }
+  assert.equal(p2Hits.length, 0, `P-02 must never self-detonate on own casemate (got ${JSON.stringify(p2Hits)})`);
+  assert.ok(p3Hits.length >= 10, `Expected >=10 elevation angles to strike P-03 BASTION directly (got ${p3Hits.length})`);
+  assert.ok(p3Hits.some((h) => h.x < 4300), 'Must hit western side of P-03');
+  assert.ok(p3Hits.some((h) => h.x >= 4450), 'Must reach deeper south/central body of P-03');
+
+  // Unobstructed ballistic envelope test at -28 deg using exact updateOrbitalProjectiles step math
+  const r = -t.maxArcDeg * Math.PI / 180;
+  const mx = p2.turretX + Math.cos(r) * muzzleLen;
+  const my = p2.turretY + Math.sin(r) * muzzleLen;
+  const eastMarginX = mx + (p3MaxX - mx) * 1.18;
+  let sx = mx, sy = my, vx = Math.cos(r) * t.projectileSpeed, vy = Math.sin(r) * t.projectileSpeed;
+  let apexY = sy;
+  let atWest = null, atCenter = null, atCtf = null, atEast = null, atMargin = null, flatRange = 0;
+  for (let f = 1; f <= 360; f++) {
+    vy += t.gravity; sx += vx; sy += vy;
+    if (sy < apexY) apexY = sy;
+    assert.ok(sy > -260, `Arc must stay below top despawn ceiling y=-260 (got ${sy})`);
+    if (!atWest && sx >= p3MinX) atWest = { x: sx, y: sy, t: f / 60 };
+    if (!atCenter && sx >= p3Center.cx) atCenter = { x: sx, y: sy, t: f / 60 };
+    if (!atCtf && sx >= ARENA_4_CTF_BASES.red.x) atCtf = { x: sx, y: sy, t: f / 60 };
+    if (!atEast && sx >= p3MaxX) atEast = { x: sx, y: sy, t: f / 60 };
+    if (!atMargin && sx >= eastMarginX) atMargin = { x: sx, y: sy, t: f / 60 };
+    if (!flatRange && vy > 0 && sy >= my) flatRange = sx - mx;
+  }
+  assert.ok(atWest && atWest.y <= 2497, `West edge must be reachable (got ${JSON.stringify(atWest)})`);
+  assert.ok(atCenter && atCenter.y <= 2200, `Center band must be reachable (got ${JSON.stringify(atCenter)})`);
+  assert.ok(atCtf && atCtf.y <= ARENA_4_CTF_BASES.red.y, `CTF Red zone must be reachable (got ${JSON.stringify(atCtf)})`);
+  assert.ok(atEast && atEast.y <= p3EastY, `East edge (${p3MaxX}, ${p3EastY}) must be reachable (got ${JSON.stringify(atEast)})`);
+  assert.ok(atEast.t >= 1.3 && atEast.t <= 2.3, `Flight time to P-03 east edge must be 1.3-2.3s (got ${atEast.t.toFixed(2)}s)`);
+  assert.ok(atMargin && atMargin.y <= p3EastY, `+18% range margin past P-03 east edge must clear y=${p3EastY} (got ${JSON.stringify(atMargin)})`);
+  const tangEastY = my + (p3MaxX - mx) * Math.tan(r);
+  const dropAtEast = atEast.y - tangEastY;
+  assert.ok(dropAtEast >= 400, `Must preserve clear heavy mortar parabola (dropAtEast=${dropAtEast.toFixed(1)} px)`);
+  assert.ok(flatRange >= 6000 && apexY >= 1500 && apexY <= 2100, `Unexpected mortar flatRange=${flatRange.toFixed(0)} apexY=${apexY.toFixed(0)}`);
+
+  deactivateOrbitalTurret('done');
 });
 
 console.log(`\nALL P-02 HEAVY SIEGE MORTAR TESTS PASSED (${passed}/${passed}).`);
