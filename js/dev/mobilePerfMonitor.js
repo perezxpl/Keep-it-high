@@ -17,81 +17,66 @@ import { zombieState } from '../zombie/state.js';
 
 const RING_BUFFER_SIZE = 120;
 const MAX_RECORDED_SPIKES = 20;
+const HISTOGRAM_BUCKETS = 256; // 0..254 ms (1 ms) + kubelek 255 dla >= 255 ms
+const MAX_LOAF_ENTRIES = 10;
+const MAX_LOAF_SCRIPTS = 2;
+const SPIKE_THRESHOLD_MS = 26.0;
+const GC_DROP_THRESHOLD_MB = 1.5;
+const BYTES_PER_MB = 1048576;
+
+function createEmptyTimings() {
+  return {
+    updateMs: 0, upd_aiMs: 0, upd_physMs: 0, upd_ragMs: 0, upd_projMs: 0, upd_otherMs: 0,
+    bgMs: 0, fgMs: 0, playersMs: 0, fxMs: 0, hudMs: 0
+  };
+}
 
 export const perfState = {
   enabled: false,
-  frameCount: 0,
-  lastFrameTime: 0,
-  lastFrameWallStart: 0,
-  lastDrawEndTime: 0,
-  roundStartTime: 0,
-  lastGameState: '',
+  frameCount: 0, lastFrameTime: 0, lastFrameWallStart: 0, lastDrawEndTime: 0,
+  roundStartTime: 0, lastGameState: '', pendingRoundReset: false, hasMeasuredDelta: false,
 
-  // Bufor pierścieniowy czasów klatek do kalkulacji FPS i 1% Low
+  // Bufor pierścieniowy czasów klatek (okno kroczące, zero alokacji)
   frameDeltas: new Float32Array(RING_BUFFER_SIZE),
-  deltaIndex: 0,
-  deltaCount: 0,
+  deltaSortScratch: new Float32Array(RING_BUFFER_SIZE),
+  deltaIndex: 0, deltaCount: 0,
 
-  // Bieżące statystyki klatki
-  currentFps: 60,
-  onePercentLowFps: 60,
-  currentFrameDelta: 16.6,
-  currentGpuGapMs: 0,
-  currentGapMs: 0,
-  currentRafDelayMs: 0,
-  currentUnmeasuredLoopMs: 0,
-  currentExecTotalMs: 0,
+  // Prealokowany histogram czasów klatek sesji (1 KB, zero alokacji)
+  frameHistogram: new Uint32Array(HISTOGRAM_BUCKETS),
+  histogramTotalFrames: 0,
 
-  // Uśrednione wartości do wyświetlania w mini-HUD
-  smoothedFps: 60,
-  smoothedExecMs: 4.0,
-  smoothedGpuWaitMs: 0,
+  // Bezstratne liczniki zacięć (BEZ throttle 500 ms)
+  totalSpikesAll: 0, spikes26to50: 0, spikes50to100: 0, spikes100to150: 0, spikesOver150: 0,
+  maxDeltaMs: 0, totalSpikeTimeMs: 0, lastAnySpikeTimeMs: 0,
+  spikeIntervalSumMs: 0, spikeIntervalCount: 0, avgSpikeIntervalSec: 0,
+
+  // Prawdziwe sesyjne percentyle z histogramu
+  sessionP95Ms: 0, sessionP95Fps: 0, sessionP99Ms: 0, sessionP99Fps: 0, sessionP999Ms: 0, sessionP999Fps: 0,
+
+  // Bieżące i uśrednione statystyki klatki
+  currentFps: 60, onePercentLowFps: 60, currentFrameDelta: 16.6,
+  currentGpuGapMs: 0, currentGapMs: 0, currentRafDelayMs: 0, currentUnmeasuredLoopMs: 0, currentExecTotalMs: 0,
+  smoothedFps: 60, smoothedExecMs: 4.0, smoothedGpuWaitMs: 0,
   slowestPhasesText: 'FG 0.0ms | PLAYERS 0.0ms',
 
+  // Observer Long Animation Frame (LoAF — Chrome Android 123+)
+  loafSupported: false, loafObserver: null,
+  loafCount: 0, loafTotalDurationMs: 0, loafTotalBlockingMs: 0, loafTotalStyleLayoutMs: 0,
+  loafEntries: [],
+
+  // Lekka detekcja GC i tempa alokacji (performance.memory na Chrome)
+  memorySupported: false,
+  heapCurrentMB: 0, heapPeakMB: 0, heapPrevMB: 0, heapAllocSumMB: 0,
+  heapFirstSampleTimeMs: 0, heapLastSampleTimeMs: 0,
+  gcCount: 0, gcTotalFreedMB: 0, lastGcFrame: -999, lastGcFreedMB: 0,
+
   // Sekcje i ich pomiary w bieżącej klatce
-  sectionStarts: {
-    update: 0,
-    bg: 0,
-    fg: 0,
-    players: 0,
-    fx: 0,
-    hud: 0
-  },
-  currentTimings: {
-    updateMs: 0,
-    upd_aiMs: 0,
-    upd_physMs: 0,
-    upd_ragMs: 0,
-    upd_projMs: 0,
-    upd_otherMs: 0,
-    bgMs: 0,
-    fgMs: 0,
-    playersMs: 0,
-    fxMs: 0,
-    hudMs: 0
-  },
-  lastTimings: {
-    updateMs: 0,
-    upd_aiMs: 0,
-    upd_physMs: 0,
-    upd_ragMs: 0,
-    upd_projMs: 0,
-    upd_otherMs: 0,
-    bgMs: 0,
-    fgMs: 0,
-    playersMs: 0,
-    fxMs: 0,
-    hudMs: 0
-  },
+  sectionStarts: { update: 0, bg: 0, fg: 0, players: 0, fx: 0, hud: 0 },
+  currentTimings: createEmptyTimings(),
+  lastTimings: createEmptyTimings(),
 
-  // Czarna skrzynka zacięć (Lag Spike Recorder)
-  spikes: [],
-  lastSpikeTimeMs: 0,
-  lastRecentSpike: null,
-  lastSnapshot: null,
-
-  // Referencje DOM
-  copyBtnEl: null
+  // Czarna skrzynka zacięć (TOP 20 z throttle 500 ms) + DOM
+  spikes: [], lastSpikeTimeMs: 0, lastRecentSpike: null, lastSnapshot: null, copyBtnEl: null
 };
 
 /**
@@ -124,12 +109,54 @@ export function togglePerfMonitor() {
 }
 
 /**
- * Resetuje czas startu rundy przy rozpoczęciu nowego meczu
+ * Czyści wszystkie liczniki sesyjne, histogram, zacięcia, LoAF i statystyki GC
+ * (bez rozłączania observera LoAF ani zmiany flagi enabled)
+ */
+export function reset() {
+  perfState.frameCount = perfState.lastFrameTime = perfState.lastFrameWallStart = perfState.lastDrawEndTime = 0;
+  perfState.roundStartTime = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : 0;
+  perfState.pendingRoundReset = perfState.hasMeasuredDelta = false;
+
+  perfState.frameDeltas.fill(0);
+  perfState.deltaSortScratch.fill(0);
+  perfState.deltaIndex = perfState.deltaCount = 0;
+  perfState.frameHistogram.fill(0);
+  perfState.histogramTotalFrames = 0;
+
+  perfState.totalSpikesAll = perfState.spikes26to50 = perfState.spikes50to100 = perfState.spikes100to150 = perfState.spikesOver150 = 0;
+  perfState.maxDeltaMs = perfState.totalSpikeTimeMs = perfState.lastAnySpikeTimeMs = 0;
+  perfState.spikeIntervalSumMs = perfState.spikeIntervalCount = perfState.avgSpikeIntervalSec = 0;
+  perfState.sessionP95Ms = perfState.sessionP95Fps = perfState.sessionP99Ms = perfState.sessionP99Fps = perfState.sessionP999Ms = perfState.sessionP999Fps = 0;
+
+  perfState.currentFps = perfState.onePercentLowFps = perfState.smoothedFps = 60;
+  perfState.currentFrameDelta = 16.6;
+  perfState.currentGpuGapMs = perfState.currentGapMs = perfState.currentRafDelayMs = perfState.currentUnmeasuredLoopMs = perfState.currentExecTotalMs = perfState.smoothedGpuWaitMs = 0;
+  perfState.smoothedExecMs = 4.0;
+  perfState.slowestPhasesText = 'FG 0.0ms | PLAYERS 0.0ms';
+
+  perfState.loafCount = perfState.loafTotalDurationMs = perfState.loafTotalBlockingMs = perfState.loafTotalStyleLayoutMs = 0;
+  perfState.loafEntries.length = 0;
+
+  perfState.memorySupported = false;
+  perfState.heapCurrentMB = perfState.heapPeakMB = perfState.heapPrevMB = perfState.heapAllocSumMB = 0;
+  perfState.heapFirstSampleTimeMs = perfState.heapLastSampleTimeMs = perfState.gcCount = perfState.gcTotalFreedMB = perfState.lastGcFreedMB = 0;
+  perfState.lastGcFrame = -999;
+
+  perfState.spikes.length = 0;
+  perfState.lastSpikeTimeMs = 0;
+  perfState.lastRecentSpike = perfState.lastSnapshot = null;
+}
+
+/**
+ * Resetuje czas startu rundy przy rozpoczęciu nowego meczu.
+ * Pełny reset sesji uruchomi się przy najbliższej klatce PLAYING,
+ * aby raport po zakończeniu meczu w lobby pozostał czytelny do startu kolejnej rundy.
  */
 export function notifyRoundStart() {
   perfState.roundStartTime = performance.now();
   perfState.lastSpikeTimeMs = 0;
   perfState.lastRecentSpike = null;
+  perfState.pendingRoundReset = true;
 }
 
 /**
@@ -153,26 +180,212 @@ export function initMobilePerfMonitor() {
     setPerfMonitorEnabled(true);
   }
 
+  initLoafObserver();
   initMobilePerfCopyButton();
 }
 
 /**
- * Rozpoczęcie nowej klatki w pętli gry loop(now)
+ * Bezpieczne wykrycie i podpięcie observera Long Animation Frame (Chrome Android 123+)
+ */
+function isLoafSupported() {
+  try {
+    if (typeof PerformanceObserver === 'undefined') return false;
+    const types = PerformanceObserver.supportedEntryTypes;
+    return Array.isArray(types) && types.includes('long-animation-frame');
+  } catch (_) {
+    return false;
+  }
+}
+
+function shortenScriptUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return 'inline';
+  const clean = rawUrl.split('?')[0].split('#')[0];
+  const slashIdx = clean.lastIndexOf('/');
+  const base = slashIdx >= 0 ? clean.slice(slashIdx + 1) : clean;
+  return base || 'inline';
+}
+
+function shortenInvoker(rawInvoker) {
+  if (!rawInvoker || typeof rawInvoker !== 'string') return '';
+  const clean = rawInvoker.replace(/https?:\/\/[^/\s]+/g, '').trim();
+  return clean.length > 48 ? `${clean.slice(0, 45)}...` : clean;
+}
+
+function handleLoafEntry(entry) {
+  if (!perfState.enabled || !entry) return;
+  const duration = Number(entry.duration) || 0;
+  if (duration < 50) return;
+
+  const startTime = Number(entry.startTime) || 0;
+  const renderStart = Number(entry.renderStart) || 0;
+  const styleAndLayoutStart = Number(entry.styleAndLayoutStart) || 0;
+  const blockingDuration = Math.max(0, Number(entry.blockingDuration) || 0);
+
+  const workMs = renderStart > 0 ? Math.max(0, renderStart - startTime) : duration;
+  const styleAndLayoutMs = styleAndLayoutStart > 0
+    ? Math.max(0, (startTime + duration) - styleAndLayoutStart)
+    : 0;
+  const renderGapMs = (renderStart > 0 && styleAndLayoutStart > 0)
+    ? Math.max(0, styleAndLayoutStart - renderStart)
+    : Math.max(0, duration - workMs - styleAndLayoutMs);
+
+  perfState.loafCount++;
+  perfState.loafTotalDurationMs += duration;
+  perfState.loafTotalBlockingMs += blockingDuration;
+  perfState.loafTotalStyleLayoutMs += styleAndLayoutMs;
+
+  const scripts = [];
+  if (Array.isArray(entry.scripts) && entry.scripts.length > 0) {
+    const sortedScripts = entry.scripts
+      .filter((s) => s && (Number(s.duration) || 0) >= 0)
+      .slice()
+      .sort((a, b) => (Number(b.duration) || 0) - (Number(a.duration) || 0));
+
+    const limit = Math.min(MAX_LOAF_SCRIPTS, sortedScripts.length);
+    for (let i = 0; i < limit; i++) {
+      const s = sortedScripts[i];
+      scripts.push({
+        sourceFile: shortenScriptUrl(s.sourceURL),
+        fn: s.sourceFunctionName || '(anon)',
+        invoker: shortenInvoker(s.invoker),
+        invokerType: s.invokerType || '',
+        duration: Number((Number(s.duration) || 0).toFixed(1)),
+        forcedStyleAndLayoutDuration: Number((Number(s.forcedStyleAndLayoutDuration) || 0).toFixed(1))
+      });
+    }
+  }
+
+  const refNow = startTime > 0 ? startTime : (perfState.lastDrawEndTime || 0);
+  const roundTimeSec = perfState.roundStartTime > 0
+    ? Math.max(0, (refNow - perfState.roundStartTime) / 1000)
+    : 0;
+
+  const record = {
+    roundTimeSec: Number(roundTimeSec.toFixed(1)),
+    duration: Number(duration.toFixed(1)),
+    blockingDuration: Number(blockingDuration.toFixed(1)),
+    workMs: Number(workMs.toFixed(1)),
+    renderGapMs: Number(renderGapMs.toFixed(1)),
+    styleAndLayoutMs: Number(styleAndLayoutMs.toFixed(1)),
+    scripts
+  };
+
+  perfState.loafEntries.push(record);
+  if (perfState.loafEntries.length > MAX_LOAF_ENTRIES) {
+    let minIdx = 0;
+    let minDur = perfState.loafEntries[0].duration;
+    for (let i = 1; i < perfState.loafEntries.length; i++) {
+      if (perfState.loafEntries[i].duration < minDur) {
+        minDur = perfState.loafEntries[i].duration;
+        minIdx = i;
+      }
+    }
+    perfState.loafEntries.splice(minIdx, 1);
+  }
+}
+
+export function initLoafObserver(forceReinit = false) {
+  if (forceReinit && perfState.loafObserver) {
+    try {
+      perfState.loafObserver.disconnect();
+    } catch (_) {}
+    perfState.loafObserver = null;
+  }
+  if (perfState.loafObserver) return perfState.loafSupported;
+
+  const supported = isLoafSupported();
+  perfState.loafSupported = supported;
+  if (!supported) return false;
+
+  try {
+    const obs = new PerformanceObserver((list) => {
+      if (!list || typeof list.getEntries !== 'function') return;
+      const entries = list.getEntries();
+      for (let i = 0; i < entries.length; i++) {
+        handleLoafEntry(entries[i]);
+      }
+    });
+    obs.observe({ type: 'long-animation-frame', buffered: false });
+    perfState.loafObserver = obs;
+    return true;
+  } catch (_) {
+    perfState.loafSupported = false;
+    perfState.loafObserver = null;
+    return false;
+  }
+}
+
+/**
+ * Lekki, bezalokacyjny odczyt sterty JS (Chrome/Android performance.memory)
+ */
+function sampleMemory(now) {
+  let usedMB = -1;
+  try {
+    if (typeof performance !== 'undefined' && performance.memory && typeof performance.memory.usedJSHeapSize === 'number') {
+      const bytes = performance.memory.usedJSHeapSize;
+      if (Number.isFinite(bytes) && bytes >= 0) {
+        usedMB = bytes / BYTES_PER_MB;
+      }
+    }
+  } catch (_) {
+    usedMB = -1;
+  }
+
+  if (usedMB < 0) {
+    perfState.memorySupported = false;
+    return;
+  }
+
+  perfState.memorySupported = true;
+  perfState.heapCurrentMB = usedMB;
+  if (usedMB > perfState.heapPeakMB) {
+    perfState.heapPeakMB = usedMB;
+  }
+  if (perfState.heapFirstSampleTimeMs === 0) {
+    perfState.heapFirstSampleTimeMs = now;
+  }
+  if (perfState.heapPrevMB > 0) {
+    const diff = usedMB - perfState.heapPrevMB;
+    if (diff > 0) {
+      perfState.heapAllocSumMB += diff;
+    } else if (-diff >= GC_DROP_THRESHOLD_MB) {
+      const freed = -diff;
+      perfState.gcCount++;
+      perfState.gcTotalFreedMB += freed;
+      perfState.lastGcFrame = perfState.frameCount;
+      perfState.lastGcFreedMB = freed;
+    }
+  }
+  perfState.heapPrevMB = usedMB;
+  perfState.heapLastSampleTimeMs = now;
+}
+
+/**
+ * Rozpoczęcie nowej klatki w pętli gry loop(now) (ZERO alokacji)
  */
 export function beginFrame(now) {
   if (!perfState.enabled) return;
+
+  if (perfState.pendingRoundReset) {
+    const gs = (typeof window !== 'undefined' && window.GAME_STATE && window.GAME_STATE.current) || '';
+    if (gs === 'PLAYING') {
+      reset();
+    }
+  }
 
   const tNow = (typeof now === 'number' && now > 0) ? now : performance.now();
   const wallNow = performance.now();
   perfState.frameCount++;
   perfState.lastFrameWallStart = wallNow;
   perfState.currentRafDelayMs = Math.max(0, wallNow - tNow);
+  perfState.hasMeasuredDelta = false;
 
   if (perfState.lastFrameTime > 0) {
     const delta = tNow - perfState.lastFrameTime;
     perfState.currentFrameDelta = delta;
 
     if (delta > 0) {
+      perfState.hasMeasuredDelta = true;
       const rawFps = 1000 / delta;
       perfState.currentFps = rawFps;
 
@@ -183,7 +396,7 @@ export function beginFrame(now) {
         perfState.deltaCount++;
       }
 
-      // 1% Low FPS obliczany co 15 klatek, aby nie sortować bufora w każdej klatce
+      // 1% Low FPS (okno) obliczany co 15 klatek bez alokacji
       if (perfState.frameCount % 15 === 0 && perfState.deltaCount >= 10) {
         calculateOnePercentLow();
       }
@@ -204,30 +417,12 @@ export function beginFrame(now) {
   perfState.lastFrameTime = tNow;
 
   // Zerowanie czasów bieżącej klatki
-  perfState.currentTimings.updateMs = 0;
-  perfState.currentTimings.upd_aiMs = 0;
-  perfState.currentTimings.upd_physMs = 0;
-  perfState.currentTimings.upd_ragMs = 0;
-  perfState.currentTimings.upd_projMs = 0;
-  perfState.currentTimings.upd_otherMs = 0;
-  perfState.currentTimings.bgMs = 0;
-  perfState.currentTimings.fgMs = 0;
-  perfState.currentTimings.playersMs = 0;
-  perfState.currentTimings.fxMs = 0;
-  perfState.currentTimings.fx_obstaclesMs = 0;
-  perfState.currentTimings.fx_particlesMs = 0;
-  perfState.currentTimings.fx_decalsMs = 0;
-  perfState.currentTimings.fx_bulletsMs = 0;
-  perfState.currentTimings.fx_projectilesMs = 0;
-  perfState.currentTimings.fx_jetpackMs = 0;
-  perfState.currentTimings.fx_goreMs = 0;
-  perfState.currentTimings.fx_pickupsMs = 0;
-  perfState.currentTimings.fx_zombiesMs = 0;
-  perfState.currentTimings.fx_hazardsMs = 0;
-  perfState.currentTimings.fx_miscMs = 0;
-  perfState.currentTimings.fx_lightingMs = 0;
-  perfState.currentTimings.fx_vignetteMs = 0;
-  perfState.currentTimings.hudMs = 0;
+  const ct = perfState.currentTimings;
+  ct.updateMs = ct.upd_aiMs = ct.upd_physMs = ct.upd_ragMs = ct.upd_projMs = ct.upd_otherMs = 0;
+  ct.bgMs = ct.fgMs = ct.playersMs = ct.fxMs = ct.hudMs = 0;
+  ct.fx_obstaclesMs = ct.fx_particlesMs = ct.fx_decalsMs = ct.fx_bulletsMs = ct.fx_projectilesMs = 0;
+  ct.fx_jetpackMs = ct.fx_goreMs = ct.fx_pickupsMs = ct.fx_zombiesMs = ct.fx_hazardsMs = 0;
+  ct.fx_miscMs = ct.fx_lightingMs = ct.fx_vignetteMs = 0;
 }
 
 /**
@@ -269,7 +464,72 @@ export function recordUpdTimings(aiMs, physMs, ragMs, projMs, otherMs) {
 }
 
 /**
- * Zakończenie klatki po wykonaniu draw()
+ * Bezalokacyjne wyznaczenie 2 najwolniejszych etapów klatki do mini-HUD
+ */
+function updateSlowestPhasesText(t) {
+  let max1 = t.updateMs;
+  let name1 = 'UPDATE';
+  let max2 = -1;
+  let name2 = 'BG';
+
+  if (t.bgMs >= max1) { max2 = max1; name2 = name1; max1 = t.bgMs; name1 = 'BG'; }
+  else if (t.bgMs > max2) { max2 = t.bgMs; name2 = 'BG'; }
+
+  if (t.fgMs >= max1) { max2 = max1; name2 = name1; max1 = t.fgMs; name1 = 'FG'; }
+  else if (t.fgMs > max2) { max2 = t.fgMs; name2 = 'FG'; }
+
+  if (t.playersMs >= max1) { max2 = max1; name2 = name1; max1 = t.playersMs; name1 = 'PLAYERS'; }
+  else if (t.playersMs > max2) { max2 = t.playersMs; name2 = 'PLAYERS'; }
+
+  if (t.fxMs >= max1) { max2 = max1; name2 = name1; max1 = t.fxMs; name1 = 'FX'; }
+  else if (t.fxMs > max2) { max2 = t.fxMs; name2 = 'FX'; }
+
+  if (t.hudMs >= max1) { max2 = max1; name2 = name1; max1 = t.hudMs; name1 = 'HUD'; }
+  else if (t.hudMs > max2) { max2 = t.hudMs; name2 = 'HUD'; }
+
+  perfState.slowestPhasesText = `${name1} ${max1.toFixed(1)}ms | ${name2} ${max2.toFixed(1)}ms`;
+}
+
+/**
+ * Zapisuje klatkę do histogramu oraz bezstratnych liczników zacięć (ZERO alokacji)
+ */
+function recordSessionFrameStats(delta, now) {
+  const bucket = delta >= 255 ? 255 : (delta > 0 ? Math.floor(delta) : 0);
+  perfState.frameHistogram[bucket]++;
+  perfState.histogramTotalFrames++;
+
+  if (delta > perfState.maxDeltaMs) {
+    perfState.maxDeltaMs = delta;
+  }
+
+  if (delta >= SPIKE_THRESHOLD_MS) {
+    perfState.totalSpikesAll++;
+    perfState.totalSpikeTimeMs += delta;
+
+    if (delta < 50) {
+      perfState.spikes26to50++;
+    } else if (delta < 100) {
+      perfState.spikes50to100++;
+    } else if (delta < 150) {
+      perfState.spikes100to150++;
+    } else {
+      perfState.spikesOver150++;
+    }
+
+    if (perfState.lastAnySpikeTimeMs > 0) {
+      const intervalMs = now - perfState.lastAnySpikeTimeMs;
+      if (intervalMs >= 0) {
+        perfState.spikeIntervalSumMs += intervalMs;
+        perfState.spikeIntervalCount++;
+        perfState.avgSpikeIntervalSec = (perfState.spikeIntervalSumMs / perfState.spikeIntervalCount) / 1000;
+      }
+    }
+    perfState.lastAnySpikeTimeMs = now;
+  }
+}
+
+/**
+ * Zakończenie klatki po wykonaniu draw() (ZERO alokacji w normalnych klatkach)
  */
 export function endFrame() {
   if (!perfState.enabled) return;
@@ -285,17 +545,8 @@ export function endFrame() {
   perfState.currentUnmeasuredLoopMs = Math.max(0, loopWallMs - execTotal);
   perfState.smoothedExecMs = perfState.smoothedExecMs * 0.85 + execTotal * 0.15;
 
-  // Wyznaczenie 2 najwolniejszych etapów dla mini-HUD
-  const phases = [
-    { name: 'UPDATE', ms: t.updateMs },
-    { name: 'BG', ms: t.bgMs },
-    { name: 'FG', ms: t.fgMs },
-    { name: 'PLAYERS', ms: t.playersMs },
-    { name: 'FX', ms: t.fxMs },
-    { name: 'HUD', ms: t.hudMs }
-  ];
-  phases.sort((a, b) => b.ms - a.ms);
-  perfState.slowestPhasesText = `${phases[0].name} ${phases[0].ms.toFixed(1)}ms | ${phases[1].name} ${phases[1].ms.toFixed(1)}ms`;
+  // Bezalokacyjne wyznaczenie 2 najwolniejszych etapów dla mini-HUD
+  updateSlowestPhasesText(t);
 
   // Monitorowanie zmiany stanu rundy
   const currentGameState = (typeof window !== 'undefined' && window.GAME_STATE && window.GAME_STATE.current) || '';
@@ -304,10 +555,25 @@ export function endFrame() {
   }
   perfState.lastGameState = currentGameState;
 
-  // Detekcja zacięcia (Lag Spike Recorder)
-  // Próg: delta > 26ms (< ~38.4 FPS), tryb PLAYING, min. 2s po starcie rundy
   const roundElapsedMs = (perfState.roundStartTime > 0) ? (now - perfState.roundStartTime) : 0;
-  if (currentGameState === 'PLAYING' && roundElapsedMs >= 2000 && perfState.currentFrameDelta >= 26.0) {
+  const inActiveMeasure = (currentGameState === 'PLAYING' && roundElapsedMs >= 2000);
+  const isSpikeFrame = (inActiveMeasure && perfState.hasMeasuredDelta && perfState.currentFrameDelta >= SPIKE_THRESHOLD_MS);
+
+  // Próbkowanie pamięci JS (Chrome): na starcie rundy, co 15 klatek oraz przy każdej ścince >= 26 ms
+  if (perfState.frameCount === 1 || perfState.frameCount % 15 === 0 || isSpikeFrame) {
+    sampleMemory(now);
+  }
+
+  // Bezstratny histogram i liczniki zacięć (PRZED jakimkolwiek throttle 500 ms)
+  if (inActiveMeasure && perfState.hasMeasuredDelta) {
+    recordSessionFrameStats(perfState.currentFrameDelta, now);
+    if (perfState.frameCount % 60 === 0) {
+      updateSessionPercentiles();
+    }
+  }
+
+  // Detekcja zacięcia (Lag Spike Recorder — TOP 20 z throttle 500 ms)
+  if (isSpikeFrame) {
     recordLagSpike(now);
   }
 
@@ -473,12 +739,18 @@ function recordLagSpike(now) {
   const isWithinWindow = timeSinceLastSpike < 500 && perfState.lastRecentSpike !== null;
 
   const spikeEntry = createSnapshotEntry(now, timingSource);
+  const gcLikely = perfState.memorySupported && (perfState.frameCount - perfState.lastGcFrame <= 1) && perfState.lastGcFreedMB >= GC_DROP_THRESHOLD_MB;
+  spikeEntry.gcLikely = gcLikely;
+  spikeEntry.gcFreedMB = gcLikely ? Number(perfState.lastGcFreedMB.toFixed(1)) : 0;
   perfState.lastSnapshot = spikeEntry;
 
   if (isWithinWindow && perfState.lastRecentSpike) {
     // Nadpisz jeśli obecne zacięcie było dłuższe
     if (spikeEntry.frameDeltaMs > perfState.lastRecentSpike.frameDeltaMs) {
       Object.assign(perfState.lastRecentSpike, spikeEntry);
+    } else if (spikeEntry.gcLikely && !perfState.lastRecentSpike.gcLikely) {
+      perfState.lastRecentSpike.gcLikely = true;
+      perfState.lastRecentSpike.gcFreedMB = spikeEntry.gcFreedMB;
     }
   } else {
     perfState.spikes.push(spikeEntry);
@@ -503,14 +775,61 @@ function recordLagSpike(now) {
 }
 
 /**
- * Oblicza 1% Low FPS na podstawie 99. percentyla czasu trwania klatki
+ * Wyznacza percentyl czasu klatki z prealokowanego histogramu (zero alokacji)
+ */
+function getPercentileMsFromHistogram(percentile) {
+  const total = perfState.histogramTotalFrames;
+  if (total <= 0) return 0;
+  const target = Math.max(1, Math.ceil(total * percentile));
+  const hist = perfState.frameHistogram;
+  let cum = 0;
+  for (let i = 0; i < HISTOGRAM_BUCKETS; i++) {
+    cum += hist[i];
+    if (cum >= target) {
+      if (i === HISTOGRAM_BUCKETS - 1) {
+        return Math.max(255, Math.round(perfState.maxDeltaMs));
+      }
+      return i;
+    }
+  }
+  return Math.round(perfState.maxDeltaMs);
+}
+
+function updateSessionPercentiles() {
+  if (perfState.histogramTotalFrames <= 0) {
+    perfState.sessionP95Ms = 0;
+    perfState.sessionP95Fps = 0;
+    perfState.sessionP99Ms = 0;
+    perfState.sessionP99Fps = 0;
+    perfState.sessionP999Ms = 0;
+    perfState.sessionP999Fps = 0;
+    return;
+  }
+  const p95 = getPercentileMsFromHistogram(0.95);
+  const p99 = getPercentileMsFromHistogram(0.99);
+  const p999 = getPercentileMsFromHistogram(0.999);
+  perfState.sessionP95Ms = p95;
+  perfState.sessionP95Fps = p95 > 0 ? Number((1000 / p95).toFixed(1)) : 0;
+  perfState.sessionP99Ms = p99;
+  perfState.sessionP99Fps = p99 > 0 ? Number((1000 / p99).toFixed(1)) : 0;
+  perfState.sessionP999Ms = p999;
+  perfState.sessionP999Fps = p999 > 0 ? Number((1000 / p999).toFixed(1)) : 0;
+}
+
+/**
+ * Oblicza bieżący 1% Low FPS (okno kroczące 120 klatek) na prealokowanym buforze (zero alokacji)
  */
 function calculateOnePercentLow() {
-  if (perfState.deltaCount < 5) return;
-  const samples = Array.from(perfState.frameDeltas.subarray(0, perfState.deltaCount));
-  samples.sort((a, b) => a - b);
-  const p99Index = Math.min(samples.length - 1, Math.floor(samples.length * 0.99));
-  const p99Delta = samples[p99Index];
+  const n = perfState.deltaCount;
+  if (n < 5) return;
+  const scratch = perfState.deltaSortScratch;
+  for (let i = 0; i < n; i++) {
+    scratch[i] = perfState.frameDeltas[i];
+  }
+  const view = scratch.subarray(0, n);
+  view.sort();
+  const p99Index = Math.min(n - 1, Math.floor(n * 0.99));
+  const p99Delta = view[p99Index];
   if (p99Delta > 0) {
     perfState.onePercentLowFps = Math.round(1000 / p99Delta);
   }
@@ -566,10 +885,10 @@ export function drawMobilePerfHUD(ctx) {
   ctx.fillStyle = '#cbd5e1';
   ctx.fillText(`NAJWOLNIEJSZE: ${perfState.slowestPhasesText}`, hudX + 8, hudY + 20);
 
-  // Linia 3: Licznik zarejestrowanych zacięć
-  const spikeCount = perfState.spikes.length;
+  // Linia 3: Bezstratny licznik zacięć + zapisane TOP zrzuty
+  const spikeCount = perfState.totalSpikesAll;
   ctx.fillStyle = (spikeCount === 0) ? '#4ade80' : ((spikeCount < 5) ? '#fbbf24' : '#f87171');
-  ctx.fillText(`ZACIĘCIA (<38 FPS): ${spikeCount}`, hudX + 8, hudY + 34);
+  ctx.fillText(`ZACIĘCIA (>=26ms): ${spikeCount} (TOP ${perfState.spikes.length}/${MAX_RECORDED_SPIKES})`, hudX + 8, hudY + 34);
 
   ctx.restore();
 }
@@ -588,28 +907,11 @@ export function initMobilePerfCopyButton() {
     btn.textContent = 'KOPIUJ LOG FPS';
     btn.title = 'Skopiuj pełny raport wydajności mobilnej i zacięć klatek do schowka';
 
-    btn.style.cssText = [
-      'position: fixed',
-      'top: 92px',
-      'left: 10px',
-      'z-index: 999999',
-      'min-width: 120px',
-      'min-height: 30px',
-      'padding: 4px 10px',
-      'background: rgba(15, 23, 42, 0.88)',
-      'color: #38bdf8',
-      'border: 1.5px solid #0284c7',
-      'border-radius: 6px',
-      'font-family: monospace',
-      'font-size: 11px',
-      'font-weight: 700',
-      'letter-spacing: 0.4px',
-      'box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 0 10px rgba(56, 189, 248, 0.35)',
-      'cursor: pointer',
-      'user-select: none',
-      'touch-action: manipulation',
-      'display: none'
-    ].join('; ');
+    btn.style.cssText = 'position:fixed;top:92px;left:10px;z-index:999999;min-width:120px;min-height:30px;padding:4px 10px;' +
+      'background:rgba(15,23,42,0.88);color:#38bdf8;border:1.5px solid #0284c7;border-radius:6px;' +
+      'font-family:monospace;font-size:11px;font-weight:700;letter-spacing:0.4px;' +
+      'box-shadow:0 4px 12px rgba(0,0,0,0.5),0 0 10px rgba(56,189,248,0.35);' +
+      'cursor:pointer;user-select:none;touch-action:manipulation;display:none';
 
     let lastCopyTriggerTime = 0;
     const handleCopy = (e) => {
@@ -702,10 +1004,30 @@ function fallbackCopyText(text) {
   }
 }
 
+function sumHistogramRange(fromBucket, toBucketInclusive) {
+  const hist = perfState.frameHistogram;
+  let sum = 0;
+  for (let i = fromBucket; i <= toBucketInclusive; i++) sum += hist[i];
+  return sum;
+}
+
+function formatHistogramSummary() {
+  const total = perfState.histogramTotalFrames;
+  const pct = (n) => (total > 0 ? ((n / total) * 100).toFixed(1) : '0.0');
+  const b0 = sumHistogramRange(0, 16);
+  const b1 = sumHistogramRange(17, 25);
+  const b2 = sumHistogramRange(26, 49);
+  const b3 = sumHistogramRange(50, 99);
+  const b4 = sumHistogramRange(100, 149);
+  const b5 = sumHistogramRange(150, 255);
+  return `<17ms: ${pct(b0)}% (${b0}) | 17-26ms: ${pct(b1)}% (${b1}) | 26-50ms: ${pct(b2)}% (${b2}) | 50-100ms: ${pct(b3)}% (${b3}) | 100-150ms: ${pct(b4)}% (${b4}) | >=150ms: ${pct(b5)}% (${b5})`;
+}
+
 /**
  * Generuje pełny, czytelny raport tekstowy ze specyfikacją urządzenia i zacięciami
  */
 export function generatePerfReportText() {
+  updateSessionPercentiles();
   const nowStr = new Date().toLocaleString('pl-PL');
   const ua = (typeof navigator !== 'undefined') ? navigator.userAgent : 'Brak danych';
   const dpr = (typeof window !== 'undefined') ? window.devicePixelRatio : 1;
@@ -725,11 +1047,33 @@ export function generatePerfReportText() {
   lines.push(`Ekran CSS: ${screenW} x ${screenH} px | DPR: ${dpr}`);
   lines.push(`Rozdzielczość Canvasu: ${canvasW} x ${canvasH} px`);
   lines.push(`Aktywna arena: ${arena}`);
-  lines.push(`Przetworzonych klatek: ${perfState.frameCount}`);
-  lines.push(`Bieżący uśredniony FPS: ${Math.round(perfState.smoothedFps)} | 1% Low: ${perfState.onePercentLowFps} FPS`);
+  lines.push(`Przetworzonych klatek: ${perfState.frameCount} (w histogramie sesji: ${perfState.histogramTotalFrames})`);
+  lines.push(`Bieżący uśredniony FPS: ${Math.round(perfState.smoothedFps)} | 1% Low (okno): ${perfState.onePercentLowFps} FPS`);
+  if (perfState.histogramTotalFrames > 0) {
+    lines.push(`1% Low (sesja): ${perfState.sessionP99Fps.toFixed(1)} FPS (${perfState.sessionP99Ms} ms) | 0.1% Low: ${perfState.sessionP999Fps.toFixed(1)} FPS (${perfState.sessionP999Ms} ms) | P95: ${perfState.sessionP95Fps.toFixed(1)} FPS (${perfState.sessionP95Ms} ms)`);
+  } else {
+    lines.push(`1% Low (sesja): N/A | 0.1% Low: N/A | P95: N/A`);
+  }
+  lines.push(`Najgorsza klatka (sesja): ${perfState.maxDeltaMs.toFixed(1)} ms | Łączny czas zacięć (>=26ms): ${perfState.totalSpikeTimeMs.toFixed(1)} ms | Śr. odstęp: ${perfState.spikeIntervalCount > 0 ? perfState.avgSpikeIntervalSec.toFixed(2) : '0.00'} s`);
   lines.push(`Średni czas wykonania JS: ${perfState.smoothedExecMs.toFixed(1)} ms`);
   lines.push(`Średni czas GPU Wait / VSync Stall: ${perfState.smoothedGpuWaitMs.toFixed(1)} ms`);
-  lines.push(`Liczba zarejestrowanych zacięć (<38 FPS): ${perfState.spikes.length}`);
+  lines.push(`Łączna liczba zacięć (>=26ms, bez throttle): ${perfState.totalSpikesAll} | Zapisane TOP zrzuty: ${perfState.spikes.length}/${MAX_RECORDED_SPIKES}`);
+  lines.push(`Rozkład zacięć: 26-50ms: ${perfState.spikes26to50} | 50-100ms: ${perfState.spikes50to100} | 100-150ms: ${perfState.spikes100to150} | >=150ms: ${perfState.spikesOver150}`);
+  lines.push(`Histogram klatek: ${formatHistogramSummary()}`);
+  if (perfState.memorySupported) {
+    const elapsedSec = (perfState.heapLastSampleTimeMs > perfState.heapFirstSampleTimeMs)
+      ? Math.max(0.1, (perfState.heapLastSampleTimeMs - perfState.heapFirstSampleTimeMs) / 1000)
+      : Math.max(0.1, ((perfState.lastDrawEndTime || 0) - (perfState.roundStartTime || 0)) / 1000);
+    const allocRate = perfState.heapAllocSumMB / elapsedSec;
+    lines.push(`Pamięć JS (Chrome): Heap ${perfState.heapCurrentMB.toFixed(1)} MB (szczyt ${perfState.heapPeakMB.toFixed(1)} MB) | Alokacje ~${allocRate.toFixed(2)} MB/s | Wykryte GC: ${perfState.gcCount} (zwolniono ${perfState.gcTotalFreedMB.toFixed(1)} MB)`);
+  } else {
+    lines.push(`Pamięć JS (Chrome): N/A (nieobsługiwane w tej przeglądarce)`);
+  }
+  if (perfState.loafSupported) {
+    lines.push(`LoAF: ${perfState.loafCount} zdarzeń | Łącznie: ${perfState.loafTotalDurationMs.toFixed(1)} ms | Blocking: ${perfState.loafTotalBlockingMs.toFixed(1)} ms | Style/Layout: ${perfState.loafTotalStyleLayoutMs.toFixed(1)} ms`);
+  } else {
+    lines.push(`LoAF: nieobsługiwane w tej przeglądarce`);
+  }
   lines.push(``);
 
   if (perfState.spikes.length === 0) {
@@ -743,8 +1087,9 @@ export function generatePerfReportText() {
     const sorted = [...perfState.spikes].sort((a, b) => b.frameDeltaMs - a.frameDeltaMs);
 
     sorted.forEach((sp, idx) => {
+      const gcTag = sp.gcLikely ? ` [GC? -${Number(sp.gcFreedMB || 0).toFixed(1)}MB]` : '';
       lines.push(``);
-      lines.push(`[#${idx + 1}] Czas: ${sp.timeSec}s rundy | Delta: ${sp.frameDeltaMs}ms (${sp.fps} FPS) | JS Exec: ${sp.execTotalMs}ms | GPU Wait: ${sp.gpuGapMs}ms | Gap: ${sp.gapMs ?? Number(Math.max(0, sp.frameDeltaMs - sp.execTotalMs).toFixed(1))}ms (rAF=${sp.rafDelayMs ?? 0}ms, unmeas=${sp.unmeasuredLoopMs ?? 0}ms)`);
+      lines.push(`[#${idx + 1}] Czas: ${sp.timeSec}s rundy | Delta: ${sp.frameDeltaMs}ms (${sp.fps} FPS) | JS Exec: ${sp.execTotalMs}ms | GPU Wait: ${sp.gpuGapMs}ms | Gap: ${sp.gapMs ?? Number(Math.max(0, sp.frameDeltaMs - sp.execTotalMs).toFixed(1))}ms (rAF=${sp.rafDelayMs ?? 0}ms, unmeas=${sp.unmeasuredLoopMs ?? 0}ms)${gcTag}`);
       lines.push(`     Współrzędne: Kamera (${sp.cam.x}, ${sp.cam.y}), Gracz (${sp.player.x}, ${sp.player.y}, HP: ${sp.player.hp})`);
       lines.push(`     Podział JS: update=${sp.timings.updateMs}ms, bg=${sp.timings.bgMs}ms, fg=${sp.timings.fgMs}ms, players=${sp.timings.playersMs}ms, fx=${sp.timings.fxMs}ms, hud=${sp.timings.hudMs}ms${sp.isStallFrame ? ' [STALL PRZED KLATKĄ / GPU WAIT]' : ''}`);
       if (sp.updBreakdown) {
@@ -765,6 +1110,25 @@ export function generatePerfReportText() {
       }
       lines.push(`              odłamki=${sp.objects.stoneDebris}, rozbryzgi_wody=${sp.objects.waterSplashes}, drzazgi=${sp.objects.splinters}, boty_w_kadrze=${sp.objects.botsInView}`);
       lines.push(`     Stan Areny: ${sp.bridgeStatus}`);
+    });
+  }
+
+  lines.push(``);
+  lines.push(`------------------------------------------------------------------------`);
+  lines.push(`LONG ANIMATION FRAMES (LoAF — TOP ${MAX_LOAF_ENTRIES} NAJCIĘŻSZYCH):`);
+  lines.push(`------------------------------------------------------------------------`);
+  if (!perfState.loafSupported) {
+    lines.push(`[STATUS]: LoAF nieobsługiwane w tej przeglądarce.`);
+  } else if (perfState.loafEntries.length === 0) {
+    lines.push(`[STATUS]: Brak zarejestrowanych Long Animation Frames (>= 50 ms).`);
+  } else {
+    const sortedLoaf = [...perfState.loafEntries].sort((a, b) => b.duration - a.duration);
+    sortedLoaf.forEach((lf, idx) => {
+      lines.push(`[#${idx + 1}] Czas: ${lf.roundTimeSec}s | Duration: ${lf.duration}ms | work=${lf.workMs}ms, renderGap=${lf.renderGapMs}ms, styleLayout=${lf.styleAndLayoutMs}ms, blocking=${lf.blockingDuration}ms`);
+      lf.scripts.forEach((s, sIdx) => {
+        const inv = s.invoker ? ` [${s.invokerType || 'script'}: ${s.invoker}]` : (s.invokerType ? ` [${s.invokerType}]` : '');
+        lines.push(`     Skrypt ${sIdx + 1}: ${s.sourceFile}:${s.fn} (${s.duration}ms, forcedLayout=${s.forcedStyleAndLayoutDuration}ms)${inv}`);
+      });
     });
   }
 
@@ -798,14 +1162,33 @@ if (typeof window !== 'undefined') {
     isPerfMonitorEnabled,
     setPerfMonitorEnabled,
     togglePerfMonitor,
+    reset,
+    initLoafObserver,
     getReportText: generatePerfReportText,
     getSpikes: () => [...perfState.spikes],
-    getStats: () => ({
-      fps: Math.round(perfState.smoothedFps),
-      onePercentLow: perfState.onePercentLowFps,
-      execMs: Number(perfState.smoothedExecMs.toFixed(1)),
-      gpuWaitMs: Number(perfState.smoothedGpuWaitMs.toFixed(1)),
-      spikeCount: perfState.spikes.length
-    })
+    getStats: () => {
+      updateSessionPercentiles();
+      return {
+        fps: Math.round(perfState.smoothedFps),
+        onePercentLow: perfState.onePercentLowFps,
+        sessionOnePercentLowFps: perfState.sessionP99Fps,
+        sessionPointOnePercentLowFps: perfState.sessionP999Fps,
+        sessionP95Fps: perfState.sessionP95Fps,
+        execMs: Number(perfState.smoothedExecMs.toFixed(1)),
+        gpuWaitMs: Number(perfState.smoothedGpuWaitMs.toFixed(1)),
+        spikeCount: perfState.spikes.length,
+        totalSpikesAll: perfState.totalSpikesAll,
+        spikes26to50: perfState.spikes26to50,
+        spikes50to100: perfState.spikes50to100,
+        spikes100to150: perfState.spikes100to150,
+        spikesOver150: perfState.spikesOver150,
+        maxDeltaMs: Number(perfState.maxDeltaMs.toFixed(1)),
+        totalSpikeTimeMs: Number(perfState.totalSpikeTimeMs.toFixed(1)),
+        avgSpikeIntervalSec: Number(perfState.avgSpikeIntervalSec.toFixed(2)),
+        loafCount: perfState.loafCount,
+        gcCount: perfState.gcCount,
+        gcTotalFreedMB: Number(perfState.gcTotalFreedMB.toFixed(1))
+      };
+    }
   };
 }

@@ -54,6 +54,8 @@ const { spawnPlasmaScorch, resetPlasmaFx } = await import('../js/arenas/arena4/p
 const {
   perfState,
   setPerfMonitorEnabled,
+  reset: resetPerfMonitor,
+  initLoafObserver,
   beginFrame,
   beginSection,
   endSection,
@@ -306,6 +308,240 @@ test('5. perfBlackbox reports real ARENA_4 Stan Areny and physicsWatchdog defaul
     setPerfMonitorEnabled(false);
   } finally {
     globalThis.performance.now = origPerfNow;
+  }
+});
+
+test('6. Unthrottled spike counters, Uint32Array histogram, and true session 1% Low / 0.1% Low', () => {
+  Object.assign(globalThis.window, {
+    activeArenaId: 'ARENA_4',
+    GAME_STATE: { current: 'PLAYING' },
+    camera: { x: -448, y: 245, zoom: 0.115 },
+    player: { x: 1400, y: 900, hp: 100 },
+    syncDevPerfButtonUI: _noop,
+    getArena4PerfTelemetry,
+    getActiveBots: () => []
+  });
+
+  const origPerfNow = globalThis.performance.now;
+  let fakeNow = 10000;
+  globalThis.performance.now = () => fakeNow;
+  try {
+    setPerfMonitorEnabled(true);
+    resetPerfMonitor();
+    perfState.lastGameState = 'PLAYING';
+    perfState.roundStartTime = 5000;
+
+    // Klatka startowa (ustawia lastFrameTime)
+    beginFrame(fakeNow);
+    endFrame();
+
+    // 30 klatek po 16ms
+    for (let i = 0; i < 30; i++) {
+      fakeNow += 16;
+      beginFrame(fakeNow);
+      endFrame();
+    }
+    // 5 kolejnych klatek po 160ms
+    for (let i = 0; i < 5; i++) {
+      fakeNow += 160;
+      beginFrame(fakeNow);
+      endFrame();
+    }
+    // 10 klatek po 40ms
+    for (let i = 0; i < 10; i++) {
+      fakeNow += 40;
+      beginFrame(fakeNow);
+      endFrame();
+    }
+
+    assert.equal(perfState.frameHistogram instanceof Uint32Array, true, 'Histogram must be preallocated Uint32Array');
+    assert.equal(perfState.frameHistogram.length, 256, 'Histogram must have 256 buckets');
+    assert.equal(perfState.histogramTotalFrames, 45, 'Expected 45 measured frames in histogram');
+    assert.equal(perfState.frameHistogram[16], 30, 'Expected 30 frames in bucket 16ms');
+    assert.equal(perfState.frameHistogram[40], 10, 'Expected 10 frames in bucket 40ms');
+    assert.equal(perfState.frameHistogram[160], 5, 'Expected 5 frames in bucket 160ms');
+
+    assert.equal(perfState.totalSpikesAll, 15, 'totalSpikesAll must count all 15 spikes without 500ms throttle');
+    assert.equal(perfState.spikes26to50, 10);
+    assert.equal(perfState.spikes50to100, 0);
+    assert.equal(perfState.spikes100to150, 0);
+    assert.equal(perfState.spikesOver150, 5);
+    assert.equal(perfState.maxDeltaMs, 160);
+    assert.equal(perfState.totalSpikeTimeMs, 1200);
+    assert.ok(perfState.avgSpikeIntervalSec > 0, 'Expected positive average spike interval');
+    assert.ok(perfState.spikes.length < 15, `Expected 500ms throttle to group TOP 20 buffer, got ${perfState.spikes.length}`);
+
+    const report = generatePerfReportText();
+    assert.equal(perfState.sessionP99Ms, 160, 'Session 1% Low must reflect 160ms');
+    assert.equal(perfState.sessionP999Ms, 160, 'Session 0.1% Low must reflect 160ms');
+    assert.ok(perfState.sessionP99Fps < 10 && perfState.sessionP999Fps < 10, 'Session 1%/0.1% Low FPS must reflect ~6.3 FPS, not 60 FPS');
+    assert.ok(report.includes('1% Low (sesja): 6.3 FPS (160 ms)'), 'Report must show session 1% Low');
+    assert.ok(report.includes('0.1% Low: 6.3 FPS (160 ms)'), 'Report must show session 0.1% Low');
+    assert.ok(report.includes('Łączna liczba zacięć (>=26ms, bez throttle): 15 | Zapisane TOP zrzuty:'), 'Report must show unthrottled spike count vs TOP 20');
+    assert.ok(report.includes('Histogram klatek: <17ms: 66.7% (30) | 17-26ms: 0.0% (0) | 26-50ms: 22.2% (10) | 50-100ms: 0.0% (0) | 100-150ms: 0.0% (0) | >=150ms: 11.1% (5)'), 'Report must include exact histogram line');
+
+    // Weryfikacja kubełka przepełnienia (>=255ms) z zachowaniem dokładnego maxDeltaMs
+    fakeNow += 320;
+    beginFrame(fakeNow);
+    endFrame();
+    assert.equal(perfState.frameHistogram[255], 1, 'Expected 320ms frame clamped to bucket 255');
+    assert.equal(perfState.maxDeltaMs, 320);
+    const report2 = generatePerfReportText();
+    assert.equal(perfState.sessionP999Ms, 320, '0.1% Low must report exact maxDeltaMs when hitting bucket 255');
+    assert.ok(report2.includes('0.1% Low: 3.1 FPS (320 ms)'), 'Report must display exact overflow percentile');
+
+    setPerfMonitorEnabled(false);
+  } finally {
+    globalThis.performance.now = origPerfNow;
+  }
+});
+
+test('7. Mocked LoAF PerformanceObserver (phases + top 2 scripts + cap 10) and performance.memory GC detection', () => {
+  const origPerfNow = globalThis.performance.now;
+  const origObserver = globalThis.PerformanceObserver;
+  const origMemoryDesc = Object.getOwnPropertyDescriptor(globalThis.performance, 'memory');
+
+  let capturedCallback = null;
+  let capturedObserveOpts = null;
+  let fakeNow = 10000;
+  let fakeHeapBytes = 40 * 1048576;
+
+  globalThis.performance.now = () => fakeNow;
+  Object.defineProperty(globalThis.performance, 'memory', {
+    configurable: true,
+    get: () => ({ usedJSHeapSize: fakeHeapBytes })
+  });
+  globalThis.PerformanceObserver = class MockPerformanceObserver {
+    static supportedEntryTypes = ['long-animation-frame'];
+    constructor(cb) { capturedCallback = cb; }
+    observe(opts) { capturedObserveOpts = opts; }
+    disconnect() {}
+  };
+
+  try {
+    setPerfMonitorEnabled(true);
+    resetPerfMonitor();
+    perfState.lastGameState = 'PLAYING';
+    perfState.roundStartTime = 5000;
+
+    const ok = initLoafObserver(true);
+    assert.equal(ok, true, 'initLoafObserver should succeed with mocked PerformanceObserver');
+    assert.deepEqual(capturedObserveOpts, { type: 'long-animation-frame', buffered: false });
+
+    // Wpis poniżej 50ms ma zostać zignorowany
+    capturedCallback({ getEntries: () => [{ duration: 35, startTime: 9000, renderStart: 9020, styleAndLayoutStart: 9030, blockingDuration: 0, scripts: [] }] });
+    assert.equal(perfState.loafCount, 0, 'LoAF entries < 50ms must be ignored');
+
+    // Emitujemy 12 wpisów (>=50ms) aby zweryfikować limit TOP 10 i sortowanie skryptów TOP 2
+    for (let i = 1; i <= 12; i++) {
+      const dur = i === 12 ? 120 : 50 + i * 3;
+      capturedCallback({
+        getEntries: () => [{
+          startTime: 10000 + i * 100,
+          duration: dur,
+          blockingDuration: dur - 50,
+          renderStart: 10000 + i * 100 + 60,
+          styleAndLayoutStart: 10000 + i * 100 + 95,
+          scripts: [
+            { sourceURL: 'http://localhost:8000/js/tiny.js?v=1', sourceFunctionName: 'tinyFn', invoker: 'setTimeout', invokerType: 'classic-script', duration: 4, forcedStyleAndLayoutDuration: 0 },
+            { sourceURL: 'http://localhost:8000/js/arenas/arena4/renderer.js?v=v703', sourceFunctionName: 'drawPlanetoid', invoker: 'FrameRequestCallback', invokerType: 'user-callback', duration: 42.5, forcedStyleAndLayoutDuration: 8.2 },
+            { sourceURL: 'http://localhost:8000/js/player/renderer.js?v=v703', sourceFunctionName: 'drawPlayer', invoker: 'FrameRequestCallback', invokerType: 'user-callback', duration: 19.3, forcedStyleAndLayoutDuration: 1.5 }
+          ]
+        }]
+      });
+    }
+
+    assert.equal(perfState.loafCount, 12, 'loafCount should record all 12 entries');
+    assert.equal(perfState.loafEntries.length, 10, 'loafEntries must be capped at TOP 10');
+    const heaviest = [...perfState.loafEntries].sort((a, b) => b.duration - a.duration)[0];
+    assert.equal(heaviest.duration, 120);
+    assert.equal(heaviest.workMs, 60);
+    assert.equal(heaviest.renderGapMs, 35);
+    assert.equal(heaviest.styleAndLayoutMs, 25);
+    assert.equal(heaviest.blockingDuration, 70);
+    assert.equal(heaviest.scripts.length, 2, 'Only TOP 2 heaviest scripts should be kept');
+    assert.equal(heaviest.scripts[0].sourceFile, 'renderer.js', 'sourceURL must be shortened to filename');
+
+    // Symulacja wzrostu sterty i nagłego spadku GC (-4.0 MB) w klatce ze ścinką
+    beginFrame(fakeNow);
+    endFrame();
+    // 14 dodatkowych klatek => frameCount === 15 (próbka bazowa sterty przed GC)
+    for (let i = 0; i < 14; i++) {
+      fakeNow += 16;
+      fakeHeapBytes += 0.35 * 1048576;
+      beginFrame(fakeNow);
+      endFrame();
+    }
+    const peakBeforeGc = fakeHeapBytes;
+    fakeHeapBytes = peakBeforeGc - 4.0 * 1048576;
+    fakeNow += 95;
+    beginFrame(fakeNow);
+    endFrame();
+
+    assert.ok(perfState.memorySupported, 'memorySupported should be true with mocked performance.memory');
+    assert.ok(perfState.gcCount >= 1, `Expected gcCount >= 1, got ${perfState.gcCount}`);
+    assert.ok(perfState.gcTotalFreedMB >= 3.9, `Expected freed MB >= 3.9, got ${perfState.gcTotalFreedMB}`);
+
+    const report = generatePerfReportText();
+    assert.ok(report.includes('Pamięć JS (Chrome): Heap'), 'Report must include Chrome heap summary');
+    assert.ok(report.includes('Wykryte GC: 1 (zwolniono 4.0 MB)'), 'Report must include GC count and freed MB');
+    assert.ok(report.includes('[GC? -4.0MB]'), 'Spike line must include [GC? -4.0MB] tag when GC drop coincides with spike');
+    assert.ok(report.includes('LONG ANIMATION FRAMES (LoAF — TOP 10 NAJCIĘŻSZYCH):'), 'Report must include LoAF section header');
+    assert.ok(report.includes('work=60ms, renderGap=35ms, styleLayout=25ms, blocking=70ms'), 'LoAF entry must print phase breakdown');
+    assert.ok(report.includes('renderer.js:drawPlanetoid (42.5ms, forcedLayout=8.2ms)'), 'LoAF entry must print top script details');
+    assert.ok(report.includes('renderer.js:drawPlayer (19.3ms, forcedLayout=1.5ms)'), 'LoAF entry must print second script details');
+
+    setPerfMonitorEnabled(false);
+  } finally {
+    globalThis.performance.now = origPerfNow;
+    if (origObserver === undefined) {
+      delete globalThis.PerformanceObserver;
+    } else {
+      globalThis.PerformanceObserver = origObserver;
+    }
+    if (origMemoryDesc) {
+      Object.defineProperty(globalThis.performance, 'memory', origMemoryDesc);
+    } else {
+      delete globalThis.performance.memory;
+    }
+  }
+});
+
+test('8. Graceful fallback without PerformanceObserver/performance.memory and clean reset()', () => {
+  const origObserver = globalThis.PerformanceObserver;
+  const origMemoryDesc = Object.getOwnPropertyDescriptor(globalThis.performance, 'memory');
+  delete globalThis.PerformanceObserver;
+  delete globalThis.performance.memory;
+
+  try {
+    setPerfMonitorEnabled(true);
+    const ok = initLoafObserver(true);
+    assert.equal(ok, false, 'initLoafObserver must return false without PerformanceObserver');
+    assert.equal(perfState.loafSupported, false);
+
+    resetPerfMonitor();
+    assert.equal(perfState.totalSpikesAll, 0);
+    assert.equal(perfState.histogramTotalFrames, 0);
+    assert.equal(perfState.loafCount, 0);
+    assert.equal(perfState.loafEntries.length, 0);
+    assert.equal(perfState.gcCount, 0);
+    assert.equal(perfState.gcTotalFreedMB, 0);
+    assert.equal(perfState.spikes.length, 0);
+    assert.equal(perfState.maxDeltaMs, 0);
+    assert.equal(perfState.totalSpikeTimeMs, 0);
+    assert.equal(perfState.sessionP99Ms, 0);
+
+    // Próba pomiaru klatki bez performance.memory nie rzuca wyjątku
+    beginFrame(20000);
+    endFrame();
+    const report = generatePerfReportText();
+    assert.ok(report.includes('Pamięć JS (Chrome): N/A (nieobsługiwane w tej przeglądarce)'), 'Fallback memory message required');
+    assert.ok(report.includes('LoAF: nieobsługiwane w tej przeglądarce'), 'Fallback LoAF message required');
+
+    setPerfMonitorEnabled(false);
+  } finally {
+    if (origObserver !== undefined) globalThis.PerformanceObserver = origObserver;
+    if (origMemoryDesc) Object.defineProperty(globalThis.performance, 'memory', origMemoryDesc);
   }
 });
 
