@@ -334,26 +334,30 @@ test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low
   assert.ok(lowClearance < 136 && lowClearance >= 95,
     `KOPALNIA lower-east pocket low sloped ceiling clearance expected in [95..135], got ${lowClearance.toFixed(1)}`);
 
-  // C. P-03 BASTION (r = 1120): monolityczny rdzen centralny (ZERO stojacego skrzyzowania +), filar wschodniej groty
+  // C. P-03 BASTION (r = 1120): monolityczny rdzen centralny (a4_p3_central_core), flanka wschodnia, kazamata i izba z konsola
   const bastion = getPlanetoidStateById('BASTION');
   assert.equal(bastion.radius, 1120, 'BASTION radius must be 1120');
   assert.ok(bastion.def.cavePolygons.length >= 4, `BASTION must have >= 4 cave zones (got ${bastion.def.cavePolygons.length})`);
-  const upperCore = bastion.platforms.find((p) => p.id === 'a4_p3_upper_core');
-  const lowerCore = bastion.platforms.find((p) => p.id === 'a4_p3_lower_core');
-  const eastPillar = bastion.platforms.find((p) => p.id === 'a4_p3_east_pillar');
-  assert.ok(upperCore && upperCore.isClosedPolygon, 'BASTION must have massive a4_p3_upper_core');
-  assert.ok(lowerCore && lowerCore.isClosedPolygon, 'BASTION must have massive a4_p3_lower_core');
-  assert.ok(eastPillar && eastPillar.isClosedPolygon, 'BASTION must have eastern grotto rock pillar a4_p3_east_pillar');
+  const centralCore = bastion.platforms.find((p) => p.id === 'a4_p3_central_core');
+  const southMass = bastion.platforms.find((p) => p.id === 'a4_p3_south_mass');
+  const eastFlank = bastion.platforms.find((p) => p.id === 'a4_p3_east_flank');
+  const p3Casemate = bastion.platforms.find((p) => p.id === 'a4_p3_casemate_bunker');
+  assert.ok(centralCore && centralCore.isClosedPolygon, 'BASTION must have massive a4_p3_central_core');
+  assert.ok(southMass && southMass.isClosedPolygon, 'BASTION must have massive a4_p3_south_mass');
+  assert.ok(eastFlank && eastFlank.isClosedPolygon, 'BASTION must have eastern flank a4_p3_east_flank');
+  assert.ok(p3Casemate && p3Casemate.isClosedPolygon, 'BASTION must have solid plasma casemate a4_p3_casemate_bunker');
 
-  // Masywny rdzen ponad i ponizej szczeliny technicznej (ZERO pionowego przelotu ani skrzyzowania +)
-  for (const [lx, ly] of [[-420, -280], [-200, -260], [0, -240], [220, -260]]) {
-    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, upperCore.polygon), true,
-      `BASTION upper core broken at local (${lx}, ${ly})`);
+  // Lity rdzen centralny miedzy gornym przesmykiem (63 px) a dolna szczelina (42 px)
+  for (const [lx, ly] of [[-120, -100], [0, 0], [180, 60], [260, -80]]) {
+    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, centralCore.polygon), true,
+      `BASTION central core broken at local (${lx}, ${ly})`);
   }
-  for (const [lx, ly] of [[-380, 180], [-140, 260], [40, 320], [-120, 560]]) {
-    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, lowerCore.polygon), true,
-      `BASTION lower core broken at local (${lx}, ${ly})`);
+  for (const [lx, ly] of [[-260, 480], [-80, 520], [180, 460], [420, 420]]) {
+    assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, southMass.polygon), true,
+      `BASTION south mass broken at local (${lx}, ${ly})`);
   }
+  assert.equal(pointInPolygon(bastion.cx - 720, bastion.cy + 68, p3Casemate.polygon), true,
+    'BASTION casemate bunker must be solid steel blocking exterior LOS');
 
   // D. Weryfikacja wizualnej czystosci izby bojowej: zaden wielokat skaly nie zaslania wnetrza zamka ani konsoli terminala
   const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);

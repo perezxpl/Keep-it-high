@@ -42,11 +42,13 @@ export const ARENA4_ASSET_KEYS = Object.freeze([
   'spaceBackdrop',
   'planetoidP01',
   'planetoidP02',
+  'planetoidP03',
   'turretP01Cradle',
   'turretP01Station',
   'turretP01Barrel',
   'turretP01RecoilBolt',
   'turretP02Barrel',
+  'turretP03Barrel',
   'turretAutocannonCasemate',
   'turretAutocannonBarrel',
   'turretMortarCasemate',
@@ -66,11 +68,13 @@ const _images = {
   spaceBackdrop: null,
   planetoidP01: null,
   planetoidP02: null,
+  planetoidP03: null,
   turretP01Cradle: null,
   turretP01Station: null,
   turretP01Barrel: null,
   turretP01RecoilBolt: null,
   turretP02Barrel: null,
+  turretP03Barrel: null,
   turretAutocannonCasemate: null,
   turretAutocannonBarrel: null,
   turretMortarCasemate: null,
@@ -116,8 +120,11 @@ function syncTurretSpriteRegistry() {
   _turretRegistry.KOPALNIA.casemateShield = _images.turretMortarCasemate;
   _turretRegistry.KOPALNIA.barrel = p02Barrel;
 
+  const p03Barrel = isDrawableImage(_images.turretP03Barrel)
+    ? _images.turretP03Barrel
+    : _images.turretRailgunBarrel;
   _turretRegistry.BASTION.casemateShield = _images.turretRailgunCasemate;
-  _turretRegistry.BASTION.barrel = _images.turretRailgunBarrel;
+  _turretRegistry.BASTION.barrel = p03Barrel;
 
   setTurretSpriteRegistry(_turretRegistry);
 }
@@ -508,14 +515,16 @@ export function bakeAllPlanetoidLayers(force = false) {
   const hasCavern = isDrawableImage(_images.cavernInteriorTile);
   const hasP01Unified = isDrawableImage(_images.planetoidP01);
   const hasP02Unified = isDrawableImage(_images.planetoidP02);
+  const hasP03Unified = isDrawableImage(_images.planetoidP03);
   if (!force && !hasRock && !hasCavern) {
     return false;
   }
 
-  const sig = `${hasRock ? 'R1' : 'R0'}_${hasCavern ? 'C1' : 'C0'}_${hasP01Unified ? 'P1U' : 'P1B'}_${hasP02Unified ? 'P2U' : 'P2B'}`;
+  const sig = `${hasRock ? 'R1' : 'R0'}_${hasCavern ? 'C1' : 'C0'}_${hasP01Unified ? 'P1U' : 'P1B'}_${hasP02Unified ? 'P2U' : 'P2B'}_${hasP03Unified ? 'P3U' : 'P3B'}`;
   const oReady = hasP01Unified || !!_bakedPlanetoids.ODLAMEK;
   const kReady = hasP02Unified || !!_bakedPlanetoids.KOPALNIA;
-  if (!force && sig === _bakedSignature && oReady && kReady && _bakedPlanetoids.BASTION) {
+  const bReady = hasP03Unified || !!_bakedPlanetoids.BASTION;
+  if (!force && sig === _bakedSignature && oReady && kReady && bReady) {
     return true;
   }
 
@@ -643,6 +652,9 @@ export function getPlanetoidUnifiedSprite(planetoidId) {
   }
   if (planetoidId === 'KOPALNIA' && isDrawableImage(_images.planetoidP02)) {
     return _images.planetoidP02;
+  }
+  if (planetoidId === 'BASTION' && isDrawableImage(_images.planetoidP03)) {
+    return _images.planetoidP03;
   }
   return null;
 }

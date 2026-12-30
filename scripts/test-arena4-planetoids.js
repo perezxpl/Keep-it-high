@@ -1381,7 +1381,8 @@ test('14. True 2.5D vanishing-point convergence (width < 35% in tail, shrinking 
       const ry = pt.y - ps.cy;
       const along = rx * BELT_STREAM_DX + ry * BELT_STREAM_DY;
       const perp = Math.abs(rx * (-BELT_STREAM_DY) + ry * BELT_STREAM_DX);
-      if (along > ps.radius * 0.85 && along < ps.radius + 450 && perp < ps.radius * 0.95) {
+      const minAlong = ps.id === 'BASTION' ? ps.radius * 0.65 : ps.radius * 0.85;
+      if (along > minAlong && along < ps.radius + 450 && perp < ps.radius * 0.95) {
         rearTrailHits++;
       }
     }

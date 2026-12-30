@@ -85,7 +85,13 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
     sprites &&
     isDrawableSprite(sprites.barrel)
   );
-  if ((hasBakedCradleMode || hasBakedMortarMode || (sprites && isDrawableSprite(sprites.station))) && typeof ctx.drawImage === 'function') {
+  const hasBakedRailgunMode = !!(
+    def.hasBakedStation &&
+    tDef.type === 'RAILGUN' &&
+    sprites &&
+    isDrawableSprite(sprites.barrel)
+  );
+  if ((hasBakedCradleMode || hasBakedMortarMode || hasBakedRailgunMode || (sprites && isDrawableSprite(sprites.station))) && typeof ctx.drawImage === 'function') {
     const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.30);
     const spriteOffX = (typeof def.unifiedSpriteOffsetX === 'number') ? def.unifiedSpriteOffsetX : 0;
     const spriteOffY = (typeof def.unifiedSpriteOffsetY === 'number') ? def.unifiedSpriteOffsetY : 0;
@@ -486,64 +492,112 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const halfGap = (tDef.railGap || 10) * 0.5; // 5 px -> 10 px przeswit po srodku
     const charge = ps.chargeRatio || 0;
     const heat = ps.railHeat || 0;
+    const useBakedRailgun = !!(
+      def.hasBakedStation &&
+      sprites &&
+      isDrawableSprite(sprites.barrel) &&
+      typeof ctx.drawImage === 'function'
+    );
 
-    if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
-      ctx.drawImage(sprites.barrel, -12 + offX, -21, len + 22, 42);
-    } else {
-      // Tylny jarzmowy mostek laczacy obie szyny (wsuwa sie w kazamate)
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-10 + offX, -14, 22, 28);
+    if (useBakedRailgun) {
+      // Warstwa 1 (POD planetoid_p03.webp): lufa plazmowa (turret_p03_barrel.webp) skierowana w lewo.
+      // Poniewaz baseAngle=Math.PI, ctx.scale(-1, -1) zachowuje poprawne gorne-lewe oswietlenie (bez obrotu do gory nogami)
+      // oraz naturalny kierunek wylotu wzdluz turretRelAngle; odrzut +rec cofa lufe w prawo do wnetrza kazamaty.
+      const tipRestX = (typeof tDef.barrelTipRestX === 'number') ? tDef.barrelTipRestX : 285;
+      const bW = (typeof tDef.barrelDrawW === 'number') ? tDef.barrelDrawW : 356;
+      const bH = (typeof tDef.barrelDrawH === 'number') ? tDef.barrelDrawH : 140;
+      ctx.save();
+      ctx.scale(-1, -1);
+      ctx.drawImage(sprites.barrel, -tipRestX + rec, -bH * 0.5, bW, bH);
+      ctx.restore();
 
-      // Gorna szyna i dolna szyna z czystym przeswitem po srodku (-halfGap .. +halfGap)
-      for (let s = 0; s < 2; s++) {
-        const yTop = s === 0 ? -(halfGap + 7.5) : halfGap;
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(0 + offX, yTop, len + 2, 7.5);
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillRect(2 + offX, yTop + (s === 0 ? 1.0 : 2.5), len - 4, 3.8);
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillRect(8 + offX, yTop + (s === 0 ? 1.0 : 4.8), len - 16, 1.4);
+      // Subtelne ladowanie plazmowe na czubku i wzdluz szyn akceleratora (cyan-white)
+      if (charge > 0.02 || (orbitalControlState && orbitalControlState.railCharging && orbitalControlState.planetoid === ps)) {
+        const cVal = Math.max(0.08, charge);
+        const coreH = 3.0 + cVal * 11.0;
+        const glowStart = tipRestX - 242 + offX;
+        const glowLen = 224 * (0.45 + 0.55 * cVal);
 
-        // Cewki elektromagnetyczne wzdluz szyn
-        ctx.fillStyle = heat > 0.15 ? '#e879f9' : '#64748b';
-        for (let cxPos = 18; cxPos <= len - 14; cxPos += 14) {
-          ctx.fillRect(cxPos + offX, yTop + (s === 0 ? -1.5 : 6.0), 5, 3.0);
+        ctx.fillStyle = '#38bdf8';
+        ctx.globalAlpha = 0.28 + cVal * 0.45;
+        ctx.fillRect(glowStart, -coreH * 0.85, glowLen, coreH * 1.7);
+
+        ctx.fillStyle = '#e0f2fe';
+        ctx.globalAlpha = 0.55 + cVal * 0.45;
+        ctx.fillRect(glowStart + 10, -coreH * 0.30, glowLen * 0.88, coreH * 0.60);
+
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 1.4 + cVal * 1.2;
+        ctx.beginPath();
+        for (let a = 0; a < 4; a++) {
+          const ax = glowStart + 16 + a * 38 + Math.sin(nowTime * 42 + a * 3.1) * 4;
+          const midY = Math.sin(nowTime * 68 + a * 5.7) * 9;
+          ctx.moveTo(ax, -16);
+          ctx.lineTo(ax + 4, midY);
+          ctx.lineTo(ax - 3, 16);
         }
-
-        // Krawedz przewodzaca od strony przeswitu
-        ctx.fillStyle = (charge > 0.02 || heat > 0.2) ? '#f0abfc' : '#22d3ee';
-        ctx.fillRect(10 + offX, s === 0 ? -(halfGap + 1.4) : halfGap, len - 12, 1.6);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
-    }
+    } else {
+      if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
+        ctx.drawImage(sprites.barrel, -12 + offX, -21, len + 22, 42);
+      } else {
+        // Tylny jarzmowy mostek laczacy obie szyny (wsuwa sie w kazamate)
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-10 + offX, -14, 22, 28);
 
-    // Przeswit miedzy szynami podczas fazy ladowania (0.42 s): narastajacy rdzen i luki!
-    // Rysowane rowniez przy aktywnym dzielonym sprite WebP (przezroczysty kanal posrodku lufy)
-    if (charge > 0.02 || (orbitalControlState && orbitalControlState.railCharging && orbitalControlState.planetoid === ps)) {
-      const cVal = Math.max(0.08, charge);
-      const coreH = 1.6 + cVal * (halfGap * 1.45);
-      const coreLen = (len - 10) * (0.35 + 0.65 * cVal);
+        // Gorna szyna i dolna szyna z czystym przeswitem po srodku (-halfGap .. +halfGap)
+        for (let s = 0; s < 2; s++) {
+          const yTop = s === 0 ? -(halfGap + 7.5) : halfGap;
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(0 + offX, yTop, len + 2, 7.5);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(2 + offX, yTop + (s === 0 ? 1.0 : 2.5), len - 4, 3.8);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(8 + offX, yTop + (s === 0 ? 1.0 : 4.8), len - 16, 1.4);
 
-      ctx.fillStyle = '#c084fc';
-      ctx.globalAlpha = 0.35 + cVal * 0.55;
-      ctx.fillRect(10 + offX, -coreH * 0.65, coreLen, coreH * 1.3);
+          // Cewki elektromagnetyczne wzdluz szyn
+          ctx.fillStyle = heat > 0.15 ? '#e879f9' : '#64748b';
+          for (let cxPos = 18; cxPos <= len - 14; cxPos += 14) {
+            ctx.fillRect(cxPos + offX, yTop + (s === 0 ? -1.5 : 6.0), 5, 3.0);
+          }
 
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 0.65 + cVal * 0.35;
-      ctx.fillRect(12 + offX, -coreH * 0.28, coreLen * 0.92, coreH * 0.56);
-
-      // Przeskakujace luki elektryczne miedzy gorna a dolna szyna (deterministyczne, 0 alokacji)
-      ctx.strokeStyle = '#f5d0fe';
-      ctx.lineWidth = 1.3 + cVal * 1.1;
-      ctx.beginPath();
-      for (let a = 0; a < 4; a++) {
-        const ax = 16 + a * ((len - 24) / 3.2) + Math.sin(nowTime * 42 + a * 3.1) * 4 + offX;
-        const midY = Math.sin(nowTime * 68 + a * 5.7) * (halfGap * 0.55);
-        ctx.moveTo(ax, -halfGap);
-        ctx.lineTo(ax + 3, midY);
-        ctx.lineTo(ax - 2, halfGap);
+          // Krawedz przewodzaca od strony przeswitu
+          ctx.fillStyle = (charge > 0.02 || heat > 0.2) ? '#f0abfc' : '#22d3ee';
+          ctx.fillRect(10 + offX, s === 0 ? -(halfGap + 1.4) : halfGap, len - 12, 1.6);
+        }
       }
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+
+      // Przeswit miedzy szynami podczas fazy ladowania (0.42 s): narastajacy rdzen i luki!
+      // Rysowane rowniez przy aktywnym dzielonym sprite WebP (przezroczysty kanal posrodku lufy)
+      if (charge > 0.02 || (orbitalControlState && orbitalControlState.railCharging && orbitalControlState.planetoid === ps)) {
+        const cVal = Math.max(0.08, charge);
+        const coreH = 1.6 + cVal * (halfGap * 1.45);
+        const coreLen = (len - 10) * (0.35 + 0.65 * cVal);
+
+        ctx.fillStyle = '#c084fc';
+        ctx.globalAlpha = 0.35 + cVal * 0.55;
+        ctx.fillRect(10 + offX, -coreH * 0.65, coreLen, coreH * 1.3);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.65 + cVal * 0.35;
+        ctx.fillRect(12 + offX, -coreH * 0.28, coreLen * 0.92, coreH * 0.56);
+
+        // Przeskakujace luki elektryczne miedzy gorna a dolna szyna (deterministyczne, 0 alokacji)
+        ctx.strokeStyle = '#f5d0fe';
+        ctx.lineWidth = 1.3 + cVal * 1.1;
+        ctx.beginPath();
+        for (let a = 0; a < 4; a++) {
+          const ax = 16 + a * ((len - 24) / 3.2) + Math.sin(nowTime * 42 + a * 3.1) * 4 + offX;
+          const midY = Math.sin(nowTime * 68 + a * 5.7) * (halfGap * 0.55);
+          ctx.moveTo(ax, -halfGap);
+          ctx.lineTo(ax + 3, midY);
+          ctx.lineTo(ax - 2, halfGap);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
@@ -563,11 +617,12 @@ export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null
   const isCtrl = !!ps.isControlled;
 
   // W trybie hasBakedStation (P-01 z planetoid_p01.webp + cradle + barrel,
-  // lub P-02 z planetoid_p02.webp + barrel) kazamata jest juz wmalowana —
-  // NIE rysuj starej station/casemateShield!
+  // P-02 z planetoid_p02.webp + barrel, P-03 z planetoid_p03.webp + barrel)
+  // kazamata jest juz wmalowana — NIE rysuj starej station/casemateShield!
   if (ps.def.hasBakedStation && sprites && (
     (isDrawableSprite(sprites.cradle) && isDrawableSprite(sprites.barrelLeft)) ||
-    (tDef.type === 'NAPALM_MORTAR' && isDrawableSprite(sprites.barrel))
+    (tDef.type === 'NAPALM_MORTAR' && isDrawableSprite(sprites.barrel)) ||
+    (tDef.type === 'RAILGUN' && isDrawableSprite(sprites.barrel))
   )) {
     return;
   }
@@ -787,13 +842,18 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
     ctx.stroke();
 
     const aimA = ps.turretWorldAngle;
+    const mLenBase = (tDef.muzzleOffset && tDef.muzzleOffset.x) || tDef.barrelLen || 52;
+    const recBase = (tDef.type === 'RAILGUN') ? (ps.railRecoil || 0) : (tDef.type === 'NAPALM_MORTAR' ? (ps.mortarRecoil || 0) : 0);
+    const muzzleStartDist = Math.max(0, mLenBase - recBase);
+    const muzzleStartX = tx + Math.cos(aimA) * muzzleStartDist;
+    const muzzleStartY = ty + Math.sin(aimA) * muzzleStartDist;
     const aimLen = tDef.type === 'RAILGUN' ? 2150 : 1240;
     ctx.globalAlpha = 0.72;
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 1.4;
     ctx.setLineDash(_dashRail);
     ctx.beginPath();
-    ctx.moveTo(tx, ty);
+    ctx.moveTo(muzzleStartX, muzzleStartY);
     ctx.lineTo(tx + Math.cos(aimA) * aimLen, ty + Math.sin(aimA) * aimLen);
     ctx.stroke();
     ctx.setLineDash(_dashEmpty);
@@ -801,10 +861,10 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
     if (tDef.type === 'RAILGUN' && orbitalControlState && orbitalControlState.railCharging) {
       const cr = ps.chargeRatio || 0;
       ctx.globalAlpha = 0.45 + cr * 0.55;
-      ctx.strokeStyle = '#e879f9';
+      ctx.strokeStyle = ps.def.hasBakedStation ? '#38bdf8' : '#e879f9';
       ctx.lineWidth = 2 + cr * 5;
       ctx.beginPath();
-      ctx.moveTo(tx, ty);
+      ctx.moveTo(muzzleStartX, muzzleStartY);
       ctx.lineTo(orbitalControlState.railAimEndX, orbitalControlState.railAimEndY);
       ctx.stroke();
     }
@@ -888,22 +948,28 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
       ctx.fill();
     }
   } else if (hasFlash) {
-    // RAILGUN: ostry impuls plazmowy z przeswitu miedzy szynami
+    // RAILGUN / PLASMA: ostry impuls plazmowy z koncowki lufy (uwzglednia odrzut railRecoil)
     const rec = ps.railRecoil || 0;
     const fx = mLen - rec;
-    ctx.fillStyle = '#c084fc';
+    ctx.fillStyle = ps.def.hasBakedStation ? '#38bdf8' : '#c084fc';
     ctx.globalAlpha = flashFrac * 0.78;
     ctx.beginPath();
-    ctx.moveTo(fx - 6, -12 * flashFrac);
-    ctx.lineTo(fx + 32 * flashFrac + 10, 0);
-    ctx.lineTo(fx - 6, 12 * flashFrac);
+    ctx.moveTo(fx - 6, -18 * flashFrac);
+    ctx.lineTo(fx + 42 * flashFrac + 14, 0);
+    ctx.lineTo(fx - 6, 18 * flashFrac);
     ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#e0f2fe';
+    ctx.globalAlpha = flashFrac * 0.92;
+    ctx.beginPath();
+    ctx.arc(fx + 4, 0, 14 * flashFrac + 4, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#ffffff';
     ctx.globalAlpha = flashFrac;
     ctx.beginPath();
-    ctx.arc(fx + 4, 0, 9 * flashFrac + 3, 0, Math.PI * 2);
+    ctx.arc(fx + 4, 0, 8 * flashFrac + 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
 

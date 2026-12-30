@@ -374,8 +374,15 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         tSprites &&
         isDrawableImage(tSprites.barrel)
       );
+      const useBakedRailgun = !!(
+        def.hasBakedStation &&
+        def.turret &&
+        def.turret.type === 'RAILGUN' &&
+        tSprites &&
+        isDrawableImage(tSprites.barrel)
+      );
 
-      if (useBakedCradle || useBakedMortar) {
+      if (useBakedCradle || useBakedMortar || useBakedRailgun) {
         drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
         ctx.drawImage(unifiedSprite, spriteDrawX, spriteDrawY, spriteSize, spriteSize);
 

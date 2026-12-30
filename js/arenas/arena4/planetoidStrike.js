@@ -376,7 +376,9 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
   const hooks = getOrbitalEngineHooks();
   const cosA = Math.cos(worldAngle);
   const sinA = Math.sin(worldAngle);
-  const muzzleLen = tDef.barrelLen || 44;
+  const muzzleLen = (tDef.muzzleOffset && typeof tDef.muzzleOffset.x === 'number')
+    ? tDef.muzzleOffset.x
+    : (tDef.barrelLen || 44);
 
   // Dla Podwojnego Dzialka naprzemienne cofanie luf L/R oraz dokladny offset wylotu
   let sideOff = 0;
@@ -436,7 +438,7 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
       }
     }
 
-    allocOrbitalBeam(mx, my, fx2, fy2, tDef.color, 0.32);
+    allocOrbitalBeam(mx, my, fx2, fy2, ps.def.hasBakedStation ? '#38bdf8' : tDef.color, 0.32);
 
     const segDx = fx2 - mx;
     const segDy = fy2 - my;
@@ -918,9 +920,14 @@ export function updateOrbitalStrike(dt, combatants) {
           const cTime = tDef.chargeTime || 0.42;
           ps.chargeRatio = Math.min(1, orbitalControlState.railChargeTimer / cTime);
           const aimA = ps.turretWorldAngle;
-          const ex = ps.turretX + Math.cos(aimA) * (tDef.range || 5000);
-          const ey = ps.turretY + Math.sin(aimA) * (tDef.range || 5000);
-          const hit = raycastArena4Polygons(ps.turretX, ps.turretY, ex, ey, ps.id);
+          const mLen = (tDef.muzzleOffset && typeof tDef.muzzleOffset.x === 'number')
+            ? tDef.muzzleOffset.x
+            : (tDef.barrelLen || 44);
+          const sx = ps.turretX + Math.cos(aimA) * mLen;
+          const sy = ps.turretY + Math.sin(aimA) * mLen;
+          const ex = sx + Math.cos(aimA) * (tDef.range || 5000);
+          const ey = sy + Math.sin(aimA) * (tDef.range || 5000);
+          const hit = raycastArena4Polygons(sx, sy, ex, ey, ps.id);
           orbitalControlState.railAimEndX = hit ? hit.x : ex;
           orbitalControlState.railAimEndY = hit ? hit.y : ey;
 
