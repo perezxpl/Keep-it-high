@@ -224,11 +224,11 @@ test('3. P-01 detonates fuel barrels & renders clean VFX (0 shadowBlur, 0 gradie
     const cs = ctrlAudit.getStats();
     assert.equal(cs.arcCalls, 0, `${ps.id} controlled turret must NOT draw translucent arc cone`);
     assert.equal(cs.fillCalls, 0, `${ps.id} controlled turret must NOT fill arc sector`);
-    assert.ok(cs.strokeCalls >= 1, `${ps.id} controlled turret must keep axial dashed aim line`);
-    assert.equal(cs.nanCount, 0, `${ps.id} aim line NaN`);
-    assert.equal(cs.maxShadowBlur, 0, `${ps.id} aim line shadowBlur`);
-    assert.equal(cs.gradientCalls, 0, `${ps.id} aim line gradients`);
-    assert.equal(cs.filterUsed, false, `${ps.id} aim line filter`);
+    assert.equal(cs.strokeCalls, 0, `${ps.id} controlled turret must NOT draw aiming laser guide line`);
+    assert.equal(cs.nanCount, 0, `${ps.id} aim audit NaN`);
+    assert.equal(cs.maxShadowBlur, 0, `${ps.id} aim audit shadowBlur`);
+    assert.equal(cs.gradientCalls, 0, `${ps.id} aim audit gradients`);
+    assert.equal(cs.filterUsed, false, `${ps.id} aim audit filter`);
     ps.isControlled = false;
   }
 

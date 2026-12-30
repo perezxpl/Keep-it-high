@@ -7,6 +7,7 @@
 // =========================================================================
 
 import {
+  ARENA_4_PLANETOID_DEFS,
   ARENA_4_PLATFORMS,
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H
@@ -33,7 +34,8 @@ import {
 } from '../../killstreaks/arenaSpecialBridge.js';
 import {
   setCameraOverride,
-  clearCameraOverride
+  clearCameraOverride,
+  computeFitBoundsCamera
 } from '../../cameraOverride.js';
 import {
   orbitalFlakBlasts,
@@ -50,11 +52,94 @@ import {
 export { orbitalFlakBlasts, orbitalFlakParticles };
 
 export const ORBITAL_CONTROL_DURATION = 16.0;
+export const ORBITAL_PANORAMA_MIN_ZOOM = 0.08;
 const MAX_ORBITAL_PROJECTILES = 48;
 const MAX_ORBITAL_BEAMS = 8;
 const P01_IGNORE_OWN_DIST = 180;
 const P01_SHAKE_FIRE = 4.2;
 const P01_SHAKE_BLAST = 6.5;
+
+export const ORBITAL_UNION_FIT_BOUNDS = (() => {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < ARENA_4_PLANETOID_DEFS.length; i++) {
+    const def = ARENA_4_PLANETOID_DEFS[i];
+    if (!def) continue;
+    const baseRad = Math.max(def.radius || 0, (def.unifiedSpriteWorldSize || 0) * 0.5);
+    let leftExt = baseRad;
+    let rightExt = baseRad;
+    let topExt = baseRad;
+    let botExt = baseRad;
+    const tDef = def.turret;
+    if (tDef) {
+      const mLen = (tDef.muzzleOffset && typeof tDef.muzzleOffset.x === 'number')
+        ? tDef.muzzleOffset.x
+        : (tDef.barrelLen || 0);
+      const baseA = tDef.baseAngle || 0;
+      const tipX = (tDef.localX || 0) + Math.cos(baseA) * mLen;
+      const tipY = (tDef.localY || 0) + Math.sin(baseA) * mLen;
+      if (-tipX > leftExt) leftExt = -tipX;
+      if (tipX > rightExt) rightExt = tipX;
+      if (-tipY > topExt) topExt = -tipY;
+      if (tipY > botExt) botExt = tipY;
+    }
+    if (def.cx - leftExt < minX) minX = def.cx - leftExt;
+    if (def.cx + rightExt > maxX) maxX = def.cx + rightExt;
+    if (def.cy - topExt < minY) minY = def.cy - topExt;
+    if (def.cy + botExt > maxY) maxY = def.cy + botExt;
+  }
+  return Object.freeze({
+    minX,
+    maxX,
+    minY,
+    maxY,
+    padXRatio: 0.06,
+    padYRatio: 0.08,
+    hudTopPx: 14,
+    hudBottomPx: 14,
+    minZoomFloor: ORBITAL_PANORAMA_MIN_ZOOM
+  });
+})();
+
+const _orbitalOvExtra = {
+  absoluteZoom: 0.25,
+  minZoomFloor: ORBITAL_PANORAMA_MIN_ZOOM,
+  fitBounds: ORBITAL_UNION_FIT_BOUNDS
+};
+
+function getOrbitalViewportSize() {
+  if (typeof document !== 'undefined') {
+    const c = document.getElementById('game') || document.getElementById('gameCanvas') || document.querySelector('canvas');
+    if (c && c.clientWidth > 0 && c.clientHeight > 0) {
+      return { w: c.clientWidth, h: c.clientHeight };
+    }
+  }
+  if (typeof window !== 'undefined') {
+    const vv = window.visualViewport;
+    if (vv && vv.width > 0 && vv.height > 0) {
+      return { w: Math.ceil(vv.width), h: Math.ceil(vv.height) };
+    }
+    if (window.innerWidth > 0 && window.innerHeight > 0) {
+      return { w: window.innerWidth, h: window.innerHeight };
+    }
+  }
+  return { w: 1920, h: 1080 };
+}
+
+export function computeOrbitalPanoramicFrame(viewW = 1920, viewH = 1080) {
+  return computeFitBoundsCamera(ORBITAL_UNION_FIT_BOUNDS, viewW, viewH);
+}
+
+function applyOrbitalPanoramicCameraOverride() {
+  const vp = getOrbitalViewportSize();
+  const frame = computeOrbitalPanoramicFrame(vp.w, vp.h);
+  _orbitalOvExtra.absoluteZoom = frame.zoom;
+  _orbitalOvExtra.minZoomFloor = ORBITAL_PANORAMA_MIN_ZOOM;
+  _orbitalOvExtra.fitBounds = ORBITAL_UNION_FIT_BOUNDS;
+  setCameraOverride(true, frame.cx, frame.cy, frame.zoom, true, _orbitalOvExtra);
+}
 
 const _polyRayHit = {
   hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false
@@ -1030,8 +1115,7 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
 
   const hooks = getOrbitalEngineHooks();
   if (!owner.isBot && !owner.isRemote) {
-    const startZoom = ps.radius >= 1000 ? 0.44 : (ps.radius >= 800 ? 0.47 : 0.51);
-    setCameraOverride(true, ps.cx, ps.cy, startZoom, true);
+    applyOrbitalPanoramicCameraOverride();
     if (hooks && typeof hooks.combatFeed === 'function') {
       hooks.combatFeed('KILL', `[ORBITA] PODPIETO: ${ps.def.name} // ${ps.def.turret.name} (${Math.round(duration)}S)`);
     }
@@ -1085,13 +1169,9 @@ export function updateOrbitalStrike(dt, combatants) {
       // Operator pozostaje przypiety w rdzeniu planetoidy podczas jej obrotu
       pinOperatorToTerminal(ps, owner);
 
-      // Aktualizacja kamery dla lokalnego operatora (szersze oddalenie na powiekszone przeciwlegle planetoidy)
+      // Panoramiczna kamera orbitalna obejmujaca jednoczesnie wszystkie 3 planetoidy
       if (!owner.isBot && !owner.isRemote) {
-        const lookDist = 480 + ps.radius * 0.30;
-        const lookX = ps.cx + Math.cos(ps.turretWorldAngle) * lookDist;
-        const lookY = ps.cy + Math.sin(ps.turretWorldAngle) * (lookDist * 0.52);
-        const zoomMult = ps.radius >= 1000 ? 0.44 : (ps.radius >= 800 ? 0.47 : 0.51);
-        setCameraOverride(true, lookX, lookY, zoomMult, true);
+        applyOrbitalPanoramicCameraOverride();
       }
 
       // Ciezki, mechaniczny obrot lufy z bezwladnoscia i limitem predkosci sledzenia (P-01 > P-02 > P-03)

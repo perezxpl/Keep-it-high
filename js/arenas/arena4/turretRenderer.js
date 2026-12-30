@@ -6,16 +6,12 @@
 //   2) drawPlanetoidMovingBarrels       (ruchome lufy na barrelPivot z odrzutem)
 //   3) [korpus wielokatow skalnych w renderer.js]
 //   4) drawPlanetoidCasemateShield      (nieruchoma przednia oslona pancernej kazamaty)
-//   5) drawPlanetoidTurretAimAndMuzzleFx (linia celowania, blyski wylotu, dym, luki)
+//   5) drawPlanetoidTurretAimAndMuzzleFx (wiazka ladowania P-03, blyski wylotu, dym)
 // Gotowe sloty pod podmiane na sprite'y WebP w Etapie 2B (casemateAnchor, barrelPivot,
 // recoilAxis, muzzleOffset, setTurretSpriteRegistry).
 // ZERO shadowBlur > 0, ZERO gradientow, ZERO ctx.filter, ZERO alokacji w draw().
 // ZERO EMOJIS.
 // =========================================================================
-
-const _dashRail = [6, 5];
-const _dashFlakAim = [18, 9];
-const _dashEmpty = [];
 
 function drawBarrelHeatOverlay(ctx, tipX, cy, halfH, heat) {
   if (!heat || heat <= 0.15) return;
@@ -830,90 +826,32 @@ export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null
 
 /**
  * WARSTWA 4 (w przestrzeni swiata, po postaciach):
- * Czysty celownik osiowy, wiazka ladowania Railguna
- * oraz efekty wylotu (blysk przy aktywnej lufie P-01, dym z hamulca P-02, impuls P-03).
+ * Wiazka ladowania bojowego strzalu Railguna (P-03) oraz efekty wylotu
+ * (blysk przy aktywnej lufie P-01, dym z hamulca P-02, impuls P-03).
+ * Czysty widok przed lufa podczas celowania (bez linii lasera celowniczego).
  */
 export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, nowTime) {
   if (!ctx || !ps || !ps.def || !ps.def.turret) return;
   const tDef = ps.def.turret;
   const tx = ps.turretX;
   const ty = ps.turretY;
-  const isCtrl = !!ps.isControlled;
 
-  // 1. Czysta przerywana linia celowania biegnaca prosto od lufy (bez stozka kata)
-  if (isCtrl) {
-    ctx.save();
+  // 1. Wlasciwa wiazka ladowania strzalu Railguna (P-03) — tylko podczas aktywnego ladowania
+  if (ps.isControlled && tDef.type === 'RAILGUN' && orbitalControlState && orbitalControlState.railCharging) {
     const aimA = ps.turretWorldAngle;
     const mLenBase = (tDef.muzzleOffset && tDef.muzzleOffset.x) || tDef.barrelLen || 52;
-    const recBase = (tDef.type === 'RAILGUN') ? (ps.railRecoil || 0) : (tDef.type === 'NAPALM_MORTAR' ? (ps.mortarRecoil || 0) : 0);
-    const muzzleStartDist = Math.max(0, mLenBase - recBase);
+    const muzzleStartDist = Math.max(0, mLenBase - (ps.railRecoil || 0));
     const muzzleStartX = tx + Math.cos(aimA) * muzzleStartDist;
     const muzzleStartY = ty + Math.sin(aimA) * muzzleStartDist;
-    const aimLen = tDef.type === 'RAILGUN' ? 2150 : 1240;
-    const cosAim = Math.cos(aimA);
-    const sinAim = Math.sin(aimA);
-    if (tDef.type === 'TWIN_AUTOCANNON') {
-      // Militarny pulsacyjny wektor naprowadzania P-01 (bursztynowo-czerwony, odrozniony od niebieskiego P-03)
-      const aimPulse = 0.70 + 0.30 * Math.sin(nowTime * 10.5);
-      const endX = tx + cosAim * aimLen;
-      const endY = ty + sinAim * aimLen;
-      const px = -sinAim;
-      const py = cosAim;
-      ctx.globalAlpha = 0.58 * aimPulse;
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 3.0;
-      ctx.setLineDash(_dashFlakAim);
-      ctx.beginPath();
-      ctx.moveTo(muzzleStartX, muzzleStartY);
-      ctx.lineTo(endX, endY);
-      ctx.stroke();
-
-      ctx.globalAlpha = 0.90;
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(muzzleStartX, muzzleStartY);
-      ctx.lineTo(endX, endY);
-      ctx.stroke();
-      ctx.setLineDash(_dashEmpty);
-
-      // Znaczniki dalmierza wzdluz osi celowania + grot celownika
-      ctx.strokeStyle = '#f59e0b';
-      ctx.globalAlpha = 0.65;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (let dTick = 540; dTick < aimLen - 80; dTick += 230) {
-        const rx = tx + cosAim * dTick;
-        const ry = ty + sinAim * dTick;
-        ctx.moveTo(rx - px * 7, ry - py * 7);
-        ctx.lineTo(rx + px * 7, ry + py * 7);
-      }
-      ctx.moveTo(endX - cosAim * 12 - px * 9, endY - sinAim * 12 - py * 9);
-      ctx.lineTo(endX, endY);
-      ctx.lineTo(endX - cosAim * 12 + px * 9, endY - sinAim * 12 + py * 9);
-      ctx.stroke();
-    } else {
-      ctx.globalAlpha = 0.72;
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash(_dashRail);
-      ctx.beginPath();
-      ctx.moveTo(muzzleStartX, muzzleStartY);
-      ctx.lineTo(tx + cosAim * aimLen, ty + sinAim * aimLen);
-      ctx.stroke();
-      ctx.setLineDash(_dashEmpty);
-    }
-
-    if (tDef.type === 'RAILGUN' && orbitalControlState && orbitalControlState.railCharging) {
-      const cr = ps.chargeRatio || 0;
-      ctx.globalAlpha = 0.45 + cr * 0.55;
-      ctx.strokeStyle = ps.def.hasBakedStation ? '#38bdf8' : '#e879f9';
-      ctx.lineWidth = 2 + cr * 5;
-      ctx.beginPath();
-      ctx.moveTo(muzzleStartX, muzzleStartY);
-      ctx.lineTo(orbitalControlState.railAimEndX, orbitalControlState.railAimEndY);
-      ctx.stroke();
-    }
+    const cr = ps.chargeRatio || 0;
+    ctx.save();
+    ctx.globalAlpha = 0.45 + cr * 0.55;
+    ctx.strokeStyle = ps.def.hasBakedStation ? '#38bdf8' : '#e879f9';
+    ctx.lineWidth = 2 + cr * 5;
+    ctx.beginPath();
+    ctx.moveTo(muzzleStartX, muzzleStartY);
+    ctx.lineTo(orbitalControlState.railAimEndX, orbitalControlState.railAimEndY);
+    ctx.stroke();
     ctx.restore();
   }
 
