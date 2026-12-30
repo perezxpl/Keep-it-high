@@ -13,7 +13,8 @@
 import {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
-  ARENA_4_ABYSS_DEATH_Y
+  ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_PLATFORMS
 } from './layout.js';
 import { planetoidStates } from './planetoidPhysics.js';
 import {
@@ -24,8 +25,10 @@ import {
   orbitalFlakParticles,
   orbitalMortarBlasts,
   orbitalMortarParticles,
-  orbitalMortarBomblets
+  orbitalMortarBomblets,
+  orbitalMortarImpact
 } from './planetoidStrike.js';
+import { drawMortarImpactZone } from './mortarFx.js';
 import {
   stepBeltBackground,
   initBeltTailBackdrop,
@@ -139,6 +142,12 @@ export function drawArena4Background(ctx, camera) {
 
   // Organiczne przekroje 3 glownych planetoid (jaskinie, wregi, silniki korekcyjne, skala 1:1)
   drawPlanetoidCutawayBodies(ctx, nowTime);
+
+  // Czysta czerwona plama pola razenia P-02 przycieta do kolizji skal (zero stroke/kresek)
+  if (orbitalMortarImpact.active && orbitalMortarImpact.hit) {
+    const mortarRadius = (orbitalControlState.planetoid && orbitalControlState.planetoid.def && orbitalControlState.planetoid.def.turret && orbitalControlState.planetoid.def.turret.blastRadius) || 210;
+    drawMortarImpactZone(ctx, orbitalMortarImpact, mortarRadius, ARENA_4_PLATFORMS, nowTime);
+  }
 
   ctx.restore();
 }

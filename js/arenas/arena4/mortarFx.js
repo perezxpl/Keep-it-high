@@ -460,3 +460,83 @@ export function resetMortarFx() {
   _p02SteamAccum = 0;
   _p02TrailAccum = 0;
 }
+
+/**
+ * Czysta czerwona plama pola razenia P-02 przycieta scisle do ksztaltu kolizji skal (ctx.clip()).
+ * ZERO stroke(), ZERO setLineDash(), ZERO kresek/obrysow/lukow/gradientow/shadowBlur/alokacji.
+ */
+export function drawMortarImpactZone(ctx, impact, blastRadius, platforms, nowSec) {
+  if (!ctx || !impact || !impact.active || !impact.hit) return;
+  if (!Array.isArray(platforms) || platforms.length === 0) return;
+  const r = (typeof blastRadius === 'number' && blastRadius > 0) ? blastRadius : 210;
+  const ix = impact.x;
+  const iy = impact.y;
+  if (!Number.isFinite(ix) || !Number.isFinite(iy)) return;
+
+  const boxMinX = ix - r;
+  const boxMaxX = ix + r;
+  const boxMinY = iy - r;
+  const boxMaxY = iy + r;
+
+  // 1. Szybki bezalokacyjny test AABB: czy ktorykolwiek wielokat skaly przecina strefe splash
+  let overlapsAny = false;
+  for (let i = 0; i < platforms.length; i++) {
+    const plat = platforms[i];
+    if (!plat || plat.isWall || plat.solid === false || !plat.isClosedPolygon) continue;
+    const poly = plat.polygon;
+    if (!Array.isArray(poly) || poly.length < 3) continue;
+    const b = plat._polyBounds;
+    if (b) {
+      if (b.maxX < boxMinX || b.minX > boxMaxX || b.maxY < boxMinY || b.minY > boxMaxY) continue;
+    } else if (plat.x + plat.w < boxMinX || plat.x > boxMaxX || plat.y + plat.h < boxMinY || plat.y > boxMaxY) {
+      continue;
+    }
+    overlapsAny = true;
+    break;
+  }
+  if (!overlapsAny) return;
+
+  // 2. Jedna sciezka maski ze swiatowych wierzcholkow wszystkich kolidujacych skal -> ctx.clip()
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < platforms.length; i++) {
+    const plat = platforms[i];
+    if (!plat || plat.isWall || plat.solid === false || !plat.isClosedPolygon) continue;
+    const poly = plat.polygon;
+    if (!Array.isArray(poly) || poly.length < 3) continue;
+    const b = plat._polyBounds;
+    if (b) {
+      if (b.maxX < boxMinX || b.minX > boxMaxX || b.maxY < boxMinY || b.minY > boxMaxY) continue;
+    } else if (plat.x + plat.w < boxMinX || plat.x > boxMaxX || plat.y + plat.h < boxMinY || plat.y > boxMaxY) {
+      continue;
+    }
+    ctx.moveTo(poly[0].x, poly[0].y);
+    for (let v = 1; v < poly.length; v++) {
+      ctx.lineTo(poly[v].x, poly[v].y);
+    }
+    ctx.closePath();
+  }
+  if (typeof ctx.clip === 'function') ctx.clip();
+
+  // 3. Czysta warstwowa czerwona plama (fill ONLY - zero stroke/obrysow/kresek/gradientow)
+  const pulse = Math.sin((Number.isFinite(nowSec) ? nowSec : 0) * 6.0) * 0.06;
+  ctx.fillStyle = '#dc2626';
+  ctx.globalAlpha = 0.36 + pulse;
+  ctx.beginPath();
+  ctx.arc(ix, iy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ef4444';
+  ctx.globalAlpha = 0.42;
+  ctx.beginPath();
+  ctx.arc(ix, iy, r * 0.58, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ff4141';
+  ctx.globalAlpha = 0.58;
+  ctx.beginPath();
+  ctx.arc(ix, iy, r * 0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}

@@ -23,10 +23,146 @@ import {
   tickP02BarrelSteam,
   resetMortarFx
 } from './mortarFx.js';
+import { ARENA_4_WORLD_W, ARENA_4_WORLD_H } from './layout.js';
+import { intersectSegmentWithClosedPolygon } from '../../obstacles/polygonCollision.js';
 
+export const P02_MORTAR_LIFE = 320;
 export const P02_SHAKE_FIRE = 6.0;
 export const P02_SHAKE_BLAST = 11.5;
 export const P02_SHAKE_SUB = 3.0;
+
+// Prealokowane bufory predyktora balistycznego P-02 (ZERO alokacji na klatke)
+const _predStateScratch = { x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, gravity: 0, distTraveled: 0 };
+const _predPolyHitScratch = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
+
+/**
+ * Wspoldzielony krok kinematyki pocisku P-02 (1:1 miedzy lotem rzeczywistym a predyktorem).
+ */
+export function stepP02BallisticPoint(state, stepScale) {
+  state.prevX = state.x;
+  state.prevY = state.y;
+  if (state.gravity > 0) state.vy += state.gravity * stepScale;
+  state.x += state.vx * stepScale;
+  state.y += state.vy * stepScale;
+  state.distTraveled += Math.hypot(state.x - state.prevX, state.y - state.prevY);
+}
+
+/**
+ * Deterministyczny predyktor miejsca uderzenia bomby P-02 w obracane wielokaty skalne.
+ * Zapisuje wynik w przekazanym statycznym obiekcie outResult (ZERO alokacji na klatke).
+ */
+export function predictMortarImpact(planetoidState, turretDef, platforms, outResult) {
+  if (!outResult) return null;
+  outResult.active = false;
+  outResult.hit = false;
+  outResult.x = 0;
+  outResult.y = 0;
+  outResult.impactVx = 0;
+  outResult.impactVy = 0;
+  outResult.ticks = 0;
+  outResult.dist = 0;
+
+  if (!planetoidState || !turretDef || !Array.isArray(platforms)) return outResult;
+
+  const cosA = Math.cos(planetoidState.turretWorldAngle);
+  const sinA = Math.sin(planetoidState.turretWorldAngle);
+  const muzzleLen = (turretDef.muzzleOffset && typeof turretDef.muzzleOffset.x === 'number')
+    ? turretDef.muzzleOffset.x
+    : (turretDef.barrelLen || 150);
+
+  const st = _predStateScratch;
+  st.x = planetoidState.turretX + cosA * muzzleLen;
+  st.y = planetoidState.turretY + sinA * muzzleLen;
+  st.prevX = st.x;
+  st.prevY = st.y;
+  st.vx = cosA * turretDef.projectileSpeed;
+  st.vy = sinA * turretDef.projectileSpeed;
+  st.gravity = turretDef.gravity || 0;
+  st.distTraveled = 0;
+
+  outResult.active = true;
+  const ownId = planetoidState.id;
+
+  for (let tick = 1; tick <= P02_MORTAR_LIFE; tick++) {
+    stepP02BallisticPoint(st, 1);
+
+    if (st.x < -80 || st.x > ARENA_4_WORLD_W + 80 || st.y < -260 || st.y > ARENA_4_WORLD_H + 120) {
+      outResult.x = st.x;
+      outResult.y = st.y;
+      outResult.impactVx = st.vx;
+      outResult.impactVy = st.vy;
+      outResult.ticks = tick;
+      outResult.dist = st.distTraveled;
+      return outResult;
+    }
+
+    const ignoreOwn = st.distTraveled < P02_IGNORE_OWN_DIST;
+    const x1 = st.prevX;
+    const y1 = st.prevY;
+    const x2 = st.x;
+    const y2 = st.y;
+    const segMinX = x1 < x2 ? x1 : x2;
+    const segMaxX = x1 > x2 ? x1 : x2;
+    const segMinY = y1 < y2 ? y1 : y2;
+    const segMaxY = y1 > y2 ? y1 : y2;
+
+    let bestT = 1.0001;
+    let bestX = x2;
+    let bestY = y2;
+    let hitAny = false;
+
+    for (let i = 0; i < platforms.length; i++) {
+      const plat = platforms[i];
+      if (!plat || !plat.blocksBullets || plat.solid === false) continue;
+      if (ignoreOwn && plat.planetoidId === ownId) continue;
+
+      if (plat.isClosedPolygon && Array.isArray(plat.polygon)) {
+        const b = plat._polyBounds;
+        if (b && (segMaxX < b.minX - 2 || segMinX > b.maxX + 2 || segMaxY < b.minY - 2 || segMinY > b.maxY + 2)) {
+          continue;
+        }
+        const h = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, b, _predPolyHitScratch);
+        if (h && h.hit && h.t < bestT) {
+          bestT = h.t;
+          bestX = h.x;
+          bestY = h.y;
+          hitAny = true;
+        }
+      } else if (plat.isWall) {
+        const dx = x2 - x1;
+        if (Math.abs(dx) > 1e-5) {
+          const edgeX = dx > 0 ? plat.x : (plat.x + plat.w);
+          const t = (edgeX - x1) / dx;
+          if (t >= 0 && t <= 1 && t < bestT) {
+            bestT = t;
+            bestX = edgeX;
+            bestY = y1 + (y2 - y1) * t;
+            hitAny = true;
+          }
+        }
+      }
+    }
+
+    if (hitAny) {
+      outResult.hit = true;
+      outResult.x = bestX;
+      outResult.y = bestY;
+      outResult.impactVx = st.vx;
+      outResult.impactVy = st.vy;
+      outResult.ticks = tick;
+      outResult.dist = st.distTraveled;
+      return outResult;
+    }
+  }
+
+  outResult.x = st.x;
+  outResult.y = st.y;
+  outResult.impactVx = st.vx;
+  outResult.impactVy = st.vy;
+  outResult.ticks = P02_MORTAR_LIFE;
+  outResult.dist = st.distTraveled;
+  return outResult;
+}
 
 function applyP02SplashDamage(hitX, hitY, radius, splashDmg, combatants, directTarget, kbX, kbY, kbLift, edgeFloor, owner, ownerTeam, ownerName, deps) {
   if (!Array.isArray(combatants)) return;
@@ -196,7 +332,7 @@ export function fireP02MortarShot(ps, cosA, sinA, muzzleLen, fromNetwork, deps) 
   p.clusterCount = tDef.clusterCount || 0;
   p.clusterDamage = tDef.clusterDamage || 0;
   p.clusterRadius = tDef.clusterRadius || 0;
-  p.life = 360; // 6.0 s przy 60 FPS - pelny zasieg luku mozdzierzowego bez przedwczesnego wygasania
+  p.life = P02_MORTAR_LIFE; // 5.33 s przy 60 FPS - wspolny limit z predyktorem predictMortarImpact
   p.color = tDef.color;
   p.owner = ctrl.owner;
   p.ownerTeam = ctrl.ownerTeam;

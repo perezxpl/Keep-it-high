@@ -25,6 +25,7 @@ import {
 } from './turretP01Flak.js';
 import {
   detonateP02Mortar, fireP02MortarShot, updateP02Control, stepP02Projectile,
+  stepP02BallisticPoint, predictMortarImpact,
   updateP02Bomblets, updateP02Fx, tickP02Ambient, resetP02Turret
 } from './turretP02Mortar.js';
 import { orbitalBeams, fireP03PlasmaShot, updateP03Control, updateP03Beams, resetP03Turret } from './turretP03Plasma.js';
@@ -113,6 +114,10 @@ for (let i = 0; i < MAX_ORBITAL_PROJECTILES; i++) {
 }
 
 let _projCursor = 0;
+
+export const orbitalMortarImpact = {
+  active: false, hit: false, x: 0, y: 0, impactVx: 0, impactVy: 0, ticks: 0, dist: 0
+};
 
 export const orbitalControlState = {
   active: false, planetoidId: null, planetoid: null,
@@ -410,12 +415,16 @@ export function updateOrbitalProjectiles(dt, combatants) {
     const p = orbitalProjectiles[i];
     if (!p.active) continue;
 
-    p.prevX = p.x;
-    p.prevY = p.y;
-    if (p.gravity > 0) p.vy += p.gravity * stepScale;
-    p.x += p.vx * stepScale;
-    p.y += p.vy * stepScale;
-    p.distTraveled += Math.hypot(p.x - p.prevX, p.y - p.prevY);
+    if (p.kind === 'NAPALM_MORTAR') {
+      stepP02BallisticPoint(p, stepScale);
+    } else {
+      p.prevX = p.x;
+      p.prevY = p.y;
+      if (p.gravity > 0) p.vy += p.gravity * stepScale;
+      p.x += p.vx * stepScale;
+      p.y += p.vy * stepScale;
+      p.distTraveled += Math.hypot(p.x - p.prevX, p.y - p.prevY);
+    }
     p.life -= stepScale;
 
     if (p.life <= 0 || p.x < -80 || p.x > ARENA_4_WORLD_W + 80 || p.y < -260 || p.y > ARENA_4_WORLD_H + 120) {
@@ -479,6 +488,8 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   orbitalControlState.inputFiring = false;
   orbitalControlState.inputAimActive = false;
   orbitalControlState.inputAimMode = 'NONE';
+  orbitalMortarImpact.active = false;
+  orbitalMortarImpact.hit = false;
   clearCameraOverride();
 
   const hooks = getOrbitalEngineHooks();
@@ -640,10 +651,20 @@ export function updateOrbitalStrike(dt, combatants) {
       else if (tType === 'TWIN_AUTOCANNON') updateP01Control(ps, safeDt, combatants, fireTurretShot, turretDeps);
       else updateP02Control(ps, combatants, fireTurretShot, turretDeps);
 
+      if (tType === 'NAPALM_MORTAR' && orbitalControlState.active) {
+        predictMortarImpact(ps, ps.def.turret, ARENA_4_PLATFORMS, orbitalMortarImpact);
+      } else {
+        orbitalMortarImpact.active = false;
+        orbitalMortarImpact.hit = false;
+      }
+
       if (orbitalControlState.timer <= 0 || (orbitalControlState.ammoLeft <= 0 && !orbitalControlState.railCharging)) {
         deactivateOrbitalTurret(orbitalControlState.ammoLeft <= 0 ? 'ammo_empty' : 'expired');
       }
     }
+  } else {
+    orbitalMortarImpact.active = false;
+    orbitalMortarImpact.hit = false;
   }
 
   for (let i = 0; i < planetoidStates.length; i++) planetoidStates[i].localPlayerNearTerminal = false;
@@ -674,6 +695,8 @@ export function resetOrbitalStrike() {
   resetP01Turret();
   resetP02Turret();
   resetP03Turret(turretDeps);
+  orbitalMortarImpact.active = false;
+  orbitalMortarImpact.hit = false;
   _projCursor = 0;
 }
 
