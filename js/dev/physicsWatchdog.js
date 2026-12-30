@@ -13,7 +13,7 @@ import { player } from '../player.js';
 import { getActiveBots, setBotCount } from '../bot.js';
 
 export const watchdogState = {
-  enabled: true,
+  enabled: false,
   autoPlaytestEnabled: false,
   strictMode: false,
   frameCount: 0,
@@ -1010,12 +1010,19 @@ export function checkAndInitAutoPlaytest() {
   const params = new URLSearchParams(window.location.search);
   const isAiTest = params.get('aiTest') === '1' || params.has('aiTest');
   const isStrict = params.get('strict') === '1' || params.has('strict');
+  const isWatchdog = params.get('watchdog') === '1' || params.has('watchdog');
 
   if (isStrict) {
     watchdogState.strictMode = true;
+    watchdogState.enabled = true;
+  }
+
+  if (isWatchdog) {
+    watchdogState.enabled = true;
   }
 
   if (isAiTest) {
+    watchdogState.enabled = true;
     watchdogState.autoPlaytestEnabled = true;
     installCanvasProfiler();
     canvasProfiler.active = true;

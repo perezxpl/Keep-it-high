@@ -8,6 +8,7 @@
 export const MAX_MORTAR_BLASTS = 20;
 export const MAX_MORTAR_PARTICLES = 240;
 export const MAX_MORTAR_BOMBLETS = 30;
+export const mortarFxStats = { clipCalls: 0 };
 export const P02_CLUSTER_COUNT = 5;
 export const P02_CLUSTER_DAMAGE = 34;
 export const P02_CLUSTER_RADIUS = 68;
@@ -516,7 +517,7 @@ export function drawMortarImpactZone(ctx, impact, blastRadius, platforms, nowSec
     }
     ctx.closePath();
   }
-  if (typeof ctx.clip === 'function') ctx.clip();
+  if (typeof ctx.clip === 'function') { mortarFxStats.clipCalls++; ctx.clip(); }
 
   // 3. Czysta warstwowa czerwona plama (fill ONLY - zero stroke/obrysow/kresek/gradientow)
   const pulse = Math.sin((Number.isFinite(nowSec) ? nowSec : 0) * 6.0) * 0.06;

@@ -870,10 +870,15 @@ test('6. Rock carving destruction: outward (hitNx,hitNy), hitPlanetoidId, clippe
       assert.ok(sampleScorch.planetoidId === 'KOPALNIA' || sampleScorch.planetoidId === 'ODLAMEK');
       assert.ok(Number.isFinite(sampleScorch.localX) && Number.isFinite(sampleScorch.localY) && Number.isFinite(sampleScorch.localAngle));
 
+      const scorchTarget = planetoidStates.find((p) => p.id === sampleScorch.planetoidId) || mine;
       for (const zoom of [0.115, 0.75]) {
+        const vw = 844 / zoom;
+        const vh = 390 / zoom;
+        const camX = zoom < 0.25 ? -448 : (scorchTarget.cx - vw * 0.5);
+        const camY = zoom < 0.25 ? 245 : (scorchTarget.cy - vh * 0.5);
         const spy = makeSpyCtx(844, 390);
-        drawArena4Background(spy.ctx, { x: 400, y: 200, zoom, viewWidth: 844 / zoom, viewHeight: 390 / zoom });
-        drawArena4Foreground(spy.ctx, { x: 400, y: 200, zoom, viewWidth: 844 / zoom, viewHeight: 390 / zoom });
+        drawArena4Background(spy.ctx, { x: camX, y: camY, zoom, viewWidth: vw, viewHeight: vh });
+        drawArena4Foreground(spy.ctx, { x: camX, y: camY, zoom, viewWidth: vw, viewHeight: vh });
         const st = spy.stats();
         assert.equal(st.nanCount, 0, `mid-sweep zoom=${zoom}: 0 NaN required`);
         assert.equal(st.maxShadowBlur, 0, `mid-sweep zoom=${zoom}: 0 shadowBlur required`);
@@ -1088,9 +1093,13 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
 
   // D. Audyt spyCtx obu warstw przewiertu (zoom = 0.115 i 0.75 przy boreProgress = 1.0)
   for (const zoom of [0.115, 0.75]) {
+    const vw = 844 / zoom;
+    const vh = 390 / zoom;
+    const camX = zoom < 0.25 ? -448 : (mine.cx - vw * 0.5);
+    const camY = zoom < 0.25 ? 245 : (mine.cy - vh * 0.5);
     const boreSpy = makeSpyCtx(844, 390);
-    drawArena4Background(boreSpy.ctx, { x: 400, y: 200, zoom, viewWidth: 844 / zoom, viewHeight: 390 / zoom });
-    drawArena4Foreground(boreSpy.ctx, { x: 400, y: 200, zoom, viewWidth: 844 / zoom, viewHeight: 390 / zoom });
+    drawArena4Background(boreSpy.ctx, { x: camX, y: camY, zoom, viewWidth: vw, viewHeight: vh });
+    drawArena4Foreground(boreSpy.ctx, { x: camX, y: camY, zoom, viewWidth: vw, viewHeight: vh });
     const bs = boreSpy.stats();
     assert.equal(bs.nanCount, 0, `bore zoom=${zoom}: 0 NaN required`);
     assert.equal(bs.maxShadowBlur, 0, `bore zoom=${zoom}: 0 shadowBlur required`);

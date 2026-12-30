@@ -4,6 +4,7 @@
 // =========================================================================
 
 import { rightStick } from '../mobileControls.js';
+import { camera } from '../camera.js';
 import { isFlareThrowType, getFlareTypeFromThrowType } from '../killstreaks/tacticalFlare.js';
 import { normalizeGender, hasJetpackEquipped, hasRocketBootsEquipped } from '../classes/index.js';
 import { DEFAULT_VISUALS, localPlayerCustomVisuals } from './hair.js';
@@ -135,6 +136,53 @@ export { drawWeaponSilhouette, drawWeaponSlot, drawEntityHealthBar } from '../ui
 export { drawGrenadeTrajectory } from './renderer/overlays.js';
 export { drawPlayerNameplate, drawVectorRankInsignia, resolveNameplateAnchor, resolveNameplatePalette } from './renderer/nameplate.js';
 
+export const ORBITAL_PLAYER_LOD_ZOOM = 0.28;
+
+/**
+ * Lekki LOD sylwetki postaci dla dalekiego zoomu panoramicznego (zoom < 0.28, ok. 8-15 px na ekranie).
+ * ZERO shadowBlur, ZERO ctx.clip(), ZERO gradientow, ZERO tekstow, ZERO alokacji.
+ */
+function drawPlayerOrbitalLOD(ctx, p) {
+  if (!ctx || !p || p.isDead || p.isGibbed) return;
+  if (p.acidDeath && p.acidDeath.active) return;
+
+  const w = p.w || 24;
+  const h = p.isProne ? 26 : (p.isCrouching ? 45 : (p.h || 70));
+  const cx = p.x + w * 0.5;
+  const bottomY = p.y + (p.h || 70);
+  const topY = bottomY - h;
+
+  const isLocal = (typeof window !== 'undefined' && p === window.player);
+  const team = p.team || '';
+  const bodyColor = isLocal ? '#fde047' : (team === 'CYAN' ? '#22d3ee' : (team === 'ORANGE' ? '#f97316' : '#f87171'));
+
+  // Ciemna otoczka sylwetki zapewnia czytelnosc na bazaltowych skalach Areny 4
+  const bodyW = p.isJuggernaut ? 34 : 28;
+  const halfW = bodyW * 0.5;
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(cx - halfW - 3, topY - 3, bodyW + 6, h + 6);
+
+  // Korpus w kolorze druzyny
+  ctx.fillStyle = bodyColor;
+  ctx.fillRect(cx - halfW, topY + 12, bodyW, Math.max(10, h - 12));
+
+  // Jasna glowa / punkt orientacyjny
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(cx - 8, topY, 16, 12);
+
+  // Prosty 2-prostokatowy pasek HP nad postacia (bez tekstu i bez obrysow)
+  const maxHp = p.maxHp || 100;
+  const hpFrac = Math.max(0, Math.min(1, (p.hp ?? maxHp) / maxHp));
+  const barW = 46;
+  const barH = 9;
+  const barX = cx - barW * 0.5;
+  const barY = topY - 18;
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(barX - 2, barY - 2, barW + 4, barH + 4);
+  ctx.fillStyle = hpFrac > 0.5 ? '#22c55e' : (hpFrac > 0.25 ? '#eab308' : '#ef4444');
+  ctx.fillRect(barX, barY, barW * hpFrac, barH);
+}
+
 /**
  * Orkiestruje pelny potok renderowania postaci 2.5D (gracz, bot, zombie, podglad kreatora/menu)
  */
@@ -143,6 +191,14 @@ export function drawPlayer(ctx, GROUND_Y, p) {
 
   if (isPlayerCulledByCamera(p)) return;
   if (drawDissolvedOrGibbedLabel(ctx, p)) return;
+
+  const camZoom = (camera && typeof camera.zoom === 'number' && Number.isFinite(camera.zoom) && camera.zoom > 0)
+    ? camera.zoom
+    : 1.0;
+  if (!p._isCreatorPreview && !p._isLobbyPreview && camZoom < ORBITAL_PLAYER_LOD_ZOOM) {
+    drawPlayerOrbitalLOD(ctx, p);
+    return;
+  }
 
   ctx.save();
 

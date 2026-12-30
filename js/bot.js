@@ -819,9 +819,9 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     )
   );
   const sensorWanted = (((brain.tickCounter + botIdxPhase) % 5 === 0) || brain.forceSensorRefresh || urgentHazard);
-  const sensorDue = sensorWanted && (urgentHazard || _sensorBudgetUsed < 1);
+  const sensorDue = sensorWanted && (criticalHazard || (urgentHazard ? _sensorBudgetUsed < 2 : _sensorBudgetUsed < 1));
   if (sensorDue) {
-    if (!urgentHazard) _sensorBudgetUsed++;
+    if (!criticalHazard) _sensorBudgetUsed++;
     brain.forceSensorRefresh = false;
     if (targetEnemy && !targetEnemy.isDead) {
       evaluateBotLineOfSight(botTarget, targetEnemy.x + (targetEnemy.w || 24) * 0.5, targetEnemy.y + (targetEnemy.h || 70) * 0.4, currentArenaId, groundY, brain);

@@ -15,6 +15,7 @@
 // =========================================================================
 
 export const MAX_BORE_SPARKS = 64;
+export const plasmaBoreFxStats = { clipCalls: 0 };
 
 export const orbitalPlasmaBoreSparks = new Array(MAX_BORE_SPARKS);
 for (let i = 0; i < MAX_BORE_SPARKS; i++) {
@@ -251,7 +252,7 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
     ctx.restore();
     return;
   }
-  if (typeof ctx.clip === 'function') ctx.clip();
+  if (typeof ctx.clip === 'function') { plasmaBoreFxStats.clipCalls++; ctx.clip(); }
 
   const prevComp = ctx.globalCompositeOperation || 'source-over';
   const prevCap = ctx.lineCap || 'butt';

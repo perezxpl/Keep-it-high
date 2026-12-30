@@ -22,6 +22,7 @@ export const perfState = {
   enabled: false,
   frameCount: 0,
   lastFrameTime: 0,
+  lastFrameWallStart: 0,
   lastDrawEndTime: 0,
   roundStartTime: 0,
   lastGameState: '',
@@ -36,6 +37,9 @@ export const perfState = {
   onePercentLowFps: 60,
   currentFrameDelta: 16.6,
   currentGpuGapMs: 0,
+  currentGapMs: 0,
+  currentRafDelayMs: 0,
+  currentUnmeasuredLoopMs: 0,
   currentExecTotalMs: 0,
 
   // Uśrednione wartości do wyświetlania w mini-HUD
@@ -159,7 +163,10 @@ export function beginFrame(now) {
   if (!perfState.enabled) return;
 
   const tNow = (typeof now === 'number' && now > 0) ? now : performance.now();
+  const wallNow = performance.now();
   perfState.frameCount++;
+  perfState.lastFrameWallStart = wallNow;
+  perfState.currentRafDelayMs = Math.max(0, wallNow - tNow);
 
   if (perfState.lastFrameTime > 0) {
     const delta = tNow - perfState.lastFrameTime;
@@ -185,10 +192,10 @@ export function beginFrame(now) {
       perfState.smoothedFps = perfState.smoothedFps * 0.9 + rawFps * 0.1;
     }
 
-    // Obliczanie GPU Gap (czas pomiędzy zakończeniem draw a startem rAF - idealnie ok. 16.6ms przy 60Hz)
+    // Obliczanie GPU Gap na tym samym zegarze ściennym (wallNow - lastDrawEndTime)
+    // oraz zachowanie kompatybilności gdy brak lastDrawEndTime
     if (perfState.lastDrawEndTime > 0) {
-      const timeSinceLastDraw = tNow - perfState.lastDrawEndTime;
-      // Jeśli czas od ostatniego draw przekracza standardowy interwał klatki, kompozytor/GPU dławił wątek
+      const timeSinceLastDraw = Math.max(wallNow - perfState.lastDrawEndTime, tNow - perfState.lastDrawEndTime);
       perfState.currentGpuGapMs = Math.max(0, timeSinceLastDraw - 16.66);
       perfState.smoothedGpuWaitMs = perfState.smoothedGpuWaitMs * 0.85 + perfState.currentGpuGapMs * 0.15;
     }
@@ -273,6 +280,9 @@ export function endFrame() {
   const t = perfState.currentTimings;
   const execTotal = t.updateMs + t.bgMs + t.fgMs + t.playersMs + t.fxMs + t.hudMs;
   perfState.currentExecTotalMs = execTotal;
+  perfState.currentGapMs = Math.max(0, perfState.currentFrameDelta - execTotal);
+  const loopWallMs = perfState.lastFrameWallStart > 0 ? Math.max(0, now - perfState.lastFrameWallStart) : execTotal;
+  perfState.currentUnmeasuredLoopMs = Math.max(0, loopWallMs - execTotal);
   perfState.smoothedExecMs = perfState.smoothedExecMs * 0.85 + execTotal * 0.15;
 
   // Wyznaczenie 2 najwolniejszych etapów dla mini-HUD
@@ -354,12 +364,19 @@ function createSnapshotEntry(now, timingSource) {
     }
   }
 
-  // Stan Areny (Arena 1: telemetria potoku GPU, Arena 3: most i pylony)
+  // Stan Areny (Arena 1: telemetria potoku GPU, Arena 3: most i pylony, Arena 4: pas orbitalny)
   let bridgeStatus = 'N/A';
   if (curArenaId.includes('arena-1') || curArenaId.includes('ARENA_1')) {
     if (typeof window !== 'undefined' && typeof window.getArena1PerfTelemetry === 'function') {
       const a1 = window.getArena1PerfTelemetry();
       bridgeStatus = a1?.summary || 'ARENA_1';
+    }
+  } else if (curArenaId.includes('arena-4') || curArenaId.includes('ARENA_4')) {
+    if (typeof window !== 'undefined' && typeof window.getArena4PerfTelemetry === 'function') {
+      const a4 = window.getArena4PerfTelemetry();
+      bridgeStatus = a4?.summary || `zoom=${(cam.zoom || 1).toFixed(3)}`;
+    } else {
+      bridgeStatus = `zoom=${(cam.zoom || 1).toFixed(3)}`;
     }
   } else if (curArenaId.includes('arena-3') || curArenaId.includes('ARENA_3')) {
     const pylons = (typeof window !== 'undefined' && window.ARENA_3_PYLONS) ? window.ARENA_3_PYLONS : null;
@@ -381,6 +398,9 @@ function createSnapshotEntry(now, timingSource) {
     frameDeltaMs: Number(delta.toFixed(1)),
     execTotalMs: Number(execTotal.toFixed(1)),
     gpuGapMs: Number(gpuGap.toFixed(1)),
+    gapMs: Number(perfState.currentGapMs.toFixed(1)),
+    rafDelayMs: Number(perfState.currentRafDelayMs.toFixed(1)),
+    unmeasuredLoopMs: Number(perfState.currentUnmeasuredLoopMs.toFixed(1)),
     isStallFrame,
     cam: { x: Math.round(cam.x), y: Math.round(cam.y) },
     player: { x: Math.round(p.x), y: Math.round(p.y), hp: Math.round(p.hp || 0) },
@@ -724,7 +744,7 @@ export function generatePerfReportText() {
 
     sorted.forEach((sp, idx) => {
       lines.push(``);
-      lines.push(`[#${idx + 1}] Czas: ${sp.timeSec}s rundy | Delta: ${sp.frameDeltaMs}ms (${sp.fps} FPS) | JS Exec: ${sp.execTotalMs}ms | GPU Wait: ${sp.gpuGapMs}ms`);
+      lines.push(`[#${idx + 1}] Czas: ${sp.timeSec}s rundy | Delta: ${sp.frameDeltaMs}ms (${sp.fps} FPS) | JS Exec: ${sp.execTotalMs}ms | GPU Wait: ${sp.gpuGapMs}ms | Gap: ${sp.gapMs ?? Number(Math.max(0, sp.frameDeltaMs - sp.execTotalMs).toFixed(1))}ms (rAF=${sp.rafDelayMs ?? 0}ms, unmeas=${sp.unmeasuredLoopMs ?? 0}ms)`);
       lines.push(`     Współrzędne: Kamera (${sp.cam.x}, ${sp.cam.y}), Gracz (${sp.player.x}, ${sp.player.y}, HP: ${sp.player.hp})`);
       lines.push(`     Podział JS: update=${sp.timings.updateMs}ms, bg=${sp.timings.bgMs}ms, fg=${sp.timings.fgMs}ms, players=${sp.timings.playersMs}ms, fx=${sp.timings.fxMs}ms, hud=${sp.timings.hudMs}ms${sp.isStallFrame ? ' [STALL PRZED KLATKĄ / GPU WAIT]' : ''}`);
       if (sp.updBreakdown) {

@@ -28,16 +28,20 @@ import {
   orbitalMortarBomblets,
   orbitalMortarImpact
 } from './planetoidStrike.js';
-import { drawMortarImpactZone } from './mortarFx.js';
+import { drawMortarImpactZone, mortarFxStats } from './mortarFx.js';
 import {
   drawP03HousingReactorLights,
   drawP03GodzillaBeamAndFx,
   drawPlasmaScorchesForPlanetoid,
-  drawPlasmaDustAndDebris
+  drawPlasmaDustAndDebris,
+  orbitalPlasmaScorches,
+  MAX_PLASMA_SCORCHES,
+  plasmaFxStats
 } from './plasmaFx.js';
 import {
   drawPlasmaBoreRockGlow,
-  drawPlasmaBoreSplashRays
+  drawPlasmaBoreSplashRays,
+  plasmaBoreFxStats
 } from './plasmaBoreFx.js';
 import {
   stepBeltBackground,
@@ -62,12 +66,63 @@ import {
   initArena4Assets,
   getArena4Assets,
   getPlanetoidBakedLayers,
-  getPlanetoidUnifiedSprite,
+  getPlanetoidSpriteForZoom,
   isDrawableImage
 } from './assets.js';
 import { arena4State } from './state.js';
 
 let _fallbackTime = 0;
+let _lastCanvasRef = null;
+let _lastScreenW = 1280;
+let _lastScreenH = 720;
+let _lastDprX = 1;
+let _lastDprY = 1;
+
+export const arena4PerfTelemetry = {
+  zoom: 1,
+  activeTurret: 'NONE',
+  flakActive: 0,
+  mortarActive: 0,
+  beamActive: 0,
+  scorchActive: 0,
+  clipCalls: 0,
+  drawnPlanetoids: 0,
+  usedMipmaps: 0,
+  summary: 'zoom=1.000, turret=NONE, flak=0, mortar=0, beam=0, scorch=0, clip=0, planets=0/3, mip=0'
+};
+
+export function getArena4PerfTelemetry() {
+  return arena4PerfTelemetry;
+}
+
+function refreshArena4PerfSnapshot(zoom, drawnPlanetoids, usedMipmaps, clipCalls, scorchActive) {
+  let flakActive = 0;
+  for (let i = 0; i < orbitalFlakBlasts.length; i++) {
+    if (orbitalFlakBlasts[i] && orbitalFlakBlasts[i].active) flakActive++;
+  }
+  let mortarActive = orbitalMortarImpact.active ? 1 : 0;
+  for (let i = 0; i < orbitalMortarBlasts.length; i++) {
+    if (orbitalMortarBlasts[i] && orbitalMortarBlasts[i].active) mortarActive++;
+  }
+  let beamActive = 0;
+  for (let i = 0; i < orbitalBeams.length; i++) {
+    if (orbitalBeams[i] && orbitalBeams[i].active) beamActive++;
+  }
+  const activeTurret = (orbitalControlState.active && orbitalControlState.planetoid && orbitalControlState.planetoid.def)
+    ? orbitalControlState.planetoid.def.code
+    : 'NONE';
+
+  arena4PerfTelemetry.zoom = zoom;
+  arena4PerfTelemetry.activeTurret = activeTurret;
+  arena4PerfTelemetry.flakActive = flakActive;
+  arena4PerfTelemetry.mortarActive = mortarActive;
+  arena4PerfTelemetry.beamActive = beamActive;
+  arena4PerfTelemetry.scorchActive = scorchActive;
+  arena4PerfTelemetry.clipCalls = clipCalls;
+  arena4PerfTelemetry.drawnPlanetoids = drawnPlanetoids;
+  arena4PerfTelemetry.usedMipmaps = usedMipmaps;
+  arena4PerfTelemetry.summary = `zoom=${zoom.toFixed(3)}, turret=${activeTurret}, flak=${flakActive}, mortar=${mortarActive}, beam=${beamActive}, scorch=${scorchActive}, clip=${clipCalls}, planets=${drawnPlanetoids}/${planetoidStates.length}, mip=${usedMipmaps}`;
+}
 
 export function preloadArena4Backdrop() {
   // Wypieka raz bufor offscreen 512x288 z miekka smuga ogona pasa + laduje WebP i wypieka warstwy planetoid
@@ -98,18 +153,28 @@ export function drawArena4Background(ctx, camera) {
   const camY = (camera && Number.isFinite(camera.y)) ? camera.y : 0;
   const zoom = (camera && Number.isFinite(camera.zoom) && camera.zoom > 0) ? camera.zoom : 1;
   // Stabilny rozmiar ekranu niezalezny od camera.zoom (eliminuje skoki modulo gwiazd i tla)
-  const screenW = ctx.canvas ? Math.max(1, ctx.canvas.clientWidth || ctx.canvas.width || 1280) : 1280;
-  const screenH = ctx.canvas ? Math.max(1, ctx.canvas.clientHeight || ctx.canvas.height || 720) : 720;
+  const cv = ctx.canvas;
+  const screenW = cv ? Math.max(1, cv.clientWidth || cv.width || 1280) : 1280;
+  const screenH = cv ? Math.max(1, cv.clientHeight || cv.height || 720) : 720;
+  _lastCanvasRef = cv || null;
+  _lastScreenW = screenW;
+  _lastScreenH = screenH;
+  _lastDprX = (cv && cv.clientWidth > 0 && cv.width > 0) ? (cv.width / cv.clientWidth) : 1;
+  _lastDprY = (cv && cv.clientHeight > 0 && cv.height > 0) ? (cv.height / cv.clientHeight) : 1;
   const camScreenW = (camera && Number.isFinite(camera.viewWidth) && camera.viewWidth > 0) ? Math.ceil(camera.viewWidth * zoom) : 0;
   const camScreenH = (camera && Number.isFinite(camera.viewHeight) && camera.viewHeight > 0) ? Math.ceil(camera.viewHeight * zoom) : 0;
   const fillW = Math.max(screenW, camScreenW, 1);
   const fillH = Math.max(screenH, camScreenH, 1);
+  const viewWorldW = fillW / zoom;
+  const viewWorldH = fillH / zoom;
   // Srodek kamery w przestrzeni swiata (camX/camY to lewy gorny rog viewportu)
   const camCenterX = camX + screenW / (2 * zoom);
   const camCenterY = camY + screenH / (2 * zoom);
 
   const nowTime = getCurrentAnimTime();
   stepBeltBackground(nowTime);
+
+  const clipStart = plasmaFxStats.clipCalls + plasmaBoreFxStats.clipCalls + mortarFxStats.clipCalls;
 
   ctx.save();
   ctx.shadowBlur = 0;
@@ -150,13 +215,14 @@ export function drawArena4Background(ctx, camera) {
   // Wyprzedzane, pelne bryly kolizyjne odlamkow (pula max 6)
   drawDriftingAsteroids(ctx, nowTime);
 
-  // Organiczne przekroje 3 glownych planetoid (jaskinie, wregi, silniki korekcyjne, skala 1:1)
-  drawPlanetoidCutawayBodies(ctx, nowTime);
+  // Organiczne przekroje 3 glownych planetoid (frustum culling + panoramiczne mipmapy 512px + hard guard clip)
+  drawPlanetoidCutawayBodies(ctx, nowTime, zoom, camX, camY, camX + viewWorldW, camY + viewWorldH, clipStart);
 
   // Czysta czerwona plama pola razenia P-02 przycieta do kolizji skal (zero stroke/kresek)
   if (orbitalMortarImpact.active && orbitalMortarImpact.hit) {
     const mortarRadius = (orbitalControlState.planetoid && orbitalControlState.planetoid.def && orbitalControlState.planetoid.def.turret && orbitalControlState.planetoid.def.turret.blastRadius) || 210;
     drawMortarImpactZone(ctx, orbitalMortarImpact, mortarRadius, ARENA_4_PLATFORMS, nowTime);
+    arena4PerfTelemetry.clipCalls = (plasmaFxStats.clipCalls + plasmaBoreFxStats.clipCalls + mortarFxStats.clipCalls) - clipStart;
   }
 
   ctx.restore();
@@ -341,11 +407,42 @@ function drawSteelCatwalkPlatform(ctx, plat) {
   ctx.stroke();
 }
 
-function drawPlanetoidCutawayBodies(ctx, nowTime) {
+function drawPlanetoidCutawayBodies(ctx, nowTime, zoom = 1, viewLeft = -Infinity, viewTop = -Infinity, viewRight = Infinity, viewBottom = Infinity, clipStart = 0) {
+  // Jednorazowe zliczenie aktywnych szram i przewiertow (O(1) guard przed wywolywaniem ctx.clip())
+  let activeScorchCount = 0;
+  for (let si = 0; si < MAX_PLASMA_SCORCHES; si++) {
+    if (orbitalPlasmaScorches[si].active) activeScorchCount++;
+  }
+  let hasActiveBore = false;
+  for (let bi = 0; bi < orbitalBeams.length; bi++) {
+    const bm = orbitalBeams[bi];
+    if (bm && bm.active && bm.boreActive && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
+      hasActiveBore = true;
+      break;
+    }
+  }
+
+  let drawnPlanetoids = 0;
+  let usedMipmaps = 0;
+
   for (let i = 0; i < planetoidStates.length; i++) {
     const ps = planetoidStates[i];
     const def = ps.def;
-    const unifiedSprite = getPlanetoidUnifiedSprite(ps.id);
+    const spriteSize = def.unifiedSpriteWorldSize || 1536;
+    const cullR = Math.max(spriteSize * 0.58, (def.radius || 700) + 360);
+    if (
+      ps.cx + cullR < viewLeft ||
+      ps.cx - cullR > viewRight ||
+      ps.cy + cullR < viewTop ||
+      ps.cy - cullR > viewBottom
+    ) {
+      continue;
+    }
+    drawnPlanetoids++;
+
+    const spritePick = getPlanetoidSpriteForZoom(ps.id, zoom);
+    const unifiedSprite = spritePick.sprite;
+    if (spritePick.isMipmap) usedMipmaps++;
     const baked = unifiedSprite ? null : getPlanetoidBakedLayers(ps.id);
 
     const rumble = ps.torqueRumble || 0;
@@ -369,7 +466,6 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       //   P-01: 2x lufa (turret_p01_barrel.webp) -> baza (turret_p01_cradle.webp) -> planetoid_p01.webp -> dioda
       //   P-02: 1x lufa mozdzierza (turret_p02_barrel.webp) -> planetoid_p02.webp -> dioda
       // Stare station / recoil_bolt / casemateShield NIE sa rysowane.
-      const spriteSize = def.unifiedSpriteWorldSize || 1536;
       const halfSize = spriteSize * 0.5;
       const spriteOffX = (typeof def.unifiedSpriteOffsetX === 'number') ? def.unifiedSpriteOffsetX : 0;
       const spriteOffY = (typeof def.unifiedSpriteOffsetY === 'number') ? def.unifiedSpriteOffsetY : 0;
@@ -406,8 +502,8 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         if (useBakedRailgun) {
           drawP03HousingReactorLights(ctx, ps, nowTime);
         }
-        drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
-        drawPlasmaBoreRockGlow(ctx, ps, orbitalBeams, nowTime);
+        if (activeScorchCount > 0) drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
+        if (hasActiveBore) drawPlasmaBoreRockGlow(ctx, ps, orbitalBeams, nowTime);
 
         if (activeSpinSign !== 0 && plumePower > 0.05) {
           for (let ti = 0; ti < def.thrusters.length; ti++) {
@@ -428,8 +524,8 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       if (def.turret && def.turret.type === 'RAILGUN') {
         drawP03HousingReactorLights(ctx, ps, nowTime);
       }
-      drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
-      drawPlasmaBoreRockGlow(ctx, ps, orbitalBeams, nowTime);
+      if (activeScorchCount > 0) drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
+      if (hasActiveBore) drawPlasmaBoreRockGlow(ctx, ps, orbitalBeams, nowTime);
 
       if (activeSpinSign !== 0 && plumePower > 0.05) {
         for (let ti = 0; ti < def.thrusters.length; ti++) {
@@ -592,8 +688,8 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
     }
 
     // 4b. Trwale, stygnace szramy lancy plazmowej P-03 oraz przewiert termiczny przyciete do kolizji planetoidy
-    drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
-    drawPlasmaBoreRockGlow(ctx, ps, orbitalBeams, nowTime);
+    if (activeScorchCount > 0) drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
+    if (hasActiveBore) drawPlasmaBoreRockGlow(ctx, ps, orbitalBeams, nowTime);
 
     // 5. Nieruchoma przednia pancerna tarcza kazamaty WebP (przykrywa nasade lufy i wtapia sie w skale)
     drawPlanetoidCasemateShield(ctx, ps, nowTime);
@@ -603,6 +699,9 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
 
     ctx.restore();
   }
+
+  const clipCalls = (plasmaFxStats.clipCalls + plasmaBoreFxStats.clipCalls + mortarFxStats.clipCalls) - clipStart;
+  refreshArena4PerfSnapshot(zoom, drawnPlanetoids, usedMipmaps, clipCalls, activeScorchCount);
 }
 
 function drawPlanetoidTurretsAndCones(ctx, nowTime) {
@@ -1021,16 +1120,19 @@ export function drawArena4Foreground(ctx, camera) {
   }
 
   // Ultra-subtelny pyl pierwszoplanowy w czystej przestrzeni ekranu (parallax = 0, zero screenShake)
-  const screenW = ctx.canvas ? Math.max(1, ctx.canvas.clientWidth || ctx.canvas.width || 1280) : 1280;
-  const screenH = ctx.canvas ? Math.max(1, ctx.canvas.clientHeight || ctx.canvas.height || 720) : 720;
+  const cv = ctx.canvas;
+  let screenW = _lastScreenW;
+  let screenH = _lastScreenH;
+  let dprX = _lastDprX;
+  let dprY = _lastDprY;
+  if (cv && cv !== _lastCanvasRef) {
+    screenW = Math.max(1, cv.clientWidth || cv.width || 1280);
+    screenH = Math.max(1, cv.clientHeight || cv.height || 720);
+    dprX = (cv.clientWidth > 0 && cv.width > 0) ? (cv.width / cv.clientWidth) : 1;
+    dprY = (cv.clientHeight > 0 && cv.height > 0) ? (cv.height / cv.clientHeight) : 1;
+  }
   ctx.save();
   if (typeof ctx.setTransform === 'function') {
-    const dprX = (ctx.canvas && ctx.canvas.clientWidth > 0 && ctx.canvas.width > 0)
-      ? (ctx.canvas.width / ctx.canvas.clientWidth)
-      : 1;
-    const dprY = (ctx.canvas && ctx.canvas.clientHeight > 0 && ctx.canvas.height > 0)
-      ? (ctx.canvas.height / ctx.canvas.clientHeight)
-      : 1;
     ctx.setTransform(dprX, 0, 0, dprY, 0, 0);
   }
   drawForegroundSpaceDust(ctx, screenW, screenH);

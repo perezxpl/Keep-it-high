@@ -18,6 +18,7 @@ export const MAX_PLASMA_RINGS = 28;
 export const MAX_PLASMA_SCORCHES = 96;
 export const MAX_PLASMA_CHUNKS = 72;
 export const MAX_PLASMA_SMOKE = 80;
+export const plasmaFxStats = { clipCalls: 0, activeScorches: 0 };
 
 // Prealokowane bufory wierzcholkow wstegi wiazki (ZERO alokacji w draw)
 const MAX_BEAM_SAMPLES = 24;
@@ -874,7 +875,7 @@ export function drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime) {
     clippedAny = true;
   }
   if (!clippedAny) { ctx.restore(); return; }
-  if (typeof ctx.clip === 'function') ctx.clip();
+  if (typeof ctx.clip === 'function') { plasmaFxStats.clipCalls++; ctx.clip(); }
 
   const prevComp = ctx.globalCompositeOperation || 'source-over';
   const tNow = Number.isFinite(nowTime) ? nowTime : 0;

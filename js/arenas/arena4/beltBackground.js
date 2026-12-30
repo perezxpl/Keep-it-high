@@ -795,19 +795,44 @@ export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX,
     );
   }
 
-  // 2. Stabilne gwiazdy na stalej domenie (par <= 0.02, rozmiar 1.5..2.6 px, pulsacja +-6%)
-  for (let tint = 0; tint < 3; tint++) {
-    ctx.fillStyle = tint === 0 ? '#e2e8f0' : (tint === 1 ? '#7dd3fc' : '#fcd34d');
-    for (let i = 0; i < STAR_COUNT; i++) {
-      if (_starsTint[i] !== tint) continue;
-      computeStarScreenPosition(i, screenW, screenH, camX, camY, nowTime, _starScratch, safeZoom);
-      const sx = _starScratch.x;
-      const sy = _starScratch.y;
-      if (sx < -4 || sx > screenW + 4 || sy < -4 || sy > screenH + 4) continue;
-      const sz = _starsSize[i];
-      const pulse = 1 + Math.sin(nowTime * _starsTwinkleFreq[i] + _starsTwinklePhase[i]) * 0.06;
-      ctx.globalAlpha = _starsAlpha[i] * pulse;
-      ctx.fillRect(sx, sy, sz, sz);
+  // 2. Stabilne gwiazdy na stalej domenie (zgrupowane wg tint x warstwa = max 9 fill zamiast 180)
+  const canBatchRect = typeof ctx.beginPath === 'function' && typeof ctx.rect === 'function' && typeof ctx.fill === 'function';
+  if (canBatchRect) {
+    for (let tint = 0; tint < 3; tint++) {
+      ctx.fillStyle = tint === 0 ? '#e2e8f0' : (tint === 1 ? '#7dd3fc' : '#fcd34d');
+      for (let layer = 0; layer < 3; layer++) {
+        const baseAlpha = layer === 0 ? 0.34 : (layer === 1 ? 0.56 : 0.80);
+        const pulse = 1 + Math.sin(nowTime * (0.55 + layer * 0.19) + tint * 1.7) * 0.05;
+        ctx.globalAlpha = baseAlpha * pulse;
+        ctx.beginPath();
+        let anyInBucket = false;
+        for (let i = layer; i < STAR_COUNT; i += 3) {
+          if (_starsTint[i] !== tint) continue;
+          computeStarScreenPosition(i, screenW, screenH, camX, camY, nowTime, _starScratch, safeZoom);
+          const sx = _starScratch.x;
+          const sy = _starScratch.y;
+          if (sx < -4 || sx > screenW + 4 || sy < -4 || sy > screenH + 4) continue;
+          const sz = _starsSize[i];
+          ctx.rect(sx, sy, sz, sz);
+          anyInBucket = true;
+        }
+        if (anyInBucket) ctx.fill();
+      }
+    }
+  } else {
+    for (let tint = 0; tint < 3; tint++) {
+      ctx.fillStyle = tint === 0 ? '#e2e8f0' : (tint === 1 ? '#7dd3fc' : '#fcd34d');
+      for (let i = 0; i < STAR_COUNT; i++) {
+        if (_starsTint[i] !== tint) continue;
+        computeStarScreenPosition(i, screenW, screenH, camX, camY, nowTime, _starScratch, safeZoom);
+        const sx = _starScratch.x;
+        const sy = _starScratch.y;
+        if (sx < -4 || sx > screenW + 4 || sy < -4 || sy > screenH + 4) continue;
+        const sz = _starsSize[i];
+        const pulse = 1 + Math.sin(nowTime * _starsTwinkleFreq[i] + _starsTwinklePhase[i]) * 0.06;
+        ctx.globalAlpha = _starsAlpha[i] * pulse;
+        ctx.fillRect(sx, sy, sz, sz);
+      }
     }
   }
   ctx.globalAlpha = 1;
@@ -885,26 +910,41 @@ function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax, zoom 
     const ang = _rockAngle[i];
 
     // Malowane bryly WebP (debris_rocks_sheet.webp 4x2 = 8 wariantow) - 1x szybki drawImage!
+    // Dla najdrobniejszych skal (rad <= 4.5 px) pomijamy kosztowny save/translate/rotate/restore.
     if (useSpriteSheet) {
       const variant = i & 7;
       const col = variant & 3;
       const row = variant >> 2;
       const drawR = rad * 1.12;
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(ang);
-      ctx.drawImage(
-        debrisSheet,
-        col * cellW,
-        row * cellH,
-        cellW,
-        cellH,
-        -drawR,
-        -drawR,
-        drawR * 2,
-        drawR * 2
-      );
-      ctx.restore();
+      if (rad <= 4.5) {
+        ctx.drawImage(
+          debrisSheet,
+          col * cellW,
+          row * cellH,
+          cellW,
+          cellH,
+          sx - drawR,
+          sy - drawR,
+          drawR * 2,
+          drawR * 2
+        );
+      } else {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(ang);
+        ctx.drawImage(
+          debrisSheet,
+          col * cellW,
+          row * cellH,
+          cellW,
+          cellH,
+          -drawR,
+          -drawR,
+          drawR * 2,
+          drawR * 2
+        );
+        ctx.restore();
+      }
       continue;
     }
 
@@ -1024,8 +1064,15 @@ export function drawDepthBeltRiver(ctx, screenW, screenH, camX, camY, zoom = 1) 
 }
 
 export function drawSpaceDustRange(ctx, startIdx, endIdx, screenW, screenH) {
+  const isFg = startIdx >= SPACE_DUST_BG_SPLIT;
+  const batchAlpha = isFg ? 0.115 : 0.14;
+  const batchWidth = isFg ? 1.20 : 1.25;
+  ctx.globalAlpha = batchAlpha;
+  ctx.lineWidth = batchWidth;
   for (let tint = 0; tint < 3; tint++) {
     ctx.strokeStyle = _dustColors[tint];
+    ctx.beginPath();
+    let anyInTint = false;
     for (let i = startIdx; i < endIdx; i++) {
       if (_dustTint[i] !== tint) continue;
       computeSpaceDustScreenPos(i, screenW, screenH, _dustScratch);
@@ -1035,14 +1082,12 @@ export function drawSpaceDustRange(ctx, startIdx, endIdx, screenW, screenH) {
       if (sx < -len - 8 || sx > screenW + len + 8 || sy < -len - 8 || sy > screenH + len + 8) {
         continue;
       }
-      ctx.globalAlpha = _dustAlpha[i];
-      ctx.lineWidth = _dustWidth[i];
-      ctx.beginPath();
       ctx.moveTo(sx, sy);
       // Smuga ciagnie sie za jednolitym ruchem (+0.96, -0.28)
       ctx.lineTo(sx - BELT_STREAM_DX * len, sy - BELT_STREAM_DY * len);
-      ctx.stroke();
+      anyInTint = true;
     }
+    if (anyInTint) ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }

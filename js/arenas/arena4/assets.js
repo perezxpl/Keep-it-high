@@ -89,6 +89,53 @@ const _bakedPlanetoids = {
   BASTION: null
 };
 
+export const PANORAMA_MIPMAP_ZOOM_THRESHOLD = 0.30;
+export const PLANETOID_MIPMAP_SIZE = 512;
+
+const _planetoidMipmaps = {
+  ODLAMEK: null,
+  KOPALNIA: null,
+  BASTION: null
+};
+
+function getPlanetoidIdByAssetKey(key) {
+  if (key === 'planetoidP01') return 'ODLAMEK';
+  if (key === 'planetoidP02') return 'KOPALNIA';
+  if (key === 'planetoidP03') return 'BASTION';
+  return null;
+}
+
+function buildPlanetoidMipmap(planetoidId, img) {
+  if (!planetoidId || !isDrawableImage(img)) return null;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return null;
+  }
+  const existing = _planetoidMipmaps[planetoidId];
+  if (existing && existing._sourceImg === img) return existing.canvas;
+
+  const surface = createOffscreenCanvas(PLANETOID_MIPMAP_SIZE, PLANETOID_MIPMAP_SIZE);
+  if (!surface || !surface.ctx || typeof surface.ctx.drawImage !== 'function') {
+    return null;
+  }
+  try {
+    surface.ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in surface.ctx) {
+      surface.ctx.imageSmoothingQuality = 'high';
+    }
+    surface.ctx.clearRect(0, 0, PLANETOID_MIPMAP_SIZE, PLANETOID_MIPMAP_SIZE);
+    surface.ctx.drawImage(img, 0, 0, PLANETOID_MIPMAP_SIZE, PLANETOID_MIPMAP_SIZE);
+    _planetoidMipmaps[planetoidId] = {
+      canvas: surface.canvas,
+      _sourceImg: img,
+      width: PLANETOID_MIPMAP_SIZE,
+      height: PLANETOID_MIPMAP_SIZE
+    };
+    return surface.canvas;
+  } catch (_) {
+    return null;
+  }
+}
+
 const _turretRegistry = {
   ODLAMEK: { cradle: null, station: null, recoilBolt: null, casemateShield: null, barrelLeft: null, barrelRight: null, barrel: null },
   KOPALNIA: { casemateShield: null, barrel: null },
@@ -586,6 +633,10 @@ function loadSingleAsset(key, url) {
   const img = new Image();
   const onReady = () => {
     syncTurretSpriteRegistry();
+    const mipPid = getPlanetoidIdByAssetKey(key);
+    if (mipPid) {
+      buildPlanetoidMipmap(mipPid, img);
+    }
     if (key === 'rockExteriorTile' || key === 'cavernInteriorTile') {
       bakeAllPlanetoidLayers(false);
     }
@@ -659,6 +710,25 @@ export function getPlanetoidUnifiedSprite(planetoidId) {
   return null;
 }
 
+export function getPlanetoidMipmap(planetoidId) {
+  const entry = _planetoidMipmaps[planetoidId];
+  return (entry && entry.canvas) ? entry.canvas : null;
+}
+
+/**
+ * Zwraca pre-downscalowana mipmape 512x512 w widoku panoramicznym (zoom < 0.30)
+ * lub pelny sprite WebP 1536..1920px z bliska (bezpieczny fallback w headless Node).
+ */
+export function getPlanetoidSpriteForZoom(planetoidId, zoom = 1) {
+  const fullSprite = getPlanetoidUnifiedSprite(planetoidId);
+  if (!fullSprite) return { sprite: null, isMipmap: false };
+  if (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0 && zoom < PANORAMA_MIPMAP_ZOOM_THRESHOLD) {
+    const mip = getPlanetoidMipmap(planetoidId) || buildPlanetoidMipmap(planetoidId, fullSprite);
+    if (mip) return { sprite: mip, isMipmap: true };
+  }
+  return { sprite: fullSprite, isMipmap: false };
+}
+
 export function getPlanetoidBakedLayers(planetoidId) {
   return _bakedPlanetoids[planetoidId] || null;
 }
@@ -676,6 +746,11 @@ export function getArena4AssetStatus() {
       ODLAMEK: !!getPlanetoidUnifiedSprite('ODLAMEK'),
       KOPALNIA: !!getPlanetoidUnifiedSprite('KOPALNIA'),
       BASTION: !!getPlanetoidUnifiedSprite('BASTION')
+    },
+    mipmaps: {
+      ODLAMEK: !!getPlanetoidMipmap('ODLAMEK'),
+      KOPALNIA: !!getPlanetoidMipmap('KOPALNIA'),
+      BASTION: !!getPlanetoidMipmap('BASTION')
     },
     bakedPlanetoids: {
       ODLAMEK: !!(_bakedPlanetoids.ODLAMEK && _bakedPlanetoids.ODLAMEK.baked),
@@ -696,12 +771,24 @@ export function setArena4AssetsForTest(overrides = null) {
     const key = ARENA4_ASSET_KEYS[i];
     if (Object.prototype.hasOwnProperty.call(overrides, key)) {
       _images[key] = overrides[key];
+      const mipPid = getPlanetoidIdByAssetKey(key);
+      if (mipPid) {
+        _planetoidMipmaps[mipPid] = null;
+      }
     }
   }
   if (overrides.bakedPlanetoids && typeof overrides.bakedPlanetoids === 'object') {
     for (const pid of ['ODLAMEK', 'KOPALNIA', 'BASTION']) {
       if (Object.prototype.hasOwnProperty.call(overrides.bakedPlanetoids, pid)) {
         _bakedPlanetoids[pid] = overrides.bakedPlanetoids[pid];
+      }
+    }
+  }
+  if (overrides.mipmaps && typeof overrides.mipmaps === 'object') {
+    for (const pid of ['ODLAMEK', 'KOPALNIA', 'BASTION']) {
+      if (Object.prototype.hasOwnProperty.call(overrides.mipmaps, pid)) {
+        const m = overrides.mipmaps[pid];
+        _planetoidMipmaps[pid] = m ? { canvas: m, _sourceImg: null, width: m.width || PLANETOID_MIPMAP_SIZE, height: m.height || PLANETOID_MIPMAP_SIZE } : null;
       }
     }
   }
@@ -720,5 +807,8 @@ export function resetArena4Assets() {
   _bakedPlanetoids.ODLAMEK = null;
   _bakedPlanetoids.KOPALNIA = null;
   _bakedPlanetoids.BASTION = null;
+  _planetoidMipmaps.ODLAMEK = null;
+  _planetoidMipmaps.KOPALNIA = null;
+  _planetoidMipmaps.BASTION = null;
   syncTurretSpriteRegistry();
 }

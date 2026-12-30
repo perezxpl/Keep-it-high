@@ -230,10 +230,12 @@ export function drawPlayerNameplate(ctx, p, options = {}) {
   if (!options.skipCulling && isPlayerCulledByCamera(p)) return false;
 
   const cam = options.camera || camera;
+  const rawCamZoom = (cam && typeof cam.zoom === 'number' && Number.isFinite(cam.zoom) && cam.zoom > 0) ? cam.zoom : 0.75;
+  if (rawCamZoom < 0.28) return false;
   const isMobile = typeof options.isMobile === 'boolean'
     ? options.isMobile
     : (typeof window !== 'undefined' ? (window.innerWidth <= 920 || window.innerHeight <= 520) : false);
-  const camZoom = clamp((cam && typeof cam.zoom === 'number' && Number.isFinite(cam.zoom)) ? cam.zoom : 0.75, 0.35, 1.35);
+  const camZoom = clamp(rawCamZoom, 0.35, 1.35);
   const targetScreenRatio = isMobile ? 0.80 : 0.94;
   const invScale = clamp(targetScreenRatio / camZoom, 0.92, 1.95);
 

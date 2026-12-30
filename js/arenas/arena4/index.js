@@ -95,7 +95,9 @@ import {
   preloadArena4Backdrop,
   drawArena4Background,
   drawArena4Foreground,
-  getArena4LayerImages
+  getArena4LayerImages,
+  getArena4PerfTelemetry,
+  arena4PerfTelemetry
 } from './renderer.js';
 import {
   initArena4Assets,
@@ -103,6 +105,10 @@ import {
   getArena4AssetStatus,
   getPlanetoidBakedLayers,
   getPlanetoidUnifiedSprite,
+  getPlanetoidMipmap,
+  getPlanetoidSpriteForZoom,
+  PANORAMA_MIPMAP_ZOOM_THRESHOLD,
+  PLANETOID_MIPMAP_SIZE,
   bakeAllPlanetoidLayers,
   setArena4AssetsForTest,
   resetArena4Assets
@@ -191,11 +197,17 @@ export {
   drawArena4Background,
   drawArena4Foreground,
   getArena4LayerImages,
+  getArena4PerfTelemetry,
+  arena4PerfTelemetry,
   initArena4Assets,
   getArena4Assets,
   getArena4AssetStatus,
   getPlanetoidBakedLayers,
   getPlanetoidUnifiedSprite,
+  getPlanetoidMipmap,
+  getPlanetoidSpriteForZoom,
+  PANORAMA_MIPMAP_ZOOM_THRESHOLD,
+  PLANETOID_MIPMAP_SIZE,
   bakeAllPlanetoidLayers,
   setArena4AssetsForTest,
   resetArena4Assets
@@ -250,6 +262,7 @@ const arena4 = {
 if (typeof window !== 'undefined') {
   window.ARENA_4_CONFIG = ARENA_4_CONFIG;
   window.arena4 = arena4;
+  window.getArena4PerfTelemetry = getArena4PerfTelemetry;
 }
 
 export default arena4;
