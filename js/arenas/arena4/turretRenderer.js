@@ -15,7 +15,32 @@
 
 const _dashArc = [8, 6];
 const _dashRail = [6, 5];
+const _dashFlakAim = [18, 9];
 const _dashEmpty = [];
+
+function drawBarrelHeatOverlay(ctx, tipX, cy, halfH, heat) {
+  if (!heat || heat <= 0.15) return;
+  const t = Math.min(1, (heat - 0.15) / 0.85);
+  const prevComp = ctx.globalCompositeOperation || 'source-over';
+  ctx.globalCompositeOperation = 'lighter';
+
+  ctx.fillStyle = t > 0.55 ? '#dc2626' : '#991b1b';
+  ctx.globalAlpha = t * 0.44;
+  ctx.fillRect(tipX - 74, cy - halfH * 0.72, 74, halfH * 1.44);
+
+  ctx.fillStyle = '#f97316';
+  ctx.globalAlpha = t * t * 0.50;
+  ctx.fillRect(tipX - 46, cy - halfH * 0.52, 44, halfH * 1.04);
+
+  if (t > 0.35) {
+    ctx.fillStyle = '#fbbf24';
+    ctx.globalAlpha = (t - 0.35) * 0.58;
+    ctx.fillRect(tipX - 22, cy - halfH * 0.32, 21, halfH * 0.64);
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = prevComp;
+}
 
 let _turretSpriteRegistry = null;
 
@@ -376,6 +401,8 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const spacing = tDef.barrelSpacing || 8;
     const recL = ps.recoilL || 0;
     const recR = ps.recoilR || 0;
+    const heatL = ps.barrelHeatL || 0;
+    const heatR = ps.barrelHeatR || 0;
     const len = tDef.barrelLen || 52;
 
     if (useBakedCradle) {
@@ -383,8 +410,12 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
       const tipRestX = (typeof tDef.barrelTipRestX === 'number') ? tDef.barrelTipRestX : 91;
       const bW = (typeof tDef.barrelDrawW === 'number') ? tDef.barrelDrawW : 218;
       const bH = (typeof tDef.barrelDrawH === 'number') ? tDef.barrelDrawH : 35;
-      ctx.drawImage(sprites.barrelLeft, tipRestX + recoilAxis.dx * recL, -spacing - bH * 0.5, bW, bH);
-      ctx.drawImage(sprites.barrelRight, tipRestX + recoilAxis.dx * recR, spacing - bH * 0.5, bW, bH);
+      const leftX = tipRestX + recoilAxis.dx * recL;
+      const rightX = tipRestX + recoilAxis.dx * recR;
+      ctx.drawImage(sprites.barrelLeft, leftX, -spacing - bH * 0.5, bW, bH);
+      drawBarrelHeatOverlay(ctx, leftX + bW, -spacing, bH * 0.42, heatL);
+      ctx.drawImage(sprites.barrelRight, rightX, spacing - bH * 0.5, bW, bH);
+      drawBarrelHeatOverlay(ctx, rightX + bW, spacing, bH * 0.42, heatR);
 
       // Warstwa 2: baza z perforowanymi oslonami (turret_p01_cradle.webp) PRZYKRYWA wsuwajace sie nasady obu luf
       const cX = (typeof tDef.cradleDrawX === 'number') ? tDef.cradleDrawX : -70;
@@ -431,6 +462,7 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
         ctx.fillStyle = tDef.color;
         ctx.fillRect(len - 8 + offX, cy - 3.2, 6, 2.0);
         ctx.fillRect(len - 8 + offX, cy + 1.2, 6, 2.0);
+        drawBarrelHeatOverlay(ctx, len + offX, cy, 6.2, b === 0 ? heatL : heatR);
       }
     }
   } else if (tDef.type === 'NAPALM_MORTAR') {
@@ -848,15 +880,59 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
     const muzzleStartX = tx + Math.cos(aimA) * muzzleStartDist;
     const muzzleStartY = ty + Math.sin(aimA) * muzzleStartDist;
     const aimLen = tDef.type === 'RAILGUN' ? 2150 : 1240;
-    ctx.globalAlpha = 0.72;
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash(_dashRail);
-    ctx.beginPath();
-    ctx.moveTo(muzzleStartX, muzzleStartY);
-    ctx.lineTo(tx + Math.cos(aimA) * aimLen, ty + Math.sin(aimA) * aimLen);
-    ctx.stroke();
-    ctx.setLineDash(_dashEmpty);
+    const cosAim = Math.cos(aimA);
+    const sinAim = Math.sin(aimA);
+    if (tDef.type === 'TWIN_AUTOCANNON') {
+      // Militarny pulsacyjny wektor naprowadzania P-01 (bursztynowo-czerwony, odrozniony od niebieskiego P-03)
+      const aimPulse = 0.70 + 0.30 * Math.sin(nowTime * 10.5);
+      const endX = tx + cosAim * aimLen;
+      const endY = ty + sinAim * aimLen;
+      const px = -sinAim;
+      const py = cosAim;
+      ctx.globalAlpha = 0.58 * aimPulse;
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.0;
+      ctx.setLineDash(_dashFlakAim);
+      ctx.beginPath();
+      ctx.moveTo(muzzleStartX, muzzleStartY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.90;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(muzzleStartX, muzzleStartY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.setLineDash(_dashEmpty);
+
+      // Znaczniki dalmierza wzdluz osi celowania + grot celownika
+      ctx.strokeStyle = '#f59e0b';
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let dTick = 540; dTick < aimLen - 80; dTick += 230) {
+        const rx = tx + cosAim * dTick;
+        const ry = ty + sinAim * dTick;
+        ctx.moveTo(rx - px * 7, ry - py * 7);
+        ctx.lineTo(rx + px * 7, ry + py * 7);
+      }
+      ctx.moveTo(endX - cosAim * 12 - px * 9, endY - sinAim * 12 - py * 9);
+      ctx.lineTo(endX, endY);
+      ctx.lineTo(endX - cosAim * 12 + px * 9, endY - sinAim * 12 + py * 9);
+      ctx.stroke();
+    } else {
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash(_dashRail);
+      ctx.beginPath();
+      ctx.moveTo(muzzleStartX, muzzleStartY);
+      ctx.lineTo(tx + cosAim * aimLen, ty + sinAim * aimLen);
+      ctx.stroke();
+      ctx.setLineDash(_dashEmpty);
+    }
 
     if (tDef.type === 'RAILGUN' && orbitalControlState && orbitalControlState.railCharging) {
       const cr = ps.chargeRatio || 0;
@@ -889,25 +965,76 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
     const activeRec = isRight ? (ps.recoilR || 0) : (ps.recoilL || 0);
     const fy = isRight ? spacing : -spacing;
     const fx = mLen - activeRec;
+    const age = 1 - flashFrac;
+    const flick = 0.88 + 0.24 * Math.sin(nowTime * 95 + (isRight ? 2.1 : 0));
+    const prevComp = ctx.globalCompositeOperation || 'source-over';
 
-    // Krotki blysk hamulca wylotowego dokladnie przy aktywnej lufie
-    ctx.fillStyle = '#38bdf8';
+    // 1. Krotki pierscien fali podmuchu (shock ring)
+    ctx.strokeStyle = '#fef3c7';
     ctx.globalAlpha = flashFrac * 0.65;
+    ctx.lineWidth = 1.5 + flashFrac * 2.5;
     ctx.beginPath();
-    ctx.moveTo(fx, fy - 7);
-    ctx.lineTo(fx + 22 * flashFrac + 6, fy);
-    ctx.lineTo(fx, fy + 7);
+    ctx.arc(fx + 10 + age * 14, fy, 11 + age * 32, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    // 2. Zewnetrzna asymetryczna gwiazda ognia + 2 boczne wyrzuty z hamulca wylotowego (V-vents)
+    const fwdOuter = (62 * flashFrac + 22) * flick;
+    const sideLen = (44 * flashFrac + 14) * flick;
+    ctx.fillStyle = '#ea580c';
+    ctx.globalAlpha = flashFrac * 0.72;
+    ctx.beginPath();
+    ctx.moveTo(fx - 2, fy - 12 * flashFrac - 4);
+    ctx.lineTo(fx + fwdOuter, fy + (isRight ? 3 : -3) * flashFrac);
+    ctx.lineTo(fx - 2, fy + 12 * flashFrac + 4);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#fef08a';
-    ctx.globalAlpha = flashFrac;
+    // Boczne strumienie gazow (V-shaped side vents skierowane lekko do tylu)
+    ctx.fillStyle = '#fb923c';
+    ctx.globalAlpha = flashFrac * 0.82;
     ctx.beginPath();
-    ctx.arc(fx + 4, fy, 7.5 * flashFrac + 2.5, 0, Math.PI * 2);
+    ctx.moveTo(fx - 1, fy - 4);
+    ctx.lineTo(fx - 24 * flashFrac - 6, fy - sideLen);
+    ctx.lineTo(fx - 10 * flashFrac - 2, fy - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(fx - 1, fy + 4);
+    ctx.lineTo(fx - 24 * flashFrac - 6, fy + sideLen);
+    ctx.lineTo(fx - 10 * flashFrac - 2, fy + 4);
+    ctx.closePath();
     ctx.fill();
 
-    // Boczne strumienie z hamulca wylotowego
-    ctx.fillRect(fx - 3, fy - 10 * flashFrac, 3, 20 * flashFrac);
+    // 3. Dlugi plomien osiowy (#f59e0b -> #fbbf24)
+    const fwdMid = (52 * flashFrac + 14) * flick;
+    ctx.fillStyle = '#fbbf24';
+    ctx.globalAlpha = flashFrac * 0.92;
+    ctx.beginPath();
+    ctx.moveTo(fx - 1, fy - 8 * flashFrac - 3);
+    ctx.lineTo(fx + fwdMid, fy);
+    ctx.lineTo(fx - 1, fy + 8 * flashFrac + 3);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4. Rozblysk rdzenia (#fffbe6) + ostre igly gwiazdy
+    ctx.fillStyle = '#fffbe6';
+    ctx.globalAlpha = Math.min(1, flashFrac * 1.15);
+    ctx.beginPath();
+    ctx.arc(fx + 6, fy, 11 * flashFrac + 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(fx - 6 * flashFrac, fy - 24 * flashFrac - 5);
+    ctx.lineTo(fx + 4, fy - 4);
+    ctx.lineTo(fx + 32 * flashFrac + 10, fy);
+    ctx.lineTo(fx + 4, fy + 4);
+    ctx.lineTo(fx - 6 * flashFrac, fy + 24 * flashFrac + 5);
+    ctx.lineTo(fx - 3, fy);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = prevComp;
   } else if (tDef.type === 'NAPALM_MORTAR') {
     const rec = ps.mortarRecoil || 0;
     const fx = mLen - rec;

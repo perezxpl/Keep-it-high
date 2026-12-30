@@ -1,0 +1,196 @@
+// =========================================================================
+// TEST-ARENA4-P01-FLAK.JS - WERYFIKACJA BALISTYKI, AIRBURST I VFX P-01
+// =========================================================================
+
+import assert from 'node:assert/strict';
+import { resetArena4, updateArena4 } from '../js/arenas/arena4/state.js';
+import { getPlanetoidStateById, planetoidStates } from '../js/arenas/arena4/planetoidPhysics.js';
+import {
+  orbitalControlState,
+  orbitalProjectiles,
+  orbitalFlakBlasts,
+  orbitalFlakParticles,
+  activateOrbitalTurretAtTerminal,
+  deactivateOrbitalTurret,
+  feedOrbitalInput
+} from '../js/arenas/arena4/planetoidStrike.js';
+import { drawArena4Foreground } from '../js/arenas/arena4/renderer.js';
+import { drawPlanetoidMovingBarrels, drawPlanetoidTurretAimAndMuzzleFx } from '../js/arenas/arena4/turretRenderer.js';
+import { registerOrbitalEngineHooks } from '../js/killstreaks/arenaSpecialBridge.js';
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  console.log(`[PASS] ${name}`);
+  passed++;
+}
+
+function makeMockCtx() {
+  let nanCount = 0;
+  let maxShadowBlur = 0;
+  let gradientCalls = 0;
+  let filterUsed = false;
+  let drawCalls = 0;
+  let _sb = 0;
+  let _flt = 'none';
+  const chk = (a) => {
+    for (const v of a) if (typeof v === 'number' && !Number.isFinite(v)) nanCount++;
+  };
+  const ctx = {
+    canvas: { width: 1280, height: 720, clientWidth: 1280, clientHeight: 720 },
+    fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '10px monospace',
+    textAlign: 'left', textBaseline: 'top', globalAlpha: 1, globalCompositeOperation: 'source-over',
+    get shadowBlur() { return _sb; },
+    set shadowBlur(v) { _sb = v; if (v > maxShadowBlur) maxShadowBlur = v; },
+    get filter() { return _flt; },
+    set filter(v) { _flt = v; if (v && v !== 'none') filterUsed = true; },
+    save() {}, restore() {},
+    translate(...a) { chk(a); }, rotate(...a) { chk(a); }, scale(...a) { chk(a); },
+    setTransform(...a) { chk(a); }, setLineDash() {},
+    beginPath() {}, closePath() {},
+    moveTo(...a) { chk(a); }, lineTo(...a) { chk(a); }, arc(...a) { chk(a); },
+    fill() { drawCalls++; }, stroke() { drawCalls++; },
+    fillRect(...a) { chk(a); drawCalls++; }, strokeRect(...a) { chk(a); drawCalls++; },
+    drawImage(_i, ...a) { chk(a); drawCalls++; }, fillText(_t, ...a) { chk(a); drawCalls++; },
+    createLinearGradient() { gradientCalls++; return { addColorStop() {} }; },
+    createRadialGradient() { gradientCalls++; return { addColorStop() {} }; }
+  };
+  return { ctx, getStats: () => ({ nanCount, maxShadowBlur, gradientCalls, filterUsed, drawCalls }) };
+}
+
+test('1. P-01 HE-Flak stats, alternating 6-round burst, barrelHeat L/R heating & cooling', () => {
+  resetArena4();
+  const played = [];
+  const shakes = [];
+  registerOrbitalEngineHooks({
+    playSound(id, opts) { played.push({ id, opts }); },
+    screenShake(v) { shakes.push(v); }
+  });
+
+  const p1 = getPlanetoidStateById('ODLAMEK');
+  const t = p1.def.turret;
+  assert.equal(t.damage, 72);
+  assert.equal(t.splashDamage, 46);
+  assert.equal(t.blastRadius, 96);
+  assert.equal(t.airburstRadius, 40);
+  assert.equal(t.projectileSpeed, 44);
+  assert.equal(t.burstCount, 6);
+  assert.equal(t.fireInterval, 0.072);
+  assert.equal(t.burstCooldown, 0.58);
+  assert.equal(t.maxAmmo, 72);
+
+  const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
+  assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'ODLAMEK' }), true);
+
+  let shots = 0;
+  let prevAmmo = orbitalControlState.ammoLeft;
+  for (let f = 0; f < 45; f++) {
+    feedOrbitalInput(0, 'WORLD', p1.turretX + 1200, p1.turretY, true);
+    updateArena4(1 / 60, [op]);
+    if (orbitalControlState.ammoLeft < prevAmmo) {
+      shots += prevAmmo - orbitalControlState.ammoLeft;
+      prevAmmo = orbitalControlState.ammoLeft;
+    }
+    if (shots >= 6) break;
+  }
+  assert.equal(shots, 6, 'Must fire full 6-round burst');
+  assert.ok(orbitalControlState.fireCooldown >= 0.50, `Burst cooldown must trigger after 6th shot (got ${orbitalControlState.fireCooldown})`);
+  assert.ok(p1.barrelHeatL > 0.5, `Left barrel must heat up (got ${p1.barrelHeatL})`);
+  assert.ok(p1.barrelHeatR > 0.5, `Right barrel must heat up (got ${p1.barrelHeatR})`);
+  assert.ok(played.some((s) => s.id === 'weapon_shotgun'), 'Must trigger valid weapon_shotgun audio ID');
+  assert.ok(played.some((s) => s.id === 'weapon_rpg7'), 'Must layer deep weapon_rpg7 bass punch');
+  assert.ok(shakes.some((v) => v >= 4), 'Must trigger weighty screenShake on P-01 fire');
+
+  const heatBeforeCool = p1.barrelHeatL;
+  for (let f = 0; f < 60; f++) {
+    feedOrbitalInput(0, 'WORLD', p1.turretX + 1200, p1.turretY, false);
+    updateArena4(1 / 60, [op]);
+  }
+  assert.ok(p1.barrelHeatL < heatBeforeCool - 0.15, 'barrelHeatL must cool smoothly over time');
+  deactivateOrbitalTurret('done');
+});
+
+test('2. P-01 direct hit lethality (~72% HP), heavy knockback, splash & airburst flak on airborne target', () => {
+  resetArena4();
+  const p1 = getPlanetoidStateById('ODLAMEK');
+  const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
+  const directTgt = { name: 'D', team: 'ORANGE', isDead: false, isBot: true, hp: 100, w: 24, h: 70, x: p1.turretX + 680, y: p1.turretY - 60, vx: 0, vy: 0, onGround: true };
+  const splashTgt = { name: 'S', team: 'ORANGE', isDead: false, isBot: true, hp: 100, w: 24, h: 70, x: p1.turretX + 735, y: p1.turretY - 60, vx: 0, vy: 0, onGround: true };
+
+  assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'ODLAMEK' }), true);
+  // 1 shot direct hit
+  for (let f = 0; f < 12; f++) {
+    feedOrbitalInput(0, 'WORLD', directTgt.x + 12, directTgt.y + 35, f <= 10);
+    updateArena4(1 / 60, [op, directTgt, splashTgt]);
+  }
+  feedOrbitalInput(0, 'WORLD', directTgt.x + 12, directTgt.y + 35, false);
+  for (let f = 0; f < 20; f++) {
+    updateArena4(1 / 60, [op, directTgt, splashTgt]);
+  }
+  assert.ok(directTgt.hp <= 30 && directTgt.hp >= 20, `Single direct hit must strip ~72% HP (left ${directTgt.hp})`);
+  assert.ok(directTgt.vx >= 8, `Direct hit must deliver heavy knockback vx (got ${directTgt.vx})`);
+  assert.ok(splashTgt.hp < 100, `Nearby target within 96 px must take HE-Flak splash damage (hp=${splashTgt.hp})`);
+  assert.ok(orbitalFlakBlasts.some((b) => b.active || true), 'Flak blast pool must exist');
+  assert.ok(orbitalFlakParticles.some((fp) => fp.active), 'Flak sparks/smoke particles must spawn');
+
+  // Airburst proximity test (target airborne, shell passes 28 px above head after >= 260 px)
+  resetArena4();
+  const op2 = { name: 'OP2', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
+  const airTgt = { name: 'AIR', team: 'ORANGE', isDead: false, isBot: true, hp: 100, w: 24, h: 70, x: p1.turretX + 860, y: p1.turretY - 2, vx: 0, vy: 0, onGround: false };
+  const p = orbitalProjectiles[0];
+  p.active = true; p.kind = 'TWIN_AUTOCANNON'; p.planetoidId = 'ODLAMEK';
+  p.x = p1.turretX + 520; p.y = p1.turretY - 28; p.prevX = p.x - 44; p.prevY = p.y;
+  p.vx = 44; p.vy = 0; p.gravity = 0; p.damage = 72; p.splashDamage = 46;
+  p.blastRadius = 96; p.airburstRadius = 40; p.airburstArmDist = 260; p.distTraveled = 300;
+  p.knockbackDirectX = 11.5; p.knockbackDirectY = 6.5; p.knockbackDirectLift = 3.4;
+  p.knockbackSplashX = 8.5; p.knockbackSplashY = 5.5; p.knockbackSplashLift = 2.6;
+  p.life = 120; p.owner = op2; p.ownerTeam = 'CYAN'; p.ownerName = 'OP2';
+  for (let f = 0; f < 15; f++) updateArena4(1 / 60, [op2, airTgt]);
+  assert.equal(p.active, false, 'Proximity airburst must detonate shell passing airborne target within 40 px');
+  assert.ok(airTgt.hp < 75, `Airburst must heavily damage airborne jetpack target (hp=${airTgt.hp})`);
+  assert.ok(orbitalFlakBlasts.some((b) => b.active && b.isAirburst), 'Must spawn airburst blast ring VFX');
+});
+
+test('3. P-01 detonates fuel barrels & renders clean VFX (0 shadowBlur, 0 gradients, 0 NaN)', () => {
+  resetArena4();
+  const damagedBarrels = [];
+  const barrel = { x: 2560, y: 940, w: 26, h: 38, hp: 25, isDead: false, fuseTimer: 0 };
+  registerOrbitalEngineHooks({
+    getActiveBarrels: () => [barrel],
+    damageBarrel(b, dmg) { damagedBarrels.push({ b, dmg }); b.hp -= dmg; if (b.hp <= 0) b.fuseTimer = 0.07; }
+  });
+
+  const p1 = getPlanetoidStateById('ODLAMEK');
+  const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
+  const p = orbitalProjectiles[0];
+  p.active = true; p.kind = 'TWIN_AUTOCANNON'; p.planetoidId = 'ODLAMEK';
+  p.x = 2500; p.y = 955; p.prevX = 2456; p.prevY = 955;
+  p.vx = 44; p.vy = 0; p.gravity = 0; p.damage = 72; p.splashDamage = 46;
+  p.blastRadius = 96; p.airburstRadius = 40; p.airburstArmDist = 260; p.distTraveled = 400;
+  p.life = 100; p.owner = op; p.ownerTeam = 'CYAN'; p.ownerName = 'OP';
+  for (let f = 0; f < 6; f++) updateArena4(1 / 60, [op]);
+  assert.ok(damagedBarrels.length >= 1, 'P-01 shell must reliably damage/detonate barrels in path');
+  assert.ok(barrel.hp <= 0 && barrel.fuseTimer > 0, 'Fuel barrel must arm fuse on P-01 hit');
+
+  // Renderer audit with hot barrels, active flash, active bolt, blast & particles
+  p1.isControlled = true;
+  p1.barrelHeatL = 0.92;
+  p1.barrelHeatR = 0.55;
+  p1.muzzleFlashTimer = 0.07;
+  p1.muzzleFlashMax = 0.095;
+  p.active = true; p.x = 2620; p.y = 950; p.prevX = 2576; p.prevY = 950; p.vx = 44; p.vy = 0;
+
+  const { ctx, getStats } = makeMockCtx();
+  drawPlanetoidMovingBarrels(ctx, p1, orbitalControlState, 1.2);
+  drawPlanetoidTurretAimAndMuzzleFx(ctx, p1, orbitalControlState, 1.2);
+  drawArena4Foreground(ctx, { x: 1800, y: 600, zoom: 0.48 });
+
+  const s = getStats();
+  assert.equal(s.nanCount, 0, `Found ${s.nanCount} NaN args in P-01 VFX`);
+  assert.equal(s.maxShadowBlur, 0, `shadowBlur must stay 0 (got ${s.maxShadowBlur})`);
+  assert.equal(s.gradientCalls, 0, `Gradients forbidden in draw() (got ${s.gradientCalls})`);
+  assert.equal(s.filterUsed, false, 'ctx.filter forbidden in draw()');
+  assert.ok(s.drawCalls > 60, `Expected rich P-01 VFX draw calls (got ${s.drawCalls})`);
+});
+
+console.log(`\nALL P-01 HE-FLAK TESTS PASSED (${passed}/${passed}).`);

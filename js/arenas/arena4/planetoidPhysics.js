@@ -63,6 +63,8 @@ function createPlanetoidRuntimeState(def) {
     turretRecoil: 0,
     recoilL: 0,
     recoilR: 0,
+    barrelHeatL: 0,
+    barrelHeatR: 0,
     lastFiredBarrel: 0,
     mortarRecoil: 0,
     mortarSmokeTimer: 0,
@@ -217,6 +219,8 @@ export function resetAllPlanetoidPhysics() {
     ps.turretRecoil = 0;
     ps.recoilL = 0;
     ps.recoilR = 0;
+    ps.barrelHeatL = 0;
+    ps.barrelHeatR = 0;
     ps.lastFiredBarrel = 0;
     ps.mortarRecoil = 0;
     ps.mortarSmokeTimer = 0;
@@ -514,6 +518,12 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
     if (ps.recoilR > 0) {
       const rate = (def.turret.recoilKick || 14) / Math.max(0.05, def.turret.recoilReturnSec || 0.14);
       ps.recoilR = Math.max(0, ps.recoilR - safeDt * rate);
+    }
+    if (ps.barrelHeatL > 0) {
+      ps.barrelHeatL = Math.max(0, ps.barrelHeatL - safeDt * 0.24);
+    }
+    if (ps.barrelHeatR > 0) {
+      ps.barrelHeatR = Math.max(0, ps.barrelHeatR - safeDt * 0.24);
     }
     if (ps.mortarRecoil > 0) {
       const rate = (def.turret.recoilKick || 20) / Math.max(0.08, def.turret.recoilReturnSec || 0.38);

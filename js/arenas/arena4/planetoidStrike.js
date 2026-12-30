@@ -35,10 +35,26 @@ import {
   setCameraOverride,
   clearCameraOverride
 } from '../../cameraOverride.js';
+import {
+  orbitalFlakBlasts,
+  orbitalFlakParticles,
+  segHitScratch,
+  closestPointOnSegmentToBox,
+  spawnFlakBlast,
+  spawnMuzzleSmokePuffs,
+  stepFlakFx,
+  tickP01BarrelVentSteam,
+  resetFlakFx
+} from './flakFx.js';
+
+export { orbitalFlakBlasts, orbitalFlakParticles };
 
 export const ORBITAL_CONTROL_DURATION = 16.0;
 const MAX_ORBITAL_PROJECTILES = 48;
 const MAX_ORBITAL_BEAMS = 8;
+const P01_IGNORE_OWN_DIST = 180;
+const P01_SHAKE_FIRE = 4.2;
+const P01_SHAKE_BLAST = 6.5;
 
 const _polyRayHit = {
   hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false
@@ -76,7 +92,17 @@ for (let i = 0; i < MAX_ORBITAL_PROJECTILES; i++) {
     vy: 0,
     gravity: 0,
     damage: 24,
+    splashDamage: 0,
     blastRadius: 0,
+    airburstRadius: 0,
+    airburstArmDist: 0,
+    distTraveled: 0,
+    knockbackDirectX: 4.5,
+    knockbackDirectY: 2.5,
+    knockbackDirectLift: 1.2,
+    knockbackSplashX: 0,
+    knockbackSplashY: 0,
+    knockbackSplashLift: 0,
     life: 0,
     color: '#38bdf8',
     owner: null,
@@ -115,6 +141,8 @@ export const orbitalControlState = {
   maxAmmo: 0,
   fireCooldown: 0,
   barrelToggle: 0,
+  burstShotsFired: 0,
+  burstResetTimer: 0,
   // Stan ladowania lasera Railguna (krotki sygnal przed strzalem)
   railCharging: false,
   railChargeTimer: 0,
@@ -371,6 +399,125 @@ function allocOrbitalBeam(x1, y1, x2, y2, color, maxLife = 0.28) {
   slot.color = color;
 }
 
+function damageBarrelsInFlakRadius(hitX, hitY, radius, splashDmg, directDmg, owner, directBarrel) {
+  const hooks = getOrbitalEngineHooks();
+  const barrels = (hooks && typeof hooks.getActiveBarrels === 'function') ? hooks.getActiveBarrels() : null;
+  if (!Array.isArray(barrels) || barrels.length === 0) return;
+
+  for (let i = 0; i < barrels.length; i++) {
+    const b = barrels[i];
+    if (!b || b.isDead) continue;
+    const bx = b.x + (b.w || 26) * 0.5;
+    const by = b.y + (b.h || 38) * 0.5;
+    const isDirect = (directBarrel && b === directBarrel);
+    const d = Math.hypot(bx - hitX, by - hitY);
+    if (!isDirect && d > radius) continue;
+
+    const factor = isDirect ? 1 : Math.max(0.35, 1 - d / Math.max(1, radius));
+    const dmg = isDirect ? Math.max(directDmg, 40) : Math.max(26, Math.round(splashDmg * factor));
+    const nx = d > 1 ? ((bx - hitX) / d) : 0;
+    const ny = d > 1 ? ((by - hitY) / d) : -1;
+    const impVx = nx * 6.5 * factor;
+    const impVy = ny * 4.5 * factor - 1.5;
+
+    if (hooks && typeof hooks.damageBarrel === 'function') {
+      hooks.damageBarrel(b, dmg, owner, impVx, impVy);
+    } else {
+      b.hp = (typeof b.hp === 'number' ? b.hp : 25) - dmg;
+      if (owner) b.lastAttacker = owner;
+      if (b.hp <= 0 && (!b.fuseTimer || b.fuseTimer <= 0)) {
+        b.fuseTimer = 0.07;
+      }
+    }
+  }
+}
+
+function detonateOrbitalAutocannon(proj, hitX, hitY, combatants, directTarget, isAirburst, nx, ny, directBarrel) {
+  const hooks = getOrbitalEngineHooks();
+  const radius = proj.blastRadius || 96;
+  const splashDmg = proj.splashDamage || 46;
+  const dirSpd = Math.hypot(proj.vx, proj.vy) || 1;
+  const dirX = proj.vx / dirSpd;
+  const dirY = proj.vy / dirSpd;
+
+  spawnFlakBlast(hitX, hitY, radius, isAirburst, nx, ny);
+  applyExplosionImpulseToDriftingAsteroids(hitX, hitY, radius, { sourceWeapon: 'ORBITAL_AUTOCANNON' });
+  damageBarrelsInFlakRadius(hitX, hitY, radius, splashDmg, proj.damage || 72, proj.owner, directBarrel);
+
+  if (directTarget && isHostileToOrbital(directTarget, proj.owner, proj.ownerTeam)) {
+    applyOrbitalDamage(
+      directTarget,
+      proj.damage,
+      hitX,
+      hitY,
+      dirX * (proj.knockbackDirectX || 11.5),
+      dirY * (proj.knockbackDirectY || 6.5) - (proj.knockbackDirectLift || 3.4),
+      proj.owner,
+      proj.ownerName,
+      'ORBITAL_AUTOCANNON'
+    );
+  }
+
+  if (Array.isArray(combatants)) {
+    for (let i = 0; i < combatants.length; i++) {
+      const tgt = combatants[i];
+      if (!tgt || tgt === directTarget) continue;
+      if (!isHostileToOrbital(tgt, proj.owner, proj.ownerTeam)) continue;
+      const cx = tgt.x + (tgt.w || 24) * 0.5;
+      const cy = tgt.y + (tgt.h || 70) * 0.5;
+      const d = Math.hypot(cx - hitX, cy - hitY);
+      if (d <= radius) {
+        const edgeRatio = 1 - (d / Math.max(1, radius));
+        const factor = 0.30 + 0.70 * edgeRatio;
+        const px = d > 1 ? ((cx - hitX) / d) : dirX;
+        const py = d > 1 ? ((cy - hitY) / d) : -1;
+        applyOrbitalDamage(
+          tgt,
+          Math.round(splashDmg * factor),
+          cx,
+          cy,
+          px * (proj.knockbackSplashX || 8.5) * factor,
+          py * (proj.knockbackSplashY || 5.5) * factor - (proj.knockbackSplashLift || 2.6),
+          proj.owner,
+          proj.ownerName,
+          'ORBITAL_AUTOCANNON'
+        );
+      }
+    }
+  }
+
+  if (hooks) {
+    if (typeof hooks.playSound === 'function') {
+      hooks.playSound('explosion_grenade', {
+        x: hitX,
+        y: hitY,
+        pitch: isAirburst ? 1.24 : 1.08,
+        gainScale: isAirburst ? 0.65 : 0.78,
+        cooldownMs: 55
+      });
+    }
+    if (typeof hooks.screenShake === 'function') {
+      let shake = P01_SHAKE_BLAST;
+      if (orbitalControlState.active && orbitalControlState.planetoid) {
+        const opDist = Math.hypot(hitX - orbitalControlState.planetoid.turretX, hitY - orbitalControlState.planetoid.turretY);
+        if (opDist > 1100) shake = Math.max(2.0, P01_SHAKE_BLAST * (1100 / opDist));
+      }
+      hooks.screenShake(shake);
+    }
+    if (typeof hooks.addLight === 'function') {
+      hooks.addLight({
+        x: hitX,
+        y: hitY,
+        radius: isAirburst ? 210 : 250,
+        color: '#fb923c',
+        intensity: 0.90,
+        duration: 0.14,
+        expand: true
+      });
+    }
+  }
+}
+
 function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
   const tDef = ps.def.turret;
   const hooks = getOrbitalEngineHooks();
@@ -390,14 +537,16 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
     ps.lastFiredBarrel = firedIdx;
     if (firedIdx === 0) {
       ps.recoilL = kick;
+      ps.barrelHeatL = Math.min(1, (ps.barrelHeatL || 0) + 0.22);
       sideOff = -spacing;
     } else {
       ps.recoilR = kick;
+      ps.barrelHeatR = Math.min(1, (ps.barrelHeatR || 0) + 0.22);
       sideOff = spacing;
     }
     ps.turretRecoil = kick;
-    ps.muzzleFlashTimer = 0.075;
-    ps.muzzleFlashMax = 0.075;
+    ps.muzzleFlashTimer = 0.095;
+    ps.muzzleFlashMax = 0.095;
   } else if (tDef.type === 'NAPALM_MORTAR') {
     const kick = tDef.recoilKick || 20;
     ps.mortarRecoil = kick;
@@ -420,7 +569,19 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
 
   if (!fromNetwork) {
     orbitalControlState.ammoLeft = Math.max(0, orbitalControlState.ammoLeft - 1);
-    orbitalControlState.fireCooldown = tDef.fireInterval;
+    if (tDef.type === 'TWIN_AUTOCANNON' && tDef.burstCount > 1) {
+      orbitalControlState.burstShotsFired = (orbitalControlState.burstShotsFired || 0) + 1;
+      if (orbitalControlState.burstShotsFired >= tDef.burstCount) {
+        orbitalControlState.fireCooldown = tDef.burstCooldown || 0.58;
+        orbitalControlState.burstShotsFired = 0;
+        orbitalControlState.burstResetTimer = 0;
+      } else {
+        orbitalControlState.fireCooldown = tDef.fireInterval;
+        orbitalControlState.burstResetTimer = tDef.burstCooldown || 0.58;
+      }
+    } else {
+      orbitalControlState.fireCooldown = tDef.fireInterval;
+    }
   }
 
   if (tDef.type === 'RAILGUN') {
@@ -490,20 +651,38 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
     p.vy = sinA * tDef.projectileSpeed;
     p.gravity = tDef.gravity || 0;
     p.damage = tDef.damage;
+    p.splashDamage = tDef.splashDamage || 0;
     p.blastRadius = tDef.blastRadius || 0;
-    p.life = (tDef.type === 'NAPALM_MORTAR') ? 280 : 165;
+    p.airburstRadius = tDef.airburstRadius || 0;
+    p.airburstArmDist = tDef.airburstArmDist || 0;
+    p.distTraveled = 0;
+    p.knockbackDirectX = tDef.knockbackDirectX || 4.5;
+    p.knockbackDirectY = tDef.knockbackDirectY || 2.5;
+    p.knockbackDirectLift = tDef.knockbackDirectLift || 1.2;
+    p.knockbackSplashX = tDef.knockbackSplashX || 0;
+    p.knockbackSplashY = tDef.knockbackSplashY || 0;
+    p.knockbackSplashLift = tDef.knockbackSplashLift || 0;
+    p.life = (tDef.type === 'NAPALM_MORTAR') ? 280 : 135;
     p.color = tDef.color;
     p.owner = orbitalControlState.owner;
     p.ownerTeam = orbitalControlState.ownerTeam;
     p.ownerName = orbitalControlState.ownerName;
 
-    if (hooks) {
-      if (typeof hooks.screenShake === 'function') {
-        hooks.screenShake(tDef.type === 'NAPALM_MORTAR' ? 6 : 2.2);
+    if (tDef.type === 'TWIN_AUTOCANNON') {
+      spawnMuzzleSmokePuffs(mx, my, cosA, sinA);
+      if (hooks) {
+        if (typeof hooks.screenShake === 'function') hooks.screenShake(P01_SHAKE_FIRE);
+        if (typeof hooks.playSound === 'function') {
+          hooks.playSound('weapon_shotgun', { x: mx, y: my, pitch: 0.64, gainScale: 1.08, cooldownMs: 40 });
+          hooks.playSound('weapon_rpg7', { x: mx, y: my, pitch: 0.80, gainScale: 0.52, cooldownMs: 70 });
+        }
+        if (typeof hooks.addLight === 'function') {
+          hooks.addLight({ x: mx, y: my, radius: 220, color: '#fb923c', intensity: 0.85, duration: 0.09, expand: false });
+        }
       }
-      if (typeof hooks.playSound === 'function') {
-        hooks.playSound(tDef.type === 'NAPALM_MORTAR' ? 'grenade_launch' : 'ak_shot', { x: mx, y: my });
-      }
+    } else if (hooks) {
+      if (typeof hooks.screenShake === 'function') hooks.screenShake(6);
+      if (typeof hooks.playSound === 'function') hooks.playSound('grenade_launch', { x: mx, y: my });
     }
   }
 
@@ -574,6 +753,8 @@ export function updateOrbitalProjectiles(dt, combatants) {
     if (bm.life <= 0) bm.active = false;
   }
 
+  stepFlakFx(safeDt, stepScale);
+
   for (let i = 0; i < MAX_ORBITAL_PROJECTILES; i++) {
     const p = orbitalProjectiles[i];
     if (!p.active) continue;
@@ -585,6 +766,7 @@ export function updateOrbitalProjectiles(dt, combatants) {
     }
     p.x += p.vx * stepScale;
     p.y += p.vy * stepScale;
+    p.distTraveled += Math.hypot(p.x - p.prevX, p.y - p.prevY);
     p.life -= stepScale;
 
     if (p.life <= 0 || p.x < -80 || p.x > ARENA_4_WORLD_W + 80 || p.y < -260 || p.y > ARENA_4_WORLD_H + 120) {
@@ -593,7 +775,7 @@ export function updateOrbitalProjectiles(dt, combatants) {
     }
 
     // 1. Kolizja z wielokatami planetoid (poza wlasna planetoida przy wylocie)
-    const ignoreOwn = (p.kind === 'NAPALM_MORTAR') ? (p.life > 266) : (p.life > 152);
+    const ignoreOwn = (p.kind === 'NAPALM_MORTAR') ? (p.life > 266) : (p.distTraveled < P01_IGNORE_OWN_DIST);
     const wallHit = raycastArena4Polygons(p.prevX, p.prevY, p.x, p.y, ignoreOwn ? p.planetoidId : null);
     if (wallHit && wallHit.hit) {
       if (p.kind === 'NAPALM_MORTAR') {
@@ -605,47 +787,109 @@ export function updateOrbitalProjectiles(dt, combatants) {
             applyBulletImpulseToDriftingAsteroid(hitRock, wallHit.x, wallHit.y, p.vx, p.vy, 'ORBITAL_AUTOCANNON', p.damage);
           }
         }
-        if (hooks && typeof hooks.spawnSparks === 'function') {
-          hooks.spawnSparks(wallHit.x, wallHit.y, p.color, 5);
-        }
+        detonateOrbitalAutocannon(p, wallHit.x, wallHit.y, combatants, null, false, wallHit.nx, wallHit.ny, null);
       }
       p.active = false;
       continue;
     }
 
-    // 2. Kolizja z wrogimi celami
-    if (Array.isArray(combatants)) {
-      let hitTarget = false;
-      for (let j = 0; j < combatants.length; j++) {
-        const tgt = combatants[j];
-        if (!isHostileToOrbital(tgt, p.owner, p.ownerTeam)) continue;
-        const tx = tgt.x;
-        const ty = tgt.y;
-        const tw = tgt.w || 24;
-        const th = tgt.h || 70;
-        if (p.x >= tx - 8 && p.x <= tx + tw + 8 && p.y >= ty - 8 && p.y <= ty + th + 8) {
-          if (p.kind === 'NAPALM_MORTAR') {
-            detonateOrbitalMortar(p, p.x, p.y, combatants);
-          } else {
-            const spd = Math.hypot(p.vx, p.vy) || 1;
-            applyOrbitalDamage(
-              tgt,
-              p.damage,
-              p.x,
-              p.y,
-              (p.vx / spd) * 4.5,
-              (p.vy / spd) * 2.5 - 1.2,
-              p.owner,
-              p.ownerName,
-              'ORBITAL_AUTOCANNON'
-            );
+    // 1b. Bezposrednie trafienie P-01 w beczke paliwowa (detonacja HE-Flak)
+    if (p.kind === 'TWIN_AUTOCANNON') {
+      const barrels = (hooks && typeof hooks.getActiveBarrels === 'function') ? hooks.getActiveBarrels() : null;
+      if (Array.isArray(barrels) && barrels.length > 0) {
+        let hitBarrel = false;
+        for (let bi = 0; bi < barrels.length; bi++) {
+          const b = barrels[bi];
+          if (!b || b.isDead) continue;
+          const bw = b.w || 26;
+          const bh = b.h || 38;
+          const res = closestPointOnSegmentToBox(p.prevX, p.prevY, p.x, p.y, b.x - 4, b.y - 4, b.x + bw + 4, b.y + bh + 4, segHitScratch);
+          if (res.hit) {
+            detonateOrbitalAutocannon(p, res.qx, res.qy, combatants, null, false, 0, -1, b);
+            p.active = false;
+            hitBarrel = true;
+            break;
           }
-          p.active = false;
-          hitTarget = true;
-          break;
         }
+        if (hitBarrel) continue;
       }
-      if (hitTarget) continue;
+    }
+
+    // 2. Kolizja z wrogimi celami (+ segment sweep i detonacja zblizeniowa flak dla P-01)
+    if (Array.isArray(combatants)) {
+      if (p.kind === 'TWIN_AUTOCANNON') {
+        let hitTarget = false;
+        for (let j = 0; j < combatants.length; j++) {
+          const tgt = combatants[j];
+          if (!isHostileToOrbital(tgt, p.owner, p.ownerTeam)) continue;
+          const tx = tgt.x;
+          const ty = tgt.y;
+          const tw = tgt.w || 24;
+          const th = tgt.h || 70;
+          const res = closestPointOnSegmentToBox(p.prevX, p.prevY, p.x, p.y, tx - 8, ty - 8, tx + tw + 8, ty + th + 8, segHitScratch);
+          if (res.hit) {
+            detonateOrbitalAutocannon(p, res.qx, res.qy, combatants, tgt, false, 0, -1, null);
+            p.active = false;
+            hitTarget = true;
+            break;
+          }
+        }
+        if (hitTarget) continue;
+
+        // Airburst flak: zblizeniowa detonacja na celach w locie po bezpiecznym dystansie
+        if (p.airburstRadius > 0 && p.distTraveled >= (p.airburstArmDist || 260)) {
+          const abRadSq = p.airburstRadius * p.airburstRadius;
+          for (let j = 0; j < combatants.length; j++) {
+            const tgt = combatants[j];
+            if (!isHostileToOrbital(tgt, p.owner, p.ownerTeam)) continue;
+            if (tgt.onGround) continue;
+            const tx = tgt.x;
+            const ty = tgt.y;
+            const tw = tgt.w || 24;
+            const th = tgt.h || 70;
+            const res = closestPointOnSegmentToBox(p.prevX, p.prevY, p.x, p.y, tx, ty, tx + tw, ty + th, segHitScratch);
+            if (res.distSq <= abRadSq) {
+              detonateOrbitalAutocannon(p, res.qx, res.qy, combatants, null, true, 0, -1, null);
+              p.active = false;
+              hitTarget = true;
+              break;
+            }
+          }
+          if (hitTarget) continue;
+        }
+      } else {
+        let hitTarget = false;
+        for (let j = 0; j < combatants.length; j++) {
+          const tgt = combatants[j];
+          if (!isHostileToOrbital(tgt, p.owner, p.ownerTeam)) continue;
+          const tx = tgt.x;
+          const ty = tgt.y;
+          const tw = tgt.w || 24;
+          const th = tgt.h || 70;
+          if (p.x >= tx - 8 && p.x <= tx + tw + 8 && p.y >= ty - 8 && p.y <= ty + th + 8) {
+            if (p.kind === 'NAPALM_MORTAR') {
+              detonateOrbitalMortar(p, p.x, p.y, combatants);
+            } else {
+              const spd = Math.hypot(p.vx, p.vy) || 1;
+              applyOrbitalDamage(
+                tgt,
+                p.damage,
+                p.x,
+                p.y,
+                (p.vx / spd) * 4.5,
+                (p.vy / spd) * 2.5 - 1.2,
+                p.owner,
+                p.ownerName,
+                'ORBITAL_AUTOCANNON'
+              );
+            }
+            p.active = false;
+            hitTarget = true;
+            break;
+          }
+        }
+        if (hitTarget) continue;
+      }
     }
   }
 }
@@ -689,6 +933,8 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   orbitalControlState.planetoid = null;
   orbitalControlState.owner = null;
   orbitalControlState.timer = 0;
+  orbitalControlState.burstShotsFired = 0;
+  orbitalControlState.burstResetTimer = 0;
   orbitalControlState.railCharging = false;
   orbitalControlState.railChargeTimer = 0;
   orbitalControlState.inputRotateAxis = 0;
@@ -765,6 +1011,8 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
   orbitalControlState.maxAmmo = ps.def.turret.maxAmmo || 24;
   orbitalControlState.fireCooldown = 0.15;
   orbitalControlState.barrelToggle = 0;
+  orbitalControlState.burstShotsFired = 0;
+  orbitalControlState.burstResetTimer = 0;
   orbitalControlState.railCharging = false;
   orbitalControlState.railChargeTimer = 0;
   orbitalControlState.inputRotateAxis = 0;
@@ -950,6 +1198,13 @@ export function updateOrbitalStrike(dt, combatants) {
         }
       } else {
         ps.chargeRatio = 0;
+        if (tDef.type === 'TWIN_AUTOCANNON' && !orbitalControlState.inputFiring && orbitalControlState.burstShotsFired > 0) {
+          orbitalControlState.burstResetTimer -= safeDt;
+          if (orbitalControlState.burstResetTimer <= 0) {
+            orbitalControlState.burstShotsFired = 0;
+            orbitalControlState.burstResetTimer = 0;
+          }
+        }
         if (orbitalControlState.inputFiring && orbitalControlState.fireCooldown <= 0 && orbitalControlState.ammoLeft > 0) {
           fireTurretShot(ps, ps.turretWorldAngle, combatants, false);
         }
@@ -978,6 +1233,9 @@ export function updateOrbitalStrike(dt, combatants) {
     }
   }
 
+  // Okazjonalna smuga pary / dymku z rozgrzanych luf P-01 po zakonczeniu serii
+  tickP01BarrelVentSteam(safeDt, planetoidStates[0]);
+
   updateOrbitalProjectiles(safeDt, combatants);
 }
 
@@ -990,6 +1248,7 @@ export function resetOrbitalStrike() {
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     orbitalBeams[i].active = false;
   }
+  resetFlakFx();
   _projCursor = 0;
   _beamCursor = 0;
 }

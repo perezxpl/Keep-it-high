@@ -11,6 +11,7 @@ import { spawnBulletSparks } from '../weapons.js';
 import { activeSurfaceFires, activeFuelGlobs } from '../weapons/flamethrower/state.js';
 import { BurningFuelGlob } from '../weapons/flamethrower/surfaceFire.js';
 import { hazardsState } from '../hazards/state.js';
+import { damageBarrel } from '../hazards/logic.js';
 import { triggerScreenShake } from '../camera.js';
 import { playSound } from '../audio/index.js';
 import { addDynamicLight } from '../lighting/index.js';
@@ -69,6 +70,9 @@ export function initOrbitalEngineHooks() {
     },
     getActiveBarrels() {
       return hazardsState.barrels;
+    },
+    damageBarrel(barrel, dmg, attacker, vx, vy) {
+      try { damageBarrel(barrel, dmg, attacker, vx, vy); } catch (_) {}
     }
   });
 }

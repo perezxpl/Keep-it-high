@@ -19,7 +19,9 @@ import { planetoidStates } from './planetoidPhysics.js';
 import {
   orbitalControlState,
   orbitalProjectiles,
-  orbitalBeams
+  orbitalBeams,
+  orbitalFlakBlasts,
+  orbitalFlakParticles
 } from './planetoidStrike.js';
 import {
   stepBeltBackground,
@@ -579,6 +581,90 @@ function drawPlanetoidTurretsAndCones(ctx, nowTime) {
   }
 }
 
+function drawOrbitalFlakEffects(ctx) {
+  const prevComp = ctx.globalCompositeOperation || 'source-over';
+
+  // 1. Ciemny dym flak i para/dymek z rozgrzanych luf (bez gradientow, bez shadowBlur)
+  for (let i = 0; i < orbitalFlakParticles.length; i++) {
+    const fp = orbitalFlakParticles[i];
+    if (!fp.active || fp.kind === 0) continue;
+    const frac = Math.max(0, Math.min(1, fp.life / Math.max(0.05, fp.maxLife)));
+    const age = 1 - frac;
+    const rad = fp.size * (0.65 + age * 1.45);
+    ctx.fillStyle = fp.color;
+    ctx.globalAlpha = frac * (fp.kind === 1 ? 0.56 : 0.34);
+    ctx.beginPath();
+    ctx.arc(fp.x, fp.y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Wieloetapowe eksplozje HE-Flak (blysk rdzenia + cieniejacy pierscien fali + kula ognia)
+  for (let i = 0; i < orbitalFlakBlasts.length; i++) {
+    const fb = orbitalFlakBlasts[i];
+    if (!fb.active) continue;
+    const frac = Math.max(0, Math.min(1, fb.life / Math.max(0.05, fb.maxLife)));
+    const age = 1 - frac;
+    const ringR = 12 + age * (fb.radius * (fb.isAirburst ? 1.05 : 0.96));
+
+    // Pierscien fali uderzeniowej (bursztynowo-bialy)
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.globalAlpha = frac * 0.78;
+    ctx.lineWidth = Math.max(1.0, 5.5 * frac);
+    ctx.beginPath();
+    ctx.arc(fb.x, fb.y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fffbeb';
+    ctx.globalAlpha = frac * frac * 0.9;
+    ctx.lineWidth = Math.max(0.8, 2.6 * frac);
+    ctx.beginPath();
+    ctx.arc(fb.x, fb.y, ringR * 0.97, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Krotka kula ognia + 2-klatkowy jasny flash rdzenia
+    if (age < 0.55) {
+      const fireF = 1 - age / 0.55;
+      ctx.fillStyle = '#ea580c';
+      ctx.globalAlpha = fireF * 0.72;
+      ctx.beginPath();
+      ctx.arc(fb.x, fb.y, (fb.isAirburst ? 24 : 28) * (0.6 + age * 1.1), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (age < 0.24) {
+      const coreF = 1 - age / 0.24;
+      ctx.fillStyle = '#fb923c';
+      ctx.globalAlpha = coreF * 0.9;
+      ctx.beginPath();
+      ctx.arc(fb.x, fb.y, 26 * coreF + 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fffbe6';
+      ctx.globalAlpha = coreF;
+      ctx.beginPath();
+      ctx.arc(fb.x, fb.y, 14 * coreF + 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 3. Kierunkowy rozrzut rozżarzonych iskier / odłamków HE-Flak
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < orbitalFlakParticles.length; i++) {
+    const fp = orbitalFlakParticles[i];
+    if (!fp.active || fp.kind !== 0) continue;
+    const frac = Math.max(0, Math.min(1, fp.life / Math.max(0.05, fp.maxLife)));
+    ctx.strokeStyle = fp.color;
+    ctx.globalAlpha = frac;
+    ctx.lineWidth = Math.max(1.2, fp.size * frac);
+    ctx.beginPath();
+    ctx.moveTo(fp.x - fp.vx * 0.028, fp.y - fp.vy * 0.028);
+    ctx.lineTo(fp.x, fp.y);
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = prevComp;
+}
+
 function drawOrbitalProjectilesAndBeams(ctx) {
   for (let i = 0; i < orbitalBeams.length; i++) {
     const bm = orbitalBeams[i];
@@ -603,6 +689,7 @@ function drawOrbitalProjectilesAndBeams(ctx) {
     ctx.restore();
   }
 
+  const prevComp = ctx.globalCompositeOperation || 'source-over';
   for (let i = 0; i < orbitalProjectiles.length; i++) {
     const p = orbitalProjectiles[i];
     if (!p.active) continue;
@@ -615,6 +702,52 @@ function drawOrbitalProjectilesAndBeams(ctx) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.kind === 'TWIN_AUTOCANNON') {
+      const spd = Math.hypot(p.vx, p.vy) || 1;
+      const dx = p.vx / spd;
+      const dy = p.vy / spd;
+      const px = -dy;
+      const py = dx;
+
+      // Dlugi szkarlatny ogon smugowy (widoczny nawet przy oddalonej kamerze 0.44x)
+      ctx.strokeStyle = '#dc2626';
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 9.0;
+      ctx.beginPath();
+      ctx.moveTo(p.x - dx * 86, p.y - dy * 86);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+
+      // Zloto-pomaranczowa otoczka smugowa (lighter)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#f97316';
+      ctx.globalAlpha = 0.88;
+      ctx.lineWidth = 5.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x - dx * 54, p.y - dy * 54);
+      ctx.lineTo(p.x + dx * 4, p.y + dy * 4);
+      ctx.stroke();
+
+      // Goracy zolty rdzen smugi
+      ctx.strokeStyle = '#fde047';
+      ctx.globalAlpha = 0.96;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(p.x - dx * 28, p.y - dy * 28);
+      ctx.lineTo(p.x + dx * 9, p.y + dy * 9);
+      ctx.stroke();
+
+      // Wydluzony, bialy grot ciezkiego pocisku AP/HE-Flak
+      ctx.fillStyle = '#fffbe6';
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.moveTo(p.x + dx * 12, p.y + dy * 12);
+      ctx.lineTo(p.x - dx * 6 + px * 2.8, p.y - dy * 6 + py * 2.8);
+      ctx.lineTo(p.x - dx * 11, p.y - dy * 11);
+      ctx.lineTo(p.x - dx * 6 - px * 2.8, p.y - dy * 6 - py * 2.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalCompositeOperation = prevComp;
     } else {
       ctx.strokeStyle = p.color;
       ctx.lineWidth = 3.2;
@@ -626,6 +759,10 @@ function drawOrbitalProjectilesAndBeams(ctx) {
       ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
     }
   }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = prevComp;
+
+  drawOrbitalFlakEffects(ctx);
 }
 
 /**
