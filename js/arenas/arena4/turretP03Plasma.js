@@ -1,27 +1,65 @@
 // =========================================================================
-// ARENAS/ARENA4/TURRETP03PLASMA.JS - DZIALO P-03 BASTION (RAILGUN / PLAZMA)
-// Logika bojowa dziala szynowo-plazmowego P-03:
-// - prealokowana pula wiazek orbitalBeams (0 alokacji w petli),
-// - cykl ladowania railCharging / railChargeTimer i podglad konca linii,
-// - przeszywajacy raycast przez cele i skaly, impuls dla dryfujacych skal,
-// - obrazenia, odrzut, czas zaniku wiazki orbitalBeams oraz audio P-03.
-// Czysty modul-lisc (0 importow, 0 cykli DAG). ZERO EMOJIS.
+// ARENAS/ARENA4/TURRETP03PLASMA.JS - DZIALO P-03 BASTION (PLAZMOWY PROMIEN GODZILLI)
+// Logika bojowa najpotezniejszego dziala areny:
+// - 5.0 s ladowanie dwuetapowe:
+//     Etap A (0..4.0 s): obie pionowe cewki reaktora od dolu do gory w 4 segmentach po 1 s,
+//     Etap B (4.0..5.0 s): fala energii przez poziomy pasek obudowy (4.00..4.45 s),
+//            szyny lufy (4.45..4.85 s) i glowice wylotowa (4.85..5.00 s),
+// - 30.0 s ciagly promien soniczno-plazmowy ("promien Godzilli") z multi-pierce (~320 DPS,
+//   polszerokosc 50 px), ciaglym odrzutem sonicznym, wrzaca erupcja w punkcie trafienia
+//   w skale (145 px, ~130 DPS), natychmiastowa detonacja beczek i 3.0 s cooldownem.
+// Importuje WYLACZNIE ./plasmaFx.js (0 cykli DAG). ZERO alokacji w petli. ZERO EMOJIS.
 // =========================================================================
 
+import {
+  spawnPlasmaImpactParticles,
+  spawnPlasmaMuzzleVentSpark,
+  spawnPlasmaIgnitionBurst,
+  spawnPlasmaRing,
+  updatePlasmaFx,
+  resetPlasmaFx
+} from './plasmaFx.js';
+
 export const MAX_ORBITAL_BEAMS = 8;
+export const P03_CHARGE_DURATION = 5.0;
+export const P03_BEAM_DURATION = 30.0;
+export const P03_COOLDOWN_DURATION = 3.0;
+export const P03_CONTROL_DURATION = 42.0;
+
+export const P03_BEAM_DPS = 320;
+export const P03_BEAM_HALF_WIDTH = 50;
+export const P03_IMPACT_RADIUS = 145;
+export const P03_IMPACT_DPS = 130;
+export const P03_AUDIO_PULSE_INTERVAL = 0.75;
 
 export const orbitalBeams = new Array(MAX_ORBITAL_BEAMS);
 for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
-  orbitalBeams[i] = { active: false, x1: 0, y1: 0, x2: 0, y2: 0, life: 0, maxLife: 0.28, color: '#a855f7' };
+  orbitalBeams[i] = {
+    active: false,
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+    life: 0,
+    maxLife: P03_BEAM_DURATION,
+    elapsed: 0,
+    color: '#38bdf8',
+    continuous: false,
+    hitRock: false,
+    nx: 0,
+    ny: -1,
+    planetoidId: null
+  };
 }
 
 let _beamCursor = 0;
+let _activeContinuousBeam = null;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
-export function allocOrbitalBeam(x1, y1, x2, y2, color, maxLife = 0.28) {
+export function allocOrbitalBeam(x1, y1, x2, y2, color, maxLife = P03_BEAM_DURATION, continuous = false, hitRock = false, nx = 0, ny = -1, planetoidId = 'BASTION') {
   let slot = null;
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     const idx = (_beamCursor + i) % MAX_ORBITAL_BEAMS;
@@ -42,137 +80,538 @@ export function allocOrbitalBeam(x1, y1, x2, y2, color, maxLife = 0.28) {
   slot.y2 = y2;
   slot.life = maxLife;
   slot.maxLife = maxLife;
-  slot.color = color;
+  slot.elapsed = 0;
+  slot.color = color || '#38bdf8';
+  slot.continuous = !!continuous;
+  slot.hitRock = !!hitRock;
+  slot.nx = nx;
+  slot.ny = ny;
+  slot.planetoidId = planetoidId;
   return slot;
+}
+
+function detonateBarrelsAlongPlasmaBeam(mx, my, fx2, fy2, halfW, impactR, hitRock, owner, deps) {
+  const hooks = deps.getHooks();
+  const barrels = (hooks && typeof hooks.getActiveBarrels === 'function') ? hooks.getActiveBarrels() : null;
+  if (!Array.isArray(barrels) || barrels.length === 0) return;
+
+  const segDx = fx2 - mx;
+  const segDy = fy2 - my;
+  const segLenSq = Math.max(1, segDx * segDx + segDy * segDy);
+  const halfWSq = (halfW + 14) * (halfW + 14);
+  const impactRSq = impactR * impactR;
+
+  for (let i = 0; i < barrels.length; i++) {
+    const b = barrels[i];
+    if (!b || b.isDead) continue;
+    const bx = b.x + (b.w || 26) * 0.5;
+    const by = b.y + (b.h || 38) * 0.5;
+    const proj = clamp(((bx - mx) * segDx + (by - my) * segDy) / segLenSq, 0, 1);
+    const qx = mx + segDx * proj;
+    const qy = my + segDy * proj;
+    const dBeamSq = (bx - qx) * (bx - qx) + (by - qy) * (by - qy);
+    const dImpSq = hitRock ? ((bx - fx2) * (bx - fx2) + (by - fy2) * (by - fy2)) : Infinity;
+
+    if (dBeamSq <= halfWSq || dImpSq <= impactRSq) {
+      if (typeof hooks.damageBarrel === 'function') {
+        hooks.damageBarrel(b, 160, owner, segDx > 0 ? 8 : -8, -4);
+      } else {
+        b.hp = 0;
+        if (owner) b.lastAttacker = owner;
+        if (!b.fuseTimer || b.fuseTimer <= 0) b.fuseTimer = 0.05;
+      }
+    }
+  }
+}
+
+function applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, hitRock, beamDmg, impactBaseDmg, pushScale, combatants, deps) {
+  const tDef = ps.def.turret;
+  const ctrl = deps.controlState;
+  const halfW = tDef.beamHalfWidth || P03_BEAM_HALF_WIDTH;
+  const halfWSq = halfW * halfW;
+  const impR = tDef.impactRadius || P03_IMPACT_RADIUS;
+  const impRSq = impR * impR;
+
+  detonateBarrelsAlongPlasmaBeam(mx, my, fx2, fy2, halfW, impR, hitRock, ctrl.owner, deps);
+
+  if (!Array.isArray(combatants) || combatants.length === 0) return;
+
+  const segDx = fx2 - mx;
+  const segDy = fy2 - my;
+  const segLenSq = Math.max(1, segDx * segDx + segDy * segDy);
+
+  for (let i = 0; i < combatants.length; i++) {
+    const tgt = combatants[i];
+    if (!deps.isHostile(tgt, ctrl.owner, ctrl.ownerTeam)) continue;
+    const cx = tgt.x + (tgt.w || 24) * 0.5;
+    const cy = tgt.y + (tgt.h || 70) * 0.5;
+    const proj = clamp(((cx - mx) * segDx + (cy - my) * segDy) / segLenSq, 0, 1);
+    const qx = mx + segDx * proj;
+    const qy = my + segDy * proj;
+    const dSq = (cx - qx) * (cx - qx) + (cy - qy) * (cy - qy);
+
+    if (dSq <= halfWSq) {
+      deps.applyDamage(
+        tgt,
+        beamDmg,
+        qx,
+        qy,
+        cosA * pushScale,
+        sinA * pushScale * 0.65 - pushScale * 0.16,
+        ctrl.owner,
+        ctrl.ownerName,
+        'ORBITAL_RAILGUN'
+      );
+      continue;
+    }
+
+    // Wrzaca strefa erupcji w punkcie uderzenia w skale (145 px, liniowy spadek do krawedzi)
+    if (hitRock) {
+      const idx = cx - fx2;
+      const idy = cy - fy2;
+      const iDistSq = idx * idx + idy * idy;
+      if (iDistSq <= impRSq) {
+        const iDist = Math.sqrt(iDistSq);
+        const falloff = clamp(1 - iDist / impR, 0, 1);
+        if (falloff > 0.01) {
+          const outX = iDist > 1 ? (idx / iDist) : cosA;
+          const outY = iDist > 1 ? (idy / iDist) : -1;
+          deps.applyDamage(
+            tgt,
+            impactBaseDmg * falloff,
+            cx,
+            cy,
+            outX * pushScale * 0.72 * falloff,
+            outY * pushScale * 0.55 * falloff - pushScale * 0.14 * falloff,
+            ctrl.owner,
+            ctrl.ownerName,
+            'ORBITAL_RAILGUN'
+          );
+        }
+      }
+    }
+  }
+}
+
+function getP03MuzzleTip(ps, recoilOverride) {
+  const tDef = ps.def.turret;
+  const aimA = ps.turretWorldAngle;
+  const cosA = Math.cos(aimA);
+  const sinA = Math.sin(aimA);
+  const mLenBase = (tDef.muzzleOffset && typeof tDef.muzzleOffset.x === 'number')
+    ? tDef.muzzleOffset.x
+    : (tDef.barrelLen || 285);
+  const rec = (typeof recoilOverride === 'number') ? recoilOverride : (ps.railRecoil || 0);
+  const mLen = Math.max(80, mLenBase - rec);
+  return {
+    mx: ps.turretX + cosA * mLen,
+    my: ps.turretY + sinA * mLen,
+    cosA,
+    sinA
+  };
 }
 
 export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNetwork, deps) {
   const tDef = ps.def.turret;
   const ctrl = deps.controlState;
   const hooks = deps.getHooks();
+  const beamDur = tDef.beamDuration || P03_BEAM_DURATION;
+  const kick = tDef.recoilKick || 34;
 
-  const kick = tDef.recoilKick || 14;
   ps.railRecoil = kick;
   ps.railHeat = 1.0;
   ps.turretRecoil = kick;
-  ps.muzzleFlashTimer = 0.16;
-  ps.muzzleFlashMax = 0.16;
+  ps.plasmaPhase = 'FIRING';
+  ps.plasmaChargeTimer = tDef.chargeTime || P03_CHARGE_DURATION;
+  ps.plasmaChargeStage = 7;
+  ps.plasmaBeamTimer = beamDur;
+  ps.plasmaBeamElapsed = 0;
+  ps.plasmaCooldownTimer = 0;
+  ps.plasmaHeat = 1.0;
+  ps.plasmaAudioTimer = P03_AUDIO_PULSE_INTERVAL;
+  ps.plasmaFxAccum = 0;
+  ps.plasmaShakeTimer = 0.14;
+  ps.muzzleFlashTimer = 0.24;
+  ps.muzzleFlashMax = 0.24;
   ps.terminalPulseTimer = 0.30;
+  ps.chargeRatio = 1;
 
-  const mx = ps.turretX + cosA * muzzleLen;
-  const my = ps.turretY + sinA * muzzleLen;
+  const effMuzzle = Math.max(80, muzzleLen - kick * 0.65);
+  const mx = ps.turretX + cosA * effMuzzle;
+  const my = ps.turretY + sinA * effMuzzle;
 
   if (!fromNetwork) {
     ctrl.ammoLeft = Math.max(0, ctrl.ammoLeft - 1);
-    ctrl.fireCooldown = tDef.fireInterval;
+    ctrl.fireCooldown = tDef.cooldownDuration || P03_COOLDOWN_DURATION;
+    ctrl.plasmaFiring = true;
+    ctrl.plasmaBeamTimer = beamDur;
+    // Gwarantujemy pelny czas na 30 s promienia (reczne WYJDZ nadal dziala w kazdej chwili)
+    if (ctrl.timer < beamDur + 0.35) {
+      ctrl.timer = beamDur + 0.35;
+      if (ctrl.duration < ctrl.timer) ctrl.duration = ctrl.timer;
+    }
   }
 
-  // Przeszywajacy strzal szynowy: przebija wszystkie cele na linii az do grubej skaly
-  const endX = mx + cosA * (tDef.range || 5000);
-  const endY = my + sinA * (tDef.range || 5000);
+  const range = tDef.range || 5600;
+  const endX = mx + cosA * range;
+  const endY = my + sinA * range;
   const wallHit = deps.raycastPolygons(mx, my, endX, endY, ps.id);
   const fx2 = wallHit ? wallHit.x : endX;
   const fy2 = wallHit ? wallHit.y : endY;
+  const nx = wallHit ? wallHit.nx : -cosA;
+  const ny = wallHit ? wallHit.ny : -sinA;
 
   if (wallHit && wallHit.plat) {
-    deps.applyBulletImpulseToAsteroid(wallHit.plat, fx2, fy2, cosA, sinA, 'ORBITAL_RAILGUN', tDef.damage);
+    deps.applyBulletImpulseToAsteroid(wallHit.plat, fx2, fy2, cosA, sinA, 'ORBITAL_RAILGUN', tDef.damage || 65);
   }
 
-  allocOrbitalBeam(mx, my, fx2, fy2, ps.def.hasBakedStation ? '#38bdf8' : tDef.color, 0.32);
+  if (_activeContinuousBeam && _activeContinuousBeam.active) {
+    _activeContinuousBeam.active = false;
+  }
+  _activeContinuousBeam = allocOrbitalBeam(
+    mx,
+    my,
+    fx2,
+    fy2,
+    '#38bdf8',
+    beamDur,
+    true,
+    !!wallHit,
+    nx,
+    ny,
+    ps.id
+  );
 
-  const segDx = fx2 - mx;
-  const segDy = fy2 - my;
-  const segLenSq = Math.max(1, segDx * segDx + segDy * segDy);
-  if (Array.isArray(combatants)) {
-    for (let i = 0; i < combatants.length; i++) {
-      const tgt = combatants[i];
-      if (!deps.isHostile(tgt, ctrl.owner, ctrl.ownerTeam)) continue;
-      const cx = tgt.x + (tgt.w || 24) * 0.5;
-      const cy = tgt.y + (tgt.h || 70) * 0.5;
-      const proj = clamp(((cx - mx) * segDx + (cy - my) * segDy) / segLenSq, 0, 1);
-      const qx = mx + segDx * proj;
-      const qy = my + segDy * proj;
-      const dSq = (cx - qx) * (cx - qx) + (cy - qy) * (cy - qy);
-      if (dSq <= 34 * 34) {
-        deps.applyDamage(
-          tgt,
-          tDef.damage,
-          qx,
-          qy,
-          cosA * 10.5,
-          sinA * 6.5 - 3.2,
-          ctrl.owner,
-          ctrl.ownerName,
-          'ORBITAL_RAILGUN'
-        );
+  // Silny impuls startowy w momencie odpalenia (t = 5.00 s)
+  const initDmg = tDef.damage || 65;
+  const initImpDmg = Math.round((tDef.impactDps || P03_IMPACT_DPS) * 0.28);
+  applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, !!wallHit, initDmg, initImpDmg, 11.5, combatants, deps);
+
+  spawnPlasmaIgnitionBurst(mx, my, cosA, sinA, fx2, fy2, !!wallHit, nx, ny);
+
+  if (hooks) {
+    if (typeof hooks.screenShake === 'function') hooks.screenShake(11.0);
+    if (typeof hooks.playSound === 'function') {
+      hooks.playSound('explosion_heavy', { x: mx, y: my, pitch: 0.72, gainScale: 1.0 });
+      hooks.playSound('weapon_sniper', { x: mx, y: my, pitch: 0.65, gainScale: 0.95 });
+    }
+    if (typeof hooks.addLight === 'function') {
+      hooks.addLight({ x: mx, y: my, radius: 520, color: '#38bdf8', intensity: 1.0, duration: 0.45, expand: true });
+      if (wallHit) {
+        hooks.addLight({ x: fx2, y: fy2, radius: 340, color: '#38bdf8', intensity: 0.9, duration: 0.35, expand: true });
       }
     }
   }
+}
 
-  if (hooks) {
-    if (typeof hooks.screenShake === 'function') hooks.screenShake(9);
-    if (typeof hooks.playSound === 'function') hooks.playSound('sniper_shot', { x: mx, y: my });
-    if (wallHit && typeof hooks.spawnSparks === 'function') hooks.spawnSparks(fx2, fy2, '#c084fc', 12);
-    if (typeof hooks.addLight === 'function') {
-      hooks.addLight({ x: mx, y: my, radius: 340, color: '#a855f7', intensity: 1.0, duration: 0.24, expand: true });
+function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
+  const tDef = ps.def.turret;
+  const ctrl = deps.controlState;
+  const hooks = deps.getHooks();
+  const beamDur = tDef.beamDuration || P03_BEAM_DURATION;
+  const coolDur = tDef.cooldownDuration || P03_COOLDOWN_DURATION;
+
+  ps.plasmaBeamTimer -= safeDt;
+  ps.plasmaBeamElapsed += safeDt;
+  ctrl.plasmaBeamTimer = Math.max(0, ps.plasmaBeamTimer);
+
+  // Utrzymaj czas sesji dopoki promien pali sie pelne 30 s
+  if (ps.plasmaBeamTimer > 0 && ctrl.timer < ps.plasmaBeamTimer + 0.25) {
+    ctrl.timer = ps.plasmaBeamTimer + 0.25;
+    if (ctrl.duration < ctrl.timer) ctrl.duration = ctrl.timer;
+  }
+
+  // Lufa pozostaje wcisnieta w wibrujacym odrzucie przez caly czas trwania promienia
+  ps.railRecoil = 22 + Math.sin(ps.plasmaBeamElapsed * 56) * 4.5;
+  ps.turretRecoil = ps.railRecoil;
+  ps.railHeat = 1.0;
+  ps.plasmaHeat = 1.0;
+  ps.chargeRatio = 1.0;
+  ps.muzzleFlashTimer = 0.08;
+  ps.terminalPulseTimer = 0.22;
+
+  const tip = getP03MuzzleTip(ps, ps.railRecoil);
+  const range = tDef.range || 5600;
+  const endX = tip.mx + tip.cosA * range;
+  const endY = tip.my + tip.sinA * range;
+  const wallHit = deps.raycastPolygons(tip.mx, tip.my, endX, endY, ps.id);
+  const fx2 = wallHit ? wallHit.x : endX;
+  const fy2 = wallHit ? wallHit.y : endY;
+  const nx = wallHit ? wallHit.nx : -tip.cosA;
+  const ny = wallHit ? wallHit.ny : -tip.sinA;
+
+  if (!_activeContinuousBeam || !_activeContinuousBeam.active) {
+    _activeContinuousBeam = allocOrbitalBeam(tip.mx, tip.my, fx2, fy2, '#38bdf8', beamDur, true, !!wallHit, nx, ny, ps.id);
+  }
+  _activeContinuousBeam.x1 = tip.mx;
+  _activeContinuousBeam.y1 = tip.my;
+  _activeContinuousBeam.x2 = fx2;
+  _activeContinuousBeam.y2 = fy2;
+  _activeContinuousBeam.hitRock = !!wallHit;
+  _activeContinuousBeam.nx = nx;
+  _activeContinuousBeam.ny = ny;
+  _activeContinuousBeam.life = Math.max(0.01, ps.plasmaBeamTimer);
+  _activeContinuousBeam.maxLife = beamDur;
+  _activeContinuousBeam.elapsed = ps.plasmaBeamElapsed;
+
+  if (wallHit && wallHit.plat) {
+    deps.applyBulletImpulseToAsteroid(wallHit.plat, fx2, fy2, tip.cosA, tip.sinA, 'ORBITAL_RAILGUN', (tDef.beamDps || P03_BEAM_DPS) * safeDt);
+  }
+
+  const beamDmg = (tDef.beamDps || P03_BEAM_DPS) * safeDt;
+  const impDmg = (tDef.impactDps || P03_IMPACT_DPS) * safeDt;
+  const pushStep = 28 * safeDt;
+  applyPlasmaBeamDamageTick(ps, tip.mx, tip.my, fx2, fy2, tip.cosA, tip.sinA, !!wallHit, beamDmg, impDmg, pushStep, combatants, deps);
+
+  // Kontrolowane emitery pulowane (bez przepelnienia pul przez 30 s)
+  ps.plasmaFxAccum += safeDt;
+  if (ps.plasmaFxAccum >= 0.036) {
+    ps.plasmaFxAccum -= 0.036;
+    spawnPlasmaMuzzleVentSpark(tip.mx, tip.my, tip.cosA, tip.sinA);
+    if (wallHit) {
+      spawnPlasmaImpactParticles(fx2, fy2, nx, ny, 2);
     }
+  }
+
+  // Cykliczne pierscienie EMP na skale i nadcisnienia u wylotu (co ~0.24 s)
+  const prevRingTick = Math.floor((ps.plasmaBeamElapsed - safeDt) / 0.24);
+  const currRingTick = Math.floor(ps.plasmaBeamElapsed / 0.24);
+  if (currRingTick > prevRingTick) {
+    const ang = ps.turretWorldAngle;
+    spawnPlasmaRing(1, tip.mx, tip.my, ang, 14, 96, 0.30, '#bae6fd');
+    if (wallHit) {
+      spawnPlasmaRing(0, fx2, fy2, 0, 20, tDef.impactRadius || P03_IMPACT_RADIUS, 0.38, '#38bdf8');
+    }
+  }
+
+  // Throttlowane basowe impulsy dzwiekowe co 0.75 s (bez przesteru WebAudio przez 30 s)
+  ps.plasmaAudioTimer -= safeDt;
+  if (ps.plasmaAudioTimer <= 0) {
+    ps.plasmaAudioTimer = P03_AUDIO_PULSE_INTERVAL;
+    if (hooks && typeof hooks.playSound === 'function') {
+      hooks.playSound('enforcer_ground_slam', { x: tip.mx, y: tip.my, pitch: 0.58, gainScale: 0.42 });
+    }
+  }
+
+  // Stabilne, czytelne drzenie podtrzymujace (~2.4 skalowane dystansem)
+  ps.plasmaShakeTimer -= safeDt;
+  if (ps.plasmaShakeTimer <= 0) {
+    ps.plasmaShakeTimer = 0.14;
+    if (hooks && typeof hooks.screenShake === 'function') {
+      const sh = typeof deps.getScaledShake === 'function' ? deps.getScaledShake(2.5, fx2, fy2, 1.4) : 2.4;
+      hooks.screenShake(sh);
+    }
+  }
+
+  // Zakonczenie pelnego 30-sekundowego promienia -> COOLDOWN (3.0 s)
+  if (ps.plasmaBeamTimer <= 0) {
+    if (_activeContinuousBeam) {
+      _activeContinuousBeam.active = false;
+      _activeContinuousBeam = null;
+    }
+    ps.plasmaPhase = 'COOLDOWN';
+    ps.plasmaBeamTimer = 0;
+    ps.plasmaCooldownTimer = coolDur;
+    ps.plasmaHeat = 1.0;
+    ps.chargeRatio = 0;
+    ctrl.plasmaFiring = false;
+    ctrl.plasmaBeamTimer = 0;
+    ctrl.fireCooldown = coolDur;
   }
 }
 
 export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
   const tDef = ps.def.turret;
   const ctrl = deps.controlState;
+  const hooks = deps.getHooks();
+  const cTime = tDef.chargeTime || P03_CHARGE_DURATION;
+  const beamDur = tDef.beamDuration || P03_BEAM_DURATION;
 
-  // Krotki sygnal linii lasera przed strzalem
-  if (ctrl.railCharging) {
-    ctrl.railChargeTimer += safeDt;
-    const cTime = tDef.chargeTime || 0.42;
-    ps.chargeRatio = Math.min(1, ctrl.railChargeTimer / cTime);
-    const aimA = ps.turretWorldAngle;
-    const mLen = (tDef.muzzleOffset && typeof tDef.muzzleOffset.x === 'number')
-      ? tDef.muzzleOffset.x
-      : (tDef.barrelLen || 44);
-    const sx = ps.turretX + Math.cos(aimA) * mLen;
-    const sy = ps.turretY + Math.sin(aimA) * mLen;
-    const ex = sx + Math.cos(aimA) * (tDef.range || 5000);
-    const ey = sy + Math.sin(aimA) * (tDef.range || 5000);
-    const hit = deps.raycastPolygons(sx, sy, ex, ey, ps.id);
-    ctrl.railAimEndX = hit ? hit.x : ex;
-    ctrl.railAimEndY = hit ? hit.y : ey;
+  // 1. Aktywny 30-sekundowy ciagly promien (pali sie bez trzymania przycisku az do konca lub WYJDZ/smierci)
+  if (ps.plasmaPhase === 'FIRING') {
+    stepP03ContinuousBeam(ps, safeDt, combatants, deps);
+    return;
+  }
 
-    if (ctrl.railChargeTimer >= cTime) {
+  // 2. Faza chlodzenia po promieniu: reaktor stygnie do zera przed kolejnym ladowaniem
+  if (ps.plasmaPhase === 'COOLDOWN') {
+    ps.chargeRatio = 0;
+    ctrl.railCharging = false;
+    ctrl.railChargeTimer = 0;
+    ctrl.plasmaFiring = false;
+    return;
+  }
+
+  // 3. Faza 5-sekundowego ladowania (Etap A: 0..4 s cewki 4x1 s -> Etap B: 4..5 s pasek/lufa/glowica)
+  if (ps.plasmaPhase === 'CHARGING' || ctrl.railCharging) {
+    // Puszczenie przycisku ognia przerywa ladowanie i czysto rozladowuje reaktor do czerwonego standby
+    if (!ctrl.inputFiring) {
+      ps.plasmaPhase = 'IDLE';
+      ps.plasmaChargeTimer = 0;
+      ps.plasmaChargeStage = 0;
+      ps.plasmaLastSegSfx = 0;
+      ps.chargeRatio = 0;
       ctrl.railCharging = false;
       ctrl.railChargeTimer = 0;
-      ps.chargeRatio = 0;
-      fireFn(ps, aimA, combatants, false);
+      return;
     }
-  } else if (ctrl.inputFiring && ctrl.fireCooldown <= 0 && ctrl.ammoLeft > 0) {
+
+    ps.plasmaPhase = 'CHARGING';
+    ctrl.railCharging = true;
+    ctrl.railChargeTimer += safeDt;
+    ps.plasmaChargeTimer = ctrl.railChargeTimer;
+    ps.chargeRatio = clamp(ctrl.railChargeTimer / cTime, 0, 1);
+
+    // Gwarantuj zapas czasu sesji na dokonczenie ladowania + 30 s promienia
+    const needed = (cTime - ctrl.railChargeTimer) + beamDur + 0.5;
+    if (ctrl.timer < needed) {
+      ctrl.timer = needed;
+      if (ctrl.duration < ctrl.timer) ctrl.duration = ctrl.timer;
+    }
+
+    // Wyznacz biezacy pod-etap (1..4 = segmenty cewek, 5 = pasek obudowy, 6 = szyny lufy, 7 = glowica)
+    const ct = ctrl.railChargeTimer;
+    let stage = 1;
+    if (ct >= 4.85) stage = 7;
+    else if (ct >= 4.45) stage = 6;
+    else if (ct >= 4.00) stage = 5;
+    else if (ct >= 3.00) stage = 4;
+    else if (ct >= 2.00) stage = 3;
+    else if (ct >= 1.00) stage = 2;
+    ps.plasmaChargeStage = stage;
+
+    // 4 narastajace impulsy segmentow cewek (1s, 2s, 3s, 4s) + zryw 4.45s + final 4.85s
+    if (ct >= 1.00 && ps.plasmaLastSegSfx < 1) {
+      ps.plasmaLastSegSfx = 1;
+      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_tick', { x: ps.turretX, y: ps.turretY, pitch: 0.78, gainScale: 0.85 });
+    }
+    if (ct >= 2.00 && ps.plasmaLastSegSfx < 2) {
+      ps.plasmaLastSegSfx = 2;
+      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_tick', { x: ps.turretX, y: ps.turretY, pitch: 0.92, gainScale: 0.90 });
+    }
+    if (ct >= 3.00 && ps.plasmaLastSegSfx < 3) {
+      ps.plasmaLastSegSfx = 3;
+      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_tick', { x: ps.turretX, y: ps.turretY, pitch: 1.08, gainScale: 0.95 });
+    }
+    if (ct >= 4.00 && ps.plasmaLastSegSfx < 4) {
+      ps.plasmaLastSegSfx = 4;
+      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_mortar_lock', { x: ps.turretX, y: ps.turretY, pitch: 1.18, gainScale: 1.0 });
+    }
+    if (ct >= 4.45 && ps.plasmaLastSegSfx < 5) {
+      ps.plasmaLastSegSfx = 5;
+      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('rocket_boots_dash', { x: ps.turretX, y: ps.turretY, pitch: 1.25, gainScale: 0.65 });
+    }
+    if (ct >= 4.85 && ps.plasmaLastSegSfx < 6) {
+      ps.plasmaLastSegSfx = 6;
+      const tip = getP03MuzzleTip(ps, 0);
+      spawnPlasmaRing(2, tip.mx, tip.my, ps.turretWorldAngle, 86, 8, 0.15, '#e0f2fe');
+      spawnPlasmaRing(2, tip.mx + tip.cosA * 18, tip.my + tip.sinA * 18, ps.turretWorldAngle, 64, 6, 0.12, '#38bdf8');
+      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_go', { x: tip.mx, y: tip.my, pitch: 1.15, gainScale: 0.95 });
+    }
+
+    if (ct >= cTime) {
+      ctrl.railCharging = false;
+      ctrl.railChargeTimer = 0;
+      ps.plasmaLastSegSfx = 0;
+      fireFn(ps, ps.turretWorldAngle, combatants, false);
+    }
+    return;
+  }
+
+  // 4. IDLE -> start 5-sekundowego ladowania po wcisnieciu ognia
+  if (ctrl.inputFiring && ctrl.fireCooldown <= 0 && ctrl.ammoLeft > 0) {
+    ps.plasmaPhase = 'CHARGING';
+    ps.plasmaChargeTimer = 0;
+    ps.plasmaChargeStage = 1;
+    ps.plasmaLastSegSfx = 0;
     ctrl.railCharging = true;
     ctrl.railChargeTimer = 0;
-    ps.chargeRatio = 0.02;
-    const hooks = deps.getHooks();
+    ps.chargeRatio = 0.01;
     if (hooks && typeof hooks.playSound === 'function') {
       hooks.playSound('ui_click', { x: ps.turretX, y: ps.turretY });
     }
   } else {
+    ps.plasmaPhase = 'IDLE';
+    ps.plasmaChargeTimer = 0;
+    ps.plasmaChargeStage = 0;
     ps.chargeRatio = 0;
+  }
+}
+
+export function abortP03Plasma(ps, ctrl) {
+  if (_activeContinuousBeam) {
+    _activeContinuousBeam.active = false;
+    _activeContinuousBeam = null;
+  }
+  for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
+    if (orbitalBeams[i].active && (!ps || orbitalBeams[i].planetoidId === ps.id)) {
+      orbitalBeams[i].active = false;
+    }
+  }
+  if (ps) {
+    const wasFiring = ps.plasmaPhase === 'FIRING';
+    const alreadyCooling = ps.plasmaPhase === 'COOLDOWN' && (ps.plasmaCooldownTimer || 0) > 0;
+    const coolDur = (ps.def && ps.def.turret && ps.def.turret.cooldownDuration) || P03_COOLDOWN_DURATION;
+    ps.plasmaChargeTimer = 0;
+    ps.plasmaChargeStage = 0;
+    ps.plasmaBeamTimer = 0;
+    ps.plasmaBeamElapsed = 0;
+    ps.plasmaLastSegSfx = 0;
+    ps.chargeRatio = 0;
+    if (wasFiring) {
+      ps.plasmaPhase = 'COOLDOWN';
+      ps.plasmaCooldownTimer = coolDur;
+      ps.plasmaHeat = Math.max(ps.plasmaHeat || 0, 0.85);
+    } else if (!alreadyCooling) {
+      ps.plasmaPhase = 'IDLE';
+      ps.plasmaCooldownTimer = 0;
+      ps.plasmaHeat = 0;
+    }
+  }
+  if (ctrl) {
+    ctrl.railCharging = false;
+    ctrl.railChargeTimer = 0;
+    ctrl.plasmaFiring = false;
+    ctrl.plasmaBeamTimer = 0;
   }
 }
 
 export function updateP03Beams(safeDt) {
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     const bm = orbitalBeams[i];
-    if (!bm.active) continue;
+    if (!bm.active || bm.continuous) continue;
     bm.life -= safeDt;
+    bm.elapsed += safeDt;
     if (bm.life <= 0) bm.active = false;
+  }
+}
+
+export function tickP03Ambient(safeDt, ps) {
+  updatePlasmaFx(safeDt, safeDt * 60);
+  if (!ps) return;
+  if (ps.plasmaPhase === 'COOLDOWN') {
+    const coolDur = (ps.def && ps.def.turret && ps.def.turret.cooldownDuration) || P03_COOLDOWN_DURATION;
+    ps.plasmaCooldownTimer = Math.max(0, (ps.plasmaCooldownTimer || 0) - safeDt);
+    ps.plasmaHeat = clamp(ps.plasmaCooldownTimer / Math.max(0.2, coolDur), 0, 1);
+    if (ps.plasmaCooldownTimer <= 0) {
+      ps.plasmaPhase = 'IDLE';
+      ps.plasmaHeat = 0;
+    }
   }
 }
 
 export function resetP03Turret(deps) {
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     orbitalBeams[i].active = false;
+    orbitalBeams[i].continuous = false;
   }
   _beamCursor = 0;
-  deps.controlState.railCharging = false;
-  deps.controlState.railChargeTimer = 0;
+  _activeContinuousBeam = null;
+  resetPlasmaFx();
+  if (deps && deps.controlState) {
+    deps.controlState.railCharging = false;
+    deps.controlState.railChargeTimer = 0;
+    deps.controlState.plasmaFiring = false;
+    deps.controlState.plasmaBeamTimer = 0;
+  }
 }

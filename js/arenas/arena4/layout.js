@@ -168,9 +168,30 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       localX: 72,
       localY: 166,
       interactRadius: 88,
-      ledOffsetX: 10,
-      ledOffsetY: -170,
-      screenRect: Object.freeze({ x: -20, y: -176, w: 28, h: 28 }),
+      ledOffsetX: 31,
+      ledOffsetY: -146,
+      screenRect: Object.freeze({ x: -28, y: -170, w: 39, h: 29 }),
+      screenQuad: Object.freeze([
+        Object.freeze([-28, -170]),
+        Object.freeze([1, -170]),
+        Object.freeze([11, -141]),
+        Object.freeze([-19, -141])
+      ]),
+      leds: Object.freeze([
+        Object.freeze([14, -170]),
+        Object.freeze([24, -170]),
+        Object.freeze([18, -158]),
+        Object.freeze([28, -158])
+      ]),
+      standbyLed: Object.freeze([31, -146]),
+      theme: Object.freeze({
+        screenBg: '#062619',
+        screenMain: '#4ade80',
+        screenAccent: '#fde047',
+        glow: '#22c55e',
+        standbyLed: '#b91c1c',
+        ledColors: Object.freeze(['#4ade80', '#fde047', '#38bdf8', '#4ade80'])
+      }),
       promptOffsetY: -192,
       breechAnchor: Object.freeze({ localX: 386, localY: -2 }),
       cableWaypoints: Object.freeze([
@@ -278,9 +299,30 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       localX: 212,
       localY: 185,
       interactRadius: 88,
-      ledOffsetX: 8,
-      ledOffsetY: -114,
-      screenRect: Object.freeze({ x: -20, y: -116, w: 30, h: 24 }),
+      ledOffsetX: 0,
+      ledOffsetY: -102,
+      screenRect: Object.freeze({ x: -21, y: -137, w: 35, h: 24 }),
+      screenQuad: Object.freeze([
+        Object.freeze([-21, -137]),
+        Object.freeze([5, -137]),
+        Object.freeze([14, -113]),
+        Object.freeze([-13, -113])
+      ]),
+      leds: Object.freeze([
+        Object.freeze([14, -138]),
+        Object.freeze([23, -138]),
+        Object.freeze([17, -129]),
+        Object.freeze([26, -129])
+      ]),
+      standbyLed: Object.freeze([0, -102]),
+      theme: Object.freeze({
+        screenBg: '#2b1305',
+        screenMain: '#fb923c',
+        screenAccent: '#fef08a',
+        glow: '#f97316',
+        standbyLed: '#92400e',
+        ledColors: Object.freeze(['#fb923c', '#fde047', '#4ade80', '#f97316'])
+      }),
       promptOffsetY: -146,
       breechAnchor: Object.freeze({ localX: 468, localY: 48 }),
       cableWaypoints: Object.freeze([
@@ -374,7 +416,7 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     rockRidgeColor: '#3d4758',
     channelFill: '#221912',
     linerColor: '#69768a',
-    accentColor: '#a855f7',
+    accentColor: '#38bdf8',
     unifiedSpriteUrl: 'assets/arena4/planetoid_p03.webp',
     unifiedSpriteWorldSize: 1920,
     unifiedSpriteOffsetX: 0,
@@ -384,10 +426,31 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       localX: -295,
       localY: 211,
       interactRadius: 88,
-      ledOffsetX: 31,
-      ledOffsetY: -130,
-      screenRect: Object.freeze({ x: -8, y: -134, w: 46, h: 40 }),
-      promptOffsetY: -148,
+      ledOffsetX: -31,
+      ledOffsetY: -135,
+      screenRect: Object.freeze({ x: -11, y: -165, w: 52, h: 40 }),
+      screenQuad: Object.freeze([
+        Object.freeze([-3, -165]),
+        Object.freeze([41, -163]),
+        Object.freeze([35, -125]),
+        Object.freeze([-11, -127])
+      ]),
+      leds: Object.freeze([
+        Object.freeze([-29, -167]),
+        Object.freeze([-21, -167]),
+        Object.freeze([-14, -166]),
+        Object.freeze([-31, -135])
+      ]),
+      standbyLed: Object.freeze([-31, -135]),
+      theme: Object.freeze({
+        screenBg: '#061d2e',
+        screenMain: '#38bdf8',
+        screenAccent: '#e0f2fe',
+        glow: '#0ea5e9',
+        standbyLed: '#b91c1c',
+        ledColors: Object.freeze(['#38bdf8', '#22d3ee', '#4ade80', '#f97316'])
+      }),
+      promptOffsetY: -180,
       breechAnchor: Object.freeze({ localX: -556, localY: 68 }),
       cableWaypoints: Object.freeze([
         Object.freeze([-295, 211]),
@@ -398,8 +461,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     }),
     turret: Object.freeze({
       type: 'RAILGUN',
-      name: 'DZIALO SZYNOWE',
-      short: 'RAILGUN',
+      name: 'DZIALO PLAZMOWE',
+      short: 'PLAZMA',
       localX: -822,
       localY: 68,
       baseAngle: Math.PI,
@@ -419,12 +482,19 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       recoilAxis: Object.freeze({ dx: -1, dy: 0 }),
       muzzleOffset: Object.freeze({ x: 285, y: 0 }),
       sprites: null,
-      chargeTime: 0.42,
-      fireInterval: 1.45,
-      damage: 95,
-      range: 5000,
-      maxAmmo: 12,
-      color: '#a855f7'
+      chargeTime: 5.0,
+      beamDuration: 30.0,
+      cooldownDuration: 3.0,
+      controlDuration: 42.0,
+      fireInterval: 3.0,
+      damage: 65,
+      beamDps: 320,
+      beamHalfWidth: 50,
+      impactRadius: 145,
+      impactDps: 130,
+      range: 5600,
+      maxAmmo: 1,
+      color: '#38bdf8'
     }),
     thrusters: Object.freeze([
       Object.freeze({ localX: -480, localY: -475, dirX: 0, dirY: -1, spinSign: 1 }),

@@ -71,6 +71,17 @@ function createPlanetoidRuntimeState(def) {
     mortarHeat: 0,
     railRecoil: 0,
     railHeat: 0,
+    plasmaPhase: 'IDLE',
+    plasmaChargeTimer: 0,
+    plasmaChargeStage: 0,
+    plasmaBeamTimer: 0,
+    plasmaBeamElapsed: 0,
+    plasmaCooldownTimer: 0,
+    plasmaHeat: 0,
+    plasmaAudioTimer: 0,
+    plasmaLastSegSfx: 0,
+    plasmaFxAccum: 0,
+    plasmaShakeTimer: 0,
     muzzleFlashTimer: 0,
     muzzleFlashMax: 0.08,
     terminalPulseTimer: 0,
@@ -228,6 +239,17 @@ export function resetAllPlanetoidPhysics() {
     ps.mortarHeat = 0;
     ps.railRecoil = 0;
     ps.railHeat = 0;
+    ps.plasmaPhase = 'IDLE';
+    ps.plasmaChargeTimer = 0;
+    ps.plasmaChargeStage = 0;
+    ps.plasmaBeamTimer = 0;
+    ps.plasmaBeamElapsed = 0;
+    ps.plasmaCooldownTimer = 0;
+    ps.plasmaHeat = 0;
+    ps.plasmaAudioTimer = 0;
+    ps.plasmaLastSegSfx = 0;
+    ps.plasmaFxAccum = 0;
+    ps.plasmaShakeTimer = 0;
     ps.muzzleFlashTimer = 0;
     ps.muzzleFlashMax = 0.08;
     ps.terminalPulseTimer = 0;
@@ -539,11 +561,11 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
     if (ps.mortarHeat > 0) {
       ps.mortarHeat = Math.max(0, ps.mortarHeat - safeDt * 0.24);
     }
-    if (ps.railRecoil > 0) {
+    if (ps.railRecoil > 0 && ps.plasmaPhase !== 'FIRING') {
       const rate = (def.turret.recoilKick || 14) / Math.max(0.06, def.turret.recoilReturnSec || 0.24);
       ps.railRecoil = Math.max(0, ps.railRecoil - safeDt * rate);
     }
-    if (ps.railHeat > 0) {
+    if (ps.railHeat > 0 && ps.plasmaPhase !== 'FIRING') {
       ps.railHeat = Math.max(0, ps.railHeat - safeDt * 0.72);
     }
     if (ps.terminalPulseTimer > 0) {

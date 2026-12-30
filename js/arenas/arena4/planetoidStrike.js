@@ -28,9 +28,17 @@ import {
   stepP02BallisticPoint, predictMortarImpact,
   updateP02Bomblets, updateP02Fx, tickP02Ambient, resetP02Turret
 } from './turretP02Mortar.js';
-import { orbitalBeams, fireP03PlasmaShot, updateP03Control, updateP03Beams, resetP03Turret } from './turretP03Plasma.js';
+import { orbitalPlasmaSparks, orbitalPlasmaRings } from './plasmaFx.js';
+import {
+  orbitalBeams, P03_CONTROL_DURATION, fireP03PlasmaShot, updateP03Control,
+  updateP03Beams, tickP03Ambient, abortP03Plasma, resetP03Turret
+} from './turretP03Plasma.js';
 
-export { orbitalFlakBlasts, orbitalFlakParticles, orbitalMortarBlasts, orbitalMortarParticles, orbitalMortarBomblets, orbitalBeams };
+export {
+  orbitalFlakBlasts, orbitalFlakParticles,
+  orbitalMortarBlasts, orbitalMortarParticles, orbitalMortarBomblets,
+  orbitalBeams, orbitalPlasmaSparks, orbitalPlasmaRings, P03_CONTROL_DURATION
+};
 
 export const ORBITAL_CONTROL_DURATION = 16.0;
 export const ORBITAL_PANORAMA_MIN_ZOOM = 0.08;
@@ -126,6 +134,7 @@ export const orbitalControlState = {
   ammoLeft: 0, maxAmmo: 0, fireCooldown: 0,
   barrelToggle: 0, burstShotsFired: 0, burstResetTimer: 0,
   railCharging: false, railChargeTimer: 0, railChargeAngle: Math.PI, railAimEndX: 0, railAimEndY: 0,
+  plasmaFiring: false, plasmaBeamTimer: 0,
   inputRotateAxis: 0, inputFiring: false, inputAimActive: false, inputAimMode: 'NONE', inputAimX: 0, inputAimY: 0
 };
 
@@ -465,6 +474,9 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   const prevId = orbitalControlState.planetoidId;
 
   if (prevPs) {
+    if (prevPs.def && prevPs.def.turret && prevPs.def.turret.type === 'RAILGUN') {
+      abortP03Plasma(prevPs, orbitalControlState);
+    }
     prevPs.isControlled = false;
     prevPs.spinInput = 0;
     prevPs.turretRelVel = 0;
@@ -484,6 +496,8 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   orbitalControlState.burstResetTimer = 0;
   orbitalControlState.railCharging = false;
   orbitalControlState.railChargeTimer = 0;
+  orbitalControlState.plasmaFiring = false;
+  orbitalControlState.plasmaBeamTimer = 0;
   orbitalControlState.inputRotateAxis = 0;
   orbitalControlState.inputFiring = false;
   orbitalControlState.inputAimActive = false;
@@ -530,7 +544,10 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
   }
   if (!ps) return false;
 
-  const duration = (typeof options.duration === 'number' && options.duration > 0) ? options.duration : ORBITAL_CONTROL_DURATION;
+  const defaultDur = (ps.def.turret && typeof ps.def.turret.controlDuration === 'number' && ps.def.turret.controlDuration > 0)
+    ? ps.def.turret.controlDuration
+    : (ps.def.turret && ps.def.turret.type === 'RAILGUN' ? P03_CONTROL_DURATION : ORBITAL_CONTROL_DURATION);
+  const duration = (typeof options.duration === 'number' && options.duration > 0) ? options.duration : defaultDur;
   orbitalControlState.active = true;
   orbitalControlState.planetoidId = ps.id;
   orbitalControlState.planetoid = ps;
@@ -547,6 +564,8 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
   orbitalControlState.burstResetTimer = 0;
   orbitalControlState.railCharging = false;
   orbitalControlState.railChargeTimer = 0;
+  orbitalControlState.plasmaFiring = false;
+  orbitalControlState.plasmaBeamTimer = 0;
   orbitalControlState.inputRotateAxis = 0;
   orbitalControlState.inputFiring = false;
   orbitalControlState.inputAimActive = false;
@@ -587,8 +606,9 @@ export function feedOrbitalInput(rotateAxis, aimMode, aimX, aimY, firing) {
 function updateControlledTurretAim(ps, safeDt) {
   // Ciezki, mechaniczny obrot lufy z bezwladnoscia i limitem predkosci sledzenia (P-01 > P-02 > P-03)
   const tDef = ps.def.turret;
-  const maxSlew = tDef.turretSlewSpeed || 0.85;
-  const slewAccel = tDef.turretSlewAccel || 2.4;
+  const beamDamp = (tDef.type === 'RAILGUN' && ps.plasmaPhase === 'FIRING') ? 0.58 : 1.0;
+  const maxSlew = (tDef.turretSlewSpeed || 0.85) * beamDamp;
+  const slewAccel = (tDef.turretSlewAccel || 2.4) * beamDamp;
   if (orbitalControlState.inputAimActive) {
     let desiredWorldAngle = ps.turretWorldAngle;
     if (orbitalControlState.inputAimMode === 'WORLD') {
@@ -658,7 +678,7 @@ export function updateOrbitalStrike(dt, combatants) {
         orbitalMortarImpact.hit = false;
       }
 
-      if (orbitalControlState.timer <= 0 || (orbitalControlState.ammoLeft <= 0 && !orbitalControlState.railCharging)) {
+      if (orbitalControlState.timer <= 0 || (orbitalControlState.ammoLeft <= 0 && !orbitalControlState.railCharging && !orbitalControlState.plasmaFiring)) {
         deactivateOrbitalTurret(orbitalControlState.ammoLeft <= 0 ? 'ammo_empty' : 'expired');
       }
     }
@@ -683,6 +703,7 @@ export function updateOrbitalStrike(dt, combatants) {
 
   tickP01Ambient(safeDt, planetoidStates[0]);
   tickP02Ambient(safeDt, planetoidStates[1]);
+  tickP03Ambient(safeDt, planetoidStates[2]);
   updateOrbitalProjectiles(safeDt, combatants);
 }
 

@@ -29,6 +29,7 @@ import {
   orbitalMortarImpact
 } from './planetoidStrike.js';
 import { drawMortarImpactZone } from './mortarFx.js';
+import { drawP03HousingReactorLights, drawP03GodzillaBeamAndFx } from './plasmaFx.js';
 import {
   stepBeltBackground,
   initBeltTailBackdrop,
@@ -393,6 +394,10 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
         ctx.drawImage(unifiedSprite, spriteDrawX, spriteDrawY, spriteSize, spriteSize);
 
+        if (useBakedRailgun) {
+          drawP03HousingReactorLights(ctx, ps, nowTime);
+        }
+
         if (activeSpinSign !== 0 && plumePower > 0.05) {
           for (let ti = 0; ti < def.thrusters.length; ti++) {
             const th = def.thrusters[ti];
@@ -409,6 +414,9 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
 
       // Fallback Art-First (gdy brakuje cradle WebP)
       ctx.drawImage(unifiedSprite, spriteDrawX, spriteDrawY, spriteSize, spriteSize);
+      if (def.turret && def.turret.type === 'RAILGUN') {
+        drawP03HousingReactorLights(ctx, ps, nowTime);
+      }
 
       if (activeSpinSign !== 0 && plumePower > 0.05) {
         for (let ti = 0; ti < def.thrusters.length; ti++) {
@@ -829,28 +837,7 @@ function drawOrbitalMortarEffects(ctx, nowTime) {
 }
 
 function drawOrbitalProjectilesAndBeams(ctx, nowTime) {
-  for (let i = 0; i < orbitalBeams.length; i++) {
-    const bm = orbitalBeams[i];
-    if (!bm.active) continue;
-    const alpha = Math.max(0, Math.min(1, bm.life / Math.max(0.05, bm.maxLife)));
-    ctx.save();
-    ctx.globalAlpha = alpha * 0.85;
-    ctx.strokeStyle = bm.color;
-    ctx.lineWidth = 10 * alpha + 2;
-    ctx.beginPath();
-    ctx.moveTo(bm.x1, bm.y1);
-    ctx.lineTo(bm.x2, bm.y2);
-    ctx.stroke();
-
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3.5 * alpha + 1;
-    ctx.beginPath();
-    ctx.moveTo(bm.x1, bm.y1);
-    ctx.lineTo(bm.x2, bm.y2);
-    ctx.stroke();
-    ctx.restore();
-  }
+  drawP03GodzillaBeamAndFx(ctx, orbitalBeams, nowTime);
 
   const prevComp = ctx.globalCompositeOperation || 'source-over';
   for (let i = 0; i < orbitalProjectiles.length; i++) {

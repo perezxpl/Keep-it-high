@@ -658,9 +658,9 @@ test('6. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
     x: bastion.turretX - 480, y: bastion.turretY - 35, vx: 0, vy: 0
   };
   assert.equal(activateOrbitalTurretAtTerminal(operator, { planetoidId: 'BASTION' }), true);
-  assert.equal(orbitalControlState.duration, 16.0);
-  for (let f = 0; f < 40; f++) {
-    feedOrbitalInput(0.5, 'WORLD', enemy.x + 12, enemy.y + 35, true);
+  assert.equal(orbitalControlState.duration, 42.0);
+  for (let f = 0; f < 320; f++) {
+    feedOrbitalInput(0.15, 'WORLD', enemy.x + 12, enemy.y + 35, true);
     updateArena4(1 / 60, [operator, enemy]);
   }
   assert.equal(enemy.isDead, true, 'Railgun shot must eliminate low-HP enemy in line of fire');

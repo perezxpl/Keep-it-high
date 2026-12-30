@@ -13,6 +13,8 @@
 // ZERO EMOJIS.
 // =========================================================================
 
+import { drawP03BarrelEnergyLights, drawP03MuzzleChargeVfx } from './plasmaFx.js';
+
 function drawBarrelHeatOverlay(ctx, tipX, cy, halfH, heat) {
   if (!heat || heat <= 0.15) return;
   const t = Math.min(1, (heat - 0.15) / 0.85);
@@ -71,6 +73,221 @@ function isDrawableSprite(img) {
   return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
 }
 
+const _DEFAULT_TERM_THEME = Object.freeze({
+  screenBg: '#061d2e',
+  screenMain: '#38bdf8',
+  screenAccent: '#e0f2fe',
+  glow: '#0ea5e9',
+  standbyLed: '#b91c1c',
+  ledColors: Object.freeze(['#4ade80', '#38bdf8', '#fde047', '#f97316'])
+});
+
+function fillQuadPath(ctx, ox, oy, q) {
+  ctx.beginPath();
+  ctx.moveTo(ox + q[0][0], oy + q[0][1]);
+  ctx.lineTo(ox + q[1][0], oy + q[1][1]);
+  ctx.lineTo(ox + q[2][0], oy + q[2][1]);
+  ctx.lineTo(ox + q[3][0], oy + q[3][1]);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawQuadTelemetryBar(ctx, ox, oy, q, vTop, vBot, uStart, uEnd) {
+  const tlx = q[0][0], tly = q[0][1];
+  const trx = q[1][0], try_ = q[1][1];
+  const brx = q[2][0], bry = q[2][1];
+  const blx = q[3][0], bly = q[3][1];
+
+  const lx0 = tlx + (blx - tlx) * vTop;
+  const ly0 = tly + (bly - tly) * vTop;
+  const rx0 = trx + (brx - trx) * vTop;
+  const ry0 = try_ + (bry - try_) * vTop;
+
+  const lx1 = tlx + (blx - tlx) * vBot;
+  const ly1 = tly + (bly - tly) * vBot;
+  const rx1 = trx + (brx - trx) * vBot;
+  const ry1 = try_ + (bry - try_) * vBot;
+
+  ctx.beginPath();
+  ctx.moveTo(ox + lx0 + (rx0 - lx0) * uStart, oy + ly0 + (ry0 - ly0) * uStart);
+  ctx.lineTo(ox + lx0 + (rx0 - lx0) * uEnd, oy + ly0 + (ry0 - ly0) * uEnd);
+  ctx.lineTo(ox + lx1 + (rx1 - lx1) * uEnd, oy + ly1 + (ry1 - ly1) * uEnd);
+  ctx.lineTo(ox + lx1 + (rx1 - lx1) * uStart, oy + ly1 + (ry1 - ly1) * uStart);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/**
+ * Rysuje stan wizualny wmalowanego terminala (P-01 / P-02 / P-03) w ukladzie lokalnym planetoidy:
+ * - standby (!isCtrl): lekko wygaszony ekran + wolno mrugajaca pojedyncza dioda standby,
+ * - aktywny (isCtrl): swiecacy ekran z zywa telemetria i scanline, 4 migajace LED-y statusu
+ *   oraz miekka poswiata panelu (lighter, ZERO shadowBlur, ZERO gradientow, ZERO alokacji).
+ */
+export function drawBakedTerminalConsoleOverlay(ctx, ps, nowTime, tx, ty, spriteOffX, spriteOffY) {
+  const def = ps.def;
+  const term = def.terminal;
+  const tDef = def.turret;
+  const isCtrl = !!ps.isControlled;
+  const firePulse = ps.terminalPulseTimer > 0 ? Math.min(1, ps.terminalPulseTimer / 0.30) : 0;
+  const ox = tx + spriteOffX;
+  const oy = ty + spriteOffY;
+  const quad = term.screenQuad;
+  const scr = term.screenRect;
+  const leds = term.leds;
+  const sLed = term.standbyLed;
+  const theme = term.theme || _DEFAULT_TERM_THEME;
+  const prevComp = ctx.globalCompositeOperation || 'source-over';
+  const canPath = (typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function' && typeof ctx.fill === 'function');
+  const canArc = (typeof ctx.beginPath === 'function' && typeof ctx.arc === 'function' && typeof ctx.fill === 'function');
+
+  if (!isCtrl) {
+    // STAN STANDBY: przyciemniony, wygaszony ekran bez jaskrawego blasku
+    ctx.fillStyle = '#020617';
+    ctx.globalAlpha = 0.44;
+    if (canPath && quad && quad.length === 4) {
+      fillQuadPath(ctx, ox, oy, quad);
+    } else if (scr) {
+      ctx.fillRect(ox + scr.x, oy + scr.y, scr.w, scr.h);
+    }
+
+    // Pojedyncza wolno mrugajaca dioda standby (ciemna czerwien / przygaszony bursztyn)
+    const sbPulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(nowTime * 2.6 + tx * 0.03));
+    const lx = ox + (sLed ? sLed[0] : (typeof term.ledOffsetX === 'number' ? term.ledOffsetX : 9.5));
+    const ly = oy + (sLed ? sLed[1] : (typeof term.ledOffsetY === 'number' ? term.ledOffsetY : -40.5));
+    ctx.fillStyle = theme.standbyLed;
+    ctx.globalAlpha = 0.32 + sbPulse * 0.58;
+    if (canArc) {
+      ctx.beginPath();
+      ctx.arc(lx, ly, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(lx - 1.5, ly - 1.5, 3, 3);
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  // STAN AKTYWNY (isCtrl === true): wlaczone zasilanie konsoli, zywa telemetria, LED-y i poswiata
+  const isP03ActiveEnergy = (tDef.type === 'RAILGUN' && (ps.plasmaPhase === 'CHARGING' || ps.plasmaPhase === 'FIRING'));
+  const isHighAlert = firePulse > 0.12 || isP03ActiveEnergy;
+  const flick = 0.88 + 0.12 * Math.sin(nowTime * 23 + tx * 0.07);
+
+  // 1. Miekka wielowarstwowa poswiata panelu (lighter, niska alpha, ZERO shadowBlur i ZERO gradientow)
+  ctx.globalCompositeOperation = 'lighter';
+  if (scr) {
+    const padOuter = isHighAlert ? 22 : 16;
+    const padInner = isHighAlert ? 10 : 7;
+    ctx.fillStyle = theme.glow;
+    ctx.globalAlpha = (isHighAlert ? 0.14 : 0.10) * flick;
+    ctx.fillRect(ox + scr.x - padOuter, oy + scr.y - padOuter * 0.65, scr.w + padOuter * 2, scr.h + padOuter * 1.65);
+
+    ctx.fillStyle = theme.screenMain;
+    ctx.globalAlpha = (isHighAlert ? 0.22 : 0.16) * flick;
+    ctx.fillRect(ox + scr.x - padInner, oy + scr.y - padInner * 0.5, scr.w + padInner * 2, scr.h + padInner * 1.25);
+  }
+  ctx.globalCompositeOperation = prevComp;
+
+  // 2. Swiecacy monitor z zywa telemetria (3 paski + scanline wewnatrz quadu ekranu)
+  if (canPath && quad && quad.length === 4) {
+    ctx.fillStyle = theme.screenBg;
+    ctx.globalAlpha = 0.86;
+    fillQuadPath(ctx, ox, oy, quad);
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = theme.screenMain;
+    ctx.globalAlpha = (0.58 + (isHighAlert ? 0.16 : 0)) * flick;
+    fillQuadPath(ctx, ox, oy, quad);
+
+    // 3 pulsujace poziome paski telemetrii
+    ctx.fillStyle = theme.screenAccent;
+    for (let b = 0; b < 3; b++) {
+      const v0 = 0.16 + b * 0.24;
+      const v1 = v0 + 0.11;
+      const wave = 0.34 + 0.52 * (0.5 + 0.5 * Math.sin(nowTime * (4.8 + b * 2.1) + b * 1.9 + tx * 0.05));
+      ctx.globalAlpha = 0.72 + (b === 1 ? 0.18 : 0);
+      drawQuadTelemetryBar(ctx, ox, oy, quad, v0, v1, 0.09, 0.09 + wave * 0.82);
+    }
+
+    // Pasek postepu ladowania/promienia na dole ekranu P-03
+    if (isP03ActiveEnergy) {
+      const ratio = ps.plasmaPhase === 'FIRING'
+        ? Math.max(0.05, Math.min(1, (ps.plasmaBeamTimer || 0) / 30.0))
+        : Math.max(0.05, Math.min(1, ps.chargeRatio || 0));
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.92;
+      drawQuadTelemetryBar(ctx, ox, oy, quad, 0.84, 0.94, 0.06, 0.06 + ratio * 0.88);
+    }
+
+    // Przesuwajaca sie linia skanujaca (scanline)
+    const scanV = (nowTime * (isHighAlert ? 1.55 : 0.85)) % 1;
+    const scanVEnd = Math.min(0.99, scanV + 0.07);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.46 * flick;
+    drawQuadTelemetryBar(ctx, ox, oy, quad, scanV, scanVEnd, 0.03, 0.97);
+    ctx.globalCompositeOperation = prevComp;
+  } else if (scr) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = theme.screenMain;
+    ctx.globalAlpha = 0.62 * flick;
+    ctx.fillRect(ox + scr.x, oy + scr.y, scr.w, scr.h);
+    ctx.globalCompositeOperation = prevComp;
+  }
+
+  // 3. Rzad 4 aktywnych, naprzemiennie migajacych kontrolek LED na panelu
+  const ledFreq = isHighAlert ? 17.5 : 6.4;
+  const ledPalette = theme.ledColors || _DEFAULT_TERM_THEME.ledColors;
+  if (Array.isArray(leds) && leds.length > 0) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < leds.length; i++) {
+      const lp = leds[i];
+      const lx = ox + lp[0];
+      const ly = oy + lp[1];
+      const blink = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(nowTime * ledFreq + i * 1.65));
+      const ledCol = isHighAlert
+        ? ((i & 1) === 0 ? '#fef08a' : '#f87171')
+        : ledPalette[i % ledPalette.length];
+
+      ctx.fillStyle = ledCol;
+      ctx.globalAlpha = blink * 0.36;
+      if (canArc) {
+        ctx.beginPath();
+        ctx.arc(lx, ly, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(lx - 3, ly - 3, 6, 6);
+      }
+
+      ctx.fillStyle = blink > 0.82 ? '#ffffff' : ledCol;
+      ctx.globalAlpha = 0.68 + blink * 0.32;
+      if (canArc) {
+        ctx.beginPath();
+        ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(lx - 1.5, ly - 1.5, 3, 3);
+      }
+    }
+    ctx.globalCompositeOperation = prevComp;
+  }
+
+  // Dioda glowna zasilania zapalona jasnym kolorem aktywnym
+  if (sLed) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = isHighAlert ? '#fef08a' : theme.screenAccent;
+    ctx.globalAlpha = 0.90;
+    if (canArc) {
+      ctx.beginPath();
+      ctx.arc(ox + sLed[0], oy + sLed[1], 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(ox + sLed[0] - 1.5, oy + sLed[1] - 1.5, 3, 3);
+    }
+    ctx.globalCompositeOperation = prevComp;
+  }
+
+  ctx.globalAlpha = 1;
+}
+
 /**
  * WARSTWA 1 (w lokalnej przestrzeni planetoidy):
  * Pancerna grodz z tylu gniazda dziala, gruby przewod zasilajaco-sterowniczy
@@ -89,9 +306,7 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   const termColor = isCtrl ? '#facc15' : def.accentColor;
   const sprites = getPlanetoidSprites(ps, spriteSlots);
 
-  // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 / P-02 hasBakedStation lub turret_p01_station.webp):
-  // ZERO pudelka konsoli, ZERO wektorowych kabli, ZERO szarych prostokatow zamka,
-  // ZERO wielkiego okregu! Wylacznie 2.5 px dioda statusu na monitorze + prompt [3] PANEL.
+  // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 / P-02 / P-03 hasBakedStation):
   const hasBakedCradleMode = !!(
     def.hasBakedStation &&
     sprites &&
@@ -112,29 +327,11 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
     isDrawableSprite(sprites.barrel)
   );
   if ((hasBakedCradleMode || hasBakedMortarMode || hasBakedRailgunMode || (sprites && isDrawableSprite(sprites.station))) && typeof ctx.drawImage === 'function') {
-    const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.30);
     const spriteOffX = (typeof def.unifiedSpriteOffsetX === 'number') ? def.unifiedSpriteOffsetX : 0;
     const spriteOffY = (typeof def.unifiedSpriteOffsetY === 'number') ? def.unifiedSpriteOffsetY : 0;
-    const ledDx = ((typeof term.ledOffsetX === 'number') ? term.ledOffsetX : 9.5) + spriteOffX;
-    const ledDy = ((typeof term.ledOffsetY === 'number') ? term.ledOffsetY : -40.5) + spriteOffY;
-    const scr = term.screenRect;
     const promptDy = ((typeof term.promptOffsetY === 'number') ? term.promptOffsetY : -62) + spriteOffY;
 
-    // Subtelna 2.5 px dioda statusu w rogu ramki namalowanego monitora konsoli
-    const idleLedColor = def.accentColor || '#38bdf8';
-    ctx.fillStyle = firePulse > 0.15 ? '#fef08a' : (isCtrl ? '#facc15' : idleLedColor);
-    ctx.globalAlpha = ledAlpha;
-    ctx.fillRect(tx + ledDx, ty + ledDy, 2.5, 2.5);
-    // Delikatna pulsacja na ciemnym ekranie podczas aktywacji / strzalu
-    if (isCtrl || firePulse > 0.08) {
-      ctx.globalAlpha = 0.14 + Math.max(firePulse * 0.22, pulse * 0.10);
-      if (scr) {
-        ctx.fillRect(tx + scr.x + spriteOffX, ty + scr.y + spriteOffY, scr.w, scr.h);
-      } else {
-        ctx.fillRect(tx - 12 + spriteOffX, ty - 50 + spriteOffY, 22, 13);
-      }
-    }
-    ctx.globalAlpha = 1;
+    drawBakedTerminalConsoleOverlay(ctx, ps, nowTime, tx, ty, spriteOffX, spriteOffY);
 
     // Minimalistyczny prompt tekstowy [3] PANEL wylacznie w zasiegu interakcji (lub gdy aktywny)
     if (isCtrl || ps.localPlayerNearTerminal) {
@@ -313,27 +510,51 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
     ctx.lineWidth = 2;
     ctx.strokeRect(tx - 16, ty - 50, 32, 44);
 
-    // Ekran taktyczny konsoli
+    // Ekran taktyczny konsoli: aktywny (swiecacy + telemetria + poswiata) vs standby (wygaszony)
+    const theme = term.theme || _DEFAULT_TERM_THEME;
+    const prevComp = ctx.globalCompositeOperation || 'source-over';
     ctx.fillStyle = '#0b1322';
     ctx.fillRect(tx - 12, ty - 45, 24, 18);
-    ctx.fillStyle = termColor;
-    ctx.globalAlpha = 0.65 + Math.max(firePulse * 0.35, pulse * 0.25);
-    ctx.fillRect(tx - 10, ty - 43, 20, 14);
-    ctx.globalAlpha = 1;
-
-    // Pasek celownika na ekranie
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(tx - 8, ty - 37, 16, 2);
-    ctx.fillRect(tx - 1, ty - 41, 2, 10);
-
-    // Dioda statusu pulsujaca podczas przejecia/ostrzalu
-    const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.35);
-    ctx.fillStyle = firePulse > 0.15 ? '#ffffff' : (isCtrl ? '#fde047' : termColor);
-    ctx.globalAlpha = ledAlpha;
-    ctx.beginPath();
-    ctx.arc(tx + 10, ty - 18, isCtrl ? 3.8 : 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    if (isCtrl) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = theme.glow;
+      ctx.globalAlpha = 0.16;
+      ctx.fillRect(tx - 22, ty - 54, 44, 34);
+      ctx.fillStyle = theme.screenMain;
+      ctx.globalAlpha = 0.72 + firePulse * 0.24;
+      ctx.fillRect(tx - 10, ty - 43, 20, 14);
+      ctx.fillStyle = theme.screenAccent;
+      ctx.globalAlpha = 0.90;
+      for (let b = 0; b < 3; b++) {
+        const bw = 6 + 10 * (0.5 + 0.5 * Math.sin(nowTime * (5 + b * 2) + b * 1.7));
+        ctx.fillRect(tx - 8, ty - 41 + b * 4, bw, 2);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(tx - 10, ty - 43 + ((nowTime * 14) % 13), 20, 1.5);
+      ctx.globalCompositeOperation = prevComp;
+      ctx.globalAlpha = 1;
+      for (let i = 0; i < 3; i++) {
+        const blink = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(nowTime * 10 + i * 2.1));
+        ctx.fillStyle = theme.ledColors[i % theme.ledColors.length];
+        ctx.globalAlpha = blink;
+        ctx.beginPath();
+        ctx.arc(tx - 8 + i * 6, ty - 19, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = '#020617';
+      ctx.globalAlpha = 0.65;
+      ctx.fillRect(tx - 10, ty - 43, 20, 14);
+      const sbPulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(nowTime * 2.6));
+      ctx.fillStyle = theme.standbyLed;
+      ctx.globalAlpha = 0.35 + sbPulse * 0.55;
+      ctx.beginPath();
+      ctx.arc(tx + 10, ty - 18, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
 
     // Panel klawiszy
     ctx.fillStyle = '#475569';
@@ -540,36 +761,8 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
       ctx.save();
       ctx.scale(-1, -1);
       ctx.drawImage(sprites.barrel, -tipRestX + rec, -bH * 0.5, bW, bH);
+      drawP03BarrelEnergyLights(ctx, ps, nowTime, tipRestX, rec, bH);
       ctx.restore();
-
-      // Subtelne ladowanie plazmowe na czubku i wzdluz szyn akceleratora (cyan-white)
-      if (charge > 0.02 || (orbitalControlState && orbitalControlState.railCharging && orbitalControlState.planetoid === ps)) {
-        const cVal = Math.max(0.08, charge);
-        const coreH = 3.0 + cVal * 11.0;
-        const glowStart = tipRestX - 242 + offX;
-        const glowLen = 224 * (0.45 + 0.55 * cVal);
-
-        ctx.fillStyle = '#38bdf8';
-        ctx.globalAlpha = 0.28 + cVal * 0.45;
-        ctx.fillRect(glowStart, -coreH * 0.85, glowLen, coreH * 1.7);
-
-        ctx.fillStyle = '#e0f2fe';
-        ctx.globalAlpha = 0.55 + cVal * 0.45;
-        ctx.fillRect(glowStart + 10, -coreH * 0.30, glowLen * 0.88, coreH * 0.60);
-
-        ctx.strokeStyle = '#bae6fd';
-        ctx.lineWidth = 1.4 + cVal * 1.2;
-        ctx.beginPath();
-        for (let a = 0; a < 4; a++) {
-          const ax = glowStart + 16 + a * 38 + Math.sin(nowTime * 42 + a * 3.1) * 4;
-          const midY = Math.sin(nowTime * 68 + a * 5.7) * 9;
-          ctx.moveTo(ax, -16);
-          ctx.lineTo(ax + 4, midY);
-          ctx.lineTo(ax - 3, 16);
-        }
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
     } else {
       if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
         ctx.drawImage(sprites.barrel, -12 + offX, -21, len + 22, 42);
@@ -840,23 +1033,14 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
   const tx = ps.turretX;
   const ty = ps.turretY;
 
-  // 1. Wlasciwa wiazka ladowania strzalu Railguna (P-03) — tylko podczas aktywnego ladowania
-  if (ps.isControlled && tDef.type === 'RAILGUN' && orbitalControlState && orbitalControlState.railCharging) {
-    const aimA = ps.turretWorldAngle;
-    const mLenBase = (tDef.muzzleOffset && tDef.muzzleOffset.x) || tDef.barrelLen || 52;
-    const muzzleStartDist = Math.max(0, mLenBase - (ps.railRecoil || 0));
-    const muzzleStartX = tx + Math.cos(aimA) * muzzleStartDist;
-    const muzzleStartY = ty + Math.sin(aimA) * muzzleStartDist;
-    const cr = ps.chargeRatio || 0;
-    ctx.save();
-    ctx.globalAlpha = 0.45 + cr * 0.55;
-    ctx.strokeStyle = ps.def.hasBakedStation ? '#38bdf8' : '#e879f9';
-    ctx.lineWidth = 2 + cr * 5;
-    ctx.beginPath();
-    ctx.moveTo(muzzleStartX, muzzleStartY);
-    ctx.lineTo(orbitalControlState.railAimEndX, orbitalControlState.railAimEndY);
-    ctx.stroke();
-    ctx.restore();
+  // 1. Lokalne efekty koncentracji na glowicy wylotowej P-03 podczas ladowania (ZERO linii lasera celowniczego!)
+  const isP03Charging = !!(
+    ps.isControlled &&
+    tDef.type === 'RAILGUN' &&
+    ((orbitalControlState && orbitalControlState.railCharging) || ps.plasmaPhase === 'CHARGING')
+  );
+  if (isP03Charging) {
+    drawP03MuzzleChargeVfx(ctx, ps, nowTime);
   }
 
   // 2. Efekty wylotowe na czubku lufy (w ukladzie obrotu lufy)

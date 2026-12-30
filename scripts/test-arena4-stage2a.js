@@ -458,17 +458,17 @@ test('3. Barrel recoil physics (alternating L/R on P-01, heavy mortar P-02, rail
   let sawChargeBuild = false;
   let peakRailRecoil = 0;
   let sawRailHeat = false;
-  for (let f = 0; f < 45; f++) {
+  for (let f = 0; f < 320; f++) {
     feedOrbitalInput(0, 'WORLD', bastion.turretX - 800, bastion.turretY, true);
     updateArena4(1 / 60, [op3]);
     if (bastion.chargeRatio > 0.3 && bastion.chargeRatio < 1) sawChargeBuild = true;
     if (bastion.railRecoil > peakRailRecoil) peakRailRecoil = bastion.railRecoil;
     if (bastion.railHeat > 0.5) sawRailHeat = true;
   }
-  assert.equal(sawChargeBuild, true, 'P-03 Railgun must ramp chargeRatio during 0.42s charge');
+  assert.equal(sawChargeBuild, true, 'P-03 Railgun must ramp chargeRatio during 5.0s charge');
   assert.ok(peakRailRecoil >= 12, `P-03 Railgun recoil expected >= 12 px, got ${peakRailRecoil.toFixed(1)}`);
   assert.equal(sawRailHeat, true, 'P-03 Railgun shot must heat up cooling fins');
-  for (let f = 0; f < 22; f++) {
+  for (let f = 0; f < 1860; f++) {
     feedOrbitalInput(0, 'WORLD', bastion.turretX - 800, bastion.turretY, false);
     updateArena4(1 / 60, [op3]);
   }
