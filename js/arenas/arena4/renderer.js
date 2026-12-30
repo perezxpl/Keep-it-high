@@ -355,6 +355,10 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       // Stary turret_p01_station.webp i turret_p01_recoil_bolt.webp NIE sa rysowane.
       const spriteSize = def.unifiedSpriteWorldSize || 1536;
       const halfSize = spriteSize * 0.5;
+      const spriteOffX = (typeof def.unifiedSpriteOffsetX === 'number') ? def.unifiedSpriteOffsetX : 0;
+      const spriteOffY = (typeof def.unifiedSpriteOffsetY === 'number') ? def.unifiedSpriteOffsetY : 0;
+      const spriteDrawX = -halfSize + spriteOffX;
+      const spriteDrawY = -halfSize + spriteOffY;
       const reg = getTurretSpriteRegistry();
       const tSprites = reg && reg[ps.id];
       const useBakedCradle = !!(
@@ -367,7 +371,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
 
       if (useBakedCradle) {
         drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
-        ctx.drawImage(unifiedSprite, -halfSize, -halfSize, spriteSize, spriteSize);
+        ctx.drawImage(unifiedSprite, spriteDrawX, spriteDrawY, spriteSize, spriteSize);
 
         if (activeSpinSign !== 0 && plumePower > 0.05) {
           for (let ti = 0; ti < def.thrusters.length; ti++) {
@@ -384,7 +388,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       }
 
       // Fallback Art-First (gdy brakuje cradle WebP)
-      ctx.drawImage(unifiedSprite, -halfSize, -halfSize, spriteSize, spriteSize);
+      ctx.drawImage(unifiedSprite, spriteDrawX, spriteDrawY, spriteSize, spriteSize);
 
       if (activeSpinSign !== 0 && plumePower > 0.05) {
         for (let ti = 0; ti < def.thrusters.length; ti++) {

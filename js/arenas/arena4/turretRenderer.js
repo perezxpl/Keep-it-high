@@ -81,10 +81,12 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   );
   if ((hasBakedCradleMode || (sprites && isDrawableSprite(sprites.station))) && typeof ctx.drawImage === 'function') {
     const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.30);
-    const ledDx = (typeof term.ledOffsetX === 'number') ? term.ledOffsetX : 9.5;
-    const ledDy = (typeof term.ledOffsetY === 'number') ? term.ledOffsetY : -40.5;
+    const spriteOffX = (typeof def.unifiedSpriteOffsetX === 'number') ? def.unifiedSpriteOffsetX : 0;
+    const spriteOffY = (typeof def.unifiedSpriteOffsetY === 'number') ? def.unifiedSpriteOffsetY : 0;
+    const ledDx = ((typeof term.ledOffsetX === 'number') ? term.ledOffsetX : 9.5) + spriteOffX;
+    const ledDy = ((typeof term.ledOffsetY === 'number') ? term.ledOffsetY : -40.5) + spriteOffY;
     const scr = term.screenRect;
-    const promptDy = (typeof term.promptOffsetY === 'number') ? term.promptOffsetY : -62;
+    const promptDy = ((typeof term.promptOffsetY === 'number') ? term.promptOffsetY : -62) + spriteOffY;
 
     // Subtelna 2.5 px dioda statusu w rogu ramki namalowanego monitora konsoli
     ctx.fillStyle = firePulse > 0.15 ? '#fef08a' : (isCtrl ? '#facc15' : '#38bdf8');
@@ -94,9 +96,9 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
     if (isCtrl || firePulse > 0.08) {
       ctx.globalAlpha = 0.14 + Math.max(firePulse * 0.22, pulse * 0.10);
       if (scr) {
-        ctx.fillRect(tx + scr.x, ty + scr.y, scr.w, scr.h);
+        ctx.fillRect(tx + scr.x + spriteOffX, ty + scr.y + spriteOffY, scr.w, scr.h);
       } else {
-        ctx.fillRect(tx - 12, ty - 50, 22, 13);
+        ctx.fillRect(tx - 12 + spriteOffX, ty - 50 + spriteOffY, 22, 13);
       }
     }
     ctx.globalAlpha = 1;
@@ -365,16 +367,16 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
 
     if (useBakedCradle) {
       // Warstwa 1: 2x ruchoma wezsza lufa (turret_p01_barrel.webp) BEZ odbicia pionowego (spojne swiatlo z lewej-gory)
-      const tipRestX = (typeof tDef.barrelTipRestX === 'number') ? tDef.barrelTipRestX : 89;
-      const bW = (typeof tDef.barrelDrawW === 'number') ? tDef.barrelDrawW : 187;
-      const bH = (typeof tDef.barrelDrawH === 'number') ? tDef.barrelDrawH : 30;
+      const tipRestX = (typeof tDef.barrelTipRestX === 'number') ? tDef.barrelTipRestX : 91;
+      const bW = (typeof tDef.barrelDrawW === 'number') ? tDef.barrelDrawW : 218;
+      const bH = (typeof tDef.barrelDrawH === 'number') ? tDef.barrelDrawH : 35;
       ctx.drawImage(sprites.barrelLeft, tipRestX + recoilAxis.dx * recL, -spacing - bH * 0.5, bW, bH);
       ctx.drawImage(sprites.barrelRight, tipRestX + recoilAxis.dx * recR, spacing - bH * 0.5, bW, bH);
 
       // Warstwa 2: baza z perforowanymi oslonami (turret_p01_cradle.webp) PRZYKRYWA wsuwajace sie nasady obu luf
-      const cX = (typeof tDef.cradleDrawX === 'number') ? tDef.cradleDrawX : -108;
-      const cW = (typeof tDef.cradleDrawW === 'number') ? tDef.cradleDrawW : 216;
-      const cH = (typeof tDef.cradleDrawH === 'number') ? tDef.cradleDrawH : 136;
+      const cX = (typeof tDef.cradleDrawX === 'number') ? tDef.cradleDrawX : -70;
+      const cW = (typeof tDef.cradleDrawW === 'number') ? tDef.cradleDrawW : 252;
+      const cH = (typeof tDef.cradleDrawH === 'number') ? tDef.cradleDrawH : 158;
       ctx.drawImage(sprites.cradle, cX, -cH * 0.5, cW, cH);
     } else if (sprites && isDrawableSprite(sprites.barrelLeft) && isDrawableSprite(sprites.barrelRight) && typeof ctx.drawImage === 'function') {
       if (isDrawableSprite(sprites.station)) {
