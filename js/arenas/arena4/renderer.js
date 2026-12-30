@@ -88,6 +88,9 @@ export function drawArena4Background(ctx, camera) {
   const camScreenH = (camera && Number.isFinite(camera.viewHeight) && camera.viewHeight > 0) ? Math.ceil(camera.viewHeight * zoom) : 0;
   const fillW = Math.max(screenW, camScreenW, 1);
   const fillH = Math.max(screenH, camScreenH, 1);
+  // Srodek kamery w przestrzeni swiata (camX/camY to lewy gorny rog viewportu)
+  const camCenterX = camX + screenW / (2 * zoom);
+  const camCenterY = camY + screenH / (2 * zoom);
 
   const nowTime = getCurrentAnimTime();
   stepBeltBackground(nowTime);
@@ -95,14 +98,14 @@ export function drawArena4Background(ctx, camera) {
   ctx.save();
   ctx.shadowBlur = 0;
 
-  // 1. Gleboki kosmos i stabilne gwiazdy (stala domena niezalezna od zoomu i screenShake)
-  drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX, camY, nowTime);
+  // 1. Gleboki kosmos i stabilne gwiazdy (kotwica srodek areny + skala zoom)
+  drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camCenterX, camCenterY, nowTime, zoom);
 
   // 2. Miekka smuga/ogon pylu 2.5D w prawy gorny rog (1x drawImage z offscreen 512x288)
-  drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY);
+  drawBeltTailBackdrop(ctx, screenW, screenH, camCenterX, camCenterY, zoom);
 
-  // 3. Prawdziwy perspektywiczny strumien 108 skal 2.5D zbiezny do punktu zbiegu
-  drawDepthBeltRiver(ctx, screenW, screenH, camX, camY);
+  // 3. Prawdziwy perspektywiczny strumien 120 skal 2.5D zbiezny do punktu zbiegu
+  drawDepthBeltRiver(ctx, screenW, screenH, camCenterX, camCenterY, zoom);
 
   // 4. Pyl kosmiczny (parallax = 0, calkowicie odpiety od ruchu kamery, zoomu i screenShake)
   drawBackgroundSpaceDust(ctx, screenW, screenH);

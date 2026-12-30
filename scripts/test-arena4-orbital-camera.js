@@ -40,6 +40,7 @@ const {
 const { getCameraOverride, clearCameraOverride } = await import('../js/cameraOverride.js');
 const { drawArena4Background, drawArena4Foreground } = await import('../js/arenas/arena4/renderer.js');
 const { drawPlanetoidTurretAimAndMuzzleFx } = await import('../js/arenas/arena4/turretRenderer.js');
+const { computeBeltRockScreenState, BELT_DEPTH_ROCK_COUNT } = await import('../js/arenas/arena4/beltBackground.js');
 
 let passed = 0;
 function test(name, fn) {
@@ -284,6 +285,107 @@ test('3. Aiming laser guide line completely removed for P-01/P-02/P-03; P-03 com
   assert.equal(cs.filterUsed, false);
   bastion.isControlled = false;
   orbitalControlState.railCharging = false;
+});
+
+test('4. Asteroid river stays anchored between P-01/P-02 and P-03 in panoramic orbital zoom (1920x1080 & 844x390)', () => {
+  for (const vp of [{ w: 1920, h: 1080 }, { w: 844, h: 390 }]) {
+    resetArena4();
+    const frame = computeOrbitalPanoramicFrame(vp.w, vp.h);
+    const viewW = vp.w / frame.zoom;
+    const viewH = vp.h / frame.zoom;
+    const camX = frame.cx - viewW * 0.5;
+    const camY = frame.cy - viewH * 0.5;
+    const camCenterX = camX + viewW * 0.5;
+    const camCenterY = camY + viewH * 0.5;
+
+    const p1x = (ARENA_4_PLANETOID_DEFS[0].cx - camX) * frame.zoom;
+    const p2x = (ARENA_4_PLANETOID_DEFS[1].cx - camX) * frame.zoom;
+    const p3x = (ARENA_4_PLANETOID_DEFS[2].cx - camX) * frame.zoom;
+
+    let nearSumX = 0, nearN = 0, midSumX = 0, midN = 0, allSumX = 0;
+    const rock = {};
+    for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
+      computeBeltRockScreenState(i, vp.w, vp.h, camCenterX, camCenterY, rock, frame.zoom);
+      assert.ok(Number.isFinite(rock.x) && Number.isFinite(rock.y), `${vp.w}x${vp.h}: rock #${i} coords must be finite`);
+      allSumX += rock.x;
+      if (rock.t < 0.25) {
+        nearSumX += rock.x;
+        nearN++;
+      } else if (rock.t < 0.65) {
+        midSumX += rock.x;
+        midN++;
+      }
+    }
+    const nearAvgX = nearSumX / nearN;
+    const midAvgX = midSumX / midN;
+    const allAvgX = allSumX / BELT_DEPTH_ROCK_COUNT;
+    const vpKey = `${vp.w}x${vp.h}`;
+    console.log(
+      `  RIVER ${vpKey}: nearAvgX=${Math.round(nearAvgX)} midAvgX=${Math.round(midAvgX)} allAvgX=${Math.round(allAvgX)} ` +
+      `(${(allAvgX / vp.w * 100).toFixed(1)}% W) | P-01=${Math.round(p1x)} P-02=${Math.round(p2x)} P-03=${Math.round(p3x)}`
+    );
+
+    // Near/mid river must flow through the central arena zone between P-01/P-02 and P-03, NOT off the right edge behind P-03
+    assert.ok(nearAvgX > p1x && nearAvgX < p3x, `${vpKey}: near river (${nearAvgX.toFixed(1)}) must sit between P-01 (${p1x.toFixed(1)}) and P-03 (${p3x.toFixed(1)})`);
+    assert.ok(midAvgX > p2x && midAvgX < p3x + vp.w * 0.05, `${vpKey}: mid river (${midAvgX.toFixed(1)}) must sit in central-right band, not off edge behind P-03 (${p3x.toFixed(1)})`);
+    assert.ok(allAvgX < p3x, `${vpKey}: overall river average (${allAvgX.toFixed(1)}) must remain left of P-03 (${p3x.toFixed(1)})`);
+    assert.ok(allAvgX > vp.w * 0.35 && allAvgX < vp.w * 0.72, `${vpKey}: river average norm ${(allAvgX / vp.w).toFixed(3)} must sit in central zone [0.35..0.72]`);
+
+    const spy = makeSpyCtx(vp.w, vp.h);
+    drawArena4Background(spy.ctx, { x: camX, y: camY, zoom: frame.zoom, viewWidth: viewW, viewHeight: viewH });
+    const st = spy.stats();
+    assert.equal(st.nanCount, 0, `${vpKey}: NaN in river render`);
+    assert.equal(st.maxShadowBlur, 0, `${vpKey}: shadowBlur > 0 in river render`);
+    assert.equal(st.gradientCalls, 0, `${vpKey}: gradient called in river draw()`);
+    assert.equal(st.filterUsed, false, `${vpKey}: ctx.filter used in river render`);
+  }
+});
+
+test('5. All 3 turret barrels (P-01, P-02, P-03) smoothly recenter to turretRelAngle === 0 after exit and resume without snapping', () => {
+  const dt = 1 / 60;
+  for (const id of ['ODLAMEK', 'KOPALNIA', 'BASTION']) {
+    for (const startAngle of [0.35, -0.35]) {
+      resetArena4();
+      const ps = getPlanetoidStateById(id);
+      const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: ps.terminalX - 12, y: ps.terminalY - 70, vx: 0, vy: 0 };
+
+      assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: id }), true);
+      ps.turretRelAngle = startAngle;
+      ps.turretWorldAngle = ps.def.turret.baseAngle + ps.angle + startAngle;
+      deactivateOrbitalTurret('manual');
+      assert.equal(ps.isControlled, false);
+
+      // Frame 1: smooth step toward 0 (must NOT snap in 1 frame)
+      updateArena4(dt, [op]);
+      const after1 = ps.turretRelAngle;
+      assert.ok(Math.abs(after1) < Math.abs(startAngle), `${id} (${startAngle}): barrel must start moving toward 0 on frame 1`);
+      assert.ok(Math.abs(after1) > Math.abs(startAngle) * 0.5, `${id} (${startAngle}): barrel must NOT snap to 0 in a single frame (got ${after1})`);
+      assert.equal(Math.sign(after1), Math.sign(startAngle), `${id} (${startAngle}): barrel must not overshoot 0 on frame 1`);
+
+      // Run 0.5s (30 frames) total -> must smoothly reach exact 0
+      let prevAbs = Math.abs(after1);
+      for (let f = 2; f <= 60; f++) {
+        updateArena4(dt, [op]);
+        const curAbs = Math.abs(ps.turretRelAngle);
+        assert.ok(curAbs <= prevAbs + 1e-9, `${id} (${startAngle}): |turretRelAngle| must monotonically decrease`);
+        prevAbs = curAbs;
+      }
+      assert.equal(ps.turretRelAngle, 0, `${id} (${startAngle}): barrel must settle at exact 0 within 1.0s`);
+      assert.equal(ps.turretRelVel, 0, `${id} (${startAngle}): barrel velocity must be 0 when centered`);
+      assert.ok(Math.abs(ps.turretWorldAngle - (ps.def.turret.baseAngle + ps.angle)) < 1e-9, `${id}: world angle must align with baseAngle`);
+
+      // Reconnect mid-return -> must keep current angle without snapping
+      ps.turretRelAngle = startAngle;
+      updateArena4(dt, [op]);
+      updateArena4(dt, [op]);
+      updateArena4(dt, [op]);
+      const midAngle = ps.turretRelAngle;
+      assert.ok(Math.abs(midAngle) > 0 && Math.abs(midAngle) < Math.abs(startAngle));
+      assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: id }), true);
+      assert.equal(ps.turretRelAngle, midAngle, `${id}: reconnecting mid-return must NOT snap turretRelAngle`);
+      deactivateOrbitalTurret('done');
+    }
+  }
 });
 
 console.log(`\nALL ARENA 4 ORBITAL CAMERA TESTS PASSED (${passed}/${passed}).`);

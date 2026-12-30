@@ -1102,7 +1102,6 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
 
   ps.isControlled = true;
   ps.returning = false;
-  ps.turretRelAngle = 0;
   ps.turretRelVel = 0;
   ps.chargeRatio = 0;
   applyPlanetoidRotationInPlace(ps);

@@ -101,13 +101,16 @@ const _starScratch = { x: 0, y: 0 };
 
 /**
  * Stabilne mapowanie pozycji gwiazdy ze stalej domeny (1600x900) na viewport.
- * Calkowicie niezalezne od camera.zoom oraz screenShake.
+ * Skalowane przez zoom (domyslnie 1) i zakotwiczone wzgledem srodka areny.
  */
-export function computeStarScreenPosition(idx, screenW, screenH, camX, camY, nowTime, outPos = _starScratch) {
+export function computeStarScreenPosition(idx, screenW, screenH, camX, camY, nowTime, outPos = _starScratch, zoom = 1) {
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
   const par = _starsParallax[idx];
   const drift = _starsDrift[idx];
-  let ux = _starsX[idx] - camX * par + BELT_STREAM_DX * drift * nowTime;
-  let uy = _starsY[idx] - camY * par + BELT_STREAM_DY * drift * nowTime;
+  const camRelX = camX - ARENA_4_WORLD_W * 0.5;
+  const camRelY = camY - ARENA_4_WORLD_H * 0.5;
+  let ux = _starsX[idx] - camRelX * par * safeZoom + BELT_STREAM_DX * drift * nowTime;
+  let uy = _starsY[idx] - camRelY * par * safeZoom + BELT_STREAM_DY * drift * nowTime;
   ux = ((ux % STAR_DOMAIN_W) + STAR_DOMAIN_W) % STAR_DOMAIN_W;
   uy = ((uy % STAR_DOMAIN_H) + STAR_DOMAIN_H) % STAR_DOMAIN_H;
   outPos.x = (ux / STAR_DOMAIN_W) * (screenW + STAR_SCREEN_PAD * 2) - STAR_SCREEN_PAD;
@@ -409,13 +412,14 @@ const _rockStateScratch = {
   parallax: 0
 };
 
-export function computeVanishingPoint(screenW, screenH, camX, camY, outPt = _vpScratch) {
+export function computeVanishingPoint(screenW, screenH, camX, camY, outPt = _vpScratch, zoom = 1) {
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
   const camRelX = camX - ARENA_4_WORLD_W * 0.5;
   const camRelY = camY - ARENA_4_WORLD_H * 0.5;
   const maxShiftX = screenW * 0.045;
   const maxShiftY = screenH * 0.045;
-  const shiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX));
-  const shiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX));
+  const shiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX * safeZoom));
+  const shiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX * safeZoom));
   outPt.x = screenW * BELT_VP_NORM_X + shiftX;
   outPt.y = screenH * BELT_VP_NORM_Y + shiftY;
   return outPt;
@@ -423,18 +427,20 @@ export function computeVanishingPoint(screenW, screenH, camX, camY, outPt = _vpS
 
 /**
  * Rzutuje skale 2.5D o indeksie `idx` (glebia t in [0, 1]) na ekran.
- * Calkowicie niezalezne od camera.zoom i screenShake; minimalny paralaks [0.022..0.10].
+ * Paralaks zakotwiczony w srodku mapy 7600x4400 i skalowany przez camera.zoom
+ * (camX/camY powinny byc srodkiem kamery w swiecie).
  */
-export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, out = _rockStateScratch) {
+export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, out = _rockStateScratch, zoom = 1) {
   const t = _rockT[idx];
   const u = (1 - t) / (1 + BELT_PERSP_K * t);
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
 
   const camRelX = camX - ARENA_4_WORLD_W * 0.5;
   const camRelY = camY - ARENA_4_WORLD_H * 0.5;
   const maxShiftX = screenW * 0.045;
   const maxShiftY = screenH * 0.045;
-  const vpShiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX));
-  const vpShiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX));
+  const vpShiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX * safeZoom));
+  const vpShiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX * safeZoom));
   const vpX = screenW * BELT_VP_NORM_X + vpShiftX;
   const vpY = screenH * BELT_VP_NORM_Y + vpShiftY;
 
@@ -449,8 +455,8 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
   const curve = Math.sin(u * Math.PI) * (screenH * BELT_CURVE_AMP_RATIO);
   // Stopniowany paralaks zakotwiczony w srodku mapy 7600x4400 (0.030 w ogonie -> 0.36 na bliskich skalach)
   const extraPar = (BELT_ROCK_MAX_PARALLAX - BELT_VP_PARALLAX) * Math.pow(u, BELT_PARALLAX_EXP);
-  const extraShiftX = -camRelX * extraPar;
-  const extraShiftY = -camRelY * extraPar;
+  const extraShiftX = -camRelX * extraPar * safeZoom;
+  const extraShiftY = -camRelY * extraPar * safeZoom;
 
   const spineX = vpX + (nearX - vpX) * u + BELT_PERP_X * curve + extraShiftX;
   const spineY = vpY + (nearY - vpY) * u + BELT_PERP_Y * curve + extraShiftY;
@@ -765,20 +771,21 @@ export function stepBeltBackground(nowTime) {
   }
 }
 
-export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX, camY, nowTime) {
+export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX, camY, nowTime, zoom = 1) {
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
   // 1. Gleboka czern kosmosu pokrywajaca pelny viewport
   ctx.fillStyle = '#050912';
   ctx.fillRect(0, 0, fillW, fillH);
 
-  // 1b. Malowana mglawica tla space_backdrop.webp (1x drawImage, minimalny paralaks ~0.02, 0 zoom/shake)
+  // 1b. Malowana mglawica tla space_backdrop.webp (1x drawImage, minimalny paralaks ~0.02, kotwica srodek areny)
   const backdropImg = getSpaceBackdropImage();
   if (backdropImg && typeof ctx.drawImage === 'function') {
     const camRelX = camX - ARENA_4_WORLD_W * 0.5;
     const camRelY = camY - ARENA_4_WORLD_H * 0.5;
     const padX = Math.max(screenW, fillW) * 0.04;
     const padY = Math.max(screenH, fillH) * 0.04;
-    const shiftX = Math.max(-padX, Math.min(padX, -camRelX * 0.02));
-    const shiftY = Math.max(-padY, Math.min(padY, -camRelY * 0.02));
+    const shiftX = Math.max(-padX, Math.min(padX, -camRelX * 0.02 * safeZoom));
+    const shiftY = Math.max(-padY, Math.min(padY, -camRelY * 0.02 * safeZoom));
     ctx.drawImage(
       backdropImg,
       -padX + shiftX,
@@ -793,7 +800,7 @@ export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX,
     ctx.fillStyle = tint === 0 ? '#e2e8f0' : (tint === 1 ? '#7dd3fc' : '#fcd34d');
     for (let i = 0; i < STAR_COUNT; i++) {
       if (_starsTint[i] !== tint) continue;
-      computeStarScreenPosition(i, screenW, screenH, camX, camY, nowTime, _starScratch);
+      computeStarScreenPosition(i, screenW, screenH, camX, camY, nowTime, _starScratch, safeZoom);
       const sx = _starScratch.x;
       const sy = _starScratch.y;
       if (sx < -4 || sx > screenW + 4 || sy < -4 || sy > screenH + 4) continue;
@@ -806,15 +813,16 @@ export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX,
   ctx.globalAlpha = 1;
 }
 
-export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY) {
+export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY, zoom = 1) {
   if (!_tailCanvas || typeof ctx.drawImage !== 'function') return;
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
   const hasBackdrop = !!getSpaceBackdropImage();
   const camRelX = camX - ARENA_4_WORLD_W * 0.5;
   const camRelY = camY - ARENA_4_WORLD_H * 0.5;
   const maxShiftX = screenW * 0.045;
   const maxShiftY = screenH * 0.045;
-  const shiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX));
-  const shiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX));
+  const shiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX * safeZoom));
+  const shiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX * safeZoom));
   const padX = screenW * 0.05;
   const padY = screenH * 0.05;
   if (hasBackdrop) {
@@ -833,11 +841,11 @@ export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY) {
 }
 
 // Zachowany alias dla wstepnej kompatybilnosci wywolan (deleguje do miekkiego bufora 2.5D)
-export function drawBeltDustRibbons(ctx, screenW = 1280, screenH = 720, camX = 0, camY = 0) {
-  drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY);
+export function drawBeltDustRibbons(ctx, screenW = 1280, screenH = 720, camX = 0, camY = 0, zoom = 1) {
+  drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY, zoom);
 }
 
-function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax) {
+function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax, zoom = 1) {
   const debrisSheet = getDebrisRocksSheetImage();
   const useSpriteSheet = !!(debrisSheet && typeof ctx.drawImage === 'function');
   const cellW = useSpriteSheet ? (debrisSheet.naturalWidth / DEBRIS_SHEET_COLS) : 0;
@@ -847,7 +855,7 @@ function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax) {
     const t = _rockT[i];
     if (t < tMin || t >= tMax) continue;
 
-    computeBeltRockScreenState(i, screenW, screenH, camX, camY, _rockStateScratch);
+    computeBeltRockScreenState(i, screenW, screenH, camX, camY, _rockStateScratch, zoom);
     const sx = _rockStateScratch.x;
     const sy = _rockStateScratch.y;
     const rad = _rockStateScratch.radius;
@@ -1007,11 +1015,11 @@ function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax) {
   }
 }
 
-export function drawDepthBeltRiver(ctx, screenW, screenH, camX, camY) {
+export function drawDepthBeltRiver(ctx, screenW, screenH, camX, camY, zoom = 1) {
   // Kolejnosc malarza (daleki ogon -> srodek -> bliskie sylwetki) bez alokacji sortowania
-  drawRockBucketPass(ctx, screenW, screenH, camX, camY, 0.58, 1.01);
-  drawRockBucketPass(ctx, screenW, screenH, camX, camY, 0.24, 0.58);
-  drawRockBucketPass(ctx, screenW, screenH, camX, camY, 0.0, 0.24);
+  drawRockBucketPass(ctx, screenW, screenH, camX, camY, 0.58, 1.01, zoom);
+  drawRockBucketPass(ctx, screenW, screenH, camX, camY, 0.24, 0.58, zoom);
+  drawRockBucketPass(ctx, screenW, screenH, camX, camY, 0.0, 0.24, zoom);
   ctx.globalAlpha = 1;
 }
 
