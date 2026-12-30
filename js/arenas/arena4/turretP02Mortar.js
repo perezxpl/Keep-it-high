@@ -31,6 +31,12 @@ export const P02_SHAKE_FIRE = 6.0;
 export const P02_SHAKE_BLAST = 11.5;
 export const P02_SHAKE_SUB = 3.0;
 
+function isLocalP02Operator(owner) {
+  if (!owner || owner.isRemote || owner.isBot) return false;
+  if (typeof window !== 'undefined' && window.player) return owner === window.player;
+  return true;
+}
+
 // Prealokowane bufory predyktora balistycznego P-02 (ZERO alokacji na klatke)
 const _predStateScratch = { x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, gravity: 0, distTraveled: 0 };
 const _predPolyHitScratch = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
@@ -201,12 +207,15 @@ export function detonateP02Bomblet(b, hitX, hitY, combatants, nx, ny, directBarr
   if (hooks) {
     if (typeof hooks.screenShake === 'function') hooks.screenShake(deps.getScaledShake(P02_SHAKE_SUB, hitX, hitY, 1.0));
     if (typeof hooks.playSound === 'function') {
-      hooks.playSound('explosion_grenade', {
+      const localOp = isLocalP02Operator(b.owner);
+      hooks.playSound('turret_p02_mortar_sub', {
         x: hitX,
         y: hitY,
-        pitch: 1.12 + (Math.abs(hitX * 0.013) % 0.26),
-        gainScale: 0.55,
-        cooldownMs: 45
+        pitch: 0.92 + (Math.abs(hitX * 0.013) % 0.16),
+        pitchJitter: 0.04,
+        gainScale: localOp ? 0.78 : 0.68,
+        cooldownMs: 55,
+        spatial: !localOp
       });
     }
     if (typeof hooks.addLight === 'function') {
@@ -273,7 +282,16 @@ export function detonateP02Mortar(proj, hitX, hitY, combatants, directTarget, nx
     if (typeof hooks.spawnExplosion === 'function') hooks.spawnExplosion(hitX, hitY, radius);
     if (typeof hooks.screenShake === 'function') hooks.screenShake(deps.getScaledShake(P02_SHAKE_BLAST, hitX, hitY, 3.8));
     if (typeof hooks.playSound === 'function') {
-      hooks.playSound('explosion_heavy', { x: hitX, y: hitY, pitch: 0.76, gainScale: 1.2, cooldownMs: 60 });
+      const localOp = isLocalP02Operator(proj.owner);
+      hooks.playSound('turret_p02_mortar_blast', {
+        x: hitX,
+        y: hitY,
+        pitch: 0.98,
+        pitchJitter: 0.04,
+        gainScale: localOp ? 1.0 : 0.90,
+        cooldownMs: 100,
+        spatial: !localOp
+      });
     }
     if (typeof hooks.addLight === 'function') {
       hooks.addLight({ x: hitX, y: hitY, radius: 520, color: '#f97316', intensity: 1.0, duration: 0.42, expand: true });
@@ -332,6 +350,7 @@ export function fireP02MortarShot(ps, cosA, sinA, muzzleLen, fromNetwork, deps) 
   p.clusterCount = tDef.clusterCount || 0;
   p.clusterDamage = tDef.clusterDamage || 0;
   p.clusterRadius = tDef.clusterRadius || 0;
+  p.whistlePlayed = false;
   p.life = P02_MORTAR_LIFE; // 5.33 s przy 60 FPS - wspolny limit z predyktorem predictMortarImpact
   p.color = tDef.color;
   p.owner = ctrl.owner;
@@ -342,8 +361,16 @@ export function fireP02MortarShot(ps, cosA, sinA, muzzleLen, fromNetwork, deps) 
   if (hooks) {
     if (typeof hooks.screenShake === 'function') hooks.screenShake(P02_SHAKE_FIRE);
     if (typeof hooks.playSound === 'function') {
-      hooks.playSound('mortar_ship_fire', { x: mx, y: my, pitch: 0.78, gainScale: 1.15, cooldownMs: 80 });
-      hooks.playSound('weapon_rpg7', { x: mx, y: my, pitch: 0.68, gainScale: 0.75, cooldownMs: 80 });
+      const localOp = !fromNetwork && isLocalP02Operator(ctrl.owner);
+      hooks.playSound('turret_p02_mortar_fire', {
+        x: mx,
+        y: my,
+        pitch: 0.96,
+        pitchJitter: 0.03,
+        gainScale: localOp ? 1.0 : 0.88,
+        cooldownMs: 120,
+        spatial: !localOp
+      });
     }
     if (typeof hooks.addLight === 'function') {
       hooks.addLight({ x: mx, y: my, radius: 340, color: '#fb923c', intensity: 0.95, duration: 0.18, expand: true });
@@ -361,6 +388,22 @@ export function updateP02Control(ps, combatants, fireFn, deps) {
 
 export function stepP02Projectile(p, combatants, hooks, deps) {
   spawnMortarTrail(p.x, p.y, p.vx, p.vy, false);
+
+  if (!p.whistlePlayed && p.vy > 4.2 && p.distTraveled > 380) {
+    p.whistlePlayed = true;
+    if (hooks && typeof hooks.playSound === 'function') {
+      const localOp = isLocalP02Operator(p.owner);
+      hooks.playSound('turret_p02_mortar_whistle', {
+        x: p.x,
+        y: p.y,
+        pitch: 1.0,
+        pitchJitter: 0.04,
+        gainScale: localOp ? 0.65 : 0.55,
+        cooldownMs: 380,
+        spatial: !localOp
+      });
+    }
+  }
 
   // 1. Kolizja z wielokatami planetoid (bezpieczenstwo wlasnej kazamaty: distTraveled < 180 px)
   const ignoreOwn = p.distTraveled < P02_IGNORE_OWN_DIST;

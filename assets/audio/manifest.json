@@ -231,6 +231,26 @@
       "volume": 0.92,
       "pitchJitter": 0.04
     },
+    "turret_p02_mortar_fire": {
+      "src": "turret_p02_mortar_fire.mp3",
+      "volume": 0.98,
+      "pitchJitter": 0.03
+    },
+    "turret_p02_mortar_whistle": {
+      "src": "turret_p02_mortar_whistle.mp3",
+      "volume": 0.90,
+      "pitchJitter": 0.04
+    },
+    "turret_p02_mortar_blast": {
+      "src": "turret_p02_mortar_blast.mp3",
+      "volume": 1.0,
+      "pitchJitter": 0.04
+    },
+    "turret_p02_mortar_sub": {
+      "src": "turret_p02_mortar_sub.mp3",
+      "volume": 0.94,
+      "pitchJitter": 0.04
+    },
     "ui_click": [
       "ui_click_1.mp3",
       "ui_click_2.mp3"

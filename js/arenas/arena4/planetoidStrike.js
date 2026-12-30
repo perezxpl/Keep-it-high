@@ -117,6 +117,7 @@ for (let i = 0; i < MAX_ORBITAL_PROJECTILES; i++) {
     knockbackDirectX: 4.5, knockbackDirectY: 2.5, knockbackDirectLift: 1.2,
     knockbackSplashX: 0, knockbackSplashY: 0, knockbackSplashLift: 0,
     clusterCount: 0, clusterDamage: 0, clusterRadius: 0,
+    whistlePlayed: false,
     life: 0, color: '#38bdf8', owner: null, ownerTeam: null, ownerName: 'OPERATOR'
   };
 }

@@ -7,6 +7,9 @@
 // =========================================================================
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { resetArena4, updateArena4 } from '../js/arenas/arena4/state.js';
 import { ARENA_4_PLATFORMS } from '../js/arenas/arena4/layout.js';
 import { getPlanetoidStateById, planetoidStates, applyPlanetoidRotationInPlace } from '../js/arenas/arena4/planetoidPhysics.js';
@@ -120,13 +123,19 @@ test('1. P-02 stats, cadence (1.48s), recoil/heat, and valid SOUND_CATALOG audio
   assert.ok(p2.mortarHeat > 0.6, `Expected barrel tip heat glow (got ${p2.mortarHeat})`);
   assert.ok(p2.mortarSmokeTimer > 0.25, `Expected muzzle smoke timer (got ${p2.mortarSmokeTimer})`);
   assert.ok(shakes.some((v) => v >= 5.5), `Expected fire screenShake ~6.0 (got ${shakes})`);
-  assert.ok(played.length >= 2, 'Expected layered P-02 fire audio');
+  const fireEvents = played.filter((s) => s.id === 'turret_p02_mortar_fire');
+  assert.equal(fireEvents.length, 3, 'Must trigger dedicated turret_p02_mortar_fire once per shot');
   for (const s of played) {
     assert.ok(Boolean(SOUND_CATALOG[s.id]), `Sound ID '${s.id}' must exist in SOUND_CATALOG`);
   }
-  assert.ok(!played.some((s) => s.id === 'grenade_launch'), 'Legacy missing sound grenade_launch must NOT be used');
-  assert.ok(played.some((s) => s.id === 'mortar_ship_fire'), 'Must trigger mortar_ship_fire');
-  assert.ok(played.some((s) => s.id === 'weapon_rpg7'), 'Must layer deep weapon_rpg7 bass');
+  for (const fe of fireEvents) {
+    assert.equal(fe.opts.pitch, 0.96, 'P-02 fire pitch must be 0.96');
+    assert.equal(fe.opts.pitchJitter, 0.03, 'P-02 fire pitchJitter must be 0.03');
+    assert.equal(fe.opts.cooldownMs, 120, 'P-02 fire cooldownMs must be 120');
+    assert.equal(fe.opts.gainScale, 1.0, 'Local P-02 fire gainScale must be 1.0');
+    assert.equal(fe.opts.spatial, false, 'Local P-02 fire must bypass orbital camera distance attenuation');
+  }
+  assert.ok(!played.some((s) => s.id === 'grenade_launch' || s.id === 'mortar_ship_fire' || s.id === 'weapon_rpg7'), 'Legacy P-02 fire sounds must NOT be used');
 
   const heatBeforeCool = p2.mortarHeat;
   for (let f = 0; f < 90; f++) {
@@ -183,7 +192,12 @@ test('2. P-02 direct hit (130 DMG), seismic splash (92 DMG / 210 px), strong kno
   assert.equal(activeBomblets.length, 5, `Expected 5 cluster sub-bomblets after main blast (got ${activeBomblets.length})`);
   assert.ok(orbitalMortarBlasts.some((b) => b.active && !b.isSub && b.radius === 210), 'Must spawn main seismic blast VFX (210 px)');
   assert.ok(orbitalMortarParticles.some((mp) => mp.active), 'Must spawn mortar smoke/spark particles');
-  assert.ok(played.some((s) => s.id === 'explosion_heavy'), 'Main blast must play explosion_heavy');
+  const mainBlastEvt = played.find((s) => s.id === 'turret_p02_mortar_blast');
+  assert.ok(mainBlastEvt, 'Main blast must play turret_p02_mortar_blast');
+  assert.equal(mainBlastEvt.opts.cooldownMs, 100, 'Main blast cooldownMs must be 100');
+  assert.equal(mainBlastEvt.opts.gainScale, 1.0, 'Local main blast gainScale must be 1.0');
+  assert.equal(mainBlastEvt.opts.spatial, false, 'Local main blast must bypass orbital camera attenuation');
+  assert.ok(!played.some((s) => s.id === 'explosion_heavy'), 'Legacy explosion_heavy must NOT be used for P-02');
   assert.ok(shakes.some((v) => v >= 11), `Main blast must deliver seismic screenShake ~11.5 (got ${shakes})`);
 
   // Verify Aero/Striker 100 HP instant kill
@@ -239,7 +253,15 @@ test('3. Cluster sub-bomblets fly, detonate (34 DMG / 68 px), detonate barrels, 
   }
   assert.equal(orbitalMortarBomblets.filter((b) => b.active).length, 0, 'All 5 sub-bomblets must detonate after fuse (0.30-0.50s)');
   assert.ok(orbitalMortarBlasts.some((b) => b.active && b.isSub && b.radius === 68), 'Must spawn secondary sub-bomblet blast VFX (68 px)');
-  assert.ok(played.some((s) => s.id === 'explosion_grenade' && SOUND_CATALOG[s.id]), 'Sub-bomblets must trigger valid explosion_grenade audio');
+  const subEvts = played.filter((s) => s.id === 'turret_p02_mortar_sub' && SOUND_CATALOG[s.id]);
+  assert.equal(subEvts.length, 5, `All 5 sub-bomblets must trigger turret_p02_mortar_sub (got ${subEvts.length})`);
+  for (const se of subEvts) {
+    assert.ok(se.opts.pitch >= 0.92 && se.opts.pitch <= 1.08 + 1e-6, `Sub pitch must stay in 0.92..1.08 (got ${se.opts.pitch})`);
+    assert.equal(se.opts.cooldownMs, 55, 'Sub-bomblet cooldownMs must be 55');
+    assert.equal(se.opts.gainScale, 0.78, 'Local sub-bomblet gainScale must be 0.78');
+    assert.equal(se.opts.spatial, false, 'Local sub-bomblet must bypass orbital camera attenuation');
+  }
+  assert.ok(!played.some((s) => s.id === 'explosion_grenade'), 'Legacy explosion_grenade must NOT be used for P-02 sub-bomblets');
   assert.ok(shakes.some((v) => v >= 2.5 && v <= 4.0), `Sub-bomblet must trigger screenShake ~3.0 (got ${shakes})`);
 
   // Direct sub-bomblet test: 34 DMG / 68 px + barrelSub detonation
@@ -426,6 +448,95 @@ test('5. Parabolic P-02 arc (33/0.29/320), fixed barrel (relAngle===0), 1:1 pred
   const offSpy = makeSpyCtx();
   drawMortarImpactZone(offSpy.ctx, orbitalMortarImpact, t.blastRadius, ARENA_4_PLATFORMS, 1.25);
   assert.equal(offSpy.getStats().drawCalls, 0, 'Must draw nothing after exiting P-02');
+});
+
+test('6. P-02 audio catalog, manifest MP3 files, single descent whistle on high lob & remote spatial: true', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = path.resolve(__dirname, '..');
+  const audioDir = path.join(rootDir, 'assets', 'audio');
+  const manifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+  const expected = ['turret_p02_mortar_fire', 'turret_p02_mortar_whistle', 'turret_p02_mortar_blast', 'turret_p02_mortar_sub'];
+
+  for (const id of expected) {
+    assert.ok(SOUND_CATALOG[id], `SOUND_CATALOG must define '${id}'`);
+    assert.equal(SOUND_CATALOG[id].bus, 'sfx', `'${id}' must route to sfx bus`);
+    const entry = manifest.files && manifest.files[id];
+    assert.ok(entry && entry.src, `manifest.json must map '${id}'`);
+    const fullPath = path.join(audioDir, entry.src);
+    assert.ok(fs.existsSync(fullPath), `Missing audio file for '${id}': ${fullPath}`);
+    const buf = fs.readFileSync(fullPath);
+    assert.ok(buf.length > 2048, `Audio file for '${id}' looks too small (${buf.length} B)`);
+    const isId3 = buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33;
+    const isSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    assert.ok(isId3 || isSync, `Audio file '${entry.src}' must have valid MP3 header`);
+  }
+
+  // Verify full local lifecycle: fire -> exactly 1 whistle on descent -> main blast -> sub-bomblets
+  const events = [];
+  registerOrbitalEngineHooks({
+    playSound(id, opts) { events.push({ id, opts }); },
+    getActiveBarrels: () => []
+  });
+
+  resetArena4();
+  const p2 = getPlanetoidStateById('KOPALNIA');
+  const t = p2.def.turret;
+  p2.angle = -65 * Math.PI / 180;
+  applyPlanetoidRotationInPlace(p2);
+  const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p2.terminalX - 12, y: p2.terminalY - 70 };
+  assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'KOPALNIA' }), true);
+  p2.angle = -65 * Math.PI / 180;
+  applyPlanetoidRotationInPlace(p2);
+  const startAmmo = orbitalControlState.ammoLeft;
+  for (let f = 0; f < 30 && orbitalControlState.ammoLeft === startAmmo; f++) {
+    feedOrbitalInput(0, 'WORLD', p2.turretX + 100, p2.turretY - 100, true);
+    updateArena4(1 / 60, [op]);
+  }
+  feedOrbitalInput(0, 'WORLD', p2.turretX + 100, p2.turretY - 100, false);
+  for (let f = 0; f < P02_MORTAR_LIFE; f++) {
+    updateArena4(1 / 60, [op]);
+  }
+
+  assert.equal(events.filter((e) => e.id === 'turret_p02_mortar_fire').length, 1, 'Expected 1 fire event');
+  const whistles = events.filter((e) => e.id === 'turret_p02_mortar_whistle');
+  assert.equal(whistles.length, 1, `High descending lob must play turret_p02_mortar_whistle exactly once (got ${whistles.length})`);
+  assert.equal(whistles[0].opts.cooldownMs, 380);
+  assert.equal(whistles[0].opts.gainScale, 0.65);
+  assert.equal(whistles[0].opts.spatial, false);
+  assert.ok(events.filter((e) => e.id === 'turret_p02_mortar_blast').length >= 1, 'Expected main blast event');
+  assert.ok(events.filter((e) => e.id === 'turret_p02_mortar_sub').length >= 1, 'Expected sub-bomblet audio events');
+  deactivateOrbitalTurret('done');
+
+  // Verify remote operator keeps spatial: true and remote gainScales
+  events.length = 0;
+  resetArena4();
+  const remoteOp = { name: 'REM', team: 'ORANGE', isRemote: true, isDead: false, hp: 100, w: 24, h: 70, x: p2.terminalX - 12, y: p2.terminalY - 70 };
+  const sh = orbitalProjectiles[0];
+  sh.active = true; sh.kind = 'NAPALM_MORTAR'; sh.planetoidId = 'KOPALNIA';
+  sh.x = 3000; sh.y = 1200; sh.prevX = 2990; sh.prevY = 1190;
+  sh.vx = 14; sh.vy = 6.0; sh.gravity = 0.29; sh.distTraveled = 500; sh.whistlePlayed = false;
+  sh.damage = 130; sh.splashDamage = 92; sh.blastRadius = 210;
+  sh.clusterCount = 5; sh.clusterDamage = 34; sh.clusterRadius = 68;
+  sh.life = 1; sh.owner = remoteOp; sh.ownerTeam = 'ORANGE'; sh.ownerName = 'REM';
+  updateArena4(1 / 60, [remoteOp]);
+  for (let f = 0; f < 40; f++) updateArena4(1 / 60, [remoteOp]);
+  const remBlast = events.find((e) => e.id === 'turret_p02_mortar_blast');
+  const remSub = events.find((e) => e.id === 'turret_p02_mortar_sub');
+  assert.ok(remBlast && remBlast.opts.spatial === true && remBlast.opts.gainScale === 0.90, 'Remote main blast must be spatial:true, gainScale:0.90');
+  assert.ok(remSub && remSub.opts.spatial === true && remSub.opts.gainScale === 0.68, 'Remote sub blast must be spatial:true, gainScale:0.68');
+
+  // Verify whistle remote spatial: true and gainScale: 0.55
+  events.length = 0;
+  resetArena4();
+  const rw = orbitalProjectiles[0];
+  rw.active = true; rw.kind = 'NAPALM_MORTAR'; rw.planetoidId = 'KOPALNIA';
+  rw.x = 3000; rw.y = 600; rw.prevX = 2990; rw.prevY = 590;
+  rw.vx = 14; rw.vy = 6.0; rw.gravity = 0.29; rw.distTraveled = 500; rw.whistlePlayed = false;
+  rw.life = 100; rw.owner = remoteOp; rw.ownerTeam = 'ORANGE'; rw.ownerName = 'REM';
+  updateArena4(1 / 60, [remoteOp]);
+  const remWhistle = events.find((e) => e.id === 'turret_p02_mortar_whistle');
+  assert.ok(remWhistle && remWhistle.opts.spatial === true && remWhistle.opts.gainScale === 0.55, 'Remote whistle must be spatial:true, gainScale:0.55');
+  registerOrbitalEngineHooks(null);
 });
 
 console.log(`\nALL P-02 HEAVY SIEGE MORTAR TESTS PASSED (${passed}/${passed}).`);
