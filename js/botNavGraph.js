@@ -686,7 +686,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
       if (br) bridgeNodeTo(i, br.j, br.mode, br.px, br.py);
     }
     cc = computeConnectedComponents(adj.length, adj);
-    for (let pass = 0; pass < 2 && cc.compCount > 1; pass++) {
+    for (let pass = 0; pass < 4 && cc.compCount > 1; pass++) {
       inMain.fill(0);
       for (let i = 0; i < n; i++) if (cc.comp[i] === cc.mainId) inMain[i] = 1;
       const bridged = new Set();

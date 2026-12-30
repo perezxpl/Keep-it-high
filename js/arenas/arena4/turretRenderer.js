@@ -69,19 +69,35 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   const termColor = isCtrl ? '#facc15' : def.accentColor;
   const sprites = getPlanetoidSprites(ps, spriteSlots);
 
-  // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 turret_p01_station.webp):
+  // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 hasBakedStation lub turret_p01_station.webp):
   // ZERO niebieskiego pudelka konsoli, ZERO wektorowych kabli, ZERO szarych prostokatow zamka,
-  // ZERO wielkiego niebieskiego okregu! Wylacznie 2-3 px dioda statusu na monitorze + prompt [3] PANEL.
-  if (sprites && isDrawableSprite(sprites.station) && typeof ctx.drawImage === 'function') {
+  // ZERO wielkiego niebieskiego okregu! Wylacznie 2.5 px dioda statusu na monitorze + prompt [3] PANEL.
+  const hasBakedCradleMode = !!(
+    def.hasBakedStation &&
+    sprites &&
+    isDrawableSprite(sprites.cradle) &&
+    isDrawableSprite(sprites.barrelLeft) &&
+    isDrawableSprite(sprites.barrelRight)
+  );
+  if ((hasBakedCradleMode || (sprites && isDrawableSprite(sprites.station))) && typeof ctx.drawImage === 'function') {
     const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.30);
+    const ledDx = (typeof term.ledOffsetX === 'number') ? term.ledOffsetX : 9.5;
+    const ledDy = (typeof term.ledOffsetY === 'number') ? term.ledOffsetY : -40.5;
+    const scr = term.screenRect;
+    const promptDy = (typeof term.promptOffsetY === 'number') ? term.promptOffsetY : -62;
+
     // Subtelna 2.5 px dioda statusu w rogu ramki namalowanego monitora konsoli
     ctx.fillStyle = firePulse > 0.15 ? '#fef08a' : (isCtrl ? '#facc15' : '#38bdf8');
     ctx.globalAlpha = ledAlpha;
-    ctx.fillRect(tx + 9.5, ty - 40.5, 2.6, 2.6);
+    ctx.fillRect(tx + ledDx, ty + ledDy, 2.5, 2.5);
     // Delikatna pulsacja na ciemnym ekranie podczas aktywacji / strzalu
     if (isCtrl || firePulse > 0.08) {
       ctx.globalAlpha = 0.14 + Math.max(firePulse * 0.22, pulse * 0.10);
-      ctx.fillRect(tx - 12, ty - 50, 22, 13);
+      if (scr) {
+        ctx.fillRect(tx + scr.x, ty + scr.y, scr.w, scr.h);
+      } else {
+        ctx.fillRect(tx - 12, ty - 50, 22, 13);
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -91,7 +107,7 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
       ctx.fillStyle = isCtrl ? '#facc15' : '#e2e8f0';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(isCtrl ? '[AKTYWNY]' : '[3] PANEL', tx, ty - 62);
+      ctx.fillText(isCtrl ? '[AKTYWNY]' : '[3] PANEL', tx, ty + promptDy);
     }
     return;
   }
@@ -315,9 +331,19 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
   const localBarrelAngle = tDef.baseAngle + (ps.turretRelAngle || 0);
   const sprites = getPlanetoidSprites(ps, spriteSlots);
 
-  // Ruchomy malowany tlok odrzutu (turret_p01_recoil_bolt.webp) cofajacy sie w lozu zamka po wewnetrznej stronie!
-  // Rysowany przed turret_p01_station.webp, dzieki czemu prawa czesc tloczyska chowa sie czysto w korpusie zamka.
-  if (tDef.type === 'TWIN_AUTOCANNON' && sprites && isDrawableSprite(sprites.recoilBolt) && typeof ctx.drawImage === 'function') {
+  const def = ps.def;
+  const useBakedCradle = !!(
+    tDef.type === 'TWIN_AUTOCANNON' &&
+    def.hasBakedStation &&
+    sprites &&
+    isDrawableSprite(sprites.cradle) &&
+    isDrawableSprite(sprites.barrelLeft) &&
+    isDrawableSprite(sprites.barrelRight) &&
+    typeof ctx.drawImage === 'function'
+  );
+
+  // Ruchomy malowany tlok odrzutu (turret_p01_recoil_bolt.webp) wylacznie w starszym trybie bez wmalowanej kazamaty!
+  if (!useBakedCradle && tDef.type === 'TWIN_AUTOCANNON' && sprites && isDrawableSprite(sprites.recoilBolt) && typeof ctx.drawImage === 'function') {
     const anchor = tDef.casemateAnchor || pivot;
     const activeRec = Math.max(ps.recoilL || 0, ps.recoilR || 0) * 0.85;
     ctx.save();
@@ -337,7 +363,20 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const recR = ps.recoilR || 0;
     const len = tDef.barrelLen || 52;
 
-    if (sprites && isDrawableSprite(sprites.barrelLeft) && isDrawableSprite(sprites.barrelRight) && typeof ctx.drawImage === 'function') {
+    if (useBakedCradle) {
+      // Warstwa 1: 2x ruchoma wezsza lufa (turret_p01_barrel.webp) BEZ odbicia pionowego (spojne swiatlo z lewej-gory)
+      const tipRestX = (typeof tDef.barrelTipRestX === 'number') ? tDef.barrelTipRestX : 89;
+      const bW = (typeof tDef.barrelDrawW === 'number') ? tDef.barrelDrawW : 187;
+      const bH = (typeof tDef.barrelDrawH === 'number') ? tDef.barrelDrawH : 30;
+      ctx.drawImage(sprites.barrelLeft, tipRestX + recoilAxis.dx * recL, -spacing - bH * 0.5, bW, bH);
+      ctx.drawImage(sprites.barrelRight, tipRestX + recoilAxis.dx * recR, spacing - bH * 0.5, bW, bH);
+
+      // Warstwa 2: baza z perforowanymi oslonami (turret_p01_cradle.webp) PRZYKRYWA wsuwajace sie nasady obu luf
+      const cX = (typeof tDef.cradleDrawX === 'number') ? tDef.cradleDrawX : -108;
+      const cW = (typeof tDef.cradleDrawW === 'number') ? tDef.cradleDrawW : 216;
+      const cH = (typeof tDef.cradleDrawH === 'number') ? tDef.cradleDrawH : 136;
+      ctx.drawImage(sprites.cradle, cX, -cH * 0.5, cW, cH);
+    } else if (sprites && isDrawableSprite(sprites.barrelLeft) && isDrawableSprite(sprites.barrelRight) && typeof ctx.drawImage === 'function') {
       if (isDrawableSprite(sprites.station)) {
         // Heroiczna skala P-01: 2 masywne malowane lufy (~108 px wystajace z jarzma, ~15.5 px grubosci kazda)
         // wylaniajace sie czysto ze szczeliny jarzma kazamaty
@@ -501,6 +540,12 @@ export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null
   const anchor = tDef.casemateAnchor || { localX: tDef.localX, localY: tDef.localY };
   const sprites = getPlanetoidSprites(ps, spriteSlots);
   const isCtrl = !!ps.isControlled;
+
+  // W trybie hasBakedStation (P-01 z nowa planetoid_p01.webp + cradle + barrel)
+  // kazamata jest juz wmalowana w planetoid_p01.webp — NIE rysuj starej station/casemateShield!
+  if (ps.def.hasBakedStation && sprites && isDrawableSprite(sprites.cradle) && isDrawableSprite(sprites.barrelLeft)) {
+    return;
+  }
 
   ctx.save();
   ctx.translate(anchor.localX, anchor.localY);

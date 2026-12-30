@@ -168,7 +168,9 @@ test('1. All 3 terminals sit directly behind gun breeches (55..95 px along -dir)
     const tDef = def.turret;
     const term = def.terminal;
 
-    // A. Dystans wzdluz wektora wstecznego -dir(baseAngle) od gniazda lufy ciasno w 55..95 px
+    // A. Dystans wzdluz wektora wstecznego -dir(baseAngle) od gniazda lufy:
+    // - P-02/P-03: ciasno 55..95 px za zamkiem
+    // - P-01 (hasBakedStation): konsola wmalowana w glebi izby bojowej za pancerzem kazamaty
     const dirX = Math.cos(tDef.baseAngle);
     const dirY = Math.sin(tDef.baseAngle);
     const backX = -dirX;
@@ -181,12 +183,21 @@ test('1. All 3 terminals sit directly behind gun breeches (55..95 px along -dir)
     const dist = Math.hypot(dx, dy);
     const backProj = dx * backX + dy * backY;
 
-    assert.ok(dist >= 55 && dist <= 95,
-      `${ps.id} terminal dist from turret (${dist.toFixed(1)} px) must be in [55..95]`);
-    assert.ok(backProj >= 55 && backProj <= 95,
-      `${ps.id} terminal projection along -dir(baseAngle) (${backProj.toFixed(1)} px) must be in [55..95]`);
-    assert.ok(backProj / dist > 0.90,
-      `${ps.id} terminal must align tightly behind breech along -dir (cos=${(backProj / dist).toFixed(2)})`);
+    if (def.hasBakedStation) {
+      assert.ok(dist >= 200 && dist <= 620,
+        `${ps.id} baked-station terminal dist from turret (${dist.toFixed(1)} px) must be in [200..620]`);
+      assert.ok(backProj >= 200 && backProj <= 620,
+        `${ps.id} baked-station terminal backProj (${backProj.toFixed(1)} px) must be in [200..620]`);
+      assert.ok(backProj / dist > 0.90,
+        `${ps.id} baked-station terminal must align behind breech along -dir (cos=${(backProj / dist).toFixed(2)})`);
+    } else {
+      assert.ok(dist >= 55 && dist <= 95,
+        `${ps.id} terminal dist from turret (${dist.toFixed(1)} px) must be in [55..95]`);
+      assert.ok(backProj >= 55 && backProj <= 95,
+        `${ps.id} terminal projection along -dir(baseAngle) (${backProj.toFixed(1)} px) must be in [55..95]`);
+      assert.ok(backProj / dist > 0.90,
+        `${ps.id} terminal must align tightly behind breech along -dir (cos=${(backProj / dist).toFixed(2)})`);
+    }
 
     // B. Terminal stoi pewnie na wewnetrznej podlodze kanalu, w czystym przeswicie
     let nearestFloor = Infinity;
@@ -234,17 +245,28 @@ test('1. All 3 terminals sit directly behind gun breeches (55..95 px along -dir)
     assert.equal(hasTerminalLineOfSight(ps, wallSideOperator), false,
       `${ps.id} must report NO line-of-sight from turret front side`);
 
-    // Dodatkowo sprawdz punkt zaledwie 68 px od terminala po drugiej stronie litej sciany / dachu
-    const closeOutside = {
-      name: 'CLOSE_WALL_TRY',
-      team: 'CYAN',
-      isDead: false,
-      hp: 100,
-      w: 24,
-      h: 70,
-      x: consoleX + dirX * outsideDist - 12,
-      y: consoleY + dirY * outsideDist - 35
-    };
+    // Dodatkowo sprawdz punkt po drugiej stronie litej sciany / pancerza kazamaty
+    const closeOutside = def.hasBakedStation
+      ? {
+          name: 'CLOSE_WALL_TRY',
+          team: 'CYAN',
+          isDead: false,
+          hp: 100,
+          w: 24,
+          h: 70,
+          x: ps.turretX + dirX * 56 - 12,
+          y: ps.turretY + dirY * 56 - 35
+        }
+      : {
+          name: 'CLOSE_WALL_TRY',
+          team: 'CYAN',
+          isDead: false,
+          hp: 100,
+          w: 24,
+          h: 70,
+          x: consoleX + dirX * outsideDist - 12,
+          y: consoleY + dirY * outsideDist - 35
+        };
     assert.equal(hasTerminalLineOfSight(ps, closeOutside), false,
       `${ps.id} must block LOS through casemate wall at ${outsideDist}px`);
     assert.equal(findNearestPlanetoidTerminal(closeOutside).near, false,
@@ -284,12 +306,15 @@ test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low
   const shard = getPlanetoidStateById('ODLAMEK');
   assert.equal(shard.radius, 680, 'ODLAMEK radius must be 680');
   assert.ok(shard.def.cavePolygons.length >= 2, `ODLAMEK must have >= 2 cave polygons (got ${shard.def.cavePolygons.length})`);
-  const shardWestJaw = shard.platforms.find((p) => p.id === 'a4_p1_west_jaw');
-  const shardSeBulwark = shard.platforms.find((p) => p.id === 'a4_p1_se_bulwark');
-  assert.ok(shardWestJaw && shardWestJaw.isClosedPolygon, 'ODLAMEK must have solid a4_p1_west_jaw shaping NW crawl & SW rift');
-  assert.ok(shardSeBulwark && shardSeBulwark.isClosedPolygon, 'ODLAMEK must have solid a4_p1_se_bulwark shaping gun chamber & SE crouch escape');
-  assert.equal(pointInPolygon(shard.cx - 420, shard.cy - 60, shardWestJaw.polygon), true, 'P-01 west jaw must be solid rock');
-  assert.equal(pointInPolygon(shard.cx + 340, shard.cy + 80, shardSeBulwark.polygon), true, 'P-01 SE bulwark must be solid rock');
+  const shardWestBlock = shard.platforms.find((p) => p.id === 'a4_p1_west_block');
+  const shardCasemate = shard.platforms.find((p) => p.id === 'a4_p1_casemate_armor');
+  const shardAlcoveFloor = shard.platforms.find((p) => p.id === 'a4_p1_east_alcove_floor');
+  assert.ok(shardWestBlock && shardWestBlock.isClosedPolygon, 'ODLAMEK must have solid a4_p1_west_block shaping NW crawl & SW rift');
+  assert.ok(shardCasemate && shardCasemate.isClosedPolygon, 'ODLAMEK must have solid a4_p1_casemate_armor blocking exterior LOS');
+  assert.ok(shardAlcoveFloor && shardAlcoveFloor.isClosedPolygon, 'ODLAMEK must have solid a4_p1_east_alcove_floor shaping gun chamber & SE crouch escape');
+  assert.equal(pointInPolygon(shard.cx - 420, shard.cy + 20, shardWestBlock.polygon), true, 'P-01 west block must be solid rock');
+  assert.equal(pointInPolygon(shard.cx + 520, shard.cy, shardCasemate.polygon), true, 'P-01 casemate armor must be solid steel');
+  assert.equal(pointInPolygon(shard.cx + 220, shard.cy + 210, shardAlcoveFloor.polygon), true, 'P-01 east alcove floor must be solid rock');
 
   // B. P-02 KOPALNIA (r = 900): sklepiona grota srodkowa z wewnetrznym glazem + niski strop <136 px w dolnej jaskini
   const mine = getPlanetoidStateById('KOPALNIA');

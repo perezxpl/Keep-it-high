@@ -37,13 +37,15 @@ import {
   drawPlanetoidTerminalAndBulkhead,
   drawPlanetoidMovingBarrels,
   drawPlanetoidCasemateShield,
-  drawPlanetoidTurretAimAndMuzzleFx
+  drawPlanetoidTurretAimAndMuzzleFx,
+  getTurretSpriteRegistry
 } from './turretRenderer.js';
 import {
   initArena4Assets,
   getArena4Assets,
   getPlanetoidBakedLayers,
-  getPlanetoidUnifiedSprite
+  getPlanetoidUnifiedSprite,
+  isDrawableImage
 } from './assets.js';
 import { arena4State } from './state.js';
 
@@ -345,13 +347,45 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
     const plumePower = Math.max(thrustAbs, omegaRatio * 0.65);
 
     if (unifiedSprite && typeof ctx.drawImage === 'function') {
-      // TRYB ART-FIRST (np. P-01 ODLAMEK):
-      // 1. Pelna malowana grafika planetoid_p01.webp (1x drawImage, ZERO clip/interiorCanvas/exteriorCanvas/kladek!)
+      // TRYB ART-FIRST (P-01 ODLAMEK z wmalowana kazamata i konsola):
+      // Kolejnosc warstw gdy dostepne sa planetoid_p01 + turret_p01_cradle + turret_p01_barrel:
+      //   1) 2x ruchoma wezsza lufa (turret_p01_barrel.webp) -> 2) baza z oslonami (turret_p01_cradle.webp)
+      //   3) pelna planetoida (planetoid_p01.webp) NA WIERZCHU (chowa tyl obracajacej sie bazy)
+      //   4) dioda statusu 2.5 px na konsoli + napis [3] PANEL w zasiegu
+      // Stary turret_p01_station.webp i turret_p01_recoil_bolt.webp NIE sa rysowane.
       const spriteSize = def.unifiedSpriteWorldSize || 1536;
       const halfSize = spriteSize * 0.5;
+      const reg = getTurretSpriteRegistry();
+      const tSprites = reg && reg[ps.id];
+      const useBakedCradle = !!(
+        def.hasBakedStation &&
+        tSprites &&
+        isDrawableImage(tSprites.cradle) &&
+        isDrawableImage(tSprites.barrelLeft) &&
+        isDrawableImage(tSprites.barrelRight)
+      );
+
+      if (useBakedCradle) {
+        drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
+        ctx.drawImage(unifiedSprite, -halfSize, -halfSize, spriteSize, spriteSize);
+
+        if (activeSpinSign !== 0 && plumePower > 0.05) {
+          for (let ti = 0; ti < def.thrusters.length; ti++) {
+            const th = def.thrusters[ti];
+            if (th.spinSign === activeSpinSign) {
+              drawMultiStageThrusterPlume(ctx, th, plumePower, !!ps.isBrakingSpin, nowTime, ti + i * 5);
+            }
+          }
+        }
+
+        drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime);
+        ctx.restore();
+        continue;
+      }
+
+      // Fallback Art-First (gdy brakuje cradle WebP)
       ctx.drawImage(unifiedSprite, -halfSize, -halfSize, spriteSize, spriteSize);
 
-      // Dysze korekcyjne tylko gdy planeta realnie przyspiesza/obraca sie
       if (activeSpinSign !== 0 && plumePower > 0.05) {
         for (let ti = 0; ti < def.thrusters.length; ti++) {
           const th = def.thrusters[ti];
@@ -361,13 +395,8 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         }
       }
 
-      // 2. Ruchome malowane lufy (2x turret_p01_barrel.webp) + malowany tlok odrzutu (turret_p01_recoil_bolt.webp)
       drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
-
-      // 3. Zintegrowane stanowisko bojowe (turret_p01_station.webp: kazamata + grodz + zamek + przewody + konsola)
       drawPlanetoidCasemateShield(ctx, ps, nowTime);
-
-      // 4. Minimalistyczne efekty dynamiczne stanowiska (2-3 px dioda statusu + prompt [3] PANEL w zasiegu)
       drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime);
 
       ctx.restore();

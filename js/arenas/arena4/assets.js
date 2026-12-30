@@ -41,6 +41,7 @@ export const ARENA4_ASSET_KEYS = Object.freeze([
   'debrisRocksSheet',
   'spaceBackdrop',
   'planetoidP01',
+  'turretP01Cradle',
   'turretP01Station',
   'turretP01Barrel',
   'turretP01RecoilBolt',
@@ -62,6 +63,7 @@ const _images = {
   debrisRocksSheet: null,
   spaceBackdrop: null,
   planetoidP01: null,
+  turretP01Cradle: null,
   turretP01Station: null,
   turretP01Barrel: null,
   turretP01RecoilBolt: null,
@@ -80,7 +82,7 @@ const _bakedPlanetoids = {
 };
 
 const _turretRegistry = {
-  ODLAMEK: { station: null, recoilBolt: null, casemateShield: null, barrelLeft: null, barrelRight: null, barrel: null },
+  ODLAMEK: { cradle: null, station: null, recoilBolt: null, casemateShield: null, barrelLeft: null, barrelRight: null, barrel: null },
   KOPALNIA: { casemateShield: null, barrel: null },
   BASTION: { casemateShield: null, barrel: null }
 };
@@ -96,6 +98,7 @@ function syncTurretSpriteRegistry() {
   const p01Barrel = isDrawableImage(_images.turretP01Barrel)
     ? _images.turretP01Barrel
     : _images.turretAutocannonBarrel;
+  _turretRegistry.ODLAMEK.cradle = _images.turretP01Cradle;
   _turretRegistry.ODLAMEK.station = _images.turretP01Station;
   _turretRegistry.ODLAMEK.recoilBolt = _images.turretP01RecoilBolt;
   _turretRegistry.ODLAMEK.casemateShield = _images.turretAutocannonCasemate;

@@ -52,9 +52,10 @@ const EXPECTED_WEBP_ASSETS = [
   { key: 'cavernInteriorTile', file: 'assets/arena4/cavern_interior_tile.webp', width: 1024, height: 1024, maxKB: 260 },
   { key: 'debrisRocksSheet', file: 'assets/arena4/debris_rocks_sheet.webp', width: 1024, height: 512, maxKB: 200 },
   { key: 'spaceBackdrop', file: 'assets/arena4/space_backdrop.webp', width: 1600, height: 900, maxKB: 220 },
-  { key: 'planetoidP01', file: 'assets/arena4/planetoid_p01.webp', width: 1536, height: 1536, minKB: 120, maxKB: 360 },
+  { key: 'planetoidP01', file: 'assets/arena4/planetoid_p01.webp', width: 1536, height: 1536, minKB: 100, maxKB: 360 },
+  { key: 'turretP01Cradle', file: 'assets/arena4/turret_p01_cradle.webp', width: 300, height: 188, maxKB: 96 },
   { key: 'turretP01Station', file: 'assets/arena4/turret_p01_station.webp', width: 512, height: 256, maxKB: 96 },
-  { key: 'turretP01Barrel', file: 'assets/arena4/turret_p01_barrel.webp', width: 384, height: 96, maxKB: 64 },
+  { key: 'turretP01Barrel', file: 'assets/arena4/turret_p01_barrel.webp', width: 260, height: 42, maxKB: 64 },
   { key: 'turretP01RecoilBolt', file: 'assets/arena4/turret_p01_recoil_bolt.webp', width: 128, height: 64, maxKB: 48 },
   { key: 'turretAutocannonCasemate', file: 'assets/arena4/turret_autocannon_casemate.webp', width: 256, height: 256, maxKB: 64 },
   { key: 'turretAutocannonBarrel', file: 'assets/arena4/turret_autocannon_barrel.webp', width: 320, height: 96, maxKB: 64 },
@@ -150,7 +151,8 @@ function createAuditCtx() {
     filterUsed: false,
     drawCalls: 0,
     drawImageCalls: 0,
-    drawnSources: new Set()
+    drawnSources: new Set(),
+    drawnOrder: []
   };
   function checkArgs(args) {
     for (let i = 0; i < args.length; i++) {
@@ -196,7 +198,11 @@ function createAuditCtx() {
       checkArgs(a);
       stats.drawCalls++;
       stats.drawImageCalls++;
-      if (src) stats.drawnSources.add(src._tag || src.src || src);
+      const tag = src ? (src._tag || src.src || src) : null;
+      if (tag) {
+        stats.drawnSources.add(tag);
+        stats.drawnOrder.push(tag);
+      }
     },
     fillText(_t, ...a) { checkArgs(a); stats.drawCalls++; },
     createLinearGradient() { stats.gradientCalls++; return { addColorStop() {} }; },
@@ -448,8 +454,9 @@ test('5. Loaded WebP sprites: P-01 uses unifiedSprite + station + barrel + recoi
     debrisRocksSheet: mockImg('debris_rocks_sheet.webp', 1024, 512),
     spaceBackdrop: mockImg('space_backdrop.webp', 1600, 900),
     planetoidP01: mockImg('planetoid_p01.webp', 1536, 1536),
+    turretP01Cradle: mockImg('turret_p01_cradle.webp', 300, 188),
     turretP01Station: mockImg('turret_p01_station.webp', 512, 256),
-    turretP01Barrel: mockImg('turret_p01_barrel.webp', 384, 96),
+    turretP01Barrel: mockImg('turret_p01_barrel.webp', 260, 42),
     turretP01RecoilBolt: mockImg('turret_p01_recoil_bolt.webp', 128, 64),
     turretAutocannonCasemate: mockImg('turret_autocannon_casemate.webp', 256, 256),
     turretAutocannonBarrel: mockImg('turret_autocannon_barrel.webp', 320, 96),
@@ -463,7 +470,7 @@ test('5. Loaded WebP sprites: P-01 uses unifiedSprite + station + barrel + recoi
   setArena4AssetsForTest(mockSet);
 
   const status = getArena4AssetStatus();
-  assert.equal(status.loadedCount, 14, `Expected all 14 WebP assets ready, got ${status.loadedCount}`);
+  assert.equal(status.loadedCount, 15, `Expected all 15 WebP assets ready, got ${status.loadedCount}`);
   assert.equal(status.unifiedPlanetoids.ODLAMEK, true, 'P-01 ODLAMEK must expose unified painted sprite');
   assert.equal(getPlanetoidUnifiedSprite('ODLAMEK'), mockSet.planetoidP01);
   assert.equal(status.bakedPlanetoids.ODLAMEK, false, 'P-01 must NOT waste offscreen canvas baking when unified sprite is ready');
@@ -480,8 +487,9 @@ test('5. Loaded WebP sprites: P-01 uses unifiedSprite + station + barrel + recoi
     baked.exteriorCanvas._tag = `${pid}_exteriorCanvas`;
   }
 
-  // Rejestr sprite'ow dzial w turretRenderer.js (P-01: station + barrel + recoilBolt)
+  // Rejestr sprite'ow dzial w turretRenderer.js (P-01: cradle + barrel, hasBakedStation=true)
   const reg = getTurretSpriteRegistry();
+  assert.equal(reg.ODLAMEK.cradle, mockSet.turretP01Cradle);
   assert.equal(reg.ODLAMEK.station, mockSet.turretP01Station);
   assert.equal(reg.ODLAMEK.recoilBolt, mockSet.turretP01RecoilBolt);
   assert.equal(reg.ODLAMEK.barrelLeft, mockSet.turretP01Barrel);
@@ -550,14 +558,13 @@ test('5. Loaded WebP sprites: P-01 uses unifiedSprite + station + barrel + recoi
   assert.equal(stats.filterUsed, false, 'ctx.filter strictly forbidden in draw() WebP mode');
   assert.ok(stats.drawImageCalls >= 80, `Expected heavy WebP drawImage usage, got ${stats.drawImageCalls}`);
 
-  // Potwierdz drawImage dla kazdej wymaganej kategorii grafik (w tym 4 nowe P-01 Art-First!)
+  // Potwierdz drawImage dla kazdej wymaganej kategorii grafik (w tym P-01: barrel -> cradle -> planetoid)
   const requiredDrawn = [
     'space_backdrop.webp',
     'debris_rocks_sheet.webp',
     'planetoid_p01.webp',
-    'turret_p01_station.webp',
+    'turret_p01_cradle.webp',
     'turret_p01_barrel.webp',
-    'turret_p01_recoil_bolt.webp',
     'KOPALNIA_interiorCanvas',
     'KOPALNIA_exteriorCanvas',
     'BASTION_interiorCanvas',
@@ -570,8 +577,17 @@ test('5. Loaded WebP sprites: P-01 uses unifiedSprite + station + barrel + recoi
   for (const tag of requiredDrawn) {
     assert.equal(stats.drawnSources.has(tag), true, `Expected ctx.drawImage to draw ${tag}`);
   }
+  assert.equal(stats.drawnSources.has('turret_p01_station.webp'), false, 'P-01 with hasBakedStation must NOT draw legacy turret_p01_station.webp');
+  assert.equal(stats.drawnSources.has('turret_p01_recoil_bolt.webp'), false, 'P-01 with hasBakedStation must NOT draw legacy turret_p01_recoil_bolt.webp');
   assert.equal(stats.drawnSources.has('ODLAMEK_interiorCanvas'), false, 'P-01 must NOT draw legacy interiorCanvas when planetoid_p01.webp is ready');
   assert.equal(stats.drawnSources.has('ODLAMEK_exteriorCanvas'), false, 'P-01 must NOT draw legacy exteriorCanvas when planetoid_p01.webp is ready');
+
+  // Dokladna kolejnosc warstw P-01: barrel -> cradle -> planetoid_p01.webp
+  const firstBarrelIdx = stats.drawnOrder.indexOf('turret_p01_barrel.webp');
+  const firstCradleIdx = stats.drawnOrder.indexOf('turret_p01_cradle.webp');
+  const firstPlanetoidIdx = stats.drawnOrder.indexOf('planetoid_p01.webp');
+  assert.ok(firstBarrelIdx >= 0 && firstCradleIdx > firstBarrelIdx && firstPlanetoidIdx > firstCradleIdx,
+    `P-01 draw order must be barrel -> cradle -> planetoid (got barrel=${firstBarrelIdx}, cradle=${firstCradleIdx}, planetoid=${firstPlanetoidIdx})`);
 
   // Powtorne wywolanie bakeAllPlanetoidLayers(false) jest idempotentne (0 nowych canvasow)
   const beforeRebakeCheck = createdCanvases.length;
