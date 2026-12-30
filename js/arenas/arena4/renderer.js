@@ -29,7 +29,12 @@ import {
   orbitalMortarImpact
 } from './planetoidStrike.js';
 import { drawMortarImpactZone } from './mortarFx.js';
-import { drawP03HousingReactorLights, drawP03GodzillaBeamAndFx } from './plasmaFx.js';
+import {
+  drawP03HousingReactorLights,
+  drawP03GodzillaBeamAndFx,
+  drawPlasmaScorchesForPlanetoid,
+  drawPlasmaDustAndDebris
+} from './plasmaFx.js';
 import {
   stepBeltBackground,
   initBeltTailBackdrop,
@@ -397,6 +402,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         if (useBakedRailgun) {
           drawP03HousingReactorLights(ctx, ps, nowTime);
         }
+        drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
 
         if (activeSpinSign !== 0 && plumePower > 0.05) {
           for (let ti = 0; ti < def.thrusters.length; ti++) {
@@ -417,6 +423,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
       if (def.turret && def.turret.type === 'RAILGUN') {
         drawP03HousingReactorLights(ctx, ps, nowTime);
       }
+      drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
 
       if (activeSpinSign !== 0 && plumePower > 0.05) {
         for (let ti = 0; ti < def.thrusters.length; ti++) {
@@ -577,6 +584,9 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         }
       }
     }
+
+    // 4b. Trwale, stygnace szramy lancy plazmowej P-03 przyciete do kolizji planetoidy
+    drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime);
 
     // 5. Nieruchoma przednia pancerna tarcza kazamaty WebP (przykrywa nasade lufy i wtapia sie w skale)
     drawPlanetoidCasemateShield(ctx, ps, nowTime);
@@ -837,6 +847,7 @@ function drawOrbitalMortarEffects(ctx, nowTime) {
 }
 
 function drawOrbitalProjectilesAndBeams(ctx, nowTime) {
+  drawPlasmaDustAndDebris(ctx);
   drawP03GodzillaBeamAndFx(ctx, orbitalBeams, nowTime);
 
   const prevComp = ctx.globalCompositeOperation || 'source-over';

@@ -35,10 +35,19 @@ import {
   PLASMA_P03_LIGHT_ZONES,
   MAX_PLASMA_SPARKS,
   MAX_PLASMA_RINGS,
+  MAX_PLASMA_SCORCHES,
+  MAX_PLASMA_CHUNKS,
+  MAX_PLASMA_SMOKE,
+  orbitalPlasmaScorches,
+  orbitalPlasmaChunks,
+  orbitalPlasmaSmoke,
+  resetPlasmaFx,
   drawP03HousingReactorLights,
   drawP03BarrelEnergyLights,
   drawP03MuzzleChargeVfx,
-  drawP03GodzillaBeamAndFx
+  drawP03GodzillaBeamAndFx,
+  drawPlasmaScorchesForPlanetoid,
+  drawPlasmaDustAndDebris
 } from '../js/arenas/arena4/plasmaFx.js';
 import {
   drawBakedTerminalConsoleOverlay,
@@ -73,6 +82,7 @@ function makeSpyCtx(w = 1280, h = 720) {
   let fillCalls = 0;
   let fillRectCalls = 0;
   let arcCalls = 0;
+  let clipCalls = 0;
   let lighterCount = 0;
   const fillColors = new Set();
   const strokeColors = new Set();
@@ -118,6 +128,7 @@ function makeSpyCtx(w = 1280, h = 720) {
     setLineDash() { setLineDashCalls++; },
     beginPath() {},
     closePath() {},
+    clip() { clipCalls++; },
     moveTo(...a) { checkArgs(a); },
     lineTo(...a) { checkArgs(a); },
     arc(...a) { checkArgs(a); arcCalls++; },
@@ -144,6 +155,7 @@ function makeSpyCtx(w = 1280, h = 720) {
         fillCalls,
         fillRectCalls,
         arcCalls,
+        clipCalls,
         lighterCount,
         totalDraws: strokeCalls + fillCalls + fillRectCalls,
         fillColors,
@@ -619,6 +631,11 @@ test('5. Full spyCtx audit (zoom=0.115 & close-up): IDLE red masks, sequential c
   orbitalBeams[0].active = true;
   orbitalBeams[0].continuous = true;
   orbitalBeams[0].hitRock = true;
+  orbitalBeams[0].hitNx = 0.92;
+  orbitalBeams[0].hitNy = -0.3919;
+  orbitalBeams[0].nx = 0.92;
+  orbitalBeams[0].ny = -0.3919;
+  orbitalBeams[0].hitPlanetoidId = 'KOPALNIA';
   orbitalBeams[0].x1 = bastion.turretX - 260;
   orbitalBeams[0].y1 = bastion.turretY;
   orbitalBeams[0].x2 = bastion.turretX - 2200;
@@ -636,9 +653,13 @@ test('5. Full spyCtx audit (zoom=0.115 & close-up): IDLE red masks, sequential c
     assert.equal(vs.maxShadowBlur, 0, `zoom=${zoom}: 0 shadowBlur required`);
     assert.equal(vs.gradientCalls, 0, `zoom=${zoom}: 0 gradients required`);
     assert.equal(vs.filterUsed, false, `zoom=${zoom}: 0 ctx.filter required`);
-    assert.ok(vs.strokeColors.has('#0284c7') && vs.strokeColors.has('#38bdf8') && vs.strokeColors.has('#ffffff'),
-      `zoom=${zoom}: Godzilla beam must render outer aura (#0284c7), body (#38bdf8), and white core (#ffffff)`);
-    assert.ok(vs.arcCalls >= 10, `zoom=${zoom}: Godzilla beam must render sonic shock-rings, muzzle corona & impact eruption`);
+    assert.ok(vs.fillColors.has('#0284c7') && vs.fillColors.has('#38bdf8') && vs.fillColors.has('#f8fafc'),
+      `zoom=${zoom}: volatile plasma lance must render jagged ionization (#0284c7), body (#38bdf8), and sharp cutting core (#f8fafc)`);
+    assert.ok(vs.strokeColors.has('#0284c7') && vs.strokeColors.has('#38bdf8') && vs.strokeColors.has('#ffffff') && vs.strokeColors.has('#a5b4fc'),
+      `zoom=${zoom}: lance must render jagged edge filaments, white core, Mach chevrons & violet-cyan arc (#a5b4fc)`);
+    assert.ok(vs.fillColors.has('#ea580c') && vs.fillColors.has('#fb923c') && vs.fillColors.has('#fde047'),
+      `zoom=${zoom}: rock gouge must render molten thermal contrast (#ea580c/#fb923c/#fde047) along surface normal`);
+    assert.ok(vs.fillCalls >= 20, `zoom=${zoom}: lance must draw ribbon polygons, Mach diamonds, muzzle flare & surface gouge`);
   }
 
   // W t = 29 s (beamTimer = 1.0 s < 3.0 s) gorne segmenty cewek zaczynaja przygasac (pojawia sie maska standby)
@@ -660,4 +681,150 @@ test('5. Full spyCtx audit (zoom=0.115 & close-up): IDLE red masks, sequential c
   assert.equal(PLASMA_P03_LIGHT_ZONES.barrelRails.length, 3);
 });
 
-console.log(`\nALL P-03 PLASMA & ACTIVE TERMINAL TESTS PASSED (${passed}/5).`);
+// -------------------------------------------------------------------------
+// 6. Fizyczne rycie skaly: normalna (hitNx, hitNy), hitPlanetoidId,
+//    lokalne stygnace szramy (clip), odlamki skal, smugi iskier, pyl przez 30 s
+//    oraz pelny reset wszystkich pul w resetPlasmaFx()
+// -------------------------------------------------------------------------
+test('6. Rock carving destruction: outward (hitNx,hitNy), hitPlanetoidId, clipped local scorches, chunks/smoke/sparks 30s stability & resetPlasmaFx', () => {
+  resetArena4();
+  registerOrbitalEngineHooks({ playSound() {}, screenShake() {}, addLight() {}, spawnSparks() {}, combatFeed() {} });
+
+  assert.equal(MAX_PLASMA_SPARKS, 180);
+  assert.equal(MAX_PLASMA_SCORCHES, 96);
+  assert.equal(MAX_PLASMA_CHUNKS, 72);
+  assert.equal(MAX_PLASMA_SMOKE, 80);
+
+  const bastion = getPlanetoidStateById('BASTION');
+  const mine = getPlanetoidStateById('KOPALNIA');
+  const shard = getPlanetoidStateById('ODLAMEK');
+  const op = makeOperator(bastion);
+  assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'BASTION' }), true);
+
+  // Ladowanie 5.0 s skierowane na P-02 KOPALNIA
+  for (let f = 1; f <= 325; f++) {
+    feedOrbitalInput(0, 'WORLD', mine.cx, mine.cy, true);
+    updateArena4(1 / 60, [op]);
+    if (bastion.plasmaPhase === 'FIRING') break;
+  }
+  assert.equal(bastion.plasmaPhase, 'FIRING');
+
+  // Przesuwanie wiazki przez pelne 30 s po powierzchni P-02 KOPALNIA (i lekko w gore ku P-01 ODLAMEK)
+  let sawMineHit = false;
+  let sawNormalVerified = false;
+  let maxScorches = 0;
+  let maxChunks = 0;
+  let maxSmoke = 0;
+  let maxSparks = 0;
+  let maxRings = 0;
+  let auditedMidSweep = false;
+
+  for (let f = 1; f <= 1830; f++) {
+    const t = f / 60;
+    // Przesuwamy celownik po skale KOPALNI oraz na chwile ku ODLAMKOWI (w obrebie +/-28 deg luku P-03)
+    const targetX = t < 24 ? mine.cx : shard.cx;
+    const targetY = t < 24
+      ? (mine.cy + Math.sin(t * 1.15) * 420)
+      : (shard.cy + Math.sin(t * 0.9) * 260);
+    feedOrbitalInput(0, 'WORLD', targetX, targetY, false);
+    updateArena4(1 / 60, [op]);
+
+    const bm = orbitalBeams.find((b) => b.active);
+    if (bm && bm.hitRock && bm.hitPlanetoidId) {
+      if (bm.hitPlanetoidId === 'KOPALNIA') sawMineHit = true;
+      const nLen = Math.hypot(bm.hitNx, bm.hitNy);
+      const bLen = Math.hypot(bm.x2 - bm.x1, bm.y2 - bm.y1);
+      const ux = (bm.x2 - bm.x1) / Math.max(1, bLen);
+      const uy = (bm.y2 - bm.y1) / Math.max(1, bLen);
+      const dot = bm.hitNx * ux + bm.hitNy * uy;
+      assert.ok(Math.abs(nLen - 1.0) < 1e-3, `hitNx/hitNy must be normalized (len=${nLen})`);
+      assert.ok(dot <= 1e-3, `hitNx/hitNy must point outward toward incoming beam (dot=${dot})`);
+      assert.ok(bm.hitPlanetoidId === 'KOPALNIA' || bm.hitPlanetoidId === 'ODLAMEK', `Unexpected hitPlanetoidId: ${bm.hitPlanetoidId}`);
+      sawNormalVerified = true;
+    }
+
+    let cSc = 0, cCh = 0, cSm = 0, cSp = 0, cRg = 0;
+    for (let i = 0; i < orbitalPlasmaScorches.length; i++) if (orbitalPlasmaScorches[i].active) cSc++;
+    for (let i = 0; i < orbitalPlasmaChunks.length; i++) if (orbitalPlasmaChunks[i].active) cCh++;
+    for (let i = 0; i < orbitalPlasmaSmoke.length; i++) if (orbitalPlasmaSmoke[i].active) cSm++;
+    for (let i = 0; i < orbitalPlasmaSparks.length; i++) if (orbitalPlasmaSparks[i].active) cSp++;
+    for (let i = 0; i < orbitalPlasmaRings.length; i++) if (orbitalPlasmaRings[i].active) cRg++;
+    if (cSc > maxScorches) maxScorches = cSc;
+    if (cCh > maxChunks) maxChunks = cCh;
+    if (cSm > maxSmoke) maxSmoke = cSm;
+    if (cSp > maxSparks) maxSparks = cSp;
+    if (cRg > maxRings) maxRings = cRg;
+
+    // Audyt spyCtx w srodku rycia skaly (t = 6.0 s) na zoom = 0.115 i 0.75 (szramy z clip + pyl + odlamki + lanca)
+    if (!auditedMidSweep && f === 360) {
+      auditedMidSweep = true;
+      assert.ok(cSc >= 5, `Sweeping rock must lay multiple local scorches (got ${cSc})`);
+      assert.ok(cCh >= 3, `Carving rock must emit flying angular debris chunks (got ${cCh})`);
+      assert.ok(cSm >= 3, `Carving rock must emit dark dust plumes (got ${cSm})`);
+      assert.ok(cSp >= 5, `Carving rock must emit high-speed spark streaks (got ${cSp})`);
+
+      // Sprawdzamy poprawnosc geometrii odlamkow i lokalnych szram
+      const sampleChunk = orbitalPlasmaChunks.find((c) => c.active);
+      assert.ok(sampleChunk.verts === 4 || sampleChunk.verts === 5);
+      assert.ok(sampleChunk.size >= 10 && sampleChunk.size <= 28.5, `Chunk size must be 10..28px (got ${sampleChunk.size})`);
+      const sampleScorch = orbitalPlasmaScorches.find((s) => s.active);
+      assert.ok(sampleScorch.planetoidId === 'KOPALNIA' || sampleScorch.planetoidId === 'ODLAMEK');
+      assert.ok(Number.isFinite(sampleScorch.localX) && Number.isFinite(sampleScorch.localY) && Number.isFinite(sampleScorch.localAngle));
+
+      for (const zoom of [0.115, 0.75]) {
+        const spy = makeSpyCtx(844, 390);
+        drawArena4Background(spy.ctx, { x: 400, y: 200, zoom, viewWidth: 844 / zoom, viewHeight: 390 / zoom });
+        drawArena4Foreground(spy.ctx, { x: 400, y: 200, zoom, viewWidth: 844 / zoom, viewHeight: 390 / zoom });
+        const st = spy.stats();
+        assert.equal(st.nanCount, 0, `mid-sweep zoom=${zoom}: 0 NaN required`);
+        assert.equal(st.maxShadowBlur, 0, `mid-sweep zoom=${zoom}: 0 shadowBlur required`);
+        assert.equal(st.gradientCalls, 0, `mid-sweep zoom=${zoom}: 0 gradients required`);
+        assert.equal(st.filterUsed, false, `mid-sweep zoom=${zoom}: 0 ctx.filter required`);
+        assert.ok(st.clipCalls >= 1, `mid-sweep zoom=${zoom}: local planetoid scorches MUST use ctx.clip()`);
+        assert.ok(st.fillColors.has('#0f172a') && st.fillColors.has('#f97316'),
+          `mid-sweep zoom=${zoom}: scorches must draw dark soot (#0f172a) and molten glow (#f97316)`);
+        assert.ok(st.fillColors.has('#334155') || st.fillColors.has('#475569'),
+          `mid-sweep zoom=${zoom}: flying rock chunks must render slate basalt bodies`);
+      }
+
+      // Bezposredni audyt funkcji drawPlasmaScorchesForPlanetoid oraz drawPlasmaDustAndDebris
+      const scSpy = makeSpyCtx(844, 390);
+      drawPlasmaScorchesForPlanetoid(scSpy.ctx, mine, 6.0);
+      assert.ok(scSpy.stats().clipCalls === 1 && scSpy.stats().fillCalls >= 4 && scSpy.stats().nanCount === 0);
+      const debSpy = makeSpyCtx(844, 390);
+      drawPlasmaDustAndDebris(debSpy.ctx);
+      assert.ok(debSpy.stats().fillCalls >= 4 && debSpy.stats().strokeCalls >= 2 && debSpy.stats().nanCount === 0);
+    }
+
+    if (bastion.plasmaPhase !== 'FIRING') break;
+  }
+
+  assert.equal(sawMineHit, true, 'Sweeping P-02 KOPALNIA must populate hitPlanetoidId = KOPALNIA');
+  assert.equal(sawNormalVerified, true, 'Beam rock hit must compute valid outward normal (hitNx, hitNy)');
+  assert.equal(auditedMidSweep, true, 'Mid-sweep spyCtx audit must execute');
+
+  // Twarda stabilnosc wszystkich 5 pul przez pelne 30 s ciecia skaly
+  assert.equal(orbitalPlasmaScorches.length, MAX_PLASMA_SCORCHES);
+  assert.equal(orbitalPlasmaChunks.length, MAX_PLASMA_CHUNKS);
+  assert.equal(orbitalPlasmaSmoke.length, MAX_PLASMA_SMOKE);
+  assert.equal(orbitalPlasmaSparks.length, MAX_PLASMA_SPARKS);
+  assert.equal(orbitalPlasmaRings.length, MAX_PLASMA_RINGS);
+  assert.ok(maxScorches >= 10 && maxScorches <= MAX_PLASMA_SCORCHES, `Scorches bounded (peak=${maxScorches}/${MAX_PLASMA_SCORCHES})`);
+  assert.ok(maxChunks >= 5 && maxChunks <= MAX_PLASMA_CHUNKS, `Chunks bounded (peak=${maxChunks}/${MAX_PLASMA_CHUNKS})`);
+  assert.ok(maxSmoke >= 5 && maxSmoke <= MAX_PLASMA_SMOKE, `Smoke bounded (peak=${maxSmoke}/${MAX_PLASMA_SMOKE})`);
+  assert.ok(maxSparks >= 10 && maxSparks <= MAX_PLASMA_SPARKS, `Sparks bounded (peak=${maxSparks}/${MAX_PLASMA_SPARKS})`);
+  assert.ok(maxRings >= 2 && maxRings <= MAX_PLASMA_RINGS, `Rings bounded (peak=${maxRings}/${MAX_PLASMA_RINGS})`);
+
+  // resetPlasmaFx() zeruje WSZYSTKIE 5 pul do 0
+  resetPlasmaFx();
+  assert.equal(orbitalPlasmaScorches.filter((x) => x.active).length, 0, 'resetPlasmaFx must zero scorches pool');
+  assert.equal(orbitalPlasmaChunks.filter((x) => x.active).length, 0, 'resetPlasmaFx must zero chunks pool');
+  assert.equal(orbitalPlasmaSmoke.filter((x) => x.active).length, 0, 'resetPlasmaFx must zero smoke pool');
+  assert.equal(orbitalPlasmaSparks.filter((x) => x.active).length, 0, 'resetPlasmaFx must zero sparks pool');
+  assert.equal(orbitalPlasmaRings.filter((x) => x.active).length, 0, 'resetPlasmaFx must zero rings pool');
+
+  console.log(`  [STATS] 30s rock carving peaks: scorches=${maxScorches}/${MAX_PLASMA_SCORCHES}, chunks=${maxChunks}/${MAX_PLASMA_CHUNKS}, smoke=${maxSmoke}/${MAX_PLASMA_SMOKE}, sparks=${maxSparks}/${MAX_PLASMA_SPARKS}, rings=${maxRings}/${MAX_PLASMA_RINGS}`);
+  registerOrbitalEngineHooks(null);
+});
+
+console.log(`\nALL P-03 PLASMA & ACTIVE TERMINAL TESTS PASSED (${passed}/6).`);

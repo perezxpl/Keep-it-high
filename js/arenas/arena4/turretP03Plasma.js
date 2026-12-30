@@ -16,9 +16,13 @@ import {
   spawnPlasmaMuzzleVentSpark,
   spawnPlasmaIgnitionBurst,
   spawnPlasmaRing,
+  spawnPlasmaScorch,
+  spawnPlasmaRockDebris,
+  spawnPlasmaDustPlume,
   updatePlasmaFx,
   resetPlasmaFx
 } from './plasmaFx.js';
+import { planetoidStates, getPlanetoidStateById } from './planetoidPhysics.js';
 
 export const MAX_ORBITAL_BEAMS = 8;
 export const P03_CHARGE_DURATION = 5.0;
@@ -48,18 +52,105 @@ for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     hitRock: false,
     nx: 0,
     ny: -1,
-    planetoidId: null
+    hitNx: 0,
+    hitNy: -1,
+    planetoidId: null,
+    hitPlanetoidId: null
   };
 }
 
 let _beamCursor = 0;
 let _activeContinuousBeam = null;
+let _beamFxStepCount = 0;
+let _scorchTimer = 0;
+let _lastScorchPlanetoidId = null;
+let _lastScorchLocalX = 0;
+let _lastScorchLocalY = 0;
+let _hasLastScorch = false;
+
+const _muzzleTipScratch = { mx: 0, my: 0, cosA: 1, sinA: 0 };
+const _hitNormalScratch = { nx: 0, ny: -1, hitPlanetoidId: null };
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
-export function allocOrbitalBeam(x1, y1, x2, y2, color, maxLife = P03_BEAM_DURATION, continuous = false, hitRock = false, nx = 0, ny = -1, planetoidId = 'BASTION') {
+function resetScorchTrackState() {
+  _beamFxStepCount = 0;
+  _scorchTimer = 0;
+  _lastScorchPlanetoidId = null;
+  _lastScorchLocalX = 0;
+  _lastScorchLocalY = 0;
+  _hasLastScorch = false;
+}
+
+function resolveHitNormalAndPlanetoid(wallHit, cosA, sinA) {
+  if (!wallHit) {
+    _hitNormalScratch.nx = -cosA;
+    _hitNormalScratch.ny = -sinA;
+    _hitNormalScratch.hitPlanetoidId = null;
+    return _hitNormalScratch;
+  }
+  let nx = (typeof wallHit.nx === 'number' && Number.isFinite(wallHit.nx)) ? wallHit.nx : -cosA;
+  let ny = (typeof wallHit.ny === 'number' && Number.isFinite(wallHit.ny)) ? wallHit.ny : -sinA;
+  const nLen = Math.hypot(nx, ny);
+  if (nLen > 1e-5) {
+    nx /= nLen;
+    ny /= nLen;
+  } else {
+    nx = -cosA;
+    ny = -sinA;
+  }
+  // Normalna MUSI wskazywac na zewnatrz skaly (w strone nadlatujacego promienia)
+  if (nx * cosA + ny * sinA > 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  _hitNormalScratch.nx = nx;
+  _hitNormalScratch.ny = ny;
+  _hitNormalScratch.hitPlanetoidId = (wallHit.plat && wallHit.plat.planetoidId) ? wallHit.plat.planetoidId : null;
+  return _hitNormalScratch;
+}
+
+function recordBeamSurfaceScorch(hitPlanetoidId, fx2, fy2, nx, ny, force = false) {
+  if (!hitPlanetoidId) {
+    _hasLastScorch = false;
+    _lastScorchPlanetoidId = null;
+    return;
+  }
+  const hitPs = getPlanetoidStateById(hitPlanetoidId);
+  if (!hitPs) return;
+
+  const relX = fx2 - hitPs.cx;
+  const relY = fy2 - hitPs.cy;
+  const localX = relX * hitPs.cos + relY * hitPs.sin;
+  const localY = -relX * hitPs.sin + relY * hitPs.cos;
+
+  let shouldPlace = force || !_hasLastScorch || _lastScorchPlanetoidId !== hitPlanetoidId || _scorchTimer >= 0.08;
+  if (!shouldPlace) {
+    const dlx = localX - _lastScorchLocalX;
+    const dly = localY - _lastScorchLocalY;
+    if (dlx * dlx + dly * dly >= 26 * 26) shouldPlace = true;
+  }
+  if (!shouldPlace) return;
+
+  const localNx = nx * hitPs.cos + ny * hitPs.sin;
+  const localNy = -nx * hitPs.sin + ny * hitPs.cos;
+  // Styczna w lokalnym ukladzie planetoidy: (-localNy, localNx)
+  const localAngle = Math.atan2(localNx, -localNy);
+  spawnPlasmaScorch(hitPlanetoidId, localX, localY, localAngle, localNx, localNy, fx2, fy2, nx, ny, force ? 46 : 40, 5.5);
+
+  _lastScorchPlanetoidId = hitPlanetoidId;
+  _lastScorchLocalX = localX;
+  _lastScorchLocalY = localY;
+  _hasLastScorch = true;
+  _scorchTimer = 0;
+}
+
+export function allocOrbitalBeam(
+  x1, y1, x2, y2, color, maxLife = P03_BEAM_DURATION, continuous = false,
+  hitRock = false, nx = 0, ny = -1, planetoidId = 'BASTION', hitPlanetoidId = null
+) {
   let slot = null;
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     const idx = (_beamCursor + i) % MAX_ORBITAL_BEAMS;
@@ -86,7 +177,10 @@ export function allocOrbitalBeam(x1, y1, x2, y2, color, maxLife = P03_BEAM_DURAT
   slot.hitRock = !!hitRock;
   slot.nx = nx;
   slot.ny = ny;
+  slot.hitNx = nx;
+  slot.hitNy = ny;
   slot.planetoidId = planetoidId;
+  slot.hitPlanetoidId = hitPlanetoidId;
   return slot;
 }
 
@@ -203,12 +297,11 @@ function getP03MuzzleTip(ps, recoilOverride) {
     : (tDef.barrelLen || 285);
   const rec = (typeof recoilOverride === 'number') ? recoilOverride : (ps.railRecoil || 0);
   const mLen = Math.max(80, mLenBase - rec);
-  return {
-    mx: ps.turretX + cosA * mLen,
-    my: ps.turretY + sinA * mLen,
-    cosA,
-    sinA
-  };
+  _muzzleTipScratch.mx = ps.turretX + cosA * mLen;
+  _muzzleTipScratch.my = ps.turretY + sinA * mLen;
+  _muzzleTipScratch.cosA = cosA;
+  _muzzleTipScratch.sinA = sinA;
+  return _muzzleTipScratch;
 }
 
 export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNetwork, deps) {
@@ -235,6 +328,7 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
   ps.muzzleFlashMax = 0.24;
   ps.terminalPulseTimer = 0.30;
   ps.chargeRatio = 1;
+  resetScorchTrackState();
 
   const effMuzzle = Math.max(80, muzzleLen - kick * 0.65);
   const mx = ps.turretX + cosA * effMuzzle;
@@ -258,8 +352,10 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
   const wallHit = deps.raycastPolygons(mx, my, endX, endY, ps.id);
   const fx2 = wallHit ? wallHit.x : endX;
   const fy2 = wallHit ? wallHit.y : endY;
-  const nx = wallHit ? wallHit.nx : -cosA;
-  const ny = wallHit ? wallHit.ny : -sinA;
+  const hitInfo = resolveHitNormalAndPlanetoid(wallHit, cosA, sinA);
+  const nx = hitInfo.nx;
+  const ny = hitInfo.ny;
+  const hitPlanetoidId = hitInfo.hitPlanetoidId;
 
   if (wallHit && wallHit.plat) {
     deps.applyBulletImpulseToAsteroid(wallHit.plat, fx2, fy2, cosA, sinA, 'ORBITAL_RAILGUN', tDef.damage || 65);
@@ -279,7 +375,8 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
     !!wallHit,
     nx,
     ny,
-    ps.id
+    ps.id,
+    hitPlanetoidId
   );
 
   // Silny impuls startowy w momencie odpalenia (t = 5.00 s)
@@ -288,6 +385,9 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
   applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, !!wallHit, initDmg, initImpDmg, 11.5, combatants, deps);
 
   spawnPlasmaIgnitionBurst(mx, my, cosA, sinA, fx2, fy2, !!wallHit, nx, ny);
+  if (wallHit && hitPlanetoidId) {
+    recordBeamSurfaceScorch(hitPlanetoidId, fx2, fy2, nx, ny, true);
+  }
 
   if (hooks) {
     if (typeof hooks.screenShake === 'function') hooks.screenShake(11.0);
@@ -313,6 +413,7 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
 
   ps.plasmaBeamTimer -= safeDt;
   ps.plasmaBeamElapsed += safeDt;
+  _scorchTimer += safeDt;
   ctrl.plasmaBeamTimer = Math.max(0, ps.plasmaBeamTimer);
 
   // Utrzymaj czas sesji dopoki promien pali sie pelne 30 s
@@ -337,11 +438,15 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
   const wallHit = deps.raycastPolygons(tip.mx, tip.my, endX, endY, ps.id);
   const fx2 = wallHit ? wallHit.x : endX;
   const fy2 = wallHit ? wallHit.y : endY;
-  const nx = wallHit ? wallHit.nx : -tip.cosA;
-  const ny = wallHit ? wallHit.ny : -tip.sinA;
+  const hitInfo = resolveHitNormalAndPlanetoid(wallHit, tip.cosA, tip.sinA);
+  const nx = hitInfo.nx;
+  const ny = hitInfo.ny;
+  const hitPlanetoidId = hitInfo.hitPlanetoidId;
 
   if (!_activeContinuousBeam || !_activeContinuousBeam.active) {
-    _activeContinuousBeam = allocOrbitalBeam(tip.mx, tip.my, fx2, fy2, '#38bdf8', beamDur, true, !!wallHit, nx, ny, ps.id);
+    _activeContinuousBeam = allocOrbitalBeam(
+      tip.mx, tip.my, fx2, fy2, '#38bdf8', beamDur, true, !!wallHit, nx, ny, ps.id, hitPlanetoidId
+    );
   }
   _activeContinuousBeam.x1 = tip.mx;
   _activeContinuousBeam.y1 = tip.my;
@@ -350,6 +455,9 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
   _activeContinuousBeam.hitRock = !!wallHit;
   _activeContinuousBeam.nx = nx;
   _activeContinuousBeam.ny = ny;
+  _activeContinuousBeam.hitNx = nx;
+  _activeContinuousBeam.hitNy = ny;
+  _activeContinuousBeam.hitPlanetoidId = hitPlanetoidId;
   _activeContinuousBeam.life = Math.max(0.01, ps.plasmaBeamTimer);
   _activeContinuousBeam.maxLife = beamDur;
   _activeContinuousBeam.elapsed = ps.plasmaBeamElapsed;
@@ -363,24 +471,37 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
   const pushStep = 28 * safeDt;
   applyPlasmaBeamDamageTick(ps, tip.mx, tip.my, fx2, fy2, tip.cosA, tip.sinA, !!wallHit, beamDmg, impDmg, pushStep, combatants, deps);
 
+  // Odkladanie wypalonych, stygnacych szram w lokalnych wspolrzednych trafionej planetoidy
+  if (wallHit && hitPlanetoidId) {
+    recordBeamSurfaceScorch(hitPlanetoidId, fx2, fy2, nx, ny, false);
+  } else {
+    _hasLastScorch = false;
+    _lastScorchPlanetoidId = null;
+  }
+
   // Kontrolowane emitery pulowane (bez przepelnienia pul przez 30 s)
   ps.plasmaFxAccum += safeDt;
   if (ps.plasmaFxAccum >= 0.036) {
     ps.plasmaFxAccum -= 0.036;
+    _beamFxStepCount++;
     spawnPlasmaMuzzleVentSpark(tip.mx, tip.my, tip.cosA, tip.sinA);
     if (wallHit) {
-      spawnPlasmaImpactParticles(fx2, fy2, nx, ny, 2);
+      spawnPlasmaImpactParticles(fx2, fy2, nx, ny, 3);
+      if ((_beamFxStepCount & 1) === 0) {
+        spawnPlasmaRockDebris(fx2, fy2, nx, ny, 1);
+        spawnPlasmaDustPlume(fx2, fy2, nx, ny, 1, 1.0);
+      }
     }
   }
 
-  // Cykliczne pierscienie EMP na skale i nadcisnienia u wylotu (co ~0.24 s)
+  // Cykliczne pierscienie nadcisnienia u wylotu i splaszczone fale uderzeniowe wzdloz normalnej skaly (co ~0.24 s)
   const prevRingTick = Math.floor((ps.plasmaBeamElapsed - safeDt) / 0.24);
   const currRingTick = Math.floor(ps.plasmaBeamElapsed / 0.24);
   if (currRingTick > prevRingTick) {
     const ang = ps.turretWorldAngle;
     spawnPlasmaRing(1, tip.mx, tip.my, ang, 14, 96, 0.30, '#bae6fd');
     if (wallHit) {
-      spawnPlasmaRing(0, fx2, fy2, 0, 20, tDef.impactRadius || P03_IMPACT_RADIUS, 0.38, '#38bdf8');
+      spawnPlasmaRing(0, fx2, fy2, Math.atan2(ny, nx), 20, tDef.impactRadius || P03_IMPACT_RADIUS, 0.38, '#38bdf8');
     }
   }
 
@@ -409,6 +530,7 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
       _activeContinuousBeam.active = false;
       _activeContinuousBeam = null;
     }
+    resetScorchTrackState();
     ps.plasmaPhase = 'COOLDOWN';
     ps.plasmaBeamTimer = 0;
     ps.plasmaCooldownTimer = coolDur;
@@ -543,6 +665,7 @@ export function abortP03Plasma(ps, ctrl) {
     _activeContinuousBeam.active = false;
     _activeContinuousBeam = null;
   }
+  resetScorchTrackState();
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     if (orbitalBeams[i].active && (!ps || orbitalBeams[i].planetoidId === ps.id)) {
       orbitalBeams[i].active = false;
@@ -587,7 +710,7 @@ export function updateP03Beams(safeDt) {
 }
 
 export function tickP03Ambient(safeDt, ps) {
-  updatePlasmaFx(safeDt, safeDt * 60);
+  updatePlasmaFx(safeDt, safeDt * 60, planetoidStates);
   if (!ps) return;
   if (ps.plasmaPhase === 'COOLDOWN') {
     const coolDur = (ps.def && ps.def.turret && ps.def.turret.cooldownDuration) || P03_COOLDOWN_DURATION;
@@ -604,9 +727,11 @@ export function resetP03Turret(deps) {
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     orbitalBeams[i].active = false;
     orbitalBeams[i].continuous = false;
+    orbitalBeams[i].hitPlanetoidId = null;
   }
   _beamCursor = 0;
   _activeContinuousBeam = null;
+  resetScorchTrackState();
   resetPlasmaFx();
   if (deps && deps.controlState) {
     deps.controlState.railCharging = false;
