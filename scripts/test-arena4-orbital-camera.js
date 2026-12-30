@@ -17,7 +17,7 @@ globalThis.window = {
   isTouchDevice: false
 };
 
-const { ARENA_4_PLANETOID_DEFS, ARENA_4_WORLD_W, ARENA_4_WORLD_H } = await import('../js/arenas/arena4/layout.js');
+const { ARENA_4_PLANETOID_DEFS, ARENA_4_PLATFORMS, ARENA_4_WORLD_W, ARENA_4_WORLD_H } = await import('../js/arenas/arena4/layout.js');
 const { resetArena4, updateArena4 } = await import('../js/arenas/arena4/state.js');
 const { getPlanetoidStateById, planetoidStates } = await import('../js/arenas/arena4/planetoidPhysics.js');
 const {
@@ -68,6 +68,7 @@ function makeSpyCtx(w, h) {
   let fillCalls = 0;
   let arcCalls = 0;
   let fullBackdropFill = false;
+  let verticalBorderCalls = 0;
   let _sb = 0;
   let _flt = 'none';
   const chk = (a) => {
@@ -91,6 +92,7 @@ function makeSpyCtx(w, h) {
     fillRect(x, y, rw, rh) {
       chk([x, y, rw, rh]);
       if (x <= 0 && y <= 0 && rw >= w && rh >= h) fullBackdropFill = true;
+      if (rw === 60 && rh >= ARENA_4_WORLD_H - 1) verticalBorderCalls++;
     },
     strokeRect(...a) { chk(a); },
     drawImage(_i, ...a) { chk(a); }, fillText(_t, ...a) { chk(a); },
@@ -99,7 +101,7 @@ function makeSpyCtx(w, h) {
   };
   return {
     ctx,
-    stats: () => ({ nanCount, maxShadowBlur, gradientCalls, filterUsed, setLineDashCalls, strokeCalls, fillCalls, arcCalls, fullBackdropFill })
+    stats: () => ({ nanCount, maxShadowBlur, gradientCalls, filterUsed, setLineDashCalls, strokeCalls, fillCalls, arcCalls, fullBackdropFill, verticalBorderCalls })
   };
 }
 
@@ -110,7 +112,14 @@ const VIEWPORTS = [
   { w: 844, h: 390, touch: true }
 ];
 
-test('1. Union bounding box frames all 3 planetoids across 1920x1080, 1280x720, 915x412, 844x390', () => {
+const MIN_TIGHT_ZOOM = {
+  '1920x1080': 0.30,
+  '1280x720': 0.20,
+  '915x412': 0.115,
+  '844x390': 0.105
+};
+
+test('1. Tight real-polygon union bounding box frames all 3 planetoids across 1920x1080, 1280x720, 915x412, 844x390 with NO vertical border bars', () => {
   console.log('ORBITAL_UNION_FIT_BOUNDS:', ORBITAL_UNION_FIT_BOUNDS);
   setCameraArenaId('ARENA_4');
 
@@ -141,33 +150,46 @@ test('1. Union bounding box frames all 3 planetoids across 1920x1080, 1280x720, 
     const viewW = vp.w / camera.zoom;
     const viewH = vp.h / camera.zoom;
     const frame = computeOrbitalPanoramicFrame(vp.w, vp.h);
+    const vpKey = `${vp.w}x${vp.h}`;
 
     console.log(
-      `  ${vp.w}x${vp.h}: zoom=${camera.zoom.toFixed(4)} (target=${frame.zoom.toFixed(4)}, normal=${normalZoom.toFixed(4)}) ` +
+      `  ${vpKey}: zoom=${camera.zoom.toFixed(4)} (target=${frame.zoom.toFixed(4)}, normal=${normalZoom.toFixed(4)}) ` +
       `cam=(${Math.round(camera.x)}, ${Math.round(camera.y)}) view=(${Math.round(viewW)}x${Math.round(viewH)})`
     );
 
-    assert.ok(camera.zoom < normalZoom, `${vp.w}x${vp.h}: orbital zoom must pull back below normal player zoom`);
-    assert.ok(Math.abs(camera.zoom - frame.zoom) < 0.005, `${vp.w}x${vp.h}: camera.zoom must reach panoramic target (got ${camera.zoom}, expected ${frame.zoom})`);
+    assert.ok(camera.zoom < normalZoom, `${vpKey}: orbital zoom must pull back below normal player zoom`);
+    assert.ok(camera.zoom >= MIN_TIGHT_ZOOM[vpKey], `${vpKey}: zoom ${camera.zoom.toFixed(4)} must be >= ${MIN_TIGHT_ZOOM[vpKey]} (tight real-rock framing)`);
+    assert.ok(Math.abs(camera.zoom - frame.zoom) < 0.005, `${vpKey}: camera.zoom must reach panoramic target (got ${camera.zoom}, expected ${frame.zoom})`);
 
+    // Real rock polygon vertices of all 3 planetoids must sit completely inside frame
     for (const def of ARENA_4_PLANETOID_DEFS) {
-      const r = Math.max(def.radius, (def.unifiedSpriteWorldSize || 0) * 0.5);
-      assert.ok(def.cx - r >= camera.x - 1, `${vp.w}x${vp.h}: ${def.code} left edge clipped (${def.cx - r} < ${camera.x})`);
-      assert.ok(def.cx + r <= camera.x + viewW + 1, `${vp.w}x${vp.h}: ${def.code} right edge clipped (${def.cx + r} > ${camera.x + viewW})`);
-      assert.ok(def.cy - r >= camera.y - 1, `${vp.w}x${vp.h}: ${def.code} top edge clipped (${def.cy - r} < ${camera.y})`);
-      assert.ok(def.cy + r <= camera.y + viewH + 1, `${vp.w}x${vp.h}: ${def.code} bottom edge clipped (${def.cy + r} > ${camera.y + viewH})`);
+      let polyMinX = Infinity, polyMaxX = -Infinity, polyMinY = Infinity, polyMaxY = -Infinity;
+      for (const plat of ARENA_4_PLATFORMS) {
+        if (plat.planetoidId !== def.id || !plat.isClosedPolygon || !Array.isArray(plat.polygon)) continue;
+        for (const pt of plat.polygon) {
+          if (pt.x < polyMinX) polyMinX = pt.x;
+          if (pt.x > polyMaxX) polyMaxX = pt.x;
+          if (pt.y < polyMinY) polyMinY = pt.y;
+          if (pt.y > polyMaxY) polyMaxY = pt.y;
+        }
+      }
+      assert.ok(polyMinX >= camera.x - 1, `${vpKey}: ${def.code} rock left edge clipped (${polyMinX} < ${camera.x})`);
+      assert.ok(polyMaxX <= camera.x + viewW + 1, `${vpKey}: ${def.code} rock right edge clipped (${polyMaxX} > ${camera.x + viewW})`);
+      assert.ok(polyMinY >= camera.y - 1, `${vpKey}: ${def.code} rock top edge clipped (${polyMinY} < ${camera.y})`);
+      assert.ok(polyMaxY <= camera.y + viewH + 1, `${vpKey}: ${def.code} rock bottom edge clipped (${polyMaxY} > ${camera.y + viewH})`);
     }
 
-    // Background 100% coverage & clean Canvas2D audit at panoramic zoom
+    // Background 100% coverage, ZERO vertical border bars & clean Canvas2D audit at panoramic zoom
     const spy = makeSpyCtx(vp.w, vp.h);
     drawArena4Background(spy.ctx, camera);
     drawArena4Foreground(spy.ctx, camera);
     const st = spy.stats();
-    assert.equal(st.fullBackdropFill, true, `${vp.w}x${vp.h}: backdrop must fill 100% of viewport`);
-    assert.equal(st.nanCount, 0, `${vp.w}x${vp.h}: NaN in render`);
-    assert.equal(st.maxShadowBlur, 0, `${vp.w}x${vp.h}: shadowBlur > 0`);
-    assert.equal(st.gradientCalls, 0, `${vp.w}x${vp.h}: gradient in draw()`);
-    assert.equal(st.filterUsed, false, `${vp.w}x${vp.h}: ctx.filter used`);
+    assert.equal(st.fullBackdropFill, true, `${vpKey}: backdrop must fill 100% of viewport`);
+    assert.equal(st.verticalBorderCalls, 0, `${vpKey}: vertical 60px world-border bars must NOT be drawn on Arena 4`);
+    assert.equal(st.nanCount, 0, `${vpKey}: NaN in render`);
+    assert.equal(st.maxShadowBlur, 0, `${vpKey}: shadowBlur > 0`);
+    assert.equal(st.gradientCalls, 0, `${vpKey}: gradient in draw()`);
+    assert.equal(st.filterUsed, false, `${vpKey}: ctx.filter used`);
 
     deactivateOrbitalTurret('done');
   }
@@ -205,7 +227,8 @@ test('2. Clean minZoom override bypass & full camera restoration on terminal exi
     const ov = getCameraOverride();
     assert.equal(ov.active, true);
     assert.ok(ov.fitBounds !== null, `${id} must set panoramic fitBounds`);
-    assert.ok(camera.zoom <= normalMinZoom + 0.01, `${id} panoramic zoom should bypass elevated zoom limits`);
+    assert.ok(camera.minZoom <= 0.08 + 1e-6, `${id} orbital mode must lower minZoom floor (got ${camera.minZoom})`);
+    assert.ok(camera.zoom < 0.30, `${id} panoramic zoom must pull well below player zoom (got ${camera.zoom})`);
 
     deactivateOrbitalTurret('manual');
     const ovAfter = getCameraOverride();

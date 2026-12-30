@@ -59,46 +59,41 @@ const P01_IGNORE_OWN_DIST = 180;
 const P01_SHAKE_FIRE = 4.2;
 const P01_SHAKE_BLAST = 6.5;
 
+const ORBITAL_BARREL_X_PAD = 75;
+
 export const ORBITAL_UNION_FIT_BOUNDS = (() => {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (let i = 0; i < ARENA_4_PLANETOID_DEFS.length; i++) {
-    const def = ARENA_4_PLANETOID_DEFS[i];
-    if (!def) continue;
-    const baseRad = Math.max(def.radius || 0, (def.unifiedSpriteWorldSize || 0) * 0.5);
-    let leftExt = baseRad;
-    let rightExt = baseRad;
-    let topExt = baseRad;
-    let botExt = baseRad;
-    const tDef = def.turret;
-    if (tDef) {
-      const mLen = (tDef.muzzleOffset && typeof tDef.muzzleOffset.x === 'number')
-        ? tDef.muzzleOffset.x
-        : (tDef.barrelLen || 0);
-      const baseA = tDef.baseAngle || 0;
-      const tipX = (tDef.localX || 0) + Math.cos(baseA) * mLen;
-      const tipY = (tDef.localY || 0) + Math.sin(baseA) * mLen;
-      if (-tipX > leftExt) leftExt = -tipX;
-      if (tipX > rightExt) rightExt = tipX;
-      if (-tipY > topExt) topExt = -tipY;
-      if (tipY > botExt) botExt = tipY;
+  for (let i = 0; i < ARENA_4_PLATFORMS.length; i++) {
+    const plat = ARENA_4_PLATFORMS[i];
+    if (!plat || !plat.planetoidId || !plat.isClosedPolygon || !Array.isArray(plat.polygon)) continue;
+    let pDef = null;
+    for (let d = 0; d < ARENA_4_PLANETOID_DEFS.length; d++) {
+      if (ARENA_4_PLANETOID_DEFS[d].id === plat.planetoidId) { pDef = ARENA_4_PLANETOID_DEFS[d]; break; }
     }
-    if (def.cx - leftExt < minX) minX = def.cx - leftExt;
-    if (def.cx + rightExt > maxX) maxX = def.cx + rightExt;
-    if (def.cy - topExt < minY) minY = def.cy - topExt;
-    if (def.cy + botExt > maxY) maxY = def.cy + botExt;
+    if (!pDef) continue;
+    const poly = plat.polygon;
+    for (let v = 0; v < poly.length; v++) {
+      const pt = poly[v];
+      const wx = pDef.cx + (typeof pt.localX === 'number' ? pt.localX : (pt.x - pDef.cx));
+      const wy = pDef.cy + (typeof pt.localY === 'number' ? pt.localY : (pt.y - pDef.cy));
+      if (wx < minX) minX = wx;
+      if (wx > maxX) maxX = wx;
+      if (wy < minY) minY = wy;
+      if (wy > maxY) maxY = wy;
+    }
   }
   return Object.freeze({
-    minX,
-    maxX,
+    minX: minX - ORBITAL_BARREL_X_PAD,
+    maxX: maxX + ORBITAL_BARREL_X_PAD,
     minY,
     maxY,
-    padXRatio: 0.06,
-    padYRatio: 0.08,
-    hudTopPx: 14,
-    hudBottomPx: 14,
+    padXRatio: 0.03,
+    padYRatio: 0.02,
+    hudTopPx: 4,
+    hudBottomPx: 4,
     minZoomFloor: ORBITAL_PANORAMA_MIN_ZOOM
   });
 })();

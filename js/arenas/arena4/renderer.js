@@ -121,18 +121,8 @@ export function drawArena4Background(ctx, camera) {
   ctx.lineTo(ARENA_4_WORLD_W - 60, ARENA_4_ABYSS_DEATH_Y);
   ctx.stroke();
 
-  // Graniczne bariery pola silowego (lewa / prawa)
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  ctx.fillRect(0, 0, 60, ARENA_4_WORLD_H);
-  ctx.fillRect(ARENA_4_WORLD_W - 60, 0, 60, ARENA_4_WORLD_H);
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(60, 0);
-  ctx.lineTo(60, ARENA_4_WORLD_H);
-  ctx.moveTo(ARENA_4_WORLD_W - 60, 0);
-  ctx.lineTo(ARENA_4_WORLD_W - 60, ARENA_4_WORLD_H);
-  ctx.stroke();
+  // Otwarty kosmos bez pionowych ciemnych linii granicy swiata (x=0 / x=7600)
+  // Kolizyjne bariery a4_wall_left / a4_wall_right pozostaja aktywne w fizyce.
 
   // Ogony 3 planetoid (odrywajace sie z prawej-gornej krawedzi ku +0.96, -0.28) + pyl z obrotu
   drawPlanetoidFlightWakes(ctx);
