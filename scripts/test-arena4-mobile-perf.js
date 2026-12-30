@@ -664,7 +664,7 @@ test('7. Mocked LoAF PerformanceObserver (phases + top 2 scripts + cap 10) and p
     assert.ok(report.includes('Wykryte GC: 1 (zwolniono 4.0 MB)'), 'Report must include GC count and freed MB');
     assert.ok(report.includes('[GC? -4.0MB]'), 'Spike line must include [GC? -4.0MB] tag when GC drop coincides with spike');
     assert.ok(report.includes('LONG ANIMATION FRAMES (LoAF — TOP 10 NAJCIĘŻSZYCH):'), 'Report must include LoAF section header');
-    assert.ok(report.includes('work=60ms, renderGap=35ms, styleLayout=25ms, blocking=70ms'), 'LoAF entry must print phase breakdown');
+    assert.ok(report.includes('work=60ms, rAF=35ms, styleLayout=25ms, blocking=70ms'), 'LoAF entry must print phase breakdown with rAF label');
     assert.ok(report.includes('renderer.js:drawPlanetoid (42.5ms, forcedLayout=8.2ms)'), 'LoAF entry must print top script details');
     assert.ok(report.includes('renderer.js:drawPlayer (19.3ms, forcedLayout=1.5ms)'), 'LoAF entry must print second script details');
 
@@ -719,6 +719,112 @@ test('8. Graceful fallback without PerformanceObserver/performance.memory and cl
   } finally {
     if (origObserver !== undefined) globalThis.PerformanceObserver = origObserver;
     if (origMemoryDesc) Object.defineProperty(globalThis.performance, 'memory', origMemoryDesc);
+  }
+});
+
+test('9. Frame N-1 true self-stall attribution, PrevFrame fallback, and frozen performance.memory detection', () => {
+  const origPerfNow = globalThis.performance.now;
+  const origMemoryDesc = Object.getOwnPropertyDescriptor(globalThis.performance, 'memory');
+  let fakeNow = 10000;
+  const frozenBytes = Math.round(124.9 * 1048576);
+
+  globalThis.performance.now = () => fakeNow;
+  Object.defineProperty(globalThis.performance, 'memory', {
+    configurable: true,
+    get: () => ({ usedJSHeapSize: frozenBytes })
+  });
+  Object.assign(globalThis.window, {
+    activeArenaId: 'ARENA_4',
+    GAME_STATE: { current: 'PLAYING' },
+    camera: { x: -448, y: 245, zoom: 0.122 },
+    player: { x: 1400, y: 900, hp: 100 },
+    syncDevPerfButtonUI: _noop,
+    getArena4PerfTelemetry,
+    getActiveBots: () => []
+  });
+
+  try {
+    setPerfMonitorEnabled(true);
+    resetPerfMonitor();
+    perfState.lastGameState = 'PLAYING';
+    perfState.roundStartTime = 5000;
+
+    // 105 lekkich klatek po 16ms ze zamrożonym usedJSHeapSize (124.9 MB)
+    beginFrame(fakeNow);
+    endFrame(2.0);
+    for (let i = 0; i < 105; i++) {
+      fakeNow += 16;
+      beginFrame(fakeNow);
+      beginSection('update');
+      fakeNow += 1.5;
+      endSection('update');
+      beginSection('bg');
+      fakeNow += 0.5;
+      endSection('bg');
+      endFrame(2.0);
+    }
+
+    // Klatka N-1: normalna delta (16ms), ale sama w sobie trwa 115ms (update=110ms, bg=5ms)
+    fakeNow += 16;
+    beginFrame(fakeNow);
+    beginSection('update');
+    fakeNow += 110;
+    endSection('update');
+    beginSection('bg');
+    fakeNow += 5;
+    endSection('bg');
+    endFrame(115);
+
+    // Klatka N: duża delta (115ms), ale sama jest lekka (2.5ms)
+    fakeNow += 115;
+    beginFrame(fakeNow);
+    beginSection('update');
+    fakeNow += 2.0;
+    endSection('update');
+    beginSection('bg');
+    fakeNow += 0.5;
+    endSection('bg');
+    endFrame(2.5);
+
+    assert.equal(perfState.spikes.length, 1, 'Self-stall N-1 and subsequent delta N must merge into 1 spike entry');
+    const sp = perfState.spikes[0];
+    assert.equal(sp.selfStall, true, 'Merged spike must preserve N-1 selfStall entry');
+    assert.ok(sp.timings.updateMs >= 109, `Expected true N-1 updateMs ~110ms, got ${sp.timings.updateMs}`);
+    assert.ok(sp.execTotalMs >= 114, `Expected true N-1 execTotalMs ~115ms, got ${sp.execTotalMs}`);
+    assert.ok(sp.loopTotalMs >= 114, `Expected true N-1 loopTotalMs ~115ms, got ${sp.loopTotalMs}`);
+
+    // Oddzielne zdarzenie (>600ms później): lekka klatka N-1 (3.0ms), duża delta przed klatką N (88ms)
+    fakeNow += 16;
+    beginFrame(fakeNow);
+    beginSection('update');
+    fakeNow += 2.2;
+    endSection('update');
+    beginSection('bg');
+    fakeNow += 0.8;
+    endSection('bg');
+    endFrame(3.0);
+
+    fakeNow += 800;
+    beginFrame(fakeNow);
+    beginSection('update');
+    fakeNow += 1.5;
+    endSection('update');
+    endFrame(1.8);
+
+    const report = generatePerfReportText();
+    assert.ok(report.includes('LoopTotal: 115ms'), 'Report must display LoopTotal for N-1 self-stall');
+    assert.ok(report.includes('PrevFrame: total=3.0ms, js=3.0ms'), 'Light delta spike must include PrevFrame summary');
+    assert.ok(
+      report.includes('Pamięć JS (Chrome): 124.9 MB (wartość zamrożona przez przeglądarkę — brak precyzyjnej telemetrii GC)'),
+      'Frozen performance.memory must be reported honestly instead of ~0.00 MB/s'
+    );
+    assert.ok(!report.includes('Alokacje ~0.00 MB/s'), 'Frozen memory must not print misleading ~0.00 MB/s');
+
+    setPerfMonitorEnabled(false);
+  } finally {
+    globalThis.performance.now = origPerfNow;
+    if (origMemoryDesc) Object.defineProperty(globalThis.performance, 'memory', origMemoryDesc);
+    else delete globalThis.performance.memory;
   }
 });
 

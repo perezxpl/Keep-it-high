@@ -279,6 +279,11 @@ function computeGeometrySignature(navCtx) {
       const p = plats[i];
       if (!p || p.isDynamicDebris || p.excludeFromNavGraph) continue;
       const aliveBit = (p.solid === false || p.intact === false || p.blocksMovement === false || (typeof p.hp === 'number' && p.hp <= 0)) ? 0 : 1;
+      if (p.planetoidId) {
+        // Rotating ARENA_4 planetoids share static angle===0 NavGraph parity; skip float bounds jitter
+        h = hashMix(h, aliveBit);
+        continue;
+      }
       h = hashMix(h, (p.x || 0) | 0);
       h = hashMix(h, (p.y || 0) | 0);
       h = hashMix(h, ((p.w ?? p.width ?? 0) | 0));

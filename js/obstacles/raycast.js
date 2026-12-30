@@ -162,22 +162,24 @@ export function checkRayObstacleCollision(x1, y1, x2, y2, groundY, extraObstacle
   return _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles, bulletObj, false);
 }
 
+const _rayPolyHitResult = { hit: true, t: 0, x: 0, y: 0, nx: 0, ny: -1, source: 'rock_polygon' };
+
 function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bulletObj = null, pureSight = false) {
   let closestHit = null;
 
   // Granice AABB promienia do błyskawicznego odrzucania obiektów poza zasięgiem (Broadphase)
-  const rayMinX = Math.min(x1, x2) - 6;
-  const rayMaxX = Math.max(x1, x2) + 6;
-  const rayMinY = Math.min(y1, y2) - 6;
-  const rayMaxY = Math.max(y1, y2) + 6;
+  const rayMinX = (x1 < x2 ? x1 : x2) - 6;
+  const rayMaxX = (x1 > x2 ? x1 : x2) + 6;
+  const rayMinY = (y1 < y2 ? y1 : y2) - 6;
+  const rayMaxY = (y1 > y2 ? y1 : y2) + 6;
 
-  function recordHit(candidate, sourceName = 'unknown') {
+  const recordHit = (candidate, sourceName = 'unknown') => {
     if (!candidate || !candidate.hit) return;
     if (!closestHit || candidate.t < closestHit.t) {
       closestHit = candidate;
       closestHit.source = sourceName;
     }
-  }
+  };
 
   const curArenaObj = getActiveArena?.();
   const isA1 = (curArenaObj?.id === 'arena-1' || activeArenaId === 'ARENA_1' || activeArenaId === 'arena-1' || activeArenaId === 'HALLELUJAH_MOUNTAINS');
@@ -400,15 +402,17 @@ function _traceRayObstacles(x1, y1, x2, y2, groundY, extraObstacles = null, bull
             b = _rayPolyBounds;
           }
           const polyHit = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, b, _rayPolyHit);
-          if (polyHit && (!closestHit || polyHit.t < closestHit.t)) {
-            recordHit({
-              hit: true,
-              t: polyHit.t,
-              x: polyHit.x,
-              y: polyHit.y,
-              nx: polyHit.nx,
-              ny: polyHit.ny
-            }, plat.id || 'rock_polygon');
+          if (polyHit) {
+            if (pureSight) return _rayPolyHitResult;
+            if (!closestHit || polyHit.t < closestHit.t) {
+              _rayPolyHitResult.t = polyHit.t;
+              _rayPolyHitResult.x = polyHit.x;
+              _rayPolyHitResult.y = polyHit.y;
+              _rayPolyHitResult.nx = polyHit.nx;
+              _rayPolyHitResult.ny = polyHit.ny;
+              _rayPolyHitResult.source = plat.id || 'rock_polygon';
+              closestHit = _rayPolyHitResult;
+            }
           }
         }
         continue;

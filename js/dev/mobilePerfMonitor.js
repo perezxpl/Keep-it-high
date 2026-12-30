@@ -55,7 +55,7 @@ export const perfState = {
 
   // Bieżące i uśrednione statystyki klatki
   currentFps: 60, onePercentLowFps: 60, currentFrameDelta: 16.6,
-  currentGpuGapMs: 0, currentGapMs: 0, currentRafDelayMs: 0, currentUnmeasuredLoopMs: 0, currentExecTotalMs: 0,
+  currentGpuGapMs: 0, currentGapMs: 0, currentRafDelayMs: 0, currentUnmeasuredLoopMs: 0, currentExecTotalMs: 0, currentLoopTotalMs: 0,
   smoothedFps: 60, smoothedExecMs: 4.0, smoothedGpuWaitMs: 0,
   slowestPhasesText: 'FG 0.0ms | PLAYERS 0.0ms',
 
@@ -67,8 +67,16 @@ export const perfState = {
   // Lekka detekcja GC i tempa alokacji (performance.memory na Chrome)
   memorySupported: false,
   heapCurrentMB: 0, heapPeakMB: 0, heapPrevMB: 0, heapAllocSumMB: 0,
+  heapFirstMB: -1, heapChanged: false, heapSampleCount: 0,
   heapFirstSampleTimeMs: 0, heapLastSampleTimeMs: 0,
   gcCount: 0, gcTotalFreedMB: 0, lastGcFrame: -999, lastGcFreedMB: 0,
+
+  // Prealokowany skalarny snapshot poprzedniej klatki N-1 (ZERO alokacji)
+  prevFrame: {
+    valid: false, timeSec: 0, loopTotalMs: 0, jsExec: 0,
+    updateMs: 0, bgMs: 0, fgMs: 0, playersMs: 0, fxMs: 0, hudMs: 0,
+    upd_aiMs: 0, upd_physMs: 0, upd_ragMs: 0, upd_projMs: 0, upd_otherMs: 0
+  },
 
   // Sekcje i ich pomiary w bieżącej klatce
   sectionStarts: { update: 0, bg: 0, fg: 0, players: 0, fx: 0, hud: 0 },
@@ -130,7 +138,7 @@ export function reset() {
 
   perfState.currentFps = perfState.onePercentLowFps = perfState.smoothedFps = 60;
   perfState.currentFrameDelta = 16.6;
-  perfState.currentGpuGapMs = perfState.currentGapMs = perfState.currentRafDelayMs = perfState.currentUnmeasuredLoopMs = perfState.currentExecTotalMs = perfState.smoothedGpuWaitMs = 0;
+  perfState.currentGpuGapMs = perfState.currentGapMs = perfState.currentRafDelayMs = perfState.currentUnmeasuredLoopMs = perfState.currentExecTotalMs = perfState.currentLoopTotalMs = perfState.smoothedGpuWaitMs = 0;
   perfState.smoothedExecMs = 4.0;
   perfState.slowestPhasesText = 'FG 0.0ms | PLAYERS 0.0ms';
 
@@ -139,8 +147,17 @@ export function reset() {
 
   perfState.memorySupported = false;
   perfState.heapCurrentMB = perfState.heapPeakMB = perfState.heapPrevMB = perfState.heapAllocSumMB = 0;
+  perfState.heapFirstMB = -1;
+  perfState.heapChanged = false;
+  perfState.heapSampleCount = 0;
   perfState.heapFirstSampleTimeMs = perfState.heapLastSampleTimeMs = perfState.gcCount = perfState.gcTotalFreedMB = perfState.lastGcFreedMB = 0;
   perfState.lastGcFrame = -999;
+
+  const pf = perfState.prevFrame;
+  pf.valid = false;
+  pf.timeSec = pf.loopTotalMs = pf.jsExec = 0;
+  pf.updateMs = pf.bgMs = pf.fgMs = pf.playersMs = pf.fxMs = pf.hudMs = 0;
+  pf.upd_aiMs = pf.upd_physMs = pf.upd_ragMs = pf.upd_projMs = pf.upd_otherMs = 0;
 
   perfState.spikes.length = 0;
   perfState.lastSpikeTimeMs = 0;
@@ -338,6 +355,12 @@ function sampleMemory(now) {
 
   perfState.memorySupported = true;
   perfState.heapCurrentMB = usedMB;
+  perfState.heapSampleCount++;
+  if (perfState.heapFirstMB < 0) {
+    perfState.heapFirstMB = usedMB;
+  } else if (usedMB !== perfState.heapFirstMB) {
+    perfState.heapChanged = true;
+  }
   if (usedMB > perfState.heapPeakMB) {
     perfState.heapPeakMB = usedMB;
   }
@@ -528,10 +551,29 @@ function recordSessionFrameStats(delta, now) {
   }
 }
 
+function storePrevFrameSnapshot(now, loopTotalMs, execTotal, t) {
+  const pf = perfState.prevFrame;
+  pf.valid = true;
+  pf.timeSec = perfState.roundStartTime > 0 ? Math.max(0, (now - perfState.roundStartTime) / 1000) : 0;
+  pf.loopTotalMs = loopTotalMs;
+  pf.jsExec = execTotal;
+  pf.updateMs = t.updateMs;
+  pf.bgMs = t.bgMs;
+  pf.fgMs = t.fgMs;
+  pf.playersMs = t.playersMs;
+  pf.fxMs = t.fxMs;
+  pf.hudMs = t.hudMs;
+  pf.upd_aiMs = Number.isFinite(t.upd_aiMs) ? t.upd_aiMs : 0;
+  pf.upd_physMs = Number.isFinite(t.upd_physMs) ? t.upd_physMs : 0;
+  pf.upd_ragMs = Number.isFinite(t.upd_ragMs) ? t.upd_ragMs : 0;
+  pf.upd_projMs = Number.isFinite(t.upd_projMs) ? t.upd_projMs : 0;
+  pf.upd_otherMs = Number.isFinite(t.upd_otherMs) ? t.upd_otherMs : 0;
+}
+
 /**
  * Zakończenie klatki po wykonaniu draw() (ZERO alokacji w normalnych klatkach)
  */
-export function endFrame() {
+export function endFrame(loopTotalMsArg = 0) {
   if (!perfState.enabled) return;
 
   const now = performance.now();
@@ -539,10 +581,12 @@ export function endFrame() {
 
   const t = perfState.currentTimings;
   const execTotal = t.updateMs + t.bgMs + t.fgMs + t.playersMs + t.fxMs + t.hudMs;
-  perfState.currentExecTotalMs = execTotal;
-  perfState.currentGapMs = Math.max(0, perfState.currentFrameDelta - execTotal);
   const loopWallMs = perfState.lastFrameWallStart > 0 ? Math.max(0, now - perfState.lastFrameWallStart) : execTotal;
-  perfState.currentUnmeasuredLoopMs = Math.max(0, loopWallMs - execTotal);
+  const loopTotalMs = (typeof loopTotalMsArg === 'number' && loopTotalMsArg > 0) ? Math.max(loopTotalMsArg, loopWallMs) : loopWallMs;
+  perfState.currentExecTotalMs = execTotal;
+  perfState.currentLoopTotalMs = loopTotalMs;
+  perfState.currentGapMs = Math.max(0, perfState.currentFrameDelta - execTotal);
+  perfState.currentUnmeasuredLoopMs = Math.max(0, loopTotalMs - execTotal);
   perfState.smoothedExecMs = perfState.smoothedExecMs * 0.85 + execTotal * 0.15;
 
   // Bezalokacyjne wyznaczenie 2 najwolniejszych etapów dla mini-HUD
@@ -557,7 +601,10 @@ export function endFrame() {
 
   const roundElapsedMs = (perfState.roundStartTime > 0) ? (now - perfState.roundStartTime) : 0;
   const inActiveMeasure = (currentGameState === 'PLAYING' && roundElapsedMs >= 2000);
-  const isSpikeFrame = (inActiveMeasure && perfState.hasMeasuredDelta && perfState.currentFrameDelta >= SPIKE_THRESHOLD_MS);
+  const effectiveDeltaMs = perfState.hasMeasuredDelta ? perfState.currentFrameDelta : 0;
+  const worstMs = Math.max(effectiveDeltaMs, loopTotalMs);
+  const isSelfStall = (loopTotalMs >= SPIKE_THRESHOLD_MS);
+  const isSpikeFrame = (inActiveMeasure && worstMs >= SPIKE_THRESHOLD_MS);
 
   // Próbkowanie pamięci JS (Chrome): na starcie rundy, co 15 klatek oraz przy każdej ścince >= 26 ms
   if (perfState.frameCount === 1 || perfState.frameCount % 15 === 0 || isSpikeFrame) {
@@ -573,8 +620,9 @@ export function endFrame() {
   }
 
   // Detekcja zacięcia (Lag Spike Recorder — TOP 20 z throttle 500 ms)
+  // Uwzględnia zarówno ciężką bieżącą klatkę (loopTotalMs >= 26ms) jak i dużą deltę po klatce N-1.
   if (isSpikeFrame) {
-    recordLagSpike(now);
+    recordLagSpike(now, worstMs, isSelfStall);
   }
 
   // Zapisujemy lastTimings tylko gdy klatka wykonała rzeczywiste rysowanie/fizykę
@@ -584,6 +632,9 @@ export function endFrame() {
       perfState.lastSnapshot = createSnapshotEntry(now, t);
     }
   }
+
+  // Skalarny zapis zakończonej klatki jako N-1 dla następnej klatki (ZERO alokacji)
+  storePrevFrameSnapshot(now, loopTotalMs, execTotal, t);
 }
 
 /**
@@ -662,12 +713,15 @@ function createSnapshotEntry(now, timingSource) {
     arenaId: curArenaId,
     fps: Number(fps.toFixed(1)),
     frameDeltaMs: Number(delta.toFixed(1)),
+    loopTotalMs: Number(perfState.currentLoopTotalMs.toFixed(1)),
     execTotalMs: Number(execTotal.toFixed(1)),
     gpuGapMs: Number(gpuGap.toFixed(1)),
     gapMs: Number(perfState.currentGapMs.toFixed(1)),
     rafDelayMs: Number(perfState.currentRafDelayMs.toFixed(1)),
     unmeasuredLoopMs: Number(perfState.currentUnmeasuredLoopMs.toFixed(1)),
     isStallFrame,
+    selfStall: false,
+    prevFrameSummary: '',
     cam: { x: Math.round(cam.x), y: Math.round(cam.y) },
     player: { x: Math.round(p.x), y: Math.round(p.y), hp: Math.round(p.hp || 0) },
     timings: {
@@ -726,31 +780,60 @@ function createSnapshotEntry(now, timingSource) {
   };
 }
 
+function formatPrevFrameSummary(pf) {
+  if (!pf || !pf.valid) return '';
+  return `PrevFrame: total=${pf.loopTotalMs.toFixed(1)}ms, js=${pf.jsExec.toFixed(1)}ms [upd=${pf.updateMs.toFixed(1)}, ai=${pf.upd_aiMs.toFixed(1)}, bg=${pf.bgMs.toFixed(1)}, pl=${pf.playersMs.toFixed(1)}, fx=${pf.fxMs.toFixed(1)}, hud=${pf.hudMs.toFixed(1)}]`;
+}
+
 /**
  * Rejestruje szczegółowy zrzut kontekstu zacięcia (Lag Spike)
  */
-function recordLagSpike(now) {
-  const isStallFrame = (perfState.currentExecTotalMs === 0);
+function recordLagSpike(now, worstMs = 0, isSelfStall = false) {
+  const isStallFrame = !isSelfStall && (perfState.currentExecTotalMs === 0);
   const timingSource = isStallFrame ? perfState.lastTimings : perfState.currentTimings;
 
   // Grupowanie / throttle: zapisujemy zdarzenie max raz na 500ms
-  // Jeśli w oknie 500ms wystąpi gorszy lag, aktualizujemy ostatni wpis
+  // Jeśli w oknie 500ms wystąpi gorszy lag lub prawdziwa ciężka klatka (selfStall), zachowujemy jej podział faz
   const timeSinceLastSpike = now - perfState.lastSpikeTimeMs;
   const isWithinWindow = timeSinceLastSpike < 500 && perfState.lastRecentSpike !== null;
 
   const spikeEntry = createSnapshotEntry(now, timingSource);
+  spikeEntry.selfStall = !!isSelfStall;
+  spikeEntry.isStallFrame = isStallFrame;
+  if (isSelfStall && worstMs > spikeEntry.frameDeltaMs) {
+    spikeEntry.frameDeltaMs = Number(worstMs.toFixed(1));
+    if (worstMs > 0) spikeEntry.fps = Number((1000 / worstMs).toFixed(1));
+  }
+  if (!isSelfStall && perfState.currentLoopTotalMs < 20 && perfState.prevFrame.valid) {
+    spikeEntry.prevFrameSummary = formatPrevFrameSummary(perfState.prevFrame);
+  }
   const gcLikely = perfState.memorySupported && (perfState.frameCount - perfState.lastGcFrame <= 1) && perfState.lastGcFreedMB >= GC_DROP_THRESHOLD_MB;
   spikeEntry.gcLikely = gcLikely;
   spikeEntry.gcFreedMB = gcLikely ? Number(perfState.lastGcFreedMB.toFixed(1)) : 0;
   perfState.lastSnapshot = spikeEntry;
 
   if (isWithinWindow && perfState.lastRecentSpike) {
-    // Nadpisz jeśli obecne zacięcie było dłuższe
-    if (spikeEntry.frameDeltaMs > perfState.lastRecentSpike.frameDeltaMs) {
-      Object.assign(perfState.lastRecentSpike, spikeEntry);
-    } else if (spikeEntry.gcLikely && !perfState.lastRecentSpike.gcLikely) {
-      perfState.lastRecentSpike.gcLikely = true;
-      perfState.lastRecentSpike.gcFreedMB = spikeEntry.gcFreedMB;
+    const prev = perfState.lastRecentSpike;
+    if (spikeEntry.selfStall && !prev.selfStall) {
+      // Zastąp lekką klatkę N prawdziwą ciężką klatką N-1
+      const maxDelta = Math.max(prev.frameDeltaMs, spikeEntry.frameDeltaMs);
+      Object.assign(prev, spikeEntry);
+      prev.frameDeltaMs = maxDelta;
+    } else if (!spikeEntry.selfStall && prev.selfStall) {
+      // Klatka N przyszła tuż po przechwyconej ciężkiej klatce N-1 — zachowaj podział faz z N-1!
+      if (spikeEntry.frameDeltaMs > prev.frameDeltaMs) {
+        prev.frameDeltaMs = spikeEntry.frameDeltaMs;
+        prev.fps = spikeEntry.fps;
+      }
+      if (spikeEntry.gcLikely && !prev.gcLikely) {
+        prev.gcLikely = true;
+        prev.gcFreedMB = spikeEntry.gcFreedMB;
+      }
+    } else if (spikeEntry.frameDeltaMs > prev.frameDeltaMs) {
+      Object.assign(prev, spikeEntry);
+    } else if (spikeEntry.gcLikely && !prev.gcLikely) {
+      prev.gcLikely = true;
+      prev.gcFreedMB = spikeEntry.gcFreedMB;
     }
   } else {
     perfState.spikes.push(spikeEntry);
@@ -1061,11 +1144,15 @@ export function generatePerfReportText() {
   lines.push(`Rozkład zacięć: 26-50ms: ${perfState.spikes26to50} | 50-100ms: ${perfState.spikes50to100} | 100-150ms: ${perfState.spikes100to150} | >=150ms: ${perfState.spikesOver150}`);
   lines.push(`Histogram klatek: ${formatHistogramSummary()}`);
   if (perfState.memorySupported) {
-    const elapsedSec = (perfState.heapLastSampleTimeMs > perfState.heapFirstSampleTimeMs)
-      ? Math.max(0.1, (perfState.heapLastSampleTimeMs - perfState.heapFirstSampleTimeMs) / 1000)
-      : Math.max(0.1, ((perfState.lastDrawEndTime || 0) - (perfState.roundStartTime || 0)) / 1000);
-    const allocRate = perfState.heapAllocSumMB / elapsedSec;
-    lines.push(`Pamięć JS (Chrome): Heap ${perfState.heapCurrentMB.toFixed(1)} MB (szczyt ${perfState.heapPeakMB.toFixed(1)} MB) | Alokacje ~${allocRate.toFixed(2)} MB/s | Wykryte GC: ${perfState.gcCount} (zwolniono ${perfState.gcTotalFreedMB.toFixed(1)} MB)`);
+    if (!perfState.heapChanged && perfState.frameCount > 100) {
+      lines.push(`Pamięć JS (Chrome): ${perfState.heapCurrentMB.toFixed(1)} MB (wartość zamrożona przez przeglądarkę — brak precyzyjnej telemetrii GC)`);
+    } else {
+      const elapsedSec = (perfState.heapLastSampleTimeMs > perfState.heapFirstSampleTimeMs)
+        ? Math.max(0.1, (perfState.heapLastSampleTimeMs - perfState.heapFirstSampleTimeMs) / 1000)
+        : Math.max(0.1, ((perfState.lastDrawEndTime || 0) - (perfState.roundStartTime || 0)) / 1000);
+      const allocRate = perfState.heapAllocSumMB / elapsedSec;
+      lines.push(`Pamięć JS (Chrome): Heap ${perfState.heapCurrentMB.toFixed(1)} MB (szczyt ${perfState.heapPeakMB.toFixed(1)} MB) | Alokacje ~${allocRate.toFixed(2)} MB/s | Wykryte GC: ${perfState.gcCount} (zwolniono ${perfState.gcTotalFreedMB.toFixed(1)} MB)`);
+    }
   } else {
     lines.push(`Pamięć JS (Chrome): N/A (nieobsługiwane w tej przeglądarce)`);
   }
@@ -1089,9 +1176,12 @@ export function generatePerfReportText() {
     sorted.forEach((sp, idx) => {
       const gcTag = sp.gcLikely ? ` [GC? -${Number(sp.gcFreedMB || 0).toFixed(1)}MB]` : '';
       lines.push(``);
-      lines.push(`[#${idx + 1}] Czas: ${sp.timeSec}s rundy | Delta: ${sp.frameDeltaMs}ms (${sp.fps} FPS) | JS Exec: ${sp.execTotalMs}ms | GPU Wait: ${sp.gpuGapMs}ms | Gap: ${sp.gapMs ?? Number(Math.max(0, sp.frameDeltaMs - sp.execTotalMs).toFixed(1))}ms (rAF=${sp.rafDelayMs ?? 0}ms, unmeas=${sp.unmeasuredLoopMs ?? 0}ms)${gcTag}`);
+      lines.push(`[#${idx + 1}] Czas: ${sp.timeSec}s rundy | Delta: ${sp.frameDeltaMs}ms (${sp.fps} FPS) | LoopTotal: ${sp.loopTotalMs ?? sp.execTotalMs}ms | JS Exec: ${sp.execTotalMs}ms | GPU Wait: ${sp.gpuGapMs}ms | Gap: ${sp.gapMs ?? Number(Math.max(0, sp.frameDeltaMs - sp.execTotalMs).toFixed(1))}ms (rAF=${sp.rafDelayMs ?? 0}ms, unmeas=${sp.unmeasuredLoopMs ?? 0}ms)${gcTag}`);
       lines.push(`     Współrzędne: Kamera (${sp.cam.x}, ${sp.cam.y}), Gracz (${sp.player.x}, ${sp.player.y}, HP: ${sp.player.hp})`);
       lines.push(`     Podział JS: update=${sp.timings.updateMs}ms, bg=${sp.timings.bgMs}ms, fg=${sp.timings.fgMs}ms, players=${sp.timings.playersMs}ms, fx=${sp.timings.fxMs}ms, hud=${sp.timings.hudMs}ms${sp.isStallFrame ? ' [STALL PRZED KLATKĄ / GPU WAIT]' : ''}`);
+      if (sp.prevFrameSummary) {
+        lines.push(`     ${sp.prevFrameSummary}`);
+      }
       if (sp.updBreakdown) {
         lines.push(`     Podział UPD: ai=${sp.updBreakdown.ai}ms, phys=${sp.updBreakdown.phys}ms, rag=${sp.updBreakdown.rag}ms, proj=${sp.updBreakdown.proj}ms, other=${sp.updBreakdown.other}ms`);
       }
@@ -1124,7 +1214,7 @@ export function generatePerfReportText() {
   } else {
     const sortedLoaf = [...perfState.loafEntries].sort((a, b) => b.duration - a.duration);
     sortedLoaf.forEach((lf, idx) => {
-      lines.push(`[#${idx + 1}] Czas: ${lf.roundTimeSec}s | Duration: ${lf.duration}ms | work=${lf.workMs}ms, renderGap=${lf.renderGapMs}ms, styleLayout=${lf.styleAndLayoutMs}ms, blocking=${lf.blockingDuration}ms`);
+      lines.push(`[#${idx + 1}] Czas: ${lf.roundTimeSec}s | Duration: ${lf.duration}ms | work=${lf.workMs}ms, rAF=${lf.renderGapMs}ms, styleLayout=${lf.styleAndLayoutMs}ms, blocking=${lf.blockingDuration}ms`);
       lf.scripts.forEach((s, sIdx) => {
         const inv = s.invoker ? ` [${s.invokerType || 'script'}: ${s.invoker}]` : (s.invokerType ? ` [${s.invokerType}]` : '');
         lines.push(`     Skrypt ${sIdx + 1}: ${s.sourceFile}:${s.fn} (${s.duration}ms, forcedLayout=${s.forcedStyleAndLayoutDuration}ms)${inv}`);

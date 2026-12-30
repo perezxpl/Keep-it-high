@@ -185,25 +185,104 @@ export function getPolygonHorizontalSpanAtY(poly, py) {
   return { minX, maxX };
 }
 
+// Prealokowane bufory robocze (ZERO alokacji w goracych petlach fizyki 60 FPS)
+const _edgeNormalScratch = { nx: 0, ny: -1, ex: 0, ey: 0, len: 0 };
+const _walkInfoScratch = { surfaceY: 0, slope: 0, nx: 0, ny: -1, angle: 0 };
+const _walkSurfScratch = { surfaceY: 0, slope: 0, edgeIndex: -1, nx: 0, ny: -1 };
+const _mtvCornerX = new Float64Array(4);
+const _mtvCornerY = new Float64Array(4);
+let _edgeMarkStamp = 1;
+let _edgeMarkBuf = new Uint32Array(64);
+const _mtvBestClearScratch = { hit: true, axis: 'y', dx: 0, dy: 0, nx: 0, ny: 0, pen: 0, edgeIdx: -1 };
+const _mtvBestFallbackScratch = { hit: true, axis: 'y', dx: 0, dy: 0, nx: 0, ny: 0, pen: 0, edgeIdx: -1 };
+const _mtvPassOutScratch = { bestClear: null, bestFallback: null };
+const _mtvMultiBestScratch = { hit: true, axis: 'y', dx: 0, dy: 0, nx: 0, ny: 0, pen: 0, edgeIdx: -1 };
+const _mtvMultiFbScratch = { hit: true, axis: 'y', dx: 0, dy: 0, nx: 0, ny: 0, pen: 0, edgeIdx: -1 };
+const _mtvMultiOutScratch = { best: null, fallback: null };
+const _aabbFinalScratch = { hit: true, axis: 'y', dx: 0, dy: 0, nx: 0, ny: 0, pen: 0, edgeIdx: -1 };
+const _aabbCardScratch = { hit: true, axis: 'y', dx: 0, dy: 0, nx: 0, ny: 0, pen: 0 };
+const _sampleYsScratch = new Float64Array(3);
+const _sampleXsScratch = new Float64Array(3);
+let _spanBufCap = 32;
+let _hXsBuf = new Float64Array(_spanBufCap);
+let _vHitsYBuf = new Float64Array(_spanBufCap);
+let _vHitsWalkBuf = new Uint8Array(_spanBufCap);
+const _hSpansScratch = [];
+const _vSpansScratch = [];
+const _hSpanPool = [];
+const _vSpanPool = [];
+for (let i = 0; i < 16; i++) {
+  _hSpanPool.push({ minX: 0, maxX: 0 });
+  _vSpanPool.push({ minY: 0, maxY: 0, topWalkable: false });
+}
+
+function ensureEdgeMarkCapacity(n) {
+  if (_edgeMarkBuf.length < n) {
+    let next = _edgeMarkBuf.length;
+    while (next < n) next *= 2;
+    _edgeMarkBuf = new Uint32Array(next);
+  }
+  _edgeMarkStamp = (_edgeMarkStamp + 1) >>> 0;
+  if (_edgeMarkStamp === 0) {
+    _edgeMarkBuf.fill(0);
+    _edgeMarkStamp = 1;
+  }
+  return _edgeMarkStamp;
+}
+
+function ensureSpanCapacity(n) {
+  if (_spanBufCap >= n) return;
+  while (_spanBufCap < n) _spanBufCap *= 2;
+  _hXsBuf = new Float64Array(_spanBufCap);
+  _vHitsYBuf = new Float64Array(_spanBufCap);
+  _vHitsWalkBuf = new Uint8Array(_spanBufCap);
+}
+
+function copyMtvScratch(dst, src) {
+  dst.hit = true;
+  dst.axis = src.axis;
+  dst.dx = src.dx;
+  dst.dy = src.dy;
+  dst.nx = src.nx;
+  dst.ny = src.ny;
+  dst.pen = src.pen;
+  dst.edgeIdx = src.edgeIdx;
+  return dst;
+}
+
 function getPolygonHorizontalSpansAtY(poly, py) {
-  if (!Array.isArray(poly) || poly.length < 3) return [];
-  const xs = [];
+  _hSpansScratch.length = 0;
+  if (!Array.isArray(poly) || poly.length < 3) return _hSpansScratch;
   const n = poly.length;
+  ensureSpanCapacity(n);
+  let count = 0;
   for (let i = 0; i < n; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % n];
     if ((a.y <= py && b.y > py) || (b.y <= py && a.y > py)) {
       const t = (py - a.y) / (b.y - a.y);
-      xs.push(a.x + t * (b.x - a.x));
+      _hXsBuf[count++] = a.x + t * (b.x - a.x);
     }
   }
-  if (xs.length < 2) return [];
-  xs.sort((u, v) => u - v);
-  const spans = [];
-  for (let i = 0; i + 1 < xs.length; i += 2) {
-    spans.push({ minX: xs[i], maxX: xs[i + 1] });
+  if (count < 2) return _hSpansScratch;
+  for (let i = 1; i < count; i++) {
+    const val = _hXsBuf[i];
+    let j = i - 1;
+    while (j >= 0 && _hXsBuf[j] > val) {
+      _hXsBuf[j + 1] = _hXsBuf[j];
+      j--;
+    }
+    _hXsBuf[j + 1] = val;
   }
-  return spans;
+  let sIdx = 0;
+  for (let i = 0; i + 1 < count; i += 2) {
+    if (sIdx >= _hSpanPool.length) _hSpanPool.push({ minX: 0, maxX: 0 });
+    const sp = _hSpanPool[sIdx++];
+    sp.minX = _hXsBuf[i];
+    sp.maxX = _hXsBuf[i + 1];
+    _hSpansScratch.push(sp);
+  }
+  return _hSpansScratch;
 }
 
 export function getSegmentPolygonIntersection(x1, y1, x2, y2, poly, bounds = null) {
@@ -211,10 +290,12 @@ export function getSegmentPolygonIntersection(x1, y1, x2, y2, poly, bounds = nul
 }
 
 function getPolygonVerticalSpansAtX(poly, px, windingSign = null) {
-  if (!Array.isArray(poly) || poly.length < 3) return [];
+  _vSpansScratch.length = 0;
+  if (!Array.isArray(poly) || poly.length < 3) return _vSpansScratch;
   const sign = (typeof windingSign === 'number') ? windingSign : (getPolygonSignedArea2(poly) <= 0 ? 1 : -1);
-  const hits = [];
   const n = poly.length;
+  ensureSpanCapacity(n);
+  let count = 0;
   for (let i = 0; i < n; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % n];
@@ -224,23 +305,34 @@ function getPolygonVerticalSpansAtX(poly, px, windingSign = null) {
       const len = Math.hypot(ex, ey) || 1;
       const ny = (-ex / len) * sign;
       const t = (px - a.x) / ex;
-      hits.push({
-        y: a.y + t * ey,
-        walkable: ny < WALKABLE_POLYGON_NY_THRESHOLD
-      });
+      _vHitsYBuf[count] = a.y + t * ey;
+      _vHitsWalkBuf[count] = ny < WALKABLE_POLYGON_NY_THRESHOLD ? 1 : 0;
+      count++;
     }
   }
-  if (hits.length < 2) return [];
-  hits.sort((u, v) => u.y - v.y);
-  const spans = [];
-  for (let i = 0; i + 1 < hits.length; i += 2) {
-    spans.push({
-      minY: hits[i].y,
-      maxY: hits[i + 1].y,
-      topWalkable: hits[i].walkable
-    });
+  if (count < 2) return _vSpansScratch;
+  for (let i = 1; i < count; i++) {
+    const vy = _vHitsYBuf[i];
+    const vw = _vHitsWalkBuf[i];
+    let j = i - 1;
+    while (j >= 0 && _vHitsYBuf[j] > vy) {
+      _vHitsYBuf[j + 1] = _vHitsYBuf[j];
+      _vHitsWalkBuf[j + 1] = _vHitsWalkBuf[j];
+      j--;
+    }
+    _vHitsYBuf[j + 1] = vy;
+    _vHitsWalkBuf[j + 1] = vw;
   }
-  return spans;
+  let sIdx = 0;
+  for (let i = 0; i + 1 < count; i += 2) {
+    if (sIdx >= _vSpanPool.length) _vSpanPool.push({ minY: 0, maxY: 0, topWalkable: false });
+    const sp = _vSpanPool[sIdx++];
+    sp.minY = _vHitsYBuf[i];
+    sp.maxY = _vHitsYBuf[i + 1];
+    sp.topWalkable = _vHitsWalkBuf[i] === 1;
+    _vSpansScratch.push(sp);
+  }
+  return _vSpansScratch;
 }
 
 function getPolygonSignedArea2(poly) {
@@ -274,13 +366,12 @@ export function getPolygonEdgeOutwardNormal(poly, edgeIndex, windingSign = null)
   const len = Math.hypot(ex, ey);
   if (len <= 1e-5) return null;
   const sign = (typeof windingSign === 'number') ? windingSign : (getPolygonSignedArea2(poly) <= 0 ? 1 : -1);
-  return {
-    nx: (ey / len) * sign,
-    ny: (-ex / len) * sign,
-    ex,
-    ey,
-    len
-  };
+  _edgeNormalScratch.nx = (ey / len) * sign;
+  _edgeNormalScratch.ny = (-ex / len) * sign;
+  _edgeNormalScratch.ex = ex;
+  _edgeNormalScratch.ey = ey;
+  _edgeNormalScratch.len = len;
+  return _edgeNormalScratch;
 }
 
 export function isPolygonEdgeWalkable(poly, edgeIndex, windingSign = null) {
@@ -292,7 +383,13 @@ export function getPolygonWalkableSurfaceInfoAtX(poly, px) {
   if (!Array.isArray(poly) || poly.length < 3) return null;
   const n = poly.length;
   const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
-  let best = null;
+  let found = false;
+  let bestY = Infinity;
+  let bestSlope = 0;
+  let bestNx = 0;
+  let bestNy = -1;
+  let bestDx = 1;
+  let bestDy = 0;
   for (let i = 0; i < n; i++) {
     const a = poly[i];
     const c = poly[(i + 1) % n];
@@ -307,38 +404,51 @@ export function getPolygonWalkableSurfaceInfoAtX(poly, px) {
     const ny = (-dx / len) * windingSign;
     if (ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
     const nx = (dy / len) * windingSign;
-    const t = Math.max(0, Math.min(1, (px - a.x) / dx));
+    let t = (px - a.x) / dx;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
     const edgeY = a.y + t * dy;
-    if (!best || edgeY < best.surfaceY) {
-      best = {
-        surfaceY: edgeY,
-        slope: -dy / dx,
-        nx,
-        ny,
-        angle: Math.atan2(dy, dx)
-      };
+    if (!found || edgeY < bestY) {
+      found = true;
+      bestY = edgeY;
+      bestSlope = -dy / dx;
+      bestNx = nx;
+      bestNy = ny;
+      bestDx = dx;
+      bestDy = dy;
     }
   }
-  return best;
+  if (!found) return null;
+  _walkInfoScratch.surfaceY = bestY;
+  _walkInfoScratch.slope = bestSlope;
+  _walkInfoScratch.nx = bestNx;
+  _walkInfoScratch.ny = bestNy;
+  _walkInfoScratch.angle = Math.atan2(bestDy, bestDx);
+  return _walkInfoScratch;
 }
 
-export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts = {}) {
+export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts = null) {
   if (!Array.isArray(poly) || poly.length < 3) return null;
   const n = poly.length;
   const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
-  const vy = (typeof opts.vy === 'number') ? opts.vy : 0;
-  const headY = (typeof opts.headY === 'number') ? opts.headY : (feetY - 72);
-  const maxStepUp = (typeof opts.maxStepUp === 'number') ? opts.maxStepUp : 28;
-  const maxRetentionDiff = (typeof opts.maxRetentionDiff === 'number') ? opts.maxRetentionDiff : 36;
-  const wasGrounded = !!opts.wasGrounded;
-  const isOneWay = !!opts.oneWay;
-  const isGroundedStep = !!opts.isGroundedStep;
+  const vy = (opts && typeof opts.vy === 'number') ? opts.vy : 0;
+  const headY = (opts && typeof opts.headY === 'number') ? opts.headY : (feetY - 72);
+  const maxStepUp = (opts && typeof opts.maxStepUp === 'number') ? opts.maxStepUp : 28;
+  const maxRetentionDiff = (opts && typeof opts.maxRetentionDiff === 'number') ? opts.maxRetentionDiff : 36;
+  const wasGrounded = !!(opts && opts.wasGrounded);
+  const isOneWay = !!(opts && opts.oneWay);
+  const isGroundedStep = !!(opts && opts.isGroundedStep);
   const effStepUp = isOneWay && !isGroundedStep ? Math.min(10, maxStepUp) : maxStepUp;
   const minAirVy = isOneWay ? 0 : -1.0;
-  const horizEps = (typeof opts.horizEps === 'number') ? opts.horizEps : 1.0;
+  const horizEps = (opts && typeof opts.horizEps === 'number') ? opts.horizEps : 1.0;
 
-  let best = null;
+  let found = false;
   let bestDist = Infinity;
+  let bestY = 0;
+  let bestSlope = 0;
+  let bestEdgeIdx = -1;
+  let bestNx = 0;
+  let bestNy = -1;
 
   for (let i = 0; i < n; i++) {
     const a = poly[i];
@@ -347,13 +457,19 @@ export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts =
     const maxEx = a.x > c.x ? a.x : c.x;
     if (px < minEx - horizEps || px > maxEx + horizEps) continue;
 
-    const norm = getPolygonEdgeOutwardNormal(poly, i, windingSign);
-    if (!norm || norm.ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
-
     const dx = c.x - a.x;
     if (Math.abs(dx) <= 1e-5) continue;
-    const t = Math.max(0, Math.min(1, (px - a.x) / dx));
-    const edgeY = a.y + t * (c.y - a.y);
+    const dy = c.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-5) continue;
+    const ny = (-dx / len) * windingSign;
+    if (ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
+    const nx = (dy / len) * windingSign;
+
+    let t = (px - a.x) / dx;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const edgeY = a.y + t * dy;
 
     // Twarda ochrona przed teleportem w gore przez sufit nawisu na gorny grzbiet
     if (edgeY < headY + 8) continue;
@@ -365,18 +481,23 @@ export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts =
 
     const dist = Math.abs(feetY - edgeY);
     if (dist < bestDist) {
+      found = true;
       bestDist = dist;
-      best = {
-        surfaceY: edgeY,
-        slope: (c.y - a.y) / dx,
-        edgeIndex: i,
-        nx: norm.nx,
-        ny: norm.ny
-      };
+      bestY = edgeY;
+      bestSlope = dy / dx;
+      bestEdgeIdx = i;
+      bestNx = nx;
+      bestNy = ny;
     }
   }
 
-  return best;
+  if (!found) return null;
+  _walkSurfScratch.surfaceY = bestY;
+  _walkSurfScratch.slope = bestSlope;
+  _walkSurfScratch.edgeIndex = bestEdgeIdx;
+  _walkSurfScratch.nx = bestNx;
+  _walkSurfScratch.ny = bestNy;
+  return _walkSurfScratch;
 }
 
 function segmentIntersectsAABB(ax, ay, bx, by, minX, minY, maxX, maxY) {
@@ -384,21 +505,25 @@ function segmentIntersectsAABB(ax, ay, bx, by, minX, minY, maxX, maxY) {
   let t1 = 1;
   const dx = bx - ax;
   const dy = by - ay;
-  const p = [-dx, dx, -dy, dy];
-  const q = [ax - minX, maxX - ax, ay - minY, maxY - ay];
-  for (let i = 0; i < 4; i++) {
-    if (Math.abs(p[i]) <= 1e-8) {
-      if (q[i] < 0) return false;
-    } else {
-      const r = q[i] / p[i];
-      if (p[i] < 0) {
-        if (r > t1) return false;
-        if (r > t0) t0 = r;
-      } else {
-        if (r < t0) return false;
-        if (r < t1) t1 = r;
-      }
-    }
+  if (Math.abs(dx) <= 1e-8) {
+    if (ax < minX || ax > maxX) return false;
+  } else {
+    let r1 = (minX - ax) / dx;
+    let r2 = (maxX - ax) / dx;
+    if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp; }
+    if (r1 > t0) t0 = r1;
+    if (r2 < t1) t1 = r2;
+    if (t0 > t1) return false;
+  }
+  if (Math.abs(dy) <= 1e-8) {
+    if (ay < minY || ay > maxY) return false;
+  } else {
+    let r1 = (minY - ay) / dy;
+    let r2 = (maxY - ay) / dy;
+    if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp; }
+    if (r1 > t0) t0 = r1;
+    if (r2 < t1) t1 = r2;
+    if (t0 > t1) return false;
   }
   return t0 <= t1;
 }
@@ -622,40 +747,37 @@ function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingS
   const cx = (typeof refCx === 'number') ? refCx : (boxX + boxW * 0.5);
   const cy = (typeof refCy === 'number') ? refCy : (boxY + boxH * 0.5);
   const n = poly.length;
-  const corners = [
-    { x: boxX, y: boxY },
-    { x: boxRight, y: boxY },
-    { x: boxRight, y: boxBottom },
-    { x: boxX, y: boxBottom }
-  ];
+  _mtvCornerX[0] = boxX; _mtvCornerY[0] = boxY;
+  _mtvCornerX[1] = boxRight; _mtvCornerY[1] = boxY;
+  _mtvCornerX[2] = boxRight; _mtvCornerY[2] = boxBottom;
+  _mtvCornerX[3] = boxX; _mtvCornerY[3] = boxBottom;
 
-  // Zbierz aktywne krawedzie kolizyjne (przecinajace AABB lub najblizsze naroznikom/srodkowi wewnatrz poligonu)
-  const candidateEdgeSet = new Set();
-  if (centerInside) {
-    for (let i = 0; i < n; i++) candidateEdgeSet.add(i);
-  } else {
+  // Zbierz aktywne krawedzie kolizyjne do prealokowanej tablicy znacznikow (ZERO new Set)
+  const stamp = centerInside ? 0 : ensureEdgeMarkCapacity(n);
+  if (!centerInside) {
     for (let i = 0; i < n; i++) {
       const a = poly[i];
       const c = poly[(i + 1) % n];
       if (segmentIntersectsAABB(a.x, a.y, c.x, c.y, boxX - 2, boxY - 2, boxRight + 2, boxBottom + 2)) {
-        candidateEdgeSet.add(i);
+        _edgeMarkBuf[i] = stamp;
       }
     }
-    for (let ci = 0; ci < corners.length; ci++) {
-      const cp = corners[ci];
-      if (!pointInPolygon(cp.x, cp.y, poly)) continue;
+    for (let ci = 0; ci < 4; ci++) {
+      const cpx = _mtvCornerX[ci];
+      const cpy = _mtvCornerY[ci];
+      if (!pointInPolygon(cpx, cpy, poly)) continue;
       let bestE = -1;
       let bestD = Infinity;
       for (let i = 0; i < n; i++) {
         const a = poly[i];
         const c = poly[(i + 1) % n];
-        const d = pointToSegmentDistSq(cp.x, cp.y, a.x, a.y, c.x, c.y).distSq;
+        const d = pointToSegmentDistSqVal(cpx, cpy, a.x, a.y, c.x, c.y);
         if (d < bestD) {
           bestD = d;
           bestE = i;
         }
       }
-      if (bestE >= 0) candidateEdgeSet.add(bestE);
+      if (bestE >= 0) _edgeMarkBuf[bestE] = stamp;
     }
   }
 
@@ -663,10 +785,11 @@ function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingS
   // Gdy srodek AABB jest poza bryla (!centerInside), odfiltruj krawedzie tylne (back-facing),
   // aby cienka wstega luku nie wypychala postaci na druga strone (do wnetrza rury).
   const maxReasonablePush = centerInside ? Infinity : (Math.max(boxW, boxH) + 36);
-  let bestClear = null;
-  let bestFallback = null;
+  let hasClear = false;
+  let hasFallback = false;
 
-  for (const edgeIdx of candidateEdgeSet) {
+  for (let edgeIdx = 0; edgeIdx < n; edgeIdx++) {
+    if (!centerInside && _edgeMarkBuf[edgeIdx] !== stamp) continue;
     const a = poly[edgeIdx];
     const c = poly[(edgeIdx + 1) % n];
     const ex = c.x - a.x;
@@ -686,7 +809,7 @@ function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingS
 
     let minCornerProj = Infinity;
     for (let ci = 0; ci < 4; ci++) {
-      const proj = corners[ci].x * nx + corners[ci].y * ny;
+      const proj = _mtvCornerX[ci] * nx + _mtvCornerY[ci] * ny;
       if (proj < minCornerProj) minCornerProj = proj;
     }
 
@@ -698,38 +821,52 @@ function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingS
     const dy = ny * pushDist;
 
     const cleared = !aabbOverlapsClosedPolygon(boxX + dx, boxY + dy, boxW, boxH, poly, bounds);
-    const cand = {
-      hit: true,
-      axis: Math.abs(nx) >= Math.abs(ny) ? 'x' : 'y',
-      dx,
-      dy,
-      nx,
-      ny,
-      pen: pushDist,
-      edgeIdx
-    };
-
     if (cleared) {
-      if (!bestClear || cand.pen < bestClear.pen) {
-        bestClear = cand;
+      if (!hasClear || pushDist < _mtvBestClearScratch.pen) {
+        hasClear = true;
+        _mtvBestClearScratch.axis = Math.abs(nx) >= Math.abs(ny) ? 'x' : 'y';
+        _mtvBestClearScratch.dx = dx;
+        _mtvBestClearScratch.dy = dy;
+        _mtvBestClearScratch.nx = nx;
+        _mtvBestClearScratch.ny = ny;
+        _mtvBestClearScratch.pen = pushDist;
+        _mtvBestClearScratch.edgeIdx = edgeIdx;
       }
-    } else if (!bestFallback || cand.pen < bestFallback.pen) {
-      bestFallback = cand;
+    } else if (!hasFallback || pushDist < _mtvBestFallbackScratch.pen) {
+      hasFallback = true;
+      _mtvBestFallbackScratch.axis = Math.abs(nx) >= Math.abs(ny) ? 'x' : 'y';
+      _mtvBestFallbackScratch.dx = dx;
+      _mtvBestFallbackScratch.dy = dy;
+      _mtvBestFallbackScratch.nx = nx;
+      _mtvBestFallbackScratch.ny = ny;
+      _mtvBestFallbackScratch.pen = pushDist;
+      _mtvBestFallbackScratch.edgeIdx = edgeIdx;
     }
   }
 
-  return { bestClear, bestFallback };
+  _mtvPassOutScratch.bestClear = hasClear ? _mtvBestClearScratch : null;
+  _mtvPassOutScratch.bestFallback = hasFallback ? _mtvBestFallbackScratch : null;
+  return _mtvPassOutScratch;
 }
 
 function tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing, centerInside, refCx = null, refCy = null) {
   const pass1 = findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSign, allowBackFacing, centerInside, refCx, refCy);
-  let best = pass1.bestClear;
+  let hasBest = false;
+  if (pass1.bestClear) {
+    copyMtvScratch(_mtvMultiBestScratch, pass1.bestClear);
+    hasBest = true;
+  }
+  let hasFb = false;
+  if (pass1.bestFallback) {
+    copyMtvScratch(_mtvMultiFbScratch, pass1.bestFallback);
+    hasFb = true;
+  }
 
   // Wielokrotna projekcja MTV (do 3 krokow) dla wkleslych naroznikow i lukow,
   // porownywana dlugoscia z pojedynczym przejsciem (krotsze wyjscie z naroznika wygrywa).
-  if (pass1.bestFallback && (!best || pass1.bestFallback.pen < best.pen)) {
-    let accDx = pass1.bestFallback.dx;
-    let accDy = pass1.bestFallback.dy;
+  if (hasFb && (!hasBest || _mtvMultiFbScratch.pen < _mtvMultiBestScratch.pen)) {
+    let accDx = _mtvMultiFbScratch.dx;
+    let accDy = _mtvMultiFbScratch.dy;
     const hasRef = (typeof refCx === 'number' && typeof refCy === 'number');
     for (let step = 0; step < 2; step++) {
       const curCenterIn = hasRef ? false : pointInPolygon(boxX + accDx + boxW * 0.5, boxY + accDy + boxH * 0.5, poly);
@@ -745,28 +882,27 @@ function tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSig
       if (totalPen > 1e-5 && !aabbOverlapsClosedPolygon(boxX + accDx, boxY + accDy, boxW, boxH, poly, bounds)) {
         const effNx = accDx / totalPen;
         const effNy = accDy / totalPen;
-        const multiCand = {
-          hit: true,
-          axis: Math.abs(effNx) >= Math.abs(effNy) ? 'x' : 'y',
-          dx: accDx,
-          dy: accDy,
-          nx: effNx,
-          ny: effNy,
-          pen: totalPen,
-          edgeIdx: -1
-        };
-        if (!best || multiCand.pen < best.pen) {
-          best = multiCand;
+        if (!hasBest || totalPen < _mtvMultiBestScratch.pen) {
+          hasBest = true;
+          _mtvMultiBestScratch.axis = Math.abs(effNx) >= Math.abs(effNy) ? 'x' : 'y';
+          _mtvMultiBestScratch.dx = accDx;
+          _mtvMultiBestScratch.dy = accDy;
+          _mtvMultiBestScratch.nx = effNx;
+          _mtvMultiBestScratch.ny = effNy;
+          _mtvMultiBestScratch.pen = totalPen;
+          _mtvMultiBestScratch.edgeIdx = -1;
         }
         break;
       }
     }
   }
 
-  return { best, fallback: pass1.bestFallback };
+  _mtvMultiOutScratch.best = hasBest ? _mtvMultiBestScratch : null;
+  _mtvMultiOutScratch.fallback = hasFb ? _mtvMultiFbScratch : null;
+  return _mtvMultiOutScratch;
 }
 
-export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds = null, opts = {}) {
+export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds = null, opts = null) {
   if (!Array.isArray(poly) || poly.length < 3) return null;
   const b = bounds || computePolygonBounds(poly);
   const boxRight = boxX + boxW;
@@ -776,15 +912,15 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
     return null;
   }
 
-  const vy = (typeof opts.vy === 'number') ? opts.vy : 0;
-  const prevBottom = (typeof opts.prevBottom === 'number') ? opts.prevBottom : boxBottom;
+  const vy = (opts && typeof opts.vy === 'number') ? opts.vy : 0;
+  const prevBottom = (opts && typeof opts.prevBottom === 'number') ? opts.prevBottom : boxBottom;
 
   // Kierunek nawijania (dla CW w Y-down area2 < 0 -> normalna zewnetrzna krawedzi a->c to (dy, -dx))
   const windingSign = getPolygonSignedArea2(poly) <= 0 ? 1 : -1;
   const centerX = boxX + boxW * 0.5;
   const centerY = boxY + boxH * 0.5;
   const centerInside = pointInPolygon(centerX, centerY, poly);
-  const hasPrevPos = (typeof opts.prevX === 'number' && typeof opts.prevY === 'number' && Number.isFinite(opts.prevX) && Number.isFinite(opts.prevY));
+  const hasPrevPos = !!(opts && typeof opts.prevX === 'number' && typeof opts.prevY === 'number' && Number.isFinite(opts.prevX) && Number.isFinite(opts.prevY));
   const prevCx = hasPrevPos ? (opts.prevX + boxW * 0.5) : centerX;
   const prevCy = hasPrevPos ? (opts.prevY + boxH * 0.5) : centerY;
   const prevCenterOutside = hasPrevPos && !pointInPolygon(prevCx, prevCy, poly);
@@ -825,13 +961,13 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
         );
         if (bevel) return bevel;
       }
-      return frontRes.best;
+      return copyMtvScratch(_aabbFinalScratch, frontRes.best);
     }
   }
 
   // 2. Pelna projekcja po wszystkich krawedziach (takze dla srodka wewnatrz SOLID poligonu)
   const anyRes = tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, b, windingSign, true, centerInside);
-  if (anyRes.best) return anyRes.best;
+  if (anyRes.best) return copyMtvScratch(_aabbFinalScratch, anyRes.best);
 
   // 3. Awaryjne wypchniecie po najblizszej krawedzi na ZEWNATRZ, gdy srodek (cx, cy) jest wewnatrz SOLID wielokata
   if (centerInside) {
@@ -841,7 +977,7 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
     for (let i = 0; i < n; i++) {
       const a = poly[i];
       const c = poly[(i + 1) % n];
-      const dSq = pointToSegmentDistSq(centerX, centerY, a.x, a.y, c.x, c.y).distSq;
+      const dSq = pointToSegmentDistSqVal(centerX, centerY, a.x, a.y, c.x, c.y);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestEdge = i;
@@ -852,75 +988,89 @@ export function resolveAABBvsClosedPolygon(boxX, boxY, boxW, boxH, poly, bounds 
       if (norm) {
         const a = poly[bestEdge];
         const edgeProj = a.x * norm.nx + a.y * norm.ny;
-        const corners = [
-          { x: boxX, y: boxY },
-          { x: boxRight, y: boxY },
-          { x: boxRight, y: boxBottom },
-          { x: boxX, y: boxBottom }
-        ];
+        _mtvCornerX[0] = boxX; _mtvCornerY[0] = boxY;
+        _mtvCornerX[1] = boxRight; _mtvCornerY[1] = boxY;
+        _mtvCornerX[2] = boxRight; _mtvCornerY[2] = boxBottom;
+        _mtvCornerX[3] = boxX; _mtvCornerY[3] = boxBottom;
         let minCornerProj = Infinity;
         for (let ci = 0; ci < 4; ci++) {
-          const proj = corners[ci].x * norm.nx + corners[ci].y * norm.ny;
+          const proj = _mtvCornerX[ci] * norm.nx + _mtvCornerY[ci] * norm.ny;
           if (proj < minCornerProj) minCornerProj = proj;
         }
         const pushDist = Math.max(1.0, (edgeProj - minCornerProj) + 1.0);
-        const dx = norm.nx * pushDist;
-        const dy = norm.ny * pushDist;
-        return {
-          hit: true,
-          axis: Math.abs(norm.nx) >= Math.abs(norm.ny) ? 'x' : 'y',
-          dx,
-          dy,
-          nx: norm.nx,
-          ny: norm.ny,
-          pen: pushDist
-        };
+        _aabbFinalScratch.hit = true;
+        _aabbFinalScratch.axis = Math.abs(norm.nx) >= Math.abs(norm.ny) ? 'x' : 'y';
+        _aabbFinalScratch.dx = norm.nx * pushDist;
+        _aabbFinalScratch.dy = norm.ny * pushDist;
+        _aabbFinalScratch.nx = norm.nx;
+        _aabbFinalScratch.ny = norm.ny;
+        _aabbFinalScratch.pen = pushDist;
+        _aabbFinalScratch.edgeIdx = bestEdge;
+        return _aabbFinalScratch;
       }
     }
   }
 
   // 4. Fallback dla glebokiego zakleszczenia: najmniejsze wypchniecie z faktycznego przedzialu poziomego/pionowego (NIGDY AABB maxY!)
-  let bestCard = anyRes.fallback;
-  const sampleYs = [boxY + 2, centerY, boxBottom - 2];
-  for (let i = 0; i < sampleYs.length; i++) {
-    const hSpans = getPolygonHorizontalSpansAtY(poly, sampleYs[i]);
+  let hasCard = false;
+  if (anyRes.fallback) {
+    hasCard = true;
+    _aabbCardScratch.axis = anyRes.fallback.axis;
+    _aabbCardScratch.dx = anyRes.fallback.dx;
+    _aabbCardScratch.dy = anyRes.fallback.dy;
+    _aabbCardScratch.nx = anyRes.fallback.nx;
+    _aabbCardScratch.ny = anyRes.fallback.ny;
+    _aabbCardScratch.pen = anyRes.fallback.pen;
+  }
+  _sampleYsScratch[0] = boxY + 2;
+  _sampleYsScratch[1] = centerY;
+  _sampleYsScratch[2] = boxBottom - 2;
+  for (let i = 0; i < 3; i++) {
+    const hSpans = getPolygonHorizontalSpansAtY(poly, _sampleYsScratch[i]);
     for (let s = 0; s < hSpans.length; s++) {
       const sp = hSpans[s];
       if (boxRight > sp.minX && boxX < sp.maxX) {
         const pLeft = boxRight - sp.minX + 0.5;
+        if (!hasCard || pLeft < _aabbCardScratch.pen) {
+          hasCard = true;
+          _aabbCardScratch.axis = 'x'; _aabbCardScratch.dx = -pLeft; _aabbCardScratch.dy = 0;
+          _aabbCardScratch.nx = -1; _aabbCardScratch.ny = 0; _aabbCardScratch.pen = pLeft;
+        }
         const pRight = sp.maxX - boxX + 0.5;
-        const cLeft = { hit: true, axis: 'x', dx: -pLeft, dy: 0, nx: -1, ny: 0, pen: pLeft };
-        const cRight = { hit: true, axis: 'x', dx: pRight, dy: 0, nx: 1, ny: 0, pen: pRight };
-        for (const cand of [cLeft, cRight]) {
-          if (!bestCard || cand.pen < bestCard.pen) {
-            bestCard = cand;
-          }
+        if (!hasCard || pRight < _aabbCardScratch.pen) {
+          hasCard = true;
+          _aabbCardScratch.axis = 'x'; _aabbCardScratch.dx = pRight; _aabbCardScratch.dy = 0;
+          _aabbCardScratch.nx = 1; _aabbCardScratch.ny = 0; _aabbCardScratch.pen = pRight;
         }
       }
     }
   }
 
-  const sampleXs = [boxX + 2, centerX, boxRight - 2];
-  for (let i = 0; i < sampleXs.length; i++) {
-    const vSpans = getPolygonVerticalSpansAtX(poly, sampleXs[i], windingSign);
+  _sampleXsScratch[0] = boxX + 2;
+  _sampleXsScratch[1] = centerX;
+  _sampleXsScratch[2] = boxRight - 2;
+  for (let i = 0; i < 3; i++) {
+    const vSpans = getPolygonVerticalSpansAtX(poly, _sampleXsScratch[i], windingSign);
     for (let s = 0; s < vSpans.length; s++) {
       const sp = vSpans[s];
       if (boxBottom > sp.minY && boxY < sp.maxY) {
         const pUp = boxBottom - sp.minY + 0.5;
-        const pDown = sp.maxY - boxY + 0.5;
-        const cDown = { hit: true, axis: 'y', dx: 0, dy: pDown, nx: 0, ny: 1, pen: pDown };
-        if (sp.topWalkable || hasWalkableTopOverlap) {
-          const cUp = { hit: true, axis: 'y', dx: 0, dy: -pUp, nx: 0, ny: -1, pen: pUp };
-          if (!bestCard || cUp.pen < bestCard.pen) bestCard = cUp;
+        if ((sp.topWalkable || hasWalkableTopOverlap) && (!hasCard || pUp < _aabbCardScratch.pen)) {
+          hasCard = true;
+          _aabbCardScratch.axis = 'y'; _aabbCardScratch.dx = 0; _aabbCardScratch.dy = -pUp;
+          _aabbCardScratch.nx = 0; _aabbCardScratch.ny = -1; _aabbCardScratch.pen = pUp;
         }
-        if (!bestCard || cDown.pen < bestCard.pen) {
-          bestCard = cDown;
+        const pDown = sp.maxY - boxY + 0.5;
+        if (!hasCard || pDown < _aabbCardScratch.pen) {
+          hasCard = true;
+          _aabbCardScratch.axis = 'y'; _aabbCardScratch.dx = 0; _aabbCardScratch.dy = pDown;
+          _aabbCardScratch.nx = 0; _aabbCardScratch.ny = 1; _aabbCardScratch.pen = pDown;
         }
       }
     }
   }
 
-  return bestCard || null;
+  return hasCard ? _aabbCardScratch : null;
 }
 
 const _tmpCirclePolyBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
@@ -1112,7 +1262,7 @@ export function intersectSegmentWithClosedPolygon(x1, y1, x2, y2, poly, bounds =
     for (let i = 0; i < n; i++) {
       const a = poly[i];
       const c = poly[(i + 1) % n];
-      const dSq = pointToSegmentDistSq(x1, y1, a.x, a.y, c.x, c.y).distSq;
+      const dSq = pointToSegmentDistSqVal(x1, y1, a.x, a.y, c.x, c.y);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestEdgeIdx = i;

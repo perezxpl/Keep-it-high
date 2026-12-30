@@ -541,17 +541,19 @@ let refreshSampleCount = 0;
 let refreshSampleSum = 0;
 
 function loop(now) {
+  const loopWallStart = (typeof performance !== 'undefined') ? performance.now() : 0;
   requestAnimationFrame(loop);
   beginFrame(now);
-  const frameLoopStartTime = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-  const currentTime = (typeof now === 'number' && now > 0) ? now : performance.now();
+  const frameLoopStartTime = loopWallStart || Date.now();
+  const currentTime = (typeof now === 'number' && now > 0) ? now : frameLoopStartTime;
   if (lastTime === 0) {
     lastTime = currentTime;
     beginSection('update');
     update();
     endSection('update');
     draw();
-    endFrame();
+    const firstLoopTotalMs = (typeof performance !== 'undefined') ? Math.max(0, performance.now() - loopWallStart) : 0;
+    endFrame(firstLoopTotalMs);
     return;
   }
 
@@ -651,7 +653,8 @@ function loop(now) {
   if (typeof updatePhysicsWatchdog === 'function') {
     updatePhysicsWatchdog(delta / 1000, frameExecMs);
   }
-  endFrame();
+  const loopTotalMs = (typeof performance !== 'undefined') ? Math.max(0, performance.now() - loopWallStart) : frameExecMs;
+  endFrame(loopTotalMs);
 }
 
 let bgSimulationInterval = null;

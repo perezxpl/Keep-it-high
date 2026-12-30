@@ -37,6 +37,10 @@ import { getPlayerColliderHeight, setPlayerGroundNormal, setPlayerGroundNormalFr
 const MAX_SUBSTEP_PX = 6;
 const MAX_SUBSTEPS = 8;
 const _polyOptsScratch = { prevBottom: 0, prevTop: 0, prevX: 0, prevY: 0, vy: 0 };
+const _walkPolyOptsScratch = {
+  vy: 0, headY: 0, wasGrounded: false, oneWay: false,
+  isGroundedStep: false, maxStepUp: 28, maxRetentionDiff: 36, horizEps: 8
+};
 const _seamBevelScratch = { x: 0, y: 0, dir: 0 };
 const _stepUpOptsScratch = {
   vy: 0, headY: 0, wasGrounded: true, oneWay: false,
@@ -695,16 +699,15 @@ export function checkPlayerPlatformLanding(p, groundY) {
       if (plat.isClosedPolygon && Array.isArray(plat.polygon) && plat.polygon.length >= 3) {
         // Wielopoziomowe chodzone krawedzie poligonu (gorny grzbiet ORAZ wewnetrzne polki pod nawisami).
         // Twarda zasada: ZADNEGO fallbacku na AABB (plat.y / plat.x..plat.x+plat.w) ani surfacePoints!
-        surf = getWalkablePolygonSurfaceYAtX(plat.polygon, centerX, feetY, prevBottom, {
-          vy: p.vy || 0,
-          headY: p.y,
-          wasGrounded: isCurrent && !p.isJumping,
-          oneWay: !!plat.oneWay,
-          isGroundedStep: !!(p.onGround && !p.isJumping),
-          maxStepUp: 28,
-          maxRetentionDiff: 36,
-          horizEps: Math.max(4, halfW * 0.65)
-        });
+        _walkPolyOptsScratch.vy = p.vy || 0;
+        _walkPolyOptsScratch.headY = p.y;
+        _walkPolyOptsScratch.wasGrounded = isCurrent && !p.isJumping;
+        _walkPolyOptsScratch.oneWay = !!plat.oneWay;
+        _walkPolyOptsScratch.isGroundedStep = !!(p.onGround && !p.isJumping);
+        _walkPolyOptsScratch.maxStepUp = 28;
+        _walkPolyOptsScratch.maxRetentionDiff = 36;
+        _walkPolyOptsScratch.horizEps = Math.max(4, halfW * 0.65);
+        surf = getWalkablePolygonSurfaceYAtX(plat.polygon, centerX, feetY, prevBottom, _walkPolyOptsScratch);
         if (!surf) continue;
         surfWorldSlope = Number.isFinite(surf.slope) ? surf.slope : 0;
       } else {
@@ -716,7 +719,11 @@ export function checkPlayerPlatformLanding(p, groundY) {
 
       // Sprawdzenie podwyższeń i cokołów bezpośrednio na platformie (np. centralny ołtarz z cokołem w Arenie 1)
       if (plat.props && plat.props.length > 0) {
-        const tier = plat.props.find(pr => (pr.type === 'altar_pedestal' || pr.type === 'sandbag_trench'));
+        let tier = null;
+        for (let pi = 0; pi < plat.props.length; pi++) {
+          const pr = plat.props[pi];
+          if (pr && (pr.type === 'altar_pedestal' || pr.type === 'sandbag_trench')) { tier = pr; break; }
+        }
         if (tier) {
           const tierLeft = plat.x + tier.rx;
           const tierRight = tierLeft + tier.w;

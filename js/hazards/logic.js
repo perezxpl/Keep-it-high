@@ -84,15 +84,25 @@ export function spawnBarrelShrapnel(x, y, barrelType = 'EXPLOSIVE') {
  * Oblicza wysokość podłoża lub platformy pod beczką
  */
 let _lastBarrelSurfacePlat = null;
+let _cachedRawArenaId = '';
+let _cachedNormArenaId = 'arena-2';
+
+function getNormalizedArenaId(rawId) {
+  const src = rawId || 'arena-2';
+  if (src === _cachedRawArenaId) return _cachedNormArenaId;
+  _cachedRawArenaId = src;
+  _cachedNormArenaId = (typeof src === 'string' && src.indexOf('_') === -1 && src === src.toLowerCase())
+    ? src
+    : String(src).toLowerCase().replace(/_/g, '-');
+  return _cachedNormArenaId;
+}
 
 export function getBarrelSurfaceY(x, y, baseGroundY, arenaKeyOverride = null) {
   let arenaKey = arenaKeyOverride;
   if (!arenaKey) {
     const curArena = typeof getActiveArena === 'function' ? getActiveArena() : null;
     const rawId = curArena?.id || (typeof window !== 'undefined' ? window.activeArenaId : 'arena-2');
-    arenaKey = (typeof rawId === 'string' && rawId.indexOf('_') === -1 && rawId === rawId.toLowerCase())
-      ? rawId
-      : String(rawId || 'arena-2').toLowerCase().replace(/_/g, '-');
+    arenaKey = getNormalizedArenaId(rawId);
   }
   const isA5 = (arenaKey === 'arena-5' || arenaKey === 'prefab-tower');
   const isA4 = (arenaKey === 'arena-4' || arenaKey === 'arena-4-canyon-dam' || arenaKey === 'canyon-dam');
@@ -507,7 +517,7 @@ export function resolveBarrelWallCollisions(b, groundY, combatants = []) {
   const curArenaKey = (typeof getActiveArena === 'function')
     ? getActiveArena()?.id
     : (typeof window !== 'undefined' ? window.activeArenaId : null);
-  const normArenaKey = String(curArenaKey || '').toLowerCase().replace(/_/g, '-');
+  const normArenaKey = getNormalizedArenaId(curArenaKey);
   const isA3 = (normArenaKey === 'arena-3' || normArenaKey === 'arena-foundry');
   const isA5 = (normArenaKey === 'arena-5' || normArenaKey === 'prefab-tower');
 
@@ -1071,7 +1081,7 @@ export function detonateBarrel(barrel, combatants = [], groundY = 800, options =
 export function updateHazards(dt, combatants = [], groundY = 800) {
   const curArena = (typeof getActiveArena === 'function') ? getActiveArena() : null;
   const rawArenaId = curArena?.id || (typeof window !== 'undefined' ? window.activeArenaId : 'arena-2');
-  const arenaId = String(rawArenaId || 'arena-2').toLowerCase().replace(/_/g, '-');
+  const arenaId = getNormalizedArenaId(rawArenaId);
 
   // Automatyczna inicjalizacja przy zmianie areny
   if (hazardsState.currentArenaId !== arenaId) {

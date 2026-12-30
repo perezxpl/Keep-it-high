@@ -101,18 +101,40 @@ export function getPolygonBarrelSurfaceY(poly, px, refY) {
   if (!Array.isArray(poly) || poly.length < 3) return Infinity;
   let bestY = Infinity;
   const n = poly.length;
+  const p0 = poly[0];
+  let area2;
+  if (poly._sa2Len === n && poly._sa2X0 === p0.x && poly._sa2Y0 === p0.y) {
+    area2 = poly._sa2Val;
+  } else {
+    area2 = 0;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      area2 += (b.x - a.x) * (b.y + a.y);
+    }
+    poly._sa2Len = n;
+    poly._sa2X0 = p0.x;
+    poly._sa2Y0 = p0.y;
+    poly._sa2Val = area2;
+  }
+  const sign = area2 <= 0 ? 1 : -1;
   for (let i = 0; i < n; i++) {
     const a = poly[i];
     const c = poly[(i + 1) % n];
     const minEx = a.x < c.x ? a.x : c.x;
     const maxEx = a.x > c.x ? a.x : c.x;
     if (px < minEx - 1 || px > maxEx + 1) continue;
-    const norm = getPolygonEdgeOutwardNormal(poly, i);
-    if (!norm || norm.ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
     const dx = c.x - a.x;
     if (Math.abs(dx) <= 1e-5) continue;
-    const t = Math.max(0, Math.min(1, (px - a.x) / dx));
-    const edgeY = a.y + t * (c.y - a.y);
+    const dy = c.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-5) continue;
+    const ny = (-dx / len) * sign;
+    if (ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
+    let t = (px - a.x) / dx;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const edgeY = a.y + t * dy;
     if (refY <= edgeY + 18 && edgeY < bestY) {
       bestY = edgeY;
     }

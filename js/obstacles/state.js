@@ -830,13 +830,41 @@ export function getPlatformBounds(plat) {
   plat._cbW = pw;
   plat._cbH = thick;
   plat._cbA = angle;
-  plat._cachedBounds = { minX, maxX, minY, maxY, cx, cy };
-  return plat._cachedBounds;
+  let out = plat._cachedBounds;
+  if (!out) {
+    out = { minX, maxX, minY, maxY, cx, cy };
+    plat._cachedBounds = out;
+  } else {
+    out.minX = minX;
+    out.maxX = maxX;
+    out.minY = minY;
+    out.maxY = maxY;
+    out.cx = cx;
+    out.cy = cy;
+  }
+  return out;
+}
+
+const _surfaceInfoScratch = { surfaceY: 0, slope: 0, nx: 0, ny: -1, angle: 0 };
+const _obbCornerX = new Float64Array(4);
+const _obbCornerY = new Float64Array(4);
+
+function _setSurfaceInfo(surfaceY, slope, nx, ny, angle) {
+  _surfaceInfoScratch.surfaceY = surfaceY;
+  _surfaceInfoScratch.slope = slope;
+  _surfaceInfoScratch.nx = nx;
+  _surfaceInfoScratch.ny = ny;
+  _surfaceInfoScratch.angle = angle;
+  return _surfaceInfoScratch;
+}
+
+function _getSurfacePtY(pt, groundY) {
+  return (pt && pt.y !== undefined ? pt.y : (groundY - ((pt && pt.relY) || 0)));
 }
 
 export function getPlatformSurfaceInfo(plat, px, groundY) {
   if (!plat) {
-    return { surfaceY: groundY, slope: 0, nx: 0, ny: -1, angle: 0 };
+    return _setSurfaceInfo(groundY, 0, 0, -1, 0);
   }
 
   // Zamkniete wielokaty (luki, rury, skaly): wylacznie prawdziwe chodzone krawedzie plat.polygon,
@@ -845,58 +873,36 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
     return getPolygonWalkableSurfaceInfoAtX(plat.polygon, px);
   }
 
-  const getPtY = (pt) => (pt && pt.y !== undefined ? pt.y : (groundY - ((pt && pt.relY) || 0)));
-
   // Obsługa wielokątnych platform o zmiennym profilu (organic multi-segment slopes)
   if (Array.isArray(plat.surfacePoints) && plat.surfacePoints.length >= 2) {
     const pts = plat.surfacePoints;
     if (px <= pts[0].x) {
       const dx = pts[1].x - pts[0].x;
-      const dy = getPtY(pts[1]) - getPtY(pts[0]);
-      const slope = -dy / (dx || 1);
+      const y0 = _getSurfacePtY(pts[0], groundY);
+      const dy = _getSurfacePtY(pts[1], groundY) - y0;
       const len = Math.hypot(dx, dy) || 1;
-      return {
-        surfaceY: getPtY(pts[0]),
-        slope,
-        nx: dy / len,
-        ny: -dx / len,
-        angle: Math.atan2(dy, dx)
-      };
+      return _setSurfaceInfo(y0, -dy / (dx || 1), dy / len, -dx / len, Math.atan2(dy, dx));
     }
     if (px >= pts[pts.length - 1].x) {
       const p0 = pts[pts.length - 2];
       const p1 = pts[pts.length - 1];
       const dx = p1.x - p0.x;
-      const dy = getPtY(p1) - getPtY(p0);
-      const slope = -dy / (dx || 1);
+      const y1 = _getSurfacePtY(p1, groundY);
+      const dy = y1 - _getSurfacePtY(p0, groundY);
       const len = Math.hypot(dx, dy) || 1;
-      return {
-        surfaceY: getPtY(p1),
-        slope,
-        nx: dy / len,
-        ny: -dx / len,
-        angle: Math.atan2(dy, dx)
-      };
+      return _setSurfaceInfo(y1, -dy / (dx || 1), dy / len, -dx / len, Math.atan2(dy, dx));
     }
     for (let i = 0; i < pts.length - 1; i++) {
       const p0 = pts[i];
       const p1 = pts[i + 1];
       if (px >= p0.x && px <= p1.x) {
         const dx = p1.x - p0.x;
-        const y0 = getPtY(p0);
-        const y1 = getPtY(p1);
+        const y0 = _getSurfacePtY(p0, groundY);
+        const y1 = _getSurfacePtY(p1, groundY);
         const dy = y1 - y0;
         const t = dx > 0 ? (px - p0.x) / dx : 0;
-        const curY = y0 + t * dy;
-        const slope = -dy / (dx || 1);
         const len = Math.hypot(dx, dy) || 1;
-        return {
-          surfaceY: curY,
-          slope,
-          nx: dy / len,
-          ny: -dx / len,
-          angle: Math.atan2(dy, dx)
-        };
+        return _setSurfaceInfo(y0 + t * dy, -dy / (dx || 1), dy / len, -dx / len, Math.atan2(dy, dx));
       }
     }
   }
@@ -916,16 +922,8 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
     }
     const dy = y1 - y0;
     const t = Math.max(0, Math.min(1, (px - plat.x) / dx));
-    const curY = y0 + t * dy;
-    const slope = -dy / dx;
     const len = Math.hypot(dx, dy) || 1;
-    return {
-      surfaceY: curY,
-      slope,
-      nx: -dy / len,
-      ny: -dx / len,
-      angle: Math.atan2(dy, dx)
-    };
+    return _setSurfaceInfo(y0 + t * dy, -dy / dx, -dy / len, -dx / len, Math.atan2(dy, dx));
   }
 
   // Obsługa obróconych klocków i odłamków (Fallen Debris OBB)
@@ -938,29 +936,28 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
     const hw = plat.w / 2;
     const hh = thick / 2;
 
-    const corners = [
-      { x: -hw * cosA - -hh * sinA + cx, y: -hw * sinA + -hh * cosA + cy },
-      { x:  hw * cosA - -hh * sinA + cx, y:  hw * sinA + -hh * cosA + cy },
-      { x:  hw * cosA -  hh * sinA + cx, y:  hw * sinA +  hh * cosA + cy },
-      { x: -hw * cosA -  hh * sinA + cx, y: -hw * sinA +  hh * cosA + cy }
-    ];
+    _obbCornerX[0] = -hw * cosA + hh * sinA + cx; _obbCornerY[0] = -hw * sinA - hh * cosA + cy;
+    _obbCornerX[1] =  hw * cosA + hh * sinA + cx; _obbCornerY[1] =  hw * sinA - hh * cosA + cy;
+    _obbCornerX[2] =  hw * cosA - hh * sinA + cx; _obbCornerY[2] =  hw * sinA + hh * cosA + cy;
+    _obbCornerX[3] = -hw * cosA - hh * sinA + cx; _obbCornerY[3] = -hw * sinA + hh * cosA + cy;
 
     let bestY = null;
     let bestSlope = 0;
     for (let i = 0; i < 4; i++) {
-      const p1 = corners[i];
-      const p2 = corners[(i + 1) % 4];
-      const minSegX = Math.min(p1.x, p2.x);
-      const maxSegX = Math.max(p1.x, p2.x);
+      const j = (i + 1) & 3;
+      const x1 = _obbCornerX[i], y1 = _obbCornerY[i];
+      const x2 = _obbCornerX[j], y2 = _obbCornerY[j];
+      const minSegX = x1 < x2 ? x1 : x2;
+      const maxSegX = x1 > x2 ? x1 : x2;
       if (px >= minSegX - 1.0 && px <= maxSegX + 1.0) {
-        const dx = p2.x - p1.x;
-        const dy = p2.y - p1.y;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
         let yAtPx;
         if (Math.abs(dx) < 0.001) {
-          yAtPx = Math.min(p1.y, p2.y);
+          yAtPx = y1 < y2 ? y1 : y2;
         } else {
-          const t = Math.max(0, Math.min(1, (px - p1.x) / dx));
-          yAtPx = p1.y + t * dy;
+          const t = Math.max(0, Math.min(1, (px - x1) / dx));
+          yAtPx = y1 + t * dy;
         }
         if (bestY === null || yAtPx < bestY) {
           bestY = yAtPx;
@@ -969,23 +966,11 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
       }
     }
     if (bestY !== null) {
-      return {
-        surfaceY: bestY,
-        slope: bestSlope,
-        nx: 0,
-        ny: -1,
-        angle: plat.angle
-      };
+      return _setSurfaceInfo(bestY, bestSlope, 0, -1, plat.angle);
     }
   }
 
-  return {
-    surfaceY: (plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)),
-    slope: 0,
-    nx: 0,
-    ny: -1,
-    angle: 0
-  };
+  return _setSurfaceInfo((plat.y !== undefined) ? plat.y : (groundY - (plat.relY || 0)), 0, 0, -1, 0);
 }
 
 export function getPlatformSurfaceY(plat, px, groundY) {
