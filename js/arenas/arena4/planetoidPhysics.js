@@ -520,10 +520,10 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
       ps.recoilR = Math.max(0, ps.recoilR - safeDt * rate);
     }
     if (ps.barrelHeatL > 0) {
-      ps.barrelHeatL = Math.max(0, ps.barrelHeatL - safeDt * 0.24);
+      ps.barrelHeatL = Math.max(0, ps.barrelHeatL - safeDt * 0.22);
     }
     if (ps.barrelHeatR > 0) {
-      ps.barrelHeatR = Math.max(0, ps.barrelHeatR - safeDt * 0.24);
+      ps.barrelHeatR = Math.max(0, ps.barrelHeatR - safeDt * 0.22);
     }
     if (ps.mortarRecoil > 0) {
       const rate = (def.turret.recoilKick || 20) / Math.max(0.08, def.turret.recoilReturnSec || 0.38);

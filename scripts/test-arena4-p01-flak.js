@@ -31,6 +31,9 @@ function makeMockCtx() {
   let gradientCalls = 0;
   let filterUsed = false;
   let drawCalls = 0;
+  let arcCalls = 0;
+  let fillCalls = 0;
+  let strokeCalls = 0;
   let _sb = 0;
   let _flt = 'none';
   const chk = (a) => {
@@ -48,17 +51,17 @@ function makeMockCtx() {
     translate(...a) { chk(a); }, rotate(...a) { chk(a); }, scale(...a) { chk(a); },
     setTransform(...a) { chk(a); }, setLineDash() {},
     beginPath() {}, closePath() {},
-    moveTo(...a) { chk(a); }, lineTo(...a) { chk(a); }, arc(...a) { chk(a); },
-    fill() { drawCalls++; }, stroke() { drawCalls++; },
+    moveTo(...a) { chk(a); }, lineTo(...a) { chk(a); }, arc(...a) { chk(a); arcCalls++; },
+    fill() { drawCalls++; fillCalls++; }, stroke() { drawCalls++; strokeCalls++; },
     fillRect(...a) { chk(a); drawCalls++; }, strokeRect(...a) { chk(a); drawCalls++; },
     drawImage(_i, ...a) { chk(a); drawCalls++; }, fillText(_t, ...a) { chk(a); drawCalls++; },
     createLinearGradient() { gradientCalls++; return { addColorStop() {} }; },
     createRadialGradient() { gradientCalls++; return { addColorStop() {} }; }
   };
-  return { ctx, getStats: () => ({ nanCount, maxShadowBlur, gradientCalls, filterUsed, drawCalls }) };
+  return { ctx, getStats: () => ({ nanCount, maxShadowBlur, gradientCalls, filterUsed, drawCalls, arcCalls, fillCalls, strokeCalls }) };
 }
 
-test('1. P-01 HE-Flak stats, alternating 6-round burst, barrelHeat L/R heating & cooling', () => {
+test('1. P-01 HE-Flak stats, steady continuous alternating fire (no burst pause), barrelHeat L/R heating & cooling', () => {
   resetArena4();
   const played = [];
   const shakes = [];
@@ -74,32 +77,63 @@ test('1. P-01 HE-Flak stats, alternating 6-round burst, barrelHeat L/R heating &
   assert.equal(t.blastRadius, 96);
   assert.equal(t.airburstRadius, 40);
   assert.equal(t.projectileSpeed, 44);
-  assert.equal(t.burstCount, 6);
-  assert.equal(t.fireInterval, 0.072);
-  assert.equal(t.burstCooldown, 0.58);
+  assert.equal(t.burstCount, 0);
+  assert.equal(t.fireInterval, 0.165);
+  assert.equal(t.burstCooldown, 0);
   assert.equal(t.maxAmmo, 72);
 
   const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
   assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'ODLAMEK' }), true);
 
   let shots = 0;
+  let upperShots = 0;
+  let lowerShots = 0;
+  let prevBarrel = -1;
   let prevAmmo = orbitalControlState.ammoLeft;
-  for (let f = 0; f < 45; f++) {
+  const shotFrames = [];
+  let maxCooldownSeen = 0;
+  for (let f = 0; f < 130; f++) {
     feedOrbitalInput(0, 'WORLD', p1.turretX + 1200, p1.turretY, true);
     updateArena4(1 / 60, [op]);
+    if (orbitalControlState.fireCooldown > maxCooldownSeen) {
+      maxCooldownSeen = orbitalControlState.fireCooldown;
+    }
     if (orbitalControlState.ammoLeft < prevAmmo) {
-      shots += prevAmmo - orbitalControlState.ammoLeft;
+      const firedCount = prevAmmo - orbitalControlState.ammoLeft;
+      assert.equal(firedCount, 1, 'At 0.165 s cadence only 1 shot should fire per 60 Hz frame');
+      shots += 1;
+      shotFrames.push(f);
+      if (p1.lastFiredBarrel === 0) upperShots++;
+      else lowerShots++;
+      if (prevBarrel !== -1) {
+        assert.notEqual(p1.lastFiredBarrel, prevBarrel, `Barrels must alternate strictly on shot ${shots}`);
+      }
+      prevBarrel = p1.lastFiredBarrel;
       prevAmmo = orbitalControlState.ammoLeft;
     }
-    if (shots >= 6) break;
+    if (shots >= 10) break;
   }
-  assert.equal(shots, 6, 'Must fire full 6-round burst');
-  assert.ok(orbitalControlState.fireCooldown >= 0.50, `Burst cooldown must trigger after 6th shot (got ${orbitalControlState.fireCooldown})`);
-  assert.ok(p1.barrelHeatL > 0.5, `Left barrel must heat up (got ${p1.barrelHeatL})`);
-  assert.ok(p1.barrelHeatR > 0.5, `Right barrel must heat up (got ${p1.barrelHeatR})`);
+  assert.equal(shots, 10, 'Must fire continuously past old 6-round burst limit');
+  assert.equal(upperShots, 5, 'Upper barrel must fire half the shots');
+  assert.equal(lowerShots, 5, 'Lower barrel must fire half the shots');
+  assert.ok(maxCooldownSeen <= 0.165 + 1e-6, `No burstCooldown pause allowed (maxCooldown=${maxCooldownSeen})`);
+  for (let i = 1; i < shotFrames.length; i++) {
+    const gap = shotFrames[i] - shotFrames[i - 1];
+    assert.ok(gap >= 9 && gap <= 11, `Continuous shot cadence gap must be ~10 frames (~0.165s), got ${gap} between shot ${i} and ${i + 1}`);
+  }
+  assert.ok(p1.barrelHeatL > 0.30 && p1.barrelHeatL < 1.0, `Left barrel must heat gradually over ~1.7s (got ${p1.barrelHeatL})`);
+  assert.ok(p1.barrelHeatR > 0.30 && p1.barrelHeatR < 1.0, `Right barrel must heat gradually over ~1.7s (got ${p1.barrelHeatR})`);
   assert.ok(played.some((s) => s.id === 'weapon_shotgun'), 'Must trigger valid weapon_shotgun audio ID');
   assert.ok(played.some((s) => s.id === 'weapon_rpg7'), 'Must layer deep weapon_rpg7 bass punch');
   assert.ok(shakes.some((v) => v >= 4), 'Must trigger weighty screenShake on P-01 fire');
+
+  // Continue sustained fire to verify barrels reach high heat over several seconds
+  for (let f = 0; f < 160; f++) {
+    feedOrbitalInput(0, 'WORLD', p1.turretX + 1200, p1.turretY, true);
+    updateArena4(1 / 60, [op]);
+  }
+  assert.ok(p1.barrelHeatL > 0.85, `Left barrel must reach hot state after sustained fire (got ${p1.barrelHeatL})`);
+  assert.ok(p1.barrelHeatR > 0.85, `Right barrel must reach hot state after sustained fire (got ${p1.barrelHeatR})`);
 
   const heatBeforeCool = p1.barrelHeatL;
   for (let f = 0; f < 60; f++) {
@@ -171,6 +205,32 @@ test('3. P-01 detonates fuel barrels & renders clean VFX (0 shadowBlur, 0 gradie
   for (let f = 0; f < 6; f++) updateArena4(1 / 60, [op]);
   assert.ok(damagedBarrels.length >= 1, 'P-01 shell must reliably damage/detonate barrels in path');
   assert.ok(barrel.hp <= 0 && barrel.fuseTimer > 0, 'Fuel barrel must arm fuse on P-01 hit');
+
+  // Renderer audit: verify no translucent arc-cone sector is drawn for any planetoid turret
+  for (const ps of planetoidStates) {
+    ps.muzzleFlashTimer = 0;
+    ps.mortarSmokeTimer = 0;
+    ps.isControlled = false;
+    const idleAudit = makeMockCtx();
+    drawPlanetoidTurretAimAndMuzzleFx(idleAudit.ctx, ps, orbitalControlState, 1.2);
+    const is = idleAudit.getStats();
+    assert.equal(is.arcCalls, 0, `${ps.id} idle turret must NOT draw translucent arc cone`);
+    assert.equal(is.fillCalls, 0, `${ps.id} idle turret must NOT fill arc sector`);
+    assert.equal(is.strokeCalls, 0, `${ps.id} idle turret must NOT draw cone rays`);
+
+    ps.isControlled = true;
+    const ctrlAudit = makeMockCtx();
+    drawPlanetoidTurretAimAndMuzzleFx(ctrlAudit.ctx, ps, orbitalControlState, 1.2);
+    const cs = ctrlAudit.getStats();
+    assert.equal(cs.arcCalls, 0, `${ps.id} controlled turret must NOT draw translucent arc cone`);
+    assert.equal(cs.fillCalls, 0, `${ps.id} controlled turret must NOT fill arc sector`);
+    assert.ok(cs.strokeCalls >= 1, `${ps.id} controlled turret must keep axial dashed aim line`);
+    assert.equal(cs.nanCount, 0, `${ps.id} aim line NaN`);
+    assert.equal(cs.maxShadowBlur, 0, `${ps.id} aim line shadowBlur`);
+    assert.equal(cs.gradientCalls, 0, `${ps.id} aim line gradients`);
+    assert.equal(cs.filterUsed, false, `${ps.id} aim line filter`);
+    ps.isControlled = false;
+  }
 
   // Renderer audit with hot barrels, active flash, active bolt, blast & particles
   p1.isControlled = true;

@@ -6,14 +6,13 @@
 //   2) drawPlanetoidMovingBarrels       (ruchome lufy na barrelPivot z odrzutem)
 //   3) [korpus wielokatow skalnych w renderer.js]
 //   4) drawPlanetoidCasemateShield      (nieruchoma przednia oslona pancernej kazamaty)
-//   5) drawPlanetoidTurretAimAndMuzzleFx (stozki celowania, blyski wylotu, dym, luki)
+//   5) drawPlanetoidTurretAimAndMuzzleFx (linia celowania, blyski wylotu, dym, luki)
 // Gotowe sloty pod podmiane na sprite'y WebP w Etapie 2B (casemateAnchor, barrelPivot,
 // recoilAxis, muzzleOffset, setTurretSpriteRegistry).
 // ZERO shadowBlur > 0, ZERO gradientow, ZERO ctx.filter, ZERO alokacji w draw().
 // ZERO EMOJIS.
 // =========================================================================
 
-const _dashArc = [8, 6];
 const _dashRail = [6, 5];
 const _dashFlakAim = [18, 9];
 const _dashEmpty = [];
@@ -831,7 +830,7 @@ export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null
 
 /**
  * WARSTWA 4 (w przestrzeni swiata, po postaciach):
- * Stozki limitu kata celowania, celownik, wiazka ladowania Railguna
+ * Czysty celownik osiowy, wiazka ladowania Railguna
  * oraz efekty wylotu (blysk przy aktywnej lufie P-01, dym z hamulca P-02, impuls P-03).
  */
 export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, nowTime) {
@@ -839,40 +838,11 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
   const tDef = ps.def.turret;
   const tx = ps.turretX;
   const ty = ps.turretY;
-  const centerAxis = tDef.baseAngle + ps.angle;
-  const arcMin = centerAxis - tDef.maxArcRad;
-  const arcMax = centerAxis + tDef.maxArcRad;
   const isCtrl = !!ps.isControlled;
 
-  // 1. Stozek katu celowania i linia lasera
-  const coneRadius = isCtrl ? 920 : 210;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(tx, ty);
-  ctx.arc(tx, ty, coneRadius, arcMin, arcMax);
-  ctx.closePath();
-  ctx.fillStyle = tDef.color;
-  ctx.globalAlpha = isCtrl ? 0.11 : 0.04;
-  ctx.fill();
-
-  ctx.globalAlpha = isCtrl ? 0.65 : 0.22;
-  ctx.strokeStyle = tDef.color;
-  ctx.lineWidth = isCtrl ? 1.8 : 1.1;
-  ctx.setLineDash(_dashArc);
-  ctx.beginPath();
-  ctx.moveTo(tx, ty);
-  ctx.lineTo(tx + Math.cos(arcMin) * coneRadius, ty + Math.sin(arcMin) * coneRadius);
-  ctx.moveTo(tx, ty);
-  ctx.lineTo(tx + Math.cos(arcMax) * coneRadius, ty + Math.sin(arcMax) * coneRadius);
-  ctx.stroke();
-  ctx.setLineDash(_dashEmpty);
-
+  // 1. Czysta przerywana linia celowania biegnaca prosto od lufy (bez stozka kata)
   if (isCtrl) {
-    ctx.globalAlpha = 0.45;
-    ctx.beginPath();
-    ctx.arc(tx, ty, coneRadius, arcMin, arcMax);
-    ctx.stroke();
-
+    ctx.save();
     const aimA = ps.turretWorldAngle;
     const mLenBase = (tDef.muzzleOffset && tDef.muzzleOffset.x) || tDef.barrelLen || 52;
     const recBase = (tDef.type === 'RAILGUN') ? (ps.railRecoil || 0) : (tDef.type === 'NAPALM_MORTAR' ? (ps.mortarRecoil || 0) : 0);
@@ -944,8 +914,8 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
       ctx.lineTo(orbitalControlState.railAimEndX, orbitalControlState.railAimEndY);
       ctx.stroke();
     }
+    ctx.restore();
   }
-  ctx.restore();
 
   // 2. Efekty wylotowe na czubku lufy (w ukladzie obrotu lufy)
   const hasFlash = ps.muzzleFlashTimer > 0;

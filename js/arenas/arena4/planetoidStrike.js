@@ -537,11 +537,11 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
     ps.lastFiredBarrel = firedIdx;
     if (firedIdx === 0) {
       ps.recoilL = kick;
-      ps.barrelHeatL = Math.min(1, (ps.barrelHeatL || 0) + 0.22);
+      ps.barrelHeatL = Math.min(1, (ps.barrelHeatL || 0) + 0.16);
       sideOff = -spacing;
     } else {
       ps.recoilR = kick;
-      ps.barrelHeatR = Math.min(1, (ps.barrelHeatR || 0) + 0.22);
+      ps.barrelHeatR = Math.min(1, (ps.barrelHeatR || 0) + 0.16);
       sideOff = spacing;
     }
     ps.turretRecoil = kick;
@@ -569,15 +569,15 @@ function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {
 
   if (!fromNetwork) {
     orbitalControlState.ammoLeft = Math.max(0, orbitalControlState.ammoLeft - 1);
-    if (tDef.type === 'TWIN_AUTOCANNON' && tDef.burstCount > 1) {
+    if (tDef.type === 'TWIN_AUTOCANNON' && tDef.burstCount > 1 && tDef.burstCooldown > 0) {
       orbitalControlState.burstShotsFired = (orbitalControlState.burstShotsFired || 0) + 1;
       if (orbitalControlState.burstShotsFired >= tDef.burstCount) {
-        orbitalControlState.fireCooldown = tDef.burstCooldown || 0.58;
+        orbitalControlState.fireCooldown = tDef.burstCooldown;
         orbitalControlState.burstShotsFired = 0;
         orbitalControlState.burstResetTimer = 0;
       } else {
         orbitalControlState.fireCooldown = tDef.fireInterval;
-        orbitalControlState.burstResetTimer = tDef.burstCooldown || 0.58;
+        orbitalControlState.burstResetTimer = tDef.burstCooldown;
       }
     } else {
       orbitalControlState.fireCooldown = tDef.fireInterval;
@@ -1198,7 +1198,7 @@ export function updateOrbitalStrike(dt, combatants) {
         }
       } else {
         ps.chargeRatio = 0;
-        if (tDef.type === 'TWIN_AUTOCANNON' && !orbitalControlState.inputFiring && orbitalControlState.burstShotsFired > 0) {
+        if (tDef.type === 'TWIN_AUTOCANNON' && tDef.burstCount > 1 && !orbitalControlState.inputFiring && orbitalControlState.burstShotsFired > 0) {
           orbitalControlState.burstResetTimer -= safeDt;
           if (orbitalControlState.burstResetTimer <= 0) {
             orbitalControlState.burstShotsFired = 0;
@@ -1233,7 +1233,7 @@ export function updateOrbitalStrike(dt, combatants) {
     }
   }
 
-  // Okazjonalna smuga pary / dymku z rozgrzanych luf P-01 po zakonczeniu serii
+  // Okazjonalna smuga pary / dymku z rozgrzanych luf P-01 po przerwaniu ognia ciaglego
   tickP01BarrelVentSteam(safeDt, planetoidStates[0]);
 
   updateOrbitalProjectiles(safeDt, combatants);
