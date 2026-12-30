@@ -21,7 +21,10 @@ import {
   orbitalProjectiles,
   orbitalBeams,
   orbitalFlakBlasts,
-  orbitalFlakParticles
+  orbitalFlakParticles,
+  orbitalMortarBlasts,
+  orbitalMortarParticles,
+  orbitalMortarBomblets
 } from './planetoidStrike.js';
 import {
   stepBeltBackground,
@@ -658,7 +661,165 @@ function drawOrbitalFlakEffects(ctx) {
   ctx.globalCompositeOperation = prevComp;
 }
 
-function drawOrbitalProjectilesAndBeams(ctx) {
+function drawOrbitalMortarEffects(ctx, nowTime) {
+  const prevComp = ctx.globalCompositeOperation || 'source-over';
+
+  // 1. Ciezki dym wybuchu, smugi pocisku i dym/para lufy P-02 (czytelny na panoramie 0.115x)
+  for (let i = 0; i < orbitalMortarParticles.length; i++) {
+    const mp = orbitalMortarParticles[i];
+    if (!mp.active || mp.kind === 0 || mp.kind === 4) continue;
+    const frac = Math.max(0, Math.min(1, mp.life / Math.max(0.05, mp.maxLife)));
+    const age = 1 - frac;
+    const rad = mp.size * (0.75 + age * 1.55);
+    ctx.fillStyle = mp.color;
+    ctx.globalAlpha = frac * (mp.kind === 1 ? 0.68 : (mp.kind === 3 ? 0.58 : 0.48));
+    ctx.beginPath();
+    ctx.arc(mp.x, mp.y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Pulsujace, rozrzucane w wachlarzu sub-pociski kasetowe P-02
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < orbitalMortarBomblets.length; i++) {
+    const b = orbitalMortarBomblets[i];
+    if (!b.active) continue;
+    const pulse = 0.85 + 0.30 * Math.sin(nowTime * 38 + i * 2.1);
+    ctx.fillStyle = '#ff5500';
+    ctx.globalAlpha = 0.86;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 13 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fb923c';
+    ctx.globalAlpha = 0.94;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 8.5 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fffbeb';
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 4.5 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Sejsmiczna eksplozja glowna (podwojny pierscien do 210 px) i ostre wtorne wybuchy kasetowe
+  for (let i = 0; i < orbitalMortarBlasts.length; i++) {
+    const mb = orbitalMortarBlasts[i];
+    if (!mb.active) continue;
+    const frac = Math.max(0, Math.min(1, mb.life / Math.max(0.05, mb.maxLife)));
+    const age = 1 - frac;
+
+    if (!mb.isSub) {
+      const outerR = 26 + age * (mb.radius - 26);
+      const innerR = outerR * 0.84;
+
+      // Podwojny pierscien fali sejsmicznej (gruby i czytelny z panoramy 0.115x)
+      ctx.strokeStyle = '#f97316';
+      ctx.globalAlpha = frac * 0.88;
+      ctx.lineWidth = Math.max(4.5, 19 * frac);
+      ctx.beginPath();
+      ctx.arc(mb.x, mb.y, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fffbeb';
+      ctx.globalAlpha = frac * frac * 0.95;
+      ctx.lineWidth = Math.max(3.0, 11 * frac);
+      ctx.beginPath();
+      ctx.arc(mb.x, mb.y, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Wielowarstwowa kula ognia (#dc2626 -> #f97316 -> #fde047)
+      if (age < 0.72) {
+        const fireF = 1 - age / 0.72;
+        const fireR = (48 + age * 102);
+        ctx.fillStyle = '#dc2626';
+        ctx.globalAlpha = fireF * 0.72;
+        ctx.beginPath();
+        ctx.arc(mb.x, mb.y, fireR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#f97316';
+        ctx.globalAlpha = fireF * 0.84;
+        ctx.beginPath();
+        ctx.arc(mb.x, mb.y, fireR * 0.74, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fde047';
+        ctx.globalAlpha = fireF * 0.90;
+        ctx.beginPath();
+        ctx.arc(mb.x, mb.y, fireR * 0.44, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Oslepiajacy 2-klatkowy rdzen blysku (#fffbeb)
+      if (age < 0.14) {
+        const coreF = 1 - age / 0.14;
+        ctx.fillStyle = '#fffbeb';
+        ctx.globalAlpha = Math.min(1, coreF * 1.15);
+        ctx.beginPath();
+        ctx.arc(mb.x, mb.y, 48 + coreF * 44, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      const subR = 14 + age * (mb.radius - 14);
+      ctx.strokeStyle = '#fb923c';
+      ctx.globalAlpha = frac * 0.85;
+      ctx.lineWidth = Math.max(2.5, 9 * frac);
+      ctx.beginPath();
+      ctx.arc(mb.x, mb.y, subR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (age < 0.62) {
+        const sf = 1 - age / 0.62;
+        ctx.fillStyle = '#dc2626';
+        ctx.globalAlpha = sf * 0.78;
+        ctx.beginPath();
+        ctx.arc(mb.x, mb.y, 26 + age * 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.globalAlpha = sf * 0.92;
+        ctx.beginPath();
+        ctx.arc(mb.x, mb.y, 15 + age * 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (age < 0.22) {
+        const cf = 1 - age / 0.22;
+        ctx.fillStyle = '#fffbeb';
+        ctx.globalAlpha = cf;
+        ctx.beginPath();
+        ctx.arc(mb.x, mb.y, 18 * cf + 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 4. Gorace odlamki/iskry i rozżarzony zar
+  for (let i = 0; i < orbitalMortarParticles.length; i++) {
+    const mp = orbitalMortarParticles[i];
+    if (!mp.active) continue;
+    if (mp.kind === 0) {
+      const frac = Math.max(0, Math.min(1, mp.life / Math.max(0.05, mp.maxLife)));
+      ctx.strokeStyle = mp.color;
+      ctx.globalAlpha = frac;
+      ctx.lineWidth = Math.max(2.8, mp.size * frac);
+      ctx.beginPath();
+      ctx.moveTo(mp.x - mp.vx * 0.044, mp.y - mp.vy * 0.044);
+      ctx.lineTo(mp.x, mp.y);
+      ctx.stroke();
+    } else if (mp.kind === 4) {
+      const frac = Math.max(0, Math.min(1, mp.life / Math.max(0.05, mp.maxLife)));
+      ctx.fillStyle = mp.color;
+      ctx.globalAlpha = frac * 0.9;
+      ctx.beginPath();
+      ctx.arc(mp.x, mp.y, mp.size * (0.5 + 0.5 * frac), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = prevComp;
+}
+
+function drawOrbitalProjectilesAndBeams(ctx, nowTime) {
   for (let i = 0; i < orbitalBeams.length; i++) {
     const bm = orbitalBeams[i];
     if (!bm.active) continue;
@@ -687,14 +848,65 @@ function drawOrbitalProjectilesAndBeams(ctx) {
     const p = orbitalProjectiles[i];
     if (!p.active) continue;
     if (p.kind === 'NAPALM_MORTAR') {
-      ctx.fillStyle = '#f97316';
+      const spd = Math.hypot(p.vx, p.vy) || 1;
+      const dx = p.vx / spd;
+      const dy = p.vy / spd;
+      const px = -dy;
+      const py = dx;
+
+      // Gruba rozżarzona smuga plomieniowa za ciezkim granatem P-02
+      ctx.strokeStyle = '#dc2626';
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = 18;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 7.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef08a';
+      ctx.moveTo(p.x - dx * 68, p.y - dy * 68);
+      ctx.lineTo(p.x - dx * 8, p.y - dy * 8);
+      ctx.stroke();
+
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#ff5500';
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.moveTo(p.x - dx * 42, p.y - dy * 42);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      ctx.globalCompositeOperation = prevComp;
+
+      // Stalowy korpus ciezkiego granatu mozdierzowego (czytelna sylwetka na zoom 0.115)
+      ctx.fillStyle = '#0f172a';
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.moveTo(p.x + dx * 26, p.y + dy * 26);
+      ctx.lineTo(p.x + dx * 8 + px * 11, p.y + dy * 8 + py * 11);
+      ctx.lineTo(p.x - dx * 20 + px * 10, p.y - dy * 20 + py * 10);
+      ctx.lineTo(p.x - dx * 26, p.y - dy * 26);
+      ctx.lineTo(p.x - dx * 20 - px * 10, p.y - dy * 20 - py * 10);
+      ctx.lineTo(p.x + dx * 8 - px * 11, p.y + dy * 8 - py * 11);
+      ctx.closePath();
       ctx.fill();
+
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.moveTo(p.x + dx * 20, p.y + dy * 20);
+      ctx.lineTo(p.x + dx * 6 + px * 7.5, p.y + dy * 6 + py * 7.5);
+      ctx.lineTo(p.x - dx * 16 + px * 7, p.y - dy * 16 + py * 7);
+      ctx.lineTo(p.x - dx * 16 - px * 7, p.y - dy * 16 - py * 7);
+      ctx.lineTo(p.x + dx * 6 - px * 7.5, p.y + dy * 6 - py * 7.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Jaskrawy magmowo-pomaranczowy pas/czepiec (#ff5500 / #fde047)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#ff5500';
+      ctx.beginPath();
+      ctx.arc(p.x + dx * 12, p.y + dy * 12, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(p.x + dx * 15, p.y + dy * 15, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = prevComp;
     } else if (p.kind === 'TWIN_AUTOCANNON') {
       const spd = Math.hypot(p.vx, p.vy) || 1;
       const dx = p.vx / spd;
@@ -756,6 +968,7 @@ function drawOrbitalProjectilesAndBeams(ctx) {
   ctx.globalCompositeOperation = prevComp;
 
   drawOrbitalFlakEffects(ctx);
+  drawOrbitalMortarEffects(ctx, nowTime);
 }
 
 /**
@@ -771,7 +984,7 @@ export function drawArena4Foreground(ctx, camera) {
   ctx.shadowBlur = 0;
 
   drawPlanetoidTurretsAndCones(ctx, nowTime);
-  drawOrbitalProjectilesAndBeams(ctx);
+  drawOrbitalProjectilesAndBeams(ctx, nowTime);
 
   if (orbitalControlState.active && orbitalControlState.planetoid) {
     const ps = orbitalControlState.planetoid;

@@ -470,6 +470,7 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
       isDrawableSprite(sprites.barrel) &&
       typeof ctx.drawImage === 'function'
     );
+    const mHeat = ps.mortarHeat || 0;
 
     if (useBakedMortar) {
       // Warstwa 1 (POD planetoid_p02.webp): pojedyncza ciezka lufa mozdzierza z odrzutem ~42 px
@@ -477,8 +478,10 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
       const bW = (typeof tDef.barrelDrawW === 'number') ? tDef.barrelDrawW : 190;
       const bH = (typeof tDef.barrelDrawH === 'number') ? tDef.barrelDrawH : 121;
       ctx.drawImage(sprites.barrel, tipRestX + offX, -bH * 0.5, bW, bH);
+      drawBarrelHeatOverlay(ctx, tipRestX + bW + offX, 0, bH * 0.24, mHeat);
     } else if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
       ctx.drawImage(sprites.barrel, -10 + offX, -20, len + 20, 40);
+      drawBarrelHeatOverlay(ctx, len + 10 + offX, 0, 18, mHeat);
     } else {
       // Zewnetrzna rura paliwowa u gory lufy (cofa sie razem z lufa)
       ctx.fillStyle = '#7c2d12';
@@ -510,6 +513,7 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
       // Wylot lufy (ciemny otwor kalibru)
       ctx.fillStyle = '#0c0a09';
       ctx.fillRect(len - 2 + offX, -9, 3, 18);
+      drawBarrelHeatOverlay(ctx, len + offX, 0, 16, mHeat);
     }
   } else {
     // P-03 RAILGUN: dluga, dwuszynowa (dzielona) lufa z wyraznym przeswitem posrodku
@@ -946,41 +950,125 @@ export function drawPlanetoidTurretAimAndMuzzleFx(ctx, ps, orbitalControlState, 
   } else if (tDef.type === 'NAPALM_MORTAR') {
     const rec = ps.mortarRecoil || 0;
     const fx = mLen - rec;
+    const prevComp = ctx.globalCompositeOperation || 'source-over';
 
-    // Chmura goracego dymu z hamulca wylotowego po strzale
+    // Ciezki oblok ciemnego dymu prochowego z lufy i szczelin hamulca podczas powrotu hydraulicznego
     if (hasMortarSmoke) {
-      const sFrac = Math.min(1, ps.mortarSmokeTimer / 0.44);
+      const sFrac = Math.min(1, ps.mortarSmokeTimer / 0.58);
       const age = 1 - sFrac;
-      ctx.fillStyle = '#78716c';
-      for (let k = 0; k < 5; k++) {
-        const spreadA = (k - 2) * 0.34 + Math.sin(nowTime * 8 + k) * 0.08;
-        const dist = 10 + age * (46 + k * 7);
+      ctx.fillStyle = '#292524';
+      for (let k = 0; k < 6; k++) {
+        const spreadA = (k - 2.5) * 0.30 + Math.sin(nowTime * 7 + k) * 0.08;
+        const dist = 16 + age * (92 + k * 14);
         const px = fx + Math.cos(spreadA) * dist;
-        const py = Math.sin(spreadA) * dist * 0.85;
-        const rad = 6 + age * (11 + (k % 2) * 4);
-        ctx.globalAlpha = sFrac * (0.42 - (k % 3) * 0.06);
+        const py = Math.sin(spreadA) * dist * 0.90;
+        const rad = 14 + age * (24 + (k % 2) * 8);
+        ctx.globalAlpha = sFrac * (0.52 - (k % 3) * 0.07);
         ctx.beginPath();
         ctx.arc(px, py, rad, 0, Math.PI * 2);
         ctx.fill();
       }
+      // Boczne smugi dymu ze szczelin perforowanego hamulca wylotowego
+      ctx.fillStyle = '#57534e';
+      for (let pair = 0; pair < 3; pair++) {
+        const sx = fx - 14 - pair * 19;
+        const sideDist = 26 + age * (68 - pair * 10);
+        const sRad = 10 + age * (16 - pair * 2);
+        ctx.globalAlpha = sFrac * (0.46 - pair * 0.07);
+        ctx.beginPath();
+        ctx.arc(sx, -sideDist, sRad, 0, Math.PI * 2);
+        ctx.arc(sx, sideDist, sRad, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = '#fb923c';
-      ctx.globalAlpha = sFrac * sFrac * 0.55;
+      ctx.globalAlpha = sFrac * sFrac * 0.58;
       ctx.beginPath();
-      ctx.arc(fx + 8 + age * 14, 0, 10 * sFrac + 4, 0, Math.PI * 2);
+      ctx.arc(fx + 14 + age * 22, 0, 18 * sFrac + 8, 0, Math.PI * 2);
       ctx.fill();
     }
 
     if (hasFlash) {
-      ctx.fillStyle = '#f97316';
-      ctx.globalAlpha = flashFrac * 0.85;
+      const age = 1 - flashFrac;
+      const flick = 0.90 + 0.20 * Math.sin(nowTime * 82);
+
+      // Szeroki pierscien fali nadcisnienia przy wylocie (czytelny na panoramie orbitalnej)
+      ctx.strokeStyle = '#fef3c7';
+      ctx.globalAlpha = flashFrac * 0.72;
+      ctx.lineWidth = Math.max(2.5, 8.5 * flashFrac);
       ctx.beginPath();
-      ctx.arc(fx + 8, 0, 17 * flashFrac + 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef08a';
-      ctx.globalAlpha = flashFrac;
+      ctx.arc(fx + 16 + age * 26, 0, 22 + age * 92, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalCompositeOperation = 'lighter';
+
+      // 3 pary ostrych bocznych strug ognia z perforowanego hamulca wylotowego
+      for (let pair = 0; pair < 3; pair++) {
+        const sx = fx - 14 - pair * 19;
+        const ventLen = (96 - pair * 16) * flashFrac * flick + 20;
+        const ventHalfW = (11 - pair * 1.4) * flashFrac + 3.5;
+        ctx.fillStyle = pair === 0 ? '#fb923c' : '#ea580c';
+        ctx.globalAlpha = flashFrac * (0.90 - pair * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(sx - ventHalfW, -18);
+        ctx.lineTo(sx - 6, -18 - ventLen);
+        ctx.lineTo(sx + ventHalfW, -18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(sx - ventHalfW, 18);
+        ctx.lineTo(sx - 6, 18 + ventLen);
+        ctx.lineTo(sx + ventHalfW, 18);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#fffbeb';
+        ctx.globalAlpha = flashFrac * (0.92 - pair * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(sx - ventHalfW * 0.45, -18);
+        ctx.lineTo(sx - 3, -18 - ventLen * 0.56);
+        ctx.lineTo(sx + ventHalfW * 0.45, -18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(sx - ventHalfW * 0.45, 18);
+        ctx.lineTo(sx - 3, 18 + ventLen * 0.56);
+        ctx.lineTo(sx + ventHalfW * 0.45, 18);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Masywny warstwowy plomien osiowy (#ea580c -> #fb923c -> #fffbeb)
+      ctx.fillStyle = '#ea580c';
+      ctx.globalAlpha = flashFrac * 0.80;
       ctx.beginPath();
-      ctx.arc(fx + 6, 0, 9 * flashFrac + 3, 0, Math.PI * 2);
+      ctx.moveTo(fx - 4, -36 * flashFrac - 10);
+      ctx.lineTo(fx + (135 * flashFrac + 34) * flick, 0);
+      ctx.lineTo(fx - 4, 36 * flashFrac + 10);
+      ctx.closePath();
       ctx.fill();
+
+      ctx.fillStyle = '#fb923c';
+      ctx.globalAlpha = flashFrac * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(fx - 2, -24 * flashFrac - 6);
+      ctx.lineTo(fx + (102 * flashFrac + 24) * flick, 0);
+      ctx.lineTo(fx - 2, 24 * flashFrac + 6);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#fffbeb';
+      ctx.globalAlpha = Math.min(1, flashFrac * 1.15);
+      ctx.beginPath();
+      ctx.arc(fx + 10, 0, 22 * flashFrac + 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(fx, -13 * flashFrac - 4);
+      ctx.lineTo(fx + (66 * flashFrac + 14) * flick, 0);
+      ctx.lineTo(fx, 13 * flashFrac + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalCompositeOperation = prevComp;
     }
   } else if (hasFlash) {
     // RAILGUN / PLASMA: ostry impuls plazmowy z koncowki lufy (uwzglednia odrzut railRecoil)
