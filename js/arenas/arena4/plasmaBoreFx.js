@@ -1,13 +1,15 @@
 // =========================================================================
 // ARENAS/ARENA4/PLASMABOREFX.JS - VFX PROGRESYWNEGO PRZEWIERTU TERMICZNEGO P-03
 // Czysty modul-lisc (0 importow, 0 cykli DAG):
-// - Warstwa 1 (drawPlasmaBoreRockGlow): przyciety ctx.clip() do kolizji
-//   planetoidy goracy wachlarz przegrzania (#dc2626/#ea580c) oraz 5 poszarpanych,
-//   rozgaleziajacych sie zyl roztopionej skaly (#fb923c/#fde047).
-// - Warstwa 2 (drawPlasmaBoreSplashRays): 6 rozedrganych promieni rozbryzgowych
-//   w glab stozka +/-32 deg z rozwidleniami (#38bdf8/#7dd3fc/#fb923c + rdzen #e0f2fe)
-//   widocznych takze w jaskiniach za sciana i czytelnych z panoramy (zoom ~0.115),
-//   wraz z prealokowana pula iskier MAX_BORE_SPARKS = 64.
+// - Warstwa 1 (drawPlasmaBoreRockGlow): przyciete ctx.clip() do kolizji
+//   planetoidy subtelne przegrzanie u wejscia (source-over, alpha <= 0.18,
+//   max ~45% glebokosci) oraz 4 cienkie, poszarpane, rozgaleziajace sie
+//   pekniecia zaru w skale (#ea580c / #f97316, bez bialego rdzenia).
+// - Warstwa 2 (drawPlasmaBoreSplashRays): 6 wyraznie rozdzielonych,
+//   zwezajacych sie ku koncowi promieni rozbryzgowych w szerokim wachlarzu
+//   +/-46 deg z rozwidleniami Y w ostatnich 30% dlugosci w palecie wiazki P-03
+//   (#0284c7 / #38bdf8 + ostry rdzen #bae6fd / #f0f9ff) oraz pula szybko
+//   gasnacych iskier rozbryzgowych MAX_BORE_SPARKS = 64.
 // ZERO shadowBlur, ZERO gradientow, ZERO ctx.filter, ZERO alokacji w draw/update.
 // ZERO EMOJIS.
 // =========================================================================
@@ -23,33 +25,46 @@ for (let i = 0; i < MAX_BORE_SPARKS; i++) {
     vx: 0,
     vy: 0,
     life: 0,
-    maxLife: 0.30,
-    size: 3.5,
-    color: '#e0f2fe'
+    maxLife: 0.22,
+    size: 2.8,
+    color: '#f0f9ff'
   };
 }
 
 let _boreSparkCursor = 0;
 let _boreRng = 0x51a7b0e3;
 
+const DEG = Math.PI / 180;
+
 // Prealokowane bufory wspolrzednych (0 alokacji na klatke)
-const _veinPtsBuf = new Float64Array(10);   // 5 wezlow x (x, y)
-const _veinForkBuf = new Float64Array(6);   // 3 wezly rozwidlenia zyly
-const _rayPtsBuf = new Float64Array(10);    // 5 wezlow x (x, y)
-const _rayForkBuf = new Float64Array(6);    // 3 wezly rozwidlenia promienia
+const _crackPtsBuf = new Float64Array(10);  // 5 wezlow x (x, y)
+const _crackForkBuf = new Float64Array(6);  // 3 wezly rozwidlenia pekniecia
+const _rayPtsBuf = new Float64Array(10);    // 5 wezlow x (x, y) [0, 0.25, 0.50, 0.70, 1.00]
+const _rayForkBuf = new Float64Array(6);    // 3 wezly rozwidlenia Y w ostatnich 30%
 
-// 5 zyl roztopionej skaly w glab i na boki
-const _VEIN_ANGLE_FRACS = new Float64Array([0.0, -0.40, 0.42, -0.84, 0.86]);
-const _VEIN_REACH_FRACS = new Float64Array([0.98, 0.84, 0.82, 0.66, 0.64]);
-const _VEIN_FORK_SIDES = new Float64Array([1, -1, 1, -1, 1]);
+// 4 cienkie, rozgaleziajace sie pekniecia zaru w skale (warstwa 1)
+const _CRACK_ANGLES = new Float64Array([-34 * DEG, -11 * DEG, 13 * DEG, 36 * DEG]);
+const _CRACK_REACH_FRACS = new Float64Array([0.72, 0.92, 0.88, 0.68]);
+const _CRACK_FORK_SIDES = new Float64Array([-1, 1, -1, 1]);
+const _CRACK_TIER_WIDTHS = new Float64Array([0.88, 1.00, 0.96, 0.86]);
 
-// 6 promieni rozbryzgowych: 2 centralne (100%), 2 posrednie (~78%, +/-16 deg), 2 skrajne (~58%, +/-29 deg)
-const _RAY_ANGLE_FRACS = new Float64Array([-0.14, 0.14, -0.50, 0.50, -0.90, 0.90]);
-const _RAY_REACH_FRACS = new Float64Array([1.00, 0.96, 0.78, 0.78, 0.58, 0.58]);
-const _RAY_TIER_WIDTHS = new Float64Array([1.00, 0.96, 0.82, 0.82, 0.68, 0.68]);
-const _RAY_FORK_SIDES = new Float64Array([-1, 1, -1, 1, -1, 1]);
-
-const DEFAULT_HALF_ANGLE = 32 * Math.PI / 180;
+// 6 wyraznie odseparowanych promieni rozbryzgowych w szerokim wachlarzu +/-46 deg:
+// odstepy katowe 17..20 deg gwarantujace wyrazne ciemne przerwy na zoom ~ 0.115
+const _RAY_BASE_ANGLES = new Float64Array([
+  -45 * DEG,
+  -26 * DEG,
+  -9 * DEG,
+  11 * DEG,
+  28 * DEG,
+  46 * DEG
+]);
+// Asymetryczne zasiegi: srodkowe 85-100%, posrednie 65-82%, skrajne boczne 45-62%
+const _RAY_REACH_FRACS = new Float64Array([0.56, 0.78, 1.00, 0.91, 0.71, 0.50]);
+const _RAY_TIER_WIDTHS = new Float64Array([0.80, 0.92, 1.00, 0.98, 0.90, 0.78]);
+const _RAY_FORK_SIDES = new Float64Array([-1, -1, -1, 1, 1, 1]);
+const _RAY_NODE_FRACS = new Float64Array([0.0, 0.25, 0.50, 0.70, 1.00]);
+const _TAPER_4SEG = new Float64Array([1.00, 0.70, 0.45, 0.26]);
+const _TAPER_2SEG = new Float64Array([0.62, 0.30]);
 
 function clamp01(v) {
   return v < 0 ? 0 : (v > 1 ? 1 : v);
@@ -61,30 +76,32 @@ function nextBoreRand() {
 }
 
 export function spawnPlasmaBoreSparks(hitX, hitY, dirX, dirY, depth, halfAngle, progress, count = 2) {
+  void halfAngle;
   if (!Number.isFinite(hitX) || !Number.isFinite(hitY) || !Number.isFinite(depth) || depth < 14) return;
   const dLen = Math.hypot(dirX, dirY);
   const ux = dLen > 1e-5 ? (dirX / dLen) : -1;
   const uy = dLen > 1e-5 ? (dirY / dLen) : 0;
   const baseAng = Math.atan2(uy, ux);
-  const halfAng = (Number.isFinite(halfAngle) && halfAngle > 0.05) ? halfAngle : DEFAULT_HALF_ANGLE;
   const prog = clamp01(Number.isFinite(progress) ? progress : 0);
 
   for (let n = 0; n < count; n++) {
     const sp = orbitalPlasmaBoreSparks[_boreSparkCursor];
     _boreSparkCursor = (_boreSparkCursor + 1) % MAX_BORE_SPARKS;
 
-    // Czesc iskier wedruje w glab wzdluz odnog, czesc rozbryzguje sie na koncowkach
+    // Iskry odrywaja sie z koncowek 6 odnog i pryskaja dalej w glab oraz na boki
     const rayIdx = Math.floor(nextBoreRand() * 6) % 6;
-    const rayAng = baseAng + _RAY_ANGLE_FRACS[rayIdx] * halfAng + (nextBoreRand() - 0.5) * 0.14;
+    const isOuter = rayIdx === 0 || rayIdx === 5;
+    const extraSplay = isOuter ? ((rayIdx === 0 ? -1 : 1) * 0.12) : 0;
+    const rayAng = baseAng + _RAY_BASE_ANGLES[rayIdx] + extraSplay + (nextBoreRand() - 0.5) * 0.10;
     const rayReach = depth * _RAY_REACH_FRACS[rayIdx];
-    const startFrac = 0.22 + nextBoreRand() * 0.74;
+    const startFrac = 0.65 + nextBoreRand() * 0.35;
     const startDist = rayReach * startFrac;
     const cosR = Math.cos(rayAng);
     const sinR = Math.sin(rayAng);
 
-    const spreadAng = rayAng + (nextBoreRand() - 0.5) * 0.92;
-    const speed = 155 + nextBoreRand() * 240 + prog * 110;
-    const life = 0.18 + nextBoreRand() * 0.20;
+    const spreadAng = rayAng + (nextBoreRand() - 0.5) * 0.85;
+    const speed = 185 + nextBoreRand() * 245 + prog * 95;
+    const life = 0.13 + nextBoreRand() * 0.14;
 
     sp.active = true;
     sp.x = hitX + cosR * startDist;
@@ -93,19 +110,20 @@ export function spawnPlasmaBoreSparks(hitX, hitY, dirX, dirY, depth, halfAngle, 
     sp.vy = Math.sin(spreadAng) * speed;
     sp.life = life;
     sp.maxLife = life;
-    sp.size = 3.0 + nextBoreRand() * 2.8 + prog * 1.4;
+    sp.size = 2.4 + nextBoreRand() * 2.0 + prog * 1.0;
 
+    // Paleta cyjanowo-biala z pojedynczymi zlotymi akcentami (~12%)
     const cPick = nextBoreRand();
-    if (prog > 0.35 && cPick < 0.30) sp.color = '#fb923c';
-    else if (prog > 0.50 && cPick < 0.44) sp.color = '#fde047';
-    else if (cPick < 0.72) sp.color = '#7dd3fc';
-    else sp.color = '#e0f2fe';
+    if (cPick < 0.12) sp.color = '#fde047';
+    else if (cPick < 0.34) sp.color = '#38bdf8';
+    else if (cPick < 0.66) sp.color = '#bae6fd';
+    else sp.color = '#f0f9ff';
   }
 }
 
 export function updatePlasmaBoreFx(safeDt) {
   const dt = (typeof safeDt === 'number' && safeDt > 0 && safeDt < 0.1) ? safeDt : (1 / 60);
-  const drag = Math.max(0.70, 1 - dt * 2.4);
+  const drag = Math.max(0.68, 1 - dt * 2.8);
   for (let i = 0; i < MAX_BORE_SPARKS; i++) {
     const sp = orbitalPlasmaBoreSparks[i];
     if (!sp.active) continue;
@@ -129,31 +147,6 @@ export function resetPlasmaBoreFx() {
   _boreRng = 0x51a7b0e3;
 }
 
-function fillBoreFanSector(ctx, entryHalfW, depth, halfAng, color, alpha) {
-  if (depth <= 2 || alpha <= 0.01) return;
-  const c0 = Math.cos(-halfAng);
-  const s0 = Math.sin(-halfAng);
-  const c1 = Math.cos(-halfAng * 0.45);
-  const s1 = Math.sin(-halfAng * 0.45);
-  const c2 = Math.cos(halfAng * 0.45);
-  const s2 = Math.sin(halfAng * 0.45);
-  const c3 = Math.cos(halfAng);
-  const s3 = Math.sin(halfAng);
-
-  ctx.fillStyle = color;
-  ctx.globalAlpha = alpha;
-  ctx.beginPath();
-  ctx.moveTo(-6, -entryHalfW);
-  ctx.lineTo(depth * c0, depth * s0);
-  ctx.lineTo(depth * 1.05 * c1, depth * 1.05 * s1);
-  ctx.lineTo(depth * 1.08, 0);
-  ctx.lineTo(depth * 1.05 * c2, depth * 1.05 * s2);
-  ctx.lineTo(depth * c3, depth * s3);
-  ctx.lineTo(-6, entryHalfW);
-  ctx.closePath();
-  ctx.fill();
-}
-
 function strokePolylineFromBuf(ctx, buf, nodeCount, color, alpha, lineWidth) {
   if (nodeCount < 2 || alpha <= 0.01) return;
   ctx.strokeStyle = color;
@@ -167,7 +160,22 @@ function strokePolylineFromBuf(ctx, buf, nodeCount, color, alpha, lineWidth) {
   ctx.stroke();
 }
 
-function fillTipStar(ctx, x, y, ux, uy, len, halfW, color, alpha) {
+function strokeTaperedPolyline(ctx, buf, segCount, taperLUT, color, alpha, baseW, minW) {
+  if (segCount < 1 || alpha <= 0.01) return;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = alpha;
+  for (let s = 0; s < segCount; s++) {
+    const w = baseW * taperLUT[s];
+    ctx.lineWidth = w > minW ? w : minW;
+    ctx.beginPath();
+    ctx.moveTo(buf[s * 2], buf[s * 2 + 1]);
+    ctx.lineTo(buf[(s + 1) * 2], buf[(s + 1) * 2 + 1]);
+    ctx.stroke();
+  }
+}
+
+function fillTipNeedle(ctx, x, y, ux, uy, len, halfW, color, alpha) {
+  if (len <= 1 || alpha <= 0.01) return;
   const px = -uy;
   const py = ux;
   ctx.fillStyle = color;
@@ -175,15 +183,16 @@ function fillTipStar(ctx, x, y, ux, uy, len, halfW, color, alpha) {
   ctx.beginPath();
   ctx.moveTo(x + ux * len, y + uy * len);
   ctx.lineTo(x + px * halfW, y + py * halfW);
-  ctx.lineTo(x - ux * (len * 0.55), y - uy * (len * 0.55));
+  ctx.lineTo(x - ux * (len * 0.40), y - uy * (len * 0.40));
   ctx.lineTo(x - px * halfW, y - py * halfW);
   ctx.closePath();
   ctx.fill();
 }
 
 /**
- * Warstwa 1: Przeswietlenie i pekanie samej skaly przyciete ctx.clip()
- * w lokalnym ukladzie trafionej planetoidy (wywolywane w renderer.js po sprite/skale).
+ * Warstwa 1: Subtelne przegrzanie i 4 cienkie pekniecia zaru w samej skale
+ * przyciete ctx.clip() w lokalnym ukladzie trafionej planetoidy.
+ * Normalny tryb source-over (ZERO przepalonego stozka w lighter, ZERO bialego rdzenia).
  * ZERO shadowBlur, ZERO gradientow, ZERO ctx.filter, ZERO alokacji.
  */
 export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
@@ -192,7 +201,7 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
   let activeBeam = null;
   for (let i = 0; i < beams.length; i++) {
     const bm = beams[i];
-    if (bm && bm.active && bm.boreActive && bm.borePlanetoidId === ps.id && bm.boreDepth > 8) {
+    if (bm && bm.active && bm.boreActive && bm.borePlanetoidId === ps.id && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
       activeBeam = bm;
       break;
     }
@@ -249,66 +258,78 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
   const tNow = Number.isFinite(nowTime) ? nowTime : 0;
   const prog = clamp01(activeBeam.boreProgress || 0);
   const depth = Math.max(8, activeBeam.boreDepth || 0);
-  const halfAng = (Number.isFinite(activeBeam.boreHalfAngle) && activeBeam.boreHalfAngle > 0.05)
-    ? activeBeam.boreHalfAngle
-    : DEFAULT_HALF_ANGLE;
-  const pulse = 0.88 + 0.12 * Math.sin(tNow * 19.0);
+  const pulse = 0.90 + 0.10 * Math.sin(tNow * 15.0);
 
   ctx.save();
   ctx.translate(localX, localY);
   ctx.rotate(localAng);
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalCompositeOperation = 'source-over';
   ctx.lineCap = 'round';
 
-  // 1. Zewnetrzna ciemnoczerwona i pomaranczowa poswiata przegrzania w glebi kamienia
-  const entryHalfW = 28 + 20 * prog;
-  fillBoreFanSector(ctx, entryHalfW * 1.25, depth * 1.06, halfAng * 1.14, '#dc2626', (0.28 + 0.36 * prog) * pulse);
-  fillBoreFanSector(ctx, entryHalfW * 0.96, depth * 0.84, halfAng * 0.88, '#ea580c', (0.34 + 0.40 * prog) * pulse);
-  fillBoreFanSector(ctx, entryHalfW * 0.65, depth * 0.50, halfAng * 0.62, '#fb923c', (0.42 + 0.38 * prog) * pulse);
+  // 1. Bardzo subtelna, przygaszona ciemno-czerwono-bursztynowa poswiata u wejscia (alpha <= 0.18, promien <= 45% depth)
+  const outerGlowR = Math.min(depth * 0.45, 190);
+  if (outerGlowR > 6) {
+    ctx.fillStyle = '#7f1d1d';
+    ctx.globalAlpha = Math.min(0.18, (0.08 + 0.09 * prog) * pulse);
+    ctx.beginPath();
+    ctx.arc(0, 0, outerGlowR, 0, Math.PI * 2);
+    ctx.fill();
 
-  // 2. 5 rozgaleziajacych sie, poszarpanych zyl roztopionej skaly (#fb923c / #fde047)
-  for (let vi = 0; vi < 5; vi++) {
-    const vAng = _VEIN_ANGLE_FRACS[vi] * halfAng;
-    const vLen = depth * _VEIN_REACH_FRACS[vi];
-    if (vLen < 12) continue;
-    const cosV = Math.cos(vAng);
-    const sinV = Math.sin(vAng);
-    const pxV = -sinV;
-    const pyV = cosV;
+    ctx.fillStyle = '#9a3412';
+    ctx.globalAlpha = Math.min(0.15, (0.06 + 0.08 * prog) * pulse);
+    ctx.beginPath();
+    ctx.arc(0, 0, outerGlowR * 0.60, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-    _veinPtsBuf[0] = 0;
-    _veinPtsBuf[1] = 0;
+  // 2. 4 cienkie, poszarpane, rozgaleziajace sie pekniecia zaru w skale (#ea580c / #f97316, grubosc 6-10 px, bez bialego rdzenia)
+  for (let ci = 0; ci < 4; ci++) {
+    const cAng = _CRACK_ANGLES[ci];
+    const cLen = depth * _CRACK_REACH_FRACS[ci];
+    if (cLen < 10) continue;
+    const cosC = Math.cos(cAng);
+    const sinC = Math.sin(cAng);
+    const pxC = -sinC;
+    const pyC = cosC;
+
+    _crackPtsBuf[0] = 0;
+    _crackPtsBuf[1] = 0;
+    const jagScale = Math.min(1, cLen / 110) * (0.45 + 0.55 * prog);
     for (let s = 1; s <= 4; s++) {
       const frac = s * 0.25;
-      const dist = vLen * frac;
-      const env = s === 4 ? 0.55 : 1.0;
-      const jag = (Math.sin(vi * 3.7 + s * 2.9 + tNow * 6.5) * 14 + Math.cos(vi * 5.1 - s * 4.3) * 8) * env * (0.45 + 0.55 * prog);
-      _veinPtsBuf[s * 2] = cosV * dist + pxV * jag;
-      _veinPtsBuf[s * 2 + 1] = sinV * dist + pyV * jag;
+      const dist = cLen * frac;
+      const env = s === 4 ? 0.50 : 1.0;
+      const jag = (Math.sin(ci * 4.1 + s * 3.2 + tNow * 4.5) * 11 + Math.cos(ci * 5.7 - s * 4.1) * 6) * env * jagScale;
+      _crackPtsBuf[s * 2] = cosC * dist + pxC * jag;
+      _crackPtsBuf[s * 2 + 1] = sinC * dist + pyC * jag;
     }
 
-    const baseW = (6.5 + 7.5 * prog) * (vi === 0 ? 1.12 : (vi < 3 ? 0.96 : 0.82));
-    strokePolylineFromBuf(ctx, _veinPtsBuf, 5, '#fb923c', (0.62 + 0.32 * prog) * pulse, baseW);
-    strokePolylineFromBuf(ctx, _veinPtsBuf, 5, '#fde047', (0.72 + 0.26 * prog) * pulse, Math.max(2.2, baseW * 0.44));
+    const crackW = (6.0 + 3.6 * prog) * _CRACK_TIER_WIDTHS[ci];
+    const crackAlpha = Math.min(0.65, (0.45 + 0.18 * prog) * pulse);
+    const innerAlpha = Math.min(0.65, (0.47 + 0.16 * prog) * pulse);
 
-    // Boczne rozwidlenie zyly od wezla 2
-    if (vLen > 42) {
-      const forkAng = vAng + _VEIN_FORK_SIDES[vi] * (0.28 + 0.06 * (vi & 1));
-      const fLen = vLen * 0.36;
-      const fx0 = _veinPtsBuf[4];
-      const fy0 = _veinPtsBuf[5];
+    strokePolylineFromBuf(ctx, _crackPtsBuf, 5, '#ea580c', crackAlpha, crackW);
+    strokePolylineFromBuf(ctx, _crackPtsBuf, 5, '#f97316', innerAlpha, Math.max(2.6, crackW * 0.50));
+
+    // Rozgalezienie pekniecia od wezla 2
+    if (cLen > 38) {
+      const forkAng = cAng + _CRACK_FORK_SIDES[ci] * (0.30 + 0.05 * (ci & 1));
+      const fLen = cLen * 0.34;
+      const fx0 = _crackPtsBuf[4];
+      const fy0 = _crackPtsBuf[5];
       const fCos = Math.cos(forkAng);
       const fSin = Math.sin(forkAng);
-      const fJit = Math.sin(tNow * 8.0 + vi * 2.3) * 7;
-      _veinForkBuf[0] = fx0;
-      _veinForkBuf[1] = fy0;
-      _veinForkBuf[2] = fx0 + fCos * (fLen * 0.52) - fSin * fJit;
-      _veinForkBuf[3] = fy0 + fSin * (fLen * 0.52) + fCos * fJit;
-      _veinForkBuf[4] = fx0 + fCos * fLen;
-      _veinForkBuf[5] = fy0 + fSin * fLen;
+      const fJit = Math.sin(tNow * 6.0 + ci * 2.7) * 5 * jagScale;
 
-      strokePolylineFromBuf(ctx, _veinForkBuf, 3, '#fb923c', (0.52 + 0.30 * prog) * pulse, Math.max(3.5, baseW * 0.62));
-      strokePolylineFromBuf(ctx, _veinForkBuf, 3, '#fde047', (0.64 + 0.28 * prog) * pulse, Math.max(1.8, baseW * 0.28));
+      _crackForkBuf[0] = fx0;
+      _crackForkBuf[1] = fy0;
+      _crackForkBuf[2] = fx0 + fCos * (fLen * 0.52) - fSin * fJit;
+      _crackForkBuf[3] = fy0 + fSin * (fLen * 0.52) + fCos * fJit;
+      _crackForkBuf[4] = fx0 + fCos * fLen;
+      _crackForkBuf[5] = fy0 + fSin * fLen;
+
+      strokePolylineFromBuf(ctx, _crackForkBuf, 3, '#ea580c', Math.max(0.45, crackAlpha * 0.86), Math.max(3.6, crackW * 0.65));
+      strokePolylineFromBuf(ctx, _crackForkBuf, 3, '#f97316', Math.max(0.45, innerAlpha * 0.88), Math.max(2.0, crackW * 0.34));
     }
   }
 
@@ -320,9 +341,10 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
 }
 
 /**
- * Warstwa 2: 6 rozedrganych promieni rozbryzgowych przebijajacych sie w glab i na boki
- * (widocznych rowniez w pustych jaskiniach za sciana oraz czytelnych z zoom ~ 0.115)
- * + pula iskier MAX_BORE_SPARKS = 64.
+ * Warstwa 2: 6 wyraznie rozdzielonych, zwezajacych sie ku koncowi promieni
+ * rozbryzgowych w szerokim wachlarzu +/-46 deg (paleta P-03: #0284c7/#38bdf8
+ * + ostry rdzen #bae6fd/#f0f9ff) z rozwidleniem Y w ostatnich 30% dlugosci
+ * oraz szybko gasnace iskry rozbryzgowe (MAX_BORE_SPARKS = 64).
  * ZERO shadowBlur, ZERO gradientow, ZERO ctx.filter, ZERO alokacji.
  */
 export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
@@ -332,7 +354,7 @@ export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
   if (Array.isArray(beams)) {
     for (let i = 0; i < beams.length; i++) {
       const bm = beams[i];
-      if (bm && bm.active && bm.boreActive && bm.boreDepth > 18) {
+      if (bm && bm.active && bm.boreActive && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
         hasAnyBeam = true;
         break;
       }
@@ -357,7 +379,7 @@ export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
   if (hasAnyBeam) {
     for (let i = 0; i < beams.length; i++) {
       const bm = beams[i];
-      if (!bm || !bm.active || !bm.boreActive || bm.boreDepth <= 18) continue;
+      if (!bm || !bm.active || !bm.boreActive || bm.boreProgress <= 0.04 || bm.boreDepth <= 8) continue;
 
       const hx = bm.boreHitX;
       const hy = bm.boreHitY;
@@ -370,70 +392,81 @@ export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
       const baseAng = Math.atan2(dy / dLen, dx / dLen);
       const depth = bm.boreDepth;
       const prog = clamp01(bm.boreProgress || 0);
-      const halfAng = (Number.isFinite(bm.boreHalfAngle) && bm.boreHalfAngle > 0.05)
-        ? bm.boreHalfAngle
-        : DEFAULT_HALF_ANGLE;
-      const shimmer = 0.86 + 0.14 * Math.sin(tNow * 34.0 + i * 1.7);
+      const shimmer = 0.88 + 0.12 * Math.sin(tNow * 32.0 + i * 1.7);
 
-      // 6 nieregularnych, rozedrganych promieni rozbryzgowych w glab stozka +/-32 deg
+      // 6 osobnych, szeroko rozstawionych promieni (-45, -26, -9, +11, +28, +46 deg)
       for (let ri = 0; ri < 6; ri++) {
-        const wobbleAng = Math.sin(tNow * (21 + ri * 4.7) + ri * 2.15) * 0.045;
-        const rAng = baseAng + _RAY_ANGLE_FRACS[ri] * halfAng + wobbleAng;
-        const rLen = depth * _RAY_REACH_FRACS[ri] * (0.90 + 0.10 * Math.sin(tNow * (27 + ri * 3.1) + ri));
-        if (rLen < 14) continue;
+        const wobbleAng = Math.sin(tNow * (19 + ri * 4.3) + ri * 2.25) * 0.032;
+        const rAng = baseAng + _RAY_BASE_ANGLES[ri] + wobbleAng;
+        const rLen = depth * _RAY_REACH_FRACS[ri] * (0.93 + 0.07 * Math.sin(tNow * (25 + ri * 3.1) + ri));
+        if (rLen < 8) continue;
 
         const cosR = Math.cos(rAng);
         const sinR = Math.sin(rAng);
         const pxR = -sinR;
         const pyR = cosR;
         const tierW = _RAY_TIER_WIDTHS[ri];
+        const forkSide = _RAY_FORK_SIDES[ri];
+        const isExtremeSide = ri === 0 || ri === 5;
+        const sideBendSign = ri === 0 ? -1 : (ri === 5 ? 1 : 0);
+        const jagScale = Math.min(1, rLen / 120) * (0.35 + 0.65 * prog);
 
         _rayPtsBuf[0] = hx;
         _rayPtsBuf[1] = hy;
         for (let s = 1; s <= 4; s++) {
-          const frac = s * 0.25;
+          const frac = _RAY_NODE_FRACS[s];
           const dist = rLen * frac;
-          const env = s === 4 ? 0.65 : Math.sin(frac * Math.PI);
-          const jag = (
-            Math.sin(tNow * (42 + ri * 5.3) + s * 3.4 + ri * 1.9) * 18
-            + Math.cos(tNow * (29 + ri * 3.7) - s * 5.1) * 10
-          ) * env * (0.40 + 0.60 * prog);
-          _rayPtsBuf[s * 2] = hx + cosR * dist + pxR * jag;
-          _rayPtsBuf[s * 2 + 1] = hy + sinR * dist + pyR * jag;
+          const env = s === 4 ? 0.55 : Math.sin(frac * Math.PI);
+          let lat = (
+            Math.sin(tNow * (39 + ri * 5.1) + s * 3.5 + ri * 1.8) * 10
+            + Math.cos(tNow * (27 + ri * 3.9) - s * 4.9) * 5.5
+          ) * env * jagScale;
+
+          // Skrajne boczne promienie odginaja sie jeszcze bardziej na boki u konca
+          if (isExtremeSide && s >= 3) {
+            lat += sideBendSign * dist * (s === 4 ? 0.14 : 0.055);
+          } else if (s === 4 && prog > 0.12) {
+            // Lekkie odgiecie glownego czubka przeciwnie do rozwidlenia Y
+            lat -= forkSide * (rLen * 0.032);
+          }
+
+          _rayPtsBuf[s * 2] = hx + cosR * dist + pxR * lat;
+          _rayPtsBuf[s * 2 + 1] = hy + sinR * dist + pyR * lat;
         }
 
-        const outerW = (10.0 + 9.0 * prog) * tierW;
-        const coreW = (3.6 + 3.6 * prog) * tierW;
+        const outerBaseW = (11.0 + 6.5 * prog) * tierW;
+        const coreBaseW = (6.0 + 3.8 * prog) * tierW;
+        const outerAlpha = Math.min(0.50, Math.max(0.35, (0.37 + 0.12 * prog) * shimmer));
+        const coreAlpha = (0.80 + 0.16 * prog) * shimmer;
 
-        // Przy wysokim nagrzaniu (prog > 0.25) cieply miks #fb923c pod plazmowa smuga
-        if (prog > 0.25) {
-          const hotAlpha = clamp01((prog - 0.25) / 0.75) * 0.62 * shimmer;
-          strokePolylineFromBuf(ctx, _rayPtsBuf, 5, '#fb923c', hotAlpha, outerW * 1.38);
-        }
+        // Zewnetrzna otoczka w palecie wiazki (#0284c7 / #38bdf8, alpha 0.35-0.50, zwezajaca sie)
+        const outerColor = (ri === 2 || ri === 3) ? '#38bdf8' : '#0284c7';
+        strokeTaperedPolyline(ctx, _rayPtsBuf, 4, _TAPER_4SEG, outerColor, outerAlpha, outerBaseW, 2.8);
 
-        // Glowna energetyczna smuga (#38bdf8 -> przy duzym prog miks z #7dd3fc)
-        const outerColor = (prog > 0.55 && (ri & 1) === 1) ? '#7dd3fc' : '#38bdf8';
-        strokePolylineFromBuf(ctx, _rayPtsBuf, 5, outerColor, (0.62 + 0.34 * prog) * shimmer, outerW);
-        // Cienki, ostry bialo-cyjanowy rdzen (#e0f2fe)
-        strokePolylineFromBuf(ctx, _rayPtsBuf, 5, '#e0f2fe', (0.78 + 0.22 * prog) * shimmer, coreW);
+        // Cienki, ostry rdzen (#bae6fd / #f0f9ff, 6-10 px u nasady -> 2-3 px na czubku)
+        const coreColor = isExtremeSide ? '#bae6fd' : '#f0f9ff';
+        strokeTaperedPolyline(ctx, _rayPtsBuf, 4, _TAPER_4SEG, coreColor, coreAlpha, coreBaseW, 2.0);
 
-        // Koncowka promienia: ostry rozblysk rozbryzgu
+        // Iglowata koncowka promienia
         const tipX = _rayPtsBuf[8];
         const tipY = _rayPtsBuf[9];
-        const tipSize = (14 + 18 * prog) * tierW;
-        fillTipStar(ctx, tipX, tipY, cosR, sinR, tipSize, tipSize * 0.36, prog > 0.55 ? '#fb923c' : '#38bdf8', 0.76 * shimmer);
-        fillTipStar(ctx, tipX, tipY, cosR, sinR, tipSize * 0.62, tipSize * 0.22, '#e0f2fe', 0.94 * shimmer);
+        const tipDx = tipX - _rayPtsBuf[6];
+        const tipDy = tipY - _rayPtsBuf[7];
+        const tipLenSeg = Math.hypot(tipDx, tipDy);
+        const tUx = tipLenSeg > 1e-4 ? (tipDx / tipLenSeg) : cosR;
+        const tUy = tipLenSeg > 1e-4 ? (tipDy / tipLenSeg) : sinR;
+        const tipNeedleLen = (9 + 8 * prog) * tierW;
+        fillTipNeedle(ctx, tipX, tipY, tUx, tUy, tipNeedleLen, 1.8 + 1.1 * prog, coreColor, 0.88 * shimmer);
 
-        // Boczne rozwidlenie odnogi od przedostatniego wezla (widoczne gdy przewiert sie poglebia)
-        if (prog > 0.18 && rLen > 48) {
-          const forkSide = _RAY_FORK_SIDES[ri];
-          const forkAng = rAng + forkSide * (0.34 + 0.08 * Math.sin(tNow * 17 + ri));
-          const fLen = rLen * (0.28 + 0.12 * prog);
+        // Rozwidlenie Y w ostatnich 30% dlugosci (od wezla 3 = 70% zasiegu)
+        if (prog > 0.10 && rLen > 26) {
+          const forkAng = rAng + forkSide * ((isExtremeSide ? 0.36 : 0.28) + 0.05 * Math.sin(tNow * 16 + ri));
+          const fLen = rLen * (0.30 + 0.06 * prog);
           const fCos = Math.cos(forkAng);
           const fSin = Math.sin(forkAng);
-          const fx0 = _rayPtsBuf[4];
-          const fy0 = _rayPtsBuf[5];
-          const fJit = Math.sin(tNow * 38 + ri * 2.7) * 9 * prog;
+          const fx0 = _rayPtsBuf[6];
+          const fy0 = _rayPtsBuf[7];
+          const fJit = Math.sin(tNow * 36 + ri * 2.7) * 5.5 * jagScale;
 
           _rayForkBuf[0] = fx0;
           _rayForkBuf[1] = fy0;
@@ -442,15 +475,15 @@ export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
           _rayForkBuf[4] = fx0 + fCos * fLen;
           _rayForkBuf[5] = fy0 + fSin * fLen;
 
-          strokePolylineFromBuf(ctx, _rayForkBuf, 3, prog > 0.50 ? '#7dd3fc' : '#38bdf8', (0.54 + 0.32 * prog) * shimmer, outerW * 0.62);
-          strokePolylineFromBuf(ctx, _rayForkBuf, 3, '#e0f2fe', (0.72 + 0.24 * prog) * shimmer, Math.max(2.0, coreW * 0.60));
-          fillTipStar(ctx, _rayForkBuf[4], _rayForkBuf[5], fCos, fSin, tipSize * 0.52, tipSize * 0.20, '#e0f2fe', 0.85 * shimmer);
+          strokeTaperedPolyline(ctx, _rayForkBuf, 2, _TAPER_2SEG, '#0284c7', Math.max(0.35, outerAlpha * 0.90), outerBaseW * 0.80, 2.4);
+          strokeTaperedPolyline(ctx, _rayForkBuf, 2, _TAPER_2SEG, '#bae6fd', coreAlpha * 0.90, coreBaseW * 0.72, 1.8);
+          fillTipNeedle(ctx, _rayForkBuf[4], _rayForkBuf[5], fCos, fSin, tipNeedleLen * 0.68, 1.4 + 0.7 * prog, '#bae6fd', 0.82 * shimmer);
         }
       }
     }
   }
 
-  // Wedrujace w glab iskry i rozbryzgi na koncowkach odnog (pula MAX_BORE_SPARKS = 64)
+  // Szybko gasnace iskry rozbryzgowe u koncowek odnog (MAX_BORE_SPARKS = 64)
   if (hasAnySpark) {
     for (let i = 0; i < MAX_BORE_SPARKS; i++) {
       const sp = orbitalPlasmaBoreSparks[i];
@@ -458,9 +491,9 @@ export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
       const frac = clamp01(sp.life / Math.max(0.05, sp.maxLife));
       ctx.strokeStyle = sp.color;
       ctx.globalAlpha = frac;
-      ctx.lineWidth = Math.max(2.0, sp.size * (0.45 + 0.55 * frac));
+      ctx.lineWidth = Math.max(1.8, sp.size * (0.45 + 0.55 * frac));
       ctx.beginPath();
-      ctx.moveTo(sp.x - sp.vx * 0.036, sp.y - sp.vy * 0.036);
+      ctx.moveTo(sp.x - sp.vx * 0.032, sp.y - sp.vy * 0.032);
       ctx.lineTo(sp.x, sp.y);
       ctx.stroke();
     }

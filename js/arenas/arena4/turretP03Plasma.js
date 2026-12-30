@@ -43,10 +43,9 @@ export const P03_AUDIO_PULSE_INTERVAL = 0.75;
 
 export const P03_BORE_DURATION = 5.0;
 export const P03_BORE_MAX_DEPTH = 420;
-export const P03_BORE_HALF_ANGLE = 32 * Math.PI / 180;
+export const P03_BORE_HALF_ANGLE = 38 * Math.PI / 180;
 export const P03_BORE_ENTRY_HALF_W = 45;
 export const P03_BORE_TOLERANCE = 95;
-export const P03_BORE_DECAY_RATE = 2.8;
 export const P03_BORE_ACTIVE_THRESHOLD = 0.08;
 export const P03_BORE_DPS_MAX = 60;
 export const P03_BORE_DPS_MIN = 24;
@@ -150,85 +149,53 @@ function syncBoreToBeam(bm) {
 }
 
 function updateP03BoreState(wallHit, hitPlanetoidId, fx2, fy2, dirX, dirY, safeDt) {
-  let inTolerance = false;
   const hitPs = (wallHit && hitPlanetoidId) ? getPlanetoidStateById(hitPlanetoidId) : null;
+  if (!hitPs) {
+    if (p03BoreState.active || p03BoreState.timer > 0 || p03BoreState.planetoidId !== null) {
+      resetBoreState();
+    }
+    return;
+  }
 
-  if (hitPs) {
-    const cosP = Number.isFinite(hitPs.cos) ? hitPs.cos : Math.cos(hitPs.angle || 0);
-    const sinP = Number.isFinite(hitPs.sin) ? hitPs.sin : Math.sin(hitPs.angle || 0);
-    const relX = fx2 - hitPs.cx;
-    const relY = fy2 - hitPs.cy;
-    const localX = relX * cosP + relY * sinP;
-    const localY = -relX * sinP + relY * cosP;
-    const localDirX = dirX * cosP + dirY * sinP;
-    const localDirY = -dirX * sinP + dirY * cosP;
+  const cosP = Number.isFinite(hitPs.cos) ? hitPs.cos : Math.cos(hitPs.angle || 0);
+  const sinP = Number.isFinite(hitPs.sin) ? hitPs.sin : Math.sin(hitPs.angle || 0);
+  const relX = fx2 - hitPs.cx;
+  const relY = fy2 - hitPs.cy;
+  const localX = relX * cosP + relY * sinP;
+  const localY = -relX * sinP + relY * cosP;
+  const localDirX = dirX * cosP + dirY * sinP;
+  const localDirY = -dirX * sinP + dirY * cosP;
 
-    if (p03BoreState.planetoidId !== hitPlanetoidId) {
-      // Trafienie w nowa lub inna planetoide: natychmiastowy reset do 0 i zakotwiczenie nowego punktu
-      p03BoreState.planetoidId = hitPlanetoidId;
+  let inTolerance = false;
+
+  if (p03BoreState.planetoidId !== hitPlanetoidId) {
+    // Trafienie w nowa lub inna planetoide: natychmiastowy reset do 0 i zakotwiczenie w nowym punkcie
+    p03BoreState.planetoidId = hitPlanetoidId;
+    p03BoreState.anchorLocalX = localX;
+    p03BoreState.anchorLocalY = localY;
+    p03BoreState.timer = 0;
+  } else {
+    const dlx = localX - p03BoreState.anchorLocalX;
+    const dly = localY - p03BoreState.anchorLocalY;
+    const distSq = dlx * dlx + dly * dly;
+    if (distSq <= P03_BORE_TOLERANCE * P03_BORE_TOLERANCE) {
+      p03BoreState.timer = Math.min(P03_BORE_DURATION, p03BoreState.timer + safeDt);
+      inTolerance = safeDt > 0 || p03BoreState.timer > 0;
+    } else {
+      // Przesuniecie wiazki > 95 px od kotwicy: natychmiastowe przepiecie kotwicy i reset do 0
       p03BoreState.anchorLocalX = localX;
       p03BoreState.anchorLocalY = localY;
-      p03BoreState.dirLocalX = localDirX;
-      p03BoreState.dirLocalY = localDirY;
-      p03BoreState.hitWorldX = fx2;
-      p03BoreState.hitWorldY = fy2;
-      p03BoreState.dirWorldX = dirX;
-      p03BoreState.dirWorldY = dirY;
-      p03BoreState.timer = Math.min(P03_BORE_DURATION, Math.max(0, safeDt));
-      inTolerance = safeDt > 0;
-    } else {
-      const dlx = localX - p03BoreState.anchorLocalX;
-      const dly = localY - p03BoreState.anchorLocalY;
-      const distSq = dlx * dlx + dly * dly;
-      if (distSq <= P03_BORE_TOLERANCE * P03_BORE_TOLERANCE) {
-        const follow = Math.min(1, safeDt * 1.35);
-        p03BoreState.anchorLocalX += dlx * follow;
-        p03BoreState.anchorLocalY += dly * follow;
-        p03BoreState.dirLocalX = localDirX;
-        p03BoreState.dirLocalY = localDirY;
-        p03BoreState.hitWorldX = fx2;
-        p03BoreState.hitWorldY = fy2;
-        p03BoreState.dirWorldX = dirX;
-        p03BoreState.dirWorldY = dirY;
-        p03BoreState.timer = Math.min(P03_BORE_DURATION, p03BoreState.timer + safeDt);
-        inTolerance = true;
-      } else {
-        p03BoreState.timer = Math.max(0, p03BoreState.timer - safeDt * P03_BORE_DECAY_RATE);
-        if (p03BoreState.timer <= 0) {
-          p03BoreState.anchorLocalX = localX;
-          p03BoreState.anchorLocalY = localY;
-          p03BoreState.dirLocalX = localDirX;
-          p03BoreState.dirLocalY = localDirY;
-          p03BoreState.hitWorldX = fx2;
-          p03BoreState.hitWorldY = fy2;
-          p03BoreState.dirWorldX = dirX;
-          p03BoreState.dirWorldY = dirY;
-        } else {
-          p03BoreState.hitWorldX = hitPs.cx + p03BoreState.anchorLocalX * cosP - p03BoreState.anchorLocalY * sinP;
-          p03BoreState.hitWorldY = hitPs.cy + p03BoreState.anchorLocalX * sinP + p03BoreState.anchorLocalY * cosP;
-          p03BoreState.dirWorldX = p03BoreState.dirLocalX * cosP - p03BoreState.dirLocalY * sinP;
-          p03BoreState.dirWorldY = p03BoreState.dirLocalX * sinP + p03BoreState.dirLocalY * cosP;
-        }
-      }
+      p03BoreState.timer = 0;
     }
-  } else if (p03BoreState.timer > 0 && p03BoreState.planetoidId) {
-    p03BoreState.timer = Math.max(0, p03BoreState.timer - safeDt * P03_BORE_DECAY_RATE);
-    if (p03BoreState.timer <= 0) {
-      resetBoreState();
-    } else {
-      const prevPs = getPlanetoidStateById(p03BoreState.planetoidId);
-      if (prevPs) {
-        const cosP = Number.isFinite(prevPs.cos) ? prevPs.cos : Math.cos(prevPs.angle || 0);
-        const sinP = Number.isFinite(prevPs.sin) ? prevPs.sin : Math.sin(prevPs.angle || 0);
-        p03BoreState.hitWorldX = prevPs.cx + p03BoreState.anchorLocalX * cosP - p03BoreState.anchorLocalY * sinP;
-        p03BoreState.hitWorldY = prevPs.cy + p03BoreState.anchorLocalX * sinP + p03BoreState.anchorLocalY * cosP;
-        p03BoreState.dirWorldX = p03BoreState.dirLocalX * cosP - p03BoreState.dirLocalY * sinP;
-        p03BoreState.dirWorldY = p03BoreState.dirLocalX * sinP + p03BoreState.dirLocalY * cosP;
-      }
-    }
-  } else if (p03BoreState.planetoidId !== null) {
-    resetBoreState();
   }
+
+  // Punkt przewiertu jest ZAWSZE scisle przypiety do biezacego uderzenia wiazki (beam.x2, beam.y2)
+  p03BoreState.dirLocalX = localDirX;
+  p03BoreState.dirLocalY = localDirY;
+  p03BoreState.hitWorldX = fx2;
+  p03BoreState.hitWorldY = fy2;
+  p03BoreState.dirWorldX = dirX;
+  p03BoreState.dirWorldY = dirY;
 
   p03BoreState.progress = clamp(p03BoreState.timer / P03_BORE_DURATION, 0, 1);
   p03BoreState.depth = P03_BORE_MAX_DEPTH * p03BoreState.progress;
@@ -726,7 +693,7 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
         spawnPlasmaDustPlume(fx2, fy2, nx, ny, 1, 1.0);
       }
     }
-    if (p03BoreState.active && p03BoreState.depth > 18) {
+    if (p03BoreState.active && p03BoreState.progress > 0.04 && p03BoreState.depth > 14) {
       spawnPlasmaBoreSparks(
         p03BoreState.hitWorldX,
         p03BoreState.hitWorldY,
@@ -775,6 +742,8 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
     if (_activeContinuousBeam) {
       _activeContinuousBeam.active = false;
       _activeContinuousBeam.boreActive = false;
+      _activeContinuousBeam.boreProgress = 0;
+      _activeContinuousBeam.boreDepth = 0;
       _activeContinuousBeam = null;
     }
     resetScorchTrackState();
@@ -912,6 +881,8 @@ export function abortP03Plasma(ps, ctrl) {
   if (_activeContinuousBeam) {
     _activeContinuousBeam.active = false;
     _activeContinuousBeam.boreActive = false;
+    _activeContinuousBeam.boreProgress = 0;
+    _activeContinuousBeam.boreDepth = 0;
     _activeContinuousBeam = null;
   }
   resetScorchTrackState();
@@ -920,6 +891,8 @@ export function abortP03Plasma(ps, ctrl) {
     if (orbitalBeams[i].active && (!ps || orbitalBeams[i].planetoidId === ps.id)) {
       orbitalBeams[i].active = false;
       orbitalBeams[i].boreActive = false;
+      orbitalBeams[i].boreProgress = 0;
+      orbitalBeams[i].boreDepth = 0;
     }
   }
   if (ps) {
