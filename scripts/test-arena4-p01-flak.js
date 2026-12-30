@@ -16,6 +16,7 @@ import {
 } from '../js/arenas/arena4/planetoidStrike.js';
 import { drawArena4Foreground } from '../js/arenas/arena4/renderer.js';
 import { drawPlanetoidMovingBarrels, drawPlanetoidTurretAimAndMuzzleFx } from '../js/arenas/arena4/turretRenderer.js';
+import { processOrbitalControlFrame } from '../js/input/orbitalControlAdapter.js';
 import { registerOrbitalEngineHooks } from '../js/killstreaks/arenaSpecialBridge.js';
 
 let passed = 0;
@@ -251,6 +252,44 @@ test('3. P-01 detonates fuel barrels & renders clean VFX (0 shadowBlur, 0 gradie
   assert.equal(s.gradientCalls, 0, `Gradients forbidden in draw() (got ${s.gradientCalls})`);
   assert.equal(s.filterUsed, false, 'ctx.filter forbidden in draw()');
   assert.ok(s.drawCalls > 60, `Expected rich P-01 VFX draw calls (got ${s.drawCalls})`);
+});
+
+test('4. P-01 fixed barrel (turretRelAngle === 0) aims via planetoid rotation & fires on touch rightStick tilt in any direction', () => {
+  resetArena4();
+  const p1 = getPlanetoidStateById('ODLAMEK');
+  const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p1.terminalX - 12, y: p1.terminalY - 70 };
+  assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'ODLAMEK' }), true);
+  assert.equal(p1.def.turret.maxArcDeg, 0);
+
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let prevAmmo = orbitalControlState.ammoLeft;
+  let shots = 0;
+  for (let d = 0; d < dirs.length; d++) {
+    const [rx, ry] = dirs[d];
+    for (let f = 0; f < 14; f++) {
+      const handled = processOrbitalControlFrame({
+        player: op,
+        keys: {},
+        mouseState: { lmbDown: false },
+        leftStick: { active: true, axisX: 0.85 },
+        rightStick: { active: true, axisX: rx * 0.9, axisY: ry * 0.9, power: 0.9, isShooting: true },
+        gamepadState: { connected: false },
+        camera: { x: 0, y: 0, zoom: 0.3 },
+        isTouchDevice: true
+      });
+      assert.equal(handled, true);
+      updateArena4(1 / 60, [op]);
+      assert.equal(p1.turretRelAngle, 0, 'P-01 barrel must remain strictly locked at turretRelAngle === 0');
+      assert.ok(Math.abs(p1.turretWorldAngle - (p1.def.turret.baseAngle + p1.angle)) < 1e-9);
+      if (orbitalControlState.ammoLeft < prevAmmo) {
+        shots += prevAmmo - orbitalControlState.ammoLeft;
+        prevAmmo = orbitalControlState.ammoLeft;
+      }
+    }
+  }
+  assert.ok(shots >= 4, `Right stick tilt in all 4 directions must fire continuous P-01 shots (got ${shots})`);
+  assert.ok(p1.angle > 0.15, `Left stick must rotate planetoid to aim P-01 (angle=${p1.angle.toFixed(3)})`);
+  deactivateOrbitalTurret('done');
 });
 
 console.log(`\nALL P-01 HE-FLAK TESTS PASSED (${passed}/${passed}).`);

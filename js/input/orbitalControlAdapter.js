@@ -1,7 +1,8 @@
 // =========================================================================
 // JS/INPUT/ORBITALCONTROLADAPTER.JS - STEROWANIE PLANETOIDA (PC / TOUCH / PAD)
-// Wydzielony adapter: lewy drazek / A-D obraca planetoide, prawy drazek / mysz
-// celuje dzialem w luku +/-32..38 deg i strzela; ROLL / ESC / 3 / B odpina.
+// Wydzielony adapter: lewy drazek / A-D obraca planetoide (jedyne celowanie dziala),
+// prawy drazek (mobile) / R2 (pad) / LPM (PC) uruchamia ogien dziala bez obrotu lufy;
+// ROLL / ESC / 3 / B odpina operatora.
 // ZERO importow z js/arenas/arena4/* (korzysta z arenaSpecialBridge.js).
 // ZERO EMOJIS.
 // =========================================================================
@@ -28,6 +29,7 @@ export function processOrbitalControlFrame({
   camera,
   isTouchDevice
 }) {
+  void camera;
   if (!player || !isOrbitalControlActive(player)) {
     _prevGamepadEast = !!(gamepadState && gamepadState.connected && gamepadState.buttons?.east);
     return false;
@@ -53,10 +55,7 @@ export function processOrbitalControlFrame({
     rotateAxis = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
   }
 
-  // 2. Celowanie i strzal dzialem planetoidy
-  let aimMode = 'NONE';
-  let aimX = 0;
-  let aimY = 0;
+  // 2. Odpalanie dziala (lufy na stale w osi kazamaty - brak niezaleznego obrotu lufy)
   let firing = false;
 
   if (isTouchDevice) {
@@ -64,29 +63,19 @@ export function processOrbitalControlFrame({
       const rx = rightStick.axisX || 0;
       const ry = rightStick.axisY || 0;
       const power = rightStick.power || Math.hypot(rx, ry);
-      if (power > 0.08) {
-        aimMode = 'VECTOR';
-        aimX = rx;
-        aimY = ry;
-      }
-      // Spojne z obecnym prawym drazkiem strzalu (wychylenie >= 0.72 wyzwala ogien)
+      // Wychylenie prawego drazka w dowolnym kierunku >= 0.72 wyzwala ogien
       firing = power >= 0.72 || !!rightStick.isShooting;
     }
-  } else if (gpConnected && ((gamepadState.rightStick?.magnitude || 0) > 0.16 || gamepadState.buttons?.r2)) {
-    if ((gamepadState.rightStick?.magnitude || 0) > 0.16) {
-      aimMode = 'VECTOR';
-      aimX = gamepadState.rightStick.x;
-      aimY = gamepadState.rightStick.y;
+  } else {
+    if (gpConnected && gamepadState.buttons?.r2) {
+      firing = true;
     }
-    firing = !!(gamepadState.buttons?.r2);
-  } else if (mouseState && camera && camera.zoom > 0) {
-    aimMode = 'WORLD';
-    aimX = camera.x + (mouseState.screenX || 0) / camera.zoom;
-    aimY = camera.y + (mouseState.screenY || 0) / camera.zoom;
-    firing = !!mouseState.lmbDown;
+    if (!firing && mouseState && mouseState.lmbDown) {
+      firing = true;
+    }
   }
 
-  feedOrbitalControlInput(rotateAxis, aimMode, aimX, aimY, firing);
+  feedOrbitalControlInput(rotateAxis, 'NONE', 0, 0, firing);
 
   // Zablokuj normalne akcje postaci podczas przypiecia w terminalu
   player.isShooting = false;

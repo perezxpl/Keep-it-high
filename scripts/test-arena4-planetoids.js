@@ -626,8 +626,8 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   assert.ok(rescuedBot.vy < -2, `Bot rescue jetpack must push upward (vy=${rescuedBot.vy})`);
 });
 
-// 6. Ograniczenie kata celowania (+/-maxArc), strzaly z killedByKillstreak=true, smierc/odpiecie + ciezki auto-powrot do 0 deg
-test('6. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator death abort, and weighty auto-leveling to 0 deg', () => {
+// 6. Zablokowana lufa (turretRelAngle===0), strzaly z killedByKillstreak=true, smierc/odpiecie + ciezki auto-powrot do 0 deg
+test('6. Locked turret barrels (relAngle===0), killedByKillstreak flag, operator death abort, and weighty auto-leveling to 0 deg', () => {
   resetArena4();
 
   for (const ps of planetoidStates) {
@@ -660,7 +660,7 @@ test('6. Turret arc clamping (+/-32..38 deg), killedByKillstreak flag, operator 
   assert.equal(activateOrbitalTurretAtTerminal(operator, { planetoidId: 'BASTION' }), true);
   assert.equal(orbitalControlState.duration, 42.0);
   for (let f = 0; f < 320; f++) {
-    feedOrbitalInput(0.15, 'WORLD', enemy.x + 12, enemy.y + 35, true);
+    feedOrbitalInput(0, 'WORLD', enemy.x + 12, enemy.y + 35, true);
     updateArena4(1 / 60, [operator, enemy]);
   }
   assert.equal(enemy.isDead, true, 'Railgun shot must eliminate low-HP enemy in line of fire');

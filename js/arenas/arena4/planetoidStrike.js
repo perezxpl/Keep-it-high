@@ -143,15 +143,14 @@ function clamp(v, lo, hi) {
 }
 
 /**
- * Przycina zadany kat swiatowy do ograniczonego luku dziala (+/- maxArcRad)
- * wzgledem bazowej osi dziala na aktualnie obroconej planetoidzie.
+ * Lufy wszystkich 3 dzial sa na stale zablokowane w osi kazamaty (relAngle === 0).
+ * Celowanie odbywa sie wylacznie przez obrot calej planetoidy.
  */
 export function clampAngleToPlanetoidTurretArc(ps, desiredWorldAngle) {
   const def = ps.def.turret;
   const centerAxis = def.baseAngle + ps.angle;
   const rel = normalizeAngleDelta(desiredWorldAngle - centerAxis);
-  const clampedRel = clamp(rel, -def.maxArcRad, def.maxArcRad);
-  return { relAngle: clampedRel, worldAngle: centerAxis + clampedRel, wasClamped: Math.abs(rel) > def.maxArcRad + 1e-4 };
+  return { relAngle: 0, worldAngle: centerAxis, wasClamped: Math.abs(rel) > 1e-4 };
 }
 
 /**
@@ -479,6 +478,7 @@ export function deactivateOrbitalTurret(reason = 'manual') {
     }
     prevPs.isControlled = false;
     prevPs.spinInput = 0;
+    prevPs.turretRelAngle = 0;
     prevPs.turretRelVel = 0;
     prevPs.chargeRatio = 0;
   }
@@ -573,6 +573,7 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
 
   ps.isControlled = true;
   ps.returning = false;
+  ps.turretRelAngle = 0;
   ps.turretRelVel = 0;
   ps.chargeRatio = 0;
   applyPlanetoidRotationInPlace(ps);
@@ -596,56 +597,18 @@ export function feedOrbitalInput(rotateAxis, aimMode, aimX, aimY, firing) {
   if (!orbitalControlState.active) return false;
   orbitalControlState.inputRotateAxis = clamp(Number.isFinite(rotateAxis) ? rotateAxis : 0, -1, 1);
   orbitalControlState.inputAimMode = aimMode || 'NONE';
-  orbitalControlState.inputAimActive = (aimMode === 'WORLD' || aimMode === 'VECTOR');
+  orbitalControlState.inputAimActive = false;
   if (Number.isFinite(aimX)) orbitalControlState.inputAimX = aimX;
   if (Number.isFinite(aimY)) orbitalControlState.inputAimY = aimY;
   orbitalControlState.inputFiring = !!firing;
   return true;
 }
 
-function updateControlledTurretAim(ps, safeDt) {
-  // Ciezki, mechaniczny obrot lufy z bezwladnoscia i limitem predkosci sledzenia (P-01 > P-02 > P-03)
-  const tDef = ps.def.turret;
-  const beamDamp = (tDef.type === 'RAILGUN' && ps.plasmaPhase === 'FIRING') ? 0.58 : 1.0;
-  const maxSlew = (tDef.turretSlewSpeed || 0.85) * beamDamp;
-  const slewAccel = (tDef.turretSlewAccel || 2.4) * beamDamp;
-  if (orbitalControlState.inputAimActive) {
-    let desiredWorldAngle = ps.turretWorldAngle;
-    if (orbitalControlState.inputAimMode === 'WORLD') {
-      const dx = orbitalControlState.inputAimX - ps.turretX;
-      const dy = orbitalControlState.inputAimY - ps.turretY;
-      if (dx * dx + dy * dy > 16) desiredWorldAngle = Math.atan2(dy, dx);
-    } else if (orbitalControlState.inputAimMode === 'VECTOR') {
-      const vx = orbitalControlState.inputAimX;
-      const vy = orbitalControlState.inputAimY;
-      if (vx * vx + vy * vy > 0.0025) desiredWorldAngle = Math.atan2(vy, vx);
-    }
-    const targetRel = clampAngleToPlanetoidTurretArc(ps, desiredWorldAngle).relAngle;
-    const err = targetRel - ps.turretRelAngle;
-    const absErr = Math.abs(err);
-    if (absErr < 0.0008 && Math.abs(ps.turretRelVel) < 0.02) {
-      ps.turretRelAngle = targetRel;
-      ps.turretRelVel = 0;
-    } else {
-      const desiredSpeed = Math.min(maxSlew, Math.sqrt(2 * slewAccel * absErr));
-      const desiredVel = err >= 0 ? desiredSpeed : -desiredSpeed;
-      const velStep = ((ps.turretRelVel * desiredVel < 0) ? slewAccel * 1.45 : slewAccel) * safeDt;
-      const velDiff = desiredVel - ps.turretRelVel;
-      ps.turretRelVel = (Math.abs(velDiff) <= velStep) ? desiredVel : (ps.turretRelVel + (velDiff > 0 ? velStep : -velStep));
-      ps.turretRelVel = clamp(ps.turretRelVel, -maxSlew, maxSlew);
-      let nextRel = ps.turretRelAngle + ps.turretRelVel * safeDt;
-      if ((err > 0 && nextRel > targetRel) || (err < 0 && nextRel < targetRel)) { nextRel = targetRel; ps.turretRelVel = 0; }
-      ps.turretRelAngle = clamp(nextRel, -tDef.maxArcRad, tDef.maxArcRad);
-      if ((ps.turretRelAngle >= tDef.maxArcRad && ps.turretRelVel > 0) || (ps.turretRelAngle <= -tDef.maxArcRad && ps.turretRelVel < 0)) {
-        ps.turretRelVel = 0;
-      }
-    }
-  } else if (Math.abs(ps.turretRelVel) > 0.001) {
-    const dampStep = slewAccel * 1.25 * safeDt;
-    ps.turretRelVel = (Math.abs(ps.turretRelVel) <= dampStep) ? 0 : (ps.turretRelVel - (ps.turretRelVel > 0 ? dampStep : -dampStep));
-    ps.turretRelAngle = clamp(ps.turretRelAngle + ps.turretRelVel * safeDt, -tDef.maxArcRad, tDef.maxArcRad);
-  }
-  ps.turretWorldAngle = tDef.baseAngle + ps.angle + ps.turretRelAngle;
+function updateControlledTurretAim(ps) {
+  // Lufy sa na stale zablokowane w osi kazamaty (turretRelAngle === 0); celowanie wylacznie obrotem planetoidy
+  ps.turretRelAngle = 0;
+  ps.turretRelVel = 0;
+  ps.turretWorldAngle = ps.def.turret.baseAngle + ps.angle;
 }
 
 export function updateOrbitalStrike(dt, combatants) {
@@ -664,7 +627,7 @@ export function updateOrbitalStrike(dt, combatants) {
       pinOperatorToTerminal(ps, owner);
       if (!owner.isBot && !owner.isRemote) applyOrbitalPanoramicCameraOverride();
 
-      updateControlledTurretAim(ps, safeDt);
+      updateControlledTurretAim(ps);
 
       const tType = ps.def.turret.type;
       if (tType === 'RAILGUN') updateP03Control(ps, safeDt, combatants, fireTurretShot, turretDeps);
@@ -734,10 +697,9 @@ function handleRemoteOrbitalEvent(data, owner) {
       ps.angle = data.angle;
       applyPlanetoidRotationInPlace(ps);
     }
-    const worldAngle = (typeof data.worldAngle === 'number' && Number.isFinite(data.worldAngle)) ? data.worldAngle : ps.turretWorldAngle;
-    const clamped = clampAngleToPlanetoidTurretArc(ps, worldAngle);
-    ps.turretRelAngle = clamped.relAngle;
-    ps.turretWorldAngle = clamped.worldAngle;
+    ps.turretRelAngle = 0;
+    ps.turretRelVel = 0;
+    ps.turretWorldAngle = ps.def.turret.baseAngle + ps.angle;
     const combs = (typeof window !== 'undefined' && Array.isArray(window.combatants)) ? window.combatants : [];
     fireTurretShot(ps, ps.turretWorldAngle, combs, true);
     return true;

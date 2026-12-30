@@ -208,8 +208,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       localX: 636,
       localY: -3,
       baseAngle: 0,
-      maxArcRad: 30 * DEG_TO_RAD,
-      maxArcDeg: 30,
+      maxArcRad: 0,
+      maxArcDeg: 0,
       turretSlewSpeed: 1.05,      // rad/s (~60 deg/s, najlzejsze z 3 dzial)
       turretSlewAccel: 3.40,      // rad/s^2 plynny rozruch i hamowanie lufy
       barrelLen: 307,
@@ -339,8 +339,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       localX: 706,
       localY: 48,
       baseAngle: 0,
-      maxArcRad: 28 * DEG_TO_RAD,
-      maxArcDeg: 28,
+      maxArcRad: 0,
+      maxArcDeg: 0,
       turretSlewSpeed: 0.78,      // rad/s (~44.7 deg/s, ciezki mozdzierz)
       turretSlewAccel: 2.30,      // rad/s^2
       barrelLen: 150,
@@ -466,8 +466,8 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       localX: -822,
       localY: 68,
       baseAngle: Math.PI,
-      maxArcRad: 28 * DEG_TO_RAD,
-      maxArcDeg: 28,
+      maxArcRad: 0,
+      maxArcDeg: 0,
       turretSlewSpeed: 0.60,      // rad/s (~34.4 deg/s, najciezsze i najbardziej precyzyjne)
       turretSlewAccel: 1.65,      // rad/s^2
       barrelLen: 285,

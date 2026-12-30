@@ -625,8 +625,8 @@ test('4. 2.5D belt integration: opaque faceted rocks (no blue bubbles), graded p
   assert.equal(rockStrokes.has('#4c6f96'), false, 'Legacy hollow blue bubble outline #4c6f96 must be gone');
 });
 
-// 5. Wolniejsze, ciezsze naprowadzanie luf dzial (P-01 > P-02 > P-03, wszystkie <= 1.25 rad/s, P-03 <= 0.72 rad/s, 0 NaN)
-test('5. Heavy, slower turret barrel traverse with inertia (P-01 > P-02 > P-03, all <= 1.25 rad/s, P-03 <= 0.72 rad/s, no snap, 0 NaN)', () => {
+// 5. Zablokowane lufy (turretRelAngle===0) + ciezki obrot planetoid (P-01 > P-02 > P-03, <= 1.25 rad/s, P-03 <= 0.72 rad/s, 0 NaN)
+test('5. Fixed turret barrels (relAngle===0) & weighty planetoid aiming inertia (P-01 > P-02 > P-03, <= 1.25 rad/s, P-03 <= 0.72, 0 NaN)', () => {
   function measureTurretSlew(planetoidId) {
     resetArena4();
     const ps = getPlanetoidStateById(planetoidId);
@@ -644,57 +644,53 @@ test('5. Heavy, slower turret barrel traverse with inertia (P-01 > P-02 > P-03, 
     assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId }), true);
     assert.equal(ps.turretRelAngle, 0);
 
-    // Skokowa zmiana celu drazka o +0.48 rad wzgledem osi baseAngle
-    const stepTargetRel = Math.min(0.48, tDef.maxArcRad * 0.88);
-    const aimWorldAngle = tDef.baseAngle + stepTargetRel;
+    // Lufa zablokowana (relAngle===0 mimo wejscia VECTOR); celowanie wylacznie ciezkim obrotem planetoidy
+    const aimWorldAngle = tDef.baseAngle + 0.48;
     const vx = Math.cos(aimWorldAngle);
     const vy = Math.sin(aimWorldAngle);
     const dt = 1 / 60;
 
-    // Klatka 1: lufa NIE moze natychmiast przeskoczyc do celu!
-    feedOrbitalInput(0, 'VECTOR', vx, vy, false);
+    // Klatka 1: lufa musi pozostac na 0, a planetoida rozpedza sie plynnie bez przeskoku
+    feedOrbitalInput(1, 'VECTOR', vx, vy, false);
     updateArena4(dt, [op]);
-    const frame1Rel = ps.turretRelAngle;
-    assert.ok(Number.isFinite(frame1Rel) && frame1Rel > 0 && frame1Rel < stepTargetRel * 0.15,
-      `${planetoidId} barrel must ramp gradually on frame 1 instead of snapping (frame1=${frame1Rel.toFixed(4)}, target=${stepTargetRel.toFixed(4)})`);
+    assert.equal(ps.turretRelAngle, 0, `${planetoidId} barrel must stay locked at turretRelAngle === 0 on frame 1`);
+    const frame1Ang = ps.angle;
+    assert.ok(Number.isFinite(frame1Ang) && frame1Ang >= 0 && frame1Ang < 0.02,
+      `${planetoidId} planetoid rotation must ramp gradually on frame 1 (frame1=${frame1Ang.toFixed(5)})`);
 
-    let peakRadPerSec = frame1Rel / dt;
-    let prevRel = frame1Rel;
-    let framesToArrive = -1;
+    let peakRadPerSec = frame1Ang / dt;
+    let prevAng = frame1Ang;
 
     for (let f = 2; f <= 120; f++) {
       const fireNow = (f === 20 || f === 35);
-      feedOrbitalInput(0, 'VECTOR', vx, vy, fireNow);
+      feedOrbitalInput(1, 'VECTOR', vx, vy, fireNow);
       updateArena4(dt, [op]);
       assert.ok(Number.isFinite(ps.turretRelAngle) && Number.isFinite(ps.turretRelVel) && Number.isFinite(ps.turretWorldAngle),
-        `${planetoidId} turret traverse produced NaN on frame ${f}`);
+        `${planetoidId} turret state produced NaN on frame ${f}`);
       assert.ok(Number.isFinite(ps.recoilL) && Number.isFinite(ps.recoilR) && Number.isFinite(ps.mortarRecoil) && Number.isFinite(ps.railRecoil),
         `${planetoidId} turret recoil produced NaN on frame ${f}`);
+      assert.equal(ps.turretRelAngle, 0, `${planetoidId} barrel must stay strictly locked at 0 on frame ${f}`);
+      assert.equal(ps.turretRelVel, 0, `${planetoidId} barrel velocity must stay 0 on frame ${f}`);
+      assert.ok(Math.abs(ps.turretWorldAngle - (tDef.baseAngle + ps.angle)) < 1e-9,
+        `${planetoidId} turretWorldAngle must track baseAngle + planetoid.angle`);
 
-      const stepVel = Math.abs(ps.turretRelAngle - prevRel) / dt;
+      const stepVel = Math.abs(ps.angle - prevAng) / dt;
       if (stepVel > peakRadPerSec) peakRadPerSec = stepVel;
-      assert.ok(ps.turretRelAngle <= stepTargetRel + 0.002,
-        `${planetoidId} barrel overshot target (${ps.turretRelAngle.toFixed(4)} > ${stepTargetRel.toFixed(4)})`);
-      if (framesToArrive < 0 && Math.abs(ps.turretRelAngle - stepTargetRel) < 0.015) {
-        framesToArrive = f;
-      }
-      prevRel = ps.turretRelAngle;
+      prevAng = ps.angle;
     }
 
-    assert.ok(framesToArrive >= 20, `${planetoidId} arrived too fast (${framesToArrive} frames) - expected weighty mechanical traverse`);
-    assert.ok(Math.abs(ps.turretRelAngle - stepTargetRel) < 0.01,
-      `${planetoidId} must settle cleanly on target (${ps.turretRelAngle.toFixed(4)} vs ${stepTargetRel.toFixed(4)})`);
+    assert.ok(Math.abs(ps.angle) > 0.25, `${planetoidId} planetoid must rotate cleanly to aim fixed barrel (angle=${ps.angle.toFixed(3)})`);
     deactivateOrbitalTurret('slew_test_done');
-    return { peakRadPerSec, framesToArrive, configured: tDef.turretSlewSpeed };
+    return { peakRadPerSec, configured: ps.def.maxAngularSpeed };
   }
 
   const p1 = measureTurretSlew('ODLAMEK');
   const p2 = measureTurretSlew('KOPALNIA');
   const p3 = measureTurretSlew('BASTION');
 
-  assert.ok(p1.peakRadPerSec <= 1.25, `P-01 peak slew ${p1.peakRadPerSec.toFixed(3)} rad/s must be <= 1.25`);
-  assert.ok(p2.peakRadPerSec <= 1.25, `P-02 peak slew ${p2.peakRadPerSec.toFixed(3)} rad/s must be <= 1.25`);
-  assert.ok(p3.peakRadPerSec <= 0.72, `P-03 Railgun peak slew ${p3.peakRadPerSec.toFixed(3)} rad/s must be <= 0.72`);
+  assert.ok(p1.peakRadPerSec <= 1.25, `P-01 peak spin ${p1.peakRadPerSec.toFixed(3)} rad/s must be <= 1.25`);
+  assert.ok(p2.peakRadPerSec <= 1.25, `P-02 peak spin ${p2.peakRadPerSec.toFixed(3)} rad/s must be <= 1.25`);
+  assert.ok(p3.peakRadPerSec <= 0.72, `P-03 peak spin ${p3.peakRadPerSec.toFixed(3)} rad/s must be <= 0.72`);
   assert.ok(p1.peakRadPerSec > p2.peakRadPerSec && p2.peakRadPerSec > p3.peakRadPerSec,
     `Expected strict weight hierarchy P-01 (${p1.peakRadPerSec.toFixed(3)}) > P-02 (${p2.peakRadPerSec.toFixed(3)}) > P-03 (${p3.peakRadPerSec.toFixed(3)})`);
 });

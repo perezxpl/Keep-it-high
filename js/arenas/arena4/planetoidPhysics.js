@@ -130,7 +130,9 @@ export function applyPlanetoidRotationInPlace(ps) {
 
   ps.turretX = cx + def.turret.localX * c - def.turret.localY * s;
   ps.turretY = cy + def.turret.localX * s + def.turret.localY * c;
-  ps.turretWorldAngle = def.turret.baseAngle + ps.angle + ps.turretRelAngle;
+  ps.turretRelAngle = 0;
+  ps.turretRelVel = 0;
+  ps.turretWorldAngle = def.turret.baseAngle + ps.angle;
 
   const plats = ps.platforms;
   for (let i = 0; i < plats.length; i++) {
@@ -522,8 +524,6 @@ function resolveSurfaceFiresAgainstPlanetoid(ps) {
   }
 }
 
-const TURRET_RETURN_SPEED = 1.6; // rad/s: plynny powrot lufy do pozycji neutralnej (0) po wyjsciu z terminala
-
 /**
  * Klatkowa aktualizacja obrotu 3 planetoid z realna bezwladnoscia katowa,
  * ciezkim rozruchem i wyhamowywaniem oraz auto-poziomowaniem do 0 deg.
@@ -535,6 +535,11 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
     const ps = planetoidStates[i];
     const def = ps.def;
     ps.prevAngle = ps.angle;
+    if (ps.turretRelAngle !== 0 || ps.turretRelVel !== 0) {
+      ps.turretRelAngle = 0;
+      ps.turretRelVel = 0;
+      ps.turretWorldAngle = def.turret.baseAngle + ps.angle;
+    }
 
     // Fizyczny powrot odrzutu luf (P-01: ~0.14 s, P-02: ~0.38 s, P-03: ~0.24 s)
     if (ps.recoilL > 0) {
@@ -585,7 +590,6 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
     }
 
     const prevOmega = ps.angularVelocity;
-    let turretReturning = false;
 
     if (ps.isControlled) {
       ps.returning = false;
@@ -636,26 +640,6 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
       ps.angle = normalizeAngleDelta(ps.angle + ps.angularVelocity * safeDt);
     } else {
       ps.spinInput = 0;
-      // Plynny powrot lufy do linii prostej (turretRelAngle -> 0, czyli w osi baseAngle)
-      if (Math.abs(ps.turretRelAngle) > 0) {
-        const retStep = TURRET_RETURN_SPEED * safeDt;
-        const dir = ps.turretRelAngle > 0 ? -1 : 1;
-        ps.turretRelVel = dir * TURRET_RETURN_SPEED;
-        if (Math.abs(ps.turretRelAngle) <= retStep || Math.abs(ps.turretRelAngle) <= 0.002) {
-          ps.turretRelAngle = 0;
-          ps.turretRelVel = 0;
-        } else {
-          ps.turretRelAngle += ps.turretRelVel * safeDt;
-          if (Math.abs(ps.turretRelAngle) <= 0.002) {
-            ps.turretRelAngle = 0;
-            ps.turretRelVel = 0;
-          }
-        }
-        ps.turretWorldAngle = def.turret.baseAngle + ps.angle + ps.turretRelAngle;
-        turretReturning = true;
-      } else if (ps.turretRelVel !== 0) {
-        ps.turretRelVel = 0;
-      }
       const angleErr = normalizeAngleDelta(-ps.angle);
       if (Math.abs(angleErr) > 0.0025 || Math.abs(ps.angularVelocity) > 0.004) {
         ps.returning = true;
@@ -703,7 +687,7 @@ export function updateAllPlanetoidPhysics(dt, combatants, pinnedOperator) {
     }
 
     const deltaAngle = normalizeAngleDelta(ps.angle - ps.prevAngle);
-    if (Math.abs(deltaAngle) > 1e-7 || ps.isControlled || ps.returning || turretReturning || Math.abs(ps.angle) > 1e-6) {
+    if (Math.abs(deltaAngle) > 1e-7 || ps.isControlled || ps.returning || Math.abs(ps.angle) > 1e-6) {
       applyPlanetoidRotationInPlace(ps);
       resolveEntitiesAgainstPlanetoid(ps, safeDt, deltaAngle, combatants, pinnedOperator);
       resolveBarrelsAgainstPlanetoid(ps, safeDt);

@@ -22,6 +22,11 @@ import {
   updatePlasmaFx,
   resetPlasmaFx
 } from './plasmaFx.js';
+import {
+  spawnPlasmaBoreSparks,
+  updatePlasmaBoreFx,
+  resetPlasmaBoreFx
+} from './plasmaBoreFx.js';
 import { planetoidStates, getPlanetoidStateById } from './planetoidPhysics.js';
 
 export const MAX_ORBITAL_BEAMS = 8;
@@ -35,6 +40,35 @@ export const P03_BEAM_HALF_WIDTH = 50;
 export const P03_IMPACT_RADIUS = 145;
 export const P03_IMPACT_DPS = 130;
 export const P03_AUDIO_PULSE_INTERVAL = 0.75;
+
+export const P03_BORE_DURATION = 5.0;
+export const P03_BORE_MAX_DEPTH = 420;
+export const P03_BORE_HALF_ANGLE = 32 * Math.PI / 180;
+export const P03_BORE_ENTRY_HALF_W = 45;
+export const P03_BORE_TOLERANCE = 95;
+export const P03_BORE_DECAY_RATE = 2.8;
+export const P03_BORE_ACTIVE_THRESHOLD = 0.08;
+export const P03_BORE_DPS_MAX = 60;
+export const P03_BORE_DPS_MIN = 24;
+const P03_BORE_TAN_HALF_ANGLE = Math.tan(P03_BORE_HALF_ANGLE);
+
+export const p03BoreState = {
+  active: false,
+  damageActive: false,
+  planetoidId: null,
+  anchorLocalX: 0,
+  anchorLocalY: 0,
+  dirLocalX: -1,
+  dirLocalY: 0,
+  hitWorldX: 0,
+  hitWorldY: 0,
+  dirWorldX: -1,
+  dirWorldY: 0,
+  timer: 0,
+  progress: 0,
+  depth: 0,
+  halfAngle: P03_BORE_HALF_ANGLE
+};
 
 export const orbitalBeams = new Array(MAX_ORBITAL_BEAMS);
 for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
@@ -55,7 +89,16 @@ for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     hitNx: 0,
     hitNy: -1,
     planetoidId: null,
-    hitPlanetoidId: null
+    hitPlanetoidId: null,
+    boreActive: false,
+    boreProgress: 0,
+    boreDepth: 0,
+    boreHalfAngle: P03_BORE_HALF_ANGLE,
+    borePlanetoidId: null,
+    boreHitX: 0,
+    boreHitY: 0,
+    boreDirX: -1,
+    boreDirY: 0
   };
 }
 
@@ -73,6 +116,124 @@ const _hitNormalScratch = { nx: 0, ny: -1, hitPlanetoidId: null };
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
+}
+
+function resetBoreState() {
+  p03BoreState.active = false;
+  p03BoreState.damageActive = false;
+  p03BoreState.planetoidId = null;
+  p03BoreState.anchorLocalX = 0;
+  p03BoreState.anchorLocalY = 0;
+  p03BoreState.dirLocalX = -1;
+  p03BoreState.dirLocalY = 0;
+  p03BoreState.hitWorldX = 0;
+  p03BoreState.hitWorldY = 0;
+  p03BoreState.dirWorldX = -1;
+  p03BoreState.dirWorldY = 0;
+  p03BoreState.timer = 0;
+  p03BoreState.progress = 0;
+  p03BoreState.depth = 0;
+  p03BoreState.halfAngle = P03_BORE_HALF_ANGLE;
+}
+
+function syncBoreToBeam(bm) {
+  if (!bm) return;
+  bm.boreActive = p03BoreState.active;
+  bm.boreProgress = p03BoreState.progress;
+  bm.boreDepth = p03BoreState.depth;
+  bm.boreHalfAngle = p03BoreState.halfAngle;
+  bm.borePlanetoidId = p03BoreState.planetoidId;
+  bm.boreHitX = p03BoreState.hitWorldX;
+  bm.boreHitY = p03BoreState.hitWorldY;
+  bm.boreDirX = p03BoreState.dirWorldX;
+  bm.boreDirY = p03BoreState.dirWorldY;
+}
+
+function updateP03BoreState(wallHit, hitPlanetoidId, fx2, fy2, dirX, dirY, safeDt) {
+  let inTolerance = false;
+  const hitPs = (wallHit && hitPlanetoidId) ? getPlanetoidStateById(hitPlanetoidId) : null;
+
+  if (hitPs) {
+    const cosP = Number.isFinite(hitPs.cos) ? hitPs.cos : Math.cos(hitPs.angle || 0);
+    const sinP = Number.isFinite(hitPs.sin) ? hitPs.sin : Math.sin(hitPs.angle || 0);
+    const relX = fx2 - hitPs.cx;
+    const relY = fy2 - hitPs.cy;
+    const localX = relX * cosP + relY * sinP;
+    const localY = -relX * sinP + relY * cosP;
+    const localDirX = dirX * cosP + dirY * sinP;
+    const localDirY = -dirX * sinP + dirY * cosP;
+
+    if (p03BoreState.planetoidId !== hitPlanetoidId) {
+      // Trafienie w nowa lub inna planetoide: natychmiastowy reset do 0 i zakotwiczenie nowego punktu
+      p03BoreState.planetoidId = hitPlanetoidId;
+      p03BoreState.anchorLocalX = localX;
+      p03BoreState.anchorLocalY = localY;
+      p03BoreState.dirLocalX = localDirX;
+      p03BoreState.dirLocalY = localDirY;
+      p03BoreState.hitWorldX = fx2;
+      p03BoreState.hitWorldY = fy2;
+      p03BoreState.dirWorldX = dirX;
+      p03BoreState.dirWorldY = dirY;
+      p03BoreState.timer = Math.min(P03_BORE_DURATION, Math.max(0, safeDt));
+      inTolerance = safeDt > 0;
+    } else {
+      const dlx = localX - p03BoreState.anchorLocalX;
+      const dly = localY - p03BoreState.anchorLocalY;
+      const distSq = dlx * dlx + dly * dly;
+      if (distSq <= P03_BORE_TOLERANCE * P03_BORE_TOLERANCE) {
+        const follow = Math.min(1, safeDt * 1.35);
+        p03BoreState.anchorLocalX += dlx * follow;
+        p03BoreState.anchorLocalY += dly * follow;
+        p03BoreState.dirLocalX = localDirX;
+        p03BoreState.dirLocalY = localDirY;
+        p03BoreState.hitWorldX = fx2;
+        p03BoreState.hitWorldY = fy2;
+        p03BoreState.dirWorldX = dirX;
+        p03BoreState.dirWorldY = dirY;
+        p03BoreState.timer = Math.min(P03_BORE_DURATION, p03BoreState.timer + safeDt);
+        inTolerance = true;
+      } else {
+        p03BoreState.timer = Math.max(0, p03BoreState.timer - safeDt * P03_BORE_DECAY_RATE);
+        if (p03BoreState.timer <= 0) {
+          p03BoreState.anchorLocalX = localX;
+          p03BoreState.anchorLocalY = localY;
+          p03BoreState.dirLocalX = localDirX;
+          p03BoreState.dirLocalY = localDirY;
+          p03BoreState.hitWorldX = fx2;
+          p03BoreState.hitWorldY = fy2;
+          p03BoreState.dirWorldX = dirX;
+          p03BoreState.dirWorldY = dirY;
+        } else {
+          p03BoreState.hitWorldX = hitPs.cx + p03BoreState.anchorLocalX * cosP - p03BoreState.anchorLocalY * sinP;
+          p03BoreState.hitWorldY = hitPs.cy + p03BoreState.anchorLocalX * sinP + p03BoreState.anchorLocalY * cosP;
+          p03BoreState.dirWorldX = p03BoreState.dirLocalX * cosP - p03BoreState.dirLocalY * sinP;
+          p03BoreState.dirWorldY = p03BoreState.dirLocalX * sinP + p03BoreState.dirLocalY * cosP;
+        }
+      }
+    }
+  } else if (p03BoreState.timer > 0 && p03BoreState.planetoidId) {
+    p03BoreState.timer = Math.max(0, p03BoreState.timer - safeDt * P03_BORE_DECAY_RATE);
+    if (p03BoreState.timer <= 0) {
+      resetBoreState();
+    } else {
+      const prevPs = getPlanetoidStateById(p03BoreState.planetoidId);
+      if (prevPs) {
+        const cosP = Number.isFinite(prevPs.cos) ? prevPs.cos : Math.cos(prevPs.angle || 0);
+        const sinP = Number.isFinite(prevPs.sin) ? prevPs.sin : Math.sin(prevPs.angle || 0);
+        p03BoreState.hitWorldX = prevPs.cx + p03BoreState.anchorLocalX * cosP - p03BoreState.anchorLocalY * sinP;
+        p03BoreState.hitWorldY = prevPs.cy + p03BoreState.anchorLocalX * sinP + p03BoreState.anchorLocalY * cosP;
+        p03BoreState.dirWorldX = p03BoreState.dirLocalX * cosP - p03BoreState.dirLocalY * sinP;
+        p03BoreState.dirWorldY = p03BoreState.dirLocalX * sinP + p03BoreState.dirLocalY * cosP;
+      }
+    }
+  } else if (p03BoreState.planetoidId !== null) {
+    resetBoreState();
+  }
+
+  p03BoreState.progress = clamp(p03BoreState.timer / P03_BORE_DURATION, 0, 1);
+  p03BoreState.depth = P03_BORE_MAX_DEPTH * p03BoreState.progress;
+  p03BoreState.active = p03BoreState.progress > 0.001 && p03BoreState.planetoidId !== null;
+  p03BoreState.damageActive = inTolerance && p03BoreState.progress > P03_BORE_ACTIVE_THRESHOLD;
 }
 
 function resetScorchTrackState() {
@@ -181,7 +342,29 @@ export function allocOrbitalBeam(
   slot.hitNy = ny;
   slot.planetoidId = planetoidId;
   slot.hitPlanetoidId = hitPlanetoidId;
+  slot.boreActive = false;
+  slot.boreProgress = 0;
+  slot.boreDepth = 0;
+  slot.boreHalfAngle = P03_BORE_HALF_ANGLE;
+  slot.borePlanetoidId = null;
+  slot.boreHitX = 0;
+  slot.boreHitY = 0;
+  slot.boreDirX = -1;
+  slot.boreDirY = 0;
   return slot;
+}
+
+function isPointInBoreCone(px, py) {
+  if (!p03BoreState.damageActive || p03BoreState.depth <= 1) return false;
+  const bdx = px - p03BoreState.hitWorldX;
+  const bdy = py - p03BoreState.hitWorldY;
+  const along = bdx * p03BoreState.dirWorldX + bdy * p03BoreState.dirWorldY;
+  if (along < 0) return false;
+  const distSq = bdx * bdx + bdy * bdy;
+  if (distSq > p03BoreState.depth * p03BoreState.depth) return false;
+  const perp = Math.abs(-bdx * p03BoreState.dirWorldY + bdy * p03BoreState.dirWorldX);
+  const coneHalfW = Math.max(P03_BORE_ENTRY_HALF_W, along * P03_BORE_TAN_HALF_ANGLE);
+  return perp <= coneHalfW;
 }
 
 function detonateBarrelsAlongPlasmaBeam(mx, my, fx2, fy2, halfW, impactR, hitRock, owner, deps) {
@@ -205,8 +388,9 @@ function detonateBarrelsAlongPlasmaBeam(mx, my, fx2, fy2, halfW, impactR, hitRoc
     const qy = my + segDy * proj;
     const dBeamSq = (bx - qx) * (bx - qx) + (by - qy) * (by - qy);
     const dImpSq = hitRock ? ((bx - fx2) * (bx - fx2) + (by - fy2) * (by - fy2)) : Infinity;
+    const inBore = isPointInBoreCone(bx, by);
 
-    if (dBeamSq <= halfWSq || dImpSq <= impactRSq) {
+    if (dBeamSq <= halfWSq || dImpSq <= impactRSq || inBore) {
       if (typeof hooks.damageBarrel === 'function') {
         hooks.damageBarrel(b, 160, owner, segDx > 0 ? 8 : -8, -4);
       } else {
@@ -218,7 +402,7 @@ function detonateBarrelsAlongPlasmaBeam(mx, my, fx2, fy2, halfW, impactR, hitRoc
   }
 }
 
-function applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, hitRock, beamDmg, impactBaseDmg, pushScale, combatants, deps) {
+function applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, hitRock, beamDmg, impactBaseDmg, pushScale, safeDt, combatants, deps) {
   const tDef = ps.def.turret;
   const ctrl = deps.controlState;
   const halfW = tDef.beamHalfWidth || P03_BEAM_HALF_WIDTH;
@@ -233,6 +417,12 @@ function applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, hitRock, be
   const segDx = fx2 - mx;
   const segDy = fy2 - my;
   const segLenSq = Math.max(1, segDx * segDx + segDy * segDy);
+  const boreDamageActive = p03BoreState.damageActive && safeDt > 0;
+  const boreDepthSq = p03BoreState.depth * p03BoreState.depth;
+  const boreHitX = p03BoreState.hitWorldX;
+  const boreHitY = p03BoreState.hitWorldY;
+  const boreDirX = p03BoreState.dirWorldX;
+  const boreDirY = p03BoreState.dirWorldY;
 
   for (let i = 0; i < combatants.length; i++) {
     const tgt = combatants[i];
@@ -259,7 +449,11 @@ function applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, hitRock, be
       continue;
     }
 
-    // Wrzaca strefa erupcji w punkcie uderzenia w skale (145 px, liniowy spadek do krawedzi)
+    // Porownujemy wrzaca strefe erupcji (145 px) oraz przewiert termiczny (<= 420 px) - bez dublowania obrazen
+    let bestDmg = 0;
+    let bestPushX = 0;
+    let bestPushY = 0;
+
     if (hitRock) {
       const idx = cx - fx2;
       const idy = cy - fy2;
@@ -270,19 +464,52 @@ function applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, hitRock, be
         if (falloff > 0.01) {
           const outX = iDist > 1 ? (idx / iDist) : cosA;
           const outY = iDist > 1 ? (idy / iDist) : -1;
-          deps.applyDamage(
-            tgt,
-            impactBaseDmg * falloff,
-            cx,
-            cy,
-            outX * pushScale * 0.72 * falloff,
-            outY * pushScale * 0.55 * falloff - pushScale * 0.14 * falloff,
-            ctrl.owner,
-            ctrl.ownerName,
-            'ORBITAL_RAILGUN'
-          );
+          bestDmg = impactBaseDmg * falloff;
+          bestPushX = outX * pushScale * 0.72 * falloff;
+          bestPushY = outY * pushScale * 0.55 * falloff - pushScale * 0.14 * falloff;
         }
       }
+    }
+
+    if (boreDamageActive) {
+      const bdx = cx - boreHitX;
+      const bdy = cy - boreHitY;
+      const along = bdx * boreDirX + bdy * boreDirY;
+      if (along >= 0) {
+        const bDistSq = bdx * bdx + bdy * bdy;
+        if (bDistSq <= boreDepthSq) {
+          const perp = Math.abs(-bdx * boreDirY + bdy * boreDirX);
+          const coneHalfW = Math.max(P03_BORE_ENTRY_HALF_W, along * P03_BORE_TAN_HALF_ANGLE);
+          if (perp <= coneHalfW) {
+            const bDist = Math.sqrt(bDistSq);
+            const depthFactor = clamp(1 - bDist / P03_BORE_MAX_DEPTH, 0, 1);
+            const lateralFactor = clamp(1 - perp / Math.max(1, coneHalfW), 0, 1);
+            const falloff = clamp(depthFactor * lateralFactor, 0, 1);
+            const boreDps = P03_BORE_DPS_MIN + (P03_BORE_DPS_MAX - P03_BORE_DPS_MIN) * falloff;
+            const boreDmg = boreDps * safeDt;
+            if (boreDmg > bestDmg) {
+              const borePush = 3.2 * safeDt * (0.40 + 0.60 * falloff);
+              bestDmg = boreDmg;
+              bestPushX = boreDirX * borePush;
+              bestPushY = boreDirY * borePush - borePush * 0.15;
+            }
+          }
+        }
+      }
+    }
+
+    if (bestDmg > 0) {
+      deps.applyDamage(
+        tgt,
+        bestDmg,
+        cx,
+        cy,
+        bestPushX,
+        bestPushY,
+        ctrl.owner,
+        ctrl.ownerName,
+        'ORBITAL_RAILGUN'
+      );
     }
   }
 }
@@ -329,6 +556,7 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
   ps.terminalPulseTimer = 0.30;
   ps.chargeRatio = 1;
   resetScorchTrackState();
+  resetBoreState();
 
   const effMuzzle = Math.max(80, muzzleLen - kick * 0.65);
   const mx = ps.turretX + cosA * effMuzzle;
@@ -378,11 +606,13 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
     ps.id,
     hitPlanetoidId
   );
+  updateP03BoreState(!!wallHit, hitPlanetoidId, fx2, fy2, cosA, sinA, 0);
+  syncBoreToBeam(_activeContinuousBeam);
 
   // Silny impuls startowy w momencie odpalenia (t = 5.00 s)
   const initDmg = tDef.damage || 65;
   const initImpDmg = Math.round((tDef.impactDps || P03_IMPACT_DPS) * 0.28);
-  applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, !!wallHit, initDmg, initImpDmg, 11.5, combatants, deps);
+  applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, !!wallHit, initDmg, initImpDmg, 11.5, 0, combatants, deps);
 
   spawnPlasmaIgnitionBurst(mx, my, cosA, sinA, fx2, fy2, !!wallHit, nx, ny);
   if (wallHit && hitPlanetoidId) {
@@ -462,6 +692,10 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
   _activeContinuousBeam.maxLife = beamDur;
   _activeContinuousBeam.elapsed = ps.plasmaBeamElapsed;
 
+  // 5-sekundowy progresywny przewiert termiczny w lokalnych wspolrzednych trafionej planetoidy
+  updateP03BoreState(!!wallHit, hitPlanetoidId, fx2, fy2, tip.cosA, tip.sinA, safeDt);
+  syncBoreToBeam(_activeContinuousBeam);
+
   if (wallHit && wallHit.plat) {
     deps.applyBulletImpulseToAsteroid(wallHit.plat, fx2, fy2, tip.cosA, tip.sinA, 'ORBITAL_RAILGUN', (tDef.beamDps || P03_BEAM_DPS) * safeDt);
   }
@@ -469,7 +703,7 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
   const beamDmg = (tDef.beamDps || P03_BEAM_DPS) * safeDt;
   const impDmg = (tDef.impactDps || P03_IMPACT_DPS) * safeDt;
   const pushStep = 28 * safeDt;
-  applyPlasmaBeamDamageTick(ps, tip.mx, tip.my, fx2, fy2, tip.cosA, tip.sinA, !!wallHit, beamDmg, impDmg, pushStep, combatants, deps);
+  applyPlasmaBeamDamageTick(ps, tip.mx, tip.my, fx2, fy2, tip.cosA, tip.sinA, !!wallHit, beamDmg, impDmg, pushStep, safeDt, combatants, deps);
 
   // Odkladanie wypalonych, stygnacych szram w lokalnych wspolrzednych trafionej planetoidy
   if (wallHit && hitPlanetoidId) {
@@ -491,6 +725,18 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
         spawnPlasmaRockDebris(fx2, fy2, nx, ny, 1);
         spawnPlasmaDustPlume(fx2, fy2, nx, ny, 1, 1.0);
       }
+    }
+    if (p03BoreState.active && p03BoreState.depth > 18) {
+      spawnPlasmaBoreSparks(
+        p03BoreState.hitWorldX,
+        p03BoreState.hitWorldY,
+        p03BoreState.dirWorldX,
+        p03BoreState.dirWorldY,
+        p03BoreState.depth,
+        P03_BORE_HALF_ANGLE,
+        p03BoreState.progress,
+        p03BoreState.progress > 0.45 ? 2 : 1
+      );
     }
   }
 
@@ -528,9 +774,11 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
   if (ps.plasmaBeamTimer <= 0) {
     if (_activeContinuousBeam) {
       _activeContinuousBeam.active = false;
+      _activeContinuousBeam.boreActive = false;
       _activeContinuousBeam = null;
     }
     resetScorchTrackState();
+    resetBoreState();
     ps.plasmaPhase = 'COOLDOWN';
     ps.plasmaBeamTimer = 0;
     ps.plasmaCooldownTimer = coolDur;
@@ -663,12 +911,15 @@ export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
 export function abortP03Plasma(ps, ctrl) {
   if (_activeContinuousBeam) {
     _activeContinuousBeam.active = false;
+    _activeContinuousBeam.boreActive = false;
     _activeContinuousBeam = null;
   }
   resetScorchTrackState();
+  resetBoreState();
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     if (orbitalBeams[i].active && (!ps || orbitalBeams[i].planetoidId === ps.id)) {
       orbitalBeams[i].active = false;
+      orbitalBeams[i].boreActive = false;
     }
   }
   if (ps) {
@@ -705,12 +956,16 @@ export function updateP03Beams(safeDt) {
     if (!bm.active || bm.continuous) continue;
     bm.life -= safeDt;
     bm.elapsed += safeDt;
-    if (bm.life <= 0) bm.active = false;
+    if (bm.life <= 0) {
+      bm.active = false;
+      bm.boreActive = false;
+    }
   }
 }
 
 export function tickP03Ambient(safeDt, ps) {
   updatePlasmaFx(safeDt, safeDt * 60, planetoidStates);
+  updatePlasmaBoreFx(safeDt);
   if (!ps) return;
   if (ps.plasmaPhase === 'COOLDOWN') {
     const coolDur = (ps.def && ps.def.turret && ps.def.turret.cooldownDuration) || P03_COOLDOWN_DURATION;
@@ -728,11 +983,17 @@ export function resetP03Turret(deps) {
     orbitalBeams[i].active = false;
     orbitalBeams[i].continuous = false;
     orbitalBeams[i].hitPlanetoidId = null;
+    orbitalBeams[i].boreActive = false;
+    orbitalBeams[i].boreProgress = 0;
+    orbitalBeams[i].boreDepth = 0;
+    orbitalBeams[i].borePlanetoidId = null;
   }
   _beamCursor = 0;
   _activeContinuousBeam = null;
   resetScorchTrackState();
+  resetBoreState();
   resetPlasmaFx();
+  resetPlasmaBoreFx();
   if (deps && deps.controlState) {
     deps.controlState.railCharging = false;
     deps.controlState.railChargeTimer = 0;

@@ -258,6 +258,7 @@ test('3. Cluster sub-bomblets fly, detonate (34 DMG / 68 px), detonate barrels, 
   assert.equal(orbitalMortarBlasts.some((b) => b.active), false, 'resetArena4 must clear mortar blasts');
   assert.equal(orbitalMortarParticles.some((mp) => mp.active), false, 'resetArena4 must clear mortar particles');
   assert.equal(orbitalMortarBomblets.some((b) => b.active), false, 'resetArena4 must clear mortar bomblets');
+  registerOrbitalEngineHooks(null);
 });
 
 test('4. No aiming cones/laser guides & spyCtx audit (0 NaN, 0 shadowBlur, 0 gradients, 0 filter)', () => {
@@ -313,28 +314,28 @@ test('4. No aiming cones/laser guides & spyCtx audit (0 NaN, 0 shadowBlur, 0 gra
   assert.ok(s.drawCalls >= 40, `Expected rich P-02 seismic VFX draw calls (got ${s.drawCalls})`);
 });
 
-test('5. Parabolic P-02 arc (33/0.29/320), 1:1 predictor accuracy (<=2 px), and pure clipped red blast stain (0 stroke)', () => {
+test('5. Parabolic P-02 arc (33/0.29/320), fixed barrel (relAngle===0), 1:1 predictor accuracy (<=2 px), and pure clipped red blast stain (0 stroke)', () => {
   resetArena4();
   const p2 = getPlanetoidStateById('KOPALNIA');
   const t = p2.def.turret;
   assert.equal(t.projectileSpeed, 33);
   assert.equal(t.gravity, 0.29);
-  assert.equal(t.maxArcDeg, 28);
+  assert.equal(t.maxArcDeg, 0);
   assert.equal(P02_MORTAR_LIFE, 320);
 
-  // Verify flat range stays inside panoramic orbital reach (no map overshoot like old 6845 px)
-  const r28 = -t.maxArcDeg * Math.PI / 180;
+  // Verify flat range at -28 deg planetoid tilt stays inside panoramic orbital reach (no map overshoot like old 6845 px)
+  const r28 = -28 * Math.PI / 180;
   const flatRange28 = Math.cos(r28) * t.projectileSpeed * (-2 * Math.sin(r28) * t.projectileSpeed / t.gravity);
   assert.ok(flatRange28 >= 2900 && flatRange28 <= 3400, `Expected controlled mortar flat range ~3113 px (got ${flatRange28.toFixed(0)})`);
 
-  // Verify 1:1 match between predictMortarImpact(...) and real fired projectile detonation across rotated planetoid angles
+  // Verify 1:1 match between predictMortarImpact(...) and real fired projectile detonation across rotated planetoid angles (turretRelAngle === 0)
   const pred = { active: false, hit: false, x: 0, y: 0, impactVx: 0, impactVy: 0, ticks: 0, dist: 0 };
   const cases = [
-    { label: 'base west', p2Deg: 0, relDeg: -28, requireDesc: false },
-    { label: 'base south arc', p2Deg: 0, relDeg: -20, requireDesc: true },
-    { label: 'crest lob', p2Deg: -45, relDeg: -24, requireDesc: true },
-    { label: 'north crest high lob', p2Deg: -60, relDeg: -10, requireDesc: true },
-    { label: 'east flank lob', p2Deg: -40, relDeg: -24, requireDesc: true }
+    { label: 'base west', p2Deg: -28, requireDesc: false },
+    { label: 'base south arc', p2Deg: -15, requireDesc: true },
+    { label: 'east crest lob', p2Deg: -65, requireDesc: true },
+    { label: 'north crest high lob', p2Deg: -70, requireDesc: true },
+    { label: 'nw flank high lob', p2Deg: -75, requireDesc: true }
   ];
   let maxErr = 0;
   const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p2.terminalX - 12, y: p2.terminalY - 70 };
@@ -344,8 +345,8 @@ test('5. Parabolic P-02 arc (33/0.29/320), 1:1 predictor accuracy (<=2 px), and 
     resetArena4();
     p2.angle = c.p2Deg * Math.PI / 180;
     applyPlanetoidRotationInPlace(p2);
-    p2.turretRelAngle = c.relDeg * Math.PI / 180;
-    p2.turretWorldAngle = t.baseAngle + p2.angle + p2.turretRelAngle;
+    assert.equal(p2.turretRelAngle, 0, `${c.label}: barrel must remain locked at turretRelAngle === 0`);
+    assert.ok(Math.abs(p2.turretWorldAngle - (t.baseAngle + p2.angle)) < 1e-9);
 
     predictMortarImpact(p2, t, ARENA_4_PLATFORMS, pred);
     assert.equal(pred.active, true, `${c.label}: predictor must be active`);
@@ -386,18 +387,18 @@ test('5. Parabolic P-02 arc (33/0.29/320), 1:1 predictor accuracy (<=2 px), and 
   assert.ok(maxErr <= 2.0, `Expected max predictor error <= 2 px (got ${maxErr.toFixed(2)} px)`);
   console.log(`  [MEASURE] P-02 predictor max error vs real detonation: ${maxErr.toFixed(4)} px across ${cases.length} cases`);
 
-  // Verify live orbitalMortarImpact lifecycle in control loop & clear on deactivate
+  // Verify live orbitalMortarImpact lifecycle in control loop via planetoid rotation & clear on deactivate
   resetArena4();
   const opLive = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: p2.terminalX - 12, y: p2.terminalY - 70 };
   assert.equal(activateOrbitalTurretAtTerminal(opLive, { planetoidId: 'KOPALNIA' }), true);
-  feedOrbitalInput(0, 'WORLD', p2.turretX + 1000, p2.turretY - 600, false);
-  for (let f = 0; f < 90; f++) {
-    feedOrbitalInput(0, 'WORLD', p2.turretX + 1000, p2.turretY - 600, false);
+  for (let f = 0; f < 160; f++) {
+    feedOrbitalInput(-1, 'WORLD', p2.turretX + 1000, p2.turretY - 600, false);
     updateArena4(1 / 60, [opLive]);
+    assert.equal(p2.turretRelAngle, 0, 'P-02 barrel must stay locked at 0 while rotating planetoid');
     if (orbitalMortarImpact.active && orbitalMortarImpact.hit && orbitalMortarImpact.x >= 3947 && orbitalMortarImpact.x <= 5678) break;
   }
   assert.equal(orbitalMortarImpact.active, true, 'orbitalMortarImpact must update while controlling P-02');
-  assert.equal(orbitalMortarImpact.hit, true, 'orbitalMortarImpact must lock onto P-03 rock');
+  assert.equal(orbitalMortarImpact.hit, true, 'orbitalMortarImpact must lock onto P-03 rock via planetoid rotation');
   assert.ok(orbitalMortarImpact.x >= 3947 && orbitalMortarImpact.x <= 5678, `Expected hit on P-03 (got x=${orbitalMortarImpact.x.toFixed(0)})`);
 
   // Strict spyCtx audit for drawMortarImpactZone: clip() + fill() ONLY, ZERO stroke() / setLineDash()

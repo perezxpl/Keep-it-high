@@ -25,6 +25,7 @@ const {
   orbitalControlState,
   activateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
+  feedOrbitalInput,
   computeOrbitalPanoramicFrame
 } = await import('../js/arenas/arena4/planetoidStrike.js');
 const {
@@ -341,7 +342,7 @@ test('4. Asteroid river stays anchored between P-01/P-02 and P-03 in panoramic o
   }
 });
 
-test('5. All 3 turret barrels (P-01, P-02, P-03) smoothly recenter to turretRelAngle === 0 after exit and resume without snapping', () => {
+test('5. All 3 turret barrels (P-01, P-02, P-03) remain permanently locked to turretRelAngle === 0 during control, exit, and reconnect', () => {
   const dt = 1 / 60;
   for (const id of ['ODLAMEK', 'KOPALNIA', 'BASTION']) {
     for (const startAngle of [0.35, -0.35]) {
@@ -350,39 +351,35 @@ test('5. All 3 turret barrels (P-01, P-02, P-03) smoothly recenter to turretRelA
       const op = { name: 'OP', team: 'CYAN', isDead: false, hp: 100, w: 24, h: 70, x: ps.terminalX - 12, y: ps.terminalY - 70, vx: 0, vy: 0 };
 
       assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: id }), true);
+      assert.equal(ps.turretRelAngle, 0, `${id}: barrel must start at exact 0`);
+      assert.equal(ps.turretRelVel, 0, `${id}: barrel velocity must start at 0`);
+
+      // Aim input (WORLD / VECTOR) must never rotate turretRelAngle away from 0
+      for (let f = 0; f < 20; f++) {
+        feedOrbitalInput(0, 'VECTOR', Math.cos(startAngle), Math.sin(startAngle), false);
+        updateArena4(dt, [op]);
+        assert.equal(ps.turretRelAngle, 0, `${id} (${startAngle}): VECTOR aim must not rotate barrel`);
+        assert.equal(ps.turretRelVel, 0, `${id} (${startAngle}): barrel velocity must remain 0`);
+        assert.ok(Math.abs(ps.turretWorldAngle - (ps.def.turret.baseAngle + ps.angle)) < 1e-9, `${id}: world angle must align with baseAngle + planetoid.angle`);
+      }
+
+      // Even if manually perturbed, deactivate & update immediately enforce 0
       ps.turretRelAngle = startAngle;
-      ps.turretWorldAngle = ps.def.turret.baseAngle + ps.angle + startAngle;
       deactivateOrbitalTurret('manual');
       assert.equal(ps.isControlled, false);
+      assert.equal(ps.turretRelAngle, 0, `${id} (${startAngle}): deactivate must lock barrel at 0`);
+      assert.equal(ps.turretRelVel, 0, `${id} (${startAngle}): deactivate must zero barrel velocity`);
 
-      // Frame 1: smooth step toward 0 (must NOT snap in 1 frame)
-      updateArena4(dt, [op]);
-      const after1 = ps.turretRelAngle;
-      assert.ok(Math.abs(after1) < Math.abs(startAngle), `${id} (${startAngle}): barrel must start moving toward 0 on frame 1`);
-      assert.ok(Math.abs(after1) > Math.abs(startAngle) * 0.5, `${id} (${startAngle}): barrel must NOT snap to 0 in a single frame (got ${after1})`);
-      assert.equal(Math.sign(after1), Math.sign(startAngle), `${id} (${startAngle}): barrel must not overshoot 0 on frame 1`);
-
-      // Run 0.5s (30 frames) total -> must smoothly reach exact 0
-      let prevAbs = Math.abs(after1);
-      for (let f = 2; f <= 60; f++) {
-        updateArena4(dt, [op]);
-        const curAbs = Math.abs(ps.turretRelAngle);
-        assert.ok(curAbs <= prevAbs + 1e-9, `${id} (${startAngle}): |turretRelAngle| must monotonically decrease`);
-        prevAbs = curAbs;
-      }
-      assert.equal(ps.turretRelAngle, 0, `${id} (${startAngle}): barrel must settle at exact 0 within 1.0s`);
-      assert.equal(ps.turretRelVel, 0, `${id} (${startAngle}): barrel velocity must be 0 when centered`);
-      assert.ok(Math.abs(ps.turretWorldAngle - (ps.def.turret.baseAngle + ps.angle)) < 1e-9, `${id}: world angle must align with baseAngle`);
-
-      // Reconnect mid-return -> must keep current angle without snapping
       ps.turretRelAngle = startAngle;
       updateArena4(dt, [op]);
-      updateArena4(dt, [op]);
-      updateArena4(dt, [op]);
-      const midAngle = ps.turretRelAngle;
-      assert.ok(Math.abs(midAngle) > 0 && Math.abs(midAngle) < Math.abs(startAngle));
+      assert.equal(ps.turretRelAngle, 0, `${id} (${startAngle}): update must enforce turretRelAngle === 0`);
+      assert.equal(ps.turretRelVel, 0, `${id} (${startAngle}): update must enforce turretRelVel === 0`);
+      assert.ok(Math.abs(ps.turretWorldAngle - (ps.def.turret.baseAngle + ps.angle)) < 1e-9, `${id}: world angle must align with baseAngle`);
+
+      // Reconnect must also guarantee exact 0
+      ps.turretRelAngle = startAngle;
       assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: id }), true);
-      assert.equal(ps.turretRelAngle, midAngle, `${id}: reconnecting mid-return must NOT snap turretRelAngle`);
+      assert.equal(ps.turretRelAngle, 0, `${id}: reconnecting must keep turretRelAngle === 0`);
       deactivateOrbitalTurret('done');
     }
   }
