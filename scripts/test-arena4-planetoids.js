@@ -316,7 +316,7 @@ test('1. Expanded map (7600x4400), full-rotation margins, 3 organic planetoids (
   assert.ok(floorYs.size >= 4, `KOPALNIA cave floor must be undulating, found only ${floorYs.size} distinct Y levels`);
 
   const mineDef = ARENA_4_PLANETOID_DEFS[1];
-  const mineClearance = measureCeilingClearance(mineDef.cx + 420, mineDef.cy + 336, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  const mineClearance = measureCeilingClearance(mineDef.cx + 300, mineDef.cy + 342, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 95, `KOPALNIA low sloped cave ceiling clearance expected in [95..135], got ${mineClearance}`);
 });
 

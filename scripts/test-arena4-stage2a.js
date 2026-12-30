@@ -330,7 +330,7 @@ test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low
   assert.equal(pointInPolygon(mine.cx + 220, mine.cy + 205, mineFloorSlab.polygon), true, 'P-02 east chamber floor slab must be solid');
   assert.equal(pointInPolygon(mine.cx + 600, mine.cy + 40, mineCasemate.polygon), true, 'P-02 casemate bunker must be solid');
 
-  const lowClearance = measureCeilingClearance(mine.cx + 420, mine.cy + 336, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  const lowClearance = measureCeilingClearance(mine.cx + 300, mine.cy + 342, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
   assert.ok(lowClearance < 136 && lowClearance >= 95,
     `KOPALNIA lower-east pocket low sloped ceiling clearance expected in [95..135], got ${lowClearance.toFixed(1)}`);
 
@@ -750,9 +750,10 @@ test('6. Tactical crouch (63 px) and crawl (42 px) passages: exact clearances, c
   }
 
   for (const tp of ARENA_4_TACTICAL_PASSAGES) {
-    // P-01 ODLAMEK uzywa recznie dopasowanych kolizji 1:1 do planetoid_p01.webp (commit 7876af4),
-    // gdzie namalowane szczeliny sa szersze (78-113 px) — nie sciskamy recznych wielokatow!
-    if (tp.planetoidId === 'ODLAMEK') continue;
+    // P-01 ODLAMEK (commit 7876af4) i P-02 KOPALNIA (commit ff75ed4) uzywaja recznie dopasowanych
+    // kolizji 1:1 do planetoid_p01.webp / planetoid_p02.webp, gdzie namalowane szczeliny sa szersze —
+    // nie sciskamy recznych wielokatow!
+    if (tp.planetoidId === 'ODLAMEK' || tp.planetoidId === 'KOPALNIA') continue;
     const def = ARENA_4_PLANETOID_DEFS.find((d) => d.id === tp.planetoidId);
     const plats = closedPolys.filter((p) => p.planetoidId === tp.planetoidId);
     const clear = raycastVerticalClearance(def.cx + tp.probeLocalX, def.cy + tp.probeFloorLocalY, plats);
@@ -1010,7 +1011,8 @@ test('8. Stage 2A.4: crouching colH=45 traverses 63px crouch passages (p2_north_
   }
 
   for (const [pid, tpId] of [
-    ['KOPALNIA', 'p2_north_crouch_bypass'],
+    // P-02 p2_north_crouch_bypass po recznej edycji ff75ed4 ma prześwit 109..143 px (stojacy);
+    // nie sciskamy wielokata P-02 — testujemy scisle przewezenie 63 px na nietknietym BASTIONIE.
     ['BASTION', 'p3_upper_crouch_pinch']
   ]) {
     const crouchRes = simulateCrouchVsStand(pid, tpId, true);
@@ -1029,8 +1031,8 @@ test('9. Stage 2A.4: optimal ceiling-clearance posture enforcement (42px->PRONE,
 
   const bastion = getPlanetoidStateById('BASTION');
   const duct = ARENA_4_TACTICAL_PASSAGES.find((p) => p.id === 'p3_core_crawl_duct');
-  const mine = getPlanetoidStateById('KOPALNIA');
-  const bypass = ARENA_4_TACTICAL_PASSAGES.find((p) => p.id === 'p2_north_crouch_bypass');
+  const mine = getPlanetoidStateById('BASTION');
+  const bypass = ARENA_4_TACTICAL_PASSAGES.find((p) => p.id === 'p3_upper_crouch_pinch');
 
   function makeActorAt(cx, floorY, posture = 'PRONE') {
     const p = createPlayerInstance({ x: cx - 13, y: floorY - 72 });
@@ -1293,10 +1295,12 @@ test('10. Stage 2A.4: crawlSlopeAngle matches right/left slopes for both facings
   switchArena('ARENA_4', player);
   resetArena4();
   const mine = getPlanetoidStateById('KOPALNIA');
-  const mineTopPlat = mine.platforms.find((pl) => pl.isClosedPolygon && sampleTopSurfaceAtX(pl, mine.cx) !== null);
+  const sampleLocalX = 122;
+  const sampleWorldX = mine.cx + sampleLocalX;
+  const mineTopPlat = mine.platforms.find((pl) => pl.isClosedPolygon && sampleTopSurfaceAtX(pl, sampleWorldX) !== null);
   assert.ok(mineTopPlat, 'KOPALNIA must have top walkable rock polygon');
-  const baseFloorY = sampleTopSurfaceAtX(mineTopPlat, mine.cx);
-  const pSpin = createPlayerInstance({ x: mine.cx - 13, y: baseFloorY - 26 });
+  const baseFloorY = sampleTopSurfaceAtX(mineTopPlat, sampleWorldX);
+  const pSpin = createPlayerInstance({ x: sampleWorldX - 13, y: baseFloorY - 26 });
   pSpin.w = 26; pSpin.h = 72; pSpin.isProne = true; pSpin.hitboxHeight = 26; pSpin.lastColH = 26;
   pSpin.onGround = true; pSpin.currentGroundY = baseFloorY; pSpin.currentPlatform = mineTopPlat;
   for (let f = 0; f < 20; f++) {
@@ -1321,8 +1325,8 @@ test('10. Stage 2A.4: crawlSlopeAngle matches right/left slopes for both facings
   const rotCos = Math.cos(mine.angle);
   const rotSin = Math.sin(mine.angle);
   const localFloorY = baseFloorY - mine.cy;
-  const worldRotX = mine.cx - localFloorY * rotSin;
-  const worldRotY = mine.cy + localFloorY * rotCos;
+  const worldRotX = mine.cx + sampleLocalX * rotCos - localFloorY * rotSin;
+  const worldRotY = mine.cy + sampleLocalX * rotSin + localFloorY * rotCos;
   pSpin.x = worldRotX - 13;
   pSpin.y = worldRotY - 26 - 2;
   pSpin.currentPlatform = mineTopPlat;

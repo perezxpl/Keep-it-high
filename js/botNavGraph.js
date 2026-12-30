@@ -283,7 +283,7 @@ function normalizeGeometry(snapshot) {
       }
       if (p.solid === false || p.intact === false || p.blocksMovement === false) continue;
       if (typeof p.hp === 'number' && p.hp <= 0) continue;
-      if (p.isClosedPolygon && Array.isArray(p.polygon) && p.polygon.length >= 3) { pushPolygon(p); continue; }
+      if (p.isClosedPolygon && Array.isArray(p.polygon) && p.polygon.length >= 3 && !isOneWayPlatform(p)) { pushPolygon(p); continue; }
       const px = typeof p.x === 'number' ? p.x : 0, py = typeof p.y === 'number' ? p.y : 0;
       const pw = getRectW(p), ph = getRectH(p);
       const oneWay = isOneWayPlatform(p);
@@ -682,7 +682,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
         if (!found) for (const sx of [140, -140, 360, -360]) if (tryWp(j, d, sm, a.x + dirX * sx, a.y - 40, 14)) { found = true; break; }
         if (!found) {
           const midX = (a.x + b.x) * 0.5, midY = (a.y + b.y) * 0.5;
-          for (const oy of [-180, 180, -320, 320]) if (tryWp(j, d, sm, midX, midY + oy, 14)) break;
+          for (const oy of [-36, -180, 180, -320, 320]) if (tryWp(j, d, sm, midX, midY + oy, 14)) break;
         }
       }
     }

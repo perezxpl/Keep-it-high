@@ -52,7 +52,7 @@ export const ARENA_4_ASSET_URLS = Object.freeze({
 
 // Bazy CTF: Blue na polnocnym grzbiecie KOPALNI, Red w oslonietej wschodniej grocie BASTIONU
 export const ARENA_4_CTF_BASES = Object.freeze({
-  blue: Object.freeze({ x: 2400, y: 2215 }),
+  blue: Object.freeze({ x: 2400, y: 2229 }),
   red: Object.freeze({ x: 5470, y: 2456 })
 });
 
@@ -262,7 +262,7 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     hasBakedStation: true,
     terminal: Object.freeze({
       localX: 212,
-      localY: 174,
+      localY: 185,
       interactRadius: 88,
       ledOffsetX: 8,
       ledOffsetY: -114,
@@ -270,7 +270,7 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       promptOffsetY: -146,
       breechAnchor: Object.freeze({ localX: 468, localY: 48 }),
       cableWaypoints: Object.freeze([
-        Object.freeze([212, 174]),
+        Object.freeze([212, 185]),
         Object.freeze([305, 168]),
         Object.freeze([398, 122]),
         Object.freeze([468, 48])
@@ -1139,9 +1139,9 @@ export const ARENA_4_PLATFORMS = [
 export const ARENA_4_BARREL_SPAWNS = Object.freeze([
   Object.freeze({ id: 'a4_barrel_shard_top',      type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 1195 - 13, y: 406 - 38,  angle: 0 }),
   Object.freeze({ id: 'a4_barrel_shard_grotto',   type: 'EXPLOSIVE', planetoidId: 'ODLAMEK',  x: 1369 - 13, y: 1115 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_ridge',     type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2560 - 13, y: 2237 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_central',   type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2380 - 13, y: 3034 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_mine_deep',      type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1960 - 13, y: 3099 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_ridge',     type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2560 - 13, y: 2242 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_central',   type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2380 - 13, y: 3050 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_mine_deep',      type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1960 - 13, y: 3232 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_bastion_north',  type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4490 - 13, y: 1650 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_bastion_pillar', type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 5555 - 13, y: 1888 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_bastion_grotto', type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 5230 - 13, y: 2475 - 38, angle: 0 })
@@ -1151,9 +1151,9 @@ export const ARENA_4_BARREL_SPAWNS = Object.freeze([
 export const ARENA_4_PICKUP_SPAWNS = Object.freeze([
   Object.freeze({ id: 'a4_pickup_shard_top',      x: 1339, y: 352,  zone: 'odlamek' }),
   Object.freeze({ id: 'a4_pickup_shard_ramp',     x: 1614, y: 1119, zone: 'odlamek' }),
-  Object.freeze({ id: 'a4_pickup_mine_boulder',   x: 2130, y: 2281, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_mine_gallery',   x: 2590, y: 3034, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_mine_deep',      x: 2160, y: 3115, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_mine_boulder',   x: 2130, y: 2354, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_mine_gallery',   x: 2590, y: 3041, zone: 'kopalnia' }),
+  Object.freeze({ id: 'a4_pickup_mine_deep',      x: 2160, y: 3134, zone: 'kopalnia' }),
   Object.freeze({ id: 'a4_pickup_bastion_north',  x: 4840, y: 1335, zone: 'bastion' }),
   Object.freeze({ id: 'a4_pickup_bastion_sw',     x: 4110, y: 2298, zone: 'bastion' }),
   Object.freeze({ id: 'a4_pickup_bastion_east',   x: 5390, y: 2458, zone: 'bastion' })
@@ -1183,9 +1183,9 @@ export const ARENA_4_CONFIG = {
     { x: 1100, y: 411 - 72,  facing: 1,  team: 'CYAN' },
     { x: 1379, y: 1116 - 72, facing: 1,  team: 'CYAN' },
     { x: 1118, y: 1318 - 72, facing: 1,  team: 'CYAN' },
-    { x: 2280, y: 2224 - 72, facing: 1,  team: 'CYAN' },
-    { x: 1820, y: 2468 - 72, facing: 1,  team: 'CYAN' },
-    { x: 2080, y: 3105 - 72, facing: 1,  team: 'CYAN' },
+    { x: 2280, y: 2248 - 72, facing: 1,  team: 'CYAN' },
+    { x: 1820, y: 2498 - 72, facing: 1,  team: 'CYAN' },
+    { x: 2080, y: 3139 - 72, facing: 1,  team: 'CYAN' },
     // ORANGE (prawy Bastion: polnocna kopula, gorna jaskinia E, bunkier SW, filar wschodni, grota Red CTF)
     { x: 4390, y: 1386 - 72, facing: -1, team: 'ORANGE' },
     { x: 5275, y: 1394 - 72, facing: -1, team: 'ORANGE' },
