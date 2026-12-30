@@ -30,6 +30,12 @@ import { drawHitFlashSilhouette } from './feedback.js';
 import { getRollPoseTransform } from './roll.js';
 import { getTurboBodyRotation } from './turboFlight.js';
 import { getPlayerColliderHeight } from './postureClearance.js';
+import {
+  drawCachedOrbitalPlayer,
+  beginOrbitalSpriteFrame,
+  resetOrbitalSpriteCache,
+  getOrbitalSpriteCacheStats
+} from './renderer/orbitalSpriteCache.js';
 
 export {
   DEFAULT_VISUALS,
@@ -135,52 +141,40 @@ export {
 export { drawWeaponSilhouette, drawWeaponSlot, drawEntityHealthBar } from '../ui/hudCanvas.js';
 export { drawGrenadeTrajectory } from './renderer/overlays.js';
 export { drawPlayerNameplate, drawVectorRankInsignia, resolveNameplateAnchor, resolveNameplatePalette } from './renderer/nameplate.js';
+export { beginOrbitalSpriteFrame, resetOrbitalSpriteCache, getOrbitalSpriteCacheStats };
 
 export const ORBITAL_PLAYER_LOD_ZOOM = 0.28;
 
+function resolveOrbitalPlayerAnchorY(GROUND_Y, p) {
+  const colH = (p.isZombie && !p.isDead) ? (p.isCrawling ? (p.h || 26) : 70) : getPlayerColliderHeight(p);
+  const isGrounded = (p.onGround !== undefined)
+    ? (p.onGround && !p.isJumping)
+    : (!p.isJumping && (p.y >= (GROUND_Y - colH - 2) || (typeof p.currentGroundY === 'number' && Math.abs(p.y + colH - p.currentGroundY) < 6)));
+  return p.isZombie
+    ? (p.onGround
+        ? (p.groundY || ((typeof GROUND_Y === 'number' && GROUND_Y < 1500) ? GROUND_Y : (p.y + (p.isCrawling ? (p.h || 26) : 70))))
+        : (p.y + (p.isCrawling ? (p.h || 26) : 70)))
+    : ((isGrounded && typeof p.currentGroundY === 'number') ? p.currentGroundY : (p.y + colH));
+}
+
+function _bakeOrbitalPlayerSprite(bakeCtx, groundY, p) {
+  drawPlayerFull(bakeCtx, groundY, p, true);
+}
+
 /**
- * Lekki LOD sylwetki postaci dla dalekiego zoomu panoramicznego (zoom < 0.28, ok. 8-15 px na ekranie).
- * ZERO shadowBlur, ZERO ctx.clip(), ZERO gradientow, ZERO tekstow, ZERO alokacji.
+ * Lekki LOD postaci dla dalekiego zoomu panoramicznego (zoom < 0.28).
+ * Wykorzystuje offscreen sprite-cache prawdziwego drawPlayer() (1x drawImage,
+ * max 1 wypiek/klatke) z proporcjonalnym fallbackiem humanoidalnym.
+ * Na glownym ctx: ZERO shadowBlur, ZERO ctx.clip(), ZERO gradientow, ZERO tekstow.
  */
-function drawPlayerOrbitalLOD(ctx, p) {
+function drawPlayerOrbitalLOD(ctx, GROUND_Y, p) {
   if (!ctx || !p || p.isDead || p.isGibbed) return;
   if (p.acidDeath && p.acidDeath.active) return;
 
   const w = p.w || 24;
-  const h = p.isProne ? 26 : (p.isCrouching ? 45 : (p.h || 70));
-  const cx = p.x + w * 0.5;
-  const bottomY = p.y + (p.h || 70);
-  const topY = bottomY - h;
-
-  const isLocal = (typeof window !== 'undefined' && p === window.player);
-  const team = p.team || '';
-  const bodyColor = isLocal ? '#fde047' : (team === 'CYAN' ? '#22d3ee' : (team === 'ORANGE' ? '#f97316' : '#f87171'));
-
-  // Ciemna otoczka sylwetki zapewnia czytelnosc na bazaltowych skalach Areny 4
-  const bodyW = p.isJuggernaut ? 34 : 28;
-  const halfW = bodyW * 0.5;
-  ctx.fillStyle = '#090d16';
-  ctx.fillRect(cx - halfW - 3, topY - 3, bodyW + 6, h + 6);
-
-  // Korpus w kolorze druzyny
-  ctx.fillStyle = bodyColor;
-  ctx.fillRect(cx - halfW, topY + 12, bodyW, Math.max(10, h - 12));
-
-  // Jasna glowa / punkt orientacyjny
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(cx - 8, topY, 16, 12);
-
-  // Prosty 2-prostokatowy pasek HP nad postacia (bez tekstu i bez obrysow)
-  const maxHp = p.maxHp || 100;
-  const hpFrac = Math.max(0, Math.min(1, (p.hp ?? maxHp) / maxHp));
-  const barW = 46;
-  const barH = 9;
-  const barX = cx - barW * 0.5;
-  const barY = topY - 18;
-  ctx.fillStyle = '#090d16';
-  ctx.fillRect(barX - 2, barY - 2, barW + 4, barH + 4);
-  ctx.fillStyle = hpFrac > 0.5 ? '#22c55e' : (hpFrac > 0.25 ? '#eab308' : '#ef4444');
-  ctx.fillRect(barX, barY, barW * hpFrac, barH);
+  const centerX = p.x + w * 0.5;
+  const floorY = resolveOrbitalPlayerAnchorY(GROUND_Y, p);
+  drawCachedOrbitalPlayer(ctx, GROUND_Y, p, centerX, floorY, _bakeOrbitalPlayerSprite);
 }
 
 /**
@@ -196,13 +190,17 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     ? camera.zoom
     : 1.0;
   if (!p._isCreatorPreview && !p._isLobbyPreview && camZoom < ORBITAL_PLAYER_LOD_ZOOM) {
-    drawPlayerOrbitalLOD(ctx, p);
+    drawPlayerOrbitalLOD(ctx, GROUND_Y, p);
     return;
   }
 
+  drawPlayerFull(ctx, GROUND_Y, p, false);
+}
+
+function drawPlayerFull(ctx, GROUND_Y, p, isSpriteBake) {
   ctx.save();
 
-  const isDissolving = !!(p.acidDeath && p.acidDeath.active);
+  const isDissolving = !isSpriteBake && !!(p.acidDeath && p.acidDeath.active);
   const maxDuration = (p.acidDeath && (p.acidDeath.maxDuration || p.acidDeath.duration)) || 1.2;
   const dissolveProgress = isDissolving ? Math.min(1.0, Math.max(0, (p.acidDeath.timer || 0) / maxDuration)) : 0;
   if (isDissolving && dissolveProgress >= 1.0) {
@@ -219,7 +217,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     ctx.translate(-anchorX, -anchorY);
 
     ctx.globalAlpha = Math.max(0, 1 - dissolveProgress);
-  } else if (p.spawnProtectionTimer > 0 && !p.isDead) {
+  } else if (!isSpriteBake && p.spawnProtectionTimer > 0 && !p.isDead) {
     const pulse = 0.55 + 0.35 * Math.sin(performance.now() * 0.016);
     ctx.globalAlpha = pulse;
   } else if (p.isZombie && p.isDead && (p.decapitated || !p.hasHead) && (p.decayTimer || 0) > 9.0) {
@@ -227,7 +225,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     ctx.globalAlpha = fade;
   }
 
-  if (!p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && Math.abs(p.visualYOffset || 0) > MOVEMENT_FEEL_CONFIG.VISUAL_Y_OFFSET_EPS) {
+  if (!isSpriteBake && !p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && Math.abs(p.visualYOffset || 0) > MOVEMENT_FEEL_CONFIG.VISUAL_Y_OFFSET_EPS) {
     ctx.translate(0, p.visualYOffset);
   }
 
@@ -381,7 +379,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
       hipY = p.y + 10;
     }
   }
-  const speed = Math.abs(p.vx);
+  const speed = Math.abs(isSpriteBake ? (p.vx || 0) : p.vx);
 
   const yaw = isRollingVisual
     ? (rollDir < 0 ? Math.PI : 0)
@@ -473,7 +471,7 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     armFrontDis, armBackDis, legFrontDis, legBackDis
   );
 
-  if (!p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && (p.hitFlash || 0) > 0.01) {
+  if (!isSpriteBake && !p.isDead && !isDissolving && !p._isCreatorPreview && !p._isLobbyPreview && (p.hitFlash || 0) > 0.01) {
     drawHitFlashSilhouette(ctx, p, centerX, floorY, (sCtx) => {
       drawBackgroundLimbs(
         sCtx, p, v, finalHipX, finalHipY, hipRightX, hipLeftX, plantFloorY,
@@ -496,11 +494,12 @@ export function drawPlayer(ctx, GROUND_Y, p) {
     ctx.restore();
   }
 
-  drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgress);
-
-  emitPhoenixTrailIfNeeded(p, v, isGrounded);
+  if (!isSpriteBake) {
+    drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgress);
+    emitPhoenixTrailIfNeeded(p, v, isGrounded);
+  }
   ctx.restore();
-  if (!p._isCreatorPreview && !p._isLobbyPreview) {
+  if (!isSpriteBake && !p._isCreatorPreview && !p._isLobbyPreview) {
     stepAndDrawCosmeticParticles(ctx);
   }
 }

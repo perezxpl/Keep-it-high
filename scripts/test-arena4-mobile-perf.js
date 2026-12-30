@@ -37,7 +37,14 @@ await import('../js/config.js');
 await import('../js/world.js');
 const { camera } = await import('../js/camera.js');
 await import('../js/player/state.js');
-const { drawPlayer, drawPlayerNameplate, ORBITAL_PLAYER_LOD_ZOOM } = await import('../js/player/renderer.js');
+const {
+  drawPlayer,
+  drawPlayerNameplate,
+  ORBITAL_PLAYER_LOD_ZOOM,
+  beginOrbitalSpriteFrame,
+  resetOrbitalSpriteCache,
+  getOrbitalSpriteCacheStats
+} = await import('../js/player/renderer.js');
 const {
   resetArena4,
   drawArena4Background,
@@ -73,6 +80,8 @@ function createAuditCtx(w = 1115, h = 515) {
   let fillRectCalls = 0;
   let textCalls = 0;
   let drawImageCalls = 0;
+  let mirrorScaleCalls = 0;
+  let pathFillCalls = 0;
   const drawnImages = [];
   let _sb = 0;
   let _flt = 'none';
@@ -90,6 +99,7 @@ function createAuditCtx(w = 1115, h = 515) {
     lineWidth: 1,
     lineCap: 'butt',
     lineJoin: 'miter',
+    miterLimit: 10,
     font: '10px monospace',
     textAlign: 'left',
     textBaseline: 'top',
@@ -98,16 +108,20 @@ function createAuditCtx(w = 1115, h = 515) {
     get filter() { return _flt; },
     set filter(v) { _flt = v; if (v && v !== 'none') filterUsed = true; },
     save() {}, restore() {},
-    translate(...a) { chk(a); }, rotate(...a) { chk(a); }, scale(...a) { chk(a); },
+    translate(...a) { chk(a); }, rotate(...a) { chk(a); },
+    scale(...a) { chk(a); if (a[0] === -1 && a[1] === 1) mirrorScaleCalls++; },
     setTransform(...a) { chk(a); },
+    transform(...a) { chk(a); },
     beginPath() {}, closePath() {},
     moveTo(...a) { chk(a); }, lineTo(...a) { chk(a); },
     rect(...a) { chk(a); },
     arc(...a) { chk(a); },
+    arcTo(...a) { chk(a); },
     ellipse(...a) { chk(a); },
     roundRect(...a) { chk(a); },
     quadraticCurveTo(...a) { chk(a); },
-    fill() {}, stroke() {},
+    bezierCurveTo(...a) { chk(a); },
+    fill() { pathFillCalls++; }, stroke() {},
     clip() { clipCalls++; },
     fillRect(...a) { chk(a); fillRectCalls++; },
     strokeRect(...a) { chk(a); },
@@ -118,6 +132,7 @@ function createAuditCtx(w = 1115, h = 515) {
     measureText(t) { return { width: String(t || '').length * 6 }; },
     createLinearGradient() { gradientCalls++; return { addColorStop() {} }; },
     createRadialGradient() { gradientCalls++; return { addColorStop() {} }; },
+    createPattern() { return {}; },
     setLineDash() {}
   };
   return {
@@ -130,6 +145,8 @@ function createAuditCtx(w = 1115, h = 515) {
     get fillRectCalls() { return fillRectCalls; },
     get textCalls() { return textCalls; },
     get drawImageCalls() { return drawImageCalls; },
+    get mirrorScaleCalls() { return mirrorScaleCalls; },
+    get pathFillCalls() { return pathFillCalls; },
     drawnImages
   };
 }
@@ -243,30 +260,190 @@ test('3. Mipmap selector uses 512px mipmap in panorama (zoom < 0.30), full sprit
   resetArena4Assets();
 });
 
-test('4. Orbital player LOD (zoom < 0.28) uses 0 clip, 0 gradients, 0 text, and skips nameplates', () => {
+test('4. Orbital player LOD headless fallback (zoom = 0.122) draws proportional humanoid + sleek HP bar with 0 clip/grad/text', () => {
+  resetOrbitalSpriteCache(true);
   const prevCam = { x: camera.x, y: camera.y, zoom: camera.zoom, viewWidth: camera.viewWidth, viewHeight: camera.viewHeight };
   camera.x = -448;
   camera.y = 245;
-  camera.zoom = 0.115;
-  camera.viewWidth = 892 / 0.115;
-  camera.viewHeight = 412 / 0.115;
+  camera.zoom = 0.122;
+  camera.viewWidth = 892 / 0.122;
+  camera.viewHeight = 412 / 0.122;
 
   const bot = {
-    x: 2000, y: 1500, w: 24, h: 70, hp: 75, maxHp: 100,
+    x: 2000, y: 1500, w: 24, h: 70, vx: 0, vy: 0, facing: 1, hp: 75, maxHp: 100,
     team: 'ORANGE', isBot: true, isDead: false, name: 'VIPER'
   };
   const spy = createAuditCtx();
   drawPlayer(spy.ctx, 4320, bot);
   const npDrawn = drawPlayerNameplate(spy.ctx, bot, { camera, localPlayer: { team: 'CYAN', x: 1000, y: 1000 } });
+  const stats = getOrbitalSpriteCacheStats();
 
   assert.ok(ORBITAL_PLAYER_LOD_ZOOM >= 0.25 && ORBITAL_PLAYER_LOD_ZOOM <= 0.30);
   assert.equal(spy.clipCalls, 0, 'Orbital LOD must emit 0 ctx.clip()');
   assert.equal(spy.gradientCalls, 0, 'Orbital LOD must emit 0 gradients');
   assert.equal(spy.textCalls, 0, 'Orbital LOD must emit 0 text calls');
-  assert.ok(spy.fillRectCalls >= 4 && spy.fillRectCalls <= 8, `Expected 4-8 fillRect calls, got ${spy.fillRectCalls}`);
+  assert.equal(spy.maxShadowBlur, 0, 'Orbital LOD must keep shadowBlur=0');
+  assert.equal(spy.nanCount, 0, 'Orbital LOD must emit 0 NaN values');
+  assert.ok(spy.fillRectCalls >= 10 && spy.fillRectCalls <= 16, `Expected humanoid silhouette + HP bar (10-16 fillRects), got ${spy.fillRectCalls}`);
+  assert.equal(stats.totalFallbackDraws, 1, 'Headless mode must use humanoid fallback');
+  assert.equal(stats.createdCanvases, 0, 'Headless mode must not allocate offscreen canvases');
   assert.equal(npDrawn, false, 'Nameplate must be skipped in orbital panorama zoom');
 
+  // Verify local player micro-chevron uses path (no text)
+  const prevPlayer = globalThis.window.player;
+  globalThis.window.player = bot;
+  const localSpy = createAuditCtx();
+  drawPlayer(localSpy.ctx, 4320, bot);
+  globalThis.window.player = prevPlayer;
+  assert.equal(localSpy.pathFillCalls, 1, 'Local player must render micro-chevron triangle above HP bar');
+  assert.equal(localSpy.textCalls, 0, 'Local player micro-chevron must not use text');
+
   Object.assign(camera, prevCam);
+});
+
+test('4b. Orbital sprite cache bakes max 1/frame, uses drawImage when warm, mirrors on facing flip, and caps pool at 24', () => {
+  const prevCam = { x: camera.x, y: camera.y, zoom: camera.zoom, viewWidth: camera.viewWidth, viewHeight: camera.viewHeight };
+  const prevDoc = globalThis.document;
+  const prevPerfNow = globalThis.performance.now;
+  let fakeNow = 50000;
+  let createdCanvasCount = 0;
+
+  globalThis.performance.now = () => fakeNow;
+  globalThis.document = {
+    createElement(tag) {
+      if (tag !== 'canvas') return null;
+      createdCanvasCount++;
+      const offSpy = createAuditCtx(80, 96);
+      const canvasObj = {
+        width: 80,
+        height: 96,
+        _id: createdCanvasCount,
+        getContext(type) { return type === '2d' ? offSpy.ctx : null; }
+      };
+      offSpy.ctx.canvas = canvasObj;
+      return canvasObj;
+    }
+  };
+
+  resetOrbitalSpriteCache(true);
+  camera.x = -448;
+  camera.y = 245;
+  camera.zoom = 0.122;
+  camera.viewWidth = 892 / 0.122;
+  camera.viewHeight = 412 / 0.122;
+
+  try {
+    const bots = [];
+    for (let i = 0; i < 10; i++) {
+      bots.push({
+        id: `bot_${i}`,
+        x: 1600 + i * 120,
+        y: 1500,
+        w: 24,
+        h: 70,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        hp: 80,
+        maxHp: 100,
+        team: i < 5 ? 'CYAN' : 'ORANGE',
+        isBot: true,
+        isDead: false,
+        onGround: true,
+        currentGroundY: 1570,
+        name: `BOT_${i}`
+      });
+    }
+
+    // Frame 1: only 1 offscreen bake allowed for all 10 bots
+    const frame1Spy = createAuditCtx();
+    beginOrbitalSpriteFrame();
+    for (let i = 0; i < bots.length; i++) {
+      drawPlayer(frame1Spy.ctx, 4320, bots[i]);
+    }
+    const stats1 = getOrbitalSpriteCacheStats();
+    assert.equal(stats1.bakesThisFrame, 1, 'Frame 1 must bake at most 1 sprite');
+    assert.equal(stats1.totalBakes, 1);
+    assert.equal(createdCanvasCount, 1, 'Frame 1 must create exactly 1 offscreen canvas');
+    assert.equal(frame1Spy.drawImageCalls, 1, 'Frame 1 must draw 1 cached sprite via drawImage');
+    assert.equal(frame1Spy.clipCalls, 0, 'Main ctx must emit 0 ctx.clip()');
+    assert.equal(frame1Spy.gradientCalls, 0, 'Main ctx must emit 0 gradients');
+    assert.equal(frame1Spy.textCalls, 0, 'Main ctx must emit 0 text calls');
+    assert.equal(frame1Spy.maxShadowBlur, 0, 'Main ctx must keep shadowBlur=0');
+    assert.equal(frame1Spy.nanCount, 0, 'Main ctx must emit 0 NaN values');
+
+    // Frames 2..10: staggered warmup bakes 1 bot per frame until all 10 cached
+    for (let f = 2; f <= 10; f++) {
+      fakeNow += 16;
+      const fSpy = createAuditCtx();
+      for (let i = 0; i < bots.length; i++) {
+        drawPlayer(fSpy.ctx, 4320, bots[i]);
+      }
+      assert.equal(getOrbitalSpriteCacheStats().bakesThisFrame, 1, `Frame ${f} must bake exactly 1 sprite`);
+      assert.equal(fSpy.clipCalls, 0);
+      assert.equal(fSpy.gradientCalls, 0);
+      assert.equal(fSpy.textCalls, 0);
+      assert.equal(fSpy.nanCount, 0);
+    }
+
+    // Frame 11 (warm cache): 10x drawImage, 0 bakes, 0 clip/grad/text/shadowBlur
+    fakeNow += 16;
+    const warmSpy = createAuditCtx();
+    for (let i = 0; i < bots.length; i++) {
+      drawPlayer(warmSpy.ctx, 4320, bots[i]);
+    }
+    const warmStats = getOrbitalSpriteCacheStats();
+    assert.equal(warmStats.cachedCount, 10, 'All 10 bots must be cached');
+    assert.equal(warmStats.bakesThisFrame, 0, 'Warm frame 11 must perform 0 bakes');
+    assert.equal(warmSpy.drawImageCalls, 10, 'Warm frame must draw all 10 bots via 1x drawImage each');
+    assert.equal(warmSpy.clipCalls, 0, 'Warm frame must emit 0 clip()');
+    assert.equal(warmSpy.gradientCalls, 0, 'Warm frame must emit 0 gradients');
+    assert.equal(warmSpy.textCalls, 0, 'Warm frame must emit 0 text calls');
+    assert.equal(warmSpy.maxShadowBlur, 0, 'Warm frame must keep shadowBlur=0');
+    assert.equal(warmSpy.nanCount, 0, 'Warm frame must emit 0 NaN values');
+
+    // Facing flip: mirrors existing sprite via scale(-1, 1) without forcing immediate re-bake
+    fakeNow += 16;
+    bots[1].facing = -1;
+    const flipSpy = createAuditCtx();
+    for (let i = 0; i < bots.length; i++) {
+      drawPlayer(flipSpy.ctx, 4320, bots[i]);
+    }
+    assert.equal(flipSpy.drawImageCalls, 10);
+    assert.ok(flipSpy.mirrorScaleCalls >= 1, 'Flipped bot must mirror cached sprite via scale(-1, 1)');
+    assert.equal(getOrbitalSpriteCacheStats().bakesThisFrame, 0, 'Pure facing flip must not force re-bake on fresh sprite');
+
+    // Round-robin refresh after BAKE_REFRESH_FRAMES (frame 13 refreshes oldest bot, max 1/frame)
+    fakeNow += 16;
+    const rrSpy = createAuditCtx();
+    for (let i = 0; i < bots.length; i++) {
+      drawPlayer(rrSpy.ctx, 4320, bots[i]);
+    }
+    assert.equal(getOrbitalSpriteCacheStats().bakesThisFrame, 1, 'Stale sprite must refresh via round-robin (1 bake/frame)');
+    assert.equal(rrSpy.drawImageCalls, 10);
+
+    // Pool cap across 32 distinct bots/respawns: must reuse canvases and never exceed 24
+    for (let extra = 0; extra < 32; extra++) {
+      fakeNow += 16;
+      const respawnBot = {
+        id: `respawn_${extra}`,
+        x: 2000, y: 1500, w: 24, h: 70, vx: 0, vy: 0, facing: 1,
+        hp: 100, maxHp: 100, team: 'ORANGE', isBot: true, isDead: false
+      };
+      const sp = createAuditCtx();
+      drawPlayer(sp.ctx, 4320, respawnBot);
+    }
+    const finalStats = getOrbitalSpriteCacheStats();
+    assert.ok(createdCanvasCount <= 24, `Canvas pool exceeded cap 24: created ${createdCanvasCount}`);
+    assert.ok(finalStats.createdCanvases <= 24, `Cache createdCanvases exceeded cap 24: ${finalStats.createdCanvases}`);
+    assert.equal(createdCanvasCount, 24, 'Pool should fill up to 24 reusable canvases and then reuse them');
+  } finally {
+    resetOrbitalSpriteCache(true);
+    globalThis.performance.now = prevPerfNow;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+    Object.assign(camera, prevCam);
+  }
 });
 
 test('5. perfBlackbox reports real ARENA_4 Stan Areny and physicsWatchdog defaults to disabled in production', () => {
