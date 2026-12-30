@@ -311,13 +311,13 @@ test('1. Expanded map (7600x4400), full-rotation margins, 3 organic planetoids (
   }
 
   // Organiczny chodnik KOPALNI: pofalowane dno (nie plaskie) oraz lokalny niski strop (< 136 px) pod splaszczanie ognia
-  const mineFloor = ARENA_4_PLATFORMS.find((p) => p.id === 'a4_p2_bottom_base');
+  const mineFloor = ARENA_4_PLATFORMS.find((p) => p.id === 'a4_p2_south_mass');
   const floorYs = new Set(mineFloor.surfacePoints.map((pt) => Math.round(pt.y)));
   assert.ok(floorYs.size >= 4, `KOPALNIA cave floor must be undulating, found only ${floorYs.size} distinct Y levels`);
 
   const mineDef = ARENA_4_PLANETOID_DEFS[1];
-  const mineClearance = measureCeilingClearance(mineDef.cx + 280, mineDef.cy + 361, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
-  assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 105, `KOPALNIA low sloped cave ceiling clearance expected in [105..135], got ${mineClearance}`);
+  const mineClearance = measureCeilingClearance(mineDef.cx + 420, mineDef.cy + 336, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  assert.ok(mineClearance < FIRE_MAX_CEILING_PROBE && mineClearance >= 95, `KOPALNIA low sloped cave ceiling clearance expected in [95..135], got ${mineClearance}`);
 });
 
 // 2. Spawny (12), bazy CTF, 8 beczek, 8 pickupow i strefa smierci prozni
@@ -531,7 +531,7 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   assert.equal(killstreakState.orbitalTurretReady, 1, '5 kills on ARENA_4 must grant 1 ORBITAL_TURRET charge');
 
   const mine = getPlanetoidStateById('KOPALNIA');
-  const topRoof = mine.platforms.find((p) => p.id === 'a4_p2_top_roof');
+  const topRoof = mine.platforms.find((p) => p.id === 'a4_p2_north_crest');
   const pt0Ref = topRoof.polygon[0];
   const boundsRef = topRoof._polyBounds;
   const origX0 = pt0Ref.x;
@@ -546,15 +546,15 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
 
   // Nieprzypiety gracz, bot i beczka na grzbiecie KOPALNI
   const bystander = {
-    x: 2130, y: 2225 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
+    x: 2400, y: 2215 - 70, w: 24, h: 70, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: false, onGround: true, currentPlatform: topRoof
   };
   const rescuedBot = {
-    x: 2300, y: 2234 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
+    x: 2300, y: 2223 - 72, w: 26, h: 72, vx: 0, vy: 0, airVx: 0,
     hp: 100, isDead: false, isBot: true, jetFuel: 20, onGround: true, currentPlatform: topRoof
   };
   const testBarrel = {
-    id: 'test_barrel', x: 1970 - 13, y: 2246 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
+    id: 'test_barrel', x: 2560 - 13, y: 2237 - 38, w: 26, h: 38, vx: 0, vy: 0, rotVel: 0,
     onGround: true, isDead: false, _restValid: true, _restPlat: topRoof
   };
   hazardsState.barrels.length = 0;

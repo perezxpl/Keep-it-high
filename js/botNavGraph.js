@@ -679,7 +679,7 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
           }
         }
         const dirX = b.x >= a.x ? 1 : -1;
-        if (!found) found = tryWp(j, d, sm, a.x + dirX * 140, a.y - 40, 14) || tryWp(j, d, sm, a.x - dirX * 140, a.y - 40, 14);
+        if (!found) for (const sx of [140, -140, 360, -360]) if (tryWp(j, d, sm, a.x + dirX * sx, a.y - 40, 14)) { found = true; break; }
         if (!found) {
           const midX = (a.x + b.x) * 0.5, midY = (a.y + b.y) * 0.5;
           for (const oy of [-180, 180, -320, 320]) if (tryWp(j, d, sm, midX, midY + oy, 14)) break;
@@ -691,25 +691,28 @@ function generateEdges(nodes, geom, sampleStep, cfg) {
   if (cc.compCount > 1) {
     const inMain = new Uint8Array(n);
     for (let i = 0; i < n; i++) if (cc.comp[i] === cc.mainId) inMain[i] = 1;
-    for (let i = 0; i < n; i++) {
-      if (inMain[i]) continue;
-      const br = findBestBridge(i, inMain, false);
-      if (br) bridgeNodeTo(i, br.j, br.mode, br.px, br.py);
-    }
+    for (let i = 0; i < n; i++) if (!inMain[i]) { const br = findBestBridge(i, inMain, false); if (br) bridgeNodeTo(i, br.j, br.mode, br.px, br.py); }
     cc = computeConnectedComponents(adj.length, adj);
-    for (let pass = 0; pass < 4 && cc.compCount > 1; pass++) {
-      inMain.fill(0);
-      for (let i = 0; i < n; i++) if (cc.comp[i] === cc.mainId) inMain[i] = 1;
-      const bridged = new Set();
-      let added = 0;
+    for (let pass = 0; pass < 8 && cc.compCount > 1; pass++) {
+      inMain.fill(0); for (let i = 0; i < n; i++) if (cc.comp[i] === cc.mainId) inMain[i] = 1;
+      const bridged = new Set(); let added = 0;
       for (let i = 0; i < n; i++) {
-        const ci = cc.comp[i];
-        if (ci === cc.mainId || bridged.has(ci)) continue;
+        const ci = cc.comp[i]; if (ci === cc.mainId || bridged.has(ci)) continue;
         const br = findBestBridge(i, inMain, true);
-        if (br) { bridgeNodeTo(i, br.j, br.mode, br.px, br.py); bridged.add(ci); added++; }
+        if (br) { bridgeNodeTo(i, br.j, br.mode, br.px, br.py); bridged.add(ci); added++; continue; }
+        if (pass < 4) continue;
+        const a = nodes[i], smA = a.type === NAV_NODE_TYPE.SLOPE ? 1 : 0, wy1 = a.y - 14;
+        for (const sx of [140, -140, -420, 420, -560, 560]) {
+          const wx = clamp(a.x + sx, geom.worldMinX + 48, geom.worldMaxX - 48);
+          if (isBodyBoxBlocked(wx, wy1, geom.halfW, geom.botHeight, geom, 0) || !isCorridorClear(a.x, a.y, wx, wy1, geom, 14, smA)) continue;
+          const j = nodes.findIndex((b, idx) => idx < n && inMain[idx] && idx !== i && Math.hypot(b.x - a.x, b.y - a.y) <= 1550 && !isBodyBoxBlocked(wx, b.y - 36, geom.halfW, geom.botHeight, geom, 0) && isCorridorClear(wx, wy1, wx, b.y - 36, geom, 14, 0) && isCorridorClear(wx, b.y - 36, b.x, b.y, geom, 14, b.type === NAV_NODE_TYPE.SLOPE ? 2 : 0));
+          if (j < 0) continue;
+          const p1 = nodes.length, p2 = p1 + 1;
+          nodes.push({ x: wx, y: wy1, type: NAV_NODE_TYPE.AIR_PORTAL }, { x: wx, y: nodes[j].y - 36, type: NAV_NODE_TYPE.AIR_PORTAL }); adj.push([], []);
+          bridgeNodeTo(i, p1, 0, 0, 0); bridgeNodeTo(p1, p2, 0, 0, 0); bridgeNodeTo(p2, j, 0, 0, 0); bridged.add(ci); added++; break;
+        }
       }
-      if (!added) break;
-      cc = computeConnectedComponents(adj.length, adj);
+      if (!added) break; cc = computeConnectedComponents(adj.length, adj);
     }
   }
   // Ensure directed bidirectional symmetry on clear FLY edges before strong-connectivity check

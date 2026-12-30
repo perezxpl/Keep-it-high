@@ -41,10 +41,12 @@ export const ARENA4_ASSET_KEYS = Object.freeze([
   'debrisRocksSheet',
   'spaceBackdrop',
   'planetoidP01',
+  'planetoidP02',
   'turretP01Cradle',
   'turretP01Station',
   'turretP01Barrel',
   'turretP01RecoilBolt',
+  'turretP02Barrel',
   'turretAutocannonCasemate',
   'turretAutocannonBarrel',
   'turretMortarCasemate',
@@ -63,10 +65,12 @@ const _images = {
   debrisRocksSheet: null,
   spaceBackdrop: null,
   planetoidP01: null,
+  planetoidP02: null,
   turretP01Cradle: null,
   turretP01Station: null,
   turretP01Barrel: null,
   turretP01RecoilBolt: null,
+  turretP02Barrel: null,
   turretAutocannonCasemate: null,
   turretAutocannonBarrel: null,
   turretMortarCasemate: null,
@@ -106,8 +110,11 @@ function syncTurretSpriteRegistry() {
   _turretRegistry.ODLAMEK.barrelRight = p01Barrel;
   _turretRegistry.ODLAMEK.barrel = p01Barrel;
 
+  const p02Barrel = isDrawableImage(_images.turretP02Barrel)
+    ? _images.turretP02Barrel
+    : _images.turretMortarBarrel;
   _turretRegistry.KOPALNIA.casemateShield = _images.turretMortarCasemate;
-  _turretRegistry.KOPALNIA.barrel = _images.turretMortarBarrel;
+  _turretRegistry.KOPALNIA.barrel = p02Barrel;
 
   _turretRegistry.BASTION.casemateShield = _images.turretRailgunCasemate;
   _turretRegistry.BASTION.barrel = _images.turretRailgunBarrel;
@@ -500,13 +507,15 @@ export function bakeAllPlanetoidLayers(force = false) {
   const hasRock = isDrawableImage(_images.rockExteriorTile);
   const hasCavern = isDrawableImage(_images.cavernInteriorTile);
   const hasP01Unified = isDrawableImage(_images.planetoidP01);
+  const hasP02Unified = isDrawableImage(_images.planetoidP02);
   if (!force && !hasRock && !hasCavern) {
     return false;
   }
 
-  const sig = `${hasRock ? 'R1' : 'R0'}_${hasCavern ? 'C1' : 'C0'}_${hasP01Unified ? 'P1U' : 'P1B'}`;
+  const sig = `${hasRock ? 'R1' : 'R0'}_${hasCavern ? 'C1' : 'C0'}_${hasP01Unified ? 'P1U' : 'P1B'}_${hasP02Unified ? 'P2U' : 'P2B'}`;
   const oReady = hasP01Unified || !!_bakedPlanetoids.ODLAMEK;
-  if (!force && sig === _bakedSignature && oReady && _bakedPlanetoids.KOPALNIA && _bakedPlanetoids.BASTION) {
+  const kReady = hasP02Unified || !!_bakedPlanetoids.KOPALNIA;
+  if (!force && sig === _bakedSignature && oReady && kReady && _bakedPlanetoids.BASTION) {
     return true;
   }
 
@@ -631,6 +640,9 @@ export function getCavernInteriorTileImage() {
 export function getPlanetoidUnifiedSprite(planetoidId) {
   if (planetoidId === 'ODLAMEK' && isDrawableImage(_images.planetoidP01)) {
     return _images.planetoidP01;
+  }
+  if (planetoidId === 'KOPALNIA' && isDrawableImage(_images.planetoidP02)) {
+    return _images.planetoidP02;
   }
   return null;
 }

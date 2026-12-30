@@ -69,9 +69,9 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   const termColor = isCtrl ? '#facc15' : def.accentColor;
   const sprites = getPlanetoidSprites(ps, spriteSlots);
 
-  // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 hasBakedStation lub turret_p01_station.webp):
-  // ZERO niebieskiego pudelka konsoli, ZERO wektorowych kabli, ZERO szarych prostokatow zamka,
-  // ZERO wielkiego niebieskiego okregu! Wylacznie 2.5 px dioda statusu na monitorze + prompt [3] PANEL.
+  // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 / P-02 hasBakedStation lub turret_p01_station.webp):
+  // ZERO pudelka konsoli, ZERO wektorowych kabli, ZERO szarych prostokatow zamka,
+  // ZERO wielkiego okregu! Wylacznie 2.5 px dioda statusu na monitorze + prompt [3] PANEL.
   const hasBakedCradleMode = !!(
     def.hasBakedStation &&
     sprites &&
@@ -79,7 +79,13 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
     isDrawableSprite(sprites.barrelLeft) &&
     isDrawableSprite(sprites.barrelRight)
   );
-  if ((hasBakedCradleMode || (sprites && isDrawableSprite(sprites.station))) && typeof ctx.drawImage === 'function') {
+  const hasBakedMortarMode = !!(
+    def.hasBakedStation &&
+    tDef.type === 'NAPALM_MORTAR' &&
+    sprites &&
+    isDrawableSprite(sprites.barrel)
+  );
+  if ((hasBakedCradleMode || hasBakedMortarMode || (sprites && isDrawableSprite(sprites.station))) && typeof ctx.drawImage === 'function') {
     const ledAlpha = isCtrl ? (0.55 + pulse * 0.45) : (0.35 + pulse * 0.30);
     const spriteOffX = (typeof def.unifiedSpriteOffsetX === 'number') ? def.unifiedSpriteOffsetX : 0;
     const spriteOffY = (typeof def.unifiedSpriteOffsetY === 'number') ? def.unifiedSpriteOffsetY : 0;
@@ -89,7 +95,8 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
     const promptDy = ((typeof term.promptOffsetY === 'number') ? term.promptOffsetY : -62) + spriteOffY;
 
     // Subtelna 2.5 px dioda statusu w rogu ramki namalowanego monitora konsoli
-    ctx.fillStyle = firePulse > 0.15 ? '#fef08a' : (isCtrl ? '#facc15' : '#38bdf8');
+    const idleLedColor = def.accentColor || '#38bdf8';
+    ctx.fillStyle = firePulse > 0.15 ? '#fef08a' : (isCtrl ? '#facc15' : idleLedColor);
     ctx.globalAlpha = ledAlpha;
     ctx.fillRect(tx + ledDx, ty + ledDy, 2.5, 2.5);
     // Delikatna pulsacja na ciemnym ekranie podczas aktywacji / strzalu
@@ -424,8 +431,20 @@ export function drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime
     const rec = ps.mortarRecoil || 0;
     const offX = recoilAxis.dx * rec;
     const len = tDef.barrelLen || 52;
+    const useBakedMortar = !!(
+      def.hasBakedStation &&
+      sprites &&
+      isDrawableSprite(sprites.barrel) &&
+      typeof ctx.drawImage === 'function'
+    );
 
-    if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
+    if (useBakedMortar) {
+      // Warstwa 1 (POD planetoid_p02.webp): pojedyncza ciezka lufa mozdzierza z odrzutem ~42 px
+      const tipRestX = (typeof tDef.barrelTipRestX === 'number') ? tDef.barrelTipRestX : -40;
+      const bW = (typeof tDef.barrelDrawW === 'number') ? tDef.barrelDrawW : 190;
+      const bH = (typeof tDef.barrelDrawH === 'number') ? tDef.barrelDrawH : 121;
+      ctx.drawImage(sprites.barrel, tipRestX + offX, -bH * 0.5, bW, bH);
+    } else if (sprites && isDrawableSprite(sprites.barrel) && typeof ctx.drawImage === 'function') {
       ctx.drawImage(sprites.barrel, -10 + offX, -20, len + 20, 40);
     } else {
       // Zewnetrzna rura paliwowa u gory lufy (cofa sie razem z lufa)
@@ -543,9 +562,13 @@ export function drawPlanetoidCasemateShield(ctx, ps, nowTime, spriteSlots = null
   const sprites = getPlanetoidSprites(ps, spriteSlots);
   const isCtrl = !!ps.isControlled;
 
-  // W trybie hasBakedStation (P-01 z nowa planetoid_p01.webp + cradle + barrel)
-  // kazamata jest juz wmalowana w planetoid_p01.webp — NIE rysuj starej station/casemateShield!
-  if (ps.def.hasBakedStation && sprites && isDrawableSprite(sprites.cradle) && isDrawableSprite(sprites.barrelLeft)) {
+  // W trybie hasBakedStation (P-01 z planetoid_p01.webp + cradle + barrel,
+  // lub P-02 z planetoid_p02.webp + barrel) kazamata jest juz wmalowana —
+  // NIE rysuj starej station/casemateShield!
+  if (ps.def.hasBakedStation && sprites && (
+    (isDrawableSprite(sprites.cradle) && isDrawableSprite(sprites.barrelLeft)) ||
+    (tDef.type === 'NAPALM_MORTAR' && isDrawableSprite(sprites.barrel))
+  )) {
     return;
   }
 

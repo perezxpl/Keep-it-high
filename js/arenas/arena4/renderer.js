@@ -347,12 +347,11 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
     const plumePower = Math.max(thrustAbs, omegaRatio * 0.65);
 
     if (unifiedSprite && typeof ctx.drawImage === 'function') {
-      // TRYB ART-FIRST (P-01 ODLAMEK z wmalowana kazamata i konsola):
-      // Kolejnosc warstw gdy dostepne sa planetoid_p01 + turret_p01_cradle + turret_p01_barrel:
-      //   1) 2x ruchoma wezsza lufa (turret_p01_barrel.webp) -> 2) baza z oslonami (turret_p01_cradle.webp)
-      //   3) pelna planetoida (planetoid_p01.webp) NA WIERZCHU (chowa tyl obracajacej sie bazy)
-      //   4) dioda statusu 2.5 px na konsoli + napis [3] PANEL w zasiegu
-      // Stary turret_p01_station.webp i turret_p01_recoil_bolt.webp NIE sa rysowane.
+      // TRYB ART-FIRST (P-01 ODLAMEK i P-02 KOPALNIA z wmalowana kazamata i konsola):
+      // Kolejnosc warstw:
+      //   P-01: 2x lufa (turret_p01_barrel.webp) -> baza (turret_p01_cradle.webp) -> planetoid_p01.webp -> dioda
+      //   P-02: 1x lufa mozdzierza (turret_p02_barrel.webp) -> planetoid_p02.webp -> dioda
+      // Stare station / recoil_bolt / casemateShield NIE sa rysowane.
       const spriteSize = def.unifiedSpriteWorldSize || 1536;
       const halfSize = spriteSize * 0.5;
       const spriteOffX = (typeof def.unifiedSpriteOffsetX === 'number') ? def.unifiedSpriteOffsetX : 0;
@@ -368,8 +367,15 @@ function drawPlanetoidCutawayBodies(ctx, nowTime) {
         isDrawableImage(tSprites.barrelLeft) &&
         isDrawableImage(tSprites.barrelRight)
       );
+      const useBakedMortar = !!(
+        def.hasBakedStation &&
+        def.turret &&
+        def.turret.type === 'NAPALM_MORTAR' &&
+        tSprites &&
+        isDrawableImage(tSprites.barrel)
+      );
 
-      if (useBakedCradle) {
+      if (useBakedCradle || useBakedMortar) {
         drawPlanetoidMovingBarrels(ctx, ps, orbitalControlState, nowTime);
         ctx.drawImage(unifiedSprite, spriteDrawX, spriteDrawY, spriteSize, spriteSize);
 

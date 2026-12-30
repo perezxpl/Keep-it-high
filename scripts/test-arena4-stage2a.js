@@ -316,20 +316,23 @@ test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low
   assert.equal(pointInPolygon(shard.cx + 520, shard.cy, shardCasemate.polygon), true, 'P-01 casemate armor must be solid steel');
   assert.equal(pointInPolygon(shard.cx + 220, shard.cy + 210, shardSouthMass.polygon), true, 'P-01 south mass gun chamber floor must be solid rock');
 
-  // B. P-02 KOPALNIA (r = 900): sklepiona grota srodkowa z wewnetrznym glazem + niski strop <136 px w dolnej jaskini
+  // B. P-02 KOPALNIA (r = 900): sklepiona grota srodkowa z filarem/lukiem + niski strop <136 px w dolno-wschodniej kieszeni
   const mine = getPlanetoidStateById('KOPALNIA');
   assert.equal(mine.radius, 900, 'KOPALNIA radius must be 900');
   assert.ok(mine.def.cavePolygons.length >= 3, `KOPALNIA must have >= 3 cave zones (got ${mine.def.cavePolygons.length})`);
-  const mineBoulder = mine.platforms.find((p) => p.id === 'a4_p2_central_boulder');
-  const mineEastSpine = mine.platforms.find((p) => p.id === 'a4_p2_east_spine');
-  assert.ok(mineBoulder && mineBoulder.isClosedPolygon, 'KOPALNIA must have organic central cover boulder a4_p2_central_boulder');
-  assert.ok(mineEastSpine && mineEastSpine.isClosedPolygon, 'KOPALNIA must have diagonal spine a4_p2_east_spine separating gallery & lower cavern');
-  assert.equal(pointInPolygon(mine.cx - 100, mine.cy - 45, mineBoulder.polygon), true, 'P-02 central boulder core must be solid');
-  assert.equal(pointInPolygon(mine.cx + 420, mine.cy + 80, mineEastSpine.polygon), true, 'P-02 east spine must solidly divide gallery from lower cavern');
+  const mineArch = mine.platforms.find((p) => p.id === 'a4_p2_central_arch');
+  const mineFloorSlab = mine.platforms.find((p) => p.id === 'a4_p2_east_chamber_floor');
+  const mineCasemate = mine.platforms.find((p) => p.id === 'a4_p2_casemate_bunker');
+  assert.ok(mineArch && mineArch.isClosedPolygon, 'KOPALNIA must have central cover arch a4_p2_central_arch');
+  assert.ok(mineFloorSlab && mineFloorSlab.isClosedPolygon, 'KOPALNIA must have flat chamber floor a4_p2_east_chamber_floor');
+  assert.ok(mineCasemate && mineCasemate.isClosedPolygon, 'KOPALNIA must have solid casemate bunker a4_p2_casemate_bunker');
+  assert.equal(pointInPolygon(mine.cx - 80, mine.cy - 110, mineArch.polygon), true, 'P-02 central arch core must be solid');
+  assert.equal(pointInPolygon(mine.cx + 220, mine.cy + 205, mineFloorSlab.polygon), true, 'P-02 east chamber floor slab must be solid');
+  assert.equal(pointInPolygon(mine.cx + 600, mine.cy + 40, mineCasemate.polygon), true, 'P-02 casemate bunker must be solid');
 
-  const lowClearance = measureCeilingClearance(mine.cx + 280, mine.cy + 361, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
-  assert.ok(lowClearance < 136 && lowClearance >= 105,
-    `KOPALNIA lower cavern low sloped ceiling clearance expected in [105..135], got ${lowClearance.toFixed(1)}`);
+  const lowClearance = measureCeilingClearance(mine.cx + 420, mine.cy + 336, ARENA_4_WORLD_H, ARENA_4_PLATFORMS, null, null, FIRE_MAX_CEILING_PROBE);
+  assert.ok(lowClearance < 136 && lowClearance >= 95,
+    `KOPALNIA lower-east pocket low sloped ceiling clearance expected in [95..135], got ${lowClearance.toFixed(1)}`);
 
   // C. P-03 BASTION (r = 1120): monolityczny rdzen centralny (ZERO stojacego skrzyzowania +), filar wschodniej groty
   const bastion = getPlanetoidStateById('BASTION');
