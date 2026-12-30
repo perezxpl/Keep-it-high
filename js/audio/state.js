@@ -3,7 +3,7 @@
 // =============================================================================
 
 export const AUDIO_CONFIG = {
-  MANIFEST_URL: './assets/audio/manifest.json?v=v705_p02_mortar_120mm',
+  MANIFEST_URL: './assets/audio/manifest.json?v=v706_p03_plasma_audio',
   DEFAULT_BASE_PATH: './assets/audio/',
   ENABLE_GAMEPLAY_SYNTH: false,
   ENABLE_UI_SYNTH_FALLBACK: true,
@@ -96,6 +96,14 @@ export const SOUND_CATALOG = {
   turret_p02_mortar_whistle: { bus: 'sfx', volume: 0.62, pitchJitter: 0.04, cooldownMs: 380, spatial: true, maxDistance: 3400 },
   turret_p02_mortar_blast: { bus: 'sfx', volume: 1.0, pitchJitter: 0.04, cooldownMs: 100, spatial: true, maxDistance: 4200 },
   turret_p02_mortar_sub: { bus: 'sfx', volume: 0.86, pitchJitter: 0.04, cooldownMs: 55, spatial: true, maxDistance: 3400 },
+
+  // --- Arena 4: Dzialo P-03 Bastion (Plasma Beam Reactor) ---
+  turret_p03_coil_step: { bus: 'sfx', volume: 0.90, pitchJitter: 0.0, cooldownMs: 120, spatial: true, maxDistance: 3600 },
+  turret_p03_surge: { bus: 'sfx', volume: 0.95, pitchJitter: 0.0, cooldownMs: 200, spatial: true, maxDistance: 3800 },
+  turret_p03_ignite: { bus: 'sfx', volume: 1.0, pitchJitter: 0.02, cooldownMs: 300, spatial: true, maxDistance: 4400 },
+  turret_p03_beam_loop: { bus: 'sfx', volume: 0.78, pitchJitter: 0.0, cooldownMs: 0, spatial: true, maxDistance: 4400, loop: true },
+  turret_p03_bore_loop: { bus: 'sfx', volume: 0.72, pitchJitter: 0.0, cooldownMs: 0, spatial: true, maxDistance: 4200, loop: true },
+  turret_p03_shutdown: { bus: 'sfx', volume: 0.85, pitchJitter: 0.02, cooldownMs: 200, spatial: true, maxDistance: 3800 },
   ui_click: { bus: 'ui', volume: 0.40, pitchJitter: 0.02, cooldownMs: 25, spatial: false, allowInAnyState: true },
   ui_hover: { bus: 'ui', volume: 0.22, pitchJitter: 0.02, cooldownMs: 25, spatial: false, allowInAnyState: true },
   ui_pause: { bus: 'ui', volume: 0.45, pitchJitter: 0.0, cooldownMs: 50, spatial: false, allowInAnyState: true },
@@ -160,9 +168,11 @@ export const audioState = {
   loadingUrls: new Map(),
   failedUrls: new Set(),
 
-  // Aktywne głosy ciągłe (np. jetpack, minigun, muzyka menu) i wykrywanie krawędzi stanów postaci
+  // Aktywne głosy ciągłe (np. jetpack, minigun, ogólne pętle SFX, muzyka menu) i wykrywanie krawędzi stanów postaci
   jetpackVoices: new Map(),
   minigunVoices: new Map(),
+  activeLoops: new Set(),
+  fadingLoops: new Set(),
   musicVoice: null,
   entityTrackers: new WeakMap()
 };

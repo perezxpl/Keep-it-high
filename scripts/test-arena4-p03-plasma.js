@@ -18,6 +18,9 @@
 // =========================================================================
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ARENA_4_PLANETOID_DEFS, ARENA_4_PLATFORMS } from '../js/arenas/arena4/layout.js';
 import { planetoidStates, getPlanetoidStateById, applyPlanetoidRotationInPlace } from '../js/arenas/arena4/planetoidPhysics.js';
 import {
@@ -38,7 +41,8 @@ import {
   P03_BORE_HALF_ANGLE,
   P03_BORE_DPS_MAX,
   P03_BORE_DPS_MIN,
-  P03_BORE_TOLERANCE
+  P03_BORE_TOLERANCE,
+  resetP03Turret
 } from '../js/arenas/arena4/turretP03Plasma.js';
 import {
   PLASMA_P03_LIGHT_ZONES,
@@ -75,7 +79,8 @@ import { drawArena4Background, drawArena4Foreground } from '../js/arenas/arena4/
 import { resetArena4, updateArena4 } from '../js/arenas/arena4/index.js';
 import { processOrbitalControlFrame } from '../js/input/orbitalControlAdapter.js';
 import { registerOrbitalEngineHooks } from '../js/killstreaks/arenaSpecialBridge.js';
-import { SOUND_CATALOG } from '../js/audio/state.js';
+import { SOUND_CATALOG, audioState } from '../js/audio/state.js';
+import { startLoop, updateLoop, stopLoop, stopAllLoops, syncAudioSettings, setAudioGameState } from '../js/audio/logic.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -232,9 +237,34 @@ test('1. P-03 5.0s two-stage charge -> 30.0s continuous Godzilla beam -> 3.0s co
   assert.equal(P03_CONTROL_DURATION, 42.0);
 
   const playedSounds = [];
+  const loopEvents = [];
+  const activeMockLoops = new Set();
   const shakes = [];
+  let nextLoopId = 1;
   registerOrbitalEngineHooks({
-    playSound(id, opts) { playedSounds.push({ id, opts }); },
+    playSound(id, opts) { playedSounds.push({ id, opts: opts ? { ...opts } : {} }); },
+    startLoop(id, opts) {
+      const h = { id, seq: nextLoopId++, stopped: false, lastOpts: { ...opts }, updates: 0, stopFade: null };
+      activeMockLoops.add(h);
+      loopEvents.push({ type: 'start', id, opts: { ...opts }, handle: h });
+      return h;
+    },
+    updateLoop(h, opts) {
+      if (!h || h.stopped) return false;
+      h.lastOpts = { ...opts };
+      h.updates++;
+      if (!h.minPitch || opts.pitch < h.minPitch) h.minPitch = opts.pitch;
+      if (!h.maxPitch || opts.pitch > h.maxPitch) h.maxPitch = opts.pitch;
+      return true;
+    },
+    stopLoop(h, fadeSec) {
+      if (!h || h.stopped) return false;
+      h.stopped = true;
+      h.stopFade = fadeSec;
+      activeMockLoops.delete(h);
+      loopEvents.push({ type: 'stop', id: h.id, fadeSec, handle: h });
+      return true;
+    },
     screenShake(v) { shakes.push(v); },
     addLight() {},
     spawnSparks() {},
@@ -335,14 +365,38 @@ test('1. P-03 5.0s two-stage charge -> 30.0s continuous Godzilla beam -> 3.0s co
   assert.ok(maxActiveSparks > 0 && maxActiveSparks <= MAX_PLASMA_SPARKS, `Sparks pool bounded (peak=${maxActiveSparks})`);
   assert.ok(maxActiveRings > 0 && maxActiveRings <= MAX_PLASMA_RINGS, `Rings pool bounded (peak=${maxActiveRings})`);
 
-  // Wszystkie zagrane ID audio MUSZA istniec w SOUND_CATALOG, a bas podczas 30s musi byc throttlowany
-  assert.ok(playedSounds.length >= 10, `Expected charge + fire + bass audio events (got ${playedSounds.length})`);
-  for (const s of playedSounds) {
+  // Weryfikacja pelnej sekwencji audio P-03 (6 dedykowanych ID ElevenLabs + petle bez spamu enforcer_ground_slam)
+  const expectedSeq = [
+    ['turret_p03_coil_step', 0.82, 0.78],
+    ['turret_p03_coil_step', 0.94, 0.86],
+    ['turret_p03_coil_step', 1.08, 0.94],
+    ['turret_p03_coil_step', 1.24, 1.00],
+    ['turret_p03_surge', 1.00, 1.00],
+    ['turret_p03_ignite', 1.00, 1.00],
+    ['turret_p03_shutdown', 1.00, 0.85]
+  ];
+  const p03Sounds = playedSounds.filter((s) => s.id.startsWith('turret_p03_'));
+  assert.equal(p03Sounds.length, expectedSeq.length,
+    `Expected exact 7 P-03 one-shot events (4x coil_step + surge + ignite + shutdown), got: ${p03Sounds.map((s) => s.id).join(', ')}`);
+  for (let i = 0; i < expectedSeq.length; i++) {
+    const [expId, expPitch, expGain] = expectedSeq[i];
+    const s = p03Sounds[i];
     assert.ok(Object.prototype.hasOwnProperty.call(SOUND_CATALOG, s.id), `Invalid SOUND_CATALOG audio ID: ${s.id}`);
+    assert.equal(s.id, expId, `Audio sequence step ${i} mismatch`);
+    assert.ok(Math.abs(s.opts.pitch - expPitch) < 1e-4, `Step ${i} (${expId}) pitch=${s.opts.pitch}, expected ${expPitch}`);
+    assert.ok(Math.abs(s.opts.gainScale - expGain) < 1e-4, `Step ${i} (${expId}) gainScale=${s.opts.gainScale}, expected ${expGain}`);
+    assert.equal(s.opts.spatial, false, `Local operator ${expId} must use spatial: false`);
   }
-  const beamLoopSounds = playedSounds.slice(soundsBeforeBeamLoop);
-  assert.ok(beamLoopSounds.length >= 34 && beamLoopSounds.length <= 46,
-    `Throttled 30s bass audio should fire ~40 times (~0.75s interval), got ${beamLoopSounds.length}`);
+  assert.equal(playedSounds.some((s) => s.id === 'enforcer_ground_slam'), false, 'Old enforcer_ground_slam spam must be completely removed');
+  assert.equal(activeMockLoops.size, 0, 'All loops must be stopped when 30.0s beam ends');
+  const beamLoopStart = loopEvents.find((e) => e.type === 'start' && e.id === 'turret_p03_beam_loop');
+  assert.ok(beamLoopStart, 'turret_p03_beam_loop must start on ignition');
+  assert.equal(beamLoopStart.opts.spatial, false, 'Local operator beam_loop must use spatial: false');
+  assert.ok(beamLoopStart.opts.fadeInSec >= 0.10, 'beam_loop must fade in smoothly');
+  assert.ok(beamLoopStart.handle.updates > 1700, 'beam_loop must update every frame during 30s');
+  assert.ok(beamLoopStart.handle.minPitch <= 0.93 && beamLoopStart.handle.maxPitch >= 1.01,
+    `beam_loop pitch must modulate & drop to ~0.92 at tail (min=${beamLoopStart.handle.minPitch?.toFixed(3)}, max=${beamLoopStart.handle.maxPitch?.toFixed(3)})`);
+  assert.ok(beamLoopStart.handle.stopped && beamLoopStart.handle.stopFade >= 0.15, 'beam_loop must fade-stop at end of 30s');
 
   // COOLDOWN 3.0 s -> IDLE
   const heatAtCoolStart = bastion.plasmaHeat;
@@ -361,7 +415,16 @@ test('1. P-03 5.0s two-stage charge -> 30.0s continuous Godzilla beam -> 3.0s co
 // -------------------------------------------------------------------------
 test('2. Charge release, manual exit (WYJDZ), and operator death immediately abort charge/beam cleanly', () => {
   resetArena4();
-  registerOrbitalEngineHooks({ playSound() {}, screenShake() {}, addLight() {}, spawnSparks() {}, combatFeed() {} });
+  const abortSounds = [];
+  const abortLoops = new Set();
+  let abortLoopStops = 0;
+  registerOrbitalEngineHooks({
+    playSound(id, opts) { abortSounds.push({ id, opts: opts ? { ...opts } : {} }); },
+    startLoop(id) { const h = { id, stopped: false }; abortLoops.add(h); return h; },
+    updateLoop() { return true; },
+    stopLoop(h) { if (h && !h.stopped) { h.stopped = true; abortLoops.delete(h); abortLoopStops++; } return true; },
+    screenShake() {}, addLight() {}, spawnSparks() {}, combatFeed() {}
+  });
 
   const bastion = getPlanetoidStateById('BASTION');
   const op = makeOperator(bastion);
@@ -382,6 +445,8 @@ test('2. Charge release, manual exit (WYJDZ), and operator death immediately abo
   assert.equal(bastion.chargeRatio, 0);
   assert.equal(orbitalControlState.railCharging, false);
   assert.equal(orbitalBeams.some((b) => b.active), false, 'Aborted charge must never spawn hanging beam');
+  assert.equal(abortLoops.size, 0, 'Aborted charge must leave 0 active loops');
+  assert.equal(abortSounds[abortSounds.length - 1]?.id, 'turret_p03_shutdown', 'Charge abort after >0.4s must play turret_p03_shutdown');
 
   // B. Reczne WYJDZ w trakcie 30 s promienia natychmiast gasi promien
   for (let f = 0; f < 315; f++) {
@@ -391,11 +456,17 @@ test('2. Charge release, manual exit (WYJDZ), and operator death immediately abo
   }
   assert.equal(bastion.plasmaPhase, 'FIRING');
   assert.equal(orbitalBeams.some((b) => b.active), true);
+  assert.ok(abortLoops.size >= 1, 'beam_loop must be active during FIRING');
 
+  const stopsBeforeExit = abortLoopStops;
+  const soundsBeforeExit = abortSounds.length;
   assert.equal(deactivateOrbitalTurret('manual'), true);
   assert.equal(orbitalControlState.active, false);
   assert.equal(orbitalBeams.some((b) => b.active), false, 'Manual exit must immediately extinguish beam');
   assert.equal(bastion.plasmaPhase, 'COOLDOWN', 'Manual exit from FIRING enters COOLDOWN');
+  assert.equal(abortLoops.size, 0, 'Manual exit must stop all active loops');
+  assert.ok(abortLoopStops > stopsBeforeExit, 'Manual exit must invoke stopLoop');
+  assert.equal(abortSounds.slice(soundsBeforeExit).some((s) => s.id === 'turret_p03_shutdown'), true, 'Manual exit from FIRING must play shutdown');
 
   // Odczeanie cooldownu
   for (let f = 0; f < 190; f++) updateArena4(1 / 60, [op]);
@@ -410,10 +481,15 @@ test('2. Charge release, manual exit (WYJDZ), and operator death immediately abo
   }
   assert.equal(bastion.plasmaPhase, 'FIRING');
 
+  const stopsBeforeDeath = abortLoopStops;
+  const soundsBeforeDeath = abortSounds.length;
   op.isDead = true;
   updateArena4(1 / 60, [op]);
   assert.equal(orbitalControlState.active, false, 'Operator death must immediately end orbital control');
   assert.equal(orbitalBeams.some((b) => b.active), false, 'Operator death must immediately extinguish beam');
+  assert.equal(abortLoops.size, 0, 'Operator death must stop all active loops');
+  assert.ok(abortLoopStops > stopsBeforeDeath, 'Operator death must invoke stopLoop');
+  assert.equal(abortSounds.slice(soundsBeforeDeath).some((s) => s.id === 'turret_p03_shutdown'), true, 'Operator death must play shutdown');
 
   registerOrbitalEngineHooks(null);
 });
@@ -1133,4 +1209,152 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
   registerOrbitalEngineHooks(null);
 });
 
-console.log(`\nALL P-03 PLASMA & ACTIVE TERMINAL TESTS PASSED (${passed}/7).`);
+// -------------------------------------------------------------------------
+// 8. Manifest, pliki MP3, dynamiczny bore_loop, spatial zdalny i reset/mute
+// -------------------------------------------------------------------------
+test('8. P-03 6-part manifest/MP3 audit, dynamic bore_loop, remote spatial, silent reset & loop controller', () => {
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'audio', 'manifest.json'), 'utf8'));
+  const p03Ids = [
+    ['turret_p03_coil_step', false],
+    ['turret_p03_surge', false],
+    ['turret_p03_ignite', false],
+    ['turret_p03_beam_loop', true],
+    ['turret_p03_bore_loop', true],
+    ['turret_p03_shutdown', false]
+  ];
+  for (const [id, isLoop] of p03Ids) {
+    assert.ok(SOUND_CATALOG[id], `SOUND_CATALOG missing ${id}`);
+    assert.equal(!!SOUND_CATALOG[id].loop, isLoop, `SOUND_CATALOG.${id}.loop mismatch`);
+    const mEntry = manifest.files[id];
+    assert.ok(mEntry && typeof mEntry.src === 'string', `manifest missing ${id}`);
+    if (isLoop) assert.equal(mEntry.loop, true, `manifest.${id}.loop must be true`);
+    const fp = path.join(ROOT, 'assets', 'audio', mEntry.src);
+    assert.ok(fs.existsSync(fp), `Missing MP3: ${mEntry.src}`);
+    const buf = fs.readFileSync(fp);
+    assert.ok(buf.length > 4000, `MP3 too small: ${mEntry.src} (${buf.length}B)`);
+    assert.ok(buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0, `Invalid raw MPEG frame header in ${mEntry.src}`);
+  }
+
+  // Dynamiczny bore_loop przy trafieniu / zejsciu ze skaly + remote spatial: true + silent resetP03Turret
+  resetArena4();
+  const bastion = getPlanetoidStateById('BASTION');
+  bastion.angle = -0.34;
+  bastion.angularVelocity = 0;
+  applyPlanetoidRotationInPlace(bastion);
+  const remoteOp = makeOperator(bastion);
+  remoteOp.isRemote = true;
+
+  const rSounds = [];
+  const activeLoops = new Map();
+  const stopCalls = [];
+  registerOrbitalEngineHooks({
+    playSound(id, opts) { rSounds.push({ id, opts: opts ? { ...opts } : {} }); },
+    startLoop(id, opts) {
+      const h = { id, stopped: false, minGain: opts.gain, maxGain: opts.gain, minPitch: opts.pitch, maxPitch: opts.pitch, spatial: opts.spatial };
+      activeLoops.set(id, h);
+      return h;
+    },
+    updateLoop(h, opts) {
+      if (!h || h.stopped) return false;
+      h.minGain = Math.min(h.minGain, opts.gain);
+      h.maxGain = Math.max(h.maxGain, opts.gain);
+      h.minPitch = Math.min(h.minPitch, opts.pitch);
+      h.maxPitch = Math.max(h.maxPitch, opts.pitch);
+      h.lastX = opts.x; h.lastY = opts.y; h.spatial = opts.spatial;
+      return true;
+    },
+    stopLoop(h, fadeSec) {
+      if (h && !h.stopped) { h.stopped = true; activeLoops.delete(h.id); stopCalls.push({ id: h.id, fadeSec }); }
+      return true;
+    },
+    screenShake() {}, addLight() {}, spawnSparks() {}, combatFeed() {}
+  });
+
+  assert.equal(activateOrbitalTurretAtTerminal(remoteOp, { planetoidId: 'BASTION', fromNetwork: true }), true);
+  for (let f = 1; f <= 315; f++) {
+    feedOrbitalInput(0, 'NONE', 0, 0, true);
+    updateArena4(1 / 60, [remoteOp]);
+    if (bastion.plasmaPhase === 'FIRING') break;
+  }
+  assert.equal(bastion.plasmaPhase, 'FIRING');
+  assert.ok(activeLoops.has('turret_p03_beam_loop'), 'beam_loop must run during FIRING');
+  assert.equal(activeLoops.get('turret_p03_beam_loop').spatial, true, 'Remote operator beam_loop must use spatial: true');
+  assert.ok(rSounds.every((s) => s.opts.spatial === true), 'Remote operator one-shots must all use spatial: true');
+
+  // 5.0 s przewiertu -> bore_loop gain ~0.38->0.92, pitch ~0.92->1.16
+  for (let f = 0; f < 305; f++) {
+    feedOrbitalInput(0, 'NONE', 0, 0, false);
+    updateArena4(1 / 60, [remoteOp]);
+  }
+  const boreH = activeLoops.get('turret_p03_bore_loop');
+  assert.ok(boreH, 'bore_loop must be active while beam hits KOPALNIA rock');
+  assert.equal(boreH.spatial, true, 'Remote operator bore_loop must use spatial: true');
+  assert.ok(boreH.minGain <= 0.42 && boreH.maxGain >= 0.89, `bore_loop gain expected 0.38->0.92, got ${boreH.minGain.toFixed(2)}->${boreH.maxGain.toFixed(2)}`);
+  assert.ok(boreH.minPitch <= 0.94 && boreH.maxPitch >= 1.14, `bore_loop pitch expected 0.92->1.16, got ${boreH.minPitch.toFixed(2)}->${boreH.maxPitch.toFixed(2)}`);
+
+  // Zejscie ze skaly -> natychmiastowy fade-out bore_loop (~0.14s) przy aktywnym beam_loop
+  bastion.angle = -1.15;
+  bastion.angularVelocity = 0;
+  applyPlanetoidRotationInPlace(bastion);
+  feedOrbitalInput(0, 'NONE', 0, 0, false);
+  updateArena4(1 / 60, [remoteOp]);
+  assert.equal(activeLoops.has('turret_p03_bore_loop'), false, 'bore_loop must stop when beam leaves rock');
+  assert.equal(activeLoops.has('turret_p03_beam_loop'), true, 'beam_loop must remain active in open space');
+  assert.ok(stopCalls.some((c) => c.id === 'turret_p03_bore_loop' && c.fadeSec >= 0.10), 'bore_loop must fade-stop');
+
+  // Bezposredni resetP03Turret(): ciche uciecie petli (fadeSec === 0) bez dzwieku shutdown
+  const soundsBeforeReset = rSounds.length;
+  resetP03Turret({ controlState: orbitalControlState, getHooks: () => ({ playSound(id) { rSounds.push({ id }); } }) });
+  assert.equal(activeLoops.size, 0, 'resetP03Turret must immediately stop all loops');
+  assert.ok(stopCalls.some((c) => c.id === 'turret_p03_beam_loop' && c.fadeSec === 0), 'resetP03Turret must hard-stop beam_loop with fadeSec=0');
+  assert.equal(rSounds.slice(soundsBeforeReset).some((s) => s.id === 'turret_p03_shutdown'), false, 'resetP03Turret must NOT play shutdown');
+
+  // Bezpieczny kontroler petli w js/audio/logic.js w trybie headless + FakeAudioContext (mute & statechange)
+  assert.equal(startLoop('turret_p03_beam_loop'), null, 'Headless startLoop without AudioContext must return null');
+  assert.equal(updateLoop(null, { gain: 0.5 }), false);
+  assert.equal(stopLoop(null, 0), false);
+  let stoppedNodes = 0, disconnectedNodes = 0;
+  const fakeParam = () => ({ value: 0.5, setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime() {} });
+  const fakeNode = () => ({ connect() { return this; }, disconnect() { disconnectedNodes++; } });
+  const fakeCtx = { state: 'running', currentTime: 0, createGain: () => Object.assign(fakeNode(), { gain: fakeParam() }), createStereoPanner: () => Object.assign(fakeNode(), { pan: fakeParam() }), createBufferSource: () => Object.assign(fakeNode(), { playbackRate: fakeParam(), start() {}, stop() { stoppedNodes++; } }) };
+  const prevWindow = globalThis.window;
+  globalThis.window = { AudioContext: function Fake() {} };
+  const prevState = { ctx: audioState.ctx, sfxGain: audioState.sfxGain, gameState: audioState.gameState, hasUserGesture: audioState.hasUserGesture, muted: audioState.muted };
+  audioState.ctx = fakeCtx;
+  audioState.sfxGain = fakeCtx.createGain();
+  audioState.gameState = 'PLAYING';
+  audioState.hasUserGesture = true;
+  audioState.muted = false;
+  audioState.manifestOverrides.set('turret_p03_beam_loop', { urls: ['__test_beam__'], volume: 1.0, pitchJitter: 0, loop: true });
+  audioState.decodedBuffers.set('__test_beam__', { duration: 3.55 });
+  try {
+    const h1 = startLoop('turret_p03_beam_loop', { x: 0, y: 0, gain: 0.7, spatial: false, fadeInSec: 0.14 });
+    assert.ok(h1 && audioState.activeLoops.size === 1);
+    assert.equal(updateLoop(h1, { gain: 0.6, pitch: 1.02, spatial: false }), true);
+    syncAudioSettings({ muteAll: true });
+    assert.equal(audioState.activeLoops.size, 0, 'Mute must stop all active loops immediately');
+    assert.equal(stoppedNodes, 1);
+    assert.equal(disconnectedNodes, 3, 'All 3 nodes (source, gain, panner) must disconnect on stop');
+    audioState.muted = false;
+    const h2 = startLoop('turret_p03_bore_loop', { x: 0, y: 0, gain: 0.5, spatial: false });
+    assert.equal(h2, null, 'Unloaded bore_loop returns null safely');
+    assert.equal(audioState.activeLoops.size, 0);
+    audioState.manifestOverrides.set('turret_p03_bore_loop', { urls: ['__test_beam__'], volume: 1.0, pitchJitter: 0, loop: true });
+    const h3 = startLoop('turret_p03_bore_loop', { x: 0, y: 0, gain: 0.5, spatial: false });
+    assert.ok(h3 && audioState.activeLoops.size === 1);
+    setAudioGameState('MENU');
+    assert.equal(audioState.activeLoops.size, 0, 'Leaving PLAYING must stop all active loops');
+    stopAllLoops(0);
+  } finally {
+    audioState.manifestOverrides.delete('turret_p03_beam_loop');
+    audioState.manifestOverrides.delete('turret_p03_bore_loop');
+    audioState.decodedBuffers.delete('__test_beam__');
+    Object.assign(audioState, prevState);
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+  registerOrbitalEngineHooks(null);
+});
+
+console.log(`\nALL P-03 PLASMA & ACTIVE TERMINAL TESTS PASSED (${passed}/8).`);

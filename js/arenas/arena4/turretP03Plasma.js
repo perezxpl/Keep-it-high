@@ -28,6 +28,11 @@ import {
   resetPlasmaBoreFx
 } from './plasmaBoreFx.js';
 import { planetoidStates, getPlanetoidStateById } from './planetoidPhysics.js';
+import {
+  startLoop as engineStartLoop,
+  updateLoop as engineUpdateLoop,
+  stopLoop as engineStopLoop
+} from '../../audio/index.js';
 
 export const MAX_ORBITAL_BEAMS = 8;
 export const P03_CHARGE_DURATION = 5.0;
@@ -112,6 +117,154 @@ let _hasLastScorch = false;
 
 const _muzzleTipScratch = { mx: 0, my: 0, cosA: 1, sinA: 0 };
 const _hitNormalScratch = { nx: 0, ny: -1, hitPlanetoidId: null };
+const _beamLoopOpts = { x: 0, y: 0, gain: 0.76, pitch: 1.0, fadeInSec: 0.14, spatial: true };
+const _boreLoopOpts = { x: 0, y: 0, gain: 0.38, pitch: 0.92, fadeInSec: 0.08, spatial: true };
+
+let _beamLoopHandle = null;
+let _beamLoopUpdateFn = null;
+let _beamLoopStopFn = null;
+let _beamLoopRetryTimer = 0;
+
+let _boreLoopHandle = null;
+let _boreLoopUpdateFn = null;
+let _boreLoopStopFn = null;
+let _boreLoopRetryTimer = 0;
+
+let _lastHooks = null;
+let _lastLocalOp = true;
+
+function isLocalP03Operator(owner) {
+  if (!owner || owner.isRemote || owner.isBot) return false;
+  if (typeof window !== 'undefined' && window.player) return owner === window.player;
+  return true;
+}
+
+function emitP03Sound(soundId, x, y, pitch, gainScale, localOp, hooks) {
+  if (!hooks || typeof hooks.playSound !== 'function') return;
+  hooks.playSound(soundId, { x, y, pitch, gainScale, spatial: !localOp });
+}
+
+function stopP03BeamLoop(fadeSec) {
+  const h = _beamLoopHandle;
+  const stopFn = _beamLoopStopFn || engineStopLoop;
+  _beamLoopHandle = null;
+  _beamLoopUpdateFn = null;
+  _beamLoopStopFn = null;
+  _beamLoopRetryTimer = 0;
+  if (h) {
+    try { stopFn(h, fadeSec); } catch (_) {}
+  }
+}
+
+function stopP03BoreLoop(fadeSec) {
+  const h = _boreLoopHandle;
+  const stopFn = _boreLoopStopFn || engineStopLoop;
+  _boreLoopHandle = null;
+  _boreLoopUpdateFn = null;
+  _boreLoopStopFn = null;
+  _boreLoopRetryTimer = 0;
+  if (h) {
+    try { stopFn(h, fadeSec); } catch (_) {}
+  }
+}
+
+function stopAllP03Loops(fadeSec) {
+  stopP03BeamLoop(fadeSec);
+  stopP03BoreLoop(fadeSec);
+}
+
+function ensureP03BeamLoop(mx, my, localOp, hooks) {
+  if (_beamLoopHandle && !_beamLoopHandle.stopped) return;
+  const startFn = (hooks && typeof hooks.startLoop === 'function') ? hooks.startLoop : engineStartLoop;
+  const updateFn = (hooks && typeof hooks.updateLoop === 'function') ? hooks.updateLoop : engineUpdateLoop;
+  const stopFn = (hooks && typeof hooks.stopLoop === 'function') ? hooks.stopLoop : engineStopLoop;
+  _beamLoopOpts.x = mx;
+  _beamLoopOpts.y = my;
+  _beamLoopOpts.gain = localOp ? 0.76 : 0.58;
+  _beamLoopOpts.pitch = 1.0;
+  _beamLoopOpts.fadeInSec = 0.14;
+  _beamLoopOpts.spatial = !localOp;
+  const handle = startFn('turret_p03_beam_loop', _beamLoopOpts);
+  if (handle) {
+    _beamLoopHandle = handle;
+    _beamLoopUpdateFn = updateFn;
+    _beamLoopStopFn = stopFn;
+    _beamLoopRetryTimer = 0;
+  } else {
+    _beamLoopRetryTimer = 0.25;
+  }
+}
+
+function syncP03BeamLoop(mx, my, beamElapsed, beamRemaining, localOp, safeDt, hooks) {
+  if (_beamLoopHandle && _beamLoopHandle.stopped) {
+    _beamLoopHandle = null;
+    _beamLoopUpdateFn = null;
+    _beamLoopStopFn = null;
+  }
+  if (!_beamLoopHandle) {
+    _beamLoopRetryTimer -= safeDt;
+    if (_beamLoopRetryTimer <= 0) {
+      ensureP03BeamLoop(mx, my, localOp, hooks);
+    }
+    return;
+  }
+  let pitch = 1.0 + Math.sin(beamElapsed * 2.1) * 0.018;
+  if (beamRemaining < 3.0) {
+    const tailT = clamp(beamRemaining / 3.0, 0, 1);
+    pitch = 0.92 + (pitch - 0.92) * tailT;
+  }
+  _beamLoopOpts.x = mx;
+  _beamLoopOpts.y = my;
+  _beamLoopOpts.gain = localOp ? 0.76 : 0.58;
+  _beamLoopOpts.pitch = pitch;
+  _beamLoopOpts.fadeInSec = 0;
+  _beamLoopOpts.spatial = !localOp;
+  const updateFn = _beamLoopUpdateFn || engineUpdateLoop;
+  updateFn(_beamLoopHandle, _beamLoopOpts);
+}
+
+function syncP03BoreLoop(hitRock, fx2, fy2, boreProgress, localOp, safeDt, hooks) {
+  if (_boreLoopHandle && _boreLoopHandle.stopped) {
+    _boreLoopHandle = null;
+    _boreLoopUpdateFn = null;
+    _boreLoopStopFn = null;
+  }
+  if (!hitRock) {
+    if (_boreLoopHandle) stopP03BoreLoop(0.14);
+    _boreLoopRetryTimer = 0;
+    return;
+  }
+  const p = clamp(boreProgress, 0, 1);
+  const gain = 0.38 + p * 0.54;
+  const pitch = 0.92 + p * 0.24;
+  _boreLoopOpts.x = fx2;
+  _boreLoopOpts.y = fy2;
+  _boreLoopOpts.gain = gain;
+  _boreLoopOpts.pitch = pitch;
+  _boreLoopOpts.spatial = !localOp;
+
+  if (!_boreLoopHandle) {
+    _boreLoopRetryTimer -= safeDt;
+    if (_boreLoopRetryTimer > 0) return;
+    const startFn = (hooks && typeof hooks.startLoop === 'function') ? hooks.startLoop : engineStartLoop;
+    const updateFn = (hooks && typeof hooks.updateLoop === 'function') ? hooks.updateLoop : engineUpdateLoop;
+    const stopFn = (hooks && typeof hooks.stopLoop === 'function') ? hooks.stopLoop : engineStopLoop;
+    _boreLoopOpts.fadeInSec = 0.08;
+    const handle = startFn('turret_p03_bore_loop', _boreLoopOpts);
+    if (handle) {
+      _boreLoopHandle = handle;
+      _boreLoopUpdateFn = updateFn;
+      _boreLoopStopFn = stopFn;
+      _boreLoopRetryTimer = 0;
+    } else {
+      _boreLoopRetryTimer = 0.25;
+    }
+    return;
+  }
+  _boreLoopOpts.fadeInSec = 0;
+  const updateFn = _boreLoopUpdateFn || engineUpdateLoop;
+  updateFn(_boreLoopHandle, _boreLoopOpts);
+}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -586,12 +739,13 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
     recordBeamSurfaceScorch(hitPlanetoidId, fx2, fy2, nx, ny, true);
   }
 
+  const localOp = fromNetwork ? false : isLocalP03Operator(ctrl.owner);
+  _lastHooks = hooks;
+  _lastLocalOp = localOp;
+  stopAllP03Loops(0);
   if (hooks) {
     if (typeof hooks.screenShake === 'function') hooks.screenShake(11.0);
-    if (typeof hooks.playSound === 'function') {
-      hooks.playSound('explosion_heavy', { x: mx, y: my, pitch: 0.72, gainScale: 1.0 });
-      hooks.playSound('weapon_sniper', { x: mx, y: my, pitch: 0.65, gainScale: 0.95 });
-    }
+    emitP03Sound('turret_p03_ignite', mx, my, 1.0, localOp ? 1.0 : 0.90, localOp, hooks);
     if (typeof hooks.addLight === 'function') {
       hooks.addLight({ x: mx, y: my, radius: 520, color: '#38bdf8', intensity: 1.0, duration: 0.45, expand: true });
       if (wallHit) {
@@ -599,6 +753,7 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
       }
     }
   }
+  ensureP03BeamLoop(mx, my, localOp, hooks);
 }
 
 function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
@@ -718,14 +873,12 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
     }
   }
 
-  // Throttlowane basowe impulsy dzwiekowe co 0.75 s (bez przesteru WebAudio przez 30 s)
-  ps.plasmaAudioTimer -= safeDt;
-  if (ps.plasmaAudioTimer <= 0) {
-    ps.plasmaAudioTimer = P03_AUDIO_PULSE_INTERVAL;
-    if (hooks && typeof hooks.playSound === 'function') {
-      hooks.playSound('enforcer_ground_slam', { x: tip.mx, y: tip.my, pitch: 0.58, gainScale: 0.42 });
-    }
-  }
+  // Ciagla petla promienia (modulacja pitch ~0.98..1.02, opada do 0.92 w ostatnich 3 s) + dynamiczna petla przewiertu skaly
+  const localOp = isLocalP03Operator(ctrl.owner);
+  _lastHooks = hooks;
+  _lastLocalOp = localOp;
+  syncP03BeamLoop(tip.mx, tip.my, ps.plasmaBeamElapsed, ps.plasmaBeamTimer, localOp, safeDt, hooks);
+  syncP03BoreLoop(!!wallHit, fx2, fy2, p03BoreState.progress, localOp, safeDt, hooks);
 
   // Stabilne, czytelne drzenie podtrzymujace (~2.4 skalowane dystansem)
   ps.plasmaShakeTimer -= safeDt;
@@ -739,6 +892,8 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
 
   // Zakonczenie pelnego 30-sekundowego promienia -> COOLDOWN (3.0 s)
   if (ps.plasmaBeamTimer <= 0) {
+    stopAllP03Loops(0.20);
+    emitP03Sound('turret_p03_shutdown', tip.mx, tip.my, 1.0, localOp ? 0.85 : 0.70, localOp, hooks);
     if (_activeContinuousBeam) {
       _activeContinuousBeam.active = false;
       _activeContinuousBeam.boreActive = false;
@@ -749,6 +904,8 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
     resetScorchTrackState();
     resetBoreState();
     ps.plasmaPhase = 'COOLDOWN';
+    ps.plasmaChargeTimer = 0;
+    ps.plasmaChargeStage = 0;
     ps.plasmaBeamTimer = 0;
     ps.plasmaCooldownTimer = coolDur;
     ps.plasmaHeat = 1.0;
@@ -763,6 +920,9 @@ export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
   const tDef = ps.def.turret;
   const ctrl = deps.controlState;
   const hooks = deps.getHooks();
+  const localOp = isLocalP03Operator(ctrl.owner);
+  _lastHooks = hooks;
+  _lastLocalOp = localOp;
   const cTime = tDef.chargeTime || P03_CHARGE_DURATION;
   const beamDur = tDef.beamDuration || P03_BEAM_DURATION;
 
@@ -785,6 +945,11 @@ export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
   if (ps.plasmaPhase === 'CHARGING' || ctrl.railCharging) {
     // Puszczenie przycisku ognia przerywa ladowanie i czysto rozladowuje reaktor do czerwonego standby
     if (!ctrl.inputFiring) {
+      const prevCharge = Math.max(ps.plasmaChargeTimer || 0, ctrl.railChargeTimer || 0);
+      stopAllP03Loops(0.20);
+      if (prevCharge > 0.4) {
+        emitP03Sound('turret_p03_shutdown', ps.turretX, ps.turretY, 1.0, localOp ? 0.85 : 0.70, localOp, hooks);
+      }
       ps.plasmaPhase = 'IDLE';
       ps.plasmaChargeTimer = 0;
       ps.plasmaChargeStage = 0;
@@ -819,33 +984,28 @@ export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
     else if (ct >= 1.00) stage = 2;
     ps.plasmaChargeStage = stage;
 
-    // 4 narastajace impulsy segmentow cewek (1s, 2s, 3s, 4s) + zryw 4.45s + final 4.85s
-    if (ct >= 1.00 && ps.plasmaLastSegSfx < 1) {
-      ps.plasmaLastSegSfx = 1;
-      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_tick', { x: ps.turretX, y: ps.turretY, pitch: 0.78, gainScale: 0.85 });
-    }
-    if (ct >= 2.00 && ps.plasmaLastSegSfx < 2) {
+    // Etap A: 4 narastajace segmenty cewek (0s, 1s, 2s, 3s) + Etap B: 1s zryw energii w t=4.00s
+    if (ct >= 1.00 && ps.plasmaLastSegSfx < 2) {
       ps.plasmaLastSegSfx = 2;
-      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_tick', { x: ps.turretX, y: ps.turretY, pitch: 0.92, gainScale: 0.90 });
+      emitP03Sound('turret_p03_coil_step', ps.turretX, ps.turretY, 0.94, localOp ? 0.86 : 0.72, localOp, hooks);
     }
-    if (ct >= 3.00 && ps.plasmaLastSegSfx < 3) {
+    if (ct >= 2.00 && ps.plasmaLastSegSfx < 3) {
       ps.plasmaLastSegSfx = 3;
-      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_tick', { x: ps.turretX, y: ps.turretY, pitch: 1.08, gainScale: 0.95 });
+      emitP03Sound('turret_p03_coil_step', ps.turretX, ps.turretY, 1.08, localOp ? 0.94 : 0.79, localOp, hooks);
     }
-    if (ct >= 4.00 && ps.plasmaLastSegSfx < 4) {
+    if (ct >= 3.00 && ps.plasmaLastSegSfx < 4) {
       ps.plasmaLastSegSfx = 4;
-      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_mortar_lock', { x: ps.turretX, y: ps.turretY, pitch: 1.18, gainScale: 1.0 });
+      emitP03Sound('turret_p03_coil_step', ps.turretX, ps.turretY, 1.24, localOp ? 1.0 : 0.85, localOp, hooks);
     }
-    if (ct >= 4.45 && ps.plasmaLastSegSfx < 5) {
+    if (ct >= 4.00 && ps.plasmaLastSegSfx < 5) {
       ps.plasmaLastSegSfx = 5;
-      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('rocket_boots_dash', { x: ps.turretX, y: ps.turretY, pitch: 1.25, gainScale: 0.65 });
+      emitP03Sound('turret_p03_surge', ps.turretX, ps.turretY, 1.0, localOp ? 1.0 : 0.85, localOp, hooks);
     }
     if (ct >= 4.85 && ps.plasmaLastSegSfx < 6) {
       ps.plasmaLastSegSfx = 6;
       const tip = getP03MuzzleTip(ps, 0);
       spawnPlasmaRing(2, tip.mx, tip.my, ps.turretWorldAngle, 86, 8, 0.15, '#e0f2fe');
       spawnPlasmaRing(2, tip.mx + tip.cosA * 18, tip.my + tip.sinA * 18, ps.turretWorldAngle, 64, 6, 0.12, '#38bdf8');
-      if (hooks && typeof hooks.playSound === 'function') hooks.playSound('ui_countdown_go', { x: tip.mx, y: tip.my, pitch: 1.15, gainScale: 0.95 });
     }
 
     if (ct >= cTime) {
@@ -857,18 +1017,16 @@ export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
     return;
   }
 
-  // 4. IDLE -> start 5-sekundowego ladowania po wcisnieciu ognia
+  // 4. IDLE -> start 5-sekundowego ladowania po wcisnieciu ognia (segment 1 w t = 0.00 s)
   if (ctrl.inputFiring && ctrl.fireCooldown <= 0 && ctrl.ammoLeft > 0) {
     ps.plasmaPhase = 'CHARGING';
     ps.plasmaChargeTimer = 0;
     ps.plasmaChargeStage = 1;
-    ps.plasmaLastSegSfx = 0;
+    ps.plasmaLastSegSfx = 1;
     ctrl.railCharging = true;
     ctrl.railChargeTimer = 0;
     ps.chargeRatio = 0.01;
-    if (hooks && typeof hooks.playSound === 'function') {
-      hooks.playSound('ui_click', { x: ps.turretX, y: ps.turretY });
-    }
+    emitP03Sound('turret_p03_coil_step', ps.turretX, ps.turretY, 0.82, localOp ? 0.78 : 0.65, localOp, hooks);
   } else {
     ps.plasmaPhase = 'IDLE';
     ps.plasmaChargeTimer = 0;
@@ -877,7 +1035,8 @@ export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
   }
 }
 
-export function abortP03Plasma(ps, ctrl) {
+export function abortP03Plasma(ps, ctrl, silent = false) {
+  stopAllP03Loops(silent ? 0 : 0.20);
   if (_activeContinuousBeam) {
     _activeContinuousBeam.active = false;
     _activeContinuousBeam.boreActive = false;
@@ -897,8 +1056,13 @@ export function abortP03Plasma(ps, ctrl) {
   }
   if (ps) {
     const wasFiring = ps.plasmaPhase === 'FIRING';
+    const wasCharging = ps.plasmaPhase === 'CHARGING';
+    const prevCharge = Math.max(ps.plasmaChargeTimer || 0, (ctrl && ctrl.railChargeTimer) || 0);
     const alreadyCooling = ps.plasmaPhase === 'COOLDOWN' && (ps.plasmaCooldownTimer || 0) > 0;
     const coolDur = (ps.def && ps.def.turret && ps.def.turret.cooldownDuration) || P03_COOLDOWN_DURATION;
+    if (!silent && (wasFiring || (wasCharging && prevCharge > 0.4))) {
+      emitP03Sound('turret_p03_shutdown', ps.turretX, ps.turretY, 1.0, _lastLocalOp ? 0.85 : 0.70, _lastLocalOp, _lastHooks);
+    }
     ps.plasmaChargeTimer = 0;
     ps.plasmaChargeStage = 0;
     ps.plasmaBeamTimer = 0;
@@ -952,6 +1116,9 @@ export function tickP03Ambient(safeDt, ps) {
 }
 
 export function resetP03Turret(deps) {
+  stopAllP03Loops(0);
+  _lastHooks = null;
+  _lastLocalOp = true;
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     orbitalBeams[i].active = false;
     orbitalBeams[i].continuous = false;

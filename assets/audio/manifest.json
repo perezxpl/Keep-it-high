@@ -251,6 +251,38 @@
       "volume": 0.94,
       "pitchJitter": 0.04
     },
+    "turret_p03_coil_step": {
+      "src": "turret_p03_coil_step.mp3",
+      "volume": 0.92,
+      "pitchJitter": 0.0
+    },
+    "turret_p03_surge": {
+      "src": "turret_p03_surge.mp3",
+      "volume": 0.95,
+      "pitchJitter": 0.0
+    },
+    "turret_p03_ignite": {
+      "src": "turret_p03_ignite.mp3",
+      "volume": 1.0,
+      "pitchJitter": 0.02
+    },
+    "turret_p03_beam_loop": {
+      "src": "turret_p03_beam_loop.mp3",
+      "volume": 0.90,
+      "pitchJitter": 0.0,
+      "loop": true
+    },
+    "turret_p03_bore_loop": {
+      "src": "turret_p03_bore_loop.mp3",
+      "volume": 0.90,
+      "pitchJitter": 0.0,
+      "loop": true
+    },
+    "turret_p03_shutdown": {
+      "src": "turret_p03_shutdown.mp3",
+      "volume": 0.92,
+      "pitchJitter": 0.02
+    },
     "ui_click": [
       "ui_click_1.mp3",
       "ui_click_2.mp3"

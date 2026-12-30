@@ -200,6 +200,9 @@ export function syncAudioSettings(settings) {
   }
   if (typeof settings.muteAll === 'boolean') {
     audioState.muted = settings.muteAll;
+    if (audioState.muted) {
+      stopAllLoops(0);
+    }
   }
   if (typeof settings.acidSiren === 'boolean') {
     audioState.acidSirenEnabled = settings.acidSiren;
@@ -225,6 +228,72 @@ export function stopAllMinigunVoices() {
   }
 }
 
+function finalizeLoopHandle(handle) {
+  if (!handle || handle.cleaned) return;
+  handle.stopped = true;
+  handle.cleaned = true;
+  if (handle.fadeTimer !== null && handle.fadeTimer !== undefined) {
+    try { clearTimeout(handle.fadeTimer); } catch (_) {}
+    handle.fadeTimer = null;
+  }
+  audioState.activeLoops?.delete(handle);
+  audioState.fadingLoops?.delete(handle);
+  try { handle.source?.stop?.(); } catch (_) {}
+  try { handle.source?.disconnect?.(); } catch (_) {}
+  try { handle.gainNode?.disconnect?.(); } catch (_) {}
+  try { handle.panner?.disconnect?.(); } catch (_) {}
+  handle.source = null;
+  handle.gainNode = null;
+  handle.panner = null;
+}
+
+export function stopLoop(handle, fadeSec = 0) {
+  if (!handle || handle.cleaned) return false;
+  audioState.activeLoops?.delete(handle);
+  if (handle.fadeTimer !== null && handle.fadeTimer !== undefined) {
+    try { clearTimeout(handle.fadeTimer); } catch (_) {}
+    handle.fadeTimer = null;
+  }
+
+  const dur = (typeof fadeSec === 'number' && fadeSec > 0) ? fadeSec : 0;
+  const ctx = audioState.ctx;
+  if (dur > 0 && ctx && handle.gainNode && !audioState.muted && ctx.state === 'running') {
+    handle.stopped = true;
+    audioState.fadingLoops?.add(handle);
+    const now = ctx.currentTime;
+    const g = handle.gainNode.gain;
+    try {
+      if (typeof g.cancelScheduledValues === 'function') g.cancelScheduledValues(now);
+      if (typeof g.setValueAtTime === 'function') g.setValueAtTime(Math.max(0.0001, g.value || 0.0001), now);
+      if (typeof g.linearRampToValueAtTime === 'function') {
+        g.linearRampToValueAtTime(0.0001, now + dur);
+      } else if (typeof g.setTargetAtTime === 'function') {
+        g.setTargetAtTime(0.0001, now, Math.max(0.015, dur * 0.3));
+      }
+    } catch (_) {}
+    const timer = setTimeout(() => finalizeLoopHandle(handle), Math.ceil(dur * 1000) + 35);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    handle.fadeTimer = timer;
+    return true;
+  }
+
+  finalizeLoopHandle(handle);
+  return true;
+}
+
+export function stopAllLoops(fadeSec = 0) {
+  if (audioState.activeLoops) {
+    for (const handle of Array.from(audioState.activeLoops)) {
+      stopLoop(handle, fadeSec);
+    }
+  }
+  if (fadeSec <= 0 && audioState.fadingLoops) {
+    for (const handle of Array.from(audioState.fadingLoops)) {
+      finalizeLoopHandle(handle);
+    }
+  }
+}
+
 export function setAudioGameState(newState) {
   const prevState = audioState.gameState;
   const resolved = newState || 'MENU';
@@ -237,6 +306,7 @@ export function setAudioGameState(newState) {
   if (prevState !== audioState.gameState && audioState.gameState !== 'PLAYING') {
     stopAllJetpackVoices();
     stopAllMinigunVoices();
+    stopAllLoops(0);
   }
 }
 
@@ -253,9 +323,14 @@ const BACKGROUND_SFX_IDS = new Set([
   'hit_ricochet'
 ]);
 
-function computeSpatialAttenuation(x, y, maxDistance, soundId = '') {
+const _spatialScratch = { gainScale: 1.0, pan: 0, audible: true };
+
+function computeSpatialAttenuationInto(x, y, maxDistance, soundId, out) {
   if (typeof x !== 'number' || typeof y !== 'number' || Number.isNaN(x) || Number.isNaN(y)) {
-    return { gainScale: 1.0, pan: 0, audible: true };
+    out.gainScale = 1.0;
+    out.pan = 0;
+    out.audible = true;
+    return out;
   }
 
   let listenerX = x;
@@ -287,7 +362,10 @@ function computeSpatialAttenuation(x, y, maxDistance, soundId = '') {
   }
 
   if (isNearLocalPlayer) {
-    return { gainScale: 1.0, pan: 0, audible: true };
+    out.gainScale = 1.0;
+    out.pan = 0;
+    out.audible = true;
+    return out;
   }
 
   const dx = x - listenerX;
@@ -296,7 +374,10 @@ function computeSpatialAttenuation(x, y, maxDistance, soundId = '') {
   const radius = maxDistance || AUDIO_CONFIG.DEFAULT_HEARING_RADIUS;
 
   if (dist >= radius) {
-    return { gainScale: 0, pan: 0, audible: false };
+    out.gainScale = 0;
+    out.pan = 0;
+    out.audible = false;
+    return out;
   }
 
   const t = Math.max(0, 1 - dist / radius);
@@ -304,8 +385,135 @@ function computeSpatialAttenuation(x, y, maxDistance, soundId = '') {
   if (BACKGROUND_SFX_IDS.has(soundId)) {
     gainScale *= 0.55;
   }
-  const pan = Math.max(-AUDIO_CONFIG.PAN_MAX, Math.min(AUDIO_CONFIG.PAN_MAX, dx / halfViewW));
-  return { gainScale, pan, audible: true };
+  out.gainScale = gainScale;
+  out.pan = Math.max(-AUDIO_CONFIG.PAN_MAX, Math.min(AUDIO_CONFIG.PAN_MAX, dx / halfViewW));
+  out.audible = true;
+  return out;
+}
+
+function computeSpatialAttenuation(x, y, maxDistance, soundId = '') {
+  return computeSpatialAttenuationInto(x, y, maxDistance, soundId, _spatialScratch);
+}
+
+export function startLoop(soundId, opts = {}) {
+  const def = SOUND_CATALOG[soundId];
+  if (!def) return null;
+
+  if (typeof window !== 'undefined' && window.isMenuShowcase && !soundId.startsWith('ui_')) {
+    return null;
+  }
+  if (audioState.muted) return null;
+  if (!def.allowInAnyState && !opts.force && audioState.gameState !== 'PLAYING') {
+    return null;
+  }
+  if (!audioState.hasUserGesture && !opts.force) {
+    return null;
+  }
+
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
+  if (isContextSuspendedOrInterrupted(ctx)) {
+    if (audioState.hasUserGesture) {
+      resumeAudioContext(ctx);
+      playSilentUnlockBuffer(ctx);
+    }
+    if (isContextSuspendedOrInterrupted(ctx)) return null;
+  }
+
+  const destNode = (def.bus === 'ui')
+    ? audioState.uiGain
+    : (def.bus === 'music' ? (audioState.musicGain || audioState.sfxGain) : audioState.sfxGain);
+  if (!destNode) return null;
+
+  const customSample = getReadySampleForSound(soundId);
+  if (!customSample) return null;
+
+  let spatialGain = 1.0;
+  let pan = typeof opts.pan === 'number' ? opts.pan : 0;
+  if (def.spatial && opts.spatial !== false) {
+    const sp = computeSpatialAttenuationInto(opts.x, opts.y, opts.maxDistance || def.maxDistance, soundId, _spatialScratch);
+    spatialGain = sp.audible ? sp.gainScale : 0.0001;
+    if (typeof opts.pan !== 'number') pan = sp.pan;
+  }
+
+  const gainMul = typeof opts.gain === 'number'
+    ? opts.gain
+    : (typeof opts.gainScale === 'number' ? opts.gainScale : 1.0);
+  const targetGain = Math.max(0.0001, Math.min(1.4, def.volume * spatialGain * gainMul));
+  const fadeInSec = (typeof opts.fadeInSec === 'number' && opts.fadeInSec > 0) ? opts.fadeInSec : 0;
+  const initGain = fadeInSec > 0 ? 0.0001 : targetGain;
+  const pitch = Math.max(0.25, Math.min(4.0, typeof opts.pitch === 'number' ? opts.pitch : 1.0));
+
+  const sampleVoice = playDecodedSample({
+    buffer: customSample.buffer,
+    entry: customSample.entry,
+    ctx,
+    destNode,
+    gainValue: initGain,
+    pitchJitter: 0,
+    pitchMultiplier: pitch,
+    pan,
+    loop: true
+  });
+  if (!sampleVoice) return null;
+
+  const entryVolume = customSample.entry?.volume ?? 1.0;
+  if (fadeInSec > 0 && sampleVoice.gainNode?.gain && typeof sampleVoice.gainNode.gain.setTargetAtTime === 'function') {
+    const effTarget = Math.max(0.0001, targetGain * entryVolume);
+    sampleVoice.gainNode.gain.setTargetAtTime(effTarget, ctx.currentTime, Math.max(0.015, fadeInSec * 0.35));
+  }
+
+  const handle = {
+    soundId,
+    def,
+    entryVolume,
+    source: sampleVoice.source,
+    gainNode: sampleVoice.gainNode,
+    panner: sampleVoice.panner,
+    stopped: false,
+    cleaned: false,
+    fadeTimer: null
+  };
+  if (!audioState.activeLoops) audioState.activeLoops = new Set();
+  audioState.activeLoops.add(handle);
+  return handle;
+}
+
+export function updateLoop(handle, opts = {}) {
+  if (!handle || handle.stopped || handle.cleaned) return false;
+  const ctx = audioState.ctx;
+  if (!ctx || !handle.gainNode) return false;
+  if (audioState.muted) {
+    stopLoop(handle, 0);
+    return false;
+  }
+
+  const def = handle.def;
+  let spatialGain = 1.0;
+  let pan = typeof opts.pan === 'number' ? opts.pan : 0;
+  if (def.spatial && opts.spatial !== false) {
+    const sp = computeSpatialAttenuationInto(opts.x, opts.y, opts.maxDistance || def.maxDistance, handle.soundId, _spatialScratch);
+    spatialGain = sp.audible ? sp.gainScale : 0.0001;
+    if (typeof opts.pan !== 'number') pan = sp.pan;
+  }
+
+  const gainMul = typeof opts.gain === 'number'
+    ? opts.gain
+    : (typeof opts.gainScale === 'number' ? opts.gainScale : 1.0);
+  const effGain = Math.max(0.0001, Math.min(1.4, def.volume * spatialGain * gainMul) * (handle.entryVolume || 1.0));
+  const now = ctx.currentTime;
+
+  if (typeof handle.gainNode.gain?.setTargetAtTime === 'function') {
+    handle.gainNode.gain.setTargetAtTime(effGain, now, 0.03);
+  }
+  if (typeof opts.pitch === 'number' && handle.source?.playbackRate && typeof handle.source.playbackRate.setTargetAtTime === 'function') {
+    const clampedPitch = Math.max(0.25, Math.min(4.0, opts.pitch));
+    handle.source.playbackRate.setTargetAtTime(clampedPitch, now, 0.035);
+  }
+  if (handle.panner && typeof handle.panner.pan?.setTargetAtTime === 'function') {
+    handle.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.03);
+  }
+  return true;
 }
 
 function getNowMs() {
