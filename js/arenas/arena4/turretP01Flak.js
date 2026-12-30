@@ -109,7 +109,7 @@ export function detonateP01Flak(proj, hitX, hitY, combatants, directTarget, isAi
         pitch: isAirburst ? 1.06 : 0.96,
         pitchJitter: 0.03,
         gainScale: localOp ? (isAirburst ? 0.88 : 0.95) : (isAirburst ? 0.72 : 0.82),
-        cooldownMs: 80,
+        cooldownMs: 115,
         spatial: !localOp
       });
       if (hitTargetOrBarrel) {
@@ -118,8 +118,8 @@ export function detonateP01Flak(proj, hitX, hitY, combatants, directTarget, isAi
           y: hitY,
           pitch: directTarget ? 1.04 : (directBarrel ? 0.92 : 1.0),
           pitchJitter: 0.04,
-          gainScale: localOp ? (directTarget ? 1.0 : 0.92) : 0.80,
-          cooldownMs: 65,
+          gainScale: localOp ? 0.72 : 0.60,
+          cooldownMs: 105,
           spatial: !localOp
         });
       }
@@ -228,7 +228,7 @@ export function fireP01FlakShot(ps, cosA, sinA, muzzleLen, fromNetwork, deps) {
       hooks.playSound('turret_p01_flak_fire', {
         x: mx,
         y: my,
-        pitch: firedIdx === 0 ? 0.95 : 1.05,
+        pitch: firedIdx === 0 ? 0.90 : 0.98,
         pitchJitter: 0.02,
         gainScale: localOp ? 1.0 : 0.88,
         cooldownMs: 55,

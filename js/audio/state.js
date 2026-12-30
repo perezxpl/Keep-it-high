@@ -3,7 +3,7 @@
 // =============================================================================
 
 export const AUDIO_CONFIG = {
-  MANIFEST_URL: './assets/audio/manifest.json?v=v703_p01_flak_audio',
+  MANIFEST_URL: './assets/audio/manifest.json?v=v704_p01_40mm_boom',
   DEFAULT_BASE_PATH: './assets/audio/',
   ENABLE_GAMEPLAY_SYNTH: false,
   ENABLE_UI_SYNTH_FALLBACK: true,
@@ -88,8 +88,8 @@ export const SOUND_CATALOG = {
 
   // --- Arena 4: Dzialo P-01 Odlamek (Twin HE-Flak) ---
   turret_p01_flak_fire: { bus: 'sfx', volume: 0.72, pitchJitter: 0.02, cooldownMs: 55, spatial: true, maxDistance: 3200 },
-  turret_p01_flak_airburst: { bus: 'sfx', volume: 0.66, pitchJitter: 0.03, cooldownMs: 80, spatial: true, maxDistance: 3200 },
-  turret_p01_flak_hit: { bus: 'sfx', volume: 0.60, pitchJitter: 0.04, cooldownMs: 65, spatial: true, maxDistance: 3000 },
+  turret_p01_flak_airburst: { bus: 'sfx', volume: 0.66, pitchJitter: 0.03, cooldownMs: 115, spatial: true, maxDistance: 3200 },
+  turret_p01_flak_hit: { bus: 'sfx', volume: 0.60, pitchJitter: 0.04, cooldownMs: 105, spatial: true, maxDistance: 3000 },
   ui_click: { bus: 'ui', volume: 0.40, pitchJitter: 0.02, cooldownMs: 25, spatial: false, allowInAnyState: true },
   ui_hover: { bus: 'ui', volume: 0.22, pitchJitter: 0.02, cooldownMs: 25, spatial: false, allowInAnyState: true },
   ui_pause: { bus: 'ui', volume: 0.45, pitchJitter: 0.0, cooldownMs: 50, spatial: false, allowInAnyState: true },

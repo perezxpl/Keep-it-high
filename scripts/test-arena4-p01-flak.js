@@ -132,7 +132,7 @@ test('1. P-01 HE-Flak stats, steady continuous alternating fire (no burst pause)
   assert.equal(fireEvents.length, 10, 'Must trigger dedicated turret_p01_flak_fire once per shot');
   for (let i = 0; i < fireEvents.length; i++) {
     const ev = fireEvents[i];
-    const expectedPitch = i % 2 === 0 ? 0.95 : 1.05;
+    const expectedPitch = i % 2 === 0 ? 0.90 : 0.98;
     assert.equal(ev.opts.pitch, expectedPitch, `Shot ${i + 1} must alternate L/R barrel pitch (${expectedPitch})`);
     assert.equal(ev.opts.pitchJitter, 0.02, 'Fire sound pitchJitter must be 0.02');
     assert.equal(ev.opts.spatial, false, 'Local P-01 operator fire sound must bypass orbital camera distance attenuation');
@@ -348,10 +348,11 @@ test('5. P-01 audio catalog, manifest MP3 files, airburst/hit hooks & orbital pa
   const directBurst = events.find((e) => e.id === 'turret_p01_flak_airburst');
   const directHit = events.find((e) => e.id === 'turret_p01_flak_hit');
   assert.ok(directBurst, 'Direct hit detonation must emit turret_p01_flak_airburst');
-  assert.ok(directBurst.opts.cooldownMs >= 75 && directBurst.opts.cooldownMs <= 90, 'Airburst cooldown must be ~75-90 ms');
+  assert.equal(directBurst.opts.cooldownMs, 115, 'Airburst cooldown must be 115 ms');
   assert.equal(directBurst.opts.spatial, false, 'Local operator airburst must bypass orbital camera distance attenuation');
   assert.ok(directHit, 'Direct player hit must emit turret_p01_flak_hit');
-  assert.ok(directHit.opts.cooldownMs >= 60 && directHit.opts.cooldownMs <= 80, 'Hit cooldown must be ~60-80 ms');
+  assert.equal(directHit.opts.cooldownMs, 105, 'Hit cooldown must be 105 ms');
+  assert.equal(directHit.opts.gainScale, 0.72, 'Local operator hit gainScale must be 0.72');
   assert.equal(directHit.opts.spatial, false, 'Local operator hit must bypass orbital camera distance attenuation');
 
   // 5b. Airborne proximity airburst
@@ -383,6 +384,7 @@ test('5. P-01 audio catalog, manifest MP3 files, airburst/hit hooks & orbital pa
   updateArena4(1 / 60, [remoteOp, localTgt]);
   assert.equal(events.find((e) => e.id === 'turret_p01_flak_airburst').opts.spatial, true, 'Remote P-01 airburst must remain spatial');
   assert.equal(events.find((e) => e.id === 'turret_p01_flak_hit').opts.spatial, true, 'Remote P-01 hit must remain spatial');
+  assert.equal(events.find((e) => e.id === 'turret_p01_flak_hit').opts.gainScale, 0.60, 'Remote P-01 hit gainScale must be 0.60');
 });
 
 console.log(`\nALL P-01 HE-FLAK TESTS PASSED (${passed}/${passed}).`);
