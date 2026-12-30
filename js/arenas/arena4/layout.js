@@ -55,7 +55,7 @@ export const ARENA_4_ASSET_URLS = Object.freeze({
 // Bazy CTF: Blue na polnocnym grzbiecie KOPALNI, Red w oslonietej wschodniej grocie BASTIONU
 export const ARENA_4_CTF_BASES = Object.freeze({
   blue: Object.freeze({ x: 2400, y: 2229 }),
-  red: Object.freeze({ x: 5360, y: 2406 })
+  red: Object.freeze({ x: 5360, y: 2431 })
 });
 
 // Metadane taktycznych przesmykow na kucaka (crouchH=45 < h < standH=72)
@@ -360,7 +360,7 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
     hasBakedStation: true,
     terminal: Object.freeze({
       localX: -295,
-      localY: 186,
+      localY: 211,
       interactRadius: 88,
       ledOffsetX: 31,
       ledOffsetY: -130,
@@ -368,7 +368,7 @@ export const ARENA_4_PLANETOID_DEFS = Object.freeze([
       promptOffsetY: -148,
       breechAnchor: Object.freeze({ localX: -556, localY: 68 }),
       cableWaypoints: Object.freeze([
-        Object.freeze([-295, 186]),
+        Object.freeze([-295, 211]),
         Object.freeze([-390, 182]),
         Object.freeze([-485, 148]),
         Object.freeze([-556, 68])
@@ -914,6 +914,9 @@ export const ARENA_4_PLATFORMS = [
     name: 'Bastion - Polnocno-Zachodnie Ramie Skalne',
     planetoidId: 'BASTION',
     localPoints: [
+      [-572, -399],
+      [-493, -425],
+      [-402, -478],
       [-391, -414],
       [-346, -353],
       [-326, -285],
@@ -925,10 +928,7 @@ export const ARENA_4_PLATFORMS = [
       [-567, -62],
       [-725, -185],
       [-634, -241],
-      [-620, -319],
-      [-572, -399],
-      [-493, -425],
-      [-402, -478]
+      [-620, -319]
     ],
     surfaceIndices: [0, 1, 2]
   }),
@@ -1020,7 +1020,6 @@ export const ARENA_4_PLATFORMS = [
     name: 'Bastion - Wschodnia Flanka Skalna',
     planetoidId: 'BASTION',
     localPoints: [
-      [541, -171],
       [566, -215],
       [662, -254],
       [726, -324],
@@ -1041,7 +1040,8 @@ export const ARENA_4_PLATFORMS = [
       [482, 41],
       [505, -30],
       [481, -104],
-      [492, -140]
+      [492, -140],
+      [541, -171]
     ],
     surfaceIndices: [0, 1, 2]
   }),
@@ -1090,9 +1090,9 @@ export const ARENA_4_BARREL_SPAWNS = Object.freeze([
   Object.freeze({ id: 'a4_barrel_mine_ridge',     type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2560 - 13, y: 2242 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_mine_central',   type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 2380 - 13, y: 3050 - 38, angle: 0 }),
   Object.freeze({ id: 'a4_barrel_mine_deep',      type: 'EXPLOSIVE', planetoidId: 'KOPALNIA', x: 1960 - 13, y: 3232 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_north',  type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4935 - 13, y: 1389 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_pillar', type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 5460 - 13, y: 1860 - 38, angle: 0 }),
-  Object.freeze({ id: 'a4_barrel_bastion_grotto', type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 5418 - 13, y: 2406 - 38, angle: 0 })
+  Object.freeze({ id: 'a4_barrel_bastion_north',  type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 4935 - 13, y: 1405 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_pillar', type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 5460 - 13, y: 1835 - 38, angle: 0 }),
+  Object.freeze({ id: 'a4_barrel_bastion_grotto', type: 'EXPLOSIVE', planetoidId: 'BASTION',  x: 5418 - 13, y: 2468 - 38, angle: 0 })
 ]);
 
 // 8 punktow pojawiania sie broni / amunicji / power-upow na wszystkich 3 planetoidach
@@ -1102,9 +1102,9 @@ export const ARENA_4_PICKUP_SPAWNS = Object.freeze([
   Object.freeze({ id: 'a4_pickup_mine_boulder',   x: 2130, y: 2354, zone: 'kopalnia' }),
   Object.freeze({ id: 'a4_pickup_mine_gallery',   x: 2590, y: 3041, zone: 'kopalnia' }),
   Object.freeze({ id: 'a4_pickup_mine_deep',      x: 2160, y: 3134, zone: 'kopalnia' }),
-  Object.freeze({ id: 'a4_pickup_bastion_north',  x: 5040, y: 1392, zone: 'bastion' }),
-  Object.freeze({ id: 'a4_pickup_bastion_sw',     x: 4335, y: 1656, zone: 'bastion' }),
-  Object.freeze({ id: 'a4_pickup_bastion_east',   x: 5265, y: 2406, zone: 'bastion' })
+  Object.freeze({ id: 'a4_pickup_bastion_north',  x: 5040, y: 1402, zone: 'bastion' }),
+  Object.freeze({ id: 'a4_pickup_bastion_sw',     x: 4335, y: 1650, zone: 'bastion' }),
+  Object.freeze({ id: 'a4_pickup_bastion_east',   x: 5265, y: 2380, zone: 'bastion' })
 ]);
 
 export const ARENA_4_CONFIG = {
@@ -1135,11 +1135,11 @@ export const ARENA_4_CONFIG = {
     { x: 1820, y: 2498 - 72, facing: 1,  team: 'CYAN' },
     { x: 2080, y: 3139 - 72, facing: 1,  team: 'CYAN' },
     // ORANGE (prawy Bastion: ramie NW, czapa polnocna, flanka wschodnia, izba z konsola, grota Red CTF)
-    { x: 4440, y: 1626 - 72, facing: -1, team: 'ORANGE' },
-    { x: 4800, y: 1422 - 72, facing: -1, team: 'ORANGE' },
-    { x: 5180, y: 1450 - 72, facing: -1, team: 'ORANGE' },
-    { x: 5385, y: 1860 - 72, facing: -1, team: 'ORANGE' },
-    { x: 4575, y: 2266 - 72, facing: -1, team: 'ORANGE' },
-    { x: 5285, y: 2406 - 72, facing: -1, team: 'ORANGE' }
+    { x: 4380, y: 1624 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4800, y: 1452 - 72, facing: -1, team: 'ORANGE' },
+    { x: 5180, y: 1431 - 72, facing: -1, team: 'ORANGE' },
+    { x: 5385, y: 1865 - 72, facing: -1, team: 'ORANGE' },
+    { x: 4575, y: 2285 - 72, facing: -1, team: 'ORANGE' },
+    { x: 5285, y: 2394 - 72, facing: -1, team: 'ORANGE' }
   ]
 };

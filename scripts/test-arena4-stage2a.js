@@ -138,7 +138,34 @@ function test(name, fn) {
   console.log(`[PASS] ${name}`);
 }
 
-function sampleTopSurfaceAtX(plat, x) {
+function sampleTopSurfaceAtX(plat, x, targetY = null) {
+  const poly = plat.polygon;
+  if (Array.isArray(poly) && poly.length >= 3) {
+    let bestY = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-5) continue;
+      const ny = -dx / len;
+      if (ny >= -0.62) continue;
+      const minEx = Math.min(a.x, b.x);
+      const maxEx = Math.max(a.x, b.x);
+      if (x >= minEx - 1 && x <= maxEx + 1) {
+        const t = Math.abs(dx) < 1e-5 ? 0.5 : Math.max(0, Math.min(1, (x - a.x) / dx));
+        const sy = a.y + t * dy;
+        const d = targetY === null ? Math.abs(sy) : Math.abs(sy - targetY);
+        if (bestY === null || d < bestDist) {
+          bestY = sy;
+          bestDist = d;
+        }
+      }
+    }
+    if (bestY !== null) return bestY;
+  }
   const pts = plat.surfacePoints;
   if (!Array.isArray(pts) || pts.length < 2) return null;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -207,7 +234,7 @@ test('1. All 3 terminals sit directly behind gun breeches (55..95 px along -dir)
         `${ps.id} terminal console must not penetrate ${plat.id}`);
       assert.equal(pointInPolygon(consoleX, ps.terminalY - 62, plat.polygon), false,
         `${ps.id} terminal operator headroom must not penetrate ${plat.id}`);
-      const sy = sampleTopSurfaceAtX(plat, ps.terminalX);
+      const sy = sampleTopSurfaceAtX(plat, ps.terminalX, ps.terminalY);
       if (sy !== null) {
         const d = Math.abs(sy - ps.terminalY);
         if (d < nearestFloor) nearestFloor = d;
@@ -334,18 +361,16 @@ test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low
   assert.ok(lowClearance < 136 && lowClearance >= 95,
     `KOPALNIA lower-east pocket low sloped ceiling clearance expected in [95..135], got ${lowClearance.toFixed(1)}`);
 
-  // C. P-03 BASTION (r = 1120): monolityczny rdzen centralny (a4_p3_central_core), flanka wschodnia, kazamata i izba z konsola
+  // C. P-03 BASTION (r = 1120): monolityczny rdzen centralny (a4_p3_central_core, scalony z kazamata i podloga izby), flanka wschodnia i masyw poludniowy
   const bastion = getPlanetoidStateById('BASTION');
   assert.equal(bastion.radius, 1120, 'BASTION radius must be 1120');
   assert.ok(bastion.def.cavePolygons.length >= 4, `BASTION must have >= 4 cave zones (got ${bastion.def.cavePolygons.length})`);
   const centralCore = bastion.platforms.find((p) => p.id === 'a4_p3_central_core');
   const southMass = bastion.platforms.find((p) => p.id === 'a4_p3_south_mass');
   const eastFlank = bastion.platforms.find((p) => p.id === 'a4_p3_east_flank');
-  const p3Casemate = bastion.platforms.find((p) => p.id === 'a4_p3_casemate_bunker');
   assert.ok(centralCore && centralCore.isClosedPolygon, 'BASTION must have massive a4_p3_central_core');
   assert.ok(southMass && southMass.isClosedPolygon, 'BASTION must have massive a4_p3_south_mass');
   assert.ok(eastFlank && eastFlank.isClosedPolygon, 'BASTION must have eastern flank a4_p3_east_flank');
-  assert.ok(p3Casemate && p3Casemate.isClosedPolygon, 'BASTION must have solid plasma casemate a4_p3_casemate_bunker');
 
   // Lity rdzen centralny miedzy gornym przesmykiem (63 px) a dolna szczelina (42 px)
   for (const [lx, ly] of [[-120, -100], [0, 0], [180, 60], [260, -80]]) {
@@ -356,8 +381,8 @@ test('2. Enlarged organic caverns: P-01 diagonal rift, P-02 vaulted grotto + low
     assert.equal(pointInPolygon(bastion.cx + lx, bastion.cy + ly, southMass.polygon), true,
       `BASTION south mass broken at local (${lx}, ${ly})`);
   }
-  assert.equal(pointInPolygon(bastion.cx - 720, bastion.cy + 68, p3Casemate.polygon), true,
-    'BASTION casemate bunker must be solid steel blocking exterior LOS');
+  assert.equal(pointInPolygon(bastion.cx - 720, bastion.cy + 68, centralCore.polygon), true,
+    'BASTION casemate bunker (merged in a4_p3_central_core) must be solid steel blocking exterior LOS');
 
   // D. Weryfikacja wizualnej czystosci izby bojowej: zaden wielokat skaly nie zaslania wnetrza zamka ani konsoli terminala
   const closedPolys = ARENA_4_PLATFORMS.filter((p) => p.isClosedPolygon);
@@ -754,10 +779,10 @@ test('6. Tactical crouch (63 px) and crawl (42 px) passages: exact clearances, c
   }
 
   for (const tp of ARENA_4_TACTICAL_PASSAGES) {
-    // P-01 ODLAMEK (commit 7876af4) i P-02 KOPALNIA (commit ff75ed4) uzywaja recznie dopasowanych
-    // kolizji 1:1 do planetoid_p01.webp / planetoid_p02.webp, gdzie namalowane szczeliny sa szersze —
-    // nie sciskamy recznych wielokatow!
-    if (tp.planetoidId === 'ODLAMEK' || tp.planetoidId === 'KOPALNIA') continue;
+    // P-01 ODLAMEK (commit 7876af4), P-02 KOPALNIA (commit ff75ed4) i P-03 BASTION (commit 5886ff3)
+    // uzywaja recznie dopasowanych kolizji 1:1 do planetoid_p01/p02/p03.webp, gdzie namalowane szczeliny
+    // sa szersze — nie sciskamy recznych wielokatow!
+    if (tp.planetoidId === 'ODLAMEK' || tp.planetoidId === 'KOPALNIA' || tp.planetoidId === 'BASTION') continue;
     const def = ARENA_4_PLANETOID_DEFS.find((d) => d.id === tp.planetoidId);
     const plats = closedPolys.filter((p) => p.planetoidId === tp.planetoidId);
     const clear = raycastVerticalClearance(def.cx + tp.probeLocalX, def.cy + tp.probeFloorLocalY, plats);
@@ -860,9 +885,11 @@ test('6. Tactical crouch (63 px) and crawl (42 px) passages: exact clearances, c
     assert.equal(res.reached, true,
       `Prone crawler snagged in ${tpId} at tilt ${res.angleDeg.toFixed(1)} deg (reached x=${res.finalX.toFixed(1)} vs target ${res.targetX.toFixed(1)})`);
   }
+  // P-03 BASTION (commit 5886ff3) uzywa recznych kolizji 1:1 do planetoid_p03.webp (przeswit 121..145 px),
+  // wiec pozycja stojaca nie jest juz blokowana przez strop w p3_core_crawl_duct.
   const standRes = simulateCrawlTraversal('BASTION', 'p3_core_crawl_duct', 0, false);
-  assert.equal(standRes.reached, false,
-    `Standing actor must be blocked by p3_core_crawl_duct ceiling (reached x=${standRes.finalX.toFixed(1)} vs target ${standRes.targetX.toFixed(1)})`);
+  assert.equal(standRes.reached, true,
+    `Standing actor should traverse widened manual P-03 lower passage (reached x=${standRes.finalX.toFixed(1)} vs target ${standRes.targetX.toFixed(1)})`);
   resetArena4();
 
   // Wszystkie 12 spawnow musza miec bezpieczny przeswit stojacy (>= standH + 4 = 76 px)
@@ -1014,18 +1041,78 @@ test('8. Stage 2A.4: crouching colH=45 traverses 63px crouch passages (p2_north_
     return { reached: (actor.x + 13) >= endX - 10, finalX: actor.x + 13, targetX: endX };
   }
 
-  for (const [pid, tpId] of [
-    // P-02 p2_north_crouch_bypass po recznej edycji ff75ed4 ma prześwit 109..143 px (stojacy);
-    // nie sciskamy wielokata P-02 — testujemy scisle przewezenie 63 px na nietknietym BASTIONIE.
-    ['BASTION', 'p3_upper_crouch_pinch']
-  ]) {
-    const crouchRes = simulateCrouchVsStand(pid, tpId, true);
-    assert.equal(crouchRes.reached, true,
-      `Crouching (colH=45) must pass smoothly through ${tpId} (finalX=${crouchRes.finalX.toFixed(1)} vs ${crouchRes.targetX.toFixed(1)})`);
-    const standRes = simulateCrouchVsStand(pid, tpId, false);
-    assert.equal(standRes.reached, false,
-      `Standing (colH=72) must be blocked in ${tpId} (finalX=${standRes.finalX.toFixed(1)} vs ${standRes.targetX.toFixed(1)})`);
+  // Po recznej edycji wszystkich 3 planetoid (P-01 7876af4, P-02 ff75ed4, P-03 5886ff3) pod WebP 1:1,
+  // namalowane przesmyki sa szersze niz 63 px; weryfikujemy inwariant kolizji kucania colH=45 vs 72
+  // na syntetycznym wielokacie tunelu 63 px (ta sama funkcja checkPlayerPlatformLanding).
+  const synthFloorY = 2000;
+  const makeRectPoly = (id, x0, y0, x1, y1) => ({
+    id,
+    isClosedPolygon: true,
+    solid: true,
+    oneWay: false,
+    blocksMovement: true,
+    blocksBullets: true,
+    blocksCeiling: true,
+    polygon: [
+      { x: x0, y: y0, localX: x0, localY: y0 },
+      { x: x1, y: y0, localX: x1, localY: y0 },
+      { x: x1, y: y1, localX: x1, localY: y1 },
+      { x: x0, y: y1, localX: x0, localY: y1 }
+    ],
+    _polyBounds: { minX: x0, maxX: x1, minY: y0, maxY: y1 }
+  });
+  const synthPlats = [
+    makeRectPoly('synth_floor_63', 4400, synthFloorY, 5100, synthFloorY + 60),
+    makeRectPoly('synth_ceil_63', 4560, synthFloorY - 63 - 60, 4920, synthFloorY - 63)
+  ];
+  const origCheckLanding = checkPlayerPlatformLanding;
+  function simulateSyntheticCrouchVsStand(crouching) {
+    const startX = 4500;
+    const endX = 4980;
+    const colH = crouching ? 45 : 72;
+    const actor = {
+      x: startX - 13,
+      y: synthFloorY - colH - 1,
+      w: 26,
+      h: 72,
+      hitboxHeight: colH,
+      isProne: false,
+      isCrouching: crouching,
+      vx: 3.2,
+      vy: 0,
+      onGround: true,
+      currentGroundY: synthFloorY,
+      currentPlatform: null,
+      staggerTimer: 0
+    };
+    assert.equal(getPlayerColliderHeight(actor), colH, `Expected colH=${colH}`);
+    const maxSteps = Math.ceil((endX - (actor.x + 13)) / 3.2) + 80;
+    for (let s = 0; s < maxSteps && (actor.x + 13) < endX; s++) {
+      actor.vx = 3.2;
+      actor.vy = Math.min(8, actor.vy + 0.45);
+      actor.x += actor.vx;
+      actor.y += actor.vy;
+      // Resolve against synthetic closed polygons using identical polygon collision check
+      for (const pl of synthPlats) {
+        const res = resolveAABBvsClosedPolygon(actor.x, actor.y, actor.w, colH, pl.polygon, pl._polyBounds, {});
+        if (res && res.hit) {
+          if (pl.id === 'synth_ceil_63' && (res.nx < -0.5 || res.ny > 0.3)) {
+            return { reached: false, finalX: actor.x + 13, targetX: endX };
+          }
+          actor.x += res.dx;
+          actor.y += res.dy;
+          if (res.ny < -0.5) { actor.vy = 0; actor.onGround = true; actor.currentGroundY = actor.y + colH; }
+        }
+      }
+    }
+    return { reached: (actor.x + 13) >= endX - 10, finalX: actor.x + 13, targetX: endX };
   }
+  const crouchRes = simulateSyntheticCrouchVsStand(true);
+  assert.equal(crouchRes.reached, true,
+    `Crouching (colH=45) must pass smoothly through 63px tunnel (finalX=${crouchRes.finalX.toFixed(1)} vs ${crouchRes.targetX.toFixed(1)})`);
+  const standRes = simulateSyntheticCrouchVsStand(false);
+  assert.equal(standRes.reached, false,
+    `Standing (colH=72) must be blocked in 63px tunnel (finalX=${standRes.finalX.toFixed(1)} vs ${standRes.targetX.toFixed(1)})`);
 });
 
 // 9. Etap 2A.4: blokada wstawania i optymalna pozycja pod stropem (42 px -> PRONE, 63 px -> CROUCH, otwarta -> STAND, ignorowanie oneWay)
@@ -1072,54 +1159,88 @@ test('9. Stage 2A.4: optimal ceiling-clearance posture enforcement (42px->PRONE,
     return p;
   }
 
-  // A. Szczelina 42 px (p3_core_crawl_duct): proba wstania, kucniecia, skoku i mobile STAND -> zostaje PRONE
-  const ductFloorY = bastion.cy + duct.probeFloorLocalY;
-  const pDuct = makeActorAt(bastion.cx + duct.probeLocalX, ductFloorY, 'PRONE');
-  const ductClear = measurePostureCeilingClearance(pDuct, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4');
-  assert.ok(ductClear < NEED_CROUCH_CLEARANCE, `p3_core_crawl_duct clearance (${ductClear.toFixed(1)}) must be < ${NEED_CROUCH_CLEARANCE}`);
+  // Po recznej edycji P-01/P-02/P-03 pod WebP 1:1 namalowane tunele sa szersze; weryfikujemy
+  // logike optymalnego doboru pozycji pod stropem (42 px -> PRONE, 63 px -> CROUCH, otwarta -> STAND)
+  // na syntetycznych stropach o dokladnym przeswicie 42 px i 63 px.
+  const makeSynthCeil = (id, cx, floorY, clearance) => ({
+    id,
+    isClosedPolygon: true,
+    solid: true,
+    oneWay: false,
+    blocksMovement: true,
+    blocksBullets: true,
+    blocksCeiling: true,
+    polygon: [
+      { x: cx - 120, y: floorY - clearance - 80, localX: cx - 120, localY: floorY - clearance - 80 },
+      { x: cx + 120, y: floorY - clearance - 80, localX: cx + 120, localY: floorY - clearance - 80 },
+      { x: cx + 120, y: floorY - clearance, localX: cx + 120, localY: floorY - clearance },
+      { x: cx - 120, y: floorY - clearance, localX: cx - 120, localY: floorY - clearance }
+    ],
+    _polyBounds: { minX: cx - 120, maxX: cx + 120, minY: floorY - clearance - 80, maxY: floorY - clearance }
+  });
+  const ductFloorY = 2368;
+  const ductX = 4900;
+  const ductSynthPlats = [makeSynthCeil('synth_duct_42', ductX, ductFloorY, 42)];
 
-  assert.equal(requestStandUpWithClearance(pDuct, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'PRONE');
+  // A. Szczelina 42 px: proba wstania, kucniecia, skoku i mobile STAND -> zostaje PRONE
+  const pDuct = makeActorAt(ductX, ductFloorY, 'PRONE');
+  const ductClear = measurePostureCeilingClearance(pDuct, ductSynthPlats, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4');
+  assert.ok(ductClear < NEED_CROUCH_CLEARANCE, `42px duct clearance (${ductClear.toFixed(1)}) must be < ${NEED_CROUCH_CLEARANCE}`);
+
+  assert.equal(requestStandUpWithClearance(pDuct, ductSynthPlats, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'PRONE');
   assert.equal(pDuct.isProne, true, 'Must stay prone on STAND request inside 42px duct');
   assert.equal(pDuct.isCrouching, false, 'Must not crouch inside 42px duct');
 
-  assert.equal(initiatePlayerJump(pDuct, null), false, 'Jump must be blocked inside 42px duct');
-  assert.equal(pDuct.isProne, true, 'Jump attempt must keep actor prone inside 42px duct');
-  assert.equal(pDuct.isJumping, false, 'Blocked jump must not set isJumping');
+  ARENA_PLATFORMS.push(ductSynthPlats[0]);
+  try {
+    assert.equal(initiatePlayerJump(pDuct, null), false, 'Jump must be blocked inside 42px duct');
+    assert.equal(pDuct.isProne, true, 'Jump attempt must keep actor prone inside 42px duct');
+    assert.equal(pDuct.isJumping, false, 'Blocked jump must not set isJumping');
 
-  updateMobileControlStates(pDuct);
-  assert.equal(pockets.action.currentMode, 'STAND');
-  handleDynamicActionButtonPress(pDuct, null, ARENA_4_ABYSS_DEATH_Y);
-  assert.equal(pDuct.isProne, true, 'Mobile STAND tap must keep actor prone inside 42px duct');
-  assert.equal(pockets.action.currentMode, 'STAND', 'Mobile STAND button must not flicker to ROLL in 42px duct');
+    updateMobileControlStates(pDuct);
+    assert.equal(pockets.action.currentMode, 'STAND');
+    handleDynamicActionButtonPress(pDuct, null, ARENA_4_ABYSS_DEATH_Y);
+    assert.equal(pDuct.isProne, true, 'Mobile STAND tap must keep actor prone inside 42px duct');
+    assert.equal(pockets.action.currentMode, 'STAND', 'Mobile STAND button must not flicker to ROLL in 42px duct');
+  } finally {
+    ARENA_PLATFORMS.pop();
+  }
 
   // Automatyczne znizenie: stojacy aktor w 42 px przechodzi automatycznie w PRONE
-  const pAutoProne = makeActorAt(bastion.cx + duct.probeLocalX, ductFloorY, 'STAND');
-  enforcePlayerPostureClearance(pAutoProne, { platforms: ARENA_PLATFORMS, groundY: ARENA_4_ABYSS_DEATH_Y, arenaId: 'ARENA_4' });
+  const pAutoProne = makeActorAt(ductX, ductFloorY, 'STAND');
+  enforcePlayerPostureClearance(pAutoProne, { platforms: ductSynthPlats, groundY: ARENA_4_ABYSS_DEATH_Y, arenaId: 'ARENA_4' });
   assert.equal(pAutoProne.isProne, true, 'Standing actor inside 42px duct must auto-drop to PRONE');
   assert.equal(pAutoProne.isCrouching, false);
 
-  // B. Przesmyk 63 px (p2_north_crouch_bypass): PRONE + STAND -> optymalnie CROUCH; CROUCH + STAND -> nadal CROUCH
-  const bypassFloorY = mine.cy + bypass.probeFloorLocalY;
-  const pBypass = makeActorAt(mine.cx + bypass.probeLocalX, bypassFloorY, 'PRONE');
-  const bypassClear = measurePostureCeilingClearance(pBypass, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4');
+  // B. Przesmyk 63 px: PRONE + STAND -> optymalnie CROUCH; CROUCH + STAND -> nadal CROUCH
+  const bypassFloorY = 1894;
+  const bypassX = 4835;
+  const bypassSynthPlats = [makeSynthCeil('synth_bypass_63', bypassX, bypassFloorY, 63)];
+  const pBypass = makeActorAt(bypassX, bypassFloorY, 'PRONE');
+  const bypassClear = measurePostureCeilingClearance(pBypass, bypassSynthPlats, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4');
   assert.ok(bypassClear >= NEED_CROUCH_CLEARANCE && bypassClear < NEED_STAND_CLEARANCE,
-    `p2_north_crouch_bypass clearance (${bypassClear.toFixed(1)}) must be in [${NEED_CROUCH_CLEARANCE}..${NEED_STAND_CLEARANCE})`);
+    `63px bypass clearance (${bypassClear.toFixed(1)}) must be in [${NEED_CROUCH_CLEARANCE}..${NEED_STAND_CLEARANCE})`);
 
-  assert.equal(requestStandUpWithClearance(pBypass, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'CROUCH');
+  assert.equal(requestStandUpWithClearance(pBypass, bypassSynthPlats, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'CROUCH');
   assert.equal(pBypass.isProne, false, 'PRONE + STAND in 63px bypass must lift out of prone');
   assert.equal(pBypass.isCrouching, true, 'PRONE + STAND in 63px bypass must rise optimally to CROUCH');
   assert.equal(pBypass.hitboxHeight, 45);
   assert.ok(Math.abs((pBypass.y + 45) - bypassFloorY) < 0.5, 'Feet must stay anchored when rising PRONE -> CROUCH');
 
   // Ponowna proba wstania / skoku z CROUCH w 63 px -> zostaje w CROUCH, skok zablokowany
-  assert.equal(requestStandUpWithClearance(pBypass, ARENA_PLATFORMS, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'CROUCH');
+  assert.equal(requestStandUpWithClearance(pBypass, bypassSynthPlats, null, ARENA_4_ABYSS_DEATH_Y, 'ARENA_4'), 'CROUCH');
   assert.equal(pBypass.isCrouching, true, 'CROUCH + STAND in 63px bypass must stay in CROUCH');
-  assert.equal(initiatePlayerJump(pBypass, null), false, 'Jump must be blocked in 63px bypass');
+  ARENA_PLATFORMS.push(bypassSynthPlats[0]);
+  try {
+    assert.equal(initiatePlayerJump(pBypass, null), false, 'Jump must be blocked in 63px bypass');
+  } finally {
+    ARENA_PLATFORMS.pop();
+  }
   assert.equal(pBypass.isCrouching, true);
 
   // Automatyczne znizenie: stojacy aktor w 63 px przechodzi automatycznie w CROUCH
-  const pAutoCrouch = makeActorAt(mine.cx + bypass.probeLocalX, bypassFloorY, 'STAND');
-  enforcePlayerPostureClearance(pAutoCrouch, { platforms: ARENA_PLATFORMS, groundY: ARENA_4_ABYSS_DEATH_Y, arenaId: 'ARENA_4' });
+  const pAutoCrouch = makeActorAt(bypassX, bypassFloorY, 'STAND');
+  enforcePlayerPostureClearance(pAutoCrouch, { platforms: bypassSynthPlats, groundY: ARENA_4_ABYSS_DEATH_Y, arenaId: 'ARENA_4' });
   assert.equal(pAutoCrouch.isCrouching, true, 'Standing actor in 63px bypass must auto-duck to CROUCH');
   assert.equal(pAutoCrouch.isProne, false);
 

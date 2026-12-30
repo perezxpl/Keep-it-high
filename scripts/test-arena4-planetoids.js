@@ -188,7 +188,34 @@ function getPolygonSignedArea2(poly) {
   return area2;
 }
 
-function sampleTopSurfaceAtX(plat, x) {
+function sampleTopSurfaceAtX(plat, x, targetY = null) {
+  const poly = plat.polygon;
+  if (Array.isArray(poly) && poly.length >= 3) {
+    let bestY = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-5) continue;
+      const ny = -dx / len;
+      if (ny >= -0.62) continue;
+      const minEx = Math.min(a.x, b.x);
+      const maxEx = Math.max(a.x, b.x);
+      if (x >= minEx - 1 && x <= maxEx + 1) {
+        const t = Math.abs(dx) < 1e-5 ? 0.5 : Math.max(0, Math.min(1, (x - a.x) / dx));
+        const sy = a.y + t * dy;
+        const d = targetY === null ? Math.abs(sy) : Math.abs(sy - targetY);
+        if (bestY === null || d < bestDist) {
+          bestY = sy;
+          bestDist = d;
+        }
+      }
+    }
+    if (bestY !== null) return bestY;
+  }
   const pts = plat.surfacePoints;
   if (!Array.isArray(pts) || pts.length < 2) return null;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -347,7 +374,7 @@ test('2. Spawns (6 CYAN + 6 ORANGE), CTF bases, 8 barrels, 8 pickups are collisi
     let nearestDist = Infinity;
     for (const p of ARENA_4_PLATFORMS) {
       if (p.isWall) continue;
-      const sy = sampleTopSurfaceAtX(p, cx);
+      const sy = sampleTopSurfaceAtX(p, cx, feetY);
       if (sy !== null) {
         const d = Math.abs(sy - feetY);
         if (d < nearestDist) nearestDist = d;
