@@ -4,8 +4,8 @@
 // - 0 shadowBlur > 0, 0 gradientow w draw(), 0 ctx.filter, 0 alokacji w draw()
 // - Gwiazdy na stalej domenie niezaleznej od camera.zoom i screenShake (par <= 0.02)
 // - Miekki ogon pylu zbiezny ku (vpX ~ 0.88W, vpY ~ 0.14H) wypiekany raz do offscreen 512x288
-// - Prawdziwa rzeka 2.5D (108 skal w 3 pasmach) ze wspolrzedna glebi t in [0, 1]
-// - Pyl kosmiczny calkowicie odpiety od kamery (parallax = 0, 152..258 px/s)
+// - Prawdziwa rzeka 2.5D (120 skal w 4 pasmach) ze wspolrzedna glebi t in [0, 1]
+// - Subtelny pyl kosmiczny zintegrowany z ta sama perspektywa 3D rzeki skal (batchowany)
 // - Stozkowe ogony 3 planetoid (132 sloty, zasieg ~260..420 px)
 // Czysty modul-lisc/galaz DAG. ZERO EMOJIS.
 // =========================================================================
@@ -425,15 +425,8 @@ export function computeVanishingPoint(screenW, screenH, camX, camY, outPt = _vpS
   return outPt;
 }
 
-/**
- * Rzutuje skale 2.5D o indeksie `idx` (glebia t in [0, 1]) na ekran.
- * Paralaks zakotwiczony w srodku mapy 7600x4400 i skalowany przez camera.zoom
- * (camX/camY powinny byc srodkiem kamery w swiecie).
- */
-export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, out = _rockStateScratch, zoom = 1) {
-  const t = _rockT[idx];
+function projectBeltPoint3D(t, lane, tSpeed, screenW, screenH, camX, camY, safeZoom, out, withTangent) {
   const u = (1 - t) / (1 + BELT_PERSP_K * t);
-  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
 
   const camRelX = camX - ARENA_4_WORLD_W * 0.5;
   const camRelY = camY - ARENA_4_WORLD_H * 0.5;
@@ -447,14 +440,15 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
   const nearX = screenW * BELT_NEAR_NORM_X;
   const nearY = screenH * BELT_NEAR_NORM_Y;
   const nearHalfW = Math.max(screenW, screenH) * BELT_NEAR_HALF_W_RATIO;
-  const lane = _rockLane[idx];
 
   const origX = nearX + BELT_PERP_X * (lane * nearHalfW);
   const origY = nearY + BELT_PERP_Y * (lane * nearHalfW);
 
-  const curve = Math.sin(u * Math.PI) * (screenH * BELT_CURVE_AMP_RATIO);
-  // Stopniowany paralaks zakotwiczony w srodku mapy 7600x4400 (0.030 w ogonie -> 0.36 na bliskich skalach)
-  const extraPar = (BELT_ROCK_MAX_PARALLAX - BELT_VP_PARALLAX) * Math.pow(u, BELT_PARALLAX_EXP);
+  const curveAmp = screenH * BELT_CURVE_AMP_RATIO;
+  const uPi = u * Math.PI;
+  const curve = Math.sin(uPi) * curveAmp;
+  const parSpan = BELT_ROCK_MAX_PARALLAX - BELT_VP_PARALLAX;
+  const extraPar = parSpan * Math.pow(u, BELT_PARALLAX_EXP);
   const extraShiftX = -camRelX * extraPar * safeZoom;
   const extraShiftY = -camRelY * extraPar * safeZoom;
 
@@ -463,15 +457,8 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
   const sx = vpX + (origX - vpX) * u + BELT_PERP_X * curve + extraShiftX;
   const sy = vpY + (origY - vpY) * u + BELT_PERP_Y * curve + extraShiftY;
 
-  const scaleFactor = 0.055 + 0.945 * Math.pow(u, 0.92);
-  const radius = Math.max(1.4, _rockNearR[idx] * scaleFactor);
-
   const denom = 1 + BELT_PERSP_K * t;
   const dudt = (1 + BELT_PERSP_K) / (denom * denom);
-  const rayDx = origX - vpX;
-  const rayDy = origY - vpY;
-  const rayLen = Math.sqrt(rayDx * rayDx + rayDy * rayDy);
-  const screenSpeed = _rockTSpeed[idx] * dudt * rayLen;
 
   out.x = sx;
   out.y = sy;
@@ -480,70 +467,146 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
   out.perpDist = Math.abs(lane) * nearHalfW * u;
   out.t = t;
   out.u = u;
-  out.radius = radius;
-  out.screenSpeed = screenSpeed;
   out.parallax = BELT_VP_PARALLAX + extraPar;
+
+  if (withTangent) {
+    // Lokalny wektor styczny wzdluz ruchu w glab rzeki (rosnace t -> malejace u)
+    const dCurveDu = Math.cos(uPi) * Math.PI * curveAmp;
+    const dExtraParDu = u > 1e-4 ? (parSpan * BELT_PARALLAX_EXP * Math.pow(u, BELT_PARALLAX_EXP - 1)) : 0;
+    const tx = -((origX - vpX) + BELT_PERP_X * dCurveDu - camRelX * dExtraParDu * safeZoom);
+    const ty = -((origY - vpY) + BELT_PERP_Y * dCurveDu - camRelY * dExtraParDu * safeZoom);
+    const tLen = Math.sqrt(tx * tx + ty * ty) || 1;
+    out.dirX = tx / tLen;
+    out.dirY = ty / tLen;
+    out.screenSpeed = tSpeed * dudt * tLen;
+  } else {
+    const rayDx = origX - vpX;
+    const rayDy = origY - vpY;
+    out.screenSpeed = tSpeed * dudt * Math.sqrt(rayDx * rayDx + rayDy * rayDy);
+  }
+  return out;
+}
+
+/**
+ * Rzutuje skale 2.5D o indeksie `idx` (glebia t in [0, 1]) na ekran.
+ * Paralaks zakotwiczony w srodku mapy 7600x4400 i skalowany przez camera.zoom
+ * (camX/camY powinny byc srodkiem kamery w swiecie).
+ */
+export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, out = _rockStateScratch, zoom = 1) {
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
+  projectBeltPoint3D(_rockT[idx], _rockLane[idx], _rockTSpeed[idx], screenW, screenH, camX, camY, safeZoom, out, false);
+  const scaleFactor = 0.055 + 0.945 * Math.pow(out.u, 0.92);
+  out.radius = Math.max(1.4, _rockNearR[idx] * scaleFactor);
   return out;
 }
 
 // =========================================================================
-// WARSTWA 4: PYL KOSMICZNY NIEZALEZNY OD KAMERY (parallax = 0, 152..258 px/s)
-// Stala domena zawijania niezalezna od camera.zoom, camera.x/y i screenShake.
-// Zawsze plynie jednostajnie w kierunku (+0.96, -0.28).
+// WARSTWA 4: SUBTELNY PYL KOSMICZNY W PERSPEKTYWIE 3D RZEKI SKAL
+// Ta sama krzywa, punkt zbiegu, paralaks i glebia t in [0, 1) co rzeka skal.
+// Zamiast plaskich jasnych poziomych kresek: przygaszone drobiny i krotkie
+// mikro-smuzki (<= 6 px z bliska, punkt 1..1.5 px w glebi) wyrownane do
+// lokalnego wektora stycznego toru rzeki. 100% prealokowane i batchowane.
 // =========================================================================
-export const SPACE_DUST_COUNT = 56;
-export const SPACE_DUST_PARALLAX = 0;
-const SPACE_DUST_BG_SPLIT = 42; // 0..41 za planetoidami, 42..55 ultra-subtelne z przodu
-const DUST_DOMAIN_W = 1600;
-const DUST_DOMAIN_H = 900;
-const DUST_SCREEN_PAD = 32;
-const _dustX = new Float32Array(SPACE_DUST_COUNT);
-const _dustY = new Float32Array(SPACE_DUST_COUNT);
-const _dustSpeed = new Float32Array(SPACE_DUST_COUNT);
-const _dustLen = new Float32Array(SPACE_DUST_COUNT);
-const _dustAlpha = new Float32Array(SPACE_DUST_COUNT);
-const _dustWidth = new Float32Array(SPACE_DUST_COUNT);
-const _dustTint = new Uint8Array(SPACE_DUST_COUNT);
-const _dustColors = ['#cbd5e1', '#7dd3fc', '#d6b892'];
+export const SPACE_DUST_COUNT = 136;
+export const SPACE_DUST_PARALLAX = BELT_VP_PARALLAX; // 0.030 w ogonie -> 0.36 z bliska
+const SPACE_DUST_BG_SPLIT = 112; // 0..111 w glebi rzeki, 112..135 ultra-subtelne z przodu
+export const MAX_DUST_STREAK_PX = 6.0;
+const _dustT = new Float32Array(SPACE_DUST_COUNT);
+const _dustLane = new Float32Array(SPACE_DUST_COUNT);
+const _dustTSpeed = new Float32Array(SPACE_DUST_COUNT);
+const _dustSize = new Float32Array(SPACE_DUST_COUNT);
+const _dustStreakBase = new Float32Array(SPACE_DUST_COUNT);
+const _dustTint = new Uint8Array(SPACE_DUST_COUNT); // 0=chlodny szaroblekit, 1=glebia mgly, 2=pyl skalny
+// Przygaszone odcienie bazaltowo-pylowe zamiast jaskrawej bieli i neonu
+const _dustColors = ['#8ea1b8', '#7388a3', '#a19382'];
+
+// Prealokowane bufory projekcji na jedna klatke (0 alokacji, 1 projekcja na czastke)
+const _dustSX = new Float32Array(SPACE_DUST_COUNT);
+const _dustSY = new Float32Array(SPACE_DUST_COUNT);
+const _dustDX = new Float32Array(SPACE_DUST_COUNT);
+const _dustDY = new Float32Array(SPACE_DUST_COUNT);
+const _dustLenOut = new Float32Array(SPACE_DUST_COUNT);
+const _dustSizeOut = new Float32Array(SPACE_DUST_COUNT);
+const _dustBucket = new Int8Array(SPACE_DUST_COUNT); // -1=poza kadrem, 0=wejscie/wyjscie, 1=daleki, 2=sredni, 3=bliski
+
+const _dustScratch = {
+  x: 0,
+  y: 0,
+  spineX: 0,
+  spineY: 0,
+  perpDist: 0,
+  t: 0,
+  u: 0,
+  scale: 1,
+  dirX: 0,
+  dirY: 0,
+  screenSpeed: 0,
+  parallax: BELT_VP_PARALLAX
+};
 
 let _minDustSpeed = Infinity;
 let _maxDustSpeed = 0;
 function seedSpaceDust() {
-  _minDustSpeed = Infinity;
-  _maxDustSpeed = 0;
   let seed = 420911;
   const rand = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+  const bgCount = SPACE_DUST_BG_SPLIT;
+  const fgCount = SPACE_DUST_COUNT - SPACE_DUST_BG_SPLIT;
   for (let i = 0; i < SPACE_DUST_COUNT; i++) {
     const isFg = i >= SPACE_DUST_BG_SPLIT;
-    _dustX[i] = rand() * DUST_DOMAIN_W;
-    _dustY[i] = rand() * DUST_DOMAIN_H;
-    const spd = isFg ? (202 + rand() * 56) : (152 + rand() * 74); // 152..258 px/s
-    _dustSpeed[i] = spd;
-    if (spd < _minDustSpeed) _minDustSpeed = spd;
-    if (spd > _maxDustSpeed) _maxDustSpeed = spd;
-    // Proporcjonalna dlugosc smugi do predkosci (~13..22 px)
-    _dustLen[i] = spd * (isFg ? 0.088 : 0.082);
-    _dustAlpha[i] = isFg ? (0.09 + rand() * 0.05) : (0.10 + rand() * 0.08); // 0.09..0.18
-    _dustWidth[i] = isFg ? 1.20 : (1.05 + rand() * 0.45);
-    const t = rand();
-    _dustTint[i] = t < 0.65 ? 0 : (t < 0.85 ? 1 : 2);
+    if (isFg) {
+      const localIdx = i - SPACE_DUST_BG_SPLIT;
+      // Pyl pierwszoplanowy skupiony na blizszym i srednim odcinku rzeki
+      _dustT[i] = 0.04 + ((localIdx + rand() * 0.85) / fgCount) * 0.76;
+      _dustLane[i] = (rand() - rand()) * 0.88;
+      _dustTSpeed[i] = 0.030 + rand() * 0.020;
+      _dustSize[i] = 1.15 + rand() * 0.65;
+      _dustStreakBase[i] = 3.2 + rand() * 2.2;
+    } else {
+      // Stratyfikacja wzdluz calego koryta rzeki (brak pustych pasow i skokow)
+      _dustT[i] = ((i + rand() * 0.85) / bgCount) % 1;
+      _dustLane[i] = (rand() - rand()) * 0.96;
+      _dustTSpeed[i] = 0.026 + rand() * 0.028;
+      _dustSize[i] = 1.0 + rand() * 1.15;
+      _dustStreakBase[i] = 2.8 + rand() * 3.0;
+    }
+    const r = rand();
+    _dustTint[i] = r < 0.46 ? 0 : (r < 0.78 ? 1 : 2);
+  }
+
+  // Referencyjny zakres predkosci ekranowej (1280x720, srodek mapy, t in [0.05..0.90])
+  _minDustSpeed = Infinity;
+  _maxDustSpeed = 0;
+  const cx = ARENA_4_WORLD_W * 0.5;
+  const cy = ARENA_4_WORLD_H * 0.5;
+  for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+    projectBeltPoint3D(0.05, _dustLane[i], _dustTSpeed[i], 1280, 720, cx, cy, 1, _dustScratch, true);
+    if (_dustScratch.screenSpeed > _maxDustSpeed) _maxDustSpeed = _dustScratch.screenSpeed;
+    projectBeltPoint3D(0.90, _dustLane[i], _dustTSpeed[i], 1280, 720, cx, cy, 1, _dustScratch, true);
+    if (_dustScratch.screenSpeed < _minDustSpeed) _minDustSpeed = _dustScratch.screenSpeed;
   }
 }
 
 seedSpaceDust();
 
-const _dustScratch = { x: 0, y: 0 };
-
 /**
- * Zwraca pozycje ekranowa czastki pylu kosmicznego.
- * Calkowicie niezalezna od camera.x, camera.y, camera.zoom oraz screenShake (parallax = 0).
+ * Rzutuje drobine pylu kosmicznego na te sama perspektywe 3D, krzywa i paralaks
+ * co rzeka skal pasa asteroidow.
  */
-export function computeSpaceDustScreenPos(idx, screenW, screenH, outPos = _dustScratch) {
-  outPos.x = (_dustX[idx] / DUST_DOMAIN_W) * (screenW + DUST_SCREEN_PAD * 2) - DUST_SCREEN_PAD;
-  outPos.y = (_dustY[idx] / DUST_DOMAIN_H) * (screenH + DUST_SCREEN_PAD * 2) - DUST_SCREEN_PAD;
+export function computeSpaceDustScreenPos(
+  idx,
+  screenW,
+  screenH,
+  outPos = _dustScratch,
+  camX = ARENA_4_WORLD_W * 0.5,
+  camY = ARENA_4_WORLD_H * 0.5,
+  zoom = 1
+) {
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
+  projectBeltPoint3D(_dustT[idx], _dustLane[idx], _dustTSpeed[idx], screenW, screenH, camX, camY, safeZoom, outPos, true);
+  outPos.scale = 0.055 + 0.945 * Math.pow(outPos.u, 0.92);
   return outPos;
 }
 
@@ -727,17 +790,11 @@ export function stepBeltBackground(nowTime) {
     _rockAngle[i] += _rockSpin[i] * dt;
   }
 
-  // 2. Pyl kosmiczny w stalej domenie niezaleznej od zoomu i kamery (+0.96, -0.28)
+  // 2. Pyl kosmiczny plynacy w glab kadru wzdluz tej samej osi t co rzeka skal 2.5D
   for (let i = 0; i < SPACE_DUST_COUNT; i++) {
-    const spd = _dustSpeed[i];
-    let x = _dustX[i] + BELT_STREAM_DX * spd * dt;
-    let y = _dustY[i] + BELT_STREAM_DY * spd * dt;
-    if (x >= DUST_DOMAIN_W) x -= DUST_DOMAIN_W;
-    else if (x < 0) x += DUST_DOMAIN_W;
-    if (y >= DUST_DOMAIN_H) y -= DUST_DOMAIN_H;
-    else if (y < 0) y += DUST_DOMAIN_H;
-    _dustX[i] = x;
-    _dustY[i] = y;
+    let t = _dustT[i] + _dustTSpeed[i] * dt;
+    if (t >= 1) t -= 1;
+    _dustT[i] = t;
   }
 
   // 3. Stozkowe ogony 3 planetoid
@@ -1065,41 +1122,132 @@ export function drawDepthBeltRiver(ctx, screenW, screenH, camX, camY, zoom = 1) 
   ctx.globalAlpha = 1;
 }
 
-export function drawSpaceDustRange(ctx, startIdx, endIdx, screenW, screenH) {
+const _dustBgBucketAlphas = [0.07, 0.13, 0.19, 0.25];
+const _dustFgBucketAlphas = [0.045, 0.08, 0.11, 0.14];
+
+export function drawSpaceDustRange(
+  ctx,
+  startIdx,
+  endIdx,
+  screenW,
+  screenH,
+  camX = ARENA_4_WORLD_W * 0.5,
+  camY = ARENA_4_WORLD_H * 0.5,
+  zoom = 1
+) {
   const isFg = startIdx >= SPACE_DUST_BG_SPLIT;
-  const batchAlpha = isFg ? 0.115 : 0.14;
-  const batchWidth = isFg ? 1.20 : 1.25;
-  ctx.globalAlpha = batchAlpha;
-  ctx.lineWidth = batchWidth;
-  for (let tint = 0; tint < 3; tint++) {
-    ctx.strokeStyle = _dustColors[tint];
-    ctx.beginPath();
-    let anyInTint = false;
-    for (let i = startIdx; i < endIdx; i++) {
-      if (_dustTint[i] !== tint) continue;
-      computeSpaceDustScreenPos(i, screenW, screenH, _dustScratch);
-      const sx = _dustScratch.x;
-      const sy = _dustScratch.y;
-      const len = _dustLen[i];
-      if (sx < -len - 8 || sx > screenW + len + 8 || sy < -len - 8 || sy > screenH + len + 8) {
-        continue;
-      }
-      ctx.moveTo(sx, sy);
-      // Smuga ciagnie sie za jednolitym ruchem (+0.96, -0.28)
-      ctx.lineTo(sx - BELT_STREAM_DX * len, sy - BELT_STREAM_DY * len);
-      anyInTint = true;
+  const alphas = isFg ? _dustFgBucketAlphas : _dustBgBucketAlphas;
+  const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
+  const canBatchRect = typeof ctx.beginPath === 'function' && typeof ctx.rect === 'function' && typeof ctx.fill === 'function';
+  const prevLineCap = ctx.lineCap;
+
+  // 1. Pojedyncza projekcja 3D na czastke do prealokowanych tablic (0 alokacji)
+  for (let i = startIdx; i < endIdx; i++) {
+    const t = _dustT[i];
+    if (t <= 0.008 || t >= 0.985) {
+      _dustBucket[i] = -1;
+      continue;
     }
-    if (anyInTint) ctx.stroke();
+    computeSpaceDustScreenPos(i, screenW, screenH, _dustScratch, camX, camY, safeZoom);
+    const sx = _dustScratch.x;
+    const sy = _dustScratch.y;
+    if (sx < -10 || sx > screenW + 10 || sy < -10 || sy > screenH + 10) {
+      _dustBucket[i] = -1;
+      continue;
+    }
+
+    const scale = _dustScratch.scale;
+    const fadeIn = t < 0.10 ? (t / 0.10) : 1;
+    const fadeOut = t > 0.78 ? ((1 - t) / 0.22) : 1;
+    const fade = fadeIn * fadeOut;
+
+    let bucket;
+    if (t < 0.09 || t > 0.84) bucket = 0;       // plynne wejscie / znikniecie w oddali (punkt)
+    else if (t >= 0.58) bucket = 1;             // daleki ogon (drobny punkt 1..1.45 px)
+    else if (t >= 0.26) bucket = 2;             // sredni nurt (mikro-smuzka 1.8..3.4 px)
+    else bucket = 3;                            // bliski plan (krotka mikro-smuzka <= 6 px)
+
+    _dustBucket[i] = bucket;
+    _dustSX[i] = sx;
+    _dustSY[i] = sy;
+    _dustDX[i] = _dustScratch.dirX;
+    _dustDY[i] = _dustScratch.dirY;
+    const rawSz = _dustSize[i] * (0.46 + 0.54 * scale);
+    _dustSizeOut[i] = rawSz < 1.0 ? 1.0 : (rawSz > 2.2 ? 2.2 : rawSz);
+    const rawLen = _dustStreakBase[i] * scale * (0.35 + 0.65 * fade);
+    _dustLenOut[i] = rawLen > MAX_DUST_STREAK_PX ? MAX_DUST_STREAK_PX : rawLen;
   }
+
+  // 2. Dalekie i progowe drobiny (batchowane fill rect, zero dlugich kresek)
+  for (let bucket = 0; bucket < 2; bucket++) {
+    ctx.globalAlpha = alphas[bucket];
+    for (let tint = 0; tint < 3; tint++) {
+      ctx.fillStyle = _dustColors[tint];
+      if (canBatchRect) {
+        ctx.beginPath();
+        let anyInBatch = false;
+        for (let i = startIdx; i < endIdx; i++) {
+          if (_dustBucket[i] !== bucket || _dustTint[i] !== tint) continue;
+          const sz = bucket === 0 ? Math.min(1.25, _dustSizeOut[i]) : Math.min(1.45, _dustSizeOut[i]);
+          ctx.rect(_dustSX[i] - sz * 0.5, _dustSY[i] - sz * 0.5, sz, sz);
+          anyInBatch = true;
+        }
+        if (anyInBatch) ctx.fill();
+      } else {
+        for (let i = startIdx; i < endIdx; i++) {
+          if (_dustBucket[i] !== bucket || _dustTint[i] !== tint) continue;
+          const sz = bucket === 0 ? Math.min(1.25, _dustSizeOut[i]) : Math.min(1.45, _dustSizeOut[i]);
+          ctx.fillRect(_dustSX[i] - sz * 0.5, _dustSY[i] - sz * 0.5, sz, sz);
+        }
+      }
+    }
+  }
+
+  // 3. Bliski i sredni nurt: krotkie mikro-smuzki wyrownane scisle do lokalnej stycznej rzeki
+  ctx.lineCap = 'round';
+  for (let bucket = 2; bucket < 4; bucket++) {
+    ctx.globalAlpha = alphas[bucket];
+    ctx.lineWidth = bucket === 2 ? 1.15 : 1.40;
+    for (let tint = 0; tint < 3; tint++) {
+      ctx.strokeStyle = _dustColors[tint];
+      ctx.beginPath();
+      let anyInBatch = false;
+      for (let i = startIdx; i < endIdx; i++) {
+        if (_dustBucket[i] !== bucket || _dustTint[i] !== tint) continue;
+        const sx = _dustSX[i];
+        const sy = _dustSY[i];
+        const len = Math.max(1.2, _dustLenOut[i]);
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - _dustDX[i] * len, sy - _dustDY[i] * len);
+        anyInBatch = true;
+      }
+      if (anyInBatch) ctx.stroke();
+    }
+  }
+  if (prevLineCap !== undefined) ctx.lineCap = prevLineCap;
   ctx.globalAlpha = 1;
 }
 
-export function drawBackgroundSpaceDust(ctx, screenW, screenH) {
-  drawSpaceDustRange(ctx, 0, SPACE_DUST_BG_SPLIT, screenW, screenH);
+export function drawBackgroundSpaceDust(
+  ctx,
+  screenW,
+  screenH,
+  camX = ARENA_4_WORLD_W * 0.5,
+  camY = ARENA_4_WORLD_H * 0.5,
+  zoom = 1
+) {
+  drawSpaceDustRange(ctx, 0, SPACE_DUST_BG_SPLIT, screenW, screenH, camX, camY, zoom);
 }
 
-export function drawForegroundSpaceDust(ctx, screenW, screenH) {
-  drawSpaceDustRange(ctx, SPACE_DUST_BG_SPLIT, SPACE_DUST_COUNT, screenW, screenH);
+export function drawForegroundSpaceDust(
+  ctx,
+  screenW,
+  screenH,
+  camX = ARENA_4_WORLD_W * 0.5,
+  camY = ARENA_4_WORLD_H * 0.5,
+  zoom = 1
+) {
+  drawSpaceDustRange(ctx, SPACE_DUST_BG_SPLIT, SPACE_DUST_COUNT, screenW, screenH, camX, camY, zoom);
 }
 
 export function drawPlanetoidFlightWakes(ctx) {
@@ -1194,6 +1342,11 @@ export function getBeltBackgroundStats() {
     rockMaxParallax: BELT_ROCK_MAX_PARALLAX,
     spaceDustCount: SPACE_DUST_COUNT,
     dustParallax: SPACE_DUST_PARALLAX,
+    dustMinParallax: BELT_VP_PARALLAX,
+    dustMaxParallax: BELT_ROCK_MAX_PARALLAX,
+    dustPerspective3D: true,
+    flatHorizontalDust: false,
+    maxDustStreakPx: MAX_DUST_STREAK_PX,
     minDustSpeed: _minDustSpeed,
     maxDustSpeed: _maxDustSpeed,
     planetoidWakeCount: PLANETOID_WAKE_COUNT,

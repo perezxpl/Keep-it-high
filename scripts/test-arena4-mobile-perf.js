@@ -54,8 +54,12 @@ const {
   setArena4AssetsForTest,
   resetArena4Assets,
   planetoidStates,
-  orbitalBeams
+  orbitalBeams,
+  SPACE_DUST_COUNT,
+  computeSpaceDustScreenPos,
+  getBeltBackgroundStats
 } = await import('../js/arenas/arena4/index.js');
+const { drawBackgroundSpaceDust, drawForegroundSpaceDust } = await import('../js/arenas/arena4/beltBackground.js');
 const { orbitalMortarImpact } = await import('../js/arenas/arena4/planetoidStrike.js');
 const { spawnPlasmaScorch, resetPlasmaFx, drawPlasmaScorchesForPlanetoid } = await import('../js/arenas/arena4/plasmaFx.js');
 const {
@@ -975,6 +979,100 @@ test('9. Frame N-1 true self-stall attribution, PrevFrame fallback, and frozen p
     if (origMemoryDesc) Object.defineProperty(globalThis.performance, 'memory', origMemoryDesc);
     else delete globalThis.performance.memory;
   }
+});
+
+test('10. ARENA_4 3D river perspective dust: zoom 0.40 & 0.122 clean render, depth attenuation, short tangent micro-streaks, low batch count', () => {
+  resetArena4(42);
+  resetPlasmaFx();
+  const bgStats = getBeltBackgroundStats();
+  assert.equal(bgStats.dustPerspective3D, true);
+  assert.equal(bgStats.flatHorizontalDust, false);
+  assert.ok(bgStats.maxDustStreakPx <= 6.5, `Dust streak cap must stay short (got ${bgStats.maxDustStreakPx})`);
+
+  for (const zoom of [0.40, 0.122]) {
+    const camX = zoom < 0.2 ? -448 : 2500;
+    const camY = zoom < 0.2 ? 245 : 1200;
+    const cam = { x: camX, y: camY, zoom, viewWidth: 892 / zoom, viewHeight: 412 / zoom };
+    const spy = createAuditCtx(1115, 515);
+    drawArena4Background(spy.ctx, cam);
+    drawArena4Foreground(spy.ctx, cam);
+    assert.equal(spy.maxShadowBlur, 0, `zoom=${zoom}: shadowBlur must remain 0`);
+    assert.equal(spy.gradientCalls, 0, `zoom=${zoom}: 0 gradients in draw()`);
+    assert.equal(spy.filterUsed, false, `zoom=${zoom}: 0 ctx.filter in draw()`);
+    assert.equal(spy.nanCount, 0, `zoom=${zoom}: 0 NaN args in draw()`);
+  }
+
+  // Dedicated dust pass audit: verify batched draw count (<= 12 bg / <= 12 fg), zero long horizontal streaks, zero bright white
+  const recordDustPass = (drawFn, w, h, camX, camY, zoom) => {
+    let maxLineLen = 0;
+    let strokeCalls = 0;
+    let fillCalls = 0;
+    let lastMoveX = 0;
+    let lastMoveY = 0;
+    let gradientCalls = 0;
+    let maxShadowBlur = 0;
+    let filterUsed = false;
+    let nanCount = 0;
+    let maxAlpha = 0;
+    const colorsUsed = new Set();
+    let _sb = 0;
+    let _flt = 'none';
+    const chk = (a) => { for (const v of a) if (typeof v === 'number' && !Number.isFinite(v)) nanCount++; };
+    const ctx = {
+      globalAlpha: 1,
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'butt',
+      get shadowBlur() { return _sb; },
+      set shadowBlur(v) { _sb = v; if (v > maxShadowBlur) maxShadowBlur = v; },
+      get filter() { return _flt; },
+      set filter(v) { _flt = v; if (v && v !== 'none') filterUsed = true; },
+      beginPath() {},
+      rect(...a) { chk(a); },
+      fillRect(...a) { chk(a); fillCalls++; },
+      moveTo(x, y) { chk([x, y]); lastMoveX = x; lastMoveY = y; },
+      lineTo(x, y) {
+        chk([x, y]);
+        const len = Math.sqrt((x - lastMoveX) * (x - lastMoveX) + (y - lastMoveY) * (y - lastMoveY));
+        if (len > maxLineLen) maxLineLen = len;
+      },
+      fill() { fillCalls++; colorsUsed.add(String(this.fillStyle).toLowerCase()); if (this.globalAlpha > maxAlpha) maxAlpha = this.globalAlpha; },
+      stroke() { strokeCalls++; colorsUsed.add(String(this.strokeStyle).toLowerCase()); if (this.globalAlpha > maxAlpha) maxAlpha = this.globalAlpha; },
+      createLinearGradient() { gradientCalls++; return { addColorStop() {} }; },
+      createRadialGradient() { gradientCalls++; return { addColorStop() {} }; }
+    };
+    drawFn(ctx, w, h, camX, camY, zoom);
+    return { maxLineLen, strokeCalls, fillCalls, totalBatches: strokeCalls + fillCalls, gradientCalls, maxShadowBlur, filterUsed, nanCount, maxAlpha, colorsUsed };
+  };
+
+  for (const zoom of [0.40, 0.122]) {
+    const bgRes = recordDustPass(drawBackgroundSpaceDust, 892, 412, 3200, 1800, zoom);
+    const fgRes = recordDustPass(drawForegroundSpaceDust, 892, 412, 3200, 1800, zoom);
+    for (const [label, r] of [['bg', bgRes], ['fg', fgRes]]) {
+      assert.equal(r.gradientCalls, 0, `${label} zoom=${zoom}: 0 gradients`);
+      assert.equal(r.maxShadowBlur, 0, `${label} zoom=${zoom}: 0 shadowBlur`);
+      assert.equal(r.filterUsed, false, `${label} zoom=${zoom}: 0 ctx.filter`);
+      assert.equal(r.nanCount, 0, `${label} zoom=${zoom}: 0 NaN`);
+      assert.ok(r.totalBatches > 0 && r.totalBatches <= 12, `${label} zoom=${zoom}: expected <= 12 batched draw calls, got ${r.totalBatches}`);
+      assert.ok(r.maxLineLen <= 6.2, `${label} zoom=${zoom}: flat/long streaks forbidden (maxLineLen=${r.maxLineLen.toFixed(2)} px)`);
+      assert.ok(r.maxAlpha <= 0.34, `${label} zoom=${zoom}: dust alpha must stay subtle <= 0.34 (got ${r.maxAlpha})`);
+      assert.equal(r.colorsUsed.has('#cbd5e1'), false, `${label} zoom=${zoom}: bright legacy white #cbd5e1 must be removed`);
+      assert.equal(r.colorsUsed.has('#7dd3fc'), false, `${label} zoom=${zoom}: neon cyan #7dd3fc must be removed`);
+    }
+  }
+
+  // Depth attenuation check across the 3D river projection
+  const out = { x: 0, y: 0, t: 0, u: 0, scale: 0, dirX: 0, dirY: 0, screenSpeed: 0, parallax: 0 };
+  let nearScale = 0, nearSpd = 0, nearN = 0;
+  let farScale = 0, farSpd = 0, farN = 0;
+  for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+    computeSpaceDustScreenPos(i, 1280, 720, out, 3800, 2200, 0.40);
+    if (out.t < 0.25) { nearScale += out.scale; nearSpd += out.screenSpeed; nearN++; }
+    else if (out.t > 0.65) { farScale += out.scale; farSpd += out.screenSpeed; farN++; }
+  }
+  assert.ok(farScale / farN < (nearScale / nearN) * 0.45, 'Far river dust must be smaller than near river dust');
+  assert.ok(farSpd / farN < (nearSpd / nearN) * 0.35, 'Far river dust must move slower on screen than near river dust');
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

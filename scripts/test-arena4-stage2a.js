@@ -541,8 +541,9 @@ test('4. 2.5D belt integration: opaque faceted rocks (no blue bubbles), graded p
   assert.equal(stats.blueBubbleOutlines, false, 'Blue hollow bubble outlines must be disabled');
   assert.ok(stats.intermediateBoulderCount >= 12, `Expected >= 12 intermediate boulders, got ${stats.intermediateBoulderCount}`);
   assert.ok(stats.nearHalfWRatio >= 0.55, `Near belt must widen around planetoids (nearHalfWRatio=${stats.nearHalfWRatio})`);
-  assert.equal(SPACE_DUST_PARALLAX, 0, 'Space dust parallax must remain strictly 0');
-  assert.equal(stats.dustParallax, 0);
+  assert.equal(SPACE_DUST_PARALLAX, stats.vpParallax, 'Space dust must share river base parallax');
+  assert.equal(stats.dustPerspective3D, true);
+  assert.equal(stats.flatHorizontalDust, false);
 
   const rock = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
   let maxNearPar = 0;

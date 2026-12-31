@@ -707,9 +707,14 @@ test('7. 2.5D vanishing-point belt & drifting asteroids Canvas2D renderer audit:
   assert.equal(bgStats.tailBufferH, 288, 'Offscreen soft dust tail buffer height expected 288');
   assert.ok(bgStats.depthRockCount >= 90 && bgStats.depthRockCount <= 120, `Expected 90..120 perspective rocks, got ${bgStats.depthRockCount}`);
   assert.ok(bgStats.maxStarParallax <= 0.02, `Star parallax must be <= 0.02, got ${bgStats.maxStarParallax}`);
-  assert.equal(bgStats.dustParallax, 0, `Space dust parallax must be strictly 0, got ${bgStats.dustParallax}`);
-  assert.ok(bgStats.minDustSpeed >= 145 && bgStats.maxDustSpeed <= 280,
-    `Space dust speed [${bgStats.minDustSpeed.toFixed(1)}..${bgStats.maxDustSpeed.toFixed(1)}] must be smooth & non-stroboscopic (~150..260 px/s)`);
+  assert.equal(bgStats.dustPerspective3D, true, 'Space dust must use 3D river perspective projection');
+  assert.equal(bgStats.flatHorizontalDust, false, 'Flat horizontal 2D dust streaks must be disabled');
+  assert.equal(bgStats.dustMinParallax, bgStats.vpParallax, `Space dust min parallax must match river vpParallax (${bgStats.vpParallax})`);
+  assert.equal(bgStats.dustMaxParallax, bgStats.rockMaxParallax, `Space dust max parallax must match river rockMaxParallax (${bgStats.rockMaxParallax})`);
+  assert.ok(bgStats.maxDustStreakPx > 0 && bgStats.maxDustStreakPx <= 6.5,
+    `Space dust micro-streak cap (${bgStats.maxDustStreakPx}) must stay short (<= 6.5 px)`);
+  assert.ok(bgStats.minDustSpeed > 0 && bgStats.maxDustSpeed <= 300 && bgStats.maxDustSpeed > bgStats.minDustSpeed * 3.0,
+    `3D river dust speed [${bgStats.minDustSpeed.toFixed(1)}..${bgStats.maxDustSpeed.toFixed(1)}] must attenuate strongly with perspective depth`);
   assert.ok(bgStats.planetoidWakeCount >= 120, `Expected strengthened planetoid wake pool (>=120), got ${bgStats.planetoidWakeCount}`);
 
   let drawCalls = 0;
@@ -803,13 +808,13 @@ test('8. Drifting asteroids: overtaking direction (+0.96,-0.28), rigid pool <= 6
   const poly0Pt0Ref = rock0.platform.polygon[0];
   const poly0BoundsRef = rock0.platform._polyBounds;
 
-  // Sprawdz kierunek wyprzedzania (+0.96, -0.28) oraz predkosc mniejsza niz pyl tla
-  const minDustSpd = getSpaceDustMinSpeed();
+  // Sprawdz kierunek wyprzedzania (+0.96, -0.28) oraz predkosc mniejsza niz bliski pyl w rzece 3D
+  const maxDustSpd = getSpaceDustMaxSpeed();
   for (let i = 0; i < 4; i++) {
     const r = driftingAsteroids[i];
     assert.equal(r.active, true);
     assert.ok(r.baseSpeed >= 35 && r.baseSpeed <= 70, `Rock #${i} baseSpeed ${r.baseSpeed} must be in [35..70]`);
-    assert.ok(r.baseSpeed < minDustSpd * 0.50, `Rock #${i} (${r.baseSpeed}) must drift noticeably slower than smooth space dust (${minDustSpd})`);
+    assert.ok(r.baseSpeed < maxDustSpd * 0.65, `Rock #${i} (${r.baseSpeed}) must drift noticeably slower than near-river dust (${maxDustSpd.toFixed(1)})`);
     assert.ok(r.vx > 0 && r.vy < 0, `Rock #${i} must drift toward top-right (+x, -y)`);
     const dot = (r.vx * ARENA_4_TAIL_DIR_X + r.vy * ARENA_4_TAIL_DIR_Y) / Math.hypot(r.vx, r.vy);
     assert.ok(dot > 0.99, `Rock #${i} velocity must align with (+0.96, -0.28), dot=${dot}`);
@@ -1247,77 +1252,68 @@ test('12. Starfield and 2.5D belt stay 100% immune to camera.zoom (0.45 -> 0.85)
   }
 });
 
-// 13. Niezaleznosc pylu kosmicznego od ruchu kamery (parallax = 0) i predkosc 150..260 px/s
-test('13. Space dust is strictly decoupled from camera motion (+450/-450 px/s), always flows (+X, -Y) at non-stroboscopic speed', () => {
+// 13. Pyl kosmiczny zintegrowany z perspektywa 3D rzeki skal (malejaca skala, predkosc i paralaks w glebi)
+test('13. Space dust flows along the 3D asteroid river perspective (shrinking scale & speed in depth, shared river parallax)', () => {
   resetArena4(3030);
-  assert.equal(SPACE_DUST_PARALLAX, 0);
+  const bgStats = getBeltBackgroundStats();
+  assert.equal(SPACE_DUST_PARALLAX, bgStats.vpParallax);
+  assert.equal(bgStats.dustPerspective3D, true);
+  assert.equal(bgStats.flatHorizontalDust, false);
   const minSpd = getSpaceDustMinSpeed();
   const maxSpd = getSpaceDustMaxSpeed();
-  assert.ok(minSpd >= 150 && maxSpd <= 260 && maxSpd <= 300,
-    `Dust speed range [${minSpd.toFixed(1)}, ${maxSpd.toFixed(1)}] must stay in smooth [150..260] (<= 300 px/s)`);
+  assert.ok(minSpd > 0 && maxSpd <= 300 && maxSpd > minSpd * 3.0,
+    `3D river dust speed range [${minSpd.toFixed(1)}, ${maxSpd.toFixed(1)}] must attenuate strongly into depth`);
 
   const screenW = 1280;
   const screenH = 720;
   const dt = 1 / 60;
-  const tmp = { x: 0, y: 0 };
+  const camX = 2800;
+  const camY = 1600;
+  const tmp = { x: 0, y: 0, t: 0, u: 0, scale: 0, dirX: 0, dirY: 0, screenSpeed: 0, parallax: 0 };
 
-  function measureDustTrajectory(camVx, camVy) {
-    resetArena4(3030);
-    const prevX = new Float64Array(SPACE_DUST_COUNT);
-    const prevY = new Float64Array(SPACE_DUST_COUNT);
-    const recordedDx = [];
-    const recordedDy = [];
+  let nearSumScale = 0, nearSumSpd = 0, nearSumPar = 0, nearN = 0;
+  let farSumScale = 0, farSumSpd = 0, farSumPar = 0, farN = 0;
+  const prevT = new Float64Array(SPACE_DUST_COUNT);
+  const prevX = new Float64Array(SPACE_DUST_COUNT);
+  const prevY = new Float64Array(SPACE_DUST_COUNT);
 
+  for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+    computeSpaceDustScreenPos(i, screenW, screenH, tmp, camX, camY, 0.40);
+    assert.ok(Number.isFinite(tmp.x) && Number.isFinite(tmp.y) && Number.isFinite(tmp.dirX) && Number.isFinite(tmp.dirY));
+    prevT[i] = tmp.t;
+    prevX[i] = tmp.x;
+    prevY[i] = tmp.y;
+    if (tmp.t < 0.25) {
+      nearSumScale += tmp.scale; nearSumSpd += tmp.screenSpeed; nearSumPar += tmp.parallax; nearN++;
+    } else if (tmp.t > 0.65) {
+      farSumScale += tmp.scale; farSumSpd += tmp.screenSpeed; farSumPar += tmp.parallax; farN++;
+    }
+  }
+  assert.ok(nearN >= 10 && farN >= 10, `Expected dust across near (${nearN}) and far (${farN}) river depths`);
+  assert.ok((farSumScale / farN) < (nearSumScale / nearN) * 0.45, 'Far dust must be significantly smaller than near dust');
+  assert.ok((farSumSpd / farN) < (nearSumSpd / nearN) * 0.35, 'Far dust must move significantly slower on screen than near dust');
+  assert.ok((farSumPar / farN) < (nearSumPar / nearN) * 0.45, 'Far dust must have weaker parallax than near dust');
+
+  // Kazda czastka porusza sie scisle wzdluz lokalnego wektora stycznego toru rzeki (bez plaskiego dryfu 2D)
+  let nowTime = 0;
+  for (let f = 1; f <= 20; f++) {
+    nowTime += dt;
+    stepBeltBackground(nowTime);
     for (let i = 0; i < SPACE_DUST_COUNT; i++) {
-      computeSpaceDustScreenPos(i, screenW, screenH, tmp);
+      computeSpaceDustScreenPos(i, screenW, screenH, tmp, camX, camY, 0.40);
+      if (tmp.t > prevT[i]) {
+        const dx = tmp.x - prevX[i];
+        const dy = tmp.y - prevY[i];
+        const moveLen = Math.sqrt(dx * dx + dy * dy);
+        if (moveLen > 1e-4) {
+          const align = (dx * tmp.dirX + dy * tmp.dirY) / moveLen;
+          assert.ok(align > 0.995, `Dust #${i} must move strictly along local 3D river tangent (align=${align.toFixed(4)})`);
+        }
+      }
+      prevT[i] = tmp.t;
       prevX[i] = tmp.x;
       prevY[i] = tmp.y;
     }
-
-    let camX = 2200;
-    let camY = 1400;
-    let nowTime = 0;
-    for (let f = 1; f <= 30; f++) {
-      nowTime += dt;
-      camX += camVx * dt;
-      camY += camVy * dt;
-      stepBeltBackground(nowTime);
-
-      for (let i = 0; i < SPACE_DUST_COUNT; i++) {
-        computeSpaceDustScreenPos(i, screenW, screenH, tmp);
-        const dx = tmp.x - prevX[i];
-        const dy = tmp.y - prevY[i];
-        const wrappedX = Math.abs(dx) > screenW * 0.7;
-        const wrappedY = Math.abs(dy) > screenH * 0.7;
-        if (!wrappedX && !wrappedY) {
-          assert.ok(dx > 0, `Dust #${i} reversed or stalled in X under camVx=${camVx} (dx=${dx.toFixed(4)})`);
-          assert.ok(dy < 0, `Dust #${i} reversed or stalled in Y under camVy=${camVy} (dy=${dy.toFixed(4)})`);
-          const speedScreen = Math.hypot(dx, dy) / dt;
-          assert.ok(speedScreen >= 100 && speedScreen <= 300,
-            `Dust #${i} screen speed ${speedScreen.toFixed(1)} px/s out of smooth range [100..300]`);
-          recordedDx.push(dx);
-          recordedDy.push(dy);
-        }
-        prevX[i] = tmp.x;
-        prevY[i] = tmp.y;
-      }
-    }
-    return { recordedDx, recordedDy };
-  }
-
-  const still = measureDustTrajectory(0, 0);
-  const flyRight = measureDustTrajectory(450, -180);
-  const flyLeft = measureDustTrajectory(-450, 220);
-
-  assert.equal(flyRight.recordedDx.length, still.recordedDx.length);
-  assert.equal(flyLeft.recordedDx.length, still.recordedDx.length);
-  for (let k = 0; k < still.recordedDx.length; k++) {
-    assert.ok(Math.abs(flyRight.recordedDx[k] - still.recordedDx[k]) < 1e-9,
-      'Rightward camera pan (+450 px/s) must have ZERO effect on dust X motion');
-    assert.ok(Math.abs(flyLeft.recordedDx[k] - still.recordedDx[k]) < 1e-9,
-      'Leftward camera pan (-450 px/s) must have ZERO effect on dust X motion');
-    assert.ok(Math.abs(flyRight.recordedDy[k] - still.recordedDy[k]) < 1e-9,
-      'Camera Y pan must have ZERO effect on dust Y motion');
   }
 });
 

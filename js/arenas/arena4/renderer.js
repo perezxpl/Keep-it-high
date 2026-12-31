@@ -78,6 +78,9 @@ let _lastScreenW = 1280;
 let _lastScreenH = 720;
 let _lastDprX = 1;
 let _lastDprY = 1;
+let _lastCamCenterX = ARENA_4_WORLD_W * 0.5;
+let _lastCamCenterY = ARENA_4_WORLD_H * 0.5;
+let _lastZoom = 1;
 
 export const arena4PerfTelemetry = {
   zoom: 1,
@@ -174,6 +177,9 @@ export function drawArena4Background(ctx, camera) {
   // Srodek kamery w przestrzeni swiata (camX/camY to lewy gorny rog viewportu)
   const camCenterX = camX + screenW / (2 * zoom);
   const camCenterY = camY + screenH / (2 * zoom);
+  _lastCamCenterX = camCenterX;
+  _lastCamCenterY = camCenterY;
+  _lastZoom = zoom;
 
   const nowTime = getCurrentAnimTime();
   stepBeltBackground(nowTime);
@@ -192,8 +198,8 @@ export function drawArena4Background(ctx, camera) {
   // 3. Prawdziwy perspektywiczny strumien 120 skal 2.5D zbiezny do punktu zbiegu
   drawDepthBeltRiver(ctx, screenW, screenH, camCenterX, camCenterY, zoom);
 
-  // 4. Pyl kosmiczny (parallax = 0, calkowicie odpiety od ruchu kamery, zoomu i screenShake)
-  drawBackgroundSpaceDust(ctx, screenW, screenH);
+  // 4. Subtelny pyl kosmiczny zintegrowany z ta sama perspektywa 3D rzeki skal
+  drawBackgroundSpaceDust(ctx, screenW, screenH, camCenterX, camCenterY, zoom);
 
   // 5. Przestrzen swiata (transformacja kamery wewnatrz tla)
   ctx.scale(zoom, zoom);
@@ -1103,7 +1109,6 @@ function drawOrbitalProjectilesAndBeams(ctx, nowTime) {
  */
 export function drawArena4Foreground(ctx, camera) {
   if (!ctx) return;
-  void camera;
   const nowTime = getCurrentAnimTime();
   ctx.save();
   ctx.shadowBlur = 0;
@@ -1130,7 +1135,7 @@ export function drawArena4Foreground(ctx, camera) {
     ctx.fillText(`${ps.def.turret.short} ${Math.ceil(orbitalControlState.timer)}s`, ps.terminalX, by + 2);
   }
 
-  // Ultra-subtelny pyl pierwszoplanowy w czystej przestrzeni ekranu (parallax = 0, zero screenShake)
+  // Ultra-subtelny pyl pierwszoplanowy w tej samej perspektywie 3D rzeki skal (zero screenShake)
   const cv = ctx.canvas;
   let screenW = _lastScreenW;
   let screenH = _lastScreenH;
@@ -1142,11 +1147,14 @@ export function drawArena4Foreground(ctx, camera) {
     dprX = (cv.clientWidth > 0 && cv.width > 0) ? (cv.width / cv.clientWidth) : 1;
     dprY = (cv.clientHeight > 0 && cv.height > 0) ? (cv.height / cv.clientHeight) : 1;
   }
+  const fgZoom = (camera && Number.isFinite(camera.zoom) && camera.zoom > 0) ? camera.zoom : _lastZoom;
+  const fgCamCenterX = (camera && Number.isFinite(camera.x)) ? (camera.x + screenW / (2 * fgZoom)) : _lastCamCenterX;
+  const fgCamCenterY = (camera && Number.isFinite(camera.y)) ? (camera.y + screenH / (2 * fgZoom)) : _lastCamCenterY;
   ctx.save();
   if (typeof ctx.setTransform === 'function') {
     ctx.setTransform(dprX, 0, 0, dprY, 0, 0);
   }
-  drawForegroundSpaceDust(ctx, screenW, screenH);
+  drawForegroundSpaceDust(ctx, screenW, screenH, fgCamCenterX, fgCamCenterY, fgZoom);
   ctx.restore();
 
   ctx.restore();
