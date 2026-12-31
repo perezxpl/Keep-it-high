@@ -36,7 +36,9 @@ import {
 } from '../js/arenas/arena4/planetoidStrike.js';
 import {
   p03BoreState,
+  PLASMA_HEAT_SPEED_PX_PER_SEC,
   PLASMA_BORE_SPEED_PX_PER_SEC,
+  P03_INNER_HEAT_IGNITE_RADIUS,
   P03_BORE_TOLERANCE,
   P03_BURN_DURATION_FRAMES,
   resetP03Turret
@@ -60,15 +62,19 @@ import {
   drawPlasmaDustAndDebris
 } from '../js/arenas/arena4/plasmaFx.js';
 import {
+  GLOW_SPRITE_SIZE,
   MAX_BORE_SPARKS,
   MAX_BORE_SCARS,
   MAX_SURFACE_FIRES,
   SURFACE_FIRE_MIN_SPACING,
+  BORE_SCAR_DURATION,
   orbitalPlasmaBoreSparks,
   orbitalPlasmaBoreScars,
   orbitalPlasmaSurfaceFires,
-  activePiercedBoreChannels,
   plasmaBoreFxStats,
+  ensurePlasmaGlowSprites,
+  getPlasmaGlowSprites,
+  resetPlasmaGlowSpritesForTest,
   hasActiveCoolingBoreScars,
   resetPlasmaBoreFx,
   drawPlasmaBoreRockGlow,
@@ -110,6 +116,7 @@ function makeSpyCtx(w = 1280, h = 720) {
   let fillRectCalls = 0;
   let arcCalls = 0;
   let clipCalls = 0;
+  let drawImageCalls = 0;
   let lighterCount = 0;
   const fillColors = new Set();
   const strokeColors = new Set();
@@ -163,7 +170,7 @@ function makeSpyCtx(w = 1280, h = 720) {
     stroke() { strokeCalls++; if (typeof _ss === 'string') strokeColors.add(_ss.toLowerCase()); },
     fillRect(...a) { checkArgs(a); fillRectCalls++; if (typeof _fs === 'string') fillColors.add(_fs.toLowerCase()); },
     strokeRect(...a) { checkArgs(a); strokeCalls++; if (typeof _ss === 'string') strokeColors.add(_ss.toLowerCase()); },
-    drawImage(_i, ...a) { checkArgs(a); },
+    drawImage(_i, ...a) { checkArgs(a); drawImageCalls++; },
     fillText(_t, ...a) { checkArgs(a); },
     createLinearGradient() { gradientCalls++; return { addColorStop() {} }; },
     createRadialGradient() { gradientCalls++; return { addColorStop() {} }; }
@@ -183,8 +190,9 @@ function makeSpyCtx(w = 1280, h = 720) {
         fillRectCalls,
         arcCalls,
         clipCalls,
+        drawImageCalls,
         lighterCount,
-        totalDraws: strokeCalls + fillCalls + fillRectCalls,
+        totalDraws: strokeCalls + fillCalls + fillRectCalls + drawImageCalls,
         fillColors,
         strokeColors
       };
@@ -943,16 +951,21 @@ test('6. Rock carving destruction: outward (hitNx,hitNy), hitPlanetoidId, clippe
 });
 
 // -------------------------------------------------------------------------
-// 7. Nowa fizyka przebijania px/s (200 px/s), cienka vs gruba sciana,
-//    przelot przez przebita sciane + kolejna kolizja, podpalanie postaci i powierzchni,
-//    subtelne polprzezroczyste rozgrzewanie skaly (ZERO #140d0c/zapalki/kulki/kielicha)
+// 7. Przewodzenie ciepla P-03 (95 px/s, ZERO przelotu wiazki przez skale),
+//    cienka vs gruba sciana, wybuch ognia na wewnetrznej kolizji + podpalanie
+//    wrogow w promieniu 155 px, suniecie po powierzchniach, wypieczony sprite 64x64
+//    i twardy budzet 60 FPS (0 shadowBlur, 0 gradientow w draw, 0 clipCalls po wystygnieciu)
 // -------------------------------------------------------------------------
-test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, character & surface ignition, subtle rock glow & 60 FPS clip guard', () => {
+test('7. P-03 thermal conduction (95 px/s, NO pass-through), inner-wall fire & 155px enemy ignition, pre-baked 64x64 soft glow & 60 FPS guard', () => {
   resetArena4();
 
-  assert.equal(PLASMA_BORE_SPEED_PX_PER_SEC, 200);
+  assert.equal(PLASMA_HEAT_SPEED_PX_PER_SEC, 95);
+  assert.equal(PLASMA_BORE_SPEED_PX_PER_SEC, 95);
+  assert.equal(P03_INNER_HEAT_IGNITE_RADIUS, 155);
   assert.equal(P03_BORE_TOLERANCE, 95);
   assert.equal(P03_BURN_DURATION_FRAMES, 195);
+  assert.equal(GLOW_SPRITE_SIZE, 64);
+  assert.equal(BORE_SCAR_DURATION, 5.0);
   assert.equal(MAX_BORE_SPARKS, 64);
   assert.equal(MAX_BORE_SCARS, 16);
   assert.equal(MAX_SURFACE_FIRES, 24);
@@ -982,7 +995,7 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
     }
   });
 
-  // A. CIENKA SCIANA (~218 px na KOPALNI przy bastion.angle = -0.35): przebicie w ~thickness/200 s
+  // A. CIENKA SCIANA (~210 px na KOPALNI przy bastion.angle = -0.35): dogrzewanie w ~thickness/95 s (~2.2 s)
   bastion.angle = -0.35;
   applyPlanetoidRotationInPlace(bastion);
   assert.equal(activateOrbitalTurretAtTerminal(op, { planetoidId: 'BASTION' }), true);
@@ -1010,88 +1023,169 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
   const thinWallThick = p03BoreState.rockThicknessPx;
   assert.ok(thinWallThick >= 150 && thinWallThick <= 260,
     `Expected thin KOPALNIA wall ~150..260px, got ${thinWallThick.toFixed(1)}px`);
+  const entryX0 = bm.x2;
+  const entryY0 = bm.y2;
   const initialBeamLen = Math.hypot(bm.x2 - bm.x1, bm.y2 - bm.y1);
   const ux = (bm.x2 - bm.x1) / initialBeamLen;
   const uy = (bm.y2 - bm.y1) / initialBeamLen;
 
-  // Wrog i beczka ukryci BEZPOSREDNIO za przebijana cienka sciana (85 px za wylotem) + sojusznik
-  const behindThinTgt = {
-    name: 'BEHIND_THIN', team: 'CYAN', isDead: false, isBot: true, hp: 500, w: 24, h: 70,
-    x: bm.x2 + ux * (thinWallThick + 85) - 12,
-    y: bm.y2 + uy * (thinWallThick + 85) - 35,
+  // Wrog BLISKO wewnetrznej sciany (<= 155 px od exitPoint), wrog DALEKO za sciana (~620 px w linii promienia),
+  // oraz sojusznik przed sciana (ochrona FF)
+  const nearInnerEnemy = {
+    name: 'NEAR_INNER', team: 'CYAN', isDead: false, isBot: true, hp: 500, w: 24, h: 70,
+    x: p03BoreState.exitWorldX + ux * 85 - 12,
+    y: p03BoreState.exitWorldY + uy * 85 - 35,
+    vx: 0, vy: 0
+  };
+  const farBehindEnemy = {
+    name: 'FAR_BEHIND', team: 'CYAN', isDead: false, isBot: true, hp: 500, w: 24, h: 70,
+    x: p03BoreState.exitWorldX + ux * 620 - 12,
+    y: p03BoreState.exitWorldY + uy * 620 - 35,
     vx: 0, vy: 0
   };
   const allyTgt = {
     name: 'ALLY_SAFE', team: 'ORANGE', isDead: false, isBot: true, hp: 100, w: 24, h: 70,
     x: bm.x1 + ux * 600 - 12, y: bm.y1 + uy * 600 - 35, vx: 0, vy: 0
   };
-  const behindThinBarrel = {
-    id: 'b_behind_thin',
-    x: bm.x2 + ux * (thinWallThick + 95) - 13,
-    y: bm.y2 + uy * (thinWallThick + 95) - 19,
-    w: 26, h: 38, hp: 25, isDead: false
-  };
-  barrels.push(behindThinBarrel);
 
-  // W polowie przepalania cienkiej sciany (~0.5 s -> boreDepthPx ~ 100 px):
-  // sciana nadal chroni cel za soba, a na skale rysuje sie subtelny polprzezroczysty zar bez #140d0c/kulki/kielicha
-  for (let f = 0; f < 30; f++) {
+  // Po 1.0 s grzania (heatDepthPx ~ 95 px < thinWallThick ~ 210 px):
+  // cieplo NIE dotarlo jeszcze do wewnetrznej kolizji -> brak ognia po wewnetrznej stronie i brak podpalenia wroga za sciana!
+  for (let f = 0; f < 60; f++) {
     feedOrbitalInput(0, 'NONE', 0, 0, false);
-    updateArena4(1 / 60, [op, behindThinTgt, allyTgt]);
+    updateArena4(1 / 60, [op, nearInnerEnemy, farBehindEnemy, allyTgt]);
   }
-  assert.ok(Math.abs(p03BoreState.boreDepthPx - 100) < 6,
-    `After 0.5s at 200 px/s, boreDepthPx expected ~100px (got ${p03BoreState.boreDepthPx.toFixed(1)}px)`);
-  assert.equal(behindThinTgt.hp, 500, 'Solid wall must shield enemy behind it BEFORE breakthrough');
-  assert.equal(behindThinBarrel.isDead, false, 'Solid wall must shield barrel behind it BEFORE breakthrough');
+  assert.ok(Math.abs(p03BoreState.heatDepthPx - 95) < 6,
+    `After 1.0s at 95 px/s, heatDepthPx expected ~95px (got ${p03BoreState.heatDepthPx.toFixed(1)}px)`);
+  assert.equal(p03BoreState.heatReachedExit, false, 'Heat must NOT have reached inner wall after 1.0s');
+  assert.equal(orbitalPlasmaSurfaceFires.some((f) => f.active && f.isInnerExit), false,
+    'Inner-wall exit fire must NOT spawn before heat reaches opposite collision');
+  assert.equal(nearInnerEnemy.hp, 500, 'Enemy behind wall must stay unharmed BEFORE heat reaches inner collision');
+  assert.ok(!nearInnerEnemy.burnTimer, 'Enemy behind wall must NOT be ignited BEFORE heat reaches inner collision');
+  assert.equal(farBehindEnemy.hp, 500, 'Far enemy behind wall must stay unharmed');
   assert.equal(allyTgt.hp, 100, 'Friendly teammate must NOT take P-03 damage');
   assert.ok(!allyTgt.burnTimer, 'Friendly teammate must NOT be ignited by P-03');
 
-  // Audyt spyCtx: subtelne rozgrzewanie (ZERO #140d0c, ZERO bialej kulki #ffffff, ZERO rozgalezien stroke)
+  // Audyt spyCtx (tryb headless): miekki zar (ZERO #140d0c, ZERO #ffffff, ZERO stroke, ZERO gradientow w draw)
   const midGlowSpy = makeSpyCtx(844, 390);
-  drawPlasmaBoreRockGlow(midGlowSpy.ctx, mine, orbitalBeams, 0.5);
+  drawPlasmaBoreRockGlow(midGlowSpy.ctx, mine, orbitalBeams, 1.0);
   const mg = midGlowSpy.stats();
   assert.equal(mg.clipCalls, 1, 'Active thermal heating must execute exactly 1 clip() on target planetoid');
-  assert.equal(mg.strokeCalls, 0, 'Subtle thermal rock glow must have 0 strokes');
+  assert.equal(mg.strokeCalls, 0, 'Soft thermal rock glow must have 0 strokes');
   assert.equal(mg.fillColors.has('#140d0c'), false, 'Opaque black char #140d0c must be completely removed');
   assert.equal(mg.fillColors.has('#ffffff'), false, 'Opaque white cap/ball #ffffff must be completely removed');
-  assert.ok(mg.fillColors.has('#991b1b') && mg.fillColors.has('#dc2626') && mg.fillColors.has('#f97316'),
-    'Subtle rock heating must render translucent crimson/red/orange thermal bands');
+  assert.ok(mg.fillColors.has('#991b1b') && mg.fillColors.has('#dc2626') && mg.fillColors.has('#ea580c') && mg.fillColors.has('#f97316'),
+    'Soft rock heating fallback must render translucent crimson/orange stamps');
   assert.equal(mg.nanCount, 0);
   assert.equal(mg.maxShadowBlur, 0);
   assert.equal(mg.gradientCalls, 0);
   assert.equal(mg.filterUsed, false);
 
-  // Dokonczenie przebicia cienkiej sciany: dokladnie po przekroczeniu thinWallThick / 200 s
+  // Dokonczenie dogrzewania cienkiej sciany: dokladnie po przekroczeniu thinWallThick / 95 s (~2.2 s)
   const btBeforeThin = plasmaBoreFxStats.breakthroughCount;
-  let thinBreakSec = -1;
-  for (let f = 31; f <= 150; f++) {
+  let thinReachSec = -1;
+  for (let f = 61; f <= 210; f++) {
     feedOrbitalInput(0, 'NONE', 0, 0, false);
-    updateArena4(1 / 60, [op, behindThinTgt, allyTgt]);
-    if (plasmaBoreFxStats.breakthroughCount > btBeforeThin && thinBreakSec < 0) {
-      thinBreakSec = f / 60;
+    updateArena4(1 / 60, [op, nearInnerEnemy, farBehindEnemy, allyTgt]);
+    if (plasmaBoreFxStats.breakthroughCount > btBeforeThin && thinReachSec < 0) {
+      thinReachSec = f / 60;
       break;
     }
   }
-  const expectedThinSec = thinWallThick / PLASMA_BORE_SPEED_PX_PER_SEC;
-  assert.ok(thinBreakSec > 0 && Math.abs(thinBreakSec - expectedThinSec) <= 0.08,
-    `Thin wall (${thinWallThick.toFixed(1)}px) must break at ~${expectedThinSec.toFixed(2)}s (got ${thinBreakSec.toFixed(2)}s)`);
+  const expectedThinSec = thinWallThick / PLASMA_HEAT_SPEED_PX_PER_SEC;
+  assert.ok(thinReachSec > 0 && Math.abs(thinReachSec - expectedThinSec) <= 0.08,
+    `Thin wall (${thinWallThick.toFixed(1)}px) must heat through at ~${expectedThinSec.toFixed(2)}s (got ${thinReachSec.toFixed(2)}s)`);
 
-  // Po przebiciu wiazka PRZECHODZI NA WYLOT za pierwsza sciane, trafia + podpala cel za sciana i detonuje beczke!
-  const postBreakLen = Math.hypot(bm.x2 - bm.x1, bm.y2 - bm.y1);
-  assert.ok(postBreakLen > initialBeamLen + thinWallThick + 20,
-    `After breakthrough, beam must physically pass through Wall 1 (${initialBeamLen.toFixed(0)} -> ${postBreakLen.toFixed(0)} px)`);
-  assert.ok(p03BoreState.piercedWallCount >= 1 && activePiercedBoreChannels.some((c) => c.active),
-    'Pierced wall must be tracked in activePiercedBoreChannels');
-  assert.ok(behindThinTgt.hp < 500, 'Enemy behind Wall 1 must take direct beam damage immediately after breakthrough');
-  assert.ok(behindThinTgt.burnTimer >= 180 && behindThinTgt.burnIntensity >= 0.7 && behindThinTgt.burnAttacker === op,
-    `Enemy hit by P-03 beam must receive native burn status (~3.25s, attacker=op; got timer=${behindThinTgt.burnTimer})`);
-  assert.equal(behindThinBarrel.isDead, true, 'Barrel behind Wall 1 must detonate immediately after breakthrough');
-  assert.ok(orbitalPlasmaBoreSparks.some((s) => s.active && (s.vx * ux + s.vy * uy) > 0),
-    'Breakthrough must emit light exit sparks in +dir');
-  assert.ok(plasmaBoreFxStats.activeSurfaceFires >= 1,
-    'Breakthrough must ignite surface fires at exit/entry');
+  // Kontynuujemy grzanie tej samej sciany jeszcze przez 4.0 s (lacznie > 6 s!) ->
+  // TEST 1: Wiazka NADAL zatrzymuje sie na zewnetrznej scianie (NIE przelatuje na wylot!)
+  for (let f = 0; f < 240; f++) {
+    feedOrbitalInput(0, 'NONE', 0, 0, false);
+    updateArena4(1 / 60, [op, nearInnerEnemy, farBehindEnemy, allyTgt]);
+  }
+  const postHeatLen = Math.hypot(bm.x2 - bm.x1, bm.y2 - bm.y1);
+  const endpointDrift = Math.hypot(bm.x2 - entryX0, bm.y2 - entryY0);
+  assert.equal(bm.hitRock, true, 'Beam must STILL terminate on rock even after 6+ seconds of heating');
+  assert.equal(bm.hitPlanetoidId, 'KOPALNIA', 'Beam must stay stopped on KOPALNIA outer wall');
+  assert.ok(endpointDrift < 12 && Math.abs(postHeatLen - initialBeamLen) < 12,
+    `Beam MUST NOT pass through rock after heat reaches exit (len ${initialBeamLen.toFixed(0)} -> ${postHeatLen.toFixed(0)}, drift=${endpointDrift.toFixed(1)}px)`);
+  assert.equal(p03BoreState.piercedWallCount, 0, 'Zero walls may be pierced by beam pass-through');
+  assert.equal(p03BoreState.heatReachedExit, true);
+  assert.equal(p03BoreState.progress, 1.0);
 
-  // B. GRUBA SCIANA (~734 px na KOPALNI przy bastion.angle = -0.15): trwa proporcjonalnie dluzej!
+  // TEST 3: Ogien na wewnetrznej kolizji + lekkie iskry + podpalenie wroga w promieniu 155 px
+  //         oraz brak obrazen u dalekiego wroga za sciana!
+  const innerFires = orbitalPlasmaSurfaceFires.filter((f) => f.active && f.isInnerExit);
+  assert.ok(innerFires.length >= 1, 'Heated-through wall must ignite inner-wall surface fire at exitPoint');
+  const distFireToExit = Math.hypot(innerFires[0].worldX - p03BoreState.exitWorldX, innerFires[0].worldY - p03BoreState.exitWorldY);
+  assert.ok(distFireToExit <= 6, `Inner-wall fire must sit strictly on exitPoint collision edge (dist=${distFireToExit.toFixed(1)}px)`);
+  assert.ok(orbitalPlasmaBoreSparks.some((s) => s.active), 'Heated-through inner wall must continuously emit light sparks');
+
+  assert.ok(nearInnerEnemy.burnTimer >= 160 && nearInnerEnemy.burnIntensity >= 0.65 && nearInnerEnemy.burnAttacker === op,
+    `Enemy within 155px of heated inner wall must be ignited (timer=${nearInnerEnemy.burnTimer}, int=${nearInnerEnemy.burnIntensity})`);
+  assert.ok(nearInnerEnemy.hp < 500 && nearInnerEnemy.hp > 320,
+    `Near inner-wall enemy should take mild thermal DoT (not 320 DPS direct beam!), got hp=${nearInnerEnemy.hp.toFixed(1)}/500`);
+  assert.equal(farBehindEnemy.hp, 500, 'Far enemy behind rock must take ZERO damage (beam does NOT pass through wall)');
+  assert.ok(!farBehindEnemy.burnTimer, 'Far enemy behind rock (>155px from exit) must NOT be ignited');
+
+  // TEST 5b: Jednorazowo wypiekany offscreen sprite 64x64 (w symulowanym DOM):
+  // 2 canvasy 64x64 wypiekane RAZ, ctx.drawImage w drawPlasmaBoreRockGlow, 0 gradientow na glownym ctx!
+  const prevDoc = globalThis.document;
+  let offscreenCanvasesCreated = 0;
+  let offscreenGradientCalls = 0;
+  globalThis.document = {
+    createElement(tag) {
+      if (tag !== 'canvas') return null;
+      offscreenCanvasesCreated++;
+      const obj = {
+        width: 0,
+        height: 0,
+        getContext(type) {
+          if (type !== '2d') return null;
+          return {
+            fillStyle: '#000',
+            clearRect() {},
+            fillRect() {},
+            createRadialGradient() {
+              offscreenGradientCalls++;
+              return { addColorStop() {} };
+            }
+          };
+        }
+      };
+      return obj;
+    }
+  };
+  try {
+    resetPlasmaGlowSpritesForTest();
+    assert.equal(ensurePlasmaGlowSprites(), true, 'Pre-baked 64x64 glow sprites must bake in DOM canvas environment');
+    assert.equal(offscreenCanvasesCreated, 2, 'Must bake exactly 2 offscreen 64x64 sprites (red + warm) ONCE');
+    assert.equal(offscreenGradientCalls, 2, 'Radial gradients allowed ONLY once during one-time sprite bake');
+    assert.equal(plasmaBoreFxStats.glowSpriteBakeCount, 1);
+    const sprites = getPlasmaGlowSprites();
+    assert.equal(sprites.red.width, 64);
+    assert.equal(sprites.warm.height, 64);
+
+    // 3 kolejne wywolania draw(): 0 nowych canvasow, 0 gradientow na glownym ctx, >0 drawImage!
+    for (let k = 0; k < 3; k++) {
+      const spSpy = makeSpyCtx(844, 390);
+      drawPlasmaBoreRockGlow(spSpy.ctx, mine, orbitalBeams, 4.0 + k * 0.016);
+      drawPlasmaBoreSplashRays(spSpy.ctx, orbitalBeams, 4.0 + k * 0.016);
+      const ss = spSpy.stats();
+      assert.equal(ss.clipCalls, 1, 'Rock glow must clip exactly once on heated-through wall');
+      assert.ok(ss.drawImageCalls >= 8, `Pre-baked sprite mode must stamp glow via ctx.drawImage (got ${ss.drawImageCalls})`);
+      assert.equal(ss.gradientCalls, 0, 'ZERO gradients allowed on main ctx in draw()');
+      assert.equal(ss.maxShadowBlur, 0, 'ZERO shadowBlur in draw()');
+      assert.equal(ss.filterUsed, false, 'ZERO ctx.filter in draw()');
+      assert.equal(ss.nanCount, 0, 'ZERO NaN in draw()');
+    }
+    assert.equal(offscreenCanvasesCreated, 2, 'Repeated draw() calls must NEVER allocate new offscreen canvases');
+    assert.equal(offscreenGradientCalls, 2, 'Repeated draw() calls must NEVER re-create gradients');
+  } finally {
+    resetPlasmaGlowSpritesForTest();
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+
+  // B. GRUBA SCIANA (~734 px na KOPALNI przy bastion.angle = -0.15): trwa proporcjonalnie dluzej (~7.7 s przy 95 px/s)!
   bastion.angle = -0.15;
   bastion.angularVelocity = 0;
   applyPlanetoidRotationInPlace(bastion);
@@ -1102,28 +1196,28 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
     `Expected thick KOPALNIA wall ~600..820px, got ${thickWallThick.toFixed(1)}px`);
 
   const btBeforeThick = plasmaBoreFxStats.breakthroughCount;
-  // Po 1.5 s (dawno po czasie przebicia cienkiej sciany!) gruba sciana nadal blokuje promien!
-  for (let f = 1; f <= 90; f++) {
+  // Po 3.0 s (dawno po czasie dogrzania cienkiej sciany ~2.2 s!) gruba sciana nadal sie nagrzewa (~285 px)!
+  for (let f = 1; f <= 180; f++) {
     feedOrbitalInput(0, 'NONE', 0, 0, false);
     updateArena4(1 / 60, [op]);
   }
   assert.equal(plasmaBoreFxStats.breakthroughCount, btBeforeThick,
-    'Thick wall (~734px) must NOT pierce after 1.5s');
-  assert.ok(Math.abs(p03BoreState.boreDepthPx - 300) < 12,
-    `After 1.5s on thick wall, boreDepthPx expected ~300px (got ${p03BoreState.boreDepthPx.toFixed(1)}px)`);
+    'Thick wall (~734px) must NOT reach inner collision after 3.0s at 95 px/s');
+  assert.ok(Math.abs(p03BoreState.heatDepthPx - 285) < 12,
+    `After 3.0s on thick wall at 95 px/s, heatDepthPx expected ~285px (got ${p03BoreState.heatDepthPx.toFixed(1)}px)`);
 
-  let thickBreakSec = -1;
-  for (let f = 91; f <= 300; f++) {
+  let thickReachSec = -1;
+  for (let f = 181; f <= 560; f++) {
     feedOrbitalInput(0, 'NONE', 0, 0, false);
     updateArena4(1 / 60, [op]);
     if (plasmaBoreFxStats.breakthroughCount > btBeforeThick) {
-      thickBreakSec = f / 60;
+      thickReachSec = f / 60;
       break;
     }
   }
-  const expectedThickSec = thickWallThick / PLASMA_BORE_SPEED_PX_PER_SEC;
-  assert.ok(thickBreakSec > thinBreakSec * 2.5 && Math.abs(thickBreakSec - expectedThickSec) <= 0.12,
-    `Thick wall (${thickWallThick.toFixed(1)}px) must pierce proportionally later at ~${expectedThickSec.toFixed(2)}s (got ${thickBreakSec.toFixed(2)}s vs thin ${thinBreakSec.toFixed(2)}s)`);
+  const expectedThickSec = thickWallThick / PLASMA_HEAT_SPEED_PX_PER_SEC;
+  assert.ok(thickReachSec > thinReachSec * 2.5 && Math.abs(thickReachSec - expectedThickSec) <= 0.14,
+    `Thick wall (${thickWallThick.toFixed(1)}px) must heat through proportionally later at ~${expectedThickSec.toFixed(2)}s (got ${thickReachSec.toFixed(2)}s vs thin ${thinReachSec.toFixed(2)}s)`);
 
   // C. Suniecie promieniem po powierzchniach: ograniczone pula ogniska (<=24, odstep >=72 px) + lekkie iskry + obrot 1:1 z planetoida
   for (let f = 0; f < 140; f++) {
@@ -1133,7 +1227,6 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
   const activeFires = orbitalPlasmaSurfaceFires.filter((x) => x.active);
   assert.ok(activeFires.length >= 2 && activeFires.length <= MAX_SURFACE_FIRES,
     `Sweeping across rock must ignite multiple bounded surface fires (got ${activeFires.length}/${MAX_SURFACE_FIRES})`);
-  // Weryfikacja minimalnego odstepu przestrzennego (~72 px) miedzy ogniskami na tej samej planetoidzie
   for (let i = 0; i < activeFires.length; i++) {
     for (let j = i + 1; j < activeFires.length; j++) {
       if (activeFires[i].planetoidId && activeFires[i].planetoidId === activeFires[j].planetoidId) {
@@ -1150,7 +1243,6 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
   const prevFy = sampleFire.worldY;
   mine.angle += 0.35;
   applyPlanetoidRotationInPlace(mine);
-  // Zjezdzamy promieniem w proznie, zeby przetestowac samo ognisko (bez glownego promienia)
   bastion.angle = -1.15;
   bastion.angularVelocity = 0;
   applyPlanetoidRotationInPlace(bastion);
@@ -1168,7 +1260,7 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
   assert.ok(walker.burnTimer > 0 && walker.burnIntensity > 0 && walker.burnAttacker === op,
     'Combatant stepping into burning rock surface fire must be ignited with native burn status');
 
-  // Audyt spyCtx warstwy swiata (ogniska + lekkie iskry): ZERO kielicha/#140d0c, 0 shadowBlur/grad/filter/NaN, 0 clipCalls
+  // Audyt spyCtx warstwy swiata (ogniska + lekkie iskry): ZERO #140d0c, 0 shadowBlur/grad/filter/NaN, 0 clipCalls
   const fireSpy = makeSpyCtx(844, 390);
   drawPlasmaBoreSplashRays(fireSpy.ctx, orbitalBeams, 6.0);
   const fsStats = fireSpy.stats();
@@ -1181,8 +1273,8 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
   assert.equal(fsStats.gradientCalls, 0);
   assert.equal(fsStats.filterUsed, false);
 
-  // D. Zejscie ze skaly i wygaszenie wiazki: stygnace slady (~4.6 s) i ogniska (~5.8 s) wygasaja czysto -> clipCalls === 0!
-  assert.equal(hasActiveCoolingBoreScars(), true, 'Leaving rock must leave subtle cooling thermal scars');
+  // D. Zejscie ze skaly i wygaszenie wiazki: stygnace slady (~5.0 s) i ogniska (~5.8 s) wygasaja czysto -> clipCalls === 0!
+  assert.equal(hasActiveCoolingBoreScars(), true, 'Leaving rock must leave soft cooling thermal scars');
   const scarSpy = makeSpyCtx(844, 390);
   drawPlasmaBoreRockGlow(scarSpy.ctx, mine, orbitalBeams, 6.5);
   assert.equal(scarSpy.stats().clipCalls, 1, 'Cooling scar on KOPALNIA must clip exactly once');
@@ -1192,7 +1284,7 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
   for (let f = 0; f < 390; f++) {
     updateArena4(1 / 60, [op]);
   }
-  assert.equal(hasActiveCoolingBoreScars(), false, 'Cooling thermal scars must fully fade out after ~4.6s');
+  assert.equal(hasActiveCoolingBoreScars(), false, 'Cooling thermal scars must fully fade out after ~5.0s');
   assert.equal(plasmaBoreFxStats.activeSurfaceFires, 0, 'Surface fires must cleanly extinguish after ~5.8s');
   const cooledSpy = makeSpyCtx(844, 390);
   const clipBeforeIdle = plasmaBoreFxStats.clipCalls;
@@ -1203,16 +1295,17 @@ test('7. P-03 px/s penetration (200 px/s thin vs thick wall), pass-through, char
   // E. Reset areny natychmiast zeruje wszystkie pule i stany do 0
   resetArena4();
   assert.equal(p03BoreState.active, false);
+  assert.equal(p03BoreState.heatDepthPx, 0);
   assert.equal(p03BoreState.boreDepthPx, 0);
   assert.equal(p03BoreState.progress, 0);
+  assert.equal(p03BoreState.heatReachedExit, false);
   assert.equal(p03BoreState.piercedWallCount, 0);
   assert.equal(hasActiveCoolingBoreScars(), false);
   assert.equal(plasmaBoreFxStats.activeSurfaceFires, 0);
   assert.equal(orbitalPlasmaBoreSparks.filter((x) => x.active).length, 0);
   assert.equal(orbitalPlasmaBoreScars.filter((x) => x.active).length, 0);
   assert.equal(orbitalPlasmaSurfaceFires.filter((x) => x.active).length, 0);
-  assert.equal(activePiercedBoreChannels.filter((x) => x.active).length, 0);
-  console.log(`  [MEASURE] P-03 px/s penetration: thin=${thinWallThick.toFixed(0)}px in ${thinBreakSec.toFixed(2)}s, thick=${thickWallThick.toFixed(0)}px in ${thickBreakSec.toFixed(2)}s | fires=${activeFires.length}/${MAX_SURFACE_FIRES}`);
+  console.log(`  [MEASURE] P-03 thermal conduction (95 px/s, NO pass-through): thin=${thinWallThick.toFixed(0)}px in ${thinReachSec.toFixed(2)}s, thick=${thickWallThick.toFixed(0)}px in ${thickReachSec.toFixed(2)}s | fires=${activeFires.length}/${MAX_SURFACE_FIRES}`);
   registerOrbitalEngineHooks(null);
 });
 

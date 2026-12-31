@@ -258,6 +258,29 @@ function applyOrbitalDamage(target, damage, hitX, hitY, impVx, impVy, owner, own
   }
 }
 
+function applyOrbitalThermalDamage(target, damage, hitX, hitY, owner, ownerName, weaponTag) {
+  if (!target || target.isDead || !(damage > 0)) return;
+  if (target.spawnProtectionTimer && target.spawnProtectionTimer > 0) return;
+
+  const hooks = getOrbitalEngineHooks();
+  const prevHp = (typeof target.hp === 'number') ? target.hp : 100;
+  target.hp = Math.max(0, prevHp - damage);
+  target.lastAttacker = owner || { name: ownerName, isKillstreak: true };
+  target.lastAttackerTimer = 240;
+
+  if (target.hp <= 0 && !target.isDead) {
+    target.isDead = true;
+    target.killer = owner || { name: ownerName, isKillstreak: true };
+    target.killedByKillstreak = true;
+    target.killedByHeadshot = false;
+    target.killerWeaponId = weaponTag || 'ORBITAL_RAILGUN';
+    target.respawnTimer = target.isBot ? 180 : 150;
+    target.deathImpulse = { vx: 0, vy: -1.8 };
+    target.deathHitPoint = { x: hitX, y: hitY };
+    if (hooks && typeof hooks.onKill === 'function') hooks.onKill(owner, target, weaponTag || 'ORBITAL_RAILGUN');
+  }
+}
+
 function applyOrbitalIgnite(target, attacker, durationFrames = 195, options = null) {
   if (!target || target.isDead) return;
   if (!target.isZombie && target.spawnProtectionTimer && target.spawnProtectionTimer > 0) return;
@@ -430,6 +453,7 @@ const turretDeps = {
   getHooks: getOrbitalEngineHooks,
   isHostile: isHostileToOrbital,
   applyDamage: applyOrbitalDamage,
+  applyThermalDamage: applyOrbitalThermalDamage,
   igniteCombatant: applyOrbitalIgnite,
   raycastPolygons: raycastArena4Polygons,
   raycastPolygonsInto: raycastArena4PolygonsInto,

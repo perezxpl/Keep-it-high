@@ -221,7 +221,8 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
   for (const prog of [0.35, 0.85, 1.0]) {
     orbitalBeams[0].active = true;
     orbitalBeams[0].boreActive = true;
-    orbitalBeams[0].borePierced = false;
+    orbitalBeams[0].heatReachedExit = prog >= 1.0;
+    orbitalBeams[0].borePierced = prog >= 1.0;
     orbitalBeams[0].borePlanetoidId = 'BASTION';
     orbitalBeams[0].boreProgress = prog;
     orbitalBeams[0].boreDepth = 240 * prog;
@@ -233,7 +234,7 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
     orbitalBeams[0].boreDirX = -1;
     orbitalBeams[0].boreDirY = 0;
     spawnPlasmaBoreSparks(p3.cx - 400, p3.cy, 1, 0, -1, 0, 2);
-    spawnPlasmaSurfaceFire(p3, p3.cx - 400, p3.cy, 1, 0, null, null, 24);
+    spawnPlasmaSurfaceFire(p3, p3.cx - 400, p3.cy, 1, 0, null, null, 24, prog >= 1.0);
     if (prog === 1.0) triggerPlasmaBoreBreakthrough(p3.cx - 640, p3.cy, -1, 0);
 
     const clipBefore = plasmaBoreFxStats.clipCalls;
@@ -251,14 +252,16 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
   }
   orbitalBeams[0].active = false;
   orbitalBeams[0].boreActive = false;
+  orbitalBeams[0].heatReachedExit = false;
+  orbitalBeams[0].borePierced = false;
 
-  // Stygnacy slad termiczny: 1 clip podczas stygniecia -> 0 po pelnym wygaszeniu (5 s),
+  // Stygnacy slad termiczny: 1 clip podczas stygniecia -> 0 po pelnym wygaszeniu (5.0 s),
   // ogniska powierzchniowe w przestrzeni swiata nie zwiekszaja clipCalls!
   spawnCoolingBoreScar('BASTION', -400, 0, -1, 0, 240, 240, 1.0, true);
   spy = createAuditCtx();
   drawArena4Background(spy.ctx, cam);
   assert.equal(spy.clipCalls, 1, 'Expected 1 clip() while cooling bore scar is active');
-  for (let f = 0; f < 300; f++) updatePlasmaBoreFx(1 / 60, planetoidStates);
+  for (let f = 0; f < 305; f++) updatePlasmaBoreFx(1 / 60, planetoidStates);
   spy = createAuditCtx();
   drawArena4Background(spy.ctx, cam);
   drawArena4Foreground(spy.ctx, cam);

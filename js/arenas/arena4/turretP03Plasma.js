@@ -8,9 +8,10 @@
 // - 30.0 s ciagly promien soniczno-plazmowy ("promien Godzilli") z multi-pierce (~320 DPS,
 //   polszerokosc 50 px), ciaglym odrzutem sonicznym, podpalaniem trafionych postaci (burn DoT),
 //   erupcja 145 px na skale (~130 DPS), natychmiastowa detonacja beczek i 3.0 s cooldownem.
-// - Przebijanie kolizji w stalym tempie PLASMA_BORE_SPEED_PX_PER_SEC = 200 px/s az do wyjscia
-//   po drugiej stronie bryly (a po przebiciu promien leci na wylot i moze przepalac kolejne sciany),
-//   z podpalaniem powierzchni i subtelnymi iskrami.
+// - Promien ZAWSZE zatrzymuje sie na pierwszej kolizji skaly (NIE przelatuje na wylot);
+//   cieplo przewodzi w glab skaly w tempie PLASMA_HEAT_SPEED_PX_PER_SEC = 95 px/s, a po
+//   dotarciu do przeciwleglej/wewnetrznej sciany rozpala ogien na krawedzi, sypie lekkimi
+//   iskrami i podpala wrogow w promieniu P03_INNER_HEAT_IGNITE_RADIUS = 155 px.
 // Importuje WYLACZNIE ./plasmaFx.js, ./plasmaBoreFx.js, ./planetoidPhysics.js, ../../audio/index.js
 // (0 cykli DAG, NIE importuje planetoidStrike.js). ZERO alokacji w petli. ZERO EMOJIS.
 // =========================================================================
@@ -27,11 +28,8 @@ import {
   resetPlasmaFx
 } from './plasmaFx.js';
 import {
-  MAX_ACTIVE_PIERCED_CHANNELS,
   computeLocalRockExitDistance,
   computeWorldPolygonExitDistance,
-  clearActivePiercedBoreChannels,
-  setActivePiercedBoreChannel,
   spawnCoolingBoreScar,
   triggerPlasmaBoreBreakthrough,
   spawnPlasmaBoreSparks,
@@ -58,97 +56,42 @@ export const P03_IMPACT_RADIUS = 145;
 export const P03_IMPACT_DPS = 130;
 export const P03_AUDIO_PULSE_INTERVAL = 0.75;
 
-export const PLASMA_BORE_SPEED_PX_PER_SEC = 200;
+export const PLASMA_HEAT_SPEED_PX_PER_SEC = 95;
+export const PLASMA_BORE_SPEED_PX_PER_SEC = PLASMA_HEAT_SPEED_PX_PER_SEC;
+export const P03_INNER_HEAT_IGNITE_RADIUS = 155;
+export const P03_INNER_HEAT_DPS = 22;
 export const P03_BORE_TOLERANCE = 95;
 export const P03_BORE_MAX_THICKNESS = 2400;
 export const P03_BURN_DURATION_FRAMES = 195; // ~3.25 s (60 fps) w natywnym systemie podpalenia
+export const P03_INNER_BURN_DURATION_FRAMES = 180; // ~3.0 s podpalenie od rozgrzanej wewnetrznej sciany
 const P03_BORE_DIR_COS_MIN = 0.9063; // cos(25 deg)
-const P03_WALL_EXIT_EPS = 6;
 const _p03BeamBurnOpts = Object.freeze({ maxDuration: 240, intensity: 0.85, maxIntensity: 1.0 });
+const _p03InnerHeatBurnOpts = Object.freeze({ maxDuration: 220, intensity: 0.72, maxIntensity: 1.0 });
 
 export const p03BoreState = {
-  active: false,
-  planetoidId: null,
-  platRef: null,
-  anchorLocalX: 0,
-  anchorLocalY: 0,
-  anchorDirLocalX: -1,
-  anchorDirLocalY: 0,
-  entryLocalX: 0,
-  entryLocalY: 0,
-  dirLocalX: -1,
-  dirLocalY: 0,
-  hitWorldX: 0,
-  hitWorldY: 0,
-  exitLocalX: 0,
-  exitLocalY: 0,
-  exitWorldX: 0,
-  exitWorldY: 0,
-  entryDist: 0,
-  exitDist: 0,
-  rockThicknessPx: 0,
-  rockThickness: 0,
-  boreDepthPx: 0,
-  depth: 0,
-  dirWorldX: -1,
-  dirWorldY: 0,
-  timer: 0,
-  progress: 0,
-  breakthroughTriggered: false,
-  piercedWallCount: 0
+  active: false, planetoidId: null, platRef: null,
+  anchorLocalX: 0, anchorLocalY: 0, anchorDirLocalX: -1, anchorDirLocalY: 0,
+  entryLocalX: 0, entryLocalY: 0, dirLocalX: -1, dirLocalY: 0,
+  hitWorldX: 0, hitWorldY: 0, exitLocalX: 0, exitLocalY: 0,
+  exitWorldX: 0, exitWorldY: 0, exitNormalWorldX: -1, exitNormalWorldY: 0,
+  exitTangentWorldX: 0, exitTangentWorldY: -1, exitSegLeft: 0, exitSegRight: 0,
+  entryDist: 0, exitDist: 0, rockThicknessPx: 0, rockThickness: 0,
+  heatDepthPx: 0, boreDepthPx: 0, depth: 0, dirWorldX: -1, dirWorldY: 0,
+  timer: 0, progress: 0, heatReachedExit: false, breakthroughTriggered: false,
+  innerFireRefreshTimer: 0, innerSparkTimer: 0, piercedWallCount: 0
 };
-
-// Prealokowana lista aktualnie przebitych scian w linii promienia (0 alokacji w petli)
-const _piercedWalls = new Array(MAX_ACTIVE_PIERCED_CHANNELS);
-for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
-  _piercedWalls[i] = {
-    active: false,
-    usedThisFrame: false,
-    planetoidId: null,
-    platRef: null,
-    entryLocalX: 0,
-    entryLocalY: 0,
-    dirLocalX: -1,
-    dirLocalY: 0,
-    thickness: 0,
-    seed: 0
-  };
-}
-let _piercedSeedSeq = 1;
 
 export const orbitalBeams = new Array(MAX_ORBITAL_BEAMS);
 for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
   orbitalBeams[i] = {
-    active: false,
-    x1: 0,
-    y1: 0,
-    x2: 0,
-    y2: 0,
-    life: 0,
-    maxLife: P03_BEAM_DURATION,
-    elapsed: 0,
-    color: '#38bdf8',
-    continuous: false,
-    hitRock: false,
-    nx: 0,
-    ny: -1,
-    hitNx: 0,
-    hitNy: -1,
-    planetoidId: null,
-    hitPlanetoidId: null,
-    boreActive: false,
-    boreProgress: 0,
-    boreDepth: 0,
-    boreRockThickness: 0,
-    borePlanetoidId: null,
-    boreHitX: 0,
-    boreHitY: 0,
-    boreExitX: 0,
-    boreExitY: 0,
-    boreDirX: -1,
-    boreDirY: 0,
-    borePierced: false,
-    borePiercedCount: 0
+    active: false, x1: 0, y1: 0, x2: 0, y2: 0,
+    life: 0, maxLife: P03_BEAM_DURATION, elapsed: 0,
+    color: '#38bdf8', continuous: false, hitRock: false,
+    nx: 0, ny: -1, hitNx: 0, hitNy: -1, planetoidId: null, hitPlanetoidId: null,
+    boreActive: false, boreProgress: 0, boreDepth: 0, heatDepthPx: 0,
+    boreRockThickness: 0, borePlanetoidId: null,
+    boreHitX: 0, boreHitY: 0, boreExitX: 0, boreExitY: 0,
+    boreDirX: -1, boreDirY: 0, heatReachedExit: false, borePierced: false, borePiercedCount: 0
   };
 }
 
@@ -164,33 +107,10 @@ let _hasLastScorch = false;
 const _muzzleTipScratch = { mx: 0, my: 0, cosA: 1, sinA: 0 };
 const _hitNormalScratch = { nx: 0, ny: -1, hitPlanetoidId: null };
 const _rayHitScratch = { hit: false, t: 1.0001, x: 0, y: 0, nx: 0, ny: -1, plat: null };
+const _exitInfoScratch = { valid: false, dist: 0, nx: -1, ny: 0, tx: 0, ty: -1, segLeft: 0, segRight: 0 };
 const _traceOutScratch = {
-  hitRock: false,
-  fx2: 0,
-  fy2: 0,
-  nx: 0,
-  ny: -1,
-  hitPlanetoidId: null,
-  hitPlat: null,
-  inAnyRock: false
-};
-const _lastPiercedScratch = {
-  valid: false,
-  planetoidId: null,
-  platRef: null,
-  entryLocalX: 0,
-  entryLocalY: 0,
-  dirLocalX: -1,
-  dirLocalY: 0,
-  hitWorldX: 0,
-  hitWorldY: 0,
-  exitLocalX: 0,
-  exitLocalY: 0,
-  exitWorldX: 0,
-  exitWorldY: 0,
-  entryDist: 0,
-  exitDist: 0,
-  thickness: 0
+  hitRock: false, fx2: 0, fy2: 0, nx: 0, ny: -1,
+  hitPlanetoidId: null, hitPlat: null, inAnyRock: false, heatReachedExit: false
 };
 const _beamLoopOpts = { x: 0, y: 0, gain: 0.76, pitch: 1.0, fadeInSec: 0.14, spatial: true };
 const _boreLoopOpts = { x: 0, y: 0, gain: 0.38, pitch: 0.92, fadeInSec: 0.08, spatial: true };
@@ -347,11 +267,11 @@ function clamp(v, lo, hi) {
 
 function commitActiveBoreToCoolingScar() {
   if (!p03BoreState.planetoidId) return;
-  if (p03BoreState.boreDepthPx <= 6) return;
+  if (p03BoreState.heatDepthPx <= 3) return;
   const thick = (Number.isFinite(p03BoreState.rockThicknessPx) && p03BoreState.rockThicknessPx > 6)
     ? p03BoreState.rockThicknessPx
-    : Math.max(24, p03BoreState.boreDepthPx);
-  const heat = clamp(0.32 + 0.68 * Math.max(p03BoreState.progress, Math.min(1, p03BoreState.boreDepthPx / 160)), 0.25, 1.0);
+    : Math.max(24, p03BoreState.heatDepthPx);
+  const heat = clamp(0.32 + 0.68 * Math.max(p03BoreState.progress, Math.min(1, p03BoreState.heatDepthPx / 160)), 0.25, 1.0);
   spawnCoolingBoreScar(
     p03BoreState.planetoidId,
     p03BoreState.entryLocalX,
@@ -359,36 +279,10 @@ function commitActiveBoreToCoolingScar() {
     p03BoreState.dirLocalX,
     p03BoreState.dirLocalY,
     thick,
-    Math.min(thick, p03BoreState.boreDepthPx),
+    Math.min(thick, p03BoreState.heatDepthPx),
     heat,
-    p03BoreState.breakthroughTriggered
+    p03BoreState.heatReachedExit
   );
-}
-
-function retireAllPiercedWalls(commitCooling = true) {
-  for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
-    const pw = _piercedWalls[i];
-    if (!pw.active) continue;
-    if (commitCooling && pw.planetoidId && pw.thickness > 6) {
-      spawnCoolingBoreScar(
-        pw.planetoidId,
-        pw.entryLocalX,
-        pw.entryLocalY,
-        pw.dirLocalX,
-        pw.dirLocalY,
-        pw.thickness,
-        pw.thickness,
-        0.92,
-        true
-      );
-    }
-    pw.active = false;
-    pw.usedThisFrame = false;
-    pw.planetoidId = null;
-    pw.platRef = null;
-    pw.thickness = 0;
-  }
-  clearActivePiercedBoreChannels();
 }
 
 function clearActiveBoreFields() {
@@ -400,16 +294,20 @@ function clearActiveBoreFields() {
   p03BoreState.hitWorldX = 0; p03BoreState.hitWorldY = 0;
   p03BoreState.exitLocalX = 0; p03BoreState.exitLocalY = 0;
   p03BoreState.exitWorldX = 0; p03BoreState.exitWorldY = 0;
+  p03BoreState.exitNormalWorldX = -1; p03BoreState.exitNormalWorldY = 0;
+  p03BoreState.exitTangentWorldX = 0; p03BoreState.exitTangentWorldY = -1;
+  p03BoreState.exitSegLeft = 0; p03BoreState.exitSegRight = 0;
   p03BoreState.entryDist = 0; p03BoreState.exitDist = 0;
   p03BoreState.rockThicknessPx = 0; p03BoreState.rockThickness = 0;
-  p03BoreState.boreDepthPx = 0; p03BoreState.depth = 0;
+  p03BoreState.heatDepthPx = 0; p03BoreState.boreDepthPx = 0; p03BoreState.depth = 0;
   p03BoreState.dirWorldX = -1; p03BoreState.dirWorldY = 0;
   p03BoreState.timer = 0; p03BoreState.progress = 0;
-  p03BoreState.breakthroughTriggered = false; p03BoreState.piercedWallCount = 0;
+  p03BoreState.heatReachedExit = false; p03BoreState.breakthroughTriggered = false;
+  p03BoreState.innerFireRefreshTimer = 0; p03BoreState.innerSparkTimer = 0;
+  p03BoreState.piercedWallCount = 0;
 }
 
-function resetBoreState(commitPierced = false) {
-  retireAllPiercedWalls(commitPierced);
+function resetBoreState() {
   clearActiveBoreFields();
 }
 
@@ -417,72 +315,16 @@ function syncBoreToBeam(bm) {
   if (!bm) return;
   bm.boreActive = p03BoreState.active;
   bm.boreProgress = p03BoreState.progress;
-  bm.boreDepth = p03BoreState.boreDepthPx;
+  bm.boreDepth = p03BoreState.heatDepthPx;
+  bm.heatDepthPx = p03BoreState.heatDepthPx;
   bm.boreRockThickness = p03BoreState.rockThicknessPx;
   bm.borePlanetoidId = p03BoreState.planetoidId;
   bm.boreHitX = p03BoreState.hitWorldX; bm.boreHitY = p03BoreState.hitWorldY;
   bm.boreExitX = p03BoreState.exitWorldX; bm.boreExitY = p03BoreState.exitWorldY;
   bm.boreDirX = p03BoreState.dirWorldX; bm.boreDirY = p03BoreState.dirWorldY;
-  bm.borePierced = p03BoreState.breakthroughTriggered;
-  bm.borePiercedCount = p03BoreState.piercedWallCount;
-}
-
-function recordLastPiercedWall(
-  planetoidId, platRef, localX, localY, localDirX, localDirY,
-  hx, hy, exitWorldX, exitWorldY, entryDist, exitDist, thickness
-) {
-  const lp = _lastPiercedScratch;
-  lp.valid = true; lp.planetoidId = planetoidId; lp.platRef = platRef;
-  lp.entryLocalX = localX; lp.entryLocalY = localY;
-  lp.dirLocalX = localDirX; lp.dirLocalY = localDirY;
-  lp.hitWorldX = hx; lp.hitWorldY = hy;
-  lp.exitLocalX = localX + localDirX * thickness;
-  lp.exitLocalY = localY + localDirY * thickness;
-  lp.exitWorldX = exitWorldX; lp.exitWorldY = exitWorldY;
-  lp.entryDist = entryDist; lp.exitDist = exitDist; lp.thickness = thickness;
-}
-
-function findMatchingPiercedWall(planetoidId, platRef, localX, localY, localDirX, localDirY, liveThickness) {
-  const tolSq = P03_BORE_TOLERANCE * P03_BORE_TOLERANCE;
-  for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
-    const pw = _piercedWalls[i];
-    if (!pw.active || pw.usedThisFrame) continue;
-    if (pw.planetoidId !== planetoidId) continue;
-    if (!planetoidId && pw.platRef !== platRef) continue;
-    const dx = localX - pw.entryLocalX;
-    const dy = localY - pw.entryLocalY;
-    if (dx * dx + dy * dy > tolSq) continue;
-    const dirDot = localDirX * pw.dirLocalX + localDirY * pw.dirLocalY;
-    if (dirDot < P03_BORE_DIR_COS_MIN) continue;
-    // Zapobiega przeskoczeniu na znacznie grubsza sciane bez przepalenia
-    if (liveThickness > pw.thickness + 95) continue;
-    return pw;
-  }
-  return null;
-}
-
-function addPiercedWall(planetoidId, platRef, localX, localY, localDirX, localDirY, thickness) {
-  let slot = null;
-  for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
-    if (!_piercedWalls[i].active) {
-      slot = _piercedWalls[i];
-      break;
-    }
-  }
-  if (!slot) {
-    slot = _piercedWalls[0];
-  }
-  slot.active = true;
-  slot.usedThisFrame = true;
-  slot.planetoidId = planetoidId || null;
-  slot.platRef = platRef || null;
-  slot.entryLocalX = localX;
-  slot.entryLocalY = localY;
-  slot.dirLocalX = localDirX;
-  slot.dirLocalY = localDirY;
-  slot.thickness = thickness;
-  slot.seed = (_piercedSeedSeq++ * 2.17) % 100;
-  return slot;
+  bm.heatReachedExit = p03BoreState.heatReachedExit;
+  bm.borePierced = p03BoreState.heatReachedExit;
+  bm.borePiercedCount = 0;
 }
 
 function castRayZeroAlloc(x1, y1, x2, y2, ignorePlanetoidId, deps) {
@@ -493,236 +335,244 @@ function castRayZeroAlloc(x1, y1, x2, y2, ignorePlanetoidId, deps) {
 }
 
 /**
- * Sledzi wiazke P-03 z fizycznym przepalaniem kolizji w tempie PLASMA_BORE_SPEED_PX_PER_SEC (200 px/s):
- * - wyznacza dokladny odcinek [entryDist, exitDist] i grubosc rockThicknessPx = max(1, exitDist - entryDist),
- * - przechodzi na wylot przez sciany juz przebite (dopoki wiazka trzyma kanal),
- * - gdy boreDepthPx >= rockThicknessPx: przebija sciane (iskry + ogien na wylocie i wlocie) i leci dalej
- *   (a jesli za nia jest kolejna kolizja, zaczyna przepalac kolejna sciane od 0),
- * - przy sunieciu poza tolerancje jednego kanalu odklada stygnacy slad, iskry i ogien powierzchniowy.
+ * Rozpala glowne ognisko dokladnie na wewnetrznej/przeciwleglej krawedzi kolizji (exitPoint)
+ * oraz 1-2 mniejsze boczne ogniska wzdluz tej samej krawedzi (jesli segment kolizji na to pozwala).
+ */
+function spawnInnerWallExitFires(hitPs, exitX, exitY, nx, ny, tx, ty, segLeft, segRight, owner, ownerTeam) {
+  spawnPlasmaSurfaceFire(hitPs, exitX, exitY, nx, ny, owner, ownerTeam, 30, true);
+  if (segLeft >= 78) {
+    const offL = Math.max(74, Math.min(segLeft - 4, 84));
+    spawnPlasmaSurfaceFire(hitPs, exitX - tx * offL, exitY - ty * offL, nx, ny, owner, ownerTeam, 22, false);
+  }
+  if (segRight >= 78) {
+    const offR = Math.max(74, Math.min(segRight - 4, 84));
+    spawnPlasmaSurfaceFire(hitPs, exitX + tx * offR, exitY + ty * offR, nx, ny, owner, ownerTeam, 22, false);
+  }
+}
+
+/**
+ * Sledzi wiazke P-03 z przewodzeniem ciepla w skale w tempie PLASMA_HEAT_SPEED_PX_PER_SEC (95 px/s):
+ * - Promien ZAWSZE zatrzymuje sie na pierwszej kolizji skaly/planetoidy (entryPoint) — NIGDY nie przelatuje na wylot!
+ * - Wyznacza dokladna grubosc sciany rockThicknessPx = max(1, exitDist - entryDist) oraz geometrie wewnetrznej krawedzi.
+ * - Rosnie heatDepthPx = min(rockThicknessPx, heatDepthPx + 95 * dt).
+ * - Gdy heatDepthPx >= rockThicknessPx (cieplo dociera do wewnetrznej kolizji exitPoint):
+ *   rozpala i stale podsyca ogien na wewnetrznej krawedzi + sypie lekkimi iskrami do jaskini/za sciane.
+ * - Przy sunieciu wiazki poza tolerancje odklada stygnacy slad (~5.0 s), lekkie iskry i ogien powierzchniowy.
  * ZERO alokacji w petli.
  */
-function traceP03BeamWithPenetration(mx, my, cosA, sinA, range, ownPlanetoidId, safeDt, owner, ownerTeam, deps) {
+function traceP03BeamThermalConduction(mx, my, cosA, sinA, range, ownPlanetoidId, safeDt, owner, ownerTeam, deps) {
   const endX = mx + cosA * range;
   const endY = my + sinA * range;
-
-  for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
-    _piercedWalls[i].usedThisFrame = false;
-  }
-  _lastPiercedScratch.valid = false;
-
-  let curDist = 0;
-  let blockingFound = false;
-  let fx2 = endX;
-  let fy2 = endY;
-  let outNx = -cosA;
-  let outNy = -sinA;
-  let outPlanetoidId = null;
-  let outPlat = null;
   const tolSq = P03_BORE_TOLERANCE * P03_BORE_TOLERANCE;
 
-  for (let step = 0; step <= MAX_ACTIVE_PIERCED_CHANNELS; step++) {
-    const sx = mx + cosA * curDist;
-    const sy = my + sinA * curDist;
-    const hit = castRayZeroAlloc(sx, sy, endX, endY, ownPlanetoidId, deps);
-    if (!hit) {
-      fx2 = endX;
-      fy2 = endY;
-      outNx = -cosA;
-      outNy = -sinA;
-      outPlanetoidId = null;
-      outPlat = null;
-      break;
-    }
-
-    const hx = hit.x;
-    const hy = hit.y;
-    const hitPlat = hit.plat || null;
-    const hitInfo = resolveHitNormalAndPlanetoid(hit, cosA, sinA);
-    const nx = hitInfo.nx;
-    const ny = hitInfo.ny;
-    const hitPlanetoidId = hitInfo.hitPlanetoidId;
-    const segStepDist = Math.hypot(hx - sx, hy - sy);
-    const entryDist = curDist + segStepDist;
-
-    if (hitPlat && hitPlat.isWall) {
-      fx2 = hx; fy2 = hy; outNx = nx; outNy = ny; outPlanetoidId = null; outPlat = hitPlat;
-      blockingFound = true;
-      if (p03BoreState.active || p03BoreState.boreDepthPx > 0 || p03BoreState.planetoidId !== null) {
-        commitActiveBoreToCoolingScar();
-        clearActiveBoreFields();
-      }
-      break;
-    }
-
-    const hitPs = hitPlanetoidId ? getPlanetoidStateById(hitPlanetoidId) : null;
-    let localX = hx, localY = hy, localDirX = cosA, localDirY = sinA;
-    let rockThicknessPx = P03_BORE_MAX_THICKNESS;
-
-    if (hitPs) {
-      const cosP = Number.isFinite(hitPs.cos) ? hitPs.cos : Math.cos(hitPs.angle || 0);
-      const sinP = Number.isFinite(hitPs.sin) ? hitPs.sin : Math.sin(hitPs.angle || 0);
-      const relX = hx - hitPs.cx, relY = hy - hitPs.cy;
-      localX = relX * cosP + relY * sinP;
-      localY = -relX * sinP + relY * cosP;
-      localDirX = cosA * cosP + sinA * sinP;
-      localDirY = -cosA * sinP + sinA * cosP;
-      rockThicknessPx = computeLocalRockExitDistance(hitPs, localX, localY, localDirX, localDirY, P03_BORE_MAX_THICKNESS);
-    } else if (hitPlat && hitPlat.isClosedPolygon && Array.isArray(hitPlat.polygon)) {
-      rockThicknessPx = computeWorldPolygonExitDistance(hitPlat.polygon, hx, hy, cosA, sinA, P03_BORE_MAX_THICKNESS);
-    }
-
-    rockThicknessPx = Math.max(1, rockThicknessPx);
-    const exitDist = entryDist + rockThicknessPx;
-    const exitWorldX = hx + cosA * rockThicknessPx;
-    const exitWorldY = hy + sinA * rockThicknessPx;
-
-    // 1. Sprawdz, czy ta sciana zostala juz przebita na tym samym kanale
-    const matchedPierced = findMatchingPiercedWall(hitPlanetoidId, hitPlat, localX, localY, localDirX, localDirY, rockThicknessPx);
-    if (matchedPierced) {
-      matchedPierced.usedThisFrame = true;
-      matchedPierced.entryLocalX = localX; matchedPierced.entryLocalY = localY;
-      matchedPierced.dirLocalX = localDirX; matchedPierced.dirLocalY = localDirY;
-      matchedPierced.thickness = rockThicknessPx;
-      recordLastPiercedWall(hitPlanetoidId, hitPlat, localX, localY, localDirX, localDirY, hx, hy, exitWorldX, exitWorldY, entryDist, exitDist, rockThicknessPx);
-      curDist = exitDist + P03_WALL_EXIT_EPS;
-      if (curDist >= range - 2) {
-        fx2 = endX; fy2 = endY; outNx = -cosA; outNy = -sinA; outPlanetoidId = null; outPlat = null;
-        break;
-      }
-      continue;
-    }
-
-    // 2. Sciana blokuje promien: aktualizujemy boreDepthPx w stalym tempie PLASMA_BORE_SPEED_PX_PER_SEC
-    let sameChannel = false;
-    const prevWasBlocking = !p03BoreState.breakthroughTriggered && (p03BoreState.planetoidId !== null || p03BoreState.platRef !== null);
-    if (prevWasBlocking && p03BoreState.planetoidId === hitPlanetoidId && (hitPlanetoidId || p03BoreState.platRef === hitPlat)) {
-      const dlx = localX - p03BoreState.anchorLocalX;
-      const dly = localY - p03BoreState.anchorLocalY;
-      const dirDot = localDirX * p03BoreState.anchorDirLocalX + localDirY * p03BoreState.anchorDirLocalY;
-      if (dlx * dlx + dly * dly <= tolSq && dirDot >= P03_BORE_DIR_COS_MIN && Math.abs(entryDist - p03BoreState.entryDist) <= 220) {
-        sameChannel = true;
-      }
-    }
-
-    if (sameChannel) {
-      p03BoreState.boreDepthPx += PLASMA_BORE_SPEED_PX_PER_SEC * safeDt;
-      p03BoreState.timer += safeDt;
-    } else {
-      if (prevWasBlocking) commitActiveBoreToCoolingScar();
-      p03BoreState.planetoidId = hitPlanetoidId; p03BoreState.platRef = hitPlat;
-      p03BoreState.anchorLocalX = localX; p03BoreState.anchorLocalY = localY;
-      p03BoreState.anchorDirLocalX = localDirX; p03BoreState.anchorDirLocalY = localDirY;
-      p03BoreState.boreDepthPx = 0; p03BoreState.timer = 0; p03BoreState.breakthroughTriggered = false;
-      if (safeDt > 0) {
-        spawnPlasmaBoreSparks(hx, hy, nx, ny, cosA, sinA, 2);
-        spawnPlasmaSurfaceFire(hitPs, hx, hy, nx, ny, owner, ownerTeam, 24);
-      }
-    }
-
-    // 3. Przebicie tej sciany, gdy boreDepthPx >= rockThicknessPx -> promien leci na wylot!
-    if (p03BoreState.boreDepthPx >= rockThicknessPx) {
-      triggerPlasmaBoreBreakthrough(exitWorldX, exitWorldY, cosA, sinA);
-      spawnPlasmaSurfaceFire(hitPs, exitWorldX, exitWorldY, cosA, sinA, owner, ownerTeam, 28);
-      spawnPlasmaSurfaceFire(hitPs, hx, hy, nx, ny, owner, ownerTeam, 25);
-      addPiercedWall(hitPlanetoidId, hitPlat, localX, localY, localDirX, localDirY, rockThicknessPx);
-      recordLastPiercedWall(hitPlanetoidId, hitPlat, localX, localY, localDirX, localDirY, hx, hy, exitWorldX, exitWorldY, entryDist, exitDist, rockThicknessPx);
+  const hit = castRayZeroAlloc(mx, my, endX, endY, ownPlanetoidId, deps);
+  if (!hit) {
+    if (p03BoreState.active || p03BoreState.heatDepthPx > 0 || p03BoreState.planetoidId !== null || p03BoreState.platRef !== null) {
+      commitActiveBoreToCoolingScar();
       clearActiveBoreFields();
-      curDist = exitDist + P03_WALL_EXIT_EPS;
-      if (curDist >= range - 2) {
-        fx2 = endX; fy2 = endY; outNx = -cosA; outNy = -sinA; outPlanetoidId = null; outPlat = null;
-        break;
-      }
-      continue;
     }
-
-    // 4. Sciana nadal blokuje promien (boreDepthPx < rockThicknessPx)
-    blockingFound = true;
-    fx2 = hx; fy2 = hy; outNx = nx; outNy = ny; outPlanetoidId = hitPlanetoidId; outPlat = hitPlat;
-    p03BoreState.entryLocalX = localX; p03BoreState.entryLocalY = localY;
-    p03BoreState.dirLocalX = localDirX; p03BoreState.dirLocalY = localDirY;
-    p03BoreState.hitWorldX = hx; p03BoreState.hitWorldY = hy;
-    p03BoreState.entryDist = entryDist; p03BoreState.exitDist = exitDist;
-    p03BoreState.rockThicknessPx = rockThicknessPx; p03BoreState.rockThickness = rockThicknessPx;
-    p03BoreState.exitLocalX = localX + localDirX * rockThicknessPx;
-    p03BoreState.exitLocalY = localY + localDirY * rockThicknessPx;
-    p03BoreState.exitWorldX = exitWorldX; p03BoreState.exitWorldY = exitWorldY;
-    p03BoreState.dirWorldX = cosA; p03BoreState.dirWorldY = sinA;
-    p03BoreState.depth = p03BoreState.boreDepthPx;
-    p03BoreState.progress = clamp(p03BoreState.boreDepthPx / rockThicknessPx, 0, 1);
-    p03BoreState.active = p03BoreState.boreDepthPx > 0.5 && (hitPlanetoidId !== null || hitPlat !== null);
-    p03BoreState.breakthroughTriggered = false;
-    break;
+    _traceOutScratch.hitRock = false;
+    _traceOutScratch.fx2 = endX;
+    _traceOutScratch.fy2 = endY;
+    _traceOutScratch.nx = -cosA;
+    _traceOutScratch.ny = -sinA;
+    _traceOutScratch.hitPlanetoidId = null;
+    _traceOutScratch.hitPlat = null;
+    _traceOutScratch.inAnyRock = false;
+    _traceOutScratch.heatReachedExit = false;
+    return _traceOutScratch;
   }
 
-  // Wycofujemy nieuzywane przebite kanaly (wiazka zjechala ze sciany -> plynne stygniecie 4-5 s)
-  let piercedCount = 0;
-  clearActivePiercedBoreChannels();
-  for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
-    const pw = _piercedWalls[i];
-    if (!pw.active) continue;
-    if (!pw.usedThisFrame) {
-      if (pw.planetoidId && pw.thickness > 6) {
-        spawnCoolingBoreScar(
-          pw.planetoidId,
-          pw.entryLocalX,
-          pw.entryLocalY,
-          pw.dirLocalX,
-          pw.dirLocalY,
-          pw.thickness,
-          pw.thickness,
-          0.92,
-          true
+  const hx = hit.x;
+  const hy = hit.y;
+  const hitPlat = hit.plat || null;
+  const hitInfo = resolveHitNormalAndPlanetoid(hit, cosA, sinA);
+  const nx = hitInfo.nx;
+  const ny = hitInfo.ny;
+  const hitPlanetoidId = hitInfo.hitPlanetoidId;
+  const entryDist = Math.hypot(hx - mx, hy - my);
+
+  // Sciana graniczna mapy: zatrzymuje promien bez przewodzenia ciepla przez planetoidy
+  if (hitPlat && hitPlat.isWall) {
+    if (p03BoreState.active || p03BoreState.heatDepthPx > 0 || p03BoreState.planetoidId !== null || p03BoreState.platRef !== null) {
+      commitActiveBoreToCoolingScar();
+      clearActiveBoreFields();
+    }
+    _traceOutScratch.hitRock = true;
+    _traceOutScratch.fx2 = hx;
+    _traceOutScratch.fy2 = hy;
+    _traceOutScratch.nx = nx;
+    _traceOutScratch.ny = ny;
+    _traceOutScratch.hitPlanetoidId = null;
+    _traceOutScratch.hitPlat = hitPlat;
+    _traceOutScratch.inAnyRock = false;
+    _traceOutScratch.heatReachedExit = false;
+    return _traceOutScratch;
+  }
+
+  const hitPs = hitPlanetoidId ? getPlanetoidStateById(hitPlanetoidId) : null;
+  let localX = hx;
+  let localY = hy;
+  let localDirX = cosA;
+  let localDirY = sinA;
+  let rockThicknessPx = P03_BORE_MAX_THICKNESS;
+  let exitWorldNx = cosA;
+  let exitWorldNy = sinA;
+  let exitWorldTx = -sinA;
+  let exitWorldTy = cosA;
+  let exitSegLeft = 0;
+  let exitSegRight = 0;
+
+  _exitInfoScratch.valid = false;
+  if (hitPs) {
+    const cosP = Number.isFinite(hitPs.cos) ? hitPs.cos : Math.cos(hitPs.angle || 0);
+    const sinP = Number.isFinite(hitPs.sin) ? hitPs.sin : Math.sin(hitPs.angle || 0);
+    const relX = hx - hitPs.cx;
+    const relY = hy - hitPs.cy;
+    localX = relX * cosP + relY * sinP;
+    localY = -relX * sinP + relY * cosP;
+    localDirX = cosA * cosP + sinA * sinP;
+    localDirY = -cosA * sinP + sinA * cosP;
+    rockThicknessPx = computeLocalRockExitDistance(
+      hitPs, localX, localY, localDirX, localDirY, P03_BORE_MAX_THICKNESS, _exitInfoScratch
+    );
+    if (_exitInfoScratch.valid) {
+      exitWorldNx = _exitInfoScratch.nx * cosP - _exitInfoScratch.ny * sinP;
+      exitWorldNy = _exitInfoScratch.nx * sinP + _exitInfoScratch.ny * cosP;
+      exitWorldTx = _exitInfoScratch.tx * cosP - _exitInfoScratch.ty * sinP;
+      exitWorldTy = _exitInfoScratch.tx * sinP + _exitInfoScratch.ty * cosP;
+      exitSegLeft = _exitInfoScratch.segLeft;
+      exitSegRight = _exitInfoScratch.segRight;
+    }
+  } else if (hitPlat && hitPlat.isClosedPolygon && Array.isArray(hitPlat.polygon)) {
+    rockThicknessPx = computeWorldPolygonExitDistance(
+      hitPlat.polygon, hx, hy, cosA, sinA, P03_BORE_MAX_THICKNESS, _exitInfoScratch
+    );
+    if (_exitInfoScratch.valid) {
+      exitWorldNx = _exitInfoScratch.nx;
+      exitWorldNy = _exitInfoScratch.ny;
+      exitWorldTx = _exitInfoScratch.tx;
+      exitWorldTy = _exitInfoScratch.ty;
+      exitSegLeft = _exitInfoScratch.segLeft;
+      exitSegRight = _exitInfoScratch.segRight;
+    }
+  }
+
+  rockThicknessPx = Math.max(1, rockThicknessPx);
+  const exitDist = entryDist + rockThicknessPx;
+  const exitWorldX = hx + cosA * rockThicknessPx;
+  const exitWorldY = hy + sinA * rockThicknessPx;
+
+  let sameChannel = false;
+  const prevWasHeating = (p03BoreState.planetoidId !== null || p03BoreState.platRef !== null);
+  if (prevWasHeating && p03BoreState.planetoidId === hitPlanetoidId && (hitPlanetoidId || p03BoreState.platRef === hitPlat)) {
+    const dlx = localX - p03BoreState.anchorLocalX;
+    const dly = localY - p03BoreState.anchorLocalY;
+    const dirDot = localDirX * p03BoreState.anchorDirLocalX + localDirY * p03BoreState.anchorDirLocalY;
+    if (dlx * dlx + dly * dly <= tolSq && dirDot >= P03_BORE_DIR_COS_MIN && Math.abs(entryDist - p03BoreState.entryDist) <= 220) {
+      sameChannel = true;
+    }
+  }
+
+  const prevReachedExit = sameChannel && p03BoreState.heatReachedExit;
+  if (sameChannel) {
+    p03BoreState.heatDepthPx = Math.min(rockThicknessPx, p03BoreState.heatDepthPx + PLASMA_HEAT_SPEED_PX_PER_SEC * safeDt);
+    p03BoreState.timer += safeDt;
+  } else {
+    if (prevWasHeating) commitActiveBoreToCoolingScar();
+    p03BoreState.planetoidId = hitPlanetoidId;
+    p03BoreState.platRef = hitPlat;
+    p03BoreState.anchorLocalX = localX;
+    p03BoreState.anchorLocalY = localY;
+    p03BoreState.anchorDirLocalX = localDirX;
+    p03BoreState.anchorDirLocalY = localDirY;
+    p03BoreState.heatDepthPx = 0;
+    p03BoreState.timer = 0;
+    p03BoreState.heatReachedExit = false;
+    p03BoreState.breakthroughTriggered = false;
+    p03BoreState.innerFireRefreshTimer = 0;
+    p03BoreState.innerSparkTimer = 0;
+    if (safeDt > 0) {
+      spawnPlasmaBoreSparks(hx, hy, nx, ny, cosA, sinA, 2);
+      spawnPlasmaSurfaceFire(hitPs, hx, hy, nx, ny, owner, ownerTeam, 24, false);
+    }
+  }
+
+  p03BoreState.entryLocalX = localX;
+  p03BoreState.entryLocalY = localY;
+  p03BoreState.dirLocalX = localDirX;
+  p03BoreState.dirLocalY = localDirY;
+  p03BoreState.hitWorldX = hx;
+  p03BoreState.hitWorldY = hy;
+  p03BoreState.entryDist = entryDist;
+  p03BoreState.exitDist = exitDist;
+  p03BoreState.rockThicknessPx = rockThicknessPx;
+  p03BoreState.rockThickness = rockThicknessPx;
+  p03BoreState.exitLocalX = localX + localDirX * rockThicknessPx;
+  p03BoreState.exitLocalY = localY + localDirY * rockThicknessPx;
+  p03BoreState.exitWorldX = exitWorldX;
+  p03BoreState.exitWorldY = exitWorldY;
+  p03BoreState.exitNormalWorldX = exitWorldNx;
+  p03BoreState.exitNormalWorldY = exitWorldNy;
+  p03BoreState.exitTangentWorldX = exitWorldTx;
+  p03BoreState.exitTangentWorldY = exitWorldTy;
+  p03BoreState.exitSegLeft = exitSegLeft;
+  p03BoreState.exitSegRight = exitSegRight;
+  p03BoreState.dirWorldX = cosA;
+  p03BoreState.dirWorldY = sinA;
+  p03BoreState.boreDepthPx = p03BoreState.heatDepthPx;
+  p03BoreState.depth = p03BoreState.heatDepthPx;
+  p03BoreState.progress = clamp(p03BoreState.heatDepthPx / rockThicknessPx, 0, 1);
+  p03BoreState.active = p03BoreState.heatDepthPx > 0.5 && (hitPlanetoidId !== null || hitPlat !== null);
+  p03BoreState.piercedWallCount = 0;
+
+  // Cieplo dotarlo do wewnetrznej/przeciwleglej kolizji (promien NADAL zatrzymuje sie na zewnetrznej!)
+  if (p03BoreState.heatDepthPx >= rockThicknessPx - 1e-4) {
+    p03BoreState.heatDepthPx = rockThicknessPx;
+    p03BoreState.boreDepthPx = rockThicknessPx;
+    p03BoreState.depth = rockThicknessPx;
+    p03BoreState.progress = 1.0;
+    p03BoreState.heatReachedExit = true;
+    p03BoreState.breakthroughTriggered = true;
+
+    if (!prevReachedExit) {
+      triggerPlasmaBoreBreakthrough(exitWorldX, exitWorldY, exitWorldNx, exitWorldNy);
+      spawnInnerWallExitFires(
+        hitPs, exitWorldX, exitWorldY, exitWorldNx, exitWorldNy,
+        exitWorldTx, exitWorldTy, exitSegLeft, exitSegRight, owner, ownerTeam
+      );
+      spawnPlasmaSurfaceFire(hitPs, hx, hy, nx, ny, owner, ownerTeam, 25, false);
+      p03BoreState.innerFireRefreshTimer = 0.24;
+      p03BoreState.innerSparkTimer = 0.10;
+    } else if (safeDt > 0) {
+      p03BoreState.innerFireRefreshTimer -= safeDt;
+      if (p03BoreState.innerFireRefreshTimer <= 0) {
+        p03BoreState.innerFireRefreshTimer = 0.24;
+        spawnInnerWallExitFires(
+          hitPs, exitWorldX, exitWorldY, exitWorldNx, exitWorldNy,
+          exitWorldTx, exitWorldTy, exitSegLeft, exitSegRight, owner, ownerTeam
         );
       }
-      pw.active = false;
-      pw.planetoidId = null;
-      pw.platRef = null;
-      pw.thickness = 0;
-      continue;
-    }
-    if (pw.planetoidId) {
-      setActivePiercedBoreChannel(
-        piercedCount,
-        pw.planetoidId,
-        pw.entryLocalX,
-        pw.entryLocalY,
-        pw.dirLocalX,
-        pw.dirLocalY,
-        pw.thickness,
-        1.0,
-        pw.seed
-      );
-    }
-    piercedCount++;
-  }
-
-  if (!blockingFound) {
-    if (piercedCount > 0 && _lastPiercedScratch.valid) {
-      const lp = _lastPiercedScratch;
-      p03BoreState.active = true; p03BoreState.planetoidId = lp.planetoidId; p03BoreState.platRef = lp.platRef;
-      p03BoreState.entryLocalX = lp.entryLocalX; p03BoreState.entryLocalY = lp.entryLocalY;
-      p03BoreState.dirLocalX = lp.dirLocalX; p03BoreState.dirLocalY = lp.dirLocalY;
-      p03BoreState.hitWorldX = lp.hitWorldX; p03BoreState.hitWorldY = lp.hitWorldY;
-      p03BoreState.exitLocalX = lp.exitLocalX; p03BoreState.exitLocalY = lp.exitLocalY;
-      p03BoreState.exitWorldX = lp.exitWorldX; p03BoreState.exitWorldY = lp.exitWorldY;
-      p03BoreState.entryDist = lp.entryDist; p03BoreState.exitDist = lp.exitDist;
-      p03BoreState.rockThicknessPx = lp.thickness; p03BoreState.rockThickness = lp.thickness;
-      p03BoreState.boreDepthPx = lp.thickness; p03BoreState.depth = lp.thickness;
-      p03BoreState.dirWorldX = cosA; p03BoreState.dirWorldY = sinA;
-      p03BoreState.progress = 1.0; p03BoreState.breakthroughTriggered = true; p03BoreState.piercedWallCount = piercedCount;
-    } else if (p03BoreState.active || p03BoreState.boreDepthPx > 0 || p03BoreState.planetoidId !== null || p03BoreState.platRef !== null) {
-      commitActiveBoreToCoolingScar();
-      resetBoreState(false);
+      p03BoreState.innerSparkTimer -= safeDt;
+      if (p03BoreState.innerSparkTimer <= 0) {
+        p03BoreState.innerSparkTimer = 0.11;
+        spawnPlasmaBoreSparks(exitWorldX, exitWorldY, exitWorldNx, exitWorldNy, cosA, sinA, 1);
+      }
     }
   } else {
-    p03BoreState.piercedWallCount = piercedCount;
+    p03BoreState.heatReachedExit = false;
+    p03BoreState.breakthroughTriggered = false;
   }
 
-  _traceOutScratch.hitRock = blockingFound;
-  _traceOutScratch.fx2 = fx2; _traceOutScratch.fy2 = fy2;
-  _traceOutScratch.nx = outNx; _traceOutScratch.ny = outNy;
-  _traceOutScratch.hitPlanetoidId = outPlanetoidId; _traceOutScratch.hitPlat = outPlat;
-  _traceOutScratch.inAnyRock = blockingFound || piercedCount > 0;
+  _traceOutScratch.hitRock = true;
+  _traceOutScratch.fx2 = hx;
+  _traceOutScratch.fy2 = hy;
+  _traceOutScratch.nx = nx;
+  _traceOutScratch.ny = ny;
+  _traceOutScratch.hitPlanetoidId = hitPlanetoidId;
+  _traceOutScratch.hitPlat = hitPlat;
+  _traceOutScratch.inAnyRock = true;
+  _traceOutScratch.heatReachedExit = p03BoreState.heatReachedExit;
   return _traceOutScratch;
 }
 
@@ -835,6 +685,7 @@ export function allocOrbitalBeam(
   slot.boreActive = false;
   slot.boreProgress = 0;
   slot.boreDepth = 0;
+  slot.heatDepthPx = 0;
   slot.boreRockThickness = 0;
   slot.borePlanetoidId = null;
   slot.boreHitX = 0;
@@ -843,6 +694,7 @@ export function allocOrbitalBeam(
   slot.boreExitY = 0;
   slot.boreDirX = -1;
   slot.boreDirY = 0;
+  slot.heatReachedExit = false;
   slot.borePierced = false;
   slot.borePiercedCount = 0;
   return slot;
@@ -957,6 +809,42 @@ function applyPlasmaBeamDamageTick(ps, mx, my, fx2, fy2, cosA, sinA, hitRock, be
   }
 }
 
+/**
+ * Strefa promieniowania cieplnego przy rozgrzanej wewnetrznej/przeciwleglej kolizji (exitPoint):
+ * gdy cieplo dotrze na druga strone skaly (heatDepthPx >= rockThicknessPx), podpala wrogow
+ * w promieniu P03_INNER_HEAT_IGNITE_RADIUS (155 px) przez natywny igniteCombatant i zadaje
+ * lagodne obrazenia termiczne/DoT (bez pelnego trafienia bezposredniej wiazki przez skale).
+ */
+function applyInnerWallHeatIgnition(exitX, exitY, safeDt, combatants, deps) {
+  if (!Array.isArray(combatants) || combatants.length === 0) return;
+  const ctrl = deps.controlState;
+  const rad = P03_INNER_HEAT_IGNITE_RADIUS;
+  const radSq = rad * rad;
+  const igniteFn = typeof deps.igniteCombatant === 'function' ? deps.igniteCombatant : null;
+  const thermalDmgFn = typeof deps.applyThermalDamage === 'function' ? deps.applyThermalDamage : null;
+  const baseDmg = P03_INNER_HEAT_DPS * safeDt;
+
+  for (let i = 0; i < combatants.length; i++) {
+    const tgt = combatants[i];
+    if (!deps.isHostile(tgt, ctrl.owner, ctrl.ownerTeam)) continue;
+    const cx = tgt.x + (tgt.w || 24) * 0.5;
+    const cy = tgt.y + (tgt.h || 70) * 0.5;
+    const dx = cx - exitX;
+    const dy = cy - exitY;
+    const dSq = dx * dx + dy * dy;
+    if (dSq > radSq) continue;
+
+    if (igniteFn && !tgt.isDead) {
+      igniteFn(tgt, ctrl.owner, P03_INNER_BURN_DURATION_FRAMES, _p03InnerHeatBurnOpts);
+    }
+    if (thermalDmgFn && baseDmg > 0 && !tgt.isDead) {
+      const dist = Math.sqrt(dSq);
+      const falloff = 0.35 + 0.65 * clamp(1 - dist / rad, 0, 1);
+      thermalDmgFn(tgt, baseDmg * falloff, cx, cy, ctrl.owner, ctrl.ownerName, 'ORBITAL_RAILGUN');
+    }
+  }
+}
+
 function getP03MuzzleTip(ps, recoilOverride) {
   const tDef = ps.def.turret;
   const aimA = ps.turretWorldAngle;
@@ -999,7 +887,7 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
   ps.terminalPulseTimer = 0.30;
   ps.chargeRatio = 1;
   resetScorchTrackState();
-  resetBoreState(false);
+  resetBoreState();
 
   const effMuzzle = Math.max(80, muzzleLen - kick * 0.65);
   const mx = ps.turretX + cosA * effMuzzle;
@@ -1018,7 +906,7 @@ export function fireP03PlasmaShot(ps, cosA, sinA, muzzleLen, combatants, fromNet
   }
 
   const range = tDef.range || 5600;
-  const tr = traceP03BeamWithPenetration(mx, my, cosA, sinA, range, ps.id, 0, ctrl.owner, ctrl.ownerTeam, deps);
+  const tr = traceP03BeamThermalConduction(mx, my, cosA, sinA, range, ps.id, 0, ctrl.owner, ctrl.ownerTeam, deps);
   const fx2 = tr.fx2;
   const fy2 = tr.fy2;
   const nx = tr.nx;
@@ -1108,7 +996,7 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
 
   const tip = getP03MuzzleTip(ps, ps.railRecoil);
   const range = tDef.range || 5600;
-  const tr = traceP03BeamWithPenetration(
+  const tr = traceP03BeamThermalConduction(
     tip.mx,
     tip.my,
     tip.cosA,
@@ -1157,12 +1045,17 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
   const pushStep = 28 * safeDt;
   applyPlasmaBeamDamageTick(ps, tip.mx, tip.my, fx2, fy2, tip.cosA, tip.sinA, hitRock, beamDmg, impDmg, pushStep, combatants, deps);
 
+  // Gdy cieplo przewodzone przez skale dotarlo do wewnetrznej kolizji, podpal wrogow w strefie 155 px przy exitPoint
+  if (tr.heatReachedExit) {
+    applyInnerWallHeatIgnition(p03BoreState.exitWorldX, p03BoreState.exitWorldY, safeDt, combatants, deps);
+  }
+
   // Odkladanie wypalonych szram oraz podpalanie powierzchni podczas suniecia promienia
   const hitSolidSurface = hitRock && !(tr.hitPlat && tr.hitPlat.isWall);
   if (hitSolidSurface) {
     const hitPs = hitPlanetoidId ? getPlanetoidStateById(hitPlanetoidId) : null;
     if (hitPlanetoidId) recordBeamSurfaceScorch(hitPlanetoidId, fx2, fy2, nx, ny, false);
-    spawnPlasmaSurfaceFire(hitPs, fx2, fy2, nx, ny, ctrl.owner, ctrl.ownerTeam, 24);
+    spawnPlasmaSurfaceFire(hitPs, fx2, fy2, nx, ny, ctrl.owner, ctrl.ownerTeam, 24, false);
   } else {
     _hasLastScorch = false;
     _lastScorchPlanetoidId = null;
@@ -1228,7 +1121,7 @@ function stepP03ContinuousBeam(ps, safeDt, combatants, deps) {
     }
     resetScorchTrackState();
     commitActiveBoreToCoolingScar();
-    resetBoreState(true);
+    resetBoreState();
     ps.plasmaPhase = 'COOLDOWN';
     ps.plasmaChargeTimer = 0;
     ps.plasmaChargeStage = 0;
@@ -1357,24 +1250,27 @@ export function updateP03Control(ps, safeDt, combatants, fireFn, deps) {
   }
 }
 
+function clearBeamBoreFields(bm) {
+  bm.boreActive = false; bm.boreProgress = 0; bm.boreDepth = 0; bm.heatDepthPx = 0;
+  bm.boreRockThickness = 0; bm.borePlanetoidId = null;
+  bm.boreExitX = 0; bm.boreExitY = 0;
+  bm.heatReachedExit = false; bm.borePierced = false; bm.borePiercedCount = 0;
+}
+
 export function abortP03Plasma(ps, ctrl, silent = false) {
   stopAllP03Loops(silent ? 0 : 0.20);
   if (_activeContinuousBeam) {
     _activeContinuousBeam.active = false;
-    _activeContinuousBeam.boreActive = false;
-    _activeContinuousBeam.boreProgress = 0;
-    _activeContinuousBeam.boreDepth = 0;
+    clearBeamBoreFields(_activeContinuousBeam);
     _activeContinuousBeam = null;
   }
   resetScorchTrackState();
   commitActiveBoreToCoolingScar();
-  resetBoreState(true);
+  resetBoreState();
   for (let i = 0; i < MAX_ORBITAL_BEAMS; i++) {
     if (orbitalBeams[i].active && (!ps || orbitalBeams[i].planetoidId === ps.id)) {
       orbitalBeams[i].active = false;
-      orbitalBeams[i].boreActive = false;
-      orbitalBeams[i].boreProgress = 0;
-      orbitalBeams[i].boreDepth = 0;
+      clearBeamBoreFields(orbitalBeams[i]);
     }
   }
   if (ps) {
@@ -1448,20 +1344,12 @@ export function resetP03Turret(deps) {
     orbitalBeams[i].active = false;
     orbitalBeams[i].continuous = false;
     orbitalBeams[i].hitPlanetoidId = null;
-    orbitalBeams[i].boreActive = false;
-    orbitalBeams[i].boreProgress = 0;
-    orbitalBeams[i].boreDepth = 0;
-    orbitalBeams[i].boreRockThickness = 0;
-    orbitalBeams[i].borePlanetoidId = null;
-    orbitalBeams[i].boreExitX = 0;
-    orbitalBeams[i].boreExitY = 0;
-    orbitalBeams[i].borePierced = false;
-    orbitalBeams[i].borePiercedCount = 0;
+    clearBeamBoreFields(orbitalBeams[i]);
   }
   _beamCursor = 0;
   _activeContinuousBeam = null;
   resetScorchTrackState();
-  resetBoreState(false);
+  resetBoreState();
   resetPlasmaFx();
   resetPlasmaBoreFx();
   if (deps && deps.controlState) {
