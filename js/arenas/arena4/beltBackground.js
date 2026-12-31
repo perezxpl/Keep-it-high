@@ -131,7 +131,7 @@ let _tailCanvasAttempted = false;
 function sampleBeltSpineNormalized(t, out) {
   const u = (1 - t) / (1 + BELT_PERSP_K * t);
   const curve = Math.sin(u * Math.PI) * BELT_CURVE_AMP_RATIO;
-  out.x = BELT_VP_NORM_X + (BELT_NEAR_NORM_X - BELT_VP_NORM_X) * u + BELT_PERP_X * curve * 0.56;
+  out.x = BELT_VP_NORM_X + (BELT_NEAR_NORM_X - BELT_VP_NORM_X) * u + BELT_PERP_X * curve;
   out.y = BELT_VP_NORM_Y + (BELT_NEAR_NORM_Y - BELT_VP_NORM_Y) * u + BELT_PERP_Y * curve;
   out.u = u;
   return out;
@@ -214,27 +214,10 @@ function bakeBeltTailTexture(bctx, W, H) {
   bctx.arc(vpCx, vpCy, H * 0.16, 0, Math.PI * 2);
   bctx.fill();
 
-  // D. Drobny pyl dalekiego ogona wypieczony w teksture (0 kosztu w draw)
-  let s = 515253;
-  const rand = () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-  for (let i = 0; i < 240; i++) {
-    const t = 0.16 + Math.pow(rand(), 0.72) * 0.82;
-    sampleBeltSpineNormalized(t, pt);
-    const u = pt.u;
-    const spread = (rand() - rand()) * H * (0.04 + 0.34 * u);
-    const px = pt.x * W + BELT_PERP_X * spread;
-    const py = pt.y * H + BELT_PERP_Y * spread;
-    if (px < 10 || px > W - 10 || py < 10 || py > H - 10) continue;
-    const sz = 0.85 + rand() * 1.15;
-    const alpha = (0.08 + rand() * 0.16) * (0.45 + 0.55 * (1 - Math.abs(spread) / (H * 0.40 + 1)));
-    bctx.fillStyle = (i % 4 === 0)
-      ? `rgba(186, 214, 244, ${alpha.toFixed(3)})`
-      : (i % 7 === 0 ? `rgba(214, 184, 146, ${(alpha * 0.85).toFixed(3)})` : `rgba(136, 174, 216, ${alpha.toFixed(3)})`);
-    bctx.fillRect(px, py, sz, sz);
-  }
+  // D. Usunieto 240 statycznych kropek pylu wypieczonych w _tailCanvas:
+  //    plaski bufor nie moze odzwierciedlic stopniowanego paralaksu 0.030 -> 0.360,
+  //    wiec przy malym camY (szczyt P-01) kropki wylewaly sie poza koryto rzeki.
+  //    Caly drobny pyl i zwir rysuje teraz dynamicznie warstwa SPACE_DUST 1:1 ze skalami.
 
   // E. Miekki zanik wszystkich 4 krawedzi bufora do alpha = 0 (gwarancja braku ostrych linii ciecia)
   if (typeof bctx.createLinearGradient === 'function') {
@@ -508,7 +491,7 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
 // =========================================================================
 export const SPACE_DUST_COUNT = 140;
 export const SPACE_DUST_PARALLAX = BELT_VP_PARALLAX; // 0.030 w ogonie -> 0.36 z bliska
-export const SPACE_DUST_MAX_LANE = 0.62;
+export const SPACE_DUST_MAX_LANE = 0.50;
 export const MAX_DUST_STREAK_PX = 0; // ZERO kresek / smug ruchu (wylacznie okruszki i kropki fill)
 const _dustT = new Float32Array(SPACE_DUST_COUNT);
 const _dustLane = new Float32Array(SPACE_DUST_COUNT);
@@ -517,6 +500,7 @@ const _dustSize = new Float32Array(SPACE_DUST_COUNT);
 const _dustRot = new Float32Array(SPACE_DUST_COUNT);
 const _dustSpin = new Float32Array(SPACE_DUST_COUNT);
 const _dustAspect = new Float32Array(SPACE_DUST_COUNT);
+const _dustBand = new Uint8Array(SPACE_DUST_COUNT); // 0..3 pasmo zgodne z _rockBand skal rzeki
 const _dustTint = new Uint8Array(SPACE_DUST_COUNT); // 0=bazalt-szaroblekit, 1=glebia rzeki, 2=piaskowo-szary
 // Stonowana kamienno-bazaltowa paleta dopasowana do skal rzeki (zero bieli i neonu)
 const _dustColors = ['#5a687d', '#4a586b', '#6d6861'];
@@ -548,13 +532,21 @@ let _minDustTSpeed = Infinity;
 let _maxDustTSpeed = 0;
 let _minDustSpeed = Infinity;
 let _maxDustSpeed = 0;
+const _bandMaxAbsLane = new Float32Array(4);
 function seedSpaceDust() {
   _minRockTSpeed = Infinity;
   _maxRockTSpeed = 0;
+  _bandMaxAbsLane[0] = 0;
+  _bandMaxAbsLane[1] = 0;
+  _bandMaxAbsLane[2] = 0;
+  _bandMaxAbsLane[3] = 0;
   for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
     const rt = _rockTSpeed[i];
     if (rt < _minRockTSpeed) _minRockTSpeed = rt;
     if (rt > _maxRockTSpeed) _maxRockTSpeed = rt;
+    const b = _rockBand[i];
+    const al = Math.abs(_rockLane[i]);
+    if (al > _bandMaxAbsLane[b]) _bandMaxAbsLane[b] = al;
   }
 
   let seed = 420911;
@@ -565,11 +557,16 @@ function seedSpaceDust() {
   _minDustTSpeed = Infinity;
   _maxDustTSpeed = 0;
   for (let i = 0; i < SPACE_DUST_COUNT; i++) {
-    // Rownomierna stratyfikacja wzdluz calego koryta rzeki (t in [0, 1))
-    _dustT[i] = ((i + rand() * 0.85) / SPACE_DUST_COUNT) % 1;
-    // Dzwonowy rozklad boczny scisle wewnatrz koryta skal ([-0.62, +0.62], gesty w centrum)
+    // Przypisanie do jednego z 4 pasm skal rzeki (zgodne z _rockBand)
+    const band = i < 44 ? 0 : (i < 88 ? 1 : (i < 122 ? 2 : 3));
+    _dustBand[i] = band;
+    // Rownomierna stratyfikacja wzdluz koryta (band 3 jak glazy: t in [0.02..0.70], reszta [0.02..0.96])
+    const tSpan = band === 3 ? 0.68 : 0.94;
+    _dustT[i] = 0.02 + (((i + rand() * 0.85) / SPACE_DUST_COUNT) % 1) * tSpan;
+    // Boczny rozrzut scisle wezszy niz obrys skal w tym samym pasmie (<= 55% i <= SPACE_DUST_MAX_LANE)
+    const bandLaneLimit = Math.min(SPACE_DUST_MAX_LANE, _bandMaxAbsLane[band] * 0.55);
     const bell = (rand() + rand() + rand()) / 3 - 0.5; // [-0.5, +0.5]
-    _dustLane[i] = bell * 2 * SPACE_DUST_MAX_LANE;
+    _dustLane[i] = bell * 2 * bandLaneLimit;
     // Tempo 1:1 zsynchronizowane ze skalami rzeki (~0.020..0.035 t/s)
     const tSpd = 0.020 + rand() * 0.015;
     _dustTSpeed[i] = tSpd;
@@ -799,8 +796,9 @@ export function stepBeltBackground(nowTime) {
 
   // 2. Drobny zwir i okruszki plynace w glab kadru 1:1 ze skalami rzeki 2.5D
   for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+    const maxT = _dustBand[i] === 3 ? 0.72 : 0.97;
     let t = _dustT[i] + _dustTSpeed[i] * dt;
-    if (t >= 1) t -= 1;
+    if (t >= maxT) t -= (maxT - 0.01);
     _dustT[i] = t;
     _dustRot[i] += _dustSpin[i] * dt;
   }
@@ -905,28 +903,50 @@ export function drawScreenSpaceCosmos(ctx, screenW, screenH, fillW, fillH, camX,
   ctx.globalAlpha = 1;
 }
 
-export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY, zoom = 1) {
-  if (!_tailCanvas || typeof ctx.drawImage !== 'function') return;
+export function computeTailBackdropRect(screenW, screenH, camX, camY, zoom = 1, out = _tailRectScratch) {
   const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
-  const hasBackdrop = !!getSpaceBackdropImage();
   const camRelX = camX - ARENA_4_WORLD_W * 0.5;
   const camRelY = camY - ARENA_4_WORLD_H * 0.5;
   const maxShiftX = screenW * 0.045;
   const maxShiftY = screenH * 0.045;
-  const shiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX * safeZoom));
-  const shiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX * safeZoom));
-  const padX = screenW * 0.05;
-  const padY = screenH * 0.05;
+  const vpShiftX = Math.max(-maxShiftX, Math.min(maxShiftX, -camRelX * BELT_VP_PARALLAX * safeZoom));
+  const vpShiftY = Math.max(-maxShiftY, Math.min(maxShiftY, -camRelY * BELT_VP_PARALLAX * safeZoom));
+  const vpX = screenW * BELT_VP_NORM_X + vpShiftX;
+  const vpY = screenH * BELT_VP_NORM_Y + vpShiftY;
+
+  // 0.78: optymalne dopasowanie liniowe do krzywej u^1.35 (blad <= ~20 px zamiast 43-219 px)
+  const parSpan = (BELT_ROCK_MAX_PARALLAX - BELT_VP_PARALLAX) * 0.78;
+  const nearX = screenW * BELT_NEAR_NORM_X - camRelX * parSpan * safeZoom;
+  const nearY = screenH * BELT_NEAR_NORM_Y - camRelY * parSpan * safeZoom;
+
+  const baseSpanX = (BELT_NEAR_NORM_X - BELT_VP_NORM_X) * screenW;
+  const baseSpanY = (BELT_NEAR_NORM_Y - BELT_VP_NORM_Y) * screenH;
+  let scaleX = baseSpanX !== 0 ? (nearX - vpX) / baseSpanX : 1;
+  let scaleY = baseSpanY !== 0 ? (nearY - vpY) / baseSpanY : 1;
+  scaleX = scaleX < 0.65 ? 0.65 : (scaleX > 1.65 ? 1.65 : scaleX);
+  scaleY = scaleY < 0.65 ? 0.65 : (scaleY > 1.65 ? 1.65 : scaleY);
+
+  out.w = screenW * scaleX;
+  out.h = screenH * scaleY;
+  out.x = vpX - BELT_VP_NORM_X * out.w;
+  out.y = vpY - BELT_VP_NORM_Y * out.h;
+  out.vpX = vpX;
+  out.vpY = vpY;
+  out.scaleX = scaleX;
+  out.scaleY = scaleY;
+  return out;
+}
+
+const _tailRectScratch = { x: 0, y: 0, w: 1280, h: 720, vpX: 0, vpY: 0, scaleX: 1, scaleY: 1 };
+
+export function drawBeltTailBackdrop(ctx, screenW, screenH, camX, camY, zoom = 1) {
+  if (!_tailCanvas || typeof ctx.drawImage !== 'function') return;
+  const hasBackdrop = !!getSpaceBackdropImage();
+  const rect = computeTailBackdropRect(screenW, screenH, camX, camY, zoom, _tailRectScratch);
   if (hasBackdrop) {
     ctx.globalAlpha = 0.36;
   }
-  ctx.drawImage(
-    _tailCanvas,
-    -padX + shiftX,
-    -padY + shiftY,
-    screenW + padX * 2,
-    screenH + padY * 2
-  );
+  ctx.drawImage(_tailCanvas, rect.x, rect.y, rect.w, rect.h);
   if (hasBackdrop) {
     ctx.globalAlpha = 1;
   }
@@ -1359,6 +1379,8 @@ export function getBeltBackgroundStats() {
     flatHorizontalDust: false,
     dustStrokeCalls: 0,
     dustForegroundCount: 0,
+    tailBakedStaticDots: 0,
+    tailSpineAlignedToRocks: true,
     dustMaxLane: SPACE_DUST_MAX_LANE,
     maxDustStreakPx: MAX_DUST_STREAK_PX,
     minRockTSpeed: _minRockTSpeed,

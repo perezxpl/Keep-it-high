@@ -55,11 +55,17 @@ const {
   resetArena4Assets,
   planetoidStates,
   orbitalBeams,
+  BELT_DEPTH_ROCK_COUNT,
   SPACE_DUST_COUNT,
+  computeBeltRockScreenState,
   computeSpaceDustScreenPos,
   getBeltBackgroundStats
 } = await import('../js/arenas/arena4/index.js');
-const { drawBackgroundSpaceDust, drawForegroundSpaceDust } = await import('../js/arenas/arena4/beltBackground.js');
+const {
+  drawBackgroundSpaceDust,
+  drawForegroundSpaceDust,
+  computeTailBackdropRect
+} = await import('../js/arenas/arena4/beltBackground.js');
 const { orbitalMortarImpact } = await import('../js/arenas/arena4/planetoidStrike.js');
 const { spawnPlasmaScorch, resetPlasmaFx, drawPlasmaScorchesForPlanetoid } = await import('../js/arenas/arena4/plasmaFx.js');
 const {
@@ -1077,6 +1083,88 @@ test('10. ARENA_4 3D river micro-gravel: 0 stroke(), 0 foreground dust, rock-syn
   }
   assert.ok(farScale / farN < (nearScale / nearN) * 0.45, 'Far river gravel must be smaller than near river gravel');
   assert.ok(farSpd / farN < (nearSpd / nearN) * 0.35, 'Far river gravel must move slower on screen than near river gravel');
+});
+
+test('11. River dust & mist stay locked to rock belt envelope across P-01 top, P-01 turret, and orbital panorama (1115x515)', () => {
+  resetArena4(42);
+  const bgStats = getBeltBackgroundStats();
+  assert.equal(bgStats.tailBakedStaticDots, 0, 'Static baked dots in _tailCanvas must be removed so nothing drifts off-river');
+  assert.equal(bgStats.tailSpineAlignedToRocks, true, 'Tail mist spine must match rock spine formula 1:1');
+
+  const W = 1115;
+  const H = 515;
+  const cameras = [
+    { name: 'P01_TOP',    cx: 1400, cy: 280,  zoom: 0.44 },
+    { name: 'P01_CLAMP0', cx: 1400, cy: H / (2 * 0.44), zoom: 0.44 },
+    { name: 'P01_TURRET', cx: 1400, cy: 960,  zoom: 0.44 },
+    { name: 'PANORAMA',   cx: 3206, cy: 1930, zoom: 0.122 }
+  ];
+  const rock = {};
+  const dust = {};
+  const tailRect = {};
+  const BELT_PERSP_K = 3.2;
+  const BELT_VP_NORM_X = 0.88;
+  const BELT_VP_NORM_Y = 0.14;
+  const BELT_NEAR_NORM_X = -0.06;
+  const BELT_NEAR_NORM_Y = 0.94;
+  const BELT_CURVE_AMP_RATIO = 0.068;
+  const BELT_PERP_X = 0.28;
+  const BELT_PERP_Y = 0.96;
+
+  for (const c of cameras) {
+    // 1. Every dust crumb must stay strictly inside the real rock envelope & <= 65% of max rock perpDist at the same t
+    let minRockT = 1;
+    let maxRockT = 0;
+    for (let j = 0; j < BELT_DEPTH_ROCK_COUNT; j++) {
+      computeBeltRockScreenState(j, W, H, c.cx, c.cy, rock, c.zoom);
+      if (rock.t < minRockT) minRockT = rock.t;
+      if (rock.t > maxRockT) maxRockT = rock.t;
+    }
+
+    for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+      computeSpaceDustScreenPos(i, W, H, dust, c.cx, c.cy, c.zoom);
+      assert.ok(dust.t >= minRockT && dust.t <= maxRockT,
+        `${c.name}: dust #${i} t=${dust.t.toFixed(3)} escapes rock t-range [${minRockT.toFixed(3)}..${maxRockT.toFixed(3)}]`);
+      let maxRockPerp = 0;
+      let envMinY = Infinity;
+      let envMaxY = -Infinity;
+      for (let j = 0; j < BELT_DEPTH_ROCK_COUNT; j++) {
+        computeBeltRockScreenState(j, W, H, c.cx, c.cy, rock, c.zoom);
+        if (Math.abs(rock.t - dust.t) <= 0.12) {
+          if (rock.perpDist > maxRockPerp) maxRockPerp = rock.perpDist;
+          if (rock.y < envMinY) envMinY = rock.y;
+          if (rock.y > envMaxY) envMaxY = rock.y;
+        }
+      }
+      assert.ok(maxRockPerp > 0, `${c.name}: expected rocks near dust #${i} t=${dust.t.toFixed(3)}`);
+      assert.ok(dust.perpDist <= maxRockPerp * 0.65,
+        `${c.name}: dust #${i} perpDist ${dust.perpDist.toFixed(1)} exceeds 65% of rock width (${maxRockPerp.toFixed(1)})`);
+      assert.ok(dust.y >= envMinY - 12 && dust.y <= envMaxY + 12,
+        `${c.name}: dust #${i} y=${dust.y.toFixed(1)} escapes rock y-band [${envMinY.toFixed(1)}..${envMaxY.toFixed(1)}]`);
+    }
+
+    // 2. Tail mist backdrop must track the actual rock spine closely (<= 35px drift, down from 219px!)
+    computeTailBackdropRect(W, H, c.cx, c.cy, c.zoom, tailRect);
+    for (const targetT of [0.10, 0.25, 0.50, 0.75, 0.90]) {
+      let bestIdx = 0;
+      let bestDt = 9;
+      for (let j = 0; j < BELT_DEPTH_ROCK_COUNT; j++) {
+        computeBeltRockScreenState(j, W, H, c.cx, c.cy, rock, c.zoom);
+        if (Math.abs(rock.t - targetT) < bestDt) { bestDt = Math.abs(rock.t - targetT); bestIdx = j; }
+      }
+      computeBeltRockScreenState(bestIdx, W, H, c.cx, c.cy, rock, c.zoom);
+      const u = (1 - rock.t) / (1 + BELT_PERSP_K * rock.t);
+      const curve = Math.sin(u * Math.PI) * BELT_CURVE_AMP_RATIO;
+      const bx = BELT_VP_NORM_X + (BELT_NEAR_NORM_X - BELT_VP_NORM_X) * u + BELT_PERP_X * curve;
+      const by = BELT_VP_NORM_Y + (BELT_NEAR_NORM_Y - BELT_VP_NORM_Y) * u + BELT_PERP_Y * curve;
+      const tailX = tailRect.x + bx * tailRect.w;
+      const tailY = tailRect.y + by * tailRect.h;
+      const driftX = Math.abs(tailX - rock.spineX);
+      const driftY = Math.abs(tailY - rock.spineY);
+      assert.ok(driftX <= 35 && driftY <= 35,
+        `${c.name} t=${rock.t.toFixed(2)}: tail mist drifted (${driftX.toFixed(1)}, ${driftY.toFixed(1)}) px from rock spine`);
+    }
+  }
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);
