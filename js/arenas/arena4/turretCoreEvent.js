@@ -21,13 +21,22 @@ import {
   CORE_ROCK_DEFAULT_SEED,
   bakeCoreRockShatter
 } from './coreRockShatter.js';
+import {
+  CORE_ROCK_PLATFORM_RADIUS,
+  coreRockPlatform,
+  syncCoreRockPlatform,
+  parkCoreRockPlatform,
+  registerCoreRockCombatants,
+  releaseCombatantsFromCoreRock,
+  resolveCombatantsAgainstCoreRock
+} from './coreRockPlatform.js';
 import { getDebrisRocksSheetImage, isDrawableImage } from './assets.js';
 import { getOrbitalEngineHooks } from '../../killstreaks/arenaSpecialBridge.js';
 
-export { CORE_ROCK_SPRITE_PATH, CORE_ROCK_SPRITE_CROP };
+export { CORE_ROCK_SPRITE_PATH, CORE_ROCK_SPRITE_CROP, coreRockPlatform };
 
 export const CORE_ROCK_MAX_HP = 400;
-export const CORE_ROCK_RADIUS = 66;
+export const CORE_ROCK_RADIUS = CORE_ROCK_PLATFORM_RADIUS;
 export const CORE_ROCK_DRAW_SIZE = 152;
 export const CORE_INITIAL_SPAWN_DELAY = 15.0;
 export const CORE_SHORT_COOLDOWN = 20.0;
@@ -339,6 +348,7 @@ export function resetTurretCoreEvent(seed = undefined) {
 
   const r = turretCoreState.rock;
   r.active = false;
+  parkCoreRockPlatform();
   r.hp = CORE_ROCK_MAX_HP;
   r.maxHp = CORE_ROCK_MAX_HP;
   r.damagePhase = 1;
@@ -455,6 +465,7 @@ export function spawnCoreRock(overrideRoute = null) {
   r.hpBarTimer = 0;
   r.sparkTimer = 0.25;
   r.shatterFlashTimer = 0;
+  syncCoreRockPlatform(r, true);
 
   for (let i = 0; i < 3; i++) {
     coreRockShards[i].active = false;
@@ -485,6 +496,7 @@ export function grantTurretCoreModule(entity) {
   if (!entity || entity.isDead) return false;
   clearCarrierFlag();
   turretCoreState.rock.active = false;
+  parkCoreRockPlatform();
   turretCoreState.module.active = false;
   for (let i = 0; i < 3; i++) {
     coreRockShards[i].active = false;
@@ -552,6 +564,7 @@ function shatterCoreRock() {
   const cx = r.x + r.recoilX;
   const cy = r.y + r.recoilY;
   r.active = false;
+  parkCoreRockPlatform();
   r.hp = 0;
   r.damagePhase = 4;
   r.shatterFlashTimer = 0.24;
@@ -642,13 +655,15 @@ function segmentCircleHit(x1, y1, x2, y2, cx, cy, rad) {
   const dy = y2 - y1;
   const fx = x1 - cx;
   const fy = y1 - cy;
-  const a = dx * dx + dy * dy;
-  if (a < 1e-6) {
-    const dSq = fx * fx + fy * fy;
-    return dSq <= rad * rad ? { hit: true, t: 0, x: x1, y: y1 } : null;
+  const rSq = rad * rad;
+  // Point-blank / muzzle inside rock radius (e.g. shooting straight down while standing on top)
+  if (fx * fx + fy * fy <= rSq) {
+    return { hit: true, t: 0, x: x1, y: y1 };
   }
+  const a = dx * dx + dy * dy;
+  if (a < 1e-6) return null;
   const b = 2 * (fx * dx + fy * dy);
-  const c = (fx * fx + fy * fy) - rad * rad;
+  const c = (fx * fx + fy * fy) - rSq;
   let disc = b * b - 4 * a * c;
   if (disc < 0) return null;
   disc = Math.sqrt(disc);
@@ -742,9 +757,10 @@ function updateRockAvoidPlanetoids(r, dt) {
   }
 }
 
-export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = false) {
+export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = false, pinnedOperator = null) {
   const safeDt = Math.min(0.05, Math.max(0.001, dt || (1 / 60)));
   turretCoreState.animTime += safeDt;
+  registerCoreRockCombatants(combatants);
 
   // Upgrade cached shatter canvases once real rock sprite finishes loading (strictly outside draw())
   if (!_shatterAssets || !_shatterAssets.usesSourceImage) {
@@ -822,6 +838,7 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
     const arcY = Math.sin(Math.min(1, u) * Math.PI) * r.arcAmp;
     const prevX = r.x;
     const prevY = r.y;
+    const prevAngle = r.angle;
 
     r.x = baseX + r.steerOffsetX;
     r.y = Math.min(ARENA_4_ABYSS_DEATH_Y - CORE_ABYSS_SAFE_MARGIN_Y * 0.65, baseY + arcY + r.steerOffsetY);
@@ -833,6 +850,18 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
     // Gentle steering decay back toward path once clear of planetoids
     r.steerOffsetX *= Math.max(0, 1 - 0.55 * safeDt);
     r.steerOffsetY *= Math.max(0, 1 - 0.55 * safeDt);
+
+    // Sync stepping-stone polygon collider & carry/resolve combatants
+    if (u >= 1.02 || r.x < -SPAWN_MARGIN_X - 80 || r.x > ARENA_4_WORLD_W + SPAWN_MARGIN_X + 80) {
+      r.active = false;
+      parkCoreRockPlatform(combatants);
+      releaseCombatantsFromCoreRock(combatants);
+      turretCoreState.phase = 'COOLDOWN';
+      turretCoreState.spawnTimer = CORE_SHORT_COOLDOWN;
+      return;
+    }
+    syncCoreRockPlatform(r, true);
+    resolveCombatantsAgainstCoreRock(r, prevX, prevY, prevAngle, combatants, pinnedOperator);
 
     // Damped spring recoil (clamped to ~4 px)
     const springK = 140;
@@ -858,15 +887,9 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
         r.sparkTimer = r.damagePhase === 3 ? (0.12 + nextRand() * 0.14) : (0.45 + nextRand() * 0.45);
       }
     }
-
-    // Intact rock exits far edge -> shortened 20s cooldown
-    if (u >= 1.02 || r.x < -SPAWN_MARGIN_X - 80 || r.x > ARENA_4_WORLD_W + SPAWN_MARGIN_X + 80) {
-      r.active = false;
-      turretCoreState.phase = 'COOLDOWN';
-      turretCoreState.spawnTimer = CORE_SHORT_COOLDOWN;
-    }
     return;
   }
+  if (coreRockPlatform.solid) parkCoreRockPlatform(combatants);
 
   if (turretCoreState.phase === 'MODULE_LOOSE') {
     const m = turretCoreState.module;

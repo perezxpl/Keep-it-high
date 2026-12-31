@@ -104,7 +104,7 @@ export function updateArena4(dt, combatants) {
   updateDriftingAsteroids(safeDt, combatants, pinnedOperator);
 
   // 3. Aktualizacja dryfujacej skaly z Modulem Dzial + killstreaka orbitalnego
-  updateTurretCoreEvent(safeDt, combatants, orbitalControlState.active);
+  updateTurretCoreEvent(safeDt, combatants, orbitalControlState.active, pinnedOperator);
   updateOrbitalStrike(safeDt, combatants);
 
   // 4. Synchronizacja kroku tla 2.5D + stopniowy wypiek mipmap planetoid (max 1/klatke, poza draw())

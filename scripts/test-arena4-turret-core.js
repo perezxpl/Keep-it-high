@@ -60,6 +60,7 @@ if (typeof globalThis.Image === 'undefined') {
 
 const {
   CORE_ROCK_SPRITE_PATH,
+  CORE_ROCK_SPRITE_CROP,
   CORE_ROCK_DEFAULT_SIZE,
   generateCoreRockFractureGeometry,
   bakeCoreRockShatter
@@ -73,6 +74,7 @@ const {
   CORE_MODULE_PICKUP_RADIUS,
   CORE_MODULE_DROP_COOLDOWN,
   CORE_FLIGHT_CORRIDORS,
+  coreRockPlatform,
   turretCoreState,
   coreRockShards,
   coreRockParticles,
@@ -87,6 +89,16 @@ const {
   drawTurretCoreCarrierIcons,
   drawTurretCoreHud
 } = await import('../js/arenas/arena4/turretCoreEvent.js');
+const { DRIFTING_ROCKS_SPRITE_PATH } = await import('../js/arenas/arena4/driftingAsteroids.js');
+function getPolygonSignedArea2(poly) {
+  let area2 = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    area2 += (b.x - a.x) * (b.y + a.y);
+  }
+  return area2;
+}
 const { ARENA_4_ABYSS_DEATH_Y } = await import('../js/arenas/arena4/layout.js');
 const { planetoidStates, applyPlanetoidRotationInPlace } = await import('../js/arenas/arena4/planetoidPhysics.js');
 const {
@@ -94,7 +106,7 @@ const {
   deactivateOrbitalTurret,
   resetOrbitalStrike
 } = await import('../js/arenas/arena4/planetoidStrike.js');
-const { default: arena4 } = await import('../js/arenas/arena4/index.js');
+const { default: arena4, ARENA_4_ALL_PLATFORMS } = await import('../js/arenas/arena4/index.js');
 const {
   igniteCombatant,
   extinguishCombatant,
@@ -495,7 +507,204 @@ runTest('Test 6: 60 FPS draw budget (0 shadowBlur, 0 gradients, 0 filter, 0 NaN)
   assert.equal(carrier.hasTurretCore, false);
   assert.equal(coreRockShards.every((s) => !s.active && s.alpha === 0), true);
   assert.equal(coreRockParticles.every((p) => !p.active), true);
+  assert.equal(coreRockPlatform.solid, false);
   void rock;
 });
 
-console.log(`\nALL ${passed}/6 ARENA_4 TURRET CORE TESTS PASSED.`);
+function assertValidAlphaWebp(relPath, minKB = 5, maxKB = 200) {
+  const full = path.join(ROOT, relPath);
+  assert.ok(fs.existsSync(full), `Missing asset: ${relPath}`);
+  const buf = fs.readFileSync(full);
+  const sizeKB = buf.length / 1024;
+  assert.ok(sizeKB >= minKB && sizeKB <= maxKB, `${relPath} size ${sizeKB.toFixed(1)}KB out of [${minKB}, ${maxKB}]`);
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF', `${relPath} missing RIFF header`);
+  assert.equal(buf.toString('ascii', 8, 12), 'WEBP', `${relPath} missing WEBP header`);
+  const chunk = buf.toString('ascii', 12, 16);
+  // VP8X (extended WebP) carries alpha flag at byte 20 bit 4 (0x10); VP8L carries lossless alpha directly
+  const hasAlpha = (chunk === 'VP8X' && (buf[20] & 0x10) !== 0) || chunk === 'VP8L';
+  assert.equal(hasAlpha, true, `${relPath} must carry RGBA alpha channel (chunk=${chunk})`);
+}
+
+// Test 7: New planetoid-style rock sprites + alpha + coreRockPlatform contract
+runTest('Test 7: New planetoid-style rock sprites (core_rock.webp, drifting_planetoid_rocks.webp) and platform contract', () => {
+  assert.equal(CORE_ROCK_SPRITE_PATH, 'assets/arena4/core_rock.webp');
+  assert.equal(CORE_ROCK_SPRITE_CROP, null);
+  assert.equal(DRIFTING_ROCKS_SPRITE_PATH, 'assets/arena4/drifting_planetoid_rocks.webp');
+
+  assertValidAlphaWebp(CORE_ROCK_SPRITE_PATH, 8, 120);
+  assertValidAlphaWebp(DRIFTING_ROCKS_SPRITE_PATH, 16, 180);
+
+  assert.equal(ARENA_4_ALL_PLATFORMS.includes(coreRockPlatform), true, 'coreRockPlatform must be registered in ARENA_4_ALL_PLATFORMS');
+  assert.equal(coreRockPlatform.isClosedPolygon, true);
+  assert.equal(coreRockPlatform.isCoreRock, true);
+  assert.equal(coreRockPlatform.isDynamicDebris, false, 'Must not break MAX_DRIFTING_ASTEROIDS count check');
+  assert.equal(coreRockPlatform.excludeFromNavGraph, true);
+  assert.equal(coreRockPlatform.blocksBullets, false, 'Downward shots must not be swallowed by muzzle occlusion');
+  assert.equal(coreRockPlatform.ignoreProjectiles, true, 'Bullets route cleanly to arena4.onBulletHit');
+});
+
+// Test 8: Core rock stepping stone (landing, drift + rotation carry, jump-off)
+runTest('Test 8: Core rock landing, drift/rotation carry, and clean jump-off', () => {
+  resetOrbitalStrike();
+  resetTurretCoreEvent(321);
+  const rock = spawnCoreRock({
+    corridorId: 't_land',
+    entrySide: 'LEFT',
+    startX: 3000,
+    startY: 1600,
+    endX: 4600,
+    endY: 1400,
+    duration: 28,
+    arcAmp: 90,
+    angularVel: 0.18,
+    startAngle: 0
+  });
+  assert.equal(coreRockPlatform.solid, true);
+  assert.ok(getPolygonSignedArea2(coreRockPlatform.polygon) < 0, 'Active core rock polygon must have CW winding');
+
+  // Drop player straight onto top surface of the active core rock
+  const rider = {
+    id: 'RIDER',
+    name: 'RIDER',
+    team: 'blue',
+    x: rock.x - 12,
+    y: coreRockPlatform._polyBounds.minY - 72,
+    w: 24,
+    h: 70,
+    vx: 0,
+    vy: 6,
+    onGround: false,
+    currentPlatform: null,
+    isDead: false,
+    isBot: false,
+    isRemote: false,
+    hasTurretCore: false
+  };
+
+  let landed = false;
+  for (let f = 0; f < 15; f++) {
+    if (!rider.onGround) {
+      rider.y += rider.vy;
+    }
+    updateTurretCoreEvent(1 / 60, [rider], false);
+    if (rider.onGround && rider.currentPlatform === coreRockPlatform) {
+      landed = true;
+      break;
+    }
+  }
+  assert.equal(landed, true, 'Player falling from above must land on active core rock');
+  assert.equal(rider.vy, 0);
+
+  // Carry rider smoothly with rock drift/arc/rotation over 20 frames
+  const startRockX = rock.x;
+  const startRockY = rock.y;
+  const startRiderX = rider.x;
+  const startRiderY = rider.y;
+  for (let f = 0; f < 20; f++) {
+    updateTurretCoreEvent(1 / 60, [rider], false);
+    assert.ok(Number.isFinite(rider.x) && Number.isFinite(rider.y), 'Carried rider coords must remain finite');
+  }
+  const rockDx = rock.x - startRockX;
+  const rockDy = rock.y - startRockY;
+  const riderDx = rider.x - startRiderX;
+  const riderDy = rider.y - startRiderY;
+  assert.ok(Math.abs(rockDx) > 10, `Expected rock to drift horizontally, dx=${rockDx.toFixed(2)}`);
+  assert.ok(Math.abs(riderDx - rockDx) < 12, `Rider must be carried horizontally with rock (riderDx=${riderDx.toFixed(2)}, rockDx=${rockDx.toFixed(2)})`);
+  assert.ok(Math.abs(riderDy - rockDy) < 12, `Rider must be carried vertically with rock (riderDy=${riderDy.toFixed(2)}, rockDy=${rockDy.toFixed(2)})`);
+  assert.equal(rider.onGround, true);
+
+  // Jump off cleanly
+  rider.onGround = false;
+  rider.currentPlatform = null;
+  rider.vy = -12;
+  for (let f = 0; f < 6; f++) {
+    rider.y += rider.vy;
+    rider.vy += 0.5;
+    updateTurretCoreEvent(1 / 60, [rider], false);
+  }
+  assert.equal(rider.onGround, false, 'Jumping player must separate cleanly from core rock');
+  assert.equal(rider.currentPlatform, null);
+});
+
+// Test 9: Shooting downward from standing on top + immediate drop on 0% HP shatter
+runTest('Test 9: Downward shot from on top damages rock; 0% HP immediately drops rider and frees module', () => {
+  resetOrbitalStrike();
+  resetTurretCoreEvent(654);
+  const rock = spawnCoreRock({
+    corridorId: 't_shatter_ride',
+    entrySide: 'LEFT',
+    startX: 3200,
+    startY: 1650,
+    endX: 4600,
+    endY: 1650,
+    duration: 30,
+    arcAmp: 0,
+    angularVel: 0,
+    startAngle: 0
+  });
+
+  const rider = {
+    id: 'BREAKER',
+    name: 'BREAKER',
+    team: 'blue',
+    x: rock.x - 12,
+    y: coreRockPlatform._polyBounds.minY - 70,
+    w: 24,
+    h: 70,
+    vx: 0,
+    vy: 0,
+    onGround: true,
+    currentPlatform: coreRockPlatform,
+    isDead: false,
+    isBot: false,
+    isRemote: false,
+    hasTurretCore: false
+  };
+  updateTurretCoreEvent(1 / 60, [rider], false);
+  assert.equal(rider.currentPlatform, coreRockPlatform);
+
+  // Normal downward shot from just above surface into rock
+  const bDown = {
+    prevX: rider.x + 12,
+    prevY: coreRockPlatform._polyBounds.minY - 12,
+    x: rider.x + 12,
+    y: rock.y,
+    vx: 0,
+    vy: 18,
+    damage: 100
+  };
+  assert.equal(arena4.onBulletHit(bDown), true, 'Downward shot from on top must hit core rock');
+  assert.equal(rock.hp, CORE_ROCK_MAX_HP - 100);
+
+  // Point-blank shot strictly inside rock radius (both prev and curr inside circle)
+  const bInside = {
+    prevX: rock.x,
+    prevY: rock.y - 24,
+    x: rock.x,
+    y: rock.y - 6,
+    vx: 0,
+    vy: 18,
+    damage: 100
+  };
+  assert.equal(arena4.onBulletHit(bInside), true, 'Point-blank shot inside radius must still hit core rock');
+  assert.equal(rock.hp, CORE_ROCK_MAX_HP - 200);
+
+  // Destroy rock directly -> collider & rider ground MUST clear in the EXACT SAME FRAME
+  applyCoreRockDamage(rock.hp, rock.x, rock.y, 0, 1);
+  assert.equal(rock.active, false);
+  assert.equal(coreRockPlatform.solid, false, 'Collider must vanish immediately at 0% HP');
+  assert.equal(coreRockPlatform.blocksMovement, false);
+  assert.equal(rider.onGround, false, 'Standing player must lose ground in the exact same frame');
+  assert.equal(rider.currentPlatform, null, 'Standing player currentPlatform must clear immediately');
+  assert.equal(turretCoreState.phase, 'MODULE_LOOSE');
+
+  // Player drops down into freed module and picks it up
+  for (let f = 0; f < 25 && !hasTurretCoreModule(rider); f++) {
+    rider.x = turretCoreState.module.x - 12;
+    rider.y += (turretCoreState.module.y - (rider.y + 35)) * 0.45;
+    updateTurretCoreEvent(0.02, [rider], false);
+  }
+  assert.equal(hasTurretCoreModule(rider), true, 'Player dropping through shattered rock must pick up freed module');
+});
+
+console.log(`\nALL ${passed}/9 ARENA_4 TURRET CORE TESTS PASSED.`);

@@ -38,6 +38,10 @@ import {
   DRIFTING_ASTEROID_TTL,
   DRIFTING_ASTEROID_MAX_SPEED,
   DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
+  DRIFTING_ROCKS_SPRITE_PATH,
+  DRIFTING_ROCKS_SHEET_COLS,
+  DRIFTING_ROCKS_SHEET_ROWS,
+  getDriftingRocksSheetImage,
   driftingAsteroids,
   DRIFTING_ASTEROID_PLATFORMS,
   driftingAsteroidStats,
@@ -87,6 +91,7 @@ import {
   CORE_ROCK_SPRITE_CROP,
   CORE_ROCK_MAX_HP,
   CORE_FLIGHT_CORRIDORS,
+  coreRockPlatform,
   turretCoreState,
   coreRockShards,
   coreRockParticles,
@@ -148,9 +153,9 @@ import {
   resetArena4Assets
 } from './assets.js';
 
-// Prealokowana, stala lista wszystkich platform Areny 4 (statyczne planetoidy + 6 slotow odlamkow)
+// Prealokowana, stala lista wszystkich platform Areny 4 (statyczne planetoidy + 6 slotow odlamkow + skala z modulem)
 // Zapewnia 0 mutacji dlugosci ARENA_PLATFORMS w locie!
-export const ARENA_4_ALL_PLATFORMS = [...ARENA_4_PLATFORMS, ...DRIFTING_ASTEROID_PLATFORMS];
+export const ARENA_4_ALL_PLATFORMS = [...ARENA_4_PLATFORMS, ...DRIFTING_ASTEROID_PLATFORMS, coreRockPlatform];
 
 export {
   ARENA_4_CONFIG,
@@ -181,6 +186,10 @@ export {
   DRIFTING_ASTEROID_TTL,
   DRIFTING_ASTEROID_MAX_SPEED,
   DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
+  DRIFTING_ROCKS_SPRITE_PATH,
+  DRIFTING_ROCKS_SHEET_COLS,
+  DRIFTING_ROCKS_SHEET_ROWS,
+  getDriftingRocksSheetImage,
   driftingAsteroids,
   DRIFTING_ASTEROID_PLATFORMS,
   driftingAsteroidStats,
@@ -254,6 +263,7 @@ export {
   CORE_ROCK_SPRITE_CROP,
   CORE_ROCK_MAX_HP,
   CORE_FLIGHT_CORRIDORS,
+  coreRockPlatform,
   turretCoreState,
   coreRockShards,
   coreRockParticles,

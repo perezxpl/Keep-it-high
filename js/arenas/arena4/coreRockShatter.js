@@ -12,11 +12,9 @@
 // Bezpieczny fallback dla headless Node / mock-canvasu (zwrot samej geometrii).
 // =========================================================================
 
-// Single 1:1 swap point for a future dedicated standalone core-rock sprite
-// (e.g. PNG/WebP matching the planetoid art style).
-// When replacing with a standalone single-image sprite, set CORE_ROCK_SPRITE_CROP = null.
-export const CORE_ROCK_SPRITE_PATH = 'assets/arena4/debris_rocks_sheet.webp';
-export const CORE_ROCK_SPRITE_CROP = Object.freeze({ col: 0, row: 0, cols: 4, rows: 2 });
+// Dedicated standalone core-rock sprite matching the playable ARENA_4 planetoid art style.
+export const CORE_ROCK_SPRITE_PATH = 'assets/arena4/core_rock.webp';
+export const CORE_ROCK_SPRITE_CROP = null;
 
 export const CORE_ROCK_DEFAULT_SIZE = 256;
 export const CORE_ROCK_DEFAULT_SEED = 4091;

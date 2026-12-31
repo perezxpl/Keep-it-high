@@ -29,12 +29,31 @@ import {
 } from '../../obstacles/polygonCollision.js';
 import { getOrbitalEngineHooks } from '../../killstreaks/arenaSpecialBridge.js';
 import { getPlayerColliderHeight } from '../../player/postureClearance.js';
-import {
-  getDebrisRocksSheetImage,
-  DEBRIS_SHEET_COLS,
-  DEBRIS_SHEET_ROWS
-} from './assets.js';
+import { isDrawableImage } from './assets.js';
 import { computeRiverFlowDirection } from './beltBackground.js';
+
+export const DRIFTING_ROCKS_SPRITE_PATH = 'assets/arena4/drifting_planetoid_rocks.webp';
+export const DRIFTING_ROCKS_SHEET_COLS = 2;
+export const DRIFTING_ROCKS_SHEET_ROWS = 2;
+
+let _driftingRocksImg = null;
+let _driftingRocksLoading = false;
+
+export function getDriftingRocksSheetImage() {
+  if (isDrawableImage(_driftingRocksImg)) return _driftingRocksImg;
+  if (!_driftingRocksLoading && typeof Image !== 'undefined') {
+    _driftingRocksLoading = true;
+    const img = new Image();
+    img.onload = () => {
+      _driftingRocksImg = img;
+    };
+    img.onerror = () => {};
+    img.src = DRIFTING_ROCKS_SPRITE_PATH;
+    _driftingRocksImg = img;
+    if (isDrawableImage(img)) return img;
+  }
+  return null;
+}
 
 const _tailDirScratch = { dx: ARENA_4_TAIL_DIR_X, dy: ARENA_4_TAIL_DIR_Y };
 
@@ -137,6 +156,7 @@ const ROCK_SHAPES = Object.freeze([
   Object.freeze({
     id: 'a4_drift_rock_0',
     spriteVariant: 0,
+    spriteDrawScale: 1.26,
     radius: 54,
     baseSpeed: 64,
     baseSpin: 0.32,
@@ -150,6 +170,7 @@ const ROCK_SHAPES = Object.freeze([
   Object.freeze({
     id: 'a4_drift_rock_1',
     spriteVariant: 1,
+    spriteDrawScale: 1.18,
     radius: 62,
     baseSpeed: 58,
     baseSpin: -0.26,
@@ -163,6 +184,7 @@ const ROCK_SHAPES = Object.freeze([
   Object.freeze({
     id: 'a4_drift_rock_2',
     spriteVariant: 2,
+    spriteDrawScale: 1.14,
     radius: 70,
     baseSpeed: 52,
     baseSpin: 0.21,
@@ -175,7 +197,8 @@ const ROCK_SHAPES = Object.freeze([
   }),
   Object.freeze({
     id: 'a4_drift_rock_3',
-    spriteVariant: 4,
+    spriteVariant: 3,
+    spriteDrawScale: 1.22,
     radius: 78,
     baseSpeed: 46,
     baseSpin: -0.18,
@@ -188,7 +211,8 @@ const ROCK_SHAPES = Object.freeze([
   }),
   Object.freeze({
     id: 'a4_drift_rock_4',
-    spriteVariant: 6,
+    spriteVariant: 2,
+    spriteDrawScale: 1.14,
     radius: 84,
     baseSpeed: 42,
     baseSpin: 0.15,
@@ -201,7 +225,8 @@ const ROCK_SHAPES = Object.freeze([
   }),
   Object.freeze({
     id: 'a4_drift_rock_5',
-    spriteVariant: 7,
+    spriteVariant: 1,
+    spriteDrawScale: 1.18,
     radius: 90,
     baseSpeed: 39,
     baseSpin: -0.14,
@@ -1066,11 +1091,11 @@ export function drawDriftingAsteroids(ctx, nowTime = 0) {
   }
   ctx.globalAlpha = 1;
 
-  // 2. Pelne bryly skalne odlamkow (malowane WebP z debris_rocks_sheet.webp lub fallback Canvas2D 1:1)
-  const debrisSheet = getDebrisRocksSheetImage();
-  const useSpriteSheet = !!(debrisSheet && typeof ctx.drawImage === 'function');
-  const cellW = useSpriteSheet ? (debrisSheet.naturalWidth / DEBRIS_SHEET_COLS) : 0;
-  const cellH = useSpriteSheet ? (debrisSheet.naturalHeight / DEBRIS_SHEET_ROWS) : 0;
+  // 2. Pelne bryly skalne odlamkow (malowane WebP z drifting_planetoid_rocks.webp 2x2 lub fallback Canvas2D 1:1)
+  const rocksSheet = getDriftingRocksSheetImage();
+  const useSpriteSheet = !!(rocksSheet && typeof ctx.drawImage === 'function');
+  const cellW = useSpriteSheet ? (rocksSheet.naturalWidth / DRIFTING_ROCKS_SHEET_COLS) : 0;
+  const cellH = useSpriteSheet ? (rocksSheet.naturalHeight / DRIFTING_ROCKS_SHEET_ROWS) : 0;
 
   for (let i = 0; i < MAX_DRIFTING_ASTEROIDS; i++) {
     const rock = driftingAsteroids[i];
@@ -1080,15 +1105,15 @@ export function drawDriftingAsteroids(ctx, nowTime = 0) {
     if (n < 3) continue;
 
     if (useSpriteSheet) {
-      const variant = (rock.shape.spriteVariant !== undefined ? rock.shape.spriteVariant : i) & 7;
-      const col = variant & 3;
-      const row = variant >> 2;
-      const drawR = rock.collisionRadius * 1.09;
+      const variant = (rock.shape.spriteVariant !== undefined ? rock.shape.spriteVariant : i) & 3;
+      const col = variant & 1;
+      const row = variant >> 1;
+      const drawR = rock.collisionRadius * (rock.shape.spriteDrawScale || 1.18);
       ctx.save();
       ctx.translate(rock.x, rock.y);
       ctx.rotate(rock.angle);
       ctx.drawImage(
-        debrisSheet,
+        rocksSheet,
         col * cellW,
         row * cellH,
         cellW,
