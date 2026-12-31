@@ -41,6 +41,7 @@ import {
 import {
   drawPlasmaBoreRockGlow,
   drawPlasmaBoreSplashRays,
+  hasActiveCoolingBoreScars,
   plasmaBoreFxStats
 } from './plasmaBoreFx.js';
 import {
@@ -417,12 +418,14 @@ function drawPlanetoidCutawayBodies(ctx, nowTime, zoom = 1, viewLeft = -Infinity
   for (let si = 0; si < MAX_PLASMA_SCORCHES; si++) {
     if (orbitalPlasmaScorches[si].active) activeScorchCount++;
   }
-  let hasActiveBore = false;
-  for (let bi = 0; bi < orbitalBeams.length; bi++) {
-    const bm = orbitalBeams[bi];
-    if (bm && bm.active && bm.boreActive && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
-      hasActiveBore = true;
-      break;
+  let hasActiveBore = hasActiveCoolingBoreScars();
+  if (!hasActiveBore) {
+    for (let bi = 0; bi < orbitalBeams.length; bi++) {
+      const bm = orbitalBeams[bi];
+      if (bm && bm.active && bm.boreActive && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
+        hasActiveBore = true;
+        break;
+      }
     }
   }
 

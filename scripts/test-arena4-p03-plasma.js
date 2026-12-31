@@ -64,7 +64,13 @@ import {
 } from '../js/arenas/arena4/plasmaFx.js';
 import {
   MAX_BORE_SPARKS,
+  MAX_BORE_SCARS,
+  BORE_HOTSPOT_START,
   orbitalPlasmaBoreSparks,
+  orbitalPlasmaBoreScars,
+  orbitalPlasmaBoreBursts,
+  plasmaBoreFxStats,
+  hasActiveCoolingBoreScars,
   resetPlasmaBoreFx,
   drawPlasmaBoreRockGlow,
   drawPlasmaBoreSplashRays
@@ -1041,23 +1047,71 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
   assert.equal(deepTgt.hp, 500, 'Hidden target at 260px must take 0 bore damage at t=0.1s');
   assert.equal(hiddenBarrel.isDead, false, 'Hidden barrel at 260px must not detonate at t=0.1s');
 
-  // W t = 0.30 s (boreProgress = 0.06 > 0.04): plynny start krotkich odpryskow rozbryzgowych
-  for (let f = 0; f < 12; f++) {
+  // W t = 0.0 s (przed przekroczeniem progu i bez stygnacych blizn): 0 wywolan clip()
+  const zeroClipSpy = makeSpyCtx(844, 390);
+  const clipBeforeZero = plasmaBoreFxStats.clipCalls;
+  drawPlasmaBoreRockGlow(zeroClipSpy.ctx, mine, [{ active: false }], 0.0);
+  assert.equal(zeroClipSpy.stats().clipCalls, 0, 'With boreProgress=0 and no cooling scars, clipCalls must be 0');
+  assert.equal(plasmaBoreFxStats.clipCalls, clipBeforeZero, 'plasmaBoreFxStats.clipCalls must not increment when idle');
+
+  // Narastanie do boreProgress ~ 0.35 (ok. 1.75 s = 105 klatek): gruby kanal + kielich + odrzut (-dir)
+  for (let f = 0; f < 99; f++) {
     feedOrbitalInput(0, 'NONE', 0, 0, false);
     updateArena4(1 / 60, allTargets);
   }
-  assert.ok(p03BoreState.progress > 0.04 && p03BoreState.progress < 0.08);
-  const earlySplashSpy = makeSpyCtx(844, 390);
-  drawPlasmaBoreSplashRays(earlySplashSpy.ctx, orbitalBeams, 0.3);
-  assert.ok(earlySplashSpy.stats().strokeCalls >= 24, 'Smooth start at boreProgress > 0.04 must already render short distinct splash rays');
+  assert.ok(p03BoreState.progress >= 0.32 && p03BoreState.progress <= 0.40,
+    `Expected mid boreProgress ~0.35, got ${p03BoreState.progress.toFixed(3)}`);
+  const midL1Spy = makeSpyCtx(844, 390);
+  drawPlasmaBoreRockGlow(midL1Spy.ctx, mine, orbitalBeams, 1.75);
+  const midL1 = midL1Spy.stats();
+  assert.equal(midL1.clipCalls, 1, 'Mid bore (0.35) must execute exactly 1 clip() on target planetoid');
+  assert.ok(midL1.fillColors.has('#140d0c') && midL1.fillColors.has('#991b1b') && midL1.fillColors.has('#f97316') && midL1.fillColors.has('#fef08a'),
+    'Mid bore (0.35) must render all 4 boiling-core channel layers (char, magma, molten core, white-yellow core)');
+  assert.equal(midL1.strokeCalls, 0, 'Boiling-core channel must have ZERO branching crack strokes');
+  assert.equal(midL1.nanCount, 0);
+  assert.equal(midL1.maxShadowBlur, 0);
+  assert.equal(midL1.gradientCalls, 0);
+  assert.equal(midL1.filterUsed, false);
 
-  // B. Pelne 5.0 s narastania przewiertu (300 klatek) -> boreProgress === 1.0, boreDepth === 420 px
-  for (let f = 0; f < 300; f++) {
+  // Blowback czastki odrzutu leca przeciwnie do wiazki (-dir)
+  const activeBlowback = orbitalPlasmaBoreSparks.filter((s) => s.active);
+  assert.ok(activeBlowback.length >= 2, `Expected active blowback slag/sparks at boreProgress=0.35 (got ${activeBlowback.length})`);
+  const backwardCount = activeBlowback.filter((s) => (s.vx * ux + s.vy * uy) < 0).length;
+  assert.equal(backwardCount, activeBlowback.length, 'Blowback slag particles must eject strictly opposite to beam direction (-dir)');
+
+  // Narastanie do boreProgress ~ 0.85 (ok. 4.25 s -> dodatkowe 150 klatek): aktywny "goracy punkt" na wylocie!
+  for (let f = 0; f < 150; f++) {
+    feedOrbitalInput(0, 'NONE', 0, 0, false);
+    updateArena4(1 / 60, allTargets);
+  }
+  assert.ok(p03BoreState.progress >= 0.82 && p03BoreState.progress <= 0.89,
+    `Expected hotspot boreProgress ~0.85, got ${p03BoreState.progress.toFixed(3)}`);
+  assert.ok(BORE_HOTSPOT_START === 0.72 && Number.isFinite(bm.boreExitX) && Number.isFinite(bm.boreExitY));
+  const hotL2Spy = makeSpyCtx(844, 390);
+  drawPlasmaBoreSplashRays(hotL2Spy.ctx, orbitalBeams, 4.25);
+  const hotL2 = hotL2Spy.stats();
+  assert.ok(hotL2.fillColors.has('#991b1b') && hotL2.fillColors.has('#f97316') && hotL2.fillColors.has('#facc15'),
+    'Hotspot at boreProgress=0.85 must render glowing exit bulge & entry crater lip');
+  assert.equal(hotL2.strokeColors.has('#0284c7'), false, 'Old cyan branching splash rays must be completely removed');
+  assert.equal(hotL2.strokeColors.has('#38bdf8'), false, 'Old cyan branching splash rays must be completely removed');
+  assert.equal(hotL2.nanCount, 0);
+  assert.equal(hotL2.maxShadowBlur, 0);
+  assert.equal(hotL2.gradientCalls, 0);
+  assert.equal(hotL2.filterUsed, false);
+
+  // B. Dokonczenie pelnych 5.0 s przewiertu (dodatkowe 55 klatek) -> boreProgress === 1.0, wybuch przebicia!
+  const breakthroughsBefore = plasmaBoreFxStats.breakthroughCount;
+  for (let f = 0; f < 55; f++) {
     feedOrbitalInput(0, 'NONE', 0, 0, false);
     updateArena4(1 / 60, allTargets);
     assert.equal(bm.boreHitX, bm.x2, 'boreHitX must strictly equal beam.x2 on every active frame');
     assert.equal(bm.boreHitY, bm.y2, 'boreHitY must strictly equal beam.y2 on every active frame');
   }
+  assert.equal(plasmaBoreFxStats.breakthroughCount, breakthroughsBefore + 1,
+    'Reaching 100% bore must trigger breakthrough explosion exactly once');
+  assert.ok(orbitalPlasmaBoreBursts.some((b) => b.active), 'Breakthrough explosion burst must be active right after 100%');
+  assert.ok(orbitalPlasmaBoreSparks.some((s) => s.active && (s.vx * ux + s.vy * uy) > 0),
+    'Breakthrough explosion must eject forward (+dir) sparks/smoke/debris from exit point');
   assert.ok(p03BoreState.progress >= 0.999, `After 5.0s boreProgress must reach 1.0 (got ${p03BoreState.progress.toFixed(3)})`);
   assert.ok(Math.abs(p03BoreState.depth - 420) < 0.5, `Max boreDepth must reach 420 px (got ${p03BoreState.depth.toFixed(1)})`);
   assert.equal(bm.boreActive, true);
@@ -1091,8 +1145,8 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
   assert.ok(Math.abs(directStepDmg - expectedBeamStep) < 0.2,
     `Direct beam target must NOT receive doubled bore DPS (got ${directStepDmg.toFixed(3)}, expected ${expectedBeamStep.toFixed(3)})`);
 
-  // D. Audyt spyCtx obu warstw przewiertu (zoom = 0.115 i 0.75 przy boreProgress = 1.0)
-  for (const zoom of [0.115, 0.75]) {
+  // D. Audyt spyCtx obu warstw przewiertu (zoom = 0.122 i 0.75 przy boreProgress = 1.0)
+  for (const zoom of [0.122, 0.75]) {
     const vw = 844 / zoom;
     const vh = 390 / zoom;
     const camX = zoom < 0.25 ? -448 : (mine.cx - vw * 0.5);
@@ -1105,22 +1159,17 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
     assert.equal(bs.maxShadowBlur, 0, `bore zoom=${zoom}: 0 shadowBlur required`);
     assert.equal(bs.gradientCalls, 0, `bore zoom=${zoom}: 0 gradients required`);
     assert.equal(bs.filterUsed, false, `bore zoom=${zoom}: 0 ctx.filter required`);
-    assert.ok(bs.clipCalls >= 1, `bore zoom=${zoom}: Layer 1 rock glow must use ctx.clip()`);
-    assert.ok(bs.strokeColors.has('#ea580c') && bs.strokeColors.has('#f97316'), `bore zoom=${zoom}: Layer 1 must draw 4 ember rock cracks`);
-    assert.ok(bs.strokeColors.has('#0284c7') && bs.strokeColors.has('#38bdf8') && bs.strokeColors.has('#bae6fd') && bs.strokeColors.has('#f0f9ff'),
-      `bore zoom=${zoom}: Layer 2 must draw distinct cyan-white splash rays in P-03 beam palette`);
+    assert.ok(bs.clipCalls >= 1, `bore zoom=${zoom}: Layer 1 molten channel must use ctx.clip()`);
+    assert.ok(bs.fillColors.has('#140d0c') && bs.fillColors.has('#991b1b') && bs.fillColors.has('#f97316') && bs.fillColors.has('#facc15'),
+      `bore zoom=${zoom}: Layer 1/2 must draw boiling-core thermal channel & exit critical hotspot`);
   }
   const layer1Spy = makeSpyCtx(844, 390);
   drawPlasmaBoreRockGlow(layer1Spy.ctx, mine, orbitalBeams, 5.0);
   const l1 = layer1Spy.stats();
-  assert.equal(l1.clipCalls, 1, 'drawPlasmaBoreRockGlow must clip to target planetoid collision polygons');
-  assert.equal(l1.lighterCount, 0, 'drawPlasmaBoreRockGlow must use source-over (NO blown-out lighter cone)');
-  assert.ok(l1.fillColors.has('#7f1d1d') && !l1.fillColors.has('#fb923c') && !l1.fillColors.has('#fde047'),
-    'drawPlasmaBoreRockGlow must only draw muted dark entry glow (NO solid orange/white cone)');
-  assert.ok(l1.strokeCalls >= 8 && l1.strokeColors.has('#ea580c') && l1.strokeColors.has('#f97316'),
-    'drawPlasmaBoreRockGlow must draw 4 branching ember cracks');
-  assert.equal(l1.strokeColors.has('#ffffff'), false, 'Rock cracks must NOT draw competing white core');
-  assert.equal(l1.strokeColors.has('#fde047'), false, 'Rock cracks must NOT draw competing yellow-white core');
+  assert.equal(l1.clipCalls, 1, 'drawPlasmaBoreRockGlow must clip exactly once to target planetoid collision polygons');
+  assert.equal(l1.strokeCalls, 0, 'drawPlasmaBoreRockGlow must NOT draw branching crack strokes');
+  assert.ok(l1.fillColors.has('#140d0c') && l1.fillColors.has('#991b1b') && l1.fillColors.has('#ea580c') && l1.fillColors.has('#f97316') && l1.fillColors.has('#facc15') && l1.fillColors.has('#fef08a') && l1.fillColors.has('#ffffff'),
+    'drawPlasmaBoreRockGlow must draw 4 concentric molten boiling-core layers + critical hotspot');
   assert.equal(l1.nanCount, 0);
   assert.equal(l1.maxShadowBlur, 0);
   assert.equal(l1.gradientCalls, 0);
@@ -1129,10 +1178,10 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
   const layer2Spy = makeSpyCtx(844, 390);
   drawPlasmaBoreSplashRays(layer2Spy.ctx, orbitalBeams, 5.0);
   const l2 = layer2Spy.stats();
-  assert.ok(l2.strokeCalls >= 48, 'drawPlasmaBoreSplashRays must draw 6 tapered multi-segment splash rays + Y-forks');
-  assert.ok(l2.strokeColors.has('#0284c7') && l2.strokeColors.has('#38bdf8') && l2.strokeColors.has('#bae6fd') && l2.strokeColors.has('#f0f9ff'),
-    'Splash rays must match P-03 cyan-white palette');
-  assert.equal(l2.strokeColors.has('#fb923c'), false, 'Splash rays must NOT render solid orange rocket-nozzle flame');
+  assert.ok(l2.fillColors.has('#140d0c') && l2.fillColors.has('#f97316') && l2.fillColors.has('#fef08a') && l2.fillColors.has('#ffffff'),
+    'drawPlasmaBoreSplashRays must draw entry crater lip & blinding critical exit hotspot at 100%');
+  assert.equal(l2.strokeColors.has('#0284c7'), false, 'No old cyan Y-fork splash rays allowed');
+  assert.equal(l2.strokeColors.has('#38bdf8'), false, 'No old cyan Y-fork splash rays allowed');
   assert.equal(l2.nanCount, 0);
   assert.equal(l2.maxShadowBlur, 0);
   assert.equal(l2.gradientCalls, 0);
@@ -1196,7 +1245,7 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
       `After snapping and holding aim for 0.5s, bore must regrow cleanly from 0 (got ${p03BoreState.progress.toFixed(3)})`);
   }
 
-  // Utrata kontaktu ze skala (!beam.hitRock) natychmiast gasi przewiert (boreActive=false, boreTimer=0, boreDepth=0)
+  // Utrata kontaktu ze skala (!beam.hitRock) natychmiast gasi aktywny przewiert, ale zostawia stygnaca blizne (~4.6 s)
   bastion.angle = -1.15;
   bastion.angularVelocity = 0;
   applyPlanetoidRotationInPlace(bastion);
@@ -1206,14 +1255,37 @@ test('7. P-03 5.0s progressive thermal bore (<=420px, +/-38 deg cone, 60->24 DPS
   assert.equal(bm.boreActive, false, 'Losing rock contact must immediately set boreActive = false');
   assert.equal(p03BoreState.timer, 0, 'Losing rock contact must immediately set boreTimer = 0');
   assert.equal(p03BoreState.depth, 0, 'Losing rock contact must immediately set boreDepth = 0');
+  assert.equal(hasActiveCoolingBoreScars(), true, 'Leaving rock after boring must leave a local cooling scar');
 
-  // G. Reset areny czysci stan przewiertu i pule MAX_BORE_SPARKS
+  const scarWarmSpy = makeSpyCtx(844, 390);
+  drawPlasmaBoreRockGlow(scarWarmSpy.ctx, mine, orbitalBeams, 6.0);
+  assert.equal(scarWarmSpy.stats().clipCalls, 1, 'Cooling scar on KOPALNIA must clip exactly once while cooling');
+  assert.ok(scarWarmSpy.stats().fillColors.has('#140d0c') && scarWarmSpy.stats().fillColors.has('#991b1b'));
+  assert.equal(scarWarmSpy.stats().nanCount, 0);
+  assert.equal(scarWarmSpy.stats().maxShadowBlur, 0);
+  assert.equal(scarWarmSpy.stats().gradientCalls, 0);
+
+  // Po ~5.0 s stygnięcia blizny calkowicie znikaja i clipCalls wraca do 0
+  for (let f = 0; f < 300; f++) {
+    feedOrbitalInput(0, 'NONE', 0, 0, false);
+    updateArena4(1 / 60, [op]);
+  }
+  assert.equal(hasActiveCoolingBoreScars(), false, 'Cooling scars must extinguish completely after ~4.6s');
+  const scarCooledSpy = makeSpyCtx(844, 390);
+  drawPlasmaBoreRockGlow(scarCooledSpy.ctx, mine, orbitalBeams, 11.5);
+  assert.equal(scarCooledSpy.stats().clipCalls, 0, 'After scars cool down, drawPlasmaBoreRockGlow must emit 0 clipCalls');
+
+  // G. Reset areny czysci stan przewiertu, czastki, bursty oraz stygnace blizny (clipCalls === 0)
+  assert.equal(orbitalPlasmaBoreScars.length, MAX_BORE_SCARS);
   resetArena4();
   assert.equal(p03BoreState.active, false);
   assert.equal(p03BoreState.timer, 0);
   assert.equal(p03BoreState.progress, 0);
   assert.equal(p03BoreState.depth, 0);
+  assert.equal(hasActiveCoolingBoreScars(), false);
   assert.equal(orbitalPlasmaBoreSparks.filter((x) => x.active).length, 0);
+  assert.equal(orbitalPlasmaBoreBursts.filter((x) => x.active).length, 0);
+  assert.equal(orbitalPlasmaBoreScars.filter((x) => x.active).length, 0);
   console.log(`  [MEASURE] P-03 Bore DPS: near(170px)=${dpsNear.toFixed(1)}, mid(260px)=${dpsDeep.toFixed(1)}, edge(260px/24deg)=${dpsEdge.toFixed(1)} | snapDist=${snappedDist.toFixed(1)}px at frame=${snappedFrame}`);
   registerOrbitalEngineHooks(null);
 });

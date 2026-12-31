@@ -58,6 +58,15 @@ const {
 } = await import('../js/arenas/arena4/index.js');
 const { orbitalMortarImpact } = await import('../js/arenas/arena4/planetoidStrike.js');
 const { spawnPlasmaScorch, resetPlasmaFx, drawPlasmaScorchesForPlanetoid } = await import('../js/arenas/arena4/plasmaFx.js');
+const {
+  spawnPlasmaBoreSparks,
+  spawnCoolingBoreScar,
+  triggerPlasmaBoreBreakthrough,
+  updatePlasmaBoreFx,
+  resetPlasmaBoreFx,
+  orbitalPlasmaBoreSparks,
+  plasmaBoreFxStats
+} = await import('../js/arenas/arena4/plasmaBoreFx.js');
 const { bloodDecals, drawBloodDecals } = await import('../js/world/bloodDecals.js');
 const {
   perfState,
@@ -199,22 +208,61 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
   assert.ok(spy.clipCalls >= 1, 'Expected clip() call when plasma scorch is active');
   assert.ok(getArena4PerfTelemetry().clipCalls >= 1);
 
-  // Bore
+  // Bore lifecycle: 0 -> 0.35 -> 0.85 (hotspot) -> 1.0 (breakthrough) -> cooling scar -> 0 clipCalls + reset
   resetPlasmaFx();
-  orbitalBeams[0].active = true;
-  orbitalBeams[0].boreActive = true;
-  orbitalBeams[0].borePlanetoidId = 'BASTION';
-  orbitalBeams[0].boreProgress = 0.5;
-  orbitalBeams[0].boreDepth = 120;
-  orbitalBeams[0].boreHitX = p3.cx - 400;
-  orbitalBeams[0].boreHitY = p3.cy;
-  orbitalBeams[0].boreDirX = -1;
-  orbitalBeams[0].boreDirY = 0;
+  resetPlasmaBoreFx();
   spy = createAuditCtx();
   drawArena4Background(spy.ctx, cam);
-  assert.ok(spy.clipCalls >= 1, 'Expected clip() call when plasma bore is active');
+  drawArena4Foreground(spy.ctx, cam);
+  assert.equal(spy.clipCalls, 0, 'Expected 0 clip() when boreProgress=0 and no scars');
+
+  for (const prog of [0.35, 0.85, 1.0]) {
+    orbitalBeams[0].active = true;
+    orbitalBeams[0].boreActive = true;
+    orbitalBeams[0].borePlanetoidId = 'BASTION';
+    orbitalBeams[0].boreProgress = prog;
+    orbitalBeams[0].boreDepth = 420 * prog;
+    orbitalBeams[0].boreRockThickness = 240;
+    orbitalBeams[0].boreHitX = p3.cx - 400;
+    orbitalBeams[0].boreHitY = p3.cy;
+    orbitalBeams[0].boreExitX = p3.cx - 640;
+    orbitalBeams[0].boreExitY = p3.cy;
+    orbitalBeams[0].boreDirX = -1;
+    orbitalBeams[0].boreDirY = 0;
+    spawnPlasmaBoreSparks(p3.cx - 400, p3.cy, -1, 0, 420 * prog, 0.66, prog, 2);
+    if (prog === 1.0) triggerPlasmaBoreBreakthrough(p3.cx - 640, p3.cy, -1, 0);
+
+    const clipBefore = plasmaBoreFxStats.clipCalls;
+    spy = createAuditCtx();
+    drawArena4Background(spy.ctx, cam);
+    drawArena4Foreground(spy.ctx, cam);
+    assert.equal(spy.clipCalls, 1, `Expected exactly 1 clip() at boreProgress=${prog}`);
+    assert.equal(plasmaBoreFxStats.clipCalls, clipBefore + 1, `Expected plasmaBoreFxStats.clipCalls +1 at boreProgress=${prog}`);
+    assert.equal(spy.maxShadowBlur, 0, `boreProgress=${prog}: 0 shadowBlur`);
+    assert.equal(spy.gradientCalls, 0, `boreProgress=${prog}: 0 gradients`);
+    assert.equal(spy.filterUsed, false, `boreProgress=${prog}: 0 ctx.filter`);
+    assert.equal(spy.nanCount, 0, `boreProgress=${prog}: 0 NaN`);
+    assert.ok(orbitalPlasmaBoreSparks.some((s) => s.active), `boreProgress=${prog}: active blowback/breakthrough particles expected`);
+  }
   orbitalBeams[0].active = false;
   orbitalBeams[0].boreActive = false;
+
+  // Stygnaca blizna: 1 clip podczas stygnięcia -> 0 po pelnym wygaszeniu (5 s)
+  spawnCoolingBoreScar('BASTION', -400, 0, -1, 0, 240, 240, 1.0, true);
+  spy = createAuditCtx();
+  drawArena4Background(spy.ctx, cam);
+  assert.equal(spy.clipCalls, 1, 'Expected 1 clip() while cooling bore scar is active');
+  for (let f = 0; f < 300; f++) updatePlasmaBoreFx(1 / 60);
+  spy = createAuditCtx();
+  drawArena4Background(spy.ctx, cam);
+  assert.equal(spy.clipCalls, 0, 'Expected 0 clip() once cooling bore scars have fully faded');
+
+  // Reset natychmiast czysci aktywne blizny i czastki -> clipCalls === 0
+  spawnCoolingBoreScar('BASTION', -400, 0, -1, 0, 240, 240, 1.0, true);
+  resetArena4(42);
+  spy = createAuditCtx();
+  drawArena4Background(spy.ctx, cam);
+  assert.equal(spy.clipCalls, 0, 'resetArena4 must immediately clear cooling bore scars (0 clipCalls)');
 
   // Mortar impact zone
   orbitalMortarImpact.active = true;
