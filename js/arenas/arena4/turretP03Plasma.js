@@ -339,14 +339,14 @@ function castRayZeroAlloc(x1, y1, x2, y2, ignorePlanetoidId, deps) {
  * oraz 1-2 mniejsze boczne ogniska wzdluz tej samej krawedzi (jesli segment kolizji na to pozwala).
  */
 function spawnInnerWallExitFires(hitPs, exitX, exitY, nx, ny, tx, ty, segLeft, segRight, owner, ownerTeam) {
-  spawnPlasmaSurfaceFire(hitPs, exitX, exitY, nx, ny, owner, ownerTeam, 30, true);
-  if (segLeft >= 78) {
-    const offL = Math.max(74, Math.min(segLeft - 4, 84));
-    spawnPlasmaSurfaceFire(hitPs, exitX - tx * offL, exitY - ty * offL, nx, ny, owner, ownerTeam, 22, false);
+  spawnPlasmaSurfaceFire(hitPs, exitX, exitY, nx, ny, owner, ownerTeam, 34, true, 0, 0, tx, ty, segLeft, segRight);
+  if (segLeft >= 64) {
+    const offL = Math.max(56, Math.min(segLeft - 4, 68));
+    spawnPlasmaSurfaceFire(hitPs, exitX - tx * offL, exitY - ty * offL, nx, ny, owner, ownerTeam, 26, false, 1, 0, tx, ty, Math.max(0, segLeft - offL), segRight + offL);
   }
-  if (segRight >= 78) {
-    const offR = Math.max(74, Math.min(segRight - 4, 84));
-    spawnPlasmaSurfaceFire(hitPs, exitX + tx * offR, exitY + ty * offR, nx, ny, owner, ownerTeam, 22, false);
+  if (segRight >= 64) {
+    const offR = Math.max(56, Math.min(segRight - 4, 68));
+    spawnPlasmaSurfaceFire(hitPs, exitX + tx * offR, exitY + ty * offR, nx, ny, owner, ownerTeam, 26, false, 1, 0, tx, ty, segLeft + offR, Math.max(0, segRight - offR));
   }
 }
 

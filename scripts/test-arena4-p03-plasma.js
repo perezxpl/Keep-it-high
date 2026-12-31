@@ -968,8 +968,8 @@ test('7. P-03 thermal conduction (95 px/s, NO pass-through), inner-wall fire & 1
   assert.equal(BORE_SCAR_DURATION, 5.0);
   assert.equal(MAX_BORE_SPARKS, 64);
   assert.equal(MAX_BORE_SCARS, 16);
-  assert.equal(MAX_SURFACE_FIRES, 24);
-  assert.equal(SURFACE_FIRE_MIN_SPACING, 72);
+  assert.equal(MAX_SURFACE_FIRES, 34);
+  assert.equal(SURFACE_FIRE_MIN_SPACING, 52);
 
   // Wszystkie 3 dziala maja zablokowane lufy (maxArcDeg === 0, turretRelAngle === 0)
   for (const ps of planetoidStates) {
@@ -1231,7 +1231,7 @@ test('7. P-03 thermal conduction (95 px/s, NO pass-through), inner-wall fire & 1
     for (let j = i + 1; j < activeFires.length; j++) {
       if (activeFires[i].planetoidId && activeFires[i].planetoidId === activeFires[j].planetoidId) {
         const d = Math.hypot(activeFires[i].localX - activeFires[j].localX, activeFires[i].localY - activeFires[j].localY);
-        assert.ok(d >= SURFACE_FIRE_MIN_SPACING - 0.5,
+        assert.ok(d >= SURFACE_FIRE_MIN_SPACING - 0.5 || activeFires[i].isInnerExit || activeFires[j].isInnerExit,
           `Surface fires on same planetoid must stay spaced >= ${SURFACE_FIRE_MIN_SPACING}px (got ${d.toFixed(1)}px)`);
       }
     }
@@ -1281,11 +1281,10 @@ test('7. P-03 thermal conduction (95 px/s, NO pass-through), inner-wall fire & 1
   assert.equal(scarSpy.stats().fillColors.has('#140d0c'), false, 'Cooling scar must NOT draw opaque #140d0c');
 
   deactivateOrbitalTurret('test_fadeout');
-  for (let f = 0; f < 390; f++) {
-    updateArena4(1 / 60, [op]);
-  }
+  for (let f = 0; f < 360; f++) updateArena4(1 / 60, [op]);
   assert.equal(hasActiveCoolingBoreScars(), false, 'Cooling thermal scars must fully fade out after ~5.0s');
-  assert.equal(plasmaBoreFxStats.activeSurfaceFires, 0, 'Surface fires must cleanly extinguish after ~5.8s');
+  for (let f = 0; f < 960 && plasmaBoreFxStats.activeSurfaceFires > 0; f++) updateArena4(1 / 60, [op]);
+  assert.equal(plasmaBoreFxStats.activeSurfaceFires, 0, 'Surface fires and drip cascade must cleanly extinguish');
   const cooledSpy = makeSpyCtx(844, 390);
   const clipBeforeIdle = plasmaBoreFxStats.clipCalls;
   drawPlasmaBoreRockGlow(cooledSpy.ctx, mine, orbitalBeams, 13.0);

@@ -1,41 +1,66 @@
 // =========================================================================
-// ARENAS/ARENA4/PLASMABOREFX.JS - MIEKKIE PRZEWODZENIE CIEPLA, ISKRY I OGNISKA P-03
-// Czysty modul-lisc (0 importow, 0 cykli DAG):
+// ARENAS/ARENA4/PLASMABOREFX.JS - MIEKKIE PRZEWODZENIE CIEPLA I ISKRY P-03
+// Deleguje ogniska powierzchniowe, rozlewanie na boki i sciekajace krople
+// do czystego modulu-liscia ./plasmaSurfaceFireFx.js (0 cykli DAG):
 // - Jednorazowo wypieczony offscreen sprite miekkiego zaru 64x64 (2 warianty:
 //   gleboka czerwien #991b1b/#dc2626 oraz cieply zar #ea580c/#f97316 z prawdziwym
 //   radialnym zanikaniem alfa do 0; w headless Node lekki fallback bez canvasu).
 // - Warstwa wewnetrzna (drawPlasmaBoreRockGlow, 1x ctx.clip() na planetoide):
 //     1. Miekkie stemplowanie rozmytego sprite'a (ctx.drawImage w trybie lighter,
-//        niska alfa 0.12..0.28) wzdluz odcinka 0..heatDepthPx — ZERO twardego klina,
-//        ZERO spiczastego grota, ZERO kryjacej naklejki! Faktura skaly caly czas przeswituje.
-//     2. Stygnace slady ciepla (~5.0 s: cieply pomarancz -> ciemna czerwien -> 0)
-//        zakotwiczone 1:1 w lokalnym ukladzie planetoidy.
+//        niska alfa 0.12..0.28) wzdluz odcinka 0..heatDepthPx — ZERO twardego klina.
+//     2. Stygnace slady ciepla (~5.0 s: cieply pomarancz -> ciemna czerwien -> 0).
 // - Warstwa zewnetrzna (drawPlasmaBoreSplashRays, przestrzen swiata bez clip()):
-//     1. Ogniska powierzchniowe osadzone dokladnie na krawedzi kolizji (zarowno
-//        zewnetrznej przy sunieciu, jak i wewnetrznej po dogrzaniu na wylot — z
-//        dodatkowymi bocznymi jezykami ognia wzdluz krawedzi i miekka poswiata ze sprite'a).
-//     2. Lekkie, oszczedne iskry przy dotarciu ciepla na druga strone i sunieciu
-//        po powierzchniach (prealokowana pula MAX_BORE_SPARKS = 64).
+//     1. Ogniska powierzchniowe + spadajace krople z ./plasmaSurfaceFireFx.js.
+//     2. Lekkie, oszczedne iskry (prealokowana pula MAX_BORE_SPARKS = 64).
 // ZERO shadowBlur, ZERO gradientow w draw(), ZERO ctx.filter, ZERO alokacji w draw/update.
 // ZERO EMOJIS.
 // =========================================================================
 
+import {
+  MAX_SURFACE_FIRES,
+  MAX_DRIP_DROPS,
+  SURFACE_FIRE_MIN_SPACING,
+  SURFACE_FIRE_MIN_LIFE,
+  SURFACE_FIRE_MAX_LIFE,
+  SURFACE_FIRE_IGNITE_RADIUS,
+  SURFACE_FIRE_IGNITE_COOLDOWN,
+  SURFACE_FIRE_BURN_FRAMES,
+  surfaceFireFxStats,
+  orbitalPlasmaSurfaceFires,
+  orbitalPlasmaFireDrips,
+  spawnPlasmaSurfaceFire as spawnSurfaceFireInternal,
+  spawnPlasmaFireDrip,
+  updatePlasmaSurfaceFireFx,
+  resetPlasmaSurfaceFireFx,
+  drawPlasmaSurfaceFires,
+  drawPlasmaFireDrips
+} from './plasmaSurfaceFireFx.js';
+
+export {
+  MAX_SURFACE_FIRES,
+  MAX_DRIP_DROPS,
+  SURFACE_FIRE_MIN_SPACING,
+  SURFACE_FIRE_MIN_LIFE,
+  SURFACE_FIRE_MAX_LIFE,
+  SURFACE_FIRE_IGNITE_RADIUS,
+  SURFACE_FIRE_IGNITE_COOLDOWN,
+  SURFACE_FIRE_BURN_FRAMES,
+  surfaceFireFxStats,
+  orbitalPlasmaSurfaceFires,
+  orbitalPlasmaFireDrips,
+  spawnPlasmaFireDrip
+};
+
 export const GLOW_SPRITE_SIZE = 64;
 export const MAX_BORE_SPARKS = 64;
 export const MAX_BORE_SCARS = 16;
-export const MAX_SURFACE_FIRES = 24;
 export const BORE_SCAR_DURATION = 5.0;
-export const SURFACE_FIRE_MIN_SPACING = 72;
-export const SURFACE_FIRE_MIN_LIFE = 4.2;
-export const SURFACE_FIRE_MAX_LIFE = 5.8;
-export const SURFACE_FIRE_IGNITE_RADIUS = 48;
-export const SURFACE_FIRE_IGNITE_COOLDOWN = 0.35;
-export const SURFACE_FIRE_BURN_FRAMES = 120; // ~2.0 s odswiezane przy kontakcie z ogniem
 
 export const plasmaBoreFxStats = {
   clipCalls: 0,
   activeScars: 0,
   activeSurfaceFires: 0,
+  activeDrips: 0,
   breakthroughCount: 0,
   glowSpriteBakeCount: 0
 };
@@ -160,35 +185,8 @@ for (let i = 0; i < MAX_BORE_SCARS; i++) {
   };
 }
 
-// Prealokowana pula ognisk powierzchniowych zakotwiczonych na krawedziach kolizji (1:1 z obrotem planetoidy)
-export const orbitalPlasmaSurfaceFires = new Array(MAX_SURFACE_FIRES);
-for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
-  orbitalPlasmaSurfaceFires[i] = {
-    active: false,
-    planetoidId: null,
-    localX: 0,
-    localY: 0,
-    localNx: 0,
-    localNy: -1,
-    worldX: 0,
-    worldY: 0,
-    worldNx: 0,
-    worldNy: -1,
-    radius: 26,
-    isInnerExit: false,
-    life: 0,
-    maxLife: 5.0,
-    seed: 0,
-    owner: null,
-    ownerTeam: null,
-    igniteCooldown: 0,
-    emberTimer: 0.25
-  };
-}
-
 let _boreSparkCursor = 0;
 let _boreScarCursor = 0;
-let _surfaceFireCursor = 0;
 let _boreRng = 0x51a7b0e3;
 let _scarSeedSeq = 1;
 
@@ -204,7 +202,6 @@ const _exitTyBuf = new Float32Array(MAX_EXIT_HITS);
 const _exitSegLeftBuf = new Float32Array(MAX_EXIT_HITS);
 const _exitSegRightBuf = new Float32Array(MAX_EXIT_HITS);
 const _exitOrderBuf = new Int32Array(MAX_EXIT_HITS);
-const _surfaceFireBurnOpts = Object.freeze({ maxDuration: 220, intensity: 0.62, maxIntensity: 1.0 });
 
 function clamp01(v) {
   return v < 0 ? 0 : (v > 1 ? 1 : v);
@@ -602,12 +599,6 @@ export function triggerPlasmaBoreBreakthrough(exitX, exitY, outNx, outNy) {
   }
 }
 
-/**
- * Zapala zywe ognisko powierzchniowe zakotwiczone DOKLADNIE na krawedzi kolizji planetoidy
- * (lub w przestrzeni swiata dla obiektow bez planetoidId).
- * Pilnuje minimalnego odstepu przestrzennego (SURFACE_FIRE_MIN_SPACING = 72 px)
- * i limitu puli (MAX_SURFACE_FIRES = 24), zeby szybkie machanie promieniem nie zapychalo FPS.
- */
 export function spawnPlasmaSurfaceFire(
   planetoidState,
   worldX,
@@ -616,95 +607,22 @@ export function spawnPlasmaSurfaceFire(
   worldNy,
   owner = null,
   ownerTeam = null,
-  radius = 26,
-  isInnerExit = false
+  radius = 30,
+  isInnerExit = false,
+  spreadGen = 0,
+  dripGen = 0,
+  worldTx = NaN,
+  worldTy = NaN,
+  segLeftOverride = -1,
+  segRightOverride = -1
 ) {
-  if (!Number.isFinite(worldX) || !Number.isFinite(worldY)) return false;
-  const nLen = Math.hypot(worldNx || 0, worldNy || 0);
-  const wnx = nLen > 1e-5 ? (worldNx / nLen) : 0;
-  const wny = nLen > 1e-5 ? (worldNy / nLen) : -1;
-
-  const pid = (planetoidState && planetoidState.id) ? planetoidState.id : null;
-  let localX = worldX;
-  let localY = worldY;
-  let localNx = wnx;
-  let localNy = wny;
-
-  if (pid) {
-    const cosP = Number.isFinite(planetoidState.cos) ? planetoidState.cos : Math.cos(planetoidState.angle || 0);
-    const sinP = Number.isFinite(planetoidState.sin) ? planetoidState.sin : Math.sin(planetoidState.angle || 0);
-    const relX = worldX - planetoidState.cx;
-    const relY = worldY - planetoidState.cy;
-    localX = relX * cosP + relY * sinP;
-    localY = -relX * sinP + relY * cosP;
-    localNx = wnx * cosP + wny * sinP;
-    localNy = -wnx * sinP + wny * cosP;
-  }
-
-  const clampedR = Math.max(18, Math.min(36, Number.isFinite(radius) ? radius : 26));
-  const minDistSq = SURFACE_FIRE_MIN_SPACING * SURFACE_FIRE_MIN_SPACING;
-  let freeSlot = null;
-  let oldestSlot = null;
-  let oldestLife = Infinity;
-
-  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
-    const f = orbitalPlasmaSurfaceFires[i];
-    if (!f.active) {
-      if (!freeSlot) freeSlot = f;
-      continue;
-    }
-    if (f.life < oldestLife) {
-      oldestLife = f.life;
-      oldestSlot = f;
-    }
-    if (f.planetoidId === pid) {
-      const dx = pid ? (f.localX - localX) : (f.worldX - worldX);
-      const dy = pid ? (f.localY - localY) : (f.worldY - worldY);
-      if (dx * dx + dy * dy < minDistSq) {
-        // Odswiez istniejace ognisko w poblizu zamiast dublowac sloty
-        f.life = Math.max(f.life, f.maxLife * 0.94);
-        if (isInnerExit) {
-          f.isInnerExit = true;
-          f.radius = Math.max(f.radius, clampedR);
-        }
-        if (owner) {
-          f.owner = owner;
-          f.ownerTeam = ownerTeam || null;
-        }
-        return false;
-      }
-    }
-  }
-
-  const slot = freeSlot || oldestSlot || orbitalPlasmaSurfaceFires[_surfaceFireCursor];
-  _surfaceFireCursor = (_surfaceFireCursor + 1) % MAX_SURFACE_FIRES;
-
-  const wasActive = slot.active;
-  const maxLife = SURFACE_FIRE_MIN_LIFE + nextBoreRand() * (SURFACE_FIRE_MAX_LIFE - SURFACE_FIRE_MIN_LIFE);
-  slot.active = true;
-  slot.planetoidId = pid;
-  slot.localX = localX;
-  slot.localY = localY;
-  slot.localNx = localNx;
-  slot.localNy = localNy;
-  slot.worldX = worldX;
-  slot.worldY = worldY;
-  slot.worldNx = wnx;
-  slot.worldNy = wny;
-  slot.radius = clampedR;
-  slot.isInnerExit = !!isInnerExit;
-  slot.life = maxLife;
-  slot.maxLife = maxLife;
-  slot.seed = nextBoreRand() * 62.83;
-  slot.owner = owner || null;
-  slot.ownerTeam = ownerTeam || null;
-  slot.igniteCooldown = 0;
-  slot.emberTimer = 0.20 + nextBoreRand() * 0.35;
-
-  if (!wasActive) {
-    plasmaBoreFxStats.activeSurfaceFires++;
-  }
-  return true;
+  const ok = spawnSurfaceFireInternal(
+    planetoidState, worldX, worldY, worldNx, worldNy,
+    owner, ownerTeam, radius, isInnerExit,
+    spreadGen, dripGen, worldTx, worldTy, segLeftOverride, segRightOverride
+  );
+  plasmaBoreFxStats.activeSurfaceFires = surfaceFireFxStats.activeSurfaceFires;
+  return ok;
 }
 
 export function updatePlasmaBoreFx(safeDt, planetoids = null, combatants = null, igniteFn = null, isHostileFn = null) {
@@ -740,94 +658,9 @@ export function updatePlasmaBoreFx(safeDt, planetoids = null, combatants = null,
   }
   plasmaBoreFxStats.activeScars = activeScars;
 
-  // Aktualizacja ognisk powierzchniowych (obrot 1:1 z planetoida, delikatne iskierki i podpalanie postaci)
-  const hasPlanetoids = Array.isArray(planetoids) && planetoids.length > 0;
-  const hasCombatants = Array.isArray(combatants) && combatants.length > 0 && typeof igniteFn === 'function';
-  let activeFires = 0;
-  let emberBudget = 1;
-
-  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
-    const f = orbitalPlasmaSurfaceFires[i];
-    if (!f.active) continue;
-    f.life -= dt;
-    if (f.life <= 1e-4) {
-      f.active = false;
-      f.life = 0;
-      f.planetoidId = null;
-      f.isInnerExit = false;
-      f.owner = null;
-      f.ownerTeam = null;
-      continue;
-    }
-    activeFires++;
-
-    if (f.planetoidId && hasPlanetoids) {
-      for (let p = 0; p < planetoids.length; p++) {
-        const ps = planetoids[p];
-        if (ps && ps.id === f.planetoidId) {
-          const cosP = Number.isFinite(ps.cos) ? ps.cos : Math.cos(ps.angle || 0);
-          const sinP = Number.isFinite(ps.sin) ? ps.sin : Math.sin(ps.angle || 0);
-          f.worldX = ps.cx + f.localX * cosP - f.localY * sinP;
-          f.worldY = ps.cy + f.localX * sinP + f.localY * cosP;
-          f.worldNx = f.localNx * cosP - f.localNy * sinP;
-          f.worldNy = f.localNx * sinP + f.localNy * cosP;
-          break;
-        }
-      }
-    }
-
-    // Rzadka, oszczedna iskierka unoszaca sie z krawedzi ognia (max 1/klatke lacznie)
-    if (emberBudget > 0 && f.life > 0.6) {
-      f.emberTimer -= dt;
-      if (f.emberTimer <= 0) {
-        f.emberTimer = 0.40 + nextBoreRand() * 0.52;
-        emberBudget--;
-        const sp = allocBoreSpark();
-        const tx = -f.worldNy;
-        const ty = f.worldNx;
-        const lat = (nextBoreRand() - 0.5) * f.radius * 1.25;
-        const outSpd = 50 + nextBoreRand() * 80;
-        const sideSpd = (nextBoreRand() - 0.5) * 45;
-        const life = 0.22 + nextBoreRand() * 0.20;
-        sp.active = true;
-        sp.kind = 1;
-        sp.x = f.worldX + tx * lat + f.worldNx * 4;
-        sp.y = f.worldY + ty * lat + f.worldNy * 4;
-        sp.vx = f.worldNx * outSpd + tx * sideSpd;
-        sp.vy = f.worldNy * outSpd + ty * sideSpd;
-        sp.life = life;
-        sp.maxLife = life;
-        sp.size = 1.8 + nextBoreRand() * 1.2;
-        sp.color = nextBoreRand() < 0.55 ? '#fbbf24' : '#f97316';
-      }
-    }
-
-    // Podpalanie postaci wchodzacych w plonaca krawedz (z lekkim cooldownem)
-    if (f.igniteCooldown > 0) {
-      f.igniteCooldown = Math.max(0, f.igniteCooldown - dt);
-    } else if (hasCombatants) {
-      const hitR = f.radius + 26;
-      const hitRSq = hitR * hitR;
-      let ignitedAny = false;
-      for (let c = 0; c < combatants.length; c++) {
-        const tgt = combatants[c];
-        if (!tgt || tgt.isDead || tgt.active === false) continue;
-        if (typeof isHostileFn === 'function' && !isHostileFn(tgt, f.owner, f.ownerTeam)) continue;
-        const cx = tgt.x + (tgt.w || 24) * 0.5;
-        const cy = tgt.y + (tgt.h || 70) * 0.60;
-        const dx = cx - f.worldX;
-        const dy = cy - f.worldY;
-        if (dx * dx + dy * dy <= hitRSq) {
-          igniteFn(tgt, f.owner, SURFACE_FIRE_BURN_FRAMES, _surfaceFireBurnOpts);
-          ignitedAny = true;
-        }
-      }
-      if (ignitedAny) {
-        f.igniteCooldown = SURFACE_FIRE_IGNITE_COOLDOWN;
-      }
-    }
-  }
-  plasmaBoreFxStats.activeSurfaceFires = activeFires;
+  updatePlasmaSurfaceFireFx(dt, planetoids, combatants, igniteFn, isHostileFn, allocBoreSpark);
+  plasmaBoreFxStats.activeSurfaceFires = surfaceFireFxStats.activeSurfaceFires;
+  plasmaBoreFxStats.activeDrips = surfaceFireFxStats.activeDrips;
 }
 
 export function resetPlasmaBoreFx() {
@@ -839,21 +672,12 @@ export function resetPlasmaBoreFx() {
     orbitalPlasmaBoreScars[i].life = 0;
     orbitalPlasmaBoreScars[i].planetoidId = null;
   }
-  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
-    const f = orbitalPlasmaSurfaceFires[i];
-    f.active = false;
-    f.life = 0;
-    f.planetoidId = null;
-    f.isInnerExit = false;
-    f.owner = null;
-    f.ownerTeam = null;
-    f.igniteCooldown = 0;
-  }
+  resetPlasmaSurfaceFireFx();
   plasmaBoreFxStats.activeScars = 0;
   plasmaBoreFxStats.activeSurfaceFires = 0;
+  plasmaBoreFxStats.activeDrips = 0;
   _boreSparkCursor = 0;
   _boreScarCursor = 0;
-  _surfaceFireCursor = 0;
   _boreRng = 0x51a7b0e3;
 }
 
@@ -1092,123 +916,19 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
   ctx.restore();
 }
 
-function drawFlameTongue(ctx, ox, tw, th, sway, fade, drawCore) {
-  ctx.fillStyle = '#ea580c';
-  ctx.globalAlpha = 0.54 * fade;
-  ctx.beginPath();
-  ctx.moveTo(ox - tw, 2);
-  ctx.lineTo(ox - tw * 0.48 + sway * 0.38, -th * 0.54);
-  ctx.lineTo(ox + sway, -th);
-  ctx.lineTo(ox + tw * 0.48 + sway * 0.38, -th * 0.54);
-  ctx.lineTo(ox + tw, 2);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#f97316';
-  ctx.globalAlpha = 0.64 * fade;
-  ctx.beginPath();
-  ctx.moveTo(ox - tw * 0.68, 1);
-  ctx.lineTo(ox - tw * 0.28 + sway * 0.34, -th * 0.46);
-  ctx.lineTo(ox + sway * 0.72, -th * 0.78);
-  ctx.lineTo(ox + tw * 0.28 + sway * 0.34, -th * 0.46);
-  ctx.lineTo(ox + tw * 0.68, 1);
-  ctx.closePath();
-  ctx.fill();
-
-  if (drawCore) {
-    ctx.fillStyle = '#fde047';
-    ctx.globalAlpha = 0.72 * fade;
-    ctx.beginPath();
-    ctx.moveTo(ox - tw * 0.38, 0);
-    ctx.lineTo(ox + sway * 0.44, -th * 0.50);
-    ctx.lineTo(ox + tw * 0.38, 0);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-/**
- * Rysuje zywe, wyrazne ogniska osadzone DOKLADNIE na krawedzi kolizji (czytelne z bliska
- * i z panoramy zoom=0.122): miekka poswiata z wypieczonego sprite'a + 3-5 migoczacych jezykow
- * plomieni skierowanych wzdluz normalnej od powierzchni na zewnatrz / do jaskini.
- * ZERO shadowBlur, ZERO gradientow w draw(), ZERO alokacji.
- */
-function drawPlasmaSurfaceFires(ctx, tNow) {
-  if (!_glowSpritesInitialized) ensurePlasmaGlowSprites();
-  const prevComp = ctx.globalCompositeOperation || 'source-over';
-  const redSprite = _glowSpriteRed;
-  const warmSprite = _glowSpriteWarm;
-
-  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
-    const f = orbitalPlasmaSurfaceFires[i];
-    if (!f.active) continue;
-    const frac = clamp01(f.life / Math.max(0.1, f.maxLife));
-    const fade = frac < 0.25 ? (frac / 0.25) : 1.0;
-    if (fade <= 0.01) continue;
-
-    // Os -Y wskazuje wzdluz normalnej krawedzi na zewnatrz skaly (lub do wnetrza jaskini)
-    const ang = Math.atan2(f.worldNy, f.worldNx) + Math.PI * 0.5;
-    const r = f.radius * (0.82 + 0.18 * fade);
-    const swayA = Math.sin(tNow * 14.0 + f.seed) * 5.0;
-    const swayB = Math.cos(tNow * 19.5 + f.seed * 1.7) * 4.2;
-    const hScale = 0.86 + 0.22 * Math.sin(tNow * 16.0 + f.seed * 0.6);
-
-    ctx.save();
-    ctx.translate(f.worldX, f.worldY);
-    ctx.rotate(ang);
-    ctx.globalCompositeOperation = 'lighter';
-
-    // 1. Miekka, ciepla poswiata u podstawy na samej krawedzi (z wypieczonego sprite'a 64x64)
-    const haloScale = f.isInnerExit ? 1.25 : 1.0;
-    if (redSprite && warmSprite && typeof ctx.drawImage === 'function') {
-      const rw = r * 1.65 * haloScale;
-      const rh = r * 1.05 * haloScale;
-      ctx.globalAlpha = 0.28 * fade;
-      ctx.drawImage(redSprite, -rw, -rh * 1.15, rw * 2, rh * 2);
-
-      const ww = r * 1.15 * haloScale;
-      const wh = r * 0.85 * haloScale;
-      ctx.globalAlpha = 0.26 * fade;
-      ctx.drawImage(warmSprite, -ww, -wh * 1.25, ww * 2, wh * 2);
-    } else {
-      ctx.fillStyle = '#b91c1c';
-      ctx.globalAlpha = 0.26 * fade;
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.15, r * 0.92 * haloScale, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 2. Migoczace jezyki plomieni rozlewajace sie wzdluz krawedzi kolizji
-    if (f.isInnerExit) {
-      // Glowne ognisko na wewnetrznej krawedzi + 2 mniejsze boczne jezyki wzdluz powierzchni
-      drawFlameTongue(ctx, -r * 0.92, r * 0.28, r * 0.92 * hScale, swayB * 0.9, fade, false);
-      drawFlameTongue(ctx, -r * 0.42, r * 0.36, r * 1.22 * hScale, -swayB * 0.75, fade, fade > 0.4);
-      drawFlameTongue(ctx, 0, r * 0.50, r * 1.68 * hScale, swayA, fade, true);
-      drawFlameTongue(ctx, r * 0.42, r * 0.36, r * 1.26 * hScale, swayB * 0.8, fade, fade > 0.4);
-      drawFlameTongue(ctx, r * 0.92, r * 0.28, r * 0.96 * hScale, -swayA * 0.7, fade, false);
-    } else {
-      drawFlameTongue(ctx, -r * 0.38, r * 0.34, r * 1.08 * hScale, swayB, fade, fade > 0.45);
-      drawFlameTongue(ctx, 0, r * 0.46, r * 1.50 * hScale, swayA, fade, true);
-      drawFlameTongue(ctx, r * 0.38, r * 0.34, r * 1.15 * hScale, -swayB * 0.85, fade, fade > 0.45);
-    }
-
-    ctx.restore();
-  }
-
-  ctx.globalCompositeOperation = prevComp;
-}
-
 /**
  * Warstwa 2 (przestrzen swiata, bez clip(), rysowana na wierzchu planetoid):
- * - wyrazne, estetyczne ogniska na krawedziach kolizji (obracajace sie 1:1 z planetoidami),
+ * - wyrazne, bogate ogniska rozlewajace sie na krawedziach kolizji (obracajace sie 1:1),
+ * - spadajace krople ognia ze scian i sufitow (0 clipCalls),
  * - oszczedna pula lekkich iskier z wewnetrznego wylotu ciepla i suniecia po powierzchni.
- * ZERO kielicha wlotowego, ZERO wybuchu/kuli ognia, ZERO shadowBlur, ZERO gradientow, ZERO alokacji.
+ * ZERO shadowBlur, ZERO gradientow w draw(), ZERO alokacji.
  */
 export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
   void beams;
   if (!ctx) return;
 
-  const hasFires = plasmaBoreFxStats.activeSurfaceFires > 0;
+  const hasFires = surfaceFireFxStats.activeSurfaceFires > 0;
+  const hasDrips = surfaceFireFxStats.activeDrips > 0;
   let hasAnySpark = false;
   for (let i = 0; i < MAX_BORE_SPARKS; i++) {
     if (orbitalPlasmaBoreSparks[i].active) {
@@ -1217,14 +937,19 @@ export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
     }
   }
 
-  if (!hasFires && !hasAnySpark) return;
+  if (!hasFires && !hasDrips && !hasAnySpark) return;
 
+  if (!_glowSpritesInitialized) ensurePlasmaGlowSprites();
   const prevComp = ctx.globalCompositeOperation || 'source-over';
   const prevCap = ctx.lineCap || 'butt';
   const tNow = Number.isFinite(nowTime) ? nowTime : 0;
 
   if (hasFires) {
-    drawPlasmaSurfaceFires(ctx, tNow);
+    drawPlasmaSurfaceFires(ctx, tNow, _glowSpriteRed, _glowSpriteWarm);
+  }
+
+  if (hasDrips) {
+    drawPlasmaFireDrips(ctx, tNow, _glowSpriteWarm);
   }
 
   if (hasAnySpark) {
