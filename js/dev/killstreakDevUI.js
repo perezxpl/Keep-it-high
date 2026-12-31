@@ -21,6 +21,7 @@ import {
   isArena1ActiveForKillstreaks,
   isArena4ActiveForKillstreaks
 } from '../killstreaks/logic.js';
+import { getArena4OrbitalHandler } from '../killstreaks/arenaSpecialBridge.js';
 import { player } from '../player.js';
 import { clearJuggernautMode } from '../player/juggernaut.js';
 import { restorePlayerArmoryLoadout } from '../loadout/index.js';
@@ -28,6 +29,8 @@ import { restorePlayerArmoryLoadout } from '../loadout/index.js';
 let instantActivateMode = true;
 let vtolRewardBtn = null;
 let orbitalRewardBtn = null;
+let spawnCoreRockBtn = null;
+let giveCoreModuleBtn = null;
 
 function bindDevAction(el, handler) {
   let lastTriggerMs = 0;
@@ -61,6 +64,16 @@ export function syncKillstreakDevArenaUI() {
     orbitalRewardBtn.title = onA4
       ? '#3 KONTROLA PLANETOIDY (5 fragow) - natychmiastowe podpiecie / nadanie ladunku na ARENA_4'
       : 'Dostepne wylacznie na ARENA_4 (Pas Orbitalny)';
+  }
+  if (spawnCoreRockBtn) {
+    const onA4 = (typeof isArena4ActiveForKillstreaks === 'function') ? isArena4ActiveForKillstreaks() : false;
+    spawnCoreRockBtn.classList.toggle('dev-btn-disabled-hint', !onA4);
+    spawnCoreRockBtn.textContent = onA4 ? 'SPAWN CORE ROCK' : 'CORE ROCK (TYLKO A4)';
+  }
+  if (giveCoreModuleBtn) {
+    const onA4 = (typeof isArena4ActiveForKillstreaks === 'function') ? isArena4ActiveForKillstreaks() : false;
+    giveCoreModuleBtn.classList.toggle('dev-btn-disabled-hint', !onA4);
+    giveCoreModuleBtn.textContent = onA4 ? 'DAJ MODUL DZIAL' : 'MODUL (TYLKO A4)';
   }
 }
 
@@ -184,6 +197,49 @@ export function initKillstreaksDevUI() {
 
     host.appendChild(ksBtn);
   }
+
+  // Przyciski DEV dla Modulu Dzial na ARENA_4 (natychmiastowy test na telefonie bez czekania)
+  const coreBtn = document.createElement('button');
+  coreBtn.className = 'dev-btn';
+  coreBtn.id = 'dev-a4-spawn-core-btn';
+  coreBtn.type = 'button';
+  coreBtn.title = 'Natychmiast przywolaj dryfujaca skale z Modulem Dzial na ARENA_4';
+  coreBtn.style.cssText = 'border-color: #22d3ee; color: #67e8f9; font-weight: 700;';
+  coreBtn.textContent = 'SPAWN CORE ROCK';
+  spawnCoreRockBtn = coreBtn;
+  bindDevAction(coreBtn, () => {
+    if (!isArena4ActiveForKillstreaks()) {
+      setKillstreakNotification('[DEV] CORE ROCK', 'DOSTEPNE TYLKO NA ARENA_4', '#94a3b8', 2.0, 'ORBITAL_TURRET');
+      return;
+    }
+    const h = getArena4OrbitalHandler();
+    if (h && typeof h.devSpawnCoreRock === 'function') {
+      h.devSpawnCoreRock();
+      setKillstreakNotification('[DEV] CORE ROCK', 'PRZYWOLANO SKALE Z MODULEM DZIAL', '#22d3ee', 2.2, 'ORBITAL_TURRET');
+    }
+  });
+  host.appendChild(coreBtn);
+
+  const giveModBtn = document.createElement('button');
+  giveModBtn.className = 'dev-btn';
+  giveModBtn.id = 'dev-a4-give-core-btn';
+  giveModBtn.type = 'button';
+  giveModBtn.title = 'Przyznaj lokalnemu graczowi Modul Dzial do odblokowania terminali P-01/P-02/P-03';
+  giveModBtn.style.cssText = 'border-color: #f59e0b; color: #fcd34d; font-weight: 700;';
+  giveModBtn.textContent = 'DAJ MODUL DZIAL';
+  giveCoreModuleBtn = giveModBtn;
+  bindDevAction(giveModBtn, () => {
+    if (!isArena4ActiveForKillstreaks()) {
+      setKillstreakNotification('[DEV] MODUL', 'DOSTEPNE TYLKO NA ARENA_4', '#94a3b8', 2.0, 'ORBITAL_TURRET');
+      return;
+    }
+    const h = getArena4OrbitalHandler();
+    if (h && typeof h.devGrantCoreModule === 'function') {
+      h.devGrantCoreModule(player);
+      setKillstreakNotification('[DEV] MODUL DZIAL', 'TERMINALE P-01/P-02/P-03 ODBLOKOWANE', '#22c55e', 2.4, 'ORBITAL_TURRET');
+    }
+  });
+  host.appendChild(giveModBtn);
 
   // Przycisk RESETU serii i efektow aktywnych
   const resetBtn = document.createElement('button');

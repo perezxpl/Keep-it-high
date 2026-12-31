@@ -27,6 +27,11 @@ import {
   resetOrbitalStrike,
   updateOrbitalStrike
 } from './planetoidStrike.js';
+import {
+  turretCoreState,
+  resetTurretCoreEvent,
+  updateTurretCoreEvent
+} from './turretCoreEvent.js';
 import { resetBeltBackground, stepBeltBackground } from './beltBackground.js';
 import { stepArena4MipmapBake } from './assets.js';
 import { ARENA_BARREL_SPAWNS } from '../../hazards/state.js';
@@ -56,7 +61,8 @@ export const arena4State = {
   planetoids: planetoidStates,
   driftingAsteroids,
   driftingAsteroidStats,
-  orbitalControl: orbitalControlState
+  orbitalControl: orbitalControlState,
+  turretCore: turretCoreState
 };
 
 export function resetArena4(seed = undefined) {
@@ -64,6 +70,7 @@ export function resetArena4(seed = undefined) {
   arena4State.lastDt = 1 / 60;
   arena4State.abyssDeathY = ARENA_4_ABYSS_DEATH_Y;
   resetOrbitalStrike();
+  resetTurretCoreEvent(seed);
   resetAllPlanetoidPhysics();
   resetDriftingAsteroids(seed);
   resetBeltBackground();
@@ -96,7 +103,8 @@ export function updateArena4(dt, combatants) {
   // 2. Aktualizacja wyprzedzanych pelnych brylowych odlamkow (pula max 6, odbicia, TTL)
   updateDriftingAsteroids(safeDt, combatants, pinnedOperator);
 
-  // 3. Aktualizacja killstreaka orbitalnego (kontrola dziala, pociski, promienie Railguna)
+  // 3. Aktualizacja dryfujacej skaly z Modulem Dzial + killstreaka orbitalnego
+  updateTurretCoreEvent(safeDt, combatants, orbitalControlState.active);
   updateOrbitalStrike(safeDt, combatants);
 
   // 4. Synchronizacja kroku tla 2.5D + stopniowy wypiek mipmap planetoid (max 1/klatke, poza draw())

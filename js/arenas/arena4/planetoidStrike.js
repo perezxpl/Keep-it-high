@@ -30,6 +30,14 @@ import {
 } from './turretP02Mortar.js';
 import { orbitalPlasmaSparks, orbitalPlasmaRings } from './plasmaFx.js';
 import {
+  hasTurretCoreModule,
+  consumeTurretCoreModule,
+  notifyTurretSessionStarted,
+  notifyTurretSessionEnded,
+  devSpawnCoreRock,
+  devGrantCoreModule
+} from './turretCoreEvent.js';
+import {
   orbitalBeams, P03_CONTROL_DURATION, fireP03PlasmaShot, updateP03Control,
   updateP03Beams, tickP03Ambient, abortP03Plasma, resetP03Turret
 } from './turretP03Plasma.js';
@@ -249,6 +257,7 @@ function applyOrbitalDamage(target, damage, hitX, hitY, impVx, impVy, owner, own
     target.isDead = true;
     target.killer = owner || { name: ownerName, isKillstreak: true };
     target.killedByKillstreak = true;
+    target.killedByTurret = true;
     target.killedByHeadshot = false;
     target.killerWeaponId = weaponTag || 'ORBITAL_TURRET';
     target.respawnTimer = target.isBot ? 180 : 150;
@@ -272,6 +281,7 @@ function applyOrbitalThermalDamage(target, damage, hitX, hitY, owner, ownerName,
     target.isDead = true;
     target.killer = owner || { name: ownerName, isKillstreak: true };
     target.killedByKillstreak = true;
+    target.killedByTurret = true;
     target.killedByHeadshot = false;
     target.killerWeaponId = weaponTag || 'ORBITAL_RAILGUN';
     target.respawnTimer = target.isBot ? 180 : 150;
@@ -286,13 +296,15 @@ function applyOrbitalIgnite(target, attacker, durationFrames = 195, options = nu
   if (!target.isZombie && target.spawnProtectionTimer && target.spawnProtectionTimer > 0) return;
 
   const hooks = getOrbitalEngineHooks();
+  const orbitalOpts = options ? Object.assign({}, options, { isOrbital: true }) : { isOrbital: true };
   if (hooks && typeof hooks.igniteCombatant === 'function') {
-    hooks.igniteCombatant(target, attacker, durationFrames, options || undefined);
+    hooks.igniteCombatant(target, attacker, durationFrames, orbitalOpts);
+    target.burnIsOrbital = true;
     return;
   }
 
   // Natywny fallback 1:1 z js/weapons/flamethrower/burn.js (zero cykli importow)
-  const opts = options || {};
+  const opts = orbitalOpts;
   const prevTimer = target.burnTimer || 0;
   const prevInt = target.burnIntensity || 0;
   const maxDur = (typeof opts.maxDuration === 'number') ? opts.maxDuration : 265;
@@ -313,6 +325,7 @@ function applyOrbitalIgnite(target, attacker, durationFrames = 195, options = nu
 
   target.burnIntensity = Math.min(maxInt, Math.max(0.12, nextInt));
   target.burnAttacker = attacker || target.burnAttacker;
+  target.burnIsOrbital = true;
 }
 
 function raycastArena4PolygonsInto(x1, y1, x2, y2, ignorePlanetoidId, outHit) {
@@ -611,6 +624,9 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   clearCameraOverride();
 
   notifyOrbitalControlExited(prevOwner, reason);
+  if (reason !== 'reset') {
+    notifyTurretSessionEnded();
+  }
 
   const hooks = getOrbitalEngineHooks();
   if (reason !== 'network' && hooks && typeof hooks.sendKillstreakEvent === 'function' && prevOwner && !prevOwner.isRemote) {
@@ -650,10 +666,28 @@ export function activateOrbitalTurretAtTerminal(owner, options = {}) {
   }
   if (!ps) return false;
 
+  // Blokada terminali P-01 / P-02 / P-03: wymagany aktywny Modul Dzial (chyba ze zdalna replikacja z sieci)
+  if (!options.fromNetwork && !options.bypassCoreLock) {
+    if (!hasTurretCoreModule(owner)) {
+      if (!owner.isBot && !owner.isRemote) {
+        const lockHooks = getOrbitalEngineHooks();
+        if (lockHooks && typeof lockHooks.combatFeed === 'function') {
+          lockHooks.combatFeed('INFO', '[ORBITA] TERMINAL ZABLOKOWANY - WYMAGA MODULU DZIAL');
+        }
+      }
+      return false;
+    }
+  }
+
   const defaultDur = (ps.def.turret && typeof ps.def.turret.controlDuration === 'number' && ps.def.turret.controlDuration > 0)
     ? ps.def.turret.controlDuration
     : (ps.def.turret && ps.def.turret.type === 'RAILGUN' ? P03_CONTROL_DURATION : ORBITAL_CONTROL_DURATION);
   const duration = (typeof options.duration === 'number' && options.duration > 0) ? options.duration : defaultDur;
+  if (!options.fromNetwork && !options.bypassCoreLock) {
+    consumeTurretCoreModule(owner);
+  } else {
+    notifyTurretSessionStarted();
+  }
   orbitalControlState.active = true;
   orbitalControlState.planetoidId = ps.id;
   orbitalControlState.planetoid = ps;
@@ -756,11 +790,18 @@ export function updateOrbitalStrike(dt, combatants) {
     orbitalMortarImpact.hit = false;
   }
 
-  for (let i = 0; i < planetoidStates.length; i++) planetoidStates[i].localPlayerNearTerminal = false;
+  for (let i = 0; i < planetoidStates.length; i++) {
+    planetoidStates[i].localPlayerNearTerminal = false;
+    planetoidStates[i].coreLocked = !orbitalControlState.active;
+  }
   if (!orbitalControlState.active && Array.isArray(combatants)) {
     for (let i = 0; i < combatants.length; i++) {
       const c = combatants[i];
       if (!c || c.isDead || c.isBot || c.isRemote) continue;
+      const localHasCore = hasTurretCoreModule(c);
+      for (let pi = 0; pi < planetoidStates.length; pi++) {
+        planetoidStates[pi].coreLocked = !localHasCore;
+      }
       const prompt = findNearestPlanetoidTerminal(c);
       if (prompt.near && prompt.planetoidId) {
         const nearPs = getPlanetoidStateById(prompt.planetoidId);
@@ -833,5 +874,7 @@ registerArena4OrbitalHandler({
     return _activeStatusScratch;
   },
   handleRemoteEvent(data, owner) { return handleRemoteOrbitalEvent(data, owner); },
+  devSpawnCoreRock(options) { return devSpawnCoreRock(options); },
+  devGrantCoreModule(entity) { return devGrantCoreModule(entity); },
   reset() { resetOrbitalStrike(); }
 });

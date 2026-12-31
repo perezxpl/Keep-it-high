@@ -16,6 +16,7 @@ export function extinguishCombatant(combatant) {
   combatant.burnTimer = 0;
   combatant.burnIntensity = 0;
   combatant.burnAttacker = null;
+  combatant.burnIsOrbital = false;
 }
 
 /**
@@ -47,6 +48,11 @@ export function igniteCombatant(combatant, attacker, durationFrames = 100, optio
 
   combatant.burnIntensity = Math.min(maxInt, Math.max(0.12, nextInt));
   combatant.burnAttacker = attacker || combatant.burnAttacker;
+  if (options && options.isOrbital) {
+    combatant.burnIsOrbital = true;
+  } else if (prevTimer <= 0) {
+    combatant.burnIsOrbital = false;
+  }
 }
 
 /**
@@ -55,6 +61,12 @@ export function igniteCombatant(combatant, attacker, durationFrames = 100, optio
 export function handleZombieFireDeath(z, killer, groundY, wasDowned = false) {
   if (!z) return;
   z.isDead = true;
+  const fromOrbitalBurn = !!z.burnIsOrbital;
+  if (fromOrbitalBurn) {
+    z.killedByKillstreak = true;
+    z.killedByTurret = true;
+    z.killerWeaponId = z.killerWeaponId || 'ORBITAL_PLASMA_FIRE';
+  }
   z.decapitated = true;
   z.hasHead = false;
   z.reviveTimer = 0;
@@ -82,7 +94,7 @@ export function handleZombieFireDeath(z, killer, groundY, wasDowned = false) {
     if (typeof window.recordKill === 'function' && killer === window.player) {
       window.recordKill(z);
     }
-    if (typeof window.registerKillstreakKill === 'function' && killer === window.player) {
+    if (typeof window.registerKillstreakKill === 'function' && killer === window.player && !z.killedByKillstreak && !z.killedByTurret) {
       window.registerKillstreakKill();
     }
     if (zombieState && zombieState.stats) {
@@ -117,7 +129,13 @@ export function handleFireDeath(ch, killer, groundY) {
   if (ch.isZombie) {
     return handleZombieFireDeath(ch, killer, groundY, false);
   }
+  const fromOrbitalBurn = !!ch.burnIsOrbital;
   ch.isDead = true;
+  if (fromOrbitalBurn) {
+    ch.killedByKillstreak = true;
+    ch.killedByTurret = true;
+    ch.killerWeaponId = ch.killerWeaponId || 'ORBITAL_PLASMA_FIRE';
+  }
   extinguishCombatant(ch);
   ch.killer = killer || { name: 'PŁOMIENIE', isSelf: false };
   ch.respawnTimer = 180;

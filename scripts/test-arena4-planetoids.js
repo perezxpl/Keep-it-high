@@ -135,7 +135,8 @@ const {
   orbitalProjectiles,
   orbitalBeams,
   clampAngleToPlanetoidTurretArc,
-  activateOrbitalTurretAtTerminal,
+  activateOrbitalTurretAtTerminal: _rawActivateOrbitalTurretAtTerminal,
+  grantTurretCoreModule,
   deactivateOrbitalTurret,
   feedOrbitalInput,
   drawArena4Background,
@@ -143,6 +144,10 @@ const {
   updateArena4,
   resetArena4
 } = arena4Mod;
+const activateOrbitalTurretAtTerminal = (op, opts) => {
+  if (!opts?.fromNetwork) grantTurretCoreModule(op);
+  return _rawActivateOrbitalTurretAtTerminal(op, opts);
+};
 const { ARENA_BARREL_SPAWNS, hazardsState } = await import('../js/hazards/state.js');
 const { measureCeilingClearance, FIRE_MAX_CEILING_PROBE } = await import('../js/hazards/fireSurface.js');
 const { pointInPolygon, getPolygonEdgeOutwardNormal } = await import('../js/obstacles/polygonCollision.js');
@@ -590,6 +595,7 @@ test('5. Planetoid rotation updates polygons in-place (0 alloc, 0 NaN), slides u
   hazardsState.barrels.length = 0;
   hazardsState.barrels.push(testBarrel);
 
+  grantTurretCoreModule(player);
   const okAct = activateOrbitalTurret(player);
   assert.equal(okAct, true, 'Activating ORBITAL_TURRET near terminal must succeed');
   assert.equal(killstreakState.orbitalTurretReady, 0, 'Charge must be consumed on activation');

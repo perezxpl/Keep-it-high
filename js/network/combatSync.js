@@ -658,7 +658,10 @@ export function handleKillEventPacket(data, senderPeerId) {
     if (data.weaponId) {
       recordCostumeMeleeKill(data.weaponId, victimObj || resolvedVictimType);
     }
-    registerKillstreakKill();
+    const isTurretKill = !!(data.killedByTurret || data.killedByKillstreak || (typeof data.weaponId === 'string' && data.weaponId.startsWith('ORBITAL_')));
+    if (!isTurretKill) {
+      registerKillstreakKill();
+    }
     registerCalloutKill(player, null, {
       killerIsLocal: true,
       bulletId: data.bulletId || null,

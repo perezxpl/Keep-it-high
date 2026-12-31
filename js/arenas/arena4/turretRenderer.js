@@ -141,24 +141,34 @@ export function drawBakedTerminalConsoleOverlay(ctx, ps, nowTime, tx, ty, sprite
   const canArc = (typeof ctx.beginPath === 'function' && typeof ctx.arc === 'function' && typeof ctx.fill === 'function');
 
   if (!isCtrl) {
-    // STAN STANDBY: przyciemniony, wygaszony ekran bez jaskrawego blasku
-    ctx.fillStyle = '#020617';
-    ctx.globalAlpha = 0.44;
+    const isLocked = ps.coreLocked !== false;
+    // STAN STANDBY: przyciemniony, wygaszony ekran (bursztynowa blokada bez modulu vs gotowosc z modulem)
+    ctx.fillStyle = isLocked ? '#1c1204' : '#083344';
+    ctx.globalAlpha = isLocked ? 0.62 : 0.56;
     if (canPath && quad && quad.length === 4) {
       fillQuadPath(ctx, ox, oy, quad);
     } else if (scr) {
       ctx.fillRect(ox + scr.x, oy + scr.y, scr.w, scr.h);
     }
 
-    // Pojedyncza wolno mrugajaca dioda standby (ciemna czerwien / przygaszony bursztyn)
-    const sbPulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(nowTime * 2.6 + tx * 0.03));
+    if (!isLocked && canPath && quad && quad.length === 4) {
+      // Modul obecny: terminale rozswietlaja sie gotowoscia (zielono-cyjanowy blysk)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#22d3ee';
+      ctx.globalAlpha = 0.28 + 0.18 * (0.5 + 0.5 * Math.sin(nowTime * 6.0 + tx * 0.04));
+      fillQuadPath(ctx, ox, oy, quad);
+      ctx.globalCompositeOperation = prevComp;
+    }
+
+    // Pojedyncza wolno mrugajaca dioda statusu (bursztynowa blokada vs gotowa zielen-cyjan)
+    const sbPulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(nowTime * (isLocked ? 2.4 : 5.2) + tx * 0.03));
     const lx = ox + (sLed ? sLed[0] : (typeof term.ledOffsetX === 'number' ? term.ledOffsetX : 9.5));
     const ly = oy + (sLed ? sLed[1] : (typeof term.ledOffsetY === 'number' ? term.ledOffsetY : -40.5));
-    ctx.fillStyle = theme.standbyLed;
-    ctx.globalAlpha = 0.32 + sbPulse * 0.58;
+    ctx.fillStyle = isLocked ? '#f59e0b' : '#22c55e';
+    ctx.globalAlpha = 0.36 + sbPulse * 0.60;
     if (canArc) {
       ctx.beginPath();
-      ctx.arc(lx, ly, 2.4, 0, Math.PI * 2);
+      ctx.arc(lx, ly, isLocked ? 2.4 : 2.8, 0, Math.PI * 2);
       ctx.fill();
     } else {
       ctx.fillRect(lx - 1.5, ly - 1.5, 3, 3);
@@ -301,9 +311,10 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   const tx = term.localX;
   const ty = term.localY;
   const isCtrl = !!ps.isControlled;
+  const isLocked = !isCtrl && (ps.coreLocked !== false);
   const firePulse = ps.terminalPulseTimer > 0 ? Math.min(1, ps.terminalPulseTimer / 0.30) : 0;
   const pulse = 0.60 + 0.40 * Math.sin(nowTime * (isCtrl ? 11.5 : 4.8));
-  const termColor = isCtrl ? '#facc15' : def.accentColor;
+  const termColor = isCtrl ? '#facc15' : (isLocked ? '#f59e0b' : def.accentColor);
   const sprites = getPlanetoidSprites(ps, spriteSlots);
 
   // TRYB ZINTEGROWANEGO MALOWANEGO STANOWISKA WEBP (P-01 / P-02 / P-03 hasBakedStation):
@@ -333,13 +344,13 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
 
     drawBakedTerminalConsoleOverlay(ctx, ps, nowTime, tx, ty, spriteOffX, spriteOffY);
 
-    // Minimalistyczny prompt tekstowy [3] PANEL wylacznie w zasiegu interakcji (lub gdy aktywny)
+    // Minimalistyczny prompt tekstowy wylacznie w zasiegu interakcji (lub gdy aktywny)
     if (isCtrl || ps.localPlayerNearTerminal) {
       ctx.font = 'bold 9px monospace';
-      ctx.fillStyle = isCtrl ? '#facc15' : '#e2e8f0';
+      ctx.fillStyle = isCtrl ? '#facc15' : (isLocked ? '#f59e0b' : '#e2e8f0');
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(isCtrl ? '[AKTYWNY]' : '[3] PANEL', tx, ty + promptDy);
+      ctx.fillText(isCtrl ? '[AKTYWNY]' : (isLocked ? '[MODUL WYMAGANY]' : '[3] PANEL'), tx, ty + promptDy);
     }
     return;
   }
@@ -544,11 +555,16 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
       }
       ctx.globalAlpha = 1;
     } else {
-      ctx.fillStyle = '#020617';
-      ctx.globalAlpha = 0.65;
+      ctx.fillStyle = isLocked ? '#1c1204' : '#020617';
+      ctx.globalAlpha = isLocked ? 0.78 : 0.65;
       ctx.fillRect(tx - 10, ty - 43, 20, 14);
-      const sbPulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(nowTime * 2.6));
-      ctx.fillStyle = theme.standbyLed;
+      if (!isLocked) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.globalAlpha = 0.42 + pulse * 0.25;
+        ctx.fillRect(tx - 9, ty - 42, 18, 12);
+      }
+      const sbPulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(nowTime * (isLocked ? 2.4 : 5.2)));
+      ctx.fillStyle = isLocked ? '#f59e0b' : '#22c55e';
       ctx.globalAlpha = 0.35 + sbPulse * 0.55;
       ctx.beginPath();
       ctx.arc(tx + 10, ty - 18, 2.2, 0, Math.PI * 2);

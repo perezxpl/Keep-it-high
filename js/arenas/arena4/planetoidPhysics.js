@@ -86,6 +86,7 @@ function createPlanetoidRuntimeState(def) {
     muzzleFlashMax: 0.08,
     terminalPulseTimer: 0,
     localPlayerNearTerminal: false,
+    coreLocked: true,
     chargeRatio: 0,
     platforms: plats
   };
@@ -256,6 +257,7 @@ export function resetAllPlanetoidPhysics() {
     ps.muzzleFlashMax = 0.08;
     ps.terminalPulseTimer = 0;
     ps.localPlayerNearTerminal = false;
+    ps.coreLocked = true;
     ps.chargeRatio = 0;
     applyPlanetoidRotationInPlace(ps);
   }

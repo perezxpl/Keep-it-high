@@ -14,10 +14,15 @@ import {
   orbitalProjectiles,
   orbitalFlakBlasts,
   orbitalFlakParticles,
-  activateOrbitalTurretAtTerminal,
+  activateOrbitalTurretAtTerminal as _rawActivateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
   feedOrbitalInput
 } from '../js/arenas/arena4/planetoidStrike.js';
+import { grantTurretCoreModule } from '../js/arenas/arena4/turretCoreEvent.js';
+const activateOrbitalTurretAtTerminal = (op, opts) => {
+  if (!opts?.fromNetwork) grantTurretCoreModule(op);
+  return _rawActivateOrbitalTurretAtTerminal(op, opts);
+};
 import { drawArena4Foreground } from '../js/arenas/arena4/renderer.js';
 import { drawPlanetoidMovingBarrels, drawPlanetoidTurretAimAndMuzzleFx } from '../js/arenas/arena4/turretRenderer.js';
 import { processOrbitalControlFrame } from '../js/input/orbitalControlAdapter.js';

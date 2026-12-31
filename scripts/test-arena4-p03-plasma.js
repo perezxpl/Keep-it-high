@@ -30,10 +30,15 @@ import {
   orbitalBeams,
   orbitalPlasmaSparks,
   orbitalPlasmaRings,
-  activateOrbitalTurretAtTerminal,
+  activateOrbitalTurretAtTerminal as _rawActivateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
   feedOrbitalInput
 } from '../js/arenas/arena4/planetoidStrike.js';
+import { grantTurretCoreModule } from '../js/arenas/arena4/turretCoreEvent.js';
+const activateOrbitalTurretAtTerminal = (op, opts) => {
+  if (!opts?.fromNetwork) grantTurretCoreModule(op);
+  return _rawActivateOrbitalTurretAtTerminal(op, opts);
+};
 import {
   p03BoreState,
   PLASMA_HEAT_SPEED_PX_PER_SEC,

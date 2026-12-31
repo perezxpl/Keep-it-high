@@ -537,7 +537,8 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
             if (c.killerWeaponId) {
               recordCostumeMeleeKill(c.killerWeaponId, c);
             }
-            if (!c.killedByKillstreak) {
+            const isTurretKill = !!(c.killedByTurret || (typeof c.killerWeaponId === 'string' && c.killerWeaponId.startsWith('ORBITAL_')));
+            if (!c.killedByKillstreak && !isTurretKill) {
               registerKillstreakKill();
             }
             registerCalloutKill(player, c, {
@@ -645,6 +646,7 @@ export function updateDeathmatch(dt, player, botOrBots, remotePlayer, arenaScore
       c._dmDeathRecorded = false;
       c._progKillRecorded = false;
       c.killedByKillstreak = false;
+      c.killedByTurret = false;
       c.killer = null;
       c.killerWeaponId = null;
       c.killerBulletId = null;

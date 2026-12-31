@@ -511,12 +511,17 @@ test('5. Loaded WebP sprites: all 3 planetoids use unifiedSprite + painted barre
     };
     resetArena4(2029);
     planetoidStates[0].localPlayerNearTerminal = true;
+    planetoidStates[0].coreLocked = true;
+    drawPlanetoidTerminalAndBulkhead(p1SpyCtx, planetoidStates[0], 1.2);
+    assert.equal(p1Texts.includes('[MODUL WYMAGANY]'), true, 'P-01 must show [MODUL WYMAGANY] when locked');
+    p1Texts = []; p1StrokeRects = 0; p1Strokes = 0; p1Arcs = 0; p1FillRects = 0;
+    planetoidStates[0].coreLocked = false;
     drawPlanetoidTerminalAndBulkhead(p1SpyCtx, planetoidStates[0], 1.2);
     assert.equal(p1StrokeRects, 0, 'P-01 painted station must NOT draw vector terminal strokeRect box');
     assert.equal(p1Strokes, 0, 'P-01 painted station must NOT draw vector cables or range ring stroke');
     assert.equal(p1Arcs, 0, 'P-01 painted station must NOT draw cyan range circle arc');
     assert.ok(p1FillRects <= 2, `P-01 terminal overlay should only draw subtle LED/screen pulse (got ${p1FillRects} fillRects)`);
-    assert.equal(p1Texts.includes('[3] PANEL'), true, 'P-01 must show clean [3] PANEL prompt when player is near terminal');
+    assert.equal(p1Texts.includes('[3] PANEL'), true, 'P-01 must show clean [3] PANEL prompt when unlocked and player is near terminal');
   }
 
   const bgStats = getBeltBackgroundStats();

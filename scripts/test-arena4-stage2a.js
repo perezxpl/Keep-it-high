@@ -104,7 +104,8 @@ const {
   orbitalControlState,
   hasTerminalLineOfSight,
   findNearestPlanetoidTerminal,
-  activateOrbitalTurretAtTerminal,
+  activateOrbitalTurretAtTerminal: _rawActivateOrbitalTurretAtTerminal,
+  grantTurretCoreModule,
   deactivateOrbitalTurret,
   feedOrbitalInput,
   getTurretMountMetadata,
@@ -122,6 +123,7 @@ const {
   updateArena4,
   resetArena4
 } = await import('../js/arenas/arena4/index.js');
+const activateOrbitalTurretAtTerminal = (op, opts) => { if (!opts?.fromNetwork) grantTurretCoreModule(op); return _rawActivateOrbitalTurretAtTerminal(op, opts); };
 const {
   pointInPolygon,
   intersectSegmentWithClosedPolygon,

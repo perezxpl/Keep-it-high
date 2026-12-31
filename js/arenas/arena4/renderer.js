@@ -58,6 +58,11 @@ import {
 } from './beltBackground.js';
 import { drawDriftingAsteroids } from './driftingAsteroids.js';
 import {
+  drawTurretCoreWorld,
+  drawTurretCoreCarrierIcons,
+  drawTurretCoreHud
+} from './turretCoreEvent.js';
+import {
   drawPlanetoidTerminalAndBulkhead,
   drawPlanetoidMovingBarrels,
   drawPlanetoidCasemateShield,
@@ -226,6 +231,9 @@ export function drawArena4Background(ctx, camera) {
 
   // Wyprzedzane, pelne bryly kolizyjne odlamkow (pula max 6)
   drawDriftingAsteroids(ctx, nowTime);
+
+  // Dryfujaca skala z Modulem Dzial (Fazy 1-4 + luzny modul)
+  drawTurretCoreWorld(ctx, nowTime);
 
   // Organiczne przekroje 3 glownych planetoid (frustum culling + 3-stopniowe mipmapy 512/1024 + hard guard clip)
   const canvasMaxDim = cv ? Math.max(cv.width || screenW, cv.height || screenH) : Math.max(screenW, screenH);
@@ -1117,6 +1125,7 @@ export function drawArena4Foreground(ctx, camera) {
 
   drawPlanetoidTurretsAndCones(ctx, nowTime);
   drawOrbitalProjectilesAndBeams(ctx, nowTime);
+  drawTurretCoreCarrierIcons(ctx, nowTime);
 
   if (orbitalControlState.active && orbitalControlState.planetoid) {
     const ps = orbitalControlState.planetoid;
@@ -1157,6 +1166,7 @@ export function drawArena4Foreground(ctx, camera) {
     ctx.setTransform(dprX, 0, 0, dprY, 0, 0);
   }
   drawForegroundSpaceDust(ctx, screenW, screenH, fgCamCenterX, fgCamCenterY, fgZoom);
+  drawTurretCoreHud(ctx, screenW, screenH, fgCamCenterX, fgCamCenterY, fgZoom);
   ctx.restore();
 
   ctx.restore();

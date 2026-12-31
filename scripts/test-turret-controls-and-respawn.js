@@ -115,10 +115,15 @@ const {
 } = await import('../js/input/orbitalControlAdapter.js');
 const {
   orbitalControlState,
-  activateOrbitalTurretAtTerminal,
+  activateOrbitalTurretAtTerminal: _rawActivateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
   updateOrbitalStrike
 } = await import('../js/arenas/arena4/planetoidStrike.js');
+const { grantTurretCoreModule } = await import('../js/arenas/arena4/turretCoreEvent.js');
+const activateOrbitalTurretAtTerminal = (op, opts) => {
+  if (!opts?.fromNetwork) grantTurretCoreModule(op);
+  return _rawActivateOrbitalTurretAtTerminal(op, opts);
+};
 const { resetArena4 } = await import('../js/arenas/arena4/state.js');
 const { planetoidStates } = await import('../js/arenas/arena4/planetoidPhysics.js');
 const { switchArena } = await import('../js/obstacles.js');

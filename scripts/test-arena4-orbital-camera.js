@@ -23,11 +23,16 @@ const { getPlanetoidStateById, planetoidStates } = await import('../js/arenas/ar
 const {
   ORBITAL_UNION_FIT_BOUNDS,
   orbitalControlState,
-  activateOrbitalTurretAtTerminal,
+  activateOrbitalTurretAtTerminal: _rawActivateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
   feedOrbitalInput,
   computeOrbitalPanoramicFrame
 } = await import('../js/arenas/arena4/planetoidStrike.js');
+const { grantTurretCoreModule } = await import('../js/arenas/arena4/turretCoreEvent.js');
+const activateOrbitalTurretAtTerminal = (op, opts) => {
+  if (!opts?.fromNetwork) grantTurretCoreModule(op);
+  return _rawActivateOrbitalTurretAtTerminal(op, opts);
+};
 const {
   camera,
   setCameraArenaId,

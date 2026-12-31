@@ -83,6 +83,35 @@ import {
   resetOrbitalStrike
 } from './planetoidStrike.js';
 import {
+  CORE_ROCK_SPRITE_PATH,
+  CORE_ROCK_SPRITE_CROP,
+  CORE_ROCK_MAX_HP,
+  CORE_FLIGHT_CORRIDORS,
+  turretCoreState,
+  coreRockShards,
+  coreRockParticles,
+  resetTurretCoreEvent,
+  updateTurretCoreEvent,
+  selectNextCoreRockCorridor,
+  spawnCoreRock,
+  devSpawnCoreRock,
+  grantTurretCoreModule,
+  devGrantCoreModule,
+  hasTurretCoreModule,
+  consumeTurretCoreModule,
+  dropTurretCoreModule,
+  applyCoreRockDamage,
+  handleCoreRockBulletHit,
+  handleCoreRockExplosion,
+  drawTurretCoreWorld,
+  drawTurretCoreCarrierIcons,
+  drawTurretCoreHud
+} from './turretCoreEvent.js';
+import {
+  generateCoreRockFractureGeometry,
+  bakeCoreRockShatter
+} from './coreRockShatter.js';
+import {
   setTurretSpriteRegistry,
   getTurretSpriteRegistry,
   getTurretMountMetadata,
@@ -220,7 +249,32 @@ export {
   PLANETOID_MID_MIPMAP_SIZE,
   bakeAllPlanetoidLayers,
   setArena4AssetsForTest,
-  resetArena4Assets
+  resetArena4Assets,
+  CORE_ROCK_SPRITE_PATH,
+  CORE_ROCK_SPRITE_CROP,
+  CORE_ROCK_MAX_HP,
+  CORE_FLIGHT_CORRIDORS,
+  turretCoreState,
+  coreRockShards,
+  coreRockParticles,
+  resetTurretCoreEvent,
+  updateTurretCoreEvent,
+  selectNextCoreRockCorridor,
+  spawnCoreRock,
+  devSpawnCoreRock,
+  grantTurretCoreModule,
+  devGrantCoreModule,
+  hasTurretCoreModule,
+  consumeTurretCoreModule,
+  dropTurretCoreModule,
+  applyCoreRockDamage,
+  handleCoreRockBulletHit,
+  handleCoreRockExplosion,
+  drawTurretCoreWorld,
+  drawTurretCoreCarrierIcons,
+  drawTurretCoreHud,
+  generateCoreRockFractureGeometry,
+  bakeCoreRockShatter
 };
 
 const arena4 = {
@@ -259,10 +313,13 @@ const arena4 = {
     updateArena4(dt, players);
   },
   onBulletHit(bullet) {
+    if (handleCoreRockBulletHit(bullet)) return true;
     return handleDriftingAsteroidBulletHit(bullet);
   },
   onExplosion(expX, expY, radius, context = null) {
-    return applyExplosionImpulseToDriftingAsteroids(expX, expY, radius, context);
+    const hitRock = handleCoreRockExplosion(expX, expY, radius, context);
+    const hitDrift = applyExplosionImpulseToDriftingAsteroids(expX, expY, radius, context);
+    return hitRock || hitDrift;
   },
   onKickHit() {
     return false;

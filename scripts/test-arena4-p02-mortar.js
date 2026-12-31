@@ -20,10 +20,15 @@ import {
   orbitalMortarParticles,
   orbitalMortarBomblets,
   orbitalMortarImpact,
-  activateOrbitalTurretAtTerminal,
+  activateOrbitalTurretAtTerminal as _rawActivateOrbitalTurretAtTerminal,
   deactivateOrbitalTurret,
   feedOrbitalInput
 } from '../js/arenas/arena4/planetoidStrike.js';
+import { grantTurretCoreModule } from '../js/arenas/arena4/turretCoreEvent.js';
+const activateOrbitalTurretAtTerminal = (op, opts) => {
+  if (!opts?.fromNetwork) grantTurretCoreModule(op);
+  return _rawActivateOrbitalTurretAtTerminal(op, opts);
+};
 import { predictMortarImpact, P02_MORTAR_LIFE } from '../js/arenas/arena4/turretP02Mortar.js';
 import { drawMortarImpactZone } from '../js/arenas/arena4/mortarFx.js';
 import { drawArena4Foreground } from '../js/arenas/arena4/renderer.js';
