@@ -709,12 +709,15 @@ test('7. 2.5D vanishing-point belt & drifting asteroids Canvas2D renderer audit:
   assert.ok(bgStats.maxStarParallax <= 0.02, `Star parallax must be <= 0.02, got ${bgStats.maxStarParallax}`);
   assert.equal(bgStats.dustPerspective3D, true, 'Space dust must use 3D river perspective projection');
   assert.equal(bgStats.flatHorizontalDust, false, 'Flat horizontal 2D dust streaks must be disabled');
+  assert.equal(bgStats.dustStrokeCalls, 0, 'Dust layer must use 0 stroke() calls (filled micro-gravel only)');
+  assert.equal(bgStats.dustForegroundCount, 0, 'No dust particles may draw in front of playable planetoids');
+  assert.equal(bgStats.maxDustStreakPx, 0, 'Zero motion streaks allowed on river gravel/dust');
   assert.equal(bgStats.dustMinParallax, bgStats.vpParallax, `Space dust min parallax must match river vpParallax (${bgStats.vpParallax})`);
   assert.equal(bgStats.dustMaxParallax, bgStats.rockMaxParallax, `Space dust max parallax must match river rockMaxParallax (${bgStats.rockMaxParallax})`);
-  assert.ok(bgStats.maxDustStreakPx > 0 && bgStats.maxDustStreakPx <= 6.5,
-    `Space dust micro-streak cap (${bgStats.maxDustStreakPx}) must stay short (<= 6.5 px)`);
-  assert.ok(bgStats.minDustSpeed > 0 && bgStats.maxDustSpeed <= 300 && bgStats.maxDustSpeed > bgStats.minDustSpeed * 3.0,
-    `3D river dust speed [${bgStats.minDustSpeed.toFixed(1)}..${bgStats.maxDustSpeed.toFixed(1)}] must attenuate strongly with perspective depth`);
+  assert.ok(bgStats.maxDustTSpeed <= bgStats.maxRockTSpeed * 1.25 && bgStats.minDustTSpeed >= bgStats.minRockTSpeed * 0.85,
+    `Dust t-speed [${bgStats.minDustTSpeed.toFixed(4)}..${bgStats.maxDustTSpeed.toFixed(4)}] must match rock t-speed [${bgStats.minRockTSpeed.toFixed(4)}..${bgStats.maxRockTSpeed.toFixed(4)}]`);
+  assert.ok(bgStats.minDustSpeed > 0 && bgStats.maxDustSpeed <= 220 && bgStats.maxDustSpeed > bgStats.minDustSpeed * 3.0,
+    `3D river gravel speed [${bgStats.minDustSpeed.toFixed(1)}..${bgStats.maxDustSpeed.toFixed(1)}] must attenuate strongly with perspective depth`);
   assert.ok(bgStats.planetoidWakeCount >= 120, `Expected strengthened planetoid wake pool (>=120), got ${bgStats.planetoidWakeCount}`);
 
   let drawCalls = 0;
@@ -808,13 +811,13 @@ test('8. Drifting asteroids: overtaking direction (+0.96,-0.28), rigid pool <= 6
   const poly0Pt0Ref = rock0.platform.polygon[0];
   const poly0BoundsRef = rock0.platform._polyBounds;
 
-  // Sprawdz kierunek wyprzedzania (+0.96, -0.28) oraz predkosc mniejsza niz bliski pyl w rzece 3D
+  // Sprawdz kierunek wyprzedzania (+0.96, -0.28) oraz spokojna predkosc odlamkow vs bliski zwir w rzece 3D
   const maxDustSpd = getSpaceDustMaxSpeed();
   for (let i = 0; i < 4; i++) {
     const r = driftingAsteroids[i];
     assert.equal(r.active, true);
     assert.ok(r.baseSpeed >= 35 && r.baseSpeed <= 70, `Rock #${i} baseSpeed ${r.baseSpeed} must be in [35..70]`);
-    assert.ok(r.baseSpeed < maxDustSpd * 0.65, `Rock #${i} (${r.baseSpeed}) must drift noticeably slower than near-river dust (${maxDustSpd.toFixed(1)})`);
+    assert.ok(r.baseSpeed < maxDustSpd * 0.75, `Rock #${i} (${r.baseSpeed}) must drift noticeably slower than near-river gravel (${maxDustSpd.toFixed(1)})`);
     assert.ok(r.vx > 0 && r.vy < 0, `Rock #${i} must drift toward top-right (+x, -y)`);
     const dot = (r.vx * ARENA_4_TAIL_DIR_X + r.vy * ARENA_4_TAIL_DIR_Y) / Math.hypot(r.vx, r.vy);
     assert.ok(dot > 0.99, `Rock #${i} velocity must align with (+0.96, -0.28), dot=${dot}`);
@@ -1261,8 +1264,10 @@ test('13. Space dust flows along the 3D asteroid river perspective (shrinking sc
   assert.equal(bgStats.flatHorizontalDust, false);
   const minSpd = getSpaceDustMinSpeed();
   const maxSpd = getSpaceDustMaxSpeed();
-  assert.ok(minSpd > 0 && maxSpd <= 300 && maxSpd > minSpd * 3.0,
-    `3D river dust speed range [${minSpd.toFixed(1)}, ${maxSpd.toFixed(1)}] must attenuate strongly into depth`);
+  assert.ok(minSpd > 0 && maxSpd <= 220 && maxSpd > minSpd * 3.0,
+    `3D river gravel speed range [${minSpd.toFixed(1)}, ${maxSpd.toFixed(1)}] must attenuate strongly into depth`);
+  assert.ok(bgStats.maxDustTSpeed <= bgStats.maxRockTSpeed * 1.25 && bgStats.minDustTSpeed >= bgStats.minRockTSpeed * 0.85,
+    'Dust t-speed must remain synchronized with rock river t-speed');
 
   const screenW = 1280;
   const screenH = 720;

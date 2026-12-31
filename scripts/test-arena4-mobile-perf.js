@@ -981,13 +981,20 @@ test('9. Frame N-1 true self-stall attribution, PrevFrame fallback, and frozen p
   }
 });
 
-test('10. ARENA_4 3D river perspective dust: zoom 0.40 & 0.122 clean render, depth attenuation, short tangent micro-streaks, low batch count', () => {
+test('10. ARENA_4 3D river micro-gravel: 0 stroke(), 0 foreground dust, rock-synced t-speed, tight lane, zoom 0.40 & 0.122 clean render', () => {
   resetArena4(42);
   resetPlasmaFx();
   const bgStats = getBeltBackgroundStats();
   assert.equal(bgStats.dustPerspective3D, true);
   assert.equal(bgStats.flatHorizontalDust, false);
-  assert.ok(bgStats.maxDustStreakPx <= 6.5, `Dust streak cap must stay short (got ${bgStats.maxDustStreakPx})`);
+  assert.equal(bgStats.dustStrokeCalls, 0);
+  assert.equal(bgStats.dustForegroundCount, 0);
+  assert.equal(bgStats.maxDustStreakPx, 0, `Zero dust streaks allowed (got ${bgStats.maxDustStreakPx})`);
+  assert.ok(bgStats.dustMaxLane <= 0.65, `Dust lane must stay tightly inside rock river (got ${bgStats.dustMaxLane})`);
+  assert.ok(
+    bgStats.maxDustTSpeed <= bgStats.maxRockTSpeed * 1.25 && bgStats.minDustTSpeed >= bgStats.minRockTSpeed * 0.85,
+    `Dust t-speed [${bgStats.minDustTSpeed.toFixed(4)}..${bgStats.maxDustTSpeed.toFixed(4)}] must match rock river [${bgStats.minRockTSpeed.toFixed(4)}..${bgStats.maxRockTSpeed.toFixed(4)}]`
+  );
 
   for (const zoom of [0.40, 0.122]) {
     const camX = zoom < 0.2 ? -448 : 2500;
@@ -1002,13 +1009,10 @@ test('10. ARENA_4 3D river perspective dust: zoom 0.40 & 0.122 clean render, dep
     assert.equal(spy.nanCount, 0, `zoom=${zoom}: 0 NaN args in draw()`);
   }
 
-  // Dedicated dust pass audit: verify batched draw count (<= 12 bg / <= 12 fg), zero long horizontal streaks, zero bright white
+  // Dedicated dust pass audit: strictly 0 stroke() calls, 0 foreground ops, <= 12 batched fill() calls, muted rock tones
   const recordDustPass = (drawFn, w, h, camX, camY, zoom) => {
-    let maxLineLen = 0;
     let strokeCalls = 0;
     let fillCalls = 0;
-    let lastMoveX = 0;
-    let lastMoveY = 0;
     let gradientCalls = 0;
     let maxShadowBlur = 0;
     let filterUsed = false;
@@ -1029,37 +1033,37 @@ test('10. ARENA_4 3D river perspective dust: zoom 0.40 & 0.122 clean render, dep
       get filter() { return _flt; },
       set filter(v) { _flt = v; if (v && v !== 'none') filterUsed = true; },
       beginPath() {},
+      closePath() {},
       rect(...a) { chk(a); },
       fillRect(...a) { chk(a); fillCalls++; },
-      moveTo(x, y) { chk([x, y]); lastMoveX = x; lastMoveY = y; },
-      lineTo(x, y) {
-        chk([x, y]);
-        const len = Math.sqrt((x - lastMoveX) * (x - lastMoveX) + (y - lastMoveY) * (y - lastMoveY));
-        if (len > maxLineLen) maxLineLen = len;
-      },
+      moveTo(...a) { chk(a); },
+      lineTo(...a) { chk(a); },
       fill() { fillCalls++; colorsUsed.add(String(this.fillStyle).toLowerCase()); if (this.globalAlpha > maxAlpha) maxAlpha = this.globalAlpha; },
-      stroke() { strokeCalls++; colorsUsed.add(String(this.strokeStyle).toLowerCase()); if (this.globalAlpha > maxAlpha) maxAlpha = this.globalAlpha; },
+      stroke() { strokeCalls++; },
       createLinearGradient() { gradientCalls++; return { addColorStop() {} }; },
       createRadialGradient() { gradientCalls++; return { addColorStop() {} }; }
     };
     drawFn(ctx, w, h, camX, camY, zoom);
-    return { maxLineLen, strokeCalls, fillCalls, totalBatches: strokeCalls + fillCalls, gradientCalls, maxShadowBlur, filterUsed, nanCount, maxAlpha, colorsUsed };
+    return { strokeCalls, fillCalls, totalBatches: strokeCalls + fillCalls, gradientCalls, maxShadowBlur, filterUsed, nanCount, maxAlpha, colorsUsed };
   };
 
   for (const zoom of [0.40, 0.122]) {
     const bgRes = recordDustPass(drawBackgroundSpaceDust, 892, 412, 3200, 1800, zoom);
     const fgRes = recordDustPass(drawForegroundSpaceDust, 892, 412, 3200, 1800, zoom);
-    for (const [label, r] of [['bg', bgRes], ['fg', fgRes]]) {
-      assert.equal(r.gradientCalls, 0, `${label} zoom=${zoom}: 0 gradients`);
-      assert.equal(r.maxShadowBlur, 0, `${label} zoom=${zoom}: 0 shadowBlur`);
-      assert.equal(r.filterUsed, false, `${label} zoom=${zoom}: 0 ctx.filter`);
-      assert.equal(r.nanCount, 0, `${label} zoom=${zoom}: 0 NaN`);
-      assert.ok(r.totalBatches > 0 && r.totalBatches <= 12, `${label} zoom=${zoom}: expected <= 12 batched draw calls, got ${r.totalBatches}`);
-      assert.ok(r.maxLineLen <= 6.2, `${label} zoom=${zoom}: flat/long streaks forbidden (maxLineLen=${r.maxLineLen.toFixed(2)} px)`);
-      assert.ok(r.maxAlpha <= 0.34, `${label} zoom=${zoom}: dust alpha must stay subtle <= 0.34 (got ${r.maxAlpha})`);
-      assert.equal(r.colorsUsed.has('#cbd5e1'), false, `${label} zoom=${zoom}: bright legacy white #cbd5e1 must be removed`);
-      assert.equal(r.colorsUsed.has('#7dd3fc'), false, `${label} zoom=${zoom}: neon cyan #7dd3fc must be removed`);
-    }
+
+    assert.equal(bgRes.strokeCalls, 0, `bg zoom=${zoom}: ZERO stroke() calls allowed for micro-gravel`);
+    assert.equal(bgRes.gradientCalls, 0, `bg zoom=${zoom}: 0 gradients`);
+    assert.equal(bgRes.maxShadowBlur, 0, `bg zoom=${zoom}: 0 shadowBlur`);
+    assert.equal(bgRes.filterUsed, false, `bg zoom=${zoom}: 0 ctx.filter`);
+    assert.equal(bgRes.nanCount, 0, `bg zoom=${zoom}: 0 NaN`);
+    assert.ok(bgRes.totalBatches > 0 && bgRes.totalBatches <= 12, `bg zoom=${zoom}: expected <= 12 batched fill calls, got ${bgRes.totalBatches}`);
+    assert.ok(bgRes.maxAlpha <= 0.34, `bg zoom=${zoom}: dust alpha must stay subtle <= 0.34 (got ${bgRes.maxAlpha})`);
+    assert.equal(bgRes.colorsUsed.has('#cbd5e1'), false, `bg zoom=${zoom}: bright white #cbd5e1 must be removed`);
+    assert.equal(bgRes.colorsUsed.has('#7dd3fc'), false, `bg zoom=${zoom}: neon cyan #7dd3fc must be removed`);
+
+    assert.equal(fgRes.fillCalls, 0, `fg zoom=${zoom}: foreground dust must draw 0 fills (behind planetoids only)`);
+    assert.equal(fgRes.strokeCalls, 0, `fg zoom=${zoom}: foreground dust must draw 0 strokes`);
+    assert.equal(fgRes.nanCount, 0, `fg zoom=${zoom}: 0 NaN`);
   }
 
   // Depth attenuation check across the 3D river projection
@@ -1071,8 +1075,8 @@ test('10. ARENA_4 3D river perspective dust: zoom 0.40 & 0.122 clean render, dep
     if (out.t < 0.25) { nearScale += out.scale; nearSpd += out.screenSpeed; nearN++; }
     else if (out.t > 0.65) { farScale += out.scale; farSpd += out.screenSpeed; farN++; }
   }
-  assert.ok(farScale / farN < (nearScale / nearN) * 0.45, 'Far river dust must be smaller than near river dust');
-  assert.ok(farSpd / farN < (nearSpd / nearN) * 0.35, 'Far river dust must move slower on screen than near river dust');
+  assert.ok(farScale / farN < (nearScale / nearN) * 0.45, 'Far river gravel must be smaller than near river gravel');
+  assert.ok(farSpd / farN < (nearSpd / nearN) * 0.35, 'Far river gravel must move slower on screen than near river gravel');
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);
