@@ -352,7 +352,7 @@ export function getWalkableSurfaceBelow(x, feetY, arenaId = '', allowVines = tru
         const dx = c.x - a.x;
         if (Math.abs(dx) <= 1e-4) continue;
         const dy = c.y - a.y;
-        const len = Math.hypot(dx, dy);
+        const len = Math.sqrt(dx * dx + dy * dy);
         if (len <= 1e-5) continue;
         if (((-dx / len) * windingSign) >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
         const t = Math.max(0, Math.min(1, (x - a.x) / dx));
@@ -1126,8 +1126,12 @@ export function traceArena1Ray(x1, y1, x2, y2) {
   }
 
   if (bestSource === null) return null;
-  return { t: bestT, source: bestSource };
+  _arena1RayHitScratch.t = bestT;
+  _arena1RayHitScratch.source = bestSource;
+  return _arena1RayHitScratch;
 }
+
+const _arena1RayHitScratch = { t: 0, source: null };
 
 export function getMuzzleBarrelBlockingDist(ox, oy, dirX, dirY, probeLen) {
   const barrels = hazardsState?.barrels;
@@ -1156,7 +1160,7 @@ export function evaluateBotLineOfSight(botTarget, targetX, targetY, arenaId, gro
   const oy = botTarget.y + 20;
   const dx = targetX - ox;
   const dy = targetY - oy;
-  const totalDist = Math.hypot(dx, dy) || 1;
+  const totalDist = Math.sqrt(dx * dx + dy * dy) || 1;
   const dirX = dx / totalDist;
   const dirY = dy / totalDist;
   const hasPolys = getSyncedPolys().length > 0;
@@ -1242,10 +1246,8 @@ export function checkBotRayClear(x1, y1, x2, y2, arenaId = '', groundY = 3960) {
 export function isSameCombatTeam(a, b) {
   if (!a || !b) return false;
   const tA = a.team;
-  const tB = b.team;
-  if (!tA || !tB) return false;
-  if (String(tA).startsWith('FFA_') || String(tB).startsWith('FFA_')) return false;
-  return tA === tB;
+  if (!tA || tA !== b.team) return false;
+  return !(typeof tA === 'string' && tA.charCodeAt(0) === 70 && tA.startsWith('FFA_'));
 }
 
 function isSameTeam(a, b) {

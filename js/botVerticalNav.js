@@ -242,7 +242,7 @@ function traceContiguousWallStack(wallBox, botCenterX, maxCeilingGap) {
   let maxX = wallBox.maxX;
   let topY = wallBox.minY;
   let botY = wallBox.maxY;
-  if (!Array.isArray(ARENA_PLATFORMS)) return { minX, maxX, topY, botY };
+  if (!Array.isArray(ARENA_PLATFORMS)) return wallBox;
 
   for (let pass = 0; pass < 3; pass++) {
     let expanded = false;
@@ -610,7 +610,7 @@ export function resolveActivePatrolWaypoint(botTarget, brain, modeObj, currentAr
   const hasRealModeObj = !!(modeObj && modeObj.active && modeObj.kind !== 'PATROL_CENTER');
 
   if (hasRealModeObj && !brain.patrolWaypointActive) {
-    const dMode = Math.hypot(modeObj.x - botCenterX, modeObj.y - botTarget.y);
+    const dMode = Math.sqrt((modeObj.x - botCenterX) ** 2 + (modeObj.y - botTarget.y) ** 2);
     if (dMode < (brain.patrolWaypointBestDist - 22)) {
       brain.patrolWaypointBestDist = dMode;
       brain.patrolWaypointStallFrames = 0;
@@ -627,7 +627,7 @@ export function resolveActivePatrolWaypoint(botTarget, brain, modeObj, currentAr
 
   let needNew = !brain.patrolWaypointActive;
   if (brain.patrolWaypointActive) {
-    const curDist = Math.hypot(brain.patrolTargetX - botCenterX, brain.patrolTargetY - botTarget.y);
+    const curDist = Math.sqrt((brain.patrolTargetX - botCenterX) ** 2 + (brain.patrolTargetY - botTarget.y) ** 2);
     if (curDist < 75) {
       needNew = true;
     } else {
@@ -661,7 +661,7 @@ export function resolveActivePatrolWaypoint(botTarget, brain, modeObj, currentAr
       const wp = wps[idx];
       const dx = wp.x - botCenterX;
       const dy = wp.y - botTarget.y;
-      const dist = Math.hypot(dx, dy);
+      const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist <= 260) continue;
 
       let score = 0;
@@ -695,7 +695,7 @@ export function resolveActivePatrolWaypoint(botTarget, brain, modeObj, currentAr
     }
     brain.patrolWaypointActive = true;
     brain.patrolWaypointStallFrames = 0;
-    brain.patrolWaypointBestDist = Math.hypot(brain.patrolTargetX - botCenterX, brain.patrolTargetY - botTarget.y);
+    brain.patrolWaypointBestDist = Math.sqrt((brain.patrolTargetX - botCenterX) ** 2 + (brain.patrolTargetY - botTarget.y) ** 2);
   }
 
   out.x = brain.patrolTargetX;
@@ -1155,13 +1155,13 @@ export function adjustTurboVectorForObstacles(botTarget, vecX, vecY, currentAren
   const feetY = botTarget.y + bH;
   const vx = botTarget.vx || 0;
   const vy = botTarget.vy || 0;
-  const speed = Math.hypot(vx, vy);
+  const speed = Math.sqrt(vx * vx + vy * vy);
   const probeDist = Math.max(95, Math.min(130, 88 + speed * 3.5));
 
-  const vMag = Math.hypot(vecX, vecY) || 1;
+  const vMag = Math.sqrt(vecX * vecX + vecY * vecY) || 1;
   const blendX = (vecX / vMag) * 0.6 + (speed > 1.2 ? (vx / speed) * 0.4 : (vecX / vMag) * 0.4);
   const blendY = (vecY / vMag) * 0.6 + (speed > 1.2 ? (vy / speed) * 0.4 : (vecY / vMag) * 0.4);
-  const bMag = Math.hypot(blendX, blendY) || 1;
+  const bMag = Math.sqrt(blendX * blendX + blendY * blendY) || 1;
   const dirX = blendX / bMag;
   if (Math.abs(dirX) < 0.15) return out;
 

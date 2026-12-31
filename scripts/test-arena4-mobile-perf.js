@@ -57,7 +57,8 @@ const {
   orbitalBeams
 } = await import('../js/arenas/arena4/index.js');
 const { orbitalMortarImpact } = await import('../js/arenas/arena4/planetoidStrike.js');
-const { spawnPlasmaScorch, resetPlasmaFx } = await import('../js/arenas/arena4/plasmaFx.js');
+const { spawnPlasmaScorch, resetPlasmaFx, drawPlasmaScorchesForPlanetoid } = await import('../js/arenas/arena4/plasmaFx.js');
+const { bloodDecals, drawBloodDecals } = await import('../js/world/bloodDecals.js');
 const {
   perfState,
   setPerfMonitorEnabled,
@@ -161,6 +162,7 @@ function test(name, fn) {
 const fullP01 = { id: 'full_p01', complete: true, naturalWidth: 1536, naturalHeight: 1536, width: 1536, height: 1536 };
 const fullP02 = { id: 'full_p02', complete: true, naturalWidth: 1728, naturalHeight: 1728, width: 1728, height: 1728 };
 const fullP03 = { id: 'full_p03', complete: true, naturalWidth: 1920, naturalHeight: 1920, width: 1920, height: 1920 };
+const midMipP03 = { id: 'mid_mip_p03', complete: true, naturalWidth: 1024, naturalHeight: 1024, width: 1024, height: 1024 };
 const mipP03 = { id: 'mip_p03', complete: true, naturalWidth: 512, naturalHeight: 512, width: 512, height: 512 };
 
 test('1. Zero clip() calls in ARENA_4 panorama when no scorch/bore/mortar active, and clean render invariants', () => {
@@ -226,38 +228,123 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
   orbitalMortarImpact.hit = false;
 });
 
-test('3. Mipmap selector uses 512px mipmap in panorama (zoom < 0.30), full sprite close up, and falls back safely in headless Node', () => {
+test('3. 3-tier mipmap selector (512 / 1024 / full), mobile cap <= 1280, and headless fallback', () => {
   resetArena4Assets();
   setArena4AssetsForTest({ planetoidP01: fullP01, planetoidP02: fullP02, planetoidP03: fullP03 });
 
   // Headless fallback (no document.createElement)
-  const fallbackPick = getPlanetoidSpriteForZoom('BASTION', 0.115);
+  const fallbackPick = getPlanetoidSpriteForZoom('BASTION', 0.12, 1115);
   assert.equal(fallbackPick.sprite, fullP03);
   assert.equal(fallbackPick.isMipmap, false);
+  assert.equal(fallbackPick.mipLevel, 0);
 
-  // With pre-baked mipmap present
-  setArena4AssetsForTest({ mipmaps: { BASTION: mipP03 } });
-  const panoPick = getPlanetoidSpriteForZoom('BASTION', 0.115);
+  // With pre-baked 512 + 1024 mipmaps present
+  setArena4AssetsForTest({ mipmaps: { BASTION: mipP03 }, midMipmaps: { BASTION: midMipP03 } });
+
+  // zoom=0.12 -> 512
+  const panoPick = getPlanetoidSpriteForZoom('BASTION', 0.12, 1920);
   assert.equal(panoPick.sprite, mipP03);
   assert.equal(panoPick.isMipmap, true);
+  assert.equal(panoPick.mipLevel, 512);
 
-  const closePick = getPlanetoidSpriteForZoom('BASTION', 0.65);
-  assert.equal(closePick.sprite, fullP03);
-  assert.equal(closePick.isMipmap, false);
+  // zoom=0.40 -> 1024
+  const midPick = getPlanetoidSpriteForZoom('BASTION', 0.40, 1920);
+  assert.equal(midPick.sprite, midMipP03);
+  assert.equal(midPick.isMipmap, true);
+  assert.equal(midPick.mipLevel, 1024);
 
-  // Verify renderer actually uses mipmap in panorama
-  const cam = { x: -448, y: 245, zoom: 0.115, viewWidth: 892 / 0.115, viewHeight: 412 / 0.115 };
-  const spy = createAuditCtx();
+  // zoom=0.75 desktop (>1280) -> full native sprite
+  const desktopPick = getPlanetoidSpriteForZoom('BASTION', 0.75, 1920);
+  assert.equal(desktopPick.sprite, fullP03);
+  assert.equal(desktopPick.isMipmap, false);
+  assert.equal(desktopPick.mipLevel, 0);
+
+  // zoom=0.75 small mobile canvas (<=1280) -> capped at 1024
+  const mobileCapPick = getPlanetoidSpriteForZoom('BASTION', 0.75, 1115);
+  assert.equal(mobileCapPick.sprite, midMipP03);
+  assert.equal(mobileCapPick.isMipmap, true);
+  assert.equal(mobileCapPick.mipLevel, 1024);
+
+  // Verify renderer uses 512 mipmap in panorama and 1024 mipmap at zoom=0.40
+  const cam = { x: -448, y: 245, zoom: 0.12, viewWidth: 892 / 0.12, viewHeight: 412 / 0.12 };
+  const spy = createAuditCtx(1920, 1080);
   drawArena4Background(spy.ctx, cam);
-  assert.ok(spy.drawnImages.includes(mipP03), 'Panorama draw must sample mipmap sprite');
+  assert.ok(spy.drawnImages.includes(mipP03), 'Panorama draw must sample 512 mipmap sprite');
   assert.equal(getArena4PerfTelemetry().usedMipmaps, 1);
+  assert.equal(getArena4PerfTelemetry().mipLevel, 512);
+  assert.ok(getArena4PerfTelemetry().summary.includes('mip=1(512)'));
+
+  const midCam = { x: 2500, y: 1200, zoom: 0.40, viewWidth: 1920 / 0.40, viewHeight: 1080 / 0.40 };
+  const midSpy = createAuditCtx(1920, 1080);
+  drawArena4Background(midSpy.ctx, midCam);
+  assert.ok(midSpy.drawnImages.includes(midMipP03), 'Mid zoom draw must sample 1024 mipmap sprite');
+  assert.equal(getArena4PerfTelemetry().mipLevel, 1024);
+  assert.ok(getArena4PerfTelemetry().summary.includes('mip=1(1024)'));
 
   // Verify frustum culling skips off-screen planetoids at normal zoom
   const closeCam = { x: 3298, y: 1879, zoom: 0.65, viewWidth: 892 / 0.65, viewHeight: 412 / 0.65 };
-  const closeSpy = createAuditCtx();
+  const closeSpy = createAuditCtx(1920, 1080);
   drawArena4Background(closeSpy.ctx, closeCam);
   assert.ok(getArena4PerfTelemetry().drawnPlanetoids < 3, `Expected frustum culling to skip off-screen planetoids, drew ${getArena4PerfTelemetry().drawnPlanetoids}`);
   resetArena4Assets();
+});
+
+test('3b. Batched 64 plasma scorches (0 shadowBlur/grad/NaN, <=1 save, <=6 fills) and orbital decal culling (zoom < 0.28)', () => {
+  resetArena4(42);
+  resetPlasmaFx();
+  const p3 = planetoidStates.find((p) => p.id === 'BASTION');
+  for (let i = 0; i < 64; i++) {
+    spawnPlasmaScorch('BASTION', Math.cos(i * 0.4) * 260, Math.sin(i * 0.4) * 180, i * 0.1, 0, -1, p3.cx, p3.cy, 0, -1, 38, 5.5);
+  }
+  let saves = 0;
+  const spyLow = createAuditCtx(1115, 515);
+  const origSaveLow = spyLow.ctx.save;
+  spyLow.ctx.save = () => { saves++; origSaveLow(); };
+  drawPlasmaScorchesForPlanetoid(spyLow.ctx, p3, 0.2, 0.30);
+  assert.equal(spyLow.clipCalls, 1, 'Batched scorches must clip once');
+  assert.equal(saves, 1, 'Batched scorches must not call save() per scorch');
+  assert.ok(spyLow.pathFillCalls <= 6, `Expected batched fills <= 6 at zoom=0.30, got ${spyLow.pathFillCalls}`);
+  assert.equal(spyLow.maxShadowBlur, 0);
+  assert.equal(spyLow.gradientCalls, 0);
+  assert.equal(spyLow.nanCount, 0);
+
+  let savesFull = 0;
+  const spyFull = createAuditCtx(1920, 1080);
+  const origSaveFull = spyFull.ctx.save;
+  spyFull.ctx.save = () => { savesFull++; origSaveFull(); };
+  drawPlasmaScorchesForPlanetoid(spyFull.ctx, p3, 0.2, 0.45);
+  assert.equal(savesFull, 1, 'Full detail batched scorches must not call save() per scorch');
+  assert.ok(spyFull.pathFillCalls <= 6, `Expected batched fills <= 6 at zoom=0.45, got ${spyFull.pathFillCalls}`);
+  assert.equal(spyFull.maxShadowBlur, 0);
+  assert.equal(spyFull.gradientCalls, 0);
+  assert.equal(spyFull.nanCount, 0);
+  resetPlasmaFx();
+
+  // Blood decals skipped in orbital panorama (zoom < 0.28)
+  const prevCam = { x: camera.x, y: camera.y, zoom: camera.zoom, viewWidth: camera.viewWidth, viewHeight: camera.viewHeight };
+  const prevLen = bloodDecals.length;
+  bloodDecals.push({
+    x: 2000, y: 1500, angle: 0, halfLen: 14, lenLeft: 12, lenRight: 12,
+    thickness: 6, alpha: 0.9, variant: 0, flipX: 1, totalAge: 0, drips: []
+  });
+  try {
+    camera.x = 0; camera.y = 0; camera.zoom = 0.122;
+    camera.viewWidth = 892 / 0.122; camera.viewHeight = 412 / 0.122;
+    const decalPanoSpy = createAuditCtx(1115, 515);
+    drawBloodDecals(decalPanoSpy.ctx);
+    assert.equal(decalPanoSpy.pathFillCalls, 0, 'Blood decals must be skipped at zoom < 0.28');
+    assert.equal(decalPanoSpy.drawImageCalls, 0, 'Blood decals must not drawImage at zoom < 0.28');
+
+    camera.zoom = 0.45;
+    camera.viewWidth = 892 / 0.45; camera.viewHeight = 412 / 0.45;
+    camera.x = 1500; camera.y = 1200;
+    const decalCloseSpy = createAuditCtx(1115, 515);
+    drawBloodDecals(decalCloseSpy.ctx);
+    assert.ok(decalCloseSpy.pathFillCalls + decalCloseSpy.drawImageCalls >= 1, 'Blood decals must still render at zoom >= 0.28');
+  } finally {
+    bloodDecals.length = prevLen;
+    Object.assign(camera, prevCam);
+  }
 });
 
 test('4. Orbital player LOD headless fallback (zoom = 0.122) draws proportional humanoid + sleek HP bar with 0 clip/grad/text', () => {

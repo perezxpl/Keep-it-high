@@ -36,14 +36,26 @@ export const SHOES_COLOR_LIST = [
 /**
  * Zwraca paletę kolorystyczną obuwia
  */
+const _SHOES_PALETTES = {
+  '#18181b': { base: '#18181b', light: '#3f3f46', dark: '#09090b', sole: '#09090b', accent: '#71717a' },
+  '#27272a': { base: '#27272a', light: '#52525b', dark: '#18181b', sole: '#09090b', accent: '#a1a1aa' },
+  '#2e3a24': { base: '#2e3a24', light: '#4b5e3a', dark: '#1a2214', sole: '#18181b', accent: '#65a30d' },
+  '#44382c': { base: '#44382c', light: '#6b5845', dark: '#292119', sole: '#18181b', accent: '#d97706' },
+  '#e4e4e7': { base: '#e4e4e7', light: '#ffffff', dark: '#a1a1aa', sole: '#27272a', accent: '#09090b' },
+  '#991b1b': { base: '#991b1b', light: '#dc2626', dark: '#450a0a', sole: '#09090b', accent: '#fca5a5' }
+};
+const _shoesCustomPalettes = new Map();
+
 export function getShoesPalette(hex = '#18181b') {
-  if (hex === '#18181b') return { base: '#18181b', light: '#3f3f46', dark: '#09090b', sole: '#09090b', accent: '#71717a' };
-  if (hex === '#27272a') return { base: '#27272a', light: '#52525b', dark: '#18181b', sole: '#09090b', accent: '#a1a1aa' };
-  if (hex === '#2e3a24') return { base: '#2e3a24', light: '#4b5e3a', dark: '#1a2214', sole: '#18181b', accent: '#65a30d' };
-  if (hex === '#44382c') return { base: '#44382c', light: '#6b5845', dark: '#292119', sole: '#18181b', accent: '#d97706' };
-  if (hex === '#e4e4e7') return { base: '#e4e4e7', light: '#ffffff', dark: '#a1a1aa', sole: '#27272a', accent: '#09090b' };
-  if (hex === '#991b1b') return { base: '#991b1b', light: '#dc2626', dark: '#450a0a', sole: '#09090b', accent: '#fca5a5' };
-  return { base: hex, light: '#3f3f46', dark: '#18181b', sole: '#09090b', accent: '#71717a' };
+  const key = (typeof hex === 'string' && hex.length > 0) ? hex : '#18181b';
+  const preset = _SHOES_PALETTES[key];
+  if (preset) return preset;
+  let custom = _shoesCustomPalettes.get(key);
+  if (!custom) {
+    custom = { base: key, light: '#3f3f46', dark: '#18181b', sole: '#09090b', accent: '#71717a' };
+    if (_shoesCustomPalettes.size < 64) _shoesCustomPalettes.set(key, custom);
+  }
+  return custom;
 }
 
 /**

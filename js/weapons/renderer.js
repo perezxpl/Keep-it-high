@@ -39,7 +39,7 @@ export function drawSniperLaserSight(ctx, playerObj) {
   let targetY = (typeof playerObj.aimY === 'number' && !isNaN(playerObj.aimY)) ? playerObj.aimY : startY;
 
   if (playerObj.isProne && typeof muzzle.barrelAngle === 'number') {
-    const laserDist = Math.max(350, Math.hypot(targetX - startX, targetY - startY));
+    const laserDist = Math.max(350, Math.sqrt((targetX - startX) ** 2 + (targetY - startY) ** 2));
     targetX = startX + Math.cos(muzzle.barrelAngle) * laserDist;
     targetY = startY + Math.sin(muzzle.barrelAngle) * laserDist;
   }
@@ -642,7 +642,7 @@ function drawMinigunAmmoBelt(ctx, p, hold, hWeight) {
   const endX = hold.pivotX + (cosA * chuteLocalX - sinA * chuteLocalY) * charFacing;
   const endY = hold.pivotY + (sinA * chuteLocalX + cosA * chuteLocalY) + (hWeight > 0.01 ? hWeight * 14 : 0);
 
-  const chord = Math.hypot(endX - startX, endY - startY);
+  const chord = Math.sqrt((endX - startX) ** 2 + (endY - startY) ** 2);
   if (chord < 3) return;
 
   const vxSway = Math.max(-5, Math.min(5, (p.vx || 0) * 0.55));
@@ -687,7 +687,7 @@ function drawMinigunAmmoBelt(ctx, p, hold, hWeight) {
 
       const dxdt = 2 * inv * (ctrlX - startX) + 2 * t * (endX - ctrlX);
       const dydt = 2 * inv * (ctrlY - startY) + 2 * t * (endY - ctrlY);
-      const tLen = Math.hypot(dxdt, dydt) || 1;
+      const tLen = Math.sqrt(dxdt * dxdt + dydt * dydt) || 1;
       const tx = dxdt / tLen;
       const ty = dydt / tLen;
 

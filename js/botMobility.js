@@ -335,7 +335,7 @@ export function tryBotAirJuke(botTarget, targetEnemy, ctx = {}) {
       } else {
         const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
         const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
-        const hDist = Math.hypot(botCenterX - hx, botCenterY - hy);
+        const hDist = Math.sqrt((botCenterX - hx) ** 2 + (botCenterY - hy) ** 2);
         const closeRadius = Math.max(150, (brain.hazardRadius || 160) * 0.85);
         if (hDist <= closeRadius) {
           dirX = (botCenterX - hx) || (brain.hazardSafeDir || 1) * 120;
@@ -365,7 +365,7 @@ export function tryBotAirJuke(botTarget, targetEnemy, ctx = {}) {
 
   if (!shouldJuke) return false;
 
-  const len = Math.hypot(dirX, dirY) || 1;
+  const len = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
   dirX /= len;
   dirY /= len;
 
@@ -448,7 +448,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
   const fuelRatio = jetMax > 0 ? curFuel / jetMax : 0;
   const wasTurbo = Boolean(botTarget.isTurboFlying || botTarget.turboFlightHold);
   const isAirborne = !botTarget.onGround || botTarget.isJumping;
-  const distToTarget = Math.hypot(targetX - botCenterX, targetY - botCenterY);
+  const distToTarget = Math.sqrt((targetX - botCenterX) ** 2 + (targetY - botCenterY) ** 2);
   const arenaW = getArenaHorizontalWidth(currentArenaId);
 
   if (
@@ -573,7 +573,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
         } else if (brain.hazardType === 'FIRE') {
           const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
           const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
-          const hDist = Math.hypot(botCenterX - hx, botCenterY - hy);
+          const hDist = Math.sqrt((botCenterX - hx) ** 2 + (botCenterY - hy) ** 2);
           const closeRadius = Math.max(180, brain.hazardRadius || 180);
           if (brain.fireForceJetpack || hDist <= closeRadius) {
             wantsTurbo = true;
@@ -584,7 +584,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
         } else if (brain.hazardType === 'ROCKET' || brain.hazardType === 'MOLOTOV' || brain.hazardType === 'FALLING_BLOCK') {
           const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
           const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
-          const hDist = Math.hypot(botCenterX - hx, botCenterY - hy);
+          const hDist = Math.sqrt((botCenterX - hx) ** 2 + (botCenterY - hy) ** 2);
           const closeRadius = Math.max(180, brain.hazardRadius || 180);
           if (hDist <= closeRadius) {
             wantsTurbo = true;
@@ -594,7 +594,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
         } else {
           const hx = (typeof brain.hazardX === 'number') ? brain.hazardX : botCenterX;
           const hy = (typeof brain.hazardY === 'number') ? brain.hazardY : botCenterY;
-          const hDist = Math.hypot(botCenterX - hx, botCenterY - hy);
+          const hDist = Math.sqrt((botCenterX - hx) ** 2 + (botCenterY - hy) ** 2);
           const closeRadius = Math.max(150, (brain.hazardRadius || 160) * 0.85);
           if (hDist <= closeRadius) {
             wantsTurbo = true;
@@ -663,7 +663,7 @@ export function updateBotTurboFlightDecision(botTarget, targetEnemy, bKeys, ctx 
         vecY = avoid.vecY;
       }
     }
-    const mag = Math.hypot(vecX, vecY);
+    const mag = Math.sqrt(vecX * vecX + vecY * vecY);
     if (mag >= TURBO_FLIGHT_CONFIG.INPUT_DEADZONE) {
       botTarget._botTurboDirX = vecX / mag;
       botTarget._botTurboDirY = vecY / mag;

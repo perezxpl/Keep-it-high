@@ -28,6 +28,7 @@ import {
   updateOrbitalStrike
 } from './planetoidStrike.js';
 import { resetBeltBackground, stepBeltBackground } from './beltBackground.js';
+import { stepArena4MipmapBake } from './assets.js';
 import { ARENA_BARREL_SPAWNS } from '../../hazards/state.js';
 
 export function syncArena4BarrelSpawns() {
@@ -98,7 +99,8 @@ export function updateArena4(dt, combatants) {
   // 3. Aktualizacja killstreaka orbitalnego (kontrola dziala, pociski, promienie Railguna)
   updateOrbitalStrike(safeDt, combatants);
 
-  // 4. Synchronizacja kroku tla 2.5D i stozkowych ogonow 3 planetoid (idempotentna dla tego samego animTime)
+  // 4. Synchronizacja kroku tla 2.5D + stopniowy wypiek mipmap planetoid (max 1/klatke, poza draw())
+  stepArena4MipmapBake();
   stepBeltBackground(arena4State.animTime);
 
   // 3. Strefa smierci w prozni ponizej dolnej granicy areny

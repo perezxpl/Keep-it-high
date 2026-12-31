@@ -444,7 +444,7 @@ export function detectCombatAudioStimulus(botTarget, humanPlayer, allCombatants,
     if (!(c.muzzleFlashTimer > 0 || c.isShooting || (c.shootPoseTimer || 0) >= 18)) return;
     const cx = c.x + (c.w || 24) * 0.5;
     const cy = c.y + (c.h || 70) * 0.5;
-    const d = Math.hypot(cx - botMidX, cy - botMidY);
+    const d = Math.sqrt((cx - botMidX) ** 2 + (cy - botMidY) ** 2);
     const id = wep.id || '';
     const hearRange = (id === 'SNIPER' || id === 'RPG7' || id === 'SHOTGUN' || id === 'MINIGUN') ? 950 : 820;
     if (d <= hearRange && d < bestDist) { bestDist = d; bestEnemy = c; bestX = cx; bestY = cy; }
@@ -461,7 +461,7 @@ export function detectCombatAudioStimulus(botTarget, humanPlayer, allCombatants,
       const b = bullets[i];
       if (!b || !b.shooter || b.shooter === botTarget || b.shooter.isDead) continue;
       if (!isFFA && !b.shooter.isZombie && isSameCombatTeam(botTarget, b.shooter)) continue;
-      const d = Math.hypot(((typeof b.originX === 'number') ? b.originX : b.x) - botMidX, ((typeof b.originY === 'number') ? b.originY : b.y) - botMidY);
+      const d = Math.sqrt((((typeof b.originX === 'number') ? b.originX : b.x) - botMidX) ** 2 + (((typeof b.originY === 'number') ? b.originY : b.y) - botMidY) ** 2);
       if (d <= 850 && d < bestDist) {
         bestDist = d;
         bestEnemy = b.shooter;
@@ -475,7 +475,7 @@ export function detectCombatAudioStimulus(botTarget, humanPlayer, allCombatants,
       const p = activeProjectiles[i];
       if (!p || p.detonated || p.type !== 'ROCKET' || !p.shooter || p.shooter === botTarget || p.shooter.isDead) continue;
       if (!isFFA && isSameCombatTeam(botTarget, p.shooter)) continue;
-      const d = Math.hypot(p.x - botMidX, p.y - botMidY);
+      const d = Math.sqrt((p.x - botMidX) ** 2 + (p.y - botMidY) ** 2);
       if (d <= 900 && d < bestDist) {
         bestDist = d;
         bestEnemy = p.shooter;
@@ -488,7 +488,7 @@ export function detectCombatAudioStimulus(botTarget, humanPlayer, allCombatants,
     for (let i = explosionEffects.length - 1; i >= 0 && i >= explosionEffects.length - 6; i--) {
       const ex = explosionEffects[i];
       if (!ex || typeof ex.x !== 'number' || typeof ex.y !== 'number') continue;
-      if (Math.hypot(ex.x - botMidX, ex.y - botMidY) <= 920) {
+      if (((ex.x - botMidX) ** 2 + (ex.y - botMidY) ** 2) <= 846400) {
         brain.heardStimulusTimer = Math.max(brain.heardStimulusTimer || 0, 90);
         brain.heardX = ex.x;
         brain.heardY = ex.y;
@@ -515,7 +515,7 @@ export function isFriendlyInBlastRadius(botTarget, targetX, targetY, blastRadius
   for (let i = 0; i < allCombatants.length; i++) {
     const c = allCombatants[i];
     if (!c || c === botTarget || c.isDead || !isSameCombatTeam(botTarget, c)) continue;
-    if (Math.hypot((c.x + (c.w || 24) * 0.5) - targetX, (c.y + (c.h || 70) * 0.5) - targetY) <= safeR) return true;
+    if ((((c.x + (c.w || 24) * 0.5) - targetX) ** 2 + ((c.y + (c.h || 70) * 0.5) - targetY) ** 2) <= safeR * safeR) return true;
   }
   return false;
 }
@@ -534,7 +534,7 @@ export function evaluateExplosiveShotSafety(botTarget, aimX, aimY, opts = {}) {
   const oy = botTarget.y + 20;
   const dx = aimX - ox;
   const dy = aimY - oy;
-  const distToAim = Math.hypot(dx, dy);
+  const distToAim = Math.sqrt(dx * dx + dy * dy);
   const minSafeDist = weaponType === 'RPG7' ? 190 : 175;
   const blastRadius = weaponType === 'MOLOTOV' ? 140 : 145;
 
@@ -552,7 +552,7 @@ export function evaluateExplosiveShotSafety(botTarget, aimX, aimY, opts = {}) {
     }
     const ldx = launchAimX - ox;
     const ldy = launchAimY - oy;
-    const lLen = Math.hypot(ldx, ldy) || 1;
+    const lLen = Math.sqrt(ldx * ldx + ldy * ldy) || 1;
     const probeLen = Math.min(105, lLen);
     if (!checkBotRayClear(ox, oy, ox + (ldx / lLen) * probeLen, oy + (ldy / lLen) * probeLen, arenaId, groundY)) {
       out.safe = false;
@@ -625,7 +625,7 @@ export function tryBotGrenadeThrow(botTarget, targetEnemy, ctx, deps) {
   if (brain && !brain.hasLos && (diffCfg?.level || 2) >= 2 && lkpActiveTimer > 35) {
     const lkpX = brain.lastKnownX;
     const lkpY = brain.lastKnownY;
-    const distLast = Math.hypot(lkpX - botCenterX, lkpY - botCenterY);
+    const distLast = Math.sqrt((lkpX - botCenterX) ** 2 + (lkpY - botCenterY) ** 2);
     if (distLast >= 180 && distLast <= 520) {
       const apexX = (botCenterX + lkpX) * 0.5;
       const apexY = Math.min(botCenterY, lkpY) - Math.max(95, Math.min(155, distLast * 0.30));
@@ -730,7 +730,7 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
           } else {
             const dxR = (brain.rescueTargetX || 2000) - botCenterX;
             const dyR = ((brain.rescueTargetY || botCenterY) - 45) - botCenterY;
-            const rMag = Math.hypot(dxR, dyR) || 1;
+            const rMag = Math.sqrt(dxR * dxR + dyR * dyR) || 1;
             nx = dxR / rMag;
             ny = Math.min(-0.35, Math.max(-0.85, dyR / rMag));
             triggerAir = true;
@@ -739,7 +739,7 @@ export function updateBotClassAbilities(botTarget, targetEnemy, bKeys, ctx, deps
       } else if (targetEnemy && !targetEnemy.isDead && distToEnemy >= 140 && distToEnemy <= 380 && (!brain || (brain.hasLos && !brain.overheadBlocked)) && (botTarget.jetFuel || 0) >= jetMax * 0.75) {
         const dxE = (targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX;
         const dyE = (targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY;
-        const dMag = Math.hypot(dxE, dyE) || 1;
+        const dMag = Math.sqrt(dxE * dxE + dyE * dyE) || 1;
         nx = dxE / dMag;
         ny = Math.max(-0.8, Math.min(0.4, dyE / dMag));
         triggerAir = true;
@@ -1153,7 +1153,7 @@ export function tryBotSpartanKick(botTarget, targetEnemy, ctx, deps) {
 
   if (targetEnemy && !targetEnemy.isDead) {
     const isTargetVulnerableToKick = !(targetEnemy.staggerTimer > 0) && !((targetEnemy.staggerImmunityTimer || 0) > 0) && !targetEnemy.isProne;
-    const distToEnemyFromHip = Math.hypot((targetEnemy.x + (targetEnemy.w || 24) / 2) - hipX, (targetEnemy.y + (targetEnemy.h || 70) / 2) - hipY);
+    const distToEnemyFromHip = Math.sqrt(((targetEnemy.x + (targetEnemy.w || 24) / 2) - hipX) ** 2 + ((targetEnemy.y + (targetEnemy.h || 70) / 2) - hipY) ** 2);
     if (distToEnemyFromHip <= hitReach + 20 && isTargetVulnerableToKick) {
       if (!botTarget.isCharging && botTarget.kickState === 'IDLE' && botTarget.kickCooldown <= 0) {
         if (Math.random() < (diffCfg.kickChance !== undefined ? diffCfg.kickChance : 0.70)) {

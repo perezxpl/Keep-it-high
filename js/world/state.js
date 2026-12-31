@@ -280,7 +280,7 @@ export function carveGroundHole(expX, expY, blastRadius = 85) {
       const segCenterY = seg.y + seg.height / 2;
       const sDx = segCenterX - expX;
       const sDy = segCenterY - expY;
-      const dist = Math.hypot(sDx, sDy) || 1;
+      const dist = Math.sqrt(sDx * sDx + sDy * sDy) || 1;
       const normX = sDx / dist;
       const normY = sDy / dist;
       const speed = 150 + Math.random() * 160;
@@ -756,14 +756,14 @@ export function drawJetpackParticles(ctx) {
 }
 
 export function dist(x1, y1, x2, y2) {
-  return Math.hypot(x2 - x1, y2 - y1);
+  return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
 }
 
 export function distToSegment(px, py, x1, y1, x2, y2) {
   const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
-  if (l2 === 0) return { dist: Math.hypot(px - x1, py - y1), t: 0 };
+  if (l2 === 0) return { dist: Math.sqrt((px - x1) ** 2 + (py - y1) ** 2), t: 0 };
   const t = Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2));
-  return { dist: Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1))), t };
+  return { dist: Math.sqrt((px - (x1 + t * (x2 - x1))) ** 2 + (py - (y1 + t * (y2 - y1))) ** 2), t };
 }
 
 export function resolveSegmentCollision(b, x1, y1, x2, y2, thickness, v1x, v1y, v2x, v2y, restitution, friction) {
@@ -786,7 +786,7 @@ export function resolveSegmentCollision(b, x1, y1, x2, y2, thickness, v1x, v1y, 
       nx = (b.x - px) / d;
       ny = (b.y - py) / d;
     } else {
-      const len = Math.hypot(dx, dy);
+      const len = Math.sqrt(dx * dx + dy * dy);
       if (len > 0) {
         nx = -dy / len;
         ny = dx / len;

@@ -37,7 +37,7 @@ function segmentAABBNoAlloc(x1, y1, x2, y2, left, top, right, bottom, out) {
   const dx = x2 - x1;
   const dy = y2 - y1;
   if (x1 >= left && x1 <= right && y1 >= top && y1 <= bottom) {
-    const len = Math.hypot(dx, dy) || 1;
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
     out.hit = true;
     out.t = 0;
     out.x = x1;
@@ -100,7 +100,7 @@ function segmentSegmentNoAlloc(x1, y1, x2, y2, sx1, sy1, sx2, sy2, out) {
   const u = ((sx1 - x1) * d2y - (sy1 - y1) * d2x) / denom;
   const v = ((sx1 - x1) * d1y - (sy1 - y1) * d1x) / denom;
   if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-    const len = Math.hypot(d2x, d2y) || 1;
+    const len = Math.sqrt(d2x * d2x + d2y * d2y) || 1;
     let nx = -d2y / len;
     let ny = d2x / len;
     if (nx * d1x + ny * d1y > 0) {
@@ -342,7 +342,7 @@ export function computeMuzzleOcclusion(shooter, shoulderX, shoulderY, muzzleX, m
 
   const dx = muzzleX - ox;
   const dy = muzzleY - oy;
-  const barrelLen = Math.hypot(dx, dy);
+  const barrelLen = Math.sqrt(dx * dx + dy * dy);
   out.barrelLen = barrelLen;
   if (barrelLen < 0.001) return out;
 
@@ -475,7 +475,7 @@ export function computeCrosshairAimHit(shooter, rawTargetX, rawTargetY, opts = n
 
   const dx = rawTargetX - ox;
   const dy = rawTargetY - oy;
-  const maxDist = Math.hypot(dx, dy);
+  const maxDist = Math.sqrt(dx * dx + dy * dy);
   out.dist = maxDist;
   if (maxDist < 0.001) return out;
 
@@ -665,7 +665,7 @@ function readTurboBodyAngleNoAlloc(ch) {
   }
   const vx = Number.isFinite(ch.vx) ? ch.vx : 0;
   const vy = Number.isFinite(ch.vy) ? ch.vy : -1;
-  const mag = Math.hypot(vx, vy);
+  const mag = Math.sqrt(vx * vx + vy * vy);
   if (mag <= 0.5) return 0;
   const nx = vx / mag;
   const ny = vy / mag;

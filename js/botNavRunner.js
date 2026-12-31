@@ -622,7 +622,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
     let pIdx = brain.navPatrolNode;
     let needNewPatrol = (pIdx < 0 || pIdx >= graph.nodeCount || nodePenalty[pIdx] > 0);
     if (!needNewPatrol) {
-      const pDist = Math.hypot(nodeX[pIdx] - botCenterX, nodeY[pIdx] - botBottomY);
+      const pDist = Math.sqrt((nodeX[pIdx] - botCenterX) ** 2 + (nodeY[pIdx] - botBottomY) ** 2);
       if (pDist < 65) needNewPatrol = true;
       else if (pDist < brain.navPatrolBestDist - 22) { brain.navPatrolBestDist = pDist; brain.navPatrolStallFrames = 0; }
       else if (++brain.navPatrolStallFrames >= 100) needNewPatrol = true;
@@ -630,7 +630,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
     if (needNewPatrol) {
       pIdx = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, brain.navPatrolNode, 380);
       brain.navPatrolNode = pIdx; brain.navPatrolStallFrames = 0;
-      brain.navPatrolBestDist = pIdx >= 0 ? Math.hypot(nodeX[pIdx] - botCenterX, nodeY[pIdx] - botBottomY) : Infinity;
+      brain.navPatrolBestDist = pIdx >= 0 ? Math.sqrt((nodeX[pIdx] - botCenterX) ** 2 + (nodeY[pIdx] - botBottomY) ** 2) : Infinity;
       brain.navRepathTimer = 0; brain.navEdgeStallFrames = 0; pathOk = false;
     }
     if (pIdx >= 0 && (!pathOk || brain.navRepathTimer <= 0 || brain.navWaypointStuckFrames > 55)) {
@@ -641,7 +641,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       } else { deferredByBudget = true; brain.navRepathTimer = 0; }
     }
   } else {
-    const gX = intent.goalX, gY = intent.goalY, goalShift = Math.hypot(gX - brain.navGoalX, gY - brain.navGoalY);
+    const gX = intent.goalX, gY = intent.goalY, gdx = gX - brain.navGoalX, gdy = gY - brain.navGoalY, goalShift = Math.sqrt(gdx * gdx + gdy * gdy);
     if (!pathOk || brain.navRepathTimer <= 0 || goalShift > 140 || brain.navWaypointStuckFrames > 55) {
       if (tryConsumeAstarBudget(frameCounter)) {
         pathOk = computePath(graph, brain, botCenterX, botBottomY, gX, gY, -1, hasJetpack, frameCounter);
@@ -671,7 +671,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   while (brain.navPathCursor < brain.navPathLen) {
     const wpNode = brain.navPathNodes[brain.navPathCursor];
     const wx = nodeX[wpNode], wy = nodeY[wpNode], isP = nodeType[wpNode] === NAV_NODE_TYPE.AIR_PORTAL;
-    const dx = wx - botCenterX, dy = wy - botBottomY, dist = Math.hypot(dx, dy);
+    const dx = wx - botCenterX, dy = wy - botBottomY, dist = Math.sqrt(dx * dx + dy * dy);
     let reached = isP ? (dist < 72) : (Math.abs(dx) < 48 && Math.abs(dy) < 62);
     if (reached && isP && !isAirborneInit && brain.navPathCursor + 1 < brain.navPathLen) {
       const nextN = brain.navPathNodes[brain.navPathCursor + 1];
@@ -687,7 +687,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
   const wpNode = brain.navPathNodes[cursor], prevNode = cursor > 0 ? brain.navPathNodes[cursor - 1] : wpNode;
   if ((mode === NAV_MODE.PATROL && nodePenalty[wpNode] > 0) || (mode === NAV_MODE.PURSUIT && nodePenalty[wpNode] >= 1200)) { brain.navPatrolNode = -1; brain.navPathLen = 0; brain.navRepathTimer = 0; if (mode === NAV_MODE.PURSUIT) brain.navForcePatrolUntil = frameCounter + 120; return deactivateNav(brain); }
   const wpX = nodeX[wpNode], wpY = nodeY[wpNode], isPortal = nodeType[wpNode] === NAV_NODE_TYPE.AIR_PORTAL;
-  const dx = wpX - botCenterX, dy = wpY - botBottomY, dist = Math.hypot(dx, dy);
+  const dx = wpX - botCenterX, dy = wpY - botBottomY, dist = Math.sqrt(dx * dx + dy * dy);
 
   if (dist < brain.navWaypointBestDist - 12) { brain.navWaypointBestDist = dist; brain.navWaypointStuckFrames = 0; }
   else brain.navWaypointStuckFrames++;
@@ -702,7 +702,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       brain.navForcePatrolUntil = frameCounter + 210; brain.navIdleGoalAborted = true;
       brain.navPatrolNode = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, wpNode, 420);
       brain.navPatrolStallFrames = 0;
-      brain.navPatrolBestDist = brain.navPatrolNode >= 0 ? Math.hypot(nodeX[brain.navPatrolNode] - botCenterX, nodeY[brain.navPatrolNode] - botBottomY) : Infinity;
+      brain.navPatrolBestDist = brain.navPatrolNode >= 0 ? Math.sqrt((nodeX[brain.navPatrolNode] - botCenterX) ** 2 + (nodeY[brain.navPatrolNode] - botBottomY) ** 2) : Infinity;
       brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;
       brain.navPathLen = 0; brain.navPathCursor = 0; brain.navRepathTimer = 0; brain.navWaypointStuckFrames = 0;
     } else if (brain.navEdgeStallFrames >= STALL_BAN_THRESHOLD && (prevNode !== wpNode || dist > 36)) {
@@ -725,7 +725,7 @@ export function updateBotNavRunner(botTarget, brain, navCtx, intent) {
       brain.navForcePatrolUntil = frameCounter + 210;
       brain.navPatrolNode = getPatrolTargetNode(graph, botCenterX, botBottomY, botIndex, wpNode, 420);
       brain.navPatrolStallFrames = 0;
-      brain.navPatrolBestDist = brain.navPatrolNode >= 0 ? Math.hypot(nodeX[brain.navPatrolNode] - botCenterX, nodeY[brain.navPatrolNode] - botBottomY) : Infinity;
+      brain.navPatrolBestDist = brain.navPatrolNode >= 0 ? Math.sqrt((nodeX[brain.navPatrolNode] - botCenterX) ** 2 + (nodeY[brain.navPatrolNode] - botBottomY) ** 2) : Infinity;
     }
     brain.navDropExitDir = 0; brain.navDropExitRectMinX = -99999; brain.navOvTimer = 0; brain.navOvDir = 0; brain.unstuckActionTimer = 0;
     brain.navEdgeStallFrames = 0; brain.navEdgeStallFrom = -1; brain.navEdgeStallTo = -1; brain.navEdgeStallBestDist = Infinity;

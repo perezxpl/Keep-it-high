@@ -746,9 +746,12 @@ export function removeBloodDecalsInArea(minX, minY, w, h) {
 export function drawBloodDecals(ctx) {
   if (!ctx || !CONFIG.GORE_ENABLED || bloodDecals.length === 0) return;
 
+  const zoom = camera && camera.zoom ? camera.zoom : 1;
+  // W panoramie orbitalnej (zoom < 0.28) plamy krwi maja < 2 px i sa nieczytelne
+  if (zoom < 0.28) return;
+
   const camW = typeof getCanvasLogicalWidth === 'function' ? getCanvasLogicalWidth() : 1920;
   const camH = typeof getCanvasLogicalHeight === 'function' ? getCanvasLogicalHeight() : 1080;
-  const zoom = camera && camera.zoom ? camera.zoom : 1;
   const viewW = camera.viewWidth || (camW / zoom);
   const viewH = camera.viewHeight || (camH / zoom);
   const margin = 80;

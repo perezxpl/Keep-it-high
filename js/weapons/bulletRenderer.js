@@ -386,7 +386,7 @@ export function updateBulletVisuals(bulletsList, dt = 1 / 60) {
     if (!b || b.life <= 0) continue;
 
     const prof = getBallisticProfile(b.weaponId);
-    const spd = Math.hypot(b.vx, b.vy);
+    const spd = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
     if (spd < 1.0) continue;
 
     // A. Ostre pierścienie fali uderzeniowej Macha (Mach Cavitation Rings)
@@ -754,7 +754,7 @@ function drawBulletSparks(ctx, minX, maxX, minY, maxY) {
     ctx.beginPath();
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
-      const spd = Math.hypot(p.vx, p.vy);
+      const spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
       if (spd > 0.8) {
         const streakLen = Math.min(12, spd * 1.35);
         const dirX = p.vx / spd;
@@ -780,7 +780,7 @@ function drawBulletSparks(ctx, minX, maxX, minY, maxY) {
     const progress = Math.max(0, Math.min(1, p.life / (p.maxLife || 1.0)));
     if (progress <= 0.35 || p.color === '#94a3b8' || p.color === '#64748b') continue;
 
-    const spd = Math.hypot(p.vx, p.vy);
+    const spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
     if (spd > 0.8) {
       hasWhiteHot = true;
       const streakLen = Math.min(12, spd * 1.35);
@@ -850,7 +850,7 @@ export function drawBullets(ctx) {
       const b = activeBullets[i];
       if (b.x < minX || b.x > maxX || b.y < minY || b.y > maxY) continue;
 
-      const spd = Math.hypot(b.vx, b.vy);
+      const spd = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
       if (spd < 0.1) continue;
 
       const dirX = b.vx / spd;

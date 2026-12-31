@@ -40,8 +40,14 @@ export const HEADGEAR_COLOR_LIST = [
 /**
  * Zwraca paletę odcieni dla koloru nakrycia głowy (baza, cienie, podświetlenia, lamówka)
  */
+const _headgearPaletteCache = new Map();
+
 export function getHeadgearPalette(hexColor = '#18181b') {
-  const clean = String(hexColor || '#18181b').trim().replace('#', '');
+  const key = (typeof hexColor === 'string' && hexColor.length > 0) ? hexColor : '#18181b';
+  const cached = _headgearPaletteCache.get(key);
+  if (cached) return cached;
+
+  const clean = key.trim().replace('#', '');
   const num = parseInt(clean.length === 3
     ? clean.split('').map(c => c + c).join('')
     : clean.padEnd(6, '0'), 16) || 0x18181b;
@@ -53,7 +59,7 @@ export function getHeadgearPalette(hexColor = '#18181b') {
   const rgb = (rr, gg, bb) => `rgb(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)})`;
   const rgba = (rr, gg, bb, a) => `rgba(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)}, ${a})`;
 
-  return {
+  const pal = {
     base: rgb(r, g, b),
     dark: rgb(r * 0.58, g * 0.58, b * 0.58),
     deep: rgb(r * 0.32, g * 0.32, b * 0.32),
@@ -61,6 +67,8 @@ export function getHeadgearPalette(hexColor = '#18181b') {
     highlight: rgba(Math.min(255, r + 75), Math.min(255, g + 75), Math.min(255, b + 75), 0.38),
     trim: rgb(r * 0.40, g * 0.40, b * 0.40)
   };
+  if (_headgearPaletteCache.size < 64) _headgearPaletteCache.set(key, pal);
+  return pal;
 }
 
 /**
@@ -92,7 +100,9 @@ export function drawCharacterHeadgearProfile(
   torsoTilt = 0,
   headPitch = 0
 ) {
-  const rawStyle = String(v.headgearStyle || 'none').toLowerCase();
+  const rawHg = (v && v.headgearStyle) || 'none';
+  if (rawHg === 'none' || rawHg === 'brak' || rawHg === 'shaved') return;
+  const rawStyle = (typeof rawHg === 'string') ? rawHg.toLowerCase() : String(rawHg).toLowerCase();
   const style = (rawStyle === 'brak' || rawStyle === 'shaved') ? 'none' : rawStyle;
   if (style === 'none') return;
 

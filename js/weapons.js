@@ -1274,11 +1274,12 @@ function distPointToSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  if (lenSq === 0) { const ex = px - x1, ey = py - y1; return Math.sqrt(ex * ex + ey * ey); }
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
   const projX = x1 + t * dx;
   const projY = y1 + t * dy;
-  return Math.hypot(px - projX, py - projY);
+  const ex = px - projX, ey = py - projY;
+  return Math.sqrt(ex * ex + ey * ey);
 }
 
 /**
@@ -1675,7 +1676,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
           if (closestChar.legHp === undefined) closestChar.legHp = 40;
           const isShotgunHit = (b.weaponId === 'SHOTGUN' || b.weaponId === 'SAWED_OFF');
           const isSniperHit = (b.weaponId === 'BARRETT' || b.weaponId === 'SNIPER');
-          const distToShooter = b.shooter ? Math.hypot(closestChar.x - b.shooter.x, closestChar.y - b.shooter.y) : (b.distTraveled || 0);
+          const distToShooter = b.shooter ? Math.sqrt((closestChar.x - b.shooter.x) ** 2 + (closestChar.y - b.shooter.y) ** 2) : (b.distTraveled || 0);
           const isCloseShotgun = isShotgunHit && distToShooter < 180;
 
           if (isCloseShotgun || isSniperHit) {
@@ -1922,7 +1923,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
         // Reset ragdolla wymusza świeżą inicjalizację z aktualnej pozycji
         closestChar.ragdoll = null;
 
-        const shotDist = Math.hypot(hitPtX - (b.originX || hitPtX), hitPtY - (b.originY || hitPtY));
+        const shotDist = Math.sqrt((hitPtX - (b.originX || hitPtX)) ** 2 + (hitPtY - (b.originY || hitPtY)) ** 2);
         const isSniper = (b.weaponId === 'SNIPER' || b.isSniper);
         const isMagnum = (b.weaponId === 'REVOLVER' || b.weaponId === 'MAGNUM');
         const isHeavyCaliber = isSniper || isShotgun || isMagnum;
@@ -2069,7 +2070,7 @@ export function updateBullets(groundY, obstaclesList, ball, characters) {
         b.damage = Math.max(1, Math.round(b.damage * dmgMult));
 
         // Subtelne odchylenie toru lotu po trafieniu w kości/tkanki (+/- 1 stopień):
-        const curSpd = Math.hypot(b.vx, b.vy);
+        const curSpd = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
         const curAng = Math.atan2(b.vy, b.vx) + (Math.random() - 0.5) * 0.035;
         b.vx = Math.cos(curAng) * curSpd;
         b.vy = Math.sin(curAng) * curSpd;

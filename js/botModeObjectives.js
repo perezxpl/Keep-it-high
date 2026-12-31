@@ -15,8 +15,7 @@ function isEnemyCombatant(botTarget, cand) {
   if (cand.isDead && !isLyingZombie) return false;
   if (cand.isBot && !cand.active && !isLyingZombie) return false;
   const tBot = botTarget.team;
-  const tCand = cand.team;
-  if (!cand.isZombie && tBot && tCand && !String(tBot).startsWith('FFA_') && !String(tCand).startsWith('FFA_') && tBot === tCand) {
+  if (!cand.isZombie && tBot && tBot === cand.team && !(typeof tBot === 'string' && tBot.charCodeAt(0) === 70 && tBot.startsWith('FFA_'))) {
     return false;
   }
   return true;
@@ -44,14 +43,14 @@ export function resolvePatrolTargetCore(botTarget, humanPlayer, allCombatants, a
   const centerX = isA1 ? 2000 : (isA2 ? 2000 : (isA3 ? 2200 : (isA5 ? 800 : 1600)));
   let bestEnemy = isEnemyCombatant(botTarget, humanPlayer) ? humanPlayer : null;
   let bestDist = bestEnemy
-    ? Math.hypot((bestEnemy.x + (bestEnemy.w || 24) * 0.5) - botCenterX, (bestEnemy.y + (bestEnemy.h || 70) * 0.5) - botCenterY)
+    ? Math.sqrt(((bestEnemy.x + (bestEnemy.w || 24) * 0.5) - botCenterX) ** 2 + ((bestEnemy.y + (bestEnemy.h || 70) * 0.5) - botCenterY) ** 2)
     : Infinity;
 
   if (Array.isArray(allCombatants)) {
     for (let i = 0; i < allCombatants.length; i++) {
       const c = allCombatants[i];
       if (!isEnemyCombatant(botTarget, c)) continue;
-      const d = Math.hypot((c.x + (c.w || 24) * 0.5) - botCenterX, (c.y + (c.h || 70) * 0.5) - botCenterY);
+      const d = Math.sqrt(((c.x + (c.w || 24) * 0.5) - botCenterX) ** 2 + ((c.y + (c.h || 70) * 0.5) - botCenterY) ** 2);
       if (d < bestDist) {
         bestDist = d;
         bestEnemy = c;
@@ -114,7 +113,7 @@ export function updateCornerEscapeAndAllySeparationCore(botTarget, allCombatants
       for (let i = 0; i < allCombatants.length; i++) {
         const other = allCombatants[i];
         if (!other || other === botTarget || other.isDead || (other.isBot && !other.active)) continue;
-        if (!botTarget.team || !other.team || String(botTarget.team).startsWith('FFA_') || botTarget.team !== other.team) continue;
+        if (!botTarget.team || botTarget.team !== other.team || (typeof botTarget.team === 'string' && botTarget.team.charCodeAt(0) === 70 && botTarget.team.startsWith('FFA_'))) continue;
         const dx = botCenterX - (other.x + (other.w || 24) * 0.5);
         const dy = botCenterY - (other.y + (other.h || 70) * 0.5);
         if (Math.abs(dx) < 95 && Math.abs(dy) < 75) {
@@ -173,6 +172,19 @@ export function ensureBotModeObjective(brain) {
 /**
  * Wypelnia prealokowane bufory enemies/teammates/arenaCtx bez alokacji tablic co klatke.
  */
+function pushCombatCandidate(cand, botTarget, botTeam, botIsFFA, enemies, teammates) {
+  if (!cand || cand === botTarget) return;
+  const isLyingZombie = !!(cand.isZombie && cand.isDead && cand.hasHead && !cand.decapitated);
+  if (cand.isDead && !isLyingZombie) return;
+  if (cand.isBot && !cand.active && !isLyingZombie) return;
+  const sameTeam = !botIsFFA && !cand.isZombie && botTeam && botTeam === cand.team && !(typeof botTeam === 'string' && botTeam.charCodeAt(0) === 70 && botTeam.startsWith('FFA_'));
+  if (sameTeam) {
+    if (!teammates.includes(cand)) teammates[teammates.length] = cand;
+  } else if (!enemies.includes(cand)) {
+    enemies[enemies.length] = cand;
+  }
+}
+
 export function fillBotModeInputsCore(botTarget, humanPlayer, allCombatants, arenaId, brain, arenaHelpers) {
   ensureBotModeObjective(brain);
   const enemies = brain._enemiesScratch;
@@ -182,23 +194,10 @@ export function fillBotModeInputsCore(botTarget, humanPlayer, allCombatants, are
 
   const isFFA = isDeathmatchFFA();
   const botTeam = botTarget?.team;
-  const pushCandidate = (cand) => {
-    if (!cand || cand === botTarget) return;
-    const isLyingZombie = !!(cand.isZombie && cand.isDead && cand.hasHead && !cand.decapitated);
-    if (cand.isDead && !isLyingZombie) return;
-    if (cand.isBot && !cand.active && !isLyingZombie) return;
-    const sameTeam = !isFFA && !cand.isZombie && botTeam && cand.team && !String(botTeam).startsWith('FFA_') && !String(cand.team).startsWith('FFA_') && botTeam === cand.team;
-    if (sameTeam) {
-      if (!teammates.includes(cand)) teammates[teammates.length] = cand;
-    } else if (!enemies.includes(cand)) {
-      enemies[enemies.length] = cand;
-    }
-  };
-
-  pushCandidate(humanPlayer);
+  pushCombatCandidate(humanPlayer, botTarget, botTeam, isFFA, enemies, teammates);
   if (Array.isArray(allCombatants)) {
     for (let i = 0; i < allCombatants.length; i++) {
-      pushCandidate(allCombatants[i]);
+      pushCombatCandidate(allCombatants[i], botTarget, botTeam, isFFA, enemies, teammates);
     }
   }
 
@@ -254,7 +253,7 @@ export function resolveBotModeObjectiveCore(bot, brain, enemies, teammates, aren
   if (!needRefresh) {
     if (obj.kind === 'SUPPLY') {
       const crate = findMatchingCrate(obj.targetId);
-      if (!crate || Math.hypot(botCenterX - obj.x, botCenterY - obj.y) < 38) {
+      if (!crate || ((botCenterX - obj.x) ** 2 + (botCenterY - obj.y) ** 2) < 1444) {
         needRefresh = true;
       }
     } else if (obj.kind === 'HUNT_ENEMY') {
@@ -273,7 +272,7 @@ export function resolveBotModeObjectiveCore(bot, brain, enemies, teammates, aren
       } else {
         obj.x = clampObjectiveX(locked.x + (locked.w || 24) * 0.5, arenaW);
         obj.y = locked.y;
-        if (Math.hypot(botCenterX - obj.x, botCenterY - obj.y) < 60 && !brain.hasLos) {
+        if (((botCenterX - obj.x) ** 2 + (botCenterY - obj.y) ** 2) < 3600 && !brain.hasLos) {
           needRefresh = true;
         }
       }
@@ -365,7 +364,7 @@ export function resolveBotModeObjectiveCore(bot, brain, enemies, teammates, aren
     if (!e || e.isDead) continue;
     const ex = e.x + (e.w || 24) * 0.5;
     const ey = e.y + (e.h || 70) * 0.5;
-    const d = Math.hypot(ex - botCenterX, ey - botCenterY);
+    const d = Math.sqrt((ex - botCenterX) ** 2 + (ey - botCenterY) ** 2);
     sumX += ex;
     sumY += ey;
     aliveCount++;
@@ -391,7 +390,7 @@ export function resolveBotModeObjectiveCore(bot, brain, enemies, teammates, aren
       if (!c || c.isOpen || !c.isGrounded || c.awaitingVtol) continue;
       const cx = c.x + (c.w || 38) * 0.5;
       const cy = c.y + (c.h || 34) * 0.5;
-      const d = Math.hypot(cx - botCenterX, cy - botCenterY);
+      const d = Math.sqrt((cx - botCenterX) ** 2 + (cy - botCenterY) ** 2);
       if (d < bestCrateDist) {
         bestCrateDist = d;
         bestCrate = c;
@@ -411,7 +410,7 @@ export function resolveBotModeObjectiveCore(bot, brain, enemies, teammates, aren
             claimedByOther = true;
             break;
           }
-          const tmD = Math.hypot((tm.x + (tm.w || 24) * 0.5) - crateX, (tm.y + (tm.h || 70) * 0.5) - crateY);
+          const tmD = Math.sqrt(((tm.x + (tm.w || 24) * 0.5) - crateX) ** 2 + ((tm.y + (tm.h || 70) * 0.5) - crateY) ** 2);
           if (tmD + 20 < bestCrateDist) {
             claimedByOther = true;
             break;

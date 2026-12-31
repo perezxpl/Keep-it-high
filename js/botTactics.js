@@ -115,16 +115,13 @@ function getTacticsProfile(botTarget) {
 function isSameTeam(a, b) {
   if (!a || !b) return false;
   const tA = a.team;
-  const tB = b.team;
-  if (!tA || !tB) return false;
-  if (String(tA).startsWith('FFA_') || String(tB).startsWith('FFA_')) return false;
-  return tA === tB;
+  if (!tA || tA !== b.team) return false;
+  return !(typeof tA === 'string' && tA.charCodeAt(0) === 70 && tA.startsWith('FFA_'));
 }
 
 function isSameTeamValue(teamA, teamB) {
-  if (!teamA || !teamB) return false;
-  if (String(teamA).startsWith('FFA_') || String(teamB).startsWith('FFA_')) return false;
-  return teamA === teamB;
+  if (!teamA || teamA !== teamB) return false;
+  return !(typeof teamA === 'string' && teamA.charCodeAt(0) === 70 && teamA.startsWith('FFA_'));
 }
 
 const _fireBoundsScratch = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
@@ -196,7 +193,7 @@ export function isFireZoneAt(x, feetY) {
     const s = activeFlameStreams[i];
     if (!s || s.dead || s.life <= 0) continue;
     const rad = (s.radius || 18) + 55;
-    if (Math.hypot(x - s.x, (feetY - 35) - s.y) <= rad) {
+    if (((x - s.x) ** 2 + ((feetY - 35) - s.y) ** 2) <= rad * rad) {
       return true;
     }
   }
@@ -209,7 +206,7 @@ function checkProjectileTrajectoryHit(proj, botCenterX, botCenterY, maxFrames, h
   const speedSq = vx * vx + vy * vy;
   const relX = botCenterX - proj.x;
   const relY = botCenterY - proj.y;
-  const curDist = Math.hypot(relX, relY);
+  const curDist = Math.sqrt(relX * relX + relY * relY);
   if (curDist <= hitRadius) return true;
   if (speedSq < 0.25) return false;
   const dot = relX * vx + relY * vy;
@@ -217,7 +214,8 @@ function checkProjectileTrajectoryHit(proj, botCenterX, botCenterY, maxFrames, h
   const tFrames = Math.min(maxFrames, dot / speedSq);
   const closestX = proj.x + vx * tFrames;
   const closestY = proj.y + vy * tFrames;
-  return Math.hypot(botCenterX - closestX, botCenterY - closestY) < hitRadius;
+  const dxC = botCenterX - closestX, dyC = botCenterY - closestY;
+  return (dxC * dxC + dyC * dyC) < hitRadius * hitRadius;
 }
 
 function isBotCurrentlyReloading(botTarget) {
@@ -318,7 +316,7 @@ export function scanExtendedBotHazards(botTarget, targetEnemy, arenaId, groundY,
         }
       } else if (isMolotov) {
         if (proj.shooter === botTarget || isSameTeamValue(botTarget.team, proj.team)) continue;
-        if (Math.hypot(botCenterX - proj.x, botCenterY - proj.y) <= 170 || checkProjectileTrajectoryHit(proj, botCenterX, botCenterY, 32, 115)) {
+        if (((botCenterX - proj.x) ** 2 + (botCenterY - proj.y) ** 2) <= 28900 || checkProjectileTrajectoryHit(proj, botCenterX, botCenterY, 32, 115)) {
           brain.hazardActive = true; brain.hazardType = 'MOLOTOV'; brain.hazardX = proj.x; brain.hazardY = proj.y;
           brain.hazardRadius = (proj.blastRadius || 140) + 30;
           brain.hazardSafeDir = botCenterX >= proj.x ? 1 : -1;
@@ -402,7 +400,7 @@ export function scanExtendedBotHazards(botTarget, targetEnemy, arenaId, groundY,
       const s = activeFlameStreams[i];
       if (!s || s.dead || s.life <= 0 || s.shooter === botTarget || isSameTeamValue(botTarget.team, s.team)) continue;
       const rad = (s.radius || 18) + 55;
-      if (Math.hypot(botCenterX - s.x, botCenterY - s.y) <= rad) {
+      if (((botCenterX - s.x) ** 2 + (botCenterY - s.y) ** 2) <= rad * rad) {
         let sDir = botCenterX >= s.x ? 1 : -1;
         if (botCenterX < 95 && sDir < 0) sDir = 1;
         else if (botCenterX > arenaW - 95 && sDir > 0) sDir = -1;
@@ -472,7 +470,7 @@ export function scanExtendedBotHazards(botTarget, targetEnemy, arenaId, groundY,
       if (s.owner === botTarget || isSameTeamValue(botTarget.team, s.team)) continue;
       const pivotX = s.x;
       const pivotY = s.y - 22;
-      const dist = Math.hypot(botCenterX - pivotX, botCenterY - pivotY);
+      const dist = Math.sqrt((botCenterX - pivotX) ** 2 + (botCenterY - pivotY) ** 2);
       if (dist > 580) continue;
       const hasLos = hasPolys
         ? !traceArena1Ray(pivotX, pivotY, botCenterX, botCenterY)
@@ -528,7 +526,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
     for (let i = 0; i < activeProjectiles.length; i++) {
       const proj = activeProjectiles[i];
       if (!proj || proj.detonated || proj.state === 'GROUNDED' || typeof proj.fuse !== 'number') continue;
-      const dist = Math.hypot(botCenterX - proj.x, botCenterY - proj.y);
+      const dist = Math.sqrt((botCenterX - proj.x) ** 2 + (botCenterY - proj.y) ** 2);
       if (dist <= 195) {
         brain.hazardActive = true;
         brain.hazardType = 'GRENADE';
@@ -566,7 +564,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
         }
       } else if (flare.flareType === 'GUNSHIP_SUPPORT' && flare.state === 'BURNING') {
         if (!isSameTeam(botTarget, flare.owner)) {
-          const dist = Math.hypot(botCenterX - flare.x, botCenterY - flare.y);
+          const dist = Math.sqrt((botCenterX - flare.x) ** 2 + (botCenterY - flare.y) ** 2);
           if (dist < 380 && !isBotHoldingOverheadCover(botCenterX, feetY, effectiveId)) {
             brain.hazardActive = true;
             brain.hazardType = 'FLARE_VTOL';
@@ -601,7 +599,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
     const gun = arena1AirshipCombatState.gunship;
     if (!brain.hazardActive && gun && gun.active && gun.aimPoint && gun.aimPoint.active && !isSameTeam(botTarget, gun.owner)) {
       const dzRadius = (VTOL_GUNSHIP_DANGER_ZONE?.radius || 86) + 100;
-      const dist = Math.hypot(botCenterX - gun.aimPoint.x, botCenterY - gun.aimPoint.y);
+      const dist = Math.sqrt((botCenterX - gun.aimPoint.x) ** 2 + (botCenterY - gun.aimPoint.y) ** 2);
       if (dist < dzRadius) {
         brain.hazardActive = true;
         brain.hazardType = 'VTOL_GUNSHIP';
@@ -623,7 +621,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
       if (!ms || ms.detonated) continue;
       const mx = typeof ms.targetX === 'number' ? ms.targetX : ms.x;
       const my = typeof ms.targetY === 'number' ? ms.targetY : ms.y;
-      if (typeof mx === 'number' && Math.hypot(botCenterX - mx, botCenterY - (my || botCenterY)) < 215) {
+      if (typeof mx === 'number' && ((botCenterX - mx) ** 2 + (botCenterY - (my || botCenterY)) ** 2) < 46225) {
         brain.hazardActive = true;
         brain.hazardType = 'MORTAR';
         brain.hazardX = mx;
@@ -651,7 +649,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
       const bx = b.x + (b.w || 26) * 0.5;
       const by = b.y + (b.h || 38) * 0.5;
       const rad = (b.typeDef?.radius || 155) + 35;
-      const distBot = Math.hypot(botCenterX - bx, botCenterY - by);
+      const distBot = Math.sqrt((botCenterX - bx) ** 2 + (botCenterY - by) ** 2);
 
       if (!brain.hazardActive && (b.isExploding || b.fuseTimer > 0 || b.isKicked || b.hp < b.maxHp) && distBot <= rad) {
         brain.hazardActive = true;
@@ -664,7 +662,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
       }
 
       if (targetEnemy && !targetEnemy.isDead && distBot > 195 && distBot < 920 && !b.isExploding && b.hp > 0) {
-        const distEnemy = Math.hypot(enemyX - bx, enemyY - by);
+        const distEnemy = Math.sqrt((enemyX - bx) ** 2 + (enemyY - by) ** 2);
         if (distEnemy < bestOppDistToEnemy) {
           const ox = botCenterX;
           const oy = botTarget.y + 20;
@@ -709,7 +707,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
         const cx = c.x + (c.w || 38) * 0.5;
         const cy = c.y + (c.h || 34) * 0.5;
         if (Math.abs(cy - botCenterY) > 260) continue;
-        const d = Math.hypot(cx - botCenterX, cy - botCenterY);
+        const d = Math.sqrt((cx - botCenterX) ** 2 + (cy - botCenterY) ** 2);
         if (d < bestLootDist) {
           bestLootDist = d;
           brain.lootActive = true;
@@ -723,7 +721,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
 
     if (!brain.lootActive && Array.isArray(pickupState?.droppedWeapons)) {
       const curTier = WEAPON_TIER_MAP[botTarget.currentWeapon?.id || 'AK47'] ?? 2;
-      const distToEnemy = targetEnemy ? Math.hypot((targetEnemy.x + (targetEnemy.w || 24) * 0.5) - botCenterX, (targetEnemy.y + (targetEnemy.h || 70) * 0.5) - botCenterY) : Infinity;
+      const distToEnemy = targetEnemy ? Math.sqrt(((targetEnemy.x + (targetEnemy.w || 24) * 0.5) - botCenterX) ** 2 + ((targetEnemy.y + (targetEnemy.h || 70) * 0.5) - botCenterY) ** 2) : Infinity;
       for (let i = 0; i < pickupState.droppedWeapons.length; i++) {
         const dw = pickupState.droppedWeapons[i];
         if (!dw || !dw.isGrounded || dw.life <= 0) continue;
@@ -731,7 +729,7 @@ export function scanTacticalEnvironment(botTarget, targetEnemy, arenaId, groundY
         const tier = WEAPON_TIER_MAP[dw.weaponId] ?? 1;
         if (tier <= curTier) continue;
         if (Math.abs(dw.y - feetY) > 220) continue;
-        const d = Math.hypot(dw.x - botCenterX, dw.y - feetY);
+        const d = Math.sqrt((dw.x - botCenterX) ** 2 + (dw.y - feetY) ** 2);
         if (d < bestLootDist) {
           bestLootDist = d;
           brain.lootActive = true;

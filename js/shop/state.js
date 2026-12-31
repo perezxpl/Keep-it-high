@@ -310,24 +310,21 @@ export function resetShopInventory(storageOverride = null) {
   saveShopState(storageOverride);
 }
 
+const _equippedCosmeticsOut = {
+  wingsId: null, bootsId: null, effectId: null, headId: null, costumeId: null, killFxId: null,
+  jetpackSkin: null, bootsSkin: null, effectSkin: null, headSkin: null, costumeSkin: null, killFxSkin: null
+};
+
 export function getEquippedShopCosmetics() {
   const eq = shopState.equipped;
-  return {
-    // Klucze wstecznie kompatybilne
-    wingsId: eq.jetpackSkin || null,
-    bootsId: eq.bootsSkin || null,
-    effectId: eq.effectSkin || null,
-    headId: eq.headSkin || null,
-    costumeId: eq.costumeSkin || null,
-    killFxId: eq.killFxSkin || null,
-    // Kanoniczne nazwy slotow
-    jetpackSkin: eq.jetpackSkin || null,
-    bootsSkin: eq.bootsSkin || null,
-    effectSkin: eq.effectSkin || null,
-    headSkin: eq.headSkin || null,
-    costumeSkin: eq.costumeSkin || null,
-    killFxSkin: eq.killFxSkin || null
-  };
+  const out = _equippedCosmeticsOut;
+  out.wingsId = out.jetpackSkin = eq.jetpackSkin || null;
+  out.bootsId = out.bootsSkin = eq.bootsSkin || null;
+  out.effectId = out.effectSkin = eq.effectSkin || null;
+  out.headId = out.headSkin = eq.headSkin || null;
+  out.costumeId = out.costumeSkin = eq.costumeSkin || null;
+  out.killFxId = out.killFxSkin = eq.killFxSkin || null;
+  return out;
 }
 
 /**

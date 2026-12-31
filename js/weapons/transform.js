@@ -12,6 +12,10 @@ import { getPlayerColliderHeight, getProneSlopeTransformPivot, rotatePointAround
 const _wallPullScratch = { pivotX: 0, pivotY: 0, angle: 0, pullback: 0, tuckAngle: 0, blocked: false };
 const _proneSlopePivot = { active: false, angle: 0, pivotX: 0, pivotY: 0, cos: 1, sin: 0 };
 const _proneAimScratch = { x: 0, y: 0 };
+const _shoulderScratch = { rightShoulderX: 0, rightShoulderY: 0, leftShoulderX: 0, leftShoulderY: 0, shoulderX: 0, shoulderY: 0, hipX: 0, hipY: 0, charFacing: 1 };
+const _minigunPivotScratch = { angle: 0, pivotX: 0, pivotY: 0, directAngle: 0 };
+const _holdScratch = { pivotX: 0, pivotY: 0, angle: 0, charFacing: 1, nominalPivotX: 0, nominalPivotY: 0, nominalAngle: 0, wallPullback: 0, wallTuckAngle: 0, wallBlocked: false, hipX: 0, hipY: 0, torsoTilt: 0, rightShoulderX: 0, rightShoulderY: 0, shoulderPocketX: 0, shoulderPocketY: 0, aimX: 0, aimY: 0, weight: 0, kickback: 0, muzzleRise: 0, rightHandTarget: { x: 0, y: 0 }, leftHandTarget: { x: 0, y: 0 }, leftHandLocal: { x: 0, y: 0 }, barrelLen: 20, barrelOffsetY: 0, chuteOffsetX: 14.71, chuteOffsetY: 10.63, bladeTip: { x: 0, y: 0 }, bladeHilt: { x: 0, y: 0 }, isMagInGun: true, heldMag: false, boltOffset: 0, cylinderSwing: 0, breakAngle: 0, isTwoHandedHandgun: false, straightArms: false };
+const _muzzleScratch = { muzzleX: 0, muzzleY: 0, nominalMuzzleX: 0, nominalMuzzleY: 0, nominalBarrelAngle: 0, shoulderX: 0, shoulderY: 0, aimAngle: 0, barrelAngle: 0, charFacing: 1, barrelLen: 20, barrelOffsetY: 0, aimX: 0, aimY: 0, gunPivotX: 0, gunPivotY: 0 };
 
 export const WEAPONS = {
   AK47: {
@@ -452,17 +456,12 @@ export function getShooterShoulderPos(shooter) {
   const leftShoulderX = shoulderBaseX - shOffsetHoriz;
   const leftShoulderY = shoulderBaseY + (shoulderTilt * 4 * cosYaw);
 
-  return {
-    rightShoulderX,
-    rightShoulderY,
-    leftShoulderX,
-    leftShoulderY,
-    shoulderX: rightShoulderX,
-    shoulderY: rightShoulderY,
-    hipX,
-    hipY,
-    charFacing
-  };
+  const s = _shoulderScratch;
+  s.rightShoulderX = rightShoulderX; s.rightShoulderY = rightShoulderY;
+  s.leftShoulderX = leftShoulderX; s.leftShoulderY = leftShoulderY;
+  s.shoulderX = rightShoulderX; s.shoulderY = rightShoulderY;
+  s.hipX = hipX; s.hipY = hipY; s.charFacing = charFacing;
+  return s;
 }
 
 /**
@@ -667,12 +666,12 @@ function computeMinigunAimAndPivot(hipX, hipY, aimX, aimY, charFacing, baseOffse
   const pivotX0 = hipX + (1.5 - down0 * 1.2 + up0 * 4.5) * charFacing;
   const pivotY0 = originY - down0 * 8.2 + up0 * 1.5;
 
-  const dist0 = Math.hypot(dx0, dy0);
+  const dist0 = Math.sqrt(dx0 * dx0 + dy0 * dy0);
   let aimAngle = baseAngle;
   if (dist0 > 30) {
     const dx1 = (aimX - pivotX0) * charFacing;
     const dy1 = aimY - pivotY0;
-    const dist1 = Math.hypot(dx1, dy1);
+    const dist1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
     let refinedAngle = Math.atan2(dy1, dx1);
     if (dist1 > 20 && barrelOffsetY) {
       const parallax = Math.max(-0.35, Math.min(0.35, barrelOffsetY / dist1));
@@ -690,7 +689,9 @@ function computeMinigunAimAndPivot(hipX, hipY, aimX, aimY, charFacing, baseOffse
   const pivotX = hipX + (1.5 - downF * 1.2 + upF * 4.5) * charFacing;
   const pivotY = originY - downF * 8.2 + upF * 1.5;
 
-  return { angle: finalAngle, pivotX, pivotY, directAngle: baseAngle };
+  const mp = _minigunPivotScratch;
+  mp.angle = finalAngle; mp.pivotX = pivotX; mp.pivotY = pivotY; mp.directAngle = baseAngle;
+  return mp;
 }
 
 /**
@@ -743,24 +744,24 @@ export function getWeaponHoldTransform(p) {
     const leftHandWorldX = slingPivotX + (isSniper ? 18 : 14) * charFacing;
     const leftHandWorldY = slingPivotY + 2;
 
-    return {
-      pivotX: slingPivotX,
-      pivotY: slingPivotY,
-      angle: slingAngle,
-      charFacing,
-      rightShoulderX,
-      rightShoulderY,
-      shoulderPocketX: rightShoulderX,
-      shoulderPocketY: rightShoulderY,
-      aimX: slingPivotX + 50 * charFacing,
-      aimY: slingPivotY,
-      weight: 0,
-      kickback: 0,
-      muzzleRise: 0,
-      rightHandTarget: { x: rightHandWorldX, y: rightHandWorldY },
-      leftHandTarget: { x: leftHandWorldX, y: leftHandWorldY },
-      barrelLen: gripCfg.barrelLen
-    };
+    const h = _holdScratch;
+    h.pivotX = slingPivotX; h.pivotY = slingPivotY; h.angle = slingAngle; h.charFacing = charFacing;
+    h.nominalPivotX = slingPivotX; h.nominalPivotY = slingPivotY; h.nominalAngle = slingAngle;
+    h.wallPullback = 0; h.wallTuckAngle = 0; h.wallBlocked = false;
+    h.hipX = hipX; h.hipY = hipY; h.torsoTilt = p.pose?.torsoTilt || p.torsoTilt || 0;
+    h.rightShoulderX = rightShoulderX; h.rightShoulderY = rightShoulderY;
+    h.shoulderPocketX = rightShoulderX; h.shoulderPocketY = rightShoulderY;
+    h.aimX = slingPivotX + 50 * charFacing; h.aimY = slingPivotY;
+    h.weight = 0; h.kickback = 0; h.muzzleRise = 0;
+    h.rightHandTarget.x = rightHandWorldX; h.rightHandTarget.y = rightHandWorldY;
+    h.leftHandTarget.x = leftHandWorldX; h.leftHandTarget.y = leftHandWorldY;
+    h.leftHandLocal.x = 0; h.leftHandLocal.y = 0;
+    h.barrelLen = gripCfg.barrelLen; h.barrelOffsetY = 0;
+    h.bladeTip.x = slingPivotX; h.bladeTip.y = slingPivotY;
+    h.bladeHilt.x = slingPivotX; h.bladeHilt.y = slingPivotY;
+    h.isMagInGun = true; h.heldMag = false; h.boltOffset = 0;
+    h.cylinderSwing = 0; h.breakAngle = 0; h.isTwoHandedHandgun = false; h.straightArms = false;
+    return h;
   }
 
   let aimX = (typeof p.aimX === 'number' && !isNaN(p.aimX)) ? p.aimX : (rightShoulderX + charFacing * 120);
@@ -1943,26 +1944,27 @@ export function getWeaponHoldTransform(p) {
   const hiltX = finalPivotX + Math.cos(proneAimAngle) * hiltReach * charFacing;
   const hiltY = finalPivotY + Math.sin(proneAimAngle) * hiltReach;
 
-  return {
-    pivotX: finalPivotX, pivotY: finalPivotY, angle: proneAimAngle, charFacing,
-    nominalPivotX, nominalPivotY, nominalAngle,
-    wallPullback: _wallPullScratch.pullback, wallTuckAngle: _wallPullScratch.tuckAngle, wallBlocked: _wallPullScratch.blocked,
-    hipX, hipY, torsoTilt: p.pose?.torsoTilt || p.torsoTilt || 0,
-    rightShoulderX, rightShoulderY, shoulderPocketX, shoulderPocketY, aimX, aimY,
-    weight: w, kickback, muzzleRise,
-    rightHandTarget: { x: rightHandWorldX, y: rightHandWorldY },
-    leftHandTarget: { x: leftHandWorldX, y: leftHandWorldY },
-    leftHandLocal: { x: leftHandLocalX, y: leftHandLocalY },
-    barrelLen: barrelLength,
-    barrelOffsetY: (typeof gripCfg.barrelOffsetY === 'number') ? gripCfg.barrelOffsetY : 0,
-    chuteOffsetX: (typeof gripCfg.chuteOffsetX === 'number') ? gripCfg.chuteOffsetX : 14.71,
-    chuteOffsetY: (typeof gripCfg.chuteOffsetY === 'number') ? gripCfg.chuteOffsetY : 10.63,
-    bladeTip: { x: tipX, y: tipY }, bladeHilt: { x: hiltX, y: hiltY },
-    isMagInGun, heldMag, boltOffset,
-    cylinderSwing: cylinderSwing || 0, breakAngle: breakAngle || 0,
-    isTwoHandedHandgun: !!isTwoHandedHandgun,
-    straightArms: !!(isTwoHandedHandgun && !p.isProne && w > 0.40 && !isReloading)
-  };
+  const h = _holdScratch;
+  h.pivotX = finalPivotX; h.pivotY = finalPivotY; h.angle = proneAimAngle; h.charFacing = charFacing;
+  h.nominalPivotX = nominalPivotX; h.nominalPivotY = nominalPivotY; h.nominalAngle = nominalAngle;
+  h.wallPullback = _wallPullScratch.pullback; h.wallTuckAngle = _wallPullScratch.tuckAngle; h.wallBlocked = _wallPullScratch.blocked;
+  h.hipX = hipX; h.hipY = hipY; h.torsoTilt = p.pose?.torsoTilt || p.torsoTilt || 0;
+  h.rightShoulderX = rightShoulderX; h.rightShoulderY = rightShoulderY;
+  h.shoulderPocketX = shoulderPocketX; h.shoulderPocketY = shoulderPocketY; h.aimX = aimX; h.aimY = aimY;
+  h.weight = w; h.kickback = kickback; h.muzzleRise = muzzleRise;
+  h.rightHandTarget.x = rightHandWorldX; h.rightHandTarget.y = rightHandWorldY;
+  h.leftHandTarget.x = leftHandWorldX; h.leftHandTarget.y = leftHandWorldY;
+  h.leftHandLocal.x = leftHandLocalX; h.leftHandLocal.y = leftHandLocalY;
+  h.barrelLen = barrelLength;
+  h.barrelOffsetY = (typeof gripCfg.barrelOffsetY === 'number') ? gripCfg.barrelOffsetY : 0;
+  h.chuteOffsetX = (typeof gripCfg.chuteOffsetX === 'number') ? gripCfg.chuteOffsetX : 14.71;
+  h.chuteOffsetY = (typeof gripCfg.chuteOffsetY === 'number') ? gripCfg.chuteOffsetY : 10.63;
+  h.bladeTip.x = tipX; h.bladeTip.y = tipY; h.bladeHilt.x = hiltX; h.bladeHilt.y = hiltY;
+  h.isMagInGun = isMagInGun; h.heldMag = heldMag; h.boltOffset = boltOffset;
+  h.cylinderSwing = cylinderSwing || 0; h.breakAngle = breakAngle || 0;
+  h.isTwoHandedHandgun = !!isTwoHandedHandgun;
+  h.straightArms = !!(isTwoHandedHandgun && !p.isProne && w > 0.40 && !isReloading);
+  return h;
 }
 
 if (typeof window !== 'undefined') { window.getWeaponHoldTransform = getWeaponHoldTransform; }
@@ -1979,17 +1981,17 @@ export function getMuzzlePosition(shooter, weapon) {
   const nc = Math.cos(nomAng), ns = Math.sin(nomAng);
   const nomPivX = (typeof hold.nominalPivotX === 'number') ? hold.nominalPivotX : hold.pivotX;
   const nomPivY = (typeof hold.nominalPivotY === 'number') ? hold.nominalPivotY : hold.pivotY;
-  return projectMuzzleToWorldOnSlope(shooter, {
-    muzzleX, muzzleY,
-    nominalMuzzleX: nomPivX + (nc * localMuzzleX - ns * localMuzzleY) * hold.charFacing,
-    nominalMuzzleY: nomPivY + (ns * localMuzzleX + nc * localMuzzleY),
-    nominalBarrelAngle: Math.atan2(ns, nc * hold.charFacing),
-    shoulderX: hold.rightShoulderX, shoulderY: hold.rightShoulderY,
-    aimAngle: hold.angle, barrelAngle, charFacing: hold.charFacing,
-    barrelLen: localMuzzleX, barrelOffsetY: localMuzzleY,
-    aimX: hold.aimX, aimY: hold.aimY,
-    gunPivotX: hold.pivotX, gunPivotY: hold.pivotY
-  });
+  const m = _muzzleScratch;
+  m.muzzleX = muzzleX; m.muzzleY = muzzleY;
+  m.nominalMuzzleX = nomPivX + (nc * localMuzzleX - ns * localMuzzleY) * hold.charFacing;
+  m.nominalMuzzleY = nomPivY + (ns * localMuzzleX + nc * localMuzzleY);
+  m.nominalBarrelAngle = Math.atan2(ns, nc * hold.charFacing);
+  m.shoulderX = hold.rightShoulderX; m.shoulderY = hold.rightShoulderY;
+  m.aimAngle = hold.angle; m.barrelAngle = barrelAngle; m.charFacing = hold.charFacing;
+  m.barrelLen = localMuzzleX; m.barrelOffsetY = localMuzzleY;
+  m.aimX = hold.aimX; m.aimY = hold.aimY;
+  m.gunPivotX = hold.pivotX; m.gunPivotY = hold.pivotY;
+  return projectMuzzleToWorldOnSlope(shooter, m);
 }
 
 /**

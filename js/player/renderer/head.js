@@ -165,8 +165,8 @@ export function drawHeadAndNeck(ctx, p, v, hipX, hipY, pose, currentFacingDir, i
     const hasHelmet = !!(p.hasHelmet || v.hasHelmet);
     const hairPal = getHairPalette(v.hairColor || v.hairColor0 || '#18181b');
 
-    const rawHeadgear = String((v && v.headgearStyle) || 'none').toLowerCase();
-    const isBalaclava = (rawHeadgear === 'balaclava');
+    const hgRaw = (v && v.headgearStyle) || 'none';
+    const isBalaclava = (hgRaw === 'balaclava' || hgRaw === 'BALACLAVA');
 
     // Malzowina uszna (ukrywana gdy zalozona jest pelna kominiarka)
     if (!isBalaclava) {

@@ -231,7 +231,7 @@ export function measureCeilingClearance(
           if (rightProbeX < minEx || leftProbeX > maxEx) continue;
 
           const edy = c.y - a.y;
-          const len = Math.hypot(edx, edy);
+          const len = Math.sqrt(edx * edx + edy * edy);
           if (len <= 1e-5) continue;
           // Wylacznie spodnie krawedzie sufitowe (normalna zewnetrzna skierowana w dol: ny > 0.12)
           const ny = (-edx / len) * windingSign;
@@ -481,7 +481,7 @@ export function setPlayerGroundNormal(p, nx, ny, dt = 1 / 60) {
   let unx = 0;
   let uny = -1;
   if (Number.isFinite(nx) && Number.isFinite(ny) && ny < -1e-4) {
-    const len = Math.hypot(nx, ny);
+    const len = Math.sqrt(nx * nx + ny * ny);
     if (len > 1e-5) {
       unx = nx / len;
       uny = ny / len;
@@ -504,7 +504,7 @@ export function setPlayerGroundNormal(p, nx, ny, dt = 1 / 60) {
  */
 export function setPlayerGroundNormalFromSlope(p, worldSlope, dt = 1 / 60) {
   const s = Number.isFinite(worldSlope) ? Math.max(-1.45, Math.min(1.45, worldSlope)) : 0;
-  const invLen = 1 / Math.hypot(s, 1);
+  const invLen = 1 / Math.sqrt(s * s + 1);
   setPlayerGroundNormal(p, s * invLen, -invLen, dt);
 }
 

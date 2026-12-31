@@ -155,8 +155,14 @@ export function getLocalPlayerCustomVisuals() {
 // SYSTEM FRYZUR I FIZYKI DŁUGICH WŁOSÓW 2D (VERLET / SPRING CHAIN)
 // =========================================================================
 
+const _hairPaletteCache = new Map();
+
 export function getHairPalette(hexColor = '#18181b') {
-  const clean = String(hexColor || '#18181b').replace('#', '');
+  const key = (typeof hexColor === 'string' && hexColor.length > 0) ? hexColor : '#18181b';
+  const cached = _hairPaletteCache.get(key);
+  if (cached) return cached;
+
+  const clean = key.replace('#', '');
   const num = parseInt(clean.length === 3
     ? clean.split('').map(c => c + c).join('')
     : clean.padEnd(6, '0'), 16) || 0x18181b;
@@ -168,7 +174,7 @@ export function getHairPalette(hexColor = '#18181b') {
   const rgb = (rr, gg, bb) => `rgb(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)})`;
   const rgba = (rr, gg, bb, a) => `rgba(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)}, ${a})`;
 
-  return {
+  const pal = {
     base: rgb(r, g, b),
     dark: rgb(r * 0.62, g * 0.62, b * 0.62),
     deep: rgb(r * 0.35, g * 0.35, b * 0.35),
@@ -178,6 +184,8 @@ export function getHairPalette(hexColor = '#18181b') {
     fadeMid: rgba(r * 0.65, g * 0.65, b * 0.65, 0.18),
     fadeEnd: rgba(r * 0.65, g * 0.65, b * 0.65, 0.0)
   };
+  if (_hairPaletteCache.size < 64) _hairPaletteCache.set(key, pal);
+  return pal;
 }
 
 const HAIR_REST_PROFILES = {
@@ -188,6 +196,16 @@ const HAIR_REST_PROFILES = {
 };
 
 const PONYTAIL_ARCH_PROFILE = [2.35, 2.02, 1.76, 1.65, 1.72, 1.86];
+const _PT_UNDER_OPTS = Object.freeze({ id: 'pt_under', phase: -1.2, restOffset: -0.18, liftMult: 0.90, gravMult: 1.08, stiffMult: 0.90 });
+const _PT_LOW_OPTS = Object.freeze({ id: 'pt_low_mid', phase: -0.5, restOffset: -0.09, liftMult: 1.00, gravMult: 1.02, stiffMult: 0.95 });
+const _PT_MAIN_OPTS = Object.freeze({ id: 'pt_main', phase: 0.0, restOffset: 0.0, liftMult: 1.12, gravMult: 0.94, stiffMult: 1.0 });
+const _PT_HIGH_OPTS = Object.freeze({ id: 'pt_high_mid', phase: 0.7, restOffset: 0.09, liftMult: 1.24, gravMult: 0.86, stiffMult: 1.08 });
+const _PT_FLY_OPTS = Object.freeze({ id: 'pt_fly', phase: 1.4, restOffset: 0.19, liftMult: 1.42, gravMult: 0.74, stiffMult: 1.18 });
+const _PT_UNDER_W = Object.freeze([1.5, 1.85, 1.7, 1.35, 0.90, 0.48, 0.0]);
+const _PT_LOW_W = Object.freeze([1.9, 2.25, 2.05, 1.65, 1.15, 0.60, 0.0]);
+const _PT_MAIN_W = Object.freeze([2.45, 2.9, 2.65, 2.15, 1.50, 0.80, 0.0]);
+const _PT_HIGH_W = Object.freeze([1.75, 2.15, 1.95, 1.55, 1.05, 0.55, 0.0]);
+const _PT_FLY_W = Object.freeze([1.15, 1.45, 1.35, 1.0, 0.70, 0.36, 0.0]);
 
 function applyHairDeadzone(val, deadzone = 0.05) {
   const absV = Math.abs(val);
@@ -248,7 +266,7 @@ export function updateAndBuildHairChain(p, hairStyle, currentFacingDir, torsoTil
 
       const rawVx = ((p && p.vx) || 0) * currentFacingDir;
       const rawVy = (p && p.vy) || 0;
-      const rawSpeed = Math.hypot(rawVx, rawVy);
+      const rawSpeed = Math.sqrt(rawVx * rawVx + rawVy * rawVy);
 
       // Szybka, responsywna adaptacja prędkości (bez ospałego opóźnienia)
       const velBlend = Math.min(1.0, phys.dt * 18.0);
@@ -273,7 +291,7 @@ export function updateAndBuildHairChain(p, hairStyle, currentFacingDir, torsoTil
       phys.dvY = rawVy - phys.lastVy;
       phys.lastVy = rawVy;
 
-      const effSpeed = Math.hypot(phys.smoothVx, phys.smoothVy);
+      const effSpeed = Math.sqrt(phys.smoothVx * phys.smoothVx + phys.smoothVy * phys.smoothVy);
       const previewFlow = p._isCreatorPreview ? 0.90 : 0;
       const waveSpeed = 2.4 + Math.min(14.0, (effSpeed + previewFlow) * 2.4);
       phys.waveTime += phys.dt * waveSpeed;
@@ -376,7 +394,7 @@ export function updateAndBuildHairChain(p, hairStyle, currentFacingDir, torsoTil
       }
 
       // 4. Żywa, naturalna fala S i mikro-ruch powietrza (ze zwiększoną swobodą w ruchu)
-      const activeMotion = Math.hypot(totalVx, effVy) + fallSpeed;
+      const activeMotion = Math.sqrt(totalVx * totalVx + effVy * effVy) + fallSpeed;
       const waveAmp = (0.018 + Math.min(0.42, activeMotion * 0.10)) * opts.liftMult * (0.25 + segProgress * 1.15);
       const sWave = Math.sin(phys.waveTime + opts.phase * 2.4 - i * 0.95) * waveAmp
                   + Math.cos(phys.waveTime * 1.55 + opts.phase * 1.7 - i * 1.25) * (waveAmp * 0.40);
@@ -413,62 +431,78 @@ export function updateAndBuildHairChain(p, hairStyle, currentFacingDir, torsoTil
     }
   }
 
-  // Budowa gładkiej 7-punktowej wstęgi (6 segmentów) dla danego pasma
-  const pts = [{ x: anchorX, y: anchorY }];
-  const norms = [];
+  // Budowa gładkiej 7-punktowej wstęgi (6 segmentów) w prealokowanych buforach (ZERO alokacji w draw)
+  if (!strand._pts) {
+    strand._pts = Array.from({ length: NUM_SEGS + 1 }, () => ({ x: 0, y: 0 }));
+    strand._norms = Array.from({ length: NUM_SEGS }, () => ({ x: 0, y: 0 }));
+    strand._smoothNorms = Array.from({ length: NUM_SEGS + 1 }, () => ({ x: 0, y: 0 }));
+    strand._chainOut = { pts: strand._pts, norms: strand._smoothNorms };
+  }
+  const pts = strand._pts;
+  const norms = strand._norms;
+  const smoothNorms = strand._smoothNorms;
+  pts[0].x = anchorX;
+  pts[0].y = anchorY;
 
   for (let i = 0; i < NUM_SEGS; i++) {
     const a = strand.thetas[i];
-    const nx = pts[i].x + Math.cos(a) * segLen;
-    const ny = pts[i].y + Math.sin(a) * segLen;
-    pts.push({ x: nx, y: ny });
-    norms.push({ x: -Math.sin(a), y: Math.cos(a) });
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    pts[i + 1].x = pts[i].x + ca * segLen;
+    pts[i + 1].y = pts[i].y + sa * segLen;
+    norms[i].x = -sa;
+    norms[i].y = ca;
   }
 
   // Uśrednienie wektorów normalnych w węzłach dla idealnie gładkich krawędzi bez załamań
-  const smoothNorms = [norms[0]];
+  smoothNorms[0].x = norms[0].x;
+  smoothNorms[0].y = norms[0].y;
   for (let i = 1; i < NUM_SEGS; i++) {
     const mx = norms[i - 1].x + norms[i].x;
     const my = norms[i - 1].y + norms[i].y;
-    const len = Math.hypot(mx, my) || 1;
-    smoothNorms.push({ x: mx / len, y: my / len });
+    const len = Math.sqrt(mx * mx + my * my) || 1;
+    smoothNorms[i].x = mx / len;
+    smoothNorms[i].y = my / len;
   }
-  smoothNorms.push(norms[NUM_SEGS - 1]);
+  smoothNorms[NUM_SEGS].x = norms[NUM_SEGS - 1].x;
+  smoothNorms[NUM_SEGS].y = norms[NUM_SEGS - 1].y;
 
-  return { pts, norms: smoothNorms };
+  return strand._chainOut;
 }
 
+const _strandLeftX = new Float64Array(16);
+const _strandLeftY = new Float64Array(16);
+const _strandRightX = new Float64Array(16);
+const _strandRightY = new Float64Array(16);
+
 export function drawTaperedHairStrand(ctx, pts, norms, widths, fillStyle, strokeStyle = '#09090b', highlightStyle = null) {
-  const leftPts = [];
-  const rightPts = [];
-  for (let i = 0; i < pts.length; i++) {
+  const count = pts.length;
+  for (let i = 0; i < count; i++) {
     const w = widths[i] ?? 0;
-    leftPts.push({
-      x: pts[i].x + norms[i].x * w,
-      y: pts[i].y + norms[i].y * w
-    });
-    rightPts.push({
-      x: pts[i].x - norms[i].x * w,
-      y: pts[i].y - norms[i].y * w
-    });
+    const px = pts[i].x, py = pts[i].y;
+    const nx = norms[i].x * w, ny = norms[i].y * w;
+    _strandLeftX[i] = px + nx;
+    _strandLeftY[i] = py + ny;
+    _strandRightX[i] = px - nx;
+    _strandRightY[i] = py - ny;
   }
 
-  const lastIdx = leftPts.length - 1;
+  const lastIdx = count - 1;
 
   ctx.beginPath();
-  ctx.moveTo(leftPts[0].x, leftPts[0].y);
+  ctx.moveTo(_strandLeftX[0], _strandLeftY[0]);
   for (let i = 1; i < lastIdx; i++) {
-    const xc = (leftPts[i].x + leftPts[i + 1].x) * 0.5;
-    const yc = (leftPts[i].y + leftPts[i + 1].y) * 0.5;
-    ctx.quadraticCurveTo(leftPts[i].x, leftPts[i].y, xc, yc);
+    const xc = (_strandLeftX[i] + _strandLeftX[i + 1]) * 0.5;
+    const yc = (_strandLeftY[i] + _strandLeftY[i + 1]) * 0.5;
+    ctx.quadraticCurveTo(_strandLeftX[i], _strandLeftY[i], xc, yc);
   }
   ctx.lineTo(pts[lastIdx].x, pts[lastIdx].y);
   for (let i = lastIdx - 1; i >= 1; i--) {
-    const xc = (rightPts[i].x + rightPts[i - 1].x) * 0.5;
-    const yc = (rightPts[i].y + rightPts[i - 1].y) * 0.5;
-    ctx.quadraticCurveTo(rightPts[i].x, rightPts[i].y, xc, yc);
+    const xc = (_strandRightX[i] + _strandRightX[i - 1]) * 0.5;
+    const yc = (_strandRightY[i] + _strandRightY[i - 1]) * 0.5;
+    ctx.quadraticCurveTo(_strandRightX[i], _strandRightY[i], xc, yc);
   }
-  ctx.lineTo(rightPts[0].x, rightPts[0].y);
+  ctx.lineTo(_strandRightX[0], _strandRightY[0]);
   ctx.closePath();
 
   ctx.fillStyle = fillStyle;
@@ -481,19 +515,19 @@ export function drawTaperedHairStrand(ctx, pts, norms, widths, fillStyle, stroke
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(leftPts[0].x, leftPts[0].y);
+    ctx.moveTo(_strandLeftX[0], _strandLeftY[0]);
     for (let i = 1; i < lastIdx; i++) {
-      const xc = (leftPts[i].x + leftPts[i + 1].x) * 0.5;
-      const yc = (leftPts[i].y + leftPts[i + 1].y) * 0.5;
-      ctx.quadraticCurveTo(leftPts[i].x, leftPts[i].y, xc, yc);
+      const xc = (_strandLeftX[i] + _strandLeftX[i + 1]) * 0.5;
+      const yc = (_strandLeftY[i] + _strandLeftY[i + 1]) * 0.5;
+      ctx.quadraticCurveTo(_strandLeftX[i], _strandLeftY[i], xc, yc);
     }
     ctx.lineTo(pts[lastIdx].x, pts[lastIdx].y);
     for (let i = lastIdx - 1; i >= 1; i--) {
-      const xc = (rightPts[i].x + rightPts[i - 1].x) * 0.5;
-      const yc = (rightPts[i].y + rightPts[i - 1].y) * 0.5;
-      ctx.quadraticCurveTo(rightPts[i].x, rightPts[i].y, xc, yc);
+      const xc = (_strandRightX[i] + _strandRightX[i - 1]) * 0.5;
+      const yc = (_strandRightY[i] + _strandRightY[i - 1]) * 0.5;
+      ctx.quadraticCurveTo(_strandRightX[i], _strandRightY[i], xc, yc);
     }
-    ctx.lineTo(rightPts[0].x, rightPts[0].y);
+    ctx.lineTo(_strandRightX[0], _strandRightY[0]);
     ctx.stroke();
   }
 
@@ -595,18 +629,19 @@ export function drawRibbonBluntStrand(ctx, pts, norms, widths, fillStyle, stroke
 }
 
 export function drawCharacterHairProfile(ctx, p, v, currentFacingDir, torsoTilt, headPitch, hasHelmet) {
-  const isFemale = String(v.gender || p?.gender || 'male').toLowerCase() === 'female';
-  const rawStyle = String(v.hairStyle || (isFemale ? 'ponytail' : 'buzzcut')).toLowerCase();
-  const style = (rawStyle === 'shaved' || rawStyle === 'none')
+  const gRaw = v.gender || (p && p.gender) || 'male';
+  const isFemale = (gRaw === 'female' || gRaw === 'FEMALE');
+  const hsRaw = v.hairStyle || (isFemale ? 'ponytail' : 'buzzcut');
+  const style = (hsRaw === 'shaved' || hsRaw === 'none')
     ? 'buzzcut'
-    : (rawStyle === 'short_military'
+    : (hsRaw === 'short_military'
       ? 'crewcut'
-      : (rawStyle === 'bob_tactical' ? 'messy' : rawStyle));
+      : (hsRaw === 'bob_tactical' ? 'messy' : hsRaw));
   const pal = getHairPalette(v.hairColor || v.hairColor0 || '#18181b');
 
-  const rawHeadgear = String((v && v.headgearStyle) || 'none').toLowerCase();
-  const headgear = (rawHeadgear === 'brak' || rawHeadgear === 'shaved') ? 'none' : rawHeadgear;
-  const isBalaclava = (headgear === 'balaclava');
+  const hgRaw = (v && v.headgearStyle) || 'none';
+  const headgear = (hgRaw === 'brak' || hgRaw === 'shaved') ? 'none' : hgRaw;
+  const isBalaclava = (headgear === 'balaclava' || headgear === 'BALACLAVA');
   const hasHat = (headgear === 'beret' || headgear === 'cap' || headgear === 'boonie' || headgear === 'marcus_bandana');
 
   // W pełnej kominiarce taktycznej cała głowa i fryzura są szczelnie schowane pod materiałem
@@ -780,32 +815,17 @@ export function drawCharacterHairProfile(ctx, p, v, currentFacingDir, torsoTilt,
   // 3. DŁUGIE WŁOSY Z ZWIĘKSZONĄ SWOBODĄ FIZYKI 2D I BOGATYMI PASMAMI
   if (style === 'ponytail') {
     // 5 niezależnie pracujących pasm w pełniejszym, wyżej upiętym końskim ogonie
-    const underChain = updateAndBuildHairChain(
-      p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.3, -2.5, 2.85, { id: 'pt_under', phase: -1.2, restOffset: -0.18, liftMult: 0.90, gravMult: 1.08, stiffMult: 0.90 }
-    );
-    const lowMidChain = updateAndBuildHairChain(
-      p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.45, -2.95, 3.05, { id: 'pt_low_mid', phase: -0.5, restOffset: -0.09, liftMult: 1.00, gravMult: 1.02, stiffMult: 0.95 }
-    );
-    const mainChain = updateAndBuildHairChain(
-      p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.6, -3.4, 3.30, { id: 'pt_main', phase: 0.0, restOffset: 0.0, liftMult: 1.12, gravMult: 0.94, stiffMult: 1.0 }
-    );
-    const highMidChain = updateAndBuildHairChain(
-      p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.65, -3.75, 3.10, { id: 'pt_high_mid', phase: 0.7, restOffset: 0.09, liftMult: 1.24, gravMult: 0.86, stiffMult: 1.08 }
-    );
-    const flyChain = updateAndBuildHairChain(
-      p, 'ponytail', currentFacingDir, torsoTilt, headPitch,
-      -5.7, -4.05, 2.85, { id: 'pt_fly', phase: 1.4, restOffset: 0.19, liftMult: 1.42, gravMult: 0.74, stiffMult: 1.18 }
-    );
+    const underChain = updateAndBuildHairChain(p, 'ponytail', currentFacingDir, torsoTilt, headPitch, -5.3, -2.5, 2.85, _PT_UNDER_OPTS);
+    const lowMidChain = updateAndBuildHairChain(p, 'ponytail', currentFacingDir, torsoTilt, headPitch, -5.45, -2.95, 3.05, _PT_LOW_OPTS);
+    const mainChain = updateAndBuildHairChain(p, 'ponytail', currentFacingDir, torsoTilt, headPitch, -5.6, -3.4, 3.30, _PT_MAIN_OPTS);
+    const highMidChain = updateAndBuildHairChain(p, 'ponytail', currentFacingDir, torsoTilt, headPitch, -5.65, -3.75, 3.10, _PT_HIGH_OPTS);
+    const flyChain = updateAndBuildHairChain(p, 'ponytail', currentFacingDir, torsoTilt, headPitch, -5.7, -4.05, 2.85, _PT_FLY_OPTS);
 
-    drawTaperedHairStrand(ctx, underChain.pts, underChain.norms, [1.5, 1.85, 1.7, 1.35, 0.90, 0.48, 0.0], pal.dark, '#09090b', null);
-    drawTaperedHairStrand(ctx, lowMidChain.pts, lowMidChain.norms, [1.9, 2.25, 2.05, 1.65, 1.15, 0.60, 0.0], pal.base, '#09090b', null);
-    drawTaperedHairStrand(ctx, mainChain.pts, mainChain.norms, [2.45, 2.9, 2.65, 2.15, 1.50, 0.80, 0.0], hairGrad, '#09090b', pal.highlight);
-    drawTaperedHairStrand(ctx, highMidChain.pts, highMidChain.norms, [1.75, 2.15, 1.95, 1.55, 1.05, 0.55, 0.0], hairGrad, '#09090b', pal.highlight);
-    drawTaperedHairStrand(ctx, flyChain.pts, flyChain.norms, [1.15, 1.45, 1.35, 1.0, 0.70, 0.36, 0.0], hairGrad, '#09090b', pal.highlight);
+    drawTaperedHairStrand(ctx, underChain.pts, underChain.norms, _PT_UNDER_W, pal.dark, '#09090b', null);
+    drawTaperedHairStrand(ctx, lowMidChain.pts, lowMidChain.norms, _PT_LOW_W, pal.base, '#09090b', null);
+    drawTaperedHairStrand(ctx, mainChain.pts, mainChain.norms, _PT_MAIN_W, hairGrad, '#09090b', pal.highlight);
+    drawTaperedHairStrand(ctx, highMidChain.pts, highMidChain.norms, _PT_HIGH_W, hairGrad, '#09090b', pal.highlight);
+    drawTaperedHairStrand(ctx, flyChain.pts, flyChain.norms, _PT_FLY_W, hairGrad, '#09090b', pal.highlight);
 
     // Zaczesane włosy pokrywające potylicę, skroń i bok głowy wchodzące głęboko pod nakrycie głowy
     ctx.beginPath();

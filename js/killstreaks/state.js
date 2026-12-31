@@ -240,12 +240,23 @@ export function getEquippedKillstreaks() {
 /**
  * Zwraca pełne definicje wybranych nagród posortowane po wymaganym progu fragów
  */
+let _cachedEquippedRef = null;
+let _cachedEquippedDefs = null;
+
 export function getEquippedKillstreakDefs() {
-  const ids = getEquippedKillstreaks();
-  return ids
+  if (!Array.isArray(killstreakState.equippedStreaks) || killstreakState.equippedStreaks.length === 0) {
+    killstreakState.equippedStreaks = loadEquippedKillstreaks();
+  }
+  const src = killstreakState.equippedStreaks;
+  if (_cachedEquippedDefs && _cachedEquippedRef === src && _cachedEquippedDefs.length === src.length) {
+    return _cachedEquippedDefs;
+  }
+  _cachedEquippedRef = src;
+  _cachedEquippedDefs = src
     .map(id => getKillstreakDef(id))
     .filter(Boolean)
     .sort((a, b) => a.killsRequired - b.killsRequired);
+  return _cachedEquippedDefs;
 }
 
 export function subscribeKillstreakLoadout(listener) {

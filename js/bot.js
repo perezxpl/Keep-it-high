@@ -631,6 +631,22 @@ const _navCtxScratch = {
   activeSurfaceFires: null, activeFuelGlobs: null, activeFlameStreams: null, activeProjectiles: null, activeRockets: null, barrels: null
 };
 const _navIntentScratch = { mode: 0, goalX: 0, goalY: 0, botIndex: 0, frameCounter: 0, hasJetpack: true, safeUnderFeet: null, onOneWay: false, hasLos: false, inMeleeOrDodge: false };
+const _acqOptsScratch = { arenaId: '', groundY: 0, brain: null, diffCfg: null };
+const _grenadeOptsScratch = { canEngageTarget: false, distToEnemy: Infinity, diffCfg: null, brain: null, allCombatants: null, currentArenaId: '', groundY: 0 };
+const _grenadeDeps = Object.freeze({ throwTacticalGrenade });
+const _edgeOptsScratch = { brain: null, currentArenaId: '', botCenterX: 0, curFuel: 0, jetMax: 144, isEnforcer: false, isLocalDropDown: false, hasCrossIntent: false, spawnGrass: null };
+const _edgeDeps = Object.freeze({ findGapCrossIslandTarget, triggerEnforcerBlastJump, applyFacingHysteresis });
+const _aimOptsScratch = { botCenterX: 0, botCenterY: 0, distToEnemy: Infinity, diffCfg: null, canEngageTarget: false, brain: null, allCombatants: null, arenaId: '', groundY: 0 };
+const _aimDeps = Object.freeze({ shootWeapon });
+const _kickOptsScratch = { hitReach: 0, hipX: 0, hipY: 0, diffCfg: null, meleeTargets: null };
+const _kickDeps = Object.freeze({ executeReleaseKick });
+const _weaponSelOptsScratch = { hasLos: false, muzzleObstacleDist: Infinity, allyNearTarget: false, diffCfg: null, brain: null };
+const _classAbilOptsScratch = { isAirborne: false, isEnforcer: false, isStriker: false, botCenterX: 0, botCenterY: 0, distToEnemy: Infinity, diffCfg: null, isA2: false, isA3: false, isA1: false, currentArenaId: '', spawnGrass: null, brain: null };
+const _classAbilDeps = Object.freeze({ triggerEnforcerBlastJump, triggerEnforcerGroundSlam, triggerStrikerAirDash, triggerStrikerGroundDash, getSafeSurfaceBelow });
+const _mobilityOptsScratch = { isAirborne: false, isUnderFigure: false, currentArenaId: '', botCenterX: 0, botCenterY: 0, feetY: 0, targetX: 0, targetY: 0, distToEnemy: Infinity, safeUnderFeet: 0, diffCfg: null, brain: null };
+const _jetpackOptsScratch = { isEnforcer: false, isRaptor: false, isAirborne: false, isA2: false, isA3: false, isA5: false, isA1: false, currentArenaId: '', botCenterX: 0, targetY: 0, isUnderFigure: false, distToEnemy: Infinity, diffCfg: null, acidHazardY: 0, brain: null };
+const _jetpackDeps = Object.freeze({ shouldBotJetpackAssistStep, getSafeSurfaceBelow, getJetpackNozzlePos, spawnJetpackSparks });
+const _strafeOptsScratch = { distToEnemy: Infinity, diffCfg: null, brain: null, currentArenaId: '', checkLookAheadEdge, evaluateLookAheadEdge, isUnderFigure: false };
 
 function advanceNavFrameIfNewTick(botTarget) {
   const slot = botTarget.isBot ? (Math.abs(botTarget.botIndex | 0) % 29) : 29;
@@ -705,7 +721,8 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   _hmResetInCountdown = false;
 
   const diffCfg = getBotDifficultyConfig(botTarget);
-  const targetEnemy = acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants, { arenaId: currentArenaId, groundY, brain, diffCfg });
+  _acqOptsScratch.arenaId = currentArenaId; _acqOptsScratch.groundY = groundY; _acqOptsScratch.brain = brain; _acqOptsScratch.diffCfg = diffCfg;
+  const targetEnemy = acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants, _acqOptsScratch);
   const meleeTargets = brain.meleeTargetsScratch;
   meleeTargets.length = 0;
   if (targetEnemy) meleeTargets[0] = targetEnemy;
@@ -802,7 +819,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const isStriker = hasRocketBootsEquipped(botTarget);
   const isRaptor = hasJetpack && (botTarget.combatRole === 'RECON');
   const distToEnemy = targetEnemy
-    ? Math.hypot((targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX, (targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY)
+    ? Math.sqrt(((targetEnemy.x + (targetEnemy.w || 24) / 2) - botCenterX) ** 2 + ((targetEnemy.y + (targetEnemy.h || 70) / 2) - botCenterY) ** 2)
     : Infinity;
 
   // Rozsynchronizowane ciezkie zapytania (raycast LOS + skan zagrozen/beczek/zrzutow co 5 klatek per bot + limit 1 skanu na klatke przy starcie)
@@ -861,20 +878,15 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const modeObj = resolveBotModeObjective(botTarget, brain, brain._enemiesScratch, brain._teammatesScratch, modeArenaCtx);
 
   const allyNearTarget = !!(targetEnemy && !targetEnemy.isDead && isFriendlyInBlastRadius(botTarget, targetEnemy.x + (targetEnemy.w || 24) * 0.5, targetEnemy.y + (targetEnemy.h || 70) * 0.5, 145, allCombatants));
-  selectBotWeaponForRange(botTarget, distToEnemy, {
-    hasLos: brain.hasLos, muzzleObstacleDist: brain.muzzleObstacleDist,
-    allyNearTarget, diffCfg, brain
-  });
+  _weaponSelOptsScratch.hasLos = brain.hasLos; _weaponSelOptsScratch.muzzleObstacleDist = brain.muzzleObstacleDist;
+  _weaponSelOptsScratch.allyNearTarget = allyNearTarget; _weaponSelOptsScratch.diffCfg = diffCfg; _weaponSelOptsScratch.brain = brain;
+  selectBotWeaponForRange(botTarget, distToEnemy, _weaponSelOptsScratch);
 
   const isShowcase = (typeof window !== 'undefined' && window.isMenuShowcase);
   const canEngageTarget = targetEnemy ? (isShowcase || isTargetWithinEngagementRange(botTarget, targetEnemy, distToEnemy, brain)) : false;
 
-  tryBotGrenadeThrow(
-    botTarget,
-    targetEnemy,
-    { canEngageTarget, distToEnemy, diffCfg, brain, allCombatants, currentArenaId, groundY },
-    { throwTacticalGrenade }
-  );
+  _grenadeOptsScratch.canEngageTarget = canEngageTarget; _grenadeOptsScratch.distToEnemy = distToEnemy; _grenadeOptsScratch.diffCfg = diffCfg; _grenadeOptsScratch.brain = brain; _grenadeOptsScratch.allCombatants = allCombatants; _grenadeOptsScratch.currentArenaId = currentArenaId; _grenadeOptsScratch.groundY = groundY;
+  tryBotGrenadeThrow(botTarget, targetEnemy, _grenadeOptsScratch, _grenadeDeps);
 
   // Priorytety maszyny stanow: RECOVER > EVADE_HAZARD > UNSTUCK > LOOT > ENGAGE/FLANK > PATROL
   const jetMax = botTarget.jetMax || 144;
@@ -1004,7 +1016,7 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
       brain.verticalFlankMode = 'NONE';
       targetX = brain.lootX;
       targetY = brain.lootY;
-      if (brain.lootType === 'WEAPON' && brain.lootRef && Math.hypot(botCenterX - brain.lootX, feetY - brain.lootY) < 42) {
+      if (brain.lootType === 'WEAPON' && brain.lootRef && ((botCenterX - brain.lootX) ** 2 + (feetY - brain.lootY) ** 2) < 1764) {
         equipDroppedWeaponForBot(botTarget, brain.lootRef);
         brain.lootActive = false;
         brain.forceSensorRefresh = true;
@@ -1257,7 +1269,8 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
           if (brain.navActive && brain.navEdgeType === 0) brain.navRepathTimer = 0;
           const hasCrossIntent = !!(brain.state === 'ENGAGE' || brain.state === 'FLANK' || brain.memoryTimer > 0 || brain.cornerEscapeTimer > 0 || brain.allySeparateTimer > 0 || (brain.state === 'PATROL' && (hasAliveEnemy || brain.tickCounter > 45)));
           const isLocalDropDown = !!((brain.verticalFlankMode === 'DROP_DOWN' || (targetEnemy && !targetEnemy.isDead && !brain.hasLos && targetEnemy.y > botTarget.y + 95)) && Math.abs(dropRefX - botCenterX) < 420);
-          const edgeRes = handleBotAbyssCliffEdge(botTarget, bKeys, moveDir, targetX, targetY, { brain, currentArenaId, botCenterX, curFuel, jetMax, isEnforcer, isLocalDropDown, hasCrossIntent, spawnGrass }, { findGapCrossIslandTarget, triggerEnforcerBlastJump, applyFacingHysteresis });
+          _edgeOptsScratch.brain = brain; _edgeOptsScratch.currentArenaId = currentArenaId; _edgeOptsScratch.botCenterX = botCenterX; _edgeOptsScratch.curFuel = curFuel; _edgeOptsScratch.jetMax = jetMax; _edgeOptsScratch.isEnforcer = isEnforcer; _edgeOptsScratch.isLocalDropDown = isLocalDropDown; _edgeOptsScratch.hasCrossIntent = hasCrossIntent; _edgeOptsScratch.spawnGrass = spawnGrass;
+          const edgeRes = handleBotAbyssCliffEdge(botTarget, bKeys, moveDir, targetX, targetY, _edgeOptsScratch, _edgeDeps);
           targetX = edgeRes.targetX; targetY = edgeRes.targetY;
         }
       }
@@ -1313,91 +1326,33 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
   const hipX = botCenterX;
   const hipY = botTarget.y + botTarget.h - 40 + (botTarget.pelvisY || 0);
 
-  updateBotClassAbilities(
-    botTarget,
-    targetEnemy,
-    bKeys,
-    {
-      isAirborne,
-      isEnforcer,
-      isStriker,
-      botCenterX,
-      botCenterY,
-      distToEnemy,
-      diffCfg,
-      isA2,
-      isA3,
-      isA1,
-      currentArenaId,
-      spawnGrass,
-      brain
-    },
-    {
-      triggerEnforcerBlastJump,
-      triggerEnforcerGroundSlam,
-      triggerStrikerAirDash,
-      triggerStrikerGroundDash,
-      getSafeSurfaceBelow
-    }
-  );
+  _classAbilOptsScratch.isAirborne = isAirborne; _classAbilOptsScratch.isEnforcer = isEnforcer; _classAbilOptsScratch.isStriker = isStriker;
+  _classAbilOptsScratch.botCenterX = botCenterX; _classAbilOptsScratch.botCenterY = botCenterY; _classAbilOptsScratch.distToEnemy = distToEnemy;
+  _classAbilOptsScratch.diffCfg = diffCfg; _classAbilOptsScratch.isA2 = isA2; _classAbilOptsScratch.isA3 = isA3; _classAbilOptsScratch.isA1 = isA1;
+  _classAbilOptsScratch.currentArenaId = currentArenaId; _classAbilOptsScratch.spawnGrass = spawnGrass; _classAbilOptsScratch.brain = brain;
+  updateBotClassAbilities(botTarget, targetEnemy, bKeys, _classAbilOptsScratch, _classAbilDeps);
 
-  updateBotMobility(botTarget, targetEnemy, bKeys, {
-    isAirborne, isUnderFigure, currentArenaId, botCenterX, botCenterY,
-    feetY, targetX, targetY, distToEnemy, safeUnderFeet, diffCfg, brain
-  });
+  _mobilityOptsScratch.isAirborne = isAirborne; _mobilityOptsScratch.isUnderFigure = isUnderFigure; _mobilityOptsScratch.currentArenaId = currentArenaId;
+  _mobilityOptsScratch.botCenterX = botCenterX; _mobilityOptsScratch.botCenterY = botCenterY; _mobilityOptsScratch.feetY = feetY;
+  _mobilityOptsScratch.targetX = targetX; _mobilityOptsScratch.targetY = targetY; _mobilityOptsScratch.distToEnemy = distToEnemy;
+  _mobilityOptsScratch.safeUnderFeet = safeUnderFeet; _mobilityOptsScratch.diffCfg = diffCfg; _mobilityOptsScratch.brain = brain;
+  updateBotMobility(botTarget, targetEnemy, bKeys, _mobilityOptsScratch);
 
-  updateBotJetpackFlight(
-    botTarget,
-    targetEnemy,
-    bKeys,
-    {
-      isEnforcer: !hasJetpack,
-      isRaptor,
-      isAirborne,
-      isA2,
-      isA3,
-      isA5,
-      isA1,
-      currentArenaId,
-      botCenterX,
-      targetY,
-      isUnderFigure,
-      distToEnemy,
-      diffCfg,
-      acidHazardY,
-      brain
-    },
-    {
-      shouldBotJetpackAssistStep,
-      getSafeSurfaceBelow,
-      getJetpackNozzlePos,
-      spawnJetpackSparks
-    }
-  );
+  _jetpackOptsScratch.isEnforcer = !hasJetpack; _jetpackOptsScratch.isRaptor = isRaptor; _jetpackOptsScratch.isAirborne = isAirborne;
+  _jetpackOptsScratch.isA2 = isA2; _jetpackOptsScratch.isA3 = isA3; _jetpackOptsScratch.isA5 = isA5; _jetpackOptsScratch.isA1 = isA1;
+  _jetpackOptsScratch.currentArenaId = currentArenaId; _jetpackOptsScratch.botCenterX = botCenterX; _jetpackOptsScratch.targetY = targetY;
+  _jetpackOptsScratch.isUnderFigure = isUnderFigure; _jetpackOptsScratch.distToEnemy = distToEnemy; _jetpackOptsScratch.diffCfg = diffCfg;
+  _jetpackOptsScratch.acidHazardY = acidHazardY; _jetpackOptsScratch.brain = brain;
+  updateBotJetpackFlight(botTarget, targetEnemy, bKeys, _jetpackOptsScratch, _jetpackDeps);
 
-  updateBotCombatStrafe(botTarget, targetEnemy, bKeys, {
-    distToEnemy,
-    diffCfg,
-    brain,
-    currentArenaId,
-    checkLookAheadEdge,
-    evaluateLookAheadEdge,
-    isUnderFigure
-  });
+  _strafeOptsScratch.distToEnemy = distToEnemy; _strafeOptsScratch.diffCfg = diffCfg; _strafeOptsScratch.brain = brain;
+  _strafeOptsScratch.currentArenaId = currentArenaId; _strafeOptsScratch.isUnderFigure = isUnderFigure;
+  updateBotCombatStrafe(botTarget, targetEnemy, bKeys, _strafeOptsScratch);
 
-  updateBotAimAndFire(
-    botTarget,
-    targetEnemy,
-    { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain, allCombatants, arenaId: currentArenaId, groundY },
-    { shootWeapon }
-  );
-
-  tryBotSpartanKick(
-    botTarget,
-    targetEnemy,
-    { hitReach, hipX, hipY, diffCfg, meleeTargets },
-    { executeReleaseKick }
-  );
+  _aimOptsScratch.botCenterX = botCenterX; _aimOptsScratch.botCenterY = botCenterY; _aimOptsScratch.distToEnemy = distToEnemy; _aimOptsScratch.diffCfg = diffCfg; _aimOptsScratch.canEngageTarget = canEngageTarget; _aimOptsScratch.brain = brain; _aimOptsScratch.allCombatants = allCombatants; _aimOptsScratch.arenaId = currentArenaId; _aimOptsScratch.groundY = groundY;
+  updateBotAimAndFire(botTarget, targetEnemy, _aimOptsScratch, _aimDeps);
+  _kickOptsScratch.hitReach = hitReach; _kickOptsScratch.hipX = hipX; _kickOptsScratch.hipY = hipY; _kickOptsScratch.diffCfg = diffCfg; _kickOptsScratch.meleeTargets = meleeTargets;
+  tryBotSpartanKick(botTarget, targetEnemy, _kickOptsScratch, _kickDeps);
 
   // Nadrzedny bezpiecznik granicy mapy: blokuje pchanie w niewidzialna sciane konca swiata
   const borderArenaW = modeArenaCtx.worldWidth || getArenaHorizontalWidth(currentArenaId);

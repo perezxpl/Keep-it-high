@@ -415,14 +415,14 @@ export function getJetpackNozzlePos(p) {
     }
   }
 
-  return {
-    x: wx,
-    y: wy,
-    angle: worldAngle
-  };
+  const noz = _jetpackNozzleScratch;
+  noz.x = wx; noz.y = wy; noz.angle = worldAngle;
+  return noz;
 }
 
 const _plumeOpts = { dynamicRaptor: true, boost: false, jukeBoost: false, turboIntensity: 0, tipBend: 0 };
+
+const _jetpackNozzleScratch = { x: 0, y: 0, angle: 0 };
 
 /**
  * Rysuje plecak odrzutowy (Jetpack) z paskami, dyszami, plomieniem i 4-segmentowym wskaznikiem paliwa LED

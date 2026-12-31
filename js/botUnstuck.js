@@ -142,7 +142,7 @@ export function evaluateBotUnstuckCore(
     }
     if (isTryingToMove && !botTarget.isCrouching) {
       brain.stuckWindowFrames++;
-      const netDisp = Math.hypot(botTarget.x - brain.stuckAnchorX, botTarget.y - brain.stuckAnchorY);
+      const netDisp = Math.sqrt((botTarget.x - brain.stuckAnchorX) ** 2 + (botTarget.y - brain.stuckAnchorY) ** 2);
       if (netDisp >= 12) {
         brain.stuckAnchorX = botTarget.x;
         brain.stuckAnchorY = botTarget.y;
@@ -204,7 +204,7 @@ export function evaluateBotUnstuckCore(
       botTarget.isCrouching
     );
     if (!exemptFromMacro) {
-      const macroDisp = Math.hypot(botTarget.x - brain.macroAnchorX, botTarget.y - brain.macroAnchorY);
+      const macroDisp = Math.sqrt((botTarget.x - brain.macroAnchorX) ** 2 + (botTarget.y - brain.macroAnchorY) ** 2);
       if (macroDisp >= 85) {
         brain.macroAnchorX = botTarget.x;
         brain.macroAnchorY = botTarget.y;
@@ -230,7 +230,7 @@ export function evaluateBotUnstuckCore(
     }
   }
 
-  const movedDist = Math.hypot(botTarget.x - botTarget._lastNavX, botTarget.y - botTarget._lastNavY);
+  const movedDist = Math.sqrt((botTarget.x - botTarget._lastNavX) ** 2 + (botTarget.y - botTarget._lastNavY) ** 2);
   botTarget._lastNavX = botTarget.x;
   botTarget._lastNavY = botTarget.y;
   if (isTryingToMove && movedDist < 0.45) {
@@ -244,7 +244,7 @@ export function evaluateBotUnstuckCore(
   }
   const info = botTarget._cachedOverheadInfo;
   botTarget._overheadCacheTimer = (botTarget._overheadCacheTimer || 0) - 1;
-  const distSinceCached = Math.hypot(botTarget.x - (botTarget._cachedOverheadX || 0), botTarget.y - (botTarget._cachedOverheadY || 0));
+  const distSinceCached = Math.sqrt((botTarget.x - (botTarget._cachedOverheadX || 0)) ** 2 + (botTarget.y - (botTarget._cachedOverheadY || 0)) ** 2);
 
   if (botTarget._overheadCacheTimer <= 0 || distSinceCached > 8) {
     getOverheadStructureInfo(botTarget, currentArenaId, 160, info);
@@ -459,7 +459,7 @@ export function evaluateBotUnstuckCore(
     const botClassId = (botTarget.currentClass?.id || '').toUpperCase();
 
     if (brain) {
-      const distFromLastStuck = Math.hypot(botTarget.x - brain.lastStuckZoneX, botTarget.y - brain.lastStuckZoneY);
+      const distFromLastStuck = Math.sqrt((botTarget.x - brain.lastStuckZoneX) ** 2 + (botTarget.y - brain.lastStuckZoneY) ** 2);
       if (distFromLastStuck < 60) {
         brain.stuckRepeatCount++;
       } else {

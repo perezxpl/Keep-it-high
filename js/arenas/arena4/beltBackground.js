@@ -468,7 +468,9 @@ export function computeBeltRockScreenState(idx, screenW, screenH, camX, camY, ou
 
   const denom = 1 + BELT_PERSP_K * t;
   const dudt = (1 + BELT_PERSP_K) / (denom * denom);
-  const rayLen = Math.hypot(origX - vpX, origY - vpY);
+  const rayDx = origX - vpX;
+  const rayDy = origY - vpY;
+  const rayLen = Math.sqrt(rayDx * rayDx + rayDy * rayDy);
   const screenSpeed = _rockTSpeed[idx] * dudt * rayLen;
 
   out.x = sx;
@@ -666,7 +668,7 @@ function emitSpinDebrisFromPlanetoid(ps, pIdx) {
 
   const rx = v.x - ps.cx;
   const ry = v.y - ps.cy;
-  const rLen = Math.hypot(rx, ry) || 1;
+  const rLen = Math.sqrt(rx * rx + ry * ry) || 1;
   const outX = rx / rLen;
   const outY = ry / rLen;
   const tangVx = -ps.angularVelocity * ry;
@@ -1032,7 +1034,7 @@ function drawRockBucketPass(ctx, screenW, screenH, camX, camY, tMin, tMax, zoom 
         const nextV = (v + 1) % vc;
         const ex = _polyScreenX[nextV] - _polyScreenX[v];
         const ey = _polyScreenY[nextV] - _polyScreenY[v];
-        const len = Math.hypot(ex, ey) || 1;
+        const len = Math.sqrt(ex * ex + ey * ey) || 1;
         // Normalna zewnetrzna krawedzi (dla wielokata CW/CCW sprawdzamy znak wzgledem srodka)
         let nx = ey / len;
         let ny = -ex / len;

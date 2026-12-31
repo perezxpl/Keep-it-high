@@ -843,20 +843,83 @@ function fillHexSlit(ctx, hx, hyTop, hyBot, color, alpha) {
   ctx.fill();
 }
 
+const _scIdx = new Int16Array(MAX_PLASMA_SCORCHES);
+const _scCos = new Float32Array(MAX_PLASMA_SCORCHES);
+const _scSin = new Float32Array(MAX_PLASMA_SCORCHES);
+
+function traceRotatedDiamond(ctx, lx, ly, ca, sa, hx, hy) {
+  const dx = hx * ca, dy = hx * sa;
+  const nx = -hy * sa, ny = hy * ca;
+  ctx.moveTo(lx - dx, ly - dy);
+  ctx.lineTo(lx - nx, ly - ny);
+  ctx.lineTo(lx + dx, ly + dy);
+  ctx.lineTo(lx + nx, ly + ny);
+  ctx.closePath();
+}
+
+function traceRotatedHexSlit(ctx, lx, ly, ca, sa, hx, hy) {
+  const dx = hx * ca, dy = hx * sa;
+  const hx44 = dx * 0.44, hy44 = dy * 0.44;
+  const topX = -hy * 0.90 * sa, topY = hy * 0.90 * ca;
+  ctx.moveTo(lx - dx, ly - dy);
+  ctx.lineTo(lx - hx44 - topX, ly - hy44 - topY);
+  ctx.lineTo(lx + hx44 - topX, ly + hy44 - topY);
+  ctx.lineTo(lx + dx, ly + dy);
+  ctx.lineTo(lx + hx44 + topX, ly + hy44 + topY);
+  ctx.lineTo(lx - hx44 + topX, ly - hy44 + topY);
+  ctx.closePath();
+}
+
+function fillScorchTier(ctx, count, minAge, maxAge, sx, sy, color, alpha, useHex) {
+  ctx.fillStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  let drawn = false;
+  for (let k = 0; k < count; k++) {
+    const i = _scIdx[k];
+    const sc = orbitalPlasmaScorches[i];
+    const age = sc.maxLife - sc.life;
+    if (age < minAge || age >= maxAge) continue;
+    if (useHex) traceRotatedHexSlit(ctx, sc.localX, sc.localY, _scCos[k], _scSin[k], sc.length * sx, sc.radius * sy);
+    else traceRotatedDiamond(ctx, sc.localX, sc.localY, _scCos[k], _scSin[k], sc.length * sx, sc.radius * sy);
+    drawn = true;
+  }
+  if (drawn) ctx.fill();
+}
+
 /**
- * Rysowane w lokalnej przestrzeni kazdej planetoidy (w renderer.js po sprite/skale):
- * trwale, stygnace wypalone szramy (Molten Carve Trail) przyciete ctx.clip()
- * scisle do wielokatow kolizji planetoidy, aby obracaly sie ze skala i nie wystawaly w proznie.
+ * Zbatchowane rysowanie stygnacych szram lancy plazmowej P-03 przyciete ctx.clip()
+ * do wielokatow kolizji planetoidy: ZERO save/translate/rotate/restore per szrama,
+ * 1 cos/sin na szrame, 1 beginPath()/fill() na warstwe, bez mikro-detali dla zoom < 0.35.
  * ZERO shadowBlur, ZERO gradientow, ZERO ctx.filter, ZERO alokacji.
  */
-export function drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime) {
+export function drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime, zoom = 1) {
   if (!ctx || !ps || !ps.id) return;
-  let hasAny = false;
+  const pid = ps.id;
+  let count = 0;
+  let hasFresh = false, hasFreshCore = false, hasCool = false, hasCoolCore = false, hasEmber = false;
+  const lowDetail = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0 && zoom < 0.35);
+
   for (let i = 0; i < MAX_PLASMA_SCORCHES; i++) {
     const sc = orbitalPlasmaScorches[i];
-    if (sc.active && sc.planetoidId === ps.id) { hasAny = true; break; }
+    if (!sc.active || sc.planetoidId !== pid) continue;
+    if (clamp01(sc.life / Math.max(0.1, sc.maxLife)) <= 0.02) continue;
+    _scIdx[count] = i;
+    _scCos[count] = Math.cos(sc.localAngle);
+    _scSin[count] = Math.sin(sc.localAngle);
+    count++;
+    const age = sc.maxLife - sc.life;
+    if (age < 1.15) {
+      hasFresh = true;
+      if (!lowDetail && age < 0.75) hasFreshCore = true;
+    } else if (age < 3.4) {
+      hasCool = true;
+      if (!lowDetail && age < 2.4) hasCoolCore = true;
+    } else if (age < 4.2) {
+      hasEmber = true;
+    }
   }
-  if (!hasAny) return;
+  if (count === 0) return;
 
   const plats = ps.platforms;
   if (!Array.isArray(plats) || plats.length === 0) return;
@@ -878,58 +941,25 @@ export function drawPlasmaScorchesForPlanetoid(ctx, ps, nowTime) {
   if (typeof ctx.clip === 'function') { plasmaFxStats.clipCalls++; ctx.clip(); }
 
   const prevComp = ctx.globalCompositeOperation || 'source-over';
-  const tNow = Number.isFinite(nowTime) ? nowTime : 0;
-
-  // Warstwa 1: ciemne okopcenie i wypalona bruzda na skale (source-over)
+  // Warstwa 1: zbatchowane ciemne okopcenie i wypalona bruzda (source-over)
   ctx.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < MAX_PLASMA_SCORCHES; i++) {
-    const sc = orbitalPlasmaScorches[i];
-    if (!sc.active || sc.planetoidId !== ps.id) continue;
-    const frac = clamp01(sc.life / Math.max(0.1, sc.maxLife));
-    const sootAlpha = Math.min(0.84, frac * 1.48);
-    if (sootAlpha <= 0.02) continue;
+  fillScorchTier(ctx, count, -Infinity, Infinity, 0.72, 0.70, '#0f172a', 0.68, !lowDetail);
+  if (!lowDetail) fillScorchTier(ctx, count, -Infinity, Infinity, 0.49, 0.35, '#090d16', 0.78, true);
 
-    const hx = sc.length * 0.72;
-    const hy = sc.radius * 0.70;
-    ctx.save();
-    ctx.translate(sc.localX, sc.localY);
-    ctx.rotate(sc.localAngle);
-    fillHexSlit(ctx, hx, hy, hy, '#0f172a', sootAlpha);
-    fillHexSlit(ctx, hx * 0.68, hy * 0.50, hy * 0.50, '#090d16', Math.min(0.92, sootAlpha * 1.1));
-    ctx.restore();
-  }
-
-  // Warstwa 2: stygnacy roztopiony zuzel (0..1s bialo-pomarancz -> 1..3.5s czerwony zar -> zanik)
+  // Warstwa 2: zbatchowany stygnacy zuzel w progach temperaturowych (lighter)
+  const pulse = lowDetail ? 1.0 : (0.90 + 0.10 * Math.sin((Number.isFinite(nowTime) ? nowTime : 0) * 12.0));
   ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < MAX_PLASMA_SCORCHES; i++) {
-    const sc = orbitalPlasmaScorches[i];
-    if (!sc.active || sc.planetoidId !== ps.id) continue;
-    const age = sc.maxLife - sc.life;
-    if (age >= 4.2) continue;
-
-    const shimmer = 0.86 + 0.14 * Math.sin(tNow * 12.0 + sc.seed);
-    const hx = sc.length * 0.64;
-    const hy = sc.radius * 0.48;
-
-    ctx.save();
-    ctx.translate(sc.localX, sc.localY);
-    ctx.rotate(sc.localAngle);
-    if (age < 1.15) {
-      const fresh = 1 - age / 1.15;
-      fillHexSlit(ctx, hx * 0.94, hy * 0.88, hy * 0.86, '#f97316', (0.58 + fresh * 0.34) * shimmer);
-      fillDiamond(ctx, hx * 0.68, hy * 0.46, hy * 0.46, '#fef08a', (0.45 + fresh * 0.52) * shimmer);
-      if (fresh > 0.35) fillDiamond(ctx, hx * 0.44, hy * 0.22, hy * 0.22, '#ffffff', (fresh - 0.35) * 1.4);
-    } else if (age < 3.4) {
-      const cool = 1 - (age - 1.15) / 2.25;
-      fillDiamond(ctx, hx * 0.86, hy * 0.74, hy * 0.74, '#7f1d1d', (0.28 + cool * 0.48) * shimmer);
-      fillDiamond(ctx, hx * 0.60, hy * 0.40, hy * 0.40, '#dc2626', (0.20 + cool * 0.62) * shimmer);
-      if (cool > 0.45) fillDiamond(ctx, hx * 0.36, hy * 0.20, hy * 0.20, '#f97316', (cool - 0.45) * 1.15 * shimmer);
-    } else {
-      const ember = clamp01(1 - (age - 3.4) / 0.8);
-      fillDiamond(ctx, hx * 0.54, hy * 0.34, hy * 0.34, '#7f1d1d', ember * 0.34 * shimmer);
-    }
-    ctx.restore();
+  if (hasFresh) {
+    fillScorchTier(ctx, count, -Infinity, 1.15, 0.60, 0.42, '#f97316', 0.78 * pulse, false);
+    fillScorchTier(ctx, count, -Infinity, 1.15, 0.43, 0.22, '#fef08a', 0.76 * pulse, false);
   }
+  if (hasFreshCore) fillScorchTier(ctx, count, -Infinity, 0.75, 0.28, 0.11, '#ffffff', 0.62 * pulse, false);
+  if (hasCool) {
+    fillScorchTier(ctx, count, 1.15, 3.4, 0.55, 0.36, '#7f1d1d', 0.52 * pulse, false);
+    if (!lowDetail) fillScorchTier(ctx, count, 1.15, 3.4, 0.38, 0.19, '#dc2626', 0.54 * pulse, false);
+  }
+  if (hasCoolCore) fillScorchTier(ctx, count, 1.15, 2.4, 0.23, 0.10, '#f97316', 0.42 * pulse, false);
+  if (hasEmber) fillScorchTier(ctx, count, 3.4, 4.2, 0.35, 0.16, '#7f1d1d', 0.24 * pulse, false);
 
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = prevComp;

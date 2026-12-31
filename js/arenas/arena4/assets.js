@@ -89,14 +89,26 @@ const _bakedPlanetoids = {
   BASTION: null
 };
 
-export const PANORAMA_MIPMAP_ZOOM_THRESHOLD = 0.30;
+export const PANORAMA_MIPMAP_ZOOM_THRESHOLD = 0.28;
+export const MID_MIPMAP_ZOOM_THRESHOLD = 0.56;
+export const MOBILE_CANVAS_MIPMAP_CAP_DIM = 1280;
 export const PLANETOID_MIPMAP_SIZE = 512;
+export const PLANETOID_MID_MIPMAP_SIZE = 1024;
 
 const _planetoidMipmaps = {
   ODLAMEK: null,
   KOPALNIA: null,
   BASTION: null
 };
+
+const _planetoidMidMipmaps = {
+  ODLAMEK: null,
+  KOPALNIA: null,
+  BASTION: null
+};
+
+// Kolejka stopniowego wypiekania mipmap (max 1 tekstura na klatke, brak zaciec przy starcie)
+const _mipmapBuildQueue = [];
 
 function getPlanetoidIdByAssetKey(key) {
   if (key === 'planetoidP01') return 'ODLAMEK';
@@ -105,15 +117,43 @@ function getPlanetoidIdByAssetKey(key) {
   return null;
 }
 
-function buildPlanetoidMipmap(planetoidId, img) {
+function getMipmapCacheForSize(size) {
+  return size >= PLANETOID_MID_MIPMAP_SIZE ? _planetoidMidMipmaps : _planetoidMipmaps;
+}
+
+function enqueuePlanetoidMipmaps(planetoidId, img) {
+  if (!planetoidId || !isDrawableImage(img)) return;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  const sizes = [PLANETOID_MIPMAP_SIZE, PLANETOID_MID_MIPMAP_SIZE];
+  for (let s = 0; s < sizes.length; s++) {
+    const size = sizes[s];
+    const cache = getMipmapCacheForSize(size);
+    const existing = cache[planetoidId];
+    if (existing && existing._sourceImg === img) continue;
+    let queued = false;
+    for (let q = 0; q < _mipmapBuildQueue.length; q++) {
+      const item = _mipmapBuildQueue[q];
+      if (item.planetoidId === planetoidId && item.size === size && item.img === img) {
+        queued = true;
+        break;
+      }
+    }
+    if (!queued) {
+      _mipmapBuildQueue.push({ planetoidId, img, size });
+    }
+  }
+}
+
+function buildPlanetoidMipmap(planetoidId, img, size = PLANETOID_MIPMAP_SIZE) {
   if (!planetoidId || !isDrawableImage(img)) return null;
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
     return null;
   }
-  const existing = _planetoidMipmaps[planetoidId];
+  const cache = getMipmapCacheForSize(size);
+  const existing = cache[planetoidId];
   if (existing && existing._sourceImg === img) return existing.canvas;
 
-  const surface = createOffscreenCanvas(PLANETOID_MIPMAP_SIZE, PLANETOID_MIPMAP_SIZE);
+  const surface = createOffscreenCanvas(size, size);
   if (!surface || !surface.ctx || typeof surface.ctx.drawImage !== 'function') {
     return null;
   }
@@ -122,18 +162,35 @@ function buildPlanetoidMipmap(planetoidId, img) {
     if ('imageSmoothingQuality' in surface.ctx) {
       surface.ctx.imageSmoothingQuality = 'high';
     }
-    surface.ctx.clearRect(0, 0, PLANETOID_MIPMAP_SIZE, PLANETOID_MIPMAP_SIZE);
-    surface.ctx.drawImage(img, 0, 0, PLANETOID_MIPMAP_SIZE, PLANETOID_MIPMAP_SIZE);
-    _planetoidMipmaps[planetoidId] = {
+    surface.ctx.clearRect(0, 0, size, size);
+    surface.ctx.drawImage(img, 0, 0, size, size);
+    cache[planetoidId] = {
       canvas: surface.canvas,
       _sourceImg: img,
-      width: PLANETOID_MIPMAP_SIZE,
-      height: PLANETOID_MIPMAP_SIZE
+      width: size,
+      height: size
     };
     return surface.canvas;
   } catch (_) {
     return null;
   }
+}
+
+/**
+ * Wypieka maksymalnie 1 oczekujaca mipmape (512 lub 1024) w biezacej klatce,
+ * aby nie kumulowac 6 operacji skalowania GPU w jednej klatce gry.
+ */
+export function stepArena4MipmapBake() {
+  while (_mipmapBuildQueue.length > 0) {
+    const item = _mipmapBuildQueue.shift();
+    if (!item || !isDrawableImage(item.img)) continue;
+    const cache = getMipmapCacheForSize(item.size);
+    const existing = cache[item.planetoidId];
+    if (existing && existing._sourceImg === item.img) continue;
+    buildPlanetoidMipmap(item.planetoidId, item.img, item.size);
+    return true;
+  }
+  return false;
 }
 
 const _turretRegistry = {
@@ -635,7 +692,11 @@ function loadSingleAsset(key, url) {
     syncTurretSpriteRegistry();
     const mipPid = getPlanetoidIdByAssetKey(key);
     if (mipPid) {
-      buildPlanetoidMipmap(mipPid, img);
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {}).then(() => enqueuePlanetoidMipmaps(mipPid, img));
+      } else {
+        enqueuePlanetoidMipmaps(mipPid, img);
+      }
     }
     if (key === 'rockExteriorTile' || key === 'cavernInteriorTile') {
       bakeAllPlanetoidLayers(false);
@@ -715,18 +776,57 @@ export function getPlanetoidMipmap(planetoidId) {
   return (entry && entry.canvas) ? entry.canvas : null;
 }
 
+export function getPlanetoidMidMipmap(planetoidId) {
+  const entry = _planetoidMidMipmaps[planetoidId];
+  return (entry && entry.canvas) ? entry.canvas : null;
+}
+
+const _spritePickScratch = { sprite: null, isMipmap: false, mipLevel: 0 };
+
 /**
- * Zwraca pre-downscalowana mipmape 512x512 w widoku panoramicznym (zoom < 0.30)
- * lub pelny sprite WebP 1536..1920px z bliska (bezpieczny fallback w headless Node).
+ * 3-stopniowy selektor mipmap planetoid (bezpieczny fallback w headless Node):
+ * - zoom < 0.28 -> mipmapa 512x512
+ * - 0.28 <= zoom < 0.56 (lub maly canvas mobile <= 1280px) -> mipmapa 1024x1024
+ * - zoom >= 0.56 na duzym ekranie desktop -> pelny sprite WebP 1536..1920px
  */
-export function getPlanetoidSpriteForZoom(planetoidId, zoom = 1) {
+export function getPlanetoidSpriteForZoom(planetoidId, zoom = 1, canvasMaxDim = 0) {
   const fullSprite = getPlanetoidUnifiedSprite(planetoidId);
-  if (!fullSprite) return { sprite: null, isMipmap: false };
-  if (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0 && zoom < PANORAMA_MIPMAP_ZOOM_THRESHOLD) {
-    const mip = getPlanetoidMipmap(planetoidId) || buildPlanetoidMipmap(planetoidId, fullSprite);
-    if (mip) return { sprite: mip, isMipmap: true };
+  _spritePickScratch.sprite = fullSprite;
+  _spritePickScratch.isMipmap = false;
+  _spritePickScratch.mipLevel = 0;
+  if (!fullSprite) return _spritePickScratch;
+
+  const validZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
+  const isSmallMobileCanvas = (typeof canvasMaxDim === 'number' && canvasMaxDim > 0 && canvasMaxDim <= MOBILE_CANVAS_MIPMAP_CAP_DIM);
+
+  if (validZoom < PANORAMA_MIPMAP_ZOOM_THRESHOLD) {
+    const mip512 = getPlanetoidMipmap(planetoidId);
+    if (mip512) {
+      _spritePickScratch.sprite = mip512;
+      _spritePickScratch.isMipmap = true;
+      _spritePickScratch.mipLevel = PLANETOID_MIPMAP_SIZE;
+      return _spritePickScratch;
+    }
+    const mip1024 = getPlanetoidMidMipmap(planetoidId);
+    if (mip1024) {
+      _spritePickScratch.sprite = mip1024;
+      _spritePickScratch.isMipmap = true;
+      _spritePickScratch.mipLevel = PLANETOID_MID_MIPMAP_SIZE;
+      return _spritePickScratch;
+    }
+    return _spritePickScratch;
   }
-  return { sprite: fullSprite, isMipmap: false };
+
+  if (validZoom < MID_MIPMAP_ZOOM_THRESHOLD || isSmallMobileCanvas) {
+    const mip1024 = getPlanetoidMidMipmap(planetoidId);
+    if (mip1024) {
+      _spritePickScratch.sprite = mip1024;
+      _spritePickScratch.isMipmap = true;
+      _spritePickScratch.mipLevel = PLANETOID_MID_MIPMAP_SIZE;
+      return _spritePickScratch;
+    }
+  }
+  return _spritePickScratch;
 }
 
 export function getPlanetoidBakedLayers(planetoidId) {
@@ -752,6 +852,11 @@ export function getArena4AssetStatus() {
       KOPALNIA: !!getPlanetoidMipmap('KOPALNIA'),
       BASTION: !!getPlanetoidMipmap('BASTION')
     },
+    midMipmaps: {
+      ODLAMEK: !!getPlanetoidMidMipmap('ODLAMEK'),
+      KOPALNIA: !!getPlanetoidMidMipmap('KOPALNIA'),
+      BASTION: !!getPlanetoidMidMipmap('BASTION')
+    },
     bakedPlanetoids: {
       ODLAMEK: !!(_bakedPlanetoids.ODLAMEK && _bakedPlanetoids.ODLAMEK.baked),
       KOPALNIA: !!(_bakedPlanetoids.KOPALNIA && _bakedPlanetoids.KOPALNIA.baked),
@@ -774,6 +879,7 @@ export function setArena4AssetsForTest(overrides = null) {
       const mipPid = getPlanetoidIdByAssetKey(key);
       if (mipPid) {
         _planetoidMipmaps[mipPid] = null;
+        _planetoidMidMipmaps[mipPid] = null;
       }
     }
   }
@@ -792,6 +898,14 @@ export function setArena4AssetsForTest(overrides = null) {
       }
     }
   }
+  if (overrides.midMipmaps && typeof overrides.midMipmaps === 'object') {
+    for (const pid of ['ODLAMEK', 'KOPALNIA', 'BASTION']) {
+      if (Object.prototype.hasOwnProperty.call(overrides.midMipmaps, pid)) {
+        const m = overrides.midMipmaps[pid];
+        _planetoidMidMipmaps[pid] = m ? { canvas: m, _sourceImg: null, width: m.width || PLANETOID_MID_MIPMAP_SIZE, height: m.height || PLANETOID_MID_MIPMAP_SIZE } : null;
+      }
+    }
+  }
   syncTurretSpriteRegistry();
   if (!overrides.bakedPlanetoids) {
     bakeAllPlanetoidLayers(false);
@@ -801,6 +915,7 @@ export function setArena4AssetsForTest(overrides = null) {
 export function resetArena4Assets() {
   _initialized = false;
   _bakedSignature = '';
+  _mipmapBuildQueue.length = 0;
   for (let i = 0; i < ARENA4_ASSET_KEYS.length; i++) {
     _images[ARENA4_ASSET_KEYS[i]] = null;
   }
@@ -810,5 +925,8 @@ export function resetArena4Assets() {
   _planetoidMipmaps.ODLAMEK = null;
   _planetoidMipmaps.KOPALNIA = null;
   _planetoidMipmaps.BASTION = null;
+  _planetoidMidMipmaps.ODLAMEK = null;
+  _planetoidMidMipmaps.KOPALNIA = null;
+  _planetoidMidMipmaps.BASTION = null;
   syncTurretSpriteRegistry();
 }

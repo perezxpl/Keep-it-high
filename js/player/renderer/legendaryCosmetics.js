@@ -97,19 +97,26 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
+const _emptyCosmetics = Object.freeze({
+  jetpackSkin: null,
+  bootsSkin: null,
+  trailEffect: null,
+  headSkin: null,
+  costumeSkin: null
+});
+const _resolvedCosmeticsOut = {
+  jetpackSkin: null,
+  bootsSkin: null,
+  trailEffect: null,
+  headSkin: null,
+  costumeSkin: null
+};
+
 /**
  * Zwraca zweryfikowane kosmetyki legendarne postaci (lokalny / zdalny / preview).
  */
 export function resolveEntityCosmetics(p, v = null) {
-  if (!p || p.isZombie) {
-    return {
-      jetpackSkin: null,
-      bootsSkin: null,
-      trailEffect: null,
-      headSkin: null,
-      costumeSkin: null
-    };
-  }
+  if (!p || p.isZombie) return _emptyCosmetics;
   const cv = p.customVisuals || null;
   const isLocal = !p.isBot && !p.isRemote && (
     !!p._isCreatorPreview ||
@@ -133,13 +140,13 @@ export function resolveEntityCosmetics(p, v = null) {
     ? cv.costumeSkin
     : ((v && v.costumeSkin !== undefined) ? v.costumeSkin : (localEquipped ? localEquipped.costumeSkin : null));
 
-  return {
-    jetpackSkin: VALID_WING_SKINS[rawWings] ? rawWings : null,
-    bootsSkin: VALID_BOOT_SKINS[rawBoots] ? rawBoots : null,
-    trailEffect: VALID_TRAILS[rawTrail] ? rawTrail : null,
-    headSkin: VALID_HEAD_SKINS[rawHead] ? rawHead : null,
-    costumeSkin: isValidCostumeId(rawCostume) ? rawCostume : null
-  };
+  const out = _resolvedCosmeticsOut;
+  out.jetpackSkin = VALID_WING_SKINS[rawWings] ? rawWings : null;
+  out.bootsSkin = VALID_BOOT_SKINS[rawBoots] ? rawBoots : null;
+  out.trailEffect = VALID_TRAILS[rawTrail] ? rawTrail : null;
+  out.headSkin = VALID_HEAD_SKINS[rawHead] ? rawHead : null;
+  out.costumeSkin = isValidCostumeId(rawCostume) ? rawCostume : null;
+  return out;
 }
 
 export function hasLegendaryCostumeEquipped(p, v = null) {

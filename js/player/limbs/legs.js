@@ -352,7 +352,7 @@ export function renderIKLeg(ctx, hipX, hipY, targetFootX, targetFootY, l1, l2, a
   const safeFootY = isSpecialKickOrProne ? targetFootY : Math.max(hipY + 6, targetFootY);
   if (playerRef && playerRef.isProne && !playerRef.isDead) {
     // Projekcja 2.5D w lezeniu: skrot perspektywiczny uda i lydki przy podciaganiu kolana
-    const dProne = Math.hypot(targetFootX - hipX, safeFootY - hipY);
+    const dProne = Math.sqrt((targetFootX - hipX) ** 2 + (safeFootY - hipY) ** 2);
     const desiredTotalL = Math.min(l1 + l2, Math.sqrt(dProne * dProne + 32));
     const proneScale = Math.max(0.62, desiredTotalL / Math.max(1, l1 + l2));
     l1 = l1 * proneScale;

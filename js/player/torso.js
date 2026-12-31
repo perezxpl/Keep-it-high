@@ -63,25 +63,28 @@ export function doesTorsoSupportColor(style = 'short_sleeve') {
 /**
  * Zwraca paletę kolorów dla jednolitej koszulki
  */
+const _TORSO_PALETTES = {
+  '#18181b': { base: '#18181b', light: '#27272a', dark: '#09090b', highlight: 'rgba(255,255,255,0.08)' },
+  '#3f4830': { base: '#3f4830', light: '#4d593b', dark: '#28301e', highlight: 'rgba(255,255,255,0.12)' },
+  '#715c44': { base: '#715c44', light: '#866f54', dark: '#4f402f', highlight: 'rgba(255,255,255,0.12)' },
+  '#334155': { base: '#334155', light: '#475569', dark: '#1e293b', highlight: 'rgba(255,255,255,0.12)' },
+  '#991b1b': { base: '#991b1b', light: '#b91c1c', dark: '#7f1d1d', highlight: 'rgba(255,255,255,0.14)' }
+};
+const _torsoCustomPalettes = new Map();
+
 export function getTorsoPalette(baseHex = '#18181b') {
-  const hex = String(baseHex || '#18181b').trim();
-  // Standardowe odcienie
-  if (hex === '#18181b') {
-    return { base: '#18181b', light: '#27272a', dark: '#09090b', highlight: 'rgba(255,255,255,0.08)' };
+  const key = (typeof baseHex === 'string' && baseHex.length > 0) ? baseHex : '#18181b';
+  const preset = _TORSO_PALETTES[key];
+  if (preset) return preset;
+  const hex = key.trim();
+  const presetTrim = _TORSO_PALETTES[hex];
+  if (presetTrim) return presetTrim;
+  let custom = _torsoCustomPalettes.get(hex);
+  if (!custom) {
+    custom = { base: hex, light: '#3f3f46', dark: '#18181b', highlight: 'rgba(255,255,255,0.10)' };
+    if (_torsoCustomPalettes.size < 64) _torsoCustomPalettes.set(hex, custom);
   }
-  if (hex === '#3f4830') {
-    return { base: '#3f4830', light: '#4d593b', dark: '#28301e', highlight: 'rgba(255,255,255,0.12)' };
-  }
-  if (hex === '#715c44') {
-    return { base: '#715c44', light: '#866f54', dark: '#4f402f', highlight: 'rgba(255,255,255,0.12)' };
-  }
-  if (hex === '#334155') {
-    return { base: '#334155', light: '#475569', dark: '#1e293b', highlight: 'rgba(255,255,255,0.12)' };
-  }
-  if (hex === '#991b1b') {
-    return { base: '#991b1b', light: '#b91c1c', dark: '#7f1d1d', highlight: 'rgba(255,255,255,0.14)' };
-  }
-  return { base: hex, light: '#3f3f46', dark: '#18181b', highlight: 'rgba(255,255,255,0.10)' };
+  return custom;
 }
 
 let _cachedCamoPatterns = null;

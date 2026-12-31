@@ -28,8 +28,14 @@ export const BEARD_COLOR_LIST = [
 /**
  * Zwraca paletę odcieni dla koloru zarostu (baza, cienie, podświetlenia, stubble)
  */
+const _beardPaletteCache = new Map();
+
 export function getBeardPalette(hexColor) {
-  const clean = String(hexColor || '#18181b').trim().replace('#', '');
+  const key = (typeof hexColor === 'string' && hexColor.length > 0) ? hexColor : '#18181b';
+  const cached = _beardPaletteCache.get(key);
+  if (cached) return cached;
+
+  const clean = key.trim().replace('#', '');
   const num = parseInt(clean.length === 3
     ? clean.split('').map(c => c + c).join('')
     : clean.padEnd(6, '0'), 16) || 0x18181b;
@@ -41,7 +47,7 @@ export function getBeardPalette(hexColor) {
   const rgb = (rr, gg, bb) => `rgb(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)})`;
   const rgba = (rr, gg, bb, a) => `rgba(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)}, ${a})`;
 
-  return {
+  const pal = {
     base: rgb(r, g, b),
     dark: rgb(r * 0.60, g * 0.60, b * 0.60),
     deep: rgb(r * 0.35, g * 0.35, b * 0.35),
@@ -51,6 +57,8 @@ export function getBeardPalette(hexColor) {
     stubbleMid: rgba(r * 0.50, g * 0.50, b * 0.50, 0.14),
     stubbleFade: rgba(r, g, b, 0.0)
   };
+  if (_beardPaletteCache.size < 64) _beardPaletteCache.set(key, pal);
+  return pal;
 }
 
 /**
@@ -69,13 +77,14 @@ export function getBeardPalette(hexColor) {
  * dzięki czemu zarost NIGDY nie zasłania ucha!
  */
 export function drawCharacterFacialHairProfile(ctx, v, hasHelmet = false) {
-  if (String((v && v.gender) || 'male').toLowerCase() === 'female') return;
-  const rawHeadgear = String((v && v.headgearStyle) || 'none').toLowerCase();
-  if (rawHeadgear === 'balaclava') return;
-
-  const rawStyle = String(v.beardStyle || 'clean').toLowerCase();
-  const style = (rawStyle === 'none' || rawStyle === 'shaved') ? 'clean' : rawStyle;
-  if (style === 'clean') return;
+  const gVal = v && v.gender;
+  if (gVal === 'female' || gVal === 'FEMALE') return;
+  const hVal = v && v.headgearStyle;
+  if (hVal === 'balaclava' || hVal === 'BALACLAVA') return;
+  const bVal = (v && v.beardStyle) || 'clean';
+  if (bVal === 'clean' || bVal === 'none' || bVal === 'shaved') return;
+  const style = (typeof bVal === 'string') ? bVal.toLowerCase() : String(bVal).toLowerCase();
+  if (style === 'clean' || style === 'none' || style === 'shaved') return;
 
   const colorHex = v.beardColor || v.hairColor || '#18181b';
   const pal = getBeardPalette(colorHex);

@@ -63,8 +63,14 @@ export function doesMaskSupportColor(styleId = 'none') {
 /**
  * Zwraca paletę odcieni dla koloru maski
  */
+const _maskPaletteCache = new Map();
+
 export function getMaskPalette(hexColor = '#18181b') {
-  const clean = String(hexColor || '#18181b').trim().replace('#', '');
+  const key = (typeof hexColor === 'string' && hexColor.length > 0) ? hexColor : '#18181b';
+  const cached = _maskPaletteCache.get(key);
+  if (cached) return cached;
+
+  const clean = key.trim().replace('#', '');
   const num = parseInt(clean.length === 3
     ? clean.split('').map(c => c + c).join('')
     : clean.padEnd(6, '0'), 16) || 0x18181b;
@@ -76,13 +82,15 @@ export function getMaskPalette(hexColor = '#18181b') {
   const rgb = (rr, gg, bb) => `rgb(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)})`;
   const rgba = (rr, gg, bb, a) => `rgba(${clamp(rr)}, ${clamp(gg)}, ${clamp(bb)}, ${a})`;
 
-  return {
+  const pal = {
     base: rgb(r, g, b),
     dark: rgb(r * 0.58, g * 0.58, b * 0.58),
     deep: rgb(r * 0.32, g * 0.32, b * 0.32),
     light: rgb(r + (255 - r) * 0.30 + 12, g + (255 - g) * 0.30 + 12, b + (255 - b) * 0.30 + 12),
     highlight: rgba(Math.min(255, r + 75), Math.min(255, g + 75), Math.min(255, b + 75), 0.38)
   };
+  if (_maskPaletteCache.size < 64) _maskPaletteCache.set(key, pal);
+  return pal;
 }
 
 /**

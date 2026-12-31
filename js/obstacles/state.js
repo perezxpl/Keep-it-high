@@ -880,7 +880,7 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
       const dx = pts[1].x - pts[0].x;
       const y0 = _getSurfacePtY(pts[0], groundY);
       const dy = _getSurfacePtY(pts[1], groundY) - y0;
-      const len = Math.hypot(dx, dy) || 1;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
       return _setSurfaceInfo(y0, -dy / (dx || 1), dy / len, -dx / len, Math.atan2(dy, dx));
     }
     if (px >= pts[pts.length - 1].x) {
@@ -889,7 +889,7 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
       const dx = p1.x - p0.x;
       const y1 = _getSurfacePtY(p1, groundY);
       const dy = y1 - _getSurfacePtY(p0, groundY);
-      const len = Math.hypot(dx, dy) || 1;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
       return _setSurfaceInfo(y1, -dy / (dx || 1), dy / len, -dx / len, Math.atan2(dy, dx));
     }
     for (let i = 0; i < pts.length - 1; i++) {
@@ -901,7 +901,7 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
         const y1 = _getSurfacePtY(p1, groundY);
         const dy = y1 - y0;
         const t = dx > 0 ? (px - p0.x) / dx : 0;
-        const len = Math.hypot(dx, dy) || 1;
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
         return _setSurfaceInfo(y0 + t * dy, -dy / (dx || 1), dy / len, -dx / len, Math.atan2(dy, dx));
       }
     }
@@ -922,7 +922,7 @@ export function getPlatformSurfaceInfo(plat, px, groundY) {
     }
     const dy = y1 - y0;
     const t = Math.max(0, Math.min(1, (px - plat.x) / dx));
-    const len = Math.hypot(dx, dy) || 1;
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
     return _setSurfaceInfo(y0 + t * dy, -dy / dx, -dy / len, -dx / len, Math.atan2(dy, dx));
   }
 
@@ -1057,7 +1057,7 @@ function applyExplosionToEntity(ent, cx, cy, radius, maxDmg, groundY) {
 
   const ex = ent.x + ent.w / 2;
   const ey = ent.y + ent.h / 2;
-  const distE = Math.hypot(ex - cx, ey - cy);
+  const distE = Math.sqrt((ex - cx) ** 2 + (ey - cy) ** 2);
 
   if (distE <= radius) {
     const dmg = Math.round(maxDmg * (1 - distE / radius * 0.45));
@@ -1145,7 +1145,7 @@ export function explodeBarrel(barrel, groundY) {
       const otherTopY = other.y !== undefined ? other.y : (groundY - other.relY);
       const ocx = other.x + other.w / 2;
       const ocy = otherTopY + other.h / 2;
-      if (Math.hypot(ocx - cx, ocy - cy) <= radius) {
+      if (((ocx - cx) ** 2 + (ocy - cy) ** 2) <= radius * radius) {
         explodeBarrel(other, groundY);
       }
     }
@@ -1199,7 +1199,7 @@ export function updateMovableObstacles(groundY = 500) {
 
       // Detonacja przy zderzeniu z encjami przy dużej prędkości
       if (obs.type === 'explosive_barrel') {
-        const speed = Math.hypot(obs.vx || 0, obs.vy || 0);
+        const speed = Math.sqrt((obs.vx || 0) ** 2 + (obs.vy || 0) ** 2);
         if (speed > 5.0) {
           const ocx = obs.x + obs.w / 2;
           const ocy = obs.y + obs.h / 2;
@@ -1209,7 +1209,7 @@ export function updateMovableObstacles(groundY = 500) {
           if (_activeBot && _activeBot.active && !_activeBot.isDead) {
             const bx = _activeBot.x + (_activeBot.w || 24) / 2;
             const by = _activeBot.y + (_activeBot.h || 70) / 2;
-            if (Math.hypot(ocx - bx, ocy - by) <= hitRadius + 18) {
+            if (((ocx - bx) ** 2 + (ocy - by) ** 2) <= (hitRadius + 18) ** 2) {
               explodeBarrel(obs, groundY);
               continue;
             }
@@ -1219,7 +1219,7 @@ export function updateMovableObstacles(groundY = 500) {
           if (_activePlayer && !_activePlayer.isDead && obs.kickedBy !== _activePlayer) {
             const px = _activePlayer.x + (_activePlayer.w || 24) / 2;
             const py = _activePlayer.y + (_activePlayer.h || 70) / 2;
-            if (Math.hypot(ocx - px, ocy - py) <= hitRadius + 18) {
+            if (((ocx - px) ** 2 + (ocy - py) ** 2) <= (hitRadius + 18) ** 2) {
               explodeBarrel(obs, groundY);
               continue;
             }

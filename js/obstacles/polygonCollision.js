@@ -302,7 +302,7 @@ function getPolygonVerticalSpansAtX(poly, px, windingSign = null) {
     if ((a.x <= px && b.x > px) || (b.x <= px && a.x > px)) {
       const ex = b.x - a.x;
       const ey = b.y - a.y;
-      const len = Math.hypot(ex, ey) || 1;
+      const len = Math.sqrt(ex * ex + ey * ey) || 1;
       const ny = (-ex / len) * sign;
       const t = (px - a.x) / ex;
       _vHitsYBuf[count] = a.y + t * ey;
@@ -363,7 +363,7 @@ export function getPolygonEdgeOutwardNormal(poly, edgeIndex, windingSign = null)
   const c = poly[(idx + 1) % n];
   const ex = c.x - a.x;
   const ey = c.y - a.y;
-  const len = Math.hypot(ex, ey);
+  const len = Math.sqrt(ex * ex + ey * ey);
   if (len <= 1e-5) return null;
   const sign = (typeof windingSign === 'number') ? windingSign : (getPolygonSignedArea2(poly) <= 0 ? 1 : -1);
   _edgeNormalScratch.nx = (ey / len) * sign;
@@ -399,7 +399,7 @@ export function getPolygonWalkableSurfaceInfoAtX(poly, px) {
     const dx = c.x - a.x;
     if (Math.abs(dx) <= 1e-5) continue;
     const dy = c.y - a.y;
-    const len = Math.hypot(dx, dy);
+    const len = Math.sqrt(dx * dx + dy * dy);
     if (len <= 1e-5) continue;
     const ny = (-dx / len) * windingSign;
     if (ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
@@ -460,7 +460,7 @@ export function getWalkablePolygonSurfaceYAtX(poly, px, feetY, prevFeetY, opts =
     const dx = c.x - a.x;
     if (Math.abs(dx) <= 1e-5) continue;
     const dy = c.y - a.y;
-    const len = Math.hypot(dx, dy);
+    const len = Math.sqrt(dx * dx + dy * dy);
     if (len <= 1e-5) continue;
     const ny = (-dx / len) * windingSign;
     if (ny >= WALKABLE_POLYGON_NY_THRESHOLD) continue;
@@ -566,12 +566,12 @@ function tryGhostEndCapBevel(boxX, boxY, boxW, boxH, poly, bounds, windingSign, 
   const n = poly.length;
   const capA = poly[capEdgeIdx];
   const capB = poly[(capEdgeIdx + 1) % n];
-  const capLen = Math.hypot(capB.x - capA.x, capB.y - capA.y);
+  const capDx = capB.x - capA.x; const capDy = capB.y - capA.y; const capLen = Math.sqrt(capDx * capDx + capDy * capDy);
   const isShortCap = (capLen > 1e-5 && capLen <= GHOST_CAP_MAX_LEN);
   const isThickCorner = (!isShortCap && capLen <= THICK_CORNER_MAX_LEN && capRes.pen <= THICK_CORNER_MAX_PEN);
   if (!isShortCap && !isThickCorner) return null;
 
-  const moveLen = hasPrevPos ? Math.hypot(moveDx, moveDy) : 0;
+  const moveLen = hasPrevPos ? Math.sqrt(moveDx * moveDx + moveDy * moveDy) : 0;
   if (moveLen > 0.1) {
     const intoCap = (moveDx * capRes.nx + moveDy * capRes.ny) / moveLen;
     if (intoCap > -0.4) return null;
@@ -594,7 +594,7 @@ function tryGhostEndCapBevel(boxX, boxY, boxW, boxH, poly, bounds, windingSign, 
     const ab = poly[(adjIdx + 1) % n];
     const aex = ab.x - aa.x;
     const aey = ab.y - aa.y;
-    const aLen = Math.hypot(aex, aey);
+    const aLen = Math.sqrt(aex * aex + aey * aey);
     if (aLen < 10) continue;
 
     const anx = (aey / aLen) * windingSign;
@@ -794,7 +794,7 @@ function findSinglePassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingS
     const c = poly[(edgeIdx + 1) % n];
     const ex = c.x - a.x;
     const ey = c.y - a.y;
-    const len = Math.hypot(ex, ey);
+    const len = Math.sqrt(ex * ex + ey * ey);
     if (len <= 1e-5) continue;
 
     const nx = (ey / len) * windingSign;
@@ -878,7 +878,7 @@ function tryMultiPassPolygonMtv(boxX, boxY, boxW, boxH, poly, bounds, windingSig
       if (!pick) break;
       accDx += pick.dx;
       accDy += pick.dy;
-      const totalPen = Math.hypot(accDx, accDy);
+      const totalPen = Math.sqrt(accDx * accDx + accDy * accDy);
       if (totalPen > 1e-5 && !aabbOverlapsClosedPolygon(boxX + accDx, boxY + accDy, boxW, boxH, poly, bounds)) {
         const effNx = accDx / totalPen;
         const effNy = accDy / totalPen;
@@ -1134,7 +1134,7 @@ export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null, out
         const u = ((a.x - prevX) * d2y - (a.y - prevY) * d2x) / denom;
         const v = ((a.x - prevX) * d1y - (a.y - prevY) * d1x) / denom;
         if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestT) {
-          const len = Math.hypot(d2x, d2y);
+          const len = Math.sqrt(d2x * d2x + d2y * d2y);
           if (len <= 1e-5) continue;
           const enx = (d2y / len) * windingSign;
           const eny = (-d2x / len) * windingSign;
@@ -1209,7 +1209,7 @@ export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null, out
     const ec = poly[(bestEdgeIdx + 1) % n];
     const eex = ec.x - ea.x;
     const eey = ec.y - ea.y;
-    const eLen = Math.hypot(eex, eey);
+    const eLen = Math.sqrt(eex * eex + eey * eey);
     if (eLen > 1e-5) {
       edgeNx = (eey / eLen) * windingSign;
       edgeNy = (-eex / eLen) * windingSign;
@@ -1219,7 +1219,7 @@ export function resolveCircleVsClosedPolygon(cx, cy, r, poly, bounds = null, out
 
   let nx = cx - closestX;
   let ny = cy - closestY;
-  const nLen = Math.hypot(nx, ny);
+  const nLen = Math.sqrt(nx * nx + ny * ny);
   if (inside || nLen <= 1e-5) {
     nx = edgeNx;
     ny = edgeNy;
@@ -1272,7 +1272,7 @@ export function intersectSegmentWithClosedPolygon(x1, y1, x2, y2, poly, bounds =
     const ec = poly[(bestEdgeIdx + 1) % n];
     const eex = ec.x - ea.x;
     const eey = ec.y - ea.y;
-    const eLen = Math.hypot(eex, eey) || 1;
+    const eLen = Math.sqrt(eex * eex + eey * eey) || 1;
     const nx = (eey / eLen) * windingSign;
     const ny = (-eex / eLen) * windingSign;
 
@@ -1308,7 +1308,7 @@ export function intersectSegmentWithClosedPolygon(x1, y1, x2, y2, poly, bounds =
     const u = ((a.x - x1) * d2y - (a.y - y1) * d2x) / denom;
     const v = ((a.x - x1) * d1y - (a.y - y1) * d1x) / denom;
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestT) {
-      const len = Math.hypot(d2x, d2y) || 1;
+      const len = Math.sqrt(d2x * d2x + d2y * d2y) || 1;
       let nx = (d2y / len) * windingSign;
       let ny = (-d2x / len) * windingSign;
       if (nx * d1x + ny * d1y > 0) {
