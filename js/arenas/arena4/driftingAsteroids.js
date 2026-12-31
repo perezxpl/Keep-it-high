@@ -34,6 +34,9 @@ import {
   DEBRIS_SHEET_COLS,
   DEBRIS_SHEET_ROWS
 } from './assets.js';
+import { computeRiverFlowDirection } from './beltBackground.js';
+
+const _tailDirScratch = { dx: ARENA_4_TAIL_DIR_X, dy: ARENA_4_TAIL_DIR_Y };
 
 export const MAX_DRIFTING_ASTEROIDS = 6;
 export const DRIFTING_ASTEROID_TTL = 65.0;
@@ -1025,31 +1028,41 @@ export function updateDriftingAsteroids(dt, combatants = null, pinnedOperator = 
 export function drawDriftingAsteroids(ctx, nowTime = 0) {
   if (!ctx) return;
 
-  // 1. Subtelne krotkie ogonki pylu za prawa-gorna krawedzia kazdej aktywnej bryly
-  for (let i = 0; i < MAX_DRIFTING_ASTEROIDS; i++) {
-    const rock = driftingAsteroids[i];
-    if (!rock.active) continue;
-    const r = rock.radius;
-    const tailBaseX = rock.x + ARENA_4_TAIL_DIR_X * (r * 0.72);
-    const tailBaseY = rock.y + ARENA_4_TAIL_DIR_Y * (r * 0.72);
-    const perpX = -ARENA_4_TAIL_DIR_Y;
-    const perpY = ARENA_4_TAIL_DIR_X;
-    const pulse = 0.88 + 0.12 * Math.sin(nowTime * 4.5 + i * 1.9);
-
-    ctx.strokeStyle = rock.shape.stroke;
-    for (let s = -1; s <= 1; s++) {
-      const off = s * (r * 0.34);
-      const len = (s === 0 ? 44 : 28) * pulse;
-      ctx.globalAlpha = s === 0 ? 0.18 : 0.11;
-      ctx.lineWidth = s === 0 ? 1.8 : 1.1;
-      ctx.beginPath();
-      ctx.moveTo(tailBaseX + perpX * off, tailBaseY + perpY * off);
-      ctx.lineTo(
-        tailBaseX + perpX * off + ARENA_4_TAIL_DIR_X * len,
-        tailBaseY + perpY * off + ARENA_4_TAIL_DIR_Y * len
-      );
-      ctx.stroke();
+  // 1. Subtelne krotkie pasma pylu zgodne z katem nurtu rzeki 3D ku (vpX, vpY)
+  ctx.strokeStyle = '#5a687d';
+  for (let tier = 0; tier < 2; tier++) {
+    const isCenter = tier === 0;
+    ctx.globalAlpha = isCenter ? 0.13 : 0.08;
+    ctx.lineWidth = isCenter ? 1.3 : 0.9;
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < MAX_DRIFTING_ASTEROIDS; i++) {
+      const rock = driftingAsteroids[i];
+      if (!rock.active) continue;
+      computeRiverFlowDirection(rock.x, rock.y, undefined, undefined, undefined, undefined, undefined, _tailDirScratch);
+      const fdx = _tailDirScratch.dx;
+      const fdy = _tailDirScratch.dy;
+      const perpX = -fdy;
+      const perpY = fdx;
+      const r = rock.radius;
+      const tailBaseX = rock.x + fdx * (r * 0.72);
+      const tailBaseY = rock.y + fdy * (r * 0.72);
+      const pulse = 0.88 + 0.12 * Math.sin(nowTime * 4.5 + i * 1.9);
+      if (isCenter) {
+        const len = 22 * pulse;
+        ctx.moveTo(tailBaseX, tailBaseY);
+        ctx.lineTo(tailBaseX + fdx * len, tailBaseY + fdy * len);
+      } else {
+        const off = r * 0.30;
+        const len = 14 * pulse;
+        ctx.moveTo(tailBaseX + perpX * off, tailBaseY + perpY * off);
+        ctx.lineTo(tailBaseX + perpX * off + fdx * len, tailBaseY + perpY * off + fdy * len);
+        ctx.moveTo(tailBaseX - perpX * off, tailBaseY - perpY * off);
+        ctx.lineTo(tailBaseX - perpX * off + fdx * len, tailBaseY - perpY * off + fdy * len);
+      }
+      any = true;
     }
+    if (any) ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
@@ -1155,8 +1168,8 @@ export function drawDriftingAsteroids(ctx, nowTime = 0) {
     if (life <= 0) continue;
     const frac = life / (_fxMaxLife[i] || 1);
     const sz = _fxSize[i];
-    ctx.globalAlpha = frac * (_fxKind[i] === 1 ? 0.90 : 0.62);
-    ctx.fillStyle = _fxKind[i] === 1 ? '#fef08a' : '#94a3b8';
+    ctx.globalAlpha = frac * (_fxKind[i] === 1 ? 0.85 : 0.36);
+    ctx.fillStyle = _fxKind[i] === 1 ? '#fef08a' : '#6b7c93';
     ctx.fillRect(_fxX[i] - sz * 0.5, _fxY[i] - sz * 0.5, sz, sz);
   }
   ctx.globalAlpha = 1;

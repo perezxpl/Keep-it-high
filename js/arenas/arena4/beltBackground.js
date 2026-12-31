@@ -382,6 +382,7 @@ function seedDepthBeltRocks() {
 seedDepthBeltRocks();
 
 const _vpScratch = { x: 0, y: 0 };
+const _flowDirScratch = { dx: 0.819152, dy: -0.573576 };
 const _rockStateScratch = {
   x: 0,
   y: 0,
@@ -395,6 +396,19 @@ const _rockStateScratch = {
   parallax: 0
 };
 
+// Staly kierunek zapasowy (~-35 deg) gdy punkt lezy tuz przy punkcie zbiegu lub poza nim
+const FLOW_FALLBACK_DX = 0.819152;
+const FLOW_FALLBACK_DY = -0.573576;
+const FLOW_MIN_SLOPE = -1.600335; // tan(-58 deg)
+const FLOW_MAX_SLOPE = -0.069927; // tan(-4 deg)
+let _lastFlowScreenW = 1280;
+let _lastFlowScreenH = 720;
+let _lastFlowCamCX = ARENA_4_WORLD_W * 0.5;
+let _lastFlowCamCY = ARENA_4_WORLD_H * 0.5;
+let _lastFlowZoom = 0.122;
+const _planetoidFlowDx = new Float32Array([FLOW_FALLBACK_DX, FLOW_FALLBACK_DX, FLOW_FALLBACK_DX]);
+const _planetoidFlowDy = new Float32Array([FLOW_FALLBACK_DY, FLOW_FALLBACK_DY, FLOW_FALLBACK_DY]);
+
 export function computeVanishingPoint(screenW, screenH, camX, camY, outPt = _vpScratch, zoom = 1) {
   const safeZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
   const camRelX = camX - ARENA_4_WORLD_W * 0.5;
@@ -406,6 +420,49 @@ export function computeVanishingPoint(screenW, screenH, camX, camY, outPt = _vpS
   outPt.x = screenW * BELT_VP_NORM_X + shiftX;
   outPt.y = screenH * BELT_VP_NORM_Y + shiftY;
   return outPt;
+}
+
+/**
+ * Zero-alokacyjny kierunek ucieczki nurtu rzeki asteroid ku punktowi zbiegu (vpX, vpY)
+ * dla dowolnej pozycji w swiecie. Bezpiecznie ogranicza kat do [-58 deg, -4 deg].
+ */
+export function computeRiverFlowDirection(worldX, worldY, screenW, screenH, camCenterX, camCenterY, zoom, out = _flowDirScratch) {
+  const sw = (typeof screenW === 'number' && Number.isFinite(screenW) && screenW > 0) ? screenW : _lastFlowScreenW;
+  const sh = (typeof screenH === 'number' && Number.isFinite(screenH) && screenH > 0) ? screenH : _lastFlowScreenH;
+  const cx = (typeof camCenterX === 'number' && Number.isFinite(camCenterX)) ? camCenterX : _lastFlowCamCX;
+  const cy = (typeof camCenterY === 'number' && Number.isFinite(camCenterY)) ? camCenterY : _lastFlowCamCY;
+  const z = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : _lastFlowZoom;
+
+  computeVanishingPoint(sw, sh, cx, cy, _vpScratch, z);
+  const dx = _vpScratch.x - ((worldX - cx) * z + sw * 0.5);
+  let dy = _vpScratch.y - ((worldY - cy) * z + sh * 0.5);
+  if (dx <= 16) {
+    out.dx = FLOW_FALLBACK_DX;
+    out.dy = FLOW_FALLBACK_DY;
+    return out;
+  }
+  const slope = dy / dx;
+  if (slope < FLOW_MIN_SLOPE) dy = dx * FLOW_MIN_SLOPE;
+  else if (slope > FLOW_MAX_SLOPE) dy = dx * FLOW_MAX_SLOPE;
+  const invLen = 1 / (Math.sqrt(dx * dx + dy * dy) || 1);
+  out.dx = dx * invLen;
+  out.dy = dy * invLen;
+  return out;
+}
+
+export function syncPlanetoidRiverFlow(screenW, screenH, camCenterX, camCenterY, zoom) {
+  _lastFlowScreenW = (typeof screenW === 'number' && Number.isFinite(screenW) && screenW > 0) ? screenW : 1280;
+  _lastFlowScreenH = (typeof screenH === 'number' && Number.isFinite(screenH) && screenH > 0) ? screenH : 720;
+  _lastFlowCamCX = (typeof camCenterX === 'number' && Number.isFinite(camCenterX)) ? camCenterX : ARENA_4_WORLD_W * 0.5;
+  _lastFlowCamCY = (typeof camCenterY === 'number' && Number.isFinite(camCenterY)) ? camCenterY : ARENA_4_WORLD_H * 0.5;
+  _lastFlowZoom = (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) ? zoom : 0.122;
+  for (let pIdx = 0; pIdx < 3; pIdx++) {
+    const ps = planetoidStates[pIdx];
+    if (!ps) continue;
+    computeRiverFlowDirection(ps.cx, ps.cy, _lastFlowScreenW, _lastFlowScreenH, _lastFlowCamCX, _lastFlowCamCY, _lastFlowZoom, _flowDirScratch);
+    _planetoidFlowDx[pIdx] = _flowDirScratch.dx;
+    _planetoidFlowDy[pIdx] = _flowDirScratch.dy;
+  }
 }
 
 function projectBeltPoint3D(t, lane, tSpeed, screenW, screenH, camX, camY, safeZoom, out, withTangent) {
@@ -631,10 +688,11 @@ const _wakeSize = new Float32Array(PLANETOID_WAKE_COUNT);
 const _wakeLen = new Float32Array(PLANETOID_WAKE_COUNT);
 const _wakeRot = new Float32Array(PLANETOID_WAKE_COUNT);
 const _wakeSpin = new Float32Array(PLANETOID_WAKE_COUNT);
-const _wakeKind = new Uint8Array(PLANETOID_WAKE_COUNT); // 0=smuga pylu, 1=kamyk, 2=iskra rdzenia
+const _wakeKind = new Uint8Array(PLANETOID_WAKE_COUNT); // 0=smuga pylu, 1=kamyk, 2=drobne ziarno
 const _wakePlanetoidIdx = new Uint8Array(PLANETOID_WAKE_COUNT);
-const _wakeColors = ['#7c91ab', '#8598b0', '#7389a6'];
-const _wakePebbleColors = ['#455162', '#3d4757', '#4a5668'];
+// Stonowana kamienno-chlodna paleta zgodna z rzeka asteroid (zero bieli / cyjanu)
+const _wakeColors = ['#6b7c93', '#5a687d', '#78716c'];
+const _wakePebbleColors = ['#4a5668', '#3f4a5c', '#57534e'];
 let _wakesInitialized = false;
 
 const SPIN_DEBRIS_COUNT = 48;
@@ -658,15 +716,19 @@ function respawnWakeSlot(slot, pIdx, staggerLife) {
     return;
   }
 
-  // Tylna (prawa-gorna) krawedz planetoidy zgodna z (+0.96, -0.28)
+  // Tylna krawedz planetoidy zgodna z rzeczywistym kierunkiem nurtu rzeki ku (vpX, vpY)
+  const flowDx = _planetoidFlowDx[pIdx];
+  const flowDy = _planetoidFlowDy[pIdx];
+  const perpDx = -flowDy;
+  const perpDy = flowDx;
   const plats = ps.platforms;
-  let pickX = ps.cx + BELT_STREAM_DX * ps.radius * 0.78;
-  let pickY = ps.cy + BELT_STREAM_DY * ps.radius * 0.78;
+  let pickX = ps.cx + flowDx * ps.radius * 0.78;
+  let pickY = ps.cy + flowDy * ps.radius * 0.78;
   let found = false;
 
   const startPlat = (slot + ((nextBgRand() * plats.length) | 0)) % plats.length;
   for (let pass = 0; pass < 2 && !found; pass++) {
-    const dotThresh = pass === 0 ? (ps.radius * 0.58) : (ps.radius * 0.14);
+    const dotThresh = pass === 0 ? (ps.radius * 0.56) : (ps.radius * 0.14);
     for (let attempt = 0; attempt < plats.length && !found; attempt++) {
       const plat = plats[(startPlat + attempt) % plats.length];
       if (!plat || !plat.isClosedPolygon || !Array.isArray(plat.polygon)) continue;
@@ -675,9 +737,7 @@ function respawnWakeSlot(slot, pIdx, staggerLife) {
       const startV = (nextBgRand() * n) | 0;
       for (let k = 0; k < n; k++) {
         const v = poly[(startV + k) % n];
-        const rx = v.x - ps.cx;
-        const ry = v.y - ps.cy;
-        const dot = rx * BELT_STREAM_DX + ry * BELT_STREAM_DY;
+        const dot = (v.x - ps.cx) * flowDx + (v.y - ps.cy) * flowDy;
         if (dot > dotThresh) {
           const nextV = poly[(startV + k + 1) % n];
           const frac = nextBgRand();
@@ -690,36 +750,30 @@ function respawnWakeSlot(slot, pIdx, staggerLife) {
     }
   }
 
-  // Zasieg ogona ~260..420 px: speed 220..295 px/s * maxLife 1.15..1.48 s
-  const speed = 220 + nextBgRand() * 75;
-  const maxLife = 1.15 + nextBgRand() * 0.33;
+  // Spokojne tempo zgodne z nurtem rzeki: speed 88..140 px/s * maxLife 1.50..2.20 s
+  const speed = 88 + nextBgRand() * 52;
+  const maxLife = 1.50 + nextBgRand() * 0.70;
   const initAge = staggerLife ? (nextBgRand() * maxLife) : 0;
-
-  // Stozkowe zwezanie ogona ku osi lotu planetoidy
   const rx = pickX - ps.cx;
   const ry = pickY - ps.cy;
-  const latOffset = rx * BELT_PERP_X + ry * BELT_PERP_Y;
-  const conePullSpeed = (-latOffset * 0.52) / maxLife;
-  const tangVx = -ps.angularVelocity * ry * 0.18;
-  const tangVy = ps.angularVelocity * rx * 0.18;
-  const jitterPerp = (nextBgRand() - 0.5) * 20;
+  const latOffset = rx * perpDx + ry * perpDy;
+  const conePullSpeed = (-latOffset * 0.34) / maxLife;
+  const jitterPerp = (nextBgRand() - 0.5) * 10;
 
-  _wakeVx[slot] = BELT_STREAM_DX * speed + BELT_PERP_X * (conePullSpeed + jitterPerp) + tangVx;
-  _wakeVy[slot] = BELT_STREAM_DY * speed + BELT_PERP_Y * (conePullSpeed + jitterPerp) + tangVy;
+  _wakeVx[slot] = flowDx * speed + perpDx * (conePullSpeed + jitterPerp) - ps.angularVelocity * ry * 0.08;
+  _wakeVy[slot] = flowDy * speed + perpDy * (conePullSpeed + jitterPerp) + ps.angularVelocity * rx * 0.08;
   _wakeX[slot] = pickX + _wakeVx[slot] * initAge;
   _wakeY[slot] = pickY + _wakeVy[slot] * initAge;
   _wakeMaxLife[slot] = maxLife;
   _wakeLife[slot] = maxLife - initAge;
 
   const rKind = nextBgRand();
-  const kind = rKind < 0.52 ? 0 : (rKind < 0.84 ? 1 : 2);
+  const kind = rKind < 0.36 ? 0 : (rKind < 0.70 ? 1 : 2);
   _wakeKind[slot] = kind;
-  _wakeSize[slot] = kind === 1
-    ? (2.8 + nextBgRand() * 3.0)
-    : (kind === 2 ? (2.0 + nextBgRand() * 1.4) : (1.35 + nextBgRand() * 1.15));
-  _wakeLen[slot] = 34 + nextBgRand() * 42;
+  _wakeSize[slot] = kind === 1 ? (2.2 + nextBgRand() * 2.4) : (kind === 2 ? (1.6 + nextBgRand() * 1.4) : (0.95 + nextBgRand() * 0.85));
+  _wakeLen[slot] = 10 + nextBgRand() * 14;
   _wakeRot[slot] = nextBgRand() * Math.PI * 2;
-  _wakeSpin[slot] = (nextBgRand() - 0.5) * 3.2;
+  _wakeSpin[slot] = (nextBgRand() - 0.5) * 1.8;
 }
 
 function emitSpinDebrisFromPlanetoid(ps, pIdx) {
@@ -736,18 +790,17 @@ function emitSpinDebrisFromPlanetoid(ps, pIdx) {
   const rx = v.x - ps.cx;
   const ry = v.y - ps.cy;
   const rLen = Math.sqrt(rx * rx + ry * ry) || 1;
-  const outX = rx / rLen;
-  const outY = ry / rLen;
-  const tangVx = -ps.angularVelocity * ry;
-  const tangVy = ps.angularVelocity * rx;
+  const flowDx = _planetoidFlowDx[pIdx];
+  const flowDy = _planetoidFlowDy[pIdx];
+  const outSpd = 12 + nextBgRand() * 24;
 
   _spinDebX[slot] = v.x;
   _spinDebY[slot] = v.y;
-  _spinDebVx[slot] = tangVx * 0.45 + outX * (18 + nextBgRand() * 34) + BELT_STREAM_DX * 110;
-  _spinDebVy[slot] = tangVy * 0.45 + outY * (18 + nextBgRand() * 34) + BELT_STREAM_DY * 110 + 18;
-  _spinDebMaxLife[slot] = 0.60 + nextBgRand() * 0.55;
+  _spinDebVx[slot] = -ps.angularVelocity * ry * 0.30 + (rx / rLen) * outSpd + flowDx * 72;
+  _spinDebVy[slot] = ps.angularVelocity * rx * 0.30 + (ry / rLen) * outSpd + flowDy * 72;
+  _spinDebMaxLife[slot] = 0.70 + nextBgRand() * 0.65;
   _spinDebLife[slot] = _spinDebMaxLife[slot];
-  _spinDebSize[slot] = 2.0 + nextBgRand() * 2.6;
+  _spinDebSize[slot] = 1.7 + nextBgRand() * 2.1;
   _spinDebPIdx[slot] = pIdx;
 }
 
@@ -803,19 +856,28 @@ export function stepBeltBackground(nowTime) {
     _dustRot[i] += _dustSpin[i] * dt;
   }
 
-  // 3. Stozkowe ogony 3 planetoid
+  // 3. Subtelny slad pylu i okruszkow 3 planetoid zgodny z nurtem rzeki 3D
+  const wakeSteer = Math.min(1, dt * 3.0);
   for (let i = 0; i < PLANETOID_WAKE_COUNT; i++) {
     _wakeLife[i] -= dt;
     if (_wakeLife[i] <= 0) {
       respawnWakeSlot(i, (i / WAKES_PER_PLANETOID) | 0, false);
     } else {
-      _wakeX[i] += _wakeVx[i] * dt;
-      _wakeY[i] += _wakeVy[i] * dt;
+      const pIdx = _wakePlanetoidIdx[i];
+      const vx = _wakeVx[i];
+      const vy = _wakeVy[i];
+      const spd = Math.sqrt(vx * vx + vy * vy) || 1;
+      const nvx = vx + (_planetoidFlowDx[pIdx] * spd - vx) * wakeSteer;
+      const nvy = vy + (_planetoidFlowDy[pIdx] * spd - vy) * wakeSteer;
+      _wakeVx[i] = nvx;
+      _wakeVy[i] = nvy;
+      _wakeX[i] += nvx * dt;
+      _wakeY[i] += nvy * dt;
       _wakeRot[i] += _wakeSpin[i] * dt;
     }
   }
 
-  // 4. Okruchy z przyspieszania/hamowania katowego 3 planetoid
+  // 4. Okruchy z przyspieszania/hamowania katowego 3 planetoid (w nurcie rzeki)
   for (let pIdx = 0; pIdx < planetoidStates.length; pIdx++) {
     const ps = planetoidStates[pIdx];
     const accelMag = Math.abs(ps.angularAccelCurrent || 0);
@@ -829,10 +891,12 @@ export function stepBeltBackground(nowTime) {
   }
   for (let i = 0; i < SPIN_DEBRIS_COUNT; i++) {
     if (_spinDebLife[i] <= 0) continue;
+    const pIdx = _spinDebPIdx[i];
     _spinDebLife[i] -= dt;
     _spinDebX[i] += _spinDebVx[i] * dt;
     _spinDebY[i] += _spinDebVy[i] * dt;
-    _spinDebVy[i] += 55 * dt;
+    _spinDebVx[i] += _planetoidFlowDx[pIdx] * 14 * dt;
+    _spinDebVy[i] += _planetoidFlowDy[pIdx] * 14 * dt;
   }
 }
 
@@ -1282,61 +1346,97 @@ export function drawBackgroundSpaceDust(
 export function drawForegroundSpaceDust() {}
 
 export function drawPlanetoidFlightWakes(ctx) {
-  for (let i = 0; i < PLANETOID_WAKE_COUNT; i++) {
-    const life = _wakeLife[i];
-    if (life <= 0) continue;
-    const maxL = _wakeMaxLife[i] || 1;
-    const frac = life / maxL;
-    const env = frac > 0.86 ? ((1 - frac) / 0.14) : frac;
-    const kind = _wakeKind[i];
-    const alpha = env * (kind === 1 ? 0.56 : (kind === 2 ? 0.42 : 0.34));
-    if (alpha <= 0.015) continue;
-
-    const x = _wakeX[i];
-    const y = _wakeY[i];
-    const pIdx = _wakePlanetoidIdx[i];
-    if (kind === 1) {
-      // Drobny kanciasty kamyk obracajacy sie w stozkowym ogonie
-      const r = _wakeSize[i] * (0.55 + frac * 0.45);
-      const c = Math.cos(_wakeRot[i]) * r;
-      const sn = Math.sin(_wakeRot[i]) * r;
-      ctx.globalAlpha = alpha;
+  // Zbatchowane rysowanie (max 18 draw calls zamiast 132), paleta rzeki, max alpha <= 0.24
+  for (let tier = 0; tier < 2; tier++) {
+    const isHigh = tier === 1;
+    // A. Krotkie, miekkie pasma pylu w osi nurtu rzeki ku (vpX, vpY)
+    ctx.globalAlpha = isHigh ? 0.15 : 0.07;
+    ctx.lineWidth = isHigh ? 1.45 : 1.0;
+    for (let pIdx = 0; pIdx < 3; pIdx++) {
+      const fdx = _planetoidFlowDx[pIdx];
+      const fdy = _planetoidFlowDy[pIdx];
+      ctx.strokeStyle = _wakeColors[pIdx];
+      ctx.beginPath();
+      let any = false;
+      const base = pIdx * WAKES_PER_PLANETOID;
+      for (let k = 0; k < WAKES_PER_PLANETOID; k++) {
+        const i = base + k;
+        const life = _wakeLife[i];
+        if (life <= 0 || _wakeKind[i] !== 0) continue;
+        const frac = life / (_wakeMaxLife[i] || 1);
+        const env = (frac > 0.78 ? ((1 - frac) / 0.22) : 1) * (frac < 0.78 ? (frac / 0.78) * (frac / 0.78) : 1);
+        if ((env >= 0.42) !== isHigh || env <= 0.04) continue;
+        const len = _wakeLen[i] * (0.42 + frac * 0.58);
+        const x = _wakeX[i];
+        const y = _wakeY[i];
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - fdx * len, y - fdy * len);
+        any = true;
+      }
+      if (any) ctx.stroke();
+    }
+    // B. Drobne kamyki i ziarna pylu (wypelnione wielokaty / kwadraty)
+    ctx.globalAlpha = isHigh ? 0.24 : 0.11;
+    for (let pIdx = 0; pIdx < 3; pIdx++) {
       ctx.fillStyle = _wakePebbleColors[pIdx];
       ctx.beginPath();
-      ctx.moveTo(x + c, y + sn);
-      ctx.lineTo(x - sn * 0.85, y + c * 0.85);
-      ctx.lineTo(x - c * 0.92, y - sn * 0.72);
-      ctx.lineTo(x + sn * 0.70, y - c * 0.90);
-      ctx.closePath();
-      ctx.fill();
-    } else if (kind === 2) {
-      const sz = _wakeSize[i] * (0.6 + frac * 0.4);
-      ctx.globalAlpha = alpha;
+      let any = false;
+      const base = pIdx * WAKES_PER_PLANETOID;
+      for (let k = 0; k < WAKES_PER_PLANETOID; k++) {
+        const i = base + k;
+        const life = _wakeLife[i];
+        if (life <= 0 || _wakeKind[i] !== 1) continue;
+        const frac = life / (_wakeMaxLife[i] || 1);
+        const env = (frac > 0.78 ? ((1 - frac) / 0.22) : 1) * (frac < 0.78 ? (frac / 0.78) * (frac / 0.78) : 1);
+        if ((env >= 0.42) !== isHigh || env <= 0.04) continue;
+        const r = _wakeSize[i] * (0.55 + frac * 0.45);
+        const c = Math.cos(_wakeRot[i]) * r;
+        const sn = Math.sin(_wakeRot[i]) * r;
+        const x = _wakeX[i];
+        const y = _wakeY[i];
+        ctx.moveTo(x + c, y + sn);
+        ctx.lineTo(x - sn * 0.85, y + c * 0.85);
+        ctx.lineTo(x - c * 0.92, y - sn * 0.72);
+        ctx.lineTo(x + sn * 0.70, y - c * 0.90);
+        ctx.closePath();
+        any = true;
+      }
+      if (any) ctx.fill();
+    }
+    ctx.globalAlpha = isHigh ? 0.20 : 0.09;
+    for (let pIdx = 0; pIdx < 3; pIdx++) {
       ctx.fillStyle = _wakeColors[pIdx];
-      ctx.fillRect(x - sz * 0.5, y - sz * 0.5, sz, sz);
-    } else {
-      const len = _wakeLen[i] * (0.48 + frac * 0.52);
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = _wakeColors[pIdx];
-      ctx.lineWidth = _wakeSize[i] * (0.65 + frac * 0.35);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - BELT_STREAM_DX * len, y - BELT_STREAM_DY * len);
-      ctx.stroke();
+      const base = pIdx * WAKES_PER_PLANETOID;
+      for (let k = 0; k < WAKES_PER_PLANETOID; k++) {
+        const i = base + k;
+        const life = _wakeLife[i];
+        if (life <= 0 || _wakeKind[i] !== 2) continue;
+        const frac = life / (_wakeMaxLife[i] || 1);
+        const env = (frac > 0.78 ? ((1 - frac) / 0.22) : 1) * (frac < 0.78 ? (frac / 0.78) * (frac / 0.78) : 1);
+        if ((env >= 0.42) !== isHigh || env <= 0.04) continue;
+        const sz = _wakeSize[i] * (0.6 + frac * 0.4);
+        ctx.fillRect(_wakeX[i] - sz * 0.5, _wakeY[i] - sz * 0.5, sz, sz);
+      }
     }
   }
   ctx.globalAlpha = 1;
 }
 
 export function drawSpinDebris(ctx) {
-  for (let i = 0; i < SPIN_DEBRIS_COUNT; i++) {
-    const life = _spinDebLife[i];
-    if (life <= 0) continue;
-    const frac = life / (_spinDebMaxLife[i] || 1);
-    const sz = _spinDebSize[i];
-    ctx.globalAlpha = frac * 0.65;
-    ctx.fillStyle = _wakeColors[_spinDebPIdx[i]];
-    ctx.fillRect(_spinDebX[i] - sz * 0.5, _spinDebY[i] - sz * 0.5, sz, sz);
+  for (let tier = 0; tier < 2; tier++) {
+    const isHigh = tier === 1;
+    ctx.globalAlpha = isHigh ? 0.24 : 0.10;
+    for (let pIdx = 0; pIdx < 3; pIdx++) {
+      ctx.fillStyle = _wakeColors[pIdx];
+      for (let i = 0; i < SPIN_DEBRIS_COUNT; i++) {
+        const life = _spinDebLife[i];
+        if (life <= 0 || _spinDebPIdx[i] !== pIdx) continue;
+        const frac = life / (_spinDebMaxLife[i] || 1);
+        if ((frac >= 0.45) !== isHigh) continue;
+        const sz = _spinDebSize[i];
+        ctx.fillRect(_spinDebX[i] - sz * 0.5, _spinDebY[i] - sz * 0.5, sz, sz);
+      }
+    }
   }
   ctx.globalAlpha = 1;
 }

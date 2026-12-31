@@ -45,6 +45,7 @@ import {
   plasmaBoreFxStats
 } from './plasmaBoreFx.js';
 import {
+  syncPlanetoidRiverFlow,
   stepBeltBackground,
   initBeltTailBackdrop,
   drawScreenSpaceCosmos,
@@ -182,6 +183,7 @@ export function drawArena4Background(ctx, camera) {
   _lastZoom = zoom;
 
   const nowTime = getCurrentAnimTime();
+  syncPlanetoidRiverFlow(screenW, screenH, camCenterX, camCenterY, zoom);
   stepBeltBackground(nowTime);
 
   const clipStart = plasmaFxStats.clipCalls + plasmaBoreFxStats.clipCalls + mortarFxStats.clipCalls;

@@ -64,8 +64,18 @@ const {
 const {
   drawBackgroundSpaceDust,
   drawForegroundSpaceDust,
-  computeTailBackdropRect
+  computeTailBackdropRect,
+  computeRiverFlowDirection,
+  syncPlanetoidRiverFlow,
+  drawPlanetoidFlightWakes,
+  drawSpinDebris,
+  stepBeltBackground
 } = await import('../js/arenas/arena4/beltBackground.js');
+const {
+  driftingAsteroids,
+  resetDriftingAsteroids,
+  drawDriftingAsteroids
+} = await import('../js/arenas/arena4/driftingAsteroids.js');
 const { orbitalMortarImpact } = await import('../js/arenas/arena4/planetoidStrike.js');
 const { spawnPlasmaScorch, resetPlasmaFx, drawPlasmaScorchesForPlanetoid } = await import('../js/arenas/arena4/plasmaFx.js');
 const {
@@ -1163,6 +1173,147 @@ test('11. River dust & mist stay locked to rock belt envelope across P-01 top, P
       const driftY = Math.abs(tailY - rock.spineY);
       assert.ok(driftX <= 35 && driftY <= 35,
         `${c.name} t=${rock.t.toFixed(2)}: tail mist drifted (${driftX.toFixed(1)}, ${driftY.toFixed(1)}) px from rock spine`);
+    }
+  }
+});
+
+test('12. Planetoid wakes, spin debris & drifting asteroid tails align to 3D river flow with muted palette and batched 60 FPS draws', () => {
+  resetArena4(42);
+  resetDriftingAsteroids(42);
+  for (let f = 0; f < 60; f++) {
+    stepBeltBackground(f / 60);
+  }
+  const angDiffDeg = (a, b) => {
+    let d = a - b;
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    return Math.abs(d);
+  };
+  const allowedMuted = new Set(['#6b7c93', '#5a687d', '#78716c', '#4a5668', '#3f4a5c', '#57534e']);
+  const cameras = [
+    { name: '1115x515_P01_TOP',    w: 1115, h: 515, cx: 1400, cy: 280,  zoom: 0.44 },
+    { name: '1115x515_P01_TURRET', w: 1115, h: 515, cx: 1400, cy: 960,  zoom: 0.44 },
+    { name: '1115x515_PANORAMA',   w: 1115, h: 515, cx: 3206, cy: 1930, zoom: 0.122 },
+    { name: '1280x720_P01_TOP',    w: 1280, h: 720, cx: 1400, cy: 280,  zoom: 0.44 },
+    { name: '1280x720_PANORAMA',   w: 1280, h: 720, cx: 3800, cy: 2200, zoom: 0.122 }
+  ];
+  const dust = {};
+  const flow = {};
+
+  for (const c of cameras) {
+    syncPlanetoidRiverFlow(c.w, c.h, c.cx, c.cy, c.zoom);
+    let lastM = null;
+    let maxWakeAlpha = 0;
+    let wakeDrawCalls = 0;
+    let wakeStrokeColors = [];
+    let wakeFillColors = [];
+    let nanCount = 0;
+    let maxShadowBlur = 0;
+    let gradCalls = 0;
+    const segs = [];
+    const wakeCtx = {
+      globalAlpha: 1, strokeStyle: '#000', fillStyle: '#000', lineWidth: 1,
+      get shadowBlur() { return 0; }, set shadowBlur(v) { if (v > maxShadowBlur) maxShadowBlur = v; },
+      beginPath() { lastM = null; },
+      moveTo(x, y) { if (!Number.isFinite(x) || !Number.isFinite(y)) nanCount++; lastM = { x, y }; },
+      lineTo(x, y) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) nanCount++;
+        if (lastM) {
+          segs.push({ x0: lastM.x, y0: lastM.y, x1: x, y1: y, ang: Math.atan2(lastM.y - y, lastM.x - x) * 180 / Math.PI, a: this.globalAlpha });
+          lastM = { x, y };
+        }
+      },
+      closePath() {},
+      stroke() { wakeDrawCalls++; wakeStrokeColors.push(String(this.strokeStyle).toLowerCase()); if (this.globalAlpha > maxWakeAlpha) maxWakeAlpha = this.globalAlpha; },
+      fill() { wakeDrawCalls++; wakeFillColors.push(String(this.fillStyle).toLowerCase()); if (this.globalAlpha > maxWakeAlpha) maxWakeAlpha = this.globalAlpha; },
+      fillRect(x, y, w, h) {
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) nanCount++;
+        wakeDrawCalls++; wakeFillColors.push(String(this.fillStyle).toLowerCase());
+        if (this.globalAlpha > maxWakeAlpha) maxWakeAlpha = this.globalAlpha;
+      },
+      createLinearGradient() { gradCalls++; return { addColorStop() {} }; },
+      createRadialGradient() { gradCalls++; return { addColorStop() {} }; }
+    };
+    drawPlanetoidFlightWakes(wakeCtx);
+    assert.equal(nanCount, 0, `${c.name}: 0 NaN in wakes`);
+    assert.equal(maxShadowBlur, 0, `${c.name}: 0 shadowBlur in wakes`);
+    assert.equal(gradCalls, 0, `${c.name}: 0 gradients in wakes`);
+    assert.ok(maxWakeAlpha > 0 && maxWakeAlpha <= 0.26, `${c.name}: wake maxAlpha=${maxWakeAlpha} must stay in (0..0.26]`);
+    assert.ok(wakeDrawCalls > 0 && wakeDrawCalls <= 60, `${c.name}: wakes must be batched (calls=${wakeDrawCalls})`);
+    for (const col of [...wakeStrokeColors, ...wakeFillColors]) {
+      assert.ok(allowedMuted.has(col), `${c.name}: wake color ${col} must belong to muted river stone palette (no white/cyan)`);
+    }
+
+    const wispSegs = segs.filter((s) => s.a <= 0.16 && s.ang > -90 && s.ang < 30);
+    const camLeft = c.cx - c.w / (2 * c.zoom);
+    const camTop = c.cy - c.h / (2 * c.zoom);
+    for (let pIdx = 0; pIdx < planetoidStates.length; pIdx++) {
+      const ps = planetoidStates[pIdx];
+      const sx = (ps.cx - camLeft) * c.zoom;
+      const sy = (ps.cy - camTop) * c.zoom;
+      if (sx < -400 || sx > c.w + 400 || sy < -400 || sy > c.h + 400) continue;
+      const pSegs = wispSegs.filter((s) => Math.sqrt((s.x0 - ps.cx) ** 2 + (s.y0 - ps.cy) ** 2) < ps.radius + 500);
+      assert.ok(pSegs.length > 0, `${c.name} ${ps.def.code}: expected dust wisp segments`);
+      const wakeAng = pSegs[0].ang;
+      let bestD = Infinity;
+      let riverAng = wakeAng;
+      for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+        computeSpaceDustScreenPos(i, c.w, c.h, dust, c.cx, c.cy, c.zoom);
+        const dd = (dust.x - sx) ** 2 + (dust.y - sy) ** 2;
+        if (dd < bestD) { bestD = dd; riverAng = Math.atan2(dust.dirY, dust.dirX) * 180 / Math.PI; }
+      }
+      const err = angDiffDeg(wakeAng, riverAng);
+      assert.ok(err <= 12, `${c.name} ${ps.def.code}: wake ${wakeAng.toFixed(1)} deg drifted ${err.toFixed(1)} deg from river ${riverAng.toFixed(1)} deg`);
+      if (c.name.includes('P01_TOP') && ps.def.code === 'P-01') {
+        assert.ok(wakeAng <= -30, `${c.name} P-01: wake must angle steeply into upper-right VP, not flat ~-16 deg (got ${wakeAng.toFixed(1)} deg)`);
+      }
+    }
+
+    // Spin debris & drifting asteroid tail alignment audit
+    let spinMaxAlpha = 0;
+    const spinCtx = {
+      globalAlpha: 1, fillStyle: '#000',
+      fillRect() {
+        assert.ok(allowedMuted.has(String(this.fillStyle).toLowerCase()), `spinDebris color ${this.fillStyle} must use muted river palette`);
+        if (this.globalAlpha > spinMaxAlpha) spinMaxAlpha = this.globalAlpha;
+      }
+    };
+    drawSpinDebris(spinCtx);
+    assert.ok(spinMaxAlpha <= 0.26, `${c.name}: spinDebris maxAlpha=${spinMaxAlpha} must be <= 0.26`);
+
+    let tailLast = null;
+    const tailSegs = [];
+    let tailStrokes = 0;
+    const driftCtx = {
+      globalAlpha: 1, strokeStyle: '#000', fillStyle: '#000', lineWidth: 1,
+      beginPath() { tailLast = null; },
+      moveTo(x, y) { tailLast = { x, y }; },
+      lineTo(x, y) {
+        if (tailLast) tailSegs.push({ x0: tailLast.x, y0: tailLast.y, ang: Math.atan2(y - tailLast.y, x - tailLast.x) * 180 / Math.PI, a: this.globalAlpha });
+        tailLast = { x, y };
+      },
+      closePath() {},
+      stroke() {
+        if (this.globalAlpha <= 0.16 && String(this.strokeStyle).toLowerCase() === '#5a687d') {
+          tailStrokes++;
+        }
+      },
+      fill() {}, fillRect() {}
+    };
+    drawDriftingAsteroids(driftCtx, 1.0);
+    assert.ok(tailStrokes > 0 && tailStrokes <= 2, `${c.name}: drifting asteroid tails must be batched in <= 2 strokes (got ${tailStrokes})`);
+    for (const seg of tailSegs) {
+      if (seg.a > 0.16) continue;
+      let nearest = driftingAsteroids[0];
+      let best = Infinity;
+      for (const r of driftingAsteroids) {
+        if (!r.active) continue;
+        const dd = (r.x - seg.x0) ** 2 + (r.y - seg.y0) ** 2;
+        if (dd < best) { best = dd; nearest = r; }
+      }
+      computeRiverFlowDirection(nearest.x, nearest.y, c.w, c.h, c.cx, c.cy, c.zoom, flow);
+      const expected = Math.atan2(flow.dy, flow.dx) * 180 / Math.PI;
+      assert.ok(angDiffDeg(seg.ang, expected) <= 1.0, `${c.name}: drifting tail ${seg.ang.toFixed(1)} deg != river flow ${expected.toFixed(1)} deg`);
     }
   }
 });

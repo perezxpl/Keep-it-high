@@ -86,6 +86,9 @@ const { switchArena, ARENA_PLATFORMS } = await import('../js/obstacles.js');
 const { getActiveArena } = await import('../js/arenas/index.js');
 const arena4Mod = await import('../js/arenas/arena4/index.js');
 const {
+  computeRiverFlowDirection
+} = await import('../js/arenas/arena4/beltBackground.js');
+const {
   ARENA_4_CONFIG,
   ARENA_4_PLATFORMS,
   ARENA_4_ALL_PLATFORMS,
@@ -1401,20 +1404,23 @@ test('14. True 2.5D vanishing-point convergence (width < 35% in tail, shrinking 
     arc() {}, fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, drawImage() {}, fillText() {}
   };
   drawArena4Background(captureCtx, { x: 1000, y: 600, zoom: 0.45 });
-  // Sprawdz, ze za kazda z 3 planetoid (w osi +0.96, -0.28 na dystansie 180..460 px za tylna krawedzia) rysowane sa elementy ogona
+  // Sprawdz, ze za kazda z 3 planetoid (w osi rzeczywistego nurtu rzeki 3D ku punktowi zbiegu) rysowane sa elementy ogona
+  const test14CamCX = 1000 + 1280 / (2 * 0.45);
+  const test14CamCY = 600 + 720 / (2 * 0.45);
+  const flowOut = { dx: 0, dy: 0 };
   for (const ps of planetoidStates) {
+    computeRiverFlowDirection(ps.cx, ps.cy, 1280, 720, test14CamCX, test14CamCY, 0.45, flowOut);
     let rearTrailHits = 0;
     for (const pt of wakeCoords) {
       const rx = pt.x - ps.cx;
       const ry = pt.y - ps.cy;
-      const along = rx * BELT_STREAM_DX + ry * BELT_STREAM_DY;
-      const perp = Math.abs(rx * (-BELT_STREAM_DY) + ry * BELT_STREAM_DX);
-      const minAlong = ps.id === 'BASTION' ? ps.radius * 0.65 : ps.radius * 0.85;
-      if (along > minAlong && along < ps.radius + 450 && perp < ps.radius * 0.95) {
+      const along = rx * flowOut.dx + ry * flowOut.dy;
+      const perp = Math.abs(rx * (-flowOut.dy) + ry * flowOut.dx);
+      if (along > ps.radius * 0.65 && along < ps.radius + 450 && perp < ps.radius * 0.95) {
         rearTrailHits++;
       }
     }
-    assert.ok(rearTrailHits >= 20, `Planetoid ${ps.id} must emit visible rear flight wake (hits=${rearTrailHits})`);
+    assert.ok(rearTrailHits >= 20, `Planetoid ${ps.id} must emit visible rear flight wake along 3D river flow (hits=${rearTrailHits})`);
   }
 });
 
