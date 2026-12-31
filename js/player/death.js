@@ -17,7 +17,12 @@ import { deathmatchState } from '../deathmatch/state.js';
 import { ctfState } from '../ctf/state.js';
 import { clearPlayerThrownTomahawks } from '../projectiles.js';
 import { spawnDroppedWeapon } from '../pickup/index.js';
-import { restorePlayerArmoryLoadout, applyPendingMatchLoadoutOnRespawn } from '../loadout/index.js';
+import {
+  restorePlayerArmoryLoadout,
+  applyPendingMatchLoadoutOnRespawn,
+  isThrowableWeapon,
+  isEntityUsingThrowable
+} from '../loadout/index.js';
 import { setPlayerClass } from './state.js';
 import { resetCharacterPoseToStanding } from './spawnGrounder.js';
 import { onCharacterRespawnCorpse } from '../zombie/index.js';
@@ -981,6 +986,25 @@ export function getFarthestSpawnPoint(activeArena, respawningChar, combatantsLis
  * Pętla aktualizacji stanu śmierci i respawnu (wywoływana w pętli gracza)
  */
 export function handlePlayerDeath(player, groundY, combatants = null) {
+  // Jednorazowe zapamietanie, czy postac zginela z bronia miotana (lub podczas celowania/rzutu)
+  if (!player._deathThrowableCaptured) {
+    player._deathThrowableCaptured = true;
+    player._diedWithThrowable = isEntityUsingThrowable(player);
+  }
+  // Natychmiastowe anulowanie aktywnego gotowania/celowania rzutem w momencie smierci
+  player.isAiming = false;
+  player.isShooting = false;
+  player.throwMode = false;
+  if (player.throwAnim && typeof player.throwAnim === 'object' && player.throwAnim.active) {
+    player.throwAnim.active = false;
+    player.throwAnim.aiming = false;
+    player.throwAnim.phase = 'IDLE';
+    player.throwAnim.timer = 0;
+    player.throwAnim.cookTimer = 0;
+    player.throwAnim.spawned = false;
+    player.throwAnim.throwType = null;
+  }
+
   // Gwarantowane jednorazowe upuszczenie broni przy zgonie postaci
   if (!player._droppedWeaponThisDeath && player.currentWeapon) {
     player._droppedWeaponThisDeath = true;
@@ -1131,13 +1155,28 @@ export function handlePlayerDeath(player, groundY, combatants = null) {
     player.emptyAmmoAlert = 0;
 
     // Przywrócenie początkowego uzbrojenia (lub nałożenie oczekującego zestawu z menu pauzy) przy odrodzeniu
-    if (player.isBot) {
-      if (player.combatRole === 'RECON' || player.classType === 'AERO') player.currentWeapon = WEAPONS.SNIPER;
-      else if (player.combatRole === 'BREACHER' || player.classType === 'STRIKER') player.currentWeapon = WEAPONS.SHOTGUN;
-      else player.currentWeapon = WEAPONS.AK47;
-    } else {
-      applyPendingMatchLoadoutOnRespawn(player, { setPlayerClass });
+    const isSpecialWeaponMode = Boolean(player._preserveWeaponOnRespawn || deathmatchState?.mode === 'GUN_GAME');
+    const diedWithThrowable = Boolean(player._diedWithThrowable || isEntityUsingThrowable(player));
+    if (!isSpecialWeaponMode) {
+      if (player.isBot) {
+        if (player.combatRole === 'RECON' || player.classType === 'AERO') player.currentWeapon = WEAPONS.SNIPER;
+        else if (player.combatRole === 'BREACHER' || player.classType === 'STRIKER') player.currentWeapon = WEAPONS.SHOTGUN;
+        else player.currentWeapon = WEAPONS.AK47;
+        player._previousFirearm = player.currentWeapon;
+      } else {
+        applyPendingMatchLoadoutOnRespawn(player, { setPlayerClass });
+        if (diedWithThrowable && isThrowableWeapon(player.currentWeapon)) {
+          const slot0Id = player.loadout?.pocket1?.slots?.[0] || player.armoryLoadout?.pocket1?.slots?.[0] || 'AK47';
+          const fallbackPrimary = (!isThrowableWeapon(slot0Id) && WEAPONS[slot0Id]) ? WEAPONS[slot0Id] : WEAPONS.AK47;
+          player.currentWeapon = fallbackPrimary;
+          player._previousFirearm = fallbackPrimary;
+          if (player.loadout?.pocket1) player.loadout.pocket1.activeSlotIndex = 0;
+          player.isHolstered = false;
+        }
+      }
     }
+    player._diedWithThrowable = false;
+    player._deathThrowableCaptured = false;
 
     player.hasHead = true;
     player.decapitated = false;

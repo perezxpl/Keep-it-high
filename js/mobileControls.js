@@ -13,7 +13,7 @@ import { requestStandUpWithClearance } from './player/postureClearance.js';
 import { startMeleeAttack, WEAPONS, cancelReload } from './weapons.js';
 import { activeArenaId as obstacleArenaId } from './obstacles.js';
 import { getActiveArena } from './arenas/index.js';
-import { isOrbitalControlActive } from './killstreaks/arenaSpecialBridge.js';
+import { isOrbitalControlActive, setLocalThrowableModeResetter } from './killstreaks/arenaSpecialBridge.js';
 
 export const leftStick = {
   active: false,
@@ -623,7 +623,7 @@ export function restorePreviousFirearm(player) {
  * @returns {boolean}
  */
 export function handleMeleeButtonPress(player) {
-  if (!player || player.isDead) return false;
+  if (!player || player.isDead || player.orbitalControlActive) return false;
 
   const isHoldingMelee = !player.isHolstered && (player.currentWeapon?.isMelee || player.currentWeapon?.id === 'AXE' || player.currentWeapon?.id === 'MACHETE' || player.currentWeapon?.id === 'KNIFE');
 
@@ -675,6 +675,13 @@ export function handleMeleeButtonPress(player) {
   startMeleeAttack(player, player.currentWeapon);
   return true;
 }
+
+setLocalThrowableModeResetter(() => {
+  if (rightStick) {
+    rightStick.armedMode = 'FIREARM';
+    rightStick.isShooting = false;
+  }
+});
 
 if (typeof window !== 'undefined') {
   window.leftStick = leftStick;

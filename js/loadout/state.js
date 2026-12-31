@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { WEAPONS, cancelReload } from '../weapons/transform.js';
+import { resetLocalThrowableArmedMode } from '../killstreaks/arenaSpecialBridge.js';
 
 export const STORAGE_KEY_LOADOUT = 'keep_it_high_loadout';
 
@@ -109,6 +110,45 @@ export const VALID_SLOT0_WEAPONS = ['AK47', 'SHOTGUN', 'SNIPER', 'FLAMETHROWER',
 export const VALID_SLOT1_WEAPONS = ['GLOCK', 'REVOLVER', 'SAWED_OFF', 'RPG7'];
 export const VALID_SLOT2_WEAPONS = ['KNIFE', 'MACHETE', 'AXE'];
 export const VALID_THROWABLES = ['GRENADE', 'MOLOTOV'];
+export const THROWABLE_WEAPON_IDS = Object.freeze([
+  'GRENADE',
+  'MOLOTOV',
+  'C4',
+  'DYNAMITE',
+  'SHURIKEN',
+  'THROWING_KNIFE',
+  'AXE'
+]);
+
+/**
+ * Sprawdza, czy przekazana bron lub jej identyfikator nalezy do broni miotanych.
+ */
+export function isThrowableWeapon(weaponOrId) {
+  if (!weaponOrId) return false;
+  if (typeof weaponOrId === 'string') {
+    return THROWABLE_WEAPON_IDS.includes(weaponOrId.toUpperCase());
+  }
+  const id = String(weaponOrId.id || '').toUpperCase();
+  if (THROWABLE_WEAPON_IDS.includes(id)) return true;
+  return Boolean(
+    weaponOrId.isThrowable ||
+    weaponOrId.canThrow ||
+    weaponOrId.category === 'THROWABLE' ||
+    weaponOrId.type === 'TACTICAL'
+  );
+}
+
+/**
+ * Sprawdza, czy postac aktualnie trzyma, celuje lub rzuca dowolna bronia miotana.
+ */
+export function isEntityUsingThrowable(p, rightStickObj = null) {
+  if (!p) return false;
+  if (isThrowableWeapon(p.currentWeapon)) return true;
+  if (p.throwAnim && p.throwAnim.active) return true;
+  if (p.throwMode || p.holdingFlareType || p.axeThrown) return true;
+  const rs = rightStickObj || ((typeof window !== 'undefined' && window.player === p) ? window.rightStick : null);
+  return Boolean(rs && rs.armedMode === 'GRENADE');
+}
 
 // Ujednolicony profil bazowy: kazdy stary classId (RAPTOR/ENFORCER/AERO...) migruje do 'STRIKER'.
 export function normalizeLoadoutClassId() {
@@ -203,7 +243,7 @@ export function clearPendingMatchLoadout(p) {
  */
 export function restorePlayerArmoryLoadout(p) {
   if (!p) return;
-  const armory = p.armoryLoadout || getStoredLoadout();
+  const armory = p.armoryLoadout || (Array.isArray(p.loadout?.pocket1?.slots) && p.loadout.pocket1.slots.length > 0 ? p.loadout : getStoredLoadout());
   if (!armory) return;
 
   if (!p.loadout) {
@@ -235,11 +275,28 @@ export function restorePlayerArmoryLoadout(p) {
   p.isReloading = false;
   p.reloadTimer = 0;
   p.shootTimer = 0;
+  p.isAiming = false;
+  p.isShooting = false;
+  p.throwMode = false;
+  p.axeThrown = false;
+  p.holdingFlareType = null;
+  p._flareFromDev = false;
+  p._flareThrowBlockFrames = 0;
 
-  // 5. Anulowanie trwajacej animacji rzutu
-  if (p.throwAnim) {
+  // 5. Pelne anulowanie trwajacej animacji / celowania / gotowania rzutu
+  if (p.throwAnim && typeof p.throwAnim === 'object') {
     p.throwAnim.active = false;
     p.throwAnim.aiming = false;
+    p.throwAnim.phase = 'IDLE';
+    p.throwAnim.timer = 0;
+    p.throwAnim.cookTimer = 0;
+    p.throwAnim.spawned = false;
+    p.throwAnim.throwType = null;
+  }
+
+  // 6. Przywrocenie prawego drazka mobilnego na tryb broni palnej (HUD + sterowanie)
+  if (!p.isBot && !p.isRemote) {
+    resetLocalThrowableArmedMode(p);
   }
 }
 

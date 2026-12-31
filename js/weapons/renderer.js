@@ -20,7 +20,7 @@ const _sniperLaserHit = { blocked: false, x: 0, y: 0, dist: 0, nx: 0, ny: 0, dan
 
 /** Rysuje przerywany czerwony promien lasera z lufy do punktu celowania (zatrzymany na kolizjach) */
 export function drawSniperLaserSight(ctx, playerObj) {
-  if (!ctx || !playerObj || playerObj.isDead) return;
+  if (!ctx || !playerObj || playerObj.isDead || playerObj.orbitalControlActive) return;
   const wep = playerObj.currentWeapon;
   if (!wep || wep.id !== 'SNIPER') return;
   if (playerObj.throwAnim && playerObj.throwAnim.active) return;

@@ -47,7 +47,15 @@ import {
   cancelHeldTacticalFlare,
   isFlareThrowType
 } from '../killstreaks/index.js';
-import { tryCancelOrbitalControlOnEscape } from './orbitalControlAdapter.js';
+import { isOrbitalControlActive } from '../killstreaks/arenaSpecialBridge.js';
+import {
+  tryCancelOrbitalControlOnEscape,
+  resetTurretExitInputLatch,
+  isTurretExitLatchBlockingInput,
+  consumeLmbReleaseIfLatched,
+  consumeRmbReleaseIfLatched,
+  consumeGrenadeKeyReleaseIfLatched
+} from './orbitalControlAdapter.js';
 import { deathmatchState } from '../deathmatch/index.js';
 import { ctfState } from '../ctf/state.js';
 import { equipPocket1Slot, cyclePocket1, quickSwitchPocket1 } from '../loadout/index.js';
@@ -76,6 +84,7 @@ export const keys = {
   KeyX: false,
   bootsCharge: false,
   KeyE: false,
+  KeyG: false,
   interact: false
 };
 
@@ -131,6 +140,7 @@ export function resetInputState() {
   mouseState.lmbDown = false;
   mouseState.rmbDown = false;
   mouseState.semiFired = false;
+  resetTurretExitInputLatch();
   if (typeof player !== 'undefined' && player) {
     player.meleeNeedRelease = false;
   }
@@ -422,7 +432,7 @@ export function initKeyboardMouseHandlers({
     }
     if (e.code === 'Space' && !e.repeat && !keys.space) {
       keys.space = true;
-      if (!player.isRolling) {
+      if (!player.isRolling && !isOrbitalControlActive(player)) {
         // Spacja podnosi postać do optymalnej pozycji pod stropem i rozpoczyna wykop
         const kickPosture = requestStandUpWithClearance(player, null, null, GROUND_Y);
         if (kickPosture === 'STAND') {
@@ -444,7 +454,7 @@ export function initKeyboardMouseHandlers({
       keys.bootsCharge = true;
     }
     if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R') {
-      if (!e.repeat && !player.isDead && !player.isRolling) {
+      if (!e.repeat && !player.isDead && !player.isRolling && !isOrbitalControlActive(player)) {
         if (player.isHolstered) player.isHolstered = false;
         reloadWeapon(player, player.currentWeapon);
       }
@@ -458,12 +468,13 @@ export function initKeyboardMouseHandlers({
     }
 
     if (e.code === 'KeyQ') {
-      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
+      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead && !isOrbitalControlActive(player)) {
         quickSwitchPocket1(player);
       }
     }
     if (e.code === 'KeyG') {
-      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
+      keys.KeyG = true;
+      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead && !isOrbitalControlActive(player) && !isTurretExitLatchBlockingInput()) {
         if (!e.repeat) {
           if (isPlayerHoldingFlare(player)) {
             prepareTacticalFlareThrow(player);
@@ -474,7 +485,7 @@ export function initKeyboardMouseHandlers({
       }
     }
     if (e.code === 'KeyB') {
-      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
+      if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead && !isOrbitalControlActive(player)) {
         if (!e.repeat && (player.carriedSentryCount || 0) > 0) {
           deployCarriedSentry(player);
         }
@@ -482,11 +493,11 @@ export function initKeyboardMouseHandlers({
     }
 
     if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
-      equipPocket1Slot(player, 0);
+      if (!isOrbitalControlActive(player)) equipPocket1Slot(player, 0);
     } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
-      equipPocket1Slot(player, 1);
+      if (!isOrbitalControlActive(player)) equipPocket1Slot(player, 1);
     } else if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
-      if (!activateOrbitalTurret() && !equipVtolGunshipFlare()) {
+      if (!activateOrbitalTurret() && !equipVtolGunshipFlare() && !isOrbitalControlActive(player)) {
         equipPocket1Slot(player, 2);
       }
     } else if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4' || e.code === 'KeyK') {
@@ -546,7 +557,7 @@ export function initKeyboardMouseHandlers({
 
   window.addEventListener('wheel', (e) => {
     if (GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) {
-      if (Math.abs(e.deltaY) > 5) {
+      if (!isOrbitalControlActive(player) && Math.abs(e.deltaY) > 5) {
         cyclePocket1(player, e.deltaY > 0 ? 1 : -1);
       }
     }
@@ -625,6 +636,10 @@ export function initKeyboardMouseHandlers({
       keys.bootsCharge = false;
     }
     if (e.code === 'KeyG') {
+      keys.KeyG = false;
+      if (consumeGrenadeKeyReleaseIfLatched(keys) || isOrbitalControlActive(player)) {
+        return;
+      }
       if ((GAME_STATE.current === 'PLAYING' || GAME_STATE.current === GAME_STATES.PLAYING) && !player.isDead) {
         if (player.throwAnim && player.throwAnim.active && isFlareThrowType(player.throwAnim.throwType)) {
           releaseTacticalFlareThrow(player);
@@ -799,34 +814,36 @@ export function initKeyboardMouseHandlers({
     }
 
     // 0. Obsługa kliknięcia myszą w kafelki broni (dolny lewy róg)
-    for (const btn of weaponButtons) {
-      if (e.clientX >= btn.x && e.clientX <= btn.x + btn.w &&
-        e.clientY >= btn.y && e.clientY <= btn.y + btn.h) {
-        if (isPlayerHoldingFlare(player)) {
-          cancelHeldTacticalFlare(player, { notify: false });
-        }
-        if (btn.id === 'GRENADE') {
-          const throwAngle = -0.62;
-          const throwDist = 320;
-          const throwAimX = player.x + player.w / 2 + (player.facing || 1) * Math.cos(throwAngle) * throwDist;
-          const throwAimY = player.y + player.h * 0.42 + Math.sin(throwAngle) * throwDist;
-          throwTacticalGrenade(player, throwAimX, throwAimY);
-        } else if (player.currentWeapon?.id === btn.id) {
-          if (!player.isHolstered) {
-            player.isHolstered = true;
-          } else {
-            player.isHolstered = false;
+    if (!isOrbitalControlActive(player)) {
+      for (const btn of weaponButtons) {
+        if (e.clientX >= btn.x && e.clientX <= btn.x + btn.w &&
+          e.clientY >= btn.y && e.clientY <= btn.y + btn.h) {
+          if (isPlayerHoldingFlare(player)) {
+            cancelHeldTacticalFlare(player, { notify: false });
           }
-        } else {
-          const slotIdx = player.loadout?.pocket1?.slots?.indexOf(btn.id);
-          if (typeof slotIdx === 'number' && slotIdx >= 0) {
-            equipPocket1Slot(player, slotIdx);
+          if (btn.id === 'GRENADE') {
+            const throwAngle = -0.62;
+            const throwDist = 320;
+            const throwAimX = player.x + player.w / 2 + (player.facing || 1) * Math.cos(throwAngle) * throwDist;
+            const throwAimY = player.y + player.h * 0.42 + Math.sin(throwAngle) * throwDist;
+            throwTacticalGrenade(player, throwAimX, throwAimY);
+          } else if (player.currentWeapon?.id === btn.id) {
+            if (!player.isHolstered) {
+              player.isHolstered = true;
+            } else {
+              player.isHolstered = false;
+            }
           } else {
-            player.currentWeapon = WEAPONS[btn.id] || WEAPONS.AK47;
-            player.isHolstered = false;
+            const slotIdx = player.loadout?.pocket1?.slots?.indexOf(btn.id);
+            if (typeof slotIdx === 'number' && slotIdx >= 0) {
+              equipPocket1Slot(player, slotIdx);
+            } else {
+              player.currentWeapon = WEAPONS[btn.id] || WEAPONS.AK47;
+              player.isHolstered = false;
+            }
           }
+          return;
         }
-        return;
       }
     }
 
@@ -842,6 +859,11 @@ export function initKeyboardMouseHandlers({
     }
 
     if (e.button === 0) {
+      if (isOrbitalControlActive(player)) {
+        mouseState.lmbDown = true;
+        mouseState.semiFired = false;
+        return;
+      }
       if (isPlayerHoldingFlare(player)) {
         prepareTacticalFlareThrow(player, player.aimX, player.aimY, 1.0);
         return;
@@ -853,6 +875,9 @@ export function initKeyboardMouseHandlers({
       mouseState.lmbDown = true;
       mouseState.semiFired = false;
     } else if (e.button === 2) {
+      if (isOrbitalControlActive(player)) {
+        return;
+      }
       if (isPlayerHoldingFlare(player)) {
         cancelHeldTacticalFlare(player, { notify: true });
         return;
@@ -873,6 +898,12 @@ export function initKeyboardMouseHandlers({
 
   window.addEventListener('mouseup', (e) => {
     pickupPromptState.isHoldingMouse = false;
+    if (e.button === 0 && (isOrbitalControlActive(player) || consumeLmbReleaseIfLatched(mouseState))) {
+      mouseState.lmbDown = false;
+      mouseState.semiFired = false;
+      player.meleeNeedRelease = false;
+      return;
+    }
     if (e.button === 0 && (isPlayerHoldingFlare(player) || (player.throwAnim?.active && player.throwAnim.aiming && isFlareThrowType(player.throwAnim.throwType)))) {
       mouseState.lmbDown = false;
       mouseState.semiFired = true;
@@ -941,6 +972,9 @@ export function initKeyboardMouseHandlers({
       player.meleeNeedRelease = false;
     } else if (e.button === 2) {
       mouseState.rmbDown = false;
+      if (isOrbitalControlActive(player) || consumeRmbReleaseIfLatched(mouseState)) {
+        return;
+      }
       if (player.throwAnim && player.throwAnim.active && player.throwAnim.throwType === 'TOMAHAWK') {
         releaseTomahawkThrow(player);
       } else {

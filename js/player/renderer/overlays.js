@@ -146,7 +146,7 @@ export function drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgr
   }
 
   // Trajektoria celowania miotanego (Flara Sygnalizacyjna / Granat / Toporek Tomahawk)
-  if (p.throwAnim && p.throwAnim.active && p.throwAnim.aiming) {
+  if (!p.orbitalControlActive && p.throwAnim && p.throwAnim.active && p.throwAnim.aiming) {
     if (isFlareThrowType(p.throwAnim.throwType)) {
       drawTacticalFlareTrajectory(
         ctx,
@@ -160,7 +160,7 @@ export function drawStatusOverlays(ctx, GROUND_Y, p, isDissolving, dissolveProgr
     } else {
       drawGrenadeTrajectory(ctx, p, p.throwAnim.targetX, p.throwAnim.targetY, p.throwAnim.power || 1.0, GROUND_Y);
     }
-  } else if (!p.isDead && (p.holdingFlareType === 'MORTAR_STRIKE' || p.holdingFlareType === 'GUNSHIP_SUPPORT') && !isTouchDevice) {
+  } else if (!p.isDead && !p.orbitalControlActive && (p.holdingFlareType === 'MORTAR_STRIKE' || p.holdingFlareType === 'GUNSHIP_SUPPORT') && !isTouchDevice) {
     drawTacticalFlareTrajectory(
       ctx,
       p,

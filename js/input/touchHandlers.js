@@ -62,6 +62,14 @@ import {
   isFlareThrowType
 } from '../killstreaks/index.js';
 import { isOrbitalControlActive, deactivateOrbitalControl } from '../killstreaks/arenaSpecialBridge.js';
+import {
+  TURRET_EXIT_STICK_NEUTRAL_THRESHOLD,
+  turretExitInputLatch,
+  isTurretExitLatchBlockingInput,
+  updateTurretExitInputLatch,
+  consumeRightStickReleaseIfLatched,
+  clearInfantryAimAndThrowState
+} from './orbitalControlAdapter.js';
 import { deathmatchState } from '../deathmatch/index.js';
 import { ctfState } from '../ctf/state.js';
 import {
@@ -72,6 +80,11 @@ import {
 import { queueJumpBuffer } from '../player/movementFeel.js';
 
 function applyRightStickAimAndFire(power, aimDirX, aimDirY, baseAimDist) {
+  if (isOrbitalControlActive(player) || player.orbitalControlActive || isTurretExitLatchBlockingInput()) {
+    rightStick.isShooting = false;
+    player.isAiming = false;
+    return;
+  }
   const isMidMeleeSwing = Boolean(player.meleeState && player.meleeState.phase !== 'RECOVERY');
   // Jeśli gracz ma wybraną broń białą bez rzutu albo rzucił już tomahawk,
   // wychylenie prawego drążka w trybie FIREARM natychmiast przywraca poprzednią broń palną
@@ -304,6 +317,10 @@ canvas.addEventListener('touchstart', (e) => {
     for (const btn of weaponButtons) {
       if (btn.x > -100 && t.clientX >= btn.x && t.clientX <= btn.x + btn.w &&
         t.clientY >= btn.y && t.clientY <= btn.y + btn.h) {
+        if (isOrbitalControlActive(player)) {
+          touchedWeaponBtn = true;
+          break;
+        }
         // Sprawdź czy to pojedyncza zunifikowana ikona na ekranie dotykowym
         if (isPlayerHoldingFlare(player)) {
           cancelHeldTacticalFlare(player, { notify: false });
@@ -411,6 +428,7 @@ canvas.addEventListener('touchstart', (e) => {
         }
         handleActionButtonTouchStart(t.identifier, t.clientX, t.clientY, player, performance.now());
       } else if (minDist === distToMelee && pMelee && distToMelee < pMelee.r + 18) {
+        if (isOrbitalControlActive(player)) continue;
         if (isPlayerHoldingFlare(player)) {
           cancelHeldTacticalFlare(player, { notify: false });
         }
@@ -419,6 +437,7 @@ canvas.addEventListener('touchstart', (e) => {
         pMelee.touchStartTime = performance.now();
         handleMeleeButtonPress(player);
       } else if (minDist === distToFarm && pFarm && distToFarm < pFarm.r + 20) {
+        if (isOrbitalControlActive(player)) continue;
         // Kieszen broni na dotyku sluzy wylacznie do przelaczania posiadanych slotow broni i 500ms przeladowania
         if (pFarm.holdTimerId) clearTimeout(pFarm.holdTimerId);
         rightStick.draggedSlot = null;
@@ -433,7 +452,7 @@ canvas.addEventListener('touchstart', (e) => {
         pFarm.swapCompleted = false;
         pFarm.holdTimerId = setTimeout(() => {
           pFarm.holdTimerId = null;
-          if (pFarm.active && !pFarm.isDragging && !pFarm.reloadTriggered && !player.isRolling) {
+          if (pFarm.active && !pFarm.isDragging && !pFarm.reloadTriggered && !player.isRolling && !isOrbitalControlActive(player)) {
             pFarm.reloadTriggered = true;
             player.isHolstered = false;
             rightStick.armedMode = 'FIREARM';
@@ -441,6 +460,7 @@ canvas.addEventListener('touchstart', (e) => {
           }
         }, 500);
       } else if (minDist === distToThrow && pThrow && distToThrow < pThrow.r + 18) {
+        if (isOrbitalControlActive(player)) continue;
         rightStick.draggedSlot = null;
         pThrow.active = true;
         pThrow.id = t.identifier;
@@ -476,6 +496,9 @@ canvas.addEventListener('touchstart', (e) => {
 
           if (isOrbitalControlActive(player)) {
             rightStick.isShooting = factor >= 0.72;
+          } else if (isTurretExitLatchBlockingInput()) {
+            rightStick.isShooting = false;
+            clearInfantryAimAndThrowState(player);
           } else {
             applyRightStickAimAndFire(factor, nx, ny, 180);
           }
@@ -484,12 +507,14 @@ canvas.addEventListener('touchstart', (e) => {
           rightStick.axisY = 0;
           rightStick.power = 0;
           rightStick.isShooting = false;
-          if (player.throwAnim?.throwType === 'TOMAHAWK') {
-            player.throwAnim.active = false;
-            player.throwAnim.aiming = false;
+          if (!isOrbitalControlActive(player)) {
+            if (player.throwAnim?.throwType === 'TOMAHAWK') {
+              player.throwAnim.active = false;
+              player.throwAnim.aiming = false;
+            }
+            player.aimOffsetX = (player.facing || 1) * 180;
+            player.aimOffsetY = -20;
           }
-          player.aimOffsetX = (player.facing || 1) * 180;
-          player.aimOffsetY = -20;
         }
       }
     }
@@ -769,6 +794,12 @@ canvas.addEventListener('touchmove', (e) => {
 
         if (isOrbitalControlActive(player)) {
           rightStick.isShooting = power >= 0.72;
+        } else if (isTurretExitLatchBlockingInput()) {
+          rightStick.isShooting = false;
+          clearInfantryAimAndThrowState(player);
+          if (power < TURRET_EXIT_STICK_NEUTRAL_THRESHOLD) {
+            updateTurretExitInputLatch({ player, rightStick, pockets });
+          }
         } else {
           applyRightStickAimAndFire(power, nx, ny, 160);
         }
@@ -777,7 +808,10 @@ canvas.addEventListener('touchmove', (e) => {
         rightStick.axisY = 0;
         rightStick.power = 0;
         rightStick.isShooting = false;
-        if ((rightStick.armedMode === 'GRENADE' || player.throwAnim?.throwType === 'TOMAHAWK' || isFlareThrowType(player.throwAnim?.throwType)) && player.throwAnim && player.throwAnim.aiming) {
+        if (isTurretExitLatchBlockingInput()) {
+          updateTurretExitInputLatch({ player, rightStick, pockets });
+          clearInfantryAimAndThrowState(player);
+        } else if ((rightStick.armedMode === 'GRENADE' || player.throwAnim?.throwType === 'TOMAHAWK' || isFlareThrowType(player.throwAnim?.throwType)) && player.throwAnim && player.throwAnim.aiming) {
           player.throwAnim.aiming = false;
           player.throwAnim.active = false;
         }
@@ -912,7 +946,7 @@ function endTouch(e) {
       pockets.firearm.swapCompleted = false;
       rightStick.draggedSlot = null;
 
-      if (!wasReloadTriggered) {
+      if (!wasReloadTriggered && !isOrbitalControlActive(player)) {
         if (isPlayerHoldingFlare(player)) {
           cancelHeldTacticalFlare(player, { notify: false });
         }
@@ -963,15 +997,21 @@ function endTouch(e) {
       rightStick.draggedSlot = null;
 
       // Kliknięcie / tap ikony granatu -> uzbrojenie granatu lub powrót do broni palnej
-      if (isPlayerHoldingFlare(player)) {
-        cancelHeldTacticalFlare(player, { notify: false });
+      const blockThrowPocketToggle = isOrbitalControlActive(player) || turretExitInputLatch.suppressNextThrowablePocketRelease;
+      if (turretExitInputLatch.suppressNextThrowablePocketRelease) {
+        updateTurretExitInputLatch({ player, rightStick, pockets });
       }
-      if (rightStick.armedMode === 'GRENADE') {
-        rightStick.armedMode = 'FIREARM';
-        player.isHolstered = false;
-      } else {
-        rightStick.armedMode = 'GRENADE';
-        player.isHolstered = false;
+      if (!blockThrowPocketToggle) {
+        if (isPlayerHoldingFlare(player)) {
+          cancelHeldTacticalFlare(player, { notify: false });
+        }
+        if (rightStick.armedMode === 'GRENADE') {
+          rightStick.armedMode = 'FIREARM';
+          player.isHolstered = false;
+        } else {
+          rightStick.armedMode = 'GRENADE';
+          player.isHolstered = false;
+        }
       }
     }
 
@@ -979,6 +1019,9 @@ function endTouch(e) {
     if (pockets.melee && pockets.melee.active && t.identifier === pockets.melee.id) {
       pockets.melee.active = false;
       pockets.melee.id = null;
+      if (turretExitInputLatch.suppressNextMeleePocketRelease) {
+        updateTurretExitInputLatch({ player, rightStick, pockets });
+      }
       player.meleeNeedRelease = false;
     }
 
@@ -987,7 +1030,12 @@ function endTouch(e) {
       rightStick.active = false;
       rightStick.id = null;
 
-      if (isPlayerHoldingFlare(player) || (player.throwAnim && player.throwAnim.active && isFlareThrowType(player.throwAnim.throwType))) {
+      // KRYTYCZNE: Wyjscie z dziala lub zwolnienie latcha NIGDY nie wyzwala rzutu ani strzalu "on release"!
+      const suppressReleaseAction = isOrbitalControlActive(player) || consumeRightStickReleaseIfLatched(player, rightStick);
+      if (suppressReleaseAction) {
+        rightStick.isShooting = false;
+        clearInfantryAimAndThrowState(player);
+      } else if (isPlayerHoldingFlare(player) || (player.throwAnim && player.throwAnim.active && isFlareThrowType(player.throwAnim.throwType))) {
         if (rightStick.power > 0.08 && !player.isDead) {
           const throwPower = Math.min(1.8, Math.max(0.6, rightStick.power * 1.3));
           releaseTacticalFlareThrow(player, player.aimX, player.aimY, throwPower);

@@ -38,7 +38,7 @@ const _aimTargetsOut = {
  * Jedno spojne zrodlo dla myszy PC, prawego drazka mobile, auto-aim, bota i MP.
  */
 export function resolveLocalAimPitch(p, facingDir = 1, originX = null, originY = null) {
-  if (!p || p.isDead || p.isZombie || p._isCreatorPreview || p._isLobbyPreview) return 0;
+  if (!p || p.isDead || p.isZombie || p.orbitalControlActive || p._isCreatorPreview || p._isLobbyPreview) return 0;
   const hWeight = (typeof p.holsterWeight === 'number') ? p.holsterWeight : (p.isHolstered ? 1.0 : 0.0);
   if (!p.currentWeapon || p.isHolstered || hWeight >= 0.99) return 0;
 

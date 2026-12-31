@@ -49,6 +49,8 @@ import { editorState } from '../dev/obstacleEditor.js';
 import { weaponEditorState } from '../dev/weaponEditor.js';
 import { beginSection, endSection, drawMobilePerfHUD } from '../dev/mobilePerfMonitor.js';
 import { mouseState } from '../input/index.js';
+import { isOrbitalControlActive } from '../killstreaks/arenaSpecialBridge.js';
+import { isTurretExitLatchBlockingInput } from '../input/orbitalControlAdapter.js';
 import {
   getCrosshairSettings,
   updateCrosshairDynamicSpread,
@@ -90,6 +92,8 @@ function drawCrosshair(targetCtx, x, y, customCol) {
   const isEditorActive = !!(weaponEditorState?.isOpen);
 
   if (!isEditorActive) {
+    // Ukryj celownik podczas obslugi dziala ARENA_4 lub blokady powrotnej po wyjsciu z dziala
+    if (player.orbitalControlActive || isOrbitalControlActive(player) || isTurretExitLatchBlockingInput()) return;
     // Ukryj celownik podczas rzutu granatem lub gdy broń jest schowana
     if (player.throwAnim && player.throwAnim.active) return;
     if (player.isHolstered || !player.currentWeapon || (typeof player.holsterWeight === 'number' && player.holsterWeight >= 0.5)) return;
@@ -259,11 +263,12 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
 
     beginSection('players');
     // Celownik laserowy snajperki Barrett .50 w stylu Soldat
-    const isAimingWithStick = rightStick && rightStick.active && (typeof rightStick.power === 'number' ? rightStick.power > 0.05 : true) && rightStick.armedMode !== 'GRENADE';
+    const isInTurretOrLatched = !!(player.orbitalControlActive || isOrbitalControlActive(player) || isTurretExitLatchBlockingInput());
+    const isAimingWithStick = !isInTurretOrLatched && rightStick && rightStick.active && (typeof rightStick.power === 'number' ? rightStick.power > 0.05 : true) && rightStick.armedMode !== 'GRENADE';
     const isThrowingGrenade = !!(player.throwAnim && player.throwAnim.active);
     const isWeaponHolstered = !!(player.isHolstered || !player.currentWeapon || (typeof player.holsterWeight === 'number' && player.holsterWeight >= 0.5));
 
-    const shouldDrawPlayerSniperLaser = !isThrowingGrenade && !isWeaponHolstered && (!isTouchDevice || isAimingWithStick);
+    const shouldDrawPlayerSniperLaser = !isInTurretOrLatched && !isThrowingGrenade && !isWeaponHolstered && (!isTouchDevice || isAimingWithStick);
 
     if (shouldDrawPlayerSniperLaser) {
       drawSniperLaserSight(ctx, player);
@@ -271,10 +276,10 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
     // Celowniki snajperskie botow i zdalnego gracza niewidoczne dla lokalnego gracza
 
     // Trajektoria balistyczna rzutu bronią miotaną (granatem) - białe kropki Soldat
-    const isStickGrenadeAim = !!(rightStick && rightStick.active && rightStick.armedMode === 'GRENADE' && (typeof rightStick.power === 'number' ? rightStick.power > 0.03 : true));
-    const isAnimGrenadeAim = !!(player.throwAnim && player.throwAnim.active && player.throwAnim.aiming);
+    const isStickGrenadeAim = !isInTurretOrLatched && !!(rightStick && rightStick.active && rightStick.armedMode === 'GRENADE' && (typeof rightStick.power === 'number' ? rightStick.power > 0.03 : true));
+    const isAnimGrenadeAim = !isInTurretOrLatched && !!(player.throwAnim && player.throwAnim.active && player.throwAnim.aiming);
 
-    if (!player.isDead && (isStickGrenadeAim || isAnimGrenadeAim)) {
+    if (!player.isDead && !isInTurretOrLatched && (isStickGrenadeAim || isAnimGrenadeAim)) {
       const throwPower = isAnimGrenadeAim
         ? (player.throwAnim.power || 1.0)
         : Math.min(1.8, Math.max(0.6, (rightStick.power || 0.5) * 1.3));
@@ -340,7 +345,7 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
 
     let shouldDrawCrosshair = !player.isDead && !isDevOpenForCrosshair && !isMpOpenForCrosshair && !isChatActive && GAME_STATE.current === 'PLAYING';
     const isMeleeCombat = !!(player.currentWeapon?.isMelee || player.currentWeapon?.id === 'MACHETE' || player.currentWeapon?.id === 'KNIFE' || player.currentWeapon?.id === 'AXE' || player.meleeState);
-    if (isThrowingGrenade || isWeaponHolstered || isMeleeCombat || (rightStick && rightStick.armedMode === 'GRENADE')) shouldDrawCrosshair = false;
+    if (isInTurretOrLatched || isThrowingGrenade || isWeaponHolstered || isMeleeCombat || (rightStick && rightStick.armedMode === 'GRENADE')) shouldDrawCrosshair = false;
     if (isTouchDevice && !isAimingWithStick) shouldDrawCrosshair = false;
 
     // Wymuś widoczność celownika w trybie edytora broni i zamrożonego celowania

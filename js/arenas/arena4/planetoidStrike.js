@@ -15,7 +15,7 @@ import {
   applyBulletImpulseToDriftingAsteroid, applyExplosionImpulseToDriftingAsteroids
 } from './driftingAsteroids.js';
 import { intersectSegmentWithClosedPolygon, pointInPolygon } from '../../obstacles/polygonCollision.js';
-import { registerArena4OrbitalHandler, getOrbitalEngineHooks } from '../../killstreaks/arenaSpecialBridge.js';
+import { registerArena4OrbitalHandler, getOrbitalEngineHooks, notifyOrbitalControlExited } from '../../killstreaks/arenaSpecialBridge.js';
 import { setCameraOverride, clearCameraOverride, computeFitBoundsCamera } from '../../cameraOverride.js';
 import { orbitalFlakBlasts, orbitalFlakParticles, segHitScratch, closestPointOnSegmentToBox } from './flakFx.js';
 import { orbitalMortarBlasts, orbitalMortarParticles, orbitalMortarBomblets } from './mortarFx.js';
@@ -452,6 +452,28 @@ export function updateOrbitalProjectiles(dt, combatants) {
   updateP02Bomblets(safeDt, stepScale, combatants, hooks, turretDeps);
 }
 
+function clearOperatorInfantryAimAndThrowState(owner) {
+  if (!owner) return;
+  owner.isShooting = false;
+  owner.isAiming = false;
+  owner.isCharging = false;
+  owner.isStickCharging = false;
+  owner.chargePower = 0;
+  owner.meleeNeedRelease = false;
+  owner.throwMode = false;
+  owner.holdingFlareType = null;
+  owner._flareFromDev = false;
+  if (owner.throwAnim && typeof owner.throwAnim === 'object') {
+    owner.throwAnim.active = false;
+    owner.throwAnim.aiming = false;
+    owner.throwAnim.phase = 'IDLE';
+    owner.throwAnim.timer = 0;
+    owner.throwAnim.cookTimer = 0;
+    owner.throwAnim.spawned = false;
+    owner.throwAnim.throwType = null;
+  }
+}
+
 export function pinOperatorToTerminal(ps, owner) {
   if (!ps || !owner) return;
   owner.x = ps.terminalX - (owner.w || 24) * 0.5;
@@ -463,7 +485,7 @@ export function pinOperatorToTerminal(ps, owner) {
   owner.isJumping = false;
   owner.isJetpacking = false;
   owner.isRolling = false;
-  owner.isShooting = false;
+  clearOperatorInfantryAimAndThrowState(owner);
   owner.orbitalControlActive = true;
 }
 
@@ -485,7 +507,7 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   }
   if (prevOwner) {
     prevOwner.orbitalControlActive = false;
-    prevOwner.isShooting = false;
+    clearOperatorInfantryAimAndThrowState(prevOwner);
   }
 
   orbitalControlState.active = false;
@@ -506,6 +528,8 @@ export function deactivateOrbitalTurret(reason = 'manual') {
   orbitalMortarImpact.active = false;
   orbitalMortarImpact.hit = false;
   clearCameraOverride();
+
+  notifyOrbitalControlExited(prevOwner, reason);
 
   const hooks = getOrbitalEngineHooks();
   if (reason !== 'network' && hooks && typeof hooks.sendKillstreakEvent === 'function' && prevOwner && !prevOwner.isRemote) {

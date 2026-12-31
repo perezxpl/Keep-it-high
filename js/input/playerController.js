@@ -19,10 +19,15 @@ import { activateNextAvailableStreak, isPlayerHoldingFlare, isFlareThrowType } f
 import { isDeathmatchCountdown } from '../deathmatch/index.js';
 import { MOVEMENT_FEEL_CONFIG, applyVariableJumpCut, updateTouchJumpBuffer } from '../player/movementFeel.js';
 import { updatePlayerTurboFlight, updatePcShiftTurboHold, resetTurboFlightState } from '../player/turboFlight.js';
-import { processOrbitalControlFrame } from './orbitalControlAdapter.js';
+import {
+  processOrbitalControlFrame,
+  updateTurretExitInputLatch,
+  isTurretExitLatchBlockingInput,
+  resetTurretExitInputLatch
+} from './orbitalControlAdapter.js';
 
 export function triggerPlayerShoot(p, wep) {
-  if (!p || p.isRolling || p.isTurboFlying) {
+  if (!p || p.isRolling || p.isTurboFlying || p.orbitalControlActive || isTurretExitLatchBlockingInput()) {
     return;
   }
   if (typeof isDeathmatchCountdown === 'function' && isDeathmatchCountdown()) {
@@ -82,9 +87,15 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   // Odczyt stanu kontrolera (Gamepad API), jeśli podłączony
   pollGamepadInput();
 
-  if (processOrbitalControlFrame({ player, keys, mouseState, leftStick, rightStick, gamepadState, camera, isTouchDevice })) {
+  if (player.isDead) {
+    resetTurretExitInputLatch();
+  }
+
+  if (processOrbitalControlFrame({ player, keys, mouseState, leftStick, rightStick, pockets, gamepadState, camera, isTouchDevice })) {
     return;
   }
+
+  const isExitLatched = updateTurretExitInputLatch({ player, keys, mouseState, rightStick, pockets, gamepadState });
 
   if (gamepadState && gamepadState.buttons) {
     if (gamepadState.buttons.dpadUp && !gamepadState._lastDpadUp) {
@@ -107,9 +118,9 @@ export function updatePlayerInputAndCombat(activeArenaId) {
         player.aimAngle = Math.atan2(dyM, dxM);
       }
     }
-    const isGamepadAim = !!(gamepadState && gamepadState.connected && (gamepadState.buttons?.l2 || gamepadState.buttons?.r2 || (gamepadState.rightStick?.magnitude || 0) > 0.25));
-    const isMouseAim = mouseState.rmbDown || mouseState.lmbDown || (player.shootPoseTimer > 0) || player.isShooting;
-    player.isAiming = !player.isHolstered && (isMouseAim || isGamepadAim);
+    const isGamepadAim = !isExitLatched && !!(gamepadState && gamepadState.connected && (gamepadState.buttons?.l2 || gamepadState.buttons?.r2 || (gamepadState.rightStick?.magnitude || 0) > 0.25));
+    const isMouseAim = !isExitLatched && (mouseState.rmbDown || mouseState.lmbDown || (player.shootPoseTimer > 0) || player.isShooting);
+    player.isAiming = !isExitLatched && !player.isHolstered && (isMouseAim || isGamepadAim);
   }
 
   // CELOWNIK ZAWSZE PODĄŻAJĄCY ZA POSTACIĄ NA EKRANIE DOTYKOWYM
@@ -125,7 +136,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
       player.aimOffsetY = 0;
     }
 
-    if (rightStick.active && ((rightStick.axisX * rightStick.axisX + rightStick.axisY * rightStick.axisY) > 0.0004)) {
+    if (!isExitLatched && rightStick.active && ((rightStick.axisX * rightStick.axisX + rightStick.axisY * rightStick.axisY) > 0.0004)) {
       const mag = Math.hypot(rightStick.axisX, rightStick.axisY) || 1;
       const nx = rightStick.axisX / mag;
       const ny = rightStick.axisY / mag;
@@ -209,7 +220,7 @@ export function updatePlayerInputAndCombat(activeArenaId) {
   // lub rzucił już tomahawk: natychmiast przywróć poprzednią broń palną i nią strzelaj
   let activeWep = player.currentWeapon || WEAPONS.AK47;
   const isMidMeleeSwing = Boolean(player.meleeState && player.meleeState.phase !== 'RECOVERY');
-  const isTriggeringShootIntent = !isFlareBlockingFire && (mouseState.lmbDown || (rightStick.active && rightStick.power >= 0.85) || (gamepadState && gamepadState.connected && gamepadState.r2));
+  const isTriggeringShootIntent = !isExitLatched && !isFlareBlockingFire && (mouseState.lmbDown || (rightStick.active && rightStick.power >= 0.85) || (gamepadState && gamepadState.connected && gamepadState.r2));
   if (isTriggeringShootIntent && !isMidMeleeSwing && activeWep?.isMelee && (activeWep.id !== 'AXE' || player.axeThrown) && !(pockets.melee && pockets.melee.active)) {
     activeWep = restorePreviousFirearm(player) || activeWep;
     if (rightStick.active && rightStick.armedMode === 'FIREARM' && rightStick.power >= 0.90 && activeWep && !activeWep.isMelee) {
@@ -234,13 +245,17 @@ export function updatePlayerInputAndCombat(activeArenaId) {
 
   const isRollBlocking = Boolean(player.isRolling);
   const isTurboBlocking = Boolean(player.isTurboFlying || player.turboFlightHold);
-  const isActionBlocking = isRollBlocking || isTurboBlocking;
+  const isActionBlocking = isRollBlocking || isTurboBlocking || isExitLatched;
+  if (isExitLatched) {
+    rightStick.isShooting = false;
+    player.isAiming = false;
+  }
   const isTouchFiring = !isActionBlocking && !isFlareBlockingFire && rightStick.active && rightStick.isShooting && (rightStick.power >= 0.90) && (rightStick.armedMode === 'FIREARM') && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
   const isGamepadFiring = !isActionBlocking && !isFlareBlockingFire && !!(gamepadState && gamepadState.connected && gamepadState.r2);
   const isHoldingMeleeBtn = !isActionBlocking && !isFlareBlockingFire && !!(pockets.melee && pockets.melee.active && !player.isDead && !player.isHolstered && curWep?.isMelee);
   const isHoldingFire = !isActionBlocking && !isFlareBlockingFire && (mouseState.lmbDown || isTouchFiring || isGamepadFiring || isHoldingMeleeBtn) && !player.isDead && !player.isHolstered && (player.staggerTimer <= 0) && !(player.staggerRecoveryTimer > 0);
 
-  if (!mouseState.lmbDown && !isTouchFiring && !isGamepadFiring && !(pockets.action && pockets.action.active) && !(pockets.melee && pockets.melee.active)) {
+  if (!isExitLatched && !mouseState.lmbDown && !isTouchFiring && !isGamepadFiring && !(pockets.action && pockets.action.active) && !(pockets.melee && pockets.melee.active)) {
     player.meleeNeedRelease = false;
   }
 

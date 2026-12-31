@@ -6,6 +6,8 @@
 
 let _arena4OrbitalHandler = null;
 let _engineHooks = null;
+let _onOrbitalExitListener = null;
+let _localThrowableModeResetter = null;
 
 export function registerArena4OrbitalHandler(handler) {
   _arena4OrbitalHandler = handler || null;
@@ -21,6 +23,29 @@ export function registerOrbitalEngineHooks(hooks) {
 
 export function getOrbitalEngineHooks() {
   return _engineHooks;
+}
+
+export function setOrbitalExitListener(fn) {
+  _onOrbitalExitListener = (typeof fn === 'function') ? fn : null;
+}
+
+export function notifyOrbitalControlExited(owner, reason = 'manual') {
+  if (_onOrbitalExitListener) {
+    _onOrbitalExitListener(owner, reason);
+  }
+}
+
+export function setLocalThrowableModeResetter(fn) {
+  _localThrowableModeResetter = (typeof fn === 'function') ? fn : null;
+}
+
+export function resetLocalThrowableArmedMode(owner = null) {
+  if (!owner || owner.isBot || owner.isRemote) return false;
+  if (_localThrowableModeResetter) {
+    _localThrowableModeResetter(owner);
+    return true;
+  }
+  return false;
 }
 
 export function isOrbitalControlActive(entity = null) {

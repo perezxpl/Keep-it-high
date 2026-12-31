@@ -59,7 +59,7 @@ export function getCharacterLoadout(p) {
   const isDead = !!p.isDead;
   const isStaggered = (p.staggerTimer > 0);
   const isLocalPlayer = (typeof window !== 'undefined' && window.player === p);
-  const isArmedThrowable = !!(isLocalPlayer && rightStick && rightStick.armedMode === 'GRENADE' && (p.grenades ?? 1) > 0 && !p.isReloading && !p.meleeState);
+  const isArmedThrowable = !!(isLocalPlayer && !p.orbitalControlActive && rightStick && rightStick.armedMode === 'GRENADE' && (p.grenades ?? 1) > 0 && !p.isReloading && !p.meleeState);
   const isThrowingGrenade = !!((p.throwAnim && p.throwAnim.active) || p.throwMode || isArmedThrowable);
   const hWeight = (typeof p.holsterWeight === 'number') ? p.holsterWeight : (p.isHolstered ? 1.0 : 0.0);
   const isHolstered = hWeight >= 0.90;

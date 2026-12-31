@@ -139,12 +139,20 @@ export function resetCharacterPoseToStanding(entity, options = {}) {
   entity.kickback = 0;
   entity.isHolstered = false;
   entity.holsterWeight = 0;
+  entity.isAiming = false;
+  entity.isShooting = false;
+  entity.throwMode = false;
   entity.holdingFlareType = null;
   entity._flareFromDev = false;
   entity._flareThrowBlockFrames = 0;
   if (entity.throwAnim && typeof entity.throwAnim === 'object') {
     entity.throwAnim.active = false;
+    entity.throwAnim.aiming = false;
+    entity.throwAnim.phase = 'IDLE';
     entity.throwAnim.timer = 0;
+    entity.throwAnim.cookTimer = 0;
+    entity.throwAnim.spawned = false;
+    entity.throwAnim.throwType = null;
   }
   if (entity.rocketBoots && typeof entity.rocketBoots === 'object') {
     entity.rocketBoots.dashing = false;

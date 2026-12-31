@@ -315,7 +315,7 @@ function drawPlayerFull(ctx, GROUND_Y, p, isSpriteBake) {
     : null;
   const isArmedThrowableIdle = Boolean(
     idleFlareType ||
-    (isLocalOrCreator && rightStick && rightStick.armedMode === 'GRENADE' && (p.grenades ?? 1) > 0 && !p.isDead && !(p.staggerTimer > 0) && !p.isReloading && !p.meleeState && !p.isZombie)
+    (isLocalOrCreator && !p.orbitalControlActive && rightStick && rightStick.armedMode === 'GRENADE' && (p.grenades ?? 1) > 0 && !p.isDead && !(p.staggerTimer > 0) && !p.isReloading && !p.meleeState && !p.isZombie)
   );
   v.heldFlareType = activeFlareThrow || idleFlareType || null;
   v.heldGrenade = !v.heldFlareType && !!((p.throwAnim && p.throwAnim.active && !p.throwAnim.spawned && p.throwAnim.throwType !== 'TOMAHAWK') || isArmedThrowableIdle);
