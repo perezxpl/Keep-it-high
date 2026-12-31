@@ -109,7 +109,7 @@ function applyOrbitalPanoramicCameraOverride() {
 }
 
 const _polyRayHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
-const _terminalPromptScratch = { near: false, planetoidId: null, planetoidName: '', weaponName: '', x: 0, y: 0, dist: Infinity };
+const _terminalPromptScratch = { near: false, planetoidId: null, planetoidCode: '', planetoidName: '', weaponName: '', x: 0, y: 0, dist: Infinity };
 const _activeStatusScratch = {
   active: false, timeRemaining: 0, duration: ORBITAL_CONTROL_DURATION,
   planetoidId: null, weaponShort: 'ORBITA', ammoLeft: 0, maxAmmo: 0
@@ -199,6 +199,7 @@ export function hasTerminalLineOfSight(ps, entity) {
 export function findNearestPlanetoidTerminal(entity) {
   _terminalPromptScratch.near = false;
   _terminalPromptScratch.planetoidId = null;
+  _terminalPromptScratch.planetoidCode = '';
   _terminalPromptScratch.planetoidName = '';
   _terminalPromptScratch.weaponName = '';
   _terminalPromptScratch.x = 0;
@@ -221,6 +222,7 @@ export function findNearestPlanetoidTerminal(entity) {
   if (bestPs) {
     _terminalPromptScratch.near = true;
     _terminalPromptScratch.planetoidId = bestPs.id;
+    _terminalPromptScratch.planetoidCode = bestPs.def.code || '';
     _terminalPromptScratch.planetoidName = bestPs.def.name;
     _terminalPromptScratch.weaponName = bestPs.def.turret.name;
     _terminalPromptScratch.x = bestPs.terminalX;
@@ -858,6 +860,7 @@ registerArena4OrbitalHandler({
   isControlActive(entity = null) { return orbitalControlState.active ? (entity ? orbitalControlState.owner === entity : true) : false; },
   getControlState() { return orbitalControlState; },
   getTerminalPrompt(entity) { return findNearestPlanetoidTerminal(entity); },
+  hasCoreModule(entity) { return hasTurretCoreModule(entity); },
   tryActivate(owner, options) { return activateOrbitalTurretAtTerminal(owner, options); },
   deactivate(reason) { return deactivateOrbitalTurret(reason); },
   feedInput(rotateAxis, aimMode, aimX, aimY, firing) { return feedOrbitalInput(rotateAxis, aimMode, aimX, aimY, firing); },

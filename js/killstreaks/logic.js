@@ -36,6 +36,7 @@ import {
 } from './tacticalFlare.js';
 import {
   isOrbitalControlActive,
+  hasOrbitalCoreModule,
   tryActivateOrbitalControl,
   deactivateOrbitalControl,
   resetOrbitalKillstreakBridge
@@ -354,8 +355,9 @@ export function activateOrbitalTurret(customOwner = null, options = {}) {
     return true;
   }
 
+  const hasCoreModule = hasOrbitalCoreModule(owner);
   if (!options.fromNetwork && !options.fromDev && isLocalOwner) {
-    if ((killstreakState.orbitalTurretReady || 0) <= 0) {
+    if (!hasCoreModule && (killstreakState.orbitalTurretReady || 0) <= 0) {
       return false;
     }
   }
@@ -380,7 +382,7 @@ export function activateOrbitalTurret(customOwner = null, options = {}) {
     return false;
   }
 
-  if (!options.fromNetwork && !options.fromDev && isLocalOwner) {
+  if (!options.fromNetwork && !options.fromDev && isLocalOwner && (killstreakState.orbitalTurretReady || 0) > 0) {
     killstreakState.orbitalTurretReady = Math.max(0, (killstreakState.orbitalTurretReady || 0) - 1);
   }
   if (isLocalOwner && !options.fromNetwork) {

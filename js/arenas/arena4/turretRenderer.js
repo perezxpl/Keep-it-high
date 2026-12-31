@@ -346,11 +346,12 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
 
     // Minimalistyczny prompt tekstowy wylacznie w zasiegu interakcji (lub gdy aktywny)
     if (isCtrl || ps.localPlayerNearTerminal) {
+      const isTouchUi = (typeof window !== 'undefined' && window.isTouchDevice === true);
       ctx.font = 'bold 9px monospace';
-      ctx.fillStyle = isCtrl ? '#facc15' : (isLocked ? '#f59e0b' : '#e2e8f0');
+      ctx.fillStyle = isCtrl ? '#facc15' : (isLocked ? '#f59e0b' : '#22d3ee');
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(isCtrl ? '[AKTYWNY]' : (isLocked ? '[MODUL WYMAGANY]' : '[3] PANEL'), tx, ty + promptDy);
+      ctx.fillText(isCtrl ? '[AKTYWNY]' : (isLocked ? '[MODUL WYMAGANY]' : (isTouchUi ? 'PANEL GOTOWY' : '[3] PANEL')), tx, ty + promptDy);
     }
     return;
   }
@@ -588,7 +589,8 @@ export function drawPlanetoidTerminalAndBulkhead(ctx, ps, nowTime, spriteSlots =
   ctx.fillText(`${def.code} ${tDef.short}`, tx, ty - 54);
   ctx.font = 'bold 9px monospace';
   ctx.fillStyle = termColor;
-  ctx.fillText(isCtrl ? '[AKTYWNY]' : '[3] PANEL', tx, ty - 65);
+  const isTouchFallback = (typeof window !== 'undefined' && window.isTouchDevice === true);
+  ctx.fillText(isCtrl ? '[AKTYWNY]' : (isLocked ? '[MODUL WYMAGANY]' : (isTouchFallback ? 'PANEL GOTOWY' : '[3] PANEL')), tx, ty - 65);
 }
 
 /**

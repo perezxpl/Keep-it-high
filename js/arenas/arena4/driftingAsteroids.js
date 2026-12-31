@@ -149,42 +149,42 @@ function emitRockCrumbleBurst(x, y, radius) {
 }
 
 // =========================================================================
-// 6 ZROZNICOWANYCH SZABLONOW BRYL SKALNYCH (r = 54..90 px, 7..9 WIERZCHOLKOW)
-// Kolejnosc wierzcholkow CW w ukladzie +Y w dol (signedArea2 < 0).
+// 6 ZROZNICOWANYCH SZABLONOW ODLAMKOW SKALNYCH (4 warianty 2x2 bez kraterow)
+// Kolejnosc wierzcholkow CW w ukladzie +Y w dol, scisle wypukle i dopasowane 1:1 do alfy.
 // =========================================================================
 const ROCK_SHAPES = Object.freeze([
   Object.freeze({
     id: 'a4_drift_rock_0',
     spriteVariant: 0,
-    spriteDrawScale: 1.26,
+    spriteDrawScale: 1.084,
     radius: 54,
     baseSpeed: 64,
-    baseSpin: 0.32,
+    baseSpin: 0.30,
     fill: '#2c3442',
     ridge: '#3f4b5e',
     stroke: '#58667a',
     rim: '#8ea5c0',
-    angles: [-2.65, -1.85, -0.98, -0.18, 0.72, 1.68, 2.55],
-    radii:  [0.92,  0.96,  0.86,  0.98,  0.88, 0.94, 0.84]
+    angles: [-2.86, -2.55, -1.95, -1.20, -0.58, -0.25, 0.25, 0.85, 1.57, 2.30],
+    radii:  [0.980, 0.737, 0.534, 0.525, 0.771, 0.955, 0.683, 0.480, 0.491, 0.455]
   }),
   Object.freeze({
     id: 'a4_drift_rock_1',
     spriteVariant: 1,
-    spriteDrawScale: 1.18,
+    spriteDrawScale: 1.133,
     radius: 62,
     baseSpeed: 58,
-    baseSpin: -0.26,
+    baseSpin: -0.25,
     fill: '#2e3645',
     ridge: '#424e62',
     stroke: '#5c6b80',
     rim: '#94aac4',
-    angles: [-2.78, -2.02, -1.24, -0.45, 0.32, 1.15, 1.98, 2.68],
-    radii:  [0.88,  0.98,  0.90,  0.95,  0.84, 0.96, 0.86, 0.92]
+    angles: [-2.65, -2.05, -1.32, -0.82, -0.25, 0.35, 0.98, 1.75, 2.38, 2.95],
+    radii:  [0.641, 0.664, 0.980, 0.847, 0.714, 0.617, 0.682, 0.942, 0.821, 0.703]
   }),
   Object.freeze({
     id: 'a4_drift_rock_2',
     spriteVariant: 2,
-    spriteDrawScale: 1.14,
+    spriteDrawScale: 1.127,
     radius: 70,
     baseSpeed: 52,
     baseSpin: 0.21,
@@ -192,13 +192,13 @@ const ROCK_SHAPES = Object.freeze([
     ridge: '#3c485a',
     stroke: '#556376',
     rim: '#8ba2bd',
-    angles: [-2.82, -2.14, -1.42, -0.68, 0.08, 0.88, 1.65, 2.38],
-    radii:  [0.95,  0.86,  0.98,  0.88,  0.96, 0.84, 0.94, 0.88]
+    angles: [-2.82, -2.25, -1.57, -0.88, -0.25, 0.32, 0.95, 1.57, 2.25, 2.85],
+    radii:  [0.666, 0.678, 0.980, 0.707, 0.678, 0.684, 0.692, 0.980, 0.701, 0.678]
   }),
   Object.freeze({
     id: 'a4_drift_rock_3',
     spriteVariant: 3,
-    spriteDrawScale: 1.22,
+    spriteDrawScale: 1.214,
     radius: 78,
     baseSpeed: 46,
     baseSpin: -0.18,
@@ -206,13 +206,13 @@ const ROCK_SHAPES = Object.freeze([
     ridge: '#455164',
     stroke: '#5d6c80',
     rim: '#92a8c2',
-    angles: [-2.88, -2.25, -1.58, -0.92, -0.22, 0.48, 1.18, 1.92, 2.58],
-    radii:  [0.90,  0.98,  0.88,  0.96,  0.86,  0.95, 0.88, 0.94, 0.84]
+    angles: [-2.85, -2.42, -1.78, -1.15, -0.52, 0.05, 0.58, 1.32, 2.05, 2.65],
+    radii:  [0.910, 0.648, 0.503, 0.601, 0.901, 0.980, 0.784, 0.541, 0.575, 0.822]
   }),
   Object.freeze({
     id: 'a4_drift_rock_4',
     spriteVariant: 2,
-    spriteDrawScale: 1.14,
+    spriteDrawScale: 1.127,
     radius: 84,
     baseSpeed: 42,
     baseSpin: 0.15,
@@ -220,13 +220,13 @@ const ROCK_SHAPES = Object.freeze([
     ridge: '#394557',
     stroke: '#536174',
     rim: '#889fb9',
-    angles: [-2.75, -2.00, -1.25, -0.52, 0.26, 1.05, 1.85, 2.60],
-    radii:  [0.96,  0.88,  0.98,  0.90,  0.94, 0.86, 0.96, 0.84]
+    angles: [-2.82, -2.25, -1.57, -0.88, -0.25, 0.32, 0.95, 1.57, 2.25, 2.85],
+    radii:  [0.666, 0.678, 0.980, 0.707, 0.678, 0.684, 0.692, 0.980, 0.701, 0.678]
   }),
   Object.freeze({
     id: 'a4_drift_rock_5',
     spriteVariant: 1,
-    spriteDrawScale: 1.18,
+    spriteDrawScale: 1.133,
     radius: 90,
     baseSpeed: 39,
     baseSpin: -0.14,
@@ -234,8 +234,8 @@ const ROCK_SHAPES = Object.freeze([
     ridge: '#3e4a5c',
     stroke: '#58677b',
     rim: '#90a6c0',
-    angles: [-2.90, -2.22, -1.55, -0.86, -0.15, 0.56, 1.28, 2.02, 2.64],
-    radii:  [0.94,  0.86,  0.98,  0.90,  0.96,  0.84, 0.95, 0.88, 0.92]
+    angles: [-2.65, -2.05, -1.32, -0.82, -0.25, 0.35, 0.98, 1.75, 2.38, 2.95],
+    radii:  [0.641, 0.664, 0.980, 0.847, 0.714, 0.617, 0.682, 0.942, 0.821, 0.703]
   })
 ]);
 

@@ -24,11 +24,11 @@ export const CORE_ROCK_PLATFORM_RADIUS = 64;
 export const CORE_ROCK_PLATFORM_DRAW_HALF = 76; // CORE_ROCK_DRAW_SIZE (152) * 0.5
 const PARKED_COORD = -99999;
 
-// 12-wierzcholkowy profil promieniowy zmierzony bezposrednio z alfy core_rock.webp
-// (katy od -PI + (i + 0.5) * 2PI/12, kolejnosc CW w ukladzie +Y w dol -> signedArea2 < 0).
+// 12-wierzcholkowy profil promieniowy zmierzony bezposrednio z alfy nowego kanciastego core_rock.webp
+// (katy od -PI + (i + 0.5) * 2PI/12, kolejnosc CW w ukladzie +Y w dol, scisle wypukly).
 const CORE_ROCK_RADIAL_PROFILE = Object.freeze([
-  0.844, 0.865, 0.833, 0.818, 0.870, 0.833,
-  0.849, 0.859, 0.818, 0.823, 0.802, 0.839
+  0.872, 0.898, 0.776, 0.797, 0.935, 0.852,
+  0.776, 0.758, 0.737, 0.716, 0.758, 0.742
 ]);
 
 const _polygon = new Array(CORE_ROCK_RADIAL_PROFILE.length);

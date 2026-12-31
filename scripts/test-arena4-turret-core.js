@@ -89,7 +89,11 @@ const {
   drawTurretCoreCarrierIcons,
   drawTurretCoreHud
 } = await import('../js/arenas/arena4/turretCoreEvent.js');
-const { DRIFTING_ROCKS_SPRITE_PATH } = await import('../js/arenas/arena4/driftingAsteroids.js');
+const { DRIFTING_ROCKS_SPRITE_PATH, DRIFTING_ASTEROID_PLATFORMS } = await import('../js/arenas/arena4/driftingAsteroids.js');
+const { drawPlanetoidTerminalAndBulkhead } = await import('../js/arenas/arena4/turretRenderer.js');
+const { killstreakState } = await import('../js/killstreaks/state.js');
+const { drawOrbitalArena4HudButton } = await import('../js/killstreaks/orbitalHud.js');
+const { tryActivateOrbitalControl, hasOrbitalCoreModule } = await import('../js/killstreaks/arenaSpecialBridge.js');
 function getPolygonSignedArea2(poly) {
   let area2 = 0;
   for (let i = 0; i < poly.length; i++) {
@@ -707,4 +711,99 @@ runTest('Test 9: Downward shot from on top damages rock; 0% HP immediately drops
   assert.equal(hasTurretCoreModule(rider), true, 'Player dropping through shattered rock must pick up freed module');
 });
 
-console.log(`\nALL ${passed}/9 ARENA_4 TURRET CORE TESTS PASSED.`);
+// Test 10: Mobile touch button visibility, safe 1115x515 position, activation, hide & world prompt
+runTest('Test 10: Mobile touch button for core module at terminal (show/hide/tap/consume + PANEL GOTOWY)', () => {
+  resetOrbitalStrike();
+  resetTurretCoreEvent(777);
+  killstreakState.orbitalTurretReady = 0;
+  killstreakState.orbitalHudButtonBounds = null;
+
+  const ps = planetoidStates[0];
+  const mobileOp = createOperatorAtTerminal(ps, 'MOB_OP', 'blue');
+  mobileOp.carriedSentryCount = 0;
+
+  const makeHudCtx = () => {
+    const texts = [];
+    const ctx = {
+      fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '10px monospace',
+      textAlign: 'left', textBaseline: 'top', globalAlpha: 1,
+      globalCompositeOperation: 'source-over', shadowBlur: 0,
+      save() {}, restore() {}, translate() {}, rotate() {},
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
+      rect() {}, roundRect() {}, fill() {}, stroke() {}, fillRect() {}, strokeRect() {},
+      drawImage() {},
+      fillText(t) { texts.push(String(t)); },
+      createRadialGradient() { throw new Error('Forbidden radial gradient in orbital HUD'); },
+      createLinearGradient() { throw new Error('Forbidden linear gradient in orbital HUD'); }
+    };
+    return { ctx, texts };
+  };
+
+  // 1) In terminal zone WITHOUT module -> button MUST be hidden
+  let hud = makeHudCtx();
+  drawOrbitalArena4HudButton(hud.ctx, 1115, 515, true, 1079, mobileOp, true);
+  assert.equal(killstreakState.orbitalHudButtonBounds, null, 'Mobile button must stay hidden without core module');
+  assert.equal(hasOrbitalCoreModule(mobileOp), false);
+
+  // 2) Grant core module while standing in terminal zone -> button MUST appear safely between sticks on 1115x515
+  assert.equal(grantTurretCoreModule(mobileOp), true);
+  assert.equal(hasOrbitalCoreModule(mobileOp), true);
+  hud = makeHudCtx();
+  drawOrbitalArena4HudButton(hud.ctx, 1115, 515, true, 1079, mobileOp, true);
+  const btn = killstreakState.orbitalHudButtonBounds;
+  assert.ok(btn, 'Mobile button MUST appear when carrying module inside terminal zone');
+  assert.ok(btn.x >= 200 && (btn.x + btn.w) <= 860, `Mobile button (${btn.x}..${btn.x + btn.w}) must stay clear of left/right sticks on 1115x515`);
+  assert.ok(btn.y >= 300 && (btn.y + btn.h) <= 510, `Mobile button y (${btn.y}..${btn.y + btn.h}) must sit cleanly at bottom-center`);
+  assert.ok(hud.texts.some((t) => t.includes('UZYJ MODULU')), `Expected UZYJ MODULU label, got ${JSON.stringify(hud.texts)}`);
+
+  // 3) Walk away from terminal WITH module still carried -> button MUST disappear immediately
+  const savedX = mobileOp.x;
+  const savedY = mobileOp.y;
+  mobileOp.x = ps.terminalX + 600;
+  mobileOp.y = ps.terminalY + 600;
+  hud = makeHudCtx();
+  drawOrbitalArena4HudButton(hud.ctx, 1115, 515, true, 1079, mobileOp, true);
+  assert.equal(killstreakState.orbitalHudButtonBounds, null, 'Mobile button must disappear when leaving terminal zone');
+
+  // 4) Return to terminal, simulate touch tap -> activates turret, consumes module, switches button to WYJDZ
+  mobileOp.x = savedX;
+  mobileOp.y = savedY;
+  hud = makeHudCtx();
+  drawOrbitalArena4HudButton(hud.ctx, 1115, 515, true, 1079, mobileOp, true);
+  assert.ok(killstreakState.orbitalHudButtonBounds, 'Mobile button must reappear upon returning to terminal');
+  assert.equal(tryActivateOrbitalControl(mobileOp, {}), true, 'Tapping mobile button must activate turret using core module');
+  assert.equal(hasOrbitalCoreModule(mobileOp), false, 'Core module must be consumed upon activation');
+
+  hud = makeHudCtx();
+  drawOrbitalArena4HudButton(hud.ctx, 1115, 515, true, 1079, mobileOp, true);
+  assert.ok(hud.texts.some((t) => t.includes('WYJDZ')), 'While controlling turret, mobile HUD must show WYJDZ exit chip');
+  assert.ok(!hud.texts.some((t) => t.includes('UZYJ MODULU')), 'UZYJ MODULU button must vanish after entering turret');
+  deactivateOrbitalTurret('test_done');
+
+  // 5) World-space terminal prompt: PANEL GOTOWY on touch vs [3] PANEL on desktop
+  const prevTouch = globalThis.window.isTouchDevice;
+  ps.localPlayerNearTerminal = true;
+  ps.coreLocked = false;
+  globalThis.window.isTouchDevice = true;
+  hud = makeHudCtx();
+  drawPlanetoidTerminalAndBulkhead(hud.ctx, ps, 1.0);
+  assert.equal(hud.texts.includes('PANEL GOTOWY'), true, 'Touch devices must show PANEL GOTOWY instead of [3] PANEL');
+  assert.equal(hud.texts.includes('[3] PANEL'), false, 'Touch devices must NOT show misleading [3] PANEL');
+  globalThis.window.isTouchDevice = false;
+  hud = makeHudCtx();
+  drawPlanetoidTerminalAndBulkhead(hud.ctx, ps, 1.0);
+  assert.equal(hud.texts.includes('[3] PANEL'), true, 'Desktop must keep [3] PANEL prompt');
+  globalThis.window.isTouchDevice = prevTouch;
+
+  // 6) Verify all 6 fractured drifting rock shard polygons have valid CW winding & >= 8 vertices
+  assert.equal(DRIFTING_ASTEROID_PLATFORMS.length, 6);
+  for (let i = 0; i < DRIFTING_ASTEROID_PLATFORMS.length; i++) {
+    const poly = DRIFTING_ASTEROID_PLATFORMS[i].polygon;
+    assert.ok(poly.length >= 8, `Drifting shard ${i} must have detailed angular polygon`);
+    const localPts = poly.map((pt) => ({ x: pt.localX, y: pt.localY }));
+    const area2 = getPolygonSignedArea2(localPts);
+    assert.ok(area2 < 0, `Drifting shard ${i} must have CW winding (signedArea2 < 0), got ${area2}`);
+  }
+});
+
+console.log(`\nALL ${passed}/10 ARENA_4 TURRET CORE TESTS PASSED.`);

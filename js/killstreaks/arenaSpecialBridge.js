@@ -69,6 +69,13 @@ export function getOrbitalTerminalPrompt(entity) {
   return _arena4OrbitalHandler.getTerminalPrompt(entity);
 }
 
+export function hasOrbitalCoreModule(entity = null) {
+  if (!_arena4OrbitalHandler || typeof _arena4OrbitalHandler.hasCoreModule !== 'function') {
+    return false;
+  }
+  return !!_arena4OrbitalHandler.hasCoreModule(entity);
+}
+
 export function tryActivateOrbitalControl(owner, options = null) {
   if (!_arena4OrbitalHandler || typeof _arena4OrbitalHandler.tryActivate !== 'function') {
     return false;
