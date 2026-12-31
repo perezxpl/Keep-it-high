@@ -61,10 +61,12 @@ const { spawnPlasmaScorch, resetPlasmaFx, drawPlasmaScorchesForPlanetoid } = awa
 const {
   spawnPlasmaBoreSparks,
   spawnCoolingBoreScar,
+  spawnPlasmaSurfaceFire,
   triggerPlasmaBoreBreakthrough,
   updatePlasmaBoreFx,
   resetPlasmaBoreFx,
   orbitalPlasmaBoreSparks,
+  orbitalPlasmaSurfaceFires,
   plasmaBoreFxStats
 } = await import('../js/arenas/arena4/plasmaBoreFx.js');
 const { bloodDecals, drawBloodDecals } = await import('../js/world/bloodDecals.js');
@@ -219,9 +221,10 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
   for (const prog of [0.35, 0.85, 1.0]) {
     orbitalBeams[0].active = true;
     orbitalBeams[0].boreActive = true;
+    orbitalBeams[0].borePierced = false;
     orbitalBeams[0].borePlanetoidId = 'BASTION';
     orbitalBeams[0].boreProgress = prog;
-    orbitalBeams[0].boreDepth = 420 * prog;
+    orbitalBeams[0].boreDepth = 240 * prog;
     orbitalBeams[0].boreRockThickness = 240;
     orbitalBeams[0].boreHitX = p3.cx - 400;
     orbitalBeams[0].boreHitY = p3.cy;
@@ -229,7 +232,8 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
     orbitalBeams[0].boreExitY = p3.cy;
     orbitalBeams[0].boreDirX = -1;
     orbitalBeams[0].boreDirY = 0;
-    spawnPlasmaBoreSparks(p3.cx - 400, p3.cy, -1, 0, 420 * prog, 0.66, prog, 2);
+    spawnPlasmaBoreSparks(p3.cx - 400, p3.cy, 1, 0, -1, 0, 2);
+    spawnPlasmaSurfaceFire(p3, p3.cx - 400, p3.cy, 1, 0, null, null, 24);
     if (prog === 1.0) triggerPlasmaBoreBreakthrough(p3.cx - 640, p3.cy, -1, 0);
 
     const clipBefore = plasmaBoreFxStats.clipCalls;
@@ -242,20 +246,27 @@ test('2. clip() IS invoked when plasma scorch, plasma bore, or mortar impact is 
     assert.equal(spy.gradientCalls, 0, `boreProgress=${prog}: 0 gradients`);
     assert.equal(spy.filterUsed, false, `boreProgress=${prog}: 0 ctx.filter`);
     assert.equal(spy.nanCount, 0, `boreProgress=${prog}: 0 NaN`);
-    assert.ok(orbitalPlasmaBoreSparks.some((s) => s.active), `boreProgress=${prog}: active blowback/breakthrough particles expected`);
+    assert.ok(orbitalPlasmaBoreSparks.some((s) => s.active), `boreProgress=${prog}: active light sparks expected`);
+    assert.ok(orbitalPlasmaSurfaceFires.some((f) => f.active), `boreProgress=${prog}: active surface fires expected`);
   }
   orbitalBeams[0].active = false;
   orbitalBeams[0].boreActive = false;
 
-  // Stygnaca blizna: 1 clip podczas stygnięcia -> 0 po pelnym wygaszeniu (5 s)
+  // Stygnacy slad termiczny: 1 clip podczas stygniecia -> 0 po pelnym wygaszeniu (5 s),
+  // ogniska powierzchniowe w przestrzeni swiata nie zwiekszaja clipCalls!
   spawnCoolingBoreScar('BASTION', -400, 0, -1, 0, 240, 240, 1.0, true);
   spy = createAuditCtx();
   drawArena4Background(spy.ctx, cam);
   assert.equal(spy.clipCalls, 1, 'Expected 1 clip() while cooling bore scar is active');
-  for (let f = 0; f < 300; f++) updatePlasmaBoreFx(1 / 60);
+  for (let f = 0; f < 300; f++) updatePlasmaBoreFx(1 / 60, planetoidStates);
   spy = createAuditCtx();
   drawArena4Background(spy.ctx, cam);
+  drawArena4Foreground(spy.ctx, cam);
   assert.equal(spy.clipCalls, 0, 'Expected 0 clip() once cooling bore scars have fully faded');
+  assert.equal(spy.maxShadowBlur, 0);
+  assert.equal(spy.gradientCalls, 0);
+  assert.equal(spy.filterUsed, false);
+  assert.equal(spy.nanCount, 0);
 
   // Reset natychmiast czysci aktywne blizny i czastki -> clipCalls === 0
   spawnCoolingBoreScar('BASTION', -400, 0, -1, 0, 240, 240, 1.0, true);

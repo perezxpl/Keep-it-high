@@ -258,7 +258,41 @@ function applyOrbitalDamage(target, damage, hitX, hitY, impVx, impVy, owner, own
   }
 }
 
-function raycastArena4Polygons(x1, y1, x2, y2, ignorePlanetoidId = null) {
+function applyOrbitalIgnite(target, attacker, durationFrames = 195, options = null) {
+  if (!target || target.isDead) return;
+  if (!target.isZombie && target.spawnProtectionTimer && target.spawnProtectionTimer > 0) return;
+
+  const hooks = getOrbitalEngineHooks();
+  if (hooks && typeof hooks.igniteCombatant === 'function') {
+    hooks.igniteCombatant(target, attacker, durationFrames, options || undefined);
+    return;
+  }
+
+  // Natywny fallback 1:1 z js/weapons/flamethrower/burn.js (zero cykli importow)
+  const opts = options || {};
+  const prevTimer = target.burnTimer || 0;
+  const prevInt = target.burnIntensity || 0;
+  const maxDur = (typeof opts.maxDuration === 'number') ? opts.maxDuration : 265;
+  const maxInt = (typeof opts.maxIntensity === 'number') ? opts.maxIntensity : 1.0;
+
+  if (prevTimer <= 0) {
+    target.burnTimer = Math.min(maxDur, durationFrames);
+  } else {
+    const addDur = (typeof opts.additiveDuration === 'number') ? opts.additiveDuration : 0;
+    target.burnTimer = Math.min(maxDur, Math.max(prevTimer, durationFrames) + addDur);
+  }
+
+  const baseInt = (typeof opts.intensity === 'number')
+    ? opts.intensity
+    : Math.min(0.85, Math.max(0.25, durationFrames / 220));
+  const addInt = (prevTimer > 0 && typeof opts.additiveIntensity === 'number') ? opts.additiveIntensity : 0;
+  const nextInt = prevTimer > 0 ? Math.max(prevInt + addInt, baseInt) : baseInt;
+
+  target.burnIntensity = Math.min(maxInt, Math.max(0.12, nextInt));
+  target.burnAttacker = attacker || target.burnAttacker;
+}
+
+function raycastArena4PolygonsInto(x1, y1, x2, y2, ignorePlanetoidId, outHit) {
   let bestT = 1.0001, bestX = x2, bestY = y2, bestNx = 0, bestNy = -1, bestPlat = null, hitAny = false;
 
   for (let i = 0; i < ARENA_4_PLATFORMS.length; i++) {
@@ -292,7 +326,28 @@ function raycastArena4Polygons(x1, y1, x2, y2, ignorePlanetoidId = null) {
     }
   }
 
-  return hitAny ? { hit: true, t: bestT, x: bestX, y: bestY, nx: bestNx, ny: bestNy, plat: bestPlat } : null;
+  if (!hitAny) {
+    if (outHit) {
+      outHit.hit = false;
+      outHit.plat = null;
+    }
+    return null;
+  }
+  outHit.hit = true;
+  outHit.t = bestT;
+  outHit.x = bestX;
+  outHit.y = bestY;
+  outHit.nx = bestNx;
+  outHit.ny = bestNy;
+  outHit.plat = bestPlat;
+  return outHit;
+}
+
+function raycastArena4Polygons(x1, y1, x2, y2, ignorePlanetoidId = null) {
+  const res = raycastArena4PolygonsInto(x1, y1, x2, y2, ignorePlanetoidId, {
+    hit: false, t: 1.0001, x: x2, y: y2, nx: 0, ny: -1, plat: null
+  });
+  return res;
 }
 
 function allocOrbitalProjectile() {
@@ -375,7 +430,9 @@ const turretDeps = {
   getHooks: getOrbitalEngineHooks,
   isHostile: isHostileToOrbital,
   applyDamage: applyOrbitalDamage,
+  igniteCombatant: applyOrbitalIgnite,
   raycastPolygons: raycastArena4Polygons,
+  raycastPolygonsInto: raycastArena4PolygonsInto,
   allocProjectile: allocOrbitalProjectile,
   damageBarrelsInRadius: damageBarrelsInFlakRadius,
   findBarrelHitOnSegment,
@@ -691,7 +748,7 @@ export function updateOrbitalStrike(dt, combatants) {
 
   tickP01Ambient(safeDt, planetoidStates[0]);
   tickP02Ambient(safeDt, planetoidStates[1]);
-  tickP03Ambient(safeDt, planetoidStates[2]);
+  tickP03Ambient(safeDt, planetoidStates[2], combatants, turretDeps);
   updateOrbitalProjectiles(safeDt, combatants);
 }
 

@@ -1,37 +1,46 @@
 // =========================================================================
-// ARENAS/ARENA4/PLASMABOREFX.JS - VFX PRZEWIERTU TERMICZNEGO P-03 ("WRZACY RDZEN")
+// ARENAS/ARENA4/PLASMABOREFX.JS - SUBTELNE ROZGRZEWANIE SKALY, ISKRY I OGNISKA P-03
 // Czysty modul-lisc (0 importow, 0 cykli DAG):
-// - ZERO rozgalezien / zylek / korzeni!
+// - ZERO kryjacej "zapalki", ZERO czarnej obwodki (#140d0c), ZERO bialej kulki na czole,
+//   ZERO kielicha wlotowego i ZERO ciezkiej eksplozji dymu/kamieni!
 // - Warstwa wewnetrzna (drawPlasmaBoreRockGlow, 1x ctx.clip() na planetoide):
-//     1. Gruby, tepy, wrzacy kanal w osi wiazki (4 koncentryczne warstwy:
-//        zweglona otoczka #140d0c -> magmowy brzeg #991b1b/#ea580c ->
-//        wrzacy srodek #f97316/#facc15 -> bialo-zolty rdzen #fef08a/#ffffff
-//        + skupione czolo wiercenia + 3 bable/fale zaru w glab kanalu).
-//     2. Wewnetrzna poswiata "goracego punktu" na wylocie (boreProgress >= 0.72).
-//     3. Stygnace blizny (4.6 s) zakotwiczone w lokalnym ukladzie planetoidy.
+//     1. Polprzezroczyste rozgrzewanie samej faktury kamienia (3-4 miekkie warstwy zaru:
+//        szeroka poswiata boczna #991b1b -> sredni zar #dc2626/#ea580c -> waska os
+//        #f97316/#fbbf24), plynnie zwezajace sie ku czolu boreDepthPx (tekstura skaly
+//        caly czas przeswituje!).
+//     2. Aktywne przebite kanaly (podczas przechodzenia wiazki na wylot) oraz
+//        miekkie stygnace slady (~4.6 s) zakotwiczone w lokalnym ukladzie planetoidy.
 // - Warstwa zewnetrzna (drawPlasmaBoreSplashRays, przestrzen swiata bez clip()):
-//     1. Kielich wlotowy (wywinieta, rozzarzona warga krateru na licu skaly).
-//     2. Stozek odrzutu zuzlu (blowback, -dir +/-38 deg): iskry, krople magmy,
-//        ciemne odlamki skaly i dym z prealokowanej puli MAX_BORE_SPARKS = 64.
-//     3. Zewnetrzny "goracy punkt" na wylocie (0.72 -> 1.00) i blysk przebicia (100%).
+//     1. Lekkie, oszczedne iskry przy przebiciu na druga strone i podczas suniecia
+//        promienia po powierzchniach (prealokowana pula MAX_BORE_SPARKS = 64).
+//     2. Lekkie ogniska powierzchniowe zakotwiczone w lokalnym ukladzie planetoidy
+//        (MAX_SURFACE_FIRES = 24, min odstep 72 px, czas palenia 4.2..5.8 s, obracaja
+//        sie 1:1 ze skala i podpalaja postacie wchodzace w plomienie).
 // ZERO shadowBlur, ZERO gradientow, ZERO ctx.filter, ZERO alokacji w draw/update.
 // ZERO EMOJIS.
 // =========================================================================
 
 export const MAX_BORE_SPARKS = 64;
-export const MAX_BORE_SCARS = 12;
-export const MAX_BORE_BURSTS = 4;
-export const BORE_HOTSPOT_START = 0.72;
+export const MAX_BORE_SCARS = 16;
+export const MAX_SURFACE_FIRES = 24;
+export const MAX_ACTIVE_PIERCED_CHANNELS = 6;
 export const BORE_SCAR_DURATION = 4.6;
+export const SURFACE_FIRE_MIN_SPACING = 72;
+export const SURFACE_FIRE_MIN_LIFE = 4.2;
+export const SURFACE_FIRE_MAX_LIFE = 5.8;
+export const SURFACE_FIRE_IGNITE_RADIUS = 48;
+export const SURFACE_FIRE_IGNITE_COOLDOWN = 0.35;
+export const SURFACE_FIRE_BURN_FRAMES = 120; // ~2.0 s odswiezane przy kontakcie z ogniem
 
 export const plasmaBoreFxStats = {
   clipCalls: 0,
   activeScars: 0,
+  activeSurfaceFires: 0,
+  activePiercedChannels: 0,
   breakthroughCount: 0
 };
 
-// Prealokowana pula czastek odrzutu (blowback), dymu/iskier wylotu oraz eksplozji przebicia
-// kind: 0 = iskra/smuga zaru, 1 = kropla stopionej magmy, 2 = ciemny odlamek skaly, 3 = dym termiczny
+// Prealokowana pula lekkich iskier (kind: 0 = jasna iskierka/smuga, 1 = drobny zar)
 export const orbitalPlasmaBoreSparks = new Array(MAX_BORE_SPARKS);
 for (let i = 0; i < MAX_BORE_SPARKS; i++) {
   orbitalPlasmaBoreSparks[i] = {
@@ -42,15 +51,13 @@ for (let i = 0; i < MAX_BORE_SPARKS; i++) {
     vx: 0,
     vy: 0,
     life: 0,
-    maxLife: 0.30,
-    size: 4.0,
-    rot: 0,
-    vrot: 0,
-    color: '#fff7ed'
+    maxLife: 0.24,
+    size: 2.2,
+    color: '#fbbf24'
   };
 }
 
-// Prealokowana pula stygnacych blizn zakotwiczonych w lokalnym ukladzie planetoidy
+// Prealokowana pula stygnacych pasm/plam rozgrzanej skaly w lokalnym ukladzie planetoidy
 export const orbitalPlasmaBoreScars = new Array(MAX_BORE_SCARS);
 for (let i = 0; i < MAX_BORE_SCARS; i++) {
   orbitalPlasmaBoreScars[i] = {
@@ -61,7 +68,7 @@ for (let i = 0; i < MAX_BORE_SCARS; i++) {
     localAng: 0,
     thickness: 240,
     reachedDepth: 120,
-    peakProgress: 0.5,
+    peakHeat: 0.5,
     pierced: false,
     life: 0,
     maxLife: BORE_SCAR_DURATION,
@@ -69,44 +76,62 @@ for (let i = 0; i < MAX_BORE_SCARS; i++) {
   };
 }
 
-// Prealokowana pula jednorazowych blyskow kierunkowych wybuchu przebicia (100%)
-export const orbitalPlasmaBoreBursts = new Array(MAX_BORE_BURSTS);
-for (let i = 0; i < MAX_BORE_BURSTS; i++) {
-  orbitalPlasmaBoreBursts[i] = {
+// Prealokowana pula aktywnie przebitych kanalow (swieca dopoki wiazka przez nie przechodzi)
+export const activePiercedBoreChannels = new Array(MAX_ACTIVE_PIERCED_CHANNELS);
+for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
+  activePiercedBoreChannels[i] = {
     active: false,
-    x: 0,
-    y: 0,
-    ux: -1,
-    uy: 0,
+    planetoidId: null,
+    localX: 0,
+    localY: 0,
+    localAng: 0,
+    thickness: 200,
+    heat: 1.0,
+    seed: 0
+  };
+}
+
+// Prealokowana pula ognisk powierzchniowych zakotwiczonych w lokalnym ukladzie planetoidy (1:1 z obrotem)
+export const orbitalPlasmaSurfaceFires = new Array(MAX_SURFACE_FIRES);
+for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
+  orbitalPlasmaSurfaceFires[i] = {
+    active: false,
+    planetoidId: null,
+    localX: 0,
+    localY: 0,
+    localNx: 0,
+    localNy: -1,
+    worldX: 0,
+    worldY: 0,
+    worldNx: 0,
+    worldNy: -1,
+    radius: 26,
     life: 0,
-    maxLife: 0.34,
-    radius: 118
+    maxLife: 5.0,
+    seed: 0,
+    owner: null,
+    ownerTeam: null,
+    igniteCooldown: 0,
+    emberTimer: 0.25
   };
 }
 
 let _boreSparkCursor = 0;
 let _boreScarCursor = 0;
-let _boreBurstCursor = 0;
+let _surfaceFireCursor = 0;
 let _boreRng = 0x51a7b0e3;
 let _scarSeedSeq = 1;
 
 const DEG = Math.PI / 180;
-const TUNNEL_SAMPLES = 10;
-const CAP_STEPS = 7;
+const BAND_SAMPLES = 10;
 
-// Prealokowane bufory wierzcholkow profilu kanalu i raycastu grubosci skaly (0 alokacji na klatke)
-const _topX = new Float32Array(TUNNEL_SAMPLES + 1);
-const _topY = new Float32Array(TUNNEL_SAMPLES + 1);
-const _botX = new Float32Array(TUNNEL_SAMPLES + 1);
-const _botY = new Float32Array(TUNNEL_SAMPLES + 1);
-const _capCos = new Float32Array(CAP_STEPS);
-const _capSin = new Float32Array(CAP_STEPS);
-for (let i = 0; i < CAP_STEPS; i++) {
-  const ang = -Math.PI * 0.5 + (Math.PI * i) / (CAP_STEPS - 1);
-  _capCos[i] = Math.cos(ang);
-  _capSin[i] = Math.sin(ang);
-}
-const _exitHitsBuf = new Float32Array(32);
+// Prealokowane bufory geometrii pasm zaru i raycastu grubosci skaly (0 alokacji na klatke)
+const _topX = new Float32Array(BAND_SAMPLES + 1);
+const _topY = new Float32Array(BAND_SAMPLES + 1);
+const _botX = new Float32Array(BAND_SAMPLES + 1);
+const _botY = new Float32Array(BAND_SAMPLES + 1);
+const _exitHitsBuf = new Float32Array(64);
+const _surfaceFireBurnOpts = Object.freeze({ maxDuration: 220, intensity: 0.62, maxIntensity: 1.0 });
 
 function clamp01(v) {
   return v < 0 ? 0 : (v > 1 ? 1 : v);
@@ -132,6 +157,21 @@ function isPointInsideLocalPolygon(poly, px, py) {
   return inside;
 }
 
+function isPointInsideWorldPolygon(poly, px, py) {
+  let inside = false;
+  const n = poly.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 function isPointInsideAnyRockPlatform(plats, px, py) {
   for (let pi = 0; pi < plats.length; pi++) {
     const plat = plats[pi];
@@ -146,10 +186,10 @@ function isPointInsideAnyRockPlatform(plats, px, py) {
 /**
  * Wyznacza dokladna grubosc litej skaly (dystans do punktu wylotu po przeciwnej stronie)
  * wzdluz lokalnego promienia (localX, localY) + t * (localDirX, localDirY).
- * Odporna na szwy miedzy stykajacymi sie blokami kolizji. ZERO alokacji na klatke.
+ * Odporna na szwy miedzy stykajacymi sie blokami kolizji i cienkie sciany. ZERO alokacji.
  */
-export function computeLocalRockExitDistance(ps, localX, localY, localDirX, localDirY, maxDist = 420) {
-  const safeMax = (Number.isFinite(maxDist) && maxDist > 48) ? maxDist : 420;
+export function computeLocalRockExitDistance(ps, localX, localY, localDirX, localDirY, maxDist = 2400) {
+  const safeMax = (Number.isFinite(maxDist) && maxDist > 16) ? maxDist : 2400;
   if (!ps || !Array.isArray(ps.platforms) || ps.platforms.length === 0) return safeMax;
   if (!Number.isFinite(localX) || !Number.isFinite(localY) || !Number.isFinite(localDirX) || !Number.isFinite(localDirY)) {
     return safeMax;
@@ -178,7 +218,7 @@ export function computeLocalRockExitDistance(ps, localX, localY, localDirX, loca
       const qx = a.localX - localX;
       const qy = a.localY - localY;
       const t = (qx * ey - qy * ex) / denom;
-      if (t <= 14 || t > safeMax) continue;
+      if (t <= 4 || t > safeMax) continue;
       const u = (qx * dy - qy * dx) / denom;
       if (u < -0.001 || u > 1.001) continue;
       if (hitCount < _exitHitsBuf.length) {
@@ -187,9 +227,15 @@ export function computeLocalRockExitDistance(ps, localX, localY, localDirX, loca
     }
   }
 
-  if (hitCount === 0) return safeMax;
+  if (hitCount === 0) {
+    // Jesli promien musnal rog i juz 8 px dalej jest w pustej przestrzeni, zwroc minimalna grubosc
+    if (!isPointInsideAnyRockPlatform(plats, localX + dx * 8, localY + dy * 8)) {
+      return 12;
+    }
+    return safeMax;
+  }
 
-  // Proste insertion sort bez alokacji
+  // Insertion sort bez alokacji
   for (let i = 1; i < hitCount; i++) {
     const key = _exitHitsBuf[i];
     let j = i - 1;
@@ -200,26 +246,119 @@ export function computeLocalRockExitDistance(ps, localX, localY, localDirX, loca
     _exitHitsBuf[j + 1] = key;
   }
 
-  // Pierwsze przeciecie, za ktorym (t + 7 px) promien opuszcza lita skale (wyjscie do jaskini lub kosmosu)
+  // Pierwsze przeciecie, za ktorym (t + 6 px) promien opuszcza lita kolizje (wyjscie do jaskini lub kosmosu)
   for (let i = 0; i < hitCount; i++) {
     const t = _exitHitsBuf[i];
-    if (t < 32) continue;
-    const probeX = localX + dx * (t + 7);
-    const probeY = localY + dy * (t + 7);
+    if (t < 6) continue;
+    const probeX = localX + dx * (t + 6);
+    const probeY = localY + dy * (t + 6);
     if (!isPointInsideAnyRockPlatform(plats, probeX, probeY)) {
-      return Math.max(48, Math.min(safeMax, t));
+      return Math.max(1, Math.min(safeMax, t));
     }
   }
 
   return safeMax;
 }
 
+/**
+ * Wyznacza grubosc pojedynczego zamknietego wielokata w przestrzeni swiata (np. dryfujaca asteroida).
+ * ZERO alokacji na klatke.
+ */
+export function computeWorldPolygonExitDistance(poly, hitX, hitY, dirX, dirY, maxDist = 2400) {
+  const safeMax = (Number.isFinite(maxDist) && maxDist > 16) ? maxDist : 2400;
+  if (!Array.isArray(poly) || poly.length < 3) return safeMax;
+  const dLen = Math.hypot(dirX, dirY);
+  if (dLen <= 1e-5) return safeMax;
+  const dx = dirX / dLen;
+  const dy = dirY / dLen;
+
+  let hitCount = 0;
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const denom = dx * ey - dy * ex;
+    if (Math.abs(denom) < 1e-7) continue;
+    const qx = a.x - hitX;
+    const qy = a.y - hitY;
+    const t = (qx * ey - qy * ex) / denom;
+    if (t <= 4 || t > safeMax) continue;
+    const u = (qx * dy - qy * dx) / denom;
+    if (u < -0.001 || u > 1.001) continue;
+    if (hitCount < _exitHitsBuf.length) {
+      _exitHitsBuf[hitCount++] = t;
+    }
+  }
+
+  if (hitCount === 0) {
+    if (!isPointInsideWorldPolygon(poly, hitX + dx * 8, hitY + dy * 8)) return 12;
+    return safeMax;
+  }
+
+  for (let i = 1; i < hitCount; i++) {
+    const key = _exitHitsBuf[i];
+    let j = i - 1;
+    while (j >= 0 && _exitHitsBuf[j] > key) {
+      _exitHitsBuf[j + 1] = _exitHitsBuf[j];
+      j--;
+    }
+    _exitHitsBuf[j + 1] = key;
+  }
+
+  for (let i = 0; i < hitCount; i++) {
+    const t = _exitHitsBuf[i];
+    if (t < 6) continue;
+    if (!isPointInsideWorldPolygon(poly, hitX + dx * (t + 6), hitY + dy * (t + 6))) {
+      return Math.max(1, Math.min(safeMax, t));
+    }
+  }
+
+  return safeMax;
+}
+
+export function clearActivePiercedBoreChannels() {
+  for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
+    activePiercedBoreChannels[i].active = false;
+    activePiercedBoreChannels[i].planetoidId = null;
+  }
+  plasmaBoreFxStats.activePiercedChannels = 0;
+}
+
+export function setActivePiercedBoreChannel(index, planetoidId, localX, localY, localDirX, localDirY, thickness, heat = 1.0, seed = 0) {
+  if (index < 0 || index >= MAX_ACTIVE_PIERCED_CHANNELS) return;
+  const ch = activePiercedBoreChannels[index];
+  if (!planetoidId || !Number.isFinite(localX) || !Number.isFinite(localY) || !Number.isFinite(thickness) || thickness < 4) {
+    if (ch.active) {
+      ch.active = false;
+      ch.planetoidId = null;
+      plasmaBoreFxStats.activePiercedChannels = Math.max(0, plasmaBoreFxStats.activePiercedChannels - 1);
+    }
+    return;
+  }
+  const dLen = Math.hypot(localDirX, localDirY);
+  if (dLen <= 1e-5) return;
+  const wasActive = ch.active;
+  ch.active = true;
+  ch.planetoidId = planetoidId;
+  ch.localX = localX;
+  ch.localY = localY;
+  ch.localAng = Math.atan2(localDirY / dLen, localDirX / dLen);
+  ch.thickness = thickness;
+  ch.heat = clamp01(heat);
+  ch.seed = seed;
+  if (!wasActive) {
+    plasmaBoreFxStats.activePiercedChannels++;
+  }
+}
+
 export function hasActiveCoolingBoreScars() {
-  return plasmaBoreFxStats.activeScars > 0;
+  return plasmaBoreFxStats.activeScars > 0 || plasmaBoreFxStats.activePiercedChannels > 0;
 }
 
 /**
- * Zapisuje stygnaca blizne przewiertu w lokalnym ukladzie planetoidy (obraca sie z nia 1:1).
+ * Zapisuje stygnacy slad rozgrzanej skaly w lokalnym ukladzie planetoidy (obraca sie z nia 1:1).
  */
 export function spawnCoolingBoreScar(
   planetoidId,
@@ -229,11 +368,11 @@ export function spawnCoolingBoreScar(
   localDirY,
   thickness,
   reachedDepth,
-  peakProgress,
+  peakHeat,
   pierced = false
 ) {
   if (!planetoidId || !Number.isFinite(localX) || !Number.isFinite(localY)) return;
-  if (!Number.isFinite(reachedDepth) || reachedDepth <= 10) return;
+  if (!Number.isFinite(reachedDepth) || reachedDepth <= 6) return;
   const dLen = Math.hypot(localDirX, localDirY);
   if (dLen <= 1e-5) return;
 
@@ -246,9 +385,9 @@ export function spawnCoolingBoreScar(
   sc.localX = localX;
   sc.localY = localY;
   sc.localAng = Math.atan2(localDirY / dLen, localDirX / dLen);
-  sc.thickness = (Number.isFinite(thickness) && thickness > 24) ? thickness : Math.max(48, reachedDepth);
-  sc.reachedDepth = Math.min(sc.thickness, Math.max(12, reachedDepth));
-  sc.peakProgress = clamp01(Number.isFinite(peakProgress) ? peakProgress : 0.35);
+  sc.thickness = (Number.isFinite(thickness) && thickness > 8) ? thickness : Math.max(24, reachedDepth);
+  sc.reachedDepth = Math.min(sc.thickness, Math.max(10, reachedDepth));
+  sc.peakHeat = clamp01(Number.isFinite(peakHeat) ? peakHeat : 0.45);
   sc.pierced = !!pierced;
   sc.maxLife = BORE_SCAR_DURATION;
   sc.life = BORE_SCAR_DURATION;
@@ -259,148 +398,56 @@ export function spawnCoolingBoreScar(
   }
 }
 
-function allocBoreParticle() {
+function allocBoreSpark() {
   const sp = orbitalPlasmaBoreSparks[_boreSparkCursor];
   _boreSparkCursor = (_boreSparkCursor + 1) % MAX_BORE_SPARKS;
   return sp;
 }
 
 /**
- * Stozek odrzutu zuzlu (blowback) z punktu wlotu NA ZEWNATRZ skaly (-dir +/-38 deg).
- * Miesza szybkie iskry/smugi, krople stopionej magmy, ciemne odlamki skaly i dym termiczny.
+ * Lekkie, subtelne iskry odskakujace wzdloz stycznej i normalnej podczas suniecia
+ * promienia po powierzchniach (planetoida / krawedz / platforma). ZERO ciezki bryl i dymu.
  */
-export function spawnPlasmaBoreSparks(hitX, hitY, dirX, dirY, depth, halfAngle, progress, count = 2) {
-  void halfAngle;
-  if (!Number.isFinite(hitX) || !Number.isFinite(hitY) || !Number.isFinite(depth) || depth < 10) return;
-  const dLen = Math.hypot(dirX, dirY);
-  const ux = dLen > 1e-5 ? (dirX / dLen) : -1;
-  const uy = dLen > 1e-5 ? (dirY / dLen) : 0;
-  // Przeciwny kierunek do wiazki (na zewnatrz z kielicha wlotowego)
-  const backAng = Math.atan2(-uy, -ux);
-  const px = -uy;
-  const py = ux;
-  const prog = clamp01(Number.isFinite(progress) ? progress : 0);
-
-  for (let n = 0; n < count; n++) {
-    const sp = allocBoreParticle();
-    const roll = nextBoreRand();
-    const coneHalf = 38 * DEG;
-    const spread = (nextBoreRand() * 2 - 1) * coneHalf;
-    const ang = backAng + spread;
-    const latOff = (nextBoreRand() * 2 - 1) * (16 + 18 * prog);
-
-    sp.active = true;
-    sp.x = hitX - ux * (4 + nextBoreRand() * 10) + px * latOff;
-    sp.y = hitY - uy * (4 + nextBoreRand() * 10) + py * latOff;
-    sp.rot = nextBoreRand() * Math.PI * 2;
-    sp.vrot = (nextBoreRand() - 0.5) * 11;
-
-    if (roll < 0.46) {
-      // Szybkie, jasne iskry / smugi zaru
-      const speed = 260 + nextBoreRand() * 290 + prog * 150;
-      const life = 0.16 + nextBoreRand() * 0.18;
-      sp.kind = 0;
-      sp.vx = Math.cos(ang) * speed;
-      sp.vy = Math.sin(ang) * speed;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 3.0 + nextBoreRand() * 2.4 + prog * 1.4;
-      sp.color = nextBoreRand() < 0.48 ? '#fff7ed' : '#fbbf24';
-    } else if (roll < 0.72) {
-      // Ciezsze krople stopionej magmy
-      const speed = 135 + nextBoreRand() * 180 + prog * 85;
-      const life = 0.28 + nextBoreRand() * 0.24;
-      sp.kind = 1;
-      sp.vx = Math.cos(ang) * speed;
-      sp.vy = Math.sin(ang) * speed;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 5.2 + nextBoreRand() * 4.4 + prog * 2.2;
-      sp.color = nextBoreRand() < 0.55 ? '#f97316' : '#dc2626';
-    } else if (roll < 0.88) {
-      // Ciemne odlamki rozkruszanej skaly
-      const speed = 120 + nextBoreRand() * 175 + prog * 65;
-      const life = 0.30 + nextBoreRand() * 0.28;
-      sp.kind = 2;
-      sp.vx = Math.cos(ang) * speed;
-      sp.vy = Math.sin(ang) * speed;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 5.5 + nextBoreRand() * 5.0;
-      sp.color = nextBoreRand() < 0.5 ? '#292524' : '#44403c';
-    } else {
-      // Lekkie kleby ciemnego dymu termicznego
-      const speed = 65 + nextBoreRand() * 95 + prog * 40;
-      const life = 0.42 + nextBoreRand() * 0.34;
-      sp.kind = 3;
-      sp.vx = Math.cos(ang) * speed;
-      sp.vy = Math.sin(ang) * speed;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 13 + nextBoreRand() * 12 + prog * 8;
-      sp.color = nextBoreRand() < 0.5 ? '#1c1917' : '#292524';
+export function spawnPlasmaBoreSparks(hitX, hitY, nx, ny, dirX, dirY, count = 2) {
+  if (!Number.isFinite(hitX) || !Number.isFinite(hitY)) return;
+  const nLen = Math.hypot(nx || 0, ny || 0);
+  let unx = nLen > 1e-5 ? (nx / nLen) : 0;
+  let uny = nLen > 1e-5 ? (ny / nLen) : -1;
+  if (nLen <= 1e-5) {
+    const dLen = Math.hypot(dirX || 0, dirY || 0);
+    if (dLen > 1e-5) {
+      unx = -dirX / dLen;
+      uny = -dirY / dLen;
     }
   }
-}
+  const tx = -uny;
+  const ty = unx;
+  const safeCount = Math.min(4, Math.max(1, count | 0));
 
-/**
- * Emisja subtelnego dymku (t=0..0.45) oraz pojedynczych iskier (t>=0.45)
- * na "goracym punkcie" wylotowym po przeciwnej stronie skaly (boreProgress >= 0.72).
- */
-export function spawnPlasmaBoreHotspotFx(exitX, exitY, dirX, dirY, hotspotT) {
-  if (!Number.isFinite(exitX) || !Number.isFinite(exitY)) return;
-  const t = clamp01(Number.isFinite(hotspotT) ? hotspotT : 0);
-  const dLen = Math.hypot(dirX, dirY);
-  const ux = dLen > 1e-5 ? (dirX / dLen) : -1;
-  const uy = dLen > 1e-5 ? (dirY / dLen) : 0;
-  const outAng = Math.atan2(uy, ux);
-  const px = -uy;
-  const py = ux;
+  for (let n = 0; n < safeCount; n++) {
+    const sp = allocBoreSpark();
+    const side = nextBoreRand() < 0.5 ? -1 : 1;
+    const tangSpd = (140 + nextBoreRand() * 240) * side;
+    const normSpd = 65 + nextBoreRand() * 145;
+    const life = 0.14 + nextBoreRand() * 0.16;
 
-  // Subtelny ciemny dymek uchodzacy ze sciany wylotowej
-  if (nextBoreRand() < (t < 0.45 ? 0.42 : 0.32)) {
-    const sm = allocBoreParticle();
-    const ang = outAng + (nextBoreRand() * 2 - 1) * (32 * DEG);
-    const spd = 45 + nextBoreRand() * 75 + t * 40;
-    const life = 0.38 + nextBoreRand() * 0.30;
-    sm.active = true;
-    sm.kind = 3;
-    sm.x = exitX + ux * 6 + px * ((nextBoreRand() * 2 - 1) * 14);
-    sm.y = exitY + uy * 6 + py * ((nextBoreRand() * 2 - 1) * 14);
-    sm.vx = Math.cos(ang) * spd;
-    sm.vy = Math.sin(ang) * spd;
-    sm.life = life;
-    sm.maxLife = life;
-    sm.size = 11 + nextBoreRand() * 10 + t * 6;
-    sm.rot = 0;
-    sm.vrot = 0;
-    sm.color = '#1c1917';
-  }
-
-  // Od t >= 0.45 pierwsze pojedyncze iskry wyrywajace sie na zewnatrz
-  if (t >= 0.45 && nextBoreRand() < (0.35 + (t - 0.45) * 1.1)) {
-    const sp = allocBoreParticle();
-    const ang = outAng + (nextBoreRand() * 2 - 1) * (36 * DEG);
-    const spd = 190 + nextBoreRand() * 240 + t * 140;
-    const life = 0.16 + nextBoreRand() * 0.16;
     sp.active = true;
-    sp.kind = nextBoreRand() < 0.72 ? 0 : 1;
-    sp.x = exitX + ux * 5 + px * ((nextBoreRand() * 2 - 1) * 10);
-    sp.y = exitY + uy * 5 + py * ((nextBoreRand() * 2 - 1) * 10);
-    sp.vx = Math.cos(ang) * spd;
-    sp.vy = Math.sin(ang) * spd;
+    sp.kind = nextBoreRand() < 0.78 ? 0 : 1;
+    sp.x = hitX + unx * (2 + nextBoreRand() * 5) + tx * ((nextBoreRand() - 0.5) * 14);
+    sp.y = hitY + uny * (2 + nextBoreRand() * 5) + ty * ((nextBoreRand() - 0.5) * 14);
+    sp.vx = tx * tangSpd + unx * normSpd;
+    sp.vy = ty * tangSpd + uny * normSpd;
     sp.life = life;
     sp.maxLife = life;
-    sp.size = sp.kind === 0 ? (3.2 + nextBoreRand() * 2.2) : (5.0 + nextBoreRand() * 3.0);
-    sp.rot = 0;
-    sp.vrot = 0;
-    sp.color = sp.kind === 0 ? (t > 0.85 ? '#ffffff' : '#fbbf24') : '#f97316';
+    sp.size = sp.kind === 0 ? (1.8 + nextBoreRand() * 1.4) : (2.2 + nextBoreRand() * 1.2);
+    const colRoll = nextBoreRand();
+    sp.color = colRoll < 0.35 ? '#fff7ed' : (colRoll < 0.78 ? '#fbbf24' : '#f97316');
   }
 }
 
 /**
- * Jednorazowa eksplozja kierunkowa przebicia (100%) w punkcie wylotu (+dir +/-45 deg):
- * chmura ciemnego dymu, gesty wystrzal jasnych iskier, kropli magmy i bryl skaly.
+ * Lekki, krotki rozprysk drobnych jasnych iskier przy przebiciu na druga strone kolizji.
+ * ZERO wielkiej kuli ognia, ZERO ciezkich bryl skaly i ZERO ciemnej chmury dymu.
  */
 export function triggerPlasmaBoreBreakthrough(exitX, exitY, dirX, dirY) {
   if (!Number.isFinite(exitX) || !Number.isFinite(exitY)) return;
@@ -411,85 +458,133 @@ export function triggerPlasmaBoreBreakthrough(exitX, exitY, dirX, dirY) {
   const px = -uy;
   const py = ux;
 
-  const br = orbitalPlasmaBoreBursts[_boreBurstCursor];
-  _boreBurstCursor = (_boreBurstCursor + 1) % MAX_BORE_BURSTS;
-  br.active = true;
-  br.x = exitX;
-  br.y = exitY;
-  br.ux = ux;
-  br.uy = uy;
-  br.life = 0.34;
-  br.maxLife = 0.34;
-  br.radius = 128;
-
   plasmaBoreFxStats.breakthroughCount++;
 
-  const coneHalf = 45 * DEG;
-  const burstCount = 24;
+  const coneHalf = 42 * DEG;
+  const burstCount = 12;
   for (let i = 0; i < burstCount; i++) {
-    const sp = allocBoreParticle();
+    const sp = allocBoreSpark();
     const spread = (nextBoreRand() * 2 - 1) * coneHalf;
     const ang = outAng + spread;
-    const lat = (nextBoreRand() * 2 - 1) * 18;
-    sp.active = true;
-    sp.x = exitX + ux * (4 + nextBoreRand() * 14) + px * lat;
-    sp.y = exitY + uy * (4 + nextBoreRand() * 14) + py * lat;
-    sp.rot = nextBoreRand() * Math.PI * 2;
-    sp.vrot = (nextBoreRand() - 0.5) * 14;
+    const lat = (nextBoreRand() * 2 - 1) * 12;
+    const spd = 210 + nextBoreRand() * 270;
+    const life = 0.16 + nextBoreRand() * 0.20;
 
-    if (i < 6) {
-      // Chmura ciemnego dymu
-      const spd = 85 + nextBoreRand() * 155;
-      const life = 0.55 + nextBoreRand() * 0.42;
-      sp.kind = 3;
-      sp.vx = Math.cos(ang) * spd;
-      sp.vy = Math.sin(ang) * spd;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 20 + nextBoreRand() * 18;
-      sp.color = (i & 1) === 0 ? '#1c1917' : '#292524';
-    } else if (i < 16) {
-      // Gesty wystrzal jasnych iskier
-      const spd = 340 + nextBoreRand() * 440;
-      const life = 0.20 + nextBoreRand() * 0.24;
-      sp.kind = 0;
-      sp.vx = Math.cos(ang) * spd;
-      sp.vy = Math.sin(ang) * spd;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 4.2 + nextBoreRand() * 3.0;
-      sp.color = (i % 3) === 0 ? '#ffffff' : ((i % 3) === 1 ? '#fff7ed' : '#fbbf24');
-    } else if (i < 21) {
-      // Rozzarzone krople magmy
-      const spd = 190 + nextBoreRand() * 260;
-      const life = 0.36 + nextBoreRand() * 0.28;
-      sp.kind = 1;
-      sp.vx = Math.cos(ang) * spd;
-      sp.vy = Math.sin(ang) * spd;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 7.5 + nextBoreRand() * 5.5;
-      sp.color = (i & 1) === 0 ? '#f97316' : '#dc2626';
-    } else {
-      // Rozkruszone bryly skaly
-      const spd = 160 + nextBoreRand() * 230;
-      const life = 0.44 + nextBoreRand() * 0.34;
-      sp.kind = 2;
-      sp.vx = Math.cos(ang) * spd;
-      sp.vy = Math.sin(ang) * spd;
-      sp.life = life;
-      sp.maxLife = life;
-      sp.size = 9.0 + nextBoreRand() * 6.5;
-      sp.color = (i & 1) === 0 ? '#292524' : '#44403c';
-    }
+    sp.active = true;
+    sp.kind = i < 9 ? 0 : 1;
+    sp.x = exitX + ux * (2 + nextBoreRand() * 8) + px * lat;
+    sp.y = exitY + uy * (2 + nextBoreRand() * 8) + py * lat;
+    sp.vx = Math.cos(ang) * spd;
+    sp.vy = Math.sin(ang) * spd;
+    sp.life = life;
+    sp.maxLife = life;
+    sp.size = sp.kind === 0 ? (2.0 + nextBoreRand() * 1.5) : (2.6 + nextBoreRand() * 1.4);
+    sp.color = (i % 3) === 0 ? '#fff7ed' : ((i % 3) === 1 ? '#fbbf24' : '#f97316');
   }
 }
 
-export function updatePlasmaBoreFx(safeDt) {
+/**
+ * Zapala male, zywe ognisko powierzchniowe zakotwiczone w lokalnym ukladzie planetoidy
+ * (lub przestrzeni swiata dla obiektow bez planetoidId).
+ * Pilnuje minimalnego odstepu przestrzennego (SURFACE_FIRE_MIN_SPACING = 72 px)
+ * i limitu puli (MAX_SURFACE_FIRES = 24), zeby szybkie machanie promieniem nie zapychalo FPS.
+ */
+export function spawnPlasmaSurfaceFire(
+  planetoidState,
+  worldX,
+  worldY,
+  worldNx,
+  worldNy,
+  owner = null,
+  ownerTeam = null,
+  radius = 26
+) {
+  if (!Number.isFinite(worldX) || !Number.isFinite(worldY)) return false;
+  const nLen = Math.hypot(worldNx || 0, worldNy || 0);
+  const wnx = nLen > 1e-5 ? (worldNx / nLen) : 0;
+  const wny = nLen > 1e-5 ? (worldNy / nLen) : -1;
+
+  const pid = (planetoidState && planetoidState.id) ? planetoidState.id : null;
+  let localX = worldX;
+  let localY = worldY;
+  let localNx = wnx;
+  let localNy = wny;
+
+  if (pid) {
+    const cosP = Number.isFinite(planetoidState.cos) ? planetoidState.cos : Math.cos(planetoidState.angle || 0);
+    const sinP = Number.isFinite(planetoidState.sin) ? planetoidState.sin : Math.sin(planetoidState.angle || 0);
+    const relX = worldX - planetoidState.cx;
+    const relY = worldY - planetoidState.cy;
+    localX = relX * cosP + relY * sinP;
+    localY = -relX * sinP + relY * cosP;
+    localNx = wnx * cosP + wny * sinP;
+    localNy = -wnx * sinP + wny * cosP;
+  }
+
+  // Sprawdz minimalny odstep (72 px) od istniejacych ognisk na tej samej powierzchni
+  const minDistSq = SURFACE_FIRE_MIN_SPACING * SURFACE_FIRE_MIN_SPACING;
+  let freeSlot = null;
+  let oldestSlot = null;
+  let oldestLife = Infinity;
+
+  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
+    const f = orbitalPlasmaSurfaceFires[i];
+    if (!f.active) {
+      if (!freeSlot) freeSlot = f;
+      continue;
+    }
+    if (f.life < oldestLife) {
+      oldestLife = f.life;
+      oldestSlot = f;
+    }
+    if (f.planetoidId === pid) {
+      const dx = pid ? (f.localX - localX) : (f.worldX - worldX);
+      const dy = pid ? (f.localY - localY) : (f.worldY - worldY);
+      if (dx * dx + dy * dy < minDistSq) {
+        // Odswiez istniejace ognisko w poblizu zamiast dublowac sloty
+        f.life = Math.max(f.life, f.maxLife * 0.92);
+        if (owner) {
+          f.owner = owner;
+          f.ownerTeam = ownerTeam || null;
+        }
+        return false;
+      }
+    }
+  }
+
+  const slot = freeSlot || oldestSlot || orbitalPlasmaSurfaceFires[_surfaceFireCursor];
+  _surfaceFireCursor = (_surfaceFireCursor + 1) % MAX_SURFACE_FIRES;
+
+  const wasActive = slot.active;
+  const maxLife = SURFACE_FIRE_MIN_LIFE + nextBoreRand() * (SURFACE_FIRE_MAX_LIFE - SURFACE_FIRE_MIN_LIFE);
+  slot.active = true;
+  slot.planetoidId = pid;
+  slot.localX = localX;
+  slot.localY = localY;
+  slot.localNx = localNx;
+  slot.localNy = localNy;
+  slot.worldX = worldX;
+  slot.worldY = worldY;
+  slot.worldNx = wnx;
+  slot.worldNy = wny;
+  slot.radius = Math.max(18, Math.min(36, Number.isFinite(radius) ? radius : 26));
+  slot.life = maxLife;
+  slot.maxLife = maxLife;
+  slot.seed = nextBoreRand() * 62.83;
+  slot.owner = owner || null;
+  slot.ownerTeam = ownerTeam || null;
+  slot.igniteCooldown = 0;
+  slot.emberTimer = 0.20 + nextBoreRand() * 0.35;
+
+  if (!wasActive) {
+    plasmaBoreFxStats.activeSurfaceFires++;
+  }
+  return true;
+}
+
+export function updatePlasmaBoreFx(safeDt, planetoids = null, combatants = null, igniteFn = null, isHostileFn = null) {
   const dt = (typeof safeDt === 'number' && safeDt > 0 && safeDt < 0.1) ? safeDt : (1 / 60);
-  const sparkDrag = Math.max(0.68, 1 - dt * 2.5);
-  const smokeDrag = Math.max(0.65, 1 - dt * 3.2);
-  const magmaDrop = 95 * dt;
+  const sparkDrag = Math.max(0.72, 1 - dt * 2.8);
 
   for (let i = 0; i < MAX_BORE_SPARKS; i++) {
     const sp = orbitalPlasmaBoreSparks[i];
@@ -501,20 +596,8 @@ export function updatePlasmaBoreFx(safeDt) {
     }
     sp.x += sp.vx * dt;
     sp.y += sp.vy * dt;
-    if (sp.kind === 3) {
-      sp.vx *= smokeDrag;
-      sp.vy *= smokeDrag;
-    } else if (sp.kind === 1) {
-      sp.vx *= sparkDrag;
-      sp.vy = sp.vy * sparkDrag + magmaDrop;
-    } else if (sp.kind === 2) {
-      sp.vx *= sparkDrag;
-      sp.vy = sp.vy * sparkDrag + magmaDrop * 0.55;
-      sp.rot += sp.vrot * dt;
-    } else {
-      sp.vx *= sparkDrag;
-      sp.vy *= sparkDrag;
-    }
+    sp.vx *= sparkDrag;
+    sp.vy *= sparkDrag;
   }
 
   let activeScars = 0;
@@ -525,21 +608,101 @@ export function updatePlasmaBoreFx(safeDt) {
     if (sc.life <= 0) {
       sc.active = false;
       sc.life = 0;
+      sc.planetoidId = null;
       continue;
     }
     activeScars++;
   }
   plasmaBoreFxStats.activeScars = activeScars;
 
-  for (let i = 0; i < MAX_BORE_BURSTS; i++) {
-    const br = orbitalPlasmaBoreBursts[i];
-    if (!br.active) continue;
-    br.life -= dt;
-    if (br.life <= 0) {
-      br.active = false;
-      br.life = 0;
+  // Aktualizacja ognisk powierzchniowych (obrot 1:1 z planetoida, delikatne iskierki i podpalanie postaci)
+  const hasPlanetoids = Array.isArray(planetoids) && planetoids.length > 0;
+  const hasCombatants = Array.isArray(combatants) && combatants.length > 0 && typeof igniteFn === 'function';
+  let activeFires = 0;
+  let emberBudget = 1;
+
+  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
+    const f = orbitalPlasmaSurfaceFires[i];
+    if (!f.active) continue;
+    f.life -= dt;
+    if (f.life <= 0) {
+      f.active = false;
+      f.life = 0;
+      f.planetoidId = null;
+      f.owner = null;
+      f.ownerTeam = null;
+      continue;
+    }
+    activeFires++;
+
+    // Synchronizacja pozycji i normalnej z obracajaca sie planetoida
+    if (f.planetoidId && hasPlanetoids) {
+      for (let p = 0; p < planetoids.length; p++) {
+        const ps = planetoids[p];
+        if (ps && ps.id === f.planetoidId) {
+          const cosP = Number.isFinite(ps.cos) ? ps.cos : Math.cos(ps.angle || 0);
+          const sinP = Number.isFinite(ps.sin) ? ps.sin : Math.sin(ps.angle || 0);
+          f.worldX = ps.cx + f.localX * cosP - f.localY * sinP;
+          f.worldY = ps.cy + f.localX * sinP + f.localY * cosP;
+          f.worldNx = f.localNx * cosP - f.localNy * sinP;
+          f.worldNy = f.localNx * sinP + f.localNy * cosP;
+          break;
+        }
+      }
+    }
+
+    // Rzadka, subtelna iskierka unoszaca sie z ognia (max 1/klatke lacznie dla calej puli)
+    if (emberBudget > 0 && f.life > 0.6) {
+      f.emberTimer -= dt;
+      if (f.emberTimer <= 0) {
+        f.emberTimer = 0.42 + nextBoreRand() * 0.55;
+        emberBudget--;
+        const sp = allocBoreSpark();
+        const tx = -f.worldNy;
+        const ty = f.worldNx;
+        const lat = (nextBoreRand() - 0.5) * f.radius * 1.1;
+        const outSpd = 45 + nextBoreRand() * 75;
+        const sideSpd = (nextBoreRand() - 0.5) * 45;
+        const life = 0.22 + nextBoreRand() * 0.20;
+        sp.active = true;
+        sp.kind = 1;
+        sp.x = f.worldX + tx * lat + f.worldNx * 4;
+        sp.y = f.worldY + ty * lat + f.worldNy * 4;
+        sp.vx = f.worldNx * outSpd + tx * sideSpd;
+        sp.vy = f.worldNy * outSpd + ty * sideSpd;
+        sp.life = life;
+        sp.maxLife = life;
+        sp.size = 1.8 + nextBoreRand() * 1.2;
+        sp.color = nextBoreRand() < 0.55 ? '#fbbf24' : '#f97316';
+      }
+    }
+
+    // Podpalanie postaci wchodzacych w plonacy fragment powierzchni (z lekkim cooldownem)
+    if (f.igniteCooldown > 0) {
+      f.igniteCooldown = Math.max(0, f.igniteCooldown - dt);
+    } else if (hasCombatants) {
+      const hitR = f.radius + 26;
+      const hitRSq = hitR * hitR;
+      let ignitedAny = false;
+      for (let c = 0; c < combatants.length; c++) {
+        const tgt = combatants[c];
+        if (!tgt || tgt.isDead || tgt.active === false) continue;
+        if (typeof isHostileFn === 'function' && !isHostileFn(tgt, f.owner, f.ownerTeam)) continue;
+        const cx = tgt.x + (tgt.w || 24) * 0.5;
+        const cy = tgt.y + (tgt.h || 70) * 0.60;
+        const dx = cx - f.worldX;
+        const dy = cy - f.worldY;
+        if (dx * dx + dy * dy <= hitRSq) {
+          igniteFn(tgt, f.owner, SURFACE_FIRE_BURN_FRAMES, _surfaceFireBurnOpts);
+          ignitedAny = true;
+        }
+      }
+      if (ignitedAny) {
+        f.igniteCooldown = SURFACE_FIRE_IGNITE_COOLDOWN;
+      }
     }
   }
+  plasmaBoreFxStats.activeSurfaceFires = activeFires;
 }
 
 export function resetPlasmaBoreFx() {
@@ -551,295 +714,159 @@ export function resetPlasmaBoreFx() {
     orbitalPlasmaBoreScars[i].life = 0;
     orbitalPlasmaBoreScars[i].planetoidId = null;
   }
-  for (let i = 0; i < MAX_BORE_BURSTS; i++) {
-    orbitalPlasmaBoreBursts[i].active = false;
-    orbitalPlasmaBoreBursts[i].life = 0;
+  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
+    const f = orbitalPlasmaSurfaceFires[i];
+    f.active = false;
+    f.life = 0;
+    f.planetoidId = null;
+    f.owner = null;
+    f.ownerTeam = null;
+    f.igniteCooldown = 0;
   }
+  clearActivePiercedBoreChannels();
   plasmaBoreFxStats.activeScars = 0;
+  plasmaBoreFxStats.activeSurfaceFires = 0;
   _boreSparkCursor = 0;
   _boreScarCursor = 0;
-  _boreBurstCursor = 0;
+  _surfaceFireCursor = 0;
   _boreRng = 0x51a7b0e3;
 }
 
 /**
- * Rysuje pojedyncza, gruba, tepo zakonczona warstwe kanalu bez jakichkolwiek rozgalezien.
- * Delikatna niskoczestotliwosciowa nieregularnosc brzegow + lejek wlotowy + zaokraglone czolo.
+ * Rysuje miekkie, polprzezroczyste pasmo rozgrzania kamienia wzdluz 0..depth,
+ * ktore plynnie zweza sie i wygasa ku koncowi (ZERO twardej kulki/kapsla na czole!).
  * ZERO alokacji na klatke.
  */
-function fillMoltenChannelLayer(
+function fillSoftThermalBand(
   ctx,
   depth,
-  baseHalfW,
-  funnelBoost,
-  tipRound,
+  halfWEntry,
+  halfWTip,
+  taperStartFrac,
   wobbleAmp,
-  wobblePhase,
+  phase,
   seed,
   color,
   alpha
 ) {
-  if (depth <= 2 || baseHalfW <= 0.8 || alpha <= 0.01) return;
-  const effTip = Math.min(tipRound, depth * 0.55);
-  const bodyEnd = Math.max(0, depth - effTip);
-  const startX = -10;
-  const spanX = Math.max(4, bodyEnd - startX);
+  if (depth <= 2 || halfWEntry <= 0.6 || alpha <= 0.008) return;
+  const startX = -4;
+  const spanX = Math.max(4, depth - startX);
+  const tStart = clamp01(taperStartFrac);
+  const tDenom = Math.max(0.05, 1 - tStart);
 
-  for (let s = 0; s <= TUNNEL_SAMPLES; s++) {
-    const u = s / TUNNEL_SAMPLES;
+  for (let s = 0; s <= BAND_SAMPLES; s++) {
+    const u = s / BAND_SAMPLES;
     const x = startX + u * spanX;
-    // Lejek wlotowy przy pierwszych ~34% dlugosci
-    const funnelT = u < 0.34 ? (1 - u / 0.34) : 0;
-    const funnel = funnelBoost * funnelT * funnelT;
-    // Wygaszanie falowania u samego czola, aby gladko zamknac polkule
-    const tipEnv = s === TUNNEL_SAMPLES ? 0.15 : (s === 0 ? 0.40 : 1.0);
-    const wTop = (
-      Math.sin(u * 5.8 + seed + wobblePhase) * 0.65
-      + Math.cos(u * 9.4 - seed * 1.3) * 0.35
-    ) * wobbleAmp * tipEnv;
-    const wBot = (
-      Math.sin(u * 6.3 + seed * 1.6 - wobblePhase * 0.75) * 0.65
-      + Math.cos(u * 8.9 + seed) * 0.35
-    ) * wobbleAmp * tipEnv;
+    let widthProfile = 1.0;
+    if (u > tStart) {
+      const k = (u - tStart) / tDenom; // 0 -> 1 na koncu pasma
+      const smooth = 1 - k * k * (3 - 2 * k);
+      widthProfile = Math.max(0, smooth);
+    }
+    const baseHalfW = halfWTip + (halfWEntry - halfWTip) * widthProfile;
+    const endFade = (s === BAND_SAMPLES) ? 0.0 : (s === 0 ? 0.45 : widthProfile);
+    const wTop = Math.sin(u * 6.4 + seed + phase) * wobbleAmp * endFade;
+    const wBot = Math.cos(u * 5.9 - seed * 1.4 - phase * 0.7) * wobbleAmp * endFade;
 
-    const halfTop = Math.max(1.2, baseHalfW + funnel + wTop);
-    const halfBot = Math.max(1.2, baseHalfW + funnel + wBot);
+    const hTop = Math.max(0.4, baseHalfW + wTop);
+    const hBot = Math.max(0.4, baseHalfW + wBot);
     _topX[s] = x;
-    _topY[s] = -halfTop;
+    _topY[s] = -hTop;
     _botX[s] = x;
-    _botY[s] = halfBot;
+    _botY[s] = hBot;
   }
-
-  const endRy = Math.max(1.5, (-_topY[TUNNEL_SAMPLES] + _botY[TUNNEL_SAMPLES]) * 0.5);
-  const endMidY = (_topY[TUNNEL_SAMPLES] + _botY[TUNNEL_SAMPLES]) * 0.5;
 
   ctx.fillStyle = color;
   ctx.globalAlpha = alpha;
   ctx.beginPath();
   ctx.moveTo(_topX[0], _topY[0]);
-  for (let s = 1; s <= TUNNEL_SAMPLES; s++) {
+  for (let s = 1; s <= BAND_SAMPLES; s++) {
     ctx.lineTo(_topX[s], _topY[s]);
   }
-  // Tepe, zaokraglone czolo wiercenia (polkole / polelipsa bez szpicow i rozgalezien)
-  for (let c = 1; c < CAP_STEPS - 1; c++) {
-    ctx.lineTo(bodyEnd + _capCos[c] * effTip, endMidY + _capSin[c] * endRy);
-  }
-  for (let s = TUNNEL_SAMPLES; s >= 0; s--) {
+  // Miekki, lekko zaokraglony czubek bez zadnej kulki
+  ctx.lineTo(depth + 2, 0);
+  for (let s = BAND_SAMPLES; s >= 0; s--) {
     ctx.lineTo(_botX[s], _botY[s]);
   }
   ctx.closePath();
   ctx.fill();
 }
 
-function drawCoolingBoreScarLocal(ctx, sc) {
-  const frac = clamp01(sc.life / Math.max(0.1, sc.maxLife));
-  const age = 1 - frac; // 0 = swiezy, 1 = wygaszony
-  const scale = 0.68 + 0.32 * sc.peakProgress;
-  const depth = sc.reachedDepth;
-  const seed = sc.seed;
-
-  ctx.save();
-  ctx.translate(sc.localX, sc.localY);
-  ctx.rotate(sc.localAng);
-  ctx.globalCompositeOperation = 'source-over';
-
-  // 1. Zweglona otoczka utrzymuje sie najdluzej i gasnie plynnie pod koniec (~3..4.6 s)
-  const charAlpha = age < 0.65 ? 0.88 : Math.max(0, 0.88 * (1 - (age - 0.65) / 0.35));
-  if (charAlpha > 0.015) {
-    fillMoltenChannelLayer(ctx, depth, 52 * scale, 22 * scale, 32 * scale, 3.8, 0, seed, '#140d0c', charAlpha);
-  }
-
-  // 2. Ciemnoczerwony zar krawedzi (gasnie do ~3.5 s, age ~ 0.76)
-  if (age < 0.78) {
-    const redF = 1 - age / 0.78;
-    fillMoltenChannelLayer(ctx, depth, 39 * scale, 17 * scale, 26 * scale, 3.0, 0, seed + 0.7, '#991b1b', 0.86 * redF);
-    if (age < 0.56) {
-      const magF = 1 - age / 0.56;
-      fillMoltenChannelLayer(ctx, depth, 29 * scale, 13 * scale, 21 * scale, 2.4, 0, seed + 1.4, '#ea580c', 0.86 * magF);
-    }
-  }
-
-  // 3. Pomaranczowo-zloty srodek (gasnie do ~2.0 s, age ~ 0.44)
-  if (age < 0.45) {
-    const orgF = 1 - age / 0.45;
-    fillMoltenChannelLayer(ctx, depth, 21 * scale, 9 * scale, 16 * scale, 1.8, 0, seed + 2.1, '#f97316', 0.88 * orgF);
-  }
-
-  // 4. Bialy rdzen gasnie w pierwszej sekundzie (age < 0.22)
-  if (age < 0.22) {
-    const coreF = 1 - age / 0.22;
-    fillMoltenChannelLayer(ctx, depth, 11 * scale, 5 * scale, 10 * scale, 1.0, 0, seed + 2.9, '#fef08a', 0.90 * coreF);
-    fillMoltenChannelLayer(ctx, depth, 6 * scale, 2.5 * scale, 6 * scale, 0.5, 0, seed + 3.4, '#ffffff', 0.80 * coreF);
-  }
-
-  // Jesli blizna byla przebita, delikatnie stygnacy krater wylotowy
-  if (sc.pierced && age < 0.65) {
-    const exitF = 1 - age / 0.65;
-    ctx.fillStyle = '#140d0c';
-    ctx.globalAlpha = 0.78 * exitF;
-    ctx.beginPath();
-    ctx.arc(sc.thickness, 0, 42 * scale, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#991b1b';
-    ctx.globalAlpha = 0.72 * exitF * exitF;
-    ctx.beginPath();
-    ctx.arc(sc.thickness, 0, 26 * scale, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.restore();
-}
-
-function drawActiveMoltenChannelLocal(ctx, localX, localY, localAng, thickness, prog, tNow) {
-  const depth = Math.max(12, thickness * prog);
-  const scale = 0.68 + 0.32 * prog;
-  const pulse = 0.5 + 0.5 * Math.sin(tNow * 14.0);
-  const boilPhase = tNow * 2.4;
+/**
+ * Rysuje subtelne, polprzezroczyste rozgrzewanie samej skaly w linii promienia i miekko na boki.
+ * Tekstura planetoidy caly czas przeswituje przez zar!
+ * ZERO #140d0c, ZERO bialej kulki, ZERO kryjacego paska.
+ */
+function drawSubtleRockThermalGlowLocal(ctx, localX, localY, localAng, depth, heat, pierced, tNow, seed, coolAge = 0) {
+  if (depth <= 3 || heat <= 0.02) return;
+  const h = clamp01(heat);
+  const pulse = 0.94 + 0.06 * Math.sin(tNow * 10.0 + seed);
+  const phase = coolAge > 0 ? 0 : (tNow * 1.4);
+  // Podczas przebicia na wylot pasmo nie zweza sie przed koncem (przechodzi cala grubosc)
+  const taperWide = pierced ? 0.90 : 0.48;
+  const taperMid = pierced ? 0.88 : 0.42;
+  const taperCore = pierced ? 0.85 : 0.35;
+  const tipScale = pierced ? 0.72 : 0.0;
 
   ctx.save();
   ctx.translate(localX, localY);
   ctx.rotate(localAng);
-  ctx.globalCompositeOperation = 'source-over';
 
-  // WARSTWA 1: Zweglona otoczka spalonej skaly (ostro odcina goracy tunel od szarego kamienia)
-  fillMoltenChannelLayer(
-    ctx, depth,
-    54 * scale, 24 * scale, 34 * scale, 4.2, boilPhase * 0.25, 0.3,
-    '#140d0c', 0.92
-  );
-
-  // WARSTWA 2: Ciemnoczerwony / magmowy brzeg topienia (#991b1b -> #ea580c)
-  fillMoltenChannelLayer(
-    ctx, depth,
-    41 * scale, 19 * scale, 28 * scale, 3.6, boilPhase * 0.55, 1.1,
-    '#991b1b', 0.94
-  );
-  fillMoltenChannelLayer(
-    ctx, depth,
-    31 * scale, 15 * scale, 23 * scale, 3.0, boilPhase * 0.85, 2.2,
-    '#ea580c', 0.92
-  );
-
-  // WARSTWA 3: Wrzacy, pomaranczowo-zloty srodek (#f97316 -> #facc15) z subtelnym tetnieniem jasnosci
-  fillMoltenChannelLayer(
-    ctx, depth,
-    23 * scale, 11 * scale, 18 * scale, 2.3, boilPhase * 1.15, 3.4,
-    '#f97316', 0.96
-  );
-  fillMoltenChannelLayer(
-    ctx, depth,
-    15.5 * scale, 7.5 * scale, 13 * scale, 1.7, boilPhase * 1.45, 4.6,
-    '#facc15', 0.84 + 0.14 * pulse
-  );
-
-  // WARSTWA 4: Bialo-zolty rdzen i skupione czolo wiercenia (#fef08a -> #ffffff)
-  fillMoltenChannelLayer(
-    ctx, depth,
-    9.5 * scale, 4.5 * scale, 9.5 * scale, 1.0, boilPhase * 1.8, 5.8,
-    '#fef08a', 0.95
-  );
-
-  // 3 geste bable / fale zaru przesuwajace sie w glab kanalu
-  if (depth > 36) {
-    const travelMax = Math.max(14, depth - 16 * scale);
-    for (let b = 0; b < 3; b++) {
-      const ph = (tNow * 1.35 + b / 3) % 1.0;
-      const bx = ph * travelMax;
-      const by = Math.sin(ph * 8.0 + b * 2.15) * (4.2 * scale);
-      const bR = (10.5 + 4.5 * Math.sin(ph * Math.PI)) * scale;
-      ctx.fillStyle = '#fef08a';
-      ctx.globalAlpha = 0.72 * (0.55 + 0.45 * Math.sin(ph * Math.PI));
-      ctx.beginPath();
-      ctx.arc(bx, by, bR, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  // 1. Szeroka, polprzezroczysta poswiata boczna (cieplo rozlewa sie miekko na boki kamienia)
+  const wideAlpha = (0.14 + 0.12 * h) * (1 - coolAge) * pulse;
+  if (wideAlpha > 0.01) {
+    ctx.globalCompositeOperation = 'source-over';
+    const wideW = 54 + 24 * h;
+    fillSoftThermalBand(ctx, depth, wideW, wideW * tipScale, taperWide, 2.4, phase * 0.4, seed + 0.3, '#991b1b', wideAlpha);
   }
 
-  // Najjasniejszy rdzen i skupiona polkula czola topienia (umiarkowany lighter, natychmiast przywracany)
-  ctx.globalCompositeOperation = 'lighter';
-  fillMoltenChannelLayer(
-    ctx, depth,
-    5.2 * scale, 2.5 * scale, 6.5 * scale, 0.5, boilPhase * 2.0, 6.9,
-    '#ffffff', 0.78 + 0.16 * pulse
-  );
-
-  const tipX = Math.max(6, depth - 8 * scale);
-  const tipR = (20 + 6 * pulse) * scale;
-  ctx.fillStyle = '#facc15';
-  ctx.globalAlpha = 0.55;
-  ctx.beginPath();
-  ctx.arc(tipX, 0, tipR * 1.25, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#fef08a';
-  ctx.globalAlpha = 0.85;
-  ctx.beginPath();
-  ctx.arc(tipX, 0, tipR * 0.82, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha = 0.94;
-  ctx.beginPath();
-  ctx.arc(tipX, 0, tipR * 0.46, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.globalCompositeOperation = 'source-over';
-
-  // Wewnetrzna plama "goracego punktu" na wylocie przycieta do krawedzi skaly (boreProgress >= 0.72 -> 1.00)
-  if (prog >= BORE_HOTSPOT_START) {
-    const ht = clamp01((prog - BORE_HOTSPOT_START) / (1 - BORE_HOTSPOT_START));
-    const exitX = thickness;
-    const hotPulse = 0.88 + 0.12 * Math.sin(tNow * 28.0);
-    const outerR = (28 + 44 * ht) * hotPulse;
-
-    ctx.fillStyle = '#7f1d1d';
-    ctx.globalAlpha = Math.min(0.86, 0.34 + 0.52 * ht);
-    ctx.beginPath();
-    ctx.arc(exitX, 0, outerR, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#dc2626';
-    ctx.globalAlpha = Math.min(0.92, 0.32 + 0.60 * ht);
-    ctx.beginPath();
-    ctx.arc(exitX, 0, outerR * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (ht >= 0.35) {
-      const mT = clamp01((ht - 0.35) / 0.65);
-      ctx.fillStyle = '#f97316';
-      ctx.globalAlpha = 0.90 * mT;
-      ctx.beginPath();
-      ctx.arc(exitX, 0, outerR * 0.50, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#facc15';
-      ctx.globalAlpha = 0.92 * mT;
-      ctx.beginPath();
-      ctx.arc(exitX, 0, outerR * 0.32, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    if (ht >= 0.78) {
-      const cT = clamp01((ht - 0.78) / 0.22);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 0.95 * cT;
-      ctx.beginPath();
-      ctx.arc(exitX, 0, (14 + 12 * cT) * hotPulse, 0, Math.PI * 2);
-      ctx.fill();
+  // 2. Sredni pas zaru termicznego (#dc2626 source-over + umiarkowany #ea580c lighter podswietlajacy fakture)
+  if (coolAge < 0.82) {
+    const midCool = 1 - coolAge / 0.82;
+    const midRedAlpha = (0.16 + 0.14 * h) * midCool * pulse;
+    if (midRedAlpha > 0.01) {
       ctx.globalCompositeOperation = 'source-over';
+      const redW = 34 + 14 * h;
+      fillSoftThermalBand(ctx, depth * (pierced ? 1.0 : 0.96), redW, redW * tipScale, taperMid, 1.9, phase * 0.7, seed + 1.1, '#dc2626', midRedAlpha);
+    }
+
+    const midOrgAlpha = (0.16 + 0.12 * h) * midCool * pulse;
+    if (midOrgAlpha > 0.01) {
+      ctx.globalCompositeOperation = 'lighter';
+      const orgW = 24 + 10 * h;
+      fillSoftThermalBand(ctx, depth * (pierced ? 1.0 : 0.92), orgW, orgW * tipScale, taperMid, 1.5, phase * 1.0, seed + 2.0, '#ea580c', midOrgAlpha);
     }
   }
 
+  // 3. Waska goraca linia w samej osi promienia (#f97316 -> #fbbf24, umiarkowana alfa, ZERO kryjacej bieli)
+  if (coolAge < 0.52) {
+    const coreCool = 1 - coolAge / 0.52;
+    ctx.globalCompositeOperation = 'lighter';
+    const coreOrgAlpha = (0.20 + 0.18 * h) * coreCool * pulse;
+    if (coreOrgAlpha > 0.01) {
+      const wOrg = 13 + 7 * h;
+      fillSoftThermalBand(ctx, depth * (pierced ? 1.0 : 0.88), wOrg, wOrg * tipScale, taperCore, 1.1, phase * 1.3, seed + 3.1, '#f97316', coreOrgAlpha);
+    }
+
+    if (coolAge < 0.34 && h > 0.18) {
+      const goldCool = 1 - coolAge / 0.34;
+      const goldAlpha = (0.18 + 0.20 * h) * goldCool * pulse;
+      const wGold = 6.5 + 3.5 * h;
+      fillSoftThermalBand(ctx, depth * (pierced ? 0.98 : 0.78), wGold, wGold * tipScale * 0.6, taperCore, 0.7, phase * 1.6, seed + 4.2, '#fbbf24', goldAlpha);
+    }
+  }
+
+  ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
 }
 
 /**
  * Warstwa 1 (wewnatrz 1x ctx.clip() dla planetoidy w jej lokalnym ukladzie):
- * - stygnace blizny dla tej planetoidy,
- * - aktywny 4-warstwowy gruby, tepy, wrzacy kanal przewiertu + wewnetrzna poswiata goracego punktu.
- * Guard clip(): 0 wywolan clip(), jesli na planetoidzie nie ma ani aktywnego przewiertu, ani blizn.
+ * - stygnace slady rozgrzania skaly (~4.6 s),
+ * - aktywne przebite kanaly (gdy wiazka przechodzi na wylot przez ta planetoide),
+ * - biezacy rozgrzewany odcinek 0..boreDepthPx w blokujacej scianie.
+ * Guard clip(): 0 wywolan clip(), jesli brak aktywnego grzania/przebitych kanalow/stygniecia.
  * ZERO shadowBlur, ZERO gradientow, ZERO ctx.filter, ZERO alokacji.
  */
 export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
@@ -849,8 +876,19 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
   if (Array.isArray(beams)) {
     for (let i = 0; i < beams.length; i++) {
       const bm = beams[i];
-      if (bm && bm.active && bm.boreActive && bm.borePlanetoidId === ps.id && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
+      if (bm && bm.active && bm.boreActive && !bm.borePierced && bm.borePlanetoidId === ps.id && bm.boreDepth > 4) {
         activeBeam = bm;
+        break;
+      }
+    }
+  }
+
+  let hasPiercedForPs = false;
+  if (plasmaBoreFxStats.activePiercedChannels > 0) {
+    for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
+      const ch = activePiercedBoreChannels[i];
+      if (ch.active && ch.planetoidId === ps.id) {
+        hasPiercedForPs = true;
         break;
       }
     }
@@ -867,7 +905,7 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
     }
   }
 
-  if (!activeBeam && !hasScarForPs) return;
+  if (!activeBeam && !hasPiercedForPs && !hasScarForPs) return;
 
   const plats = ps.platforms;
   if (!Array.isArray(plats) || plats.length === 0) return;
@@ -899,17 +937,49 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
   const prevComp = ctx.globalCompositeOperation || 'source-over';
   const tNow = Number.isFinite(nowTime) ? nowTime : 0;
 
-  // 1. Stygnace blizny zakotwiczone w lokalnym ukladzie planetoidy
+  // 1. Stygnace slady rozgrzania w lokalnym ukladzie planetoidy
   if (hasScarForPs) {
     for (let i = 0; i < MAX_BORE_SCARS; i++) {
       const sc = orbitalPlasmaBoreScars[i];
-      if (sc.active && sc.planetoidId === ps.id) {
-        drawCoolingBoreScarLocal(ctx, sc);
-      }
+      if (!sc.active || sc.planetoidId !== ps.id) continue;
+      const frac = clamp01(sc.life / Math.max(0.1, sc.maxLife));
+      const age = 1 - frac;
+      drawSubtleRockThermalGlowLocal(
+        ctx,
+        sc.localX,
+        sc.localY,
+        sc.localAng,
+        sc.reachedDepth,
+        sc.peakHeat,
+        sc.pierced,
+        tNow,
+        sc.seed,
+        age
+      );
     }
   }
 
-  // 2. Aktywny gruby, tepy, wrzacy kanal przewiertu (ZERO rozgalezien)
+  // 2. Przebite kanaly na wylot, przez ktore wiazka aktualnie przechodzi
+  if (hasPiercedForPs) {
+    for (let i = 0; i < MAX_ACTIVE_PIERCED_CHANNELS; i++) {
+      const ch = activePiercedBoreChannels[i];
+      if (!ch.active || ch.planetoidId !== ps.id) continue;
+      drawSubtleRockThermalGlowLocal(
+        ctx,
+        ch.localX,
+        ch.localY,
+        ch.localAng,
+        ch.thickness,
+        ch.heat,
+        true,
+        tNow,
+        ch.seed,
+        0
+      );
+    }
+  }
+
+  // 3. Aktualnie przepalany odcinek 0..boreDepthPx w blokujacej scianie
   if (activeBeam) {
     const bx = activeBeam.boreHitX;
     const by = activeBeam.boreHitY;
@@ -930,11 +1000,14 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
         const localDirY = -uxW * sinP + uyW * cosP;
         const localAng = Math.atan2(localDirY, localDirX);
         const prog = clamp01(activeBeam.boreProgress || 0);
-        const thickness = (Number.isFinite(activeBeam.boreRockThickness) && activeBeam.boreRockThickness > 24)
+        const thickness = (Number.isFinite(activeBeam.boreRockThickness) && activeBeam.boreRockThickness > 4)
           ? activeBeam.boreRockThickness
-          : computeLocalRockExitDistance(ps, localX, localY, localDirX, localDirY, 420);
+          : computeLocalRockExitDistance(ps, localX, localY, localDirX, localDirY, 2400);
+        const depth = Math.min(thickness, Math.max(6, activeBeam.boreDepth || (thickness * prog)));
+        // Cieplo narasta miekko od momentu trafienia (czytelne juz po ~0.2 s, pelne przy przebiciu)
+        const heat = clamp01(0.28 + 0.72 * Math.max(prog, Math.min(1, depth / 180)));
 
-        drawActiveMoltenChannelLocal(ctx, localX, localY, localAng, thickness, prog, tNow);
+        drawSubtleRockThermalGlowLocal(ctx, localX, localY, localAng, depth, heat, false, tNow, 1.37, 0);
       }
     }
   }
@@ -945,394 +1018,141 @@ export function drawPlasmaBoreRockGlow(ctx, ps, beams, nowTime) {
 }
 
 /**
- * Kielich wlotowy na licu skaly: wywinieta ciemna nadpalona krawedz + jasny pomaranczowo-bialy luk zaru.
+ * Rysuje zywe, lekkie ogniska powierzchniowe zakotwiczone na planetoidach/przeszkodach:
+ * delikatny zar u podstawy + 2-3 migoczace jezyki plomieni (czyste wielokaty, 0 shadowBlur, 0 gradientow).
  */
-function drawEntryCraterLip(ctx, hx, hy, ang, prog, tNow) {
-  const scale = 0.72 + 0.28 * prog;
-  const pulse = 0.88 + 0.12 * Math.sin(tNow * 22.0);
-  const flareY = 66 * scale;
-  const backX = -26 * scale;
+function drawPlasmaSurfaceFires(ctx, tNow) {
+  const prevComp = ctx.globalCompositeOperation || 'source-over';
 
-  ctx.save();
-  ctx.translate(hx, hy);
-  ctx.rotate(ang);
-  ctx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < MAX_SURFACE_FIRES; i++) {
+    const f = orbitalPlasmaSurfaceFires[i];
+    if (!f.active) continue;
+    const frac = clamp01(f.life / Math.max(0.1, f.maxLife));
+    const fade = frac < 0.25 ? (frac / 0.25) : 1.0;
+    if (fade <= 0.01) continue;
 
-  // Ciemna nadpalona wywinieta warga krateru obejmujaca wlot
-  ctx.fillStyle = '#140d0c';
-  ctx.globalAlpha = 0.90;
-  ctx.beginPath();
-  ctx.moveTo(14 * scale, -flareY * 1.12);
-  ctx.lineTo(backX * 1.15, -flareY * 0.92);
-  ctx.lineTo(backX * 0.45, -flareY * 0.50);
-  ctx.lineTo(backX * 0.45, flareY * 0.50);
-  ctx.lineTo(backX * 1.15, flareY * 0.92);
-  ctx.lineTo(14 * scale, flareY * 1.12);
-  ctx.lineTo(24 * scale, flareY * 0.78);
-  ctx.lineTo(10 * scale, 0);
-  ctx.lineTo(24 * scale, -flareY * 0.78);
-  ctx.closePath();
-  ctx.fill();
-
-  // Magmowy luk kielicha (#991b1b -> #ea580c -> #f97316)
-  ctx.fillStyle = '#991b1b';
-  ctx.globalAlpha = 0.90;
-  ctx.beginPath();
-  ctx.moveTo(10 * scale, -flareY * 0.94);
-  ctx.lineTo(backX * 0.88, -flareY * 0.76);
-  ctx.lineTo(backX * 0.25, 0);
-  ctx.lineTo(backX * 0.88, flareY * 0.76);
-  ctx.lineTo(10 * scale, flareY * 0.94);
-  ctx.lineTo(18 * scale, flareY * 0.62);
-  ctx.lineTo(6 * scale, 0);
-  ctx.lineTo(18 * scale, -flareY * 0.62);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#f97316';
-  ctx.globalAlpha = 0.92 * pulse;
-  ctx.beginPath();
-  ctx.moveTo(6 * scale, -flareY * 0.72);
-  ctx.lineTo(backX * 0.58, -flareY * 0.56);
-  ctx.lineTo(backX * 0.14, 0);
-  ctx.lineTo(backX * 0.58, flareY * 0.56);
-  ctx.lineTo(6 * scale, flareY * 0.72);
-  ctx.lineTo(13 * scale, flareY * 0.44);
-  ctx.lineTo(4 * scale, 0);
-  ctx.lineTo(13 * scale, -flareY * 0.44);
-  ctx.closePath();
-  ctx.fill();
-
-  // Jasny pomaranczowo-bialy luk zaru wewnatrz kielicha (umiarkowany lighter)
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.fillStyle = '#fef08a';
-  ctx.globalAlpha = 0.82 * pulse;
-  ctx.beginPath();
-  ctx.moveTo(4 * scale, -flareY * 0.48);
-  ctx.lineTo(backX * 0.34, -flareY * 0.36);
-  ctx.lineTo(backX * 0.06, 0);
-  ctx.lineTo(backX * 0.34, flareY * 0.36);
-  ctx.lineTo(4 * scale, flareY * 0.48);
-  ctx.lineTo(10 * scale, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha = 0.76 * pulse;
-  ctx.beginPath();
-  ctx.arc(2 * scale, 0, 14 * scale * pulse, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.restore();
-}
-
-/**
- * Zewnetrzny "goracy punkt" na wylocie po przeciwnej stronie planetoidy (boreProgress >= 0.72 -> 1.00):
- * - t = 0.00..0.45: ciemnoczerwona, rozszerzajaca sie plama zaru,
- * - t = 0.45..0.85: intensywny pomaranczowo-zolty zar + drgajaca wypuklosc na krawedzi skaly,
- * - t = 0.85..1.00: oslepiajaco jasny bialo-zolty punkt krytyczny (czytelny z panoramy 0.122 i z bliska).
- */
-function drawExitHotspotExterior(ctx, exitX, exitY, ang, prog, tNow) {
-  if (prog < BORE_HOTSPOT_START) return;
-  const ht = clamp01((prog - BORE_HOTSPOT_START) / (1 - BORE_HOTSPOT_START));
-  const vib = ht >= 0.45 ? Math.sin(tNow * 62.0) * (3.5 * ht) : 0;
-  const pulse = 0.90 + 0.10 * Math.sin(tNow * 26.0);
-
-  ctx.save();
-  ctx.translate(exitX, exitY);
-  ctx.rotate(ang);
-  ctx.globalCompositeOperation = 'source-over';
-
-  // Faza 1 (t = 0.00 -> 1.00): ciemnoczerwona plama i zwęglony pierscien na krawedzi wylotu
-  const rOuter = (22 + 34 * ht) * pulse;
-  ctx.fillStyle = '#140d0c';
-  ctx.globalAlpha = 0.40 + 0.45 * ht;
-  ctx.beginPath();
-  ctx.arc(2 + vib * 0.3, 0, rOuter * 1.12, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#991b1b';
-  ctx.globalAlpha = 0.48 + 0.48 * ht;
-  ctx.beginPath();
-  ctx.arc(4 + vib * 0.4, 0, rOuter * 0.88, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Faza 2 (t >= 0.45): intensywny pomaranczowo-zolty zar + drgajaca wypuklosc na zewnatrz skaly (+X)
-  if (ht >= 0.40) {
-    const mT = clamp01((ht - 0.40) / 0.45);
-    const bulgeX = (10 + 18 * mT) + vib;
-    const bulgeY = (20 + 18 * mT) * pulse;
-
-    ctx.fillStyle = '#ea580c';
-    ctx.globalAlpha = 0.88 * mT;
-    ctx.beginPath();
-    ctx.moveTo(-6, -bulgeY);
-    ctx.lineTo(bulgeX * 0.75, -bulgeY * 0.65);
-    ctx.lineTo(bulgeX * 1.25, 0);
-    ctx.lineTo(bulgeX * 0.75, bulgeY * 0.65);
-    ctx.lineTo(-6, bulgeY);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#f97316';
-    ctx.globalAlpha = 0.94 * mT;
-    ctx.beginPath();
-    ctx.arc(6 + vib * 0.6, 0, (16 + 16 * mT) * pulse, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#facc15';
-    ctx.globalAlpha = 0.96 * mT;
-    ctx.beginPath();
-    ctx.arc(8 + vib * 0.7, 0, (10 + 12 * mT) * pulse, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Faza 3 (t >= 0.85 -> 1.00): oslepiajaco jasny bialo-zolty punkt krytyczny (czytelny z panoramy 0.122!)
-  if (ht >= 0.80) {
-    const cT = clamp01((ht - 0.80) / 0.20);
-    ctx.globalCompositeOperation = 'lighter';
-
-    ctx.fillStyle = '#fef08a';
-    ctx.globalAlpha = 0.90 * cT;
-    ctx.beginPath();
-    ctx.arc(10 + vib, 0, (24 + 20 * cT) * pulse, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Wyrazna flara krytyczna dla panoramy i kryjacych sie graczy/botow
-    const flareLen = (52 + 48 * cT) * pulse;
-    const flareW = (10 + 8 * cT) * pulse;
-    ctx.fillStyle = '#fef08a';
-    ctx.globalAlpha = 0.82 * cT;
-    ctx.beginPath();
-    ctx.moveTo(10 + flareLen * 0.75, 0);
-    ctx.lineTo(10, -flareW);
-    ctx.lineTo(10 - flareLen * 0.35, 0);
-    ctx.lineTo(10, flareW);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(10, -flareLen);
-    ctx.lineTo(10 + flareW, 0);
-    ctx.lineTo(10, flareLen);
-    ctx.lineTo(10 - flareW, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = 1.0 * cT;
-    ctx.beginPath();
-    ctx.arc(10 + vib, 0, (14 + 10 * cT) * pulse, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  ctx.restore();
-}
-
-/**
- * Krotki, kierunkowy blysk i fala wybuchu przebicia (100%) na wylocie (+dir).
- */
-function drawBreakthroughBursts(ctx) {
-  for (let i = 0; i < MAX_BORE_BURSTS; i++) {
-    const br = orbitalPlasmaBoreBursts[i];
-    if (!br.active) continue;
-    const frac = clamp01(br.life / Math.max(0.05, br.maxLife));
-    const age = 1 - frac;
-    const ang = Math.atan2(br.uy, br.ux);
+    // Os -Y w ukladzie ogniska wskazuje wzdluz normalnej powierzchni na zewnatrz skaly
+    const ang = Math.atan2(f.worldNy, f.worldNx) + Math.PI * 0.5;
+    const r = f.radius * (0.78 + 0.22 * fade);
+    const swayA = Math.sin(tNow * 14.0 + f.seed) * 4.5;
+    const swayB = Math.cos(tNow * 19.5 + f.seed * 1.7) * 3.8;
+    const hScale = 0.85 + 0.20 * Math.sin(tNow * 16.0 + f.seed * 0.6);
 
     ctx.save();
-    ctx.translate(br.x, br.y);
+    ctx.translate(f.worldX, f.worldY);
     ctx.rotate(ang);
 
-    // Krotka ciemna chmura pylowo-dymna u nasady
+    // 1. Delikatny zar u podstawy na skale
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#1c1917';
-    ctx.globalAlpha = frac * 0.56;
+    ctx.fillStyle = '#b91c1c';
+    ctx.globalAlpha = 0.28 * fade;
     ctx.beginPath();
-    ctx.arc(18 + age * 44, 0, 28 + age * 52, 0, Math.PI * 2);
+    ctx.moveTo(-r * 0.95, 2);
+    ctx.lineTo(0, -r * 0.24);
+    ctx.lineTo(r * 0.95, 2);
+    ctx.lineTo(0, r * 0.22);
+    ctx.closePath();
     ctx.fill();
 
-    // Kierunkowy stozek ognia i blysk przebicia
+    // 2. 3 lekkie, migoczace jezyki plomieni (outer #ea580c -> mid #f97316 -> core #fde047)
     ctx.globalCompositeOperation = 'lighter';
-    const coneLen = 46 + age * br.radius * 1.45;
-    const coneHalfW = 26 + age * br.radius * 0.72;
-    ctx.fillStyle = '#ea580c';
-    ctx.globalAlpha = frac * 0.76;
-    ctx.beginPath();
-    ctx.moveTo(-6, -18 * frac);
-    ctx.lineTo(coneLen, -coneHalfW);
-    ctx.lineTo(coneLen * 1.15, 0);
-    ctx.lineTo(coneLen, coneHalfW);
-    ctx.lineTo(-6, 18 * frac);
-    ctx.closePath();
-    ctx.fill();
+    for (let t = 0; t < 3; t++) {
+      const ox = (t === 0 ? -r * 0.34 : (t === 1 ? 0 : r * 0.34));
+      const tw = r * (t === 1 ? 0.42 : 0.30);
+      const th = r * (t === 1 ? 1.35 : (t === 0 ? 0.95 : 1.05)) * hScale;
+      const sway = (t === 1 ? swayA : (t === 0 ? swayB : -swayB * 0.85));
 
-    ctx.fillStyle = '#facc15';
-    ctx.globalAlpha = frac * 0.88;
-    ctx.beginPath();
-    ctx.moveTo(-2, -12 * frac);
-    ctx.lineTo(coneLen * 0.72, -coneHalfW * 0.55);
-    ctx.lineTo(coneLen * 0.86, 0);
-    ctx.lineTo(coneLen * 0.72, coneHalfW * 0.55);
-    ctx.lineTo(-2, 12 * frac);
-    ctx.closePath();
-    ctx.fill();
-
-    if (age < 0.45) {
-      const fCore = 1 - age / 0.45;
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = fCore;
+      ctx.fillStyle = '#ea580c';
+      ctx.globalAlpha = 0.48 * fade;
       ctx.beginPath();
-      ctx.arc(12 + age * 22, 0, 26 * fCore + 12, 0, Math.PI * 2);
+      ctx.moveTo(ox - tw, 2);
+      ctx.lineTo(ox - tw * 0.45 + sway * 0.4, -th * 0.55);
+      ctx.lineTo(ox + sway, -th);
+      ctx.lineTo(ox + tw * 0.45 + sway * 0.4, -th * 0.55);
+      ctx.lineTo(ox + tw, 2);
+      ctx.closePath();
       ctx.fill();
+
+      ctx.fillStyle = '#f97316';
+      ctx.globalAlpha = 0.56 * fade;
+      ctx.beginPath();
+      ctx.moveTo(ox - tw * 0.68, 1);
+      ctx.lineTo(ox - tw * 0.28 + sway * 0.35, -th * 0.45);
+      ctx.lineTo(ox + sway * 0.72, -th * 0.76);
+      ctx.lineTo(ox + tw * 0.28 + sway * 0.35, -th * 0.45);
+      ctx.lineTo(ox + tw * 0.68, 1);
+      ctx.closePath();
+      ctx.fill();
+
+      if (t === 1 || fade > 0.45) {
+        ctx.fillStyle = '#fde047';
+        ctx.globalAlpha = 0.62 * fade;
+        ctx.beginPath();
+        ctx.moveTo(ox - tw * 0.36, 0);
+        ctx.lineTo(ox + sway * 0.42, -th * 0.48);
+        ctx.lineTo(ox + tw * 0.36, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
-    ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
   }
+
+  ctx.globalCompositeOperation = prevComp;
 }
 
 /**
- * Warstwa 2 (przestrzen swiata, bez clip(), rysowana na wierzchu planetoid i promienia):
- * - kielich wlotowy na powierzchni skaly,
- * - zewnetrzny "goracy punkt" na wylocie (boreProgress >= 0.72 -> 1.00),
- * - kierunkowy blysk przebicia (100%),
- * - prealokowana pula czastek odrzutu/wylotu/przebicia (dym, odlamki, krople magmy, smugi iskier).
- * ZERO rozgalezien, ZERO shadowBlur, ZERO gradientow, ZERO ctx.filter, ZERO alokacji.
+ * Warstwa 2 (przestrzen swiata, bez clip(), rysowana na wierzchu planetoid):
+ * - lekkie, naturalne ogniska powierzchniowe (obracajace sie 1:1 z planetoidami),
+ * - oszczedna pula lekkich iskier z przebicia i suniecia po powierzchni.
+ * ZERO kielicha wlotowego, ZERO wybuchu/kuli ognia, ZERO shadowBlur, ZERO gradientow, ZERO alokacji.
  */
 export function drawPlasmaBoreSplashRays(ctx, beams, nowTime) {
+  void beams;
   if (!ctx) return;
 
-  let hasAnyBeam = false;
-  if (Array.isArray(beams)) {
-    for (let i = 0; i < beams.length; i++) {
-      const bm = beams[i];
-      if (bm && bm.active && bm.boreActive && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
-        hasAnyBeam = true;
-        break;
-      }
-    }
-  }
-
-  let hasAnyParticle = false;
+  const hasFires = plasmaBoreFxStats.activeSurfaceFires > 0;
+  let hasAnySpark = false;
   for (let i = 0; i < MAX_BORE_SPARKS; i++) {
     if (orbitalPlasmaBoreSparks[i].active) {
-      hasAnyParticle = true;
+      hasAnySpark = true;
       break;
     }
   }
 
-  let hasAnyBurst = false;
-  for (let i = 0; i < MAX_BORE_BURSTS; i++) {
-    if (orbitalPlasmaBoreBursts[i].active) {
-      hasAnyBurst = true;
-      break;
-    }
-  }
-
-  if (!hasAnyBeam && !hasAnyParticle && !hasAnyBurst) return;
+  if (!hasFires && !hasAnySpark) return;
 
   const prevComp = ctx.globalCompositeOperation || 'source-over';
   const prevCap = ctx.lineCap || 'butt';
   const tNow = Number.isFinite(nowTime) ? nowTime : 0;
 
-  // 1. Kielich wlotowy i zewnetrzny "goracy punkt" na wylocie dla aktywnych przewiertow
-  if (hasAnyBeam) {
-    for (let i = 0; i < beams.length; i++) {
-      const bm = beams[i];
-      if (!bm || !bm.active || !bm.boreActive || bm.boreProgress <= 0.04 || bm.boreDepth <= 8) continue;
-
-      const hx = bm.boreHitX;
-      const hy = bm.boreHitY;
-      const dx = bm.boreDirX;
-      const dy = bm.boreDirY;
-      if (!Number.isFinite(hx) || !Number.isFinite(hy) || !Number.isFinite(dx) || !Number.isFinite(dy)) continue;
-
-      const dLen = Math.hypot(dx, dy);
-      if (dLen <= 1e-5) continue;
-      const ux = dx / dLen;
-      const uy = dy / dLen;
-      const ang = Math.atan2(uy, ux);
-      const prog = clamp01(bm.boreProgress || 0);
-
-      drawEntryCraterLip(ctx, hx, hy, ang, prog, tNow);
-
-      if (prog >= BORE_HOTSPOT_START) {
-        let ex = bm.boreExitX;
-        let ey = bm.boreExitY;
-        if (!Number.isFinite(ex) || !Number.isFinite(ey) || !(Number.isFinite(bm.boreRockThickness) && bm.boreRockThickness > 16)) {
-          const estThick = Math.min(420, Math.max(48, (bm.boreDepth || 120) / Math.max(0.05, prog)));
-          ex = hx + ux * estThick;
-          ey = hy + uy * estThick;
-        }
-        drawExitHotspotExterior(ctx, ex, ey, ang, prog, tNow);
-      }
-    }
+  if (hasFires) {
+    drawPlasmaSurfaceFires(ctx, tNow);
   }
 
-  // 2. Jednorazowy kierunkowy blysk przebicia (100%)
-  if (hasAnyBurst) {
-    drawBreakthroughBursts(ctx);
-  }
-
-  // 3. Czastki z prealokowanej puli MAX_BORE_SPARKS:
-  //    a) ciemny dym termiczny i ciemne odlamki skaly (source-over)
-  if (hasAnyParticle) {
-    ctx.globalCompositeOperation = 'source-over';
-    for (let i = 0; i < MAX_BORE_SPARKS; i++) {
-      const sp = orbitalPlasmaBoreSparks[i];
-      if (!sp.active) continue;
-      if (sp.kind === 3) {
-        const frac = clamp01(sp.life / Math.max(0.05, sp.maxLife));
-        const age = 1 - frac;
-        ctx.fillStyle = sp.color;
-        ctx.globalAlpha = frac * 0.50;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.size * (0.72 + age * 1.15), 0, Math.PI * 2);
-        ctx.fill();
-      } else if (sp.kind === 2) {
-        const frac = clamp01(sp.life / Math.max(0.05, sp.maxLife));
-        const r = sp.size * (0.55 + 0.45 * frac);
-        const c = Math.cos(sp.rot);
-        const s = Math.sin(sp.rot);
-        ctx.fillStyle = sp.color;
-        ctx.globalAlpha = Math.min(0.95, frac * 1.25);
-        ctx.beginPath();
-        ctx.moveTo(sp.x + c * r, sp.y + s * r);
-        ctx.lineTo(sp.x - s * r * 0.78, sp.y + c * r * 0.78);
-        ctx.lineTo(sp.x - c * r * 0.90, sp.y - s * r * 0.90);
-        ctx.lineTo(sp.x + s * r * 0.65, sp.y - c * r * 0.65);
-        ctx.closePath();
-        ctx.fill();
-      } else if (sp.kind === 1) {
-        // Krople stopionej magmy (ciemniejszy rdzen w source-over + goracy blysk)
-        const frac = clamp01(sp.life / Math.max(0.05, sp.maxLife));
-        const r = Math.max(2.0, sp.size * (0.42 + 0.58 * frac));
-        ctx.fillStyle = sp.color;
-        ctx.globalAlpha = Math.min(0.96, frac * 1.15);
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // b) szybkie, jasne iskry / smugi zaru (umiarkowany lighter)
+  if (hasAnySpark) {
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     for (let i = 0; i < MAX_BORE_SPARKS; i++) {
       const sp = orbitalPlasmaBoreSparks[i];
-      if (!sp.active || sp.kind !== 0) continue;
+      if (!sp.active) continue;
       const frac = clamp01(sp.life / Math.max(0.05, sp.maxLife));
-      ctx.strokeStyle = sp.color;
-      ctx.globalAlpha = frac;
-      ctx.lineWidth = Math.max(2.0, sp.size * (0.45 + 0.55 * frac));
-      ctx.beginPath();
-      ctx.moveTo(sp.x - sp.vx * 0.036, sp.y - sp.vy * 0.036);
-      ctx.lineTo(sp.x, sp.y);
-      ctx.stroke();
+      if (sp.kind === 0) {
+        ctx.strokeStyle = sp.color;
+        ctx.globalAlpha = frac * 0.92;
+        ctx.lineWidth = Math.max(1.2, sp.size * (0.45 + 0.55 * frac));
+        ctx.beginPath();
+        ctx.moveTo(sp.x - sp.vx * 0.028, sp.y - sp.vy * 0.028);
+        ctx.lineTo(sp.x, sp.y);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = sp.color;
+        ctx.globalAlpha = frac * 0.85;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, Math.max(1.0, sp.size * (0.40 + 0.60 * frac)), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 

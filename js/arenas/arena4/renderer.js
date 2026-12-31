@@ -422,7 +422,7 @@ function drawPlanetoidCutawayBodies(ctx, nowTime, zoom = 1, viewLeft = -Infinity
   if (!hasActiveBore) {
     for (let bi = 0; bi < orbitalBeams.length; bi++) {
       const bm = orbitalBeams[bi];
-      if (bm && bm.active && bm.boreActive && bm.boreProgress > 0.04 && bm.boreDepth > 8) {
+      if (bm && bm.active && bm.boreActive && !bm.borePierced && bm.boreDepth > 4) {
         hasActiveBore = true;
         break;
       }
