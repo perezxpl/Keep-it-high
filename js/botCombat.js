@@ -8,6 +8,7 @@ import { getJetpackFlamePalette } from './player/jetpack.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from './deathmatch/state.js';
 import { checkBotRayClear, ensureBotBrainState, isSameCombatTeam, getMuzzleBarrelBlockingDist, getArenaHorizontalWidth } from './botSensors.js';
 import { explosionEffects, activeProjectiles } from './projectiles/state.js';
+import { isAboveArena4TopEdge } from './arenas/arena4/layout.js';
 
 const _ballisticsScratch = { speed: 39, gravity: 0.045, isRocket: false, isShortRange: false, maxLeadFrames: 18 };
 const _leadScratch = { x: 0, y: 0, leadFrames: 0, projSpeed: 39, clamped: false };
@@ -590,6 +591,13 @@ export function tryBotGrenadeThrow(botTarget, targetEnemy, ctx, deps) {
   } = ctx;
   const { throwTacticalGrenade } = deps;
   if (!botTarget || typeof throwTacticalGrenade !== 'function') return false;
+  if (isAboveArena4TopEdge(botTarget, currentArenaId)) {
+    if (botTarget.throwAnim && botTarget.throwAnim.active && botTarget.throwAnim.aiming) {
+      botTarget.throwAnim.active = false;
+      botTarget.throwAnim.aiming = false;
+    }
+    return false;
+  }
   if (botTarget.isRolling || botTarget.isTurboFlying || botTarget.turboFlightHold) return false;
 
   if (botTarget.throwAnim && botTarget.throwAnim.active && botTarget.throwAnim.aiming) {
@@ -810,6 +818,13 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
       botTarget.isJetpacking = false;
       botTarget.jetpackPower = 0;
     }
+    return;
+  }
+  // Na Arenie 4 bot ponad gorna krawedzia (y < 0) natychmiast odcina ciag w gore, by wrocic w kadr
+  if (isAboveArena4TopEdge(botTarget, currentArenaId)) {
+    botTarget.isJetpacking = false;
+    botTarget.jetpackPower = 0;
+    if (bKeys) bKeys.up = false;
     return;
   }
 

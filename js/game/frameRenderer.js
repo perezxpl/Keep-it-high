@@ -38,6 +38,7 @@ import {
 import { leftStick, rightStick, btnCluster } from '../mobileControls.js';
 import { isDeathmatchFFA } from '../deathmatch/index.js';
 import { drawCtfWorld, drawCtfHUD } from '../ctf/renderer.js';
+import { drawArena4TopEdgeArrows } from '../arenas/arena4/topEdgeHud.js';
 import { drawKillstreakWorld, drawKillstreakHUD } from '../killstreaks/index.js';
 import { drawPickupsWorld, drawPickupPrompt } from '../pickup/index.js';
 import { drawLighting, drawShockwaves, drawCinematicVignette } from '../lighting/index.js';
@@ -433,6 +434,9 @@ export function createFrameRenderer({ GAME_STATE, mpModal }) {
       drawKillstreakWorld(ctx, camera, _drawKsCombatantsScratch, player);
       drawKillstreakHUD(ctx, canvas, player);
       drawCtfHUD(ctx, W, H, isTouchDevice, player, camera);
+      if (isArena4Active) {
+        drawArena4TopEdgeArrows(ctx, W, H, camera.x, camera.y, camera.zoom, _drawKsCombatantsScratch, player, isTouchDevice);
+      }
       drawCallouts(ctx, camera, canvas);
       drawPickupPrompt(ctx, camera, isTouchDevice);
     }

@@ -22,6 +22,25 @@
 export const ARENA_4_WORLD_W = 7600;
 export const ARENA_4_WORLD_H = 4400;
 export const ARENA_4_ABYSS_DEATH_Y = 4320;
+export const ARENA_4_TOP_EXIT_Y = 0;
+export const ARENA_4_TOP_SOFT_BAND_Y = -360;
+export const ARENA_4_TOP_SAFETY_Y = -540;
+
+export function isArena4Id(arenaId) {
+  if (!arenaId) return false;
+  const s = String(arenaId).trim().toUpperCase();
+  return s === 'ARENA_4' || s === 'ARENA-4' || s === '4' ||
+    s === 'ARENA_4_ORBITAL_BELT' || s === 'ORBITAL_BELT' || s === 'PAS_ORBITALNY' ||
+    s === 'ARENA_4_CANYON_DAM' || s === 'CANYON_DAM' ||
+    s === 'ARENA_6' || s === 'ARENA-6';
+}
+
+export function isAboveArena4TopEdge(entity, arenaId = null, topEdgeY = ARENA_4_TOP_EXIT_Y) {
+  if (!entity || typeof entity.y !== 'number' || !Number.isFinite(entity.y)) return false;
+  const resolved = arenaId || (typeof window !== 'undefined' ? (window.getActiveArena?.()?.id || window.activeArenaId || '') : '');
+  if (!isArena4Id(resolved)) return false;
+  return entity.y < topEdgeY;
+}
 
 // Wektor lotu formacji 3 planetoid (w strone lewego dolu) oraz przeciwny wektor ogona/wyprzedzania
 export const ARENA_4_FLIGHT_DIR_X = -0.96;

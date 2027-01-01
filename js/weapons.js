@@ -14,6 +14,7 @@ import { applyWeaponBodyRecoil, applyHitReaction } from './player/feedback.js';
 import { checkRayObstacleCollision, obstacles, registerHitSparkCallback, ARENA_PLATFORMS, customObstacles, GROUND_BARRICADES, activeArenaId } from './obstacles.js';
 import { WEAPON_CONFIG } from './config.js';
 import { getActiveArena } from './arenas/index.js';
+import { isAboveArena4TopEdge } from './arenas/arena4/layout.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from './deathmatch/index.js';
 import {
   spawnBulletCasing,
@@ -251,6 +252,7 @@ function dispatchWeaponNetworkDamage(char, payload, isNetConnected, isNetHost, i
 }
 
 export function executeMeleeAttack(shooter, weapon, overrideAngle) {
+  if (shooter && shooter.isBot && isAboveArena4TopEdge(shooter, getActiveArena()?.id || activeArenaId)) return false;
   startMeleeAttack(shooter, weapon, overrideAngle);
 }
 
@@ -647,6 +649,7 @@ let _nextShotBurstId = 1;
 
 export function shootWeapon(shooter, weapon, overrideX, overrideY, overrideAngle) {
   if (!shooter || !weapon || shooter.isDead || shooter.staggerTimer > 0) return false;
+  if (shooter.isBot && isAboveArena4TopEdge(shooter, getActiveArena()?.id || activeArenaId)) return false;
   if (shooter.shootCooldown > 0 && !shooter.isRemote) return false;
   if (weapon.isMelee && shooter.meleeNeedRelease && !shooter.isRemote) return false;
 

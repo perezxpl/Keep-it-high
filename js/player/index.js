@@ -12,6 +12,7 @@ import { triggerEnforcerBlastJump, executeEnforcerGroundSlamImpact } from '../cl
 import { WEAPONS, updateWeaponState } from '../weapons.js';
 import { getActiveArena } from '../arenas/index.js';
 import { getRiverbankGroundY } from '../arenas/arena3/state.js';
+import { ARENA_4_TOP_SAFETY_Y, ARENA_4_TOP_SOFT_BAND_Y } from '../arenas/arena4/layout.js';
 import { isDeathmatchCountdown } from '../deathmatch/index.js';
 
 import { ease, parabola, lerp, lerpAngle, solve2BoneIK, getArmAnglesForTarget, getAimArmAngles } from './ik.js';
@@ -1404,9 +1405,23 @@ function _updateCharacter(keys, leftStick, GROUND_Y, spawnGrass, player, targets
   const camTopY = (camera && typeof camera.y === 'number')
     ? camera.y
     : ((typeof window !== 'undefined' && window.camera && typeof window.camera.y === 'number') ? window.camera.y : (1200 - 900));
-  const ceilingY = isArena5 ? (camTopY + 12) : 30;
+  const ceilingY = isArena5 ? (camTopY + 12) : (isArena4 ? ARENA_4_TOP_SAFETY_Y : 30);
 
-  // 1. Twarda blokada gornej krawedzi mapy (Ceiling Clamping - postac nie wylatuje poza swiat ani ponad aktualny stan areny)
+  // Na Arenie 4 postac moze fizycznie wyleciec ponad gorna krawedz (y < 0);
+  // powyzej ARENA_4_TOP_SOFT_BAND_Y dziala miekkie tlumienie predkosci pionowej przed bezpiecznym limitem.
+  if (isArena4) {
+    if (!Number.isFinite(player.y)) player.y = 0;
+    if (!Number.isFinite(player.vy)) player.vy = 0;
+    if (player.y < ARENA_4_TOP_SOFT_BAND_Y && player.vy < 0) {
+      const span = Math.max(1, ARENA_4_TOP_SOFT_BAND_Y - ARENA_4_TOP_SAFETY_Y);
+      const t = Math.max(0, Math.min(1, (ARENA_4_TOP_SOFT_BAND_Y - player.y) / span));
+      const maxUpVy = -Math.max(0.35, (1 - t) * 7.0);
+      if (player.vy < maxUpVy) player.vy = maxUpVy;
+      if (typeof player.airVy === 'number' && player.airVy < maxUpVy) player.airVy = maxUpVy;
+    }
+  }
+
+  // 1. Twarda blokada gornej krawedzi mapy (Ceiling Clamping - na Arenie 4 dopiero na wysokim limicie bezpieczenstwa)
   if (player.y < ceilingY) {
     player.y = ceilingY;
     if (player.vy < 0) player.vy = 0;

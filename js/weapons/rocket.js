@@ -32,6 +32,7 @@ const _rocketOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, 
 import { spawnBulletSparks, spawnHitSparks } from './transform.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from '../deathmatch/index.js';
 import { getActiveArena } from '../arenas/index.js';
+import { isAboveArena4TopEdge } from '../arenas/arena4/layout.js';
 import { activeSentryGuns } from '../killstreaks/sentryGun.js';
 import { ARENA_LEFT, ARENA_RIGHT } from '../config.js';
 import { DEFAULT_VISUALS } from '../player/hair.js';
@@ -853,6 +854,7 @@ export class RpgRocket {
  * Fabryka tworzenia i rejestracji lecącej rakiety RPG-7
  */
 export function spawnRpgRocket(shooter, muzzleX, muzzleY, theta, weapon) {
+  if (shooter && shooter.isBot && isAboveArena4TopEdge(shooter, getActiveArena()?.id || '')) return null;
   const rocket = new RpgRocket(shooter, muzzleX, muzzleY, theta, weapon);
   activeProjectiles.push(rocket);
   if (typeof window !== 'undefined' && Array.isArray(window.activeProjectiles)) {

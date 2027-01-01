@@ -14,6 +14,7 @@ import { getActiveZombies } from '../zombie/index.js';
 import { triggerCombatFeedBanner } from '../ui/combatFeed.js';
 import { deathmatchState, deathmatchConfig, isDeathmatchFFA } from '../deathmatch/index.js';
 import { getActiveArena } from '../arenas/index.js';
+import { isAboveArena4TopEdge } from '../arenas/arena4/layout.js';
 import { spawnDroppedWeapon } from '../pickup/index.js';
 import { isEnforcerPoiseActive } from '../classes/enforcer.js';
 import { clampThrowOrigin } from '../weapons/muzzleOcclusion.js';
@@ -623,6 +624,7 @@ export function getThrowHandPosition(p) {
  */
 export function prepareGrenadeThrow(p, targetX = null, targetY = null, customPower = 1.0) {
   if (!p || p.isDead || p.orbitalControlActive || (p.staggerTimer > 0) || ((p.staggerRecoveryTimer || 0) > 0)) return false;
+  if (p.isBot && isAboveArena4TopEdge(p, getActiveArena()?.id || '')) return false;
 
   let aimX, aimY;
   if (targetX !== null && targetX !== undefined && targetY !== null && targetY !== undefined) {
@@ -686,6 +688,7 @@ export function prepareGrenadeThrow(p, targetX = null, targetY = null, customPow
  */
 export function prepareTomahawkThrow(p, targetX = null, targetY = null, customPower = 1.0) {
   if (!p || p.isDead || p.orbitalControlActive || (p.staggerTimer > 0) || ((p.staggerRecoveryTimer || 0) > 0)) return false;
+  if (p.isBot && isAboveArena4TopEdge(p, getActiveArena()?.id || '')) return false;
   if (p.axeThrown) return false;
 
   let aimX, aimY;
@@ -745,6 +748,11 @@ export function prepareTomahawkThrow(p, targetX = null, targetY = null, customPo
  */
 export function releaseTomahawkThrow(p, targetX = null, targetY = null, customPower = null) {
   if (!p || p.isDead || p.orbitalControlActive || !p.throwAnim || !p.throwAnim.active) return false;
+  if (p.isBot && isAboveArena4TopEdge(p, getActiveArena()?.id || '')) {
+    p.throwAnim.active = false;
+    p.throwAnim.aiming = false;
+    return false;
+  }
   if (p.throwAnim.throwType !== 'TOMAHAWK') return false;
 
   if (targetX !== null && targetX !== undefined && targetY !== null && targetY !== undefined) {
@@ -772,6 +780,11 @@ export function releaseTomahawkThrow(p, targetX = null, targetY = null, customPo
  */
 export function releaseGrenadeThrow(p, targetX = null, targetY = null, customPower = null) {
   if (!p || p.isDead || p.orbitalControlActive || !p.throwAnim || !p.throwAnim.active) return false;
+  if (p.isBot && isAboveArena4TopEdge(p, getActiveArena()?.id || '')) {
+    p.throwAnim.active = false;
+    p.throwAnim.aiming = false;
+    return false;
+  }
   if (p.grenadeCooldown !== undefined && p.grenadeCooldown > 0) {
     p.throwAnim.active = false;
     p.throwAnim.aiming = false;
@@ -908,6 +921,7 @@ export function releaseTacticalFlareThrow(p, targetX = null, targetY = null, cus
  */
 export function throwTacticalGrenade(p, targetX = null, targetY = null, customPower = 1.0) {
   if (!p || p.isDead || p.orbitalControlActive || (p.staggerTimer > 0) || ((p.staggerRecoveryTimer > 0) > 0)) return false;
+  if (p.isBot && isAboveArena4TopEdge(p, getActiveArena()?.id || '')) return false;
   if (p.grenadeCooldown !== undefined && p.grenadeCooldown > 0) return false;
 
   // Jeśli gracz już celuje, wyzwól wyrzut

@@ -5,6 +5,7 @@
 // =========================================================================
 
 import { CONFIG } from '../config.js';
+import { isArena4Id, ARENA_4_TOP_SAFETY_Y } from '../arenas/arena4/layout.js';
 import { triggerScreenShake, spawnJetpackSparks, spawnJetpackGroundWash } from '../world.js';
 import { getJetpackFlamePalette } from '../player/jetpack.js';
 import { getJetpackNozzlePos } from '../player/limbs/equipment.js';
@@ -318,9 +319,10 @@ export function applyRaptorJetpackThrust(player, opts = {}) {
 
   const curArenaId = activeArenaId || (typeof window !== 'undefined' ? window.activeArenaId : 'ARENA_2');
   const isA5Flight = (curArenaId === 'ARENA_5' || curArenaId === 'arena-5' || curArenaId === 'PREFAB_TOWER');
+  const isA4Flight = isArena4Id(curArenaId);
   const camTopY = (camera && typeof camera.y === 'number') ? camera.y : 0;
-  const dynamicCeilingY = isA5Flight ? (camTopY + 12) : 30;
-  const minClampedY = isA5Flight ? (camTopY + 12) : 20;
+  const dynamicCeilingY = isA5Flight ? (camTopY + 12) : (isA4Flight ? ARENA_4_TOP_SAFETY_Y : 30);
+  const minClampedY = isA5Flight ? (camTopY + 12) : (isA4Flight ? ARENA_4_TOP_SAFETY_Y : 20);
 
   const grav = CONFIG.GRAVITY || 0.38;
   const ignitionMult = rf.ignitionTimer > 0 ? 1.55 : 1.0;

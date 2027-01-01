@@ -78,6 +78,7 @@ import { pickupState } from './pickup/state.js';
 import { spawnJetpackSparks } from './world.js';
 import { getActiveArena, activeArenaId, ARENA_PLATFORMS } from './obstacles.js';
 import { ARENA_2_CONFIG, ACID_SURGE_SYSTEM } from './arenas/arena2.js';
+import { isAboveArena4TopEdge } from './arenas/arena4/layout.js';
 import { deathmatchState } from './deathmatch/state.js';
 import { getMpBotTeamsList, getTotalMpBotCount, getMpMatchRosterSummary, mpMatchConfig } from './networkMatch.js';
 import { resolveDeterministicBotRank } from './progression.js';
@@ -1385,6 +1386,12 @@ export function updateBotBrain(_unusedBall, humanPlayer, groundY, spawnGrass, bo
     }
   }
   enforceNavWorldBorderGuard(botTarget, bKeys, brain, borderArenaW);
+  if (isAboveArena4TopEdge(botTarget, currentArenaId)) {
+    bKeys.up = false;
+    bKeys.space = false;
+    botTarget.isJetpacking = false;
+    botTarget.turboFlightHold = false;
+  }
 
   updatePlayer(bKeys, null, groundY, null, spawnGrass, botTarget, meleeTargets);
   recordBotBlackboxTick(botTarget, brain, bKeys, currentArenaId, _navFrameCounter);

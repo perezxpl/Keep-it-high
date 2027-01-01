@@ -16,6 +16,7 @@ import {
 } from './botCombat.js';
 import { camera } from './camera.js';
 import { W, H } from './world/state.js';
+import { isAboveArena4TopEdge } from './arenas/arena4/layout.js';
 
 export const DEFAULT_OPEN_MATCH_DIFFICULTY = 'medium';
 
@@ -496,7 +497,7 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
   const { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain, allCombatants = null, arenaId = '', groundY = 3960 } = ctx;
   const { shootWeapon } = deps;
 
-  if (!botTarget || botTarget.isTurboFlying || botTarget.turboFlightHold || botTarget.isRolling) {
+  if (!botTarget || botTarget.isTurboFlying || botTarget.turboFlightHold || botTarget.isRolling || isAboveArena4TopEdge(botTarget, arenaId)) {
     if (botTarget) {
       botTarget.isShooting = false;
       botTarget.isAiming = false;

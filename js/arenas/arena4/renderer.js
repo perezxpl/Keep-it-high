@@ -16,6 +16,7 @@ import {
   ARENA_4_ABYSS_DEATH_Y,
   ARENA_4_PLATFORMS
 } from './layout.js';
+import { isTouchDevice } from '../../config.js';
 import { planetoidStates } from './planetoidPhysics.js';
 import {
   orbitalControlState,
@@ -212,15 +213,20 @@ export function drawArena4Background(ctx, camera) {
   ctx.scale(zoom, zoom);
   ctx.translate(-camX, -camY);
 
-  // Pas ostrzegawczy prozni na dole mapy
-  ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
-  ctx.fillRect(0, ARENA_4_ABYSS_DEATH_Y - 24, ARENA_4_WORLD_W, ARENA_4_WORLD_H - (ARENA_4_ABYSS_DEATH_Y - 24));
-  ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(60, ARENA_4_ABYSS_DEATH_Y);
-  ctx.lineTo(ARENA_4_WORLD_W - 60, ARENA_4_ABYSS_DEATH_Y);
-  ctx.stroke();
+  // Pas ostrzegawczy prozni na dole mapy (tylko desktop - na mobile otwarty kosmos bez linii/pasa u dolu)
+  const isTouchMode = (typeof window !== 'undefined' && typeof window.isTouchDevice === 'boolean')
+    ? window.isTouchDevice
+    : !!isTouchDevice;
+  if (!isTouchMode) {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
+    ctx.fillRect(0, ARENA_4_ABYSS_DEATH_Y - 24, ARENA_4_WORLD_W, ARENA_4_WORLD_H - (ARENA_4_ABYSS_DEATH_Y - 24));
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(60, ARENA_4_ABYSS_DEATH_Y);
+    ctx.lineTo(ARENA_4_WORLD_W - 60, ARENA_4_ABYSS_DEATH_Y);
+    ctx.stroke();
+  }
 
   // Otwarty kosmos bez pionowych ciemnych linii granicy swiata (x=0 / x=7600)
   // Kolizyjne bariery a4_wall_left / a4_wall_right pozostaja aktywne w fizyce.

@@ -702,11 +702,10 @@ export function computeEffectiveCameraBounds(profile, canvasWidth, canvasHeight,
   }
 
   const thumbMetrics = getMobileThumbSafeMetrics(canvasWidth, canvasHeight, zoom);
-  const extLeft = profile.minX - thumbMetrics.overscrollLeftWorld;
-  const extRight = profile.maxX + thumbMetrics.overscrollRightWorld;
-
-  let minCamX, maxCamX;
-  let isCenteredX = false;
+  const noOverscrollA4 = (profile.key === 'ARENA_4');
+  const extLeft = noOverscrollA4 ? profile.minX : (profile.minX - thumbMetrics.overscrollLeftWorld);
+  const extRight = noOverscrollA4 ? profile.maxX : (profile.maxX + thumbMetrics.overscrollRightWorld);
+  let minCamX, maxCamX, isCenteredX = false;
   if (viewWidth < (extRight - extLeft)) {
     minCamX = extLeft;
     maxCamX = extRight - viewWidth;
@@ -715,25 +714,15 @@ export function computeEffectiveCameraBounds(profile, canvasWidth, canvasHeight,
     maxCamX = minCamX;
     isCenteredX = true;
   }
-
-  let minCamY = profile.getMinCamY(viewHeight, groundFloor);
+  const minCamY = profile.getMinCamY(viewHeight, groundFloor);
   const baseMaxCamY = (profile.isVerticalTower && a5MinCam !== null && typeof a5MinCam === 'number')
     ? a5MinCam
     : profile.getMaxCamY(viewHeight, groundFloor, a5FloorY);
-  const overscrollBottom = profile.isVerticalTower
-    ? Math.max(viewHeight * 0.45, thumbMetrics.safePadBottomWorld + 45)
-    : thumbMetrics.overscrollBottomWorld;
-  const maxCamY = baseMaxCamY + overscrollBottom;
-  if (maxCamY < minCamY) minCamY = maxCamY;
-
-  return {
-    minCamX,
-    maxCamX,
-    minCamY,
-    maxCamY,
-    thumbMetrics,
-    isCenteredX
-  };
+  const overscrollBottom = noOverscrollA4
+    ? 0
+    : (profile.isVerticalTower ? Math.max(viewHeight * 0.45, thumbMetrics.safePadBottomWorld + 45) : thumbMetrics.overscrollBottomWorld);
+  const maxCamY = Math.max(minCamY, baseMaxCamY + overscrollBottom);
+  return { minCamX, maxCamX, minCamY, maxCamY, thumbMetrics, isCenteredX };
 }
 
 function clampHorizontalCamera(cam, arenaLeft, arenaRight, viewWidth, isVerticalTower) {

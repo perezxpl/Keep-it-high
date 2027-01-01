@@ -13,6 +13,11 @@ import {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_TOP_EXIT_Y,
+  ARENA_4_TOP_SOFT_BAND_Y,
+  ARENA_4_TOP_SAFETY_Y,
+  isArena4Id,
+  isAboveArena4TopEdge,
   ARENA_4_FLIGHT_DIR_X,
   ARENA_4_FLIGHT_DIR_Y,
   ARENA_4_TAIL_DIR_X,
@@ -126,6 +131,10 @@ import {
   drawPlanetoidTurretAimAndMuzzleFx
 } from './turretRenderer.js';
 import {
+  computeTopEdgeArrowLayout,
+  drawArena4TopEdgeArrows
+} from './topEdgeHud.js';
+import {
   preloadArena4Backdrop,
   drawArena4Background,
   drawArena4Foreground,
@@ -167,6 +176,11 @@ export {
   ARENA_4_WORLD_W,
   ARENA_4_WORLD_H,
   ARENA_4_ABYSS_DEATH_Y,
+  ARENA_4_TOP_EXIT_Y,
+  ARENA_4_TOP_SOFT_BAND_Y,
+  ARENA_4_TOP_SAFETY_Y,
+  isArena4Id,
+  isAboveArena4TopEdge,
   ARENA_4_FLIGHT_DIR_X,
   ARENA_4_FLIGHT_DIR_Y,
   ARENA_4_TAIL_DIR_X,
@@ -239,6 +253,8 @@ export {
   preloadArena4Backdrop,
   drawArena4Background,
   drawArena4Foreground,
+  computeTopEdgeArrowLayout,
+  drawArena4TopEdgeArrows,
   getArena4LayerImages,
   getArena4PerfTelemetry,
   arena4PerfTelemetry,

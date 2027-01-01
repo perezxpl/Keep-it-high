@@ -15,6 +15,7 @@ const _flameOcclusion = { blocked: false, pullback: 0, tuckAngle: 0, safeX: 0, s
 import { spawnBloodSpurt } from '../../world.js';
 import { isDeathmatchFFA, deathmatchState, deathmatchConfig } from '../../deathmatch/index.js';
 import { getActiveArena } from '../../arenas/index.js';
+import { isAboveArena4TopEdge } from '../../arenas/arena4/layout.js';
 import { GROUND_Y, isGroundAt } from '../../world/state.js';
 
 const _streamPolyHit = { hit: false, t: 0, x: 0, y: 0, hitX: 0, hitY: 0, nx: 0, ny: 0, edgeIndex: -1, walkable: false };
@@ -429,6 +430,7 @@ export class FlameParticle {
  */
 export function spawnFlamethrowerStream(shooter, muzzleX, muzzleY, theta, weapon) {
   if (!shooter) return;
+  if (shooter.isBot && isAboveArena4TopEdge(shooter, getActiveArena()?.id || '')) return;
 
   while (activeFlameStreams.length > 90) {
     activeFlameStreams.shift();
