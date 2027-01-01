@@ -322,6 +322,10 @@ export function acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants, ctx
   detectCombatAudioStimulus(botTarget, humanPlayer, allCombatants, brain, isFFA);
 
   const perceptionRange = getBotPerceptionRange(botTarget);
+  const coreDec = ctx?.coreDecision || null;
+  const isIntercepting = !!(coreDec && coreDec.active && coreDec.role === 'INTERCEPT_CARRIER' && coreDec.carrier);
+  const isEscorting = !!(coreDec && coreDec.active && coreDec.role === 'ESCORT_CARRIER' && coreDec.carrier);
+  const carrierRef = (isIntercepting || isEscorting) ? coreDec.carrier : null;
   const botMidX = botTarget.x + (botTarget.w || 24) * 0.5;
   const eyeY = botTarget.y + 20;
   let bestLosEnemy = null;
@@ -331,9 +335,20 @@ export function acquireBotEnemyTarget(botTarget, humanPlayer, allCombatants, ctx
     if (!isValidTargetCandidate(botTarget, c, isFFA) || c === bestLosEnemy) return;
     const cx = c.x + (c.w || 24) * 0.5;
     const cy = c.y + (c.h || 70) * 0.45;
-    const dist = Math.hypot(cx - botMidX, cy - eyeY);
-    if (dist <= perceptionRange && checkBotRayClear(botMidX, eyeY, cx, cy, arenaId, groundY)) {
-      const score = dist + ((c === curTarget) ? -65 : 0);
+    const dx = cx - botMidX;
+    const dy = cy - eyeY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const maxR = (isIntercepting && c === carrierRef) ? Math.max(perceptionRange, 1600) : perceptionRange;
+    if (dist <= maxR && checkBotRayClear(botMidX, eyeY, cx, cy, arenaId, groundY)) {
+      let score = dist + ((c === curTarget) ? -65 : 0);
+      if (isIntercepting) {
+        if (dist < 320 && c !== carrierRef) score -= 1100;
+        else if (c === carrierRef) score -= 900;
+      } else if (isEscorting && carrierRef && !carrierRef.isDead) {
+        const edx = cx - (carrierRef.x + (carrierRef.w || 24) * 0.5);
+        const edy = cy - (carrierRef.y + (carrierRef.h || 70) * 0.5);
+        if (edx * edx + edy * edy <= 360000) score -= 500;
+      }
       if (score < bestLosScore) {
         bestLosScore = score;
         bestLosEnemy = c;
@@ -494,7 +509,7 @@ export function selectBotWeaponForRange(botTarget, distToEnemy, opts = {}) {
  * Balistyczne celowanie z wyprzedzeniem, limitem predkosci obrotu celownika i ochrona RPG-7.
  */
 export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
-  const { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain, allCombatants = null, arenaId = '', groundY = 3960 } = ctx;
+  const { botCenterX, botCenterY, distToEnemy, diffCfg, canEngageTarget, brain, allCombatants = null, arenaId = '', groundY = 3960, coreRockAim = null } = ctx;
   const { shootWeapon } = deps;
 
   if (!botTarget || botTarget.isTurboFlying || botTarget.turboFlightHold || botTarget.isRolling || isAboveArena4TopEdge(botTarget, arenaId)) {
@@ -509,6 +524,8 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
 
   const isReacting = !!(brain && (brain.reactionTimer > 0 || brain.targetAcquireTimer > 0 || brain.backstabReactTimer > 0));
   const huntingBarrel = !!(brain && brain.barrelOppActive && brain.barrelRollAccepted && !isReacting && canEngageTarget);
+  const aimingCoreRock = !!(coreRockAim && coreRockAim.active && !huntingBarrel && canEngageTarget);
+  const effDist = aimingCoreRock ? coreRockAim.dist : distToEnemy;
   const hasEnemyLos = !!(targetEnemy && (!brain || brain.hasLos));
 
   let aimTargetX;
@@ -518,6 +535,11 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
   if (huntingBarrel) {
     aimTargetX = brain.barrelOppX;
     aimTargetY = brain.barrelOppY;
+    engagingPoint = true;
+  } else if (aimingCoreRock) {
+    const tLead = Math.min(18, (coreRockAim.dist || 0) / 36);
+    aimTargetX = coreRockAim.x + (coreRockAim.vx || 0) * tLead * 0.25;
+    aimTargetY = coreRockAim.y + (coreRockAim.vy || 0) * tLead * 0.25;
     engagingPoint = true;
   } else if (targetEnemy && !isReacting) {
     if (canEngageTarget && hasEnemyLos) {
@@ -567,9 +589,9 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
   }
 
   const isLyingZombieTarget = !!(targetEnemy && targetEnemy.isZombie && targetEnemy.isDead && targetEnemy.hasHead && !targetEnemy.decapitated);
-  const hasValidTarget = huntingBarrel || (targetEnemy && (!targetEnemy.isDead || isLyingZombieTarget));
+  const hasValidTarget = huntingBarrel || aimingCoreRock || (targetEnemy && (!targetEnemy.isDead || isLyingZombieTarget));
 
-  if (hasValidTarget && engagingPoint && canEngageTarget && !isReacting) {
+  if (hasValidTarget && engagingPoint && canEngageTarget && (aimingCoreRock || !isReacting)) {
     const angleToTarget = Math.atan2(aimTargetY - (botTarget.y + 20), aimTargetX - botCenterX);
     let angleDiff = Math.abs(currentAimAngle - finalAimAngle);
     let guardAngle = 0;
@@ -581,7 +603,7 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
 
     const toleranceRad = (botTarget.currentWeapon === WEAPONS.SNIPER ? 9 : 15) * (Math.PI / 180);
     const isAimed = (angleDiff <= toleranceRad) || (directDiff <= toleranceRad);
-    const hasClearShot = huntingBarrel || isMeleeWeapon || !brain || brain.hasLos;
+    const hasClearShot = huntingBarrel || (aimingCoreRock ? !!coreRockAim.hasLos : (isMeleeWeapon || !brain || brain.hasLos));
     const isRpgBlocked = (botTarget.currentWeapon?.id === 'RPG7') && (
       !hasClearShot ||
       !evaluateExplosiveShotSafety(botTarget, aimTargetX, aimTargetY, { weaponType: 'RPG7', arenaId, groundY, allCombatants, brain }).safe
@@ -608,7 +630,7 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
             botTarget.burstShotsRemaining--;
           }
         } else if (botTarget.currentWeapon === WEAPONS.SHOTGUN) {
-          if (distToEnemy < 200 && botTarget.shootCooldown <= 0) {
+          if (effDist < 200 && botTarget.shootCooldown <= 0) {
             shootWeapon(botTarget, botTarget.currentWeapon);
             if (diffCfg.level === 1) botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 35);
           }
@@ -618,12 +640,12 @@ export function updateBotAimAndFire(botTarget, targetEnemy, ctx, deps) {
             if (diffCfg.level === 1) botTarget.shootCooldown = Math.max(botTarget.shootCooldown || 0, 45);
           }
         } else if (botTarget.currentWeapon?.id === 'FLAMETHROWER' || botTarget.currentWeapon?.isFlamethrower) {
-          if (distToEnemy < 260 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
+          if (effDist < 260 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
         } else if (botTarget.currentWeapon?.id === 'MINIGUN') {
           botTarget.isShooting = true;
-          if (distToEnemy < 420 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
+          if (effDist < 420 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
         } else if (isMeleeWeapon) {
-          if (distToEnemy < 85 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
+          if (effDist < 85 && botTarget.shootCooldown <= 0) shootWeapon(botTarget, botTarget.currentWeapon);
         } else if (botTarget.shootCooldown <= 0) {
           shootWeapon(botTarget, botTarget.currentWeapon);
         }

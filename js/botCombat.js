@@ -804,7 +804,8 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     distToEnemy,
     diffCfg,
     acidHazardY,
-    brain
+    brain,
+    coreFlightActive = false
   } = ctx;
   const {
     shouldBotJetpackAssistStep,
@@ -851,7 +852,7 @@ export function updateBotJetpackFlight(botTarget, targetEnemy, bKeys, ctx, deps)
     );
     const isEmergency = !!(
       extremeDanger ||
-      (!gapCrossActive && (
+      (!gapCrossActive && !coreFlightActive && (
         (brain && brain.rescueActive) ||
         (safeDirectlyUnder === null && (botTarget.vy || 0) > -0.6) ||
         (isA2 && feetY > acidHazardY - 170) ||

@@ -248,6 +248,36 @@ export const turretCoreState = {
   carrier: null
 };
 
+const _turretCoreSnapshot = {
+  phase: 'COOLDOWN', rockActive: false, rockX: 0, rockY: 0, rockVx: 0, rockVy: 0,
+  rockRadius: CORE_ROCK_RADIUS, rockHp: 0, rockMaxHp: CORE_ROCK_MAX_HP,
+  moduleActive: false, moduleX: 0, moduleY: 0, moduleVx: 0, moduleVy: 0,
+  moduleTtl: 0, modulePickupCooldown: 0, carrier: null, planetoids: planetoidStates
+};
+
+export function getTurretCoreSnapshot() {
+  const r = turretCoreState.rock;
+  const m = turretCoreState.module;
+  _turretCoreSnapshot.phase = turretCoreState.phase;
+  _turretCoreSnapshot.rockActive = !!r.active;
+  _turretCoreSnapshot.rockX = r.x + r.recoilX;
+  _turretCoreSnapshot.rockY = r.y + r.recoilY;
+  _turretCoreSnapshot.rockVx = r.vx;
+  _turretCoreSnapshot.rockVy = r.vy;
+  _turretCoreSnapshot.rockRadius = r.radius;
+  _turretCoreSnapshot.rockHp = r.hp;
+  _turretCoreSnapshot.rockMaxHp = r.maxHp;
+  _turretCoreSnapshot.moduleActive = !!m.active;
+  _turretCoreSnapshot.moduleX = m.x;
+  _turretCoreSnapshot.moduleY = m.y;
+  _turretCoreSnapshot.moduleVx = m.vx;
+  _turretCoreSnapshot.moduleVy = m.vy;
+  _turretCoreSnapshot.moduleTtl = m.ttl;
+  _turretCoreSnapshot.modulePickupCooldown = m.pickupCooldown;
+  _turretCoreSnapshot.carrier = turretCoreState.carrier;
+  return _turretCoreSnapshot;
+}
+
 function spawnCoreParticle(kind, x, y, vx, vy, size, maxLife, color) {
   const p = coreRockParticles[_particleCursor];
   _particleCursor = (_particleCursor + 1) % MAX_CORE_PARTICLES;
