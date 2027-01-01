@@ -89,6 +89,15 @@ const {
   drawTurretCoreCarrierIcons,
   drawTurretCoreHud
 } = await import('../js/arenas/arena4/turretCoreEvent.js');
+const {
+  CORE_ROCK_PLATFORM_RADIUS,
+  CORE_ROCK_PLANETOID_MARGIN,
+  CORE_ROCK_BOUNCE_RESTITUTION,
+  CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED,
+  CORE_ROCK_MAX_SPEED,
+  CORE_ROCK_MAX_ANGULAR_SPEED
+} = await import('../js/arenas/arena4/coreRockPlatform.js');
+const { resolveAABBvsClosedPolygon } = await import('../js/obstacles/polygonCollision.js');
 const { DRIFTING_ROCKS_SPRITE_PATH, DRIFTING_ASTEROID_PLATFORMS } = await import('../js/arenas/arena4/driftingAsteroids.js');
 const { drawPlanetoidTerminalAndBulkhead } = await import('../js/arenas/arena4/turretRenderer.js');
 const { killstreakState } = await import('../js/killstreaks/state.js');
@@ -806,4 +815,212 @@ runTest('Test 10: Mobile touch button for core module at terminal (show/hide/tap
   }
 });
 
-console.log(`\nALL ${passed}/10 ARENA_4 TURRET CORE TESTS PASSED.`);
+// Test 11: Hard separation & light massive bounce off P-01, P-02, P-03 (head-on + grazing)
+runTest('Test 11: Core rock bounces lightly off P-01/P-02/P-03 with zero penetration and no curve yank-back', () => {
+  assert.ok(CORE_ROCK_BOUNCE_RESTITUTION >= 0.38 && CORE_ROCK_BOUNCE_RESTITUTION <= 0.50, `Unexpected restitution: ${CORE_ROCK_BOUNCE_RESTITUTION}`);
+  assert.ok(CORE_ROCK_PLANETOID_MARGIN >= 4 && CORE_ROCK_PLANETOID_MARGIN <= 6, `Unexpected margin: ${CORE_ROCK_PLANETOID_MARGIN}`);
+  assert.ok(CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED >= 28 && CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED <= 45);
+
+  const checkNoPenetration = (rock, label) => {
+    for (let i = 0; i < planetoidStates.length; i++) {
+      const ps = planetoidStates[i];
+      const minDist = ps.radius + CORE_ROCK_PLATFORM_RADIUS + CORE_ROCK_PLANETOID_MARGIN;
+      const dist = Math.hypot(rock.x - ps.cx, rock.y - ps.cy);
+      assert.ok(dist >= minDist - 1e-3, `${label}: rock penetrated ${ps.id} (dist=${dist.toFixed(2)} < minDist=${minDist})`);
+    }
+  };
+
+  // A. Head-on collision against every planetoid (P-01, P-02, P-03)
+  for (let pi = 0; pi < planetoidStates.length; pi++) {
+    resetOrbitalStrike();
+    resetTurretCoreEvent(500 + pi);
+    const ps = planetoidStates[pi];
+    ps.angularVelocity = 0;
+    const minDist = ps.radius + CORE_ROCK_PLATFORM_RADIUS + CORE_ROCK_PLANETOID_MARGIN;
+    const startX = ps.cx - minDist - 60;
+    const rock = spawnCoreRock({
+      corridorId: `headon_${ps.id}`,
+      entrySide: 'LEFT',
+      startX,
+      startY: ps.cy,
+      endX: ps.cx + 1500,
+      endY: ps.cy,
+      duration: 8.5, // ~260-300 px/s straight into planetoid center
+      arcAmp: 0,
+      angularVel: 0.15,
+      startAngle: 0
+    });
+
+    let sawBounce = false;
+    let bounceFrame = -1;
+    let distAtBounce = 0;
+    let postBounceVn = 0;
+    for (let f = 0; f < 160 && turretCoreState.phase === 'ROCK_ACTIVE'; f++) {
+      updateTurretCoreEvent(1 / 60, [], false);
+      if (turretCoreState.phase !== 'ROCK_ACTIVE') break;
+      checkNoPenetration(rock, `headon_${ps.id}@f${f}`);
+      const spd = Math.hypot(rock.vx, rock.vy);
+      assert.ok(Number.isFinite(spd) && spd <= CORE_ROCK_MAX_SPEED + 1e-2, `${ps.id}: speed out of range ${spd.toFixed(2)}`);
+      assert.ok(Math.abs(rock.angularVel) <= CORE_ROCK_MAX_ANGULAR_SPEED + 1e-4, `${ps.id}: angularVel out of range ${rock.angularVel}`);
+
+      if (!sawBounce && rock.bounceCount > 0) {
+        sawBounce = true;
+        bounceFrame = f;
+        const dx = rock.x - ps.cx;
+        const dy = rock.y - ps.cy;
+        const d = Math.hypot(dx, dy);
+        distAtBounce = d;
+        postBounceVn = (rock.vx * (dx / d)) + (rock.vy * (dy / d));
+        assert.ok(postBounceVn > 0, `${ps.id}: outgoing normal velocity after bounce must be > 0, got ${postBounceVn.toFixed(2)}`);
+        assert.ok(spd < 220, `${ps.id}: heavy damped bounce should not act like pinball (spd=${spd.toFixed(1)})`);
+      }
+    }
+    assert.equal(sawBounce, true, `${ps.id}: rock must bounce off planetoid`);
+    const finalDist = Math.hypot(rock.x - ps.cx, rock.y - ps.cy);
+    assert.ok(finalDist > distAtBounce + 40, `${ps.id}: curve must NOT pull rock back after bounce (bounceFrame=${bounceFrame}, start=${distAtBounce.toFixed(1)}, end=${finalDist.toFixed(1)})`);
+  }
+
+  // B. Grazing tangential collision against rotating P-03 BASTION + dust/spark burst emitted
+  resetOrbitalStrike();
+  resetTurretCoreEvent(901);
+  const p03 = planetoidStates[2];
+  p03.angularVelocity = 0.25;
+  const p03Min = p03.radius + CORE_ROCK_PLATFORM_RADIUS + CORE_ROCK_PLANETOID_MARGIN;
+  const grazeRock = spawnCoreRock({
+    corridorId: 'graze_p03',
+    entrySide: 'RIGHT',
+    startX: p03.cx + p03Min * 0.72,
+    startY: p03.cy - p03Min * 0.78,
+    endX: p03.cx - 1200,
+    endY: p03.cy - p03Min * 0.55,
+    duration: 10,
+    arcAmp: 40,
+    angularVel: -0.1,
+    startAngle: 0.4
+  });
+  let grazeBounced = false;
+  let sawParticles = false;
+  for (let f = 0; f < 150 && turretCoreState.phase === 'ROCK_ACTIVE'; f++) {
+    updateTurretCoreEvent(1 / 60, [], false);
+    if (turretCoreState.phase !== 'ROCK_ACTIVE') break;
+    checkNoPenetration(grazeRock, `graze_p03@f${f}`);
+    if (grazeRock.bounceCount > 0) grazeBounced = true;
+    if (coreRockParticles.some((p) => p.active)) sawParticles = true;
+  }
+  assert.equal(grazeBounced, true, 'Grazing trajectory must trigger collision resolution on P-03');
+  assert.equal(sawParticles, true, 'Bounce must emit sparks/dust from preallocated pool');
+  p03.angularVelocity = 0;
+
+  // C. Underside bounce near abyss on P-02 KOPALNIA dampens downward plunge
+  resetOrbitalStrike();
+  resetTurretCoreEvent(902);
+  const p02 = planetoidStates[1];
+  const p02Min = p02.radius + CORE_ROCK_PLATFORM_RADIUS + CORE_ROCK_PLANETOID_MARGIN;
+  const underRock = spawnCoreRock({
+    corridorId: 'under_p02',
+    entrySide: 'LEFT',
+    startX: p02.cx - 180,
+    startY: p02.cy + p02Min + 25,
+    endX: p02.cx + 180,
+    endY: p02.cy + p02Min - 900,
+    duration: 5.0,
+    arcAmp: 0,
+    angularVel: 0,
+    startAngle: 0
+  });
+  for (let f = 0; f < 120 && turretCoreState.phase === 'ROCK_ACTIVE'; f++) {
+    updateTurretCoreEvent(1 / 60, [], false);
+    if (turretCoreState.phase !== 'ROCK_ACTIVE') break;
+    checkNoPenetration(underRock, `under_p02@f${f}`);
+    assert.ok(underRock.vy < 180, `Underside bounce should dampen steep abyss dive, got vy=${underRock.vy.toFixed(1)}`);
+  }
+  assert.ok(underRock.bounceCount >= 1);
+});
+
+// Test 12: Rider safety during planetoid bounce + anti-stall guaranteed arena exit
+runTest('Test 12: Rider standing on core rock during bounce stays valid/unpressed + anti-stall exits cleanly', () => {
+  resetOrbitalStrike();
+  resetTurretCoreEvent(1024);
+  const p01 = planetoidStates[0];
+  p01.angularVelocity = 0;
+  applyPlanetoidRotationInPlace(p01);
+  const minDist = p01.radius + CORE_ROCK_PLATFORM_RADIUS + CORE_ROCK_PLANETOID_MARGIN;
+  const rock = spawnCoreRock({
+    corridorId: 'rider_bounce_p01',
+    entrySide: 'LEFT',
+    startX: p01.cx - minDist - 55,
+    startY: p01.cy,
+    endX: p01.cx + 1400,
+    endY: p01.cy,
+    duration: 8.5,
+    arcAmp: 0,
+    angularVel: 0.12,
+    startAngle: 0
+  });
+
+  const rider = {
+    id: 'BOUNCE_RIDER',
+    name: 'BOUNCE_RIDER',
+    team: 'blue',
+    x: rock.x - 12,
+    y: coreRockPlatform._polyBounds.minY - 70,
+    w: 24,
+    h: 70,
+    vx: 0,
+    vy: 0,
+    onGround: true,
+    currentPlatform: coreRockPlatform,
+    isDead: false,
+    isBot: false,
+    isRemote: false,
+    hasTurretCore: false
+  };
+
+  for (let f = 0; f < 120 && turretCoreState.phase === 'ROCK_ACTIVE'; f++) {
+    const prevRx = rider.x;
+    const prevRy = rider.y;
+    updateTurretCoreEvent(1 / 60, [rider], false);
+    assert.ok(Number.isFinite(rider.x) && Number.isFinite(rider.y), `Rider coord NaN at frame ${f}`);
+    assert.ok(Math.hypot(rider.x - prevRx, rider.y - prevRy) < 60, `Rider teleported at frame ${f}`);
+    // Rider must never be pressed into any planetoid closed polygon
+    for (let k = 0; k < p01.platforms.length; k++) {
+      const plat = p01.platforms[k];
+      if (!plat || !plat.isClosedPolygon || !Array.isArray(plat.polygon)) continue;
+      const hit = resolveAABBvsClosedPolygon(rider.x, rider.y, rider.w, rider.h, plat.polygon, plat._polyBounds);
+      assert.equal(!!(hit && hit.hit), false, `Rider penetrated ${p01.id} polygon ${plat.id} at frame ${f}`);
+    }
+  }
+  assert.ok(rock.bounceCount >= 1, 'Expected rider test rock to collide & bounce off P-01');
+
+  // Anti-stall: even if rock bounces slowly in middle of arena past 42s, it MUST exit cleanly
+  resetOrbitalStrike();
+  resetTurretCoreEvent(2048);
+  const stallRock = spawnCoreRock({
+    corridorId: 'anti_stall_test',
+    entrySide: 'LEFT',
+    startX: 3300,
+    startY: 1200,
+    endX: 3500,
+    endY: 1200,
+    duration: 30,
+    arcAmp: 0,
+    angularVel: 0,
+    startAngle: 0
+  });
+  stallRock.bounceCount = 2;
+  stallRock.vx = 12;
+  stallRock.vy = 0;
+  stallRock.travelElapsed = 41.5;
+
+  for (let s = 0; s < 400 && turretCoreState.phase === 'ROCK_ACTIVE'; s++) {
+    updateTurretCoreEvent(0.05, [], false);
+    if (turretCoreState.phase === 'ROCK_ACTIVE') {
+      assert.ok(Number.isFinite(stallRock.x) && Number.isFinite(stallRock.y));
+      assert.ok(Number.isFinite(stallRock.vx) && Number.isFinite(stallRock.vy));
+    }
+  }
+  assert.equal(turretCoreState.phase, 'COOLDOWN', 'Anti-stall must guarantee core rock leaves arena and resets cycle');
+  assert.equal(turretCoreState.spawnTimer, CORE_SHORT_COOLDOWN);
+});
+
+console.log(`\nALL ${passed}/12 ARENA_4 TURRET CORE TESTS PASSED.`);

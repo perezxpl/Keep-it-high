@@ -13,6 +13,7 @@
 //   nie sa polykane przez computeMuzzleOcclusion i zawsze trafiaja arena4.onBulletHit.
 // =========================================================================
 
+import { ARENA_4_ABYSS_DEATH_Y } from './layout.js';
 import {
   WALKABLE_POLYGON_NY_THRESHOLD,
   resolveAABBvsClosedPolygon
@@ -22,6 +23,16 @@ import { planetoidStates } from './planetoidPhysics.js';
 
 export const CORE_ROCK_PLATFORM_RADIUS = 64;
 export const CORE_ROCK_PLATFORM_DRAW_HALF = 76; // CORE_ROCK_DRAW_SIZE (152) * 0.5
+export const CORE_ROCK_PLANETOID_MARGIN = 6; // bezpieczenstwo poza promieniem P-01/P-02/P-03
+export const CORE_ROCK_BOUNCE_RESTITUTION = 0.44; // lekkie, masywne odbicie bez efektu pinballa
+export const CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED = 36; // px/s minimalny odskok po kontakcie
+export const CORE_ROCK_BOUNCE_MAX_NORMAL_SPEED = 175; // px/s twardy sufit normalnego odbicia
+export const CORE_ROCK_MAX_SPEED = 380; // px/s twardy sufit calkowitej predkosci dryfu
+export const CORE_ROCK_MIN_SPEED = 65; // px/s anti-stall dolna granica dryfu
+export const CORE_ROCK_MAX_ANGULAR_SPEED = 0.85; // rad/s miekki clamp obrotu ciezkiego glazu
+export const CORE_ROCK_BOUNCE_FX_COOLDOWN = 0.18; // s cooldown czasteczek przy slizgu po skorupie
+const CORE_ROCK_ABYSS_GUARD_Y = ARENA_4_ABYSS_DEATH_Y - 377; // ~580 * 0.65 marginesu nad otchlania
+const CORE_ROCK_TOP_GUARD_Y = 160;
 const PARKED_COORD = -99999;
 
 // 12-wierzcholkowy profil promieniowy zmierzony bezposrednio z alfy nowego kanciastego core_rock.webp
@@ -90,7 +101,173 @@ export const coreRockPlatform = {
 };
 
 const _mtvScratch = { vy: 0, prevBottom: 0, prevX: 0, prevY: 0 };
+const _crushScratch = { ps: null, dx: 0, dy: 0 };
 let _ridersRef = null;
+
+function clampVal(v, minV, maxV) {
+  return v < minV ? minV : (v > maxV ? maxV : v);
+}
+
+/**
+ * Bezalokacyjna, 2-iteracyjna detekcja kolizji, twarda separacja i lekkie
+ * fizyczne odbicie aktywnej skaly z modulem od zewnetrznych brył P-01/P-02/P-03.
+ * Zwraca przekazany obiekt `outResult` (zero alokacji w update()).
+ */
+export function resolveCoreRockPlanetoidCollisions(rock, dt, outResult = null) {
+  if (outResult) {
+    outResult.hit = false;
+    outResult.emitFx = false;
+    outResult.count = 0;
+    outResult.contactX = 0;
+    outResult.contactY = 0;
+    outResult.nx = 0;
+    outResult.ny = 0;
+    outResult.impactSpeed = 0;
+  }
+  if (!rock || !rock.active) return outResult;
+
+  const safeDt = dt > 0 ? dt : 0;
+  if (rock.bounceFxCooldown > 0) {
+    rock.bounceFxCooldown = Math.max(0, rock.bounceFxCooldown - safeDt);
+  }
+
+  const rockRadius = rock.radius > 0 ? rock.radius : CORE_ROCK_PLATFORM_RADIUS;
+  let anyHit = false;
+  let maxImpact = 0;
+  let hitCount = 0;
+
+  // 2 krotkie iteracje gwarantuja brak przenikania nawet przy zblizeniu do 2 planetoid naraz
+  for (let iter = 0; iter < 2; iter++) {
+    let iterHit = false;
+    for (let pi = 0; pi < planetoidStates.length; pi++) {
+      const ps = planetoidStates[pi];
+      if (!ps) continue;
+
+      const minDist = ps.radius + rockRadius + CORE_ROCK_PLANETOID_MARGIN;
+      const dx = rock.x - ps.cx;
+      const dy = rock.y - ps.cy;
+      const distSq = dx * dx + dy * dy;
+      if (distSq >= minDist * minDist) continue;
+
+      const dist = Math.sqrt(distSq);
+      let nx;
+      let ny;
+      if (dist > 1e-4) {
+        nx = dx / dist;
+        ny = dy / dist;
+      } else {
+        nx = rock.vx >= 0 ? -1 : 1;
+        ny = 0;
+      }
+
+      // 1. Twarda separacja na zewnetrzna obwiednie planetoidy (0 przenikania)
+      rock.x = ps.cx + nx * minDist;
+      rock.y = ps.cy + ny * minDist;
+
+      // 2. Predkosc wzgledna wzgledem planetoidy (translacja + obrot powierzchni)
+      const pVx = ps.vx || 0;
+      const pVy = ps.vy || 0;
+      const pOmega = ps.angularVelocity || 0;
+      const surfTangVx = -pOmega * (ny * ps.radius);
+      const surfTangVy = pOmega * (nx * ps.radius);
+
+      const rvx = rock.vx - pVx;
+      const rvy = rock.vy - pVy;
+      const vn = rvx * nx + rvy * ny;
+
+      if (vn < 0) {
+        const incoming = -vn;
+        if (incoming > maxImpact) maxImpact = incoming;
+
+        // Lekkie, masywne odbicie składowej normalnej (restitution 0.44, bez pinballa)
+        const bounceSpeed = clampVal(
+          incoming * CORE_ROCK_BOUNCE_RESTITUTION,
+          CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED,
+          CORE_ROCK_BOUNCE_MAX_NORMAL_SPEED
+        );
+        rock.vx += (bounceSpeed - vn) * nx;
+        rock.vy += (bounceSpeed - vn) * ny;
+
+        // Subtelny wplyw obrotu skorupy planetoidy i impuls katowy ze skladowej stycznej
+        rock.vx += surfTangVx * 0.16;
+        rock.vy += surfTangVy * 0.16;
+        const tangVel = -rvx * ny + rvy * nx;
+        const spinDelta = (tangVel / Math.max(180, rockRadius * 4.5)) * 0.22 - pOmega * 0.2;
+        rock.angularVel = clampVal(
+          (rock.angularVel || 0) + spinDelta,
+          -CORE_ROCK_MAX_ANGULAR_SPEED,
+          CORE_ROCK_MAX_ANGULAR_SPEED
+        );
+
+        // Ochrona przed natychmiastowym odbiciem prosto w otchlan od dolnej strony planetoidy
+        if (ny > 0.25 && rock.y > CORE_ROCK_ABYSS_GUARD_Y - 900 && rock.vy > 0) {
+          rock.vy *= 0.42;
+          const sideSign = Math.abs(rock.vx) > 8 ? (rock.vx > 0 ? 1 : -1) : (nx >= 0 ? 1 : -1);
+          rock.vx += sideSign * 26;
+        }
+        // Lagodne stlumienie strzalu prosto w gore ponad mape przy otarciu o gorna czesc planetoidy
+        if (ny < -0.25 && rock.y < CORE_ROCK_TOP_GUARD_Y + 120 && rock.vy < -85) {
+          rock.vy *= 0.55;
+        }
+      } else if (vn < 12) {
+        // Przy prawie stycznym slizgu dodaj delikatne oderwanie od skorupy
+        rock.vx += nx * 16;
+        rock.vy += ny * 16;
+      }
+
+      // 3. Twardy sufit calkowitej predkosci (brak rozpedzania w pinball)
+      const spdSq = rock.vx * rock.vx + rock.vy * rock.vy;
+      if (spdSq > CORE_ROCK_MAX_SPEED * CORE_ROCK_MAX_SPEED) {
+        const inv = CORE_ROCK_MAX_SPEED / Math.sqrt(spdSq);
+        rock.vx *= inv;
+        rock.vy *= inv;
+      } else if (spdSq > 1e-6 && spdSq < CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED * CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED) {
+        const inv = CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED / Math.sqrt(spdSq);
+        rock.vx *= inv;
+        rock.vy *= inv;
+      }
+
+      hitCount++;
+      iterHit = true;
+      anyHit = true;
+
+      if (outResult) {
+        outResult.hit = true;
+        outResult.count = hitCount;
+        outResult.contactX = ps.cx + nx * ps.radius;
+        outResult.contactY = ps.cy + ny * ps.radius;
+        outResult.nx = nx;
+        outResult.ny = ny;
+        outResult.impactSpeed = maxImpact;
+      }
+    }
+    if (!iterHit) break;
+  }
+
+  if (anyHit) {
+    rock.bounceCount = (rock.bounceCount || 0) + 1;
+    if (outResult && rock.bounceFxCooldown <= 0) {
+      outResult.emitFx = true;
+      rock.bounceFxCooldown = CORE_ROCK_BOUNCE_FX_COOLDOWN;
+    }
+  }
+
+  return outResult;
+}
+
+/**
+ * Miekka ochrona gornej/dolnej krawedzi strefy gry dla swobodnie dryfujacej skaly.
+ */
+export function applyCoreRockVerticalSafety(rock, dt) {
+  if (!rock || !rock.active) return;
+  const safeDt = dt > 0 ? dt : 0;
+  if (rock.y > CORE_ROCK_ABYSS_GUARD_Y && rock.vy > 0) {
+    rock.vy *= Math.max(0, 1 - 2.6 * safeDt);
+    rock.y = Math.min(rock.y, CORE_ROCK_ABYSS_GUARD_Y + 60);
+  } else if (rock.y < CORE_ROCK_TOP_GUARD_Y && rock.vy < 0) {
+    rock.vy *= Math.max(0, 1 - 2.2 * safeDt);
+  }
+}
 
 export function registerCoreRockCombatants(combatants) {
   _ridersRef = Array.isArray(combatants) ? combatants : null;
@@ -186,7 +363,10 @@ export function parkCoreRockPlatform(combatants = _ridersRef) {
   releaseCombatantsFromCoreRock(combatants);
 }
 
-function findPressedPlanetoid(c, pW, pH) {
+function findPressedPlanetoid(c, pW, pH, outCrush = _crushScratch) {
+  outCrush.ps = null;
+  outCrush.dx = 0;
+  outCrush.dy = 0;
   const cx = c.x + pW * 0.5;
   const cy = c.y + pH * 0.5;
   for (let pi = 0; pi < planetoidStates.length; pi++) {
@@ -204,7 +384,12 @@ function findPressedPlanetoid(c, pW, pH) {
       const b = plat._polyBounds;
       if (b && (c.x + pW <= b.minX || c.x >= b.maxX || c.y + pH <= b.minY || c.y >= b.maxY)) continue;
       const hit = resolveAABBvsClosedPolygon(c.x, c.y, pW, pH, plat.polygon, b);
-      if (hit && hit.hit) return ps;
+      if (hit && hit.hit) {
+        outCrush.ps = ps;
+        outCrush.dx = hit.dx || 0;
+        outCrush.dy = hit.dy || 0;
+        return outCrush;
+      }
     }
   }
   return null;
@@ -222,6 +407,7 @@ export function resolveCombatantsAgainstCoreRock(rock, prevX, prevY, prevAngle, 
   for (let ci = 0; ci < combatants.length; ci++) {
     const c = combatants[ci];
     if (!c || c.isDead || c.isRemote || (pinnedOperator && c === pinnedOperator)) continue;
+    if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
 
     const pW = c.w || 24;
     const pH = getPlayerColliderHeight(c);
@@ -234,6 +420,14 @@ export function resolveCombatantsAgainstCoreRock(rock, prevX, prevY, prevAngle, 
       const rotDy = feetRelX * sinD + feetRelY * (cosD - 1);
       c.x += stepDx + rotDx;
       c.y += stepDy + rotDy;
+      // Kolizja postaci z planetoida ma bezwzgledne pierwszenstwo nad carry ze skaly
+      const carryCrush = findPressedPlanetoid(c, pW, pH);
+      if (carryCrush && carryCrush.ps) {
+        c.x += carryCrush.dx;
+        c.y += carryCrush.dy;
+        c.currentPlatform = null;
+        c.onGround = false;
+      }
     }
 
     if (
@@ -257,16 +451,36 @@ export function resolveCombatantsAgainstCoreRock(rock, prevX, prevY, prevAngle, 
     c.x += res.dx;
     c.y += res.dy;
 
-    const crushPs = findPressedPlanetoid(c, pW, pH);
-    if (crushPs) {
+    const crush = findPressedPlanetoid(c, pW, pH);
+    if (crush && crush.ps) {
+      const crushPs = crush.ps;
+      // Wypchnij postac na zewnatrz planetoidy (priorytet kolizji planetoidy)
       c.x = beforeX;
       c.y = beforeY;
+      const postCrush = findPressedPlanetoid(c, pW, pH);
+      if (postCrush && postCrush.ps) {
+        c.x += postCrush.dx;
+        c.y += postCrush.dy;
+      }
+      c.currentPlatform = null;
+      c.onGround = false;
+
+      // Delikatnie odsun sama skale od planetoidy bez powrotu na gumke
       const awayX = rock.x - crushPs.cx;
       const awayY = rock.y - crushPs.cy;
       const awayLen = Math.sqrt(awayX * awayX + awayY * awayY) || 1;
+      const anx = awayX / awayLen;
+      const any = awayY / awayLen;
       const pushLen = Math.sqrt(res.dx * res.dx + res.dy * res.dy) + 12;
-      rock.steerOffsetX += (awayX / awayLen) * pushLen;
-      rock.steerOffsetY += (awayY / awayLen) * pushLen;
+      rock.x += anx * pushLen;
+      rock.y += any * pushLen;
+      rock.bounceCount = (rock.bounceCount || 0) + 1;
+      const vnOut = rock.vx * anx + rock.vy * any;
+      if (vnOut < CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED) {
+        rock.vx += (CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED - vnOut) * anx;
+        rock.vy += (CORE_ROCK_BOUNCE_MIN_NORMAL_SPEED - vnOut) * any;
+      }
+      syncCoreRockPlatform(rock, true);
     } else if (res.ny < WALKABLE_POLYGON_NY_THRESHOLD && (c.vy || 0) >= -0.5) {
       c.vy = 0;
       c.onGround = true;

@@ -6,7 +6,7 @@
 // Obsluguje:
 // - Maszyne stanow cyklu: COOLDOWN -> ROCK_ACTIVE -> MODULE_LOOSE -> MODULE_CARRIED -> TURRET_SESSION
 // - Anti-repeat generator 8 niepowtarzalnych korytarzy lotu (naprzemienne L/P)
-// - Miekkie omijanie 3 ruchomych planetoid (P-01 / P-02 / P-03)
+// - Twarda separacja i lekkie, masywne odbicie od planetoid (P-01 / P-02 / P-03)
 // - HP = 400 i 4 fazy uszkodzen (1 sprite -> 3 poszarpane kawalki -> rozpad/zanik)
 // - Fizyke luznego modulu, auto-podniesienie (48 px), upuszczanie po smierci (0.4 s cooldown)
 // - Lekki wskaznik kierunkowy HUD (mobile-friendly) dla skaly / modulu / nosiciela / terminali
@@ -23,11 +23,15 @@ import {
 } from './coreRockShatter.js';
 import {
   CORE_ROCK_PLATFORM_RADIUS,
+  CORE_ROCK_MAX_SPEED,
+  CORE_ROCK_MIN_SPEED,
   coreRockPlatform,
   syncCoreRockPlatform,
   parkCoreRockPlatform,
   registerCoreRockCombatants,
   releaseCombatantsFromCoreRock,
+  resolveCoreRockPlanetoidCollisions,
+  applyCoreRockVerticalSafety,
   resolveCombatantsAgainstCoreRock
 } from './coreRockPlatform.js';
 import { getDebrisRocksSheetImage, isDrawableImage } from './assets.js';
@@ -56,6 +60,11 @@ export const CORE_ABYSS_SAFE_MARGIN_Y = 580;
 const MAX_CORE_PARTICLES = 64;
 const TWO_PI = Math.PI * 2;
 const SPAWN_MARGIN_X = 240;
+const CORE_ANTI_STALL_TIME = 42.0;
+const CORE_HARD_TIMEOUT = 58.0;
+const _bounceScratch = {
+  hit: false, emitFx: false, count: 0, contactX: 0, contactY: 0, nx: 0, ny: 0, impactSpeed: 0
+};
 
 // 8 distinct flight corridors (exceeds minimum 7), alternating LEFT / RIGHT entry.
 // Every endpoint and arc stays safely above ARENA_4_ABYSS_DEATH_Y - CORE_ABYSS_SAFE_MARGIN_Y.
@@ -192,6 +201,10 @@ export const turretCoreState = {
     endY: 0,
     vx: 0,
     vy: 0,
+    baseVx: 0,
+    baseVy: 0,
+    bounceCount: 0,
+    bounceFxCooldown: 0,
     radius: CORE_ROCK_RADIUS,
     drawSize: CORE_ROCK_DRAW_SIZE,
     angle: 0,
@@ -358,6 +371,10 @@ export function resetTurretCoreEvent(seed = undefined) {
   r.recoilVy = 0;
   r.steerOffsetX = 0;
   r.steerOffsetY = 0;
+  r.baseVx = 0;
+  r.baseVy = 0;
+  r.bounceCount = 0;
+  r.bounceFxCooldown = 0;
   r.hitFlashTimer = 0;
   r.hpBarTimer = 0;
   r.sparkTimer = 0;
@@ -445,8 +462,12 @@ export function spawnCoreRock(overrideRoute = null) {
   r.endY = route.endY;
   r.x = route.startX;
   r.y = route.startY;
-  r.vx = (route.endX - route.startX) / Math.max(1, route.duration);
-  r.vy = (route.endY - route.startY) / Math.max(1, route.duration);
+  r.baseVx = (route.endX - route.startX) / Math.max(1, route.duration);
+  r.baseVy = (route.endY - route.startY) / Math.max(1, route.duration);
+  r.vx = r.baseVx;
+  r.vy = r.baseVy;
+  r.bounceCount = 0;
+  r.bounceFxCooldown = 0;
   r.travelElapsed = 0;
   r.travelDuration = route.duration;
   r.arcAmp = route.arcAmp || 0;
@@ -730,33 +751,6 @@ export function dropTurretCoreModule(dropX, dropY, vx = 0, vy = -65) {
   emitFissureSpark(dropX, dropY, 4);
 }
 
-function updateRockAvoidPlanetoids(r, dt) {
-  for (let i = 0; i < planetoidStates.length; i++) {
-    const ps = planetoidStates[i];
-    if (!ps) continue;
-    const rx = r.x + r.steerOffsetX;
-    const ry = r.y + r.steerOffsetY;
-    const dx = rx - ps.cx;
-    const dy = ry - ps.cy;
-    const dist = Math.hypot(dx, dy);
-    const softR = ps.radius + r.radius + 145;
-    const hardR = ps.radius + r.radius + 36;
-    if (dist < softR && dist > 1e-3) {
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const push = (softR - dist) * (dist < hardR ? 4.8 : 1.6);
-      r.steerOffsetX += nx * push * dt;
-      r.steerOffsetY += ny * push * dt;
-      if (dist < hardR) {
-        const snap = hardR - dist;
-        r.steerOffsetX += nx * snap;
-        r.steerOffsetY += ny * snap;
-        emitFissureSpark(ps.cx + nx * ps.radius, ps.cy + ny * ps.radius, 2);
-      }
-    }
-  }
-}
-
 export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = false, pinnedOperator = null) {
   const safeDt = Math.min(0.05, Math.max(0.001, dt || (1 / 60)));
   turretCoreState.animTime += safeDt;
@@ -831,28 +825,57 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
 
   if (turretCoreState.phase === 'ROCK_ACTIVE' && r.active) {
     r.travelElapsed += safeDt;
-    const u = Math.min(1.05, r.travelElapsed / Math.max(1, r.travelDuration));
-    const baseX = r.startX + (r.endX - r.startX) * u;
-    const baseY = r.startY + (r.endY - r.startY) * u;
-    // Gentle curved arc perpendicular-vertical drift
-    const arcY = Math.sin(Math.min(1, u) * Math.PI) * r.arcAmp;
     const prevX = r.x;
     const prevY = r.y;
     const prevAngle = r.angle;
 
-    r.x = baseX + r.steerOffsetX;
-    r.y = Math.min(ARENA_4_ABYSS_DEATH_Y - CORE_ABYSS_SAFE_MARGIN_Y * 0.65, baseY + arcY + r.steerOffsetY);
-    r.vx = (r.x - prevX) / safeDt;
-    r.vy = (r.y - prevY) / safeDt;
+    if (r.bounceCount === 0) {
+      const u = Math.min(1, r.travelElapsed / Math.max(1, r.travelDuration));
+      const arcVy = (Math.PI / Math.max(1, r.travelDuration)) * Math.cos(u * Math.PI) * r.arcAmp;
+      r.vx = r.baseVx;
+      r.vy = r.baseVy + arcVy;
+    } else {
+      // Po odbiciu bezwladny dryf bez przyciagania na gumke do starej krzywej
+      const spdSq = r.vx * r.vx + r.vy * r.vy;
+      if (spdSq > 1e-6 && spdSq < CORE_ROCK_MIN_SPEED * CORE_ROCK_MIN_SPEED) {
+        const spd = Math.sqrt(spdSq);
+        const add = (CORE_ROCK_MIN_SPEED - spd) * Math.min(1, safeDt * 0.85);
+        r.vx += (r.vx / spd) * add;
+        r.vy += (r.vy / spd) * add;
+      } else if (spdSq <= 1e-6) {
+        r.vx = r.entrySide === 'LEFT' ? CORE_ROCK_MIN_SPEED : -CORE_ROCK_MIN_SPEED;
+        r.vy = 0;
+      }
+    }
+
+    if (r.travelElapsed >= CORE_ANTI_STALL_TIME) {
+      r.vx += (r.x < ARENA_4_WORLD_W * 0.5 ? -1 : 1) * 140 * safeDt;
+      const sSq = r.vx * r.vx + r.vy * r.vy;
+      if (sSq > CORE_ROCK_MAX_SPEED * CORE_ROCK_MAX_SPEED) {
+        const inv = CORE_ROCK_MAX_SPEED / Math.sqrt(sSq);
+        r.vx *= inv;
+        r.vy *= inv;
+      }
+    }
+
+    r.x += r.vx * safeDt;
+    r.y += r.vy * safeDt;
     r.angle += r.angularVel * safeDt;
 
-    updateRockAvoidPlanetoids(r, safeDt);
-    // Gentle steering decay back toward path once clear of planetoids
-    r.steerOffsetX *= Math.max(0, 1 - 0.55 * safeDt);
-    r.steerOffsetY *= Math.max(0, 1 - 0.55 * safeDt);
+    resolveCoreRockPlanetoidCollisions(r, safeDt, _bounceScratch);
+    if (_bounceScratch.emitFx) {
+      emitHitBurst(_bounceScratch.contactX, _bounceScratch.contactY, _bounceScratch.nx, _bounceScratch.ny, 5);
+    }
+    applyCoreRockVerticalSafety(r, safeDt);
 
-    // Sync stepping-stone polygon collider & carry/resolve combatants
-    if (u >= 1.02 || r.x < -SPAWN_MARGIN_X - 80 || r.x > ARENA_4_WORLD_W + SPAWN_MARGIN_X + 80) {
+    // Wyjscie poza arene lub twardy bezpiecznik cyklu (anti-stall)
+    if (
+      r.travelElapsed >= CORE_HARD_TIMEOUT ||
+      r.x < -SPAWN_MARGIN_X - 80 ||
+      r.x > ARENA_4_WORLD_W + SPAWN_MARGIN_X + 80 ||
+      r.y > ARENA_4_ABYSS_DEATH_Y + 120 ||
+      r.y < -SPAWN_MARGIN_X - 180
+    ) {
       r.active = false;
       parkCoreRockPlatform(combatants);
       releaseCombatantsFromCoreRock(combatants);
@@ -870,7 +893,7 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
     r.recoilVy += (-r.recoilY * springK - r.recoilVy * damp) * safeDt;
     r.recoilX += r.recoilVx * safeDt;
     r.recoilY += r.recoilVy * safeDt;
-    const recLen = Math.hypot(r.recoilX, r.recoilY);
+    const recLen = Math.sqrt(r.recoilX * r.recoilX + r.recoilY * r.recoilY);
     if (recLen > 4.5) {
       r.recoilX = (r.recoilX / recLen) * 4.5;
       r.recoilY = (r.recoilY / recLen) * 4.5;
