@@ -106,26 +106,17 @@ const {
   ORBITAL_CONTROL_DURATION,
   planetoidStates,
   getPlanetoidStateById,
-  MAX_DRIFTING_ASTEROIDS,
-  DRIFTING_ASTEROID_TTL,
-  DRIFTING_ASTEROID_MAX_SPEED,
-  DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
-  driftingAsteroids,
-  DRIFTING_ASTEROID_PLATFORMS,
-  driftingAsteroidStats,
-  resetDriftingAsteroids,
-  getActiveDriftingAsteroidCount,
-  applyBulletImpulseToDriftingAsteroid,
   BELT_STREAM_DX,
   BELT_STREAM_DY,
-  BELT_DEPTH_ROCK_COUNT,
   STAR_COUNT,
+  STARDUST_MIST_COUNT,
+  STARDUST_SPARK_COUNT,
   SPACE_DUST_COUNT,
   SPACE_DUST_PARALLAX,
   PLANETOID_WAKE_COUNT,
   computeStarScreenPosition,
   computeVanishingPoint,
-  computeBeltRockScreenState,
+  computeStardustSparkScreenState,
   computeSpaceDustScreenPos,
   stepBeltBackground,
   getSpaceDustMinSpeed,
@@ -440,9 +431,9 @@ test('3. NavGraph on ARENA_4 with ZERO jump-streams has 1 connected component (1
     platforms: ARENA_PLATFORMS.slice()
   });
 
-  // Sprawdz, ze dynamiczne odlamki sa w ARENA_PLATFORMS, ale 100% wykluczone ze statycznego NavGraphu
-  assert.equal(ARENA_PLATFORMS.length, ARENA_4_ALL_PLATFORMS.length, 'ARENA_PLATFORMS must include preallocated drifting asteroid slots');
-  assert.equal(ARENA_PLATFORMS.filter((p) => p && p.isDynamicDebris).length, MAX_DRIFTING_ASTEROIDS);
+  // Sprawdz, ze dynamiczne odlamki zostaly calkowicie usuniete (zostaja P-01..P-03, M-01..M-04, coreRockPlatform)
+  assert.equal(ARENA_PLATFORMS.length, ARENA_4_ALL_PLATFORMS.length);
+  assert.equal(ARENA_PLATFORMS.filter((p) => p && p.isDynamicDebris).length, 0);
   const staticOnlyGraph = buildArenaNavGraph({
     arenaId: 'ARENA_4',
     worldMinX: 0,
@@ -457,8 +448,8 @@ test('3. NavGraph on ARENA_4 with ZERO jump-streams has 1 connected component (1
 
   const stats = getNavGraphStats(graph);
   const staticStats = getNavGraphStats(staticOnlyGraph);
-  assert.equal(stats.nodeCount, staticStats.nodeCount, 'isDynamicDebris drifting asteroids must be excluded from static NavGraph nodes');
-  assert.equal(stats.edgeCount, staticStats.edgeCount, 'isDynamicDebris drifting asteroids must be excluded from static NavGraph edges');
+  assert.equal(stats.nodeCount, staticStats.nodeCount, 'Dynamic/minor/core platforms must be excluded from static NavGraph nodes');
+  assert.equal(stats.edgeCount, staticStats.edgeCount, 'Dynamic/minor/core platforms must be excluded from static NavGraph edges');
   assert.ok(stats.nodeCount >= 45, `Expected >= 45 NavGraph nodes, got ${stats.nodeCount}`);
   assert.ok(stats.edgeCount >= 100, `Expected >= 100 NavGraph edges, got ${stats.edgeCount}`);
   assert.ok(stats.flyEdges >= 20, `Expected FLY edges linking planetoids, got ${stats.flyEdges}`);
@@ -714,19 +705,20 @@ test('7. 2.5D vanishing-point belt & drifting asteroids Canvas2D renderer audit:
   assert.equal(bgStats.hardRibbonPolyCount, 0, 'Hard-edged polygonal ribbons/nebula rectangles must be completely removed');
   assert.equal(bgStats.tailBufferW, 512, 'Offscreen soft dust tail buffer width expected 512');
   assert.equal(bgStats.tailBufferH, 288, 'Offscreen soft dust tail buffer height expected 288');
-  assert.ok(bgStats.depthRockCount >= 90 && bgStats.depthRockCount <= 120, `Expected 90..120 perspective rocks, got ${bgStats.depthRockCount}`);
+  assert.equal(bgStats.riverMode, 'stardust', 'Belt river must be pure stardust stream');
+  assert.equal(bgStats.riverRockCount, 0, 'Belt river must have 0 rocks/asteroids');
+  assert.equal(bgStats.depthRockCount, 0, 'Legacy depthRockCount must be 0');
+  assert.ok(bgStats.stardustMistCount >= 12 && bgStats.stardustSparkCount >= 60, 'Expected layered stardust mist and sparkles');
   assert.ok(bgStats.maxStarParallax <= 0.02, `Star parallax must be <= 0.02, got ${bgStats.maxStarParallax}`);
   assert.equal(bgStats.dustPerspective3D, true, 'Space dust must use 3D river perspective projection');
   assert.equal(bgStats.flatHorizontalDust, false, 'Flat horizontal 2D dust streaks must be disabled');
-  assert.equal(bgStats.dustStrokeCalls, 0, 'Dust layer must use 0 stroke() calls (filled micro-gravel only)');
+  assert.equal(bgStats.dustStrokeCalls, 0, 'Dust layer must use 0 stroke() calls');
   assert.equal(bgStats.dustForegroundCount, 0, 'No dust particles may draw in front of playable planetoids');
-  assert.equal(bgStats.maxDustStreakPx, 0, 'Zero motion streaks allowed on river gravel/dust');
+  assert.equal(bgStats.maxDustStreakPx, 0, 'Zero motion streaks allowed on river dust');
   assert.equal(bgStats.dustMinParallax, bgStats.vpParallax, `Space dust min parallax must match river vpParallax (${bgStats.vpParallax})`);
   assert.equal(bgStats.dustMaxParallax, bgStats.rockMaxParallax, `Space dust max parallax must match river rockMaxParallax (${bgStats.rockMaxParallax})`);
-  assert.ok(bgStats.maxDustTSpeed <= bgStats.maxRockTSpeed * 1.25 && bgStats.minDustTSpeed >= bgStats.minRockTSpeed * 0.85,
-    `Dust t-speed [${bgStats.minDustTSpeed.toFixed(4)}..${bgStats.maxDustTSpeed.toFixed(4)}] must match rock t-speed [${bgStats.minRockTSpeed.toFixed(4)}..${bgStats.maxRockTSpeed.toFixed(4)}]`);
   assert.ok(bgStats.minDustSpeed > 0 && bgStats.maxDustSpeed <= 220 && bgStats.maxDustSpeed > bgStats.minDustSpeed * 3.0,
-    `3D river gravel speed [${bgStats.minDustSpeed.toFixed(1)}..${bgStats.maxDustSpeed.toFixed(1)}] must attenuate strongly with perspective depth`);
+    `3D stardust speed [${bgStats.minDustSpeed.toFixed(1)}..${bgStats.maxDustSpeed.toFixed(1)}] must attenuate strongly with perspective depth`);
   assert.ok(bgStats.planetoidWakeCount >= 120, `Expected strengthened planetoid wake pool (>=120), got ${bgStats.planetoidWakeCount}`);
 
   let drawCalls = 0;
@@ -803,168 +795,17 @@ test('7. 2.5D vanishing-point belt & drifting asteroids Canvas2D renderer audit:
   assert.equal(gradientCalls, 0, `Gradients forbidden in Arena 4 draw() loop, got ${gradientCalls}`);
   assert.equal(filterUsed, false, 'ctx.filter forbidden in Arena 4 renderer');
   assert.equal(setTransformCalls, 12, 'Foreground space dust must reset transform to pure screen space once per frame');
-  assert.ok(drawCalls > 2200, `Expected rich 2.5D belt + drifting rocks + cutaway draw calls, got ${drawCalls}`);
+  assert.ok(drawCalls > 250, `Expected rich 2.5D stardust river + cutaway draw calls, got ${drawCalls}`);
 });
 
-// 8. Odlamki: kierunek wyprzedzania (+0.96, -0.28), sztywna pula <= 6, spawn lewy/dolny-lewy, despawn prawy/gorny-prawy i TTL bez alokacji
-test('8. Drifting asteroids: overtaking direction (+0.96,-0.28), rigid pool <= 6, front spawn, rear despawn, TTL safety, 0 alloc', () => {
+// 8-9. Weryfikacja braku dodatkowych dryfujacych skalek (zostaja P-01..P-03, M-01..M-04 i coreRockPlatform)
+test('8. Arena 4 purity: zero drifting asteroid platforms (only P-01..P-03, M-01..M-04, coreRockPlatform)', () => {
   switchArena('ARENA_4', player);
   resetArena4(77777);
-
-  assert.equal(MAX_DRIFTING_ASTEROIDS, 6, 'Pool cap must be strictly 6');
-  assert.equal(DRIFTING_ASTEROID_TTL, 65.0, 'Safety TTL must be 65s');
-  assert.equal(getActiveDriftingAsteroidCount(), 4, 'Round must start with 4 active drifting asteroids in corridors');
-
-  const initialPlatLen = ARENA_PLATFORMS.length;
-  const rock0 = driftingAsteroids[0];
-  const poly0Pt0Ref = rock0.platform.polygon[0];
-  const poly0BoundsRef = rock0.platform._polyBounds;
-
-  // Sprawdz kierunek wyprzedzania (+0.96, -0.28) oraz spokojna predkosc odlamkow vs bliski zwir w rzece 3D
-  const maxDustSpd = getSpaceDustMaxSpeed();
-  for (let i = 0; i < 4; i++) {
-    const r = driftingAsteroids[i];
-    assert.equal(r.active, true);
-    assert.ok(r.baseSpeed >= 35 && r.baseSpeed <= 70, `Rock #${i} baseSpeed ${r.baseSpeed} must be in [35..70]`);
-    assert.ok(r.baseSpeed < maxDustSpd * 0.75, `Rock #${i} (${r.baseSpeed}) must drift noticeably slower than near-river gravel (${maxDustSpd.toFixed(1)})`);
-    assert.ok(r.vx > 0 && r.vy < 0, `Rock #${i} must drift toward top-right (+x, -y)`);
-    const dot = (r.vx * ARENA_4_TAIL_DIR_X + r.vy * ARENA_4_TAIL_DIR_Y) / Math.hypot(r.vx, r.vy);
-    assert.ok(dot > 0.99, `Rock #${i} velocity must align with (+0.96, -0.28), dot=${dot}`);
-  }
-
-  // Nieaktywne sloty sa zaparkowane poza swiatem z wylaczona kolizja
-  assert.equal(driftingAsteroids[4].active, false);
-  assert.equal(driftingAsteroids[4].platform.solid, false);
-  assert.equal(driftingAsteroids[4].platform.x, -99999);
-
-  // Zasymuluj 14 s gry (840 klatek po 1/60s): powinny doskoczyc brakujace 2 bryly ze strefy lewej / dolnej-lewej
-  let sawEdgeSpawn = false;
-  const prevActive = driftingAsteroids.map((r) => r.active);
-  for (let f = 0; f < 840; f++) {
-    updateArena4(1 / 60, []);
-    const activeCnt = getActiveDriftingAsteroidCount();
-    assert.ok(activeCnt <= MAX_DRIFTING_ASTEROIDS, `Active count ${activeCnt} exceeded cap ${MAX_DRIFTING_ASTEROIDS}`);
-    for (let i = 0; i < MAX_DRIFTING_ASTEROIDS; i++) {
-      if (!prevActive[i] && driftingAsteroids[i].active) {
-        const sp = driftingAsteroids[i];
-        const fromLeft = (sp.x >= -270 && sp.x <= -130);
-        const fromBottomLeft = (sp.x >= -10 && sp.x <= Math.round(ARENA_4_WORLD_W * 0.64) + 50 && sp.y >= ARENA_4_WORLD_H + 130 && sp.y <= ARENA_4_WORLD_H + 270);
-        assert.ok(fromLeft || fromBottomLeft, `New asteroid #${i} spawned outside front-of-flight zones at (${sp.x.toFixed(1)}, ${sp.y.toFixed(1)})`);
-        sawEdgeSpawn = true;
-      }
-      prevActive[i] = driftingAsteroids[i].active;
-    }
-  }
-  assert.equal(sawEdgeSpawn, true, 'At least one asteroid must spawn from left/bottom-left edge within 14s');
-  assert.equal(ARENA_PLATFORMS.length, initialPlatLen, 'ARENA_PLATFORMS.length must NEVER mutate at runtime');
-  assert.equal(rock0.platform.polygon[0], poly0Pt0Ref, 'Asteroid polygon vertex must be mutated in-place (0 alloc)');
-  assert.equal(rock0.platform._polyBounds, poly0BoundsRef, 'Asteroid _polyBounds must be mutated in-place (0 alloc)');
-
-  // Test despawnu po wylocie za prawa / gorna-prawa krawedz
-  const testOut = driftingAsteroids[0];
-  testOut.active = true;
-  testOut.x = ARENA_4_WORLD_W + 275;
-  testOut.y = 800;
-  testOut.vx = 55;
-  testOut.vy = -16;
-  const beforeBoundsDespawn = driftingAsteroidStats.totalDespawnedBounds;
-  for (let f = 0; f < 15; f++) updateArena4(1 / 60, []);
-  assert.equal(testOut.active, false, 'Asteroid flying past right edge + 280 must despawn back to pool');
-  assert.equal(testOut.platform.solid, false, 'Despawned asteroid must disable solid collision');
-  assert.ok(driftingAsteroidStats.totalDespawnedBounds > beforeBoundsDespawn);
-
-  // Test bezpiecznika TTL = 65s (zwrot do puli nawet w srodku mapy)
-  const testTtl = driftingAsteroids[1];
-  testTtl.active = true;
-  testTtl.x = 3200;
-  testTtl.y = 1400;
-  testTtl.age = DRIFTING_ASTEROID_TTL - 0.05;
-  const beforeTtlDespawn = driftingAsteroidStats.totalDespawnedTTL;
-  for (let f = 0; f < 10; f++) updateArena4(1 / 60, []);
-  assert.equal(testTtl.active, false, 'Asteroid exceeding TTL=65s must crumble and return to pool');
-  assert.ok(driftingAsteroidStats.totalDespawnedTTL > beforeTtlDespawn);
-});
-
-// 9. Fizyka odlamkow: pelne bryly (!oneWay, CW), odbicie od planetoidy bez wnikania w jaskinie, impulsy strzalow i wybuchow
-test('9. Drifting asteroids physics: solid CW polygons, planetoid outer-envelope bounce, bullet & explosion impulses (1/r^2 scaling, clamped, 0 NaN)', () => {
-  resetArena4(99991);
-  const arena4 = arena4Mod.default;
-
-  // A. Pelne wielokaty kolizyjne (NIE oneWay, isClosedPolygon, CW winding, isDynamicDebris)
-  for (const plat of DRIFTING_ASTEROID_PLATFORMS) {
-    assert.equal(plat.isClosedPolygon, true);
-    assert.equal(plat.oneWay, false);
-    assert.equal(plat.isDynamicDebris, true);
-    assert.equal(plat.excludeFromNavGraph, true);
-  }
-  for (let i = 0; i < 4; i++) {
-    const r = driftingAsteroids[i];
-    const area2 = getPolygonSignedArea2(r.platform.polygon);
-    assert.ok(area2 < 0, `Active asteroid #${i} must have CW winding (area2 < 0), got ${area2}`);
-  }
-
-  // B. Odbicie od zewnetrznej obwiedni glownej planetoidy (P-03 BASTION) bez wnikania w jej promien/jaskinie
-  const bastion = getPlanetoidStateById('BASTION');
-  const bouncer = driftingAsteroids[0];
-  bouncer.active = true;
-  bouncer.age = 0;
-  bouncer.x = bastion.cx - (bastion.radius + bouncer.radius + 18);
-  bouncer.y = bastion.cy;
-  bouncer.vx = 140; // leci prosto na Bastion
-  bouncer.vy = 0;
-  const bouncesBefore = driftingAsteroidStats.totalPlanetoidBounces;
-  for (let f = 0; f < 25; f++) {
-    updateArena4(1 / 60, []);
-    const distFromBastion = Math.hypot(bouncer.x - bastion.cx, bouncer.y - bastion.cy);
-    assert.ok(distFromBastion >= bastion.radius + bouncer.radius - 1,
-      `Drifting asteroid penetrated BASTION envelope (dist=${distFromBastion.toFixed(1)} < ${bastion.radius + bouncer.radius})`);
-  }
-  assert.ok(driftingAsteroidStats.totalPlanetoidBounces > bouncesBefore, 'Asteroid must register bounce off main planetoid');
-  assert.ok(bouncer.vx < 0, `Bounced asteroid must rebound away from BASTION (vx=${bouncer.vx.toFixed(1)})`);
-
-  // C. Impuls trafienia pociskiem: mniejsza bryla (r=54) odpycha sie mocniej niz ciezsza (r=90), limit predkosci i 0 NaN
-  resetDriftingAsteroids(424242);
-  const lightRock = driftingAsteroids[0]; // r = 54
-  const heavyRock = driftingAsteroids[5]; // r = 90
-  lightRock.active = true; lightRock.x = 1200; lightRock.y = 800; lightRock.vx = 0; lightRock.vy = 0; lightRock.angularVel = 0; lightRock.age = 0;
-  heavyRock.active = true; heavyRock.x = 1200; heavyRock.y = 1400; heavyRock.vx = 0; heavyRock.vy = 0; heavyRock.angularVel = 0; heavyRock.age = 0;
-  updateArena4(1 / 60, []); // zsynchronizuj wielokaty
-
-  const lightBeforeVx = lightRock.vx;
-  const heavyBeforeVx = heavyRock.vx;
-  const lightHit = arena4.onBulletHit({
-    prevX: lightRock.x - 120, prevY: lightRock.y - 18,
-    x: lightRock.x + 20, y: lightRock.y - 18,
-    vx: 30, vy: 0, weaponId: 'SNIPER', damage: 85
-  });
-  const heavyHit = arena4.onBulletHit({
-    prevX: heavyRock.x - 120, prevY: heavyRock.y - 18,
-    x: heavyRock.x + 20, y: heavyRock.y - 18,
-    vx: 30, vy: 0, weaponId: 'SNIPER', damage: 85
-  });
-  assert.equal(lightHit, true, 'arena4.onBulletHit must intercept hit on light drifting asteroid');
-  assert.equal(heavyHit, true, 'arena4.onBulletHit must intercept hit on heavy drifting asteroid');
-  const lightDeltaVx = lightRock.vx - lightBeforeVx;
-  const heavyDeltaVx = heavyRock.vx - heavyBeforeVx;
-  assert.ok(lightDeltaVx > heavyDeltaVx * 2.0, `Lighter asteroid (dvx=${lightDeltaVx.toFixed(1)}) must recoil significantly more than heavier (dvx=${heavyDeltaVx.toFixed(1)})`);
-  assert.ok(Math.abs(lightRock.angularVel) > 0.01, 'Off-center bullet hit must impart angular velocity');
-
-  // D. Impuls fali wybuchu (arena4.onExplosion) + twardy sufit predkosci i 0 NaN
-  const expTarget = driftingAsteroids[2];
-  expTarget.active = true; expTarget.x = 3200; expTarget.y = 1100; expTarget.vx = 0; expTarget.vy = 0; expTarget.angularVel = 0;
-  const expOk = arena4.onExplosion(expTarget.x - 95, expTarget.y + 10, 145, { sourceWeapon: 'RPG7' });
-  assert.equal(expOk, true, 'arena4.onExplosion must push nearby drifting asteroid');
-  assert.ok(expTarget.vx > 60, `Explosion must push asteroid away (vx=${expTarget.vx.toFixed(1)})`);
-
-  // Wielokrotne trafienia Railgunem nie moga przekroczyc maxSpeed ani wywolac NaN
-  for (let s = 0; s < 10; s++) {
-    applyBulletImpulseToDriftingAsteroid(lightRock, lightRock.x, lightRock.y - 30, 1, 0, 'ORBITAL_RAILGUN', 95);
-  }
-  const finalSpd = Math.hypot(lightRock.vx, lightRock.vy);
-  assert.ok(Number.isFinite(finalSpd) && finalSpd <= DRIFTING_ASTEROID_MAX_SPEED + 0.01,
-    `Asteroid speed ${finalSpd.toFixed(1)} must be finite and <= ${DRIFTING_ASTEROID_MAX_SPEED}`);
-  assert.ok(Number.isFinite(lightRock.angularVel) && Math.abs(lightRock.angularVel) <= DRIFTING_ASTEROID_MAX_ANGULAR_SPEED + 0.01,
-    `Asteroid angularVel ${lightRock.angularVel.toFixed(2)} must be finite and <= ${DRIFTING_ASTEROID_MAX_ANGULAR_SPEED}`);
+  assert.equal(ARENA_PLATFORMS.filter((p) => p && p.isDynamicDebris).length, 0);
+  assert.equal(ARENA_PLATFORMS.filter((p) => p && p.isMinorPlanetoid).length, 4);
+  assert.equal(ARENA_PLATFORMS.filter((p) => p && p.isCoreRock).length, 1);
+  assert.equal(arena4Mod.arena4State.driftingAsteroids, undefined);
 });
 
 // 10. Regresja kamery 7600x4400 (P-01, P-02, P-03) oraz pelne pokrycie tla bez czarnej linii odciecia
@@ -1198,16 +1039,16 @@ test('12. Starfield and 2.5D belt stay 100% immune to camera.zoom (0.45 -> 0.85)
   // Symulacja plynnego zoomu co klatke 0.45 -> 0.85 + duzy screenShake przez 40 klatek
   let prevStarsX = Float64Array.from(baseStarsX);
   let prevStarsY = Float64Array.from(baseStarsY);
-  const prevRockX = new Float64Array(BELT_DEPTH_ROCK_COUNT);
-  const prevRockY = new Float64Array(BELT_DEPTH_ROCK_COUNT);
-  const prevRockT = new Float64Array(BELT_DEPTH_ROCK_COUNT);
-  const rockOut = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
+  const prevDustX = new Float64Array(SPACE_DUST_COUNT);
+  const prevDustY = new Float64Array(SPACE_DUST_COUNT);
+  const prevDustT = new Float64Array(SPACE_DUST_COUNT);
+  const dustOut = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, scale: 0, dirX: 0, dirY: 0, screenSpeed: 0, parallax: 0 };
 
-  for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
-    computeBeltRockScreenState(i, screenW, screenH, camX, camY, rockOut);
-    prevRockX[i] = rockOut.x;
-    prevRockY[i] = rockOut.y;
-    prevRockT[i] = rockOut.t;
+  for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+    computeSpaceDustScreenPos(i, screenW, screenH, dustOut, camX, camY, 1);
+    prevDustX[i] = dustOut.x;
+    prevDustY[i] = dustOut.y;
+    prevDustT[i] = dustOut.t;
   }
 
   const noopCtx = {
@@ -1250,16 +1091,16 @@ test('12. Starfield and 2.5D belt stay 100% immune to camera.zoom (0.45 -> 0.85)
       prevStarsY[i] = tmp.y;
     }
 
-    // Sprawdz kazda skale 2.5D: plynny ruch bez teleportacji przy zmianie zoomu
-    for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
-      computeBeltRockScreenState(i, screenW, screenH, camX, camY, rockOut);
-      if (rockOut.t >= prevRockT[i]) {
-        const stepDist = Math.hypot(rockOut.x - prevRockX[i], rockOut.y - prevRockY[i]);
-        assert.ok(stepDist < 12, `Belt rock #${i} teleported on zoom=${zoom.toFixed(2)} (stepDist=${stepDist.toFixed(2)} px)`);
+    // Sprawdz kazde ziarenko pylu 2.5D: plynny ruch bez teleportacji przy zmianie zoomu
+    for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+      computeSpaceDustScreenPos(i, screenW, screenH, dustOut, camX, camY, 1);
+      if (dustOut.t >= prevDustT[i]) {
+        const stepDist = Math.hypot(dustOut.x - prevDustX[i], dustOut.y - prevDustY[i]);
+        assert.ok(stepDist < 12, `Stardust grain #${i} teleported on zoom=${zoom.toFixed(2)} (stepDist=${stepDist.toFixed(2)} px)`);
       }
-      prevRockX[i] = rockOut.x;
-      prevRockY[i] = rockOut.y;
-      prevRockT[i] = rockOut.t;
+      prevDustX[i] = dustOut.x;
+      prevDustY[i] = dustOut.y;
+      prevDustT[i] = dustOut.t;
     }
   }
 });
@@ -1274,9 +1115,8 @@ test('13. Space dust flows along the 3D asteroid river perspective (shrinking sc
   const minSpd = getSpaceDustMinSpeed();
   const maxSpd = getSpaceDustMaxSpeed();
   assert.ok(minSpd > 0 && maxSpd <= 220 && maxSpd > minSpd * 3.0,
-    `3D river gravel speed range [${minSpd.toFixed(1)}, ${maxSpd.toFixed(1)}] must attenuate strongly into depth`);
-  assert.ok(bgStats.maxDustTSpeed <= bgStats.maxRockTSpeed * 1.25 && bgStats.minDustTSpeed >= bgStats.minRockTSpeed * 0.85,
-    'Dust t-speed must remain synchronized with rock river t-speed');
+    `3D stardust speed range [${minSpd.toFixed(1)}, ${maxSpd.toFixed(1)}] must attenuate strongly into depth`);
+  assert.ok(bgStats.minDustTSpeed >= 0.015 && bgStats.maxDustTSpeed <= 0.05);
 
   const screenW = 1280;
   const screenH = 720;
@@ -1350,23 +1190,23 @@ test('14. True 2.5D vanishing-point convergence (width < 35% in tail, shrinking 
     let midCount = 0, midRadSum = 0, midSpdSum = 0;
     let tailCount = 0, tailWidthSum = 0, tailRadSum = 0, tailSpdSum = 0;
 
-    for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
-      computeBeltRockScreenState(i, v.w, v.h, 2800, 1600, rock);
+    for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+      computeSpaceDustScreenPos(i, v.w, v.h, rock, 2800, 1600, 1);
       assert.ok(rock.parallax >= 0.025 && rock.parallax <= 0.381,
-        `[${v.label}] Rock #${i} parallax ${rock.parallax.toFixed(3)} must stay in [0.025..0.38]`);
+        `[${v.label}] Stardust #${i} parallax ${rock.parallax.toFixed(3)} must stay in [0.025..0.38]`);
       if (rock.t <= 0.25) {
         frontCount++;
         frontWidthSum += rock.perpDist;
-        frontRadSum += rock.radius;
+        frontRadSum += rock.scale;
         frontSpdSum += rock.screenSpeed;
       } else if (rock.t >= 0.35 && rock.t <= 0.60) {
         midCount++;
-        midRadSum += rock.radius;
+        midRadSum += rock.scale;
         midSpdSum += rock.screenSpeed;
       } else if (rock.t >= 0.70) {
         tailCount++;
         tailWidthSum += rock.perpDist;
-        tailRadSum += rock.radius;
+        tailRadSum += rock.scale;
         tailSpdSum += rock.screenSpeed;
       }
     }

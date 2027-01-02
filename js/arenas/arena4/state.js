@@ -22,12 +22,6 @@ import {
   updateMinorPlanetoids
 } from './minorPlanetoids.js';
 import {
-  driftingAsteroids,
-  driftingAsteroidStats,
-  resetDriftingAsteroids,
-  updateDriftingAsteroids
-} from './driftingAsteroids.js';
-import {
   orbitalControlState,
   resetOrbitalStrike,
   updateOrbitalStrike
@@ -65,8 +59,6 @@ export const arena4State = {
   abyssDeathY: ARENA_4_ABYSS_DEATH_Y,
   planetoids: planetoidStates,
   minorPlanetoids: minorPlanetoidStates,
-  driftingAsteroids,
-  driftingAsteroidStats,
   orbitalControl: orbitalControlState,
   turretCore: turretCoreState
 };
@@ -79,7 +71,6 @@ export function resetArena4(seed = undefined) {
   resetTurretCoreEvent(seed);
   resetAllPlanetoidPhysics();
   resetMinorPlanetoids();
-  resetDriftingAsteroids(seed);
   resetBeltBackground();
   syncArena4BarrelSpawns();
 }
@@ -108,14 +99,11 @@ export function updateArena4(dt, combatants) {
   updateAllPlanetoidPhysics(safeDt, combatants, pinnedOperator);
   updateMinorPlanetoids(safeDt, combatants, pinnedOperator);
 
-  // 2. Aktualizacja wyprzedzanych pelnych brylowych odlamkow (pula max 6, odbicia, TTL)
-  updateDriftingAsteroids(safeDt, combatants, pinnedOperator);
-
-  // 3. Aktualizacja dryfujacej skaly z Modulem Dzial + killstreaka orbitalnego
+  // 2. Aktualizacja dryfujacej skaly z Modulem Dzial + killstreaka orbitalnego
   updateTurretCoreEvent(safeDt, combatants, orbitalControlState.active, pinnedOperator);
   updateOrbitalStrike(safeDt, combatants);
 
-  // 4. Synchronizacja kroku tla 2.5D + stopniowy wypiek mipmap planetoid (max 1/klatke, poza draw())
+  // 3. Synchronizacja kroku tla 2.5D + stopniowy wypiek mipmap planetoid (max 1/klatke, poza draw())
   stepArena4MipmapBake();
   stepBeltBackground(arena4State.animTime);
 

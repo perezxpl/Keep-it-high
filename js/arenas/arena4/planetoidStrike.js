@@ -13,10 +13,6 @@ import { planetoidStates, getPlanetoidStateById, normalizeAngleDelta, applyPlane
 import { MINOR_PLANETOID_PLATFORMS } from './minorPlanetoids.js';
 
 const _mortarColliderPlatforms = [...ARENA_4_PLATFORMS, ...MINOR_PLANETOID_PLATFORMS];
-import {
-  DRIFTING_ASTEROID_PLATFORMS, getDriftingAsteroidByPlatform,
-  applyBulletImpulseToDriftingAsteroid, applyExplosionImpulseToDriftingAsteroids
-} from './driftingAsteroids.js';
 import { intersectSegmentWithClosedPolygon, pointInPolygon } from '../../obstacles/polygonCollision.js';
 import { registerArena4OrbitalHandler, getOrbitalEngineHooks, notifyOrbitalControlExited } from '../../killstreaks/arenaSpecialBridge.js';
 import { setCameraOverride, clearCameraOverride, computeFitBoundsCamera } from '../../cameraOverride.js';
@@ -367,15 +363,6 @@ function raycastArena4PolygonsInto(x1, y1, x2, y2, ignorePlanetoidId, outHit) {
     }
   }
 
-  for (let i = 0; i < DRIFTING_ASTEROID_PLATFORMS.length; i++) {
-    const plat = DRIFTING_ASTEROID_PLATFORMS[i];
-    if (!plat || !plat.blocksBullets || plat.solid === false || !Array.isArray(plat.polygon)) continue;
-    const h = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, plat._polyBounds, _polyRayHit);
-    if (h && h.hit && h.t < bestT) {
-      bestT = h.t; bestX = h.x; bestY = h.y; bestNx = h.nx; bestNy = h.ny; bestPlat = plat; hitAny = true;
-    }
-  }
-
   if (!hitAny) {
     if (outHit) {
       outHit.hit = false;
@@ -464,11 +451,8 @@ function getScaledOrbitalShake(baseShake, hitX, hitY, minShake) {
   return baseShake;
 }
 
-function applyBulletImpulseToAsteroid(plat, hitX, hitY, vx, vy, sourceWeapon, damage) {
-  if (!plat || !plat.isDriftingAsteroid) return;
-  const hitRock = getDriftingAsteroidByPlatform(plat);
-  if (hitRock) applyBulletImpulseToDriftingAsteroid(hitRock, hitX, hitY, vx, vy, sourceWeapon, damage);
-}
+function applyBulletImpulseToAsteroid() {}
+function applyExplosionImpulseToAsteroids() { return false; }
 
 // Reuzywalny obiekt zaleznosci dla modulow P-01 / P-02 / P-03 (alokowany raz)
 const turretDeps = {
@@ -489,7 +473,7 @@ const turretDeps = {
   findBarrelHitOnSegment,
   getScaledShake: getScaledOrbitalShake,
   applyBulletImpulseToAsteroid,
-  applyExplosionImpulseToAsteroids: applyExplosionImpulseToDriftingAsteroids
+  applyExplosionImpulseToAsteroids
 };
 
 function fireTurretShot(ps, worldAngle, combatants, fromNetwork = false) {

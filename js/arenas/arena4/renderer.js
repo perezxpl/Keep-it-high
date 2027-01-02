@@ -1,11 +1,10 @@
 // =========================================================================
 // ARENAS/ARENA4/RENDERER.JS - RENDERER ARENY 4 (SEKTOR 04: PAS ORBITALNY)
 // Odchudzony koordynator renderowania Canvas2D (Etap 1.6):
-// - deleguje 2.5D smuge pasa asteroidow, gwiazdy, wstegi pylu, wielowarstwowa
-//   rzeke z (0.08..0.85), szybki pyl i ogony 3 planetoid do ./beltBackground.js
-// - deleguje wyprzedzane pelne bryly odlamkow do ./driftingAsteroids.js
-// - rysuje organiczne przekroje (cutaway) 3 planetoid, silniki korekcyjne,
-//   terminale, dziala, stozki katow celowania, pociski i smugi Railguna.
+// - deleguje 2.5D smuge i rzeke gwiezdnego pylu, gwiazdy oraz ogony 3 planetoid
+//   do ./beltBackground.js
+// - rysuje organiczne przekroje (cutaway) 3 planetoid, 4 mniejsze M-01..M-04,
+//   silniki korekcyjne, terminale, dziala, stozki celowania, pociski i smugi.
 // ZERO shadowBlur > 0, ZERO gradientow, ZERO ctx.filter, ZERO alokacji w draw.
 // ZERO EMOJIS.
 // =========================================================================
@@ -57,7 +56,6 @@ import {
   drawPlanetoidFlightWakes,
   drawSpinDebris
 } from './beltBackground.js';
-import { drawDriftingAsteroids } from './driftingAsteroids.js';
 import { drawMinorPlanetoids, MINOR_PLANETOID_PLATFORMS } from './minorPlanetoids.js';
 
 const _mortarImpactPlatforms = [...ARENA_4_PLATFORMS, ...MINOR_PLANETOID_PLATFORMS];
@@ -206,11 +204,11 @@ export function drawArena4Background(ctx, camera) {
   // 2. Miekka smuga/ogon pylu 2.5D w prawy gorny rog (1x drawImage z offscreen 512x288)
   drawBeltTailBackdrop(ctx, screenW, screenH, camCenterX, camCenterY, zoom);
 
-  // 3. Prawdziwy perspektywiczny strumien 120 skal 2.5D zbiezny do punktu zbiegu
-  drawDepthBeltRiver(ctx, screenW, screenH, camCenterX, camCenterY, zoom);
+  // 3. Wielowarstwowa perspektywiczna rzeka samego gwiezdnego pylu (pre-baked smugi + mikro-iskierki, ZERO skal)
+  drawDepthBeltRiver(ctx, screenW, screenH, camCenterX, camCenterY, zoom, nowTime);
 
-  // 4. Subtelny pyl kosmiczny zintegrowany z ta sama perspektywa 3D rzeki skal
-  drawBackgroundSpaceDust(ctx, screenW, screenH, camCenterX, camCenterY, zoom);
+  // 4. Sredni prad drobnego gwiezdnego pylu w perspektywie 3D rzeki (0 stroke, 0 skal)
+  drawBackgroundSpaceDust(ctx, screenW, screenH, camCenterX, camCenterY, zoom, nowTime);
 
   // 5. Przestrzen swiata (transformacja kamery wewnatrz tla)
   ctx.scale(zoom, zoom);
@@ -240,9 +238,6 @@ export function drawArena4Background(ctx, camera) {
 
   // 4 mniejsze planetoidy przesiadkowe M-01..M-04 (frustum culling, surowa skala bez dzial)
   drawMinorPlanetoids(ctx, camX, camY, camX + viewWorldW, camY + viewWorldH);
-
-  // Wyprzedzane, pelne bryly kolizyjne odlamkow (pula max 6)
-  drawDriftingAsteroids(ctx, nowTime);
 
   // Dryfujaca skala z Modulem Dzial (Fazy 1-4 + luzny modul)
   drawTurretCoreWorld(ctx, nowTime);

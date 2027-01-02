@@ -55,9 +55,7 @@ const {
   resetArena4Assets,
   planetoidStates,
   orbitalBeams,
-  BELT_DEPTH_ROCK_COUNT,
   SPACE_DUST_COUNT,
-  computeBeltRockScreenState,
   computeSpaceDustScreenPos,
   getBeltBackgroundStats
 } = await import('../js/arenas/arena4/index.js');
@@ -71,11 +69,6 @@ const {
   drawSpinDebris,
   stepBeltBackground
 } = await import('../js/arenas/arena4/beltBackground.js');
-const {
-  driftingAsteroids,
-  resetDriftingAsteroids,
-  drawDriftingAsteroids
-} = await import('../js/arenas/arena4/driftingAsteroids.js');
 const { orbitalMortarImpact } = await import('../js/arenas/arena4/planetoidStrike.js');
 const { spawnPlasmaScorch, resetPlasmaFx, drawPlasmaScorchesForPlanetoid } = await import('../js/arenas/arena4/plasmaFx.js');
 const {
@@ -997,20 +990,20 @@ test('9. Frame N-1 true self-stall attribution, PrevFrame fallback, and frozen p
   }
 });
 
-test('10. ARENA_4 3D river micro-gravel: 0 stroke(), 0 foreground dust, rock-synced t-speed, tight lane, zoom 0.40 & 0.122 clean render', () => {
+test('10. ARENA_4 3D stardust river: 0 stroke(), 0 foreground dust, 0 rocks, tight lane, zoom 0.40 & 0.122 clean render', () => {
   resetArena4(42);
   resetPlasmaFx();
   const bgStats = getBeltBackgroundStats();
+  assert.equal(bgStats.riverMode, 'stardust');
+  assert.equal(bgStats.riverRockCount, 0);
+  assert.equal(bgStats.depthRockCount, 0);
   assert.equal(bgStats.dustPerspective3D, true);
   assert.equal(bgStats.flatHorizontalDust, false);
   assert.equal(bgStats.dustStrokeCalls, 0);
   assert.equal(bgStats.dustForegroundCount, 0);
   assert.equal(bgStats.maxDustStreakPx, 0, `Zero dust streaks allowed (got ${bgStats.maxDustStreakPx})`);
-  assert.ok(bgStats.dustMaxLane <= 0.65, `Dust lane must stay tightly inside rock river (got ${bgStats.dustMaxLane})`);
-  assert.ok(
-    bgStats.maxDustTSpeed <= bgStats.maxRockTSpeed * 1.25 && bgStats.minDustTSpeed >= bgStats.minRockTSpeed * 0.85,
-    `Dust t-speed [${bgStats.minDustTSpeed.toFixed(4)}..${bgStats.maxDustTSpeed.toFixed(4)}] must match rock river [${bgStats.minRockTSpeed.toFixed(4)}..${bgStats.maxRockTSpeed.toFixed(4)}]`
-  );
+  assert.ok(bgStats.dustMaxLane <= 0.65, `Dust lane must stay tightly inside river (got ${bgStats.dustMaxLane})`);
+  assert.ok(bgStats.minDustTSpeed >= 0.015 && bgStats.maxDustTSpeed <= 0.05);
 
   for (const zoom of [0.40, 0.122]) {
     const camX = zoom < 0.2 ? -448 : 2500;
@@ -1095,11 +1088,11 @@ test('10. ARENA_4 3D river micro-gravel: 0 stroke(), 0 foreground dust, rock-syn
   assert.ok(farSpd / farN < (nearSpd / nearN) * 0.35, 'Far river gravel must move slower on screen than near river gravel');
 });
 
-test('11. River dust & mist stay locked to rock belt envelope across P-01 top, P-01 turret, and orbital panorama (1115x515)', () => {
+test('11. Stardust stream & mist stay locked to 3D river spine across P-01 top, P-01 turret, and orbital panorama (1115x515)', () => {
   resetArena4(42);
   const bgStats = getBeltBackgroundStats();
   assert.equal(bgStats.tailBakedStaticDots, 0, 'Static baked dots in _tailCanvas must be removed so nothing drifts off-river');
-  assert.equal(bgStats.tailSpineAlignedToRocks, true, 'Tail mist spine must match rock spine formula 1:1');
+  assert.equal(bgStats.tailSpineAlignedToRiver, true, 'Tail mist spine must match river spine formula 1:1');
 
   const W = 1115;
   const H = 515;
@@ -1109,7 +1102,6 @@ test('11. River dust & mist stay locked to rock belt envelope across P-01 top, P
     { name: 'P01_TURRET', cx: 1400, cy: 960,  zoom: 0.44 },
     { name: 'PANORAMA',   cx: 3206, cy: 1930, zoom: 0.122 }
   ];
-  const rock = {};
   const dust = {};
   const tailRect = {};
   const BELT_PERSP_K = 3.2;
@@ -1122,64 +1114,35 @@ test('11. River dust & mist stay locked to rock belt envelope across P-01 top, P
   const BELT_PERP_Y = 0.96;
 
   for (const c of cameras) {
-    // 1. Every dust crumb must stay strictly inside the real rock envelope & <= 65% of max rock perpDist at the same t
-    let minRockT = 1;
-    let maxRockT = 0;
-    for (let j = 0; j < BELT_DEPTH_ROCK_COUNT; j++) {
-      computeBeltRockScreenState(j, W, H, c.cx, c.cy, rock, c.zoom);
-      if (rock.t < minRockT) minRockT = rock.t;
-      if (rock.t > maxRockT) maxRockT = rock.t;
-    }
-
+    computeTailBackdropRect(W, H, c.cx, c.cy, c.zoom, tailRect);
     for (let i = 0; i < SPACE_DUST_COUNT; i++) {
       computeSpaceDustScreenPos(i, W, H, dust, c.cx, c.cy, c.zoom);
-      assert.ok(dust.t >= minRockT && dust.t <= maxRockT,
-        `${c.name}: dust #${i} t=${dust.t.toFixed(3)} escapes rock t-range [${minRockT.toFixed(3)}..${maxRockT.toFixed(3)}]`);
-      let maxRockPerp = 0;
-      let envMinY = Infinity;
-      let envMaxY = -Infinity;
-      for (let j = 0; j < BELT_DEPTH_ROCK_COUNT; j++) {
-        computeBeltRockScreenState(j, W, H, c.cx, c.cy, rock, c.zoom);
-        if (Math.abs(rock.t - dust.t) <= 0.12) {
-          if (rock.perpDist > maxRockPerp) maxRockPerp = rock.perpDist;
-          if (rock.y < envMinY) envMinY = rock.y;
-          if (rock.y > envMaxY) envMaxY = rock.y;
-        }
-      }
-      assert.ok(maxRockPerp > 0, `${c.name}: expected rocks near dust #${i} t=${dust.t.toFixed(3)}`);
-      assert.ok(dust.perpDist <= maxRockPerp * 0.65,
-        `${c.name}: dust #${i} perpDist ${dust.perpDist.toFixed(1)} exceeds 65% of rock width (${maxRockPerp.toFixed(1)})`);
-      assert.ok(dust.y >= envMinY - 12 && dust.y <= envMaxY + 12,
-        `${c.name}: dust #${i} y=${dust.y.toFixed(1)} escapes rock y-band [${envMinY.toFixed(1)}..${envMaxY.toFixed(1)}]`);
+      assert.ok(Number.isFinite(dust.x) && Number.isFinite(dust.y) && Number.isFinite(dust.spineX), `${c.name}: dust #${i} NaN`);
     }
-
-    // 2. Tail mist backdrop must track the actual rock spine closely (<= 35px drift, down from 219px!)
-    computeTailBackdropRect(W, H, c.cx, c.cy, c.zoom, tailRect);
     for (const targetT of [0.10, 0.25, 0.50, 0.75, 0.90]) {
       let bestIdx = 0;
       let bestDt = 9;
-      for (let j = 0; j < BELT_DEPTH_ROCK_COUNT; j++) {
-        computeBeltRockScreenState(j, W, H, c.cx, c.cy, rock, c.zoom);
-        if (Math.abs(rock.t - targetT) < bestDt) { bestDt = Math.abs(rock.t - targetT); bestIdx = j; }
+      for (let j = 0; j < SPACE_DUST_COUNT; j++) {
+        computeSpaceDustScreenPos(j, W, H, dust, c.cx, c.cy, c.zoom);
+        if (Math.abs(dust.t - targetT) < bestDt) { bestDt = Math.abs(dust.t - targetT); bestIdx = j; }
       }
-      computeBeltRockScreenState(bestIdx, W, H, c.cx, c.cy, rock, c.zoom);
-      const u = (1 - rock.t) / (1 + BELT_PERSP_K * rock.t);
+      computeSpaceDustScreenPos(bestIdx, W, H, dust, c.cx, c.cy, c.zoom);
+      const u = (1 - dust.t) / (1 + BELT_PERSP_K * dust.t);
       const curve = Math.sin(u * Math.PI) * BELT_CURVE_AMP_RATIO;
       const bx = BELT_VP_NORM_X + (BELT_NEAR_NORM_X - BELT_VP_NORM_X) * u + BELT_PERP_X * curve;
       const by = BELT_VP_NORM_Y + (BELT_NEAR_NORM_Y - BELT_VP_NORM_Y) * u + BELT_PERP_Y * curve;
       const tailX = tailRect.x + bx * tailRect.w;
       const tailY = tailRect.y + by * tailRect.h;
-      const driftX = Math.abs(tailX - rock.spineX);
-      const driftY = Math.abs(tailY - rock.spineY);
+      const driftX = Math.abs(tailX - dust.spineX);
+      const driftY = Math.abs(tailY - dust.spineY);
       assert.ok(driftX <= 35 && driftY <= 35,
-        `${c.name} t=${rock.t.toFixed(2)}: tail mist drifted (${driftX.toFixed(1)}, ${driftY.toFixed(1)}) px from rock spine`);
+        `${c.name} t=${dust.t.toFixed(2)}: tail mist drifted (${driftX.toFixed(1)}, ${driftY.toFixed(1)}) px from river spine`);
     }
   }
 });
 
-test('12. Planetoid wakes, spin debris & drifting asteroid tails align to 3D river flow with muted palette and batched 60 FPS draws', () => {
+test('12. Planetoid wakes & spin debris align to 3D river flow with muted palette and batched 60 FPS draws', () => {
   resetArena4(42);
-  resetDriftingAsteroids(42);
   for (let f = 0; f < 60; f++) {
     stepBeltBackground(f / 60);
   }
@@ -1280,41 +1243,6 @@ test('12. Planetoid wakes, spin debris & drifting asteroid tails align to 3D riv
     };
     drawSpinDebris(spinCtx);
     assert.ok(spinMaxAlpha <= 0.26, `${c.name}: spinDebris maxAlpha=${spinMaxAlpha} must be <= 0.26`);
-
-    let tailLast = null;
-    const tailSegs = [];
-    let tailStrokes = 0;
-    const driftCtx = {
-      globalAlpha: 1, strokeStyle: '#000', fillStyle: '#000', lineWidth: 1,
-      beginPath() { tailLast = null; },
-      moveTo(x, y) { tailLast = { x, y }; },
-      lineTo(x, y) {
-        if (tailLast) tailSegs.push({ x0: tailLast.x, y0: tailLast.y, ang: Math.atan2(y - tailLast.y, x - tailLast.x) * 180 / Math.PI, a: this.globalAlpha });
-        tailLast = { x, y };
-      },
-      closePath() {},
-      stroke() {
-        if (this.globalAlpha <= 0.16 && String(this.strokeStyle).toLowerCase() === '#5a687d') {
-          tailStrokes++;
-        }
-      },
-      fill() {}, fillRect() {}
-    };
-    drawDriftingAsteroids(driftCtx, 1.0);
-    assert.ok(tailStrokes > 0 && tailStrokes <= 2, `${c.name}: drifting asteroid tails must be batched in <= 2 strokes (got ${tailStrokes})`);
-    for (const seg of tailSegs) {
-      if (seg.a > 0.16) continue;
-      let nearest = driftingAsteroids[0];
-      let best = Infinity;
-      for (const r of driftingAsteroids) {
-        if (!r.active) continue;
-        const dd = (r.x - seg.x0) ** 2 + (r.y - seg.y0) ** 2;
-        if (dd < best) { best = dd; nearest = r; }
-      }
-      computeRiverFlowDirection(nearest.x, nearest.y, c.w, c.h, c.cx, c.cy, c.zoom, flow);
-      const expected = Math.atan2(flow.dy, flow.dx) * 180 / Math.PI;
-      assert.ok(angDiffDeg(seg.ang, expected) <= 1.0, `${c.name}: drifting tail ${seg.ang.toFixed(1)} deg != river flow ${expected.toFixed(1)} deg`);
-    }
   }
 });
 

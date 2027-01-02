@@ -113,9 +113,11 @@ const {
   drawPlanetoidMovingBarrels,
   drawPlanetoidCasemateShield,
   drawPlanetoidTurretAimAndMuzzleFx,
-  BELT_DEPTH_ROCK_COUNT,
+  STARDUST_MIST_COUNT,
+  STARDUST_SPARK_COUNT,
+  SPACE_DUST_COUNT,
   SPACE_DUST_PARALLAX,
-  computeBeltRockScreenState,
+  computeSpaceDustScreenPos,
   getBeltBackgroundStats,
   stepBeltBackground,
   drawArena4Background,
@@ -535,72 +537,64 @@ test('3. Barrel recoil physics (alternating L/R on P-01, heavy mortar P-02, rail
   assert.ok(drawCalls > 150, `Expected detailed casemate + barrel + terminal draw calls, got ${drawCalls}`);
 });
 
-// 4. Spojnosc rzeki 2.5D: pelne fasetowane skaly, stopniowany paralaks (>=0.25 blisko vs <=0.05 ogon), zbieznosc <35%, parallax=0 na pyle
-test('4. 2.5D belt integration: opaque faceted rocks (no blue bubbles), graded parallax (>=0.25 near vs <=0.05 tail), <35% tail width, zoom immune', () => {
+// 4. Spojnosc rzeki 2.5D gwiezdnego pylu: zero kamieni, stopniowany paralaks, zbieznosc <35%, zero skokow przy zoomie
+test('4. 2.5D stardust river integration: zero rocks, graded parallax (>=0.25 near vs <=0.05 tail), <35% tail width, zoom immune', () => {
   resetArena4(2027);
   const stats = getBeltBackgroundStats();
-  assert.equal(stats.opaqueFacetedRocks, true, 'Belt rocks must be rendered as opaque faceted solid bodies');
+  assert.equal(stats.riverMode, 'stardust', 'Belt river must be pure stardust stream');
+  assert.equal(stats.riverRockCount, 0, 'Belt river must have 0 rocks/asteroids');
+  assert.equal(stats.depthRockCount, 0, 'Legacy depth rock pool must be removed');
+  assert.equal(stats.opaqueFacetedRocks, false, 'Legacy faceted rock rendering must be removed');
   assert.equal(stats.blueBubbleOutlines, false, 'Blue hollow bubble outlines must be disabled');
-  assert.ok(stats.intermediateBoulderCount >= 12, `Expected >= 12 intermediate boulders, got ${stats.intermediateBoulderCount}`);
+  assert.ok(stats.stardustMistCount >= 12 && stats.stardustSparkCount >= 60, 'Expected layered stardust mist + sparkles');
   assert.ok(stats.nearHalfWRatio >= 0.55, `Near belt must widen around planetoids (nearHalfWRatio=${stats.nearHalfWRatio})`);
   assert.equal(SPACE_DUST_PARALLAX, stats.vpParallax, 'Space dust must share river base parallax');
   assert.equal(stats.dustStrokeCalls, 0);
   assert.equal(stats.dustForegroundCount, 0);
 
-  const rock = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
+  const pt = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, scale: 0, dirX: 0, dirY: 0, screenSpeed: 0, parallax: 0 };
   let maxNearPar = 0;
   let maxTailPar = 0;
   let frontW = 0, frontN = 0;
   let tailW = 0, tailN = 0;
 
-  for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
-    computeBeltRockScreenState(i, 1280, 720, 2800, 1500, rock);
-    if (rock.t <= 0.25) {
-      frontW += rock.perpDist;
-      frontN++;
-      if (rock.parallax > maxNearPar) maxNearPar = rock.parallax;
+  for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+    computeSpaceDustScreenPos(i, 1280, 720, pt, 2800, 1500, 1);
+    if (pt.t <= 0.25) {
+      frontW += pt.perpDist; frontN++;
+      if (pt.parallax > maxNearPar) maxNearPar = pt.parallax;
     }
-    if (rock.t >= 0.70) {
-      tailW += rock.perpDist;
-      tailN++;
-      if (rock.parallax > maxTailPar) maxTailPar = rock.parallax;
+    if (pt.t >= 0.70) {
+      tailW += pt.perpDist; tailN++;
+      if (pt.parallax > maxTailPar) maxTailPar = pt.parallax;
     }
   }
 
   assert.ok(maxNearPar >= 0.25 && maxNearPar <= 0.40,
-    `Near belt rocks must achieve graded parallax >= 0.25 (got ${maxNearPar.toFixed(3)})`);
+    `Near stardust must achieve graded parallax >= 0.25 (got ${maxNearPar.toFixed(3)})`);
   assert.ok(maxTailPar <= 0.05,
-    `Far tail belt rocks (t >= 0.70) must keep parallax <= 0.05 (got ${maxTailPar.toFixed(3)})`);
+    `Far tail stardust (t >= 0.70) must keep parallax <= 0.05 (got ${maxTailPar.toFixed(3)})`);
 
   const ratio = (tailW / tailN) / (frontW / frontN);
   assert.ok(ratio < 0.35, `Tail width ratio ${(ratio * 100).toFixed(1)}% must stay < 35% of front width`);
 
-  // Przelot kamery z P-01 (x=1800) na P-03 (x=4200) przesuwa bliskie skaly wyraznie mocniej niz daleki ogon
-  const nearA = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
-  const nearB = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
-  const tailA = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
-  const tailB = { x: 0, y: 0, spineX: 0, spineY: 0, perpDist: 0, t: 0, u: 0, radius: 0, screenSpeed: 0, parallax: 0 };
-  let nearIdx = -1;
-  let tailIdx = -1;
-  for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
-    computeBeltRockScreenState(i, 1280, 720, 3300, 1800, rock);
-    if (nearIdx < 0 && rock.t < 0.08) nearIdx = i;
-    if (tailIdx < 0 && rock.t > 0.80) tailIdx = i;
+  const nearA = { ...pt }, nearB = { ...pt }, tailA = { ...pt }, tailB = { ...pt };
+  let nearIdx = -1, tailIdx = -1;
+  for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+    computeSpaceDustScreenPos(i, 1280, 720, pt, 3300, 1800, 1);
+    if (nearIdx < 0 && pt.t < 0.08) nearIdx = i;
+    if (tailIdx < 0 && pt.t > 0.80) tailIdx = i;
   }
   assert.ok(nearIdx >= 0 && tailIdx >= 0);
-  computeBeltRockScreenState(nearIdx, 1280, 720, 1800, 1100, nearA);
-  computeBeltRockScreenState(nearIdx, 1280, 720, 4200, 1700, nearB);
-  computeBeltRockScreenState(tailIdx, 1280, 720, 1800, 1100, tailA);
-  computeBeltRockScreenState(tailIdx, 1280, 720, 4200, 1700, tailB);
+  computeSpaceDustScreenPos(nearIdx, 1280, 720, nearA, 1800, 1100, 1);
+  computeSpaceDustScreenPos(nearIdx, 1280, 720, nearB, 4200, 1700, 1);
+  computeSpaceDustScreenPos(tailIdx, 1280, 720, tailA, 1800, 1100, 1);
+  computeSpaceDustScreenPos(tailIdx, 1280, 720, tailB, 4200, 1700, 1);
+  assert.ok(Math.abs(nearB.x - nearA.x) > Math.abs(tailB.x - tailA.x) * 4.5,
+    'Near stardust must traverse faster across viewport than far tail');
 
-  const nearShift = Math.abs(nearB.x - nearA.x);
-  const tailShift = Math.abs(tailB.x - tailA.x);
-  assert.ok(nearShift > tailShift * 4.5,
-    `Near belt rocks must traverse across viewport much faster than far tail (nearShift=${nearShift.toFixed(1)}, tailShift=${tailShift.toFixed(1)})`);
-
-  // Brak skokow przy zmianie camera.zoom (0.45 -> 0.85) przy stalym czasie animacji
   stepBeltBackground(1.0);
-  computeBeltRockScreenState(nearIdx, 1280, 720, 1800, 1100, nearA);
+  computeSpaceDustScreenPos(nearIdx, 1280, 720, nearA, 1800, 1100, 1);
   const beforeZoom = { ...nearA };
   const zoomCheckCtx = {
     canvas: { width: 1280, height: 720, clientWidth: 1280, clientHeight: 720 },
@@ -613,11 +607,10 @@ test('4. 2.5D belt integration: opaque faceted rocks (no blue bubbles), graded p
   drawArena4Background(zoomCheckCtx, { x: 1800, y: 1100, zoom: 0.45, viewWidth: 1280 / 0.45, viewHeight: 720 / 0.45 });
   stepBeltBackground(1.0);
   drawArena4Background(zoomCheckCtx, { x: 1800, y: 1100, zoom: 0.85, viewWidth: 1280 / 0.85, viewHeight: 720 / 0.85 });
-  computeBeltRockScreenState(nearIdx, 1280, 720, 1800, 1100, nearA);
+  computeSpaceDustScreenPos(nearIdx, 1280, 720, nearA, 1800, 1100, 1);
   assert.ok(Math.abs(nearA.x - beforeZoom.x) < 12 && Math.abs(nearA.y - beforeZoom.y) < 12,
-    `Changing zoom 0.45 -> 0.85 must not cause rock jumps (dx=${(nearA.x - beforeZoom.x).toFixed(2)})`);
+    `Changing zoom 0.45 -> 0.85 must not cause stardust jumps (dx=${(nearA.x - beforeZoom.x).toFixed(2)})`);
 
-  // Audyt kolorow rzeki: zero starych jasnoniebieskich konturow baniek (#6c96c2 / #4c6f96)
   const rockStrokes = new Set();
   const colorSpyCtx = {
     ...zoomCheckCtx,

@@ -78,7 +78,6 @@ export const coreRockPlatform = {
   isClosedPolygon: true,
   isOrbitalRock: true,
   isCoreRock: true,
-  isDriftingAsteroid: false,
   isDynamicDebris: false,
   excludeFromNavGraph: true,
   polygon: _polygon,

@@ -46,7 +46,7 @@ const {
 const { getCameraOverride, clearCameraOverride } = await import('../js/cameraOverride.js');
 const { drawArena4Background, drawArena4Foreground } = await import('../js/arenas/arena4/renderer.js');
 const { drawPlanetoidTurretAimAndMuzzleFx } = await import('../js/arenas/arena4/turretRenderer.js');
-const { computeBeltRockScreenState, BELT_DEPTH_ROCK_COUNT } = await import('../js/arenas/arena4/beltBackground.js');
+const { computeSpaceDustScreenPos, SPACE_DUST_COUNT } = await import('../js/arenas/arena4/beltBackground.js');
 
 let passed = 0;
 function test(name, fn) {
@@ -309,22 +309,22 @@ test('4. Asteroid river stays anchored between P-01/P-02 and P-03 in panoramic o
     const p3x = (ARENA_4_PLANETOID_DEFS[2].cx - camX) * frame.zoom;
 
     let nearSumX = 0, nearN = 0, midSumX = 0, midN = 0, allSumX = 0;
-    const rock = {};
-    for (let i = 0; i < BELT_DEPTH_ROCK_COUNT; i++) {
-      computeBeltRockScreenState(i, vp.w, vp.h, camCenterX, camCenterY, rock, frame.zoom);
-      assert.ok(Number.isFinite(rock.x) && Number.isFinite(rock.y), `${vp.w}x${vp.h}: rock #${i} coords must be finite`);
-      allSumX += rock.x;
-      if (rock.t < 0.25) {
-        nearSumX += rock.x;
+    const pt = {};
+    for (let i = 0; i < SPACE_DUST_COUNT; i++) {
+      computeSpaceDustScreenPos(i, vp.w, vp.h, pt, camCenterX, camCenterY, frame.zoom);
+      assert.ok(Number.isFinite(pt.x) && Number.isFinite(pt.y), `${vp.w}x${vp.h}: dust #${i} coords must be finite`);
+      allSumX += pt.x;
+      if (pt.t < 0.25) {
+        nearSumX += pt.x;
         nearN++;
-      } else if (rock.t < 0.65) {
-        midSumX += rock.x;
+      } else if (pt.t < 0.65) {
+        midSumX += pt.x;
         midN++;
       }
     }
     const nearAvgX = nearSumX / nearN;
     const midAvgX = midSumX / midN;
-    const allAvgX = allSumX / BELT_DEPTH_ROCK_COUNT;
+    const allAvgX = allSumX / SPACE_DUST_COUNT;
     const vpKey = `${vp.w}x${vp.h}`;
     console.log(
       `  RIVER ${vpKey}: nearAvgX=${Math.round(nearAvgX)} midAvgX=${Math.round(midAvgX)} allAvgX=${Math.round(allAvgX)} ` +

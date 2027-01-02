@@ -526,7 +526,9 @@ test('5. Loaded WebP sprites: all 3 planetoids use unifiedSprite + painted barre
 
   const bgStats = getBeltBackgroundStats();
   assert.equal(bgStats.hasSpaceBackdrop, true);
-  assert.equal(bgStats.hasDebrisRocksSheet, true);
+  assert.equal(bgStats.riverMode, 'stardust');
+  assert.equal(bgStats.riverRockCount, 0);
+  assert.equal(bgStats.hasDebrisRocksSheet, false);
 
   const canvasCountBeforeDraw = createdCanvases.length;
 
@@ -552,12 +554,11 @@ test('5. Loaded WebP sprites: all 3 planetoids use unifiedSprite + painted barre
   assert.equal(stats.maxShadowBlur, 0, `shadowBlur must remain 0 in WebP mode (got ${stats.maxShadowBlur})`);
   assert.equal(stats.gradientCalls, 0, `Gradients strictly forbidden in draw() WebP mode (got ${stats.gradientCalls})`);
   assert.equal(stats.filterUsed, false, 'ctx.filter strictly forbidden in draw() WebP mode');
-  assert.ok(stats.drawImageCalls >= 80, `Expected heavy WebP drawImage usage, got ${stats.drawImageCalls}`);
+  assert.ok(stats.drawImageCalls >= 20, `Expected WebP drawImage usage (backdrop + planetoids + turrets), got ${stats.drawImageCalls}`);
 
-  // Potwierdz drawImage dla kazdej wymaganej kategorii grafik (P-01, P-02 i P-03 Art-First)
+  // Potwierdz drawImage dla kazdej wymaganej kategorii grafik (bez debris_rocks_sheet.webp w rzece gwiezdnego pylu)
   const requiredDrawn = [
     'space_backdrop.webp',
-    'debris_rocks_sheet.webp',
     'planetoid_p01.webp',
     'turret_p01_cradle.webp',
     'turret_p01_barrel.webp',
@@ -569,6 +570,7 @@ test('5. Loaded WebP sprites: all 3 planetoids use unifiedSprite + painted barre
   for (const tag of requiredDrawn) {
     assert.equal(stats.drawnSources.has(tag), true, `Expected ctx.drawImage to draw ${tag}`);
   }
+  assert.equal(stats.drawnSources.has('debris_rocks_sheet.webp'), false, 'Stardust river must NOT draw debris_rocks_sheet.webp');
   assert.equal(stats.drawnSources.has('turret_p01_station.webp'), false, 'P-01 with hasBakedStation must NOT draw legacy turret_p01_station.webp');
   assert.equal(stats.drawnSources.has('turret_p01_recoil_bolt.webp'), false, 'P-01 with hasBakedStation must NOT draw legacy turret_p01_recoil_bolt.webp');
   assert.equal(stats.drawnSources.has('ODLAMEK_interiorCanvas'), false, 'P-01 must NOT draw legacy interiorCanvas when planetoid_p01.webp is ready');

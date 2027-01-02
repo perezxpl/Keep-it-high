@@ -52,37 +52,18 @@ import {
   drawMinorPlanetoids
 } from './minorPlanetoids.js';
 import {
-  MAX_DRIFTING_ASTEROIDS,
-  DRIFTING_ASTEROID_TTL,
-  DRIFTING_ASTEROID_MAX_SPEED,
-  DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
-  DRIFTING_ROCKS_SPRITE_PATH,
-  DRIFTING_ROCKS_SHEET_COLS,
-  DRIFTING_ROCKS_SHEET_ROWS,
-  getDriftingRocksSheetImage,
-  driftingAsteroids,
-  DRIFTING_ASTEROID_PLATFORMS,
-  driftingAsteroidStats,
-  resetDriftingAsteroids,
-  updateDriftingAsteroids,
-  getActiveDriftingAsteroidCount,
-  getDriftingAsteroidByPlatform,
-  applyBulletImpulseToDriftingAsteroid,
-  handleDriftingAsteroidBulletHit,
-  applyExplosionImpulseToDriftingAsteroids,
-  drawDriftingAsteroids
-} from './driftingAsteroids.js';
-import {
   BELT_STREAM_DX,
   BELT_STREAM_DY,
-  BELT_DEPTH_ROCK_COUNT,
   STAR_COUNT,
+  STARDUST_MIST_COUNT,
+  STARDUST_SPARK_COUNT,
   SPACE_DUST_COUNT,
   SPACE_DUST_PARALLAX,
   PLANETOID_WAKE_COUNT,
   computeStarScreenPosition,
   computeVanishingPoint,
-  computeBeltRockScreenState,
+  computeBeltRiverScreenPoint,
+  computeStardustSparkScreenState,
   computeSpaceDustScreenPos,
   stepBeltBackground,
   getSpaceDustMinSpeed,
@@ -175,12 +156,11 @@ import {
   resetArena4Assets
 } from './assets.js';
 
-// Prealokowana, stala lista wszystkich platform Areny 4 (statyczne planetoidy + 4 mniejsze M-01..M-04 + 6 slotow odlamkow + skala z modulem)
+// Prealokowana, stala lista wszystkich platform Areny 4 (3 glowne planetoidy + 4 mniejsze M-01..M-04 + skala z modulem)
 // Zapewnia 0 mutacji dlugosci ARENA_PLATFORMS w locie!
 export const ARENA_4_ALL_PLATFORMS = [
   ...ARENA_4_PLATFORMS,
   ...MINOR_PLANETOID_PLATFORMS,
-  ...DRIFTING_ASTEROID_PLATFORMS,
   coreRockPlatform
 ];
 
@@ -225,35 +205,18 @@ export {
   updateMinorPlanetoids,
   raycastMinorPlanetoids,
   drawMinorPlanetoids,
-  MAX_DRIFTING_ASTEROIDS,
-  DRIFTING_ASTEROID_TTL,
-  DRIFTING_ASTEROID_MAX_SPEED,
-  DRIFTING_ASTEROID_MAX_ANGULAR_SPEED,
-  DRIFTING_ROCKS_SPRITE_PATH,
-  DRIFTING_ROCKS_SHEET_COLS,
-  DRIFTING_ROCKS_SHEET_ROWS,
-  getDriftingRocksSheetImage,
-  driftingAsteroids,
-  DRIFTING_ASTEROID_PLATFORMS,
-  driftingAsteroidStats,
-  resetDriftingAsteroids,
-  updateDriftingAsteroids,
-  getActiveDriftingAsteroidCount,
-  getDriftingAsteroidByPlatform,
-  applyBulletImpulseToDriftingAsteroid,
-  handleDriftingAsteroidBulletHit,
-  applyExplosionImpulseToDriftingAsteroids,
-  drawDriftingAsteroids,
   BELT_STREAM_DX,
   BELT_STREAM_DY,
-  BELT_DEPTH_ROCK_COUNT,
   STAR_COUNT,
+  STARDUST_MIST_COUNT,
+  STARDUST_SPARK_COUNT,
   SPACE_DUST_COUNT,
   SPACE_DUST_PARALLAX,
   PLANETOID_WAKE_COUNT,
   computeStarScreenPosition,
   computeVanishingPoint,
-  computeBeltRockScreenState,
+  computeBeltRiverScreenPoint,
+  computeStardustSparkScreenState,
   computeSpaceDustScreenPos,
   stepBeltBackground,
   getSpaceDustMinSpeed,
@@ -368,13 +331,10 @@ const arena4 = {
     updateArena4(dt, players);
   },
   onBulletHit(bullet) {
-    if (handleCoreRockBulletHit(bullet)) return true;
-    return handleDriftingAsteroidBulletHit(bullet);
+    return handleCoreRockBulletHit(bullet);
   },
   onExplosion(expX, expY, radius, context = null) {
-    const hitRock = handleCoreRockExplosion(expX, expY, radius, context);
-    const hitDrift = applyExplosionImpulseToDriftingAsteroids(expX, expY, radius, context);
-    return hitRock || hitDrift;
+    return handleCoreRockExplosion(expX, expY, radius, context);
   },
   onKickHit() {
     return false;

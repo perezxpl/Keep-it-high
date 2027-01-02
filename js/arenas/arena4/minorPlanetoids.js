@@ -50,7 +50,7 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     baseX: 950,   // 12.5% szerokosci 7600
     baseY: 2360,  // 53.6% wysokosci 4400
     radius: 222,
-    drawHalf: 224,
+    drawHalf: 262,
     angularVelocity: 0.036,
     swayAmpX: 18,
     swayAmpY: 22,
@@ -63,12 +63,12 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     stroke: '#161c26',
     rim: '#8ea5c0',
     normPoly: Object.freeze([
-      Object.freeze([-0.9141, -0.3867]), Object.freeze([-0.5898, -0.6016]),
-      Object.freeze([-0.1641, -0.7031]), Object.freeze([0.3125, -0.6797]),
-      Object.freeze([0.7266, -0.5547]),  Object.freeze([0.9062, -0.3945]),
-      Object.freeze([0.8164, 0.0156]),   Object.freeze([0.6250, 0.3320]),
-      Object.freeze([0.2461, 0.5938]),   Object.freeze([-0.0312, 0.6992]),
-      Object.freeze([-0.6016, 0.3672]),  Object.freeze([-0.8203, 0.0117])
+      Object.freeze([-0.6719, -0.5078]), Object.freeze([-0.2852, -0.7734]),
+      Object.freeze([0.1914, -0.8359]),  Object.freeze([0.5781, -0.6484]),
+      Object.freeze([0.7773, -0.3438]),  Object.freeze([0.8750, -0.0391]),
+      Object.freeze([0.7969, 0.2812]),   Object.freeze([0.5742, 0.6016]),
+      Object.freeze([-0.0703, 0.8281]),  Object.freeze([-0.4414, 0.7031]),
+      Object.freeze([-0.7070, 0.4688]),  Object.freeze([-0.8789, -0.0078])
     ])
   }),
   Object.freeze({
@@ -79,7 +79,7 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     baseX: 4080,  // 53.7% szerokosci 7600
     baseY: 710,   // 16.1% wysokosci 4400
     radius: 216,
-    drawHalf: 235,
+    drawHalf: 282,
     angularVelocity: -0.042,
     swayAmpX: 22,
     swayAmpY: 16,
@@ -92,12 +92,12 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     stroke: '#161c26',
     rim: '#94aac4',
     normPoly: Object.freeze([
-      Object.freeze([-0.6250, -0.6016]), Object.freeze([-0.2188, -0.7734]),
-      Object.freeze([0.1211, -0.8203]),  Object.freeze([0.5938, -0.6797]),
-      Object.freeze([0.8203, -0.3555]),  Object.freeze([0.9062, -0.0898]),
-      Object.freeze([0.6289, 0.4844]),   Object.freeze([0.0078, 0.8125]),
-      Object.freeze([-0.2734, 0.7031]),  Object.freeze([-0.6094, 0.4805]),
-      Object.freeze([-0.8125, 0.2148]),  Object.freeze([-0.9141, -0.0977])
+      Object.freeze([-0.8359, -0.1484]), Object.freeze([-0.5117, -0.4844]),
+      Object.freeze([0.1133, -0.6484]),  Object.freeze([0.5859, -0.4922]),
+      Object.freeze([0.7891, -0.2812]),  Object.freeze([0.8711, 0.0234]),
+      Object.freeze([0.8008, 0.2188]),   Object.freeze([0.5391, 0.5000]),
+      Object.freeze([0.1562, 0.6406]),   Object.freeze([-0.1797, 0.6094]),
+      Object.freeze([-0.6562, 0.4531]),  Object.freeze([-0.8359, 0.1719])
     ])
   }),
   Object.freeze({
@@ -108,7 +108,7 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     baseX: 6520,  // 85.8% szerokosci 7600
     baseY: 940,   // 21.4% wysokosci 4400
     radius: 178,
-    drawHalf: 195,
+    drawHalf: 205,
     angularVelocity: 0.056,
     swayAmpX: 20,
     swayAmpY: 16,
@@ -121,12 +121,12 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     stroke: '#161c26',
     rim: '#8ba2bd',
     normPoly: Object.freeze([
-      Object.freeze([-0.6523, -0.5625]), Object.freeze([-0.2227, -0.7891]),
-      Object.freeze([0.0508, -0.8672]),  Object.freeze([0.5312, -0.7148]),
-      Object.freeze([0.8047, -0.3125]),  Object.freeze([0.9102, 0.0156]),
-      Object.freeze([0.7422, 0.4258]),   Object.freeze([0.4297, 0.6797]),
-      Object.freeze([0.0703, 0.8633]),   Object.freeze([-0.2891, 0.7344]),
-      Object.freeze([-0.6602, 0.5000]),  Object.freeze([-0.9141, 0.0117])
+      Object.freeze([-0.8828, 0.3516]),  Object.freeze([-0.8242, -0.0469]),
+      Object.freeze([-0.6055, -0.4219]), Object.freeze([-0.3555, -0.6172]),
+      Object.freeze([0.4375, -0.8750]),  Object.freeze([0.6602, -0.7969]),
+      Object.freeze([0.8750, -0.3594]),  Object.freeze([0.8086, 0.0312]),
+      Object.freeze([0.5977, 0.4609]),   Object.freeze([0.3320, 0.6875]),
+      Object.freeze([-0.3164, 0.8750]),  Object.freeze([-0.7500, 0.6562])
     ])
   }),
   Object.freeze({
@@ -137,7 +137,7 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     baseX: 4540,  // 59.7% szerokosci 7600
     baseY: 3690,  // 83.9% wysokosci 4400
     radius: 218,
-    drawHalf: 223,
+    drawHalf: 264,
     angularVelocity: -0.034,
     swayAmpX: 22,
     swayAmpY: 18,
@@ -150,12 +150,12 @@ export const MINOR_PLANETOID_DEFS = Object.freeze([
     stroke: '#161c26',
     rim: '#92a8c2',
     normPoly: Object.freeze([
-      Object.freeze([-0.9141, -0.3008]), Object.freeze([-0.5703, -0.5547]),
-      Object.freeze([-0.1875, -0.6523]), Object.freeze([0.2773, -0.6484]),
-      Object.freeze([0.6953, -0.5312]),  Object.freeze([0.9102, -0.3516]),
-      Object.freeze([0.8398, -0.0391]),  Object.freeze([0.6406, 0.3008]),
-      Object.freeze([0.0664, 0.6406]),   Object.freeze([-0.2109, 0.5508]),
-      Object.freeze([-0.5859, 0.3398]),  Object.freeze([-0.8750, -0.0859])
+      Object.freeze([-0.8398, -0.0703]), Object.freeze([-0.6523, -0.4141]),
+      Object.freeze([-0.4141, -0.6641]), Object.freeze([0.1094, -0.7969]),
+      Object.freeze([0.5742, -0.5469]),  Object.freeze([0.8242, -0.0859]),
+      Object.freeze([0.8398, 0.2734]),   Object.freeze([0.5391, 0.6484]),
+      Object.freeze([-0.0039, 0.7891]),  Object.freeze([-0.5312, 0.6250]),
+      Object.freeze([-0.6992, 0.5000]),  Object.freeze([-0.8789, 0.1328])
     ])
   })
 ]);
@@ -182,7 +182,6 @@ function buildMinorPlanetoidSlot(def, idx) {
     isClosedPolygon: true,
     isOrbitalRock: true,
     isMinorPlanetoid: true,
-    isDriftingAsteroid: false,
     isDynamicDebris: false,
     isCoreRock: false,
     excludeFromNavGraph: true,

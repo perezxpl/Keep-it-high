@@ -104,7 +104,6 @@ const {
 } = await import('../js/arenas/arena4/coreRockPlatform.js');
 const { minorPlanetoidStates } = await import('../js/arenas/arena4/minorPlanetoids.js');
 const { resolveAABBvsClosedPolygon } = await import('../js/obstacles/polygonCollision.js');
-const { DRIFTING_ROCKS_SPRITE_PATH, DRIFTING_ASTEROID_PLATFORMS } = await import('../js/arenas/arena4/driftingAsteroids.js');
 const { drawPlanetoidTerminalAndBulkhead } = await import('../js/arenas/arena4/turretRenderer.js');
 const { killstreakState } = await import('../js/killstreaks/state.js');
 const { drawOrbitalArena4HudButton } = await import('../js/killstreaks/orbitalHud.js');
@@ -567,19 +566,17 @@ function assertValidAlphaWebp(relPath, minKB = 5, maxKB = 200) {
   assert.equal(hasAlpha, true, `${relPath} must carry RGBA alpha channel (chunk=${chunk})`);
 }
 
-// Test 7: New planetoid-style rock sprites + alpha + coreRockPlatform contract
-runTest('Test 7: New planetoid-style rock sprites (core_rock.webp, drifting_planetoid_rocks.webp) and platform contract', () => {
+// Test 7: Core rock sprite + alpha + coreRockPlatform contract (drifting rocks removed)
+runTest('Test 7: Core rock sprite (core_rock.webp) and platform contract (0 drifting rocks)', () => {
   assert.equal(CORE_ROCK_SPRITE_PATH, 'assets/arena4/core_rock.webp');
   assert.equal(CORE_ROCK_SPRITE_CROP, null);
-  assert.equal(DRIFTING_ROCKS_SPRITE_PATH, 'assets/arena4/drifting_planetoid_rocks.webp');
 
   assertValidAlphaWebp(CORE_ROCK_SPRITE_PATH, 8, 120);
-  assertValidAlphaWebp(DRIFTING_ROCKS_SPRITE_PATH, 16, 180);
 
   assert.equal(ARENA_4_ALL_PLATFORMS.includes(coreRockPlatform), true, 'coreRockPlatform must be registered in ARENA_4_ALL_PLATFORMS');
   assert.equal(coreRockPlatform.isClosedPolygon, true);
   assert.equal(coreRockPlatform.isCoreRock, true);
-  assert.equal(coreRockPlatform.isDynamicDebris, false, 'Must not break MAX_DRIFTING_ASTEROIDS count check');
+  assert.equal(coreRockPlatform.isDynamicDebris, false);
   assert.equal(coreRockPlatform.excludeFromNavGraph, true);
   assert.equal(coreRockPlatform.blocksBullets, false, 'Downward shots must not be swallowed by muzzle occlusion');
   assert.equal(coreRockPlatform.ignoreProjectiles, true, 'Bullets route cleanly to arena4.onBulletHit');
@@ -832,16 +829,6 @@ runTest('Test 10: Mobile touch button for core module at terminal (show/hide/tap
   drawPlanetoidTerminalAndBulkhead(hud.ctx, ps, 1.0);
   assert.equal(hud.texts.includes('[3] PANEL'), true, 'Desktop must keep [3] PANEL prompt');
   globalThis.window.isTouchDevice = prevTouch;
-
-  // 6) Verify all 6 fractured drifting rock shard polygons have valid CW winding & >= 8 vertices
-  assert.equal(DRIFTING_ASTEROID_PLATFORMS.length, 6);
-  for (let i = 0; i < DRIFTING_ASTEROID_PLATFORMS.length; i++) {
-    const poly = DRIFTING_ASTEROID_PLATFORMS[i].polygon;
-    assert.ok(poly.length >= 8, `Drifting shard ${i} must have detailed angular polygon`);
-    const localPts = poly.map((pt) => ({ x: pt.localX, y: pt.localY }));
-    const area2 = getPolygonSignedArea2(localPts);
-    assert.ok(area2 < 0, `Drifting shard ${i} must have CW winding (signedArea2 < 0), got ${area2}`);
-  }
 });
 
 // Test 11: Hard separation & light massive bounce off P-01, P-02, P-03 (head-on + grazing)

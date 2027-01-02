@@ -293,7 +293,7 @@ export function hasArena4ClearRay(x1, y1, x2, y2, ignorePlanetoidId = null) {
   for (let i = 0; i < ARENA_4_PLATFORMS.length; i++) {
     const plat = ARENA_4_PLATFORMS[i];
     if (!plat || !plat.isClosedPolygon || plat.solid === false || !plat.blocksBullets || !Array.isArray(plat.polygon)) continue;
-    if (plat.isCoreRock || plat.isDriftingAsteroid) continue;
+    if (plat.isCoreRock) continue;
     if (ignorePlanetoidId && plat.planetoidId === ignorePlanetoidId) continue;
     const b = plat._polyBounds;
     if (b && (segMaxX < b.minX - 2 || segMinX > b.maxX + 2 || segMaxY < b.minY - 2 || segMinY > b.maxY + 2)) continue;
@@ -311,7 +311,7 @@ function findBlockingPlanetoid(x1, y1, x2, y2, ignorePlanetoidId = null) {
   for (let i = 0; i < ARENA_4_PLATFORMS.length; i++) {
     const plat = ARENA_4_PLATFORMS[i];
     if (!plat || !plat.isClosedPolygon || plat.solid === false || !Array.isArray(plat.polygon)) continue;
-    if (plat.isCoreRock || plat.isDriftingAsteroid) continue;
+    if (plat.isCoreRock) continue;
     if (ignorePlanetoidId && plat.planetoidId === ignorePlanetoidId) continue;
     const b = plat._polyBounds;
     if (b && (segMaxX < b.minX - 2 || segMinX > b.maxX + 2 || segMaxY < b.minY - 2 || segMinY > b.maxY + 2)) continue;

@@ -79,12 +79,6 @@ const {
   raycastMinorPlanetoids,
   drawMinorPlanetoids
 } = await import('../js/arenas/arena4/minorPlanetoids.js');
-const {
-  driftingAsteroids,
-  driftingAsteroidStats,
-  resetDriftingAsteroids,
-  updateDriftingAsteroids
-} = await import('../js/arenas/arena4/driftingAsteroids.js');
 const { ARENA_4_ALL_PLATFORMS } = await import('../js/arenas/arena4/index.js');
 
 function getPolygonSignedArea2(poly) {
@@ -321,35 +315,14 @@ test('Test 3: M-01..M-04 landing, carry (rotation+sway), jump-off, and bullet bl
 });
 
 // =========================================================================
-// Test 4: Enlarged drifting rocks (+25-30%) and bounce off M-01..M-04
+// Test 4: Only P-01..P-03, M-01..M-04, and coreRockPlatform are active (0 drifting rocks)
 // =========================================================================
-test('Test 4: Drifting asteroids enlarged +25-30% and bounce off M-01..M-04', () => {
-  resetMinorPlanetoids();
-  resetDriftingAsteroids(42);
-  const oldRadii = [54, 62, 70, 78, 84, 90];
-  for (let i = 0; i < 6; i++) {
-    const r = driftingAsteroids[i].radius;
-    const ratio = r / oldRadii[i];
-    assert.ok(ratio >= 1.25 && ratio <= 1.30, `Rock #${i} radius ${r} vs ${oldRadii[i]} ratio=${ratio.toFixed(3)} out of [1.25, 1.30]`);
-  }
-
-  // Test bounce off M-02
-  const mp = minorPlanetoidStates[1];
-  const rock = driftingAsteroids[0];
-  rock.active = true;
-  rock.age = 0;
-  rock.x = mp.cx - (mp.radius + rock.radius + 18);
-  rock.y = mp.cy;
-  rock.vx = 130;
-  rock.vy = 0;
-  const beforeBounces = driftingAsteroidStats.totalPlanetoidBounces;
-  for (let f = 0; f < 25; f++) {
-    updateDriftingAsteroids(1 / 60, []);
-    const dist = Math.sqrt((rock.x - mp.cx) ** 2 + (rock.y - mp.cy) ** 2);
-    assert.ok(dist >= mp.radius + rock.radius - 1, `Drifting rock penetrated ${mp.code}: dist=${dist.toFixed(1)}`);
-  }
-  assert.ok(driftingAsteroidStats.totalPlanetoidBounces > beforeBounces, 'Drifting rock must bounce off M-02');
-  assert.ok(rock.vx < 0, `Drifting rock must rebound left off M-02, vx=${rock.vx.toFixed(1)}`);
+test('Test 4: Drifting asteroids completely removed (0 dynamic debris platforms in ARENA_4)', () => {
+  assert.equal(ARENA_4_ALL_PLATFORMS.filter((p) => p && p.isDynamicDebris).length, 0);
+  assert.equal(ARENA_4_ALL_PLATFORMS.filter((p) => p && p.isMinorPlanetoid).length, 4);
+  assert.equal(ARENA_4_ALL_PLATFORMS.filter((p) => p && p.isCoreRock).length, 1);
+  assert.equal(fs.existsSync(path.join(ROOT, 'js/arenas/arena4/driftingAsteroids.js')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'assets/arena4/drifting_planetoid_rocks.webp')), false);
 });
 
 // =========================================================================
@@ -409,4 +382,4 @@ test('Test 5: 60 FPS budget (0 shadowBlur/grad/filter/NaN/Math.hypot), culling, 
   assert.ok(stats.draws > 5);
 });
 
-console.log(`\nALL ${passed}/5 ARENA_4 MINOR PLANETOIDS & DRIFTING ROCKS TESTS PASSED.`);
+console.log(`\nALL ${passed}/5 ARENA_4 MINOR PLANETOIDS & VISUAL PURITY TESTS PASSED.`);
