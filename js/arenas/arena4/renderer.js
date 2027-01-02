@@ -58,6 +58,9 @@ import {
   drawSpinDebris
 } from './beltBackground.js';
 import { drawDriftingAsteroids } from './driftingAsteroids.js';
+import { drawMinorPlanetoids, MINOR_PLANETOID_PLATFORMS } from './minorPlanetoids.js';
+
+const _mortarImpactPlatforms = [...ARENA_4_PLATFORMS, ...MINOR_PLANETOID_PLATFORMS];
 import {
   drawTurretCoreWorld,
   drawTurretCoreCarrierIcons,
@@ -235,6 +238,9 @@ export function drawArena4Background(ctx, camera) {
   drawPlanetoidFlightWakes(ctx);
   drawSpinDebris(ctx);
 
+  // 4 mniejsze planetoidy przesiadkowe M-01..M-04 (frustum culling, surowa skala bez dzial)
+  drawMinorPlanetoids(ctx, camX, camY, camX + viewWorldW, camY + viewWorldH);
+
   // Wyprzedzane, pelne bryly kolizyjne odlamkow (pula max 6)
   drawDriftingAsteroids(ctx, nowTime);
 
@@ -248,7 +254,7 @@ export function drawArena4Background(ctx, camera) {
   // Czysta czerwona plama pola razenia P-02 przycieta do kolizji skal (zero stroke/kresek)
   if (orbitalMortarImpact.active && orbitalMortarImpact.hit) {
     const mortarRadius = (orbitalControlState.planetoid && orbitalControlState.planetoid.def && orbitalControlState.planetoid.def.turret && orbitalControlState.planetoid.def.turret.blastRadius) || 210;
-    drawMortarImpactZone(ctx, orbitalMortarImpact, mortarRadius, ARENA_4_PLATFORMS, nowTime);
+    drawMortarImpactZone(ctx, orbitalMortarImpact, mortarRadius, _mortarImpactPlatforms, nowTime);
     arena4PerfTelemetry.clipCalls = (plasmaFxStats.clipCalls + plasmaBoreFxStats.clipCalls + mortarFxStats.clipCalls) - clipStart;
   }
 

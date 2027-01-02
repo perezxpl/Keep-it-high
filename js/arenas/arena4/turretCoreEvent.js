@@ -23,15 +23,18 @@ import {
 } from './coreRockShatter.js';
 import {
   CORE_ROCK_PLATFORM_RADIUS,
+  CORE_ROCK_PLATFORM_DRAW_SIZE,
   CORE_ROCK_MAX_SPEED,
   CORE_ROCK_MIN_SPEED,
+  CORE_ROCK_BOUNDS,
   coreRockPlatform,
   syncCoreRockPlatform,
   parkCoreRockPlatform,
   registerCoreRockCombatants,
   releaseCombatantsFromCoreRock,
   resolveCoreRockPlanetoidCollisions,
-  applyCoreRockVerticalSafety,
+  resolveCoreRockArenaBounds,
+  resolveLooseModuleArenaBounds,
   resolveCombatantsAgainstCoreRock
 } from './coreRockPlatform.js';
 import { getDebrisRocksSheetImage, isDrawableImage } from './assets.js';
@@ -41,42 +44,41 @@ export { CORE_ROCK_SPRITE_PATH, CORE_ROCK_SPRITE_CROP, coreRockPlatform };
 
 export const CORE_ROCK_MAX_HP = 400;
 export const CORE_ROCK_RADIUS = CORE_ROCK_PLATFORM_RADIUS;
-export const CORE_ROCK_DRAW_SIZE = 152;
+export const CORE_ROCK_DRAW_SIZE = CORE_ROCK_PLATFORM_DRAW_SIZE;
 export const CORE_INITIAL_SPAWN_DELAY = 15.0;
 export const CORE_SHORT_COOLDOWN = 20.0;
 export const CORE_POST_TURRET_COOLDOWN = 50.0;
-export const CORE_MODULE_TTL = 15.0;
-export const CORE_MODULE_PICKUP_RADIUS = 48;
+export const CORE_MODULE_TTL = 22.0;
+export const CORE_MODULE_PICKUP_RADIUS = 64;
 export const CORE_MODULE_DROP_COOLDOWN = 0.4;
 export const CORE_HIT_FLASH_DURATION = 0.065;
 export const CORE_HP_BAR_HIDE_DELAY = 3.5;
 export const CORE_SHARD_FADE_DURATION = 2.2;
 export const CORE_PHASE2_THRESHOLD = 0.75; // <= 75% HP (300)
 export const CORE_PHASE3_THRESHOLD = 0.35; // <= 35% HP (140)
+export const CORE_ROCK_CRUISE_SPEED_MIN = 110;
+export const CORE_ROCK_CRUISE_SPEED_MAX = 165;
 export const CORE_MIN_CROSS_TIME = 26.0;
 export const CORE_MAX_CROSS_TIME = 36.0;
 export const CORE_ABYSS_SAFE_MARGIN_Y = 580;
 
 const MAX_CORE_PARTICLES = 64;
 const TWO_PI = Math.PI * 2;
-const SPAWN_MARGIN_X = 240;
-const CORE_ANTI_STALL_TIME = 42.0;
-const CORE_HARD_TIMEOUT = 58.0;
 const _bounceScratch = {
   hit: false, emitFx: false, count: 0, contactX: 0, contactY: 0, nx: 0, ny: 0, impactSpeed: 0
 };
 
-// 8 distinct flight corridors (exceeds minimum 7), alternating LEFT / RIGHT entry.
-// Every endpoint and arc stays safely above ARENA_4_ABYSS_DEATH_Y - CORE_ABYSS_SAFE_MARGIN_Y.
+// 8 distinct safe interior spawn zones inside CORE_ROCK_BOUNDS (clear of P-01..P-03 and M-01..M-04).
+// Alternating LEFT / RIGHT hemisphere prevents consecutive spawns in the same side or base.
 export const CORE_FLIGHT_CORRIDORS = Object.freeze([
-  Object.freeze({ id: 'high_west_east', entrySide: 'LEFT', startY: 560, endY: 740, arcSign: 1, arcMin: 70, arcMax: 150 }),
-  Object.freeze({ id: 'high_east_west', entrySide: 'RIGHT', startY: 640, endY: 520, arcSign: -1, arcMin: 60, arcMax: 140 }),
-  Object.freeze({ id: 'diag_nw_se', entrySide: 'LEFT', startY: 780, endY: 2980, arcSign: -1, arcMin: 80, arcMax: 190 }),
-  Object.freeze({ id: 'diag_ne_sw', entrySide: 'RIGHT', startY: 720, endY: 2880, arcSign: 1, arcMin: 80, arcMax: 190 }),
-  Object.freeze({ id: 'diag_sw_ne', entrySide: 'LEFT', startY: 2920, endY: 820, arcSign: 1, arcMin: 80, arcMax: 190 }),
-  Object.freeze({ id: 'diag_se_nw', entrySide: 'RIGHT', startY: 3120, endY: 900, arcSign: -1, arcMin: 80, arcMax: 190 }),
-  Object.freeze({ id: 'mid_west_east', entrySide: 'LEFT', startY: 1860, endY: 1740, arcSign: 1, arcMin: 60, arcMax: 160 }),
-  Object.freeze({ id: 'low_east_west', entrySide: 'RIGHT', startY: 3420, endY: 3260, arcSign: -1, arcMin: 70, arcMax: 150 })
+  Object.freeze({ id: 'nw_high_corridor', entrySide: 'LEFT',  startX: 2720, startY: 660,  endX: 5200, endY: 1120, heading: 0.18,  arcSign: 1,  arcMin: 20, arcMax: 45 }),
+  Object.freeze({ id: 'ne_high_gap',      entrySide: 'RIGHT', startX: 5400, startY: 640,  endX: 2680, endY: 1080, heading: 2.98,  arcSign: -1, arcMin: 20, arcMax: 45 }),
+  Object.freeze({ id: 'central_north',    entrySide: 'LEFT',  startX: 3180, startY: 1220, endX: 4860, endY: 3120, heading: 0.52,  arcSign: 1,  arcMin: 22, arcMax: 48 }),
+  Object.freeze({ id: 'east_outer_mid',   entrySide: 'RIGHT', startX: 6620, startY: 2060, endX: 3420, endY: 1180, heading: -2.72, arcSign: -1, arcMin: 22, arcMax: 48 }),
+  Object.freeze({ id: 'west_mid_flank',   entrySide: 'LEFT',  startX: 2480, startY: 1680, endX: 5980, endY: 2980, heading: 0.36,  arcSign: -1, arcMin: 22, arcMax: 48 }),
+  Object.freeze({ id: 'south_east_outer', entrySide: 'RIGHT', startX: 6260, startY: 3180, endX: 2980, endY: 1480, heading: -2.62, arcSign: 1,  arcMin: 20, arcMax: 45 }),
+  Object.freeze({ id: 'central_south',    entrySide: 'LEFT',  startX: 3660, startY: 3160, endX: 6220, endY: 1920, heading: -0.45, arcSign: 1,  arcMin: 20, arcMax: 45 }),
+  Object.freeze({ id: 'south_west_rim',   entrySide: 'RIGHT', startX: 960,  startY: 3420, endX: 3920, endY: 1580, heading: -0.58, arcSign: -1, arcMin: 22, arcMax: 46 })
 ]);
 
 // Deterministic optional PRNG hook for reproducible tests
@@ -447,14 +449,18 @@ export function selectNextCoreRockCorridor() {
   const chosen = pool[Math.floor(nextRand() * pool.length)];
 
   const duration = CORE_MIN_CROSS_TIME + nextRand() * (CORE_MAX_CROSS_TIME - CORE_MIN_CROSS_TIME);
+  const cruiseSpeed = CORE_ROCK_CRUISE_SPEED_MIN + nextRand() * (CORE_ROCK_CRUISE_SPEED_MAX - CORE_ROCK_CRUISE_SPEED_MIN);
+  const heading = (chosen.heading || 0) + (nextRand() - 0.5) * 0.55;
   const arcMag = chosen.arcMin + nextRand() * (chosen.arcMax - chosen.arcMin);
   const arcSign = (nextRand() < 0.7 ? chosen.arcSign : -chosen.arcSign);
   const rotSign = nextRand() < 0.5 ? 1 : -1;
-  const angularVel = rotSign * (0.14 + nextRand() * 0.22);
+  const angularVel = rotSign * (0.12 + nextRand() * 0.18);
   const startAngle = nextRand() * TWO_PI;
 
-  const startX = chosen.entrySide === 'LEFT' ? -SPAWN_MARGIN_X : (ARENA_4_WORLD_W + SPAWN_MARGIN_X);
-  const endX = chosen.entrySide === 'LEFT' ? (ARENA_4_WORLD_W + SPAWN_MARGIN_X) : -SPAWN_MARGIN_X;
+  const startX = chosen.startX;
+  const startY = chosen.startY;
+  const endX = Math.max(CORE_ROCK_BOUNDS.minX, Math.min(CORE_ROCK_BOUNDS.maxX, startX + Math.cos(heading) * cruiseSpeed * duration));
+  const endY = Math.max(CORE_ROCK_BOUNDS.minY, Math.min(CORE_ROCK_BOUNDS.maxY, startY + Math.sin(heading) * cruiseSpeed * duration));
 
   turretCoreState.lastCorridorId = chosen.id;
   turretCoreState.lastEntrySide = chosen.entrySide;
@@ -463,9 +469,11 @@ export function selectNextCoreRockCorridor() {
     corridorId: chosen.id,
     entrySide: chosen.entrySide,
     startX,
-    startY: chosen.startY,
+    startY,
     endX,
-    endY: chosen.endY,
+    endY,
+    cruiseSpeed,
+    heading,
     duration,
     arcAmp: arcSign * arcMag,
     angularVel,
@@ -492,10 +500,17 @@ export function spawnCoreRock(overrideRoute = null) {
   r.endY = route.endY;
   r.x = route.startX;
   r.y = route.startY;
-  r.baseVx = (route.endX - route.startX) / Math.max(1, route.duration);
-  r.baseVy = (route.endY - route.startY) / Math.max(1, route.duration);
+  if (Number.isFinite(route.cruiseSpeed) && Number.isFinite(route.heading)) {
+    r.baseVx = Math.cos(route.heading) * route.cruiseSpeed;
+    r.baseVy = Math.sin(route.heading) * route.cruiseSpeed;
+  } else {
+    r.baseVx = (route.endX - route.startX) / Math.max(1, route.duration);
+    r.baseVy = (route.endY - route.startY) / Math.max(1, route.duration);
+  }
   r.vx = r.baseVx;
   r.vy = r.baseVy;
+  r.radius = CORE_ROCK_RADIUS;
+  r.drawSize = CORE_ROCK_DRAW_SIZE;
   r.bounceCount = 0;
   r.bounceFxCooldown = 0;
   r.travelElapsed = 0;
@@ -681,7 +696,7 @@ export function applyCoreRockDamage(amount, hitX, hitY, dirX = 1, dirY = 0) {
   r.hitFlashTimer = CORE_HIT_FLASH_DURATION;
   r.hpBarTimer = CORE_HP_BAR_HIDE_DELAY;
 
-  const len = Math.hypot(dirX, dirY) || 1;
+  const len = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
   const nx = dirX / len;
   const ny = dirY / len;
   // Micro-recoil kick (2-4 px damped displacement along bullet momentum)
@@ -754,7 +769,7 @@ export function handleCoreRockExplosion(expX, expY, radius = 140, context = null
   const blastR = Math.max(40, radius || 140) + r.radius;
   const dx = (r.x + r.recoilX) - expX;
   const dy = (r.y + r.recoilY) - expY;
-  const dist = Math.hypot(dx, dy);
+  const dist = Math.sqrt(dx * dx + dy * dy);
   if (dist > blastR) return false;
 
   const falloff = Math.max(0.25, 1 - dist / blastR);
@@ -864,28 +879,21 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
       const arcVy = (Math.PI / Math.max(1, r.travelDuration)) * Math.cos(u * Math.PI) * r.arcAmp;
       r.vx = r.baseVx;
       r.vy = r.baseVy + arcVy;
-    } else {
-      // Po odbiciu bezwladny dryf bez przyciagania na gumke do starej krzywej
-      const spdSq = r.vx * r.vx + r.vy * r.vy;
-      if (spdSq > 1e-6 && spdSq < CORE_ROCK_MIN_SPEED * CORE_ROCK_MIN_SPEED) {
-        const spd = Math.sqrt(spdSq);
-        const add = (CORE_ROCK_MIN_SPEED - spd) * Math.min(1, safeDt * 0.85);
-        r.vx += (r.vx / spd) * add;
-        r.vy += (r.vy / spd) * add;
-      } else if (spdSq <= 1e-6) {
-        r.vx = r.entrySide === 'LEFT' ? CORE_ROCK_MIN_SPEED : -CORE_ROCK_MIN_SPEED;
-        r.vy = 0;
-      }
     }
-
-    if (r.travelElapsed >= CORE_ANTI_STALL_TIME) {
-      r.vx += (r.x < ARENA_4_WORLD_W * 0.5 ? -1 : 1) * 140 * safeDt;
-      const sSq = r.vx * r.vx + r.vy * r.vy;
-      if (sSq > CORE_ROCK_MAX_SPEED * CORE_ROCK_MAX_SPEED) {
-        const inv = CORE_ROCK_MAX_SPEED / Math.sqrt(sSq);
-        r.vx *= inv;
-        r.vy *= inv;
-      }
+    // Anti-stall: stale utrzymuj predkosc >= CORE_ROCK_MIN_SPEED (55 px/s) i <= CORE_ROCK_MAX_SPEED (240 px/s)
+    const spdSq = r.vx * r.vx + r.vy * r.vy;
+    if (spdSq > CORE_ROCK_MAX_SPEED * CORE_ROCK_MAX_SPEED) {
+      const inv = CORE_ROCK_MAX_SPEED / Math.sqrt(spdSq);
+      r.vx *= inv;
+      r.vy *= inv;
+    } else if (spdSq > 1e-6 && spdSq < CORE_ROCK_MIN_SPEED * CORE_ROCK_MIN_SPEED) {
+      const spd = Math.sqrt(spdSq);
+      const add = (CORE_ROCK_MIN_SPEED - spd) * Math.min(1, safeDt * 1.4);
+      r.vx += (r.vx / spd) * add;
+      r.vy += (r.vy / spd) * add;
+    } else if (spdSq <= 1e-6) {
+      r.vx = r.entrySide === 'LEFT' ? CORE_ROCK_MIN_SPEED : -CORE_ROCK_MIN_SPEED;
+      r.vy = 0;
     }
 
     r.x += r.vx * safeDt;
@@ -893,25 +901,9 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
     r.angle += r.angularVel * safeDt;
 
     resolveCoreRockPlanetoidCollisions(r, safeDt, _bounceScratch);
+    resolveCoreRockArenaBounds(r, safeDt, _bounceScratch);
     if (_bounceScratch.emitFx) {
       emitHitBurst(_bounceScratch.contactX, _bounceScratch.contactY, _bounceScratch.nx, _bounceScratch.ny, 5);
-    }
-    applyCoreRockVerticalSafety(r, safeDt);
-
-    // Wyjscie poza arene lub twardy bezpiecznik cyklu (anti-stall)
-    if (
-      r.travelElapsed >= CORE_HARD_TIMEOUT ||
-      r.x < -SPAWN_MARGIN_X - 80 ||
-      r.x > ARENA_4_WORLD_W + SPAWN_MARGIN_X + 80 ||
-      r.y > ARENA_4_ABYSS_DEATH_Y + 120 ||
-      r.y < -SPAWN_MARGIN_X - 180
-    ) {
-      r.active = false;
-      parkCoreRockPlatform(combatants);
-      releaseCombatantsFromCoreRock(combatants);
-      turretCoreState.phase = 'COOLDOWN';
-      turretCoreState.spawnTimer = CORE_SHORT_COOLDOWN;
-      return;
     }
     syncCoreRockPlatform(r, true);
     resolveCombatantsAgainstCoreRock(r, prevX, prevY, prevAngle, combatants, pinnedOperator);
@@ -963,22 +955,25 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
     m.x += m.vx * safeDt;
     m.y += m.vy * safeDt;
 
+    // Miekke odbicie luznego modulu od lewej, prawej i gornej granicy strefy roboczej
+    resolveLooseModuleArenaBounds(m);
+
     // Keep gently outside solid planetoid cores
     for (let i = 0; i < planetoidStates.length; i++) {
       const ps = planetoidStates[i];
       if (!ps) continue;
       const dx = m.x - ps.cx;
       const dy = m.y - ps.cy;
-      const dist = Math.hypot(dx, dy);
+      const distSq = dx * dx + dy * dy;
       const minR = ps.radius * 0.42;
-      if (dist < minR && dist > 1e-3 && Math.hypot(m.vx, m.vy) > 4) {
+      if (distSq < minR * minR && distSq > 1e-6 && (m.vx * m.vx + m.vy * m.vy) > 16) {
         m.vx *= 0.85;
         m.vy *= 0.85;
       }
     }
 
-    // Expired or fell into abyss / outside world bounds -> dissipate + 20s cooldown
-    if (m.ttl <= 0 || m.y >= ARENA_4_ABYSS_DEATH_Y || m.x < -80 || m.x > ARENA_4_WORLD_W + 80 || m.y < -120) {
+    // Expired or fell into bottom abyss -> dissipate + 20s cooldown
+    if (m.ttl <= 0 || m.y >= ARENA_4_ABYSS_DEATH_Y) {
       emitDissipateBurst(m.x, m.y);
       m.active = false;
       turretCoreState.phase = 'COOLDOWN';
@@ -986,7 +981,7 @@ export function updateTurretCoreEvent(dt, combatants, isTurretSessionActive = fa
       return;
     }
 
-    // Automatic pickup by any living combatant within 48 px
+    // Automatic pickup by any living combatant within CORE_MODULE_PICKUP_RADIUS (64 px)
     if (m.pickupCooldown <= 0 && Array.isArray(combatants)) {
       const pRadSq = CORE_MODULE_PICKUP_RADIUS * CORE_MODULE_PICKUP_RADIUS;
       for (let i = 0; i < combatants.length; i++) {

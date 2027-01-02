@@ -17,6 +17,11 @@ import {
   updateAllPlanetoidPhysics
 } from './planetoidPhysics.js';
 import {
+  minorPlanetoidStates,
+  resetMinorPlanetoids,
+  updateMinorPlanetoids
+} from './minorPlanetoids.js';
+import {
   driftingAsteroids,
   driftingAsteroidStats,
   resetDriftingAsteroids,
@@ -59,6 +64,7 @@ export const arena4State = {
   lastDt: 1 / 60,
   abyssDeathY: ARENA_4_ABYSS_DEATH_Y,
   planetoids: planetoidStates,
+  minorPlanetoids: minorPlanetoidStates,
   driftingAsteroids,
   driftingAsteroidStats,
   orbitalControl: orbitalControlState,
@@ -72,6 +78,7 @@ export function resetArena4(seed = undefined) {
   resetOrbitalStrike();
   resetTurretCoreEvent(seed);
   resetAllPlanetoidPhysics();
+  resetMinorPlanetoids();
   resetDriftingAsteroids(seed);
   resetBeltBackground();
   syncArena4BarrelSpawns();
@@ -97,8 +104,9 @@ export function updateArena4(dt, combatants) {
 
   const pinnedOperator = orbitalControlState.active ? orbitalControlState.owner : null;
 
-  // 1. Aktualizacja obrotu 3 planetoid (z bezwladnoscia), zsuwania postaci/beczek i ognia
+  // 1. Aktualizacja obrotu 3 planetoid (z bezwladnoscia) + 4 planetoid przesiadkowych M-01..M-04
   updateAllPlanetoidPhysics(safeDt, combatants, pinnedOperator);
+  updateMinorPlanetoids(safeDt, combatants, pinnedOperator);
 
   // 2. Aktualizacja wyprzedzanych pelnych brylowych odlamkow (pula max 6, odbicia, TTL)
   updateDriftingAsteroids(safeDt, combatants, pinnedOperator);

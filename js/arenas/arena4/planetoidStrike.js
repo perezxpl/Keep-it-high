@@ -10,6 +10,9 @@
 
 import { ARENA_4_PLANETOID_DEFS, ARENA_4_PLATFORMS, ARENA_4_WORLD_W, ARENA_4_WORLD_H } from './layout.js';
 import { planetoidStates, getPlanetoidStateById, normalizeAngleDelta, applyPlanetoidRotationInPlace } from './planetoidPhysics.js';
+import { MINOR_PLANETOID_PLATFORMS } from './minorPlanetoids.js';
+
+const _mortarColliderPlatforms = [...ARENA_4_PLATFORMS, ...MINOR_PLANETOID_PLATFORMS];
 import {
   DRIFTING_ASTEROID_PLATFORMS, getDriftingAsteroidByPlatform,
   applyBulletImpulseToDriftingAsteroid, applyExplosionImpulseToDriftingAsteroids
@@ -352,6 +355,15 @@ function raycastArena4PolygonsInto(x1, y1, x2, y2, ignorePlanetoidId, outHit) {
           bestNx = dx > 0 ? -1 : 1; bestNy = 0; bestPlat = plat; hitAny = true;
         }
       }
+    }
+  }
+
+  for (let i = 0; i < MINOR_PLANETOID_PLATFORMS.length; i++) {
+    const plat = MINOR_PLANETOID_PLATFORMS[i];
+    if (!plat || !plat.blocksBullets || plat.solid === false || !Array.isArray(plat.polygon)) continue;
+    const h = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, plat._polyBounds, _polyRayHit);
+    if (h && h.hit && h.t < bestT) {
+      bestT = h.t; bestX = h.x; bestY = h.y; bestNx = h.nx; bestNy = h.ny; bestPlat = plat; hitAny = true;
     }
   }
 
@@ -777,7 +789,7 @@ export function updateOrbitalStrike(dt, combatants) {
       else updateP02Control(ps, combatants, fireTurretShot, turretDeps);
 
       if (tType === 'NAPALM_MORTAR' && orbitalControlState.active) {
-        predictMortarImpact(ps, ps.def.turret, ARENA_4_PLATFORMS, orbitalMortarImpact);
+        predictMortarImpact(ps, ps.def.turret, _mortarColliderPlatforms, orbitalMortarImpact);
       } else {
         orbitalMortarImpact.active = false;
         orbitalMortarImpact.hit = false;

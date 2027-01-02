@@ -1124,7 +1124,7 @@ test('11. Unblocked flight across P-03 BASTION (3600 -> 6400+), world clamp only
   player.w = 24;
   player.h = 70;
   player.x = 3600;
-  player.y = 500;
+  player.y = 420;
   player.vx = 0;
   player.vy = 0;
   player.airVx = 0;
@@ -1138,10 +1138,10 @@ test('11. Unblocked flight across P-03 BASTION (3600 -> 6400+), world clamp only
   let maxReachedX = player.x;
 
   for (let f = 0; f < 750; f++) {
-    // Podtrzymanie wysokosci lotu jetpackiem ponad grzbietem Bastionu i odlamkami (y = 500)
+    // Podtrzymanie wysokosci lotu jetpackiem ponad grzbietem Bastionu, M-02 i odlamkami (y = 420)
     player.jetFuel = player.jetMax;
     player.isJetpacking = true;
-    player.y = 500;
+    player.y = 420;
     player.vy = 0;
     player.onGround = false;
     player.isJumping = true;

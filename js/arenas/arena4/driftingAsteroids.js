@@ -21,6 +21,7 @@ import {
   ARENA_4_PLATFORMS
 } from './layout.js';
 import { planetoidStates } from './planetoidPhysics.js';
+import { minorPlanetoidStates, MINOR_PLANETOID_PLATFORMS } from './minorPlanetoids.js';
 import {
   WALKABLE_POLYGON_NY_THRESHOLD,
   resolveAABBvsClosedPolygon,
@@ -68,7 +69,7 @@ const PARKED_COORD = -99999;
 const PLANETOID_BOUNCE_PAD = 14;
 const PLANETOID_RESTITUTION = 0.52;
 const ROCK_ROCK_RESTITUTION = 0.55;
-const REF_MASS_R_SQ = 70 * 70; // 4900
+const REF_MASS_R_SQ = 90 * 90; // 8100 (skala odniesienia dla powiekszonych odlamkow)
 
 const _mtvScratch = { vy: 0, prevBottom: 0, prevX: 0, prevY: 0 };
 const _rayHitScratch = {
@@ -157,7 +158,7 @@ const ROCK_SHAPES = Object.freeze([
     id: 'a4_drift_rock_0',
     spriteVariant: 0,
     spriteDrawScale: 1.084,
-    radius: 54,
+    radius: 70,
     baseSpeed: 64,
     baseSpin: 0.30,
     fill: '#2c3442',
@@ -171,7 +172,7 @@ const ROCK_SHAPES = Object.freeze([
     id: 'a4_drift_rock_1',
     spriteVariant: 1,
     spriteDrawScale: 1.133,
-    radius: 62,
+    radius: 80,
     baseSpeed: 58,
     baseSpin: -0.25,
     fill: '#2e3645',
@@ -185,7 +186,7 @@ const ROCK_SHAPES = Object.freeze([
     id: 'a4_drift_rock_2',
     spriteVariant: 2,
     spriteDrawScale: 1.127,
-    radius: 70,
+    radius: 90,
     baseSpeed: 52,
     baseSpin: 0.21,
     fill: '#29313e',
@@ -199,7 +200,7 @@ const ROCK_SHAPES = Object.freeze([
     id: 'a4_drift_rock_3',
     spriteVariant: 3,
     spriteDrawScale: 1.214,
-    radius: 78,
+    radius: 100,
     baseSpeed: 46,
     baseSpin: -0.18,
     fill: '#303846',
@@ -213,7 +214,7 @@ const ROCK_SHAPES = Object.freeze([
     id: 'a4_drift_rock_4',
     spriteVariant: 2,
     spriteDrawScale: 1.127,
-    radius: 84,
+    radius: 108,
     baseSpeed: 42,
     baseSpin: 0.15,
     fill: '#272f3c',
@@ -227,7 +228,7 @@ const ROCK_SHAPES = Object.freeze([
     id: 'a4_drift_rock_5',
     spriteVariant: 1,
     spriteDrawScale: 1.133,
-    radius: 90,
+    radius: 116,
     baseSpeed: 39,
     baseSpin: -0.14,
     fill: '#2b3340',
@@ -465,12 +466,19 @@ function clampAsteroidVelocities(rock) {
 }
 
 function isSpawnPosClear(x, y, radius, ignoreIdx = -1) {
-  // 1. Zewnetrzne obwiednie 3 planetoid
+  // 1. Zewnetrzne obwiednie 3 planetoid + 4 mniejszych planetoid M-01..M-04
   for (let i = 0; i < planetoidStates.length; i++) {
     const ps = planetoidStates[i];
     const minD = ps.radius + radius + 75;
     const dx = x - ps.cx;
     const dy = y - ps.cy;
+    if (dx * dx + dy * dy < minD * minD) return false;
+  }
+  for (let i = 0; i < minorPlanetoidStates.length; i++) {
+    const mp = minorPlanetoidStates[i];
+    const minD = mp.radius + radius + 55;
+    const dx = x - mp.cx;
+    const dy = y - mp.cy;
     if (dx * dx + dy * dy < minD * minD) return false;
   }
   // 2. Minimalny odstep od innych aktywnych brył (zero nakladania przy spawnie)
@@ -671,9 +679,17 @@ export function handleDriftingAsteroidBulletHit(bullet) {
 
   if (!bestRock) return false;
 
-  // Sprawdz, czy glowna planetoida nie byla blizej na tym samym odcinku lotu
+  // Sprawdz, czy glowna lub mniejsza planetoida nie byla blizej na tym samym odcinku lotu
   for (let i = 0; i < ARENA_4_PLATFORMS.length; i++) {
     const plat = ARENA_4_PLATFORMS[i];
+    if (!plat || !plat.isClosedPolygon || !plat.blocksBullets || plat.solid === false) continue;
+    const h = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, plat._polyBounds, _rayHitScratch);
+    if (h && h.hit && h.t < bestT - 1e-4) {
+      return false;
+    }
+  }
+  for (let i = 0; i < MINOR_PLANETOID_PLATFORMS.length; i++) {
+    const plat = MINOR_PLANETOID_PLATFORMS[i];
     if (!plat || !plat.isClosedPolygon || !plat.blocksBullets || plat.solid === false) continue;
     const h = intersectSegmentWithClosedPolygon(x1, y1, x2, y2, plat.polygon, plat._polyBounds, _rayHitScratch);
     if (h && h.hit && h.t < bestT - 1e-4) {
@@ -739,45 +755,52 @@ export function applyExplosionImpulseToDriftingAsteroids(expX, expY, radius = 14
   return affectedAny;
 }
 
+function resolveSinglePlanetoidBounce(rock, ps) {
+  const minDist = ps.radius + rock.radius + PLANETOID_BOUNCE_PAD;
+  const dx = rock.x - ps.cx;
+  const dy = rock.y - ps.cy;
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= minDist * minDist) return;
+
+  const dist = Math.sqrt(distSq);
+  const nx = dist > 1e-4 ? (dx / dist) : ARENA_4_TAIL_DIR_X;
+  const ny = dist > 1e-4 ? (dy / dist) : ARENA_4_TAIL_DIR_Y;
+
+  // Twarda separacja na zewnetrznej obwiedni bezpieczenstwa (0 wnikania w skale/jaskinie)
+  rock.x = ps.cx + nx * minDist;
+  rock.y = ps.cy + ny * minDist;
+
+  // Predkosc styczna powierzchni obracajacej sie planetoidy w punkcie kontaktu
+  const pOmega = ps.angularVelocity || 0;
+  const surfTangVx = -pOmega * (ny * ps.radius);
+  const surfTangVy = pOmega * (nx * ps.radius);
+
+  const vn = rock.vx * nx + rock.vy * ny;
+  if (vn < 0) {
+    rock.vx -= (1 + PLANETOID_RESTITUTION) * vn * nx;
+    rock.vy -= (1 + PLANETOID_RESTITUTION) * vn * ny;
+  } else if (vn < 12) {
+    rock.vx += nx * 16;
+    rock.vy += ny * 16;
+  }
+
+  // Przekazanie malego impulsu stycznego od obrotu planetoidy + podkrecenie skaly
+  rock.vx += surfTangVx * 0.22;
+  rock.vy += surfTangVy * 0.22;
+  rock.angularVel += (-pOmega * 0.35) + ((rock.vx * ny - rock.vy * nx) / Math.max(80, rock.radius * 4)) * 0.12;
+  rock.hitFlash = Math.min(1.0, rock.hitFlash + 0.45);
+
+  clampAsteroidVelocities(rock);
+  driftingAsteroidStats.totalPlanetoidBounces++;
+  emitRockImpactBurst(ps.cx + nx * ps.radius, ps.cy + ny * ps.radius, nx, ny, 6, 0.45);
+}
+
 function resolvePlanetoidBounces(rock) {
   for (let pi = 0; pi < planetoidStates.length; pi++) {
-    const ps = planetoidStates[pi];
-    const minDist = ps.radius + rock.radius + PLANETOID_BOUNCE_PAD;
-    const dx = rock.x - ps.cx;
-    const dy = rock.y - ps.cy;
-    const distSq = dx * dx + dy * dy;
-    if (distSq >= minDist * minDist) continue;
-
-    const dist = Math.sqrt(distSq);
-    const nx = dist > 1e-4 ? (dx / dist) : ARENA_4_TAIL_DIR_X;
-    const ny = dist > 1e-4 ? (dy / dist) : ARENA_4_TAIL_DIR_Y;
-
-    // Twarda separacja na zewnetrznej obwiedni bezpieczenstwa (0 wnikania w jaskinie)
-    rock.x = ps.cx + nx * minDist;
-    rock.y = ps.cy + ny * minDist;
-
-    // Predkosc styczna powierzchni obracajacej sie planetoidy w punkcie kontaktu
-    const surfTangVx = -ps.angularVelocity * (ny * ps.radius);
-    const surfTangVy = ps.angularVelocity * (nx * ps.radius);
-
-    const vn = rock.vx * nx + rock.vy * ny;
-    if (vn < 0) {
-      rock.vx -= (1 + PLANETOID_RESTITUTION) * vn * nx;
-      rock.vy -= (1 + PLANETOID_RESTITUTION) * vn * ny;
-    } else if (vn < 12) {
-      rock.vx += nx * 16;
-      rock.vy += ny * 16;
-    }
-
-    // Przekazanie malego impulsu stycznego od obrotu planetoidy + podkrecenie skaly
-    rock.vx += surfTangVx * 0.22;
-    rock.vy += surfTangVy * 0.22;
-    rock.angularVel += (-ps.angularVelocity * 0.35) + ((rock.vx * ny - rock.vy * nx) / Math.max(80, rock.radius * 4)) * 0.12;
-    rock.hitFlash = Math.min(1.0, rock.hitFlash + 0.45);
-
-    clampAsteroidVelocities(rock);
-    driftingAsteroidStats.totalPlanetoidBounces++;
-    emitRockImpactBurst(ps.cx + nx * ps.radius, ps.cy + ny * ps.radius, nx, ny, 6, 0.45);
+    resolveSinglePlanetoidBounce(rock, planetoidStates[pi]);
+  }
+  for (let mi = 0; mi < minorPlanetoidStates.length; mi++) {
+    resolveSinglePlanetoidBounce(rock, minorPlanetoidStates[mi]);
   }
 }
 
@@ -850,6 +873,19 @@ function isPlayerPressedAgainstPlanetoid(c, pW, pH) {
       const hit = resolveAABBvsClosedPolygon(c.x, c.y, pW, pH, plat.polygon, b);
       if (hit && hit.hit) return ps;
     }
+  }
+  for (let mi = 0; mi < minorPlanetoidStates.length; mi++) {
+    const mp = minorPlanetoidStates[mi];
+    const checkR = mp.radius + 70;
+    const dx = cx - mp.cx;
+    const dy = cy - mp.cy;
+    if (dx * dx + dy * dy > checkR * checkR) continue;
+    const plat = mp.platform;
+    if (!plat || !plat.isClosedPolygon || !Array.isArray(plat.polygon)) continue;
+    const b = plat._polyBounds;
+    if (b && (c.x + pW <= b.minX || c.x >= b.maxX || c.y + pH <= b.minY || c.y >= b.maxY)) continue;
+    const hit = resolveAABBvsClosedPolygon(c.x, c.y, pW, pH, plat.polygon, b);
+    if (hit && hit.hit) return mp;
   }
   return null;
 }

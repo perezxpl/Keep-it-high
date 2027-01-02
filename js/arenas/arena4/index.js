@@ -39,6 +39,19 @@ import {
   updateAllPlanetoidPhysics
 } from './planetoidPhysics.js';
 import {
+  MINOR_PLANETOIDS_SPRITE_PATH,
+  MINOR_PLANETOID_COUNT,
+  MINOR_PLANETOID_DEFS,
+  minorPlanetoidStates,
+  MINOR_PLANETOID_PLATFORMS,
+  minorPlanetoidPerfStats,
+  getMinorPlanetoidById,
+  resetMinorPlanetoids,
+  updateMinorPlanetoids,
+  raycastMinorPlanetoids,
+  drawMinorPlanetoids
+} from './minorPlanetoids.js';
+import {
   MAX_DRIFTING_ASTEROIDS,
   DRIFTING_ASTEROID_TTL,
   DRIFTING_ASTEROID_MAX_SPEED,
@@ -162,9 +175,14 @@ import {
   resetArena4Assets
 } from './assets.js';
 
-// Prealokowana, stala lista wszystkich platform Areny 4 (statyczne planetoidy + 6 slotow odlamkow + skala z modulem)
+// Prealokowana, stala lista wszystkich platform Areny 4 (statyczne planetoidy + 4 mniejsze M-01..M-04 + 6 slotow odlamkow + skala z modulem)
 // Zapewnia 0 mutacji dlugosci ARENA_PLATFORMS w locie!
-export const ARENA_4_ALL_PLATFORMS = [...ARENA_4_PLATFORMS, ...DRIFTING_ASTEROID_PLATFORMS, coreRockPlatform];
+export const ARENA_4_ALL_PLATFORMS = [
+  ...ARENA_4_PLATFORMS,
+  ...MINOR_PLANETOID_PLATFORMS,
+  ...DRIFTING_ASTEROID_PLATFORMS,
+  coreRockPlatform
+];
 
 export {
   ARENA_4_CONFIG,
@@ -196,6 +214,17 @@ export {
   applyPlanetoidRotationInPlace,
   resetAllPlanetoidPhysics,
   updateAllPlanetoidPhysics,
+  MINOR_PLANETOIDS_SPRITE_PATH,
+  MINOR_PLANETOID_COUNT,
+  MINOR_PLANETOID_DEFS,
+  minorPlanetoidStates,
+  MINOR_PLANETOID_PLATFORMS,
+  minorPlanetoidPerfStats,
+  getMinorPlanetoidById,
+  resetMinorPlanetoids,
+  updateMinorPlanetoids,
+  raycastMinorPlanetoids,
+  drawMinorPlanetoids,
   MAX_DRIFTING_ASTEROIDS,
   DRIFTING_ASTEROID_TTL,
   DRIFTING_ASTEROID_MAX_SPEED,
